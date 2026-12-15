@@ -31,6 +31,10 @@ build {
 - A scene with a complete `schedule` uses it; otherwise a directly imported public engine schedule supplies the frame (`Realtime` by default). Parameterized schedules inline at each call site.
 - Frame passes use `pass <name> reads [...] writes [...] { dispatch(template, entry, extent, hole: val) }` or `draw(template, vs, fs, hole: val)` to fill WGSL `{{HOLE}}` slots.
 
+## Image-free finishes on WebGPU
+
+[Compare four materials](../design_docs/screen_studies/finish-study.html), [write a recipe](../docs/PROCEDURAL_FINISHES.md) or copy [finish_study](engines/finish_study.loft). The [weathered_coat schedule](materials/weathered_coat.loft) computes ten slope and coverage levels. Compose [filtered edge rolls](materials/formed_surface.wgsl), [directional grain](materials/stock_grain.wgsl) and [tapered cuts](materials/scoring.wgsl) through [wear_finish](materials/weathered_coat.wgsl). [field_film](engines/field_film.loft) integrates the coating into a moving field with bounded strip shadows and a reflected receiver. The [beta scene](../scenes/orbital_burn/beta.loft) supplies the camera, emitters and material responses.
+
 ## Browser materials
 
 For WebGL 2 use the [rolled metal and enamel generator](materials/rolled_alloy.js), [fragment material](materials/rolled_alloy.glsl) and [anisotropic light response](materials/metal_light.glsl). See [how to bind the stock](../scenes/orbital_burn/lighting.md#orbital-light) or inspect the [live example](../design_docs/screen_studies/serenity-orbit.html). The same generator packs [Continuum rows](materials/continuum.loft) for WebGPU.

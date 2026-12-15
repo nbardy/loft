@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Finish study · Loft</title>
+<style>
+:root{color-scheme:dark;--paper:#f3eee4;--soft:#b2b5b8;--gold:#edb278;--rule:#343639}
+*{box-sizing:border-box}
+body{margin:0;background:#111214;color:var(--paper);font:15px system-ui,sans-serif;accent-color:var(--gold)}
+main{width:min(94%,1280px,max(800px,160svh - 360px));margin:clamp(16px,3vh,36px) auto}
+header,nav,label{display:flex;align-items:center;gap:12px}
+header{justify-content:space-between;margin-bottom:18px}
+h1{margin:0;font:500 clamp(27px,3vw,42px) Georgia,serif;letter-spacing:-.025em}
+small,output{font:12px ui-monospace,monospace;color:var(--gold)}
+small{letter-spacing:.15em;text-transform:uppercase}
+figure{position:relative;margin:0;background:#08090b;border-radius:7px;overflow:hidden}
+canvas{display:block;width:100%;height:auto;aspect-ratio:2}
+#status:not(:empty){position:absolute;inset:0;display:grid;place-items:center;padding:18px;text-align:center;background:#141518;overflow:auto}
+fieldset{padding:0;margin:0;border:0;min-width:0}
+button,select{font:inherit;cursor:pointer;color:var(--soft);background:transparent;border:1px solid transparent;border-radius:5px;padding:9px 12px}
+select{color:var(--paper);border-color:var(--rule);background:#191b1e}
+button:hover,button:focus-visible{color:white;background:#282a2e}
+button[aria-pressed=true]{color:var(--gold);background:#312820;border-color:#64482e}
+nav{flex-wrap:wrap;gap:4px;margin:14px 0}
+#reset{margin-left:auto}
+section{border-top:1px solid var(--rule);padding-top:18px;display:grid;grid-template-columns:repeat(3,1fr);gap:4%}
+label{justify-content:space-between}
+input{margin:8px 0 0;width:100%;height:28px;cursor:pointer}
+@media(max-width:700px){
+  main{width:94%}header{gap:6px}nav{display:grid;grid-template-columns:repeat(3,1fr)}
+  button,select{padding:10px 4px;font-size:14px}#reset{margin:0}
+  section{grid-template-columns:1fr;gap:14px}input{margin-top:2px}
+}
+</style>
+<main>
+  <header><div><small>Loft · Materials</small><h1>Finish study</h1></div>
+    <select id="channel" aria-label="Render channel">
+      <option value="0">Beauty</option><option value="1">Base colour</option>
+      <option value="2">Normal</option><option value="3">Roughness</option>
+      <option value="4">Metallic</option><option value="5">Occlusion</option>
+    </select>
+  </header>
+  <figure>
+    <canvas id="plate" width="1600" height="800" aria-label="Four curved samples under strip lights"></canvas>
+    <div id="status" role="status">Preparing the surfaces…</div>
+  </figure>
+  <fieldset id="controls" disabled>
+    <nav aria-label="Specimen">
+      <button data-sample="-1" aria-pressed="true">Compare</button>
+      <button data-sample="0">Enamel</button><button data-sample="1">Brass</button>
+      <button data-sample="2">Stoneware</button><button data-sample="3">Leather</button>
+      <button id="reset">Reset</button>
+    </nav>
+    <section>
+      <div><label for="light">Light position <output id="position"></output></label>
+        <input type="range" id="light" min="-1" max="1.8" step=".01" value="0"></div>
+      <div><label for="amount">Surface detail <output id="strength"></output></label>
+        <input type="range" id="amount" min="0" max="1" step=".01" value="1"></div>
+      <div><label for="width_mm">View width <output id="width"></output></label>
+        <input type="range" id="width_mm" min="12" max="640" value="320"></div>
+    </section>
+  </fieldset>
+</main>
+<script>
+const {plan,offsets}=/*PLAN*/
+const $=id=>document.getElementById(id)
+const canvas=$('plate'),channel=$('channel'),width=$('width_mm'),light=$('light'),amount=$('amount')
+let failed=false
+function fail(error){
+  if(failed)return
+  failed=true
+  canvas.dataset.ready='false'
+  $('controls').disabled=channel.disabled=true
+  $('status').textContent=error.message || String(error)
+  console.error(error)
+}
+async function start(){
+  if(!navigator.gpu)throw Error('WebGPU is unavailable. Open this page in a WebGPU browser from a local file, localhost or HTTPS.')
+  const adapter=await navigator.gpu.requestAdapter()
+  if(!adapter)throw Error('No WebGPU adapter found. Enable hardware acceleration and reload.')
+  const device=await adapter.requestDevice()
+  device.lost.then(info=>fail(Error('GPU disconnected. Reload the page. '+info.message)))
+  device.addEventListener('uncapturederror',e=>fail(e.error))
+  const context=canvas.getContext('webgpu')
+  if(!context)throw Error('This browser cannot display a WebGPU canvas.')
+  // The plate returns linear display light. Encode once at attachment write.
+  const format=navigator.gpu.getPreferredCanvasFormat(),srgb=format+'-srgb'
+  context.configure({device,format,viewFormats:[srgb],alphaMode:'opaque',colorSpace:'srgb'})
+  const B=GPUBufferUsage
+  const storage=size=>device.createBuffer({size,usage:B.STORAGE})
+  const tables={Wear:storage(349525*4),WearMoments:storage(4097*16)}
+  const frame=device.createBuffer({size:256,usage:B.UNIFORM|B.COPY_DST})
+  device.queue.writeBuffer(frame,40*4,new Uint32Array([canvas.width,canvas.height]))
+  const words=new Float32Array(Math.max(...offsets)+4)
+  const params=device.createBuffer({size:words.byteLength,usage:B.STORAGE|B.COPY_DST})
+  const passes=await Promise.all(plan.passes.map(async ({Authored:p})=>{
+    const module=device.createShaderModule({label:p.label,code:plan.modules[p.module].wgsl})
+    const cs=p.run.Compute,fs=p.run.FullScreen
+    const pipeline=cs
+      ? await device.createComputePipelineAsync({layout:'auto',compute:{module,entryPoint:cs.entry}})
+      : await device.createRenderPipelineAsync({layout:'auto',vertex:{module,entryPoint:fs.vertex},
+          fragment:{module,entryPoint:fs.fragment,targets:[{format:srgb}]}})
+    const globals=cs?[]:[{binding:0,resource:{buffer:frame}},{binding:2,resource:{buffer:params}}]
+    const inputs=[...p.bindings,...p.named_bindings].map(([group,binding,key])=>{
+      if(group!==1 || !tables[key])throw Error('Unknown plate resource '+key)
+      return {binding,resource:{buffer:tables[key]}}
+    })
+    const groups=[globals,inputs].map((entries,i)=>device.createBindGroup({layout:pipeline.getBindGroupLayout(i),entries}))
+    return encoder=>{
+      const pass=cs?encoder.beginComputePass():encoder.beginRenderPass({colorAttachments:[{
+        view:context.getCurrentTexture().createView({format:srgb}),loadOp:'clear',storeOp:'store'
+      }]})
+      pass.setPipeline(pipeline)
+      groups.forEach((group,i)=>pass.setBindGroup(i,group))
+      if(cs)pass.dispatchWorkgroups(...cs.extent.Groups)
+      else pass.draw(fs.targets.vertices)
+      pass.end()
+    }
+  }))
+  const warmup=device.createCommandEncoder()
+  passes[0](warmup)
+  passes[1](warmup)
+  device.queue.submit([warmup.finish()])
+  let sample=-1,pending=false,count=0
+  const choices=document.querySelectorAll('[data-sample]')
+  function update(){
+    $('width').value=width.value+' mm'
+    $('strength').value=Math.round(amount.value*100)+'%'
+    $('position').value=Number(light.value).toFixed(2)
+    if(pending || failed)return
+    pending=true
+    requestAnimationFrame(async ()=>{
+      pending=false
+      if(failed)return
+      try{
+        const state=[sample,width.value,light.value,amount.value,channel.value]
+        offsets.forEach((word,i)=>words[word]=state[i])
+        device.queue.writeBuffer(params,0,words)
+        const commands=device.createCommandEncoder()
+        passes[2](commands)
+        device.queue.submit([commands.finish()])
+        await device.queue.onSubmittedWorkDone()
+        if(failed)return
+        canvas.dataset.frame=++count
+        canvas.dataset.ready='true'
+        $('status').textContent=''
+        $('controls').disabled=false
+      }catch(error){fail(error)}
+    })
+  }
+  function select(id){
+    if(id===-1)width.value=320
+    else if(sample===-1)width.value=72
+    sample=id
+    for(const b of choices){
+      const selected=Number(b.dataset.sample)===sample
+      b.setAttribute('aria-pressed',selected)
+      if(selected)canvas.setAttribute('aria-label',(id===-1?'Enamel, brass, stoneware and leather':b.textContent)+' under strip lights')
+    }
+    update()
+  }
+  for(const b of choices)b.onclick=()=>select(Number(b.dataset.sample))
+  for(const input of [channel,width,light,amount])input.oninput=update
+  $('reset').onclick=()=>{
+    channel.value=light.value=0
+    amount.value=1
+    select(-1)
+  }
+  select(-1)
+}
+start().catch(fail)
+</script>
+</html>

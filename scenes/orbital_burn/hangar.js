@@ -3,9 +3,11 @@
 function dockView(surface,transfer) {
   const gl=surface.getContext('webgl2',{antialias:true,alpha:false,preserveDrawingBuffer:true})
   if(!gl) throw Error('Hangar requires WebGL 2. Return to the film to use the mesh preview.')
-  const {vertex,faces,ranges}=retroMesh()
+  const beta=data.dockBeta,charts=[]
+  const {vertex,faces,ranges}=beta?retroMesh(charts,...fittings):retroMesh()
   const points=vertex.length/11
-  if(transfer.length!==points*16*poseHull.stops.length) throw Error('Mismatched hangar light table')
+  if(beta && charts.length!==points*2)throw Error('Mismatched hangar plate charts')
+  if(transfer.length!==points*16*(beta?1:poseHull.stops.length)) throw Error('Mismatched hangar light table')
   const positions=new Float32Array(points*6)
   poseHull(vertex,ranges,0,positions)
   const gear=landingGear(),feet=gear.vertex.length/11
@@ -48,9 +50,15 @@ function dockView(surface,transfer) {
     if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p))
     return p
   }
-  const hull=program(light+vertexSource,frag), apron=program(
+  // The parked attitude indicator references deck vertical. No orbital
+  // sky pass or film clock is needed to illuminate the instrument panel.
+  const fitted=beta?'#define FITTED\n':''
+  const material=beta?[beta.stock,beta.weather,beta.light,
+    'const vec3 planetAxis=vec3(0.,-1.,0.);',beta.instruments].join('\n'):''
+  const vertexShader=fitted+light+vertexSource
+  const hull=program(vertexShader,frag,fitted+common+material+'\n'), apron=program(
     'out vec2 uv; void main(){uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(2.*uv-1.,0.,1.);}',deck)
-  function upload(rows,indices,usage) {
+  function upload(rows,indices,usage,chart) {
     const vao=gl.createVertexArray(),vbo=gl.createBuffer()
     gl.bindVertexArray(vao)
     gl.bindBuffer(gl.ARRAY_BUFFER,vbo)
@@ -63,10 +71,17 @@ function dockView(surface,transfer) {
       gl.vertexAttribPointer(attr,size,gl.FLOAT,false,19*4,offset*4)
       offset+=size
     }
+    // The uncharted gear VAO leaves this input disabled (zero UV).
+    if(chart){
+      gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer())
+      gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(chart),gl.STATIC_DRAW)
+      gl.enableVertexAttribArray(6)
+      gl.vertexAttribPointer(6,2,gl.FLOAT,false,0,0)
+    }
     gl.bindVertexArray(null)
     return {vao,vbo}
   }
-  const body=upload(packed,faces,gl.STATIC_DRAW)
+  const body=upload(packed,faces,gl.STATIC_DRAW,beta && charts)
   const struts=upload(links,gear.faces,gl.DYNAMIC_DRAW)
   function drawOpaque(){
     gl.bindVertexArray(struts.vao)
@@ -80,7 +95,7 @@ function dockView(surface,transfer) {
     'void main(){gl_Position=vec4(lightClip(position),1.);}', 'void main(){}','')
   // The coarse transfer cannot see under the clamps. A camera depth
   // pass resolves these contacts independently of the directional key.
-  const depthOnly=program(light+vertexSource,'void main(){}','')
+  const depthOnly=program(vertexShader,'void main(){}','')
   const W=surface.width,H=surface.height,res=2048
   function depthMap(unit,width,height,filter,compare) {
     const fb=gl.createFramebuffer(),tex=gl.createTexture()
@@ -100,6 +115,11 @@ function dockView(surface,transfer) {
   const contactFB=depthMap(gl.TEXTURE2,W,H,gl.NEAREST,gl.NONE)
   gl.useProgram(hull)
   gl.uniform1i(gl.getUniformLocation(hull,'sceneDepth'),2)
+  if(beta){
+    gl.activeTexture(gl.TEXTURE3)
+    uploadWear(gl)
+    gl.uniform1i(gl.getUniformLocation(hull,'wearMap'),3)
+  }
   const shadowFB=depthMap(gl.TEXTURE1,res,res,gl.LINEAR,gl.COMPARE_REF_TO_TEXTURE)
   let previous=-1
   function hinge(fold) {
@@ -149,7 +169,7 @@ function dockView(surface,transfer) {
     gl.disable(gl.BLEND)
     gl.bindVertexArray(null)
   }
-  return function render({yaw,pitch,size,aim,finish,travel,roll=0,range=6.85}){
+  return function render({yaw,pitch,size,aim,finish,travel,roll=0,range=6.85,near=.25}){
     // Unload the feet before unlocking. Running the same curve backwards
     // seats all three locks before contact, even after reversing mid-stroke.
     const t=Math.min(1,travel/.48),lift=.405*t*t*(3-2*t)
@@ -159,6 +179,9 @@ function dockView(surface,transfer) {
     const back=[c*x,s,c*z],eye=back.map((k,i)=>k*range+aim[i])
     const a=cos(roll),b=sin(roll)
     eye[1]+=lift
+    // Depth = A - B/d. Keep camera and contact reconstruction in sync
+    // when entering the flight deck inside the exterior near plane.
+    const A=25.25/(25.25-near)
     for(const p of [hull,apron,depthOnly]) {
       gl.useProgram(p)
       gl.uniform1f(gl.getUniformLocation(p,'lift'),lift)
@@ -167,6 +190,7 @@ function dockView(surface,transfer) {
       gl.uniform3f(gl.getUniformLocation(p,'upAxis'),-b*z-a*x*s,a*c,b*x-a*z*s)
       gl.uniform3f(gl.getUniformLocation(p,'forwardAxis'),-c*x,-s,-c*z)
       gl.uniform2f(gl.getUniformLocation(p,'extent'),size*W/H/(2*range),size/(2*range))
+      if(beta && p!==apron) gl.uniform2f(gl.getUniformLocation(p,'depthAB'),A,A*near)
       if(p===hull) gl.uniform1f(gl.getUniformLocation(p,'polished'),finish)
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER,contactFB)
@@ -201,6 +225,17 @@ function dockView(surface,transfer) {
     dorsal:[-1.96,.84,3.12,[0,.13,-.11]],
     drive:[-2.55,.169,2.29,[0,.016,-1.36]]
   }
+  if(data.dockBeta){
+    views.registry=[-1.23,.265,.243,[-.339,.136,1.049],-.15,.725]
+    views.console=[3.12465,.3519,.259,[0,.441,1.92],.009,.188582,.0025]
+    const angles=room.querySelector('[data-angle]').parentElement
+    for(const [name,label] of [['registry','Registry'],['console','Flight deck']]){
+      const b=document.createElement('button')
+      b.dataset.angle=name
+      b.textContent=label
+      angles.append(b)
+    }
+  }
   const looks=[...room.querySelectorAll('[data-coat]')],modes=[...room.querySelectorAll('[data-angle]')]
   const control=$('dock-gear')
   let current,render,redraw=0,finish,drag,travel=0,target=0,last=0
@@ -227,8 +262,8 @@ function dockView(surface,transfer) {
     paint()
   }
   function select(name){
-    const [yaw,pitch,size,aim,roll=0,range=6.85]=views[name]
-    current={yaw,pitch,size,aim,roll,range}
+    const [yaw,pitch,size,aim,roll=0,range=6.85,near=.25]=views[name]
+    current={yaw,pitch,size,aim,roll,range,near}
     for(const b of modes)b.setAttribute('aria-pressed',b.dataset.angle===name)
     paint()
   }
@@ -243,9 +278,9 @@ function dockView(surface,transfer) {
     if(!current) return
     current.yaw+=dx
     // A view from beneath the deck breaks the mirrored projection.
-    const lower=Math.asin((-.834-current.aim[1])/current.range)
+    const lower=Math.asin(Math.max(-1,(-.834-current.aim[1])/current.range))
     current.pitch=Math.max(lower,Math.min(1.49,current.pitch+dy))
-    current.size=Math.max(.59,Math.min(5.8,current.size*zoom))
+    current.size=Math.max(data.dockBeta ? .045 : .59,Math.min(5.8,current.size*zoom))
     for(const b of modes)b.setAttribute('aria-pressed',false)
     paint()
   }
@@ -278,7 +313,7 @@ function dockView(surface,transfer) {
   async function start(){
     status.textContent='Preparing the dock lights…'
     try {
-      if(!render)render=dockView(surface,await unpack(data.transfer))
+      if(!render)render=dockView(surface,await unpack((data.dockBeta || data).transfer))
       control.disabled=false
       last=performance.now()
       paint()

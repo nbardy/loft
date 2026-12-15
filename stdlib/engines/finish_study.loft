@@ -1,0 +1,19 @@
+use stdlib::materials::bsdf::{ggx_strip_dv}
+use stdlib::materials::weathered_coat::{weathered_coat}
+use stdlib::post::display::{agx_display}
+
+# library supplies sample_finish(index, uv_m, form, pixel_m, amount) -> Finish.
+# settings() = [sample (-1 for all four), view width mm, light shift, amount].
+# channel() = 0 beauty, 1 base, 2 normal, 3 roughness, 4 metal, 5 access.
+# context Compare four procedural finishes on curved blanks under moving strip lights.
+pub schedule finish_study(library,settings,channel) {
+  weathered_coat(Wear)
+  pass finish_plate reads [FrameUniform,Wear] writes [Swapchain] {
+    draw("finish_study.wgsl","screen","plate",vertices: 3,cull: none,
+      noise: "../noise/value3.wgsl", grad: "../noise/grad_deriv.wgsl",
+      grain: "../materials/stock_grain.wgsl",
+      wear: "../materials/weathered_coat.wgsl", score: "../materials/scoring.wgsl",
+      formed: "../materials/formed_surface.wgsl", library: library, strip: ggx_strip_dv,
+      settings: settings, channel: channel, display: agx_display)
+  }
+}

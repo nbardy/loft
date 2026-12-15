@@ -88,6 +88,96 @@ fn fieldFresnel(c:Coat,v:vec3f)->vec3f {
     let f0=mix(vec3f(.039),c.color,c.metal);
     return mix(f0,max(vec3f(1.-c.rough),f0),pow(1.-saturate(dot(c.n,v)),5.));
 }
+// One-sided rectangular strips in field space. Supply orthogonal half
+// vectors with cross(halfLength,halfWidth) pointing out of the luminous
+// face. Radiance is per unit projected solid angle, not total lamp power.
+struct FieldStrip {
+    center:vec3f, halfLength:vec3f, halfWidth:vec3f, radiance:vec3f
+}
+// Set these for each shutter sample. Zero count preserves existing rigs.
+var<private> fieldStrips:array<FieldStrip,4>;
+var<private> fieldStripCount:i32;
+var<private> fieldStripSamples:i32;
+var<private> fieldStripShadows:bool;
+var<private> fieldStripBounce:bool;
+
+// Test only the open segment from a normal-biased origin to this cell.
+// A region-zero bound can shorten a step but never represents a blocker.
+// An unresolved segment gets no light, even at grazing incidence.
+fn fieldStripVisibility(origin:vec3f,endpoint:vec3f)->f32 {
+    let delta=endpoint-origin;
+    let distance=length(delta);
+    let ray=delta/max(distance,1.e-8);
+    let end=fieldExit(origin,ray,0.,distance-.0004,.00035);
+    var t=.0004;
+    for(var i=0;i<48 && t<end;i++){
+        let probe=field(origin+t*ray);
+        if fieldSurface(probe.y) && probe.x<.00035 {return 0.;}
+        t+=max(.00025,.74*probe.x);
+    }
+    return select(0.,1.,t>=end);
+}
+
+// Differentiate normalize(v + normalize(source-p)) along both cell axes.
+// Project onto the shading tangent plane. Unlike a circular cone this
+// retains both orientation and foreshortening as the receiver moves.
+fn fieldStripAxis(edge:vec3f,l:vec3f,h:vec3f,n:vec3f)->vec3f {
+    let projected=edge-l*dot(l,edge);
+    let dh=projected-h*dot(h,projected);
+    return dh-n*dot(n,dh);
+}
+fn fieldStripLight(p:vec3f,n:vec3f,v:vec3f,c:Coat,samples:i32)->vec3f {
+    let nv=dot(c.n,v);
+    if nv<=0. {return vec3f(0.);}
+    let taps=clamp(samples,1,8);
+    let alpha2=sq(max(.002,sq(c.rough)));
+    let gv=sqrt(alpha2+(1.-alpha2)*nv*nv);
+    let f0=mix(vec3f(.039),c.color,c.metal);
+    var total=vec3f(0.);
+    for(var j=0;j<min(fieldStripCount,4);j++){
+        let lamp=fieldStrips[j];
+        let a=lamp.halfLength/f32(taps);
+        let b=lamp.halfWidth;
+        let area=4.*cross(a,b);
+        let face=dot(area,p-lamp.center);
+        if face<=0. || all(lamp.radiance<=vec3f(0.)) {continue;}
+        for(var k=0;k<taps;k++){
+            let targetPoint=lamp.center+f32(2*k+1-taps)*a;
+            let d=targetPoint-p;
+            let d2=dot(d,d);
+            if d2<1.e-8 || dot(n,d)<=0. {continue;}
+            let inv=inverseSqrt(d2);
+            let l=d*inv;
+            let nl=dot(c.n,l);
+            if nl<=0. {continue;}
+            if fieldStripShadows && fieldStripVisibility(p+.003*n,targetPoint)==0. {continue;}
+            // Midpoint quadrature of cos(theta_light) dA / distance².
+            let omega=face*inv*inv*inv;
+            let ih=inverseSqrt(max(dot(v+l,v+l),1.e-10));
+            let h=(v+l)*ih;
+            let x=fieldStripAxis(a,l,h,c.n)*(inv*ih);
+            let y=fieldStripAxis(b,l,h,c.n)*(inv*ih);
+            // GGX as in ggx_strip_dv, with both projected half axes.
+            // C = alpha² I + xxᵀ + yyᵀ. Expand det(C) and hᵀadj(C)h
+            // as sums of squares to stay positive for nearly parallel axes.
+            let det=alpha2*(alpha2+dot(x,x)+dot(y,y))+sq(dot(c.n,cross(x,y)));
+            let z=dot(c.n,h);
+            let across=cross(c.n,h);
+            let q=z*z+(alpha2*dot(across,across)+sq(dot(across,x))+sq(dot(across,y)))/det;
+            let gl=sqrt(alpha2+(1.-alpha2)*nl*nl);
+            let dv=.5/(sqrt(det)*q*q*max(1.e-8,nl*gv+nv*gl));
+            let f=mix(f0,vec3f(1.),pow(1.-saturate(dot(v,h)),5.));
+            let diffuse=c.color*(1.-c.metal)*(1.-f);
+            total+=lamp.radiance*(omega*nl*.318309886)*(diffuse+dv*f);
+        }
+    }
+    return total;
+}
+
+// Keep the second receiver for the same strip integrator as the primary.
+// Read it only for a nonzero reflection weight in this shutter sample.
+struct StripReceiver { p:vec3f, n:vec3f, coat:Coat }
+var<private> reflectedReceiver:StripReceiver;
 // One actual field intersection along the reflected ray. Increase its
 // footprint with travel, and let coarse surfaces converge to sky irradiance.
 // RGB is the hit radiance; alpha is the weight in the environment integral.
@@ -108,6 +198,9 @@ fn fieldReflection(o:vec3f,r:vec3f,fp:f32,rough:f32,l:vec3f)->vec4f {
                  +b.yxy*field(q+b.yxy).x+b.xxx*field(q+b.xxx).x;
             let n=g*inverseSqrt(max(dot(g,g),1.e-24));
             let mat=pigment(q,n,-r,hit.y,footprint);
+            if fieldStripCount>0 && fieldStripBounce {
+                reflectedReceiver=StripReceiver(q,n,mat);
+            }
             // A reflected surface can face the planet while the first faces space.
             // Close the second hit on the world, without another recursive ray.
             let film=filmTier()>0 && frameRig().x==0.;
@@ -221,6 +314,30 @@ fn lighting(p:vec3f,n:vec3f,v:vec3f,id:f32,fp:f32)->vec3f {
     if mixRay>.001 && dot(n,r)>.035 && mode!=1. {
         hit=fieldReflection(origin,r,fp,c.rough,l);
     }
+    var strips=vec3f(0.);
+    if fieldStripCount>0 && (mode==0. || mode==6.) {
+        // One inlined field walk for both vertices. The emitter's GGX
+        // reflection is in the direct integral at each vertex, so the
+        // mirror ray only traces geometry and never adds the lamp twice.
+        let bounce=fieldStripBounce && hit.a>0.;
+        for(var depth=select(0,1,mode==6.);depth<=select(0,1,bounce);depth++){
+            var surface=StripReceiver(p,n,c);
+            var eye=v;
+            var taps=clamp(fieldStripSamples,1,8);
+            if depth==1 {
+                surface=reflectedReceiver;
+                eye=-r;
+                taps=(taps+1)/2;
+                // Approximate convolution of the two slope distributions.
+                // GGX alpha is roughness squared, so add fourth powers.
+                let width=sq(sq(c.rough))+sq(sq(surface.coat.rough));
+                surface.coat.rough=min(1.,sqrt(sqrt(width)));
+            }
+            let light=fieldStripLight(surface.p,surface.n,eye,surface.coat,taps);
+            if depth==0 {strips=light;}
+            else {hit=vec4f(min(hit.rgb+light,vec3f(12.)),hit.a);}
+        }
+    }
     if mode==6. {return hit.rgb*hit.a*mixRay;}
     let incoming=mix(lights.specular,hit.rgb,hit.a*mixRay);
     let reflected=incoming*f*(1.-.67*c.rough)*mix(ao,1.,.32*nv);
@@ -228,5 +345,6 @@ fn lighting(p:vec3f,n:vec3f,v:vec3f,id:f32,fp:f32)->vec3f {
     if vis>0. {key=direct(c,v,l,lights.width*.54)*lights.key*vis;}
     var fill=vec3f(0.);
     if mode==0. {fill=localRadiance(p,v,c,id,l,vis,ao);}
+    if fieldStripCount>0 {fill+=strips;}
     return max(vec3f(0.),diffuselyLit*ao+reflected+(key+rim)*sqrt(ao)+c.glow+fill);
 }

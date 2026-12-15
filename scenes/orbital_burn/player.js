@@ -259,6 +259,15 @@ $('save').onclick=async()=>{
   link.click()
   setTimeout(()=>URL.revokeObjectURL(link.href),10000)
 }
+const study=$('light-study')
+const lightSettings={
+  full:{},direct:{bounce:0},open:{shadows:0,bounce:0},wear:{strips:0},original:{wear:0,strips:0}
+}
+study.onchange=()=>{
+  // A completed take keeps its own lighting. Never label old pixels as
+  // the newly selected study before the requested re-render finishes.
+  notes('Next Loft render · '+study.selectedOptions[0].textContent)
+}
 $('bake').onclick=async()=>{
   if(rendering) {cancel=true; notes('Stopping at the next tile…');return}
   stop()
@@ -268,7 +277,7 @@ $('bake').onclick=async()=>{
   clearCache()
   $('bake').textContent='Cancel'
   $('save').hidden=true
-  for(const el of [...cuts,$('retro'),$('chrome'),$('quality'),$('scrub'),$('play'),$('lab'),$('inspect')]) el.disabled=true
+  for(const el of [...cuts,study,$('retro'),$('chrome'),$('quality'),$('scrub'),$('play'),$('lab'),$('inspect')]) el.disabled=true
   const quality=$('quality').value
   const single=quality!=='film' && quality!=='fine'
   const [w,h,samples]={proof:[960,416,4],still:[1920,832,16],reference:[1920,832,16],
@@ -280,7 +289,7 @@ $('bake').onclick=async()=>{
     const frames=[], start=performance.now()
     for(let i=0;i<(single?1:count) && !cancel;i++) {
       const index=single?frame:i
-      display(await renderer.render(index/fps,{adaptive:quality!=='reference',cancelled:()=>cancel}))
+      display(await renderer.render(index/fps,{...lightSettings[study.value],adaptive:quality!=='reference',cancelled:()=>cancel}))
       time(index)
       frames.push(await encode(screenCanvas))
       if(!single) {
@@ -292,7 +301,7 @@ $('bake').onclick=async()=>{
     if(single) {
       still=frames[0]
       const policy=quality==='reference'?'fixed 16':'adaptive up to '+samples
-      notes('Loft still  /  '+w+' × '+h+'  /  '+policy+'. Scrub to return to motion.')
+      notes((study.hidden?'Loft still':study.selectedOptions[0].textContent)+'  /  '+w+' × '+h+'  /  '+policy+'. Scrub to return to motion.')
     } else {
       film={frames,width:w,height:h}
       still=null
@@ -309,7 +318,7 @@ $('bake').onclick=async()=>{
     rendering=false
     $('bake').textContent='Render with Loft'
     $('save').hidden=!film && !still
-    for(const el of [...cuts,$('retro'),$('chrome'),$('quality'),$('scrub'),$('play'),$('lab'),$('inspect')]) el.disabled=false
+    for(const el of [...cuts,study,$('retro'),$('chrome'),$('quality'),$('scrub'),$('play'),$('lab'),$('inspect')]) el.disabled=false
     time(frame)
     if(!still) draw(frame)
     else if(cancel || !single) {
@@ -349,9 +358,13 @@ function leaveLab() {
 async function boot(){
   weather=packWeather(await unpack(data.weather))
   preview=makePreview(canvas,weather,await unpack(data.transfer))
+  if(data.dockBeta && navigator.gpu){
+    study.hidden=false
+    document.title='Serenity Ultra · Field film beta'
+  }
   first=location.hash!=='#reveal'
   // Keep the ship out of the poster so the first play reveals it.
-  frame=first?21:96
+  frame=data.dockBeta && location.hash==='#orbit'?246:first?21:96
   time(frame)
   draw(frame)
   message()

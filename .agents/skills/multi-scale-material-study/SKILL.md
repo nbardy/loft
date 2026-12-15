@@ -1,8 +1,8 @@
 ---
 name: multi-scale-material-study
 description: >-
-  Run Loft 4×3 ingredient and lighting studies for Forest, Heron, and Hairy,
-  Leafy, or Pixar Golems. Use for material or finish comparisons across physical
+  Run Loft procedural finish, image-free surface, wear and lighting studies,
+  including 4×3 comparisons for Forest, Heron, and Hairy, Leafy, or Pixar Golems. Use for material or finish comparisons across physical
   scales, native-crop review, and 3D verification under calibrated scene light.
 ---
 
@@ -11,15 +11,40 @@ description: >-
 For a quick ball, bevel and lighting comparison, start with [Visual studies](../../../docs/STUDIES.md) or `loft docs studies`. Use the larger matrix below when the decision depends on physical scale.
 
 Start with the feature and finish decision the showcase needs. Name one focal cue,
-the reference crop and its scale, the light that should reveal it, and the quiet
+a clean control or reference crop and its scale, the light that should reveal it, and the quiet
 areas around it. Define the form in clay before adding surface detail. Read the
 [Texture Craft Guide](../../../docs/TEXTURE_CRAFT_GUIDE.md) and pair with
 `visual-art-direction` and [SDF Character Craft](../sdf-character-craft/SKILL.md)
 for composition and character forms.
 
+## Image-free comparison
+
+Read [Procedural finishes](../../../docs/PROCEDURAL_FINISHES.md) and start with the [Loft finish study](../../../scenes/finish_study/main.loft). Use [these substrate recipes](../continuum-pbr-craft/references/procedural-finishes.md) to select a real feature size, placement rule and expected light response. A clean seeded specimen is the reference. Keep the same physical landmark centred throughout the zoom.
+
+For a quick decision, render the control and one treatment at the intended view and the closest useful crop. For a full comparison, use the four rows below at each of the three widths. Keep any unsupported layers disabled. For example, test a pressed grain and then a thumb path on rubber. Save blade scratches for an object with a reason to have them.
+
+| Row | Hold the seed and geometry fixed | Expected change |
+| --- | --- | --- |
+| 1 | Clean substrate with its broad finish | The form and main return read without detail. |
+| 2 | Add formed grain, pores or tool marks | A rake reveals local direction. A broad source still reads as a continuous shape. |
+| 3 | Add one local event such as compression, dampness or a chip | The exposed patch changes more than its protected neighbour. The substrate remains identifiable. |
+| 4 | Change one quantity from row 3, such as doubling cut depth or halving coverage | Depth changes the normal response. Coverage changes the area affected. Predict which row will survive the pullback. |
+
+At 1200 pixels across the widths below, a 12 mm thumb path occupies 150, 30 and 8 pixels. A recurring 0.4 mm pore pitch occupies 5, 1 and 0.27 pixels. Expect distinct pores in the first view and a stable broader reflection in the other two. A 256² tile across 96 mm would already sample that pitch at only 1.07 texels per period. A larger output cannot recover it. Shorten the donor span or evaluate this band separately.
+
+### Review with the user
+
+- [ ] Show two labelled frames at equal exposure and physical width. Name the single changed input and give its values. Include a native crop at the same landmark.
+- [ ] Check colour, normal, roughness, coverage and beauty where available. Under opposite rakes a ridge should reverse its bright side. A stain stays on the same side. Inspect the quiet patch for accidental repeated marks.
+- [ ] Turn the object under a fixed light, then move only the light. A mark follows the object. The highlight travels across it. Check a curved surface, chart boundary and silhouette for stretching, false seams and flat edges.
+- [ ] Pull back through the transition in small steps. Look for a jump in highlight width, brightness drift or sparkling. Review the final framing at native size and as a thumbnail. Separate measurements from visual judgements and list any missing diagnostic passes.
+- [ ] State which variant to keep, why, and where its extra memory or shading cost becomes worthwhile. Recheck under the actual scene lights.
+
+For working examples, the [WebGL studio](../../../tools/loft-verify/serenity-stock-study.cjs) tests a material on simple forms and probes texture wrap. The [packed stock check](../../../tools/loft-verify/serenity-stock.cjs) compares reconstructed and terminal roughness. The [macro study](../../../tools/loft-verify/serenity-macro.cjs) shows fixed cameras and diagnostic captures. See [lighting notes](../../../scenes/orbital_burn/lighting.md) for invocation and interpretation. Borrow the test setup. Replace the ship scale, material IDs and exposure with the target's.
+
 ## Material and AA gates
 
-- **Real PBR first.** Start rock, bark, cloth, and metal with `pbr_pack` using Poly Haven CC0, MaterialX, or fal.ai packs before authoring procedural noise. See [Core Renders and importers](../../../docs/CORE_RENDERS.md).
+- **Select the source from the brief.** Build image-free studies from authored fields or seeded generated tables. For imported materials use `pbr_pack` with a supplied or licensed pack. See [Core Renders and importers](../../../docs/CORE_RENDERS.md).
 - **Keep stone and organic skin free of blanket gloss.** For porous stone, use base `roughness` 0.72–0.92, EON `diffuse_roughness` ≈ 0.85, and local damp patches with `coat_rough >= 0.42`. Keep unfiltered sky reflections off faces.
 - **Bandlimit fine detail with `bandlimit_lod`.** Use 8× Halton TAA for realtime, edge-aware RGSS for SDF stills, and 2×2 SSAA for dense raster stills. Set `strength = 0.0` for exact filtering bypass and use `aa_none` for raw AA diagnostics. See [Bandlimiting and AA](../../../docs/BANDLIMIT_AND_AA.md).
 
@@ -48,6 +73,8 @@ fixed in world units. At 1200 pixels across, the predicted pitches are
 Pass the optional `window` callback to [`micro_studio`](../../../stdlib/engines/micro_studio.loft) (as in [`smoke_granite_study.loft`](../../../scenes/smoke_granite_study.loft)) returning `vec2(width_mm, max_relief_mm)` for 96 / 480 / 1800 mm — no study-local copy of `micro_studio` is needed. The studio scales sample coordinates, footprint, and the 1.25× bake span automatically while keeping slopes exact. Record both mm/texel and mm/pixel. Resizing a 96 mm render leaves the physical study at 96 mm.
 
 ## Three spatial-frequency budgets
+
+The numerical contrast and repetition gates below target landscape and character studies. For a deliberately periodic weave, turning marks or a quiet glaze, declare expected peaks and contrasts from the construction instead. Check for unwanted tile repeats separately from intended spacing.
 
 | Band | Author and measure |
 | --- | --- |
@@ -87,7 +114,7 @@ overlap samples under rear light and repeat with `sss_weight = 0`. Leave
 
 ## Iterate natively on Metal with warm `loft-tools` + `--gpu-burst`
 
-Run **4–7 visual refinement rounds** natively on Apple M4 Metal using warm
+For the full Forest, Heron or Golem study, run **4–7 visual refinement rounds** natively on Apple M4 Metal using warm
 single-compile batching (`loft-tools run GRAPH.json` with `sweep`/`sheet`, or
 `loft-tools serve`) wrapped in **`agent-build --gpu-burst`** (`<= 90 s`,
 1-at-a-time, automatically verifies host memory floor and live hardware GPU
@@ -107,7 +134,7 @@ Reject the study if any native crop shows one of these failures:
 4. **Spot-coloured noise.** Pigment becomes isolated flecks rather than tracking the grain, wear or surviving layer.
 5. **Salt-and-pepper distance static.** Fine detail sparkles or breaks up the form at 480 or 1800 mm.
 6. **Flat SSS.** The thin edge looks painted. It shows no increase in transmission as thickness falls under a rear light, or still glows with SSS disabled.
-7. **Uninspected renders.** Open every final image and its native crops. Compare with an unresized reference crop and log its pixel rectangle.
+7. **Uninspected renders.** Open every final image and its native crops. Compare with an unresized control or reference crop and log its pixel rectangle.
 
 ## Verify the finalist in 3D
 

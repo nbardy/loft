@@ -13,7 +13,8 @@ async function verify() {
     await page.waitForSelector('#play:enabled')
     const checks=await page.evaluate(async()=>{
       const code=await program(),runs=[]
-      // The two initial ceilings select different pipelines. Match the
+      // The two ceilings select fragment vs pairs in the original film,
+      // or different tile boundaries in the heavier beta. Match the
       // actual cap at render time. The odd edge crosses multiple scratch tiles.
       for(const ceiling of [4,16]) {
         const scene=await makeFilm(code,weather,259,111,ceiling,0,{inspect:true})

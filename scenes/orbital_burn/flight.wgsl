@@ -13,7 +13,7 @@ fn continuum_load(i:u32)->ContinuumRow {return Stock[i];}
 {{FINISH}}
 // Keep the film and portable preview registered to the same rest-space
 // tooling. Reconstruct one slope covariance after filtering the raw moments.
-fn rolledLayer(c:Coat,p:vec3f,ng:vec3f,fp:f32,detail:f32,alloy:bool,paint:bool,polish:f32,arm:bool,az:f32)->Coat {
+fn stockLayer(c:Coat,p:vec3f,ng:vec3f,fp:f32,detail:f32,alloy:bool,paint:bool,polish:f32,arm:bool,az:f32)->Coat {
     // The CLI can render this scene without the offline player's host data.
     if Stock[0].w0==0u {return planished(c,p,fp,detail);}
     // Select the chart before perturbing the normal. A scratch may
@@ -51,6 +51,14 @@ fn rolledLayer(c:Coat,p:vec3f,ng:vec3f,fp:f32,detail:f32,alloy:bool,paint:bool,p
     return Coat(max(vec3f(.002),base),n,r,mix(c.metal,.87,primer*.67),c.glow);
 }
 {{TRANSPORT}}
+{{COATING}}
+{{SCORE}}
+{{RIG}}
+fn rolledLayer(c:Coat,p:vec3f,ng:vec3f,fp:f32,detail:f32,alloy:bool,paint:bool,polish:f32,arm:bool,az:f32)->Coat {
+    let stock=stockLayer(c,p,ng,fp,detail,alloy,paint,polish,arm,az);
+    return {{SURFACE}};
+}
+{{TRACE}}
 {{PLANET}}
 {{WAKE}}
 {{EMBER}}
@@ -77,6 +85,7 @@ var<private> starSum:vec4f;
 fn filmSample(uv:vec2f,t:f32)->FilmSample {
     setup(t);
     setupDrive(t);
+    {{LIGHTS}}
     let incoming=viewRay(uv);
     // The camera passes through the nozzle while the aperture covers
     // the frame. Keep the open bore and the outer field on the same ray.
@@ -99,35 +108,15 @@ fn filmSample(uv:vec2f,t:f32)->FilmSample {
     fieldRadius=2.7;
     filmExtraSteps=24;
     let chord=fieldRadius*fieldRadius-dot(center,center);
-    var cone=FilmCone(1.e6,1.e6);
-    var normal=vec3f(0.);
-    var region=0.;
-    var depth=1.e6;
-    var color=vec3f(0.);
+    var surface=FilmSample(vec3f(0.),vec3f(0.),0.,0.,0.,0.);
     if chord>0. && closest>0. && t<14.575 && (filmMode==0 || hullCandidate(eye,rd)) {
-        let far=closest+sqrt(chord);
-        var h=max(.01,closest-sqrt(chord));
-        for(var j=0;j<218;j++){
-            let p=eye+h*rd;
-            let s=field(p);
-            let fp=pixelAngle()*h;
-            let eps=clamp(.145*fp,.00015,.00124);
-            if s.x<eps && s.y!=0. {
-                let b=vec2f(eps*1.32,-eps*1.32);
-                let g=b.xyy*field(p+b.xyy).x+b.yyx*field(p+b.yyx).x
-                     +b.yxy*field(p+b.yxy).x+b.xxx*field(p+b.xxx).x;
-                let n=g*inverseSqrt(max(dot(g,g),1.e-22));
-                color=lighting(p,n,-rd,s.y,fp);
-                normal=n;
-                region=s.y;
-                depth=h;
-                break;
-            }
-            if s.y!=0. {cone=filmPass(cone,s.x,fp);}
-            h+=.73*max(s.x,.25*eps);
-            if h>far {break;}
-        }
+        let radius=sqrt(chord);
+        surface=fieldFilmRay(eye,rd,pixelAngle(),max(.01,closest-radius),closest+radius);
     }
+    let normal=surface.normal;
+    let region=surface.region;
+    let depth=select(1.e6,surface.depth,region!=0.);
+    var color=surface.rgb;
     openStars=vec4f(0.);
     if depth>9.e5 {color=background(rd);}
     else if t>14.3 {color=mix(color,background(rd),smoothstep(14.3,14.48,t));}
@@ -149,7 +138,7 @@ fn filmSample(uv:vec2f,t:f32)->FilmSample {
     let wave=select(0.,1.,shock.z>.012 || shock.w>.02);
     // At film quality give moving polished metal at least two pairs.
     let metal=select(0.,.06,hit && chromeAmount>.5 && options.w>0.);
-    let risk=max(max(metal,wave),filmRisk(cone,normal,rd,hit));
+    let risk=max(max(metal,wave),surface.risk);
     var result=(color+plume)*iris;
     if through>0. {
         let light=intakeLight(incoming)+firelight(uv,incoming,1.e6,-1.);

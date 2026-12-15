@@ -4,6 +4,10 @@ Start with the smallest feature the camera must resolve. For cedar, that might b
 ending at a torn strip. For gneiss, it might be the edge of a 2 mm crystal catching the sky.
 Keep the feature in the same place through a change of light, view and resolution.
 
+## Start from a description
+
+Use [procedural finishes](PROCEDURAL_FINISHES.md) and [the curved sample rig](../scenes/finish_study/main.loft) when there is no image. Run `loft render scenes/finish_study/main.loft --size 1440x720 --out out/finish.png`. Compare `--live amount=0` with `--live amount=1`. Move `--live light=1.65` and inspect `--live channel=3` for roughness. Change the substrate in `recipes.wgsl`. A groove in rubber can alter slope and roughness while staying entirely dielectric.
+
 ## Photograph a material in six lines
 
 The studio supplies the relief bake, horizon lighting, OpenPBR response and subsurface transport for a 96 mm macro view. Here is the complete second gallery scene.

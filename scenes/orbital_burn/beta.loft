@@ -1,0 +1,36 @@
+use stdlib::engines::field_film::{field_film}
+use self::inputs::{flight_inputs}
+
+param samples: f = 8 in 1..16
+param quality: f = 2 in 0..3
+param chrome: f = 0 in 0..1
+param exposure: f = 0.15 in -3..3
+param reflections: f = 1 in 0..1
+param shutter: f = 0.42 in 0..1
+param wear: f = 0.85 in 0..1
+param strips: f = 1 in 0..2
+param shadows: f = 1 in 0..1
+param bounce: f = 1 in 0..1
+fn policy() -> f { quality }
+fn polish() -> f { chrome }
+fn take() -> v4 { [samples,exposure,reflections,shutter] }
+fn look() -> v4 { [wear,strips,shadows,bounce] }
+
+schedule shot(coat,trace,coating,score,transport,adaptive) {
+  flight_inputs(Stock)
+  pass flight reads [FrameUniform,Weather,HullBounce,Swarm,Chamber,Stock,coat] writes [ColorHdr] {
+    draw("flight.wgsl","screen","film",vertices: 3,cull: none,
+      geometry: "../../stdlib/render/field_geometry.wgsl",
+      continuum: "../../stdlib/materials/continuum.wgsl",
+      noise: "../../stdlib/noise/value3.wgsl", sky: "../../stdlib/lighting/celestial.wgsl",
+      form: "../serenity/form.wgsl", finish: "../serenity/finish.wgsl",
+      trace: trace, coating: coating, score: score, rig: "rig.wgsl", lights: "rigLights();",
+      surface: "weatherPlate(stock,p,ng,fp,detail,alloy,paint,polish)", look: look,
+      transport: transport, sampling: "../../stdlib/sampling/pmj02.wgsl", adaptive: adaptive,
+      quality: policy, polish: polish, camera: "camera.wgsl", ember: "ember.wgsl",
+      sparks: "sparks.wgsl", planet: "planet.wgsl", wake: "wake.wgsl", settings: take)
+  }
+}
+schedule Main {
+  field_film(shot, 0.184)
+}

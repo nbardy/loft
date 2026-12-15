@@ -1,0 +1,12 @@
+use stdlib::engines::finish_study::{finish_study}
+
+param sample_id: f = -1 in -1..3
+param width_mm: f = 320 in 12..640
+param light: f = 0 in -1..1.8
+param amount: f = 1 in 0..1
+param channel: f = 0 in 0..5
+fn settings() -> v4 { [sample_id,width_mm,light,amount] }
+fn channel_id() -> f { channel }
+schedule Main {
+  finish_study("recipes.wgsl",settings,channel_id)
+}

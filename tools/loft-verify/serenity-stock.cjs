@@ -29,7 +29,17 @@ const coatWear=require('../../stdlib/materials/weathered_coat.js')
 for(const seed of [307,117,932]){
   const levels=coatWear(seed)
   assert.equal(levels.length,10)
-  levels.forEach((tile,i)=>assert.equal(tile.length,4*(512>>i)**2))
+  const words=seed===307 ? coatWear.pack() : coatWear.pack(seed)
+  assert(words instanceof Uint32Array)
+  assert.equal(words.length,349525)
+  // Verify WGSL level addressing and unpack4x8unorm channel order against
+  // every texel that the WebGL path uploads, including the terminal mip.
+  levels.forEach((tile,i)=>{
+    const side=512>>i, start=(1048576-4*side*side)/3
+    assert.equal(tile.length,4*side*side)
+    for(let j=0;j<tile.length;j++)
+      assert.equal((words[start+(j>>2)]>>>(8*(j%4)))&255,tile[j])
+  })
   const source=levels[0],last=levels.at(-1)
   assert.equal(last[0],128)
   assert.equal(last[1],128)

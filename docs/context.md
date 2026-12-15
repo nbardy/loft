@@ -8,6 +8,7 @@ Loft is a sound GPU meta-engine: one compiler + one generic `wgpu` runner; all r
 - Imported meshes → `loft play model.glb` or `RasterPbr` for your own draw rows.
 - Distance field with a pigment shader → `field_study` for studio light or `field_cinema` for a custom lens and world. Finish with `film_present`.
 - Custom geometry and motion buffers → `realtime_aaa`. World ray hits and light callbacks → `cinema_pathtrace`.
+- No texture images → fork `scenes/finish_study/main.loft`. Run `loft docs continuum-pbr-craft` to design the material and `loft docs multi-scale-material-study` to check it. For a moving field with cached wear and occluded strip lights, see `scenes/orbital_burn/beta.loft`.
 
 Run `loft context --guide engines` (or `loft docs engines`) for required inputs and examples. Use `loft context --section engines` for signatures.
 

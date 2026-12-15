@@ -1,0 +1,13 @@
+use stdlib::materials::weathered_coat::{weathered_coat}
+use stdlib::render::bloom_kawase::{film_present}
+
+# The shot owns its camera, field, surface shader and extra table bindings.
+# It receives a packed mip pyramid and the five matching WGSL fragments,
+# and supplies a linear ColorHdr pass before presentation.
+# context Adaptive field tracing with cached enamel wear and finite area lights.
+pub schedule field_film(shot, scatter = 0.13) {
+  weathered_coat(Wear)
+  shot(Wear, "field_film.wgsl", "../materials/weathered_coat.wgsl",
+       "../materials/scoring.wgsl", "../render/field_transport.wgsl", "../sampling/adaptive_film.wgsl")
+  film_present(scatter)
+}

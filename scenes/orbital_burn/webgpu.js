@@ -18,8 +18,13 @@ async function makeFilm({plan,slots,pairs}, weather, width, height, samples, chr
     const frame=new ArrayBuffer(256), words=new Uint32Array(frame)
     words[40]=width
     words[41]=height
+    const beta=slots.length===10
+    // Fixed four-sample fragments with secondary shadows can exhaust a
+    // Metal command buffer even on a small scissor. Split at a pair.
+    const paired=samples>4 || (beta && samples>1)
     const controls=new Float32Array(Math.max(...slots)+4)
-    slots.forEach((at,i)=>{controls[at]=[samples,.15,1,.42,chrome,samples<=4?1:2][i]})
+    const defaults=[samples,.15,1,.42,chrome,samples<=4?1:2,.85,1,1,1]
+    slots.forEach((at,i)=>{controls[at]=defaults[i]})
     const uniform=buffer(frame.byteLength,B.UNIFORM|B.COPY_DST)
     const params=buffer(controls.byteLength,B.STORAGE|B.COPY_DST,controls)
     const buffers={
@@ -28,6 +33,10 @@ async function makeFilm({plan,slots,pairs}, weather, width, height, samples, chr
       HullBounce:buffer(128*128*128*4,B.STORAGE),
       Swarm:buffer(4096,B.STORAGE|B.COPY_DST),
       Chamber:buffer(chamberMap().byteLength,B.STORAGE|B.COPY_DST,chamberMap())
+    }
+    if(beta){
+      buffers.Wear=buffer(349525*4,B.STORAGE|(inspect?B.COPY_SRC:0))
+      buffers.WearMoments=buffer(4097*16,B.STORAGE)
     }
     const pitch=Math.ceil(width/64)*256
     const guidePitch=Math.ceil(width/32)*256
@@ -41,19 +50,23 @@ async function makeFilm({plan,slots,pairs}, weather, width, height, samples, chr
         label:key,size:[Math.ceil(width/k),Math.ceil(height/k)],
         format:final?'rgba8unorm-srgb':'rgba16float',
         usage:T.RENDER_ATTACHMENT|(final?T.COPY_SRC:T.TEXTURE_BINDING)|(inspect && key==='ColorHdr'?T.COPY_SRC:0)|
-          (samples>4 && key==='ColorHdr'?T.STORAGE_BINDING:0)
+          (paired && key==='ColorHdr'?T.STORAGE_BINDING:0)
       })
       views[key]=images[key].createView()
     }
     views.HdrSample=views.ColorHdr
-    const tile=samples>4 ? buffer(16,B.UNIFORM|B.COPY_DST) : null
+    const tile=paired ? buffer(16,B.UNIFORM|B.COPY_DST) : null
     const origin=new Uint32Array(4)
     const passes=[]
     let rebindSwarm
     for (const {Authored:p} of plan.passes) {
-      const label=p.label, split=label==='flight' && samples>4
+      const label=p.label, split=label==='flight' && paired
       const code=plan.modules[p.module].wgsl
       const module=device.createShaderModule({label,code:split?code+'\n'+pairs:code})
+      if(inspect) {
+        const errors=(await module.getCompilationInfo()).messages.filter(m=>m.type==='error')
+        if(errors.length)throw Error(label+' '+errors.map(m=>m.lineNum+' '+m.message).join('\n'))
+      }
       const cs=p.run.Compute, fs=p.run.FullScreen
       const target=fs?.targets.colors[0]
       const program=cs || split
@@ -87,7 +100,14 @@ async function makeFilm({plan,slots,pairs}, weather, width, height, samples, chr
       if (problem) throw problem
       const n=options.samples ?? samples
       const quality=options.quality ?? (options.adaptive===false?3:n<=4?1:2)
-      if (n!==controls[slots[0]] || quality!==controls[slots[5]]) {
+      let changed=false
+      if(beta){
+        for(const [j,key] of ['wear','strips','shadows','bounce'].entries()){
+          const word=slots[6+j],value=Math.fround(options[key]??defaults[6+j])
+          if(controls[word]!==value){controls[word]=value;changed=true}
+        }
+      }
+      if (changed || n!==controls[slots[0]] || quality!==controls[slots[5]]) {
         controls[slots[0]]=n
         controls[slots[5]]=quality
         device.queue.writeBuffer(params,0,controls)
@@ -115,10 +135,13 @@ async function makeFilm({plan,slots,pairs}, weather, width, height, samples, chr
         const fieldInView=t>=4 && t<14.575
         // At the iris a single tile can contain both the entire swarm and
         // its reflections. Limit the worst tile, not the average frame.
-        const budget=fieldInView ? (t>=4 && t<9.5?32:96)*1024 : 256*1024
+        // Each beta receiver can trace eight shadow segments and another
+        // four at its reflected hit. Bound the work between queue fences.
+        const budget=beta ? (fieldInView?4:16)*1024
+          : fieldInView ? (t<9.5?32:96)*1024 : 256*1024
         const tiled=split || target==='ColorHdr' && width*height*n>budget
         const rows=tiled ? 32 : height
-        const cols=split ? 128 : tiled ? 32*Math.max(1,Math.floor(budget/(32*rows*n))) : width
+        const cols=split ? (beta && fieldInView?(samples<=4?32:64):128) : tiled ? 32*Math.max(1,Math.floor(budget/(32*rows*n))) : width
         for(let y=0;y<height;y+=rows) for(let x=0;x<width;x+=cols) {
           for(let pair=0;pair<(split?Math.ceil(n/2):1);pair++) {
             const first=x===0 && y===0 && pair===0
@@ -178,7 +201,20 @@ async function makeFilm({plan,slots,pairs}, weather, width, height, samples, chr
         return out
       } finally { cpu.unmap() }
     }
-    return {render,adapter:[adapter.info?.vendor,adapter.info?.architecture,adapter.info?.description].filter(Boolean).join(' '),close:()=>device.destroy()}
+    // Inspect the actual shader output only after the two deposit passes.
+    // Ordinary playback never copies these mips back from the GPU.
+    async function readWear(){
+      if(!inspect || !beta || !baked)throw Error('Render an inspected beta frame before reading Wear')
+      const readback=buffer(buffers.Wear.size,B.MAP_READ|B.COPY_DST)
+      try {
+        const command=device.createCommandEncoder()
+        command.copyBufferToBuffer(buffers.Wear,0,readback,0,readback.size)
+        device.queue.submit([command.finish()])
+        await readback.mapAsync(GPUMapMode.READ)
+        return new Uint8Array(readback.getMappedRange().slice(0))
+      }finally{readback.destroy()}
+    }
+    return {render,readWear,adapter:[adapter.info?.vendor,adapter.info?.architecture,adapter.info?.description].filter(Boolean).join(' '),close:()=>device.destroy()}
   } catch (error) {
     device.destroy()
     throw error

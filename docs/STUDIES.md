@@ -4,6 +4,12 @@ A study is a small set of renders that answers one visual question. Start with t
 
 For a moving, reflective field compare [adaptive and fixed exposures](../scenes/orbital_burn/README.md) with `node scenes/orbital_burn/study.cjs` under the GPU lock. [Choose a renderer](ENGINE_SELECTION.md) from the inputs you already have.
 
+## Study a finish without a texture image
+
+[Open the WebGPU comparison](../design_docs/screen_studies/finish-study.html) or fork [the scene](../scenes/finish_study/main.loft). With **Compare** selected, set **Surface detail** to zero and back to full. Sweep **Light position**. Choose one material and reduce **View width** to 38 mm. Inspect roughness and normal together. [The guide](PROCEDURAL_FINISHES.md) shows how to replace a material and [the four recipes](../scenes/finish_study/recipes.wgsl) demonstrate a common mark with different physical consequences.
+
+Use `loft docs continuum-pbr-craft` for material construction and `loft docs multi-scale-material-study` for evaluation. A new sample can begin with a scale, a substrate and its history. A reference photograph is optional.
+
 ## Run a first study
 
 From the repository root with Rust installed through rustup and `cwebp` on PATH, run the [example graph](studies.json). Skip the builds when both binaries are current.

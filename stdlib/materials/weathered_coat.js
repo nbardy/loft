@@ -71,3 +71,16 @@ function uploadWear(gl,seed){
   return texture
 }
 if(typeof module!=='undefined')module.exports=coatWear
+
+// One word per linear RGBA8 texel, largest level first. R is the low
+// byte for unpack4x8unorm, independent of host byte order.
+function packWear(seed=307){
+  const words=new Uint32Array((4*512*512-1)/3)
+  let i=0
+  for(const rgba of coatWear(seed)){
+    for(let j=0;j<rgba.length;j+=4)
+      words[i++]=rgba[j]|rgba[j+1]<<8|rgba[j+2]<<16|rgba[j+3]<<24
+  }
+  return words
+}
+coatWear.pack=packWear

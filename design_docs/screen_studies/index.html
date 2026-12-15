@@ -79,6 +79,32 @@ footer{padding-block:2em 4em;border-top:1px solid var(--line);font-size:.9rem;co
 <figcaption>Drag to compare finishes. <a href="serenity-ultra.html#hangar">Orbit the ship in the live hangar</a> from High aft to Three-quarter and watch the light move down the neck. Try Shoulder for the pod intake or Drive for the cage.</figcaption></figure>
 <figure><div class="compare"><img loading="lazy" src="cinema/serenity-gear-down.webp" alt="Three landing pads resting on the deck"><img loading="lazy" src="cinema/serenity-gear-up.webp" alt="Folded struts under the hovering ship"><small class="before">Parked</small><small class="after">Hovering</small><input type="range" aria-label="Compare the deployed and retracted landing gear" value="50"></div>
 <figcaption>Choose Undercarriage in the <a href="serenity-ultra.html#hangar">hangar</a> and press <kbd>G</kbd> to lift off. Watch the pistons shorten and the links fold. Press it again to land.</figcaption></figure>
+<h3 id="field-film">The moving hull under strip lights</h3>
+<p>Drag across the same exposure in Loft. A cool strip grazes the shoulder and the drive returns warm light to the collar. In the <a href="serenity-field-film.html#orbit">field film beta</a>, choose <strong>Render with Loft</strong> to replace the quick mesh preview with this WebGPU lighting.</p>
+<figure><div class="compare"><img loading="lazy" src="cinema/serenity-field-orbit-original.webp" alt="The freighter under broad frontal light above clouds"><img loading="lazy" src="cinema/serenity-field-orbit-full.webp" alt="The same hull with cooler shoulder reflections, darker recesses and warm reflections at the tail"><small class="before">Original</small><small class="after">Field beta</small><input type="range" aria-label="Compare the orbital light at 10.25 seconds" value="37"></div>
+<figcaption>10.25 s · Watch the pod housings, the new shadow along the spine and the nickel edges beside the glass. Both exposures use four fixed samples per pixel.</figcaption></figure>
+<figure><div class="compare"><img loading="lazy" src="cinema/serenity-field-iris-original.webp" alt="Original exposure just beyond the engine"><img loading="lazy" src="cinema/serenity-field-iris-full.webp" alt="Engine with light returned from the drive and a cool reflection on the spine"><small class="before">Original</small><small class="after">Field beta</small><input type="range" aria-label="Compare the engine reveal at 7.75 seconds" value="37"></div>
+<figcaption>7.75 s · Compare the tips of the opening arms against the planet. The player also isolates wear, direct shadows and light at the first reflected hit.</figcaption></figure>
+<div class="twin">
+<figure><a href="serenity-field-film.html#hangar"><img loading="lazy" src="cinema/serenity-field-dock-registry.webp" alt="A warm lamp over the registry on dark metal"></a>
+<figcaption>Registry · In the fitted hangar, turn the housing until the cold edge and warm letters separate.</figcaption></figure>
+<figure><a href="serenity-field-film.html#hangar"><img loading="lazy" src="cinema/serenity-field-dock-console.webp" alt="The flight deck with an illuminated console and three small dinosaur figures"></a>
+<figcaption>Flight deck · The live WebGL hangar uses the inspection mesh. The moving film uses its own distance field.</figcaption></figure>
+</div>
+<h3 id="finishes">Four finishes from physical dimensions</h3>
+<p><a href="finish-study.html">Relight the samples in WebGPU</a>. Move one strip across all four surfaces. Select a material and narrow the view to 38 mm to follow the same mark into its base colour, normal and roughness. Loft generates every surface from code.</p>
+<figure><div class="compare"><img loading="lazy" src="cinema/finish-clean.webp" alt="Four smooth curved blanks"><img loading="lazy" src="cinema/finish-lit.webp" alt="Enamel, brushed brass, speckled stoneware and grain leather with full surface detail"><small class="before">Clean</small><small class="after">Detailed</small><input type="range" aria-label="Compare clean and detailed samples" value="37"></div>
+<figcaption>From left to right · Enamel over nickel, drawn brass, glazed stoneware and waxed leather. Surface detail changes while the camera, lights, blank and exposure stay fixed.</figcaption></figure>
+<div class="twin">
+<figure><a href="cinema/finish-macro-0.webp"><img loading="lazy" src="cinema/finish-macro-0.webp" alt="Enamel · A tool cuts a rough bed between polished edges."></a>
+<figcaption>Enamel · A tool cuts a rough bed between polished edges.</figcaption></figure>
+<figure><a href="cinema/finish-macro-1.webp"><img loading="lazy" src="cinema/finish-macro-1.webp" alt="Brass · Parallel draw marks stretch the reflection along the stock."></a>
+<figcaption>Brass · Parallel draw marks stretch the reflection along the stock.</figcaption></figure>
+<figure><a href="cinema/finish-macro-2.webp"><img loading="lazy" src="cinema/finish-macro-2.webp" alt="Stoneware · Iron flecks and clay soften the glaze. Both remain dielectric."></a>
+<figcaption>Stoneware · Iron flecks and clay soften the glaze. Both remain dielectric.</figcaption></figure>
+<figure><a href="cinema/finish-macro-3.webp"><img loading="lazy" src="cinema/finish-macro-3.webp" alt="Leather · Crests pick up wax while small recesses stay matte."></a>
+<figcaption>Leather · Crests pick up wax while small recesses stay matte.</figcaption></figure>
+</div>
 <h3 id="exterior">Metal in low orbit</h3>
 <p>Start at <a href="serenity-orbit.html?view=Approach">Approach</a>, then look down from <a href="serenity-orbit.html?view=Overhead">Overhead</a>. Follow the light along the two radiator covers and the blue collector below them. In the live view, click a fitting to focus and drag to look around it.</p>
 <figure><a href="serenity-orbit.html?view=Approach"><img loading="lazy" src="cinema/serenity-skin-approach.webp" alt="Serenity banks over cloud and city lights. The engine, shoulder plates and nose catch the rising sun."></a></figure>

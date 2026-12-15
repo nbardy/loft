@@ -11,6 +11,32 @@ Work with gunmetal, weathered titanium, oxide, cold glass, warm brass and the bl
 Let long paint edges survive a thumbnail. Reserve individual screws, inspection marks and scratches for a closer look.
 Keep the weathered and nickel treatments on the same set of hinges, panels and glass.
 
+## Field film beta
+
+[Compare the frames](../../design_docs/screen_studies/index.html#field-film) · [Render this shot](../../design_docs/screen_studies/serenity-field-film.html#orbit) · [Design another finish](../../docs/PROCEDURAL_FINISHES.md)
+
+[The beta](beta.loft) runs as an authored Loft schedule. [field_film](../../stdlib/engines/field_film.loft) builds the wear table, calls a shot with the table and five matching shader modules, then presents linear HDR. The shot must provide a bounded field returning distance and a nonzero region at real surfaces, a camera and shutter, film callbacks, material and environment hooks, plus any extra tables. The [original scene](main.loft) shares the bounded walk and retains ten passes. The beta has twelve. Both compile with the same runner.
+
+[The rig](rig.wgsl) flags the broad front light, moves more energy to a cool strip along the shoulder and a smaller warm return near the drive, and scales the cached diffuse correction consistently. These are art-directed light sources in hull space. `strips=0` restores the old lighting balance. Set `wear=0` as well for the control. A direct comparison between original and full therefore includes relighting. Compare **shadows off** to **direct strips** to isolate visibility, then **direct strips** to **full** to isolate the reflected contribution.
+
+[Transport](../../stdlib/render/field_transport.wgsl) projects each rectangular cell onto the GGX half-vector plane, including both axes in the lobe width. Shadow rays use longitudinal midpoints, two in lookdev or four in film, halved on the reflected surface. They stop at the source or scene boundary. An unresolved 48-step segment counts as blocked. At a glossy hit the shader can light the first reflected piece of geometry, combining both roughnesses in fourth powers. This approximates finite lights with a single specular bounce. It does not integrate visibility across the full source width or solve unrestricted indirect transport.
+
+### Measurements
+
+Chrome on Apple Metal, shared GPU burst. The 432 × 188 fixed single-sample exposure at 10.25 s used the same field and camera for every treatment. Changes count pixels with at least one different display byte before WebP compression. Energy sums pre-bloom linear luminance over the whole frame, sky included. These values check contribution and direction. They are not quality scores or timing results.
+
+| Change from preceding treatment | Pixels changed | Summed luminance |
+| --- | ---: | ---: |
+| Original lighting, no added wear | — | 16,785.50 |
+| Pits and scores | 12,962 | 16,704.23 |
+| New rig, clear paths | 37,591 | 13,822.59 |
+| Trace direct visibility | 14,545 | 13,748.60 |
+| Light the reflected hit | 3,343 | 13,753.86 |
+
+The final single-sample fragment and compute sums agreed. GPU and JavaScript coating tables differed by one unit at 60 of 1,398,100 bytes. The final 1×1 means matched. The comparison plates use four fixed samples at 7.75 s and 10.25 s. A separate odd-sized test checked caps of four across different tile boundaries at frames 58, 110, 247 and 315. The counts, display bytes and energy sums matched. Four-sample fragment submissions caused a Metal hang in testing. The beta player now submits at most a pair per compute dispatch for multisample exposures. The native schedule remains a fragment draw.
+
+The [fitted hangar](hangar.js) uses WebGL 2, twelve sets of hardware and its own parked-pose transfer bake. The moving field has no per-triangle blank charts or depth pass to gather a lens from. It uses rest-space scoring, a cone footprint and direct visibility through its field. The [finish study](../../scenes/finish_study/main.loft) exposes the additional formed-edge and grain controls for surfaces where those physical chart measurements are available.
+
 ## Exterior close-ups
 
 [Drag between the two builds](../../design_docs/screen_studies/index.html#exterior) or [orbit the shuttle](../../design_docs/screen_studies/serenity-orbit.html?view=Shuttle). Move **Sun** slowly and compare the fastener heads with the scratched plate underneath. Then switch to **Normals** and **Roughness**. A scratch should move the reflection as it crosses the light. At a distance the same patch should broaden the reflection without turning into isolated white pixels.
@@ -67,7 +93,7 @@ The [comparison](../../tools/loft-verify/serenity-exterior.cjs) writes its poses
 
 The miniature feet are smaller than the 0.00266 hull units covered by one texel of the exterior sun map. Inside the cabin, the local 2048² map covers 0.68 units across the room. The wide map covers 5.44 across the hull. That gives 0.000332 units per texel. The shadow bias shrinks in proportion. The light still draws the whole ship and retains the full depth interval. The crop stays fixed when the camera turns. Changing between the two regions or moving **Sun** refreshes the map. The pane light is a finite source approximation and remains active when **Cabin** goes dark.
 
-At the flight deck checkpoint, the inspection mesh had 196,803 vertices and 233,670 triangles. The film and hangar use the original 72,795 vertices. These figures include the transparent surfaces.
+At the flight deck checkpoint, the inspection mesh had 196,803 vertices and 233,670 triangles. The mesh preview and original hangar at that checkpoint used 72,795 vertices. These figures include the transparent surfaces.
 
 [Open the five views](../../design_docs/screen_studies/index.html#wash). The [bridge check](../../tools/loft-verify/serenity-bridge.cjs) ran under shared load on Apple M4 in Chrome with ANGLE Metal, four coverage samples and a 1440 × 900 viewport. In Pilot, turning the cabin lights on raised 853,412 of 1,197,507 sampled surface pixels by more than 0.001 linear luminance. This checks the response of non-emissive surfaces. The framing and visible surfaces changed since the first study, so the pixel counts do not measure an improvement in brightness. The focus rays hit the face of the blue tube through the canopy and the raised vinyl of the green dinosaur in Wash.
 

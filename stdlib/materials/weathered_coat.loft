@@ -1,0 +1,16 @@
+struct WearWord { word: u }
+struct WearMoment { value: v4 }
+
+# Ten linear RGBA8 levels from 512² to 1², as in packWear(307).
+# Keep the 64² float level and its completion flag together across frames.
+# context Bake filtered procedural pits. Use wear_finish for any substrate.
+pub schedule weathered_coat(wear = Wear) {
+  table(wear, row: WearWord, capacity: 349525)
+  table(WearMoments, row: WearMoment, capacity: 4097)
+  pass wear_deposit reads [FrameUniform] writes [wear,WearMoments] {
+    dispatch("weathered_coat_bake.wgsl","deposit_wear",v3(64,64,1))
+  }
+  pass wear_reduce reads [FrameUniform] writes [wear,WearMoments] {
+    dispatch("weathered_coat_bake.wgsl","reduce_wear",v3(1,1,1))
+  }
+}

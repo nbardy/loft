@@ -17,6 +17,20 @@ Space toggles playback. Arrow keys step one frame. Shift with an arrow steps a s
 
 ![Ten preview frames from the chamber to the jump](../../design_docs/screen_studies/cinema/serenity-ultra-sheet.webp)
 
+## Try the moving field beta
+
+Open the [standalone player](../../design_docs/screen_studies/serenity-field-film.html#orbit) locally in Chrome. The quick scrub uses a mesh preview. Choose **Render with Loft** to run the WebGPU plan at 10.25 seconds. Compare **Original lighting**, **Beta · wear only**, **Beta · shadows off**, **Beta · direct strips** and **Beta · full lighting** at the same frame. Each selection takes effect on the next render. [See the matched stills](../../design_docs/screen_studies/index.html#field-film) and [how the rig works](lighting.md#field-film-beta).
+
+The [beta hangar](../../design_docs/screen_studies/serenity-field-film.html#hangar) parks the fitted inspection mesh. Try **Registry** and **Flight deck**. The moving field has a separate silhouette and material regions. To experiment on other objects, open the [image-free finish study](../../design_docs/screen_studies/finish-study.html).
+
+```sh
+LOFT="$(command -v loft)" node scenes/orbital_burn/build.cjs --beta
+node tools/loft-verify/serenity-field-film.cjs
+node tools/loft-verify/serenity-pairs.cjs out/orbital_burn/beta/index.html
+```
+
+Use the local machine's job wrapper for the offline bake and GPU checks. The standalone file goes to `out/orbital_burn/beta/index.html`. For a full offline WebGPU movie use `node scenes/orbital_burn/export.cjs --beta`, optionally with `--chrome`. The existing `--embed` and `--preview` outputs use the mesh and cannot be combined with `--beta`.
+
 ## Inspect the exterior
 
 [Approach](../../design_docs/screen_studies/serenity-orbit.html?view=Approach) and [Overhead](../../design_docs/screen_studies/serenity-orbit.html?view=Overhead) show the ship above the night side. Choose **Radiator** and **Hatch** for the dorsal covers, **Cells** and **Shuttle** for the flank, **Intake** and **Cowl** for the pods, or **Registry** for the illuminated nameplate. Click a stud to focus on it, drag to turn the camera and press **H** to hide the controls. [Compare the earlier build](../../design_docs/screen_studies/index.html#exterior) or [reuse the materials](lighting.md#exterior-close-ups).

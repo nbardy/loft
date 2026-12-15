@@ -7,10 +7,12 @@ const {once}=require('node:events')
 const {createServer}=require('node:http')
 const {resolve,basename}=require('node:path')
 const {existsSync,readFileSync:read,writeFileSync:write,renameSync}=require('node:fs')
-const dir=resolve('out/orbital_burn'), index=dir+'/index.html', score=dir+'/score.wav'
+const beta=process.argv.includes('--beta')
+const dir=resolve('out/orbital_burn',beta?'beta':'.'), index=dir+'/index.html', score=dir+'/score.wav'
 const embed=process.argv.includes('--embed')
 const previewOnly=process.argv.includes('--preview'), chrome=Number(process.argv.includes('--chrome'))
 const software=embed || previewOnly
+if(beta && software) throw Error('Use --beta alone or with --chrome. The preview and embedded movies use the software mesh.')
 const [encodedWidth,encodedHeight]=embed?[2400,1040]:software?[1200,520]:[1440,624]
 const fps=embed?48:24, frames=18*fps
 const scoreHash=()=>createHash('sha256').update(read(score)).digest('hex')

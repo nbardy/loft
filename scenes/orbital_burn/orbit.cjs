@@ -7,15 +7,18 @@ const read=file=>readFileSync(join(__dirname,file),'utf8')
 // Only one pose appears in this viewer. Bake its actual geometry once,
 // including the inspection hardware, instead of interpolating film poses.
 const fittings=['collar','flightdeck','visor','service','chair','bulkhead','dashboard','miniatures','radiator','nacelle','flank','registry']
-function orbit() {
-  const instant=10.26,state=require('./fireflies.js')()(instant)
-  const {opening,pressure}=state, {min}=Math
+function inspectionTransfer(opening,pressure){
   const mesh=require('./mesh.js')(undefined,...fittings.map(name=>require('./'+name+'.js')))
   // Keep the quartz in the transfer volume, but admit light through
   // the clear windscreen. The windscreen is always the final draw.
   const end=mesh.faces.findIndex(i=>mesh.vertex[i*11+9]===146)
   if(end<0 || end%3)throw Error('Missing windscreen')
-  const transfer=require('./transfer.cjs')({...mesh,faces:mesh.faces.slice(0,end)},[[opening,pressure]])
+  return require('./transfer.cjs')({...mesh,faces:mesh.faces.slice(0,end)},[[opening,pressure]])
+}
+function orbit() {
+  const instant=10.26,state=require('./fireflies.js')()(instant)
+  const {opening,pressure}=state, {min}=Math
+  const transfer=inspectionTransfer(opening,pressure)
   const compact=Buffer.alloc(transfer.length*5/8)
   // The sun's shadow and the planet reflection are computed live.
   for(let i=0,j=0;i<transfer.length;i+=8) {
@@ -54,5 +57,5 @@ function orbit() {
   mkdirSync('out/orbital_burn',{recursive:true})
   writeFileSync('out/orbital_burn/orbit.html',page)
 }
-module.exports=orbit
+module.exports=Object.assign(orbit,{fittings,inspectionTransfer})
 if(require.main===module)orbit()

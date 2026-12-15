@@ -3,7 +3,8 @@ name: continuum-pbr-craft
 description: >-
   Author, upgrade, and verify Loft Continuum Materials and physically-grounded multi-bounce PBR
   surfaces (0.2 mm to 20 m, 0 LOC in crates/). Use whenever building, wrapping, debugging, or
-  evaluating procedural/hybrid materials, textures, or PBR lighting in Loft.
+  evaluating procedural/hybrid materials, textures, or PBR lighting in Loft. Includes
+  image-free finishes, layered wear, scoring, rolled edges, leather, rubber, glaze and wood.
 ---
 
 # Loft Continuum Materials & PBR Craft Playbook
@@ -11,6 +12,18 @@ description: >-
 Use this skill whenever you author a new material, upgrade an existing shader to **Loft Continuum Materials**, wire PBR into a 3D scene/hero sculpt, or run a material/lighting critique.
 
 Before touching any Rust code, read [design_docs/meta_engine.md](../../../design_docs/meta_engine.md) and [design_docs/continuum_materials.md](../../../design_docs/continuum_materials.md). **Every material system and renderer in Loft belongs in `stdlib/` (`0 LOC` in `crates/`).** Also read [docs/STUDIES.md](../../../docs/STUDIES.md) for the exact multi-bounce study layout, category catalog of forkable examples, WGSL include/binding contract, and `loft-tools serve /render` rules.
+
+## Start an image-free finish
+
+Read [Procedural finishes](../../../docs/PROCEDURAL_FINISHES.md) and open the [finish study](../../../scenes/finish_study/main.loft). For dimensions, starting roughness, linked marks and filter math, use [six worked recipes](references/procedural-finishes.md). Pick the substrate before choosing a generator. A generated mip pyramid needs no source image. A smooth fired glaze may need only a thickness field, a body and a clear lobe.
+
+- [ ] Name the part, substrate, forming process and one event in its history. Mark the exposed zone and the sheltered control.
+- [ ] Specify the size of a landmark, a recurring feature and the smallest visible mark. Predict their pixel spans at the closest and farthest views.
+- [ ] Assign each cue to geometry, height, pigment, coverage or scattering. Keep tangent direction tied to manufacture or growth. Let the same physical event drive related channels.
+- [ ] Pick the receiving material when the outer layer breaks. Paint may reveal steel, ceramic glaze reveals clay, and polished rubber remains rubber. Use the corresponding optical response.
+- [ ] Predict the highlight under a moving source and the response to minification. Verify with [matched studies](../multi-scale-material-study/SKILL.md). Show one clear control and one close crop to explain the choice.
+
+Run `loft render scenes/finish_study/main.loft --size 1440x720 --out out/finish.png`. Use `--live amount=0` as a control and `--live channel=3` for roughness. In a new recipe, call `wear_chart(uv,period,fp)` for a metric chart or `wear_detail(p,n,period,fp)` for a 3D rest frame. Feed the mark to `wear_finish(intact,mark,bed,lip,strength)`. Preserve zero metalness in every dielectric layer. For stock with a directional grain, rotate the tangent back onto the final normal plane before evaluating the lobe.
 
 ---
 
@@ -28,12 +41,12 @@ Before touching any Rust code, read [design_docs/meta_engine.md](../../../design
 
 ## 2. The Causal 3-Scale Continuum Contract
 
-Never cross-fade two unrelated patterns across zoom levels — cracks will drift and pop. Always build three **causally coupled** layers on top of `stdlib/materials/continuum.{loft,wgsl}`:
+Never cross-fade two unrelated patterns across zoom levels — cracks will drift and pop. For surfaces spanning several orders of magnitude, couple the following scales using `stdlib/materials/continuum.{loft,wgsl}`:
 
 1. **Macro (`0.5 m – 20 m`, always live in 3D rest/world metres):**
    - Models the surface's physical history: quarry joints, cooling fissures, conchoidal impact basins, flow strata, sparse hard-core branch wounds (`≥ 0.5 m` separation), gravity-advected runoff.
-   - Emits `ContinuumMacroState`: `d_seam_m`, `seam_tangent`, `plate_id`, `flow_dir`, `wear_mask`, `albedo_mean`, `r_base`, `facies_mix`, `macro_normal_ws`, `macro_height_m`.
-   - Keep **45–60% quiet faces** so real reflections and forms breathe; cap stationary isotropic noise at `< 25%` of macro pigment variance.
+   - Useful recipe-local fields include `d_seam_m`, `seam_tangent`, `plate_id`, `flow_dir`, `wear_mask`, `albedo_mean`, `r_base`, `facies_mix`, `macro_normal_ws`, `macro_height_m`.
+   - For the fractured stone studies, start with **45–60% quiet faces** so real reflections and forms breathe; cap stationary isotropic noise at `< 25%` of macro pigment variance.
 2. **Meso (`5 mm – 500 mm`, GPU-prebaked `2×256²` linear-moment pyramid = `3.33 MiB`):**
    - Pack 5×`u32` words/texel (`ContinuumRow`): linear RGB residual + coverage, `(s_u, s_v, height_mm, r⁴)`, and raw second moments `(s_u², s_u·s_v, s_v², secondary_mask)`.
    - Run the 8 ordered f32 2×2 box reductions (`continuum_reduce_and_publish`). Because raw moments `(μ, Q)` are linear, ordinary box mips are **mathematically exact**.
@@ -74,7 +87,7 @@ Reject these on sight — even if automated FFT or autocorrelation metrics pass:
 
 ## 5. Physically-Grounded Multi-Bounce PBR & GPU Hot-Path Rules
 
-1. **Always judge hero materials in multi-bounce HDR PBR studio lighting** (softboxes, grazing rake, real reflections, contact bounce) against real reference photographs — never trust a flat single-bounce diffuse preview.
+1. **Always judge hero materials in multi-bounce HDR PBR studio lighting** (softboxes, grazing rake, real reflections, contact bounce) and a locked control. Use a matched reference crop when available. For image-free work compare the specified physical dimensions, light travel and protected areas directly.
 2. **Calibrate physical optics honestly:**
    - Dielectric Fresnel from real IOR: `F₀ = ((η − 1)/(η + 1))²` (obsidian `η = 1.50 → F₀ = 0.04`).
    - Keep AO and shadows strictly **out** of diffuse albedo.
@@ -88,9 +101,9 @@ Reject these on sight — even if automated FFT or autocorrelation metrics pass:
 
 ---
 
-## 6. Mandatory Standardized Verification & Pairwise Archiving
+## 6. Verification and pairwise archiving
 
-Before declaring any material done, verify **all six gates** and visually inspect every `.webp` with `read_file`:
+For a finish study, inspect the rendered images and native crops and report measured results separately from predictions. Use the following extended protocol for the standardized Monolith Golem pairwise archive. For image-free studies substitute the clean procedural control for a photo.
 
 1. **Compile & Grammar (`0 LOC` in `crates/`):** `./target/lab/loft check` + `tools/check_loft_grammar.py` (Earley + llguidance) + empty `git diff --stat crates/`.
 2. **HDR & Seam Audit:** `0` non-finite HDR pixels across all frames; `0/2π` cylindrical seam error `< 0.001`; `3-way` triplanar normal tie continuous (`dot > 0.99999`).

@@ -4,6 +4,11 @@ layout(location=2) in vec3 pigment;
 layout(location=3) in vec2 finish;
 layout(location=4) in vec4 topLight;
 layout(location=5) in vec4 backLight;
+#ifdef FITTED
+layout(location=6) in vec2 panel;
+out vec2 chart;
+uniform vec2 depthAB;
+#endif
 out vec3 P,N,paint;
 out vec4 transferA,transferB;
 out vec2 coat;
@@ -17,5 +22,10 @@ void main() {
     if(mirror>0.) p.y=2.*floorY-p.y;
     vec3 q=p-eye;
     float d=dot(q,forwardAxis);
+#ifdef FITTED
+    chart=panel;
+    gl_Position=vec4(dot(q,rightAxis)/extent.x,dot(q,upAxis)/extent.y,(2.*depthAB.x-1.)*d-2.*depthAB.y,d);
+#else
     gl_Position=vec4(dot(q,rightAxis)/extent.x,dot(q,upAxis)/extent.y,1.02*d-.505,d);
+#endif
 }

@@ -174,6 +174,12 @@ fn orbitAmbient(n:vec3f)->vec3f {
 }
 fn fieldLight(n:vec3f,r:vec3f,rough:f32)->FieldLight {
     let env=orbitReflection(r,rough);
+    // With cards active, flag the front and broad kicker so the
+    // shoulders read primarily by reflection, with room for the drive.
+    if fieldStripCount>0 {
+        return FieldLight(vec3f(1.29,1.41,1.53),.052,vec3f(.69,.19,-.96),
+            vec3f(.21,.37,.53),orbitAmbient(n)*.56,env*.80);
+    }
     return FieldLight(vec3f(3.95,3.43,2.79),.08,vec3f(.69,.19,-.96),
         vec3f(.98,1.42,2.09),orbitAmbient(n),env);
 }
@@ -237,7 +243,8 @@ fn localRadiance(p:vec3f,v:vec3f,c:Coat,id:f32,l:vec3f,vis:f32,ao:f32)->vec3f {
     let occupancy=cache.w*smoothstep(-1.23,-1.11,p.z);
     let incident=cache.rgb*sqrt(ao);
     let ambient=orbitAmbient(c.n)*ao;
-    let delta=incident-ambient;
+    // Match the fill subtracted here to the hemisphere used above.
+    let delta=select(incident-ambient,incident*.43-ambient*.56,fieldStripCount>0);
     let correction=delta-.46*saturate(chromeAmount)*max(delta,vec3f(0.));
     return hot+diffuse*correction*occupancy;
 }

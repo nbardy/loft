@@ -1,0 +1,16 @@
+use stdlib::materials::continuum::{ContinuumRow}
+
+# The weather table is a packed mip pyramid. Orbit and lighting remain live.
+struct Packet { word: u }
+pub schedule flight_inputs(stock = Stock) {
+  table(Weather, row: Packet, capacity: 2796202)
+  table(HullBounce, row: Packet, capacity: 2097152)
+  table(Swarm, row: Packet, capacity: 262144)
+  # Material response followed by 128 × 64 pairs of direct and reflected light.
+  table(Chamber, row: Packet, capacity: 1056768)
+  table(stock, row: ContinuumRow, capacity: 174762)
+  pass indirect reads [FrameUniform] writes [HullBounce] {
+    dispatch("irradiance.wgsl","bake",v3(20,10,24),
+      geometry: "../../stdlib/render/field_geometry.wgsl", form: "../serenity/form.wgsl")
+  }
+}
