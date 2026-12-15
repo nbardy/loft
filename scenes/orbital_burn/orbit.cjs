@@ -6,7 +6,7 @@ const {gzipSync}=require('node:zlib')
 const read=file=>readFileSync(join(__dirname,file),'utf8')
 // Only one pose appears in this viewer. Bake its actual geometry once,
 // including the inspection hardware, instead of interpolating film poses.
-const fittings=['collar','flightdeck','visor','service','chair','bulkhead','dashboard','miniatures','radiator','nacelle','flank','registry']
+const fittings=['collar','flightdeck','visor','service','chair','bulkhead','dashboard','miniatures','radiator','nacelle','flank','registry','airframe']
 function inspectionTransfer(opening,pressure,stops=[[opening,pressure]]){
   const mesh=require('./mesh.js')(undefined,...fittings.map(name=>require('./'+name+'.js')))
   // Keep the quartz in the transfer volume, but admit light through
@@ -43,7 +43,7 @@ function orbit() {
   const shot={instant,opening,pressure,coals:Array.from(coals)}
   const source=shaders()
   const table=gzipSync(compact,{level:5}).toString('base64')
-  const code=['mesh.js',...fittings.map(name=>name+'.js'),'pose.js','../../stdlib/materials/rolled_alloy.js',
+  const code=['../../stdlib/mesh/pressed_sheet.js','mesh.js',...fittings.map(name=>name+'.js'),'pose.js','../../stdlib/materials/rolled_alloy.js',
               '../../stdlib/materials/weathered_coat.js','../../stdlib/materials/scoring.js','framing.js','orbit.js'].map(read)
   code.push('const fittings=['+fittings.join(',')+']')
   code.push('const orbitalData='+JSON.stringify({source,table,shot}))

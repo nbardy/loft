@@ -32,8 +32,13 @@ async function photograph(page, name) {
 // Avoid CSS scaling, player overlays and screenshots in codec measurements.
 function compareFrame(index) {
   const source=window.livePixels, movie=window.moviePixels
-  const crops=index===80?{Chamber:[880,360,640,320]}:
-    {Glass:[738,366,320,160],Hull:[1100,216,320,160],Pod:[1510,622,320,160]}
+  const crops={
+    80:{Chamber:[880,360,640,320]},
+    252:{Throat:[996,172,768,658],Glass:[1704,280,300,358]},
+    492:{Glass:[738,366,320,160],Hull:[1100,216,320,160],Pod:[1510,622,320,160],
+      Neck:[1470,280,358,144],Fin:[440,324,364,181]},
+    528:{Neck:[1468,274,382,144],Glass:[490,380,340,260]}
+  }[index]
   function measure([left,top,width,height]){
     const luma=(data,i)=>.299*data[i]+.587*data[i+1]+.114*data[i+2]
     let error=0,energy=0,cross=0
@@ -78,10 +83,10 @@ async function main() {
     page.setDefaultTimeout(60000)
     page.on('pageerror',e=>report.errors.push(e.message))
     page.on('console',msg=>{if(msg.type()==='error') report.errors.push(msg.text())})
-    // Change all four camera controls before the handoff, then select a
+    // Change the lens, finish and lighting before the handoff, then select a
     // different swarm preset so a stale simulation cannot pass this test.
     const url = pathToFileURL(file('show.html'))
-    url.search = 'view=Rex&time=1.66&finish=1&channel=2'
+    url.search = 'view=Rex&time=1.66&finish=1&channel=2&local=3'
     await page.goto(url.href,{timeout:120000})
     console.log('Opened offline page in Chrome',report.chrome)
     report.adapter = await page.evaluate(async () => {
@@ -122,6 +127,7 @@ async function main() {
     await page.waitForFunction(()=>window.liveFrames.length>0)
     report.before = await page.evaluate(()=>window.liveFrames.at(-1).options)
     assert.equal(report.before.view,'Rex')
+    assert.equal(report.before.local,3)
     assert.equal(report.before.controls.speed,require('../../scenes/orbital_burn/fireflies.js').fireflyPatterns.Spiral.speed)
     await clocks.click()
     await page.click('#watch')
@@ -170,17 +176,18 @@ async function main() {
       return {...window.liveFrames.at(-1),preset:document.getElementById('pattern').value}
     })
     const {options,preset,rgba} = report.inspected
-    assert.deepEqual([options.view,options.time,options.finish,options.channel,preset],['Flight',time,0,0,'Ripple'])
+    assert.deepEqual([options.view,options.time,options.finish,options.channel,options.local,preset],
+      ['Flight',time,0,0,0,'Ripple'])
     assert.deepEqual(options.controls,require('../../scenes/orbital_burn/fitted-lens.js')().settings)
     assert.equal(rgba,report.source,'Live inspection differs from the pre-encode source')
     console.log('Reproduced the raw orbit frame after changing camera, finish, channel and swarm')
     await page.mouse.move(2,2)
     await photograph(page,'show.webp')
 
-    // Frame 80 has a repeating decimal timestamp and the camera is moving.
-    // Seek into the middle of the frame, then return to the orbit shot.
+    // Cover ignition, glass and the first sample of the 11 s segment.
+    // Seek into each frame, then go backwards to the bank for the picker.
     report.decoded={}
-    for(const index of [80,frame]){
+    for(const index of [80,252,528,frame]){
       await page.click('#watch')
       await page.evaluate(i=>{
         const video=document.getElementById('recording')
@@ -222,13 +229,18 @@ async function main() {
       return buttons.map(b=>b.dataset.camera)
     })
     assert.deepEqual(names.sort(),Object.keys(require('../../scenes/orbital_burn/fitted-lens.js')().views).sort())
-    for(const view of ['Ring','Flight']){
-      if(view==='Flight')await page.click('#browse')
+    const qa=JSON.parse(readFileSync(file('browser-check.json')))
+    for(const view of ['Ring','Hinge','Vane','Flight']){
+      if(view!=='Ring')await page.click('#browse')
       await page.click('#views [data-camera="'+view+'"]')
       await page.waitForFunction(name=>window.liveFrames.at(-1)?.options.view===name,view)
       const inspected=await page.evaluate(()=>window.liveFrames.at(-1))
       assert.equal(inspected.options.time,time)
       assert.equal(inspected.rgba===report.source,view==='Flight')
+      if(view==='Hinge'||view==='Vane'){
+        assert.equal(inspected.rgba,qa.captures.find(c=>c.label===view).rgba,
+          view+' changed between the full-resolution study and the offline camera picker')
+      }
     }
     report.cameras=names
     await Promise.all([

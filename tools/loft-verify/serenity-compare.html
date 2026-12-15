@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Serenity • Flight comparison</title>
+<style>
+:root{color-scheme:dark;--ink:#eeeae3;--muted:#a5b0ba;--metal:#2b353d;--hot:#ffc28f;font:15px/1.4 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;color:var(--ink);background:#090d11}
+*{box-sizing:border-box}body{max-width:min(2440px,calc((100svh - 240px)*2.31 + 64px));margin:auto;padding:18px clamp(14px,2.25vw,40px) 20px;min-width:min(100%,880px)}
+header,nav,footer,.controls,.cluster{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+header,footer{justify-content:space-between}header{margin-bottom:17px}h1{font-size:clamp(21px,2.3vw,31px);line-height:1.15;margin:0;letter-spacing:-.05em;font-weight:600}
+small,output,.badge{font:12px/1.3 ui-monospace,SFMono-Regular,monospace}small{display:block;margin-top:6px;color:var(--muted)}
+button,select,a{font:inherit;color:var(--ink);border:1px solid var(--metal);border-radius:6px;background:#151d24;padding:7px 12px;text-decoration:none;cursor:pointer}
+button:hover,a:hover{background:#29333b}button.active,#play{color:#14100c;background:var(--hot);border-color:var(--hot)}#play{min-width:75px}
+a:last-child{color:var(--hot)}:focus-visible{outline:2px solid var(--hot);outline-offset:3px}
+#stage{position:relative;background:#050608;aspect-ratio:30/13;overflow:hidden;isolation:isolate;touch-action:none;cursor:ew-resize;--split:50%;--zoom:1;--x:50%;--y:50%}
+video,#earlier{pointer-events:none;position:absolute;inset:0;width:100%;height:100%}
+video{object-fit:fill;transform:scale(var(--zoom));transform-origin:var(--x) var(--y)}
+#earlier{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+#rule{position:absolute;left:var(--split);width:1px;inset-block:0;background:#ffe3cb;box-shadow:0 0 3px #000b;pointer-events:none}
+#rule:after{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);content:'‹  ›';font:18px/29px system-ui;white-space:pre;text-align:center;background:#090d11cc;border-radius:50%;color:#fff5df;border:1px solid #ffe3cb;width:30px;height:30px}
+.badge{position:absolute;padding:5px 9px;top:12px;border-radius:3px;left:13px;background:#070b0ec9;letter-spacing:.04em;pointer-events:none}
+#new{left:auto;right:13px}
+#feedback{position:absolute;left:50%;bottom:5px;transform:translateX(-50%);background:#070b0ee0;padding:4px 10px;border-radius:4px;color:var(--hot);font-size:13px}
+#feedback:empty{display:none}
+.controls{margin:14px 0 16px}input{accent-color:var(--hot);margin:0;flex:1;min-width:120px;cursor:pointer}output{font-size:13px;font-variant-numeric:tabular-nums}
+footer{border-top:1px solid var(--metal);padding-top:15px;font-size:14px}footer button,nav a,nav button{font-size:14px}#guide{margin-top:14px;color:var(--muted);font-size:13px}
+@media(max-width:760px){body{padding:15px 10px;max-width:100%}header{margin-bottom:13px}.controls,input{flex-wrap:wrap}input{order:-1;flex-basis:100%;height:24px}button,a,select,footer button,nav a,nav button{font-size:13px;padding:6px 9px}.badge,small,output{font-size:11px}.badge{top:7px;left:7px}#new{right:7px}.controls,.cluster,nav{gap:6px}output{margin-left:auto}footer{gap:12px}}
+</style>
+</head>
+<body>
+<header>
+<div><h1>Serenity / Flight comparison</h1><small>2400 × 1040 &nbsp;·&nbsp; 48 fps &nbsp;·&nbsp; 18 s &nbsp;·&nbsp; AV1</small></div>
+<nav><a href="@@GALLERY@@/serenity-closeups/index.html#compare-Flight" target="_blank">Compare bank stills</a><a id="live" href="@@GALLERY@@/serenity-loft.html?view=Flight&amp;time=10.25" target="_blank">Inspect frame in 3D ↗</a></nav>
+</header>
+<main>
+<div id="stage" role="slider" tabindex="0" aria-label="Earlier image width" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+<video id="b" playsinline muted preload="auto"></video>
+<div id="earlier"><video id="a" playsinline muted preload="auto"></video></div>
+<div id="rule"></div><span class="badge" id="old">Earlier</span><span class="badge" id="new">Revised</span>
+<span id="feedback" aria-live="polite">Loading footage…</span>
+</div>
+<div class="controls">
+<button id="play">Play</button><button aria-label="Previous frame" id="back">←</button><button aria-label="Next frame" id="next">→</button>
+<select id="rate" aria-label="Playback speed"><option value=".25">¼×</option><option value=".5" selected>½×</option><option value="1">1×</option></select>
+<button id="sound" aria-pressed="false">Sound off</button>
+<input id="seek" type="range" min="0" max="863" value="492" step="1" aria-label="Flight frame"><output id="frame">492 / 10.250 s</output>
+</div>
+<footer>
+<div id="beats" class="cluster"><button data-at="80">Ignition</button><button data-at="328">Glass</button><button data-at="411">Fins</button><button data-at="492">Bank</button><button data-at="528">11 s</button><button data-at="627">Departure</button></div>
+<div id="cuts" class="cluster"><button data-x="100">Earlier</button><button data-x="50">Wipe</button><button data-x="0">Revised</button>
+<select id="focus" aria-label="Magnification"><option value="fit">Fit</option><option value="neck">Neck · 3×</option><option value="pod">Pod · 3×</option><option value="fin">Fin · 3×</option><option value="core">Centre · 3×</option></select></div>
+</footer>
+<div id="guide">Drag the divider or press A, W and B for earlier, wipe and revised. Space plays. Left and right step one frame or move the focused divider. Pause for a matched frame and double-click to magnify. The earlier export comes from 19aa7b72.</div>
+</main>
+<script type="application/octet-stream" id="oldMovie">@@EARLIER@@</script>
+<script type="application/octet-stream" id="newMovie">@@REVISED@@</script>
+<script>
+const $=id=>document.getElementById(id)
+const a=$('a'),b=$('b'),stage=$('stage'),media=[a,b],fps=48
+const limit=(v,max)=>Math.max(0,Math.min(max,v))
+let ready=false,running=false,cur=492,split=50,move=false
+const inspect=$('live').href.split('?')[0]
+function wipe(x){
+ split=limit(x,100)
+ stage.style.setProperty('--split',split+'%')
+ stage.setAttribute('aria-valuenow',Math.round(split))
+ $('rule').hidden=split<=0||split>=100
+ $('old').hidden=split*stage.clientWidth<8400
+ $('new').hidden=(100-split)*stage.clientWidth<8400
+ document.querySelectorAll('[data-x]').forEach(el=>el.classList.toggle('active',+el.dataset.x===split||(el.dataset.x==='50'&&split>0&&split<100)))
+}
+function zoom(z,x=.5,y=.5){
+ stage.style.setProperty('--zoom',z)
+ stage.style.setProperty('--x',100*limit(z===1 ? .5 : (z*x-.5)/(z-1),1)+'%')
+ stage.style.setProperty('--y',100*limit(z===1 ? .5 : (z*y-.5)/(z-1),1)+'%')
+}
+function time(i){
+ cur=limit(i,863)
+ $('frame').textContent=String(cur).padStart(3,'0')+' / '+(cur/fps).toFixed(3)+' s'
+ $('seek').value=cur
+ $('live').href=inspect+'?view=Flight&time='+(cur/fps)
+ document.querySelectorAll('[data-at]').forEach(el=>el.classList.toggle('active',+el.dataset.at===cur))
+}
+function feedback(){
+ if(!ready)return
+ $('feedback').textContent=media.some(v=>v.seeking||v.readyState<2)?'Seeking…':''
+}
+function pause(){
+ running=false
+ for(const v of media)v.pause()
+ $('play').textContent='Play'
+}
+function seek(i){
+ pause();time(i)
+ if(!ready)return
+ // Stay away from rounded MP4 sample boundaries while seeking.
+ for(const v of media)v.currentTime=(cur+.25)/fps
+ feedback()
+}
+function begin(){
+ if(!ready)return
+ if(running){seek(cur);return}
+ if(cur===863)seek(0)
+ running=true
+ $('play').textContent='Pause'
+ for(const v of media){v.playbackRate=+$('rate').value;v.play().catch(e=>{if(e.name!=='AbortError'){pause();$('feedback').textContent=e.message}})}
+}
+function present(_,m){
+ if(running){
+  time(Math.round(m.mediaTime*fps))
+  if(!a.seeking&&Math.abs(a.currentTime-b.currentTime)>.04)a.currentTime=b.currentTime
+ }
+ b.requestVideoFrameCallback(present)
+}
+b.requestVideoFrameCallback(present)
+b.onended=()=>seek(863)
+for(const v of media){
+ v.onseeked=feedback
+ v.oncanplay=feedback
+ v.onerror=()=>{pause();$('feedback').textContent='Open the comparison in Chrome with AV1 decoding.'}
+}
+// Preserve the two released video streams exactly. The Blob URLs also allow
+// native MP4 seeking without access to any neighbouring file.
+for(const [video,id] of [[a,'oldMovie'],[b,'newMovie']]){
+ const data=$(id).textContent
+ const bytes=Uint8Array.fromBase64 ? Uint8Array.fromBase64(data) :
+   Uint8Array.from(atob(data),ch=>ch.charCodeAt(0))
+ video.src=URL.createObjectURL(new Blob([bytes],{type:'video/mp4'}))
+ $(id).remove()
+}
+Promise.all(media.map(v=>v.readyState>=1?Promise.resolve():new Promise(r=>v.onloadedmetadata=r))).then(()=>{
+ if(media.some(v=>v.videoWidth!==2400||v.videoHeight!==1040||v.duration!==18)){
+  $('feedback').textContent='The releases have different framing or duration.'
+  return
+ }
+ ready=true
+ seek(cur)
+})
+$('play').onclick=begin
+$('sound').onclick=()=>{
+ b.muted=!b.muted
+ $('sound').textContent=b.muted?'Sound off':'Sound on'
+ $('sound').setAttribute('aria-pressed',String(!b.muted))
+}
+$('next').onclick=()=>seek(cur+1)
+$('back').onclick=()=>seek(cur-1)
+$('seek').oninput=e=>seek(+e.target.value)
+$('rate').onchange=e=>{for(const v of media)v.playbackRate=+e.target.value;e.target.blur()}
+$('focus').onchange=e=>{
+ const presets={fit:[1],neck:[3,.687,.342],pod:[3,.613,.719],fin:[3,.29,.45],core:[3,.5,.5]}
+ zoom(...presets[e.target.value])
+ e.target.blur()
+}
+const custom=new Option('Detail · 3×','custom')
+custom.hidden=true
+$('focus').add(custom)
+document.querySelectorAll('[data-at]').forEach(el=>el.onclick=()=>{seek(+el.dataset.at);$('focus').value='fit';zoom(1)})
+document.querySelectorAll('[data-x]').forEach(el=>el.onclick=()=>wipe(+el.dataset.x))
+function point(e){const r=stage.getBoundingClientRect();return [(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]}
+stage.onpointerdown=e=>{move=true;stage.setPointerCapture(e.pointerId);wipe(100*point(e)[0])}
+stage.onpointermove=e=>{if(move)wipe(100*point(e)[0])}
+stage.onlostpointercapture=()=>move=false
+stage.ondblclick=e=>{
+ if(+stage.style.getPropertyValue('--zoom')===3){zoom(1);$('focus').value='fit'}
+ else{zoom(3,...point(e));$('focus').value='custom'}
+ wipe(50)
+}
+window.onkeydown=e=>{
+ if(e.altKey||e.metaKey||e.ctrlKey||e.target.tagName==='SELECT')return
+ if(e.code==='Space'&&e.target.tagName==='BUTTON')return
+ const direction=e.key==='ArrowLeft'?-1:e.key==='ArrowRight'?1:0
+ if(direction){
+  e.preventDefault()
+  if(e.target===stage)wipe(split+direction*(e.shiftKey?10:1))
+  else seek(cur+direction)
+ }else if(e.code==='Space'){e.preventDefault();begin()}
+ else if(e.key.toLowerCase()==='a')wipe(100)
+ else if(e.key.toLowerCase()==='b')wipe(0)
+ else if(e.key.toLowerCase()==='w')wipe(50)
+}
+$('live').onclick=()=>seek(cur)
+window.onresize=()=>wipe(split)
+window.addEventListener('pagehide',e=>{if(!e.persisted)for(const v of media)URL.revokeObjectURL(v.src)})
+wipe(50);zoom(1);time(cur)
+</script>
+</body></html>

@@ -17,6 +17,12 @@ areas around it. Define the form in clay before adding surface detail. Read the
 `visual-art-direction` and [SDF Character Craft](../sdf-character-craft/SKILL.md)
 for composition and character forms.
 
+## Diagnose a flat metal panel
+
+1. Hold the lens, pose and exposure fixed. [Slide between normals and roughness](../../../design_docs/screen_studies/serenity-closeups/index.html#surface-Hinge). Pick a screw seat and a cut. Look for their boundaries in both passes. The slope describes direction and the roughness describes the remaining spread. A bright rolled edge can be smoother than the bed of a cut.
+2. [Remove the local lighting](../../../design_docs/screen_studies/serenity-closeups/index.html#light-Cover) on the same frame. In the live example, turn off nearby reflection and diffuse return separately. Look for the warm side of a neighboring part, the dark underside of its lip and the width of the clear highlight. Compare the final shaded pixels as well as the incoming light channels.
+3. [Check the wider shot](../../../design_docs/screen_studies/serenity-closeups/index.html#compare-Flight). If the outline and openings disappear, check the shape and depth of the parts first. If glints sparkle or vanish as the view moves, test slope filtering and projected feature size. If the uncompressed camera stays sharp, check the decoded movie at the same time before editing the material.
+
 ## Image-free comparison
 
 Read [Procedural finishes](../../../docs/PROCEDURAL_FINISHES.md) and start with the [Loft finish study](../../../scenes/finish_study/main.loft). Use [these substrate recipes](../continuum-pbr-craft/references/procedural-finishes.md) to select a real feature size, placement rule and expected light response. A clean seeded specimen is the reference. Keep the same physical landmark centred throughout the zoom.

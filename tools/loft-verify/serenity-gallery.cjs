@@ -8,13 +8,14 @@ const {resolve} = require('node:path')
 const {pathToFileURL} = require('node:url')
 const {parseArgs} = require('node:util')
 const {chromium} = require('playwright')
-const plates = require('../../design_docs/screen_studies/serenity-closeups/plates.js')
+const {plates,studies} = require('../../design_docs/screen_studies/serenity-closeups/plates.js')
 const rig = require('../../scenes/orbital_burn/fitted-lens.js')()
 const {values} = parseArgs({options:{published:{type:'boolean'}, only:{type:'string'}}})
 const directory = resolve('design_docs/screen_studies/serenity-closeups')
 const url = pathToFileURL(values.published ? resolve(directory,'../serenity-loft.html') : resolve('out/fitted-loft/index.html'))
 const all = Object.values(plates).flatMap(group=>Object.keys(group))
 assert.deepEqual([...all].sort(),Object.keys(rig.views).sort(),'Expected one plate per camera')
+for(const view of studies) assert(all.includes(view),'Unknown study camera '+view)
 const selected = values.only?.split(',') ?? all
 for(const view of selected) assert(all.includes(view),'Unknown view '+view)
 
@@ -40,28 +41,36 @@ async function main(){
     console.log(browser.version(),info)
     const frames=new Map()
     let total=0
-    for(const view of selected){
-      const data = await page.evaluate(async view=>{
+    const passes=selected.flatMap(view=>{
+      const shots=[{view,stem:view}]
+      if(studies.includes(view))shots.push(
+        {view,stem:'normals-'+view,channel:2},
+        {view,stem:'roughness-'+view,channel:3},
+        {view,stem:'no-return-'+view,local:3})
+      return shots
+    })
+    for(const {stem,...options} of passes){
+      const data = await page.evaluate(async options=>{
         const studio = await window.loftReady
         // Read the native surface in the submission callback. Waiting for
         // idle first can retire the swap-chain image before serialization.
-        return studio.render({view,time:10.25,finish:0,channel:0},canvas=>{
+        return studio.render({time:10.25,finish:0,channel:0,local:0,...options},canvas=>{
           if(canvas.width!==2400 || canvas.height!==1040) throw Error('Unexpected canvas dimensions')
           return canvas.toDataURL('image/webp',.95)
         })
-      },view)
+      },options)
       assert.deepEqual(errors,[])
       assert.match(data,/^data:image\/webp;base64,/)
       const bytes = Buffer.from(data.split(',')[1],'base64')
       // A missed submission can save the previous camera under a new name.
       const key=createHash('sha256').update(bytes).digest('hex')
-      assert(!frames.has(key),view+' duplicated '+frames.get(key))
-      frames.set(key,view)
-      writeFileSync(resolve(directory,view.toLowerCase()+'.webp'),bytes)
+      assert(!frames.has(key),stem+' duplicated '+frames.get(key))
+      frames.set(key,stem)
+      writeFileSync(resolve(directory,stem.toLowerCase()+'.webp'),bytes)
       total+=bytes.length
-      console.log(view,bytes.length)
+      console.log(stem,bytes.length)
     }
-    console.log(selected.length,'views for',total,'bytes')
+    console.log(selected.length,'views,',passes.length,'plates for',total,'bytes')
   } finally {
     await browser.close()
   }

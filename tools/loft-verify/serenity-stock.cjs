@@ -23,6 +23,30 @@ for(const offset of [0,87381]) {
   console.log(offset?'alloy':'enamel','terminal roughness',stock.rough[last])
 }
 
+// A centred bilinear footprint and its parent texel describe the same
+// four samples. Check the fragment filter's raw-moment reconstruction
+// against the independent, unquantized mip generator after byte packing.
+const [child,parent]=require('../../stdlib/materials/rolled_alloy.js').mips()
+for (const [layer,name] of ['enamel','alloy','pressed grain'].entries()) {
+  const old=[],filtered=[]
+  for(let y=0;y<128;y++)for(let x=0;x<128;x++) {
+    let u=0,v=0,moment=0,rough=0
+    for(const offset of [0,1,256,257]) {
+      const i=4*(65536*layer+2*(256*y+x)+offset)
+      const a=(child[i]-128)/480,b=(child[i+1]-128)/480,r=child[i+3]/255
+      u+=a/4;v+=b/4;rough+=r/4
+      moment+=(r**4+.5*(a*a+b*b))/4
+    }
+    const expected=parent[4*(16384*layer+128*y+x)+3]/255
+    old.push(Math.abs(rough-expected))
+    filtered.push(Math.abs((moment-.5*(u*u+v*v))**.25-expected))
+  }
+  const mean=a=>a.reduce((x,y)=>x+y,0)/a.length
+  const p95=a=>a.sort((x,y)=>x-y)[Math.floor(.95*a.length)]
+  console.log(name,'roughness error, mean and p95',mean(old),p95(old),'→',mean(filtered),p95(filtered))
+  assert(mean(filtered)<.5/255 && p95(filtered)<1/255,name+' failed to conserve filtered slope energy')
+}
+
 // Repeatedly averaging the packed bytes biases the far roughness.
 // Check the decoded terminal texel against the whole source tile.
 const coatWear=require('../../stdlib/materials/weathered_coat.js')

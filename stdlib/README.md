@@ -37,6 +37,10 @@ build {
 
 ## Browser materials
 
+In a Loft mesh pass, upload [packed alloy](materials/pack_alloy.js) and include [the WGSL reader](materials/rolled_alloy.wgsl). Use `formedAlloy` for real folded edges and fasteners, then apply `wearCoat`, `scourAlloy` and `scoreAlloy` to the same rest surface. For local reflections and bounce from posed triangles see [the schedule](lighting/radiance_volume.loft), [grid](lighting/radiance_grid.wgsl), [fill](lighting/radiance_fill.wgsl), [cone sampling](lighting/radiance_trace.wgsl) and [integration notes](../scenes/orbital_burn/fitted-lighting.md#nearby-surfaces).
+
+[Form a sheet](mesh/pressed_sheet.js) with a curved mount for screws and latches. Test a near highlight with `metalRectangle` or `metalSphere` in the alloy shader. For a fixed strip, [bake visibility](lighting/strip_visibility.js) and [read its visible interval](lighting/strip_visibility.wgsl). See [geometry, units and shadow limits](../scenes/orbital_burn/fitted-lighting.md#lighting-a-small-fitting).
+
 For WebGL 2 use the [rolled metal and enamel generator](materials/rolled_alloy.js), [fragment material](materials/rolled_alloy.glsl) and [anisotropic light response](materials/metal_light.glsl). See [how to bind the stock](../scenes/orbital_burn/lighting.md#orbital-light) or inspect the [live example](../design_docs/screen_studies/serenity-orbit.html). The same generator packs [Continuum rows](materials/continuum.loft) for WebGPU.
 
 For a cockpit or vehicle interior, use `BLACKENED` and `NICKEL` for the housings and trim. Use `LEATHER` and `RUBBER` for grips, upholstery and seals. [Compare the finishes](../design_docs/screen_studies/cinema/serenity-bridge-stock.webp) or [inspect them in the pilot seat](../design_docs/screen_studies/serenity-orbit.html?view=Pilot). These four finishes use the WebGL 2 material. The WebGPU flight retains its original two stock layers.

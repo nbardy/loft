@@ -11,11 +11,22 @@ const file = name => resolve(process.argv[2] || 'out/fitted-loft', name)
 const save = (name, base64) => writeFileSync(file(name), Buffer.from(base64, 'base64'))
 const flight = [1.66,4.03,4.70,5.55,6.12,7.55,8.95,10.25,12.80,13.20,13.57,14.48]
 const views = ['Aft','Glass','Collar','Rivets','Turbine','Deck','Wash','Rex','Canopy','Hangar','Gear']
-const controls = ['Weathered','Polished','Base color','Normal','Roughness','Occlusion / key / glow']
+const controls = ['Weathered','Chrome','Base color','Normals','Roughness','Occlusion / sun / glow',
+  'Local reflections','Local bounce']
+const airframe = [
+  'Neck','Rake','Spine','Cover','Latch','Hinge','Vent','Head','Quarter','Brow','Blinds','Apron',
+  'Landing','Shoulder','Ridge','Truss','Scoop','Fin','Bank','Tip','Vane','Elbow','Returns','Tail'
+]
 const sheets = {
   flight: flight.map(time => [time.toFixed(2)+' s', {time}]),
   views: [...views.map(view => [view, {view}]), ['Gear folded',{view:'Gear',fold:1}]],
-  controls: controls.map((name,i) => [name, {view:'Approach',finish: Number(i===1), channel: Math.max(0,i-1)}])
+  airframe: airframe.map(view => [view,{view}]),
+  controls: [...controls.map((name,i) => [name, {view:'Approach',finish: Number(i===1), channel: Math.max(0,i-1)}]),
+    ['Local returns disabled',{view:'Approach',local:3}]],
+  transport: ['Cover','Head','Ridge','Scoop','Fin'].flatMap(view => [
+    [view+' · no local return',{view,local:3}], [view+' · reflected',{view,channel:5}], [view+' · diffuse',{view,channel:6}],
+    [view+' · no bounce',{view,local:2}], [view+' · no reflection',{view,local:1}], [view+' · roughness',{view,channel:3}]
+  ])
 }
 
 // The callback runs while the swapchain texture is still current. Copy it
@@ -41,6 +52,36 @@ async function capture({options, label, sheet, index, rows, reference}) {
   const pixels = ctx.getImageData(0,0,width,height).data
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',pixels))
   const rgba = Array.from(digest, x => x.toString(16).padStart(2,'0')).join('')
+  // At the bank this patch sees the turbine in the sleeve, clear of the
+  // luminous disc. Returning the blue mesh pigment flips green and blue.
+  if (reference) {
+    const sleeve=[0,0,0]
+    for (let y=775;y<820;y++) for (let x=1226;x<1237;x++) {
+      const start=4*(width*y+x)
+      for (let c=0;c<3;c++) sleeve[c]+=pixels[start+c]
+    }
+    if (!(sleeve[0]>sleeve[1] && sleeve[1]>sleeve[2]))
+      throw Error('Expected warm turbine reflection at frame 492, got '+sleeve.map(x=>Math.round(x/495)))
+  }
+  // Measure the actual display change on a fixed lens. An incoming-light
+  // debug image alone can look convincing even if Beauty ignores it.
+  let difference
+  if (sheet==='airframe' && ['Cover','Head','Ridge','Scoop','Fin'].includes(options.view)) {
+    window.localReferences??=new Map()
+    window.localReferences.set(options.view,pixels)
+  }
+  if (sheet==='transport' && options.local) {
+    const reference=window.localReferences.get(options.view)
+    let changed=0, delta=0
+    for (let i=0;i<pixels.length;i+=4) {
+      const r=Math.abs(reference[i]-pixels[i])
+      const g=Math.abs(reference[i+1]-pixels[i+1])
+      const b=Math.abs(reference[i+2]-pixels[i+2])
+      delta+=r+g+b
+      if (Math.max(r,g,b)>=4) changed++
+    }
+    difference={meanRGB8:delta/(3*width*height),fraction4:changed/(width*height)}
+  }
   let min=255, max=0, total=0
   for (let i=0;i<pixels.length;i+=4) {
     const y = (54*pixels[i]+183*pixels[i+1]+19*pixels[i+2])/256
@@ -83,7 +124,7 @@ async function capture({options, label, sheet, index, rows, reference}) {
     s.fillText(label,x+5,y+29)
     s.drawImage(ctx.canvas,x,y+bar,w,h)
   }
-  return {png,rgba,blackTile,size:[width,height],min,max,mean:total/(width*height)}
+  return {png,rgba,blackTile,difference,size:[width,height],min,max,mean:total/(width*height)}
 }
 
 // Observe the application's own UI submissions. Wait for the real GPU
@@ -118,6 +159,10 @@ async function liveChecks(page, log) {
     const observed = await observe(name,()=>cut(name))
     assert.equal(observed.view,view)
     assert.equal(await page.inputValue('#view'),view)
+  }
+  for (const index of [3,1,2,0]) {
+    const state=await observe('Local lighting '+index,()=>page.selectOption('#local',{index}))
+    assert.equal(state.local,index)
   }
   const box = await canvas.boundingBox()
   const x = box.x+box.width/2, y = box.y+box.height/2
@@ -187,6 +232,7 @@ async function main() {
       console.log(label,result.rgba.slice(0,16),result.mean.toFixed(3),'peak',result.max,'blackTile',result.blackTile)
       assert.deepEqual(result.size,[2400,1040],label+' must match the delivery grid')
       assert(result.max>result.min,label+' produced a flat frame')
+      if (result.difference) assert(result.difference.fraction4>0,label+' had no visible effect')
       if (result.blackTile) report.errors.push(label+' black 81px square at '+result.blackTile)
       // The bare chamber without coals peaked at luma 62 on this shot.
       if (options.view==='Flight' && options.time===4.03 && result.max<100)
@@ -213,6 +259,11 @@ async function main() {
         }
       }
     }
+    // An unwritten mip can retain light from a previous focus volume.
+    // Turn every level off and return from a distant camera to the macro.
+    await shot('Field off',{view:'Aft',local:3})
+    const relit=await shot('Cover relit',{view:'Cover'})
+    assert.equal(hashes.get(relit),'Cover','Changing cameras left stale local radiance')
     await liveChecks(page,report.ui)
     assert.deepEqual(report.errors,[])
     report.passed = true

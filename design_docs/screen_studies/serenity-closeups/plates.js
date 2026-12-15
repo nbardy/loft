@@ -10,15 +10,41 @@ const plates = {
     Manifold: 'Between the tension lugs',
     Nozzle: 'Flutes at the throat of the torch'
   },
+  'Neck': {
+    Neck: 'Port side of the yoke',
+    Rake: 'The same view with the sun across the lids',
+    Cover: 'Replacement panels and pressed ribs',
+    Latch: 'Seat, lever and hinge',
+    Hinge: 'Looking back towards the bulkhead light',
+    Vent: 'Folded lips over the plenum',
+    Spine: 'The dorsal conduit and access doors'
+  },
   'Nacelles': {
     Band: 'The starboard engine band',
     Cowl: 'Over the intake fairing',
+    Scoop: 'Copper hinge under the scoop light',
     Intake: 'The fan behind the rolled lip',
     Turbine: 'Looking along the exhaust petals',
     Shields: 'Cover strips and paired pins',
     Wing: 'Lines across the wing root'
   },
   'Hull': {
+    Head: 'The nose and pressure joint',
+    Quarter: 'A three-quarter view across the bow',
+    Brow: 'From the side of the windscreen',
+    Blinds: 'Quarter lights under the visor',
+    Apron: 'A service hatch below the windscreen',
+    Landing: 'Reflectors in the twin landing lamps',
+    Shoulder: 'The radiator housing above the collectors',
+    Ridge: 'Fasteners on the shoulder plate',
+    Truss: 'The port engine mount',
+    Fin: 'Along the moving fin',
+    Tip: 'The red repair panel in flight',
+    Vane: 'The folded lips of the cooling vents',
+    Elbow: 'A copper bend at the root of the fin',
+    Returns: 'Twin coolant lines above the glass',
+    Bank: 'The inner rail against the engine glass',
+    Tail: 'Heat shields around the drive',
     Registry: 'The illuminated nameplate',
     Radiator: 'Along the dorsal covers',
     Hatch: 'The raised service hatch',
@@ -57,4 +83,7 @@ const plates = {
     Glass: 'The pressure vessel under the petals'
   }
 }
-if (typeof module !== 'undefined') module.exports = plates
+// The first ten lenses also have matched renders of the previous build.
+const matched = ['Neck','Cover','Head','Shoulder','Fin','Flight','Rivets','Glass','Ring','Cowl']
+const studies = [...matched,'Hinge','Blinds','Ridge','Scoop','Vane','Elbow']
+if (typeof module !== 'undefined') module.exports = {plates,studies}

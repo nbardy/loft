@@ -4,7 +4,9 @@
 
 Open the downloaded file in Chrome. Choose **Watch film**, pause at the bank over the planet and press **Inspect frame in 3D**. Drag to orbit. **All views** opens the camera picker. Try **Ring**, **Clamps** and **Manifold** in sequence to move from the drive coupling to its pipework. The [flight and inspection views](cinema/serenity-loft-views.webp) use the [fitted mesh schedule](../../scenes/orbital_burn/fitted.loft).
 
-[Browse 42 full-resolution stills](serenity-closeups/index.html) or [compare four views at the same time and angle](serenity-closeups/index.html#compare). These pages work without WebGPU when the gallery folder is present. The retro and modern studies below use separate models.
+[Browse 66 full-resolution stills](serenity-closeups/index.html) or [compare ten views at the same time and angle](serenity-closeups/index.html#compare-Neck). In the comparison menu, try [Surface detail](serenity-closeups/index.html#surface-Hinge) to line up normals and roughness or [Local lighting](serenity-closeups/index.html#light-Cover) to see what nearby objects contribute. These pages work without WebGPU when the gallery folder is present. The retro and modern studies below use separate models.
+
+Follow the [neck and cockpit](cinema/serenity-loft-airframe.webp) from a long view down to individual hinges. The inspection lights cast shadows across the plates. In [the light comparison](cinema/serenity-loft-transport.webp), each camera gets two rows. The first shows the hull with both local returns disabled, then the isolated incoming reflection and diffuse light. The second removes each contribution in turn and shows roughness. [Try it live](serenity-loft.html?view=Hinge) with the **Full lighting** menu.
 
 [Open the local gallery](index.html) · [Render graph](cinema.json) · [Retro build](retro.md) · [Modern build](modern.md) · [Portrait](portrait.md) · [Reference log](REFERENCES.md)
 

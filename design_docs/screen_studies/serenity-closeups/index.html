@@ -41,7 +41,7 @@ figcaption a{margin-left:auto;color:var(--steel);white-space:nowrap;font-size:14
 footer{padding:26px 0 40px;justify-content:space-between;border-top:1px solid var(--rule);color:var(--steel)}
 body:has(dialog[open]){overflow:hidden}
 dialog{width:100%;height:100%;max-width:none;max-height:none;background:#050607;border:none;color:inherit;padding:0}
-dialog[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+dialog[open]{display:grid;grid-template: auto minmax(0,1fr) auto / minmax(0,1fr)}
 .bar{padding:12px var(--pad);gap:12px;background:var(--paper)}
 .bar button,.bar a{min-height:40px;display:grid;place-items:center;padding:6px 12px;border:1px solid var(--rule);border-radius:4px}
 .bar button:hover{border-color:currentColor}
@@ -56,7 +56,11 @@ dialog[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
 #compareLink,.bar [aria-pressed=true]{background:var(--brass);color:var(--paper);font-weight:600}
 #compareLink:hover{background:#ffdbb9}
 #comparison .bar{flex-wrap:wrap}
-#pairs{display:flex;gap:6px}
+#study{font:inherit;font-weight:580;min-height:40px;padding:6px 8px;color:var(--brass);background:var(--paper);border:1px solid #765738;border-radius:4px}
+#pairs{display:flex;gap:6px;min-width:0;overflow-x:auto;scrollbar-width:thin}
+#pairs button{flex-shrink:0}
+#pairs button:focus-visible{outline-offset:-3px}
+#comparison .bar:first-child #pairs{flex:1}
 #dismiss,#inspect{margin-left:auto}
 #stage{container-type:size;display:grid;place-items:center}
 #pair{position:relative;aspect-ratio:30/13;width:min(100cqw,calc(100cqh * 30 / 13));overflow:hidden;--cut:50%}
@@ -72,15 +76,23 @@ dialog[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
 @media(orientation:portrait){
   #comparison[open]{grid-template-rows:auto 43.334vw auto;align-content:center}
 }
+@media(max-width:1100px) and (min-height:550px), (orientation:portrait){
+  #comparison .bar:first-child #pairs{flex:1 0 100%;order:1}
+}
 @media(max-width:680px){
   nav{flex-wrap:wrap;gap:0 24px;justify-content:center;font-size:14px}
   nav a{padding:10px 0}
   section{scroll-margin-top:90px}
   #pairs{order:1;width:100%}
-  #pairs button{flex:1}
-  #comparison .bar{padding-block:8px}
-  #comparison strong{font-size:14px}
+  #pairs button{flex:1 0 auto}
+  #comparison .bar{padding:8px 10px;gap:5px}
+  #study,#comparison .legend{font-size:14px}
+  #study{max-width:42vw}
   .actions .live{padding:9px;font-size:14px}
+}
+@media(orientation:landscape) and (max-height:550px){
+  #comparison .bar{gap:6px;padding:5px 10px;font-size:14px}
+  #comparison .bar:first-child #pairs{order:0;flex:1 1 0}
 }
 @media(min-width:1500px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:1080px){.detail{display:none}}
@@ -91,6 +103,7 @@ dialog[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
   <p><span id="count"></span> renders at 2400 × 1040. Open a still to zoom or follow its live camera in Loft.</p></div>
   <div class="actions">
     <a class="live" id="compareLink" href="#compare" aria-haspopup="dialog">Before / After</a>
+    <a class="live" href="#surface-Hinge" aria-haspopup="dialog">Surface &amp; light</a>
     <a class="live" href="../serenity-loft.html">Open Serenity in Loft ↗</a>
   </div>
 </header>
@@ -113,12 +126,14 @@ dialog[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
     <a id="save" download title="Download WebP" aria-label="Download WebP">↓</a>
   </div>
 </dialog>
-<dialog id="comparison" aria-labelledby="compareTitle">
+<dialog id="comparison" aria-label="Compare at the same camera angle">
   <div class="bar">
-    <strong id="compareTitle">Before / After</strong>
-    <div id="pairs" role="group" aria-label="Choose camera">
-      <button>Flight</button><button>Ring</button><button>Cowl</button><button>Rivets</button>
-    </div>
+    <select id="study" aria-label="Comparison">
+      <option value="compare">Before / After</option>
+      <option value="surface">Surface detail</option>
+      <option value="light">Local lighting</option>
+    </select>
+    <div id="pairs" role="group" aria-label="Choose camera"></div>
     <a id="inspect" class="live">Live in Loft ↗</a>
     <button id="dismiss">Close</button>
   </div>
@@ -199,22 +214,45 @@ function show(i){
   size(false)
   history.replaceState(null,'','#'+shot.view)
 }
-const comparison=$('comparison'),split=$('split')
+const comparison=$('comparison'),split=$('split'),study=$('study')
+const cuts=comparison.querySelectorAll('[data-cut]')
+const pairs={
+  compare:['Before','After','before-','',matched],
+  surface:['Normals','Roughness','normals-','roughness-',studies],
+  light:['No local return','Full lighting','no-return-','',studies]
+}
+function setStudy(view){
+  const [left,right,,,views]=pairs[study.value]
+  cuts[0].textContent=left
+  cuts[2].textContent=right
+  split.setAttribute('aria-label',left+' image width')
+  $('pairs').replaceChildren(...views.map(name=>{
+    const button=document.createElement('button')
+    button.textContent=name
+    button.onclick=()=>choose(button)
+    return button
+  }))
+  choose($('pairs').children[Math.max(0,views.indexOf(view))])
+  reveal('50')
+}
+study.onchange=()=>setStudy($('pairs').querySelector('[aria-pressed=true]').textContent)
 function choose(button){
+  const [left,right,first,second]=pairs[study.value]
   const view=button.textContent
   const file=view.toLowerCase()+'.webp'
-  $('before').src='before-'+file
-  $('after').src=file
-  $('before').alt=view+' before'
-  $('after').alt=view+' after'
+  $('before').src=first+file
+  $('after').src=second+file
+  $('before').alt=view+' · '+left
+  $('after').alt=view+' · '+right
   $('inspect').href='../serenity-loft.html?view='+view+'&time=10.25'
   for(const camera of $('pairs').children)camera.setAttribute('aria-pressed',camera===button)
+  history.replaceState(null,'','#'+study.value+'-'+view)
+  button.scrollIntoView({block:'nearest',inline:'nearest'})
 }
-for(const button of $('pairs').children)button.onclick=()=>choose(button)
-const cuts=comparison.querySelectorAll('[data-cut]')
 function reveal(value){
+  const [left,right]=pairs[study.value]
   split.value=value
-  split.setAttribute('aria-valuetext',value+'% before, '+(100-value)+'% after')
+  split.setAttribute('aria-valuetext',value+'% '+left+', '+(100-value)+'% '+right)
   $('pair').style.setProperty('--cut',value+'%')
   $('divider').hidden=value==='0'||value==='100'
   for(const button of cuts)button.setAttribute('aria-pressed',value===button.dataset.cut)
@@ -223,16 +261,17 @@ split.oninput=()=>reveal(split.value)
 for(const button of cuts)button.onclick=()=>reveal(button.dataset.cut)
 $('dismiss').onclick=()=>comparison.close()
 comparison.onclose=()=>{
-  if(location.hash!=='#compare')return
+  if(!location.hash.startsWith('#'+study.value+'-'))return
   history.replaceState(null,'','#top')
   $('compareLink').focus()
 }
 function follow(){
-  if(location.hash==='#compare'){
+  const [mode,view]=location.hash.slice(1).split('-')
+  if(Object.hasOwn(pairs,mode)){
     if(dialog.open)dialog.close()
-    choose($('pairs').firstElementChild)
-    reveal('50')
-    comparison.showModal()
+    study.value=mode
+    if(!comparison.open)comparison.showModal()
+    setStudy(view)
     return
   }
   if(comparison.open)comparison.close()

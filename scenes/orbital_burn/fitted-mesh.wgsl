@@ -7,8 +7,8 @@ struct Fitting { p:vec4f, n:vec4f, rgb:vec4f, plate:vec4f }
 @group(1) @binding(8) var<storage,read> Gear:array<Fitting>;
 // The optional gear sits between the hull and the two glazing draws.
 // Keep the draw boundaries shared by the light, lens and colour passes.
-const HULL_VERTICES=297942u;
-const GEAR_START=1150890u;
+const HULL_VERTICES=409935u;
+const GEAR_START=1629828u;
 const GLASS_START=GEAR_START+15264u;
 fn skipGear(id:u32)->bool {return !hangar && id>=GEAR_START && id<GLASS_START;}
 fn corner(k:u32)->Fitting {
@@ -37,4 +37,29 @@ fn direction(d:vec3f,cs:vec2f,z:f32)->vec3f {
     if dot(cs,cs)<.5 {return d;}
     // Inverse transpose of the radial shear preserves grazing highlights.
     return normalize(swivel(d-vec3f(0.,0.,d.x*bend(z).y),cs));
+}
+
+struct LightPair { a:u32, b:u32, response:u32 }
+@group(1) @binding(5) var<storage,read> Transfer:array<LightPair>;
+struct Lighting { front:vec4f, rear:vec4f, lamp:vec2f }
+fn expandLight(x:u32)->vec4f {
+    let t=unpack4x8unorm(x);
+    return vec4f(t.x,t.yzw*t.yzw);
+}
+fn posedLight(k:u32)->Lighting {
+    if k>=HULL_VERTICES {
+        let gear=vec4f(.83,.046,.042,.038);
+        return Lighting(gear,gear,vec2f(0.));
+    }
+    let load=Vessel[0].drive.x;
+    let stops=vec4f(0.,.46,.92,1.);
+    let first=u32(load>.46)+u32(load>.92);
+    let phase=(load-stops[first])/(stops[first+1u]-stops[first]);
+    let t=k+first*HULL_VERTICES;
+    let a=Transfer[t];
+    let b=Transfer[t+HULL_VERTICES];
+    let r=unpack4x8unorm(a.response).xy;
+    let s=unpack4x8unorm(b.response).xy;
+    return Lighting(mix(expandLight(a.a),expandLight(b.a),phase),
+                    mix(expandLight(a.b),expandLight(b.b),phase),mix(r*r,s*s,phase));
 }

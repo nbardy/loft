@@ -4,11 +4,13 @@
 
 Download [Serenity in Loft](../../design_docs/screen_studies/serenity-loft.html) and open it locally with Chrome and WebGPU. **Watch film** plays the 18-second weathered flight with its recorded stereo score. **Inspect frame in 3D** replays the simulation through the selected tick and returns to the uncompressed live camera. The main **Play** control advances on wall time and can skip displayed frames when the GPU is busy. It preserves all intermediate simulation ticks. Live playback is silent. Select **Preview · 960** for a 960 × 416 working view with the same passes and two four-sample projections. **Film · 2400** restores full resolution. Switching grids reloads the camera at the selected time and resets lens and firefly adjustments.
 
-**All views** opens 42 camera thumbnails. Choose **Ring** to see the drive coupling, **Clamps** to inspect the joint or **Manifold** to look between its jaws. The [full-resolution gallery](../../design_docs/screen_studies/serenity-closeups/index.html) works without WebGPU. Press **Z** for actual pixels or use [Before / After](../../design_docs/screen_studies/serenity-closeups/index.html#compare) to compare Flight, Ring, Cowl and Rivets at 10.25 s.
+**All views** opens 66 cameras. Start with **Neck** and **Rake** to see the light move across the same panels. Go from **Head** to **Blinds**, **Shoulder** to **Ridge**, **Fin** to **Tip**, then **Cowl** to **Scoop**. Each pair shows the same hardware at two distances. Compare **Hinge** and **Ridge** with **Rivets** for the metal and **Bank** with **Glass** for the hot return. **Vane**, **Elbow** and **Returns** show the fin vents, fittings and cooling lines in motion when you scrub. The [full-resolution gallery](../../design_docs/screen_studies/serenity-closeups/index.html) works without WebGPU. Press **Z** for actual pixels or use [Before / After](../../design_docs/screen_studies/serenity-closeups/index.html#compare-Neck) to compare ten views at 10.25 s. The same slider compares [normals with roughness](../../design_docs/screen_studies/serenity-closeups/index.html#surface-Hinge) or [lighting with and without local reflections and bounce](../../design_docs/screen_studies/serenity-closeups/index.html#light-Cover) at sixteen cameras.
+
+**Full lighting** lets you remove one or both local contributions. Choose **Local reflections** or **Local bounce** from the **Beauty** menu to inspect incoming light before the receiver's color is applied. Keep exposure and lens fixed while toggling.
 
 **Orbit** at 10.25 s, **Rivets**, **Cockpit**, **Wash**, **Rex** and **Hangar** share a single [Loft schedule](fitted.loft). Drag to orbit, scroll to dolly or double-click a surface to focus. Choose **Gear** and adjust **Light & lens → Retract**. Switch **Beauty** to **Normals** or **Roughness** and compare the same surface at different distances. Use **Ignition** to try a clock as low as 0.01 Hz or a neighbor radius as small as 0.002 in hull coordinates. A settings change restarts the seeded simulation and replays to the selected time. The clock control governs the inner swarm. Escaped coals keep their faster clock.
 
-The [asset compiler](fitted-assets.cjs) converts the JavaScript mesh, charts, procedural stock, chamber and four poses of baked light transfer into five tables. Geometry comprises 297,942 vertices and 389,486 triangles, plus 5,088 triangles for the landing gear. The host supplies the camera, controls and gear pose. Loft runs the 96 Hz swarm, hinges, lighting, shadows, sky, material filtering, glass, sparks, AA, lens and jump. Read the [lighting notes](fitted-lighting.md) for approximations and sampling. This is a custom forward schedule using the shared runner, [alloy](../../stdlib/materials/rolled_alloy.wgsl) and [film](../../stdlib/engines/forward_film.loft) modules.
+The [asset compiler](fitted-assets.cjs) converts the JavaScript mesh, charts, procedural stock, chamber, four poses of baked light transfer and eight rectangular service lights with shadow maps into six tables. Geometry comprises 409,935 vertices and 549,132 triangles, plus 5,088 triangles for the landing gear. The host supplies the camera, controls and gear pose. Loft runs the 96 Hz swarm, hinges, lighting, shadows, sky, material filtering, glass, sparks, AA, lens and jump. Read the [lighting notes](fitted-lighting.md) for approximations and sampling. This is a custom forward schedule using the shared runner, [alloy](../../stdlib/materials/rolled_alloy.wgsl) and [film](../../stdlib/engines/forward_film.loft) modules.
 
 From the repository root, install the target and matching wasm-bindgen CLI described in the [browser host guide](../../extras/loft-web/README.md). The packer uses Node with `Float16Array`. The browser checks and export also need Playwright, Google Chrome, cwebp, FFmpeg with SVT-AV1 and ffprobe. Use the workstation's job wrapper for each bake and GPU run.
 
@@ -18,7 +20,9 @@ tools/dev.sh build loft-web --fast --target wasm32-unknown-unknown
 wasm-bindgen --target no-modules --out-dir out/loft-web target/wasm32-unknown-unknown/lab/loft_web.wasm
 agent-build --sim --cpu-cores 1 node scenes/orbital_burn/fitted-web.cjs
 tools/gpu_lock.sh --gpu-burst --cpu-cores 2 node scenes/orbital_burn/fitted-native.cjs
-tools/gpu_lock.sh --gpu-burst --cpu-cores 2 node tools/loft-verify/serenity-loft-check.cjs
+agent-build --light --cpu-cores 1 node tools/loft-verify/serenity-stock.cjs
+tools/gpu_lock.sh --gpu-burst --cpu-cores 1 node tools/loft-verify/metal-rectangle.cjs
+tools/gpu_lock.sh --gpu-burst --cpu-cores 2 --max-minutes 5 "Inspect the live film and light channels" node tools/loft-verify/serenity-loft-check.cjs
 tools/gpu_lock.sh --gpu-burst --cpu-cores 2 node tools/loft-verify/serenity-score.cjs
 tools/gpu_lock.sh --gpu-share --cpu-cores 3 node tools/loft-verify/serenity-loft-film.cjs
 tools/gpu_lock.sh --gpu-burst --cpu-cores 2 --max-minutes 5 "Capture all fitted views" node tools/loft-verify/serenity-gallery.cjs
@@ -26,7 +30,7 @@ agent-build --light --cpu-cores 1 node scenes/orbital_burn/fitted-show.cjs
 tools/gpu_lock.sh --gpu-burst --cpu-cores 2 node tools/loft-verify/serenity-loft-show.cjs
 ```
 
-The [gallery capture](../../tools/loft-verify/serenity-gallery.cjs) writes a 2400 × 1040 WebP per camera into the study directory. It leaves the four before images frozen at commit `660e45c5`. Ring uses the new pose on both meshes. The player embeds thumbnail copies so it works as a single download.
+The [gallery capture](../../tools/loft-verify/serenity-gallery.cjs) writes a 2400 × 1040 WebP per camera into the study directory, plus three diagnostic plates per study lens. The ten earlier captures use the player at `19aa7b72` with the same lenses, sun and time, including the new camera coordinates. The player embeds thumbnail copies so it works as a single download.
 
 The live build writes `out/fitted-loft/index.html`. The native script uses `loft render` and defaults to frame 492. Supply `Wash 10.25 2400x1040 out/fitted-loft/wash.png 2` for the normal pass. In a fresh native-only checkout run `node scenes/orbital_burn/fitted-assets.cjs` under the CPU wrapper first. A direct render without table uploads has no model or lens.
 
@@ -34,7 +38,11 @@ For a full movie repeat the export command until all 864 frames are saved. An op
 
 ### Matched frame at 10.25 s
 
-On Apple Metal, the native 2400 × 1040 PNG and Chrome 159 WebGPU capture differed by **0.000046** of one RGB8 code value on average. Three backward and forward seeks in Chrome reproduced identical uncompressed pixels. This checks agreement before video compression for one frame on one machine. See [the matched crops](fitted-lighting.md#matched-crops) for how the hatch, pod and riveted cheek changed since `660e45c5`.
+To compare both 48 fps releases without rendering, run `uv run --script tools/loft-verify/serenity-compare.py --flight` from a checkout with the history of `19aa7b72`. Open `out/fitted-loft/flight-compare.html` in Chrome. Pause at **Bank**, choose **Neck · 3×**, then drag the divider. **A** shows the earlier movie, **B** the revised movie and **W** restores the split. During playback the decoders can drift by a frame or two. Pausing seeks both movies to the same frame.
+
+The comparison includes changes to the model, light and encoding. See [what the codec alone changed](fitted-lighting.md#how-much-survives-the-movie) for two encodes of the same raw frames.
+
+On Apple Metal, the native 2400 × 1040 PNG and Chrome 159 WebGPU capture differed by **0.000059** of one RGB8 code value on average. Three backward and forward seeks in Chrome reproduced identical uncompressed pixels. This checks agreement before video compression for one frame on one machine. See [the matched crops](fitted-lighting.md#matched-crops) for how the neck, fin and riveted cheek changed since `19aa7b72`.
 
 Use `uv run --script tools/loft-verify/serenity-compare.py --reference PATH` with an earlier top-down RGBA or lossless PNG to regenerate `compare.html`, crop sheets and measurements. [Flight](../../design_docs/screen_studies/cinema/serenity-loft-flight.webp) · [Close-ups](../../design_docs/screen_studies/cinema/serenity-loft-views.webp) · [Channels](../../design_docs/screen_studies/cinema/serenity-loft-controls.webp)
 
@@ -44,7 +52,7 @@ The [software preview](https://github.com/nbardy/loft/commit/65e3d6ea) became th
 
 For a new close-up, add a camera in [framing.js](framing.js) and describe the view in [the gallery list](../../design_docs/screen_studies/serenity-closeups/plates.js). Keep changes to the physical part in the asset generator and changes to its light response in the shaders used by [fitted.loft](fitted.loft). Keep the chart on the resting metal as a hinge moves. For a finish another model can use, pair the [stock packer](../../stdlib/materials/pack_alloy.js) with the [WGSL reader](../../stdlib/materials/rolled_alloy.wgsl). Keep paint identifiers and emitter positions with the ship.
 
-After a change, rebuild the assets and bundle. Compare **Beauty**, **Normals** and **Roughness** at the new camera and at **Orbit**. Check the bundle hash in the recording and verify that **Inspect frame in 3D** returns the original uncompressed pixels. The [viewer check](../../tools/loft-verify/serenity-loft-show.cjs) exercises this after changing cameras, materials and firefly clocks.
+After a change, rebuild the assets and bundle. Compare **Beauty**, **Normals** and **Roughness** at the new camera and at **Flight**. Check the bundle hash in the recording and verify that **Inspect frame in 3D** returns the original uncompressed pixels. The [viewer check](../../tools/loft-verify/serenity-loft-show.cjs) exercises this after changing cameras, materials and firefly clocks.
 
 ## Earlier player and WebGL studies
 

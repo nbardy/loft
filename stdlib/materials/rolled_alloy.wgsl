@@ -39,7 +39,14 @@ fn raTexel(start:u32,i:u32)->vec4f {
         let j=start+2u*i;
         return vec4f(raHalfPair(alloy_load(j)),raHalfPair(alloy_load(j+1u)));
     }
-    return unpack4x8unorm(alloy_load(start+i));
+    let t=unpack4x8unorm(alloy_load(start+i));
+    if start>=RA_WEAR {return t;}
+    // Mips store r^4 + 1/2 Var(slope) under a fourth root. Reconstruct
+    // the raw moment *before* bilinear, trilinear or anisotropic sampling.
+    // Opposite slopes must broaden a reflection when their mean cancels.
+    let s=(255.*t.rg-128.)/480.;
+    let r2=t.a*t.a;
+    return vec4f(s,t.b,r2*r2+.5*dot(s,s));
 }
 
 fn raBilinear(start:u32,size:u32,level:u32,uv:vec2f)->vec4f {
@@ -136,14 +143,14 @@ fn raDetail(start:u32,p:vec3f,dx:vec3f,dy:vec3f,w:vec3f)->RaDetail {
         slope[u]+=w[i]*t.x;
         slope[v]+=w[i]*t.y;
         if start<RA_WEAR {
-            response+=w[i]*t.ba;
+            response+=w[i]*vec2f(t.b,max(0.,t.a-.5*dot(t.rg,t.rg)));
         }else{
             response+=vec2f(w[i]*w[i]*max(0.,t.b-dot(t.rg,t.rg)),w[i]*t.a);
         }
     }
     if start<RA_WEAR {
-        slope=(255.*slope-128.*(1.-w))/480.;
         response.x-=128./255.;
+        response.y=sqrt(sqrt(response.y));
     }
     return RaDetail(slope,response);
 }
@@ -158,6 +165,12 @@ fn raTangent(n:vec3f,axis:vec3f)->vec3f {
 // Pigment is sRGB. Chart +/-1 marks the manufactured edge of a blank,
 // with zero in continuous directions. Base reflectance is returned linear.
 fn rolledAlloy(p:vec3f,gn:vec3f,pigment:vec3f,finish:i32,uv:vec2f,polished:f32,bakedAccess:f32)->Alloy {
+    return formedAlloy(p,gn,pigment,finish,uv,polished,bakedAccess,false);
+}
+
+// For physically modelled returns, latches and fasteners. Follow the long
+// axis of the formed blank, retaining only the small radius of its cut edge.
+fn formedAlloy(p:vec3f,gn:vec3f,pigment:vec3f,finish:i32,uv:vec2f,polished:f32,bakedAccess:f32,formed:bool)->Alloy {
     let panel=finish==ENAMEL || finish==BLUED;
     let copper=finish==COPPER || finish==BRASS;
     let tool=finish==MACHINED || copper || finish==BLACKENED || finish==NICKEL;
@@ -184,11 +197,12 @@ fn rolledAlloy(p:vec3f,gn:vec3f,pigment:vec3f,finish:i32,uv:vec2f,polished:f32,b
     var i=u*du.x+v*dv.x;
     var j=u*du.y+v*dv.y;
     let span=1./max(vec2f(.001),vec2f(length(i),length(j)));
+    let sheetAxis=select(i,j,span.x<span.y);
     i*=span.x*sign(uv.x);
     j*=span.y*sign(uv.y);
     let dist=max(vec2f(0.),1.-abs(uv))*span;
     let small=min(span.x,span.y);
-    let radius=clamp(.12*small,.001,.007);
+    let radius=select(clamp(.12*small,.001,.007),clamp(.043*small,.00023,.00135),formed);
     let pixel=clamp(sqrt(sqrt(area2)),.00015,.012);
     let rounding=(1.-smoothstep(vec2f(0.),vec2f(radius+.45*pixel),dist))*min(1.,1.6*radius/pixel);
     let edge=min(dist.x,dist.y);
@@ -207,7 +221,7 @@ fn rolledAlloy(p:vec3f,gn:vec3f,pigment:vec3f,finish:i32,uv:vec2f,polished:f32,b
         socketDir=-j*sign(uv.y)*jointAt.x+i*jointAt.y;
     }
     let socket=length(jointAt);
-    let row=select(0.,smoothstep(.017,.036,max(dist.x,dist.y)),panel && small>.049 && max(span.x,span.y)<2.);
+    let row=select(0.,smoothstep(.017,.036,max(dist.x,dist.y)),!formed && panel && small>.049 && max(span.x,span.y)<2.);
     let screw=row*(1.-smoothstep(.003,.006+pixel*.45,socket));
     let hole=screw*smoothstep(.001,.004,socket);
     roll-=socketDir*(135.*hole);
@@ -221,12 +235,16 @@ fn rolledAlloy(p:vec3f,gn:vec3f,pigment:vec3f,finish:i32,uv:vec2f,polished:f32,b
     let oil=(1.-smoothstep(-.022,.004,film))*(1.-rim);
     let phase=pigment.g*vec3f(1.37,.69,2.31);
     let scale=select(select(1.23,2.67,tool),select(38.,18.,finish==LEATHER),soft);
-    let start=select(select(0u,87381u,tool),174762u,soft);
+    // The first donor includes a stamped lap and countersinks. They make
+    // sense on an uncut sheet, but leave phantom holes when laid across
+    // several real panels. Formed parts start with uninterrupted stock.
+    let cutSheet=formed && (panel || primer);
+    let start=select(select(0u,87381u,tool || cutSheet),174762u,soft);
     let stamp=raDetail(start,p*scale+phase,dx*scale,dy*scale,w);
     let brush=raDetail(87381u,6.13*p-phase.yzx,6.13*dx,6.13*dy,w);
     let plate=stamp.response;
     let grain=brush.response;
-    let joint=select(0.,smoothstep(.073,.24,-plate.x),panel);
+    let joint=select(0.,smoothstep(.073,.24,-plate.x),panel && !formed);
     let lip=smoothstep(.036,.103,plate.x)*(1.-smoothstep(.26,.346,plate.y));
     let wear=saturate(lip+(.24+.76*rim)*smoothstep(.024,.14,-plate.x)
                      +rim*smoothstep(-.028,.025,grain.x))*(1.-joint);
@@ -243,7 +261,7 @@ fn rolledAlloy(p:vec3f,gn:vec3f,pigment:vec3f,finish:i32,uv:vec2f,polished:f32,b
         let steel=vec3f(.312,.352,.391)*clamp(1.79*pigment.g,.53,1.12);
         base=mix(select(steel,base,enamel),vec3f(.585,.606,.626),polish);
         metal=mix(select(.81,.34,enamel),.98,polish);
-        rough=plate.y+select(-.019,.015,enamel);
+        rough=plate.y+select(-.019,.015,enamel)+select(0.,select(.066,.106,enamel),cutSheet);
     }else if tool {
         let bright=mix(iron,vec3f(.735,.763,.781),smoothstep(.44,.68,pigment.g));
         let warm=select(vec3f(.814,.391,.221),vec3f(.873,.567,.239),finish==BRASS);
@@ -279,7 +297,8 @@ fn rolledAlloy(p:vec3f,gn:vec3f,pigment:vec3f,finish:i32,uv:vec2f,polished:f32,b
     if !soft {rough+=relief*(.78*(grain.y-.24)-.065*oil-.031*rim)+.115*joint;}
     rough=clamp(rough*(1.-.4*polish),.105,.68);
 
-    let slope=relief*(1.-.42*polish)*(1.46*stamp.slope+.65*brush.slope)-.68*roll;
+    let cutDepth=select(1.46,1.,cutSheet);
+    let slope=relief*(1.-.42*polish)*(cutDepth*stamp.slope+.65*brush.slope)-.68*roll;
     let n=normalize(gn-(slope-gn*dot(gn,slope)));
     // The stock mips include lost grain energy. The analytic bevel and
     // geometric normal still require their own subpixel variance.
@@ -287,8 +306,11 @@ fn rolledAlloy(p:vec3f,gn:vec3f,pigment:vec3f,finish:i32,uv:vec2f,polished:f32,b
     let bevel=min(vec2f(1.),grad/radius)*min(vec2f(1.),4.*rounding);
     let variance=min(.044,.0833*(dot(nx,nx)+dot(ny,ny))+.029*dot(bevel,bevel)+.018*screw);
     rough=sqrt(sqrt(rough*rough*rough*rough+variance));
-    let axis=select(vec3f(1,0,0),vec3f(0,0,1),abs(n.z)<.95);
-    let aniso=select(select(0.,.42,panel),.69,tool)*(1.-smoothstep(.77,.94,abs(n.z)))*(1.-.58*polish);
+    let follow=formed && dot(sheetAxis,sheetAxis)>.001;
+    let axis=select(select(vec3f(1,0,0),vec3f(0,0,1),abs(n.z)<.95),sheetAxis,follow);
+    // Fade on square blanks where slight compression can exchange the axes.
+    let fit=smoothstep(.06,.46,1.-small/max(span.x,span.y));
+    let aniso=select(select(0.,.42,panel),.69,tool)*select(1.-smoothstep(.77,.94,abs(n.z)),fit,follow)*(1.-.58*polish);
     return Alloy(base,n,raTangent(n,axis),metal,rough,aniso,bakedAccess*(1.-.54*joint)*(1.-.54*seam)*(1.-.62*hole));
 }
 
@@ -313,6 +335,51 @@ fn wearCoat(a:Alloy,p:vec3f,n:vec3f,chart:vec2f,strength:f32)->Alloy {
     b.tangent=raTangent(b.normal,a.tangent);
     let r=clamp(a.rough+.16*bed-.099*shoulder,.103,.84);
     b.rough=min(1.,sqrt(sqrt(r*r*r*r+.5*gain*gain*d.response.x)));
+    return b;
+}
+
+// A maintenance pass leaves long scuffs in the direction the skin was
+// stripped. A larger impression of the same scoring die leaves a broad burr.
+fn scourAlloy(a:Alloy,p:vec3f,n:vec3f,chart:vec2f,paint:vec3f,strength:f32)->Alloy {
+    let dx=dpdx(p);
+    let dy=dpdy(p);
+    let edgeWidth=fwidth(chart);
+    if strength<=0. {return a;}
+    let w=raWeights(n);
+    // The rolling direction is along the keel. Stops, wiped streaks and
+    // exposed margins break up broad highlights on the radiator and pods.
+    let pitch=vec3f(1.93,1.93,.69);
+    let seed=paint.g*vec3f(2.17,4.35,3.09);
+    let stock=raDetail(87381u,p*pitch+seed,dx*pitch,dy*pitch,w);
+    let scuff=raDetail(RA_DIE,p/2.74-seed.zxy,dx/2.74,dy/2.74,w);
+    let open=smoothstep(.21,.86,a.occlusion);
+    let width=min(vec2f(.36),.47*edgeWidth);
+    let edge=max(vec2f(0.),abs(chart)-width);
+    let rim=smoothstep(.65,.98,max(edge.x,edge.y));
+    let drag=stock.response.x;
+    let exposed=smoothstep(-.012,.032,drag+.023*rim);
+    let grime=smoothstep(.005,.042,-drag+.026*(1.-open));
+    let load=strength*(.22+.78*open)*(.28+.72*max(exposed,rim));
+    let trough=saturate(-scuff.response.y*2.8)*(1.-.78*smoothstep(.85,2.,-scuff.response.y));
+    let polish=load*saturate(2.4*scuff.response.y+.76*rim*exposed);
+    // The burr exposes cold metal. Debris in the trough dulls that
+    // return. Use the same mask for slope, scattering and oxide coverage.
+    var b=a;
+    b.base*=1.+strength*clamp(4.6*drag-.22*grime,-.39,.19);
+    b.base=mix(b.base,vec3f(.095,.059,.037),.55*load*trough);
+    b.base=mix(b.base,vec3f(.56,.571,.578),polish*.81);
+    b.metal=mix(a.metal,.32,.67*load*trough);
+    b.metal=mix(b.metal,.975,polish);
+    // A coordinate stretch also stretches the slope (the transpose of the
+    // texture Jacobian). Keep the across-grain depth constant. Compaction
+    // reduces relief and gloss width together along the rubbed shoulder.
+    let gain=load*(.17+.72*saturate(3.6*abs(scuff.response.y)))*(1.-.39*polish);
+    let brush=strength*(.59-.32*polish+.23*grime);
+    let delta=gain*scuff.slope+brush*stock.slope*(pitch/pitch.x);
+    b.normal=normalize(a.normal-(delta-n*dot(delta,n)));
+    b.tangent=raTangent(b.normal,a.tangent);
+    let r=clamp(a.rough+strength*(.107*grime-.034*exposed)+.145*load*trough-.084*polish,.14,.79);
+    b.rough=min(1.,sqrt(sqrt(r*r*r*r+.5*gain*gain*scuff.response.x)));
     return b;
 }
 
@@ -390,4 +457,189 @@ fn metalStrip(a:Alloy,view:vec3f,l:vec3f,radiance:vec3f,axis:vec3f,halfLength:f3
 
 fn metalLight(a:Alloy,view:vec3f,l:vec3f,radiance:vec3f,angularRadius:f32)->vec3f {
     return metalStrip(a,view,l,radiance,vec3f(0.),angularRadius,angularRadius);
+}
+
+// A line on a flat source subtends an arc l(t) = x sin(t) + y cos(t).
+// The two endpoints bound t. In normalized half-vector slopes s(t), GGX
+// has a sharp factor 1/(1+|s|²)². Linearize s at the mirror direction,
+// integrate this peak analytically and sample only the smooth difference.
+// This keeps an edge-on source visible between quadrature points.
+fn raArc(x:vec3f,y:vec3f,limits:vec2f,o:vec3f,axes:vec2f,a:Alloy)->vec3f {
+    let mirror=vec3f(-o.xy,o.z);
+    var t=clamp(atan2(dot(mirror,x),max(1.e-7,dot(mirror,y))),limits.x,limits.y);
+    var slope=vec2f(0.);
+    var rate=vec2f(0.);
+    var l=vec3f(0.);
+    var A=0.;
+    var B=0.;
+    for(var k=0;k<2;k++){
+        l=x*sin(t)+y*cos(t);
+        let dl=x*cos(t)-y*sin(t);
+        let z=max(1.e-6,l.z+o.z);
+        slope=(l.xy+o.xy)/(axes*z);
+        rate=(dl.xy/axes-dl.z*slope)/z;
+        A=max(1.e-8,dot(rate,rate));
+        B=dot(rate,slope);
+        if k==0 {t=clamp(t-clamp(B/A,-.3,.3),limits.x,limits.y);}
+    }
+    // For q(u)=A*u²+2*B*u+C, use A*C-B²=A+cross(rate,slope)².
+    // The latter avoids cancellation at a grazing incidence.
+    let C=1.+dot(slope,slope);
+    let det=rate.x*slope.y-rate.y*slope.x;
+    let d2=A+det*det;
+    let d=sqrt(d2);
+    let q=(A*(limits-t)+B)/d;
+    let primitive=atan(q)+q/(1.+q*q);
+    let integral=.5*A*(primitive.y-primitive.x)/(d2*d);
+    // A tangent extrapolated too far can add a second, nonexistent peak.
+    // Taper that control term on *both* sides of the subtraction.
+    let trust=saturate(1.55*d2/(A*C)-.22);
+    let f0=mix(vec3f(.04),a.base,a.metal);
+    var conductor=a;
+    conductor.base=f0;
+    conductor.metal=1.;
+    let peak=metalLight(conductor,o,l,vec3f(1.),0.)*(trust*cos(t)*C*C);
+    var sum=peak*integral;
+    for(var i=0u;i<2u;i++){
+        let width=limits[i]-t;
+        for(var j=0u;j<2u;j++){
+            let u=width*select(.2113248654,.7886751346,j==1u);
+            let dir=x*sin(t+u)+y*cos(t+u);
+            let value=cos(t+u)*metalLight(a,o,dir,vec3f(1.),0.);
+            let s=slope+rate*u;
+            let divisor=1.+dot(s,s);
+            sum+=.5*abs(width)*(value-peak/(divisor*divisor));
+        }
+    }
+    return max(sum,vec3f(0.));
+}
+
+// One-sided rectangular emitter. U and V are perpendicular half edges,
+// cross(U,V) points out of the luminous face. Supply linear radiance
+// before solid-angle weighting. The source can straddle the horizon.
+fn metalRectangle(a:Alloy,view:vec3f,offset:vec3f,U:vec3f,V:vec3f,radiance:vec3f)->vec3f {
+    if dot(cross(U,V),offset)>=0. {return vec3f(0.);}
+    let frame=mat3x3f(a.tangent,cross(a.normal,a.tangent),a.normal);
+    let o=view*frame;
+    let p=offset*frame;
+    let u=U*frame;
+    let v=V*frame;
+    if o.z<=.0001 || p.z+abs(u.z)+abs(v.z)<=0. {return vec3f(0.);}
+    // Slice parallel to the receiving horizon. In this direction, l.z
+    // varies smoothly even on a tall light seen at a grazing angle.
+    let face=normalize(cross(u,v));
+    let depth=-dot(face,p);
+    let axis=select(vec2f(face.y,-face.x),u.xy,dot(face.xy,face.xy)<1.e-10);
+    let x=vec3f(normalize(axis),0.);
+    let y=cross(face,x);
+    let run=vec2f(dot(u,x),dot(v,x));
+    let stepY=vec2f(dot(u,y),dot(v,y));
+    let span=abs(stepY.x)+abs(stepY.y);
+    let kink=abs(abs(stepY.x)-abs(stepY.y));
+    let bottom=max(-span,-p.z/max(y.z,1.e-8));
+    if bottom>=span {return vec3f(0.);}
+    let mirror=vec3f(-o.xy,o.z);
+    let focus=depth*dot(y,mirror)/max(.0001,-dot(face,mirror))-dot(p,y);
+    let width=5.6*a.rough*a.rough*length(p);
+    // Split also where the mirror meridian enters and leaves the panel.
+    // On a tilted, thin lamp those events may be much closer together
+    // than the corner heights alone suggest.
+    let h=vec3f(o.y,-o.x,0.);
+    let b=vec2f(dot(u,h),dot(v,h));
+    let t=-dot(p,h);
+    var range=vec2f(bottom);
+    if abs(t)<abs(b.x)+abs(b.y) {
+        let k=u32(abs(b.y)>abs(b.x));
+        let j=1u-k;
+        let r=(vec2f(t)+vec2f(-1.,1.)*abs(b[k]))/max(1.e-10,abs(b[j]));
+        let w=clamp(r,vec2f(-1.),vec2f(1.))*select(1.,-1.,b[j]<0.);
+        range=stepY[j]*w+stepY[k]*(t-b[j]*w)/b[k];
+    }
+    var cuts=array<f32,9>(bottom,-kink,kink,range.x,range.y,focus-width,focus,focus+width,span);
+    for(var i=1u;i<8u;i++){
+        let z=clamp(cuts[i],bottom,span);
+        var j=i;
+        while j>0u && cuts[j-1u]>z {cuts[j]=cuts[j-1u];j--;}
+        cuts[j]=z;
+    }
+    let denom=select(vec2f(-1.),vec2f(1.),run>=vec2f(0.))*max(abs(run),vec2f(1.e-10));
+    let edge=vec2f(dot(u,u),dot(v,v))/abs(denom);
+    let grad=-stepY/denom;
+    let axes=a.rough*a.rough*vec2f(1./(1.+a.aniso),1.+a.aniso);
+    // Work in the local basis throughout, including the point evaluations.
+    var local=a;
+    local.normal=vec3f(0.,0.,1.);
+    local.tangent=vec3f(1.,0.,0.);
+    let knots=vec3f(-.774596669,0.,.774596669);
+    let weights=vec3f(.555555556,.888888889,.555555556);
+    var total=vec3f(0.);
+    for(var i=1u;i<9u;i++){
+        let halfWidth=.5*(cuts[i]-cuts[i-1u]);
+        if halfWidth<=1.e-8 {continue;}
+        for(var j=0u;j<3u;j++){
+            let z=cuts[i-1u]+(1.+knots[j])*halfWidth;
+            let start=grad*z-edge;
+            let end=grad*z+edge;
+            let origin=p+z*y;
+            let dx=dot(origin,x);
+            let foot=origin-x*dx;
+            let r2=max(1.e-12,dot(foot,foot));
+            let r=sqrt(r2);
+            let limits=atan2(dx+vec2f(max(start.x,start.y),min(end.x,end.y)),vec2f(r));
+            if limits.y<=limits.x {continue;}
+            let beam=raArc(x,foot/r,limits,o,axes,local);
+            total+=beam*(weights[j]*halfWidth*depth/r2);
+        }
+    }
+    return radiance*saturate(total);
+}
+
+// A sphere seen from outside subtends a circular cap. As for the panel,
+// integrate horizontal arcs so each row is wholly above the horizon.
+// Substituting sin(theta)=k*sin(t) removes the square-root ends of the
+// cap and preserves the solid angle even for a distant bead.
+fn metalSphere(a:Alloy,view:vec3f,offset:vec3f,radius:f32,radiance:vec3f)->vec3f {
+    let frame=mat3x3f(a.tangent,cross(a.normal,a.tangent),a.normal);
+    let o=view*frame;
+    let p=offset*frame;
+    let dist=length(p);
+    if radius<=0. || dist<=radius || o.z<=.0001 || p.z<=-radius {return vec3f(0.);}
+    let k=radius/dist;
+    let rim=sqrt(1.-k*k);
+    let axis=p/dist;
+    let x=normalize(select(vec3f(axis.y,-axis.x,0.),vec3f(1.,0.,0.),dot(axis.xy,axis.xy)<1.e-10));
+    let y=cross(x,axis);
+    let top=1.570796327;
+    let bottom=asin(clamp(-p.z/radius,-1.,1.));
+    let mirror=vec3f(-o.xy,o.z);
+    let centre=atan2(dot(mirror,y),max(.000001,dot(mirror,axis)));
+    let halfAngle=asin(k);
+    let width=5.6*a.rough*a.rough;
+    let slice=clamp(vec3f(centre)+vec3f(-width,0.,width),vec3f(-halfAngle),vec3f(halfAngle));
+    let cuts=asin(clamp(sin(slice)/k,vec3f(-1.),vec3f(1.)));
+    let axes=a.rough*a.rough*vec2f(1./(1.+a.aniso),1.+a.aniso);
+    var local=a;
+    local.normal=vec3f(0.,0.,1.);
+    local.tangent=vec3f(1.,0.,0.);
+    let knots=vec4f(-.861136312,-.339981044,.339981044,.861136312);
+    let weights=vec4f(.347854845,.652145155,.652145155,.347854845);
+    var total=vec3f(0.);
+    var lo=bottom;
+    let ends=vec4f(cuts,top);
+    for(var i=0u;i<4u;i++){
+        let hi=ends[i];
+        if hi<=lo {continue;}
+        let halfWidth=.5*(hi-lo);
+        for(var j=0u;j<4u;j++){
+            let t=lo+halfWidth*(1.+knots[j]);
+            let s=k*sin(t);
+            let c=sqrt(max(.0000001,1.-s*s));
+            let z=k*cos(t);
+            let extent=atan2(z,rim);
+            let beam=raArc(x,axis*c+y*s,vec2f(-extent,extent),o,axes,local);
+            total+=beam*(weights[j]*halfWidth*z/c);
+        }
+        lo=hi;
+    }
+    return radiance*saturate(total);
 }

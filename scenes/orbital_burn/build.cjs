@@ -51,7 +51,7 @@ const data = 'const data = '+JSON.stringify({scoreHash,dockBeta,flight,
   bay:['dock-light.glsl','bay.glsl','inspection.vert','inspection.frag','apron.frag'].map(text),transfer:embed(transfer),weather:embed(rgb),program:embed(JSON.stringify({plan,slots,pairs:text('pairs.wgsl')})),
   swarm:embed(JSON.stringify({plan:swarm,draw:text('ember.wgsl')+text('lantern.wgsl')}))})
 const scripts = ['weather','fireflies','chamber','sparks','../../stdlib/audio/spatial/propagation','sound','horizon','mesh','pose','../../stdlib/materials/rolled_alloy','hull','preview','webgpu','player','swarm-gpu','lab','gear','hangar'].map(name=>text(name+'.js'))
-scripts.unshift(...orbit.fittings.map(name=>text(name+'.js')),
+scripts.unshift(text('../../stdlib/mesh/pressed_sheet.js'),...orbit.fittings.map(name=>text(name+'.js')),
   'const fittings=['+orbit.fittings.join(',')+']',text('../../stdlib/materials/weathered_coat.js'))
 if(flight)scripts.unshift(...['../../stdlib/materials/scoring','coals','framing','orbit','fitted'].map(name=>text(name+'.js')))
 const html = text('theater.html').replace('<!--FILM-->',()=>[data,...scripts].map(js=>'<script>\n'+js+'\n</script>').join('\n'))

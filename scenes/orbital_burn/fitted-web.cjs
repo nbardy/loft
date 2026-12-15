@@ -7,7 +7,21 @@ const path=require('node:path')
 const {dir,prepare}=require('./fitted-assets.cjs')
 const read=file=>readFileSync(file,'utf8')
 const local=file=>read(path.join(__dirname,file))
-const pack=file=>gzipSync(readFileSync(file),{level:4}).toString('base64')
+function pack(file,stride){
+  const data=readFileSync(file)
+  if(!stride)return gzipSync(data,{level:4}).toString('base64')
+  // Creases duplicate complete columns of normals and chart coordinates.
+  // Separate each half's noisy mantissa byte from its more coherent sign
+  // and exponent. This saves space for fine hull detail in the recording.
+  // Transpose bytes only for transport. The shader and SHA-256 still see
+  // exactly the same interleaved float and integer bits as native Loft.
+  if(data.length%stride)throw Error('Incomplete record in '+file)
+  const columns=Buffer.allocUnsafe(data.length)
+  let out=0
+  for(let c=0;c<stride;c++)
+    for(let i=c;i<data.length;i+=stride)columns[out++]=data[i]
+  return gzipSync(columns,{level:6}).toString('base64')
+}
 
 function build(name,size){
   const binary=dir+'/'+name+'.loftb'
@@ -21,11 +35,12 @@ function livePage(){
   const meta=prepare()
   const {bundle,plan}=build('fitted','2400x1040')
   const inputs={wasm:pack('out/loft-web/loft_web_bg.wasm'),bundle}
-  for(const key of Object.keys(meta.hashes))inputs[key]=pack(dir+'/'+key+'.bin')
+  const strides={Vertices:64,Corners:4,Transfer:12,Stock:8,Chamber:4,Lamps:2}
+  for(const key of Object.keys(meta.hashes))inputs[key]=pack(dir+'/'+key+'.bin',strides[key])
   const scripts=[read('out/loft-web/loft_web.js'),local('framing.js'),local('gear.js'),local('pose.js'),
     require('./preview.js').toString(),'const fireflyPatterns='+JSON.stringify(require('./fireflies.js').fireflyPatterns),
     local('fitted-lens.js'),'const plan='+plan,'const assets='+JSON.stringify(meta),
-    'const inputs='+JSON.stringify(inputs)].join('\n;\n')
+    'const strides='+JSON.stringify(strides),'const inputs='+JSON.stringify(inputs)].join('\n;\n')
   const boot=local('fitted-studio.js')
   const template=local('fitted.html')
   return (setup='')=>template.replace('<!--LOFT-->',()=>'<script>'+scripts+'\n;\n'+setup+boot+'</script>')

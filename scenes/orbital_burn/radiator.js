@@ -1,20 +1,15 @@
 // Replaceable armour over the two radiator cowls. Distances in the
 // machining profiles below are thousandths of a hull unit.
-function radiator({grid,beam,dark}) {
+function radiator({grid,beam,dark,deck,shoulders}) {
   const {sin,cos,PI,round,min,max,sqrt,abs,ceil}=Math
   const steel=[140,145,144,152], lip=[181,181,167,152], iron=[88,95,99,152]
-  const enamel=[177,174,159,156], ash=[146,145,137,156], graphite=[59,64,67,153]
+  const enamel=[177,174,159,156], ash=[146,145,137,161], graphite=[59,64,67,153]
+  const forged=[118,128,131,123], blued=[101,114,125,160]
   const seal=[25,29,34,153], brass=[164,107,53,154], light=[249,208,149,0,3]
   const sides=[-1,1]
-  const deck=(x,z,h)=>[x,.103+.423*sqrt(1-(x/.578)**2-((z+.181)/.697)**2)+h,z]
   // Match the bend stations of mesh.js. Intermediate rows follow the
-  // ellipsoid itself, so the rolled lip doesn't flatten between stations.
-  const rear=[[-.626,.124,.183,.052],[-.592,.106,.219,.081],
-    [-.484,.102,.306,.095],[-.446,.107,.335,.095],
-    [-.361,.126,.362,.09],[-.284,.15,.36,.087]]
-  const nose=[[-.272,.149,.362,.087],[-.187,.151,.357,.087],
-    [-.068,.146,.351,.085],[.044,.133,.331,.079],
-    [.154,.102,.255,.068],[.271,.064,.136,.042],[.302,.063,.099,.021]]
+  // underlying folds so the rolled lip stays seated between stations.
+  const [rear,nose]=shoulders
   function station(rows,z) {
     let i=1
     while(i<rows.length-1&&z>rows[i][0])i++
@@ -98,14 +93,14 @@ function radiator({grid,beam,dark}) {
         },m)
       }
       if(aft) {
-        leaf(-.62,-.497,0,1,iron)
+        leaf(ends[0]+.006,-.497,0,1,iron)
         leaf(-.497,-.29,0,.35,ash)
         leaf(-.497,-.29,.35,1,ash)
       } else {
         leaf(-.266,-.009,0,1,enamel)
         leaf(-.009,.102,0,.65,enamel)
         leaf(-.009,.102,.65,1,ash)
-        leaf(.102,.293,0,1,enamel)
+        leaf(.102,ends[1]-.009,0,1,enamel)
       }
       const fastener=(x,z,h)=>at(x,z,h+8)
       for(const z of aft?[-.56,-.478,-.433,-.364,-.309]:[-.249,-.176,-.107,-.045,.021,.076,.13,.184]){
@@ -126,7 +121,16 @@ function radiator({grid,beam,dark}) {
         hatch(.066,.104,12,[[0,3],[2,13],[5,21],[7,21],[9,13]],iron)
         hatch(.058,.096,10,[[0,12],[2,14]],seal)
         hatch(.054,.092,9,[[0,13],[2,19],[4,20],[6,17]],steel)
-        hatch(.046,.084,7,[[0,16],[1,18],[3,18.5]],ash)
+        hatch(.046,.084,7,[[0,16],[1,18],[3,18.5]],forged)
+        // Roll the raised ribs down into the lid at both ends. The same
+        // forged face as the engine cheek is visible between the catches.
+        for(const dir of sides){
+          const fold=[[-.004,18],[-.003,19.4],[-.0015,20.3],[.0015,20.3],[.003,19.4],[.004,18]]
+          grid(5,6,(u,v)=>{
+            const [dx,h]=fold[round(5*u)]
+            return at(.239+.034*dir+dx,-.129+.086*(v-.5),v===0||v===1?18:h)
+          },blued)
+        }
         for(const dx of sides)for(const dz of sides)
           stud((x,z,h)=>at(x,z,18.5+h),.239+dx*.035,-.129+dz*.069,.004)
         // Paired over-centre catches with a bright pin and brass keeper.
@@ -134,7 +138,8 @@ function radiator({grid,beam,dark}) {
           lid(at,.239,z,.028,.009,3,[[0,18],[2,21]],graphite)
           for(const dx of sides)
             lid(at,.239+dx*.019,z,.006,.008,2,[[0,20],[1,24]],brass)
-          beam(at(.216,z,24),at(.262,z,24),.005,.005,lip)
+          grid(12,6,(u,v)=>at(.216+.046*v,z+.0029*cos(2*PI*u),24+2.9*sin(2*PI*u)),lip,true)
+          for(const x of [.22,.258])stud((x,z,h)=>at(x,z,24+h),x,z,.0027)
         }
       }
     }

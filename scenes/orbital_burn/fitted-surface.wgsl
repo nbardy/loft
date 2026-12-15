@@ -1,13 +1,12 @@
 {{VIEW}}
 {{GEOMETRY}}
-struct LightPair { a:u32, b:u32, response:u32 }
-@group(1) @binding(5) var<storage,read> Transfer:array<LightPair>;
+@group(1) @binding(9) var<storage,read> Radiance:array<u32>;
 @group(1) @binding(6) var<storage,read> Stock:array<u32>;
 @group(1) @binding(7) var<storage,read> Gas:array<vec4f>;
 @group(3) @binding(0) var KeyDepth:texture_depth_2d;
 @group(3) @binding(1) var FineDepth:texture_depth_2d;
 @group(3) @binding(2) var SceneDepth:texture_depth_2d;
-var<private> coals:array<vec4f,16>;
+@group(3) @binding(3) var BulbMean:texture_2d<f32>;
 
 struct Varying {
     @builtin(position) clip:vec4f,
@@ -24,10 +23,6 @@ struct Varying {
 }
 fn posedDirection(i:Varying,d:vec3f)->vec3f {return direction(d,i.hinge,i.rest.z);}
 fn alloy_load(i:u32)->u32 {return Stock[i];}
-fn decoded(x:u32)->vec4f {
-    let t=unpack4x8unorm(x);
-    return vec4f(t.x,t.yzw*t.yzw);
-}
 fn fitting(id:u32)->Varying {
     camera();
     var i:Varying;
@@ -39,23 +34,10 @@ fn fitting(id:u32)->Varying {
     i.P=position(v); i.hinge=vec2f(v.rgb.w,v.plate.z);
     i.N=direction(i.restN,i.hinge,i.rest.z);
     i.clip=project(i.P,{{SIGN}});
-    if k>=HULL_VERTICES {
-        i.transferA=vec4f(.83,.046,.042,.038);
-        i.transferB=i.transferA;
-        return i;
-    }
-    let load=Vessel[0].drive.x;
-    let stops=vec4f(0.,.46,.92,1.);
-    let first=u32(load>.46)+u32(load>.92);
-    let phase=(load-stops[first])/(stops[first+1u]-stops[first]);
-    let t=k+first*HULL_VERTICES;
-    let a=Transfer[t];
-    let b=Transfer[t+HULL_VERTICES];
-    i.transferA=mix(decoded(a.a),decoded(b.a),phase);
-    i.transferB=mix(decoded(a.b),decoded(b.b),phase);
-    let r=unpack4x8unorm(a.response).xy;
-    let s=unpack4x8unorm(b.response).xy;
-    i.reactor=mix(r*r,s*s,phase);
+    let light=posedLight(k);
+    i.transferA=light.front;
+    i.transferB=light.rear;
+    i.reactor=light.lamp;
     return i;
 }
 @vertex fn opaque(@builtin(vertex_index) id:u32)->Varying {return fitting(id);}
@@ -66,6 +48,11 @@ fn fitting(id:u32)->Varying {
 {{HANGAR}}
 {{GAS_SHADER}}
 {{INSTRUMENTS}}
+{{GRID}}
+{{FIELD}}
+{{LAMPS}}
+{{STRIP}}
+{{TRACE}}
 {{SURFACE}}
 
 @fragment fn metal(i:Varying)->@location(0) vec4f {

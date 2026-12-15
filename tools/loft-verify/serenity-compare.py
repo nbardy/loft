@@ -12,8 +12,12 @@ import argparse
 import base64
 import io
 import json
+import os
+import re
+import subprocess
 from itertools import combinations
 from pathlib import Path
+from urllib.parse import quote
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -140,8 +144,37 @@ swap()
 </script></html>"""
 
 
+def compare_flights(out):
+    """Offline wipe of two shipped movies. Neither capture needs a local GPU bake."""
+    gallery = Path("design_docs/screen_studies")
+    page = gallery / "serenity-loft.html"
+
+    def movie(html, label):
+        stream = re.search(rb'<script type="application/octet-stream" id="av1">([A-Za-z0-9+/=]+)</script>', html)
+        if not stream or base64.b64decode(stream[1][:16])[4:8] != b"ftyp":
+            raise ValueError(f"{label} has no embedded MP4")
+        return stream[1]
+
+    baseline = "19aa7b72:" + page.as_posix()
+    old = movie(subprocess.check_output(["git", "show", baseline]), baseline)
+    new = movie(page.read_bytes(), page)
+    if old == new:
+        raise ValueError("The two releases contain the same movie")
+    out.mkdir(parents=True, exist_ok=True)
+    target = out / "flight-compare.html"
+    # The recordings travel with this file. The optional 3D and still links
+    # point back into the checkout, including when --out is outside it.
+    path = quote(Path(os.path.relpath(gallery, out)).as_posix()).encode()
+    template = Path(__file__).with_suffix(".html").read_bytes()
+    target.write_bytes(template.replace(b"@@GALLERY@@", path)
+                       .replace(b"@@EARLIER@@", old).replace(b"@@REVISED@@", new))
+    print(target)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--flight", action="store_true",
+                        help="compare the shipped movie to 19aa7b72 without re-rendering")
     parser.add_argument("--reference", type=Path, default=Path("out/serenity-flight-1215/aa/final.rgba"))
     parser.add_argument("--out", type=Path, default=Path("out/fitted-loft"))
     parser.add_argument("--native", type=Path, help="defaults to native.png in --out")
@@ -149,6 +182,8 @@ def main():
     parser.add_argument("--size", nargs=2, type=int, default=(2400, 1040), metavar=("WIDTH", "HEIGHT"))
     args = parser.parse_args()
     out, size = args.out, tuple(args.size)
+    if args.flight:
+        return compare_flights(out)
     paths = [args.reference, args.native or out/"native.png", args.browser or out/"browser.png"]
     images = [read(path, size) for path in paths]
     boxes = {"Frame": (0, 0, *size)}

@@ -20,7 +20,7 @@ function fittedRig() {
   const smooth=(a,b,t)=>{const u=max(0,min(1,(t-a)/(b-a)));return u*u*(3-2*u)}
   function pose(view='Flight',time=10.25) {
     if(!Object.hasOwn(views,view))throw Error('Unknown camera '+view)
-    const shot={view,near:.25,world:0,bus:1,aperture:0,finish:0,power:1,sun:0,pass:0,
+    const shot={view,near:.25,world:0,bus:1,aperture:0,finish:0,power:1,sun:0,pass:0,local:0,
       exposure:1,jet:0,dz:0,hangar:false,fold:0,time,flying:view==='Flight',...views[view]}
     if(shot.flying){
       const {front,eye,dz,tangent,roll,project}=lens(time,1,1,{})
@@ -34,6 +34,8 @@ function fittedRig() {
   }
   function pack(p,w,h) {
     const {aim,range,near,sun,roll}=p
+    if(!Number.isInteger(p.local) || p.local<0 || p.local>3)throw RangeError('Expected local lighting mode 0–3')
+    if(!Number.isInteger(p.pass) || p.pass<0 || p.pass>6)throw RangeError('Expected material channel 0–6')
     const [fwd,side,vertical]=axes(p)
     const eye=aim.map((v,i)=>v-range*fwd[i])
     const size=p.size*max(1,1.46*h/w)/(2*range)
@@ -51,9 +53,9 @@ function fittedRig() {
     const radius=p.aperture*.026*h/(2*size*range)
     const data=new Float32Array([
       p.exposure,p.pass,radius*(1-range*A/B),radius*range/B,
-      ...eye,p.time,...side,p.bus,...vertical,p.finish,...fwd,0,
+      ...eye,p.time,...side,p.bus,...vertical,p.finish,...fwd,range,
       size*w/h,size,A,B,...key,+p.flying,...nadir,p.world,
-      w,h,p.dz,p.power,...crop,roll,p.jet,+p.hangar,p.fold,0])
+      w,h,p.dz,p.power,...crop,roll,p.jet,+p.hangar,p.fold,p.local])
     if(data.length!==44||!data.every(Number.isFinite))throw Error('Invalid camera '+p.view)
     return data
   }

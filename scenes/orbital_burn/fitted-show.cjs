@@ -9,7 +9,7 @@ const read=name=>readFileSync(dir+name)
 const hash=data=>createHash('sha256').update(data).digest('hex')
 const {livePage,build}=require('./fitted-web.cjs')
 const gallery='design_docs/screen_studies/serenity-closeups/'
-const groups=require('../../'+gallery+'plates.js')
+const {plates:groups}=require('../../'+gallery+'plates.js')
 const film=read('flight.mp4')
 const trace=JSON.parse(read('flight.json'))
 const qa=JSON.parse(read('browser-check.json'))
@@ -38,12 +38,12 @@ const setup=`if(new URLSearchParams(location.search).get('preview')==='1'){
 function theater(){
   const grid=byId('grid')
   grid.value=plan.size[0]===960?'preview':'film'
-  function changeGrid(camera,t,finish,channel){
-    const params=new URLSearchParams({view:camera,time:t,finish,channel})
+  function changeGrid(camera,t,finish,channel,local=0){
+    const params=new URLSearchParams({view:camera,time:t,finish,channel,local})
     if(grid.value==='preview')params.set('preview','1')
     location.search=params
   }
-  grid.onchange=()=>changeGrid(byId('view').value,byId('time').value,byId('finish').selectedIndex,byId('channel').selectedIndex)
+  grid.onchange=()=>changeGrid(byId('view').value,byId('time').value,byId('finish').selectedIndex,byId('channel').selectedIndex,byId('local').selectedIndex)
 
   const dialog=byId('theater'),video=byId('recording')
   const watch=byId('watch')
@@ -91,6 +91,7 @@ function theater(){
     }
     set('view',view)
     set('channel',0)
+    set('local',0)
     set('finish',0)
     set('pattern','Ripple')
     set('time',t)

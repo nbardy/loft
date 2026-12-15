@@ -79,8 +79,62 @@ fn contact(P: vec3f,pixel: vec2f,normal: vec3f) -> f32 {
 
 // The overhead rig and the service wall are already visible in bay().
 // Add only broad residual lobes so narrow bevels retain the strip shapes.
+// The same object-space field is shared by both lens offsets and both
+// lighting rigs. Cross-fade the *results* at clip boundaries. A sample
+// that leaves the volume has no coverage and sees the far illumination.
+struct Nearby { reflection:vec4f, diffuse:vec4f }
+fn inspectionLight(a:Alloy,p:vec3f,v:vec3f,gn:vec3f)->vec3f {
+    // Only the reflector sees the bead. The opaque socket and rim cut
+    // off its direct light outside the bore. Dimensions match airframe.js.
+    if p.z>2.312 && bus>0. {
+        let delta=vec3f(sign(p.x)*.044,.216,2.32)-p;
+        if dot(delta.xy,delta.xy)<=.0141*.0141 {
+            return metalSphere(a,v,delta,.0026,workRadiance(vec3f(238.,244.,255.)/255.));
+        }
+    }
+    let cowl=abs(abs(p.x)-1.338)<.25 && abs(p.z-.189)<.25 && p.y>.04;
+    if bus<=0. || (!cowl && (p.z<-.53 || p.z>2.03 || (p.z>.01 && p.z<.96) || abs(p.x)>.55 || p.y<.11)) {
+        return vec3f(0.);
+    }
+    // The visible interval already accounts for the neighbouring parts.
+    // Ambient occlusion here would shadow the same obstruction twice.
+    let source=workLight(p,gn);
+    if source.energy.r<=0. {return vec3f(0.);}
+    return metalRectangle(a,v,source.offset,source.u,source.v,source.energy);
+}
+fn nearby(p:vec3f,v:vec3f,n:vec3f,a:Alloy)->Nearby {
+    var result:Nearby;
+    if localMask()==3u {return result;}
+    let direction=reflect(-v,a.normal);
+    let across=dot(cross(a.normal,a.tangent),v);
+    let ratio=1.+a.aniso;
+    let spread=a.rough*a.rough*mix(1./ratio,ratio,across*across);
+    let tangent=raTangent(n,vec3f(0.,0.,1.));
+    var rest=1.;
+    for(var j=0u;j<3u;j++){
+        let grid=2u-j;
+        let blend=fieldWeight(grid);
+        if blend<=0. {continue;}
+        let cell=fieldPoint(p,grid);
+        let border=min(cell,vec3f(RG_SIZE)-cell);
+        let weight=rest*blend*smoothstep(7.,24.,min(border.x,min(border.y,border.z)));
+        if weight<.001 {continue;}
+        let outer=max(grid,1u)-1u;
+        let probe=RgProbe(grid,cell,fieldPoint(p,outer),fieldPitch(outer)/fieldPitch(grid));
+        if (localMask()&1u)==0u && channel!=6 {
+            result.reflection+=weight*rgGlossy(probe,n,direction,spread);
+        }
+        if (localMask()&2u)==0u && channel!=5 {
+            result.diffuse+=weight*rgDiffuse(probe,n,tangent);
+        }
+        rest-=weight;
+        if rest<.001 {break;}
+    }
+    return result;
+}
+
 fn parkedHull(i:Varying,a:Alloy,v:vec3f,gn:vec3f,baked:vec4f,glow:f32,
-              key:f32,cabin:f32,pixel:f32,code:f32,kind:f32,glazing:bool) -> vec4f {
+              key:f32,cabin:f32,pixel:f32,code:f32,kind:f32,glazing:bool,local:Nearby) -> vec4f {
     let p = i.P;
     let n = a.normal;
     let pane = kind==1. || code==146.;
@@ -108,21 +162,20 @@ fn parkedHull(i:Varying,a:Alloy,v:vec3f,gn:vec3f,baked:vec4f,glow:f32,
     let diffuse = ambient+.89*sat(dot(n,sunDir))*white+.87*sat(dot(n,edge))*rim
         +.81*sat(dot(n,low))*red+sat(dot(n,work))*ao*vec3f(.065,.053,.034)
         +.21*sat(dot(n,hatch))*ao*vec3f(.19,.34,.61);
-    var rgb = a.base*(1.-a.metal)*diffuse+reflected*(.062+.938*ao);
+    let fillLight=local.diffuse.rgb-.75*local.diffuse.a*ambient;
+    var rgb = a.base*(1.-a.metal)*(diffuse+fillLight)
+        +reflected*(.062+.938*ao)*(1.-local.reflection.a)+fresnel*local.reflection.rgb;
     rgb += metalLight(a,v,sunDir,.34*white,.27);
     rgb += metalLight(a,v,edge,.41*rim,.24);
     rgb += metalLight(a,v,low,.60*red,.38);
     rgb += metalLight(a,v,work,ao*vec3f(.24,.21,.18),.238);
     rgb += metalLight(a,v,hatch,ao*vec3f(.19,.34,.61),.196);
+    if !pane && kind==0. {rgb+=inspectionLight(a,p,v,gn);}
     if cabin>0. && !pane {
         rgb=mix(rgb,.16*rgb+bus*cabinLights(a,v,p),cabin);
     }
     if kind==3. {rgb+=2.4*a.base;}
-    if kind==2. {
-        let radius = length(p.xy);
-        let bands = .43+.18*cos(radius*223.)+1.24*exp(-radius*39.);
-        rgb+=vec3f(.72,.112,.006)*bands;
-    }
+    if kind==2. {rgb+=bankedBurner(p);}
     if kind==1. {
         // Banked embers behind the parked drive's coating, phase locked
         // across the cylindrical seam and displaced by the view direction.
@@ -143,49 +196,6 @@ fn parkedHull(i:Varying,a:Alloy,v:vec3f,gn:vec3f,baked:vec4f,glow:f32,
     if !pane && kind==0. {rgb*=contact(p,i.clip.xy,gn);}
     let alpha = select(1.,clamp(.27+.65*grazing+dot(rgb,vec3f(.33)),.24,.98),pane);
     return vec4f(.89*rgb*alpha,alpha);
-}
-
-// A maintenance pass leaves long scuffs in the direction the skin was
-// stripped. Sample a second, larger impression of the same scoring die.
-// A .003-wide furrow covers ~1.2 pixels in the bank, ~23 in Rivets.
-// Keep this off the forged cheek, window glass and cabin fittings.
-fn serviceWear(a:Alloy,p:vec3f,n:vec3f,chart:vec2f,paint:vec3f,strength:f32)->Alloy {
-    let dx=dpdx(p);
-    let dy=dpdy(p);
-    let edgeWidth=fwidth(chart);
-    if strength<=0. {return a;}
-    let w=raWeights(n);
-    // The rolling direction is along the keel. Stops, wiped streaks and
-    // exposed margins break up broad highlights on the radiator and pods.
-    let pitch=vec3f(1.93,1.93,.69);
-    let seed=paint.g*vec3f(2.17,4.35,3.09);
-    let stock=raDetail(87381u,p*pitch+seed,dx*pitch,dy*pitch,w);
-    let scuff=raDetail(RA_DIE,p/2.74-seed.zxy,dx/2.74,dy/2.74,w);
-    let open=smoothstep(.21,.86,a.occlusion);
-    let width=min(vec2f(.36),.47*edgeWidth);
-    let edge=max(vec2f(0.),abs(chart)-width);
-    let rim=smoothstep(.65,.98,max(edge.x,edge.y));
-    let drag=stock.response.x;
-    let exposed=smoothstep(-.012,.032,drag+.023*rim);
-    let grime=smoothstep(.005,.042,-drag+.026*(1.-open));
-    let load=strength*(.31+.69*open)*(.38+.62*max(exposed,rim));
-    let trough=saturate(-scuff.response.y*2.8)*(1.-.78*smoothstep(.85,2.,-scuff.response.y));
-    let polish=load*saturate(2.4*scuff.response.y+.76*rim*exposed);
-    // The burr exposes cold metal. Debris in the trough dulls that
-    // return. Use the same mask for slope, scattering and oxide coverage.
-    var b=a;
-    b.base*=1.+strength*clamp(4.6*drag-.22*grime,-.39,.19);
-    b.base=mix(b.base,vec3f(.095,.059,.037),.55*load*trough);
-    b.base=mix(b.base,vec3f(.56,.571,.578),polish*.81);
-    b.metal=mix(a.metal,.32,.67*load*trough);
-    b.metal=mix(b.metal,.975,polish);
-    let gain=load*(.16+.67*saturate(3.6*abs(scuff.response.y)));
-    let delta=gain*scuff.slope+strength*.47*stock.slope;
-    b.normal=normalize(a.normal-(delta-n*dot(delta,n)));
-    b.tangent=raTangent(b.normal,a.tangent);
-    let r=clamp(a.rough+strength*(.092*grime-.039*exposed)+.118*load*trough-.077*polish,.14,.79);
-    b.rough=min(1.,sqrt(sqrt(r*r*r*r+.5*gain*gain*scuff.response.x)));
-    return b;
 }
 
 fn shade(i: Varying) -> vec4f {
@@ -224,6 +234,9 @@ fn shade(i: Varying) -> vec4f {
     else if(code==153.) { finish=BLACKENED; }
     else if(code==154.) { finish=COPPER; }
     else if(code==155.) { finish=GLAZE; }
+    else if(code==160.) { finish=BLUED; }
+    else if(code==161. || code==163.) { finish=ENAMEL; }
+    else if(code==162.) { finish=PRIMER; }
     else if(code==146. || code==147. || code==148. || kind==1.) { finish=GLAZE; }
     // Preserve the manufactured finish across a hinge turn. Only its
     // shading frame follows the posed mesh into the lighting calculation.
@@ -231,7 +244,9 @@ fn shade(i: Varying) -> vec4f {
     // Hinge meshes reuse the same local coordinates. Offset each blank
     // in material space so matching arms do not inherit identical dents.
     let stockPoint=i.rest+vec3f(i.hinge,.41*i.hinge.x-.62*i.hinge.y);
-    var a: Alloy = rolledAlloy(stockPoint,restNormal,color,finish,chart,polished,b.x);
+    let formed=code>=160. && code<=163.;
+    let shell = code>=152. && code<=156. && code!=155.;
+    var a = formedAlloy(stockPoint,restNormal,color,finish,chart,polished,b.x,formed || shell);
     // The airframe is cool rolled steel, with a thinner film on the
     // renewed fairings. A tinted substrate survives along a worn bend.
     if(code==157.){
@@ -243,7 +258,6 @@ fn shade(i: Varying) -> vec4f {
         a.rough=.38;
         a.occlusion=b.x;
     }
-    let shell = code>=152. && code<=156. && code!=155.;
     let exterior = code==56. || code==59. || code==34. || code==36. || code==115. || code==131.;
     // A blued iron casting and a milled strap were both falling through
     // to bright stock. Keep the nickel piston and upset heads polished.
@@ -251,6 +265,18 @@ fn shade(i: Varying) -> vec4f {
         let iron=(1.-smoothstep(.34,.57,color.g))*(1.-polished);
         a.base*=mix(vec3f(.85),vec3f(.31,.35,.37),iron);
         a.rough+=.078*iron;
+    }
+    if formed {
+        // The lighter spares are painted. The darker oil-blued strips
+        // retain coloured conductor reflectance between exposed burrs.
+        let bare=code==160.;
+        let replacement=code==161.;
+        let patina=select(vec3f(.84,.79,.71),vec3f(.59,.646,.676),replacement);
+        let scale=select(patina,vec3f(.64,.69,.715)*(.41+color.g),bare);
+        a.base*=mix(scale,vec3f(1.),polished);
+        let metal=select(select(.14,.38,replacement),.91,bare);
+        a.metal=mix(a.metal,metal,.76*(1.-polished));
+        a.rough=clamp(a.rough-select(.03,.052,bare)*(1.-polished),.138,.71);
     }
     if(shell || exterior){
         let dull = 1.-polished;
@@ -268,10 +294,6 @@ fn shade(i: Varying) -> vec4f {
             a.base*=vec3f(.66,.68,.61);
         }else if(code==153.){
             a.rough=max(.145,a.rough-.047);
-        }
-        if(shell){
-            a.normal=normalize(mix(restNormal,a.normal,.54));
-            a.tangent=normalize(a.tangent-dot(a.normal,a.tangent)*a.normal);
         }
     }
     // At this scale the full gasket relief would corrugate a moulded
@@ -307,16 +329,23 @@ fn shade(i: Varying) -> vec4f {
     let chartPixel = length(fwidth(chart))*.52;
     var damage: f32 = select(0.,.36,exterior);
     if(shell) { damage=.43; }
+    // Repeated handling wears the rim and catches. Keep the protected
+    // middle quiet enough to reveal the bend in the reflected light.
+    let rub=smoothstep(.41,.97,max(abs(chart.x),abs(chart.y)));
+    if(formed) {
+        damage=select(.36,.57,code==161. || code==162.)*(.68+.32*rub);
+        scored*=.49+.39*rub;
+    }
     if(code==56.) { damage=.66; }
     if(code==59.) { damage=.83; }
-    if(code==156.) { damage=1.; }
+    if(code==156.) { damage=.49+.29*rub; }
     a=miniatureFinish(a,i.rest,restNormal,color,chart,code);
     // Invoke the triplanar sampler before any fragment exits. The coating
     // is independent of the higher frequency knife marks and their mips.
     a=wearCoat(a,stockPoint,restNormal,chart,damage*(1.-.83*polished));
-    let cladding=code==56. || code==59. || code==156. || code==152. || code==34.;
-    let work=select(0.,select(.78,1.,code==156. || code==59.),cladding);
-    a=serviceWear(a,stockPoint,restNormal,chart,color,work*(1.-.88*polished));
+    let cladding=formed || code==56. || code==59. || code==156. || code==152. || code==34.;
+    let work=select(select(0.,select(.72,.91,code==59.),cladding),.39+.23*rub,formed);
+    a=scourAlloy(a,stockPoint,restNormal,chart,color,work*(1.-.88*polished));
     a=scoreAlloy(a,stockPoint,restNormal,color,chart,scored,polished);
     // Exhaust bakes the oxide on the aft half of each compressor sleeve.
     // The mating lips stay bright where the fit rubs through the deposit.
@@ -349,6 +378,10 @@ fn shade(i: Varying) -> vec4f {
     side+=.059*(1.-smoothstep(1.935,2.104,P.z))*smoothstep(.018,.109,recess);
     let cabin = smoothstep(1.661,1.669,P.z)*(1.-smoothstep(2.095,2.132,P.z))
                 *smoothstep(.25,.31,P.y)*smoothstep(-.008,.014,side)*smoothstep(.002,.026,recess);
+    var local:Nearby;
+    if !pane && kind==0. && (channel==0 || channel>=5) {
+        local=nearby(P,v,gn,a);
+    }
     if(channel!=0){
         // Look through the clear pane on diagnostic passes too.
         if(code==146.) { discard; }
@@ -356,10 +389,17 @@ fn shade(i: Varying) -> vec4f {
         if(channel==1) { value=a.base; }
         if(channel==2) { value=.5+.5*a.normal; }
         if(channel==3) { value=vec3f(a.rough); }
+        // The inspection resolve is display-referred. Compress incident
+        // HDR radiance here, before Fresnel and the receiving paint tint.
+        if channel>=5 {
+            let energy=select(local.diffuse.rgb,local.reflection.rgb,channel==5);
+            value=sqrt(energy/(.18+energy));
+        }
         return vec4f(select(value,vec3f(0.),kind>0.||pane),1.);
     }
+    if code==164. || code==165. {return vec4f(workRadiance(paint),1.);}
     if hangar {
-        return parkedHull(i,a,v,gn,b,glow,key,cabin,chartPixel,code,kind,finish==GLAZE);
+        return parkedHull(i,a,v,gn,b,glow,key,cabin,chartPixel,code,kind,finish==GLAZE,local);
     }
     if(code==148.){
         let r = reflect(-v,gn);
@@ -369,12 +409,9 @@ fn shade(i: Varying) -> vec4f {
         return vec4f(surface+(1.-fresnel)*bus*instrument(chart,chartPixel,P.x>0.),1.);
     }
     if(kind==2. || kind==3.){
-        let pod = abs(P.x)>1. && P.z< -.43;
-        var light = pow(paint,vec3f(2.2))*2.6;
-        if(kind==2. || pod) { light=exhaustLight(P,v,paint,pod)*select(power,1.,pod); }
-        if(kind==3. && code==0. && abs(P.z-1.049)<.052 && abs(P.x)<.41) { light*=bus; }
-        if(kind==3. && P.z>1.661 && P.z<2.11 && abs(P.x)<.20 && P.y>.25 && recess>0.) { light*=bus; }
-        return vec4f(light,1.);
+        let pod=podBurner(P);
+        if kind==2. || pod {return vec4f(exhaustLight(P,v,paint,pod),1.);}
+        return vec4f(markerLight(P,paint,u32(code)),1.);
     }
 
     let ao = contact(P,i.clip.xy,gn);
@@ -394,16 +431,21 @@ fn shade(i: Varying) -> vec4f {
         var traces: f32 = 1.-smoothstep(.036,.097+chartPixel*7.,abs(fract(phase+.5)-.5));
         traces=mix(traces,.117,smoothstep(.011,.033,chartPixel));
         let substrate = mix(a.base,vec3f(.115,.191,.253),traces*.095);
-        let reflected = orbitRadiance(r,.115,0.)+cold*.82*pow(sat(dot(r,skylight)),16.);
+        let sky=orbitRadiance(r,.115,0.)+cold*.82*pow(sat(dot(r,skylight)),16.);
+        let reflected=sky*(1.-local.reflection.a)+local.reflection.rgb;
         let f = .042+.958*pow(1.-nv,5.);
-        let land = substrate*(.24+.74*key*sat(dot(n,sunDir)))*ambientAccess;
+        let land=substrate*((.24*(1.-local.diffuse.a)+.74*key*sat(dot(n,sunDir)))*ambientAccess+local.diffuse.rgb);
         return vec4f((1.-f)*land+f*(reflected+key*keyColor*10.*pow(sat(dot(r,sunDir)),220.)),1.);
     }
     if(code==147.){
         // Smoked quarter lights have a dark back, unlike the clear roof.
         let sky = orbitRadiance(r,.14,0.)+cold*1.2*pow(sat(dot(r,skylight)),18.);
         let f = .041+.959*pow(1.-nv,5.);
-        return vec4f(.18*a.base*ambientAccess+f*(sky+key*keyColor*11.*pow(sat(dot(r,sunDir)),225.)),1.);
+        let reflected=sky*(1.-local.reflection.a)+local.reflection.rgb;
+        let tint=a.base*(.18*ambientAccess*(1.-local.diffuse.a)+.32*local.diffuse.rgb);
+        let window=Alloy(.07*a.base,n,a.tangent,0.,.146,0.,a.occlusion);
+        return vec4f(tint+f*(reflected+key*keyColor*11.*pow(sat(dot(r,sunDir)),225.))
+            +inspectionLight(window,P,v,gn),1.);
     }
     if(pane){
         var glass: vec3f = orbitRadiance(r,.105,0.);
@@ -439,7 +481,13 @@ fn shade(i: Varying) -> vec4f {
     // Diffuse up-light returned by the planet, attenuated in recesses.
     let bounce = vec3f(.115,.162,.175)*sat(.5+.5*dot(n,planetAxis));
     let sky = vec3f(.036,.051,.062)+cold*.092*sat(n.y*.5+.5);
-    var plate: vec3f = F*reflection*ambientAccess+diffuse*((sky+bounce)*ambientAccess+.54*b.yzw*ao);
+    let clear=1.-local.reflection.a;
+    let indirect=(sky+bounce)*ambientAccess+.54*b.yzw*ao;
+    // The near field replaces the corresponding part of the bake. Adding
+    // both full terms would count the same diffuse light twice at a joint.
+    let fillLight=indirect*(1.-local.diffuse.a)+local.diffuse.rgb;
+    let reflected=reflection*(ambientAccess*clear)+local.reflection.rgb;
+    var plate: vec3f = F*reflected+diffuse*fillLight+inspectionLight(a,P,v,gn);
     // The broad fill was bleaching the upper fairings. Reserve the hard
     // return for the sun, and cool the indirect light on exposed metal.
     let body=smoothstep(-1.23,-.93,P.z)*(1.-polished);
@@ -464,14 +512,14 @@ fn shade(i: Varying) -> vec4f {
     // Long highlights run down the pressed housings. The broad cold
     // source follows the horizon. The warm strip faces the drive and
     // fades with reactor power. Both are light rig approximations.
-    let outer = smoothstep(-1.06,-.69,P.z)*(1.-smoothstep(.92,1.63,P.z));
-    if(outer>0. && (shell || exterior)){
+    let outer = smoothstep(-1.06,-.69,P.z)*(1.-smoothstep(1.73,2.33,P.z));
+    if(outer>0. && (shell || exterior || formed)){
         let sideSign = select(1.,-1.,P.x<0.);
         let blue = normalize(vec3f(.61*sideSign,.81,-.63));
         let gold = normalize(vec3f(.83*sideSign,.02,-.89));
         var strip: vec3f = metalStrip(a,v,blue,vec3f(.41,.655,.91),vec3f(.1,0.,1.),.71,.056);
         strip+=power*metalStrip(a,v,gold,vec3f(.62,.32,.133),vec3f(.12,1.,.07),.58,.043);
-        plate+=outer*ambientAccess*strip;
+        plate+=outer*ambientAccess*strip*(.28+.72*clear);
         // The long hot part of each exhaust plume reflects in the
         // neighbouring wing and radiator. Broaden with its projected
         // length and attenuate by its approximate solid angle.
@@ -486,16 +534,28 @@ fn shade(i: Varying) -> vec4f {
         plate+=outer*ambientAccess*(smoothstep(.81,1.16,abs(P.x))*limb+power*taper*jet);
     }
 
-    // The hot glass spans a finite solid angle. Its baked transfer includes
-    // a second bounce from the ribs. Use the local centroid for the lobe.
+    // The visible portion of the tapered bulb is approximated by a
+    // spherical source near this section. Its radiance follows the gas,
+    // including the coals. Keep the cheap angular fit for distant parts.
     let d = vec3f(0.,0.,clamp(P.z,-1.98,-1.53))-P;
     let dist = max(.28,length(d));
     let angle = min(.96,.287/dist);
     let emitter = 3.141593*angle*angle;
-    let warm = power*vec3f(4.1,1.025,.166);
+    let warm = bulbSample(BulbMean,vec3f(P.xy,P.z+d.z));
     let visible = sat(5.*glow+.16*ambientAccess);
-    plate+=metalLight(a,v,d/dist,warm*emitter,angle)*visible*ao;
-    plate+=warm*glow*(.39*diffuse+.115*f0)*ao;
+    if visible>.001 && dot(n,d)>-.287 {
+        let fit=metalLight(a,v,d/dist,warm*emitter,angle);
+        let weight=smoothstep(.292,.364,dist)*(1.-smoothstep(.93,1.17,dist));
+        var direct=fit;
+        if weight>.001 {direct=mix(fit,metalSphere(a,v,d,.287,warm),weight);}
+        // A local hit already contributes the radiance of the glass,
+        // or the intervening rib. Let the analytic source fill gaps.
+        let through=1.-mix(local.diffuse.a,local.reflection.a,a.metal);
+        // The transfer rays have already tested the path to the bulb.
+        // Multiplying by ambient visibility here darkens the gap twice.
+        plate+=direct*visible*through;
+    }
+    plate+=warm*glow*(.39*diffuse+.115*f0);
     // The outboard arms see the flame even where the central housing
     // blocks it. Approximate their diffuse return by two extended patches
     // at the outer hinge radii. Unlike the direct term this reaches the

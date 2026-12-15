@@ -26,7 +26,7 @@ function retroMesh(charts,...details) {
   function quad(i,j,k,l){ faces.push(i,j,k, i,k,l) }
   // A welded grid shares smooth normals within a surface. Separate grids
   // retain hard edges between unlike materials or intersecting plates.
-  function grid(nx,ny,position,mat,wrap=false) {
+  function grid(nx,ny,position,mat,wrap=false,chart) {
     const w = nx+(wrap?0:1), start=vertex.length/11;
     const pts=[];
     for(let y=0;y<=ny;y++) for(let x=0;x<w;x++) pts.push(position(x/nx,y/ny));
@@ -35,7 +35,10 @@ function retroMesh(charts,...details) {
       const u=sub(pts[!wrap&&x===nx?i:next],pts[x===0?(wrap?i+w-1:i):i-1]);
       const v=sub(pts[y===ny?i:i+w],pts[y===0?i:i-w]);
       point(pts[i],unit(cross(u,v)),mat);
-      if(charts)charts.push(wrap?0:2*x/nx-1,2*y/ny-1);
+      if(charts) {
+        if(chart) charts.push(...chart(x/nx,y/ny));
+        else charts.push(wrap?0:2*x/nx-1,2*y/ny-1);
+      }
       if(y<ny&&x<nx) quad(start+i,start+next,start+next+w,start+i+w);
     }
   }
@@ -104,9 +107,21 @@ function retroMesh(charts,...details) {
       panel(a[i],a[j],b[j],b[i],wear(m));
     }
   }
-  function cap(loop,m){
-    for(let i=1;i<loop.length-1;i+=2)
+  function cap(loop,m,chart){
+    for(let i=1;i<loop.length-1;i+=2) {
+      const start=charts?.length;
       panel(loop[0],loop[i],loop[i+1],loop[min(i+2,loop.length-1)],m,true);
+      // A polygon fan has no internal seams. Give every duplicate of a
+      // corner the same coordinates on the *whole* blank, including the
+      // last triangle. Otherwise the fill inherits a constant (0,0).
+      if(charts && chart) {
+        const ids=[0,i,i+1,i+2];
+        for(let k=0;k<(charts.length-start)/2;k++) {
+          const [x,y]=chart[ids[k]];
+          charts[start+2*k]=x; charts[start+2*k+1]=y;
+        }
+      }
+    }
   }
   function loft(rows,m) {
     cap(rows[0],m);
@@ -132,7 +147,7 @@ function retroMesh(charts,...details) {
       const j=(i+1)%8;
       panel(root[i],root[j],lip[j],lip[i],i%2?m:steel);
     }
-    cap(lip,m);
+    cap(lip,m,details.length?oct(1,1,.16):undefined);
   }
   // A shoulder and a recessed hex socket share the local plate chart.
   // The bore is dark steel, so a screw reads even when its bevel is in shade.
@@ -143,13 +158,19 @@ function retroMesh(charts,...details) {
     grid(6,1,(u,v)=>loop(u,.36-.359*v,.36),dark,true);
   }
   const canopy=(x,z,h=0)=>[x*aperture(z),roof(z)+h,z];
+  // Inspection plug-ins can also be loaded individually. Keep the original
+  // covers on the hull unless their replacement is present in this build.
+  const reskin=details.some(part=>part.replacesSkins);
   const bridge=[1.528,1.68,1.762,1.834,1.992,2.143,2.251,2.308].map(face);
   cap(bridge[0],white);
   cap(bridge[7],grey);
   for(let j=1;j<bridge.length;j++){
     const a=bridge[j-1],b=bridge[j];
     for(let i=0;i<8;i++){
-      const m=wear(white),k=(i+1)%8;
+      const paint=wear(white),k=(i+1)%8;
+      // The taper is a single folded pressure skin. The broad stock
+      // stamp would put extra socket rows along the station boundaries.
+      const m=reskin&&j>=6?[paint[0]*.77,paint[1]*.856,paint[2],161]:paint;
       if(i===7&&(j===4||j===5)){
         // Cut through the roof. Leaving the original top face behind the
         // glazing would hide the flight deck at every viewing angle.
@@ -310,25 +331,27 @@ function retroMesh(charts,...details) {
     beam(canopy(-1,z,.017),canopy(1,z,.017),end?.015:.006,.01,end?steel:gold);
     for(const s of sides)box(...canopy(s,z,.021),.015,.01,.013,chrome);
   }
-  plate((u,v,d)=>[.079*u,roof(2.211+.047*v)+d,2.211+.047*v],carbon,.003);
-  plate((u,v,d)=>[.076*u,roof(2.211+.045*v)+.003+d,2.211+.045*v],white);
-  for(const s of sides){
-    for(const z of [2.18,2.241])
-      socket((x,y,d)=>[s*.058+x,roof(z+y)+.011+d,z+y],.0055);
-    beam([s*.031,roof(2.174)+.012,2.174],[s*.031,roof(2.19)+.012,2.19],.012,.01,copper);
+  if(!reskin){
+    plate((u,v,d)=>[.079*u,roof(2.211+.047*v)+d,2.211+.047*v],carbon,.003);
+    plate((u,v,d)=>[.076*u,roof(2.211+.045*v)+.003+d,2.211+.045*v],white);
+    for(const s of sides){
+      for(const z of [2.18,2.241])
+        socket((x,y,d)=>[s*.058+x,roof(z+y)+.011+d,z+y],.0055);
+      beam([s*.031,roof(2.174)+.012,2.174],[s*.031,roof(2.19)+.012,2.19],.012,.01,copper);
+    }
+    plate((u,v,d)=>[.024*u,roof(2.227+.01*v)+.011+d,2.227+.01*v],carbon,.002);
+    beam([-.016,roof(2.227)+.016,2.227],[.016,roof(2.227)+.016,2.227],.008,.005,chrome);
+    for(const s of sides) {
+      const light=s*.044;
+      lathe(light,.216,[[2.299,.026],[2.316,.023],[2.32,.017]],steel,12);
+      rim(light,.216,2.321,.018,.013,gold,12);
+      rim(light,.216,2.321,.013,0,ice,12);
+    }
   }
-  plate((u,v,d)=>[.024*u,roof(2.227+.01*v)+.011+d,2.227+.01*v],carbon,.002);
-  beam([-.016,roof(2.227)+.016,2.227],[.016,roof(2.227)+.016,2.227],.008,.005,chrome);
-  for(const s of sides) {
-    const light=s*.044;
-    lathe(light,.216,[[2.299,.026],[2.316,.023],[2.32,.017]],steel,12);
-    rim(light,.216,2.321,.018,.013,gold,12);
-    rim(light,.216,2.321,.013,0,ice,12);
-  }
-  box(0,.204,2.31,.15,.04,.012,carbon);
+  box(0,.204,reskin?2.307:2.31,.15,.04,.012,carbon);
   const crown=[1.631,1.65,1.688,1.704,1.742,1.761].map(z=>[z,.32-.55*abs(z-1.696)]);
   lathe(0,.37,crown,carbon,36,1,-.309,Math.PI+.309);
-  for(let j=-2;j<=26;j++){
+  if(!reskin)for(let j=-2;j<=26;j++){
     const a=j*tau/48;
     if(abs(a-Math.PI/2)<.52)continue;
     grid(4,5,(u,v)=>{
@@ -398,7 +421,7 @@ function retroMesh(charts,...details) {
   beam([0,top(.43),.43],[0,top(1.63),1.63],.161,.04,grey);
   // Removable covers follow the rise of the spine. Leave a gutter
   // between them for the pair of hard lines feeding the cabin.
-  for(let i=0;i<6;i++){
+  if(!reskin)for(let i=0;i<6;i++){
     const z=.561+.179*i;
     plate((u,v,d)=>[.074*u,top(z+.085*v)+.021+d,z+.085*v],i===4?grey:white);
     for(const s of sides){
@@ -409,7 +432,7 @@ function retroMesh(charts,...details) {
   }
   beam([0,-.109,.658],[0,.102,1.552],.246,.219,grey);
   for(const s of sides) {
-    beam([s*.122,.349,.487],[s*.104,.594,1.595],.017,.014,chrome);
+    if(!reskin)beam([s*.122,.349,.487],[s*.104,.594,1.595],.017,.014,chrome);
     // The flight deck sits on a forked yoke. The lower return sweeps up
     // under the side windows, leaving the feed pipe visible in the slot.
     const cheek=(v,z,d)=>[s*(neck(z).w+d),neck(z).y+v,z];
@@ -428,14 +451,14 @@ function retroMesh(charts,...details) {
       beam(p(i-1),p(i),.012,.012,copper);
     }
     beam(cheek(.024,1.026,.097),cheek(.018,1.064,.097),.009,.009,windowLight);
-    for(let j=0;j<7;j++){
+    if(!reskin)for(let j=0;j<7;j++){
       const z=.737+.034*j;
       const {w,h,y}=neck(z);
       const slit=x=>[s*x,y+h+w-x-.14,z];
       beam(slit(.116),slit(.2),.025,.019,carbon);
       beam(slit(.112),slit(.187),.012,.032,chrome);
     }
-    for(const [a,b] of [[.49,.69],[.995,1.214],[1.25,1.416],[1.45,1.551]]){
+    if(!reskin)for(const [a,b] of [[.49,.69],[.995,1.214],[1.25,1.416],[1.45,1.551]]){
       const shield=(u,v,d)=>{
         const z=(a+b+(b-a)*u)*.5, {w,y,h}=neck(z),x=w-.078+.057*v;
         return [s*(x+d),y+h+w-x-.139+d,z];
@@ -487,8 +510,22 @@ function retroMesh(charts,...details) {
   beam([0,-.572,.206],[0,-.172,.39],.605,.32,carbon);
   beam([0,-.567,.217],[0,-.182,.401],.529,.355,grey);
   for(let i=0;i<5;i++)box(0,-.542+.058*i,.424+.021*i,.524,.008,.014,seam);
+  // Fold the broad shoulders along actual press lines. The radiator doors
+  // and their retaining hardware use the same surface as the pressure hull.
+  function deck(x,z,d){
+    const a=abs(x),b=abs(z+.181)
+    const oval=.103+.423*sqrt(max(0,1-(a/.578)**2-(b/.697)**2))
+    if(!reskin)return [x,oval+d,z]
+    // The coolant doors clear a pressure vessel below. Leave a broad
+    // mating land, a single sharp knuckle and a planar outboard skirt.
+    const folded=.527-.055*a-.04*b-.245*max(0,a-.153)-.272*max(0,b-.181)
+      -.88*max(0,a-.306)-.68*max(0,b-.423)-.33*max(0,a+b-.544)
+    const t=min(1,max(0,(1-(a/.578)**2-(b/.697)**2)*4.3))
+    return [x,oval+t*(folded-oval)+d,z]
+  }
   const dome=(u,v)=>{
     const theta=1.212*(1-v)+.002;
+    if(reskin)return deck(.578*sin(theta)*cos(u*tau),-.181+.697*sin(theta)*sin(u*tau),0)
     return [.578*sin(theta)*cos(u*tau),.103+.423*cos(theta),-.181+.697*sin(theta)*sin(u*tau)];
   };
   grid(36,9,dome,white,true);
@@ -498,22 +535,33 @@ function retroMesh(charts,...details) {
   },grey,true);
   const height=(x,z)=>.506-.34*(z+.181)**2-.414*x*x;
   const lid=(x,z,h)=>[x,height(x,z)+h,z];
-  // Two wraparound shoulders cradle a sunken radiator. Use the actual
-  // ellipsoid here so the dark floor clears the casting even at the apex.
-  const deck=(x,z,d)=>[x,.103+.423*sqrt(max(0,1-(x/.578)**2-((z+.181)/.697)**2))+d,z];
+  // Two wraparound shoulders cradle a sunken radiator.
   grid(10,16,(u,v)=>deck((u-.5)*.363,-.605+.836*v,.004),dark);
+  const shoulders=[
+    [[-.626,.124,.183,.052],[-.592,.106,.219,.081],
+      [-.484,.102,.306,.095],[-.446,.107,.335,.095],
+      [-.361,.126,.362,.09],[-.284,.15,.36,.087]],
+    [[-.272,.149,.362,.087],[-.187,.151,.357,.087],
+      [-.068,.146,.351,.085],[.044,.133,.331,.079],
+      [.154,.102,.255,.068],[.271,.064,.136,.042],[.302,.063,.099,.021]]]
+  if(reskin){
+    // Keep the stations in one place. Both the underlying pan and
+    // the bolted-on leaves have to clear the same clipped corners.
+    shoulders[0]=[[-.602,.11,.204,.034],[-.559,.105,.258,.07],
+      [-.459,.105,.338,.084],[-.433,.109,.358,.084],
+      [-.369,.119,.365,.083],[-.284,.14,.365,.083]]
+    shoulders[1]=[[-.272,.141,.365,.083],[-.182,.136,.365,.085],
+      [-.056,.129,.364,.086],[.031,.124,.345,.084],[.092,.116,.322,.076],
+      [.105,.115,.309,.071],[.207,.082,.196,.054],[.24,.073,.157,.042],[.266,.063,.106,.022]]
+  }
   for(const s of sides) {
     const slope=(x,z,d)=>deck(s*x,z,d);
     cowl(slope,[[-.629,.117,.192,.035],[-.583,.083,.238,.073],
       [-.453,.081,.343,.078],[-.359,.103,.372,.076],
       [-.269,.127,.371,.072],[-.071,.127,.361,.066],
       [.048,.113,.343,.06],[.159,.082,.264,.049],[.284,.05,.133,.026]],carbon);
-    cowl(slope,[[-.626,.124,.183,.052],[-.592,.106,.219,.081],
-      [-.484,.102,.306,.095],[-.446,.107,.335,.095],
-      [-.361,.126,.362,.09],[-.284,.15,.36,.087]],grey);
-    cowl(slope,[[-.272,.149,.362,.087],[-.187,.151,.357,.087],
-      [-.068,.146,.351,.085],[.044,.133,.331,.079],
-      [.154,.102,.255,.068],[.271,.064,.136,.042],[.302,.063,.099,.021]],white,.023);
+    cowl(slope,shoulders[0],grey);
+    cowl(slope,shoulders[1],white,reskin?.012:.023);
     const track=[[-.581,.075],[-.46,.075],[-.269,.119],[-.074,.119],[.029,.106],[.177,.068]];
     for(let j=1;j<track.length;j++){
       const p=(i,h)=>slope(track[i][1],track[i][0],h);
@@ -568,7 +616,7 @@ function retroMesh(charts,...details) {
         const y=(w-.009)*(2*(i+.044+.912*u)/n-1);
         const x=(l-.009-max(0,abs(y)-w+.047))*(2*(j+.044+.912*v)/m-1);
         return at(y,x,.005);
-      },wear(ink,.81+.39*rand()));
+      },wear(walkIn?[34,57,70,155]:ink,.81+.39*rand()));
     }
   }
   for(const s of sides) {
@@ -899,8 +947,8 @@ function retroMesh(charts,...details) {
     const t=.8+.554*j/3,end=t+.554/3;
     beam([s*.218,skidY(t),-t],[s*.218,skidY(end),-end],.092,.068,white);
   }
-  // Add inspection hardware before closing the rigid range. The flight
-  // omits this pass, preserving its vertex IDs and animated transfer.
+  // The full film and inspection views share these fittings. The small
+  // preview without detail modules keeps the original mesh and vertex IDs.
   // A transverse reference fixes the seam on a swept tube. Use the
   // chord through adjacent stations to carry its section around a bend.
   function pipe(path,r,m,ref=[1,0,0],slices=10) {
@@ -914,8 +962,10 @@ function retroMesh(charts,...details) {
       return path[i].map((x,k)=>x+r*(a[k]*cos(tau*u)+b[k]*sin(tau*u)))
     },m,true)
   }
+  const bladeFittings=[]
+  const press=walkIn && (typeof module!=='undefined'?require('../../stdlib/mesh/pressed_sheet.js'):pressedSheet)(grid)
   for(const detail of details)detail({station,bucket,grid,arc,lathe,band,beam,box,plate,socket,pipe,aperture,roof,face,
-    steel,copper,gold,seam,dark,carbon,grey,oxide})
+    steel,copper,gold,seam,dark,carbon,grey,oxide,deck,shoulders,neck,top,press,onBlade:draw=>bladeFittings.push(draw)})
   ranges.push({start:0,end:vertex.length/11,hinge:false});
 
   for(let j=0;j<8;j++){
@@ -958,11 +1008,13 @@ function retroMesh(charts,...details) {
     }
     plate(1.742,1.933,.324,.676,.011,steel);
     grid(2,4,(u,v)=>shell(.36+.28*u,1.769+.144*v,.012),seam);
-    for(const f of [-1,1]){
-      const line=(u,v)=>shell(.5+f*(.072+.044*cos(Math.PI*u)),1.754+.174*v,.012+.011*sin(Math.PI*u));
-      grid(4,4,line,copper);
+    if(!reskin){
+      for(const f of [-1,1]){
+        const line=(u,v)=>shell(.5+f*(.072+.044*cos(Math.PI*u)),1.754+.174*v,.012+.011*sin(Math.PI*u));
+        grid(4,4,line,copper);
+      }
+      for(const t of [1.765,1.889])grid(3,1,(u,v)=>shell(.342+.316*u,t+.013*v,.024),chrome);
     }
-    for(const t of [1.765,1.889])grid(3,1,(u,v)=>shell(.342+.316*u,t+.013*v,.024),chrome);
     for(const u of [0,1]){
       const f=u===0?1:-1;
       grid(1,16,(d,v)=>shell(u,1.347+.806*v,-.027*d),steel);
@@ -980,9 +1032,11 @@ function retroMesh(charts,...details) {
         const t=1.486+.078*k;
         grid(2,2,(x,y)=>shell(u+f*(.06+.384*x),t+.024*y+.026*x,-.029-.004*sin(Math.PI*y)),k%3?steel:chrome);
       }
-      const elbow=(r,b,t)=>[r*cos(pitch/2)+b*sin(pitch/2),-f*(r*sin(pitch/2)-b*cos(pitch/2)),t];
-      beam(elbow(.49,.12,1.351),elbow(.479,.099,1.488),.02,.018,gold);
-      beam(elbow(.479,.099,1.488),elbow(.457,.132,1.512),.018,.02,copper);
+      if(!reskin){
+        const elbow=(r,b,t)=>[r*cos(pitch/2)+b*sin(pitch/2),-f*(r*sin(pitch/2)-b*cos(pitch/2)),t];
+        beam(elbow(.49,.12,1.351),elbow(.479,.099,1.488),.02,.018,gold);
+        beam(elbow(.479,.099,1.488),elbow(.457,.132,1.512),.018,.02,copper);
+      }
       // Steel strut with a machined gland and a polished piston emerging
       // from the sleeve. Segment at the gland to follow the pressure bow.
       const shaft=t=>[.454-.217*(t-1.354),f*.068,t];
@@ -992,7 +1046,7 @@ function retroMesh(charts,...details) {
           return arc(x,y,tau*u,r,t);
         },m,true);
       }
-      box(.399,f*.068,1.621,.043,.044,.037,gold);
+      if(!reskin)box(.399,f*.068,1.621,.043,.044,.037,gold);
       for(const t of [1.47,1.535,1.686,1.76,1.906]){
         const at=(a,r,d)=>shell(u+f*(.214+r*cos(a)/(.7*width(t)-.1)),t+r*sin(a),d);
         grid(6,1,(x,y)=>at(tau*x,.009-.003*y,.006+.005*y),steel,true);
@@ -1006,7 +1060,10 @@ function retroMesh(charts,...details) {
     grid(1,10,(u,v)=>shell(.461+u*.078,1.455+.587*v,-.033),carbon);
     // Upper shoulder fins and lower runner halves travel with their plates.
     const local=(x,y,t)=>[c*x+s*y,c*y-s*x,t];
-    if(j===1||j===2){
+    // The original five skin panels and six octagonal spans advanced the
+    // wear stream. Keep the remaining arm finishes stable across refits.
+    if(reskin&&(j===1||j===2))for(let k=0;k<53;k++)rand()
+    if(!reskin&&(j===1||j===2)){
       const sign=Math.sign(c);
       function fin(t,h,d) {
         const r=.437-.24*(t-1.63)**2+d;
@@ -1060,6 +1117,9 @@ function retroMesh(charts,...details) {
       loft([2.305,2.319,2.33].map(t=>section(t,t===2.319?0:.003)),steel);
       beam(local(sign*.219,-.48,1.74),local(sign*.18,-.36,1.74),.084,.084,carbon);
     }
+    // The attached hardware needs the exact shear, pose and transfer
+    // range of its parent, even when the inspection camera is fixed.
+    for(const draw of bladeFittings)draw(j,shell,local,width);
     ranges.push({start,end:vertex.length/11,hinge:true,c,s});
   }
   // Draw the convex glass once, after every opaque piece. The descending

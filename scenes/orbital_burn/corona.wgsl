@@ -1,3 +1,14 @@
+var<private> coals:array<vec4f,16>;
+
+// Cosine-weighted hemisphere via the projected disk. With weight 1/4
+// at the centre and 1/8 on each spoke, r²=2/3 integrates the first two
+// radial moments (1/2 and 1/3) exactly. xyz is a local direction, w its weight.
+fn exitRay(i:u32)->vec4f {
+    if i==6u {return vec4f(0.,0.,1.,.25);}
+    let a=f32(i)*1.047197551;
+    return vec4f(.816496581*vec2f(cos(a),sin(a)),.577350269,.125);
+}
+
 // Convex lathe in mesh.js. Trace the chord to the opposite wall or the
 // end plate, whichever comes first. The radial gap is concave along a ray.
 fn hvGap(p: vec3f) -> f32 {
@@ -137,5 +148,5 @@ fn exhaustLight(p: vec3f,view: vec3f,paint: vec3f,pod: bool) -> vec3f {
     let haze = exp(-3.*dot(q.xy,q.xy))*smoothstep(0.,.25,travel);
     let light = fire*(1.-.86*lining)+metal*lining*(.25+.75*reach)
               +vec3f(1.32,.33,.03)*haze;
-    return light*(.98+.035*paint.r)*smoothstep(-.08,.16,-view.z);
+    return light*(.98+.035*paint.r)*smoothstep(-.08,.16,-view.z)*select(power,1.,pod);
 }

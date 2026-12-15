@@ -5,13 +5,20 @@ const canvas=byId('ship'), statusLine=byId('status')
 const rig=fittedRig(), clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x))
 const query=new URLSearchParams(location.search)
 const first={view:query.get('view')||'Flight',time:Number(query.get('time')??10.25),
-  finish:Number(query.get('finish')??0),channel:Number(query.get('channel')??0)}
+  finish:Number(query.get('finish')??0),channel:Number(query.get('channel')??0),local:Number(query.get('local')??0)}
 async function unpack(key,hash) {
   const s=inputs[key]
   const zipped=Uint8Array.fromBase64?Uint8Array.fromBase64(s):Uint8Array.from(atob(s),c=>c.charCodeAt(0))
   delete inputs[key]
   const stream=new Blob([zipped]).stream().pipeThrough(new DecompressionStream('gzip'))
-  const data=new Uint8Array(await new Response(stream).arrayBuffer())
+  const bytes=new Uint8Array(await new Response(stream).arrayBuffer())
+  const stride=strides[key]
+  const data=stride?new Uint8Array(bytes.length):bytes
+  if(stride){
+    let src=0
+    for(let c=0;c<stride;c++)
+      for(let i=c;i<data.length;i+=stride)data[i]=bytes[src++]
+  }
   if(hash){
     const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',data))
     if(Array.from(digest,v=>v.toString(16).padStart(2,'0')).join('')!==hash)throw Error('Corrupt '+key)
@@ -107,7 +114,7 @@ async function openScene(){
 
 function controlsFor(studio){
   const time=byId('time'),view=byId('view'),finish=byId('finish'),channel=byId('channel')
-  const pattern=byId('pattern'),play=byId('play')
+  const pattern=byId('pattern'),play=byId('play'),local=byId('local')
   for(const k in rig.views)view.add(new Option(k,k))
   for(const k in fireflyPatterns)pattern.add(new Option(k,k))
   let settings={...rig.settings},state={...first},adjust={},playing=false,origin
@@ -121,6 +128,7 @@ function controlsFor(studio){
     view.value=state.view
     finish.selectedIndex=state.finish
     channel.selectedIndex=state.channel
+    local.selectedIndex=state.local
     const p=pose()
     for(const f of sliders)f(p)
   }
@@ -160,6 +168,7 @@ function controlsFor(studio){
   byId('save').onclick=()=>{stop();save=true;draw()}
   time.oninput=()=>{stop();state.time=+time.value;draw()}
   channel.onchange=()=>{state.channel=channel.selectedIndex;draw()}
+  local.onchange=()=>{state.local=local.selectedIndex;draw()}
   finish.onchange=()=>{state.finish=finish.selectedIndex;draw()}
   const tick=async now=>{
     if(!playing)return

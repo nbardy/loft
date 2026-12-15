@@ -90,11 +90,18 @@ async function connect(browser,html) {
     console.log('Flight',adapter)
   } catch(e) {close();throw e}
   async function capture(first,path) {
+    // Protect narrow highlights next to smooth plates. Let the quietest
+    // eighth of a block guide variance boost while the hull fills the
+    // frame. The same bias bought little in the dark opening and fade.
+    const second=first/fps
+    const hull=second>=6 && second<13
+    const detail=second>=4 && second<14 ?
+      ':variance-boost-curve=1:variance-octile='+(hull?1:2) : ''
     const encoder=spawn('ffmpeg',['-v','error','-y','-f','rawvideo','-pixel_format','rgba',
       '-video_size',width+'x'+height,'-framerate',String(fps),'-i','pipe:0','-an','-filter_threads','1',
       '-vf','scale=out_color_matrix=bt709:out_range=tv','-colorspace','bt709','-color_primaries','bt709',
       '-color_trc','iec61966-2-1','-pix_fmt','yuv420p','-c:v','libsvtav1','-preset','10','-crf','42',
-      '-svtav1-params','lp=2:tune=0:enable-tf=0:enable-variance-boost=1:variance-boost-strength=4',
+      '-svtav1-params','lp=2:tune=0:enable-tf=0:enable-variance-boost=1:variance-boost-strength=4'+detail,
       '-video_track_timescale','48000',path],
       {stdio:['pipe','ignore','inherit']})
     const done=once(encoder,'close').then(([code])=>assert.equal(code,0,'Video encoder failed'))

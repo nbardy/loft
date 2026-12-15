@@ -1,0 +1,22 @@
+# Three levels of focus, four resolutions per volume. The view and field
+# fragments declare the control tables and implement rgActive(grid).
+# sources(Radiance) owns the passes that populate level zero of Radiance. The same
+# grid may then be sampled by any number of independent film exposures.
+struct RadianceCell { value: u }
+
+pub schedule radiance_volume(view_rows, state_rows, view, field, sources) {
+  table(Radiance, row: RadianceCell, capacity: 13759200)
+  pass radiance_empty reads [FrameUniform,view_rows,state_rows] writes [Radiance] {
+    dispatch("radiance_volume.wgsl","emptyField",[31360,3,1],view: view,grid: "radiance_grid.wgsl",field: field)
+  }
+  sources(Radiance)
+  pass radiance_half reads [FrameUniform,view_rows,state_rows] writes [Radiance] {
+    dispatch("radiance_volume.wgsl","halfField",[3920,3,1],view: view,grid: "radiance_grid.wgsl",field: field)
+  }
+  pass radiance_quarter reads [FrameUniform,view_rows,state_rows] writes [Radiance] {
+    dispatch("radiance_volume.wgsl","quarterField",[490,3,1],view: view,grid: "radiance_grid.wgsl",field: field)
+  }
+  pass radiance_eighth reads [FrameUniform,view_rows,state_rows] writes [Radiance] {
+    dispatch("radiance_volume.wgsl","eighthField",[62,3,1],view: view,grid: "radiance_grid.wgsl",field: field)
+  }
+}
