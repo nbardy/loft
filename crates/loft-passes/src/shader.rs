@@ -2,6 +2,18 @@ use crate::{bsdf, program::{ExpressionOrigin, ShaderModule}, provenance};
 use loft_emit::naga_ir::{self, LoweredNaga};
 use loft_ir::{Bundle, Code, Diag, ModuleBlob, ModuleId, Res, ShaderTarget, Sources, Span, TableDecl, TableId};
 
+// Match naga's WGSL Writer::reset. Names are assigned in module scope,
+// so even a valid source name like `step` can be exported as `step_`.
+// Reflect by source name but link each pass to the exported symbol.
+pub(crate) fn wgsl_entries(ir: &naga::Module) -> impl Iterator<Item = (&naga::EntryPoint, String)> {
+    use naga::{keywords::wgsl, proc::{CaseInsensitiveKeywordSet, NameKey, Namer}};
+    let mut names = naga::FastHashMap::default();
+    Namer::default().reset(ir, &wgsl::RESERVED_SET, &wgsl::BUILTIN_IDENTIFIER_SET,
+        CaseInsensitiveKeywordSet::empty(), &["__", "_naga"], &mut names);
+    ir.entry_points.iter().enumerate().map(move |(i, ep)|
+        (ep, names.remove(&NameKey::EntryPoint(i as _)).expect("Naga named each entry")))
+}
+
 pub(crate) fn push_module(bundle: &mut Bundle, bytes: Box<[u8]>) -> usize {
     let index = bundle.modules.len();
     bundle.modules.push(ModuleBlob { id: ModuleId(index as u32), hash: *blake3::hash(&bytes).as_bytes(), target: ShaderTarget::Wgsl, bytes });

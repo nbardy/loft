@@ -73,10 +73,17 @@ fn verify(bundle: &Bundle, repeat: u32, body_sizes: &[usize]) {
             _ => panic!("expected compute"),
         };
         for pass in leaves {
-            let PassRun::Compute { module, .. } = &pass.run else {
+            let PassRun::Compute { module, entry, .. } = &pass.run else {
                 panic!("expected compute leaf")
             };
-            assert!(bundle.modules.iter().any(|m| m.id == *module));
+            // A valid module id alone missed the writer renaming the built-in
+            // identifier "step" while the pass still requested "step".
+            let blob = bundle.modules.iter().find(|m| m.id == *module).unwrap();
+            let wgsl = std::str::from_utf8(&blob.bytes).unwrap();
+            let ir = naga::front::wgsl::parse_str(wgsl).unwrap();
+            assert!(ir.entry_points.iter().any(|ep| {
+                ep.stage == naga::ShaderStage::Compute && ep.name == *entry
+            }), "unresolved compute entry {entry}");
             for binding in pass.bindings.iter().filter(|b| {
                 matches!(
                     b.access,

@@ -148,7 +148,7 @@ impl AuthoredCompute {
                 ("dispatch", [Arg { value: Expr { kind: ExprKind::String(file), .. }, .. }, Arg { value: Expr { kind: ExprKind::String(entry), .. }, .. }, extent]) => {
                     let (extent, file, entry) = (compute_extent(p, types, overrides, &extent.value)?, serde_json::from_str::<String>(file).map_err(|e| err(format!("invalid WGSL file literal: {e}")))?, serde_json::from_str::<String>(entry).map_err(|e| err(format!("invalid WGSL entry literal: {e}")))?);
                     let path = src.source_path(decl.label.span.file).with_file_name(file);
-                    let (wgsl, bindings) = link_raw_compute(&std::fs::read_to_string(&path).map_err(|e| err(format!("{}: {e}", path.display())))?, &entry, &allowed, &self.bundle.tables, !multi).map_err(err)?;
+                    let (entry, wgsl, bindings) = link_raw_compute(&std::fs::read_to_string(&path).map_err(|e| err(format!("{}: {e}", path.display())))?, &entry, &allowed, &self.bundle.tables, !multi).map_err(err)?;
                     (entry, extent, wgsl, bindings, Vec::new(), Determinism::NonDet)
                 }
                 ("compute", args) => {
@@ -307,14 +307,15 @@ fn compute_argument(p: &Prog<'_>, types: &mut Vec<Ty>, overrides: &[(String, f64
     })
 }
 
-fn link_raw_compute(source: &str, entry: &str, allowed: &BTreeMap<&str, (TableId, BindAccess)>, tables: &[TableDecl], require_all: bool) -> Result<(String, Vec<PassBinding>), String> {
+fn link_raw_compute(source: &str, entry: &str, allowed: &BTreeMap<&str, (TableId, BindAccess)>, tables: &[TableDecl], require_all: bool) -> Result<(String, String, Vec<PassBinding>), String> {
     use naga::{ShaderStage, valid};
     let mut ir = naga::front::wgsl::parse_str(source).map_err(|e| e.emit_to_string(source))?;
     let validate = |ir: &naga::Module| valid::Validator::new(valid::ValidationFlags::all(), valid::Capabilities::default() | valid::Capabilities::SUBGROUP).validate(ir).map_err(|e| e.emit_to_string(source));
     let entry_index = ir.entry_points.iter().position(|ep| ep.stage == ShaderStage::Compute && ep.name == entry).ok_or_else(|| format!("WGSL has no compute entry {entry}"))?;
     let bindings = reflect_compute(&ir, validate(&ir)?.get_entry_point(entry_index), allowed, tables, |_, name| Some(name), require_all)?;
     ir.entry_points.retain(|ep| ep.stage == ShaderStage::Compute && ep.name == entry);
-    Ok((naga_ir::to_wgsl(&ir, &validate(&ir)?).map_err(|e| e.to_string())?, bindings))
+    let (_, exported) = crate::shader::wgsl_entries(&ir).next().expect("selected compute entry");
+    Ok((exported, naga_ir::to_wgsl(&ir, &validate(&ir)?).map_err(|e| e.to_string())?, bindings))
 }
 
 fn reflect_compute<'a>(ir: &'a naga::Module, usage: &naga::valid::FunctionInfo, allowed: &BTreeMap<&str, (TableId, BindAccess)>, tables: &[TableDecl], resource_name: impl Fn(naga::AddressSpace, &'a str) -> Option<&'a str>, require_all: bool) -> Result<Vec<PassBinding>, String> {

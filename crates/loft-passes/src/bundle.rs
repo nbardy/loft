@@ -11,7 +11,8 @@ pub use segment_tiles::SIDE as SEGMENT_TILE_SIDE;
 type Result<T> = std::result::Result<T, String>;
 type Address = (u32, u32);
 type Resources = BTreeMap<Address, TableId>;
-type Bindings = BTreeMap<(String, ShaderStage), Vec<(Address, PassBinding)>>;
+struct Entry { exported: String, slots: Vec<(Address, PassBinding)> }
+type Bindings = BTreeMap<(String, ShaderStage), Entry>;
 type ShadowBounds = ([f32; 3], [f32; 3], u32);
 const FRAME_TIME_OFFSET: u32 = 140;
 
@@ -81,9 +82,10 @@ fn shader(mut ir: naga::Module, name: &str, nonce: Option<u32>, draw_words: u32,
     let mut caps = valid::Capabilities::default();
     if resources.iter().any(|(_, _, b)| b.access == BindAccess::AccelerationStructure) { caps |= valid::Capabilities::RAY_QUERY; }
     let info = valid::Validator::new(valid::ValidationFlags::all(), caps).validate(&ir).map_err(|e| format!("{name}: {e:?}"))?;
-    let bindings = ir.entry_points.iter().enumerate().map(|(i, ep)| {
+    let bindings = crate::shader::wgsl_entries(&ir).enumerate().map(|(i, (ep, exported))| {
         let usage = info.get_entry_point(i);
-        ((ep.name.clone(), ep.stage), resources.iter().filter(|(h, _, _)| !usage[*h].is_empty()).map(|(_, a, b)| (*a, *b)).collect())
+        let slots = resources.iter().filter(|(h, _, _)| !usage[*h].is_empty()).map(|(_, a, b)| (*a, *b)).collect();
+        ((ep.name.clone(), ep.stage), Entry { exported, slots })
     }).collect();
     Ok((naga::back::wgsl::write_string(&ir, &info, naga::back::wgsl::WriterFlags::empty()).map_err(|e| format!("{name}: {e}"))?, bindings))
 }
@@ -129,7 +131,7 @@ impl Builder {
             let ir = naga::front::wgsl::parse_str(&code).map_err(|e| e.emit_to_string(&code))?;
             valid::Validator::new(valid::ValidationFlags::all(), valid::Capabilities::default() | valid::Capabilities::RAY_QUERY).validate(&ir).map_err(|e| e.emit_to_string(&code))?;
             (module.hash, module.bytes) = (*blake3::hash(code.as_bytes()).as_bytes(), code.into_bytes().into_boxed_slice());
-            self.bindings[index].get_mut(&("shade".into(), ShaderStage::Compute)).ok_or("missing tiled shade entry")?
+            self.bindings[index].get_mut(&("shade".into(), ShaderStage::Compute)).ok_or("missing tiled shade entry")?.slots
                 .push(((3, u32::MAX), PassBinding { group: 3, slot, resource: bounds, access: BindAccess::AccelerationStructure }));
         }
         Ok(())
@@ -164,20 +166,22 @@ impl Builder {
         self.bundle.passes.push(pass);
     }
 
-    fn decl(&self, run: PassRun, resources: &Resources) -> Result<PassDecl> {
+    fn decl(&self, mut run: PassRun, resources: &Resources) -> Result<PassDecl> {
         use ShaderStage::{Compute, Fragment, Vertex};
         let mut bindings = BTreeMap::new();
-        let mut bind_entry = |module: ModuleId, name: &str, stage| -> Result<()> {
-            for (original, binding) in self.bindings[module.0 as usize].get(&(name.to_owned(), stage)).ok_or_else(|| format!("module {} has no {stage:?} entry {name}", module.0))? {
+        let mut bind_entry = |module: ModuleId, name: &mut String, stage| -> Result<()> {
+            let entry = self.bindings[module.0 as usize].get(&(name.clone(), stage)).ok_or_else(|| format!("module {} has no {stage:?} entry {name}", module.0))?;
+            for (original, binding) in &entry.slots {
                 let mut binding = *binding;
                 binding.resource = resources.get(original).or_else(|| self.baked_inputs.get(original)).copied().ok_or_else(|| format!("entry {name} needs original binding {original:?}"))?;
                 if bindings.insert((binding.group, binding.slot), binding).is_some_and(|b| b != binding) { return Err(format!("entry {name} has incompatible bindings")); }
             }
+            name.clone_from(&entry.exported);
             Ok(())
         };
-        match &run {
+        match &mut run {
             PassRun::Compute { module, entry, .. } | PassRun::ComputeFusedTicks { module, entry, .. } | PassRun::ComputeNonDetTicks { module, entry, .. } => bind_entry(*module, entry, Compute)?,
-            PassRun::RenderBundle { draws, .. } => for d in draws { bind_entry(d.module, &d.vertex_entry, Vertex)?; bind_entry(d.module, &d.fragment_entry, Fragment)?; },
+            PassRun::RenderBundle { draws, .. } => for d in draws { bind_entry(d.module, &mut d.vertex_entry, Vertex)?; bind_entry(d.module, &mut d.fragment_entry, Fragment)?; },
             PassRun::PassLoop { .. } | PassRun::GenerateMips { .. } => {}
         }
         Ok(PassDecl { id: PassId(0), wave: self.wave, queue: QueueClass::Graphics, bindings: bindings.into_values().collect(), run })

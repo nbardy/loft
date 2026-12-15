@@ -70,12 +70,21 @@ schedule Main {{
         expanded.tables.retain(|table| table.id != DESCRIPTOR);
         let mut runner = attach(&gpu);
         let id = runner.load_bundle(&expanded).unwrap();
-        let mut enc = gpu.device.create_command_encoder(&Default::default());
-        let report = runner
-            .encode_compute(id, &mut enc, 0.0, FrameOptions::default())
-            .unwrap();
-        assert_eq!(report.stages.len(), usize::from(n));
-        gpu.queue.submit([enc.finish()]);
+        // wgpu 30 on Metal can reserve a body and a pre-pass command buffer
+        // per wave, with a limit of 4096 outstanding. Submit the independent
+        // reference in order on the same tables. The repeated pass stays whole.
+        let mut stages = Vec::new();
+        for start in (0..n).step_by(1024) {
+            let end = n.min(start.saturating_add(1024));
+            let omit: Vec<_> = (0..start).chain(end..n).collect();
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            let options = FrameOptions { omit_waves: &omit, ..Default::default() };
+            let report = runner.encode_compute(id, &mut enc, 0.0, options).unwrap();
+            assert_eq!(report.commands, u32::from(end - start));
+            stages.extend(report.stages);
+            gpu.queue.submit([enc.finish()]);
+        }
+        assert!(stages.into_iter().eq((0..n).map(|wave| wave.to_string())));
 
         for name in ["State", "Trace"] {
             let table = runner
