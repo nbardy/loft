@@ -1,12 +1,15 @@
 // Keep a single offline page. The optional movie is assembled after export,
 // so the renderer being captured never needs a recording of itself.
 const {readFileSync,writeFileSync}=require('node:fs')
+const {execFileSync}=require('node:child_process')
 const {createHash}=require('node:crypto')
 const assert=require('node:assert/strict')
 const dir='out/fitted-loft/'
 const read=name=>readFileSync(dir+name)
 const hash=data=>createHash('sha256').update(data).digest('hex')
 const {livePage,build}=require('./fitted-web.cjs')
+const gallery='design_docs/screen_studies/serenity-closeups/'
+const groups=require('../../'+gallery+'plates.js')
 const film=read('flight.mp4')
 const trace=JSON.parse(read('flight.json'))
 const qa=JSON.parse(read('browser-check.json'))
@@ -75,13 +78,10 @@ function theater(){
     video.play().catch(e=>{byId('message').textContent=e.message})
   }
   byId('close').onclick=()=>dialog.close()
-  inspect.onclick=async()=>{
-    if(video.seeking)return
-    const t=Math.min(863,presented??Math.floor(video.currentTime*48))/48
-    dialog.close()
-    if(grid.value==='preview'){grid.value='film';changeGrid('Flight',t,0,0);return}
+  async function inspectCamera(view,t){
+    if(grid.value==='preview'){grid.value='film';changeGrid(view,t,0,0);return}
     await window.loftReady
-    // A frame in the recording always uses the original flight controls.
+    // The recording and thumbnails both show the original weathered rig.
     const set=(id,value)=>{
       const node=byId(id)
       if(node.tagName==='SELECT'&&typeof value==='number')node.selectedIndex=value
@@ -89,14 +89,47 @@ function theater(){
       if(node.onchange)node.onchange()
       else node.oninput()
     }
-    set('view','Flight')
+    set('view',view)
     set('channel',0)
     set('finish',0)
     set('pattern','Ripple')
     set('time',t)
   }
+  inspect.onclick=()=>{
+    if(video.seeking)return
+    const t=Math.min(863,presented??Math.floor(video.currentTime*48))/48
+    dialog.close()
+    inspectCamera('Flight',t)
+  }
+  const views=byId('views')
+  byId('browse').onclick=()=>{
+    if(byId('play').textContent==='Pause')byId('play').click()
+    views.showModal()
+  }
+  views.onkeydown=e=>e.stopPropagation()
+  byId('hideViews').onclick=()=>views.close()
+  views.onclick=e=>{
+    const button=e.target.closest('[data-camera]')
+    if(!button)return
+    views.close()
+    inspectCamera(button.dataset.camera,10.25)
+  }
+}
+// Carry the contact prints inside the download. Opening a view always
+// goes back through the live renderer, even with no sibling files.
+const cameras=Object.values(groups).flatMap(Object.keys)
+assert.deepEqual([...cameras].sort(),Object.keys(require('./fitted-lens.js')().views).sort())
+function printCamera([name,description]){
+  const src=gallery+name.toLowerCase()+'.webp'
+  const print=execFileSync('cwebp',['-quiet','-resize','330','143','-q','95',src,'-o','-'])
+  return `<button data-camera="${name}" title="${description}"><img alt="" width="330" height="143" src="data:image/webp;base64,${print.toString('base64')}">${name}</button>`
 }
 const theaterHTML=`
+<dialog id="views" aria-labelledby="viewsTitle">
+<div class="row"><strong id="viewsTitle">All views</strong><span>Weathered · 10.25 s · Open in 3D at full resolution</span>
+<button id="hideViews" autofocus>Close</button></div>
+${Object.entries(groups).map(([title,entries])=>`<h2>${title}</h2><section>${Object.entries(entries).map(printCamera).join('')}</section>`).join('')}
+</dialog>
 <dialog id="theater" style="width:min(96vw,2400px);padding:0;background:#090c10;border:1px solid var(--line);border-radius:10px;color:var(--ink)">
 <video id="recording" style="display:block;width:100%;max-height:78vh;background:black" playsinline controls></video>
 <div class="row">
@@ -107,9 +140,17 @@ const theaterHTML=`
 <script type="application/octet-stream" id="av1">${film.toString('base64')}</script>
 <script>(${theater.toString()})()</script>
 `
-const page=live(setup).replace('<h1>Serenity</h1>','<h1>Serenity</h1><button id="watch" style="color:var(--accent)">Watch film · 48 fps</button>')
+const page=live(setup).replace('<h1>Serenity</h1>',`<h1>Serenity</h1><button id="watch" style="color:var(--accent)">Watch film · 48 fps</button><button id="browse" aria-haspopup="dialog">All views · ${cameras.length}</button>`)
   .replace('<small>LOFT', '<select id="grid" aria-label="Resolution" title="Reload with the selected grid and reset lens and firefly edits"><option value="film">Film · 2400</option><option value="preview">Preview · 960</option></select><small>LOFT')
-  .replace('</style>','dialog::backdrop{background:#020406ef}</style>')
+  .replace('</style>',`dialog::backdrop{background:#020406ef}
+#views{width:min(96vw,1440px);max-height:92svh;padding:0 18px 18px;border:1px solid var(--line);background:#090c10;color:var(--ink)}
+#views .row{position:sticky;top:0;padding:12px 0;background:#090c10;border-bottom:1px solid var(--line)}
+#views span{color:var(--dim)}#hideViews{margin-left:auto}
+#views h2{color:var(--accent);font-size:16px;margin:18px 0 8px}
+#views section{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:12px;padding:0}
+#views [data-camera]{text-align:left;background:none;padding:5px 5px 8px}
+#views img{display:block;width:100%;height:auto;margin-bottom:6px;border-radius:4px}
+@media(max-width:600px){#views span{display:none}}</style>`)
   .replace('</html>',()=>theaterHTML+'</html>')
 writeFileSync(dir+'show.html',page)
 console.log(dir+'show.html',Buffer.byteLength(page),'bytes')

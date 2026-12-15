@@ -1,6 +1,6 @@
 // Fixed cheek on the starboard coupling. Z runs toward the intake, and
 // increasing azimuth runs down the face when the burner is on the left.
-function collar({grid,arc,lathe,band,steel,carbon,copper,seam}) {
+function collar({grid,arc,lathe,band,plate,socket,pipe,steel,carbon,copper,seam,oxide}) {
   const {sin,cos,PI,round}=Math, tau=2*PI
   const forged=[118,128,131,123], iron=[82,86,85,115], bronze=[102,57,34,115]
   // Four feet seat on the nickel hoop between the existing longitudinal
@@ -105,6 +105,93 @@ function collar({grid,arc,lathe,band,steel,carbon,copper,seam}) {
       const h=.505+r*cos(t)
       return arc(0,0,a+.006*sin(tau*u)/h,h,-1.298-.011*4*v*(1-v)-r*sin(t))
     },bronze,true)
+  }
+
+  // Eight tension bridges land on the eight radial webs behind the drum.
+  // Each bay has a removable cover over one end of the manifold, leaving
+  // the other end open for access to the swages. Dimensions along the
+  // circumference and axis are physical lengths on the .54 radius.
+  const graphite=[61,68,73,153], bright=[181,181,169,152]
+  const brass=[173,115,63,154], nickel=[182,176,147,127]
+  const pitch=tau*.54/8
+  for(let bay=0;bay<8;bay++){
+    const at=(x,z,r)=>arc(0,0,bay*tau/8+x/.54,r,z-.896)
+    // Draw both flanks down into the drum. Intermediate crown stations
+    // preserve the curvature across a cover wider than a quarter radian.
+    function casting(left,right,half,r,m) {
+      const profile=[[-1,0],[-.985,.80],[-.94,.964],[-.84,1],
+                     [-.45,1],[0,1],[.45,1],[.84,1],[.94,.964],[.985,.80],[1,0]]
+      const ends=[[-1,.09],[-.98,.77],[-.93,.97],[-.85,1],
+                  [.85,1],[.93,.97],[.98,.77],[1,.09]]
+      grid(profile.length-1,ends.length-1,(u,v)=>{
+        const [a,k]=profile[round(u*(profile.length-1))]
+        const [b,l]=ends[round(v*(ends.length-1))]
+        return at(.5*(left+right+(right-left)*a),b*half,.502+(r-.502)*k*l)
+      },m)
+    }
+    const bolt=(x,z,r,size)=>socket((u,v,h)=>at(x+u,z+v,r+h),size)
+    casting(-.037,.037,.091,.555,graphite)
+    // A pair of cast jaws leave the dark oxide bed visible at the pivot.
+    for(const side of [-1,1]){
+      plate((u,v,d)=>at(.029*u,side*.055+.033*v,.553+d),forged,.009)
+      bolt(0,side*.061,.561,.011)
+    }
+    plate((u,v,d)=>at(.044*u,.012*v,.552+d),bay===5?bright:brass,.011)
+    plate((u,v,d)=>at(.013*u,.019*v,.562+d),iron,.006)
+
+    // The two longer replacement covers and the unpainted repair strip
+    // break the rhythm without changing the pitch of the load-bearing webs.
+    const long=bay===2||bay===6
+    const end=long?.255:.184
+    const face=bay===1||bay===5?[180,169,145,156]:bay===3?graphite:forged
+    casting(.044,end,.087,.548,face)
+    const center=(.044+end)/2
+    for(const side of [-1,1]){
+      bolt(.064,side*.063,.547,.007)
+      bolt(end-.020,side*.063,.547,.007)
+    }
+    // A folded louver shields each opening. The bright edge, dark throat
+    // and sloped face separate under a moving light even at medium range.
+    for(let j=0;j<(long?5:3);j++){
+      const x=center+(j-(long?2:1))*.026
+      const curl=[[-.011,.547],[-.0104,.552],[-.007,.557],[.005,.559],[.009,.558],[.011,.556]]
+      grid(1,1,(u,v)=>at(x+.024*(u-.5),.098*(v-.5),.5486),carbon)
+      grid(curl.length-1,3,(u,v)=>{
+        const [w,r]=curl[round(u*(curl.length-1))]
+        return at(x+w,.051*[-1,-.91,.91,1][round(v*3)],v===0||v===1?.547:r)
+      },bay===4?nickel:iron)
+    }
+    if(bay===0||bay===5){
+      // A field patch bridges the cracked bottom hem. One old primer
+      // witness survives at its end, clear of the replacement fastener.
+      plate((u,v,d)=>at(center+.038*u,-.067+.011*v,.546+d),bright,.007)
+      bolt(center-.024,-.067,.552,.0055)
+      grid(1,1,(u,v)=>at(center+.016+.009*u,-.075+.016*v,.5535),oxide)
+    }
+
+    // Three independent hard lines turn into the side of the casting.
+    // The pipe section lies in the radial/axial plane, so a curved
+    // centerline follows the drum without a chord through the housing.
+    const stop=pitch-.032
+    const mid=(end+stop)*.5
+    for(const lane of [-1,0,1]){
+      const z=.048*lane
+      const radius=lane===0?.011:.0085
+      const r=lane===0?.534:.531
+      const path=Array.from({length:9},(_,j)=>at(end-.006+(stop-end+.006)*j/8,z,r))
+      pipe(path,radius,lane===1?bright:lane===0?bronze:brass,[0,0,1],8)
+      for(const x of [end+.018,stop-.023]){
+        grid(8,3,(u,v)=>{
+          const k=radius+[0,.004,.004,0][round(3*v)]
+          return at(x+.022*(v-.5),z+k*sin(tau*u),r+k*cos(tau*u))
+        },lane===0?nickel:iron,true)
+      }
+    }
+    // Narrow clamp across the three lines with a through bolt into each
+    // end of the bed. On the two short runs it sits closer to the union.
+    casting(mid-.011,mid+.011,.084,.549,graphite)
+    plate((u,v,d)=>at(mid+.009*u,.081*v,.547+d),bay===3?brass:bright,.006)
+    for(const side of [-1,1])bolt(mid,.066*side,.552,.006)
   }
 
   // Rolled heat shields sit on the original 28 tapered turbine leaves.

@@ -2,7 +2,9 @@
 
 **[Watch and inspect Serenity in Loft](serenity-loft.html)** · [Build the flight](../../scenes/orbital_burn/README.md#run-the-fitted-loft-scene) · [Earlier WebGL player](serenity-ultra.html) · [Original swarm lab](serenity-ultra.html#swarm) · [Original Orbital Burn](orbital.html)
 
-Open the downloaded file in Chrome. Choose **Watch film**, pause at the bank over the planet and press **Inspect frame in 3D**. Drag to orbit. Try **Cockpit**, **Wash** or **Rivets** to inspect the same mesh at close range. The [flight and inspection views](cinema/serenity-loft-views.webp) use the [fitted mesh schedule](../../scenes/orbital_burn/fitted.loft). The still studies below use separate models.
+Open the downloaded file in Chrome. Choose **Watch film**, pause at the bank over the planet and press **Inspect frame in 3D**. Drag to orbit. **All views** opens the camera picker. Try **Ring**, **Clamps** and **Manifold** in sequence to move from the drive coupling to its pipework. The [flight and inspection views](cinema/serenity-loft-views.webp) use the [fitted mesh schedule](../../scenes/orbital_burn/fitted.loft).
+
+[Browse 42 full-resolution stills](serenity-closeups/index.html) or [compare four views at the same time and angle](serenity-closeups/index.html#compare). These pages work without WebGPU when the gallery folder is present. The retro and modern studies below use separate models.
 
 [Open the local gallery](index.html) · [Render graph](cinema.json) · [Retro build](retro.md) · [Modern build](modern.md) · [Portrait](portrait.md) · [Reference log](REFERENCES.md)
 

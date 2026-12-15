@@ -22,7 +22,6 @@ var<private> bus:f32;
 var<private> polished:f32;
 var<private> power:f32;
 var<private> instant:f32;
-var<private> detail:f32;
 var<private> channel:i32;
 var<private> sunFrame:mat3x3f;
 var<private> shadowWindow:vec3f;
@@ -40,7 +39,7 @@ fn camera() {
     eye=Lens[1].xyz; instant=Lens[1].w;
     rightAxis=Lens[2].xyz; bus=Lens[2].w;
     upAxis=Lens[3].xyz; polished=Lens[3].w;
-    forwardAxis=Lens[4].xyz; detail=Lens[4].w;
+    forwardAxis=Lens[4].xyz;
     extent=Lens[5].xy; depthAB=Lens[5].zw;
     sunDir=Lens[6].xyz; flying=Lens[6].w>0.;
     planetAxis=Lens[7].xyz; cityLights=Lens[7].w>0.;

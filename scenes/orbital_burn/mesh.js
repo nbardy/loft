@@ -696,8 +696,11 @@ function retroMesh(charts,...details) {
         const angle=u===0?-.19:u===1?.19:.51*(u-.5);
         return polar(a+angle,.244-.012*t-(u===0||u===1?.008:0)-(v===0||v===1?.006:0),t);
       },skin);
-      patch(x,y,.246,a,.181,z+.017,.052,oxide);
-      patch(x,y,.246,a,.177,z+.056,.009,chrome);
+      // The fitted compressor has a separate split band in nacelle.js.
+      if(!walkIn) {
+        patch(x,y,.246,a,.181,z+.017,.052,oxide);
+        patch(x,y,.246,a,.177,z+.056,.009,chrome);
+      }
       for(const f of sides){
         const lock=(u,v,d)=>polar(a+f*.126+.023*u,.246+d,.206+.007*v);
         grid(1,1,(u,v)=>lock(2*u-1,2*v-1,0),seam);
@@ -777,31 +780,42 @@ function retroMesh(charts,...details) {
     }
   }
 
-  // Cast drive coupling with separate oxide shields clamped between two
-  // nickel hoops. The raised cheeks roll back under the tension lugs.
+  // The fitted coupling seats the return lines in a relieved drum.
+  // Keep the same two hoop lands and the compact preview's vertex order.
   lathe(0,0,[[-.599,.38],[-.78,.42],[-1,.392],[-1.354,.396]],carbon,48);
-  lathe(0,0,[[-.776,.512],[-.789,.536],[-.812,.544],[-.982,.544],
-             [-1.004,.531],[-1.014,.512]],white,64);
+  if(walkIn) {
+    lathe(0,0,[[-1.014,.512],[-1.004,.536],[-.990,.544],[-.986,.505],
+               [-.806,.505],[-.802,.544],[-.789,.536],[-.776,.512]],carbon,96);
+  } else {
+    lathe(0,0,[[-.776,.512],[-.789,.536],[-.812,.544],[-.982,.544],
+               [-1.004,.531],[-1.014,.512]],white,64);
+  }
   rim(0,0,-.776,.512,0,white,48);
   rim(0,0,-1.014,.512,.389,steel,48);
   for(let i=0;i<32;i++){
     const a=tau*i/32;
     const at=(r,t)=>arc(0,0,a,r,-t);
-    const shield=(u,v,d)=>arc(0,0,a+.094*u,.554+d,-.896+.094*v);
-    const fold=[-1,-.89,.89,1];
-    grid(3,3,(u,v)=>shield(fold[Math.round(3*u)],fold[Math.round(3*v)],
-      -.009*Number(u===0||u===1||v===0||v===1)),wear(white));
-    grid(2,1,(u,v)=>shield(1.66*u-.83,1.58*v-.79,.002),wear(oxide,.84+.42*rand()));
-    if(i%4===0) {
-      plate((u,v,d)=>shield(.44*u,.97*v,.003+d),carbon,.007);
-      for(const f of sides) {
-        beam(shield(f*.24,-.84,.012),shield(f*.24,.84,.012),.009,.013,steel);
-      }
-      beam(shield(-.39,.04,.016),shield(.39,.04,.016),.029,.012,gold);
+    if(walkIn) {
+      // Consume the two old paint draws so the animated shields keep
+      // exactly their original colours when the coupling is fitted.
+      rand();rand();
     } else {
-      for(const f of sides) {
-        patch(0,0,.558,a,.018,-.896+f*.059,.016,seam);
-        patch(0,0,.559,a,.011,-.896+f*.059,.009,chrome);
+      const shield=(u,v,d)=>arc(0,0,a+.094*u,.554+d,-.896+.094*v);
+      const fold=[-1,-.89,.89,1];
+      grid(3,3,(u,v)=>shield(fold[Math.round(3*u)],fold[Math.round(3*v)],
+        -.009*Number(u===0||u===1||v===0||v===1)),wear(white));
+      grid(2,1,(u,v)=>shield(1.66*u-.83,1.58*v-.79,.002),wear(oxide,.84+.42*rand()));
+      if(i%4===0) {
+        plate((u,v,d)=>shield(.44*u,.97*v,.003+d),carbon,.007);
+        for(const f of sides) {
+          beam(shield(f*.24,-.84,.012),shield(f*.24,.84,.012),.009,.013,steel);
+        }
+        beam(shield(-.39,.04,.016),shield(.39,.04,.016),.029,.012,gold);
+      } else {
+        for(const f of sides) {
+          patch(0,0,.558,a,.018,-.896+f*.059,.016,seam);
+          patch(0,0,.559,a,.011,-.896+f*.059,.009,chrome);
+        }
       }
     }
     beam(at(.453,1.014),at(.453,1.22),.018,.062,seam);

@@ -65,21 +65,35 @@ fn raSample(start:u32,size:u32,uv:vec2f,lod:f32)->vec4f {
     return mix(a,raBilinear(start,size,level+1u,uv),fract(lod));
 }
 
-// Integrate the long axis with up to four trilinear taps. The short
-// footprint is area / length, so grazing views retain the roll grain.
+// Use the principal axes of the projected pixel. Choosing the longer
+// screen derivative instead flips the sampling line during a camera roll.
 fn raFilter(start:u32,size:u32,uv:vec2f,dx:vec2f,dy:vec2f)->vec4f {
-    let longAxis=select(dx,dy,dot(dx,dx)<dot(dy,dy));
-    let major=length(longAxis);
-    let minor=abs(dx.x*dy.y-dx.y*dy.x)/max(major,1.e-12);
-    let width=max(1./f32(size),max(minor,.25*major));
-    let lod=log2(min(f32(size),width*f32(size)));
-    let taps=clamp(round(major/width),1.,4.);
+    let diag=dx*dx+dy*dy;
+    let xy=dx.x*dx.y+dy.x*dy.y;
+    let mid=.5*(diag.x+diag.y);
+    let gap=length(vec2f(.5*(diag.x-diag.y),xy));
+    let major2=mid+gap;
+    let minor2=max(mid-gap,major2/16.);
+    let texel=1./f32(size);
+    let width2=max(texel*texel,minor2);
+    let lod=.5*log2(min(1.,width2)*f32(size*size));
+    if major2<=width2 || width2>=1. {return raSample(start,size,uv,lod);}
+    let axis=select(vec2f(xy,major2-diag.x),vec2f(major2-diag.y,xy),diag.x>=diag.y);
+    let dir=axis*inverseSqrt(max(1.e-30,dot(axis,axis)));
+
+    // A box of width L has variance L²/12. Supply just the part missing
+    // from the mip. At 2:1 each tap splits into a coincident pair, then
+    // separates continuously until all four cover equal spans at 4:1.
+    let split=major2>4.*width2;
+    let outer=sqrt(min(major2/16.,(major2-width2)/12.));
+    let inner=sqrt(max(0.,(.25*major2-width2)/12.));
+    let taps=select(2u,4u,split);
     var sum=vec4f(0.);
-    for(var i=0u;i<u32(taps);i++){
-        let d=(f32(i)+.5)/taps-.5;
-        sum+=raSample(start,size,uv+d*longAxis,lod);
+    for(var i=0u;i<taps;i++){
+        let d=select(-outer,outer,(i&1u)!=0u)+select(-inner,inner,i>=2u);
+        sum+=raSample(start,size,uv+d*dir,lod);
     }
-    return sum/taps;
+    return sum/f32(taps);
 }
 
 fn raWeights(n:vec3f)->vec3f {
@@ -95,6 +109,17 @@ struct RaDetail { slope:vec3f, response:vec2f }
 // independently on each chart before weighting residuals.
 fn raDetail(start:u32,p:vec3f,dx:vec3f,dy:vec3f,w:vec3f)->RaDetail {
     let size=select(256u,select(512u,2048u,start==RA_DIE),start>=RA_WEAR);
+    // At 48 texels per pixel the die's mean slope is nearly zero. Sample
+    // the last mip once, retaining both signed stain and raw slope energy.
+    // Fade the raw moments before subtracting any visible slope below.
+    var far=0.;
+    var mean=vec4f(0.);
+    if start==RA_DIE {
+        let footprint=f32(size)*sqrt(length(cross(dx,dy)));
+        far=smoothstep(16.,48.,footprint);
+        if far>0. {mean=raBilinear(start,size,11u,vec2f(0.));}
+        if far>=1. {return RaDetail(vec3f(0.),vec2f(dot(w,w)*mean.b,mean.a));}
+    }
     var slope=vec3f(0.);
     var response=vec2f(0.);
     let offsets=array<vec2f,3>(vec2f(.297,.094),vec2f(.749,.614),vec2f(.129,.856));
@@ -107,6 +132,7 @@ fn raDetail(start:u32,p:vec3f,dx:vec3f,dy:vec3f,w:vec3f)->RaDetail {
         if start==RA_WEAR {
             t=vec4f((255.*t.rg-128.)/320.,t.b*(255./1536.),t.a);
         }
+        if start==RA_DIE {t=mix(t,mean,far);}
         slope[u]+=w[i]*t.x;
         slope[v]+=w[i]*t.y;
         if start<RA_WEAR {
@@ -294,7 +320,7 @@ fn scoreAlloy(a:Alloy,p:vec3f,gn:vec3f,pigment:vec3f,chart:vec2f,strength:f32,po
     let dx=dpdx(p);
     let dy=dpdy(p);
     let fp=sqrt(length(cross(dx,dy)));
-    let amount=strength*(1.-.48*polish)*(1.-smoothstep(.00038,.00168,fp));
+    let amount=strength*(1.-.48*polish);
     if amount<=0. {return a;}
     let w=raWeights(gn);
     let phase=pigment*vec3f(2.37,4.13,1.67);
@@ -317,8 +343,24 @@ fn scoreAlloy(a:Alloy,p:vec3f,gn:vec3f,pigment:vec3f,chart:vec2f,strength:f32,po
     b.occlusion*=1.-.26*bed;
     b.metal=mix(a.metal,.98,min(.86,lip));
     let r=clamp(a.rough+.113*bed-.151*lip,.09,.85);
-    let residual=.5*gain*gain*(broad.response.x+.64*.64*fine.response.x);
-    b.rough=min(1.,sqrt(sqrt(r*r*r*r+residual)));
+    let residual=broad.response.x+.64*.64*fine.response.x;
+    let r4=r*r*r*r;
+    let scale=.5*gain*gain;
+    // Resolve the actual burr up close. Across a wider footprint the
+    // stock already carries casting grain. On the scoring die, texels
+    // clear of a cut and its slope stencil average .00377 slope². The
+    // remaining .00816 at the mean covers ~49% of the die (Poisson
+    // coverage 1-exp(-82*.00816)). Preserve local clusters via the mip.
+    let weight=(1.+.64*.64)*max(1.e-8,dot(w,w));
+    let excess=max(0.,residual-.00377*weight);
+    let coverage=1.-exp(-82.*excess/weight);
+    // Match the GGX peak of uncut stock and a rougher cut occupying
+    // fraction c. Their inverse peak is the weighted harmonic mean of
+    // r4 and r4+variance/c. One lobe then suffices for every light.
+    let variance=scale*excess;
+    let peakFit=r4*coverage*variance/max(1.e-10,r4*coverage+(1.-coverage)*variance);
+    let unresolved=smoothstep(2.,8.,fp*(2048./.416));
+    b.rough=min(1.,sqrt(sqrt(r4+mix(scale*residual,peakFit,unresolved))));
     return b;
 }
 

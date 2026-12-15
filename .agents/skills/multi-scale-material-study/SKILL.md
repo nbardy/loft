@@ -32,6 +32,10 @@ For a quick decision, render the control and one treatment at the intended view 
 
 At 1200 pixels across the widths below, a 12 mm thumb path occupies 150, 30 and 8 pixels. A recurring 0.4 mm pore pitch occupies 5, 1 and 0.27 pixels. Expect distinct pores in the first view and a stable broader reflection in the other two. A 256² tile across 96 mm would already sample that pitch at only 1.07 texels per period. A larger output cannot recover it. Shorten the donor span or evaluate this band separately.
 
+When a close-up works and the wide shot looks polished, freeze the time and light. Check whether the camera scales material strength before the shader filters the same detail again. A mark that still spans a pixel should survive on a face turned toward the camera. At grazing angles, inspect the long and short axes of the local pixel footprint separately. Let unresolved slope variation broaden the reflection. For sparse damage, keep a share of the original highlight from intact material. Test a moving glint through the transition.
+
+Compare a protected area and a worn one in both shots. Measure the area of very bright highlights alongside mean brightness so a darker exposure alone cannot pass. If all the fine marks are already below a pixel, add a larger feature with a physical cause such as a rubbed margin or a recessed clamp. See the [drive joint and matched crops](../../../scenes/orbital_burn/fitted-lighting.md#matched-crops).
+
 ### Review with the user
 
 - [ ] Show two labelled frames at equal exposure and physical width. Name the single changed input and give its values. Include a native crop at the same landmark.

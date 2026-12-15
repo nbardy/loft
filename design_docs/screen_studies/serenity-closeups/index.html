@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Serenity · Close-ups</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--paper:#0b0e11;--ink:#f0eee8;--steel:#a8b3bd;--brass:#ffc38b;--rule:#2d343b;--pad:clamp(16px,4vw,72px);background:var(--paper);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+body{margin:0 auto;max-width:1920px;padding:0 var(--pad)}
+a,button{font:inherit;color:inherit;cursor:pointer;text-decoration:none}
+button{padding:0;background:none;border:none}
+a:hover,button:hover,nav [aria-current],.live{color:var(--brass)}
+:focus-visible{outline:2px solid var(--brass);outline-offset:3px}
+small,.number,output{font:12px/1.4 ui-monospace,monospace;color:var(--steel);font-variant-numeric:tabular-nums}
+header,nav,h2,figcaption,.bar,footer{display:flex;align-items:center;gap:16px}
+header{padding:clamp(25px,4vw,68px) 0 28px;justify-content:space-between;flex-wrap:wrap}
+h1,h2,p,figure{margin:0}
+h1{font-size:clamp(34px,4.35vw,74px);line-height:1.15;letter-spacing:-.055em;font-weight:560}
+h1 span{color:var(--steel);font-weight:350}
+h1 span:before{content:" / ";color:var(--brass);font-weight:250}
+header p{color:var(--steel);margin-top:12px}
+.live{border:1px solid #765738;padding:9px 16px;border-radius:4px;white-space:nowrap}
+.live:hover{color:var(--paper);background:var(--brass)}
+nav{position:sticky;top:0;z-index:1;background:var(--paper);border-block:1px solid var(--rule);gap:clamp(20px,3.2vw,60px);overflow-x:auto;scrollbar-width:thin}
+nav a{padding:15px 0;font-weight:500;border-bottom:2px solid transparent}
+nav [aria-current]{border-color:currentColor}
+section{scroll-margin-top:60px;padding:30px 0}
+h2{font-size:24px;font-weight:500;letter-spacing:-.03em;margin-bottom:16px}
+h2 small{color:var(--brass);letter-spacing:0}
+h2:after{content:"";height:1px;flex:1;background:var(--rule)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px clamp(16px,2vw,34px)}
+figure{min-width:0}
+figure>a,img{display:block;width:100%;height:auto;background:#14191d}
+figure>a{cursor:zoom-in}
+figure>a:hover{outline:1px solid var(--brass)}
+figcaption{padding-top:10px;gap:10px}
+strong{font-weight:580}
+.number{color:var(--brass)}
+.detail{color:var(--steel);font-size:14px}
+figcaption a{margin-left:auto;color:var(--steel);white-space:nowrap;font-size:14px}
+footer{padding:26px 0 40px;justify-content:space-between;border-top:1px solid var(--rule);color:var(--steel)}
+body:has(dialog[open]){overflow:hidden}
+dialog{width:100%;height:100%;max-width:none;max-height:none;background:#050607;border:none;color:inherit;padding:0}
+dialog[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+.bar{padding:12px var(--pad);gap:12px;background:var(--paper)}
+.bar button,.bar a{min-height:40px;display:grid;place-items:center;padding:6px 12px;border:1px solid var(--rule);border-radius:4px}
+.bar button:hover{border-color:currentColor}
+.bar #close,.bar #live{margin-left:auto}
+#frame{overflow:auto;min-height:0;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);cursor:zoom-in}
+#photo{width:100%;height:100%;min-height:0;object-fit:contain;background:none}
+#frame.large{cursor:grab;grid-template:minmax(1040px,1fr) / minmax(2400px,1fr)}
+#frame.large #photo{width:2400px;height:1040px;margin:auto}
+#frame.large:active{cursor:grabbing}
+#zoom{min-width:66px}
+.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#compareLink,.bar [aria-pressed=true]{background:var(--brass);color:var(--paper);font-weight:600}
+#compareLink:hover{background:#ffdbb9}
+#comparison .bar{flex-wrap:wrap}
+#pairs{display:flex;gap:6px}
+#dismiss,#inspect{margin-left:auto}
+#stage{container-type:size;display:grid;place-items:center}
+#pair{position:relative;aspect-ratio:30/13;width:min(100cqw,calc(100cqh * 30 / 13));overflow:hidden;--cut:50%}
+#pair img{position:absolute;inset:0;height:100%}
+#before{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
+#split{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:ew-resize;touch-action:pan-y}
+#pair:has(:focus-visible){outline:3px solid var(--brass);outline-offset:-3px}
+#divider{position:absolute;inset:0 auto 0 var(--cut);width:2px;background:white;transform:translateX(-50%);box-shadow:0 0 6px #0009}
+#divider:before{content:"↔";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);border-radius:50%;background:white;color:var(--paper);font-size:22px;width:40px;line-height:40px;text-align:center}
+#comparison .legend{justify-content:space-between}
+.legend button:first-child,.legend button:last-child{min-width:80px}
+.legend span{color:var(--steel);font-size:14px}
+@media(orientation:portrait){
+  #comparison[open]{grid-template-rows:auto 43.334vw auto;align-content:center}
+}
+@media(max-width:680px){
+  nav{flex-wrap:wrap;gap:0 24px;justify-content:center;font-size:14px}
+  nav a{padding:10px 0}
+  section{scroll-margin-top:90px}
+  #pairs{order:1;width:100%}
+  #pairs button{flex:1}
+  #comparison .bar{padding-block:8px}
+  #comparison strong{font-size:14px}
+  .actions .live{padding:9px;font-size:14px}
+}
+@media(min-width:1500px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:1080px){.detail{display:none}}
+@media(max-width:780px){.grid{grid-template-columns:minmax(0,1fr)}.bar{gap:6px}.bar button,.bar a{padding-inline:9px}.bar small{display:none}header p{font-size:14px}footer{font-size:13px}}
+</style>
+<header id="top">
+  <div><h1>Serenity<span>Close-ups</span></h1>
+  <p><span id="count"></span> renders at 2400 × 1040. Open a still to zoom or follow its live camera in Loft.</p></div>
+  <div class="actions">
+    <a class="live" id="compareLink" href="#compare" aria-haspopup="dialog">Before / After</a>
+    <a class="live" href="../serenity-loft.html">Open Serenity in Loft ↗</a>
+  </div>
+</header>
+<nav aria-label="Ship sections"></nav>
+<main></main>
+<footer><span>Loft WebGPU · 10.25 s · Weathered finish</span><a href="#top">Top ↑</a></footer>
+<dialog id="lightbox" aria-labelledby="title">
+  <div class="bar">
+    <output id="position"></output>
+    <strong id="title"></strong><span class="detail" id="description"></span>
+    <button id="close" autofocus>Close</button>
+  </div>
+  <div id="frame"><img id="photo" draggable="false" alt=""></div>
+  <div class="bar">
+    <button id="prev" aria-label="Previous render">←</button>
+    <button id="next" aria-label="Next render">→</button>
+    <button id="zoom" title="Toggle actual size (Z)">1:1</button>
+    <small>← → Browse &nbsp; · &nbsp; Z Zoom &nbsp; · &nbsp; Drag to pan &nbsp; · &nbsp; Esc Close</small>
+    <a id="live" class="live">Live in Loft ↗</a>
+    <a id="save" download title="Download WebP" aria-label="Download WebP">↓</a>
+  </div>
+</dialog>
+<dialog id="comparison" aria-labelledby="compareTitle">
+  <div class="bar">
+    <strong id="compareTitle">Before / After</strong>
+    <div id="pairs" role="group" aria-label="Choose camera">
+      <button>Flight</button><button>Ring</button><button>Cowl</button><button>Rivets</button>
+    </div>
+    <a id="inspect" class="live">Live in Loft ↗</a>
+    <button id="dismiss">Close</button>
+  </div>
+  <div id="stage">
+    <div id="pair">
+      <img id="after" alt=""><img id="before" alt="">
+      <div id="divider" aria-hidden="true"></div>
+      <input id="split" type="range" min="0" max="100" value="50" aria-label="Before image width" autofocus>
+    </div>
+  </div>
+  <div class="bar legend">
+    <button data-cut="100">Before</button>
+    <span class="detail">Drag the divider</span>
+    <button data-cut="50" aria-label="Show both images equally">50 / 50</button>
+    <span class="detail">Use ← → to adjust</span>
+    <button data-cut="0">After</button>
+  </div>
+</dialog>
+<script src="plates.js"></script>
+<script>
+const $=id=>document.getElementById(id)
+const nav=document.querySelector('nav'),main=document.querySelector('main')
+const dialog=$('lightbox'),frame=$('frame')
+const shots=[],sections=[]
+const serial=n=>String(n).padStart(2,'0')
+for(const [group,entries] of Object.entries(plates)){
+  const id=group.toLowerCase()
+  nav.insertAdjacentHTML('beforeend',`<a href="#${id}">${group}</a>`)
+  const section=document.createElement('section')
+  section.id=id
+  section.innerHTML=`<h2><small>${serial(sections.length+1)}</small>${group}</h2><div class="grid"></div>`
+  main.append(section)
+  sections.push(section)
+  const grid=section.querySelector('.grid')
+  for(const [view,description] of Object.entries(entries)){
+    const src=view.toLowerCase()+'.webp'
+    const href='../serenity-loft.html?view='+view+'&time=10.25'
+    const number=serial(shots.length+1)
+    grid.insertAdjacentHTML('beforeend',`
+      <figure>
+        <a href="#${view}"><img loading="lazy" width="2400" height="1040" src="${src}" alt="${view} · ${description}"></a>
+        <figcaption><span class="number">${number}</span><strong>${view}</strong>
+          <span class="detail">${description}</span><a href="${href}" aria-label="Open ${view} in Loft">Live ↗</a>
+        </figcaption>
+      </figure>`)
+    shots.push({view,description,src,href,number,link:grid.lastElementChild.querySelector('a')})
+  }
+}
+$('count').textContent=shots.length
+function track(){
+  const active=sections.findLastIndex(s=>s.getBoundingClientRect().top<=nav.offsetHeight+8)
+  const link=nav.children[Math.max(0,active)]
+  if(link.hasAttribute('aria-current'))return
+  nav.querySelector('[aria-current]')?.removeAttribute('aria-current')
+  link.setAttribute('aria-current','location')
+  nav.scrollLeft=link.offsetLeft-(nav.clientWidth-link.offsetWidth)/2
+}
+addEventListener('scroll',track,{passive:true})
+track()
+
+let index=-1,drag
+function size(large,x=.5,y=.5){
+  frame.classList.toggle('large',large)
+  $('zoom').textContent=large?'Fit':'1:1'
+  frame.scrollLeft=large?x*2400-frame.clientWidth/2:0
+  frame.scrollTop=large?y*1040-frame.clientHeight/2:0
+}
+function show(i){
+  index=(i+shots.length)%shots.length
+  const shot=shots[index]
+  $('photo').src=shot.src
+  $('photo').alt=$('description').textContent=shot.description
+  $('title').textContent=shot.view
+  $('position').textContent=shot.number+' / '+shots.length
+  $('live').href=shot.href
+  $('save').href=shot.src
+  if(!dialog.open)dialog.showModal()
+  size(false)
+  history.replaceState(null,'','#'+shot.view)
+}
+const comparison=$('comparison'),split=$('split')
+function choose(button){
+  const view=button.textContent
+  const file=view.toLowerCase()+'.webp'
+  $('before').src='before-'+file
+  $('after').src=file
+  $('before').alt=view+' before'
+  $('after').alt=view+' after'
+  $('inspect').href='../serenity-loft.html?view='+view+'&time=10.25'
+  for(const camera of $('pairs').children)camera.setAttribute('aria-pressed',camera===button)
+}
+for(const button of $('pairs').children)button.onclick=()=>choose(button)
+const cuts=comparison.querySelectorAll('[data-cut]')
+function reveal(value){
+  split.value=value
+  split.setAttribute('aria-valuetext',value+'% before, '+(100-value)+'% after')
+  $('pair').style.setProperty('--cut',value+'%')
+  $('divider').hidden=value==='0'||value==='100'
+  for(const button of cuts)button.setAttribute('aria-pressed',value===button.dataset.cut)
+}
+split.oninput=()=>reveal(split.value)
+for(const button of cuts)button.onclick=()=>reveal(button.dataset.cut)
+$('dismiss').onclick=()=>comparison.close()
+comparison.onclose=()=>{
+  if(location.hash!=='#compare')return
+  history.replaceState(null,'','#top')
+  $('compareLink').focus()
+}
+function follow(){
+  if(location.hash==='#compare'){
+    if(dialog.open)dialog.close()
+    choose($('pairs').firstElementChild)
+    reveal('50')
+    comparison.showModal()
+    return
+  }
+  if(comparison.open)comparison.close()
+  const i=shots.findIndex(s=>s.view===location.hash.slice(1))
+  if(i>=0) show(i)
+  else if(dialog.open)dialog.close()
+}
+addEventListener('hashchange',follow)
+dialog.onclose=()=>{
+  const shot=shots[index]
+  if(location.hash!=='#'+shot.view)return
+  history.replaceState(null,'','#'+shot.link.closest('section').id)
+  shot.link.focus({preventScroll:true})
+  shot.link.scrollIntoView({block:'center'})
+}
+$('close').onclick=()=>dialog.close()
+$('prev').onclick=()=>show(index-1)
+$('next').onclick=()=>show(index+1)
+$('zoom').onclick=()=>size(!frame.classList.contains('large'))
+dialog.onkeydown=e=>{
+  if(e.metaKey||e.ctrlKey||e.altKey)return
+  const id={ArrowLeft:'prev',ArrowRight:'next',z:'zoom',Z:'zoom'}[e.key]
+  if(id){e.preventDefault();$(id).click()}
+}
+// Compensate for letterboxing so a click lands on the chosen fitting.
+frame.onclick=e=>{
+  if(frame.classList.contains('large')){
+    if(!drag?.moved)size(false)
+    return
+  }
+  const r=frame.getBoundingClientRect(),scale=Math.min(r.width/2400,r.height/1040)
+  const x=.5+(e.clientX-r.left-r.width/2)/(2400*scale)
+  const y=.5+(e.clientY-r.top-r.height/2)/(1040*scale)
+  if(x>=0&&x<=1&&y>=0&&y<=1)size(true,x,y)
+}
+frame.onpointerdown=e=>{
+  drag=null
+  if(!frame.classList.contains('large')||e.pointerType==='touch'||e.button!==0)return
+  frame.setPointerCapture(e.pointerId)
+  drag={x:e.clientX,y:e.clientY,left:frame.scrollLeft,top:frame.scrollTop}
+}
+frame.onpointermove=e=>{
+  if(!drag||!frame.hasPointerCapture(e.pointerId))return
+  const x=drag.x-e.clientX,y=drag.y-e.clientY
+  if(Math.abs(x)+Math.abs(y)>3)drag.moved=true
+  frame.scrollLeft=drag.left+x
+  frame.scrollTop=drag.top+y
+}
+follow()
+</script>
+</html>

@@ -16,6 +16,7 @@ function fittedRig() {
     Hangar:{hangar:true,yaw:-1.084,pitch:.134,size:2.54,range:6.85,roll:0,aim:[0,-.033,.08],power:.18},
     Gear:{hangar:true,yaw:-1.412,pitch:-.029,size:1.42,range:4.31,roll:0,aim:[0,-.359,.167],power:.18}
   }
+  views.Retracted={...views.Gear,fold:1}
   const smooth=(a,b,t)=>{const u=max(0,min(1,(t-a)/(b-a)));return u*u*(3-2*u)}
   function pose(view='Flight',time=10.25) {
     if(!Object.hasOwn(views,view))throw Error('Unknown camera '+view)
@@ -36,7 +37,6 @@ function fittedRig() {
     const [fwd,side,vertical]=axes(p)
     const eye=aim.map((v,i)=>v-range*fwd[i])
     const size=p.size*max(1,1.46*h/w)/(2*range)
-    const detail=max(0,min(1,(.00168-2*size*range/h)/.00065))
     const nadir=p.world?normalize([.405,-.885,-.222]):planet
     const az=sun*Math.PI/180-.38,key=normalize(p.hangar?[-.379,.87,-.315]:[sin(az),.76,cos(az)])
     const a=normalize([key[2],0,-key[0]]),b=[a[2]*key[1],Math.hypot(key[0],key[2]),-a[0]*key[1]]
@@ -51,7 +51,7 @@ function fittedRig() {
     const radius=p.aperture*.026*h/(2*size*range)
     const data=new Float32Array([
       p.exposure,p.pass,radius*(1-range*A/B),radius*range/B,
-      ...eye,p.time,...side,p.bus,...vertical,p.finish,...fwd,detail,
+      ...eye,p.time,...side,p.bus,...vertical,p.finish,...fwd,0,
       size*w/h,size,A,B,...key,+p.flying,...nadir,p.world,
       w,h,p.dz,p.power,...crop,roll,p.jet,+p.hangar,p.fold,0])
     if(data.length!==44||!data.every(Number.isFinite))throw Error('Invalid camera '+p.view)

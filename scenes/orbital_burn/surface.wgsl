@@ -145,6 +145,49 @@ fn parkedHull(i:Varying,a:Alloy,v:vec3f,gn:vec3f,baked:vec4f,glow:f32,
     return vec4f(.89*rgb*alpha,alpha);
 }
 
+// A maintenance pass leaves long scuffs in the direction the skin was
+// stripped. Sample a second, larger impression of the same scoring die.
+// A .003-wide furrow covers ~1.2 pixels in the bank, ~23 in Rivets.
+// Keep this off the forged cheek, window glass and cabin fittings.
+fn serviceWear(a:Alloy,p:vec3f,n:vec3f,chart:vec2f,paint:vec3f,strength:f32)->Alloy {
+    let dx=dpdx(p);
+    let dy=dpdy(p);
+    let edgeWidth=fwidth(chart);
+    if strength<=0. {return a;}
+    let w=raWeights(n);
+    // The rolling direction is along the keel. Stops, wiped streaks and
+    // exposed margins break up broad highlights on the radiator and pods.
+    let pitch=vec3f(1.93,1.93,.69);
+    let seed=paint.g*vec3f(2.17,4.35,3.09);
+    let stock=raDetail(87381u,p*pitch+seed,dx*pitch,dy*pitch,w);
+    let scuff=raDetail(RA_DIE,p/2.74-seed.zxy,dx/2.74,dy/2.74,w);
+    let open=smoothstep(.21,.86,a.occlusion);
+    let width=min(vec2f(.36),.47*edgeWidth);
+    let edge=max(vec2f(0.),abs(chart)-width);
+    let rim=smoothstep(.65,.98,max(edge.x,edge.y));
+    let drag=stock.response.x;
+    let exposed=smoothstep(-.012,.032,drag+.023*rim);
+    let grime=smoothstep(.005,.042,-drag+.026*(1.-open));
+    let load=strength*(.31+.69*open)*(.38+.62*max(exposed,rim));
+    let trough=saturate(-scuff.response.y*2.8)*(1.-.78*smoothstep(.85,2.,-scuff.response.y));
+    let polish=load*saturate(2.4*scuff.response.y+.76*rim*exposed);
+    // The burr exposes cold metal. Debris in the trough dulls that
+    // return. Use the same mask for slope, scattering and oxide coverage.
+    var b=a;
+    b.base*=1.+strength*clamp(4.6*drag-.22*grime,-.39,.19);
+    b.base=mix(b.base,vec3f(.095,.059,.037),.55*load*trough);
+    b.base=mix(b.base,vec3f(.56,.571,.578),polish*.81);
+    b.metal=mix(a.metal,.32,.67*load*trough);
+    b.metal=mix(b.metal,.975,polish);
+    let gain=load*(.16+.67*saturate(3.6*abs(scuff.response.y)));
+    let delta=gain*scuff.slope+strength*.47*stock.slope;
+    b.normal=normalize(a.normal-(delta-n*dot(delta,n)));
+    b.tangent=raTangent(b.normal,a.tangent);
+    let r=clamp(a.rough+strength*(.092*grime-.039*exposed)+.118*load*trough-.077*polish,.14,.79);
+    b.rough=min(1.,sqrt(sqrt(r*r*r*r+.5*gain*gain*scuff.response.x)));
+    return b;
+}
+
 fn shade(i: Varying) -> vec4f {
     let P = i.P;
     let N = i.N;
@@ -167,7 +210,7 @@ fn shade(i: Varying) -> vec4f {
         finish=ENAMEL;
         color*=vec3f(.69,.785,.936);
     }else if(code==56.) { finish=select(ENAMEL,BLUED,paint.r<1.18*paint.b); }
-    else if(code==36. || code==124.) { finish=BLACKENED; }
+    else if(code==36. || code==93. || code==124.) { finish=BLACKENED; }
     else if(code==125. || code==24. || (code==22. && paint.r>paint.b)) { finish=LEATHER; }
     else if(code==126. || code==12. || code==22.) { finish=RUBBER; }
     else if(code==127.) { finish=NICKEL; }
@@ -185,7 +228,10 @@ fn shade(i: Varying) -> vec4f {
     // Preserve the manufactured finish across a hinge turn. Only its
     // shading frame follows the posed mesh into the lighting calculation.
     let restNormal = normalize(select(i.restN,-i.restN,rear));
-    var a: Alloy = rolledAlloy(i.rest,restNormal,color,finish,chart,polished,b.x);
+    // Hinge meshes reuse the same local coordinates. Offset each blank
+    // in material space so matching arms do not inherit identical dents.
+    let stockPoint=i.rest+vec3f(i.hinge,.41*i.hinge.x-.62*i.hinge.y);
+    var a: Alloy = rolledAlloy(stockPoint,restNormal,color,finish,chart,polished,b.x);
     // The airframe is cool rolled steel, with a thinner film on the
     // renewed fairings. A tinted substrate survives along a worn bend.
     if(code==157.){
@@ -199,15 +245,25 @@ fn shade(i: Varying) -> vec4f {
     }
     let shell = code>=152. && code<=156. && code!=155.;
     let exterior = code==56. || code==59. || code==34. || code==36. || code==115. || code==131.;
+    // A blued iron casting and a milled strap were both falling through
+    // to bright stock. Keep the nickel piston and upset heads polished.
+    if(code==115. && finish==MACHINED){
+        let iron=(1.-smoothstep(.34,.57,color.g))*(1.-polished);
+        a.base*=mix(vec3f(.85),vec3f(.31,.35,.37),iron);
+        a.rough+=.078*iron;
+    }
     if(shell || exterior){
         let dull = 1.-polished;
         if(code==156. || code==59.){
-            a.base*=mix(vec3f(1.),select(vec3f(.76,.804,.823),vec3f(.365,.414,.451),code==156.),dull);
-            a.metal=mix(a.metal,.76,.63*dull);
-            a.rough=max(.137,a.rough-.049*dull);
+            a.base*=mix(vec3f(1.),select(vec3f(.65,.718,.756),vec3f(.281,.325,.359),code==156.),dull);
+            // Lacquer over dark steel. Preserve the dull body between
+            // worn beads instead of plating the entire panel in silver.
+            a.metal=mix(a.metal,.68,.43*dull);
+            a.rough=max(.17,a.rough-.028*dull);
         }else if(code==152.){
-            a.base*=mix(vec3f(1.),vec3f(.54,.57,.59)*(.44+.86*color.g),dull);
-            a.aniso=.32;
+            a.base*=mix(vec3f(1.),vec3f(.45,.49,.51)*(.38+.91*color.g),dull);
+            a.aniso=.45;
+            a.rough+=.028*dull;
         }else if(code==154.){
             a.base*=vec3f(.66,.68,.61);
         }else if(code==153.){
@@ -245,7 +301,8 @@ fn shade(i: Varying) -> vec4f {
     // Apply scoring to metal and painted stock. A rubber seat or the
     // glass facing the core should never inherit the blade scratches.
     let soft = finish==RUBBER || finish==LEATHER;
-    var scored: f32 = select(detail,0.,finish==MATTE || finish==GLAZE || soft);
+    // Only the local projected footprint determines the resolved slopes.
+    var scored: f32 = select(1.,0.,finish==MATTE || finish==GLAZE || soft);
     if(finish==BLACKENED || finish==NICKEL) { scored*=.56; }
     let chartPixel = length(fwidth(chart))*.52;
     var damage: f32 = select(0.,.36,exterior);
@@ -256,8 +313,20 @@ fn shade(i: Varying) -> vec4f {
     a=miniatureFinish(a,i.rest,restNormal,color,chart,code);
     // Invoke the triplanar sampler before any fragment exits. The coating
     // is independent of the higher frequency knife marks and their mips.
-    a=wearCoat(a,i.rest,restNormal,chart,damage*(1.-.83*polished));
-    a=scoreAlloy(a,i.rest,restNormal,color,chart,scored,polished);
+    a=wearCoat(a,stockPoint,restNormal,chart,damage*(1.-.83*polished));
+    let cladding=code==56. || code==59. || code==156. || code==152. || code==34.;
+    let work=select(0.,select(.78,1.,code==156. || code==59.),cladding);
+    a=serviceWear(a,stockPoint,restNormal,chart,color,work*(1.-.88*polished));
+    a=scoreAlloy(a,stockPoint,restNormal,color,chart,scored,polished);
+    // Exhaust bakes the oxide on the aft half of each compressor sleeve.
+    // The mating lips stay bright where the fit rubs through the deposit.
+    let aft=1.-smoothstep(-.375,-.105,i.rest.z);
+    if abs(i.rest.x)>.86 && (cladding || code==123. || code==115.) {
+        let land=1.-smoothstep(.69,.95,max(abs(chart.x),abs(chart.y)));
+        let temper=aft*land*(1.-polished);
+        a.base*=mix(vec3f(1.),vec3f(.79,.65,.52),temper);
+        a.rough+=.039*temper;
+    }
     a.normal=posedDirection(i,a.normal);
     if dot(i.hinge,i.hinge)>=.5 {
         // The hinge shear maps tangent vectors by its Jacobian. Only the
@@ -371,10 +440,13 @@ fn shade(i: Varying) -> vec4f {
     let bounce = vec3f(.115,.162,.175)*sat(.5+.5*dot(n,planetAxis));
     let sky = vec3f(.036,.051,.062)+cold*.092*sat(n.y*.5+.5);
     var plate: vec3f = F*reflection*ambientAccess+diffuse*((sky+bounce)*ambientAccess+.54*b.yzw*ao);
-    plate+=metalLight(a,v,sunDir,keyColor,.085)*key;
-    plate+=metalLight(a,v,skylight,cold*1.13,.68)*ambientAccess;
+    // The broad fill was bleaching the upper fairings. Reserve the hard
+    // return for the sun, and cool the indirect light on exposed metal.
+    let body=smoothstep(-1.23,-.93,P.z)*(1.-polished);
+    plate+=metalLight(a,v,sunDir,keyColor*(1.-.23*body),.085)*key;
+    plate+=metalLight(a,v,skylight,cold*(1.13-.36*body),.68)*ambientAccess;
     let fill = normalize(vec3f(.89,.19,.75));
-    plate+=metalLight(a,v,fill,cold*.71,.6)*ambientAccess;
+    plate+=metalLight(a,v,fill,cold*(.71-.24*body),.6)*ambientAccess;
 
     // Work lamp above the raised name. Integrate the three adjacent
     // discs of the bar only within reach of its shade. The fairing blocks
@@ -400,6 +472,18 @@ fn shade(i: Varying) -> vec4f {
         var strip: vec3f = metalStrip(a,v,blue,vec3f(.41,.655,.91),vec3f(.1,0.,1.),.71,.056);
         strip+=power*metalStrip(a,v,gold,vec3f(.62,.32,.133),vec3f(.12,1.,.07),.58,.043);
         plate+=outer*ambientAccess*strip;
+        // The long hot part of each exhaust plume reflects in the
+        // neighbouring wing and radiator. Broaden with its projected
+        // length and attenuate by its approximate solid angle.
+        let sleeve=vec3f(1.214*sideSign,-.033,-.995)-P;
+        let reach=max(.25,length(sleeve));
+        let axis=vec3f(0.,0.,1.);
+        let skyEdge=normalize(vec3f(.42*sideSign,.73,-.66));
+        let limb=metalStrip(a,v,skyEdge,vec3f(.37,.58,.74),axis,.58,.138);
+        let taper=smoothstep(-.81,-.37,P.z)*(1.-smoothstep(.24,.81,P.z));
+        let jet=metalStrip(a,v,sleeve/reach,vec3f(1.36,.52,.106)/(reach*reach),
+            axis,.42/reach,.081/reach);
+        plate+=outer*ambientAccess*(smoothstep(.81,1.16,abs(P.x))*limb+power*taper*jet);
     }
 
     // The hot glass spans a finite solid angle. Its baked transfer includes

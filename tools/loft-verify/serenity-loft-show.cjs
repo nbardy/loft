@@ -214,6 +214,23 @@ async function main() {
     // state rather than submitting another frame with the expected camera.
     const full = await page.evaluate(async ()=>(await window.loftReady).plan)
     assert.equal(full.sha256,trace.bundleHash)
+    // An embedded thumbnail must open the corresponding full-resolution
+    // camera. A static picture can look right even with the old rig.
+    await page.click('#browse')
+    const names=await page.locator('#views [data-camera]').evaluateAll(async buttons=>{
+      await Promise.all(buttons.map(button=>button.querySelector('img').decode()))
+      return buttons.map(b=>b.dataset.camera)
+    })
+    assert.deepEqual(names.sort(),Object.keys(require('../../scenes/orbital_burn/fitted-lens.js')().views).sort())
+    for(const view of ['Ring','Flight']){
+      if(view==='Flight')await page.click('#browse')
+      await page.click('#views [data-camera="'+view+'"]')
+      await page.waitForFunction(name=>window.liveFrames.at(-1)?.options.view===name,view)
+      const inspected=await page.evaluate(()=>window.liveFrames.at(-1))
+      assert.equal(inspected.options.time,time)
+      assert.equal(inspected.rgba===report.source,view==='Flight')
+    }
+    report.cameras=names
     await Promise.all([
       page.waitForURL(url=>url.searchParams.get('preview')==='1',{timeout:120000}),
       page.selectOption('#grid','preview')

@@ -178,7 +178,7 @@ function controlsFor(studio){
   play.onclick=start
   byId('begin').onclick=()=>{select('Flight',0);start()}
   for(const [label,camera,t] of [['Ignition','Flight',1.66],['Reveal','Flight',7.55],['Orbit','Flight',10.25],
-    ['Jump','Flight',13.2],['Rivets','Rivets'],['Cockpit','Deck'],['Wash','Wash'],['Rex','Rex'],['Hangar','Hangar']]){
+    ['Jump','Flight',13.2],['Rivets','Rivets'],['Ring','Ring'],['Cockpit','Deck'],['Wash','Wash'],['Rex','Rex'],['Hangar','Hangar']]){
     const b=document.createElement('button')
     b.textContent=label
     b.onclick=()=>select(camera,t)

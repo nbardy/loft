@@ -1,6 +1,6 @@
 // Inspection hardware for the two compressor bells. Axial stations are
 // relative to the barrel datum in retroMesh, positive toward the intake.
-function nacelle({grid,arc,lathe,dark}) {
+function nacelle({grid,arc,lathe,plate,socket,dark}) {
   const {PI,cos,sin,round}=Math, tau=2*PI
   const nickel=[157,161,159,152], gunmetal=[65,74,80,153]
   const bronze=[151,95,52,154], enamel=[179,176,161,156]
@@ -57,6 +57,20 @@ function nacelle({grid,arc,lathe,dark}) {
         const r=.008+.0023*cos(tau*u)
         return polar(a+r*cos(PI*v)/.135,.135+.0023*sin(tau*u),.5+r*sin(PI*v))
       },bronze,true)
+    }
+
+    // Split compressor joint. The old painted stripe covered the joints
+    // between enamel staves. A recessed seal now separates two rolled
+    // hoops, held by bolted straps clear of the upper and outboard scoops.
+    ring([[-.013,.241],[-.011,.246],[-.008,.248],[.039,.248],[.045,.246],[.046,.241]],gunmetal)
+    ring([[-.011,.245],[-.009,.25],[-.006,.253],[.002,.253],[.005,.248]],nickel)
+    ring([[.027,.247],[.03,.251],[.036,.252],[.043,.251],[.045,.246]],bronze)
+    for(const a of [.264,1.794,2.51,3.34,4.125,4.91,5.54]){
+      const seat=(w,l,d)=>polar(a+w/.25,.247+d,.017+l)
+      plate((u,v,d)=>seat(.024*u,.048*v,d-.005),gunmetal,.012)
+      plate((u,v,d)=>seat(.017*u,.044*v,.006+d),a===.264?bronze:nickel,.005)
+      for(const side of [-1,1])
+        socket((u,v,d)=>seat(u,.029*side+v,.0105+d),.0075)
     }
 
     // An upper and an outboard scoop share the barrel. Split each skin

@@ -31,7 +31,7 @@ fn decoded(x:u32)->vec4f {
 fn fitting(id:u32)->Varying {
     camera();
     var i:Varying;
-    if noHull() || (id>=1098954u && id<1114218u && !hangar) { i.clip=vec4f(0.,0.,-1.,1.); return i; }
+    if noHull() || skipGear(id) { i.clip=vec4f(0.,0.,-1.,1.); return i; }
     let k=Corners[id];
     let v=corner(k);
     i.rest=v.p.xyz; i.restN=v.n.xyz;
@@ -39,7 +39,7 @@ fn fitting(id:u32)->Varying {
     i.P=position(v); i.hinge=vec2f(v.rgb.w,v.plate.z);
     i.N=direction(i.restN,i.hinge,i.rest.z);
     i.clip=project(i.P,{{SIGN}});
-    if k>=284782u {
+    if k>=HULL_VERTICES {
         i.transferA=vec4f(.83,.046,.042,.038);
         i.transferB=i.transferA;
         return i;
@@ -48,9 +48,9 @@ fn fitting(id:u32)->Varying {
     let stops=vec4f(0.,.46,.92,1.);
     let first=u32(load>.46)+u32(load>.92);
     let phase=(load-stops[first])/(stops[first+1u]-stops[first]);
-    let t=k+first*284782u;
+    let t=k+first*HULL_VERTICES;
     let a=Transfer[t];
-    let b=Transfer[t+284782u];
+    let b=Transfer[t+HULL_VERTICES];
     i.transferA=mix(decoded(a.a),decoded(b.a),phase);
     i.transferB=mix(decoded(a.b),decoded(b.b),phase);
     let r=unpack4x8unorm(a.response).xy;
@@ -59,7 +59,7 @@ fn fitting(id:u32)->Varying {
     return i;
 }
 @vertex fn opaque(@builtin(vertex_index) id:u32)->Varying {return fitting(id);}
-@vertex fn glazing(@builtin(vertex_index) id:u32)->Varying {return fitting(id+1114218u);}
+@vertex fn glazing(@builtin(vertex_index) id:u32)->Varying {return fitting(id+GLASS_START);}
 
 {{STOCK_SHADER}}
 {{SKY}}

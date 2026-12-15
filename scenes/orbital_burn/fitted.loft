@@ -1,7 +1,7 @@
 use self::swarm::{swarm_tick}
 use stdlib::engines::forward_film::{forward_film}
 
-# 366318 opaque triangles, 5088 optional gear, 3840 quartz and 2016 panes.
+# 383630 opaque triangles, 5088 optional gear, 3840 quartz and 2016 panes.
 # A single pose drives both exposures and both shadow projections.
 struct V4Row { value: v4 }
 struct IndexRow { value: u }
@@ -20,10 +20,10 @@ target Developed: rgba16f view
 schedule Main {
   swarm_tick(Dials, Vessel, Sprites)
   table(Lens, row: V4Row, capacity: 11)
-  table(Vertices, row: FittingRow, capacity: 284782)
+  table(Vertices, row: FittingRow, capacity: 297942)
   table(Gear, row: FittingRow, capacity: 11184)
-  table(Corners, row: IndexRow, capacity: 1131786)
-  table(Transfer, row: LightRow, capacity: 1139128)
+  table(Corners, row: IndexRow, capacity: 1183722)
+  table(Transfer, row: LightRow, capacity: 1191768)
   table(Stock, row: IndexRow, capacity: 11796478)
   table(Chamber, row: IndexRow, capacity: 1056768)
   table(Gas, row: V4Row, capacity: 16)
@@ -35,15 +35,15 @@ schedule Main {
     dispatch("bore-light.wgsl","illuminate",[16,8,1],view: "fitted-view.wgsl")
   }
   pass sun_depth reads [Lens,Vessel,Vertices,Gear,Corners] writes [KeyDepth] {
-    draw("fitted-depth.wgsl","sun","depthOnly",vertices: 1114218,cull: none,
+    draw("fitted-depth.wgsl","sun","depthOnly",vertices: 1166154,cull: none,
       view: "fitted-view.wgsl",geometry: "fitted-mesh.wgsl")
   }
   pass close_depth reads [Lens,Vessel,Vertices,Gear,Corners] writes [FineDepth] {
-    draw("fitted-depth.wgsl","cropSun","depthOnly",vertices: 1114218,cull: none,
+    draw("fitted-depth.wgsl","cropSun","depthOnly",vertices: 1166154,cull: none,
       view: "fitted-view.wgsl",geometry: "fitted-mesh.wgsl")
   }
   pass contact_depth reads [Lens,Vessel,Vertices,Gear,Corners] writes [SceneDepth] {
-    draw("fitted-depth.wgsl","lensDepth","depthOnly",vertices: 1125738,cull: none,
+    draw("fitted-depth.wgsl","lensDepth","depthOnly",vertices: 1177674,cull: none,
       view: "fitted-view.wgsl",geometry: "fitted-mesh.wgsl")
   }
   # The two exposures have independent depth. Both see the same 96 Hz tick.
@@ -52,7 +52,7 @@ schedule Main {
       view: "fitted-view.wgsl", sky: "limb.wgsl", hangar: "hangar.wgsl", sign: "-1.")
   }
   pass coating_a reads [Lens,Vessel,Vertices,Gear,Corners,Transfer,Stock,KeyDepth,FineDepth,SceneDepth] writes [PlateA,DepthA] {
-    draw("fitted-surface.wgsl","opaque","metal",vertices: 1114218,cull: none,
+    draw("fitted-surface.wgsl","opaque","metal",vertices: 1166154,cull: none,
       view: "fitted-view.wgsl", geometry: "fitted-mesh.wgsl", sign: "-1.",
       stock_shader: "../../stdlib/materials/rolled_alloy.wgsl", sky: "limb.wgsl", hangar: "hangar.wgsl",
       gas_shader: "corona.wgsl", instruments: "instruments.wgsl", surface: "surface.wgsl")
@@ -80,7 +80,7 @@ schedule Main {
       view: "fitted-view.wgsl", sky: "limb.wgsl", hangar: "hangar.wgsl", sign: "1.")
   }
   pass coating_b reads [Lens,Vessel,Vertices,Gear,Corners,Transfer,Stock,KeyDepth,FineDepth,SceneDepth] writes [PlateB,DepthB] {
-    draw("fitted-surface.wgsl","opaque","metal",vertices: 1114218,cull: none,
+    draw("fitted-surface.wgsl","opaque","metal",vertices: 1166154,cull: none,
       view: "fitted-view.wgsl", geometry: "fitted-mesh.wgsl", sign: "1.",
       stock_shader: "../../stdlib/materials/rolled_alloy.wgsl", sky: "limb.wgsl", hangar: "hangar.wgsl",
       gas_shader: "corona.wgsl", instruments: "instruments.wgsl", surface: "surface.wgsl")

@@ -14,8 +14,8 @@ function assetTables(){
   const panes=faces.findIndex(i=>v[11*i+9]===146)
   const count=v.length/11
   const gear=require('./gear.js')(0)
-  if(count!==284782||charts.length!==count*2||glass!==1098954||panes!==1110474||
-     faces.length!==1116522||gear.faces.length!==15264||gear.vertex.length!==11184*11||
+  if(count!==297942||charts.length!==count*2||glass!==1150890||panes!==1162410||
+     faces.length!==1168458||gear.faces.length!==15264||gear.vertex.length!==11184*11||
      ranges.filter(x=>x.hinge).length!==8||stops.length!==4)throw Error('Refresh fitted.loft draw bounds and transfer offsets for this new mesh')
   const Vertices=new Float32Array(16*count), Corners=new Uint32Array(faces.length+gear.faces.length)
   for(const r of ranges)for(let i=r.start;i<r.end;i++){
@@ -56,7 +56,7 @@ function prepare(){
     hashes[name]=sha(data)
     fs.writeFileSync(dir+'/'+name+'.bin',data)
   }
-  const meta={source,hashes,vertices:284782,triangles:372174,gear:5088,poses:stops}
+  const meta={source,hashes,vertices:297942,triangles:389486,gear:5088,poses:stops}
   fs.writeFileSync(record,JSON.stringify(meta,null,2)+'\n')
   return meta
 }
