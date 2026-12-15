@@ -23,3 +23,11 @@ In **Hangar**, [the deck](hangar.wgsl) receives the mesh shadow. Soft ellipsoid 
 ## Material checks
 
 Compare **Weathered** and **Chrome** in **Rivets**. [Rolled alloy](../../stdlib/materials/rolled_alloy.wgsl) supplies filtered relief, coating wear, scoring and anisotropic light response. The scene assigns paint IDs, hinge coordinates and lamp positions. **Occlusion / sun / glow** maps those three lighting terms to red, green and blue respectively.
+
+### Which scratches survive the pullback?
+
+The film and inspection cameras use the same geometry and [surface shader](surface.wgsl). At 2400 × 1040 the [camera](fitted-lens.js) gives the finest scoring layer full weight through frame 266. Its weight fades over frames 267–288 and reaches zero at frame 289 (6.02 s). These are zero-based indices at 48 fps. The coating wear, underlying rolled grain, roughness, relief and lighting still run. The material also filters scores by the area a pixel covers on the actual surface.
+
+At the bank at 10.25 s, the camera weight is zero for **Flight** and one for **Rivets**. At 4800 × 2080 the same **Flight** camera would supply 0.623 before local filtering. This prediction comes from the camera row alone. Image quality at that size still needs a render comparison. The two projection offsets sample the material at distinct positions but leave this weight unchanged.
+
+To separate these effects, inspect the same timeline frame at full resolution, then zoom in before comparing **Normals** and **Roughness**. The [film check](../../tools/loft-verify/serenity-loft-show.cjs) compares the live image with the pre-encode hash and separately measures the decoded movie. At frame 80, Chrome 159 on Apple Metal retained 0.805 of the source luma gradient in the central 640 × 320 chamber crop. At frame 492, a VideoToolbox decode had a mean absolute RGB error of 2.49 on the 0–255 scale against the browser source. These measurements describe two frames and their respective decoders.
