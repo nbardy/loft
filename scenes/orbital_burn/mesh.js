@@ -165,34 +165,69 @@ function retroMesh(charts,...details) {
   // center console sit lower, so they move separately in the orbit.
   const cyan=[69,185,203,0,3],amber=[226,127,45,0,3];
   const leather=[123,59,37,24],pad=[74,44,37,22];
-  for(const z of [1.834,2.143]){
+  // In the inspection model the aisle continues back to the pressure
+  // door. Set the entire furniture assembly back and down to clear the
+  // curved glareshield. The film keeps its original shell and pose bake.
+  const walkIn=details.length>0;
+  function fitStation(start){
+    if(!walkIn)return;
+    for(let i=start;i<vertex.length;i+=11){
+      vertex[i+1]-=.032;
+      vertex[i+2]-=.038;
+    }
+  }
+  function station(draw){
+    const start=vertex.length;
+    draw();
+    fitStation(start);
+  }
+  for(const z of walkIn?[2.143]:[1.834,2.143]){
     panel(canopy(-1,z),canopy(1,z),[.16,.288,z],[-.16,.288,z],carbon);
   }
+  // The original broad seats read through the roof at flight scale,
+  // but obscure both outboard desks at eye height. Uniform scale about
+  // each floor socket keeps the harness, rear shell and ram together.
+  function bucket(draw){
+    const start=vertex.length;
+    draw();
+    if(!walkIn)return;
+    for(let i=start;i<vertex.length;i+=11){
+      const s=Math.sign(vertex[i]);
+      vertex[i]=s*.068+.76*(vertex[i]-.078*s);
+      vertex[i+1]=.289+.76*(vertex[i+1]-.289);
+      vertex[i+2]=1.926+.76*(vertex[i+2]-1.916);
+    }
+  }
+  const pedestal=vertex.length;
   box(0,.283,1.988,.33,.012,.31,dark);
   box(0,.333,2.072,.213,.083,.104,carbon);
   box(0,.36,1.957,.042,.119,.145,steel);
   box(0,.422,1.957,.037,.008,.128,dark);
   for(let i=0;i<6;i++)for(const s of sides)
     box(s*.008,.427,1.91+.017*i,.01,.004,.008,(i+(s+1))%3?grey:amber);
+  fitStation(pedestal);
   for(const s of sides){
     const side=(z,h)=>[s*(aperture(z)+.015*h),roof(z)*(1-h)+.286*h,z];
-    panel(side(1.834,0),side(2.143,0),side(2.143,1),side(1.834,1),carbon);
-    const seat=s*.078;
-    box(seat,.37,1.923,.099,.04,.109,pad);
-    // A swept bucket, with rolled bolsters either side of the harness.
-    const back=(u,v,d)=>[seat+.049*u,.37+.124*v,1.921-.036*v+.021*u*u+d];
-    grid(8,2,(u,v)=>back(2*u-1,v,-.012),pad);
-    for(let i=0;i<4;i++) {
-      grid(6,3,(u,v)=>back(2*u-1,(i+.93*v)/4,.005*sin(Math.PI*v)),leather);
-    }
-    plate((u,v,d)=>[seat+.04*u,.506+.029*v,1.879+d],leather);
-    for(const f of sides) {
-      grid(5,1,(u,v)=>back(f*(.88+.15*cos(Math.PI*u)),v,.016*sin(Math.PI*u)),pad);
-      const belt=(u,v,d)=>back(f*(.49+.14*v+.085*u),v,.008+d);
-      grid(1,3,(u,v)=>belt(2*u-1,v,0),carbon);
-      grid(1,1,(u,v)=>belt(1.7*u-.85,.71+.079*v,.001),gold);
-      grid(1,1,(u,v)=>belt(.3*u-.15,.07+.51*v,.001),ochre);
-    }
+    if(!walkIn)panel(side(1.834,0),side(2.143,0),side(2.143,1),side(1.834,1),carbon);
+    const cockpit=vertex.length;
+    bucket(()=>{
+      const seat=s*.078;
+      box(seat,.37,1.923,.099,.04,.109,pad);
+      // A swept bucket, with rolled bolsters either side of the harness.
+      const back=(u,v,d)=>[seat+.049*u,.37+.124*v,1.921-.036*v+.021*u*u+d];
+      grid(8,2,(u,v)=>back(2*u-1,v,-.012),pad);
+      for(let i=0;i<4;i++) {
+        grid(6,3,(u,v)=>back(2*u-1,(i+.93*v)/4,.005*sin(Math.PI*v)),leather);
+      }
+      plate((u,v,d)=>[seat+.04*u,.506+.029*v,1.879+d],leather);
+      for(const f of sides) {
+        grid(5,1,(u,v)=>back(f*(.88+.15*cos(Math.PI*u)),v,.016*sin(Math.PI*u)),pad);
+        const belt=(u,v,d)=>back(f*(.49+.14*v+.085*u),v,.008+d);
+        grid(1,3,(u,v)=>belt(2*u-1,v,0),carbon);
+        grid(1,1,(u,v)=>belt(1.7*u-.85,.71+.079*v,.001),gold);
+        grid(1,1,(u,v)=>belt(.3*u-.15,.07+.51*v,.001),ochre);
+      }
+    });
     const dial=(u,v,d)=>[s*.062+.038*u,.379+.018*v+d,2.035+.029*v];
     plate(dial,carbon);
     grid(1,1,(u,v)=>dial(1.43*u-.72,1.24*v-.62,.01),ink);
@@ -215,6 +250,7 @@ function retroMesh(charts,...details) {
     }
     beam(sill(.92,0,0),sill(.92,1,0),.004,.005,steel);
     beam(sill(.92,1,0),[s*.091,.393,2.057],.006,.006,copper);
+    fitStation(cockpit);
     beam(canopy(s,1.828,.003),canopy(s,2.154,.003),.029,.032,carbon);
     beam(canopy(s,1.828,.018),canopy(s,2.154,.018),.018,.012,steel);
     const bead=z=>[s*(aperture(z)+.016),roof(z)+.011,z];
@@ -864,7 +900,7 @@ function retroMesh(charts,...details) {
       return path[i].map((x,k)=>x+r*(a[k]*cos(tau*u)+b[k]*sin(tau*u)))
     },m,true)
   }
-  for(const detail of details)detail({grid,arc,lathe,band,beam,box,plate,socket,pipe,aperture,roof,face,
+  for(const detail of details)detail({station,bucket,grid,arc,lathe,band,beam,box,plate,socket,pipe,aperture,roof,face,
     steel,copper,gold,seam,dark,carbon,grey,oxide})
   ranges.push({start:0,end:vertex.length/11,hinge:false});
 

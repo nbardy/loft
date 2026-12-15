@@ -33,3 +33,9 @@ The [Firefly set photograph in Creative Bloq’s VFX interview](https://www.crea
 The [Serenity bridge still](https://popapostle.com/Serenity/html/episodes/A-Better-World.htm) separates the stations with a broad rib and lets the cold window light pick out the sloped desks. The [QMx miniature photos](https://geektyrant.com/news/astonishing-replica-model-of-serenity-from-firefly) show the tapered nose and the layers of hardware around the panes.
 
 The [live viewer](../../design_docs/screen_studies/serenity-orbit.html?view=Canopy) keeps the original Loft hull. Its instruments, graphics, lamp fittings and switch layout are original studies of those cues. The bundle contains no set photographs or textures from the reference images.
+
+### Console and toy shelf
+
+The [640 × 480 view from behind the pilot](https://i.pinimg.com/736x/43/0e/6f/430e6f75d26aff19cf38cfa6d3ad2043.jpg) puts the inclined blue desk outboard of the chair. The light over the switch bank sits lower than the overhead rail. The chair has a lifting bar, deep vertical flutes and a small pale placard. Follow those landmarks in [Console](../../design_docs/screen_studies/serenity-orbit.html?view=Console).
+
+The [739 × 415 reverse angle](https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSX_7IaiiVO9aVHN0dER2Tzcb0b8kbG7_FVXbft8PRUgQShtymg6aXXBI4&s=10) shows a curved lip just below the little figures, greenery between them, indicator rows to the left and a circular hatch behind the right station. [Wash](../../design_docs/screen_studies/serenity-orbit.html?view=Wash) looks aft across that ledge. The exact paint, species, small lettering and obscured controls are interpretations. The screens, switch faces and dinosaurs are built at render resolution from curves and mesh sections.

@@ -63,15 +63,30 @@ vec3 cabinDisc(Alloy a,vec3 v,vec3 offset,float radius,vec3 axis,vec3 radiance){
 }
 vec3 cabinLights(Alloy a,vec3 v,vec3 p){
     vec3 sum=vec3(0.);
+    // Rigid placement of the pilot furniture in the expanded cabin.
+    vec3 local=p+vec3(0.,.032,.038);
     for(int i=0;i<2;i++){
         float s=i==0?-1.:1.;
         vec3 hood=vec3(.091*s,.458,1.964);
         vec3 display=vec3(.059*s,.41,2.021);
         vec3 tint=i==0?vec3(.11,.84,.65):vec3(.09,.52,.97);
-        sum+=cabinDisc(a,v,hood-p,.008,vec3(-s*.34,-.84,.42),vec3(41.,18.,6.9));
-        sum+=cabinDisc(a,v,vec3(.109*s,.494,1.929)-p,.014,vec3(-s*.54,-.72,.15),vec3(13.,5.,1.95));
-        sum+=cabinDisc(a,v,display-p,.021,vec3(0.,.945,-.326),tint*.96);
-        sum+=cabinDisc(a,v,vec3(.106*s,.431,1.975)-p,.009,vec3(-s,0.,0.),vec3(6.1,1.57,.38));
+        sum+=cabinDisc(a,v,hood-local,.008,vec3(-s*.34,-.84,.42),vec3(41.,18.,6.9));
+        sum+=cabinDisc(a,v,vec3(.109*s,.529,1.929)-local,.014,vec3(-s*.54,-.72,.15),vec3(13.,5.,1.95));
+        sum+=cabinDisc(a,v,display-local,.021,vec3(0.,.945,-.326),tint*.96);
+        sum+=cabinDisc(a,v,vec3(.106*s,.431,1.975)-local,.009,vec3(-s,0.,0.),vec3(6.1,1.57,.38));
+    }
+    // A lamp over the circular pressure door and a cooler source seen
+    // down the short passage. The lip of the hatch masks the latter.
+    vec3 brow=vec3(.05,.553,1.727);
+    sum+=cabinDisc(a,v,brow-p,.019,vec3(0.,-.82,.57),vec3(12.,8.8,4.4));
+    vec3 hatch=vec3(.05,.484,1.67);
+    vec2 crossing=mix(hatch.xy,p.xy,clamp(.045/max(.001,p.z-hatch.z),0.,1.));
+    float clear=1.-smoothstep(.067,.088,length(crossing-vec2(.05,.444)));
+    sum+=clear*cabinDisc(a,v,hatch-p,.018,vec3(0.,-.3,.95),vec3(6.,5.8,4.4));
+    // The outboard task lamps light the inclined banks of toggles.
+    for(int i=0;i<2;i++){
+        float s=i==0?-1.:1.;
+        sum+=cabinDisc(a,v,vec3(.143*s,.467,1.948)-p,.013,vec3(-s*.33,-.94,-.12),vec3(19.,9.2,3.4));
     }
     // Light from the two small CRTs meets under the central rib.
     // The baffled edges shield the glazing from this diffuse return.

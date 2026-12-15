@@ -13,6 +13,18 @@ Keep the weathered and nickel treatments on the same set of hinges, panels and g
 
 ## Flight deck
 
+### From the aisle to the toy shelf
+
+[Wash](../../design_docs/screen_studies/serenity-orbit.html?view=Wash) looks aft from inside the windscreen. The curved ledge sits above the [flight instruments](flightdeck.js), with a straight bearing surface at y = 0.390 so all three [moulded animals](miniatures.js) have somewhere to stand. The long neck and tyrannosaur meet at eye level. Look past them to the [pressure door](bulkhead.js). From [Deck](../../design_docs/screen_studies/serenity-orbit.html?view=Deck) you can follow the [rails and lamp cables](dashboard.js) down to each side desk and read the placards on the [seat backs](chair.js). See the [two reference angles](references.md#console-and-toy-shelf).
+
+The miniature feet are smaller than the 0.00266 hull units covered by one texel of the exterior sun map. For an orbit inside the cabin, the same 2048² map covers 0.68 units across the room instead of 5.44 across the hull. That gives 0.000332 units per texel. The shadow bias shrinks in proportion. The light still draws the whole ship and retains the full depth interval. The crop stays fixed when the camera turns. Changing between the two regions or moving **Sun** refreshes the map. The pane light is a finite source approximation and remains active when **Cabin** goes dark.
+
+The inspection mesh has 196,803 vertices and 233,670 triangles. The film and hangar use the original 72,795 vertices. These figures include the transparent surfaces.
+
+[Open the five views](../../design_docs/screen_studies/index.html#wash). The [bridge check](../../tools/loft-verify/serenity-bridge.cjs) ran under shared load on Apple M4 in Chrome with ANGLE Metal, four coverage samples and a 1440 × 900 viewport. In Pilot, turning the cabin lights on raised 853,412 of 1,197,507 sampled surface pixels by more than 0.001 linear luminance. This checks the response of non-emissive surfaces. The framing and visible surfaces changed since the first study, so the pixel counts do not measure an improvement in brightness. The focus rays hit the face of the blue tube through the canopy and the raised vinyl of the green dinosaur in Wash.
+
+### Prior flight deck at `3c558baa`
+
 [Canopy before and after](../../design_docs/screen_studies/index.html#flightdeck) · [Pilot](../../design_docs/screen_studies/serenity-orbit.html?view=Pilot) · [Mechanical gauges](../../design_docs/screen_studies/serenity-orbit.html?view=Gauges) · [Set photographs](references.md#flight-deck)
 
 At the same sun angle, the earlier bridge shows two sets of flat bars. In the new view, follow the return from each curved tube up the edge of the center console. Move **Cabin** to zero. The lamp reflection on the yoke and the colored edges under the central brace fade with the screens. The planet stays lit. Try clicking the display under the glass in **Canopy**.
@@ -22,7 +34,7 @@ At the same sun angle, the earlier bridge shows two sets of flat bars. In the ne
 - Camera depth is `A − B / distance`. For near and far planes `n` and `f`, `A = f / (f − n)` and `B = n A`. The depth comparison, contact pass, focusing ray and aperture use the same near plane. Pilot uses 0.0035 and its central ray hits the dashboard at 0.13679, inside the former 0.25 cutoff. The windshield contributes reflection and transmission to the color pass. It is absent from the focus buffer, picking and the transfer blockers. The reactor glass still has its own focus surface.
 - The [new material samples](../../design_docs/screen_studies/cinema/serenity-bridge-stock.webp) use the existing WebGL 2 stock interface. Pass `BLACKENED` for coated housings, `NICKEL` for exposed trim, `LEATHER` for bolsters and `RUBBER` for grips and gaskets. The latter two sample a third 256² layer with pressed grain. Each mip stores mean slopes and transfers the unresolved variance into roughness. The extra RGBA8 layer costs 349,524 bytes including mips. The WebGPU flight still packs the two original Continuum donors.
 
-### Check the light
+### Check the light at the earlier checkpoint
 
 On Apple M4 in Chrome with ANGLE Metal and four coverage samples, the cabin dimmer raised 769,705 of 1,094,666 sampled surface pixels by more than 0.001 linear luminance in **Pilot**. The mask excludes the sky, emitters, and a one-pixel border around them using the roughness pass. The comparison uses 1440 × 900 HDR buffers before lens blur or glare. This checks that nearby surfaces respond, without claiming a physical calibration. The captures ran under shared load.
 
@@ -35,7 +47,7 @@ tools/gpu_lock.sh --gpu-burst --cpu-cores 1 node tools/loft-verify/serenity-brid
 tools/gpu_lock.sh --gpu-burst --cpu-cores 1 node tools/loft-verify/serenity-stock-study.cjs
 ```
 
-The [bridge check](../../tools/loft-verify/serenity-bridge.cjs) saves the eight cameras, a dark cabin and four matched exterior views from `288fed47` in `out/bridge-study/`. The previous near plane clipped the interior views, so the gallery only compares exterior cameras across versions. The studio check saves both stock sheets under `out/orbit-study/`.
+The [bridge check](../../tools/loft-verify/serenity-bridge.cjs) saves the cockpit and service cameras, a dark cabin and four matched exterior views from `288fed47` in `out/bridge-study/`. The previous near plane clipped the interior views, so the gallery only compares exterior cameras across versions. The studio check saves both stock sheets under `out/orbit-study/`.
 
 ## Close inspection
 

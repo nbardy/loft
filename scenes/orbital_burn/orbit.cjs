@@ -6,7 +6,7 @@ const {gzipSync}=require('node:zlib')
 const read=file=>readFileSync(join(__dirname,file),'utf8')
 // Only one pose appears in this viewer. Bake its actual geometry once,
 // including the inspection hardware, instead of interpolating film poses.
-const fittings=['collar','flightdeck','visor','service']
+const fittings=['collar','flightdeck','visor','service','chair','bulkhead','dashboard','miniatures']
 function orbit() {
   const instant=10.26,state=require('./fireflies.js')()(instant)
   const {opening,pressure}=state, {min}=Math

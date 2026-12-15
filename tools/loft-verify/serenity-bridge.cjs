@@ -41,11 +41,17 @@ async function capture({views,previous}){
     }else if(pose.near===.25)poses[view]=camera
     const lit=read(name)
     images[name]=canvas.toDataURL('image/webp',.95)
+    // Picking a foreground toy must hit the raised vinyl, not the shelf.
+    if(view==='Wash'){
+      const head=focus(0.49580,0.43160)
+      if(!head.aim || head.aim[1]<=.39 || Math.abs(head.aim[2]-2.023)>.006)
+        throw Error('Missed the miniature '+JSON.stringify(head.aim))
+    }
     // The port screen is visible below a curved windshield in Canopy.
-    // A depth hit on the roof would stop at y≈.45 before the phosphor.
+    // A depth hit on the roof would stop at y≈.48 before the phosphor.
     if(view==='Canopy' && !previous){
-      const picked=focus(.435,.522)
-      if(!picked.aim || Math.abs(picked.aim[1]-.41)>.012 || Math.abs(picked.aim[2]-2.021)>.02)
+      const picked=focus(0.43820,0.48784)
+      if(!picked.aim || Math.abs(picked.aim[1]-.378)>.012 || Math.abs(picked.aim[2]-1.983)>.02)
         throw Error('Focus stopped before the screen '+JSON.stringify(picked.aim))
     }
     if(view!=='Pilot')continue
@@ -74,7 +80,7 @@ async function capture({views,previous}){
 }
 
 async function main(){
-  const views=[...new Set(['Bridge','Canopy','Pilot','Panel','Wing','Socket','Scope','Gauges',...process.argv.slice(2)])]
+  const views=[...new Set(['Bridge','Canopy','Pilot','Panel','Wing','Socket','Scope','Gauges','Deck','Console','Aisle','Wash',...process.argv.slice(2)])]
   const out=resolve('out/bridge-study')
   mkdirSync(out,{recursive:true})
   function save({images,stats}){
@@ -84,9 +90,10 @@ async function main(){
       writeFileSync(join(out,name+'.webp'),Buffer.from(url.split(',')[1],'base64'))
     }
   }
-  const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-gpu']})
+  const browser=await chromium.launch({timeout:110000,channel:'chrome',headless:true,args:['--enable-gpu']})
   try{
     const page=await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:1})
+    page.setDefaultTimeout(90000)
     const errors=[]
     page.on('pageerror',e=>errors.push(e.message))
     page.on('console',m=>{

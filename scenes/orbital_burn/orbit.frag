@@ -11,6 +11,7 @@ uniform float bus;
 uniform float polished,power,instant,detail;
 uniform int channel;
 uniform mat3 sunFrame;
+uniform vec3 shadowWindow;
 uniform highp sampler2DShadow shadow;
 uniform highp sampler2D sceneDepth;
 out vec4 result;
@@ -18,13 +19,15 @@ float sat(float x){return clamp(x,0.,1.);}
 
 float visibility(vec3 n){
     // Bias along the geometric normal, independent of the scratch slope.
-    vec3 q=sunFrame*(P+.0022*n);
-    q=q*vec3(.5/2.72,.5/2.72,-.125)+.5;
+    float scale=shadowWindow.z;
+    vec3 q=sunFrame*(P+(.0022*scale)*n);
+    q=vec3((q.xy-shadowWindow.xy)*(.5/2.72/scale),-.125*q.z)+.5;
+    if(any(greaterThan(abs(q.xy-.5),vec2(.5))))return 1.;
     float sum=0.;
     vec2 dir=vec2(1.,0.);
     for(int i=0;i<12;i++){
         float r=sqrt((float(i)+.5)/12.);
-        sum+=texture(shadow,q+vec3(dir*r*.00118,-.00015));
+        sum+=texture(shadow,q+vec3(dir*r*.00118,-.00015*scale));
         dir=mat2(-.73737,.67549,-.67549,-.73737)*dir;
     }
     return sum/12.;
@@ -81,9 +84,25 @@ void main(){
     else if(code==115. && paint.r>1.25*paint.b)finish=COPPER;
     else if(code>=90. && code<=131.)finish=MACHINED;
     else if(code==34.)finish=PRIMER;
-    else if(code==149.)finish=RUBBER;
+    else if(code==149. || code==150.)finish=RUBBER;
+    else if(code==151.)finish=ENAMEL;
     else if(code==146. || code==147. || code==148. || kind==1.)finish=GLAZE;
     Alloy a=rolledAlloy(P,gn,color,finish,chart,polished,b.x);
+    // At this scale the full gasket relief would corrugate a moulded
+    // jaw. Keep the filtered pores, reduce the relief and preserve the
+    // painted eye and belly pigments through the polished hull treatment.
+    if(code==150.){
+        a.normal=normalize(mix(gn,a.normal,.13));
+        a.tangent=normalize(a.tangent-dot(a.tangent,a.normal)*a.normal);
+        a.base=mix(pow(color,vec3(2.2)),a.base,.19);
+        a.rough=.32+.19*a.rough;
+    }else if(code==151.){
+        // Baked enamel on the desks stays blue on the broad faces.
+        // Only the edges that have actually worn through carry nickel.
+        a.base=mix(pow(color,vec3(2.2)),a.base,.35);
+        a.metal*=.64;
+        a.rough=.19+.57*a.rough;
+    }
     // The cheek and nozzle leaves carry their actual rolled profiles.
     // Preserve those slopes underneath the shallow hammer marks.
     if(code==123.){
@@ -110,9 +129,11 @@ void main(){
     }
     float key=visibility(gn);
     float recess=.682-.729*(P.z-1.692)-P.y;
+    // Flared side liners below the glazing, and the recessed aft hatch.
     float side=.157-.203*(P.z-1.81)-abs(P.x);
-    float cabin=smoothstep(1.812,1.85,P.z)*(1.-smoothstep(2.095,2.132,P.z))
-                *smoothstep(.28,.35,P.y)*smoothstep(-.008,.014,side)*smoothstep(.002,.026,recess);
+    side+=.059*(1.-smoothstep(1.935,2.104,P.z))*smoothstep(.018,.109,recess);
+    float cabin=smoothstep(1.661,1.669,P.z)*(1.-smoothstep(2.095,2.132,P.z))
+                *smoothstep(.25,.31,P.y)*smoothstep(-.008,.014,side)*smoothstep(.002,.026,recess);
     if(channel!=0){
         // Look through the clear pane on diagnostic passes too.
         if(code==146.)discard;
@@ -132,7 +153,7 @@ void main(){
         bool pod=abs(P.x)>1. && P.z<-.43;
         vec3 light=kind==2. || pod ? exhaustLight(P,v,paint,pod)*(pod?1.:power)
                                     : pow(paint,vec3(2.2))*2.6;
-        if(kind==3. && P.z>1.84 && P.z<2.11 && abs(P.x)<.15)light*=bus;
+        if(kind==3. && P.z>1.661 && P.z<2.11 && abs(P.x)<.20 && P.y>.25 && recess>0.)light*=bus;
         result=vec4(light,1.);return;
     }
 
@@ -252,13 +273,19 @@ void main(){
         // The cowl blocks most of the sky hemisphere. The direct sun
         // still uses the same depth map as the rest of the ship.
         plate*=1.-.84*cabin;
-        plate+=bus*cabin*ao*cabinLights(a,v,P);
+        // Sky admitted through the two forward panes stays independent
+        // of the instrument bus. The sill occludes the low footwell.
+        vec3 paneCenter=vec3(P.x<0.?-.052:.052,.44,2.03);
+        float skyAccess=smoothstep(.343,.396,P.y);
+        vec3 windowLight=cabinDisc(a,v,paneCenter-P,.037,vec3(0.,-.81,-.59),
+                                   vec3(.27,.37,.44));
+        plate+=cabin*ao*(bus*cabinLights(a,v,P)+skyAccess*windowLight);
     }
     if(code==149.){
         // A shallow crystal above the printed dial. The radial derivative
         // of the cap turns the reflected canopy across its dark face.
         float x=abs(P.x)-.059;
-        vec2 q=vec2(x-sign(x)*.011,(P.z-1.988)*1.0284)/.0068;
+        vec2 q=vec2(x-sign(x)*.011,(P.z-1.950)*1.0284)/.0068;
         vec3 lens=normalize(vec3(q.x*.32,1.+.077*q.y,-.24+.32*q.y));
         vec3 refl=reflect(-v,lens);
         float f=.036+.964*pow(1.-sat(dot(lens,v)),5.);

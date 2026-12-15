@@ -51,7 +51,11 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
   const shadow=program(`
     layout(location=0) in vec3 position;
     uniform mat3 sunFrame;
-    void main(){gl_Position=vec4((sunFrame*position)*vec3(1./2.72,1./2.72,-.25),1.);}`,empty)
+    uniform vec3 shadowWindow;
+    void main(){
+      vec3 q=sunFrame*position;
+      gl_Position=vec4((q.xy-shadowWindow.xy)/(2.72*shadowWindow.z),-.25*q.z,1.);
+    }`,empty)
   const depth=program(source.vertex,empty)
   const hull=program(source.vertex,[source.stock,source.scoring,source.light,source.sky,source.fire,source.instruments,source.hull].join('\n'))
   const post=program(screen,source.lens+'\n'+source.resolve)
@@ -127,7 +131,7 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
   // evaluation four times. A device may expose HDR only at one sample.
   const formats=[...gl.getInternalformatParameter(R,hdr,gl.SAMPLES)]
   const samples=max(0,...formats.filter(k=>k<=4 && gl.getInternalformatParameter(R,D,gl.SAMPLES).includes(k)))
-  let w=0,h=0,depthFB,lastSun
+  let w=0,h=0,depthFB,lastSun,lastCabin
   function resize(){
     if(w===gl.canvas.width&&h===gl.canvas.height)return
     w=gl.canvas.width;h=gl.canvas.height
@@ -153,11 +157,15 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
     Rivets:{yaw:.735,pitch:.532,roll:.1784,range:.54,size:.138,aim:[.463,.283,-1.242],aperture:.23},
     Turbine:{yaw:2.59,pitch:.558,roll:3.25,range:.78,size:.312,aim:[1.395,.077,-.405],aperture:.43},
     Bridge:{yaw:.956,pitch:.577,roll:.085,range:1.25,size:.795,aim:[0,.396,1.952],aperture:.18},
-    Canopy:{yaw:2.96,pitch:1.08,roll:.08,range:.68,size:.255,aim:[.038,.465,1.997],aperture:.135},
-    Pilot:{yaw:3.28,pitch:.802,roll:.147,range:.136,size:.122,aim:[.061,.407,2.012],near:.0035,aperture:.043},
-    Panel:{yaw:3.14159,pitch:.555,roll:0,range:.149,size:.181,aim:[0,.415,2.018],near:.004,aperture:.029},
-    Scope:{yaw:3.425,pitch:.803,roll:.14,range:.134,size:.09,aim:[-.061,.407,2.012],near:.0035,aperture:.054},
-    Gauges:{yaw:2.77,pitch:1.26,roll:-.16,range:.068,size:.046,aim:[.059,.401,1.988],near:.002,aperture:.063},
+    Canopy:{yaw:2.96,pitch:1.34,roll:.08,range:.75,size:.279,aim:[.032,.398,1.972],aperture:.067},
+    Deck:{yaw:3.12465,pitch:0.35190,roll:0.009,range:0.188582,size:0.259,aim:[0,0.441,1.92],near:0.0025,aperture:0.011,exposure:1.28},
+    Console:{yaw:-3.07153,pitch:0.39268,roll:0.085,range:0.185542,size:0.22,aim:[0.109,0.424,1.917],near:0.0025,aperture:0.012,exposure:1.46},
+    Aisle:{yaw:-0.11413,pitch:0.01178,roll:-0.045,range:0.254674,size:0.28,aim:[0.017,0.446,1.723],near:0.0025,aperture:0.018,exposure:1.24},
+    Wash:{yaw:-0.08314,pitch:-0.08286,roll:-0.009,range:0.048332,size:0.069,aim:[0.055,0.402,2.023],near:0.001,aperture:0.026,exposure:1.17},
+    Pilot:{yaw:3.28,pitch:.802,roll:.147,range:.136,size:.133,aim:[.061,.381,1.980],near:.0035,aperture:.043},
+    Panel:{yaw:3.14159,pitch:.555,roll:0,range:.149,size:.181,aim:[0,.383,1.980],near:.004,aperture:.029},
+    Scope:{yaw:3.136,pitch:.918,roll:.14,range:.109,size:.094,aim:[-.061,.375,1.974],near:.0035,aperture:.054},
+    Gauges:{yaw:2.77,pitch:1.26,roll:-.16,range:.068,size:.046,aim:[.059,.369,1.950],near:.002,aperture:.063},
     Wing:{yaw:.69,pitch:.74,roll:-.14,range:.442,size:.18,aim:[.746,.032,-.133],aperture:.26},
     Socket:{yaw:.51,pitch:-.84,roll:.12,range:.63,size:.23,aim:[-.077,-.664,-.239],aperture:.31},
     Keel:{yaw:1.81,pitch:-.63,roll:.08,range:7.6,size:3.66,aim:[0,.04,-.21]}
@@ -197,13 +205,18 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
     // b = key × a. A skewed light basis shears depth across each PCF footprint.
     const a=normalize([key[2],0,-key[0]]),b=[a[2]*key[1],Math.hypot(key[0],key[2]),-a[0]*key[1]]
     const sunFrame=[a[0],b[0],key[0],a[1],b[1],key[1],a[2],b[2],key[2]]
+    // One fixed light-space crop for the entire room. All opaque parts
+    // still cast into it. Orbiting a toy never moves the shadow texels.
+    const cabin=range<.36 && Math.abs(aim[0])<.221 && aim[2]>1.66 && aim[2]<2.15
+    const crop=cabin?[1.91*a[2],.423*b[1]+1.91*b[2],.125]:[0,0,1]
     gl.bindVertexArray(vao)
     gl.enable(gl.DEPTH_TEST)
-    if(lastSun!==sun){
+    if(lastSun!==sun||lastCabin!==cabin){
       gl.bindFramebuffer(F,keyFB);gl.viewport(0,0,SD,SD)
       gl.clear(gl.DEPTH_BUFFER_BIT);gl.useProgram(shadow)
       gl.uniformMatrix3fv(at(shadow,'sunFrame'),false,sunFrame)
-      opaque();lastSun=sun
+      gl.uniform3fv(at(shadow,'shadowWindow'),crop)
+      opaque();lastSun=sun;lastCabin=cabin
     }
     gl.viewport(0,0,w,h)
     for(const p of [sky,depth,hull]){
@@ -219,6 +232,7 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
       gl.uniform1f(at(p,'planetCos'),.49)
     }
     gl.uniformMatrix3fv(at(hull,'sunFrame'),false,sunFrame)
+    gl.uniform3fv(at(hull,'shadowWindow'),crop)
     gl.uniform1f(at(hull,'detail'),detail)
     gl.uniform1f(at(hull,'bus'),pose.bus)
     gl.uniform1f(at(hull,'power'),power)

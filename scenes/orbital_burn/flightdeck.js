@@ -1,6 +1,9 @@
 // Bridge insert in hull space. The original buckets, yokes, pedestal and
 // sill breakers stay in place beneath the removable instrument housings.
-function flightdeck({grid,lathe,band,beam,box,plate,socket,pipe,steel,seam,dark,carbon,roof}) {
+function flightdeck(parts) {
+  parts.station(()=>consoles(parts))
+}
+function consoles({bucket,grid,lathe,band,beam,box,plate,socket,pipe,steel,seam,dark,carbon}) {
   const {PI,sin,cos,round}=Math, tau=2*PI
   const graphite=[48,54,54,124], edge=[85,92,89,124], nickel=[161,155,133,127]
   const hide=[107,53,32,125], bolster=[68,36,26,125], welt=[137,81,49,125]
@@ -67,25 +70,6 @@ function flightdeck({grid,lathe,band,beam,box,plate,socket,pipe,steel,seam,dark,
     grid(1,1,(u,v)=>key(.96*(u-.5),.39+.18*v,.00223+.00058*(.39+.18*v)),on?amber:boot)
     stencil(keys[side>0?0:1],(a,b)=>key(a/.0064,b/.0066-.16,.00222+.00058*(b/.0066-.16)),.00061,on?legend:unlit)
   }
-  // The glass runs at a steeper angle than the pilot sight line.
-  // Recess a vent and a row of warning lenses under the central rib.
-  const spine=(x,z,d)=>[x,roof(z)-.013+d,z]
-  plate((u,v,d)=>spine(u*.0076,2.001+v*.064,-d),graphite,.0016)
-  for(let j=0;j<12;j++){
-    const z=1.947+j*.0051
-    beam(spine(-.0056,z,-.002),spine(.0056,z,-.002),.0025,.0016,boot)
-    beam(spine(-.0054,z+.001,-.0028),spine(.0054,z+.001,-.0028),.0008,.0007,nickel)
-  }
-  for(let j=0;j<4;j++){
-    const z=2.016+j*.009
-    plate((u,v,d)=>spine(.0049*u,z+.0032*v,-.0015-d),edge,.0013)
-    grid(1,1,(u,v)=>spine(.0068*(u-.5),z+.003*(v-.5),-.003),[mint,boot,amber,boot][j])
-  }
-  for(const s of [-1,1]){
-    pipe([1.924,1.942,2.047,2.068].map(z=>spine(.0071*s,z,-.0019)),.00085,nickel)
-    for(const z of [1.944,2.059])socket((x,y,d)=>spine(.0052*s+x,z+y,-.0016-d),.0012)
-  }
-
   for(const side of [-1,1]) {
     // Left to right on either screen is -X when the nose points up.
     // The hood flares toward the crew. Its high edge clears the sloping
@@ -198,7 +182,7 @@ function flightdeck({grid,lathe,band,beam,box,plate,socket,pipe,steel,seam,dark,
     },m,true)
     turn(0,5,graphite);turn(5,8,nickel);turn(8,10,lamp)
     // A hood above each switch bank shields the crew from the lamp.
-    const hood=(x,y,d)=>[side*(.109+x),.495+d,1.929+y]
+    const hood=(x,y,d)=>[side*(.109+x),.530+d,1.929+y]
     plate((u,v,d)=>hood(.013*u,.02*v,d),graphite,.006)
     plate((u,v,d)=>hood(.011*u,.017*v,-d),boot,.002)
     for(let j=-2;j<=2;j++)
@@ -270,44 +254,46 @@ function flightdeck({grid,lathe,band,beam,box,plate,socket,pipe,steel,seam,dark,
     }
     plate((u,v,d)=>[wheel+.009*u,.423+d,1.966+.006*v],graphite,.0016)
     socket((x,z,d)=>[wheel+x,.4246+d,1.966+z],.003)
-    // Shape the squab into four stitched rolls, with a darker return
-    // around the thighs. Keep the yoke stem ahead of the inner cushion.
-    const seat=side*.078
-    for(let j=0;j<4;j++) {
-      const pad=(x,t,d)=>[seat+.016*(j-1.5+x),.39+.006*sin(PI*t)+d,1.929+.029*t]
-      grid(6,8,(u,v)=>pad(u-.5,v,.0024*sin(PI*u)),hide)
-      if(j<3) hose(t=>pad(.5,t,.00024),.00059,bolster,8)
-    }
-    for(const f of [-1,1]) {
-      const sideRoll=t=>[seat+f*(.039+.002*sin(PI*t)),.393+.004*sin(PI*t),1.926+.033*t]
-      hose(sideRoll,.0075,bolster,12)
-      const [sx,sy,sz]=sideRoll(1)
-      lathe(sx,sy,[[sz,.0075],[sz+.002,.007],[sz+.0035,.005],[sz+.004,.0001]],bolster,8)
-      hose(t=>sideRoll(t).map((v,i)=>v+[f*.004,.0061,0][i]),.00071,welt,12)
-      // Follow the same bent backrest and diagonal harness as mesh.js.
-      const back=(x,v,d)=>[seat+.049*x,.37+.124*v,1.921-.036*v+.021*x*x+d]
-      hose(t=>back(f*.885,.12+.865*t,.0157),.00129,welt,14)
-      const belt=(x,v,d)=>back(f*(.49+.14*v+.085*x),v,.008+d)
-      for(const edge of [-1,1]) for(let j=0;j<13;j++)
-        grid(1,1,(u,v)=>belt(edge*.75+.083*u,.23+.053*j+.025*v,.00046),ivory)
-      for(const v of [.675,.8])
-        plate((x,y,d)=>belt(1.17*x,v+.018*y,.0002+d),nickel,.00095)
-      plate((x,y,d)=>belt(.74*x,.737+.04*y,.00035+d),strap,.0012)
-      // Exposed head restraint posts and their rubber collars.
-      beam([seat+f*.026,.476,1.88],[seat+f*.026,.505,1.88],.004,.004,nickel)
-      box(seat+f*.026,.483,1.881,.009,.008,.009,boot)
-    }
-    // A stuffed head pad over the original mounting plate. The welt
-    // traces the outer roll and the shallow center receives two tufts.
-    const head=(x,y,d)=>[seat+.038*x,.506+.026*y,
-      1.887+d+.009*(1-x*x)*(1-y*y)-.0035*Math.exp(-16*y*y-32*(Math.abs(x)-.44)**2)]
-    grid(20,12,(u,v)=>head(2*u-1,2*v-1,0),hide)
-    for(const f of [-1,1]) {
-      hose(t=>head(f*.98,1.96*t-.98,.00048),.00116,welt,9)
-      hose(t=>head(1.96*t-.98,f*.98,.00048),.00116,welt,10,1)
-      grid(12,2,(u,v)=>head(f*.44+.059*(1-v*.99)*cos(tau*u),
-        .081*(1-v*.99)*sin(tau*u),.0006+.0009*v),bolster,true)
-    }
+    bucket(()=>{
+      // Shape the squab into four stitched rolls, with a darker return
+      // around the thighs. Keep the yoke stem ahead of the inner cushion.
+      const seat=side*.078
+      for(let j=0;j<4;j++) {
+        const pad=(x,t,d)=>[seat+.016*(j-1.5+x),.39+.006*sin(PI*t)+d,1.929+.029*t]
+        grid(6,8,(u,v)=>pad(u-.5,v,.0024*sin(PI*u)),hide)
+        if(j<3) hose(t=>pad(.5,t,.00024),.00059,bolster,8)
+      }
+      for(const f of [-1,1]) {
+        const sideRoll=t=>[seat+f*(.039+.002*sin(PI*t)),.393+.004*sin(PI*t),1.926+.033*t]
+        hose(sideRoll,.0075,bolster,12)
+        const [sx,sy,sz]=sideRoll(1)
+        lathe(sx,sy,[[sz,.0075],[sz+.002,.007],[sz+.0035,.005],[sz+.004,.0001]],bolster,8)
+        hose(t=>sideRoll(t).map((v,i)=>v+[f*.004,.0061,0][i]),.00071,welt,12)
+        // Follow the same bent backrest and diagonal harness as mesh.js.
+        const back=(x,v,d)=>[seat+.049*x,.37+.124*v,1.921-.036*v+.021*x*x+d]
+        hose(t=>back(f*.885,.12+.865*t,.0157),.00129,welt,14)
+        const belt=(x,v,d)=>back(f*(.49+.14*v+.085*x),v,.008+d)
+        for(const edge of [-1,1]) for(let j=0;j<13;j++)
+          grid(1,1,(u,v)=>belt(edge*.75+.083*u,.23+.053*j+.025*v,.00046),ivory)
+        for(const v of [.675,.8])
+          plate((x,y,d)=>belt(1.17*x,v+.018*y,.0002+d),nickel,.00095)
+        plate((x,y,d)=>belt(.74*x,.737+.04*y,.00035+d),strap,.0012)
+        // Exposed head restraint posts and their rubber collars.
+        beam([seat+f*.026,.476,1.88],[seat+f*.026,.505,1.88],.004,.004,nickel)
+        box(seat+f*.026,.483,1.881,.009,.008,.009,boot)
+      }
+      // A stuffed head pad over the original mounting plate. The welt
+      // traces the outer roll and the shallow center receives two tufts.
+      const head=(x,y,d)=>[seat+.038*x,.506+.026*y,
+        1.887+d+.009*(1-x*x)*(1-y*y)-.0035*Math.exp(-16*y*y-32*(Math.abs(x)-.44)**2)]
+      grid(20,12,(u,v)=>head(2*u-1,2*v-1,0),hide)
+      for(const f of [-1,1]) {
+        hose(t=>head(f*.98,1.96*t-.98,.00048),.00116,welt,9)
+        hose(t=>head(1.96*t-.98,f*.98,.00048),.00116,welt,10,1)
+        grid(12,2,(u,v)=>head(f*.44+.059*(1-v*.99)*cos(tau*u),
+          .081*(1-v*.99)*sin(tau*u),.0006+.0009*v),bolster,true)
+      }
+    })
   }
   // A pair of throttle runners occupy the free forward strip of the
   // common pedestal. Split the handles so one can sit ahead of the other.
