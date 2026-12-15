@@ -11,11 +11,11 @@ out vec3 P,N,paint;
 out vec4 transferA,transferB;
 out vec2 coat,reactor;
 uniform vec3 eye,rightAxis,upAxis,forwardAxis;
-uniform vec2 extent;
+uniform vec2 extent,depthAB;
 void main(){
     chart=panel;P=position;N=normal;paint=pigment;coat=finish;
     transferA=topLight;transferB=backLight;reactor=engineTransfer;
     vec3 q=P-eye;
     float d=dot(q,forwardAxis);
-    gl_Position=vec4(dot(q,rightAxis)/extent.x,dot(q,upAxis)/extent.y,1.02*d-.505,d);
+    gl_Position=vec4(dot(q,rightAxis)/extent.x,dot(q,upAxis)/extent.y,(2.*depthAB.x-1.)*d-2.*depthAB.y,d);
 }

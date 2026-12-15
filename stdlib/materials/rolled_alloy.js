@@ -103,21 +103,66 @@ function rolledStock() {
 }
 if(typeof module!=='undefined') module.exports=rolledStock
 
+// A pressed grain for upholstery and molded grips. Neighbouring cells
+// share a shallow furrow. Store the same filtered moments as rolled stock
+// without changing the two-donor Continuum layout used by the flight.
+function pressedGrain() {
+  const {sqrt,floor,imul,min,max}=Math
+  const tile=(x,y)=>(x&255)+256*(y&255)
+  function random(i) {
+    const h=imul(i^0xf6a12,0x9e3779b1)
+    return ((imul(h^(h>>>16),0x85ebca6b)>>>8)/16777216)
+  }
+  const plane=()=>new Float32Array(87381)
+  const height=plane(),pigment=plane(),su=plane(),sv=plane(),rough=plane()
+  for(let y=0;y<256;y++)for(let x=0;x<256;x++){
+    const i=tile(x,y), grit=random(i+7451)-.5
+    const u=(x+.77*grit)/8,v=(y+.8*(random(i+927)-.5))/8
+    let first=10,second=10
+    for(let j=floor(v)-1;j<=floor(v)+1;j++)for(let k=floor(u)-1;k<=floor(u)+1;k++){
+      const id=2*((j&31)*32+(k&31))
+      const a=u-k-.15-.7*random(id),b=v-j-.15-.7*random(id+1)
+      const d=a*a+b*b
+      second=min(second,max(first,d))
+      first=min(first,d)
+    }
+    const seam=max(0,1.-4.1*(sqrt(second)-sqrt(first)))
+    height[i]=.096*grit-.205*seam-.15*first
+    pigment[i]=.054*grit-.089*seam
+  }
+  for(let y=0;y<256;y++)for(let x=0;x<256;x++){
+    const i=tile(x,y)
+    const a=su[i]=.5*(height[tile(x+1,y)]-height[tile(x-1,y)])
+    const b=sv[i]=.5*(height[tile(x,y+1)]-height[tile(x,y-1)])
+    rough[i]=(.43-.96*pigment[i])**4+.5*(a*a+b*b)
+  }
+  for(let w=256,src=0;w>1;src+=w*w,w>>=1){
+    for(const p of [su,sv,pigment,rough])for(let i=0;i<w*w/4;i++){
+      const j=src+2*(i%(w>>1))+2*w*floor(i/(w>>1))
+      p[src+w*w+i]=.25*(p[j]+p[j+1]+p[j+w]+p[j+w+1])
+    }
+  }
+  for(let i=0;i<rough.length;i++)rough[i]=sqrt(sqrt(max(0,rough[i]-.5*(su[i]**2+sv[i]**2))))
+  return {su,sv,pigment,rough}
+}
+
 function uploadStock(gl) {
   // The material mips contain residual slope variance. A hardware average
   // of the final roughness or normalized normals loses that information.
-  const table=rolledStock(),T=gl.TEXTURE_2D_ARRAY
+  const table=rolledStock(),grain=pressedGrain(),T=gl.TEXTURE_2D_ARRAY
   gl.bindTexture(T,gl.createTexture())
-  gl.texStorage3D(T,9,gl.RGBA8,256,256,2)
+  gl.texStorage3D(T,9,gl.RGBA8,256,256,3)
   const clamp=x=>Math.min(255,Math.max(0,Math.round(x)))
   for(let level=0,start=0,n=256;level<=8;start+=n*n,n>>=1,level++){
-    const row=new Uint8Array(8*n*n)
-    for(let i=0;i<n*n*2;i++){
-      const j=start+(i>=n*n?87381:0)+i%(n*n)
-      row[4*i]=clamp(128+480*table.su[j]);row[4*i+1]=clamp(128+480*table.sv[j])
-      row[4*i+2]=clamp(128+255*table.pigment[j]);row[4*i+3]=clamp(255*table.rough[j])
+    const row=new Uint8Array(12*n*n)
+    for(const [layer,stock] of [table,table,grain].entries()){
+      for(let i=0;i<n*n;i++){
+        const j=start+(layer===1?87381:0)+i,k=4*(i+layer*n*n)
+        row[k]=clamp(128+480*stock.su[j]);row[k+1]=clamp(128+480*stock.sv[j])
+        row[k+2]=clamp(128+255*stock.pigment[j]);row[k+3]=clamp(255*stock.rough[j])
+      }
     }
-    gl.texSubImage3D(T,level,0,0,0,n,n,2,gl.RGBA,gl.UNSIGNED_BYTE,row)
+    gl.texSubImage3D(T,level,0,0,0,n,n,3,gl.RGBA,gl.UNSIGNED_BYTE,row)
   }
   gl.texParameteri(T,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)
   const aniso=gl.getExtension('EXT_texture_filter_anisotropic')

@@ -17,6 +17,14 @@ Space toggles playback. Arrow keys step one frame. Shift with an arrow steps a s
 
 ![Ten preview frames from the chamber to the jump](../../design_docs/screen_studies/cinema/serenity-ultra-sheet.webp)
 
+## Inside the flight deck
+
+Open [**Pilot**](../../design_docs/screen_studies/serenity-orbit.html?view=Pilot) in Chrome. Dim **Cabin** while keeping **Reactor** steady. The lamp reflection should leave the yoke as the blue screen goes dark. **Panel** shows both stations, **Scope** looks over the other yoke and **Gauges** brings the needle pivots into focus. Select **Canopy** and click through the glass to turn around a control. **Bridge** takes you outside. **Wing** follows the paired return lines and **Socket** looks up at the belly.
+
+[Compare the changes](../../design_docs/screen_studies/index.html#flightdeck) · [Set references](references.md#flight-deck) · [Materials and lighting](lighting.md#flight-deck)
+
+These views are part of the live WebGL 2 inspection at 10.26 seconds. The instruments show a fixed flight state. The film, swarm lab and hangar use their own geometry and lighting paths.
+
 ## Inspect the engine up close
 
 Open [**Collar**](../../design_docs/screen_studies/serenity-orbit.html?view=Collar) in Chrome. Turn **Reactor** down and follow the amber highlight across the steel as it fades. In [**Rivets**](../../design_docs/screen_studies/serenity-orbit.html?view=Rivets), click a head to focus on it, then drag to orbit that point. Set **Aperture** to zero to inspect the scratches all the way to the edge. [**Turbine**](../../design_docs/screen_studies/serenity-orbit.html?view=Turbine) looks along the heat shields of the starboard pod. H clears the controls and double-click restores the opening frame.

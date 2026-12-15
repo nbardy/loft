@@ -11,6 +11,32 @@ Work with gunmetal, weathered titanium, oxide, cold glass, warm brass and the bl
 Let long paint edges survive a thumbnail. Reserve individual screws, inspection marks and scratches for a closer look.
 Keep the weathered and nickel treatments on the same set of hinges, panels and glass.
 
+## Flight deck
+
+[Canopy before and after](../../design_docs/screen_studies/index.html#flightdeck) · [Pilot](../../design_docs/screen_studies/serenity-orbit.html?view=Pilot) · [Mechanical gauges](../../design_docs/screen_studies/serenity-orbit.html?view=Gauges) · [Set photographs](references.md#flight-deck)
+
+At the same sun angle, the earlier bridge shows two sets of flat bars. In the new view, follow the return from each curved tube up the edge of the center console. Move **Cabin** to zero. The lamp reflection on the yoke and the colored edges under the central brace fade with the screens. The planet stays lit. Try clicking the display under the glass in **Canopy**.
+
+- The [flight deck](flightdeck.js), [outer fittings](visor.js) and [service hardware](service.js) share the same mesh, sun depth map and two-bounce bake as **Rivets**. The live viewer adds 53,106 vertices and 68,788 triangles over the collar study. All 152,036 normals had unit length within 0.0001 and none of the 179,206 triangles collapsed. The film and hangar keep their original geometry.
+- The [instrument shader](instruments.glsl) maps the graphics to each tube. The artificial horizon takes its roll from the projected planet direction. The scope contacts and dial readings illustrate the frozen pose. The local lights approximate the shades and screens with finite discs. They shade the metal directly. Their return uses surface orientation, distance, angular size and contact occlusion. Moving the dimmer does not rebake indirect light or trace a path from every indicator.
+- Camera depth is `A − B / distance`. For near and far planes `n` and `f`, `A = f / (f − n)` and `B = n A`. The depth comparison, contact pass, focusing ray and aperture use the same near plane. Pilot uses 0.0035 and its central ray hits the dashboard at 0.13679, inside the former 0.25 cutoff. The windshield contributes reflection and transmission to the color pass. It is absent from the focus buffer, picking and the transfer blockers. The reactor glass still has its own focus surface.
+- The [new material samples](../../design_docs/screen_studies/cinema/serenity-bridge-stock.webp) use the existing WebGL 2 stock interface. Pass `BLACKENED` for coated housings, `NICKEL` for exposed trim, `LEATHER` for bolsters and `RUBBER` for grips and gaskets. The latter two sample a third 256² layer with pressed grain. Each mip stores mean slopes and transfers the unresolved variance into roughness. The extra RGBA8 layer costs 349,524 bytes including mips. The WebGPU flight still packs the two original Continuum donors.
+
+### Check the light
+
+On Apple M4 in Chrome with ANGLE Metal and four coverage samples, the cabin dimmer raised 769,705 of 1,094,666 sampled surface pixels by more than 0.001 linear luminance in **Pilot**. The mask excludes the sky, emitters, and a one-pixel border around them using the roughness pass. The comparison uses 1440 × 900 HDR buffers before lens blur or glare. This checks that nearby surfaces respond, without claiming a physical calibration. The captures ran under shared load.
+
+To check how much the rest of the hull moved visually, compare lossless canvas captures at 1440 × 900 against the same cameras at `288fed47`. The mean absolute change across the three 8-bit RGB channels was 1.01 levels in **Rivets**, 0.81 in **Aft**, 6.45 in **Bridge** and 17.37 in **Canopy**. A larger number only means more pixels changed or the differences were larger.
+
+Build the [viewer](README.md#relight-the-hull-in-orbit) first. With Chrome and Playwright installed, run from the checkout root.
+
+```sh
+tools/gpu_lock.sh --gpu-burst --cpu-cores 1 node tools/loft-verify/serenity-bridge.cjs
+tools/gpu_lock.sh --gpu-burst --cpu-cores 1 node tools/loft-verify/serenity-stock-study.cjs
+```
+
+The [bridge check](../../tools/loft-verify/serenity-bridge.cjs) saves the eight cameras, a dark cabin and four matched exterior views from `288fed47` in `out/bridge-study/`. The previous near plane clipped the interior views, so the gallery only compares exterior cameras across versions. The studio check saves both stock sheets under `out/orbit-study/`.
+
 ## Close inspection
 
 [Open the collar](../../design_docs/screen_studies/serenity-orbit.html?view=Collar) · [Compare against the previous orbit viewer](../../design_docs/screen_studies/index.html#macro) · [Open the lens study](../../design_docs/screen_studies/cinema/serenity-macro-sheet.webp)
@@ -22,9 +48,9 @@ The test is whether the steel still reads as metal when one rivet fills the fram
 - **Shape.** The [casting and heat shields](collar.js) add 26,135 vertices and 43,480 triangles to the live viewer. The raised lands, domed heads, oil channel, pipe bends and folded nozzle edges have their own depth. One two-bounce transfer bake uses the actual open pose at 10.26 s. The flight and hangar retain 72,795 vertices and 66,938 triangles.
 - **Metal.** The coarse stock used in the pullback had too few samples across a scratch. [Scoring](../../stdlib/materials/scoring.js) presses shallow dents and curved cuts into a seeded periodic height field. A chip dulls the floor and burnishes its raised lip. Each mip stores the mean slopes, their mean squared magnitude and a signed wear mask. The [material](../../stdlib/materials/scoring.glsl) converts unresolved slope variance into roughness. Two scales cover about 0.000203 and 0.000053 scene units per texel. Narrowing the view first allocates a 2048² RGBA16F pyramid, about 43 MiB. Wide shots skip these six texture reads per fragment.
 - **Light.** The baked transfer accounts for large blockers. The [fragment shader](orbit.frag) approximates the bright vanes and nearby exhaust with finite sources fixed to the ship. Their reflections move with the eye. The central flame follows the reactor control while the smaller pods keep burning. These sources approximate reflected light and do not trace a separate path from every spark.
-- **Focus.** A click intersects a ray with the posed triangles. The hit becomes the pivot and sets the focus plane. The [aperture pass](../../stdlib/post/aperture.glsl) projects a signed radius from inverse depth and gathers up to 32 neighbors in linear HDR. A closed aperture and the material views bypass it. A single depth layer cannot recover hidden surfaces or focus through glass. The blur radius rolls off toward 2.2% of the picture height.
+- **Focus.** A click intersects a ray with the posed triangles. The hit becomes the pivot and sets the focus plane. The [aperture pass](../../stdlib/post/aperture.glsl) projects a signed radius from inverse depth and gathers up to 32 neighbors in linear HDR. A closed aperture and the material views bypass it. A single depth layer cannot recover hidden surfaces. The clear windscreen now leaves that layer available to the instrument faces. The blur radius rolls off toward 2.2% of the picture height.
 
-The 1440 × 900 study ran on Apple M4 through Chrome’s ANGLE Metal backend with four coverage samples. The center-ray blur radii were 0.05 px for Collar, 0.10 px for Rivets and 0.04 px for Turbine. The 98,930 vertex normals had unit length and none of the 110,418 triangles had zero area. In the wide Aft view, 106,086 of 237,938 masked surface pixels gained more than 0.001 linear luminance with the reactor on. The light reaches the ship even at the original scale. These are image checks under shared load. No speed comparison was made.
+The 1440 × 900 collar study at `288fed47` ran on Apple M4 through Chrome’s ANGLE Metal backend with four coverage samples. The center-ray blur radii were 0.05 px for Collar, 0.10 px for Rivets and 0.04 px for Turbine. The 98,930 vertex normals had unit length and none of the 110,418 triangles had zero area. In the wide Aft view, 106,086 of 237,938 masked surface pixels gained more than 0.001 linear luminance with the reactor on. The light reaches the ship even at the original scale. These are image checks under shared load. No speed comparison was made.
 
 ### Reuse the close-up layers
 
@@ -47,7 +73,7 @@ The original pullback study at `serenity-pbr-v1` used the reference as a lightin
 
 ![Aft with the reactor lit and unlit, a close view through the glass, two other angles and material views](../../design_docs/screen_studies/cinema/serenity-orbit-sheet.webp)
 
-In **Aft**, watch the rear wall below the engine as you lower **Reactor**. The side pods remain lit. Move **Sun** and follow the reflection across the pod. Then look at **Base color**, **Normals** and **Roughness** to separate paint loss, slope and gloss. **Light transfer** shows ambient access in red, direct sun visibility in green and the baked reactor coefficient in blue. The glass and emitters are black in the diagnostic views.
+In **Aft**, watch the rear wall below the engine as you lower **Reactor**. The side pods remain lit. Move **Sun** and follow the reflection across the pod. Then look at **Base color**, **Normals** and **Roughness** to separate paint loss, slope and gloss. **Light transfer** shows ambient access in red, direct sun visibility in green and the baked reactor coefficient in blue. The luminous chamber and emitters are black in the diagnostic views. The clear windscreen shows the surfaces behind it.
 
 ### What changed
 

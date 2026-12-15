@@ -126,24 +126,32 @@ async function study(){
       ctx.fillText('Sphere and bevel under key light     ·     4.19× detail under raking light     ·     Base color, object normal and roughness below',22,67)
       const stocks=[['Weathered enamel',140,148,151,1],['Blued plate',148,146,139,2],
                     ['Milled steel',102,103,102,3],['Polished nickel',160,155,145,3]]
-      for(const [j,[label,...stock]] of stocks.entries()){
-        const x=18+j*(w+12)
-        ctx.font='600 17px system-ui';ctx.fillStyle='#e8ba81';ctx.fillText(label,x+4,99)
-        gl.uniform4fv(u('stock'),stock);gl.uniform1f(u('polish'),+(j===3))
-        draw(6)
-        for(let i=0;i<6;i++){
-          draw(i)
-          if(i<3) ctx.drawImage(tile,x,111+i*(h+12))
-          else ctx.drawImage(tile,0,106,w,88,x,111+3*(h+12)+(i-3)*95,w,88)
+      const cabin=[['Blackened steel',48,54,54,8],['Bare nickel',161,155,133,9],
+                   ['Leather',107,53,32,10],['Rubber',27,29,28,11]]
+      const images={}
+      for(const [name,materials] of [['stock',stocks],['cabin-stock',cabin]]){
+        ctx.fillStyle='#080b10';ctx.fillRect(0,76,board.width,board.height-76)
+        for(const [j,[label,...stock]] of materials.entries()){
+          const x=18+j*(w+12)
+          ctx.font='600 17px system-ui';ctx.fillStyle='#e8ba81';ctx.fillText(label,x+4,99)
+          gl.uniform4fv(u('stock'),stock);gl.uniform1f(u('polish'),+(materials===stocks && j===3))
+          draw(6)
+          for(let i=0;i<6;i++){
+            draw(i)
+            if(i<3) ctx.drawImage(tile,x,111+i*(h+12))
+            else ctx.drawImage(tile,0,106,w,88,x,111+3*(h+12)+(i-3)*95,w,88)
+          }
         }
+        const data=board.toDataURL('image/webp',.95)
+        if(!data.startsWith('data:image/webp;base64,')) throw Error('WebP unavailable')
+        images[name]=data.split(',')[1]
       }
-      const data=board.toDataURL('image/webp',.95)
-      if(!data.startsWith('data:image/webp;base64,')) throw Error('WebP unavailable')
-      return {adapter,peak:peak.map(x=>x/255000),image:data.split(',')[1]}
+      return {adapter,peak:peak.map(x=>x/255000),images}
     },fragment)
     const dir=resolve(root,'out/orbit-study')
     mkdirSync(dir,{recursive:true})
-    writeFileSync(resolve(dir,'stock.webp'),Buffer.from(result.image,'base64'))
+    for(const [name,image] of Object.entries(result.images))
+      writeFileSync(resolve(dir,name+'.webp'),Buffer.from(image,'base64'))
     console.log(result.adapter,'· max tie deltas (normal, base, roughness)',result.peak)
   } finally { await browser.close() }
 }

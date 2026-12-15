@@ -11,7 +11,7 @@ canvas{width:100vw;height:100dvh;display:block;cursor:grab;touch-action:none;out
 canvas:active{cursor:grabbing}
 header,footer{display:flex;position:fixed;gap:20px;left:0;right:0;align-items:center;padding:24px 3.2vw;pointer-events:none;text-shadow:0 1px 6px #000}
 header{top:0;justify-content:space-between;background:linear-gradient(#04090ba3,transparent);align-items:flex-start}
-footer{bottom:0;justify-content:center;flex-wrap:wrap;background:linear-gradient(transparent,#020609ba);padding-top:42px}
+footer{bottom:0;display:grid;grid-template-columns:auto auto;gap:9px;justify-content:center;background:linear-gradient(transparent,#020609ba);padding-top:42px}
 body.clean header,body.clean footer{display:none}
 h1{font:400 35px/1.21 Georgia,serif;letter-spacing:-1.2px;margin:6px 0 5px}
 small{font:11px ui-monospace,monospace;letter-spacing:2px;color:#f3c995}
@@ -28,8 +28,18 @@ input{accent-color:#f3c995;width:96px;cursor:ew-resize}
 @media(max-width:1250px){footer{gap:7px}input{width:57px}button,select{padding:8px}label{gap:6px;padding:0 5px}}
 @media(max-width:780px){header,footer{padding:16px 10px;gap:6px}header{flex-wrap:wrap}h1{font-size:26px}small{font-size:10px}p{font-size:10px}button,select{font-size:12px;padding:7px 9px}label{padding:0 5px;gap:5px;line-height:31px}}
 @media(max-height:520px){header,footer{padding:6px 10px}p,small{display:none}h1{font-size:24px}}
-nav[aria-label=Camera]{flex-wrap:wrap;justify-content:center}
-@media(max-width:620px){footer{gap:5px}nav[aria-label=Camera]{width:100%}label{font-size:11px}input{width:44px}button,select{padding:7px 6px}section{max-width:100%;flex-wrap:wrap;justify-content:center}}
+nav[aria-label=Camera]{grid-column:1/-1;justify-self:center;flex-wrap:wrap;justify-content:center}
+#camera{display:none}
+footer nav[aria-label=Finish]{justify-self:end}
+footer section{justify-self:start}
+@media(max-width:700px){footer{display:flex;flex-wrap:wrap}section{flex-wrap:wrap;justify-content:center}}
+@media(max-width:990px),(max-height:520px){
+  footer{display:flex;flex-wrap:wrap}
+  nav[aria-label=Camera]{width:auto}
+  nav[aria-label=Camera] button{display:none}
+  #camera{display:block;max-width:132px}
+}
+@media(max-width:620px){footer{gap:5px}label{font-size:11px}input{width:44px}button,select{padding:7px 6px}section{max-width:100%;flex-wrap:wrap;justify-content:center}}
 </style>
 <canvas id="ship" aria-label="Orbit Serenity. Drag or use arrow keys to turn. Click to focus. Scroll or use plus and minus to zoom." tabindex="0"></canvas>
 <header>
@@ -39,12 +49,16 @@ nav[aria-label=Camera]{flex-wrap:wrap;justify-content:center}
 <button id="save">Save frame ↓</button></nav>
 </header>
 <footer>
-<nav aria-label="Camera"><button data-view="Aft">Aft</button><button data-view="Glass">Glass</button><button data-view="Dorsal">Dorsal</button><button data-view="Keel">Keel</button>
-<button data-view="Collar">Collar</button><button data-view="Rivets">Rivets</button><button data-view="Turbine">Turbine</button></nav>
+<nav aria-label="Camera"><select id="camera" aria-label="Camera preset"><option value="" disabled>Free orbit</option></select>
+<button data-view="Aft">Aft</button><button data-view="Glass">Glass</button><button data-view="Dorsal">Dorsal</button><button data-view="Keel">Keel</button>
+<button data-view="Collar">Collar</button><button data-view="Rivets">Rivets</button><button data-view="Turbine">Turbine</button>
+<button data-view="Bridge">Bridge</button><button data-view="Canopy">Canopy</button><button data-view="Panel">Panel</button><button data-view="Pilot">Pilot</button><button data-view="Scope">Scope</button><button data-view="Gauges">Gauges</button>
+<button data-view="Wing">Wing</button><button data-view="Socket">Socket</button></nav>
 <nav aria-label="Finish"><button data-finish="0">Weathered</button><button data-finish="1">Chrome</button></nav>
 <section aria-label="Lighting">
 <label>Sun<input id="sun" type="range" min="-180" max="180" value="0"></label>
 <label>Reactor<input id="power" type="range" min="0" max="1.5" value="1" step=".01"></label>
+<label>Cabin<input id="bus" type="range" min="0" max="1.5" value="1" step=".01"></label>
 <label>Aperture<input id="aperture" type="range" min="0" max="1" value="0" step=".01"></label>
 <button id="reset">Reset</button>
 </section>
@@ -67,8 +81,9 @@ window.orbitReady=(async()=>{
     pose=view.render(change)
     for(const button of document.querySelectorAll('[data-view]'))button.setAttribute('aria-pressed',button.dataset.view===pose.view)
     for(const button of document.querySelectorAll('[data-finish]'))button.setAttribute('aria-pressed',+button.dataset.finish===pose.finish)
+    $('camera').value=pose.view
     $('pass').selectedIndex=pose.pass
-    $('sun').value=pose.sun;$('power').value=pose.power;$('aperture').value=pose.aperture
+    $('sun').value=pose.sun;$('power').value=pose.power;$('bus').value=pose.bus;$('aperture').value=pose.aperture
   }
   function enqueue(change){
     Object.assign(pose,change)
@@ -84,14 +99,19 @@ window.orbitReady=(async()=>{
     const c=Math.cos(pose.roll),s=Math.sin(pose.roll)
     enqueue({yaw:pose.yaw-c*dx-s*dy,pitch:cap(pose.pitch+c*dy-s*dx,-1.52,1.52),view:''})
   }
-  function zoom(d){enqueue({size:cap(pose.size*Math.exp(d),.045,9.5),view:''})}
+  function zoom(d){enqueue({size:cap(pose.size*Math.exp(d),pose.near<.25?.014:.045,9.5),view:''})}
   const reset=()=>show({view:home})
-  for(const button of document.querySelectorAll('[data-view]'))button.onclick=()=>show({view:button.dataset.view,
-    power:pose.power,sun:pose.sun,pass:pose.pass,finish:pose.finish})
+  const choose=view=>show({view,power:pose.power,bus:pose.bus,sun:pose.sun,pass:pose.pass,finish:pose.finish})
+  for(const button of document.querySelectorAll('[data-view]')){
+    const name=button.dataset.view
+    $('camera').add(new Option(name,name))
+    button.onclick=()=>choose(name)
+  }
+  $('camera').onchange=e=>choose(e.target.value)
   for(const button of document.querySelectorAll('[data-finish]'))button.onclick=()=>show({finish:+button.dataset.finish})
   $('pass').onchange=e=>show({pass:e.target.selectedIndex})
   $('reset').onclick=reset
-  for(const k of ['sun','power','aperture'])$(k).oninput=e=>enqueue({[k]:+e.target.value})
+  for(const k of ['sun','power','bus','aperture'])$(k).oninput=e=>enqueue({[k]:+e.target.value})
   let pressed
   surface.onpointerdown=e=>{surface.setPointerCapture(e.pointerId);pressed=drag=e}
   surface.onpointerup=e=>{

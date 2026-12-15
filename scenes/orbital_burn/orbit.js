@@ -2,7 +2,7 @@
 // diffuse bounces stay fixed while the eye, key and reactor can move.
 function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
   const {sin,cos,max}=Math
-  const charts=[],mesh=retroMesh(charts,collar),{vertex,faces,ranges}=mesh,n=vertex.length/11
+  const charts=[],mesh=retroMesh(charts,...fittings),{vertex,faces,ranges}=mesh,n=vertex.length/11
   const posed=new Float32Array(n*6)
   poseHull(vertex,ranges,opening,posed,pressure)
   const a=new Float32Array(n*21),step=n*10
@@ -21,7 +21,8 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
   }
   if(charts.length!==2*n)throw Error("Wrong plate chart count")
   const glass=faces.findIndex(i=>i>=ranges.at(-1).start)
-  if(glass<0||glass%3)throw Error('Missing quartz')
+  const windshield=faces.findIndex(i=>vertex[i*11+9]===146)
+  if(glass<0||glass%3||windshield<=glass||windshield%3)throw Error('Invalid glass ranges')
   if(!gl.getExtension('EXT_color_buffer_float'))throw Error('The orbit view needs HDR color buffers. Enable hardware acceleration in Chrome.')
   function program(vs,fs) {
     const p=gl.createProgram()
@@ -52,7 +53,7 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
     uniform mat3 sunFrame;
     void main(){gl_Position=vec4((sunFrame*position)*vec3(1./2.72,1./2.72,-.25),1.);}`,empty)
   const depth=program(source.vertex,empty)
-  const hull=program(source.vertex,[source.stock,source.scoring,source.light,source.sky,source.fire,source.hull].join('\n'))
+  const hull=program(source.vertex,[source.stock,source.scoring,source.light,source.sky,source.fire,source.instruments,source.hull].join('\n'))
   const post=program(screen,source.lens+'\n'+source.resolve)
   const vao=gl.createVertexArray()
   gl.bindVertexArray(vao)
@@ -151,6 +152,14 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
     Collar:{yaw:.616,pitch:.172,roll:.136,range:.72,size:.207,aim:[.469,.27,-1.239],aperture:.39},
     Rivets:{yaw:.735,pitch:.532,roll:.1784,range:.54,size:.138,aim:[.463,.283,-1.242],aperture:.23},
     Turbine:{yaw:2.59,pitch:.558,roll:3.25,range:.78,size:.312,aim:[1.395,.077,-.405],aperture:.43},
+    Bridge:{yaw:.956,pitch:.577,roll:.085,range:1.25,size:.795,aim:[0,.396,1.952],aperture:.18},
+    Canopy:{yaw:2.96,pitch:1.08,roll:.08,range:.68,size:.255,aim:[.038,.465,1.997],aperture:.135},
+    Pilot:{yaw:3.28,pitch:.802,roll:.147,range:.136,size:.122,aim:[.061,.407,2.012],near:.0035,aperture:.043},
+    Panel:{yaw:3.14159,pitch:.555,roll:0,range:.149,size:.181,aim:[0,.415,2.018],near:.004,aperture:.029},
+    Scope:{yaw:3.425,pitch:.803,roll:.14,range:.134,size:.09,aim:[-.061,.407,2.012],near:.0035,aperture:.054},
+    Gauges:{yaw:2.77,pitch:1.26,roll:-.16,range:.068,size:.046,aim:[.059,.401,1.988],near:.002,aperture:.063},
+    Wing:{yaw:.69,pitch:.74,roll:-.14,range:.442,size:.18,aim:[.746,.032,-.133],aperture:.26},
+    Socket:{yaw:.51,pitch:-.84,roll:.12,range:.63,size:.23,aim:[-.077,-.664,-.239],aperture:.31},
     Keel:{yaw:1.81,pitch:-.63,roll:.08,range:7.6,size:3.66,aim:[0,.04,-.21]}
   }
   function axes({yaw,pitch,roll}){
@@ -165,9 +174,13 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
   function render(options={}){
     resize()
     const preset=options.view||(!pose?'Aft':null)
-    if(preset)pose={aperture:0,finish:0,power:1,sun:0,pass:0,exposure:1,...views[preset]}
+    if(preset && !Object.hasOwn(views,preset))throw Error('Unknown camera '+preset)
+    if(preset)pose={near:.25,bus:1,aperture:0,finish:0,power:1,sun:0,pass:0,exposure:1,...views[preset]}
     Object.assign(pose,options)
     const {aim,range,pass,finish,sun,power,exposure}=pose
+    // Window depth = A - B/d. A pilot sits closer than the exterior
+    // near plane. Keep contact shadows, lens and focus on the same scale.
+    const depthA=25.25/(25.25-pose.near),depthB=pose.near*depthA
     const [fwd,side,vertical]=axes(pose)
     const eye=aim.map((v,i)=>v-range*fwd[i])
     const size=pose.size*max(1,1.46*h/w)/(2*range)
@@ -199,6 +212,7 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
       gl.uniform3fv(at(p,'upAxis'),vertical)
       gl.uniform3fv(at(p,'forwardAxis'),fwd)
       gl.uniform3fv(at(p,'eye'),eye)
+      gl.uniform2f(at(p,'depthAB'),depthA,depthB)
       gl.uniform2f(at(p,'extent'),size*w/h,size)
       gl.uniform3fv(at(p,'sunDir'),key)
       gl.uniform3fv(at(p,'planetAxis'),planet)
@@ -206,12 +220,15 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
     }
     gl.uniformMatrix3fv(at(hull,'sunFrame'),false,sunFrame)
     gl.uniform1f(at(hull,'detail'),detail)
+    gl.uniform1f(at(hull,'bus'),pose.bus)
     gl.uniform1f(at(hull,'power'),power)
     gl.uniform1f(at(hull,'polished'),finish)
     gl.uniform1i(at(hull,'channel'),pass)
     gl.bindFramebuffer(F,depthFB);gl.clear(gl.DEPTH_BUFFER_BIT)
     gl.useProgram(depth);opaque()
-    if(pose.aperture>0&&!pass)gl.drawElements(gl.TRIANGLES,faces.length-glass,gl.UNSIGNED_INT,glass*4)
+    // Focus through clear windows. The luminous chamber still has
+    // its own optical depth and the full glazing pass is drawn below.
+    if(pose.aperture>0&&!pass)gl.drawElements(gl.TRIANGLES,windshield-glass,gl.UNSIGNED_INT,glass*4)
     gl.bindFramebuffer(F,drawFB)
     gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)
     if(!pass){gl.disable(gl.DEPTH_TEST);gl.useProgram(sky);quad()}
@@ -231,7 +248,7 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
     // Inverted window depth is linear in 1/z. The lens radius projects
     // to zero at the aim point, regardless of zoom or sensor aspect.
     const radius=pose.aperture*.026*h/(2*size*range)
-    gl.uniform2f(at(post,'coc'),radius*(1-range*1.01/.2525),radius*range/.2525)
+    gl.uniform2f(at(post,'coc'),radius*(1-range*depthA/depthB),radius*range/depthB)
     quad()
     return {...pose}
   }
@@ -247,7 +264,7 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
     const eye=pose.aim.map((p,i)=>p-pose.range*front[i])
     const half=pose.size*max(1,1.46*h/w)/(2*pose.range)
     const ray=front.map((n,i)=>n+half*((2*x-1)*w/h*right[i]+(1-2*y)*up[i]))
-    const depth=pickHull(posed,faces,eye,ray)
+    const depth=pickHull(posed,faces,eye,ray,pose.near,windshield)
     if(!depth)return {}
     // Turn in place. Sliding the eye sideways can put a nearer vane
     // in front of the fitting that was just picked through a narrow gap.
@@ -266,10 +283,10 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
 
 // One two-sided ray on a click. The same posed triangles carry the glass,
 // latch and hardware, with no GPU readback on the interaction path.
-function pickHull(p,faces,origin,ray){
+function pickHull(p,faces,origin,ray,near=.25,end=faces.length){
   const [x,y,z]=origin,[dx,dy,dz]=ray
   let hit=Infinity
-  for(let i=0;i<faces.length;i+=3){
+  for(let i=0;i<end;i+=3){
     const a=6*faces[i],b=6*faces[i+1],c=6*faces[i+2]
     const ux=p[b]-p[a],uy=p[b+1]-p[a+1],uz=p[b+2]-p[a+2]
     const vx=p[c]-p[a],vy=p[c+1]-p[a+1],vz=p[c+2]-p[a+2]
@@ -283,7 +300,7 @@ function pickHull(p,faces,origin,ray){
     const v=(dx*qx+dy*qy+dz*qz)/det
     if(v<0||u+v>1)continue
     const d=(vx*qx+vy*qy+vz*qz)/det
-    if(d>=.25 && d<25.25 && d<hit)hit=d
+    if(d>=near && d<25.25 && d<hit)hit=d
   }
   return Number.isFinite(hit)?hit:0
 }

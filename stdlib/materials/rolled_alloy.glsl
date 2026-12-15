@@ -1,8 +1,9 @@
-// WebGL 2 fragment material. Both stock layers store signed RG slopes,
+// WebGL 2 fragment material. All stock layers store signed RG slopes,
 // signed B pigment residual and perceptual A roughness at each mip.
 uniform highp sampler2DArray sheets;
 
 const int MATTE=0, ENAMEL=1, BLUED=2, MACHINED=3, COPPER=4, BRASS=5, PRIMER=6, GLAZE=7;
+const int BLACKENED=8, NICKEL=9, LEATHER=10, RUBBER=11;
 struct Alloy {
     vec3 base;
     vec3 normal;
@@ -33,7 +34,8 @@ vec3 raStock(vec3 raP, vec3 raW, float raLayer, out vec2 raFinish) {
 Alloy rolledAlloy(vec3 p, vec3 gn, vec3 pigment, int finish, vec2 uv, float polished, float access) {
     bool raPanel = finish==ENAMEL || finish==BLUED;
     bool raCopper = finish==COPPER || finish==BRASS;
-    bool raTool = finish==MACHINED || raCopper;
+    bool raTool = finish==MACHINED || raCopper || finish==BLACKENED || finish==NICKEL;
+    bool raSoft = finish==LEATHER || finish==RUBBER;
     bool raPrimer = finish==PRIMER;
     bool raGlaze = finish==GLAZE;
     float raPolish = (raPanel || raTool) && !raCopper ? polished : 0.;
@@ -101,7 +103,8 @@ Alloy rolledAlloy(vec3 p, vec3 gn, vec3 pigment, int finish, vec2 uv, float poli
     // Stock tint is constant on each plate. It shifts neighbouring blanks
     // along the roll without putting an artificial grid over the assembly.
     vec3 raPhase = pigment.g*vec3(1.37,.69,2.31);
-    vec3 raStamp = raStock(p*(raTool ? 2.67 : 1.23)+raPhase,raW,raTool ? 1. : 0.,raPlate);
+    float raScale = raSoft ? (finish==LEATHER ? 18. : 38.) : raTool ? 2.67 : 1.23;
+    vec3 raStamp = raStock(p*raScale+raPhase,raW,raSoft ? 2. : raTool ? 1. : 0.,raPlate);
     vec3 raBrush = raStock(6.13*p-raPhase.yzx,raW,1.,raGrain);
     float raCut = smoothstep(.073,.24,-raPlate.x);
     float raJoint = raPanel ? raCut : 0.;
@@ -134,15 +137,36 @@ Alloy rolledAlloy(vec3 p, vec3 gn, vec3 pigment, int finish, vec2 uv, float poli
         raBase = raCopper ? raWarm : raBright;
         raMetal = .976;
         raRough = raPlate.y + (raCopper ? .067 : .012);
+        if(finish==BLACKENED){
+            // Conversion coating survives in the valleys. A high edge
+            // polishes through to the substrate before the flat does.
+            float rub = clamp(.27*raWear+.2*raScuff+.36*raPolish,0.,1.);
+            vec3 dark = vec3(.045,.055,.064)+.31*pigment*pigment;
+            raBase = mix(dark,raIron,rub);
+            raMetal = mix(.79,.98,rub);
+            raRough += .127-.125*rub;
+            raRelief = .52;
+        }else if(finish==NICKEL){
+            raBase = vec3(.668,.626,.535);
+            raRough -= .031;
+            raRelief = .36;
+        }
+    } else if (raSoft) {
+        float raHide = finish==LEATHER ? 1. : 0.;
+        // Smooth raised leather at the welt and keep its crease matte.
+        float rub = raHide*max(raRim,raMargin)*smoothstep(-.06,.015,raPlate.x);
+        raBase *= clamp(1.+4.1*raPlate.x+raGrain.x+.18*rub,.36,1.4);
+        raRough = raPlate.y+.072*(1.-raHide)-.115*rub;
+        raRelief = mix(.42,.94,raHide)-.26*rub;
     } else if (raPrimer) {
         raBase = mix(raBase,vec3(.135,.036,.018),.48);
     }
     raBase = mix(raBase,raIron,raChip);
     raMetal = mix(raMetal,.97,raChip);
-    raBase *= 1.+raRelief*clamp(3.3*raPlate.x+1.3*raGrain.x-.19*raOil-.29*raMargin,-.68,.21);
+    if(!raSoft)raBase *= 1.+raRelief*clamp(3.3*raPlate.x+1.3*raGrain.x-.19*raOil-.29*raMargin,-.68,.21);
     raBase *= 1.-.56*raHole;
     raRough = mix(raRough,.207,raChip);
-    raRough += raRelief*(.78*(raGrain.y-.24)-.065*raOil-.031*raRim)+.115*raJoint;
+    if(!raSoft)raRough += raRelief*(.78*(raGrain.y-.24)-.065*raOil-.031*raRim)+.115*raJoint;
     raRough = clamp(raRough*(1.-.4*raPolish),.105,.68);
 
     vec3 raSlope = raRelief*(1.-.42*raPolish)*(1.46*raStamp+.65*raBrush)-.68*raRoll;

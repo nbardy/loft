@@ -25,3 +25,11 @@ Compare these colors after tone mapping. The brightest band is pale amber on ave
 The small bright center and amber falloff informed the ember colors. In the earlier study, a folded pattern in the material brightened with the flash. It stayed fixed to the glass even when the emitter moved. In the current shot, each firefly lights the [back plate and curved wall](drive.md#light-transfer) from its own position. The glass has a broad reflected highlight. The near rim and the dark gaps between ribs make the turn visible.
 
 The [gallery slider](../../design_docs/screen_studies/index.html#embers) pairs two moments in the second pulse. The earlier camera looked straight down the shaft at 2.96 s. At 4.0 s the new camera is already turning. The clocks, lens and population differ. For a controlled check, [rotate a single light](../../tools/loft-verify/serenity-sparks.cjs) on the same surface, then move the eye alone.
+
+## Flight deck
+
+The [Firefly set photograph in Creative Bloq’s VFX interview](https://www.creativebloq.com/features/the-secrets-of-fireflys-vfx) shows a low bank of switches lit by a work lamp, a second lamp on a flexible neck, and clusters of small colored indicators. The [series still in Looper’s timeline](https://www.looper.com/759625/the-entire-firefly-timeline-explained/) gives a better sense of how much of the cockpit stays dark. Look at the amber spill on the edge of the console.
+
+The [Serenity bridge still](https://popapostle.com/Serenity/html/episodes/A-Better-World.htm) separates the stations with a broad rib and lets the cold window light pick out the sloped desks. The [QMx miniature photos](https://geektyrant.com/news/astonishing-replica-model-of-serenity-from-firefly) show the tapered nose and the layers of hardware around the panes.
+
+The [live viewer](../../design_docs/screen_studies/serenity-orbit.html?view=Canopy) keeps the original Loft hull. Its instruments, graphics, lamp fittings and switch layout are original studies of those cues. The bundle contains no set photographs or textures from the reference images.

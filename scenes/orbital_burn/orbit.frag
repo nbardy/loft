@@ -6,7 +6,8 @@ in vec4 transferA,transferB;
 in vec2 coat;
 in vec2 reactor;
 uniform vec3 eye,rightAxis,upAxis,forwardAxis;
-uniform vec2 extent;
+uniform vec2 extent,depthAB;
+uniform float bus;
 uniform float polished,power,instant,detail;
 uniform int channel;
 uniform mat3 sunFrame;
@@ -45,7 +46,7 @@ float contact(vec3 normal) {
         vec2 offset=round(dir*radius/(pitch*depth));
         vec2 at=gl_FragCoord.xy+offset;
         float z=texelFetch(sceneDepth,ivec2(clamp(at,vec2(.5),dims-.5)),0).r;
-        float other=.2525/(1.01-z);
+        float other=depthAB.y/(depthAB.x-z);
         vec2 shift=offset*pitch*other;
         vec3 delta=ray*(other-depth)+rightAxis*shift.x+upAxis*shift.y;
         float d=dot(delta,delta);
@@ -71,12 +72,17 @@ void main(){
     if(code==59.){
         finish=ENAMEL;
         color*=vec3(.69,.785,.936);
-    }else if(code==56. && paint.r<1.18*paint.b)finish=BLUED;
+    }else if(code==56.)finish=paint.r<1.18*paint.b?BLUED:ENAMEL;
+    else if(code==36. || code==124.)finish=BLACKENED;
+    else if(code==125. || code==24. || (code==22. && paint.r>paint.b))finish=LEATHER;
+    else if(code==126. || code==12. || code==22.)finish=RUBBER;
+    else if(code==127.)finish=NICKEL;
     else if(code==119.)finish=BRASS;
     else if(code==115. && paint.r>1.25*paint.b)finish=COPPER;
     else if(code>=90. && code<=131.)finish=MACHINED;
     else if(code==34.)finish=PRIMER;
-    else if(code==146. || code==147. || kind==1.)finish=GLAZE;
+    else if(code==149.)finish=RUBBER;
+    else if(code==146. || code==147. || code==148. || kind==1.)finish=GLAZE;
     Alloy a=rolledAlloy(P,gn,color,finish,chart,polished,b.x);
     // The cheek and nozzle leaves carry their actual rolled profiles.
     // Preserve those slopes underneath the shallow hammer marks.
@@ -89,7 +95,10 @@ void main(){
     }
     // Apply scoring to metal and painted stock. A rubber seat or the
     // glass facing the core should never inherit the blade scratches.
-    float scored=finish==MATTE || finish==GLAZE ? 0. : detail;
+    bool soft=finish==RUBBER || finish==LEATHER;
+    float scored=finish==MATTE || finish==GLAZE || soft ? 0. : detail;
+    if(finish==BLACKENED || finish==NICKEL)scored*=.56;
+    float chartPixel=length(fwidth(chart))*.52;
     if(detail>0.)scoreAlloy(a,P,gn,color,chart,scored,polished);
     bool bulb=kind==1.;
     bool pane=bulb||code==146.;
@@ -100,15 +109,30 @@ void main(){
         a.normal=outer;
     }
     float key=visibility(gn);
+    float recess=.682-.729*(P.z-1.692)-P.y;
+    float side=.157-.203*(P.z-1.81)-abs(P.x);
+    float cabin=smoothstep(1.812,1.85,P.z)*(1.-smoothstep(2.095,2.132,P.z))
+                *smoothstep(.28,.35,P.y)*smoothstep(-.008,.014,side)*smoothstep(.002,.026,recess);
     if(channel!=0){
+        // Look through the clear pane on diagnostic passes too.
+        if(code==146.)discard;
         vec3 value=channel==1?a.base:channel==2?.5+.5*a.normal:channel==3?vec3(a.rough):vec3(a.occlusion,key,glow);
         result=vec4(kind>0.||pane?vec3(0.):value,1.);
+        return;
+    }
+    if(code==148.){
+        vec3 r=reflect(-v,gn);
+        float fresnel=.036+.964*pow(1.-sat(dot(gn,v)),5.);
+        vec3 surface=vec3(.003,.008,.01)+fresnel*(.27*orbitSky(r,.17)
+            +key*vec3(3.8,4.1,4.2)*pow(sat(dot(r,sunDir)),134.));
+        result=vec4(surface+(1.-fresnel)*bus*instrument(chart,chartPixel,P.x>0.),1.);
         return;
     }
     if(kind==2. || kind==3.){
         bool pod=abs(P.x)>1. && P.z<-.43;
         vec3 light=kind==2. || pod ? exhaustLight(P,v,paint,pod)*(pod?1.:power)
                                     : pow(paint,vec3(2.2))*2.6;
+        if(kind==3. && P.z>1.84 && P.z<2.11 && abs(P.x)<.15)light*=bus;
         result=vec4(light,1.);return;
     }
 
@@ -121,6 +145,13 @@ void main(){
     // reflection of the actual limb. These directions stay fixed on orbit.
     vec3 skylight=normalize(vec3(.18,.86,.41));
     vec3 keyColor=vec3(3.9,4.4,4.75);
+    if(code==147.){
+        // Smoked quarter lights have a dark back, unlike the clear roof.
+        vec3 sky=orbitSky(r,.14)+cold*1.2*pow(sat(dot(r,skylight)),18.);
+        float f=.041+.959*pow(1.-nv,5.);
+        result=vec4(.18*a.base*access+f*(sky+key*keyColor*11.*pow(sat(dot(r,sunDir)),225.)),1.);
+        return;
+    }
     if(pane){
         vec3 glass=orbitSky(r,.105);
         float f0=pow((1.46-1.)/(1.46+1.),2.);
@@ -131,8 +162,16 @@ void main(){
         // it enters the gas offset, travelling in the original direction.
         vec3 inside=refract(-v,n,1./1.46);
         vec3 start=P+inside*(.005/max(.5,-dot(n,inside)));
-        vec4 volume=bulb?hotChamber(start,v,instant):vec4(.003,.01,.017,.74);
+        vec4 volume=bulb?hotChamber(start,v,instant):vec4(.001,.004,.006,.91);
         vec3 radiance=bulb?power*volume.rgb:volume.rgb;
+        if(!bulb){
+            // Road film is heaviest along the gasket. Keep the center
+            // optically quiet even when the local lamps are on.
+            float rim=smoothstep(.7,1.,max(abs(chart.x),abs(chart.y)));
+            float film=rim*(.03+.17*lsNoise(P*174.));
+            volume.a*=1.-film;
+            radiance+=film*vec3(.044,.049,.05);
+        }
         float transmit=(1.-F)*volume.a;
         result=vec4(F*glass+(1.-F)*radiance,1.-transmit);return;
     }
@@ -198,6 +237,33 @@ void main(){
         vec3 edge=mouth+vec3(.202*axis,.012);
         float arc=.026/max(.042,length(edge));
         plate+=metalLight(a,v,normalize(edge),vec3(12.,5.1,1.27)*arc*arc,arc)*ao;
+    }
+    // Planet light wraps under the loading deck. The wing pivots also
+    // see the nearer hot nacelle along the inboard edge of the bell.
+    if(P.z>-.64 && P.z<.66){
+        float bay=smoothstep(-.64,-.38,P.z)*(1.-smoothstep(.26,.66,P.z));
+        float under=bay*smoothstep(.27,.56,-P.y);
+        plate+=metalLight(a,v,normalize(vec3(-.48,-.78,.19)),vec3(.62,.83,.97),.49)*under*ao;
+        vec3 bell=vec3(sign(P.x)*1.005,.14,-.41)-P;
+        float w=.11/max(.16,length(bell));
+        plate+=metalLight(a,v,normalize(bell),vec3(8.4,3.2,1.06)*w*w,w)*bay*ao;
+    }
+    if(cabin>0.){
+        // The cowl blocks most of the sky hemisphere. The direct sun
+        // still uses the same depth map as the rest of the ship.
+        plate*=1.-.84*cabin;
+        plate+=bus*cabin*ao*cabinLights(a,v,P);
+    }
+    if(code==149.){
+        // A shallow crystal above the printed dial. The radial derivative
+        // of the cap turns the reflected canopy across its dark face.
+        float x=abs(P.x)-.059;
+        vec2 q=vec2(x-sign(x)*.011,(P.z-1.988)*1.0284)/.0068;
+        vec3 lens=normalize(vec3(q.x*.32,1.+.077*q.y,-.24+.32*q.y));
+        vec3 refl=reflect(-v,lens);
+        float f=.036+.964*pow(1.-sat(dot(lens,v)),5.);
+        float glint=pow(sat(dot(refl,normalize(vec3(.24,.76,.61)))),54.);
+        plate+=f*(orbitSky(refl,.09)*.17+cold*.6*glint);
     }
     result=vec4(max(plate,vec3(0.)),1.);
 }

@@ -6,11 +6,16 @@ const {gzipSync}=require('node:zlib')
 const read=file=>readFileSync(join(__dirname,file),'utf8')
 // Only one pose appears in this viewer. Bake its actual geometry once,
 // including the inspection hardware, instead of interpolating film poses.
+const fittings=['collar','flightdeck','visor','service']
 function orbit() {
   const instant=10.26,state=require('./fireflies.js')()(instant)
   const {opening,pressure}=state, {min}=Math
-  const mesh=require('./mesh.js')(undefined,require('./collar.js'))
-  const transfer=require('./transfer.cjs')(mesh,[[opening,pressure]])
+  const mesh=require('./mesh.js')(undefined,...fittings.map(name=>require('./'+name+'.js')))
+  // Keep the quartz in the transfer volume, but admit light through
+  // the clear windscreen. The windscreen is always the final draw.
+  const end=mesh.faces.findIndex(i=>mesh.vertex[i*11+9]===146)
+  if(end<0 || end%3)throw Error('Missing windscreen')
+  const transfer=require('./transfer.cjs')({...mesh,faces:mesh.faces.slice(0,end)},[[opening,pressure]])
   const compact=Buffer.alloc(transfer.length*5/8)
   // The sun's shadow and the planet reflection are computed live.
   for(let i=0,j=0;i<transfer.length;i+=8) {
@@ -37,11 +42,12 @@ function orbit() {
     vertex:'orbit.vert',stock:'../../stdlib/materials/rolled_alloy.glsl',
     scoring:'../../stdlib/materials/scoring.glsl',lens:'../../stdlib/post/aperture.glsl',
     light:'../../stdlib/materials/metal_light.glsl',sky:'limb.glsl',
-    fire:'corona.glsl',hull:'orbit.frag',resolve:'resolve.frag'
+    fire:'corona.glsl',instruments:'instruments.glsl',hull:'orbit.frag',resolve:'resolve.frag'
   }).map(([k,name])=>[k,read(name)]))
   const table=gzipSync(compact,{level:5}).toString('base64')
-  const code=['mesh.js','collar.js','pose.js','../../stdlib/materials/rolled_alloy.js',
+  const code=['mesh.js',...fittings.map(name=>name+'.js'),'pose.js','../../stdlib/materials/rolled_alloy.js',
               '../../stdlib/materials/scoring.js','orbit.js'].map(read)
+  code.push('const fittings=['+fittings.join(',')+']')
   code.push('const orbitalData='+JSON.stringify({source,table,shot}))
   const page=read('orbit.html').replace('<!--LOFT-->',()=>code.map(js=>'<script>\n'+js+'\n</script>').join('\n'))
   mkdirSync('out/orbital_burn',{recursive:true})

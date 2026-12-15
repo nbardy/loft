@@ -1,4 +1,4 @@
-function retroMesh(charts,detail) {
+function retroMesh(charts,...details) {
   // Keep the ordered vertices and the bake unchanged. A surface chart
   // carries the distance to the four manufactured edges, never to the
   // triangulation diagonal. A periodic direction has no end seam.
@@ -13,7 +13,11 @@ function retroMesh(charts,detail) {
   function sub(a,b){return [a[0]-b[0],a[1]-b[1],a[2]-b[2]]}
   function cross(a,b){return [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]}
   function unit(v) {
-    const s = 1 / max(1e-9, Math.hypot(...v));
+    // A dial screw spans less than 1e-9 square units. A fixed
+    // area floor shortens its normals and biases both sides of the bake.
+    const length=Math.hypot(...v)
+    if(!length)throw Error('Degenerate mesh basis')
+    const s=1/length;
     return v.map(x=>x*s);
   }
   function point(p,n,m) {
@@ -847,7 +851,21 @@ function retroMesh(charts,detail) {
   }
   // Add inspection hardware before closing the rigid range. The flight
   // omits this pass, preserving its vertex IDs and animated transfer.
-  if(detail)detail({grid,arc,lathe,band,steel,carbon,copper,seam})
+  // A transverse reference fixes the seam on a swept tube. Use the
+  // chord through adjacent stations to carry its section around a bend.
+  function pipe(path,r,m,ref=[1,0,0],slices=10) {
+    const last=path.length-1
+    const frames=path.map((p,i)=>{
+      const t=unit(sub(path[i+1]||p,path[i-1]||p)),u=unit(cross(t,ref))
+      return [u,cross(t,u)]
+    })
+    grid(slices,last,(u,v)=>{
+      const i=Math.round(v*last),[a,b]=frames[i]
+      return path[i].map((x,k)=>x+r*(a[k]*cos(tau*u)+b[k]*sin(tau*u)))
+    },m,true)
+  }
+  for(const detail of details)detail({grid,arc,lathe,band,beam,box,plate,socket,pipe,aperture,roof,face,
+    steel,copper,gold,seam,dark,carbon,grey,oxide})
   ranges.push({start:0,end:vertex.length/11,hinge:false});
 
   for(let j=0;j<8;j++){
@@ -1006,7 +1024,7 @@ function retroMesh(charts,detail) {
   // bows independently between gaskets so its reflection turns at the bar.
   for(const s of sides)for(let j=0;j<3;j++){
     const a=frames[j],l=frames[j+1]-a;
-    grid(5,j===1?6:3,(u,v)=>canopy(s*u,a+l*v,.002+.005*16*u*(1-u)*v*(1-v)),glass);
+    grid(details.length?14:5,(j===1?6:3)*(details.length?3:1),(u,v)=>canopy(s*u,a+l*v,.002+.005*16*u*(1-u)*v*(1-v)),glass);
   }
   ranges.push({start,end:vertex.length/11,hinge:false});
   return {vertex,faces,ranges};
