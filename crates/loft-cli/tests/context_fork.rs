@@ -30,6 +30,7 @@ fn context_is_compact_and_every_loft_fence_checks() {
     assert!(intro("loft context --guide engines"));
     assert!(intro("field_cinema"));
     assert!(intro("forward_film"));
+    assert!(intro("loft docs web"));
     assert!(context.contains("docs/BANDLIMIT_AND_AA.md"));
     assert!(context.contains("docs/CORE_RENDERS.md"));
 
@@ -37,6 +38,9 @@ fn context_is_compact_and_every_loft_fence_checks() {
     let outside = tempfile::tempdir().unwrap();
     let outside_core = stdout(run(outside.path(), &["context"]));
     assert_eq!(outside_core, context);
+    let web = stdout(run(outside.path(), &["docs", "web"]));
+    assert!(web.contains("LoftView.offscreen"));
+    assert_eq!(web, stdout(run(outside.path(), &["context", "--guide", "web"])));
     let bandlimit_guide = stdout(run(outside.path(), &["context", "--guide", "bandlimit"]));
     assert!(bandlimit_guide.contains("bl_wave_gain"));
     assert!(bandlimit_guide.contains("mc_edge"));

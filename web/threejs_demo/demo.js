@@ -1,5 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { loadLoft, prepareLoft } from './runner.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { loadLoft } from './generated/viewer.mjs';
+import { loftLayer } from './runner.js';
 
 const canvas = document.querySelector('canvas');
 const status = document.querySelector('#time');
@@ -23,122 +25,78 @@ function report(error) {
 
 async function start() {
   if (!navigator.gpu) throw new Error('WebGPU is required');
-  const renderer = new THREE.WebGPURenderer({ canvas, antialias: false, alpha: false });
-  renderer._getFallback = null;
-  // Linear output bypasses Three's intermediate framebuffer and presentation quad.
-  renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
-  await renderer.init();
-  if (!renderer.backend.isWebGPUBackend) throw new Error('Three could not start WebGPU');
-  const { device, context, textureUtils } = renderer.backend;
+  const {view, plan} = await loadLoft(canvas.dataset);
+  const device = view.device;
   device.addEventListener('uncapturederror', event => report(event.error.message));
-
-  device.pushErrorScope('validation');
-  let loft;
-  try {
-    const plan = await loadLoft(device);
-    if (plan.device !== device) throw new Error('Loft did not adopt the Three GPUDevice');
-    renderer.setSize(1280, 800, false);
-    const color = context.getCurrentTexture();
-    const depth = textureUtils.getDepthBuffer(true, false);
-    loft = prepareLoft(plan, color.format, depth.format);
-    if (loft.width !== color.width || loft.height !== color.height) {
-      throw new Error('Three framebuffer must match the Hermit bundle extent');
-    }
-  } finally {
-    const error = await device.popErrorScope();
-    if (error) throw new Error(error.message);
-  }
+  const renderer = new THREE.WebGPURenderer({device,canvas,antialias:false,alpha:false});
+  await renderer.init();
+  renderer.setSize(...plan.size,false);
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color().setRGB(0.145, 0.194, 0.234);
-  const camera = new THREE.PerspectiveCamera(40, loft.width / loft.height, 0.05, 400);
+  scene.background = new THREE.Color(0x141d24);
+  const camera = new THREE.PerspectiveCamera(40,canvas.width/canvas.height,0.05,400);
   camera.coordinateSystem = THREE.WebGPUCoordinateSystem;
-  camera.position.set(2.2, 1.55, 4.4);
-  const focus = new THREE.Vector3(0, 0.55, 0);
-  camera.lookAt(focus);
+  camera.position.set(2.2,1.55,4.4);
   camera.updateProjectionMatrix();
 
-  const cube = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({
-    color: 0x298fff, roughness: 0.68,
+  const orbit = new OrbitControls(camera,canvas);
+  orbit.target.set(0,0.55,0);
+  orbit.minDistance = 0.32;
+  orbit.maxDistance = 32;
+  orbit.listenToKeyEvents(canvas);
+  orbit.update();
+  orbit.saveState();
+  canvas.addEventListener('pointerdown',()=>canvas.focus({preventScroll:true}));
+
+  const cube = new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial({
+    color:0x298fff,roughness:0.68,
   }));
   cube.rotation.y = 0.15;
-  scene.add(cube, new THREE.HemisphereLight(0xf5fbff, 0x5d708c, 1.35));
-  const sun = new THREE.DirectionalLight(0xfff3df, 2.15);
-  scene.add(sun, sun.target);
-
-  const shadowRadius = 2.5;
-  const shadowCamera = new THREE.OrthographicCamera(
-    -shadowRadius, shadowRadius, shadowRadius, -shadowRadius, 0, shadowRadius + 100,
-  );
-  shadowCamera.coordinateSystem = THREE.WebGPUCoordinateSystem;
-  shadowCamera.updateProjectionMatrix();
-  const shadowCenter = new THREE.Vector3(0, 0.65, 0);
-  const towardsSun = new THREE.Vector3();
-  const viewProj = new THREE.Matrix4();
-  const inverse = new THREE.Matrix4();
-  const shadowProj = new THREE.Matrix4();
-  const inverseShadow = new THREE.Matrix4();
-  const cubeCenter = new THREE.Vector3(0.12, 0.75, 0.08);
-  const sunRay = new THREE.Vector3();
-  const cubeDistance = { front: 0.70, crossing: 1, behind: 1.48 };
-  const samples = [];
+  scene.add(cube,new THREE.HemisphereLight(0xf5fbff,0x5d708c,1.35));
+  const sun = new THREE.DirectionalLight(0xfff3df,2.15);
+  sun.target.position.set(0,0.65,0);
+  Object.assign(sun.shadow.camera,{left:-2.5,right:2.5,top:2.5,bottom:-2.5,near:0,far:105});
+  const layer = loftLayer({view,plan},sun);
+  scene.add(sun,sun.target,layer);
+  const cubeCenter = new THREE.Vector3(0.12,0.75,0.08);
+  const cubeDistance = {front:0.70,crossing:1,behind:1.48};
   let request = 0;
-  let previous;
-  let showLoft = true;
+  const samples = [];
 
-  function draw(now, timed) {
+  function draw({three=true,loft=true}={}) {
     const start = performance.now();
     const scale = cubeDistance[position.value];
-    cube.position.copy(camera.position).lerp(cubeCenter, scale);
-    cube.scale.setScalar(0.86 * scale);
+    cube.visible = three;
+    layer.visible = loft;
+    // Hold apparent size fixed so depth is the only change between the three settings.
+    cube.position.copy(camera.position).lerp(cubeCenter,scale);
+    cube.scale.setScalar(0.86*scale);
     const azimuth = THREE.MathUtils.degToRad(Number(sunAngle.value));
-    sun.position.set(3 * Math.sin(azimuth), 4, 3 * Math.cos(azimuth));
-    towardsSun.subVectors(sun.position, sun.target.position).normalize();
-    renderer.render(scene, camera);
-    if (showLoft) {
-      const encoder = device.createCommandEncoder({ label: 'Loft Hermit' });
-      viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-      shadowCamera.position.copy(shadowCenter).addScaledVector(towardsSun, shadowRadius);
-      shadowCamera.lookAt(shadowCenter);
-      shadowCamera.updateMatrixWorld();
-      shadowProj.multiplyMatrices(shadowCamera.projectionMatrix, shadowCamera.matrixWorldInverse);
-      loft.encode(encoder, context.getCurrentTexture().createView(), textureUtils.getDepthBuffer(true, false).createView(), {
-        vp: viewProj.elements, inverse: inverse.copy(viewProj).invert().elements, eye: camera.position,
-      }, {
-        vp: shadowProj.elements, inverse: inverseShadow.copy(shadowProj).invert().elements,
-        eye: sunRay.copy(towardsSun).negate(), texel: 2 * shadowRadius / loft.shadowSize,
-      }, towardsSun, now / 1000);
-      device.queue.submit([encoder.finish()]);
-    }
-    if (!timed) return;
-    const cpu = performance.now() - start;
-    const interval = now - previous;
-    previous = now;
-    if (Number.isFinite(interval)) {
-      samples.push({ cpu, interval });
-      if (samples.length > 150) samples.shift();
-    }
-    const cadence = Number.isFinite(interval) ? ` · ${interval.toFixed(1)} ms frame interval` : '';
-    status.textContent = `${cpu.toFixed(2)} ms CPU submit${cadence}`;
+    sun.position.set(3*Math.sin(azimuth),4,3*Math.cos(azimuth)).add(sun.target.position);
+    renderer.render(scene,camera);
+    const cpu = performance.now()-start;
+    samples.push({cpu});
+    if (samples.length>150) samples.shift();
+    status.textContent = plan.passes.length+' Loft passes · '+cpu.toFixed(2)+' ms CPU submit';
   }
-
-  function animate(now) {
-    try {
-      draw(now, true);
-      if (alert.hidden) request = requestAnimationFrame(animate);
-    } catch (error) {
-      report(error);
-    }
+  // One update per display frame while dragging. A static study needs no idle frames.
+  function requestDraw() {
+    if (request || !alert.hidden) return;
+    request = requestAnimationFrame(()=>{
+      request = 0;
+      try { draw(); } catch (error) { report(error); }
+    });
   }
-  request = requestAnimationFrame(animate);
-
-  // Browser checks can freeze the scene and isolate each producer using the same frame path.
+  orbit.addEventListener('change',requestDraw);
+  position.onchange = sunAngle.oninput = requestDraw;
+  document.querySelector('#reset').onclick = ()=>{orbit.reset();requestDraw();};
+  canvas.addEventListener('keydown',e=>{if (e.code==='KeyR'&&!e.metaKey&&!e.ctrlKey) orbit.reset();});
+  draw();
   return {
-    device, renderer, samples, passCount: loft.passCount,
-    capture({ three = true, loft = true } = {}) {
+    device,renderer,view,plan,camera,orbit,layer,samples,passCount:plan.passes.length,
+    capture(options) {
       cancelAnimationFrame(request);
-      cube.visible = three;
-      showLoft = loft;
-      draw(performance.now(), false);
+      request = 0;
+      draw(options);
       return device.queue.onSubmittedWorkDone();
     },
   };

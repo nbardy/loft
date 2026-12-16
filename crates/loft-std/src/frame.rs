@@ -1,4 +1,4 @@
-//! Resolve immutable frame templates and apply the declared clock at each pass boundary.
+//! Resolve frame templates and apply the declared clock at each pass boundary.
 use crate::error::*;
 use loft_ir::*;
 use std::collections::BTreeMap;

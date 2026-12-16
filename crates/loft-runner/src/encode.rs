@@ -65,7 +65,7 @@ pub(super) struct ComputeCache {
     cache: Option<wgpu::PipelineCache>,
     clock: Option<fn() -> Duration>,
     rasters: Vec<(RasterRecipe, wgpu::RenderPipeline)>,
-    templates: Templates,
+    pub(super) templates: Templates,
     gpu_templates: BTreeSet<TableId>,
     order: Vec<Order>,
     passes: BTreeMap<PassId, Command>,

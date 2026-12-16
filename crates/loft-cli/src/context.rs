@@ -20,6 +20,7 @@ macro_rules! skill {
 const TOPICS: &[(&str, &str, &str)] = &[
     ("quickstart", "Write and render a first scene", include_str!("../../../docs/LOFT_QUICKSTART.md")),
     ("engines", "Choose a renderer by scene input and find a matching example", include_str!("../../../docs/ENGINE_SELECTION.md")),
+    ("web", "Embed a WebGPU viewer or share a camera and depth with Three.js", include_str!("../../../extras/loft-web/README.md")),
     ("studies", "Compare shader balls, angles, lighting and variations", include_str!("../../../docs/STUDIES.md")),
     ("consumer", "Scene, material, crowd and audio modules", include_str!("../../../docs/LOFT_CONSUMER_CONTEXT.md")),
     ("bandlimit", "Coverage, periodic filtering and antialiasing", include_str!("../../../docs/BANDLIMIT_AND_AA.md")),
@@ -178,7 +179,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), Failure> {
             if matches!(section, Section::Core) {
                 out.push_str("## Explore stdlib & docs (on demand)\n\n");
                 out.push_str("- Pull scoped stdlib signatures: `loft context --section bandlimit|pbr|engines|styles|passes|geometry|sculpt|cull|motion|all`\n");
-                out.push_str("- Pull deep markdown guides (works from any repo): `loft context --guide list|bandlimit|continuum|micro|bsdf|consumer|studies|engines`\n");
+                out.push_str("- Pull deep markdown guides (works from any repo): `loft context --guide list|bandlimit|continuum|micro|bsdf|consumer|studies|engines|web`\n");
                 out.push_str("- Fork any module locally: `loft fork engines/realtime my_engine.loft` (or browse `stdlib/`)\n");
                 out.push_str("- Deep guides on disk: `docs/BANDLIMIT_AND_AA.md`, `docs/CORE_RENDERS.md`, `docs/SOTA_BSDF_MODULES.md`, `docs/FAL_PATINA_IMPORT.md`, `docs/PHILOSOPHY.md`\n");
             }

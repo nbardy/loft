@@ -5,28 +5,45 @@
 <title>Loft × Three.js</title>
 <link rel="icon" href="data:,">
 <style>
-  :root { color-scheme: dark; font: 16px system-ui, sans-serif; background: #171a1e; }
-  body { max-width: 1280px; margin: 24px auto; padding: 0 20px; }
-  h1 { font-size: 1.4rem; margin: 0 0 12px; }
-  canvas { display: block; width: 100%; height: auto; background: #202830; }
-  section { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 12px; }
-  output { margin-left: auto; font-variant-numeric: tabular-nums; }
+  :root { color-scheme:dark; font:15px/1.4 system-ui,sans-serif; background:#0b0e12; color:#e8ecef; accent-color:#ffc788; }
+  body { max-width:1280px; margin:auto; min-height:100svh; display:flex; flex-direction:column; }
+  header,section { display:flex; flex-wrap:wrap; align-items:center; gap:12px 24px; padding:14px 2vw; }
+  h1 { margin:0; font-size:18px; letter-spacing:-.025em; font-weight:600; }
+  output { margin-left:auto; font:12px ui-monospace,monospace; }
+  p,output { color:#a5b4c1; }
+  main { display:grid; grid-template-columns:minmax(0,1fr); place-items:center; flex:1; background:#10161b; }
+  canvas { display:block; width:100%; max-width:max(480px,calc((100svh - 170px) * 1.6)); height:auto; cursor:grab; }
+  canvas:active { cursor:grabbing; }
+  canvas:focus-visible { outline:2px solid #99ccff; }
+  p { font-size:13px; margin:0; padding:0 2vw 14px; }
+  label { display:flex; align-items:center; gap:10px; }
+  button,select { cursor:pointer; font:inherit; padding:7px 14px; border-radius:6px; }
+  button { color:#161009; background:#ffc788; font-weight:500; border:0; margin-left:auto; }
+  button:hover { background:#ffdab2; }
+  select { background:#181e24; border:1px solid #394452; }
+  @media(max-width:650px){section {gap:12px} button {margin:0} main{flex:none} header{gap:6px} output{margin:0}}
   [role=alert] { color: #ffab96; }
 </style>
 <script type="importmap">
-  {"imports":{"three":"./node_modules/three/build/three.module.js","three/webgpu":"./node_modules/three/build/three.webgpu.js"}}
+  {"imports":{"three":"./node_modules/three/build/three.webgpu.js","three/webgpu":"./node_modules/three/build/three.webgpu.js","three/addons/":"./node_modules/three/examples/jsm/"}}
 </script>
-<h1>Loft × Three.js</h1>
-<canvas aria-label="Loft hermit crab and Three.js cube"></canvas>
+<header><h1>Loft × Three.js</h1><output id="time">Loading WebGPU…</output></header>
+<main>
+<canvas tabindex="0" aria-label="Loft hermit crab and Three.js cube" aria-describedby="navigation"
+  data-manifest="./generated/hermit.json" data-bundle="./generated/hermit.loftb"
+  data-wasm="./generated/loft_web_bg.wasm"></canvas>
+</main>
 <section aria-label="Scene controls">
   <label>Cube depth <select id="position">
     <option value="front">In front</option>
-    <option value="crossing" selected>Intersecting</option>
-    <option value="behind">Behind</option>
+    <option value="crossing">Intersecting</option>
+    <option value="behind" selected>Behind</option>
   </select></label>
   <label>Sun <input id="sun" type="range" min="-100" max="100" value="55" aria-label="Sun azimuth"></label>
-  <output id="time">Loading WebGPU…</output>
+  <button id="reset" title="R while the canvas is focused">Reset view</button>
 </section>
+<p id="navigation">Drag to orbit · Right drag or Shift + drag to pan · Scroll to zoom · Two fingers to pan and pinch</p>
 <p role="alert" hidden></p>
+<script src="./generated/loft_web.js"></script>
 <script type="module" src="./demo.js"></script>
 </html>

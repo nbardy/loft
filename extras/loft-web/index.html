@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loft · Scene inspector</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {color-scheme:dark;background:#0b0e12;color:#e8ecef;font:15px/1.4 system-ui,sans-serif}
+  * {box-sizing:border-box}
+  body {margin:auto;max-width:1800px;height:100svh;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+  header,footer {display:flex;align-items:center;gap:10px 24px;flex-wrap:wrap;padding:14px 3vw}
+  header {border-bottom:1px solid #2a323b}
+  h1 {margin:0;font-weight:600;font-size:18px;letter-spacing:-.025em}
+  output {font:12px ui-monospace,monospace;color:#a5b4c1}
+  button {margin-left:auto;cursor:pointer;padding:7px 14px;font:inherit;font-weight:500;background:#ffc788;color:#161009;border:0;border-radius:6px}
+  button:disabled {opacity:.6}
+  button:hover {background:#ffdab2}
+  main {position:relative;min-height:0}
+  canvas {display:block;width:100%;height:100%;object-fit:contain;cursor:grab}
+  canvas:active {cursor:grabbing}
+  canvas:focus-visible {outline:2px solid #ffc788;outline-offset:-2px}
+  p {position:absolute;inset:0;display:grid;place-content:center;margin:0;padding:24px;color:#ffc788;white-space:pre-wrap}
+  p:empty,.touch {display:none}
+  footer {border-top:1px solid #2a323b;color:#a5b4c1;font-size:13px}
+  b {font-weight:500;color:#e8ecef;margin-right:6px}
+  @media(pointer:coarse){.mouse{display:none}.touch{display:inline}}
+</style>
+<header><h1>Loft · Scene inspector</h1><output></output><button disabled title="R">Reset view</button></header>
+<main>
+  <canvas tabindex="0" aria-label="Interactive scene" aria-describedby="help"
+    data-manifest="view.json" data-bundle="view.loftb" data-wasm="loft_web_bg.wasm"></canvas>
+  <p role="status">Loading Loft…</p>
+</main>
+<footer id="help">
+  <span class="mouse"><b>Orbit</b>Drag</span>
+  <span class="mouse"><b>Pan</b>Right drag, Shift + drag or arrows</span>
+  <span class="mouse"><b>Zoom</b>Scroll or middle drag</span>
+  <span class="touch"><b>Orbit</b>One finger</span>
+  <span class="touch"><b>Pan</b>Two fingers</span>
+  <span class="touch"><b>Zoom</b>Pinch</span>
+</footer>
+<script src="loft_web.js"></script>
+<script type="module">
+  import {inspect} from './viewer.mjs'
+  const canvas=document.querySelector('canvas'),status=document.querySelector('[role=status]')
+  window.loftReady=inspect(canvas,canvas.dataset)
+  try{
+    const {plan,reset}=await window.loftReady
+    const button=document.querySelector('button')
+    button.disabled=false
+    button.onclick=reset
+    document.querySelector('output').textContent=plan.size.join(' × ')+' · '+plan.passes.length+' passes'
+    status.textContent=''
+  }catch(error){status.textContent=error.message}
+</script>
+</html>

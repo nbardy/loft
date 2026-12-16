@@ -119,6 +119,39 @@ fn device() -> (Runner, Arc<wgpu::Device>, Arc<wgpu::Queue>, wgpu::TextureView) 
 }
 
 #[test]
+fn frame_upload_respects_partial_host_writes_and_owns_the_clock() {
+    let (mut r, d, q, view) = device();
+    let mut b = bundle();
+    const CAMERA: TableId = TableId(8);
+    let shader = br#"
+        @group(0) @binding(0) var<uniform> camera: array<vec4u,16>;
+        @group(2) @binding(5) var<storage,read_write> rows:array<u32>;
+        @compute @workgroup_size(1) fn update() {
+            rows[0] = camera[8].x + camera[8].y;
+            rows[1] = camera[8].w;
+        }"#;
+    b.modules[0].hash = *blake3::hash(shader).as_bytes();
+    b.modules[0].bytes = shader.to_vec().into();
+    b.resources.frame = Some(FrameData { main: CAMERA, variants: vec![], time_offset: 140 });
+    b.tables.push(TableDecl {
+        id: CAMERA,
+        format: ElemFormat::U32,
+        lifetime: TableLifetime::Static,
+        stride_bytes: 256,
+        capacity: 1,
+        initial: vec![0; 256].into(),
+    });
+    let id = r.load_bundle(&b).unwrap();
+    r.write_table_bytes(id, CAMERA, 128, &9u32.to_le_bytes()).unwrap();
+    r.write_table_bytes(id, CAMERA, 132, &4u32.to_le_bytes()).unwrap();
+    r.write_table_bytes(id, CAMERA, 140, &99u32.to_le_bytes()).unwrap();
+    assert_eq!(step(&mut r, &d, &q, id, &view), [13, 0]);
+    assert_eq!(r.write_table_bytes(id, CAMERA, 129, &[0; 4]), Err(RunnerError::AbiMismatch));
+    r.write_table_bytes(id, CAMERA, 128, &2u32.to_le_bytes()).unwrap();
+    assert_eq!(step(&mut r, &d, &q, id, &view), [6, 0]);
+}
+
+#[test]
 fn arena_rebind_and_layout_keyed_swaps() {
     let (mut r, d, q, view) = device();
     let mut b = bundle();

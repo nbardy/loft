@@ -1,4 +1,4 @@
-//! Present a compiled Loft bundle on a canvas of the same dimensions.
+//! Run a Loft bundle on a canvas or a texture shared with a browser host.
 #![cfg(target_arch = "wasm32")]
 
 use loft_ir::{DepthConvention, GpuFeatures, HostCaps, InstanceId, TableId};
@@ -14,7 +14,7 @@ pub struct LoftView {
     id: InstanceId,
     device: Arc<wgpu::Device>,
     queue: Arc<wgpu::Queue>,
-    surface: wgpu::Surface<'static>,
+    surface: Option<wgpu::Surface<'static>>,
     color: wgpu::TextureView,
     last_wave: u16,
     first_draw: Option<u16>,
@@ -29,20 +29,49 @@ fn error(e: RunnerError) -> JsError {
 impl LoftView {
     #[wasm_bindgen]
     pub async fn open(canvas: HtmlCanvasElement, bytes: Vec<u8>) -> Result<LoftView, JsError> {
+        Self::create(canvas.width(), canvas.height(), Some(canvas), bytes).await
+    }
+
+    /// Render to a sampleable sRGB texture, without acquiring a canvas or presenting.
+    #[wasm_bindgen]
+    pub async fn offscreen(width: u32, height: u32, bytes: Vec<u8>) -> Result<LoftView, JsError> {
+        Self::create(width, height, None, bytes).await
+    }
+
+    /// Borrow the underlying GPUDevice for another WebGPU producer.
+    #[wasm_bindgen(getter)]
+    pub fn device(&self) -> Result<JsValue, JsError> {
+        self.check()?;
+        self.device.as_webgpu().cloned().map(Into::into)
+            .ok_or_else(|| JsError::new("This device has no browser WebGPU handle"))
+    }
+
+    /// Borrow the result texture or a named texture table. Its owner is the view.
+    pub fn texture(&self, table: Option<u32>) -> Result<JsValue, JsError> {
+        self.check()?;
+        let handle = match table {
+            None => self.color.texture().as_webgpu().cloned(),
+            Some(id) => self.runner.export_texture(self.id, TableId(id))
+                .and_then(|texture| texture.as_webgpu().cloned()),
+        };
+        handle.map(Into::into).ok_or_else(|| JsError::new("Expected a Loft texture table"))
+    }
+
+    async fn create(width: u32, height: u32, canvas: Option<HtmlCanvasElement>, bytes: Vec<u8>) -> Result<LoftView, JsError> {
         let bundle = bundle::decode(&bytes).map_err(RunnerError::Bundle).map_err(error)?;
         let last_wave = loft_std::bundle::passes(&bundle.passes).map(|p| p.wave).max()
             .ok_or_else(|| JsError::new("Empty Loft schedule"))?;
         let first_draw = loft_std::bundle::passes(&bundle.passes)
             .filter(|p| matches!(p.run, loft_ir::PassRun::RenderBundle { .. })).map(|p| p.wave).min();
-        let (width, height) = (canvas.width(), canvas.height());
-        if width == 0 || height == 0 { return Err(JsError::new("Empty canvas")); }
+        if width == 0 || height == 0 { return Err(JsError::new("Empty Loft target")); }
         let gpu = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-        let surface = gpu.create_surface(wgpu::SurfaceTarget::Canvas(canvas))?;
+        let surface = canvas.map(|c| gpu.create_surface(wgpu::SurfaceTarget::Canvas(c))).transpose()?;
         let adapter = gpu.request_adapter(&wgpu::RequestAdapterOptions {
-            compatible_surface: Some(&surface), ..Default::default()
+            compatible_surface: surface.as_ref(), ..Default::default()
         }).await?;
-        let mut config = surface.get_default_config(&adapter, width, height)
-            .ok_or_else(|| JsError::new("No WebGPU canvas configuration"))?;
+        if width.max(height) > adapter.limits().max_texture_dimension_2d {
+            return Err(JsError::new("Loft target exceeds WebGPU texture limits"));
+        }
         let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor {
             required_limits: adapter.limits(), ..Default::default()
         }).await?;
@@ -57,14 +86,19 @@ impl LoftView {
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         // The runner uses the base texture format for its render pipelines. A canvas
         // requires unorm, so encode sRGB on the native target and copy its bytes.
-        config.usage |= TextureUsages::COPY_DST;
-        surface.configure(&device, &config);
+        let format = if let Some(surface) = &surface {
+            let mut config = surface.get_default_config(&adapter, width, height)
+                .ok_or_else(|| JsError::new("No WebGPU canvas configuration"))?;
+            config.usage |= TextureUsages::COPY_DST;
+            surface.configure(&device, &config);
+            config.format.add_srgb_suffix()
+        } else { wgpu::TextureFormat::Rgba8UnormSrgb };
         let color = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Loft output"),
             size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
             mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
-            format: config.format.add_srgb_suffix(),
-            usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
+            format,
+            usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC | TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         }).create_view(&Default::default());
         let caps = HostCaps { depth_convention: DepthConvention::StandardZeroToOne,
@@ -142,8 +176,8 @@ impl LoftView {
         let mut enc = self.device.create_command_encoder(&Default::default());
         let options = FrameOptions { omit_waves: &omitted, ..Default::default() };
         let record = self.runner.encode_frame(self.id, &mut enc, &self.color, time, options).map_err(error)?;
-        let frame = if end == self.last_wave {
-            let frame = match self.surface.get_current_texture() {
+        let frame = if let Some(surface) = &self.surface && end == self.last_wave {
+            let frame = match surface.get_current_texture() {
                 Frame::Success(frame) | Frame::Suboptimal(frame) => frame,
                 e @ (Frame::Timeout | Frame::Occluded | Frame::Outdated | Frame::Lost | Frame::Validation) =>
                     return Err(JsError::new(&format!("WebGPU canvas: {e:?}"))),

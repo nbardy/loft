@@ -23,6 +23,8 @@ Specialized schedules include [`Reference`](../stdlib/engines/reference.loft) fo
 
 ## Run the same mesh on desktop and in a browser
 
+Run `loft docs web` for canvas setup, orbit and pan controls, and [Three.js integration](../web/threejs_demo/README.md). A `.loft` schedule can use generated or hand-written WGSL. Both travel in the compiled bundle. Node scripts can prepare assets or package the HTML. The browser executes the GPU work through Loft's WebAssembly host.
+
 Download [Serenity in Loft](../design_docs/screen_studies/serenity-loft.html) and open it in Chrome with WebGPU. **Orbit**, **Rivets**, **Cockpit**, **Rex** and **Hangar** select cameras in one [compiled schedule](../scenes/orbital_burn/fitted.loft). Switch from **Beauty** to **Normals** or **Roughness**. Drag the sun and adjust the engine. Try the firefly controls at **Ignition**. **Watch film** plays the recorded flight with sound. [Build the example](../scenes/orbital_burn/README.md#run-the-fitted-loft-scene) for native stills and the live viewer.
 
 1. Keep geometry and light transfer in named tables. A host can upload packed whole rows with `loft render SCENE --table NAME=FILE.bin --out frame.png`. Repeat the flag per table. Use `--preroll PASS=COUNT` for state that advances on dispatch. This repeats all waves through PASS at the requested time before a complete frame. It does not advance the frame time.

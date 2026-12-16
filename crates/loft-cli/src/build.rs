@@ -35,12 +35,26 @@ pub(crate) fn run(args: &[String], set: &[(String, f64)]) -> Result<(), Failure>
                 .collect();
             use sha2::Digest;
             let sha = format!("{:x}", sha2::Sha256::digest(&bytes));
-            loft_cli::write_json(
-                &path,
-                &serde_json::json!({
-                    "size":size, "sha256":sha, "tables":tables, "passes":passes
-                }),
-            )?;
+            let mut description = serde_json::json!({
+                "size":size, "sha256":sha, "tables":tables, "passes":passes
+            });
+            // Authored schedules also reserve the stock planes, even when
+            // they use a different lens and depth target. Only advertise a
+            // standard camera if a draw actually fills both planes.
+            if let (Some(frame), Some([visibility, depth])) = (&plan.bundle.resources.frame, plan.planes)
+                && plan.bundle.passes.iter().any(|p| matches!(
+                    &p.run,
+                    loft_ir::PassRun::RenderBundle { color_targets, depth: Some(z), .. }
+                        if z.write && z.table == depth && color_targets.iter().any(|c| c.table == visibility)
+                ))
+            {
+                let variants: std::collections::BTreeSet<_> = frame.variants.iter().map(|(_, id)| id.0).collect();
+                description["frame"] = serde_json::json!({
+                    "main":frame.main.0, "variants":variants, "target":program.camera.at, "depth":depth.0,
+                    "visibility":visibility.0, "shadowSize":plan.shadow.map(|(_,_,side)| side)
+                });
+            }
+            loft_cli::write_json(&path, &description)?;
         }
     }
     println!("built {} modules", program.modules.len());

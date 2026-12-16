@@ -134,7 +134,19 @@ impl Runner {
     /// The next queue submission sees the update. Use [Self::set_table_active] to set the row count.
     pub fn write_table_bytes(&mut self, id: InstanceId, table: TableId, offset: u64, bytes: &[u8]) -> Result<()> {
         let queue = Arc::clone(&self.queue);
-        self.instance(id)?.table_mut(table)?.write(&queue, offset, bytes)
+        let inst = self.instance(id)?;
+        inst.table_mut(table)?.write(&queue, offset, bytes)?;
+        // A CPU frame is uploaded again at each pass boundary. Keep its
+        // template in sync or that upload undoes the host's camera write.
+        if let loft_std::frame::Templates::Tables { bytes: frames, .. } = &mut inst.compute.templates
+            && let Some(frame) = frames.get_mut(&table)
+            && offset < frame.len() as u64
+        {
+            let tail = &mut frame[offset as usize..];
+            let n = bytes.len().min(tail.len());
+            tail[..n].copy_from_slice(&bytes[..n]);
+        }
+        Ok(())
     }
 
     /// Set the row count used by dispatches that read this table's active count.

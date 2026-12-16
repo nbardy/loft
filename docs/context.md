@@ -6,6 +6,7 @@ Loft is a sound GPU meta-engine: one compiler + one generic `wgpu` runner; all r
 
 - Loft kinds with shapes and materials → `use stdlib::engines::realtime::{Realtime}`.
 - Imported meshes → `loft play model.glb` or `RasterPbr` for your own draw rows.
+- HTML, orbit controls or Three.js → `loft docs web`. Loft compiles typed math and schedules GPU passes. WGSL is native shader input. A browser can load the built bundle without Node.
 - Interactive browser mesh → see `scenes/orbital_burn/fitted.loft`, `forward_film` and the WebGPU host in `extras/loft-web`. Add `lighting::radiance_volume` for local reflections and bounce from moving parts. Run `loft context --section pbr` for its signature. Build one bundle with `loft build SCENE -o view.loftb --size 1280x800 --manifest view.json`.
 - Distance field with a pigment shader → `field_study` for studio light or `field_cinema` for a custom lens and world. Finish with `film_present`.
 - Custom geometry and motion buffers → `realtime_aaa`. World ray hits and light callbacks → `cinema_pathtrace`.
