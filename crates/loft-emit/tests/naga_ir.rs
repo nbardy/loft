@@ -413,13 +413,17 @@ bake_tex Bad 8x8 r16float on load mips(false) (uv: v2) { uses_frame(uv.x) }
     let out = lower_bake_module(&p, &types, p.bakes["Paint"]).unwrap();
     let wgsl = naga_ir::to_wgsl(&out.module, &validate(&out)).unwrap();
     assert!(wgsl.contains("round(") && !wgsl.contains("uses_frame"));
-    for name in ["quantize", "channels"] {
-        let symbol = loft_check::references::fn_symbol(name);
+    // The parser lifts a WGSL expression into a hidden function located
+    // at the 'wgsl' token. Its enclosing declaration is a typed caller.
+    let raw = p.fns.values().find(|f| f.raw.is_some() && f.name.span.lo == source.find("wgsl").unwrap() as u32).unwrap();
+    for function in [*raw, p.fns["quantize"], p.fns["channels"]] {
+        let symbol = loft_check::references::fn_symbol(&function.name.name);
         let (id, _) = out.module.functions.iter().find(|(_, f)| f.name.as_ref() == Some(&symbol)).unwrap();
-        assert_eq!(out.spans.origin(out.module.functions.get_span(id)), Some(p.fns[name].name.span));
+        assert_eq!(out.spans.origin(out.module.functions.get_span(id)), Some(function.name.span));
     }
     let bad = lower_bake_module(&p, &types, p.bakes["Bad"]).unwrap_err();
-    assert_eq!(bad.span, p.fns["uses_frame"].name.span);
+    let lo = source.rfind("wgsl").unwrap() as u32;
+    assert_eq!(bad.span, Span { file: 0, lo, hi: lo + 4 });
     assert!(bad.msg.contains("frame"));
 }
 
