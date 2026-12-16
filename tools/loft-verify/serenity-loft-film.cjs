@@ -151,7 +151,12 @@ async function connect(browser,html) {
       return hashes
     } finally {
       frame=null
-      if(!encoder.stdin.writableEnded)encoder.kill()
+      if(!encoder.stdin.writableEnded) {
+        // If the tab dies mid-segment, FFmpeg can stay blocked reading a
+        // partial frame even after SIGTERM. Close the pipe before signalling.
+        encoder.stdin.destroy()
+        encoder.kill()
+      }
     }
   }
   return {capture,close}
