@@ -1,6 +1,10 @@
 # Two subjects, one field renderer
 
-[Wash’s dinosaurs](serenity-orbit.html?view=Wash) · [Inspect the flight deck](serenity-orbit.html?view=Pilot) · [Compare the cockpit and hull](index.html#flightdeck) · [Play Serenity Ultra](serenity-ultra.html) · [Open Swarm lab](serenity-ultra.html#swarm) · [Original Orbital Burn](orbital.html) · [Flight study and bake instructions](../../scenes/orbital_burn/README.md)
+**[Serenity in Loft](serenity-loft.html)** includes the 48 fps film and 66 live views of the same ship in one offline file. Open it in Chrome with WebGPU. Start at [Wash’s dinosaurs](serenity-loft.html?view=Wash&time=10.25), [the pilot’s seat](serenity-loft.html?view=Pilot&time=10.25) or [the orbital pass](serenity-loft.html?view=Flight&time=10.25). Choose **All views** to move between them.
+
+[Full-resolution stills](serenity-closeups/index.html) · [How the lighting works](../../scenes/orbital_burn/fitted-lighting.md) · [Flight study and bake instructions](../../scenes/orbital_burn/README.md)
+
+Earlier studies · [Cockpit and hull](index.html#flightdeck) · [WebGL dashboard](serenity-orbit.html?view=Wash) · [Serenity Ultra](serenity-ultra.html) · [Swarm lab](serenity-ultra.html#swarm) · [Original Orbital Burn](orbital.html)
 
 **See the [new cinema studies](CINEMA.md) for both ships and the revised portrait.** [Open the comparison gallery locally](index.html). The images and notes below record the first study at `00e57e28`. The scene paths now lead to the revised models. Running the original graphs on this revision uses the new defaults and lighting.
 

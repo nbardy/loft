@@ -6,7 +6,7 @@ Download [Serenity in Loft](../../design_docs/screen_studies/serenity-loft.html)
 
 **All views** opens 66 cameras. Start with **Neck** and **Rake** to see the light move across the same panels. Go from **Head** to **Blinds**, **Shoulder** to **Ridge**, **Fin** to **Tip**, then **Cowl** to **Scoop**. Each pair shows the same hardware at two distances. Compare **Hinge** and **Ridge** with **Rivets** for the metal and **Bank** with **Glass** for the hot return. **Vane**, **Elbow** and **Returns** show the fin vents, fittings and cooling lines in motion when you scrub. The [full-resolution gallery](../../design_docs/screen_studies/serenity-closeups/index.html) works without WebGPU. Press **Z** for actual pixels or use [Before / After](../../design_docs/screen_studies/serenity-closeups/index.html#compare-Neck) to compare ten views at 10.25 s. The same slider compares [normals with roughness](../../design_docs/screen_studies/serenity-closeups/index.html#surface-Hinge) or [lighting with and without local reflections and bounce](../../design_docs/screen_studies/serenity-closeups/index.html#light-Cover) at sixteen cameras.
 
-**Full lighting** lets you remove one or both local contributions. Choose **Local reflections** or **Local bounce** from the **Beauty** menu to inspect incoming light before the receiver's color is applied. Keep exposure and lens fixed while toggling.
+**Full lighting** combines two baked diffuse bounces with live shadows, area lights and nearby reflections. Choose **Local reflections** or **Local bounce** from the **Beauty** menu to inspect incoming light before the receiver's color is applied. Keep exposure and lens fixed while toggling. The [lighting notes](fitted-lighting.md#where-the-approximations-show) explain which reflections the renderer can resolve.
 
 **Orbit** at 10.25 s, **Rivets**, **Cockpit**, **Wash**, **Rex** and **Hangar** share a single [Loft schedule](fitted.loft). Drag to orbit. Right-drag or hold Shift, Ctrl or Command while dragging to pan. Scroll or drag the middle button to dolly. On a touchscreen, drag one finger to orbit, move two to pan and pinch to zoom. Double-click a surface to make it the new pivot. With the canvas focused, the arrow keys pan and **R** restores the shot. Outside the canvas, left and right step the timeline when the page body has focus. **H** hides the controls.
 
@@ -40,6 +40,8 @@ For a full movie repeat the export command until all 864 frames are saved. An op
 
 ### Which code draws a frame?
 
+The downloadable HTML includes the compiled Loft scene, WebGPU runner, mesh, materials, baked light, camera picker and recorded film. It works offline. All cameras look at the same model. **Watch film** decodes a fixed camera move at 48 fps. **Inspect frame in 3D** and **All views** render live, so edits there leave the recorded film unchanged. The older WebGL labs are separate historical studies.
+
 Start with [fitted.loft](fitted.loft). Each `dispatch` or `draw` names a WGSL entry point, its input tables and its outputs. For example, [swarm_tick](swarm.loft) runs four kernels in [swarm.wgsl](swarm.wgsl). The compiler puts that schedule and the shaders in the same bundle for native and browser playback. Changing the neighbor rule means rebuilding the bundle. It requires no Rust change.
 
 | To change | Edit | Runs when |
@@ -57,7 +59,7 @@ To compare both 48 fps releases without rendering, run `uv run --script tools/lo
 
 The comparison includes changes to the model, light and encoding. See [what the codec alone changed](fitted-lighting.md#how-much-survives-the-movie) for two encodes of the same raw frames.
 
-On Apple Metal, the native 2400 × 1040 PNG and Chrome 159 WebGPU capture differed by **0.000059** of one RGB8 code value on average. Three backward and forward seeks in Chrome reproduced identical uncompressed pixels. This checks agreement before video compression for one frame on one machine. See [the matched crops](fitted-lighting.md#matched-crops) for how the neck, fin and riveted cheek changed since `19aa7b72`.
+On Apple Metal, the native 2400 × 1040 PNG and Chrome 159 WebGPU capture differed by **0.000058** of one RGB8 code value on average. Three backward and forward seeks in Chrome reproduced identical uncompressed pixels. This checks agreement before video compression for one frame on one machine. See [the matched crops](fitted-lighting.md#matched-crops) for how the neck, fin and riveted cheek changed since `19aa7b72`.
 
 Use `uv run --script tools/loft-verify/serenity-compare.py --reference PATH` with an earlier top-down RGBA or lossless PNG to regenerate `compare.html`, crop sheets and measurements. [Flight](../../design_docs/screen_studies/cinema/serenity-loft-flight.webp) · [Close-ups](../../design_docs/screen_studies/cinema/serenity-loft-views.webp) · [Channels](../../design_docs/screen_studies/cinema/serenity-loft-controls.webp)
 
@@ -107,6 +109,8 @@ Use the local machine's job wrapper for the offline bake and GPU checks. The sta
 [Approach](../../design_docs/screen_studies/serenity-orbit.html?view=Approach) and [Overhead](../../design_docs/screen_studies/serenity-orbit.html?view=Overhead) show the ship above the night side. Choose **Radiator** and **Hatch** for the dorsal covers, **Cells** and **Shuttle** for the flank, **Intake** and **Cowl** for the pods, or **Registry** for the illuminated nameplate. Click a stud to focus on it, drag to turn the camera and press **H** to hide the controls. [Compare the earlier build](../../design_docs/screen_studies/index.html#exterior) or [reuse the materials](lighting.md#exterior-close-ups).
 
 ## Inside the flight deck
+
+For the ship used in the 48 fps film, start at [Wash in Loft](../../design_docs/screen_studies/serenity-loft.html?view=Wash&time=10.25) and choose **All views**. The controls below belong to the earlier WebGL study.
 
 Open [**Wash**](../../design_docs/screen_studies/serenity-orbit.html?view=Wash) to look across the model dinosaurs on the pilot’s dash. Choose [**Rex**](../../design_docs/screen_studies/serenity-orbit.html?view=Rex) to follow the two rows of teeth up to the painted eye. Switch between **Normals** and **Roughness**. The raised vinyl scales catch a broad highlight while the enamel pupil stays glossy. Click the eye and turn with the arrow keys. Move **Aperture** to zero to see the seats and pressure door behind it. [**Deck**](../../design_docs/screen_studies/serenity-orbit.html?view=Deck) looks forward from the aisle. [**Console**](../../design_docs/screen_studies/serenity-orbit.html?view=Console) takes you to the wraparound switch bank. Use the camera menu on smaller screens, or press **H** to hide the controls.
 

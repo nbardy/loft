@@ -79,13 +79,21 @@ async function main() {
   const browser = await chromium.launch({channel:'chrome',headless:true,args:['--enable-gpu']})
   try {
     report.chrome = browser.version()
-    const page = await browser.newPage({viewport:{width:1600,height:1120}})
+    const page = await browser.newPage({viewport:{width:1600,height:1120},offline:true})
+    const url = pathToFileURL(file('show.html'))
+    // Offline mode alone still lets a loose .wasm, mesh or movie load from
+    // the build directory. Only the document may come from disk.
+    page.on('request',request=>{
+      const asset=new URL(request.url())
+      if(asset.protocol==='blob:'||asset.protocol==='data:')return
+      if(asset.protocol==='file:'&&asset.pathname===url.pathname)return
+      report.errors.push('External resource in standalone viewer '+asset.href)
+    })
     page.setDefaultTimeout(60000)
     page.on('pageerror',e=>report.errors.push(e.message))
     page.on('console',msg=>{if(msg.type()==='error') report.errors.push(msg.text())})
     // Change the lens, finish and lighting before the handoff, then select a
     // different swarm preset so a stale simulation cannot pass this test.
-    const url = pathToFileURL(file('show.html'))
     url.search = 'view=Rex&time=1.66&finish=1&channel=2&local=3'
     await page.goto(url.href,{timeout:120000})
     console.log('Opened offline page in Chrome',report.chrome)
@@ -230,14 +238,14 @@ async function main() {
     })
     assert.deepEqual(names.sort(),Object.keys(require('../../scenes/orbital_burn/fitted-lens.js')().views).sort())
     const qa=JSON.parse(readFileSync(file('browser-check.json')))
-    for(const view of ['Ring','Hinge','Vane','Flight']){
+    for(const view of ['Ring','Hinge','Vane','Wash','Rex','Flight']){
       if(view!=='Ring')await page.click('#browse')
       await page.click('#views [data-camera="'+view+'"]')
       await page.waitForFunction(name=>window.liveFrames.at(-1)?.options.view===name,view)
       const inspected=await page.evaluate(()=>window.liveFrames.at(-1))
       assert.equal(inspected.options.time,time)
       assert.equal(inspected.rgba===report.source,view==='Flight')
-      if(view==='Hinge'||view==='Vane'){
+      if(view!=='Ring'&&view!=='Flight'){
         assert.equal(inspected.rgba,qa.captures.find(c=>c.label===view).rgba,
           view+' changed between the full-resolution study and the offline camera picker')
       }

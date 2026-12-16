@@ -8,6 +8,25 @@ Each exposure draws the sky, opaque hull, intake, resident coals, glazing, then 
 
 [Forward film](../../stdlib/engines/forward_film.loft) averages the eight coverage samples in linear HDR before focus, glare and the display curve. The [jump](jump.wgsl) adds the pressure front, exhaust and streaks in display space.
 
+## Checking which finish reaches the screen
+
+Match **Neck** and **Rake** at 10.25 s. Follow the same bend through **Normals**, **Roughness** and **Beauty**. The changing highlight should reveal the steel grain, while the wear stays fixed. Check **Rex** for a small smooth catchlight against the textured brow. Both features travel through the same material dispatcher.
+
+The [figures](miniatures.js) use 158 for the body, 159 for the limbs and 166 for smooth painted details. Code 160 belongs to blued steel. Sharing it used to replace the steel's base color, normal, tangent and roughness with the smooth finish while retaining the steel's metalness on the eyes. The [stock check](../../tools/loft-verify/serenity-stock.cjs) verifies that the figures have exclusive use of their three codes across the assembled airframe and gear.
+
+Compared with `09c17a10`, only 6,912 vertex material IDs changed. All 53,590 steel vertices kept their original IDs. Rebuilding every table reproduced the same geometry, light transfer, stock, lamps and chamber. At 10.25 s, the following shares of uncompressed pixels changed by at least four RGB8 levels in one or more channels. These are whole-frame differences at 2400 × 1040 on Apple Metal, so a distant fitting can affect a small fraction of the image even when its entire finish changes.
+
+| Camera | Beauty | Normals | Roughness |
+| --- | ---: | ---: | ---: |
+| Cover | 27.68% | 7.08% | 20.37% |
+| Neck | 10.69% | 4.36% | 10.30% |
+| Fin | 7.52% | 2.92% | 4.75% |
+| Rivets | 2.90% | 0.89% | 2.21% |
+| Rex | 2.00% | 1.21% | 1.73% |
+| Flight | 2.18% | 0.70% | 2.13% |
+
+In the 48 fps flight, 462 of 864 source frames changed. The first was frame 234 at 4.875 s. The last was frame 695 at 14.48 s. The other frames, the swarm replay and the stereo score matched the previous export byte for byte. At frame 492 the live **Flight** view matched the full frame sent to the encoder. The [movie comparison](#how-much-survives-the-movie) measures what happens after that step.
+
 ## Nearby surfaces
 
 Start at **Cover** in the [live player](../../design_docs/screen_studies/serenity-loft.html?view=Cover). Keep **Beauty** selected and switch **Full lighting** to **Skip local reflections**. Look at the metal around a screw and the underside of the hinge. Try **Skip local bounce** on the painted leaf. The two diagnostic channels show incoming radiance before the receiving material, compressed with `sqrt(L / (0.18 + L))`. A red reflection on blue paint can be faint in the finished image.
@@ -65,6 +84,8 @@ The resulting alpha is `1 - (1 - Fresnel) * transmission`. [The draw entry](fitt
 
 ## Where the approximations show
 
+The film and live viewer both use [forward film](../../stdlib/engines/forward_film.loft). A second mirror seen inside a reflection, a tiny occluder between two grille slats and light refracted through both walls of curved glass all need information the local field lacks. Increasing MSAA cannot recover these light paths. The [cinema path tracer](../../stdlib/engines/cinema_pathtrace.loft) expects scene intersection, material and light functions. Using it for this ship would require intersecting the posed triangles and evaluating the same finishes and moving emitters at secondary hits. The viewer has no switch for that.
+
 The opaque nozzle face closes the mesh. [The intake](bore.wgsl) and its sparks share a projected opening of radius 0.080. Inside it, the chamber bypasses nozzle depth. Scrub **Flight** through 4.03 and 4.70 seconds to see the coals through the lip. The exterior sprite style finishes blending at 6.7 seconds. The opening fades from 5.55 to 7.15 seconds, retaining full chamber sprite footprints until it closes.
 
 In **Hangar**, [the deck](hangar.wgsl) receives the mesh shadow. Soft ellipsoid silhouettes approximate hull reflections, so the floor omits fine hardware. Use **Light & lens → Retract** to inspect foot contact.
@@ -110,39 +131,46 @@ Up close, the walls of the cut change the normal, metal exposure and color. At a
 
 | View | Crop | 19aa7b72 | Revised |
 | --- | --- | ---: | ---: |
-| Flight, neck | 1470, 280, 358, 144 | 7.67 | 10.02 |
-| Flight, engine pod | 1340, 685, 234, 126 | 8.02 | 8.47 |
-| Neck | 390, 349, 1310, 332 | 4.50 | 5.66 |
-| Cover | 405, 300, 1100, 460 | 3.53 | 7.49 |
-| Head | 555, 210, 1120, 446 | 6.13 | 7.82 |
-| Shoulder | 536, 216, 1062, 310 | 10.52 | 8.95 |
-| Fin | 415, 285, 1034, 333 | 5.29 | 4.58 |
-| Cowl | 640, 240, 810, 474 | 2.65 | 2.60 |
+| Flight, neck | 1470, 280, 358, 144 | 7.67 | 10.22 |
+| Flight, engine pod | 1340, 685, 234, 126 | 8.02 | 8.68 |
+| Neck | 390, 349, 1310, 332 | 4.50 | 5.83 |
+| Cover | 405, 300, 1100, 460 | 3.53 | 7.69 |
+| Head | 555, 210, 1120, 446 | 6.13 | 7.88 |
+| Shoulder | 536, 216, 1062, 310 | 10.52 | 9.02 |
+| Fin | 415, 285, 1034, 333 | 5.29 | 4.60 |
+| Cowl | 640, 240, 810, 474 | 2.65 | 2.57 |
 | Ring | 655, 333, 678, 486 | 6.89 | 7.40 |
 | Rivets | 610, 100, 730, 650 | 6.06 | 6.01 |
-| Glass | 770, 277, 545, 386 | 8.15 | 8.98 |
+| Glass | 770, 277, 545, 386 | 8.15 | 9.03 |
 
-The neck gained contrast at both distances. The shoulder and fin have lower contrast in these particular crops. The fraction above luma 230 fell from 2.16% to 1.16% on the shoulder and from 1.38% to 0.48% on the fin. Judge the shape of the highlight across the rolled seam and the individual fins in the vent. Added noise can raise these scores without improving a surface. **Rivets** retains its narrow bright reflection. In **Glass**, 5.14% of the crop exceeds 230 in both captures.
+The neck gained contrast at both distances. The shoulder and fin have lower contrast in these particular crops. The fraction above luma 230 fell from 2.16% to 1.18% on the shoulder and from 1.38% to 0.53% on the fin. Judge the shape of the highlight across the rolled seam and the individual fins in the vent. Added noise can raise these scores without improving a surface. **Rivets** retains its narrow bright reflection. In **Glass**, the percentage of the crop above 230 went from 5.14% to 5.15%.
 
 ### Isolating the local lighting
 
 [Toggle the return on the same cover](../../design_docs/screen_studies/serenity-closeups/index.html#light-Cover). To separate the two terms, open **Live in Loft** and use **Skip local reflections** and **Skip local bounce** in turn. At full lighting the two baked diffuse bounces, direct emitters and sky all contribute alongside the local field. The toggles remove only the selected field contribution and restore distant illumination in those directions. They leave the light fixtures, exposure and geometry unchanged.
 
-[Browser verification](../../tools/loft-verify/serenity-loft-check.cjs) measures the mean absolute RGB8 channel change over the whole frame. The percentages count pixels where at least one channel changed by four or more code values. Each comparison starts with both effects enabled.
+[Browser verification](../../tools/loft-verify/serenity-loft-check.cjs) measures the mean absolute RGB8 channel change over the whole frame. The percentages count pixels where at least one channel changed by four or more code values. Each comparison starts with both effects enabled. The first five rows come from that check. The remaining rows use the same measurements in the packaged offline player at 10.25 s, with **Weathered**, **Beauty** and **Film · 2400** selected.
 
 | View | Skip reflection | Pixels | Skip diffuse | Pixels |
 | --- | ---: | ---: | ---: | ---: |
-| Cover | 3.740 | 24.29% | 0.294 | 0.58% |
-| Head | 2.322 | 20.48% | 0.166 | 0.66% |
-| Ridge | 2.808 | 21.34% | 0.129 | <0.01% |
-| Scoop | 2.674 | 19.08% | 0.078 | 0.04% |
-| Fin | 3.917 | 26.86% | 0.155 | 0.58% |
+| Cover | 3.665 | 23.91% | 0.288 | 0.57% |
+| Head | 2.241 | 20.12% | 0.161 | 0.66% |
+| Ridge | 2.781 | 21.27% | 0.129 | <0.01% |
+| Scoop | 2.622 | 18.95% | 0.076 | 0.04% |
+| Fin | 3.862 | 26.73% | 0.154 | 0.57% |
+| Rivets | 3.432 | 27.36% | 0.165 | 0.02% |
+| Neck | 2.620 | 19.95% | 0.216 | 0.90% |
+| Flight | 1.325 | 9.74% | 0.065 | 0.30% |
+| Glass | 1.463 | 11.47% | 0.087 | 0.64% |
+| Deck | 0.993 | 7.57% | 0.173 | 0.38% |
+| Wash | 1.309 | 12.68% | 0.246 | 1.30% |
+| Rex | 0.958 | 6.77% | 0.324 | 1.72% |
 
-On these five metal views the largest change came from reflecting nearby objects. A test on painted interiors would exercise a different mix. These are image differences on one machine, with no claim about speed or perceptual thresholds.
+Nearby reflections had the larger effect in every view. The extra diffuse light was easier to see on the painted figures than on the rivets. Both sides of each comparison kept the baked light, so these figures cannot tell us the value of removing a baked bounce. When the hull looks flat, first check that the material keeps its grain and roughness, then turn the camera to see what the surface can reflect.
 
 ### How much survives the movie?
 
-The [bank crops](../../design_docs/screen_studies/cinema/serenity-loft-codec.webp) show two encodes of the **revised** model followed by the live image. Compare the edges of the vent, the narrow spacing between the pod ribs and the lip on the fin. The source RGBA hashes matched for all 864 frames across both exports. The score and Loft bundle also matched. The sheet uses FFmpeg to decode and WebP for display. The measurements below use Chrome 159 on Apple M4 Metal at 2400 × 1040, before any screenshot, WebP or display scaling.
+The [bank crops](../../design_docs/screen_studies/cinema/serenity-loft-codec.webp) show the codec study from `b011a2fd`, before the steel and enamel correction. Compare the edges of the vent, the narrow spacing between the pod ribs and the lip on the fin. The source RGBA hashes matched for all 864 frames across both exports. The score and Loft bundle also matched. The sheet uses FFmpeg to decode and WebP for display. The measurements below use Chrome 159 on Apple M4 Metal at 2400 × 1040, before any screenshot, WebP or display scaling.
 
 The [player check](../../tools/loft-verify/serenity-loft-show.cjs) pauses the actual embedded movie and hands it back to the live 3D viewer. All four live frames matched their pre-encode hashes. Gain is the least-squares fit of the decoded horizontal and vertical luma differences to the live differences, with 1 for a perfect match. Error is mean absolute difference per RGB channel from 0 to 255. These measurements depend on the crop and decoder. A gain of 1 alone says nothing about a color shift or added noise.
 
@@ -160,6 +188,10 @@ The [player check](../../tools/loft-verify/serenity-loft-show.cjs) pauses the ac
 
 The [exporter](../../tools/loft-verify/serenity-loft-film.cjs) keeps SVT-AV1 at preset 10, CRF 42, 4:2:0 and variance boost strength 4 with temporal filtering disabled. Fine glints were disappearing next to large areas of comparatively smooth paint. For seconds 6 to 13 it now uses variance boost curve 1 and octile 1 to favor the quietest part of a block. From 4 to 6 and 13 to 14 it uses curve 1 and octile 2. Other seconds retain the original settings. The MP4 grew from 14.76 to 23.89 MB. Losslessly grouping like bytes of the packed asset tables before compression saved 8.63 MB in the HTML, leaving a 99.09 MB standalone player.
 
-All 864 presentation timestamps fell within one microsecond of the 48 Hz clock. Across the 11-second join the mean absolute change in 600 × 260 decoded gray was 7.55, against a median of 7.56 over the six steps on either side. Only the last three steps of the fade repeated exactly at that resolution.
+### Checking the steel and enamel revision
+
+The corrected standalone player is 99.17 MB including the 23.93 MB movie. All 864 presentation timestamps fell within one microsecond of the 48 Hz clock. Across the 11-second join the mean absolute change in 600 × 260 decoded gray was 7.57, against a median of 7.59 over the six steps on either side. Only the last three steps of the fade repeated exactly at that resolution.
+
+Chrome 159 opened the file offline and decoded all 66 camera thumbnails. Returning from the film to live 3D reproduced the original uncompressed pixels at frames 80, 252, 492 and 528. At frame 492, decoded gradient gain was 0.890 for the whole frame, 0.915 on the hull and 0.833 on the neck. The corresponding mean absolute RGB8 errors were 2.12, 4.32 and 4.45. At frame 528 the neck measured 0.969 and 3.29. The loss depends on framing and motion even with the same shader.
 
 To judge fine scoring, pause the film and use **Inspect frame in 3D** at **Film · 2400**. To judge a change to the filter, use the uncompressed live pixels and keep the camera, finish, grid and clock settings fixed.
