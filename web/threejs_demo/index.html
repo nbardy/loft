@@ -21,7 +21,17 @@
   button { color:#161009; background:#ffc788; font-weight:500; border:0; margin-left:auto; }
   button:hover { background:#ffdab2; }
   select { background:#181e24; border:1px solid #394452; }
-  @media(max-width:650px){section {gap:12px} button {margin:0} main{flex:none} header{gap:6px} output{margin:0}}
+  .touch {display:none}
+  @media(pointer:coarse){.mouse{display:none}.touch{display:inline}}
+  @media(max-width:650px){
+    header,section {padding:12px 4vw;gap:8px 18px}
+    section {display:grid;grid-template-columns:minmax(0,1fr) auto}
+    label:first-child {grid-column:1/-1}
+    select,input {flex:1;min-width:0}
+    header {flex-direction:column;align-items:flex-start;gap:4px}
+    output {margin:0}
+    p {padding:0 4vw 14px}
+  }
   [role=alert] { color: #ffab96; }
 </style>
 <script type="importmap">
@@ -42,7 +52,10 @@
   <label>Sun <input id="sun" type="range" min="-100" max="100" value="55" aria-label="Sun azimuth"></label>
   <button id="reset" title="R while the canvas is focused">Reset view</button>
 </section>
-<p id="navigation">Drag to orbit · Right drag or Shift + drag to pan · Scroll to zoom · Two fingers to pan and pinch</p>
+<p id="navigation">
+  <span class="mouse">Drag to orbit · Right drag or Shift + drag to pan · Scroll to zoom · R to reset</span>
+  <span class="touch">One finger to orbit · Two fingers to pan · Pinch to zoom</span>
+</p>
 <p role="alert" hidden></p>
 <script src="./generated/loft_web.js"></script>
 <script type="module" src="./demo.js"></script>

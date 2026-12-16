@@ -21,6 +21,15 @@ bake_tex Paint 8x8 rgba8unorm on load mips(false) (uv: v2) {
 
 The [inspector](index.html) uses the same `loft-runner` as native playback. Build once from the workspace root with the pinned Rust toolchain, its `wasm32-unknown-unknown` target and the wasm-bindgen CLI version in Cargo.lock (currently 0.2.130).
 
+Check `wasm-bindgen --version` first. If it differs, install a matching copy inside the checkout and use it in this shell. The installed system copy stays untouched.
+
+```sh
+cargo install --locked --root "$PWD/out/tools" wasm-bindgen-cli --version 0.2.130 --bin wasm-bindgen
+export PATH="$PWD/out/tools/bin:$PATH"
+```
+
+Once the tool versions match, build the host and a scene.
+
 ```sh
 tools/dev.sh build loft-cli --fast
 tools/dev.sh build loft-web --fast --target wasm32-unknown-unknown

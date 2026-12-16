@@ -23,6 +23,11 @@
   p:empty,.touch {display:none}
   footer {border-top:1px solid #2a323b;color:#a5b4c1;font-size:13px}
   b {font-weight:500;color:#e8ecef;margin-right:6px}
+  @media(max-width:550px){
+    header,footer {gap:6px 12px;padding:10px 4vw}
+    h1 {font-size:16px}
+    output {order:1;flex-basis:100%}
+  }
   @media(pointer:coarse){.mouse{display:none}.touch{display:inline}}
 </style>
 <header><h1>Loft · Scene inspector</h1><output></output><button disabled title="R">Reset view</button></header>

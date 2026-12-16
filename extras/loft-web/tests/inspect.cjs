@@ -10,7 +10,7 @@ async function main(){
   try{
     const errors=[]
     const packed=process.argv[2]
-    const page=await browser.newPage({viewport:{width:1096,height:920},offline:!!packed})
+    const page=await browser.newPage({viewport:{width:1096,height:920},offline:!!packed,hasTouch:!!packed})
     page.on('pageerror',error=>errors.push(error.message))
     page.on('console',message=>{if(message.type()==='error')errors.push(message.text().slice(0,320))})
     if(packed)page.on('request',r=>{if(/^https?:/.test(r.url()))errors.push(r.url())})
@@ -76,6 +76,26 @@ async function main(){
     assert.notEqual(zoom.hash,orbit.hash)
     await page.keyboard.press('r')
     assert.deepEqual(await measure('Reset'),home)
+    if(packed){
+      // The portrait canvas is letterboxed. A 2× pinch that also moves
+      // its midpoint must leave the old center under that midpoint.
+      await page.setViewportSize({width:390,height:844})
+      const box=await page.locator('canvas').boundingBox()
+      const y=box.y+box.height/2
+      assert.equal(box.width,390)
+      const cdp=await page.context().newCDPSession(page)
+      const finger=(id,x,y)=>({id,x,y})
+      const touch=(type,...touchPoints)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints})
+      await touch('touchStart',finger(1,140,y),finger(2,250,y))
+      await touch('touchMove',finger(1,100,y+18),finger(2,320,y+18))
+      await touch('touchEnd')
+      const pinch=await measure('Pinch and pan')
+      assert(Math.abs(pinch.w/home.w-.5)<.01)
+      assert(Math.abs(pinch.x-15)<1&&Math.abs(pinch.y-18)<1)
+      await page.getByRole('button',{name:'Reset view'}).click()
+      assert.equal((await measure('Touch reset')).hash,home.hash)
+      await cdp.detach()
+    }
     await page.evaluate(async()=>(await window.loftReady).dispose())
     assert.deepEqual(errors,[])
   }finally{await browser.close()}
