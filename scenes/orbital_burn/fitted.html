@@ -21,6 +21,11 @@ input{min-width:0;accent-color:var(--accent);cursor:pointer;margin:0}
 main{position:relative;background:black}
 canvas{width:100%;height:auto;max-height:calc(100svh - 208px);object-fit:contain;touch-action:none;display:block;cursor:grab}
 canvas:active{cursor:grabbing}
+canvas:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#moves{font-size:12px;color:var(--dim);display:flex;gap:6px 18px;flex-wrap:wrap;padding:8px clamp(15px,2.5vw,52px) 0}
+#moves b{color:var(--ink);font-weight:500}
+.clean #moves,.touch{display:none}
+@media(pointer:coarse){.touch{display:inline}.mouse{display:none}}
 #status{position:absolute;inset:0;display:grid;place-content:center;padding:30px;color:var(--accent);text-align:center;white-space:pre-line}
 #status:empty{display:none}
 nav{border-bottom:1px solid var(--line)}
@@ -48,18 +53,25 @@ footer{justify-content:space-between}
 <small>LOFT &nbsp; / &nbsp; WEBGPU</small>
 </header>
 <main>
-<canvas id="ship" aria-label="Interactive 3D model of Serenity" width="2400" height="1040"></canvas>
+<canvas id="ship" tabindex="0" aria-describedby="moves" aria-label="Interactive 3D model of Serenity" width="2400" height="1040"></canvas>
 <div id="status" role="status">Loading Loft…</div>
 </main>
+<div id="moves">
+<span class="mouse"><b>Orbit</b> Drag</span>
+<span class="mouse"><b>Pan</b> Right drag, Shift + drag or arrow keys</span>
+<span class="mouse"><b>Zoom</b> Scroll or middle drag</span>
+<span class="mouse"><b>Focus</b> Double-click a surface</span>
+<span class="touch"><b>Orbit</b> One finger</span><span class="touch"><b>Pan</b> Two fingers</span><span class="touch"><b>Zoom</b> Pinch</span>
+</div>
 <nav>
 <button id="play">Play</button><button id="begin" title="Flight from ignition">Restart</button>
 <input id="time" type="range" aria-label="Time in seconds" min="0" max="18" step=".000001" value="10.25">
 <output id="stamp"></output>
-<button id="reset">Reset view</button><button id="save">Save still</button>
+<button id="reset" title="Restore this camera (R)">Reset view</button><button id="save">Save still</button>
 </nav>
 <div class="row" id="cuts"></div>
 <details><summary>Light &amp; lens <span>Sun, focus, cockpit and landing gear</span></summary><section id="optics"></section></details>
 <details><summary>Fireflies <span>Local clocks · 96 Hz</span></summary><section id="clocks"><select id="pattern" aria-label="Firefly preset"></select></section></details>
-<footer><span>Drag to orbit · Scroll to zoom · Double-click to focus · H hides controls</span><span id="info"></span></footer>
+<footer><span>H hides controls · R resets the view · Space plays or pauses</span><span id="info"></span></footer>
 <!--LOFT-->
 </html>

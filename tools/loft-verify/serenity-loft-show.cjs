@@ -243,20 +243,27 @@ async function main() {
       }
     }
     report.cameras=names
+    await page.locator('#ship').focus()
+    await page.keyboard.press('Shift+ArrowRight')
+    await page.waitForFunction(()=>window.liveFrames.at(-1).options.aim!==undefined)
+    const framing=await page.evaluate(async()=>(await window.loftReady).cameraEdits())
+    assert.equal(framing.aim.length,3)
     await Promise.all([
       page.waitForURL(url=>url.searchParams.get('preview')==='1',{timeout:120000}),
       page.selectOption('#grid','preview')
     ])
     report.preview = await page.evaluate(async ()=>{
-      const {plan}=await window.loftReady
+      const {plan,cameraEdits}=await window.loftReady
       const canvas=document.getElementById('ship')
       return {size:[canvas.width,canvas.height],passes:plan.passes,hash:plan.sha256,
+        framing:cameraEdits(),
         grid:document.getElementById('grid').value,view:document.getElementById('view').value,
         time:Number(document.getElementById('time').value)}
     })
     const preview=report.preview
     assert.deepEqual(preview.size,[960,416])
     assert.deepEqual(preview.passes,full.passes)
+    assert.deepEqual(preview.framing,framing,'Resolution switch lost the pan')
     assert.deepEqual([preview.grid,preview.view,preview.time],['preview','Flight',time])
     await page.mouse.move(2,2)
     await photograph(page,'preview.webp')

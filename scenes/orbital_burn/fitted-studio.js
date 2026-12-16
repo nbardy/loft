@@ -28,7 +28,8 @@ async function unpack(key,hash) {
 
 async function openScene(){
   if(!navigator.gpu)throw Error('WebGPU is unavailable. Open this file in a WebGPU browser with hardware acceleration enabled.')
-  const end=plan.passes.find(p=>p.name==='collect').wave
+  const wave=name=>plan.passes.find(p=>p.name===name).wave
+  const end=wave('collect'),glass=wave('glass_light'),close=wave('close_depth'),contact=wave('contact_depth')
   ;[canvas.width,canvas.height]=plan.size
   await wasm_bindgen({module_or_path:await unpack('wasm')})
   statusLine.textContent='Preparing '+plan.passes.length+' Loft passes…'
@@ -44,7 +45,7 @@ async function openScene(){
   }
 
   const mutable={Vessel:160,Flies:3072*144,Inbox:3072*32*4,Cells:4096*4,Sprites:3072*64}
-  let ticks=0, previous='', last
+  let ticks=0, previous='', last,lighting,crop
   async function advance(target,controls){
     const dials=rig.dials(controls)
     const key=dials.join()
@@ -74,12 +75,23 @@ async function openScene(){
       write('Gear',gear)
     }
     write('Lens',rows)
-    const commands=gpu.render(time,end+1)
+    // Changing the eye cannot change the swarm, bulb irradiance or sun
+    // shadow. The specular response inside the bore still follows the eye.
+    // Lens[9].xyz is the snapped close shadow window. Repaint it on a
+    // crop change. Contact depth and the focus volumes always follow.
+    const lightKey=[previous,time,view,p.pass,p.power,p.sun,p.fold,p.flying,p.hangar].join('/')
+    const windowKey=rows.subarray(36,39).join()
+    let commands=0,firstWave=end+1
+    if(lightKey===lighting){
+      if(p.flying)commands+=gpu.render(time,glass,glass)
+      firstWave=windowKey===crop?contact:close
+    }
+    commands+=gpu.render(time,firstWave)
     // Capture before yielding. The browser retires the canvas texture at
     // the next presentation, even if we are still waiting for GPU completion.
     const result=capture?capture(canvas):{ticks,commands}
     await gpu.idle()
-    last=p
+    last=p;lighting=lightKey;crop=windowKey
     return result
   }
 
@@ -118,6 +130,16 @@ function controlsFor(studio){
   for(const k in rig.views)view.add(new Option(k,k))
   for(const k in fireflyPatterns)pattern.add(new Option(k,k))
   let settings={...rig.settings},state={...first},adjust={},playing=false,origin
+  // Transfer only the edited camera axes to a different backing resolution.
+  // Unedited values keep following the flight path as the film plays.
+  const cameraKeys=['aim','yaw','pitch','range','size','near']
+  for(const key of cameraKeys)if(query.has(key)){
+    const values=query.get(key).split(',').map(Number)
+    if(values.length!==(key==='aim'?3:1)||!values.every(Number.isFinite)||
+      (['range','size','near'].includes(key)&&values[0]<=0))throw Error('Invalid camera '+key)
+    adjust[key]=key==='aim'?values:values[0]
+  }
+  studio.cameraEdits=()=>Object.fromEntries(cameraKeys.filter(k=>k in adjust).map(k=>[k,adjust[k]]))
   let busy=false,dirty=false,pick,save=false
   const sliders=[]
   const pose=()=>({...rig.pose(state.view,state.time),...adjust})
@@ -140,9 +162,11 @@ function controlsFor(studio){
       do{
         dirty=false
         if(pick){
-          const coords=pick
+          const coords=pick,original=adjust
           pick=null
-          Object.assign(adjust,await studio.focus(...coords))
+          const patch=await studio.focus(...coords)
+          // A reset, another drag or a camera cut can precede the readback.
+          if(adjust===original)Object.assign(adjust,patch)
         }
         refresh()
         const capture=save
@@ -159,7 +183,7 @@ function controlsFor(studio){
     }catch(e){stop();fail(e);throw e}finally{busy=false}
   }
   function select(camera,second=state.time){
-    stop();adjust={}
+    stop();navigation.cancel();pick=null;adjust={}
     state.view=camera;state.time=second
     draw()
   }
@@ -210,7 +234,7 @@ function controlsFor(studio){
     input.oninput=()=>{
       stop()
       if(clock){settings[key]=+input.value;pattern.selectedIndex=-1}
-      else adjust[key]=+input.value
+      else adjust={...adjust,[key]:+input.value}
       draw()
     }
   }
@@ -219,30 +243,16 @@ function controlsFor(studio){
   for(const args of [['spawnRate','Births / s',1,140,1],['speed','Clock Hz',.01,2,.005],['radius','Radius',.002,.45,.001],
     ['pull','Nudge',0,.12,.001],['bias','Asymmetry',0,.7,.01],['spin','Spin',-3,3,.01],['echoes','Echoes',0,1,1]])slider('clocks',...args)
   pattern.onchange=()=>{stop();settings={...fireflyPatterns[pattern.value],echoes:pattern.value==='Ripple'||fireflyPatterns[pattern.value].echoes};draw()}
-  let drag
-  canvas.onpointerdown=e=>{stop();canvas.setPointerCapture(e.pointerId);drag={x:e.clientX,y:e.clientY,...pose()}}
-  canvas.onlostpointercapture=()=>{drag=null}
-  canvas.onpointermove=e=>{
-    if(!drag)return
-    const scale=3/canvas.clientHeight
-    adjust.yaw=drag.yaw-(e.clientX-drag.x)*scale
-    adjust.pitch=clamp(drag.pitch+(e.clientY-drag.y)*scale,-1.57,1.57)
-    draw()
-  }
-  canvas.onwheel=e=>{
-    e.preventDefault();stop()
-    const p=pose(),range=clamp(p.range*Math.exp(clamp(e.deltaY,-200,200)*.002),.006,24)
-    Object.assign(adjust,{range,size:p.size*range/p.range,near:Math.min(p.near,range*.04)})
-    draw()
-  }
-  canvas.ondblclick=e=>{
-    const r=canvas.getBoundingClientRect(),s=Math.min(r.width/canvas.width,r.height/canvas.height)
-    pick=[(2*(e.clientX-r.left)-r.width)/(canvas.width*s),(r.height-2*(e.clientY-r.top))/(canvas.height*s)]
-    draw()
-  }
+  const navigation=orbitControls(canvas,{
+    pose,axes:fittedAxes,start:stop,minDistance:.006,maxDistance:24,
+    change(patch){pick=null;adjust={...adjust,...patch};draw()},
+    focus(u,v){pick=[u,v];draw()}
+  })
   document.onkeydown=e=>{
+    if(e.ctrlKey||e.metaKey||e.altKey)return
     if(e.code==='KeyH')document.body.classList.toggle('clean')
-    if(e.target!==document.body)return
+    if(e.target!==document.body&&e.target!==canvas)return
+    if(e.code==='KeyR')select(state.view)
     if(e.code==='Space'){e.preventDefault();start()}
     if(e.code==='ArrowLeft'||e.code==='ArrowRight'){
       e.preventDefault();stop()

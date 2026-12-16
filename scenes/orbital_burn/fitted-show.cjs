@@ -38,12 +38,16 @@ const setup=`if(new URLSearchParams(location.search).get('preview')==='1'){
 function theater(){
   const grid=byId('grid')
   grid.value=plan.size[0]===960?'preview':'film'
-  function changeGrid(camera,t,finish,channel,local=0){
-    const params=new URLSearchParams({view:camera,time:t,finish,channel,local})
+  function changeGrid(camera,t,finish,channel,local=0,edits={}){
+    const params=new URLSearchParams({view:camera,time:t,finish,channel,local,...edits})
     if(grid.value==='preview')params.set('preview','1')
     location.search=params
   }
-  grid.onchange=()=>changeGrid(byId('view').value,byId('time').value,byId('finish').selectedIndex,byId('channel').selectedIndex,byId('local').selectedIndex)
+  grid.onchange=async()=>{
+    const studio=await window.loftReady
+    changeGrid(byId('view').value,byId('time').value,byId('finish').selectedIndex,
+      byId('channel').selectedIndex,byId('local').selectedIndex,studio.cameraEdits())
+  }
 
   const dialog=byId('theater'),video=byId('recording')
   const watch=byId('watch')
@@ -142,7 +146,7 @@ ${Object.entries(groups).map(([title,entries])=>`<h2>${title}</h2><section>${Obj
 <script>(${theater.toString()})()</script>
 `
 const page=live(setup).replace('<h1>Serenity</h1>',`<h1>Serenity</h1><button id="watch" style="color:var(--accent)">Watch film · 48 fps</button><button id="browse" aria-haspopup="dialog">All views · ${cameras.length}</button>`)
-  .replace('<small>LOFT', '<select id="grid" aria-label="Resolution" title="Reload with the selected grid and reset lens and firefly edits"><option value="film">Film · 2400</option><option value="preview">Preview · 960</option></select><small>LOFT')
+  .replace('<small>LOFT', '<select id="grid" aria-label="Resolution" title="Keep the framing and reload. Lighting and firefly edits reset."><option value="film">Film · 2400</option><option value="preview">Preview · 960</option></select><small>LOFT')
   .replace('</style>',`dialog::backdrop{background:#020406ef}
 #views{width:min(96vw,1440px);max-height:92svh;padding:0 18px 18px;border:1px solid var(--line);background:#090c10;color:var(--ink)}
 #views .row{position:sticky;top:0;padding:12px 0;background:#090c10;border-bottom:1px solid var(--line)}

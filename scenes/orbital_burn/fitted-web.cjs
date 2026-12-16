@@ -39,7 +39,8 @@ function livePage(){
   for(const key of Object.keys(meta.hashes))inputs[key]=pack(dir+'/'+key+'.bin',strides[key])
   const scripts=[read('out/loft-web/loft_web.js'),local('framing.js'),local('gear.js'),local('pose.js'),
     require('./preview.js').toString(),'const fireflyPatterns='+JSON.stringify(require('./fireflies.js').fireflyPatterns),
-    local('fitted-lens.js'),'const plan='+plan,'const assets='+JSON.stringify(meta),
+    local('fitted-lens.js'),require('../../extras/loft-web/orbit.mjs').orbitControls.toString(),
+    'const plan='+plan,'const assets='+JSON.stringify(meta),
     'const strides='+JSON.stringify(strides),'const inputs='+JSON.stringify(inputs)].join('\n;\n')
   const boot=local('fitted-studio.js')
   const template=local('fitted.html')

@@ -136,7 +136,7 @@ async function liveChecks(page, log) {
     window.qaFrames = []
     studio.render = async (...args) => {
       const result = await render(...args)
-      window.qaFrames.push({options:args[0],ticks:result.ticks})
+      window.qaFrames.push({options:args[0],ticks:result.ticks,commands:result.commands})
       return result
     }
   })
@@ -147,12 +147,12 @@ async function liveChecks(page, log) {
     const n = await frames()
     await action()
     await page.waitForFunction(n => window.qaFrames.length>n,n)
-    const {options,ticks} = await page.evaluate(() => window.qaFrames.at(-1))
+    const {options,ticks,commands} = await page.evaluate(() => window.qaFrames.at(-1))
     const image = await canvas.screenshot()
     const sha = createHash('sha256').update(image).digest('hex')
-    console.log('UI',label,options.view,ticks,sha.slice(0,16))
+    console.log('UI',label,options.view,ticks,commands,sha.slice(0,16))
     assert.notEqual(sha,log.at(-1)?.sha,label+' did not change the displayed canvas')
-    log.push({label,options,ticks,sha})
+    log.push({label,options,ticks,commands,sha})
     return options
   }
   for (const [name,view] of [['Cockpit','Deck'],['Wash','Wash'],['Rex','Rex'],['Hangar','Hangar']]) {
@@ -166,6 +166,27 @@ async function liveChecks(page, log) {
   }
   const box = await canvas.boundingBox()
   const x = box.x+box.width/2, y = box.y+box.height/2
+  const p = require('../../scenes/orbital_burn/fitted-lens.js')().pose('Hangar')
+  const [,right,up] = require('../../scenes/orbital_burn/framing.js').fittedAxes(p)
+  const scale = Math.min(box.width*1040/2400,box.height)/p.size
+  const pan = await observe('Pan',async () => {
+    await page.mouse.move(x,y)
+    await page.mouse.down({button:'right'})
+    await page.mouse.move(x+48,y+12)
+    await page.mouse.up({button:'right'})
+  })
+  const pixels = axis => axis.reduce((sum,v,i)=>sum+v*(pan.aim[i]-p.aim[i])*scale,0)
+  assert(Math.abs(pixels(right)+48)<.01 && Math.abs(pixels(up)-12)<.01,'Pan did not match the image scale')
+  assert.equal(pan.time,log.at(-2).options.time)
+  assert.equal(log.at(-1).ticks,log.at(-2).ticks)
+  assert.equal(log.at(-1).commands,log.find(row=>row.label==='Hangar').commands-6,
+    'Panning the hangar should reuse the light and shadow maps')
+  const panned=log.at(-1).sha
+  // Force a fresh light pass, then compare the full draw against the
+  // camera-only update. They must have the same visible pixels.
+  await observe('Pan normals',()=>page.selectOption('#channel',{index:2}))
+  await observe('Pan full redraw',()=>page.selectOption('#channel',{index:0}))
+  assert.equal(log.at(-1).sha,panned,'The pan reused stale illumination')
   const orbit = await observe('Orbit drag',async () => {
     await page.mouse.move(x,y)
     await page.mouse.down()
@@ -173,9 +194,12 @@ async function liveChecks(page, log) {
     await page.mouse.up()
   })
   assert(Number.isFinite(orbit.yaw) && Number.isFinite(orbit.pitch))
+  assert.deepEqual(orbit.aim,pan.aim)
   const zoom = await observe('Wheel zoom',()=>page.mouse.wheel(0,-160))
   assert(zoom.size>0 && zoom.range>0)
-  await observe('Reset',()=>page.click('#reset'))
+  const reset = await observe('Reset',()=>page.click('#reset'))
+  assert.equal(reset.aim,undefined)
+  assert.equal(log.at(-1).sha,log.find(row=>row.label==='Local lighting 0').sha,'Reset camera did not restore the displayed frame')
   const focus = await observe('Focus',()=>canvas.dblclick())
   assert(focus.aim?.every(Number.isFinite) && focus.range>0,'Focus missed the hull')
   const ignition = await observe('Ignition',()=>cut('Ignition'))
