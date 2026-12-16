@@ -1,6 +1,23 @@
 // A swapped half-word can light a close-up plausibly yet erase the metal's
 // roughness in orbit. Compare the packed rows directly with the raster donor.
 const assert=require('node:assert/strict')
+// A shared code once replaced the formed steel normals with the enamel
+// painted on the eyes. Check the actual draws, independent of their pose.
+{
+  const dir='../../scenes/orbital_burn/'
+  const {fittings}=require(dir+'orbit.cjs')
+  const toys=new Set()
+  require(dir+'miniatures.js')({grid:(nx,ny,position,paint)=>toys.add(paint[3])})
+  assert.deepEqual(toys,new Set([158,159,166]),'Refresh the miniatureFinish palette')
+  const parts=fittings.filter(name=>name!=='miniatures').map(name=>require(dir+name+'.js'))
+  const body=require(dir+'mesh.js')(undefined,...parts)
+  const gear=require(dir+'gear.js')(0)
+  for(const {vertex} of [body,gear]){
+    for(let i=9;i<vertex.length;i+=11){
+      if(toys.has(vertex[i]))assert.fail('Airframe uses miniature finish '+vertex[i])
+    }
+  }
+}
 const stock=require('../../scenes/orbital_burn/alloy.js')()
 const rows=stock.pack()
 assert.equal(rows.byteLength,174762*20)

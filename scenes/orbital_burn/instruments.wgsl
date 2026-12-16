@@ -121,13 +121,16 @@ fn miniatureFinish(stock: Alloy,p: vec3f,normal: vec3f,tint: vec3f,chart: vec2f,
     let nx = dpdx(n);
     let ny = dpdy(n);
     let span = fwidth(chart.x);
-    if(code<158. || code>160.) { return a; }
+    // The intervening codes belong to the airframe and service lamps.
+    // In particular, 160 must keep the formed steel's normal and roughness.
+    let enamel = code==166.;
+    if(code!=158. && code!=159. && !enamel) { return a; }
     let q = (p-vec3f(.052,.390,2.023))/.00055;
     let pixel = sqrt(max(dot(dx,dx),dot(dy,dy)))/.00055;
     var variance: f32 = min(.044,(dot(nx,nx)+dot(ny,ny))/12.);
     var base: vec3f = pow(tint,vec3f(2.2));
     var rough: f32 = .213;
-    if(code!=160.){
+    if(!enamel){
         // The dry brush catches the proud tips. Keep the pressed pattern
         // across the rolled flanks, the underside and the fronts of knees.
         let pitch = select(.64,.91,code==158.);

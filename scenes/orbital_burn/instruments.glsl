@@ -114,13 +114,15 @@ vec3 vinylStamp(vec2 q){
 void miniatureFinish(inout Alloy a,vec3 p,vec3 n,vec3 tint,vec2 chart,float code){
     vec3 dx=dFdx(p),dy=dFdy(p),nx=dFdx(n),ny=dFdy(n);
     float span=fwidth(chart.x);
-    if(code<158. || code>160.)return;
+    // Keep the inspection palette in step with instruments.wgsl.
+    bool enamel=code==166.;
+    if(code!=158. && code!=159. && !enamel)return;
     vec3 q=(p-vec3(.052,.390,2.023))/.00055;
     float pixel=sqrt(max(dot(dx,dx),dot(dy,dy)))/.00055;
     float variance=min(.044,(dot(nx,nx)+dot(ny,ny))/12.);
     vec3 base=pow(tint,vec3(2.2));
     float rough=.213;
-    if(code!=160.){
+    if(!enamel){
         // The dry brush catches the proud tips. Keep the pressed pattern
         // across the rolled flanks, the underside and the fronts of knees.
         float pitch=code==158.?.91:.64;

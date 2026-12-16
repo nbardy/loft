@@ -4,11 +4,12 @@ function miniatures({grid}) {
   const {PI,cos,sin}=Math
   const point=(x,y,z)=>[.052+.00055*x,.390+.00055*y,2.023+.00055*z]
   // 158 carries a continuous spine-to-belly chart. 159 is textured vinyl
-  // on the limbs and scutes, 160 is smooth enamel on eyes and claws.
-  const cream=[236,194,123,160],ivory=[235,213,164,160],ink=[25,19,14,160]
-  const ochre=[216,139,62,159],rust=[159,73,34,159],honey=[255,186,56,160]
+  // on the limbs and scutes. 160 belongs to the airframe's blued steel.
+  const enamel=166
+  const cream=[236,194,123,enamel],ivory=[235,213,164,enamel],ink=[25,19,14,enamel]
+  const ochre=[216,139,62,159],rust=[159,73,34,159],honey=[255,186,56,enamel]
   const fern=[101,145,71,159],moss=[58,90,51,159],lime=[181,184,100,159]
-  const mouth=[92,31,34,160],tongue=[192,77,66,160]
+  const mouth=[92,31,34,enamel],tongue=[192,77,66,enamel]
   const blue=[73,141,158,159],brick=[196,85,48,159]
   const sides=[-1,1]
 
