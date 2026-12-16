@@ -12,7 +12,8 @@ pub fn lower_bsdf_module(p: &Prog<'_>, types: &[Ty], lobes: &[MaterialLobe<'_>])
     let Some(first) = lobes.first() else { return Err(error(loft_ir::Span::NONE, "expected at least one material lobe")); };
     fn decl<'a>(l: &MaterialLobe<'a>) -> (&'a FnDecl, bool) { match *l { MaterialLobe::Scattering(f) => (f, false), MaterialLobe::Emission(f) => (f, true) } }
     let at = decl(first).0.name.span;
-    let mut lower = ModuleLowerer::new(p, types);
+    let roots: Vec<_> = lobes.iter().map(|l| decl(l).0).collect();
+    let mut lower = ModuleLowerer::new(p, types, &roots)?;
     let (v3, v4) = (lower.ir_type(&Ty::VecN(3), at)?, lower.ir_type(&Ty::VecN(4), at)?);
     let (mut fields, mut calls) = (Vec::new(), Vec::new());
     for (index, lobe) in lobes.iter().enumerate() {

@@ -24,13 +24,52 @@ pub(super) struct ModuleLowerer<'p, 'a> {
 }
 
 impl<'p, 'a> ModuleLowerer<'p, 'a> {
-    pub fn new(p: &'p Prog<'a>, types: &'p [Ty]) -> Self {
-        Self {
+    pub fn new(p: &'p Prog<'a>, types: &'p [Ty], roots: &[&FnDecl]) -> Res<Self> {
+        let mut lower = Self {
             out: LoweredNaga { module: naga::Module::default(), spans: Default::default() },
             cache: TypeCache::default(), p, types, functions: BTreeMap::new(), active: BTreeSet::new(),
             constants: BTreeSet::new(), frame: None, params: None, textures: BTreeMap::new(),
             sampler: None, stage: None, table_slot: 0,
+        };
+        // Seed the module before allocating any typed handles. Naga assigns
+        // handles in dependency order, which can differ from declaration order.
+        // Only reachable islands belong here. Other passes may require globals
+        // (such as a frame uniform) that a texture bake does not declare.
+        if p.fns.values().any(|f| f.raw.is_some()) || roots.iter().any(|f| f.raw.is_some()) {
+            let mut wgsl = crate::emit::Emitter::new(p, types);
+            let mut names = BTreeMap::new();
+            let (deps, _) = loft_check::references::reachable(p, roots, &[]);
+            for f in roots.iter().copied().chain(deps) {
+                let Some(raw) = &f.raw else { continue };
+                let symbol = fn_symbol(&f.name.name);
+                if names.insert(symbol.clone(), f.name.name.clone()).is_some() { continue; }
+                for t in f.params.iter().filter_map(|a| a.ty.as_ref()).chain(&f.ret) {
+                    if !matches!(resolve(p, t)?, Ty::Bool | Ty::I32 | Ty::U32 | Ty::F32 | Ty::VecN(_) | Ty::Geo(..)) {
+                        return Err(error(f.name.span, "a WGSL helper in a typed shader needs scalar or vector inputs and output"));
+                    }
+                }
+                wgsl.signature(f, &symbol);
+                wgsl.out.push_str(&raw.body);
+                wgsl.out.push('\n');
+                lower.out.spans.island(wgsl.out.len(), f.name.span);
+            }
+            if !names.is_empty() {
+                let at = roots[0].name.span;
+                let module = naga::front::wgsl::parse_str(&wgsl.out).map_err(|e| {
+                    let origin = e.labels().find_map(|(s, _)| lower.out.spans.origin(s)).unwrap_or(at);
+                    error(origin, e.emit_to_string(&wgsl.out))
+                })?;
+                if !module.global_variables.is_empty() || !module.entry_points.is_empty() || module.functions.len() != names.len() {
+                    return Err(error(at, "expected only WGSL helper functions"));
+                }
+                for (id, f) in module.functions.iter() {
+                    let name = f.name.as_ref().and_then(|n| names.remove(n)).ok_or_else(|| error(at, "unknown WGSL helper"))?;
+                    lower.functions.insert(name, id);
+                }
+                lower.out.module = module;
+            }
         }
+        Ok(lower)
     }
 
     fn ty(&self, e: &Expr) -> Res<&'p Ty> { self.types.get(e.id as usize).ok_or_else(|| error(e.span, "expression has no checked type")) }

@@ -364,6 +364,14 @@ struct Watch {
 }
 
 impl Watch {
+    // Native hot reload sends a device and its new scene across a thread.
+    // Browser WebGPU handles belong to the JS realm that created them.
+    #[cfg(target_arch = "wasm32")]
+    fn start(_: &Player, _: PathBuf, _: Vec<(String, f64)>, _: Files) -> Result<Self, Failure> {
+        Err(Failure::Usage("--watch needs the native player. Reload the browser bundle to update a web view.".into()))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     fn start(player: &Player, path: PathBuf, set: Vec<(String, f64)>, mut files: Files) -> Result<Self, Failure> {
         let (gpu, view, size) = (Arc::clone(&player.gpu), player.ring.view(0).clone(), player.size);
         let (tx, changes) = mpsc::sync_channel(1);

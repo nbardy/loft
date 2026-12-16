@@ -105,14 +105,19 @@ impl<'p, 'a> Emitter<'p, 'a> {
         }).chain((0..weights).map(|k| format!("  mix{k}: f32,"))).collect()
     }
 
-    pub fn func(&mut self, f: &FnDecl, name: &str) {
+    pub(crate) fn signature(&mut self, f: &FnDecl, name: &str) {
         let params: Vec<String> = f.params.iter().filter(|p| !matches!(&p.ty, Some(TyExpr::Table(_)))).map(|prm| match &prm.ty {
             Some(TyExpr::Name(n)) if self.p.kinds.contains_key(n.name.as_str()) => format!("{}: {}", wgsl_name(&prm.name.name), self.wt(&Ty::Row(n.name.clone()))),
             Some(t) => format!("{}: {}", if f.raw.is_some() { prm.name.name.clone() } else { wgsl_name(&prm.name.name) }, self.wt(&self.resolve(t))),
             None => format!("{}: Row", wgsl_name(&prm.name.name)),
         }).collect();
         let ret = f.ret.as_ref().map(|t| { let ty = self.resolve(t); format!(" -> {}", if ty == Ty::Bsdf { self.fn_struct(f) } else { self.wt(&ty) }) }).unwrap_or_default();
-        let _ = writeln!(self.out, "fn {name}({}){ret} {{", params.join(", "));
+        let _ = write!(self.out, "fn {name}({}){ret} ", params.join(", "));
+    }
+
+    pub fn func(&mut self, f: &FnDecl, name: &str) {
+        self.signature(f, name);
+        self.out.push_str("{\n");
         if let Some(raw) = &f.raw {
             self.out.push_str(&crate::provenance::raw(f.name.span, &raw.body[1..raw.body.len() - 1]));
             self.out.push_str("\n}\n"); return;

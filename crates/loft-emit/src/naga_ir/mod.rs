@@ -19,7 +19,7 @@ pub struct LoweredNaga { pub module: naga::Module, pub spans: SpanTable }
 
 /// Lower the roots and their transitive callees from a checked program.
 pub fn lower_fn_module(p: &Prog<'_>, types: &[Ty], roots: &[&FnDecl]) -> Res<LoweredNaga> {
-    let mut l = lower::ModuleLowerer::new(p, types);
+    let mut l = lower::ModuleLowerer::new(p, types, roots)?;
     for f in roots { l.function(f)?; }
     Ok(l.out)
 }
@@ -28,14 +28,14 @@ pub fn lower_fn_module(p: &Prog<'_>, types: &[Ty], roots: &[&FnDecl]) -> Res<Low
 pub fn lower_compute_module(
     p: &Prog<'_>, types: &[Ty], entry: &FnDecl, workgroup: Option<[u32; 3]>, constants: &[(&str, naga::Literal)],
 ) -> Res<LoweredNaga> {
-    let mut l = lower::ModuleLowerer::new(p, types);
+    let mut l = lower::ModuleLowerer::new(p, types, &[entry])?;
     l.compute(entry, workgroup, constants)?;
     Ok(l.out)
 }
 
 /// Lower a checked `@vertex` and `@fragment` entry-point pair into one Naga module.
 pub fn lower_vertex_fragment_module(p: &Prog<'_>, types: &[Ty], vs: &FnDecl, fs: &FnDecl) -> Res<LoweredNaga> {
-    let mut l = lower::ModuleLowerer::new(p, types);
+    let mut l = lower::ModuleLowerer::new(p, types, &[vs, fs])?;
     l.vertex_fragment(vs, fs)?;
     Ok(l.out)
 }
@@ -48,7 +48,7 @@ pub fn lower_bake_module(p: &Prog<'_>, types: &[Ty], decl: &BakeDecl) -> Res<Low
 /// Lower the bake together with its scheduling clock and rows per invocation.
 pub fn lower_bake(p: &Prog<'_>, types: &[Ty], decl: &BakeDecl) -> Res<(crate::bake_tex::Clock, u32, LoweredNaga)> {
     let clock = crate::bake_tex::clock(p, &decl.clock)?;
-    let mut l = lower::ModuleLowerer::new(p, types);
+    let mut l = lower::ModuleLowerer::new(p, types, &[&decl.texel])?;
     Ok((clock, l.bake(decl)?, l.out))
 }
 

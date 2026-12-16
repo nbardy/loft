@@ -397,6 +397,33 @@ kernel read_bake(dst: [Cell], n: u) allow(atomics) {
 }
 
 #[test]
+fn texture_bakes_link_only_reachable_wgsl_helpers_and_keep_both_span_spaces() {
+    let source = r#"
+fn quantize(v: v2) -> v2 = wgsl(v: v2) -> v2 {
+    return round(v * 255.0) / 255.0;
+}
+fn channels(uv: v2) -> v4 = vec4f(quantize(uv), 0.0, 1.0)
+fn uses_frame(v: f) -> f = wgsl(v: f) -> f { return v + frame.time; }
+bake_tex Paint 8x8 rgba8unorm on load mips(false) (uv: v2) { channels(uv) }
+bake_tex Bad 8x8 r16float on load mips(false) (uv: v2) { uses_frame(uv.x) }
+"#;
+    let modules = [parse(0, source, &mut 0).unwrap()];
+    let p = Prog::index(&modules).unwrap();
+    let types = checked(&p);
+    let out = lower_bake_module(&p, &types, p.bakes["Paint"]).unwrap();
+    let wgsl = naga_ir::to_wgsl(&out.module, &validate(&out)).unwrap();
+    assert!(wgsl.contains("round(") && !wgsl.contains("uses_frame"));
+    for name in ["quantize", "channels"] {
+        let symbol = loft_check::references::fn_symbol(name);
+        let (id, _) = out.module.functions.iter().find(|(_, f)| f.name.as_ref() == Some(&symbol)).unwrap();
+        assert_eq!(out.spans.origin(out.module.functions.get_span(id)), Some(p.fns[name].name.span));
+    }
+    let bad = lower_bake_module(&p, &types, p.bakes["Bad"]).unwrap_err();
+    assert_eq!(bad.span, p.fns["uses_frame"].name.span);
+    assert!(bad.msg.contains("frame"));
+}
+
+#[test]
 fn bake_module_writes_storage_image_and_resource_type_helpers() {
     let source = r#"
 bake_tex Mask 8x8 rgba8unorm on load mips(false) (uv: v2) { vec4f(uv, 0.0, 1.0) }

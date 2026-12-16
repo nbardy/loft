@@ -9,16 +9,24 @@ use naga::{
 
 pub(super) type E = Handle<X>;
 
-/// Synthetic Naga ranges index original byte ranges, including their file IDs.
+/// Parsed WGSL uses byte offsets up to the last function boundary. Synthetic
+/// ranges for the typed expressions follow, so the two origins never alias.
 #[derive(Debug, Default)]
-pub struct SpanTable(Vec<Span>);
+pub struct SpanTable { islands: Vec<(usize, Span)>, typed: Vec<Span> }
 
 impl SpanTable {
-    pub fn origin(&self, span: IrSpan) -> Option<Span> { self.0.get(span.to_range()?.start).copied() }
+    pub(super) fn island(&mut self, end: usize, at: Span) { self.islands.push((end, at)); }
+    fn base(&self) -> usize { self.islands.last().map_or(0, |&(end, _)| end) }
+    pub fn origin(&self, span: IrSpan) -> Option<Span> {
+        let start = span.to_range()?.start;
+        if let Some(index) = start.checked_sub(self.base()) { return self.typed.get(index).copied(); }
+        let index = self.islands.partition_point(|&(end, _)| end <= start);
+        Some(self.islands[index].1).filter(|s| *s != Span::NONE)
+    }
     pub(super) fn record(&mut self, source: Span) -> IrSpan {
         if source == Span::NONE { return IrSpan::UNDEFINED; }
-        let start = self.0.len() as u32;
-        self.0.push(source);
+        let start = (self.base() + self.typed.len()) as u32;
+        self.typed.push(source);
         IrSpan::new(start, start + 1)
     }
 }
