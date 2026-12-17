@@ -37,6 +37,7 @@ struct Options {
     live: Vec<(String, f32)>,
     tables: Vec<(String, PathBuf)>,
     preroll: Option<(String, u32)>,
+    repeat: Option<(String, String, u32)>,
     view: Option<String>,
     max_build: Option<f64>,
     max_frame: Option<f64>,
@@ -62,6 +63,12 @@ impl Options {
             pair.split_once('=').and_then(|(name, count)| Some((name.to_owned(), positive(count)?)))
                 .ok_or_else(|| Failure::Usage("--preroll requires PASS=COUNT with a positive count".into()))
         }).transpose()?;
+        let repeat = flag(&mut args, "--repeat")?.map(|pair| {
+            let bad = || Failure::Usage("--repeat requires FIRST..LAST=COUNT with a positive count".into());
+            let (range, count) = pair.split_once('=').ok_or_else(bad)?;
+            let (a, b) = range.split_once("..").filter(|(a, b)| !a.is_empty() && !b.is_empty()).ok_or_else(bad)?;
+            Ok::<_, Failure>((a.to_owned(), b.to_owned(), positive(count).ok_or_else(bad)?))
+        }).transpose()?;
         let finite = |value: String, option: &str| value.parse::<f64>().ok().filter(|x| x.is_finite() && *x >= 0.0)
             .ok_or_else(|| Failure::Usage(format!("{option} requires a nonnegative finite number")));
         let samples = flag(&mut args, "--samples")?.map_or(Ok(1), |s| positive(&s).ok_or_else(|| Failure::Usage("--samples requires a positive count".into())))?;
@@ -82,7 +89,7 @@ impl Options {
         if scene.starts_with('-') || !start.is_finite() {
             return Err(Failure::Usage("expected a scene path and finite frame times".into()));
         }
-        Ok(Self { scene: scene.into(), out, size, samples, start, aov, engine, live, tables, preroll, view, max_build, max_frame })
+        Ok(Self { scene: scene.into(), out, size, samples, start, aov, engine, live, tables, preroll, repeat, view, max_build, max_frame })
     }
 }
 
@@ -142,12 +149,9 @@ pub(crate) fn run(args: &[String], set: &[(String, f64)]) -> Result<(), Failure>
     }
     if let Some((pass, count)) = &opts.preroll {
         let waves = loaded.pass_waves();
-        let hits: Vec<_> = waves.iter().filter(|(n, _, _)| n == pass).collect();
-        let [(_, end, _)] = hits.as_slice() else {
-            return Err(Failure::Usage(format!("--preroll needs a unique pass name, got {pass}")));
-        };
+        let end = wave(&loaded, "--preroll", pass)?;
         // The indicated prefix advances resident state. The final frame still runs once in full.
-        let omit: Vec<_> = waves.iter().filter_map(|(_, w, _)| (w > end).then_some(*w)).collect();
+        let omit: Vec<_> = waves.iter().filter_map(|(_, w, _)| (*w > end).then_some(*w)).collect();
         for _ in 0..*count {
             loaded.try_frame_omitting(&g, opts.start, opts.samples, &omit).map_err(Failure::Device)?;
         }
@@ -158,12 +162,38 @@ pub(crate) fn run(args: &[String], set: &[(String, f64)]) -> Result<(), Failure>
     still(&g, &loaded, &opts)
 }
 
+fn wave(loaded: &Loaded, option: &str, name: &str) -> Result<u16, Failure> {
+    let mut ids = loaded.pass_waves().iter().filter_map(|(n, w, _)| (n == name).then_some(*w));
+    match (ids.next(), ids.next()) {
+        (Some(w), None) => Ok(w),
+        _ => Err(Failure::Usage(format!("{option} needs a unique pass name, got {name}"))),
+    }
+}
+
 fn frame(g: &Gpu, loaded: &Loaded, opts: &Options, t: f32) -> Result<(Vec<u8>, Option<f64>), Failure> {
-    loaded.try_frame_samples(g, t, opts.samples).map_err(Failure::Device)?;
-    let time = if opts.max_frame.is_some() {
-        Some(loaded.gpu_ms(g).map_err(Failure::Device)?.ok_or_else(|| Failure::Device("GPU timestamps are unavailable".into()))?.0)
-    } else { None };
-    Ok((loaded.pixels(g).map_err(Failure::Device)?, time))
+    let (first, last, count) = match &opts.repeat {
+        None => (0, u16::MAX, 1),
+        Some((a, b, n)) => {
+            let (lo, hi) = (wave(loaded, "--repeat", a)?, wave(loaded, "--repeat", b)?);
+            if lo > hi { return Err(Failure::Usage("--repeat requires passes in schedule order".into())); }
+            (lo, hi, *n)
+        }
+    };
+    // The prefix runs only on the first submission, the suffix only on
+    // the last. Include unnamed intermediate waves in the omitted ranges.
+    let end = loaded.pass_waves().iter().map(|p| p.1).max().unwrap_or(0);
+    let mut ms = 0.;
+    for i in 0..count {
+        let omit: Vec<_> = (0..=end).filter(|&w| (i > 0 && w < first) || (i + 1 < count && w > last)).collect();
+        loaded.try_frame_omitting(g, t, opts.samples, &omit).map_err(Failure::Device)?;
+        if opts.max_frame.is_some() {
+            // A budget covers all submissions, including the repeated work.
+            ms += loaded.gpu_ms(g).map_err(Failure::Device)?.ok_or_else(|| Failure::Device("GPU timestamps are unavailable".into()))?.0;
+        } else if i % 4 == 3 && i + 1 < count {
+            g.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).map_err(|e| Failure::Device(e.to_string()))?;
+        }
+    }
+    Ok((loaded.pixels(g).map_err(Failure::Device)?, opts.max_frame.map(|_| ms)))
 }
 
 fn still(g: &Gpu, loaded: &Loaded, opts: &Options) -> Result<(), Failure> {
