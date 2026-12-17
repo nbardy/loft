@@ -19,4 +19,10 @@ module.exports=[
     what:'Vertical weather: one cyclone with an eye, eyewall and sheared spiral bands, and scattered storm towers with anvils and long shadows.'},
   {id:7,name:'blend',handler:'variantBlend',
     what:'Restrained mix: the weather fronts at 60% over the original cloud, with parallax and shadow; half-contrast coasts; half the original lights plus the city network; light aerial perspective.'},
+  {id:8,name:'crisp',handler:'variantCrisp',
+    what:'The original cloud layout and light level with structure inside: frayed cells, holes and east-west filaments, bumpy sunward-lit tops and offset ground shadows.'},
+  {id:9,name:'charted',handler:'variantCharted',
+    what:'Crisp cloud thinned 15% over a teal-grey coastline; the original sparkle gathered along coasts and metros, stopping at the sea.'},
+  {id:10,name:'final',handler:'variantFinal',
+    what:'Charted judged at film size: crisp cloud at 92% over the coastline at 85% contrast, with the coast-gathered lights.'},
 ]

@@ -104,3 +104,66 @@ frame k+1 is warped onto frame k through the ground point, using planet-only ren
   only 1–2 px.
 
 Overall, 9 of 13 scored statements were right or mostly right.
+
+## Round 2: crisp, charted, final (written before their first render)
+
+**Diagnosis of round 1.** Blend lifted the mean by 10%, smoothed the shadows and halved the
+sparkle, so it read as haze. Weather's fronts are smooth fBm bands, with no texture above about 100
+cycles. Coasts painted land olive.
+
+**Crisp, the mechanism.** I keep the original coverage `c²` as the *local mean* and replace most of it
+(70%) with a threshold of a high-frequency texture `u` that I rank-normalise to uniform:
+`α = smoothstep(-.09,.09, c² − u)`. Since P(u < c²) = c², cells appear in clear air and holes in
+thick cloud, all with sharp edges, without moving the mean. The texture runs from 70 to
+about 2300 cycles. It is stretched east-west by 2.1× to make filaments and curled by a 31-cycle warp. Every octave passes
+through `psFade`, and the rank map uses only the variance that survives the footprint, so
+as px grows the threshold returns to `c²` exactly. Creases are noise zero-crossings 3.5 px wide at
+2400×1040. Edge light is `1 + 1.2(α(n) − α(n + 1.5px·sun))`, which has zero mean. The ground shadow is
+`α` sampled .002 sunward (6–16 px at 2400). This is inherited: thresholded noise and the zero-mean
+directional difference used for bump lighting. Mine: preserving the mean by rank-normalising, and
+fading the variance with the footprint.
+
+**Charted.** This is crisp at 85% opacity over a coastline at sea level .455, chosen so that more land shows than
+at .47. Land is teal-grey (.016,.028,.034). Lights use `psTown` (the original
+district renderer) under a mask of land × (interior .12 + coast 1.3) × metro density, so they stop at
+the sea. **Final** is crisp at 92% over the same coast at 75% contrast.
+
+| quantity at 10.25 s | crisp | charted | final | target |
+|---|---|---|---|---|
+| mean luminance ratio | 0.98–1.03 (shadow −1.3%, creases −1%, threshold smoothing +3%) | 0.93–1.0 (thinner cloud, darker sea) | 0.95–1.01 | ±3% |
+| 5th percentile ratio | 0.85–1.0 (shadows deepen the darkest ground) | 0.8–0.95 | 0.85–1.0 | ≤ 1 |
+| HF 2–8 px at 2400, open planet | 1.6–2.5× | 1.5–2.2× | 1.6–2.4× | ≥ 1.5 |
+| band next to hull | **1.3–1.6, fails** | 0.9–1.2 | 1.0–1.25 | ≤ 1.15 |
+| motion residual 7/10 s, both sizes | 1.1–1.4: sharp edges leave bilinear-warp residue | similar | similar | ≤ 1.15 |
+
+I expect two conflicts. First, HF ≥ 1.5 against band ≤ 1.15: the band is planet too, and the detail
+is uniform across the globe. Second, sharp edges against the residual: the measure interpolates
+frame k+1 bilinearly, so any edge of 1–2 px leaves a residue even when it does not crawl. If
+both bind, I will show the trade and not mask around the ship.
+
+### Round 2 score (final numbers at 10.25 s; r = camera-compensated residual)
+
+| | mean | p5 | HF 2–8 px | band | r7 1200/2400 | r10 1200/2400 | planet-only ms (orig 6.3) |
+|---|---|---|---|---|---|---|---|
+| crisp | 0.99 | 0.93 | 1.45 | 1.73 | 1.37 / 1.51 | 1.42 / 1.43 | 10.5 |
+| charted | 1.00 | 0.77 | 1.52 | 1.48 | 1.96 / 1.91 | 1.66 / 1.51 | 11.9 |
+| final | 1.01 | 0.78 | 1.54 | 1.53 | 1.94 / 1.90 | 1.67 / 1.53 | 11.8 |
+
+- Mean: right for crisp; wrong range for charted and final. The first try came in at 0.94, and I
+  restored it with a 1.25–1.3× light gain. All three are now within ±1.5%.
+- p5 ≤ 1: right for all three.
+- HF: crisp's 1.6–2.5 was wrong (1.45). Charted and final reach 1.5 because the gathered lights add
+  edges. The first threshold of value noise came out as flat camouflage patches and then as stair-stepped
+  cube contours. It took two fixes: a coarse-only mean field, and quintic gradient noise with a measured
+  std of .1909. The predicted creases looked like rivers and were cut.
+- Band: crisp failing was right (1.73). I predicted charted and final would pass, and they fail
+  (1.48–1.53). A world-fixed clear anticyclone under the hull was tried. At a radius that
+  stays behind the hull it only moved the band from 1.48 to 1.36 and cost 5% of the mean, so it was cut.
+- Residual: predicted 1.1–1.4, measured 1.4–1.96, a fail. The residual lies along cloud edges and
+  coastlines as thin lines. Stepping through four 48 fps frames at 2× shows the cells hold their
+  shapes, with no popping or speckle. That matches interpolation residue at sharp edges more than
+  crawling, but I have not proven it. Charted and final are higher than crisp because their lights are
+  1.25–1.3× brighter.
+- The conflicts are real. Every target on detail (HF ≥ 1.5) fights the band (≤ 1.15) and the residual
+  (≤ 1.15). Weather and blend sit at the other end (HF 0.84–1.10, band 0.83–1.20, residual ≤ 1.07).
+  Nothing I built meets all three.

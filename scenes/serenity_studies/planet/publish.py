@@ -61,6 +61,9 @@ def sheet(out, rows):
 
 
 live = [v for v in variants if frame(v['name'], 'shot', 10.25, SMALL)]
+# Round 2 leads the page: the original beside the three new variants.
+LEAD = ['original', 'crisp', 'charted', 'final']
+live = sorted(live, key=lambda v: (LEAD.index(v['name']) if v['name'] in LEAD else len(LEAD), v['id']))
 cell = lambda v, g, t, cap: (v, frame(v['name'], g, t, SMALL), cap)
 sheet(f'{OUT}/sheet-10.25.webp', [[cell(v, 'shot', 10.25, '10.25 s') for v in live[i:i + 2]] for i in range(0, len(live), 2)])
 sheet(f'{OUT}/sheet-7-12.webp', [[cell(v, 'shot', 7, '7.0 s'), cell(v, 'shot', 12, '12.0 s')] for v in live])
@@ -72,6 +75,14 @@ for v in live:
     f = frame(v['name'], 'bare', 10.25, LARGE)
     if f:
         Image.open(f).convert('RGB').crop((60, 40, 1060, 470)).save(f"{OUT}/crops/{v['name']}.webp", quality=95)
+fo, ff = frame('original', 'shot', 10.25, LARGE), frame('final', 'shot', 10.25, LARGE)
+if fo and ff:
+    side = Image.new('RGB', (2400, 1040))
+    side.paste(Image.open(fo).convert('RGB').crop((0, 0, 1200, 1040)), (0, 0))
+    side.paste(Image.open(ff).convert('RGB').crop((0, 0, 1200, 1040)), (1200, 0))
+    ImageDraw.Draw(side).text((20, 16), 'original', font=font(30), fill=(255, 230, 150))
+    ImageDraw.Draw(side).text((1220, 16), 'final', font=font(30), fill=(255, 230, 150))
+    side.save(f'{OUT}/side-original-final-2400.webp', quality=95)
 for name in plan['big']:
     Image.open(frame(name, 'shot', 10.25, LARGE)).convert('RGB').save(f'{OUT}/big/{name}.webp', quality=95)
 
@@ -124,12 +135,29 @@ if shot0 and bare0:
         detail = Yp - box(Yp, 4)
         metrics.setdefault(v['name'], {}).update(
             mean=float(Y[region].mean()),
+            p5=float(np.percentile(Y[region], 5)),
             band_mean=float(Y[band].mean()),
             band_detail=float(np.sqrt((detail[band] ** 2).mean()) * 255))
     for v in live:
         m, o = metrics[v['name']], metrics['original']
+        m['p5_ratio'] = m['p5'] / o['p5']
         m['mean_ratio'] = m['mean'] / o['mean']
         m['band_detail_ratio'] = m['band_detail'] / o['band_detail']
+
+# High-frequency energy, 2-8 px at 2400x1040 (box(1) minus box(4) of sRGB luminance), over the
+# open planet in the no-ship render: planet with limb > .02, away from the hull by 24 px.
+W2, H2 = map(int, LARGE.split('x'))
+shot2, bare2 = frame('original', 'shot', 10.25, LARGE), frame('original', 'bare', 10.25, LARGE)
+if shot2 and bare2:
+    planet2 = np.isfinite(np.fromfile(plan['maskLarge'], np.float32).reshape(H2, W2, 2)[..., 0])
+    open2 = planet2 & ~dilate(np.abs(lum(load(shot2)) - lum(load(bare2))) > .03, 24)
+    for v in live:
+        b = frame(v['name'], 'bare', 10.25, LARGE)
+        Y = lum(load(b))
+        hf = box(Y, 1) - box(Y, 4)
+        metrics[v['name']]['hf'] = float(np.sqrt((hf[open2] ** 2).mean()) * 255)
+    for v in live:
+        metrics[v['name']]['hf_ratio'] = metrics[v['name']]['hf'] / metrics['original']['hf']
 
 # Camera-compensated frame-to-frame residual: warp frame k+1 onto frame k through the
 # ground point each pixel sees, and take the RMS of what is left (sRGB, 0-255).
@@ -168,7 +196,7 @@ notes = open(f'{OUT}/notes.html').read() if os.path.exists(f'{OUT}/notes.html') 
 rows = []
 for v in live:
     m = metrics.get(v['name'], {})
-    nums = ' · '.join(f'{k} {m[k]:.3g}' for k in ('mean_ratio', 'band_detail_ratio', 'residual_7s_1200x520_ratio',
+    nums = ' · '.join(f'{k} {m[k]:.3g}' for k in ('mean_ratio', 'p5_ratio', 'hf_ratio', 'band_detail_ratio', 'residual_7s_1200x520_ratio',
                                                     'residual_10s_1200x520_ratio', 'residual_10s_2400x1040_ratio', 'frame_ms') if k in m)
     clip = f'<video src="{rel(clips[v["name"]])}" controls loop muted playsinline></video>' if v['name'] in clips else ''
     rows.append(f'<section><h3>{v["id"]} {html.escape(v["name"])}</h3><p>{html.escape(v["what"])}</p>{clip}'
@@ -181,7 +209,9 @@ video,img{{width:100%;display:block}}section{{display:inline-block;width:49%;ver
 section+section{{margin-left:1%}}h3{{margin:4px 0;color:#efd99a}}.m{{color:#8fa;font:12px ui-monospace}}
 figure{{margin:0 0 14px}}figcaption{{color:#aaa}}</style>
 <h1>Planet: a little more detail</h1>{notes}
-<h2>Clips, 6.0 to 12.0 s</h2>{''.join(rows)}
+<h2>Original against final, 2400x1040, 10.25 s (left half of the frame)</h2>
+<figure><img src="side-original-final-2400.webp"></figure>
+<h2>Clips, 6.0 to 12.0 s (round 2 first)</h2>{''.join(rows)}
 <h2>Sheets</h2><figure><img src="sheet-10.25.webp"><figcaption>Every variant at 10.25 s</figcaption></figure>
 <figure><img src="sheet-7-12.webp"><figcaption>7.0 and 12.0 s</figcaption></figure>
 <figure><img src="sheet-5-8.5.webp"><figcaption>5.0 and 8.5 s</figcaption></figure>

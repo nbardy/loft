@@ -15,8 +15,9 @@ node scenes/serenity_studies/planet/study.cjs --big blend,cities  # also 2400x10
 
 Each render batch runs under `agent-build --gpu-share` and lasts under about 8 minutes. Pass `--direct` if you
 are already inside a GPU slot. A frame is cached by a hash of the shared sources, the
-variant's own WGSL handler and its id. Editing one handler re-renders only that variant;
-editing shared code re-renders them all. Results go to
+WGSL chunks the variant actually reaches (its dispatcher case, its handler and everything
+they call, found by name), and its id. Editing one handler re-renders only that variant.
+Editing a shared helper re-renders only the variants that call it. Results go to
 `~/git/loft/out/serenity-studies/planet/index.html`, which shows clips first, then the sheets,
 the magnified crops, the large stills and `metrics.json`.
 
@@ -35,6 +36,9 @@ These are defined in [variants.js](variants.js) and rendered by the handler of t
 | 5 | atmosphere | Lambert falloff, aerial perspective and two faint layers above the limb |
 | 6 | storms | A cyclone with an eye and spiral bands, and storm towers with anvils and shadows |
 | 7 | blend | A restrained mix: cloud parallax and shadow, half-contrast coasts, the city network and aerial perspective |
+| 8 | crisp | The original layout and light level with structure inside it: a mean-preserving threshold of rank-normalised gradient noise, giving frayed cells, holes, filaments, sunward-lit tops and offset shadows |
+| 9 | charted | Crisp cloud at 85% over a teal-grey coastline; lights gather on coasts and metros and stop at the sea |
+| 10 | final | Charted judged at film size: cloud at 92%, coast at 85% contrast |
 
 To add a variant, append a row to `variants.js` with the next id, add
 `case <id>u: { return <handler>(g); }` to `studyPlanet()` and write the handler. Handlers

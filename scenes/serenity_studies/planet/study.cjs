@@ -32,17 +32,19 @@ const big=pick(list(opt('--big','')))
 const skip=new Set(list(opt('--skip','')))
 const direct=argv.includes('--direct')
 
-// ---- content keys: shared sources plus this variant's own handler
+// ---- content keys: the graph and template files, plus only the WGSL chunks this
+// variant reaches (its dispatcher case, its handler, and what they call), so adding
+// or editing one variant re-renders only the variants that share the edited code.
 const read=f=>fs.readFileSync(path.join(here,f),'utf8')
 const study=read('planet-study.wgsl')
-const chunks=study.split(/^(?=fn |const |struct |var)/m)
+const chunks=new Map(study.split(/^(?=fn |const |struct |var)/m).map(c=>[(/^(?:fn|const|struct|var<private>)\s+(\w+)/.exec(c)||[,''])[1],c]))
 function sourceKey(v){
-  const own=chunks.filter(c=>{
-    const m=/^fn (variant\w+)\(/.exec(c)
-    return !m||m[1]===v.handler
-  }).map(c=>c.startsWith('fn studyPlanet(')?c.split('\n').filter(l=>!/case \d+u:/.test(l)||l.includes(`case ${v.id}u:`)).join('\n'):c)
+  const dispatch=chunks.get('studyPlanet').split('\n').filter(l=>!/case \d+u:/.test(l)||l.includes(`case ${v.id}u:`)).join('\n')
+  const seen=new Set(),queue=[dispatch]
+  while(queue.length)for(const word of queue.pop().match(/\b\w+\b/g)??[])
+    if(chunks.has(word)&&word!=='studyPlanet'&&!seen.has(word)){seen.add(word);queue.push(chunks.get(word))}
   return createHash('sha256').update([read('fitted.loft'),read('planet-only.loft'),read('planet-sky.wgsl'),read('limb.wgsl'),
-    ...own,String(v.id),fs.statSync(LOFT).mtimeMs].join('\0')).digest('hex').slice(0,16)
+    dispatch,...[...seen].sort().map(k=>chunks.get(k)),String(v.id),fs.statSync(LOFT).mtimeMs].join('\0')).digest('hex').slice(0,16)
 }
 const keys=new Map(variants.map(v=>[v.name,sourceKey(v)]))
 const job=(v,graph,time,size)=>({variant:v.name,id:v.id,graph,time:+time.toFixed(4),size,
@@ -52,7 +54,7 @@ const job=(v,graph,time,size)=>({variant:v.name,id:v.id,graph,time:+time.toFixed
 const STILLS=[5,7,8.5,10.25,12],CLIP={from:6,to:12,fps:24},SHIMMER=[7,10],STEP=1/48
 const jobs=[],clips=[]
 for(const v of chosen){
-  for(const t of STILLS)jobs.push(job(v,'shot',t,SMALL))
+  for(const t of skip.has('times')?[10.25]:STILLS)jobs.push(job(v,'shot',t,SMALL))
   jobs.push(job(v,'bare',10.25,SMALL),job(v,'bare',10.25,LARGE))
   if(!skip.has('shimmer'))for(const t of SHIMMER)for(const size of [SMALL,LARGE])for(let k=0;k<5;k++)jobs.push(job(v,'bare',t+k*STEP,size))
   if(!skip.has('clips')){
@@ -67,7 +69,8 @@ for(const v of chosen){
     if(!fs.existsSync(mp4))jobs.push(...frames)
   }
 }
-for(const v of big)jobs.push(job(v,'shot',10.25,LARGE))
+// The original's 2400 frame gives the hull mask for the high-frequency measure.
+for(const v of [byName.get('original'),...big])jobs.push(job(v,'shot',10.25,LARGE))
 // --cost: GPU frame time of the whole shot and of the planet-only graph, three runs each.
 // The GPU is shared with other agents, so read these as rough relative numbers.
 const costs=[]
@@ -143,13 +146,14 @@ if(!skip.has('shimmer'))for(const t of SHIMMER)for(const size of [SMALL,LARGE])f
   if(!fs.existsSync(f))fs.writeFileSync(f,Buffer.from(warp(t+k*STEP,t+(k+1)*STEP,size).buffer))
   warps.push({t,k,size,file:f})
 }
-const mask=path.join(WORK,`mask-10.25-${SMALL}.f32`)
+const mask=path.join(WORK,`mask-10.25-${SMALL}.f32`),maskLarge=path.join(WORK,`mask-10.25-${LARGE}.f32`)
 if(!fs.existsSync(mask))fs.writeFileSync(mask,Buffer.from(warp(10.25,10.25,SMALL).buffer))
+if(!fs.existsSync(maskLarge))fs.writeFileSync(maskLarge,Buffer.from(warp(10.25,10.25,LARGE).buffer))
 
 // ---- sheets, crops, metrics and page
 const plan={out:OUT,variants:variants.map(v=>({...v,key:keys.get(v.name),chosen:chosen.includes(v)})),
   stills:STILLS,small:SMALL,large:LARGE,shimmer:SHIMMER,step:STEP,big:big.map(v=>v.name),
-jobs:jobs.filter(j=>!j.file.startsWith(WORK)),warps,mask,
+jobs:jobs.filter(j=>!j.file.startsWith(WORK)),warps,mask,maskLarge,
   clips:clips.map(c=>({name:c.v.name,mp4:c.mp4}))}
 fs.writeFileSync(path.join(WORK,'plan.json'),JSON.stringify(plan))
 execFileSync('uv',['run','--quiet','--with','pillow','--with','numpy','python','-I',path.join(here,'publish.py'),path.join(WORK,'plan.json')],{stdio:'inherit'})

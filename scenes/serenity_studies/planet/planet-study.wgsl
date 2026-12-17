@@ -25,6 +25,9 @@ fn studyPlanet(ray: vec3f,pixel: f32) -> vec3f {
         case 5u: { return variantAtmosphere(g); }
         case 6u: { return variantStorms(g); }
         case 7u: { return variantBlend(g); }
+        case 8u: { return variantCrisp(g); }
+        case 9u: { return variantCharted(g); }
+        case 10u: { return variantFinal(g); }
         default: { return vec3f(4.,0.,4.); }
     }
 }
@@ -497,5 +500,144 @@ fn variantBlend(g: PsGlobe) -> vec3f {
         }
         terrain = c;
     }
+    return psFinish(g,terrain);
+}
+
+// ---------------------------------------------------------------- round 2: crisp cloud, charted coasts
+
+// Quintic gradient noise, mean 0, std .1909. Three lsHash calls per four corners
+// give each corner a gradient in [-1,1]^3.
+fn psGrad(p: vec3f) -> f32 {
+    let i = floor(p);
+    let f = p-i;
+    let u = f*f*f*(f*(f*6.-15.)+10.);
+    let b = vec3u(vec3i(i));
+    let v = b.x+b.y*0x9e3779b9u+b.z*0x85ebca6bu+vec4u(0u,1u,0x9e3779b9u,0x9e3779bau);
+    let fx = vec4f(f.x,f.x-1.,f.x,f.x-1.);
+    let fy = vec4f(f.y,f.y,f.y-1.,f.y-1.);
+    let w = v+0x85ebca6bu;
+    let d0 = (lsHash(v)*2.-1.)*fx+(lsHash(v+0x5bd1e995u)*2.-1.)*fy+(lsHash(v+0x27d4eb2fu)*2.-1.)*f.z;
+    let d1 = (lsHash(w)*2.-1.)*fx+(lsHash(w+0x5bd1e995u)*2.-1.)*fy+(lsHash(w+0x27d4eb2fu)*2.-1.)*(f.z-1.);
+    let d = mix(d0,d1,u.z);
+    return mix(mix(d.x,d.y,u.x),mix(d.z,d.w,u.x),u.y);
+}
+
+// High-frequency cloud texture, rank-normalised to ~uniform on [0,1]. x: the value,
+// y: how much of the full texture survives the footprint (1 sharp, 0 all faded).
+// Each faded octave is removed from the variance, so the rank map stays honest
+// as px grows and the threshold below returns to the original's mean. Gain .72
+// keeps energy in the fine octaves, so thresholded edges fray instead of rounding.
+// The window [.2,.42] cycles per pixel lets the finest octave reach a 2.4-5 px period.
+fn psTexture(n: vec3f,px: f32) -> vec2f {
+    let z = dot(n,PS_POLE);
+    let s = n+1.1*z*PS_POLE;
+    let w = vec3f(lsNoise(s*31.+1.3),lsNoise(s*31.+5.9),lsNoise(s*31.+8.2))-.5;
+    var q = (s+.006*w)*110.;
+    var f = 110.;
+    var a = 1.;
+    var sum = 0.;
+    var total = 0.;
+    var spread = 0.;
+    for(var i = 0; i<7; i++){
+        let wt = 1.-smoothstep(.2,.42,f*px);
+        var v = .5;
+        // Gradient noise: thresholded value noise prints its cube lattice as stair-steps.
+        if(wt>0.) { v = .5+wt*psGrad(q); }
+        sum += a*v;
+        total += a;
+        spread += a*a*wt*wt;
+        a *= .72;
+        f *= 2.03;
+        q = PS_ROT*q*2.03+vec3f(1.7,9.2,4.1);
+    }
+    // One psGrad tap has std .1909 (measured on the CPU, out/.../gradstd.cjs);
+    // the full seven-octave sum has .0852.
+    let sigma = .1909*sqrt(spread)/total;
+    let u = .5+.5*tanh(.8*(sum/total-.5)/max(sigma,1.e-4));
+    return vec2f(u,sigma/.0852);
+}
+
+// The original cloud coverage c² kept as the local mean; within it a threshold
+// of the uniform texture: P(u < c²) = c², so cells, holes and frayed edges
+// appear without moving the mean. The smoothstep's own width w adds .19w where
+// c² is near zero; that bias is taken back so clear air stays clear.
+// x opacity, y the texture value (for top relief inside the cloud).
+fn psCrispCloud(g: PsGlobe,n: vec3f,px: f32) -> vec2f {
+    // Only the original's two coarse taps set the mean: thresholding its 140- and
+    // 417-cycle taps (unrotated value noise) printed their cube lattice as stair-steps.
+    let q = n*vec3f(23.,54.,23.);
+    let c = smoothstep(.34,.76,.33*lsNoise(q)+.31*lsNoise(2.7*q.yzx+8.1)+.18);
+    let base = c*c;
+    let t = psTexture(n,px);
+    let w = .14;
+    let cut = max(0.,smoothstep(-w,w,base-t.x)-.19*w*(1.-smoothstep(0.,w,base)));
+    return vec2f(mix(base,cut,.75*t.y),mix(.5,t.x,t.y));
+}
+
+// x opacity, y cloud-top light (sunward edges and bumpy tops), z ground shadow
+// (cloud standing .002 above the sun ray). All three average to the original.
+fn psCrispLayer(g: PsGlobe,gain: f32) -> vec3f {
+    let st = normalize(sunDir-dot(sunDir,g.n)*g.n+vec3f(1.e-6));
+    let a = psCrispCloud(g,g.n,g.px);
+    let a1 = psCrispCloud(g,normalize(g.n+1.5*g.px*st),g.px).x;
+    let sh = gain*psCrispCloud(g,psSunward(g.n,.002),g.px).x;
+    // Cloud that ends toward the sun is its lit face; cloud that begins is its shaded one.
+    let lit = clamp(1.+1.6*(a.x-a1),.55,1.6)*(.62+.76*a.y);
+    return vec3f(gain*a.x,lit,sh);
+}
+
+fn variantCrisp(g: PsGlobe) -> vec3f {
+    var terrain = vec3f(0.);
+    if(g.limb>0.){
+        let cl = psCrispLayer(g,1.);
+        // 1.05 returns the light the shadows take from the mean ground.
+        let ground = PS_DARK*(1.-.5*cl.z)*1.03;
+        terrain = mix(ground,PS_BRIGHT*cl.y,cl.x)*g.day;
+        if(cityLights) {
+            terrain *= PS_CITY;
+            terrain += psTown(g,psZone(g.n)*(1.-.88*cl.x),1.);
+        }
+    }
+    return psFinish(g,terrain);
+}
+
+// Charted ground: sea, shelf and a cool teal-grey land, lights gathered on the coasts.
+const PS_CHART_SEA = .455;
+fn psCharted(g: PsGlobe,cloudGain: f32,landGain: f32,lightGain: f32) -> vec3f {
+    let l = psLand(g.n,g.px);
+    let e = .002+5.*g.px;
+    let land = smoothstep(PS_CHART_SEA-e,PS_CHART_SEA+e,l);
+    let shelf = smoothstep(PS_CHART_SEA-.04,PS_CHART_SEA,l)*(1.-land);
+    let tex = psFbm(g.n+vec3f(4.,4.,1.),30.,6,.55,g.px);
+    let sea = mix(PS_DARK*.95,vec3f(.011,.028,.034),shelf);
+    let rock = vec3f(.015,.029,.036)*(.85+.3*tex);
+    let surface = mix(PS_DARK,mix(sea,rock,land),landGain);
+    let cl = psCrispLayer(g,cloudGain);
+    var c = mix(surface*(1.-.5*cl.z)*1.05,PS_BRIGHT*cl.y,cl.x)*g.day;
+    if(cityLights) {
+        c *= PS_CITY;
+        // Coasts and metros hold the people; interiors are dark and the sea has none.
+        let coast = exp2(-pow((l-PS_CHART_SEA)/.025,2.));
+        let m = psMetros(psChart(g.n),g.px);
+        let people = land*(.12+1.3*coast)*(.35+m.x);
+        let mask = smoothstep(.05,.45,people);
+        c += lightGain*(.7+.9*min(m.x,2.))*psTown(g,mask*(1.-.88*cl.x),.33);
+    }
+    return c;
+}
+
+fn variantCharted(g: PsGlobe) -> vec3f {
+    var terrain = vec3f(0.);
+    if(g.limb>0.) { terrain = psCharted(g,.85,1.,1.3); }
+    return psFinish(g,terrain);
+}
+
+fn variantFinal(g: PsGlobe) -> vec3f {
+    var terrain = vec3f(0.);
+    // Judged at film size: charted's coast and lights, with fuller cloud and the coast at
+    // 85% contrast. A world-fixed clear anticyclone under the hull was tried and cut: at the
+    // size that hid it behind the hull it barely lowered the silhouette band (1.48 to 1.36)
+    // and it cost 5% of the mean.
+    if(g.limb>0.) { terrain = psCharted(g,.92,.85,1.25); }
     return psFinish(g,terrain);
 }
