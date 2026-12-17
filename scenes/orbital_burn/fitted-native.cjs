@@ -6,7 +6,7 @@ const {execFileSync}=require('node:child_process')
 const [camera='Flight',second='10.25',size='2400x1040',out=dir+'/native.png',channel='0',local='0',engine='live',samples='1']=process.argv.slice(2)
 const time=Number(second),[w,h]=size.split('x').map(Number)
 if(!Number.isFinite(time)||time<0||time>18)throw Error('Time is outside the 18 second flight')
-const {hashes}=prepare()
+if(!/^[1-9][0-9]*x[1-9][0-9]*$/.test(size)||!Number.isSafeInteger(w*h))throw RangeError('Expected positive integer WxH')
 const pose=rig.pose(camera,time)
 pose.pass=Number(channel)
 pose.local=Number(local)
@@ -14,10 +14,11 @@ if(!['live','cinema'].includes(engine))throw Error('Expected live or cinema')
 const cinema=engine==='cinema'
 if(!Number.isInteger(+samples)||+samples<1||+samples>65536||(!cinema&&+samples>1))
   throw RangeError('Use 1..65536 Cinema samples or 1 Live frame')
+if(cinema&&w*h>8294400)throw RangeError('Cinema supports up to 8294400 pixels')
+const {hashes}=prepare()
 const args=['render','scenes/orbital_burn/'+(cinema?'cinema':'fitted')+'.loft','--size',size,'--time',String(time),'--out',out]
 const tables={Lens:rig.pack(pose,w,h),Dials:rig.dials(),Gear:rig.gearRows(pose.fold)}
 if(cinema){
-  if(w*h>2496000)throw RangeError('Cinema supports up to 2496000 pixels')
   args.push('--set','cinema_pixels='+w*h)
   const load=(name,ArrayType)=>{
     const data=readFileSync(dir+'/'+name+'.bin')

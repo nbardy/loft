@@ -2,7 +2,9 @@ use self::fitted_scene::{fit_scene,print_scene,contact_depth_pass,KeyDepth,BulbM
 use stdlib::engines::cinema_pathtrace::{cinema_pathtrace}
 use stdlib::render::atrous_split::{atrous_filter,DiffuseB,GlossyB}
 
-param cinema_pixels: u = 2496000 in 1..2496000
+# The browser film keeps Paths below 128 MiB. A native adapter with a
+# larger binding can use up to 3840 × 2160 at 48 bytes per pixel.
+param cinema_pixels: u = 2496000 in 1..8294400
 
 struct Block { value: v4 }
 struct FilmPath { diffuse: v4, glossy: v4, direct: v4 }
