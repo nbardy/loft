@@ -25,4 +25,6 @@ module.exports=[
     what:'Crisp cloud thinned 15% over a teal-grey coastline; the original sparkle gathered along coasts and metros, stopping at the sea.'},
   {id:10,name:'final',handler:'variantFinal',
     what:'Charted judged at film size: crisp cloud at 92% over the coastline at 85% contrast, with the coast-gathered lights.'},
+  {id:11,name:'soft',handler:'variantSoft',
+    what:'The original soft cloud with wisps where it thins, gentle sunward shading and a faint blurred shadow, over charted coasts at 78% with lights along the shore.'},
 ]

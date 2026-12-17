@@ -167,3 +167,42 @@ both bind, I will show the trade and not mask around the ship.
 - The conflicts are real. Every target on detail (HF ≥ 1.5) fights the band (≤ 1.15) and the residual
   (≤ 1.15). Weather and blend sit at the other end (HF 0.84–1.10, band 0.83–1.20, residual ≤ 1.07).
   Nothing I built meets all three.
+
+## Round 3: soft (written before its first render)
+
+The crisp threshold gave every edge the same sharpness and every patch the same flat grey. Soft
+keeps the original cloud `c²` as the body, with no threshold. A zero-mean modulation multiplies it:
+`α = c²·(1 + 2.4·thin·(m − .5))`. Here `m` is three octaves (160, 330 and 680 cycles) of quintic gradient noise
+stretched 2.1× east-west, and `thin = 1 − smoothstep(.1,.55,c²)`. So wisps and streaks are
+strongest in thin cloud and at the fringes, which dissolve at different rates, while thick cores
+keep the original. Cores get only a gentle sunward term, `1 + .5(c²(n) − c²(n + .004·sun))`, which has zero mean
+and acts at a fixed scale, not per pixel. The ground shadow is `.35·c²` sampled .002 sunward, blurred by
+construction because `c²` is smooth. Under it is charted's coast at 78% contrast. The land field is cut to six
+octaves (to about 160 cycles), so no small isolated lakes or inlets form. Lights gather on the coast
+(interior weight .05 instead of .12), so the top-left land is no longer an even star field.
+
+| at 10.25 s | prediction | target |
+|---|---|---|
+| mean | 0.98–1.02 | ±3% |
+| p5 | 0.85–0.97 | ≤ 1 |
+| HF 2–8 px at 2400 | 1.2–1.35 (lights and coast about +.25, wisps about +.05) | 1.2–1.35 |
+| band next to hull | 1.1–1.3 | ≤ 1.2 |
+| residual 7/10 s, both sizes | 1.05–1.3: no cloud edges, but the coast edge and the lights at 1.25× stay | ≤ 1.2 |
+
+The risk is the residual and band coming from the lights, since charted's gathered sparkle is brighter than the
+original's. If it misses, the next lever is light gain against the sparkle budget.
+
+Soft, round 1 (measured): mean 1.063, p5 0.81, HF 1.13, band 0.83, residual 1.62 / 1.46 at 7 s and
+1.33 / 1.16 at 10 s. Band and p5 were right. Mean was high, HF low and residual high, all against the prediction.
+The residual map at 7 s sits on the lit land: the packed lights carry the original
+district renderer's own shimmer. Round 2 drops the light gain from 1.25 to .85 with flatter metros, raises
+the wisp strength from 2.4 to 3.6 over a wider thin range, and doubles the gentle sunward term. Prediction: mean 1.00–1.03,
+HF 1.15–1.25, band 0.8–0.95, residual 1.1–1.3 at 7 s.
+
+Soft, round 2 (measured, the last round): mean 1.002 ✓, p5 0.81 ✓, band 0.70 ✓, residual 1.20 /
+1.07 at 7 s and 1.04 / 0.98 at 10 s ✓ (just at the 1.2 limit), **HF 0.93 ✗** (target 1.2–1.35).
+Mean, band and residual were right; HF was wrong. Taking the light gain down to fix the residual
+also removed most of the high-frequency energy, because the lights, not the wisps, were carrying the
+2–8 px band. The wisps add visible streaks inside thin cloud, but they sit at 160–680 cycles, which is mostly
+coarser than 8 px at 2400. A small dark inlet beside the bay above the upper fin survives the six-octave
+land; the bay itself is a large-scale feature of the land field. I stopped here, as asked.

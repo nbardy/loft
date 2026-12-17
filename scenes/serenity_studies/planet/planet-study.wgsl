@@ -28,6 +28,7 @@ fn studyPlanet(ray: vec3f,pixel: f32) -> vec3f {
         case 8u: { return variantCrisp(g); }
         case 9u: { return variantCharted(g); }
         case 10u: { return variantFinal(g); }
+        case 11u: { return variantSoft(g); }
         default: { return vec3f(4.,0.,4.); }
     }
 }
@@ -639,5 +640,67 @@ fn variantFinal(g: PsGlobe) -> vec3f {
     // size that hid it behind the hull it barely lowered the silhouette band (1.48 to 1.36)
     // and it cost 5% of the mean.
     if(g.limb>0.) { terrain = psCharted(g,.92,.85,1.25); }
+    return psFinish(g,terrain);
+}
+fn psWisps(n: vec3f,px: f32) -> f32 {
+    // Round 3 (soft). Density wisps: three octaves of gradient noise, stretched
+    // east-west, mean .5. (Comments sit inside so final's cache key is unchanged.)
+    let z = dot(n,PS_POLE);
+    var q = (n+1.1*z*PS_POLE)*160.;
+    var f = 160.;
+    var a = 1.;
+    var s = 0.;
+    var total = 0.;
+    for(var i = 0; i<3; i++){
+        s += a*psFade(f,px)*psGrad(q);
+        total += a;
+        a *= .7;
+        f *= 2.06;
+        q = PS_ROT*q*2.06+vec3f(4.1,.7,2.3);
+    }
+    return .5+s/total;
+}
+
+// Charted's land with six octaves (to ~160 cycles): the same coasts at large scale,
+// without the small isolated lakes and inlets that read as objects.
+fn psBroadLand(n: vec3f,px: f32) -> f32 {
+    let w = vec3f(lsNoise(n*3.1+.5),lsNoise(n*3.1+4.4),lsNoise(n*3.1+9.9))-.5;
+    return psFbm(n+.22*w+vec3f(.31,.17,.53),4.3,6,.55,px);
+}
+
+fn variantSoft(g: PsGlobe) -> vec3f {
+    var terrain = vec3f(0.);
+    if(g.limb>0.){
+        let st = normalize(sunDir-dot(sunDir,g.n)*g.n+vec3f(1.e-6));
+        // The original's own soft body; wisps modulate it, mostly where it is thin.
+        let c = psCloud(g,g.n);
+        let body = c*c;
+        let thin = 1.-smoothstep(.1,.7,body);
+        let a = clamp(body*(1.+3.6*thin*(psWisps(g.n,g.px)-.5)),0.,1.);
+        let c1 = psCloud(g,normalize(g.n+.004*st));
+        let lit = 1.+(body-c1*c1);
+        let cs = psCloud(g,psSunward(g.n,.002));
+        let shadow = .35*cs*cs;
+        // Charted's coast at 78% contrast.
+        let l = psBroadLand(g.n,g.px);
+        let e = .002+5.*g.px;
+        let land = smoothstep(PS_CHART_SEA-e,PS_CHART_SEA+e,l);
+        let shelf = smoothstep(PS_CHART_SEA-.04,PS_CHART_SEA,l)*(1.-land);
+        let tex = psFbm(g.n+vec3f(4.,4.,1.),30.,6,.55,g.px);
+        let sea = mix(PS_DARK*.95,vec3f(.011,.028,.034),shelf);
+        let rock = vec3f(.015,.029,.036)*(.85+.3*tex);
+        let surface = mix(PS_DARK,mix(sea,rock,land),.78);
+        terrain = mix(surface*(1.-shadow),PS_BRIGHT*lit,a)*g.day;
+        if(cityLights) {
+            terrain *= PS_CITY;
+            // Lights hug the shore; interiors hold few, so land does not read as a star field.
+            let coast = exp2(-pow((l-PS_CHART_SEA)/.025,2.));
+            let m = psMetros(psChart(g.n),g.px);
+            let mask = smoothstep(.08,.55,land*(.05+1.3*coast)*(.35+m.x));
+            // Round 2: gain .85 (from 1.25) and flatter metros. Packed brighter lights carried
+            // the original district shimmer into the motion residual (1.6x at 7 s) and +6% mean.
+            terrain += .85*(.8+.5*min(m.x,2.))*psTown(g,mask*(1.-.88*a),.33);
+        }
+    }
     return psFinish(g,terrain);
 }

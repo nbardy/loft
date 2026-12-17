@@ -62,7 +62,7 @@ def sheet(out, rows):
 
 live = [v for v in variants if frame(v['name'], 'shot', 10.25, SMALL)]
 # Round 2 leads the page: the original beside the three new variants.
-LEAD = ['original', 'crisp', 'charted', 'final']
+LEAD = ['original', 'soft', 'final', 'crisp', 'charted']
 live = sorted(live, key=lambda v: (LEAD.index(v['name']) if v['name'] in LEAD else len(LEAD), v['id']))
 cell = lambda v, g, t, cap: (v, frame(v['name'], g, t, SMALL), cap)
 sheet(f'{OUT}/sheet-10.25.webp', [[cell(v, 'shot', 10.25, '10.25 s') for v in live[i:i + 2]] for i in range(0, len(live), 2)])
@@ -75,14 +75,16 @@ for v in live:
     f = frame(v['name'], 'bare', 10.25, LARGE)
     if f:
         Image.open(f).convert('RGB').crop((60, 40, 1060, 470)).save(f"{OUT}/crops/{v['name']}.webp", quality=95)
-fo, ff = frame('original', 'shot', 10.25, LARGE), frame('final', 'shot', 10.25, LARGE)
-if fo and ff:
-    side = Image.new('RGB', (2400, 1040))
-    side.paste(Image.open(fo).convert('RGB').crop((0, 0, 1200, 1040)), (0, 0))
-    side.paste(Image.open(ff).convert('RGB').crop((0, 0, 1200, 1040)), (1200, 0))
-    ImageDraw.Draw(side).text((20, 16), 'original', font=font(30), fill=(255, 230, 150))
-    ImageDraw.Draw(side).text((1220, 16), 'final', font=font(30), fill=(255, 230, 150))
-    side.save(f'{OUT}/side-original-final-2400.webp', quality=95)
+# Left half of the 2400x1040 frame, original beside each lead variant.
+for other in ('final', 'soft'):
+    fo, ff = frame('original', 'shot', 10.25, LARGE), frame(other, 'shot', 10.25, LARGE)
+    if fo and ff:
+        side = Image.new('RGB', (2400, 1040))
+        side.paste(Image.open(fo).convert('RGB').crop((0, 0, 1200, 1040)), (0, 0))
+        side.paste(Image.open(ff).convert('RGB').crop((0, 0, 1200, 1040)), (1200, 0))
+        ImageDraw.Draw(side).text((20, 16), 'original', font=font(30), fill=(255, 230, 150))
+        ImageDraw.Draw(side).text((1220, 16), other, font=font(30), fill=(255, 230, 150))
+        side.save(f'{OUT}/side-original-{other}-2400.webp', quality=95)
 for name in plan['big']:
     Image.open(frame(name, 'shot', 10.25, LARGE)).convert('RGB').save(f'{OUT}/big/{name}.webp', quality=95)
 
@@ -209,7 +211,8 @@ video,img{{width:100%;display:block}}section{{display:inline-block;width:49%;ver
 section+section{{margin-left:1%}}h3{{margin:4px 0;color:#efd99a}}.m{{color:#8fa;font:12px ui-monospace}}
 figure{{margin:0 0 14px}}figcaption{{color:#aaa}}</style>
 <h1>Planet: a little more detail</h1>{notes}
-<h2>Original against final, 2400x1040, 10.25 s (left half of the frame)</h2>
+<h2>Original against soft and final, 2400x1040, 10.25 s (left half of the frame)</h2>
+<figure><img src="side-original-soft-2400.webp"></figure>
 <figure><img src="side-original-final-2400.webp"></figure>
 <h2>Clips, 6.0 to 12.0 s (round 2 first)</h2>{''.join(rows)}
 <h2>Sheets</h2><figure><img src="sheet-10.25.webp"><figcaption>Every variant at 10.25 s</figcaption></figure>
