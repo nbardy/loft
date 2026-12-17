@@ -1,6 +1,14 @@
-// Include in a fragment stage with fn alloy_load(i:u32)->u32 for packAlloy().
+// Include with fn alloy_load(i:u32)->u32 for packAlloy().
 // Supply the position, geometric normal and lights in the same object frame.
-// Call all three material functions before divergent exits for derivatives.
+// For a traced surface supply explicit rest-space derivatives. Fragment
+// callers can keep the implicit wrappers before any divergent exits.
+struct AlloyFootprint {
+    dx:vec3f, dy:vec3f, nx:vec3f, ny:vec3f, du:vec2f, dv:vec2f,
+}
+fn alloyFootprint(p:vec3f,n:vec3f,uv:vec2f)->AlloyFootprint {
+    return AlloyFootprint(dpdx(p),dpdy(p),dpdx(n),dpdy(n),dpdx(uv),dpdy(uv));
+}
+
 const MATTE=0i;
 const ENAMEL=1i;
 const BLUED=2i;
@@ -171,6 +179,10 @@ fn rolledAlloy(p:vec3f,gn:vec3f,pigment:vec3f,finish:i32,uv:vec2f,polished:f32,b
 // For physically modelled returns, latches and fasteners. Follow the long
 // axis of the formed blank, retaining only the small radius of its cut edge.
 fn formedAlloy(p:vec3f,gn:vec3f,pigment:vec3f,finish:i32,uv:vec2f,polished:f32,bakedAccess:f32,formed:bool)->Alloy {
+    return formedAlloyAt(p,gn,pigment,finish,uv,polished,bakedAccess,formed,alloyFootprint(p,gn,uv));
+}
+
+fn formedAlloyAt(p:vec3f,gn:vec3f,pigment:vec3f,finish:i32,uv:vec2f,polished:f32,bakedAccess:f32,formed:bool,foot:AlloyFootprint)->Alloy {
     let panel=finish==ENAMEL || finish==BLUED;
     let copper=finish==COPPER || finish==BRASS;
     let tool=finish==MACHINED || copper || finish==BLACKENED || finish==NICKEL;
@@ -180,12 +192,12 @@ fn formedAlloy(p:vec3f,gn:vec3f,pigment:vec3f,finish:i32,uv:vec2f,polished:f32,b
 
     // Contract normal derivatives against the inverse surface metric.
     // This keeps curvature and the chart bevel independent of camera roll.
-    let dx=dpdx(p);
-    let dy=dpdy(p);
-    let nx=dpdx(gn);
-    let ny=dpdy(gn);
-    let du=dpdx(uv);
-    let dv=dpdy(uv);
+    let dx=foot.dx;
+    let dy=foot.dy;
+    let nx=foot.nx;
+    let ny=foot.ny;
+    let du=foot.du;
+    let dv=foot.dv;
     let x2=max(1.e-12,dot(dx,dx));
     let y2=max(1.e-12,dot(dy,dy));
     let xy=dot(dx,dy);
@@ -315,8 +327,12 @@ fn formedAlloy(p:vec3f,gn:vec3f,pigment:vec3f,finish:i32,uv:vec2f,polished:f32,b
 }
 
 fn wearCoat(a:Alloy,p:vec3f,n:vec3f,chart:vec2f,strength:f32)->Alloy {
-    let dx=dpdx(p);
-    let dy=dpdy(p);
+    return wearCoatAt(a,p,n,chart,strength,alloyFootprint(p,n,chart));
+}
+
+fn wearCoatAt(a:Alloy,p:vec3f,n:vec3f,chart:vec2f,strength:f32,foot:AlloyFootprint)->Alloy {
+    let dx=foot.dx;
+    let dy=foot.dy;
     if strength<=0. {return a;}
     let d=raDetail(RA_WEAR,p/.637,dx/.637,dy/.637,raWeights(n));
     let gradient=d.slope-n*dot(d.slope,n);
@@ -341,9 +357,13 @@ fn wearCoat(a:Alloy,p:vec3f,n:vec3f,chart:vec2f,strength:f32)->Alloy {
 // A maintenance pass leaves long scuffs in the direction the skin was
 // stripped. A larger impression of the same scoring die leaves a broad burr.
 fn scourAlloy(a:Alloy,p:vec3f,n:vec3f,chart:vec2f,paint:vec3f,strength:f32)->Alloy {
-    let dx=dpdx(p);
-    let dy=dpdy(p);
-    let edgeWidth=fwidth(chart);
+    return scourAlloyAt(a,p,n,chart,paint,strength,alloyFootprint(p,n,chart));
+}
+
+fn scourAlloyAt(a:Alloy,p:vec3f,n:vec3f,chart:vec2f,paint:vec3f,strength:f32,foot:AlloyFootprint)->Alloy {
+    let dx=foot.dx;
+    let dy=foot.dy;
+    let edgeWidth=abs(foot.du)+abs(foot.dv);
     if strength<=0. {return a;}
     let w=raWeights(n);
     // The rolling direction is along the keel. Stops, wiped streaks and
@@ -384,8 +404,12 @@ fn scourAlloy(a:Alloy,p:vec3f,n:vec3f,chart:vec2f,paint:vec3f,strength:f32)->All
 }
 
 fn scoreAlloy(a:Alloy,p:vec3f,gn:vec3f,pigment:vec3f,chart:vec2f,strength:f32,polish:f32)->Alloy {
-    let dx=dpdx(p);
-    let dy=dpdy(p);
+    return scoreAlloyAt(a,p,gn,pigment,chart,strength,polish,alloyFootprint(p,gn,chart));
+}
+
+fn scoreAlloyAt(a:Alloy,p:vec3f,gn:vec3f,pigment:vec3f,chart:vec2f,strength:f32,polish:f32,foot:AlloyFootprint)->Alloy {
+    let dx=foot.dx;
+    let dy=foot.dy;
     let fp=sqrt(length(cross(dx,dy)));
     let amount=strength*(1.-.48*polish);
     if amount<=0. {return a;}

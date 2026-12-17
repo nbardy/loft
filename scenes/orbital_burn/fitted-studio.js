@@ -4,6 +4,7 @@ const byId=id=>document.getElementById(id)
 const canvas=byId('ship'), statusLine=byId('status')
 const rig=fittedRig(), clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x))
 const query=new URLSearchParams(location.search)
+const cinema=plan.tables.Tree!==undefined
 const first={view:query.get('view')||'Flight',time:Number(query.get('time')??10.25),
   finish:Number(query.get('finish')??0),channel:Number(query.get('channel')??0),local:Number(query.get('local')??0)}
 async function unpack(key,hash) {
@@ -29,7 +30,11 @@ async function unpack(key,hash) {
 async function openScene(){
   if(!navigator.gpu)throw Error('WebGPU is unavailable. Open this file in a WebGPU browser with hardware acceleration enabled.')
   const wave=name=>plan.passes.find(p=>p.name===name).wave
-  const end=wave('collect'),glass=wave('glass_light'),close=wave('close_depth'),contact=wave('contact_depth')
+  const end=wave('collect'),glass=wave('glass_light'),contact=wave('contact_depth')
+  const close=cinema?null:wave('close_depth')
+  const start=cinema?wave('open_exposure'):null
+  const trace=cinema?wave('trace_mesh'):null
+  const accumulate=cinema?wave('expose_mesh'):null
   ;[canvas.width,canvas.height]=plan.size
   await wasm_bindgen({module_or_path:await unpack('wasm')})
   statusLine.textContent='Preparing '+plan.passes.length+' Loft passes…'
@@ -37,6 +42,7 @@ async function openScene(){
   const write=(name,data)=>gpu.write(plan.tables[name],new Uint8Array(data.buffer,data.byteOffset,data.byteLength))
   let vertices,corners,gear,fold
   for(const [name,hash] of Object.entries(assets.hashes)){
+    if(cinema&&name==='Transfer')continue
     statusLine.textContent='Loading '+name.toLowerCase()+'…'
     const data=await unpack(name,hash)
     write(name,data)
@@ -44,6 +50,11 @@ async function openScene(){
     if(name==='Corners')corners=new Uint32Array(data.buffer)
   }
 
+  if(cinema){
+    statusLine.textContent='Indexing '+(corners.length/3).toLocaleString()+' triangles…'
+    write('Tree',fittedTree(vertices,corners,rig.gearRows(0)))
+  }
+  let sampleCount=0,imageKey
   const mutable={Vessel:160,Flies:3072*144,Inbox:3072*32*4,Cells:4096*4,Sprites:3072*64}
   let ticks=0, previous='', last,lighting,crop
   async function advance(target,controls){
@@ -73,6 +84,45 @@ async function openScene(){
       fold=p.fold
       gear=rig.gearRows(fold)
       write('Gear',gear)
+    }
+    if(cinema){
+      const {samples=1,reset=false,depth=5,pupil=false,raw=false}=options
+      if(!Number.isInteger(samples)||samples<1||samples>65536)throw RangeError('Expected 1 to 65536 samples')
+      if(!Number.isInteger(depth)||depth<1||depth>5)throw RangeError('Expected 1 to 5 path vertices')
+      const frame=new Float32Array(52)
+      frame.set(rows)
+      // Physical pupil sampling and the post lens are mutually exclusive.
+      if(pupil){frame[2]=0;frame[3]=0;frame[48]=p.aperture*.026}
+      frame[49]=+raw;frame[50]=depth
+      const key=previous+'/'+frame.join()
+      const changed=reset||key!==imageKey
+      if(changed)sampleCount=0
+      frame[46]=Number(changed)
+      let commands=0
+      write('Lens',frame)
+      if(changed)commands+=gpu.render(time,end+1,start-1)
+      const height=canvas.height,strip=canvas.width>1200?160:height
+      while(sampleCount<samples){
+        commands+=gpu.render(time,start,trace-1)
+        for(let y=0;y<height;y+=strip){
+          frame[44]=y;frame[45]=Math.min(height,y+strip)
+          write('Lens',frame)
+          commands+=gpu.render(time,trace,trace)
+          if(strip<height&&((y/strip)&1))await gpu.idle()
+        }
+        commands+=gpu.render(time,trace+1,accumulate)
+        sampleCount++
+        frame[46]=0
+        if(sampleCount<samples){
+          write('Lens',frame)
+          if(strip<height||(sampleCount&1)===0)await gpu.idle()
+        }
+      }
+      commands+=gpu.render(time,accumulate+1)
+      const result=capture?capture(canvas):{ticks,commands,samples:sampleCount}
+      await gpu.idle()
+      last=p;imageKey=key
+      return result
     }
     write('Lens',rows)
     // Changing the eye cannot change the swarm, bulb irradiance or sun
@@ -121,7 +171,7 @@ async function openScene(){
     if(!distance)return {}
     return {aim:eye.map((x,i)=>x+ray[i]*distance),range:distance,size:p.size*distance/p.range}
   }
-  return {render,focus,plan}
+  return {render,focus,plan,get sampleCount(){return sampleCount}}
 }
 
 function controlsFor(studio){
@@ -140,7 +190,22 @@ function controlsFor(studio){
     adjust[key]=key==='aim'?values:values[0]
   }
   studio.cameraEdits=()=>Object.fromEntries(cameraKeys.filter(k=>k in adjust).map(k=>[k,adjust[k]]))
-  let busy=false,dirty=false,pick,save=false
+  const engine=byId('engine'),samples=byId('samples')
+  engine.selectedIndex=Number(cinema)
+  byId('grain').hidden=!cinema
+  const automatic=cinema&&!query.has('manual')
+  if(cinema){
+    local.options[3].text='Direct only'
+    local.title='Include reflected and diffuse continuation paths'
+    channel.options[4].text='Surface / sun'
+  }
+  engine.onchange=()=>{
+    const u=new URL(location.href)
+    for(const [k,v] of Object.entries({...state,...adjust,cinema:engine.selectedIndex}))u.searchParams.set(k,v)
+    location.assign(u)
+  }
+  let busy=false,dirty=false,pick,save=false,refine
+  samples.onchange=()=>draw()
   const sliders=[]
   const pose=()=>({...rig.pose(state.view,state.time),...adjust})
   const stop=()=>{playing=false;play.textContent='Play'}
@@ -154,7 +219,8 @@ function controlsFor(studio){
     const p=pose()
     for(const f of sliders)f(p)
   }
-  async function draw(){
+  async function draw(more=false){
+    clearTimeout(refine)
     dirty=true
     if(busy)return
     busy=true
@@ -171,7 +237,9 @@ function controlsFor(studio){
         refresh()
         const capture=save
         save=false
-        const result=await studio.render({...state,...adjust,controls:{...settings}},capture?c=>c.toDataURL('image/webp',.95):null)
+        const target=more?studio.sampleCount+1:1
+        more=false
+        const result=await studio.render({...state,...adjust,samples:target,controls:{...settings}},capture?c=>c.toDataURL('image/webp',.95):null)
         if(capture){
           const a=document.createElement('a')
           a.download='Serenity-'+state.view+'-'+state.time.toFixed(3)+'.webp'
@@ -180,6 +248,11 @@ function controlsFor(studio){
         }
       }while(dirty)
       statusLine.textContent=''
+      if(cinema){
+        byId('progress').textContent=studio.sampleCount+' spp'
+        if(automatic&&!playing&&studio.sampleCount<+samples.value)
+          refine=setTimeout(()=>draw(true),studio.sampleCount===1?220:10)
+      }
     }catch(e){stop();fail(e);throw e}finally{busy=false}
   }
   function select(camera,second=state.time){
@@ -211,7 +284,7 @@ function controlsFor(studio){
   play.onclick=start
   byId('begin').onclick=()=>{select('Flight',0);start()}
   for(const [label,camera,t] of [['Ignition','Flight',1.66],['Reveal','Flight',7.55],['Orbit','Flight',10.25],
-    ['Jump','Flight',13.2],['Rivets','Rivets'],['Ring','Ring'],['Cockpit','Deck'],['Wash','Wash'],['Rex','Rex'],['Hangar','Hangar']]){
+    ['Jump','Flight',13.2],['Neck','Neck'],['Cover','Cover'],['Rivets','Rivets'],['Ring','Ring'],['Cockpit','Deck'],['Wash','Wash'],['Rex','Rex'],['Hangar','Hangar']]){
     const b=document.createElement('button')
     b.textContent=label
     b.onclick=()=>select(camera,t)
@@ -260,7 +333,7 @@ function controlsFor(studio){
       draw()
     }
   }
-  byId('info').textContent=plan.size.join(' × ')+' · 2 projections × 4 MSAA · '+plan.sha256.slice(0,10)
+  byId('info').textContent=plan.size.join(' × ')+(cinema?' · Path tracing · 5 vertices · ':' · 2 projections × 4 MSAA · ')+plan.sha256.slice(0,10)
   return draw()
 }
 function fail(e){statusLine.textContent='Loft could not render this frame.\n'+String(e)}

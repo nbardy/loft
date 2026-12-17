@@ -14,6 +14,7 @@ header small,output,footer,summary span{font:12px ui-monospace,monospace;color:v
 header small{margin-left:auto;letter-spacing:.035em}
 button,select{cursor:pointer;background:#151a20;color:var(--ink);font:inherit;border:1px solid var(--line);border-radius:7px;padding:7px 12px}
 button:hover,select:hover{border-color:var(--accent)}
+[hidden]{display:none!important}
 #play{background:var(--accent);color:#14110e;min-width:78px;font-weight:600}
 input{min-width:0;accent-color:var(--accent);cursor:pointer;margin:0}
 #time{flex:1;min-width:100px}
@@ -47,9 +48,11 @@ footer{justify-content:space-between}
 <header>
 <h1>Serenity</h1>
 <select id="view" aria-label="Camera"></select>
+<select id="engine" aria-label="Engine"><option>Live</option><option>Cinema</option></select>
 <select id="finish" aria-label="Finish"><option>Weathered</option><option>Chrome</option></select>
 <select id="channel" aria-label="Material channel"><option>Beauty</option><option>Base color</option><option>Normals</option><option>Roughness</option><option>Occlusion / sun / glow</option><option>Local reflections</option><option>Local bounce</option></select>
 <select id="local" aria-label="Local lighting" title="Which reflections and bounce to add to the baked lighting"><option>Full lighting</option><option>Skip local reflections</option><option>Skip local bounce</option><option>Baked + direct only</option></select>
+<label id="grain" hidden><select id="samples" aria-label="Target samples per pixel"><option value="8">8 spp</option><option value="32" selected>32 spp</option><option value="128">128 spp</option><option value="512">512 spp</option></select><output id="progress"></output></label>
 <small>LOFT &nbsp; / &nbsp; WEBGPU</small>
 </header>
 <main>

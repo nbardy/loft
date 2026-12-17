@@ -122,7 +122,8 @@ pub schedule cinema_sample(world,batch,depth,radius,focus) {
 # world is a WGSL scene fragment. pixels is the film table capacity; batch,
 # depth, pupil radius (m) and axial focus distance (m) are positive literals
 # except radius may be zero. film(raw,filtered) maps linear HDR to display.
-pub schedule cinema_pathtrace(world,pixels,batch,depth,radius,focus,film,sample_pass = cinema_sample) {
+# HDR composites can consume atrous_filter(film) before glare and display.
+pub schedule cinema_pathtrace(world,pixels,batch,depth,radius,focus,film,sample_pass = cinema_sample,develop = atrous_split) {
   table(CinemaDiffuse,row: CinemaRow,capacity: pixels)
   table(CinemaGlossy,row: CinemaRow,capacity: pixels)
   table(CinemaAlbedo,row: CinemaRow,capacity: pixels)
@@ -133,5 +134,5 @@ pub schedule cinema_pathtrace(world,pixels,batch,depth,radius,focus,film,sample_
   pass remember_camera reads [FrameUniform] writes [ExposureCamera] {
     dispatch("film_camera.wgsl","remember",1,camera_state: "film_state.wgsl")
   }
-  atrous_split(film)
+  develop(film)
 }

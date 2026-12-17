@@ -16,3 +16,11 @@ fn castLight(id:u32,close:bool)->vec4f {
     return project(position(corner(Corners[id])),0.);
 }
 @fragment fn depthOnly() {}
+
+fn silhouette(id:u32,sign:f32)->vec4f {
+    camera();
+    if !flying || noHull() || skipGear(id) {return SKIP;}
+    return project(position(corner(Corners[id])),sign);
+}
+@vertex fn leftDepth(@builtin(vertex_index) id:u32)->@builtin(position) vec4f {return silhouette(id,-1.);}
+@vertex fn rightDepth(@builtin(vertex_index) id:u32)->@builtin(position) vec4f {return silhouette(id,1.);}

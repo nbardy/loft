@@ -23,26 +23,37 @@ function pack(file,stride){
   return gzipSync(columns,{level:6}).toString('base64')
 }
 
-function build(name,size){
+function build(name,size,scene='fitted'){
   const binary=dir+'/'+name+'.loftb'
   const plan=dir+'/'+(name==='fitted'?'plan':name)+'.json'
-  execFileSync(process.env.LOFT||'target/lab/loft',['build','scenes/orbital_burn/fitted.loft',
-    '--size',size,'-o',binary,'--manifest',plan],{stdio:'inherit'})
+  const [w,h]=size.split('x').map(Number)
+  const capacity=scene==='cinema'?['--set','cinema_pixels='+w*h]:[]
+  execFileSync(process.env.LOFT||'target/lab/loft',['build','scenes/orbital_burn/'+scene+'.loft',
+    '--size',size,'-o',binary,'--manifest',plan,...capacity],{stdio:'inherit'})
   return {bundle:pack(binary),plan:read(plan)}
 }
 
-function livePage(){
+function livePage({width=2400}={}){
   const meta=prepare()
-  const {bundle,plan}=build('fitted','2400x1040')
+  const size=width+'x'+(width*13/30)
+  const {bundle,plan}=build('fitted',size)
+  const cinema=build('cinema',size,'cinema')
   const inputs={wasm:pack('out/loft-web/loft_web_bg.wasm'),bundle}
   const strides={Vertices:64,Corners:4,Transfer:12,Stock:8,Chamber:4,Lamps:2}
   for(const key of Object.keys(meta.hashes))inputs[key]=pack(dir+'/'+key+'.bin',strides[key])
-  const scripts=[read('out/loft-web/loft_web.js'),local('framing.js'),local('gear.js'),local('pose.js'),
+  const scripts=[require('../../stdlib/mesh/indexed_bvh.js').toString(),require('./fitted-tree.js').toString(),read('out/loft-web/loft_web.js'),local('framing.js'),local('gear.js'),local('pose.js'),
     require('./preview.js').toString(),'const fireflyPatterns='+JSON.stringify(require('./fireflies.js').fireflyPatterns),
     local('fitted-lens.js'),require('../../extras/loft-web/orbit.mjs').orbitControls.toString(),
     'const plan='+plan,'const assets='+JSON.stringify(meta),
-    'const strides='+JSON.stringify(strides),'const inputs='+JSON.stringify(inputs)].join('\n;\n')
-  const boot=local('fitted-studio.js')
+    'const strides='+JSON.stringify(strides),'const inputs='+JSON.stringify(inputs),
+    'const cinemaPlan='+cinema.plan,'inputs.cinema='+JSON.stringify(cinema.bundle)].join('\n;\n')
+  const boot=`
+if(new URLSearchParams(location.search).get('cinema')==='1'){
+  Object.assign(plan,cinemaPlan)
+  inputs.bundle=inputs.cinema
+}
+delete inputs.cinema
+`+local('fitted-studio.js')
   const template=local('fitted.html')
   return (setup='')=>template.replace('<!--LOFT-->',()=>'<script>'+scripts+'\n;\n'+setup+boot+'</script>')
 }
