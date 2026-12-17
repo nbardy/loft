@@ -1,0 +1,98 @@
+# Stars study: theory and predictions
+
+Written after a first exploratory render of every variant (to place the
+composition), before the measured round. Scored at the bottom.
+
+## What is wrong with the original, in its formula
+
+`lsStars` draws at most one star per lattice cell, at `.19 + .62 * rnd` inside
+the cell, with brightness `(.08 + .92 * peak^3)` where `peak = 1 - rnd.z/chance` is
+uniform. So:
+
+1. **No bright tail.** Brightness is bounded by the layer weight (.60, .28, .24·tint).
+   The distribution `P(F > f) = 1 - f^(1/3)` has a hard ceiling, so the brightest
+   stars in any frame are all the same brightness: measured top-five fluxes at
+   16.5 s are .487, .468, .439, .432, .426 (top1/top5 = 1.14). A real sky follows
+   `N(>F) ~ F^-alpha` with alpha 1 to 1.5, so the brightest of five is ~3.6x the fifth.
+2. **Even spacing.** The padded jitter (.19 to .81) keeps every star at least .38
+   cell from its neighbours on one lattice, so the bright layer reads as a sprinkle.
+3. **No structure at frame scale.** The gas is five octaves of value noise through
+   `smoothstep(.32,.81)`, about .004 to .013 in radiance; at 40 px blocks the
+   relative standard deviation is .26 and nothing in it is placed for this camera.
+   The film's develop curve is ~.21c + 18c^2 near black, so this range lands on
+   sRGB codes 10 to 20: a dim mottle.
+
+## What is special about this shot
+
+The camera holds from 14.5 to 18 s with a 2.2 degree pan (about 13 px/s at 1200
+wide, a quarter pixel per 48 fps frame). The ship flies along +z and winks out at
+pixel (880, 96) at 14.3 s; its jet is a straight line from there to the lower-left
+corner. In world terms the vanishing point is `VANISH = (.019, -.005, 1)` and the
+jet lies on the great circle with pole `(.2765, .961, 0)`. The display fades from
+16.77 s, so the sky is fully seen for about 2 s.
+
+Composition (mine): structure goes on the jet's great circle and on a focus just
+below-left of the vanishing point, (850, 160) at 16.5 s, near the upper-right third.
+That focus is past the right edge at 7.0 and 13.1 s, so a focal object cannot
+compete with the ship there; only the band itself crosses those frames.
+
+## The shared star model (inherited and mine)
+
+Inherited: the footprint-conserving disc of `lsStars` (each star integrates to
+its flux whatever the pixel footprint), latitude-scaled occupancy, the hash.
+Mine: a Pareto flux law per layer (alpha 1.25, ~3.2x per magnitude), stars anywhere
+in their cell with a 2x2 neighbourhood instead of padding, sigma at least .53 px,
+blackbody tints with a hot/cool mix, density fields evaluated per pixel that
+cluster the faint populations, and dust that extinguishes and reddens only the
+distant layers (the bright layers are near and lie in front of it).
+
+## Predictions
+
+| Quantity | Original | Variants |
+|---|---|---|
+| top1/top5 flux at 16.5 s | 1.14 | 2 to 4 |
+| top/median flux | 44 | > 200 |
+| 40 px block structure (std/mean) | .26 | > .6 for band, nursery, rift; < .3 for deep |
+| Clark-Evans ratio (1 = Poisson) | .94 | .9 to 1.1; below 1 where a density field is strong |
+| star flux step between 48 fps frames, p95 | a few % | no worse than the original |
+| summed star flux step, rms | < 1% | < 1% |
+| sky pass cost at 1200x520 | x | 2x to 4x of x, still < 5% of the frame |
+| stars surviving SVT-AV1 CRF 42 (decoded/lossless) | .4 to .6 | .4 to .6 |
+
+Flicker reasoning: a Gaussian of sigma s pixels sampled on the pixel grid has a
+summed-flux ripple of about `2 exp(-2 pi^2 s^2)` per axis as it moves: 1.5% at
+.53 px, 0.04% at .8 px. Both the original (`fp` term) and the variants sit near
+.5 px at 1200 wide and 2400 wide, so the ripple is ~1 to 2% in both.
+
+## Score
+
+Measured on lossless 1200x520 frames at 16.5 s (stats), 15.0 to 16.0 s at 48 fps
+(flicker, stars matched frame to frame), and the same second through SVT-AV1 CRF 42.
+The GPU was shared with three other study workers throughout, so the timings are
+medians of three runs under contention; compare them only with each other.
+
+| Quantity | Predicted | Original | band | cluster | veil | deep | nursery | rift | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| top1/top5 flux | 1.14; variants 2 to 4 | 1.14 | 2.30 | 2.37 | 1.93 | 2.29 | 1.72 | 2.32 | hit for 5 of 7; veil and nursery fall just under 2, because L0 is capped at 19 and has only 1 to 3 stars in frame |
+| top/median flux | > 200 | 44 | 283 | 239 | 226 | 470 | 290 | 304 | hit |
+| 40 px structure | > .6 band/nursery/rift; < .3 deep | .26 | 1.55 | .53 | 1.42 | .24 | 2.68 | .88 | hit |
+| Clark-Evans | .9 to 1.1, below 1 where clustered | .94 | 1.04 | 1.04 | .94 | 1.11 | .99 | 1.02 | half: in range, but the density fields do not pull detected stars below 1; deep is slightly even |
+| star step p95, 1200 | no worse than original | .189 | .186 | .213 | .138 | | | | hit for band and veil, cluster 13% worse |
+| star step median, 1200 / 2400 | | .035 / .034 | .025 / .018 | .020 / .012 | .026 / | | | | variants steadier |
+| summed flux step rms, 1200 / 2400 | < 1% | .11% / .08% | .08% / .05% | .29% / .09% | .08% / | | | | hit; cluster's dense 4 px cells clip a little at 1200 |
+| sky pass, one exposure | 2x to 4x, < 5% of frame | .375 ms | 2.85 ms (7.6x) | 1.64 ms (4.4x) | 2.35 ms (6.3x) | | | | **miss**: ~40 noise lookups and 16 star cells a pixel |
+| whole frame | | 9.97 ms | 12.58 ms | 10.79 ms | 11.55 ms | | | | band costs +26% at 1200x520 |
+| AV1 survival (stars found after / before) | .4 to .6 for all | .14 | .45 | .39 | .53 | | | | **miss for the original**: its stars are too faint and small to survive at all |
+
+The star step p95 (~19% for both) is dominated by aperture photometry on 5x5
+pixels with a 9 px median background and the develop dither, not by the stars;
+it is a relative measure only. Pops (bright stars without a partner within 1 px
+next frame) are 4% original, 7% band, 6% cluster, 17% veil; in veil most are
+filament texture detected as peaks.
+
+AV1 by flux (fraction surviving): stars above .05 survive 64 to 78% in the
+variants and 25 to 31% in the original; stars below .02 almost all vanish in
+both. In band the faint grain survives in some 64 px superblocks and not their
+neighbours, which shows as faint rectangles in the upper left of the clip. That is
+an encoder decision at CRF 42; a lower CRF for the delivered film, or dropping the
+grain layer (`distant`'s second population) where the band is thin, would remove it.
