@@ -1,0 +1,22 @@
+<p>The owner said: "the jet flare on the boost is too 'regular', it repeats into the distance, maybe just needs like some
+domain warping." Every variant keeps the film's palette and weights through one shared shading function, and keeps
+the gas fixed in the coasting frame. All noise is keyed to each parcel's coasting label, emission time and age, so
+nothing swims as the ship pulls away.</p>
+<p><b>Why it repeats.</b> Past 7.5 hull units behind the nozzle the trail is a cylinder of constant width, and its
+texture is stationary: the same eddy size, amplitude and colour everywhere. The texture's noise lattice also runs
+parallel to the beam, so each edge sits along a row of lattice cells and gets one bump per cell. In this camera
+(near the ignition point, looking up the trail) that becomes an even row of scallops shrinking toward the ship.
+Further up, the fine texture is foreshortened below a pixel and aliases into hairy combs that crawl.</p>
+<p><b>Top pick: <code>mix</code>.</b> Eddy size follows the local radius and the radius grows with the gas's age. The
+spectrum is fractal above the eddy scale, and each octave sits on its own rotated lattice. A slow burst field
+alternates calm and ragged stretches, a gentle curl warp grows with age, faint throttle knots ride with the gas, and
+the gas cools with age. Texture finer than the pixel footprint along the axis averages out, so the far trail is a
+clean hot streak instead of a crawling comb. The side plumes get the matching fix (<code>plumeScaled</code>): three radius-scaled octaves on offset lattices, a burst field, and a meander that grows downstream. See the plume section.
+<b>Runner-up: <code>selfsim</code></b>, the same eddies without the burst, warp and knots. It is calmer and closer to
+the original. <code>warp</code>, the owner's own suggestion, breaks the rhythm best at the near end, but by the
+camera it turns into marbled lava.</p>
+<p>The measurement table, its method and the predictions scored against it are in
+<code>scenes/serenity_studies/jet/PREDICTIONS.md</code>. In short, the original is not periodic (its
+autocorrelation peak is the lowest of the seven), but its edge roughness is the most even along the trail (burst .13).
+<code>mix</code> raises that to .25. Display-pass cost on the shared GPU: <code>mix</code> is about 1.2× the
+original's jet share, and <code>selfsim</code> is about the same as the original.</p>
