@@ -12,19 +12,19 @@ struct FilmPath { diffuse: v4, glossy: v4, direct: v4 }
 schedule posed_mesh(rows) {
   table(Tree,row: Block,capacity: rows)
   pass refit_5 reads [FrameUniform,Lens,Vessel,Vertices,Gear] writes [Tree] {
-    dispatch("fitted-refit.wgsl","refit",256,layer: 5,
+    dispatch("fitted-refit.wgsl","refit",1,layer: 5,
       view: "fitted-view.wgsl",geometry: "fitted-mesh.wgsl",refit: "../../stdlib/render/indexed_refit.wgsl")
   }
   pass refit_4 reads [FrameUniform,Lens,Vessel,Vertices,Gear] writes [Tree] {
-    dispatch("fitted-refit.wgsl","refit",256,layer: 4,
+    dispatch("fitted-refit.wgsl","refit",32,layer: 4,
       view: "fitted-view.wgsl",geometry: "fitted-mesh.wgsl",refit: "../../stdlib/render/indexed_refit.wgsl")
   }
   pass refit_3 reads [FrameUniform,Lens,Vessel,Vertices,Gear] writes [Tree] {
-    dispatch("fitted-refit.wgsl","refit",128,layer: 3,
+    dispatch("fitted-refit.wgsl","refit",136,layer: 3,
       view: "fitted-view.wgsl",geometry: "fitted-mesh.wgsl",refit: "../../stdlib/render/indexed_refit.wgsl")
   }
   pass refit_2 reads [FrameUniform,Lens,Vessel,Vertices,Gear] writes [Tree] {
-    dispatch("fitted-refit.wgsl","refit",8,layer: 2,
+    dispatch("fitted-refit.wgsl","refit",14,layer: 2,
       view: "fitted-view.wgsl",geometry: "fitted-mesh.wgsl",refit: "../../stdlib/render/indexed_refit.wgsl")
   }
   pass refit_1 reads [FrameUniform,Lens,Vessel,Vertices,Gear] writes [Tree] {

@@ -455,6 +455,49 @@ fn scoreAlloyAt(a:Alloy,p:vec3f,gn:vec3f,pigment:vec3f,chart:vec2f,strength:f32,
     return b;
 }
 
+// Brush a field of fine cuts along a unit stock direction. A compressed
+// texture coordinate stretches the marks. Its transpose also acts on the
+// slopes, so the grooves get longer without growing deeper. Stock lengths
+// are in the same units as p. The die stores the two-axis residual energy.
+fn brushAlloyAt(a:Alloy,p:vec3f,gn:vec3f,axis:vec3f,pitch:f32,aspect:f32,
+                 gain:f32,foot:AlloyFootprint)->Alloy {
+    if gain<=0. {return a;}
+    let r=1./max(1.,aspect);
+    let stretch=(1.-r)*axis;
+    let x=foot.dx-stretch*dot(axis,foot.dx);
+    let y=foot.dy-stretch*dot(axis,foot.dy);
+    let q=(p-stretch*dot(axis,p))/pitch;
+    let field=raDetail(RA_DIE,q,x/pitch,y/pitch,raWeights(gn));
+    let slope=gain*(field.slope-stretch*dot(axis,field.slope));
+    var b=a;
+    b.normal=normalize(a.normal-(slope-gn*dot(gn,slope)));
+    let t=raTangent(b.normal,a.tangent);
+    let v=cross(b.normal,t);
+    let tool=vec2f(dot(t,axis),dot(v,axis));
+
+    // In the local tangent plane add the covariance of the lost slopes
+    // to the existing GGX widths. The draw can cross an earlier pass at
+    // any angle. Keeping only the diagonal would rotate the glint at 45°.
+    let variance=.5*gain*gain*field.response.x;
+    let width=a.rough*a.rough*vec2f(1./(1.+a.aniso),1.+a.aniso);
+    let k=variance*(r*r-1.);
+    let d=width*width+variance+k*tool*tool;
+    let xy=k*tool.x*tool.y;
+    let avg=.5*(d.x+d.y);
+    let spread=length(vec2f(.5*(d.x-d.y),xy));
+    let lo=max(.000016,avg-spread);
+    let hi=max(lo,avg+spread);
+    let dir=select(vec2f(-xy,d.x-lo),vec2f(d.y-lo,-xy),d.x<=d.y);
+    b.tangent=t;
+    if dot(dir,dir)>1.e-18 {b.tangent=normalize(t*dir.x+v*dir.y);}
+    b.rough=min(1.,sqrt(sqrt(sqrt(lo*hi))));
+    b.aniso=sqrt(sqrt(hi/lo))-1.;
+    let cut=clamp(gain*field.response.y,-.52,.62);
+    b.base=mix(b.base,vec3f(.539,.562,.58),max(0.,cut))*(1.+.33*min(0.,cut));
+    b.metal=mix(b.metal,.979,max(0.,cut));
+    return b;
+}
+
 // Integrated source radiance, directions away from the surface. Broaden
 // GGX in half-vector space, keeping masking at the original roughness.
 // The rank-one term vanishes for circular emitters.

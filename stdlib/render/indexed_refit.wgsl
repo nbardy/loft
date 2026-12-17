@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // bvhRow, bvhStore and bvhPoint are callbacks into the scene's own tables.
-// No thread writes two blocks, and no two blocks share descendants in
-// one dispatch. Leaves retain original vertex IDs under all deformations.
+// Threads stride over disjoint blocks. Dependencies between blocks in
+// different layers are resolved by dispatch order. Leaves retain original vertex IDs under all deformations.
 fn meshRefit(layer:u32,thread:u32,threads:u32) {
     let blocks=bvhRow(layer+1u);
     for(var id=thread;id<blocks.y;id+=threads){

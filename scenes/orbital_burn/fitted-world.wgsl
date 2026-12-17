@@ -37,13 +37,17 @@ fn environment(ray:CineRay,primary:bool)->vec3f {
     let low=saturate(dot(ray.d,planetAxis)*.62+.38);
     return sky+mix(vec3f(.018,.03,.039),vec3f(.126,.158,.164),low*low);
 }
+const CANOPY_TINT=vec3f(.39,.465,.532);
 fn filmGlass(base:CineVertex,ray:CineRay,chart:vec2f,bulb:bool,primary:bool)->CineVertex {
     var hit=base;
     let p=hit.p;
     let v= -ray.d;
-    var n=hit.ng;
+    // Pane tessellation is shared with the live model. Use the smooth
+    // bow between gaskets, keeping the face normal for the ray offset.
+    var n=hit.stock.normal;
+    if dot(n,v)<.0001 {n=hit.ng;}
     var thickness=.0011;
-    var color=vec3f(.956,.981,.992);
+    var color=CANOPY_TINT;
     var inward=true;
     if bulb {
         let slope=(.075+.528*(-p.z-1.354)/.845)/.845;
@@ -98,6 +102,27 @@ fn filmGlass(base:CineVertex,ray:CineRay,chart:vec2f,bulb:bool,primary:bool)->Ci
 fn unblocked(o:vec3f,d:vec3f,far:f32)->bool {
     return intersectMesh(o,d,.0000004,far,true).tri==0u;
 }
+// Filter external sources through the laminated panes that the shadow
+// ray actually crosses. Always stop at steel, including the window bars.
+fn toSky(o:vec3f,d:vec3f,far:f32)->vec3f {
+    if o.z<1.61 || o.z>2.19 || abs(o.x)>.295 || o.y<.21 {
+        return vec3f(f32(unblocked(o,d,far)));
+    }
+    var throughput=vec3f(1.);
+    var start=.0000004;
+    for(var step=0;step<4;step++){
+        let h=intersectMesh(o,d,start,far,false);
+        if h.tri==0u {return throughput;}
+        let vertex=corner(Tree[h.tri].w);
+        if vertex.p.w!=146. {return vec3f(0.);}
+        let mu=saturate(abs(dot(d,vertex.n.xyz)));
+        let path=inverseSqrt(1.-(1.-mu*mu)/(1.46*1.46));
+        let f=.034966+.965034*pow(1.-mu,5.);
+        throughput*=((1.-f)/(1.+f))*pow(CANOPY_TINT,vec3f(path));
+        start=h.t+.000004;
+    }
+    return vec3f(0.);
+}
 fn cineIntersect(ray:CineRay,primary:bool)->CineVertex {
     var hit:CineVertex;
     hit.distance=50.;
@@ -126,14 +151,20 @@ fn cineIntersect(ray:CineRay,primary:bool)->CineVertex {
     let paint=saturate(a.rgb.xyz*w.x+b.rgb.xyz*w.y+c.rgb.xyz*w.z);
     let code=floor(dot(vec3f(a.p.w,b.p.w,c.p.w),w)+.5);
     let kind=floor(dot(vec3f(a.n.w,b.n.w,c.n.w),w)+.5);
-    if code==146. || kind==1. {return filmGlass(hit,ray,chart,kind==1.,primary);}
+    let normal=normalize(a.n.xyz*w.x+b.n.xyz*w.y+c.n.xyz*w.z);
+    if code==146. || kind==1. {
+        hit.stock.normal=select(-normal,normal,dot(normal,hit.ng)>0.);
+        return filmGlass(hit,ray,chart,kind==1.,primary);
+    }
     if code==164. || code==165. {
         // The luminous face is explicitly sampled at the preceding
         // scatter. Suppress its duplicate ballistic endpoint.
         if primary || code==165. {hit.emitted=workRadiance(paint);}
         return hit;
     }
-    if kind==2. || kind==3. {
+    // Display faces are emissive too, but still carry a curved glass
+    // surface and the vector reticle in the material chart below.
+    if kind==2. || (kind==3. && code!=148.) {
         if channel>0 && channel<5 {return hit;}
         let pod=podBurner(p);
         if kind==2. || pod {
@@ -145,7 +176,6 @@ fn cineIntersect(ray:CineRay,primary:bool)->CineVertex {
     }
     let rest=a.p.xyz*w.x+b.p.xyz*w.y+c.p.xyz*w.z;
     let hinge=vec2f(a.rgb.w,a.plate.z);
-    let normal=normalize(a.n.xyz*w.x+b.n.xyz*w.y+c.n.xyz*w.z);
     let side=select(-1.,1.,dot(direction(normal,hinge,rest.z),v)>=0.);
     let n=normal*side;
     let foot=rayFootprint(ray,h.t,hit.ng,ab,ac,a,b,c,n,side,primary);
@@ -167,7 +197,8 @@ fn cineIntersect(ray:CineRay,primary:bool)->CineVertex {
         stock.rough=.16;
     }
     if code==148. {
-        hit.emitted=bus*instrument(chart,pixel,p.x>0.)*.956;
+        let f=.036+.964*pow(1.-saturate(dot(stock.normal,v)),5.);
+        hit.emitted=bus*instrument(chart,pixel,p.x>0.)*(1.-f);
         stock.rough=.117;stock.base=vec3f(.003,.008,.01);stock.metal=0.;
     }
     hit.stock=stock;
@@ -226,8 +257,8 @@ fn bounceCard(hit:CineVertex,v:vec3f,u:vec2f,center:vec3f,normal:vec3f,
     let xy=(2.*u-1.)*size;
     let o=hit.p+hit.ng*hit.epsilon;
     let d=center+a*xy.x+b*xy.y-o;
-    if dot(d,hit.ng)<=0. || !unblocked(o,normalize(d),length(d)) {return vec3f(0.);}
-    return rgb;
+    if dot(d,hit.ng)<=0. {return vec3f(0.);}
+    return rgb*toSky(o,normalize(d),length(d));
 }
 fn cineDirect(hit:CineVertex,v:vec3f,px:vec2u,index:u32,dim:u32,primary:bool)->CineLight {
     let p=hit.p;
@@ -239,9 +270,9 @@ fn cineDirect(hit:CineVertex,v:vec3f,px:vec2u,index:u32,dim:u32,primary:bool)->C
     let u=cineRandom(px,index,dim);
     let radius=select(.045,.20,hangar);
     let l=normalize(sunDir+leaf_basis(sunDir)*vec3f(cineDisk(u)*radius,0.));
-    if dot(hit.ng,l)>0. && dot(a.normal,sunDir)>0. && unblocked(o,l,8.) {
+    if dot(hit.ng,l)>0. && dot(a.normal,sunDir)>0. {
         let energy=select(vec3f(4.36,4.67,4.9),vec3f(2.24,2.41,2.69),hangar);
-        light.sharp+=metalLight(a,v,sunDir,energy,radius);
+        light.sharp+=metalLight(a,v,sunDir,energy,radius)*toSky(o,l,8.);
     }
     let uv=cineRandom(px,index,dim+3u);
     light.sharp+=serviceLight(hit,v,uv);
@@ -249,7 +280,24 @@ fn cineDirect(hit:CineVertex,v:vec3f,px:vec2u,index:u32,dim:u32,primary:bool)->C
     if cabin {
         light.sharp+=.58*bus*cabinLights(a,v,p);
     }
+    let signX=select(-1.,1.,p.x>0.);
+    if bus>0. && abs(p.z-1.049)<.24 && abs(abs(p.x)-.331)<.076 && p.y<.23 {
+        light.sharp+=bounceCard(hit,v,uv,vec3f(.358*signX,.2065,1.049),
+                       vec3f(-.25*signX,-1.,.19),vec3f(-.097*signX,.24,1.),
+                       vec2f(.027,.0056),bus*vec3f(34.,21.,10.));
+    }
     if hangar {return light;}
+    // The two incandescent columns have a finite extent. A side view
+    // sees their length, an axial view only their much smaller end. The
+    // sleeve casts a real shadow over the cold side of the turbine.
+    if abs(p.x)>.48 && p.z<.9 && p.z> -1.8 {
+        let radial=vec3f(p.xy-vec2f(1.214*signX,-.033),0.);
+        if dot(radial,radial)>.00001 {
+            let flow=select(.78,.22+.92*Lens[10].x,flying);
+            light.sharp+=bounceCard(hit,v,uv,vec3f(1.214*signX,-.033,-.81),
+                        radial,vec3f(0.,0.,1.),vec2f(.29,.082),flow*vec3f(10.8,4.6,1.44));
+        }
+    }
     // The neck and cowl see different parts of the same reflection as
     // the camera moves. Both port and starboard illuminate the centre.
     let amber=cineRandom(px,index,dim+4u);
@@ -262,6 +310,17 @@ fn cineDirect(hit:CineVertex,v:vec3f,px:vec2u,index:u32,dim:u32,primary:bool)->C
                        vec2f(.45,.10),vec3f(3.1,4.65,6.7));
         light.sharp+=bounceCard(hit,v,amber,vec3f(1.12*s,1.61,1.07),vec3f(-.9*s,-1.25,.03),
                        vec3f(.7*s,-.43,-.57),vec2f(.23,.053),vec3f(14.,7.53,3.37));
+        // Broadside and upper return. The length of each source is
+        // resolved in world units so it narrows toward the opposite end.
+        light.sharp+=bounceCard(hit,v,vec2f(uv.y,1.-uv.x),vec3f(1.82*s,1.05,2.73),
+                       vec3f(-1.57*s,-.66,-.86),vec3f(0.,.38,1.),
+                       vec2f(.59,.117),vec3f(3.21,4.66,6.03));
+        light.sharp+=bounceCard(hit,v,1.-uv,vec3f(1.74*s,1.42,.54),
+                       vec3f(-.456*s,-1.36,-.889),vec3f(.9*s,0.,-.87),
+                       vec2f(.61,.145),vec3f(3.27,4.48,5.74));
+        light.sharp+=bounceCard(hit,v,1.-amber,vec3f(.81*s,1.76,-1.53),
+                       vec3f(-.43*s,-1.12,-.18),vec3f(.21*s,0.,1.),
+                       vec2f(.44,.078),vec3f(2.71,3.49,4.1));
         if power>.001 {
             light.sharp+=bounceCard(hit,v,vec2f(amber.y,1.-amber.x),vec3f(.814*s,.625,-1.89),
                          vec3f(-.364*s,-.315,.66),vec3f(-.36*s,1.,.17),

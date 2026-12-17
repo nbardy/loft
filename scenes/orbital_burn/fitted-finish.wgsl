@@ -65,7 +65,7 @@ fn paintFitting(rest:vec3f,restNormal:vec3f,hinge:vec2f,chart:vec2f,paint:vec3f,
         a.base*=mix(scale,vec3f(1.),polished);
         let metal=select(select(.14,.38,replacement),.91,bare);
         a.metal=mix(a.metal,metal,.76*(1.-polished));
-        a.rough=clamp(a.rough-select(.03,.052,bare)*(1.-polished),.138,.71);
+        a.rough=clamp(a.rough-select(.044,.070,bare)*(1.-polished),.138,.71);
     }
     if(shell || exterior){
         let dull = 1.-polished;
@@ -122,7 +122,7 @@ fn paintFitting(rest:vec3f,restNormal:vec3f,hinge:vec2f,chart:vec2f,paint:vec3f,
     let rub=smoothstep(.41,.97,max(abs(chart.x),abs(chart.y)));
     if(formed) {
         damage=select(.36,.57,code==161. || code==162.)*(.68+.32*rub);
-        scored*=.49+.39*rub;
+        scored*=.42+.38*rub;
     }
     if(code==56.) { damage=.66; }
     if(code==59.) { damage=.83; }
@@ -135,6 +135,15 @@ fn paintFitting(rest:vec3f,restNormal:vec3f,hinge:vec2f,chart:vec2f,paint:vec3f,
     let work=select(select(0.,select(.72,.91,code==59.),cladding),.39+.23*rub,formed);
     a=scourAlloyAt(a,stockPoint,restNormal,chart,color,work*(1.-.88*polished),foot);
     a=scoreAlloyAt(a,stockPoint,restNormal,color,chart,scored,polished,foot);
+    if formed && (code==160. || code==161.) {
+        // These sheared blanks came off the same length of stock. The
+        // rolling direction stays on the blank when a vane articulates.
+        let bare=code==160.;
+        let axis=vec3f(0.,0.,1.);
+        let phase=stockPoint+color.yzx*.063;
+        let gain=select(.27,.57,bare)*(.76+.24*rub)*(1.-.79*polished);
+        a=brushAlloyAt(a,phase,restNormal,axis,.257,6.8,gain,foot);
+    }
     // Exhaust bakes the oxide on the aft half of each compressor sleeve.
     // The mating lips stay bright where the fit rubs through the deposit.
     let aft=1.-smoothstep(-.375,-.105,rest.z);
