@@ -5,11 +5,16 @@
 // Class 0 is rigid, 1..127 move. Bit 7 marks thin transmission for shadows.
 function indexedBvh({positions, stride=3, indices, group=()=>0}) {
   const n=indices.length/3
-  if(!Number.isInteger(n)||n<1||stride<3||positions.length%stride)
+  if(!Number.isSafeInteger(n)||n<1||!Number.isSafeInteger(stride)||stride<3||positions.length%stride)
     throw RangeError('Expected indexed triangles and complete positions')
+  const vertices=positions.length/stride
   const min=Math.min,max=Math.max
   const labels=new Uint8Array(n), counts=new Uint32Array(256)
   for(let i=0;i<n;i++){
+    for(let j=0;j<3;j++){
+      const v=indices[i*3+j]
+      if(!Number.isInteger(v)||v<0||v>=vertices)throw RangeError('Invalid vertex index at triangle '+i)
+    }
     const label=group(i)
     if(label!==(label&255))throw RangeError('Invalid triangle group at '+i)
     counts[label]++; labels[i]=label
@@ -28,7 +33,7 @@ function indexedBvh({positions, stride=3, indices, group=()=>0}) {
     for(let k=0;k<3;k++){
       const x=positions[a+k],y=positions[b+k],z=positions[c+k]
       const lo=min(x,y,z),hi=max(x,y,z)
-      if(!Number.isFinite(lo+hi))throw RangeError('Invalid triangle at '+i)
+      if(!Number.isFinite(Math.fround(lo)+Math.fround(hi)))throw RangeError('Invalid triangle at '+i)
       box[i*6+k]=lo;box[i*6+3+k]=hi
     }
   }
@@ -137,6 +142,7 @@ function indexedBvh({positions, stride=3, indices, group=()=>0}) {
     u[4+i*4]=cursor;u[5+i*4]=blocks.length
     cursor+=Math.ceil(blocks.length/4)
     for(const [j,block] of blocks.entries()){
+      if(cursor>=2**27)throw RangeError('Pose list exceeds the 27-bit row address')
       u[table+j]=(cursor<<5)|block.length
       u.set(block,cursor*4);cursor+=Math.ceil(block.length/4)
     }

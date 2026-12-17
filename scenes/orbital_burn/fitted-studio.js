@@ -14,11 +14,17 @@ async function unpack(key,hash) {
   const stream=new Blob([zipped]).stream().pipeThrough(new DecompressionStream('gzip'))
   const bytes=new Uint8Array(await new Response(stream).arrayBuffer())
   const stride=strides[key]
-  const data=stride?new Uint8Array(bytes.length):bytes
+  const stock=key==='Stock'
+  const data=stride?new Uint8Array(stock?stockBytes:bytes.length):bytes
   if(stride){
+    if(!stock)for(let i=1;i<bytes.length;i++)bytes[i]+=bytes[i-1]
     let src=0
     for(let c=0;c<stride;c++)
-      for(let i=c;i<data.length;i+=stride)data[i]=bytes[src++]
+      for(let i=c;i<bytes.length;i+=stride)data[i]=bytes[src++]
+    if(stock){
+      if(!globalThis.Float16Array)throw Error('The metal atlas needs a browser with Float16Array support.')
+      reduceScoreLevels(new Float16Array(data.buffer,scoreOffset))
+    }
   }
   if(hash){
     const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',data))
@@ -86,22 +92,28 @@ async function openScene(){
       write('Gear',gear)
     }
     if(cinema){
-      const {samples=1,reset=false,depth=5,pupil=false,raw=false}=options
+      const {samples=1,reset=false,depth=5,pupil=true,raw=false}=options
       if(!Number.isInteger(samples)||samples<1||samples>65536)throw RangeError('Expected 1 to 65536 samples')
       if(!Number.isInteger(depth)||depth<1||depth>5)throw RangeError('Expected 1 to 5 path vertices')
       const frame=new Float32Array(52)
+      const moving=!!options.motion
       frame.set(rows)
       // Physical pupil sampling and the post lens are mutually exclusive.
       if(pupil){frame[2]=0;frame[3]=0;frame[48]=p.aperture*.026}
+      frame[47]=moving?(canvas.width>1200?4:2):1
       frame[49]=+raw;frame[50]=depth
-      const key=previous+'/'+frame.join()
+      // These values only develop an already exposed image. Compare the
+      // denoiser on identical paths and re-enable either bounce instantly.
+      const image=frame.slice()
+      image[43]=image[49]=0
+      const key=previous+'/'+image.join()
       const changed=reset||key!==imageKey
       if(changed)sampleCount=0
       frame[46]=Number(changed)
       let commands=0
       write('Lens',frame)
       if(changed)commands+=gpu.render(time,end+1,start-1)
-      const height=canvas.height,strip=canvas.width>1200?160:height
+      const height=canvas.height,strip=canvas.width>1200&&!moving?160:height
       while(sampleCount<samples){
         commands+=gpu.render(time,start,trace-1)
         for(let y=0;y<height;y+=strip){
@@ -180,35 +192,80 @@ function controlsFor(studio){
   for(const k in rig.views)view.add(new Option(k,k))
   for(const k in fireflyPatterns)pattern.add(new Option(k,k))
   let settings={...rig.settings},state={...first},adjust={},playing=false,origin
-  // Transfer only the edited camera axes to a different backing resolution.
-  // Unedited values keep following the flight path as the film plays.
+  // Camera and light edits survive a grid or engine change. Leave all
+  // unedited properties under the control of the authored camera path.
   const cameraKeys=['aim','yaw','pitch','range','size','near']
+  const preset=query.get('pattern')||'Ripple'
+  if(!Object.hasOwn(fireflyPatterns,preset))throw Error('Unknown firefly preset '+preset)
+  pattern.value=preset
+  if(preset!=='Ripple')settings={...fireflyPatterns[preset]}
   for(const key of cameraKeys)if(query.has(key)){
     const values=query.get(key).split(',').map(Number)
     if(values.length!==(key==='aim'?3:1)||!values.every(Number.isFinite)||
       (['range','size','near'].includes(key)&&values[0]<=0))throw Error('Invalid camera '+key)
     adjust[key]=key==='aim'?values:values[0]
   }
-  studio.cameraEdits=()=>Object.fromEntries(cameraKeys.filter(k=>k in adjust).map(k=>[k,adjust[k]]))
-  const engine=byId('engine'),samples=byId('samples')
+  const engine=byId('engine'),samples=byId('samples'),raw=byId('raw'),pupil=byId('pupil')
   engine.selectedIndex=Number(cinema)
-  byId('grain').hidden=!cinema
-  const automatic=cinema&&!query.has('manual')
+  byId('grain').hidden=byId('process').hidden=!cinema
+  raw.checked=query.get('raw')==='1'
+  pupil.checked=query.get('pupil')!=='0'
+  if(query.has('samples')){
+    samples.value=query.get('samples')
+    if(!samples.value)throw Error('Unknown sample target')
+  }
+  studio.cameraEdits=()=>Object.fromEntries(cameraKeys.filter(k=>k in adjust).map(k=>[k,adjust[k]]))
+  studio.edits=()=>({
+    ...adjust,...(pattern.value?{pattern:pattern.value}:settings),
+    samples:samples.value,raw:+raw.checked,pupil:+pupil.checked,cinema:engine.selectedIndex
+  })
   if(cinema){
+    local.options[1].text='No glossy bounce'
+    local.options[2].text='No diffuse bounce'
     local.options[3].text='Direct only'
-    local.title='Include reflected and diffuse continuation paths'
+    local.title='Keep direct light fixed and isolate the two indirect components'
     channel.options[4].text='Surface / sun'
+    channel.options[5].text='Glossy bounce'
+    channel.options[6].text='Diffuse bounce'
   }
   engine.onchange=()=>{
-    const u=new URL(location.href)
-    for(const [k,v] of Object.entries({...state,...adjust,cinema:engine.selectedIndex}))u.searchParams.set(k,v)
-    location.assign(u)
+    const params=new URLSearchParams({...state,...studio.edits()})
+    for(const key of ['preview','manual'])if(query.has(key))params.set(key,query.get(key))
+    location.search=params
   }
-  let busy=false,dirty=false,pick,save=false,refine
-  samples.onchange=()=>draw()
+  let busy=false,dirty=false,pick,save=false,refine,resetSamples=false
+  // The public capture API and interactive refinements use one GPU queue.
+  // A programmatic render takes over until the next UI gesture. Without
+  // this, a scheduled sample can write the old lens during a long export.
+  let auto=false,tail=Promise.resolve(),moving=false,settle
+  const still=()=>{clearTimeout(settle);moving=false}
+  function navigate(){
+    if(cinema){
+      clearTimeout(settle)
+      moving=true
+      settle=setTimeout(()=>{moving=false;draw()},180)
+    }
+    draw()
+  }
+  const paint=studio.render
+  studio.render=(options,capture,interactive=false)=>{
+    if(!interactive){auto=false;dirty=false;still();clearTimeout(refine);stop()}
+    const task=tail.then(()=>paint(options,capture))
+    tail=task.catch(()=>{})
+    return task
+  }
+  samples.onchange=()=>{resetSamples=studio.sampleCount>+samples.value;draw()}
+  raw.onchange=pupil.onchange=()=>draw()
   const sliders=[]
   const pose=()=>({...rig.pose(state.view,state.time),...adjust})
-  const stop=()=>{playing=false;play.textContent='Play'}
+  const schedule=()=>{
+    clearTimeout(refine)
+    if(auto&&!playing&&!moving&&!document.hidden&&!document.querySelector('dialog[open]')&&studio.sampleCount<+samples.value)
+      refine=setTimeout(()=>draw(true),studio.sampleCount===1?260:18)
+  }
+  const stop=()=>{playing=false;play.textContent='Play';schedule()}
+  document.addEventListener('visibilitychange',schedule)
+  document.addEventListener('close',schedule,true)
   const refresh=()=>{
     time.value=state.time
     byId('stamp').textContent=state.time.toFixed(2)+' s'
@@ -221,6 +278,8 @@ function controlsFor(studio){
   }
   async function draw(more=false){
     clearTimeout(refine)
+    if(more&&(!auto||playing||moving||document.hidden||document.querySelector('dialog[open]')))return
+    if(!more)auto=cinema&&!query.has('manual')
     dirty=true
     if(busy)return
     busy=true
@@ -238,8 +297,12 @@ function controlsFor(studio){
         const capture=save
         save=false
         const target=more?studio.sampleCount+1:1
+        const reset=resetSamples
+        resetSamples=false
         more=false
-        const result=await studio.render({...state,...adjust,samples:target,controls:{...settings}},capture?c=>c.toDataURL('image/webp',.95):null)
+        const result=await studio.render({...state,...adjust,samples:target,reset,motion:cinema&&(playing||moving)&&!capture,
+          raw:raw.checked,pupil:pupil.checked,controls:{...settings}},
+          capture?c=>c.toDataURL('image/webp',.95):null,true)
         if(capture){
           const a=document.createElement('a')
           a.download='Serenity-'+state.view+'-'+state.time.toFixed(3)+'.webp'
@@ -249,21 +312,33 @@ function controlsFor(studio){
       }while(dirty)
       statusLine.textContent=''
       if(cinema){
-        byId('progress').textContent=studio.sampleCount+' spp'
-        if(automatic&&!playing&&studio.sampleCount<+samples.value)
-          refine=setTimeout(()=>draw(true),studio.sampleCount===1?220:10)
+        byId('progress').textContent=(playing||moving)?'Moving':studio.sampleCount+' spp'
+        schedule()
       }
     }catch(e){stop();fail(e);throw e}finally{busy=false}
   }
   function select(camera,second=state.time){
-    stop();navigation.cancel();pick=null;adjust={}
+    stop();still();navigation.cancel();pick=null;adjust={}
     state.view=camera;state.time=second
     draw()
   }
+  // Movie inspection and saved cameras restore one coherent exposure.
+  // Firing six individual DOM handlers can submit intermediate lenses.
+  studio.inspect=(camera,second,count)=>{
+    samples.value=String(count)
+    if(!samples.value)throw RangeError('Unknown inspection sample count')
+    resetSamples=studio.sampleCount>count
+    state.finish=state.channel=state.local=0
+    settings={...rig.settings}
+    pattern.value='Ripple'
+    raw.checked=false
+    pupil.checked=true
+    select(camera,second)
+  }
   view.onchange=()=>select(view.value)
   byId('reset').onclick=()=>select(state.view)
-  byId('save').onclick=()=>{stop();save=true;draw()}
-  time.oninput=()=>{stop();state.time=+time.value;draw()}
+  byId('save').onclick=()=>{stop();still();save=true;draw()}
+  time.oninput=()=>{stop();state.time=+time.value;navigate()}
   channel.onchange=()=>{state.channel=channel.selectedIndex;draw()}
   local.onchange=()=>{state.local=local.selectedIndex;draw()}
   finish.onchange=()=>{state.finish=finish.selectedIndex;draw()}
@@ -271,12 +346,13 @@ function controlsFor(studio){
     if(!playing)return
     state.time=clamp((now-origin)/1000,0,18)
     await draw()
-    if(state.time>=18)stop()
+    if(state.time>=18){stop();if(cinema)draw()}
     if(playing)requestAnimationFrame(tick)
   }
   const start=()=>{
-    if(playing)return stop()
+    if(playing){stop();if(cinema)draw();return}
     if(state.time>=18)state.time=0
+    clearTimeout(refine)
     playing=true;play.textContent='Pause'
     origin=performance.now()-1000*state.time
     requestAnimationFrame(tick)
@@ -284,7 +360,7 @@ function controlsFor(studio){
   play.onclick=start
   byId('begin').onclick=()=>{select('Flight',0);start()}
   for(const [label,camera,t] of [['Ignition','Flight',1.66],['Reveal','Flight',7.55],['Orbit','Flight',10.25],
-    ['Jump','Flight',13.2],['Neck','Neck'],['Cover','Cover'],['Rivets','Rivets'],['Ring','Ring'],['Cockpit','Deck'],['Wash','Wash'],['Rex','Rex'],['Hangar','Hangar']]){
+    ['Jump','Flight',13.2],['Neck','Neck'],['Cover','Cover'],['Latch','Latch'],['Rivets','Rivets'],['Ring','Ring'],['Cockpit','Deck'],['Wash','Wash'],['Rex','Rex'],['Hangar','Hangar']]){
     const b=document.createElement('button')
     b.textContent=label
     b.onclick=()=>select(camera,t)
@@ -297,6 +373,12 @@ function controlsFor(studio){
     label.append(input,output)
     byId(panel).append(label)
     const clock=panel==='clocks'
+    if(query.has(key)){
+      const v=Number(query.get(key))
+      if(!Number.isFinite(v)||v<min||v>max)throw Error('Invalid control '+key)
+      if(clock){settings[key]=v;pattern.selectedIndex=-1}
+      else adjust[key]=v
+    }
     sliders.push(p=>{
       const value=Number((clock?settings:p)[key])
       input.value=value
@@ -308,7 +390,7 @@ function controlsFor(studio){
       stop()
       if(clock){settings[key]=+input.value;pattern.selectedIndex=-1}
       else adjust={...adjust,[key]:+input.value}
-      draw()
+      navigate()
     }
   }
   for(const args of [['sun','Sun',-180,180,1],['exposure','Exposure',.05,3,.01],['aperture','Aperture',0,.6,.001],
@@ -318,8 +400,8 @@ function controlsFor(studio){
   pattern.onchange=()=>{stop();settings={...fireflyPatterns[pattern.value],echoes:pattern.value==='Ripple'||fireflyPatterns[pattern.value].echoes};draw()}
   const navigation=orbitControls(canvas,{
     pose,axes:fittedAxes,start:stop,minDistance:.006,maxDistance:24,
-    change(patch){pick=null;adjust={...adjust,...patch};draw()},
-    focus(u,v){pick=[u,v];draw()}
+    change(patch){pick=null;adjust={...adjust,...patch};navigate()},
+    focus(u,v){still();pick=[u,v];draw()}
   })
   document.onkeydown=e=>{
     if(e.ctrlKey||e.metaKey||e.altKey)return

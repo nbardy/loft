@@ -19,12 +19,36 @@ fn moment(c:vec3f)->vec4f {
 fn finiteLight(c:vec3f)->vec3f {
     return select(vec3f(0.),clamp(c,vec3f(0.),vec3f(65000.)),all(abs(c)<vec3f(1.e20)));
 }
+// Exposure.y is the distance between traced sites, zero or one for a
+// regular film. Interpolate radiance for a moving camera, keeping the
+// closest site's discrete geometric and material guides.
+fn cineMix(a:CineRecord,b:CineRecord,t:f32)->CineRecord {
+    var out=a;
+    if t>.5 {out=b;}
+    out.d=mix(a.d,b.d,t);
+    out.s=mix(a.s,b.s,t);
+    out.key=mix(a.key,b.key,t);
+    return out;
+}
+fn cineRead(id:vec2u,i:u32)->CineRecord {
+    let pitch=Exposure[0].y;
+    if pitch<=1u {return Paths[i];}
+    let grid=frame.size.xy;
+    let end=(grid-1u)/pitch;
+    let q=clamp((vec2f(id)+.5)/f32(pitch)-.5,vec2f(0.),vec2f(end));
+    let a=vec2u(q)*pitch;
+    let b=min(end,vec2u(q)+1u)*pitch;
+    let f=fract(q);
+    return cineMix(
+        cineMix(Paths[a.y*grid.x+a.x],Paths[a.y*grid.x+b.x],f.x),
+        cineMix(Paths[b.y*grid.x+a.x],Paths[b.y*grid.x+b.x],f.x),f.y);
+}
 @compute @workgroup_size(8,8)
 fn accumulate(@builtin(global_invocation_id) id:vec3u) {
     if any(id.xy>=frame.size.xy) {return;}
     let i=id.x+id.y*frame.size.x;
     if i>=arrayLength(&Paths) {return;}
-    let r=Paths[i];
+    let r=cineRead(id.xy,i);
     let shape=unpack4x8unorm(r.shape);
     let material=unpack4x8unorm(r.material);
     let base=material.rgb*material.rgb;

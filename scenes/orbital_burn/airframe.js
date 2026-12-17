@@ -26,13 +26,17 @@ function airframe({grid,press,lathe,beam,pipe,deck,roof,neck,top,yoke,face,onBla
   }
   // A row of upset rivets. Separate the upset bead from the dark
   // compression seat so a glint cannot span the entire joint.
-  function rivet(at,x,y,r){
+  function rivet(at,x,y,r,segments=14){
     const head=(rings,n,m)=>grid(n,rings.length-1,(u,v)=>{
       const [a,h]=rings[round(v*(rings.length-1))]
       return at(x+r*a*cos(tau*u),y+r*a*sin(tau*u),h*r)
     },m,true)
-    head([[1.23,-.18],[1.17,.019],[.88,.11]],12,gasket)
-    head([[1.,.045],[.98,.25],[.812,.494],[.488,.695],[.004,.792]],14,tin)
+    // On the keeper these heads span 130 film pixels. With 32 edges the
+    // maximum silhouette error drops from 1.63 to .31 pixel.
+    head([[1.23,-.18],[1.17,.019],[.88,.11]],segments===14?12:segments,gasket)
+    const dome=segments===14?[[1.,.045],[.98,.25],[.812,.494],[.488,.695],[.004,.792]]:
+      [[1.,.045],[.994,.162],[.964,.29],[.879,.435],[.75,.57],[.556,.686],[.318,.76],[.004,.792]]
+    head(dome,segments,tin)
   }
   // The lever sits in a slotted keeper. The two ears carry the pin clear
   // through it. The brass witness line lies on the sprung end of the catch.
@@ -90,6 +94,79 @@ function airframe({grid,press,lathe,beam,pipe,deck,roof,neck,top,yoke,face,onBla
     press(base,0,0,w+.004,.005,.002,0,brass,.002)
     grid(1,1,(u,v)=>at((2*u-1)*w,(2*v-1)*.0032,.0112),[...paint,164,3])
   }
+  // Between the cargo shell and the narrow pressure beam a single casting
+  // turns down over the front of the shell. The cross section of its hood
+  // has a real folded lip. Preserve a gap for the dark air passages.
+  const root=(x,z,d)=>{
+    const a=abs(x),t=z-.345
+    // Clear the .396 bulkhead even under the outermost keeper. Drop
+    // towards the vanes only after crossing the front of the shell.
+    const h=.419-.053*a-.085*max(0,a-.2)-.53*max(0,t)
+    return [x,h+d,z]
+  }
+  const brow=[[-.071,-.033,.27],[-.065,-.007,.27],[-.059,.003,.269],
+              [-.035,.008,.267],[.004,.01,.263],[.019,.01,.258],
+              [.028,.008,.254],[.034,.005,.251],[.04,0,.247],
+              [.046,-.006,.243],[.047,-.016,.24],[.044,-.022,.24]]
+  const lip=(q,k,d)=>{
+    const [t,h,w]=brow[k]
+    return root(q*w,t+.345,h+d)
+  }
+  grid(28,11,(u,v)=>lip(2*u-1,round(v*11),0),scale)
+  grid(24,3,(u,v)=>root((u-.5)*(.46-.113*v),.377+.087*v,-.022-.004*v),gasket)
+  const returnEdge=(x,z,d)=>root(x,z,.0115+d)
+  const bar=press(returnEdge,0,.358,.248,.012,.004,.0015,iron,.007)
+  for(let i=-7;i<=7;i++)rivet(bar,.0317*i,0,.0033)
+  // The bottom rail follows the tangent of the beam. Each strut is
+  // swept around the same few radii, including the rolled front edge.
+  const base=(x,z,d)=>[x,.383-.117*abs(x)+d,z]
+  press(base,0,.44,.194,.0106,.004,.0013,scale,.006)
+  for(let i=-5;i<=5;i++){
+    const x=i*.041
+    const section=[[.38,.006],[.385,.006],[.392,.006],[.417,.003],
+                   [.439,.004],[.45,.002],[.451,-.003]]
+    grid(6,6,(u,v)=>{
+      const [z,h]=section[round(v*6)]
+      const [offset,drop]=[[-1,-.042],[-1,-.003],[-.73,-.0005],[0,0],
+                           [.73,-.0005],[1,-.003],[1,-.042]][round(u*6)]
+      const y=.400-.019*(z-.38)/.07-.119*abs(x)
+      return [x*(1-.18*v)+offset*.007,y+h+drop,z]
+    },abs(i)===4?bronze:pewter)
+  }
+
+  for(const s of sides){
+    grid(1,11,(u,v)=>lip(s,round(v*11),-.058*u),iron)
+    const end=press(returnEdge,s*.187,.317,.063,.0205,.004,.001,iron,.01)
+    for(const e of sides)pin(end,e*.047,0,.0042,true)
+    strap((u,v,d)=>end(v,u,d),0,0,.0043,.032,.0017,bronze)
+    // A stepped guard climbs the sloping back of the cabin. Construct
+    // every section in its tangent plane, so the rivet wells stay round.
+    const slope=Math.hypot(1,.93)
+    const guard=(x,y,d)=>{
+      const z=1.62+y/slope
+      return [s*x,roof(z)+d/slope,z-.93*d/slope]
+    }
+    const gasketFace=press(guard,.103,0,.090,.067,.0048,0,gasket,.012)
+    const apron=press(gasketFace,0,0,.086,.063,.009,.0027,scale,.015,
+      (u,v)=>.0042*ramp((.3-abs(u-.46-.07*v))/.26)*ramp((1-abs(v))/.29),14)
+    for(const t of sides)for(const f of sides)pin(apron,.070*t,.048*f,.0045,true)
+    const strapMount=press(apron,-.021,.008,.011,.046,.0018,0,iron,.006)
+    for(let k=-2;k<=2;k++)rivet(strapMount,0,.017*k,.0035)
+    const lead=(y,d)=>apron(-.051,y,d)
+    pipe([-.051,-.046,-.041,-.038,.037,.042,.046,.051].map(y=>lead(y,abs(y)>.048?-.004:abs(y)>.042?.004:.007)),.0048,bronze,[1,0,0],12)
+    for(const y of [-.035,.035])press(apron,-.051,y,.011,.004,.0127,.001,iron,.003)
+    // Follow the aft face of the angular cheek up to the copper jamb.
+    const heel=(z,y,d)=>{
+      const [a,b]=face(z)
+      const h=(.468+y-b[1])/(a[1]-b[1])
+      return [s*(b[0]+h*(a[0]-b[0])+d),.468+y+.416*d,z]
+    }
+    const tongue=press(heel,1.592,0,.033,.055,.011,.0017,iron,.012)
+    const clip=press(tongue,.004,0,.021,.054,.003,.002,scale,.01)
+    for(const q of sides)pin(clip,.002,q*.039,.0052,true)
+    for(let i=-1;i<=1;i++)louver((x,y,d)=>clip(y,x,d),i*.016,0,.008,.015,.006,i===1?bronze:iron)
+  }
+
   // The spine is a removable electrical trunk. Keep it shallow enough
   // to reveal the copper conduit on both sides at grazing incidence.
   const spine=(x,z,d)=>[x,top(z)+.019+d,z]
@@ -190,8 +267,8 @@ function airframe({grid,press,lathe,beam,pipe,deck,roof,neck,top,yoke,face,onBla
         for(const x of [-.0024,.0024])strap(mark,x,0,.0012,.012,.0006,paint)
         for(const e of sides)rivet(plate,e*.0128,.008*e,.00178)
         for(const t of sides){
-          const line=press(lid,.080*t,0,.0058,.043,.00125,0,iron,.0026)
-          for(let k=-2;k<=2;k++)rivet(line,0,.017*k,.00314)
+          const line=press(lid,.080*t,0,.0058,.043,.00125,0,[111,116,117,160],.0026)
+          for(let k=-2;k<=2;k++)rivet(line,0,.017*k,.00314,32)
         }
       }else if(i===2){
         // A worn, recessed pull with two rolled ends, on the spare.

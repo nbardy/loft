@@ -38,7 +38,7 @@ summary span{margin-left:10px}
 section{padding:15px 0 4px}
 section label{flex:1;min-width:230px}
 section input{flex:1}
-section output{min-width:55px;text-align:right}
+#process input,#process label{min-width:0;flex:none}#process span{font-size:13px;color:var(--dim)}#progress{font-variant-numeric:tabular-nums;min-width:4em}section output{min-width:55px;text-align:right}
 footer{justify-content:space-between}
 .clean header,.clean nav,.clean details,.clean footer,.clean .row{display:none}
 .clean canvas{max-height:100svh}
@@ -52,7 +52,7 @@ footer{justify-content:space-between}
 <select id="finish" aria-label="Finish"><option>Weathered</option><option>Chrome</option></select>
 <select id="channel" aria-label="Material channel"><option>Beauty</option><option>Base color</option><option>Normals</option><option>Roughness</option><option>Occlusion / sun / glow</option><option>Local reflections</option><option>Local bounce</option></select>
 <select id="local" aria-label="Local lighting" title="Which reflections and bounce to add to the baked lighting"><option>Full lighting</option><option>Skip local reflections</option><option>Skip local bounce</option><option>Baked + direct only</option></select>
-<label id="grain" hidden><select id="samples" aria-label="Target samples per pixel"><option value="8">8 spp</option><option value="32" selected>32 spp</option><option value="128">128 spp</option><option value="512">512 spp</option></select><output id="progress"></output></label>
+<label id="grain" hidden title="Pause to accumulate more paths. Moving the camera starts a fresh image."><select id="samples" aria-label="Target samples per pixel"><option value="1">1 spp</option><option value="8">8 spp</option><option value="24" selected>24 spp</option><option value="32">32 spp</option><option value="128">128 spp</option><option value="512">512 spp</option></select><output id="progress" aria-label="Accumulated samples"></output></label>
 <small>LOFT &nbsp; / &nbsp; WEBGPU</small>
 </header>
 <main>
@@ -73,7 +73,7 @@ footer{justify-content:space-between}
 <button id="reset" title="Restore this camera (R)">Reset view</button><button id="save">Save still</button>
 </nav>
 <div class="row" id="cuts"></div>
-<details><summary>Light &amp; lens <span>Sun, focus, cockpit and landing gear</span></summary><section id="optics"></section></details>
+<details><summary>Light &amp; lens <span>Sun, focus, cockpit and landing gear</span></summary><section id="process" hidden><label><input id="pupil" type="checkbox" checked>Trace depth of field</label><label><input id="raw" type="checkbox">Show unfiltered paths</label><span>Pause to refine the frame. Save still captures the displayed sample count.</span></section><section id="optics"></section></details>
 <details><summary>Fireflies <span>Local clocks · 96 Hz</span></summary><section id="clocks"><select id="pattern" aria-label="Firefly preset"></select></section></details>
 <footer><span>H hides controls · R resets the view · Space plays or pauses</span><span id="info"></span></footer>
 <!--LOFT-->

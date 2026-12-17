@@ -122,7 +122,7 @@ fn paintFitting(rest:vec3f,restNormal:vec3f,hinge:vec2f,chart:vec2f,paint:vec3f,
     let rub=smoothstep(.41,.97,max(abs(chart.x),abs(chart.y)));
     if(formed) {
         damage=select(.36,.57,code==161. || code==162.)*(.68+.32*rub);
-        scored*=.42+.38*rub;
+        scored*=.36+.30*rub;
     }
     if(code==56.) { damage=.66; }
     if(code==59.) { damage=.83; }
@@ -141,8 +141,8 @@ fn paintFitting(rest:vec3f,restNormal:vec3f,hinge:vec2f,chart:vec2f,paint:vec3f,
         let bare=code==160.;
         let axis=vec3f(0.,0.,1.);
         let phase=stockPoint+color.yzx*.063;
-        let gain=select(.27,.57,bare)*(.76+.24*rub)*(1.-.79*polished);
-        a=brushAlloyAt(a,phase,restNormal,axis,.257,6.8,gain,foot);
+        let gain=select(.22,.46,bare)*(.76+.24*rub)*(1.-.79*polished);
+        a=brushAlloyAt(a,phase,restNormal,axis,.257,8.2,gain,foot);
     }
     // Exhaust bakes the oxide on the aft half of each compressor sleeve.
     // The mating lips stay bright where the fit rubs through the deposit.

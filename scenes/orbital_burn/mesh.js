@@ -594,7 +594,7 @@ function retroMesh(charts,...details) {
     grid(14,1,(u,v)=>ports((u-.5)*.42,(v-.5)*.056,-.002),carbon);
     for(let i=-5;i<=5;i++) grid(1,1,(u,v)=>ports(.038*i+.031*(u-.5),.042*(v-.5),.003),ink);
   }
-  for(let i=-3;i<=3;i++){
+  if(!reskin)for(let i=-3;i<=3;i++){
     const x=i*.079,z=.416-.33*x*x;
     beam(lid(x,z-.067,-.047),lid(x,z+.059,-.085),.012,.052,steel);
   }

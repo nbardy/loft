@@ -11,7 +11,11 @@ fn beginExposure() {
     // Exclude the work strip and reset request, which are not scene data.
     for(var i=0u;i<13u;i++){
         if i==11u {continue;}
-        let row=bitcast<vec4u>(Lens[i]);
+        var row=bitcast<vec4u>(Lens[i]);
+        // Both are print controls. Their comparison must use identical
+        // path samples, including when refinement resumes after a change.
+        if i==10u {row.w=0u;}
+        if i==12u {row.y=0u;}
         same=same && all(Exposure[1u+i]==row);
         Exposure[1u+i]=row;
     }
@@ -27,5 +31,9 @@ fn beginExposure() {
     // light rows and 16 gas clusters so tracing needs only eight more.
     for(var i=0u;i<24u;i++){Exposure[21u+i]=Lamps[i];}
     for(var i=0u;i<16u;i++){Exposure[45u+i]=Gas[i];}
-    Exposure[0]=vec4u(select(1u,Exposure[0].x+1u,same),0u,0u,0u);
+    // The provisional footprint is part of the exposure. Never average
+    // a navigation sample into a stationary full resolution image.
+    let stepPx=max(1u,u32(Lens[11].w));
+    same=same && Exposure[0].y==stepPx;
+    Exposure[0]=vec4u(select(1u,Exposure[0].x+1u,same),stepPx,0u,0u);
 }
