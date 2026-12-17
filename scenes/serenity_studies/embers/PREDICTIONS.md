@@ -1,0 +1,122 @@
+# Embers study: predictions (written before the variant renders)
+
+Scored at the end, under **Score**.
+
+## What the opening does today, in formulas
+
+The swarm (`swarm.wgsl`) has two clocks that the eye mixes up:
+
+1. **Each firefly's own clock** (`phase += dt*speed`, flash at 1, Nicky Case pull of `1+pull` per flashing
+   neighbour). At `speed = .32` Hz each fly flashes every 3.1 s. This is the scattered flicker.
+2. **The pilot** (`driver += dt*speed`) ignites the flies within r < .059 of the axis, and each ignited fly relays
+   ignition *outward* to every neighbour within `radius` after
+   `lag = 1 + ceil(96*(dr + .09|d|)*stretch*skew)` ticks (capped at 30). This is the wave.
+
+The wave's speed is set by `stretch`, not by `speed`. With `stretch = min(1.65, .8/speed) = 1.65`, a front costs
+`1.09*stretch` s per unit of radius plus about 1.5 ticks per hop (about .6 R of radius), so
+**v ≈ 1/(1.09 S + .016/(.6 R))**: 0.49 units/s for the film. The populated chamber is r ≈ .04 to .34 (median .11), so
+the front crosses in about **0.5 s**, about 3.7 glow time constants (`hot` decays as `exp(-(6+3 vol) t)`, τ ≈ .13 s).
+That reads as a pop, not as something that travels. Lowering `speed` alone does not change it: stretch stays 1.65 until
+`speed > .485`. A slower stretch overflows the 30-tick cap at R = .11 once S > 2.1, so the fork widens the inbox ring to
+128 ticks and takes the stretch and cap from the host.
+
+The pilot's first fire is at film time `(1-.28)/speed - 140/96` = **0.79 s**, the next at **3.92 s**. Before 0.79 s
+the only light is unsynchronised clock flashes from 170 to 280 flies. That is the dark first second.
+
+**Census of the film's live swarm** (`studies.cjs census`, real GPU positions; mean neighbours / outward neighbours /
+share of the outer half reached from the axis by outward hops):
+
+| R | t = 1 s (285 flies) | t = 2 s (402) | t = 4 s (628) |
+|---|---|---|---|
+| .040 | 2.3 / 0.9 / 1% | 4.7 / 1.8 / 0% | 5.1 / 2.0 / 9% |
+| .050 | 3.9 / 1.6 / 6% | 7.8 / 3.2 / 25% | 8.6 / 3.5 / 25% |
+| .060 | 5.9 / 2.5 / 17% | 11.4 / 4.8 / 49% | 13.3 / 5.6 / 49% |
+| .075 (interp.) | 9.7 / 4.2 / 40% | 18 / 7.8 / 66% | 22 / 9.7 / 72% |
+| .110 (film) | 22.7 / 10.3 / 90% | 41 / 18.6 / 94% | 52 / 23.7 / 99% |
+| .150 | 42 / 19.6 / 100% | 76 / 35.6 / 100% | 98 / 45.6 / 100% |
+
+The outward relay percolates (half the outer chamber lit) at about **R = .06, about 5 outward neighbours**. At R = .04
+the front dies by r ≈ .17. Before 1 s, everything below R ≈ .08 is broken because the swarm is still small.
+
+## Timing variants: what each will show
+
+Front speed from the formula above; crossing = r .06 to .30; band = front speed × glow time constant.
+
+| Variant | Clock | R | Front, crossing | First pilot | Prediction |
+|---|---|---|---|---|---|
+| original | .32 Hz | .110 | .49 u/s, 0.5 s | 0.79, 3.92 s | Two pops, everything lit at once. Kymograph: two near-vertical bars. |
+| slow-small | .16 Hz | .075 | .145 u/s, 1.65 s | 3.04 s (one wave) | Flicker until 3 s, then one wave that crosses visibly, reaching ~70% of the outer half and landing at ~4.7 s. Slope in the strip 3.4× shallower. |
+| crackle | .20 Hz | .050 | .17 u/s (where alive) | 2.14 s | Fingers that stall: ~25% of the outer half lights; the strip shows a wedge that fades before the wall. |
+| slow-wave | .20 Hz | .110 | .147 u/s, 1.6 s | 2.14 s | Full rings rolling to the wall, the clearest travelling wave; lands at ~3.8 s. |
+| stepped | .20 Hz | .075 | ~.16 u/s in 8 Hz steps | 2.14 s | Concentric shells that jump every 1/8 s; staircase in the strip. |
+| beat | .25 Hz, pull .045 | .080 | .17 u/s, 1.4 s | cues 1.35, 2.75 s | Flicker, a partial wave at 1.35 s (small swarm, ~45% of outer half), then the full one landing at ~4.15 s. |
+| fizz | .50 Hz | .060 | .65 u/s, 0.37 s | 0.0, 2.0, 4.0 s | Busy, frequent, broken pops; the opposite of the ask, kept to span the space. |
+| swell | .14 Hz | .150 | .15 u/s, 1.6 s | 3.69 s | Flicker, then one smooth wave with no gaps; lands after the camera leaves (~5.3 s). |
+
+**Drive later in the flight.** Clock flashes charge the pressure (`charge += .00016 * flashes * clamp(.8/speed,1,1.5)`),
+so pressure scales roughly with the flash rate, which is proportional to `speed`. Prediction for pressure at 7 s and
+10 s relative to the original: slow-small about −45%, crackle/slow-wave/stepped about −35%, beat about −20%, swell
+about −50%, fizz about +40%. Opening follows pressure through `smoothstep(.09,.75,p)`, so it moves by as much or more.
+At 13 s the main drive (`power`) begins and heat is within 0.05 of the original in all variants. Glow linger raises
+`light` and therefore heat by less than 0.03 in the opening. **Keeping the launch:** the fork can pin the drive
+(pressure, light, charge, hinge) to the original's recorded trace from a chosen time with a ramp. Pinned from 4.5 s,
+heat, opening and pressure at 7, 10 and 13 s will match the original to the bit.
+
+## Ember looks: what each will show
+
+All looks are drawn in units of a look radius of 1.4 to 2.3 times the film's world size, capped at 7 to 13 px per
+520 lines (the dot: 1.55 to 4.8 px). Below about four pixels each look's detail fades to its mean, so the far
+embers become dots by design and do not shimmer.
+
+- **char-flake**: reads as a flat, foreshortening plate with a lit edge at 8 to 13 px; the rim goes thin and bright
+  when edge-on, about once per second per flake. Outside it is a 2 to 4 px glint. Risk: the dark face is invisible on
+  additive blending, so it reads as a ring.
+- **spitter**: the most motion-legible look. Chamber streaks 3 to 10 px; exterior streaks 10 to 25 px at 10.25 s.
+  Daughters are visible on the clock flash and wave ignitions.
+- **filament**: a curled hair of light about 4 radii long; the burn point is the brightest part. Risk: lines thinner than
+  one pixel crawl; the 0.55 px floor should prevent it.
+- **droplet**: a bead with 4 to 6 visible plates at 8+ px; cracks visibly widen on a wave. Outside it falls back to a
+  bright disc.
+- **smoky**: a lit haze about 6 radii wide around a small core. Most visible on flashes; risk of mush when many overlap
+  near the axis.
+
+## Score
+
+Measured with the probe (`numbers.json` on the page) and by looking at the sheets and clips.
+
+**Pilot timing: 8 of 8 right** to within one tick (0.80/3.93, 3.05, 2.15, 3.69, −0.01/1.99/3.99 s).
+
+**Front speed: right in ratio, wrong in absolute value.** The fitted crest speed is 0.63 to 0.70 units/s for the
+film (predicted 0.49), 0.218 for slow-small (0.145), 0.227 for slow-wave (0.147), 0.16 for stepped (0.16), 0.28 for
+swell (0.15), 0.22 for beat (0.19). The formula assumes one radial path. The real front takes the earliest of many
+paths, and the relay bias makes some directions 22% faster, so it is 15 to 85% fast, worst at large R. The slowing
+ratio, the quantity that mattered, came out at 2.9 to 3.1 for the slow variants (predicted 3.3). Landing times: slow-small
+4.79 s (predicted 4.7), slow-wave 3.82 (3.8), swell 5.22 (5.3), stepped 4.6 (3.6, wrong: the quantum costs more than
+half a step per hop at the wall, where hops are long).
+
+**Percolation: partly right.** Crackle's front visibly thins and breaks, but a faint front still reaches the wall
+in the strip. The census counted only flies present at one instant; flies circulate into the gaps during the 2 s the
+front takes.
+
+**Beat, round 1: wrong.** I did not predict that the second cue would find the first wave's flies still in the relay
+refractory (`.54/speed` = 2.16 s against cues 1.4 s apart), so the big wave came out smaller than the first. Round 2
+moved the cues to 0.85 and 2.7 s at 0.30 Hz (refractory 1.8 s); the big wave then landed at about 4.0 to 4.4 s.
+
+**Drive at 7 s (pressure, measured against predicted):** slow-small −48% (−45%), stepped −41% (−35%), slow-wave −25%
+(−35%), crackle −52% (−35%), swell −13% (−50%), fizz +19% (+40%), beat round 2 +16% (−20%; its higher pull and
+two cued waves add flashes). Signs right 6 of 7, magnitudes within 10 points 3 of 7. **Heat at 13 s within 0.05: right**
+(largest 0.039). **Opening moves more than pressure: right** (−0.17 to −0.27 at 7 s; −0.19 to −0.42 at 10 s).
+**Pinning: right.** The pick pinned from 4.5 s over a 1 s ramp is bit-identical to the original in heat, opening,
+pressure, light and hinge at every tick from 5.5 s.
+
+**Looks.**
+- char-flake: the predicted risk happened in round 1, when the flakes read as cut-paper outlines. Round 2 burns only
+  segments of the rim and adds hot spots, and they read as flakes. They are still too many and too similar near the
+  axis.
+- spitter: right, it is the most motion-legible. I did not predict the best part: in the chamber, every spark points
+  along its own circulation, so the swarm's vortex becomes visible.
+- filament: right, the burn point is the brightest part. The thread survives in lossless frames but is mostly lost
+  in the CRF 42 clips.
+- droplet: plates right; the exterior falls back to bright discs, as predicted, and they read slightly like lens
+  bokeh.
+- smoky: the predicted mush near the axis happened. Away from the axis the wisps read.

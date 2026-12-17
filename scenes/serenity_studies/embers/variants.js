@@ -1,0 +1,78 @@
+// The study's variants, as named data. Each has a kind (timing, look, pick),
+// a name and one line saying what it changes. Timing knobs feed the forked
+// swarm (swarm.wgsl rows 0-4 and 261-263); `look` picks the ember (row 264).
+//
+// Timing knobs, beyond the film's fireflyPatterns.Ripple settings:
+//   lead     ticks simulated before film time 0 (the film uses 140)
+//   stretch  relay seconds per unit of path; the front moves at about
+//            1/(1.09*stretch) units/s. null = the film's formula (1.65 here)
+//   cap      longest relay delay in ticks (<= 127, the inbox ring)
+//   quantum  relay clock in ticks: ignitions land only on multiples of it
+//   linger   multiplies both glow decay times
+//   cues     pilot ignitions at these film seconds; the periodic pilot
+//            restarts from the last cue. [] = periodic from the start
+//   pin      film second from which the drive (pressure, light, hinge) is
+//            pinned to the original's trace, over pinRamp seconds. null = never
+const ORIGINAL=Object.freeze({
+  spawnRate:116,speed:.32,radius:.110,pull:.020,bias:.22,spin:.65,echoes:true,
+  lead:140,stretch:null,cap:30,quantum:1,linger:1,cues:[],pin:null,pinRamp:1,
+})
+// Chamber still, handoff, and the two exterior trail views.
+const FILM={stills:[3.9,5.6,10.25,13.1]}
+const timing=over=>Object.freeze({...ORIGINAL,...over})
+
+const T={
+  original:ORIGINAL,
+  slowSmall:timing({speed:.16,radius:.075,stretch:6,cap:64,linger:2.5}),
+  crackle:timing({speed:.2,radius:.05,stretch:5,cap:40,linger:2}),
+  slowWave:timing({speed:.2,radius:.11,stretch:6,cap:96,linger:2.5}),
+  stepped:timing({speed:.2,radius:.075,stretch:4,cap:60,quantum:12,linger:1.5}),
+  // Cues must be further apart than the relay refractory, .54/speed s, or
+  // the second wave finds the first one's flies still cooling (round 1 used
+  // .25 Hz with cues 1.35 and 2.75 s, 1.4 s apart against 2.16 s).
+  beat:timing({speed:.3,radius:.085,pull:.045,stretch:4.6,cap:64,linger:2.5,cues:[.85,2.7]}),
+  fizz:timing({speed:.5,radius:.06,stretch:1,cap:30,linger:.8}),
+  swell:timing({speed:.14,radius:.15,stretch:6,cap:120,linger:3}),
+}
+// The looks are all shown on one timing chosen from the timing study.
+const LOOK_TIMING_NAME='slow-wave'
+const LOOK_TIMING=T.slowWave
+const PICK_TIMING={...T.beat,pin:4.5,pinRamp:1}
+
+const variants=[
+  {kind:'timing',name:'original',line:'The film: 0.32 Hz clocks, radius 0.110, relay front about 0.55 units/s, crossing in 0.5 s.',timing:T.original},
+  {kind:'timing',name:'slow-small',line:'The owner\'s ask: 0.16 Hz clocks, radius 0.075, front 0.15 units/s, glow lingers 2.5x.',timing:T.slowSmall},
+  {kind:'timing',name:'crackle',line:'Radius 0.05, at the relay\'s percolation edge: slow fronts that break into fingers and die.',timing:T.crackle},
+  {kind:'timing',name:'slow-wave',line:'Film radius, 0.2 Hz clocks, front slowed 3.6x: full rings that roll out to the glass.',timing:T.slowWave},
+  {kind:'timing',name:'stepped',line:'An 8 Hz relay clock: the front advances in discrete shells, radius 0.075.',timing:T.stepped},
+  {kind:'timing',name:'beat',line:'Scored opening: flickers, a small wave at 0.85 s, the big one launched at 2.7 s lands near 4 s.',timing:T.beat},
+  {kind:'timing',name:'fizz',line:'The other corner: 0.5 Hz clocks, radius 0.06, fast front. Busy, local crackle.',timing:T.fizz},
+  {kind:'timing',name:'swell',line:'0.14 Hz clocks, radius 0.15: one slow, fully connected swell per seven seconds.',timing:T.swell},
+  {kind:'look',name:'dot',look:0,line:'The original glowing dot, on the slow-wave timing.',timing:LOOK_TIMING},
+  {kind:'look',name:'char-flake',look:1,line:'A tumbling plate of char: dark crust, burning broken rim, veins that flare on the flash.',timing:LOOK_TIMING},
+  {kind:'look',name:'spitter',look:2,line:'A white-hot head smeared along its motion that spits three daughters on each flash or strike.',timing:LOOK_TIMING},
+  {kind:'look',name:'filament',look:3,line:'A curling thread that burns along its length over its life; a flash runs flame up the fresh fibre.',timing:LOOK_TIMING},
+  {kind:'look',name:'droplet',look:4,line:'A molten bead with a dark crust whose cracks open with heat and burst on a strike.',timing:LOOK_TIMING},
+  {kind:'look',name:'smoky',look:5,line:'A small white core wrapped in its own smoke, lit like a lantern by each flash.',timing:LOOK_TIMING},
+  {kind:'pick',name:'pick',look:2,line:'The beat timing with the spitter ember, 0-8 s; the drive is pinned to the original from 4.5 s.',timing:PICK_TIMING},
+]
+
+function validate(v) {
+  if(!['timing','look','pick'].includes(v.kind))throw Error(`Unknown kind ${v.kind} in ${v.name}`)
+  if(!/^[a-z0-9-]+$/.test(v.name)||!v.line)throw Error('Each variant needs a slug name and one line')
+  const t=v.timing
+  for(const k of Object.keys(ORIGINAL))if(!(k in t))throw Error(`${v.name}: missing ${k}`)
+  for(const k of Object.keys(t))if(!(k in ORIGINAL))throw Error(`${v.name}: unknown timing knob ${k}`)
+  if(!Number.isInteger(v.look??0)||(v.look??0)<0||(v.look??0)>5)throw Error(`${v.name}: look must be 0-5`)
+  if(!Number.isInteger(t.cap)||t.cap<1||t.cap>127)throw Error(`${v.name}: cap must be 1-127 ticks`)
+  if(!Number.isInteger(t.quantum)||t.quantum<1)throw Error(`${v.name}: quantum must be a positive tick count`)
+  if(t.cues.length>4||t.cues.some(c=>!(c>=0)))throw Error(`${v.name}: up to four non-negative cues`)
+  if(t.pin!==null&&!(t.pin>=0&&t.pinRamp>0))throw Error(`${v.name}: pin needs a time and a positive ramp`)
+  // The longest single hop must fit under the cap, or the front would be
+  // silently clamped. Film stretch at .32 Hz is 1.65.
+  const stretch=t.stretch??Math.min(1.65,.8/t.speed)
+  const longest=1+Math.ceil(96*1.09*t.radius*stretch*(1+t.bias))+t.quantum-1
+  if(longest>t.cap)throw Error(`${v.name}: a ${t.radius} hop needs ${longest} ticks, over the cap of ${t.cap}`)
+  return v
+}
+module.exports={variants,ORIGINAL,FILM,validate,T,LOOK_TIMING_NAME}
