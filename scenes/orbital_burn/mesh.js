@@ -411,6 +411,9 @@ function retroMesh(charts,...details) {
     const {w,h,y}=neck(z,d);
     return oct(w,h,.144).map(([x,r])=>[x,y+r,z]);
   }
+  const yoke=[[.441,.054,.146,.102],[.54,.035,.143,.131],
+      [.708,.058,.123,.116],[.969,.056,.105,.11],[1.16,.042,.098,.109],
+      [1.334,.014,.092,.107],[1.475,.009,.087,.094],[1.592,.034,.072,.065]];
   const stations=[.185,.41,.62,.825,.986,1.23,1.434,1.563,1.661];
   loft(stations.map(z=>bulk(z,0)),white);
   for(const z of [.62,.986,1.23,1.434]) {
@@ -439,9 +442,7 @@ function retroMesh(charts,...details) {
     cowl(cheek,[[.423,-.08,.106,.111],[.562,-.048,.11,.105],
       [.793,.017,.109,.09],[1.083,.013,.092,.081],[1.29,-.029,.076,.084],
       [1.443,-.044,.061,.071],[1.587,-.018,.037,.056]],carbon);
-    cowl(cheek,[[.441,.054,.146,.102],[.54,.035,.143,.131],
-      [.708,.058,.123,.116],[.969,.056,.105,.11],[1.16,.042,.098,.109],
-      [1.334,.014,.092,.107],[1.475,.009,.087,.094],[1.592,.034,.072,.065]],white);
+    cowl(cheek,yoke,white);
     cowl(cheek,[[1.145,-.109,-.075,.077],[1.243,-.119,-.044,.114],
       [1.372,-.113,-.024,.119],[1.517,-.073,-.024,.101],[1.589,-.042,-.017,.066]],grey);
     const feed=[[.57,.021,.113],[.8,.036,.099],[1.039,.036,.094],
@@ -965,7 +966,7 @@ function retroMesh(charts,...details) {
   const bladeFittings=[]
   const press=walkIn && (typeof module!=='undefined'?require('../../stdlib/mesh/pressed_sheet.js'):pressedSheet)(grid)
   for(const detail of details)detail({station,bucket,grid,arc,lathe,band,beam,box,plate,socket,pipe,aperture,roof,face,
-    steel,copper,gold,seam,dark,carbon,grey,oxide,deck,shoulders,neck,top,press,onBlade:draw=>bladeFittings.push(draw)})
+    steel,copper,gold,seam,dark,carbon,grey,oxide,deck,shoulders,neck,top,yoke,press,onBlade:draw=>bladeFittings.push(draw)})
   ranges.push({start:0,end:vertex.length/11,hinge:false});
 
   for(let j=0;j<8;j++){

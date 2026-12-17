@@ -1,6 +1,6 @@
 // Inspection skins in the same rest coordinates as the welded hull.
 // Mounts accept two distances along the part and one depth out of its face.
-function airframe({grid,press,lathe,beam,pipe,deck,roof,neck,top,face,onBlade,dark,carbon,steel,copper}) {
+function airframe({grid,press,lathe,beam,pipe,deck,roof,neck,top,yoke,face,onBlade,dark,carbon,steel,copper}) {
   const {round,abs,sin,cos,min,max,PI}=Math,tau=PI*2,sides=[-1,1]
   const scale=[114,124,132,160], pewter=[151,158,157,160], iron=[81,91,99,160]
   const enamel=[175,178,166,161], ash=[138,147,144,161], primer=[141,72,42,162]
@@ -24,6 +24,48 @@ function airframe({grid,press,lathe,beam,pipe,deck,roof,neck,top,face,onBlade,da
     pin(lever,-s*.009,0,.0026)
     beam(lever(.005*s,-.004,.001),lever(.005*s,.004,.001),.0025,.0025,brass)
   }
+  // A row of upset rivets. Separate the upset bead from the dark
+  // compression seat so a glint cannot span the entire joint.
+  function rivet(at,x,y,r){
+    const head=(rings,n,m)=>grid(n,rings.length-1,(u,v)=>{
+      const [a,h]=rings[round(v*(rings.length-1))]
+      return at(x+r*a*cos(tau*u),y+r*a*sin(tau*u),h*r)
+    },m,true)
+    head([[1.23,-.18],[1.17,.019],[.88,.11]],12,gasket)
+    head([[1.,.045],[.98,.25],[.812,.494],[.488,.695],[.004,.792]],14,tin)
+  }
+  // The lever sits in a slotted keeper. The two ears carry the pin clear
+  // through it. The brass witness line lies on the sprung end of the catch.
+  function keeper(lid){
+    const seat=press(lid,-.008,.051,.029,.0108,.0014,0,gasket,.0048)
+    const bezel=press(seat,0,0,.0278,.0095,.0017,.0004,iron,.0046)
+    const slot=press(bezel,0,0,.022,.0064,.00055,0,dark,.0032)
+    const handle=press(slot,.0015,0,.018,.0051,.004,.00075,pewter,.0024,
+      (u,v)=>.00095*(1-u)*(1-.45*v*v),10)
+    for(const e of sides){
+      pin(bezel,e*.024,0,.0025,true)
+      press(bezel,.012,e*.0071,.0045,.0022,.005,.00045,scale,.0008)
+      pipe([.005,.0094].map(y=>bezel(.012,e*y,.0044)),.0022,brass,[0,0,1],12)
+    }
+    rivet(handle,.0105,0,.0026)
+    for(const x of [-.0115,-.0085])strap(handle,x,0,.00097,.0045,.00057,paint)
+  }
+  function filler(at){
+    // One spun ferrule, with a recessed centre and a captive bar.
+    const ferrule=(path,m)=>grid(32,path.length-1,(u,v)=>{
+      const [r,h]=path[round(v*(path.length-1))]
+      return at(-.019+r*cos(tau*u),.001+r*sin(tau*u),h)
+    },m,true)
+    ferrule([[.036,-.002],[.034,.0009],[.031,.0011],[.0001,.0011]],gasket)
+    ferrule([[.031,.001],[.03,.003],[.028,.004],[.023,.004],[.022,.003],[.021,.0007]],scale)
+    ferrule([[.019,.001],[.018,.003],[.016,.004],[.001,.004]],bronze)
+    const land=(x,y,d)=>at(x,y,.004+d)
+    for(let i=0;i<6;i++)rivet(land,-.019+.026*cos(tau*i/6),.001+.026*sin(tau*i/6),.0022)
+    const bar=(a,b,d)=>at(-.019+.8*a-.6*b,.001+.6*a+.8*b,d+.003)
+    press(bar,0,0,.014,.003,.004,.0006,pewter,.0015)
+  }
+  const ramp=t=>{t=max(0,min(1,t));return t*t*(3-2*t)}
+
   // Each blade has a sunlit fold and a recessed dark trailing wall.
   function louver(at,x,y,w,h,d,m){
     const shape=[[-1,0],[-.86,.22],[.18,.94],[.41,1],[.56,.85],[.57,.06]]
@@ -102,32 +144,55 @@ function airframe({grid,press,lathe,beam,pipe,deck,roof,neck,top,face,onBlade,da
     for(const [i,a,b,m] of [[0,.489,.687,ash],[1,1.011,1.209,scale],[2,1.248,1.408,enamel],[3,1.456,1.559,iron]]){
       const z=.5*(a+b),w=.5*(b-a)
       const bed=press(flank,z,0,w,.084,.0043,0,gasket,.014)
-      const lid=press(bed,0,0,w-.003,.079,.011,.0024,i===2&&s<0?ash:m,.016,
-        (u,v)=>.0022*(1-abs(v))*(1-u*u))
+      // Press the flutes into the sheet. Change their runout, depth and
+      // tool direction from one blank to the next. A reflection can now
+      // cross either shoulder, while the middle stays nearly planar.
+      const form=(u,v)=>{
+        const end=ramp((.89-abs(u))/.32)
+        const swell=i===1?.0027*u-.0016*v:i===2?-.0027*u-.0024*v:.0019*v
+        const land=(1-u*u)*(1-v*v)
+        const rib=(q,k)=>ramp((k-abs(q))/.147)
+        if(i===0)return land*swell+end*.0041*rib(v+.52-.073*u,.131)
+        if(i===1){
+          const h=v+.046-.084*u
+          return land*swell+end*(.0049*rib(h+.407,.166)+.0043*rib(h-.379,.139))
+        }
+        if(i===2)return land*swell+end*(.0047*rib(v-.35+.078*u,.162)-.0031*rib(v+.137,.226))
+        return -.0017*land
+      }
+      const lid=press(bed,0,0,w-.003,.079,.011,.0012,i===2&&s<0?ash:m,.016,form,i===3?10:24)
       for(const t of sides){
         const q=t*(w-.02)
-        pin(lid,q,.058,.0043,true)
-        pin(lid,q,-.059,.0039,true)
+        pin(lid,q,.058,.0046,true)
+        pin(lid,q,-.059,.0041,true)
       }
-      // Swaged stiffeners end before the hinge sockets, so that a grazing
-      // highlight rolls over the ridge then dies into a quiet area of skin.
       if(i!==3){
-        for(const t of i===2?[1]:sides){
-          const rib=(u,v,d)=>lid(v,u+t*.029+.061*v,d)
-          strap(rib,0,0,.005,w-.035,.0023,m)
-        }
         const hinge=(x,y,d)=>lid(x,-.069+y,d)
-        for(let j=-1;j<=1;j++){
-          const x=j*.022
-          pipe([-.009,.009].map(u=>hinge(x+u,0,.002)),.0059,j===0?brass:iron)
+        for(const e of sides){
+          const lug=press(hinge,e*.0205,.0052,.0108,.0088,.0025,0,iron,.003)
+          rivet(lug,0,.004,.0027)
+          pipe([.01,.031].map(u=>hinge(e*u,0,.003)),.0058,pewter,[0,1,0],14)
+          pipe([.031,.034].map(u=>hinge(e*u,0,.003)),.0039,brass,[0,1,0],12)
         }
-        latch(lid,-.008,.051,-1)
+        pipe([-.01,.01].map(u=>hinge(u,0,.003)),.0054,bronze,[0,1,0],14)
+        for(const u of [-.009,.009])pipe([u-.0008,u+.0008].map(x=>hinge(x,0,.003)),.00594,brass,[0,1,0],12)
+        if(i===1)keeper(lid)
+        else latch(lid,-.008,.051,-1)
       }
-      if(i===1) {
-        const stamp=press(lid,.036,.003,.017,.017,.002,0,primer,.005)
-        const nick=(a,b,d)=>stamp(.8*a-.6*b,.6*a+.8*b,d)
-        strap(nick,0,0,.0024,.014,.0006,paint)
-        pin(lid,-.06,-.003,.0062,true)
+      if(i===0){
+        filler(lid)
+        const tab=press(lid,.051,.002,.013,.027,.0012,.0002,iron,.005)
+        for(const t of sides)pin(tab,0,t*.021,.0028)
+        for(let j=0;j<3;j++)strap((x,y,d)=>tab(y,x,d),.008*j-.008,0,.0019,.009,.0006,j?paint:primer)
+      }else if(i===1) {
+        const plate=press(lid,.038,-.001,.017,.014,.001,0,primer,.004)
+        const mark=(a,b,d)=>plate(.8*a-.6*b,.6*a+.8*b,d)
+        for(const x of [-.0024,.0024])strap(mark,x,0,.0012,.012,.0006,paint)
+        for(const e of sides)rivet(plate,e*.0128,.008*e,.00178)
+        for(const t of sides){
+          const line=press(lid,.080*t,0,.0058,.043,.00125,0,iron,.0026)
+          for(let k=-2;k<=2;k++)rivet(line,0,.017*k,.00314)
+        }
       }else if(i===2){
         // A worn, recessed pull with two rolled ends, on the spare.
         const tab=press(lid,-.006,-.009,.042,.013,.001,0,iron,.008)
@@ -157,6 +222,52 @@ function airframe({grid,press,lathe,beam,pipe,deck,roof,neck,top,face,onBlade,da
       const x=(j-3)*.032
       louver(well,x,0,.016,.061,.028,j===1?pewter:scale)
       beam(well(x+.006,-.049,.027),well(x+.006,.049,.027),.003,.002,tin)
+    }
+    // The outer edge and the top of the casting follow the same stations
+    // as the cheek. Measure along the top from its outboard bevel. Inboard
+    // goes under the trunk in places, leaving a narrow shadowed gutter.
+    const shelf=(z,b,d)=>{
+      let j=1
+      while(j<yoke.length-1 && z>yoke[j][0])j++
+      const a=yoke[j-1],c=yoke[j],t=(z-a[0])/(c[0]-a[0])
+      const x=r=>neck(r[0]).w+r[3]
+      const y=r=>neck(r[0]).y+r[2]
+      return [s*(x(a)*(1-t)+x(c)*t-b),y(a)*(1-t)+y(c)*t+d,z]
+    }
+    const gutter=(z,b,d)=>shelf(z,.051+b,d)
+    // The two halves overlap at the pressure bulkhead. A row of heads
+    // belongs to the overlap and stops before the inspection fastener.
+    for(const [a,b,m] of [[.471,.699,iron],[.711,.961,scale],[.975,1.324,iron],[1.342,1.51,scale]]){
+      const w=(b-a)*.5
+      const run=press(shelf,a+w,.033,w,.017,.0047,.00066,m,.008,
+        (u,v)=>.0038*ramp((.76-abs(v+.34))/.63)*(1-.3*u*u),10)
+      const count=round((b-a)/.037)
+      for(let i=0;i<=count;i++){
+        const x=(w-.018)*(2*i/count-1)
+        if(i===0||i===count)pin(run,x,-.002,.0043,true)
+        else rivet(run,x,.005,.00325)
+      }
+    }
+    // Feed and return tubes follow the bend. Each is trapped beneath the
+    // same set of shoes, with a compression nut either side of a splice.
+    const joints=[.553,.695,.862,1.015,1.169,1.335,1.458]
+    const stations=[.497,.507,.522,.543,...joints,1.478,1.49,1.497]
+    for(const f of sides){
+      const row=(z,h)=>gutter(z,.021+.0075*f,h)
+      const points=stations.map((z,i)=>row(z,i===0?-.017:z>1.49?-.012:z<.518||z>1.48?.004:.011))
+      pipe(points,.0057,f===1?bronze:iron,[0,1,0],12)
+      for(const k of [.72,1.196]){
+        for(const m of sides){
+          const tube=[m*.001,m*.009].map(b=>row(k+b,.011))
+          pipe(tube,.0083,m<0?tin:brass,[0,1,0],6)
+        }
+        pipe([-.001,.001].map(b=>row(k+b,.011)),.0076,gasket,[0,1,0])
+      }
+    }
+    for(const z of joints){
+      const foot=press(gutter,z,.021,.008,.026,.016,.0016,iron,.0036)
+      const bridge=press(foot,0,0,.0074,.025,.003,.0012,pewter,.0031)
+      for(const f of sides)pin(bridge,0,.019*f,.0031,true)
     }
     // The yoke is an exposed load path. A long milled rail is retained
     // at each end, with a short dark joint between segments.
@@ -231,10 +342,13 @@ function airframe({grid,press,lathe,beam,pipe,deck,roof,neck,top,face,onBlade,da
       strap((a,b,d)=>fair(b,a,d),.009,0,.004,w-.01,.003,pewter)
     }
     const jaw=(z,y,d)=>[s*(.256-.456*(z-1.93)+d),.235-.168*(z-1.93)+y,z]
-    const runner=press((z,y,d)=>jaw(z,y,.04+d),1.966,0,.125,.038,.009,.002,scale)
+    const runner=press((z,y,d)=>jaw(z,y,.04+d),1.966,0,.125,.038,.01,.0016,scale,.007,
+      (u,v)=>.0043*ramp((.29-abs(v+.65))/.23)*(1-.46*u*u),16)
     const liner=press(runner,0,0,.087,.019,.002,0,gasket)
     for(let i=-3;i<=3;i++)louver(liner,.022*i,0,.011,.018,.009,iron)
     for(const a of sides)for(const b of sides)pin(runner,a*.106,b*.018,.005,true)
+    const jawLine=(x,y,d)=>runner(x,y-.024,d)
+    for(let k=-4;k<=4;k++)rivet(jawLine,.021*k,0,.0034)
     // Recessed quarter lights with an extruded gasket, separate lips
     // and a row of small retaining screws on the inclined stanchions.
     const blind=(z,h,d)=>{
@@ -463,14 +577,16 @@ function airframe({grid,press,lathe,beam,pipe,deck,roof,neck,top,face,onBlade,da
         const [width,thick]=section(z)
         return fin(z,h*(width-.008)/.05,thick+d)
       }
-      const skin=press(top,t,0,w,.049,.006,.0016,m,.01)
+      const skin=press(top,t,0,w,.049,.007,.0012,m,.01,
+        (u,v)=>.0033*ramp((.38-abs(v+.36-.093*u))/.36)*ramp((1-abs(u))/.28),14)
       if(m===iron){
         const throat=press(skin,0,0,.046,.033,.002,0,gasket)
         for(let k=-2;k<=2;k++)louver(throat,.018*k,0,.009,.034,.011,pewter)
       }else{
         for(const f of sides)for(const end of sides)pin(skin,end*(w-.013),f*.033,.0035,true)
         const ridge=(x,y,d)=>skin(y,x,d)
-        strap(ridge,0,0,.006,w-.013,.004,m===primer?paint:pewter)
+        strap(ridge,.0094,0,.0048,w-.013,.0035,m===primer?paint:pewter)
+        if(w>.065)for(let i=-2;i<=2;i++)rivet(skin,i*(w-.03)*.5,-.021,.00336)
         if(m===primer){
           const foot=press(skin,-.044,-.013,.013,.009,.001,0,iron,.003)
           pin(foot,0,0,.005,true)

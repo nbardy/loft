@@ -127,6 +127,12 @@ fn cineIntersect(ray:CineRay,primary:bool)->CineVertex {
     let code=floor(dot(vec3f(a.p.w,b.p.w,c.p.w),w)+.5);
     let kind=floor(dot(vec3f(a.n.w,b.n.w,c.n.w),w)+.5);
     if code==146. || kind==1. {return filmGlass(hit,ray,chart,kind==1.,primary);}
+    if code==164. || code==165. {
+        // The luminous face is explicitly sampled at the preceding
+        // scatter. Suppress its duplicate ballistic endpoint.
+        if primary || code==165. {hit.emitted=workRadiance(paint);}
+        return hit;
+    }
     if kind==2. || kind==3. {
         if channel>0 && channel<5 {return hit;}
         let pod=podBurner(p);
@@ -135,12 +141,6 @@ fn cineIntersect(ray:CineRay,primary:bool)->CineVertex {
         }else{
             hit.emitted=markerLight(p,paint,u32(code));
         }
-        return hit;
-    }
-    if code==164. || code==165. {
-        // The luminous face is explicitly sampled at the preceding
-        // scatter. Suppress its duplicate ballistic endpoint.
-        if primary || code==165. {hit.emitted=workRadiance(paint);}
         return hit;
     }
     let rest=a.p.xyz*w.x+b.p.xyz*w.y+c.p.xyz*w.z;
@@ -203,6 +203,32 @@ fn serviceLight(hit:CineVertex,v:vec3f,u:vec2f)->vec3f {
     if !unblocked(o,normalize(d),length(d)-hit.epsilon) {return vec3f(0.);}
     return metalRectangle(hit.stock,v,delta,b.xyz,c.xyz,workRadiance(vec3f(a.w,b.w,c.w)));
 }
+// A fixed rectangular reflector in ship space. The short shadow ray
+// stops at the sampled point. The anisotropic lobe integrates the
+// unobstructed strip with its actual solid angle and projected axes.
+fn bounceCard(hit:CineVertex,v:vec3f,u:vec2f,center:vec3f,normal:vec3f,
+              edge:vec3f,size:vec2f,source:vec3f)->vec3f {
+    let delta=center-hit.p;
+    let inv=inverseSqrt(dot(delta,delta));
+    let l=delta*inv;
+    if dot(l,hit.ng)<=0. || dot(l,hit.stock.normal)<=0. {return vec3f(0.);}
+    let face=normalize(normal);
+    let incidence= -dot(l,face);
+    if incidence<=0. {return vec3f(0.);}
+    let a=raTangent(face,edge);
+    let b=cross(face,a);
+    let extent=inv*size;
+    let energy=(4.*extent.x*extent.y*incidence)*source;
+    let projected=extent*sqrt(max(vec2f(0.),1.-pow(abs(vec2f(dot(l,a),dot(l,b))),vec2f(2.))));
+    let rgb=metalStrip(hit.stock,v,l,energy,select(a,b,projected.y>projected.x),
+                       max(projected.x,projected.y),min(projected.x,projected.y));
+    if cineEnergy(rgb)<.00002 {return vec3f(0.);}
+    let xy=(2.*u-1.)*size;
+    let o=hit.p+hit.ng*hit.epsilon;
+    let d=center+a*xy.x+b*xy.y-o;
+    if dot(d,hit.ng)<=0. || !unblocked(o,normalize(d),length(d)) {return vec3f(0.);}
+    return rgb;
+}
 fn cineDirect(hit:CineVertex,v:vec3f,px:vec2u,index:u32,dim:u32,primary:bool)->CineLight {
     let p=hit.p;
     let o=p+hit.ng*hit.epsilon;
@@ -221,25 +247,26 @@ fn cineDirect(hit:CineVertex,v:vec3f,px:vec2u,index:u32,dim:u32,primary:bool)->C
     light.sharp+=serviceLight(hit,v,uv);
     let cabin=p.z>1.662 && p.z<2.111 && p.y>.25 && p.y<.682-.729*(p.z-1.692) && abs(p.x)<.19;
     if cabin {
-        light.sharp+=bus*cabinLights(a,v,p);
+        light.sharp+=.58*bus*cabinLights(a,v,p);
     }
     if hangar {return light;}
-    // A long, cold rim and a much narrower amber return from the drive
-    // make scratches visible at grazing incidence. Sample the visibility
-    // of the same elongated sources against the full moving triangle set.
-    let side=select(-1.,1.,p.x>0.);
-    let axis=normalize(vec3f(.62*side,.91,-.48));
-    let along=raTangent(axis,vec3f(0.,0.,1.));
-    let sky=normalize(axis+along*(uv.x-.5)*1.23+cross(axis,along)*(uv.y-.5)*.234);
-    if dot(hit.ng,sky)>0. && dot(a.normal,axis)>0. && unblocked(o,sky,8.) {
-        light.sharp+=metalStrip(a,v,axis,vec3f(.83,1.19,1.52),along,.615,.117);
-    }
-    let warm=normalize(vec3f(.765*side,.122,-1.));
-    let bar=raTangent(warm,vec3f(0.,1.,0.));
-    let sample=cineRandom(px,index,dim+4u)-.5;
-    let amber=normalize(warm+bar*sample.x*.985+cross(warm,bar)*sample.y*.103);
-    if dot(hit.ng,amber)>0. && dot(a.normal,warm)>0. && power>.001 && unblocked(o,amber,8.) {
-        light.sharp+=metalStrip(a,v,warm,power*vec3f(.81,.348,.106),bar,.4925,.0515);
+    // The neck and cowl see different parts of the same reflection as
+    // the camera moves. Both port and starboard illuminate the centre.
+    let amber=cineRandom(px,index,dim+4u);
+    for(var i=0u;i<2u;i++){
+        let s=select(-1.,1.,i==1u);
+        light.sharp+=bounceCard(hit,v,uv,vec3f(1.7*s,2.38,2.16),vec3f(-1.5*s,-2.,-1.),
+                       vec3f(.3*s,0.,1.),vec2f(.54,.147),vec3f(4.2,6.1,7.5));
+        light.sharp+=bounceCard(hit,v,vec2f(1.-uv.y,uv.x),vec3f(1.62*s,2.38,-.51),
+                       vec3f(-1.42*s,-2.,1.69),vec3f(-.3*s,0.,1.),
+                       vec2f(.45,.10),vec3f(3.1,4.65,6.7));
+        light.sharp+=bounceCard(hit,v,amber,vec3f(1.12*s,1.61,1.07),vec3f(-.9*s,-1.25,.03),
+                       vec3f(.7*s,-.43,-.57),vec2f(.23,.053),vec3f(14.,7.53,3.37));
+        if power>.001 {
+            light.sharp+=bounceCard(hit,v,vec2f(amber.y,1.-amber.x),vec3f(.814*s,.625,-1.89),
+                         vec3f(-.364*s,-.315,.66),vec3f(-.36*s,1.,.17),
+                         vec2f(.17,.038),power*vec3f(15.,8.4,3.42));
+        }
     }
     return light;
 }

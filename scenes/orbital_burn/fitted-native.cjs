@@ -25,7 +25,7 @@ if(cinema){
   lens.set(tables.Lens)
   tables.Lens=lens
   tables.Tree=require('./fitted-tree.js')(load('Vertices',Float32Array),load('Corners',Uint32Array),tables.Gear)
-  if(tables.Tree.length>2400000*4)throw Error('Increase posed_mesh capacity in cinema.loft')
+  if(tables.Tree.length>2900000*4)throw Error('Increase posed_mesh capacity in cinema.loft')
   delete hashes.Transfer
 }
 for(const [key,data] of Object.entries(tables))writeFileSync(dir+'/'+key+'.bin',data)

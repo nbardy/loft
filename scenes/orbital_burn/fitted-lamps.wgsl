@@ -4,7 +4,7 @@
 fn strip_load(i:u32)->u32 {return Lamps[24u+(i>>2u)][i&3u];}
 struct WorkLight { offset:vec3f, u:vec3f, v:vec3f, energy:vec3f }
 fn workRadiance(paint:vec3f)->vec3f {
-    return (14.*bus)*pow(paint,vec3f(2.2));
+    return (46.*bus)*pow(paint,vec3f(2.2));
 }
 fn podBurner(p:vec3f)->bool {return abs(p.x)>1. && p.z< -.43;}
 fn bankedBurner(p:vec3f)->vec3f {

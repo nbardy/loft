@@ -65,7 +65,7 @@ schedule print_mesh(film) {
     draw("fitted-print.wgsl","screen","printPlate",vertices: 3,cull: none,view: "fitted-view.wgsl")
   }
   pass solid_a reads [Lens,Vessel,Vertices,Gear,Corners] writes [DepthA] {
-    draw("fitted-depth.wgsl","leftDepth","depthOnly",vertices: 1645092,cull: none,
+    draw("fitted-depth.wgsl","leftDepth","depthOnly",vertices: 1841412,cull: none,
       view: "fitted-view.wgsl",geometry: "fitted-mesh.wgsl")
   }
   pass intake_a reads [Lens,Vessel,Chamber] writes [PlateA] {
@@ -84,7 +84,7 @@ schedule print_mesh(film) {
     draw("fitted-print.wgsl","screen","printPlate",vertices: 3,cull: none,view: "fitted-view.wgsl")
   }
   pass solid_b reads [Lens,Vessel,Vertices,Gear,Corners] writes [DepthB] {
-    draw("fitted-depth.wgsl","rightDepth","depthOnly",vertices: 1645092,cull: none,
+    draw("fitted-depth.wgsl","rightDepth","depthOnly",vertices: 1841412,cull: none,
       view: "fitted-view.wgsl",geometry: "fitted-mesh.wgsl")
   }
   pass intake_b reads [Lens,Vessel,Chamber] writes [PlateB] {
@@ -105,6 +105,6 @@ schedule print_mesh(film) {
 schedule Main {
   fit_scene(13)
   contact_depth_pass(SceneDepth)
-  posed_mesh(2400000)
+  posed_mesh(2900000)
   cinema_pathtrace("fitted-world.wgsl",cinema_pixels,1,5,0.0,1.0,linear_film,sample_mesh,print_mesh)
 }

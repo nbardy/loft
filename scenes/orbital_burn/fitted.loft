@@ -8,7 +8,7 @@ target FineDepth: depth32f 2048x2048
 # into cells, and lighting the winning material in each cell.
 schedule return_sources(volume) {
   pass radiance_cover reads [FrameUniform,Lens,Vessel,Vertices,Gear,Corners] writes [volume] {
-    dispatch("fitted-return.wgsl","coverField",[4315,3,1],view: "fitted-view.wgsl",geometry: "fitted-mesh.wgsl",
+    dispatch("fitted-return.wgsl","coverField",[4826,3,1],view: "fitted-view.wgsl",geometry: "fitted-mesh.wgsl",
       grid: "../../stdlib/lighting/radiance_grid.wgsl", field: "fitted-field.wgsl",
       lamps: "fitted-lamps.wgsl", strip: "../../stdlib/lighting/strip_visibility.wgsl", fill: "../../stdlib/lighting/radiance_fill.wgsl",
       gas_shader: "corona.wgsl")
@@ -23,9 +23,9 @@ schedule return_sources(volume) {
 
 schedule Main {
   fit_scene(11)
-  table(Transfer, row: LightRow, capacity: 1639740)
+  table(Transfer, row: LightRow, capacity: 1813852)
   pass close_depth reads [Lens,Vessel,Vertices,Gear,Corners] writes [FineDepth] {
-    draw("fitted-depth.wgsl","cropSun","depthOnly",vertices: 1645092,cull: none,
+    draw("fitted-depth.wgsl","cropSun","depthOnly",vertices: 1841412,cull: none,
       view: "fitted-view.wgsl",geometry: "fitted-mesh.wgsl")
   }
   contact_depth_pass(SceneDepth)
@@ -36,7 +36,7 @@ schedule Main {
       view: "fitted-view.wgsl", sky: "limb.wgsl", hangar: "hangar.wgsl", sign: "-1.")
   }
   pass coating_a reads [Lens,Vessel,Vertices,Gear,Corners,Transfer,Stock,Lamps,Radiance,KeyDepth,FineDepth,SceneDepth,BulbMean] writes [PlateA,DepthA] {
-    draw("fitted-surface.wgsl","opaque","metal",vertices: 1645092,cull: none,
+    draw("fitted-surface.wgsl","opaque","metal",vertices: 1841412,cull: none,
       view: "fitted-view.wgsl", geometry: "fitted-mesh.wgsl", sign: "-1.",
       stock_shader: "../../stdlib/materials/rolled_alloy.wgsl", sky: "limb.wgsl", hangar: "hangar.wgsl",
       grid: "../../stdlib/lighting/radiance_grid.wgsl", field: "fitted-field.wgsl",
@@ -68,7 +68,7 @@ schedule Main {
       view: "fitted-view.wgsl", sky: "limb.wgsl", hangar: "hangar.wgsl", sign: "1.")
   }
   pass coating_b reads [Lens,Vessel,Vertices,Gear,Corners,Transfer,Stock,Lamps,Radiance,KeyDepth,FineDepth,SceneDepth,BulbMean] writes [PlateB,DepthB] {
-    draw("fitted-surface.wgsl","opaque","metal",vertices: 1645092,cull: none,
+    draw("fitted-surface.wgsl","opaque","metal",vertices: 1841412,cull: none,
       view: "fitted-view.wgsl", geometry: "fitted-mesh.wgsl", sign: "1.",
       stock_shader: "../../stdlib/materials/rolled_alloy.wgsl", sky: "limb.wgsl", hangar: "hangar.wgsl",
       grid: "../../stdlib/lighting/radiance_grid.wgsl", field: "fitted-field.wgsl",

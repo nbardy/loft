@@ -9,7 +9,9 @@ function fittedTree(vertices,corners,gear) {
     if(k>=vertices.length)return 9
     if(vertices[k+15]!==0){
       const turn=Math.atan2(vertices[k+14],vertices[k+11])
-      return 1+(Math.round(turn*4/Math.PI)&7)
+      // The leaves are centred at half steps. Rounding a float32
+      // sine/cosine there can collapse neighbours into the same bin.
+      return 1+(Math.floor(turn*4/Math.PI)&7)
     }
     return vertices[k+7]===1||vertices[k+3]===146?128:0
   }
