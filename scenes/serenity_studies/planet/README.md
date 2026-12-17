@@ -1,0 +1,62 @@
+# Planet study
+
+Studies of the planet behind the ship in the Serenity flight (about 4 to 13 s). The owner's note
+was "the planet needs a little more detail". Read [PREDICTIONS.md](PREDICTIONS.md) for the theory and its score.
+
+## Run
+
+From the worktree root:
+
+```sh
+node scenes/serenity_studies/planet/study.cjs                     # everything, cached
+node scenes/serenity_studies/planet/study.cjs --only original,blend --skip clips,shimmer
+node scenes/serenity_studies/planet/study.cjs --big blend,cities  # also 2400x1040 stills
+```
+
+Each render batch runs under `agent-build --gpu-share` and lasts under about 8 minutes. Pass `--direct` if you
+are already inside a GPU slot. A frame is cached by a hash of the shared sources, the
+variant's own WGSL handler and its id. Editing one handler re-renders only that variant;
+editing shared code re-renders them all. Results go to
+`~/git/loft/out/serenity-studies/planet/index.html`, which shows clips first, then the sheets,
+the magnified crops, the large stills and `metrics.json`.
+
+## Variants
+
+These are defined in [variants.js](variants.js) and rendered by the handler of the same name in
+[planet-study.wgsl](planet-study.wgsl):
+
+| id | name | what it changes |
+|---|---|---|
+| 0 | original | Unchanged b01fb0fa globe |
+| 1 | weather | Curl-warped zonal fronts, a stratus deck and open cells at two heights, with parallax and shadows |
+| 2 | coasts | Oceans, fractal coasts, a pale shelf and a broad sun glint under 20% thinner cloud |
+| 3 | cities | Power-law metros along coasts and rivers, joined by highways, glowing through cloud |
+| 4 | relief | Ridged ranges lit along the sun azimuth, with snow |
+| 5 | atmosphere | Lambert falloff, aerial perspective and two faint layers above the limb |
+| 6 | storms | A cyclone with an eye and spiral bands, and storm towers with anvils and shadows |
+| 7 | blend | A restrained mix: cloud parallax and shadow, half-contrast coasts, the city network and aerial perspective |
+
+To add a variant, append a row to `variants.js` with the next id, add
+`case <id>u: { return <handler>(g); }` to `studyPlanet()` and write the handler. Handlers
+get a `PsGlobe` (the hit normal, footprint `px`, `day`, `limb` and so on). They usually call
+`psGround` and `psTown` for the original's look and `psFinish` for the original
+limb and haze. Wrap every new scale in `psFbm`/`psFade` so it fades before
+one pixel. An unknown name stops `study.cjs`, and an id with no case renders magenta.
+
+## How the fork is wired
+
+- `fitted.loft` is `../../orbital_burn/fitted.loft` with paths repointed. It adds a one-row
+  `Planet` table (the variant id and a planet-only flag) and sends the two sky passes to
+  `planet-sky.wgsl` + `limb.wgsl` + `planet-study.wgsl`. The hull passes still use the
+  original `../../orbital_burn/limb.wgsl`, so the ship's lighting is the original's by construction.
+- `limb.wgsl` is the original with a single change: `orbitRadiance` sends `rough==0` to
+  `studyPlanet` and everything else to `orbitOriginal`, the original body kept verbatim.
+  Variant 0 renders the same RGBA bytes as `fitted-native.cjs`.
+- `planet-only.loft` is a study-only view: the forked sky passes and the film print, with
+  no hull, motes or jets (`empty-depth.wgsl` clears the window depth).
+- `fitted_scene.loft` is a symlink to `../../orbital_burn/fitted_scene.loft`, because a Loft
+  `use self::` import cannot climb directories. The symlink resolves to its real path, so its passes still
+  read their shaders from `orbital_burn/`.
+- `publish.py` builds the sheets, crops, metrics (planet mean luminance and silhouette-band
+  detail at 10.25 s, plus the camera-compensated frame-to-frame residual at 7 and 10 s at both
+  sizes) and the page.
