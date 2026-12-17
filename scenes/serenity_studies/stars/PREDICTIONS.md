@@ -96,3 +96,44 @@ both. In band the faint grain survives in some 64 px superblocks and not their
 neighbours, which shows as faint rectangles in the upper left of the clip. That is
 an encoder decision at CRF 42; a lower CRF for the delivered film, or dropping the
 grain layer (`distant`'s second population) where the band is thin, would remove it.
+
+## Round 2: reveal2 and reveal2-bold (written before their first render)
+
+Timeline. The film's fade is `min(1, (18 - t)/1.23)` through a smoothstep in
+fitted-display.wgsl, so it begins at **16.77 s** (0.90 at 17.0 s, 0.38 at 17.5 s).
+reveal2 returns `skyOriginal` before 13.2 s, mixes original and new sky over
+13.2 to 14.6 s (under the jet: at 13.6 and 14.0 s the plume covers the lower-left
+half), and adapts from 14.2 to 15.8 s. Full sky holds for ~1 s before the fade.
+
+| Quantity | band (round 1) | reveal2 predicted | reveal2-bold predicted |
+|---|---|---|---|
+| RGBA hash at 7.0, 10.25, 13.1 s | differs | identical to variant 0 | identical to variant 0 |
+| sky pass at 7.0 s vs original | | 1.00 to 1.05x | same |
+| sky pass at 16.5 s vs original (.375 ms) | 7.6x | ~3.5x (1.3 ms): ~22 noise lookups and 14 star cells inside the band, 3 and 6 outside | same as reveal2 within 5% |
+| stars detected at 16.5 s, 1200x520 | 6456 | ~9000 | ~13000 |
+| 40 px structure | 1.55 | ~1.8 | ~2.3 |
+| mean luminance, left half of frame | 1x | >= 1.3x band | >= 2x band |
+| AV1 CRF 42 survival, all detected stars | .45 | >= .5, and no block patches in the dark upper left | >= .5 |
+| star step median / summed rms, 15.8-16.74 s | | <= original's | <= original's |
+| CRF 42 / CRF 30 clip size | ~50 KB | ~60 KB / ~200 KB | ~70 KB / ~250 KB |
+
+### Round 2 score
+
+Final code (after one cost/flicker pass: grain at 1300 cells instead of 1800,
+single-octave detail, filaments only where the band is thick). The GPU was
+shared with three other workers; sky pass = (257 draws - 1 draw)/256, median of 3.
+
+| Quantity | Predicted | original | reveal2 | reveal2-bold | Verdict |
+|---|---|---|---|---|---|
+| RGBA hash at 7.0, 10.25, 13.1 s | identical | | identical | identical | hit |
+| sky pass at 7.0 s | 1.00 to 1.05x | .515 ms | .359 ms | .373 ms | the code path is the original's by construction; the instrument's noise (+-30% here, frames are ~265 ms) cannot resolve 5% |
+| sky pass at 16.5 s | ~3.5x (1.3 ms) | .401 ms | 1.84 ms (4.6x) | 1.88 ms (4.7x) | **miss**, over the 4x target; first cut was 2.53 ms |
+| whole frame at 16.5 s | | 10.15 ms | 10.16 ms | 11.12 ms | |
+| stars detected at 16.5 s | ~9000 / ~13000 | 1189 | 8738 | 9856 | reveal2 hit, bold low (more stars sit in the dust) |
+| 40 px structure | ~1.8 / ~2.3 | .26 | 1.10 | 1.32 | **miss**: lower than band's 1.55; the glow now spreads down the whole diagonal, so the frame is more even |
+| left-half mean luminance vs band (.00347) | >= 1.3x / >= 2x | | 1.28x | 1.59x | near miss / miss |
+| AV1 survival | >= .5 | .09 | .64 | .72 | hit; no block patches seen in the upper left |
+| star step median, 1200 / 2400 | <= original | .033 / .034 | .026 / .015 | .026 / .015 | hit |
+| star step p95, 1200 / 2400 | <= original | .181 / .235 | .265 / .198 | .259 / .198 | **miss at 1200**, hit at 2400 |
+| summed flux step rms, 1200 / 2400 | <= original | .08% / .07% | .17% / .12% | .16% / .08% | **miss**; all under .2%. The sum includes nebula texture in the residual, which now moves under the fixed dither |
+| CRF 42 / CRF 30 clip | ~60 / ~200 KB | 33 KB | 80 / 222 KB | 96 / 222 KB | close |

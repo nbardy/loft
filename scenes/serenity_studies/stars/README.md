@@ -13,11 +13,13 @@ Run from any directory of this checkout. Each variant is one GPU batch through
 `index.html` (clips 14.0 to 18.0 s, then the 16.5 s sheet, the finalists at 7.0,
 10.25 and 13.1 s, and 2400x1040 stills). Lossless stills and the clips are cached
 under `cache/<key>/`, keyed by a hash of the variant's block in `sky.wgsl`, the
-shared code around it, the graph, the renderer and the mesh assets.
+shared code around it, any other variant block it calls (reveal2-bold calls
+reveal2, which calls the original), the graph, the renderer and the mesh assets.
 
 ## Files
 
-- `variants.js`: the table. Name, handler, one line, and `finalist` / `hires` flags.
+- `variants.js`: the table, in page order. Name, handler, one line, and `finalist` /
+  `hires` / `lowCrf` flags (`lowCrf` adds a CRF 30 copy of the clip for comparison).
 - `sky.wgsl`: fork of `orbital_burn/limb.wgsl`. Only `lsDeep` is replaced: it now
   switches on Lens row 11 to one handler per variant. Shared star and dust code sits
   above the handlers. `orbitRadiance`, `district` and `plume` are untouched.
@@ -33,13 +35,15 @@ shared code around it, the graph, the renderer and the mesh assets.
 | # | name | what it changes |
 |---|---|---|
 | 0 | original | unchanged `lsDeep` from b01fb0fa |
-| 1 | band | galactic band along the departed jet, star clouds, dust rift, warm bulge at the focus |
-| 2 | cluster | globular cluster at the focus, blue open cluster lower left, clean power-law field |
-| 3 | nursery | gas lit from inside by hot stars: cavity, radial pillars, glowing fronts, extinction |
-| 4 | deep | no gas: clustered power-law stars in temperature colour, one brilliant star, faint galaxies |
-| 5 | veil | domain-warped reflection-nebula filaments along the jet line, lit from the focus |
-| 6 | reveal | `band`, with faint stars and glow adapting in from 14.45 to 16.6 s (`instant`) |
-| 7 | rift | dense star cloud cut by a ragged dark river along the jet line |
+| 1 | reveal | `band`, with faint stars and glow adapting in from 14.45 to 16.6 s (`instant`) |
+| 2 | reveal2 | the original until 13.2 s, crossing to a richer band under the jet's glare by 14.6 s, full by 15.8 s |
+| 3 | reveal2-bold | reveal2 with 1.7x light, 1.45x dust and 1.7x stars |
+| 4 | band | galactic band along the departed jet, star clouds, dust rift, warm bulge at the focus |
+| 5 | cluster | globular cluster at the focus, blue open cluster lower left, clean power-law field |
+| 6 | nursery | gas lit from inside by hot stars: cavity, radial pillars, glowing fronts, extinction |
+| 7 | deep | no gas: clustered power-law stars in temperature colour, one brilliant star, faint galaxies |
+| 8 | veil | domain-warped reflection-nebula filaments along the jet line, lit from the focus |
+| 9 | rift | dense star cloud cut by a ragged dark river along the jet line |
 
 ## Adding a variant
 

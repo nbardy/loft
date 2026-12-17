@@ -53,13 +53,15 @@ fn lsStars(uv: vec2f,latitude: f32,cells: f32,density: f32,radius: f32,pixel: f3
 fn lsDeep(ray: vec3f,pixel: f32) -> vec3f {
     switch u32(Lens[11].x) {
         case 0u: { return skyOriginal(ray,pixel); }
-        case 1u: { return skyBand(ray,pixel); }
-        case 2u: { return skyCluster(ray,pixel); }
-        case 3u: { return skyNursery(ray,pixel); }
-        case 4u: { return skyDeep(ray,pixel); }
-        case 5u: { return skyVeil(ray,pixel); }
-        case 6u: { return skyReveal(ray,pixel); }
-        case 7u: { return skyRift(ray,pixel); }
+        case 1u: { return skyReveal(ray,pixel); }
+        case 2u: { return skyReveal2(ray,pixel); }
+        case 3u: { return skyReveal2Bold(ray,pixel); }
+        case 4u: { return skyBand(ray,pixel); }
+        case 5u: { return skyCluster(ray,pixel); }
+        case 6u: { return skyNursery(ray,pixel); }
+        case 7u: { return skyDeep(ray,pixel); }
+        case 8u: { return skyVeil(ray,pixel); }
+        case 9u: { return skyRift(ray,pixel); }
         // study.cjs refuses unknown names; an index that slips past it is loud magenta.
         default: { return vec3f(40.,0.,40.); }
     }
@@ -397,6 +399,147 @@ fn skyRift(ray: vec3f,pixel: f32) -> vec3f {
     return darkTeal(ray)+(glow+far)*through+rim+nearby(ray,pixel,0.,1.);
 }
 // end rift
+// variant reveal2
+// Round 2 of `reveal`. Until 13.2 s it returns the original sky unchanged (and
+// costs nothing more); it crosses over under the jet's glare by 14.6 s, then
+// adapts from 14.2 to 15.8 s and holds until the film's own fade (16.77 s).
+fn reveal2Sky(ray: vec3f,pixel: f32,bold: f32) -> vec3f {
+    if(instant<13.2) { return skyOriginal(ray,pixel); }
+    let next = milkyWay2(ray,pixel,smoothstep(14.2,15.8,instant),bold);
+    if(instant>=14.6) { return next; }
+    return mix(skyOriginal(ray,pixel),next,smoothstep(13.2,14.6,instant));
+}
+fn skyReveal2(ray: vec3f,pixel: f32) -> vec3f {
+    return reveal2Sky(ray,pixel,0.);
+}
+// Two- and three-octave fbm for the large shapes.
+fn fbm2(p: vec3f) -> f32 { return .667*lsNoise(p)+.333*lsNoise(2.03*p+17.); }
+fn fbm3(p: vec3f) -> f32 { return .5714*lsNoise(p)+.2857*lsNoise(2.03*p+17.)+.1429*lsNoise(4.07*p+31.); }
+// Orange (t=0) through white to blue-white (t=1), unit luminance.
+fn leanTint(t: f32) -> vec3f {
+    let c = select(mix(vec3f(1.,.87,.77),vec3f(.55,.68,1.),2.*t-1.),mix(vec3f(1.,.45,.18),vec3f(1.,.87,.77),2.*t),t<.5);
+    return c/dot(c,vec3f(.2126,.7152,.0722));
+}
+// `stars` with two savings. Sparse layers (`wide` false) look in one cell and
+// keep stars .2 cell from its edges, which holds every disc (and halo) inside
+// it; dense layers search the 2x2 nearest cells as before. The halo
+// exponential is evaluated only for layers that have one.
+fn leanStars(ray: vec3f,s: Stars,wide: bool,pixel: f32,salt: u32) -> vec3f {
+    if(s.occupancy<=0.) { return vec3f(0.); }
+    let p = vec3f(dot(ray,vec3f(-.7682,0.,.6402)),
+                dot(ray,vec3f(-.1809,.9593,-.2170)),
+                dot(ray,vec3f(.6141,.2825,.7369)));
+    let lat = length(p.xz);
+    if(lat<.05) { return vec3f(0.); }
+    let shift = lsHash(vec4u(salt*0x9e3779b9u+vec4u(0u,1u,2u,3u))).xy*vec2f(s.cells,1.);
+    let cell = TAU/s.cells;
+    let P = vec2f(atan2(p.x,p.z),asin(clamp(p.y,-1.,1.)))/cell+shift;
+    let base = select(floor(P),floor(P-.5),wide);
+    let n = select(1,2,wide);
+    let pad = select(.2,0.,wide);
+    let spread = select(.6,1.,wide);
+    let variance = .72*pixel*pixel+2.2e-8;
+    let halo = variance+1.2e-5;
+    let span = 1.-pow(s.faint/s.bright,ALPHA);
+    var sum: vec3f = vec3f(0.);
+    for(var j=0; j<n; j++){
+        for(var i=0; i<n; i++){
+            let id = base+vec2f(f32(i),f32(j));
+            let wrap = id.x-s.cells*floor(id.x/s.cells);
+            let seed = u32(wrap)+u32(id.y+s.cells)*u32(s.cells)+salt*0x632be5abu;
+            let rnd = lsHash(seed+vec4u(0u,0x74ba26a3u,0xe290db69u,0x50b7162du));
+            let chance = min(.97,s.occupancy)*cos((id.y+.5-shift.y)*cell);
+            if(rnd.z<chance){
+                let flux = s.faint*pow(1.-rnd.z/chance*span,-1./ALPHA);
+                let seen = select(1.,smoothstep(.5*s.limit,s.limit,flux),s.limit>0.);
+                if(seen>0.){
+                    let o = P-id-(pad+spread*rnd.xy);
+                    let d = o*vec2f(lat,1.)*cell;
+                    let r2 = dot(d,d);
+                    let window = select(1.,1.-smoothstep(.38,.5,max(abs(o.x),abs(o.y))),wide);
+                    let t = select(.62*rnd.w*rnd.w,.55+.45*rnd.w,fract(rnd.w*251.)<s.hot);
+                    var disc = exp(-r2/(2.*variance))/(TAU*variance);
+                    if(s.halo>0.) { disc=(disc+s.halo*exp(-r2/(2.*halo))/(TAU*halo))/(1.+s.halo); }
+                    sum+=mix(vec3f(1.),leanTint(t),.8)*(flux*seen*window*disc);
+                }
+            }
+        }
+    }
+    return 1.e-6*sum;
+}
+// The richer band. Star clouds are made of resolved stars (a 1000-cell layer,
+// Pareto .03 to 1.2, occupancy following the clouds) over a mottled glow; dust
+// is a rift plus ridged lanes that branch (each finer octave of ridges is
+// weighted by the coarser one, so branches grow off lanes) and filaments.
+// The band is wider toward the lower left so the whole diagonal carries
+// structure. The faint grain appears only inside thick clouds and the plain
+// field's faint end is held at .04 where the band is thin: AV1 at CRF 42 kept
+// that grain in some 64 px blocks and dropped it in others. `bold` 1 pushes
+// light 1.7x, dust 1.45x and star counts 1.7x.
+fn milkyWay2(ray: vec3f,pixel: f32,adapt: f32,bold: f32) -> vec3f {
+    let light = 1.+.7*bold;
+    let dusty = 1.+.45*bold;
+    let count = 1.+.7*bold;
+    let g = galactic(ray);
+    let dl = g.x-FOCUS_L;
+    let b = g.y-(FOCUS_B+.03*dl)-.04*(lsNoise(vec3f(g.x*1.7,4.1,2.9))-.5);
+    let side = .45+.55*exp(-abs(dl)/.9);
+    let width = .085+.03*saturate(dl/.6);
+    let disc = exp(-b*b/(2.*width*width))*side;
+    let reach = exp(-b*b/(2.*(width+.045)*(width+.045)))*side;
+    let limit = mix(.12,0.,adapt);
+    let clump = exp(1.6*(lsNoise(ray*3.1+2.)-.5));
+    var sky: vec3f = vec3f(.0037,.0074,.0088);
+    let near = leanStars(ray,Stars(60.,.32,19.,1.,.5,limit,.12),false,pixel,11u)
+              +leanStars(ray,Stars(200.,.47*count*clump,1.,.1,.45,limit,0.),false,pixel,12u);
+    var far: vec3f = leanStars(ray,Stars(560.,.5*count*(.7+.3*clump),.14,mix(.04,.022,saturate(2.*disc)),.35,limit,0.),true,pixel,13u);
+    if(reach>.02){
+        let bulge = exp(-dl*dl/(2.*.12*.12)-b*b/(2.*.06*.06));
+        let core = exp(-dl*dl/(2.*.05*.05)-b*b/(2.*.026*.026));
+        let clouds = smoothstep(.3,.75,fbm3(ray*6.+3.));
+        let thick = saturate(1.6*disc*clouds+bulge);
+        let warp = vec3f(lsNoise(ray*5.+1.),lsNoise(ray*5.+9.),0.);
+        let path = b-.016-.03*(lsNoise(ray*4.)-.5);
+        let rift = exp(-path*path/(.018*.018))*smoothstep(.3,.6,lsNoise(ray*9.+5.));
+        // Ridges of two-octave fbm stretched 2.6x along the band, so lanes run
+        // with it; each octave is swizzled so the value-noise lattice does not
+        // draw boxes, and a single-octave ridge would.
+        let frame = vec3f(dot(ray,ALONG),dot(ray,JET_POLE),dot(ray,VANISH));
+        let q = frame*vec3f(7.,18.,7.)+1.5*warp;
+        let r1 = ridge(fbm2(q));
+        let r2 = ridge(fbm2(q.zxy*2.1+7.));
+        let r3 = ridge(lsNoise(q.yzx*4.3+3.));
+        let lanes = (pow(r1,5.)+.6*r1*pow(r2,8.)+.4*r1*r2*pow(r3,10.))*smoothstep(.45,.7,lsNoise(ray*4.+2.));
+        // Filaments only where the band is thick enough to show them.
+        var fibres = 0.;
+        if(reach>.25){
+            let f = (frame*vec3f(26.,60.,26.)).zxy+3.*warp;
+            fibres=pow(ridge(fbm2(f)),10.)*smoothstep(.5,.75,lsNoise(ray*8.+3.));
+        }
+        let tau = reach*dusty*(3.*rift+2.*lanes+.8*fibres);
+        let through = exp(-tau*vec3f(.8,1.,1.25));
+        let mottle = .5+lsNoise(ray*30.+7.);
+        var knots = 0.;
+        if(core>.01) { knots=core*(.4+1.1*fbm2(ray*45.)); }
+        let glow = light*mottle*(vec3f(.45,.8,.88)*.022*disc*(.3+1.3*clouds)
+                  +vec3f(1.,.86,.66)*(.08*bulge*(.5+.9*clouds)+.13*knots));
+        // The grain uses 1300 cells: at 1800 its half cell (1.75 px at 1200 wide)
+        // was near 3 sigma, the window clipped discs, and summed flux crawled.
+        far+=leanStars(ray,Stars(1000.,min(.95,1.4*count*max(0.,thick-.02)),1.2,.03,.4,limit,0.),true,pixel,15u)
+            +leanStars(ray,Stars(1300.,.9*smoothstep(.2,.55,thick),.03,.01,.3,limit,0.),true,pixel,16u);
+        sky+=(mix(.3,1.,adapt)*glow+far)*through;
+    } else {
+        sky+=far;
+    }
+    return sky+near;
+}
+// end reveal2
+// variant reveal2-bold
+fn skyReveal2Bold(ray: vec3f,pixel: f32) -> vec3f {
+    // reveal2 pushed: 1.7x light, 1.45x dust, 1.7x stars. Where too much begins.
+    return reveal2Sky(ray,pixel,1.);
+}
+// end reveal2-bold
 
 // Group lit buildings around shared streets, with dark lots between them.
 // Keep the grid in the planet frame. Broaden unresolved windows toward

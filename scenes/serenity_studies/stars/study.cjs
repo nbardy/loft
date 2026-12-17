@@ -91,9 +91,17 @@ function source() {
   const stat = fs.statSync(loft)
   const common = [shared, fs.readFileSync(graph, 'utf8'), renderer.toString(),
     String(stat.size) + ':' + stat.mtimeMs, fs.readFileSync('out/fitted-loft/assets.json', 'utf8')].join('\0')
+  // A block that calls a function defined in another block also hashes that
+  // block (transitively): reveal2-bold calls reveal2, which calls the original.
+  const defines = Object.fromEntries(Object.entries(blocks).map(([n, b]) => [n, [...b.matchAll(/fn (\w+)\(/g)].map(m => m[1])]))
+  const uses = name => Object.keys(blocks).filter(o => o !== name && defines[o].some(f => blocks[name].includes(f + '(')))
   const keys = {}
-  for (const v of variants)
-    keys[v.name] = crypto.createHash('sha256').update(common + '\0' + blocks[v.name]).digest('hex').slice(0, 16)
+  for (const v of variants) {
+    const seen = new Set([v.name]), todo = [v.name]
+    while (todo.length) for (const o of uses(todo.pop())) if (!seen.has(o)) { seen.add(o); todo.push(o) }
+    const deps = [...seen].filter(n => n !== v.name).sort().map(n => '\0' + blocks[n]).join('')
+    keys[v.name] = crypto.createHash('sha256').update(common + '\0' + blocks[v.name] + deps).digest('hex').slice(0, 16)
+  }
   return keys
 }
 
@@ -102,10 +110,10 @@ const still = (key, time, size) => path.join(cache, key, `${stamp(time)}@${size}
 const sh = (cmd, args) => execFileSync(cmd, args, {stdio: ['ignore', 'ignore', 'inherit']})
 const webp = (src, dst) => sh('magick', [src, '-quality', '95', '-define', 'webp:lossless=false', dst])
 
-function encode(frames, dst) {
+function encode(frames, dst, crf = 42) {
   fs.mkdirSync(path.dirname(dst), {recursive: true})
   sh('ffmpeg', ['-y', '-v', 'error', '-framerate', '24', '-i', path.join(frames, '%03d.png'),
-    '-c:v', 'libsvtav1', '-preset', '10', '-crf', '42', '-pix_fmt', 'yuv420p', dst])
+    '-c:v', 'libsvtav1', '-preset', '10', '-crf', String(crf), '-pix_fmt', 'yuv420p', dst])
 }
 
 function study() {
@@ -116,13 +124,15 @@ function study() {
     const want = [[SHEET, SMALL], ...(v.finalist ? FINALS.map(t => [t, SMALL]) : []), ...(v.hires ? [[SHEET, LARGE]] : [])]
     for (const [time, size] of want)
       if (!fs.existsSync(still(key, time, size))) jobs.push({index, time, size, file: still(key, time, size)})
-    const clip = path.join(cache, key, 'clip.mp4')
+    const clip = path.join(cache, key, 'clip.mp4'), clip30 = path.join(cache, key, 'clip-crf30.mp4')
     const frames = path.join(scratch, 'clip-' + v.name)
-    if (!fs.existsSync(clip))
+    const missing = !fs.existsSync(clip) || (v.lowCrf && !fs.existsSync(clip30))
+    if (missing)
       clipTimes.forEach((time, i) => jobs.push({index, time, size: SMALL, file: path.join(frames, String(i).padStart(3, '0') + '.png')}))
     gpu(v.name, jobs)
-    if (!fs.existsSync(clip)) {
+    if (missing) {
       encode(frames, clip)
+      if (v.lowCrf) encode(frames, clip30, 30)
       fs.rmSync(frames, {recursive: true})
     }
   }
@@ -135,6 +145,7 @@ function publish(keys) {
   for (const v of variants) {
     const key = keys[v.name]
     fs.copyFileSync(path.join(cache, key, 'clip.mp4'), path.join(out, 'clips', v.name + '.mp4'))
+    if (v.lowCrf) fs.copyFileSync(path.join(cache, key, 'clip-crf30.mp4'), path.join(out, 'clips', v.name + '-crf30.mp4'))
     webp(still(key, SHEET, SMALL), path.join(out, 'stills', `${v.name}-16.5.webp`))
     tiles.push(['-label', v.name, still(key, SHEET, SMALL)])
     if (v.finalist) for (const t of FINALS) finals.push(['-label', `${v.name} ${t} s`, still(key, t, SMALL)])
@@ -150,8 +161,10 @@ function publish(keys) {
   montage(tiles, 2, path.join(out, 'sheet-16.5.webp'))
   montage(finals, 3, path.join(out, 'finalists-7.0-10.25-13.1.webp'))
   const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
-  const rows = variants.map(v => `<figure><figcaption><b>${v.name}</b> ${esc(v.line)}</figcaption>
-<video src="clips/${v.name}.mp4" controls loop muted playsinline preload="metadata" poster="stills/${v.name}-16.5.webp"></video></figure>`)
+  const kb = f => Math.round(fs.statSync(path.join(out, 'clips', f)).size / 1024) + ' KB'
+  const video = f => `<video src="clips/${f}" controls loop muted playsinline preload="metadata"></video>`
+  const rows = variants.map(v => `<figure><figcaption><b>${v.name}</b> ${esc(v.line)}${v.lowCrf ? ` CRF 42, ${kb(v.name + '.mp4')}:` : ''}</figcaption>
+${video(v.name + '.mp4')}${v.lowCrf ? `<figcaption>The same frames at CRF 30, ${kb(v.name + '-crf30.mp4')}:</figcaption>${video(v.name + '-crf30.mp4')}` : ''}</figure>`)
   const hires = variants.filter(v => v.hires).map(v => `<figure><figcaption><b>${v.name}</b> 2400x1040 at 16.5 s</figcaption>
 <a href="hires/${v.name}-16.5-2400.webp"><img src="hires/${v.name}-16.5-2400.webp"></a></figure>`)
   fs.writeFileSync(path.join(out, 'index.html'), `<!doctype html><meta charset="utf-8"><title>Serenity stars study</title>
@@ -161,7 +174,7 @@ figure{margin:0 0 28px}figcaption{margin:0 0 6px}h2{font-weight:500;margin-top:4
 <h2>Clips</h2>${rows.join('\n')}
 <h2>Every variant at 16.5 s</h2><img src="sheet-16.5.webp">
 <h2>Finalists behind the ship: 7.0, 10.25 and 13.1 s</h2><img src="finalists-7.0-10.25-13.1.webp">
-<h2>Top two at 2400x1040</h2>${hires.join('\n')}
+<h2>2400x1040 at 16.5 s</h2>${hires.join('\n')}
 `)
   console.log(path.join(out, 'index.html'))
 }
@@ -178,20 +191,28 @@ function measure(names) {
     if (index < 0) throw Error('Unknown variant ' + name)
     const sizes = variants[index].hires || index === 0 ? [SMALL, LARGE] : [SMALL]
     const jobs = []
+    fs.rmSync(path.join(scratch, 'flicker', name), {recursive: true, force: true})
     for (const size of sizes)
-      for (let i = 0; i < 49; i++)
-        jobs.push({index, time: 15 + i / 48, size, file: path.join(scratch, 'flicker', name, size, String(i).padStart(3, '0') + '.png')})
-    // Sky pass cost: the same frame with sky_a drawn once and 65 times, three times each.
+      // 15.8 to 16.74 s: reveal2 is fully up and the film's fade (16.77 s) has not begun.
+      for (let i = 0; i < 46; i++)
+        jobs.push({index, time: 15.8 + i / 48, size, file: path.join(scratch, 'flicker', name, size, String(i).padStart(3, '0') + '.png')})
+    // Sky pass cost at 7.0 s (before any crossover) and 16.5 s: the same frame
+    // with sky_a drawn once and 257 times, three times each.
     const cost = []
-    for (let r = 0; r < 3; r++) for (const n of [1, 65])
-      cost.push({index, time: SHEET, size: SMALL, file: path.join(scratch, 'cost.png'),
+    for (const time of [7.0, SHEET]) for (let r = 0; r < 3; r++) for (const n of [1, 257])
+      cost.push({index, time, size: SMALL, file: path.join(scratch, 'cost.png'),
         extra: ['--max-frame-ms', '1000000', '--repeat', 'sky_a..sky_a=' + n]})
     // Batches stay under the gate's ten-minute class limit: one per size, one for cost.
     for (const size of sizes) gpu(`measure-${name}-${size}`, jobs.filter(j => j.size === size))
     const outs = gpu('measure-' + name + '-cost', cost)
     const ms = outs.map(s => +s.match(/GPU frame ([\d.]+) ms/)[1])
-    const per = [0, 1, 2].map(r => (ms[2 * r + 1] - ms[2 * r]) / 64).sort((a, b) => a - b)
-    const entry = {sky_pass_ms: +per[1].toFixed(3), frame_ms: +[ms[0], ms[2], ms[4]].sort((a, b) => a - b)[1].toFixed(2)}
+    const entry = {}
+    for (const [k, time] of [7.0, SHEET].entries()) {
+      const m = ms.slice(6 * k, 6 * k + 6)
+      const per = [0, 1, 2].map(r => (m[2 * r + 1] - m[2 * r]) / 256).sort((a, b) => a - b)
+      entry['sky_pass_ms@' + time] = +per[1].toFixed(3)
+      entry['frame_ms@' + time] = +[m[0], m[2], m[4]].sort((a, b) => a - b)[1].toFixed(2)
+    }
     for (const size of sizes) {
       const dir = path.join(scratch, 'flicker', name, size)
       const files = fs.readdirSync(dir).filter(f => f.endsWith('.png')).sort().map(f => path.join(dir, f))
