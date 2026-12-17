@@ -40,6 +40,12 @@ The bright rectangular reflection on the block changes shape and position with t
 
 Use the [studio samples](../design_docs/screen_studies/cinema/serenity-orbit-stock.webp) to distinguish a material problem from a lighting problem. Each column follows one finish from a sphere to a bevel and a close-up. Compare the [same lens in two renderers](../design_docs/screen_studies/index.html#orbit) or [reproduce the tests](../scenes/orbital_burn/lighting.md#orbital-light).
 
+## Check the same metal from across the scene
+
+In [the Cinema viewer](../design_docs/screen_studies/serenity-loft.html?view=Neck), start at **Neck**, then try **Rake**. This moves the sun over the same geometry. With a fixed lens, pigment, normals and roughness should stay constant. **Seam** isolates the lip and fasteners. **Flight** shows the projected width of each part in the finished shot. [Compare against the previous release](../design_docs/screen_studies/serenity-closeups/index.html#compare-Neck), [inspect the normal and roughness fields](../design_docs/screen_studies/serenity-closeups/index.html#surface-Seam), or [remove the indirect light](../design_docs/screen_studies/serenity-closeups/index.html#light-Neck).
+
+A close-up can look convincing while the plate disappears at delivery size. If the highlight never turns, measure the surface slope and the angle subtended by the light. Try forming the lip or pressing a crease before adding more scratches. If detail flickers away in motion, inspect the ray footprint and how unresolved slopes change the specular lobe. If **Direct only** flattens the joint, inspect which nearby faces it reflects. Compare the uncompressed frame to the same decoded frame before blaming the material. [Reproduce this study](../scenes/orbital_burn/README.md#run-the-fitted-loft-scene).
+
 ## Study an authored 3D field
 
 Try the [two versions of Serenity and the Uruk-hai portrait](../design_docs/screen_studies/CINEMA.md). Open the [review page](../design_docs/screen_studies/index.html) from a local checkout to compare matched views. Copy one scene folder for a new model. The [field_cinema schedule](../stdlib/render/field_study.loft) separates form, finish and the world. Its sibling `field_study` is the simpler studio rig.
