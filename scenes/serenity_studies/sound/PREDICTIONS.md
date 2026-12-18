@@ -459,3 +459,71 @@ opening hit stays the second-largest bass event of the film, and the launch is n
 - Ring combos: mud between 100 and 300 Hz, where the roar's harmonics meet the throat's duct mode
   (279 Hz).
 - roar-forward: the ring disappears on a laptop.
+
+## Round 3 results
+
+The three low layers rendered once and were not changed afterwards, except that low-blast later gained
+choked flow (below). The ring combinations took three changes after the first render, each committed
+separately:
+- **lowMix raised** (2 → 6 for the ring variants; 0.7 → 2.5 for ring-forward; 5 → 15 for roar-forward).
+  The surge's hit came out 12 dB under the low layer alone. Balancing by RMS ratio was the wrong theory:
+  the ring's mid band takes most of the loudness budget, while K-weighting discounts the bass.
+- **The surge's loudness spent on the blast, not the jet band.** Blast 4 → 10 → 16, jet 0.35 → 0.2. The
+  hit still sat only 2 dB over the throat's own bass.
+- **Choked-flow saturation at the throat** (choke 0.5) for blast and surge. The film's meter failed
+  `throat_crest` (3–6 s) at 16.4–17.9 dB against its 16 dB gate.
+
+Final values. Bands are RMS dBFS of the chamber stem; shares are of the chamber's energy at the hit
+(3.9–4.7 s). "Mix hit" and "launch" are the peak 100 ms level of the full mix per band.
+
+| Variant | Hit share 20–60 / 60–120 / 120–400 | Mix hit 20–60 / 60–120 / 120–400 dBFS | Gap → hit | Laptop (> 150 Hz) gap → hit; hit lost |
+|---|---|---|---:|---|
+| original | — | −23.9 / −30.4 / −27.8 | +8.8 | +8.8; 0 dB |
+| low-roar | 78 / 8 / 6 % (pred. 45–60 / 25–35 / 10–20 ✗) | −24.0 / −29.2 / −27.8 | +7.3 (5–9 ✓) | +5.7; 7.8 dB |
+| low-bloom | 59 / 21 / 10 % (✓) | −21.5 / −28.2 / −27.6 | +30.3 (> 20 ✓) | +32.0; 6.9 dB |
+| low-blast | 85 / 4 / 1 % (55–75 ✗, more bass than predicted) | **−18.3** / −28.8 / −27.9 | +10.3 (> 15 ✗) | +7.6; 12.5 dB (pred. 8–15 ✓, but ≥ +10 LU ✗) |
+| ring-crystal | 72 / 7 / 11 % | −20.3 / −29.8 / −27.1 | +12.4 | +9.7; 2.8 dB |
+| ring-bowed | 77 / 7 / 2 % | −21.0 / −29.9 / −27.8 | +12.1 | +8.7; 3.5 dB |
+| ring-bright | 75 / 7 / 2 % | −20.9 / −29.9 / −27.8 | +15.3 | +13.6; 1.8 dB |
+| ring-forward | 63 / 6 / 2 % (below 120 Hz ≈ 30 % predicted ✗: 68 %) | −23.2 / −30.4 / −27.8 | +8.8 | +8.2; 0.6 dB |
+| roar-forward | 80 / 7 / 2 % (≈ 85 % ✓) | −18.7 / −29.1 / −27.7 | +18.6 | +10.8; 8.5 dB |
+
+**Launch, the film's jump at 13.0–14.3 s, unchanged.** Peak levels are −16.1 / −21.9 / −20.1 dBFS in the
+three bands. It stays the film's biggest bass event.
+- Against the ring-bowed opening hit (−21.0 / −29.9 / −27.8), the launch is 4.9, 8.0 and 7.7 dB louder.
+  Predicted 6–12 dB: ✓ above 60 Hz, a little under in 20–60.
+- low-blast alone comes within 2.2 dB of the launch in 20–60.
+
+**Laptop, what is heard above 150 Hz.**
+- **Rings:** the ring carries the build (+8.7 to +13.6 LU), and the hit loses only 2–4 dB. A laptop hears
+  the ring swell and a thump from the harmonics. It does not hear the 38–48 Hz weight.
+- **Low layers alone:** a laptop hears the jet and harmonics, a "whoomph" 7.6–32 LU over the gap, but loses
+  7–12.5 dB of the hit.
+- The harmonic band (120–400 Hz) stayed small: 1–2 % of the hit. My throat nonlinearity is weaker than I
+  predicted. A laptop gets less than intended.
+
+**Checks.**
+- 0–5 s loudness is −26.10 LUFS for every variant: the original + 0.80 LU, the trade.
+- True peak is −1.79 dBTP for the film; 0–6 s runs −8.2 to −11.1 dBTP (pred. −4 to −8 ✓ more headroom).
+- 0 click groups. Escape notch 6.6 dB (the full film's decoded AAC 5.4).
+- `throat_crest` 14.2–15.9 dB after choked flow (gate 16).
+- Largest 4.6–6 s step 0.8–2.2 LU against the original's 1.34. Over 5.5–7.5 s every variant is within
+  +1.0 LU of the original.
+- Full meter: ring-bowed WAV and its decoded 18 s film pass every check.
+- ✗ ring-forward fails `chamber_mono`: an 11.6 dB coherent notch at 1969 Hz in 0–3 s. The forward bowed
+  shell's odd-n modes cancel in mono. ring-bowed measures 3.3 dB.
+
+**What was traded.** 0.8 LU of the 1 LU allowance went on weight. Choked flow took about 1.3 dB off the
+hit's 20–60 Hz peak (−19.7 → −21.0 in ring-bowed) to stay under the throat-cue crest gate. The ring sits
+about 3 dB lower than in round 2, because the bass now takes part of the loudness budget.
+
+**Pick: ring-bowed.** The soft always-on machine ring is still on top (tonal fraction 0.87). The surge
+(bloom roar plus a deflagration that rings the 43 Hz bulb and the hull modes) lands at 4.1 s, on the wave,
++12.1 LU over the gap. The full 18 s film with it passes every meter. If the owner wants more weight:
+roar-forward (hit −18.7 dBFS in 20–60, 2.6 dB under the launch), with the ring as a sheen.
+
+**Risks to the ear.**
+- low-blast and the surge may sound like a stock trailer "boom".
+- The booms repeat with the 3.1 s clock across the film.
+- The roar may read as engine-room drone under the throat (low-roar especially).
+- ring-bright's strikes over a roar may sound like ice in a glass during an earthquake.
