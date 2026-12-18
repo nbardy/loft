@@ -98,6 +98,7 @@ function scores(name) {
   const out = {name, frames_s: n / RATE, low400_rms: Math.sqrt(band(S, 20, 400)), low400_db: db10(band(S, 20, 400)),
     share_pct: share, band_db: Object.fromEntries(Object.entries(b).map(([k, v]) => [k, +db10(v).toFixed(2)])),
     below20_share_pct: +(100 * band(S, 1, 20) / band(S, 1, RATE / 2)).toFixed(3),
+    below10_share_pct: +(100 * band(S, 1, 10) / band(S, 1, RATE / 2)).toFixed(3),
     laptop_keeps_db: +db10(band(S, 150, RATE / 2) / band(S, 1, RATE / 2)).toFixed(2)}
   // ---- the marks
   const slice = (a, c) => [Math.round(a * RATE), Math.round(c * RATE)]
@@ -156,6 +157,10 @@ function scores(name) {
   const lr = []
   for (let t = 0.25; t + 0.25 <= 3; t += 0.25) lr.push(db20(rmsOf(L, ...slice(t, t + 0.25)) / Math.max(rmsOf(R, ...slice(t, t + 0.25)), 1e-30)))
   out.marks.lr_db_per_quarter_s = lr.map(v => +v.toFixed(1))
+  // the same above 100 Hz, where the whirl's wall places are heard (below it the stem is the bulb and hull, conducted to both ears equally)
+  { const Lh = bandpass(L.subarray(0, 4 * RATE), 100, 2000), Rh = bandpass(R.subarray(0, 4 * RATE), 100, 2000), v = []
+    for (let t = 0.25; t + 0.25 <= 3; t += 0.25) v.push(db20(rmsOf(Lh, ...slice(t, t + 0.25)) / Math.max(rmsOf(Rh, ...slice(t, t + 0.25)), 1e-30)))
+    out.marks.lr_above_100hz_db_per_quarter_s = v.map(x => +x.toFixed(1)); out.marks.lr_above_100hz_swing_db = +(Math.max(...v) - Math.min(...v)).toFixed(1) }
   out.marks.lr_swing_db = +(Math.max(...lr) - Math.min(...lr)).toFixed(1)
   // 96 Hz and 192 Hz: the largest narrow line (within 1 Hz) over the median of its neighbours 3 to 7 Hz away (a resonance's skirt is broader than that), in any half second, 0 to 6 s. Only the first two
   // multiples: above 250 Hz the stem is the crystal shell's few sparse modes on an empty floor, and a mode that falls within a

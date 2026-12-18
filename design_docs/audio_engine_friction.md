@@ -864,7 +864,7 @@ that sounds like a discharge is a listening question.
 ## 19 Dec 2026: five roars
 
 Five source laws for the low layer (`scenes/serenity_studies/sound/engine/roar.loft`, `roar.wgsl`, `roar.js`; spec in
-`roar_sources.md`). Nothing under `stdlib/` or `crates/` changed. 44 bakes (46 s of GPU, 0 to 6 min of queue each).
+`roar_sources.md`). Nothing under `stdlib/` or `crates/` changed. 44 bakes (4 to 11 s each, 0 to 6 minutes of queue).
 
 **F48. The sources pass is at the eight-buffer limit, so every new piece of state went into one row, and the row's width is
 spelled out by hand in two languages.** `vessel_sources` binds Vessel, Sprites, CameraTrack, AudioEvents, AudioBusMeta, Mine,
