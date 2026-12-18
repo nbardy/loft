@@ -143,7 +143,7 @@ function sourceHash() {
   }}
   walk('stdlib',true)
   for(const d of ['orbital_burn','serenity_studies/camera','serenity_studies/embers','serenity_studies/jet','serenity_studies/planet',
-    'serenity_studies/stars','serenity_studies/baseline'])walk(path.join('scenes',d),false)
+    'serenity_studies/stars','serenity_studies/inserts','serenity_studies/lab','serenity_studies/baseline'])walk(path.join('scenes',d),false)
   files.sort()
   const st=fs.statSync(LOFT)
   return srcHash=sha(...files.map(f=>f+'\0'),...files.map(f=>fs.readFileSync(f)),`${LOFT}:${st.size}:${st.mtimeMs}`)
@@ -183,6 +183,31 @@ function dials269(r) {
   d.set(lab.dials(r.labState).subarray(266*4),266*4)
   return d
 }
+// ---- the inserts: the insert study's camera and light rows, drawn through inserts.loft with the baseline's picks.
+// The world is frozen at the cut (plan.time): every frame prerolls the same ticks, only the camera and the controls move.
+let insertsMod=null
+const inserts=()=>insertsMod??=require('../inserts/inserts.cjs')
+function frameInsert(r,shotName,i,size='1200x520') {
+  const I=inserts(), shot=I.plan.shots.find(x=>x.name===shotName)
+  if(!shot)throw Error('Unknown insert '+shotName+'. Known: '+I.plan.shots.map(x=>x.name))
+  const rows=I.frameRows(shot,i)
+  const lens=new Float32Array(80); lens.set(rows); lens[72]=r.starsIdx; lens[76]=r.planetId
+  const t=I.plan.time, gear=rig.gearRows(0), dials=dials269(r), trace=embStudy().traceFor(r.timing)
+  const key=sha(sourceHash(),'insert',dials,lens,gear,fs.readFileSync(trace),r.gas,r.plume,String(t),size)
+  const out=path.join(mkdir(path.join(CACHE,'frames')),key+'.png')
+  if(!fs.existsSync(out))pending.push({kind:'baseline',graph:'inserts.loft',t,size,out,lens:writeBin('lens',lens),gear:writeBin('gear',gear),
+    dials:writeBin('dials',dials),trace,gas:r.gas,plume:r.plume,preroll:'collect='+(r.timing.lead+Math.round(96*t)-1)})
+  return out
+}
+// The optional fifth insert: the camera study's round 3 `close` framing (a side view between two arms, clear glass, bigger
+// embers), its first 2.5 s, shifted to start at the cut and run live: the swarm and the glass keep going from the cut time.
+const FIFTH={seconds:2.5}
+function fifthRun(r) {
+  const T0=inserts().plan.time, close=camPaths.paths.find(p=>p.name==='close')
+  const p={kind:'side',name:'insert-close',join:[1e3,1e3+1],keys:close.keys.slice(0,3).map(k=>[k[0]+T0,...k.slice(1)])}
+  const set=Object.freeze({...R2.FILM,...R2.S.clearBold,...R2.S.embers,station:null})
+  return {...r,cam:camStudy().camera(p),camSettings:set,T0}
+}
 // The original film through fitted-native.cjs, for comparison.
 function nativeFrame(t,size='1200x520') {
   const key=sha('native',sourceHash(),String(t),size)
@@ -206,7 +231,7 @@ function runBatch(file) {
     else {
       fs.writeFileSync(path.join(here,'gen/gas.wgsl'),job.gas)
       fs.writeFileSync(path.join(here,'gen/plume.wgsl'),job.plume)
-      const args=['render','scenes/serenity_studies/baseline/fitted.loft','--size',job.size,'--time',String(job.t),'--out',job.out+'.tmp.png',
+      const args=['render','scenes/serenity_studies/baseline/'+(job.graph||'fitted.loft'),'--size',job.size,'--time',String(job.t),'--out',job.out+'.tmp.png',
         '--table','Dials='+job.dials,'--table','Trace='+job.trace,'--table','Lens='+job.lens,'--table','Gear='+job.gear,'--preroll',job.preroll]
       for(const k of Object.keys(hashes))args.push('--table',k+'='+dir+'/'+k+'.bin')
       const t0=Date.now()
@@ -271,5 +296,5 @@ function main(argv) {
     console.log(encodeClip(name||`${label(over)}-${t0}-${t1}`,files,fps))
   } else throw Error('Usage: render.cjs still|clip|picks ... [--pick row=name] [--original] [--size WxH] [--name N]')
 }
-module.exports={camStudy,embStudy,resolve,chosen,frame,nativeFrame,flush,rgbaHash,encodeClip,label,parseOverrides,picks,known,OUT,CACHE,mkdir,sha,pending,SPANS}
+module.exports={frameInsert,fifthRun,FIFTH,inserts,camStudy,embStudy,resolve,chosen,frame,nativeFrame,flush,rgbaHash,encodeClip,label,parseOverrides,picks,known,OUT,CACHE,mkdir,sha,pending,SPANS}
 if(require.main===module)main(process.argv.slice(2))
