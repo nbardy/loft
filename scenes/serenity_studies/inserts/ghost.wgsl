@@ -171,10 +171,11 @@ fn leverField(p:vec3f)->LeverHit {
             let tEnd=min(min(tScene,tLever),b+sqrt(h2));
             var t=max(0.,b-sqrt(h2));
             var closest=1.e9;
+            var near=eye;
             var hit=false;
             for(var k=0;k<96 && t<tEnd;k++){
                 let d=handField(hand,eye+rd*t);
-                closest=min(closest,d);
+                if d<closest {closest=d; near=eye+rd*t;}
                 if d<.0004*hand.size {hit=true; break;}
                 t+=max(d*.85,.002*hand.size);
             }
@@ -203,7 +204,9 @@ fn leverField(p:vec3f)->LeverHit {
                 glow=tint*(.08+.45*body+1.15*rim)*arm;
                 a=(.10+.22*body+.30*rim)*arm;
             }else if closest<1.e8 {
-                glow=tint*.22*exp(-closest/(.05*hand.size));
+                // The halo fades along the forearm with the body, so the
+                // arm's end does not leave a dark gap inside the glow.
+                glow=tint*.22*exp(-closest/(.05*hand.size))*smoothstep(-.7,-.12,toHand(hand,near).y);
             }
             glow*=opacity; a*=opacity;
             // A halo has almost no coverage of its own. Give it a sliver

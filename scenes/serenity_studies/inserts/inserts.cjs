@@ -163,15 +163,19 @@ function frameRows(shot,frame,cameraOverride) {
 const framesOf=shot=>Math.round(shot.seconds*plan.fps)
 
 // ---------- rendering
-const FORK=['fitted.loft','fitted_scene.loft','swarm.loft','surface.wgsl','lamps.wgsl','ghost.wgsl']
+// ghost.wgsl enters the key only for frames that run it (mode bit 2): with
+// the bit clear its pass discards every fragment before anything else.
+const FORK=['fitted.loft','fitted_scene.loft','swarm.loft','surface.wgsl','lamps.wgsl']
 let prepared
 const assetHashes=()=>(prepared??=assets.prepare()).hashes
 function sourceHash() {
   const hashes=assetHashes()
   return sha(FORK.map(f=>sha(fs.readFileSync(path.join(__dirname,f)))).join('')+JSON.stringify(hashes)+sha(fs.readFileSync(LOFT)))
 }
+const ghostHash=()=>ghostHash.value??=sha(fs.readFileSync(path.join(__dirname,'ghost.wgsl')))
 function job(rows,time,size,graph=GRAPH) {
-  const key=sha(sourceHash.value+graph+size+time+sha(Buffer.from(rows.buffer)))
+  const ghost=(rows[44]&2)?ghostHash():''
+  const key=sha(sourceHash.value+ghost+graph+size+time+sha(Buffer.from(rows.buffer)))
   return {key,rows:Array.from(rows),time,size,graph,png:path.join(CACHE,key+'.png')}
 }
 function renderJob(j) {
