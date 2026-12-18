@@ -1,5 +1,5 @@
-# Camera study copy of ../embers/swarm.loft (the embers fork, unchanged): the
-# swarm shader is read from ../embers/swarm.wgsl.
+# Camera study copy of ../embers/swarm.loft: the forked swarm.wgsl here and a
+# 266-row Dials (row 265: the station law).
 # One dispatch chain per 1/96 s tick. Only Dials comes from the host.
 # WebGPU zero-initializes the resident tables on creation.
 struct Word { value: u }
@@ -9,7 +9,7 @@ struct FlyRow { pos: v4, velocity: v4, clock: v4, orbit: v4, flow: v4, path: v4,
 struct TraceRow { a: v4, b: v4 }
 struct SpriteRow { pos: v4, velocity: v4, clock: v4, strike: v4 }
 pub schedule swarm_tick(dials, vessel, sprites) {
-  table(dials, row: Dial, capacity: 265)
+  table(dials, row: Dial, capacity: 266)
   table(vessel, row: StateRow, capacity: 1)
   table(Flies, row: FlyRow, capacity: 3072)
   table(Inbox, row: Word, capacity: 393216)
@@ -18,16 +18,16 @@ pub schedule swarm_tick(dials, vessel, sprites) {
   table(sprites, row: SpriteRow, capacity: 3072)
 
   pass feed reads [FrameUniform, dials] writes [vessel, Flies, Inbox, Cells] {
-    dispatch("../embers/swarm.wgsl", "feed", 64)
+    dispatch("swarm.wgsl", "feed", 64)
   }
   pass drift reads [FrameUniform, dials] writes [vessel, Flies, Inbox, Cells] {
-    dispatch("../embers/swarm.wgsl", "drift", 48)
+    dispatch("swarm.wgsl", "drift", 48)
   }
   pass signal reads [FrameUniform, dials] writes [vessel, Flies, Inbox, Cells] {
-    dispatch("../embers/swarm.wgsl", "signal", 48)
+    dispatch("swarm.wgsl", "signal", 48)
   }
   pass collect reads [FrameUniform, dials, Trace] writes [vessel, Flies, sprites] {
-    dispatch("../embers/swarm.wgsl", "collect", 1)
+    dispatch("swarm.wgsl", "collect", 1)
   }
 }
 
