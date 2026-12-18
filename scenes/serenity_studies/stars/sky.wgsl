@@ -50,7 +50,27 @@ fn lsStars(uv: vec2f,latitude: f32,cells: f32,density: f32,radius: f32,pixel: f3
 // lsDeep dispatches on Lens row 11 (written by study.cjs only).
 
 // dispatch
-fn lsDeep(ray: vec3f,pixel: f32) -> vec3f {
+// Study-only instruments in Lens row 11 (y, z, w), all zero in the film:
+// |y| >= 1 zooms the sky by |y| about the pixel (z, w), which moves to the frame
+// centre: the camera ray is re-aimed in the image plane and the footprint
+// shrinks by the same factor, so this is a narrower lens, not an upscaled crop.
+// y < 0 makes the dust handlers return .05 x their transmittance instead.
+var<private> probe: bool;
+fn lsDeep(seen: vec3f,footprint: f32) -> vec3f {
+    // The film path passes the camera's own ray through untouched. Note: since
+    // reveal2 (round 2) the larger shader makes the Metal compiler round
+    // skyOriginal differently in a few pixels (9 of 624000 at 16.5 s, by one
+    // 8-bit code); round 1's shader and an unreachable switch both match
+    // fitted-native exactly, so it is codegen, not a change to the maths.
+    if(Lens[11].y==0.) { return skyOf(seen,footprint); }
+    let zoom = max(1.,abs(Lens[11].y));
+    probe = Lens[11].y<0.;
+    let anchor = (Lens[11].zw/dims-.5)*vec2f(2.,-2.)*extent;
+    let q = vec2f(dot(seen,rightAxis),dot(seen,upAxis))/dot(seen,forwardAxis);
+    let at = anchor+q/zoom;
+    return skyOf(normalize(forwardAxis+rightAxis*at.x+upAxis*at.y),footprint/zoom);
+}
+fn skyOf(ray: vec3f,pixel: f32) -> vec3f {
     switch u32(Lens[11].x) {
         case 0u: { return skyOriginal(ray,pixel); }
         case 1u: { return skyReveal(ray,pixel); }
@@ -62,6 +82,11 @@ fn lsDeep(ray: vec3f,pixel: f32) -> vec3f {
         case 7u: { return skyDeep(ray,pixel); }
         case 8u: { return skyVeil(ray,pixel); }
         case 9u: { return skyRift(ray,pixel); }
+        case 10u: { return skyLanesSmall(ray,pixel); }
+        case 11u: { return skyLanesBold(ray,pixel); }
+        case 12u: { return skyLanesLeast(ray,pixel); }
+        case 13u: { return skyThreads(ray,pixel); }
+        case 14u: { return skyChimneys(ray,pixel); }
         // study.cjs refuses unknown names; an index that slips past it is loud magenta.
         default: { return vec3f(40.,0.,40.); }
     }
@@ -518,6 +543,7 @@ fn milkyWay2(ray: vec3f,pixel: f32,adapt: f32,bold: f32) -> vec3f {
         }
         let tau = reach*dusty*(3.*rift+2.*lanes+.8*fibres);
         let through = exp(-tau*vec3f(.8,1.,1.25));
+        if(probe) { return .05*through; }
         let mottle = .5+lsNoise(ray*30.+7.);
         var knots = 0.;
         if(core>.01) { knots=core*(.4+1.1*fbm2(ray*45.)); }
@@ -529,6 +555,7 @@ fn milkyWay2(ray: vec3f,pixel: f32,adapt: f32,bold: f32) -> vec3f {
             +leanStars(ray,Stars(1300.,.9*smoothstep(.2,.55,thick),.03,.01,.3,limit,0.),true,pixel,16u);
         sky+=(mix(.3,1.,adapt)*glow+far)*through;
     } else {
+        if(probe) { return vec3f(.05); }
         sky+=far;
     }
     return sky+near;
@@ -540,6 +567,279 @@ fn skyReveal2Bold(ray: vec3f,pixel: f32) -> vec3f {
     return reveal2Sky(ray,pixel,1.);
 }
 // end reveal2-bold
+
+// ---- Round 3: continuum dust (shared by lanes-small, lanes-bold, lanes-least, threads, chimneys) ----
+// The light and the stars are reveal2's; only the dust is new. It follows the
+// causal three-scale idea of stdlib/materials/continuum.wgsl, carried over
+// from slopes on a surface to extinction on the sky:
+//   macro  three lanes placed along the band, always live: a centre that
+//          wanders, a half width, breaks into clouds, a sharp edge facing the
+//          band's midline and a soft edge facing out.
+//   meso/  one displacement field D moves the lane edges, octave by octave
+//   micro  (2.2x finer, amplitude x .623: a fractal edge of dimension ~1.4,
+//          as measured for molecular cloud boundaries). An octave is drawn only
+//          while its cells span two pixels or more; finer octaves are folded
+//          into the edge width (an edge Phi(d/w) displaced by Gaussian noise
+//          of variance s^2 averages to Phi(d/sqrt(w^2+s^2))), the way unresolved
+//          slope variance folds into roughness. Octaves stop as soon as no edge
+//          lies within the displacement they could still add.
+//   Streaks (zero-mean in opacity), comet-shaped globules and their lit heads
+//   live near the edges the macro scale placed; each is drawn when resolved
+//   and replaced by its exact mean when not, so a zoom adds detail without
+//   changing the average.
+struct Dust { tau: f32, width: f32, second: f32, breaks: f32, reach: f32, shear: f32, across: f32, halo: f32, slant: f32, globules: f32, rims: f32 }
+struct DustSample { through: vec3f, rim: f32 }
+
+// 2D value noise from one four-lane hash (lsNoise is 3D and costs two).
+fn dn(p: vec2f,salt: u32) -> f32 {
+    let i = vec2u(vec2i(floor(p)));
+    var f: vec2f = fract(p);
+    f=f*f*(3.-2.*f);
+    let h = lsHash(i.x+i.y*0x9e3779b9u+salt*0x632be5abu+vec4u(0u,1u,0x9e3779b9u,0x9e3779bau));
+    return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);
+}
+// Two independent 1D value noises from one hash.
+fn dn1(x: f32,salt: u32) -> vec2f {
+    let i = u32(i32(floor(x)));
+    var f: f32 = fract(x);
+    f=f*f*(3.-2.*f);
+    let h = lsHash(vec4u(i,i+1u,i,i+1u)+salt*0x632be5abu+vec4u(0u,0u,0x51ed27u,0x51ed27u));
+    return mix(h.xz,h.yw,f);
+}
+// Logistic approximation of the Gaussian CDF.
+fn edgeCdf(x: f32) -> f32 { return 1./(1.+exp(-1.702*x)); }
+// A comet-shaped globule: round head toward the core, tail twice as long away.
+fn comet(o: vec2f,toward: vec2f,s: f32) -> f32 {
+    let u = -dot(o,toward);
+    let v = o.x*toward.y-o.y*toward.x;
+    let su = select(s,2.*s,u>0.);
+    return exp(-.5*(u*u/(su*su)+v*v/(s*s)));
+}
+// Streaks: odd functions of value noise (symmetric about .5), so their mean
+// is exactly zero; long along the direction `slant` from the lane, five
+// octaves 2.8x apart, each drawn only once resolved. Weights sum to 1.
+fn streaks(l: f32,y: f32,dth: f32,d: Dust) -> f32 {
+    var m = 0.;
+    var f = 110.;
+    var c = .3;
+    for(var j=0u; j<5u; j++){
+        let g = 1.-smoothstep(.25,.5,f*dth);
+        if(g<=0.) { break; }
+        let t = d.slant+select(-.12,.12,(j&1u)==1u);
+        let p = vec2f(cos(t)*l+sin(t)*y,-sin(t)*l+cos(t)*y)*vec2f(.12,1.)*f+vec2f(3.7,9.1)*f32(j);
+        m+=g*c*clamp(3.*(dn(p,80u+j)-.5),-1.,1.);
+        f*=2.8;
+        c*=.8;
+    }
+    return m;
+}
+fn continuumDust(l: f32,b: f32,dl: f32,reach: f32,pixel: f32,d: Dust) -> DustSample {
+    // Angle per pixel: `pixel` is .39 |fwidth(ray)|, about .62 of it.
+    let dth = 1.6*pixel;
+    // Near the bright core the lanes thin and soften into one smooth rift.
+    let cs = exp(-dl*dl/(2.*.09*.09)-b*b/(2.*.045*.045));
+    // Macro. x: centre above the midline, y: wander, z: half width, w: depth.
+    var lane = array<vec4f,3>(vec4f(.016,.03,.013,d.tau),vec4f(-.036,.02,.006,.7*d.second*d.tau),vec4f(.062,.025,.008,.55*d.second*d.tau));
+    var dS = array<f32,3>(1e3,1e3,1e3);
+    var dF = array<f32,3>(1e3,1e3,1e3);
+    var wF = array<f32,3>(1.,1.,1.);
+    var tau = array<f32,3>(0.,0.,0.);
+    var centre = 0.;
+    var live = false;
+    for(var k=0u; k<3u; k++){
+        let L = lane[k];
+        if(L.w<=0.) { continue; }
+        let n = dn1(l*(4.+1.3*f32(k))+3.1*f32(k),7u*k+1u);
+        let c = L.x+L.y*(2.*n.x-1.);
+        let h = d.width*L.z*(.55+.9*n.y);
+        if(k==0u) { centre=c; }
+        // The sharp edge faces the band's midline, the soft one faces out.
+        let s = select(1.,-1.,L.x>0.);
+        let y = b-c;
+        dS[k]=h-s*y;
+        dF[k]=h+s*y;
+        wF[k]=.9*h+.004;
+        // Clouds along the lane: depth between .15 and 1, gaps where the noise is under `breaks`;
+        // the main rift always crosses the core, thinned there.
+        var clouds = mix(.15,1.,smoothstep(d.breaks,d.breaks+.35,dn(vec2f(l*6.,b*9.)+vec2f(13.1*f32(k),4.7),20u+k)));
+        if(k==0u) { clouds=max(clouds,.8*cs); }
+        tau[k]=L.w*clouds*saturate(1.6*reach)*(1.-.55*cs);
+        // Far outside both edges a lane cannot reach this pixel.
+        if(dS[k]<-.07 || dF[k]<-.07-4.*wF[k]) { tau[k]=0.; }
+        live=live || tau[k]>.01;
+    }
+    if(!live) { return DustSample(vec3f(1.),0.); }
+
+    // Meso and micro: the edge displacement cascade.
+    let ws = .00012+.006*cs;
+    let smax = max(sqrt(1.+d.shear*d.shear),d.across);
+    var p = vec2f(l+d.shear*b,d.across*b)/.03;
+    var f = smax/.03;
+    var a = d.reach*(1.-.5*cs);
+    var rest = a/(1.-.623);
+    var D = 0.;
+    var Dsoft = 0.;
+    var fold = 0.;
+    for(var i=0u; i<8u; i++){
+        rest-=a;
+        let g = 1.-smoothstep(.25,.5,f*dth);
+        // Unresolved: this octave and all finer ones become edge width
+        // (.184 is the variance of 2n-1 for this noise; 1/(1-.623^2) sums the rest).
+        if(g<=0.) { fold+=.301*a*a; break; }
+        let reachLeft = a+rest+4.*sqrt(ws*ws+.3*dth*dth+.301*a*a);
+        var gap = 1e3;
+        for(var k=0u; k<3u; k++){
+            if(tau[k]>.01) {
+                gap=min(gap,abs(dS[k]+D)-reachLeft);
+                if(a>.003) { gap=min(gap,abs(dF[k]+Dsoft)-a-rest-4.*wF[k]); }
+            }
+        }
+        // Causal skip: no edge lies within what the finer octaves can still move.
+        if(gap>0.) { break; }
+        D+=g*a*(2.*dn(p,40u+i)-1.);
+        fold+=(1.-g*g)*.184*a*a;
+        if(a>.003) { Dsoft=D; }
+        p=mat2x2f(.79,.61,-.61,.79)*p*2.2+vec2f(5.3,1.7);
+        f*=2.2;
+        a*=.623;
+    }
+    let we = sqrt(ws*ws+fold+.3*dth*dth);
+
+    var T = vec3f(1.);
+    var rim = 0.;
+    var zone = 0.;
+    var weave = 0.;
+    var woven = false;
+    for(var k=0u; k<3u; k++){
+        if(tau[k]<=.01) { continue; }
+        let cS = edgeCdf((dS[k]+D)/we);
+        let cF = edgeCdf((dF[k]+Dsoft)/wF[k]);
+        let cover = cS*cF;
+        if(cover<.002) { continue; }
+        if(!woven) { weave=streaks(l,b-centre,dth,d); woven=true; }
+        // Inside, the same displacement field mottles the depth: coarse at 1x, finer as it resolves.
+        let t = tau[k]*max(0.,1.+.6*D/max(d.reach*1.3,1e-4));
+        let depth = 1.-exp(-t);
+        let a0 = cover*depth;
+        let thin = 4.*cF*(1.-cF)+.35;
+        // Zero-mean modulation of opacity, capped so it never exceeds 1.
+        let k2 = min(d.halo*thin,(1.-a0)/max(a0,1e-4));
+        let opacity = cover*(1.-exp(-t*vec3f(.7,1.,1.35)))*(1.+k2*weave);
+        T*=1.-min(opacity,vec3f(1.));
+        // A lit rim on the sharp edge (it faces the core); its integral
+        // across the edge is fixed, so it narrows and brightens as it resolves.
+        rim+=4.*cS*(1.-cS)*(.0006/we)*cF*depth;
+        zone=max(zone,(4.*cS*(1.-cS)+thin-.35)*saturate(tau[k]));
+    }
+
+    // Globules in three sizes near the edges, heads lit toward the core.
+    if(d.globules>0. && zone>0.) {
+        let occ = d.globules*saturate(zone);
+        let toward = -normalize(vec2f(dl,b)+vec2f(1e-5,0.));
+        var s0 = .0011;
+        for(var j=0u; j<3u; j++){
+            let g = smoothstep(.45,1.,s0/dth);
+            // E[comet] per cell: occ * 3 pi E[s^2] / C^2 with C = 16 s0, E[s^2] = 1.053 s0^2.
+            let mean = occ*.0388;
+            var spot = 0.;
+            var lit = 0.;
+            if(g>0.){
+                let C = 16.*s0;
+                let cell = floor(vec2f(l,b)/C);
+                let id = vec2u(vec2i(cell));
+                let r = lsHash(id.x+id.y*0x9e3779b9u+(60u+j)*0x632be5abu+vec4u(0u,0x74ba26a3u,0xe290db69u,0x50b7162du));
+                if(r.z<occ){
+                    let sg = s0*(.6+.8*r.w);
+                    let local = vec2f(l,b)/C-cell;
+                    let o = (local-.4-.2*r.xy)*C;
+                    let window = 1.-smoothstep(.38,.5,max(abs(local.x-.5),abs(local.y-.5)));
+                    spot=window*comet(o,toward,sg);
+                    lit=window*max(0.,comet(o,toward,sg)-comet(o+.7*sg*toward,toward,sg));
+                }
+            }
+            let dark = g*spot+(1.-g)*mean;
+            T*=1.-.85*min(vec3f(1.),dark*vec3f(.8,1.,1.15));
+            rim+=g*lit+(1.-g)*.183*mean;
+            s0*=.32;
+        }
+    }
+    return DustSample(T,d.rims*rim);
+}
+// The band of reveal2 (same light and stars) with the continuum dust.
+fn milkyWay3(ray: vec3f,pixel: f32,adapt: f32,d: Dust) -> vec3f {
+    let g = galactic(ray);
+    let dl = g.x-FOCUS_L;
+    let b = g.y-(FOCUS_B+.03*dl)-.04*(lsNoise(vec3f(g.x*1.7,4.1,2.9))-.5);
+    let side = .45+.55*exp(-abs(dl)/.9);
+    let width = .085+.03*saturate(dl/.6);
+    let disc = exp(-b*b/(2.*width*width))*side;
+    let reach = exp(-b*b/(2.*(width+.045)*(width+.045)))*side;
+    let limit = mix(.12,0.,adapt);
+    let clump = exp(1.6*(lsNoise(ray*3.1+2.)-.5));
+    var sky: vec3f = vec3f(.0037,.0074,.0088);
+    let near = leanStars(ray,Stars(60.,.32,19.,1.,.5,limit,.12),false,pixel,11u)
+              +leanStars(ray,Stars(200.,.47*clump,1.,.1,.45,limit,0.),false,pixel,12u);
+    var far: vec3f = leanStars(ray,Stars(560.,.5*(.7+.3*clump),.14,mix(.04,.022,saturate(2.*disc)),.35,limit,0.),true,pixel,13u);
+    if(reach>.02){
+        let dust = continuumDust(g.x,b,dl,reach,pixel,d);
+        if(probe) { return .05*dust.through; }
+        let bulge = exp(-dl*dl/(2.*.12*.12)-b*b/(2.*.06*.06));
+        let core = exp(-dl*dl/(2.*.05*.05)-b*b/(2.*.026*.026));
+        let clouds = smoothstep(.3,.75,fbm3(ray*6.+3.));
+        let thick = saturate(1.6*disc*clouds+bulge);
+        let mottle = .5+lsNoise(ray*30.+7.);
+        var knots = 0.;
+        if(core>.01) { knots=core*(.4+1.1*fbm2(ray*45.)); }
+        let glow = mottle*(vec3f(.45,.8,.88)*.022*disc*(.3+1.3*clouds)
+                  +vec3f(1.,.86,.66)*(.08*bulge*(.5+.9*clouds)+.13*knots));
+        far+=leanStars(ray,Stars(1000.,min(.95,1.4*max(0.,thick-.02)),1.2,.03,.4,limit,0.),true,pixel,15u)
+            +leanStars(ray,Stars(1300.,.9*smoothstep(.2,.55,thick),.03,.01,.3,limit,0.),true,pixel,16u);
+        let lit = mix(.3,1.,adapt)*glow;
+        sky+=(lit+far)*dust.through+lit*dust.rim*vec3f(1.1,1.,.85);
+    } else {
+        if(probe) { return vec3f(.05); }
+        sky+=far;
+    }
+    return sky+near;
+}
+// The reveal2 timeline: the original sky until 13.2 s, crossing under the jet's glare by 14.6 s.
+fn reveal3Sky(ray: vec3f,pixel: f32,d: Dust) -> vec3f {
+    if(instant<13.2) { return skyOriginal(ray,pixel); }
+    let next = milkyWay3(ray,pixel,smoothstep(14.2,15.8,instant),d);
+    if(instant>=14.6) { return next; }
+    return mix(skyOriginal(ray,pixel),next,smoothstep(13.2,14.6,instant));
+}
+// Dust(tau, width, second, breaks, reach, shear, across, halo, slant, globules, rims)
+// variant lanes-small
+fn skyLanesSmall(ray: vec3f,pixel: f32) -> vec3f {
+    // Feathered lanes, a small cut from reveal2: main rift and two side lanes.
+    return reveal3Sky(ray,pixel,Dust(2.5,2.8,1.1,.2,.014,.3,.8,.6,.3,.35,.3));
+}
+// end lanes-small
+// variant lanes-bold
+fn skyLanesBold(ray: vec3f,pixel: f32) -> vec3f {
+    // Feathered lanes, a bold cut: thinner side lanes, more breaks.
+    return reveal3Sky(ray,pixel,Dust(2.2,2.2,.9,.25,.013,.3,.8,.6,.3,.3,.3));
+}
+// end lanes-bold
+// variant lanes-least
+fn skyLanesLeast(ray: vec3f,pixel: f32) -> vec3f {
+    // Only the main rift, broken into clouds: the least dust that still reads as a galaxy.
+    return reveal3Sky(ray,pixel,Dust(2.,2.,0.,.4,.012,.3,.8,.6,.3,.25,.3));
+}
+// end lanes-least
+// variant threads
+fn skyThreads(ray: vec3f,pixel: f32) -> vec3f {
+    // Bold-cut amount as long threads: edges split into strands along the lane, strong parallel streaks.
+    return reveal3Sky(ray,pixel,Dust(2.2,2.2,.9,.25,.007,.1,2.2,.74,0.,.15,.2));
+}
+// end threads
+// variant chimneys
+fn skyChimneys(ray: vec3f,pixel: f32) -> vec3f {
+    // One strong broken rift with wisps rising off it at right angles, as in edge-on galaxies.
+    return reveal3Sky(ray,pixel,Dust(2.8,2.6,.5,.3,.013,0.,.8,.74,1.4,.25,.3));
+}
+// end chimneys
 
 // Group lit buildings around shared streets, with dark lots between them.
 // Keep the grid in the planet frame. Broaden unresolved windows toward

@@ -137,3 +137,110 @@ shared with three other workers; sky pass = (257 draws - 1 draw)/256, median of 
 | star step p95, 1200 / 2400 | <= original | .181 / .235 | .265 / .198 | .259 / .198 | **miss at 1200**, hit at 2400 |
 | summed flux step rms, 1200 / 2400 | <= original | .08% / .07% | .17% / .12% | .16% / .08% | **miss**; all under .2%. The sum includes nebula texture in the residual, which now moves under the fixed dither |
 | CRF 42 / CRF 30 clip | ~60 / ~200 KB | 33 KB | 80 / 222 KB | 96 / 222 KB | close |
+
+## Round 3: continuum dust (written before the first round 3 render)
+
+The owner: reveal and reveal2 are nice, but there is a little too much dust, and the dust that reads well at
+thumbnail size is a simple pattern at full size. Use reference photographs and the Continuum Materials idea for
+multi-scale handling.
+
+### What the reference photographs show that reveal2 lacks
+
+From `out/serenity-studies/stars-round3/reference/` (ESO Milky Way panorama, M101, Pipe Nebula, Pillars, Barnard 68,
+Lupus 3, Rho Ophiuchi; the Sombrero file turned out to be a multiwavelength composite and is useful only for the lane's
+silhouette):
+
+1. **Lanes follow the structure and are long.** In the Milky Way the rift runs along the band, a little off its
+   midline, broken into clouds that let star clouds through; in M101 the lanes trace the arms and are thin against them.
+   reveal2's ridged noise makes a net of veins that branch in every direction, densest at the core.
+2. **Feathers.** M101's lanes throw off thin spurs at a large angle every arm-width or so; the Milky Way's rift edges are
+   ragged at every scale. Ours have one scale of soft edge.
+3. **Edges differ by side.** Lanes are crisp where they cross a bright star cloud and fade gradually where they leave it
+   (the Pipe's clouds thin out over a long distance on one side). reveal2's edges are all the same Gaussian softness.
+4. **Self-similar edges.** Zooming into the Pipe or the Milky Way rift, each crop shows smaller wiggles and tongues on the
+   edge; the cloud boundary is fractal (measured perimeter-area dimension about 1.4). reveal2 at 4x is a smooth blur.
+5. **Small dark globules**, often comet-shaped, near the lanes (Pipe, Lupus 3, Barnard 68), and **bright rims** on the side
+   facing the light (Pillars).
+6. **Reddening at thin edges** and **stars showing through thin dust** (Barnard 68's edge, Lupus 3): the star density falls
+   gradually into the cloud and the surviving stars turn red. reveal2 has the reddening but only on its one soft scale.
+7. **The core is not veined.** Near the bulge one smooth rift crosses it (Milky Way centre, Sombrero), not a web.
+
+### What carries over from Continuum Materials, and what does not
+
+Carries over (inherited): the causal order (macro always live, each finer scale placed by the one above it); the
+footprint gate (a scale is drawn only when its cells span about two pixels); folding unresolved detail into the
+quantity that filters linearly; anchored features (everything is a function of sky direction, so a lane edge stays put
+from 1x to 15x).
+
+Does not: the baked moment pyramid and its tables (a sky function has no texture bank, and the field is analytic),
+slope moments, roughness and BRDF lobes (dust has no surface). The stdlib module is not included.
+
+Mine, the dust version of the fold: an edge is a Gaussian CDF of signed distance, `Phi(d/w)`. Displacing it by noise of
+variance s^2 averages to `Phi(d/sqrt(w^2 + s^2))`. So an unresolved displacement octave becomes edge width, exactly as
+unresolved slope variance becomes roughness, and because the lane's opacity is linear in that cover, its mean is
+conserved. Streaks are odd functions of value noise (symmetric about .5), so their mean is exactly zero and they can be
+gated off with no change of brightness. Globules are drawn when resolved and replaced by their analytic mean per cell
+(`occ * 3 pi E[s^2] / C^2`) otherwise. The rim on the sharp edge is normalised by edge width, so its integral is fixed.
+
+Cost gate: displacement octaves stop when the next one is unresolved, and also as soon as no lane edge lies within the
+displacement the remaining octaves could add (the causal skip): most of the band is either inside or outside a lane.
+Streaks are evaluated only where a lane covers the pixel, globules only near edges and only for resolved sizes.
+
+### Variants
+
+| name | amount | character |
+|---|---|---|
+| lanes-small | small cut | feathered: main rift + two side lanes, tongues across the lane leaning 27 degrees, streaks, globules |
+| lanes-bold | bold cut | feathered, thinner side lanes, more breaks |
+| lanes-least | least | main rift only, broken |
+| threads | bold cut | edges split into strands along the lane (displacement varies fast across it), strong parallel streaks |
+| chimneys | bold cut | one strong rift, wisps at right angles to it |
+
+### Predictions
+
+| Quantity | reveal2 | lanes-small | lanes-bold | lanes-least | threads | chimneys |
+|---|---|---|---|---|---|---|
+| dust mean opacity vs reveal2 (probe, frame) | 1 | .65 to .8 | .35 to .5 | .15 to .3 | .35 to .55 | .3 to .5 |
+| zoom window mean vs 1x, picture, worst of 2.5/6/15x | | within 5% | within 5% | within 5% | within 5% | within 5% |
+| the same, dust alone | | within 2% | within 2% | within 2% | within 2% | within 2% |
+| fine detail of the dust at 15x / at 1x | < .1 (smooth when magnified) | .4 to 2 (new structure at each step) | same | same | same | same |
+| pixels at 7.0, 10.25, 13.1 s = original | yes | yes | yes | yes | yes | yes |
+| stars detected at 16.5 s (reveal2 8738) | 8738 | >= 8738 | more | more | more | more |
+| star step p95, 1200 / 2400 (reveal2 .265 / .198) | | <= reveal2 | | | | |
+| summed flux step rms, 1200 / 2400 (reveal2 .17% / .12%) | | <= reveal2 | | | | |
+| sky pass vs original | 4.6x | 3.5x to 4.2x: the new dust costs about half of reveal2's 26 hash evaluations per band pixel | | | | |
+
+Variant 0 still matches fitted-native to the pixel (the zoom and probe are off when Lens row 11's y is 0).
+
+### Round 3 score
+
+One retune happened after the first render, before any measurement round: the first amounts gave mean dust opacity
+.06 / .035 / .024 (.18x, .11x, .07x of reveal2), far below the predicted bands, so lane widths, depths and the
+cloud floor were raised and the comb-like across-lane tongues (across .4) made rounder (.8). The table scores the
+retuned code. Shared GPU throughout; costs are rough, medians of three, and comparable only with each other.
+
+| Quantity | Predicted | reveal2 | lanes-small | lanes-bold | lanes-least | threads | chimneys | Verdict |
+|---|---|---|---|---|---|---|---|---|
+| dust mean opacity (probe) | | .330 | .223 | .162 | .074 | .153 | .163 | |
+| vs reveal2 | .65-.8 / .35-.5 / .15-.3 / .35-.55 / .3-.5 | 1 | .68 | .49 | .22 | .46 | .49 | hit for all five (after the retune) |
+| zoom window mean, picture, worst of 2.5/6/15x | within 5% | .3% | 1.2% | 1.0% | .5% | .4% | .9% | hit |
+| the same, dust alone | within 2% | .5% | 2.3% | 2.3% | .7% | 1.5% | 1.4% | hit for three, **near miss** for lanes-small and lanes-bold at 15x (+2.3%): the comet globules' mean ignores the cell window that fades their tails |
+| fine detail of the dust, 15x / 1x | reveal2 < .1, new .4 to 2 | .40 | 2.95 | 2.40 | 1.93 | 2.09 | 2.32 | new: more structure than predicted at every step (miss high, the good direction); reveal2 does lose detail as it is magnified (.032 to .013) but not as fast as predicted |
+| pixels at 7.0, 10.25, 13.1 s = variant 0 | identical | | yes | yes | yes | yes | yes | hit |
+| stars detected at 16.5 s | >= 8738 | 8738 | 9177 | 10215 | 11566 | 10402 | 10271 | hit |
+| star step p95, 1200 / 2400 | <= .265 / .198 | .265 / .198 | .289 / .205 | .311 / .216 | .343 / .224 | .309 / .217 | .312 / .219 | **miss**; see below |
+| summed flux step rms, 1200 / 2400 | <= .17% / .12% | .17% / .12% | .19% / .11% | .17% / .10% | .15% / .09% | .17% / .10% | .18% / .10% | equal within .02%; hit at 2400 |
+| sky pass at 16.5 s (original .409 ms) | 3.5x to 4.2x | 1.81 (4.4x) | 1.83 (4.5x) | 1.78 (4.4x) | 1.55 (3.8x) | 1.71 (4.2x) | 1.81 (4.4x) | **miss** except least and threads: the new dust is no cheaper than reveal2's in practice |
+
+The star step p95 rises in the order of *less* dust (reveal2 .265, small .289, bold .311, least .343): fewer stars are
+hidden, so more faint ones enter the measurement, and faint stars have the noisiest 5x5 photometry. A test render of
+lanes-small with every fine-scale gate tightened by ~1.6x (octaves and streaks only from ~3 px cells, globules from
+sigma 1.5 px, edge prefilter doubled) gave .293 against .289, so the new fine scale is not what moves it, and the
+summed flux, which would show a shimmering field, is as steady as reveal2's. No twinkle or crawl is visible in the
+clips. Still, by the agreed metric this is worse than reveal2 at 1200 wide.
+
+Variant 0 does not match fitted-native to the pixel: at 16.5 s 9 of 624,000 pixels differ by one 8-bit code (3 at
+7.0 s, 1 at 13.1 s). Bisection: round 1's sky.wgsl matches exactly; round 2's committed sky.wgsl (c4ffea26) already
+differs the same way; this round's file with the variant switch made unreachable matches again. So the Metal compiler
+rounds `skyOriginal` differently once the shader holds the larger reachable code; the original's maths is unchanged.
+The new variants' pre-launch frames are identical to variant 0 through the fork.

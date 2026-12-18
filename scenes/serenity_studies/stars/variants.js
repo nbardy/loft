@@ -24,4 +24,15 @@ module.exports = [
     line: 'A reflection nebula: domain-warped dust filaments along the jet line, blue near the star that lights them, dark elsewhere.'},
   {name: 'rift', fn: 'skyRift',
     line: 'A dense star cloud behind the vanishing point cut by a soft, broken dark river that runs on along the jet line.'},
+  // Round 3: continuum dust (page stars-round3, `study.cjs round3`).
+  {name: 'lanes-small', fn: 'skyLanesSmall', round: 3,
+    line: 'Small cut: a main rift and two side lanes with fractal, feathered edges, streaks and comet globules that resolve as you zoom.'},
+  {name: 'lanes-bold', fn: 'skyLanesBold', round: 3,
+    line: 'Bold cut: the same lanes, thinner side lanes and more breaks.'},
+  {name: 'lanes-least', fn: 'skyLanesLeast', round: 3,
+    line: 'The least dust that still reads as a galaxy: only the main rift, broken into clouds.'},
+  {name: 'threads', fn: 'skyThreads', round: 3,
+    line: 'Bold-cut amount in a second character: lane edges split into long strands along the band, strong parallel streaks.'},
+  {name: 'chimneys', fn: 'skyChimneys', round: 3,
+    line: 'A third character: one strong broken rift with wisps rising off it at right angles, as in edge-on galaxies.'},
 ]

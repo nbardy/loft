@@ -6,6 +6,7 @@ live raster graph. Nothing outside this folder is changed.
 ```sh
 node scenes/serenity_studies/stars/study.cjs            # everything; reruns render only what changed
 node scenes/serenity_studies/stars/study.cjs measure    # flicker, AV1 survival, sky-pass cost (all or named variants)
+node scenes/serenity_studies/stars/study.cjs round3     # round 3 (continuum dust): ~/git/loft/out/serenity-studies/stars-round3/
 ```
 
 Run from any directory of this checkout. Each variant is one GPU batch through
@@ -58,3 +59,30 @@ for a population with a Pareto flux law, `nearby` and `distant` for the standard
 foreground and background, `star` for one named star, `galactic` / `sphere` for
 coordinates on the jet's great circle, and `FOCUS_L`, `FOCUS_B` for where the eye rests.
 Fluxes are in micro radiance-steradians: 1 is a clear star, .02 is at the noise.
+
+## Round 3: continuum dust
+
+`study.cjs round3` (code in `round3.cjs`, numbers in `round3.py`) renders the rows marked `round: 3` with
+`original` and `reveal2` as references: the variant 0 match against `fitted-native.cjs`, stills, finalists,
+2400x1040 stills, a dust probe, an anchored zoom strip (1x, 2.5x, 6x, 15x through a narrower lens in the sky
+shader), CRF 30 clips, flicker at both sizes and the sky pass cost, then writes `stars-round3/index.html` and
+`numbers.json`. The dust model and its reasoning are at the top of the round 3 block in `sky.wgsl` and in
+`PREDICTIONS.md`.
+
+Study instruments in Lens row 11 (zero in the film): `y` = zoom (|y| >= 1 zooms about pixel `(z, w)`,
+which moves to the frame centre), `y < 0` = return the dust transmittance (.05 T) instead of the sky.
+
+To add a round 3 variant: write `fn skyName(ray,pixel) { return reveal3Sky(ray,pixel,Dust(...)); }` in its own
+`// variant name` block after `chimneys`, add its `case` to `lsDeep` and a row with `round: 3` to `variants.js`.
+`Dust(tau, second, breaks, reach, shear, across, halo, slant, globules, rims)`: main-lane depth, side-lane share,
+break threshold (higher = more gaps), edge displacement amplitude (rad), tongue lean, tongue across/along ratio
+(< 1 feathers across the lane, > 1 strands along it), streak strength, streak angle from the lane (rad), globule
+occupancy near edges, rim strength.
+
+| # | name | what it changes |
+|---|---|---|
+| 10 | lanes-small | small cut: main rift and two side lanes, feathered fractal edges, streaks, comet globules |
+| 11 | lanes-bold | bold cut: thinner side lanes, more breaks |
+| 12 | lanes-least | only the main rift, broken |
+| 13 | threads | bold-cut amount, edges split into strands along the band |
+| 14 | chimneys | one strong rift with wisps at right angles |

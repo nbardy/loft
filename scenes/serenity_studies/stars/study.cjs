@@ -27,8 +27,12 @@ function renderer() {
   const {hashes} = prepare()
   const tables = path.join(scratch, 'tables')
   fs.mkdirSync(tables, {recursive: true})
-  return ({index, time, size, file, extra = []}) => {
+  return ({index, time, size, file, extra = [], zoom = 0, anchor = [0, 0], probe = false, native = false}) => {
     const [w, h] = size.split('x').map(Number)
+    fs.mkdirSync(path.dirname(file), {recursive: true})
+    // The unforked original, for the variant 0 match.
+    if (native) return execFileSync(process.execPath, ['scenes/orbital_burn/fitted-native.cjs', 'Flight', String(time), size, file],
+      {encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit']})
     const pose = rig.pose('Flight', time)
     pose.pass = 0
     pose.local = 0
@@ -36,13 +40,16 @@ function renderer() {
     const lens = new Float32Array(48)
     lens.set(rig.pack(pose, w, h))
     lens[44] = index
+    // Study instruments (see lsDeep): zoom about `anchor`, and the dust probe.
+    lens[45] = probe ? -Math.max(1, zoom) : zoom
+    lens[46] = anchor[0]
+    lens[47] = anchor[1]
     const data = {Lens: lens, Dials: rig.dials(), Gear: rig.gearRows(pose.fold)}
     const args = ['render', graph, '--size', size, '--time', String(time), '--out', file]
     for (const [key, v] of Object.entries(data)) fs.writeFileSync(path.join(tables, key + '.bin'), v)
     for (const key of Object.keys(hashes)) args.push('--table', key + '=' + dir + '/' + key + '.bin')
     for (const key of Object.keys(data)) args.push('--table', key + '=' + path.join(tables, key + '.bin'))
     args.push('--preroll', 'collect=' + (rig.steps(time) - 1), ...extra)
-    fs.mkdirSync(path.dirname(file), {recursive: true})
     return execFileSync(loft, args, {encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit']})
   }
 }
@@ -61,8 +68,10 @@ function gpu(label, jobs) {
   fs.mkdirSync(scratch, {recursive: true})
   fs.writeFileSync(file, JSON.stringify(jobs))
   const cmd = [process.execPath, __filename, '--batch', file]
+  // A 1200x520 frame peaks at 0.9 GiB, a 2400x1040 one under 2.
+  const mem = jobs.some(j => j.size === LARGE) ? '2' : '1'
   const gated = fs.existsSync(gate)
-    ? [gate, '--gpu-share', '--mem', '3', '--max-wait', '60', '--max-minutes', '10', label + ' stars study', ...cmd] : cmd
+    ? [gate, '--gpu-share', '--mem', mem, '--max-wait', '60', '--max-minutes', '10', label + ' stars study', ...cmd] : cmd
   console.log(`${label}: ${jobs.length} frames`)
   const run = spawnSync(gated[0], gated.slice(1), {stdio: 'inherit'})
   if (run.status !== 0) throw Error(`${label}: GPU batch failed with status ${run.status}`)
@@ -119,6 +128,7 @@ function encode(frames, dst, crf = 42) {
 function study() {
   const keys = source()
   for (const [index, v] of variants.entries()) {
+    if (v.round === 3) continue
     const key = keys[v.name]
     const jobs = []
     const want = [[SHEET, SMALL], ...(v.finalist ? FINALS.map(t => [t, SMALL]) : []), ...(v.hires ? [[SHEET, LARGE]] : [])]
@@ -142,7 +152,7 @@ function study() {
 function publish(keys) {
   for (const d of ['clips', 'stills', 'hires']) fs.mkdirSync(path.join(out, d), {recursive: true})
   const tiles = [], finals = []
-  for (const v of variants) {
+  for (const v of variants.filter(v => v.round !== 3)) {
     const key = keys[v.name]
     fs.copyFileSync(path.join(cache, key, 'clip.mp4'), path.join(out, 'clips', v.name + '.mp4'))
     if (v.lowCrf) fs.copyFileSync(path.join(cache, key, 'clip-crf30.mp4'), path.join(out, 'clips', v.name + '-crf30.mp4'))
@@ -163,9 +173,9 @@ function publish(keys) {
   const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
   const kb = f => Math.round(fs.statSync(path.join(out, 'clips', f)).size / 1024) + ' KB'
   const video = f => `<video src="clips/${f}" controls loop muted playsinline preload="metadata"></video>`
-  const rows = variants.map(v => `<figure><figcaption><b>${v.name}</b> ${esc(v.line)}${v.lowCrf ? ` CRF 42, ${kb(v.name + '.mp4')}:` : ''}</figcaption>
+  const rows = variants.filter(v => v.round !== 3).map(v => `<figure><figcaption><b>${v.name}</b> ${esc(v.line)}${v.lowCrf ? ` CRF 42, ${kb(v.name + '.mp4')}:` : ''}</figcaption>
 ${video(v.name + '.mp4')}${v.lowCrf ? `<figcaption>The same frames at CRF 30, ${kb(v.name + '-crf30.mp4')}:</figcaption>${video(v.name + '-crf30.mp4')}` : ''}</figure>`)
-  const hires = variants.filter(v => v.hires).map(v => `<figure><figcaption><b>${v.name}</b> 2400x1040 at 16.5 s</figcaption>
+  const hires = variants.filter(v => v.hires && v.round !== 3).map(v => `<figure><figcaption><b>${v.name}</b> 2400x1040 at 16.5 s</figcaption>
 <a href="hires/${v.name}-16.5-2400.webp"><img src="hires/${v.name}-16.5-2400.webp"></a></figure>`)
   fs.writeFileSync(path.join(out, 'index.html'), `<!doctype html><meta charset="utf-8"><title>Serenity stars study</title>
 <style>body{background:#0b0d0e;color:#ccd;font:15px/1.4 system-ui;margin:24px;max-width:1260px}video,img{width:100%;display:block}
@@ -235,5 +245,7 @@ function measure(names) {
 const argv = process.argv.slice(2)
 if (argv[0] === '--batch') batch(argv[1])
 else if (argv[0] === 'measure') measure(argv.slice(1))
+else if (argv[0] === 'keys') console.log(JSON.stringify(source(), null, 1))
+else if (argv[0] === 'round3') require('./round3.cjs')({variants, source, gpu, still, cache, scratch, webp, encode, sh, here, out, SMALL, LARGE, SHEET, FINALS, clipTimes})
 else if (argv.length === 0) study()
-else throw Error('Usage: study.cjs | study.cjs measure [NAME...]')
+else throw Error('Usage: study.cjs | study.cjs measure [NAME...] | study.cjs round3')
