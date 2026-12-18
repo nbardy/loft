@@ -6,7 +6,7 @@
 import sys, json
 import numpy as np
 from scipy import ndimage as nd
-from round3 import rgb
+from round3 import rgb, lum
 from measure import residual, peaks
 
 
@@ -40,15 +40,29 @@ def lanes(path, probe):
     return dict(ratio=round(float(d[lane].mean() / d[clear].mean()), 3), lane_px=int(lane.sum()))
 
 
-def shift(paths):
+def darkening(term1, term2, picture, probe):
+    # How much the dust darkens its lanes: (glow through dust) / (glow alone), and the picture's star-free light
+    # over the glow alone, in lanes (T < .5) and in the clear band (T > .85).
+    L = np.array([.2126, .7152, .0722])
+    t1, t2, d = rgb(term1) @ L, rgb(term2) @ L, diffuse(picture) @ L
+    t = rgb(probe)[..., 1]
+    t = t / np.percentile(t, 99.5)
+    band = t1 > np.percentile(t1, 60)
+    lane, clear = band & (t < .5), band & (t > .85)
+    r = lambda a, m: round(float(a[m].sum() / t1[m].sum()), 3)
+    return dict(dust_lane=r(t2, lane), dust_clear=r(t2, clear), picture_lane=r(d, lane), picture_clear=r(d, clear))
+
+
+def shift(paths, top=150, scene=False):
     # Bright stars in the reference: 7x7 aperture sum of the residual (star minus local median); in each
-    # shifted frame the brightest residual peak within 1.5 px of the same place.
+    # shifted frame the brightest residual peak within 1.5 px of the same place. `scene` measures in scene-linear
+    # light (the film curve inverted), otherwise in display-linear light (sRGB decoded only, what the eye adds up).
     from measure import linear
-    rs = [residual(linear(p)) for p in paths]
+    rs = [residual(lum(p) if scene else linear(p)) for p in paths]
     s = [nd.convolve(np.maximum(r, 0), np.ones((7, 7)), mode='nearest') for r in rs]
     at = peaks(rs[0], .01)
     f0 = s[0][at[:, 0], at[:, 1]]
-    keep = np.argsort(f0)[::-1][:150]
+    keep = np.argsort(f0)[::-1][:top]
     at, f0 = at[keep], f0[keep]
     out = []
     for k in range(1, len(paths)):
@@ -69,6 +83,8 @@ if __name__ == '__main__':
     elif mode == 'lanes':
         print(json.dumps(lanes(*args)))
     elif mode == 'shift':
-        print(json.dumps(shift(args)))
+        print(json.dumps({'top150': shift(args), 'top30': shift(args, 30), 'top30_scene': shift(args, 30, True)}))
+    elif mode == 'darkening':
+        print(json.dumps(darkening(*args)))
     else:
-        raise SystemExit('mode is colour, lanes or shift')
+        raise SystemExit('mode is colour, lanes, darkening or shift')

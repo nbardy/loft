@@ -22,8 +22,10 @@ module.exports = function round5(ctx) {
   const fresh = variants.filter(v => v.round === 5).map(v => v.name)
   const pick = process.env.PICK || 'starlight', alt = process.env.ALT || 'starlight-rich'
   const shown = ['original', 'night-rich', ...fresh]
-  const shifted = ['original', 'night-rich', pick]
-  const costed = ['original', 'night-rich', pick]
+  // Terms, sub-pixel shifts and cost are measured on `starlight` (its stars and dust are the pick's too).
+  const base = 'starlight'
+  const shifted = ['original', 'night-rich', base]
+  const costed = ['original', 'night-rich', base]
   const file = (name, tag) => path.join(cache, keys[name], tag + '.png')
   const run = (script, ...args) => execFileSync('uv', ['run', '-q', '--with', 'numpy', '--with', 'pillow', '--with', 'scipy',
     'python', path.join(here, script), ...args], {encoding: 'utf8', maxBuffer: 1 << 26}).trim()
@@ -43,7 +45,7 @@ module.exports = function round5(ctx) {
       first.push(job(name, {zoom: 1, anchor: centre, probe: true, file: file(name, 'probe-wide')}))
     }
   }
-  for (const name of ['night-rich', pick]) TERMS.forEach((_, k) =>
+  for (const name of ['night-rich', base]) TERMS.forEach((_, k) =>
     first.push(job(name, {anchor: centre, term: k + 1, file: file(name, 'term-' + (k + 1))})))
   for (const name of shifted) for (const s of SHIFTS)
     first.push(job(name, {zoom: 1, anchor: [centre[0] + s, centre[1]], file: file(name, 'shift-' + s)}))
@@ -107,6 +109,7 @@ module.exports = function round5(ctx) {
       n.dust = py('round3.py', 'coverage', file(name, 'probe-wide'))
       n.lanes = py('round5.py', 'lanes', still(keys[name], SHEET, SMALL), file(name, 'probe-wide'))
     }
+    if (['night-rich', base].includes(name)) n.darkening = py('round5.py', 'darkening', file(name, 'term-1'), file(name, 'term-2'), still(keys[name], SHEET, SMALL), file(name, 'probe-wide'))
     if (shifted.includes(name)) n.shift = py('round5.py', 'shift', ...SHIFTS.map(s => file(name, 'shift-' + s)))
     if (name === pick) {
       n.zoom = py('round3.py', 'zoom', ZOOMS.join(','), ...ZOOMS.map(z => file(name, tagZ(z, true))), ...ZOOMS.map(z => file(name, tagZ(z, false))))
@@ -134,7 +137,7 @@ module.exports = function round5(ctx) {
   const labelled = names => names.map(n => ['-label', n, still(keys[n], SHEET, SMALL)])
   montage(labelled(shown), '2x', '800x347+6+6', path.join(out, 'sheet-16.5.webp'))
   montage(labelled(shown), `${shown.length}x`, '300x130+3+3', path.join(out, 'thumbs-16.5.webp'))
-  for (const name of ['night-rich', pick]) montage([
+  for (const name of ['night-rich', base]) montage([
     ['-label', `${name}: the picture`, still(keys[name], SHEET, SMALL)],
     ...TERMS.map((t, k) => ['-label', `${name}: ${t}`, file(name, 'term-' + (k + 1))])], '5x', '480x208+4+4', path.join(out, 'terms', name + '.webp'))
   const pct = x => (x >= 0 ? '+' : '') + (100 * x).toFixed(1) + '%'
@@ -166,11 +169,11 @@ module.exports = function round5(ctx) {
   sh('magick', [path.join(research, 'night-06-eso-340mpx-galactic-centre.webp'), '-resize', '54%', ref6])
   crop(ref6, 120, 100, path.join(out, 'compare', 'eso-galactic-centre-at-our-scale.webp'))
   crop(path.join(research, 'night-02-milky-way-airglow-iss-2025.webp'), 500, 250, path.join(out, 'compare', 'iss-milky-way-100.webp'))
-  page(out, numbers, {fresh, shown, variants, crops, pick, alt, shifted})
+  page(out, numbers, {fresh, shown, variants, crops, pick, alt, shifted, base})
   console.log(path.join(out, 'index.html'))
 }
 
-function page(out, numbers, {fresh, shown, variants, crops, pick, alt, shifted}) {
+function page(out, numbers, {fresh, shown, variants, crops, pick, alt, shifted, base}) {
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
   const line = name => esc(variants.find(v => v.name === name).line)
   const kb = f => Math.round(fs.statSync(path.join(out, 'clips', f)).size / 1024) + ' KB'
@@ -181,7 +184,7 @@ function page(out, numbers, {fresh, shown, variants, crops, pick, alt, shifted})
   const row = name => {
     const n = V[name]
     return `<tr><td>${name}</td><td>${n.colour.rb_band}</td><td>${n.lanes ? n.lanes.ratio : ''}</td><td>${n.dust ? n.dust.mean_opacity : ''}</td><td>${n.stars}</td>
-<td>${n.shift ? n.shift.shifts.map((s, k) => `${['.25', '.5'][k]} px: ${pct(s.median)} median, ${pct(s.p90)} p90`).join('<br>') : ''}</td>
+<td>${n.shift ? ['top150', 'top30', 'top30_scene'].map(t => `${t}: ` + n.shift[t].shifts.map((s, k) => `${['.25', '.5'][k]} px ${pct(s.median)} / ${pct(s.p90)}`).join(', ')).join('<br>') : ''}</td>
 <td>${n.flicker ? `${n.flicker.star_step_p95} / ${pct(n.flicker.total_step_rms)}` : ''}</td>
 <td>${n.cost ? `${n.cost.sky_ms} (${(n.cost.sky_ms / O).toFixed(1)}x)` : ''}</td>
 <td>${n.prelaunch_identical === undefined ? '' : n.prelaunch_identical ? 'yes' : '<b>no</b>'}</td></tr>`
@@ -203,9 +206,9 @@ ${[pick, alt].map(n => clip(n, n + '-crf30.mp4', 'CRF 30.')).join('\n')}
 <h2>Where the brown fog came from</h2>
 <p>The band of each sky split into its terms, at 16.5 s, same exposure: the picture, the unreddened glow of unresolved stars, that
 glow through the dust, the dust's scattered light, and the share of the glow lying in front of all dust. Band colour (red over blue
-of the star-free light in the brightest quarter of the frame): night-rich ${V['night-rich'].colour.rb_band}, ${pick} ${P.colour.rb_band}.</p>
+of the star-free light in the brightest quarter of the frame): night-rich ${V['night-rich'].colour.rb_band}, ${base} ${V[base].colour.rb_band}, ${pick} ${P.colour.rb_band}.</p>
 <figure><img src="terms/night-rich.webp"></figure>
-<figure><img src="terms/${pick}.webp"></figure>
+<figure><img src="terms/${base}.webp"></figure>
 <h2>Thumbnail size at 16.5 s</h2><img src="thumbs-16.5.webp">
 <h2>Every variant at 16.5 s</h2><img src="sheet-16.5.webp">
 <h2>Stars at the pixel</h2>
@@ -226,8 +229,12 @@ ${['night-rich', ...fresh].map(n => `<figure><figcaption><b>${n}</b> ${line(n)}<
 <h2>Numbers</h2>
 <p>Variant 0 against fitted-native at 16.5 s: <b>${numbers.match.identical ? 'identical' : 'DIFFERENT'}</b>${numbers.match.identical ? '' :
   ' (the known few pixels by one 8-bit code, Metal codegen since round 2)'}. Band R/B: red over blue of the star-free light in the brightest
-quarter (1.0 is white). Lanes: star-free brightness where the dust transmits under .5 over where it transmits over .85, inside the band.
-Shift: change in the 150 brightest stars' summed flux when the camera moves a quarter and a half pixel. Flicker (pick only): star step
+quarter (1.0 is white). Lanes: star-free brightness where the dust transmits under .5 over where it transmits over .85, inside the band (confounded:
+the lanes lie on the band's brightest stars). Darkening, from the term renders (night-rich, ${base}): glow through dust over glow alone in lanes / clear band
+${['night-rich', base].map(n => `${V[n].darkening.dust_lane} / ${V[n].darkening.dust_clear}`).join(' and ')}; the picture's star-free light over glow alone
+${['night-rich', base].map(n => `${V[n].darkening.picture_lane} / ${V[n].darkening.picture_clear}`).join(' and ')}.
+Shift: median / p90 change of the brightest stars' summed flux (7x7 aperture) for a quarter and a half pixel camera move.
+Flicker (pick only): star step
 p95 and summed flux rms at 1200 wide over 15.8 to 16.74 s (original .181 / .08%, night-rich .272 / .04%). Sky pass: ms at 1200x520, shared GPU, rough.
 Zoom, ${pick}: stars ${P.star_zoom.map(s => `${s.zoom}x ${s.ratio}`).join(', ')} times those in the same window at 1x; mean change
 ${P.zoom.color_vs_wide.slice(1).map(x => pct(x)).join(', ')} (picture), ${P.zoom.probe_vs_wide.slice(1).map(x => pct(x)).join(', ')} (dust);
