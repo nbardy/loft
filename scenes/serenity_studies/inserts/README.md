@@ -1,6 +1,32 @@
 # Inserts study
 
-**Round 2** (current `shots.js`, page `~/git/loft/out/serenity-studies/inserts-round2/index.html`): hinge, rivets
+**Round 3** (current `shots.js`, page `~/git/loft/out/serenity-studies/inserts-round3/index.html`): hinge, feed
+(the riveted strap down to the copper feed line, whose sight glasses show the fireflies streaming aft into the engine),
+sign (a wider skirt of light and distinct paint finishes), cockpit (seated eye with the seat cut, the end scene's sky,
+and a real launch throttle the ghost hand yanks down). Decision stills (throttle designs, old and new framing, old and
+new sign) are `decisions` in `shots.js`, rendered by `inserts.cjs decide`.
+
+### Round 3 parts (reusable)
+
+[parts.js](parts.js) holds the study's own ship parts as mesh.js details with the ship's paint IDs:
+
+- `throttles.quadrant | latch | dring`: the launch throttle on the centre pedestal (pivot `pivot`), a fixed base, a
+  lever that turns about x (group 1) and for `latch` a flap on the grip (group 2); lamps 0-6 (armed, five travel,
+  launch). A cockpit shot names one in `throttle`.
+- `sightGlasses(h, feedLine)` and `feedLine`: quartz sight glasses (thick wall, sooty inner face) with brass collars
+  and steel bands on the **feed line**: the axial copper line on the starboard side of the drive collar at azimuth
+  0.333 rad around the drive axis (centre 0.505 from it, pipe radius 0.019), from z -1.02 (forward, hull side) to
+  z -1.29. **The engine is the aft (-z) end**: the line runs under the collar from about z -1.16 and on to the bulb.
+  The second axial line at azimuth 0.875 is its mirror partner on the upper side.
+- [pipe-embers.wgsl](pipe-embers.wgsl): the embers in the line, as a full-screen pass (rows 25-28: line, radius,
+  spans, count, speed, clock); [extras-place.wgsl](extras-place.wgsl) cuts the copper inside each sight glass.
+
+[extras.cjs](extras.cjs) builds the `Extra` table from a part list; [extras.loft](extras.loft) is fitted.loft plus the
+Extra draws (opaque, depth, glass), the embers pass, the seat cut and [sky-cockpit.wgsl](sky-cockpit.wgsl) (the
+baseline's composed sky with `starlight-rich`, turned to a heading). These parts are drawn by the live renderer; the
+path tracer's BVH is built from the baked hull only, so they would need folding into the baked tables to be path traced.
+
+**Round 2** (`shots.js` at commit `f95d17d3`, page `~/git/loft/out/serenity-studies/inserts-round2/index.html`): hinge, rivets
 (path traced), sign, and a seated point-of-view cockpit shot where a ghost glow gathers on the toys, the T. rex
 flickers, and a ghost hand grips the stick and yanks it down; the film resumes at 12.5 s, 0.54 s before the drive
 fires. Round 1 below; its page is `~/git/loft/out/serenity-studies/inserts/index.html`.

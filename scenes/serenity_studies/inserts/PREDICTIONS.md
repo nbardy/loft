@@ -169,3 +169,28 @@ traced comparison); scored below after the cut.
 | Rivets 8-9 s a frame path traced | 9.27 s a frame (contended), 54 frames |
 | dip into the sign over 6 frames | grey level 0.153, 0.128, 0.104, 0.078, 0.053, 0.025, then the sign at 0.012 |
 | hand reads as a fist on the stick | yes from the seat at grip and yank; during the reach it is an open glow without clear fingers |
+
+# Round 3
+
+Written before the round 3 shot renders, after probes (`probe12` to `probe14`) and the decision stills.
+
+- **What clipped in round 2**: the eye (0.055, 0.485, 1.80) sat behind the pilot's seat: the bucket's back and head
+  restraint stand at z 1.88-1.93 (mesh.js `bucket`, scaled for the walk-in), so the padded leather filling the lower
+  frame was the seat's own head restraint, and the frame was squeezed between it and the yellow hose overhead. Round 3
+  cuts the seat (study only: its leather, pads, shell and trim inside a box, `seat` in shots.js) and sits at a seated
+  eye height, 0.478 (round 2: 0.485; 0.451 was tried and put the pedestal 2.5 cm under the eye, so any throttle filled
+  the frame), at z 1.905 (where the seat back was), lens 1.22 (round 2: 1.05), looking down 24 degrees.
+- **Sky**: `starlight-rich` through the windows, turned to heading 1.57 rad, where the galaxy band crosses the upper
+  windscreen and the planet's limb rises at the bottom of the left pane (headings 0 and -1.57 show empty dark; 3.14
+  the band's dust without the limb). Prediction: no shimmer in the windows during the drift, since the drift is 1 cm
+  and the stars are each a pixel integral of their PSF.
+- **Throttle**: three designs as decision stills; the shot animates `quadrant` (the gated T-handle) because its
+  silhouette reads at this size and its travel lamps sit in view. The grip moves from (834, 256) to (1021, 460) px in the 4 yank frames: 204 px
+  down and 187 px right (the camera sits left of the pedestal, so the pull toward it also slides right).
+- **Feed**: 96 frames, rivets to feed line, eased; embers visible only in the three sight glasses, about 40 in view
+  at a time, at 0.06 hull units per second (a span of 0.027 in under half a second).
+- **Sign**: skirt at 0.32 of the core under a cos^0.7 cone, cut off between 0.15 and 0.24 from the plate centre (the
+  core keeps cos^3 and 0.146-0.204). Predicted first and last letters at 0.25-0.4 of the core; contrast against the
+  ring drops from 10.1 to 6-8.
+- **Cost**: live 2.5-4 s a frame contended, plus about 100 s for the first frame of each batch (the new shaders
+  compile; later launches in the batch are cached).

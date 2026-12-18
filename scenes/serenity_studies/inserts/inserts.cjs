@@ -235,7 +235,7 @@ function frameTime(shot,frame) {
 // ---------- rendering
 // ghost.wgsl enters the key only for frames that run it (mode bit 2): with
 // the bit clear its pass discards every fragment before anything else.
-const FORK=['fitted.loft','fitted_scene.loft','swarm.loft','surface.wgsl','lamps.wgsl']
+const FORK=['fitted.loft','fitted_scene.loft','swarm.loft','surface.wgsl','lamps.wgsl','finish.wgsl']
 let prepared
 const assetHashes=()=>(prepared??=assets.prepare()).hashes
 function sourceHash() {

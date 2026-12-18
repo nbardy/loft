@@ -62,8 +62,8 @@ module.exports={
     {name:'cockpit', kind:'cockpit', graph:'extras', seconds:127/24, ends:[1,.6], clock:'film',
       line:'From the pilot\'s seat, looking out past the toys through the windows at the stars: a ghost glow gathers on the toys, the T. rex flickers, a ghost hand reaches for the launch throttle, grips it, and yanks it down; its lamps run and the launch lamp fires.',
       keys:[
-        {u:0, eye:[.062,.451,1.905], target:[.026,.405,2.04], lens:1.22, roll:0, aperture:.006, near:.003, exposure:1.2, sun:'film', world:1},
-        {u:1, eye:[.058,.449,1.915], target:[.03,.401,2.04], lens:1.14, roll:0, aperture:.006, near:.003, exposure:1.2, sun:'film', world:1}],
+        {u:0, eye:[.062,.478,1.905], target:[.026,.418,2.04], lens:1.22, roll:0, aperture:.006, near:.003, exposure:1.2, sun:'film', world:1},
+        {u:1, eye:[.058,.475,1.915], target:[.03,.414,2.04], lens:1.14, roll:0, aperture:.006, near:.003, exposure:1.2, sun:'film', world:1}],
       // The launch throttle (parts.js throttles): one name swaps the design.
       throttle:'quadrant',
       // The seat the camera sits in is cut for this shot (extras-place.wgsl).
@@ -95,10 +95,10 @@ module.exports={
       line:'Three designs, each real geometry in parts.js with the ship\'s own metals and lamps, from the shot\'s camera (hand on the grip, frame 100) and from a close three-quarter view. The shot uses the one named in shots.js (`throttle`); swapping is one name.',
       stills:['quadrant','latch','dring'].flatMap(t=>[
         {caption:t+': from the seat, frame 100',shot:'cockpit',frame:100,patch:{throttle:t}},
-        {caption:t+': three-quarter, lever at rest',shot:'cockpit',frame:30,patch:{throttle:t},
-          camera:{eye:[-.03,.456,2.02],target:[0,.433,1.985],lens:.8,near:.002,aperture:.004,exposure:1.25,sun:'film',world:1}}])},
+        {caption:t+': three-quarter, lever at rest',shot:'cockpit',frame:8,patch:{throttle:t},
+          camera:{eye:[-.034,.462,2.0],target:[0,.432,1.965],lens:.75,near:.002,aperture:.004,exposure:1.25,sun:'film',world:1}}])},
     {name:'framing', title:'Cockpit framing: round 2 and round 3',
-      line:'Round 2 sat behind the seat back (the padded leather in the lower frame was the seat\'s own head restraint) at eye height 0.485; round 3 cuts the seat, sits at the seated eye (0.451, z 1.905) with a wider lens.',
+      line:'Round 2 sat behind the seat back (the padded leather in the lower frame was the seat\'s own head restraint) at eye height 0.485; round 3 cuts the seat, sits at a seated eye (0.478, z 1.905, where the seat back stood) with a wider lens.',
       stills:[{caption:'round 2, frame 100',image:'out/serenity-studies/inserts-round2/frames/cockpit/0100.png'},
         {caption:'round 3, frame 100',shot:'cockpit',frame:100}]},
     {name:'sign', title:'Sign: round 2 and round 3, lamp steady',

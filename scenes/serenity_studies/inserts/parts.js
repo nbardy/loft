@@ -20,19 +20,22 @@ const lamp=(i,rgb)=>[...rgb,200+i,3]
 // The pedestal's top (mesh.js: box(0,.422,1.957,.037,.008,.128)) at y .426,
 // z 1.893..2.021. Every throttle pivots at `pivot`, upright at angle 0, and
 // is pulled aft (negative angle): toward the pilot and down.
-const pivot=[0,.421,1.987]
+const pivot=[0,.418,1.965]
 const along=(p,u,v,w)=>[p[0]+u,p[1]+v,p[2]+w]
 // Lever-local point at angle 0: u across (x), v up the lever, w forward.
-const L=(u,v,w)=>along(pivot,u,v,w)
+// Throttle parts are drawn at 1.4 times the numbers written below.
+const K=1.4
+const L=(u,v,w)=>along(pivot,K*u,K*v,K*w)
 // An arc of the lever's swing at radius r, from angle a to b (0 up, + forward).
-const swing=(x,r,t)=>[x,pivot[1]+r*cos(t),pivot[2]+r*sin(t)]
+const swing=(x,r,t)=>[K*x,pivot[1]+K*r*cos(t),pivot[2]+K*r*sin(t)]
 // The base every design shares: a dark housing on the pedestal with a slot,
 // and the lamps (0 armed amber, 1-5 travel green, 6 launch red) on the
 // pilot's side of the slot.
 function housing(h,x0) {
-  h.box(0,.4275,1.987,.026,.004,.044,dark)
-  for(const s of [-1,1])h.box(s*.0046,.4300,1.987,.0018,.0012,.04,steel)
-  for(let i=0;i<7;i++)h.box(x0,.4302,1.969+.0058*i,.003,.001,.003,lamp(i,i===0?[255,170,40]:i===6?[255,60,40]:[90,255,120]))
+  const z=pivot[2]
+  h.box(0,.4275,z,.03,.003,.04,dark)
+  for(const s of [-1,1])h.box(s*.0062,.4295,z,.002,.0012,.036,steel)
+  for(let i=0;i<7;i++)h.box(x0,.4297,z-.0165+.0055*i,.0032,.001,.0032,lamp(i,i===0?[255,170,40]:i===6?[255,60,40]:[90,255,120]))
 }
 
 // Each throttle: base(h) fixed parts, lever(h) the moving parts (group 1),
@@ -42,9 +45,9 @@ function housing(h,x0) {
 const throttles={
   quadrant:{
     line:'Heavy T-handle in a gated brass quadrant: detent notches and engraved marks on both cheeks, a knurled grip with red end caps, lamps beside the slot.',
-    length:.019, grip:.009, travel:[.45,.55,-1.3],
+    length:.019*1.4, grip:.009*1.4, travel:[.45,.55,-1.1],
     base(h){
-      housing(h,.0105)
+      housing(h,.0115)
       for(const s of [-1,1]){
         // Brass quadrant cheek: a low sector of the swing, notched rim
         // (detents) and engraved ticks, beside the slot.
@@ -68,10 +71,10 @@ const throttles={
   },
   latch:{
     line:'Twin levers joined by one grip, under a red spring latch the thumb flips up before the pull; lamps beside the slot.',
-    length:.018, grip:.008, travel:[.45,.55,-1.3], latchHinge:[0,.0208,-.0035], latchOpen:2.1,
+    length:.018*1.4, grip:.008*1.4, travel:[.45,.55,-1.1], latchHinge:[0,.0208*1.4,-.0035*1.4], latchOpen:2.1,
     base(h){
-      housing(h,-.0105)
-      for(const s of [-1,1])h.box(s*.0075,.4325,1.987,.0026,.0062,.036,steel)
+      housing(h,-.0115)
+      for(const s of [-1,1])h.box(s*.0085,.4315,pivot[2],.0026,.0045,.034,steel)
     },
     lever(h){
       for(const s of [-1,1])h.beam(L(s*.004,0,0),L(s*.004,.0175,0),.0018,.0018,steel)
@@ -87,12 +90,12 @@ const throttles={
   },
   dring:{
     line:'D-ring pull on a short curved rail between guard hoops; lamps beside the rail, one at each stop the carriage passes.',
-    length:.018, grip:.0075, travel:[.45,.55,-1.3],
+    length:.018*1.4, grip:.0075*1.4, travel:[.45,.55,-1.1],
     base(h){
-      housing(h,.0105)
+      housing(h,.0115)
       for(const s of [-1,1]){
         h.pipe(Array.from({length:13},(_,k)=>swing(s*.0048,.0135,-1.4+2.05*k/12)),.0009,nickel,[1,0,0],8)
-        h.pipe(Array.from({length:13},(_,k)=>swing(s*.0105,.025,-1.5+2.25*k/12)),.0012,steel,[1,0,0],8)
+        h.pipe(Array.from({length:13},(_,k)=>swing(s*.0085,.018,-1.45+2.1*k/12)),.0009,steel,[1,0,0],8)
       }
     },
     lever(h){
