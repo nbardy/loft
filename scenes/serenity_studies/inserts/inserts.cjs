@@ -391,7 +391,7 @@ function decide() {
   fs.writeFileSync(path.join(OUT,'decide.json'),JSON.stringify(out,null,1))
 }
 
-module.exports={plan,frameRows,framesOf,frameTime,cockpitState,kinds,lever,graphOf,extraSpec,throttleOf,strike,lampColour,camera,track,pose,shotJobs,job,W,H,OUT,ROWS}
+module.exports={sourceHash,plan,frameRows,framesOf,frameTime,cockpitState,kinds,lever,graphOf,extraSpec,throttleOf,strike,lampColour,camera,track,pose,shotJobs,job,W,H,OUT,ROWS}
 if(require.main===module){
   const [cmd='all',...rest]=process.argv.slice(2)
   sourceHash.value=sourceHash()
