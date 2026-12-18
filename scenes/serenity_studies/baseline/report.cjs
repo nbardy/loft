@@ -13,7 +13,9 @@ const SHEET=[1,2,3,4,5,6,7,8.5,10.25,12,13.35,13.6,14,15,16.5,17.5]
 const FPS=24
 const clipTimes=(a,z)=>Array.from({length:Math.round((z-a)*FPS)},(_,i)=>a+i/FPS)
 const rel=f=>path.relative(b.OUT,f)
-const webp=(src,out,args=[])=>{execFileSync('ffmpeg',['-v','error','-y','-i',src,...args,'-c:v','libwebp','-quality','95',out]);return out}
+const py=(...args)=>execFileSync('uv',['run','-q','--with','pillow','python','-I',path.join(__dirname,'imgs.py'),...args.map(String)])
+// webp(src,out,[x,y,w,h],width): optional crop, then resize; Pillow writes the WebP (ffmpeg here has no libwebp).
+const webp=(src,out,crop=[],width=[])=>{py('convert',src,out,...crop,...width);return out}
 
 function full() {
   const r=b.resolve({}), files=clipTimes(0,18).map(t=>b.frame(r,t)); b.flush('full')
@@ -27,18 +29,7 @@ function sheet() {
   const rows=SHEET.map(t=>({t,base:b.frame(r,t),nat:b.nativeFrame(t)})); b.flush('sheet')
   const d=b.mkdir(path.join(b.OUT,'sheet'))
   for(const x of rows){webp(x.base,path.join(d,`base-${x.t}.webp`));webp(x.nat,path.join(d,`orig-${x.t}.webp`))}
-  // one composed sheet: 4 time columns per band, original above baseline, 600 px cells
-  const band=[]
-  for(let i=0;i<SHEET.length;i+=4)band.push(SHEET.slice(i,i+4))
-  const inputs=[],filters=[]
-  let n=0; const lines=[]
-  for(const times of band){
-    const rowsOf=['orig','base'].map(kind=>times.map(t=>{inputs.push('-i',path.join(d,`${kind}-${t}.webp`));const k=n++;filters.push(`[${k}]scale=600:-1[c${k}]`);return `[c${k}]`}))
-    lines.push(rowsOf.flat())
-  }
-  const stack=lines.map((cells,i)=>`${cells.join('')}xstack=inputs=${cells.length}:layout=${[0,1,2,3].map(c=>`${c*600}_0`).join('|')}|${[0,1,2,3].map(c=>`${c*600}_260`).join('|')}[b${i}]`)
-  const fc=[...filters,...stack,`${band.map((_,i)=>`[b${i}]`).join('')}vstack=inputs=${band.length}[out]`].join(';')
-  execFileSync('ffmpeg',['-v','error','-y',...inputs,'-filter_complex',fc,'-map','[out]','-c:v','libwebp','-quality','95',path.join(b.OUT,'sheet.webp')])
+  py('sheet',path.join(b.OUT,'sheet.webp'),600,4,...SHEET,'--',...rows.flatMap(x=>[x.nat,x.base]))
   console.log(path.join(b.OUT,'sheet.webp'))
 }
 function spread() {
@@ -60,7 +51,7 @@ function page() {
   for(const [i,c] of conflicts.entries()) {
     const [x,y,w,h]=c.box, d=b.mkdir(path.join(b.OUT,'conflicts')), r=b.resolve({})
     const base=b.frame(r,c.t), nat=b.nativeFrame(c.t); b.flush('crops')
-    const mk=(src,tag)=>webp(src,path.join(d,`${i}-${tag}.webp`),['-vf',`crop=${w}:${h}:${x}:${y},scale=${Math.min(600,w*2)}:-1:flags=lanczos`])
+    const mk=(src,tag)=>webp(src,path.join(d,`${i}-${tag}.webp`),[x,y,w,h],[Math.min(600,w*2)])
     crops.push({...c,orig:rel(mk(nat,'orig')),base:rel(mk(base,'base'))})
   }
   const html=`<!doctype html><meta charset="utf-8"><title>Serenity baseline</title>

@@ -1,0 +1,57 @@
+[
+ {
+  "t": 14,
+  "box": [
+   0,
+   120,
+   640,
+   400
+  ],
+  "title": "Jet: the kw-full lobe against the original's thin plume",
+  "text": "Worst. At 14 s the new jet is a wide, blown-out cone with a spiked fan at the lower left; the original is a thin, dark-edged plume. The pick's volume (fill .7) takes over a third of the frame and the white core clips, so the launch no longer reads as a ship pulling away. At 13.35 and 13.6 s the plume is also much fuller and has a bright blob mid-trail. Judged from the sheet and these crops; motion not yet seen."
+ },
+ {
+  "t": 12,
+  "box": [
+   0,
+   180,
+   600,
+   260
+  ],
+  "title": "Ember look outside the ship against the planet",
+  "text": "The comet-a embers with the 2.5x linger are dart-shaped orange streaks, dozens at a time (the original is fine dots plus a soft nozzle plume). Over the alpine planet at 10.25 and 12 s they spray across the globe in the same amber as the planet's city-light web, so sparks and lights cannot be told apart, and they hide the nozzle plume that the original shows at 12 s."
+ },
+ {
+  "t": 10.25,
+  "box": [
+   0,
+   0,
+   520,
+   240
+  ],
+  "title": "Planet lights against sparks and exposure",
+  "text": "Alpine's amber light web is brighter and more orange than the original's cooler, sparser lights (also at 8.5 s); at the top left of this frame it is the brightest thing in the planet and pulls the eye from the ship."
+ },
+ {
+  "t": 3,
+  "box": [
+   0,
+   120,
+   720,
+   400
+  ],
+  "title": "Camera: the planet and the hull at times the film never showed them",
+  "text": "The orbit camera needs the hull and the sky from frame 0 (its gates are 0, 2.7), so the dark chamber with the glowing swarm that the film holds for 4 s is replaced by the ship's outside with the planet behind it at 1 to 4 s. The firefly swarm (the point of that part of the film) is only seen through the glass, small and dim, and the planet's limb crosses the frame at the same time."
+ },
+ {
+  "t": 15,
+  "box": [
+   500,
+   0,
+   700,
+   340
+  ],
+  "title": "End sky: the band arrives with the jet's glare still fading",
+  "text": "At 15 s the original sky is plain dark; lanes-bold already shows a bright galactic band with warm bulge. It is also readable at 17.5 s when the picture fades to black. It is a large change in tone for a closing shot and competes with the departed jet (the band lies along the jet's line)."
+ }
+]
