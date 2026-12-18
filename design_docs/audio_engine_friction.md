@@ -755,3 +755,108 @@ Bakes: 14 (base, `lin` wasted by F43, pulse alone, roar alone, three fixes, two 
 crystal with `hit_trim` 0.78). Unverified, and inference rather than measurement: that the choke clip is what the owner heard
 as the tear in crystal and bright, and that the sub-20 Hz swell is what they heard in rim-chamber (its throat never clips);
 nobody listened to the fixed stems.
+
+## 19 Dec 2026: scoring the cut
+
+Use 3: `scenes/serenity_studies/sound/engine/cut/` (`interior.loft`, `interior.wgsl`, `timeline.json`, `score.js`). One scene of
+the cabin heard from inside (52 modes, 8 places), baked once for the inserts, and an assembly that lays it and the opening's chamber
+on a picture's frames. Bakes: 6 for the cut (crystal and bright chamber, three interior, one with a cue moved); 40 allowed. The
+scene took the first compile and the first bake. Ranked by what cost me most.
+
+**F48. A strike carries no body, so the body went into the geometry.** A strike row reaches `shape(i, STRUCK, p)` as a position and
+nothing else (`emitter_id` is in the row, `shape` cannot read it). Plate, tube and lever are three bodies, so the scene decides
+which one a point belongs to, and every strike has to be placed on its body:
+```
+fn body(p: v3) -> u {
+  let dp = length(p - plate_c())
+  let dt = length(p - tube_c())
+  let dl = length(p - lever_c())
+  if dl < dp && dl < dt { return 2 }
+  if dt < dp { return 1 }
+  0
+}
+```
+plus `plate_strike(a, b)`, `tube_strike(phi, zeta)`, `lever_strike(xi)` (three one-line functions) so the source pass puts each point on a body
+and the shapes accept it. Bodies 0.2 m apart is as close as this works. Wanted: `shape(i, j, p, body)` where `body` is the row's
+`emitter_id`, so a strike names what it hit.
+
+**F49. Below its first mode a driven structure has no response, and a hum is below the first mode.** The ballast hum is 120, 240, 360 Hz
+into a plate whose first mode is 501 Hz at Q 68. `ring` rings only the modes, so the plate's heard hum is the stiffness-controlled tail
+of those resonators: 38 dB under the push (hum_gain 300 gave a 13 peak where the target was 0.1), and the 120 Hz fundamental is
+the quietest of the three. A real plate under a ballast moves with the force. I added a place for the ballast housing and wrote the
+quasi-static share straight into `Heard`:
+```
+Push[PLATE * N + s].x += lamp.x * on.x * hum;        // the resonant part (what ring gives)
+Heard[BALLAST * N + s] += lamp.z * on.x * hum;       // the part below the first mode (ring has none)
+```
+and tuned the two against each other by ear-less measurement (hum_gain 1.5, direct_gain 0.03: both about 0.02 rms). Wanted: a
+compliance term per body (`mode` could return a fifth number, the static gain below the first mode) so a sub-resonant push is heard.
+
+**F50. A cue table reaches the scene only through a source pass, and the pass must agree with `ring` on which tick owns a sample.**
+`ring` rounds an event's time to a sample, takes it if that sample is inside the tick and skips it silently if not. A writer that
+partitions by `floor(t * 96)` loses an event that rounds into the next tick (0.4 sample before the edge: written in this tick, rounded
+into the next, skipped by both). `opening.wgsl` avoids it with `min(frac, 0.998)`. I made the sample index the owner, in three places:
+```
+let idx = i32(round(c.y * RATE));
+if idx >= first && idx < first + i32(N) { strike(&end, pos, idx, impulse, contact, id); }
+```
+(and `f32(idx) / RATE` as the row's time so `ring` rounds back to the same sample). Wanted: `loft-tools dump --tables AudioEvents=rows.bin`
+with the cursor set from the file, so a recording of events needs no pass, or `ring` itself carrying the event to the tick that
+contains its rounded sample.
+
+**F51. The same fixed envelope had to be written twice: once by the driver as knots, once by the scene as a reader.** Lamp on and off,
+the hull tone's per-shot level, the lever's travel: each is a piecewise-linear function of the clock with ramps (no step at a tick
+edge). The driver writes rows `[kind, t, a, b]` (`timeline.js` `cues()`, 40 lines with validation) and the scene reads them:
+```
+fn knots(kind: f32, t: f32, count: u32) -> vec2f {  // 12 lines: the last knot at or before t, the first after, a linear mix
+```
+It runs per sample over every row (64 x 500 per tick, 1,300 ticks, one thread: 10 s of bake, mostly this). Wanted: an envelope table in
+`stdlib/audio/` (rows of time and value, a reader that keeps its place), the way `AudioEvents` is the table for strikes.
+
+**F52. Copy of the hull, a third time.** The five hull modes (frequency, Q, pickup weight) are in `vessel.loft`, `opening.loft` and now
+`interior.loft`, 21 lines each (`low_hz`, `low_q`, `low_out`), because a scene cannot import another's functions (F1). A fix to one is a
+fix to three, and nothing says they must agree. Wanted: F1's relative `use` of a scene's `fn`, or the hull as a `stdlib/audio/` body
+that a scene instances.
+
+**F53. The stem has no level, again, and now two stems disagree by 32 dB.** The page's chamber gain is -45.7 dB (its stem is in the
+study's units, 1820 per film unit, F30); the interior stem, in film units, needs -14.0 dB. `interior_gain_db` is set by measuring
+(insert span 8 LU under the opening) in `score.js --solve` (a 25-line bisection over a full render of the master), not by anything
+the scene knows. Invented levels in the interior, all against one hull tone of rms 0.09: rumble 0.5, hum 1.5 and 0.03, buzz 15,
+click 0.05 times weights 2.5 and 2 (false start) and 1.5 and 24 (catch ping), friction 0.008, detent 0.12, stop 3.2 (strike) and 1.35
+(thunk). Three bakes with `--table Carried` and a 25-line script gave per-place rms and peaks (F47 again). Wanted: F10's unit
+(pascals at a place, pascals per full scale at the microphone), so a stem arrives at its level.
+
+**F54. `listen` ignores the camera-cut flag, so a microphone change between shots is 10 ms of Doppler.** `binaural_spatializer.wgsl`
+crossfades on `CAM_FLAG_CUT`; `listen.wgsl` never reads `right_flags.w`, and `knot()` interpolates the eye between ticks. A per-shot
+microphone is a jump (0.6 m from the plate to 0.5 m from the lever, 7 m apart): the delay changes by 20 ms in one tick. I did not hear
+it because the lamp and the lever are silent at the cuts by construction; that is a property of this timeline, not of the engine.
+`camera()` in `timeline.js` writes the jump as it is. Wanted: `listen` drops the history (or crossfades) on a cut row, as the
+binaural path does.
+
+**F55. The tick-edge rule for a camera row count is read, not stated.** `listen` clamps to `arrayLength(&CameraTrack) - 1`, so the rows
+after what a file uploads are zero rows that a knot interpolates toward. `opening.loft` declares 2048 rows for 1729, harmless because
+its cue ends before the zeros. I declared `ticks_cap: 1400` and write all 1,400 rows (the last mic held), and `score.js` reads that
+number out of the `.loft` with a regex to size the file (`/ticks_cap: (\d+)/`, 3 lines). Not observed to fail; wanted: `listen` clamps
+to the last row the upload wrote.
+
+**F56. No free bar, no `cosh`, and a phase that drifts in f32.** `modal.loft` has `shell_hz`, `plate_hz`, `cavity_hz`, not a bar, so the
+lever's three modes are 12 lines in the scene: `bar_f` (the formula in the comment, 2 lines), `bar_bl` and `bar_sigma` (the constants
+4.730041, 7.853205, 10.995608 and 0.982502, 1.000777, 0.999966 by hand) and `bar_at` with `cosh` and `sinh` from `exp` (F23: no `tanh`
+either). A 120 Hz hum held as `sin(2 pi 120 t)` loses phase past a few seconds in f32, so the pass keeps the phase as an integer:
+```
+let ph1 = f32((ip * 120u) % 48000u) / 48000.0;   // ip = the sample index; 240 and 360 Hz the same way
+```
+Wanted: `bar_hz` and a bar shape beside `plate_hz`, and `cosh`, `sinh`, `tanh` in the language.
+
+**F57. `bake.js`'s hole check and naga validation had to be copied (again) because they live in another worker's file.** `driver.js` carries
+`holes()` (10 lines) and `validate()` (14 lines) copied from `bake.js`, plus a 4-line refusal of a `--set` name given twice (F43). Both are
+about the engine's compile step, not about any scene. Wanted: `loft-tools dump` runs them (F20, F21 are both still open), so a scene's
+driver is only the command line.
+
+What the engine made easy, for balance: a new scene with 52 modes in 8 places compiled and baked first time (a bake is 9 to 11 s);
+three bodies, a cabin and a hull sharing one bank with a second stage that hears the hull needed no engine change; a mode table from
+the plate, shell and bar formulas matched its hand prediction (lever 996.5, 2746.5, 5384.5 Hz measured against 996, 2746, 5384).
+
+Unverified: nobody has listened to the scored cut. The cockpit's lever cues (frames 62 to 74 of 90) are estimates, marked in the
+timeline; the sign's cues are the brief's. The buzz at 120 Hz excites three tube modes near 1.85 to 2.1 kHz and little else; whether
+that sounds like a discharge is a listening question.
