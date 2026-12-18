@@ -68,7 +68,13 @@ fn shell_law_misc() -> v4 {
 fn bow_of_shell() -> f { select(0.0, 4.0, kind(shell) == 0) }
 # [contact s, strike weight, vent gain, bow] for the source pass.
 fn shell_law() -> v4 { [shell_law_misc().z, shell_range().w, shell_law_misc().w, bow_of_shell()] }
-fn throat_law() -> v4 { [throat_k, throat_sat, 0.0, 0.0] }
+# The throat's law is the study's, and the study fitted it to its own loudest moment (engines/low.js: k = harmonics / peak,
+# sat = choke * top), so it holds only at that scale. The study's pre-throat peak is 13.34 (check/low-linear.f32); the
+# film's swarm with the vented pulse peaks at 17.72 (3.9 to 4.4 s, Tap row 0, any shell). Unscaled, the hit drove the
+# choke 4.6 x past its ceiling (small-signal gain -57 dB for 20 ms: the roar cut out under the wave); scaled, its worst
+# gain is the study's -10.4 dB. A swarm whose low layer stays under the ceiling (rim 0.4) changes by under 0.1 dB.
+fn throat_scale() -> f { 17.72 / 13.34 }
+fn throat_law() -> v4 { [throat_k / throat_scale(), throat_sat * throat_scale(), 0.0, 0.0] }
 
 # ---- Geometry (scenes/orbital_burn/fireflies.js): the glass narrows from the
 # closed top at z = -1.354 to the nozzle at z = -2.199.
@@ -201,14 +207,15 @@ fn mic(eye: v3) -> v2 {
 # ---- The simulation: the film's swarm (scenes/orbital_burn/swarm.loft) forked in swarm_sound.wgsl,
 # which moves the embers exactly as the film does and publishes contact speed and heat release.
 struct Word { value: u }
+struct Sample { value: f }
 struct Dial { value: v4 }
 struct StateRow { draw: v4, stats: v4, drive: v4, port: v4, starboard: v4, spill: v4, supply: v4, clock: v4, pilot: v4, rings: v4 }
 struct FlyRow { pos: v4, velocity: v4, clock: v4, orbit: v4, flow: v4, path: v4, links: v4, mirror: v4, strike: v4, sound: v4 }
 struct SpriteRow { pos: v4, velocity: v4, clock: v4, strike: v4, sound: v4 }
-# The sources' whole state is one row, 240 bytes, laid out field by field as `struct Mine` in opening.wgsl:
-# twelve scalars, six band filters, and six more for the vent hiss.
+# The sources' whole state is one row, 256 bytes, laid out field by field as `struct Source` in opening.wgsl:
+# twelve scalars, six band filters, six more for the vent hiss, and the pulse's three filters (`pulse`).
 struct MineRow { scalars_a: v4, scalars_b: v4, scalars_c: v4, deep: v4, jet_a: v4, jet_b: v4, wall: v4, sub: v4, valve: v4,
-                 vent0: v4, vent1: v4, vent2: v4, vent3: v4, vent4: v4, vent5: v4 }
+                 vent0: v4, vent1: v4, vent2: v4, vent3: v4, vent4: v4, vent5: v4, pulse: v4 }
 
 schedule Main {
   table(Dials, row: Dial, capacity: 261)
@@ -239,6 +246,13 @@ schedule Main {
   }
   # Three stages, each on the sample of its cause: the bulb's air (mode 0), the hull that hears it at the mount (1..5), the glass (6..128).
   ring(modes: 129, places: 17, place: place, mode: mode, shape: shape, hear: hear, second: 5, third: 123)
+  # tap copies what the throat is given (the low layer, place 5) and the sources' pushes, for measurement:
+  # stream it with --table Tap=FILE.f32. It only reads; a bake that does not stream it hears nothing different.
+  table(Tap, row: Sample, capacity: 2500)
+  pass tap reads [FrameUniform] writes [Push, Heard, Tap] {
+    dispatch("opening.wgsl", "tap", 1, bus: "../../../../stdlib/audio/bus_rows.wgsl",
+      noise: "../../../../stdlib/audio/noise.wgsl", levels: levels, throat: throat_law, strike: shell_law, place: place, ship: ship_law)
+  }
   pass vessel_throat reads [FrameUniform, CameraTrack] writes [Heard] {
     dispatch("opening.wgsl", "throat", 1, bus: "../../../../stdlib/audio/bus_rows.wgsl",
       noise: "../../../../stdlib/audio/noise.wgsl", levels: levels, throat: throat_law, strike: shell_law, place: place, ship: ship_law)

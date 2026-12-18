@@ -5,6 +5,7 @@
 //   node bake.js gains                       low_gain of the study's ring-crystal and ring-bright (CPU, once)
 //   node bake.js run NAME SCENE [k=v ...]    one GPU bake of the first 6.5 s; `levels` expands to the five
 //                                            reference levels; `low=bowed|crystal|bright` sets low_gain
+//                                            TAPS=1 also streams Tap and Carried to use2/NAME-tap.f32, -carried.f32
 //   node bake.js metrics NAME                use1/NAME.json from the stem and the event log
 //   node bake.js dump NAME SCENE FRAMES [k=v ...]   swarm-only dump of Vessel, Sprites (identity proof)
 //   node bake.js compare NAME [USE1NAME]     use1/USE1NAME against use2/NAME over 0 to 6 s: residual dB re use1 rms, correlation
@@ -55,7 +56,9 @@ function sets(tokens) {
       out.push(['low_gain', JSON.parse(fs.readFileSync(path.join(USE1, 'gains.json')))[name] * Number(k)])
     } else out.push(t.split('='))
   }
-  return out.flatMap(([k, v]) => ['--set', `${k}=${v}`])
+  // loft takes the FIRST --set of a name (crates/loft-passes/src/pipeline/mod.rs apply_overrides: `.find`), so
+  // `levels throat_k=0` used to bake throat_k from `levels` and drop the 0 silently (friction F43). Later wins here.
+  return [...new Map(out).entries()].flatMap(([k, v]) => ['--set', `${k}=${v}`])
 }
 
 // Every `key: value` argument of a dispatch must have its {{KEY}} hole in the shader it names. The engine does not
@@ -97,7 +100,10 @@ function run(name, scene, tokens, why = '') {
     '--samples-per-frame', String(N), '--trim-leading-samples', String(LEAD * N),
     '--tables', path.join(CHECK, 'tables.json'),
     '--table', `AudioOutBlock=${path.join(USE, name + '.wav32f')}`,
-    '--table', `AudioEvents=${path.join(USE, name + '-events.json')}`]
+    '--table', `AudioEvents=${path.join(USE, name + '-events.json')}`,
+    // TAPS=1: also stream, per frame from the first lead frame (raw f32 is not trimmed), the scene's Tap rows and every
+    // place's carried signal at the ears (listen's Carried: 17 places x 500 samples x L, R). Their sum is the stem.
+    ...(process.env.TAPS ? ['--table', `Tap=${path.join(USE, name + '-tap.f32')}`, '--table', `Carried=${path.join(USE, name + '-carried.f32')}`] : [])]
   console.log(cmd.join(' '))
   const t = Date.now()
   // stderr is read for agent-build's "gpu acquired after XmYs": the queue wait is not the bake.

@@ -26,7 +26,14 @@ const HEAT_J: f32 = 1.0;            // J released by a flash energy of 1
 const BLOOM_FLOOR: f32 = 15.0;      // the roar is silent until this much light burns together (the study's 15 embers)
 const BLOOM_SPAN: f32 = 40.0;       // and reaches the study's full level 40 above that
 const PULSE_K: f32 = 0.005;         // s: push per unit of dQ/dt, set so one ember's pulse peaks where the study's did
-// The sources' state, one row (opening.loft `MineRow`, the table `Mine`, 240 bytes): what the previous state looked like, the smoothed
+// The pulse is vented and its tick corners rounded before it pushes (19 Dec 2026, the roar's tear; friction F44, F45).
+// VENT_HZ: two first-order high-passes. The bulb opens to the throat, so it holds no static overpressure; a mode of
+// `ring` does (a held push leaves a held Im z), and the pulse's sub-10 Hz swell was the largest band of the stem
+// (rim-chamber 3.9 to 4.4 s: 56 rms below 20 Hz against 15 for the roar's 20 to 160 Hz). 10 Hz keeps 38 to 48 Hz within
+// 0.6 dB. SMOOTH_HZ: one low-pass over the tick-linear rate, so its slope has no corner at each 96 Hz tick edge.
+const VENT_HZ: f32 = 10.0;
+const SMOOTH_HZ: f32 = 150.0;
+// The sources' state, one row (opening.loft `MineRow`, the table `Mine`, 256 bytes): what the previous state looked like, the smoothed
 // gas, the wheel, and one band-noise filter per noise source. SndBand's seed starts at 0 and is set on the first tick.
 struct Source {
     heat: f32, light: f32, rate: f32, pressure: f32,       // the previous state's
@@ -34,6 +41,7 @@ struct Source {
     wheel: f32, flux: f32, tremor: f32, started: u32,
     deep: SndBand, jet_a: SndBand, jet_b: SndBand, wall: SndBand, sub: SndBand, valve: SndBand,
     vent: array<SndBand, 6>,                               // one per glass place
+    pulse_smooth: f32, vent_slow: f32, vent_slower: f32, spare: f32,   // the pulse's low-pass and its two vent poles
 }
 
 struct ChamberState {
@@ -56,6 +64,7 @@ struct Sprite { posGlow: vec4f, velocityEscape: vec4f, clock: vec4f, strike: vec
 @group(2) @binding(2) var<storage, read_write> Mine: array<Source>;
 @group(2) @binding(3) var<storage, read_write> Push: array<vec4f>;
 @group(2) @binding(4) var<storage, read_write> Heard: array<f32>;
+@group(2) @binding(5) var<storage, read_write> Tap: array<f32>;
 
 @compute @workgroup_size(1)
 fn sources() {
@@ -147,7 +156,13 @@ fn sources() {
             let pitch = sqrt((700.0 + 2400.0 * st.warm) / 844.0) - 1.0;   // the gas sharpens as it heats
             // Pressure of burning gas is the rate of heat release. The rate is the swarm's mean over each
             // tick, so it is placed half a tick late (5 ms) and interpolated between ticks.
-            let pulse = level.z * PULSE_K * mix(st.rate, rate, u);
+            // Rounded (one pole at SMOOTH_HZ), then vented (x - lowpass(x), twice, at VENT_HZ): see VENT_HZ above.
+            st.pulse_smooth += (1.0 - exp(-6.2831855 * SMOOTH_HZ / RATE)) * (level.z * PULSE_K * mix(st.rate, rate, u) - st.pulse_smooth);
+            let vent = 1.0 - exp(-6.2831855 * VENT_HZ / RATE);
+            st.vent_slow += vent * (st.pulse_smooth - st.vent_slow);
+            let once = st.pulse_smooth - st.vent_slow;
+            st.vent_slower += vent * (once - st.vent_slower);
+            let pulse = once - st.vent_slower;
             st.activity += (flashes - st.activity) / (0.25 * RATE);
             let roar = level.x * swell * snd_band(&st.deep, 22.0, 140.0, RATE);
             let gust = level.y * swell;
@@ -218,3 +233,16 @@ fn throat() {
     }
 }
 
+
+// For measurement (opening.loft `tap`), five rows of the tick: the low layer before the throat (Heard 5), the bulb's
+// push (roar + pulse, Push 0.x), its retuning (Push 0.z), the wall's gust (Push 4.x) and the glass place 9 (Heard 9).
+@compute @workgroup_size(1)
+fn tap() {
+    for (var s = 0u; s < N; s++) {
+        Tap[s] = Heard[5u * N + s];
+        Tap[N + s] = Push[s].x;
+        Tap[2u * N + s] = Push[s].z;
+        Tap[3u * N + s] = Push[4u * N + s].x;
+        Tap[4u * N + s] = Heard[9u * N + s];
+    }
+}
