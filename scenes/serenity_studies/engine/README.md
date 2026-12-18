@@ -49,3 +49,23 @@ cannot disagree: they all read `shape.js` (the shaders through the generated blo
 | `render.cjs` | gen graph per variant, frames, batches, sheets, clips, labelled pictures |
 | `page.cjs`, `imgs.py` | the page and the images |
 | `gen/` | generated per job, ignored |
+
+## Which copper lines feed which tubes (for joining with the inserts' sight-glass shot)
+
+The coupling drum between the hull and the bulb carries 16 copper **return lines**, eight pairs, at r .437 from
+t 1.005 to 1.295 (`orbital_burn/mesh.js`: `beam(at(.437,k,1.005),at(.437,k,1.295),.033,.038,copper)` with
+k = ±.116 for j = 0..7). Name a line `j+` / `j-`: pair j at azimuth j·45° ± 15.2° (atan .116/.437), azimuth measured
+from +x towards +y (port is 180°, the top 90°). Every tube starts at its line's aft end (r .437, t 1.29), bends down
+through the base plate (r .31, t 1.375), runs a sight-glass span (t 1.375 to 1.45: two gold collars, no wall, the
+embers visible) and ends in a glowing quartz mouth.
+
+| tubes | fed by | mouths |
+|---|---|---|
+| `few-thick` | lines `0+ 2+ 4+ 6+` (15°, 105°, 195°, 285°) | r .22, t 1.53; tube i feeds birth sectors 2i and 2i+1 |
+| `many-fine` | all 16 lines, `j+` long (mouth t 1.60), `j-` short (t 1.47) | two per birth sector |
+| `ring` | risers on lines `0+ 2+ 4+ 6+` into a manifold r .24 at t 1.40 | 24 nozzles, nearest one |
+
+So an ember stream shown in a sight glass on a copper line heading aft along the hull should, to join this study,
+end on one of those return lines; line `4+` (195°, low on the port side, nearest the `side` and `tubes-close`
+cameras) is the one these renders show best. The embers run plate-to-mouth in half the feed time (.4 s for
+`few-thick`), about .5 units/s; a stream in the inserts' sight glass at a similar speed will read as the same flow.

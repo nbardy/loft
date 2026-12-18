@@ -1,0 +1,56 @@
+// What the pictures showed, for page.cjs. Written after looking; edit freely.
+module.exports={
+summary:`Four asks: (1) pull the ringed neck in, (2) make the bulb a tad bigger so the neck reads as a chokepoint,
+(3) small tubes that visibly push fireflies into the bulb, (4) a vent shot with a few fireflies escaping. I took the
+<b>ringed neck at the nozzle</b> (the fluted collar between bulb and nozzle, picture 1, marker 7) as the owner's neck,
+and rendered the other reading (the coupling ring at the hull, marker 5) as well. One offset field moves the mesh,
+the swarm's wall, the gas, the glass and its light together, so no ember sits outside the glass in any shape.
+<b>Recommendation: throat-bold with the four copper feed tubes</b>; the vent shot is <i>vent-close</i>.`,
+label:`Today's engine at 6 s (arms held 60% open, gas through the glass at 40%), from three-quarter behind and from
+port. Units are the scene's: the bulb is .77 long and .87 across at its widest. The two blue markers are the two
+candidate "ringed necks". The swarm lives inside the glass between t 1.49 and 1.99 and is born near the hull end.`,
+neck:`<b>A, the ringed neck at the nozzle</b> (fluted collar, r .150 to .112): it is small and ringed, it is the dark ring
+in the close-up <code>proofs/Nozzle</code>, and a "chokepoint" only makes sense where the bulb empties into the nozzle.
+Pulling it in and swelling the bulb's aft half turns today's taper into a bulb on a pinched neck. <b>B, the coupling
+ring at the hull</b> (r .49, the widest ring on the engine): pulling it in means moving all eight hinges, and
+from the film's cameras (behind the ship) the hull end is mostly hidden by the arms, so even the bold version
+reads as little change at 6, 7 and 10.25 s. The film's camera at the opening still works for every shape: before
+4 s it sees the painted bore and the embers, and the lens passes the nozzle lip, which no shape moves.`,
+shapes:`Throat shapes read at film size: at 6 s the bulb visibly rounds and the neck narrows; throat-bold reads as a
+different, rounder engine at 7 and 10.25 s too. throat-modest is the owner's "tad": visible side by side, easy to
+miss alone. onion is between them. The arms close around every shape (side-closed) and open without touching
+the glass (least clearance .006, today's, at every opening). The hull shapes change the coupling ring and hinge
+circle, which the film mostly hides; in the side view hull-bold looks crowded at the root.`,
+tubes:`TUBES_NOTE`,
+vent:`The vent is a short radial chimney on the ringed neck at the port slot axis, glowing inside. At 7.7 s (before the
+nozzle starts drawing embers out at 8.9 s) it opens for half a second and about 6% of the embers then in the neck
+rise out of it and drift off over 1.6 to 3.4 s. <i>vent-close</i> reads: the chimney, a puff of embers crossing the
+arm into the dark. <i>vent-wide</i> is weak: the chimney sits behind the nozzle from that side and the puff is
+small against the blazing bulb; from 8.9 s the nozzle's own stream takes over the frame. No copper line with a
+sight glass is near the neck (the return lines are at the hull end), so the vent shot cannot show one without
+moving the camera to the other end of the engine.`,
+costs:`<ul>
+<li><b>Mesh</b>: no new generator code for the shapes: the film's mesh is warped after it is built (bake.cjs), the
+vertex count is unchanged, so every draw count and light table keeps its size. The tubes and vent add 200 to 1150
+vertices and shift the draw counts (generated per variant). Each variant needs a 10 s CPU bake (62 MB of tables).</li>
+<li><b>Shaders</b>: eight forks (swarm, glass gas, chamber gas, bulb radiance, glass surface, embers, mesh pose,
+bore); every change is behind a generated constant, so today compiles to the film (checked: equal pixels).</li>
+<li><b>Hull shapes</b> move the hinge circle; the arms' light bake follows, but the hull-side fittings at the ring
+(elbows, struts) are moved by the warp, not redesigned: close up they would need a modeller's eye.</li>
+<li><b>Bold neck</b>: the collar, its flutes and the copper nozzle sleeve pull in together (r .150 to .117); the nozzle face, the lip (r .093) and the jet do not move, so the sleeve now flares out .01 over its last 3 cm.</li>
+<li><b>Tubes</b> change where embers spend their first .8 s, so the swarm's ignition pattern before 4.5 s differs a
+little from the baseline's; from 4.5 s the drive is pinned to the original trace (baseline <code>drive=rejoin</code>),
+so heat, arms and launch are the film's.</li>
+<li><b>Vent</b> takes about 6% of the embers in the neck for half a second at 7.7 s; the drive is pinned, so this does not
+change the launch.</li>
+<li><b>Sight glasses</b> are drawn as a gap between two collars (no glass surface: the glass material is reserved for
+the bulb and windscreen draws). They read as an open span with embers passing, not as glass.</li></ul>`,
+recommendation:`Take <b>throat-bold</b> (neck r .150 to .117, bulb swelling up to +.07, +17% volume): it is the only shape that
+reads as "a bigger bulb on a narrower neck" from the film's own cameras. If that is too much, onion. Feed it with
+<b>few-thick</b>: four copper tubes continuing return lines 0+, 2+, 4+, 6+, the only variant whose tubes and ember
+streams read at film size. Add the vent shot as <i>vent-close</i> at 7.4 to 9.9 s of the world clock.`,
+checks:`Today/no tubes/no vent through the engine graph equals baseline/render.cjs to the pixel (decoded RGBA hash) at
+2, 5.6 and 10.25 s. The fork's bake of today equals out/fitted-loft (Vertices, Corners, Transfer, Lamps hashes).
+Every variant's graph passes <code>loft check</code>. <code>git diff --name-status b01fb0fa</code> shows only added files under
+scenes/serenity_studies/.`,
+}
