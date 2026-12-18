@@ -152,3 +152,128 @@ ALU operations. The variants use the pcg3d value noise at 8 corners, about 165 o
 selfsim 7 + 1, pairing 8, throttle 5, billows 7, mix 10, plus a 5-step Newton solve for the emission time. I
 predicted 1.0–1.8× the original. `mix` at 1.2× is inside that range. `selfsim` (0.95×) and the single-octave
 variants (0.6–0.8×) are cheaper than predicted, because the old lattice ladder costs more than I counted.
+
+# Round 2: theory and predictions (written before the first round 2 render)
+
+The owner, after round 1: "Boost jet mix is pretty good, but i do love the domain warp a lot and throttle maybe focus
+on those too more" and "billows doesn't feel like billows it would be fun if the trail sits around more and disperses
+in billows over time".
+
+## A. The mix, leaning toward warp and knots
+
+All four share one handler body, `jetMixer`, with knobs (warp, knots, ribbon). Diagnosis of round 1's weak spots:
+
+- **Marble in `warp`.** The warp displaced a texture made of three smooth fixed-frequency octaves plus a strand term at
+  24 cycles per radius. By the camera the gas is resolved and old, so the warp is at full strength, and what shows is
+  smooth layers folded into long veins. Fix: the warp acts on the scale-space bands (which have fractal detail, not
+  smooth layers), and the fine strands take only 30% of the warp, at 14 rather than 24 cycles per radius, and thin out
+  by 60% with age.
+- **Even comb in `mix` at 14 s.** The edge was pushed mostly by the band at the eddy scale, one tooth per eddy; in
+  perspective that is a row of equal tips. Fix: the edge leans on the broad band (weights .09 eddy, .13 broad instead
+  of .152, .06), and the burst field's contrast rises from 0.45–1.35 to 0.3–1.55, so tips come in clusters.
+
+Predictions (the round 1 measure, pooled over 13.1–14.0 s; round 1 mix: acf .16, band .46, burst .25, sym +.19):
+
+| variant | acf | band | burst | sym | what it shows |
+|---|---|---|---|---|---|
+| warpmix | ≤ .16 | ≤ .42 | ≥ .30 | ≈ 0 | big folds and swirls of the silhouette that grow toward the camera; turbulent, not liquid, by the camera |
+| knots | .2–.3 | ≈ .40 | ≥ .40 | ≥ +.5 | bright bulging knots with dim misfire gaps, still separate bulges by the camera |
+| knotwarp | .15–.25 | ≤ .40 | ≥ .40 | +.3 | knots bent into swirls |
+| ribbon | ≤ .2 | ≤ .42 | ≥ .30 | ≈ 0 | a white-hot filament that snakes inside the orange flame, offset up to about a third of the radius |
+
+## B. A trail that lingers and breaks into billows
+
+**Why the round 1 trail cannot stay.** Three things tie it to the ship: `intensity` fades the whole jet between 13.72
+and 14.57 s, the beam is drawn as a screen-space tube from the nozzle to the ignition point, and the whole jet pass is
+cut at 14.81 s twice (in `jump()` and in `fitted-display.wgsl`). The last is outside `jumpGas`, so B needs the cut to
+move. In this fork the cut is a constant `jetUntil` written per variant into `gen/gas.wgsl` (14.81 for every launch
+variant, 18.5 for linger), used in `jump()` and in a forked `display.wgsl`. That is a one-word change in each, outside
+the functions I own; it must be carried along if a linger variant wins.
+
+**The formula (mine).** Exhaust is a volume fixed in the world (ship-frame z plus travel), ray-marched in 40 log-spaced
+steps. At each sample:
+
+- *Age.* Gas laid at te sits at u = travel(te) − D(t − te) ahead of the ignition point, where the drift
+  D(a) = 3.45 τ (1 − e^{−a/τ}) starts at the film's 3.45 hull/s and dies over τ = 0.5 s, so the gas stops where it
+  was laid (at most 1.7 hull back). g(te) is increasing and convex, so six Newton steps from an upper bound find te.
+- *Mass.* The line density is high where the ship was slow: λ = (6 / (6 + travel′(te)))^0.6. This makes a launch cloud
+  by the ignition point and a thread up the trail (λ ≈ .9 at 13.0 s, .6 at 13.26 s, .2 at 13.7 s, .1 at 14 s).
+- *Expansion and turbulence scale.* R(a) = 0.45 + G (1 − e^{−a/τg}); eddy size ℓ = 0.6 R. Fixed octaves of 2.4 to
+  0.15 hull are weighted by ℓ, so the eddies grow by moving to coarser octaves and nothing zooms. A curl warp of
+  amplitude about ℓ grows with age. Lateral noise coordinates scale by √(0.45/R), so the billows inflate with the cloud.
+- *Breaking up.* Density is a level set: smoothstep(θ, θ + .28, e^{−r²/R²} + γ F). The threshold θ rises from .18 to
+  .48 with age, so the tube first reads as continuous smoke and later as separate billows.
+- *Cooling and light.* Ember glow e^{−(a − .4)/τh} goes from the flame's orange to dark red, then to smoke lit by the sun
+  on the level set's normal, with a faint blue fill. The fade is e^{−(a − .5)/τf}, with mass ∝ (.45/R)^1.2.
+- *Hand-off.* The beam (the mix) fades out between ages 0.45 and 1.0 s, and the volume fades in between 0.3 and 0.9 s.
+
+Limits of the composite: the jet pass can only brighten (out = 1 − (1 − plate) e^{−gas}), so smoke cannot dim the stars
+behind it. Thick smoke over the sky will glow faintly but leave the stars showing.
+
+| variant | G, τg | τf | eddy | prediction |
+|---|---|---|---|---|
+| linger-short | 1.0, 1.4 s | 1.2 s | 1× | the trail stays as glowing ember, then gray smoke; by 16.5 s under 5% of the frame is visibly covered |
+| linger-long | 1.5, 2.4 s | 4 s | 1× | hangs to the end; at 17.4 s 15–30% of the frame is visibly covered, mostly the lower left |
+| linger-big | 2.4, 3.5 s | 5 s | 1.6× | a launch cloud over a third or more of the lower-left frame, slow large billows; 30–50% covered at 16.4 s |
+
+Visual predictions: no swimming or popping, because every coordinate is a world position, an emission time or an age.
+The far thread runs toward the vanishing point (about x = 880, y = 90 px) and fades within about 1 s, because its line
+density is low. The near launch cloud dominates. Cost: about 40 steps × 6 noise evaluations, roughly 20–40× the original
+jet's share at 16 s over most of the frame, and the launch variants about 1.2–1.4× the original.
+
+## Round 2: what changed after the first pictures (written before scoring)
+
+- **A bug, not theory.** My first volume put the camera thousands of hull away after 13.5 s. `Lens[4].w` is the
+  distance to the ship, not the rig's coasting range (8.09). Fixed in `jetEyeZ`.
+- **The first visible trail was a gray blanket over most of the frame.** I underestimated how close this camera is: it
+  sits 2.9 hull off the axis and 5.5 hull behind the launch point, so a trail of radius 1.4 hull at a depth of 4 to 6
+  hull is 250 px or more in radius. I cut the growth to G = 0.6 / 0.9 / 1.8 hull (short, long, big). I also bounded the
+  noise by the envelope (a straight hard edge showed at the march's bound), raised the noise and threshold so the cloud
+  breaks into lumps, and raised the smoke's albedo 2.3× because lit smoke at 0.05 display vanished into the sky.
+- **Log-step slices showed as rings** around the vanishing point. A fixed per-pixel step offset turns them into grain.
+- **Radial streaks near the camera.** The axial noise coordinate was the emission position, which is crushed about
+  8× in the launch pile (all of it laid within 0.2 hull). It is now where the gas was one second of drift ago.
+- **A:** the marble in `warp` comes from the `strand` term (streaks along the axis, about 7:1) following the folds, more
+  than from the warp itself. Under the strong warp, strands now fade with age. `ribbon` was invisible under the white
+  flame body, so the body is dimmed 45% there and the core gets its own white-hot line.
+
+## Round 2 score (final pictures)
+
+Regularity, pooled 13.1/13.35/13.6/14.0 s (`original` and `mix` reproduce round 1's numbers exactly):
+
+| variant | acf (pred) | band (pred) | burst (pred) | sym (pred) |
+|---|---|---|---|---|
+| warpmix | .17 (≤.16) ✗ | .30 (≤.42) ✓ | .17 (≥.30) ✗ | +.07 (≈0) ✓ |
+| knots | .20 (.2–.3) ✓ | .48 (≈.40) ✗ | .51 (≥.40) ✓ | +.68 (≥+.5) ✓ |
+| knotwarp | .17 (.15–.25) ✓ | .37 (≤.40) ✓ | .49 (≥.40) ✓ | +.71 (+.3) ✗ |
+| ribbon | .20 (≤.2) ✓ | .34 (≤.42) ✓ | .38 (≥.30) ✓ | +.56 (≈0) ✗ |
+| linger-short | .14 | .30 | .27 | +.32 |
+| linger-long | .16 | .39 | .26 | +.20 |
+| linger-big | .16 | .45 | .26 | .00 |
+
+11 of 16 A predictions hold. Misses: `warpmix` is the least narrow-band of all (band .30, against .46 for `mix`), but
+its burst fell to .17. The strong warp makes every stretch of the edge equally folded, so its roughness is even, though
+not periodic. Knots bulge both edges at once, so `knotwarp` and `ribbon` are as symmetric as `knots`. I had expected the
+warp to break that.
+
+Coverage of the sky (`cover.json`: share of the frame where the trail adds at least 3/255, and at least 12/255):
+
+| t (s) | short (pred) | long (pred) | big (pred) |
+|---|---|---|---|
+| 15.0 | 32 / 18% | 39 / 30% | 48 / 43% |
+| 16.2 | 18 / 0% (<5% by 16.5 ✓) | 38 / 20% | 53 / 35% (30–50% ✓) |
+| 17.1 | 1 / 0% | 36 / 8% (15–30% at 17.4 ✗, 26/0% at 17.5) | 56 / 30% |
+
+The strongly covered region runs from the lower left (x ≈ 20–800 px, y ≈ 90–510 px) up to the vanishing point at
+about (880, 90), where the jet was. Nothing lies right of x = 880. The film's fade to black (16.8–18 s) removes all of it
+by 17.9 s. My prediction for `linger-long` at 17.4 s was too high: by then the film's fade has taken most of it.
+
+Motion: the mean frame-to-frame change after 14.6 s is 0.2–0.5 gray levels per frame, and the largest single step is
+1.5 levels, during the film's fade. Nothing pops. The grain from the jittered steps is fixed to the pixel and does not
+crawl visibly at 24 fps in the clips.
+
+Cost (shared GPU, rough; jet share over the original's jet share at 13.6 s): `warpmix` .79, `knots` .78,
+`knotwarp` .82, `ribbon` 1.01, `mix` .88 (1.22 in round 1: these runs vary ±30%). The linger variants cost 13–16× at
+13.6 s and 32–41× at 16 s, when the volume fills half the frame: 21–27 ms per display pass at 1200x520. I predicted
+20–40×, and that holds. At 2400x1040 that is about 0.1 s a frame, which is fine offline but needs a cheaper march
+(fewer steps, or half resolution) for live playback.

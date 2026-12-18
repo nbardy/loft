@@ -1,7 +1,7 @@
 // Render the jet study: stills, clips, plume shots, measurements and the page.
 // Run from anywhere; it works from the worktree root. See README.md.
-//   ~/.local/bin/agent-build --gpu-share --mem 3 node scenes/serenity_studies/jet/study.cjs [step...] [--only a,b]
-// Steps: stills clips plume measure page (default: all of them, in that order).
+//   ~/.local/bin/agent-build --gpu-share --mem 1 node scenes/serenity_studies/jet/study.cjs [step...] [--only a,b]
+// Steps: stills clips measure cover page (default, in that order); plume and cost on request.
 const fs=require('node:fs'), path=require('node:path'), os=require('node:os')
 const {execFileSync}=require('node:child_process')
 const {createHash}=require('node:crypto')
@@ -11,12 +11,21 @@ const table=require('./variants.js')
 const {prepare,dir}=require('../../orbital_burn/fitted-assets.cjs')
 const rig=require('../../orbital_burn/fitted-lens.js')()
 
-const OUT=process.env.JET_STUDY_OUT||path.join(os.homedir(),'git/loft/out/serenity-studies/jet')
+// Round 1 wrote to serenity-studies/jet (set JET_STUDY_OUT to rebuild it).
+const OUT=process.env.JET_STUDY_OUT||path.join(os.homedir(),'git/loft/out/serenity-studies/jet-round2')
+const ROUND1=path.join(os.homedir(),'git/loft/out/serenity-studies/jet')
 const CACHE=path.join(OUT,'cache')
 const SIZE='1200x520', [W,H]=SIZE.split('x').map(Number)
-const STILLS=[13.35,13.6,14.0]
 const MEASURE=[13.1,13.35,13.6,14.0]
-const CLIP=Array.from({length:51},(_,k)=>+(12.9+k*2.1/50).toFixed(4))   // 12.9 .. 15.0
+const range=(a,b,n)=>Array.from({length:n},(_,k)=>+(a+k*(b-a)/(n-1)).toFixed(4))
+// A variant's span: when the jet pass is cut (jetUntil), what its clip covers,
+// its stills, and the time its display pass is timed at.
+const SPANS={
+  launch:{until:14.81, clip:range(12.9,15.0,51), stills:[13.35,13.6,14.0], costT:13.6},
+  linger:{until:18.5, clip:range(12.9,18.0,123), stills:[14.4,15.4,16.4,17.4], costT:16.0},
+}
+// Coverage of the sky by a lingering trail: every tenth frame of the linger clip.
+const COVER=SPANS.linger.clip.filter((_,k)=>k%10===0&&SPANS.linger.clip[k]>=14.2)
 const PLUME_STILL=10.25
 const PLUME_CLIP=Array.from({length:49},(_,k)=>+(9.5+k*2/48).toFixed(4)) // 9.5 .. 11.5
 const sha=x=>createHash('sha256').update(x).digest('hex')
@@ -27,13 +36,15 @@ for(const [name,v] of Object.entries(table.instruments))byName.set(name,{name,..
 function variant(name){
   const v=byName.get(name)
   if(!v)throw Error(`Unknown variant "${name}". Known: ${[...byName.keys()].join(', ')}`)
+  if(!Object.hasOwn(SPANS,v.span))throw Error(`Variant "${name}" has span "${v.span}". Spans: ${Object.keys(SPANS).join(', ')}`)
   return v
 }
 const argv=process.argv.slice(2)
 const onlyAt=argv.indexOf('--only')
 const only=onlyAt<0?null:argv.splice(onlyAt,2)[1].split(',').map(n=>variant(n).name)
-const steps=argv.length?argv:['stills','clips','plume','measure','page']
-const shown=table.variants.filter(v=>!only||only.includes(v.name))
+const steps=argv.length?argv:['stills','clips','measure','cover','page']
+const shown=table.variants.filter(v=>!only||only.includes(v.name)).map(v=>variant(v.name))
+const spanRows=span=>shown.filter(v=>v.span===span)
 
 // ---- cache key: shared shader text plus just the two handlers a variant uses --
 const read=f=>fs.readFileSync(path.join(here,f),'utf8')
@@ -47,7 +58,7 @@ function split(file){
 // Read at every key so an edit made during a run never files a frame under a stale key.
 function sources(){
   const jets=split('jets.wgsl'), plumes=split('plumes.wgsl')
-  const shared=sha(['study.loft','scene.loft','swarm.loft','jump.wgsl','limb.wgsl'].map(read).join('\0')
+  const shared=sha(['study.loft','scene.loft','swarm.loft','jump.wgsl','limb.wgsl','display.wgsl'].map(read).join('\0')
     +jets.rest+plumes.rest+fs.statSync('target/lab/loft').mtimeMs)
   return {jets,plumes,shared}
 }
@@ -63,11 +74,11 @@ function closure(fns,name,seen=new Set()){
 }
 const gasSig='(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32) -> vec3f'
 const choose=v=>({
-  gas:`fn jumpGas${gasSig} { return ${v.gas}(p,nozzle,age,focal,gate,intensity); }\n`,
+  gas:`const jetUntil = ${SPANS[v.span].until.toFixed(2)};\nfn jumpGas${gasSig} { return ${v.gas}(p,nozzle,age,focal,gate,intensity); }\n`,
   plume:`fn plume(ray: vec3f,x: f32) -> vec3f { return ${v.plume}(ray,x); }\n`})
 function keyOf(v,t){
   const {jets,plumes,shared}=sources()
-  return sha([shared,closure(jets.fns,v.gas),closure(plumes.fns,v.plume),t,SIZE].join('\0')).slice(0,20)
+  return sha([shared,choose(v).gas,closure(jets.fns,v.gas),closure(plumes.fns,v.plume),t,SIZE].join('\0')).slice(0,20)
 }
 
 // ---- one frame, exactly as fitted-native.cjs does it --------------------------
@@ -100,19 +111,41 @@ function frame(name,t){
 }
 // Display-pass cost: the wall time of N extra display passes over one frame,
 // alternating variants so drift on the shared GPU hits all of them alike.
+// Launch variants are timed at 13.6 s; linger variants at 13.6 s and at 16 s,
+// where the frame without a trail (original) is the baseline.
 function cost(){
-  const N=400, t=13.6, out=media('cost.png'), names=['original',...shown.map(v=>v.name).filter(n=>n!=='original'),'bare']
-  const rows=Object.fromEntries(names.map(n=>[n,[]]))
-  for(let round=0;round<3;round++)for(const n of names){
+  const N=400, out=media('cost.png')
+  const jobs=[['original',13.6],['bare',13.6]]
+  for(const v of shown){
+    if(v.name==='original')continue
+    jobs.push([v.name,13.6])
+    if(v.span==='linger')jobs.push([v.name,SPANS.linger.costT])
+  }
+  if(spanRows('linger').length)jobs.push(['original',SPANS.linger.costT])
+  const rows=Object.fromEntries(jobs.map(j=>[j.join('@'),[]]))
+  for(let round=0;round<3;round++)for(const [n,t] of jobs){
     const v=variant(n)
     const base=render(v,t,out), loaded=render(v,t,out,['--repeat','display..display='+N])
-    rows[n].push((loaded-base)/N*1000)
+    rows[n+'@'+t].push((loaded-base)/N*1000)
   }
   const med=a=>[...a].sort((x,y)=>x-y)[1]
-  const result=Object.fromEntries(names.map(n=>[n,med(rows[n])]))
-  fs.writeFileSync(media('cost.json'),JSON.stringify({time:t,size:SIZE,repeats:N,msPerDisplayPass:result,raw:rows,
-    note:'Shared GPU (agent-build --gpu-share); median of 3 alternating rounds.'},null,1))
-  for(const n of names)console.log(`${n.padEnd(10)} ${result[n].toFixed(3)} ms per display pass (vs bare ${(result[n]-result.bare).toFixed(3)})`)
+  const ms=Object.fromEntries(Object.entries(rows).map(([k,a])=>[k,med(a)]))
+  const jet0=ms['original@13.6']-ms['bare@13.6']
+  const result=Object.fromEntries(jobs.map(([n,t])=>{
+    const k=n+'@'+t, base=t===13.6?ms['bare@13.6']:ms['original@'+t]
+    return [k,{ms:ms[k],jet:ms[k]-base,vsOriginal:(ms[k]-base)/jet0}]}))
+  fs.writeFileSync(media('cost.json'),JSON.stringify({size:SIZE,repeats:N,result,raw:rows,
+    note:'Shared GPU (agent-build --gpu-share); median of 3 alternating rounds. vsOriginal: jet share over the original jet share at 13.6 s.'},null,1))
+  for(const [k,r] of Object.entries(result))console.log(`${k.padEnd(18)} ${r.ms.toFixed(3)} ms  jet ${r.jet.toFixed(3)}  x${r.vsOriginal.toFixed(2)}`)
+}
+// How much of the frame a lingering trail covers, against the frame without it.
+function cover(){
+  const rows=spanRows('linger'); if(!rows.length)return
+  const jobs=[]
+  for(const t of COVER){const bare=frame('bare',t); for(const v of rows)jobs.push({name:v.name,t,image:frame(v.name,t),bare})}
+  const spec=media('cover-input.json'); fs.writeFileSync(spec,JSON.stringify(jobs))
+  process.stdout.write(execFileSync('uv',['run','--quiet','--with','numpy','--with','pillow','python','-I',
+    path.join(here,'cover.py'),spec,media('cover.json')],{encoding:'utf8'}))
 }
 
 // ---- media --------------------------------------------------------------------
@@ -184,35 +217,45 @@ function measure(){
 // ---- page ---------------------------------------------------------------------
 function page(){
   const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))
-  const m=fs.existsSync(media('measure.json'))?JSON.parse(fs.readFileSync(media('measure.json'))):null
+  const json=f=>fs.existsSync(media(f))?JSON.parse(fs.readFileSync(media(f))):null
+  const m=json('measure.json'), cov=json('cover.json')
   const notes=fs.existsSync(path.join(here,'NOTES.html'))?read('NOTES.html'):''
-  const card=(v,src,extra='')=>`<figure><video src="${src}" autoplay loop muted playsinline controls></video>
-<figcaption><b>${esc(v.name)}</b> ${esc(v.line)}${extra}</figcaption></figure>`
+  const card=(name,line,src,extra='')=>`<figure><video src="${src}" autoplay loop muted playsinline controls></video>
+<figcaption><b>${esc(name)}</b> ${esc(line)}${extra}</figcaption></figure>`
   const score=v=>{
-    if(!m)return ''
-    const r=m.summary[v.name]; if(!r)return ''
-    return `<br><span class=m>acf ${r.acf.toFixed(2)} · band ${r.band.toFixed(2)} · growth ${r.growth.toFixed(2)} · burst ${r.burst.toFixed(2)} · sym ${r.sym.toFixed(2)}</span>`
+    const r=m?.summary[v.name]; if(!r)return ''
+    return `<br><span class=m>acf ${r.acf.toFixed(2)} · band ${r.band.toFixed(2)} · burst ${r.burst.toFixed(2)} · sym ${r.sym.toFixed(2)}</span>`
   }
-  const rows=shown.map(v=>card(v,`clips/${v.name}.mp4`,score(v))).join('\n')
+  // Round 1 clips the owner reacted to, copied in as references.
+  fs.mkdirSync(media('clips'),{recursive:true})
+  const refs=['warp','throttle','billows'].filter(n=>fs.existsSync(path.join(ROUND1,'clips',n+'.mp4')))
+  for(const n of refs)fs.copyFileSync(path.join(ROUND1,'clips',n+'.mp4'),media('clips',`r1-${n}.mp4`))
+  const clips=span=>spanRows(span).map(v=>card(v.name,v.line,`clips/${v.name}.mp4`,score(v))).join('\n')
   const stills=shown.map(v=>`<h3>${esc(v.name)}</h3><p>${esc(v.line)}</p><div class=row>${
-    STILLS.map(t=>`<a href="stills/${v.name}-${t.toFixed(2)}.webp"><img src="stills/${v.name}-${t.toFixed(2)}.webp" alt="${esc(v.name)} at ${t} s"></a>`).join('')}</div>`).join('\n')
-  const plume=table.plumeShots.map(n=>{const v=variant(n)
-    return `<figure><video src="clips/plume-${n}.mp4" autoplay loop muted playsinline controls></video>
-<figcaption><b>${esc(n)}</b> side plumes, 9.5–11.5 s. ${esc(v.line)}</figcaption>
-<a href="stills/plume-${n}-10.25.webp"><img src="stills/plume-${n}-10.25.webp" alt="${esc(n)} plumes at 10.25 s"></a></figure>`}).join('\n')
-  const html=`<!doctype html><meta charset=utf-8><title>Serenity study: jet</title>
+    SPANS[v.span].stills.map(t=>`<a href="stills/${v.name}-${t.toFixed(2)}.webp"><img src="stills/${v.name}-${t.toFixed(2)}.webp" alt="${esc(v.name)} at ${t} s"></a>`).join('')}</div>`).join('\n')
+  const covTable=cov?`<table><tr><th>time (s)</th>${Object.keys(cov.byName).map(n=>`<th>${esc(n)}</th>`).join('')}</tr>${
+    cov.times.map((t,i)=>`<tr><td>${t.toFixed(2)}</td>${Object.values(cov.byName).map(r=>`<td>${(100*r[i].visible).toFixed(0)}% · ${(100*r[i].strong).toFixed(0)}%</td>`).join('')}</tr>`).join('')}</table>
+<p class=m>${esc(cov.method)}</p>`:''
+  const html=`<!doctype html><meta charset=utf-8><title>Serenity study: jet, round 2</title>
 <style>body{background:#0b0b0c;color:#ddd;font:15px/1.45 system-ui;margin:24px;max-width:1900px}
 figure{display:inline-block;margin:0 14px 18px 0;width:600px;vertical-align:top}video,img{width:100%;display:block}
 .row{display:flex;gap:6px}.row a{flex:1}.m{color:#9ab;font-size:13px}h2{margin-top:36px}table{border-collapse:collapse}
 td,th{padding:3px 10px;border-bottom:1px solid #333;text-align:right}td:first-child,th:first-child{text-align:left}</style>
-<h1>Main jet at launch, 12.9–15.0 s</h1>
+<h1>Main jet, round 2</h1>
 ${notes}
-<h2>Clips, 12.9–15.0 s</h2>
-${rows}
-<h2>Contact sheet, 13.35 / 13.6 / 14.0 s</h2>
-<a href="sheet.webp"><img src="sheet.webp" alt="contact sheet"></a>
-<h2>Side plumes, 10.25 s</h2>
-${plume}
+<h2>A. The mix, leaning toward warp and knots: clips 12.9–15.0 s</h2>
+${clips('launch')}
+<p>Round 1 references:</p>
+${refs.map(n=>card('round 1 '+n,'',`clips/r1-${n}.mp4`)).join('\n')}
+<h2>A. Contact sheet, 13.35 / 13.6 / 14.0 s</h2>
+<a href="sheet-launch.webp"><img src="sheet-launch.webp" alt="launch contact sheet"></a>
+<h2>B. A trail that lingers and billows: clips 12.9–18.0 s</h2>
+<p>The ship leaves the frame at about 14.5 s; from 14 s the camera looks at the star field. The film fades to black
+from 16.8 to 18 s.</p>
+${clips('linger')}
+<h2>B. Contact sheet, 14.4 / 15.4 / 16.4 / 17.4 s (the original row is the bare sky)</h2>
+<a href="sheet-linger.webp"><img src="sheet-linger.webp" alt="linger contact sheet"></a>
+${cov?`<h2>B. How much of the sky the trail covers</h2>${covTable}`:''}
 ${m?`<h2>Regularity</h2><p>${esc(m.method)}</p>${m.table}`:''}
 <h2>Stills</h2>
 ${stills}
@@ -225,12 +268,17 @@ ${stills}
 const handlers={
   stills(){
     fs.mkdirSync(media('stills'),{recursive:true})
-    for(const v of shown)for(const t of STILLS)webp(frame(v.name,t),media('stills',`${v.name}-${t.toFixed(2)}.webp`))
-    sheet(shown,STILLS,media('sheet.webp'))
+    for(const v of shown)for(const t of SPANS[v.span].stills)webp(frame(v.name,t),media('stills',`${v.name}-${t.toFixed(2)}.webp`))
+    // The original heads both sheets: at linger times it shows the bare sky.
+    const orig=variant('original')
+    for(const span of Object.keys(SPANS)){
+      const rows=spanRows(span).filter(v=>v.name!=='original')
+      if(rows.length)sheet([orig,...rows],SPANS[span].stills,media(`sheet-${span}.webp`))
+    }
   },
   clips(){
     fs.mkdirSync(media('clips'),{recursive:true})
-    for(const v of shown)clip(v.name,CLIP,media('clips',v.name+'.mp4'))
+    for(const v of shown)clip(v.name,SPANS[v.span].clip,media('clips',v.name+'.mp4'))
   },
   plume(){
     fs.mkdirSync(media('clips'),{recursive:true}); fs.mkdirSync(media('stills'),{recursive:true})
@@ -240,6 +288,7 @@ const handlers={
     }
   },
   measure,
+  cover,
   page,
   // Not part of the default run: display-pass timing on the shared GPU.
   cost,

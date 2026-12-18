@@ -1,24 +1,42 @@
 // The jet study's variants. Each row names a gas handler in jets.wgsl (the main
 // launch exhaust, 12.96-15 s) and a plume handler in plumes.wgsl (the two side
-// jets, 8.2-12.65 s), and says in one line what it changes.
+// jets, 8.2-12.65 s), and says in one line what it changes. span is 'launch'
+// (the film's jet pass, cut at 14.81 s; clips 12.9-15 s) or 'linger' (the pass
+// runs to the end of the film; clips 12.9-18 s). See SPANS in study.cjs.
 const variants=[
-  {name:'original', gas:'gasOriginal', plume:'plumeOriginal',
+  {name:'original', gas:'gasOriginal', plume:'plumeOriginal', span:'launch',
    line:'The film as shipped (commit b01fb0fa).'},
-  {name:'warp', gas:'gasWarp', plume:'plumeOriginal',
+  {name:'warp', gas:'gasWarp', plume:'plumeOriginal', span:'launch',
    line:'The owner\'s idea alone: two levels of curl-noise domain warp that grow with the gas\'s age; width and colour unchanged.'},
-  {name:'selfsim', gas:'gasSelfsim', plume:'plumeOriginal',
+  {name:'selfsim', gas:'gasSelfsim', plume:'plumeOriginal', span:'launch',
    line:'Eddy size follows the local radius, and the radius grows with the gas\'s age: fine near the ship, big and cooler by the camera.'},
-  {name:'pairing', gas:'gasPairing', plume:'plumeOriginal',
+  {name:'pairing', gas:'gasPairing', plume:'plumeOriginal', span:'launch',
    line:'Discrete shear rollers that pair up (spacing doubles) as they age, with calm and violent stretches.'},
-  {name:'throttle', gas:'gasThrottle', plume:'plumeOriginal',
+  {name:'throttle', gas:'gasThrottle', plume:'plumeOriginal', span:'launch',
    line:'Uneven engine pulses at emission: bright swelling knots, thin gaps and misfires, carried with the gas.'},
-  {name:'billows', gas:'gasBillows', plume:'plumeOriginal',
+  {name:'billows', gas:'gasBillows', plume:'plumeOriginal', span:'launch',
    line:'The jet breaks up after half a second into separate puffs that cool to ember red and dark soot.'},
-  {name:'mix', gas:'gasMix', plume:'plumeScaled',
+  {name:'mix', gas:'gasMix', plume:'plumeScaled', span:'launch',
    line:'Self-similar eddies, one level of age-growing warp, gentle throttle knots, cooling with age and soot in the oldest gas.'},
+  // Round 2, A: the mix leaning toward the warp and the throttle knots.
+  {name:'warpmix', gas:'gasWarpmix', plume:'plumeOriginal', span:'launch',
+   line:'mix with a much stronger two-level curl warp; fine strands take only a third of it (no marble), and flame tips come in ragged clusters (no even comb).'},
+  {name:'knots', gas:'gasKnots', plume:'plumeOriginal', span:'launch',
+   line:'mix with full throttle knots and misfire gaps that keep swelling as they age, so they stay distinct all the way to the camera.'},
+  {name:'knotwarp', gas:'gasKnotwarp', plume:'plumeOriginal', span:'launch',
+   line:'Both: the strong warp and the carried knots together.'},
+  {name:'ribbon', gas:'gasRibbon', plume:'plumeOriginal', span:'launch',
+   line:'Bold: the white-hot core is its own ribbon, whipped sideways by the warp inside a softer flame, with knots riding on it.'},
+  // Round 2, B: the trail stays where it was laid and breaks into billows.
+  {name:'linger-short', gas:'gasLingerShort', plume:'plumeOriginal', span:'linger',
+   line:'World-fixed exhaust that cools from ember to lit smoke, widens to about 1 hull and fades within about 1.5 s after the ship has gone.'},
+  {name:'linger-long', gas:'gasLingerLong', plume:'plumeOriginal', span:'linger',
+   line:'The same trail hangs to the end of the film, widening to about 1.4 hull and breaking into separate billows.'},
+  {name:'linger-big', gas:'gasLingerBig', plume:'plumeOriginal', span:'linger',
+   line:'Large, slow billows: a big launch cloud that swells to about 2.2 hull with eddies 1.7 times larger, still there at the end.'},
 ]
 // Not shown on the page: the measurement's gas-free baseline.
-const instruments={bare:{gas:'gasNone',plume:'plumeNone',line:'No main jet and no side plumes.'}}
+const instruments={bare:{gas:'gasNone',plume:'plumeNone',span:'launch',line:'No main jet and no side plumes.'}}
 // Variants whose side plumes are filmed at 10.25 s and 9.5-11.5 s.
 const plumeShots=['original','mix']
 module.exports={variants,instruments,plumeShots}

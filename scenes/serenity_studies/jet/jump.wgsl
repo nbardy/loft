@@ -140,7 +140,9 @@ fn jumpForward(color:vec3f,p:vec2f,nozzle:vec3f,focal:f32,gate:f32) -> vec3f {
 
 // Apply to display RGB after the lens and film curve, like the canvas.
 fn jump(uv:vec2f,color:vec3f) -> vec3f {
-    if(instant<=5.55 || instant>=14.81) { return color; }
+    // Study fork: the film's 14.81 s cut is jetUntil, written per variant into
+    // gen/gas.wgsl (14.81 for every launch variant), so a trail can linger.
+    if(instant<=5.55 || instant>=jetUntil) { return color; }
     let dims = vec2f(textureDimensions(SceneDepth));
     let gate = dims.y/520.;
     let focal = 260./extent.y;

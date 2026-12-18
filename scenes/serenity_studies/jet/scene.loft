@@ -60,7 +60,7 @@ pub schedule contact_depth_pass(scene_depth) {
 pub schedule print_scene(plate_a,plate_b) {
   forward_film(plate_a, plate_b, SceneDepth, Lens, Developed)
   pass display reads [Lens,Vessel,Developed,SceneDepth] writes [Swapchain] {
-    draw("../../orbital_burn/fitted-display.wgsl","screen","present",vertices: 3,cull: none,
+    draw("display.wgsl","screen","present",vertices: 3,cull: none,
       view: "../../orbital_burn/fitted-view.wgsl",jump: "jump.wgsl",
       jets: "jets.wgsl", gas_choice: "gen/gas.wgsl")
   }
