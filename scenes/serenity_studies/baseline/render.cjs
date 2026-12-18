@@ -190,6 +190,12 @@ function runBatch(file) {
 // Run every pending render, at most BATCH frames per GPU slot. Call once all frames are requested.
 function flush(label='batch') {
   mkdir(path.join(CACHE,'batches'))
+  // Validate the graph and every shader before waiting in the GPU queue (the queue can be long, `loft check` takes a second).
+  const first=pending.find(j=>j.kind==='baseline')
+  if(first) {
+    mkdir(path.join(here,'gen')); fs.writeFileSync(path.join(here,'gen/gas.wgsl'),first.gas); fs.writeFileSync(path.join(here,'gen/plume.wgsl'),first.plume)
+    execFileSync(LOFT,['check','scenes/serenity_studies/baseline/fitted.loft'],{stdio:['ignore','ignore','inherit']})
+  }
   while(pending.length) {
     const jobs=pending.splice(0,BATCH)
     const file=path.join(CACHE,'batches',label+'-'+sha(JSON.stringify(jobs))+'.json')

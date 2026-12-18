@@ -1,4 +1,4 @@
-// Baseline sky pass = camera/sky.wgsl (the sky appears at gates().x) + planet/planet-sky.wgsl ({{STUDY}} module,
+// Baseline sky pass = camera/sky.wgsl (the sky appears at gates().x) + planet/planet-sky.wgsl (the study module,
 // planetVariant). Selectors are Lens rows, not tables: row 12 = stars variant (read in limb.wgsl), row 13 = planet.
 {{VIEW}}
 @group(3) @binding(0) var KeyDepth:texture_depth_2d;
