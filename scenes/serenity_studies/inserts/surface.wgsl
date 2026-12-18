@@ -225,8 +225,8 @@ fn signLamp(a:Alloy,v:vec3f,P:vec3f,ao:f32)->vec3f {
 fn signRelight(plate:vec3f,a:Alloy,v:vec3f,P:vec3f,ao:f32)->vec3f {
     let lamp=signLamp(a,v,P,ao);
     let axis=normalize(vec3f(-.25*sign(P.x),-1.,.19));
-    let from=normalize(P-vec3f(sign(P.x)*.358,.2065,1.049));
-    let cone=pow(sat(dot(from,axis)),Lens[11].z);
+    let ray=normalize(P-vec3f(sign(P.x)*.358,.2065,1.049));
+    let cone=select(pow(max(dot(ray,axis),1.e-6),Lens[11].z),1.,Lens[11].z==0.);
     return Lens[11].y*(plate-lamp)+Lens[12].xyz*cone*lamp;
 }
 
@@ -283,7 +283,7 @@ fn shade(i: Varying) -> vec4f {
         }
         return vec4f(select(value,vec3f(0.),kind>0.||pane),1.);
     }
-    if code==164. || code==165. {return vec4f(workRadiance(paint),1.);}
+    if code==164. || code==165. {return vec4f(signDark(workRadiance(paint)),1.);}
     if hangar {
         return parkedHull(i,a,v,gn,b,glow,key,cabin,chartPixel,code,kind,paintJob.glaze,local);
     }
@@ -296,8 +296,10 @@ fn shade(i: Varying) -> vec4f {
     }
     if(kind==2. || kind==3.){
         let pod=podBurner(P);
-        if kind==2. || pod {return vec4f(exhaustLight(P,v,paint,pod),1.);}
-        return vec4f(markerLight(P,paint,u32(code)),1.);
+        if kind==2. || pod {return vec4f(signDark(exhaustLight(P,v,paint,pod)),1.);}
+        // The name lamp's own tube follows the strike in markerLight.
+        let badge=code==0. && abs(P.z-1.049)<.052 && abs(P.x)<.41;
+        return vec4f(select(signDark(markerLight(P,paint,u32(code))),markerLight(P,paint,u32(code)),badge),1.);
     }
 
     let ao = contact(P,i.clip.xy,gn);
