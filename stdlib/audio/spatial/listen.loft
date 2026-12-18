@@ -1,0 +1,27 @@
+# What is heard at each place, carried to the camera: the last pass of a scene's sound.
+# Call it after stdlib::audio::modal::ring. It reads CameraTrack (stdlib::audio::bus),
+# one row per tick: eye_time.xyz the camera position, fwd_fov.xyz forward,
+# right_flags.xyz screen right and up_near.xyz screen up after roll, in the frame of `place`.
+#
+#   place(j: u) -> v4      [x, y, z] m; w > 0 through air at gain w, w < 0 through
+#                          the structure at gain -w, w = 0 not heard
+#   mic(eye: v3) -> v2     [reference distance m, obstruction 0..1] at a camera position
+# It writes `block` stereo frames per tick to AudioOutBlock for `loft-tools dump --stream`.
+use stdlib::audio::spatial::propagation::{arrival_path}
+
+pub struct TapeRow { value: f }
+pub struct EarRow { state: v4 }
+pub struct StereoRow { l: f, r: f }
+
+# A microphone in open air, one metre of reference distance.
+pub fn open_air(eye: v3) -> v2 { [1.0, 0.0] }
+
+pub schedule listen(places, place, mic, block = 500, rate = 48000, hz = 96) {
+  table(Tape, row: TapeRow, capacity: places * 4096)
+  table(Ears, row: EarRow, capacity: places * 2)
+  table(AudioOutBlock, row: StereoRow, capacity: block)
+  pass listen reads [FrameUniform, CameraTrack] writes [Heard, Tape, Ears, AudioOutBlock] {
+    dispatch("listen.wgsl", "listen", 1, bus: "../bus_rows.wgsl",
+      places: places, block: block, rate: rate, hz: hz, place: place, mic: mic, path: arrival_path)
+  }
+}

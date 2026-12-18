@@ -1,0 +1,91 @@
+# Every resonance of a scene in one bank: bodies and cavities from geometry and
+# material, struck, pushed and heard at places. See design_docs/audio_engine_rework.md.
+#
+# A scene calls `push_and_heard`, runs its own source passes, then `ring`. It writes four functions:
+#   place(j: u) -> v4            [x, y, z] m; w is read by `listen`
+#   mode(i: u) -> v4             [Hz, T60 s, hiss, 0]
+#   shape(i: u, j: u, p: v3) -> f   how much mode i moves at place j (position p);
+#                                j == places means a strike at free position p
+#   hear(i: u, j: u, p: v3) -> f    how strongly mode i is driven from place j
+# Source passes add into Push (force, turbulent rms, pitch offset per place and
+# sample) and may add into Heard. ring clears Push. `listen` clears Heard.
+# Strikes are AUDIO_KIND_IMPACT rows of stdlib::audio::bus AudioEvents: position m,
+# time s on the frame clock, vel_energy.w = impulse, aux.x = contact time s.
+
+pub struct RingRow { re: u, im: u, rng: u, spare: u }
+pub struct PushRow { push: v4 }
+pub struct HeardRow { value: f }
+
+# Declares Push and Heard. Call it before the first pass that writes either.
+pub schedule push_and_heard(places, block = 500) {
+  table(Push, row: PushRow, capacity: places * block)
+  table(Heard, row: HeardRow, capacity: places * block)
+}
+
+pub schedule ring(modes, places, place, mode, shape, hear, block = 500, rate = 48000, hz = 96) {
+  table(Ring, row: RingRow, capacity: modes + places + 1)
+  pass ring reads [FrameUniform, AudioEvents, AudioBusMeta] writes [Ring, Push, Heard] {
+    dispatch("modal.wgsl", "ring", 1, bus: "bus_rows.wgsl", noise: "noise.wgsl",
+      modes: modes, places: places, block: block, rate: rate, hz: hz,
+      place: place, mode: mode, shape: shape, hear: hear)
+  }
+}
+
+# ---- Bodies and cavities from geometry and material ----
+
+# Thin cylindrical shell, thickness h, radius r, length len (m), plate speed cp (m/s):
+# n waves round the circumference, m half-waves along the axis. n = 0 is the breathing ring.
+pub fn shell_hz(n: f, m: f, h: f, r: f, len: f, cp: f) -> f {
+  let bend = h * cp / (4.0 * sqrt(3.0) * 3.14159265 * r * r) * n * (n * n - 1.0) / sqrt(n * n + 1.0)
+  let l2 = (m * 3.14159265 * r / len) * (m * 3.14159265 * r / len)
+  let stretch = cp / (6.2831853 * r) * l2 / (n * n + l2)
+  sqrt(bend * bend + stretch * stretch)
+}
+# Its shape at angle phi round the axis and fraction zeta along it. `turn` rotates the
+# second mode of a split pair: 0 for the first, pi / (2 n) for the second.
+pub fn shell_shape(n: f, m: f, turn: f, phi: f, zeta: f) -> f {
+  cos(n * phi - turn) * sin(m * 3.14159265 * zeta)
+}
+# Simply supported plate a by b (m), thickness h, plate speed cp.
+pub fn plate_hz(m: f, n: f, a: f, b: f, h: f, cp: f) -> f {
+  3.14159265 / 2.0 * h * cp / sqrt(12.0) * ((m / a) * (m / a) + (n / b) * (n / b))
+}
+# Closed cylinder of gas: jn is a zero of J_n' (0 for the plane wave), mz half-waves along len.
+pub fn cavity_hz(jn: f, mz: f, r: f, len: f, c: f) -> f {
+  c / 6.2831853 * sqrt((jn / r) * (jn / r) + (mz * 3.14159265 / len) * (mz * 3.14159265 / len))
+}
+# A volume v (m^3) breathing through a neck of area a (m^2) and effective length l (m).
+pub fn helmholtz_hz(v: f, a: f, l: f, c: f) -> f { c / 6.2831853 * sqrt(a / (v * l)) }
+# Sound speed in air-like gas at absolute temperature t_k.
+pub fn sound_speed(t_k: f) -> f { 20.05 * sqrt(t_k) }
+
+# ---- Levels ----
+
+# T60 of a resonance of quality q at hz.
+pub fn t60_of_q(hz: f, q: f) -> f { 6.9077553 * q / (3.14159265 * hz) }
+# One minus the squared pole radius of a mode with this T60: multiply a push by it
+# and a steady tone at resonance comes out near its own level, whatever the T60.
+pub fn resonant_gain(t60: f, rate: f) -> f { 1.0 - exp(-13.8155106 / (t60 * rate)) }
+# The same for noise: unit-variance noise comes out at rms 1 / sqrt 2, whatever the T60.
+pub fn hiss_gain(t60: f, rate: f) -> f { sqrt(resonant_gain(t60, rate)) }
+# How well a surface mode at hz radiates into air: rises to 1 above the corner.
+pub fn radiation(hz: f, corner_hz: f) -> f { hz / (hz + corner_hz) }
+
+# ---- Seeds (the same integers as stdlib/audio/noise.wgsl) ----
+
+fn snd_mix(h: u, v: u) -> u {
+  var x = (h ^ v) * 0x01000193
+  x = x ^ (x >> 15)
+  x = x * 0x2c1b3c6d
+  x ^ (x >> 12)
+}
+pub fn hash2(a: u, b: u) -> u { snd_mix(snd_mix(0x811c9dc5, a), b) }
+pub fn hash3(a: u, b: u, c: u) -> u { snd_mix(hash2(a, b), c) }
+# The first draw of the uniform stream seeded by `seed`, in [0, 1).
+pub fn first_draw(seed: u) -> f {
+  var s = select(seed, 1, seed == 0)
+  s = s ^ (s << 13)
+  s = s ^ (s >> 17)
+  s = s ^ (s << 5)
+  f32(s) / 4294967296.0
+}
