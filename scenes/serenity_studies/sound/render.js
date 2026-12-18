@@ -16,9 +16,9 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) =>
 const REPLAY = path.resolve(args.replay || path.join(PRIMARY, 'out/fitted-loft/replay.json'))
 const FILM = path.resolve(args.film || path.join(PRIMARY, 'out/serenity-cinema/Serenity-Cinema-48.mp4'))
 const ROUND = Number(args.round || 1)
-if (![1, 2].includes(ROUND)) throw Error('--round must be 1 or 2')
-const OUT = path.resolve(args.out || path.join(PRIMARY, ROUND === 1 ? 'out/serenity-studies/sound' : 'out/serenity-studies/sound-round2'))
-const PICKS = args.pick ? String(args.pick).split(',') : ROUND === 1 ? ['flamelet'] : ['vessel-coupled', 'thermo-full', 'quartz-fused']
+if (![1, 2, 3].includes(ROUND)) throw Error('--round must be 1, 2 or 3')
+const OUT = path.resolve(args.out || path.join(PRIMARY, 'out/serenity-studies/' + ['sound', 'sound-round2', 'sound-round3'][ROUND - 1]))
+const PICKS = args.pick ? String(args.pick).split(',') : [['flamelet'], ['vessel-coupled', 'thermo-full', 'quartz-fused'], ['ring-bowed', 'low-blast']][ROUND - 1]
 const PICK = PICKS[0]
 for (const p of PICKS) if (!ENGINES.has(p)) throw Error(`--pick ${p} is not an engine`)
 const ROWS = TABLE.filter(([round, , name]) => round === ROUND || name === 'original')
@@ -131,7 +131,7 @@ const FIVE = 5 * RATE
 // Round 2 carries the shipped flash spray (engines/fizz.js) at its shipped
 // level, outside the engine's gain, so the escape cue's fold-down stays filled.
 const ZERO = {L: new Float32Array(LENGTH), R: new Float32Array(LENGTH)}
-const fizz = ROUND === 2 ? stem('fizz', require('./engines/fizz.js'), 'engines/fizz.js') : ZERO
+const fizz = ROUND >= 2 ? stem('fizz', require('./engines/fizz.js'), 'engines/fizz.js') : ZERO
 const bedOf = name => name === 'original' ? ZERO : fizz
 const mixOf = (c, g, bed) => {
   const L = new Float64Array(LENGTH), R = new Float64Array(LENGTH)
@@ -147,7 +147,9 @@ const openingLufs = (c, g, bed) => {
   }
   return lufs(L, R, 0, FIVE)
 }
-const target = lufs(exact.L, exact.R, 0, FIVE)
+// Round 3 spends 0.8 of the allowed 1 LU on the low layer's weight.
+const OFFSET = ROUND === 3 ? .8 : 0
+const target = lufs(exact.L, exact.R, 0, FIVE) + OFFSET
 
 const variants = []
 ROWS.forEach(([, family, name, , , line], index) => {
@@ -247,9 +249,12 @@ const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
 const num = (x, d = 1) => x === null || x === undefined ? '–' : Number(x).toFixed(d)
 const doot = metrics.doot
 let lastFamily = null
+const bandTable = b => `<table><tr><th>band</th><th>chamber gap dBFS</th><th>chamber hit dBFS</th><th>share of chamber &lt;400 Hz at hit</th><th>mix hit peak</th><th>film launch peak</th></tr>
+  ${['20-60', '60-120', '120-400'].map(k => `<tr><td>${k} Hz</td><td>${num(b.chamber_gap[k])}</td><td>${num(b.chamber_hit[k])}</td><td>${num(b.hit_share_percent[k], 0)}%</td><td>${num(b.mix_hit_peak[k])}</td><td>${num(b.launch_peak[k])}</td></tr>`).join('')}
+  <tr><td>laptop (&gt;150 Hz)</td><td colspan="5">chamber build gap→hit ${num(b.laptop_build_lu)} LU (full band ${num(b.full_build_lu)} LU); the hit loses ${num(b.laptop_hit_loss_db)} dB above 150 Hz</td></tr></table>`
 const rows = variants.map(v => {
   const m = metrics.variants[v.name], pick = PICKS.includes(v.name)
-  const heading = ROUND === 2 && v.family !== lastFamily ? `<h3 class="family">${esc(v.name === 'original' ? 'reference' : v.family)}</h3>` : ''
+  const heading = ROUND >= 2 && v.family !== lastFamily ? `<h3 class="family">${esc(v.name === 'original' ? 'reference' : v.family)}</h3>` : ''
   lastFamily = v.family
   return `${heading}<section${pick ? ' class="pick"' : ''}>
   <h2>${v.index} · ${esc(v.name)}${pick ? ' <span>pick</span>' : ''}</h2>
@@ -258,6 +263,7 @@ const rows = variants.map(v => {
   <table><tr><th>LUFS 0–5 s</th><th>true peak</th><th>tonal fraction</th><th>pitch salience</th><th>onset ACF peak</th><th>L/R corr</th><th>clicks</th><th>chamber: gap → landing</th><th>escape fold notch</th></tr>
   <tr><td>${num(m.lufs_0_5)}</td><td>${num(m.tp_film_dbtp)} dBTP</td><td>${num(m.tonal_fraction_chamber, 2)}</td><td>${num(m.salience_chamber, 2)}</td>
   <td>${num(m.acf_peak, 2)} at ${num(m.acf_lag_s, 2)} s</td><td>${num(m.corr_0_5, 2)}</td><td>${m.clicks_0_6}</td><td>${num(m.chamber_shape.gap_median_lufs)} → ${num(m.chamber_shape.landing_peak_lufs)} LUFS at ${num(m.chamber_shape.landing_peak_t)} s</td><td>${num(m.escape_notch_db)} dB</td></tr></table>
+  ${m.bands ? bandTable(m.bands) : ''}
   <img src="${m.spectrogram}" alt="Spectrogram of the first six seconds, ${esc(v.name)}" loading="lazy">
   <p class="files"><a href="${v.wav}">full mix WAV</a> · <a href="${v.chamber}">chamber stem WAV</a></p>
 </section>`
@@ -268,9 +274,12 @@ const intro = ROUND === 1 ? `<h1>Serenity opening: five firefly sound engines</h
 <img src="media/doot.webp" alt="The shipped strike voice alone and the film mix, 0–6 s">` : `<h1>Serenity opening, round 2: the gas column and the quartz shell</h1>
 <p class="note">Variants of the two engines the owner liked, and the two coupled as one vessel. Each clip is the film's first six seconds with only the chamber stem changed; the throat, iris and jump are the film's own. All variants are one model (<code>engines/vessel.js</code>) with different physical parameters, driven only by the swarm replay. Each is scaled so 0–5 s has the original's integrated loudness (${num(target, 1)} LUFS). Every round-2 variant also carries the shipped ember spray, without its pitched chirp, at its shipped level: that refills the escape cue's mono fold-down. "Gap" is the chamber's median momentary loudness from 2.0 to 3.6 s, when no ember flashes; "landing" is its peak after the 3.95 s wave. The ear is the judge.</p>
 <p class="note">Picks: ${PICKS.map(esc).join(', ')}. Full 18 s film with ${esc(PICK)}: <a href="${full}">${full}</a></p>`
+const intro3 = `<h1>Serenity opening, round 3: the quartz ring over a roar and a bass hit</h1>
+<p class="note">Three low layers alone, then the three quartz rings the owner liked over the best low layer as one coupled vessel (the roar buffets the glass, the strikes ring it), then two balances. Picture copied from the film; only the chamber stem changes. 0–5 s is matched to the original's loudness plus 0.8 LU (the allowance is 1 LU): ${num(target, 1)} LUFS. Bands are RMS levels of the chamber stem: gap is 2.0–3.6 s, hit is 3.9–4.7 s. "Laptop" is the chamber stem high-passed at 150 Hz. The launch row is the film's own jump at 13.0–14.3 s (unchanged), peak 100 ms level per band, against this variant's opening hit. The ear is the judge.</p>
+<p class="note">Picks: ${PICKS.map(esc).join(', ')}. Full 18 s film (opening and launch) with ${esc(PICK)}: <a href="${full}">${full}</a></p>`
 const html = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Serenity opening: firefly sound engines${ROUND === 2 ? ', round 2' : ''}</title>
+<title>Serenity opening: firefly sound engines${ROUND > 1 ? ', round ' + ROUND : ''}</title>
 <style>
 body{margin:0;background:#0d0f12;color:#d9dde3;font:15px/1.5 -apple-system,system-ui,sans-serif}
 main{max-width:1100px;margin:0 auto;padding:24px}
@@ -281,7 +290,7 @@ table{border-collapse:collapse;font-size:13px;width:100%}th,td{text-align:left;p
 h3.family{font-size:14px;text-transform:uppercase;letter-spacing:.08em;color:#e0a040;margin:28px 0 0}
 a{color:#7fb3ff}.files{font-size:13px;color:#8a93a0}.note{color:#aab2bd;max-width:820px}
 </style></head><body><main>
-${intro}
+${ROUND === 3 ? intro3 : intro}
 ${ROUND === 1 ? `<p class="note">Full 18 s film with the pick (${esc(PICK)}): <a href="${full}">${full}</a></p>` : ''}
 ${rows}
 </main></body></html>

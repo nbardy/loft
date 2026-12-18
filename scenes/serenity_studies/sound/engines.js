@@ -22,6 +22,15 @@ const THIN = {...FUSED, h: .003, cp: 5400, nMin: 2, nMax: 18, mMax: 2, maxHz: 40
   t60: {at300: .6, exp: .5, min: .15, max: .8}, contact: .0007}
 const BRIGHT = {...FUSED, contact: .00008, J: .8, vent: .6}
 
+// Low layer (engines/low.js): roar envelope 'steady' (heat), 'bloom' (burning
+// embers over 15) or 'bed' (steady at `bed`), blast = hit peak in units of
+// the steady roar's RMS, jet = 120-400 Hz throat roar, harmonics = throat
+// nonlinearity at the loudest moment, drive = wall forcing into a shell.
+const ROAR = {roar: 'steady', bed: 0, blast: 0, jet: .35, harmonics: .35, drive: .5}
+const BLOOMROAR = {roar: 'bloom', bed: 0, blast: 0, jet: .35, harmonics: .5, drive: .5}
+const BLAST = {roar: 'bed', bed: .25, blast: 6, jet: .2, harmonics: .6, drive: .5}
+const SURGE = {roar: 'bloom', bed: 0, blast: 4, jet: .35, harmonics: .5, drive: .5} // best: bloom roar + blast
+
 const TABLE = [
   [1, 'round 1', 'original',       'original',       null, 'As shipped: a 30 ms gas-cavity chirp per flash and two ringing quartz modes per strike'],
   [1, 'round 1', 'quartz',         'quartz',         null, 'The quartz vessel as a cylindrical shell: strikes ring 22 split mode pairs into a beating shimmer'],
@@ -41,6 +50,14 @@ const TABLE = [
   [2, 'vessel',         'vessel-coupled',  'vessel', {gas: GAS, shell: FUSED, kappa: .012, shellMix: .12}, 'Gas column and quartz shell as one system, weakly coupled: the gas hums, the shell rings, they trade energy'],
   [2, 'vessel',         'vessel-locked',   'vessel', {gas: {...GAS, base: {g: .75, slope: .5, cap: 1.2}}, shell: BOWED, kappa: .04, shellMix: .2}, 'Strong coupling: the singing gas drives the shell and is pulled by it where their modes cross as it heats'],
   [2, 'vessel',         'vessel-unstable', 'vessel', {gas: UNSTABLE, shell: {...FUSED, vent: .4}, kappa: .025, shellMix: .12}, 'The delayed-feedback gas inside the quartz shell, with vented strikes: rough, competing, glassy'],
+  [3, 'low layer', 'low-roar',      'vessel', {low: ROAR, lowMix: 1},      'A steady deep roar: Helmholtz 43 Hz and hull modes driven by gas turbulence that swells with the light'],
+  [3, 'low layer', 'low-bloom',     'vessel', {low: BLOOMROAR, lowMix: 1}, 'Nearly silent until the swarm burns together, then the roar blooms and dies over a second'],
+  [3, 'low layer', 'low-blast',     'vessel', {low: BLAST, lowMix: 1},     'A hard deflagration pulse on each synchronized flash rings the bulb and hull over a quiet rumble'],
+  [3, 'ring over roar', 'ring-crystal', 'vessel', {shell: CRYSTAL, shellMix: 1, low: SURGE, lowMix: 2}, 'Quartz-crystal shell over the surge (bloom roar + blast); the roar buffets the glass, strikes ring it'],
+  [3, 'ring over roar', 'ring-bowed',   'vessel', {shell: BOWED, shellMix: 1, low: SURGE, lowMix: 2},   'Quartz-bowed shell over the surge: the soft always-on ring with the roar and hit beneath'],
+  [3, 'ring over roar', 'ring-bright',  'vessel', {shell: BRIGHT, shellMix: 1, low: SURGE, lowMix: 2},  'Quartz-bright shell over the surge: hard strikes and vent hiss on top of the roar'],
+  [3, 'balance', 'ring-forward', 'vessel', {shell: BOWED, shellMix: 1, low: SURGE, lowMix: .7}, 'Bowed ring forward, the surge as a bed under it'],
+  [3, 'balance', 'roar-forward', 'vessel', {shell: BOWED, shellMix: 1, low: SURGE, lowMix: 5},  'The surge forward, the bowed ring as a sheen on top'],
 ]
 
 const ENGINES = new Map(TABLE.map(([round, family, name, file, params, line]) =>

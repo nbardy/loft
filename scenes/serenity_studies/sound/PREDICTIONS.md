@@ -400,3 +400,62 @@ gap is the median from 2.0 to 3.6 s, landing the peak after the 3.95 s wave. Wav
   full 18 s film passes every meter. vessel-unstable is the alternative if thermo-unstable wins.
 
 The owner's ear is the judge.
+
+# Round 3: the ring kept, a roar and a bass hit under it (predictions written before rendering)
+
+The owner liked quartz-crystal, quartz-bowed and quartz-bright as a "soft machine ring". They want a
+roaring rumble and a deep bass explosion sounding with it. `engines/low.js` is the low layer. It is
+heard from the throat and two bulb points, and through the hull, which conducts it to the camera
+wherever the camera is, as the film's throat already does. Its wall pressure also buffets the shell.
+
+## Physics
+
+- **Bulb Helmholtz:** V = 0.27 m³, throat A = 0.025 m², L_eff = 0.45 m → 43 Hz at c = 600 m/s, Q 4,
+  rising with √T as the gas heats.
+- **Hull:** the film's own low modes, 38, 48, 69, 92 and 113 Hz. These are the keel, frame and mounts
+  that the throat and the jump already ring, so the opening's bass belongs to the same ship as the launch.
+- **Roar:** turbulence, 22–140 Hz into those resonators, plus a 120–400 Hz jet band through the throat.
+  Its envelope is the swarm's light (steady), the burning embers above 15 (bloom), or a quiet bed (blast
+  version).
+- **Blast:** each flash is a deflagration with a 6 ms heat-release rise. Pressure ∝ dQ/dt, so 156 embers in
+  one tick give one coherent pulse about 2.7× the 58-ember wave's (+8.6 dB). The pulse rings the
+  Helmholtz and hull modes.
+- **Small speakers:** the throat's orifice loss is quadratic in flow, p + k·p|p|. That makes odd harmonics
+  (3 × 43 = 129 Hz, 5 × 43 = 215 Hz, 3 × 48 = 144 Hz…) only when the pressure is large. That, with the
+  jet band, is what a laptop hears of the hit.
+- **The surge:** the best layer for the rings is bloom roar plus blast. The owner asked for both a roar and
+  an explosion "at the same time".
+- **Loudness:** 0–5 s is solved to the original + 0.8 LU, within the 1 LU allowance. That is what I trade:
+  weight for 0.8 LU of level. K-weighting discounts the band below 60 Hz, so the hit costs less loudness
+  than it weighs.
+
+## Predicted band energies (chamber stem; shares of the chamber's energy at the hit, 3.9–4.7 s)
+
+| Variant | 20–60 | 60–120 | 120–400 | Gap → hit, full band | Laptop (> 150 Hz) |
+|---|---:|---:|---:|---:|---|
+| low-roar | 45–60 % | 25–35 % | 10–20 % | +5 to +9 LU (heat 0.08 → 0.21) | The jet band and a swelling hiss-roar. Same build, 6–10 dB lower |
+| low-bloom | 45–60 % | 25–35 % | 10–20 % | > +20 LU | Silence, then a roar of the jet band |
+| low-blast | 55–75 % | 20–30 % | 5–15 % | > +15 LU | The hit loses 8–15 dB above 150 Hz, but its harmonics and the jet keep a "thud" at +10 LU or more over the gap |
+| ring-* and balances | ring-forward: below 120 Hz ≈ 30 %; roar-forward: ≈ 85 % | | | | The ring carries the laptop |
+
+**Launch.** The film's jump at 13.0–14.3 s has three releases that ring the 38/69/113 Hz mounts, a 23–96 Hz
+rumble and the plume. I expect its peak 100 ms level to be the loudest in the film in 20–60 and 60–120 Hz,
+6–12 dB above this opening hit in both bands, because the jump sets the film's peak normalization. The
+opening hit stays the second-largest bass event of the film, and the launch is not upstaged.
+
+**Checks.**
+- 0–5 s LUFS = original + 0.8 (±0.1).
+- True peak for the film still −1.79 dBTP; the opening hit at −4 to −8 dBTP.
+- 0 click groups.
+- Escape notch about 6.6 dB.
+- The chamber gap is filled in every ring variant: within 15 LU of the hit.
+- Onset ACF < 0.2.
+
+**Risks to the ear.**
+- low-roar: a constant engine-room drone that masks the throat.
+- low-bloom: a wind gust.
+- low-blast: a stock "trailer boom". Also two booms 3.1 s apart (0.82 and 3.95 s), which over the full
+  film (7.07, 10.20 s) is a slow pulse.
+- Ring combos: mud between 100 and 300 Hz, where the roar's harmonics meet the throat's duct mode
+  (279 Hz).
+- roar-forward: the ring disappears on a laptop.

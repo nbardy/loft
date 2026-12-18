@@ -108,6 +108,11 @@ module.exports = function vessel(scene, L, R, params) {
   const gas = gp ? gasModes(gp) : [], shell = sp ? shellModes(sp) : []
   const G = gas.length, S = shell.length, M = G + S
   const heat = control(scene, 'heat'), inside = insideness(scene)
+  // Low layer (engines/low.js): computed first so its wall pressure can
+  // buffet the shell. Each shell mode sees a fixed random projection of the
+  // turbulent wall field.
+  const low = params.low ? require('./low.js')(scene, params.low) : null
+  const project = shell.map((_, k) => (stream(hash(k, 0x3c))() < .5 ? -1 : 1) * (.5 + .5 * stream(hash(k, 0x3d))()))
 
   // --- Heat release per tick: coherent sum S_g, variance V_g, burning B.
   const coh = gas.map(() => new Float64Array(TICKS + 1)), vari = gas.map(() => new Float64Array(TICKS + 1))
@@ -200,7 +205,7 @@ module.exports = function vessel(scene, L, R, params) {
   for (let k = 0; k < S; k++) r0[G + k] = Math.exp(-6.91 / (shell[k].t60 * RATE))
   let activity = 0
   const peakEnergy = new Float64Array(G) // diagnostic, returned
-  for (let i = 0; i < N; i++) {
+  for (let i = 0; i < (M ? N : 0); i++) {
     const tick = Math.floor(i / 500), u = (i - tick * 500) / 500
     const lerp = a => a[tick] + u * (a[tick + 1] - a[tick])
     input.fill(0)
@@ -253,7 +258,8 @@ module.exports = function vessel(scene, L, R, params) {
     // Shell.
     for (let k = G; k < M; k++) {
       const w = w0[k], sw = Math.sin(w), r = r0[k]
-      const bow = sp.bow ? sp.bow * Math.sqrt(Math.max(0, h) + .002 * activity) * Math.sqrt(1 - r * r) * noise[k]() : 0
+      let bow = sp.bow ? sp.bow * Math.sqrt(Math.max(0, h) + .002 * activity) * Math.sqrt(1 - r * r) * noise[k]() : 0
+      if (low) bow += params.low.drive * low.wall[i] * project[k - G] * Math.sqrt(1 - r * r)
       const y = 2 * r * Math.cos(w) * y1[k] - r * r * y2[k] + sw * (input[k] + bow)
       y2[k] = y1[k]; y1[k] = y
     }
@@ -268,8 +274,24 @@ module.exports = function vessel(scene, L, R, params) {
     direct[i] = inside[i] * c
   }
   if (!direct.every(Number.isFinite)) throw Error('vessel: unstable integration')
-  for (let p = 0; p < W.length; p++) radiate(scene, L, R, outs[p], W[p].p)
-  for (let i = 0; i < N; i++) { L[i] += direct[i]; R[i] += direct[i] }
+  if (M) {
+    for (let p = 0; p < W.length; p++) radiate(scene, L, R, outs[p], W[p].p)
+    for (let i = 0; i < N; i++) { L[i] += direct[i]; R[i] += direct[i] }
+  }
+  if (low) {
+    // Balance: lowMix is the low layer's 0-5 s RMS over the rest of the
+    // vessel's (1 = equal RMS). With no modes it is an absolute gain.
+    const rms = x => { let e = 0; for (let i = 0; i < 5 * RATE; i++) e += x[i] * x[i]; return Math.sqrt(e / (5 * RATE)) }
+    const upper = M ? Math.sqrt(outs.reduce((a, o) => a + rms(o) ** 2, 0) / outs.length + rms(direct) ** 2) : 1
+    const g = params.lowMix * upper / (rms(low.core) || 1)
+    // The hull carries the core to the camera whatever its position (as the
+    // film's throat does); the throat and two bulb points radiate it and the jet.
+    for (let i = 0; i < N; i++) { const v = .7 * g * low.core[i]; L[i] += v; R[i] += v }
+    const at = (x, k) => { const d = new Float32Array(N); for (let i = 0; i < N; i++) d[i] = g * x[i] * k; return d }
+    radiate(scene, L, R, at(low.core, .5), [0, 0, -2.1])
+    radiate(scene, L, R, at(low.jetL, 1), [.15, .05, -1.95])
+    radiate(scene, L, R, at(low.jetR, 1), [-.15, -.05, -1.95])
+  }
 
   // Unresonated turbulent breath of the gas (bloom variant's bed).
   if (gp?.hiss) {

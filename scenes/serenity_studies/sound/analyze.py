@@ -97,6 +97,43 @@ def regularity(mono, seconds=5):
     return float(ac[k]), k * 480 / RATE, int(len(onsets))
 
 
+BANDS = {"20-60": (20, 60), "60-120": (60, 120), "120-400": (120, 400)}
+
+
+def band_report(mix, chamber):
+    """Low-band RMS levels, the film's launch against the opening hit, and what survives a 150 Hz high-pass."""
+    def level(x, band, a, b):
+        sos = signal.butter(4, band, fs=RATE, btype="bandpass", output="sos")
+        y = signal.sosfiltfilt(sos, x[int((a - .5) * RATE):int((b + .5) * RATE)].mean(axis=1))[int(.5 * RATE):-int(.5 * RATE)]
+        return y
+    def rms_db(y):
+        return 20 * np.log10(np.sqrt(np.mean(y**2)) + 1e-12)
+    def peak_db(y):
+        n = int(.1 * RATE)
+        return max(rms_db(y[i:i + n]) for i in range(0, len(y) - n, n // 2))
+    out = {"chamber_gap": {}, "chamber_hit": {}, "hit_share_percent": {}, "mix_hit_peak": {}, "launch_peak": {}}
+    hit_e = {}
+    for k, band in BANDS.items():
+        out["chamber_gap"][k] = rms_db(level(chamber, band, 2.0, 3.6))
+        y = level(chamber, band, 3.9, 4.7)
+        out["chamber_hit"][k] = rms_db(y)
+        hit_e[k] = float(np.mean(y**2))
+        out["mix_hit_peak"][k] = peak_db(level(mix, band, 3.9, 4.7))
+        out["launch_peak"][k] = peak_db(level(mix, band, 13.0, 14.3))
+    total = float(np.mean(chamber[int(3.9 * RATE):int(4.7 * RATE)].mean(axis=1)**2)) or 1e-30
+    for k in BANDS:
+        out["hit_share_percent"][k] = 100 * hit_e[k] / total
+    sos = signal.butter(4, 150, fs=RATE, btype="highpass", output="sos")
+    hp = signal.sosfiltfilt(sos, chamber[:int(8 * RATE)], axis=0)
+    t, M = momentary(chamber[:int(8 * RATE)])
+    _, Mh = momentary(hp)
+    gap, hit = (t >= 2.0) & (t <= 3.6), (t >= 3.9) & (t <= 4.7)
+    out["full_build_lu"] = float(M[hit].max() - np.median(M[gap]))
+    out["laptop_build_lu"] = float(Mh[hit].max() - np.median(Mh[gap]))
+    out["laptop_hit_loss_db"] = float(M[hit].max() - Mh[hit].max())
+    return out
+
+
 def spectrogram(path, chamber, mix, bursts, strikes, title):
     import matplotlib
     matplotlib.use("Agg")
@@ -258,6 +295,7 @@ def variant_metrics(out, v, orig_m, manifest):
     k = int(np.argmax(np.where(land, M, -np.inf)))
     before = (t >= 2.0) & (t <= 3.6)
     m["landing"] = dict(peak_t=float(t[k]), peak_lufs=float(M[k]), over_gap_lu=float(M[k] - np.median(M[before])))
+    m["bands"] = band_report(x, ch)
     m["spectrogram"] = f"media/{Path(v['wav']).stem}-spectrogram.webp"
     spectrogram(out / m["spectrogram"], ch.mean(axis=1), x.mean(axis=1), manifest["bursts"], manifest["strikes"],
                 f"{v['index']} · {v['name']}")
