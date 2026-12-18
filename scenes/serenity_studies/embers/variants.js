@@ -24,6 +24,18 @@ const ORIGINAL=Object.freeze({
 })
 // Chamber still, handoff, and the two exterior trail views.
 const FILM={stills:[3.9,5.6,10.25,13.1]}
+// Round 5 adds a still while the slow-small wave passes (4.4 s).
+const SMOLDER_STILLS=[3.9,4.4,10.25,13.1]
+// Pages with their own title, intro and still columns, by output folder.
+const PAGES={
+  'ember-smolder':{stills:SMOLDER_STILLS,lookTiming:'slow-small, even spread',
+    title:'Embers, round 5: smolder',
+    intro:'The owner found the crust "basketbally". In round 4 the crust is a 7-site Voronoi diagram on a sphere: its seams are '+
+      'great-circle arcs of constant width that close into panels, the outline is an exact disc, every plate has the same '+
+      'brightness and the ball spins rigidly. Here each surface is band-limited, domain-warped simplex FBM with rotated '+
+      'octaves, seeded by the ember\'s id and evolving over its life, on an outline that is noise too. comet-a comes first as the '+
+      'reference. Crops are 3x at 3.9 s and at 4.4 s, while the wave passes; the close-ups are rendered at 2400x1040.'},
+}
 const timing=over=>Object.freeze({...ORIGINAL,...over})
 
 const T={
@@ -106,6 +118,13 @@ const variants=[
   {kind:'look',name:'flash-10',look:9,line:'comet-a on slow-small + even, the film\'s own decay: dark in about a third of a second.',timing:spread({...T.slowSmall,linger:1},'even')},
   {kind:'look',name:'flash-06',look:9,line:'comet-a on slow-small + even, a hard blink: dark in under a quarter of a second.',timing:spread({...T.slowSmall,linger:.6},'even')},
   {kind:'look',name:'flash-10-dot',look:0,line:'The plain dot with the film\'s own decay, to see the swarm\'s light without the ember look.',timing:spread({...T.slowSmall,linger:1},'even')},
+  // Round 5: smoldering surfaces, on slow-small + even, the leading swarm.
+  {kind:'ref',name:'comet-a-ref',study:'ember-even',from:'comet-a-ss',look:9,line:'Reference: comet-a on slow-small + even (round 4), whose crust reads as a basketball.',timing:spread(T.slowSmall,'even')},
+  {kind:'look',name:'burn-front',look:13,stills:SMOLDER_STILLS,line:'A warped FBM fuel field alight above a threshold that falls with heat: glow grows from seeds, spreads, retreats to char; a thin bright front.',timing:spread(T.slowSmall,'even')},
+  {kind:'look',name:'veined-char',look:14,stills:SMOLDER_STILLS,line:'Dark char laced with ridged-noise veins that glow dull red, flare white on a flash and fade; a few hot specks.',timing:spread(T.slowSmall,'even')},
+  {kind:'look',name:'ash-crust',look:15,stills:SMOLDER_STILLS,line:'Grey ash over an orange core; a flash or strike flakes it off in ragged patches and it grows back over 1.5 s.',timing:spread(T.slowSmall,'even')},
+  {kind:'look',name:'lump',look:16,stills:SMOLDER_STILLS,line:'A strongly irregular tumbling lump, different for every ember, glowing at its thin edges and in fed patches.',timing:spread(T.slowSmall,'even')},
+  {kind:'look',name:'smolder-comet',look:17,stills:SMOLDER_STILLS,line:'The burn-front lump as comet\'s head, with comet-a\'s smear, short wake and daughters.',timing:spread(T.slowSmall,'even')},
   {kind:'pick',name:'pick',look:2,line:'The beat timing with the spitter ember, 0-8 s; the drive is pinned to the original from 4.5 s.',timing:PICK_TIMING},
 ]
 
@@ -115,7 +134,8 @@ function validate(v) {
   const t=v.timing
   for(const k of Object.keys(ORIGINAL))if(!(k in t))throw Error(`${v.name}: missing ${k}`)
   for(const k of Object.keys(t))if(!(k in ORIGINAL))throw Error(`${v.name}: unknown timing knob ${k}`)
-  if(!Number.isInteger(v.look??0)||(v.look??0)<0||(v.look??0)>12)throw Error(`${v.name}: look must be 0-12`)
+  if(!Number.isInteger(v.look??0)||(v.look??0)<0||(v.look??0)>17)throw Error(`${v.name}: look must be 0-17`)
+  if(v.stills!==undefined&&!(Array.isArray(v.stills)&&v.stills.every(t=>t>=0)))throw Error(`${v.name}: stills are film seconds`)
   if(v.kind==='ref'&&!v.from)throw Error(`${v.name}: a reference names the variant it copies`)
   if(v.kind==='ref'&&!/^[a-z0-9-]*$/.test(v.study??''))throw Error(`${v.name}: study is a sibling study folder name`)
   if(!Number.isInteger(t.cap)||t.cap<1||t.cap>127)throw Error(`${v.name}: cap must be 1-127 ticks`)
@@ -131,4 +151,4 @@ function validate(v) {
   if(longest>t.cap)throw Error(`${v.name}: a ${t.radius} hop needs ${longest} ticks, over the cap of ${t.cap}`)
   return v
 }
-module.exports={variants,ORIGINAL,FILM,validate,T,LOOK_TIMING_NAME}
+module.exports={variants,ORIGINAL,FILM,validate,T,LOOK_TIMING_NAME,PAGES}

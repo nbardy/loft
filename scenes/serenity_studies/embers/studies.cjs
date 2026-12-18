@@ -14,7 +14,9 @@ const {createHash}=require('node:crypto')
 const here=__dirname, root=path.resolve(here,'../../..')
 process.chdir(root)
 const rig=require('../../orbital_burn/fitted-lens.js')()
-const {variants,ORIGINAL,FILM,validate,LOOK_TIMING_NAME}=require('./variants.js')
+const {variants,ORIGINAL,FILM,validate,LOOK_TIMING_NAME,PAGES}=require('./variants.js')
+// A page may set its own title, intro and still times (by output folder).
+const PAGE=PAGES[path.basename(OUT)]??{}
 const OUT=process.env.STUDY_OUT||path.join(os.homedir(),'git/loft/out/serenity-studies/embers')
 const CACHE=path.join(OUT,'.cache')
 const LOFT=path.resolve(process.env.LOFT||'target/lab/loft')
@@ -107,7 +109,11 @@ function flush(label) {
   const file=path.join(mkdir(path.join(CACHE,'batches')),label+'-'+sha(JSON.stringify(jobs))+'.json')
   fs.writeFileSync(file,JSON.stringify(jobs))
   console.log(`${label}: ${jobs.length} renders`)
-  execFileSync(AGENT_BUILD,['--gpu-share','--mem','1','--max-wait','90','node',__filename,'--batch',file],{stdio:'inherit'})
+  // About a second a frame; a long batch declares its time instead of
+  // being stopped at the class limit.
+  const minutes=Math.ceil(jobs.length*1.6/60)+3
+  const hold=minutes>10?['--max-minutes',String(minutes),'one study batch']:[]
+  execFileSync(AGENT_BUILD,['--gpu-share','--mem','1','--max-wait','90',...hold,'node',__filename,'--batch',file],{stdio:'inherit'})
 }
 
 // Decode a probe image: two RGB pixels per 32-bit word.
@@ -158,7 +164,7 @@ const handlers={
     return {probe:probe(v.timing),clip:clipTimes(0,5).map(t=>frame(v.timing,0,t)),strip:STRIP}
   },
   look(v) {
-    const stills=Object.fromEntries(FILM.stills.map(t=>[t,frame(v.timing,v.look,t)]))
+    const stills=Object.fromEntries((v.stills??FILM.stills).map(t=>[t,frame(v.timing,v.look,t)]))
     return {clip:clipTimes(0,5).map(t=>frame(v.timing,v.look,t)),stills}
   },
   // A round 1 look shown as a reference: its clip is copied, its stills are
@@ -237,16 +243,21 @@ function match(times=[2,5.6,10.25]) {
 }
 
 // Single frames of some variants, in one batch: still NAME[,NAME...] T...
-function still(names,times) {
+// Single frames: still NAME[,NAME...] T... [--size WxH]. A larger size gives
+// the looks more pixels per ember (the close-ups).
+function still(names,args) {
+  const at=args.indexOf('--size')
+  const size=at<0?'1200x520':args[at+1]
+  const times=args.filter((_,i)=>at<0||i<at||i>at+1).map(Number)
   const chosen=names.split(',').map(name=>{
     const v=variants.find(x=>x.name===name)
     if(!v)throw Error('Unknown variant '+name)
     return validate(v)
   })
-  const frames=chosen.flatMap(v=>times.map(t=>[v.name,t,frame(v.timing,v.look??0,t)]))
+  const frames=chosen.flatMap(v=>times.map(t=>[v.name,t,frame(v.timing,v.look??0,t,size)]))
   flush('still')
   for(const [name,t,f] of frames) {
-    const out=path.join(mkdir(path.join(OUT,'stills')),`${name}-${t}.png`)
+    const out=path.join(mkdir(path.join(OUT,'stills')),`${name}-${t}${size==='1200x520'?'':'-'+size}.png`)
     fs.copyFileSync(f,out)
     console.log(out)
   }
@@ -256,11 +267,17 @@ function main(argv) {
   if(argv[0]==='--batch')return runBatch(argv[1])
   if(argv[0]==='census')return census(argv.slice(1))
   if(argv[0]==='match')return match()
-  if(argv[0]==='still')return still(argv[1],argv.slice(2).map(Number))
+  if(argv[0]==='still')return still(argv[1],argv.slice(2))
   for(const v of variants)validate(v)
   const chosen=argv.length?variants.filter(v=>argv.includes(v.name)):variants
   for(const name of argv)if(!variants.some(v=>v.name===name))throw Error('Unknown variant '+name)
-  const manifest={out:OUT,strip:STRIP,stills:FILM.stills,lookTiming:LOOK_TIMING_NAME,variants:[]}
+  const manifest={out:OUT,strip:STRIP,stills:PAGE.stills??FILM.stills,lookTiming:PAGE.lookTiming??LOOK_TIMING_NAME,
+    title:PAGE.title,intro:PAGE.intro,variants:[]}
+  // ONE_BATCH=1 renders every named variant in one GPU job, then builds the page.
+  if(process.env.ONE_BATCH) {
+    for(const v of chosen) {rendering=true; plan(v)}
+    flush('batch')
+  }
   for(const v of variants) {
     rendering=chosen.includes(v)
     let p

@@ -276,3 +276,35 @@ So the tuning targets the looks, not the strikes.
   shader module changes how the existing looks compile: comet and lifecycle move by 1/255 on 1 and 2 pixels at 3.9 s.
   The committed source still reproduces its own frames exactly (re-rendered: identical hash). Look 0 is not in
   `looks.wgsl` and still matches the original exactly.
+
+## Round 5: smolder (written before its renders)
+
+The owner: "These all look a little too 'basketbally' tbh and we need to explore a little more 'smolder'. Like a random
+FBM ember growth and stuff like that, better noise for the surface of each particle".
+
+**What made the basketball (my own shader, `bead`).** Seams are where F2-F1 of a 7-site Voronoi diagram on the
+sphere falls under `open`. Spherical Voronoi borders are great-circle arcs, so the seams are long, smooth,
+constant-width curves that close into 4 to 6 visible panels. The outline `saturate(.5+rp*(1-|q|))` is an exact disc.
+Every plate has the same brightness (limb shading `.16+.22 n.z` only), and the whole ball spins rigidly at .7 rad/s.
+
+**The new toolkit (inherited: simplex noise, FBM, domain warping; mine: how they are used).** 3D simplex noise, FBM
+with octaves turned by an irrational rotation (no lattice axes), domain-warped, band-limited per octave by the
+ember's radius in pixels (an octave fades as its wavelength falls from 4 px to 2 px). The field lives on a sphere
+fitted to a noisy outline and tumbles with it, so the pattern turns instead of sliding. Seeded by id. It evolves
+over the ember's life (warp offsets drift at .04 to .09 per second of life). Below four pixels the face goes to its
+mean and the spitter's smear shows, as before.
+
+**Predictions** (slow-small + even, 3x crops at 3.9 and 4.4 s, close-ups at 2400x1040, where embers are 2x larger):
+- burn-front: patchy glowing islands with thin bright edges, dark gaps between. Cold embers show 1 to 3 seed spots.
+  At the wave (4.4 s) most of each face is alight. No closed curves; no two embers alike.
+- veined-char: dark lumps with a net of thin red lines, flaring white-yellow for about half a second when the wave
+  passes. Risk: at 6 to 10 px radius the veins are only 1 to 2 octaves, so it may read as a red blotch.
+- ash-crust: grey-pink lumps with orange showing through ragged holes. They burst orange at the wave and grey over
+  within a second and a half. The look most unlike the others.
+- lump: obviously irregular silhouettes (radius varies about 40%), tumbling, bright where thin. The outline does
+  most of the work; at under 6 px it reads as an irregular blob.
+- smolder-comet: burn-front heads with comet-a's tails. The smear behind reads as before.
+- Noise cost: about 8 to 10 simplex evaluations per covered pixel; the sprite pass costs perhaps 2x comet-a's.
+  Still below the noise of a contended frame time.
+- No shimmer: every octave is band-limited and every drift is slow. The clips should show slow creeping change, not
+  crawling.
