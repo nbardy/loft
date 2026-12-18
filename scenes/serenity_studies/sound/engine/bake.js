@@ -79,14 +79,42 @@ function run(name, scene, tokens) {
 }
 
 function dump(name, scene, frames, tokens) {
-  const tables = path.join(USE, 'dials-only.json')
-  fs.writeFileSync(tables, JSON.stringify({Dials: JSON.parse(fs.readFileSync(path.join(CHECK, 'tables.json'))).Dials}))
+  const fork = scene.includes('opening'), tables = path.join(USE, 'dials-only.json')
+  if (!fork) fs.writeFileSync(tables, JSON.stringify({Dials: JSON.parse(fs.readFileSync(path.join(CHECK, 'tables.json'))).Dials}))
   const cmd = [path.join(os.homedir(), '.local/bin/agent-build'), '--gpu-share', '--mem', '1', '--max-wait', '40',
-    path.join(ROOT, 'target/lab/loft-tools'), 'dump', path.join(ROOT, scene), ...sets(tokens),
-    '--skip-render', '--fps', '96', '--start', String(-LEAD / 96), '--frames', String(frames), '--tables', tables,
-    '--table', `Vessel=${path.join(USE, name + '-Vessel.f32')}`, '--table', `Sprites=${path.join(USE, name + '-Sprites.f32')}`]
+    path.join(ROOT, 'target/lab/loft-tools'), 'dump', path.join(fork ? HERE : ROOT, scene), ...sets(tokens),
+    ...(fork ? ['--omit-pass', 'vessel_sources', '--omit-pass', 'ring', '--omit-pass', 'vessel_throat', '--omit-pass', 'listen'] : []),
+    '--skip-render', '--fps', '96', '--start', String(-LEAD / 96), '--frames', String(frames),
+    '--tables', fork ? path.join(CHECK, 'tables.json') : tables,
+    ...['Vessel', 'Sprites', 'Flies'].flatMap(t => ['--table', `${t}=${path.join(USE, `${name}-${t}.f32`)}`])]
   console.log(cmd.join(' '))
   execFileSync(cmd[0], cmd.slice(1), {cwd: ROOT, stdio: 'inherit'})
+}
+
+// Bit-for-bit comparison of the film's swarm and the fork: Vessel whole, and the first `kept` floats of
+// each row of Sprites (4 of 5 vec4) and Flies (9 of 10 vec4). Prints the counts and the first difference.
+function identity(a, b) {
+  const report = {}
+  const rows = {Vessel: [null, null], Sprites: [16, 20], Flies: [36, 40]}
+  for (const [t, [keep, width]] of Object.entries(rows)) {
+    const x = fs.readFileSync(path.join(USE, `${a}-${t}.f32`)), y = fs.readFileSync(path.join(USE, `${b}-${t}.f32`))
+    let same = 0, differ = 0, first = null
+    if (!keep) { // Vessel: one row
+      const n = Math.min(x.length, y.length) >> 2
+      for (let i = 0; i < n; i++) { if (x.readUInt32LE(4 * i) === y.readUInt32LE(4 * i)) same++; else { differ++; first ??= i } }
+      report[t] = {bytes: [x.length, y.length], words_same: same, words_differ: differ, first_difference_word: first}
+    } else {
+      const wa = x.length / 4 / (t === 'Flies' ? 36 : 16), wb = y.length / 4 / width
+      const nrows = Math.min(wa, wb)
+      for (let r = 0; r < nrows; r++) for (let i = 0; i < keep; i++) {
+        const u = x.readUInt32LE(4 * (r * keep + i)), v = y.readUInt32LE(4 * (r * width + i))
+        if (u === v) same++; else { differ++; first ??= [r, i] }
+      }
+      report[t] = {rows: [wa, wb], words_compared: same + differ, words_same: same, words_differ: differ, first_difference_row_word: first}
+    }
+  }
+  console.log(JSON.stringify(report, null, 2))
+  fs.writeFileSync(path.join(USE, 'identity.json'), JSON.stringify(report, null, 2))
 }
 
 function wav(file) {
@@ -185,5 +213,6 @@ if (step === 'gains') gains()
 else if (step === 'run') run(args[0], args[1], args.slice(2))
 else if (step === 'dump') dump(args[0], args[1], Number(args[2]), args.slice(3))
 else if (step === 'metrics') metrics(args[0])
+else if (step === 'identity') identity(args[0], args[1])
 else if (step === 'stage') stage(args)
 else { console.error('usage: bake.js gains | run NAME SCENE [k=v...] | dump NAME SCENE FRAMES | metrics NAME'); process.exit(2) }

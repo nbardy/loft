@@ -213,4 +213,120 @@ Wanted: `loft check` runs naga on the expanded modules.
   such row, so rows have to be in time order within a tick. Only found by reading `modal.wgsl`; nothing in the
   contract table says rows must be sorted.
 
-**Bakes (A).** `crystal`, `bright`: both ran on the first try. 0 wasted.
+**F21. A dispatch of the wrong file with unused hole arguments compiles and bakes.** I copied `vessel.loft` to
+`opening.loft`, added `strike: shell_law, place: place` to the dispatch lines, and left the file name as
+`"vessel.wgsl"`. `loft check` passed, the bake ran, and the stems came out as plausible music: the strike weight, the
+80 microsecond contact and the vent hiss never ran, because `vessel.wgsl` has no `{{STRIKE}}` hole. I found it only
+when I read the `dispatch` lines again while fixing something else. Both A bakes were wasted (2 of 10). Now
+`bake.js` refuses a dispatch argument whose `{{HOLE}}` the shader lacks:
+
+```loft
+dispatch("vessel.wgsl", "sources", 1, bus: "../../../../stdlib/audio/bus_rows.wgsl",
+  noise: "../../../../stdlib/audio/noise.wgsl", levels: levels, throat: throat_law, strike: shell_law, place: place)
+```
+Wanted: an error for an argument no `{{HOLE}}` receives (and for a `{{HOLE}}` no argument fills, which I think it already
+reports). The generated-module check also needs "a metric moved when I changed the knob": the bright stem's band
+shares did change between the wasted and the real bake (1-8 kHz 3.0 to 3.6 %), but I only knew to look because
+the shape I expected was missing.
+
+**F20 (correction).** `loft check` does look at bindings: it caught `Sprites` having a different row stride than the
+WGSL struct (E520 "has the wrong type for `Sprites`", "match ... the table row stride"). It does not look at WGSL
+syntax or types, and the message does not say which side is wrong or which field.
+
+**Bakes (A).** First pair (`crystal`, `bright`): wasted, F21. Second pair, from `a_opening.loft` (the committed A):
+both ran. 2 wasted, 2 good.
+
+### Step B: stop inventing numbers (the swarm publishes physical units)
+
+Fork: `swarm_sound.wgsl` (375 lines of the film's `swarm.wgsl` plus 25 marked `SOUND`). Proof that the motion is the film's:
+`bake.js dump` of `scenes/orbital_burn/swarm.loft` and of the fork, 800 frames from the same start, `Vessel`, `Sprites`
+and `Flies` read back and compared word by word (`use1/identity.json`):
+
+| table | compared | same | differ |
+|---|---|---|---|
+| `Vessel` (the whole state row) | 40 words | 40 | 0 |
+| `Sprites` (first 4 of 5 vec4 per row, 3072 rows) | 49,152 | 49,152 | 0 |
+| `Flies` (first 9 of 10 vec4 per row, 3072 rows) | 110,592 | 109,884 | 708, all in word 25 (`link`) |
+
+`link` is the head of the cell's neighbour list, set by `atomicExchange` in the order threads run, and read only to
+add and OR commutative terms, so its order is scheduling, not motion. I did not run the film's swarm twice to show
+it also differs from itself; that is unverified.
+
+**F22. Sharing the hull between roar and pulse costs the pulse's lean on the glass.** F8 said the hull exists twice so
+that only the pulse leans on the glass (`if j == 4 && pulse == 1 { return 0.2 * low_out(l) }`). Step C needs one body,
+so I merged the two banks (modes 129 instead of 135) and dropped the lean, because a mode's output at place 4 is the
+sum of everything driving it, and I cannot say "the pulse's share". The roar and the pulse now push the same two
+places:
+
+```wgsl
+// One bank: the roar and the pulse push the same two places. The pitch is pushed once.
+Push[s] += vec4f(roar + pulse, 0.0, pitch, 0.0);
+Push[N + s] += vec4f(roar + pulse, 0.0, 0.0, 0.0);
+```
+The study's lean was in the owner's sound (pulse rings the glass). I removed it; it is a change to the sound, not a
+refactor. Wanted: a push that carries a name (roar, pulse), so a shape can say "this path hears only the pulse".
+
+**F23. Publishing one number from the simulation means forking its whole shader.** To publish the ember's speed at the
+glass I had to copy `swarm.wgsl` (375 lines), widen two rows (`Fly` 9 to 10 vec4, `Sprite` 4 to 5) in the WGSL and
+in `opening.loft`, and keep it identical by hand (F1 again). The additions are 25 lines:
+
+```wgsl
+let closed=(*a).gap-gap;
+(*a).sound.x=closed/dt/sqrt(1.+wallSlope*wallSlope);   // contact speed along the glass normal, m/s
+(*a).sound.y=(*a).gap/closed;                          // fraction of the tick at which it touched
+...
+let light=a.glow*(1.-a.escape);                        // heat release of an ember inside the glass
+a.sound.w=(light-a.sound.z)/dt;                        // its rate, 1/s
+a.sound.z=light;
+```
+Wanted: the simulation declares what it publishes for sound (`publish(contact_speed, ...)`), and the table grows
+without a fork.
+
+**F24. One number into the swarm cost four dispatch lines.** The rim spread (Step D) is a param. The swarm takes it
+as a hole `{{RIM}}()` filled by a function, so `feed`, `drift`, `signal` and `collect` each gained `, rim: rim_law`
+although only `inject()` (called from `feed`) uses it (F3 again), plus `fn rim_law() -> f { rim }`. A param cannot
+be named directly in a shader.
+
+**F25. The event log is a sorted queue and the doc does not say so.** `ring` stops at the first row whose time falls
+after the block, so one row at `at >= 500` hides every later row of the same tick. A contact fraction of exactly 1.0
+(touch at the very end of the tick) would have done it, so I clamp: `min(sp.sound.y, 0.998)`. Nothing in the contract
+table (section 4) mentions that an author must keep rows inside the tick or in order.
+
+**F26. The swarm's "speed at the glass" is the closing rate of its own `gap`, which includes the afterimage swell.** The
+gap is wall minus ember minus a "swell" term for the ember that has already flashed; most strikes are driven by
+that term, so "normal speed" is the speed of the swarm's optical breathing, not of a body moving. It is the
+simulation's own number and it is what I used; whether it is physical is the swarm author's question.
+
+**F27. F4 again, but smaller.** The new source pass is 130 lines, 34 fewer than the vessel's: the ember list
+(`EMBERS`, `LIT`, `PULSE`) is gone because the swarm now publishes `dQ/dt`. Words of state still addressed by
+number: `word(3u)` warm, `word(4u)` bloom, `word(10u)` last rate, bands at 12, 16, 20, 24 and the vent voices at 64.
+
+**F28. F10 again: the five levels are stale.** `roar_gain`, `bloom_scale`, `blast_gain`, `throat_k`, `throat_sat` were
+fitted to the study's invented sources. The bloom now sums the swarm's light, the pulse is dQ/dt, and I left the
+levels as they were. Result (`physical` against the vessel with its invented sources, `rework1`, same low_gain 29.93):
+rms 50.6 against 31.9, hit 226.7 against 154.6 (+3.3 dB), hit at 3.96 s against 4.00 s; band shares move by under
+1.5 points. So the roar and hit are about 3 to 4 dB louder with the same numbers; no level was refitted.
+
+**F29. Every constant I still had to invent (`opening.wgsl`, top).** None of them comes from the simulation.
+
+| constant | value | what it stands for | effect |
+|---|---|---|---|
+| `EMBER_KG` | 0.002 kg | mass of the ember that strikes | impulse = mass x speed; scales every strike |
+| `STRIKE_UNIT` | 0.002 N s | impulse that rings a mode at amplitude 1 | with the mass it sets the strike's level; chosen so the mean strike is about the study's 1.0 (mean 0.92, 0.30 to 1.66) |
+| `HEAT_J` | 1.0 J | joules per unit of flash energy | only labels the heat event row; not used by any sound |
+| `BLOOM_FLOOR`, `BLOOM_SPAN` | 15, 40 | the roar is silent below 15 embers' light, full at 55 | the study's numbers for brightness-crossing embers; now applied to summed light |
+| `PULSE_K` | 0.005 s | push per unit of dQ/dt | set so one ember's pulse peaks where the study's did |
+| smoothing: gas warm 0.5 s, bloom up 0.3 s and down 1.2 s, activity 0.25 s | | the study's | kept |
+| gas pitch law `(700 + 2400 warm) / 844` | | the study's | kept |
+| `roar_gain`, `bloom_scale`, `blast_gain`, `throat_k`, `throat_sat`, `low_gain` | fitted | F10, F18, F28 | stale |
+| ember count in the sum: `light = glow x (1 - escape)` | | what counts as heat inside the glass | the swarm's own, but chosen by me |
+| the pulse is half a tick (5 ms) late | | the rate is the swarm's mean over a tick | lag |
+
+Not invented any more: each strike's impulse and instant, each ember's decay (the swarm's volatility is inside its
+own glow), the flash list (the swarm's own energy), the heat release.
+
+**Numbers (B), first 6 s.** `physical`: strikes 190 (the study's replay: 191; I did not find which strike is missing or why), flashes 2,574 (the swarm's own flash energy > 0;
+the study's 793 counted brightness crossings of 0.65, a different thing), strike impulse mean 0.92.
+
+**Bakes (B).** Two swarm dumps (original, fork) and one stem (`physical`). None wasted. Running total: 4 for A
+(2 wasted), 2 dumps, 1 stem = 7.
