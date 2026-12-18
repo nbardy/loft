@@ -24,6 +24,18 @@ node scenes/serenity_studies/planet/study.cjs --out planet-round2 --stills 7,10.
 cache keys and the frame count. The page is `~/git/loft/out/serenity-studies/planet-round2/index.html` (built by
 `page2.py`; the photograph crop pairs are listed in `pairs2.json`).
 
+Round 3 (cloud without a grid, over alpine) writes `planet-round3` with `page3.py`:
+
+```sh
+node scenes/serenity_studies/planet/study.cjs --out planet-round3 --stills 7,10.25,12 \
+  --only original,soft,alpine,calm,clean,flow,cells,cloud-alpine,cloud-body,cloud-wisps,cloud-calm,cloud-flow,cloud-cells \
+  --bare-large 7,10.25,12 --big clean,cells --clips clean,cells --skip shimmer
+```
+
+`--chart` adds a top-down view of each chosen variant (`Planet.z = 1`): a patch of the globe at the film's 2400 footprint, as a
+satellite sees it. `grid.py` measures cloud-only renders for a lattice (autocorrelation periodicity on the chart view; orientation and
+spectrum indices on screen tiles) and the size power law. Variants 18–20 and 25–31 are diagnostics or round 3 variants (see `variants.js`).
+
 Each render batch runs under `agent-build --gpu-share` and lasts under about 8 minutes. Pass `--direct` if you
 are already inside a GPU slot. A frame is cached by a hash of the shared sources, the
 WGSL chunks the variant actually reaches (its dispatcher case, its handler and everything

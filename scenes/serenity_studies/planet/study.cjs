@@ -22,7 +22,8 @@ const OUT=path.join(os.homedir(),'git/loft/out/serenity-studies',ROUND)
 const CACHE=path.join(OUT,'cache'),CACHE1=path.join(os.homedir(),'git/loft/out/serenity-studies/planet/cache')
 const WORK=path.join(root,'out/serenity-study-planet')
 const LOFT=process.env.LOFT||path.join(root,'target/lab/loft')
-const GRAPHS={shot:'scenes/serenity_studies/planet/fitted.loft',bare:'scenes/serenity_studies/planet/planet-only.loft'}
+// chart: the planet-only graph with Planet.z = 1, a top-down patch of the globe (round 5's grid measure).
+const GRAPHS={shot:'scenes/serenity_studies/planet/fitted.loft',bare:'scenes/serenity_studies/planet/planet-only.loft',chart:'scenes/serenity_studies/planet/planet-only.loft'}
 const SMALL='1200x520',LARGE='2400x1040'
 
 // ---- arguments
@@ -64,7 +65,8 @@ for(const v of chosen){
   for(const t of skip.has('times')?[10.25]:STILLS)jobs.push(job(v,'shot',t,SMALL))
   jobs.push(job(v,'bare',10.25,SMALL),job(v,'bare',10.25,LARGE))
   if(!skip.has('shimmer'))for(const t of SHIMMER)for(const size of [SMALL,LARGE])for(let k=0;k<5;k++)jobs.push(job(v,'bare',t+k*STEP,size))
-  if(!skip.has('clips')){
+  // --clips a,b limits which chosen variants get a clip (round 3 copies alpine's from round 2).
+  if(!skip.has('clips')&&(!argv.includes('--clips')||list(opt('--clips')).includes(v.name))){
     const clipName=`${v.name}-clip-${keys.get(v.name)}.mp4`
     const mp4=fs.existsSync(path.join(CACHE1,clipName))?path.join(CACHE1,clipName):path.join(CACHE,clipName)
     const frames=[]
@@ -80,7 +82,12 @@ for(const v of chosen){
 // The original's 2400 frame gives the hull mask for the high-frequency measure.
 for(const v of [byName.get('original'),...big])jobs.push(job(v,'shot',10.25,LARGE))
 // Round 2 also shows the top two at 12 s, where the limb (and any airglow) is in frame.
-if(ROUND!=='planet')for(const v of [byName.get('soft'),...big])jobs.push(job(v,'shot',12,LARGE))
+if(ROUND==='planet-round2')for(const v of [byName.get('soft'),...big])jobs.push(job(v,'shot',12,LARGE))
+// --bare-large / --shot-large 7,10.25,12: 2400 frames of the chosen variants (round 3's cloud diagnosis and stills).
+for(const t of list(opt('--bare-large','')).map(Number))for(const v of chosen)jobs.push(job(v,'bare',t,LARGE))
+for(const t of list(opt('--shot-large','')).map(Number))for(const v of chosen)jobs.push(job(v,'shot',t,LARGE))
+// --chart: the top-down patch of each chosen variant at 2400 (time does not matter; 10.25 s).
+if(argv.includes('--chart'))for(const v of chosen)jobs.push(job(v,'chart',10.25,LARGE))
 // --check0: variant 0 through the fork against fitted-native.cjs, both rendered now.
 if(argv.includes('--check0'))jobs.push({...job(byName.get('original'),'shot',10.25,SMALL),file:path.join(WORK,'check0-fork.png'),fresh:true},
   {native:true,time:10.25,size:SMALL,file:path.join(WORK,'check0-native.png'),fresh:true})
@@ -181,7 +188,8 @@ jobs:jobs.filter(j=>!j.file.startsWith(WORK)),warps,mask,maskLarge,
   clips:clips.map(c=>({name:c.v.name,mp4:c.mp4})),metricsOnly:ROUND!=='planet'}
 fs.writeFileSync(path.join(WORK,'plan.json'),JSON.stringify(plan))
 execFileSync('uv',['run','--quiet','--with','pillow','--with','numpy','python','-I',path.join(here,'publish.py'),path.join(WORK,'plan.json')],{stdio:'inherit'})
-if(ROUND!=='planet')execFileSync('uv',['run','--quiet','--with','pillow','--with','numpy','python','-I',path.join(here,'page2.py'),path.join(WORK,'plan.json')],{stdio:'inherit'})
+const PAGE={'planet-round2':'page2.py','planet-round3':'page3.py'}[ROUND]
+if(PAGE&&!argv.includes('--nopage'))execFileSync('uv',['run','--quiet','--with','pillow','--with','numpy','python','-I',path.join(here,PAGE),path.join(WORK,'plan.json')],{stdio:'inherit'})
 
 // ---- one batch inside the GPU slot
 function worker(file){
@@ -193,7 +201,7 @@ function worker(file){
     if(j.native){execFileSync('node',['scenes/orbital_burn/fitted-native.cjs','Flight',String(j.time),j.size,j.file],{stdio:['ignore','ignore','inherit']});continue}
     const [w,h]=j.size.split('x').map(Number),pose=rig.pose('Flight',j.time)
     const data={Lens:rig.pack(pose,w,h),Dials:rig.dials(),Gear:rig.gearRows(pose.fold),
-      Planet:new Float32Array([j.id,j.graph==='bare'?1:0,0,0])}
+      Planet:new Float32Array([j.id,j.graph==='shot'?0:1,j.graph==='chart'?1:0,0])}
     const args=['render',GRAPHS[j.graph],'--size',j.size,'--time',String(j.time),'--out',j.file]
     // planet-only.loft declares no Transfer table (it has no hull lighting).
     for(const key of Object.keys(hashes))if(j.graph==='shot'||key!=='Transfer')args.push('--table',`${key}=${assetDir}/${key}.bin`)
