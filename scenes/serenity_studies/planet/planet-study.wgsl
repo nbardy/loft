@@ -52,6 +52,9 @@ fn studyPlanet(ray: vec3f,pixel: f32) -> vec3f {
         case 29u: { return variantClean(g); }
         case 30u: { return diagSnowAlpine(g); }
         case 31u: { return diagSnowBent(g); }
+        case 32u: { return variantMoonlitClean(g); }
+        case 33u: { return diagMoonCloud(g); }
+        case 34u: { return diagMoonCloudOld(g); }
         default: { return vec3f(4.,0.,4.); }
     }
 }
@@ -1311,3 +1314,58 @@ fn variantClean(g: PsGlobe) -> vec3f {
 }
 fn diagSnowAlpine(g: PsGlobe) -> vec3f { let l = prLand(g.n,g.px); return pdGrey(g,prAlps(g.n,l,g.px).x); }
 fn diagSnowBent(g: PsGlobe) -> vec3f { let l = prLand(g.n,g.px); return pdGrey(g,pcAlps(g.n,l,g.px).x); }
+
+// ---------------------------------------------------------------- round 6: moonlit, grid-free (the owner's default)
+// pcBody with both threshold edges lowered by .019: the bent body made 18% less cloud than psCloud
+// (top-down chart, cloud-calm against cloud-alpine); on the body's Gaussian model this one shift returns it.
+fn pmBody(g: PsGlobe,m: vec3f,k: f32) -> f32 {
+    let z = dot(m,PS_POLE);
+    let q0 = (m+(k-1.)*z*PS_POLE)*23.;
+    let a = pcBent(q0);
+    let b = psFade(62.,g.px)*pcBent(PS_ROT*q0*2.71+vec3f(8.1,1.3,4.7));
+    let c = psFade(140.,g.px)*pcBent(PS_ROT*PS_ROT*q0*6.13+vec3f(3.4,6.6,.9));
+    let d = psFade(417.,g.px)*pcBent(PC_RINV*q0*18.13+vec3f(5.5,2.2,7.3));
+    let detail = smoothstep(0.,.038,g.limb);
+    return smoothstep(.321,.741,.5+.922*(.33*a+.31*b+detail*(.22*c+.14*d)));
+}
+fn pmCoarse(m: vec3f,k: f32) -> f32 {
+    let z = dot(m,PS_POLE);
+    let q0 = (m+(k-1.)*z*PS_POLE)*23.;
+    return smoothstep(.321,.741,.5+.922*(.33*pcBent(q0)+.31*pcBent(PS_ROT*q0*2.71+vec3f(8.1,1.3,4.7))));
+}
+
+// Moonlit's cloud (wisp strength 5, as prSoft(g,5.)) rebuilt on clean's bent lattices, with streaks
+// along the wind in place of the uniform weave. x opacity, y top light, z ground shadow.
+fn pmCloud(g: PsGlobe) -> vec3f {
+    let c = pmBody(g,g.n,2.35);
+    let body = c*c;
+    let thin = 1.-smoothstep(.1,.7,body);
+    let a = clamp(body*(1.+5.*thin*(pcStreaks(g.n,g.n,2.5,g.px)-.5)),0.,1.);
+    let c1 = pmCoarse(normalize(g.n+.004*pcSt(g)),2.35);
+    let cs = pmCoarse(psSunward(g.n,.002),2.35);
+    return vec3f(a,1.+(body-c1*c1),.35*cs*cs);
+}
+
+// variantMoonlit line for line, with two changes: the cloud is pmCloud and the snow is pcAlps. The lights
+// still take moonlit's own valley field (prAlps), so the light web is exactly moonlit's.
+fn variantMoonlitClean(g: PsGlobe) -> vec3f {
+    var terrain = vec3f(0.);
+    if(g.limb>0.){
+        let cl = pmCloud(g);
+        let a = .8*cl.x;
+        let l = prLand(g.n,g.px);
+        let land = prLandMask(l,g.px);
+        let alps = pcAlps(g.n,l,g.px);
+        let shelf = smoothstep(PR_SEA-.04,PR_SEA,l)*(1.-land);
+        let tex = psFbm(g.n+vec3f(4.,4.,1.),30.,6,.55,g.px);
+        let sea = mix(vec3f(.0012,.0028,.0055),vec3f(.003,.010,.013),shelf);
+        var ground = mix(sea,vec3f(.007,.010,.013)*(.8+.4*tex),land);
+        ground = mix(ground,vec3f(.084,.10,.133),alps.x);
+        terrain = mix(ground*(1.-cl.z),vec3f(.077,.092,.119)*cl.y,a)*g.day;
+        terrain += prLights(g,prSettle(g,l,land,prAlps(g.n,l,g.px)),a,1.4);
+    }
+    let s = prSoftAir();
+    return prFinish(g,terrain,PrAir(.35*s.haze*vec3f(.8,.95,1.2),.3*s.halo,.12*s.line,1.));
+}
+fn diagMoonCloud(g: PsGlobe) -> vec3f { return pdGrey(g,.8*pmCloud(g).x); }
+fn diagMoonCloudOld(g: PsGlobe) -> vec3f { return pdGrey(g,.8*prSoft(g,5.).x); }

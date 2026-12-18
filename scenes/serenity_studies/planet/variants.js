@@ -61,4 +61,8 @@ module.exports=[
     what:'Calm\'s cloud over alpine with the snow\'s lattice bent as well: the snow keeps its octaves and amount, without peaks on a grid.'},
   {id:30,name:'snow-alpine',handler:'diagSnowAlpine',what:'Diagnostic: alpine\'s snow cover alone, as grey.'},
   {id:31,name:'snow-bent',handler:'diagSnowBent',what:'Diagnostic: the snow on bent lattices alone, as grey.'},
+  {id:32,name:'moonlit-clean',handler:'variantMoonlitClean',
+    what:'Moonlit (the default) without the grid: its light, airglow and lights as they are, with clean\'s bent-lattice snow and cloud, the cloud amount restored.'},
+  {id:33,name:'cloud-moonclean',handler:'diagMoonCloud',what:'Diagnostic: moonlit-clean\'s cloud opacity alone, as grey.'},
+  {id:34,name:'cloud-moonlit',handler:'diagMoonCloudOld',what:'Diagnostic: moonlit\'s cloud opacity alone, as grey.'},
 ]

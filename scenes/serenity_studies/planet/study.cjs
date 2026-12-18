@@ -59,12 +59,15 @@ const job=(v,graph,time,size)=>{
 }
 
 // ---- what to render
-const STILLS=list(opt('--stills','5,7,8.5,10.25,12')).map(Number),CLIP={from:6,to:12,fps:24},SHIMMER=[7,10],STEP=1/48
+const STILLS=list(opt('--stills','5,7,8.5,10.25,12')).map(Number)
+const SHIMMER_SIZES=list(opt('--shimmer-sizes','1200x520,2400x1040')),CLIP={from:6,to:12,fps:24},SHIMMER=[7,10],STEP=1/48
 const jobs=[],clips=[]
 for(const v of chosen){
   for(const t of skip.has('times')?[10.25]:STILLS)jobs.push(job(v,'shot',t,SMALL))
   jobs.push(job(v,'bare',10.25,SMALL),job(v,'bare',10.25,LARGE))
-  if(!skip.has('shimmer'))for(const t of SHIMMER)for(const size of [SMALL,LARGE])for(let k=0;k<5;k++)jobs.push(job(v,'bare',t+k*STEP,size))
+  // --shimmer a,b and --shimmer-sizes 1200x520 limit the motion frames (round 4 measures one variant at 1200).
+  if(!skip.has('shimmer')&&(!argv.includes('--shimmer')||list(opt('--shimmer')).includes(v.name)))
+    for(const t of SHIMMER)for(const size of SHIMMER_SIZES)for(let k=0;k<5;k++)jobs.push(job(v,'bare',t+k*STEP,size))
   // --clips a,b limits which chosen variants get a clip (round 3 copies alpine's from round 2).
   if(!skip.has('clips')&&(!argv.includes('--clips')||list(opt('--clips')).includes(v.name))){
     const clipName=`${v.name}-clip-${keys.get(v.name)}.mp4`
@@ -172,7 +175,7 @@ function warp(t,u,size){
 }
 fs.mkdirSync(path.join(OUT,'measure'),{recursive:true})
 const warps=[]
-if(!skip.has('shimmer'))for(const t of SHIMMER)for(const size of [SMALL,LARGE])for(let k=0;k<4;k++){
+if(!skip.has('shimmer'))for(const t of SHIMMER)for(const size of SHIMMER_SIZES)for(let k=0;k<4;k++){
   const f=path.join(WORK,`warp-${t}-${k}-${size}.f32`)
   if(!fs.existsSync(f))fs.writeFileSync(f,Buffer.from(warp(t+k*STEP,t+(k+1)*STEP,size).buffer))
   warps.push({t,k,size,file:f})
@@ -188,8 +191,8 @@ jobs:jobs.filter(j=>!j.file.startsWith(WORK)),warps,mask,maskLarge,
   clips:clips.map(c=>({name:c.v.name,mp4:c.mp4})),metricsOnly:ROUND!=='planet'}
 fs.writeFileSync(path.join(WORK,'plan.json'),JSON.stringify(plan))
 execFileSync('uv',['run','--quiet','--with','pillow','--with','numpy','python','-I',path.join(here,'publish.py'),path.join(WORK,'plan.json')],{stdio:'inherit'})
-const PAGE={'planet-round2':'page2.py','planet-round3':'page3.py'}[ROUND]
-if(PAGE&&!argv.includes('--nopage'))execFileSync('uv',['run','--quiet','--with','pillow','--with','numpy','python','-I',path.join(here,PAGE),path.join(WORK,'plan.json')],{stdio:'inherit'})
+const PAGE={'planet-round2':'page2.py','planet-round3':'page3.py','planet-round4':'page4.py'}[ROUND]
+if(PAGE&&!argv.includes('--nopage'))execFileSync('uv',['run','--quiet','--with','pillow','--with','numpy','--with','scipy','python','-I',path.join(here,PAGE),path.join(WORK,'plan.json')],{stdio:'inherit'})
 
 // ---- one batch inside the GPU slot
 function worker(file){

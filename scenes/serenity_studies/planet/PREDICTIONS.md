@@ -460,3 +460,12 @@ Snow alone, chart: alpine 0.441, bent 0.348.
 - Band: calm and clean 1.32 × alpine (0.86 × original), above my 0.9–1.1 × soft. The wind streaks add edges next to the hull. Cells 1.46 × alpine, inside its range.
 - The research note's size check: every layer, alpine's included, is steeper than real cloud (slope −1.1 to −1.3 against −0.66).
   Not a target this round.
+
+## Round 6: moonlit-clean (the owner's default, without the grid)
+
+Measured (planet-round4): cloud periodicity (top-down) 0.155 → 0.060; snow periodicity (film view, window on the snow, 12 s) 0.303 →
+0.096; cloud cover (top-down mean) 0.0161 → 0.0171, so the −18% of round 3 is returned with a 6% overshoot by one threshold shift of
+−0.019. Against moonlit at 10.25 s: sky, haze and airglow more than 12 px past the disc edge differ by at most 1 level (mean 0.05); lights
+where both cloud layers are clear by at most 2 (mean 0.6). Mean 1.00, p5 0.92, HF 1.07, band 1.27 × moonlit. Motion residual at
+1200: 1.25 × moonlit at 7 s, 1.06 × at 10 s (1.25 / 0.83 × the original). The 7 s rise is unexplained so far; the bent streak
+texture is the likely source. Ship: 0 px beyond the planet behind; max 2 levels where it is unchanged. Variant 0 matches.
