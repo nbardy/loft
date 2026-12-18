@@ -81,3 +81,28 @@ In `vent-close` the chimney is ~80 px across and an ember travels 200 to 1000 px
 
 What could break: an open arm crossing the chimney in the frame; embers drawn from the neck being too few at 9.3 s
 (then the puff is 3 or 4 embers); the vented embers popping in mid-air if the depth test hides them in the chimney.
+
+## Changes after the first renders (before scoring)
+
+- The coordinator passed on a second request: the tubes should be the ends of the ship's copper lines with sight
+  glasses. The tubes now continue the coupling's copper return lines (README: which line feeds which tube), with a
+  sight-glass span (an open gap between two collars), and embers run along them from the base plate before leaving
+  the mouth. The tube renders use throat-bold, not onion.
+- The vent at 9.3 s was lost in the nozzle's own stream (from 8.9 s); it now opens at 7.7 s.
+
+## Score
+
+- **Neck reading, shapes**: as predicted. Throat shapes read at 6 s; throat-bold also at 7 and 10.25 s; modest is a
+  "tad". Hull shapes read less than their numbers suggested from the film's cameras, the opposite of my guess
+  ("read as a bigger change than their numbers"): the arms hide the hull end. Wrong.
+- **Arms**: no arm through the glass in any view; closed arms hug the new outline. Right.
+- **Embers inside the glass**: no ember outside the outline at 5, 6, 7 s in any shape. Right.
+- **Opening camera**: unchanged picture apart from the embers; the lens still clears the lip. Right.
+- **Today unchanged**: equal pixels at 2, 5.6, 10.25 s, and equal tables. Right.
+- **Tubes**: from the throat, the four mouths read as glowing rings with embers streaming out (right); from outside
+  at 6 s and later the tubes are lost behind the glowing gas even at 15 px across (wrong: I predicted few-thick
+  reads at 5 to 10 px; it reads only with the glass cleared, in `tubes-close` / `side-clear`).
+- **Vent**: about 10 embers in the puff at 8.0 to 8.6 s in `vent-close` (inside my 10 to 25). Right. `vent-wide`
+  shows it poorly (not predicted).
+- Not scored: the tubes sheet and the 0 to 6 s clips were still queued behind the machine's disk gate (free disk
+  under 20 GB) when I stopped.
