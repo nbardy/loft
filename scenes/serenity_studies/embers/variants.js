@@ -34,7 +34,9 @@ const PAGES={
       'great-circle arcs of constant width that close into panels, the outline is an exact disc, every plate has the same '+
       'brightness and the ball spins rigidly. Here each surface is band-limited, domain-warped simplex FBM with rotated '+
       'octaves, seeded by the ember\'s id and evolving over its life, on an outline that is noise too. comet-a comes first as the '+
-      'reference. Crops are 3x at 3.9 s and at 4.4 s, while the wave passes; the close-ups are rendered at 2400x1040.'},
+      'reference. Crops are 3x at 3.9 s and at 4.4 s, while the wave passes; the close-ups are rendered at 2400x1040. '+
+      'Stopped early at the owner\'s request: only smolder-comet and ash-crust have clips and stills; burn-front, veined-char '+
+      'and lump are shown in the close-ups only.'},
 }
 const timing=over=>Object.freeze({...ORIGINAL,...over})
 

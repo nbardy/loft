@@ -308,3 +308,23 @@ mean and the spitter's smear shows, as before.
   Still below the noise of a contended frame time.
 - No shimmer: every octave is band-limited and every drift is slow. The clips should show slow creeping change, not
   crawling.
+
+### Round 5 score (stopped early at the owner's request: two clips rendered)
+
+Rendered: close-ups of all five looks at 4.4 s, 2400x1040, before and after one retune. Clips (0-5 s) and stills of
+smolder-comet and ash-crust only. Not rendered: clips and 1200-wide stills of burn-front, veined-char and lump (their
+first-pass stills predate the retune and are not shown), the comet-a close-up, and a look-0 match run. That last one
+is not needed: look 0 does not read `looks.wgsl`, and the film sources are unchanged since the last passing match
+(983a5859), so its frames have the same cache key and the same pixels.
+
+- **Noise scale: wrong in the first pass.** Base frequencies of 1.3 to 1.7 cycles per radius with octaves kept down
+  to 2 px read as sandpaper grain, not smolder. Halving the frequencies, using three octaves and stopping at 3 px gave
+  islands and fronts. That retune is what made the looks work.
+- **burn-front: right after the retune.** Irregular char lumps with ragged glowing fronts, every one different.
+- **veined-char: the predicted risk happened.** At 8 to 16 px the ridged veins are one or two octaves and read as
+  glittery specks, not veins. It is the weakest look.
+- **ash-crust: right.** Pale grey ash patches over orange; the most different look.
+- **lump: first pass wrong, then right.** Outline noise at 1.1 and 2.6 cycles made 5 to 7 even lobes: maple leaves.
+  At .75 and 1.6 cycles they are soft, irregular molten blobs with bright thin edges.
+- **smolder-comet: right.** Burn-front heads with comet-a's tails.
+- Shimmer and cost: judged only on the two clips; not measured.
