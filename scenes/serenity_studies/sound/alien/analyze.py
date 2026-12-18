@@ -315,13 +315,14 @@ def stems(out):
 
 
 def mixes(out, names):
-    """The film mixes as a small speaker gives them: 4th-order high-pass at 150 Hz."""
+    """The page's 6 s clips as a small speaker gives them: 4th-order high-pass at 150 Hz."""
     out = Path(out)
     sos = signal.butter(4, 150, fs=RATE, btype="highpass", output="sos")
     kpre = signal.butter(2, 38, fs=RATE, btype="highpass", output="sos")   # a plain stand-in for K-weighting's low cut
     report = {}
+    ring = signal.butter(4, (600, 4000), fs=RATE, btype="bandpass", output="sos")
     for name in names:
-        x = wav16(out / f"{name}.wav")
+        x = wav16(out / "media" / f"{name}-6s.wav")
         m = x.mean(axis=1)
         lap = signal.sosfilt(sos, m)
         row = {"bands_0_6": shares(m), "level_0_6_dbfs": round(db(rms(m[:6 * RATE])), 1), "laptop_level_0_6_dbfs": round(db(rms(lap[:6 * RATE])), 1)}
@@ -330,6 +331,8 @@ def mixes(out, names):
             hit = loudest(sig, 3.8, 5.0, 0.4)
             row[f"ring_over_gap_{label}_db"] = round(db(hit["rms"] / max(gap, 1e-12)), 1)
             row[f"ring_peak_t_{label}"] = hit["t"]
+        row["band_600_4k_dbfs"] = round(db(rms(signal.sosfilt(ring, x, axis=0)[:6 * RATE])), 1)
+        row["crest_3_6_db"] = round(db(np.abs(x[3 * RATE:]).max() / rms(x[3 * RATE:])), 1)
         row["hit_lost_on_laptop_db"] = round(db(loudest(m, 3.8, 5.0, 0.4)["rms"]) - db(loudest(lap, 3.8, 5.0, 0.4)["rms"]), 1)
         if name.endswith("-alone"):
             row["bands_0_6"]["envelope_250ms_db"] = envelope(m)
@@ -346,8 +349,10 @@ def pluck(out, names):
     (out / "spec").mkdir(exist_ok=True)
     report = {}
     for name in names:
-        m = wav16(out / f"{name}.wav").mean(axis=1)
-        report[name] = {"ring_2_3.90_4.40": glide(m, 3.90, 4.40), "ring_1_0.76_1.26": glide(m, 0.76, 1.26), "between_2.0_3.5": glide(m, 2.0, 3.5)}
+        m = wav16(out / "media" / f"{name}-6s.wav").mean(axis=1)
+        report[name] = {"ring_2_3.90_4.40": glide(m, 3.90, 4.40), "ring_1_0.76_1.26": glide(m, 0.76, 1.26), "between_2.0_3.5": glide(m, 2.0, 3.5),
+                        "swell_3.0_to_4.4_db": round(db(rms(m[int(4.25 * RATE):int(4.5 * RATE)]) / rms(m[int(3.0 * RATE):int(3.25 * RATE)])), 1),
+                        "swell_4.0_to_4.4_db": round(db(rms(m[int(4.3 * RATE):int(4.5 * RATE)]) / rms(m[int(3.95 * RATE):int(4.05 * RATE)])), 1)}
         zoom(m, out / "spec" / f"zoom-{name}.webp", f"{name}: the second ring")
     (out / "pluck.json").write_text(json.dumps(report, indent=1))
     for k, v in report.items():

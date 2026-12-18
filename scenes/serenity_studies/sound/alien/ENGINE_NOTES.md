@@ -127,3 +127,28 @@ artefact from a mode that happens to sit there (the crystal shell has one at 288
 
 Three batches, 27 stems, none wasted: 12 (first bake), 12 (bottle's field profile, the beat's low-pass, the lurch),
 3 (slot jitter). Plus one probe of the existing opening for the swarm's tables.
+
+## Round 2 (the same day): what else was missing
+
+**A15. A level relative to another layer cannot be said in the scene.** The owner heard the film's bed, not the engine:
+the bed was 7 dB over it. "The engine in front, the glass 4 dB under it, the bed 1 dB under the engine's quietest
+half second" is three statements about measured levels of layers. The scene has `hum`, `dive`, `glass` as bare
+multipliers; the statements live in `page.js`, after the bake, on stems baked apart. It works only because
+everything is linear. F10, F30, F34, A10 again, now with the owner's ear as the cost.
+
+**A16. The film's meters assume the film's bed.** With the engine and the glass in front and no film bed, every row
+fails at least one gate: crest above 16 dB somewhere, and under the bright shell `chamber_mono` (16.9 dB), which is the
+shell's own stereo cancelling and had been covered by the bed. Nothing told the author that the bed was doing that.
+
+**A17. A law added to a pass changes the bytes of what did not use it.** The dive gained six parameters whose defaults
+reproduce the first bake's law, each behind an `if`, and the first bake's expression is kept word for word. The old
+stem still came out different at -101 dB. Bit-for-bit reproduction of a stem is not something an author can promise
+across an edit to its shader; the checks here are now "the same to -100 dB" plus one full rebake.
+
+**A18. Twelve parameters reach the shader as four `v4` read by position** (`levels`, `tune_law`, `bubble_law`,
+`extra_law`): `more.w` is the dive's teeth and `more.x` is the hum's level. F16, worse.
+
+**A19. The strikes' shove was one line and no shader**: `if j == 10 { return shove * shoved(p) }` in `shape`. That is the
+engine at its best: a body takes an event because the scene says so.
+
+Bakes in round 2: 5 (the new parts), 18 (everything again from the final shader), 1 (Dragon as one scene). None wasted.

@@ -379,3 +379,58 @@ pulse at 43 to 51 Hz, which is the horn's risk (a motor); it keeps the least for
 Film meters, predicted: with nothing but these three layers before 12.75 s, the crest gates (7 to 16 dB per cue) are
 the risk. C should pass; A and B are within 1 to 2 dB of the gate alone and may fail `chamber_crest` or
 `throat_crest`. The dive's first-bake stem must come out the same bytes after the shader gained its new laws.
+
+# Round 2, after the bake
+
+**The new parts against the sketch** (shares 20-60 / 60-120 / 120-400 %): hum 89.2 / 9.3 / 1.5 (predicted 89 / 9 / 1.5);
+the strikes' shove 76.6 / 19.3 / 4.0 (76.6 / 19.3 / 4.0); the leaning bubble 71.6 / 22.9 / 5.5 (71.5 / 22.9 / 5.6); the
+breathing bubble 71.3 / 19.4 / 9.2 (71.3 / 19.4 / 9.2, after its pulse was made sharper than first written: at most
+k = 9 and half as sharp at amplitude 4, because the first setting kept only -16.8 dB for a small speaker).
+**Missed:** the first Dive's stem was to be the same bytes under the new shader. It differs at -101 dB: the same
+arithmetic in a different order. Every stem was baked again from the final shader.
+
+**The pluck, gone.** Longest slide of a tone above 100 Hz at the second ring (3.90 to 4.40 s), each roar alone:
+
+| | Longest slide | Octaves slid in the half second | Starts above 200 Hz |
+|---|---|---|---|
+| Dive alone | 240 to 132 Hz in 110 ms (0.87 octave, -12.3 dB) | 1.65 | yes |
+| Bloom as first built | 246 to 164 Hz in 85 ms (0.58 octave, -17.7 dB) | 1.41 | yes |
+| A Struck | none | 0 | no |
+| B Sway | 120 to 105 Hz in 10 ms (0.19 octave, -10.6 dB) | 0.52 | no |
+| C Breath | 170 to 152 Hz in 10 ms (0.16 octave, -12.6 dB) | 0.16 | no |
+| the bottle's grain alone (the measure's floor) | 188 to 132 Hz in 85 ms (0.51 octave, -13.8 dB) | 0.67 | no |
+
+At the first ring the new Blooms' longest runs are 0.24 to 0.31 octave from 170 to 182 Hz (the grain); the first
+Bloom's started at 220 Hz. Sway's second harmonic does slide as predicted (0.19 octave from 120 Hz against 0.15).
+
+**The three Blooms against the table above** (alone, 0 to 6 s):
+
+| | A Struck | B Sway | C Breath |
+|---|---|---|---|
+| Shares, predicted | 54 / 30 / 16 | 59 / 30 / 11 | 68 / 22 / 10 |
+| Shares, measured | 52.6 / 30.3 / 17.0 | 52.5 / 31.2 / 16.2 (low band missed by 6.5) | 63.1 / 23.2 / 13.6 |
+| Laptop keeps: predicted, measured | -9.1, -8.9 dB | -10.6, -8.8 dB | -11.3, -9.6 dB |
+| Ring over gap: predicted, measured | 13.0, 13.8 dB | 15.5, 16.5 dB | 11.1, 11.3 dB |
+| Crest 3 to 6 s: predicted, measured | 16.9, 19.5 dB (**miss**) | 18.2, 16.6 dB | 16.9, 14.3 dB |
+| Loudest 100 ms: predicted, measured | 4.43, 4.45 s | 4.40, 4.51 s | 4.43, 4.47 s |
+| Swell, 3.0 to 4.4 s (the first Bloom: 18.8 dB, 9.4 of it after 4.0 s) | 15.6 dB, 10.8 after 4.0 s | 17.0 dB, 7.3 after 4.0 s | 10.3 dB, 4.6 after 4.0 s: it starts at 3.5 s |
+
+**Every "with a shell" row** (rows.json `fore`; rms 0 to 6 s in the mix). By construction the glass is 4.0 dB under the
+engine and the engine is 1.0 dB over the bed in its worst half second, in all 18 rows. Engine over bed, 0 to 6 s:
+Breath 5.7 (crystal) and 5.4 dB (bright); Sway 10.2 and 11.6; Struck 8.4 and 8.0; first Bloom 10.7 and 11.8; Dragon 8.3
+and 8.3; Bottle 6.9 and 6.9; Horn 15.6 and 15.6; Beat 19.0 and 23.8; Dive 47.1 and 47.1 (no audible bed: it is silent
+between rings). Predicted 6 to 12 dB: Breath is just under, Horn, Beat and Dive are over. The bright mix over its
+crystal twin from 600 Hz to 4 kHz: 10.1 to 12.3 dB (predicted at least 10). Engine levels: -28.4 to -32.4 dBFS, against
+-34.1 on the first page; the film's bed, where it is kept for comparison, is at -27.4 dBFS; the hum under Breath
+is at -35.5 dBFS.
+
+**Film meters on the new mixes** (no film bed, no fizz before 12.75 s). Predicted: C should pass, A and B may fail a crest
+gate. Measured:
+- Breath, crystal: fails `iris_crest` only (17.3 dB at 6 to 9 s; gate 16). The two cues of the opening pass (15.4, 13.5).
+- Sway, crystal: `chamber_crest` 17.3, `iris_crest` 16.7, `escape_crest` 17.8. Struck, crystal: 18.3, 19.1, 17.8, 16.6.
+- Dragon, crystal: `escape_crest` 16.3 only. Horn, crystal: `chamber_crest` 16.1, `escape_crest` 16.1.
+- **Every bright row fails `chamber_mono`**: 16.8 to 17.0 dB of cancellation when folded to mono, 0 to 3 s. It is the
+  bright shell's own (the same in every engine's row); the film's bed covered it (0.4 dB on the fire row).
+- The comparison row (Breath, crystal, on the film's bed with the film's late fizz, as the first page mixed): passes.
+So no engine-in-front mix passes all of the film's gates. The gates assume the film's bed: it is what kept the crest
+under 16 dB and the mono fold filled. That is a finding about the gates and the bright shell as much as the engines.

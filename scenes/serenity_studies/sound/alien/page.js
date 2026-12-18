@@ -1,19 +1,19 @@
 #!/usr/bin/env node
-// The film's first six seconds with each alien engine: alone, under the crystal shell and under the bright shell,
-// with the fire roar first as the reference.
+// The film's first six seconds with each alien engine: alone, with the crystal shell and with the bright shell,
+// on no bed and on the machine's own bed, with the fire roar as the reference.
 //   node scenes/serenity_studies/sound/alien/page.js
 // Reads ~/git/loft/out/audio-engine/alien/stems/*.wav32f (bake.js) and measure.json (analyze.py stems), writes
-// index.html, NAME.wav (16-bit, 18 s), media/NAME-6s.wav, media/picture-6s.mp4, mixes.json, rows.json.
+// index.html, NAME.wav (16-bit, 18 s, the rows that are whole film mixes), media/NAME-6s.wav, media/picture-6s.mp4,
+// mixes.json, pluck.json, rows.json.
 //
-// The mix is the existing page's (../engine/page.js, which runs on require, so its functions are copied and marked):
-//   mix = scale0 * (rest + fizz + g * master(chamber)), g solved so 0 to 5 s is the original's loudness + 0.8 LU.
-// What is new here:
-//   - a chamber is a sum of stems baked apart: the struck glass, plus one engine at a level. The scene is linear
-//     in both (bake.js `check-sum`), and so is the film's master.
-//   - an engine's level under a shell is set so that it is as loud (BS.1770, 0 to 5 s, in mix units) as the fire
-//     roar is under that shell: the opening's stem less the glass baked alone.
-//   - the film's flash fizz (1 to 6.7 kHz noise sprays, one per flash) is left out of the alien rows. It is
-//     noise, and reads as sparks.
+// Two kinds of mix.
+//   The fire rows are the existing page's (../engine/page.js, which runs on require, so its functions are copied and
+//   marked): mix = scale0 * (rest + fizz + g * master(chamber)), g solved so 0 to 5 s is the original's loudness + 0.8 LU.
+//   The alien rows have none of the film's bed (`rest` is the throat's wheel, valve and duct air: a fire-style rumble)
+//   before the film's hush. They are three layers of the same machine, each a sum of stems baked apart (the scene and
+//   the film's master are linear): the engine; the struck glass 4 dB under it; the windings' hum 1 dB under the
+//   engine's quietest half second. One gain on the three is solved to the same loudness. "Alone" is the engine at
+//   exactly its level in that mix.
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), crypto = require('node:crypto')
 const {execFileSync, spawnSync} = require('node:child_process')
 
@@ -28,7 +28,6 @@ const CACHE = path.join(OUT, 'cache'), MEDIA = path.join(OUT, 'media')
 const OLD_CACHES = [path.join(SHARED, 'cache'), path.join(PRIMARY, 'out/serenity-studies/sound-round3/cache')]   // same keys, read only
 fs.mkdirSync(CACHE, {recursive: true}); fs.mkdirSync(MEDIA, {recursive: true})
 const {RATE, LENGTH} = film, FIVE = 5 * RATE, SIX = 6 * RATE
-const SOLO_DB = 6          // an engine alone is played this much above its level in the crystal mix
 const OFFSET = .8          // round 3: the opening is the original + 0.8 LU
 
 // ---- copied from ../engine/page.js (sha, cached, writeWav, lufs) ----
@@ -168,49 +167,94 @@ const SHELLS = ['crystal', 'bright']
 // Dragon: the horn (flare, lurch); the dive at BLOW[0] times the horn's level where it lands (4.2 to 4.6 s); the
 // bottle's grain at BLOW[1] times the horn's level over the six seconds.
 const BLOW = (process.env.ALIEN_BLOW || '3,0.4').split(',').map(Number)
+const raw = name => S(name).raw
 function dragon() {
-  const h = S('horn-dragon').raw, d = S('dive-dragon').raw, b = S('bottle-dragon').raw
+  const h = raw('horn-dragon'), d = raw('dive-dragon'), b = raw('bottle-dragon')
   return [['horn-dragon', 1], ['dive-dragon', BLOW[0] * rmsOf(h, 4.2, 4.6) / rmsOf(d, 4.2, 4.6)], ['bottle-dragon', BLOW[1] * rmsOf(h, 0, 6) / rmsOf(b, 0, 6)]]
 }
-// Bloom: no horn. The dive; the bottle's grain a quarter of the dive's landing; the glass's beat at 0.7 of it.
+// Bloom as first built: the dive; the bottle's grain a quarter of the dive's landing; the glass's beat at 0.7 of it.
 function bloom(shell) {
-  const d = S('dive-dragon').raw, b = S('bottle-dragon').raw, g = S(`beat-${shell}`).raw, land = rmsOf(d, 4.2, 4.6)
+  const d = raw('dive-dragon'), b = raw('bottle-dragon'), g = raw(`beat-${shell}`), land = rmsOf(d, 4.2, 4.6)
   return [['dive-dragon', 1], ['bottle-dragon', .25 * land / rmsOf(b, 0, 6)], [`beat-${shell}`, .7 * land / rmsOf(g, 4.3, 4.8)]]
 }
+// Round 2. Struck: no dive. The beat; the strikes' shove on the mount level with it at the landing; the grain at GRAIN[0] of it.
+const GRAIN = (process.env.ALIEN_GRAIN || '0.35,0.25,0.2').split(',').map(Number)
+function struck(shell) {
+  const g = raw(`beat-${shell}`), s = raw('shove'), b = raw('bottle-dragon'), land = rmsOf(g, 4.3, 4.8)
+  return [[`beat-${shell}`, 1], ['shove', land / rmsOf(s, 4.2, 4.7)], ['bottle-dragon', GRAIN[0] * land / rmsOf(b, 0, 6)]]
+}
+// Sway: the first Bloom with the dive that only leans.
+function sway(shell) {
+  const d = raw('sway'), b = raw('bottle-dragon'), g = raw(`beat-${shell}`), land = rmsOf(d, 4.2, 4.6)
+  return [['sway', 1], ['bottle-dragon', GRAIN[1] * land / rmsOf(b, 0, 6)], [`beat-${shell}`, .7 * land / rmsOf(g, 4.3, 4.8)]]
+}
+// Breath: the bubble that stays on the note; the beat at 0.7 of its landing, the shove at half, the grain at a fifth.
+const CMIX = (process.env.ALIEN_C || '0.7,0.5').split(',').map(Number)
+function breath(shell) {
+  const d = raw('breath'), b = raw('bottle-dragon'), g = raw(`beat-${shell}`), s = raw('shove'), land = rmsOf(d, 4.2, 4.6)
+  return [['breath', 1], [`beat-${shell}`, CMIX[0] * land / rmsOf(g, 4.3, 4.8)], ['shove', CMIX[1] * land / rmsOf(s, 4.2, 4.7)], ['bottle-dragon', GRAIN[2] * land / rmsOf(b, 0, 6)]]
+}
+const ROUND2 = ['breath', 'sway', 'struck']
 const ENGINES = [
+  {id: 'breath', name: 'Bloom C: Breath', parts: breath},
+  {id: 'sway', name: 'Bloom B: Sway', parts: sway},
+  {id: 'struck', name: 'Bloom A: Struck', parts: struck},
+  {id: 'bloom', name: 'Bloom as first built', parts: bloom},
+  {id: 'dragon', name: 'Dragon', parts: dragon},
   {id: 'bottle', name: 'Bottle', parts: () => [['bottle', 1]]},
   {id: 'dive', name: 'Dive', parts: () => [['dive', 1]]},
   {id: 'horn', name: 'Horn', parts: () => [['horn', 1]]},
   {id: 'beat', name: 'Beat', parts: shell => [[`beat-${shell}`, 1]]},
-  {id: 'dragon', name: 'Dragon', parts: dragon},
-  {id: 'bloom', name: 'Bloom', parts: bloom},
-].filter(e => !process.env.ALIEN_ONLY || process.env.ALIEN_ONLY.split(',').includes(e.id)).filter(e => { try { e.parts('crystal').forEach(([n]) => S(n)); return true } catch (err) { console.log(`skipping ${e.id}: ${err.message}`); return false } })
+].filter(e => !process.env.ALIEN_ONLY || process.env.ALIEN_ONLY.split(',').includes(e.id))
 
-const rows = [], solved = {}
+// ---- levels: the engine and the glass in front, the machine's own bed under them ----
+const SHELL_UNDER_DB = Number(process.env.ALIEN_SHELL || 4)      // the glass sits this far under the engine (rms, 0 to 6 s)
+const BED_UNDER_DB = 1        // the bed sits this far under the engine's quietest half second between 1 and 6 s
+const BED_AT_MOST_DB = -3     // and never closer to the engine than this over 0 to 6 s
+const HUSH = Math.round(12.76 * RATE)   // the film's master is shut from 12.55 to 12.975 s: the film's own jump and wake follow
+const rms2 = (x, a = 0, b = 6) => { let e = 0; const i0 = Math.round(a * RATE), i1 = Math.round(b * RATE); for (let i = i0; i < i1; i++) e += x.L[i] * x.L[i] + x.R[i] * x.R[i]; return Math.sqrt(e / (2 * (i1 - i0))) }
+const db = x => 20 * Math.log10(Math.max(x, 1e-12))
+const scaled = (x, k) => { const L = new Float64Array(LENGTH), R = new Float64Array(LENGTH); for (let i = 0; i < LENGTH; i++) { L[i] = k * x.L[i]; R[i] = k * x.R[i] } return {L, R} }
+const withFilm = x => { for (let i = HUSH; i < LENGTH; i++) { x.L[i] += scale0 * rest.L[i]; x.R[i] += scale0 * rest.R[i] } return x }
+const HALVES = Array.from({length: 19}, (_, k) => 1 + k * .25)   // half-second windows from 1 to 6 s, every quarter second
+
+const rows = [], solved = {}, levels = {}, fore = {}
+// The fire roar, as on the main page: the film's bed and fizz, the opening's stem at the film's loudness.
 for (const shell of SHELLS) {
   const fire = S(`fire-${shell}`), g = solve(fire, fizz)
   solved[shell] = {g, fireLow: sum([[`fire-${shell}`, 1], [`shell-${shell}`, -1]])}
-  rows.push({id: `fire-${shell}`, group: 'fire', shell, kind: 'mix', gain_db: 20 * Math.log10(g), fizz: true, mix: mixOf(fire, g, fizz, rest)})
+  rows.push({id: `fire-${shell}`, group: 'fire', shell, kind: 'film', gain_db: db(g), mix: mixOf(fire, g, fizz, rest)})
 }
-const unit = x => { const L = new Float64Array(LENGTH), R = new Float64Array(LENGTH); for (let i = 0; i < LENGTH; i++) { L[i] = x.L[i]; R[i] = x.R[i] } return {L, R} }
-const scaled = (x, k) => { const y = unit(x); for (let i = 0; i < LENGTH; i++) { y.L[i] *= k; y.R[i] *= k } return y }
-const solo = 10 ** (SOLO_DB / 20)
-rows.push({id: 'fire-alone', group: 'fire', kind: 'alone', mix: scaled(solved.crystal.fireLow, scale0 * solved.crystal.g * solo)})
-const levels = {}
+rows.push({id: 'fire-alone', group: 'fire', kind: 'clip', mix: scaled(solved.crystal.fireLow, scale0 * solved.crystal.g)})
+rows.push({id: 'bed-film', group: 'bed', kind: 'clip', mix: scaled(rest, scale0)})
+const hum = S('hum')
 for (const e of ENGINES) {
   levels[e.id] = {}
   for (const shell of SHELLS) {
-    const {g, fireLow} = solved[shell], body = sum(e.parts(shell))
-    // As loud as the fire roar under this shell, in mix units.
-    const want = lufs(...Object.values(scaled(fireLow, scale0 * g)), 0, FIVE), have = lufs(...Object.values(scaled(body, scale0 * g)), 0, FIVE)
-    const level = 10 ** ((want - have) / 20)
-    const chamber = sum([[`shell-${shell}`, 1], [body, level]]), gain = solve(chamber, LATE)
-    levels[e.id][shell] = {level, parts: e.parts(shell), gain_db: 20 * Math.log10(gain), fire_gain_db: 20 * Math.log10(g)}
-    rows.push({id: `${e.id}-${shell}`, group: e.id, shell, kind: 'mix', gain_db: 20 * Math.log10(gain), fizz: false, mix: mixOf(chamber, gain, LATE, rest)})
+    const parts = e.parts(shell), body = sum(parts), glass = S(`shell-${shell}`)
+    const level = rms2(glass) * 10 ** (SHELL_UNDER_DB / 20) / rms2(body), engine = scaled(body, level)
+    let bed = rms2(engine) / rms2(hum) * 10 ** (BED_AT_MOST_DB / 20)
+    for (const t of HALVES) bed = Math.min(bed, rms2(engine, t, t + .5) / rms2(hum, t, t + .5) * 10 ** (-BED_UNDER_DB / 20))
+    const dry = sum([[glass, 1], [engine, 1]]), chamber = sum([[dry, 1], [hum, bed]])
+    // One gain on glass, engine and bed together: 0 to 5 s at the film's loudness. Nothing of the film's plays before the hush.
+    const unit = scaled(chamber, scale0), G = 10 ** ((target - lufs(unit.L, unit.R, 0, FIVE)) / 20)
+    const k = scale0 * G, E = scaled(engine, k), H = scaled(hum, k * bed), Sh = scaled(glass, k)
+    const worst = Math.min(...HALVES.map(t => db(rms2(E, t, t + .5) / Math.max(rms2(H, t, t + .5), 1e-12))))
+    levels[e.id][shell] = {level, bed, gain_db: db(G), parts}
+    fore[`${e.id}-${shell}`] = {engine_dbfs: db(rms2(E)), bed_dbfs: db(rms2(H)), shell_dbfs: db(rms2(Sh)),
+      engine_over_bed_db: db(rms2(E) / Math.max(rms2(H), 1e-12)), worst_half_second_db: worst, shell_under_engine_db: db(rms2(E) / rms2(Sh))}
+    rows.push({id: `${e.id}-${shell}`, group: e.id, shell, kind: 'film', gain_db: db(G), mix: withFilm(scaled(chamber, k))})
+    rows.push({id: `${e.id}-${shell}-dry`, group: e.id, shell, kind: 'clip', mix: scaled(dry, k)})
     if (shell === 'crystal') {
-      rows.push({id: `${e.id}-alone`, group: e.id, kind: 'alone', mix: scaled(body, scale0 * gain * level * solo)})
-      // The same mix with the film's flash fizz, to hear what leaving it out changed.
-      if (e.id === 'dragon') rows.push({id: 'dragon-crystal-fizz', group: e.id, shell, kind: 'mix', fizz: true, gain_db: 20 * Math.log10(solve(chamber, fizz)), mix: mixOf(chamber, solve(chamber, fizz), fizz, rest)})
+      rows.push({id: `${e.id}-alone`, group: e.id, kind: 'clip', mix: E})
+      if (e.id === ROUND2[0]) {
+        rows.push({id: 'bed-alien', group: 'bed', kind: 'clip', mix: H})
+        // The same glass and engine as the first page mixed them: on the film's bed, the engine as loud as the fire roar was.
+        const {g, fireLow} = solved[shell]
+        const old = 10 ** ((lufs(...Object.values(scaled(fireLow, scale0 * g)), 0, FIVE) - lufs(...Object.values(scaled(body, scale0 * g)), 0, FIVE)) / 20)
+        const was = sum([[glass, 1], [body, old]]), gain = solve(was, LATE)
+        rows.push({id: `${e.id}-${shell}-filmbed`, group: e.id, shell, kind: 'film', gain_db: db(gain), mix: mixOf(was, gain, LATE, rest)})
+      }
     }
   }
 }
@@ -223,33 +267,45 @@ for (const row of rows) {
   row.lufs_0_5 = lufs(m.L, m.R, 0, FIVE)
   row.peak = 0
   for (let i = 0; i < LENGTH; i++) row.peak = Math.max(row.peak, Math.abs(m.L[i]), Math.abs(m.R[i]))
-  writeWav(path.join(OUT, row.id + '.wav'), m.L, m.R)
+  if (row.kind === 'film') writeWav(path.join(OUT, row.id + '.wav'), m.L, m.R)
   const L = new Float64Array(SIX), R = new Float64Array(SIX)
   for (let i = 0; i < SIX; i++) { L[i] = fade(m.L[i], i); R[i] = fade(m.R[i], i) }
   writeWav(path.join(MEDIA, row.id + '-6s.wav'), L, R)
-  console.log(`${row.id}: ${row.kind === 'mix' ? `chamber gain ${row.gain_db.toFixed(2)} dB, ` : ''}0-5 s ${row.lufs_0_5.toFixed(2)} LUFS, sample peak ${(20 * Math.log10(row.peak)).toFixed(1)} dBFS`)
+  console.log(`${row.id}: ${row.gain_db !== undefined ? `gain ${row.gain_db.toFixed(2)} dB, ` : ''}0-5 s ${row.lufs_0_5.toFixed(2)} LUFS, sample peak ${db(row.peak).toFixed(1)} dBFS`)
   delete row.mix
 }
 const haveFilm = fs.existsSync(FILM)
 if (haveFilm) ff(['-i', FILM, '-t', '6', '-an', '-c:v', 'copy', '-movflags', '+faststart', path.join(MEDIA, 'picture-6s.mp4')])
 
 // ---- meters ----
-for (const row of rows.filter(r => r.kind === 'mix')) {
+const py = (args, what) => {
+  const r = spawnSync('uv', ['run', '--quiet', '--script', path.join(HERE, 'analyze.py'), ...args], {encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'inherit']})
+  if (r.status !== 0) throw Error(`analyze.py ${what} failed`)
+  return r.stdout
+}
+for (const row of rows.filter(r => r.kind === 'film')) {
   const file = path.join(OUT, row.id + '.wav')
   const r = spawnSync('uv', ['run', '--quiet', '--script', path.join(ROOT, 'tools/loft-verify/serenity-audio.py'), file], {cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26})
   let stats = null
   try { stats = JSON.parse(r.stdout).delivery[file] } catch (e) { /* recorded below */ }
   row.verify = {passed: !!stats?.passed && r.status === 0, failed_checks: stats?.failed_checks ?? null, true_peak_dbtp: stats?.true_peak_dbtp,
-    lufs: stats?.integrated_lufs ?? stats?.lufs, lr_correlation: stats?.lr_correlation, max_step: stats?.max_step,
+    lr_correlation: stats?.lr_correlation, max_step: stats?.max_step,
     cues: stats ? Object.fromEntries(Object.entries(stats.cues).map(([k, c]) => [k, {crest_db: c.crest_db, stereo_corr: c.stereo_corr, notch_db: c.mono_fold_max_notch_db}])) : null,
     stderr_tail: stats ? undefined : (r.stderr || '').split('\n').slice(-6).join('\n')}
   console.log(`${row.id}: serenity-audio ${row.verify.passed ? 'pass' : 'FAIL ' + (row.verify.failed_checks || ['no result']).join(', ')}`)
 }
-const an = spawnSync('uv', ['run', '--quiet', '--script', path.join(HERE, 'analyze.py'), 'mixes', OUT, ...rows.map(r => r.id)], {encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'inherit']})
-if (an.status !== 0) throw Error('analyze.py mixes failed')
-const mixes = JSON.parse(an.stdout)
+const mixes = JSON.parse(py(['mixes', OUT, ...rows.map(r => r.id)], 'mixes'))
+const pluckNames = ['bloom', ...ROUND2, 'dive', 'bottle'].filter(id => rows.some(r => r.id === `${id}-alone`)).map(id => `${id}-alone`)
+py(['pluck', OUT, ...pluckNames], 'pluck')
+const pluck = JSON.parse(fs.readFileSync(path.join(OUT, 'pluck.json')))
 const measure = JSON.parse(fs.readFileSync(path.join(OUT, 'measure.json')))
-fs.writeFileSync(path.join(OUT, 'rows.json'), JSON.stringify({target_lufs_0_5: target, scale: scale0, solo_db: SOLO_DB, levels, rows}, null, 2))
+// The glass must tell: the bright mix against its crystal twin, 600 Hz to 4 kHz.
+for (const e of ENGINES) for (const shell of SHELLS) {
+  const f = fore[`${e.id}-${shell}`]
+  f.mix_600_4k_dbfs = mixes[`${e.id}-${shell}`].band_600_4k_dbfs
+  f.bright_over_crystal_600_4k_db = mixes[`${e.id}-bright`].band_600_4k_dbfs - mixes[`${e.id}-crystal`].band_600_4k_dbfs
+}
+fs.writeFileSync(path.join(OUT, 'rows.json'), JSON.stringify({target_lufs_0_5: target, scale: scale0, rule: {SHELL_UNDER_DB, BED_UNDER_DB, BED_AT_MOST_DB}, levels, fore, rows}, null, 2))
 
 // ---- page ----
 const text = require('./text.js')
@@ -259,22 +315,38 @@ const row = id => rows.find(r => r.id === id)
 const play = (id, label) => row(id) ? `<button class="play" data-src="media/${id}-6s.wav" data-name="${esc(id)}">${esc(label)}</button>` : ''
 const verdict = r => !r?.verify ? '–' : r.verify.passed ? 'pass' : `<b class="miss">fail</b> ${esc((r.verify.failed_checks || ['no result']).join(', '))}`
 const BAND = ['20-60', '60-120', '120-400', 'above 400']
-const stemOf = id => id === 'fire' ? 'fire-alone-crystal' : id === 'beat' ? 'beat-crystal' : id === 'dragon' || id === 'bloom' ? null : id
 const bandCells = s => s ? BAND.map(b => `<td>${num(s[b])} %</td>`).join('') + `<td>${num(s.laptop_db)} dB</td>` : '<td colspan="5">–</td>'
+const buttons = id => `<p class="buttons">${play(`${id}-alone`, 'alone')}${play(`${id}-crystal-dry`, 'with crystal')}${play(`${id}-bright-dry`, 'with bright')}${play(`${id}-crystal`, 'with crystal, on the hum')}${play(`${id}-bright`, 'with bright, on the hum')}${play(`${id}-crystal-filmbed`, 'for comparison: with crystal on the film\'s bed, as the first page mixed it')}</p>`
+const slide = g => g?.longest_slide ? `${g.longest_slide.from_hz} to ${g.longest_slide.to_hz} Hz in ${Math.round(1000 * (g.longest_slide.to_s - g.longest_slide.from_s))} ms (${num(g.longest_slide.octaves, 2)} octave, ${num(g.longest_slide.loudest_db)} dB)` : 'none'
+const foreTable = ids => `<div class="scroll"><table><tr><th></th><th>engine</th><th>bed</th><th>glass</th><th>engine over bed</th><th>in the worst half second</th><th>glass under engine</th><th>600 Hz–4 kHz of the mix</th><th>bright over crystal there</th><th>film meters</th></tr>
+${ids.flatMap(id => SHELLS.map(s => { const f = fore[`${id}-${s}`], r = row(`${id}-${s}`); return f ? `<tr><th>${esc(id)}, ${s}</th><td>${num(f.engine_dbfs)} dBFS</td><td>${f.bed_dbfs < -90 ? 'none' : num(f.bed_dbfs) + ' dBFS'}</td><td>${num(f.shell_dbfs)} dBFS</td><td>${f.bed_dbfs < -90 ? '–' : num(f.engine_over_bed_db) + ' dB'}</td><td>${f.bed_dbfs < -90 ? '–' : num(f.worst_half_second_db) + ' dB'}</td><td>${num(f.shell_under_engine_db)} dB</td><td>${num(f.mix_600_4k_dbfs)} dBFS</td><td>${s === 'bright' ? num(f.bright_over_crystal_600_4k_db) + ' dB' : ''}</td><td>${verdict(r)}</td></tr>` : '' })).join('\n')}</table></div>`
+const aloneStats = id => mixes[`${id}-alone`]?.bands_0_6
+const round2 = e => {
+  const t = text.round2.blooms[e.id], p = pluck[`${e.id}-alone`]
+  return `<div class="engine" id="${e.id}">
+  <h3 class="big">${esc(e.name)} <span class="sub">${esc(t.tag)}</span></h3>
+  <p>${t.what}</p>
+  <p><b>What makes it roar:</b> ${t.roar}</p>
+  ${buttons(e.id)}
+  <img loading="lazy" src="spec/zoom-${e.id}-alone.webp" alt="${esc(e.name)} alone, the second ring close up">
+  <p class="note"><b>Risk to the ear:</b> ${t.risk}</p>
+  <p class="note"><b>Against the prediction:</b> ${t.score}</p>
+  <p class="note">Longest slide of a tone above 100 Hz, second ring: ${slide(p?.['ring_2_3.90_4.40'])}; first ring: ${slide(p?.['ring_1_0.76_1.26'])}.</p>
+</div>`
+}
 const section = e => {
-  const t = text.engines[e.id], spec = stemOf(e.id)
+  const t = text.engines[e.id], spec = ['dragon', 'bloom'].includes(e.id) ? `${e.id}-alone` : e.id === 'beat' ? 'beat-crystal' : e.id
   return `<section id="${e.id}">
   <h2>${esc(e.name)} <span class="sub">${esc(t.tag)}</span></h2>
   <p>${t.physics}</p>
-  <p class="buttons">${play(`${e.id}-alone`, 'alone')}${play(`${e.id}-crystal`, 'under crystal')}${play(`${e.id}-bright`, 'under bright')}${e.id === 'dragon' ? play('dragon-crystal-fizz', 'under crystal, with the film\'s flash fizz left in') : ''}</p>
-  <img loading="lazy" src="spec/${spec || e.id + '-alone'}.webp" alt="Spectrogram of ${esc(e.name)} alone, 0 to 6.5 s">
+  ${buttons(e.id)}
+  <img loading="lazy" src="spec/${spec}.webp" alt="Spectrogram of ${esc(e.name)} alone, 0 to 6.5 s">
   <p class="note"><b>Risk to the ear:</b> ${t.risk}</p>
   <p class="note"><b>Against the prediction:</b> ${t.score}</p>
   <p class="files">Whole film, 18 s: ${SHELLS.map(s => `<a href="${e.id}-${s}.wav">${e.id}-${s}.wav</a>`).join(' · ')} · stems: ${[...new Set(SHELLS.flatMap(s => e.parts(s).map(([n]) => n)))].map(n => `<a href="stems/${n}.wav32f">${n}.wav32f</a>`).join(' · ')}</p>
 </section>`
 }
-const alone = [['fire', 'Fire roar (the reference)', measure.stems['fire-alone-crystal']], ...ENGINES.map(e => [e.id, e.name, stemOf(e.id) ? measure.stems[stemOf(e.id)] : mixes[`${e.id}-alone`]?.bands_0_6])]
-const mixRows = rows.filter(r => r.kind === 'mix')
+const second = ENGINES.filter(e => ROUND2.includes(e.id)), first = ENGINES.filter(e => !ROUND2.includes(e.id))
 const html = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
@@ -285,49 +357,66 @@ const html = `<!DOCTYPE html>
 body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 -apple-system,system-ui,sans-serif}
 main{max-width:900px;margin:0 auto;padding:20px 16px 64px}
 h1{font-size:22px;margin:0 0 8px}h2{font-size:18px;margin:0 0 6px}h3{font-size:14px;margin:20px 0 6px;color:var(--dim)}
+h3.big{font-size:17px;color:var(--fg);margin:0 0 6px}
 .sub{font-weight:400;color:var(--dim);font-size:15px;margin-left:6px}
 section{border-top:1px solid var(--line);padding:20px 0;scroll-margin-top:calc(34vh + 70px)}
+.engine{border-top:1px dashed var(--line);padding:18px 0 6px;scroll-margin-top:calc(34vh + 70px)}
 p,li{overflow-wrap:break-word}code{overflow-wrap:anywhere}
 .stage{position:sticky;top:0;z-index:2;background:var(--bg);padding:8px 0 10px;border-bottom:1px solid var(--line)}
 .stage video{width:100%;display:block;background:#000;max-height:34vh;object-fit:contain}
 .now{font-size:13px;color:var(--dim);margin:6px 0 0;min-height:1.5em}
 .buttons{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
-button.play{font:inherit;font-size:14px;padding:7px 14px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--fg);cursor:pointer}
+button.play{font:inherit;font-size:14px;padding:7px 14px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--fg);cursor:pointer;text-align:left}
 button.play:hover{border-color:var(--accent)}
 button.play.on{background:var(--accent);border-color:var(--accent);color:var(--on)}
 button.play:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 img{width:100%;height:auto;display:block;margin:10px 0;border-radius:4px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media(max-width:700px){.pair{grid-template-columns:1fr}}
 .note{color:var(--dim);margin:6px 0}.files{font-size:13px;color:var(--dim);overflow-wrap:anywhere}
 a{color:var(--accent)}
 .scroll{overflow-x:auto}table{border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:4px 12px 4px 0;border-bottom:1px solid var(--line);white-space:nowrap}th{font-weight:500;color:var(--dim)}
 .miss{color:var(--bad)}code{font-size:.9em}
 </style></head><body><main>
 <h1>Serenity opening: an engine with no fire in it</h1>
-<p>${text.intro}</p>
 <div class="stage">
   ${haveFilm ? '<video id="picture" src="media/picture-6s.mp4" muted playsinline preload="auto"></video>' : '<p class="note"><b>No picture:</b> the film file was not found.</p>'}
   <p class="now" id="now">Press any button below. The picture restarts with the sound; pressing another button while it plays switches the sound in place.</p>
 </div>
+<section id="round2">
+  <h2>Round 2 <span class="sub">Bloom without the pluck, on the machine's own bed</span></h2>
+  ${text.round2.intro}
+  <h3>The two beds</h3>
+  <p>${text.round2.bed}</p>
+  <p class="buttons">${play('bed-alien', 'the hum alone, at its level under Bloom C')}${play('bed-film', 'the film\'s bed alone, at its level in the film')}</p>
+  <h3>The pluck, found</h3>
+  <p>${text.round2.pluck}</p>
+  <div class="pair"><img loading="lazy" src="spec/zoom-bloom-alone.webp" alt="Bloom as first built, the second ring close up"><img loading="lazy" src="spec/zoom-${ROUND2[0]}-alone.webp" alt="Bloom C, the second ring close up"></div>
+  <p class="buttons">${play('bloom-alone', 'Bloom as first built, alone: the pluck is at 0.8 and 3.9 s')}</p>
+  ${second.map(round2).join('\n')}
+  <div class="engine"><h3 class="big">Pick</h3>${text.round2.pick}</div>
+  <h3>Every "with a shell" row: is the engine in front, and can the glass be told?</h3>
+  ${foreTable(ENGINES.map(e => e.id))}
+  <p class="note">${text.round2.table}</p>
+  <h3>The three Blooms alone, 0 to 6 s</h3>
+  <div class="scroll"><table><tr><th></th><th>20–60 Hz</th><th>60–120 Hz</th><th>120–400 Hz</th><th>above 400 Hz</th><th>laptop keeps</th></tr>
+  ${[...second, ...first.filter(e => e.id === 'bloom')].map(e => `<tr><th>${esc(e.name)}</th>${bandCells(aloneStats(e.id))}</tr>${text.round2.predicted[e.id] ? `<tr><th>&nbsp;&nbsp;predicted</th>${text.round2.predicted[e.id].map(c => `<td>${esc(c)}</td>`).join('')}</tr>` : ''}`).join('\n')}
+  </table></div>
+</section>
+<section id="first"><h2>Round 1 <span class="sub">the engines as first shown, now on the same footing</span></h2><p>${text.intro}</p></section>
+${first.map(section).join('\n')}
 <section id="fire">
-  <h2>Fire roar <span class="sub">the reference to beat</span></h2>
+  <h2>Fire roar <span class="sub">the reference</span></h2>
   <p>${text.fire}</p>
-  <p class="buttons">${play('fire-alone', 'alone')}${play('fire-crystal', 'under crystal')}${play('fire-bright', 'under bright')}</p>
+  <p class="buttons">${play('fire-alone', 'alone')}${play('fire-crystal', 'under crystal, in the film\'s mix')}${play('fire-bright', 'under bright, in the film\'s mix')}</p>
   <img loading="lazy" src="spec/fire-alone-crystal.webp" alt="Spectrogram of the fire roar alone, 0 to 6.5 s">
 </section>
-${ENGINES.map(section).join('\n')}
-<section id="pick"><h2>Pick</h2>${text.pick}</section>
 <section id="numbers">
   <h2>Numbers</h2>
   <h3>Each roar alone, 0 to 6 s: where its energy is, and what a speaker with nothing below 150 Hz keeps</h3>
   <div class="scroll"><table><tr><th></th><th>20–60 Hz</th><th>60–120 Hz</th><th>120–400 Hz</th><th>above 400 Hz</th><th>laptop keeps</th></tr>
-  ${alone.map(([id, name, s]) => `<tr><th>${esc(name)}</th>${bandCells(s)}</tr>${text.predicted[id] ? `<tr class="pred"><th>&nbsp;&nbsp;predicted</th>${text.predicted[id].map(c => `<td>${esc(c)}</td>`).join('')}</tr>` : ''}`).join('\n')}
+  ${[['fire', 'Fire roar', mixes['fire-alone']?.bands_0_6], ...first.map(e => [e.id, e.name, aloneStats(e.id)])].map(([id, name, s]) => `<tr><th>${esc(name)}</th>${bandCells(s)}</tr>${text.predicted[id] ? `<tr><th>&nbsp;&nbsp;predicted</th>${text.predicted[id].map(c => `<td>${esc(c)}</td>`).join('')}</tr>` : ''}`).join('\n')}
   </table></div>
-  <p class="note">Shares of the stem's own energy. "Laptop keeps" is everything above 150 Hz against the whole stem: 0 dB would lose nothing, −20 dB keeps a hundredth of the energy.</p>
-  <h3>In the film's mix, 0 to 6 s</h3>
-  <div class="scroll"><table><tr><th></th><th>level</th><th>level above 150 Hz</th><th>ring over the gap</th><th>the same on a laptop</th><th>true peak, film</th><th>chamber gain</th><th>film meters</th></tr>
-  ${mixRows.map(r => { const m = mixes[r.id]; return `<tr><th>${esc(r.id)}</th><td>${num(m.level_0_6_dbfs)} dBFS</td><td>${num(m.laptop_level_0_6_dbfs)} dBFS</td><td>${num(m.ring_over_gap_full_db)} dB</td><td>${num(m.ring_over_gap_laptop_db)} dB</td><td>${num(r.verify.true_peak_dbtp)} dBTP</td><td>${num(r.gain_db)} dB</td><td>${verdict(r)}</td></tr>` }).join('\n')}
-  </table></div>
-  <p class="note">Every mix has the same loudness over 0 to 5 s (${num(target)} LUFS, the original plus ${OFFSET} LU). "Ring over the gap" is the loudest 400 ms between 3.8 and 5.0 s against 2.5 to 3.5 s; "on a laptop" is the same after a 150 Hz high-pass. The film meters are <code>tools/loft-verify/serenity-audio.py</code> on the 18 s mix.</p>
+  <p class="note">Shares of the roar's own energy. "Laptop keeps" is everything above 150 Hz against the whole: 0 dB would lose nothing, −20 dB keeps a hundredth of the energy.</p>
   ${text.checks}
 </section>
 </main>

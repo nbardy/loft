@@ -19,6 +19,10 @@ node scenes/serenity_studies/sound/alien/page.js              # mixes, meters, ~
 | `analyze.py` | band shares, marks, checks, spectrograms |
 | `page.js`, `text.js` | levels, the film's mix, the film's meters, the page |
 
+Round 2 stems: `hum` (the windings' hum: the machine's own bed), `shove` (the embers' strikes on the mount), `sway` and
+`breath` (the dive with `fall`, `spread`, `edge`, `bite`, `teeth`, `sip`, `reach` set; see `bake.js`). The page puts the
+engine in front: the glass 4 dB under it, the hum 1 dB under its quietest half second, no film bed before 12.75 s.
+
 One engine alone: `--set horn=1 --set glass=0`. Under the crystal shell at the page's level: `--set shell=1
 --set horn=0.0161` (levels are in `rows.json`). The engines add in one scene: Dragon under crystal is
 `--set shell=1 --set flare=4 --set lurch=0.25 --set horn=0.00726 --set dive=0.1188 --set bottle=0.3803`, and
