@@ -171,9 +171,9 @@ function labSettings(V) {
   const recipe=(slug,line,over,extra={})=>({slug,line,patch:{...BASE,...over,linger:1},...extra})
   const SNAP={attack:.02,kneeT:.15,kneeK:.14,tail1:.9,wave:1.7}
   const RECIPES=[
-    recipe('rim-snap','Answers "I think it should just be one effect": one flash, a red-hot burn with an ember-like fizzle, on the rim ("rim seems to be best") with a flash that drops to 14% in 0.15 s and keeps a tail to 1% at 0.9 s ("dark a little faster", with its punch). Film timing. Try beside, arms half.',
+    recipe('rim-snap','Answers "I think it should just be one effect": one flash, a red-hot burn with an ember-like fizzle, on the rim ("rim seems to be best") with a flash that drops to 14% in 0.15 s and keeps a tail to 1% at 0.9 s ("dark a little faster", with its punch). Film timing. The pilot paces the swarm, so by 4 s it flashes as one: an outward sweep, then dark. Try beside, arms half.',
       {curve:SNAP},{recommended:true}),
-    recipe('rim-tail','Answers "on fast, drop off fast, with a long tail at low %" literally: one flash on in 20 ms, 12% by 0.15 s, 1% by 1.5 s, on the film timing and the rim. The tail lifts the glow between waves, so the flash has less contrast than rim-snap.',
+    recipe('rim-tail','Answers "on fast, drop off fast, with a long tail at low %" literally: one flash on in 20 ms, 12% by 0.15 s, 1% by 1.5 s, on the film timing and the rim. The tail lifts the glow between waves, so the flash has less contrast than rim-snap (about half).',
       {curve:CURVES.snap}),
     recipe('slow-roll','Answers "lower the radius and clock cycle so it slows down the pattern" and "the blow up and resonance speed is very cool": one flash, a 0.2 Hz clock and a wave that takes 1.4 s to cross, on the rim. Try beside.',
       {speed:.2,stretch:4,cap:64,curve:SNAP}),
