@@ -119,4 +119,18 @@ the haze test, and lever sizes. The sign's dark/boost/spot values were set from 
 
 ## Score
 
-(after the renders)
+| prediction | result | |
+|---|---|---|
+| sign contrast, steady lamp, display 8-12 (linear 35-60) | 10.1 (linear 48.9) | hit |
+| frame 36 (warm-up) display 4-6 | 5.3 | hit |
+| lamp off, display 1.5-2.5 | 1.5 | hit (low end) |
+| film light, same camera | 2.2 (linear 6.1), as in the probe | |
+| proof (the "underlit" sign) | 1.15, close to the owner's 1.10 | the measure is the same kind as theirs |
+| the push moves the grip 60-90 px | 44 px (palm 55 px), and upward on screen | miss: smaller, and it reads as forward, not down |
+| hand reads as a hand from the end framing; risk of a blob | reads as a glowing fist with four curled fingers over a red grip; no palm or thumb | half |
+| the lever mostly hidden, the push read through the hand | so | hit |
+| 252 frames at 2.5-4 s: 11-17 min | 2.64-2.69 s a frame contended; 252 frames in two batches of 5.3 min | hit |
+| live draws every shot acceptably | yes; the cockpit haze above y 0.425 forced a low end framing | hit |
+
+Two cockpit renders were thrown away: the first path passed through my own lever grip (a red translucent bar across
+frames 22-30) and the toy palm; the second left a dark gap where the forearm's fade cut the halo. Both fixed.
