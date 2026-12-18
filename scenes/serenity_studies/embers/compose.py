@@ -264,13 +264,14 @@ def write_html(m, vs, out, rel):
     e = html.escape
     def clip(v):
         if 'clip' not in v:
-            return f'<p class=miss>{e(v["name"])}: not rendered yet</p>'
+            return f'<p class=miss><b>{e(v["name"])}</b>: no clip rendered this round; stills and close-up below. {e(v["line"])}</p>'
         strip = f'<img class=strip src="{rel(v["strip"])}" alt="ring brightness against time">' if 'strip' in v else ''
         return (f'<figure><video src="{rel(v["clip"])}" autoplay loop muted playsinline controls></video>{strip}'
                 f'<figcaption><b>{e(v["name"])}</b> {e(v["line"])}</figcaption></figure>')
     # A variant with no frames at all belongs to another output folder.
     timing = [v for v in vs if v['kind'] == 'timing' and v.get('clip')]
-    looks = [v for v in vs if v['kind'] in ('ref', 'look') and v.get('frames')]
+    # A look with stills but no clip (not rendered this round) still gets its stills and a note.
+    looks = [v for v in vs if v['kind'] in ('ref', 'look') and (v.get('frames') or v.get('images'))]
     pick = [v for v in vs if v['kind'] == 'pick' and v.get('clip')]
     rows = ''.join(f'<tr><td>{e(v["name"])}</td><td>{fmt_fronts(v)}</td><td>{" / ".join(map(str, v.get("live", [])))}</td>{fmt_drive(v)}</tr>' for v in timing + pick)
     stills = ''
