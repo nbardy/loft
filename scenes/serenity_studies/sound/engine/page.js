@@ -2,7 +2,9 @@
 // The film's opening, the original score against each stage of the audio-engine work.
 //   node scenes/serenity_studies/sound/engine/page.js
 // Writes ~/git/loft/out/audio-engine/ (env AUDIO_ENGINE_OUT overrides): index.html, metrics.json,
-// <id>.wav (16-bit, 18 s), media/<id>-6s.{wav,mp4}. Rows come from OUT/stages.json (created with the
+// <id>.wav (16-bit, 18 s), media/<id>-6s.{wav,mp4}. A row's optional `section` groups it: the section whose rows were appended last
+// is shown first and open, the others (and rows with no section) fold under <details>; a row's optional `heading` starts a block
+// in its section, and `block: "tear"` adds the tear's before-and-after picture and words (roar/tear/proof.json). Rows come from OUT/stages.json (created with the
 // two initial rows if missing, never rewritten): {id, title, note, engine | stem, gain_from?, rest?: "none", clip_only?}.
 //
 // What it reproduces from ../render.js --round 3 (render.js runs on require, so nothing can be imported;
@@ -279,8 +281,15 @@ for path in sys.argv[2:]:
     for k, (lo, hi) in BANDS.items():
         sel = (f >= lo) & (f < hi)
         bands[k] = float(10 * np.log10(max(p[sel].sum(axis=0).mean(), 1e-30)))  # dBFS, RMS, mean of both ears
+    # the five roars' table: four bands and what a laptop keeps (the energy above 150 Hz over all from 1 Hz up), 0 to 6 s
+    wide = {"20-60": (20, 60), "60-120": (60, 120), "120-400": (120, 400), "above 400": (400, 24001)}
+    ms = {k: float(p[(f >= lo) & (f < hi)].sum(axis=0).mean()) for k, (lo, hi) in wide.items()}
+    whole = float(p[f >= 1].sum(axis=0).mean()); keeps = float(p[f >= 150].sum(axis=0).mean())
     out[path] = dict(lufs_film=integrated_lufs(a), lufs_0_6=integrated_lufs(six), tp_film_dbtp=db(true_peak(a)),
-                     tp_0_6_dbtp=db(true_peak(six)), bands_0_6_dbfs=bands)
+                     tp_0_6_dbtp=db(true_peak(six)), bands_0_6_dbfs=bands,
+                     wide_db={k: float(10 * np.log10(max(v, 1e-30))) for k, v in ms.items()},
+                     wide_share={k: v / sum(ms.values()) for k, v in ms.items()},
+                     keeps_db=float(10 * np.log10(keeps / whole)))
 print(json.dumps(out))
 `
 const meterFile = path.join(CACHE, 'meter.py')
@@ -346,13 +355,36 @@ const diffNote = row => {
   const p = d.per_channel
   return `<p class="note">Against <code>${esc(d.against)}</code>, same mix gain, 0–6 s, sample by sample: left ${num(p.L.residual_db)} dB (r = ${num(p.L.correlation, 4)}), right ${num(p.R.residual_db)} dB (r = ${num(p.R.correlation, 4)}). Residual is relative to ${esc(d.against)}'s rms; 0 dB would be no resemblance, −∞ identical.</p>`
 }
-const section = row => `<section>
+const roarTable = row => {
+  const m = row.meters, bands = ['20-60', '60-120', '120-400', 'above 400']
+  return `<div class="scroll"><table><tr><th>band</th><th>energy</th><th>share</th></tr>${bands.map(k =>
+    `<tr><th>${k.replace('-', '–')} Hz</th><td>${num(m.wide_db[k])} dB</td><td>${num(100 * m.wide_share[k])} %</td></tr>`).join('')}</table></div>
+  <p class="note">In the 6 s clip, the whole mix. Laptop keeps (above 150 Hz against the whole) <b>${num(m.keeps_db)} dB</b> · loudness of the film <b>${num(m.lufs_film)} LUFS</b> · true peak <b>${num(m.tp_film_dbtp)} dBTP</b> · the film's meter <b>${row.verify.passed ? 'pass' : `<span class="miss">fail</span>: ${esc((row.verify.failed_checks || ['no result']).join(', '))}`}</b>.</p>`
+}
+const tearBlock = () => {
+  const proof = optional('roar/tear/proof.json'), c = proof?.crystal, r = proof?.['rim-chamber']
+  if (!c || !r) return missing('The tear\'s proof (<code>roar/tear/proof.json</code>) is')
+  return `<h3>The tear, before and after</h3>
+  <p><b>What it was.</b> When the ignition wave lit at 3.9 s, the pulse that carries it swelled below 20 Hz, which a bulb open to its throat cannot hold; the swell drove the throat's choke ${num(c.throat_before.in_peak / 13.34, 1)} times past the level it was fitted to, so its gain fell to ${num(c.throat_before.worst_gain_db, 0)} dB for about 20 ms (the roar cut out under the wave, and the wave was flat-topped), and in the crowded-glass swarm that swell was the largest band of the sound (${num(r['surge_3.9_4.4_bands_before'][0], 0)} rms below 20 Hz against ${num(r['surge_3.9_4.4_bands_before'][1], 0)} for the roar's 48 Hz band).</p>
+  <p><b>How it was fixed.</b> The pulse is now vented (two high-passes at 10 Hz) and rounded (150 Hz) before it pushes, and the throat's law is scaled to the new pulse; the glass and the jets are bit-identical, the choke's worst gain is ${num(c.throat_after.worst_gain_db, 1)} dB, and the sub-20 Hz band fell from ${num(r['surge_3.9_4.4_bands_before'][0], 0)} to ${num(r['surge_bands_after'][0], 0)} rms. Before: the two rows above (crystal and bright, as the owner heard them) and <code>use2-rim-chamber</code> in the earlier stages. After: the three rows below. Nobody has listened to them.</p>
+  <a href="roar/tear/crystal-before-after.png"><img src="roar/tear/crystal-before-after.png" alt="crystal, before and after the fix: spectrogram and waveform" loading="lazy"></a>`
+}
+const roarScores = () => {
+  const sc = optional('roar/scores.json')
+  if (!sc) return missing('The roars\' predictions (<code>roar/scores.json</code>) are')
+  const hits = sc.cells.filter(c => c.verdict === 'hit').length
+  return `<h3>The five roars: predictions against measurements</h3>
+  <p class="note">${hits} of ${sc.cells.length} cells hit. Each roar alone (no shell strikes, no hit, no throat wheel) on the crowded-glass swarm, level solved so its 20–400 Hz rms over 0–6 s equals the reference's; written before any bake, in <code>design_docs/roar_sources.md</code>. A miss is information, and no roar was retuned to hit a prediction.</p>
+  <div class="scroll"><table><tr><th>roar</th><th>quantity</th><th>predicted</th><th>measured</th><th></th></tr>${sc.cells.map(c =>
+    `<tr${c.verdict === 'miss' ? ' class="missrow"' : ''}><td>${c.roar} ${esc(c.name)}</td><td>${esc(c.quantity)}</td><td>${esc(c.predicted)}</td><td>${esc(c.measured)}</td><td>${c.verdict === 'miss' ? '<b class="miss">miss</b>' : 'hit'}</td></tr>`).join('')}</table></div>`
+}
+const section = (row, compact = false) => `${row.block === 'tear' ? tearBlock() : ''}${row.heading ? `<h3>${esc(row.heading)}</h3>` : ''}<section>
   <h2>${esc(row.id)} · ${esc(row.title)}</h2>
   <p class="note">${esc(row.note || '')}${row.gain_from ? ` Mix gain taken from <code>${esc(row.gain_from)}</code>.` : ''}</p>
   <p class="label">First 6 s</p><audio controls preload="none" src="${row.clip_wav}"></audio>
   ${row.clip_only ? '<p class="note">This stage scores the opening only, so there is no whole-film mix to play.</p>' : `<p class="label">Whole film (18 s)</p><audio controls preload="none" src="${row.wav}"></audio>`}
   ${row.clip_mp4 ? `<p class="label">First 6 s with the picture</p><video controls playsinline preload="metadata" src="${row.clip_mp4}"></video>` : '<p class="note">No picture clip: the film file was not found.</p>'}
-  ${meterTable(row)}${diffNote(row)}
+  ${compact ? roarTable(row) : meterTable(row)}${diffNote(row)}
 </section>`
 const missing = what => `<p class="note">${what} not yet measured.</p>`
 const val = v => Array.isArray(v) ? v.map(x => typeof x === 'number' ? num(x, 2) : esc(x)).join(', ')
@@ -382,6 +414,17 @@ const predictionTable = () => {
   return `<h3>Predictions against measurements</h3><div class="scroll"><table><tr><th>#</th><th>quantity</th><th>predicted</th><th>measured</th><th>verdict</th></tr>${predictions.map(p =>
     `<tr${p.verdict === 'miss' ? ' class="missrow"' : ''}><td>${esc(p.n)}</td><td>${esc(p.quantity)}</td><td>${esc(p.predicted)}</td><td>${esc(p.measured)}</td><td>${p.verdict === 'miss' ? '<b class="miss">miss</b>' : esc(p.verdict)}</td></tr>`).join('')}</table></div>`
 }
+// Sections: a row's `section`; the one appended last to stages.json is first and open, the rest fold. Rows with none are the
+// earlier stages. The original score is shown with the earlier stages.
+function pageBody() {
+  const names = []
+  for (const r of rows) if (r.section) { const at = names.indexOf(r.section); if (at >= 0) names.splice(at, 1); names.push(r.section) }   // by last appearance
+  names.reverse()
+  const earlier = rows.filter(r => !r.section)
+  const block = (title, list, open) => `<details${open ? ' open' : ''}><summary><b>${esc(title)}</b> · ${list.length} stages</summary>${list.map(r => section(r, !!r.section)).join('\n')}</details>`
+  return [...names.map((n, i) => block(n, rows.filter(r => r.section === n), i === 0)), block('Earlier stages', earlier, false)].join('\n')
+    .replace(/(<details open>.*?<\/details>)/s, (m) => m.replace(/<\/details>$/, `${roarScores()}</details>`))
+}
 const html = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
@@ -396,12 +439,13 @@ section{border-top:1px solid var(--line);padding:18px 0}
 audio,video{width:100%;display:block;margin:2px 0 8px}video{background:#000}
 .label{margin:10px 0 0;font-size:13px;color:var(--dim)}.note{color:var(--dim);margin:4px 0}
 .scroll{overflow-x:auto}table{border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:3px 10px 3px 0;border-bottom:1px solid var(--line);white-space:nowrap}th{font-weight:500;color:var(--dim)}
-.miss{color:var(--bad)}.missrow td{background:rgba(179,38,30,.12)}code{font-size:.9em}
+.miss{color:var(--bad)}details{border-top:1px solid var(--line);padding:6px 0}summary{cursor:pointer;padding:8px 0;font-size:16px}img{max-width:100%;height:auto;border:1px solid var(--line)}.missrow td{background:rgba(179,38,30,.12)}code{font-size:.9em}
 </style></head><body><main>
 <h1>Serenity opening: the audio engine, stage by stage</h1>
+<p>The newest work is the first section, open: five different physical sources for the fire roar, the tear's fix, and two combinations. Everything older is folded under <i>Earlier stages</i>. Nobody has listened to the new stems yet; the tables are measurements, not judgements.</p>
 <p>The film's opening (the firefly chamber, 0–13 s of 18) with its original score first, then each stage of the audio-engine work in the same mix: same rest of the film, same master, one chamber gain per stage so 0–5 s is ${num(target, 1)} LUFS (the original plus ${OFFSET} LU, as in study round 3). Listen on headphones or on speakers with bass; the loudness is already matched, so compare by ear rather than by volume knob. The tables give the meters and the original's beside them.</p>
 ${haveFilm ? '' : '<p class="note"><b>Picture clips skipped:</b> the film file <code>out/serenity-cinema/Serenity-Cinema-48.mp4</code> was not found.</p>'}
-${rows.map(section).join('\n')}
+${pageBody()}
 <section><h2>Checks</h2>${checks()}${predictionTable()}</section>
 </main></body></html>
 `

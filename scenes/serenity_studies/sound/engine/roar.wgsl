@@ -157,7 +157,10 @@ fn furnace(r: ptr<function, Roar>, e: Env, g: f32, s: u32) {
     let im = (*r).f[1];
     let m = (*r).f[2];
     let en = re * re + im * im;
-    let a = PI * e.fh / QB * (FURN_G * e.qn * m - 1.0) * (1.0 - en / EMAX);
+    // The spec's growth is pi f_H / Q_b (G Qn m - 1) (1 - |z|^2 / E_max). When the mixture burns (m falls, G Qn m < 1) while |z|^2 is
+    // still over E_max the two negative factors multiply to a POSITIVE rate: the oscillator runs away (the first bake: non-finite
+    // samples). The saturation belongs on the gain, not on the damping: rate = pi f_H / Q_b (G Qn m (1 - |z|^2 / E_max) - 1).
+    let a = PI * e.fh / QB * (FURN_G * e.qn * m * (1.0 - en / EMAX) - 1.0);
     let th = 6.2831855 * e.fh / RATE;
     let c = cos(th);
     let sn = sin(th);

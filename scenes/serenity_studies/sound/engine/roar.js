@@ -241,7 +241,8 @@ const NAMES = ['reference', 'combustion', 'furnace', 'jet', 'bloom', 'whirl']
 const BANDS = ['20-60', '60-120', '120-400', 'above 400']
 function table() {
   const rows = [], md = []
-  const all = [0, 1, 2, 3, 4, 5].map(r => JSON.parse(fs.readFileSync(path.join(ROAR, `alone-r${r}.json`))))
+  // re-score every final stem with the current measures, so a measure fixed late applies to all six
+  const all = [0, 1, 2, 3, 4, 5].map(r => { const j = JSON.parse(fs.readFileSync(path.join(ROAR, `alone-r${r}.json`))); j.scores = scores(`alone-r${r}`); return j })
   const hit = (v, lo, hi) => v >= lo && v <= hi
   const cell = (r, quantity, predicted, measured, ok, extra = {}) => rows.push({roar: r, name: NAMES[r], quantity, predicted, measured, verdict: ok ? 'hit' : 'miss', ...extra})
   for (const a of all) {
@@ -279,6 +280,33 @@ function table() {
   console.log(md.slice(0, 2).join('\n'))
 }
 
+// node roar.js stages: put the roar section's rows at the end of stages.json (replacing any of the same id; the two liked references
+// keep their rows and gain the section), so they are the newest section.
+function stages() {
+  const file = path.join(OUT, 'stages.json'), rows = JSON.parse(fs.readFileSync(file)), SEC = 'The fire roar (19 Dec)'
+  const keep = id => rows.splice(rows.findIndex(r => r.id === id), 1)[0]
+  const section = []
+  for (const id of ['use1-crystal', 'use1-bright']) section.push({...keep(id), section: SEC})
+  section[0].heading = 'The two you liked, as they were'
+  const mk = (id, title, note, stem, extra = {}) => section.push({id, title, note, stem: `roar/${stem}.wav32f`, section: SEC, ...extra})
+  mk('tear-crystal-fixed', 'Crystal with the tear fixed', 'The film\'s swarm, crystal shell: compare with use1-crystal above. Rim 1.45, the hit at the film\'s loudness (the film\'s meter fails it at the throat: the fix did not trim the hit).', 'crystal-fixed', {block: 'tear'})
+  mk('tear-bright-fixed', 'Bright with the tear fixed', 'Compare with use1-bright above.', 'bright-fixed')
+  mk('tear-rim-chamber-fixed', 'Crowded glass (rim 0.4), chamber alone, tear fixed', 'Compare with use2-rim-chamber in the earlier stages.', 'rim-chamber-fixed')
+  const notes = ['The film\'s own roar, kept as the reference: band noise from 22 to 140 Hz that stays silent until 15 units of light burn together, pushed on the bulb and the hull.',
+    'Heat released unsteadily in a closed bulb: the burning flickers, the gas pressure follows how fast the fire changes, so the roar is broad and grows with every ember.',
+    'The bulb breathing: outflow draws in fresh mixture, it burns and pushes again, a chug at the bulb\'s own 42 to 46 Hz that slows and deepens as the gas heats.',
+    'Hot gas leaving the throat: turbulent mixing noise whose pitch climbs with the exit speed (about 20 Hz to 150 Hz) and whose level grows as the cube of that speed.',
+    'The wave as one deflagration: the chamber\'s pressure builds and leaks away over a third of a second, thumping the hull and rolling a rumble that dies after the wave.',
+    'Combustion again, in eight sectors round the axis, each heard from its own place on the wall, so the fire moves round you as the swarm turns.']
+  notes.forEach((n, r) => mk('roar-' + r, `Roar ${r}: ${NAMES[r]}, under the crystal shell`, n, 's-r' + r, r === 0 ? {heading: 'Five roars and the reference, under the crystal shell (crowded-glass swarm, rim 0.4)'} : {}))
+  mk('roar-3-tear0', 'Jet, tear 0', 'The jet as a smooth rush: no intermittent large eddies, no steepened fronts.', 's-jt0', {heading: 'The jet\'s tear, as a control (0.5 is roar 3 above)'})
+  mk('roar-3-tear1', 'Jet, tear 1', 'The jet torn: large eddies come and go and the fronts steepen into crackle.', 's-jt1')
+  mk('combo-x', 'Bloom with combustion at -6 dB, under crystal', 'A slow floor (the bloom) with the broad combustion roar under it at half the level.', 's-combo-x', {heading: 'Two combinations'})
+  mk('combo-y', 'Furnace with jet (tear 0.5) at -6 dB, under bright', 'A chugging pulse with a moving rush at half its level, under the dense bright shell.', 's-combo-y')
+  for (const r of section) { const i = rows.findIndex(x => x.id === r.id); if (i >= 0) rows.splice(i, 1) }
+  fs.writeFileSync(file, JSON.stringify([...rows, ...section], null, 2) + '\n')
+}
+
 const [, , step, ...args] = process.argv
 if (step === 'alone') alone(Number(args[0]), args.slice(1))
 else if (step === 'measure') console.log(JSON.stringify(scores(args[0]), null, 1))
@@ -287,4 +315,5 @@ else if (step === 'stem') {
   bake(name, ['levels', 'low=crystal', 'rim=0.4', 'throat_level=0', ...args.slice(1)], 'stem for listening')
   fs.writeFileSync(path.join(ROAR, name + '.json'), JSON.stringify({settings: args.slice(1), scores: scores(name)}, null, 2))
 } else if (step === 'table') table()
+else if (step === 'stages') stages()
 else { console.error('usage: roar.js alone R | measure NAME | stem NAME k=v... | table'); process.exit(2) }
