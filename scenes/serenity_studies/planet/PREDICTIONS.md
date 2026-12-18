@@ -328,3 +328,144 @@ into a multiplicative texture, and gave the airglow its real (olive, 4.5e-3 thic
   10.25 s the depth of field removes that scale anyway. Daylit's cumulus are not the day photograph's popcorn. At 10.25 s
   daylit and all show blocky patches: pushing the opacity toward 0 and 1 brings out the lattice of the original's value-noise taps,
   the same stair-step round 2 met.
+
+## Round 5: the cloud over alpine without a grid (written before the variant renders)
+
+The owner chose alpine and said that the cloud on top of it looks "griddy ... a weird 90 degree grid, like a uniform pattern".
+This round changes only the cloud layer. Alpine's ground, snow and lights stay as they are.
+
+### The grid, found and measured
+
+The cloud layer was rendered alone as grey (diagnostic variants 18–20, planet-only, 2400 wide, at 7, 10.25 and 12 s) and
+measured in 256 px tiles (`grid.py`). **A4** is the 4-fold harmonic of the edge-orientation histogram: 1 is a perfect 90° grid,
+and an isotropic control gives 0.005 for fine noise and 0.086 for thresholded blobs like cloud. **S4** is the FFT energy
+along that axis pair over the diagonals (control 1.0 and 1.52). Medians over the tiles:
+
+| layer | A4 at 7 / 10.25 / 12 s | S4 at 7 / 10.25 / 12 s |
+|---|---|---|
+| alpine's cloud opacity | 0.31 / 0.16 / 0.37 | 4.6 / 2.5 / 2.8 |
+| its body `psCloud` c² | 0.28 / 0.11 / 0.34 | 3.8 / 1.9 / 2.5 |
+| its wisp field `psWisps` | 0.43 / 0.29 / 0.46 | 4.9 / 3.3 / 4.2 |
+
+Where it comes from:
+
+1. **Body: value noise on the world axes.** `psCloud` sums four `lsNoise` taps. `.yzx` and `.zxy` only permute the same three
+   axes, and the 54-cycle y stretch is along a world axis too. At a lattice node, value noise holds one random value with zero
+   slope (smoothstep weights). At a cell centre it is the mean of eight values, so its variance there is 1/8 of the variance at
+   a node. The field is therefore a lattice of extremes, and the `smoothstep(.34,.76)` threshold followed by squaring turns them
+   into blobs whose edges run along the cell faces: right-angle corners, visible in the 3× contrast crops. All four taps share
+   the same axes, so nothing averages the pattern out.
+2. **Wisps: a uniform lattice texture.** The first octave of `psWisps` is gradient noise in a sheared frame that is still aligned with the world
+   axes. Its octave ratio is 2.06, so successive lattices are nearly commensurate, and its amplitude is the same everywhere. It
+   multiplies every thin cloud, so the same small square-ish weave sits on all the cloud. That is the owner's "uniform pattern".
+   It is the more gridded of the two.
+
+Ruled out: the depth-of-field blur is isotropic and only softens the pattern. There is no latitude-longitude or cube mapping
+(the noise is 3D, sampled on the sphere), and no table or texture is sampled.
+
+### What real cloud does that ours does not
+
+From the owner's three photographs and eight NASA views added to `planet-round2/reference/` (open and closed cells, streets,
+a front, a cirrus arc, a hurricane, popcorn convection from the ISS, an oblique field):
+
+- **Many scales at once.** Decks of 500 km beside cells of 10–40 km, beside popcorn of 1–2 km. Ours has one blob scale (23–140
+  cycles) and one texture scale.
+- **It follows the flow.** Streets are parallel rows 5–10 times longer than wide; fronts and cirrus are long curved arcs; the cyclone is a
+  spiral. The direction changes across the view, so there is no compass direction. Ours is isotropic in a frame fixed to the world axes.
+- **Cell fields vary in size.** Open cells grow larger downstream, and closed cells are bright with thin dark rims.
+- **Clear lanes.** Popcorn convection stops along rivers and coasts (the Congo photograph: clear ribbons along every river). This
+  is the one I use to keep alpine's lights and valleys visible.
+- **Sharp lit tops with soft thin edges, and regions with no texture at all.** Ours puts the same wisp weave everywhere.
+
+### The fix, and the variants (all on alpine's ground, snow and lights)
+
+Shared: `pcBent` is gradient noise whose sample point moves by about 0.6 of a cell along a smooth field three times coarser
+than the cell, so no lattice plane stays straight over more than a few cells. Each octave gets its own rotation (R, R², Rᵀ),
+at non-commensurate ratios (2.71, 6.13, 18.13). The body keeps psCloud's frequencies and weights and matches its mean and
+standard deviation (0.0965, from the value-noise statistics), so the amount of cloud stays alpine's. The stretch follows the
+zonal wind about `PS_POLE` instead of the world y axis.
+
+| # | name | the cloud | at a glance |
+|---|---|---|---|
+| 21 | calm | the bent body; the wisp weave replaced by streaks along the wind whose strength varies by region (none in some places) | alpine's amount and look, without the weave |
+| 22 | flow | the body sampled through a two-stage wind warp (curls and folds), stretched 3× across the wind; streets in the warped frame | curved bands, folds and streets |
+| 23 | cells | the bent body × Worley cells (closed and bright in thick cloud, open in thin), blending 75- and 140-cycle cells by region | a cellular deck of varying size |
+| 24 | mix | the wind warp by region, cells over the sea, popcorn convection over the land that stops at coasts, valley floors and snow | several types in one view |
+
+Inherited: domain warping, gradient noise, Worley cells, the rotation of octaves. Mine: the diagnosis (the 8× swing of node to
+centre variance as the source of the blob lattice) and its measurement by tile; matching the new body's mean and standard deviation to the old
+one's so the amount of cloud is preserved; clear lanes over the valleys and coasts, which is a physical reason for the lights to show through.
+
+### Predictions (2400 wide planet-only cloud renders; other measures at 10.25 s against soft and original as before)
+
+| | A4 median, 7 / 10.25 / 12 s | S4 median | mean vs alpine | band vs soft | residual vs original |
+|---|---|---|---|---|---|
+| calm | ≤ 0.10 everywhere (blob floor 0.086) | ≤ 1.7 | 0.95–1.05 | 0.9–1.1 | ≤ 1.0 |
+| flow | ≤ 0.12 (curved bands add some local 2-fold, not 4-fold) | ≤ 1.8 | 0.93–1.07 | 0.9–1.2 | ≤ 1.05 |
+| cells | ≤ 0.12 | ≤ 1.8 | 0.9–1.1 | 1.0–1.4 (cell rims add edges) | ≤ 1.15 |
+| mix | ≤ 0.12 | ≤ 1.8 | 0.95–1.15 (popcorn adds cover on land) | 1.0–1.4 | ≤ 1.15 |
+
+The cost goes up. `pcBent` is four gradient taps per octave, so I expect planet-only GPU time of 1.5–2.5× alpine's (contended,
+rough). The ship cannot change (the hull passes read the unforked shader). The test is as before: no ship pixel differs by more
+than the planet behind it.
+
+### Round 5, revised diagnosis (written after the first variant renders, before the snow renders)
+
+The first variant scores went the wrong way: A4 rose to 0.30–0.49 for the new layers. A 4-fold orientation harmonic also fires
+on plain streaks, and the new layers are streaked along the wind on purpose; the film's oblique view adds its own
+foreshortening streak. Measured on controls: streaks give A4 0.19, against 0.15 for a synthetic grid. Three corrections:
+
+- **H90 and SG** (`grid.py`): the weaker of the two histogram peaks (and spectral wedges) 90° apart, over the diagonals. On the controls:
+  streaks 0.41 and 0.32, isotropic 1.0 and 0.8–0.9, grid 1.56 and 49.5. In screen tiles every layer, alpine's included, comes out at
+  0.3–0.6, which reads as streaks. The screen view cannot see the lattice: its period (~170 px) exceeds the tile and
+  foreshortening dominates.
+- **The chart view**: a top-down patch of the globe at the film's 2400 footprint (`Planet.z = 1`, applied in the dispatcher),
+  as a satellite sees it, measured by **periodicity**, the strongest off-centre peak of the autocorrelation. Controls: noise
+  0–0.065, a noisy lattice 0.47. Alpine's cloud scores **0.162** (its value-noise body 0.167): it repeats. Calm 0.057, cells 0.045, flow
+  0.067: noise level. The wisp weave scores 0.027. It is not periodic; its high A4 was streak anisotropy.
+- **The snow.** At 100% in the film view at 12 s, the most regular pattern is rows of dark round holes in the pale ranges. They are
+  identical under all four new cloud layers, so they are not cloud. `prAlps` takes its crest as `1 − smoothstep(0, .3, |psGrad|)`, and gradient noise is
+  exactly 0 at every lattice node, so every node of the dominant 70-cycle octave is a snow peak. A 0.05-cell warp does not hide
+  that. Pale snow reads as cloud at film size, so this is likely most of what the owner called a grid "on top".
+
+Prediction: snow-alpine periodicity ≥ 0.2 in the chart; snow-bent (the same snow with crests on `pcBent` lattices) ≤ 0.08,
+with snow cover within ±10%. Variant `calm` keeps alpine's snow (the cloud fix alone), and `clean` has both fixes, so the
+two causes can be judged apart. `mix` is dropped from the clips; its marbled flow read as paint. Flow's wind is halved for the same reason.
+
+Inherited from the research note (`NIGHT_SKY_AND_ORBITAL_CLOUDS.md`): measuring orientation in the noise's own frame (my chart
+view does this) and the size power law as a second check (`grid.sizes`: cumulative N(>l) slope and perimeter dimension). Its
+first readings, cloud-only charts: alpine −1.12 / D 1.33; calm −1.22 / 1.40; flow −1.22 / 1.45; cells −1.29 / 1.31, against the note's
+−0.66 / 1.35 for real cloud. None of these layers has the note's power law; all are steeper (too few large clouds). Left for a later
+round: the multiplicative cascade, coverage set exactly by the threshold, τ-based lighting and a hero storm.
+
+### Round 5 score (stopped early at the owner's request; no motion residuals, no GPU cost)
+
+| | chart periodicity (cloud layer; noise 0–0.065, lattice 0.47) | mean vs alpine | p5 vs alpine | HF vs alpine | band vs alpine / vs original |
+|---|---|---|---|---|---|
+| alpine | 0.162 | 1 | 1 | 1 | 1 / 0.65 |
+| calm | 0.057 | 0.93 | 0.88 | 1.07 | 1.32 / 0.86 |
+| clean | 0.057 (same cloud as calm) + bent snow | 0.93 | 0.88 | 1.07 | 1.32 / 0.86 |
+| flow (wind halved) | 0.109 | 0.93 | 0.88 | 1.24 | 1.62 / 1.06 |
+| cells | 0.045 | 0.93 | 0.88 | 1.17 | 1.46 / 0.96 |
+
+Snow alone, chart: alpine 0.441, bent 0.348.
+
+- The A4 predictions (≤ 0.10–0.12) could not be scored as written: the measure was wrong for this job, as above. With the measure that
+  works, the cloud grid is gone in calm, clean and cells (noise level). Flow sits just above noise (0.109): the wind warp still
+  folds the deck into repeated bands.
+- Snow ≤ 0.08: **wrong as a number**. By eye the round holes in rows are gone, but the index stays at 0.35 because the chart window
+  holds only a small patch of snow. A measure that covers a range is needed before this can be scored.
+- Mean 0.95–1.05 of alpine: **slightly low** at 0.93 for all four. The gradient body has the old mean and spread, but its
+  distribution is less skewed, so the threshold gives a little less cloud. A gain on the threshold would restore it.
+- Band: calm and clean 1.32 × alpine (0.86 × original), above my 0.9–1.1 × soft. The wind streaks add edges next to the hull. Cells 1.46 × alpine, inside its range.
+- The research note's size check: every layer, alpine's included, is steeper than real cloud (slope −1.1 to −1.3 against −0.66).
+  Not a target this round.
+
+## Round 6: moonlit-clean (the owner's default, without the grid)
+
+Measured (planet-round4): cloud periodicity (top-down) 0.155 → 0.060; snow periodicity (film view, window on the snow, 12 s) 0.303 →
+0.096; cloud cover (top-down mean) 0.0161 → 0.0171, so the −18% of round 3 is returned with a 6% overshoot by one threshold shift of
+−0.019. Against moonlit at 10.25 s: sky, haze and airglow more than 12 px past the disc edge differ by at most 1 level (mean 0.05); lights
+where both cloud layers are clear by at most 2 (mean 0.6). Mean 1.00, p5 0.92, HF 1.07, band 1.27 × moonlit. Motion residual at
+1200: 1.25 × moonlit at 7 s, 1.06 × at 10 s (1.25 / 0.83 × the original). The 7 s rise is unexplained so far; the bent streak
+texture is the likely source. Ship: 0 px beyond the planet behind; max 2 levels where it is unchanged. Variant 0 matches.
