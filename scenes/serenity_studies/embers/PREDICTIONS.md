@@ -293,3 +293,55 @@ Real census at 4 s, R .110 (rim): 5% of flies in the inner third, 58% in the out
 
 What the pictures show: at 4.0 s the film's wave is a white knot on the axis; `even` and `rim` make it a ring of
 separate coals that fills the disc by 4.25 s. `rim` leaves the hub dark.
+
+## Round 5: smolder (written before its renders)
+
+The owner: "These all look a little too 'basketbally' tbh and we need to explore a little more 'smolder'. Like a random
+FBM ember growth and stuff like that, better noise for the surface of each particle".
+
+**What made the basketball (my own shader, `bead`).** Seams are where F2-F1 of a 7-site Voronoi diagram on the
+sphere falls under `open`. Spherical Voronoi borders are great-circle arcs, so the seams are long, smooth,
+constant-width curves that close into 4 to 6 visible panels. The outline `saturate(.5+rp*(1-|q|))` is an exact disc.
+Every plate has the same brightness (limb shading `.16+.22 n.z` only), and the whole ball spins rigidly at .7 rad/s.
+
+**The new toolkit (inherited: simplex noise, FBM, domain warping; mine: how they are used).** 3D simplex noise, FBM
+with octaves turned by an irrational rotation (no lattice axes), domain-warped, band-limited per octave by the
+ember's radius in pixels (an octave fades as its wavelength falls from 4 px to 2 px). The field lives on a sphere
+fitted to a noisy outline and tumbles with it, so the pattern turns instead of sliding. Seeded by id. It evolves
+over the ember's life (warp offsets drift at .04 to .09 per second of life). Below four pixels the face goes to its
+mean and the spitter's smear shows, as before.
+
+**Predictions** (slow-small + even, 3x crops at 3.9 and 4.4 s, close-ups at 2400x1040, where embers are 2x larger):
+- burn-front: patchy glowing islands with thin bright edges, dark gaps between. Cold embers show 1 to 3 seed spots.
+  At the wave (4.4 s) most of each face is alight. No closed curves; no two embers alike.
+- veined-char: dark lumps with a net of thin red lines, flaring white-yellow for about half a second when the wave
+  passes. Risk: at 6 to 10 px radius the veins are only 1 to 2 octaves, so it may read as a red blotch.
+- ash-crust: grey-pink lumps with orange showing through ragged holes. They burst orange at the wave and grey over
+  within a second and a half. The look most unlike the others.
+- lump: obviously irregular silhouettes (radius varies about 40%), tumbling, bright where thin. The outline does
+  most of the work; at under 6 px it reads as an irregular blob.
+- smolder-comet: burn-front heads with comet-a's tails. The smear behind reads as before.
+- Noise cost: about 8 to 10 simplex evaluations per covered pixel; the sprite pass costs perhaps 2x comet-a's.
+  Still below the noise of a contended frame time.
+- No shimmer: every octave is band-limited and every drift is slow. The clips should show slow creeping change, not
+  crawling.
+
+### Round 5 score (stopped early at the owner's request: two clips rendered)
+
+Rendered: close-ups of all five looks at 4.4 s, 2400x1040, before and after one retune. Clips (0-5 s) and stills of
+smolder-comet and ash-crust only. Not rendered: clips and 1200-wide stills of burn-front, veined-char and lump (their
+first-pass stills predate the retune and are not shown), the comet-a close-up, and a look-0 match run. That last one
+is not needed: look 0 does not read `looks.wgsl`, and the film sources are unchanged since the last passing match
+(983a5859), so its frames have the same cache key and the same pixels.
+
+- **Noise scale: wrong in the first pass.** Base frequencies of 1.3 to 1.7 cycles per radius with octaves kept down
+  to 2 px read as sandpaper grain, not smolder. Halving the frequencies, using three octaves and stopping at 3 px gave
+  islands and fronts. That retune is what made the looks work.
+- **burn-front: right after the retune.** Irregular char lumps with ragged glowing fronts, every one different.
+- **veined-char: the predicted risk happened.** At 8 to 16 px the ridged veins are one or two octaves and read as
+  glittery specks, not veins. It is the weakest look.
+- **ash-crust: right.** Pale grey ash patches over orange; the most different look.
+- **lump: first pass wrong, then right.** Outline noise at 1.1 and 2.6 cycles made 5 to 7 even lobes: maple leaves.
+  At .75 and 1.6 cycles they are soft, irregular molten blobs with bright thin edges.
+- **smolder-comet: right.** Burn-front heads with comet-a's tails.
+- Shimmer and cost: judged only on the two clips; not measured.

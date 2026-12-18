@@ -35,6 +35,11 @@ fn lookShape(look:u32)->vec4f {
         case 10u: {return vec4f(1.7,9.,12.,.045);}   // comet, bold
         case 11u: {return vec4f(1.7,9.,9.,.045);}    // lifecycle, small move
         case 12u: {return vec4f(1.7,9.,9.,.045);}    // lifecycle, bold
+        case 13u: {return vec4f(1.8,10.,9.,.045);}   // smolder: burn front
+        case 14u: {return vec4f(1.8,10.,9.,.045);}   // smolder: veined char
+        case 15u: {return vec4f(1.8,10.,9.,.045);}   // smolder: ash crust
+        case 16u: {return vec4f(1.8,10.,9.,.045);}   // smolder: tumbling lump
+        case 17u: {return vec4f(1.8,10.,11.,.045);}  // smolder comet
         default: {return vec4f(1.,4.8,5.,0.);}
     }
 }
@@ -54,6 +59,11 @@ fn lookColor(look:u32,e:Ember)->vec3f {
         case 10u: {return cometTuned(e,vec4f(1.05,.07,.15,.2),vec4f(.3,1.,0.,1.));}
         case 11u: {return lifecycleTuned(e,vec4f(.8,.55,.9,0.));}
         case 12u: {return lifecycleTuned(e,vec4f(.8,.25,.55,.7));}
+        case 13u: {return burnFront(e);}
+        case 14u: {return veinedChar(e);}
+        case 15u: {return ashCrust(e);}
+        case 16u: {return tumblingLump(e);}
+        case 17u: {return smolderComet(e);}
         default: {return vec3f(4.,0.,4.)*step(length(e.d),e.r);}
     }
 }
@@ -571,6 +581,246 @@ fn lifecycleTuned(e:Ember,k:vec4f)->vec3f {
         let u=(e.life+e.seed*k.w)/k.w;
         let rest=smoothstep(.5,.9,spit)*step(.36,ev.x);
         light+=daughtersAt(e,tail,vec3f(fract(u)*k.w,floor(u)*3.1+1000.+97.*e.seed,0.))*rest;
+    }
+    return light;
+}
+
+// ---- Round 5: smoldering surfaces (looks 13-17) ----
+// Round 4's crust read as a basketball: seams are the borders of a 7-site
+// spherical Voronoi diagram (great-circle arcs of constant width that close
+// into panels), the outline is an exact disc, every plate has the same
+// brightness and the ball spins rigidly. Here the surface is a field of
+// gradient noise that grows and dies over the ember's life, and the outline
+// is noise too.
+
+// 3D simplex noise (gradient noise on a simplex lattice; Ashima/McEwan, the
+// .5-radius kernel without seams). About -1..1.
+fn mod289v3(x:vec3f)->vec3f {return x-floor(x*(1./289.))*289.;}
+fn mod289v4(x:vec4f)->vec4f {return x-floor(x*(1./289.))*289.;}
+fn permute4(x:vec4f)->vec4f {return mod289v4(((x*34.)+10.)*x);}
+fn snoise3(v:vec3f)->f32 {
+    let C=vec2f(1./6.,1./3.);
+    var i=floor(v+dot(v,C.yyy));
+    let x0=v-i+dot(i,C.xxx);
+    let g=step(x0.yzx,x0.xyz);
+    let l=1.-g;
+    let i1=min(g.xyz,l.zxy);
+    let i2=max(g.xyz,l.zxy);
+    let x1=x0-i1+C.xxx;
+    let x2=x0-i2+C.yyy;
+    let x3=x0-.5;
+    i=mod289v3(i);
+    let p=permute4(permute4(permute4(i.z+vec4f(0.,i1.z,i2.z,1.))+i.y+vec4f(0.,i1.y,i2.y,1.))+i.x+vec4f(0.,i1.x,i2.x,1.));
+    let ns=vec3f(2./7.,-13./14.,1./7.);
+    let j=p-49.*floor(p*ns.z*ns.z);
+    let xa=floor(j*ns.z);
+    let ya=floor(j-7.*xa);
+    let x=xa*ns.x+ns.yyyy;
+    let y=ya*ns.x+ns.yyyy;
+    let h=1.-abs(x)-abs(y);
+    let b0=vec4f(x.xy,y.xy);
+    let b1=vec4f(x.zw,y.zw);
+    let s0=floor(b0)*2.+1.;
+    let s1=floor(b1)*2.+1.;
+    let sh=-step(h,vec4f(0.));
+    let a0=b0.xzyw+s0.xzyw*sh.xxyy;
+    let a1=b1.xzyw+s1.xzyw*sh.zzww;
+    let g0=normalize(vec3f(a0.xy,h.x));
+    let g1=normalize(vec3f(a0.zw,h.y));
+    let g2=normalize(vec3f(a1.xy,h.z));
+    let g3=normalize(vec3f(a1.zw,h.w));
+    var m=max(.5-vec4f(dot(x0,x0),dot(x1,x1),dot(x2,x2),dot(x3,x3)),vec4f(0.));
+    m=m*m;
+    return 105.*dot(m*m,vec4f(dot(g0,x0),dot(g1,x1),dot(g2,x2),dot(g3,x3)));
+}
+// Octaves are rotated by an irrational rotation so no lattice axis lines up.
+const OCTAVE=mat3x3f(vec3f(0.,.8,.6),vec3f(-.8,.36,-.48),vec3f(-.6,-.48,.64));
+// Band-limited FBM: octave k runs at f0*2.03^k cycles per ember radius and
+// fades out as its wavelength in pixels (rpx/f) falls from 6 to 3.
+// `ridged` 1 gives ridged-multifractal veins (1-|n|), 0 plain FBM.
+fn fbm3(p:vec3f,f0:f32,rpx:f32,octaves:i32,ridged:f32)->f32 {
+    var q=p*f0;
+    var f=f0;
+    var a=.5;
+    var sum=0.;
+    var norm=0.;
+    for(var k=0;k<octaves;k++) {
+        // First pass faded from 4 to 2 px and read as grain: keep 3 px or more.
+        let w=smoothstep(3.,6.,rpx/f);
+        if w<=0. {break;}
+        let n=snoise3(q);
+        sum+=a*w*mix(n,1.-2.*abs(n),ridged);
+        norm+=a;
+        q=OCTAVE*q*2.03;
+        f*=2.03;
+        a*=.5;
+    }
+    return sum/max(norm,1.e-4);
+}
+
+// The ember's body: an irregular, tumbling lump. Its outline is noise on the
+// circle of directions, seeded by id and drifting slowly; its surface point
+// is the normal of a sphere fitted to that outline, turned by a per-ember
+// tumble, so the field rotates with the lump instead of sliding.
+struct Lump {
+    q:vec2f,     // offset in lump radii
+    cover:f32,   // anti-aliased coverage
+    edge:f32,    // pixels inside the outline
+    n:vec3f,     // surface normal
+    p:vec3f,     // surface point in the noise field (tumbled, seeded)
+    rpx:f32,     // lump radius in pixels
+    lod:f32,     // detail weight, 0 below about four pixels
+}
+fn seedVec(s:f32)->vec3f {return vec3f(37.1,17.3,23.9)*fract(s*vec3f(1.,7.31,13.17))+vec3f(3.,11.,5.);}
+fn tumble(v:vec3f,e:Ember,rate:f32)->vec3f {
+    let s=e.seed;
+    let ax=normalize(vec3f(hash1(s*41.)-.5,hash1(s*43.)-.5,hash1(s*47.)-.5)+vec3f(.01,0.,0.));
+    let ang=6.2832*s+rate*(.6+.8*fract(5.3*s))*e.t;
+    let c=cos(ang);
+    let sn=sin(ang);
+    return v*c+cross(ax,v)*sn+ax*dot(ax,v)*(1.-c);
+}
+fn lump(e:Ember,size:f32,rough:f32,rate:f32)->Lump {
+    var L:Lump;
+    L.rpx=e.r*size;
+    L.lod=detail(Ember(e.d,L.rpx,e.heat,e.glow,e.flash,e.life,e.strike,e.seed,e.t,e.axis,e.vel,e.inside));
+    L.q=e.d/L.rpx;
+    let len=length(L.q);
+    let dir=L.q/max(len,1.e-4);
+    // Two octaves of outline; the second only where it has pixels.
+    let o=seedVec(e.seed)+vec3f(0.,0.,.05*rate*e.t);
+    // .75 and 1.6 cycles round the outline: 2 to 4 lobes. 1.1 and 2.6 gave
+    // 5 to 7 even lobes, which read as leaves.
+    let lobe=snoise3(vec3f(dir*.75,0.)+o)+.35*smoothstep(4.,9.,L.rpx)*snoise3(vec3f(dir*1.6,1.7)+o);
+    let R=1.+rough*L.lod*lobe;
+    L.edge=L.rpx*(R-len);
+    L.cover=saturate(.5+L.edge);
+    let u=min(1.,len/R);
+    L.n=vec3f(dir*u,sqrt(max(0.,1.-u*u)));
+    L.p=tumble(L.n,e,rate)+seedVec(e.seed);
+    return L;
+}
+// Below four pixels every look keeps the spitter's smear (the shared rule).
+fn smallStreak(e:Ember,lod:f32)->vec3f {
+    if lod>=1. {return vec3f(0.);}
+    let speed=length(e.vel);
+    let tail=-moveDir(e)*clamp(speed*.045,1.8*e.r,7.*e.r);
+    return smear(e,tail)*(1.-lod);
+}
+
+// 13. Burn front. A warped FBM "fuel" field; the part above a threshold is
+// alight. Heat and the flash lower the threshold, so glow starts at the
+// field's peaks (seeds), spreads, and retreats as the ember cools, leaving
+// dark char. The front is a thin bright rim; just behind it the burn is
+// orange and fades inward to dull red. The field itself creeps over life.
+fn burnSurface(e:Ember,L:Lump)->f32 {
+    let life=.07*e.life;
+    let w=vec3f(snoise3(L.p*.6+vec3f(0.,0.,life)),snoise3(L.p*.6+vec3f(5.2,1.3,life)),snoise3(L.p*.6+vec3f(2.7,8.1,life)));
+    let F=fbm3(L.p+.9*w,.75,L.rpx,3,0.);
+    let fk=flashKick(e);
+    let sk=strikeKick(e);
+    // Threshold: cold .45 (a few seeds), hot -.35 (most of the face).
+    let th=mix(.45,-.35,saturate(1.15*e.heat+.6*fk+.4*sk));
+    let g=F-th;
+    // Front width in field units: about one pixel at the field's slope.
+    let aa=max(.04,1.3/L.rpx);
+    let rim=exp(-g*g/(aa*aa));
+    let lit=step(0.,g);
+    let behind=lit*(.35+.65*exp(-g/.22));
+    let mean=saturate(.5-th);  // what the face averages to without pixels
+    return mix(mean*.9,1.5*rim+.8*behind+.05,L.lod);
+}
+fn burnFront(e:Ember)->vec3f {
+    let L=lump(e,.95,.22,.5);
+    var light=smallStreak(e,L.lod)+daughters(e,-moveDir(e)*1.8*e.r);
+    if L.cover<=0. {return light;}
+    let shade=.75+.25*L.n.z;
+    return light+fire(e.heat*burnSurface(e,L)*shade*1.15)*L.cover;
+}
+
+// 14. Veined char. Dark char laced with ridged-noise veins that glow dull
+// red, flare white-hot on a flash and fade back over half a second, plus a
+// few hot specks. The veins drift slowly as the char cracks further.
+fn veinedChar(e:Ember)->vec3f {
+    let L=lump(e,.95,.2,.6);
+    var light=smallStreak(e,L.lod)+daughters(e,-moveDir(e)*1.8*e.r);
+    if L.cover<=0. {return light;}
+    let life=.05*e.life;
+    let w=vec3f(snoise3(L.p*.6+vec3f(0.,life,0.)),snoise3(L.p*.6+vec3f(4.1,life,2.2)),0.);
+    let v=fbm3(L.p+.6*w,.9,L.rpx,3,1.);
+    let fk=flashKick(e);
+    let sharp=mix(2.,5.,L.lod);
+    let vein=pow(saturate(v),sharp);
+    let speck=smoothstep(.5,.7,snoise3(L.p*3.+vec3f(0.,0.,.15*e.life)))*smoothstep(6.,12.,L.rpx);
+    let char=.08+.06*L.n.z;
+    let t=e.heat*(char+vein*(1.+1.3*fk)+speck*(.7+.6*fk));
+    let mean=e.heat*(.25+.3*fk);
+    return light+fire(mix(mean,t,L.lod)*1.2)*L.cover;
+}
+
+// 15. Ash crust. Pale grey ash over a glowing core. A flash or a strike
+// flakes the ash off in ragged patches, exposing orange beneath, and throws
+// grey flakes; over a second and a half the ash grows back. The ash edge
+// is lit from below.
+fn ashCrust(e:Ember)->vec3f {
+    let L=lump(e,.95,.16,.4);
+    let tail=-moveDir(e)*1.8*e.r;
+    let flakes=daughters(e,tail);
+    var light=smallStreak(e,L.lod)+vec3f(dot(flakes,vec3f(.3,.5,.2)))*vec3f(.7,.66,.62)*.6;
+    if L.cover<=0. {return light;}
+    let life=.04*e.life;
+    let A=fbm3(L.p+vec3f(0.,0.,life),1.,L.rpx,3,0.);
+    let ev=spitEvent(e);
+    // Exposure: high just after a flash or strike, then the ash returns.
+    let bare=exp(-ev.x/.9)*select(.8,1.,ev.z>.5);
+    let th=mix(-.3,.45,bare)+.1*(1.-e.heat);
+    let g=A-th;
+    let aa=max(.04,1.3/L.rpx);
+    let ash=smoothstep(-aa,aa,g);
+    let lip=exp(-g*g/(aa*aa*2.25));
+    let core=fire(e.heat*(.95+.35*fbm3(L.p*1.7,2.,L.rpx,2,0.)));
+    let grey=vec3f(.5,.47,.44)*(.3+.35*e.heat)*(.55+.45*L.n.z);
+    let surf=core*(1.-ash)+grey*ash+fire(1.1*e.heat)*lip*.8;
+    let mean=core*(1.-saturate(.5-th))+grey*saturate(.5-th);
+    return light+mix(mean,surf,L.lod)*L.cover;
+}
+
+// 16. Tumbling lump. A strongly irregular silhouette, different for every
+// ember and turning as it tumbles. It glows where it is thin: the edge
+// burns brighter than the bulk, and patches of the face brighten where they
+// are fed and dim again over a few seconds.
+fn tumblingLump(e:Ember)->vec3f {
+    let L=lump(e,.9,.32,1.1);
+    var light=smallStreak(e,L.lod)+daughters(e,-moveDir(e)*1.8*e.r);
+    if L.cover<=0. {return light;}
+    let fed=fbm3(L.p+vec3f(0.,.09*e.life,0.),.8,L.rpx,3,0.);
+    let fedPatch=smoothstep(-.1,.45,fed);
+    let thin=exp(-max(0.,L.edge)/max(1.2,.18*L.rpx));
+    let fk=flashKick(e);
+    let t=e.heat*(.12+.7*fedPatch+.9*thin)*(1.+.8*fk);
+    let mean=e.heat*(.45+.5*fk);
+    return light+fire(mix(mean,t,L.lod)*1.15)*L.cover;
+}
+
+// 17. Smolder comet. The burn-front lump as comet's head, with comet-a's
+// smear and short wake and daughters on a flash. The smear hides behind
+// the head where the head has pixels.
+fn smolderComet(e:Ember)->vec3f {
+    let speed=length(e.vel);
+    let dir=moveDir(e);
+    let L=lump(e,.85,.16,.5);
+    let t=-dir*clamp(speed*lookShape(6u).w,3.5*e.r,8.*e.r);
+    let tailLight=smear(e,t)*(1.-L.cover*L.lod);
+    let len=length(t)/e.r;
+    let qm=rotate2(e.d/e.r,dir);
+    let along=qm.x+len*.95+.8;
+    let sa=.45*len+.8;
+    let wide=.8*(1.+.15*max(0.,-qm.x));
+    let shape=exp(-along*along/(2.*sa*sa)-qm.y*qm.y/(2.*wide*wide));
+    let haze=smokeLight(e,qm+vec2f(len,0.),shape,.3+.3*(1.-e.heat));
+    var light=tailLight+haze+daughters(e,t);
+    if L.cover>0. {
+        light+=fire(e.heat*burnSurface(e,L)*(.75+.25*L.n.z)*1.15)*L.cover;
     }
     return light;
 }
