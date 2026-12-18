@@ -70,6 +70,7 @@ async function main(mode) {
     if(mode==='one') {
       const S=await page.evaluate(()=>({FILM:lab.S.FILM,rs:lab.S.recipeState('rim-snap-film')}))
       const film=S.rs,one={...film,behaviour:'one',look:18}
+      if(process.env.REFR){const ign={...one,refractory:'ignition'};for(const [name,s] of [['one flash, refractory since last ignition',ign],['... level .9',{...ign,flashLevel:.9}],['... level .9, energy .8',{...ign,flashLevel:.9,flashEnergy:.8}],['... pilot off',{...ign,pilot:.0001}]]){const r=await measure(page,s);console.log(name+'\n   '+fmtM(r))};return}
       const sets=[['film behaviour, rim-snap curve',film],['one flash energy 1.0',one],['one flash energy .76',{...one,flashEnergy:.76}],['one flash energy 1.0, pilot off',{...one,pilot:.0001}],['film behaviour, pilot off',{...film,pilot:.0001}]]
       for(const [name,s] of sets){const r=await measure(page,s);console.log(name+'\n   '+fmtM(r))}
       if(process.env.NOSHOTS)return

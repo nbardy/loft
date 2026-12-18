@@ -14,7 +14,7 @@ function labSettings(V) {
     spawnRate:116,speed:.32,radius:.110,pull:.020,bias:.22,spin:.65,echoes:true,
     stretch:null,cap:30,quantum:1,linger:1,cues:[],edge:null,pilot:null,
     curve:null,signal:null,dist:0,any:false,fuelBase:null,fuelSpread:null,waveGain:null,show:'both',
-    behaviour:'film',flashEnergy:1,flashLevel:.7,flashSpread:.12,fizzAmount:.6,fizzRate:1,sparks:.6,fizzCool:1,
+    behaviour:'film',refractory:'flash',flashEnergy:1,flashLevel:.7,flashSpread:.12,fizzAmount:.6,fizzRate:1,sparks:.6,fizzCool:1,
     look:0,view:'axis',
     gas:1,local:0,haze:1,size:1,gain:1,cue:0,strike:1,fill:false,arms:null,
     clock:'loop',
@@ -89,7 +89,7 @@ function labSettings(V) {
   }
   // studies.cjs dials() with the lab's state, plus row 265 from the camera study.
   function dials(s,tick=0) {
-    const d=new Float32Array(271*4)
+    const d=new Float32Array(272*4)
     d.set([s.spawnRate,s.speed,s.radius,s.pull,+s.echoes,1,leadAt(s,tick),0,1,0,1.30,76,0,-1000,-1000,0,0,s.bias,s.spin,0])
     d.set([stretchOf(s),s.cap,s.quantum,s.linger],261*4)
     d.set([0,1,2,3].map(k=>s.cues[k]??-1),262*4)
@@ -102,6 +102,7 @@ function labSettings(V) {
     if(s.fuelBase!==null||s.fuelSpread!==null||s.waveGain!==null)d.set([1,s.fuelBase??FILM_MIX.base,s.fuelSpread??FILM_MIX.flicker,s.waveGain??FILM_MIX.gain],269*4)
     // Row 270: one flash (an ember only flashes: the wave fires its own clock): on, energy of every flash, brightness, spread.
     if(s.behaviour==='one')d.set([1,s.flashEnergy,s.flashLevel,s.flashSpread],270*4)
+    d.set([s.refractory==='ignition'?1:0,0,0,0],271*4)
     // Rows 266 and 267 stay zero for the film's own envelopes.
     if(s.curve) {
       const p=curveParams(s.curve)
@@ -152,6 +153,7 @@ function labSettings(V) {
       choice('both',{signal:.25,dist:1,any:true,edge:3,pilot:.12})]},
     {id:'any',label:'Wave direction',note:'Outward only is the film. Any direction lets the wave run round the glass or inward; the refractory rule (an ember ignites at most once per 0.54 of its cycle) stops it re-igniting itself.',items:[choice('outward only',{any:false}),choice('any direction',{any:true})]},
     {id:'show',label:'Show',note:'Drawing only: watch each glow by itself. Soft orange is the ember\'s own clock flash, gold is the wave ignition.',items:[choice('both (film)',{show:'both'}),choice('clock flashes only',{show:'clock'}),choice('wave only',{show:'wave'})]},
+    {id:'refractory',label:'One flash: ignition refractory',note:'Which flashes make an ember ignore an ignition for the next 0.54 of a cycle: any flash (since last flash) or only an ignition (the film\'s rule; a recently flashed ember can then flash again).',items:[choice('since last flash',{refractory:'flash'}),choice('since last ignition',{refractory:'ignition'})]},
     {id:'clock',label:'Clock',note:'loop replays the opening every 8 s, same seed. free holds the film clock at 7 s and runs on (pressure builds, the arms open, the swarm thins). film runs into the launch.',items:[
       choice('loop 8 s',{clock:'loop'}),choice('free',{clock:'free'}),choice('film',{clock:'film'})]},
   ]
@@ -223,7 +225,7 @@ function labSettings(V) {
     const glass=name('glass');bits.push(glass==='film'?'film glass':glass?glass+' glass':`gas ${num(s.gas)}`)
     if(s.fill)bits.push('bulb filled')
     if(s.cues.length)bits.push('pilot cues '+s.cues.join(', ')+' s')
-    if(s.behaviour==='one')bits.push(`one flash (energy ${num(s.flashEnergy)}, level ${num(s.flashLevel)}±${num(s.flashSpread)})`)
+    if(s.behaviour==='one')bits.push(`one flash (refractory since last ${s.refractory}, energy ${num(s.flashEnergy)}, level ${num(s.flashLevel)}±${num(s.flashSpread)})`)
     if(s.fuelBase!==null||s.fuelSpread!==null||s.waveGain!==null)bits.push(`glow mix clock ${num(s.fuelBase??FILM_MIX.base)}±${num(s.fuelSpread??FILM_MIX.flicker)}, wave ${num(s.waveGain??FILM_MIX.gain)}`)
     if(s.signal!==null)bits.push(`signal ${num(s.signal)} u/s`)
     if(s.dist>0||s.any)bits.push(`wave by ${s.dist>=1?'true distance':s.dist>0?Math.round(100*s.dist)+'% true distance':'axis distance'}${s.any?', any direction':''}`)
@@ -245,7 +247,7 @@ function labSettings(V) {
       ` glowCurve:${glowCurve}, // film: null. envelope=smoothstep(0,attack,t)*((1-knee)*exp(-(t-attack-.004)/tFast)+knee*exp(-(t-attack-.004)/tSlow)); the wave ignition uses time constants x wave (and x 7.5/(6+3*volatility)), the clock flash x 13/(13+4*escape)\n`+
       ` signal:{speed:${s.signal===null?'null':num(Math.max(s.signal,signalLimit(s.radius)))},waveDistance:${num(s.dist)},anyDirection:${s.any}}, // speed in units/s (null = instant, the film); waveDistance 0 = from the axis (film), 1 = true distance between embers\n`+
       ` glowMix:{clockLevel:${num(s.fuelBase??FILM_MIX.base)},clockSpread:${num(s.fuelSpread??FILM_MIX.flicker)},waveLevel:${num(s.waveGain??FILM_MIX.gain)}}, // film: .46, .12, .84. glow = waveLevel*hot*(.72+.28*volatility) + clockFlash*(clockLevel+clockSpread*volatility)\n`+
-      ` behaviour:'${s.behaviour==='one'?'one flash':'film'}',${s.behaviour==='one'?` flash:{energy:${num(s.flashEnergy)},level:${num(s.flashLevel)},spread:${num(s.flashSpread)}}, // an ember only flashes: clock wrap and ignition are one event, worth energy; glow = envelope * (level + spread*volatility)\n fizzle:{amount:${num(s.fizzAmount)},rate:${num(s.fizzRate)},sparks:${num(s.sparks)},cooling:${num(s.fizzCool)}},`:''}\n`+
+      ` behaviour:'${s.behaviour==='one'?'one flash':'film'}',${s.behaviour==='one'?` flash:{refractory:'${s.refractory}',energy:${num(s.flashEnergy)},level:${num(s.flashLevel)},spread:${num(s.flashSpread)}}, // an ember only flashes: clock wrap and ignition are one event, worth energy; glow = envelope * (level + spread*volatility)\n fizzle:{amount:${num(s.fizzAmount)},rate:${num(s.fizzRate)},sparks:${num(s.sparks)},cooling:${num(s.fizzCool)}},`:''}\n`+
       ` glowHandles:${handles}, // what the editor shows: time to peak, knee time and level, seconds to 1%, wave factor\n`+
       ` line:${JSON.stringify(describe(s))},\n timing:${fmt(t)},\n camera:{${Object.entries(camera).map(([k,v])=>k+':'+(typeof v==='number'?num(v):v)).join(',')}}}`
   }

@@ -258,7 +258,10 @@ fn drift(@builtin(global_invocation_id) gid:vec3u) {
     // One flash: the refractory window runs from the ember's last flash of either kind (a.age), so an ember that has just
     // flashed on its own clock, or was just ignited, ignores an ignition arriving inside .54 of a cycle (the film
     // measures from the last ignition only).
-    let cool=select(a.lastFire==0u || f32(a.ticks-a.lastFire)*dt*Dials[0].y>.54,a.age*rate>.54,one);
+    // Dials row 271.x set: measure the window from the last ignition only, as the film does (an ember that just flashed on its
+    // own clock can still be ignited, and then flashes a second time inside the cycle).
+    let coolFilm=a.lastFire==0u || f32(a.ticks-a.lastFire)*dt*Dials[0].y>.54;
+    let cool=select(coolFilm,a.age*rate>.54,one && Dials[271].x==0.);
     if Dials[0].w>0. && a.escape==0. && ((Vessel[0].fire!=0u && center) || contact) && cool {
         a.lastFire=a.ticks;
         if one {

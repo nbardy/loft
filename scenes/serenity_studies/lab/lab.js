@@ -31,7 +31,7 @@ const effective=()=>{
 }
 
 // ---- GPU: the Loft plan, run as swarm-gpu.js runs the original -----------------------
-const WORDS={Dials:271*4,Vessel:40,Flies:3072*36,Inbox:3072*128,Cells:4096,Sprites:3072*20,Trace:2048*8}
+const WORDS={Dials:272*4,Vessel:40,Flies:3072*36,Inbox:3072*128,Cells:4096,Sprites:3072*20,Trace:2048*8}
 async function makeSim(device,bundle) {
   const {plan,record}=bundle
   const B=GPUBufferUsage,SH=GPUShaderStage
