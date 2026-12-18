@@ -333,3 +333,70 @@ Each engine reads only flashes, strikes, positions and heat.
   becomes a dense knocking, and that is its main risk. Bright gets busier and more hissy.
 - **Coupled vessel.** Both of the above at once. More strikes put more energy into the shell, and through
   the coupling into the gas near crossings.
+
+## Round 2 results
+
+Three parameter changes followed the first render; each is noted where it applies. The table holds final
+values, with first-render values where they differ. Gap and landing are chamber-stem momentary loudness:
+gap is the median from 2.0 to 3.6 s, landing the peak after the 3.95 s wave. Wave 1 is the 0.82 s wave.
+
+| Variant | Gap → landing (pred.) | Landing − wave 1 | Landing at | Tonal fraction (pred.) | Onset ACF |
+|---|---:|---:|---:|---:|---:|
+| original | +8.8 | −0.1 | 4.3 s | 0.58 | 0.13 |
+| thermo-full | **+15.1** (15–20 ✓; round 1 was +28.7) | +3.2 | 4.2 s | 0.81 (> 0.7 ✓) | 0.09 |
+| thermo-bloom | +18.2 (first render +23.9 ✗; bed raised 6 dB to its design) | +5.3 | 4.2 s | 0.04 (0.4–0.7 ✗) | 0.14 |
+| thermo-glide | +16.6 | +3.6 | 4.4 s | 0.81 | 0.10 |
+| thermo-unstable | +25.0 (first render +17.7, but indistinguishable from full; see below) | +5.4 | 4.1 s | 0.72 (0.5–0.8 ✓) | 0.10 |
+| quartz-fused | +13.1 (12–15 ✓) | +3.6 | 4.5 s | 0.88 (> 0.9 ✗) | 0.13 |
+| quartz-bowed | +7.9 (8–12 ✓ after fix; first render identical to fused ✗) | +2.4 | 4.4 s | 0.92 | 0.09 |
+| quartz-crystal | +9.9 (5–10 ✓) | **+7.4** | 4.5 s | 0.99 (> 0.95 ✓) | 0.10 |
+| quartz-thin | +12.2 (15–22 ✗) | +1.2 | 4.4 s | 0.76 | 0.11 |
+| quartz-bright | +12.9 (12–15 ✓) | +3.5 | 4.4 s | 0.89 (0.7–0.9 ✓) | 0.15 |
+| vessel-coupled | +13.6 (12–18 ✓) | +3.3 | 4.3 s | 0.68 | 0.11 |
+| vessel-locked | +8.7 | +2.8 | 4.3 s | 0.78 | 0.10 |
+| vessel-unstable | +17.4 | +4.9 | 4.2 s | 0.64 | 0.12 |
+
+**Fixes.**
+- **Escape fold notch:** 6.6 dB in every round-2 variant, against round 1's 12.4–12.8 dB and the original's
+  6.7 dB. The full meter `serenity-audio.py` now passes for thermo-full, thermo-unstable, quartz-fused,
+  quartz-crystal, vessel-coupled and the decoded vessel-coupled film. ✓
+- **Thermo gap:** +28.7 → +15.1 LU under the landing. ✓
+- **Landing:** every variant still peaks at 4.1–4.5 s.
+
+**The three changes after the first render, and why.**
+- **quartz-bowed:** the bow was 0.25, which I had sized against a single strike. Strikes accumulate over a
+  2.6 s ring, so the bed sat about 25 dB under them and the variant rendered identical to fused. Bow is now
+  4.
+- **thermo-bloom:** the hiss bed was 6 dB under the stated target. Hiss 0.35 → 0.7.
+- **thermo-unstable:** the flash noise drove every mode to about 1 on its own, so the delayed feedback was
+  inaudible behind it. Flash noise 0.07 → 0.02, feedback 2 → 6, base gain 0.75 → 0.3. Now two modes,
+  689 and 986 Hz, run to limit cycles of about 4.2. The spectrogram shows a clear mode hop: 986 Hz at wave
+  1, then 1060 Hz at 3.95 s switching to about 750 Hz at 4.2 s as τ shortens. The predicted direction was
+  low to high, and the hop went high to low ✗. Envelope roughness (CV) in the 930–1050 Hz band over
+  4.0–4.8 s is 2.2, against 1.15 for thermo-full.
+
+**Other scores.**
+- thermo-glide moves 355 → 463 Hz by 4.5 s, then 431 Hz at 6 s and 479 Hz at 8 s: +4.6 to +5.2
+  semitones. Predicted 450–480 Hz by 6 s ✗ at 6 s, ✓ by 8 s.
+- thermo-bloom's tonal fraction (0.04) is a measurement artefact of a median over frames: most frames are
+  the hiss bed. The blooms are plainly tonal in the spectrogram.
+- quartz-thin's gap is louder than predicted because its short rings still overlap at 12 strikes/s.
+- Coupled crossings: I did not isolate the predicted 784/850 Hz beat. It is not scored.
+- Checks: LUFS 0–5 s is −26.90 for all 13 (quartz-bowed needed the loudness solve widened past −60 dB).
+  True peak is −1.79 dBTP for the film and −10.5 to −12.1 dBTP over 0–6 s. Clicks 0. Largest momentary
+  step in 4.6–6 s is 0.99–1.45 LU, against 1.34 for the original. Over 5.5–7.5 s every variant is within
+  0.17 LU of the original. Full-mix correlation over 0–5 s is 0.86–0.90.
+- The quartz chamber stems alone correlate at −0.02 between ears, because odd-n modes are antiphase across
+  the two nozzle pickups. The full mix is fine (0.88) and the chamber-cue mono notch is 0.35 dB, but the
+  shell is wide and phasey on headphones.
+
+**Picks.**
+- **Thermoacoustic: thermo-full.** It is the deeper version of what the owner liked: the whole mode family,
+  breathing in the gap and blooming at the waves. Runner-up thermo-unstable, the boldest: a rough tone with
+  an audible mode hop at the landing.
+- **Quartz: quartz-fused**, the fuller version of round 1. Runner-up quartz-crystal, which has the biggest
+  build of round 2 (+7.4 LU over wave 1), but six pure lines that may read as a tuned instrument.
+- **Combination: vessel-coupled.** Both bodies are audible, the gap is +13.6 under the landing, and the
+  full 18 s film passes every meter. vessel-unstable is the alternative if thermo-unstable wins.
+
+The owner's ear is the judge.
