@@ -330,3 +330,88 @@ the study's 793 counted brightness crossings of 0.65, a different thing), strike
 
 **Bakes (B).** Two swarm dumps (original, fork) and one stem (`physical`). None wasted. Running total: 4 for A
 (2 wasted), 2 dumps, 1 stem = 7.
+
+### Step C: one ship (the throat on the hull's own modes)
+
+`opening.loft` gained `chamber_level`, `throat_level` and `stem_per_film`; `opening.wgsl` computes the film's wheel stroke
+(`film.js renderRest`, every constant copied: wheel rate, `load`, `power`, `flux`, `tremor`, `filling`, `stroke`, `drive`)
+once per sample from the swarm's own `pressure`, `heat`, `thrust`, flash count and the camera's `inside`, and pushes it
+on a new place 16. The keel (48 Hz, Q 4.7) and frame (92 Hz, Q 5.4) panels of the film are the hull modes 2 and 4 that
+the roar and the pulse already drive (their frequencies and Qs are the same), so `hear(i, 16)` drives those two rows and
+there is no panel in the throat any more:
+
+```loft
+if i == 2 && j == 16 { return resonant_gain(low_t60(2), 48000.0) * 0.172 / (hull_weight() * low_out(2)) }
+if i == 4 && j == 16 { return resonant_gain(low_t60(4), 48000.0) * 0.114 / (hull_weight() * low_out(4)) }
+```
+and the third term of the film's body, `.052 * drive`, goes into `Heard[5]` directly. The film's body is the mode state
+heard at place 5, the same pickup the roar and the pulse use (weight `0.7 low_gain`). Only the structure-borne part is
+done: the iris, valves, ducts, servo, air and port stems of `renderRest` are not in the engine (not attempted).
+
+**Measurement.** Three bakes of the same scene: `ship` (both on one hull), `physical` (B, chamber alone: the same scene
+before the throat code), `ship-throat` (`chamber_level=0`: the throat alone). If sharing a body changed nothing the
+stem of `ship` would be `physical + ship-throat`. Residual of `ship - physical - ship-throat`, left channel (right is
+within 0.1 dB), `bake.js sharing`, `use1/sharing.json`:
+
+| second | rms of `ship` | residual rms | residual / `ship` |
+|---|---|---|---|
+| 0-1 | 111.1 | 4.25 | -28.3 dB |
+| 1-2 | 118.6 | 1.49 | -38.0 dB |
+| 2-3 | 134.3 | 1.61 | -38.4 dB |
+| 3-4 (the hit) | 158.6 | 21.27 | -17.5 dB |
+| 4-5 | 164.9 | 3.90 | -32.5 dB |
+| 5-6 | 151.6 | 4.69 | -30.2 dB |
+| whole 0-6 s | | | -23.7 dB |
+
+The throat as it sounds inside `ship` (`ship - physical`) against the throat alone: -0.04 dB over 0-6 s and -0.31 dB in
+the loudest 400 ms (3.9 s).
+
+**Answer.** The modes are linear and the coupling is a one-sample exchange, so for the modes themselves sharing changes
+nothing: a drive added to a mode that is already ringing adds to its state, exactly as two separate copies would add
+at the pickup. Everything in the residual comes from the one nonlinear stage, `vessel_throat`: the quadratic loss
+`c += k c|c|` and the choked-flow `tanh` act on the sum of place 5, which now includes the throat body. Cross terms
+`k a|b|` between the hit and the body are what the residual is (it is largest in the second of the hit, -17.5 dB, and
+has a floor of -28 to -38 dB elsewhere where f32 rounding would be -130 dB or lower). I did not isolate the
+nonlinear stage from the residual (that needs the pre-throat signal, which `listen` has cleared: F11 again), so
+"comes from the throat pass" is an inference from where it is largest, not a separate measurement. The choke's
+ducking of the throat during the hit is small, -0.3 dB, because the body is far below `throat_sat`.
+What would make sounds on a shared hull interact more: a nonlinearity that is a property of the thing they share, not
+of one pickup. In the film that is the iris retuning the bulb's air (Helmholtz f is c/(2 pi) sqrt(A / (V L)), with the
+iris area A), and the choke at the mouth; both are at the throat, so anything the throat does to the sum is heard
+as interaction. In the opening (0 to 6 s) the iris is shut (`Vessel.opening` stays 0 until flight), so nothing of
+that kind happens; only the quadratic loss does.
+
+**F30. The stem has no absolute level, so mixing a fixed-amplitude sound into it needs a hand conversion.** The film's
+throat has a fixed amplitude (body about 0.1). The chamber stem is scaled by the page to a loudness (`gain_db`
+-61.18 for the study's stem, from `metrics.json`). To put the throat into the stem at the film's balance I wrote the
+conversion into the scene as a number: `param stem_per_film: f = 1820.0` = 1.59 (this stem's rms over the study's)
+/ 8.74e-4. It is only right for the bowed shell and for the levels I left stale (F28). F10 again: a level borrowed from
+another tool.
+
+**F31. A source that must stay in one bank cannot be written once in two units.** `hear(i, 16)` carries
+`0.172 / (hull_weight() * low_out(2))` because the throat is heard at place 5, whose weight is the low layer's
+`0.7 low_gain`, so the push has to undo the pickup's weight to give the film's `.172`. If `low_gain` changes the throat
+changes unless the scene divides it out again, which it does by calling `hull_weight()` in two files. Wanted: a push
+in newton-like units and a pickup in metres, so the same push means the same thing under any pickup.
+
+**F32. Per-sample state of a source is again 40 hand-numbered words** (F4): the throat added the wheel phase, flux,
+tremor, two band states and the last pressure and thrust, at words 28 to 40. `wheel`, `flux`, `tremor` are three
+floats that `film.js` keeps in `let`.
+
+**What the throat's `inside` costs:** `inside(CameraTrack[tick].eye_time.xyz)` is evaluated twice a tick in two
+passes (the vessel's `throat` entry has the same function): F5, a scene constant (the camera's distance to
+(0, 0, -1.79)) written twice in WGSL and once in the microphone law in `.loft`.
+
+**Bakes (C).** `ship`, `ship-throat`. None wasted. Running total 9 (A 4, dumps 2, B 1, C 2).
+
+### Step D: the swarm follows the rim
+
+Change in the sound's scene: one new param, `rim`, default 1.45, and one line of the fork: `a.depth = pow(depth, rim)`
+(was `pow(depth, 1.45)`). With depth uniform on 0..1 and 1 at the glass, an ember can only touch the glass when its
+depth exceeds about 0.8 (the swarm's `gap` needs `swell * smoothstep(.38,.98,depth)` to beat `1 - (1 - .009/wall)(.026 + .943 depth)`).
+The share of embers deeper than 0.8 is `1 - 0.8^(1/rim)`: 14 % at 1.45, 43 % at 0.4 (three times); deeper than
+0.7: 22 % at 1.45, 59 % at 0.4 (over half).
+
+Prediction, written before the bake: `rim=0.4` gives 570 strikes in 0 to 6 s (range 450 to 650) against 190; flashes
+within 15 % of 2,574; the hit stays at 3.96 s within 0.1 s and its level within 1.5 dB; the 150-1000 Hz energy share
+(the shell) rises from 2.25 % to 4 to 7 %; no sound file is edited, only `--set rim=0.4`.

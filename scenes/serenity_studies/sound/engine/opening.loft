@@ -27,11 +27,23 @@ param low_gain: f = 1.0 in 0.0..1000000.0       # the low layer against the shel
 param shell: f = 0.0 in 0.0..2.0                # 0 bowed, 1 crystal, 2 bright
 param roar_trim: f = 1.0 in 0.0..100.0          # the roar (bloom and the glass it buffets) times this
 param hit_trim: f = 1.0 in 0.0..100.0           # the ignition's pressure pulse times this
+# The two sounds that share the ship's hull. 0 switches one off.
+param chamber_level: f = 1.0 in 0.0..100.0      # the roar, the pulse, the strikes and the shell
+param throat_level: f = 1.0 in 0.0..100.0       # the throat's wheel stroke (film.js renderRest), structure-borne part; 1 = the film's balance
+# The film's throat has a fixed amplitude (about 0.1) and the chamber's stem is scaled by the page to a loudness
+# (-61.2 dB = 8.74e-4 for the study's stem, and this bowed stem is 1.59 x louder in rms): one film unit is
+# 1.59 / 8.74e-4 = 1820 stem units. Written as a number because the stem has no absolute level (friction log F30).
+param stem_per_film: f = 1820.0 in 1.0..1000000.0
 
 # The spread of the embers across the chamber: pow(depth, rim) with depth uniform in 0..1 and 1 at the glass.
-# 1.45 is the film's swarm. Below 1 the embers crowd the glass (0.5: just over half of the embers have depth above 0.7).
+# 1.45 is the film's swarm: 14 % of the embers deeper than 0.8 (where an ember can touch the glass). Below 1 they
+# crowd the glass: 0.4 puts 59 % deeper than 0.7 and 43 % deeper than 0.8, three times the film's share.
 param rim: f = 1.45 in 0.1..4.0
 fn rim_law() -> f { rim }
+
+# How strongly the camera hears the hull's five modes (place 5). One pickup for everything the hull does.
+fn hull_weight() -> f { 0.7 * low_gain }
+fn ship_law() -> v4 { [chamber_level, throat_level * stem_per_film, hull_weight(), 0.0] }
 
 fn levels() -> v4 { [roar_gain * roar_trim, bloom_scale * roar_trim, blast_gain * hit_trim, 0.2] }
 
@@ -69,10 +81,11 @@ fn ring_point(angle: f, z: f, w: f) -> v4 { [wall_radius(z) * cos(angle), wall_r
 
 # ---- Places.
 #  0 bulb air (roar, pulse)   1 hull mount (roar, pulse)   2, 3 unused since the banks merged
+#  16 throat drive: the wheel stroke pushes the keel (48 Hz) and frame (92 Hz) modes here
 #  4 inner wall        5 hull, low layer     6 throat mouth       7, 8 jet edges
 #  9..14 six points on the glass             15 glass at the hull mount
 fn place(j: u) -> v4 {
-  if j == 5 { return [0.0, 0.0, -1.8, -0.7 * low_gain] }
+  if j == 5 { return [0.0, 0.0, -1.8, -hull_weight()] }
   if j == 6 { return [0.0, 0.0, -2.1, 0.5 * low_gain] }
   if j == 7 { return [0.15, 0.05, -1.95, low_gain] }
   if j == 8 { return [-0.15, -0.05, -1.95, low_gain] }
@@ -158,7 +171,7 @@ fn shape(i: u, j: u, p: v3) -> f {
   }
   let k = i - 6
   if !shell_alive(k) { return 0.0 }
-  if j == 16 { return shell_at(k, p) }                      # struck
+  if j == 17 { return shell_at(k, p) }                      # struck (= the number of places)
   if j >= 9 && j < 15 { return shell_at(k, p) * radiation(shell_f(k), 800.0) }
   if j == 15 { return 0.55 * shell_at(k, p) * radiation(shell_f(k), 800.0) }
   0.0
@@ -168,6 +181,10 @@ fn hear(i: u, j: u, p: v3) -> f {
   if i < 6 {
     if i == 0 && j == 0 { return resonant_gain(low_t60(0), 48000.0) }
     if i > 0 && j == 1 { return resonant_gain(low_t60(i), 48000.0) }
+    # The film's panels: keel 48 Hz Q 4.7 into the body at .172, frame 92 Hz Q 5.4 at .114. They are the hull's own
+    # modes 2 and 4, heard at place 5 at low_out x hull_weight, so the push is scaled to give the film's level there.
+    if i == 2 && j == 16 { return resonant_gain(low_t60(2), 48000.0) * 0.172 / (hull_weight() * low_out(2)) }
+    if i == 4 && j == 16 { return resonant_gain(low_t60(4), 48000.0) * 0.114 / (hull_weight() * low_out(4)) }
     return 0.0
   }
   if !shell_alive(i - 6) { return 0.0 }
@@ -210,17 +227,17 @@ schedule Main {
     dispatch("swarm_sound.wgsl", "collect", 1, rim: rim_law)
   }
 
-  audio_bus_tables(events_cap: 4096, ticks_cap: 2048, stage_cap: 1, sectors_cap: 1)
-  push_and_heard(places: 16)
+  audio_bus_tables(events_cap: 16384, ticks_cap: 2048, stage_cap: 1, sectors_cap: 1)
+  push_and_heard(places: 17)
   table(VesselSound, row: Word, capacity: 400)
-  pass vessel_sources reads [FrameUniform, Vessel, Sprites] writes [AudioEvents, AudioBusMeta, VesselSound, Push, Heard] {
+  pass vessel_sources reads [FrameUniform, CameraTrack, Vessel, Sprites] writes [AudioEvents, AudioBusMeta, VesselSound, Push, Heard] {
     dispatch("opening.wgsl", "sources", 1, bus: "../../../../stdlib/audio/bus_rows.wgsl",
-      noise: "../../../../stdlib/audio/noise.wgsl", levels: levels, throat: throat_law, strike: shell_law, place: place)
+      noise: "../../../../stdlib/audio/noise.wgsl", levels: levels, throat: throat_law, strike: shell_law, place: place, ship: ship_law)
   }
-  ring(modes: 129, places: 16, place: place, mode: mode, shape: shape, hear: hear)
+  ring(modes: 129, places: 17, place: place, mode: mode, shape: shape, hear: hear)
   pass vessel_throat reads [FrameUniform, CameraTrack] writes [Heard] {
     dispatch("opening.wgsl", "throat", 1, bus: "../../../../stdlib/audio/bus_rows.wgsl",
-      noise: "../../../../stdlib/audio/noise.wgsl", levels: levels, throat: throat_law, strike: shell_law, place: place)
+      noise: "../../../../stdlib/audio/noise.wgsl", levels: levels, throat: throat_law, strike: shell_law, place: place, ship: ship_law)
   }
-  listen(places: 16, place: place, mic: mic)
+  listen(places: 17, place: place, mic: mic)
 }

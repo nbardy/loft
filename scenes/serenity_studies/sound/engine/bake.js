@@ -208,11 +208,39 @@ function stage([name, title, note, rest]) {
   fs.writeFileSync(file, JSON.stringify(rows, null, 2))
 }
 
+// node bake.js sharing ALL CHAMBER THROAT: is the stem with both sounds on one hull the sum of the two alone?
+// r = ALL - (CHAMBER + THROAT), left channel and right. Reports rms of r against rms of ALL, per second, and the
+// throat as it sounds inside ALL (ALL - CHAMBER) against the throat alone, over the loudest 400 ms and elsewhere.
+function sharing(all, chamber, throat) {
+  const A = wav(path.join(USE, all + '.wav32f')), C = wav(path.join(USE, chamber + '.wav32f')), T = wav(path.join(USE, throat + '.wav32f'))
+  const rms = (x, from, to) => { let e = 0; for (let i = from; i < to; i++) e += x[i] * x[i]; return Math.sqrt(e / (to - from)) }
+  const db = x => 20 * Math.log10(Math.max(x, 1e-30))
+  const out = {}
+  for (const ch of ['L', 'R']) {
+    const a = A[ch], c = C[ch], t = T[ch], n = SIX
+    const r = new Float32Array(n), inside = new Float32Array(n)
+    for (let i = 0; i < n; i++) { r[i] = a[i] - c[i] - t[i]; inside[i] = a[i] - c[i] }
+    const perSecond = []
+    for (let k = 0; k < 6; k++) perSecond.push({s: k, all_rms: rms(a, k * RATE, (k + 1) * RATE), residual_rms: rms(r, k * RATE, (k + 1) * RATE),
+      residual_db: db(rms(r, k * RATE, (k + 1) * RATE) / rms(a, k * RATE, (k + 1) * RATE)),
+      throat_alone_rms: rms(t, k * RATE, (k + 1) * RATE), throat_inside_all_rms: rms(inside, k * RATE, (k + 1) * RATE)})
+    // Loudest 400 ms of ALL
+    let at = 0, top = 0
+    for (let i = 0; i + 19200 <= n; i += 2400) { const v = rms(a, i, i + 19200); if (v > top) { top = v; at = i } }
+    out[ch] = {residual_db_whole_0_6s: db(rms(r, 0, n) / rms(a, 0, n)), per_second: perSecond,
+      loudest_400ms_start_s: at / RATE, throat_gain_in_loudest_400ms_db: db(rms(inside, at, at + 19200) / rms(t, at, at + 19200)),
+      throat_gain_0_6s_db: db(rms(inside, 0, n) / rms(t, 0, n)), throat_alone_rms_0_6s: rms(t, 0, n)}
+  }
+  fs.writeFileSync(path.join(USE, 'sharing.json'), JSON.stringify(out, null, 2))
+  console.log(JSON.stringify(out, null, 2))
+}
+
 const [, , step, ...args] = process.argv
 if (step === 'gains') gains()
 else if (step === 'run') run(args[0], args[1], args.slice(2))
 else if (step === 'dump') dump(args[0], args[1], Number(args[2]), args.slice(3))
 else if (step === 'metrics') metrics(args[0])
+else if (step === 'sharing') sharing(args[0], args[1], args[2])
 else if (step === 'identity') identity(args[0], args[1])
 else if (step === 'stage') stage(args)
 else { console.error('usage: bake.js gains | run NAME SCENE [k=v...] | dump NAME SCENE FRAMES | metrics NAME'); process.exit(2) }

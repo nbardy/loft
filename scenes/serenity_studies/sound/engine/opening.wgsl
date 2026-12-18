@@ -62,8 +62,11 @@ fn sources() {
     let state = tick + 1;                        // the simulation state just computed
     let v = Vessel[0];
     let cap = arrayLength(&AudioEvents);
+    let last = i32(arrayLength(&CameraTrack)) - 1;
     let law = {{STRIKE}}();    // [contact s, strike weight, vent gain, bow]
-    let level = {{LEVELS}}();
+    let ship = {{SHIP}}();     // [chamber level, throat level in stem units, hull pickup weight]
+    let on = ship.x > 0.0;
+    let level = {{LEVELS}}() * ship.x;
 
     // ---- What the swarm published in this state. Q and dQ/dt are sums over the embers.
     var end = AudioBusMeta[0];
@@ -76,7 +79,7 @@ fn sources() {
         light += sp.posGlow.w * (1.0 - sp.velocityEscape.w);
         rate += sp.sound.z;
         if sp.sound.w > 0.0 { flashes += 1.0; }
-        if state < 0 || state > LAST_EVENT { continue; }
+        if state < 0 || state > LAST_EVENT || !on { continue; }
         let id = u32(sp.clock.y);
         if sp.strike.w == 0.0 {
             // Contact at fraction sound.y of the way from the previous state to this one. The log wants
@@ -115,6 +118,8 @@ fn sources() {
     let heat_was = word(1u);
     let light_was = word(2u);
     let rate_was = word(10u);
+    let pressure_was = word(36u);
+    let thrust_was = word(37u);
     if tick >= 0 && tick < CUE_TICKS {
         if VesselSound[0] == 0u {
             VesselSound[0] = 1u;
@@ -123,6 +128,8 @@ fn sources() {
             keep_band(16u, SndBand(0x10bu, 0.0, 0.0, 0.0));
             keep_band(20u, SndBand(0x10cu, 0.0, 0.0, 0.0));
             keep_band(24u, SndBand(0x10du, 0.0, 0.0, 0.0));
+            keep_band(28u, SndBand(483u, 0.0, 0.0, 0.0));     // film.js renderRest: low = band(483, 21, 106)
+            keep_band(32u, SndBand(193u, 0.0, 0.0, 0.0));     // valve = band(193, 99, 721)
         }
         var warm = word(3u);
         var bloom = word(4u);
@@ -131,6 +138,13 @@ fn sources() {
         var jet_a = band_at(16u);
         var jet_b = band_at(20u);
         var wall = band_at(24u);
+        var sub = band_at(28u);
+        var valve = band_at(32u);
+        var wheel = word(38u);
+        var flux = word(39u);
+        var tremor = word(40u);
+        let inside_a = inside(CameraTrack[clamp(tick, 0, last)].eye_time.xyz);
+        let inside_b = inside(CameraTrack[clamp(tick + 1, 0, last)].eye_time.xyz);
         let first = tick * i32(N);
         var vent: array<SndBand, 6>;
         for (var p = 0u; p < 6u; p++) {
@@ -155,27 +169,49 @@ fn sources() {
             // One bank: the roar and the pulse push the same two places. The pitch is pushed once.
             Push[s] += vec4f(roar + pulse, 0.0, pitch, 0.0);
             Push[N + s] += vec4f(roar + pulse, 0.0, 0.0, 0.0);
-            Push[4u * N + s] += vec4f(gust * snd_band(&wall, 100.0, 1500.0, RATE), sqrt(max(0.0, heat) + 0.002 * activity), 0.0, 0.0);
+            Push[4u * N + s] += vec4f(gust * snd_band(&wall, 100.0, 1500.0, RATE), ship.x * sqrt(max(0.0, heat) + 0.002 * activity), 0.0, 0.0);
+
+            // ---- The throat's wheel stroke (film.js renderRest, same constants), pushed onto the hull's keel and
+            // frame modes. `drive` is the film's; the body's own gains (.172, .114, .052) are in hear() and here.
+            let load = smoothstep(0.05, 0.86, mix(pressure_was, v.pressure, u));
+            let power = smoothstep(0.001, 0.14, mix(thrust_was, v.thrust, u));
+            let inside_now = mix(inside_a, inside_b, u);
+            let sub_now = snd_band(&sub, 21.0, 106.0, RATE);
+            let mid_now = snd_band(&valve, 99.0, 721.0, RATE);
+            flux += 0.00084 * (min(1.0, flashes / 12.0) - flux);
+            tremor += 0.00019 * (flux - tremor);
+            wheel += 6.2831855 / RATE * (31.2 + 9.4 * load + 6.0 * heat + 23.0 * power + 0.55 * sub_now);
+            let breath = min(1.0, heat * 2.6 + 1.6 * tremor);
+            let filling = 0.21 + 0.58 * breath + 0.39 * load + 0.23 * power + inside_now * 0.24 * (1.0 - breath);
+            let stroke = smoothstep(0.31, 0.98, sin(wheel + 0.046 * sin(0.33 * wheel))) - 0.252;
+            let drive = filling * (stroke + 0.29 * sub_now) + 0.46 * flux * mid_now;
+            Push[16u * N + s] += vec4f(ship.y * drive, 0.0, 0.0, 0.0);
+            Heard[5u * N + s] += ship.y * 0.052 * drive / ship.z;   // the body's unresonated share
             Heard[7u * N + s] += level.w * gust * snd_band(&jet_a, 120.0, 400.0, RATE);
             Heard[8u * N + s] += level.w * gust * snd_band(&jet_b, 120.0, 400.0, RATE);
             if law.z > 0.0 {
                 // Independent hiss per strike sums as power: sqrt of the summed squared envelopes, one carrier per place.
-                var power: array<f32, 6>;
+                var hiss_power: array<f32, 6>;
                 for (var k = 0u; k < 64u; k++) {
                     let slot = VENT + 4u * k;
                     let age = f32(first + i32(s) - bitcast<i32>(VesselSound[slot])) / RATE;
                     if age < 0.0 || age >= 0.09 { continue; }
                     let e = word(slot + 2u) * smoothstep(0.003, 0.011, age) * exp(-53.0 * age) * (1.0 - smoothstep(0.063, 0.09, age));
-                    power[VesselSound[slot + 1u]] += e * e;
+                    hiss_power[VesselSound[slot + 1u]] += e * e;
                 }
                 for (var p = 0u; p < 6u; p++) {
-                    if power[p] > 0.0 { Heard[(9u + p) * N + s] += sqrt(power[p]) * snd_band(&vent[p], 1500.0, 4400.0, RATE); }
+                    if hiss_power[p] > 0.0 { Heard[(9u + p) * N + s] += sqrt(hiss_power[p]) * snd_band(&vent[p], 1500.0, 4400.0, RATE); }
                 }
             }
         }
         keep(3u, warm);
         keep(4u, bloom);
         keep(5u, activity);
+        keep_band(28u, sub);
+        keep_band(32u, valve);
+        keep(38u, wheel);
+        keep(39u, flux);
+        keep(40u, tremor);
         keep_band(12u, deep);
         keep_band(16u, jet_a);
         keep_band(20u, jet_b);
@@ -183,6 +219,8 @@ fn sources() {
         for (var p = 0u; p < 6u; p++) { keep_band(VENTB + 4u * p, vent[p]); }
     }
     keep(1u, v.heat);
+    keep(36u, v.pressure);
+    keep(37u, v.thrust);
     keep(2u, light);
     keep(10u, rate);
 }
