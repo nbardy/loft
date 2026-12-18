@@ -130,3 +130,59 @@ furnace -10, jet -4, bloom -12, whirl -8, each within 3 dB.
 
 No roar may show a line at 96 Hz or a multiple more than 6 dB over its neighbours in any half second, and none may
 have a sample-to-sample step statistic worse than the fixed reference's.
+
+## Revision 2 (19 Dec 2026): the first render scored 11 of 49 cells, and the theory was wrong in three places
+
+Measured, roar alone on the rim swarm (shares of energy in 20-60 / 60-120 / 120-400 / above 400 Hz; laptop keeps):
+reference 73 / 16 / 11 / 1, -10 dB; combustion 85 / 11 / 4 / 0.3, -16 dB; furnace 99 / 1 / 0 / 0, -34 dB; jet
+2 / 10 / 66 / 21, -1 dB; bloom 92 / 7 / 0.4 / 0, -34 dB; whirl 90 / 8 / 2 / 0.1, -20 dB, no rotation (0.1 dB).
+Four of the five collapsed into the same 20 to 60 Hz hull band. Only the jet is a different sound.
+
+What was wrong, and the corrected law:
+
+1. **Combustion: the turbulence spectrum.** A two-pole roll-off above u / l = 25 Hz makes the pressure fall as 1 / f
+   above 25 Hz; integrating 1 / f^2 over the bands gives 67 / 17 / 12 / 5 before the modes add their weight, which is
+   what was measured. I mis-integrated when I predicted 40 to 55 %. The physics was also too coarse: heat release in a
+   turbulent flame follows the cascade, falling as f^(-5/3) from the large-eddy rate u / l up to the rate of the
+   smallest burning scale (the ember's own wake: 0.03 m at 15 m/s, 500 Hz), and only then steeply. The pressure is its
+   derivative, so its spectrum RISES gently (f^(1/3) in power) from 25 Hz to about 500 Hz and falls above: the broad
+   hump of a real furnace or blowtorch.
+   ```
+   n(t)  = unit noise shaped to f^(-5/6) in amplitude between f_L = u / l and f_s = 500 Hz (a cascade of four
+           first-order shelves one octave and a quarter apart is enough), two poles above f_s, one zero at 15 Hz
+   q, push, direct as before; the direct path is the same signal at the throat mouth at the level of the push
+   ```
+2. **Furnace: where the harmonics come from.** A pulse combustor is not a sine with a bent top. The mixture burns in
+   a short burst once per cycle, near the pressure peak, and that burst of heat release is itself a monopole. The
+   burst is already in the model as the mixture's consumption.
+   ```
+   burn(t) = Qbar * m * (|z|^2 / E_max) * max(0, cos(phase of z - pi/2))^6      W, one burst per cycle, a sixth of it wide
+   direct  = K2d * d(burn)/dt, smoothed at 600 Hz, at the throat mouth and both jet edges
+   push    = p(t) on the mount as before
+   ```
+   The burst train carries harmonics of f_H out to about 400 Hz, falling slowly: the putt of a pulse jet.
+3. **Bloom: what a venting chamber sounds like.** The roll was a fixed 18 to 70 Hz noise band. The leak is a jet:
+   law 3 driven by the chamber's own overpressure P, `U = sqrt(2 P / rho)`, `tear = 0`. After each wave the rush
+   starts high (the peak near 150 Hz) and slides down as the chamber empties over tau_v: a falling whoosh over a
+   thump. The fixed band is cut.
+4. **Whirl.** No left-right movement was measured. Before any change, dump the eight sector lights for the first six
+   seconds. If they are all near 1 (the swarm saturates them) or all equal, weight each sector by
+   `(s_k / mean s)^2` normalised to sum 8; if they do move, find why `listen` does not show it. If neither gives
+   3 dB of swing, the whirl is dropped and said so.
+5. **Below 20 Hz.** Every push and every direct signal of every roar passes two first-order high-passes at 15 Hz, as
+   the ignition pulse does since the tear fix.
+6. **The 96 Hz test was the wrong instrument**: the hull has a mode at 92 Hz. Use the tear study's test: count
+   curvature outliers (second difference beyond 6 sigma of its local 20 ms rms) and report the share that fall
+   within two samples of a tick edge; chance is 1 %.
+
+Predictions for revision 2 (roar alone, rim swarm, same level rule):
+
+| Roar | 20-60 Hz | 60-120 Hz | 120-400 Hz | above 400 Hz | Laptop keeps | Mark |
+|---|---|---|---|---|---|---|
+| 1 combustion | 25 to 45 % | 12 to 22 % | 25 to 40 % | 8 to 20 % | -3 to -7 dB | 0 to 1 s within 12 dB of 3.5 to 4.5 s only if the swarm's light is: report the light's own ratio beside it |
+| 2 furnace | 45 to 65 % | 15 to 25 % | 15 to 30 % | 2 to 8 % | -6 to -10 dB | harmonics of the 42 to 46 Hz line visible to the eighth; envelope modulation 5 dB or more |
+| 3 jet | unchanged | | | | | |
+| 4 bloom | 45 to 65 % | 12 to 22 % | 18 to 35 % | 2 to 8 % | -6 to -10 dB | spectral centroid above 100 Hz falls by a factor of 2 or more over the 1.5 s after the wave |
+| 5 whirl | as 1 | | | | | 3 dB of left-right swing in 0 to 3 s, or dropped |
+
+Below 20 Hz: under 3 % for every roar. Tick-edge share of curvature outliers: under 3 %.
