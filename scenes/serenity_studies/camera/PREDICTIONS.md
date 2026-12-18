@@ -143,3 +143,83 @@ camera and the same metric. The real tests were the pictures.
 - Wrong at the start: the first B keys put the lens straight beside the wide end of the bulb. The arms' broad plates
   hid the glass there, and the probes made me move every B path to the aft half, three-quarters behind.
 - Half right: "long will look visibly closer at 6 and 7 s". It is at 6 s and barely at 7 s.
+
+# Round 2: seeing the embers through the glass (predictions, before rendering)
+
+Asked: from the side, can the eye follow single embers (their drift, the ring of ignition, strikes and rebounds),
+and why does the populated part stop halfway along the engine? Paths `beside` and `orbit` stay as in round 1.
+
+## Diagnosis so far (CPU, `diagnose.js`; the pictures follow)
+
+- **What paints the glass.** The quartz pass (`fitted-surface.wgsl` `glass` → `surface.wgsl` bulb branch) marches
+  `hotChamber` (`corona.wgsl`): 16 steps of procedural flame noise, density .077 + 2.9 flame^2 + 3.7 ember, with
+  emission up to (2.8, .73, .09), plus soft kernels at the swarm's 16 light clusters. It is drawn *after* the
+  resident ember sprites and alpha-blends over them with alpha = 1 - (1-F) * transmittance. The emission is scaled
+  by `power`, which follows the drive and is held at 9 to 30% before 4.2 s on film time. The absorption is not
+  scaled. The flame does not depend on where the embers are. It fills every chord of the bulb.
+- **Along side rays** (500 to 950 rays per view through the visible glass, beside and orbit, at 1, 2 and 4 s),
+  transmittance is .45 to .54 at the 10th percentile, .85 to .90 at the median and 1.0 at the 90th. The gas's own
+  luma before `power` is .05 to .11 at the median and .55 to .72 at the 90th. So the gas does not black the embers
+  out. It halves them in its dense folds and lays a moving orange texture of about the same scale over them.
+- **Are the sprites drawn from outside?** Yes. With the hull gate at 0 s (round 1's side paths), the resident
+  sprites pass the depth test against the cage. Their look blends from the chamber coal to the exterior point over
+  0 to 2.7 s. Round 1 measured almost no difference between the two looks. Before my gates (on the film's own
+  switches) a side view before 4 s drew no glass at all, so the question did not arise in the film.
+- **Size.** At the bulb's middle an ember is 3.5 to 4.2 px in radius (exterior look) and 2.3 to 4.8 px (chamber
+  coal) from beside at 1200 wide; 2.7 to 3.3 and 1.8 to 4.4 px from orbit. Double those at 2400. Size is not the
+  problem.
+- **Brightness and texture are the problem.** An ember's colour is the flame's colour. Most embers glow faintly
+  between flashes, the flame noise has blobs of the same size, and it boils. A point does not stand out against
+  a texture of points.
+- **Where the swarm sits.** The stations are 1.743 +- .25, z -1.493 to -1.993, against glass from -1.354 to -2.127.
+  On screen that is 65 to 68% of the visible glass length. 10 to 16% at the wide forward end and 17 to 25% at the
+  narrow aft end hold no embers. The gas fills 100%. The stations follow a sine, so flies bunch at both ends of
+  their range. The forward part of the glass is behind the broad plates of the arms' roots (round 1 pictures), and
+  in front of the bulkhead ring at z -1.3 to -1.4. The owner's "back half only" is the empty forward sixth and the
+  plates over it, seen from aft of the bulb where it is also foreshortened.
+
+## Settings (all default to the film; table in `round2.js`)
+
+| variant | path | settings | prediction |
+|---|---|---|---|
+| clear-small | beside | gas .4 | Transmittance median rises to about .95. The fire texture is 40% as bright. Flashing embers read, faint ones still sink into it. Small change at a glance. |
+| clear-bold | beside | gas .15, local 1 | Gas only near lit clusters. The glass is mostly clear dark quartz with reflections, and embers read as points with the cage behind them. The fire returns locally when a ring flashes. |
+| embers | orbit | size 1.6, gain 2.2, cue 1, strike 3 | Embers 4 to 7 px at 1200 from orbit, near ones about 1.5x larger than far ones. Near-side strikes read as bright marks on the glass. Against the full gas this helps flashes most. |
+| fill | beside | station 1.74 +- .34 (z -1.40 to -2.08) | Embers reach within .05 of both glass ends, and the visible populated length rises from about 66% to 88%. It changes the swarm, so the rhythm changes (density per unit length drops by 26%), and so do the heat, light and opening later. The drive table on the page measures it. |
+| best | beside | clear-bold + embers + fill | The clearest read of the pattern. Risk: with little gas the bulb looks empty between flashes. |
+| best-film | beside | best, film timing, even spread | The flashes before 3 s should read as rings moving through a 3D cloud. |
+
+Axial cost: the gas settings change nothing at 2 and 3.9 s, because no glass is drawn on the axis before 4 s. The
+ember settings make the axial embers 1.6x larger and 2.2x brighter, and much larger near the lens (cue 1),
+which is a visible change. The filled bulb also changes the axial view, as a different swarm.
+
+Pixel check: with every setting at its default, the original path must still hash equal to `fitted-native.cjs`.
+
+### Revision after the stills (before the clips)
+The first stills (all settings at 1 to 7 s, the axial stills and the drive probes) changed two things.
+1. The ember settings blew out the axial view: at 3.9 s the disc became one bright mass, because the depth cue
+   makes embers next to the lens huge. Ember settings now apply only once the lens has left the throat
+   (`instant >= gates().x`). On the film's path they change nothing before 4 s.
+2. With the gas off, the 16 cluster kernels in `hotChamber` remain as a blown-out orange haze over the aft
+   embers at 4 s. I added a `haze` setting (default 1) and set it to .5 in clear-bold and best.
+Also seen: at 2 s the forward part of beside's window is black with the gas off. Those rays cross the empty forward
+sixth of the bulb and end on the dark forward cap (z -1.354). At 4 s the filled bulb puts embers across the whole
+window. Drive with the filled bulb (probe): light at 4 s .25 to .20 and at 10 s .51 to .42 on slow-small-even;
+opening +.01 to +.03; heat within .03. On the film's even timing, opening is within .02 through 12 s. A final
+would pin the drive as the embers study does.
+
+### Score (round 2, stopped early)
+Rendered: clips of clear-small and clear-bold; stills of every variant at 1 to 7 s; the axial stills; the drive
+probes. Planned but not rendered as clips: embers, fill, best and best-film. best-orbit was the one extra job
+allowed.
+- Right: the gas, not the sprites, hides the embers. With the gas at 15% and local, the window's median falls from
+  16 to 2 (8-bit), the ember peaks stay at 65 to 85, and embers read as separate points with depth. During the 4 s
+  wave the clear-bold clip shows hundreds of points drifting, with the local gas flaring around the lit clusters.
+- Right: the forward sixth of the bulb is empty. The filled bulb puts embers across the whole window at 4 s.
+- Right: clear-small is a small change at a glance.
+- Wrong: I said the gas settings would change nothing on the axis. True, but the first ember settings did change
+  the axis badly (a blown-out disc at 3.9 s). Fixed by holding them off until the lens leaves the throat. That fix
+  is not yet seen in a rendered axial still: the axial stills on the page are from the first pass.
+- Wrong: I expected "no gas" to leave clean glass. The 16 cluster kernels stay as a blown-out haze at 4 s, hence
+  the `haze` setting.
+- Untested: strikes at 3x, and the depth cue in motion.

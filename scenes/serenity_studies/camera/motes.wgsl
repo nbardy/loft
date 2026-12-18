@@ -1,4 +1,5 @@
-// Camera study fork of ../embers/motes.wgsl: the 4, 6.7 and 7.15 s switches come from gates().
+// Camera study fork of ../embers/motes.wgsl: the 4, 6.7 and 7.15 s switches come from gates(),
+// and Lens row 13 scales ember size and brightness, adds a depth cue and lights strikes.
 {{VIEW}}
 {{EMBER}}
 {{LOOKS}}
@@ -28,6 +29,11 @@ fn moteVertex(vertex:u32,outside:bool) -> MoteQuad {
     let index=vertex/12u;
     let contact=vertex%12u>=6u;
     if index>=Vessel[0].draw.y || (contact && !outside) {return quad;}
+    // Camera study: Lens row 13 = (ember size, ember brightness, depth cue,
+    // strike gain). (1,1,0,1) is the film and leaves this code path untouched.
+    let knob=Lens[13];
+    // Only once the lens is outside the throat: on the axis the film's embers stay.
+    let tuned=any(knob!=vec4f(1.,1.,0.,1.)) && instant>=gates().x;
     let fly=Sprites[index];
     if contact {
         if fly.strike.w<0. || fly.strike.w>=.5 {return quad;}
@@ -49,6 +55,14 @@ fn moteVertex(vertex:u32,outside:bool) -> MoteQuad {
     var size=.92+.37*sqrt(Vessel[0].drive.w)+.46*escape;
     var radius=coalRadius(zoom,id,scale);
     var age=-1.;
+    // Nearer than the bulb's middle: larger and brighter; farther: smaller and dimmer.
+    let cue=select(1.,pow(Lens[4].w/max(.02,center.w),knob.z),tuned);
+    var gain=1.;
+    if tuned && !contact {
+        size*=knob.x*cue;
+        radius=min(radius*knob.x*cue,12.*scale);
+        gain=knob.y*cue;
+    }
     var reach=5.*radius;
     // Screen velocity in pixels per second, y down like offset.
     let ahead=project(p+fly.velocityEscape.xyz/48.,{{SIGN}});
@@ -69,6 +83,13 @@ fn moteVertex(vertex:u32,outside:bool) -> MoteQuad {
         let tip=project(p+.04*vec3f(axis,-slope),{{SIGN}});
         let delta=(tip.xy/max(.00001,tip.w)-center.xy/center.w)*dims*vec2f(.5,-.5);
         innerAxis=normalize(delta+vec2f(.00001,0.));
+        if tuned {
+            // Only marks on the near side of the glass, scaled as one.
+            if dot(vec3f(axis,-slope),eye-p)<=0. {return quad;}
+            radius*=sqrt(knob.w);
+            reach=8.61*radius;
+            gain=knob.w;
+        }
     }else{
         quad.jet=combustion(id,instant,glow);
         if look!=0u {
@@ -100,7 +121,7 @@ fn moteVertex(vertex:u32,outside:bool) -> MoteQuad {
     quad.chamber=vec4f(radius,id,age,instant);
     quad.axes=vec4f(axis,innerAxis);
     quad.state=vec4f(glow,fly.clock.z,fly.clock.w,fly.strike.w);
-    quad.motion=vec4f(velocity,f32(look),0.);
+    quad.motion=vec4f(velocity,f32(look),gain);
     return quad;
 }
 
@@ -164,7 +185,10 @@ fn shadeMote(m:MoteQuad,transmission:f32) -> SparkOutput {
     // The opaque nozzle face closes the mouth at z=-2.252. The intake
     // overlays its color without changing depth, so the chamber and its
     // strikes must use the same aperture, independent of the face's depth.
-    if aperture>=1. {return SparkOutput(vec4f(boreRadiance(chamberMote(m)),0.),15u);}
+    if aperture>=1. {
+        let tuned=select(1.,m.motion.w,any(Lens[13]!=vec4f(1.,1.,0.,1.)) && m.chamber.w>=gates().x);
+        return SparkOutput(vec4f(boreRadiance(chamberMote(m))*tuned,0.),15u);
+    }
     // Keep uncovered samples at solid edges. Quartz attenuates the first
     // population, then writes depth before the exterior draw.
     var mask=0u;
@@ -182,6 +206,7 @@ fn shadeMote(m:MoteQuad,transmission:f32) -> SparkOutput {
         light=mix(light*(.25*f32(countOneBits(mask))),chamber,aperture);
         mask=15u;
     }
+    if any(Lens[13]!=vec4f(1.,1.,0.,1.)) && m.chamber.w>=gates().x {light*=m.motion.w;}
     return SparkOutput(vec4f(light,0.),mask);
 }
 
