@@ -47,6 +47,10 @@ const paths=[
     keys:[[0,[.62,.68,-2.55],[0,0,-1.85],40,.1],[2.7,[-.05,.92,-2.6],[0,0,-1.85],40,0],
           [5.4,[-.85,.45,-2.62],[0,0,-1.85],40,-.1],[7.4,'film']],
     line:'A steady 19 degree per second orbit three-quarters behind the bulb, starboard over the top to port: parallax shows depth.'},
+  {kind:'side',name:'close',join:[5.8,7.8],
+    keys:[[0,[-.95,.1,-1.88],[0,0,-1.68],30,0],[2.5,[-.94,0,-1.95],[0,0,-1.69],30,0],[5,[-.93,-.1,-2.02],[0,0,-1.7],30,0],
+          [5.8,[-1.05,-.08,-2.2],[0,0,-1.72],32,0],[7.6,'film']],
+    line:'Round 3: beside moved to the widest gap between two arms (straight to port), .95 from the axis with a 30 degree lens, looking a little forward along the bulb, sliding .2 across the gap.'},
 ]
 const KINDS=['film','retime','side']
 const vec=v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite)
