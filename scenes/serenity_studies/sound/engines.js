@@ -29,7 +29,7 @@ const BRIGHT = {...FUSED, contact: .00008, J: .8, vent: .6}
 const ROAR = {roar: 'steady', bed: 0, blast: 0, jet: .35, harmonics: .35, drive: .5}
 const BLOOMROAR = {roar: 'bloom', bed: 0, blast: 0, jet: .35, harmonics: .5, drive: .5}
 const BLAST = {roar: 'bed', bed: .25, blast: 6, jet: .2, harmonics: .6, drive: .5}
-const SURGE = {roar: 'bloom', bed: 0, blast: 10, jet: .35, harmonics: .8, drive: .5} // best: bloom roar + blast
+const SURGE = {roar: 'bloom', bed: 0, blast: 16, jet: .2, harmonics: .6, drive: .5} // best: bloom roar + blast
 
 const TABLE = [
   [1, 'round 1', 'original',       'original',       null, 'As shipped: a 30 ms gas-cavity chirp per flash and two ringing quartz modes per strike'],
