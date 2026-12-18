@@ -194,8 +194,9 @@ async function boot() {
   const groupA=device.createBindGroup({layout:layoutA,entries:[bufferEntry(0,cam),bufferEntry(1,sim.buffers.Vessel),bufferEntry(3,armV)]})
   let target=null,groupB=null,groupC=null
   function resize() {
-    const dpr=Math.min(window.devicePixelRatio||1,2)
-    const w=Math.max(64,Math.round(stage.clientWidth*dpr)),h=Math.max(64,Math.min(1100,Math.round(stage.clientHeight*dpr)))
+    // Device pixels, but never taller than 960 (the looks are heavy per pixel); width follows so the aspect holds.
+    const k=Math.min(window.devicePixelRatio||1,2,960/Math.max(1,stage.clientHeight))
+    const w=Math.max(64,Math.round(stage.clientWidth*k)),h=Math.max(64,Math.round(stage.clientHeight*k))
     if(target&&canvas.width===w&&canvas.height===h)return
     canvas.width=w;canvas.height=h
     target?.hdr.destroy();target?.depth.destroy()
@@ -211,10 +212,12 @@ async function boot() {
 
   // ---- stepping ----
   let tick=0,debt=0,epoch=0,prev=performance.now(),pending=0,neighbours=null
-  let tickLog=[],fpsLog=[]
+  let tickLog=[],fpsLog=[],gpuLog=[]
   let live={alive:0,alignment:0,opening:0,heat:0,light:0,pressure:0,hinge:0,births:0}
   const stripSpan=1024
   const strip={rings:new Float32Array(stripSpan*20),ticks:new Int32Array(stripSpan),fire:new Uint8Array(stripSpan),glow:new Float32Array(stripSpan),latest:0,seen:0}
+  // The loop's strip sweeps like a scope: column x is film time x/96 s, overwritten run after run.
+  const sweep={rings:new Float32Array(S.LOOP*20),fire:new Uint8Array(S.LOOP),glow:new Float32Array(S.LOOP),run:new Int32Array(S.LOOP).fill(-1),current:0,cursor:-1}
   function upload(s,at) {device.queue.writeBuffer(sim.buffers.Dials,0,S.dials(s,at))}
   function restart() {
     epoch++
@@ -229,6 +232,7 @@ async function boot() {
     device.queue.submit([lead.finish()])
     tick=S.LEAD
     neighbours=null
+    sweep.cursor=-1
   }
 
   // ---- read-backs ----
@@ -249,6 +253,11 @@ async function boot() {
       strip.fire[slot]=u[w+3]?1:0
       strip.glow[slot]=f[w+4]
       strip.latest=Math.max(strip.latest,t)
+      const x=t-S.LEAD-1
+      if(x>=0&&x<S.LOOP) {
+        for(let k=0;k<20;k++)sweep.rings[x*20+k]=f[w+12+k]
+        sweep.fire[x]=u[w+3]?1:0;sweep.glow[x]=f[w+4];sweep.run[x]=epoch;sweep.cursor=x
+      }
     }
     strip.seen=strip.latest
   }
@@ -321,6 +330,7 @@ async function boot() {
       sim.advance(enc,ticks)
       tick+=ticks;debt-=ticks
       tickLog.push([now,ticks]);while(tickLog.length&&now-tickLog[0][0]>1000)tickLog.shift()
+      if(effective().clock==='loop'&&tick>=S.LEAD+S.LOOP)restart()
     }
     draw(enc,paused?0:(1-debt)/96)
     const pollA=!readingA&&now-lastA>=100,pollB=!readingB&&now-lastB>=600
@@ -328,7 +338,8 @@ async function boot() {
     if(pollB)enc.copyBufferToBuffer(sim.buffers.Sprites,0,readB,0,3072*64)
     device.queue.submit([enc.finish()])
     pending++
-    device.queue.onSubmittedWorkDone().then(()=>pending--,fail)
+    const t0=performance.now()
+    device.queue.onSubmittedWorkDone().then(()=>{pending--;gpuLog.push([ticks,performance.now()-t0]);if(gpuLog.length>240)gpuLog.shift()},fail)
     const seq=epoch
     if(pollA){
       lastA=now;readingA=true
@@ -366,9 +377,10 @@ async function boot() {
   }
   Object.defineProperties(lab,Object.getOwnPropertyDescriptors({S,restart,identity,get tick(){return tick},get live(){return live},get neighbours(){return neighbours},
     get state(){return state},setPaused(p){paused=p;if(!p)prev=performance.now()},
-    rates(){const now=performance.now();return {fps:fpsLog.length,ticksPerSecond:tickLog.reduce((a,[,n])=>a+n,0)}},
-    strip,get slotB(){return slotB},adapter:adapter.info?{vendor:adapter.info.vendor,architecture:adapter.info.architecture,description:adapter.info.description}:null}))
-  return {restart,strip,get live(){return live},get neighbours(){return neighbours},rates:lab.rates,get tick(){return tick}}
+    rates(){return {fps:fpsLog.length,ticksPerSecond:tickLog.reduce((a,[,n])=>a+n,0)}},
+    gpuMs(){const g=gpuLog.map(x=>x[1]).sort((a,b)=>a-b);return g.length?{median:g[g.length>>1],p95:g[Math.floor(.95*(g.length-1))]}:null},
+    strip,sweep,get epoch(){return epoch},get slotB(){return slotB},adapter:adapter.info?{vendor:adapter.info.vendor,architecture:adapter.info.architecture,description:adapter.info.description}:null}))
+  return {restart,strip,sweep,get epoch(){return epoch},get live(){return live},get neighbours(){return neighbours},rates:lab.rates,get tick(){return tick}}
 }
 
 // ---- UI ---------------------------------------------------------------------------------------
@@ -602,52 +614,73 @@ function endHold(what) {
 // ---- the strip: ring brightness against time, axis at the top, glass at the bottom ------------
 function drawStrip(L) {
   const cv=$('strip'),ctx=cv.getContext('2d')
-  const W=cv.width,H=cv.height,R=14,span=768,rowH=8,top=0,bottom=R*rowH
+  const W=cv.width,H=cv.height,R=14,span=768,bottom=R*8
   ctx.fillStyle='#101112';ctx.fillRect(0,0,W,H)
-  const {rings,ticks,fire,glow,latest}=L.strip
-  if(!latest)return
-  // Left-aligned until the first full window, then scrolling.
-  const t0=Math.max(1,latest-span+1)
-  const img=new ImageData(span,R)
-  const col=new Float32Array(span*R),p=new Float32Array(R)
-  for(let x=0;x<span;x++) {
-    const t=t0+x,slot=((t%1024)+1024)%1024
-    if(ticks[slot]!==t)continue
-    for(let r=0;r<R;r++)col[r*span+x]=rings[slot*20+r]
+  // Columns of the picture, from the scrolling history or from the loop's sweep.
+  const col=new Float32Array(span*R),glow=new Float32Array(span),fire=new Uint8Array(span),has=new Uint8Array(span),old=new Uint8Array(span)
+  const loop=effective().clock==='loop'
+  let first=0
+  if(loop) {
+    const sw=L.sweep
+    for(let x=0;x<span;x++) {
+      if(sw.run[x]<0)continue
+      has[x]=1;old[x]=sw.run[x]!==L.epoch;glow[x]=sw.glow[x];fire[x]=sw.fire[x]
+      for(let r=0;r<R;r++)col[r*span+x]=sw.rings[x*20+r]
+    }
+  }else{
+    const {rings,ticks,latest}=L.strip
+    if(!latest)return
+    // Left-aligned until the first full window, then scrolling.
+    first=Math.max(1,latest-span+1)
+    for(let x=0;x<span;x++) {
+      const t=first+x,slot=((t%1024)+1024)%1024
+      if(ticks[slot]!==t)continue
+      has[x]=1;glow[x]=L.strip.glow[slot];fire[x]=L.strip.fire[slot]
+      for(let r=0;r<R;r++)col[r*span+x]=rings[slot*20+r]
+    }
   }
-  let top1=0
+  const p=new Float32Array(R);let top1=0
   for(let r=0;r<R;r++) {
-    const row=Array.from(col.subarray(r*span,(r+1)*span)).sort((a,b)=>a-b)
-    p[r]=row[Math.floor(.99*(span-1))];top1=Math.max(top1,p[r])
+    const row=[];for(let x=0;x<span;x++)if(has[x])row.push(col[r*span+x])
+    row.sort((a,b)=>a-b)
+    p[r]=row.length?row[Math.floor(.99*(row.length-1))]:0;top1=Math.max(top1,p[r])
   }
+  const img=new ImageData(span,R)
   for(let r=0;r<R;r++) {
     const d=Math.max(p[r],.25*top1)+1e-4
     for(let x=0;x<span;x++) {
-      const g=Math.pow(Math.min(1,col[r*span+x]/d),.6)
       const o=4*(r*span+x)
-      img.data[o]=255*Math.min(1,3*g);img.data[o+1]=255*Math.max(0,Math.min(1,3*g-1));img.data[o+2]=255*Math.max(0,Math.min(1,3*g-2));img.data[o+3]=255
+      img.data[o+3]=255
+      if(!has[x])continue
+      const g=Math.pow(Math.min(1,col[r*span+x]/d),.6)*(old[x]?.4:1)
+      img.data[o]=255*Math.min(1,3*g);img.data[o+1]=255*Math.max(0,Math.min(1,3*g-1));img.data[o+2]=255*Math.max(0,Math.min(1,3*g-2))
     }
   }
   const off=new OffscreenCanvas(span,R);off.getContext('2d').putImageData(img,0,0)
   ctx.imageSmoothingEnabled=false
   ctx.drawImage(off,0,0,W,bottom)
-  // Total glow underneath, a tick mark where the pilot fires, and film seconds.
+  // Total glow underneath, a mark where the pilot fires, and seconds.
   let gmax=1e-6
-  for(let x=0;x<span;x++){const t=t0+x,slot=((t%1024)+1024)%1024;if(ticks[slot]===t)gmax=Math.max(gmax,glow[slot])}
+  for(let x=0;x<span;x++)if(has[x])gmax=Math.max(gmax,glow[x])
   ctx.strokeStyle='#ffaa3c';ctx.lineWidth=1.5;ctx.beginPath()
-  for(let x=0;x<span;x++){
-    const t=t0+x,slot=((t%1024)+1024)%1024
-    const y=bottom+34-28*(ticks[slot]===t?glow[slot]/gmax:0)
+  for(let x=0;x<span;x++) {
+    const y=bottom+34-28*(has[x]?glow[x]/gmax:0)
     x?ctx.lineTo(x/span*W,y):ctx.moveTo(0,y)
   }
   ctx.stroke()
   ctx.fillStyle='#78c8ff'
-  for(let x=0;x<span;x++){const t=t0+x,slot=((t%1024)+1024)%1024;if(ticks[slot]===t&&fire[slot]){const X=x/span*W;ctx.beginPath();ctx.moveTo(X-5,0);ctx.lineTo(X+5,0);ctx.lineTo(X,8);ctx.fill()}}
+  for(let x=0;x<span;x++)if(has[x]&&fire[x]&&!old[x]) {const X=x/span*W;ctx.beginPath();ctx.moveTo(X-5,0);ctx.lineTo(X+5,0);ctx.lineTo(X,8);ctx.fill()}
   ctx.font='20px ui-monospace,Menlo,monospace';ctx.fillStyle='#b8b3aa';ctx.strokeStyle='#ffffff30';ctx.lineWidth=1
-  for(let sec=Math.max(0,Math.ceil((t0-140)/96));sec<=(latest-140)/96;sec++) {
-    const X=((140+96*sec)-t0)/span*W
+  // Seconds: film time in the loop; in the scrolling view, seconds since the restart.
+  const base=loop?0:first-S.LEAD
+  for(let sec=Math.ceil(base/96);sec<=(base+span)/96;sec++) {
+    const X=(sec*96-base)/span*W
     ctx.beginPath();ctx.moveTo(X,0);ctx.lineTo(X,bottom+4);ctx.stroke()
     ctx.fillText(sec+' s',X+4,bottom+34)
+  }
+  if(loop&&L.sweep.cursor>=0) {
+    const X=(L.sweep.cursor+1)/span*W
+    ctx.strokeStyle='#ffffffc0';ctx.beginPath();ctx.moveTo(X,0);ctx.lineTo(X,bottom);ctx.stroke()
   }
   ctx.fillStyle='#ffffffb0';ctx.fillText('axis',6,22);ctx.fillText('glass',6,bottom-6)
 }

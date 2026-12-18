@@ -15,7 +15,7 @@ function labSettings(V) {
     stretch:null,cap:30,quantum:1,linger:1,cues:[],edge:null,pilot:null,
     look:0,view:'axis',
     gas:1,local:0,haze:1,size:1,gain:1,cue:0,strike:1,fill:false,arms:null,
-    clock:'free',
+    clock:'loop',
   })
   const TIMING_KEYS=['spawnRate','speed','radius','pull','bias','spin','echoes','stretch','cap','quantum','linger','cues']
   const SPREAD_KEYS=['edge','pilot']
@@ -37,6 +37,7 @@ function labSettings(V) {
   const STATION_FILL=[1.74,.34]
   const LEAD=140
   const FREE_AT=7 // film seconds at which the free clock holds
+  const LOOP=768 // ticks of the loop: 8 s of film time
   // lead: the host's word 6. Free clock: from film time 7 s on, lead rises one per tick, so seconds() stays at 7.
   function leadAt(s,tick) {
     return s.clock==='free'?LEAD+Math.max(0,tick-(LEAD+Math.round(96*FREE_AT))):LEAD
@@ -83,8 +84,8 @@ function labSettings(V) {
     {id:'stepped',label:'Stepped front',note:'A relay clock of 8 Hz: the front moves in shells.',items:[choice('off',{quantum:1}),choice('on',{quantum:12})]},
     {id:'pilot',label:'Pilot',note:'When the axis is lit from outside the swarm.',items:[
       choice('periodic',{cues:[]}),choice('beat cues',{cues:[.85,2.7]})]},
-    {id:'clock',label:'Clock',note:'free holds the film clock at 7 s so the swarm keeps going; film lets the launch happen.',items:[
-      choice('free',{clock:'free'}),choice('film',{clock:'film'})]},
+    {id:'clock',label:'Clock',note:'loop replays the opening every 8 s, same seed. free holds the film clock at 7 s and runs on (pressure builds, the arms open, the swarm thins). film runs into the launch.',items:[
+      choice('loop 8 s',{clock:'loop'}),choice('free',{clock:'free'}),choice('film',{clock:'film'})]},
   ]
   const matches=(s,patch)=>Object.entries(patch).every(([k,v])=>same(s[k],v))
   const activeItem=(s,c)=>c.items.findIndex(i=>matches(s,i.patch))
@@ -116,7 +117,7 @@ function labSettings(V) {
   }
 
   // ---- what the owner sends back -----------------------------------------------------
-  const num=x=>x===null?'null':String(+Number(x).toPrecision(4))
+  const num=x=>x===null||typeof x==='boolean'?String(x):String(+Number(x).toPrecision(4))
   function describe(s) {
     const bits=[]
     const name=(id)=>{const c=CHOICES.find(c=>c.id===id);const i=activeItem(s,c);return i<0?null:c.items[i].name}
@@ -145,6 +146,6 @@ function labSettings(V) {
       ` line:${JSON.stringify(describe(s))},\n timing:${fmt(t)},\n camera:{${Object.entries(camera).map(([k,v])=>k+':'+(typeof v==='number'?num(v):v)).join(',')}}}`
   }
   return {FILM,STATE_KEYS,TIMING_KEYS,CHOICES,SEEN,OWNER,lookNames,dials,leadAt,stretchOf,filmStretch,frontSpeed,CROSS,
-    lingerToTenth,longestHop,matches,activeItem,toHash,fromHash,describe,toVariant,same,STATION_FILL,LEAD,FREE_AT}
+    lingerToTenth,longestHop,matches,activeItem,toHash,fromHash,describe,toVariant,same,STATION_FILL,LEAD,FREE_AT,LOOP}
 }
 if(typeof module!=='undefined')module.exports=labSettings

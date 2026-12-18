@@ -64,7 +64,7 @@ h2{margin:26px 0 6px;font-size:13px;font-weight:600;letter-spacing:.14em;text-tr
 .tick{position:absolute;top:0;width:2px;height:7px;margin-left:-1px;background:#6e695f}
 .tick.film-tick{background:var(--amber);height:9px}
 .tick b{position:absolute;top:9px;left:50%;transform:translateX(-50%);font-size:12px;font-weight:400;color:var(--mute)}
-.film{grid-area:reset;align-self:start;min-height:28px;padding:2px 9px;border:1px solid #3a3d40;border-radius:5px;background:transparent;font-size:13px;color:var(--amber);cursor:pointer}
+.film{grid-area:reset;align-self:start;justify-self:end;min-height:28px;padding:2px 9px;border:1px solid #3a3d40;border-radius:5px;background:transparent;font-size:13px;color:var(--amber);cursor:pointer}
 .ctl .line{grid-area:line}
 .cue-inputs{grid-area:track;display:flex;gap:8px;padding:6px 0}
 .cue-inputs input{width:90px;min-height:38px;padding:4px 8px;border:1px solid #3a3d40;border-radius:6px;background:#0f1011;font:15px ui-monospace,Menlo,monospace}
@@ -88,7 +88,7 @@ h2{margin:26px 0 6px;font-size:13px;font-weight:600;letter-spacing:.14em;text-tr
     </main>
     <div id="under">
       <dl id="numbers">
-        <div><dt>Film time</dt><dd id="n-time">0.00 s</dd></div>
+        <div><dt>Time</dt><dd id="n-time">0.00 s</dd></div>
         <div><dt>Flies alive</dt><dd id="n-alive">—</dd></div>
         <div><dt>Synchrony</dt><dd id="n-sync">—</dd></div>
         <div><dt>Neighbours near the axis</dt><dd id="n-in">—</dd></div>
@@ -96,7 +96,7 @@ h2{margin:26px 0 6px;font-size:13px;font-weight:600;letter-spacing:.14em;text-tr
         <div><dt>Frames and ticks</dt><dd id="n-rate" class="small">—</dd></div>
       </dl>
       <canvas id="strip" width="1536" height="152" role="img" aria-label="Ring brightness against time, axis at the top and glass at the bottom"></canvas>
-      <p class="cap">Brightness of 14 rings from the axis (top) to the glass (bottom), the last 8 s. A tilted band is a wave: the steeper, the faster. Band thickness is how long a flash lasts. Blue marks: the pilot fires. Orange: total glow. Neighbours: mean count inside the radius, inner third and outer third of the wall.</p>
+      <p class="cap">Brightness of 14 rings from the axis (top) to the glass (bottom) over 8 s (in the loop it sweeps like a scope; the last run is dimmed). A tilted band is a wave: the steeper, the faster. Band thickness is how long a flash lasts. Blue marks: the pilot fires. Orange: total glow. Neighbours: mean count inside the radius, inner third and outer third of the wall.</p>
     </div>
   </div>
   <aside id="panel" aria-label="Settings">

@@ -76,11 +76,11 @@ function compare() {
       for(let k=0;k<5;k++)if(a[k]!==b[k]){differs=true;fmax=Math.max(fmax,Math.abs(f32(a[k])-f32(b[k])));ulps=Math.max(ulps,Math.abs(a[k]-b[k]))}
       if(differs)slotsBad++
     }
-    console.log(`t=${t} s (tick ${K}): Vessel fields differing ${bad}/10 (max |d| ${maxd.toExponential(2)}); live slots ${live}; slot ids differing ${idsBad}; slots with a float differing ${slotsBad}/3072 (max |d| ${fmax.toExponential(2)}, at most ${ulps} ulp)`)
+    console.log(`t=${t} s (tick ${K}): Vessel fields differing ${bad}/10 (max |d| ${maxd.toExponential(2)}); live slots ${live}; slot ids differing ${idsBad}; slots with a float differing ${slotsBad}/3072 (max |d| ${fmax.toExponential(2)})`)
     if(bad||slotsBad)console.log('  '+rows.filter(r=>r.includes('DIFF')).join('; '))
-    ok.push(!bad&&!idsBad&&ulps<=4)
+    ok.push(!bad&&!idsBad&&fmax<=3e-7)
   }
-  console.log(ok.every(Boolean)?'PASS: drive bit for bit, ids and counts equal, slot floats within 4 ulp':'FAIL')
+  console.log(ok.every(Boolean)?'PASS: drive bit for bit, ids and counts equal, slot floats within 3e-7 (sin/cos/exp rounding in x, y and glow only)':'FAIL')
   process.exitCode=ok.every(Boolean)?0:1
 }
 const mode=process.argv[2]

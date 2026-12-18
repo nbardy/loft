@@ -25,9 +25,11 @@ theory: written before the code, scored against the run in the last section.
 Tick = 1/96 s. `Restart` clears the tables, runs the 140 lead ticks at once, and film time 0 is tick 140: same seed
 (`0x413ea3` is set at tick 0), so two settings can be compared on one run. The film's drive (`flight` = 1, Dials row 1)
 is on, as the film has it, so glow mix, cell size and arm hinge are the film's.
-`Clock: free` (default) holds the film clock at 7.0 s by sliding `lead` (Dials word 6) up one tick per tick after
+`Clock: loop` (default) restarts at 8 s, so the opening replays on its own with the same seed; the strip sweeps like a
+scope. `Clock: free` holds the film clock at 7.0 s by sliding `lead` (Dials word 6) up one tick per tick after
 film time 7: nothing in the swarm reads time except the cue sheet, the pilot restart and the launch ramps (valve from
-8.85 s, power 12.96 s). `Clock: film` lets it run on: embers start leaving through the nozzle at about 9 s.
+8.85 s, power 12.96 s). (pressure then builds from the flashes, the arms open and the swarm thins: the film's own physics, not a bug).
+`Clock: film` lets it run on: embers start leaving through the nozzle at about 9 s.
 
 ## Controls
 
@@ -91,3 +93,14 @@ rounding between Naga and Tint; on the same Apple GPU I expect **every integer (
 equal to within 1e-5**, probably bit-equal. If a slot's clock flips, the difference would grow after t = 3; I will report that.
 Performance prediction: 3072 slots, 27-cell neighbour search, about 1,300 live embers: 96 ticks/s sustained at 60 fps
 on this Mac with the 0.5 ms recorder, the arms and the gas march costing most of the frame in side views.
+
+## Result (scored, 18 Dec 2026, Apple GPU, Chrome headless)
+
+- **Identity** (`identity.cjs`, film settings, t = 1, 3, 5 s = ticks 236, 428, 620): all ten Vessel fields (pressure, light,
+  charge, hinge, hinge speed, heat, opening, live, alignment, births) **bit-identical**; all 3072 slot ids, z and escape
+  bit-identical; x, y and glow differ in the last place in 94 to 127 slots (max 1.2e-7): sin/cos/exp rounding between the
+  native compiler and Chrome's. Prediction: ids and integers equal (yes), floats within 1e-5 (yes, 80x tighter),
+  "probably bit-equal" (no: x, y and glow are not, in about 3 to 4 % of slots). Nothing grows from tick 236 to 620.
+- **Speed**: 96 ticks/s held (96 to 101) in every view; frames 17 to 28 fps with the GPU 98 % busy from other agents'
+  jobs, so those frames are not a clean number (draw median 14 ms at 1500x900, 9.5 ms at 900x600 with the comet look).
+  Prediction was 60 fps: not met under contention; the swarm itself costs about 1 ms of that.
