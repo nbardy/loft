@@ -8,7 +8,14 @@ forked unchanged in `film.js`.
 ```sh
 node scenes/serenity_studies/sound/render.js            # every variant, metrics, clips, page
 node scenes/serenity_studies/sound/render.js --pick thermoacoustic   # full film with another engine
+node scenes/serenity_studies/sound/render.js --round 2  # round 2: gas column, quartz shell, coupled vessel
+node scenes/serenity_studies/sound/render.js --round 3  # round 3: quartz rings over a roar and bass hit (engines/low.js)
 ```
+
+Rounds 2 and 3 write to `out/serenity-studies/sound-round2/` and `sound-round3/`. Round 3 solves 0–5 s to the original + 0.8 LU, and its page adds low-band levels, a 150 Hz "laptop" view and the film's launch for comparison. Its variants are rows of data for one handler,
+`engines/vessel.js` (gas modes, shell modes, wall coupling); see the presets at the top of `engines.js`.
+Every round-2 variant also carries `engines/fizz.js`, the shipped flash spray without its pitched chirp,
+at its shipped level. What the Loft sound libraries lack is in [STDLIB_GAPS.md](STDLIB_GAPS.md).
 
 The command needs Node, `uv` and FFmpeg. Defaults read `out/fitted-loft/replay.json` and
 `out/serenity-cinema/Serenity-Cinema-48.mp4` from the primary checkout, and write to
@@ -62,5 +69,5 @@ film is unchanged. `g` is solved so that 0–5 s has the original's integrated l
 
    `engines/common.js` has the vessel geometry, seeded noise, the ember light pulse `glow`, and
    `radiate`, which gives a fixed point in the bulb its moving path to the camera.
-2. Add one line to `TABLE` in `engines.js`: name, file and one sentence.
+2. Add one line to `TABLE` in `engines.js`: round, family, name, handler file, params (or `null`) and one sentence. The handler receives the params as a fourth argument.
 3. Run the command. An unknown name throws, and no engine falls back to another.

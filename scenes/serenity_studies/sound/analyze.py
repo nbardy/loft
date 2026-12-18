@@ -13,7 +13,7 @@ from scipy import signal
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[2] / "tools" / "audio_qa"))
-from math_critic import transients  # noqa: E402
+from math_critic import stereo_metrics, transients  # noqa: E402
 from spectral_metrics import Audio, decode_wav, integrated_lufs, true_peak  # noqa: E402
 
 RATE = 48000
@@ -95,6 +95,43 @@ def regularity(mono, seconds=5):
     k = lo + int(np.argmax(ac[lo:hi]))
     onsets = np.flatnonzero((env[1:-1] > env[:-2]) & (env[1:-1] >= env[2:]) & (env[1:-1] > 4 * np.median(np.abs(env)) + 1e-9)) + 1
     return float(ac[k]), k * 480 / RATE, int(len(onsets))
+
+
+BANDS = {"20-60": (20, 60), "60-120": (60, 120), "120-400": (120, 400)}
+
+
+def band_report(mix, chamber):
+    """Low-band RMS levels, the film's launch against the opening hit, and what survives a 150 Hz high-pass."""
+    def level(x, band, a, b):
+        sos = signal.butter(4, band, fs=RATE, btype="bandpass", output="sos")
+        y = signal.sosfiltfilt(sos, x[int((a - .5) * RATE):int((b + .5) * RATE)].mean(axis=1))[int(.5 * RATE):-int(.5 * RATE)]
+        return y
+    def rms_db(y):
+        return 20 * np.log10(np.sqrt(np.mean(y**2)) + 1e-12)
+    def peak_db(y):
+        n = int(.1 * RATE)
+        return max(rms_db(y[i:i + n]) for i in range(0, len(y) - n, n // 2))
+    out = {"chamber_gap": {}, "chamber_hit": {}, "hit_share_percent": {}, "mix_hit_peak": {}, "launch_peak": {}}
+    hit_e = {}
+    for k, band in BANDS.items():
+        out["chamber_gap"][k] = rms_db(level(chamber, band, 2.0, 3.6))
+        y = level(chamber, band, 3.9, 4.7)
+        out["chamber_hit"][k] = rms_db(y)
+        hit_e[k] = float(np.mean(y**2))
+        out["mix_hit_peak"][k] = peak_db(level(mix, band, 3.9, 4.7))
+        out["launch_peak"][k] = peak_db(level(mix, band, 13.0, 14.3))
+    total = float(np.mean(chamber[int(3.9 * RATE):int(4.7 * RATE)].mean(axis=1)**2)) or 1e-30
+    for k in BANDS:
+        out["hit_share_percent"][k] = 100 * hit_e[k] / total
+    sos = signal.butter(4, 150, fs=RATE, btype="highpass", output="sos")
+    hp = signal.sosfiltfilt(sos, chamber[:int(8 * RATE)], axis=0)
+    t, M = momentary(chamber[:int(8 * RATE)])
+    _, Mh = momentary(hp)
+    gap, hit = (t >= 2.0) & (t <= 3.6), (t >= 3.9) & (t <= 4.7)
+    out["full_build_lu"] = float(M[hit].max() - np.median(M[gap]))
+    out["laptop_build_lu"] = float(Mh[hit].max() - np.median(Mh[gap]))
+    out["laptop_hit_loss_db"] = float(M[hit].max() - Mh[hit].max())
+    return out
 
 
 def spectrogram(path, chamber, mix, bursts, strikes, title):
@@ -227,6 +264,7 @@ def variant_metrics(out, v, orig_m, manifest):
         max_step_0_6=float(np.abs(np.diff(x[:six], axis=0)).max()),
         first_sample_abs=float(np.abs(x[0]).max()),
         corr_0_5=float(np.corrcoef(x[:five, 0], x[:five, 1])[0, 1]),
+        escape_notch_db=stereo_metrics(x[int(9 * RATE):int(12.55 * RATE)], RATE)["mono_fold_max_notch_db"] or 0.0,
         corr_chamber_0_5=float(np.corrcoef(ch[:five, 0], ch[:five, 1])[0, 1]),
     )
     m["flatness_chamber"], m["salience_chamber"], m["pitch_chamber_hz"] = tonality(ch[:five].mean(axis=1))
@@ -257,6 +295,7 @@ def variant_metrics(out, v, orig_m, manifest):
     k = int(np.argmax(np.where(land, M, -np.inf)))
     before = (t >= 2.0) & (t <= 3.6)
     m["landing"] = dict(peak_t=float(t[k]), peak_lufs=float(M[k]), over_gap_lu=float(M[k] - np.median(M[before])))
+    m["bands"] = band_report(x, ch)
     m["spectrogram"] = f"media/{Path(v['wav']).stem}-spectrogram.webp"
     spectrogram(out / m["spectrogram"], ch.mean(axis=1), x.mean(axis=1), manifest["bursts"], manifest["strikes"],
                 f"{v['index']} · {v['name']}")
@@ -292,13 +331,17 @@ def main():
               f"w1 {m['chamber_shape']['wave1_peak_lufs']:.1f}@{m['chamber_shape']['wave1_peak_t']:.1f} "
               f"land {m['chamber_shape']['landing_peak_lufs']:.1f}@{m['chamber_shape']['landing_peak_t']:.1f} "
               f"(+{m['chamber_shape']['landing_over_gap_lu']:.1f} gap, {m['chamber_shape']['landing_over_wave1_lu']:+.1f} w1)  "
-              f"after5.5 {m.get('vs_original_5p5_7p5_lu', 0):+.2f}")
-    key = f"{code}:doot:{manifest['variants'][0]['hash']}"
-    result["doot"] = cache[key] if key in cache else doot_report(out, manifest)
-    cache[key] = result["doot"]
+              f"after5.5 {m.get('vs_original_5p5_7p5_lu', 0):+.2f}  escape {m['escape_notch_db']:.1f} dB")
+    if manifest.get("round", 1) == 1:
+        key = f"{code}:doot:{manifest['variants'][0]['hash']}"
+        result["doot"] = cache[key] if key in cache else doot_report(out, manifest)
+        cache[key] = result["doot"]
+    else:
+        result["doot"] = None
     cache_path.write_text(json.dumps(cache))
     (out / "metrics.json").write_text(json.dumps(result, indent=1))
-    print(result["doot"]["summary"])
+    if result["doot"]:
+        print(result["doot"]["summary"])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,225 @@
+# The firefly's cabin heard from inside, for the four insert shots (hinge, studs, sign, cockpit) and 2 s after them.
+# One bank of modes (stdlib::audio::modal::ring) holds the ship and the three things the shots show:
+#   the hull (five modes, copied from ../opening.loft: scenes cannot import each other, friction F1), driven by the film's throat
+#     wheel stroke with the ship's controls frozen at the cut, and by a quiet combustion rumble; two cabin air modes hear the hull;
+#   the sign's lamp: a steel name plate pushed by the ballast's 120 Hz hum, a glass tube pushed by the discharge's 120 Hz pulses,
+#     and starter clicks and the catch's ping struck on them;
+#   the throttle lever: a steel bar struck at each detent and hard at the stop, and the hull's thunk at the stop.
+# Every time comes from the `Cues` table (cut/score.js writes it from timeline.json); this file holds no time. Geometry, levels and
+# frozen controls are here and in --set values. Seconds on the frame clock: 0 is the first insert frame.
+use stdlib::audio::bus::{audio_bus_tables}
+use stdlib::audio::modal::{sound_tables, ring, shell_hz, shell_shape, plate_hz, t60_of_q, radiation, hash2, first_draw}
+use stdlib::audio::spatial::listen::{listen, open_air}
+
+# ---- Frozen controls of the ship at the cut (replay.json at the timeline's cut time; score.js passes them).
+param heat: f = 0.293 in 0.0..1.0
+param pressure: f = 0.618 in 0.0..1.0
+param thrust: f = 0.064 in 0.0..1.0
+param flux: f = 0.0 in 0.0..1.0                 # ember flashes per tick / 12, the film's throat tremor
+# ---- Levels this scene invents. The stem has no absolute level (friction F30): score.js sets one gain for the whole stem.
+# Film units for the wheel (the film's own throat has a peak near 0.1); the rest are set against it by measurement (see README).
+param wheel_gain: f = 1.0 in 0.0..1000.0        # the throat wheel stroke, film units
+param rumble_gain: f = 1.0 in 0.0..1000.0       # combustion rumble push at the mount per unit heat
+param hull_weight: f = 0.7 in 0.0..10.0         # the hull as heard through the structure (opening.loft's pickup)
+param cabin_weight: f = 0.6 in 0.0..10.0        # the cabin air as heard
+param cabin_coupling: f = 0.8 in 0.0..10.0      # how strongly the cabin air hears the hull
+param hum_gain: f = 1.0 in 0.0..100000.0        # ballast hum pushing the plate (resonant part)
+param direct_gain: f = 1.0 in 0.0..1000.0       # the hum's quasi-static part (below the plate's first mode), see friction
+param buzz_gain: f = 1.0 in 0.0..100000.0       # discharge pulses pushing the tube
+param click_gain: f = 1.0 in 0.0..1000.0        # impulse N s per unit of a click row's weight
+param fric_gain: f = 1.0 in 0.0..1000.0         # lever friction hiss per unit of lever speed
+param detent_gain: f = 1.0 in 0.0..1000.0       # N s per unit of lever speed at a detent
+param stop_gain: f = 1.0 in 0.0..1000.0         # N s of the hard strike per unit of the stop row's weight
+param stop_push: f = 1.0 in 0.0..100000.0       # peak push on the hull mount per unit of the stop row's weight
+
+fn tone_law() -> v4 { [wheel_gain, rumble_gain, hull_weight, 0.0] }
+fn lamp_law() -> v4 { [hum_gain, buzz_gain, direct_gain, click_gain] }
+fn lever_law() -> v4 { [fric_gain, detent_gain, stop_gain, stop_push] }
+fn control_law() -> v4 { [heat, pressure, thrust, flux] }
+# Contact times s: click on plate or tube, detent, stop (steel on steel, a little softer than glass).
+fn contact_law() -> v4 { [0.0001, 0.0001, 0.00015, 0.00025] }
+
+# ---- Geometry, m, cabin frame: x aft to fore, y to starboard, z up. The cabin is 2.2 x 1.6 x 1.4 m.
+fn plate_c() -> v3 { [-1.10, 0.0, 0.90] }       # name plate 0.40 (y) x 0.10 (z) x 2 mm on the aft wall
+fn tube_c() -> v3 { [-1.06, 0.0, 1.10] }        # glass tube 0.60 long (axis y), radius 19 mm, wall 1 mm, 0.2 m above the plate
+fn lever_c() -> v3 { [0.30, 0.0, 0.675] }       # steel bar 0.25 long (axis z), 12 mm thick, free-free
+# Where a strike at fractions (a, b) of a body lands. Positions carry the body (a strike has no body id: friction).
+fn plate_strike(a: f, b: f) -> v3 { [plate_c().x, plate_c().y + (a - 0.5) * 0.40, plate_c().z + (b - 0.5) * 0.10] }
+fn tube_strike(phi: f, zeta: f) -> v3 { [tube_c().x + 0.019 * cos(phi), tube_c().y + (zeta - 0.5) * 0.60, tube_c().z + 0.019 * sin(phi)] }
+fn lever_strike(xi: f) -> v3 { [lever_c().x, lever_c().y, lever_c().z + (xi - 0.5) * 0.25] }
+fn body(p: v3) -> u {
+  let dp = length(p - plate_c())
+  let dt = length(p - tube_c())
+  let dl = length(p - lever_c())
+  if dl < dp && dl < dt { return 2 }
+  if dt < dp { return 1 }
+  0
+}
+
+# ---- Places. 0 hull mount (pushed)  1 hull as heard (through the structure)  2 throat drive (pushed)
+#  3 cabin air as heard (through the air of the cabin, no travel)  4 plate  5 tube  6 lever  7 ballast housing (through air)
+fn plate_pick() -> v3 { plate_strike(0.675, 0.65) }
+fn tube_pick() -> v3 { tube_strike(0.9, 0.68) }
+fn lever_pick() -> v3 { lever_strike(0.9) }
+fn place(j: u) -> v4 {
+  if j == 1 { return [0.0, 0.0, 0.0, -hull_weight] }
+  if j == 3 { return [0.0, 0.0, 0.0, -cabin_weight] }
+  if j == 4 { return [plate_pick().x, plate_pick().y, plate_pick().z, 1.0] }
+  if j == 5 { return [tube_pick().x, tube_pick().y, tube_pick().z, 1.0] }
+  if j == 6 { return [lever_pick().x, lever_pick().y, lever_pick().z, 1.0] }
+  if j == 7 { return [plate_c().x, plate_c().y - 0.12, plate_c().z - 0.06, 1.0] }
+  [0.0, 0.0, 0.0, 0.0]
+}
+
+# ---- Modes: 0..4 hull, 5..28 plate (m 1..8 by n 1..3), 29..46 tube (n 2..4 by m 1..3, each a split pair), 47..49 lever
+# (bending modes 1..3), 50..51 cabin air (axial modes along the 2.2 and 1.6 m sides). The cabin air hears the hull on the
+# same sample (second stage).
+fn kind(i: u) -> u {
+  if i < 5 { return 0 }
+  if i < 29 { return 1 }
+  if i < 47 { return 2 }
+  if i < 50 { return 3 }
+  4
+}
+
+# Hull: opening.loft's five modes and Qs.
+fn low_hz(l: u) -> f {
+  if l == 0 { return 38.0 }
+  if l == 1 { return 48.0 }
+  if l == 2 { return 69.0 }
+  if l == 3 { return 92.0 }
+  113.0
+}
+fn low_q(l: u) -> f {
+  if l == 0 { return 6.8 }
+  if l == 1 { return 4.7 }
+  if l == 2 { return 5.7 }
+  if l == 3 { return 5.4 }
+  6.7
+}
+fn low_out(l: u) -> f {
+  if l == 0 { return 0.8 }
+  if l == 1 { return 1.0 }
+  if l == 2 { return 0.7 }
+  if l == 3 { return 0.6 }
+  0.45
+}
+
+# Plate: simply supported, steel, plate speed 5200 m/s, T60 0.3 s.
+fn plate_m(k: u) -> f { f32(k % 8 + 1) }
+fn plate_n(k: u) -> f { f32(k / 8 + 1) }
+fn plate_f(k: u) -> f { plate_hz(plate_m(k), plate_n(k), 0.40, 0.10, 0.002, 5200.0) }
+fn plate_at(k: u, p: v3) -> f {
+  let u = (p.y - plate_c().y) / 0.40 + 0.5
+  let v = (p.z - plate_c().z) / 0.10 + 0.5
+  sin(plate_m(k) * 3.14159265 * u) * sin(plate_n(k) * 3.14159265 * v)
+}
+
+# Tube: thin glass shell, plate speed 5400 m/s. Each (n, m) is a pair split by 0.4 % (a seeded wobble of the wall), the second
+# of the pair turned by pi / 2n. T60 0.4 s at the lowest mode falling as f^-0.58 to 0.15 s at 10 kHz.
+fn tube_n(k: u) -> f { f32(2 + k / 6) }
+fn tube_m(k: u) -> f { f32(1 + (k / 2) % 3) }
+fn tube_o(k: u) -> f { f32(k % 2) }
+fn tube_base(k: u) -> f { shell_hz(tube_n(k), tube_m(k), 0.001, 0.019, 0.60, 5400.0) }
+fn tube_f(k: u) -> f { tube_base(k) * (1.0 + (tube_o(k) - 0.5) * 0.004) }
+fn tube_t60(k: u) -> f { clamp(0.4 * pow(1847.0 / tube_base(k), 0.58), 0.15, 0.4) }
+fn tube_at(k: u, p: v3) -> f {
+  shell_shape(tube_n(k), tube_m(k), tube_o(k) * 3.14159265 / (2.0 * tube_n(k)),
+              atan2(p.z - tube_c().z, p.x - tube_c().x), clamp((p.y - tube_c().y) / 0.60 + 0.5, 0.0, 1.0))
+}
+
+# Lever: free-free Euler-Bernoulli bar, f_n = (beta_n L)^2 / (2 pi) * (h c / (L^2 sqrt 12)), c = sqrt(E / rho) = 5048 m/s
+# (200 GPa, 7850 kg/m^3), h = 12 mm, L = 0.25 m; beta_n L = 4.7300, 7.8532, 10.9956. T60 0.2 s.
+fn bar_bl(b: u) -> f {
+  if b == 0 { return 4.730041 }
+  if b == 1 { return 7.853205 }
+  10.995608
+}
+fn bar_sigma(b: u) -> f {
+  if b == 0 { return 0.982502 }
+  if b == 1 { return 1.000777 }
+  0.999966
+}
+fn bar_f(b: u) -> f { bar_bl(b) * bar_bl(b) / 6.2831853 * 0.012 * 5048.0 / (0.25 * 0.25 * sqrt(12.0)) }
+# Mode shape along the bar, 1 at the free end xi = 0 (xi from the pivot end, 0..1).
+fn bar_at(b: u, p: v3) -> f {
+  let x = bar_bl(b) * clamp((p.z - (lever_c().z - 0.125)) / 0.25, 0.0, 1.0)
+  0.5 * ((exp(x) + exp(-x)) * 0.5 + cos(x) - bar_sigma(b) * ((exp(x) - exp(-x)) * 0.5 + sin(x)))
+}
+
+# Cabin air: first axial modes c / 2L, c = 343 m/s, Q 8.
+fn cabin_f(c: u) -> f { 343.0 / (2.0 * select(2.2, 1.6, c == 1)) }
+
+fn mode(i: u) -> v4 {
+  let k = kind(i)
+  if k == 0 { return [low_hz(i), t60_of_q(low_hz(i), low_q(i)), 0.0, 0.0] }
+  if k == 1 { return [plate_f(i - 5), 0.3, 0.0, 0.0] }
+  if k == 2 { return [tube_f(i - 29), tube_t60(i - 29), 0.0, 0.0] }
+  if k == 3 { return [bar_f(i - 47), 0.2, 0.0, 0.0] }
+  [cabin_f(i - 50), t60_of_q(cabin_f(i - 50), 8.0), 0.0, 0.0]
+}
+
+# j == 8 (the number of places) is a strike at free position p.
+fn shape(i: u, j: u, p: v3) -> f {
+  let k = kind(i)
+  if k == 0 {
+    if j == 1 { return low_out(i) }
+    return 0.0
+  }
+  if k == 1 {
+    if j == 4 || (j == 8 && body(p) == 0) { return plate_at(i - 5, p) * radiation(plate_f(i - 5), 800.0) }
+    return 0.0
+  }
+  if k == 2 {
+    if j == 5 || (j == 8 && body(p) == 1) { return tube_at(i - 29, p) * radiation(tube_f(i - 29), 800.0) }
+    return 0.0
+  }
+  if k == 3 {
+    if j == 6 || (j == 8 && body(p) == 2) { return bar_at(i - 47, p) * radiation(bar_f(i - 47), 800.0) }
+    return 0.0
+  }
+  if j == 3 { return 1.0 }
+  0.0
+}
+
+fn hear(i: u, j: u, p: v3) -> f {
+  let k = kind(i)
+  if k == 0 {
+    if j == 0 { return 1.0 }
+    # The film's panels: keel 48 Hz at .172 and frame 92 Hz at .114 of the throat's drive (opening.loft).
+    if i == 1 && j == 2 { return 0.172 / (hull_weight * low_out(1)) }
+    if i == 3 && j == 2 { return 0.114 / (hull_weight * low_out(3)) }
+    return 0.0
+  }
+  if k == 1 {
+    if j == 4 { return plate_at(i - 5, p) }
+    return 0.0
+  }
+  if k == 2 {
+    if j == 5 { return tube_at(i - 29, p) }
+    return 0.0
+  }
+  if k == 4 {
+    if j == 1 { return cabin_coupling }
+    return 0.0
+  }
+  0.0
+}
+
+struct CueRow { v: v4 }
+struct MineRow { a: v4, rumble: v4, sub: v4, valve: v4, fric: v4, buzz: v4 }
+
+schedule Main {
+  table(Cues, row: CueRow, capacity: 64)
+  audio_bus_tables(events_cap: 2048, ticks_cap: 1400, stage_cap: 1, sectors_cap: 1)
+  sound_tables(modes: 52, places: 8)
+  table(Mine, row: MineRow, capacity: 1)
+  pass interior_sources reads [FrameUniform, Cues] writes [AudioEvents, AudioBusMeta, Mine, Push, Heard] {
+    dispatch("interior.wgsl", "sources", 1, bus: "../../../../../stdlib/audio/bus_rows.wgsl",
+      noise: "../../../../../stdlib/audio/noise.wgsl", tone: tone_law, lamp: lamp_law, lever: lever_law, control: control_law,
+      contact: contact_law, plate_strike: plate_strike, tube_strike: tube_strike, lever_strike: lever_strike)
+  }
+  # Stage 1 (hull, plate, tube, lever) hears the pushes; stage 2 (the two cabin modes) hears what the hull radiated, on the same sample.
+  ring(modes: 52, places: 8, place: place, mode: mode, shape: shape, hear: hear, second: 2, third: 0)
+  listen(places: 8, place: place, mic: open_air)
+}
