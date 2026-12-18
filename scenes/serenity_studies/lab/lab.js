@@ -437,7 +437,7 @@ const CONTROLS=[
       line:'0: the relay delay follows how far out the receiver is from the axis (film). 1: the true distance between the two embers, so a wave can run round the glass.'}]},
   {group:'Flash',items:[
     {key:'flashEnergy',only:'one',label:'Flash energy',scale:LIN(.2,1.5),round:.05,film:()=>1,kind:'live',fmt:v=>f2(v),
-      line:'One flash: what every flash adds to the drive (pressure, light, heat). The film pays .76 for a clock flash and .24 for an ignition; one flash is about one per cycle, so 1 is the same drive.'},
+      line:'One flash: what every flash adds to the drive (pressure, light, heat). The film pays .76 for a clock flash and .24 for an ignition; with the wave resetting clocks, .6 gives about the film\'s pressure.'},
     {key:'flashLevel',only:'one',label:'Flash brightness',scale:LIN(.3,1),round:.01,film:()=>.7,kind:'live',fmt:v=>f2(v),line:'One flash: how bright an ember flashes at its peak (the film\'s two sources run .46 to .84).'},
     {key:'flashSpread',only:'one',label:'Flash spread',scale:LIN(0,.4),round:.01,film:()=>.12,kind:'live',fmt:v=>f2(v),line:'One flash: how much brighter the flighty embers flash than the steady ones.'},
     {key:'linger',label:'Glow linger',scale:LIN(.3,4),round:.05,film:()=>FILM.linger,kind:'live',

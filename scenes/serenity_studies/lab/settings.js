@@ -14,7 +14,7 @@ function labSettings(V) {
     spawnRate:116,speed:.32,radius:.110,pull:.020,bias:.22,spin:.65,echoes:true,
     stretch:null,cap:30,quantum:1,linger:1,cues:[],edge:null,pilot:null,
     curve:null,signal:null,dist:0,any:false,fuelBase:null,fuelSpread:null,waveGain:null,show:'both',
-    behaviour:'film',refractory:'flash',flashEnergy:1,flashLevel:.7,flashSpread:.12,fizzAmount:.6,fizzRate:1,sparks:.6,fizzCool:1,
+    behaviour:'film',refractory:'ignition',flashEnergy:.6,flashLevel:.7,flashSpread:.12,fizzAmount:.6,fizzRate:1,sparks:.6,fizzCool:1,
     look:0,view:'axis',
     gas:1,local:0,haze:1,size:1,gain:1,cue:0,strike:1,fill:false,arms:null,
     clock:'loop',
@@ -153,7 +153,7 @@ function labSettings(V) {
       choice('both',{signal:.25,dist:1,any:true,edge:3,pilot:.12})]},
     {id:'any',label:'Wave direction',note:'Outward only is the film. Any direction lets the wave run round the glass or inward; the refractory rule (an ember ignites at most once per 0.54 of its cycle) stops it re-igniting itself.',items:[choice('outward only',{any:false}),choice('any direction',{any:true})]},
     {id:'show',label:'Show',note:'Drawing only: watch each glow by itself. Soft orange is the ember\'s own clock flash, gold is the wave ignition.',items:[choice('both (film)',{show:'both'}),choice('clock flashes only',{show:'clock'}),choice('wave only',{show:'wave'})]},
-    {id:'refractory',label:'One flash: ignition refractory',note:'Which flashes make an ember ignore an ignition for the next 0.54 of a cycle: any flash (since last flash) or only an ignition (the film\'s rule; a recently flashed ember can then flash again).',items:[choice('since last flash',{refractory:'flash'}),choice('since last ignition',{refractory:'ignition'})]},
+    {id:'refractory',label:'One flash: ignition refractory',note:'Which flashes make an ember ignore an ignition for the next 0.54 of a cycle: any flash (since last flash) or only an ignition (the film\'s rule; a recently flashed ember can then flash again).',items:[choice('since last ignition',{refractory:'ignition'}),choice('since last flash',{refractory:'flash'})]},
     {id:'clock',label:'Clock',note:'loop replays the opening every 8 s, same seed. free holds the film clock at 7 s and runs on (pressure builds, the arms open, the swarm thins). film runs into the launch.',items:[
       choice('loop 8 s',{clock:'loop'}),choice('free',{clock:'free'}),choice('film',{clock:'film'})]},
   ]
@@ -166,7 +166,7 @@ function labSettings(V) {
   // Each sets the swarm, the flash curve, the signal settings and the ember look together.
   // One flash with the fizzle look is the base; rim-snap-film keeps the film's two glow sources for comparison.
   const BASE={...timingPatch(ORIGINAL),edge:3,pilot:.12,curve:null,linger:1,signal:null,dist:0,any:false,fill:false,
-    fuelBase:null,fuelSpread:null,waveGain:null,show:'both',behaviour:'one',refractory:'flash',flashEnergy:1,flashLevel:.9,flashSpread:.12,
+    fuelBase:null,fuelSpread:null,waveGain:null,show:'both',behaviour:'one',refractory:'ignition',flashEnergy:.6,flashLevel:.9,flashSpread:.12,
     fizzAmount:.6,fizzRate:1,sparks:.6,fizzCool:1,look:18}
   const recipe=(slug,line,over,extra={})=>({slug,line,patch:{...BASE,...over,linger:1},...extra})
   const SNAP={attack:.02,kneeT:.15,kneeK:.14,tail1:.9,wave:1.7}
