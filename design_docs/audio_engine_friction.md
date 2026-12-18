@@ -692,3 +692,66 @@ wrong metric (F42). Checks, not wasted: `bowed` (determinism, byte-identical to 
 
 Unverified: that the residual floor of 0.02 comes from `gather`'s summation order (I did not isolate it); that the band energy
 shortfall at `rim = 0.4` is the roar's gust; the `u`-typed `param shell`.
+
+## 19 Dec 2026: the roar's tear
+
+The owner heard "a little tear and crack on the sort of fire roar" in `use1/crystal`, `use1/bright` and `use2/rim-chamber`.
+Nobody can listen, so the tear was found by measurement (`out/audio-engine/roar/tear/`: pictures, `proof.json`,
+`predictions.md`). What it was: on the film's swarm (`rim` 1.45: crystal, bright) the ignition wave at 3.93 to 4.00 s drives
+the throat 4.6 x past its choke (pre-throat peak 27.8 against the 13.3 the study's law was fitted to). The choke's
+small-signal gain falls to -57 dB for about 20 ms, so the roar riding on the wave is cut out (the tear) and the wave is
+flat-topped (the crack); the throat adds distortion at -6.4 dB re the low layer in 20 to 160 Hz (the study: -21.4 dB). Most
+of the overdrive is a sub-20 Hz swell that the pulse should not have: on `rim` 0.4 (rim-chamber) the throat stays linear
+but that swell is the stem's largest band, 56 rms in 3.9 to 4.4 s against 15.7 for the roar's 20 to 48 Hz. Fixed in the
+scene (`opening.wgsl` VENT_HZ, SMOOTH_HZ; `opening.loft` `throat_scale`); shells, strikes and jets bit-identical.
+
+**F43. Two `--set` of one name: the first wins, silently.** `bake.js run ... levels throat_k=0` baked the reference
+`throat_k`, because `levels` expands first and the compiler takes the first match:
+```rust
+// crates/loft-passes/src/pipeline/mod.rs, apply_overrides
+if c.comptime && let Some((_, v)) = overrides.iter().find(|(n, _)| n == &c.name.name) {
+```
+The "throat linear" bake came back byte-identical to the base and said nothing. `bake.js` now keeps the last value of each
+key; the compiler should refuse a name set twice. One bake wasted.
+
+**F44. A mode of `ring` holds a static push as a static output, so a source that pushes a rate radiates infrasound.**
+`ring` steps `z <- r e^{i theta} z + x e^{i theta}` and is heard as `Im z`: a held `x` leaves a held `Im z` (the DC gain is
+about 1 / (2Q) of the resonant gain), and the response above the mode falls only 6 dB per octave. The pulse pushes heat
+release rate, which is mostly below 10 Hz:
+```wgsl
+let pulse = level.z * PULSE_K * mix(st.rate, rate, u);
+Push[s] += vec4f(roar + pulse, 0.0, pitch, 0.0);
+```
+so the bulb and the hull carried a swell that a bulb open to its throat cannot hold, and the throat's choke clipped on it.
+The scene now vents the pulse (`x - lowpass(x)`, twice, at 10 Hz) by hand, with a three-float state appended to `MineRow`.
+Wanted: a mode that says what it radiates (pressure of a vented volume, a plate's acceleration) so a push cannot come out
+as a static offset; or `ring` documenting its DC gain beside the "steady push comes out near its own level" sentence.
+
+**F45. The pulse is linear between ticks, so its slope has a corner at every tick edge, and only a tap shows it.** Taken on
+the pulse alone (`roar_trim=0`) the push's second difference has 621 outliers, all within 2 samples of a tick edge; in the
+stem the bank and the roar hide them (no 96 Hz line above its neighbours: the lines are notches, -11 to -14 dB). A one-pole
+at 150 Hz makes the slope continuous (267 curvature steps remain, 247 at edges). Wanted: an interpolation helper for per-tick
+simulation values (a C1 or band-limited reconstruction), since every source written against a 96 Hz simulation meets this.
+
+**F46. The throat's law only holds at the scale it was fitted to, and nothing in the scene knows that scale.** The study set
+`k = harmonics / peak` and `sat = choke * top` from its own loudest moment (`engines/low.js`); `reference.json` carries the two
+products as absolute numbers (F10, F28). When the pulse changed (Use 1) the low layer's peak doubled and the same numbers
+became a hard clip. `opening.loft` now scales both by a measured ratio:
+```
+fn throat_scale() -> f { 17.72 / 13.34 }
+fn throat_law() -> v4 { [throat_k / throat_scale(), throat_sat * throat_scale(), 0.0, 0.0] }
+```
+That ratio is the film swarm's vented peak against the study's; it is the next stale number (F33's kind). Wanted: the
+throat's law written relative to a running measure of its input (a peak follower), or the choke's ceiling as a physical
+pressure the scene computes.
+
+**F47. Isolating a component needed a bake per component, and the per-place signal was there all along.** `listen` keeps
+`Carried` (place, sample, L and R) per tick; streaming it gives every place's contribution at the ears, and their sum is the
+stem to 5e-5. That, a five-row `tap` pass (pre-throat low layer, bulb push, pitch, wall push, a glass place), and two bakes
+with a dial at 0 did what F11 asked for. `bake.js run` streams both with `TAPS=1`. The throat is a pure function of its
+input, so its counterfactuals were computed offline from the tap (model against GPU: 1e-5) instead of baked.
+
+Bakes: 14 (base, `lin` wasted by F43, pulse alone, roar alone, three fixes, two befores, three finals, pulse alone final,
+crystal with `hit_trim` 0.78). Unverified, and inference rather than measurement: that the choke clip is what the owner heard
+as the tear in crystal and bright, and that the sub-20 Hz swell is what they heard in rim-chamber (its throat never clips);
+nobody listened to the fixed stems.
