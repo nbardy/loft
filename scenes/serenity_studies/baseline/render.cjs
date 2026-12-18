@@ -19,7 +19,7 @@ const LOFT=path.resolve(process.env.LOFT||'target/lab/loft')
 const AGENT_BUILD=path.join(os.homedir(),'.local/bin/agent-build')
 const sha=(...parts)=>{const h=createHash('sha256');for(const p of parts)h.update(typeof p==='string'?p:Buffer.from(p.buffer?p.buffer:p,p.byteOffset||0,p.byteLength));return h.digest('hex').slice(0,24)}
 const mkdir=d=>{fs.mkdirSync(d,{recursive:true});return d}
-const BATCH=Number(process.env.BASELINE_BATCH||80)
+const BATCH=Number(process.env.BASELINE_BATCH||120)
 
 // ---- the studies, loaded as they are --------------------------------------------------------
 // camera/ and embers/ studies.cjs are scripts that run main() when loaded. Load them with the last line cut and
@@ -37,8 +37,8 @@ process.env.STUDY_OUT??=path.join(CACHE,'embers-probe') // the embers script's o
 const rig=require('../../orbital_burn/fitted-lens.js')()
 const picks=require('./picks.js')
 const emb=require('../embers/variants.js')
-const camStudy=()=>camLoaded??=loadStudy('../camera/studies.cjs','{camera,FILM_GATES}')
-const embStudy=()=>embLoaded??=loadStudy('../embers/studies.cjs','{traceFor,dials}')
+const camStudy=()=>camLoaded??=loadStudy('../camera/studies.cjs','{camera,FILM_GATES,frame,pending}')
+const embStudy=()=>embLoaded??=loadStudy('../embers/studies.cjs','{traceFor,dials,frame,pending}')
 let camLoaded=null, embLoaded=null
 const camPaths=require('../camera/paths.js')
 const jetTable=require('../jet/variants.js')
@@ -170,6 +170,11 @@ function runBatch(file) {
   const {hashes}=prepare()
   mkdir(path.join(here,'gen'))
   for(const [i,job] of jobs.entries()) {
+    if(job.kind==='cmd') { // a study's own batch or worker, run in this slot for check 2
+      execFileSync(job.argv[0],job.argv.slice(1),{stdio:['ignore','ignore','inherit'],env:{...process.env,...job.env}})
+      process.stdout.write(`\r${path.basename(file)} ${i+1}/${jobs.length}`)
+      continue
+    }
     if(job.kind==='native')
       execFileSync('node',['scenes/orbital_burn/fitted-native.cjs','Flight',String(job.t),job.size,job.out+'.tmp.png'],{stdio:['ignore','ignore','inherit']})
     else {
@@ -240,5 +245,5 @@ function main(argv) {
     console.log(encodeClip(name||`${label(over)}-${t0}-${t1}`,files,fps))
   } else throw Error('Usage: render.cjs still|clip|picks ... [--pick row=name] [--original] [--size WxH] [--name N]')
 }
-module.exports={resolve,chosen,frame,nativeFrame,flush,rgbaHash,encodeClip,label,parseOverrides,picks,known,OUT,CACHE,mkdir,sha,pending,SPANS}
+module.exports={camStudy,embStudy,resolve,chosen,frame,nativeFrame,flush,rgbaHash,encodeClip,label,parseOverrides,picks,known,OUT,CACHE,mkdir,sha,pending,SPANS}
 if(require.main===module)main(process.argv.slice(2))

@@ -86,7 +86,15 @@ ${crops.length?crops.map((c,i)=>`<h3>${i+1}. ${esc(c.title)} (${c.t} s)</h3><p>$
 }
 function here(){return __dirname}
 const step=process.argv[2]
-const steps={full,sheet,spread,page}
+// What the owner asked to finish first: the sheet and the opening (0-8 s) with spread=even, in as few GPU slots as possible.
+function final() {
+  const r=b.resolve({}); b.embStudy().traceFor(r.timing) // the original's drive trace (one slot, cached afterwards)
+  const rows=SHEET.map(t=>({t,base:b.frame(r,t),nat:b.nativeFrame(t)}))
+  const files=clipTimes(0,8).map(t=>b.frame(r,t))
+  b.flush('final')
+  sheet(); console.log(b.encodeClip('opening-even',files,FPS))
+}
+const steps={final,full,sheet,spread,page}
 if(step==='all')for(const s of Object.values(steps))s()
 else if(steps[step])steps[step]()
 else throw Error('Usage: report.cjs full|sheet|spread|page|all')
