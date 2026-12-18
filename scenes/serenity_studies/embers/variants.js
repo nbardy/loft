@@ -98,6 +98,14 @@ const variants=[
   {kind:'look',name:'comet-b-ss',look:10,line:'Comet bold on slow-small with the even spread.',timing:spread(T.slowSmall,'even')},
   {kind:'look',name:'lifecycle-a-ss',look:11,line:'Lifecycle small move on slow-small with the even spread.',timing:spread(T.slowSmall,'even')},
   {kind:'look',name:'lifecycle-b-ss',look:12,line:'Lifecycle bold on slow-small with the even spread.',timing:spread(T.slowSmall,'even')},
+  // Flash length. The owner: "they need to go from flared up and bright to dark a little faster so it's a more
+  // obvious flash"; the wave and resonance speed stay. `linger` scales both glow decay times and nothing else.
+  // Time from ignition to a tenth of peak brightness: .046 + 2.3*linger/7.5 s, so .81 s at 2.5 (what was shown),
+  // .54 s at 1.6, .35 s at 1.0 (the film's own decay) and .23 s at .6.
+  {kind:'look',name:'flash-16',look:9,line:'comet-a on slow-small + even, glow falls a third faster: dark in about half a second.',timing:spread({...T.slowSmall,linger:1.6},'even')},
+  {kind:'look',name:'flash-10',look:9,line:'comet-a on slow-small + even, the film\'s own decay: dark in about a third of a second.',timing:spread({...T.slowSmall,linger:1},'even')},
+  {kind:'look',name:'flash-06',look:9,line:'comet-a on slow-small + even, a hard blink: dark in under a quarter of a second.',timing:spread({...T.slowSmall,linger:.6},'even')},
+  {kind:'look',name:'flash-10-dot',look:0,line:'The plain dot with the film\'s own decay, to see the swarm\'s light without the ember look.',timing:spread({...T.slowSmall,linger:1},'even')},
   {kind:'pick',name:'pick',look:2,line:'The beat timing with the spitter ember, 0-8 s; the drive is pinned to the original from 4.5 s.',timing:PICK_TIMING},
 ]
 
