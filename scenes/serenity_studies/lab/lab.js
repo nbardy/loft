@@ -31,7 +31,7 @@ const effective=()=>{
 }
 
 // ---- GPU: the Loft plan, run as swarm-gpu.js runs the original -----------------------
-const WORDS={Dials:269*4,Vessel:40,Flies:3072*36,Inbox:3072*128,Cells:4096,Sprites:3072*16,Trace:2048*8}
+const WORDS={Dials:270*4,Vessel:40,Flies:3072*36,Inbox:3072*128,Cells:4096,Sprites:3072*20,Trace:2048*8}
 async function makeSim(device,bundle) {
   const {plan,record}=bundle
   const B=GPUBufferUsage,SH=GPUShaderStage
@@ -240,7 +240,7 @@ async function boot() {
 
   // ---- read-backs ----
   const readA=device.createBuffer({size:256+2*1024*128,usage:B.COPY_DST|B.MAP_READ})
-  const readB=device.createBuffer({size:3072*64,usage:B.COPY_DST|B.MAP_READ})
+  const readB=device.createBuffer({size:3072*80,usage:B.COPY_DST|B.MAP_READ})
   let readingA=false,readingB=false,lastA=-1e9,lastB=-1e9
   function parseA(data,sequence) {
     if(sequence!==epoch)return
@@ -272,7 +272,7 @@ async function boot() {
     const f=new Float32Array(data),R=effective().radius
     const xs=[],inner=[],rim=[]
     for(let i=0;i<count;i++) {
-      const b=16*i
+      const b=20*i
       if(f[b+7]>.5)continue
       const x=f[b],y=f[b+1],z=f[b+2]
       const share=Math.hypot(x,y)/Math.max(.05,(()=>{const u=Math.max(0,Math.min(1,(-z-1.354)/.845));return .433-.075*u-.264*u*u})())
@@ -302,7 +302,7 @@ async function boot() {
     const d0=cm.f[0]*(mid[0]-cm.eye[0])+cm.f[1]*(mid[1]-cm.eye[1])+cm.f[2]*(mid[2]-cm.eye[2])
     camData.set([...cm.eye,cm.tanY, ...cm.r,w/h, ...cm.u,h/520, ...cm.f,lag,
       w,h,t-lag,performance.now()/1000, s.look,side,s.size,s.gain,
-      s.cue,s.strike,s.gas,s.local, s.haze,armOpen,d0,1])
+      s.cue,s.strike,s.gas,s.local, s.haze,armOpen,d0,1, {both:0,clock:1,wave:2}[s.show],0,0,0])
     device.queue.writeBuffer(cam,0,camData)
     const a=enc.beginRenderPass({colorAttachments:[{view:target.hdrView,clearValue:[.004,.005,.008,1],loadOp:'clear',storeOp:'store'}],
       depthStencilAttachment:{view:target.depthView,depthClearValue:1,depthLoadOp:'clear',depthStoreOp:'store'}})
@@ -341,7 +341,7 @@ async function boot() {
     draw(enc,paused?0:(1-debt)/96)
     const pollA=!readingA&&now-lastA>=100,pollB=!readingB&&now-lastB>=600
     if(pollA){enc.copyBufferToBuffer(sim.buffers.Vessel,0,readA,0,160);enc.copyBufferToBuffer(sim.history,0,readA,256,131072);enc.copyBufferToBuffer(sim.angles,0,readA,256+131072,131072)}
-    if(pollB)enc.copyBufferToBuffer(sim.buffers.Sprites,0,readB,0,3072*64)
+    if(pollB)enc.copyBufferToBuffer(sim.buffers.Sprites,0,readB,0,3072*80)
     device.queue.submit([enc.finish()])
     pending++
     const t0=performance.now()
@@ -437,7 +437,13 @@ const CONTROLS=[
       line:'0: the relay delay follows how far out the receiver is from the axis (film). 1: the true distance between the two embers, so a wave can run round the glass.'}]},
   {group:'Flash',items:[
     {key:'linger',label:'Glow linger',scale:LIN(.3,4),round:.05,film:()=>FILM.linger,kind:'live',
-      fmt:v=>`${f2(v)}× · ${f2(S.lingerToTenth(v))} s to a tenth`,line:'How long a flash takes to fall dark. Shorter is a more obvious blink; the wave is unchanged.'}]},
+      fmt:v=>`${f2(v)}× · ${f2(S.lingerToTenth(v))} s to a tenth`,line:'How long a flash takes to fall dark. Shorter is a more obvious blink; the wave is unchanged.'},
+    {key:'fuelBase',label:'Clock flash level',scale:LIN(0,1),round:.01,film:()=>.46,kind:'live',reset:null,get:s=>s.fuelBase??.46,fmt:v=>f2(v),
+      line:'How bright an ember\'s own clock flash is (soft orange). 0 silences the clock flashes and leaves only the wave.'},
+    {key:'fuelSpread',label:'Clock flash spread',scale:LIN(0,.5),round:.01,film:()=>.12,kind:'live',reset:null,get:s=>s.fuelSpread??.12,fmt:v=>f2(v),
+      line:'How much brighter the flighty embers flash than the steady ones: 0 makes every clock flash equal.'},
+    {key:'waveGain',label:'Wave ignition level',scale:LIN(0,1.5),round:.01,film:()=>.84,kind:'live',reset:null,get:s=>s.waveGain??.84,fmt:v=>f2(v),
+      line:'How bright the ignition wave makes an ember (gold). 0 removes the wave\'s light; the wave still travels and syncs.'}]},
   {group:'Where they sit',items:[
     {key:'edge',label:'Spread edge',scale:LIN(.4,4),round:.01,film:()=>.69,kind:'seed',reset:null,get:s=>s.edge??.69,
       marks:[[1.3,'soft'],[2,'even'],[3,'rim']],
@@ -686,6 +692,7 @@ function buildUI() {
       sec.append(buildSlider(c))
       if(c.key==='pilot')sec.append((cueRow=buildCues()).row)
       if(c.key==='linger')sec.append((curveEditor=buildCurveEditor()).row)
+      if(c.key==='linger')sec.append(el('p',{class:'line mix'},'Soft orange: each ember\'s own clock flashing. Gold: the ignition wave sweeping out from the axis on the pilot\'s beat. The curve above is the clock flash; the wave\'s glow has the same shape stretched by "Wave ignition lasts ×" (1.7 in the film), so gold lingers longer than orange unless that is set to 1.'))
     }
     if(g.group==='Where they sit')sec.append(el('button',{type:'button',class:'act',onclick:()=>lab.restart()},'Re-seed (restart, same seed)'))
     sl.append(sec)

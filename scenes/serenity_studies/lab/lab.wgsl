@@ -7,7 +7,8 @@
 //  3 forward.xyz, presentation lag s     4 width, height, film seconds, wall seconds
 //  5 look, side view (0/1), ember size, ember gain   6 depth cue, strike gain, gas, gas locality
 //  7 haze, arm opening, depth of the bulb middle, guide brightness
-struct Sprite { posGlow:vec4f, velocityEscape:vec4f, clock:vec4f, strike:vec4f }
+//  8 solo view: 0 both, 1 clock flashes only, 2 wave ignition only
+struct Sprite { posGlow:vec4f, velocityEscape:vec4f, clock:vec4f, strike:vec4f, wave:vec4f }
 @group(0) @binding(0) var<storage,read> Cam:array<vec4f>;
 @group(0) @binding(1) var<storage,read> Vessel:array<f32>;
 @group(0) @binding(2) var<storage,read> Sprites:array<Sprite>;
@@ -60,12 +61,18 @@ fn moteQuad(index:u32,corner:u32,contact:bool)->Mote {
         if fly.strike.w<0. || age<0. || age>=.5 {return quad;}
         p=fly.strike.xyz;
     }else if fly.posGlow.w<=0. {return quad;}
+    // Solo view (drawing only): the clock flash's share of the glow, or the wave ignition's.
+    let solo=u32(Cam[8].x);
+    var share=1.;
+    if solo==1u {share=1.-fly.wave.x;}
+    if solo==2u {share=fly.wave.x;}
+    if !contact && share<=.003 {return quad;}
     let center=project(p);
     if center.w<=.05 {return quad;}
     let zoom=dims.y/(2.*Cam[0].w*center.w);
     var axis=coalAxis(id,instant);
     var innerAxis=axis;
-    var glow=fly.posGlow.w;
+    var glow=fly.posGlow.w*select(1.,share,!contact);
     var radius=coalRadius(zoom,id,scale);
     var gain=1.;
     // Side views only: nearer than the bulb's middle is larger and brighter (the camera study's round 2).

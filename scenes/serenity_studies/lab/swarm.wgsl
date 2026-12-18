@@ -36,7 +36,7 @@ struct Fly {
     energy:f32, link:u32, ticks:u32, lastFire:u32,
     mirror:vec4f, strike:vec4f,
 }
-struct Sprite { posGlow:vec4f, velocityEscape:vec4f, clock:vec4f, strike:vec4f }
+struct Sprite { posGlow:vec4f, velocityEscape:vec4f, clock:vec4f, strike:vec4f, wave:vec4f }
 
 // Host rows (spawn/s, Hz, radius, pull), (echoes, flight, lead ticks,
 // segment count), (cos roll, sin roll, tangent, brush radius), (clocks, brush x, brush y, held),
@@ -282,11 +282,17 @@ fn drift(@builtin(global_invocation_id) gid:vec3u) {
     // Match the lab's light mix without altering clock or relay timing.
     let localLight=(1.-smoothstep(.4,.55,Dials[0].y))*(1.-smoothstep(.11,.135,Dials[0].z));
     let flight=Dials[1].y!=0.;
-    let pilotGain=select(1.-.68*localLight,.84,flight);
-    let base=select(.16+.52*localLight,.46,flight);
-    let flicker=select(.28-.01*localLight,.12,flight);
+    var pilotGain=select(1.-.68*localLight,.84,flight);
+    var base=select(.16+.52*localLight,.46,flight);
+    var flicker=select(.28-.01*localLight,.12,flight);
+    // Lab fork, Dials row 269 = (on, clock flash level, its spread between embers, wave ignition level). Off is the film.
+    // Zero is a legal level for each.
+    if Dials[269].x!=0. {base=Dials[269].y;flicker=Dials[269].z;pilotGain=Dials[269].w;}
     let fuel=select(.95,base+flicker*a.volatility,Dials[0].w>0.);
-    let burn=pilotGain*hot*(.72+.28*a.volatility)+pulse*mix(fuel,1.,a.escape)+.23*a.escape;
+    let waveGlow=pilotGain*hot*(.72+.28*a.volatility);
+    let burn=waveGlow+pulse*mix(fuel,1.,a.escape)+.23*a.escape;
+    // The wave's share of the glow, for the lab's solo view (mirror.w is otherwise unused). Drawing only.
+    a.mirror.w=waveGlow/max(burn,1.e-6);
     a.glow=envelope*saturate(burn-.006)*(1.-smoothstep(3.65,6.1,a.station));
     // Store slot+1 so zero is the empty list. The next dispatch sees all
     // links, regardless of the order in which threads exchanged heads.
@@ -467,7 +473,7 @@ fn collect(@builtin(local_invocation_index) lane:u32) {
         let a=Flies[i];
         let elapsed=select(1.,(f32(a.ticks)-a.strike.w)*dt,a.strike.w!=0.);
         Sprites[dst]=Sprite(vec4f(a.pos,a.glow),vec4f(a.velocity,a.escape),
-                            vec4f(a.phase,f32(a.id),a.age,a.elapsed),vec4f(a.strike.xyz,elapsed));
+                            vec4f(a.phase,f32(a.id),a.age,a.elapsed),vec4f(a.strike.xyz,elapsed),vec4f(a.mirror.w,0.,0.,0.));
         dst++;
     }
 }

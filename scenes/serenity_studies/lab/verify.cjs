@@ -64,6 +64,20 @@ async function main(mode) {
       const times=process.env.PHASE_TIMES?process.env.PHASE_TIMES.split(',').map(Number):[]
       for(const [name,s] of sets){const r=await measure(page,s,{phaseTimes:times});console.log(name+'\n   '+fmtM(r)+'\n   JSON '+JSON.stringify({sync:+r.sync.toFixed(3),ratio:+r.ratio.toFixed(1),m:r.m.map(x=>+x.toFixed(3)),mOverM0:+r.mOverM0.toFixed(2),reach:+r.reachRadius.toFixed(3)}))}
     }
+    if(mode==='mix') {
+      await page.evaluate(()=>lab.restart());await sleep(300)
+      await page.getByRole('button',{name:/^rim-snap/}).click();await sleep(4200)
+      await shot(page,'recipes-top')
+      for(const show of ['both','clock','wave']) {await page.evaluate(s=>lab.set({show:s}),show);await sleep(250);await shot(page,'solo-'+show)}
+      await page.evaluate(()=>lab.set({show:'both'}))
+      const f=u=>new Float32Array(new Uint32Array([u]).buffer)[0]
+      for(const [name,patch] of [['film mix',{}],['wave level 0',{waveGain:0}],['clock level 0',{fuelBase:0,fuelSpread:0}],['film values given explicitly',{fuelBase:.46,fuelSpread:.12,waveGain:.84}]]) {
+        const s=await page.evaluate(p=>({...lab.S.recipeState('rim-snap'),...p}),patch)
+        const full=await page.evaluate(([K,s])=>lab.identity(K,s,{flies:false,history:true}),[140+768,s])
+        const g=[];for(let tick=285;tick<=908;tick++){g.push(f(full.history[((tick-1)&1023)*32+4]))};g.sort((a,b)=>a-b)
+        console.log(name,'glow p10',g[Math.floor(.1*g.length)].toFixed(1),'median',g[g.length>>1].toFixed(1),'p90',g[Math.floor(.9*g.length)].toFixed(1),'light',f(full.vessel[7]).toFixed(3),'heat',f(full.vessel[9]).toFixed(3))
+      }
+    }
     if(mode==='signal') {
       const f=u=>new Float32Array(new Uint32Array([u]).buffer)[0]
       const defs=await page.evaluate(()=>{const S=lab.S,F=S.FILM,P=Object.fromEntries(S.CHOICES.find(c=>c.id==='signal').items.map(i=>[i.name,i.patch]))
