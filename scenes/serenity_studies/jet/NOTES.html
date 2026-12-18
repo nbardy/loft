@@ -1,18 +1,16 @@
-<p>Round 3. The owner: "Knotwarp is nice it just needs a little more volume, original has more volume especially in the
-centre cone. Also the [linger variants] are kinda trash and they introduce a weird straight line artifact in the bottom
-left of the trail that seems to just appear and not line up with thrust positions".</p>
-<p><b>A. Where knotwarp's volume went.</b> Between knots the flux was 0.55 of the original and the heat about 0.7, and
-one pulse in three misfires. The radius pinched 14% there. The lateral warp pushed the narrow white cone off the axis
-into strands, and soot took up to 45% off the old gas by the camera. Measured: knotwarp's centre is at 0.48–0.75 of the
-original and its brightness at 0.57–0.85. The three new rows put that back by one knob (<code>fill</code>). The knots
-keep their boost and the silhouette keeps the full warp.</p>
-<p><b>Pick: <code>kw-core</code></b> for "a little": its centre is at 0.70–0.94 of the original and its brightness at
-0.83–1.15, and the knots and folds are as plain as in knotwarp. <b>Runner-up: <code>kw-full</code></b>, whose centre
-cone matches the original (0.97–1.11). It is 1.1–1.5× brighter overall, because the knots sit on top of a full body.
-<code>kw-fullest</code> is a solid white cone with knots and folds still showing, 1.4–1.8× the original.</p>
-<p><b>B. The straight line</b> in round 2 is explained under B below, with the frame. I tried once more without a volume:
-the jet itself stays (<code>stay</code>). It works up the trail but fails near the camera, where it makes stripes and a
-new straight edge. It is not clearly better than round 2, so I stopped: no clip, only the evidence frames. A trail that
-stays and billows in this shot needs swollen gas a few hull from the lens. The film-space beam cannot draw that, and the
-ray-marched volume read as fog. Doing it properly would mean a volume with real self-shadowing and a much smaller,
-puffier density, which costs far more and is a separate piece of work.</p>
+<p>Final round. The owner: "on the trails I really like original and it starts out straight and nice and physical, but
+the way the waves warp stuff in the others looks is nice, especially kw-full and kw-fullest, but we'd like to start a
+little straight then go to that. Merge the best of both and finalize".</p>
+<p><b>Measured first.</b> The original is straight and even everywhere: edge displacement about 0.04–0.09 hull,
+brightness modulation about 5%. kw-full's knots modulate the brightness 4–5× harder from the first hull, and its waves
+grow past about 0.3 s of the gas's age, to 3–4× the original by 1.2 s.</p>
+<p><b>The reading built.</b> "Straight" means young gas, at every moment: the jet near the nozzle is the original,
+and it grows unstable as it ages. The clock is the gas's age, but never older than the main engine (12.96 s). So the
+first instants of the launch are the original too: <code>final</code> is pixel-identical to it through 13.15 s.
+<code>final</code> (= <code>onset-growth</code>) hands the body over from the original to kw-full between 0.2 and
+0.4 s of age. kw-full's waves and knots start as 1% ripples and grow e-fold every 0.07 s, saturating by about 0.45 s.
+That is a shear-layer instability whose growth slows as the layer thickens, centred where kw-full's own waves were
+measured to start. kw-fullest's brightness was not used: it measured 1.4–1.8× the original. <code>final</code> is
+1.09–1.26× the original's brightness with a matching centre cone (0.99–1.04).</p>
+<p>Alternatives: <code>onset-short</code> is straight for only about 1 hull and is close to kw-full;
+<code>onset-long</code> stays straight for most of the trail and its knots barely arrive in the shot.</p>

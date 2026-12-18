@@ -360,3 +360,106 @@ Regularity: restoring the gaps evens the edge again (burst .49 → .40 → .32 �
 visible, and autocorrelation rises slightly (.17 → .24) as the knots grow more regular against a fuller body.
 
 B: the predicted risk happened. `stay` fails near the camera, so I stopped and rendered no clip (see NOTES).
+
+# Final round: theory and predictions (written before the first final-round render)
+
+The owner: "on the trails I really like original and it starts out straight and nice and physical, but the way the
+waves warp stuff in the others looks is nice, especially kw-full and kw-fullest, but we'd like to start a little
+straight then go to that. Merge the best of both and finalize".
+
+## The measured curve (grow.py on round 3's frames; edge = RMS edge displacement in hull, mod = RMS brightness modulation)
+
+At 13.35 s, where the nozzle is resolved:
+
+| d from nozzle | age | original edge / mod | kw-full edge / mod | kw-fullest edge / mod |
+|---|---|---|---|---|
+| 0.5–1 hull | 0.05 s | .087 / .09 | .056 / .29 | .059 / .23 |
+| 1–2 hull | 0.12 s | .036 / .06 | .064 / .33 | .043 / .25 |
+| 2–4 hull | 0.34 s | .050 / .05 | .114 / .26 | .125 / .21 |
+| 4–8 hull | 1.2 s | .075 / .05 | .291 / .23 | .267 / .20 |
+
+At 13.6 s (0–16 hull, ages up to 0.8 s) the same pattern holds: kw-full's edge rises to .17 and its modulation to .36
+at 8–16 hull, against .13 and .11 for the original. (The 0–0.5 hull bin includes the nozzle glow and the hull, and I
+ignore it.) In words: the original is straight and even everywhere. kw-full has its knots, the brightness modulation,
+at 4–5× the original from the first hull, and its waves, the edge displacement, grow past about 0.3 s of age, to 3–4×
+by 1.2 s.
+
+## The reading I built
+
+The straight part is the young gas, at every moment. The clock is the parcel's age, and it never runs before the main
+engine fires: a_eff = min(age, t − 12.96). This one rule also makes the first instants of the launch (13.0 to about
+13.2 s) exactly the original, because no gas is old enough to have changed. Without the clamp, the pre-launch pilot
+gas by the camera would count as over a second old and start in kw-full at 13.0 s.
+
+Each variant is `jetOnset(w0, w1, g0, g1, tau)`. The light is (1 − w)·original + w·kw-full(g):
+
+- w(a_eff) = smoothstep(w0, w1, a_eff) hands the body over from the original to kw-full's volume (fill .7).
+- g(a_eff) scales kw-full's warp and knots, growing from 0 (small ripples) to 1. It is a smoothstep, or with tau > 0 a
+  logistic 1/(1 + e^{−(a − g0)/tau}).
+- Where w = 0 the original is returned untouched.
+
+kw-fullest's brightness is not used: it measured 1.4–1.8× the original (round 3), which blows out.
+
+| variant | w (body) | g (waves and knots) | straight section |
+|---|---|---|---|
+| onset-short | .06 → .18 s | .10 → .35 s | about 1–2 hull at 13.35 s: the original's own near-field before its edge settles |
+| onset-long | .25 → .50 s | .35 → .90 s | about 3–6 hull at 13.35 s, and most of the frame at 14 s |
+| onset-growth | .20 → .40 s | logistic, centre .30 s, e-fold .07 s | ripples grow e-fold every 0.07 s from 1% at birth, and saturate at about .45 s |
+
+The rule for `onset-growth` is mine, from shear-layer (Kelvin–Helmholtz) growth: an instability grows exponentially in
+time, at a rate set by the shear over the layer's thickness. The layer thickens as the gas ages (R grows about 0.3 hull
+per second), so the growth saturates. That gives a logistic. Its centre, 0.3 s, is where kw-full's own edge was measured
+to start growing.
+
+Predictions:
+
+- In each variant, the mean edge and modulation below w0 equal the original's (identical pixels where w = 0) and above
+  g1 equal kw-full's.
+- At 13.35 s, `onset-short`'s modulation passes 2× the original's by 1–2 hull, `onset-growth`'s by 2–4 hull, and
+  `onset-long`'s only at 4–8 hull.
+- Launch frames 12.9–13.15 s are pixel-identical to the original in all three. `onset-long` stays identical to
+  13.2 s.
+- Regularity (13.1–14.0 s pooled): between the original's and kw-full's: acf .12–.2, burst .2–.3.
+- Volume: the centre is .95–1.1 and the brightness 1.0–1.3 of the original.
+- Cost: where the two overlap both shaders run, so 1.3–1.8× the original's jet share, and at most kw-full's elsewhere.
+- No seam: the hand-over is a crossfade in age, which is continuous along the trail and in time. The risk is a doubled
+  texture inside the overlap band, read as ghosting.
+
+## Final round score
+
+Growth at 13.35 s (edge in hull / modulation; the original is .036–.087 / .05–.09 throughout):
+
+| d (age) | onset-short | onset-long | onset-growth (= final) | kw-full |
+|---|---|---|---|---|
+| 0.5–1 h (.05 s) | .086 / .09 | .087 / .09 | .087 / .09 | .056 / .29 |
+| 1–2 h (.12 s) | .056 / .05 | .036 / .06 | .036 / .06 | .064 / .33 |
+| 2–4 h (.34 s) | .120 / .20 | .056 / .06 | .136 / .16 | .114 / .26 |
+| 4–8 h (1.2 s) | .291 / .23 | .196 / .08 | .309 / .25 | .291 / .23 |
+
+Predicted onsets: modulation past 2× the original by 1–2 h (short), 2–4 h (growth), 4–8 h (long). Short reaches 4× at
+2–4 h, not 1–2 h ✗ (at 0.12 s its knots are still at 2% amplitude; the body hand-over alone does not modulate). Growth
+reaches 2.7× at 2–4 h ✓. Long's modulation stays below 2× even at 4–8 h (.08) ✗: its knots are at about 0.9 amplitude
+only past 0.9 s. Its edge reaches 2.6× there, so the waves arrive but the knots barely do.
+
+Launch, frame by frame against the original (12.9–13.28 s): long is pixel-identical through 13.194 s (predicted 13.2 ✓)
+and growth through 13.152 s (predicted 13.15 ✓). Short differs from 13.152 s on (predicted identical to 13.15 ✗: its
+hand-over starts at 0.06 s of age, so at 13.15 s the oldest launch gas, 0.19 s, has already changed).
+
+Regularity (pooled 13.1–14.0 s; predicted acf .12–.2, burst .2–.3): short acf .21 / burst .33 ✗ (it is kw-full), long
+.12 / .19 ✓/✗, growth .15 / .20 ✓ ✓.
+
+Volume (width / brightness / centre against the original; predicted centre .95–1.1, brightness 1.0–1.3):
+
+| variant | 13.35 s | 13.6 s | 14.0 s |
+|---|---|---|---|
+| onset-short | 1.03 / 1.29 / 1.04 | 1.00 / 1.17 / 1.05 | 1.12 / 1.20 / .97 |
+| onset-long | 1.00 / 1.10 / 1.02 | 1.00 / 1.05 / 1.02 | 1.13 / 1.29 / 1.08 |
+| onset-growth = final | 1.00 / 1.26 / 1.04 | 1.00 / 1.09 / 1.02 | 1.12 / 1.23 / .99 |
+
+All ✓. No seam or pop: the final clip's frame-to-frame profile follows the original's (the largest step is at 13.36 s
+in both, from the launch shock and camera; there is no extra spike in the hand-over).
+
+Cost: not measured. The timing batch was cancelled when the owner asked to stop. By construction, `final` runs both
+the original and kw-full only for gas aged 0.2–0.4 s, the original alone for younger gas, and kw-full alone for older
+gas. Round 3 timed kw-full's family at about 0.8× the original's jet share on the shared GPU, so I expect about 1.0–1.3×
+the original. That estimate is unchecked.

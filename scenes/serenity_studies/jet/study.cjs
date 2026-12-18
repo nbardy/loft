@@ -11,10 +11,10 @@ const table=require('./variants.js')
 const {prepare,dir}=require('../../orbital_burn/fitted-assets.cjs')
 const rig=require('../../orbital_burn/fitted-lens.js')()
 
-// Rounds 1 and 2 wrote to serenity-studies/jet and jet-round2 (set JET_STUDY_OUT to rebuild one).
-const OUT=process.env.JET_STUDY_OUT||path.join(os.homedir(),'git/loft/out/serenity-studies/jet-round3')
+// Rounds 1-3 wrote to serenity-studies/jet, jet-round2 and jet-round3 (set JET_STUDY_OUT to rebuild one).
+const OUT=process.env.JET_STUDY_OUT||path.join(os.homedir(),'git/loft/out/serenity-studies/jet-final')
 // The previous round, and the clips the page copies from it as references.
-const PREV=path.join(os.homedir(),'git/loft/out/serenity-studies/jet-round2'), PREV_REFS=['linger-long']
+const PREV=path.join(os.homedir(),'git/loft/out/serenity-studies/jet-round3'), PREV_REFS=['original','kw-full']
 const CACHE=path.join(OUT,'cache')
 const SIZE='1200x520', [W,H]=SIZE.split('x').map(Number)
 const MEASURE=[13.1,13.35,13.6,14.0]
@@ -86,6 +86,8 @@ function keyOf(v,t){
 let prepared=null
 // Render one frame to out; extra arguments go to the renderer. Returns seconds.
 function render(v,t,out,extra=[]){
+  // JET_NO_RENDER=1: analysis steps that must only read cached frames.
+  if(process.env.JET_NO_RENDER)throw Error(`JET_NO_RENDER: ${v.name} at ${t} s is not cached`)
   prepared??=prepare()
   const c=choose(v)
   fs.mkdirSync(path.join(here,'gen'),{recursive:true})
@@ -149,6 +151,26 @@ function volume(){
   fs.writeFileSync(spec,JSON.stringify({jobs,axes:Object.fromEntries(times.map(t=>[t,axis(t)]))}))
   process.stdout.write(execFileSync('uv',['run','--quiet','--with','numpy','--with','pillow','python','-I',
     path.join(here,'volume.py'),spec,media('volume.json')],{encoding:'utf8'}))
+}
+// How the edge displacement and brightness modulation grow with distance from
+// the nozzle (grow.py), at the launch stills.
+function grow(){
+  const times=SPANS.launch.stills, jobs=[]
+  for(const t of times){const bare=frame('bare',t); for(const v of shown)jobs.push({name:v.name,t,image:frame(v.name,t),bare})}
+  const spec=media('grow-input.json')
+  fs.writeFileSync(spec,JSON.stringify({jobs,axes:Object.fromEntries(times.map(t=>[t,axis(t)]))}))
+  process.stdout.write(execFileSync('uv',['run','--quiet','--with','numpy','--with','pillow','python','-I',
+    path.join(here,'grow.py'),spec,media('grow.json')],{encoding:'utf8'}))
+}
+// The first instants of the launch against the original, frame by frame.
+function early(){
+  const times=SPANS.launch.clip.filter(t=>t<=13.3), rows=shown.filter(v=>v.name!=='original'), lines=[]
+  for(const v of rows)for(const t of times)lines.push(`${v.name} ${t} ${frame(v.name,t)} ${frame('original',t)}`)
+  fs.writeFileSync(media('early-input.txt'),lines.join('\n'))
+  process.stdout.write(execFileSync('uv',['run','--quiet','--with','numpy','--with','pillow','python','-I','-c',
+    `import sys,numpy as np\nfrom PIL import Image\nL=lambda p:np.asarray(Image.open(p).convert('RGB'),dtype=np.int16)\n`+
+    `for l in open(sys.argv[1]):\n n,t,a,b=l.split()\n d=np.abs(L(a)-L(b))\n print(f'{n:14s} {float(t):.3f} s  max {d.max():3d}  changed px {(d.max(axis=2)>0).mean()*100:.2f}%')`,
+    media('early-input.txt')],{encoding:'utf8'}))
 }
 // How much of the frame a lingering trail covers, against the frame without it.
 function cover(){
@@ -322,6 +344,8 @@ const handlers={
   },
   measure,
   volume,
+  grow,
+  early,
   cover,
   page,
   // Not part of the default run: display-pass timing on the shared GPU.

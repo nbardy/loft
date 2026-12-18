@@ -14,9 +14,9 @@ From the worktree root:
 
 The default steps are `stills clips measure volume cover page`. `plume` (the side plumes) and `cost` (400 extra display
 passes per variant, at 13.6 s and, for linger variants, at 16 s) run only when named. The output goes to
-`~/git/loft/out/serenity-studies/jet-round3/`: `index.html`, `sheet-launch.webp`, `sheet-linger.webp`, `stills/`,
-`clips/`, `measure.json`, `volume.json` and `cover.json`. Rounds 1 and 2 are in `.../serenity-studies/jet/` and
-`.../jet-round2/` (set `JET_STUDY_OUT` to rebuild one). `volume.py` measures the jet's width, brightness and centre
+`~/git/loft/out/serenity-studies/jet-final/`: `index.html`, `sheet-launch.webp`, `sheet-linger.webp`, `stills/`,
+`clips/`, `measure.json`, `volume.json` and `cover.json`. Rounds 1 to 3 are in `.../serenity-studies/jet/`,
+`.../jet-round2/` and `.../jet-round3/` (set `JET_STUDY_OUT` to rebuild one). `volume.py` measures the jet's width, brightness and centre
 against the original. Frames are cached
 under `cache/` and keyed by the shared shader text plus the two handlers a variant uses, so a rerun renders only
 what changed. One frame takes about 2 s at 1200x520. A full run of seven variants is about 450 frames, so split
@@ -49,6 +49,13 @@ span, and one line saying what it changes. The span is `launch` (the film's jet 
 | kw-full | Round 3. Fuller (fill .7). |
 | kw-fullest | Round 3. The original's volume under the knots and folds (fill 1). |
 | stay | Round 3, failed and not rendered: the knotwarp jet itself stays behind. |
+| onset-short | Final round. The original for gas younger than about 0.1 s, then kw-full. |
+| onset-long | Final round. The original up to about 0.4 s of age, waves only past 0.35-0.9 s. |
+| onset-growth | Final round. Shear-layer growth: ripples e-fold every 0.07 s, centred at 0.3 s of age. |
+| **final** | **The finalized jet: `gasOnsetGrowth` = `jetOnset(w0 .2, w1 .4, g0 .3, tau .07)` over kw-full (fill .7).** |
+
+`grow.py` measures how edge displacement and brightness modulation grow with distance from the nozzle, and the
+`early` step compares the first launch frames with the original pixel by pixel.
 
 The round 2 handlers are thin: the A rows call `jetMixer` with knobs (warp, knots, ribbon), and the B rows add
 `jetSmoke` (a world-fixed ray-marched volume) with a `JetLinger` row (growth, fade, drift, heat, eddy size).

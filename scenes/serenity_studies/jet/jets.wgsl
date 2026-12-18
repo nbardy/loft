@@ -824,6 +824,41 @@ fn gasStay(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32) -> vec
     return jetMixer(p,nozzle,age,focal,gate,intensity,JetKnobs(1.,1.,0.,0.,.5,.7,2.5,.55));
 }
 
+// ---------------------------------------------------------------- final round: straight, then waves
+
+// The original at the nozzle, kw-full down the trail. The clock is the
+// parcel's age, never older than the main engine (12.96 s), so the first
+// instants of the launch are the original. The body hands over over w0..w1;
+// kw-full's warp and knots grow with g: a smoothstep g0..g1, or with tau > 0
+// a logistic of centre g0 and e-fold time tau (shear-layer growth that
+// saturates as the layer thickens). Where w = 0 the original is untouched.
+fn jetOnset(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32,
+            w0:f32,w1:f32,g0:f32,g1:f32,tau:f32) -> vec3f {
+    if(intensity<=.001) { return vec3f(0.); }
+    let j = jetFrame(p,nozzle,focal,gate);
+    if(!j.inside) { return vec3f(0.); }
+    let ae = min(instant-jetBirth(j.d),instant-12.96);
+    let w = smoothstep(w0,w1,ae);
+    var g = smoothstep(g0,g1,ae);
+    if(tau>0.) { g = 1./(1.+exp(-(ae-g0)/tau)); }
+    var light = vec3f(0.);
+    if(w<1.) { light += (1.-w)*gasOriginal(p,nozzle,age,focal,gate,intensity); }
+    if(w>0.) { light += w*jetMixer(p,nozzle,age,focal,gate,intensity,JetKnobs(g,g,0.,0.,0.,.7,0.,0.)); }
+    return light;
+}
+
+fn gasOnsetShort(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32) -> vec3f {
+    return jetOnset(p,nozzle,age,focal,gate,intensity,.06,.18,.1,.35,0.);
+}
+
+fn gasOnsetLong(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32) -> vec3f {
+    return jetOnset(p,nozzle,age,focal,gate,intensity,.25,.5,.35,.9,0.);
+}
+
+fn gasOnsetGrowth(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32) -> vec3f {
+    return jetOnset(p,nozzle,age,focal,gate,intensity,.2,.4,.3,0.,.07);
+}
+
 fn gasNone(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32) -> vec3f {
     return vec3f(0.);
 }
