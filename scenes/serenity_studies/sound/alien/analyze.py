@@ -107,6 +107,71 @@ def tick_lines(mono, end=6.0):
     return worst
 
 
+def glide(mono, t0, t1, floor_db=-30.0):
+    """Is there a tone above 100 Hz that slides down? Every 5 ms (43 ms window) take the strongest true peak of
+    the spectrum between 100 Hz and 2 kHz, if it is within `floor_db` of the strongest line of the whole stem.
+    A slide is a run of frames in which that peak only moves down, by less than an eighth of an octave a frame
+    (a hop to another harmonic ends the run). Reported: the longest slide, and all slides of 0.15 octave or more."""
+    n, hop, pad = 2048, 240, 16384
+    win, f = np.hanning(n), np.fft.rfftfreq(pad, 1 / RATE)
+    lo, hi = int(np.searchsorted(f, 100)), int(np.searchsorted(f, 2000))
+    ref = 0.0
+    for at in range(0, min(len(mono), int(6.5 * RATE)) - n, 4 * hop):
+        ref = max(ref, float((np.abs(np.fft.rfft(mono[at:at + n] * win, pad)) ** 2)[int(np.searchsorted(f, 30)):].max()))
+    track = []
+    for at in range(int(t0 * RATE), int(t1 * RATE), hop):
+        p = np.abs(np.fft.rfft(mono[at:at + n] * win, pad)) ** 2
+        q = p[lo:hi]
+        tops = np.nonzero((q[1:-1] > q[:-2]) & (q[1:-1] >= q[2:]))[0] + 1
+        if len(tops) == 0:
+            track.append(None)
+            continue
+        k = tops[np.argmax(q[tops])]
+        level = 10 * np.log10(max(q[k] / ref, 1e-30))
+        track.append(((at + n / 2) / RATE, float(f[lo + k]), level) if level > floor_db else None)
+    runs, run = [], []
+    for x in track + [None]:
+        if x and run and -0.125 < np.log2(x[1] / run[-1][1]) <= 0.005:
+            run.append(x)
+        else:
+            if len(run) > 1:
+                runs.append(run)
+            run = [x] if x else []
+    slides = sorted(({"from_s": round(r[0][0], 3), "to_s": round(r[-1][0], 3), "from_hz": round(r[0][1]), "to_hz": round(r[-1][1]),
+                      "octaves": round(float(np.log2(r[0][1] / r[-1][1])), 2), "loudest_db": round(max(x[2] for x in r), 1)} for r in runs),
+                    key=lambda d: -d["octaves"])
+    slides = [d for d in slides if d["octaves"] >= 0.15]
+    return {"longest_slide": slides[0] if slides else None, "slides": len(slides), "octaves_slid": round(sum(d["octaves"] for d in slides), 2)}
+
+
+def zoom(mono, path, title, t0=3.6, t1=5.0):
+    """The second ring, close up: 30 Hz to 1.5 kHz, 43 ms window."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from PIL import Image
+    seg = mono[int((t0 - 0.1) * RATE):int((t1 + 0.1) * RATE)]
+    f, t, s = signal.spectrogram(seg, RATE, nperseg=2048, noverlap=2048 - 96, nfft=16384, window="hann")
+    sel = (f >= 30) & (f <= 1500)
+    level = 10 * np.log10(s[sel] + 1e-20)
+    fig, ax = plt.subplots(figsize=(9, 3.0), dpi=110)
+    ax.pcolormesh(t + t0 - 0.1, f[sel], level, vmin=level.max() - 55, vmax=level.max(), shading="auto", cmap="magma", rasterized=True)
+    ax.set_yscale("log")
+    ax.set_ylim(30, 1500)
+    ax.set_xlim(t0, t1)
+    ax.set_yticks([30, 50, 100, 200, 400, 1000], ["30", "50", "100", "200", "400", "1k"])
+    ax.axhline(100, color="#ffffff", lw=0.6, alpha=0.7)
+    ax.set_xlabel("film time, s")
+    ax.set_ylabel("Hz")
+    ax.set_title(title, fontsize=10, loc="left")
+    fig.tight_layout()
+    png = Path(path).with_suffix(".png")
+    fig.savefig(png)
+    plt.close(fig)
+    Image.open(png).save(path, "WEBP", quality=95)
+    png.unlink()
+
+
 def peak_hz(mono, a, b, lo=20, hi=400):
     seg = mono[int(a * RATE):int(b * RATE)]
     p = np.abs(np.fft.rfft(seg * np.hanning(len(seg)), 1 << 18)) ** 2      # zero-padded: 0.18 Hz bins
@@ -275,8 +340,24 @@ def mixes(out, names):
     print(json.dumps(report))
 
 
+def pluck(out, names):
+    """The glide above 100 Hz at each ring, for the named 18 s or 6 s mixes (16-bit WAV, as the page plays them)."""
+    out = Path(out)
+    (out / "spec").mkdir(exist_ok=True)
+    report = {}
+    for name in names:
+        m = wav16(out / f"{name}.wav").mean(axis=1)
+        report[name] = {"ring_2_3.90_4.40": glide(m, 3.90, 4.40), "ring_1_0.76_1.26": glide(m, 0.76, 1.26), "between_2.0_3.5": glide(m, 2.0, 3.5)}
+        zoom(m, out / "spec" / f"zoom-{name}.webp", f"{name}: the second ring")
+    (out / "pluck.json").write_text(json.dumps(report, indent=1))
+    for k, v in report.items():
+        print(k, v)
+
+
 if __name__ == "__main__":
-    if sys.argv[1] == "stems":
+    if sys.argv[1] == "pluck":
+        pluck(sys.argv[2], sys.argv[3:])
+    elif sys.argv[1] == "stems":
         stems(sys.argv[2])
     elif sys.argv[1] == "mixes":
         mixes(sys.argv[2], sys.argv[3:])

@@ -21,6 +21,18 @@ param horn: f = 0.0 in 0.0..1000000.0
 param beat: f = 0.0 in 0.0..1000000.0
 param flare: f = 0.0 in 0.0..100.0       # horn: a lit ember's pulse on the pickup is (1 + flare x glow) times stronger
 param lurch: f = 0.0 in 0.0..10.0        # the lit embers push the field outward: every pitch rises by lurch x the swarm's light
+param hum: f = 0.0 in 0.0..1000000.0     # the windings' own hum on the mount: the machine's bed between waves
+param shove: f = 0.0 in 0.0..1000000.0   # how hard an ember's strike on the glass shoves the mount (the hull's modes take the strike)
+# The dive's law. The defaults are the first bake's: a fall from five times the note, always sharp.
+param fall: f = 1.0 in 0.0..1.0          # its pitch at wall radius r is the note x (0.30 m / r)^fall; 0 holds it on the note
+param spread: f = 0.5 in 0.0..2.0        # its push on the hull grows as (r / 0.30 m)^spread
+param bite: f = 0.0 in 0.0..1000000.0    # the amplitude at which its pulse is half as sharp as it gets; 0: always sharp
+param edge: f = 0.0 in 0.0..8.0          # or its pulse sharpens as the wall nears the glass, as (that fraction)^edge; 0: off
+param sip: f = 0.0 in 0.0..10.0          # the share of each clock flash that feeds it in step, between rings
+param reach: f = 0.0 in 0.0..4.0         # an ember lit at radius r feeds it as (r / 0.30 m)^reach; 0: all alike
+fn bubble_law() -> v4 { [fall, spread, bite, sip] }
+param teeth: f = 0.0 in 0.0..10.0        # how sharp its pulse gets at most (the k of exp(k (sin - 1))); 0: the first bake's 6
+fn extra_law() -> v4 { [hum, reach, edge, teeth] }
 param shell: f = 1.0 in 0.0..2.0         # the glass: 1 crystal, 2 bright (0: the fused shell, without the gas that bowed it)
 param glass: f = 1.0 in 0.0..100.0       # how loud the struck glass is heard. At 0 it still rings unheard, and the beat feels it
 # The spread of the embers across the chamber, as in the opening: 1.45 is the film's swarm.
@@ -152,6 +164,10 @@ fn struck(k: u, p: v3) -> f {
   if p.z > 50.0 { return 0.0 }
   shell_at(k, p)
 }
+fn shoved(p: v3) -> f {
+  if p.z > 50.0 { return 0.0 }
+  1.0
+}
 fn shape(i: u, j: u, p: v3) -> f {
   if i < 24 {
     if j == 10 { return kicked(i, p) }                      # struck (= the number of places)
@@ -160,6 +176,7 @@ fn shape(i: u, j: u, p: v3) -> f {
     return 0.0
   }
   if i < 29 {
+    if j == 10 { return shove * shoved(p) }                 # an ember's strike on the glass is a shove on the mount
     if j == 2 { return low_out(i - 24) }
     return 0.0
   }
@@ -228,13 +245,15 @@ schedule Main {
   table(Beat, row: BeatRow, capacity: 500)
   pass alien_sources reads [FrameUniform, Vessel, Sprites] writes [AudioEvents, AudioBusMeta, Mine, Push, Heard, Beat] {
     dispatch("alien.wgsl", "sources", 1, bus: "../../../../stdlib/audio/bus_rows.wgsl",
-      noise: "../../../../stdlib/audio/noise.wgsl", levels: levels, tune: tune_law, ladder: ladder_law, strike: shell_law, place: place)
+      noise: "../../../../stdlib/audio/noise.wgsl", levels: levels, tune: tune_law, ladder: ladder_law, strike: shell_law, place: place,
+      bubble: bubble_law, extra: extra_law)
   }
   # Three stages, each on the sample of its cause: the rungs (0..23), the hull that feels them at the mount (24..28), the glass (29..151).
   ring(modes: 152, places: 10, place: place, mode: mode, shape: shape, hear: hear, second: 5, third: 123)
   pass alien_after reads [FrameUniform, CameraTrack] writes [AudioEvents, AudioBusMeta, Mine, Heard, Beat] {
     dispatch("alien.wgsl", "after", 1, bus: "../../../../stdlib/audio/bus_rows.wgsl",
-      noise: "../../../../stdlib/audio/noise.wgsl", levels: levels, tune: tune_law, ladder: ladder_law, strike: shell_law, place: place)
+      noise: "../../../../stdlib/audio/noise.wgsl", levels: levels, tune: tune_law, ladder: ladder_law, strike: shell_law, place: place,
+      bubble: bubble_law, extra: extra_law)
   }
   listen(places: 10, place: place, mic: mic)
 }

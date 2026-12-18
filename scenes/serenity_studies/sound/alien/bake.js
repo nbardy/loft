@@ -37,6 +37,11 @@ const STEM = {
   'horn-dragon': alone({horn: 1, flare: 4, lurch: 0.25}),
   'dive-dragon': alone({dive: 1, lurch: 0.25}),
   'bottle-dragon': alone({bottle: 1, lurch: 0.25}),
+  // Round 2: the machine's own bed, the strikes' shove on the mount, and two dives without the pluck.
+  hum: alone({hum: 1, lurch: 0.25}),
+  shove: alone({shove: 1, shell: 1}),
+  sway: alone({dive: 1, lurch: 0.25, fall: 0.25, spread: 1, edge: 3}),
+  breath: alone({dive: 1, lurch: 0.25, fall: 0, spread: 0, bite: 4, teeth: 9, sip: 0.15, reach: 1}),
   // Checks: everything at once (must equal the sum of the stems above), and the horn again (must be the same bytes).
   'check-sum': {scene: 'alien.loft', set: {shell: 1, bottle: 1, dive: 1, horn: 1, beat: 1}, ring: true},
   'check-repeat': alone({horn: 1}),

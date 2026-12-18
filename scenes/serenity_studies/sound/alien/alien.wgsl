@@ -8,7 +8,9 @@
 //     that rung takes (alien.loft `kicked`);
 //   - horn: sums the swarm's twelve order parameters, sum of exp(-i m 2 pi phase), and plays them as harmonics of
 //     the engine's note;
-//   - dive: one oscillator, started by the pilot's blow and fed in step by every ember the front lights;
+//   - dive: one oscillator, started by the pilot's blow and fed in step by every ember the front lights; its fall,
+//     its sharpness and what feeds it are the scene's `bubble_law` and `extra_law`;
+//   - hum: the windings' own hum, at the note and its next three harmonics, as the field squared;
 //   - beat: pushes the hull with what `after` measured on the tick before.
 // after: squares what the six glass places hear into a sideways force for the next tick, adds the bright shell's
 // vent hiss, and gives the camera its share of the glass at the mount while it is inside.
@@ -42,6 +44,7 @@ const DIVE_T60: f32 = 2.5;          // s
 const KAPPA: f32 = 6.0;             // the bubble's pulse is exp(KAPPA (sin - 1)): sharp at the collapse
 const PULSE_MEAN: f32 = 0.16665743; // exp(-6) I0(6): its mean
 const PULSE_UNIT: f32 = 0.30410292; // 2 exp(-6) I1(6): its fundamental
+const HUM_LIGHT: f32 = 3.0;         // the hum swells by this much per unit of the swarm's light
 
 // The engines' state, one row (alien.loft `MineRow`, 240 bytes).
 struct Engine {
@@ -84,6 +87,21 @@ struct Sprite { posGlow: vec4f, velocityEscape: vec4f, clock: vec4f, strike: vec
 @group(2) @binding(4) var<storage, read_write> Heard: array<f32>;
 @group(2) @binding(5) var<storage, read_write> Beat: array<f32>;
 
+// (exp(-k) I0(k), 2 exp(-k) I1(k)) by their series: the mean and the fundamental of exp(k (sin - 1)). Exact to
+// f32 for k up to 10.
+fn pulse_norm(k: f32) -> vec2f {
+    let q = 0.25 * k * k;
+    var term = 1.0;
+    var mean = 1.0;
+    var unit = 1.0;
+    for (var n = 1; n < 26; n++) {
+        term *= q / f32(n * n);
+        mean += term;
+        unit += term / f32(n + 1);
+    }
+    return exp(-k) * vec2f(mean, k * unit);
+}
+
 // The swarm's own pause before the jump (swarm.wgsl `publish`): every engine falls silent with it.
 fn hush(seconds: f32) -> f32 { return 1.0 - smoothstep(12.47, 12.66, seconds); }
 
@@ -98,6 +116,8 @@ fn sources() {
     let level = {{LEVELS}}();   // [bottle, dive, horn, beat]
     let tune = {{TUNE}}();      // [note at zero charge Hz, field per unit of charge, flare, field per unit of light]
     let lad = {{LADDER}}();     // [rate on the axis Hz, rate at the glass Hz, radius of the top rung m, rungs]
+    let bub = {{BUBBLE}}();     // dive: [fall, spread, bite, sip]
+    let more = {{EXTRA}}();     // [hum level, dive reach, dive edge, dive teeth]
 
     // ---- What the swarm published in this state.
     var end = AudioBusMeta[0];
@@ -105,6 +125,8 @@ fn sources() {
     var kicks: array<f32, 192>;                  // RUNGS x SLOTS
     var lit = 0.0;                               // ignition energy of this tick
     var lit_radius = 0.0;                        // and its radius-weighted sum
+    var lit_fed = 0.0;                           // the ignition energy as the dive takes it (extra_law `reach`)
+    var sipped = 0.0;                            // clock-flash energy of this tick
     let count = min(v.draw.y, 3072u);
     let logging = state >= 0 && state <= LAST_EVENT;
     for (var n = 0u; n < count; n++) {
@@ -126,6 +148,9 @@ fn sources() {
             let ignition = select(max(0.0, flash - 0.76), flash, sp.clock.z != 0.0);
             lit += ignition;
             lit_radius += ignition * radius;
+            sipped += flash - ignition;
+            // An ember lit near the glass presses on more of the wall than one lit on the axis.
+            if more.y != 0.0 { lit_fed += ignition * pow(min(1.0, radius / LAND), more.y); } else { lit_fed += ignition; }
             // Bottle: the rungs are evenly spaced in pitch, and the pitch at this radius is shared between the two nearest.
             let rung = pow(min(1.0, radius / lad.z), FIELD_SHAPE) * (lad.w - 1.0);
             let lo = min(u32(rung), RUNGS - 1u);
@@ -183,12 +208,14 @@ fn sources() {
         // The pilot lights the whole core on one tick: the bubble is born at the core's radius, with one blow.
         front_a = CORE;
         front_b = CORE;
-        st.boom += lit;
+        st.boom += lit_fed;
     } else if lit > 0.0 {
         // The front only moves outward. What it lights is added in step with the oscillation: stimulated emission.
         front_b = max(st.front, min(LAND, lit_radius / lit));
-        feed = lit / f32(N);
+        feed = lit_fed / f32(N);
     }
+    // A share of every clock flash feeds it too, in step: the bubble breathes with the swarm between rings.
+    if bub.w != 0.0 { feed += bub.w * sipped / f32(N); }
 
     // ---- The tick that just ended, between the previous state and this one.
     // The field: charged by the flashes (the swarm's pressure), and pushed outward by the lit embers (its light).
@@ -217,9 +244,35 @@ fn sources() {
         // Dive: the bubble's rate is the note at the glass and rises as 1 / radius toward the core.
         st.boom = st.boom * fade + feed;
         let front = clamp(mix(front_a, front_b, u), CORE, LAND);
-        st.boom_turn = fract(st.boom_turn + note * LAND / front / RATE);
-        let pulse = (exp(KAPPA * (sin(TAU * st.boom_turn) - 1.0)) - PULSE_MEAN) / PULSE_UNIT;
-        let dive = st.boom * sqrt(front / LAND) * pulse;
+        // The first bake's law (fall 1, spread 0.5, always sharp) is kept in its own words so its stems stay the same bytes.
+        var turn_by = note * LAND / front / RATE;
+        if bub.x != 1.0 { turn_by = note * pow(LAND / front, bub.x) / RATE; }
+        st.boom_turn = fract(st.boom_turn + turn_by);
+        var area = sqrt(front / LAND);
+        if bub.y != 0.5 { area = pow(front / LAND, bub.y); }
+        let swing = sin(TAU * st.boom_turn);
+        var pulse = (exp(KAPPA * (swing - 1.0)) - PULSE_MEAN) / PULSE_UNIT;
+        if bub.z != 0.0 || more.z != 0.0 || more.w != 0.0 {
+            // The pulse is a sine while the bubble is small or quiet and sharpens as it grows (bite: the amplitude
+            // at which it is half as sharp as it gets) or as its wall nears the glass (edge).
+            var sharp = KAPPA;
+            if more.w != 0.0 { sharp = more.w; }
+            let loud = st.boom * area;
+            if bub.z != 0.0 { sharp *= loud / (loud + bub.z); }
+            if more.z != 0.0 { sharp *= pow((front - CORE) / (LAND - CORE), more.z); }
+            pulse = swing;
+            if sharp > 0.02 {
+                let norm = pulse_norm(sharp);
+                pulse = (exp(sharp * (swing - 1.0)) - norm.x) / norm.y;
+            }
+        }
+        let dive = st.boom * area * pulse;
+
+        // Hum: the force between windings goes as the field squared. A ripple at the note on a steady field
+        // presses at the note and its harmonics, each half the one below; the lit embers swell it.
+        let glow = mix(st.light, v.light, u);
+        let hum = field * field * (1.0 + HUM_LIGHT * glow) * (dial.y + 0.5 * (2.0 * dial.x * dial.y)
+            + 0.25 * sin(3.0 * TAU * st.turn) + 0.125 * sin(4.0 * TAU * st.turn));
 
         // Beat: last tick's sideways force of the glass's sound, without its slow part and its sum tones.
         let raw = Beat[s];
@@ -229,7 +282,7 @@ fn sources() {
         st.beat_c += low * (st.beat_b - st.beat_c);
         st.beat_d += low * (st.beat_c - st.beat_d);
 
-        let push = hush((f32(tick) + u) / 96.0) * (level.y * dive + level.z * horn + level.w * st.beat_d);
+        let push = hush((f32(tick) + u) / 96.0) * (level.y * dive + level.z * horn + level.w * st.beat_d + more.x * hum);
         Push[MOUNT * N + s] += vec4f(push, 0.0, 0.0, 0.0);
         Heard[HULL * N + s] += push;             // the camera hears the push itself as well as the modes it rings
         Push[FIELD * N + s] += vec4f(0.0, 0.0, field - 1.0, 0.0);   // the rungs follow the field

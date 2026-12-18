@@ -284,3 +284,98 @@ loses 8.9 dB on such a speaker with the fire roar and 5.6 dB with Dragon.
 
 What I could not measure: whether the horn reads as a motor, whether the bottle reads as a fire's rumble, whether
 the dive's first 50 ms reads as a zap or a click. The owner's ear is the judge.
+
+# Round 2 (19 Dec 2026): Bloom without the pluck, on the machine's own bed. Written before the bake
+
+The owner's words on the first page: "Bloom ... has a sick roar, but then it also has some weird laser pluck. Also
+all the 'under bright' and 'under crystal' just seem to play the same fire thing", and "the 'alone' each has a
+different noise and then the 'under' has the old fire again".
+
+## What was wrong, measured
+
+**The "under" rows.** They were `rest + g x chamber`, and `rest` is the film's own bed (the throat's wheel stroke, valve
+and duct air): a combustion-style rumble. The coordinator fitted `bloom-crystal` as bed x 0.99 + Bloom x 0.50 + fire
+roar x 0.00: bed -27.1 dBFS, Bloom -34.1, the shell -42.3 over 0 to 6 s. The bed was 7 dB over the engine and 15 dB
+over the shell, and "alone" played the engine 6 dB hotter than it sat in the mix. My rule ("as loud as the fire roar
+under that shell") put the engine where the fire roar had been: under the film's bed.
+
+**The pluck.** It is the Dive's fall. Measure: every 5 ms, the strongest true spectral peak between 100 Hz and 2 kHz
+(43 ms window), if within 30 dB of the stem's strongest line; a slide is a run in which that peak only moves down.
+- Dive alone, second ring: one slide from 240 Hz at 3.921 s to 132 Hz at 4.031 s, 0.87 octave in 110 ms, at -12 dB
+  re the stem's loudest line; 1.65 octaves in three slides (the harmonics follow). First ring: 220 to 123 Hz.
+- Bloom alone as first built: 246 to 164 Hz from 3.926 to 4.011 s; 1.41 octaves in four slides.
+- The measure's floor: the bottle's grain alone gives chance runs of up to 0.5 octave (random pips), the beat and
+  the horn give none at the rings. So "gone" means no slide that starts above 200 Hz at a ring, and a total at the
+  bottle's own level.
+
+## The mix rule for every alien "under" row
+
+No film bed before the film's hush (12.75 s); the film's own jump and wake after it. Three layers, all the machine's:
+- **Shell**: the struck glass, 4 dB under the engine (rms, 0 to 6 s).
+- **Engine**: the roar.
+- **Bed**: the windings' hum (below), 1 dB under the engine's quietest half second between 1 and 6 s, and never more
+  than the engine less 3 dB.
+- One gain on the three together, solved so 0 to 5 s has the film's loudness (the original + 0.8 LU), as before.
+- "Alone" is the engine at exactly its level in the crystal mix: pressing a shell button adds the glass and the bed
+  and changes nothing else. "No bed" is the same mix with the bed muted.
+
+Predicted for every row: engine over bed 0 to 6 s between 6 and 12 dB (it is set by the engine's own gaps); engine
+over bed in the worst half second +1.0 dB by construction; shell 4.0 dB under the engine by construction. For the
+Dive and the Beat, which are silent between rings, the rule leaves no audible bed at all. The crystal shell's
+energy is at 290 to 850 Hz (94 % of it below 400 Hz), so in the 600 Hz to 4 kHz band it is far below the engine's
+level; the bright shell lives there. Predicted difference between a bright mix and its crystal twin in that band:
+at least 10 dB.
+
+## The machine's bed: the hum
+
+*What vibrates.* The bottle's windings and the hull they are bolted to. *What drives it.* The force between
+windings goes as the field squared; the supply ripples at the engine's note, so the windings press at the note and
+its harmonics, each half the one below (four of them: 43 to 51, 86 to 102, 129 to 153, 172 to 204 Hz in the
+opening). *Why it lives.* It grows as the field squared (so with the swarm's charge), swells by 3 x the swarm's
+light at each wave, and its harmonics flare as they cross the keel (48 Hz at 4.3 s) and the frame (92 Hz at 3.4 s).
+No air, no turbulence: it is what a transformer does. Predicted alone: 89 / 9 / 1.5 / 0 %, laptop -21 dB (a small
+speaker gets none of it; the floor there is the bottle's grain), level within 3 dB from 0 to 6 s apart from a 4 dB
+swell at the second ring. Risk: a mains transformer. That is what it is.
+
+## Three Blooms (sketch of the new parts, plus the measured bottle and beat stems)
+
+| | Bloom as first built | A Struck | B Sway | C Breath |
+|---|---|---|---|---|
+| The blow at the landing | Dive (falls from 239 Hz) | the embers' own strikes shove the mount | Dive that only leans: 71 to 51 Hz | a bubble that never leaves the note, fed by the ring |
+| 20-60 / 60-120 / 120-400 / above 400 % | 46 / 35 / 18 / 1 | 54 / 30 / 16 / 0 | 59 / 30 / 11 / 0 | 68 / 22 / 10 / 0 |
+| Laptop keeps | -8.1 dB | -9.1 dB | -10.6 dB | -11.3 dB |
+| Longest slide above 100 Hz at the second ring | 0.6 octave from 208 Hz (in the sum) | 0.17 octave from 185 Hz (grain) | 0.15 octave from 182 Hz (grain) | none |
+| Ring (4.2 to 4.6 s) over the gap (2.5 to 3.5 s) | 15.8 dB | 13.0 dB | 15.5 dB | 11.1 dB |
+| Quietest half second under its mean, 1 to 6 s | 8.7 dB | 7.0 dB | 8.5 dB | 5.3 dB |
+| Crest, 3 to 6 s, alone | 16.0 dB | 16.9 dB | 18.2 dB | 16.9 dB |
+| Loudest 100 ms | 4.40 s | 4.43 s | 4.40 s | 4.43 s |
+
+**A. Struck: no Dive at all.** *What makes it roar:* the glass's beat (the square of the ring) and the keel and frame
+taking the embers' strikes directly. An ember that strikes the glass also shoves the mount; 96 strikes between 4.05
+and 4.75 s, most at 4.3 to 4.45 s, are a roll of blows on the hull's own modes that builds for 0.4 s and is the
+landing. The bottle's grain is the floor (a third of the beat's level). Its swell into the landing is the strikes'
+own build-up: 12.7 dB from 4.0 to 4.4 s. Risk: the landing is a roll, not one blow; under the bright shell the
+beat is nearer a rumble; of the three it has the least sustained roar. Shares 54 / 30 / 16.
+
+**B. Sway: the fall kept as a shift of weight.** The first Bloom with one law changed. The bubble starts at 1.5 times
+the note (71 Hz, not 239), so the whole fall is below 100 Hz and takes the ring's full half second; it starts 14 dB
+down (its push grows with the wall's radius, not its square root); and its pulse is a sine while the wall is far
+from the glass and sharpens as the cube of the way there, so no harmonic is loud while it moves. At the glass it is
+the first Bloom's roar exactly (the same pulse, k = 6). *What makes it roar:* the landed bubble's pulse train at 48
+to 51 Hz with five harmonics, ringing for two seconds, against the glass's beat at 47, 96 and 105 Hz. Predicted:
+its second harmonic slides 120 to 108 Hz for 40 ms (0.15 octave, alone); nothing above 130 Hz moves. Risk: the
+weight shift may read as a tom being detuned; crest 18.2 dB alone, so a film crest gate may fail.
+
+**C. Breath: my answer.** The bubble does not fall at all. It sits on the engine's note and breathes with the
+swarm: 15 % of every clock flash feeds it in step, so it idles between rings (8 to 10 dB under its landing) and
+barks with each wave of flashes; the ring feeds it by how far out each ember is lit, so the pilot's core barely
+moves it and the ring swells it for the whole half second. Its pulse sharpens with its own amplitude (k from 3 when
+quiet to 8.4 at the landing): louder is brighter, as brass is. *What makes it roar:* one oscillation, always there,
+whose loudness is the swarm's flashing and whose teeth come out as it swells; plus the beat and the strikes' shove
+at the landing. The swell into the landing is 10 dB over 1.25 s (3.0 to 4.5 s), not 12 dB in 0.4 s. Predicted:
+no slide at all; 68 / 22 / 10 %; the quietest half second only 5.3 dB under its mean. Risk: it is a continuous
+pulse at 43 to 51 Hz, which is the horn's risk (a motor); it keeps the least for a small speaker (-11.3 dB).
+
+Film meters, predicted: with nothing but these three layers before 12.75 s, the crest gates (7 to 16 dB per cue) are
+the risk. C should pass; A and B are within 1 to 2 dB of the gate alone and may fail `chamber_crest` or
+`throat_crest`. The dive's first-bake stem must come out the same bytes after the shader gained its new laws.
