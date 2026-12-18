@@ -176,12 +176,12 @@ fn fizzle(e:Ember)->vec3f {
     let rr=r*(.5+.32*heat)*(1.+.5*(edge-.5));
     let body=1.-smoothstep(rr-1.,rr+1.,len);
     let m=noise2(e.d/r*3.2+vec2f(e.seed*17.,e.seed*5.));
-    let patch=mix(1.,.45+1.1*m,(1.-heat)*detail(e));
+    let mottle=mix(1.,.45+1.1*m,(1.-heat)*detail(e));
     let q=e.d-e.axis*.18*r;
     let core=exp(-dot(q,q)/(.2*r*r))*smoothstep(.6,1.1,T);
     let halo=exp(-dot(e.d,e.d)/(5.8*r*r));
     let life=smoothstep(0.,.1,heat);
-    var light=fire(T)*(body*patch*flick*(.5+.9*heat)+.28*halo*heat)*life;
+    var light=fire(T)*(body*mottle*flick*(.5+.9*heat)+.28*halo*heat)*life;
     light+=vec3f(1.,.88,.55)*core*1.2*heat*life;
     // Fine sparks thrown early, each its own direction, reach and life.
     for(var k=0;k<5;k++) {
