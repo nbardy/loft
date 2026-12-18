@@ -25,11 +25,12 @@ const BRIGHT = {...FUSED, contact: .00008, J: .8, vent: .6}
 // Low layer (engines/low.js): roar envelope 'steady' (heat), 'bloom' (burning
 // embers over 15) or 'bed' (steady at `bed`), blast = hit peak in units of
 // the steady roar's RMS, jet = 120-400 Hz throat roar, harmonics = throat
-// nonlinearity at the loudest moment, drive = wall forcing into a shell.
+// nonlinearity at the loudest moment, drive = wall forcing into a shell,
+// choke = choked-flow saturation at that fraction of the peak.
 const ROAR = {roar: 'steady', bed: 0, blast: 0, jet: .35, harmonics: .35, drive: .5}
 const BLOOMROAR = {roar: 'bloom', bed: 0, blast: 0, jet: .35, harmonics: .5, drive: .5}
-const BLAST = {roar: 'bed', bed: .25, blast: 6, jet: .2, harmonics: .6, drive: .5}
-const SURGE = {roar: 'bloom', bed: 0, blast: 16, jet: .2, harmonics: .6, drive: .5} // best: bloom roar + blast
+const BLAST = {roar: 'bed', bed: .25, blast: 6, jet: .2, harmonics: .6, drive: .5, choke: .5}
+const SURGE = {roar: 'bloom', bed: 0, blast: 16, jet: .2, harmonics: .6, drive: .5, choke: .5} // best: bloom roar + blast
 
 const TABLE = [
   [1, 'round 1', 'original',       'original',       null, 'As shipped: a 30 ms gas-cavity chirp per flash and two ringing quartz modes per strike'],

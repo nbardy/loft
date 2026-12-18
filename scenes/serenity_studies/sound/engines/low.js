@@ -22,6 +22,7 @@
 // p_rad = p + k p|p|/P, which adds odd harmonics (3f, 5f: 130-560 Hz) only
 // when the pressure is large. The hit keeps its fundamental below 60 Hz
 // but a laptop hears its harmonics and the jet band. Quiet rumble stays clean.
+// Choked flow saturates the loudest swings (`choke`, a fraction of the peak).
 // Returns dry signals for the caller to radiate, plus wall forcing for a shell.
 const {RATE, hash, stream, glow, onsetOf, control} = require('./common.js')
 
@@ -119,5 +120,14 @@ module.exports = function low(scene, p) {
   for (let i = 0; i < N; i++) peak = Math.max(peak, Math.abs(core[i]))
   const k = p.harmonics / (peak || 1)
   for (let i = 0; i < N; i++) core[i] += k * core[i] * Math.abs(core[i])
+  // Choked flow: the throat cannot pass more than a sonic mass flow, so the
+  // largest pressure swings saturate (tanh, at `choke` of the peak). That
+  // caps the hit's crest and moves its energy into harmonics a laptop plays.
+  if (p.choke) {
+    let top = 0
+    for (let i = 0; i < N; i++) top = Math.max(top, Math.abs(core[i]))
+    const sat = p.choke * top
+    for (let i = 0; i < N; i++) core[i] = sat * Math.tanh(core[i] / sat)
+  }
   return {core, jetL, jetR, wall}
 }
