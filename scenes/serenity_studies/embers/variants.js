@@ -13,9 +13,14 @@
 //            restarts from the last cue. [] = periodic from the start
 //   pin      film second from which the drive (pressure, light, hinge) is
 //            pinned to the original's trace, over pinRamp seconds. null = never
+//   edge     where flies sit across the disc: density goes as r^(edge-2).
+//            2 fills the disc evenly, above 2 crowds the glass, below 2
+//            crowds the axis. null = the film's law, about .69
+//   pilot    radius of the axis core that the pilot ignites. null = the
+//            film's .059. Widen it when the axis is sparse
 const ORIGINAL=Object.freeze({
   spawnRate:116,speed:.32,radius:.110,pull:.020,bias:.22,spin:.65,echoes:true,
-  lead:140,stretch:null,cap:30,quantum:1,linger:1,cues:[],pin:null,pinRamp:1,
+  lead:140,stretch:null,cap:30,quantum:1,linger:1,cues:[],pin:null,pinRamp:1,edge:null,pilot:null,
 })
 // Chamber still, handoff, and the two exterior trail views.
 const FILM={stills:[3.9,5.6,10.25,13.1]}
@@ -38,6 +43,11 @@ const T={
 const LOOK_TIMING_NAME='slow-wave'
 const LOOK_TIMING=T.slowWave
 const PICK_TIMING={...T.beat,pin:4.5,pinRamp:1}
+// Where the flies sit, applied to a timing. The film puts half the swarm
+// inside a third of the radius, so the axis has ten times the neighbours of
+// the glass and its clocks are pulled 55% faster.
+const SPREAD={soft:{edge:1.3},even:{edge:2,pilot:.09},rim:{edge:3,pilot:.12}}
+const spread=(base,name)=>timing({...base,...SPREAD[name]})
 
 const variants=[
   {kind:'timing',name:'original',line:'The film: 0.32 Hz clocks, radius 0.110, relay front about 0.55 units/s, crossing in 0.5 s.',timing:T.original},
@@ -48,6 +58,13 @@ const variants=[
   {kind:'timing',name:'beat',line:'Scored opening: flickers, a small wave at 0.85 s, the big one launched at 2.7 s lands near 4 s.',timing:T.beat},
   {kind:'timing',name:'fizz',line:'The other corner: 0.5 Hz clocks, radius 0.06, fast front. Busy, local crackle.',timing:T.fizz},
   {kind:'timing',name:'swell',line:'0.14 Hz clocks, radius 0.15: one slow, fully connected swell per seven seconds.',timing:T.swell},
+  {kind:'timing',name:'soft',line:'Film timing, flies moved halfway out: a quarter of the swarm near the axis instead of half.',timing:spread(T.original,'soft')},
+  {kind:'timing',name:'even',line:'Film timing, flies spread evenly over the disc: the axis and the glass get the same crowd.',timing:spread(T.original,'even')},
+  {kind:'timing',name:'rim',line:'Film timing, flies crowd the glass: over half in the outer third, a sparse axis.',timing:spread(T.original,'rim')},
+  {kind:'timing',name:'slow-small-even',line:'The slow-small timing with flies spread evenly over the disc.',timing:spread(T.slowSmall,'even')},
+  {kind:'timing',name:'slow-small-rim',line:'The slow-small timing with flies crowding the glass.',timing:spread(T.slowSmall,'rim')},
+  {kind:'timing',name:'beat-even',line:'The beat timing with flies spread evenly over the disc.',timing:spread(T.beat,'even')},
+  {kind:'timing',name:'beat-rim',line:'The beat timing with flies crowding the glass.',timing:spread(T.beat,'rim')},
   {kind:'look',name:'dot',look:0,line:'The original glowing dot, on the slow-wave timing.',timing:LOOK_TIMING},
   {kind:'look',name:'char-flake',look:1,line:'A tumbling plate of char: dark crust, burning broken rim, veins that flare on the flash.',timing:LOOK_TIMING},
   {kind:'look',name:'spitter',look:2,line:'A white-hot head smeared along its motion that spits three daughters on each flash or strike.',timing:LOOK_TIMING},
@@ -68,6 +85,8 @@ function validate(v) {
   if(!Number.isInteger(t.quantum)||t.quantum<1)throw Error(`${v.name}: quantum must be a positive tick count`)
   if(t.cues.length>4||t.cues.some(c=>!(c>=0)))throw Error(`${v.name}: up to four non-negative cues`)
   if(t.pin!==null&&!(t.pin>=0&&t.pinRamp>0))throw Error(`${v.name}: pin needs a time and a positive ramp`)
+  if(t.edge!==null&&!(t.edge>=.3&&t.edge<=6))throw Error(`${v.name}: edge must be .3 to 6`)
+  if(t.pilot!==null&&!(t.pilot>0&&t.pilot<=.3))throw Error(`${v.name}: pilot must be a radius up to .3`)
   // The longest single hop must fit under the cap, or the front would be
   // silently clamped. Film stretch at .32 Hz is 1.65.
   const stretch=t.stretch??Math.min(1.65,.8/t.speed)

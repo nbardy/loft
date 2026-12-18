@@ -2,7 +2,7 @@
 // One command for the whole ember study. Run from anywhere, on the CPU:
 //   node scenes/serenity_studies/embers/studies.cjs            render what changed, rebuild the page
 //   node scenes/serenity_studies/embers/studies.cjs slow-small  only these variants (then the page)
-//   node scenes/serenity_studies/embers/studies.cjs census     neighbour counts against radius
+//   node scenes/serenity_studies/embers/studies.cjs census [NAME...]   neighbour counts against radius
 //   node scenes/serenity_studies/embers/studies.cjs match      variant 0 against the original renderer
 //   node scenes/serenity_studies/embers/studies.cjs still NAME 2.5 10.25   single frames of one variant
 // Each GPU batch (one variant) runs under `agent-build --gpu-share`. Frames are
@@ -39,7 +39,7 @@ function dials(timing,look) {
   d.set([timing.stretch??filmStretch(timing.speed),timing.cap,timing.quantum,timing.linger],261*4)
   d.set([0,1,2,3].map(k=>timing.cues[k]??-1),262*4)
   d.set(timing.pin===null?[1e4,1,ORIGINAL.lead-1,0]:[timing.pin,timing.pinRamp,ORIGINAL.lead-1,0],263*4)
-  d.set([look,0,0,0],264*4)
+  d.set([look,timing.edge??0,timing.pilot??0,0],264*4)
   return d
 }
 const ticksAt=(timing,t)=>timing.lead+Math.round(96*t)
@@ -174,11 +174,16 @@ function encodeClip(name,frames) {
   return out
 }
 
-function census() {
-  const times=[.5,1,2,3,4]
-  const pngs=times.map(t=>probeAt(ORIGINAL,t))
+function census(names) {
+  const chosen=(names.length?names:['original']).map(name=>{
+    const v=variants.find(x=>x.name===name)
+    if(!v)throw Error('Unknown variant '+name)
+    return validate(v)
+  })
+  const times=names.length?[1,4]:[.5,1,2,3,4]
+  const jobs=chosen.flatMap(v=>times.map(t=>({v,t,png:probeAt(v.timing,t)})))
   flush('census')
-  const rows=times.map((t,i)=>({t,flies:decodeProbe(pngs[i],ORIGINAL).flies}))
+  const rows=jobs.map(({v,t,png})=>({name:v.name,radius:v.timing.radius,t,flies:decodeProbe(png,v.timing).flies}))
   fs.writeFileSync(path.join(mkdir(OUT),'census.json'),JSON.stringify(rows))
   execFileSync('uv',['run','-q','--with','numpy','python',path.join(here,'compose.py'),'census',path.join(OUT,'census.json')],{stdio:'inherit'})
 }
@@ -227,7 +232,7 @@ function still(names,times) {
 
 function main(argv) {
   if(argv[0]==='--batch')return runBatch(argv[1])
-  if(argv[0]==='census')return census()
+  if(argv[0]==='census')return census(argv.slice(1))
   if(argv[0]==='match')return match()
   if(argv[0]==='still')return still(argv[1],argv.slice(2).map(Number))
   for(const v of variants)validate(v)

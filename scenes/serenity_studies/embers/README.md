@@ -34,6 +34,8 @@ looks a `look` index. `studies.cjs` has one handler per kind.
 | beat | timing | Scored pilot: small wave at 0.85 s, big one launched at 2.7 s lands near 4 s |
 | fizz | timing | 0.5 Hz clocks, radius 0.06, fast front |
 | swell | timing | 0.14 Hz clocks, radius 0.15: one slow, fully connected swell |
+| soft, even, rim | timing | Film timing with the flies moved out: `edge` 1.3, 2 and 3 (density over the disc goes as r^(edge-2)) |
+| slow-small-even, slow-small-rim, beat-even, beat-rim | timing | The same spreads on two other timings |
 | dot | look | The original glowing dot (look 0) |
 | char-flake | look | Tumbling plate of char: dark crust, burning rim, veins that flare |
 | spitter | look | Motion-smeared head that spits three daughters on a flash or strike |
@@ -53,7 +55,7 @@ Only files in this folder. Everything else is read from `../../orbital_burn/`.
 
 - `swarm.wgsl`, `swarm.loft`: 128-tick inbox ring (was 32); host-supplied relay stretch, lag cap, relay quantum and
   glow linger (row 261); a pilot cue sheet (row 262); pinning the drive to the original's recorded trace (row 263 and
-  the `Trace` table).
+  the `Trace` table). Row 264 carries the spawn law (`edge`) and the pilot core radius (`pilot`).
 - `motes.wgsl`, `looks.wgsl`: the sprite pass, with look 0 on the original path and five new looks.
 - `fitted.loft`, `fitted_scene.loft`: the graph, repointed at the fork.
 - `probe.loft`, `probe.wgsl`, `probe-show.wgsl`: the swarm alone with a per-tick recorder, printed as exact pixels.

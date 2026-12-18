@@ -13,6 +13,8 @@ const wrap = 127u;
 //   261: (relay stretch s/unit, lag cap ticks, relay quantum ticks, glow linger)
 //   262: up to four scheduled pilot cues in film seconds, negative = empty
 //   263: (pin start s, pin ramp s, trace row of film tick 0, unused)
+//   264: (ember look, spawn edge, pilot core radius, unused). Zero edge or
+//        core keeps the film's own expression, so its pixels do not change.
 const study = 261u;
 
 struct ChamberState {
@@ -96,7 +98,11 @@ fn inject() {
     a.spin=signSpin*(.47+.67*randomUnit());
     a.circulation=.74+.48*randomUnit();
     let depth=randomUnit();
-    a.depth=pow(depth,1.45);
+    // Study: a fly's radius is proportional to depth, so depth = u^(1/edge)
+    // gives a density over the disc proportional to r^(edge-2). The film's
+    // 1.45 is edge .69, r^-1.31: half the swarm inside a third of the radius.
+    let edge=Dials[study+3u].y;
+    a.depth=select(pow(depth,1./max(edge,.01)),pow(depth,1.45),edge==0.);
     a.phase=randomUnit();
     a.age=2.;
     a.volatility=randomUnit();
@@ -229,7 +235,9 @@ fn drift(@builtin(global_invocation_id) gid:vec3u) {
         a.age=0.;
         a.energy=.76*envelope*(1.-a.escape);
     }
-    let center=dot(a.pos.xy,a.pos.xy)<.059*.059;
+    // Study: a wider core keeps the pilot supplied when the axis is sparse.
+    let core=Dials[study+3u].z;
+    let center=dot(a.pos.xy,a.pos.xy)<select(core*core,.059*.059,core==0.);
     let contact=(pending & ignition)!=0u;
     let cool=a.lastFire==0u || f32(a.ticks-a.lastFire)*dt*Dials[0].y>.54;
     if Dials[0].w>0. && a.escape==0. && ((Vessel[0].fire!=0u && center) || contact) && cool {

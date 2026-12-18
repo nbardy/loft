@@ -120,3 +120,42 @@ pressure, light and hinge at every tick from 5.5 s.
 - droplet: plates right; the exterior falls back to bright discs, as predicted, and they read slightly like lens
   bokeh.
 - smoky: the predicted mush near the axis happened. Away from the axis the wisps read.
+
+## Round 2: where the flies sit (written before its renders)
+
+The owner: "too many in the middle of the cluster and not enough at the edge so it sort of accelerates in the middle.
+We should have more firefly on the edge and less in the middle."
+
+**Why the middle runs fast.** A fly's radius is proportional to `depth = u^1.45`, so the density over the disc goes as
+r^-1.31. A model of `inject` and `locate` (628 flies, the film's 4 s) reproduces the real census (median r .104 against
+.11) and gives: half the swarm inside a third of the radius, 86 neighbours within the film's radius there against 8.8
+in the outer third. Each neighbour's flash multiplies a clock's phase by `1+pull` outside the first 15% of its cycle, so
+a clock with n neighbours runs `1/(.15 + ln((1+k)/(1+.15k))/k)` times faster, k = n × pull. That is 1.67× at the axis and
+1.08× at the glass: **the middle's clocks run 55% faster than the edge's**. This is inherited from the firefly model
+(more neighbours, more pulls); the spawn law made it radial.
+
+**The fix.** `depth = u^(1/edge)` gives density r^(edge-2). `edge` 2 is even over the disc; 3 crowds the glass. A
+sparse axis starves the pilot (its core, r < .059, would hold 6 flies at edge 3), so `pilot` widens the core.
+
+Predictions at film timing, t = 4 s, R = .110 (model; real census within 15%):
+
+| spread | edge, pilot | median r | share in inner / outer third | neighbours inner / outer | clocks inner / outer | pilot flies |
+|---|---|---|---|---|---|---|
+| film | .69, .059 | .104 | 50% / 18% | 86 / 8.8 | 1.67 / 1.08 | 211 |
+| soft | 1.3, .059 | .163 | 26% / 32% | 44 / 13 | 1.38 / 1.12 | 75 |
+| even | 2, .09 | .194 | 12% / 45% | 26 / 17 | 1.23 / 1.16 | 60 |
+| rim | 3, .12 | .216 | 5% / 58% | 16 / 20 | 1.15 / 1.18 | 60 |
+
+1. **Identity.** With `edge` and `pilot` unset, pixels equal `fitted-native.cjs` at 2, 5.6 and 10.25 s.
+2. **Glow moves out.** Share of chamber glow inside r < .1125 (probe rings 0 to 4), averaged over 0 to 5 s: film about
+   60%, soft 30%, even 14%, rim 6%.
+3. **Front speed is unchanged** (set by the relay stretch): within 15% of the same timing's value on the film law.
+4. **Reach.** At small radii an even swarm carries the wave further, because the glass has more neighbours: slow-small
+   reaches 45% of the outer third on the film law, about 64% when even, 59% on rim. beat's first wave (0.85 s, 268 flies)
+   stays partial at about 50%.
+5. **Glass strikes rise.** Flies deeper than .68 lunge to the glass on each flash: 23% of the swarm on the film law, 54%
+   even, 68% rim. Expect 2.3× and 3× as many glass afterimages. This may read as busy glass.
+6. **Drive falls.** Fewer pulls means fewer flashes: population-mean clock multiplier 1.45 (film) to 1.18 (even, rim),
+   so pressure at 7 s falls about 15 to 20% unpinned. A final needs the pin, as before.
+7. **Exterior.** Throat radius is `.018 + .047 depth`; mean depth rises from .41 to .67 (even) and .75 (rim), so the
+   stream leaves the nozzle about 30 to 40% wider. The far trail (set by `spread`, not depth) is unchanged.

@@ -16,7 +16,14 @@ def census(path):
         p = inside[:, :3]; r = np.hypot(p[:, 0], p[:, 1]); n = len(p)
         d = np.sqrt(((p[:, None, :] - p[None, :, :])**2).sum(-1)); np.fill_diagonal(d, 9)
         out = (r[None, :] - r[:, None]) > .004
-        print(f"t={row['t']} s chamber flies {n}, r quartiles {np.percentile(r, [25, 50, 75]).round(3)}")
+        # Radius as a share of the wall at each fly's station (swarm.wgsl locate).
+        u = np.clip((-p[:, 2] - 1.354) / .845, 0, 1); share = r / (.433 - .075 * u - .264 * u * u)
+        inner = share < .33; rim = share > .66
+        print(f"{row.get('name', 'original')} t={row['t']} s chamber flies {n}, r quartiles {np.percentile(r, [25, 50, 75]).round(3)},"
+              f" inner third {inner.mean():.2f}, outer third {rim.mean():.2f}")
+        if 'radius' in row:
+            near = (d < row['radius']).sum(1)
+            print(f"  neighbours at its radius {row['radius']}: inner third {near[inner].mean():.1f}, outer third {near[rim].mean():.1f}")
         for R in radii:
             adj = d < R
             outward = adj & out
@@ -256,9 +263,10 @@ def write_html(m, vs, out, rel):
         strip = f'<img class=strip src="{rel(v["strip"])}" alt="ring brightness against time">' if 'strip' in v else ''
         return (f'<figure><video src="{rel(v["clip"])}" autoplay loop muted playsinline controls></video>{strip}'
                 f'<figcaption><b>{e(v["name"])}</b> {e(v["line"])}</figcaption></figure>')
-    timing = [v for v in vs if v['kind'] == 'timing']
-    looks = [v for v in vs if v['kind'] == 'look']
-    pick = [v for v in vs if v['kind'] == 'pick']
+    # A variant with no frames at all belongs to another output folder.
+    timing = [v for v in vs if v['kind'] == 'timing' and v.get('frames')]
+    looks = [v for v in vs if v['kind'] == 'look' and v.get('frames')]
+    pick = [v for v in vs if v['kind'] == 'pick' and v.get('frames')]
     rows = ''.join(f'<tr><td>{e(v["name"])}</td><td>{fmt_fronts(v)}</td><td>{" / ".join(map(str, v.get("live", [])))}</td>{fmt_drive(v)}</tr>' for v in timing + pick)
     stills = ''
     for v in looks:
