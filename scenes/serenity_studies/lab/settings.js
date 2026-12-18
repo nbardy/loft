@@ -99,7 +99,6 @@ function labSettings(V) {
     // Row 268: signal speed (0 = instant), wave distance blend, any direction. All zero is the film.
     d.set([s.signal===null?0:Math.max(s.signal,signalLimit(s.radius)),s.dist,+s.any,0],268*4)
     // Row 269: clock flash level, its spread, wave ignition level (on only when one is set). Zero is legal.
-    if(s.behaviour==='one')bits.push(`one flash (energy ${num(s.flashEnergy)}, level ${num(s.flashLevel)}±${num(s.flashSpread)})`)
     if(s.fuelBase!==null||s.fuelSpread!==null||s.waveGain!==null)d.set([1,s.fuelBase??FILM_MIX.base,s.fuelSpread??FILM_MIX.flicker,s.waveGain??FILM_MIX.gain],269*4)
     // Row 270: one flash (an ember only flashes: the wave fires its own clock): on, energy of every flash, brightness, spread.
     if(s.behaviour==='one')d.set([1,s.flashEnergy,s.flashLevel,s.flashSpread],270*4)
@@ -224,6 +223,7 @@ function labSettings(V) {
     const glass=name('glass');bits.push(glass==='film'?'film glass':glass?glass+' glass':`gas ${num(s.gas)}`)
     if(s.fill)bits.push('bulb filled')
     if(s.cues.length)bits.push('pilot cues '+s.cues.join(', ')+' s')
+    if(s.behaviour==='one')bits.push(`one flash (energy ${num(s.flashEnergy)}, level ${num(s.flashLevel)}±${num(s.flashSpread)})`)
     if(s.fuelBase!==null||s.fuelSpread!==null||s.waveGain!==null)bits.push(`glow mix clock ${num(s.fuelBase??FILM_MIX.base)}±${num(s.fuelSpread??FILM_MIX.flicker)}, wave ${num(s.waveGain??FILM_MIX.gain)}`)
     if(s.signal!==null)bits.push(`signal ${num(s.signal)} u/s`)
     if(s.dist>0||s.any)bits.push(`wave by ${s.dist>=1?'true distance':s.dist>0?Math.round(100*s.dist)+'% true distance':'axis distance'}${s.any?', any direction':''}`)
