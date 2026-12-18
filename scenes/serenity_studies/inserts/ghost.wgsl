@@ -90,9 +90,9 @@ struct LeverHit { d:f32, part:u32 }
 fn leverField(p:vec3f)->LeverHit {
     let o=Lens[16].xyz; let L=Lens[16].w;
     let top=leverTop();
-    let gate=roundBox(p-(o-vec3f(0.,.0012*L/.014,0.)),vec3f(.0016,.0006,.0105)*L/.014,.0007*L/.014);
-    let stem=capsule(p,o,top,.0011*L/.014,.0009*L/.014);
-    let grip=capsule(p,top-vec3f(.0042,0.,0.)*L/.014,top+vec3f(.0042,0.,0.)*L/.014,.0023*L/.014,.0023*L/.014);
+    let gate=roundBox(p-(o-vec3f(0.,.0012,0.)),vec3f(.0018,.0006,.012),.0007);
+    let stem=capsule(p,o,top,.0012,.001);
+    let grip=capsule(p,top-vec3f(.0048,0.,0.),top+vec3f(.0048,0.,0.),.0024,.0024);
     var hit=LeverHit(gate,0u);
     if stem<hit.d {hit=LeverHit(stem,1u);}
     if grip<hit.d {hit=LeverHit(grip,2u);}
@@ -119,7 +119,7 @@ fn leverField(p:vec3f)->LeverHit {
     let L=Lens[16].w;
     if L>0. {
         let mid=Lens[16].xyz+vec3f(0.,.5*L,0.);
-        let reach=1.2*L+.012*L/.014;
+        let reach=1.2*L+.014;
         let oc=mid-eye; let b=dot(oc,rd);
         let h2=reach*reach-(dot(oc,oc)-b*b);
         if h2>0. {
@@ -198,9 +198,9 @@ fn leverField(p:vec3f)->LeverHit {
                 }
                 let rim=pow(1.-abs(dot(n,rd)),2.2);
                 // The forearm dissolves toward the elbow.
-                let arm=smoothstep(-.95,-.3,toHand(hand,p).y);
+                let arm=smoothstep(-.7,-.12,toHand(hand,p).y);
                 let body=sat1(inside/(.25*hand.size));
-                glow=tint*(.10+.55*body+1.6*rim)*arm;
+                glow=tint*(.08+.45*body+1.15*rim)*arm;
                 a=(.10+.22*body+.30*rim)*arm;
             }else if closest<1.e8 {
                 glow=tint*.22*exp(-closest/(.05*hand.size));

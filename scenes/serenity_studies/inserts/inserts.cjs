@@ -103,7 +103,7 @@ function hand(spec,s) {
   const theta=lever(spec,s)
   const axis=[0,Math.cos(theta),Math.sin(theta)], ahead=[0,-Math.sin(theta),Math.cos(theta)]
   const grip=add(pivot,mul(axis,length))
-  const gripR=.0023*length/.014
+  const gripR=.0024
   let centre=add(add(grip,mul(axis,gripR+.055*size)),mul(ahead,-.12*size))
   let normal=mul(axis,-1), fingers=ahead, curl=.95, opacity=1
   const [a0,a1]=h.appear

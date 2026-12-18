@@ -85,13 +85,15 @@ is how a fluorescent starter reads at 24 fps.
 ## Cockpit: a path, a lever and a ghost hand (`ghost.wgsl`)
 
 - **Path**: three keys joined by a C1 cubic. 0 s: between and just above the two chairs, close on them, looking aft
-  at the hatch. 1.6 s: pulled back toward the glareshield, the cabin opening up. 3.75 s: low over the glareshield,
-  the three toys in the foreground and the throttle just behind them, the chairs beyond. End speed 0.25 of the mean,
+  at the hatch. 1.6 s: pulled back toward the glareshield, the cabin opening up. 3.75 s: low over the glareshield
+  (eye 0.41 high, looking slightly up), the toys in the foreground, the hand and lever just behind and left of them,
+  the chairs beyond. Cameras higher than about 0.425 near the windshield see a milky haze from the glass (probe 3:
+  present with the hand and lever removed), so the path stays below it. End speed 0.25 of the mean,
   so it is still drifting when the film cuts back.
 - **The lever.** No throttle lever exists in the baked mesh (the runners described in `flightdeck.js` are not in the
   fitted mesh: no vertex of their colours lies at their position). The study adds one as a distance field in its own
-  pass: a dark gate, a 0.016 unit stem and a red T grip on the centre pedestal at (0.006, 0.405, 1.993), between the
-  two displays and aft of the toys. It swings forward from -0.35 to +0.55 rad in 0.28 s (ease in-out cubic), then
+  pass: a dark gate, a 0.024 unit stem and a red T grip on the centre pedestal at (0.008, 0.41, 1.993), between the
+  two displays and aft of the toys. It swings forward from -0.4 to +0.6 rad in 0.28 s (ease in-out cubic), then
   overshoots by up to 0.09 rad and rings down (`exp(-t/0.11) sin(2 pi t / 0.3)`).
 - **The hand**: a right hand of length 0.022 units (palm, four three-segment fingers, a two-segment thumb, wrist and
   a forearm that fades), smooth-unioned capsules and a rounded box. It is drawn as a translucent body: a bright rim
@@ -102,7 +104,8 @@ is how a fluorescent starter reads at 24 fps.
 - **Prediction**: a stranger reads the silhouette as a hand from the top or three-quarter view (palm and four
   fingers separate in the probe from above). From the low end framing the fingers overlap in depth and it may read
   as a glowing glove or a blob; the push reads if the grip moves at least 15 px on screen, which the 0.9 rad swing
-  of a 0.016 lever gives at that range (about 0.014 units, 40-60 px).
+  of a 0.024 lever gives at that range (about 0.02 units, 60-90 px). Expected weakness: the lever stands behind the
+  glareshield lip, so mostly its grip shows; the push will read through the hand's motion more than the lever's.
 
 ## Budget
 
@@ -111,7 +114,8 @@ is how a fluorescent starter reads at 24 fps.
 ## Probes before this file
 
 `probe1`: live and cinema test frames of ten close-ups; the sign with original light, environment only, lamp only,
-full; cockpit path keys and two views of the lever and hand. `probe2`: six candidate end framings for the cockpit.
+full; cockpit path keys and two views of the lever and hand. `probe2`, `probe3`, `probe4`: candidate end framings,
+the haze test, and lever sizes. The sign's dark/boost/spot values were set from probe1 and not changed after.
 
 ## Score
 
