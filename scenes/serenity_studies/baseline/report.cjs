@@ -69,11 +69,10 @@ h1,h2{font-weight:500}video,img{max-width:100%}.pair{display:flex;gap:8px}.pair 
 table{border-collapse:collapse}td,th{border:1px solid #444;padding:4px 8px;vertical-align:top;text-align:left}code{color:#9cf}
 .settled{color:#8d8}.provisional{color:#fb6}figcaption{font-size:12px;color:#999}</style>
 <h1>Serenity: the baseline</h1>
-<p>The current best of every study in one film, beside the original (the film file, picture only). Left: original. Right: baseline. Both 1200x520, 24 fps.</p>
-<h2>Full film</h2><div class="pair">${vid('clips/original-film.mp4','original (film file)')}${vid('clips/baseline-full.mp4','baseline')}</div>
-<h2>Where the flies sit: even against soft, opening 0 to 8 s</h2>
-<p>The whole baseline with only <code>--pick spread=soft</code> changed. Left <code>even</code> (the pick), right <code>soft</code>.</p>
-<div class="pair">${vid('clips/opening-even.mp4','spread=even')}${vid('clips/opening-soft.mp4','spread=soft')}</div>
+<p>The current best of every study in one picture, beside the original.</p>
+<h2>Opening, 0 to 8 s</h2><p>Left: the film (picture only, 1200x520, 24 fps). Right: the baseline with <code>spread=even</code>, everything else at its pick.</p>
+<div class="pair">${vid('clips/original-film-0-8.mp4','original (film file)')}${vid('clips/opening-even.mp4','baseline, spread=even')}</div>
+<p>Not rendered yet (next commands are in README.md): the full 18 s clip, and the same opening with <code>spread=soft</code>.</p>
 <h2>Sheet</h2><p>Original (live renderer) above, baseline below, at 1, 2, 3, 4 / 5, 6, 7, 8.5 / 10.25, 12, 13.35, 13.6 / 14, 15, 16.5, 17.5 s.</p>
 ${has('sheet.webp')?'<img src="sheet.webp">':''}
 <h2>Picks</h2><table><tr><th>row</th><th>study</th><th>pick</th><th>original is</th><th>status</th><th></th></tr>
