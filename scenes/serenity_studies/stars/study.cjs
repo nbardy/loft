@@ -128,7 +128,7 @@ function encode(frames, dst, crf = 42) {
 function study() {
   const keys = source()
   for (const [index, v] of variants.entries()) {
-    if (v.round === 3) continue
+    if (v.round) continue
     const key = keys[v.name]
     const jobs = []
     const want = [[SHEET, SMALL], ...(v.finalist ? FINALS.map(t => [t, SMALL]) : []), ...(v.hires ? [[SHEET, LARGE]] : [])]
@@ -152,7 +152,7 @@ function study() {
 function publish(keys) {
   for (const d of ['clips', 'stills', 'hires']) fs.mkdirSync(path.join(out, d), {recursive: true})
   const tiles = [], finals = []
-  for (const v of variants.filter(v => v.round !== 3)) {
+  for (const v of variants.filter(v => !v.round)) {
     const key = keys[v.name]
     fs.copyFileSync(path.join(cache, key, 'clip.mp4'), path.join(out, 'clips', v.name + '.mp4'))
     if (v.lowCrf) fs.copyFileSync(path.join(cache, key, 'clip-crf30.mp4'), path.join(out, 'clips', v.name + '-crf30.mp4'))
@@ -173,9 +173,9 @@ function publish(keys) {
   const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
   const kb = f => Math.round(fs.statSync(path.join(out, 'clips', f)).size / 1024) + ' KB'
   const video = f => `<video src="clips/${f}" controls loop muted playsinline preload="metadata"></video>`
-  const rows = variants.filter(v => v.round !== 3).map(v => `<figure><figcaption><b>${v.name}</b> ${esc(v.line)}${v.lowCrf ? ` CRF 42, ${kb(v.name + '.mp4')}:` : ''}</figcaption>
+  const rows = variants.filter(v => !v.round).map(v => `<figure><figcaption><b>${v.name}</b> ${esc(v.line)}${v.lowCrf ? ` CRF 42, ${kb(v.name + '.mp4')}:` : ''}</figcaption>
 ${video(v.name + '.mp4')}${v.lowCrf ? `<figcaption>The same frames at CRF 30, ${kb(v.name + '-crf30.mp4')}:</figcaption>${video(v.name + '-crf30.mp4')}` : ''}</figure>`)
-  const hires = variants.filter(v => v.hires && v.round !== 3).map(v => `<figure><figcaption><b>${v.name}</b> 2400x1040 at 16.5 s</figcaption>
+  const hires = variants.filter(v => v.hires && !v.round).map(v => `<figure><figcaption><b>${v.name}</b> 2400x1040 at 16.5 s</figcaption>
 <a href="hires/${v.name}-16.5-2400.webp"><img src="hires/${v.name}-16.5-2400.webp"></a></figure>`)
   fs.writeFileSync(path.join(out, 'index.html'), `<!doctype html><meta charset="utf-8"><title>Serenity stars study</title>
 <style>body{background:#0b0d0e;color:#ccd;font:15px/1.4 system-ui;margin:24px;max-width:1260px}video,img{width:100%;display:block}
@@ -246,6 +246,7 @@ const argv = process.argv.slice(2)
 if (argv[0] === '--batch') batch(argv[1])
 else if (argv[0] === 'measure') measure(argv.slice(1))
 else if (argv[0] === 'keys') console.log(JSON.stringify(source(), null, 1))
+else if (argv[0] === 'round4') require('./round4.cjs')({variants, source, gpu, still, cache, scratch, webp, encode, sh, here, out, SMALL, LARGE, SHEET, FINALS, clipTimes})
 else if (argv[0] === 'round3') require('./round3.cjs')({variants, source, gpu, still, cache, scratch, webp, encode, sh, here, out, SMALL, LARGE, SHEET, FINALS, clipTimes})
 else if (argv.length === 0) study()
-else throw Error('Usage: study.cjs | study.cjs measure [NAME...] | study.cjs round3')
+else throw Error('Usage: study.cjs | study.cjs measure [NAME...] | study.cjs round3 | study.cjs round4')

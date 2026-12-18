@@ -35,4 +35,15 @@ module.exports = [
     line: 'Bold-cut amount in a second character: lane edges split into long strands along the band, strong parallel streaks.'},
   {name: 'chimneys', fn: 'skyChimneys', round: 3,
     line: 'A third character: one strong broken rift with wisps rising off it at right angles, as in edge-on galaxies.'},
+  // Round 4: one star density and a dust field (page stars-round4, `study.cjs round4`).
+  {name: 'night', fn: 'skyNight', round: 4,
+    line: 'The new foundation: stars and glow from one count-per-magnitude law, a k^-2.7 lognormal dust field among the stars, near lanes-bold\'s amount.'},
+  {name: 'night-less', fn: 'skyNightLess', round: 4,
+    line: 'The same with half the dust.'},
+  {name: 'night-more', fn: 'skyNightMore', round: 4,
+    line: 'The same with 1.8 times the dust.'},
+  {name: 'night-rich', fn: 'skyNightRich', round: 4,
+    line: 'A richer core: twice the bulge of faint stars and strong star clouds.'},
+  {name: 'streamers', fn: 'skyStreamers', round: 4,
+    line: 'My bolder idea: a near dark cloud whose filament streamers cross the band in front of every star.'},
 ]

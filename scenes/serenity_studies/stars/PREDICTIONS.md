@@ -244,3 +244,61 @@ Variant 0 does not match fitted-native to the pixel: at 16.5 s 9 of 624,000 pixe
 differs the same way; this round's file with the variant switch made unreachable matches again. So the Metal compiler
 rounds `skyOriginal` differently once the shader holds the larger reachable code; the original's maths is unchanged.
 The new variants' pre-launch frames are identical to variant 0 through the fork.
+
+## Round 4: one star density and a dust field (written before the first round 4 render)
+
+The owner after round 3: "end sky still seems very low res and simple". Theory from
+`scenes/serenity_studies/research/NIGHT_SKY_AND_ORBITAL_CLOUDS.md` (step 1 of its sky build), tested here.
+
+### What I take from the note, and where I differ
+
+Taken: stars and glow from one count law (log10 N(<V) = .34 + .62 V - .0097 V^2) with the latitude law g(b, V);
+fourteen 1.5 mag layers; a layer is stars while its cells span >= 2.4 px and glow below 1.2 px, with its mean light
+kept exactly (the overflow above 90% cell occupancy also goes to the glow); a Gaussian PSF core of .6 px, flux
+normalised, with a Moffat wing (beta 2.5, 10% of the light) for V < 5; dust as a lognormal field with 12 rotated
+octaves of amplitude 2^-.35 (k^-2.7), gated by the footprint, the unresolved log-variance folded by 3-point
+Gauss-Hermite; the sandwich (dust layer .45 of the stars) for the glow (slab mean) and per star (a hashed depth);
+reddening (.78, 1, 1.30); diffuse galactic light .35 (1 - T) of the band's unextinguished light.
+
+Different:
+1. The note multiplies g(b, V) by a stellar profile that again falls with latitude. g already carries latitude, so
+   I multiply only by a longitude, bulge and star-cloud factor of mean 1.
+2. Bulge and star clouds act on the faint layers only (V > 6 to 13): they are distant populations. The near,
+   bright stars are spread evenly. This is what makes the bulge a glow that resolves into grain under zoom.
+3. **The note predicts the dust's zoom detail to stay flat. For a k^-2.7 field it cannot**: the variance per octave
+   falls as 2^-.7, so the structure at a fixed number of pixels falls as zoom^-.35 (15x: .39 of 1x). I keep k^-2.7
+   because it is the measured sky. Detail at every step, yes; equal contrast at every step, no.
+4. Exposure: a V = 0 star is 1.3e-4 radiance x sr, chosen so that the band's glow in the plane (95 V=0 stars per sr
+   from the count law) is about reveal2's (~.012). Then the brightest star in frame is V ~ 1 (flux 52 in the old
+   units, reveal2's brightest was 19) and stars stop being individually visible near V ~ 9.
+5. Positions are padded to .2-.8 of their cell in every layer, so a star never moves when its layer switches between
+   the one-cell and 2x2 searches (round 1's objection to padding, slightly even spacing, is the price).
+6. SBF grain is left out (the note's step 2); the partly resolved layer at 1.2-2.4 px provides the grain.
+
+### Variants
+
+| name | dust | other |
+|---|---|---|
+| night | 1 (aim: lanes-bold's mean opacity, .16) | clouds .3, bulge 5 |
+| night-less | .5 | |
+| night-more | 1.8 | |
+| night-rich | 1 | clouds .75, bulge 11 |
+| streamers | .8 | plus a near dark cloud with filament streamers crossing the band, in front of every star (mine) |
+
+The dust scale (2.2 x plane profile) is a guess; one probe render will set it so that `night` sits at lanes-bold's
+amount, before anything is measured. The other variants are multiples of it.
+
+### Predictions
+
+| Check | Round 3 lanes-bold | Note | Mine |
+|---|---|---|---|
+| Stars per area, 15x / 1x, same window | ~1 by eye | 50-300 (~200) | 60-200 (~100): at 1x layers resolve to V ~ 8.5, at 15x to V ~ 13.5 in the plane; N(<13.5)/N(<8.5) = 107, times g growing with V |
+| Stars inside lanes (T < .4) per area / outside, within the band | ~0 | .25-.45 | .30-.45: (1 - .45)/2 = .275 of stars lie in front, plus those seen through thin parts |
+| Dust spectral slope (tau = -ln T of the probe, 6x and 15x tiles) | | -2.7 +- .3 | -2.6 +- .3 (exp of the field lifts small scales slightly) |
+| Dust fine detail, 15x / 1x | 2.4 | ~1 (+-30%) | .3-.6 (zoom^-.35, see 3 above) |
+| Zoom window mean, picture and dust | 1.0% / 2.3% | < 1% | < 1% both |
+| Mean dust opacity (probe) | .162 | | night .16 (set), less ~.09, more ~.25 |
+| Summed star flux step rms, 1200 / 2400 | .17% / .10% | <= .2% | <= .15% / .10%: sigma .6 px instead of .53 |
+| Star step p95, 1200 / 2400 (original .181 / .235) | .311 / .216 | | .25-.32 / .20-.23: more faint stars at the noise floor keep it above the original |
+| Pre-launch pixels = variant 0 | yes | | yes; variant 0 against fitted-native: the known 9 pixels by one code |
+| Sky pass at 1200 (original .41 ms) | 1.78 ms (4.4x) | 1.2-2.0 ms | 1.5-2.2 ms (4-5x): 12 dust octaves gated to ~8 (16 hashes), 2 filament taps, 14 layers of per-pixel arithmetic with 7 drawn (13 hashes), 3 Hermite exps |

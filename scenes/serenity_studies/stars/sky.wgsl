@@ -87,6 +87,11 @@ fn skyOf(ray: vec3f,pixel: f32) -> vec3f {
         case 12u: { return skyLanesLeast(ray,pixel); }
         case 13u: { return skyThreads(ray,pixel); }
         case 14u: { return skyChimneys(ray,pixel); }
+        case 15u: { return skyNight(ray,pixel); }
+        case 16u: { return skyNightLess(ray,pixel); }
+        case 17u: { return skyNightMore(ray,pixel); }
+        case 18u: { return skyNightRich(ray,pixel); }
+        case 19u: { return skyStreamers(ray,pixel); }
         // study.cjs refuses unknown names; an index that slips past it is loud magenta.
         default: { return vec3f(40.,0.,40.); }
     }
@@ -840,6 +845,245 @@ fn skyChimneys(ray: vec3f,pixel: f32) -> vec3f {
     return reveal3Sky(ray,pixel,Dust(2.8,2.6,.5,.3,.013,0.,.8,.74,1.4,.25,.3));
 }
 // end chimneys
+
+// ---- Round 4: one star density, dust as a field (night, night-less, night-more, night-rich, streamers) ----
+// From scenes/serenity_studies/research/NIGHT_SKY_AND_ORBITAL_CLOUDS.md, sections 3.1 to 3.6, step 1:
+//   stars   fourteen magnitude layers, V = -1 to 20 in 1.5 mag steps, counted from the Gaia fit
+//           log10 N(<V) = .34 + .62 V - .0097 V^2 over the sky and the latitude law g(b, V). A layer is
+//           drawn as stars while its cells span 2.4 pixels or more and handed to the glow below 1.2 pixels,
+//           so the band's light IS its stars: total brightness is the same whether resolved or not, and
+//           zooming in resolves fainter layers.
+//   dust    a lognormal optical depth field with a k^-2.7 spectrum (12 octaves of rotated value noise,
+//           amplitude 2^-.35 per octave), drawn only to the footprint; the unresolved log-variance is
+//           folded into the pixel's mean transmittance by 3-point Gauss-Hermite, so the mean holds as
+//           octaves resolve. It lies in a layer .45 as thick as the stars (sandwich): a star at depth u
+//           sees only the dust in front of it, and the glow sees the slab average.
+//   light   stars are a camera PSF (Gaussian core, sigma .6 px, flux-normalised; a Moffat wing for
+//           V < 5), dust scatters some of the band's light back (diffuse galactic light).
+// Differences from the note: the stellar profile multiplies g(b,V) by a longitude/bulge/cloud factor
+// with mean 1 instead of a second latitude law (g already holds latitude); bulge stars are the faint
+// ones (they are 8 kpc away); the zoom-detail of a k^-2.7 field is not flat but falls as zoom^-.35.
+struct Night { dust: f32, clouds: f32, bulge: f32, streamers: f32 }
+
+// Radiance x sr of a V = 0 star: the film's exposure (the band's glow then matches reveal2's).
+const NIGHT_K = 1.3e-4;
+const SANDWICH = .45;
+const REDDEN = vec3f(.78,1.,1.30);
+// A fixed rotation per dust octave, so no octave shares the lattice's axes.
+const DUST_ROT = mat3x3f(.5244,.8074,-.2704,-.6185,.5795,.5307,.5851,-.1110,.8033);
+
+fn latitudeGain(b: f32,v: f32) -> f32 {
+    let A = .5+.08*(v-4.)*(v-4.);
+    let w = max(.05,.30-.01*v);
+    return (1.+A*exp(-abs(b)/w))/(1.+A*w*(1.-exp(-1./w)));
+}
+// Mean transmittance of the glow from a star slab with a centred dust slab of relative thickness SANDWICH.
+fn sandwichMix(t: vec3f) -> vec3f {
+    let e = exp(-t);
+    return .5*(1.-SANDWICH)*(1.+e)+SANDWICH*(1.-e)/max(t,vec3f(1e-4));
+}
+fn hotTint(h: f32) -> vec3f {
+    let c = mix(starTint(.22),starTint(.8),h);
+    return c/dot(c,vec3f(.2126,.7152,.0722));
+}
+// Resolved part of the unit-variance dust log-field: x the field, y its share of the variance, z the three
+// coarsest octaves alone (always resolved, used to steer the filaments without moving them under zoom).
+fn dustLog(ray: vec3f,dth: f32) -> vec3f {
+    var p = ray*4.;
+    var f = 4.;
+    var a = 1.;
+    var g = 0.;
+    var coarse = 0.;
+    var resolved = 0.;
+    for(var i=0u; i<12u; i++){
+        let w = 1.-smoothstep(.25,.5,f*dth);
+        if(w<=0.) { break; }
+        let n = a*(2.*lsNoise(p+vec3f(17.3*f32(i)))-1.);
+        g+=w*n;
+        if(i<3u) { coarse+=n; }
+        resolved+=w*w*a*a;
+        p=DUST_ROT*p*2.;
+        f*=2.;
+        a*=.7846;
+    }
+    // .1366 is the variance of 2n-1 for this noise, 2.596 the sum of a^2 over all twelve octaves.
+    let norm = 1./sqrt(.1366*2.596);
+    return vec3f(g*norm,resolved/2.596,coarse*norm);
+}
+// Filaments: ridged noise stretched 3:1 along the band, meandering with the coarse dust; each octave
+// is its exact mean (E[ridge^4] = .356) until resolved.
+fn filaments(ray: vec3f,coarse: f32,dth: f32) -> f32 {
+    let q = vec3f(dot(ray,ALONG),dot(ray,JET_POLE)+.012*coarse,dot(ray,VANISH));
+    var F = 0.;
+    var f = 70.;
+    for(var i=0u; i<2u; i++){
+        let w = 1.-smoothstep(.25,.5,f*dth);
+        var r = .356;
+        if(w>0.) {
+            let n = ridge(lsNoise(q*vec3f(f/3.,f,f/3.)+vec3f(5.1*f32(i))));
+            r=mix(.356,n*n*n*n,w);
+        }
+        F+=r*select(1.,.6,i==1u);
+        f*=2.6;
+    }
+    return F/(1.6*.356);
+}
+// One magnitude layer of stars, positioned in the same sphere frame as `stars`; `wide` searches the 2x2
+// nearest cells (cells under 10 px), otherwise one cell. Positions are padded to .2-.8 of the cell in
+// both modes, so a star never moves when its layer changes mode.
+fn nightLayer(P0: vec2f,lat: f32,cells: f32,occ: f32,v0: f32,slope: f32,hot: f32,wide: bool,dth: f32,
+              tauEff: f32,wing: f32,vlim: f32,salt: u32) -> vec3f {
+    let shift = lsHash(vec4u(salt*0x9e3779b9u+vec4u(0u,1u,2u,3u))).xy*vec2f(cells,1.);
+    let cell = TAU/cells;
+    let P = P0/cell+shift;
+    let base = select(floor(P),floor(P-.5),wide);
+    let n = select(1,2,wide);
+    let variance = .36*dth*dth;
+    let alpha2 = 6.25*dth*dth;
+    let span = pow(10.,1.5*slope)-1.;
+    var sum = vec3f(0.);
+    for(var j=0; j<n; j++){
+        for(var i=0; i<n; i++){
+            let id = base+vec2f(f32(i),f32(j));
+            let wrap = id.x-cells*floor(id.x/cells);
+            let seed = u32(wrap)+u32(id.y+cells)*u32(cells)+salt*0x632be5abu;
+            let rnd = lsHash(seed+vec4u(0u,0x74ba26a3u,0xe290db69u,0x50b7162du));
+            let chance = min(.9,occ)*cos((id.y+.5-shift.y)*cell);
+            if(rnd.z<chance){
+                let v = v0+log2(1.+rnd.z/chance*span)*.30103/slope;
+                let seen = smoothstep(vlim+.5,vlim-.5,v);
+                let o = P-id-(.2+.6*rnd.xy);
+                let d = o*vec2f(lat,1.)*cell;
+                let r2 = dot(d,d);
+                var disc = exp(-r2/(2.*variance))/(TAU*variance);
+                if(wing>0.) { disc=(1.-wing)*disc+wing*.477*pow(1.+r2/alpha2,-2.5)/alpha2; }
+                let t = select(.62*rnd.w*rnd.w,.55+.45*rnd.w,fract(rnd.w*251.)<hot);
+                let depth = clamp((fract(rnd.w*61.7)-.5*(1.-SANDWICH))/SANDWICH,0.,1.);
+                sum+=mix(vec3f(1.),starTint(t),.8)*exp(-tauEff*depth*REDDEN)*(NIGHT_K*exp2(-1.3288*v)*seen*disc);
+            }
+        }
+    }
+    return sum;
+}
+fn nightSky(ray: vec3f,pixel: f32,adapt: f32,nt: Night) -> vec3f {
+    let dth = 1.6*pixel;
+    let g = galactic(ray);
+    let dl = g.x-FOCUS_L;
+    let b = g.y-(FOCUS_B+.03*dl)-.04*(lsNoise(vec3f(g.x*1.7,4.1,2.9))-.5);
+    let side = .45+.55*exp(-abs(dl)/.9);
+    let bulge = exp(-dl*dl/(2.*.12*.12)-b*b/(2.*.06*.06));
+    let core = exp(-dl*dl/(2.*.05*.05)-b*b/(2.*.026*.026));
+    // Star clouds: a lognormal factor of mean 1 on the distant layers.
+    let gc = (2.*fbm3(ray*6.+3.)-1.)/.242;
+    let clouds = exp(nt.clouds*gc-.5*nt.clouds*nt.clouds);
+
+    // Dust: macro depth on a wandering midplane, lognormal at every resolved scale, filaments.
+    let mid = .014+.028*(2.*dn1(dl*4.+1.3,3u).x-1.);
+    let sh = 1./cosh((b-mid)/.045);
+    let plane = sh*sh;
+    let soft = exp(-dl*dl/(2.*.09*.09)-b*b/(2.*.045*.045));
+    let tau0 = nt.dust*2.2*plane*side*(1.-.5*soft);
+    let sigma = mix(.5,1.,plane);
+    let G = dustLog(ray,dth);
+    let tauR = tau0*exp(sigma*G.x-.5*sigma*sigma*G.y)*(1.+1.5*filaments(ray,G.z,dth))/2.5;
+    let su = sigma*sqrt(max(0.,1.-G.y));
+    let m0 = exp(-1.7321*su-.5*su*su);
+    let m1 = exp(-.5*su*su);
+    let m2 = exp(1.7321*su-.5*su*su);
+    let tDust = exp(-tauR*m0)/6.+exp(-tauR*m1)*2./3.+exp(-tauR*m2)/6.;
+    let tauEff = -log(max(tDust,1e-6));
+    let tGlow = sandwichMix(tauR*m0*REDDEN)/6.+sandwichMix(tauR*m1*REDDEN)*2./3.+sandwichMix(tauR*m2*REDDEN)/6.;
+
+    // The streamers variant: a foreground dark cloud crossing the band, in front of every star.
+    var tFront = vec3f(1.);
+    if(nt.streamers>0.){
+        let ca = cos(1.15);
+        let sa = sin(1.15);
+        let x = vec2f(g.x-.47,b+.01);
+        let along = x.x*ca+x.y*sa;
+        let across = -x.x*sa+x.y*ca+.018*sin(along*13.+1.)+.012*(G.z);
+        let width = .022*(1.+.8*smoothstep(-.02,.12,along));
+        let body = exp(-across*across/(width*width))*smoothstep(-.32,-.12,along)*(1.-smoothstep(.12,.3,along))
+                  +.8*exp(-dot(x,x)/(2.*.035*.035));
+        let ts = nt.streamers*3.*body*exp(.8*G.x-.32*G.y)*(1.+filaments(ray,G.z,dth))/2.;
+        let sv = .8*sqrt(max(0.,1.-G.y));
+        tFront=(exp(-ts*exp(-1.7321*sv-.5*sv*sv)*REDDEN)+4.*exp(-ts*exp(-.5*sv*sv)*REDDEN)+exp(-ts*exp(1.7321*sv-.5*sv*sv)*REDDEN))/6.;
+        if(probe) { return .05*vec3f(tDust)*tFront.g; }
+    }
+    if(probe) { return vec3f(.05*tDust); }
+
+    // Stars: magnitude layers. Sphere frame shared with `stars`.
+    let p = vec3f(dot(ray,vec3f(-.7682,0.,.6402)),dot(ray,vec3f(-.1809,.9593,-.2170)),dot(ray,vec3f(.6141,.2825,.7369)));
+    let lat = length(p.xz);
+    let P0 = vec2f(atan2(p.x,p.z),asin(clamp(p.y,-1.,1.)));
+    let vlim = mix(6.,40.,adapt);
+    var resolved = vec3f(0.);
+    var glow = vec3f(0.);
+    var source = vec3f(0.);
+    for(var j=0u; j<14u; j++){
+        let v0 = -1.+1.5*f32(j);
+        let vm = v0+.75;
+        let s = .62-.0194*vm;
+        let nbar = (exp2(3.3219*(.34+.62*(v0+1.5)-.0097*(v0+1.5)*(v0+1.5)))-exp2(3.3219*(.34+.62*v0-.0097*v0*v0)))/(2.*TAU);
+        let meanF = s/(s-.4)*(pow(10.,1.5*(s-.4))-1.)/(pow(10.,1.5*s)-1.)*exp2(-1.3288*v0);
+        let far = smoothstep(6.,13.,vm);
+        let local = nbar*latitudeGain(b,vm)*side*(1.+nt.bulge*far*(bulge+2.*core))*mix(1.,clouds,far);
+        let hot = clamp(.62-.025*vm,.2,.6)*(1.-.6*bulge);
+        let tint = hotTint(hot);
+        let light = NIGHT_K*local*meanF;
+        source+=light*tint;
+        // Cells sized for the band's mean density at this magnitude.
+        let cells = round(TAU/sqrt(.4/(3.*nbar*latitudeGain(0.,vm))));
+        let cell = TAU/cells;
+        let w = smoothstep(1.2,2.4,cell/dth);
+        let occ = local*cell*cell;
+        let kept = min(.9,occ)/max(occ,1e-9);
+        glow+=light*tint*(1.-w*kept);
+        if(w>0. && lat>.05){
+            resolved+=w*nightLayer(P0,lat,cells,occ,v0,s,hot,cell/dth<10.,dth,tauEff,select(0.,.1,v0<4.),vlim,100u+j);
+        }
+    }
+    let lit = mix(.3,1.,adapt);
+    var sky = vec3f(.0030,.0059,.0070)+lit*(glow*tGlow+.35*(1.-tDust)*source*vec3f(.9,1.,1.12))+resolved;
+    return sky*tFront;
+}
+fn reveal4Sky(ray: vec3f,pixel: f32,nt: Night) -> vec3f {
+    if(instant<13.2) { return skyOriginal(ray,pixel); }
+    let next = nightSky(ray,pixel,smoothstep(14.2,15.8,instant),nt);
+    if(instant>=14.6) { return next; }
+    return mix(skyOriginal(ray,pixel),next,smoothstep(13.2,14.6,instant));
+}
+// Night(dust, clouds, bulge, streamers)
+// variant night
+fn skyNight(ray: vec3f,pixel: f32) -> vec3f {
+    // The foundation at about lanes-bold's amount of dust.
+    return reveal4Sky(ray,pixel,Night(1.,.3,5.,0.));
+}
+// end night
+// variant night-less
+fn skyNightLess(ray: vec3f,pixel: f32) -> vec3f {
+    // Half the dust.
+    return reveal4Sky(ray,pixel,Night(.5,.3,5.,0.));
+}
+// end night-less
+// variant night-more
+fn skyNightMore(ray: vec3f,pixel: f32) -> vec3f {
+    // 1.8 times the dust.
+    return reveal4Sky(ray,pixel,Night(1.8,.3,5.,0.));
+}
+// end night-more
+// variant night-rich
+fn skyNightRich(ray: vec3f,pixel: f32) -> vec3f {
+    // A brighter bulge of faint stars and strong star clouds.
+    return reveal4Sky(ray,pixel,Night(1.,.75,11.,0.));
+}
+// end night-rich
+// variant streamers
+fn skyStreamers(ray: vec3f,pixel: f32) -> vec3f {
+    // A near dark cloud with filament streamers crossing the band, in front of every star.
+    return reveal4Sky(ray,pixel,Night(.8,.4,6.,1.));
+}
+// end streamers
 
 // Group lit buildings around shared streets, with dark lots between them.
 // Keep the grid in the planet frame. Broaden unresolved windows toward
