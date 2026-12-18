@@ -1,0 +1,66 @@
+# Serenity opening: firefly sound engines
+
+Five physical models of the fireflies' sound in the opening shot, each tried against the shipped chamber
+voice. Each engine reads only the recorded swarm replay: flashes, ignition waves, glass strikes, positions
+and heat. Each returns the chamber stem. The throat, iris, jump and shared return are the film's own,
+forked unchanged in `film.js`.
+
+```sh
+node scenes/serenity_studies/sound/render.js            # every variant, metrics, clips, page
+node scenes/serenity_studies/sound/render.js --pick thermoacoustic   # full film with another engine
+```
+
+The command needs Node, `uv` and FFmpeg. Defaults read `out/fitted-loft/replay.json` and
+`out/serenity-cinema/Serenity-Cinema-48.mp4` from the primary checkout, and write to
+`out/serenity-studies/sound/`. Override them with `--replay`, `--film` and `--out`. Stems are cached by
+the SHA-256 of their sources and the replay, so after an edit only the changed engine renders again.
+Metrics and clips are cached by WAV hash.
+
+The output folder holds:
+
+- `index.html`
+- `NN-name.wav`, the full 18 s mix
+- `NN-name-chamber.wav`, the chamber stem
+- `rest.wav`
+- `00-original-{flashes,strikes}.wav`, the two shipped voices kept apart for the diagnosis
+- `metrics.json` and `manifest.json`
+- under `media/`: the six 6 s clips, spectrograms, `doot.webp`, and the full film with the pick
+
+## Variants
+
+| # | Engine | Physics |
+|---|---|---|
+| 0 | original | As shipped: a 30 ms gas-cavity chirp per flash and two ringing quartz modes per strike |
+| 1 | quartz | The vessel as a cylindrical quartz shell. Strikes ring 22 split mode pairs into a beating shimmer. |
+| 2 | crackle | Thermal fracture. Crack energies follow a power law, with Omori aftershocks after each flash. |
+| 3 | thermoacoustic | The hot gas cavity. Synchronized heat release pumps its modes (Rayleigh), and pitch follows temperature. |
+| 4 | spark | One N-wave per flash, with image-source echoes in the glass and a short bottle tail |
+| 5 | flamelet | Burning pockets. A coherent dq/dt whump when the swarm fires together, and incoherent roar from each. |
+
+The physics, the numbers predicted before the first render, and how the render scored against them are in
+[PREDICTIONS.md](PREDICTIONS.md).
+
+## How a variant is mixed
+
+`film.bakeOriginal` is the shipped `bakeScore`, with the same floating-point order. Variant 0 is
+bit-identical to the film's `score.wav`, and `render.js` checks this on every run. For the other variants,
+`render.js` renders the rest of the film and each chamber stem separately, and passes both through the
+shipped master: the four-line return, DC trap and envelope. The master is linear, so
+`mix = scale × (rest + g × chamber)`. Here `scale` is the original's peak normalization, so the rest of the
+film is unchanged. `g` is solved so that 0–5 s has the original's integrated loudness (BS.1770, gated).
+
+## Add an engine
+
+1. Write `engines/NAME.js`, exporting `function (scene, L, R)`. It adds the chamber's sound into the two
+   18 s Float32 arrays. `scene` holds:
+   - `flashes`: `{frame, id, x, y, z, hot, position, reference}`
+   - `strikes`: the same, plus `pressure`
+   - `frames[tick]`: `{heat, pressure, opening, thrust, head}`
+   - `flashCount` and `contactCount`
+   - `listener(t)`
+   - the shipped `spatialVoice`, `band`, `panel` and `rise`
+
+   `engines/common.js` has the vessel geometry, seeded noise, the ember light pulse `glow`, and
+   `radiate`, which gives a fixed point in the bulb its moving path to the camera.
+2. Add one line to `TABLE` in `engines.js`: name, file and one sentence.
+3. Run the command. An unknown name throws, and no engine falls back to another.
