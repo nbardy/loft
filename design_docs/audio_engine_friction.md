@@ -115,3 +115,102 @@ wait for the GPU. There is no way to hear a change without the GPU.
 
 **F14. The reference's 6.91.** `ring` decays by ln 1000 = 6.9078 per T60; the study used 6.91. Matching it needs
 `* 6.9077553 / 6.91` in the scene. A parity artefact, not an engine fault, but it is in the file.
+
+## 18 Dec 2026: Use 1, the opening (author who did not write the engine)
+
+Scenes: `scenes/serenity_studies/sound/engine/opening.loft`, `opening.wgsl`, `swarm_sound.wgsl`, driven by `bake.js` in the
+same folder. Written by an author who had not seen the engine before this task. Numbering continues from F14.
+Bakes are counted at the end of the section.
+
+### Step A: the shell chosen by one value
+
+**F15. The mode count is a compile-time number, so a variant with fewer modes pays for all of them.** Crystal has
+12 live shell modes (n = 2..7, m = 1) and the bank steps 135. The unused ones have to be made inert in all three
+functions, so one predicate is repeated in `mode`, `shape` and `hear`:
+
+```loft
+fn shell_alive(k: u) -> bool {
+  shell_n(k) >= shell_range().x && shell_n(k) <= shell_range().y && shell_m(k) <= shell_range().z
+}
+...
+  if !shell_alive(i - 12) { return [1000.0, 1.0, 0.0, 0.0] }     # in mode
+  if !shell_alive(k) { return 0.0 }                               # in shape
+  if !shell_alive(i - 12) { return 0.0 }                          # in hear
+```
+Wanted: `ring(modes: ...)` taking the count from a param, or a `mode` row that says "absent" and costs nothing.
+
+**F16. A variant's numbers reach the shaders only as a hole function returning a v4 read by position.** There are no
+records and no tables in `.loft`, so a variant is a handful of helper functions that each return a packed v4, and the
+WGSL reads `law.x`, `law.y`, `law.z`:
+
+```loft
+fn shell_law_misc() -> v4 {
+  if kind(shell) == 1 { return [0.004, 0.012, 0.0005, 0.0] }     # split lo, split hi, contact s, vent
+  if kind(shell) == 2 { return [0.0015, 0.004, 0.00008, 0.6] }
+  [0.0015, 0.004, 0.0003, 0.0]
+}
+fn shell_law() -> v4 { [shell_law_misc().z, shell_range().w, shell_law_misc().w, bow_of_shell()] }
+```
+Nothing says what `.z` is except my comment. F6 and F3 again, now with three variants.
+
+**F17. A variant has no enum.** `--set shell=1` sets an `f`, so the one value the author picks is a float that
+`fn kind(v: f) -> u { if v < 0.5 { 0 } else { if v < 1.5 { 1 } else { 2 } } }` turns back into a choice. The docs
+do not say whether `param shell: u = 0 in 0..2` works with `--set`; I did not try, because nothing said it would.
+
+**F18. F10 again, and worse: the level of the low layer against the shell depends on which shell.** The study sets
+`lowMix` as a ratio to the rest of the vessel's rms, so the number the scene needs (`low_gain`) is different for each
+variant and comes from running the JavaScript reference on each one. I wrote `bake.js gains` (a copy of `check.js`'s
+regression of the throat radiation on the core) to get them:
+
+```
+bowed 29.93   crystal 4.64   bright 18.81      # a 6.4 x spread
+```
+This is the owner's "dial in the roaring rumbler" and in the engine it is a constant whose value only the old engine
+can supply. `roar_trim` and `hit_trim` let an author turn the roar and the hit up or down from there, but the
+starting level is borrowed.
+
+**F19. A dry noise burst at a strike has no home.** Bright's vent hiss is "a noise burst of 90 ms starting 3 ms after
+each strike, at the strike's position, not resonated". The engine has places, not positions: `listen` carries fixed
+places only. So I pick the nearest of the six glass places by hand, keep 64 voices in a ring of words in my own
+table, and sum their squared envelopes per sample under one carrier per place:
+
+```wgsl
+let slot = VENT + 4u * (VesselSound[9] & 63u);
+VesselSound[9]++;
+VesselSound[slot] = bitcast<u32>(state * i32(N) + i32((seed & 511u) * 500u / 512u));
+VesselSound[slot + 1u] = nearest;
+keep(slot + 2u, law.z * law.y);
+...
+for (var v = 0u; v < 64u; v++) {        // per sample
+    let age = f32(first + i32(s) - bitcast<i32>(VesselSound[slot])) / RATE;
+    if age < 0.0 || age >= 0.09 { continue; }
+    power[VesselSound[slot + 1u]] += e * e;
+}
+```
+It differs from the study in two ways I chose, not the engine: one carrier per place instead of one per strike
+(sqrt of summed power has the same level but not the same waveform), and the burst is heard from one of six glass
+points, not from where the ember hit. Wanted: `burst(at: position, start, envelope, band)` as a source kind that
+`listen` can place anywhere, or `listen` for a free position.
+
+**F20. `loft check` does not look inside a dispatched WGSL file.** A typo in `opening.wgsl` passes `loft check` and is
+found by the GPU run. I built a validator from `loft show` (which prints each pass's expanded module) with awk and
+`naga` (`/Users/nicholasbardy/.cargo/bin/naga`) so the 10-minute GPU queue never carries a syntax error:
+
+```sh
+target/lab/loft show $1 > show.txt
+awk -v d=n '/^\/\/ ===== module /{name=$4; f=d"/"name".wgsl"} f{print > f}' show.txt
+for f in n/*.wgsl; do naga $f; done
+```
+Wanted: `loft check` runs naga on the expanded modules.
+
+**Docs did not answer (A).**
+- "Is `--trim-leading-samples` 70000 or 70500?" Section 4 of the rework says 70500; `check.js` and the task say
+  70000. I used 70000 (140 ticks x 500).
+- "Does the `w` of a place also gain what a source writes straight into `Heard` (the jets, the vent)?" The vessel
+  does it for the jets and `listen.loft` says w is per place, so I assumed yes. Not checked by ear or number.
+- "May a `param` feed `ring(modes: ...)` or `places:`?" Not stated. I did not try.
+- "What happens to an `AudioEvent` row whose time is past the end of the block?" `ring.wgsl` breaks at the first
+  such row, so rows have to be in time order within a tick. Only found by reading `modal.wgsl`; nothing in the
+  contract table says rows must be sorted.
+
+**Bakes (A).** `crystal`, `bright`: both ran on the first try. 0 wasted.
