@@ -194,7 +194,7 @@ def page(path):
         save_webp(sheet, f'{out}/sheets/timing.webp')
 
     # Looks: full still, magnified crop, handoff and both exterior views.
-    look_rows = [v for v in vs if v['kind'] == 'look' and v.get('stills')]
+    look_rows = [v for v in vs if v['kind'] in ('ref', 'look') and v.get('stills')]
     if look_rows:
         base = next((v for v in look_rows if v['look'] == 0), look_rows[0])
         first = base['stills'].get(str(m['stills'][0]))
@@ -264,31 +264,43 @@ def write_html(m, vs, out, rel):
         return (f'<figure><video src="{rel(v["clip"])}" autoplay loop muted playsinline controls></video>{strip}'
                 f'<figcaption><b>{e(v["name"])}</b> {e(v["line"])}</figcaption></figure>')
     # A variant with no frames at all belongs to another output folder.
-    timing = [v for v in vs if v['kind'] == 'timing' and v.get('frames')]
-    looks = [v for v in vs if v['kind'] == 'look' and v.get('frames')]
-    pick = [v for v in vs if v['kind'] == 'pick' and v.get('frames')]
+    timing = [v for v in vs if v['kind'] == 'timing' and v.get('clip')]
+    looks = [v for v in vs if v['kind'] in ('ref', 'look') and v.get('frames')]
+    pick = [v for v in vs if v['kind'] == 'pick' and v.get('clip')]
     rows = ''.join(f'<tr><td>{e(v["name"])}</td><td>{fmt_fronts(v)}</td><td>{" / ".join(map(str, v.get("live", [])))}</td>{fmt_drive(v)}</tr>' for v in timing + pick)
     stills = ''
     for v in looks:
         imgs = ''.join(f'<a href="{p}"><img src="{p}" alt="{e(v["name"])} {k}"></a>' for k, p in v.get('images', {}).items())
         stills += f'<h3>{e(v["name"])}</h3><p>{e(v["line"])}</p><div class=row>{imgs}</div>'
+    def section(title, items):
+        return f'<h2>{title}</h2>' + ''.join(clip(v) for v in items) if items else ''
+    refs = [v for v in looks if v['kind'] == 'ref']
+    if refs:
+        intro = ('<h1>Embers, round 2: the spitter, the droplet and the smoky coal merged</h1><p>The opening, 0 to 5 s, on the '
+                 f'{e(m.get("lookTiming",""))} timing. First the round 1 looks they come from, copied; then the merges. '
+                 'Below: stills at 3.9 s (with a 3x crop of the chamber), the hand-off at 5.6 s and the exterior trail at 10.25 and 13.1 s.</p>')
+    else:
+        intro = ('<h1>Embers: firefly timing and five ember looks</h1><p>The opening of the Serenity film, 0 to 5 s. Under each '
+                 'timing clip: ring brightness against time, axis at the top, glass at the bottom, each ring normalised to itself; '
+                 'blue marks are pilot fires, the orange line is total chamber glow. A front that travels is a diagonal; the '
+                 'shallower, the slower.</p>')
+    sheets = ''.join(f'<p><a href="sheets/{k}.webp"><img src="sheets/{k}.webp" alt="{k} sheet"></a></p>'
+                     for k, items in (('timing', timing), ('looks', looks)) if items)
+    numbers = (f'<h2>Numbers</h2><table><tr><th>variant</th><th>pilot fires: fitted front speed, outermost lit ring</th>'
+               f'<th>live flies at 0/1/2/4 s</th><th>Δheat at 7/10/13 s</th><th>Δopening</th><th>Δpressure</th></tr>{rows}</table>'
+               if rows else '')
     doc = f'''<!doctype html><meta charset=utf-8><title>Serenity study: embers</title>
 <style>body{{background:#0b0b0b;color:#ddd;font:14px/1.45 -apple-system,Helvetica,sans-serif;margin:24px;max-width:1500px}}
 figure{{display:inline-block;margin:0 14px 22px 0;width:600px;vertical-align:top}}video{{width:600px;background:#000}}
 .strip{{width:600px;display:block}}figcaption{{color:#bbb}}img{{max-width:100%}}.row img{{width:290px;margin:2px}}
 table{{border-collapse:collapse}}td,th{{border-bottom:1px solid #333;padding:4px 10px;vertical-align:top;text-align:left}}
 .miss{{color:#a66}}a{{color:#9cf}}</style>
-<h1>Embers: firefly timing and five ember looks</h1>
-<p>The opening of the Serenity film, 0 to 5 s. Under each timing clip: ring brightness against time, axis at the top,
-glass at the bottom, each ring normalised to itself; blue marks are pilot fires, the orange line is total chamber glow.
-A front that travels is a diagonal; the shallower, the slower.</p>
-<h2>Pick</h2>{''.join(clip(v) for v in pick)}
-<h2>A. Timing</h2>{''.join(clip(v) for v in timing)}
-<h2>B. Ember looks (on the {e(m.get("lookTiming",""))} timing)</h2>{''.join(clip(v) for v in looks)}
-<h2>Sheets</h2><p><a href="sheets/timing.webp"><img src="sheets/timing.webp" alt="timing sheet"></a></p>
-<p><a href="sheets/looks.webp"><img src="sheets/looks.webp" alt="looks sheet"></a></p>
-<h2>Numbers</h2><table><tr><th>variant</th><th>pilot fires: fitted front speed, outermost lit ring</th><th>live flies at 0/1/2/4 s</th>
-<th>Δheat at 7/10/13 s</th><th>Δopening</th><th>Δpressure</th></tr>{rows}</table>
+{intro}
+{section('Pick', pick)}
+{section('A. Timing', timing)}
+{section(f'B. Ember looks (on the {e(m.get("lookTiming",""))} timing)', looks)}
+<h2>Sheets</h2>{sheets}
+{numbers}
 <h2>Look stills</h2>{stills}
 '''
     open(f'{out}/index.html', 'w').write(doc)

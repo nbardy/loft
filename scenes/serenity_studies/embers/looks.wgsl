@@ -28,6 +28,9 @@ fn lookShape(look:u32)->vec4f {
         case 3u: {return vec4f(2.1,10.,6.5,0.);}      // burning filament
         case 4u: {return vec4f(1.7,9.,3.,.012);}     // cracked droplet
         case 5u: {return vec4f(1.4,7.,6.,0.);}       // smoky coal
+        case 6u: {return vec4f(1.7,9.,12.,.045);}    // comet: the wake reaches 3 sigma past the tail
+        case 7u: {return vec4f(1.7,9.,9.,.045);}     // life cycle: bead, spit, smoke in turn
+        case 8u: {return vec4f(1.6,8.5,9.,.045);}    // mixed swarm: one of the three by id
         default: {return vec4f(1.,4.8,5.,0.);}
     }
 }
@@ -40,6 +43,9 @@ fn lookColor(look:u32,e:Ember)->vec3f {
         case 3u: {return filament(e);}
         case 4u: {return droplet(e);}
         case 5u: {return smoky(e);}
+        case 6u: {return comet(e);}
+        case 7u: {return lifecycle(e);}
+        case 8u: {return mixed(e);}
         default: {return vec3f(4.,0.,4.)*step(length(e.d),e.r);}
     }
 }
@@ -253,4 +259,178 @@ fn smoky(e:Ember)->vec3f {
     let lit=(h+1.6*fk*h)/(1.+1.1*dot(q,q));
     let haze=thick*lit;
     return fire(h*1.35*core)+vec3f(1.,.33,.07)*haze*1.1;
+}
+
+// ---- Merges of the spitter, the droplet and the smoky coal (looks 6-8) ----
+// The parts below are the three round 1 looks taken apart, so a merge can
+// place, scale and time each one. Looks 2, 4 and 5 above are left as they
+// were, so the round 1 clips stay valid references.
+//
+// One rule all merges share: below about four pixels the crust and the smoke
+// have no pixels to show, but a streak does, because its length is set by
+// motion in pixels, not by the coal's radius. So where detail fades, each
+// merge keeps the spitter's smear instead of falling back to a round dot.
+
+fn moveDir(e:Ember)->vec2f {
+    let s=length(e.vel);
+    return select(e.axis,e.vel/max(s,1.e-4),s>1.);
+}
+// The newer of the last flash and the last strike: its age, a key that is
+// fixed for the whole event (so daughters keep their angles) and 1 for a
+// strike.
+fn spitEvent(e:Ember)->vec3f {
+    let fromStrike=e.strike<e.flash;
+    let a=min(e.flash,e.strike);
+    let key=select(floor((e.life-e.flash)*24.),floor((e.life-e.strike)*24.)+500.,fromStrike)+97.*e.seed;
+    return vec3f(a,key,select(0.,1.,fromStrike));
+}
+// The spitter's smeared head: a tapered line from tail to the coal, hottest
+// and widest at the coal. Returns its light.
+fn smear(e:Ember,tail:vec2f)->vec3f {
+    let w=max(.6,.45*e.r);
+    let body=segment(e.d,tail,vec2f(0.));
+    let taper=.35+.65*body.y;
+    let core=exp(-body.x*body.x/(w*w*taper*taper));
+    return fire(e.heat*(.55+.75*body.y)*1.25)*core*(.45+.55*body.y);
+}
+// The spitter's three daughters from the newest flash or strike.
+fn daughters(e:Ember,tail:vec2f)->vec3f {
+    let ev=spitEvent(e);
+    let a=ev.x;
+    if a>=.36 {return vec3f(0.);}
+    let fade=(1.-a/.36)*(1.-a/.36);
+    var light=vec3f(0.);
+    for(var k=0;k<3;k++) {
+        let g=hash1(ev.y+13.7*f32(k));
+        let ang=6.2832*g;
+        let kd=vec2f(cos(ang),sin(ang));
+        let reach=e.r*(3.+4.*hash1(ev.y+5.1*f32(k)+.3))*(1.-exp(-7.*a));
+        let head=kd*reach+tail*a*.8;
+        let trail=head-kd*e.r*(.6+2.2*exp(-7.*a));
+        let b=segment(e.d,trail,head);
+        let wd=max(.55,.22*e.r);
+        light+=exp(-b.x*b.x/(wd*wd))*(.3+.7*b.y);
+    }
+    return fire(.95+.25*e.heat)*light*fade*select(.6,1.,ev.z>.5)*(.35+.65*e.heat);
+}
+// The droplet's crusted bead at the coal, `size` coal radii across, sagging
+// `sag` along dir; `burst` opens the cracks further. Returns (temperature,
+// cover). Cracks need about four pixels of bead; below that they average.
+fn bead(e:Ember,size:f32,dir:vec2f,sag:f32,burst:f32)->vec2f {
+    let rp=e.r*size;
+    let sk=strikeKick(e);
+    var q=rotate2(e.d/rp,dir);
+    q=vec2f(q.x/sag,q.y*(1.+.25*sk));
+    let len2=dot(q,q);
+    let cover=saturate(.5+rp*(1.-sqrt(len2)));
+    if cover<=0. {return vec2f(0.);}
+    let n=vec3f(q,sqrt(max(0.,1.-len2)));
+    let a=.7*e.t+6.28*e.seed;
+    let c=cos(a);
+    let sn=sin(a);
+    let m=vec3f(n.x*c+n.z*sn,n.y,-n.x*sn+n.z*c);
+    var d1=9.;
+    var d2=9.;
+    for(var k=0;k<7;k++) {
+        let g=e.seed*31.+f32(k)*7.31;
+        let z=2.*hash1(g)-1.;
+        let t=6.2832*hash1(g+.5);
+        let o=vec3f(sqrt(1.-z*z)*vec2f(cos(t),sin(t)),z);
+        let dd=1.-dot(m,o);
+        if dd<d1 {d2=d1; d1=dd;} else if dd<d2 {d2=dd;}
+    }
+    let h=e.heat;
+    let fk=flashKick(e);
+    let open=.03+.1*h*h+.2*fk*h+.25*sk+burst;
+    let aa=1.6/max(rp,1.);
+    let lod=smoothstep(2.2,5.,rp);
+    let seam=mix(open*6.,1.-smoothstep(open-aa*.5,open+aa,d2-d1),lod);
+    let crust=.16+.22*n.z;
+    let molten=saturate(seam+.6*fk*h);
+    return vec2f(h*mix(crust,1.45,molten)*cover,cover);
+}
+// The smoky coal's wisps at qc (coal radii from the smoke's centre), inside
+// an envelope `shape`, `thick` thick, lit by the core at the coal like a
+// lantern (inverse square, brighter on a flash). Below four pixels the
+// wisps average to a thin haze.
+fn smokeLight(e:Ember,qc:vec2f,shape:f32,thick:f32)->vec3f {
+    // Most of the quad is outside the envelope: skip the three noise taps.
+    if shape*thick<.003 {return vec3f(0.);}
+    let swirl=rotate2(qc,vec2f(cos(.4*e.t+6.*e.seed),sin(.4*e.t+6.*e.seed)));
+    let warp=vec2f(noise2(swirl*.8+vec2f(.2*e.t,e.seed*23.)),noise2(swirl*.8+vec2f(e.seed*29.,.2*e.t+3.)));
+    let f=noise2(swirl*1.3+2.2*warp+vec2f(e.seed*41.,.15*e.t));
+    let ridge=1.-abs(2.*f-1.);
+    let body=thick*shape*mix(.45,ridge*ridge*ridge*1.8,detail(e));
+    let q=e.d/e.r;
+    let lit=e.heat*(1.+1.6*flashKick(e))/(1.+1.1*dot(q,q));
+    return vec3f(1.,.33,.07)*body*lit*1.1;
+}
+
+// 6. Comet (layered): every coal is all three at once. A crusted bead is
+// the head; molten metal smears off behind it along its motion like the
+// spitter's tail; the smear ends in a ribbon of its own smoke, lit from the
+// head; a flash or strike bursts the cracks and throws three daughters.
+fn comet(e:Ember)->vec3f {
+    let speed=length(e.vel);
+    let dir=moveDir(e);
+    let lod=detail(e);
+    let fk=flashKick(e);
+    // Slow chamber coals would get the spitter's 1.8 r minimum, which the
+    // bead hides; a comet needs a tail longer than its head at any speed.
+    let tail=-dir*clamp(speed*lookShape(6u).w,3.5*e.r,8.*e.r);
+    let b=bead(e,.6,dir,1.,.3*fk);
+    // The bead's dark crust sits over the smear's hot end; the smear shows
+    // only where the bead does not, unless the bead is too small for crust.
+    let tailLight=smear(e,tail)*(1.-b.y*lod);
+    // Smoke: an ellipse along the motion that starts at the tail's end.
+    let L=length(tail)/e.r;
+    let qm=rotate2(e.d/e.r,dir);
+    let along=qm.x+L+1.;
+    let sa=.6*L+1.;
+    // The wake widens as it trails off, like a plume.
+    let wide=1.+.25*max(0.,-qm.x);
+    let shape=exp(-along*along/(2.*sa*sa)-qm.y*qm.y/(2.*wide*wide));
+    // Thinner than smoky's: every coal has a wake, and they pile up on the axis.
+    let haze=smokeLight(e,qm+vec2f(L,0.),shape,.35+.35*(1.-e.heat));
+    return fire(b.x*1.2)+tailLight+haze+daughters(e,tail);
+}
+
+// 7. Life cycle: one coal that is each of the three in turn. Between
+// flashes it is a sealed crusted bead in thickening smoke. Its flash (or a
+// glass strike) ruptures it: the bead shrinks into a white smeared head and
+// spits daughters, and the blast thins the smoke. As it cools the cracks
+// close and the smoke comes back. So a passing wave reads as a band of
+// spitting sparks with smoking beads ahead of it and behind.
+fn lifecycle(e:Ember)->vec3f {
+    let speed=length(e.vel);
+    let dir=moveDir(e);
+    let lod=detail(e);
+    let ev=spitEvent(e);
+    let spit=exp(-ev.x/.35);
+    // Small coals always streak (the shared rule); large ones only spit.
+    let streak=max(spit,1.-lod);
+    // Round 3, first pass: a .5 r bead over a 3.5 r tail read as a hot
+    // blob, not a spark. The ruptured bead must be smaller than the smear
+    // is wide, and the smear longer than the sealed bead.
+    let tail=-dir*clamp(speed*lookShape(7u).w,mix(1.8,5.,spit)*e.r,7.*e.r)*(.3+.7*streak);
+    let b=bead(e,mix(1.,.35,spit),dir,1.+.6*spit,.35*spit);
+    let tailLight=smear(e,tail)*streak*(1.+.6*spit)*(1.-b.y*lod*(1.-spit));
+    let q=e.d/e.r;
+    let lag=dir*min(1.6,speed/(e.r*12.+1.));
+    let qc=q+lag;
+    let shape=exp(-dot(qc,qc)/(2.*1.7*1.7));
+    let haze=smokeLight(e,qc,shape,(.2+.65*(1.-e.heat))*(1.-.7*spit));
+    return fire(b.x*1.2)+tailLight+haze+daughters(e,tail);
+}
+
+// 8. Mixed swarm: each coal is one of the three round 1 looks, chosen by
+// its identity (a third each, independent of its size). Where a coal is too
+// small for crust or smoke it becomes a spitter, by the shared rule.
+fn mixed(e:Ember)->vec3f {
+    let kind=min(2u,u32(3.*hash1(91.*e.seed+.37)));
+    switch kind {
+        case 0u: {return spitter(e);}
+        case 1u: {return mix(spitter(e),droplet(e),detail(e));}
+        default: {return mix(spitter(e),smoky(e),detail(e));}
+    }
 }

@@ -49,7 +49,13 @@ const PICK_TIMING={...T.beat,pin:4.5,pinRamp:1}
 const SPREAD={soft:{edge:1.3},even:{edge:2,pilot:.09},rim:{edge:3,pilot:.12}}
 const spread=(base,name)=>timing({...base,...SPREAD[name]})
 
+// Round 2 merges the three looks the owner liked. Its page starts with the
+// round 1 clips of those looks, copied from round 1's folder (kind ref).
 const variants=[
+  {kind:'ref',name:'r1-dot',from:'dot',look:0,line:'Round 1 reference: the original glowing dot.',timing:LOOK_TIMING},
+  {kind:'ref',name:'r1-spitter',from:'spitter',look:2,line:'Round 1 reference: the spitter.',timing:LOOK_TIMING},
+  {kind:'ref',name:'r1-droplet',from:'droplet',look:4,line:'Round 1 reference: the droplet.',timing:LOOK_TIMING},
+  {kind:'ref',name:'r1-smoky',from:'smoky',look:5,line:'Round 1 reference: the smoky coal.',timing:LOOK_TIMING},
   {kind:'timing',name:'original',line:'The film: 0.32 Hz clocks, radius 0.110, relay front about 0.55 units/s, crossing in 0.5 s.',timing:T.original},
   {kind:'timing',name:'slow-small',line:'The owner\'s ask: 0.16 Hz clocks, radius 0.075, front 0.15 units/s, glow lingers 2.5x.',timing:T.slowSmall},
   {kind:'timing',name:'crackle',line:'Radius 0.05, at the relay\'s percolation edge: slow fronts that break into fingers and die.',timing:T.crackle},
@@ -71,16 +77,20 @@ const variants=[
   {kind:'look',name:'filament',look:3,line:'A curling thread that burns along its length over its life; a flash runs flame up the fresh fibre.',timing:LOOK_TIMING},
   {kind:'look',name:'droplet',look:4,line:'A molten bead with a dark crust whose cracks open with heat and burst on a strike.',timing:LOOK_TIMING},
   {kind:'look',name:'smoky',look:5,line:'A small white core wrapped in its own smoke, lit like a lantern by each flash.',timing:LOOK_TIMING},
+  {kind:'look',name:'comet',look:6,line:'All three on every coal: a crusted bead head, a molten smear behind it ending in its own lit smoke, daughters on a flash.',timing:LOOK_TIMING},
+  {kind:'look',name:'lifecycle',look:7,line:'Each in turn: a sealed bead in smoke; its flash ruptures it into a spitting streak; it re-crusts and smokes as it cools.',timing:LOOK_TIMING},
+  {kind:'look',name:'mixed',look:8,line:'A mixed swarm: each coal is a spitter, a droplet or a smoky coal by its identity, a third each.',timing:LOOK_TIMING},
   {kind:'pick',name:'pick',look:2,line:'The beat timing with the spitter ember, 0-8 s; the drive is pinned to the original from 4.5 s.',timing:PICK_TIMING},
 ]
 
 function validate(v) {
-  if(!['timing','look','pick'].includes(v.kind))throw Error(`Unknown kind ${v.kind} in ${v.name}`)
+  if(!['timing','look','pick','ref'].includes(v.kind))throw Error(`Unknown kind ${v.kind} in ${v.name}`)
   if(!/^[a-z0-9-]+$/.test(v.name)||!v.line)throw Error('Each variant needs a slug name and one line')
   const t=v.timing
   for(const k of Object.keys(ORIGINAL))if(!(k in t))throw Error(`${v.name}: missing ${k}`)
   for(const k of Object.keys(t))if(!(k in ORIGINAL))throw Error(`${v.name}: unknown timing knob ${k}`)
-  if(!Number.isInteger(v.look??0)||(v.look??0)<0||(v.look??0)>5)throw Error(`${v.name}: look must be 0-5`)
+  if(!Number.isInteger(v.look??0)||(v.look??0)<0||(v.look??0)>8)throw Error(`${v.name}: look must be 0-8`)
+  if(v.kind==='ref'&&!v.from)throw Error(`${v.name}: a reference names the round 1 variant it copies`)
   if(!Number.isInteger(t.cap)||t.cap<1||t.cap>127)throw Error(`${v.name}: cap must be 1-127 ticks`)
   if(!Number.isInteger(t.quantum)||t.quantum<1)throw Error(`${v.name}: quantum must be a positive tick count`)
   if(t.cues.length>4||t.cues.some(c=>!(c>=0)))throw Error(`${v.name}: up to four non-negative cues`)

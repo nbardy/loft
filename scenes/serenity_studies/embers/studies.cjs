@@ -18,6 +18,8 @@ const {variants,ORIGINAL,FILM,validate,LOOK_TIMING_NAME}=require('./variants.js'
 const OUT=process.env.STUDY_OUT||path.join(os.homedir(),'git/loft/out/serenity-studies/embers')
 const CACHE=path.join(OUT,'.cache')
 const LOFT=path.resolve(process.env.LOFT||'target/lab/loft')
+// Round 1's folder: the source of the copied reference clips (read only).
+const ROUND1=path.join(os.homedir(),'git/loft/out/serenity-studies/embers')
 const AGENT_BUILD=path.join(os.homedir(),'.local/bin/agent-build')
 const rel=f=>'scenes/serenity_studies/embers/'+f
 const read=f=>fs.readFileSync(path.join(here,f))
@@ -62,8 +64,11 @@ function runBatch(file) {
       args.push('--table','Lens='+tmp+'/Lens.bin','--table','Gear='+tmp+'/Gear.bin')
       for(const key of Object.keys(hashes))args.push('--table',key+'='+dir+'/'+key+'.bin')
     }
+    const t0=Date.now()
     execFileSync(LOFT,args,{stdio:['ignore','ignore','inherit']})
     fs.renameSync(job.out+'.tmp.png',job.out)
+    // Wall time per frame, contended: a rough cost of a look, not a benchmark.
+    fs.appendFileSync(path.join(CACHE,'timings.jsonl'),JSON.stringify({look:job.look,t:job.t,size:job.size,ms:Date.now()-t0})+'\n')
     process.stdout.write(`\r${path.basename(file)} ${i+1}/${jobs.length}`)
   }
   process.stdout.write('\n')
@@ -77,7 +82,7 @@ function frame(timing,look,t,size='1200x520') {
   const files=look===0?FILM_SOURCES:[...FILM_SOURCES,'looks.wgsl']
   const key=sha(sourceHash(files),d,fs.readFileSync(trace),String(t),size)
   const out=path.join(mkdir(path.join(CACHE,'frames')),key+'.png')
-  if(!fs.existsSync(out))pending.push({graph:rel('fitted.loft'),size,t,out,dials:writeBin('dials',d),trace,
+  if(!fs.existsSync(out))pending.push({graph:rel('fitted.loft'),look,size,t,out,dials:writeBin('dials',d),trace,
     preroll:'collect='+(ticksAt(timing,t)-1)})
   return out
 }
@@ -102,7 +107,7 @@ function flush(label) {
   const file=path.join(mkdir(path.join(CACHE,'batches')),label+'-'+sha(JSON.stringify(jobs))+'.json')
   fs.writeFileSync(file,JSON.stringify(jobs))
   console.log(`${label}: ${jobs.length} renders`)
-  execFileSync(AGENT_BUILD,['--gpu-share','--mem','3','--max-wait','90','node',__filename,'--batch',file],{stdio:'inherit'})
+  execFileSync(AGENT_BUILD,['--gpu-share','--mem','1','--max-wait','90','node',__filename,'--batch',file],{stdio:'inherit'})
 }
 
 // Decode a probe image: two RGB pixels per 32-bit word.
@@ -126,11 +131,16 @@ function decodeProbe(png,timing) {
 }
 
 // The original drive, exact to the bit, for pinning. Rows start at tick 1.
+// A variant that was not asked for must not start a render to find its
+// trace; it is left off the page instead (Unrendered).
+class Unrendered extends Error {}
+let rendering=true
 let originalTrace=null
 function traceFor(timing) {
   if(timing.pin===null)return writeBin('trace',new Float32Array(8))
   if(!originalTrace) {
     const png=probe(ORIGINAL)
+    if(!rendering&&!fs.existsSync(png))throw new Unrendered()
     flush('probe-original')
     const {words:w}=decodeProbe(png,ORIGINAL)
     const t=new Float32Array(2048*8), f=new Float32Array(w.buffer)
@@ -150,6 +160,14 @@ const handlers={
   look(v) {
     const stills=Object.fromEntries(FILM.stills.map(t=>[t,frame(v.timing,v.look,t)]))
     return {clip:clipTimes(0,5).map(t=>frame(v.timing,v.look,t)),stills}
+  },
+  // A round 1 look shown as a reference: its clip is copied, its stills are
+  // read from round 1's cache. Round 1's own page has no references.
+  ref(v) {
+    if(path.resolve(OUT)===ROUND1)throw new Unrendered()
+    const r1=JSON.parse(fs.readFileSync(path.join(ROUND1,'manifest.json'),'utf8')).variants.find(x=>x.name===v.from)
+    if(!r1||!r1.clip||!r1.stills)throw Error(`${v.name}: round 1 has no rendered ${v.from}`)
+    return {copy:r1.clip,stills:r1.stills,clip:[]}
   },
   pick(v) {
     return {probe:probe(v.timing),clip:clipTimes(0,8).map(t=>frame(v.timing,v.look,t))}
@@ -204,7 +222,7 @@ function match(times=[2,5.6,10.25]) {
   const rgba=f=>sha(execFileSync('ffmpeg',['-v','error','-i',f,'-f','rawvideo','-pix_fmt','rgba','-'],{maxBuffer:1<<26}))
   const rows=times.map((t,i)=>{
     const ref=path.join(mkdir(path.join(CACHE,'reference')),`native-${t}.png`)
-    if(!fs.existsSync(ref))execFileSync(AGENT_BUILD,['--gpu-share','--mem','3','--max-wait','90','node','scenes/orbital_burn/fitted-native.cjs',
+    if(!fs.existsSync(ref))execFileSync(AGENT_BUILD,['--gpu-share','--mem','1','--max-wait','90','node','scenes/orbital_burn/fitted-native.cjs',
       'Flight',String(t),'1200x520',ref],{stdio:'inherit'})
     return {t,fork:rgba(forks[i]),original:rgba(ref)}
   })
@@ -240,19 +258,28 @@ function main(argv) {
   for(const name of argv)if(!variants.some(v=>v.name===name))throw Error('Unknown variant '+name)
   const manifest={out:OUT,strip:STRIP,stills:FILM.stills,lookTiming:LOOK_TIMING_NAME,variants:[]}
   for(const v of variants) {
-    const p=plan(v)
-    if(chosen.includes(v))flush(v.name)
+    rendering=chosen.includes(v)
+    let p
+    try{p=plan(v)}catch(e){if(!(e instanceof Unrendered))throw e;pending.length=0;continue}
+    if(rendering)flush(v.name)
     else pending.length=0
     const entry={name:v.name,kind:v.kind,line:v.line,look:v.look??0,timing:v.timing}
+    if(p.copy) {
+      entry.clip=path.join(mkdir(path.join(OUT,'clips')),v.name+'.mp4')
+      fs.copyFileSync(p.copy,entry.clip)
+      entry.frames={copied:p.copy}
+    }
     if(p.probe&&fs.existsSync(p.probe)) {
       const probed=decodeProbe(p.probe,v.timing)
       delete probed.words; delete probed.flies
       entry.probe=path.join(mkdir(path.join(CACHE,'series')),v.name+'.json')
       fs.writeFileSync(entry.probe,JSON.stringify(probed))
     }
-    const ready=p.clip.every(f=>fs.existsSync(f))
-    if(ready)entry.clip=encodeClip(v.name,p.clip)
-    entry.frames=Object.fromEntries(p.clip.map((f,i)=>[(i/24).toFixed(4),f]).filter(([,f])=>fs.existsSync(f)))
+    // A copied reference has no frames of its own; it is not encoded.
+    if(!p.copy) {
+      if(p.clip.every(f=>fs.existsSync(f)))entry.clip=encodeClip(v.name,p.clip)
+      entry.frames=Object.fromEntries(p.clip.map((f,i)=>[(i/24).toFixed(4),f]).filter(([,f])=>fs.existsSync(f)))
+    }
     if(p.stills)entry.stills=Object.fromEntries(Object.entries(p.stills).filter(([,f])=>fs.existsSync(f)))
     manifest.variants.push(entry)
   }

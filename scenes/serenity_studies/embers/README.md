@@ -42,12 +42,24 @@ looks a `look` index. `studies.cjs` has one handler per kind.
 | filament | look | A curling thread that burns along its length over its life |
 | droplet | look | Molten bead whose crust cracks open with heat |
 | smoky | look | A small core lighting its own smoke |
+| comet | look | Merge, layered: crusted bead head, molten smear behind, a wake of lit smoke, daughters on a flash |
+| lifecycle | look | Merge, in turn: sealed bead in smoke; a flash ruptures it into a spitting streak; it re-crusts |
+| mixed | look | Merge, population: each coal is a spitter, droplet or smoky coal by its identity |
+| r1-dot, r1-spitter, r1-droplet, r1-smoky | ref | Round 1 clips and stills, copied as references (no render) |
 | pick | pick | beat timing with the spitter ember, 0 to 8 s, drive pinned to the original from 4.5 s |
 
 To add a timing, add a line to `T` and an entry to `variants`; the knobs are documented at the top of `variants.js`
 and checked by `validate()` (for example, a hop that would overflow the relay cap is an error, not a silent clamp).
 To add a look, write a handler in `looks.wgsl`, add a `case` to `lookShape` and `lookColor`, and add an entry with
 the next `look` index (and raise the limit in `validate`).
+
+### Merging looks (round 3)
+
+`STUDY_OUT=~/git/loft/out/serenity-studies/ember-merge node scenes/serenity_studies/embers/studies.cjs comet lifecycle mixed`
+writes the merge page. Only the named variants render; a `ref` variant copies its round 1 clip and reads its stills
+from round 1's folder, and variants with nothing in the output folder are left off the page. The merges share the
+parts of looks 2, 4 and 5 (`smear`, `daughters`, `bead`, `smokeLight` in `looks.wgsl`) and one rule: below about four
+pixels, where crust and smoke have nothing to show, every merge keeps the spitter's smear.
 
 ## What is forked
 

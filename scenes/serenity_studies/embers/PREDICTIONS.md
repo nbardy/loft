@@ -159,3 +159,65 @@ Predictions at film timing, t = 4 s, R = .110 (model; real census within 15%):
    so pressure at 7 s falls about 15 to 20% unpinned. A final needs the pin, as before.
 7. **Exterior.** Throat radius is `.018 + .047 depth`; mean depth rises from .41 to .67 (even) and .75 (rim), so the
    stream leaves the nozzle about 30 to 40% wider. The far trail (set by `spread`, not depth) is unchanged.
+
+## Round 3: merging the spitter, the droplet and the smoky coal (written before its renders)
+
+The owner: "also on ember look, i like spitter, droplet and smoky. Can we merge all 3 of these". Output:
+`~/git/loft/out/serenity-studies/ember-merge/`, on the slow-wave timing like round 1's looks.
+
+**What each one has that the others lack.** The spitter is the only look whose size is set by motion in pixels
+(`speed × .045 s`, 1.8 to 7 radii), so it is the only one that survives below four pixels: the exterior trail is
+all small coals. The droplet is the only one with a surface (plates and seams, 8+ px). The smoky coal is the only
+one with a volume around the coal, which lights up on a flash. They live at different scales: the bead inside about
+.8 r, the smear out to 7 r, the smoke out to 3 to 6 r. So they can be stacked without competing for the same pixels.
+
+**A rule shared by all merges (mine).** Below four pixels crust and smoke fade to their means, as before, but the
+merges keep the spitter's smear rather than falling back to a round dot. The exterior trail is therefore spitter-like
+in every merge, and the merges differ mainly in the chamber.
+
+**The merges.** Inherited: the life-cycle, layered and population ideas from the brief. Mine: the comet layout (the
+smear ends in the smoke, so smoke is a wake, not a halo, which avoids round 1's mush), the shrinking bead that
+becomes the spitter's head on a flash, and the size rule above.
+
+- **comet** (6, layered): every coal has a crusted bead head (.8 r), the molten smear behind it, then a smoke ribbon
+  about twice the smear's length, lit from the head. At 3.9 s in the 3x crop: round heads 8 to 14 px across with 2 to 4
+  dark plates, smears 4 to 25 px, dim orange wakes. It reads as meteors moving with the vortex. Outside (10.25,
+  13.1 s): spitter streaks with a slightly brighter head and a faint wake; at least as readable as the spitter.
+- **lifecycle** (7): between flashes a sealed bead in thickening smoke; within .2 s of a flash or strike it shrinks
+  to half size, stretches into a white streak and throws daughters; by about .6 s it is a bead again. On slow-wave
+  about 15 to 25% of the coals are spitting at any instant during a wave. In the clip a ring of sparks rolls out through
+  a field of smoking beads. Outside: streaks (size rule), equal to the spitter.
+- **mixed** (8, population): a third each by identity, decorrelated from size. Smoke covers a third of the area it
+  did in smoky, so no mush. Outside: nearly all spitters by the size rule, plus the few coals big enough to keep a
+  bead or smoke near the nozzle.
+
+**Cost.** The looks' quads reach 9 radii of a 1.7x larger radius plus the streak: about 10x the quad area of look 0,
+and 3 to 5x its arithmetic per fragment (a 7-site Voronoi inside the bead, three noise taps inside the smoke).
+Look 0's sprite pass is a small part of a frame, so per-frame wall time should rise by under 10% at 3.9 s (contended,
+rough). Comet is the most expensive (all parts on every coal), mixed the cheapest.
+
+**Checks.** Look 0 equals `fitted-native.cjs` at 2, 5.6 and 10.25 s. No crawl: every noise and daughter key is fixed
+per coal or per event.
+
+### Round 3 score
+
+- **Identity: right.** Look 0 equals `fitted-native.cjs` at 2, 5.6 and 10.25 s (decoded RGBA hashes equal).
+- **Size rule: right.** At 10.25 s all three merges show the spitter's streaks and daughters in the trail; comet's and
+  lifecycle's heads are a little brighter than the spitter's. At 13.1 s the sparks in the plume match the spitter's.
+  The flip side, which I predicted: outside the ship the three merges look alike. They differ only in the chamber.
+- **comet: wrong at first, right after one fix.** With the spitter's 1.8 r minimum tail and a .8 r bead, slow chamber
+  coals were all head and the streak was hidden. Smear minimum 3.5 r and a .6 r bead fixed it. Now every coal is a
+  comet and together they trace the vortex, which I did not predict. The predicted mush happened anyway: the wakes pile
+  up into a warm haze on the axis. Thinner smoke reduced it but did not remove it.
+- **lifecycle: half right.** Sealed beads with spits riding the wave, as predicted. But the first spit (a .5 r bead
+  over a 3.5 r tail) read as a round yellow blob. The second pass (.35 r bead, 5 r smear, .35 s spit) reads as white
+  streaks. At 3.9 s the crop catches few spits; the wave shows in the clip, around 3 s.
+- **mixed: right.** A third of each, and no mush. The droplets dominate the crop because they are the largest and
+  brightest of the three.
+- **Flicker:** 99th-percentile one-frame spikes in |ΔF| over the chamber: comet 5.3, lifecycle 6.1, mixed 5.4,
+  against round 1's droplet 6.6, dot 5.0 and spitter 4.3. No popping beyond the references.
+- **Cost: right that it is small, unmeasured in detail.** Contended wall time per 1200x520 frame at ten matched times
+  between 0.5 and 4.5 s: look 0 924 ms (median), comet 893, lifecycle 901, mixed 941, spitter 1124. The sprite pass is
+  below the noise of a contended whole-frame render (process start, preroll and every pass). The analytic estimate of
+  about 10x look 0's quad area stands (comet 12 radii of reach, 1.3x the others); it needs a clean `--zero-contention`
+  profile to put a number on it.
