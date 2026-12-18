@@ -301,3 +301,23 @@ Cut: the event cursor and its row, the per-place feedback rows, `hiss_gain`, `pu
    validator on every entry, not only bound globals. Use 1 built this from `loft show` and `naga` (F20).
 4. **`use` of a scene's public schedule from another folder**, or a relative module path (F1, F23).
 5. `tanh` as a builtin; a constant array or record literal indexed in a function (F6, F13, F16).
+
+## 13. After Use 2 (18 Dec 2026)
+
+Rework 2's predictions 11 to 16 all held: 4.3 ms per tick against 136 to 167 (the 13 s cue bakes in 6 s), glass stems
+-67.5 to -69.5 dB, low layer -37.2 dB, spatial stem -32.6 dB, hiss within 1.57 dB per band, `vessel.loft` 202 lines.
+
+What the second author measured on the opening ([friction log](audio_engine_friction.md), Use 2):
+
+- Of F1 to F35: 1 gone, 10 smaller, 24 the same, none worse. Seven new entries, F36 to F42.
+- The scene did not get shorter: `opening.loft` 243 to 247 lines, `opening.wgsl` 246 to 220. The rework bought speed
+  and exactness, not brevity. The lines an author writes are set by the language (F1, F3, F5, F6), not by the bank.
+- The same sounds came out the same: Use 2 against Use 1, sample by sample, -67 to -78 dB.
+- A bake takes 2.6 to 13.5 s, so a level can now be asked for by a measured target: `bake.js dial` solved "the hit
+  6 dB harder" in 6 bakes and 41 s, and "the roar 6 dB up" in 7 bakes and 28 s. It also showed what cannot be asked:
+  the hit against the roar, because one trim scales the whole pressure pulse and the choke caps it (F38).
+- The numbers an author invents or borrows from the old JavaScript engine did not change. That is the next rework:
+  pascals at a place, pascals per full scale at the microphone, joules and newton seconds from the simulation.
+
+Not done from the first brief, because the owner's loop replaced it: no existing scene (the obsidian thud of section 3b)
+was ported, the film's launch, lamp and throttle were not scored, and no stem covers the whole 18 s on the engine.
