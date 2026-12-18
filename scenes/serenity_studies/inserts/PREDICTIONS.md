@@ -134,3 +134,38 @@ the haze test, and lever sizes. The sign's dark/boost/spot values were set from 
 
 Two cockpit renders were thrown away: the first path passed through my own lever grip (a red translucent bar across
 frames 22-30) and the toy palm; the second left a dark gap where the forearm's fade cut the halo. Both fixed.
+
+# Round 2
+
+Written while the round 2 shots rendered, from single-frame probes (`probe7` to `probe11`, and the Rivets live/path
+traced comparison); scored below after the cut.
+
+- **Cockpit, seated point of view.** Eye at the pilot's seated head height (0.485, z 1.80, x 0.055; 0.448 was below
+  the console coaming and saw only padded leather), looking forward and down past the toys on the sill to the
+  windows. Small drift toward the toys (0.025 forward, lens 1.05 to 0.96). 127 frames, 5.29 s.
+- **Beats (frames from the shot's start, 24 fps):** glow on the toys rises 16-40, holds, falls 66-80; the T. rex
+  lights on 44, 45 (half), 47, 48 (quarter); the hand reaches in 56-80 (fades in over 56-67, cubic ease out from
+  below right); fingers close 80-88; held grip 88-104; anticipation 104-114 (lever eased forward 0.13 rad, fist
+  tightens); held beat 114-120; yank 120-124, accelerating (squared) into the stop at 124; follow-through 124-126
+  (lever rings back 0.05 rad, hand carries on down); cut after 126.
+- **Lever on screen:** knob from (869, 269) to (976, 434) px in four frames: 165 px down, 107 px right, about 195 px
+  in all. Predicted to read as a downward yank.
+- **Cut back:** the film returns at 12.5 s, after the side jets die (12.65 s ends their fade; at 12.5 they are at
+  about 4%). The drive's launch clock starts at 12.96 s. Gap from the lever hitting its stop to the launch:
+  2 frames to the cut plus 0.46 s of film, 0.54 s (13 frames).
+- **Outside:** the film's clock (7.21 to 12.46 s across the shot) drives the simulation and the sun; planet and stars
+  are fixed in the ship's frame, as in the film.
+- **Rivets:** push in while panning down, 54 frames, eased ends; path traced at 32 samples, about 8-9 s a frame
+  against 2 s live, because the live reflections are harsher on this plate.
+- **Into the sign:** the shot before the sign fades to black over its last 6 frames, so the level falls over 0.25 s
+  instead of in one frame.
+
+## Round 2 score
+
+| prediction | result |
+|---|---|
+| yank reads as down: knob 165 px down, 107 px right in 4 frames | rendered frames 120-124 show it so; the knob ends low right, the fist on it |
+| gap stop to launch 0.54 s (13 frames) | cut: stop at 22.875 s, film returns at 22.917 s (12.5 s film), launch clock 12.96 s, at 23.375 s |
+| Rivets 8-9 s a frame path traced | 9.27 s a frame (contended), 54 frames |
+| dip into the sign over 6 frames | grey level 0.153, 0.128, 0.104, 0.078, 0.053, 0.025, then the sign at 0.012 |
+| hand reads as a fist on the stick | yes from the seat at grip and yank; during the reach it is an open glow without clear fingers |
