@@ -64,29 +64,31 @@ live = [v for v in variants if frame(v['name'], 'shot', 10.25, SMALL)]
 # Round 2 leads the page: the original beside the three new variants.
 LEAD = ['original', 'soft', 'final', 'crisp', 'charted']
 live = sorted(live, key=lambda v: (LEAD.index(v['name']) if v['name'] in LEAD else len(LEAD), v['id']))
-cell = lambda v, g, t, cap: (v, frame(v['name'], g, t, SMALL), cap)
-sheet(f'{OUT}/sheet-10.25.webp', [[cell(v, 'shot', 10.25, '10.25 s') for v in live[i:i + 2]] for i in range(0, len(live), 2)])
-sheet(f'{OUT}/sheet-7-12.webp', [[cell(v, 'shot', 7, '7.0 s'), cell(v, 'shot', 12, '12.0 s')] for v in live])
-sheet(f'{OUT}/sheet-5-8.5.webp', [[cell(v, 'shot', 5, '5.0 s'), cell(v, 'shot', 8.5, '8.5 s')] for v in live])
-sheet(f'{OUT}/sheet-planet-only.webp', [[cell(v, 'bare', 10.25, 'no ship, 10.25 s') for v in live[i:i + 2]] for i in range(0, len(live), 2)])
+# Round 2 (planet-round2) builds its own page with page2.py; only metrics are needed here.
+if not plan.get('metricsOnly'):
+    cell = lambda v, g, t, cap: (v, frame(v['name'], g, t, SMALL), cap)
+    sheet(f'{OUT}/sheet-10.25.webp', [[cell(v, 'shot', 10.25, '10.25 s') for v in live[i:i + 2]] for i in range(0, len(live), 2)])
+    sheet(f'{OUT}/sheet-7-12.webp', [[cell(v, 'shot', 7, '7.0 s'), cell(v, 'shot', 12, '12.0 s')] for v in live])
+    sheet(f'{OUT}/sheet-5-8.5.webp', [[cell(v, 'shot', 5, '5.0 s'), cell(v, 'shot', 8.5, '8.5 s')] for v in live])
+    sheet(f'{OUT}/sheet-planet-only.webp', [[cell(v, 'bare', 10.25, 'no ship, 10.25 s') for v in live[i:i + 2]] for i in range(0, len(live), 2)])
 
-# Magnified crop: a 2400x1040 planet-only render, upper-left planet, shown at 1:1 (2x the film scale).
-for v in live:
-    f = frame(v['name'], 'bare', 10.25, LARGE)
-    if f:
-        Image.open(f).convert('RGB').crop((60, 40, 1060, 470)).save(f"{OUT}/crops/{v['name']}.webp", quality=95)
-# Left half of the 2400x1040 frame, original beside each lead variant.
-for other in ('final', 'soft'):
-    fo, ff = frame('original', 'shot', 10.25, LARGE), frame(other, 'shot', 10.25, LARGE)
-    if fo and ff:
-        side = Image.new('RGB', (2400, 1040))
-        side.paste(Image.open(fo).convert('RGB').crop((0, 0, 1200, 1040)), (0, 0))
-        side.paste(Image.open(ff).convert('RGB').crop((0, 0, 1200, 1040)), (1200, 0))
-        ImageDraw.Draw(side).text((20, 16), 'original', font=font(30), fill=(255, 230, 150))
-        ImageDraw.Draw(side).text((1220, 16), other, font=font(30), fill=(255, 230, 150))
-        side.save(f'{OUT}/side-original-{other}-2400.webp', quality=95)
-for name in plan['big']:
-    Image.open(frame(name, 'shot', 10.25, LARGE)).convert('RGB').save(f'{OUT}/big/{name}.webp', quality=95)
+    # Magnified crop: a 2400x1040 planet-only render, upper-left planet, shown at 1:1 (2x the film scale).
+    for v in live:
+        f = frame(v['name'], 'bare', 10.25, LARGE)
+        if f:
+            Image.open(f).convert('RGB').crop((60, 40, 1060, 470)).save(f"{OUT}/crops/{v['name']}.webp", quality=95)
+    # Left half of the 2400x1040 frame, original beside each lead variant.
+    for other in ('final', 'soft'):
+        fo, ff = frame('original', 'shot', 10.25, LARGE), frame(other, 'shot', 10.25, LARGE)
+        if fo and ff:
+            side = Image.new('RGB', (2400, 1040))
+            side.paste(Image.open(fo).convert('RGB').crop((0, 0, 1200, 1040)), (0, 0))
+            side.paste(Image.open(ff).convert('RGB').crop((0, 0, 1200, 1040)), (1200, 0))
+            ImageDraw.Draw(side).text((20, 16), 'original', font=font(30), fill=(255, 230, 150))
+            ImageDraw.Draw(side).text((1220, 16), other, font=font(30), fill=(255, 230, 150))
+            side.save(f'{OUT}/side-original-{other}-2400.webp', quality=95)
+    for name in plan['big']:
+        Image.open(frame(name, 'shot', 10.25, LARGE)).convert('RGB').save(f'{OUT}/big/{name}.webp', quality=95)
 
 # ---------------------------------------------------------------- measurements
 def lin(c):
@@ -188,38 +190,39 @@ if os.path.exists(cost):
         metrics.setdefault(name, {}).update(c)
 json.dump(metrics, open(f'{OUT}/metrics.json', 'w'), indent=1)
 
-# ---------------------------------------------------------------- page
-def rel(p):
-    return os.path.relpath(p, OUT)
+if not plan.get('metricsOnly'):
+    # ---------------------------------------------------------------- page
+    def rel(p):
+        return os.path.relpath(p, OUT)
 
 
-clips = {c['name']: c['mp4'] for c in plan['clips']}
-notes = open(f'{OUT}/notes.html').read() if os.path.exists(f'{OUT}/notes.html') else ''
-rows = []
-for v in live:
-    m = metrics.get(v['name'], {})
-    nums = ' · '.join(f'{k} {m[k]:.3g}' for k in ('mean_ratio', 'p5_ratio', 'hf_ratio', 'band_detail_ratio', 'residual_7s_1200x520_ratio',
-                                                    'residual_10s_1200x520_ratio', 'residual_10s_2400x1040_ratio', 'frame_ms') if k in m)
-    clip = f'<video src="{rel(clips[v["name"]])}" controls loop muted playsinline></video>' if v['name'] in clips else ''
-    rows.append(f'<section><h3>{v["id"]} {html.escape(v["name"])}</h3><p>{html.escape(v["what"])}</p>{clip}'
-                f'<p class=m>{nums}</p></section>')
-crops = ''.join(f'<figure><img src="crops/{v["name"]}.webp"><figcaption>{v["id"]} {v["name"]}</figcaption></figure>' for v in live)
-bigs = ''.join(f'<figure><img src="big/{n}.webp"><figcaption>{n}, 2400x1040, 10.25 s</figcaption></figure>' for n in plan['big'])
-open(f'{OUT}/index.html', 'w').write(f'''<!doctype html><meta charset=utf-8><title>Planet study</title>
-<style>body{{background:#0d0f11;color:#d6dadd;font:15px/1.45 system-ui;margin:24px;max-width:1500px}}
-video,img{{width:100%;display:block}}section{{display:inline-block;width:49%;vertical-align:top;margin:0 0 18px}}
-section+section{{margin-left:1%}}h3{{margin:4px 0;color:#efd99a}}.m{{color:#8fa;font:12px ui-monospace}}
-figure{{margin:0 0 14px}}figcaption{{color:#aaa}}</style>
-<h1>Planet: a little more detail</h1>{notes}
-<h2>Original against soft and final, 2400x1040, 10.25 s (left half of the frame)</h2>
-<figure><img src="side-original-soft-2400.webp"></figure>
-<figure><img src="side-original-final-2400.webp"></figure>
-<h2>Clips, 6.0 to 12.0 s (round 2 first)</h2>{''.join(rows)}
-<h2>Sheets</h2><figure><img src="sheet-10.25.webp"><figcaption>Every variant at 10.25 s</figcaption></figure>
-<figure><img src="sheet-7-12.webp"><figcaption>7.0 and 12.0 s</figcaption></figure>
-<figure><img src="sheet-5-8.5.webp"><figcaption>5.0 and 8.5 s</figcaption></figure>
-<figure><img src="sheet-planet-only.webp"><figcaption>Planet without the ship (study-only graph), 10.25 s</figcaption></figure>
-<h2>Magnified planet, 2400x1040 planet-only render at 1:1</h2>{crops}
-<h2>Top two at 2400x1040</h2>{bigs}
-<p><a href="metrics.json">metrics.json</a></p>''')
-print('wrote', OUT)
+    clips = {c['name']: c['mp4'] for c in plan['clips']}
+    notes = open(f'{OUT}/notes.html').read() if os.path.exists(f'{OUT}/notes.html') else ''
+    rows = []
+    for v in live:
+        m = metrics.get(v['name'], {})
+        nums = ' · '.join(f'{k} {m[k]:.3g}' for k in ('mean_ratio', 'p5_ratio', 'hf_ratio', 'band_detail_ratio', 'residual_7s_1200x520_ratio',
+                                                        'residual_10s_1200x520_ratio', 'residual_10s_2400x1040_ratio', 'frame_ms') if k in m)
+        clip = f'<video src="{rel(clips[v["name"]])}" controls loop muted playsinline></video>' if v['name'] in clips else ''
+        rows.append(f'<section><h3>{v["id"]} {html.escape(v["name"])}</h3><p>{html.escape(v["what"])}</p>{clip}'
+                    f'<p class=m>{nums}</p></section>')
+    crops = ''.join(f'<figure><img src="crops/{v["name"]}.webp"><figcaption>{v["id"]} {v["name"]}</figcaption></figure>' for v in live)
+    bigs = ''.join(f'<figure><img src="big/{n}.webp"><figcaption>{n}, 2400x1040, 10.25 s</figcaption></figure>' for n in plan['big'])
+    open(f'{OUT}/index.html', 'w').write(f'''<!doctype html><meta charset=utf-8><title>Planet study</title>
+    <style>body{{background:#0d0f11;color:#d6dadd;font:15px/1.45 system-ui;margin:24px;max-width:1500px}}
+    video,img{{width:100%;display:block}}section{{display:inline-block;width:49%;vertical-align:top;margin:0 0 18px}}
+    section+section{{margin-left:1%}}h3{{margin:4px 0;color:#efd99a}}.m{{color:#8fa;font:12px ui-monospace}}
+    figure{{margin:0 0 14px}}figcaption{{color:#aaa}}</style>
+    <h1>Planet: a little more detail</h1>{notes}
+    <h2>Original against soft and final, 2400x1040, 10.25 s (left half of the frame)</h2>
+    <figure><img src="side-original-soft-2400.webp"></figure>
+    <figure><img src="side-original-final-2400.webp"></figure>
+    <h2>Clips, 6.0 to 12.0 s (round 2 first)</h2>{''.join(rows)}
+    <h2>Sheets</h2><figure><img src="sheet-10.25.webp"><figcaption>Every variant at 10.25 s</figcaption></figure>
+    <figure><img src="sheet-7-12.webp"><figcaption>7.0 and 12.0 s</figcaption></figure>
+    <figure><img src="sheet-5-8.5.webp"><figcaption>5.0 and 8.5 s</figcaption></figure>
+    <figure><img src="sheet-planet-only.webp"><figcaption>Planet without the ship (study-only graph), 10.25 s</figcaption></figure>
+    <h2>Magnified planet, 2400x1040 planet-only render at 1:1</h2>{crops}
+    <h2>Top two at 2400x1040</h2>{bigs}
+    <p><a href="metrics.json">metrics.json</a></p>''')
+    print('wrote', OUT)

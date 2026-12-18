@@ -206,3 +206,125 @@ also removed most of the high-frequency energy, because the lights, not the wisp
 2–8 px band. The wisps add visible streaks inside thin cloud, but they sit at 160–680 cycles, which is mostly
 coarser than 8 px at 2400. A small dark inlet beside the bay above the upper fin survives the six-octave
 land; the bay itself is a large-scale feature of the land field. I stopped here, as asked.
+
+## Round 4: toward the ISS photographs (written before the first render)
+
+The owner sent three photographs from orbit (`earth-day`, a day limb with the sun in frame; `earth-night-a22`, a wide
+night view; `earth-night-a09`, a closer view under a full moon) and asked for a planet that looks more like them. They had
+said "Soft planet is good", so soft is the baseline. The photographs are a reference for structure and light only:
+nothing is copied, and the land is noise, not a map.
+
+### A correction to round 1: the film's light
+
+Round 1 said "the sun is behind the camera". That is wrong. From the Lens table (sunDir, planet axis, camera
+basis; script in this round's notes) the light on the visible ground from 5 to 12 s is:
+
+| t | n·sun over the disc | phase angle (sun, ground, camera) | sun azimuth on screen |
+|---|---|---|---|
+| 7 s | .80 | 91° | 2° (from the right) |
+| 8.5 s | .73–.91 | 89–108° | 48–54° |
+| 10.25 s | .64–.83 | 87–111° | 51–76° (upper right) |
+| 12 s | .67 | 104° | 67° |
+
+The whole disc is in **full day**, with the sun 40–65° above the ground. It comes from the upper right and slightly
+from beyond the planet. There is no terminator and no night anywhere in 4–13 s. This is nearly the geometry of
+`earth-day`, whose sun also sits beyond the limb at the upper right. Two things follow. (1) The relief the day photograph
+shows is physically present in this shot. At phase ~100° about half of every cumulus dome is in its own shade, and a
+cloud at h = .002 casts a shadow .002/tan(elev) ≈ .0015–.0025 toward the lower left, which is 3–5 px at 1200 and 6–10 px
+at 2400 at 10.25 s. Round 1 dismissed relief because of the wrong geometry. (2) City lights cannot be seen in this light.
+The film draws them anyway, and it draws the disc at about 1/10 of the brightness a sunlit cloud would have next to the sunlit hull. Photometrically,
+then, the film's planet is already a moonlit night, with sunlight on the ship: a "day-for-night". Soft keeps that, and so
+do the variants that keep the lights.
+
+### What the photographs have that soft lacks, by term
+
+| # | in the photographs | soft now | term that has to change |
+|---|---|---|---|
+| 1 | Lights trace coasts and valley floors and join into a web; amber, with white-hot cores (a09, a22) | `psTown` = `district()` buildings, scattered evenly under a coast mask: a star field of specks, some blue-white | Replace `psTown` with a settlement field of lines (coast, valley, river, highway) lit by point lights; colour amber; brightness grows with metro density so the cores saturate |
+| 2 | Lights bloom through thin cloud (a22) | light × (1 − .88a): cloud only dims | add a glow ∝ metro density × cover |
+| 3 | Snow ranges: bright ridges cut by dark branching valleys (a09) | no relief (round 1's `relief` was shading, invisible) | an albedo term: snow on belts minus a dendritic valley net. Under a high sun this is albedo, not shading, so it shows |
+| 4 | Cloud in regimes: broken cumulus fields beside smooth sheets and long fronts (day) | one isotropic field `c²` with wisps | split `a` by a coarse regime field: a mean-preserving cumulus threshold, soft's sheet, fronts |
+| 5 | Cloud relief: lit tops, dark sides, cast shadows (day) | `lit = 1 + (c² − c²(n+.004 st))`, a 2–8 px gradient; a blurred shadow | a per-pixel sunward difference of the cumulus field, ×2.2; the shadow from the full cover at the sunward point |
+| 6 | Ocean near black away from a broad soft glint (day); smooth dark sea (a09) | sea = .78·mix(PS_DARK) + .22·PS_DARK, about .008, with no glint | sea ×.6 or lower; a Cox-Munk lobe with s² = .05 |
+| 7 | A razor-thin blue limb over a deeper blue haze (day) | line (1.68,1.91,1.98), nearly white; teal haze | haze and line colours toward blue |
+| 8 | Airglow: a thin green shell off the limb with faint red above; stars down to it (a22) | none, which is correct in daylight | only with night lighting: a green layer at h ≈ .015 (1.49h = .022 rad off the limb, 16 px at 7 s and 26 px at 12 s at 1200 wide) and red at h ≈ .035 |
+| 9 | Blue-grey streaky moonlit cloud; pale turquoise shallows | teal-grey; shelf (.011,.028,.034) | palette |
+| 10 | — (soft's own defect) a dark bay above the upper fin at 10.25 s | `psBroadLand` | move the land field (new offset) |
+
+### Variants (all on soft's camera, ship and film print)
+
+| # | name | the move | fits the film's light? |
+|---|---|---|---|
+| 12 | web | rows 1, 2 and 10 only | as much as soft does (day-for-night) |
+| 13 | alpine | web + row 3, with lights threading the valley floors | same |
+| 14 | daylit | rows 4–7, snow, **no lights**: the film's real sun read as the day photograph | **yes, exactly** |
+| 15 | moonlit | night under a full moon standing where the sun is: blue-grey cloud, snow, web ×1.6, airglow, the limb line ×.22 | **no**: see the cost below |
+| 16 | all | 14's cloud and sea + 13's snow and lights + the blue limb | day-for-night |
+| 17 | quiet | soft + the bay gone, sea ×.8, half snow, web ×.8 | same as soft |
+
+The cost of moonlit. For the ground under the visible disc to be in night, the sun would have to be behind the planet,
+and then the ship's warm key light from the upper right could not exist. The hull would have to be rim-lit. We keep the ship
+as it is, so in moonlit the ship's light and the planet's light disagree. Soft already contains half of this
+disagreement: its lights are shown in daylight.
+
+Inherited: point lights with an energy-preserving footprint (as `lsStars`), zero-crossing lines of noise for valleys and
+rivers, Cox-Munk glint, the airglow emission heights (557.7 nm near 95 km, 630 nm at 150–300 km), and crisp's
+rank-threshold for cumulus. Mine: reading the a09 Alps as albedo rather than shading, which is why it works under a high sun
+where round 1's shading did not; one valley field shared by the snow (as dark lines) and the lights (as their path);
+fading each valley octave into its mean darkening rather than to zero; and the photometric reading of the film's
+planet as day-for-night, which makes moonlit a rebalance (reflected light down, emission up) rather than a different scene.
+
+### Predictions (ratios to soft at 10.25 s, 1200 wide unless noted; HF at 2400)
+
+| | mean | p5 | HF 2–8 px | band | residual 7/10 s | at a glance |
+|---|---|---|---|---|---|---|
+| web | 0.97–1.05 | 0.95–1.05 | 1.1–1.4 | 0.8–1.3 | ≤ 1.15 | strings and knots of amber light along coasts, no even star field; a few white cores |
+| alpine | 1.03–1.12 | 0.95–1.05 | 1.3–1.8 | ≤ 1.4 | 1.0–1.3 (thin valley lines are the risk) | pale branching ranges on land at 10.25 and 12 s |
+| daylit | 0.9–1.1 | 0.4–0.7 | 1.6–2.5 | 1.3–2.0 | 1.2–1.6 (sharp cumulus edges, as crisp) | bright, half-shaded cloud fields with shadows to the lower left; black sea; no lights. The most photographic in stills, and it may compete with the hull |
+| moonlit | 0.75–0.95 | 0.6–0.9 | 1.2–1.6 | ≤ 1.3 | 1.0–1.2 | green band 16 px (7 s) and 26 px (12 s) off the limb with dim red above; the white limb line gone; the lights carry it |
+| all | 1.0–1.15 | 0.5–0.8 | 2.0–3.0 | 1.5–2.2 | 1.2–1.6 | the busiest; I expect it to compete with the ship |
+| quiet | 0.97–1.03 | 0.85–1.0 | 1.1–1.3 | ≤ 1.1 | ≤ 1.1 | soft, with lights in lines and faint ranges |
+
+Against the original, soft's HF is .93, so web at 1.1–1.4 × soft puts it at 1.0–1.3 × the original, near round 1's aim
+of 1.2–1.35. The hull: the hull passes read the unforked `limb.wgsl`, so opaque hull pixels must be bit-identical.
+Only glazing and additive motes over the planet can differ. I predict ≥ 95% of hull-mask pixels are exactly equal.
+I expect to pick web or quiet for the film, with alpine as the runner-up. Daylit and moonlit are for the owner to judge
+against the photographs.
+
+### Round 4 score (final numbers; ratios to soft at 10.25 s; residual = camera-compensated, as ratio to soft)
+
+Three render passes came before these numbers. The first gave means 1.25–2.4× soft: the snow belts covered far too much land,
+and a .04 base density plus metro density spread points evenly over all land. The second gave readable coast strings but
+maze-like valleys, ribbon-shaped belts and paper cut-out cumulus. The third fixed the belts as regions, turned the cumulus
+into a multiplicative texture, and gave the airglow its real (olive, 4.5e-3 thick) band instead of a laser line.
+
+| | mean | p5 | HF | band | r7 1200/2400 | r10 1200/2400 | vs original: HF, band, r7, r10 (1200) |
+|---|---|---|---|---|---|---|---|
+| quiet | 0.98 | 1.30 | 0.81 | 0.80 | 0.49 / 0.52 | 0.60 / 0.82 | 0.75, 0.56, 0.58, 0.62 |
+| web | 1.04 | 1.33 | 1.04 | 1.03 | 0.51 / 0.60 | 0.68 / 0.93 | 0.97, 0.72, 0.61, 0.71 |
+| alpine | 1.02 | 1.32 | 0.96 | 0.93 | 0.54 / 0.59 | 0.65 / 0.89 | 0.89, 0.65, 0.65, 0.68 |
+| all | 1.02 | 1.26 | 1.26 | 1.38 | 0.67 / 0.77 | 0.70 / 0.91 | 1.17, 0.97, 0.80, 0.73 |
+| daylit | 1.05 | 0.47 | 1.19 | 1.63 | 0.90 / 0.80 | 0.65 / 0.78 | 1.11, 1.14, 1.07, 0.68 |
+| moonlit | 0.80 | 0.69 | 1.23 | 1.29 | 0.83 / 0.76 | 0.75 / 1.01 | 1.14, 0.90, 1.00, 0.79 |
+
+- Mean: right for web, alpine, quiet and all after one calibration (the first pass was far off, as above). Daylit 1.05 and
+  moonlit 0.80 are inside their predicted ranges, but only after a calibration of the reflected light (daylit
+  ×.7 on the cloud, moonlit ×1.4).
+- p5: **wrong** for the soft-palette variants. I predicted 0.95–1.05 and they measure 1.26–1.33, because moving the
+  land removed soft's dark bay, and that bay was soft's darkest 5%. Daylit (0.47) and moonlit (0.69) are right.
+- HF: web 1.04 against a prediction of 1.1–1.4, so **short**. Against the original that is 0.97, still under round 1's aim of
+  1.2–1.35. The fine point scales are above 0.35 cycles per pixel at 1200, and the film's depth of field blurs 10.25 s. Moonlit
+  (1.23) and all (1.26) are in range. Alpine is lower than web (0.96): the snow covers lit land.
+- Band: right for all six (≤ predicted). The ship still reads first. Daylit is highest, at 1.63 × soft, which equals 1.14 × the original.
+- Residual: **better than predicted** everywhere. Every variant is at or below the original at both sizes (0.58–1.07). Points
+  that widen at constant energy do not shimmer, and removing the district sparkle removed soft's residual.
+- Airglow: the predicted position was right. The band sits .022 rad off the limb, about 26 px at 12 s at 1200. Its first thickness was wrong
+  (1.2e-3 drew a laser line; 4.5e-3 matches a22).
+- Hull: the predicted "≥ 95% exactly equal" was **wrong as stated**. 57–65% of ship pixels are equal, and so are only 65% of round 1's soft,
+  because the ship's silhouette includes the plume, the glazing and the motes, which show the planet. The right test is that
+  no ship pixel differs by more than the planet behind it: 0 px out of 229,913 for every variant. Where the planet behind is
+  unchanged, the largest difference is 2 sRGB levels, the same as soft's.
+- Not achieved: the dendritic valleys of a09. A zero-crossing cascade read as mazes and a ridged multifractal as blotches. At
+  10.25 s the depth of field removes that scale anyway. Daylit's cumulus are not the day photograph's popcorn. At 10.25 s
+  daylit and all show blocky patches: pushing the opacity toward 0 and 1 brings out the lattice of the original's value-noise taps,
+  the same stair-step round 2 met.

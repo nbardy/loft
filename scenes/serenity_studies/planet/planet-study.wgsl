@@ -29,6 +29,12 @@ fn studyPlanet(ray: vec3f,pixel: f32) -> vec3f {
         case 9u: { return variantCharted(g); }
         case 10u: { return variantFinal(g); }
         case 11u: { return variantSoft(g); }
+        case 12u: { return variantWeb(g); }
+        case 13u: { return variantAlpine(g); }
+        case 14u: { return variantDaylit(g); }
+        case 15u: { return variantMoonlit(g); }
+        case 16u: { return variantAll(g); }
+        case 17u: { return variantQuiet(g); }
         default: { return vec3f(4.,0.,4.); }
     }
 }
@@ -703,4 +709,333 @@ fn variantSoft(g: PsGlobe) -> vec3f {
         }
     }
     return psFinish(g,terrain);
+}
+const PR_SEA = .455;
+// ---------------------------------------------------------------- round 4: toward the ISS photographs
+// Soft is the base. New: a land field moved off soft's dark bay; snow ranges cut by a
+// dendritic valley net; settlement as lines (coasts, valley floors, rivers, highways) lit
+// by point lights that saturate in metros and bloom through cloud; a day cloud with
+// regimes, relief and cast shadows at the film's real sun (phase 87-111 deg, sun from the
+// upper right); a sea glint; and an airglow shell for the moonlit variant.
+// (Section comments sit after a const so the cache keys of earlier variants do not move.)
+const PR_AMBER = vec3f(1.,.56,.22);
+
+// Soft's land with one more octave, moved on the globe: soft's field put a dark bay above
+// the upper fin at 10.25 s.
+fn prLand(n: vec3f,px: f32) -> f32 {
+    let w = vec3f(lsNoise(n*3.1+.5),lsNoise(n*3.1+4.4),lsNoise(n*3.1+9.9))-.5;
+    return psFbm(n+.22*w+vec3f(1.93,.61,2.47),4.3,7,.55,px);
+}
+
+fn prLandMask(l: f32,px: f32) -> f32 {
+    let e = .002+5.*px;
+    return smoothstep(PR_SEA-e,PR_SEA+e,l);
+}
+
+// A line where the field v crosses zero. k = |dv/dn|, so the line is w0/k wide on the
+// globe; once that is under ~.8 px it widens and dims at constant energy (no aliasing).
+fn prLine(v: f32,k: f32,w0: f32,px: f32) -> f32 {
+    let w = sqrt(w0*w0+pow(.8*k*px,2.));
+    return (w0/w)*exp2(-v*v/(w*w));
+}
+
+// Snow ranges. Mountain regions are lumps of coarse noise inland (a contour band read as a road).
+// Inside, a ridged multifractal of gradient noise: each octave's crests are its zero-crossings,
+// and each finer octave is weighted by the coarser crest it sits on, so crests branch off crests
+// and the troughs between them form a dendritic net. (Zero-crossing valleys read as mazes.) Snow
+// lies on the crests; the troughs are the valley floors where rivers, roads and towns run. As an
+// octave fades it becomes its mean (.5).
+// x snow, y valley floor, z belt.
+fn prAlps(n: vec3f,l: f32,px: f32) -> vec3f {
+    let inland = smoothstep(PR_SEA+.008,PR_SEA+.04,l);
+    let belt = inland*smoothstep(.58,.67,psFbm(n+vec3f(5.1,.3,2.2),7.,3,.5,px));
+    if(belt<=.001) { return vec3f(0.); }
+    let w = vec3f(lsNoise(n*37.+1.3),lsNoise(n*37.+6.1),lsNoise(n*37.+2.9))-.5;
+    var q = (n+.004*w)*70.;
+    var f = 70.;
+    var e = 0.;
+    var total = 0.;
+    var a = 1.;
+    var prev = 1.;
+    for(var i = 0; i<5; i++){
+        var r = .5;
+        // A crest: 1 at the zero-crossing, falling over |g| = .3 (std .19).
+        if(psFade(f,px)>0.) { r = mix(.5,1.-smoothstep(0.,.3,abs(psGrad(q))),psFade(f,px)); }
+        e += a*r*(.3+.7*prev);
+        total += a;
+        prev = r;
+        a *= .55;
+        f *= 2.1;
+        q = PS_ROT*q*2.1+vec3f(2.3,5.1,.9);
+    }
+    e /= total;
+    let rag = psFbm(n+vec3f(.4,2.2,6.),40.,4,.6,px);
+    let cover = smoothstep(.4,.6,belt*(.6+.6*rag));
+    // A wide ramp: a narrow one printed camouflage blotches.
+    let snow = cover*smoothstep(.2,.62,e);
+    return vec3f(snow,cover*(1.-smoothstep(.2,.4,e)),belt);
+}
+
+// Where lights are. x the line web (coast, valley floors, rivers, highways), y metro
+// density (smooth: cores and bloom), z the density of point lights.
+fn prSettle(g: PsGlobe,l: f32,land: f32,alps: vec3f) -> vec3f {
+    // The land field changes ~8 per unit of n at the coast; lights sit just inland.
+    let reach = smoothstep(.45,.6,psFbm(g.n+vec3f(9.,2.,6.),8.,2,.5,g.px));
+    // Settled and empty stretches alternate along the shore, so no coast is lit all round.
+    let coast = land*prLine(l-PR_SEA-.004,8.,.006,g.px)*(.25+.75*smoothstep(.4,.6,psFbm(g.n+vec3f(2.,7.,3.),16.,3,.5,g.px)));
+    let river = land*(1.-alps.z)*reach*prLine(psGrad((g.n+vec3f(3.,1.,4.))*24.),.7*24.,.035,g.px);
+    let m = psMetros(psChart(g.n),g.px);
+    let web = coast+.9*alps.y+.6*river+.5*min(m.y,1.)*land;
+    // Points sit on the web; metros make them denser and fill their own cores.
+    return vec3f(web,land*m.x,land*(web*(.7+.6*min(m.x,2.))+.5*smoothstep(1.,2.2,m.x)));
+}
+
+// Point lights: one candidate per cell of an S-cell chart grid, lit where the density d
+// beats the cell's hash. Blobs widen with the footprint at constant energy (as lsStars) and
+// the layer becomes its exact mean, d E[b] pi r^2/ln2, before a cell spans 3 px.
+fn prPoints(x: vec2f,S: f32,d: f32,px: f32,salt: u32) -> f32 {
+    let r = .09;
+    let mean = clamp(d,0.,1.)*.97*3.14159*r*r/.6931;
+    let fade = psFade(S,px);
+    if(fade<=0.) { return mean; }
+    let p = x*S;
+    let h = psHash2(floor(p),salt);
+    let b = .4+4.*pow(h.z,6.);
+    let keep = smoothstep(h.w-.08,h.w+.08,d);
+    let q = fract(p)-(.2+.6*h.xy);
+    let fp = .45*S*px;
+    let v = r*r+fp*fp;
+    return mix(mean,b*keep*(r*r/v)*exp2(-dot(q,q)/v),fade);
+}
+
+// Lights as a web: amber points along the lines, denser and brighter in metros so their cores
+// saturate to white, a faint continuous glow on the lines, and a city's light spread by the
+// cloud above it.
+fn prLights(g: PsGlobe,s: vec3f,cover: f32,gain: f32) -> vec3f {
+    let x = psChart(g.n);
+    let m = min(s.y,1.5);
+    let d = s.z;
+    let pts = .3*prPoints(x,90.,.6*d,g.px,0x1a2b3cu)+.8*prPoints(x,220.,d,g.px,0x4d5e6fu)
+        +.9*prPoints(x,540.,d,g.px,0x70a1b2u)+.7*prPoints(x,1300.,d,g.px,0xc3d4e5u);
+    let through = 1.-.85*cover;
+    var c = PR_AMBER*(.12*pts*(1.+1.5*m*m)+.012*s.x)*through;
+    c += vec3f(1.,.62,.3)*s.y*(.0004+.010*cover);
+    return c*gain;
+}
+
+// Soft's cloud. x opacity, y top light, z ground shadow. streak is the wisp strength (soft 3.6).
+fn prSoft(g: PsGlobe,streak: f32) -> vec3f {
+    let st = normalize(sunDir-dot(sunDir,g.n)*g.n+vec3f(1.e-6));
+    let c = psCloud(g,g.n);
+    let body = c*c;
+    let thin = 1.-smoothstep(.1,.7,body);
+    let a = clamp(body*(1.+streak*thin*(psWisps(g.n,g.px)-.5)),0.,1.);
+    let c1 = psCloud(g,normalize(g.n+.004*st));
+    let cs = psCloud(g,psSunward(g.n,.002));
+    return vec3f(a,1.+(body-c1*c1),.35*cs*cs);
+}
+
+// Fine puffs for cumulus fields: three octaves of gradient noise from 280 cycles, each faded
+// by the footprint. Returned in units of the full field's std, so it shrinks toward 0 as it fades.
+fn prPuffs(n: vec3f,px: f32) -> f32 {
+    var q = n*190.+vec3f(3.3,1.1,7.4);
+    var f = 190.;
+    var a = 1.;
+    var s = 0.;
+    for(var i = 0; i<3; i++){
+        s += a*psFade(f,px)*psGrad(q);
+        a *= .6;
+        f *= 2.07;
+        q = PS_ROT*q*2.07+vec3f(5.,2.,8.);
+    }
+    return s/(.1909*1.2124);
+}
+
+// Day cloud in regimes, after the day photograph: soft's layout; where a coarse field says
+// "convective" the cover is broken by fine puffs (a multiplicative texture: a threshold of them
+// read as paper cut-outs at 12 s); elsewhere a smooth sheet
+// with wisps; long fronts on top. x opacity, y top texture.
+fn prCover(g: PsGlobe,n: vec3f) -> vec2f {
+    let c = psCloud(g,n);
+    let body = c*c;
+    let thin = 1.-smoothstep(.1,.7,body);
+    let sheet = clamp(body*(1.+3.6*thin*(psWisps(n,g.px)-.5)),0.,1.);
+    let conv = smoothstep(.42,.58,psFbm(n+vec3f(7.,3.,1.),7.,2,.5,g.px));
+    let z = prPuffs(n,g.px);
+    let cum = clamp(body*(1.+1.1*z),0.,1.);
+    let front = psSynoptic(n,g.px).x*smoothstep(.3,.62,psFbm(n*vec3f(1.,2.3,1.)+.7,40.,4,.55,g.px)+.1);
+    return vec2f(max(mix(sheet,cum,conv),.85*front),.5+.25*clamp(z,-2.,2.));
+}
+
+// x opacity, y top light, z ground shadow. The sun stands 25-50 deg above the ground and the
+// phase angle is 87-111 deg, so about half of every cumulus is in its own shade and its shadow
+// falls toward the lower left on screen, a few pixels long.
+fn prDay(g: PsGlobe) -> vec3f {
+    let st = normalize(sunDir-dot(sunDir,g.n)*g.n+vec3f(1.e-6));
+    let a = prCover(g,g.n);
+    // Relief over a fixed .0012 step (a 1.5 px step printed blocky edges).
+    let a1 = prCover(g,normalize(g.n+.0012*st)).x;
+    let sh = prCover(g,psSunward(g.n,.0018)).x;
+    // Cloud that ends toward the sun is its lit face; cloud that begins is its shaded one.
+    let lit = clamp(1.+3.*(a.x-a1),.4,1.6)*(.7+.6*a.y);
+    return vec3f(a.x,lit,.6*sh);
+}
+
+// Soft's surface palette. deep scales the open sea; snow lays the ranges over the land.
+fn prGround(g: PsGlobe,l: f32,land: f32,alps: vec3f,deep: f32,snow: f32) -> vec3f {
+    let shelf = smoothstep(PR_SEA-.04,PR_SEA,l)*(1.-land);
+    let tex = psFbm(g.n+vec3f(4.,4.,1.),30.,6,.55,g.px);
+    let sea = mix(PS_DARK*.95*deep,vec3f(.011,.028,.034),shelf);
+    let rock = vec3f(.015,.029,.036)*(.85+.3*tex);
+    var s = mix(PS_DARK*deep,mix(sea,rock,land),.78);
+    return mix(s,vec3f(.085,.10,.115),alps.x*snow);
+}
+
+// psFinish with the atmosphere as arguments: haze, halo and limb-line colours (scaled by the
+// light the planet is in) and the airglow strength.
+struct PrAir { haze: vec3f, halo: vec3f, line: vec3f, glow: f32, }
+
+fn prFinish(g: PsGlobe,terrain: vec3f,air: PrAir) -> vec3f {
+    var space: vec3f = vec3f(.006,.012,.014);
+    if(g.limb<g.width) { space=lsDeep(g.ray,g.pixel); }
+    var surface = terrain;
+    if(g.limb<=0.) { surface = vec3f(.029,.046,.052)*g.day*length(air.haze)/.1361; }
+    let forward = pow(max(0.,dot(g.ray,sunDir)),8.);
+    var base: vec3f = mix(space,surface,smoothstep(-g.width,g.width,g.limb));
+    let haze = .037+g.width;
+    let halo = .006+g.width;
+    let sunlight = g.day*(.84+1.13*forward);
+    let h = abs(g.limb);
+    base+=air.haze*(.037/haze)*sunlight*exp2(-h*(select(2.2,.95,g.limb>0.))/haze);
+    base+=air.halo*(.006/halo)*sunlight*exp2(-h/halo);
+    base+=air.line*sunlight*(.00135/g.width)*exp2(-g.limb*g.limb/(g.width*g.width));
+    if(air.glow>0.){
+        // Airglow seen edge-on. limb is in radians off the edge; a shell h radii up stands
+        // 1.49 h off it. Green O(1S) 557.7 nm near 95 km of an Earth-sized planet (h .015,
+        // 1.2e-3 thick), red O(1D) 630 nm diffuse near 250 km (h .035). Constant line energy.
+        // Round 2 measure: a 1.2e-3 shell drew a laser line; the photographs show a soft olive band.
+        let wg = sqrt(.0045*.0045+g.pixel*g.pixel);
+        base+=air.glow*vec3f(.026,.042,.006)*(.0045/wg)*exp2(-pow((g.limb+.0222)/wg,2.));
+        base+=air.glow*vec3f(.014,.003,.0022)*exp2(-pow((g.limb+.052)/.016,2.));
+    }
+    return base;
+}
+
+fn prSoftAir() -> PrAir { return PrAir(vec3f(.048,.083,.096),vec3f(.20,.28,.29),vec3f(1.68,1.91,1.98),0.); }
+// The day photograph: a deeper blue haze over a thin blue-white line.
+fn prDayAir() -> PrAir { return PrAir(vec3f(.030,.068,.125),vec3f(.13,.25,.37),vec3f(1.30,1.78,2.45),0.); }
+
+fn variantWeb(g: PsGlobe) -> vec3f {
+    var terrain = vec3f(0.);
+    if(g.limb>0.){
+        let cl = prSoft(g,3.6);
+        let l = prLand(g.n,g.px);
+        let land = prLandMask(l,g.px);
+        terrain = mix(prGround(g,l,land,vec3f(0.),.85,0.)*(1.-cl.z),PS_BRIGHT*cl.y,cl.x)*g.day;
+        if(cityLights) {
+            terrain *= PS_CITY;
+            terrain += prLights(g,prSettle(g,l,land,vec3f(0.)),cl.x,1.2);
+        }
+    }
+    return prFinish(g,terrain,prSoftAir());
+}
+
+fn variantAlpine(g: PsGlobe) -> vec3f {
+    var terrain = vec3f(0.);
+    if(g.limb>0.){
+        let cl = prSoft(g,3.6);
+        let l = prLand(g.n,g.px);
+        let land = prLandMask(l,g.px);
+        let alps = prAlps(g.n,l,g.px);
+        terrain = mix(prGround(g,l,land,alps,.85,1.)*(1.-cl.z),PS_BRIGHT*cl.y,cl.x)*g.day;
+        if(cityLights) {
+            terrain *= PS_CITY;
+            terrain += prLights(g,prSettle(g,l,land,alps),cl.x,1.);
+        }
+    }
+    return prFinish(g,terrain,prSoftAir());
+}
+
+// The film's real light, read as the day photograph: no city lights (they vanish in sunlight).
+fn variantDaylit(g: PsGlobe) -> vec3f {
+    var terrain = vec3f(0.);
+    if(g.limb>0.){
+        var cl = prDay(g);
+        // The day photograph's cloud is either there or not: opacity pushed toward 0 and 1.
+        cl.x = smoothstep(.04,.5,cl.x);
+        let l = prLand(g.n,g.px);
+        let land = prLandMask(l,g.px);
+        let alps = prAlps(g.n,l,g.px);
+        let shelf = smoothstep(PR_SEA-.04,PR_SEA,l)*(1.-land);
+        let tex = psFbm(g.n+vec3f(4.,4.,1.),30.,6,.55,g.px);
+        let sea = mix(vec3f(.0016,.0042,.0072),vec3f(.004,.016,.018),shelf);
+        var ground = mix(sea,vec3f(.007,.009,.008)*(.8+.4*tex),land);
+        ground = mix(ground,vec3f(.05,.058,.066),alps.x);
+        // Lambert about its mean: n.sun runs .64-.91 over the frame.
+        let lambert = mix(1.,max(0.,dot(g.n,sunDir))/.76,.6);
+        let glint = vec3f(.8,.86,.92)*.6*psGlint(g,.05)*(1.-land)*(1.-cl.x);
+        terrain = (mix(ground*(1.-cl.z),vec3f(.05,.055,.061)*cl.y,cl.x)*lambert+glint)*g.day;
+    }
+    return prFinish(g,terrain,prDayAir());
+}
+
+// Not the film's light: the planet in night under a full moon standing where the sun is. The
+// reflected light keeps soft's level but turns blue-grey; lights and airglow carry the image;
+// the sunlit limb line and haze drop to a moonlit rim.
+fn variantMoonlit(g: PsGlobe) -> vec3f {
+    var terrain = vec3f(0.);
+    if(g.limb>0.){
+        let cl = prSoft(g,5.);
+        let a = .8*cl.x;
+        let l = prLand(g.n,g.px);
+        let land = prLandMask(l,g.px);
+        let alps = prAlps(g.n,l,g.px);
+        let shelf = smoothstep(PR_SEA-.04,PR_SEA,l)*(1.-land);
+        let tex = psFbm(g.n+vec3f(4.,4.,1.),30.,6,.55,g.px);
+        let sea = mix(vec3f(.0012,.0028,.0055),vec3f(.003,.010,.013),shelf);
+        // 1.4x after the first measure (mean .56 of soft): moonlight need not be darker than soft.
+        var ground = mix(sea,vec3f(.007,.010,.013)*(.8+.4*tex),land);
+        ground = mix(ground,vec3f(.084,.10,.133),alps.x);
+        terrain = mix(ground*(1.-cl.z),vec3f(.077,.092,.119)*cl.y,a)*g.day;
+        terrain += prLights(g,prSettle(g,l,land,alps),a,1.4);
+    }
+    let s = prSoftAir();
+    return prFinish(g,terrain,PrAir(.35*s.haze*vec3f(.8,.95,1.2),.3*s.halo,.12*s.line,1.));
+}
+
+// Everything in the film's light: day cloud with relief and shadow, deep sea and glint, snow
+// ranges, the light web, the bluer limb.
+fn variantAll(g: PsGlobe) -> vec3f {
+    var terrain = vec3f(0.);
+    if(g.limb>0.){
+        let cl = prDay(g);
+        let l = prLand(g.n,g.px);
+        let land = prLandMask(l,g.px);
+        let alps = prAlps(g.n,l,g.px);
+        let glint = vec3f(.8,.86,.92)*.4*psGlint(g,.05)*(1.-land)*(1.-cl.x);
+        terrain = (mix(prGround(g,l,land,alps,.6,1.)*(1.-cl.z),PS_BRIGHT*.9*cl.y,cl.x)+glint)*g.day;
+        if(cityLights) {
+            terrain *= PS_CITY;
+            terrain += prLights(g,prSettle(g,l,land,alps),cl.x,1.);
+        }
+    }
+    return prFinish(g,terrain,prDayAir());
+}
+
+// The restrained one: soft with the bay gone, the sea a little deeper, half-strength snow and
+// the light web at .8.
+fn variantQuiet(g: PsGlobe) -> vec3f {
+    var terrain = vec3f(0.);
+    if(g.limb>0.){
+        let cl = prSoft(g,3.6);
+        let l = prLand(g.n,g.px);
+        let land = prLandMask(l,g.px);
+        let alps = prAlps(g.n,l,g.px);
+        terrain = mix(prGround(g,l,land,alps,.8,.5)*(1.-cl.z),PS_BRIGHT*cl.y,cl.x)*g.day;
+        if(cityLights) {
+            terrain *= PS_CITY;
+            terrain += prLights(g,prSettle(g,l,land,alps),cl.x,.7);
+        }
+    }
+    return prFinish(g,terrain,prSoftAir());
 }

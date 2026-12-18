@@ -13,6 +13,17 @@ node scenes/serenity_studies/planet/study.cjs --only original,blend --skip clips
 node scenes/serenity_studies/planet/study.cjs --big blend,cities  # also 2400x1040 stills
 ```
 
+Round 2 (toward the owner's ISS photographs) writes its own folder and page, and reuses round 1's cached frames:
+
+```sh
+node scenes/serenity_studies/planet/study.cjs --out planet-round2 --stills 7,10.25,12 \
+  --only original,soft,quiet,web,alpine,all,daylit,moonlit --big moonlit,web,daylit,alpine --check0
+```
+
+`--check0` renders variant 0 and `fitted-native.cjs` now and stops if their RGBA differs. `--dry` prints the
+cache keys and the frame count. The page is `~/git/loft/out/serenity-studies/planet-round2/index.html` (built by
+`page2.py`; the photograph crop pairs are listed in `pairs2.json`).
+
 Each render batch runs under `agent-build --gpu-share` and lasts under about 8 minutes. Pass `--direct` if you
 are already inside a GPU slot. A frame is cached by a hash of the shared sources, the
 WGSL chunks the variant actually reaches (its dispatcher case, its handler and everything
@@ -39,6 +50,13 @@ These are defined in [variants.js](variants.js) and rendered by the handler of t
 | 8 | crisp | The original layout and light level with structure inside it: a mean-preserving threshold of rank-normalised gradient noise, giving frayed cells, holes, filaments, sunward-lit tops and offset shadows |
 | 9 | charted | Crisp cloud at 85% over a teal-grey coastline; lights gather on coasts and metros and stop at the sea |
 | 10 | final | Charted judged at film size: cloud at 92%, coast at 85% contrast |
+| 11 | soft | The original soft cloud with wisps where it thins, gentle sunward shading and a faint blurred shadow, over charted coasts at 78% with lights along the shore |
+| 12 | web | Soft, with the lights as a web: amber points along coasts, rivers and highways, white in metros, blooming through cloud; the dark bay moved away |
+| 13 | alpine | Web plus snow ranges cut by a dendritic valley net, lights in the valleys |
+| 14 | daylit | The film's real sun as the day photograph: cumulus, sheets and fronts with relief and shadows, black sea and glint, blue limb, no lights |
+| 15 | moonlit | Not the film's light: night under a full moon, blue-grey cloud, snow, the light web, green and red airglow |
+| 16 | all | Daylit's cloud and sea with alpine's snow and lights and the blue limb |
+| 17 | quiet | Soft with the bay gone, a deeper sea, half snow and the web at .8 |
 
 To add a variant, append a row to `variants.js` with the next id, add
 `case <id>u: { return <handler>(g); }` to `studyPlanet()` and write the handler. Handlers

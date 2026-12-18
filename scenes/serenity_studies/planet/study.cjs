@@ -1,5 +1,6 @@
 // Planet study runner. From the worktree root:
 //   node scenes/serenity_studies/planet/study.cjs [--only a,b] [--big a,b] [--skip clips,shimmer] [--direct]
+//     [--out planet-round2 --stills 7,10.25,12] [--check0]
 // Renders every variant in variants.js through fitted.loft (the shot) and
 // planet-only.loft (no ship), caches each frame by content hash, and writes
 // sheets, crops, clips, metrics and index.html to ~/git/loft/out/serenity-studies/planet/.
@@ -13,15 +14,18 @@ const variants=require('./variants.js')
 const rig=require('../../orbital_burn/fitted-lens.js')()
 const {prepare,dir:assetDir}=require('../../orbital_burn/fitted-assets.cjs')
 
-const OUT=path.join(os.homedir(),'git/loft/out/serenity-studies/planet')
-const CACHE=path.join(OUT,'cache'),WORK=path.join(root,'out/serenity-study-planet')
+// --out names the round's folder. Frames already in round 1's cache are reused, new ones go to the round's own.
+const argv=process.argv.slice(2)
+const opt=(name,fallback)=>{const i=argv.indexOf(name);return i<0?fallback:argv[i+1]}
+const ROUND=opt('--out','planet')
+const OUT=path.join(os.homedir(),'git/loft/out/serenity-studies',ROUND)
+const CACHE=path.join(OUT,'cache'),CACHE1=path.join(os.homedir(),'git/loft/out/serenity-studies/planet/cache')
+const WORK=path.join(root,'out/serenity-study-planet')
 const LOFT=process.env.LOFT||path.join(root,'target/lab/loft')
 const GRAPHS={shot:'scenes/serenity_studies/planet/fitted.loft',bare:'scenes/serenity_studies/planet/planet-only.loft'}
 const SMALL='1200x520',LARGE='2400x1040'
 
 // ---- arguments
-const argv=process.argv.slice(2)
-const opt=(name,fallback)=>{const i=argv.indexOf(name);return i<0?fallback:argv[i+1]}
 const list=s=>s?s.split(',').filter(Boolean):[]
 if(argv[0]==='--worker'){worker(argv[1]);process.exit(0)}
 const byName=new Map(variants.map(v=>[v.name,v]))
@@ -47,18 +51,22 @@ function sourceKey(v){
     dispatch,...[...seen].sort().map(k=>chunks.get(k)),String(v.id),fs.statSync(LOFT).mtimeMs].join('\0')).digest('hex').slice(0,16)
 }
 const keys=new Map(variants.map(v=>[v.name,sourceKey(v)]))
-const job=(v,graph,time,size)=>({variant:v.name,id:v.id,graph,time:+time.toFixed(4),size,
-  file:path.join(CACHE,`${v.name}-${graph}-${time.toFixed(4)}-${size}-${keys.get(v.name)}.png`)})
+const job=(v,graph,time,size)=>{
+  const name=`${v.name}-${graph}-${time.toFixed(4)}-${size}-${keys.get(v.name)}.png`
+  return {variant:v.name,id:v.id,graph,time:+time.toFixed(4),size,
+    file:fs.existsSync(path.join(CACHE1,name))?path.join(CACHE1,name):path.join(CACHE,name)}
+}
 
 // ---- what to render
-const STILLS=[5,7,8.5,10.25,12],CLIP={from:6,to:12,fps:24},SHIMMER=[7,10],STEP=1/48
+const STILLS=list(opt('--stills','5,7,8.5,10.25,12')).map(Number),CLIP={from:6,to:12,fps:24},SHIMMER=[7,10],STEP=1/48
 const jobs=[],clips=[]
 for(const v of chosen){
   for(const t of skip.has('times')?[10.25]:STILLS)jobs.push(job(v,'shot',t,SMALL))
   jobs.push(job(v,'bare',10.25,SMALL),job(v,'bare',10.25,LARGE))
   if(!skip.has('shimmer'))for(const t of SHIMMER)for(const size of [SMALL,LARGE])for(let k=0;k<5;k++)jobs.push(job(v,'bare',t+k*STEP,size))
   if(!skip.has('clips')){
-    const mp4=path.join(CACHE,`${v.name}-clip-${keys.get(v.name)}.mp4`)
+    const clipName=`${v.name}-clip-${keys.get(v.name)}.mp4`
+    const mp4=fs.existsSync(path.join(CACHE1,clipName))?path.join(CACHE1,clipName):path.join(CACHE,clipName)
     const frames=[]
     for(let k=0;k<=(CLIP.to-CLIP.from)*CLIP.fps;k++){
       const j=job(v,'shot',CLIP.from+k/CLIP.fps,SMALL)
@@ -71,6 +79,11 @@ for(const v of chosen){
 }
 // The original's 2400 frame gives the hull mask for the high-frequency measure.
 for(const v of [byName.get('original'),...big])jobs.push(job(v,'shot',10.25,LARGE))
+// Round 2 also shows the top two at 12 s, where the limb (and any airglow) is in frame.
+if(ROUND!=='planet')for(const v of [byName.get('soft'),...big])jobs.push(job(v,'shot',12,LARGE))
+// --check0: variant 0 through the fork against fitted-native.cjs, both rendered now.
+if(argv.includes('--check0'))jobs.push({...job(byName.get('original'),'shot',10.25,SMALL),file:path.join(WORK,'check0-fork.png'),fresh:true},
+  {native:true,time:10.25,size:SMALL,file:path.join(WORK,'check0-native.png'),fresh:true})
 // --cost: GPU frame time of the whole shot and of the planet-only graph, three runs each.
 // The GPU is shared with other agents, so read these as rough relative numbers.
 const costs=[]
@@ -79,26 +92,37 @@ if(argv.includes('--cost'))for(const v of chosen)for(const graph of ['shot','bar
 
 // ---- render missing frames in GPU batches of under 8 minutes
 fs.mkdirSync(CACHE,{recursive:true});fs.mkdirSync(path.join(WORK,'clip'),{recursive:true})
-const seen=new Set(),todo=jobs.filter(j=>!seen.has(j.file)&&seen.add(j.file)&&!fs.existsSync(j.file))
+const seen=new Set(),todo=jobs.filter(j=>!seen.has(j.file)&&seen.add(j.file)&&(j.fresh||!fs.existsSync(j.file)))
+for(const j of todo)if(j.fresh)fs.rmSync(j.file,{force:true})
+if(argv.includes('--dry')){console.log(Object.fromEntries(keys),`${todo.length} to render`);process.exit(0)}
 console.log(`${jobs.length} frames wanted, ${todo.length} to render`)
 const cost=j=>j.size===LARGE?5.5:2.4
 for(let i=0;i<todo.length;){
   let s=0,batch=[]
-  while(i<todo.length&&s<420){batch.push(todo[i]);s+=cost(todo[i]);i++}
+  // 300 s of uncontended frames: a shared GPU runs them up to 2x slower, inside the 10 min slot limit.
+  while(i<todo.length&&s<300){batch.push(todo[i]);s+=cost(todo[i]);i++}
   const file=path.join(WORK,`batch-${process.pid}.json`)
   fs.writeFileSync(file,JSON.stringify(batch))
   const cmd=['node',__filename,'--worker',file]
   if(direct)execFileSync(cmd[0],cmd.slice(1),{stdio:'inherit'})
-  else execFileSync(path.join(os.homedir(),'.local/bin/agent-build'),['--gpu-share','--mem','1.5','--max-wait','40',...cmd],{stdio:'inherit'})
+  // A 2400x1040 frame measures 0.9 GiB: declare 2 GB when the batch has one, 1 GB otherwise.
+  else execFileSync(path.join(os.homedir(),'.local/bin/agent-build'),['--gpu-share','--mem',batch.some(j=>j.size===LARGE)?'2':'1','--max-wait','40',...cmd],{stdio:'inherit'})
   console.log(`rendered ${i}/${todo.length}`)
 }
 for(const j of todo)if(!fs.existsSync(j.file))throw Error('Missing render '+j.file)
+if(argv.includes('--check0')){
+  const rgba=f=>execFileSync('uv',['run','--quiet','--with','pillow','python','-I','-c',
+    'import sys,hashlib;from PIL import Image;print(hashlib.sha256(Image.open(sys.argv[1]).convert("RGBA").tobytes()).hexdigest())',f],{encoding:'utf8'}).trim()
+  const a=rgba(path.join(WORK,'check0-fork.png')),b=rgba(path.join(WORK,'check0-native.png'))
+  console.log(`variant 0 check at 10.25 s 1200x520: fork ${a.slice(0,16)} native ${b.slice(0,16)} ${a===b?'MATCH':'DIFFER'}`)
+  if(a!==b)throw Error('Variant 0 does not match fitted-native.cjs')
+}
 if(costs.length){
   const file=path.join(WORK,'cost-batch.json'),log=path.join(WORK,'cost.log')
   fs.writeFileSync(file,JSON.stringify(costs));fs.rmSync(log,{force:true})
   const cmd=['node',__filename,'--worker',file]
   if(direct)execFileSync(cmd[0],cmd.slice(1),{stdio:'inherit'})
-  else execFileSync(path.join(os.homedir(),'.local/bin/agent-build'),['--gpu-share','--mem','1.5','--max-wait','40',...cmd],{stdio:'inherit'})
+  else execFileSync(path.join(os.homedir(),'.local/bin/agent-build'),['--gpu-share','--mem','1','--max-wait','40',...cmd],{stdio:'inherit'})
   const out={},median=a=>a.sort((x,y)=>x-y)[a.length>>1]
   for(const line of fs.readFileSync(log,'utf8').trim().split('\n')){
     const [name,graph,ms]=line.split(' ');((out[name]??={})[graph]??=[]).push(+ms)
@@ -154,9 +178,10 @@ if(!fs.existsSync(maskLarge))fs.writeFileSync(maskLarge,Buffer.from(warp(10.25,1
 const plan={out:OUT,variants:variants.map(v=>({...v,key:keys.get(v.name),chosen:chosen.includes(v)})),
   stills:STILLS,small:SMALL,large:LARGE,shimmer:SHIMMER,step:STEP,big:big.map(v=>v.name),
 jobs:jobs.filter(j=>!j.file.startsWith(WORK)),warps,mask,maskLarge,
-  clips:clips.map(c=>({name:c.v.name,mp4:c.mp4}))}
+  clips:clips.map(c=>({name:c.v.name,mp4:c.mp4})),metricsOnly:ROUND!=='planet'}
 fs.writeFileSync(path.join(WORK,'plan.json'),JSON.stringify(plan))
 execFileSync('uv',['run','--quiet','--with','pillow','--with','numpy','python','-I',path.join(here,'publish.py'),path.join(WORK,'plan.json')],{stdio:'inherit'})
+if(ROUND!=='planet')execFileSync('uv',['run','--quiet','--with','pillow','--with','numpy','python','-I',path.join(here,'page2.py'),path.join(WORK,'plan.json')],{stdio:'inherit'})
 
 // ---- one batch inside the GPU slot
 function worker(file){
@@ -165,6 +190,7 @@ function worker(file){
   const tables=path.join(root,'out/serenity-study-planet/tables')
   fs.mkdirSync(tables,{recursive:true})
   for(const j of batch){
+    if(j.native){execFileSync('node',['scenes/orbital_burn/fitted-native.cjs','Flight',String(j.time),j.size,j.file],{stdio:['ignore','ignore','inherit']});continue}
     const [w,h]=j.size.split('x').map(Number),pose=rig.pose('Flight',j.time)
     const data={Lens:rig.pack(pose,w,h),Dials:rig.dials(),Gear:rig.gearRows(pose.fold),
       Planet:new Float32Array([j.id,j.graph==='bare'?1:0,0,0])}

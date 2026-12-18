@@ -1,0 +1,110 @@
+[
+ {
+  "variant": "moonlit",
+  "time": 12,
+  "box": [
+   0,
+   120,
+   900,
+   520
+  ],
+  "photo": "earth-night-a22.jpg",
+  "photo_box": [
+   0,
+   270,
+   760,
+   560
+  ],
+  "caption": "moonlit, 12 s, the limb \u00b7 a22: green airglow shell, red above, stars down to it"
+ },
+ {
+  "variant": "moonlit",
+  "time": 12,
+  "box": [
+   0,
+   600,
+   900,
+   1000
+  ],
+  "photo": "earth-night-a09.jpg",
+  "photo_box": [
+   120,
+   300,
+   880,
+   640
+  ],
+  "caption": "moonlit, 12 s, land \u00b7 a09: snow ranges and lights threading the valleys"
+ },
+ {
+  "variant": "web",
+  "time": 10.25,
+  "box": [
+   0,
+   0,
+   900,
+   400
+  ],
+  "photo": "earth-night-a09.jpg",
+  "photo_box": [
+   220,
+   110,
+   980,
+   430
+  ],
+  "caption": "web, 10.25 s (out of focus in the film) \u00b7 a09: lights along coasts and valleys"
+ },
+ {
+  "variant": "daylit",
+  "time": 12,
+  "box": [
+   0,
+   320,
+   900,
+   720
+  ],
+  "photo": "earth-day.webp",
+  "photo_box": [
+   0,
+   330,
+   780,
+   683
+  ],
+  "caption": "daylit, 12 s, 100% at 2400 \u00b7 the day photograph: cloud texture, contrast, the blue limb"
+ },
+ {
+  "variant": "daylit",
+  "time": 10.25,
+  "box": [
+   0,
+   0,
+   900,
+   400
+  ],
+  "photo": "earth-day.webp",
+  "photo_box": [
+   120,
+   300,
+   900,
+   650
+  ],
+  "caption": "daylit, 10.25 s (out of focus in the film) \u00b7 day photograph, cumulus fields"
+ },
+ {
+  "variant": "alpine",
+  "time": 12,
+  "box": [
+   0,
+   600,
+   900,
+   1000
+  ],
+  "photo": "earth-night-a09.jpg",
+  "photo_box": [
+   100,
+   320,
+   860,
+   620
+  ],
+  "caption": "alpine, 12 s, land \u00b7 a09 under a full moon"
+ }
+]
