@@ -131,3 +131,22 @@ Dials row 268 = (signal speed u/s, wave distance blend, any direction, 0); all z
   outward-only test `dr > .004` becomes "or any direction and the two embers are apart" (so inward and tangential hops are allowed).
 - The refractory test `cool` (no ignition within .54 of a clock period of the last one) is untouched and stops immediate ping-pong.
 - The recorder also bins the glow of the outer half of the wall into 32 angles per tick (`Angles`), drawn under the strip.
+
+## Recipes, glow mix, one flash
+
+- `settings.js` holds `RECIPES` (slug, one line, patch) and `recipeState(slug)`; the integrated film can load a swarm by slug. Recipes set
+  the swarm, curve, signal and look and leave the view alone. `rim-snap` is marked recommended.
+- Glow mix (Dials row 269): the film's two sources are `pilotGain * hot * (.72+.28 vol)` (wave ignition, .84) and
+  `pulse * (base + flicker * vol)` (clock flash, .46 and .12); the page can set the three numbers (zero allowed) and solo either one
+  (drawing only, from `mirror.w`, the wave's share of the glow, passed to the sprite).
+- **One flash** (Dials row 270 = on, energy, brightness level, spread; off is the film, original expressions unchanged):
+  an ember only flashes. The clock wrapping and the wave igniting it are one event: `phase = 0; age = 0; energy = E * envelope`
+  (an ignition fires the ember's own clock, so it next flashes on its own one period later). One envelope, `pulse` (the glow curve, or the
+  film's exponential), time constants scaled by `13/(13+4 escape)` and a damped volatility factor `mix(1, 7.5/(6+3 vol), .35)`;
+  one brightness `level + spread * vol`; no `hot` term. An ignited ember (age 0) nudges its neighbours like any flasher.
+  Refractory: an ignition is accepted only when `age * rate > .54` (more than .54 of a cycle since the ember's last flash of either kind),
+  so one just ignited, or just flashed on its own clock, ignores it; nudges keep the film's first-15%-of-a-cycle gate. The relay,
+  the pilot's `center` test and the cue sheet are unchanged.
+- Look 18, **fizzle** (`lab.wgsl`): temperature `T = 1.25 exp(-tau/(.38 cool))` of the time `tau` since the flash colours the burn
+  (`fire(T)`: white-gold, orange, deep red); an irregular head shrinks and mottles as the glow dies; a sputter whose rate (5 to 25 Hz) and depth fall with the glow;
+  up to five fine sparks in the first .1 to .26 s; below 4 px the mottling fades to its mean.

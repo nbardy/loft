@@ -68,15 +68,24 @@ async function main(mode) {
       for(const [name,s] of sets){const r=await measure(page,s,{phaseTimes:times});console.log(name+'\n   '+fmtM(r)+'\n   JSON '+JSON.stringify({sync:+r.sync.toFixed(3),ratio:+r.ratio.toFixed(1),m:r.m.map(x=>+x.toFixed(3)),mOverM0:+r.mOverM0.toFixed(2),reach:+r.reachRadius.toFixed(3)}))}
     }
     if(mode==='one') {
-      const S=await page.evaluate(()=>({FILM:lab.S.FILM,rs:lab.S.recipeState('rim-snap')}))
+      const S=await page.evaluate(()=>({FILM:lab.S.FILM,rs:lab.S.recipeState('rim-snap-film')}))
       const film=S.rs,one={...film,behaviour:'one',look:18}
       const sets=[['film behaviour, rim-snap curve',film],['one flash energy 1.0',one],['one flash energy .76',{...one,flashEnergy:.76}],['one flash energy 1.0, pilot off',{...one,pilot:.0001}],['film behaviour, pilot off',{...film,pilot:.0001}]]
       for(const [name,s] of sets){const r=await measure(page,s);console.log(name+'\n   '+fmtM(r))}
+      if(process.env.NOSHOTS)return
       await page.evaluate(s=>lab.set(s),one);await page.evaluate(()=>lab.restart());await sleep(5200)
       await page.evaluate(()=>document.getElementById('panel').scrollTo(0,0));await shot(page,'one-flash-axis')
       const box=await page.locator('#stage').boundingBox()
       for(let k=0;k<3;k++){await page.screenshot({path:path.join(SHOTS,'one-flash-crop-'+k+'.png'),clip:{x:box.x+box.width/2-150,y:box.y+box.height/2-100,width:300,height:200}});await sleep(120)}
       await page.evaluate(()=>lab.set({view:'beside',arms:.45}));await sleep(1500);await shot(page,'one-flash-beside')
+    }
+    if(mode==='onelook') {
+      await page.evaluate(()=>{lab.set(lab.S.recipeState('rim-snap'));lab.restart()});await sleep(6200)
+      await page.evaluate(()=>document.getElementById('panel').scrollTo(0,0));await shot(page,'one-flash-axis')
+      const box=await page.locator('#stage').boundingBox()
+      for(let k=0;k<3;k++){await page.screenshot({path:path.join(SHOTS,'one-flash-crop-'+k+'.png'),clip:{x:box.x+box.width/2-120,y:box.y+box.height/2-80,width:240,height:160}});await sleep(200)}
+      await page.evaluate(()=>lab.set({view:'beside',arms:.45}));await sleep(1500);await shot(page,'one-flash-beside')
+      console.log(JSON.stringify(await page.evaluate(()=>({tick:lab.tick,rates:lab.rates(),gpu:lab.gpuMs()}))))
     }
     if(mode==='mix') {
       await page.evaluate(()=>lab.restart());await sleep(300)
