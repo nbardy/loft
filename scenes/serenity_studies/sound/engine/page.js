@@ -3,7 +3,7 @@
 //   node scenes/serenity_studies/sound/engine/page.js
 // Writes ~/git/loft/out/audio-engine/ (env AUDIO_ENGINE_OUT overrides): index.html, metrics.json,
 // <id>.wav (16-bit, 18 s), media/<id>-6s.{wav,mp4}. Rows come from OUT/stages.json (created with the
-// two initial rows if missing, never rewritten): {id, title, note, engine | stem, gain_from?}.
+// two initial rows if missing, never rewritten): {id, title, note, engine | stem, gain_from?, rest?: "none", clip_only?}.
 //
 // What it reproduces from ../render.js --round 3 (render.js runs on require, so nothing can be imported;
 // functions copied from it are marked "render.js"):
@@ -180,13 +180,16 @@ function jsStem(name, render, file) { // render.js `stem`
 }
 const fizz = jsStem('fizz', require(path.join(STUDY, 'engines/fizz.js')), 'engines/fizz.js')
 const ZERO = {L: new Float32Array(LENGTH), R: new Float32Array(LENGTH)}
-const mixOf = (c, g, bed, n = LENGTH) => { // render.js mixOf / openingLufs (n = FIVE)
+// A row with rest: "none" carries the film's other stems itself (its stem holds the throat too),
+// so the JavaScript rest is left out of its mix.
+const mixOf = (c, g, bed, n = LENGTH, others = rest) => { // render.js mixOf / openingLufs (n = FIVE)
   const L = new Float64Array(n), R = new Float64Array(n)
   for (let i = 0; i < n; i++) {
-    L[i] = scale0 * (rest.L[i] + bed.L[i] + g * c.L[i]); R[i] = scale0 * (rest.R[i] + bed.R[i] + g * c.R[i])
+    L[i] = scale0 * (others.L[i] + bed.L[i] + g * c.L[i]); R[i] = scale0 * (others.R[i] + bed.R[i] + g * c.R[i])
   }
   return {L, R}
 }
+const restOf = row => row.rest === 'none' ? ZERO : rest
 const OFFSET = .8 // round 3
 const target = lufs(exact.L, exact.R, 0, FIVE) + OFFSET
 
@@ -201,7 +204,7 @@ function gainOf(row) {
     const c = chamberOf(row)
     let lo = -100, hi = 60
     for (let k = 0; k < 40; k++) {
-      const mid = (lo + hi) / 2, m = mixOf(c, 10 ** (mid / 20), fizz, FIVE)
+      const mid = (lo + hi) / 2, m = mixOf(c, 10 ** (mid / 20), fizz, FIVE, restOf(row))
       if (lufs(m.L, m.R, 0, FIVE) < target) lo = mid; else hi = mid
     }
     g = 10 ** ((lo + hi) / 40)
@@ -228,7 +231,7 @@ for (const row of rows) {
   if (row.id === 'original') { mix = exact; row.gain_db = null }
   else {
     const g = gainOf(row)
-    mix = mixOf(chamberOf(row), g, fizz)
+    mix = mixOf(chamberOf(row), g, fizz, LENGTH, restOf(row))
     row.gain_db = 20 * Math.log10(g)
   }
   mixes.set(row.id, mix)
@@ -347,7 +350,7 @@ const section = row => `<section>
   <h2>${esc(row.id)} · ${esc(row.title)}</h2>
   <p class="note">${esc(row.note || '')}${row.gain_from ? ` Mix gain taken from <code>${esc(row.gain_from)}</code>.` : ''}</p>
   <p class="label">First 6 s</p><audio controls preload="none" src="${row.clip_wav}"></audio>
-  <p class="label">Whole film (18 s)</p><audio controls preload="none" src="${row.wav}"></audio>
+  ${row.clip_only ? '<p class="note">This stage scores the opening only, so there is no whole-film mix to play.</p>' : `<p class="label">Whole film (18 s)</p><audio controls preload="none" src="${row.wav}"></audio>`}
   ${row.clip_mp4 ? `<p class="label">First 6 s with the picture</p><video controls playsinline preload="metadata" src="${row.clip_mp4}"></video>` : '<p class="note">No picture clip: the film file was not found.</p>'}
   ${meterTable(row)}${diffNote(row)}
 </section>`
