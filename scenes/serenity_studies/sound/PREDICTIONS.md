@@ -1,0 +1,253 @@
+# Firefly engines: physics and predictions
+
+Written before the first render. Results are scored at the end.
+
+## The shot, as the replay gives it
+
+The camera sits on the axis in the nozzle (z = −2.19), looking up a fused-quartz bulb 0.845 m long whose
+radius narrows from 0.433 m at the closed top (z = −1.354) to 0.09 m at the throat. The embers burn at
+z = −1.49 to −1.99, 0.2–0.7 m from the lens. The camera does not move until 3.3 s, is 0.6 m from the throat
+centre at 5 s and leaves the glass between 5.5 and 6.5 s.
+
+In the first five seconds the replay holds 2 synchronized clock flashes, 58 at 0.823 s and 156 at 3.948 s,
+each on the axis (mean radius fraction 0.09). Each is followed by an ignition front that relays outward: the
+mean radius fraction of the flashing embers climbs 0.09 → 0.75 in 0.45 s, 4–17 flashes per 10.4 ms tick. From
+1.5 s to 3.94 s there are no flashes at all. Strikes on the glass follow each front by 0.25–0.7 s
+(1.09–1.52 s and 4.05–4.6 s, up to 6 per tick) and appear one at a time in between. The clock waves repeat
+every 3.125 s (0.82, 3.95, 7.07, 10.20 s), because the pilot clock is 0.32 Hz. Heat climbs from 0.06 to 0.21
+after the second wave.
+
+## The "doot", predicted from the formula
+
+The shipped strike voice is `sin(834·pitch·2πt)·e^(−47t) + 0.48 sin(2174·pitch·2πt)·e^(−72t)`, with pitch
+0.83–1.17 + 0.085 × pressure, faded out at 63–90 ms. That is a pure sine at 692–985 Hz with a 21 ms
+amplitude decay, one per strike, each on a random note. The flash voice is a 5–10 ms chirp that falls from
+630–1110 Hz to 314–790 Hz under band noise, too short to hear as a note.
+
+Prediction: the "doot" is the strike's 834 Hz quartz term. The first is at 0.72 s, before any flash. In the
+quiet 1.9–3.9 s stretch there are 25 lone strikes, median interval about 0.07 s, range 0–0.29 s, and they
+carry more than 60 % of the 400–1600 Hz energy there. They are irregular. The onset autocorrelation of the
+strike stem stays below 0.3. What makes it read as "doot doot doot" is not a beat. It is a lone sine on a
+new note every few tenths of a second, over a quiet bed. Measured peaks will match the formula within the
+FFT resolution, about 10 Hz.
+
+## The five engines
+
+Each takes the replay and writes a chamber stem. Each is mixed with the unchanged throat, iris and jump and
+passed through the shipped return and DC trap. The chamber gain is then set so that 0–5 s has the same
+integrated loudness as the original.
+
+### 1 · quartz: the vessel as a struck shell (modal synthesis inherited; the split-pair shimmer and the
+"light is silent" rule are mine)
+
+What is excited: the cylindrical quartz shell, h = 6 mm, R = 0.43 m, ring frequency 2.18 kHz.
+f² = fb² + fs² (bending + stretching, Donnell–Love). For m = 1 the modes are 289, 325, 336, 433, 484, 556,
+703, 846, 869, 1053, 1256, 1717 Hz. For m = 2 they are 478, 562, 625, 629, 741, 846, 892, 1157, 1564 Hz.
+There are 22 pairs. Each degenerate cos/sin pair is split 0.15–0.4 %, so it beats at 0.4–3 Hz.
+T60 = 2.2 s × √(300/f).
+
+By how much: each strike is a 0.5 ms half-sine force. Its modal weights are cos(nφ)·sin(mπζ) at the
+contact, times the contact spectrum. A flash heats the glass over 22 ms. That cannot reach a 289 Hz mode,
+so light alone is silent.
+
+What radiates and where the listener is: four points on the nozzle wall around the lens and two on the far
+bulb. Radiation efficiency is f/(f + 800). A hull pickup on the nozzle mount fades out as the camera leaves.
+
+What the spectrogram shows: no sound until the 0.72 s strike, then horizontal lines at the frequencies
+above, ringing 1–2 s. They thicken at 1.1–1.5 s, hang through the gap and bloom at 4.05–4.6 s. The
+landing comes 0.1–0.6 s after the 3.95 s flash, because the strikes come after it.
+
+Numbers: flatness < 0.02, salience > 0.8, onset ACF peak < 0.15. Momentary peak at 4.2–4.7 s,
+6–10 LU over the gap.
+
+Risk: it is tonal by design. It could read as a wind chime, a singing bowl or a glass harmonica, which is
+musical rather than physical. The 0.82 s ignition is silent.
+
+### 2 · crackle: thermal fracture (crackling noise, Gutenberg–Richter and Omori inherited; per-flash
+aftershocks tied to the ember's cooling, crack size setting both pulse width and flake pitch, are mine)
+
+What is excited: the ember's crust. A flash heats it faster than heat diffuses.
+
+By how much: a mainshock 5–40 ms after the flash, with E = 20 × Pareto(α = 1.65). Then 6–15 aftershocks
+from Omori, (c + t)^−1.15 with c = 4 ms, over 1.6 s. Their energies are Pareto too, cooling as e^(−t/0.7 s).
+A strike is a shatter: 8–16 cracks within 6 ms at 5× energy, plus a 0.3 s aftershock tail.
+
+What radiates: each crack is a derivative-of-Gaussian pulse of width 22 µs·E^(1/3) and peak E^(1/3), then a
+flake ring at 9 kHz·E^(−1/3), Q = 7. Each one is heard from its ember's position.
+
+The spectrogram: broadband vertical streaks. Their density jumps at 0.82 s and 3.95 s and thins as 1/t. A
+few big low pops come from the heavy tail. The gap is not silent: aftershocks from the first wave and the
+strike shatters carry on.
+
+Numbers: flatness > 0.3, salience < 0.4, ACF peak < 0.1. Momentary peak at 3.95–4.15 s, 10–15 LU over the
+gap.
+
+Risk: it could read as a Geiger counter, popcorn or vinyl crackle rather than fire. It also has the
+highest crest factor of the noise engines.
+
+### 3 · thermoacoustic: the hot gas cavity sings (Rayleigh criterion, Rijke tube and van der Pol limit cycle
+inherited; gain from the measured coherence of the swarm's heat release, mode handover as the front crosses
+the bulb, and pitch following the measured heat are mine)
+
+What is excited: the gas modes of a closed cylinder, L = 0.845 m and R = 0.36 m. They are axial 1 and 2;
+transverse (1,1) and (2,1) as split pairs; radial (0,1); and mixed (1,1,1).
+
+By how much: T = 700 K + 2400 K × heat, with heat smoothed over 0.8 s, so c rises from 582 to about
+695 m/s. At the start the modes are 344, 426, 548, 689, 707 and 887 Hz, and they rise about three
+semitones as the chamber heats. The drive is turbulent heat release, with noise variance Σq²ψ². The gain is
+G = |Σ qψ| / 60, with damping (πf/Q)(1 − G(1 − E)) and Q = 35. The 156-ember burst on the axis gives G ≈ 2.6
+on the radial mode (J0 = 1 at the axis), so that mode self-excites and grows at up to 40 /s. The 58-ember
+burst gives G ≈ 1, a resonant swell without a limit cycle. As the front reaches the glass, the transverse
+modes (J1 is largest at the wall) take over.
+
+What radiates: the standing-wave pressure at four points in the bulb, plus the camera itself, which sits in
+the field while inside.
+
+The spectrogram: faint lines in the gap from the steady glow. At 3.95–4.6 s they brighten by more than
+15 dB and glide upward over 4–6 s. The colour shifts from the radial line (about 890 Hz) to the transverse
+lines (about 430 and 710 Hz) during the front.
+
+Numbers: flatness < 0.05, salience > 0.85, ACF peak < 0.15. Momentary peak at 4.1–4.5 s, more than 12 LU
+over the gap.
+
+Risk: a hum, organ pipe or bottle hoot. A tone every 3.125 s over the full film could feel like a slow
+pulse; the opening has only two. Strikes are kept 28 dB down, so they do not "bonk" the cavity into
+another doot.
+
+### 4 · spark: discharges in a glass bottle (lab spark N-waves, the image-source method and Polack's
+stochastic tail inherited; per-event images in the replay's own vessel geometry are mine)
+
+What is excited: the air, by a discharge in each flashing ember. It is an N-wave, T = 80–250 µs, rounded
+by a 14 µs Gaussian. A strike is a larger discharge, T = 400 µs.
+
+By how much: amplitude 0.5–1 for a flash and 1.1–1.5 for a strike. The quartz reflects with β = 0.9. There
+are 18 image paths: lateral images at 2iR + (−1)^i r, the closed top, and orders up to 2. The late tail is
+noise whose energy is the running sum of spark energies, decaying with T60 = 0.35 s, set 6 dB under the
+direct and early energy, band 340 Hz–6 kHz.
+
+The spectrogram: sharp full-height vertical lines at each flash, with a short haze behind them. The waves
+are a dense salvo across 0.5 s. The gap holds only lone strike snaps with 0.35 s tails.
+
+Numbers: flatness 0.25–0.5, salience 0.3–0.6 (the 2R image spacing, 2.3 ms, gives a weak 430 Hz flutter),
+ACF peak < 0.15. Momentary peak at 3.95–4.1 s, more than 12 LU over the gap.
+
+Risk: the sparse lone snaps in the gap may read as ticks. The flutter may read as a "zing". True peak is the
+most likely of the five to break −1.5 dBTP.
+
+### 5 · flamelet: burning pockets (monopole combustion noise, p ∝ dq/dt, inherited; using the clock
+synchrony as coherence, so N synchronized flamelets add as N while the roar adds as √N, and the quench on
+cold glass are mine)
+
+What is excited: the gas, by each ember's heat release q(t), which is its own light pulse.
+
+By how much: the coherent part is 0.0015 × dq/dt. A single flamelet is a sub-40 Hz thump. The 156 in one
+tick add to a whump about 156× one, against a roar about 12× one. The turbulent part is q(t) × band noise
+around 180–880 Hz. A strike quenches its ember: q falls to zero over 6 ms (a smooth −dq/dt bump) with a 30 ms puff. Under it all
+there is a steady roar of amplitude 3 × heat in 70–700 Hz.
+
+What radiates: 24 fixed points in the bulb (6 azimuths × 2 radii × 2 heights), each heard along its own
+moving path.
+
+The spectrogram: a soft low bed (70–700 Hz) from 0 s. A whump below 60 Hz and a roar bloom at 0.82 s and
+3.95 s, each decaying over about 0.8 s. The gap is a quiet, breathing bed with small puffs.
+
+Numbers: flatness 0.15–0.4, salience < 0.4, ACF peak < 0.1. Momentary peak at 4.0–4.3 s, 8–12 LU over the
+gap.
+
+Risk: it could read as a gas burner or wind noise rather than fireflies. On small speakers the whump is
+inaudible, so the landing relies on the roar.
+
+### Considered and set aside
+
+- Hot metal ticking: stick-slip of the vessel's clamps as they expand. Under a steady strain rate it is a
+  relaxation oscillator, which is a metronome. It is also the hull's sound, not the swarm's.
+- A photoacoustic pressure from the light curve: in this sealed bulb it is the linear part of
+  thermoacoustic and the coherent part of flamelet, so it is already in both.
+
+## Checks, predicted
+
+| Check | Prediction |
+|---|---|
+| Variant 0 | Bit-identical to `out/fitted-loft/score.wav` (SHA-256). The linear split rebuilds it to < 1e-6. |
+| LUFS 0–5 s | Every engine within 0.2 LU of the original by construction, checked independently with FFmpeg's meter. |
+| True peak | Film ≤ −1.79 dBTP for all but spark, whose 0–6 s peak may reach −1 dBTP. |
+| Clicks at start and joins | 0 HF click groups in 0–6 s. The first sample is 0, because the film envelope starts at 0. |
+| Stereo correlation 0–5 s | Original about 0.8; engines 0.4–0.9, quartz lowest. |
+| Transition at 5 s | Largest 100 ms momentary step in 4.6–6 s within 2 LU of the original's. Level after 5.5 s within ±3 LU of the original's. |
+| Regularity | Onset ACF peak below 0.3 for every variant. The doot is not periodic, so this number cannot catch it; tonality (salience) is the discriminating number. |
+
+## Results (first render, scored as rendered)
+
+One change was made after the first render. The flamelet quench was an instantaneous step into an
+exponential, which did not match the stated "q falls in ~3 ms". It is now a 6 ms smoothstep fall. Its
+numbers moved by 0.01. Nothing else was tuned.
+
+**Variant 0.** It is bit-identical to `out/fitted-loft/score.wav`: SHA-256 `163c1813…` for both. The linear
+split `scale × (rest + chamber)` rebuilds it to 6.3e−8. ✓
+
+**The doot.** It is the strike's 834 Hz quartz term, as predicted. ✓
+- Isolated strikes peak within 3 Hz of the formula, a median over 5. ✓
+- Pitches in 0–5 s run 700–976 Hz. ✓
+- The first audible strike is at 0.72 s. ✓
+- There are 26 strikes in 1.9–3.9 s, predicted 25, with a median interval of 0.07 s. ✓
+- The intervals range from 0 to 0.43 s, predicted 0–0.29 s. ✗
+- The strike stem's onset ACF peak is 0.13. ✓
+- Wrong: the strikes carry 22 % of the 400–1600 Hz energy in the gap, not more than 60 %. The throat's duct
+  and case modes fill that band. The doots are heard because each one is a narrow tone: median +3.7 dB
+  over the rest of the mix within ±60 Hz of its pitch, range −11 to +12 dB. Strike stem tonal fraction
+  0.69, salience 0.72. The chamber is only 2.3 % of the opening's energy. Everything else is the throat
+  drone, so the only distinct events the ear finds are these tones.
+
+Spectral flatness proved the wrong tonality measure. Coloured noise (flamelet, crackle) scores near 0 on it,
+like a tone. The page therefore reports **tonal fraction**: the share of 100 Hz–10 kHz power in peaks
+10 dB over the local median spectrum. It separates the engines cleanly.
+
+All chamber figures below are the chamber stem's momentary loudness (BS.1770) at matched film loudness.
+
+| Engine | Tonal fraction | Salience (pred.) | Flatness (pred.) | Onset ACF (pred.) | Gap → landing | Landing at (pred.) | Landing − wave 1 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| original | 0.58 | 0.67 | 0.048 | 0.13 @ 1.23 s | +8.8 LU | 4.3 s | −0.1 LU |
+| quartz | 0.95 | 0.64 (> 0.8 ✗) | 0.000 (< 0.02 ✓) | 0.17 @ 0.41 s (< 0.15 ✗) | +13.5 (6–10 ✗) | 4.5 s (4.2–4.7 ✓) | +5.1 |
+| crackle | 0.00 | 0.15 (< 0.4 ✓) | 0.045 (> 0.3 ✗) | 0.13 @ 0.08 s (< 0.1 ✗) | +15.4 (10–15 ✗) | 4.3 s (3.95–4.15 ✗) | +1.5 |
+| thermoacoustic | 0.77 | 0.72 (> 0.85 ✗) | 0.000 (< 0.05 ✓) | 0.11 (< 0.15 ✓) | +28.7 (> 12 ✓) | 4.1 s (4.1–4.5 ✓) | +6.3 |
+| spark | 0.00 | 0.13 (0.3–0.6 ✗) | 0.327 (0.25–0.5 ✓) | 0.15 @ 1.23 s (< 0.15 ✗) | +13.5 (> 12 ✓) | 4.3 s (3.95–4.1 ✗) | +1.9 |
+| flamelet | 0.00 | 0.16 (< 0.4 ✓) | 0.015 (0.15–0.4 ✗) | 0.11 (< 0.1 ✗) | +29.1 (8–12 ✗) | 4.2 s (4.0–4.3 ✓) | +3.8 |
+
+What the misses say:
+
+- Quartz: salience is lower than predicted because 22 inharmonic modes have no single period. It is still
+  the most tonal engine (0.95).
+- Crackle: the landing is late and barely above wave 1. Most of its energy is in the Omori tails, so the 58
+  and 156 flash waves give similar crackle density.
+- Spark: there is no audible flutter pitch, because the 18 image paths have too many different lengths.
+- Thermoacoustic and flamelet: the steady-glow drives are about 15 dB weaker than I intended, so their
+  gaps are close to silent, 29 dB under the landing. That gives the biggest build of the five. It also
+  leaves the throat drone alone from 1.6 to 3.9 s.
+- Thermoacoustic glide: the first axial line moves from 346 Hz (0.5 s) to 385 Hz (4.3 s), 1.8 semitones,
+  not the three predicted. Heat is smoothed over 0.8 s and peaks only briefly.
+- Every ACF peak stays at or below 0.17, so nothing reads as a metronome.
+
+| Check | Result |
+|---|---|
+| LUFS 0–5 s (FFmpeg) | −26.9 for all six. ✓ |
+| True peak | −1.79 dBTP for the film in all six; the jump sets it. 0–6 s: −10.7 to −12.0 dBTP. Spark was not the worst. ✓ |
+| Clicks 0–6 s | 0 HF click groups. First sample 0. Largest sample step 0.043–0.053. ✓ |
+| Stereo correlation 0–5 s | Full mix 0.88–0.90 for all. The chamber stems alone run 0.04 (spark), 0.12 (original), 0.27 (quartz), 0.59–0.80 (others). ✓ |
+| Transition 4.6–6 s | Largest 100 ms momentary step 1.38–1.48 LU against the original's 1.34. Level over 5.5–7.5 s within 0.10 LU of the original. ✓ |
+| Full meter (`serenity-audio.py`) | Original passes. Every new variant fails `escape_mono`: a 12.4–12.8 dB coherent notch at 5.84 kHz in 9–12.55 s, against a 10 dB gate. ✗ |
+
+The escape-cue notch belongs to the rest of the mix: `rest.wav` alone measures 12.7 dB at 5.84 kHz. In the
+shipped film, the strike and flash noise out in the escape fills it to 6.7 dB. None of the new chamber
+engines has that much 5–6 kHz energy at 9–12.5 s, so the notch shows. It is not in the opening.
+
+## Pick
+
+**Pick: flamelet.** It has no pitch at all (tonal fraction 0), so nothing in it can be a doot. The clock
+flash lands as a coherent whump with a roar bloom at 0.82 s, and again bigger at 3.95 s (+3.8 LU over
+wave 1). It is near silent in between, so the picture's own rhythm carries the build.
+
+**Runner-up: thermoacoustic.** It has the strongest build, +6.3 LU from wave 1 to wave 2. Its loudness
+comes from synchrony itself, and its colour follows the front across the bulb. But it is tonal (0.77), and
+a sustained hum may be heard as the same complaint at a slower pace.
+
+These are meter results only, and the owner's ear is the judge.
