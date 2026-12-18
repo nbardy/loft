@@ -636,7 +636,7 @@ fn snoise3(v:vec3f)->f32 {
 // Octaves are rotated by an irrational rotation so no lattice axis lines up.
 const OCTAVE=mat3x3f(vec3f(0.,.8,.6),vec3f(-.8,.36,-.48),vec3f(-.6,-.48,.64));
 // Band-limited FBM: octave k runs at f0*2.03^k cycles per ember radius and
-// fades out as its wavelength in pixels (rpx/f) falls from 4 to 2.
+// fades out as its wavelength in pixels (rpx/f) falls from 6 to 3.
 // `ridged` 1 gives ridged-multifractal veins (1-|n|), 0 plain FBM.
 fn fbm3(p:vec3f,f0:f32,rpx:f32,octaves:i32,ridged:f32)->f32 {
     var q=p*f0;
@@ -645,7 +645,8 @@ fn fbm3(p:vec3f,f0:f32,rpx:f32,octaves:i32,ridged:f32)->f32 {
     var sum=0.;
     var norm=0.;
     for(var k=0;k<octaves;k++) {
-        let w=smoothstep(2.,4.,rpx/f);
+        // First pass faded from 4 to 2 px and read as grain: keep 3 px or more.
+        let w=smoothstep(3.,6.,rpx/f);
         if w<=0. {break;}
         let n=snoise3(q);
         sum+=a*w*mix(n,1.-2.*abs(n),ridged);
@@ -688,7 +689,9 @@ fn lump(e:Ember,size:f32,rough:f32,rate:f32)->Lump {
     let dir=L.q/max(len,1.e-4);
     // Two octaves of outline; the second only where it has pixels.
     let o=seedVec(e.seed)+vec3f(0.,0.,.05*rate*e.t);
-    let lobe=snoise3(vec3f(dir*1.1,0.)+o)+.45*smoothstep(4.,9.,L.rpx)*snoise3(vec3f(dir*2.6,1.7)+o);
+    // .75 and 1.6 cycles round the outline: 2 to 4 lobes. 1.1 and 2.6 gave
+    // 5 to 7 even lobes, which read as leaves.
+    let lobe=snoise3(vec3f(dir*.75,0.)+o)+.35*smoothstep(4.,9.,L.rpx)*snoise3(vec3f(dir*1.6,1.7)+o);
     let R=1.+rough*L.lod*lobe;
     L.edge=L.rpx*(R-len);
     L.cover=saturate(.5+L.edge);
@@ -712,8 +715,8 @@ fn smallStreak(e:Ember,lod:f32)->vec3f {
 // orange and fades inward to dull red. The field itself creeps over life.
 fn burnSurface(e:Ember,L:Lump)->f32 {
     let life=.07*e.life;
-    let w=vec3f(snoise3(L.p*.9+vec3f(0.,0.,life)),snoise3(L.p*.9+vec3f(5.2,1.3,life)),snoise3(L.p*.9+vec3f(2.7,8.1,life)));
-    let F=fbm3(L.p+.6*w,1.3,L.rpx,4,0.);
+    let w=vec3f(snoise3(L.p*.6+vec3f(0.,0.,life)),snoise3(L.p*.6+vec3f(5.2,1.3,life)),snoise3(L.p*.6+vec3f(2.7,8.1,life)));
+    let F=fbm3(L.p+.9*w,.75,L.rpx,3,0.);
     let fk=flashKick(e);
     let sk=strikeKick(e);
     // Threshold: cold .45 (a few seeds), hot -.35 (most of the face).
@@ -728,7 +731,7 @@ fn burnSurface(e:Ember,L:Lump)->f32 {
     return mix(mean*.9,1.5*rim+.8*behind+.05,L.lod);
 }
 fn burnFront(e:Ember)->vec3f {
-    let L=lump(e,.95,.14,.5);
+    let L=lump(e,.95,.22,.5);
     var light=smallStreak(e,L.lod)+daughters(e,-moveDir(e)*1.8*e.r);
     if L.cover<=0. {return light;}
     let shade=.75+.25*L.n.z;
@@ -743,14 +746,14 @@ fn veinedChar(e:Ember)->vec3f {
     var light=smallStreak(e,L.lod)+daughters(e,-moveDir(e)*1.8*e.r);
     if L.cover<=0. {return light;}
     let life=.05*e.life;
-    let w=vec3f(snoise3(L.p*.7+vec3f(0.,life,0.)),snoise3(L.p*.7+vec3f(4.1,life,2.2)),0.);
-    let v=fbm3(L.p+.5*w,1.6,L.rpx,4,1.);
+    let w=vec3f(snoise3(L.p*.6+vec3f(0.,life,0.)),snoise3(L.p*.6+vec3f(4.1,life,2.2)),0.);
+    let v=fbm3(L.p+.6*w,.9,L.rpx,3,1.);
     let fk=flashKick(e);
-    let sharp=mix(2.,7.,L.lod);
+    let sharp=mix(2.,5.,L.lod);
     let vein=pow(saturate(v),sharp);
-    let speck=smoothstep(.55,.75,snoise3(L.p*5.+vec3f(0.,0.,.15*e.life)))*smoothstep(4.,8.,L.rpx);
-    let char=.05+.05*L.n.z;
-    let t=e.heat*(char+vein*(.55+1.3*fk)+speck*(.6+.6*fk));
+    let speck=smoothstep(.5,.7,snoise3(L.p*3.+vec3f(0.,0.,.15*e.life)))*smoothstep(6.,12.,L.rpx);
+    let char=.08+.06*L.n.z;
+    let t=e.heat*(char+vein*(1.+1.3*fk)+speck*(.7+.6*fk));
     let mean=e.heat*(.25+.3*fk);
     return light+fire(mix(mean,t,L.lod)*1.2)*L.cover;
 }
@@ -766,17 +769,17 @@ fn ashCrust(e:Ember)->vec3f {
     var light=smallStreak(e,L.lod)+vec3f(dot(flakes,vec3f(.3,.5,.2)))*vec3f(.7,.66,.62)*.6;
     if L.cover<=0. {return light;}
     let life=.04*e.life;
-    let A=fbm3(L.p+vec3f(0.,0.,life),1.7,L.rpx,4,0.);
+    let A=fbm3(L.p+vec3f(0.,0.,life),1.,L.rpx,3,0.);
     let ev=spitEvent(e);
     // Exposure: high just after a flash or strike, then the ash returns.
     let bare=exp(-ev.x/.9)*select(.8,1.,ev.z>.5);
-    let th=mix(-.25,.45,bare)+.15*(1.-e.heat);
+    let th=mix(-.3,.45,bare)+.1*(1.-e.heat);
     let g=A-th;
     let aa=max(.04,1.3/L.rpx);
     let ash=smoothstep(-aa,aa,g);
     let lip=exp(-g*g/(aa*aa*2.25));
     let core=fire(e.heat*(.95+.35*fbm3(L.p*1.7,2.,L.rpx,2,0.)));
-    let grey=vec3f(.34,.3,.27)*(.25+.45*e.heat)*(.55+.45*L.n.z);
+    let grey=vec3f(.5,.47,.44)*(.3+.35*e.heat)*(.55+.45*L.n.z);
     let surf=core*(1.-ash)+grey*ash+fire(1.1*e.heat)*lip*.8;
     let mean=core*(1.-saturate(.5-th))+grey*saturate(.5-th);
     return light+mix(mean,surf,L.lod)*L.cover;
@@ -787,10 +790,10 @@ fn ashCrust(e:Ember)->vec3f {
 // burns brighter than the bulk, and patches of the face brighten where they
 // are fed and dim again over a few seconds.
 fn tumblingLump(e:Ember)->vec3f {
-    let L=lump(e,.9,.4,1.1);
+    let L=lump(e,.9,.32,1.1);
     var light=smallStreak(e,L.lod)+daughters(e,-moveDir(e)*1.8*e.r);
     if L.cover<=0. {return light;}
-    let fed=fbm3(L.p+vec3f(0.,.09*e.life,0.),1.1,L.rpx,3,0.);
+    let fed=fbm3(L.p+vec3f(0.,.09*e.life,0.),.8,L.rpx,3,0.);
     let fedPatch=smoothstep(-.1,.45,fed);
     let thin=exp(-max(0.,L.edge)/max(1.2,.18*L.rpx));
     let fk=flashKick(e);

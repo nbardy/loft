@@ -15,9 +15,9 @@ const here=__dirname, root=path.resolve(here,'../../..')
 process.chdir(root)
 const rig=require('../../orbital_burn/fitted-lens.js')()
 const {variants,ORIGINAL,FILM,validate,LOOK_TIMING_NAME,PAGES}=require('./variants.js')
+const OUT=process.env.STUDY_OUT||path.join(os.homedir(),'git/loft/out/serenity-studies/embers')
 // A page may set its own title, intro and still times (by output folder).
 const PAGE=PAGES[path.basename(OUT)]??{}
-const OUT=process.env.STUDY_OUT||path.join(os.homedir(),'git/loft/out/serenity-studies/embers')
 const CACHE=path.join(OUT,'.cache')
 const LOFT=path.resolve(process.env.LOFT||'target/lab/loft')
 // Round 1's folder: the source of the copied reference clips (read only).
