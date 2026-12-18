@@ -21,7 +21,7 @@ different, rounder engine at 7 and 10.25 s too. throat-modest is the owner's "ta
 miss alone. onion is between them. The arms close around every shape (side-closed) and open without touching
 the glass (least clearance .006, today's, at every opening). The hull shapes change the coupling ring and hinge
 circle, which the film mostly hides; in the side view hull-bold looks crowded at the root.`,
-tubes:`TUBES_NOTE`,
+tubes:`Each tube continues one of the coupling's copper return lines (README: line 4+ is the one the side cameras see): copper down through the base plate, a sight-glass span where the embers show, a glowing quartz mouth. An ember is born at the plate, runs to the mouth in .4 s, leaves with a push and eases into its orbit over another .4 s. From the throat (1 to 3.9 s) the four mouths are glowing rings with streams of embers coming out of them toward the lens: the opening's even swirl gains four sources. From outside, at film size, the tubes are hidden by the glowing gas; they read only with the glass cleared (<i>tubes-close</i>, <i>side-clear</i>, gas at 15%). many-fine and ring were built and baked; their sheet row and clips were still queued when this page was written. From 4.5 s the drive is pinned to the original trace, so the launch is unchanged.`,
 vent:`The vent is a short radial chimney on the ringed neck at the port slot axis, glowing inside. At 7.7 s (before the
 nozzle starts drawing embers out at 8.9 s) it opens for half a second and about 6% of the embers then in the neck
 rise out of it and drift off over 1.6 to 3.4 s. <i>vent-close</i> reads: the chimney, a puff of embers crossing the
