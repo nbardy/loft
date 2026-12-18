@@ -13,7 +13,7 @@ from scipy import signal
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[2] / "tools" / "audio_qa"))
-from math_critic import transients  # noqa: E402
+from math_critic import stereo_metrics, transients  # noqa: E402
 from spectral_metrics import Audio, decode_wav, integrated_lufs, true_peak  # noqa: E402
 
 RATE = 48000
@@ -227,6 +227,7 @@ def variant_metrics(out, v, orig_m, manifest):
         max_step_0_6=float(np.abs(np.diff(x[:six], axis=0)).max()),
         first_sample_abs=float(np.abs(x[0]).max()),
         corr_0_5=float(np.corrcoef(x[:five, 0], x[:five, 1])[0, 1]),
+        escape_notch_db=stereo_metrics(x[int(9 * RATE):int(12.55 * RATE)], RATE)["mono_fold_max_notch_db"] or 0.0,
         corr_chamber_0_5=float(np.corrcoef(ch[:five, 0], ch[:five, 1])[0, 1]),
     )
     m["flatness_chamber"], m["salience_chamber"], m["pitch_chamber_hz"] = tonality(ch[:five].mean(axis=1))
@@ -292,13 +293,17 @@ def main():
               f"w1 {m['chamber_shape']['wave1_peak_lufs']:.1f}@{m['chamber_shape']['wave1_peak_t']:.1f} "
               f"land {m['chamber_shape']['landing_peak_lufs']:.1f}@{m['chamber_shape']['landing_peak_t']:.1f} "
               f"(+{m['chamber_shape']['landing_over_gap_lu']:.1f} gap, {m['chamber_shape']['landing_over_wave1_lu']:+.1f} w1)  "
-              f"after5.5 {m.get('vs_original_5p5_7p5_lu', 0):+.2f}")
-    key = f"{code}:doot:{manifest['variants'][0]['hash']}"
-    result["doot"] = cache[key] if key in cache else doot_report(out, manifest)
-    cache[key] = result["doot"]
+              f"after5.5 {m.get('vs_original_5p5_7p5_lu', 0):+.2f}  escape {m['escape_notch_db']:.1f} dB")
+    if manifest.get("round", 1) == 1:
+        key = f"{code}:doot:{manifest['variants'][0]['hash']}"
+        result["doot"] = cache[key] if key in cache else doot_report(out, manifest)
+        cache[key] = result["doot"]
+    else:
+        result["doot"] = None
     cache_path.write_text(json.dumps(cache))
     (out / "metrics.json").write_text(json.dumps(result, indent=1))
-    print(result["doot"]["summary"])
+    if result["doot"]:
+        print(result["doot"]["summary"])
 
 
 if __name__ == "__main__":

@@ -251,3 +251,85 @@ comes from synchrony itself, and its colour follows the front across the bulb. B
 a sustained hum may be heard as the same complaint at a slower pace.
 
 These are meter results only, and the owner's ear is the judge.
+
+# Round 2: the gas column and the quartz shell (predictions written before rendering)
+
+The owner liked thermoacoustic and quartz. Round 2 varies those two and couples them. All variants share
+one handler, `engines/vessel.js`; the rows in `engines.js` are physical parameters. My round-1 worry
+was that a tone would read as the same complaint as the doot. It was wrong: the ear chose the two tonal
+engines. The doot was ugly because each tone was lone and short, with a new random pitch. A tone that
+belongs to a body and sustains is a different thing. Nothing in round 2 makes lone short tones on random
+pitches. The one exception is `quartz-thin`, a deliberate test of how short the ring can be.
+
+## Shared changes
+
+- **Gap fix.** In round-1 thermoacoustic the steady-glow drive sat 40 dB under the limit cycle. The
+  chamber was 28.7 LU under the landing from 2.0 to 3.6 s. Now the steady glow does two things: it gives a
+  base Rayleigh gain G_b = 0.75·(heat/0.08)^0.5, capped at 0.9, and it drives noise k_b·√heat with
+  k_b = 0.25. The linear bed is then k_b·√heat/√2/√(1 − G_b) ≈ 0.10 in amplitude, against a limit cycle of
+  about 0.8 at the 156-ember wave. Prediction: the thermo-full gap sits **15–20 LU** under its landing.
+- **Escape fix.** The shipped flash grain's band noise is kept without its pitched chirp (`engines/fizz.js`),
+  at the shipped level and outside the engine's gain. Measured before writing it: rest + shipped flash grains
+  gives a 6.6 dB notch at 4.25 kHz. Prediction: every round-2 variant has an escape notch **≤ 8 dB**, under
+  the 10 dB gate.
+
+## Thermoacoustic family
+
+The gas column has 57 oscillators below 1.8 kHz at c = 582 m/s: axial 344/689/1033 Hz, (1,1) 473,
+(1,1,1) 585, (2,1) 784, (0,1) 986, (3,1) 1079 and so on, with the n ≥ 1 modes as split pairs.
+
+| Variant | Physics change | Predicted spectrogram and numbers | Risk to the ear |
+|---|---|---|---|
+| thermo-full | The full mode family, breathing just under threshold (G_b ≈ 0.75–0.9) | Lines visible through the gap, with a bloom at 0.82 s and a bigger one at 3.95 s. Radial (0,1) at 986 Hz leads at the burst, then (1,1)/(2,1)/(3,1) at 473/784/1079 Hz as the front reaches the glass. Gap 15–20 LU under the landing, landing 4.0–4.4 s, tonal fraction > 0.7 | Organ or harmonium chord |
+| thermo-bloom | No base gain, lock gain S0 = 40, Q 60, bed of unresonated gas noise 200–3000 Hz | No lines in the gap, only noise. Lines appear only at 0.85–1.5 s and 3.95–4.7 s. Tonal fraction 0.4–0.7, the lowest of the family. Gap 15–20 LU under the landing | Wind or air hiss, then a hoot |
+| thermo-glide | T = 500 + 6000·heat over 0.3 s, base gain up to 1.6 | Above threshold whenever heat > ~0.1, so the tone sustains after 0.9 s. It fades in the gap as heat drops to 0.076 and reignites at 3.95 s. The axial line glides from 344 Hz (0.5 s) to 450–480 Hz by 6 s, about five semitones | Siren or slide whistle |
+| thermo-unstable | Delayed, saturating heat-release feedback, τ = 1.6 ms·√(0.12/heat), so 2.3 ms cold and 1.2 ms hot; Q 60 | The delay selects modes with cos(2πfτ) > 0: about 400–650 Hz cold and 650–1200 Hz hot. Different lines dominate at the two waves. Sidebands and beating where two neighbours both grow. Tonal fraction 0.5–0.8; ACF < 0.2 | Growl or kazoo buzz; possibly harsh |
+
+## Quartz family
+
+These use the shell formula of round 1 with h, cp and the n and m ranges as parameters. Fused has 123
+oscillators: n = 0 ring at 2184 Hz, 289, 326, 336, 431, 487, 556, 702, 850, 867, 1051… up to 6 kHz.
+
+| Variant | Physics change | Predicted spectrogram and numbers | Risk to the ear |
+|---|---|---|---|
+| quartz-fused | 0.3 ms contact, T60 2.6 s at 300 Hz, modes to 6 kHz | Like round 1 but fuller above 2 kHz. Gap 12–15 LU under the landing at 4.3–4.6 s. Tonal fraction > 0.9 | Wind chime or bell tree |
+| quartz-bowed | Fused, plus turbulent wall-pressure forcing ∝ √(heat + 0.002·flash rate) on every mode | A continuous faint chord of all lines from 0 s, rising with heat. Gap 8–12 LU under the landing | Singing bowl drone; "new age" |
+| quartz-crystal | Only six pairs at 289–850 Hz, T60 3–7 s, split 0.4–1.2 % | Six thick lines that never decay inside 6 s, beating at 1–10 Hz. Gap 5–10 LU under the landing (it all keeps ringing). Tonal fraction > 0.95 | A tuned bell or tremolo pad; too musical |
+| quartz-thin | 3 mm borosilicate, damped mount, T60 0.15–0.8 s, modes from 192 Hz | Short knocks, lines that die in under 0.3 s. Gap 15–22 LU under the landing | **Closest to the doot**: a glass-jar "tok" on each strike |
+| quartz-bright | 80 µs contact, vent hiss 1.5–4.4 kHz behind each strike | Strike columns reach 6 kHz, with hiss after each. Tonal fraction 0.7–0.9. Gap 12–15 LU under the landing | Ice in a glass, or keys |
+
+## Coupled vessel
+
+Gas and shell share one integration. Wall-overlap coupling links only pairs with the same n within 40 % in
+frequency. As the gas heats, its modes cross the shell's at fixed frequencies. With thermo-full's
+temperature law, gas (2,1) at 784 Hz meets the shell's n = 2, m = 1 at 850 Hz when T is 17 % above the
+opening, which is heat ≈ 0.12 after 0.8 s smoothing, about 4.5–5 s. There the pair should split by about
+κ × overlap × f and beat. **I cannot predict the beat rate to better than a factor of three, because the
+overlap integral is computed at run time.**
+
+| Variant | Predicted | Risk to the ear |
+|---|---|---|
+| vessel-coupled (κ 0.012, shell 0.12×) | Both families audible. The gas bed in the gap, glass rings on strikes. Gap 12–18 LU under the landing | Busy: two instruments at once |
+| vessel-locked (κ 0.04, bowed shell, gas base cap 1.2) | The gas self-sustains after the wave. Near crossings, lines bend toward each other (frequency pulling) instead of crossing. The landing is the loudest of round 2 relative to wave 1 | A drone that never stops |
+| vessel-unstable (κ 0.025, delayed-feedback gas, vented strikes) | Rough gas tone with glassy rings and hiss | Harsh |
+
+## Checks (all round-2 variants)
+
+LUFS 0–5 s within 0.2 LU of −26.9. True peak ≤ −1.79 dBTP for the film; the jump sets it. 0 click groups
+in 0–6 s. Largest momentary step in 4.6–6 s within 2 LU of the original's 1.34. Onset ACF peak < 0.2.
+
+## If the swarm changes: slower wave, even spread, 2.3× strikes
+
+Each engine reads only flashes, strikes, positions and heat.
+
+- **Gas variants.** A slower ignition front spreads the coherent sum S over more ticks: the peak |S| falls
+  roughly as 1/(front duration). Bloom and full then tip over threshold later or not at all. The tone
+  grows slower and lower. Glide and unstable depend more on heat than on S, so they change least. An even
+  spatial spread pumps the transverse modes (largest at the wall) more and the radial mode less. Strikes
+  barely touch the gas (kick 0.04).
+- **Quartz variants.** The shell is driven by strikes only (and the bowed variant by heat). 2.3× strikes
+  raises its energy by +3.6 dB and roughly halves the time between rings. The loudness solve then trims the
+  whole chamber by about the same amount. Fused, crystal and bowed become a near-continuous chord. Thin
+  becomes a dense knocking, and that is its main risk. Bright gets busier and more hissy.
+- **Coupled vessel.** Both of the above at once. More strikes put more energy into the shell, and through
+  the coupling into the gas near crossings.
