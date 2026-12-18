@@ -9,9 +9,10 @@ forked unchanged in `film.js`.
 node scenes/serenity_studies/sound/render.js            # every variant, metrics, clips, page
 node scenes/serenity_studies/sound/render.js --pick thermoacoustic   # full film with another engine
 node scenes/serenity_studies/sound/render.js --round 2  # round 2: gas column, quartz shell, coupled vessel
+node scenes/serenity_studies/sound/render.js --round 3  # round 3: quartz rings over a roar and bass hit (engines/low.js)
 ```
 
-Round 2 writes to `out/serenity-studies/sound-round2/`. Its variants are rows of data for one handler,
+Rounds 2 and 3 write to `out/serenity-studies/sound-round2/` and `sound-round3/`. Round 3 solves 0–5 s to the original + 0.8 LU, and its page adds low-band levels, a 150 Hz "laptop" view and the film's launch for comparison. Its variants are rows of data for one handler,
 `engines/vessel.js` (gas modes, shell modes, wall coupling); see the presets at the top of `engines.js`.
 Every round-2 variant also carries `engines/fizz.js`, the shipped flash spray without its pitched chirp,
 at its shipped level. What the Loft sound libraries lack is in [STDLIB_GAPS.md](STDLIB_GAPS.md).
