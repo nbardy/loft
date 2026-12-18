@@ -1,32 +1,72 @@
 # Every resonance of a scene in one bank: bodies and cavities from geometry and
 # material, struck, pushed and heard at places. See design_docs/audio_engine_rework.md.
 #
-# A scene calls `push_and_heard`, runs its own source passes, then `ring`. It writes four functions:
-#   place(j: u) -> v4            [x, y, z] m; w is read by `listen`
-#   mode(i: u) -> v4             [Hz, T60 s, hiss, 0]
+# A scene calls `sound_tables`, runs its own source passes, then `ring`, then
+# stdlib::audio::spatial::listen::listen. It writes four functions:
+#   place(j: u) -> v4               [x, y, z] m; w is read by `listen`
+#   mode(i: u) -> v4                [Hz, T60 s, hiss, 0]; Hz <= 0 leaves the mode out
 #   shape(i: u, j: u, p: v3) -> f   how much mode i moves at place j (position p);
-#                                j == places means a strike at free position p
+#                                   j == places means a strike at free position p
 #   hear(i: u, j: u, p: v3) -> f    how strongly mode i is driven from place j
-# Source passes add into Push (force, turbulent rms, pitch offset per place and
-# sample) and may add into Heard. ring clears Push. `listen` clears Heard.
-# Strikes are AUDIO_KIND_IMPACT rows of stdlib::audio::bus AudioEvents: position m,
-# time s on the frame clock, vel_energy.w = impulse, aux.x = contact time s.
+# Levels need no care for decay time: a steady push at a mode's own frequency
+# is heard at the push's level times hear times shape; turbulence of rms 1
+# (the y of a push) at 0.7 times hiss times shape; an impulse J rings at J
+# times shape.
+# A source pass keeps its state best as one struct row of its own table (WGSL
+# `var st = Mine[0]; ... Mine[0] = st;`), with a `.loft` struct of the same layout.
+# Source passes add into Push (x force, y turbulent rms, z pitch offset, per
+# place and sample) and may add into Heard. `listen` clears both.
+# Strikes are AUDIO_KIND_IMPACT rows of stdlib::audio::bus AudioEvents, written
+# no later than the tick they fall in: position m, time s on the frame clock,
+# vel_energy.w = impulse, aux.x = contact time s.
 
-pub struct RingRow { re: u, im: u, rng: u, spare: u }
+pub struct RingRow { re: u, im: u, rng: u, dropped: u }
 pub struct PushRow { push: v4 }
 pub struct HeardRow { value: f }
 
-# Declares Push and Heard. Call it before the first pass that writes either.
-pub schedule push_and_heard(places, block = 500) {
+# Declares the tables sound passes share. Call it once, before the first pass that writes Push or Heard.
+pub schedule sound_tables(modes, places, block = 500) {
   table(Push, row: PushRow, capacity: places * block)
   table(Heard, row: HeardRow, capacity: places * block)
+  table(Ring, row: RingRow, capacity: modes)
+  table(Tone, row: HeardRow, capacity: modes * block)
+  table(Reach, row: HeardRow, capacity: modes * places)
 }
 
-pub schedule ring(modes, places, place, mode, shape, hear, block = 500, rate = 48000, hz = 96) {
-  table(Ring, row: RingRow, capacity: modes + places + 1)
-  pass ring reads [FrameUniform, AudioEvents, AudioBusMeta] writes [Ring, Push, Heard] {
-    dispatch("modal.wgsl", "ring", 1, bus: "bus_rows.wgsl", noise: "noise.wgsl",
-      modes: modes, places: places, block: block, rate: rate, hz: hz,
+# Steps every mode through the tick, one GPU thread each, and adds what each
+# place hears into Heard. Modes do not hear each other inside a stage. When one
+# body must hear another (a hull that hears the bulb's pressure), put its modes
+# later and say how many: the last `third` modes hear everything before them on
+# the same sample, and the `second` modes before those hear the first group.
+pub schedule ring(modes, places, place, mode, shape, hear, second = 0, third = 0, block = 500, rate = 48000, hz = 96) {
+  pass ring_first reads [FrameUniform, AudioEvents, AudioBusMeta, Push] writes [Ring, Heard, Tone, Reach] {
+    dispatch("modal.wgsl", "step", (modes + 63) / 64, bus: "bus_rows.wgsl", noise: "noise.wgsl", stage: 1,
+      modes: modes, second: second, third: third, places: places, block: block, rate: rate, hz: hz,
+      place: place, mode: mode, shape: shape, hear: hear)
+  }
+  pass ring_first_heard reads [FrameUniform] writes [Heard, Tone, Reach] {
+    dispatch("modal.wgsl", "gather", (places * block + 63) / 64, bus: "bus_rows.wgsl", noise: "noise.wgsl", stage: 1,
+      modes: modes, second: second, third: third, places: places, block: block, rate: rate, hz: hz,
+      place: place, mode: mode, shape: shape, hear: hear)
+  }
+  pass ring_second reads [FrameUniform, AudioEvents, AudioBusMeta, Push] writes [Ring, Heard, Tone, Reach] {
+    dispatch("modal.wgsl", "step", (modes + 63) / 64, bus: "bus_rows.wgsl", noise: "noise.wgsl", stage: 2,
+      modes: modes, second: second, third: third, places: places, block: block, rate: rate, hz: hz,
+      place: place, mode: mode, shape: shape, hear: hear)
+  }
+  pass ring_second_heard reads [FrameUniform] writes [Heard, Tone, Reach] {
+    dispatch("modal.wgsl", "gather", (places * block + 63) / 64, bus: "bus_rows.wgsl", noise: "noise.wgsl", stage: 2,
+      modes: modes, second: second, third: third, places: places, block: block, rate: rate, hz: hz,
+      place: place, mode: mode, shape: shape, hear: hear)
+  }
+  pass ring_third reads [FrameUniform, AudioEvents, AudioBusMeta, Push] writes [Ring, Heard, Tone, Reach] {
+    dispatch("modal.wgsl", "step", (modes + 63) / 64, bus: "bus_rows.wgsl", noise: "noise.wgsl", stage: 3,
+      modes: modes, second: second, third: third, places: places, block: block, rate: rate, hz: hz,
+      place: place, mode: mode, shape: shape, hear: hear)
+  }
+  pass ring_third_heard reads [FrameUniform] writes [Heard, Tone, Reach] {
+    dispatch("modal.wgsl", "gather", (places * block + 63) / 64, bus: "bus_rows.wgsl", noise: "noise.wgsl", stage: 3,
+      modes: modes, second: second, third: third, places: places, block: block, rate: rate, hz: hz,
       place: place, mode: mode, shape: shape, hear: hear)
   }
 }
@@ -63,11 +103,9 @@ pub fn sound_speed(t_k: f) -> f { 20.05 * sqrt(t_k) }
 
 # T60 of a resonance of quality q at hz.
 pub fn t60_of_q(hz: f, q: f) -> f { 6.9077553 * q / (3.14159265 * hz) }
-# One minus the squared pole radius of a mode with this T60: multiply a push by it
-# and a steady tone at resonance comes out near its own level, whatever the T60.
+# The factor `ring` puts on a push: one minus the squared pole radius of a mode with
+# this T60. Divide by its square root to drive a mode with a noise signal at noise level.
 pub fn resonant_gain(t60: f, rate: f) -> f { 1.0 - exp(-13.8155106 / (t60 * rate)) }
-# The same for noise: unit-variance noise comes out at rms 1 / sqrt 2, whatever the T60.
-pub fn hiss_gain(t60: f, rate: f) -> f { sqrt(resonant_gain(t60, rate)) }
 # How well a surface mode at hz radiates into air: rises to 1 above the corner.
 pub fn radiation(hz: f, corner_hz: f) -> f { hz / (hz + corner_hz) }
 

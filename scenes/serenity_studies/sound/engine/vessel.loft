@@ -8,7 +8,7 @@
 # ../engines/vessel.js and low.js are its reference. Bake:
 #   node scenes/serenity_studies/sound/engine/check.js   (prints the command it runs)
 use stdlib::audio::bus::{audio_bus_tables}
-use stdlib::audio::modal::{push_and_heard, ring, shell_hz, shell_shape, t60_of_q, resonant_gain, hiss_gain, radiation, hash2, hash3, first_draw}
+use stdlib::audio::modal::{sound_tables, ring, shell_hz, shell_shape, t60_of_q, resonant_gain, radiation, hash2, hash3, first_draw}
 use stdlib::audio::spatial::listen::{listen}
 
 # ---- Levels. The study set these from statistics of the whole cue; check.js
@@ -52,10 +52,13 @@ fn place(j: u) -> v4 {
   [0.0, 0.0, -1.8, 0.0]
 }
 
-# ---- Modes. 0..5: bulb air and hull under the roar. 6..11: the same six under
-# the pulse (the study kept the two apart so only the pulse reaches the glass).
-# 12..134: the quartz shell, 41 per axial order m = 1..3: the breathing ring
-# n = 0, then split pairs n = 1..20.
+# ---- Modes, in the order they hear each other. 0, 1: bulb air under the roar
+# and under the pulse (the study kept the two apart so only the pulse reaches
+# the glass). 2..6 and 7..11: the hull under each, which hears its bulb air at
+# the mount. 12..134: the quartz shell, which hears the wall: 41 per axial
+# order m = 1..3, the breathing ring n = 0 then split pairs n = 1..20.
+fn low_l(i: u) -> u { if i < 2 { 0 } else { (i - 2) % 5 + 1 } }
+fn low_pulse(i: u) -> u { if i < 2 { i } else { (i - 2) / 5 } }
 fn low_hz(l: u) -> f {
   if l == 0 { return 43.0 }      # V 0.27 m^3, throat 0.025 m^2 by 0.45 m, c 600 m/s
   if l == 1 { return 38.0 }
@@ -105,14 +108,14 @@ fn shell_project(k: u) -> f {
 }
 
 fn mode(i: u) -> v4 {
-  if i < 12 { return [low_hz(i % 6), low_t60(i % 6), 0.0, 0.0] }
-  [shell_f(i - 12), shell_t60(i - 12), bow * hiss_gain(shell_t60(i - 12), 48000.0), 0.0]
+  if i < 12 { return [low_hz(low_l(i)), low_t60(low_l(i)), 0.0, 0.0] }
+  [shell_f(i - 12), shell_t60(i - 12), bow, 0.0]
 }
 
 fn shape(i: u, j: u, p: v3) -> f {
   if i < 12 {
-    let l = i % 6
-    let pulse = i / 6
+    let l = low_l(i)
+    let pulse = low_pulse(i)
     if j == 5 { return low_out(l) }
     if j == 4 && pulse == 1 { return 0.2 * low_out(l) }     # the pulse leans on the glass
     if l == 0 && j == 1 + 2 * pulse { return 0.5 }          # bulb pressure loads the mount
@@ -127,13 +130,14 @@ fn shape(i: u, j: u, p: v3) -> f {
 
 fn hear(i: u, j: u, p: v3) -> f {
   if i < 12 {
-    let l = i % 6
-    let pulse = i / 6
-    if l == 0 && j == 2 * pulse { return resonant_gain(low_t60(l), 48000.0) }
-    if l > 0 && j == 1 + 2 * pulse { return resonant_gain(low_t60(l), 48000.0) }
+    let l = low_l(i)
+    let pulse = low_pulse(i)
+    if l == 0 && j == 2 * pulse { return 1.0 }
+    if l > 0 && j == 1 + 2 * pulse { return 1.0 }
     return 0.0
   }
-  if j == 4 { return 0.5 * shell_project(i - 12) * hiss_gain(shell_t60(i - 12), 48000.0) }
+  # The wall's push is band noise, and the study drove the glass with it at noise level.
+  if j == 4 { return 0.5 * shell_project(i - 12) / sqrt(resonant_gain(shell_t60(i - 12), 48000.0)) }
   0.0
 }
 
@@ -173,14 +177,14 @@ schedule Main {
   }
 
   audio_bus_tables(events_cap: 4096, ticks_cap: 2048, stage_cap: 1, sectors_cap: 1)
-  push_and_heard(places: 16)
+  sound_tables(modes: 135, places: 16)
   table(VesselSound, row: Word, capacity: 18496)
   table(Dry, row: Sample, capacity: 8500)
   pass vessel_sources reads [FrameUniform, Vessel, Sprites] writes [AudioEvents, AudioBusMeta, VesselSound, Push, Heard] {
     dispatch("vessel.wgsl", "sources", 1, bus: "../../../../stdlib/audio/bus_rows.wgsl",
       noise: "../../../../stdlib/audio/noise.wgsl", levels: levels, throat: throat_law)
   }
-  ring(modes: 135, places: 16, place: place, mode: mode, shape: shape, hear: hear)
+  ring(modes: 135, places: 16, place: place, mode: mode, shape: shape, hear: hear, second: 10, third: 123)
   # tap_low and tap copy Heard for check.js. A film bake omits them: --omit-pass tap_low --omit-pass tap.
   pass tap_low reads [FrameUniform] writes [Heard, Dry] {
     dispatch("vessel.wgsl", "tap_low", 1, bus: "../../../../stdlib/audio/bus_rows.wgsl",

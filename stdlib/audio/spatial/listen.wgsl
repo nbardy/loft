@@ -1,11 +1,13 @@
 // listen: what is heard at each place, carried to the camera's two ears.
 //
-// The streaming form of propagation.js. A place with w > 0 radiates through
-// air at gain w: per ear, the arrival time of each emitted sample is laid
-// down at knots (SUB per tick), inverted, and the place's history is read
-// back with a cubic. That gives delay, Doppler, spreading, obstruction and
-// head shadow with no pitch multiplier. A place with w < 0 is conducted: it
-// reaches both ears at gain -w with no travel. Heard is cleared afterwards.
+// The streaming form of propagation.js. carry runs one thread per place. A
+// place with w > 0 radiates through air at gain w: per ear, the arrival time
+// of each emitted sample is laid down at knots (SUB per tick), inverted, and
+// the place's history is read back with a cubic. That gives delay, Doppler,
+// spreading, obstruction and head shadow with no pitch multiplier. A place
+// with w < 0 is conducted: it reaches both ears at gain -w with no travel.
+// mix sums the places per sample into AudioOutBlock and ends the tick: it
+// clears Push and Heard.
 //
 // Holes: PLACE(j) -> [x, y, z, w], MIC(eye) -> [reference m, obstruction 0..1],
 // PATH = stdlib::audio::spatial::propagation::arrival_path, PLACES, BLOCK, RATE, HZ.
@@ -19,13 +21,12 @@ const SPAN: u32 = 4096u;            // samples of history per place: 29 m of tra
 
 @group(1) @binding(0) var<storage, read> CameraTrack: array<CameraTrackRow>;
 @group(2) @binding(0) var<storage, read_write> Heard: array<f32>;
-@group(2) @binding(1) var<storage, read_write> Tape: array<f32>;
+@group(2) @binding(1) var<storage, read_write> Push: array<vec4f>;
+@group(2) @binding(2) var<storage, read_write> Tape: array<f32>;
 // Two rows per place, left then right: (knot index, head low-pass, wall pole, glass pole).
-@group(2) @binding(2) var<storage, read_write> Ears: array<vec4f>;
-@group(2) @binding(3) var<storage, read_write> AudioOutBlock: array<vec2f>;
-
-var<private> mix_l: array<f32, N>;
-var<private> mix_r: array<f32, N>;
+@group(2) @binding(3) var<storage, read_write> Ears: array<vec4f>;
+@group(2) @binding(4) var<storage, read_write> Carried: array<vec2f>;   // place, sample
+@group(2) @binding(5) var<storage, read_write> AudioOutBlock: array<vec2f>;
 
 struct Knot { arrive: vec2f, shadow: vec2f, gain: f32, pole: f32 }
 
@@ -65,62 +66,67 @@ fn tape(j: u32, sample: i32, newest: i32) -> f32 {
 }
 
 @compute @workgroup_size(1)
-fn listen() {
+fn carry(@builtin(global_invocation_id) gid: vec3u) {
+    let j = gid.x;
+    if j >= P { return; }
     let first = i32(round(frame.eye.w * f32({{HZ}}))) * i32(N);
     let newest = first + i32(N) - 1;
     let step = i32(N) / SUB;
-    for (var s = 0u; s < N; s++) { mix_l[s] = 0.0; mix_r[s] = 0.0; }
-    for (var j = 0u; j < P; j++) {
-        let place = {{PLACE}}(j);
-        if place.w < 0.0 {
-            for (var s = 0u; s < N; s++) {
-                let v = -place.w * Heard[j * N + s];
-                mix_l[s] += v;
-                mix_r[s] += v;
-            }
-        }
-        if place.w > 0.0 {
-            for (var s = 0u; s < N; s++) {
-                Tape[j * SPAN + (bitcast<u32>(first + i32(s)) & (SPAN - 1u))] = Heard[j * N + s];
-            }
-            for (var ear = 0u; ear < 2u; ear++) {
-                let state = Ears[2u * j + ear];
-                var q = i32(state.x);
-                var lp = state.y;
-                var wall = state.z;
-                var glass = state.w;
-                var a = knot(place.xyz, q, first);
-                var b = knot(place.xyz, q + 1, first);
-                for (var s = 0u; s < N; s++) {
-                    let t = f32(s);
-                    // A nonmonotone arrival (a supersonic path) would stall here; 64 knots is 160 ms.
-                    for (var guard = 0; guard < 64 && t >= b.arrive[ear]; guard++) {
-                        q++;
-                        a = b;
-                        b = knot(place.xyz, q + 1, first);
-                    }
-                    let u = (t - a.arrive[ear]) / max(b.arrive[ear] - a.arrive[ear], 1e-3);
-                    let p = f32(q * step - first) + u * f32(step);
-                    let whole = floor(p);
-                    let x = p - whole;
-                    let at = first + i32(whole);
-                    let s0 = tape(j, at - 1, newest);
-                    let s1 = tape(j, at, newest);
-                    let s2 = tape(j, at + 1, newest);
-                    let s3 = tape(j, at + 2, newest);
-                    let source = s1 + 0.5 * x * (s2 - s0 + x * (2.0 * s0 - 5.0 * s1 + 4.0 * s2 - s3 + x * (3.0 * (s1 - s2) + s3 - s0)));
-                    let pole = mix(a.pole, b.pole, u);
-                    wall += pole * (source - wall);
-                    glass += pole * (wall - glass);
-                    // Low frequencies wrap round the head; highs are shadowed on the far side.
-                    lp += 0.145 * (glass - lp);
-                    let v = place.w * mix(a.gain, b.gain, u) * (lp + (glass - lp) * mix(a.shadow[ear], b.shadow[ear], u));
-                    if ear == 0u { mix_l[s] += v; } else { mix_r[s] += v; }
-                }
-                Ears[2u * j + ear] = vec4f(f32(q), lp, wall, glass);
-            }
-        }
-        for (var s = 0u; s < N; s++) { Heard[j * N + s] = 0.0; }
+    let place = {{PLACE}}(j);
+    if place.w <= 0.0 {
+        for (var s = 0u; s < N; s++) { Carried[j * N + s] = vec2f(-place.w * Heard[j * N + s]); }
+        return;
     }
-    for (var s = 0u; s < N; s++) { AudioOutBlock[s] = vec2f(mix_l[s], mix_r[s]); }
+    for (var s = 0u; s < N; s++) {
+        Tape[j * SPAN + (bitcast<u32>(first + i32(s)) & (SPAN - 1u))] = Heard[j * N + s];
+    }
+    for (var ear = 0u; ear < 2u; ear++) {
+        let state = Ears[2u * j + ear];
+        var q = i32(state.x);
+        var lp = state.y;
+        var wall = state.z;
+        var glass = state.w;
+        var a = knot(place.xyz, q, first);
+        var b = knot(place.xyz, q + 1, first);
+        for (var s = 0u; s < N; s++) {
+            let t = f32(s);
+            // A nonmonotone arrival (a supersonic path) would stall here; 64 knots is 160 ms.
+            for (var guard = 0; guard < 64 && t >= b.arrive[ear]; guard++) {
+                q++;
+                a = b;
+                b = knot(place.xyz, q + 1, first);
+            }
+            let u = (t - a.arrive[ear]) / max(b.arrive[ear] - a.arrive[ear], 1e-3);
+            let p = f32(q * step - first) + u * f32(step);
+            let whole = floor(p);
+            let x = p - whole;
+            let at = first + i32(whole);
+            let s0 = tape(j, at - 1, newest);
+            let s1 = tape(j, at, newest);
+            let s2 = tape(j, at + 1, newest);
+            let s3 = tape(j, at + 2, newest);
+            let source = s1 + 0.5 * x * (s2 - s0 + x * (2.0 * s0 - 5.0 * s1 + 4.0 * s2 - s3 + x * (3.0 * (s1 - s2) + s3 - s0)));
+            let pole = mix(a.pole, b.pole, u);
+            wall += pole * (source - wall);
+            glass += pole * (wall - glass);
+            // Low frequencies wrap round the head; highs are shadowed on the far side.
+            lp += 0.145 * (glass - lp);
+            let v = place.w * mix(a.gain, b.gain, u) * (lp + (glass - lp) * mix(a.shadow[ear], b.shadow[ear], u));
+            if ear == 0u { Carried[j * N + s].x = v; } else { Carried[j * N + s].y = v; }
+        }
+        Ears[2u * j + ear] = vec4f(f32(q), lp, wall, glass);
+    }
+}
+
+@compute @workgroup_size(64)
+fn end_tick(@builtin(global_invocation_id) gid: vec3u) {
+    let s = gid.x;
+    if s >= N { return; }
+    var sum = vec2f(0.0);
+    for (var j = 0u; j < P; j++) {
+        sum += Carried[j * N + s];
+        Heard[j * N + s] = 0.0;
+        Push[j * N + s] = vec4f(0.0);
+    }
+    AudioOutBlock[s] = sum;
 }

@@ -114,8 +114,8 @@ and takes every row whose time falls before the end of the block it is rendering
 
 **The clock belongs to the bake.** Frame n of `loft-tools dump --fps 96` is tick n. The simulation and the sound each
 advance one tick per frame. Sound renders the tick that has just ended, between the two simulation states that bracket
-it, so every control is interpolated and none is extrapolated. The output is one tick late (500 samples), and the bake
-trims it. Sub-tick timing rides on the event's time field.
+it, so every control is interpolated and none is extrapolated. Block k of the output is film time k / hz; the bake
+trims only the lead-in. Sub-tick timing rides on the event's time field.
 
 **Bodies and cavities are described once**, as the three functions `mode`, `shape`, `hear`, in the scene's `.loft`.
 They are pure maths: the compiler checks them, the CPU evaluator can tabulate them, and the GPU runs them. Their state
@@ -130,7 +130,7 @@ a sound-direction choice of the scene.
 ```sh
 ~/.local/bin/agent-build --gpu-share --mem 1 target/lab/loft-tools dump \
   scenes/serenity_studies/sound/engine/vessel.loft --stream --skip-render \
-  --fps 96 --start -1.4583334 --frames 1389 --samples-per-frame 500 --trim-leading-samples 70500 \
+  --fps 96 --start -1.4583334 --frames 1390 --samples-per-frame 500 --trim-leading-samples 70000 \
   --tables Dials=out/fitted-loft/Dials.bin --tables CameraTrack=out/audio-engine/camera.bin \
   --table AudioOutBlock --wav out/audio-engine/vessel.wav
 ```
@@ -233,3 +233,71 @@ New here: places, and one shape function for strike, drive and listen; one bank 
 scene, so sounds share state; coupling as feedback through what is heard; sound rendered one tick behind the
 simulation so nothing is extrapolated; turbulence as a second component of a push; the scene's sources as ordinary
 passes instead of engine voices.
+
+## 11. Rework 2 (18 Dec 2026, after Use 1)
+
+Use 1 is the [friction log](audio_engine_friction.md), F1 to F35. The pass timing settled the order: of 150 ms per
+tick, `ring` took 136, `listen` 10, the scene's sources 1 and the swarm 3.
+
+### What changed
+
+| Change | Removes | How |
+|---|---|---|
+| `ring` steps each mode on its own GPU thread and a second dispatch sums what each place hears | F12 | No mode needs another mode's last sample any more. Modes hear `Push` and this tick's `Heard` as earlier passes left it |
+| Up to three stages in one `ring` call: `second` and `third` count the modes that hear the ones before them | the one-sample delay between bodies | The bulb's air, then the hull at the mount, then the glass at the wall, each on the same sample as its cause |
+| `ring` puts the decay-time factor on every push itself | F7, F31 | A steady push at a mode's frequency is heard at the push's level; turbulence of rms 1 at 0.7. `hiss_gain` is cut, `hear` is a plain weight |
+| `listen` runs one thread per place, then one per sample, and ends the tick by clearing `Push` and `Heard` | part of F12 | |
+| Strikes are found by scanning back from the newest row; no cursor, no order inside a tick | F25 | A row later than the tick is skipped, not a wall |
+| A mode whose frequency is zero or less is absent | F15 | Variants with fewer modes return `[0, ...]` |
+| `sound_tables(modes, places)` replaces `push_and_heard` | | It also declares the per-mode tables the threads need |
+
+Cut: the event cursor and its row, the per-place feedback rows, `hiss_gain`, `push_and_heard`.
+
+### What was chosen not to be fixed, and why
+
+- **Mutual coupling inside a tick.** Two bodies that drive each other on the same sample (glass pumping the gas that
+  drives it) cannot be expressed in the staged bank; Rework 1's serial bank could, at 136 ms a tick. Nothing in the
+  film uses it. A scene that needs it should couple through one tick of delay or wait for a workgroup form.
+- **A second call to `ring`** (one per body) would be the natural shape and is refused by the compiler: a schedule
+  function that holds a pass can be called once, because pass labels must be unique and cannot be parameters. Three
+  stages inside one call are the workaround. The smallest core change is in section 12.
+- **F8, F22 (a push that carries a name).** Keeping the pulse apart from the roar still costs a second copy of bulb
+  and hull. The honest alternative is physical: the glass hears the bulb's pressure, whatever caused it. That changes
+  the study's sound, so it is the author's choice in Use 2, not the engine's.
+- **F10, F18, F28, F30, F34 (levels).** Six numbers still come from the old engine's statistics, and a stem has no
+  absolute level. The fix is a unit: pascals at a place and pascals per full scale at the microphone, with joules
+  and newton seconds from the simulation. That is a decision about the film's calibration and the swarm, not a
+  library edit, and it is the first thing to do next.
+- **F19 (a burst at a free position).** `listen` carries places. A voice at a free position needs a second kind of
+  thing; one use so far.
+- **F1, F3, F5, F6, F13, F16, F17, F20, F21, F23, F24** are properties of the language and compiler: no cross-scene
+  import, includes restated per dispatch, no named constants shared with WGSL, no tables or records in `.loft`, no
+  `tanh`, unused hole arguments accepted, WGSL not validated by `loft check`. Listed for the core's owner in section 12.
+- **F4, F27, F32 (state by hand)** need no engine change: a source's state can be one struct row
+  (`var st = Mine[0]; ... Mine[0] = st;`). The library header now says so.
+- **F11 (tapping `Heard`)**: a library tap could be called once per scene, for the reason above. A scene tap is
+  eight lines.
+
+### Predictions for Rework 2 (written before the bake)
+
+| # | Quantity | Rework 1 | Prediction |
+|---|---|---|---|
+| 11 | Wall time per tick for the vessel bake, shared GPU, three read-backs | 136 to 167 ms | at or below 20 ms |
+| 12 | Glass stems, hiss off, engine minus JavaScript | -68 to -70 dB | at or below -60 dB |
+| 13 | Low layer before the throat | -37.2 dB | -37 dB within 1 dB: the cause is the reference's cut-off pulse below 20 Hz, which the rework does not touch |
+| 14 | Spatial stem | -32.5 dB | -32.5 dB within 1 dB |
+| 15 | Hiss by third octave | 11 of 12 within 1 dB | every band within 2 dB, overall within 0.3 dB (new noise seeds by stage do not apply: seeds are by mode index, and the shell kept its indices) |
+| 16 | Lines in `vessel.loft` | 198 | within 5 of 198: the port is renumbering, not rewriting. The author-facing saving is for Use 2 to measure |
+
+## 12. What the core would need (not done; nothing under `crates/` was touched)
+
+1. **Pass labels of a schedule function called twice.** `crates/loft-passes`: where a `pub schedule` body is
+   instantiated (`loft-check/src/defaults.rs`, the substitution that already rewrites reads, writes and hole values),
+   also accept a parameter in label position, `pass label reads ...`, so `ring(label: hull, ...)` and
+   `ring(label: glass, ...)` are two passes. About 10 lines; one `ring` per body then replaces `second` and `third`.
+2. **An argument no hole receives is an error.** `crates/loft-passes/src/frame_pass.rs` `module()`: after `fill`,
+   report any key of `values` the template never used. About 6 lines. It would have saved two bakes in Use 1 (F21).
+3. **`loft check` validates dispatched WGSL.** It already parses each expanded module to reflect bindings; run the
+   validator on every entry, not only bound globals. Use 1 built this from `loft show` and `naga` (F20).
+4. **`use` of a scene's public schedule from another folder**, or a relative module path (F1, F23).
+5. `tanh` as a builtin; a constant array or record literal indexed in a function (F6, F13, F16).
