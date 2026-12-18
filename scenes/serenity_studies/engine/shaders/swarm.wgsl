@@ -108,12 +108,22 @@ fn engineHash(x:u32)->f32 {
     let w=((v>>((v>>28u)+4u))^v)*277803737u;
     return f32((w>>22u)^w)/4294967296.;
 }
-// From the tube mouth along the tube, then eased into the orbit that locate() gives.
+// Along the tube from the plate entry to the mouth for half the feed time (through the sight glass), then out of the
+// mouth with a push, eased into the orbit that locate() gives.
 fn feedMove(a:ptr<function,Fly>) {
     let e=(*a).elapsed;
     let k=u32(-(*a).feed.w)-1u;
-    let jet=(*a).feed.xyz+FEED_DIR[k].xyz*FEED_PUSH*(1.-exp(-e/(.3*FEED_TIME)));
-    (*a).pos=mix(jet,(*a).pos,smoothstep(.15*FEED_TIME,FEED_TIME,e));
+    let ta=.5*FEED_TIME;
+    if e<ta {
+        let s=e/ta;
+        let p0=FEED_PATH[3u*k].xyz; let p1=FEED_PATH[3u*k+1u].xyz; let p2=FEED_PATH[3u*k+2u].xyz;
+        (*a).pos=select(mix(p1,p2,2.*s-1.),mix(p0,p1,2.*s),s<.5);
+        return;
+    }
+    let e2=e-ta;
+    let t2=FEED_TIME-ta;
+    let jet=(*a).feed.xyz+FEED_DIR[k].xyz*FEED_PUSH*(1.-exp(-e2/(.3*t2)));
+    (*a).pos=mix(jet,(*a).pos,smoothstep(.15*t2,t2,e2));
 }
 // Drawn to the chimney's root (.16 s), up the chimney (to .26 s), then out on a cone with drag.
 fn ventMove(a:ptr<function,Fly>) {
@@ -164,7 +174,7 @@ fn inject() {
     if FEED_ON {
         let k=feedTube(a.azimuth,a.id);
         a.feed=vec4f(FEED_MOUTH[k].xyz,-f32(k)-1.);
-        a.pos=a.feed.xyz;
+        a.pos=FEED_PATH[3u*k].xyz;
     }
     let i=Vessel[0].cursor;
     Flies[i]=a;

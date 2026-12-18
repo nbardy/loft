@@ -28,13 +28,13 @@ const BATCH=Number(process.env.ENGINE_BATCH||60)
 const {sha,mkdir}=B
 
 // The study's picks: the shape and tubes the tube, clip and vent renders use. Change after looking.
-const PICK={shape:'onion',tubes:'few-thick',top:['onion','throat-bold'],vent:'neck-vent'}
+const PICK={shape:'throat-bold',tubes:'few-thick',top:['throat-bold','onion'],vent:'neck-vent'}
 const FILM_TIMES=[1,3.9,5,6,7,10.25]
 // Fixed cameras (the camera study's `side` path with keys held still), the world at `t`, the glass gas and arms as set.
 const VIEWS={
-  'side':{t:6,keys:[[-1.72,.04,-1.78],[0,0,-1.78],36],settings:{...R2.S.clearSmall,arms:[.6,1e3,1e3+1]},
+  'side':{t:6,keys:[[-1.95,.04,-1.85],[0,0,-1.85],44],settings:{...R2.S.clearSmall,arms:[.6,1e3,1e3+1]},
     line:'From port, level with the bulb, arms held 60% open, gas through the glass at 40%.'},
-  'side-closed':{t:6,keys:[[-1.72,.04,-1.78],[0,0,-1.78],36],settings:{...R2.S.clearSmall,arms:[0,1e3,1e3+1]},
+  'side-closed':{t:6,keys:[[-1.95,.04,-1.85],[0,0,-1.85],44],settings:{...R2.S.clearSmall,arms:[0,1e3,1e3+1]},
     line:'The same with the arms held closed: do they still close around the bulb?'},
   'three-quarter':{t:6,keys:[[-1.15,.62,-2.95],[0,0,-1.8],38],settings:{...R2.S.clearSmall,arms:[.6,1e3,1e3+1]},
     line:'Three-quarter from behind and above, arms 60% open.'},

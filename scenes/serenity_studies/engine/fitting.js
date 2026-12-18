@@ -8,11 +8,17 @@ const tipGlow=[235,120,35,0,3] // markerLight: constant warm emission (paint^2.2
 const ventGlow=[190,72,22,0,3]
 const sub=(a,b)=>a.map((x,i)=>x-b[i]), add=(a,b)=>a.map((x,i)=>x+b[i]), mul=(a,k)=>a.map(x=>x*k)
 const unit=a=>mul(a,1/Math.hypot(...a))
-module.exports=(tube,vent)=>function engineFitting({pipe,grid,carbon,steel,gold}) {
+module.exports=(tube,vent)=>function engineFitting({pipe,grid,carbon,steel,gold,copper}) {
   const fg=S.feedGeometry(REST,tube)
   for(const c of fg.chains) {
-    const ref=c.closed?[0,0,1]:[1,0,0]
-    pipe(c.points,c.r,c.tip?steel:carbon,ref,c.r<.008?6:10)
+    const ref=c.closed?[0,0,1]:[1,0,0], sl=c.r<.008?6:10
+    if(c.glass) {
+      // Copper up to the sight glass and after it; the span itself has no wall, held by two collars.
+      const [i,j]=c.glass, a=c.points[i], b=c.points[j], d=unit(sub(b,a))
+      pipe(c.points.slice(0,i+1),c.r,copper,ref,sl)
+      pipe(c.points.slice(j),c.r,copper,ref,sl)
+      for(const p of [a,b])pipe([sub(p,mul(d,.006)),add(p,mul(d,.006))],c.r*1.4,gold,ref,sl)
+    } else pipe(c.points,c.r,copper,ref,sl)
     if(c.tip) {
       // A glowing collar at the mouth, a little proud of the tube.
       const m=c.points.at(-1), d=unit(sub(m,c.points.at(-2)))

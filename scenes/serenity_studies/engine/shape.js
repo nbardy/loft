@@ -34,19 +34,25 @@ const SHAPES=[
    line:'My proportion: the neck in 17% (r .125), the bulb filled late (peak 72% of the way aft) so its shoulder sits right on the neck.'},
 ]
 
-// Feed tubes. Each tube is a polyline from the base plate (t 1.358) to a mouth; an ember is born at the mouth of the
-// tube that serves its birth sector, pushed along the mouth direction, and eased into its orbit over `feed` seconds.
+// Feed tubes: the ends of the coupling's copper return lines. The drum carries 16 lines (8 pairs) at r .437 from
+// t 1.005 to 1.295, at azimuths j*45 deg +- 15.2 deg (mesh.js: beam at(.437, +-.116, ...)). A tube continues one line:
+// from the line's aft end (r .437, t 1.29) down through the base plate (r .31, t 1.375), along a sight-glass span
+// (glass: [i, j], two collars and no wall, so the embers show) and on to a glowing quartz mouth. An ember is born at
+// the plate entry of the tube that serves its birth sector, runs along the tube for half its feed time, leaves the
+// mouth with a push and eases into its orbit (feedMove in shaders/swarm.wgsl).
+const LINE=.116/.437 // a return line's azimuth offset from its pair's axis, radians
 const TUBES=[
   {name:'none', kind:'none', line:'No tubes: embers appear in place (the film).'},
-  {name:'few-thick', kind:'tubes', feed:.7, push:.12,
-   line:'Four dark tubes (r .016) from the base plate, each feeding two of the eight birth sectors; mouths glow at r .22, t 1.52.',
-   tubes:Array.from({length:4},(_,i)=>({az:(2*i+.5)*PITCH,path:[[.30,1.358],[.29,1.40],[.22,1.52]],r:.016}))},
-  {name:'many-fine', kind:'tubes', feed:.6, push:.09,
-   line:'Sixteen fine capillaries (r .0065), two per sector, alternately short (to t 1.46) and long (to t 1.60), mouths glowing.',
+  {name:'few-thick', kind:'tubes', feed:.8, push:.10,
+   line:'Four copper feed tubes (r .016) continuing return lines 0+, 2+, 4+, 6+ through the base plate; a sight glass at t 1.375-1.45, quartz mouths at r .22, t 1.53. Each feeds two of the eight birth sectors.',
+   tubes:Array.from({length:4},(_,i)=>({az:2*i*PITCH+LINE,line:`${2*i}+`,path:[[.437,1.29],[.40,1.345],[.31,1.375],[.29,1.45],[.22,1.53]],glass:[2,3],r:.016}))},
+  {name:'many-fine', kind:'tubes', feed:.7, push:.08,
+   line:'All sixteen return lines continue as fine copper capillaries (r .0065), alternately short (mouth t 1.47) and long (t 1.60), each with a sight glass.',
    tubes:Array.from({length:16},(_,i)=>{const s=i>>1, long=i&1
-     return {az:(s+(long?.22:-.22))*PITCH,path:long?[[.24,1.358],[.235,1.42],[.15,1.60]]:[[.33,1.358],[.33,1.39],[.29,1.46]],r:.0065}})},
-  {name:'ring', kind:'ring', feed:.6, push:.08,
-   line:'A ring manifold (r .24, t 1.40) on four risers, with 24 short glowing nozzles pointing aft and in; each ember leaves the nearest one.',
+     return {az:s*PITCH+(long?LINE:-LINE),line:`${s}${long?'+':'-'}`,glass:[2,3],r:.0065,
+       path:long?[[.437,1.29],[.40,1.345],[.25,1.38],[.235,1.47],[.15,1.60]]:[[.437,1.29],[.40,1.345],[.34,1.372],[.33,1.42],[.29,1.47]]}})},
+  {name:'ring', kind:'ring', feed:.7, push:.08,
+   line:'Four return lines (0+, 2+, 4+, 6+) drop through the plate with sight glasses into a copper ring manifold (r .24, t 1.40); 24 short quartz nozzles point aft and in; each ember leaves the nearest one.',
    ring:{r:.24,t:1.40,pipe:.011,nozzles:24,nozzle:.005,reach:[-.012,.035],risers:4}},
 ]
 
@@ -107,30 +113,32 @@ const polar=(az,r,t)=>[r*cos(az),r*sin(az),-t]
 function feedGeometry(shape,tube) {
   if(tube.kind==='none')return {caps:[],mouths:[],dirs:[],chains:[]}
   const W=(p)=>warpPoint(shape,p,-p[2])
-  const chains=[] // polylines for the mesh: {points, r, tip}
-  const mouths=[], dirs=[]
+  const chains=[] // polylines for the mesh: {points, r, tip, glass: [i, j] sight-glass span or null}
+  const mouths=[], dirs=[], paths=[] // paths: three points an ember runs along (plate entry .. mouth)
   if(tube.kind==='tubes') {
     for(const tb of tube.tubes) {
       const pts=tb.path.map(([r,t])=>W(polar(tb.az,r,t)))
-      chains.push({points:pts,r:tb.r,tip:true})
+      chains.push({points:pts,r:tb.r,tip:true,glass:tb.glass})
       const m=pts.at(-1), p=pts.at(-2), d=m.map((x,k)=>x-p[k]), n=hypot(...d)
-      mouths.push(m); dirs.push(d.map(x=>x/n))
+      mouths.push(m); dirs.push(d.map(x=>x/n)); paths.push(pts.slice(-3))
     }
   } else if(tube.kind==='ring') {
     const R=tube.ring, N=R.nozzles
     const ring=Array.from({length:49},(_,i)=>W(polar(2*PI*i/48,R.r,R.t)))
-    chains.push({points:ring,r:R.pipe,tip:false,closed:true})
-    for(let k=0;k<R.risers;k++){const az=(2*k+1)*PI/R.risers;chains.push({points:[W(polar(az,R.r,1.358)),W(polar(az,R.r,R.t))],r:R.pipe*.8,tip:false})}
+    chains.push({points:ring,r:R.pipe,tip:false,closed:true,glass:null})
+    for(let k=0;k<R.risers;k++){const az=2*PI*k/R.risers+LINE // return lines 0+, 2+, 4+, 6+
+      chains.push({points:[[.437,1.29],[.40,1.345],[.31,1.372],[.27,1.39],[R.r,R.t]].map(([r,t])=>W(polar(az,r,t))),r:R.pipe*.8,tip:false,glass:[2,3]})}
     for(let i=0;i<N;i++) {
       const az=2*PI*i/N, a=W(polar(az,R.r,R.t)), b=W(polar(az,R.r+R.reach[0],R.t+R.reach[1]))
-      chains.push({points:[a,b],r:R.nozzle,tip:true})
+      chains.push({points:[a,b],r:R.nozzle,tip:true,glass:null})
       const d=b.map((x,k)=>x-a[k]), n=hypot(...d)
-      mouths.push(b); dirs.push(d.map(x=>x/n))
+      mouths.push(b); dirs.push(d.map(x=>x/n)); paths.push([W(polar(az,R.r+.03,1.365)),a,b])
     }
   } else throw Error(`Unknown tube kind ${tube.kind}`)
   const caps=[]
-  for(const c of chains)for(let i=1;i<c.points.length;i++)caps.push([c.points[i-1],c.points[i],c.r,c.tip&&i===c.points.length-1?1:0])
-  return {caps,mouths,dirs,chains}
+  for(const c of chains)for(let i=1;i<c.points.length;i++)
+    if(!(c.glass&&i-1===c.glass[0]))caps.push([c.points[i-1],c.points[i],c.r,c.tip&&i===c.points.length-1?1:0])
+  return {caps,mouths,dirs,chains,paths}
 }
 function ventGeometry(shape,vent) {
   if(vent.name==='none')return null
@@ -184,6 +192,7 @@ fn engineDelta(t:f32)->vec2f {
     L.push(`var<private> FEED_CAP:array<vec4f,${2*fg.caps.length}>=array<vec4f,${2*fg.caps.length}>(${fg.caps.map(([a,b,r,tip])=>`vec4f(${a.map(f)},${f(r)}),vec4f(${b.map(f)},${f(tip)})`).join(',')});`)
     L.push(`var<private> FEED_MOUTH:array<vec4f,${fg.mouths.length}>=array<vec4f,${fg.mouths.length}>(${fg.mouths.map(m=>`vec4f(${m.map(f)},0.)`).join(',')});`)
     L.push(`var<private> FEED_DIR:array<vec4f,${fg.dirs.length}>=array<vec4f,${fg.dirs.length}>(${fg.dirs.map(m=>`vec4f(${m.map(f)},0.)`).join(',')});`)
+    L.push(`var<private> FEED_PATH:array<vec4f,${3*fg.paths.length}>=array<vec4f,${3*fg.paths.length}>(${fg.paths.flat().map(m=>`vec4f(${m.map(f)},0.)`).join(',')});`)
     // Which tube serves an ember: its birth sector (8 slot axes), its birth id for two tubes per sector, or the
     // nearest of the ring's nozzles.
     const pick=tube.kind==='ring'?`u32((i32(round(azimuth/${f(2*PI/tube.ring.nozzles)}))%${tube.ring.nozzles}+${tube.ring.nozzles})%${tube.ring.nozzles})`
@@ -192,7 +201,7 @@ fn engineDelta(t:f32)->vec2f {
       :(()=>{throw Error('tube count must be 4 or 16')})()
     L.push(`fn feedTube(azimuth:f32,id:u32)->u32 {return ${pick};}`)
   } else L.push(`var<private> FEED_CAP:array<vec4f,2>=array<vec4f,2>(vec4f(0.),vec4f(0.));`,
-    `var<private> FEED_MOUTH:array<vec4f,1>=array<vec4f,1>(vec4f(0.));`,`var<private> FEED_DIR:array<vec4f,1>=array<vec4f,1>(vec4f(0.));`,
+    `var<private> FEED_MOUTH:array<vec4f,1>=array<vec4f,1>(vec4f(0.));`,`var<private> FEED_DIR:array<vec4f,1>=array<vec4f,1>(vec4f(0.));`,`var<private> FEED_PATH:array<vec4f,3>=array<vec4f,3>(vec4f(0.),vec4f(0.),vec4f(0.));`,
     `fn feedTube(azimuth:f32,id:u32)->u32 {return 0u;}`)
   const vg=ventGeometry(shape,vent)
   L.push(`const VENT_ON=${!!vg};`)
