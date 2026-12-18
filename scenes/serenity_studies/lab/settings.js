@@ -1,0 +1,150 @@
+// The lab's state, the named choices, and the map from state to the swarm's Dials table.
+// Shared by the page and by identity.cjs, so the thing the owner tunes and the thing the
+// native renderer is checked against are the same function.
+// labSettings(variants) takes the module of ../embers/variants.js.
+function labSettings(V) {
+  const {ORIGINAL,variants}=V
+  const clamp01=x=>Math.max(0,Math.min(1,x))
+  const smooth=(a,b,x)=>{const u=clamp01((x-a)/(b-a));return u*u*(3-2*u)}
+  // studies.cjs filmStretch: seconds of relay per unit of path in the film.
+  const filmStretch=speed=>Math.min(1.65-.15*smooth(.32,.4,speed),.8/speed)
+
+  // Everything the owner can set. null means "the film's own expression".
+  const FILM=Object.freeze({
+    spawnRate:116,speed:.32,radius:.110,pull:.020,bias:.22,spin:.65,echoes:true,
+    stretch:null,cap:30,quantum:1,linger:1,cues:[],edge:null,pilot:null,
+    look:0,view:'axis',
+    gas:1,local:0,haze:1,size:1,gain:1,cue:0,strike:1,fill:false,arms:null,
+    clock:'free',
+  })
+  const TIMING_KEYS=['spawnRate','speed','radius','pull','bias','spin','echoes','stretch','cap','quantum','linger','cues']
+  const SPREAD_KEYS=['edge','pilot']
+  const STATE_KEYS=Object.keys(FILM)
+  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
+  const pick=(o,keys)=>Object.fromEntries(keys.map(k=>[k,o[k]]))
+
+  const stretchOf=s=>s.stretch??filmStretch(s.speed)
+  // Front speed in units/s: one hop of dr takes (dr+.09|d|)*stretch s and |d| ~ dr along the wave.
+  const frontSpeed=s=>1/(1.09*stretchOf(s))
+  const CROSS=.315 // the strip's span: axis to the last ring
+  const lingerToTenth=l=>.046+2.3*l/7.5
+
+  // Longest relay hop in ticks against the cap (variants.js validate): over the cap the shader clamps silently.
+  function longestHop(s) {
+    return 1+Math.ceil(96*1.09*s.radius*stretchOf(s)*(1+s.bias))+s.quantum-1
+  }
+
+  const STATION_FILL=[1.74,.34]
+  const LEAD=140
+  const FREE_AT=7 // film seconds at which the free clock holds
+  // lead: the host's word 6. Free clock: from film time 7 s on, lead rises one per tick, so seconds() stays at 7.
+  function leadAt(s,tick) {
+    return s.clock==='free'?LEAD+Math.max(0,tick-(LEAD+Math.round(96*FREE_AT))):LEAD
+  }
+  // studies.cjs dials() with the lab's state, plus row 265 from the camera study.
+  function dials(s,tick=0) {
+    const d=new Float32Array(266*4)
+    d.set([s.spawnRate,s.speed,s.radius,s.pull,+s.echoes,1,leadAt(s,tick),0,1,0,1.30,76,0,-1000,-1000,0,0,s.bias,s.spin,0])
+    d.set([stretchOf(s),s.cap,s.quantum,s.linger],261*4)
+    d.set([0,1,2,3].map(k=>s.cues[k]??-1),262*4)
+    d.set([1e4,1,ORIGINAL.lead-1,0],263*4)
+    d.set([s.look,s.edge??0,s.pilot??0,0],264*4)
+    if(s.fill)d.set(STATION_FILL,265*4)
+    return d
+  }
+
+  // ---- named choices ------------------------------------------------------------
+  const lookNames=[['dot',0],['char-flake',1],['spitter',2],['filament',3],['droplet',4],['smoky',5],['comet',6],
+    ['lifecycle',7],['mixed',8],['comet-a',9],['comet-b',10],['lifecycle-a',11],['lifecycle-b',12],
+    ['burn-front',13],['veined-char',14],['ash-crust',15],['lump',16],['smolder-comet',17]]
+  const T=name=>variants.find(v=>v.name===name).timing
+  const timingPatch=t=>({...pick(t,TIMING_KEYS),cues:[...t.cues]})
+  const choice=(name,patch,note)=>({name,patch,note})
+  const CHOICES=[
+    {id:'where',label:'Where they sit',note:'Applies to embers born from now: Restart to see it from the first ember.',items:[
+      choice('film (normal)',{edge:null,pilot:null}),choice('soft',{edge:1.3,pilot:null}),
+      choice('even',{edge:2,pilot:.09}),choice('rim',{edge:3,pilot:.12})]},
+    {id:'timing',label:'Timing',note:'Sets clocks, radius, pull, wave and flash length together.',items:[
+      ['original','original'],['slow-small','slowSmall'],['slow-wave','slowWave'],['beat','beat'],['stepped','stepped'],
+      ['crackle','crackle'],['fizz','fizz'],['swell','swell']].map(([n])=>choice(n,timingPatch(T(n))))},
+    {id:'flash',label:'Flash length',note:'Seconds from bright to a tenth: 0.81, 0.54, 0.35, 0.23.',items:[
+      choice('as shown (2.5)',{linger:2.5}),choice('1.6',{linger:1.6}),choice('1.0 (film)',{linger:1}),choice('0.6',{linger:.6})]},
+    {id:'look',label:'Ember look',note:'Draw only.',items:lookNames.map(([n,i])=>choice(n,{look:i}))},
+    {id:'view',label:'View',note:'axis: down the glass as the film opens. beside: between two arms. orbit: over the top.',items:[
+      choice('axis',{view:'axis'}),choice('beside',{view:'beside'}),choice('orbit',{view:'orbit'})]},
+    {id:'glass',label:'Glass',note:'How much of the glass\'s own gas is drawn.',items:[
+      choice('film',{gas:1,local:0,haze:1}),choice('clearer',{gas:.4,local:0,haze:1}),choice('clear',{gas:.15,local:1,haze:.5})]},
+    {id:'arms',label:'Arms',note:'Side views. 0 closed, 1 fully swung.',items:[
+      choice('as in film',{arms:null}),choice('a little',{arms:.2}),choice('half',{arms:.45}),choice('wide',{arms:.75})]},
+    {id:'embers',label:'Ember size',note:'Side views: the camera study\'s "embers" setting.',items:[
+      choice('film',{size:1,gain:1,cue:0,strike:1}),choice('bigger',{size:1.6,gain:2.2,cue:1,strike:3})]},
+    {id:'fill',label:'Bulb fill',note:'Embers circulate over the whole bulb.',items:[choice('off',{fill:false}),choice('on',{fill:true})]},
+    {id:'echoes',label:'Echoes',note:'A weaker flash back off the glass.',items:[choice('on',{echoes:true}),choice('off',{echoes:false})]},
+    {id:'stepped',label:'Stepped front',note:'A relay clock of 8 Hz: the front moves in shells.',items:[choice('off',{quantum:1}),choice('on',{quantum:12})]},
+    {id:'pilot',label:'Pilot',note:'When the axis is lit from outside the swarm.',items:[
+      choice('periodic',{cues:[]}),choice('beat cues',{cues:[.85,2.7]})]},
+    {id:'clock',label:'Clock',note:'free holds the film clock at 7 s so the swarm keeps going; film lets the launch happen.',items:[
+      choice('free',{clock:'free'}),choice('film',{clock:'film'})]},
+  ]
+  const matches=(s,patch)=>Object.entries(patch).every(([k,v])=>same(s[k],v))
+  const activeItem=(s,c)=>c.items.findIndex(i=>matches(s,i.patch))
+
+  // Every named variant the owner has seen (variants.js), as a patch on the state.
+  const SEEN=variants.filter(v=>v.kind!=='ref').map(v=>({
+    name:v.name,line:v.line,
+    patch:{...timingPatch(v.timing),...pick(v.timing,SPREAD_KEYS),...(v.kind==='timing'?{}:{look:v.look??0})},
+  }))
+  // Where the owner left it: rim, the film's timing, beside with the arms half open.
+  const OWNER={name:'owner so far',line:'rim spread, the film\'s timing, beside, arms half open',
+    patch:{...timingPatch(ORIGINAL),edge:3,pilot:.12,view:'beside',arms:.45,fill:false}}
+
+  // ---- the URL hash: only what differs from the film -------------------------------
+  function toHash(s) {
+    return Object.entries(s).filter(([k,v])=>!same(v,FILM[k])).map(([k,v])=>k+'='+encodeURIComponent(JSON.stringify(v))).join('&')
+  }
+  function fromHash(h) {
+    const s={...FILM,cues:[]}
+    for(const part of h.replace(/^#/,'').split('&').filter(Boolean)) {
+      const [k,raw]=part.split('=')
+      if(!STATE_KEYS.includes(k))continue
+      try {
+        const v=JSON.parse(decodeURIComponent(raw))
+        if(typeof v===typeof FILM[k]||v===null||FILM[k]===null)s[k]=v
+      } catch(e) {}
+    }
+    return s
+  }
+
+  // ---- what the owner sends back -----------------------------------------------------
+  const num=x=>x===null?'null':String(+Number(x).toPrecision(4))
+  function describe(s) {
+    const bits=[]
+    const name=(id)=>{const c=CHOICES.find(c=>c.id===id);const i=activeItem(s,c);return i<0?null:c.items[i].name}
+    const spread=name('where'),timing=name('timing')
+    bits.push(spread&&spread!=='film (normal)'?spread+' spread':s.edge===null?'film spread':`spread edge ${num(s.edge)}`)
+    bits.push(timing?timing+' timing':`custom timing (${num(s.speed)} Hz, radius ${num(s.radius)}, front ${num(frontSpeed(s))} u/s)`)
+    bits.push(`flash ${num(s.linger)} (${lingerToTenth(s.linger).toFixed(2)} s to a tenth)`)
+    bits.push((lookNames.find(l=>l[1]===s.look)||['look '+s.look])[0]+' ember')
+    bits.push(s.view+' view')
+    if(s.arms!==null)bits.push(`arms ${num(s.arms)} open`)
+    const glass=name('glass');bits.push(glass==='film'?'film glass':glass?glass+' glass':`gas ${num(s.gas)}`)
+    if(s.fill)bits.push('bulb filled')
+    if(s.cues.length)bits.push('pilot cues '+s.cues.join(', ')+' s')
+    if(s.quantum>1)bits.push(`stepped front (${s.quantum} ticks)`)
+    if(!s.echoes)bits.push('no echoes')
+    return bits.join(', ')
+  }
+  function toVariant(s) {
+    const t={spawnRate:s.spawnRate,speed:s.speed,radius:s.radius,pull:s.pull,bias:s.bias,spin:s.spin,echoes:s.echoes,
+      lead:ORIGINAL.lead,stretch:s.stretch,cap:s.cap,quantum:s.quantum,linger:s.linger,cues:s.cues,pin:null,pinRamp:1,
+      edge:s.edge,pilot:s.pilot}
+    const fmt=o=>'{'+Object.entries(o).map(([k,v])=>k+':'+(Array.isArray(v)?'['+v.join(',')+']':num(v))).join(',')+'}'
+    const camera={gas:s.gas,local:s.local,haze:s.haze,size:s.size,gain:s.gain,cue:s.cue,strike:s.strike,
+      station:s.fill?'['+STATION_FILL+']':null,arms:s.arms===null?'null':`[${num(s.arms)},5.2,7.2]`}
+    return `// ${describe(s)}\n{kind:'look',name:'lab',look:${s.look},view:'${s.view}',\n`+
+      ` line:${JSON.stringify(describe(s))},\n timing:${fmt(t)},\n camera:{${Object.entries(camera).map(([k,v])=>k+':'+(typeof v==='number'?num(v):v)).join(',')}}}`
+  }
+  return {FILM,STATE_KEYS,TIMING_KEYS,CHOICES,SEEN,OWNER,lookNames,dials,leadAt,stretchOf,filmStretch,frontSpeed,CROSS,
+    lingerToTenth,longestHop,matches,activeItem,toHash,fromHash,describe,toVariant,same,STATION_FILL,LEAD,FREE_AT}
+}
+if(typeof module!=='undefined')module.exports=labSettings

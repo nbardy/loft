@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Firefly lab</title>
+<style>
+:root{--bg:#0b0c0d;--panel:#121314;--line:#26282a;--text:#e4e0d8;--mute:#a19c92;--amber:#e9b27a;--amber-d:#6b4f33;--blue:#78c8ff}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,"Helvetica Neue",sans-serif}
+button,input,textarea{font:inherit;color:inherit}
+#app{display:grid;grid-template-columns:minmax(0,1fr) 520px;height:100vh}
+#left{display:grid;grid-template-rows:minmax(0,1fr) auto;min-width:0}
+#stage{position:relative;min-height:0;overflow:hidden;background:#000;cursor:grab;touch-action:none}
+#stage:active{cursor:grabbing}
+#view{position:absolute;inset:0;width:100%;height:100%;display:block}
+.overlay{position:absolute;pointer-events:none}
+#hud{left:16px;top:12px;font:14px ui-monospace,Menlo,monospace;color:#cfc9bd;text-shadow:0 1px 3px #000}
+#banner{left:50%;top:14px;transform:translateX(-50%);padding:8px 18px;border:1px solid var(--amber);border-radius:6px;background:#2a2119e8;color:#ffd9ad;font-size:18px}
+#banner[hidden]{display:none}
+#toast{left:50%;bottom:16px;transform:translateX(-50%);max-width:80%;padding:8px 14px;border-radius:6px;background:#1c1d1ee8;border:1px solid #3a3d40;opacity:0;transition:opacity .25s;font-size:15px}
+#toast.on{opacity:1}
+#loading{left:50%;top:50%;transform:translate(-50%,-50%);color:var(--mute);font-size:18px}
+#error{left:16px;right:16px;bottom:16px;padding:12px 16px;border:1px solid #8b3a3a;border-radius:6px;background:#2a1414f0;color:#ffb4b4;font:14px ui-monospace,Menlo,monospace;white-space:pre-wrap;pointer-events:auto}
+#error[hidden]{display:none}
+#under{padding:10px 16px 14px;background:var(--panel);border-top:1px solid var(--line)}
+#numbers{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-bottom:10px}
+#numbers div{min-width:0}
+#numbers dt{font-size:11.5px;letter-spacing:.06em;line-height:1.15;text-transform:uppercase;color:var(--mute);min-height:2.3em}
+#numbers dd{margin:0;font:20px ui-monospace,Menlo,monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
+#numbers dd.small{font-size:14px;padding-top:5px}
+#strip{display:block;width:100%;height:auto;aspect-ratio:1536/152;background:#101112;border-radius:4px}
+.cap{margin:6px 0 0;font-size:13px;color:var(--mute)}
+#panel{overflow-y:auto;border-left:1px solid var(--line);background:var(--panel);padding:0 20px 40px}
+#panel header{position:sticky;top:0;z-index:2;background:var(--panel);padding:16px 0 10px;border-bottom:1px solid var(--line)}
+h1{margin:0 0 4px;font-size:22px;font-weight:600;letter-spacing:.01em}
+#describe{margin:0 0 12px;font-size:14px;color:var(--amber);min-height:2.9em}
+.bar{display:flex;flex-wrap:wrap;gap:8px}
+.bar button,.act,.chip{min-height:38px;padding:6px 13px;border:1px solid #3a3d40;border-radius:6px;background:#17191a;cursor:pointer;font-size:15px}
+.bar button kbd{margin-left:7px;color:var(--mute);font:12px ui-monospace,Menlo,monospace}
+.bar button:hover,.act:hover,.chip:hover{border-color:#8a7157}
+button:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.bar button[aria-pressed=true]{border-color:var(--amber);background:#2a2119;color:#ffd9ad}
+h2{margin:26px 0 6px;font-size:13px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--mute)}
+.choice{padding:10px 0;border-bottom:1px solid #1d1f20}
+.choice .head{display:flex;justify-content:space-between;align-items:baseline}
+.name{font-size:16px;font-weight:600}
+.custom{font-size:13px;color:var(--amber);font-style:italic}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 4px}
+.chip{min-height:36px;padding:4px 11px;font-size:15px}
+.chip[aria-checked=true],.chip[aria-pressed=true]{border-color:var(--amber);background:#2a2119;color:#ffd9ad}
+.line{margin:2px 0 0;font-size:14.5px;line-height:1.4;color:var(--mute);min-height:2.8em}
+.line.warn{color:#ffb070}
+.ctl{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"label out" "track track" "line reset";column-gap:12px;padding:10px 0 8px;border-bottom:1px solid #1d1f20}
+.ctl.dim{opacity:.45}
+.ctl label{grid-area:label;display:flex;gap:10px;align-items:baseline}
+.tag{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#7c776d;border:1px solid #2c2e30;border-radius:3px;padding:0 5px}
+.ctl output{grid-area:out;font:15px ui-monospace,Menlo,monospace;font-variant-numeric:tabular-nums;color:#f1cfa6;text-align:right;white-space:nowrap}
+.track{grid-area:track;position:relative;height:42px}
+.track input{position:absolute;left:0;right:0;top:2px;width:100%;height:24px;margin:0;background:transparent;-webkit-appearance:none;appearance:none}
+.track input::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:#34373a}
+.track input::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;margin-top:-8px;border-radius:50%;background:var(--amber);border:2px solid #1b1510}
+.marks{position:absolute;left:10px;right:10px;top:26px;height:16px}
+.tick{position:absolute;top:0;width:2px;height:7px;margin-left:-1px;background:#6e695f}
+.tick.film-tick{background:var(--amber);height:9px}
+.tick b{position:absolute;top:9px;left:50%;transform:translateX(-50%);font-size:12px;font-weight:400;color:var(--mute)}
+.film{grid-area:reset;align-self:start;min-height:28px;padding:2px 9px;border:1px solid #3a3d40;border-radius:5px;background:transparent;font-size:13px;color:var(--amber);cursor:pointer}
+.ctl .line{grid-area:line}
+.cue-inputs{grid-area:track;display:flex;gap:8px;padding:6px 0}
+.cue-inputs input{width:90px;min-height:38px;padding:4px 8px;border:1px solid #3a3d40;border-radius:6px;background:#0f1011;font:15px ui-monospace,Menlo,monospace}
+.ctl.cues .line{grid-column:1/-1}
+.act{margin-top:10px}
+#copied{width:100%;height:150px;margin-top:20px;padding:10px;border:1px solid #2c2e30;border-radius:6px;background:#0d0e0f;color:#b9b4a9;font:12.5px/1.4 ui-monospace,Menlo,monospace;resize:vertical}
+@media(max-width:1000px){#app{grid-template-columns:1fr;grid-template-rows:60vh auto;height:auto}#panel{border-left:0}}
+@media(prefers-reduced-motion:reduce){#toast{transition:none}}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="left">
+    <main id="stage" data-view="axis" aria-label="The swarm. Drag to turn a side view round the glass, wheel to move in and out, double click to reset.">
+      <canvas id="view"></canvas>
+      <div id="hud" class="overlay"></div>
+      <div id="banner" class="overlay" hidden></div>
+      <div id="loading" class="overlay">Compiling the swarm…</div>
+      <div id="toast" class="overlay" role="status" aria-live="polite"></div>
+      <div id="error" class="overlay" role="alert" hidden></div>
+    </main>
+    <div id="under">
+      <dl id="numbers">
+        <div><dt>Film time</dt><dd id="n-time">0.00 s</dd></div>
+        <div><dt>Flies alive</dt><dd id="n-alive">—</dd></div>
+        <div><dt>Synchrony</dt><dd id="n-sync">—</dd></div>
+        <div><dt>Neighbours near the axis</dt><dd id="n-in">—</dd></div>
+        <div><dt>Neighbours near the glass</dt><dd id="n-out">—</dd></div>
+        <div><dt>Frames and ticks</dt><dd id="n-rate" class="small">—</dd></div>
+      </dl>
+      <canvas id="strip" width="1536" height="152" role="img" aria-label="Ring brightness against time, axis at the top and glass at the bottom"></canvas>
+      <p class="cap">Brightness of 14 rings from the axis (top) to the glass (bottom), the last 8 s. A tilted band is a wave: the steeper, the faster. Band thickness is how long a flash lasts. Blue marks: the pilot fires. Orange: total glow. Neighbours: mean count inside the radius, inner third and outer third of the wall.</p>
+    </div>
+  </div>
+  <aside id="panel" aria-label="Settings">
+    <header>
+      <h1>Firefly lab</h1>
+      <p id="describe"></p>
+      <div class="bar">
+        <button id="restart" type="button">Restart<kbd>R</kbd></button>
+        <button id="pause" type="button" aria-pressed="false">Pause<kbd>P</kbd></button>
+        <button id="copy" type="button">Copy settings<kbd>C</kbd></button>
+        <button id="hold-film" type="button" aria-pressed="false" title="Hold to see the film's original settings">Hold: film<kbd>F</kbd></button>
+        <button id="hold-b" type="button" aria-pressed="false" title="Hold to see the kept setting">Hold: B<kbd>B</kbd></button>
+        <button id="keep" type="button" title="Keep the current setting as B"><span id="b-state">B empty</span><kbd>K</kbd></button>
+        <button id="reset-all" type="button">All to film</button>
+      </div>
+    </header>
+    <h2>Everything we have</h2>
+    <div id="quick"></div>
+    <h2>Variants seen</h2>
+    <p class="line" style="min-height:0">Each sets the timing, spread and look of a variant from the studies. Your view and arms stay.</p>
+    <div id="seen" class="chips"></div>
+    <div id="sliders"></div>
+    <textarea id="copied" readonly aria-label="Last copied settings" placeholder="Copy settings puts the exact settings here and on the clipboard."></textarea>
+  </aside>
+</div>
+<!--LAB-->
+</body>
+</html>
