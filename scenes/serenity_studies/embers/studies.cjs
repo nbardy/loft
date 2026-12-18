@@ -102,7 +102,7 @@ function flush(label) {
   const file=path.join(mkdir(path.join(CACHE,'batches')),label+'-'+sha(JSON.stringify(jobs))+'.json')
   fs.writeFileSync(file,JSON.stringify(jobs))
   console.log(`${label}: ${jobs.length} renders`)
-  execFileSync(AGENT_BUILD,['--gpu-share','--mem','3','--max-wait','90','node',__filename,'--batch',file],{stdio:'inherit'})
+  execFileSync(AGENT_BUILD,['--gpu-share','--mem','1','--max-wait','90','node',__filename,'--batch',file],{stdio:'inherit'})
 }
 
 // Decode a probe image: two RGB pixels per 32-bit word.
@@ -204,7 +204,7 @@ function match(times=[2,5.6,10.25]) {
   const rgba=f=>sha(execFileSync('ffmpeg',['-v','error','-i',f,'-f','rawvideo','-pix_fmt','rgba','-'],{maxBuffer:1<<26}))
   const rows=times.map((t,i)=>{
     const ref=path.join(mkdir(path.join(CACHE,'reference')),`native-${t}.png`)
-    if(!fs.existsSync(ref))execFileSync(AGENT_BUILD,['--gpu-share','--mem','3','--max-wait','90','node','scenes/orbital_burn/fitted-native.cjs',
+    if(!fs.existsSync(ref))execFileSync(AGENT_BUILD,['--gpu-share','--mem','1','--max-wait','90','node','scenes/orbital_burn/fitted-native.cjs',
       'Flight',String(t),'1200x520',ref],{stdio:'inherit'})
     return {t,fork:rgba(forks[i]),original:rgba(ref)}
   })
