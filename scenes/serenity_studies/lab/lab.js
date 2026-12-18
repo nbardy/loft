@@ -31,7 +31,7 @@ const effective=()=>{
 }
 
 // ---- GPU: the Loft plan, run as swarm-gpu.js runs the original -----------------------
-const WORDS={Dials:270*4,Vessel:40,Flies:3072*36,Inbox:3072*128,Cells:4096,Sprites:3072*20,Trace:2048*8}
+const WORDS={Dials:271*4,Vessel:40,Flies:3072*36,Inbox:3072*128,Cells:4096,Sprites:3072*20,Trace:2048*8}
 async function makeSim(device,bundle) {
   const {plan,record}=bundle
   const B=GPUBufferUsage,SH=GPUShaderStage
@@ -302,7 +302,7 @@ async function boot() {
     const d0=cm.f[0]*(mid[0]-cm.eye[0])+cm.f[1]*(mid[1]-cm.eye[1])+cm.f[2]*(mid[2]-cm.eye[2])
     camData.set([...cm.eye,cm.tanY, ...cm.r,w/h, ...cm.u,h/520, ...cm.f,lag,
       w,h,t-lag,performance.now()/1000, s.look,side,s.size,s.gain,
-      s.cue,s.strike,s.gas,s.local, s.haze,armOpen,d0,1, {both:0,clock:1,wave:2}[s.show],0,0,0])
+      s.cue,s.strike,s.gas,s.local, s.haze,armOpen,d0,1, {both:0,clock:1,wave:2}[s.show],0,0,0, s.fizzAmount,s.fizzRate,s.sparks,s.fizzCool])
     device.queue.writeBuffer(cam,0,camData)
     const a=enc.beginRenderPass({colorAttachments:[{view:target.hdrView,clearValue:[.004,.005,.008,1],loadOp:'clear',storeOp:'store'}],
       depthStencilAttachment:{view:target.depthView,depthClearValue:1,depthLoadOp:'clear',depthStoreOp:'store'}})
@@ -436,13 +436,17 @@ const CONTROLS=[
       fmt:v=>v===0?'from the axis (film)':v>=1?'true distance':`${f2(v*100,0)} % true distance`,
       line:'0: the relay delay follows how far out the receiver is from the axis (film). 1: the true distance between the two embers, so a wave can run round the glass.'}]},
   {group:'Flash',items:[
+    {key:'flashEnergy',only:'one',label:'Flash energy',scale:LIN(.2,1.5),round:.05,film:()=>1,kind:'live',fmt:v=>f2(v),
+      line:'One flash: what every flash adds to the drive (pressure, light, heat). The film pays .76 for a clock flash and .24 for an ignition; one flash is about one per cycle, so 1 is the same drive.'},
+    {key:'flashLevel',only:'one',label:'Flash brightness',scale:LIN(.3,1),round:.01,film:()=>.7,kind:'live',fmt:v=>f2(v),line:'One flash: how bright an ember flashes at its peak (the film\'s two sources run .46 to .84).'},
+    {key:'flashSpread',only:'one',label:'Flash spread',scale:LIN(0,.4),round:.01,film:()=>.12,kind:'live',fmt:v=>f2(v),line:'One flash: how much brighter the flighty embers flash than the steady ones.'},
     {key:'linger',label:'Glow linger',scale:LIN(.3,4),round:.05,film:()=>FILM.linger,kind:'live',
       fmt:v=>`${f2(v)}× · ${f2(S.lingerToTenth(v))} s to a tenth`,line:'How long a flash takes to fall dark. Shorter is a more obvious blink; the wave is unchanged.'},
-    {key:'fuelBase',label:'Clock flash level',scale:LIN(0,1),round:.01,film:()=>.46,kind:'live',reset:null,get:s=>s.fuelBase??.46,fmt:v=>f2(v),
+    {key:'fuelBase',only:'film',label:'Clock flash level',scale:LIN(0,1),round:.01,film:()=>.46,kind:'live',reset:null,get:s=>s.fuelBase??.46,fmt:v=>f2(v),
       line:'How bright an ember\'s own clock flash is (soft orange). 0 silences the clock flashes and leaves only the wave.'},
-    {key:'fuelSpread',label:'Clock flash spread',scale:LIN(0,.5),round:.01,film:()=>.12,kind:'live',reset:null,get:s=>s.fuelSpread??.12,fmt:v=>f2(v),
+    {key:'fuelSpread',only:'film',label:'Clock flash spread',scale:LIN(0,.5),round:.01,film:()=>.12,kind:'live',reset:null,get:s=>s.fuelSpread??.12,fmt:v=>f2(v),
       line:'How much brighter the flighty embers flash than the steady ones: 0 makes every clock flash equal.'},
-    {key:'waveGain',label:'Wave ignition level',scale:LIN(0,1.5),round:.01,film:()=>.84,kind:'live',reset:null,get:s=>s.waveGain??.84,fmt:v=>f2(v),
+    {key:'waveGain',only:'film',label:'Wave ignition level',scale:LIN(0,1.5),round:.01,film:()=>.84,kind:'live',reset:null,get:s=>s.waveGain??.84,fmt:v=>f2(v),
       line:'How bright the ignition wave makes an ember (gold). 0 removes the wave\'s light; the wave still travels and syncs.'}]},
   {group:'Where they sit',items:[
     {key:'edge',label:'Spread edge',scale:LIN(.4,4),round:.01,film:()=>.69,kind:'seed',reset:null,get:s=>s.edge??.69,
@@ -453,6 +457,10 @@ const CONTROLS=[
     {key:'gas',label:'Glass gas',scale:LIN(0,1.5),round:.05,film:()=>1,kind:'draw',fmt:v=>`${f2(v)}× film`,line:'How much of the glass\'s own gas glow is drawn.'},
     {key:'local',label:'Gas near fire only',scale:LIN(0,1),round:.05,film:()=>0,kind:'draw',fmt:v=>f2(v),line:'1 keeps the gas only around the burning clusters; 0 is a haze through the whole bulb.'},
     {key:'haze',label:'Cluster haze',scale:LIN(0,1.5),round:.05,film:()=>1,kind:'draw',fmt:v=>f2(v),line:'The soft glow round each cluster of fire.'},
+    {key:'fizzAmount',look18:true,label:'Fizzle amount',scale:LIN(0,1),round:.05,film:()=>.6,kind:'draw',fmt:v=>f2(v),line:'How strongly a dying ember sputters. 0 is a smooth burn. Look: fizzle.'},
+    {key:'fizzRate',look18:true,label:'Fizzle rate',scale:LOG(.3,3),round:.05,film:()=>1,kind:'draw',fmt:v=>`${f2(v)}×`,line:'How fast the sputter flickers (about 5 to 25 times a second at 1×). Look: fizzle.'},
+    {key:'sparks',look18:true,label:'Sparks',scale:LIN(0,1),round:.05,film:()=>.6,kind:'draw',fmt:v=>f2(v),line:'Fine sparks thrown in the first quarter second after a flash. Look: fizzle.'},
+    {key:'fizzCool',look18:true,label:'Colour cooling',scale:LOG(.4,3),round:.05,film:()=>1,kind:'draw',fmt:v=>`${f2(v)}×`,line:'How fast the burn cools from white-gold through orange to deep red: higher stays hot longer. Look: fizzle.'},
     {key:'size',label:'Ember size',scale:LIN(.5,2.5),round:.05,film:()=>1,kind:'draw',side:true,fmt:v=>`${f2(v)}×`,line:'Side views only. Scales the ember and its look.'},
     {key:'gain',label:'Ember brightness',scale:LIN(.3,4),round:.05,film:()=>1,kind:'draw',side:true,fmt:v=>`${f2(v)}×`,line:'Side views only.'},
     {key:'cue',label:'Depth cue',scale:LIN(0,2),round:.05,film:()=>0,kind:'draw',side:true,fmt:v=>f2(v),line:'Nearer embers larger and brighter, farther ones smaller. 0 is none.'},
@@ -506,7 +514,7 @@ function refreshSliders() {
     line.classList.toggle('warn',!!(c.warn&&c.warn(s)))
     const isFilm=c.reset===null?s[c.key]===null:S.same(s[c.key],c.film(FILM))
     reset.style.visibility=isFilm?'hidden':'visible'
-    row.classList.toggle('dim',!!c.side&&s.view==='axis')
+    row.classList.toggle('dim',(!!c.side&&s.view==='axis')||(c.only==='film'&&s.behaviour==='one')||(c.only==='one'&&s.behaviour!=='one')||(!!c.look18&&s.look!==18))
   }
 }
 function buildChoice(c) {
@@ -617,6 +625,7 @@ function buildCurveEditor() {
   return {row,refresh:()=>{
     const c=cur()
     row.classList.toggle('off',!c)
+    row.querySelector('.wave').style.display=state.behaviour==='one'?'none':''
     start.hidden=!!c;off.hidden=!c
     for(const h of Object.values(handles))h.style.display=c?'':'none'
     const lingerOnly=c?1:state.linger

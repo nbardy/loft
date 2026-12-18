@@ -242,19 +242,33 @@ fn drift(@builtin(global_invocation_id) gid:vec3u) {
     a.phase+=dt*rate;
     let envelope=smoothstep(0.,.095,a.elapsed)*(1.-smoothstep(a.life-.45,a.life,a.elapsed));
     a.energy=0.;
+    // Lab fork, Dials row 270 = (one flash on, energy of every flash, flash brightness, its spread between embers).
+    // Off is the film: two glow sources, a clock flash worth .76 and an ignition worth .24. On, an ember only flashes:
+    // its clock wrapping and the wave igniting it are the same event, worth one energy.
+    let one=Dials[270].x!=0.;
     if a.phase>=1. {
         a.phase=0.;
         a.age=0.;
-        a.energy=.76*envelope*(1.-a.escape);
+        a.energy=select(.76,Dials[270].y,one)*envelope*(1.-a.escape);
     }
     // Study: a wider core keeps the pilot supplied when the axis is sparse.
     let core=Dials[study+3u].z;
     let center=dot(a.pos.xy,a.pos.xy)<select(core*core,.059*.059,core==0.);
     let contact=(pending & ignition)!=0u;
-    let cool=a.lastFire==0u || f32(a.ticks-a.lastFire)*dt*Dials[0].y>.54;
+    // One flash: the refractory window runs from the ember's last flash of either kind (a.age), so an ember that has just
+    // flashed on its own clock, or was just ignited, ignores an ignition arriving inside .54 of a cycle (the film
+    // measures from the last ignition only).
+    let cool=select(a.lastFire==0u || f32(a.ticks-a.lastFire)*dt*Dials[0].y>.54,a.age*rate>.54,one);
     if Dials[0].w>0. && a.escape==0. && ((Vessel[0].fire!=0u && center) || contact) && cool {
         a.lastFire=a.ticks;
-        a.energy+=.24*envelope;
+        if one {
+            // The ignition fires the ember's own clock: it wraps now, so it next fires on its own one period later.
+            a.phase=0.;
+            a.age=0.;
+            a.energy=Dials[270].y*envelope;
+        }else{
+            a.energy+=.24*envelope;
+        }
     }
     let age=select(10.,f32(a.ticks-a.lastFire)*dt,a.lastFire!=0u);
     // Study: linger stretches both decay times. At 1 the division is exact.
@@ -266,7 +280,19 @@ fn drift(@builtin(global_invocation_id) gid:vec3u) {
     var pulse:f32;
     var hot:f32;
     let curveOn=Dials[267].y!=0.;
-    if !curveOn {
+    // One flash: the clock flash's envelope alone (curve or film exponential), per-ember time scale a little varied by volatility.
+    let kv=mix(1.,7.5/(6.+3.*a.volatility),.35);
+    if one {
+        let dc1=max(0.,a.age-Dials[267].x-.004);
+        if curveOn {
+            let c=Dials[266];
+            let kc=13./(13.+4.*a.escape)*linger*kv;
+            pulse=smoothstep(0.,Dials[267].x,a.age)*((1.-c.x)*exp(-dc1/(c.y*kc))+c.x*exp(-dc1/(c.z*kc)));
+        }else{
+            pulse=smoothstep(0.,.021,a.age)*exp(-max(0.,a.age-.025)*(13.+4.*a.escape)/(linger*kv));
+        }
+        hot=0.;
+    }else if !curveOn {
         pulse=smoothstep(0.,.021,a.age)*exp(-max(0.,a.age-.025)*(13.+4.*a.escape)/linger);
         hot=smoothstep(0.,.022,age)*exp(-max(0.,age-.046)*(6.+3.*a.volatility)/linger);
     }else{
@@ -289,8 +315,9 @@ fn drift(@builtin(global_invocation_id) gid:vec3u) {
     // Zero is a legal level for each.
     if Dials[269].x!=0. {base=Dials[269].y;flicker=Dials[269].z;pilotGain=Dials[269].w;}
     let fuel=select(.95,base+flicker*a.volatility,Dials[0].w>0.);
+    let fuelUsed=select(fuel,Dials[270].z+Dials[270].w*a.volatility,one);
     let waveGlow=pilotGain*hot*(.72+.28*a.volatility);
-    let burn=waveGlow+pulse*mix(fuel,1.,a.escape)+.23*a.escape;
+    let burn=waveGlow+pulse*mix(fuelUsed,1.,a.escape)+.23*a.escape;
     // The wave's share of the glow, for the lab's solo view (mirror.w is otherwise unused). Drawing only.
     a.mirror.w=waveGlow/max(burn,1.e-6);
     a.glow=envelope*saturate(burn-.006)*(1.-smoothstep(3.65,6.1,a.station));

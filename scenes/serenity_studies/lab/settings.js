@@ -14,6 +14,7 @@ function labSettings(V) {
     spawnRate:116,speed:.32,radius:.110,pull:.020,bias:.22,spin:.65,echoes:true,
     stretch:null,cap:30,quantum:1,linger:1,cues:[],edge:null,pilot:null,
     curve:null,signal:null,dist:0,any:false,fuelBase:null,fuelSpread:null,waveGain:null,show:'both',
+    behaviour:'film',flashEnergy:1,flashLevel:.7,flashSpread:.12,fizzAmount:.6,fizzRate:1,sparks:.6,fizzCool:1,
     look:0,view:'axis',
     gas:1,local:0,haze:1,size:1,gain:1,cue:0,strike:1,fill:false,arms:null,
     clock:'loop',
@@ -88,7 +89,7 @@ function labSettings(V) {
   }
   // studies.cjs dials() with the lab's state, plus row 265 from the camera study.
   function dials(s,tick=0) {
-    const d=new Float32Array(270*4)
+    const d=new Float32Array(271*4)
     d.set([s.spawnRate,s.speed,s.radius,s.pull,+s.echoes,1,leadAt(s,tick),0,1,0,1.30,76,0,-1000,-1000,0,0,s.bias,s.spin,0])
     d.set([stretchOf(s),s.cap,s.quantum,s.linger],261*4)
     d.set([0,1,2,3].map(k=>s.cues[k]??-1),262*4)
@@ -98,7 +99,10 @@ function labSettings(V) {
     // Row 268: signal speed (0 = instant), wave distance blend, any direction. All zero is the film.
     d.set([s.signal===null?0:Math.max(s.signal,signalLimit(s.radius)),s.dist,+s.any,0],268*4)
     // Row 269: clock flash level, its spread, wave ignition level (on only when one is set). Zero is legal.
+    if(s.behaviour==='one')bits.push(`one flash (energy ${num(s.flashEnergy)}, level ${num(s.flashLevel)}±${num(s.flashSpread)})`)
     if(s.fuelBase!==null||s.fuelSpread!==null||s.waveGain!==null)d.set([1,s.fuelBase??FILM_MIX.base,s.fuelSpread??FILM_MIX.flicker,s.waveGain??FILM_MIX.gain],269*4)
+    // Row 270: one flash (an ember only flashes: the wave fires its own clock): on, energy of every flash, brightness, spread.
+    if(s.behaviour==='one')d.set([1,s.flashEnergy,s.flashLevel,s.flashSpread],270*4)
     // Rows 266 and 267 stay zero for the film's own envelopes.
     if(s.curve) {
       const p=curveParams(s.curve)
@@ -111,11 +115,13 @@ function labSettings(V) {
   // ---- named choices ------------------------------------------------------------
   const lookNames=[['dot',0],['char-flake',1],['spitter',2],['filament',3],['droplet',4],['smoky',5],['comet',6],
     ['lifecycle',7],['mixed',8],['comet-a',9],['comet-b',10],['lifecycle-a',11],['lifecycle-b',12],
-    ['burn-front',13],['veined-char',14],['ash-crust',15],['lump',16],['smolder-comet',17]]
+    ['burn-front',13],['veined-char',14],['ash-crust',15],['lump',16],['smolder-comet',17],['fizzle',18]]
   const T=name=>variants.find(v=>v.name===name).timing
   const timingPatch=t=>({...pick(t,TIMING_KEYS),cues:[...t.cues]})
   const choice=(name,patch,note)=>({name,patch,note})
   const CHOICES=[
+    {id:'behaviour',label:'Behaviour',note:'film: two glow sources, an ember\'s clock flash (soft orange) and the wave\'s ignition (gold). one flash: an ember only flashes; the wave fires its own clock, one envelope, one brightness; goes with the fizzle look.',items:[
+      choice('film',{behaviour:'film'}),choice('one flash',{behaviour:'one',look:18})]},
     {id:'where',label:'Where they sit',note:'Applies to embers born from now: Restart to see it from the first ember.',items:[
       choice('film (normal)',{edge:null,pilot:null}),choice('soft',{edge:1.3,pilot:null}),
       choice('even',{edge:2,pilot:.09}),choice('rim',{edge:3,pilot:.12})]},
@@ -233,6 +239,7 @@ function labSettings(V) {
       ` glowCurve:${glowCurve}, // film: null. envelope=smoothstep(0,attack,t)*((1-knee)*exp(-(t-attack-.004)/tFast)+knee*exp(-(t-attack-.004)/tSlow)); the wave ignition uses time constants x wave (and x 7.5/(6+3*volatility)), the clock flash x 13/(13+4*escape)\n`+
       ` signal:{speed:${s.signal===null?'null':num(Math.max(s.signal,signalLimit(s.radius)))},waveDistance:${num(s.dist)},anyDirection:${s.any}}, // speed in units/s (null = instant, the film); waveDistance 0 = from the axis (film), 1 = true distance between embers\n`+
       ` glowMix:{clockLevel:${num(s.fuelBase??FILM_MIX.base)},clockSpread:${num(s.fuelSpread??FILM_MIX.flicker)},waveLevel:${num(s.waveGain??FILM_MIX.gain)}}, // film: .46, .12, .84. glow = waveLevel*hot*(.72+.28*volatility) + clockFlash*(clockLevel+clockSpread*volatility)\n`+
+      ` behaviour:'${s.behaviour==='one'?'one flash':'film'}',${s.behaviour==='one'?` flash:{energy:${num(s.flashEnergy)},level:${num(s.flashLevel)},spread:${num(s.flashSpread)}}, // an ember only flashes: clock wrap and ignition are one event, worth energy; glow = envelope * (level + spread*volatility)\n fizzle:{amount:${num(s.fizzAmount)},rate:${num(s.fizzRate)},sparks:${num(s.sparks)},cooling:${num(s.fizzCool)}},`:''}\n`+
       ` glowHandles:${handles}, // what the editor shows: time to peak, knee time and level, seconds to 1%, wave factor\n`+
       ` line:${JSON.stringify(describe(s))},\n timing:${fmt(t)},\n camera:{${Object.entries(camera).map(([k,v])=>k+':'+(typeof v==='number'?num(v):v)).join(',')}}}`
   }

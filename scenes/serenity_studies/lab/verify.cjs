@@ -48,12 +48,15 @@ async function measure(page,s,{phaseTimes=[]}={}) {
   const pre=sorted(gl.slice(48,240))[48],bigWave=Math.max(...gl.slice(240,480)),late=Math.max(...gl.slice(480))
   const po=[phaseOrder(full.flies)]
   for(const t of phaseTimes){const r=await page.evaluate(([K,s])=>lab.identity(K,s,{flies:true}),[140+Math.round(96*t),s]);po.push(phaseOrder(r.flies))}
+  // Times (s) of the big waves: glow maxima above half the largest, at least 1.5 s apart.
+  const peakT=[];const gmax=Math.max(...gl)
+  for(let i=1;i<gl.length-1;i++)if(gl[i]>.5*gmax&&gl[i]>=gl[i-1]&&gl[i]>=gl[i+1]&&(!peakT.length||i/96-peakT.at(-1)>1.5))peakT.push(+(i/96).toFixed(2))
   const dr=full.vessel
   const m=[0,1,2,3].map(i=>po.reduce((a,p)=>a+p.m[i],0)/po.length)
   return {sync:win.reduce((a,b)=>a+b,0)/win.length,sync8:al.at(-1),p10:q(.1),med:q(.5),p90:q(.9),ratio:q(.9)/q(.1),reachRadius:reach<0?0:(reach+1)*.0225,populatedRadius:(populated+1)*.0225,pre,bigWave,late,
-    m,mOverM0:Math.max(m[1],m[2],m[3])/Math.max(m[0],1e-3),rim:po[0].n,light:f32(dr[7]),heat:f32(dr[9]),pressure:f32(dr[11]),opening:f32(dr[8]),live:dr[1]}
+    peakT,m,mOverM0:Math.max(m[1],m[2],m[3])/Math.max(m[0],1e-3),rim:po[0].n,light:f32(dr[7]),heat:f32(dr[9]),pressure:f32(dr[11]),opening:f32(dr[8]),live:dr[1]}
 }
-const fmtM=r=>`sync ${r.sync.toFixed(2)} (8 s ${r.sync8.toFixed(2)}) | glow p10 ${r.p10.toFixed(1)} med ${r.med.toFixed(1)} p90 ${r.p90.toFixed(1)} ratio ${r.ratio.toFixed(1)} | reach r=${r.reachRadius.toFixed(3)} of ${r.populatedRadius.toFixed(3)} | 0.5-2.5 s median ${r.pre.toFixed(1)}, 2.5-5 s peak ${r.bigWave.toFixed(0)}, 5-8 s peak ${r.late.toFixed(0)} | rim phase m0..3 ${r.m.map(x=>x.toFixed(2)).join(' ')} (n ${r.rim}) | 8 s: light ${r.light.toFixed(3)} heat ${r.heat.toFixed(3)} pressure ${r.pressure.toFixed(3)} opening ${r.opening.toFixed(3)} live ${r.live}`
+const fmtM=r=>`waves at ${r.peakT.join(' ')} s | sync ${r.sync.toFixed(2)} (8 s ${r.sync8.toFixed(2)}) | glow p10 ${r.p10.toFixed(1)} med ${r.med.toFixed(1)} p90 ${r.p90.toFixed(1)} ratio ${r.ratio.toFixed(1)} | reach r=${r.reachRadius.toFixed(3)} of ${r.populatedRadius.toFixed(3)} | 0.5-2.5 s median ${r.pre.toFixed(1)}, 2.5-5 s peak ${r.bigWave.toFixed(0)}, 5-8 s peak ${r.late.toFixed(0)} | rim phase m0..3 ${r.m.map(x=>x.toFixed(2)).join(' ')} (n ${r.rim}) | 8 s: light ${r.light.toFixed(3)} heat ${r.heat.toFixed(3)} pressure ${r.pressure.toFixed(3)} opening ${r.opening.toFixed(3)} live ${r.live}`
 async function main(mode) {
   const {browser,page,log}=await open()
   try {
@@ -63,6 +66,17 @@ async function main(mode) {
       const sets=JSON.parse(fs.readFileSync(process.env.EXPLORE,'utf8'))
       const times=process.env.PHASE_TIMES?process.env.PHASE_TIMES.split(',').map(Number):[]
       for(const [name,s] of sets){const r=await measure(page,s,{phaseTimes:times});console.log(name+'\n   '+fmtM(r)+'\n   JSON '+JSON.stringify({sync:+r.sync.toFixed(3),ratio:+r.ratio.toFixed(1),m:r.m.map(x=>+x.toFixed(3)),mOverM0:+r.mOverM0.toFixed(2),reach:+r.reachRadius.toFixed(3)}))}
+    }
+    if(mode==='one') {
+      const S=await page.evaluate(()=>({FILM:lab.S.FILM,rs:lab.S.recipeState('rim-snap')}))
+      const film=S.rs,one={...film,behaviour:'one',look:18}
+      const sets=[['film behaviour, rim-snap curve',film],['one flash energy 1.0',one],['one flash energy .76',{...one,flashEnergy:.76}],['one flash energy 1.0, pilot off',{...one,pilot:.0001}],['film behaviour, pilot off',{...film,pilot:.0001}]]
+      for(const [name,s] of sets){const r=await measure(page,s);console.log(name+'\n   '+fmtM(r))}
+      await page.evaluate(s=>lab.set(s),one);await page.evaluate(()=>lab.restart());await sleep(5200)
+      await page.evaluate(()=>document.getElementById('panel').scrollTo(0,0));await shot(page,'one-flash-axis')
+      const box=await page.locator('#stage').boundingBox()
+      for(let k=0;k<3;k++){await page.screenshot({path:path.join(SHOTS,'one-flash-crop-'+k+'.png'),clip:{x:box.x+box.width/2-150,y:box.y+box.height/2-100,width:300,height:200}});await sleep(120)}
+      await page.evaluate(()=>lab.set({view:'beside',arms:.45}));await sleep(1500);await shot(page,'one-flash-beside')
     }
     if(mode==='mix') {
       await page.evaluate(()=>lab.restart());await sleep(300)
