@@ -860,3 +860,84 @@ the plate, shell and bar formulas matched its hand prediction (lever 996.5, 2746
 Unverified: nobody has listened to the scored cut. The cockpit's lever cues (frames 62 to 74 of 90) are estimates, marked in the
 timeline; the sign's cues are the brief's. The buzz at 120 Hz excites three tube modes near 1.85 to 2.1 kHz and little else; whether
 that sounds like a discharge is a listening question.
+
+## 19 Dec 2026: five roars
+
+Five source laws for the low layer (`scenes/serenity_studies/sound/engine/roar.loft`, `roar.wgsl`, `roar.js`; spec in
+`roar_sources.md`). Nothing under `stdlib/` or `crates/` changed. 44 bakes (46 s of GPU, 0 to 6 min of queue each).
+
+**F48. The sources pass is at the eight-buffer limit, so every new piece of state went into one row, and the row's width is
+spelled out by hand in two languages.** `vessel_sources` binds Vessel, Sprites, CameraTrack, AudioEvents, AudioBusMeta, Mine,
+Push, Heard. The roars needed 37 more vec4 of state (two source slots, eight sector sources); a wrong row width is reported as
+"WGSL binding `Mine` has the wrong type" with no sizes. The `.loft` side had to list each vec4:
+```
+struct MineRow { scalars_a: v4, ... pulse: v4,
+                 x00: v4, x01: v4, x02: v4, ... x36: v4 }       # 37 names, written by a script; 53 rows = 212 words in WGSL
+```
+Wanted: `table(Mine, row: Source)` taking the layout from the WGSL struct, and a size in the error.
+
+**F49. The number of places is a literal in five places and the strike index is one of them.** Adding the whirl's eight places
+(17 to 24) meant 17 became 25 in `sound_tables`, `ring`, `listen`, and in `shape`, where `j == 17` means "struck at a free
+position". Missing the last would not fail: a strike would read as place 17 and ring nothing.
+```
+if j == 25 { return shell_at(k, p) }                      # struck (= the number of places)
+```
+Wanted: `PLACES` (and `STRUCK`) as a name every hole can use, since `ring` already knows it.
+
+**F50. Putting two modes in the hull's stage renumbers every glass mode.** A stage is a count of modes at the end of the bank
+(`second: 5, third: 123`), so the bloom's two slow hull modes had to sit at indices 6 and 7 and the glass moved to 8..130:
+```
+if i >= 6 && i < 8 && !bloom_on() { return [0.0, 0.0, 0.0, 0.0] }
+if i < 8 { return [low_hz(i), low_t60(i), 0.0, 0.0] }
+if !shell_alive(i - 8) { return [0.0, 0.0, 0.0, 0.0] }      # was i - 6, in eight places
+```
+Seeds are by mode index, so a bowed shell's noise would change; crystal and bright have no noise, and roar 0 came out within
+-133 dB of `opening` (935 482 of 1 250 000 samples differ, largest 1e-4), not bit-identical; the cause is not proven (summation
+order after the shift is the suspect). Wanted: stages named by a tag the mode function returns (`[Hz, T60, hiss, stage]`), not by position.
+
+**F51. One bad sample poisons the bank for ever and the bake says only "non-finite audio sample in WAV stream".** The spec's
+furnace growth `pi f_H / Q_b (G Qn m - 1)(1 - |z|^2 / E_max)` is positive when both factors are negative (the mixture burnt,
+the amplitude still over its ceiling): it ran away, a mode of `ring` kept the infinity, and the first notice was at the writer.
+The fix is a line, the finding took a bake and a derivation:
+```
+let a = PI * e.fh / QB * (FURN_G * e.qn * m * (1.0 - en / EMAX) - 1.0);   // saturate the gain, not the damping
+```
+Wanted: `--check-finite` on a bake that names the pass and tick of the first NaN or inf in Push, Heard or Ring.
+
+**F52. A source could not show its own intermediates to the tap, because the tap has no spare buffer.** To see the smoothed light,
+pressure and heat per sample (what each law is fed) the sources pass writes them into Push place 2, which hears nothing, and
+`tap` reads them back:
+```
+Push[2u * N + s] += vec4f(env.qn, env.xs, env.warm, 0.0);   // sources
+Tap[5u * N + s] = Push[2u * N + s].x;                       // tap
+```
+Wanted: a `Probe` table every pass may write without counting against the eight.
+
+**F53. `bake.js dump` still omits a pass called `ring`, which became six passes.** `--omit-pass ring` matched nothing, so a
+swarm-only dump of the light I wanted (to set the roars' constants before the first bake) failed after a 6 minute queue and I
+went without it; every constant here (`QREF` 40, `SECTOR_LIGHT`) is a guess. Wanted: `--omit-pass` taking a prefix, and a
+dump that can name which tables to write without the others' passes.
+
+**F54. `dial` is a bisection with two forced bakes at its ends; a linear level needs two bakes in all.** The roars' level (20 to
+400 Hz rms over 0 to 6 s, before a throat that does nothing at this scale) is linear in the gain, so a secant lands in two
+or three bakes where `dial` needs five to nine. `roar.js alone` is the secant, 12 lines:
+```
+k *= 10 ** ((target - sc.low400_db) / 20)          // bake again at k; stop within 0.1 dB
+```
+Wanted: `dial ... method=secant` for metrics in dB, and a `20 to 400 Hz rms over 0 to 6 s` metric in `dialMetrics` (it knows only
+rms of 1 to 3 s, 0 to 3 s, and the loudest 100 ms).
+
+**F55. A "line over its neighbours" is meaningless on an empty floor.** The first 96 Hz test read +56 dB at 288 Hz for the
+reference itself: a crystal-shell mode within a bin of 288 Hz on a spectrum that holds nothing else there. Tick artefacts
+(F45) show in the dense low layer, so the test is now 96 and 192 Hz, a line within 1 Hz over the median of bins 3 to 7 Hz
+away; a tonal roar (the furnace, 20.7 dB) still reads as a line. Wanted: the line test as a library measure that knows what
+a resonance's skirt looks like, not one more script.
+
+**F56. A source that keeps two copies of its state has no way to write the law once.** The two source slots (`roar`, `roar_b`)
+are copied in and out of the one row around each call, and the whirl reaches into the row itself:
+```
+var r = (*st).slot[k];
+switch kind { case 1u: { comb(&r, e, g, s); } case 2u: { furnace(&r, e, g, s); } ... default: {} }
+(*st).slot[k] = r;
+```
+Wanted: a row that is an array of structs a function can take by pointer into storage, or `Mine` rows by index with no copy.
