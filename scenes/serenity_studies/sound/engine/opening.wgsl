@@ -26,9 +26,15 @@ const HEAT_J: f32 = 1.0;            // J released by a flash energy of 1
 const BLOOM_FLOOR: f32 = 15.0;      // the roar is silent until this much light burns together (the study's 15 embers)
 const BLOOM_SPAN: f32 = 40.0;       // and reaches the study's full level 40 above that
 const PULSE_K: f32 = 0.005;         // s: push per unit of dQ/dt, set so one ember's pulse peaks where the study's did
-// Words of VesselSound.
-const VENT: u32 = 64u;              // 64 x (start sample, glass place 0..5, gain, 0): vent hiss voices
-const VENTB: u32 = 320u;            // six SndBand states, one per glass place
+// The sources' state, one row (opening.loft `MineRow`, the table `Mine`, 240 bytes): what the previous state looked like, the smoothed
+// gas, the wheel, and one band-noise filter per noise source. SndBand's seed starts at 0 and is set on the first tick.
+struct Source {
+    heat: f32, light: f32, rate: f32, pressure: f32,       // the previous state's
+    thrust: f32, warm: f32, bloom: f32, activity: f32,
+    wheel: f32, flux: f32, tremor: f32, started: u32,
+    deep: SndBand, jet_a: SndBand, jet_b: SndBand, wall: SndBand, sub: SndBand, valve: SndBand,
+    vent: array<SndBand, 6>,                               // one per glass place
+}
 
 struct ChamberState {
     draw: vec4u,
@@ -47,20 +53,16 @@ struct Sprite { posGlow: vec4f, velocityEscape: vec4f, clock: vec4f, strike: vec
 @group(1) @binding(2) var<storage, read> CameraTrack: array<CameraTrackRow>;
 @group(2) @binding(0) var<storage, read_write> AudioEvents: array<AudioEvent>;
 @group(2) @binding(1) var<storage, read_write> AudioBusMeta: array<u32>;
-@group(2) @binding(2) var<storage, read_write> VesselSound: array<u32>;
+@group(2) @binding(2) var<storage, read_write> Mine: array<Source>;
 @group(2) @binding(3) var<storage, read_write> Push: array<vec4f>;
 @group(2) @binding(4) var<storage, read_write> Heard: array<f32>;
-
-fn word(i: u32) -> f32 { return bitcast<f32>(VesselSound[i]); }
-fn keep(i: u32, v: f32) { VesselSound[i] = bitcast<u32>(v); }
-fn band_at(i: u32) -> SndBand { return SndBand(VesselSound[i], word(i + 1u), word(i + 2u), word(i + 3u)); }
-fn keep_band(i: u32, b: SndBand) { VesselSound[i] = b.seed; keep(i + 1u, b.top); keep(i + 2u, b.body); keep(i + 3u, b.bass); }
 
 @compute @workgroup_size(1)
 fn sources() {
     let tick = i32(round(frame.eye.w * 96.0));   // the tick being rendered
     let state = tick + 1;                        // the simulation state just computed
     let v = Vessel[0];
+    var st = Mine[0];                            // stored back once, at the end
     let cap = arrayLength(&AudioEvents);
     let last = i32(arrayLength(&CameraTrack)) - 1;
     let law = {{STRIKE}}();    // [contact s, strike weight, vent gain, bow]
@@ -89,20 +91,6 @@ fn sources() {
             AudioEvents[end] = AudioEvent(vec4f(sp.strike.xyz, when), vec4f(sp.velocityEscape.xyz, impulse),
                                           vec4f(law.x, 0.0, 0.0, 0.0), vec4u(id, AUDIO_KIND_IMPACT, 0u, 0u));
             end = (end + 1u) % cap;
-            if law.z > 0.0 {
-                // Gas vents behind the impact: a hiss voice at the nearest of the six glass places.
-                var nearest = 0u;
-                var best = 1e9;
-                for (var p = 0u; p < 6u; p++) {
-                    let d = distance({{PLACE}}(9u + p).xyz, sp.strike.xyz);
-                    if d < best { best = d; nearest = p; }
-                }
-                let slot = VENT + 4u * (VesselSound[9] & 63u);
-                VesselSound[9]++;
-                VesselSound[slot] = bitcast<u32>(i32(round(when * RATE)));
-                VesselSound[slot + 1u] = nearest;
-                keep(slot + 2u, law.z * law.y);
-            }
         }
         if sp.sound.w > 0.0 {
             // A flash is one heat release. The swarm only knows it happened in this tick: log it at the tick's end.
@@ -115,114 +103,98 @@ fn sources() {
     AudioBusMeta[0] = end;
 
     // ---- The tick that just ended, between the previous state and this one.
-    let heat_was = word(1u);
-    let light_was = word(2u);
-    let rate_was = word(10u);
-    let pressure_was = word(36u);
-    let thrust_was = word(37u);
     if tick >= 0 && tick < CUE_TICKS {
-        if VesselSound[0] == 0u {
-            VesselSound[0] = 1u;
-            keep(3u, heat_was);
-            keep_band(12u, SndBand(0x10eu, 0.0, 0.0, 0.0));
-            keep_band(16u, SndBand(0x10bu, 0.0, 0.0, 0.0));
-            keep_band(20u, SndBand(0x10cu, 0.0, 0.0, 0.0));
-            keep_band(24u, SndBand(0x10du, 0.0, 0.0, 0.0));
-            keep_band(28u, SndBand(483u, 0.0, 0.0, 0.0));     // film.js renderRest: low = band(483, 21, 106)
-            keep_band(32u, SndBand(193u, 0.0, 0.0, 0.0));     // valve = band(193, 99, 721)
+        if st.started == 0u {
+            st.started = 1u;
+            st.warm = st.heat;
+            st.deep.seed = 0x10eu; st.jet_a.seed = 0x10bu; st.jet_b.seed = 0x10cu; st.wall.seed = 0x10du;
+            st.sub.seed = 483u;      // film.js renderRest: low = band(483, 21, 106)
+            st.valve.seed = 193u;    // valve = band(193, 99, 721)
+            for (var p = 0u; p < 6u; p++) { st.vent[p].seed = 0x2530u + p; }
         }
-        var warm = word(3u);
-        var bloom = word(4u);
-        var activity = word(5u);
-        var deep = band_at(12u);
-        var jet_a = band_at(16u);
-        var jet_b = band_at(20u);
-        var wall = band_at(24u);
-        var sub = band_at(28u);
-        var valve = band_at(32u);
-        var wheel = word(38u);
-        var flux = word(39u);
-        var tremor = word(40u);
         let inside_a = inside(CameraTrack[clamp(tick, 0, last)].eye_time.xyz);
         let inside_b = inside(CameraTrack[clamp(tick + 1, 0, last)].eye_time.xyz);
         let first = tick * i32(N);
-        var vent: array<SndBand, 6>;
-        for (var p = 0u; p < 6u; p++) {
-            if VesselSound[VENTB + 4u * p] == 0u { keep_band(VENTB + 4u * p, SndBand(0x2530u + p, 0.0, 0.0, 0.0)); }
-            vent[p] = band_at(VENTB + 4u * p);
+
+        // Vent hiss voices (bright shell only): one per impact of the last 90 ms, read back from the log this pass
+        // writes, at the glass place nearest the impact. The log is the voices' state; there is no table of them.
+        var vent_start: array<i32, 64>;
+        var vent_place: array<u32, 64>;
+        var voices = 0u;
+        for (var back = 1u; law.z > 0.0 && back <= cap && voices < 64u; back++) {
+            let e = AudioEvents[(end + cap - back) % cap];
+            let kind = e.meta_u.y & 0xffu;
+            if kind == AUDIO_KIND_NONE || e.pos_time.w < f32(tick - 9) / 96.0 { break; }
+            if kind != AUDIO_KIND_IMPACT { continue; }
+            var nearest = 0u;
+            var best = 1e9;
+            for (var p = 0u; p < 6u; p++) {
+                let d = distance({{PLACE}}(9u + p).xyz, e.pos_time.xyz);
+                if d < best { best = d; nearest = p; }
+            }
+            vent_start[voices] = i32(round(e.pos_time.w * RATE));
+            vent_place[voices] = nearest;
+            voices++;
         }
 
         for (var s = 0u; s < N; s++) {
             let u = f32(s) / f32(N);
-            let heat = mix(heat_was, v.heat, u);
-            warm += (heat - warm) / (0.5 * RATE);
-            let burn = mix(light_was, light, u);
-            bloom += (burn - bloom) / (select(1.2, 0.3, burn > bloom) * RATE);
-            let swell = max(0.0, bloom - BLOOM_FLOOR) / BLOOM_SPAN;
-            let pitch = sqrt((700.0 + 2400.0 * warm) / 844.0) - 1.0;   // the gas sharpens as it heats
+            let heat = mix(st.heat, v.heat, u);
+            st.warm += (heat - st.warm) / (0.5 * RATE);
+            let burn = mix(st.light, light, u);
+            st.bloom += (burn - st.bloom) / (select(1.2, 0.3, burn > st.bloom) * RATE);
+            let swell = max(0.0, st.bloom - BLOOM_FLOOR) / BLOOM_SPAN;
+            let pitch = sqrt((700.0 + 2400.0 * st.warm) / 844.0) - 1.0;   // the gas sharpens as it heats
             // Pressure of burning gas is the rate of heat release. The rate is the swarm's mean over each
             // tick, so it is placed half a tick late (5 ms) and interpolated between ticks.
-            let pulse = level.z * PULSE_K * mix(rate_was, rate, u);
-            activity += (flashes - activity) / (0.25 * RATE);
-            let roar = level.x * swell * snd_band(&deep, 22.0, 140.0, RATE);
+            let pulse = level.z * PULSE_K * mix(st.rate, rate, u);
+            st.activity += (flashes - st.activity) / (0.25 * RATE);
+            let roar = level.x * swell * snd_band(&st.deep, 22.0, 140.0, RATE);
             let gust = level.y * swell;
             // One bank: the roar and the pulse push the same two places. The pitch is pushed once.
             Push[s] += vec4f(roar + pulse, 0.0, pitch, 0.0);
             Push[N + s] += vec4f(roar + pulse, 0.0, 0.0, 0.0);
-            Push[4u * N + s] += vec4f(gust * snd_band(&wall, 100.0, 1500.0, RATE), ship.x * sqrt(max(0.0, heat) + 0.002 * activity), 0.0, 0.0);
+            Push[4u * N + s] += vec4f(gust * snd_band(&st.wall, 100.0, 1500.0, RATE), ship.x * sqrt(max(0.0, heat) + 0.002 * st.activity), 0.0, 0.0);
 
             // ---- The throat's wheel stroke (film.js renderRest, same constants), pushed onto the hull's keel and
             // frame modes. `drive` is the film's; the body's own gains (.172, .114, .052) are in hear() and here.
-            let load = smoothstep(0.05, 0.86, mix(pressure_was, v.pressure, u));
-            let power = smoothstep(0.001, 0.14, mix(thrust_was, v.thrust, u));
+            let load = smoothstep(0.05, 0.86, mix(st.pressure, v.pressure, u));
+            let power = smoothstep(0.001, 0.14, mix(st.thrust, v.thrust, u));
             let inside_now = mix(inside_a, inside_b, u);
-            let sub_now = snd_band(&sub, 21.0, 106.0, RATE);
-            let mid_now = snd_band(&valve, 99.0, 721.0, RATE);
-            flux += 0.00084 * (min(1.0, flashes / 12.0) - flux);
-            tremor += 0.00019 * (flux - tremor);
-            wheel += 6.2831855 / RATE * (31.2 + 9.4 * load + 6.0 * heat + 23.0 * power + 0.55 * sub_now);
-            let breath = min(1.0, heat * 2.6 + 1.6 * tremor);
+            let sub_now = snd_band(&st.sub, 21.0, 106.0, RATE);
+            let mid_now = snd_band(&st.valve, 99.0, 721.0, RATE);
+            st.flux += 0.00084 * (min(1.0, flashes / 12.0) - st.flux);
+            st.tremor += 0.00019 * (st.flux - st.tremor);
+            st.wheel += 6.2831855 / RATE * (31.2 + 9.4 * load + 6.0 * heat + 23.0 * power + 0.55 * sub_now);
+            let breath = min(1.0, heat * 2.6 + 1.6 * st.tremor);
             let filling = 0.21 + 0.58 * breath + 0.39 * load + 0.23 * power + inside_now * 0.24 * (1.0 - breath);
-            let stroke = smoothstep(0.31, 0.98, sin(wheel + 0.046 * sin(0.33 * wheel))) - 0.252;
-            let drive = filling * (stroke + 0.29 * sub_now) + 0.46 * flux * mid_now;
+            let stroke = smoothstep(0.31, 0.98, sin(st.wheel + 0.046 * sin(0.33 * st.wheel))) - 0.252;
+            let drive = filling * (stroke + 0.29 * sub_now) + 0.46 * st.flux * mid_now;
             Push[16u * N + s] += vec4f(ship.y * drive, 0.0, 0.0, 0.0);
             Heard[5u * N + s] += ship.y * 0.052 * drive / ship.z;   // the body's unresonated share
-            Heard[7u * N + s] += level.w * gust * snd_band(&jet_a, 120.0, 400.0, RATE);
-            Heard[8u * N + s] += level.w * gust * snd_band(&jet_b, 120.0, 400.0, RATE);
-            if law.z > 0.0 {
+            Heard[7u * N + s] += level.w * gust * snd_band(&st.jet_a, 120.0, 400.0, RATE);
+            Heard[8u * N + s] += level.w * gust * snd_band(&st.jet_b, 120.0, 400.0, RATE);
+            if voices > 0u {
                 // Independent hiss per strike sums as power: sqrt of the summed squared envelopes, one carrier per place.
                 var hiss_power: array<f32, 6>;
-                for (var k = 0u; k < 64u; k++) {
-                    let slot = VENT + 4u * k;
-                    let age = f32(first + i32(s) - bitcast<i32>(VesselSound[slot])) / RATE;
+                for (var k = 0u; k < voices; k++) {
+                    let age = f32(first + i32(s) - vent_start[k]) / RATE;
                     if age < 0.0 || age >= 0.09 { continue; }
-                    let e = word(slot + 2u) * smoothstep(0.003, 0.011, age) * exp(-53.0 * age) * (1.0 - smoothstep(0.063, 0.09, age));
-                    hiss_power[VesselSound[slot + 1u]] += e * e;
+                    let e = law.z * law.y * smoothstep(0.003, 0.011, age) * exp(-53.0 * age) * (1.0 - smoothstep(0.063, 0.09, age));
+                    hiss_power[vent_place[k]] += e * e;
                 }
                 for (var p = 0u; p < 6u; p++) {
-                    if hiss_power[p] > 0.0 { Heard[(9u + p) * N + s] += sqrt(hiss_power[p]) * snd_band(&vent[p], 1500.0, 4400.0, RATE); }
+                    if hiss_power[p] > 0.0 { Heard[(9u + p) * N + s] += sqrt(hiss_power[p]) * snd_band(&st.vent[p], 1500.0, 4400.0, RATE); }
                 }
             }
         }
-        keep(3u, warm);
-        keep(4u, bloom);
-        keep(5u, activity);
-        keep_band(28u, sub);
-        keep_band(32u, valve);
-        keep(38u, wheel);
-        keep(39u, flux);
-        keep(40u, tremor);
-        keep_band(12u, deep);
-        keep_band(16u, jet_a);
-        keep_band(20u, jet_b);
-        keep_band(24u, wall);
-        for (var p = 0u; p < 6u; p++) { keep_band(VENTB + 4u * p, vent[p]); }
     }
-    keep(1u, v.heat);
-    keep(36u, v.pressure);
-    keep(37u, v.thrust);
-    keep(2u, light);
-    keep(10u, rate);
+    st.heat = v.heat;
+    st.pressure = v.pressure;
+    st.thrust = v.thrust;
+    st.light = light;
+    st.rate = rate;
+    Mine[0] = st;
 }
 
 fn inside(eye: vec3f) -> f32 { return 1.0 - smoothstep(0.4, 1.8, distance(eye, vec3f(0.0, 0.0, -1.79))); }

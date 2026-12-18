@@ -7,13 +7,19 @@
 //                                            reference levels; `low=bowed|crystal|bright` sets low_gain
 //   node bake.js metrics NAME                use1/NAME.json from the stem and the event log
 //   node bake.js dump NAME SCENE FRAMES [k=v ...]   swarm-only dump of Vessel, Sprites (identity proof)
+//   node bake.js compare NAME [USE1NAME]     use1/USE1NAME against use2/NAME over 0 to 6 s: residual dB re use1 rms, correlation
+//   node bake.js dial NAME SCENE knob=K metric=M target=T [lo= hi= tol= lo_from=STEM] [k=v ...]
+//                                            solve a knob for a measured target by bisection over bakes (Use 2)
+//   Metrics for dial (mono (L+R)/2): rms03 = rms of 0 to 3 s in dB; hit_over_roar = loudest 100 ms of 0 to 6 s above that rms, dB.
+//   Target T: a number (the metric's value) or STEM+X / use1:STEM+X (the metric of that stem plus X dB).
+//   Every bake appends to use2/bakes.jsonl (name, settings, wall seconds, why).
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os')
 const {execFileSync} = require('node:child_process')
 
 const HERE = __dirname, STUDY = path.join(HERE, '..'), ROOT = path.join(HERE, '../../../..')
-const OUT = path.join(os.homedir(), 'git/loft/out/audio-engine'), CHECK = path.join(OUT, 'check'), USE = path.join(OUT, 'use1')
+const OUT = path.join(os.homedir(), 'git/loft/out/audio-engine'), CHECK = path.join(OUT, 'check'), USE = path.join(OUT, 'use2'), USE1 = path.join(OUT, 'use1')
 const RATE = 48000, N = 500, LEAD = 140, FRAMES = 764, SIX = 6 * RATE
-fs.mkdirSync(USE, {recursive: true})
+fs.mkdirSync(path.join(USE, 'dial'), {recursive: true})
 const f32 = file => { const b = fs.readFileSync(file); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)) }
 
 function gains() {
@@ -43,10 +49,10 @@ function sets(tokens) {
   const ref = JSON.parse(fs.readFileSync(path.join(CHECK, 'reference.json'))), out = []
   for (const t of tokens) {
     if (t === 'levels') for (const [k, v] of Object.entries(ref.levels)) out.push([k, v])
-    else if (t.startsWith('low=')) out.push(['low_gain', JSON.parse(fs.readFileSync(path.join(USE, 'gains.json')))[t.slice(4)]])
+    else if (t.startsWith('low=')) out.push(['low_gain', JSON.parse(fs.readFileSync(path.join(USE1, 'gains.json')))[t.slice(4)]])
     else if (t.startsWith('lowx=')) { // low=crystal*2.5
       const [name, k] = t.slice(5).split('*')
-      out.push(['low_gain', JSON.parse(fs.readFileSync(path.join(USE, 'gains.json')))[name] * Number(k)])
+      out.push(['low_gain', JSON.parse(fs.readFileSync(path.join(USE1, 'gains.json')))[name] * Number(k)])
     } else out.push(t.split('='))
   }
   return out.flatMap(([k, v]) => ['--set', `${k}=${v}`])
@@ -63,8 +69,28 @@ function holes(scene) {
   }
 }
 
-function run(name, scene, tokens) {
+// loft check does not read WGSL (friction F20): expand every module with `loft show` and give it to naga.
+function validate(scene) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bake-naga-'))
+  const show = execFileSync(path.join(ROOT, 'target/lab/loft'), ['show', path.join(HERE, scene)], {cwd: ROOT, maxBuffer: 1 << 28}).toString()
+  let n = 0
+  for (const part of show.split(/^\/\/ ===== module (\w+) =====$/m).slice(1).reduce((a, x, i, all) => i % 2 ? a : [...a, [x, all[i + 1]]], [])) {
+    if (/^(cull|classify|present|Vis|Shade)/.test(part[0])) continue
+    const file = path.join(dir, part[0] + '.wgsl')
+    fs.writeFileSync(file, part[1])
+    try { execFileSync(path.join(os.homedir(), '.cargo/bin/naga'), [file], {stdio: 'pipe'}) }
+    catch (e) { throw Error(`${scene}: naga rejects module ${part[0]}:\n${e.stderr}`) }
+    n++
+  }
+  fs.rmSync(dir, {recursive: true})
+  return n
+}
+
+// Bake the first 6.5 s into use2/NAME.*, append the record to bakes.jsonl, return the wall seconds (GPU queue included).
+function run(name, scene, tokens, why = '') {
   holes(scene)
+  validate(scene)
+  fs.mkdirSync(path.dirname(path.join(USE, name)), {recursive: true})
   const cmd = [path.join(os.homedir(), '.local/bin/agent-build'), '--gpu-share', '--mem', '1', '--max-wait', '40',
     path.join(ROOT, 'target/lab/loft-tools'), 'dump', path.join(HERE, scene), ...sets(tokens),
     '--stream', '--skip-render', '--fps', '96', '--start', String(-LEAD / 96), '--frames', String(FRAMES),
@@ -74,8 +100,15 @@ function run(name, scene, tokens) {
     '--table', `AudioEvents=${path.join(USE, name + '-events.json')}`]
   console.log(cmd.join(' '))
   const t = Date.now()
-  execFileSync(cmd[0], cmd.slice(1), {cwd: ROOT, stdio: 'inherit'})
-  console.log('wall s (includes the GPU queue):', (Date.now() - t) / 1000)
+  // stderr is read for agent-build's "gpu acquired after XmYs": the queue wait is not the bake.
+  const r = require('node:child_process').spawnSync(cmd[0], cmd.slice(1), {cwd: ROOT, stdio: ['inherit', 'inherit', 'pipe'], maxBuffer: 1 << 26})
+  process.stderr.write(r.stderr)
+  if (r.status !== 0) throw Error(`bake ${name} exited ${r.status}`)
+  const wall = (Date.now() - t) / 1000, q = /acquired after (?:(\d+)m)?(\d+)s/.exec(r.stderr.toString())
+  const queue = q ? Number(q[1] ?? 0) * 60 + Number(q[2]) : 0
+  console.log(`wall s ${wall} (GPU queue ${queue}, bake ${(wall - queue).toFixed(1)})`)
+  fs.appendFileSync(path.join(USE, 'bakes.jsonl'), JSON.stringify({name, scene, set: tokens, wall_s: wall, queue_s: queue, bake_s: wall - queue, why}) + '\n')
+  return wall - queue
 }
 
 function dump(name, scene, frames, tokens) {
@@ -161,6 +194,22 @@ function events(file) {
   return out
 }
 
+// The two numbers `dial` aims at, on (L+R)/2: rms of 0 to 3 s, and the loudest 100 ms (hop 10 ms) of 0 to 6 s.
+function dialMetrics(file) {
+  const {L, R} = wav(file), mono = new Float32Array(SIX)
+  for (let i = 0; i < SIX; i++) mono[i] = (L[i] + R[i]) / 2
+  let e = 0
+  for (let i = 0; i < 3 * RATE; i++) e += mono[i] * mono[i]
+  const rms03 = Math.sqrt(e / (3 * RATE))
+  let hit = 0
+  for (let at = 0; at + 4800 <= SIX; at += 480) {
+    let w = 0
+    for (let i = at; i < at + 4800; i++) w += mono[i] * mono[i]
+    hit = Math.max(hit, Math.sqrt(w / 4800))
+  }
+  return {rms03_db: 20 * Math.log10(rms03), hit_over_rms03_db: 20 * Math.log10(hit / rms03), hit_100ms_rms: hit, rms03}
+}
+
 function metrics(name) {
   const {L, R} = wav(path.join(USE, name + '.wav32f')), ev = events(path.join(USE, name + '-events.json'))
   const inSix = e => e.t >= 0 && e.t < 6
@@ -195,6 +244,7 @@ function metrics(name) {
     strike_impulse: stat(ev.impact.filter(inSix)),
     rms: Math.sqrt(e2 / SIX), peak, band_energy_share: {'20-60': share[0], '60-150': share[1], '150-1000': share[2], '1000-8000': share[3]},
     hit_100ms_rms: hit.rms, hit_time_s: hit.t, note: 'rms and peak over both channels, bands and hit on (L+R)/2, hit = 100 ms window, hop 10 ms, centre time'}
+  result.dial_metrics = dialMetrics(path.join(USE, name + '.wav32f'))
   fs.writeFileSync(path.join(USE, name + '.json'), JSON.stringify(result, null, 2))
   console.log(JSON.stringify(result, null, 2))
 }
@@ -202,7 +252,7 @@ function metrics(name) {
 // node bake.js stage NAME "title" "note" [none]: append one row to stages.json (read-modify-write, never overwrite).
 function stage([name, title, note, rest]) {
   const file = path.join(OUT, 'stages.json'), rows = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file)) : []
-  const row = {id: 'use1-' + name, title, note, stem: `use1/${name}.wav32f`, ...(rest === 'none' ? {rest: 'none', clip_only: true} : {})}
+  const row = {id: 'use2-' + name, title, note, stem: `use2/${name}.wav32f`, clip_only: true, ...(rest === 'none' ? {rest: 'none'} : {})}
   const at = rows.findIndex(r => r.id === row.id)
   if (at >= 0) rows[at] = row; else rows.push(row)
   fs.writeFileSync(file, JSON.stringify(rows, null, 2))
@@ -235,12 +285,78 @@ function sharing(all, chamber, throat) {
   console.log(JSON.stringify(out, null, 2))
 }
 
+// node bake.js compare NAME [USE1NAME]: sample-by-sample, per channel, over 0 to 6 s. Residual = use2 - use1; dB is
+// 20 log10 (rms residual / rms use1); correlation is Pearson. Also per second, to see where the residual lives.
+function compare(name, old = name) {
+  const A = wav(path.join(USE1, old + '.wav32f')), B = wav(path.join(USE, name + '.wav32f')), out = {name, against: 'use1/' + old}
+  const rms = (x, from, to) => { let e = 0; for (let i = from; i < to; i++) e += x[i] * x[i]; return Math.sqrt(e / (to - from)) }
+  for (const ch of ['L', 'R']) {
+    const a = A[ch], b = B[ch], r = new Float32Array(SIX)
+    let ab = 0, aa = 0, bb = 0
+    for (let i = 0; i < SIX; i++) { r[i] = b[i] - a[i]; ab += a[i] * b[i]; aa += a[i] * a[i]; bb += b[i] * b[i] }
+    out[ch] = {residual_db: 20 * Math.log10(rms(r, 0, SIX) / rms(a, 0, SIX)), correlation: ab / Math.sqrt(aa * bb),
+      use1_rms: rms(a, 0, SIX), use2_rms: rms(b, 0, SIX),
+      per_second_db: Array.from({length: 6}, (_, k) => +(20 * Math.log10(rms(r, k * RATE, (k + 1) * RATE) / rms(a, k * RATE, (k + 1) * RATE))).toFixed(1))}
+  }
+  fs.writeFileSync(path.join(USE, name + '-vs-use1.json'), JSON.stringify(out, null, 2))
+  console.log(JSON.stringify(out))
+}
+
+// node bake.js dial NAME SCENE knob=K metric=M target=T [lo=1 hi=4 tol=0.1 lo_from=STEM] [k=v ...]
+// Bisection on log K between lo and hi. The metric must rise with the knob. Each probe is a bake of SCENE with K set
+// (use2/dial/NAME-pN.*); the probe that lands within tol dB becomes the stem NAME. lo_from = a stem whose metric is the
+// value at lo (saves the bake); hi is always baked, so a target hi cannot reach is an error, not a silent extrapolation.
+function dial(name, scene, tokens) {
+  const opt = {lo: '1', hi: '4', tol: '0.1'}, rest = []
+  for (const t of tokens) { const m = /^(knob|metric|target|lo|hi|tol|lo_from)=(.*)$/.exec(t); if (m) opt[m[1]] = m[2]; else rest.push(t) }
+  for (const k of ['knob', 'metric', 'target']) if (!opt[k]) throw Error('dial needs ' + k + '=')
+  const measure = file => dialMetrics(file)[opt.metric === 'rms03' ? 'rms03_db' : opt.metric === 'hit_over_roar' ? 'hit_over_rms03_db' : (() => { throw Error('metric: rms03 or hit_over_roar') })()]
+  let target = Number(opt.target)
+  if (Number.isNaN(target)) {
+    const m = /^(?:(use1):)?([\w-]+)([+-][\d.]+)$/.exec(opt.target)
+    if (!m) throw Error('target: a number or [use1:]STEM+dB')
+    target = measure(path.join(m[1] ? USE1 : USE, m[2] + '.wav32f')) + Number(m[3])
+  }
+  const probes = []
+  let seconds = 0
+  const probe = (x, label) => {
+    const id = `dial/${name}-p${probes.length}`
+    seconds += run(id, scene, [...rest, `${opt.knob}=${x}`], `dial ${name}: ${opt.knob}=${x}`)
+    const value = measure(path.join(USE, id + '.wav32f'))
+    probes.push({id, [opt.knob]: x, value, error_db: value - target})
+    console.log(`probe ${probes.length}: ${opt.knob}=${x.toFixed(4)} ${opt.metric}=${value.toFixed(3)} (target ${target.toFixed(3)})`)
+    return value
+  }
+  let lo = Number(opt.lo), hi = Number(opt.hi)
+  const vlo = opt.lo_from ? measure(path.join(USE, opt.lo_from + '.wav32f')) : probe(lo)
+  if (vlo > target) throw Error(`dial: already above target at ${opt.knob}=${lo} (${vlo.toFixed(2)} > ${target.toFixed(2)})`)
+  if (probe(hi) < target) throw Error(`dial: ${opt.knob}=${hi} does not reach the target`)
+  let won = Math.abs(probes[probes.length - 1].error_db) <= Number(opt.tol) ? probes.length - 1 : -1
+  while (won < 0) {
+    const mid = Math.sqrt(lo * hi), v = probe(mid)
+    if (Math.abs(v - target) <= Number(opt.tol)) won = probes.length - 1
+    else if (v < target) lo = mid
+    else hi = mid
+    if (probes.length > 14) throw Error('dial: 14 probes without landing; widen tol')
+  }
+  const w = probes[won]
+  for (const ext of ['.wav32f', '-events.json']) fs.copyFileSync(path.join(USE, w.id + ext), path.join(USE, name + ext))
+  const result = {name, scene, knob: opt.knob, metric: opt.metric, target, solved: w[opt.knob], achieved: w.value, error_db: w.error_db,
+    bakes: probes.length, seconds_wall: seconds, lo_from: opt.lo_from ?? null, probes}
+  fs.writeFileSync(path.join(USE, name + '-dial.json'), JSON.stringify(result, null, 2))
+  console.log(JSON.stringify({...result, probes: undefined}))
+  metrics(name)
+}
+
 const [, , step, ...args] = process.argv
 if (step === 'gains') gains()
-else if (step === 'run') run(args[0], args[1], args.slice(2))
+else if (step === 'run') run(args[0], args[1], args.slice(2), process.env.WHY ?? '')
 else if (step === 'dump') dump(args[0], args[1], Number(args[2]), args.slice(3))
 else if (step === 'metrics') metrics(args[0])
 else if (step === 'sharing') sharing(args[0], args[1], args[2])
 else if (step === 'identity') identity(args[0], args[1])
 else if (step === 'stage') stage(args)
+else if (step === 'compare') compare(args[0], args[1])
+else if (step === 'dial') dial(args[0], args[1], args.slice(2))
+else if (step === 'validate') console.log(validate(args[0]), 'modules valid')
 else { console.error('usage: bake.js gains | run NAME SCENE [k=v...] | dump NAME SCENE FRAMES | metrics NAME'); process.exit(2) }
