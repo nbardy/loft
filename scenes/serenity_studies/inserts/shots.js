@@ -46,11 +46,11 @@ module.exports={
       line:'From the chairs, back along the cabin and in on the toys on the glareshield; a ghost hand pushes the throttle forward.',
       keys:[
         {u:0,   eye:[0,.452,1.93], target:[0,.43,1.74], lens:.9, roll:0, aperture:.016, near:.0025, exposure:1.24},
-        {u:.42, eye:[.03,.43,2.06], target:[.02,.42,1.85], lens:1.2, roll:-.01, aperture:.018, near:.0025, exposure:1.2},
-        {u:1,   eye:[.085,.41,2.085], target:[.04,.405,2.0], lens:.95, roll:-.02, aperture:.02, near:.0015, exposure:1.18}],
+        {u:.42, eye:[.025,.418,2.03], target:[.015,.42,1.85], lens:1.2, roll:-.01, aperture:.016, near:.0018, exposure:1.2},
+        {u:1,   eye:[.04,.41,2.07], target:[.02,.415,1.99], lens:1.1, roll:-.02, aperture:.01, near:.0015, exposure:1.2}],
       // The throttle lever this study adds: pivot (hull), length, and its
       // angle in radians (forward, toward the nose, is positive).
-      lever:{pivot:[.006,.405,1.993], length:.016, back:-.35, forward:.55},
+      lever:{pivot:[.008,.41,1.993], length:.024, back:-.4, forward:.6},
       // The hand, in hull units: its length, the grip it lands on, and the
       // timeline in shot seconds. See hand() in inserts.cjs.
       hand:{size:.022, appear:[1.75,2.3], land:2.7, push:[2.7,2.98], settle:3.3, fade:[3.35,3.75]}}
