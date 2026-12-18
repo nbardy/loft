@@ -7,7 +7,9 @@
 //  3 forward.xyz, presentation lag s     4 width, height, film seconds, wall seconds
 //  5 look, side view (0/1), ember size, ember gain   6 depth cue, strike gain, gas, gas locality
 //  7 haze, arm opening, depth of the bulb middle, guide brightness
-struct Sprite { posGlow:vec4f, velocityEscape:vec4f, clock:vec4f, strike:vec4f }
+//  8 solo view: 0 both, 1 clock flashes only, 2 wave ignition only
+//  9 fizzle look: amount, rate, sparks, cooling speed
+struct Sprite { posGlow:vec4f, velocityEscape:vec4f, clock:vec4f, strike:vec4f, wave:vec4f }
 @group(0) @binding(0) var<storage,read> Cam:array<vec4f>;
 @group(0) @binding(1) var<storage,read> Vessel:array<f32>;
 @group(0) @binding(2) var<storage,read> Sprites:array<Sprite>;
@@ -60,12 +62,18 @@ fn moteQuad(index:u32,corner:u32,contact:bool)->Mote {
         if fly.strike.w<0. || age<0. || age>=.5 {return quad;}
         p=fly.strike.xyz;
     }else if fly.posGlow.w<=0. {return quad;}
+    // Solo view (drawing only): the clock flash's share of the glow, or the wave ignition's.
+    let solo=u32(Cam[8].x);
+    var share=1.;
+    if solo==1u {share=1.-fly.wave.x;}
+    if solo==2u {share=fly.wave.x;}
+    if !contact && share<=.003 {return quad;}
     let center=project(p);
     if center.w<=.05 {return quad;}
     let zoom=dims.y/(2.*Cam[0].w*center.w);
     var axis=coalAxis(id,instant);
     var innerAxis=axis;
-    var glow=fly.posGlow.w;
+    var glow=fly.posGlow.w*select(1.,share,!contact);
     var radius=coalRadius(zoom,id,scale);
     var gain=1.;
     // Side views only: nearer than the bulb's middle is larger and brighter (the camera study's round 2).
@@ -73,7 +81,7 @@ fn moteQuad(index:u32,corner:u32,contact:bool)->Mote {
     let sizeKnob=select(1.,Cam[5].z*cue,side);
     let ahead=project(p+fly.velocityEscape.xyz/48.);
     let velocity=48.*(ahead.xy/max(.00001,ahead.w)-center.xy/center.w)*dims*vec2f(.5,-.5);
-    let shape=lookShape(look);
+    let shape=labShape(look);
     var reach=5.*radius;
     if contact {
         glow=0.;
@@ -124,6 +132,7 @@ fn moteEmber(m:Mote,r:f32,heat:f32,inside:f32)->Ember {
 fn chamberMote(m:Mote)->vec3f {
     let radius=m.chamber.x;
     let look=u32(m.motion.z);
+    if m.chamber.z<0. && look==18u {return fizzle(moteEmber(m,radius,m.jet.w,1.));}
     if m.chamber.z<0. && look!=0u {return lookColor(look,moteEmber(m,radius,m.jet.w,1.));}
     let q=moteLocal(m.offset/radius,m.axes.zw);
     if m.chamber.z<0. {return coalColor(q,radius,m.jet,true);}
@@ -133,6 +142,61 @@ fn chamberMote(m:Mote)->vec3f {
 @fragment fn emberLight(m:Mote)->@location(0) vec4f {
     if occluded(m.clip) {discard;}
     return vec4f(chamberMote(m)*m.motion.w,0.);
+}
+
+
+// ---- look 18, fizzle: one flash, drawn as a red-hot burn that sputters out --------------------------------------
+// Colour and texture follow the time since the flash (e.flash), not just the brightness: a white-gold strike, a red-hot
+// burn cooling through orange to deep red, patchy sputtering as it dies, and a few fine sparks thrown in the first
+// quarter second. The sputter depends on the ember's own seed and flash age only, so it is a character of each
+// ember's dying light, not a shimmer over the swarm; it fades out below about 4 px.
+fn labShape(look:u32)->vec4f {
+    if look==18u {return vec4f(1.7,9.,8.,.03);}
+    return lookShape(look);
+}
+fn fizzle(e:Ember)->vec3f {
+    let amt=Cam[9].x;
+    let rate=Cam[9].y;
+    let spk=Cam[9].z;
+    let cool=Cam[9].w;
+    let tau=min(e.flash,3.);
+    let heat=saturate(e.heat);
+    let r=e.r;
+    let len=length(e.d);
+    // Temperature of the burn: above 1 is white-gold, .5 orange, .2 deep red.
+    let T=1.25*exp(-tau/(.38*cool));
+    // Sputter: irregular dips whose rate and depth fall with the glow.
+    let ph=tau*(5.+20.*heat)*rate+e.seed*61.;
+    let n=.6*noise2(vec2f(ph,e.seed*7.))+.4*noise2(vec2f(ph*2.7+9.1,e.seed*3.+1.));
+    let depth=amt*smoothstep(.04,.25,tau)*saturate(1.6*heat);
+    let flick=1.-depth*smoothstep(.2,.8,1.-n);
+    // An irregular burning head that shrinks and mottles as it dies.
+    let ang=atan2(e.d.y,e.d.x);
+    let edge=noise2(vec2f(cos(ang),sin(ang))*1.6+vec2f(e.seed*13.,e.seed*5.));
+    let rr=r*(.5+.32*heat)*(1.+.5*(edge-.5));
+    let body=1.-smoothstep(rr-1.,rr+1.,len);
+    let m=noise2(e.d/r*3.2+vec2f(e.seed*17.,e.seed*5.));
+    let mottle=mix(1.,.45+1.1*m,(1.-heat)*detail(e));
+    let q=e.d-e.axis*.18*r;
+    let core=exp(-dot(q,q)/(.2*r*r))*smoothstep(.6,1.1,T);
+    let halo=exp(-dot(e.d,e.d)/(5.8*r*r));
+    let life=smoothstep(0.,.1,heat);
+    var light=fire(T)*(body*mottle*flick*(.5+.9*heat)+.28*halo*heat)*life;
+    light+=vec3f(1.,.88,.55)*core*1.2*heat*life;
+    // Fine sparks thrown early, each its own direction, reach and life.
+    for(var k=0;k<5;k++) {
+        if f32(k)+.5>spk*5. {continue;}
+        let hk=hash1(e.seed*91.7+f32(k)*13.3);
+        let hk2=hash1(hk*7.7+3.1);
+        let life2=.1+.16*hk2;
+        if tau>=life2 {continue;}
+        let u=tau/life2;
+        let a=6.2831853*hk;
+        let at=vec2f(cos(a),sin(a))*r*(1.3+4.2*hk2)*(1.-exp(-6.*u));
+        let d=e.d-at;
+        light+=vec3f(1.2,.85-.45*u,.4-.35*u)*exp(-dot(d,d)/1.1)*pow(1.-u,1.5)*(.5+.5*spk)*1.3;
+    }
+    return light;
 }
 
 // ---- guide rings: the glass's lathe, the throat and its spokes -------------------------

@@ -13,7 +13,8 @@ function labSettings(V) {
   const FILM=Object.freeze({
     spawnRate:116,speed:.32,radius:.110,pull:.020,bias:.22,spin:.65,echoes:true,
     stretch:null,cap:30,quantum:1,linger:1,cues:[],edge:null,pilot:null,
-    curve:null,signal:null,dist:0,any:false,
+    curve:null,signal:null,dist:0,any:false,fuelBase:null,fuelSpread:null,waveGain:null,show:'both',
+    behaviour:'film',refractory:'ignition',flashEnergy:.6,flashLevel:.7,flashSpread:.12,fizzAmount:.6,fizzRate:1,sparks:.6,fizzCool:1,
     look:0,view:'axis',
     gas:1,local:0,haze:1,size:1,gain:1,cue:0,strike:1,fill:false,arms:null,
     clock:'loop',
@@ -39,6 +40,7 @@ function labSettings(V) {
   // slowest usable speed is 96*radius/126 (radius/1.31 s). Below it the delay would wrap onto earlier ticks.
   const signalLimit=radius=>96*radius/126
   const CHAMBER=.87 // the glass's widest diameter, for "time to cross the chamber"
+  const FILM_MIX={base:.46,flicker:.12,gain:.84} // the film's glow mix in flight (swarm.wgsl drift)
   const STATION_FILL=[1.74,.34]
   const LEAD=140
   const FREE_AT=7 // film seconds at which the free clock holds
@@ -87,7 +89,7 @@ function labSettings(V) {
   }
   // studies.cjs dials() with the lab's state, plus row 265 from the camera study.
   function dials(s,tick=0) {
-    const d=new Float32Array(269*4)
+    const d=new Float32Array(272*4)
     d.set([s.spawnRate,s.speed,s.radius,s.pull,+s.echoes,1,leadAt(s,tick),0,1,0,1.30,76,0,-1000,-1000,0,0,s.bias,s.spin,0])
     d.set([stretchOf(s),s.cap,s.quantum,s.linger],261*4)
     d.set([0,1,2,3].map(k=>s.cues[k]??-1),262*4)
@@ -96,6 +98,11 @@ function labSettings(V) {
     if(s.fill)d.set(STATION_FILL,265*4)
     // Row 268: signal speed (0 = instant), wave distance blend, any direction. All zero is the film.
     d.set([s.signal===null?0:Math.max(s.signal,signalLimit(s.radius)),s.dist,+s.any,0],268*4)
+    // Row 269: clock flash level, its spread, wave ignition level (on only when one is set). Zero is legal.
+    if(s.fuelBase!==null||s.fuelSpread!==null||s.waveGain!==null)d.set([1,s.fuelBase??FILM_MIX.base,s.fuelSpread??FILM_MIX.flicker,s.waveGain??FILM_MIX.gain],269*4)
+    // Row 270: one flash (an ember only flashes: the wave fires its own clock): on, energy of every flash, brightness, spread.
+    if(s.behaviour==='one')d.set([1,s.flashEnergy,s.flashLevel,s.flashSpread],270*4)
+    d.set([s.refractory==='ignition'?1:0,0,0,0],271*4)
     // Rows 266 and 267 stay zero for the film's own envelopes.
     if(s.curve) {
       const p=curveParams(s.curve)
@@ -108,11 +115,13 @@ function labSettings(V) {
   // ---- named choices ------------------------------------------------------------
   const lookNames=[['dot',0],['char-flake',1],['spitter',2],['filament',3],['droplet',4],['smoky',5],['comet',6],
     ['lifecycle',7],['mixed',8],['comet-a',9],['comet-b',10],['lifecycle-a',11],['lifecycle-b',12],
-    ['burn-front',13],['veined-char',14],['ash-crust',15],['lump',16],['smolder-comet',17]]
+    ['burn-front',13],['veined-char',14],['ash-crust',15],['lump',16],['smolder-comet',17],['fizzle',18]]
   const T=name=>variants.find(v=>v.name===name).timing
   const timingPatch=t=>({...pick(t,TIMING_KEYS),cues:[...t.cues]})
   const choice=(name,patch,note)=>({name,patch,note})
   const CHOICES=[
+    {id:'behaviour',label:'Behaviour',note:'film: two glow sources, an ember\'s clock flash (soft orange) and the wave\'s ignition (gold). one flash: an ember only flashes; the wave fires its own clock, one envelope, one brightness; goes with the fizzle look.',items:[
+      choice('film',{behaviour:'film'}),choice('one flash',{behaviour:'one',look:18})]},
     {id:'where',label:'Where they sit',note:'Applies to embers born from now: Restart to see it from the first ember.',items:[
       choice('film (normal)',{edge:null,pilot:null}),choice('soft',{edge:1.3,pilot:null}),
       choice('even',{edge:2,pilot:.09}),choice('rim',{edge:3,pilot:.12})]},
@@ -143,12 +152,37 @@ function labSettings(V) {
       choice('true-distance wave, any direction, rim',{signal:null,dist:1,any:true,edge:3,pilot:.12}),
       choice('both',{signal:.25,dist:1,any:true,edge:3,pilot:.12})]},
     {id:'any',label:'Wave direction',note:'Outward only is the film. Any direction lets the wave run round the glass or inward; the refractory rule (an ember ignites at most once per 0.54 of its cycle) stops it re-igniting itself.',items:[choice('outward only',{any:false}),choice('any direction',{any:true})]},
+    {id:'show',label:'Show',note:'Drawing only: watch each glow by itself. Soft orange is the ember\'s own clock flash, gold is the wave ignition.',items:[choice('both (film)',{show:'both'}),choice('clock flashes only',{show:'clock'}),choice('wave only',{show:'wave'})]},
+    {id:'refractory',label:'One flash: ignition refractory',note:'Which flashes make an ember ignore an ignition for the next 0.54 of a cycle: any flash (since last flash) or only an ignition (the film\'s rule; a recently flashed ember can then flash again).',items:[choice('since last ignition',{refractory:'ignition'}),choice('since last flash',{refractory:'flash'})]},
     {id:'clock',label:'Clock',note:'loop replays the opening every 8 s, same seed. free holds the film clock at 7 s and runs on (pressure builds, the arms open, the swarm thins). film runs into the launch.',items:[
       choice('loop 8 s',{clock:'loop'}),choice('free',{clock:'free'}),choice('film',{clock:'film'})]},
   ]
   const matches=(s,patch)=>Object.entries(patch).every(([k,v])=>same(s[k],v))
   const activeItem=(s,c)=>c.items.findIndex(i=>matches(s,i.patch))
 
+
+  // ---- recipes: named starting points. The integrated film loads its swarm settings from here by slug:
+  // `recipeState(slug)` is a whole state (the view and arms are the viewer's, so recipes leave them alone).
+  // Each sets the swarm, the flash curve, the signal settings and the ember look together.
+  // One flash with the fizzle look is the base; rim-snap-film keeps the film's two glow sources for comparison.
+  const BASE={...timingPatch(ORIGINAL),edge:3,pilot:.12,curve:null,linger:1,signal:null,dist:0,any:false,fill:false,
+    fuelBase:null,fuelSpread:null,waveGain:null,show:'both',behaviour:'one',refractory:'ignition',flashEnergy:.6,flashLevel:.9,flashSpread:.12,
+    fizzAmount:.6,fizzRate:1,sparks:.6,fizzCool:1,look:18}
+  const recipe=(slug,line,over,extra={})=>({slug,line,patch:{...BASE,...over,linger:1},...extra})
+  const SNAP={attack:.02,kneeT:.15,kneeK:.14,tail1:.9,wave:1.7}
+  const RECIPES=[
+    recipe('rim-snap','Answers "I think it should just be one effect": one flash, a red-hot burn with an ember-like fizzle, on the rim ("rim seems to be best") with a flash that drops to 14% in 0.15 s and keeps a tail to 1% at 0.9 s ("dark a little faster", with its punch). Film timing. The pilot paces the swarm, so by 4 s it flashes as one: an outward sweep, then dark. Try beside, arms half.',
+      {curve:SNAP},{recommended:true}),
+    recipe('rim-tail','Answers "on fast, drop off fast, with a long tail at low %" literally: one flash on in 20 ms, 12% by 0.15 s, 1% by 1.5 s, on the film timing and the rim. The tail lifts the glow between waves, so the flash has less contrast than rim-snap (about half).',
+      {curve:CURVES.snap}),
+    recipe('slow-roll','Answers "lower the radius and clock cycle so it slows down the pattern" and "the blow up and resonance speed is very cool": one flash, a 0.2 Hz clock and a wave that takes 1.4 s to cross, on the rim. Try beside.',
+      {speed:.2,stretch:4,cap:64,curve:SNAP}),
+    recipe('quiet-build','Answers the first ask, "lower radius and clock cycle": one flash, slow-small clocks (0.16 Hz, radius 0.075) flicker, then one big wave at 2.7 s that reaches the glass. Try beside, arms half.',
+      {...timingPatch(T('slow-small')),cues:[2.7],curve:SNAP}),
+    recipe('rim-snap-film','For comparison: the film\'s own two glow sources (soft orange clock flashes, gold wave ignition) with the rim-snap curve and smolder-comet embers: what rim-snap was before "one effect".',
+      {behaviour:'film',look:17,curve:SNAP}),
+  ]
+  const recipeState=slug=>{const r=RECIPES.find(r=>r.slug===slug);if(!r)throw Error('Unknown recipe '+slug);return {...FILM,...r.patch}}
   // Every named variant the owner has seen (variants.js), as a patch on the state.
   const SEEN=variants.filter(v=>v.kind!=='ref').map(v=>({
     name:v.name,line:v.line,
@@ -191,6 +225,8 @@ function labSettings(V) {
     const glass=name('glass');bits.push(glass==='film'?'film glass':glass?glass+' glass':`gas ${num(s.gas)}`)
     if(s.fill)bits.push('bulb filled')
     if(s.cues.length)bits.push('pilot cues '+s.cues.join(', ')+' s')
+    if(s.behaviour==='one')bits.push(`one flash (refractory since last ${s.refractory}, energy ${num(s.flashEnergy)}, level ${num(s.flashLevel)}±${num(s.flashSpread)})`)
+    if(s.fuelBase!==null||s.fuelSpread!==null||s.waveGain!==null)bits.push(`glow mix clock ${num(s.fuelBase??FILM_MIX.base)}±${num(s.fuelSpread??FILM_MIX.flicker)}, wave ${num(s.waveGain??FILM_MIX.gain)}`)
     if(s.signal!==null)bits.push(`signal ${num(s.signal)} u/s`)
     if(s.dist>0||s.any)bits.push(`wave by ${s.dist>=1?'true distance':s.dist>0?Math.round(100*s.dist)+'% true distance':'axis distance'}${s.any?', any direction':''}`)
     if(s.quantum>1)bits.push(`stepped front (${s.quantum} ticks)`)
@@ -210,10 +246,12 @@ function labSettings(V) {
     return `// ${describe(s)}\n{kind:'look',name:'lab',look:${s.look},view:'${s.view}',\n`+
       ` glowCurve:${glowCurve}, // film: null. envelope=smoothstep(0,attack,t)*((1-knee)*exp(-(t-attack-.004)/tFast)+knee*exp(-(t-attack-.004)/tSlow)); the wave ignition uses time constants x wave (and x 7.5/(6+3*volatility)), the clock flash x 13/(13+4*escape)\n`+
       ` signal:{speed:${s.signal===null?'null':num(Math.max(s.signal,signalLimit(s.radius)))},waveDistance:${num(s.dist)},anyDirection:${s.any}}, // speed in units/s (null = instant, the film); waveDistance 0 = from the axis (film), 1 = true distance between embers\n`+
+      ` glowMix:{clockLevel:${num(s.fuelBase??FILM_MIX.base)},clockSpread:${num(s.fuelSpread??FILM_MIX.flicker)},waveLevel:${num(s.waveGain??FILM_MIX.gain)}}, // film: .46, .12, .84. glow = waveLevel*hot*(.72+.28*volatility) + clockFlash*(clockLevel+clockSpread*volatility)\n`+
+      ` behaviour:'${s.behaviour==='one'?'one flash':'film'}',${s.behaviour==='one'?` flash:{refractory:'${s.refractory}',energy:${num(s.flashEnergy)},level:${num(s.flashLevel)},spread:${num(s.flashSpread)}}, // an ember only flashes: clock wrap and ignition are one event, worth energy; glow = envelope * (level + spread*volatility)\n fizzle:{amount:${num(s.fizzAmount)},rate:${num(s.fizzRate)},sparks:${num(s.sparks)},cooling:${num(s.fizzCool)}},`:''}\n`+
       ` glowHandles:${handles}, // what the editor shows: time to peak, knee time and level, seconds to 1%, wave factor\n`+
       ` line:${JSON.stringify(describe(s))},\n timing:${fmt(t)},\n camera:{${Object.entries(camera).map(([k,v])=>k+':'+(typeof v==='number'?num(v):v)).join(',')}}}`
   }
   return {FILM,STATE_KEYS,TIMING_KEYS,CHOICES,SEEN,OWNER,lookNames,dials,leadAt,stretchOf,filmStretch,frontSpeed,CROSS,
-    lingerToTenth,longestHop,signalLimit,CHAMBER,curveParams,curveValid,glowAt,readouts,CURVES,matches,activeItem,toHash,fromHash,describe,toVariant,same,STATION_FILL,LEAD,FREE_AT,LOOP}
+    RECIPES,recipeState,FILM_MIX,lingerToTenth,longestHop,signalLimit,CHAMBER,curveParams,curveValid,glowAt,readouts,CURVES,matches,activeItem,toHash,fromHash,describe,toVariant,same,STATION_FILL,LEAD,FREE_AT,LOOP}
 }
 if(typeof module!=='undefined')module.exports=labSettings
