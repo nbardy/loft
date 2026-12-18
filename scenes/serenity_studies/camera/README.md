@@ -71,3 +71,24 @@ With the film's gates the fork draws the film's pixels exactly (`match`).
 
 The microphone follows the camera, so a new path needs the score re-recorded from 0 s to the rejoin. Swarm-driven
 light does not change. See the page's weak spots for the full list.
+
+## Round 2: seeing the embers through the glass
+
+`node scenes/serenity_studies/camera/studies.cjs round2` renders the variants in [round2.js](round2.js) to
+`~/git/loft/out/serenity-studies/camera-round2/index.html`. It copies round 1's `beside` and `orbit` clips in as
+references. `round2 stills` renders only the sheet frames, the axial stills and the drive probes.
+`node scenes/serenity_studies/camera/diagnose.js` prints the CPU diagnosis: the gas along side rays, ember size in
+pixels, and where the swarm sits on screen.
+
+Each variant is a path, a swarm timing and named settings. Every setting defaults to the film, and with all
+defaults the original path still matches `fitted-native.cjs` (`match`):
+
+| setting | where | what |
+|---|---|---|
+| `gas`, `local`, `haze` | Lens row 12; `gas.wgsl` `eyeChamber`, called by `surface.wgsl` for the quartz passes only | density and glow of the gas seen through the glass; keep it only near the swarm's light clusters; the clusters' soft glow. The gas's light on the hull is unchanged. |
+| `size`, `gain`, `cue`, `strike` | Lens row 13; `motes.wgsl` | ember size and brightness, a depth cue (d0/d)^cue, and near-side strike marks. They apply only once the lens is outside the throat. |
+| `station` | Dials row 265; `swarm.wgsl` `stationAt` | where flies circulate along the bulb. This changes the swarm, and with it the drive. |
+
+To add a variant, add a line to `variants` in `round2.js` (and to `axial` if it changes the glass or the swarm).
+New forks: `gas.wgsl` (from `corona.wgsl`), `surface.wgsl`, `swarm.wgsl` (from the embers fork), and
+`probe.loft`, `probe.wgsl` and `probe-show.wgsl` (the embers recorder, here used for the drive table).

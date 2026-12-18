@@ -200,24 +200,29 @@ def page(path):
         first = base['stills'].get(str(m['stills'][0]))
         cw, ch = 200, 100
         cx, cy = brightest_window(load(first), cw, ch) if first else (500, 200)
+        crop_times = [s for s in m['stills'] if s < 5]
         for v in look_rows:
             v['images'] = {}
             for s, p in v['stills'].items():
                 v['images'][s] = rel(save_webp(load(p), f"{out}/stills/{v['name']}-{s}.webp"))
-            if first and str(m['stills'][0]) in v['stills']:
-                crop = load(v['stills'][str(m['stills'][0])]).crop((cx, cy, cx + cw, cy + ch)).resize((cw * 3, ch * 3), Image.NEAREST)
-                v['images']['crop'] = rel(save_webp(crop, f"{out}/stills/{v['name']}-crop.webp"))
+            # A 3x crop at every chamber still (before 5 s); the first keeps the name 'crop'.
+            for i, s in enumerate(crop_times):
+                if first and str(s) in v['stills']:
+                    key = 'crop' if i == 0 else f'crop-{s}'
+                    crop = load(v['stills'][str(s)]).crop((cx, cy, cx + cw, cy + ch)).resize((cw * 3, ch * 3), Image.NEAREST)
+                    v['images'][key] = rel(save_webp(crop, f"{out}/stills/{v['name']}-{key}.webp"))
             if '10.25' in v['stills']:
                 # The trail leaves the nozzle toward the left edge at 10.25 s.
                 trail = load(v['stills']['10.25']).crop((0, 140, 360, 320)).resize((720, 360), Image.NEAREST)
                 v['images']['trail'] = rel(save_webp(trail, f"{out}/stills/{v['name']}-trail.webp"))
         label_w, sw, sh = 230, 360, 156
-        cols = ['crop'] + [str(s) for s in m['stills']] + ['trail']
+        crop_cols = ['crop'] + [f'crop-{s}' for s in crop_times[1:]]
+        cols = crop_cols + [str(s) for s in m['stills']] + ['trail']
         W = label_w + sw * len(cols)
         rows_h = sh + 12
         sheet = Image.new('RGB', (W, 30 + rows_h * len(look_rows)), (8, 8, 8))
         d = ImageDraw.Draw(sheet)
-        heads = [f'{m["stills"][0]} s, 3x crop'] + [f'{s} s' for s in m['stills']] + ['10.25 s trail, 2x crop']
+        heads = [f'{s} s, 3x crop' for s in crop_times] + [f'{s} s' for s in m['stills']] + ['10.25 s trail, 2x crop']
         for j, h in enumerate(heads):
             d.text((label_w + j * sw + 4, 8), h, fill=(200, 200, 200), font=font)
         for i, v in enumerate(look_rows):
@@ -228,7 +233,7 @@ def page(path):
                     img = load(os.path.join(out, v['images'][c]))
                     if c == 'trail':
                         img = img.resize((sw, sh), Image.LANCZOS)
-                    elif c == 'crop':
+                    elif c.startswith('crop'):
                         img = img.resize((sw, int(sw * ch / cw)), Image.LANCZOS).crop((0, 0, sw, sh))
                     else:
                         img = img.resize((sw, sh), Image.LANCZOS)
@@ -259,13 +264,14 @@ def write_html(m, vs, out, rel):
     e = html.escape
     def clip(v):
         if 'clip' not in v:
-            return f'<p class=miss>{e(v["name"])}: not rendered yet</p>'
+            return f'<p class=miss><b>{e(v["name"])}</b>: no clip rendered this round; stills and close-up below. {e(v["line"])}</p>'
         strip = f'<img class=strip src="{rel(v["strip"])}" alt="ring brightness against time">' if 'strip' in v else ''
         return (f'<figure><video src="{rel(v["clip"])}" autoplay loop muted playsinline controls></video>{strip}'
                 f'<figcaption><b>{e(v["name"])}</b> {e(v["line"])}</figcaption></figure>')
     # A variant with no frames at all belongs to another output folder.
     timing = [v for v in vs if v['kind'] == 'timing' and v.get('clip')]
-    looks = [v for v in vs if v['kind'] in ('ref', 'look') and v.get('frames')]
+    # A look with stills but no clip (not rendered this round) still gets its stills and a note.
+    looks = [v for v in vs if v['kind'] in ('ref', 'look') and (v.get('frames') or v.get('images'))]
     pick = [v for v in vs if v['kind'] == 'pick' and v.get('clip')]
     rows = ''.join(f'<tr><td>{e(v["name"])}</td><td>{fmt_fronts(v)}</td><td>{" / ".join(map(str, v.get("live", [])))}</td>{fmt_drive(v)}</tr>' for v in timing + pick)
     stills = ''
@@ -275,7 +281,9 @@ def write_html(m, vs, out, rel):
     def section(title, items):
         return f'<h2>{title}</h2>' + ''.join(clip(v) for v in items) if items else ''
     refs = [v for v in looks if v['kind'] == 'ref']
-    if refs:
+    if m.get('intro'):
+        intro = f'<h1>{e(m["title"])}</h1><p>{e(m["intro"])}</p>'
+    elif refs:
         intro = ('<h1>Embers, round 2: the spitter, the droplet and the smoky coal merged</h1><p>The opening, 0 to 5 s, on the '
                  f'{e(m.get("lookTiming",""))} timing. First the round 1 looks they come from, copied; then the merges. '
                  'Below: stills at 3.9 s (with a 3x crop of the chamber), the hand-off at 5.6 s and the exterior trail at 10.25 and 13.1 s.</p>')
@@ -289,6 +297,11 @@ def write_html(m, vs, out, rel):
     numbers = (f'<h2>Numbers</h2><table><tr><th>variant</th><th>pilot fires: fitted front speed, outermost lit ring</th>'
                f'<th>live flies at 0/1/2/4 s</th><th>Δheat at 7/10/13 s</th><th>Δopening</th><th>Δpressure</th></tr>{rows}</table>'
                if rows else '')
+    # Close-ups: any images placed in out/closeups (larger renders of a few embers).
+    cdir = os.path.join(out, 'closeups')
+    shots = sorted(f for f in os.listdir(cdir) if f.endswith('.webp')) if os.path.isdir(cdir) else []
+    closeups = ('<h2>Close-ups</h2>' + ''.join(f'<figure><a href="closeups/{f}"><img src="closeups/{f}" alt="{e(f)}"></a>'
+                f'<figcaption>{e(f[:-5])}</figcaption></figure>' for f in shots)) if shots else ''
     doc = f'''<!doctype html><meta charset=utf-8><title>Serenity study: embers</title>
 <style>body{{background:#0b0b0b;color:#ddd;font:14px/1.45 -apple-system,Helvetica,sans-serif;margin:24px;max-width:1500px}}
 figure{{display:inline-block;margin:0 14px 22px 0;width:600px;vertical-align:top}}video{{width:600px;background:#000}}
@@ -299,7 +312,7 @@ table{{border-collapse:collapse}}td,th{{border-bottom:1px solid #333;padding:4px
 {section('Pick', pick)}
 {section('A. Timing', timing)}
 {section(f'B. Ember looks (on the {e(m.get("lookTiming",""))} timing)', looks)}
-<h2>Sheets</h2>{sheets}
+{closeups}<h2>Sheets</h2>{sheets}
 {numbers}
 <h2>Look stills</h2>{stills}
 '''

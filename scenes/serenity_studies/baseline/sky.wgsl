@@ -1,13 +1,15 @@
 // Baseline sky pass = camera/sky.wgsl (the sky appears at gates().x) + planet/planet-sky.wgsl (the study module,
-// planetVariant). Selectors are Lens rows, not tables: row 12 = stars variant (read in limb.wgsl), row 13 = planet.
+// planetVariant, planetChart). Selectors are Lens rows, not tables: row 15 = stars variant, row 16 = planet variant.
 {{VIEW}}
 @group(3) @binding(0) var KeyDepth:texture_depth_2d;
+const STARS_ROW = 15u;
 {{SKY}}
 {{STUDY}}
 {{HANGAR}}
 @fragment fn background(@builtin(position) pos:vec4f)->@location(0) vec4f {
     camera();
-    planetVariant=u32(Lens[13].x);
+    planetVariant=u32(Lens[16].x);
+    planetChart=0.;
     let uv=(pos.xy/dims-.5)*vec2f(2.,-2.);
     let q=(uv - ({{SIGN}})*vec2f(.5,.25)/dims)*extent;
     let ray=normalize(forwardAxis+rightAxis*q.x+upAxis*q.y);

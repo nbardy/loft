@@ -1,70 +1,90 @@
-# Baseline: the studies' picks in one film
+# Baseline: the studies' picks in one film (v2)
 
-`picks.js` is one table, a row per study. `render.cjs` renders any frame of the film with those picks; a study of one
-thing is the baseline plus one override. The page is `~/git/loft/out/serenity-studies/baseline/index.html`.
+`picks.js` is one table, a row per study. `render.cjs` renders any frame with those picks, `film.cjs` the whole film with
+the inserts. A study of one thing is the baseline plus one override. The page is
+`~/git/loft/out/serenity-studies/baseline/index.html` (v1 is in its `v1/` folder).
 
 ```sh
 node scenes/serenity_studies/baseline/render.cjs picks                      # what the picks resolve to
 node scenes/serenity_studies/baseline/render.cjs still 2 13.6 --pick jet=original
 node scenes/serenity_studies/baseline/render.cjs clip 0 8 --pick spread=soft --name opening-soft
-node scenes/serenity_studies/baseline/render.cjs clip 0 18 --original       # the original through the baseline graph
-node scenes/serenity_studies/baseline/report.cjs final|sheet|page           # sheet, opening clip, page
-node scenes/serenity_studies/baseline/checks.cjs check1|check2
-node scenes/serenity_studies/baseline/compose-limb.cjs [--check]            # regenerate / verify limb.wgsl
+node scenes/serenity_studies/baseline/film.cjs queue|clip|sheet|original     # whole film, inserts included
+node scenes/serenity_studies/baseline/film.cjs clip --pick sky=original      # a variant of the whole film
+node scenes/serenity_studies/baseline/page.cjs                               # index.html
+node scenes/serenity_studies/baseline/checks.cjs check1                      # all original vs fitted-native.cjs
+node scenes/serenity_studies/baseline/make-graph.cjs [--check]               # regenerate the four loft graphs
+node scenes/serenity_studies/baseline/compose-limb.cjs [--check]             # regenerate limb.wgsl
 ```
 
-Rows: `spread timing linger look camera jet planet sky drive`. `--original` sets every row to its `original`; `--pick
-row=name` sets one (`original` is accepted for any row). Names are checked against each study's own table and an
-unknown one is an error. Frames are cached under `out/serenity-studies/baseline/.cache` by the hash of every shader
-and loft file, the tables, time and size. Each GPU batch (120 frames) runs under `agent-build --gpu-share --mem 1`;
-the graph is checked with `loft check` before queueing.
+Rows: `spread timing glow signal look camera jet planet sky drive`. `--original` sets every row to its `original`;
+`--pick row=name` sets one (`original` is accepted for any row). Names are checked against each study's own table and an
+unknown one is an error. Frames are cached under `out/serenity-studies/baseline/.cache` by the hash of every shader and
+loft file (stdlib, orbital_burn, the studies, this folder), the tables, time and size. Each GPU batch runs under
+`agent-build --gpu-share --mem 1` (`BASELINE_BATCH`, default 120 frames; use 60 when the GPU is shared: a batch is
+killed at 10 minutes, and a frame took 4 to 6 s then); the graph is checked with `loft check` before queueing.
 
-## After merging the other branches
+`glow` and `signal` are names of choices in `../lab/settings.js` (`CHOICES` groups `flash` and `signal`), or of its
+`RECIPES` object when the lab has one (a recipe is read as a patch of `curve`, `linger`, `signal`, `dist`, `any`). So
+when the lab branch with `rim-snap` is merged, `glow: 'rim-snap'` is the whole change. Recipes that set other things
+(timing, spread) are not read: those stay separate rows.
 
-Change a name in `picks.js`. Variants added to a study are found by name because the tables are read from the study:
-embers `variants.js` (timing, look, spread names), camera `paths.js`, jet `variants.js` (+ `jets.wgsl`, `plumes.wgsl`),
-planet `variants.js` (+ `planet-study.wgsl`), stars `variants.js` (+ `sky.wgsl`). Then run
-`compose-limb.cjs` (it fails if a study changed a function that is not its own) and `loft check`.
+## What changed from v1
 
-## Wiring: what is referenced, what is composed
+Camera `orbit` and the old planet, sky, jet, ember and spread picks are gone; the swarm is the lab's
+(`swarm.loft` is a symlink to `../lab/swarm.loft`, 269-row `Dials`); the whole film is assembled with the inserts.
 
-By reference (a path in `fitted.loft` / `fitted_scene.loft`; a change in the study is picked up as is):
-swarm and looks (`../embers/swarm.wgsl` via `../camera/swarm.loft`, a symlink; `../embers/looks.wgsl`),
-camera view, bore light and sprite pass with gates (`../camera/view.wgsl`, `bore-light.wgsl`, `motes.wgsl`),
-jet display, `jump.wgsl`, `jets.wgsl`, `plumes.wgsl` (their `{{...}}` holes filled by `gen/gas.wgsl`, `gen/plume.wgsl`,
-which `render.cjs` writes per frame from the jet's variant row), planet handlers (`../planet/planet-study.wgsl`).
-Study JS is loaded as is: camera paths and `camera()` from `../camera/studies.cjs`, `dials()`, `frame()`,
-`traceFor()` from `../embers/studies.cjs` (their last `main(...)` line is cut at load).
+## The graphs (generated, so they can be redone after a study moves on)
 
-Written here, because several studies forked the same file:
+`make-graph.cjs` writes, by re-basing every `.wgsl`/`.loft` path of the study's own file to this folder:
 
-| file | function(s) | from |
+| file | from | then |
 |---|---|---|
-| `limb.wgsl` (generated by `compose-limb.cjs`; read by the two sky passes only) | `lsDeep`, `skyOf`, every sky handler and helper, up to `district` (`Lens[11]` becomes `Lens[12]`) | `../stars/sky.wgsl` |
-| | `orbitRadiance` (rough==0 to `studyPlanet`), `orbitOriginal` | `../planet/limb.wgsl` |
-| | `plume` becomes the `{{PLUMES}}` hole | `../jet/limb.wgsl` |
-| | `lsHash`, `lsNoise`, `lsStars`, `district`, `orbitSky`, the rest | `../../orbital_burn/limb.wgsl` |
-| `sky.wgsl` | sky pass: camera gate `gates().x` + `planetVariant` read from `Lens[13]` | `../camera/sky.wgsl` + `../planet/planet-sky.wgsl` |
-| `fitted_scene.loft` | camera's scene with the jet's display pass | `../camera/fitted_scene.loft`, `../jet/scene.loft` |
-| `fitted.loft` | camera's graph; sky passes use `sky.wgsl` + `limb.wgsl`; `fit_scene(14)` | `../camera/fitted.loft` |
+| `fitted.loft`, `fitted_scene.loft` | `../camera/` (embers swarm looks, camera gates, glass gas, arms) | sky passes read `sky.wgsl` + composed `limb.wgsl`; display pass is the jet study's; `fit_scene(17)` |
+| `inserts.loft`, `inserts_scene.loft` | `../inserts/` (hull passes with the insert controls, ghost hand) | same sky and display; sprite passes are `../embers/motes.wgsl` + `looks.wgsl`; `fit_scene(20)` |
 
-Hull lighting still reads `orbital_burn/limb.wgsl`, so the ship's lighting is the original's. Lens rows: 11 = camera
-gates, 12 = stars variant index, 13 = planet variant id. The studies' own instruments (stars zoom and probe in the
-row's y..w) are not wired.
+By reference (a path in the graph): lab swarm, embers looks and motes, camera view / bore light / mesh / gas / surface /
+motes, jet display, `jump`, `jets`, `plumes` (their holes filled by `gen/gas.wgsl`, `gen/plume.wgsl`, which `render.cjs`
+writes per frame from the jet's variant row), planet handlers, inserts' surface, lamps and ghost. Study JS is loaded as is:
+camera paths and `camera()`, embers `dials()`, `frame()`, `traceFor()`, the inserts' camera and light rows, the lab's
+`settings.js`.
 
-The drive pin: `drive=rejoin` pins the swarm drive to the original's recorded trace from the camera's rejoin time
-(`join[1]`, 7.8 s for `orbit`; 4.5 s on the film camera) over 1 s. The trace needs one probe render of the original swarm.
+Composed (copied by function): `limb.wgsl` (`compose-limb.cjs`), read by the two sky passes only:
+`lsDeep`, `skyOf` and all sky functions up to `district` from `../stars/sky.wgsl` (its `Lens[11]` becomes
+`Lens[STARS_ROW]`, a constant each sky shader defines); `orbitRadiance` and `orbitOriginal` from `../planet/limb.wgsl`;
+`plume` as the `{{PLUMES}}` hole from `../jet/limb.wgsl`; the rest from `orbital_burn/limb.wgsl`. It fails if a study
+changed a function that is not its own. Hull lighting still reads the original `limb.wgsl`. `sky.wgsl` and
+`sky-inserts.wgsl` are the camera's / the film's sky pass plus the planet module (`planetVariant` from the Lens row,
+`planetChart` 0).
+
+Lens rows, film graph: 0-10 the film's, 11 camera gates, 12-13 glass gas and ember knobs (the camera study's film
+values), 14 arms, 15 stars variant, 16 planet variant. Insert graph: 0-10, 11-17 insert controls, 18 stars, 19 planet.
+Dials rows 0-264 the embers' (look, spread, pin), 265 the bulb fill (off), 266-268 the lab's glow curve and signal.
+
+The drive pin: `drive=rejoin` pins the swarm drive (pressure, light, hinge) to the original's recorded trace from the
+camera's rejoin time (`join[1]` of a side path; 4.5 s on the film's camera) over 1 s. The trace needs one probe render of
+the original swarm.
+
+## The film
+
+`film.cjs`: film from 0 to the cut (10.625 s), the inserts (hinge, studs, sign, cockpit, in `../inserts/shots.js` order),
+film from the cut to 18 s: 28.5 s, 684 frames at 24 fps. In the inserts the world is frozen at the cut (every frame
+prerolls the same ticks; only the camera and the lamp / hand rows move), drawn through `inserts.loft` with the baseline
+picks (planet, sky, ember look, swarm, jet handler).
+
+**The fifth insert is not in.** `film.cjs` has it behind `--fifth`: the camera study's round 3 `close` framing (clear
+glass, bigger embers), its first 2.5 s shifted to the cut and run live. At 10.6 s the chamber is already a blazing
+furnace: through the glass it is a solid wall of orange with no embers or arms to read, not the half-open glass the study
+showed on a cool swarm. It would need the glass gas turned far down and a different framing, which is more than a small
+adaptation.
+
+## Speed
+
+The fast path (`../tools/serve-clip.cjs`) was not adapted: it serves the Flight camera of the original graph; the baseline
+needs its own tables (15 and 20 Lens rows, 269 Dials, Trace), the gen files per frame and the insert cameras. Frames are
+rendered one process each, in batches under the 10 minute slot: 1.9 s a frame when the GPU is idle, 4 to 6 s when shared.
 
 ## Checks
 
-`checks.cjs check1`: every pick original against `fitted-native.cjs`, decoded RGBA hash. Result in `checks.json`.
-The frames at 2 and 10.25 s are identical; 5.6, 13.6 and 16.5 s differ by 6, 3 and 9 pixels by one 8-bit code (see the page).
-
-## Not run yet (next, in this order)
-
-```sh
-node scenes/serenity_studies/baseline/checks.cjs check2          # each pick alone against its own study's script, 7 comparisons
-node scenes/serenity_studies/baseline/report.cjs full            # the 18 s baseline clip and the original's 18 s cut from the film
-node scenes/serenity_studies/baseline/report.cjs spread          # the opening twice: spread=even and spread=soft
-node scenes/serenity_studies/baseline/report.cjs page            # rebuild index.html (conflict crops come from conflicts.json)
-```
+`checks.cjs check1`: every pick original against `fitted-native.cjs`, decoded RGBA hash (`checks.json`). Check 2
+(`checks.cjs check2`, each pick alone against its own study's script) was written for v1 and is not run for v2; its case
+list needs the new picks.

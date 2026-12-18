@@ -40,6 +40,16 @@ const variants=[
    line:'Fuller: gaps nearly as bright as the original, the core cone on the axis and 15% wider, the warp kept off the core.'},
   {name:'kw-fullest', gas:'gasKwFullest', plume:'plumeOriginal', span:'launch',
    line:'Fullest: no thinning or dimming between knots, a 22% wider centre cone, no soot; folds still on the silhouette and knots still brighter.'},
+  // Final round: the original's straight young jet, then kw-full's waves (jetOnset).
+  {name:'onset-short', gas:'gasOnsetShort', plume:'plumeOriginal', span:'launch',
+   line:'Original for the youngest gas: body hands over to kw-full at 0.06-0.18 s of age, waves and knots grow over 0.10-0.35 s.'},
+  {name:'onset-long', gas:'gasOnsetLong', plume:'plumeOriginal', span:'launch',
+   line:'A long straight jet: body hands over at 0.25-0.5 s of age, waves and knots grow over 0.35-0.9 s.'},
+  {name:'onset-growth', gas:'gasOnsetGrowth', plume:'plumeOriginal', span:'launch',
+   line:'Shear-layer growth: ripples grow e-fold every 0.07 s from 1% at birth and saturate by 0.45 s; body hands over at 0.2-0.4 s.'},
+  // The finalized jet: onset-growth's settings, jetOnset(w0 .2, w1 .4, g0 .3, tau .07) over kw-full (fill .7).
+  {name:'final', gas:'gasOnsetGrowth', plume:'plumeOriginal', span:'launch',
+   line:'Final: the original jet for gas younger than 0.2 s (and for the whole launch until 13.16 s); body hands over to kw-full by 0.4 s; kw-full\'s waves and knots grow from 1% ripples, e-folding every 0.07 s, centred at 0.3 s of age.'},
   // Round 3, B: the knotwarp jet itself stays behind (no volume).
   {name:'stay', gas:'gasStay', plume:'plumeOriginal', span:'linger',
    line:'Failed attempt (round 3, not shown): the kw-full jet stays, swells, separates into puffs and cools. Near the camera the swollen beam turns into stripes and its end cut shows as a straight line.'},

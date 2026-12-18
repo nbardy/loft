@@ -1,0 +1,31 @@
+<h2>What the grid was</h2>
+<p><b>Two sources, and the bigger one was not the cloud.</b></p>
+<ol>
+<li><b>The snow.</b> Alpine's snow crest is <code>1 − smoothstep(0, .3, |gradient noise|)</code>. Gradient noise is exactly zero at every
+lattice node, so every node of its 70-cycle octave is a snow peak: a cubic lattice of peaks with round holes between them. At film
+size the pale snow reads as cloud. In a top-down view its autocorrelation side peak is <b>0.44</b>, against 0.47 for a synthetic
+lattice and 0–0.07 for noise. The fix keeps the snow's octaves, thresholds and amount (cover within 3%) and bends the lattice. The
+round holes in rows become irregular gaps (see the snow charts below). The index stays at 0.35 because the chart window catches
+only a small patch of snow, so it measures the patch's own shape. I judge the snow by eye, not by that number.</li>
+<li><b>The cloud body.</b> It was four value-noise taps on the world axes. Value noise holds one random extreme at each lattice
+node, where its variance is 8× that at a cell centre, so the threshold makes blobs that sit on a lattice. Autocorrelation side
+peak: <b>0.162</b> (body 0.167). The new body uses gradient noise on bent lattices, each octave turned its own way, at the same
+frequencies and the same mean and spread. Side peak: calm 0.057, cells 0.045 (noise level). The amount of cloud stays within 2% in
+the chart view and 7% darker in the film's mean.</li>
+</ol>
+<p><b>The measure that works</b>: a top-down patch of the globe at the film's 2400 footprint, as a satellite sees it, and the strongest
+off-centre peak of its autocorrelation (noise 0–0.065; a noisy synthetic lattice 0.47).</p>
+<table><tr><th>layer, top-down</th><th>periodicity</th></tr>
+<tr><td>alpine's cloud</td><td>0.162</td></tr><tr><td>its value-noise body</td><td>0.167</td></tr><tr><td>its wisp weave</td><td>0.027</td></tr>
+<tr><td>calm / clean cloud</td><td>0.057</td></tr><tr><td>cells cloud</td><td>0.045</td></tr><tr><td>flow cloud (wind halved)</td><td>0.109</td></tr>
+<tr><td>alpine's snow</td><td>0.441</td></tr><tr><td>bent snow (clean, cells, flow)</td><td>0.348 (window holds only an edge patch of snow; judged by eye)</td></tr></table>
+<p>Measures that did not work, said plainly: the 4-fold orientation harmonic, and its grid-specific forms, in screen tiles. Streaks
+(along the wind, and from the view's own foreshortening) trigger the harmonic, and the lattice period is larger than a tile. The
+working instrument is a top-down chart view at the film's footprint, measured by autocorrelation periodicity.</p>
+<p>Not done (the round was stopped): motion residuals for the new variants, GPU cost, and the size power law of the research
+note applied as a target. All layers, alpine's included, measure steeper than real cloud (N(&gt;l) slope −1.1 to −1.3 against −0.66).</p>
+<h2>Pick</h2>
+<p><b>clean</b>: alpine's look and amount with both grid sources removed. The alternative is <b>cells</b>: the same fixes under a
+cellular deck whose cells change size across the view, which is closer to the marine cell photographs but busier next to the hull
+(detail next to the hull 1.46× alpine against clean's 1.32×). <b>calm</b> (the cloud fix only, alpine's snow untouched) is kept on the sheet to show
+that fixing the cloud alone leaves the rows of snow holes.</p>

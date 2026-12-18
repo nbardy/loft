@@ -8,6 +8,7 @@
 @fragment fn background(@builtin(position) pos:vec4f)->@location(0) vec4f {
     camera();
     planetVariant=u32(Planet[0].x);
+    planetChart=Planet[0].z;
     let uv=(pos.xy/dims-.5)*vec2f(2.,-2.);
     let q=(uv - ({{SIGN}})*vec2f(.5,.25)/dims)*extent;
     let ray=normalize(forwardAxis+rightAxis*q.x+upAxis*q.y);

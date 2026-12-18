@@ -31,7 +31,8 @@ const OPENING=.05
 const sha=(...parts)=>{const h=createHash('sha256');for(const p of parts)h.update(typeof p==='string'?p:Buffer.from(p.buffer?p.buffer:p,p.byteOffset||0,p.byteLength));return h.digest('hex').slice(0,24)}
 const mkdir=d=>{fs.mkdirSync(d,{recursive:true});return d}
 const SOURCES=['camera/fitted.loft','camera/fitted_scene.loft','camera/swarm.loft','camera/view.wgsl','camera/sky.wgsl',
-  'camera/motes.wgsl','camera/bore-light.wgsl','embers/swarm.wgsl','embers/looks.wgsl']
+  'camera/motes.wgsl','camera/bore-light.wgsl','camera/swarm.wgsl','camera/gas.wgsl','camera/surface.wgsl','camera/mesh.wgsl','embers/looks.wgsl']
+const round2=require('./round2.js')
 const sourceHash=()=>sha(...SOURCES.map(f=>fs.readFileSync(path.join(here,'..',f))))
 const {min,max,hypot,exp,log,atan,PI}=Math
 const S=(a,b,x)=>{const u=max(0,min(1,(x-a)/(b-a)));return u*u*u*(u*(6*u-15)+10)}
@@ -174,20 +175,24 @@ function camera(p,look) {
 // Lens rows 0-10 as the film packs them, row 11 the camera gates. Before
 // every gate and after every gate, the film's gates draw the same picture:
 // use them there, so frames on the film's path share the original's cache.
-function lensBytes(cam,t) {
+function lensBytes(cam,t,set=round2.FILM) {
   const pose=cam.pose(t); pose.pass=0; pose.local=0
   const [w,h]=SIZE.split('x').map(Number)
   const all=[...cam.gates,...FILM_GATES]
   const gates=t>=max(...all)||t<min(...all)?FILM_GATES:cam.gates
-  const lens=new Float32Array(48)
+  const lens=new Float32Array(60)
   lens.set(rig.pack(pose,w,h)); lens.set(gates,44)
+  // Row 12: the gas seen through the glass; row 13: the embers (round2.js).
+  lens.set([set.gas,set.local,set.haze,0,set.size,set.gain,set.cue,set.strike],48)
+  // Row 14: the arms' opening for this shot (mesh.wgsl); negative is the film.
+  lens.set(set.arms?[...set.arms,0]:[-1,0,0,0],56)
   return {lens,gear:rig.gearRows(pose.fold)}
 }
 
 // ---- dials (as in ../embers/studies.cjs) -----------------------------------------
 const filmStretch=speed=>Math.min(1.65-.15*smooth(.32,.4,speed),.8/speed)
-function dials(timing,look=0) {
-  const d=new Float32Array(265*4)
+function dials(timing,look=0,set=round2.FILM) {
+  const d=new Float32Array(266*4)
   d.set(rig.dials(timing))
   d[6]=timing.lead
   d.set([timing.stretch??filmStretch(timing.speed),timing.cap,timing.quantum,timing.linger],261*4)
@@ -195,6 +200,7 @@ function dials(timing,look=0) {
   if(timing.pin!==null)throw Error('Pinned timings need the trace; the camera study uses unpinned swarms')
   d.set([1e4,1,embers.ORIGINAL.lead-1,0],263*4)
   d.set([look,timing.edge??0,timing.pilot??0,0],264*4)
+  d.set(set.station??[0,0],265*4)
   return d
 }
 
@@ -206,9 +212,9 @@ function writeBin(kind,data) {
   return f
 }
 let sources=null
-function frame(cam,t,timing=SWARM) {
+function frame(cam,t,timing=SWARM,set=round2.FILM) {
   sources??=sourceHash()
-  const d=dials(timing), {lens,gear}=lensBytes(cam,t)
+  const d=dials(timing,0,set), {lens,gear}=lensBytes(cam,t,set)
   const key=sha(sources,d,lens,gear,String(t),SIZE)
   const out=path.join(mkdir(path.join(CACHE,'frames')),key+'.png')
   if(!fs.existsSync(out))pending.push({t,out,dials:writeBin('dials',d),lens:writeBin('lens',lens),gear:writeBin('gear',gear),
@@ -221,9 +227,13 @@ function runBatch(file) {
   const {hashes}=prepare()
   const trace=writeBin('trace',new Float32Array(8))
   for(const [i,job] of jobs.entries()) {
-    const args=['render','scenes/serenity_studies/camera/fitted.loft','--size',SIZE,'--time',String(job.t),'--out',job.out+'.tmp.png',
-      '--table','Dials='+job.dials,'--table','Trace='+trace,'--table','Lens='+job.lens,'--table','Gear='+job.gear,'--preroll',job.preroll]
-    for(const key of Object.keys(hashes))args.push('--table',key+'='+dir+'/'+key+'.bin')
+    const graph='scenes/serenity_studies/camera/'+(job.probe?'probe.loft':'fitted.loft')
+    const args=['render',graph,'--size',job.probe?'2048x96':SIZE,'--time',String(job.t),'--out',job.out+'.tmp.png',
+      '--table','Dials='+job.dials,'--table','Trace='+trace,'--preroll',job.preroll]
+    if(!job.probe) {
+      args.push('--table','Lens='+job.lens,'--table','Gear='+job.gear)
+      for(const key of Object.keys(hashes))args.push('--table',key+'='+dir+'/'+key+'.bin')
+    }
     execFileSync(LOFT,args,{stdio:['ignore','ignore','inherit']})
     fs.renameSync(job.out+'.tmp.png',job.out)
     process.stdout.write(`\r${path.basename(file)} ${i+1}/${jobs.length}`)
@@ -233,7 +243,7 @@ function runBatch(file) {
 // Batches of at most 150 frames (about 2.5 s each), so one GPU job stays under ten minutes.
 function flush(label) {
   while(pending.length) {
-    const jobs=pending.splice(0,150)
+    const jobs=pending.splice(0,+(process.env.STUDY_BATCH||150))
     const file=path.join(mkdir(path.join(CACHE,'batches')),label+'-'+sha(JSON.stringify(jobs))+'.json')
     fs.writeFileSync(file,JSON.stringify(jobs))
     console.log(`${label}: ${jobs.length} renders`)
@@ -412,7 +422,94 @@ function study(argv,render) {
   if(done.length)sheetImage(done.map(e=>SHEET.map(t=>e.stills[t])))
   page(entries)
 }
+// ---- round 2: what is seen through the glass ---------------------------------
+const OUT2=process.env.STUDY_OUT2||path.join(os.homedir(),'git/loft/out/serenity-studies/camera-round2')
+const SHEET2=[1,2,3,4,5,6,7], AXIAL=[2,3.9]
+const timingOf=name=>{const v=embers.variants.find(x=>x.name===name);if(!v)throw Error('Unknown timing '+name);return v.timing}
+const pathOf=name=>{const p=paths.find(x=>x.name===name);if(!p)throw Error('Unknown path '+name);return validate(p)}
+// The swarm alone for 2047 ticks: the drive (pressure, light, heat, opening) per tick.
+function probeDrive(timing,set) {
+  sources??=sourceHash()
+  const d=dials(timing,0,set)
+  const key=sha(sources,fs.readFileSync(path.join(here,'probe.loft')),fs.readFileSync(path.join(here,'probe.wgsl')),d)
+  const out=path.join(mkdir(path.join(CACHE,'probes')),key+'.png')
+  if(!fs.existsSync(out))pending.push({probe:true,t:0,out,dials:writeBin('dials',d),preroll:'record=2046'})
+  return out
+}
+function readDrive(png,timing) {
+  const raw=execFileSync('ffmpeg',['-v','error','-i',png,'-f','rawvideo','-pix_fmt','rgb24','-'],{maxBuffer:1<<26})
+  const n=raw.length/6, w=new Uint32Array(n)
+  for(let k=0;k<n;k++)w[k]=(raw[6*k]|raw[6*k+1]<<8|raw[6*k+2]<<16|raw[6*k+3]<<24)>>>0
+  const f=new Float32Array(w.buffer), names=['pressure','light','charge','hinge','hingeSpeed','heat','opening']
+  // Row r holds tick r+1, film time (r+1-lead)/96.
+  const at=t=>{const r=timing.lead+Math.round(96*t)-1;return Object.fromEntries(names.map((k,i)=>[k,f[32*r+i]]))}
+  return {at}
+}
+// mode: 'stills' (sheet, axial, probes), 'clips' (everything), 'page' (render
+// nothing, build from what exists), or 'only:NAME' (the clip of one variant).
+function roundRun(T,R,mode) {
+  const only=mode.startsWith('only:')?mode.slice(5):null
+  const old=fs.existsSync(path.join(R.out,'manifest.json'))?JSON.parse(fs.readFileSync(path.join(R.out,'manifest.json'),'utf8')):null
+  const all=[...T.variants,...T.stillsOnly]
+  for(const v of all)T.validate(v.settings,v.name)
+  const clipTimes=Array.from({length:(R.clip[1]-R.clip[0])*FPS},(_,i)=>R.clip[0]+i/FPS)
+  const plan=all.filter(v=>!v.reference).map(v=>{
+    const cam=camera(pathOf(v.path)), timing=timingOf(v.timing)
+    const wantClip=only?v.name===only:mode==='page'?v.name!=='no-gas':mode!=='stills'&&!T.stillsOnly.includes(v)
+    const clip=wantClip?clipTimes.map(t=>frame(cam,t,timing,v.settings)):null
+    const sheet=Object.fromEntries(R.sheet.map(t=>[t,frame(cam,t,timing,v.settings)]))
+    return {v,clip,sheet}
+  })
+  const film=camera(paths[0])
+  const axial=T.axial.map(([name,set])=>({name,set,frames:Object.fromEntries(AXIAL.map(t=>[t,frame(film,t,SWARM,set)]))}))
+  const drive=T.drives
+    .map(([timing,set])=>({timing,fill:set.station!==null,png:probeDrive(timingOf(timing),set)}))
+  if(only){const keep=pending.splice(0).filter(j=>plan.find(p=>p.v.name===only).clip.includes(j.out));pending.push(...keep)}
+  if(mode==='page')pending.length=0
+  else flush(R.label+'-'+(only??mode))
+  mkdir(R.out)
+  // Round 1 references: copied, not rendered again.
+  // reference: [earlier output folder, its clip name], copied in, not rendered.
+  for(const v of T.variants.filter(v=>v.reference)) {
+    const [dir,name]=v.reference, from=path.join(path.dirname(R.out),dir)
+    fs.copyFileSync(path.join(from,'clips',name+'.mp4'),path.join(mkdir(path.join(R.out,'clips')),v.name+'.mp4'))
+    for(const t of R.sheet){const src=path.join(from,'stills',`${name}-${t}.webp`);if(fs.existsSync(src))fs.copyFileSync(src,path.join(mkdir(path.join(R.out,'stills')),`${v.name}-${t}.webp`))}
+  }
+  // A missing frame keeps the still from an earlier pass, if there is one, marked early.
+  const early=new Set()
+  const still=(src,name,width=600)=>{const out=path.join(mkdir(path.join(R.out,'stills')),name+'.webp')
+    if(fs.existsSync(src)){execFileSync('cwebp',['-quiet','-q','95','-resize',String(width),'0',src,'-o',out]);return out}
+    if(fs.existsSync(out)){early.add(out);return out}
+    return null}
+  const entries=T.variants.map(v=>{
+    const p=plan.find(x=>x.v===v)
+    const e={name:v.name,line:v.line,path:v.path,timing:v.timing,settings:v.settings}
+    if(v.reference){e.clip=path.join(R.out,'clips',v.name+'.mp4');e.stills=Object.fromEntries(R.sheet.map(t=>[t,path.join(R.out,'stills',`${v.name}-${t}.webp`)]).filter(([,f])=>fs.existsSync(f)));return e}
+    if(p.clip&&p.clip.every(f=>fs.existsSync(f))){const c=encodeClip(v.name,p.clip);const dst=path.join(mkdir(path.join(R.out,'clips')),v.name+'.mp4');fs.copyFileSync(c,dst);e.clip=dst}
+    e.stills=Object.fromEntries(R.sheet.map(t=>[t,still(p.sheet[t],`${v.name}-${t}`)]))
+    e.full=Object.fromEntries(R.sheet.map(t=>[t,p.sheet[t]]))
+    return e
+  })
+  for(const p of plan.filter(p=>T.stillsOnly.includes(p.v)))
+    entries.push({name:p.v.name,line:p.v.line,path:p.v.path,timing:p.v.timing,settings:p.v.settings,stillsOnly:!(p.clip&&p.clip.every(f=>fs.existsSync(f))),
+      clip:p.clip&&p.clip.every(f=>fs.existsSync(f))?(()=>{const dst=path.join(mkdir(path.join(R.out,'clips')),p.v.name+'.mp4');fs.copyFileSync(encodeClip(p.v.name,p.clip),dst);return dst})():null,
+      stills:Object.fromEntries(R.sheet.map(t=>[t,still(p.sheet[t],`${p.v.name}-${t}`)])),full:p.sheet})
+  const ax=axial.map(a=>({name:a.name,stills:Object.fromEntries(AXIAL.map(t=>[t,still(a.frames[t],`axial-${a.name}-${t}`)])),full:a.frames}))
+  // The drive does not depend on the glass or the embers: an earlier probe of the same swarm stands.
+  const drives=!drive.length?[]:drive.every(d=>fs.existsSync(d.png))?drive.map(d=>{const r=readDrive(d.png,timingOf(d.timing));return {...d,rows:[2,4,6,8,10,12].map(t=>({t,...r.at(t)}))}}):old.drives
+  for(const e of [...entries,...ax])e.early=Object.values(e.stills).some(f=>early.has(f))
+  fs.writeFileSync(path.join(R.out,'manifest.json'),JSON.stringify({entries,axial:ax,drives,sheet:R.sheet,axialTimes:AXIAL,page:R.page},null,1))
+  // The page itself is assembled by round2-page.cjs from the manifest.
+  execFileSync('node',[path.join(here,'round2-page.cjs'),path.join(R.out,'manifest.json')],{stdio:'inherit'})
+}
+const ROUNDS={
+  round2:{table:'./round2.js',label:'round2',out:OUT2,sheet:SHEET2,clip:[0,8],
+    page:{title:'Camera study, round 2: seeing the embers through the glass',notes:'round2-notes.html',weak:'round2-weak.html'}},
+  round3:{table:'./round3.js',label:'round3',out:path.join(path.dirname(OUT2),'camera-round3'),sheet:[.5,1,2,3,3.9,4.5],clip:[0,5],
+    page:{title:'Camera study, round 3: beside, opened and closer',notes:'round3-notes.html',weak:'round3-weak.html'}},
+}
 function main(argv) {
+  if(ROUNDS[argv[0]]){const R=ROUNDS[argv[0]];return roundRun(require(R.table),R,argv[1]??'clips')}
   if(argv[0]==='--batch')return runBatch(argv[1])
   if(argv[0]==='match')return match()
   if(argv[0]==='still')return still(argv[1],argv.slice(2))

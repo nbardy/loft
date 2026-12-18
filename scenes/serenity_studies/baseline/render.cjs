@@ -44,6 +44,15 @@ const camPaths=require('../camera/paths.js')
 const jetTable=require('../jet/variants.js')
 const planetTable=require('../planet/variants.js')
 const starsTable=require('../stars/variants.js')
+const lab=require('../lab/settings.js')(emb)
+const R2=require('../camera/round2.js')
+const choiceNames=id=>lab.CHOICES.find(c=>c.id===id).items.map(i=>i.name)
+// A glow name is a choice of the lab's 'flash' group or (when the lab has them) a recipe; same for signal.
+const recipes=lab.RECIPES??{}
+const patchOf=(group,name)=>{
+  if(recipes[name])return recipes[name].patch??recipes[name]
+  return lab.CHOICES.find(c=>c.id===group).items.find(i=>i.name===name).patch
+}
 
 // The jet study's spans and handler signature live in its script; read them there rather than copy them.
 const jetSrc=fs.readFileSync(path.join(here,'../jet/study.cjs'),'utf8')
@@ -57,6 +66,7 @@ const SPREADS=['original','soft','even','rim']
 const known={
   spread:SPREADS, timing:embNames('timing'), look:embNames('look'), camera:camPaths.paths.map(p=>p.name),
   jet:jetTable.variants.map(v=>v.name), planet:planetTable.map(v=>v.name), sky:starsTable.map(v=>v.name),
+  glow:[...choiceNames('flash'),...Object.keys(recipes)], signal:[...choiceNames('signal'),...Object.keys(recipes)],
 }
 function parseOverrides(argv) {
   const over={}, rest=[]
@@ -93,10 +103,12 @@ function resolve(over={}) {
     if(tv.timing.edge!==null||tv.timing.pilot!==null)throw Error(`timing ${c.timing} already sets where the flies sit; use spread=original`)
     timing={...timing,...knobs}
   }
-  if(c.linger!=='timing') {
-    if(!(Number(c.linger)>0))throw Error(`linger must be "timing" or a positive number, got ${c.linger}`)
-    timing.linger=Number(c.linger)
-  }
+  // The lab's glow curve and signal settings, by name. Their patches (curve, linger, signal, dist, any) go into a lab state.
+  const gp=patchOf('flash',c.glow), sp=patchOf('signal',c.signal)
+  if(gp.linger!==undefined)timing.linger=gp.linger
+  const labState={...lab.FILM,...Object.fromEntries(lab.TIMING_KEYS.map(k=>[k,timing[k]])),cues:[...timing.cues],edge:timing.edge,pilot:timing.pilot,
+    look:look.look,curve:gp.curve??null,signal:sp.signal??null,dist:sp.dist??0,any:sp.any??false}
+  if(labState.curve&&!lab.curveValid(labState.curve))throw Error(`glow ${c.glow}: the lab says its curve is invalid`)
   const cp=camPaths.validate(camPaths.paths.find(p=>p.name===c.camera))
   const cam=camStudy().camera(cp)
   const rejoin=cp.kind==='side'?cp.join[1]:cp.kind==='retime'?cam.clock.span[1]:null
@@ -108,7 +120,7 @@ function resolve(over={}) {
   emb.validate({kind:'look',name:'baseline',line:'baseline',look:look.look,timing})
   const jv=jetTable.variants.find(v=>v.name===c.jet)
   if(!Object.hasOwn(SPANS,jv.span))throw Error(`jet ${jv.name} has span ${jv.span}; spans: ${Object.keys(SPANS)}`)
-  Object.assign(r,{timing,look:look.look,cam,camPath:cp,rejoin,
+  Object.assign(r,{timing,labState,look:look.look,cam,camPath:cp,rejoin,
     starsIdx:starsTable.findIndex(v=>v.name===c.sky),planetId:planetTable.find(v=>v.name===c.planet).id,
     gas:`const jetUntil = ${SPANS[jv.span].toFixed(2)};\nfn jumpGas${gasSig} { return ${jv.gas}(p,nozzle,age,focal,gate,intensity); }\n`,
     plume:`fn plume(ray: vec3f,x: f32) -> vec3f { return ${jv.plume}(ray,x); }\n`})
@@ -131,7 +143,7 @@ function sourceHash() {
   }}
   walk('stdlib',true)
   for(const d of ['orbital_burn','serenity_studies/camera','serenity_studies/embers','serenity_studies/jet','serenity_studies/planet',
-    'serenity_studies/stars','serenity_studies/baseline'])walk(path.join('scenes',d),false)
+    'serenity_studies/stars','serenity_studies/inserts','serenity_studies/lab','serenity_studies/baseline'])walk(path.join('scenes',d),false)
   files.sort()
   const st=fs.statSync(LOFT)
   return srcHash=sha(...files.map(f=>f+'\0'),...files.map(f=>fs.readFileSync(f)),`${LOFT}:${st.size}:${st.mtimeMs}`)
@@ -147,15 +159,54 @@ function frame(r,t,size='1200x520') {
   const gates=t>=Math.max(...all)||t<Math.min(...all)?FG:r.cam.gates
   const packed=rig.pack(pose,w,h)
   if(packed.length>44)throw Error('Lens grew past 11 rows; update render.cjs')
-  const lens=new Float32Array(56); lens.set(packed); lens.set(gates,44); lens[48]=r.starsIdx; lens[52]=r.planetId
+  // Rows 0-10 the film's, 11 camera gates, 12-13 glass gas and ember knobs, 14 arms (camera study), 15 stars, 16 planet.
+  const set=r.camSettings??R2.FILM
+  const lens=new Float32Array(68); lens.set(packed); lens.set(gates,44)
+  lens.set([set.gas,set.local,set.haze,0,set.size,set.gain,set.cue,set.strike],48)
+  lens.set(set.arms?[...set.arms,0]:[-1,0,0,0],56)
+  lens[60]=r.starsIdx; lens[64]=r.planetId
   const gear=rig.gearRows(pose.fold)
-  const dials=embStudy().dials(r.timing,r.look)
+  const dials=dials269(r)
   const trace=embStudy().traceFor(r.timing)
   const key=sha(sourceHash(),dials,lens,gear,fs.readFileSync(trace),r.gas,r.plume,String(t),size)
   const out=path.join(mkdir(path.join(CACHE,'frames')),key+'.png')
   if(!fs.existsSync(out))pending.push({kind:'baseline',t,size,out,lens:writeBin('lens',lens),gear:writeBin('gear',gear),
     dials:writeBin('dials',dials),trace,gas:r.gas,plume:r.plume,preroll:'collect='+(r.timing.lead+Math.round(96*t)-1)})
   return out
+}
+// Dials, 269 rows: the embers rows 0-264, row 265 the bulb fill, rows 266-268 the lab's glow curve and signal settings.
+function dials269(r) {
+  const d=new Float32Array(269*4)
+  d.set(embStudy().dials(r.timing,r.look))
+  const set=r.camSettings??R2.FILM
+  if(set.station)d.set(set.station,265*4)
+  d.set(lab.dials(r.labState).subarray(266*4),266*4)
+  return d
+}
+// ---- the inserts: the insert study's camera and light rows, drawn through inserts.loft with the baseline's picks.
+// The world is frozen at the cut (plan.time): every frame prerolls the same ticks, only the camera and the controls move.
+let insertsMod=null
+const inserts=()=>insertsMod??=require('../inserts/inserts.cjs')
+function frameInsert(r,shotName,i,size='1200x520') {
+  const I=inserts(), shot=I.plan.shots.find(x=>x.name===shotName)
+  if(!shot)throw Error('Unknown insert '+shotName+'. Known: '+I.plan.shots.map(x=>x.name))
+  const rows=I.frameRows(shot,i)
+  const lens=new Float32Array(80); lens.set(rows); lens[72]=r.starsIdx; lens[76]=r.planetId
+  const t=I.plan.time, gear=rig.gearRows(0), dials=dials269(r), trace=embStudy().traceFor(r.timing)
+  const key=sha(sourceHash(),'insert',dials,lens,gear,fs.readFileSync(trace),r.gas,r.plume,String(t),size)
+  const out=path.join(mkdir(path.join(CACHE,'frames')),key+'.png')
+  if(!fs.existsSync(out))pending.push({kind:'baseline',graph:'inserts.loft',t,size,out,lens:writeBin('lens',lens),gear:writeBin('gear',gear),
+    dials:writeBin('dials',dials),trace,gas:r.gas,plume:r.plume,preroll:'collect='+(r.timing.lead+Math.round(96*t)-1)})
+  return out
+}
+// The optional fifth insert: the camera study's round 3 `close` framing (a side view between two arms, clear glass, bigger
+// embers), its first 2.5 s, shifted to start at the cut and run live: the swarm and the glass keep going from the cut time.
+const FIFTH={seconds:2.5}
+function fifthRun(r) {
+  const T0=inserts().plan.time, close=camPaths.paths.find(p=>p.name==='close')
+  const p={kind:'side',name:'insert-close',join:[1e3,1e3+1],keys:close.keys.slice(0,3).map(k=>[k[0]+T0,...k.slice(1)])}
+  const set=Object.freeze({...R2.FILM,...R2.S.clearBold,...R2.S.embers,station:null})
+  return {...r,cam:camStudy().camera(p),camSettings:set,T0}
 }
 // The original film through fitted-native.cjs, for comparison.
 function nativeFrame(t,size='1200x520') {
@@ -180,7 +231,7 @@ function runBatch(file) {
     else {
       fs.writeFileSync(path.join(here,'gen/gas.wgsl'),job.gas)
       fs.writeFileSync(path.join(here,'gen/plume.wgsl'),job.plume)
-      const args=['render','scenes/serenity_studies/baseline/fitted.loft','--size',job.size,'--time',String(job.t),'--out',job.out+'.tmp.png',
+      const args=['render','scenes/serenity_studies/baseline/'+(job.graph||'fitted.loft'),'--size',job.size,'--time',String(job.t),'--out',job.out+'.tmp.png',
         '--table','Dials='+job.dials,'--table','Trace='+job.trace,'--table','Lens='+job.lens,'--table','Gear='+job.gear,'--preroll',job.preroll]
       for(const k of Object.keys(hashes))args.push('--table',k+'='+dir+'/'+k+'.bin')
       const t0=Date.now()
@@ -245,5 +296,5 @@ function main(argv) {
     console.log(encodeClip(name||`${label(over)}-${t0}-${t1}`,files,fps))
   } else throw Error('Usage: render.cjs still|clip|picks ... [--pick row=name] [--original] [--size WxH] [--name N]')
 }
-module.exports={camStudy,embStudy,resolve,chosen,frame,nativeFrame,flush,rgbaHash,encodeClip,label,parseOverrides,picks,known,OUT,CACHE,mkdir,sha,pending,SPANS}
+module.exports={frameInsert,fifthRun,FIFTH,inserts,camStudy,embStudy,resolve,chosen,frame,nativeFrame,flush,rgbaHash,encodeClip,label,parseOverrides,picks,known,OUT,CACHE,mkdir,sha,pending,SPANS}
 if(require.main===module)main(process.argv.slice(2))

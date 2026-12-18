@@ -23,7 +23,7 @@ elif a[0] == 'sheet':
     for i, (o, b) in enumerate(pairs):
         c, r = i % cols, i // cols
         for k, f in enumerate((o, b)):
-            im = Image.open(f).convert('RGB').resize((cw, ch), Image.LANCZOS)
+            im = Image.new('RGB', (cw, ch), (30, 30, 30)) if f == 'none' else Image.open(f).convert('RGB').resize((cw, ch), Image.LANCZOS)
             sheet.paste(im, (c * cw, (r * 2 + k) * ch))
-            d.text((c * cw + 6, (r * 2 + k) * ch + 4), f"{labels[i]} s {'original' if k == 0 else 'baseline'}", fill=(255, 255, 255))
+            d.text((c * cw + 6, (r * 2 + k) * ch + 4), f"{labels[i]} {'original' if k == 0 else 'baseline'}", fill=(255, 255, 255))
     sheet.save(out, 'WEBP', quality=95)

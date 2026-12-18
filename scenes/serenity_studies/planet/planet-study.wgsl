@@ -6,6 +6,8 @@
 // length on the unit globe along the foreshortened axis.
 
 var<private> planetVariant: u32;
+// Round 5: > 0 renders a top-down patch of the globe (the chart view) instead of the camera's view.
+var<private> planetChart: f32;
 
 struct PsGlobe {
     ray: vec3f, n: vec3f,
@@ -15,7 +17,8 @@ struct PsGlobe {
 
 // One case per row of variants.js. An id with no row paints magenta.
 fn studyPlanet(ray: vec3f,pixel: f32) -> vec3f {
-    let g = psGlobe(ray,pixel);
+    var g = psGlobe(ray,pixel);
+    if(planetChart>0.) { g = pcChartGlobe(ray); }
     switch planetVariant {
         case 0u: { return orbitOriginal(ray,0.,pixel); }
         case 1u: { return variantWeather(g); }
@@ -35,6 +38,23 @@ fn studyPlanet(ray: vec3f,pixel: f32) -> vec3f {
         case 15u: { return variantMoonlit(g); }
         case 16u: { return variantAll(g); }
         case 17u: { return variantQuiet(g); }
+        case 18u: { return diagAlpineCloud(g); }
+        case 19u: { return diagBody(g); }
+        case 20u: { return diagWisps(g); }
+        case 21u: { return variantCalm(g); }
+        case 22u: { return variantFlow(g); }
+        case 23u: { return variantCells(g); }
+        case 24u: { return variantMix(g); }
+        case 25u: { return diagCalm(g); }
+        case 26u: { return diagFlow(g); }
+        case 27u: { return diagCells(g); }
+        case 28u: { return diagMix(g); }
+        case 29u: { return variantClean(g); }
+        case 30u: { return diagSnowAlpine(g); }
+        case 31u: { return diagSnowBent(g); }
+        case 32u: { return variantMoonlitClean(g); }
+        case 33u: { return diagMoonCloud(g); }
+        case 34u: { return diagMoonCloudOld(g); }
         default: { return vec3f(4.,0.,4.); }
     }
 }
@@ -1039,3 +1059,313 @@ fn variantQuiet(g: PsGlobe) -> vec3f {
     }
     return prFinish(g,terrain,prSoftAir());
 }
+const PD_GAIN = .12;
+// ---------------------------------------------------------------- round 5 diagnostics: the cloud layer alone
+// Grey = cloud opacity x PD_GAIN on the globe, black off it. No ground, lights or limb.
+fn pdGrey(g: PsGlobe,v: f32) -> vec3f {
+    if(g.limb<=0.) { return vec3f(0.); }
+    return vec3f(PD_GAIN*v);
+}
+fn diagAlpineCloud(g: PsGlobe) -> vec3f { return pdGrey(g,prSoft(g,3.6).x); }
+fn diagBody(g: PsGlobe) -> vec3f { let c = psCloud(g,g.n); return pdGrey(g,c*c); }
+fn diagWisps(g: PsGlobe) -> vec3f { return pdGrey(g,psWisps(g.n,g.px)); }
+const PC_RINV = mat3x3f(.80,-.60,0.,.36,.48,.80,-.48,-.64,.60);
+// ---------------------------------------------------------------- round 5: cloud without a grid
+// psCloud's value noise holds extremes at its lattice nodes (variance 8x the cell centre's) on the
+// world axes, and psWisps lays an axis-aligned gradient-noise weave over all thin cloud: together
+// a 90-degree grid (A4 .16-.37 against .086 for isotropic blobs). Here every lattice is bent,
+// every octave turned its own way, and texture follows the wind. PC_RINV is PS_ROT's inverse.
+
+// Gradient noise on a bent lattice: the sample point moves ~.6 cell (std) along a smooth field
+// three times coarser than the cell, so no lattice plane stays straight for more than a few cells.
+fn pcBent(q: vec3f) -> f32 {
+    let r = q*.31+vec3f(7.7,1.9,4.3);
+    let w = vec3f(psGrad(r),psGrad(r+vec3f(31.4,5.2,0.)),psGrad(r+vec3f(2.6,27.1,9.8)));
+    return psGrad(q+3.*w);
+}
+
+// psCloud's body rebuilt: the same frequencies (23/54, 62, 140, 417) and weights, the same mean
+// and std (.0965; psGrad std .1909, so x.922), on bent lattices turned R, R^2 and R^-1, at
+// non-commensurate ratios. k stretches across the zonal wind (psCloud: 2.35x along world y).
+fn pcBody(g: PsGlobe,m: vec3f,k: f32) -> f32 {
+    let z = dot(m,PS_POLE);
+    let q0 = (m+(k-1.)*z*PS_POLE)*23.;
+    let a = pcBent(q0);
+    let b = psFade(62.,g.px)*pcBent(PS_ROT*q0*2.71+vec3f(8.1,1.3,4.7));
+    let c = psFade(140.,g.px)*pcBent(PS_ROT*PS_ROT*q0*6.13+vec3f(3.4,6.6,.9));
+    let d = psFade(417.,g.px)*pcBent(PC_RINV*q0*18.13+vec3f(5.5,2.2,7.3));
+    let detail = smoothstep(0.,.038,g.limb);
+    return smoothstep(.34,.76,.5+.922*(.33*a+.31*b+detail*(.22*c+.14*d)));
+}
+
+// The two coarse octaves only, for the smooth sunward light and the blurred shadow.
+fn pcCoarse(m: vec3f,k: f32) -> f32 {
+    let z = dot(m,PS_POLE);
+    let q0 = (m+(k-1.)*z*PS_POLE)*23.;
+    return smoothstep(.34,.76,.5+.922*(.33*pcBent(q0)+.31*pcBent(PS_ROT*q0*2.71+vec3f(8.1,1.3,4.7))));
+}
+
+// Streaks along the wind instead of the uniform weave: three bent octaves from 160 cycles, k times
+// finer across the wind than along it, with a strength that varies by region (zero in places).
+fn pcStreaks(n: vec3f,m: vec3f,k: f32,px: f32) -> f32 {
+    let z = dot(m,PS_POLE);
+    let q = (m+(k-1.)*z*PS_POLE)*160.;
+    let s = psFade(160.*k,px)*pcBent(PC_RINV*q)+.7*psFade(370.*k,px)*pcBent(PS_ROT*q*2.31+vec3f(1.,4.,2.))
+        +.49*psFade(830.*k,px)*pcBent(PS_ROT*PS_ROT*q*5.19+vec3f(6.,1.,3.));
+    let amp = smoothstep(.4,.62,psFbm(n+vec3f(6.,2.,8.),6.,2,.5,px));
+    return .5+amp*s/2.19;
+}
+
+// A wind: the globe point carried through two warps by gradient noise, the second fed by the first.
+// Displacement gradients ~.5, so bands bend, curl and fold. strength scales both.
+fn pcWind(n: vec3f,strength: f32) -> vec3f {
+    let r1 = n*5.+vec3f(.3,.7,1.1);
+    let w1 = vec3f(psGrad(r1),psGrad(r1+vec3f(13.,0.,0.)),psGrad(r1+vec3f(0.,17.,0.)));
+    // Halved after the first chart render, where .15/.05 folded the deck like marbled paint.
+    let s1 = n+.07*strength*w1;
+    let r2 = s1*13.+vec3f(2.,5.,8.);
+    let w2 = vec3f(psGrad(r2),psGrad(r2+vec3f(11.,3.,0.)),psGrad(r2+vec3f(0.,7.,19.)));
+    return normalize(s1+.025*strength*w2);
+}
+
+// Worley F2-F1 (0 on a rim), in cell units.
+fn pcWorley(p: vec3f,salt: u32) -> f32 {
+    let i = floor(p);
+    var f1 = 9.;
+    var f2 = 9.;
+    for(var x = -1; x<=1; x++){
+        for(var y = -1; y<=1; y++){
+            for(var z = -1; z<=1; z++){
+                let c = i+vec3f(f32(x),f32(y),f32(z));
+                let d = length(c+psHash3(c,salt).xyz-p);
+                if(d<f1) { f2 = f1; f1 = d; } else if(d<f2) { f2 = d; }
+            }
+        }
+    }
+    return f2-f1;
+}
+
+// Cell modulation with mean 1: closed (bright cells, thin dark rims) where the deck is thick, open
+// (dark cells, bright walls) where it is thin; 75- and 140-cycle cells blended by region.
+// E[smoothstep(0,.3,F2-F1)] = .538 (measured), hence 1.26 and 1.14.
+fn pcCells(n: vec3f,body: f32,px: f32) -> f32 {
+    let sz = smoothstep(.35,.65,psFbm(n+vec3f(2.,8.,5.),3.,2,.5,px));
+    let f = mix(75.,140.,sz);
+    let fade = psFade(f,px);
+    if(fade<=0.) { return 1.; }
+    let p = PC_RINV*n;
+    let d = mix(pcWorley(p*75.,0x2c1b3au),pcWorley(p*140.+3.7,0x51d7e3u),sz);
+    let s = smoothstep(0.,.3,d);
+    let closed = (.4+1.6*s)/1.26;
+    let open = (.4+1.6*(1.-s))/1.14;
+    return mix(1.,mix(open,closed,smoothstep(.15,.5,body)),fade);
+}
+
+// Soft's layer around a body: x opacity, y top light, z ground shadow. tex is the streak texture.
+fn pcLayer(g: PsGlobe,c: f32,c1: f32,cs: f32,tex: f32,cells: f32) -> vec3f {
+    let body = c*c;
+    let thin = 1.-smoothstep(.1,.7,body);
+    let a = clamp(body*cells*(1.+3.6*thin*(tex-.5)),0.,1.);
+    return vec3f(a,1.+(body-c1*c1),.35*cs*cs);
+}
+
+fn pcSt(g: PsGlobe) -> vec3f { return normalize(sunDir-dot(sunDir,g.n)*g.n+vec3f(1.e-6)); }
+
+fn pcCalm(g: PsGlobe) -> vec3f {
+    let c = pcBody(g,g.n,2.35);
+    return pcLayer(g,c,pcCoarse(normalize(g.n+.004*pcSt(g)),2.35),pcCoarse(psSunward(g.n,.002),2.35),pcStreaks(g.n,g.n,2.5,g.px),1.);
+}
+
+fn pcFlow(g: PsGlobe) -> vec3f {
+    let m = pcWind(g.n,1.);
+    let c = pcBody(g,m,3.);
+    let c1 = pcCoarse(pcWind(normalize(g.n+.004*pcSt(g)),1.),3.);
+    let cs = pcCoarse(pcWind(psSunward(g.n,.002),1.),3.);
+    return pcLayer(g,c,c1,cs,pcStreaks(g.n,m,4.,g.px),1.);
+}
+
+fn pcCellular(g: PsGlobe) -> vec3f {
+    let c = pcBody(g,g.n,2.35);
+    let cells = pcCells(g.n,c*c,g.px);
+    return pcLayer(g,c,pcCoarse(normalize(g.n+.004*pcSt(g)),2.35),pcCoarse(psSunward(g.n,.002),2.35),
+        .5+.4*(pcStreaks(g.n,g.n,2.5,g.px)-.5),cells);
+}
+
+// Types by region: the wind's strength varies (bands where it is strong), cells over the sea, and
+// popcorn convection over land that stops at coasts, valley floors and snow (as over the rivers in
+// the ISS view of the Congo basin), so alpine's lights and ranges stay clear.
+fn pcMix(g: PsGlobe,l: f32,land: f32,alps: vec3f) -> vec3f {
+    let wind = smoothstep(.45,.62,psFbm(g.n+vec3f(3.,3.,9.),2.5,2,.5,g.px));
+    let m = pcWind(g.n,wind);
+    let k = mix(2.35,3.,wind);
+    let c = pcBody(g,m,k);
+    let sea = (1.-land)*smoothstep(.4,.6,psFbm(g.n+vec3f(9.,1.,4.),4.,2,.5,g.px));
+    let cells = mix(1.,pcCells(g.n,c*c,g.px),sea);
+    let st = pcSt(g);
+    var cl = pcLayer(g,c,pcCoarse(pcWind(normalize(g.n+.004*st),wind),k),pcCoarse(pcWind(psSunward(g.n,.002),wind),k),
+        pcStreaks(g.n,m,mix(2.5,4.,wind),g.px),cells);
+    let lanes = (1.-exp2(-pow((l-PR_SEA)/.02,2.)))*(1.-alps.y)*(1.-alps.x);
+    let warm = land*lanes*smoothstep(.45,.6,psFbm(g.n+vec3f(1.,6.,2.),6.,2,.5,g.px));
+    let pf = psFade(260.,g.px);
+    // Two bent octaves in units of their std (.1909 x 1.166); the top ~15% are the cumulus tops.
+    let zp = (pcBent(PS_ROT*g.n*260.)+.6*psFade(540.,g.px)*pcBent(PC_RINV*g.n*540.+3.))/.2226;
+    let pop = smoothstep(.9,1.7,zp);
+    let popA = .45*warm*mix(.12,pop,pf);
+    cl.x = 1.-(1.-cl.x)*(1.-popA);
+    return cl;
+}
+
+// Alpine's ground, snow and lights under a given cloud layer (x opacity, y light, z shadow).
+fn pcAlpine(g: PsGlobe,cl: vec3f,l: f32,land: f32,alps: vec3f) -> vec3f {
+    var terrain = vec3f(0.);
+    if(g.limb>0.){
+        terrain = mix(prGround(g,l,land,alps,.85,1.)*(1.-cl.z),PS_BRIGHT*cl.y,cl.x)*g.day;
+        if(cityLights) {
+            terrain *= PS_CITY;
+            terrain += prLights(g,prSettle(g,l,land,alps),cl.x,1.);
+        }
+    }
+    return prFinish(g,terrain,prSoftAir());
+}
+
+fn variantCalm(g: PsGlobe) -> vec3f {
+    if(g.limb<=0.) { return pcAlpine(g,vec3f(0.),0.,0.,vec3f(0.)); }
+    let l = prLand(g.n,g.px);
+    return pcAlpine(g,pcCalm(g),l,prLandMask(l,g.px),prAlps(g.n,l,g.px));
+}
+fn variantFlow(g: PsGlobe) -> vec3f {
+    if(g.limb<=0.) { return pcAlpine(g,vec3f(0.),0.,0.,vec3f(0.)); }
+    let l = prLand(g.n,g.px);
+    return pcAlpine(g,pcFlow(g),l,prLandMask(l,g.px),pcAlps(g.n,l,g.px));
+}
+fn variantCells(g: PsGlobe) -> vec3f {
+    if(g.limb<=0.) { return pcAlpine(g,vec3f(0.),0.,0.,vec3f(0.)); }
+    let l = prLand(g.n,g.px);
+    return pcAlpine(g,pcCellular(g),l,prLandMask(l,g.px),pcAlps(g.n,l,g.px));
+}
+fn variantMix(g: PsGlobe) -> vec3f {
+    if(g.limb<=0.) { return pcAlpine(g,vec3f(0.),0.,0.,vec3f(0.)); }
+    let l = prLand(g.n,g.px);
+    let land = prLandMask(l,g.px);
+    let alps = prAlps(g.n,l,g.px);
+    return pcAlpine(g,pcMix(g,l,land,alps),l,land,alps);
+}
+fn diagCalm(g: PsGlobe) -> vec3f { return pdGrey(g,pcCalm(g).x); }
+fn diagFlow(g: PsGlobe) -> vec3f { return pdGrey(g,pcFlow(g).x); }
+fn diagCells(g: PsGlobe) -> vec3f { return pdGrey(g,pcCellular(g).x); }
+fn diagMix(g: PsGlobe) -> vec3f {
+    let l = prLand(g.n,g.px);
+    let land = prLandMask(l,g.px);
+    return pdGrey(g,pcMix(g,l,land,prAlps(g.n,l,g.px)).x);
+}
+
+// The chart view, for measuring the cloud as a satellite sees it: the screen becomes a flat
+// patch .6 globe radii wide, looking straight down at the ground under screen (-.5,.3) at 10.25 s,
+// with the same footprint per pixel as the film's 2400 frame there (px = .6/width). No
+// foreshortening, so a lattice shows as peaks on two perpendicular axes of the spectrum.
+const PC_CHART_N = vec3f(-.2485,.9134,.3225);
+fn pcChartGlobe(ray: vec3f) -> PsGlobe {
+    let f = dot(ray,forwardAxis);
+    let uv = vec2f(dot(ray,rightAxis)/(f*extent.x),dot(ray,upAxis)/(f*extent.y));
+    let e1 = normalize(cross(PC_CHART_N,vec3f(0.,0.,1.)));
+    let e2 = cross(PC_CHART_N,e1);
+    let n = normalize(PC_CHART_N+.3*(uv.x*e1+uv.y*(extent.y/extent.x)*e2));
+    let px = .6/dims.x;
+    return PsGlobe(ray,n,1.,1.,.00135,.83,1.,px/1.6,px,px,1.);
+}
+
+// Round 5 finding: the grid the owner saw is mostly alpine's snow, not its cloud. prAlps' crest is
+// 1 - smoothstep(0,.3,|psGrad|), and gradient noise is exactly 0 at every lattice node, so every node
+// of the dominant 70-cycle octave is a snow peak: a cubic lattice of peaks with round holes between,
+// barely moved by its .05-cell warp. pcAlps is prAlps unchanged except that the crests are taken on
+// pcBent's bent lattice, so the snow keeps its octaves, thresholds and amount.
+fn pcAlps(n: vec3f,l: f32,px: f32) -> vec3f {
+    let inland = smoothstep(PR_SEA+.008,PR_SEA+.04,l);
+    let belt = inland*smoothstep(.58,.67,psFbm(n+vec3f(5.1,.3,2.2),7.,3,.5,px));
+    if(belt<=.001) { return vec3f(0.); }
+    let w = vec3f(lsNoise(n*37.+1.3),lsNoise(n*37.+6.1),lsNoise(n*37.+2.9))-.5;
+    var q = (n+.004*w)*70.;
+    var f = 70.;
+    var e = 0.;
+    var total = 0.;
+    var a = 1.;
+    var prev = 1.;
+    for(var i = 0; i<5; i++){
+        var r = .5;
+        if(psFade(f,px)>0.) { r = mix(.5,1.-smoothstep(0.,.3,abs(pcBent(q))),psFade(f,px)); }
+        e += a*r*(.3+.7*prev);
+        total += a;
+        prev = r;
+        a *= .55;
+        f *= 2.1;
+        q = PS_ROT*q*2.1+vec3f(2.3,5.1,.9);
+    }
+    e /= total;
+    let rag = psFbm(n+vec3f(.4,2.2,6.),40.,4,.6,px);
+    let cover = smoothstep(.4,.6,belt*(.6+.6*rag));
+    return vec3f(cover*smoothstep(.2,.62,e),cover*(1.-smoothstep(.2,.4,e)),belt);
+}
+
+// Calm's cloud over alpine with the snow lattice bent too: both sources of the grid removed.
+fn variantClean(g: PsGlobe) -> vec3f {
+    if(g.limb<=0.) { return pcAlpine(g,vec3f(0.),0.,0.,vec3f(0.)); }
+    let l = prLand(g.n,g.px);
+    return pcAlpine(g,pcCalm(g),l,prLandMask(l,g.px),pcAlps(g.n,l,g.px));
+}
+fn diagSnowAlpine(g: PsGlobe) -> vec3f { let l = prLand(g.n,g.px); return pdGrey(g,prAlps(g.n,l,g.px).x); }
+fn diagSnowBent(g: PsGlobe) -> vec3f { let l = prLand(g.n,g.px); return pdGrey(g,pcAlps(g.n,l,g.px).x); }
+
+// ---------------------------------------------------------------- round 6: moonlit, grid-free (the owner's default)
+// pcBody with both threshold edges lowered by .019: the bent body made 18% less cloud than psCloud
+// (top-down chart, cloud-calm against cloud-alpine); on the body's Gaussian model this one shift returns it.
+fn pmBody(g: PsGlobe,m: vec3f,k: f32) -> f32 {
+    let z = dot(m,PS_POLE);
+    let q0 = (m+(k-1.)*z*PS_POLE)*23.;
+    let a = pcBent(q0);
+    let b = psFade(62.,g.px)*pcBent(PS_ROT*q0*2.71+vec3f(8.1,1.3,4.7));
+    let c = psFade(140.,g.px)*pcBent(PS_ROT*PS_ROT*q0*6.13+vec3f(3.4,6.6,.9));
+    let d = psFade(417.,g.px)*pcBent(PC_RINV*q0*18.13+vec3f(5.5,2.2,7.3));
+    let detail = smoothstep(0.,.038,g.limb);
+    return smoothstep(.321,.741,.5+.922*(.33*a+.31*b+detail*(.22*c+.14*d)));
+}
+fn pmCoarse(m: vec3f,k: f32) -> f32 {
+    let z = dot(m,PS_POLE);
+    let q0 = (m+(k-1.)*z*PS_POLE)*23.;
+    return smoothstep(.321,.741,.5+.922*(.33*pcBent(q0)+.31*pcBent(PS_ROT*q0*2.71+vec3f(8.1,1.3,4.7))));
+}
+
+// Moonlit's cloud (wisp strength 5, as prSoft(g,5.)) rebuilt on clean's bent lattices, with streaks
+// along the wind in place of the uniform weave. x opacity, y top light, z ground shadow.
+fn pmCloud(g: PsGlobe) -> vec3f {
+    let c = pmBody(g,g.n,2.35);
+    let body = c*c;
+    let thin = 1.-smoothstep(.1,.7,body);
+    let a = clamp(body*(1.+5.*thin*(pcStreaks(g.n,g.n,2.5,g.px)-.5)),0.,1.);
+    let c1 = pmCoarse(normalize(g.n+.004*pcSt(g)),2.35);
+    let cs = pmCoarse(psSunward(g.n,.002),2.35);
+    return vec3f(a,1.+(body-c1*c1),.35*cs*cs);
+}
+
+// variantMoonlit line for line, with two changes: the cloud is pmCloud and the snow is pcAlps. The lights
+// still take moonlit's own valley field (prAlps), so the light web is exactly moonlit's.
+fn variantMoonlitClean(g: PsGlobe) -> vec3f {
+    var terrain = vec3f(0.);
+    if(g.limb>0.){
+        let cl = pmCloud(g);
+        let a = .8*cl.x;
+        let l = prLand(g.n,g.px);
+        let land = prLandMask(l,g.px);
+        let alps = pcAlps(g.n,l,g.px);
+        let shelf = smoothstep(PR_SEA-.04,PR_SEA,l)*(1.-land);
+        let tex = psFbm(g.n+vec3f(4.,4.,1.),30.,6,.55,g.px);
+        let sea = mix(vec3f(.0012,.0028,.0055),vec3f(.003,.010,.013),shelf);
+        var ground = mix(sea,vec3f(.007,.010,.013)*(.8+.4*tex),land);
+        ground = mix(ground,vec3f(.084,.10,.133),alps.x);
+        terrain = mix(ground*(1.-cl.z),vec3f(.077,.092,.119)*cl.y,a)*g.day;
+        terrain += prLights(g,prSettle(g,l,land,prAlps(g.n,l,g.px)),a,1.4);
+    }
+    let s = prSoftAir();
+    return prFinish(g,terrain,PrAir(.35*s.haze*vec3f(.8,.95,1.2),.3*s.halo,.12*s.line,1.));
+}
+fn diagMoonCloud(g: PsGlobe) -> vec3f { return pdGrey(g,.8*pmCloud(g).x); }
+fn diagMoonCloudOld(g: PsGlobe) -> vec3f { return pdGrey(g,.8*prSoft(g,5.).x); }
