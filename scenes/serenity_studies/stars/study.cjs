@@ -27,7 +27,7 @@ function renderer() {
   const {hashes} = prepare()
   const tables = path.join(scratch, 'tables')
   fs.mkdirSync(tables, {recursive: true})
-  return ({index, time, size, file, extra = [], zoom = 0, anchor = [0, 0], probe = false, native = false}) => {
+  return ({index, time, size, file, extra = [], zoom = 0, anchor = [0, 0], probe = false, native = false, term = 0}) => {
     const [w, h] = size.split('x').map(Number)
     fs.mkdirSync(path.dirname(file), {recursive: true})
     // The unforked original, for the variant 0 match.
@@ -41,7 +41,7 @@ function renderer() {
     lens.set(rig.pack(pose, w, h))
     lens[44] = index
     // Study instruments (see lsDeep): zoom about `anchor`, and the dust probe.
-    lens[45] = probe ? -Math.max(1, zoom) : zoom
+    lens[45] = term ? -(10 + term) : probe ? -Math.max(1, zoom) : zoom
     lens[46] = anchor[0]
     lens[47] = anchor[1]
     const data = {Lens: lens, Dials: rig.dials(), Gear: rig.gearRows(pose.fold)}
@@ -246,7 +246,8 @@ const argv = process.argv.slice(2)
 if (argv[0] === '--batch') batch(argv[1])
 else if (argv[0] === 'measure') measure(argv.slice(1))
 else if (argv[0] === 'keys') console.log(JSON.stringify(source(), null, 1))
+else if (argv[0] === 'round5') require('./round5.cjs')({variants, source, gpu, still, cache, scratch, webp, encode, sh, here, out, SMALL, LARGE, SHEET, FINALS, clipTimes})
 else if (argv[0] === 'round4') require('./round4.cjs')({variants, source, gpu, still, cache, scratch, webp, encode, sh, here, out, SMALL, LARGE, SHEET, FINALS, clipTimes})
 else if (argv[0] === 'round3') require('./round3.cjs')({variants, source, gpu, still, cache, scratch, webp, encode, sh, here, out, SMALL, LARGE, SHEET, FINALS, clipTimes})
 else if (argv.length === 0) study()
-else throw Error('Usage: study.cjs | study.cjs measure [NAME...] | study.cjs round3 | study.cjs round4')
+else throw Error('Usage: study.cjs | study.cjs measure [NAME...] | study.cjs round3 | study.cjs round4 | study.cjs round5')

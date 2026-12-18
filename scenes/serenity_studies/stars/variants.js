@@ -46,4 +46,11 @@ module.exports = [
     line: 'A richer core: twice the bulge of faint stars and strong star clouds.'},
   {name: 'streamers', fn: 'skyStreamers', round: 4,
     line: 'My bolder idea: a near dark cloud whose filament streamers cross the band in front of every star.'},
+  // Round 5: the fog fixed and stars integrated over their pixels (page stars-round5, `study.cjs round5`).
+  {name: 'starlight', fn: 'skyStarlight', round: 5,
+    line: 'The fog fixed (neutral starlight, thin front layer, little scattered light, lanes beside the star clouds) and each star the pixel integral of its PSF; dust near lanes-bold\'s amount.'},
+  {name: 'starlight-rich', fn: 'skyStarlightRich', round: 5,
+    line: 'The same with a richer core: twice the bulge of faint stars and strong star clouds.'},
+  {name: 'starlight-glare', fn: 'skyStarlightGlare', round: 5,
+    line: 'Bolder stars: a wider, stronger coloured halo and diffraction spikes on the brightest.'},
 ]

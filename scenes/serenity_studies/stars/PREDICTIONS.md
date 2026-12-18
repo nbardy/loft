@@ -336,3 +336,39 @@ sitting on the densest stars cancel most of the contrast. The photographs' lanes
 filamentary edges against bright star clouds; ours are a faint shading. That is the largest gap. Next step if the
 round continued: a thinner front layer (zeta ~.25), scattered light ~.15, and a stronger star-cloud contrast on the
 band so lanes have something bright to cut.
+
+## Round 5: the brown fog, and stars integrated over their pixels (written before the first round 5 render)
+
+The owner on night-rich: "really awkward brown fog ... seems like we need sub pixel samples on the stars as well or
+something and just better algos".
+
+### The fog, from round 4's own stills (measured before any new render)
+
+Star-free light (9 px median) in the brightest quarter of the 1200 frame, red over blue: original .51, lanes-bold
+1.00, night 1.48, night-rich 1.53; the off-band sky is .45 to .55 (the film's teal floor). Lane against clear band
+(star-free brightness where the dust transmits < .5 over > .85): lanes-bold .85, night 2.86, night-rich 3.36. So in
+round 4 the "lanes" are *brighter* than the clear band: the dust sits on the midplane where the stars are densest,
+and three terms refill it: 27.5% of the glow in front of all dust, scattered light at .35 (1 - T), and lanes that
+only redden what passes. What is brown is the glow itself: its per-layer tint mixes orange and blue-white stars by a
+hot fraction falling from .6 to .35 with magnitude, and the faint (distant) layers that make most of the glow are
+the warm ones; at low brightness, through the film curve, warm reads brown. Term renders on the page test this:
+glow alone, glow through dust, scattered light alone, front share alone.
+
+Fix (mine): render the glow as white-balanced integrated starlight, as photographs do (disc tint (.93, .99, 1.06),
+bulge (1, .86, .68)), keep star colours only on resolved stars; front share 15% (dust slab .7 of the stars), scattered
+light .1; dust midplane .025 above the stars' and the star clouds opening where the coarse dust is thin, so lanes
+cut bright clouds instead of sitting on them; dust rougher (sigma_ln 1.3 in the plane).
+
+### Predictions
+
+| Check | Round 4 (night-rich) | Original | Predicted (starlight) |
+|---|---|---|---|
+| Band R/B, star-free light | 1.53 | .51 | .95-1.15 (starlight-rich 1.05-1.25, the bulge) |
+| Lane / clear band brightness | 3.36 | | .45-.75 |
+| Bright stars' summed flux change, camera shifted .25 / .5 px (150 brightest) | 2-5% median (point-sampled sigma .6 px Gaussian; 7x7 aperture) | similar | < 1% median, < 2% p90 |
+| Star step p95 / summed rms at 1200 | .272 / .04% | .181 / .08% | .15-.20 / <= .05% |
+| Stars per area 15x / 1x | 345 | | 200-400 (unchanged law) |
+| Zoom mean, picture / dust | .4% / 1.8% | | < 1% / < 2% |
+| Mean dust opacity (probe) | .173 | | .13-.18 |
+| Sky pass at 1200 | 2.25 ms (5.5x) | .41 ms | 1.6-2.0 ms (4-5x): tables remove ~14 x (5 pow/exp2) per pixel, the pixel integral adds 4 erf per star drawn (~13 stars) |
+| Pre-launch pixels = variant 0 | yes | | yes |

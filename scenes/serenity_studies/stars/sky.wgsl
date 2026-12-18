@@ -55,17 +55,27 @@ fn lsStars(uv: vec2f,latitude: f32,cells: f32,density: f32,radius: f32,pixel: f3
 // centre: the camera ray is re-aimed in the image plane and the footprint
 // shrinks by the same factor, so this is a narrower lens, not an upscaled crop.
 // y < 0 makes the dust handlers return .05 x their transmittance instead.
+// y <= -10 (round 5) renders term -y-10 of the starlight band alone (1 glow, 2 glow through dust,
+// 3 scattered light, 4 the glow's front-layer share), unzoomed.
 var<private> probe: bool;
+var<private> term: u32;
+var<private> zoomAnchor: vec2f;
+var<private> zoomFactor: f32;
 fn lsDeep(seen: vec3f,footprint: f32) -> vec3f {
+    zoomFactor = 1.;
     // The film path passes the camera's own ray through untouched. Note: since
     // reveal2 (round 2) the larger shader makes the Metal compiler round
     // skyOriginal differently in a few pixels (9 of 624000 at 16.5 s, by one
     // 8-bit code); round 1's shader and an unreachable switch both match
     // fitted-native exactly, so it is codegen, not a change to the maths.
     if(Lens[11].y==0.) { return skyOf(seen,footprint); }
-    let zoom = max(1.,abs(Lens[11].y));
-    probe = Lens[11].y<0.;
+    let y = Lens[11].y;
+    term = select(0u,u32(-y-10.),y<=-10.);
+    probe = y<0. && y>-10.;
+    let zoom = select(max(1.,abs(y)),1.,y<=-10.);
     let anchor = (Lens[11].zw/dims-.5)*vec2f(2.,-2.)*extent;
+    zoomAnchor = anchor;
+    zoomFactor = zoom;
     let q = vec2f(dot(seen,rightAxis),dot(seen,upAxis))/dot(seen,forwardAxis);
     let at = anchor+q/zoom;
     return skyOf(normalize(forwardAxis+rightAxis*at.x+upAxis*at.y),footprint/zoom);
@@ -92,6 +102,9 @@ fn skyOf(ray: vec3f,pixel: f32) -> vec3f {
         case 17u: { return skyNightMore(ray,pixel); }
         case 18u: { return skyNightRich(ray,pixel); }
         case 19u: { return skyStreamers(ray,pixel); }
+        case 20u: { return skyStarlight(ray,pixel); }
+        case 21u: { return skyStarlightRich(ray,pixel); }
+        case 22u: { return skyStarlightGlare(ray,pixel); }
         // study.cjs refuses unknown names; an index that slips past it is loud magenta.
         default: { return vec3f(40.,0.,40.); }
     }
@@ -1048,6 +1061,14 @@ fn nightSky(ray: vec3f,pixel: f32,adapt: f32,nt: Night) -> vec3f {
         }
     }
     let lit = mix(.3,1.,adapt);
+    // Study instrument (round 5): the band's terms one at a time, to find the brown fog.
+    switch term {
+        case 1u: { return lit*glow; }
+        case 2u: { return lit*glow*tGlow; }
+        case 3u: { return lit*.35*(1.-tDust)*source*vec3f(.9,1.,1.12); }
+        case 4u: { return lit*glow*.5*(1.-SANDWICH); }
+        default: {}
+    }
     var sky = vec3f(.0030,.0059,.0070)+lit*(glow*tGlow+.35*(1.-tDust)*source*vec3f(.9,1.,1.12))+resolved;
     return sky*tFront;
 }
@@ -1088,6 +1109,201 @@ fn skyStreamers(ray: vec3f,pixel: f32) -> vec3f {
     return reveal4Sky(ray,pixel,Night(.8,.4,6.,1.));
 }
 // end streamers
+
+// ---- Round 5: starlight (starlight, starlight-rich, starlight-glare) ----
+// Round 4's sky with three changes, from the round 5 notes in PREDICTIONS.md:
+//   fog     the band's glow is white-balanced integrated starlight (neutral to slightly blue in the disc,
+//           warm only in the bulge); the dust's front layer is thinner (sandwich .7: 15% of the light in
+//           front instead of 27.5%), its scattered light is .1 instead of .35, its midplane sits beside the
+//           star clouds' and the clouds open where the coarse dust is thin, so lanes cut bright light.
+//   stars   each star is the pixel integral of a Gaussian PSF (sigma .5 px) over the actual pixel square,
+//           computed from the star's projected screen position: a star's pixels sum to its flux wherever
+//           it sits. The few brightest (V < 4) add a halo in pixel units (camera glare), coloured while the
+//           core saturates white in the film curve; `glare` 1 adds a stronger halo and two diffraction spikes.
+//   cost    per-layer constants (counts, mean flux, cell counts, latitude law) in tables.
+struct Starlight { dust: f32, clouds: f32, bulge: f32, glare: f32 }
+const SANDWICH5 = .7;
+// x: first magnitude, y: count slope, z: mean stars per sr over the sky, w: mean flux (V = 0 units).
+const LAYER_A = array<vec4f,14>(vec4f(-1,0.62485,0.31264,1.0706),vec4f(0.5,0.59575,2.4134,0.271744),vec4f(2,0.56665,16.82,0.0689846),vec4f(3.5,0.53755,105.811,0.0175146),vec4f(5,0.50845,600.65,0.00444731),vec4f(6.5,0.47935,3075.76,0.00112939),vec4f(8,0.45025,14202,0.000286835),vec4f(9.5,0.42115,59102.5,0.0000728554),vec4f(11,0.39205,221545,0.0000185066),vec4f(12.5,0.36295,747489,0.00000470135),vec4f(14,0.33385,2.26796e+6,0.00000119439),vec4f(15.5,0.30475,6.18080e+6,3.03452e-7),vec4f(17,0.27565,1.51068e+7,7.70997e-8),vec4f(18.5,0.24655,3.30471e+7,1.95897e-8));
+// x, y: the latitude law's A and w at the layer's middle magnitude, z: 1 / its sphere mean, w: cells round the circle.
+const LAYER_B = array<vec4f,14>(vec4f(3.64063,0.253,0.525379,15),vec4f(1.76563,0.235,0.709706,37),vec4f(1.01563,0.217,0.820888,91),vec4f(1.39063,0.199,0.784365,242),vec4f(2.89063,0.181,0.657411,674),vec4f(5.51563,0.163,0.52712,1769),vec4f(9.26563,0.145,0.426957,4293),vec4f(14.1406,0.127,0.357759,9736),vec4f(20.1406,0.109,0.312979,20833),vec4f(27.2656,0.091,0.287263,42392),vec4f(35.5156,0.073,0.278347,82615),vec4f(40,0.06,0.294118,148554),vec4f(40,0.06,0.294118,232247),vec4f(40,0.06,0.294118,343502));
+
+// erf to 1.2e-4 (Winitzki's approximation, a = .147).
+fn erfApprox(x: f32) -> f32 {
+    let x2 = x*x;
+    return sign(x)*sqrt(1.-exp(-x2*(1.27324+.147*x2)/(1.+.147*x2)));
+}
+// Share of a unit Gaussian (sigma s, in pixels) falling in a pixel whose centre is d pixels away.
+fn pixelShare(d: vec2f,s: f32) -> f32 {
+    let k = .70711/s;
+    return .25*(erfApprox((d.x+.5)*k)-erfApprox((d.x-.5)*k))*(erfApprox((d.y+.5)*k)-erfApprox((d.y-.5)*k));
+}
+// Screen position, in pixels, of a direction: the camera's own projection (and the study zoom).
+fn screenPixel(v: vec3f) -> vec2f {
+    let q = vec2f(dot(v,rightAxis),dot(v,upAxis))/dot(v,forwardAxis);
+    return (q-zoomAnchor)*zoomFactor*dims/(2.*extent);
+}
+fn starlightTint(h: f32) -> vec3f {
+    let c = mix(vec3f(.93,.99,1.06),vec3f(1.,.86,.68),h);
+    return c/dot(c,vec3f(.2126,.7152,.0722));
+}
+// Mean transmittance of the glow from a star slab with a centred dust slab of relative thickness SANDWICH5.
+fn sandwich5(t: vec3f) -> vec3f {
+    let e = exp(-t);
+    return .5*(1.-SANDWICH5)*(1.+e)+SANDWICH5*(1.-e)/max(t,vec3f(1e-4));
+}
+struct Pixel { at: vec2f, solid: f32, dth: f32 }
+fn starlightLayer(P0: vec2f,px: Pixel,cells: f32,occ: f32,v0: f32,slope: f32,hot: f32,wide: bool,
+                  tauEff: f32,glare: f32,vlim: f32,salt: u32) -> vec3f {
+    let shift = lsHash(vec4u(salt*0x9e3779b9u+vec4u(0u,1u,2u,3u))).xy*vec2f(cells,1.);
+    let cell = TAU/cells;
+    let P = P0/cell+shift;
+    let base = select(floor(P),floor(P-.5),wide);
+    let n = select(1,2,wide);
+    let span = pow(10.,1.5*slope)-1.;
+    let bright = v0<4.;
+    var sum = vec3f(0.);
+    for(var j=0; j<n; j++){
+        for(var i=0; i<n; i++){
+            let id = base+vec2f(f32(i),f32(j));
+            let wrap = id.x-cells*floor(id.x/cells);
+            let seed = u32(wrap)+u32(id.y+cells)*u32(cells)+salt*0x632be5abu;
+            let rnd = lsHash(seed+vec4u(0u,0x74ba26a3u,0xe290db69u,0x50b7162du));
+            let chance = min(.9,occ)*cos((id.y+.5-shift.y)*cell);
+            if(rnd.z<chance){
+                let v = v0+log2(1.+rnd.z/chance*span)*.30103/slope;
+                let seen = smoothstep(vlim+.5,vlim-.5,v);
+                let local = .2+.6*rnd.xy;
+                // The star's direction from its cell position, then its offset from this pixel in pixels.
+                let sp = (id+local-shift)*cell;
+                let cl = cos(sp.y);
+                let dir = vec3f(-.7682,0.,.6402)*(sin(sp.x)*cl)+vec3f(-.1809,.9593,-.2170)*sin(sp.y)+vec3f(.6141,.2825,.7369)*(cos(sp.x)*cl);
+                let d = screenPixel(dir)-px.at;
+                let share = pixelShare(d,.5);
+                let t = select(.62*rnd.w*rnd.w,.55+.45*rnd.w,fract(rnd.w*251.)<hot);
+                let colour = mix(vec3f(1.),starTint(t),.75);
+                let depth = clamp((fract(rnd.w*61.7)-.5*(1.-SANDWICH5))/SANDWICH5,0.,1.);
+                let lit = exp(-tauEff*depth*REDDEN)*(NIGHT_K*exp2(-1.3288*v)*seen/px.solid);
+                if(bright){
+                    // Camera glare in pixel units: a Moffat halo (beta 2.5) holding 6% of the light, 14% and
+                    // wider with `glare`, in the star's full colour; spikes along the frame axes with `glare`.
+                    let a2 = mix(9.,30.,glare);
+                    let r2 = dot(d,d);
+                    let halo = .477*pow(1.+r2/a2,-2.5)/a2;
+                    let hw = mix(.06,.14,glare);
+                    let spikes = glare*.5*(exp(-abs(d.x)/7.)*exp(-d.y*d.y/.5)+exp(-abs(d.y)/7.)*exp(-d.x*d.x/.5))/(4.*7.*1.2533*.7071);
+                    let edge = 1.-smoothstep(.36,.5,max(abs(P.x-id.x-.5),abs(P.y-id.y-.5)));
+                    sum+=(colour*(1.-hw-.04*glare)*share+starTint(t)*edge*(hw*halo+.04*spikes))*lit;
+                    continue;
+                }
+                sum+=colour*share*lit;
+            }
+        }
+    }
+    return sum;
+}
+fn starlightSky(ray: vec3f,pixel: f32,adapt: f32,st: Starlight) -> vec3f {
+    let dth = 1.6*pixel;
+    let g = galactic(ray);
+    let dl = g.x-FOCUS_L;
+    let b = g.y-(FOCUS_B+.03*dl)-.04*(lsNoise(vec3f(g.x*1.7,4.1,2.9))-.5);
+    let side = .45+.55*exp(-abs(dl)/.9);
+    let bulge = exp(-dl*dl/(2.*.12*.12)-b*b/(2.*.06*.06));
+    let core = exp(-dl*dl/(2.*.05*.05)-b*b/(2.*.026*.026));
+
+    // Dust: as round 4, rougher (sigma_ln 1.3 in the plane), its midplane .025 above the stars'.
+    let mid = .025+.028*(2.*dn1(dl*4.+1.3,3u).x-1.);
+    let sh = 1./cosh((b-mid)/.04);
+    let plane = sh*sh;
+    let soft = exp(-dl*dl/(2.*.09*.09)-b*b/(2.*.045*.045));
+    let tau0 = st.dust*2.6*plane*side*(1.-.5*soft);
+    let sigma = mix(.6,1.3,plane);
+    let G = dustLog(ray,dth);
+    let tauR = tau0*exp(sigma*G.x-.5*sigma*sigma*G.y)*(1.+1.5*filaments(ray,G.z,dth))/2.5;
+    let su = sigma*sqrt(max(0.,1.-G.y));
+    let m0 = exp(-1.7321*su-.5*su*su);
+    let m1 = exp(-.5*su*su);
+    let m2 = exp(1.7321*su-.5*su*su);
+    let tDust = exp(-tauR*m0)/6.+exp(-tauR*m1)*2./3.+exp(-tauR*m2)/6.;
+    let tauEff = -log(max(tDust,1e-6));
+    let front = .5*(1.-SANDWICH5);
+    let tGlow = sandwich5(tauR*m0*REDDEN)/6.+sandwich5(tauR*m1*REDDEN)*2./3.+sandwich5(tauR*m2*REDDEN)/6.;
+    if(probe) { return vec3f(.05*tDust); }
+
+    // Star clouds open where the coarse dust is thin.
+    let gc = ((2.*fbm3(ray*6.+3.)-1.)/.242-.6*G.z)/1.17;
+    let clouds = exp(st.clouds*gc-.5*st.clouds*st.clouds);
+
+    let p = vec3f(dot(ray,vec3f(-.7682,0.,.6402)),dot(ray,vec3f(-.1809,.9593,-.2170)),dot(ray,vec3f(.6141,.2825,.7369)));
+    let lat = length(p.xz);
+    let P0 = vec2f(atan2(p.x,p.z),asin(clamp(p.y,-1.,1.)));
+    let cosF = dot(ray,forwardAxis);
+    let spacing = 2.*extent.x/(dims.x*zoomFactor);
+    let px = Pixel(screenPixel(ray),spacing*spacing*cosF*cosF*cosF,dth);
+    let vlim = mix(6.,40.,adapt);
+    var resolved = vec3f(0.);
+    var glow = vec3f(0.);
+    var source = vec3f(0.);
+    var layerA = LAYER_A;
+    var layerB = LAYER_B;
+    for(var j=0u; j<14u; j++){
+        let la = layerA[j];
+        let lb = layerB[j];
+        let vm = la.x+.75;
+        let far = smoothstep(6.,13.,vm);
+        let gain = (1.+lb.x*exp(-abs(b)/lb.y))*lb.z;
+        let bulgeShare = st.bulge*far*(bulge+2.*core);
+        let local = la.z*gain*side*(1.+bulgeShare)*mix(1.,clouds,far);
+        let tint = starlightTint(bulgeShare/(1.+bulgeShare));
+        let light = NIGHT_K*local*la.w*tint;
+        source+=light;
+        let cell = TAU/lb.w;
+        let w = smoothstep(1.2,2.4,cell/dth);
+        let occ = local*cell*cell;
+        let kept = min(.9,occ)/max(occ,1e-9);
+        glow+=light*(1.-w*kept);
+        if(w>0. && lat>.05){
+            let hot = .55*(1.-.6*bulge);
+            resolved+=w*starlightLayer(P0,px,lb.w,occ,la.x,la.y,hot,cell/dth<10.,tauEff,st.glare,vlim,200u+j);
+        }
+    }
+    let lit = mix(.3,1.,adapt);
+    let scattered = .1*(1.-tDust)*source;
+    // Study instrument: the terms of the band, one at a time (see lsDeep).
+    switch term {
+        case 1u: { return lit*glow; }
+        case 2u: { return lit*glow*tGlow; }
+        case 3u: { return lit*scattered; }
+        case 4u: { return lit*glow*front; }
+        default: {}
+    }
+    return vec3f(.0030,.0059,.0070)+lit*(glow*tGlow+scattered)+resolved;
+}
+fn reveal5Sky(ray: vec3f,pixel: f32,st: Starlight) -> vec3f {
+    if(instant<13.2) { return skyOriginal(ray,pixel); }
+    let next = starlightSky(ray,pixel,smoothstep(14.2,15.8,instant),st);
+    if(instant>=14.6) { return next; }
+    return mix(skyOriginal(ray,pixel),next,smoothstep(13.2,14.6,instant));
+}
+// Starlight(dust, clouds, bulge, glare)
+// variant starlight
+fn skyStarlight(ray: vec3f,pixel: f32) -> vec3f {
+    // The fog fixed and the stars integrated over their pixels, at about lanes-bold's dust.
+    return reveal5Sky(ray,pixel,Starlight(1.,.5,6.,0.));
+}
+// end starlight
+// variant starlight-rich
+fn skyStarlightRich(ray: vec3f,pixel: f32) -> vec3f {
+    // The same with a richer core: twice the bulge and strong star clouds.
+    return reveal5Sky(ray,pixel,Starlight(1.,.85,12.,0.));
+}
+// end starlight-rich
+// variant starlight-glare
+fn skyStarlightGlare(ray: vec3f,pixel: f32) -> vec3f {
+    // Bolder stars: a wider, stronger halo and diffraction spikes on the brightest.
+    return reveal5Sky(ray,pixel,Starlight(1.,.5,6.,1.));
+}
+// end starlight-glare
 
 // Group lit buildings around shared streets, with dark lots between them.
 // Keep the grid in the planet frame. Broaden unresolved windows toward
