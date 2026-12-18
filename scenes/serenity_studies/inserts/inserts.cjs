@@ -93,8 +93,16 @@ function lampColour(level,frame,warm) {
 // The lever swings in the hull's y-z plane; theta 0 is upright, negative is
 // aft (toward the pilot and down). Beats are frame numbers in shots.js.
 const ease=x=>{x=clamp01(x);return x<.5?4*x**3:1-(-2*x+2)**3/2}
+const parts=require('./parts.js')
+const extras=require('./extras.cjs')
+// The throttle a cockpit shot uses: parts.js's design, by name.
+function throttleOf(shot) {
+  const t=parts.throttles[shot.throttle]
+  if(!t)throw Error(`Shot ${shot.name}: unknown throttle ${shot.throttle}: ${Object.keys(parts.throttles).join(', ')}`)
+  return t
+}
 function lever(shot,f) {
-  const {rest,wind,pulled}=shot.lever, b=shot.beats
+  const [rest,wind,pulled]=throttleOf(shot).travel, b=shot.beats
   if(f<=b.wind[0])return rest
   if(f<=b.wind[1])return rest+(wind-rest)*ease((f-b.wind[0])/(b.wind[1]-b.wind[0]))
   // The held beat: a tremor in the arm, no motion.
@@ -104,34 +112,54 @@ function lever(shot,f) {
   const t=f-b.yank[1]
   return pulled+.12*Math.exp(-t/1.5)*Math.sin(Math.PI*t/2.5)
 }
-// Palm on the grip, facing down the lever, fingers over its front. The hand
-// reaches in from below and behind (the seated viewer's own right hand),
-// eases onto the grip, closes, tightens in the wind-up, flares at the yank
-// and carries on down past the stop (follow-through).
+// The throttle's lamps (parts.js): 0 armed, amber, blinking through the held
+// beats; 1-5 the travel, each lit as the lever passes its fifth of the
+// travel; 6 launch, on at the stop. At the stop all of them flare.
+function lamps(shot,f,theta) {
+  const [rest,,pulled]=throttleOf(shot).travel, b=shot.beats
+  const out=new Array(8).fill(0)
+  if(f>=b.grip[1]&&f<b.yank[1])out[0]=Math.floor((f-b.grip[1])/6)%2?.15:1
+  const gone=(rest-theta)/(rest-pulled)
+  for(let i=1;i<=5;i++)out[i]=gone>=(i-.5)/5?1:.04
+  const flare=f>=b.yank[1]?1+.8*Math.exp(-(f-b.yank[1])/2):0
+  if(flare){for(let i=1;i<=5;i++)out[i]=flare;out[6]=1.5*flare}
+  return out
+}
+// Palm down on the grip, fingers over its front, thumb along it (a right
+// hand on the right half of a cross grip). The hand reaches in from below
+// and behind (the seated viewer's own right hand), eases onto the grip,
+// closes, tightens in the wind-up, flares at the yank and carries on down
+// past the stop (follow-through).
 function cockpitState(shot,f) {
-  const {pivot,length}=shot.lever, b=shot.beats, size=shot.hand.size
+  const t=throttleOf(shot), b=shot.beats, size=shot.hand.size
   const theta=lever(shot,f)
   const axis=[0,Math.cos(theta),Math.sin(theta)], ahead=[0,-Math.sin(theta),Math.cos(theta)]
-  // A fist round the handle just under the knob: palm on the handle's right
-  // side facing the pilot's left (+x), fingers forward and curling round
-  // the front, thumb up the handle. The knuckles sit level with the axis.
-  const hold=add(pivot,mul(axis,length-.0095))
-  let centre=add(add(hold,[-.0045,0,0]),mul(ahead,-.004))
-  let normal=[1,0,0], fingers=ahead
-  // Reach: cubic ease out from below, behind and to the right of the grip,
-  // the fingers open.
+  const hold=add(add(parts.pivot,mul(axis,t.length)),[-.45*t.grip,0,0])
+  let centre=add(add(hold,mul(axis,.0045+.05*size)),mul(ahead,-.13*size))
+  let normal=mul(axis,-1), fingers=ahead
   const [r0,r1]=b.reach, x=clamp01((f-r0)/(r1-r0)), e=1-(1-x)**3
   centre=add(centre,mul(shot.hand.from,size*(1-e)))
-  normal=unit(add(mul(normal,e),mul(unit([.5,.5,.7]),1-e)))
+  normal=unit(add(mul(normal,e),mul(unit([.3,-.5,.8]),1-e)))
   fingers=unit(add(mul(fingers,e),mul(unit([0,.55,.85]),1-e)))
   const past=clamp01((f-b.yank[1])/3)
   centre=add(centre,mul([0,-1,-.4],.14*size*(1-(1-past)**2)))
-  const curl=.25+.6*e+.45*smooth((f-b.grip[0])/(b.grip[1]-b.grip[0]))+.1*smooth((f-b.wind[0])/(b.wind[1]-b.wind[0]))
+  const curl=.25+.55*e+.45*smooth((f-b.grip[0])/(b.grip[1]-b.grip[0]))+.1*smooth((f-b.wind[0])/(b.wind[1]-b.wind[0]))
   const opacity=smooth((f-r0)/(.45*(r1-r0)))*(1+.8*Math.exp(-Math.max(0,f-b.yank[0])/3)*(f>=b.yank[0]))
   const [g0,g1,g2,g3]=b.glow
   const glow=smooth((f-g0)/(g1-g0))*(1-smooth((f-g2)/(g3-g2)))
   const flicker=b.flicker[f]??0
-  return {theta,glow,flicker,hand:{centre,fingers,normal,size,curl,opacity}}
+  // A latch (if the design has one) flips open over its beat before the wind-up.
+  const latch=t.latch&&b.latch?t.latchOpen*ease((f-b.latch[0])/(b.latch[1]-b.latch[0])):0
+  return {theta,glow,flicker,latch,lamps:lamps(shot,f,theta),hand:{centre,fingers,normal,size,curl,opacity}}
+}
+const starsTable=require('../stars/variants.js'), planetTable=require('../planet/variants.js')
+// The end scene's sky and the baseline's planet, by name (rows 18 and 19).
+function skyRows(shot,rows) {
+  const stars=starsTable.findIndex(v=>v.name===shot.sky.stars)
+  const planet=planetTable.find(v=>v.name===shot.sky.planet)
+  if(stars<0||!planet)throw Error(`Shot ${shot.name}: unknown sky ${JSON.stringify(shot.sky)}`)
+  rows.set([stars,0,0,0],72); rows.set([planet.id,0,0,0],76)
+  rows.set([shot.sky.heading,0,0,0],116)
 }
 
 // ---------- one frame: shot handlers, one per kind
@@ -142,30 +170,55 @@ const kinds={
     const catchFrame=shot.strike.findIndex(([,l])=>l>=1)
     const warm=frame>shot.strike[catchFrame][0]&&level<1
     const colour=lampColour(level,frame,warm)
-    rows.set([1,shot.light.dark,shot.light.spot,0],44)
-    rows.set([...mul(colour,shot.light.boost),0],48)
-    rows.set([...colour,0],68)
+    const {dark,spot,boost,skirt=0,skirtSpot=0}=shot.light
+    rows.set([1,dark,spot,skirtSpot],44)
+    rows.set([...mul(colour,boost),0],48)
+    rows.set([...colour,skirt],68)
+  },
+  // The feed line: embers in the sight glasses, the copper cut inside them.
+  feed(shot,frame,rows){
+    const line=parts.feedLine, e=shot.embers
+    rows.set([...line.from,line.radius],100)
+    rows.set([...line.to,frame/plan.fps+e.start],104)
+    rows.set([...line.spans[0],...line.spans[1]],108)
+    rows.set([...line.spans[2],e.count,e.speed],112)
   },
   cockpit(shot,frame,rows){
-    const {theta,glow,flicker,hand}=cockpitState(shot,frame)
+    const {theta,glow,flicker,latch,lamps,hand}=cockpitState(shot,frame)
+    const t=throttleOf(shot)
     rows.set([2,1,0,0],44)
     rows.set([glow,flicker,frame/plan.fps,Math.max(0,hand.opacity)],48)
     rows.set([...hand.centre,hand.curl],52)
     rows.set([...hand.fingers,hand.size],56)
     rows.set([...hand.normal,theta],60)
-    rows.set([...shot.lever.pivot,shot.lever.length],64)
+    // Pivot for the Extra lever; length 0 keeps ghost.wgsl's old lever off.
+    rows.set([...parts.pivot,0],64)
+    rows.set(lamps,80)
+    rows.set([...add(parts.pivot,t.latchHinge||[0,0,0]),latch],88)
+    rows.set([...shot.seat.min,1,...shot.seat.max,0],92)
+    skyRows(shot,rows)
   },
   // A held place for a shot not chosen yet: a dark card drawn on the CPU
   // by page.cjs, no GPU frames.
   slot:null
 }
+// The graph a shot renders through; the extras graph carries 30 Lens rows
+// and the Extra table built from the shot's parts.
+const graphs={
+  fitted:{file:'scenes/serenity_studies/inserts/fitted.loft',rows:18,sources:[]},
+  extras:{file:'scenes/serenity_studies/inserts/extras.loft',rows:30,
+    sources:['extras.loft','extras-surface.wgsl','extras-place.wgsl','extras-depth.wgsl','pipe-embers.wgsl','sky-cockpit.wgsl',
+      'no-plume.wgsl','parts.js','extras.cjs','../baseline/limb.wgsl','../planet/planet-study.wgsl','../stars/variants.js']}
+}
+const graphOf=shot=>{const g=graphs[shot.graph||'fitted'];if(!g)throw Error(`Shot ${shot.name}: unknown graph ${shot.graph}`);return g}
+const extraSpec=shot=>shot.graph==='extras'?{throttle:shot.throttle||null,sightGlasses:shot.kind==='feed'}:null
 function frameRows(shot,frame,cameraOverride) {
   const handler=kinds[shot.kind]
   if(handler===null)throw Error(`Shot ${shot.name} is a ${shot.kind}: it has no rendered frames`)
   if(!handler)throw Error(`Shot ${shot.name}: unknown kind ${shot.kind} (expected ${Object.keys(kinds).join(', ')})`)
   const frames=Math.round(shot.seconds*plan.fps)
   const c=cameraOverride?camera(cameraOverride):track(shot,frames>1?frame/(frames-1):0)
-  const rows=new Float32Array(ROWS*4)
+  const rows=new Float32Array(graphOf(shot).rows*4)
   rows.set(rig.pack(pose(c,frameTime(shot,frame)),W,H))
   handler(shot,frame,rows)
   return rows
@@ -193,11 +246,14 @@ const ghostHash=()=>ghostHash.value??=sha(fs.readFileSync(path.join(__dirname,'g
 // `samples` > 0 renders on the path tracer (../../orbital_burn/cinema.loft,
 // unforked: the metal shots use none of the fork's controls), as
 // fitted-native.cjs does for its stills.
-function job(rows,time,size,graph=GRAPH,samples=0) {
+function job(rows,time,size,graph=GRAPH,samples=0,extra=null) {
   const ghost=(rows[44]&2)?ghostHash():''
   const engine=samples?'cinema'+samples:''
-  const key=sha(sourceHash.value+ghost+engine+graph+size+time+sha(Buffer.from(rows.buffer)))
-  return {key,rows:Array.from(rows),time,size,graph,samples,png:path.join(CACHE,key+'.png')}
+  const g=Object.values(graphs).find(x=>x.file===graph)
+  const more=g&&g.sources.length?sha(g.sources.map(f=>sha(fs.readFileSync(path.join(__dirname,f)))).join('')+JSON.stringify(extra)):''
+  const key=sha(sourceHash.value+ghost+engine+more+graph+size+time+sha(Buffer.from(rows.buffer)))
+  const table=extra?extras.extraTable(extra,TABLES):null
+  return {key,rows:Array.from(rows),time,size,graph,samples,extra:table,png:path.join(CACHE,key+'.png')}
 }
 let tree
 function cinemaTables(j) {
@@ -225,6 +281,7 @@ function renderJob(j) {
   }
   for(const k of Object.keys(hashes))if(!tables[k]&&!(cinema&&k==='Transfer'))args.push('--table',k+'='+assets.dir+'/'+k+'.bin')
   for(const k of Object.keys(tables))args.push('--table',k+'='+path.join(TABLES,k+'.bin'))
+  if(j.extra)args.push('--table','Extra='+j.extra)
   args.push('--preroll','collect='+(rig.steps(j.time)-1))
   execFileSync(LOFT,args,{stdio:['ignore','ignore','inherit']})
   fs.renameSync(j.png+'.tmp.png',j.png)
@@ -251,13 +308,13 @@ function batch(file) {
   const list=JSON.parse(fs.readFileSync(file)), t0=Date.now()
   for(const [i,j] of list.entries()){
     const t=Date.now(); renderJob(j)
-    if(i%10===0)console.log(`frame ${i+1}/${list.length} ${((Date.now()-t)/1000).toFixed(2)} s`)
+    console.log(`frame ${i+1}/${list.length} ${((Date.now()-t)/1000).toFixed(2)} s`)
   }
   console.log(`batch: ${list.length} frames in ${((Date.now()-t0)/1000).toFixed(1)} s, ${((Date.now()-t0)/1000/list.length).toFixed(2)} s/frame (contended GPU)`)
 }
 function shotJobs(shot) {
   if(kinds[shot.kind]===null)return []
-  return Array.from({length:framesOf(shot)},(_,f)=>({...job(frameRows(shot,f),frameTime(shot,f),plan.size,GRAPH,shot.samples||0),
+  return Array.from({length:framesOf(shot)},(_,f)=>({...job(frameRows(shot,f),frameTime(shot,f),plan.size,graphOf(shot).file,shot.samples||0,extraSpec(shot)),
     aperture:shot.samples?track(shot,framesOf(shot)>1?f/(framesOf(shot)-1):0).aperture:0}))
 }
 
@@ -304,19 +361,43 @@ function probe(file) {
     const sh={...shot,...s.patch}
     const samples=s.samples??sh.samples??0
     const aperture=s.camera?camera(s.camera).aperture:track(sh,s.frame/Math.max(1,framesOf(sh)-1)).aperture
-    return {...job(frameRows(sh,s.frame,s.camera),frameTime(sh,s.frame),s.size||plan.size,GRAPH,samples),aperture,name:s.name}
+    return {...job(frameRows(sh,s.frame,s.camera),frameTime(sh,s.frame),s.size||plan.size,graphOf(sh).file,samples,extraSpec(sh)),aperture,name:s.name}
   })
   runJobs(jobs,'probe')
   fs.mkdirSync(path.join(OUT,'probe'),{recursive:true})
   for(const j of jobs)fs.copyFileSync(j.png,path.join(OUT,'probe',j.name+'.png'))
 }
 
-module.exports={plan,frameRows,framesOf,frameTime,cockpitState,kinds,lever,strike,lampColour,camera,track,pose,shotJobs,job,W,H,OUT,ROWS}
+// decide: the stills of plan.decisions (rendered like probes, or an existing
+// image by path) as WebP in OUT/decide/, listed in OUT/decide.json for the page.
+function stillJob(s) {
+  const shot=plan.shots.find(x=>x.name===s.shot)
+  if(!shot)throw Error('Unknown shot '+s.shot)
+  const sh={...shot,...s.patch}
+  const aperture=s.camera?camera(s.camera).aperture:track(sh,s.frame/Math.max(1,framesOf(sh)-1)).aperture
+  return {...job(frameRows(sh,s.frame,s.camera),frameTime(sh,s.frame),plan.size,graphOf(sh).file,0,extraSpec(sh)),aperture}
+}
+function decide() {
+  const list=plan.decisions||[]
+  const rendered=list.flatMap(d=>d.stills.filter(s=>!s.image).map(stillJob))
+  runJobs(rendered,'decide')
+  fs.mkdirSync(path.join(OUT,'decide'),{recursive:true})
+  const out=list.map(d=>({title:d.title,line:d.line,stills:d.stills.map((s,i)=>{
+    const src=`decide/${d.name}-${i}.webp`
+    const from=s.image?path.join(HOME,s.image):stillJob(s).png
+    py(`import sys\nfrom PIL import Image\nImage.open(sys.argv[1]).convert('RGB').save(sys.argv[2],quality=95)`,from,path.join(OUT,src))
+    return {src,caption:s.caption}
+  })}))
+  fs.writeFileSync(path.join(OUT,'decide.json'),JSON.stringify(out,null,1))
+}
+
+module.exports={plan,frameRows,framesOf,frameTime,cockpitState,kinds,lever,graphOf,extraSpec,throttleOf,strike,lampColour,camera,track,pose,shotJobs,job,W,H,OUT,ROWS}
 if(require.main===module){
   const [cmd='all',...rest]=process.argv.slice(2)
   sourceHash.value=sourceHash()
   const commands={
-    all(){const jobs=plan.shots.flatMap(shotJobs);runJobs(jobs,'shots');require('./page.cjs').build()},
+    all(){const jobs=plan.shots.flatMap(shotJobs);runJobs(jobs,'shots');decide();require('./page.cjs').build()},
+    decide,
     render(){runJobs(plan.shots.flatMap(shotJobs),'shots')},
     page(){require('./page.cjs').build()},
     match, probe:()=>probe(rest[0]), batch:()=>batch(rest[0]), 'match-gpu':()=>matchGpu(rest[0])

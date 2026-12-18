@@ -43,7 +43,7 @@ schedule Main {
       stock_shader: "../../../stdlib/materials/rolled_alloy.wgsl", sky: "../../orbital_burn/limb.wgsl", hangar: "../../orbital_burn/hangar.wgsl",
       grid: "../../../stdlib/lighting/radiance_grid.wgsl", field: "../../orbital_burn/fitted-field.wgsl",
       lamps: "lamps.wgsl", strip: "../../../stdlib/lighting/strip_visibility.wgsl", trace: "../../../stdlib/lighting/radiance_trace.wgsl",
-      gas_shader: "../../orbital_burn/corona.wgsl", instruments: "../../orbital_burn/instruments.wgsl", finish: "../../orbital_burn/fitted-finish.wgsl", surface: "surface.wgsl")
+      gas_shader: "../../orbital_burn/corona.wgsl", instruments: "../../orbital_burn/instruments.wgsl", finish: "finish.wgsl", surface: "surface.wgsl")
   }
   pass intake_a reads [Lens,Vessel,Chamber] writes [PlateA] {
     draw("../../orbital_burn/fitted-bore.wgsl","screen","port",vertices: 3,cull: none,blend: alpha,
@@ -59,7 +59,7 @@ schedule Main {
       stock_shader: "../../../stdlib/materials/rolled_alloy.wgsl", sky: "../../orbital_burn/limb.wgsl", hangar: "../../orbital_burn/hangar.wgsl",
       grid: "../../../stdlib/lighting/radiance_grid.wgsl", field: "../../orbital_burn/fitted-field.wgsl",
       lamps: "lamps.wgsl", strip: "../../../stdlib/lighting/strip_visibility.wgsl", trace: "../../../stdlib/lighting/radiance_trace.wgsl",
-      gas_shader: "../../orbital_burn/corona.wgsl", instruments: "../../orbital_burn/instruments.wgsl", finish: "../../orbital_burn/fitted-finish.wgsl", surface: "surface.wgsl")
+      gas_shader: "../../orbital_burn/corona.wgsl", instruments: "../../orbital_burn/instruments.wgsl", finish: "finish.wgsl", surface: "surface.wgsl")
   }
   pass escaped_a reads [Lens,Vessel,Sprites,DepthA] writes [PlateA] {
     draw("../../orbital_burn/fitted-motes.wgsl","outsideMotes","spark",vertices: 36864,cull: none,blend: additive,
@@ -79,7 +79,7 @@ schedule Main {
       stock_shader: "../../../stdlib/materials/rolled_alloy.wgsl", sky: "../../orbital_burn/limb.wgsl", hangar: "../../orbital_burn/hangar.wgsl",
       grid: "../../../stdlib/lighting/radiance_grid.wgsl", field: "../../orbital_burn/fitted-field.wgsl",
       lamps: "lamps.wgsl", strip: "../../../stdlib/lighting/strip_visibility.wgsl", trace: "../../../stdlib/lighting/radiance_trace.wgsl",
-      gas_shader: "../../orbital_burn/corona.wgsl", instruments: "../../orbital_burn/instruments.wgsl", finish: "../../orbital_burn/fitted-finish.wgsl", surface: "surface.wgsl")
+      gas_shader: "../../orbital_burn/corona.wgsl", instruments: "../../orbital_burn/instruments.wgsl", finish: "finish.wgsl", surface: "surface.wgsl")
   }
   pass intake_b reads [Lens,Vessel,Chamber] writes [PlateB] {
     draw("../../orbital_burn/fitted-bore.wgsl","screen","port",vertices: 3,cull: none,blend: alpha,
@@ -95,7 +95,7 @@ schedule Main {
       stock_shader: "../../../stdlib/materials/rolled_alloy.wgsl", sky: "../../orbital_burn/limb.wgsl", hangar: "../../orbital_burn/hangar.wgsl",
       grid: "../../../stdlib/lighting/radiance_grid.wgsl", field: "../../orbital_burn/fitted-field.wgsl",
       lamps: "lamps.wgsl", strip: "../../../stdlib/lighting/strip_visibility.wgsl", trace: "../../../stdlib/lighting/radiance_trace.wgsl",
-      gas_shader: "../../orbital_burn/corona.wgsl", instruments: "../../orbital_burn/instruments.wgsl", finish: "../../orbital_burn/fitted-finish.wgsl", surface: "surface.wgsl")
+      gas_shader: "../../orbital_burn/corona.wgsl", instruments: "../../orbital_burn/instruments.wgsl", finish: "finish.wgsl", surface: "surface.wgsl")
   }
   pass escaped_b reads [Lens,Vessel,Sprites,DepthB] writes [PlateB] {
     draw("../../orbital_burn/fitted-motes.wgsl","outsideMotes","spark",vertices: 36864,cull: none,blend: additive,

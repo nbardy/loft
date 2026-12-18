@@ -208,11 +208,11 @@ fn signDark(c:vec3f)->vec3f {return select(c,c*Lens[11].y,signShot());}
 // The name lamp as a spotlight: the original three discs under the shade,
 // narrowed by a cone about the lamp's axis (exponent Lens[11].z), at the
 // strike curve's power and colour (Lens[12].xyz).
-fn signLamp(a:Alloy,v:vec3f,P:vec3f,ao:f32)->vec3f {
+fn signLamp(a:Alloy,v:vec3f,P:vec3f,ao:f32,reach:vec2f)->vec3f {
     var sum=vec3f(0.);
     let badge = vec3f(abs(P.x)-.358,P.y-.2065,P.z-1.049);
     if(abs(badge.z)<.208 && abs(badge.x)<.074 && abs(badge.y)<.229){
-        let cutoff = (1.-smoothstep(.146,.204,length(badge)))*smoothstep(.298,.33,abs(P.x));
+        let cutoff = (1.-smoothstep(reach.x,reach.y,length(badge)))*smoothstep(.298,.33,abs(P.x));
         for (var index = -1; index<=1; index++){
             let dz = .026*f32(index);
             let lamp = vec3f(sign(P.x)*(.358-.097*dz),.2065+.24*dz,1.049+dz);
@@ -222,12 +222,20 @@ fn signLamp(a:Alloy,v:vec3f,P:vec3f,ao:f32)->vec3f {
     }
     return sum;
 }
+// Two zones: the core (the original discs under a cos^Lens[11].z cone) and a
+// skirt (the same discs to a wider cutoff under a cos^Lens[11].w cone, at
+// Lens[17].w of the core) that reaches both ends of the word.
 fn signRelight(plate:vec3f,a:Alloy,v:vec3f,P:vec3f,ao:f32)->vec3f {
-    let lamp=signLamp(a,v,P,ao);
+    let lamp=signLamp(a,v,P,ao,vec2f(.146,.204));
     let axis=normalize(vec3f(-.25*sign(P.x),-1.,.19));
     let ray=normalize(P-vec3f(sign(P.x)*.358,.2065,1.049));
-    let cone=select(pow(max(dot(ray,axis),1.e-6),Lens[11].z),1.,Lens[11].z==0.);
-    return Lens[11].y*(plate-lamp)+Lens[12].xyz*cone*lamp;
+    let along=max(dot(ray,axis),1.e-6);
+    let cone=select(pow(along,Lens[11].z),1.,Lens[11].z==0.);
+    var lit=cone*lamp;
+    if Lens[17].w>0. {
+        lit+=Lens[17].w*pow(along,Lens[11].w)*signLamp(a,v,P,ao,vec2f(.15,.24));
+    }
+    return Lens[11].y*(plate-lamp)+Lens[12].xyz*lit;
 }
 
 fn shade(i: Varying) -> vec4f {

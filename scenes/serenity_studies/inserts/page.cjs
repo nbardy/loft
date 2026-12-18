@@ -22,7 +22,7 @@ function plateRegions(rows,w,h) {
     return [(x*.5+.5)*w,(.5-y*.5)*h]}
   const rect=(x0,y0,x1,y1,d)=>[[x0,y0],[x1,y0],[x1,y1],[x0,y1]].map(([x,y])=>px(at(x,y,d)))
   return {plate:rect(-120,-73,120,60,51),outer:rect(-200,-125,200,125,31),inner:rect(-136,-85,136,85,31),
-    lamp:rect(-75,60,75,170,60)}
+    lamp:rect(-75,60,75,170,60),core:rect(-22,-22,22,22,52),first:rect(-95,-17,-73,17,53),last:rect(70,-17,92,17,53)}
 }
 const MEASURE=`import sys,json
 import numpy as np
@@ -39,7 +39,10 @@ for item in json.loads(open(sys.argv[1]).read()):
     r=item['regions']
     plate=mask([(r['plate'],1),(r['lamp'],0)])
     ring=mask([(r['outer'],1),(r['inner'],0),(r['lamp'],0)])
+    # Letters against the core: the brightest third of each box (the strokes).
+    top=lambda k: float(np.sort(Yd[mask([(r[k],1)])])[-max(1,int(mask([(r[k],1)]).sum())//3):].mean())
     out.append(dict(name=item['name'],linear=Y[plate].mean()/Y[ring].mean(),display=Yd[plate].mean()/Yd[ring].mean(),
+        core=top('core'),first=top('first'),last=top('last'),
         plate=Y[plate].mean(),ring=Y[ring].mean(),pixels=[int(plate.sum()),int(ring.sum())]))
 print(json.dumps(out))`
 function measure(items) {
@@ -129,10 +132,19 @@ ${shots.map(({shot,frames,stills})=>`<h2>${shot.name} (${(frames/plan.fps).toFix
 Same camera in the film's own light: ${by('original-light')?by('original-light').linear.toFixed(2)+' (display '+by('original-light').display.toFixed(2)+')':'not rendered'}.
 The path-traced proof <code>proofs/Registry.webp</code>: ${by('proof').linear.toFixed(2)} (display ${by('proof').display.toFixed(2)}).</p>
 <p>Per frame (linear): <code>${curve}</code></p>
+<p>Letters against the core with the lamp steady (brightest third of each box, display values): first letter ${(mean('first')/mean('core')).toFixed(2)}, last letter ${(mean('last')/mean('core')).toFixed(2)} of the core.</p>
+${decisions()}
 ${weak}
 </html>`
   fs.writeFileSync(path.join(OUT,'index.html'),html)
   console.log('page',path.join(OUT,'index.html'),'contrast steady',mean('linear').toFixed(3),mean('display').toFixed(3))
+}
+// Decision rows: stills written by `inserts.cjs decide` (OUT/decide.json).
+function decisions() {
+  const file=path.join(OUT,'decide.json')
+  if(!fs.existsSync(file))return ''
+  return JSON.parse(fs.readFileSync(file)).map(d=>`<h2>${d.title}</h2><p>${d.line}</p><div class="row">${d.stills.map(s=>
+    `<figure style="margin:0"><img src="${s.src}" alt="${s.caption}"><figcaption style="color:#a9b6bb">${s.caption}</figcaption></figure>`).join('')}</div>`).join('\n')
 }
 function fmt(s){const mm=Math.floor(s/60);return `${mm}:${(s-60*mm).toFixed(3).padStart(6,'0')}`}
 module.exports={build,measure,plateRegions}
