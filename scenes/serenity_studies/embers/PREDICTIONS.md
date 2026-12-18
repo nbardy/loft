@@ -276,3 +276,20 @@ So the tuning targets the looks, not the strikes.
   shader module changes how the existing looks compile: comet and lifecycle move by 1/255 on 1 and 2 pixels at 3.9 s.
   The committed source still reproduces its own frames exactly (re-rendered: identical hash). Look 0 is not in
   `looks.wgsl` and still matches the original exactly.
+### Round 2 score
+
+| # | Prediction | Result |
+|---|---|---|
+| 1 | Identity with `edge` and `pilot` unset | **Held.** RGBA hashes equal at 2, 5.6 and 10.25 s. |
+| 2 | Glow inside r < .1125: 60 / 30 / 14 / 6% | **Held.** 56 / 31 / 16 / 7% (film, soft, even, rim). Glow beyond r .225: 19 / 33 / 43 / 53%. |
+| 3 | Front speed within 15% | **Half.** The 3.93 s wave: .70, .65, .70, .64 u/s. The 0.8 s wave is slower when the axis is sparse: .63 (film), .47 (even), .52 (rim), because 285 flies leave few short hops near a wider pilot core. |
+| 4 | Reach at small radii improves | **Held by the probe's coarse measure** (all waves reach the outermost ring, r .43); the outer-third share was not measured on the rendered runs. |
+| 5 | Glass strikes rise 2.3× and 3× | **Seen, not counted.** `rim` crowds the glass with afterimages on the side the swarm leans to, and its hub is visibly empty. |
+| 6 | Pressure at 7 s falls 15 to 20% | **A little less.** .346 (film) to .319 (soft), .304 (even), .303 (rim): −8, −12, −12%. |
+| 7 | Stream leaves the nozzle 30 to 40% wider | **Not checked.** No exterior frames were rendered this round. |
+
+Real census at 4 s, R .110 (rim): 5% of flies in the inner third, 58% in the outer; 14.3 and 19.8 neighbours
+(model: 5%, 58%, 16 and 20).
+
+What the pictures show: at 4.0 s the film's wave is a white knot on the axis; `even` and `rim` make it a ring of
+separate coals that fills the disc by 4.25 s. `rim` leaves the hub dark.
