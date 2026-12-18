@@ -387,3 +387,28 @@ cut bright clouds instead of sitting on them; dust rougher (sigma_ln 1.3 in the 
 | Ritschel et al. 2009, Kakimoto et al., Hullin et al. 2011 | not opened (403); known: spikes and starbursts are the Fraunhofer pattern of the aperture | spikes only in the bold variant, as a lens choice |
 
 Scintillation: none from space, so nothing in the sky depends on time.
+
+### Round 5 score
+
+Rendered: one stills batch (stills, finalists, 2400 stills, probes, term renders, sub-pixel shift frames, cost), the
+zoom strip and 1200-wide motion of the pick (`starlight-rich`), clips of the pick and `starlight-glare`. Terms, shifts
+and cost were measured on `starlight` (same stars and dust as the pick). Not measured: 2400-wide motion; zoom strips
+of the other two; a clip of `starlight`.
+
+**What the fog was.** The term renders show it plainly: round 4's *glow alone*, before any dust, is brown (the
+per-layer tint weighted toward warm distant stars), and the scattered light (.35 (1 - T), as bright as the glow in
+the lanes) and the 27.5% front share filled the lanes with that brown light. Lanes in the picture were 0.96 of the
+glow alone against 1.53 in the clear band: the dust darkened its glow to .55, scattered light refilled it.
+
+| Check | Round 4 night-rich | Original | Predicted | Measured (starlight / starlight-rich) | Verdict |
+|---|---|---|---|---|---|
+| Band R/B, star-free light | 1.53 | .51 | .95-1.15 (rich 1.05-1.25) | 1.04 / 1.11 | hit: the fog is gone, the band is neutral |
+| Lanes: picture's star-free light / glow alone, lane vs clear | .96 vs 1.53 | | | .75 vs 1.50 | lanes now half as bright as the clear band relative to their own glow (was .63) |
+| Lane / clear band brightness (raw) | 3.36 | | .45-.75 | 1.79 / 1.98 | **miss**: still confounded (lanes on the band's brightest stars), but halved |
+| Bright stars' summed flux change, .25 / .5 px shift (30 brightest, scene-linear) | .6% / .8% median, p90 4.0 / 5.7% | .5 / .8%, p90 1.4 / 1.8% | < 1% median, < 2% p90 | .8% / .9% median, p90 5.2 / 5.7% | median hit, **p90 miss**; in display light 1.5 / 2.2% median. The pixel integral is exact in the sky pass by construction; what varies after it is the film's glare pyramid (mip blocks are not shift-invariant) and the film curve on saturated cores. Not separated by measurement |
+| Star step p95 / summed rms, 1200 | .272 / .04% | .181 / .08% | .15-.20 / <= .05% | .241 / .05% | **p95 miss** (better than round 4, worse than the original), rms hit |
+| Stars per area 15x / 1x | 345 | | 200-400 | 286 (2.5x: 13, 6x: 66) | hit |
+| Zoom mean, picture / dust | .4% / 1.8% | | < 1% / < 2% | picture .5% / dust 22.6% at 15x | picture hit; dust **miss** at 15x: the anchor sits in a deep lane (tau 2.7, T ~ .07), where the probe's 8-bit encoding of .05 T leaves a few codes; its slope (-1.34) and detail (1.5) at 15x read as quantisation, not structure. At 6x: dust -.4%, slope -2.92 |
+| Mean dust opacity | .173 | | .13-.18 | .157 | hit |
+| Sky pass at 1200 | 2.25 ms (5.5x) | .41 ms | 1.6-2.0 ms | 2.22 ms (5.5x) | **miss**: the tables saved little; the star loop's per-star screen projection (4 trig) and 4 erf cost what the tables saved |
+| Pre-launch pixels = variant 0 | yes | | yes | yes, all three | hit; variant 0 vs fitted-native: the known 9 pixels by one code |
