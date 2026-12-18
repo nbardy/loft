@@ -29,7 +29,7 @@ const BRIGHT = {...FUSED, contact: .00008, J: .8, vent: .6}
 const ROAR = {roar: 'steady', bed: 0, blast: 0, jet: .35, harmonics: .35, drive: .5}
 const BLOOMROAR = {roar: 'bloom', bed: 0, blast: 0, jet: .35, harmonics: .5, drive: .5}
 const BLAST = {roar: 'bed', bed: .25, blast: 6, jet: .2, harmonics: .6, drive: .5}
-const SURGE = {roar: 'bloom', bed: 0, blast: 4, jet: .35, harmonics: .5, drive: .5} // best: bloom roar + blast
+const SURGE = {roar: 'bloom', bed: 0, blast: 4, jet: .35, harmonics: .8, drive: .5} // best: bloom roar + blast
 
 const TABLE = [
   [1, 'round 1', 'original',       'original',       null, 'As shipped: a 30 ms gas-cavity chirp per flash and two ringing quartz modes per strike'],
@@ -53,11 +53,11 @@ const TABLE = [
   [3, 'low layer', 'low-roar',      'vessel', {low: ROAR, lowMix: 1},      'A steady deep roar: Helmholtz 43 Hz and hull modes driven by gas turbulence that swells with the light'],
   [3, 'low layer', 'low-bloom',     'vessel', {low: BLOOMROAR, lowMix: 1}, 'Nearly silent until the swarm burns together, then the roar blooms and dies over a second'],
   [3, 'low layer', 'low-blast',     'vessel', {low: BLAST, lowMix: 1},     'A hard deflagration pulse on each synchronized flash rings the bulb and hull over a quiet rumble'],
-  [3, 'ring over roar', 'ring-crystal', 'vessel', {shell: CRYSTAL, shellMix: 1, low: SURGE, lowMix: 2}, 'Quartz-crystal shell over the surge (bloom roar + blast); the roar buffets the glass, strikes ring it'],
-  [3, 'ring over roar', 'ring-bowed',   'vessel', {shell: BOWED, shellMix: 1, low: SURGE, lowMix: 2},   'Quartz-bowed shell over the surge: the soft always-on ring with the roar and hit beneath'],
-  [3, 'ring over roar', 'ring-bright',  'vessel', {shell: BRIGHT, shellMix: 1, low: SURGE, lowMix: 2},  'Quartz-bright shell over the surge: hard strikes and vent hiss on top of the roar'],
-  [3, 'balance', 'ring-forward', 'vessel', {shell: BOWED, shellMix: 1, low: SURGE, lowMix: .7}, 'Bowed ring forward, the surge as a bed under it'],
-  [3, 'balance', 'roar-forward', 'vessel', {shell: BOWED, shellMix: 1, low: SURGE, lowMix: 5},  'The surge forward, the bowed ring as a sheen on top'],
+  [3, 'ring over roar', 'ring-crystal', 'vessel', {shell: CRYSTAL, shellMix: 1, low: SURGE, lowMix: 6}, 'Quartz-crystal shell over the surge (bloom roar + blast); the roar buffets the glass, strikes ring it'],
+  [3, 'ring over roar', 'ring-bowed',   'vessel', {shell: BOWED, shellMix: 1, low: SURGE, lowMix: 6},   'Quartz-bowed shell over the surge: the soft always-on ring with the roar and hit beneath'],
+  [3, 'ring over roar', 'ring-bright',  'vessel', {shell: BRIGHT, shellMix: 1, low: SURGE, lowMix: 6},  'Quartz-bright shell over the surge: hard strikes and vent hiss on top of the roar'],
+  [3, 'balance', 'ring-forward', 'vessel', {shell: BOWED, shellMix: 1, low: SURGE, lowMix: 2.5}, 'Bowed ring forward, the surge as a bed under it'],
+  [3, 'balance', 'roar-forward', 'vessel', {shell: BOWED, shellMix: 1, low: SURGE, lowMix: 15},  'The surge forward, the bowed ring as a sheen on top'],
 ]
 
 const ENGINES = new Map(TABLE.map(([round, family, name, file, params, line]) =>
