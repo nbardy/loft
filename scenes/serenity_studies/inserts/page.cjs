@@ -48,9 +48,20 @@ function measure(items) {
   return JSON.parse(py(MEASURE,file))
 }
 
+// A held place: a dark card with its line, drawn here, no GPU.
+const CARD=`import sys
+from PIL import Image,ImageDraw
+im=Image.new('RGB',(int(sys.argv[2]),int(sys.argv[3])),(12,14,16)); d=ImageDraw.Draw(im)
+d.text((40,int(sys.argv[3])//2-8),sys.argv[4],fill=(150,160,165)); im.save(sys.argv[1])`
 function shotFrames(shot) {
   const dir=path.join(OUT,'frames',shot.name)
   fs.rmSync(dir,{recursive:true,force:true}); fs.mkdirSync(dir,{recursive:true})
+  if(m.kinds[shot.kind]===null){
+    const card=path.join(OUT,'.card-'+shot.name+'.png'); py(CARD,card,String(W),String(H),shot.line)
+    const n=m.framesOf(shot)
+    for(let i=0;i<n;i++)fs.copyFileSync(card,path.join(dir,String(i).padStart(4,'0')+'.png'))
+    return {dir,jobs:Array.from({length:n},()=>({png:card}))}
+  }
   const jobs=m.shotJobs(shot)
   for(const [i,j] of jobs.entries()){
     if(!fs.existsSync(j.png))throw Error(`${shot.name} frame ${i} is not rendered: run inserts.cjs first`)
@@ -66,15 +77,19 @@ function build() {
     const {dir,jobs}=shotFrames(shot)
     ff(['-framerate',String(plan.fps),'-i',path.join(dir,'%04d.png'),...AV1,path.join(OUT,shot.name+'.mp4')])
     const picks=[0,Math.floor(jobs.length/2),jobs.length-1]
-    if(shot.kind==='cockpit')picks.splice(2,0,76)
+    if(shot.beats)picks.splice(0,picks.length,0,shot.beats.glow[1]+8,Number(Object.keys(shot.beats.flicker)[0]),
+      shot.beats.reach[0]+12,shot.beats.grip[1]+8,shot.beats.yank[0],shot.beats.yank[1],jobs.length-1)
     const stills=picks.map(i=>{const f=`stills/${shot.name}-${String(i).padStart(3,'0')}.webp`;webp(jobs[i].png,path.join(OUT,f));return f})
     return {shot,frames:jobs.length,stills}
   })
   // The cut: the film to the cut point, the inserts, the film from the cut point.
   const scale=`scale=${W}:${H}:flags=lanczos,fps=${plan.fps},format=yuv420p`
   const inputs=['-i',FILM,...plan.shots.flatMap(s=>['-framerate',String(plan.fps),'-i',path.join(OUT,'frames',s.name,'%04d.png')])]
-  const parts=[`[0:v]trim=end=${plan.cut},setpts=PTS-STARTPTS,${scale}[head]`,`[0:v]trim=start=${plan.cut},setpts=PTS-STARTPTS,${scale}[tail]`,
-    ...plan.shots.map((s,i)=>`[${i+1}:v]format=yuv420p,setsar=1[s${i}]`)]
+  const parts=[`[0:v]trim=end=${plan.cut},setpts=PTS-STARTPTS,${scale}[head]`,`[0:v]trim=start=${plan.resume},setpts=PTS-STARTPTS,${scale}[tail]`,
+    // A shot followed by one with `dip` fades to black over its last `dip` frames.
+    ...plan.shots.map((s,i)=>{const next=plan.shots[i+1],n=m.framesOf(s)
+      const dip=next?.dip?`,fade=t=out:st=${((n-next.dip)/plan.fps).toFixed(4)}:d=${(next.dip/plan.fps).toFixed(4)}`:''
+      return `[${i+1}:v]format=yuv420p,setsar=1${dip}[s${i}]`})]
   const order=['[head]',...plan.shots.map((_,i)=>`[s${i}]`),'[tail]']
   ff([...inputs,'-filter_complex',parts.join(';')+';'+order.join('')+`concat=n=${order.length}:v=1:a=0[v]`,'-map','[v]',...AV1,path.join(OUT,'cut.mp4')])
 
@@ -94,7 +109,7 @@ function build() {
   let t=cutAt
   const list=[`<tr><td>0:00.000</td><td>${fmt(cutAt)}</td><td>film</td><td>The film to ${cutAt} s, its tightest framing before the zoom out</td></tr>`,
     ...shots.map(({shot,frames})=>{const a=t;t+=frames/plan.fps;return `<tr><td>${fmt(a)}</td><td>${fmt(t)}</td><td>${shot.name}</td><td>${shot.line}</td></tr>`}),
-    `<tr><td>${fmt(t)}</td><td>${fmt(t+18-cutAt)}</td><td>film</td><td>The film from ${cutAt} s: zoom out, launch, to the end</td></tr>`]
+    `<tr><td>${fmt(t)}</td><td>${fmt(t+18-plan.resume)}</td><td>film</td><td>The film from ${plan.resume} s: the side jets have died; the drive ignites at 12.96 s (film), to the end</td></tr>`]
   const steady=contrast.filter(c=>c.name.startsWith('f')).slice(-8)
   const mean=k=>steady.reduce((s,c)=>s+c[k],0)/steady.length
   const by=n=>contrast.find(c=>c.name===n)
@@ -103,8 +118,8 @@ function build() {
   const html=`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Serenity inserts</title>
 <style>:root{color-scheme:dark}body{margin:0 auto;max-width:1300px;padding:24px 20px;background:#0a0d10;color:#dbe3e6;font:16px/1.5 system-ui,sans-serif}h1{font-size:24px}h2{font-size:19px;color:#f0b26b;margin-top:32px}p,td{color:#a9b6bb}video,img{width:100%;background:#000;border-radius:6px}table{border-collapse:collapse}td{padding:3px 10px;border-bottom:1px solid #1d2428;vertical-align:top}.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:8px}a{color:#7fc4cf}code{color:#e2c48f}</style>
 <h1>Serenity: the insert sequence</h1>
-<p>Four moving close-ups cut into the flight at ${cutAt} s, ${total.toFixed(2)} s of new footage, ${plan.size}, ${plan.fps} fps, silent. All frames are the live renderer through the fork in <code>scenes/serenity_studies/inserts/</code>.</p>
-<h2>The full cut (${fmt(cutAt+total+18-cutAt)})</h2>
+<p>Round 2. The film cuts away at ${cutAt} s and comes back at ${plan.resume} s; ${plan.shots.length} inserts in between, ${total.toFixed(2)} s of new footage, ${plan.size}, ${plan.fps} fps, silent. Renderer per shot: ${plan.shots.map(s=>s.name+' '+(s.samples?'path traced, '+s.samples+' samples':m.kinds[s.kind]===null?'card':'live')).join(', ')}. Sources: <code>scenes/serenity_studies/inserts/</code>. Round 1 is <a href="../inserts/index.html">here</a>.</p>
+<h2>The full cut (${fmt(cutAt+total+18-plan.resume)})</h2>
 <video src="cut.mp4" controls muted playsinline></video>
 <table>${list.join('')}</table>
 ${shots.map(({shot,frames,stills})=>`<h2>${shot.name} (${(frames/plan.fps).toFixed(2)} s, ${frames} frames)</h2><p>${shot.line}</p>

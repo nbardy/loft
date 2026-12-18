@@ -3,7 +3,7 @@
 // distance fields in hull coordinates, ray marched from the lens and cut
 // against the exposure's multisampled depth. Rows (written by inserts.cjs):
 //   Lens[11].x  mode bits: 1 sign lighting, 2 this pass
-//   Lens[12].w  hand opacity (0 hides the hand)
+//   Lens[12]    glow around the toys, flicker on the T. rex, phase (s), hand opacity (0 hides the hand)
 //   Lens[13]    palm centre xyz, finger curl (radians at the first joint)
 //   Lens[14]    finger axis xyz (wrist to fingertips), hand length
 //   Lens[15]    palm normal xyz (the way the palm faces), lever angle
@@ -72,7 +72,8 @@ fn handFrame()->HandFrame {
     let f=normalize(Lens[14].xyz);
     let n0=normalize(Lens[15].xyz);
     let n=normalize(n0-f*dot(n0,f));
-    return HandFrame(Lens[13].xyz,cross(n,f),f,n,Lens[14].w,Lens[13].w);
+    // x points to the thumb: a right hand, palm down, fingers ahead.
+    return HandFrame(Lens[13].xyz,cross(f,n),f,n,Lens[14].w,Lens[13].w);
 }
 fn toHand(h:HandFrame,p:vec3f)->vec3f {
     let d=(p-h.c)/h.size;
@@ -81,7 +82,7 @@ fn toHand(h:HandFrame,p:vec3f)->vec3f {
 fn handField(h:HandFrame,p:vec3f)->f32 {return handLocal(toHand(h,p),h.curl)*h.size;}
 
 // The lever swings in the hull's y-z plane about its pivot, forward (+z)
-// for positive angles: a short stem in a dark gate, and a T grip.
+// for positive angles: a tapered handle in a dark gate, and a ball knob.
 fn leverTop()->vec3f {
     let a=Lens[15].w;
     return Lens[16].xyz+Lens[16].w*vec3f(0.,cos(a),sin(a));
@@ -91,8 +92,9 @@ fn leverField(p:vec3f)->LeverHit {
     let o=Lens[16].xyz; let L=Lens[16].w;
     let top=leverTop();
     let gate=roundBox(p-(o-vec3f(0.,.0012,0.)),vec3f(.0018,.0006,.012),.0007);
-    let stem=capsule(p,o,top,.0012,.001);
-    let grip=capsule(p,top-vec3f(.0048,0.,0.),top+vec3f(.0048,0.,0.),.0024,.0024);
+    // A tapered handle a fist can close round, under a ball knob.
+    let stem=capsule(p,o,top,.0015,.0028);
+    let grip=length(p-top)-.0038;
     var hit=LeverHit(gate,0u);
     if stem<hit.d {hit=LeverHit(stem,1u);}
     if grip<hit.d {hit=LeverHit(grip,2u);}
@@ -157,6 +159,39 @@ fn leverField(p:vec3f)->LeverHit {
                 }
                 colour=c*cover; alpha=cover;
             }
+        }
+    }
+
+    // The presence arriving: a pale glow gathering round the three toys on
+    // the glareshield, and a few frames where the T. rex itself lights up.
+    // Boxes from the toys' vertices (miniatures.js), in hull coordinates.
+    let gather=Lens[12].x;
+    let flicker=Lens[12].y;
+    if gather>0. || flicker>0. {
+        let tint=vec3f(.55,.82,1.);
+        var centres=array<vec3f,3>(vec3f(.033,.399,2.023),vec3f(.0635,.399,2.023),vec3f(.0865,.395,2.023));
+        var radii=array<vec3f,3>(vec3f(.016,.013,.009),vec3f(.018,.013,.009),vec3f(.013,.010,.009));
+        var halo=0.;
+        let phase=Lens[12].z;
+        for(var i=0;i<3;i++){
+            let tc=clamp(dot(centres[i]-eye,rd),0.,tScene);
+            let q=(eye+rd*tc-centres[i])/(1.7*radii[i]);
+            let shimmer=.8+.2*sin(phase*9.+f32(i)*2.1)*sin(phase*4.3+f32(i));
+            halo+=exp(-3.*dot(q,q))*shimmer;
+        }
+        var glow=tint*.3*gather*halo;
+        var a=.08*gather*min(halo,1.);
+        if flicker>0. && z<1. {
+            let p=eye+rd*tScene;
+            let rex=abs(p-vec3f(.0635,.3995,2.023))-vec3f(.0155,.0095,.0055);
+            if max(rex.x,max(rex.y,rex.z))<0. {
+                glow+=tint*1.1*flicker;
+                a=max(a,.55*flicker);
+            }
+        }
+        if a>0. {
+            colour=glow+colour*(1.-a);
+            alpha=a+alpha*(1.-a);
         }
     }
 

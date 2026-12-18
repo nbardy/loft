@@ -12,7 +12,8 @@ const {createHash}=require('node:crypto')
 const ROOT=path.resolve(__dirname,'../../..')
 process.chdir(ROOT)
 const HOME=path.join(os.homedir(),'git/loft')
-const OUT=path.join(HOME,'out/serenity-studies/inserts')
+const plan=require('./shots.js')
+const OUT=path.join(HOME,'out/serenity-studies',plan.out)
 const CACHE=path.join(OUT,'.cache')
 const TABLES=path.join(ROOT,'out/inserts-tables')
 const GRAPH='scenes/serenity_studies/inserts/fitted.loft'
@@ -21,7 +22,6 @@ const AGENT=path.join(os.homedir(),'.local/bin/agent-build')
 const rig=require('../../orbital_burn/fitted-lens.js')()
 const {fittedAxes}=require('../../orbital_burn/framing.js')
 const assets=require('../../orbital_burn/fitted-assets.cjs')
-const plan=require('./shots.js')
 const ROWS=18
 const sha=b=>createHash('sha256').update(b).digest('hex')
 const [W,H]=plan.size.split('x').map(Number)
@@ -64,9 +64,11 @@ function track(shot,u) {
   return {eye:v.slice(0,3),target:v.slice(3,6),lens:Math.exp(v[6]),roll:v[7],aperture:v[8],near:Math.exp(v[9]),
     exposure:v[10],fixed:camera(shot.keys[0]).fixed}
 }
-function pose(c) {
+// `sun:'film'` takes the film camera's sun at this story time.
+function pose(c,time=plan.time) {
   const d=sub(c.target,c.eye),range=len(d),f=mul(d,1/range)
-  return {...rig.pose('Wash',plan.time),view:'insert',...c.fixed,yaw:Math.atan2(-f[0],-f[2]),pitch:Math.asin(-f[1]),
+  const fixed={...c.fixed,sun:c.fixed.sun==='film'?rig.pose('Flight',time).sun:c.fixed.sun}
+  return {...rig.pose('Wash',time),view:'insert',...fixed,yaw:Math.atan2(-f[0],-f[2]),pitch:Math.asin(-f[1]),
     roll:c.roll,range,size:c.lens*range,aim:c.target,near:c.near,aperture:c.aperture,exposure:c.exposure}
 }
 
@@ -87,45 +89,49 @@ function lampColour(level,frame,warm) {
   return [1,.55+.45*w,.25+.75*w].map(c=>c*level*shimmer)
 }
 
-// ---------- the hand and lever
-function lever(spec,s) {
-  const {back,forward}=spec.lever, [p0,p1]=spec.hand.push
-  if(s<=p0)return back
-  if(s<=p1){const x=(s-p0)/(p1-p0);return back+(forward-back)*(x<.5?4*x**3:1-(-2*x+2)**3/2)}
-  const t=s-p1
-  return forward+.09*Math.exp(-t/.11)*Math.sin(2*Math.PI*t/.3)
+// ---------- the cockpit: glow, flicker, hand and lever, by frame
+// The lever swings in the hull's y-z plane; theta 0 is upright, negative is
+// aft (toward the pilot and down). Beats are frame numbers in shots.js.
+const ease=x=>{x=clamp01(x);return x<.5?4*x**3:1-(-2*x+2)**3/2}
+function lever(shot,f) {
+  const {rest,wind,pulled}=shot.lever, b=shot.beats
+  if(f<=b.wind[0])return rest
+  if(f<=b.wind[1])return rest+(wind-rest)*ease((f-b.wind[0])/(b.wind[1]-b.wind[0]))
+  // The held beat: a tremor in the arm, no motion.
+  if(f<=b.yank[0])return wind+.008*Math.sin(2.3*f)
+  // The yank accelerates all the way into the stop.
+  if(f<=b.yank[1])return wind+(pulled-wind)*((f-b.yank[0])/(b.yank[1]-b.yank[0]))**2
+  const t=f-b.yank[1]
+  return pulled+.12*Math.exp(-t/1.5)*Math.sin(Math.PI*t/2.5)
 }
-// Contact pose: palm over the grip, facing down the lever, fingers over its
-// front. Before landing, the hand eases in from above and behind (the
-// pilot's side); after the push it carries on a little and relaxes.
-function hand(spec,s) {
-  const {pivot,length}=spec.lever, h=spec.hand, size=h.size
-  const theta=lever(spec,s)
+// Palm on the grip, facing down the lever, fingers over its front. The hand
+// reaches in from below and behind (the seated viewer's own right hand),
+// eases onto the grip, closes, tightens in the wind-up, flares at the yank
+// and carries on down past the stop (follow-through).
+function cockpitState(shot,f) {
+  const {pivot,length}=shot.lever, b=shot.beats, size=shot.hand.size
+  const theta=lever(shot,f)
   const axis=[0,Math.cos(theta),Math.sin(theta)], ahead=[0,-Math.sin(theta),Math.cos(theta)]
-  const grip=add(pivot,mul(axis,length))
-  const gripR=.0024
-  let centre=add(add(grip,mul(axis,gripR+.055*size)),mul(ahead,-.12*size))
-  let normal=mul(axis,-1), fingers=ahead, curl=.95, opacity=1
-  const [a0,a1]=h.appear
-  if(s<h.land){
-    const x=clamp01((s-a0)/(h.land-a0)), e=1-(1-x)**3
-    const away=add(mul(axis,.75*size),mul(ahead,-1.5*size))
-    centre=add(centre,mul(away,1-e))
-    normal=unit(add(mul(normal,e),mul(unit([0,-.55,.85]),1-e)))
-    fingers=unit(add(mul(fingers,e),mul(unit([0,.45,.9]),1-e)))
-    curl=.3+.65*e
-    opacity=smooth((s-a0)/(a1-a0))
-  }else{
-    const [, p1]=h.push
-    const after=clamp01((s-p1)/(h.settle-p1)), e=1-(1-after)**2
-    centre=add(centre,add(mul(ahead,.22*size*e),mul(axis,.12*size*e)))
-    curl=.95-.4*e
-    // A short flare at the hit.
-    opacity=1+.6*Math.exp(-Math.max(0,s-h.push[0])/.18)*(s>=h.push[0])
-    const [f0,f1]=h.fade
-    opacity*=1-.7*smooth((s-f0)/(f1-f0))
-  }
-  return {centre,fingers,normal,size,curl,opacity,theta}
+  // A fist round the handle just under the knob: palm on the handle's right
+  // side facing the pilot's left (+x), fingers forward and curling round
+  // the front, thumb up the handle. The knuckles sit level with the axis.
+  const hold=add(pivot,mul(axis,length-.0095))
+  let centre=add(add(hold,[-.0045,0,0]),mul(ahead,-.004))
+  let normal=[1,0,0], fingers=ahead
+  // Reach: cubic ease out from below, behind and to the right of the grip,
+  // the fingers open.
+  const [r0,r1]=b.reach, x=clamp01((f-r0)/(r1-r0)), e=1-(1-x)**3
+  centre=add(centre,mul(shot.hand.from,size*(1-e)))
+  normal=unit(add(mul(normal,e),mul(unit([.5,.5,.7]),1-e)))
+  fingers=unit(add(mul(fingers,e),mul(unit([0,.55,.85]),1-e)))
+  const past=clamp01((f-b.yank[1])/3)
+  centre=add(centre,mul([0,-1,-.4],.14*size*(1-(1-past)**2)))
+  const curl=.25+.6*e+.45*smooth((f-b.grip[0])/(b.grip[1]-b.grip[0]))+.1*smooth((f-b.wind[0])/(b.wind[1]-b.wind[0]))
+  const opacity=smooth((f-r0)/(.45*(r1-r0)))*(1+.8*Math.exp(-Math.max(0,f-b.yank[0])/3)*(f>=b.yank[0]))
+  const [g0,g1,g2,g3]=b.glow
+  const glow=smooth((f-g0)/(g1-g0))*(1-smooth((f-g2)/(g3-g2)))
+  const flicker=b.flicker[f]??0
+  return {theta,glow,flicker,hand:{centre,fingers,normal,size,curl,opacity}}
 }
 
 // ---------- one frame: shot handlers, one per kind
@@ -141,26 +147,37 @@ const kinds={
     rows.set([...colour,0],68)
   },
   cockpit(shot,frame,rows){
-    const s=frame/plan.fps, h=hand(shot,s)
+    const {theta,glow,flicker,hand}=cockpitState(shot,frame)
     rows.set([2,1,0,0],44)
-    rows.set([0,0,0,Math.max(0,h.opacity)],48)
-    rows.set([...h.centre,h.curl],52)
-    rows.set([...h.fingers,h.size],56)
-    rows.set([...h.normal,h.theta],60)
+    rows.set([glow,flicker,frame/plan.fps,Math.max(0,hand.opacity)],48)
+    rows.set([...hand.centre,hand.curl],52)
+    rows.set([...hand.fingers,hand.size],56)
+    rows.set([...hand.normal,theta],60)
     rows.set([...shot.lever.pivot,shot.lever.length],64)
-  }
+  },
+  // A held place for a shot not chosen yet: a dark card drawn on the CPU
+  // by page.cjs, no GPU frames.
+  slot:null
 }
 function frameRows(shot,frame,cameraOverride) {
   const handler=kinds[shot.kind]
+  if(handler===null)throw Error(`Shot ${shot.name} is a ${shot.kind}: it has no rendered frames`)
   if(!handler)throw Error(`Shot ${shot.name}: unknown kind ${shot.kind} (expected ${Object.keys(kinds).join(', ')})`)
   const frames=Math.round(shot.seconds*plan.fps)
   const c=cameraOverride?camera(cameraOverride):track(shot,frames>1?frame/(frames-1):0)
   const rows=new Float32Array(ROWS*4)
-  rows.set(rig.pack(pose(c),W,H))
+  rows.set(rig.pack(pose(c,frameTime(shot,frame)),W,H))
   handler(shot,frame,rows)
   return rows
 }
 const framesOf=shot=>Math.round(shot.seconds*plan.fps)
+// Story time of a frame: the insert time, or with `clock:'film'` the film's
+// own clock running up to the frame before the film resumes.
+function frameTime(shot,frame) {
+  if(shot.clock===undefined)return plan.time
+  if(shot.clock!=='film')throw Error(`Shot ${shot.name}: clock must be 'film' or absent`)
+  return plan.resume-(framesOf(shot)-frame)/plan.fps
+}
 
 // ---------- rendering
 // ghost.wgsl enters the key only for frames that run it (mode bit 2): with
@@ -173,18 +190,40 @@ function sourceHash() {
   return sha(FORK.map(f=>sha(fs.readFileSync(path.join(__dirname,f)))).join('')+JSON.stringify(hashes)+sha(fs.readFileSync(LOFT)))
 }
 const ghostHash=()=>ghostHash.value??=sha(fs.readFileSync(path.join(__dirname,'ghost.wgsl')))
-function job(rows,time,size,graph=GRAPH) {
+// `samples` > 0 renders on the path tracer (../../orbital_burn/cinema.loft,
+// unforked: the metal shots use none of the fork's controls), as
+// fitted-native.cjs does for its stills.
+function job(rows,time,size,graph=GRAPH,samples=0) {
   const ghost=(rows[44]&2)?ghostHash():''
-  const key=sha(sourceHash.value+ghost+graph+size+time+sha(Buffer.from(rows.buffer)))
-  return {key,rows:Array.from(rows),time,size,graph,png:path.join(CACHE,key+'.png')}
+  const engine=samples?'cinema'+samples:''
+  const key=sha(sourceHash.value+ghost+engine+graph+size+time+sha(Buffer.from(rows.buffer)))
+  return {key,rows:Array.from(rows),time,size,graph,samples,png:path.join(CACHE,key+'.png')}
+}
+let tree
+function cinemaTables(j) {
+  const load=(name,T)=>{const d=fs.readFileSync(assets.dir+'/'+name+'.bin');return new T(d.buffer,d.byteOffset,d.length/4)}
+  const lens=new Float32Array(52)
+  lens.set(j.rows.slice(0,44))
+  lens[2]=lens[3]=0
+  lens[47]=1; lens[48]=j.aperture*.026; lens[50]=5
+  tree??=require('../../orbital_burn/fitted-tree.js')(load('Vertices',Float32Array),load('Corners',Uint32Array),rig.gearRows(0))
+  return {Lens:lens,Dials:rig.dials(),Gear:rig.gearRows(0),Tree:tree}
 }
 function renderJob(j) {
   const hashes=assetHashes()
   fs.mkdirSync(TABLES,{recursive:true}); fs.mkdirSync(CACHE,{recursive:true})
-  const tables={Lens:new Float32Array(j.rows),Dials:rig.dials(),Gear:rig.gearRows(0)}
-  for(const [k,d] of Object.entries(tables))fs.writeFileSync(path.join(TABLES,k+'.bin'),d)
-  const args=['render',j.graph,'--size',j.size,'--time',String(j.time),'--out',j.png+'.tmp.png']
-  for(const k of Object.keys(hashes))if(!tables[k])args.push('--table',k+'='+assets.dir+'/'+k+'.bin')
+  const cinema=j.samples>0
+  const tables=cinema?cinemaTables(j):{Lens:new Float32Array(j.rows),Dials:rig.dials(),Gear:rig.gearRows(0)}
+  for(const [k,d] of Object.entries(tables))if(k!=='Tree'||!fs.existsSync(path.join(TABLES,'Tree.bin'))||!renderJob.tree)fs.writeFileSync(path.join(TABLES,k+'.bin'),d)
+  if(cinema)renderJob.tree=true
+  const graph=cinema?'scenes/orbital_burn/cinema.loft':j.graph
+  const args=['render',graph,'--size',j.size,'--time',String(j.time),'--out',j.png+'.tmp.png']
+  if(cinema){
+    const [w,h]=j.size.split('x').map(Number)
+    args.push('--set','cinema_pixels='+w*h)
+    if(j.samples>1)args.push('--repeat','open_exposure..expose_mesh='+j.samples)
+  }
+  for(const k of Object.keys(hashes))if(!tables[k]&&!(cinema&&k==='Transfer'))args.push('--table',k+'='+assets.dir+'/'+k+'.bin')
   for(const k of Object.keys(tables))args.push('--table',k+'='+path.join(TABLES,k+'.bin'))
   args.push('--preroll','collect='+(rig.steps(j.time)-1))
   execFileSync(LOFT,args,{stdio:['ignore','ignore','inherit']})
@@ -194,10 +233,16 @@ function renderJob(j) {
 function runJobs(jobs,label) {
   const todo=[...new Map(jobs.filter(j=>!fs.existsSync(j.png)).map(j=>[j.key,j])).values()]
   console.log(`${label}: ${jobs.length} frames, ${todo.length} to render`)
-  for(let i=0;i<todo.length;i+=130){
+  // Batches stay under about 7 minutes: a live frame costs about 2.7 s, a
+  // path-traced one about 3 s plus 0.17 s a sample (contended GPU).
+  const cost=j=>j.samples?3+.17*j.samples:2.7
+  const batches=[[]]; let spent=0
+  for(const j of todo){if(spent+cost(j)>420&&batches.at(-1).length){batches.push([]);spent=0}batches.at(-1).push(j);spent+=cost(j)}
+  for(const [i,list] of batches.entries()){
+    if(!list.length)continue
     const file=path.join(TABLES,`batch-${process.pid}-${i}.json`)
     fs.mkdirSync(TABLES,{recursive:true})
-    fs.writeFileSync(file,JSON.stringify(todo.slice(i,i+130)))
+    fs.writeFileSync(file,JSON.stringify(list))
     const r=spawnSync(AGENT,['--gpu-share','--mem','1','--max-wait','90','node',__filename,'batch',file],{stdio:'inherit'})
     if(r.status!==0)throw Error(`agent-build batch failed with status ${r.status}`)
   }
@@ -211,7 +256,9 @@ function batch(file) {
   console.log(`batch: ${list.length} frames in ${((Date.now()-t0)/1000).toFixed(1)} s, ${((Date.now()-t0)/1000/list.length).toFixed(2)} s/frame (contended GPU)`)
 }
 function shotJobs(shot) {
-  return Array.from({length:framesOf(shot)},(_,f)=>job(frameRows(shot,f),plan.time,plan.size))
+  if(kinds[shot.kind]===null)return []
+  return Array.from({length:framesOf(shot)},(_,f)=>({...job(frameRows(shot,f),frameTime(shot,f),plan.size,GRAPH,shot.samples||0),
+    aperture:shot.samples?track(shot,framesOf(shot)>1?f/(framesOf(shot)-1):0).aperture:0}))
 }
 
 // ---------- pixels (Pillow under uv)
@@ -254,14 +301,17 @@ function probe(file) {
   const jobs=specs.map(s=>{
     const shot=plan.shots.find(x=>x.name===s.shot)
     if(!shot)throw Error('Unknown shot '+s.shot)
-    return {...job(frameRows({...shot,...s.patch},s.frame,s.camera),plan.time,s.size||plan.size),name:s.name}
+    const sh={...shot,...s.patch}
+    const samples=s.samples??sh.samples??0
+    const aperture=s.camera?camera(s.camera).aperture:track(sh,s.frame/Math.max(1,framesOf(sh)-1)).aperture
+    return {...job(frameRows(sh,s.frame,s.camera),frameTime(sh,s.frame),s.size||plan.size,GRAPH,samples),aperture,name:s.name}
   })
   runJobs(jobs,'probe')
   fs.mkdirSync(path.join(OUT,'probe'),{recursive:true})
   for(const j of jobs)fs.copyFileSync(j.png,path.join(OUT,'probe',j.name+'.png'))
 }
 
-module.exports={plan,frameRows,framesOf,hand,lever,strike,lampColour,camera,track,pose,shotJobs,job,W,H,OUT,ROWS}
+module.exports={plan,frameRows,framesOf,frameTime,cockpitState,kinds,lever,strike,lampColour,camera,track,pose,shotJobs,job,W,H,OUT,ROWS}
 if(require.main===module){
   const [cmd='all',...rest]=process.argv.slice(2)
   sourceHash.value=sourceHash()
