@@ -22,7 +22,9 @@ module.exports = function round4(ctx) {
   const fresh = variants.filter(v => v.round === 4).map(v => v.name)
   const dusty = ['lanes-bold', ...fresh]
   const shown = ['original', ...dusty]
-  const steady = ['night', 'night-rich']
+  // Wrapped up early (owner's request): the zoom strip and 1200-wide motion for the pick only,
+  // clips for the pick and one alternative, all in as few GPU batches as possible.
+  const pick = process.env.PICK || 'night', alt = process.env.ALT || 'night-rich'
   const file = (name, tag) => path.join(cache, keys[name], tag + '.png')
   const run = (script, ...args) => execFileSync('uv', ['run', '-q', '--with', 'numpy', '--with', 'pillow', '--with', 'scipy',
     'python', path.join(here, script), ...args], {encoding: 'utf8', maxBuffer: 1 << 26}).trim()
@@ -44,19 +46,33 @@ module.exports = function round4(ctx) {
   }
   gpu('round4-stills', missing(first))
 
-  // (2) Anchor: the steepest dust gradient near the centre of `night`.
-  const anchor = JSON.parse(py3('anchor', file('night', 'probe-wide')))
+  // (2) Anchor: the steepest dust gradient near the centre of the pick.
+  const anchor = JSON.parse(py3('anchor', file(pick, 'probe-wide')))
   console.log('zoom anchor', anchor)
   const tagZ = (z, probe) => `zoom-${z}-${anchor.join('-')}${probe ? '-probe' : ''}`
 
   // (3) Zoom strips.
+  // (3) One batch: the pick's zoom strip, its 1200-wide flicker frames, and the sky pass cost of the
+  // original and the pick.
   const zooms = []
-  for (const name of dusty) for (const z of ZOOMS) for (const probe of [false, true])
-    zooms.push({index: index(name), time: SHEET, size: SMALL, zoom: z, anchor, probe, file: file(name, tagZ(z, probe))})
-  gpu('round4-zoom', missing(zooms))
+  for (const z of ZOOMS) for (const probe of [false, true])
+    zooms.push({index: index(pick), time: SHEET, size: SMALL, zoom: z, anchor, probe, file: file(pick, tagZ(z, probe))})
+  const flickJobs = Array.from({length: 46}, (_, i) => ({index: index(pick), time: 15.8 + i / 48, size: SMALL,
+    file: path.join(scratch, 'flicker', pick, SMALL, String(i).padStart(3, '0') + '.png')}))
+  const costed = ['original', pick]
+  const costJobs = []
+  for (const name of costed) {
+    if (fs.existsSync(path.join(cache, keys[name], 'cost.json'))) continue
+    for (let r = 0; r < 3; r++) for (const n of [1, 257])
+      costJobs.push({name, index: index(name), time: SHEET, size: SMALL, file: path.join(scratch, 'cost.png'),
+        extra: ['--max-frame-ms', '1000000', '--repeat', 'sky_a..sky_a=' + n]})
+  }
+  const flickSaved = path.join(cache, keys[pick], 'flicker1200.json')
+  const batch = [...missing(zooms), ...(fs.existsSync(flickSaved) ? [] : missing(flickJobs))]
+  const outs = gpu('round4-measure', [...batch, ...costJobs.map(({name, ...j}) => j)]).slice(batch.length)
 
   // (4) Clips at CRF 30, 14 to 18 s.
-  for (const name of fresh) {
+  for (const name of [pick, alt]) {
     const clip = path.join(cache, keys[name], 'clip-crf30.mp4')
     if (fs.existsSync(clip)) continue
     const frames = path.join(scratch, 'clip-' + name)
@@ -66,37 +82,14 @@ module.exports = function round4(ctx) {
     fs.rmSync(frames, {recursive: true})
   }
 
-  // (5) Flicker, 15.8 to 16.74 s at 48 fps, both sizes in one batch.
-  const flicker = {}
-  for (const name of steady) {
-    const saved = path.join(cache, keys[name], 'flicker.json')
-    if (!fs.existsSync(saved)) {
-      const jobs = {}
-      for (const size of [SMALL, LARGE])
-        jobs[size] = Array.from({length: 46}, (_, i) => ({index: index(name), time: 15.8 + i / 48, size,
-          file: path.join(scratch, 'flicker', name, size, String(i).padStart(3, '0') + '.png')}))
-      gpu('round4-flicker-' + name, missing([...jobs[SMALL], ...jobs[LARGE]]))
-      const result = {}
-      for (const size of [SMALL, LARGE]) {
-        result[size] = JSON.parse(measure('flicker', ...jobs[size].map(j => j.file)))
-        fs.rmSync(path.dirname(jobs[size][0].file), {recursive: true})
-      }
-      fs.writeFileSync(saved, JSON.stringify(result))
-    }
-    flicker[name] = JSON.parse(fs.readFileSync(saved, 'utf8'))
+  // (5) Flicker at 1200 wide for the pick (2400 wide skipped: it needed another batch).
+  if (!fs.existsSync(flickSaved)) {
+    fs.writeFileSync(flickSaved, JSON.stringify({[SMALL]: JSON.parse(measure('flicker', ...flickJobs.map(j => j.file)))}))
+    fs.rmSync(path.dirname(flickJobs[0].file), {recursive: true})
   }
-
-  // (6) Sky pass cost at 16.5 s: sky_a drawn once and 257 times, three times each.
-  const costJobs = []
-  for (const name of shown) {
-    if (fs.existsSync(path.join(cache, keys[name], 'cost.json'))) continue
-    for (let r = 0; r < 3; r++) for (const n of [1, 257])
-      costJobs.push({name, index: index(name), time: SHEET, size: SMALL, file: path.join(scratch, 'cost.png'),
-        extra: ['--max-frame-ms', '1000000', '--repeat', 'sky_a..sky_a=' + n]})
-  }
-  const outs = gpu('round4-cost', costJobs.map(({name, ...j}) => j))
+  const flicker = {[pick]: JSON.parse(fs.readFileSync(flickSaved, 'utf8'))}
   const cost = {}
-  for (const name of shown) {
+  for (const name of costed) {
     const saved = path.join(cache, keys[name], 'cost.json')
     if (!fs.existsSync(saved)) {
       const ms = costJobs.map((j, k) => [j.name, outs[k]]).filter(([n]) => n === name).map(([, s]) => +s.match(/GPU frame ([\d.]+) ms/)[1])
@@ -118,9 +111,11 @@ module.exports = function round4(ctx) {
     if (fresh.includes(name)) n.prelaunch_identical = FINALS.every(t => hash(still(keys[name], t, SMALL)) === before[t])
     if (name !== 'original') {
       n.dust = JSON.parse(py3('coverage', file(name, 'probe-wide')))
+      n.lanes = JSON.parse(py4('lanes', still(keys[name], SHEET, SMALL), file(name, 'probe-wide')))
+    }
+    if (name === pick) {
       n.zoom = JSON.parse(py3('zoom', ZOOMS.join(','), ...ZOOMS.map(z => file(name, tagZ(z, true))), ...ZOOMS.map(z => file(name, tagZ(z, false)))))
       n.star_zoom = ZOOMS.slice(1).map(z => JSON.parse(py4('stars', file(name, tagZ(1, false)), file(name, tagZ(z, false)), String(z))))
-      n.lanes = JSON.parse(py4('lanes', still(keys[name], SHEET, SMALL), file(name, 'probe-wide')))
       n.slope = [6, 15].map(z => JSON.parse(py4('slope', file(name, tagZ(z, true)))))
     }
     if (flicker[name]) n.flicker = flicker[name]
@@ -135,7 +130,8 @@ module.exports = function round4(ctx) {
   fs.copyFileSync(path.join(round1, 'clips', 'original.mp4'), path.join(out, 'clips', 'original-crf42.mp4'))
   fs.copyFileSync(path.join(round1, 'clips', 'reveal2-crf30.mp4'), path.join(out, 'clips', 'reveal2-crf30.mp4'))
   fs.copyFileSync(path.join(round3, 'clips', 'lanes-bold-crf30.mp4'), path.join(out, 'clips', 'lanes-bold-crf30.mp4'))
-  for (const name of fresh) fs.copyFileSync(path.join(cache, keys[name], 'clip-crf30.mp4'), path.join(out, 'clips', name + '-crf30.mp4'))
+  for (const name of [pick, alt]) fs.copyFileSync(path.join(cache, keys[name], 'clip-crf30.mp4'), path.join(out, 'clips', name + '-crf30.mp4'))
+  fs.copyFileSync(path.join(round3, 'zoom', 'lanes-bold.webp'), path.join(out, 'zoom', 'lanes-bold-round3.webp'))
   const montage = (list, columns, geometry, dst) => {
     const png = path.join(scratch, path.basename(dst) + '.png')
     sh('magick', ['montage', ...list.flat(), '-tile', columns, '-geometry', geometry, '-background', '#111',
@@ -147,7 +143,7 @@ module.exports = function round4(ctx) {
   montage(labelled(shown), '2x', '800x347+6+6', path.join(out, 'sheet-16.5.webp'))
   montage(labelled(shown), `${shown.length}x`, '300x130+3+3', path.join(out, 'thumbs-16.5.webp'))
   const pct = x => (x >= 0 ? '+' : '') + (100 * x).toFixed(1) + '%'
-  for (const name of dusty) {
+  for (const name of [pick]) {
     const tiles = ZOOMS.map((z, k) => {
       const crop = path.join(scratch, `crop-${name}-${z}.png`)
       sh('magick', [file(name, tagZ(z, false)), '-gravity', 'center', '-crop', '520x520+0+0', '+repage', crop])
@@ -177,11 +173,11 @@ module.exports = function round4(ctx) {
   crop(ref6, 120, 100, path.join(out, 'compare', 'eso-galactic-centre-at-our-scale.webp'))
   crop(path.join(research, 'night-02-milky-way-airglow-iss-2025.webp'), 500, 250, path.join(out, 'compare', 'iss-milky-way-100.webp'))
   for (const f of fs.readdirSync(research).filter(f => f.startsWith('night-'))) fs.copyFileSync(path.join(research, f), path.join(out, 'compare', f))
-  page(out, numbers, {fresh, dusty, shown, variants, crops})
+  page(out, numbers, {fresh, dusty, shown, variants, crops, pick, alt})
   console.log(path.join(out, 'index.html'))
 }
 
-function page(out, numbers, {fresh, dusty, shown, variants, crops}) {
+function page(out, numbers, {fresh, dusty, shown, variants, crops, pick, alt}) {
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
   const line = name => esc(variants.find(v => v.name === name).line)
   const kb = f => Math.round(fs.statSync(path.join(out, 'clips', f)).size / 1024) + ' KB'
@@ -197,8 +193,8 @@ function page(out, numbers, {fresh, dusty, shown, variants, crops}) {
 <td>${n.slope ? n.slope.map(s => s.slope).join(' / ') : ''}</td>
 <td>${n.zoom ? n.zoom.detail.map(x => x.toFixed(3)).join(' ') : ''}</td>
 <td>${n.zoom ? n.zoom.color_vs_wide.slice(1).map(pct).join(' ') + '<br>' + n.zoom.probe_vs_wide.slice(1).map(pct).join(' ') : ''}</td>
-<td>${f ? `${f['1200x520'].star_step_p95} / ${f['2400x1040'].star_step_p95}<br>${(100 * f['1200x520'].total_step_rms).toFixed(2)}% / ${(100 * f['2400x1040'].total_step_rms).toFixed(2)}%` : ''}</td>
-<td>${n.cost.sky_ms} (${(n.cost.sky_ms / O).toFixed(1)}x)</td>
+<td>${f ? `${f['1200x520'].star_step_p95} / not measured<br>${(100 * f['1200x520'].total_step_rms).toFixed(2)}% / not measured` : ''}</td>
+<td>${n.cost ? `${n.cost.sky_ms} (${(n.cost.sky_ms / O).toFixed(1)}x)` : 'not measured'}</td>
 <td>${n.prelaunch_identical === undefined ? '' : n.prelaunch_identical ? 'yes' : '<b>no</b>'}</td></tr>`
   }
   fs.writeFileSync(path.join(out, 'index.html'), `<!doctype html><meta charset="utf-8"><title>Serenity stars, round 4: one star density, dust as a field</title>
@@ -215,21 +211,23 @@ the stars, so lanes keep the stars in front of them and are lit by scattered lig
 ${clip('original', 'original-crf42.mp4', 'reference, CRF 42.')}
 ${clip('reveal2', 'reveal2-crf30.mp4', 'reference, CRF 30.')}
 ${clip('lanes-bold', 'lanes-bold-crf30.mp4', 'round 3 reference, CRF 30.')}
-${fresh.map(n => clip(n, n + '-crf30.mp4', 'CRF 30.')).join('\n')}
+${[pick, alt].map(n => clip(n, n + '-crf30.mp4', 'CRF 30.')).join('\n')}
+<p>Clips were rendered only for the pick and one alternative (the round was wrapped up early); the other variants are stills.</p>
 <h2>Thumbnail size at 16.5 s</h2><img src="thumbs-16.5.webp">
 <h2>Every variant at 16.5 s</h2><img src="sheet-16.5.webp">
 <h2>Against photographs, at a similar angular scale</h2>
-<p>Left: a 100% crop of <b>night</b> at 2400x1040 (0.026 deg per pixel). Right: ESO's galactic centre (S. Guisard, CC BY 4.0)
+<p>Left: a 100% crop of <b>${pick}</b> at 2400x1040 (0.026 deg per pixel). Right: ESO's galactic centre (S. Guisard, CC BY 4.0)
 resized to the same scale. Below: the ISS photograph (NASA) at 100%, its lens unknown, so its scale is only roughly ours.</p>
-<div class="two"><img src="hires/night-core-100.webp"><img src="compare/eso-galactic-centre-at-our-scale.webp"></div>
-<div class="two" style="margin-top:8px"><img src="hires/night-anchor-100.webp"><img src="compare/iss-milky-way-100.webp"></div>
+<div class="two"><img src="hires/${pick}-core-100.webp"><img src="compare/eso-galactic-centre-at-our-scale.webp"></div>
+<div class="two" style="margin-top:8px"><img src="hires/${pick}-anchor-100.webp"><img src="compare/iss-milky-way-100.webp"></div>
 <p>All seven research photographs: ${['01','02','03','04','05','06','07'].map(i => `<a href="compare/">night-${i}</a>`).join(' · ')} (licences in
 <code>~/git/loft/out/serenity-studies/research/reference/SOURCES.md</code>).</p>
 <h2>Anchored zoom strips</h2>
 <p>One spot of dust (pixel ${numbers.anchor.join(', ')} of the 1200x520 frame at 16.5 s) at 1x, 2.5x, 6x and 15x through a narrower
 lens in the sky shader; the central 520x520 of each. Under each: the change in mean brightness against the same window at 1x,
 for the picture and for the dust alone.</p>
-${dusty.map(n => `<figure><figcaption><b>${n}</b></figcaption><img src="zoom/${n}.webp"></figure>`).join('\n')}
+<figure><figcaption><b>${pick}</b></figcaption><img src="zoom/${pick}.webp"></figure>
+<figure><figcaption><b>lanes-bold</b>, round 3, for comparison (its own anchor)</figcaption><img src="zoom/lanes-bold-round3.webp"></figure>
 <h2>2400x1040 at 16.5 s, with 100% crops</h2>
 ${dusty.map(n => `<figure><figcaption><b>${n}</b> ${line(n)}</figcaption><a href="hires/${n}-16.5-2400.webp"><img src="hires/${n}-16.5-2400.webp"></a>
 <div class="two">${crops.map(([tag]) => `<a href="hires/${n}-${tag}-100.webp"><img src="hires/${n}-${tag}-100.webp"></a>`).join('')}</div></figure>`).join('\n')}
