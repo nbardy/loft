@@ -1,0 +1,240 @@
+# An engine with no fire in it, for the film's opening: four ways the firefly vessel can roar without burning
+# anything, on the audio engine (stdlib::audio::modal::ring and listen). Physics and predictions: PREDICTIONS.md.
+#
+# The machine is a magnetic bottle of charged embers. Its field is weakest on the axis, rises toward the glass and
+# grows with the swarm's charge (the swarm's own `pressure`). The hull feels the embers through the bottle's
+# windings and its keel and frame modes ring; the camera hears the hull through the structure.
+#   bottle  every flash kicks its ember's gyration, which is lowest on the axis: in step they add as N
+#   dive    the lit core is a bubble whose pitch falls as the ignition ring carries its wall to the glass
+#   horn    the swarm's clocks bunch, and harmonic m of a bunched beam is N x the order parameter R_m
+#   beat    the struck glass's neighbouring modes press on the hull at the difference of their frequencies
+# Each has a level; 0 switches it off, and each is linear in its level. The glass is the opening's, struck by the
+# same embers (../engine/opening.loft, shell functions copied). There is no gas, no roar and no noise source here.
+# Bake: node scenes/serenity_studies/sound/alien/bake.js
+use stdlib::audio::bus::{audio_bus_tables}
+use stdlib::audio::modal::{sound_tables, ring, shell_hz, shell_shape, t60_of_q, radiation, hash3, first_draw}
+use stdlib::audio::spatial::listen::{listen}
+
+param bottle: f = 0.0 in 0.0..1000000.0
+param dive: f = 0.0 in 0.0..1000000.0
+param horn: f = 0.0 in 0.0..1000000.0
+param beat: f = 0.0 in 0.0..1000000.0
+param flare: f = 0.0 in 0.0..100.0       # horn: a lit ember's pulse on the pickup is (1 + flare x glow) times stronger
+param lurch: f = 0.0 in 0.0..10.0        # the lit embers push the field outward: every pitch rises by lurch x the swarm's light
+param shell: f = 1.0 in 0.0..2.0         # the glass: 1 crystal, 2 bright (0: the fused shell, without the gas that bowed it)
+param glass: f = 1.0 in 0.0..100.0       # how loud the struck glass is heard. At 0 it still rings unheard, and the beat feels it
+# The spread of the embers across the chamber, as in the opening: 1.45 is the film's swarm.
+param rim: f = 1.45 in 0.1..4.0
+fn rim_law() -> f { rim }
+
+fn levels() -> v4 { [bottle, dive, horn, beat] }
+# The bottle: [the engine's note at zero charge Hz, field gained per unit of the swarm's charge, flare, lurch].
+fn tune_law() -> v4 { [43.0, 0.58, flare, lurch] }
+# The embers' gyration: [rate on the axis Hz, rate at the glass Hz, radius of the top rung m, rungs]. The rungs are
+# 24 shells of the chamber, evenly spaced in pitch (1.4 semitones); 280 Hz stays under the glass's lowest mode (290 Hz).
+fn ladder_law() -> v4 { [43.0, 280.0, 0.35, 24.0] }
+fn ladder_hz(k: u) -> f { ladder_law().x * pow(ladder_law().y / ladder_law().x, f32(k) / (ladder_law().w - 1.0)) }
+# A winding picks up a gyrating charge in proportion to the square root of its rate here.
+fn ladder_out(k: u) -> f { sqrt(ladder_hz(k) / ladder_law().x) }
+
+# ---- The glass (../engine/opening.loft, unchanged): three shells, one row each, chosen by `shell`.
+# [n min, n max, m max, strike weight]. A mode outside the range is absent.
+fn kind(v: f) -> u { if v < 0.5 { 0 } else { if v < 1.5 { 1 } else { 2 } } }
+fn shell_range() -> v4 {
+  if kind(shell) == 1 { return [2.0, 7.0, 1.0, 1.0] }
+  [0.0, 20.0, 3.0, select(1.0, 0.8, kind(shell) == 2)]
+}
+# T60 law: [T60 at 300 Hz s, exponent, min s, max s]
+fn shell_law_t60() -> v4 {
+  if kind(shell) == 1 { return [6.0, 0.3, 3.0, 7.0] }
+  [2.6, 0.5, 0.4, 3.2]
+}
+# Pair split lo, hi (fraction of f), contact s, vent hiss gain
+fn shell_law_misc() -> v4 {
+  if kind(shell) == 1 { return [0.004, 0.012, 0.0005, 0.0] }
+  if kind(shell) == 2 { return [0.0015, 0.004, 0.00008, 0.6] }
+  [0.0015, 0.004, 0.0003, 0.0]
+}
+# [contact s, strike weight, vent gain, 0] for the source passes.
+fn shell_law() -> v4 { [shell_law_misc().z, shell_range().w, shell_law_misc().w, 0.0] }
+
+# ---- Geometry (scenes/orbital_burn/fireflies.js): the glass narrows from the closed top at z = -1.354 to the
+# nozzle at z = -2.199.
+fn axial(z: f) -> f { clamp((-z - 1.354) / 0.845, 0.0, 1.0) }
+fn wall_radius(z: f) -> f {
+  let u = axial(z)
+  0.433 - 0.075 * u - 0.264 * u * u
+}
+fn ring_point(angle: f, z: f, w: f) -> v4 { [wall_radius(z) * cos(angle), wall_radius(z) * sin(angle), z, w] }
+
+# ---- Places.
+#  0 the bottle's field: a pitch only, which the rungs follow
+#  1 hull mount: the engines push here, and the rungs are felt here
+#  2 the hull as the camera hears it, through the structure
+#  3..8 six points on the glass        9 glass at the hull mount
+fn place(j: u) -> v4 {
+  if j == 2 { return [0.0, 0.0, -1.8, -1.0] }
+  if j == 3 { return ring_point(0.6, -2.08, glass) }
+  if j == 4 { return ring_point(2.5, -2.08, glass) }
+  if j == 5 { return ring_point(3.8, -2.08, glass) }
+  if j == 6 { return ring_point(5.7, -2.08, glass) }
+  if j == 7 { return ring_point(1.1, -1.7, glass) }
+  if j == 8 { return ring_point(4.2, -1.7, glass) }
+  if j == 9 { return [0.0, -wall_radius(-2.08), -2.08, -glass] }
+  [0.0, 0.0, -1.8, 0.0]
+}
+
+# ---- Modes, in the order they hear each other.
+#  0..23    the gyration ladder (bottle), kicked by flashes
+#  24..28   the hull: the film's keel, frame and mounts, which hear the mount
+#  29..151  the quartz shell, 41 per axial order m = 1..3: the breathing ring n = 0, then split pairs n = 1..20
+fn low_hz(l: u) -> f {
+  if l == 0 { return 38.0 }
+  if l == 1 { return 48.0 }
+  if l == 2 { return 69.0 }
+  if l == 3 { return 92.0 }
+  113.0
+}
+fn low_q(l: u) -> f {
+  if l == 0 { return 6.8 }
+  if l == 1 { return 4.7 }
+  if l == 2 { return 5.7 }
+  if l == 3 { return 5.4 }
+  6.7
+}
+fn low_out(l: u) -> f {
+  if l == 0 { return 0.8 }
+  if l == 1 { return 1.0 }
+  if l == 2 { return 0.7 }
+  if l == 3 { return 0.6 }
+  0.45
+}
+fn low_t60(l: u) -> f { t60_of_q(low_hz(l), low_q(l)) }
+
+fn shell_m(k: u) -> f { f32(k / 41 + 1) }
+fn shell_n(k: u) -> f { if k % 41 == 0 { 0.0 } else { f32((k % 41 - 1) / 2 + 1) } }
+fn shell_o(k: u) -> f { if k % 41 == 0 { 0.0 } else { f32((k % 41 - 1) % 2) } }
+# Fused quartz 6 mm, radius 0.43 m, 0.845 m long, plate speed 5900 m/s.
+fn shell_base(k: u) -> f { shell_hz(shell_n(k), shell_m(k), 0.006, 0.43, 0.845, 5900.0) }
+fn shell_alive(k: u) -> bool {
+  shell_n(k) >= shell_range().x && shell_n(k) <= shell_range().y && shell_m(k) <= shell_range().z
+}
+fn shell_split(k: u) -> f {
+  shell_law_misc().x + (shell_law_misc().y - shell_law_misc().x) * first_draw(hash3(u32(shell_n(k)), u32(shell_m(k)), 0x51))
+}
+fn shell_f(k: u) -> f {
+  if shell_n(k) == 0.0 { return shell_base(k) }
+  shell_base(k) * (1.0 + (shell_o(k) - 0.5) * shell_split(k))
+}
+fn shell_t60(k: u) -> f {
+  clamp(shell_law_t60().x * pow(300.0 / shell_base(k), shell_law_t60().y), shell_law_t60().z, shell_law_t60().w) * 6.9077553 / 6.91
+}
+fn shell_at(k: u, p: v3) -> f {
+  let n = shell_n(k)
+  shell_shape(n, shell_m(k), shell_o(k) * 3.14159265 / (2.0 * max(1.0, n)), atan2(p.y, p.x), axial(p.z))
+}
+
+fn mode(i: u) -> v4 {
+  if i < 24 { return [ladder_hz(i), 0.35, 0.0, 0.0] }
+  if i < 29 { return [low_hz(i - 24), low_t60(i - 24), 0.0, 0.0] }
+  if !shell_alive(i - 29) { return [0.0, 0.0, 0.0, 0.0] }
+  [shell_f(i - 29), shell_t60(i - 29), 0.0, 0.0]
+}
+
+# A flash's kick is logged as an impact far off the ship, at z = 100 m, with its rung in x: only the rung it names
+# takes it, and the glass takes none of it. An ember's strike is logged where it struck, and only the glass takes it.
+fn kicked(k: u, p: v3) -> f {
+  if p.z < 50.0 { return 0.0 }
+  if floor(p.x + 0.5) == f32(k) { return 1.0 }
+  0.0
+}
+fn struck(k: u, p: v3) -> f {
+  if p.z > 50.0 { return 0.0 }
+  shell_at(k, p)
+}
+fn shape(i: u, j: u, p: v3) -> f {
+  if i < 24 {
+    if j == 10 { return kicked(i, p) }                      # struck (= the number of places)
+    if j == 1 { return ladder_out(i) }
+    if j == 2 { return ladder_out(i) }
+    return 0.0
+  }
+  if i < 29 {
+    if j == 2 { return low_out(i - 24) }
+    return 0.0
+  }
+  let k = i - 29
+  if j == 10 { return struck(k, p) }
+  if j >= 3 && j < 9 { return shell_at(k, p) * radiation(shell_f(k), 800.0) }
+  if j == 9 { return 0.55 * shell_at(k, p) * radiation(shell_f(k), 800.0) }
+  0.0
+}
+
+fn hear(i: u, j: u, p: v3) -> f {
+  if i < 24 {
+    if j == 0 { return 1.0 }                                # the field: nothing pushes there, it only retunes
+    return 0.0
+  }
+  if i < 29 {
+    if j == 1 { return 1.0 }
+    return 0.0
+  }
+  0.0
+}
+
+# The film's pickup: more sensitive, and more shut in by the glass, as it leaves the throat.
+fn mic(eye: v3) -> v2 {
+  let d = length(eye - [0.0, 0.0, -1.79])
+  let x = 0.5 * max(0.0, d - 0.4)
+  [0.64 + 3.26 * (exp(x) - exp(-x)) / (exp(x) + exp(-x)), 0.32 * smoothstep(0.4, 7.0, d)]
+}
+
+# ---- The simulation: the film's swarm as the opening forked it (swarm.wgsl, a copy of ../engine/swarm_sound.wgsl).
+struct Word { value: u }
+struct Dial { value: v4 }
+struct StateRow { draw: v4, stats: v4, drive: v4, port: v4, starboard: v4, spill: v4, supply: v4, clock: v4, pilot: v4, rings: v4 }
+struct FlyRow { pos: v4, velocity: v4, clock: v4, orbit: v4, flow: v4, path: v4, links: v4, mirror: v4, strike: v4, sound: v4 }
+struct SpriteRow { pos: v4, velocity: v4, clock: v4, strike: v4, sound: v4 }
+# The engines' whole state is one row, 240 bytes, laid out field by field as `struct Engine` in alien.wgsl: the
+# swarm's twelve order parameters at the previous state, twelve scalars, and six band filters for the bright shell's vent.
+struct MineRow { bunch0: v4, bunch1: v4, bunch2: v4, bunch3: v4, bunch4: v4, bunch5: v4, scalars_a: v4, scalars_b: v4, scalars_c: v4,
+                 vent0: v4, vent1: v4, vent2: v4, vent3: v4, vent4: v4, vent5: v4 }
+# What the glass's sound pressed sideways on the hull, per sample of the tick before.
+struct BeatRow { value: f }
+
+schedule Main {
+  table(Dials, row: Dial, capacity: 261)
+  table(Vessel, row: StateRow, capacity: 1)
+  table(Flies, row: FlyRow, capacity: 3072)
+  table(Inbox, row: Word, capacity: 98304)
+  table(Cells, row: Word, capacity: 4096)
+  table(Sprites, row: SpriteRow, capacity: 3072)
+  pass feed reads [FrameUniform, Dials] writes [Vessel, Flies, Inbox, Cells] {
+    dispatch("swarm.wgsl", "feed", 64, rim: rim_law)
+  }
+  pass drift reads [FrameUniform, Dials] writes [Vessel, Flies, Inbox, Cells] {
+    dispatch("swarm.wgsl", "drift", 48, rim: rim_law)
+  }
+  pass signal reads [FrameUniform, Dials] writes [Vessel, Flies, Inbox, Cells] {
+    dispatch("swarm.wgsl", "signal", 48, rim: rim_law)
+  }
+  pass collect reads [FrameUniform, Dials] writes [Vessel, Flies, Sprites] {
+    dispatch("swarm.wgsl", "collect", 1, rim: rim_law)
+  }
+
+  audio_bus_tables(events_cap: 16384, ticks_cap: 2048, stage_cap: 1, sectors_cap: 1)
+  sound_tables(modes: 152, places: 10)
+  table(Mine, row: MineRow, capacity: 1)
+  table(Beat, row: BeatRow, capacity: 500)
+  pass alien_sources reads [FrameUniform, Vessel, Sprites] writes [AudioEvents, AudioBusMeta, Mine, Push, Heard, Beat] {
+    dispatch("alien.wgsl", "sources", 1, bus: "../../../../stdlib/audio/bus_rows.wgsl",
+      noise: "../../../../stdlib/audio/noise.wgsl", levels: levels, tune: tune_law, ladder: ladder_law, strike: shell_law, place: place)
+  }
+  # Three stages, each on the sample of its cause: the rungs (0..23), the hull that feels them at the mount (24..28), the glass (29..151).
+  ring(modes: 152, places: 10, place: place, mode: mode, shape: shape, hear: hear, second: 5, third: 123)
+  pass alien_after reads [FrameUniform, CameraTrack] writes [AudioEvents, AudioBusMeta, Mine, Heard, Beat] {
+    dispatch("alien.wgsl", "after", 1, bus: "../../../../stdlib/audio/bus_rows.wgsl",
+      noise: "../../../../stdlib/audio/noise.wgsl", levels: levels, tune: tune_law, ladder: ladder_law, strike: shell_law, place: place)
+  }
+  listen(places: 10, place: place, mic: mic)
+}

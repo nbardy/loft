@@ -184,3 +184,64 @@ shell the engine gets the loudness the fire roar has under that shell: the K-wei
 existing stem minus the shell baked alone. The film mix is then solved exactly as the existing page solves it
 (0 to 5 s at the original + 0.8 LU). The glass therefore sits at the level the owner chose, and each roar spends
 the same loudness where its physics puts it.
+
+# After the first bake (19 Dec 2026), and what the second bake should show
+
+Twelve stems, one hold of the GPU (4 to 6 s each; 452 s of wall, of which 400 s was the queue).
+
+## The first bake against the table above
+
+| Engine | Predicted 20-60 / 60-120 / 120-400 / above 400, laptop | Measured | Verdict |
+|---|---|---|---|
+| bottle | 66 / 12 / 22 / 0.1 %, -6.9 dB | 62.7 / 13.8 / 23.4 / 0.1 %, -6.6 dB | hit (within 4 points) |
+| dive | 51 / 31 / 16 / 1.4 %, -8.7 dB | 51.3 / 31.2 / 16.1 / 1.4 %, -8.7 dB | hit (to the decimal) |
+| horn | 43 / 33 / 24 / 0.0 %, -8.5 dB | 42.8 / 33.3 / 23.9 / 0.0 %, -8.5 dB | hit (to the decimal) |
+| beat, crystal | 55-75 / 15-30 / 8-20 / under 2 %, -9 to -14 dB | 40.9 / 24.2 / 33.1 / 1.9 %, -5.1 dB | **miss**: more of it is above 120 Hz than I guessed |
+
+Marks: bottle's blow 16.6 dB over its first 750 ms (16), first blow 7.6 dB under the second (7); the dive is digital
+silence before 0.79 s and its strongest line reads 217, 167, 100, 67, 50 Hz at 3.96, 4.0, 4.1, 4.2, 4.3 s (239 at
+3.94, 95 at 4.1, 48 at 4.4: hit, the analysis window is 60 ms wide); the horn's note 44.0, 48.0, 50.0 Hz at 2.0,
+4.25, 5.75 s (44.5, 47.7, 50.5) and its rise 24.6 dB (25); at the ring it is 4.6 dB over the gap (4.5).
+
+The sketch and the GPU agree where there was a sketch. Where there was none (the beat) I was wrong twice:
+- **The beat is not a steady hum.** I wrote "still within 10 dB at 5.5 s". It is 21.5 dB down. A T60 of 3 to 7 s is
+  9 to 20 dB a second, and the square of the ring falls twice as fast. The beat is a bloom of about a second after
+  each wave of strikes: a step of 28 dB at the second ring (predicted 8 to 14).
+- **Its lines are 96, 105, 47, 161, 152 Hz**, not 37, 46, 96. Six sample points do not isolate neighbouring modes:
+  every pair leaks in, as the risk said. 46.7 and 96 Hz are there; 37 Hz is not among the six strongest.
+
+Engine checks: all four hold. Everything baked together against the sum of the parts: -123.9 dB (predicted under
+-60). The horn baked twice: the same bytes. Strikes dropped by the bank: 0. Strike rows against the existing
+opening, 0 to 6 s: 190 of 190 identical.
+
+Three faults, found by reading the spectrograms:
+1. **Bottle has a pitched line that is an artefact.** Every ember beyond 0.2 m (21 % of them) was clamped onto the top
+   rung, which then sang at 280 to 333 Hz, rising with the field straight through the glass's 290, 327 and 336 Hz.
+   That line was most of its 120 to 400 Hz share, so the "hit" above was partly luck.
+2. **Bottle has a line at 384 Hz**, 23 dB over its neighbours at 4.0 s: four slots a tick is a 384 Hz lattice.
+3. **Beat lets the sum tones through**: 1.9 % above 400 Hz under crystal, 4.6 % under bright (limit 2 %).
+
+My own rule "nothing above 1 kHz within 50 dB" was stricter than the fire is (its roar alone is at -38 dB): bottle
+is at -42 dB (the skirts of struck resonators), dive at -37 dB (the fifth and sixth harmonics of the first 50 ms,
+which its own section predicts). Neither is hiss. The second bake reports a tone-against-noise measure instead.
+
+## Changes for the second bake, and their predictions
+
+- **Bottle's field profile.** The rungs become 24 shells of the chamber, evenly spaced in pitch, with the pitch
+  climbing as (radius / 0.35 m)^0.6: steep near the axis, flat toward the glass, no clamp. The pilot's core now
+  spans 43 to 82 Hz. Eight slots a tick (768 Hz, above every rung). Predicted from the sketch:
+  51 / 30 / 19 / 0 %, laptop -8.8 dB, blow 15 dB over the first 750 ms; no line at 280 to 333 Hz; no line at 384 Hz.
+- **Beat's low-pass**: four poles at 200 Hz instead of two at 250 Hz. Predicted: under 0.5 % above 400 Hz for both
+  shells, above 1 kHz under -60 dB; the 152 and 161 Hz lines lose 3 dB; shares move toward 50 / 28 / 22.
+- **Lurch (Dragon only).** The lit embers push the field outward: `field = 1 + 0.58 x pressure + 0.25 x light`.
+  The note should read 51.2 Hz at 4.1 s (47.4 without), sag to 50.1 at 4.6 s and 49.5 at 5.0 s: the blow lands
+  0.9 semitone sharp and droops, and every flash wave bends the horn upward by a quarter to half a semitone.
+- **Dragon** = horn (flare 4, lurch 0.25) + dive at twice the horn's level where it lands (4.2 to 4.6 s) + bottle
+  level with the horn at the pilot's blow (3.93 to 4.03 s). Predicted: 50 / 30 / 20 / 0.5 %, laptop -8 dB;
+  the film's meters pass.
+- **Bloom**, a second developed engine with no horn in it, for an ear that hears the horn as a motor: bottle for the
+  grain, dive for the blow, and the glass's own beat for the tail. Predicted: 50 / 28 / 21 / 1 %, laptop -7.5 dB;
+  silent in neither gap (the bottle's bed), loudest at 4.3 to 4.5 s.
+- **The film's flash fizz** (1 to 6.7 kHz noise sprays, one per flash) is left out of the alien rows for the first
+  six seconds and returns by 7 s: without it the film's own meter fails `escape_mono` at 9 to 12.55 s (12.7 dB
+  notch, gate 10; 6.6 dB with it), measured on the first bake. Predicted: every alien row passes `escape_mono`.
