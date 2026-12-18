@@ -101,7 +101,7 @@ module.exports={
         {caption:'round 2 paint, light widened',shot:'sign',frame:60,patch:{light:{dark:.16,boost:2.4,spot:3,skirt:.15,skirtSpot:.5,finishes:false}}},
         {caption:'rework: relief and finishes, light widened',shot:'sign',frame:60}]},
     {name:'framing', title:'Cockpit: three framings from the seat',
-      line:'Found by ray casting the cabin from the seat (view.cjs in the scratch notes): the canopy is a V of glass above the console. A: the seated eye level and wide, the console along the bottom. B: the same with the canopy\'s blackened members hidden. C: looking up into the glass, mostly sky. Clean canopy glass and no depth of field in all three, frame 30.',
+      line:'Found by ray casting the cabin from the seat (cabin-view.cjs): the canopy is a V of glass above the console. A: the seated eye level and wide, the console along the bottom. B: the same with the canopy\'s blackened members hidden. C: looking up into the glass, mostly sky. Clean canopy glass and no depth of field in all three, frame 30.',
       stills:[{caption:'round 3 (rejected), frame 100',image:'out/serenity-studies/inserts-round3/decide/round3-framing-rejected.webp'},
         {caption:'A: seated, level, wide',shot:'cockpit',frame:30,camera:{eye:[.06,.45,1.94],look:[-.2,.16],lens:1.75,aperture:0,near:.003,exposure:1,sun:'film',world:1}},
         {caption:'B: A with the canopy members hidden',shot:'cockpit',frame:30,camera:{eye:[.06,.45,1.94],look:[-.2,.16],lens:1.75,aperture:0,near:.003,exposure:1,sun:'film',world:1},patch:{canopy:{clean:true,hide:{min:[-.32,.44,1.6],max:[.32,.71,2.17]}}}},
