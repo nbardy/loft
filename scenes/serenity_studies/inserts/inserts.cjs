@@ -45,8 +45,11 @@ function camera(key) {
     return {eye,target,lens:p.size/p.range*(key.zoom||1),roll:p.roll||0,aperture:p.aperture||0,
       near:p.near??.25,exposure:p.exposure??1,fixed:{sun:p.sun??0,world:p.world??0}}
   }
-  for(const k of ['eye','target','lens'])if(key[k]===undefined)throw Error('Camera key needs view or eye/target/lens: missing '+k)
-  return {eye:key.eye,target:key.target,lens:key.lens,roll:key.roll??0,aperture:key.aperture??0,
+  // `look: [yaw, pitch]` (radians; yaw toward +x, the screen's left when
+  // looking forward; pitch up) may stand for `target`, 0.2 ahead.
+  const target=key.target??(key.look&&add(key.eye,mul([Math.sin(key.look[0])*Math.cos(key.look[1]),Math.sin(key.look[1]),Math.cos(key.look[0])*Math.cos(key.look[1])],.2)))
+  for(const [k,v] of [['eye',key.eye],['target',target],['lens',key.lens]])if(v===undefined)throw Error('Camera key needs view or eye/target(or look)/lens: missing '+k)
+  return {eye:key.eye,target,lens:key.lens,roll:key.roll??0,aperture:key.aperture??0,
     near:key.near??.25,exposure:key.exposure??1,fixed:{sun:key.sun??0,world:key.world??0}}
 }
 const flat=c=>[...c.eye,...c.target,Math.log(c.lens),c.roll,c.aperture,Math.log(c.near),c.exposure]
@@ -171,7 +174,7 @@ const kinds={
     const warm=frame>shot.strike[catchFrame][0]&&level<1
     const colour=lampColour(level,frame,warm)
     const {dark,spot,boost,skirt=0,skirtSpot=0}=shot.light
-    rows.set([1,dark,spot,skirtSpot],44)
+    rows.set([1|(shot.light.finishes?4:0),dark,spot,skirtSpot],44)
     rows.set([...mul(colour,boost),0],48)
     rows.set([...colour,skirt],68)
   },
@@ -186,11 +189,12 @@ const kinds={
   cockpit(shot,frame,rows){
     const {theta,glow,flicker,latch,lamps,hand}=cockpitState(shot,frame)
     const t=throttleOf(shot)
-    rows.set([2,1,0,0],44)
+    rows.set([2|(shot.canopy?.clean?8:0),1,0,0],44)
     rows.set([glow,flicker,frame/plan.fps,Math.max(0,hand.opacity)],48)
     rows.set([...hand.centre,hand.curl],52)
     rows.set([...hand.fingers,hand.size],56)
     rows.set([...hand.normal,theta],60)
+    if(shot.canopy?.hide)rows.set([...shot.canopy.hide.min,1,...shot.canopy.hide.max,0],120)
     // Pivot for the Extra lever; length 0 keeps ghost.wgsl's old lever off.
     rows.set([...parts.pivot,0],64)
     rows.set(lamps,80)
@@ -206,7 +210,7 @@ const kinds={
 // and the Extra table built from the shot's parts.
 const graphs={
   fitted:{file:'scenes/serenity_studies/inserts/fitted.loft',rows:18,sources:[]},
-  extras:{file:'scenes/serenity_studies/inserts/extras.loft',rows:30,
+  extras:{file:'scenes/serenity_studies/inserts/extras.loft',rows:32,
     sources:['extras.loft','extras-surface.wgsl','extras-place.wgsl','extras-depth.wgsl','pipe-embers.wgsl','sky-cockpit.wgsl',
       'no-plume.wgsl','parts.js','extras.cjs','../baseline/limb.wgsl','../planet/planet-study.wgsl','../stars/variants.js']}
 }

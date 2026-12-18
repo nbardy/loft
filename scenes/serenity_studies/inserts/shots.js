@@ -51,8 +51,9 @@ module.exports={
       // light is `boost` times the original at full strike, narrowed by a
       // cone exponent `spot` about its axis (the core). The skirt is the same
       // lamp to a wider cutoff under a cos^skirtSpot cone at `skirt` of the
-      // core, so the whole word reads (surface.wgsl signRelight).
-      light:{dark:.16,boost:2.4,spot:3,skirt:.32,skirtSpot:.7},
+      // core, so the whole word reads (surface.wgsl signRelight). `finishes`
+      // turns on the plate's relief and finishes (finish.wgsl plateFinish).
+      light:{dark:.16,boost:2.4,spot:3,skirt:.15,skirtSpot:.5,finishes:true},
       // The strike, as [frame at 24 fps, level] breakpoints joined linearly
       // (see strike() in inserts.cjs): two false starts, a catch, a dim
       // warm-up and steady light. Colour runs from sodium orange at low
@@ -62,8 +63,11 @@ module.exports={
     {name:'cockpit', kind:'cockpit', graph:'extras', seconds:127/24, ends:[1,.6], clock:'film',
       line:'From the pilot\'s seat, looking out past the toys through the windows at the stars: a ghost glow gathers on the toys, the T. rex flickers, a ghost hand reaches for the launch throttle, grips it, and yanks it down; its lamps run and the launch lamp fires.',
       keys:[
-        {u:0, eye:[.062,.478,1.905], target:[.026,.418,2.04], lens:1.22, roll:0, aperture:.006, near:.003, exposure:1.2, sun:'film', world:1},
-        {u:1, eye:[.058,.475,1.915], target:[.03,.414,2.04], lens:1.14, roll:0, aperture:.006, near:.003, exposure:1.2, sun:'film', world:1}],
+        {u:0, eye:[.06,.45,1.94], look:[-.2,.16], lens:1.75, roll:0, aperture:0, near:.003, exposure:1, sun:'film', world:1},
+        {u:1, eye:[.058,.448,1.945], look:[-.22,.14], lens:1.7, roll:0, aperture:0, near:.003, exposure:1, sun:'film', world:1}],
+      // The canopy for this shot: clean glass, and optionally the blackened
+      // members inside a box hidden (extras-place.wgsl).
+      canopy:{clean:true},
       // The launch throttle (parts.js throttles): one name swaps the design.
       throttle:'quadrant',
       // The seat the camera sits in is cut for this shot (extras-place.wgsl).
@@ -91,19 +95,16 @@ module.exports={
   // as rows). A still is a shot frame, with a patch and/or a camera, or an
   // existing image (path from ~/git/loft).
   decisions:[
-    {name:'throttle', title:'Decision: the launch throttle',
-      line:'Three designs, each real geometry in parts.js with the ship\'s own metals and lamps, from the shot\'s camera (hand on the grip, frame 100) and from a close three-quarter view. The shot uses the one named in shots.js (`throttle`); swapping is one name.',
-      stills:['quadrant','latch','dring'].flatMap(t=>[
-        {caption:t+': from the seat, frame 100',shot:'cockpit',frame:100,patch:{throttle:t}},
-        {caption:t+': three-quarter, lever at rest',shot:'cockpit',frame:8,patch:{throttle:t},
-          camera:{eye:[-.034,.462,2.0],target:[0,.432,1.965],lens:.75,near:.002,aperture:.004,exposure:1.25,sun:'film',world:1}}])},
-    {name:'framing', title:'Cockpit framing: round 2 and round 3',
-      line:'Round 2 sat behind the seat back (the padded leather in the lower frame was the seat\'s own head restraint) at eye height 0.485; round 3 cuts the seat, sits at a seated eye (0.478, z 1.905, where the seat back stood) with a wider lens.',
-      stills:[{caption:'round 2, frame 100',image:'out/serenity-studies/inserts-round2/frames/cockpit/0100.png'},
-        {caption:'round 3, frame 100',shot:'cockpit',frame:100}]},
-    {name:'sign', title:'Sign: round 2 and round 3, lamp steady',
-      line:'Round 3 adds the skirt (the whole word lit, the core still the hot spot) and distinct finishes: gloss enamel disc with crazing and chips to primer, gold metallic lettering, satin black field with dust, bare worn steel frame, polished brass ring.',
+    {name:'sign', title:'Sign: round 2, round 2 with the light widened, and the rework',
+      line:'Round 2 as the owner liked it; the same paint with the skirt only (0.15 of the core under a cos^0.5 cone, out to 0.30 from the plate centre); and the rework: raised bevelled metal lettering and rings that catch a glint and cast a thin shadow below each stroke, the disc a worn semi-gloss dome, the field matte, wear only at the rim and fasteners. Lamp steady, frame 60.',
       stills:[{caption:'round 2, frame 60',image:'out/serenity-studies/inserts-round2/frames/sign/0060.png'},
-        {caption:'round 3, frame 60',shot:'sign',frame:60}]}
+        {caption:'round 2 paint, light widened',shot:'sign',frame:60,patch:{light:{dark:.16,boost:2.4,spot:3,skirt:.15,skirtSpot:.5,finishes:false}}},
+        {caption:'rework: relief and finishes, light widened',shot:'sign',frame:60}]},
+    {name:'framing', title:'Cockpit: three framings from the seat',
+      line:'Found by ray casting the cabin from the seat (view.cjs in the scratch notes): the canopy is a V of glass above the console. A: the seated eye level and wide, the console along the bottom. B: the same with the canopy\'s blackened members hidden. C: looking up into the glass, mostly sky. Clean canopy glass and no depth of field in all three, frame 30.',
+      stills:[{caption:'round 3 (rejected), frame 100',image:'out/serenity-studies/inserts-round3/decide/round3-framing-rejected.webp'},
+        {caption:'A: seated, level, wide',shot:'cockpit',frame:30,camera:{eye:[.06,.45,1.94],look:[-.2,.16],lens:1.75,aperture:0,near:.003,exposure:1,sun:'film',world:1}},
+        {caption:'B: A with the canopy members hidden',shot:'cockpit',frame:30,camera:{eye:[.06,.45,1.94],look:[-.2,.16],lens:1.75,aperture:0,near:.003,exposure:1,sun:'film',world:1},patch:{canopy:{clean:true,hide:{min:[-.32,.44,1.6],max:[.32,.71,2.17]}}}},
+        {caption:'C: looking up into the canopy',shot:'cockpit',frame:30,camera:{eye:[.06,.49,1.93],look:[0,.45],lens:1.5,aperture:0,near:.003,exposure:1,sun:'film',world:1}}]}
   ]
 }

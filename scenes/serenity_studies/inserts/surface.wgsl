@@ -233,7 +233,7 @@ fn signRelight(plate:vec3f,a:Alloy,v:vec3f,P:vec3f,ao:f32)->vec3f {
     let cone=select(pow(along,Lens[11].z),1.,Lens[11].z==0.);
     var lit=cone*lamp;
     if Lens[17].w>0. {
-        lit+=Lens[17].w*pow(along,Lens[11].w)*signLamp(a,v,P,ao,vec2f(.15,.24));
+        lit+=Lens[17].w*pow(along,Lens[11].w)*signLamp(a,v,P,ao,vec2f(.15,.30));
     }
     return Lens[11].y*(plate-lamp)+Lens[12].xyz*lit;
 }
@@ -366,8 +366,16 @@ fn shade(i: Varying) -> vec4f {
             volume.a*=1.-film;
             radiance+=film*vec3f(.044,.049,.05);
         }
-        let transmit = (1.-F)*volume.a;
-        return vec4f(signDark(F*glass+(1.-F)*radiance),1.-transmit);
+        var transmit = (1.-F)*volume.a;
+        var seen=F*glass+(1.-F)*radiance;
+        // Inserts, cockpit (Lens[11].x bit 8): a clean canopy, so the end
+        // scene's stars come through crisp: a quarter of the reflection, no
+        // road film and no tint in the pane.
+        if (u32(Lens[11].x)&8u)!=0u && !bulb {
+            seen=.25*F*glass;
+            transmit=(1.-.25*F);
+        }
+        return vec4f(signDark(seen),1.-transmit);
     }
 
     let f0 = mix(vec3f(.04),a.base,a.metal);

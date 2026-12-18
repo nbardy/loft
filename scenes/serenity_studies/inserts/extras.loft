@@ -26,8 +26,8 @@ schedule return_sources(volume) {
 }
 
 schedule Main {
-  # Rows 11-17 insert controls, 18 stars, 19 planet, 20-29 parts (extras-place.wgsl).
-  fit_scene(30)
+  # Rows 11-17 insert controls, 18 stars, 19 planet, 20-31 parts (extras-place.wgsl).
+  fit_scene(32)
   # 60000 opaque vertices then 12000 glass, unindexed; unused rows are zero (no area).
   table(Extra, row: ExtraRow, capacity: 72000)
   table(Transfer, row: LightRow, capacity: 1869496)
