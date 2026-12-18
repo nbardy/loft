@@ -1,0 +1,36 @@
+# Engine study fork of ../../lab/swarm.loft: Fly gains a feed row (tube mouth or vent start). render.cjs copies it to
+# gen/swarm.loft next to gen/swarm.wgsl (shaders/swarm.wgsl plus the shape block).
+# Lab fork (268-row Dials: row 266-267 the glow curve) of the camera study copy of ../embers/swarm.loft: the forked swarm.wgsl here and a
+# 266-row Dials (row 265: the station law).
+# One dispatch chain per 1/96 s tick. Only Dials comes from the host.
+# WebGPU zero-initializes the resident tables on creation.
+struct Word { value: u }
+struct Dial { value: v4 }
+struct StateRow { draw: v4, stats: v4, drive: v4, port: v4, starboard: v4, spill: v4, supply: v4, clock: v4, pilot: v4, rings: v4 }
+struct FlyRow { pos: v4, velocity: v4, clock: v4, orbit: v4, flow: v4, path: v4, links: v4, mirror: v4, strike: v4, feed: v4 }
+struct TraceRow { a: v4, b: v4 }
+struct SpriteRow { pos: v4, velocity: v4, clock: v4, strike: v4 }
+pub schedule swarm_tick(dials, vessel, sprites) {
+  table(dials, row: Dial, capacity: 269)
+  table(vessel, row: StateRow, capacity: 1)
+  table(Flies, row: FlyRow, capacity: 3072)
+  table(Inbox, row: Word, capacity: 393216)
+  table(Trace, row: TraceRow, capacity: 2048)
+  table(Cells, row: Word, capacity: 4096)
+  table(sprites, row: SpriteRow, capacity: 3072)
+
+  pass feed reads [FrameUniform, dials] writes [vessel, Flies, Inbox, Cells] {
+    dispatch("swarm.wgsl", "feed", 64)
+  }
+  pass drift reads [FrameUniform, dials] writes [vessel, Flies, Inbox, Cells] {
+    dispatch("swarm.wgsl", "drift", 48)
+  }
+  pass signal reads [FrameUniform, dials] writes [vessel, Flies, Inbox, Cells] {
+    dispatch("swarm.wgsl", "signal", 48)
+  }
+  pass collect reads [FrameUniform, dials, Trace] writes [vessel, Flies, sprites] {
+    dispatch("swarm.wgsl", "collect", 1)
+  }
+}
+
+schedule Main { swarm_tick(Dials, Vessel, Sprites) }
