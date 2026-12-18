@@ -199,6 +199,7 @@ module.exports = function vessel(scene, L, R, params) {
   const r0 = new Float64Array(M), w0 = Float64Array.from([...gas, ...shell].map(m => 2 * Math.PI * m.f0 / RATE))
   for (let k = 0; k < S; k++) r0[G + k] = Math.exp(-6.91 / (shell[k].t60 * RATE))
   let activity = 0
+  const peakEnergy = new Float64Array(G) // diagnostic, returned
   for (let i = 0; i < N; i++) {
     const tick = Math.floor(i / 500), u = (i - tick * 500) / 500
     const lerp = a => a[tick] + u * (a[tick + 1] - a[tick])
@@ -245,6 +246,7 @@ module.exports = function vessel(scene, L, R, params) {
         const y = 2 * r * Math.cos(w) * y1[g] - r * r * y2[g] + input[g]
         y2[g] = y1[g]; y1[g] = y
         energy[g] += (y * y - energy[g]) / (.03 * RATE)
+        if (energy[g] > peakEnergy[g]) peakEnergy[g] = energy[g]
       }
     }
     lastT = Tnow
@@ -290,6 +292,7 @@ module.exports = function vessel(scene, L, R, params) {
       scene.spatialVoice(L, R, dry, at, s.position, s.reference)
     }
   }
+  return {gas: gas.map((m, g) => ({n: m.n, q: m.q, mz: m.mz, f0: m.f0, peakRms: Math.sqrt(peakEnergy[g])}))}
 }
 module.exports.gasModes = gasModes
 module.exports.shellModes = shellModes

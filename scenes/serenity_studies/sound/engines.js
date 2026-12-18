@@ -8,15 +8,15 @@
 // g * (heat/0.08)^slope capped, temperature T0 + dT * heat over `smooth` s.
 const GAS = {R: .36, mzMax: 3, maxHz: 1800, Q: 45, S0: 60, A: 1, kf: .07, kb: .25, kick: .04,
   split: [.002, .005], base: {g: .75, slope: .5, cap: .9}, temp: {T0: 700, dT: 2400, smooth: .8}}
-const BLOOM = {...GAS, Q: 60, S0: 40, kb: 0, base: {g: 0, slope: 0, cap: 0}, hiss: .35}
+const BLOOM = {...GAS, Q: 60, S0: 40, kb: 0, base: {g: 0, slope: 0, cap: 0}, hiss: .7}
 const GLIDE = {...GAS, base: {g: .75, slope: 1.2, cap: 1.6}, temp: {T0: 500, dT: 6000, smooth: .3}}
-const UNSTABLE = {...GAS, Q: 60, kb: .2, base: {g: .5, slope: .5, cap: .8},
+const UNSTABLE = {...GAS, Q: 60, kf: .02, kb: .2, base: {g: .5, slope: .5, cap: .8},
   feedback: {tau0: .0016, beta: 1.5, k: 2}}
 // Shell: thickness h m, radius R m, plate speed cp m/s, n and m ranges, T60
 // law, pair split, contact duration s, strike weight J, gas buffeting, vent.
 const FUSED = {h: .006, R: .43, cp: 5900, nMin: 0, nMax: 20, mMax: 3, maxHz: 6000,
   t60: {at300: 2.6, exp: .5, min: .4, max: 3.2}, split: [.0015, .004], contact: .0003, J: 1, bow: 0, vent: 0}
-const BOWED = {...FUSED, bow: .25}
+const BOWED = {...FUSED, bow: 4}
 const CRYSTAL = {...FUSED, nMin: 2, nMax: 7, mMax: 1, t60: {at300: 6, exp: .3, min: 3, max: 7}, split: [.004, .012], contact: .0005}
 const THIN = {...FUSED, h: .003, cp: 5400, nMin: 2, nMax: 18, mMax: 2, maxHz: 4000,
   t60: {at300: .6, exp: .5, min: .15, max: .8}, contact: .0007}
