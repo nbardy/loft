@@ -10,8 +10,8 @@ const GAS = {R: .36, mzMax: 3, maxHz: 1800, Q: 45, S0: 60, A: 1, kf: .07, kb: .2
   split: [.002, .005], base: {g: .75, slope: .5, cap: .9}, temp: {T0: 700, dT: 2400, smooth: .8}}
 const BLOOM = {...GAS, Q: 60, S0: 40, kb: 0, base: {g: 0, slope: 0, cap: 0}, hiss: .7}
 const GLIDE = {...GAS, base: {g: .75, slope: 1.2, cap: 1.6}, temp: {T0: 500, dT: 6000, smooth: .3}}
-const UNSTABLE = {...GAS, Q: 60, kf: .02, kb: .2, base: {g: .5, slope: .5, cap: .8},
-  feedback: {tau0: .0016, beta: 1.5, k: 2}}
+const UNSTABLE = {...GAS, Q: 60, kf: .02, kb: .2, base: {g: .3, slope: .5, cap: .6},
+  feedback: {tau0: .0016, beta: 1.5, k: 6}}
 // Shell: thickness h m, radius R m, plate speed cp m/s, n and m ranges, T60
 // law, pair split, contact duration s, strike weight J, gas buffeting, vent.
 const FUSED = {h: .006, R: .43, cp: 5900, nMin: 0, nMax: 20, mMax: 3, maxHz: 6000,

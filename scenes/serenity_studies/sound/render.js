@@ -155,7 +155,7 @@ ROWS.forEach(([, family, name, , , line], index) => {
   let gain = 1
   if (name !== 'original') {
     // Loudness of the opening rises monotonically with the chamber gain.
-    let lo = -60, hi = 60
+    let lo = -100, hi = 60
     for (let k = 0; k < 40; k++) {
       const mid = (lo + hi) / 2
       if (openingLufs(c, 10 ** (mid / 20), bed) < target) lo = mid; else hi = mid
@@ -163,7 +163,7 @@ ROWS.forEach(([, family, name, , , line], index) => {
     gain = 10 ** ((lo + hi) / 40)
   }
   // How far the chamber could rise before the opening is 0.9 LU over target.
-  let lo = -60, hi = 60
+  let lo = -100, hi = 60
   for (let k = 0; k < 40; k++) {
     const mid = (lo + hi) / 2
     if (openingLufs(c, gain * 10 ** (mid / 20), bed) < target + .9) lo = mid; else hi = mid
