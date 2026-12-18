@@ -180,6 +180,50 @@ function scores(name) {
     }
   }
   out.line_96_over_neighbours_db = +worst.toFixed(1); out.line_96_at = worstAt
+  out.line_96_superseded = 'revision 2 uses tick_edge: the hull has a mode at 92 Hz, so a 96 Hz line test reads resonances'
+  // ---- revision 2 measures
+  // tick edges (the tear study's test): second difference of the mono stem over 0-6 s, outliers beyond 6 sigma of the local 20 ms rms, the share
+  // within two samples of a tick edge (chance 5 of 500 = 1 %)
+  { const n6 = SIX, d2 = new Float64Array(n6), pre = new Float64Array(n6 + 1)
+    for (let i = 1; i < n6 - 1; i++) d2[i] = mono[i + 1] - 2 * mono[i] + mono[i - 1]
+    for (let i = 0; i < n6; i++) pre[i + 1] = pre[i] + d2[i] * d2[i]
+    let total = 0, edge = 0
+    for (let i = 1; i < n6 - 1; i++) {
+      const a = Math.max(0, i - 480), b = Math.min(n6, i + 481), sigma = Math.sqrt((pre[b] - pre[a]) / (b - a))
+      if (sigma > 0 && Math.abs(d2[i]) > 6 * sigma) { total++; if ((i + 2) % 500 <= 4) edge++ }
+    }
+    out.tick_edge = {outliers: total, near_edge: edge, share_pct: total ? +(100 * edge / total).toFixed(1) : null} }
+  // furnace: harmonics 2 to 8 of its line, in the window where the line is strongest
+  { const t0 = out.marks.line_window_start_s, s1 = spec(mono, ...slice(t0, t0 + 1), 1 << 17)
+    let k0 = 0
+    for (let k = Math.ceil(38 / s1.hz); k <= Math.floor(50 / s1.hz); k++) if (s1.p[k] > s1.p[k0]) k0 = k
+    const f0 = k0 * s1.hz, pk = (f, w) => { let m = 0; for (let k = Math.round((f - w) / s1.hz); k <= Math.round((f + w) / s1.hz); k++) m = Math.max(m, s1.p[k] || 0); return m }
+    const harm = []
+    for (let h = 2; h <= 8; h++) {
+      const f = h * f0, nb = []
+      for (const d of [-14, -13, -12, -11, -10, -9, -8, -7, -6, 6, 7, 8, 9, 10, 11, 12, 13, 14]) nb.push(pk(f + d, 0.4))
+      nb.sort((a, c) => a - c)
+      harm.push({h, hz: +f.toFixed(1), re_fundamental_db: +db10(pk(f, 3) / s1.p[k0]).toFixed(1), over_neighbours_db: +db10(pk(f, 3) / Math.max(nb[nb.length >> 1], 1e-30)).toFixed(1)})
+    }
+    out.furnace_harmonics = {fundamental_hz: +f0.toFixed(1), window_start_s: t0, harmonics: harm} }
+  // bloom: the centroid above 100 Hz in 0.5 s windows (hop 0.25 s) from the wave's peak to 1.5 s after it
+  { const tp = out.marks.low_band_peak_s, track = []
+    for (let j = 0; j <= 4; j++) {
+      const s2 = spec(mono, ...slice(tp + 0.25 * j, tp + 0.25 * j + 0.5), 1 << 16)
+      let num = 0, den = 0
+      for (let k = Math.ceil(100 / s2.hz); k < s2.p.length; k++) { num += k * s2.hz * s2.p[k]; den += s2.p[k] }
+      track.push(den > 0 ? +(num / den).toFixed(1) : null)
+    }
+    out.centroid_above_100hz_after_peak = {peak_s: tp, track_hz: track, first_over_last: track[0] && track[4] ? +(track[0] / track[4]).toFixed(2) : null} }
+  // the swarm's own light (the roars' Qn, tapped, row 5): mean 0-1 s over mean 3.5-4.5 s, in dB
+  {
+    const lf = path.join(ROAR, name + '-tap.f32')
+    if (fs.existsSync(lf)) {
+      const b8 = fs.readFileSync(lf), tp = new Float32Array(b8.buffer.slice(b8.byteOffset, b8.byteOffset + b8.length)), fr = tp.length / 4000
+      const mean = (a, c) => { let e = 0, m = 0; for (let f = LEAD; f < fr; f++) for (let s = 0; s < N; s++) { const t = ((f - LEAD) * N + s) / RATE; if (t >= a && t < c) { e += tp[f * 4000 + 5 * N + s]; m++ } } return e / m }
+      out.light_ratio_0_1_over_3p5_4p5_db = +db20(mean(0, 1) / mean(3.5, 4.5)).toFixed(1)
+    }
+  }
   // the throat's measure, from the tapped pre-throat low layer
   const tapFile = path.join(ROAR, name + '-tap.f32')
   if (fs.existsSync(tapFile)) {
@@ -287,8 +331,8 @@ function table() {
 
 // node roar.js stages: put the roar section's rows at the end of stages.json (replacing any of the same id; the two liked references
 // keep their rows and gain the section), so they are the newest section.
-function stages() {
-  const file = path.join(OUT, 'stages.json'), rows = JSON.parse(fs.readFileSync(file)), SEC = 'The fire roar (19 Dec)'
+function stages(dropWhirl = false) {
+  const file = path.join(OUT, 'stages.json'), rows = JSON.parse(fs.readFileSync(file)), SEC = 'The fire roar (19 Dec)', FOLD = 'Revision 1 (first render)'
   const keep = id => rows.splice(rows.findIndex(r => r.id === id), 1)[0]
   const section = []
   for (const id of ['use1-crystal', 'use1-bright']) section.push({...keep(id), section: SEC})
@@ -298,18 +342,90 @@ function stages() {
   mk('tear-bright-fixed', 'Bright with the tear fixed', 'Compare with use1-bright above.', 'bright-fixed')
   mk('tear-rim-chamber-fixed', 'Crowded glass (rim 0.4), chamber alone, tear fixed', 'Compare with use2-rim-chamber in the earlier stages.', 'rim-chamber-fixed')
   const notes = ['The film\'s own roar, kept as the reference: band noise from 22 to 140 Hz that stays silent until 15 units of light burn together, pushed on the bulb and the hull.',
-    'Heat released unsteadily in a closed bulb: the burning flickers, the gas pressure follows how fast the fire changes, so the roar is broad and grows with every ember.',
-    'The bulb breathing: outflow draws in fresh mixture, it burns and pushes again, a chug at the bulb\'s own 42 to 46 Hz that slows and deepens as the gas heats.',
+    'Heat released unsteadily in a closed bulb: the burning follows the turbulent cascade, and the pressure is how fast the fire changes, so the roar is broad and grows with every ember.',
+    'The bulb breathing: outflow draws in fresh mixture, it burns in one burst per cycle and pushes again, a chug at the bulb\'s own 42 to 46 Hz that slows as the gas heats.',
     'Hot gas leaving the throat: turbulent mixing noise whose pitch climbs with the exit speed (about 20 Hz to 150 Hz) and whose level grows as the cube of that speed.',
-    'The wave as one deflagration: the chamber\'s pressure builds and leaks away over a third of a second, thumping the hull and rolling a rumble that dies after the wave.',
+    'The wave as one deflagration: the chamber\'s pressure builds and thumps the hull, then leaks out through the throat as a rush that starts high and slides down as the chamber empties.',
     'Combustion again, in eight sectors round the axis, each heard from its own place on the wall, so the fire moves round you as the swarm turns.']
-  notes.forEach((n, r) => mk('roar-' + r, `Roar ${r}: ${NAMES[r]}, under the crystal shell`, n, 's-r' + r, r === 0 ? {heading: 'Five roars and the reference, under the crystal shell (crowded-glass swarm, rim 0.4)'} : {}))
-  mk('roar-3-tear0', 'Jet, tear 0', 'The jet as a smooth rush: no intermittent large eddies, no steepened fronts.', 's-jt0', {heading: 'The jet\'s tear, as a control (0.5 is roar 3 above)'})
-  mk('roar-3-tear1', 'Jet, tear 1', 'The jet torn: large eddies come and go and the fronts steepen into crackle.', 's-jt1')
-  mk('combo-x', 'Bloom with combustion at -6 dB, under crystal', 'A slow floor (the bloom) with the broad combustion roar under it at half the level.', 's-combo-x', {heading: 'Two combinations'})
-  mk('combo-y', 'Furnace with jet (tear 0.5) at -6 dB, under bright', 'A chugging pulse with a moving rush at half its level, under the dense bright shell.', 's-combo-y')
+  const combos = (pre, stem, extra) => {
+    mk(pre + 'combo-x', 'Bloom with combustion at -6 dB, under crystal', 'A slow thump and falling rush with the broad combustion roar under it at half the level.', stem('combo-x'), extra({heading: 'Two combinations'}))
+    mk(pre + 'combo-y', 'Furnace with jet (tear 0.5) at -6 dB, under bright', 'A chugging pulse with a moving rush at half its level, under the dense bright shell.', stem('combo-y'), extra({}))
+  }
+  const singles = (pre, stem, extra) => {
+    notes.forEach((n, r) => { if (!(dropWhirl && r === 5)) mk(pre + 'roar-' + r, `Roar ${r}: ${NAMES[r]}, under the crystal shell`, n, stem('r' + r), extra(r === 0 ? {heading: 'Five roars and the reference, under the crystal shell (crowded-glass swarm, rim 0.4)'} : {})) })
+    mk(pre + 'roar-3-tear0', 'Jet, tear 0', 'The jet as a smooth rush: no intermittent large eddies, no steepened fronts.', stem('jt0'), extra({heading: 'The jet\'s tear, as a control (0.5 is roar 3 above)'}))
+    mk(pre + 'roar-3-tear1', 'Jet, tear 1', 'The jet torn: large eddies come and go and the fronts steepen into crackle.', stem('jt1'), extra({}))
+  }
+  combos('', n => 's-' + n, x => x)
+  singles('', n => 's-' + n, x => x)
+  // revision 1, kept under its own fold (stems under roar/r1/)
+  const f = x => ({...x, fold: FOLD}), r1 = n => 'r1/s-' + n
+  combos('r1-', r1, f)
+  singles('r1-', r1, f)
   for (const r of section) { const i = rows.findIndex(x => x.id === r.id); if (i >= 0) rows.splice(i, 1) }
+  for (const r of section) if (r.id.startsWith('r1-')) { r.title = 'Revision 1: ' + r.title; r.heading = undefined }
   fs.writeFileSync(file, JSON.stringify([...rows, ...section], null, 2) + '\n')
+}
+
+// ---- revision 2: the predictions of design_docs/roar_sources.md "Revision 2", scored into scores-r2.json and scores-r2.md
+const PRED2 = {
+  1: {bands: [[25, 45], [12, 22], [25, 40], [8, 20]], keeps: [-7, -3]},
+  2: {bands: [[45, 65], [15, 25], [15, 30], [2, 8]], keeps: [-10, -6]},
+  4: {bands: [[45, 65], [12, 22], [18, 35], [2, 8]], keeps: [-10, -6]},
+  5: {bands: [[25, 45], [12, 22], [25, 40], [8, 20]], keeps: [-7, -3]},
+}
+function table2() {
+  const rows = [], md = []
+  const alone = r => { const j = JSON.parse(fs.readFileSync(path.join(ROAR, `alone-r${r}.json`))); j.scores = scores(`alone-r${r}`); return j }
+  const all = [0, 1, 2, 3, 4, 5].map(r => { try { return alone(r) } catch (e) { return null } })
+  const r1 = n => JSON.parse(fs.readFileSync(path.join(ROAR, 'r1', 'scores.json'))).roars.find(a => a.roar === n)
+  const within = (v, [lo, hi]) => v >= lo && v <= hi
+  const cell = (r, quantity, predicted, measured, ok, r1v) => rows.push({roar: r, name: NAMES[r], quantity, predicted, measured, revision_1: r1v ?? null, verdict: ok ? 'hit' : 'miss'})
+  for (const r of [1, 2, 4, 5]) {
+    const a = all[r]
+    if (!a) { rows.push({roar: r, name: NAMES[r], quantity: 'all', predicted: '', measured: 'dropped or not baked', verdict: 'dropped'}); continue }
+    const s = a.scores, p = PRED2[r], m = s.marks, o = r1(r).scores
+    BANDS.forEach((bn, i) => cell(r, `share ${bn} Hz`, `${p.bands[i][0]} to ${p.bands[i][1]} %`, `${s.share_pct[bn]} %`, within(s.share_pct[bn], p.bands[i]), `${o.share_pct[bn]} %`))
+    cell(r, 'laptop keeps', `${p.keeps[0]} to ${p.keeps[1]} dB`, `${s.laptop_keeps_db} dB`, within(s.laptop_keeps_db, p.keeps), `${o.laptop_keeps_db} dB`)
+    if (r === 1 || r === 5) {
+      const roar = m.rms_0_1_over_3p5_4p5_db, light = s.light_ratio_0_1_over_3p5_4p5_db
+      cell(r, 'mark: rms 0-1 s over 3.5-4.5 s tracks the swarm light\'s own ratio', `within 12 dB only if the light is (light ${light} dB)`, `${roar} dB`, (Math.abs(roar) <= 12) === (Math.abs(light) <= 12), `${o.marks.rms_0_1_over_3p5_4p5_db} dB`)
+    }
+    if (r === 2) {
+      const h = s.furnace_harmonics.harmonics
+      cell(r, 'mark: harmonics of the line visible to the eighth', 'harmonics 2 to 8 at least 6 dB over their neighbours', h.map(x => `${x.h}: ${x.re_fundamental_db} re f0, +${x.over_neighbours_db} over nb`).join('; '), h.every(x => x.over_neighbours_db >= 6))
+      cell(r, 'mark: envelope modulation', 'at least 5 dB', `${m.envelope_modulation_5_10_hz_db} dB`, m.envelope_modulation_5_10_hz_db >= 5, `${o.marks.envelope_modulation_5_10_hz_db} dB`)
+    }
+    if (r === 4) cell(r, 'mark: centroid above 100 Hz falls over 1.5 s after the wave', 'factor 2 or more', `${s.centroid_above_100hz_after_peak.first_over_last} (${s.centroid_above_100hz_after_peak.track_hz.join(', ')} Hz)`, (s.centroid_above_100hz_after_peak.first_over_last ?? 0) >= 2)
+    if (r === 5) cell(r, 'mark: left-right swing, 0-3 s', 'at least 3 dB, or dropped', `${m.lr_swing_db} dB (above 100 Hz ${m.lr_above_100hz_swing_db} dB)`, m.lr_swing_db >= 3, `${o.marks.lr_swing_db} dB`)
+    cell(r, 'energy below 20 Hz', 'under 3 %', `${s.below20_share_pct} %`, s.below20_share_pct < 3, `${o.below20_share_pct} %`)
+    cell(r, 'tick-edge share of curvature outliers', 'under 3 % (chance 1 %)', `${s.tick_edge.share_pct ?? 'none'} % of ${s.tick_edge.outliers}`, s.tick_edge.share_pct === null || s.tick_edge.share_pct < 3)
+  }
+  fs.writeFileSync(path.join(ROAR, 'scores-r2.json'), JSON.stringify({revision: 2, definitions: {
+    stem: 'each roar alone: strikes 0, hit_trim 0, throat_level 0, low_gain of ring-crystal, rim 0.4, 13 s; roar_k solved so 20-400 Hz rms over 0-6 s equals roar 0',
+    shares: 'of the sum of the four bands, Hann-windowed FFT of (L+R)/2 over 0-6 s', laptop_keeps: '10 log10 of the energy above 150 Hz over the energy from 1 Hz up, 0-6 s',
+    below20: 'energy from 1 to 20 Hz over the energy from 1 Hz up, 0-6 s', tick_edge: 'second difference of the mono stem over 0-6 s; outliers beyond 6 sigma of the local 20 ms rms; share within 2 samples of a tick edge',
+    line_96: 'SUPERSEDED (kept in each roar\'s scores as line_96_over_neighbours_db): the hull has a mode at 92 Hz'}, roars: all.filter(Boolean), cells: rows}, null, 2))
+  const hits = rows.filter(c => c.verdict === 'hit').length, n = rows.filter(c => c.verdict !== 'dropped').length
+  md.push('# Five roars, revision 2: predictions against measurements (19 Dec 2026)\n', `${hits} hits of ${n} cells (revision 1: 11 of 49, `+'see r1/scores.md'+`). Each roar alone (strikes 0, hit 0, no throat wheel), rim 0.4, level solved so its 20-400 Hz rms over 0-6 s equals the reference's. No roar was tuned to hit a prediction.\n`)
+  md.push('| roar | quantity | predicted | measured | revision 1 | |', '|---|---|---|---|---|---|')
+  for (const c of rows) md.push(`| ${c.roar} ${c.name} | ${c.quantity} | ${c.predicted} | ${c.measured} | ${c.revision_1 ?? ''} | ${c.verdict} |`)
+  md.push('\n## Solved gains\n', '| roar | roar_k | probes |', '|---|---|---|')
+  for (const a of all.filter(Boolean)) md.push(`| ${a.roar} ${NAMES[a.roar]} | ${a.roar_k ?? '(the five levels of reference.json)'} | ${a.probes.length} |`)
+  fs.writeFileSync(path.join(ROAR, 'scores-r2.md'), md.join('\n') + '\n')
+  console.log(md[1])
+}
+// node roar.js proof R: bake roar R alone (0 or 3) with revision 1's solved settings and give the residual against its revision 1 stem
+function proof(r) {
+  const j1 = JSON.parse(fs.readFileSync(path.join(ROAR, 'r1', `alone-r${r}.json`)))
+  const id = `proof-r${r}`
+  bake(id, j1.settings, `revision 2 proof: roar ${r} against revision 1`)
+  const A = wav(path.join(ROAR, 'r1', `alone-r${r}.wav32f`)), B = wav(path.join(ROAR, id + '.wav32f'))
+  let ea = 0, ed = 0, n = 0, mx = 0
+  for (const ch of ['L', 'R']) for (let i = 0; i < A[ch].length; i++) { const d = B[ch][i] - A[ch][i]; ea += A[ch][i] ** 2; ed += d * d; n += d !== 0; mx = Math.max(mx, Math.abs(d)) }
+  const res = {roar: r, settings: j1.settings, samples_differing: n, max_abs_diff: mx, residual_db: ed === 0 ? '-inf (bit-identical)' : +db10(ed / ea).toFixed(1)}
+  fs.writeFileSync(path.join(ROAR, id + '.json'), JSON.stringify(res, null, 2))
+  console.log(JSON.stringify(res))
 }
 
 const [, , step, ...args] = process.argv
@@ -319,6 +435,7 @@ else if (step === 'stem') {
   const name = args[0]
   bake(name, ['levels', 'low=crystal', 'rim=0.4', 'throat_level=0', ...args.slice(1)], 'stem for listening')
   fs.writeFileSync(path.join(ROAR, name + '.json'), JSON.stringify({settings: args.slice(1), scores: scores(name)}, null, 2))
-} else if (step === 'table') table()
-else if (step === 'stages') stages()
+} else if (step === 'table') table2()
+else if (step === 'proof') proof(Number(args[0]))
+else if (step === 'stages') stages(args[0] === 'drop-whirl')
 else { console.error('usage: roar.js alone R | measure NAME | stem NAME k=v... | table'); process.exit(2) }

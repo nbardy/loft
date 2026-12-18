@@ -67,8 +67,11 @@ const UREF: f32 = 60.0;             // m/s, where the edge tone is at JET_K
 const JET_K: f32 = 0.07;            // push at U = UREF, level only
 const TAU_V: f32 = 0.35;            // s, the bloom's leak
 const BLOOM_K: f32 = 1.0;           // thump per unit of dP/dt (P in Qn units), chosen
-const BLOOM_R: f32 = 0.4;           // roll per unit of P, chosen
 const PI: f32 = 3.14159265;
+const ROAR_VENT_HZ: f32 = 15.0;     // revision 2: two first-order high-passes at 15 Hz on every push and direct signal
+const CASC_D: f32 = 2.0586;         // 2^(1.25 x 5/6)
+const FURN_D: f32 = 0.002;          // furnace: direct sound per unit of d(burn)/dt (burn in Qn units), level only, chosen
+const FS_HZ: f32 = 500.0;           // the smallest burning scale's rate: the ember's wake, 0.03 m at 15 m/s
 const H_V: f32 = 0.0722;            // 1 / (2 pi) x sqrt(A / (V l)) = 0.4537 / 2 pi: f_H = c x this
 // The sources' state, one row (opening.loft `MineRow`, the table `Mine`, 256 bytes): what the previous state looked like, the smoothed
 // gas, the wheel, and one band-noise filter per noise source. SndBand's seed starts at 0 and is set on the first tick.
@@ -79,18 +82,18 @@ struct Source {
     deep: SndBand, jet_a: SndBand, jet_b: SndBand, wall: SndBand, sub: SndBand, valve: SndBand,
     vent: array<SndBand, 6>,                               // one per glass place
     pulse_smooth: f32, vent_slow: f32, vent_slower: f32, spare: f32,   // the pulse's low-pass and its two vent poles
-    // The roars' (roar.loft MineRow x00 to x36): the swarm's light and pressure as the previous state had them (own copies, so the
+    // The roars' (roar.loft MineRow x00 to x54): the swarm's light and pressure as the previous state had them (own copies, so the
     // opening's `light`, `pressure` keep their meaning) and as smoothed at 60 Hz; two source slots (a roar and `roar_b`); the whirl's
-    // eight sector sources. 212 words.
+    // eight sector sources. 284 words.
     qs: f32, xs: f32, lp: f32, xp: f32,
     slot: array<Roar, 2>,
     cell: array<Cell, 8>,
 }
 // One roar's state: four noise generators and sixteen scalars, used differently by each law (see its function).
-struct Roar { n: array<SndBand, 4>, f: array<f32, 16> }
+struct Roar { n: array<SndBand, 4>, f: array<f32, 16>, sh: array<f32, 8> }
 // One of the whirl's eight sector sources: its noise, the previous derivative input, its smoothed light, the sector value the
 // previous state had, two vent poles and the direct path's low-pass.
-struct Cell { n: SndBand, d: f32, q: f32, prev: f32, va: f32, vb: f32, l5: f32 }
+struct Cell { n: SndBand, d: f32, q: f32, prev: f32, va: f32, vb: f32, sh: array<f32, 8> }
 
 struct ChamberState {
     draw: vec4u,
@@ -123,35 +126,50 @@ fn lowpass(state: ptr<function, f32>, x: f32, hz: f32) -> f32 {
     *state += (1.0 - exp(-6.2831855 * hz / RATE)) * (x - *state);
     return *state;
 }
-// The vent: x - lowpass(x), twice, at VENT_HZ. Nothing below about 10 Hz survives it (the pulse's own, F44).
-fn vent2(a: ptr<function, f32>, b: ptr<function, f32>, x: f32) -> f32 {
-    let once = x - lowpass(a, x, VENT_HZ);
-    return once - lowpass(b, once, VENT_HZ);
+// The vent: x - lowpass(x), twice, at `hz`. The pulse's is VENT_HZ (10, F44); revision 2 vents every roar's pushes and direct
+// signals at ROAR_VENT_HZ (15), except the jet roar's own, which stays at 10 so that roar 3 is unchanged from revision 1.
+fn vent2(a: ptr<function, f32>, b: ptr<function, f32>, x: f32, hz: f32) -> f32 {
+    let once = x - lowpass(a, x, hz);
+    return once - lowpass(b, once, hz);
+}
+// Heat release's turbulence (revision 2, law 1): unit noise whose amplitude falls as f^(-5/6) (power f^(-5/3), the inertial cascade)
+// from the large-eddy rate fl up to the smallest burning scale fs, two poles above fs, one zero at 15 Hz. The cascade is four
+// first-order shelves (pole at fl x 2^(1.25 k), zero d times higher, d = 2^(1.25 x 5/6) so the mean slope over four steps is
+// 5.0 dB per octave). A shelf is y = (x + (d - 1) lowpass(x)) / d. The factor 6 brings its rms to the order of 1.
+fn cascade(seed: ptr<function, u32>, sh: ptr<function, array<f32, 8>>, fl: f32, fs: f32) -> f32 {
+    var x = (snd_uniform(seed) - 0.5) * 3.4641016;
+    for (var k = 0u; k < 4u; k++) {
+        let lp = lowpass(&(*sh)[k], x, fl * pow(2.3784142, f32(k)));
+        x = (x + (CASC_D - 1.0) * lp) / CASC_D;
+    }
+    x = lowpass(&(*sh)[4], x, fs);
+    x = lowpass(&(*sh)[5], x, fs);
+    x = x - lowpass(&(*sh)[6], x, ROAR_VENT_HZ);
+    return 6.0 * x;
 }
 fn add_push(s: u32, bulb: f32, mount: f32) {
     Push[s] += vec4f(bulb, 0.0, 0.0, 0.0);
     Push[N + s] += vec4f(mount, 0.0, 0.0, 0.0);
 }
 
-// 1. Combustion: unsteady heat release in the bulb. n is unit noise (two poles at f_c = u / l, one zero at 2 Hz), the fluctuating
-// heat release is Qbar n, and the monopole pressure is its derivative. Pushed on the bulb's air and the mount, and heard at the
-// throat mouth (the jet edges) through a 500 Hz pole.
+// 1. Combustion (revision 2): unsteady heat release in the bulb. n is the cascade (see `cascade`: f^(-5/6) from f_L = u / l to 500 Hz),
+// the fluctuating heat release is Qbar n, and the monopole pressure is its derivative, so the spectrum rises gently to 500 Hz.
+// Pushed on the bulb's air and the mount, and heard at the throat mouth (the jet edges) at the level of the push.
 fn comb(r: ptr<function, Roar>, e: Env, g: f32, s: u32) {
     let fc = 6.0 * (1.16 + e.xs) / COMB_L;
-    let qn = e.qn * snd_band(&(*r).n[0], 2.0, fc, RATE);
+    let qn = e.qn * cascade(&(*r).n[0].seed, &(*r).sh, fc, FS_HZ);
     let d = (qn - (*r).f[0]) * RATE;
     (*r).f[0] = qn;
-    let push = vent2(&(*r).f[1], &(*r).f[2], g * COMB_K * d);
-    let heard = DIRECT * lowpass(&(*r).f[3], push, 500.0);
+    let push = vent2(&(*r).f[1], &(*r).f[2], g * COMB_K * d, ROAR_VENT_HZ);
     add_push(s, push, push);
-    Heard[7u * N + s] += 0.5 * heard;
-    Heard[8u * N + s] += 0.5 * heard;
+    Heard[7u * N + s] += 0.5 * push;
+    Heard[8u * N + s] += 0.5 * push;
 }
 
 // 2. Furnace: the bulb breathing. z is the bulb pressure's complex amplitude at f_H, m the share of unburnt mixture. The spec's
-// p + 0.35 p |p| is odd, so it makes 3 f_H but no 2 f_H; the text says the outflow is easier than the inflow, which is an
-// asymmetry, so the shaped pressure here is p + 0.35 (p^2 - its mean): 2 f_H and 3 f_H. The mean (and the chug rate's
-// share of p^2) goes through vent2. Pushed on the mount only (the spec: "pushes the mount"), heard at the mouth.
+// p + 0.35 p |p| is odd, so it makes 3 f_H but no 2 f_H; the shaped pressure here is p + 0.35 (p^2 - its mean), pushed on the
+// mount only. Revision 2: what is HEARD at the throat is the burst of heat release, once per cycle near the pressure peak:
+// burn = Qn m (|z|^2 / E_max) max(0, sin(phase z))^6, direct = K d(burn)/dt smoothed at 600 Hz, on both jet edges.
 fn furnace(r: ptr<function, Roar>, e: Env, g: f32, s: u32) {
     let re = (*r).f[0];
     let im = (*r).f[1];
@@ -172,9 +190,14 @@ fn furnace(r: ptr<function, Roar>, e: Env, g: f32, s: u32) {
     let tau_fill = 0.08 + 0.4 * e.warm;
     (*r).f[2] = clamp(m + ((1.0 - m) / tau_fill - m * en / (EMAX * TAU_BURN)) / RATE, 0.0, 1.0);
     let p = (*r).f[1] / sqrt(EMAX);
-    let sq = vent2(&(*r).f[3], &(*r).f[4], p * p);
-    let push = vent2(&(*r).f[5], &(*r).f[6], g * FURN_K * (p + 0.35 * sq));
-    let heard = DIRECT * lowpass(&(*r).f[7], push, 500.0);
+    let sq = vent2(&(*r).f[3], &(*r).f[4], p * p, ROAR_VENT_HZ);
+    let push = vent2(&(*r).f[5], &(*r).f[6], g * FURN_K * (p + 0.35 * sq), ROAR_VENT_HZ);
+    let en2 = (*r).f[0] * (*r).f[0] + (*r).f[1] * (*r).f[1];
+    let burst = pow(max(0.0, (*r).f[1] / max(sqrt(en2), 1e-9)), 6.0);
+    let burn = e.qn * (*r).f[2] * (en2 / EMAX) * burst;
+    let db = (burn - (*r).f[7]) * RATE;
+    (*r).f[7] = burn;
+    let heard = vent2(&(*r).f[9], &(*r).f[10], g * FURN_D * lowpass(&(*r).f[8], db, 600.0), ROAR_VENT_HZ);
     add_push(s, 0.0, push);
     Heard[7u * N + s] += 0.5 * heard;
     Heard[8u * N + s] += 0.5 * heard;
@@ -182,7 +205,7 @@ fn furnace(r: ptr<function, Roar>, e: Env, g: f32, s: u32) {
 
 // 3. Jet: turbulent mixing noise of hot gas through the throat. The peak moves with the exit speed (Strouhal 0.25), the level goes
 // as U^3, `tear` adds intermittent large eddies and steepened fronts. One edge's signal; the two edges (places 7, 8) have independent noise.
-fn jet_edge(r: ptr<function, Roar>, w: u32, fp: f32, amp: f32, ub: f32, tear: f32) -> f32 {
+fn jet_edge(r: ptr<function, Roar>, w: u32, fp: f32, amp: f32, ub: f32, tear: f32, vent_hz: f32) -> f32 {
     let x = (snd_uniform(&(*r).n[w].seed) - 0.5) * 3.4641016;       // unit-variance white noise
     let q = 0.9;
     let gg = tan(PI * fp / RATE);
@@ -200,15 +223,16 @@ fn jet_edge(r: ptr<function, Roar>, w: u32, fp: f32, amp: f32, ub: f32, tear: f3
     let s = (v1 / q) * sqrt(q * RATE / (PI * fp));
     let b = snd_band(&(*r).n[2u + w], 1.0, max(ub, 2.0), RATE);
     let raw = amp * (1.0 + tear * b * b) * (s + tear * 0.5 * s * abs(s));
-    return vent2(&(*r).f[4u + 2u * w], &(*r).f[5u + 2u * w], raw);
+    return vent2(&(*r).f[4u + 2u * w], &(*r).f[5u + 2u * w], raw, vent_hz);
 }
-fn jet(r: ptr<function, Roar>, e: Env, g: f32, tear: f32, s: u32) {
-    let u = sqrt(2.0 * PREF * max(e.xs + 0.3 * e.qn, 0.0) / e.rho);
+// `drive` is the overpressure that sets the exit speed (U = sqrt(2 PREF drive / rho)): the jet roar's own is xs + 0.3 Qn; the bloom's is its P.
+fn jet_core(r: ptr<function, Roar>, drive: f32, rho: f32, g: f32, tear: f32, s: u32, vent_hz: f32) {
+    let u = sqrt(2.0 * PREF * max(drive, 0.0) / rho);
     let fp = clamp(0.25 * u / JET_D, 8.0, 600.0);
     let amp = g * JET_K * pow(u / UREF, 3.0);
     let ub = 0.05 * u / JET_D;
-    let ja = jet_edge(r, 0u, fp, amp, ub, tear);
-    let jb = jet_edge(r, 1u, fp, amp, ub, tear);
+    let ja = jet_edge(r, 0u, fp, amp, ub, tear, vent_hz);
+    let jb = jet_edge(r, 1u, fp, amp, ub, tear, vent_hz);
     Heard[7u * N + s] += ja;
     Heard[8u * N + s] += jb;
     // a tenth of it leans on the wall and the mount
@@ -216,22 +240,27 @@ fn jet(r: ptr<function, Roar>, e: Env, g: f32, tear: f32, s: u32) {
     Push[4u * N + s] += vec4f(lean, 0.0, 0.0, 0.0);
     Push[N + s] += vec4f(lean, 0.0, 0.0, 0.0);
 }
-
-// 4. Bloom: the wave as one deflagration. P (in units of Qn) integrates the heat and leaks in TAU_V; it is infrasonic and is never
-// pushed: it gates a 18 to 70 Hz roll, and swells the thump (dP/dt, 60 Hz, vented) that rings the bulb, the mount and the two
-// slow hull modes (modes 6 and 7, present only for this roar).
-fn bloom(r: ptr<function, Roar>, e: Env, g: f32, s: u32) {
-    let dp = (e.qn - (*r).f[0]) / TAU_V;
-    (*r).f[0] += dp / RATE;
-    let p = (*r).f[0];
-    let thump = vent2(&(*r).f[2], &(*r).f[3], BLOOM_K * lowpass(&(*r).f[1], dp, 60.0));
-    let roll = BLOOM_R * p * snd_band(&(*r).n[0], 18.0, 70.0, RATE);
-    let push = g * (thump + roll) * (1.0 + p);
-    add_push(s, push, push);
+fn jet(r: ptr<function, Roar>, e: Env, g: f32, tear: f32, s: u32) {
+    jet_core(r, e.xs + 0.3 * e.qn, e.rho, g, tear, s, VENT_HZ);
 }
 
-// 5. Whirl: law 1 once per sector of the swarm's light, each heard from its own place on the wall (places 17 to 24), the sum
-// pushing the bulb and the mount.
+// 4. Bloom: the wave as one deflagration. P (in units of Qn) integrates the heat and leaks in TAU_V; it is infrasonic and is never
+// pushed. It swells the thump (dP/dt, 60 Hz, vented) that rings the bulb, the mount and the two slow hull modes (modes 6 and 7,
+// present only for this roar), and (revision 2) it drives the leak: law 3, the jet, with U = sqrt(2 PREF P / rho) and tear 0, so
+// after the wave the rush starts high and slides down as the chamber empties. The 18 to 70 Hz roll of revision 1 is gone.
+// Slot state: f[0..7] and n[0..3] are the jet's; f[8] P, f[9] the thump's 60 Hz pole, f[10], f[11] its vent.
+fn bloom(r: ptr<function, Roar>, e: Env, g: f32, s: u32) {
+    let dp = (e.qn - (*r).f[8]) / TAU_V;
+    (*r).f[8] += dp / RATE;
+    let p = (*r).f[8];
+    let thump = vent2(&(*r).f[10], &(*r).f[11], BLOOM_K * lowpass(&(*r).f[9], dp, 60.0), ROAR_VENT_HZ);
+    let push = g * thump * (1.0 + p);
+    add_push(s, push, push);
+    jet_core(r, p, e.rho, g, 0.0, s, ROAR_VENT_HZ);
+}
+
+// 5. Whirl: law 1 (revision 2: the cascade) once per sector of the swarm's light, each heard from its own place on the wall
+// (places 17 to 24), the sum pushing the bulb and the mount.
 fn whirl(st: ptr<function, Source>, e: Env, sectors: array<f32, 8>, g: f32, s: u32) {
     let fc = 6.0 * (1.16 + e.xs) / COMB_L;
     var sum = 0.0;
@@ -239,12 +268,12 @@ fn whirl(st: ptr<function, Source>, e: Env, sectors: array<f32, 8>, g: f32, s: u
         var c = (*st).cell[k];
         let light = mix(c.prev, sectors[k], e.u) * SECTOR_LIGHT;
         c.q += (1.0 - exp(-6.2831855 * 60.0 / RATE)) * (light - c.q);
-        let qn = c.q / QREF * snd_band(&c.n, 2.0, fc, RATE);
+        let qn = c.q / QREF * cascade(&c.n.seed, &c.sh, fc, FS_HZ);
         let d = (qn - c.d) * RATE;
         c.d = qn;
-        let push = vent2(&c.va, &c.vb, g * COMB_K * d);
+        let push = vent2(&c.va, &c.vb, g * COMB_K * d, ROAR_VENT_HZ);
         sum += push;
-        Heard[(17u + k) * N + s] += DIRECT * lowpass(&c.l5, push, 500.0);
+        Heard[(17u + k) * N + s] += push;
         (*st).cell[k] = c;
     }
     add_push(s, sum, sum);

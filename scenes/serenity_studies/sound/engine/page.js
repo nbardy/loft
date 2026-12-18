@@ -370,13 +370,14 @@ const tearBlock = () => {
   <a href="roar/tear/crystal-before-after.png"><img src="roar/tear/crystal-before-after.png" alt="crystal, before and after the fix: spectrogram and waveform" loading="lazy"></a>`
 }
 const roarScores = () => {
-  const sc = optional('roar/scores.json')
-  if (!sc) return missing('The roars\' predictions (<code>roar/scores.json</code>) are')
-  const hits = sc.cells.filter(c => c.verdict === 'hit').length
-  return `<h3>The five roars: predictions against measurements</h3>
-  <p class="note">${hits} of ${sc.cells.length} cells hit. Each roar alone (no shell strikes, no hit, no throat wheel) on the crowded-glass swarm, level solved so its 20–400 Hz rms over 0–6 s equals the reference's; written before any bake, in <code>design_docs/roar_sources.md</code>. A miss is information, and no roar was retuned to hit a prediction.</p>
-  <div class="scroll"><table><tr><th>roar</th><th>quantity</th><th>predicted</th><th>measured</th><th></th></tr>${sc.cells.map(c =>
-    `<tr${c.verdict === 'miss' ? ' class="missrow"' : ''}><td>${c.roar} ${esc(c.name)}</td><td>${esc(c.quantity)}</td><td>${esc(c.predicted)}</td><td>${esc(c.measured)}</td><td>${c.verdict === 'miss' ? '<b class="miss">miss</b>' : 'hit'}</td></tr>`).join('')}</table></div>`
+  const sc = optional('roar/scores-r2.json'), s1 = optional('roar/r1/scores.json')
+  if (!sc) return missing('The roars\' predictions (<code>roar/scores-r2.json</code>) are')
+  const live = sc.cells.filter(c => c.verdict !== 'dropped'), hits = live.filter(c => c.verdict === 'hit').length
+  const h1 = s1 ? s1.cells.filter(c => c.verdict === 'hit').length : null
+  return `<h3>The roars: revision 2 predictions against measurements, revision 1 beside</h3>
+  <p class="note">Revision 2: ${hits} of ${live.length} cells hit${h1 === null ? '' : ` (revision 1: ${h1} of ${s1.cells.length})`}. Each roar alone (no shell strikes, no hit, no throat wheel) on the crowded-glass swarm, level solved so its 20–400 Hz rms over 0–6 s equals the reference's. The predictions are in <code>design_docs/roar_sources.md</code> (revision 2 written after seeing revision 1's render). A miss is information, and no roar was tuned to hit a prediction. Roar 0 and the jet (3) are unchanged from revision 1 and are not in the table. Measured by a program; nobody has listened.</p>
+  <div class="scroll"><table><tr><th>roar</th><th>quantity</th><th>predicted</th><th>measured</th><th>rev. 1</th><th></th></tr>${sc.cells.map(c =>
+    `<tr${c.verdict === 'miss' ? ' class="missrow"' : ''}><td>${c.roar} ${esc(c.name)}</td><td>${esc(c.quantity)}</td><td>${esc(c.predicted)}</td><td>${esc(c.measured)}</td><td>${esc(c.revision_1 ?? '')}</td><td>${c.verdict === 'miss' ? '<b class="miss">miss</b>' : esc(c.verdict)}</td></tr>`).join('')}</table></div>`
 }
 const section = (row, compact = false) => `${row.block === 'tear' ? tearBlock() : ''}${row.heading ? `<h3>${esc(row.heading)}</h3>` : ''}<section>
   <h2>${esc(row.id)} · ${esc(row.title)}</h2>
@@ -421,7 +422,11 @@ function pageBody() {
   for (const r of rows) if (r.section) { const at = names.indexOf(r.section); if (at >= 0) names.splice(at, 1); names.push(r.section) }   // by last appearance
   names.reverse()
   const earlier = rows.filter(r => !r.section)
-  const block = (title, list, open) => `<details${open ? ' open' : ''}><summary><b>${esc(title)}</b> · ${list.length} stages</summary>${list.map(r => section(r, !!r.section)).join('\n')}</details>`
+  // a row's `fold` puts it, at the end of its section, under a closed <details> of that title
+  const block = (title, list, open) => {
+    const main = list.filter(r => !r.fold), folds = [...new Set(list.filter(r => r.fold).map(r => r.fold))]
+    return `<details${open ? ' open' : ''}><summary><b>${esc(title)}</b> · ${list.length} stages</summary>${main.map(r => section(r, !!r.section)).join('\n')}${folds.map(f => `<details><summary><b>${esc(f)}</b></summary>${list.filter(r => r.fold === f).map(r => section(r, true)).join('\n')}</details>`).join('')}</details>`
+  }
   return [...names.map((n, i) => block(n, rows.filter(r => r.section === n), i === 0)), block('Earlier stages', earlier, false)].join('\n')
     .replace(/(<details open>.*?<\/details>)/s, (m) => m.replace(/<\/details>$/, `${roarScores()}</details>`))
 }
@@ -442,6 +447,7 @@ audio,video{width:100%;display:block;margin:2px 0 8px}video{background:#000}
 .miss{color:var(--bad)}details{border-top:1px solid var(--line);padding:6px 0}summary{cursor:pointer;padding:8px 0;font-size:16px}img{max-width:100%;height:auto;border:1px solid var(--line)}.missrow td{background:rgba(179,38,30,.12)}code{font-size:.9em}
 </style></head><body><main>
 <h1>Serenity opening: the audio engine, stage by stage</h1>
+<p><a href="cut/index.html">The cut, scored: interior scene, timeline, meters</a></p>
 <p>The newest work is the first section, open: five different physical sources for the fire roar, the tear's fix, and two combinations. Everything older is folded under <i>Earlier stages</i>. Nobody has listened to the new stems yet; the tables are measurements, not judgements.</p>
 <p>The film's opening (the firefly chamber, 0–13 s of 18) with its original score first, then each stage of the audio-engine work in the same mix: same rest of the film, same master, one chamber gain per stage so 0–5 s is ${num(target, 1)} LUFS (the original plus ${OFFSET} LU, as in study round 3). Listen on headphones or on speakers with bass; the loudness is already matched, so compare by ear rather than by volume knob. The tables give the meters and the original's beside them.</p>
 ${haveFilm ? '' : '<p class="note"><b>Picture clips skipped:</b> the film file <code>out/serenity-cinema/Serenity-Cinema-48.mp4</code> was not found.</p>'}
