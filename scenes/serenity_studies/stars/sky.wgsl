@@ -1185,11 +1185,12 @@ fn starlightLayer(P0: vec2f,px: Pixel,cells: f32,occ: f32,v0: f32,slope: f32,hot
                 let depth = clamp((fract(rnd.w*61.7)-.5*(1.-SANDWICH5))/SANDWICH5,0.,1.);
                 let lit = exp(-tauEff*depth*REDDEN)*(NIGHT_K*exp2(-1.3288*v)*seen/px.solid);
                 if(bright){
-                    // Camera glare in pixel units: a Moffat halo (beta 2.5) holding 6% of the light, 14% and
-                    // wider with `glare`, in the star's full colour; spikes along the frame axes with `glare`.
-                    let a2 = mix(9.,30.,glare);
-                    let r2 = dot(d,d);
-                    let halo = .477*pow(1.+r2/a2,-2.5)/a2;
+                    // Camera glare in pixel units, the shape Bruneton 2020 fits for bloom from Spencer et al. 1995's
+                    // f1: (1 + r/r0)^-3, normalised by 1/(pi r0^2); 6% of the light (r0 1.5 px), 14% (r0 3 px) with
+                    // `glare`, in the star's full colour while its core saturates white; spikes with `glare`.
+                    let r0 = mix(1.5,3.,glare);
+                    let x = 1.+length(d)/r0;
+                    let halo = 1./(3.14159*r0*r0*x*x*x);
                     let hw = mix(.06,.14,glare);
                     let spikes = glare*.5*(exp(-abs(d.x)/7.)*exp(-d.y*d.y/.5)+exp(-abs(d.y)/7.)*exp(-d.x*d.x/.5))/(4.*7.*1.2533*.7071);
                     let edge = 1.-smoothstep(.36,.5,max(abs(P.x-id.x-.5),abs(P.y-id.y-.5)));

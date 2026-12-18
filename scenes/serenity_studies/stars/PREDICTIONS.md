@@ -372,3 +372,18 @@ cut bright clouds instead of sitting on them; dust rougher (sigma_ln 1.3 in the 
 | Mean dust opacity (probe) | .173 | | .13-.18 |
 | Sky pass at 1200 | 2.25 ms (5.5x) | .41 ms | 1.6-2.0 ms (4-5x): tables remove ~14 x (5 pow/exp2) per pixel, the pixel integral adds 4 erf per star drawn (~13 stars) |
 | Pre-launch pixels = variant 0 | yes | | yes |
+
+### Sources read for the stars (round 5)
+
+| Source | What it gave | Used |
+|---|---|---|
+| E. Bruneton 2020, *Real-time high-quality rendering of non-rotating black holes*, arXiv:2010.08735, §3.3.2 and §3.4.3; code github.com/ebruneton/black_hole_shader (`bloom/bloom_filters_generator.cc`) | Each star is a 1x1 square weighted by its overlap with the pixel, f(w)f(h), f(x) = max(1-|x|, 0): energy exact wherever it sits. Bloom before tone mapping, fitted to Spencer's f1: `pow(0.02/(r/r0 + 0.02), 3)`, i.e. (1 + r/r0)^-3 | the same idea with a Gaussian PSF in place of the box (the overlap of a Gaussian with the pixel square); the halo shape (1 + r/r0)^-3 |
+| O. James, E. von Tunzelmann, P. Franklin, K. Thorne 2015, *Gravitational lensing by spinning black holes ... Interstellar*, arXiv:1502.03808, App. A.3.1 | Beams of radius 2 px with a truncated Gaussian, designed so a star on a pixel centre and one between four pixels differ by at most 2% | the 2% target of the shift test |
+| photutils `GaussianPRF` (photutils/psf/functional_models.py) | the pixel-integrated Gaussian: flux/4 [erf((x0+.5)/(sqrt2 s)) - erf((x0-.5)/(sqrt2 s))] [same in y] | the star formula, with Winitzki's erf approximation |
+| G. Spencer, P. Shirley, K. Zimmerman, D. Greenberg 1995, *Physically-based glare effects for digital images* (the PDF did not open); via Yoshida et al. 2008 citing Vos 1984: PSF(theta) = .384 f0 + .478 f1 + .138 f2, f1 = 20.91/(theta+.02)^3, f2 = 72.37/(theta+.02)^2 | glare is a power-law wing; the eye's is r^-2 to r^-3 | a camera wing r^-3 in pixel units (a camera, not an eye, takes this shot) |
+| Stellarium `StelSkyDrawer.cpp` | stars under 1.2 px radius drawn as a fixed sprite with luminance scaled r^3/1.728 so faint stars fade instead of shrinking; brightness clamped and radius compressed for the brightest | the same principle: faint stars keep one PSF and only lose flux; the brightest get size from a wing, not a larger core |
+| Gaia Sky star rendering docs | billboards preferred to GL_POINTS; size from a power of brightness | not used (sprites are a raster tool) |
+| Ballesteros 2012, arXiv:1201.1809, eq. 14: T = 4600 [1/(.92(B-V)+1.7) + 1/(.92(B-V)+.62)] | star temperature from colour index | not needed: colours are drawn directly as temperatures through the existing blackbody tint |
+| Ritschel et al. 2009, Kakimoto et al., Hullin et al. 2011 | not opened (403); known: spikes and starbursts are the Fraunhofer pattern of the aperture | spikes only in the bold variant, as a lens choice |
+
+Scintillation: none from space, so nothing in the sky depends on time.
