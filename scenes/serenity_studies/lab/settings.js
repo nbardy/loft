@@ -13,7 +13,7 @@ function labSettings(V) {
   const FILM=Object.freeze({
     spawnRate:116,speed:.32,radius:.110,pull:.020,bias:.22,spin:.65,echoes:true,
     stretch:null,cap:30,quantum:1,linger:1,cues:[],edge:null,pilot:null,
-    curve:null,
+    curve:null,signal:null,dist:0,any:false,
     look:0,view:'axis',
     gas:1,local:0,haze:1,size:1,gain:1,cue:0,strike:1,fill:false,arms:null,
     clock:'loop',
@@ -35,6 +35,10 @@ function labSettings(V) {
     return 1+Math.ceil(96*1.09*s.radius*stretchOf(s)*(1+s.bias))+s.quantum-1
   }
 
+  // A nudge from distance d arrives after 1+ceil(96 d/speed) ticks; the inbox ring holds 128, so with d < radius the
+  // slowest usable speed is 96*radius/126 (radius/1.31 s). Below it the delay would wrap onto earlier ticks.
+  const signalLimit=radius=>96*radius/126
+  const CHAMBER=.87 // the glass's widest diameter, for "time to cross the chamber"
   const STATION_FILL=[1.74,.34]
   const LEAD=140
   const FREE_AT=7 // film seconds at which the free clock holds
@@ -83,13 +87,15 @@ function labSettings(V) {
   }
   // studies.cjs dials() with the lab's state, plus row 265 from the camera study.
   function dials(s,tick=0) {
-    const d=new Float32Array(268*4)
+    const d=new Float32Array(269*4)
     d.set([s.spawnRate,s.speed,s.radius,s.pull,+s.echoes,1,leadAt(s,tick),0,1,0,1.30,76,0,-1000,-1000,0,0,s.bias,s.spin,0])
     d.set([stretchOf(s),s.cap,s.quantum,s.linger],261*4)
     d.set([0,1,2,3].map(k=>s.cues[k]??-1),262*4)
     d.set([1e4,1,ORIGINAL.lead-1,0],263*4)
     d.set([s.look,s.edge??0,s.pilot??0,0],264*4)
     if(s.fill)d.set(STATION_FILL,265*4)
+    // Row 268: signal speed (0 = instant), wave distance blend, any direction. All zero is the film.
+    d.set([s.signal===null?0:Math.max(s.signal,signalLimit(s.radius)),s.dist,+s.any,0],268*4)
     // Rows 266 and 267 stay zero for the film's own envelopes.
     if(s.curve) {
       const p=curveParams(s.curve)
@@ -131,6 +137,12 @@ function labSettings(V) {
     {id:'stepped',label:'Stepped front',note:'A relay clock of 8 Hz: the front moves in shells.',items:[choice('off',{quantum:1}),choice('on',{quantum:12})]},
     {id:'pilot',label:'Pilot',note:'When the axis is lit from outside the swarm.',items:[
       choice('periodic',{cues:[]}),choice('beat cues',{cues:[.85,2.7]})]},
+    {id:'signal',label:'Signal and wave',note:'Signal speed: how long a nudge takes to travel. Wave: how the ignition measures distance and which way it may run. Rim spread so there are neighbours round the glass.',items:[
+      choice('film',{signal:null,dist:0,any:false}),
+      choice('slow signal, film wave',{signal:.25,dist:0,any:false}),
+      choice('true-distance wave, any direction, rim',{signal:null,dist:1,any:true,edge:3,pilot:.12}),
+      choice('both',{signal:.25,dist:1,any:true,edge:3,pilot:.12})]},
+    {id:'any',label:'Wave direction',note:'Outward only is the film. Any direction lets the wave run round the glass or inward; the refractory rule (an ember ignites at most once per 0.54 of its cycle) stops it re-igniting itself.',items:[choice('outward only',{any:false}),choice('any direction',{any:true})]},
     {id:'clock',label:'Clock',note:'loop replays the opening every 8 s, same seed. free holds the film clock at 7 s and runs on (pressure builds, the arms open, the swarm thins). film runs into the launch.',items:[
       choice('loop 8 s',{clock:'loop'}),choice('free',{clock:'free'}),choice('film',{clock:'film'})]},
   ]
@@ -179,6 +191,8 @@ function labSettings(V) {
     const glass=name('glass');bits.push(glass==='film'?'film glass':glass?glass+' glass':`gas ${num(s.gas)}`)
     if(s.fill)bits.push('bulb filled')
     if(s.cues.length)bits.push('pilot cues '+s.cues.join(', ')+' s')
+    if(s.signal!==null)bits.push(`signal ${num(s.signal)} u/s`)
+    if(s.dist>0||s.any)bits.push(`wave by ${s.dist>=1?'true distance':s.dist>0?Math.round(100*s.dist)+'% true distance':'axis distance'}${s.any?', any direction':''}`)
     if(s.quantum>1)bits.push(`stepped front (${s.quantum} ticks)`)
     if(!s.echoes)bits.push('no echoes')
     return bits.join(', ')
@@ -195,10 +209,11 @@ function labSettings(V) {
     const handles=s.curve?`{attack:${num(s.curve.attack)},kneeT:${num(s.curve.kneeT)},kneeK:${num(s.curve.kneeK)},tail1:${num(s.curve.tail1)},wave:${num(s.curve.wave)}}`:'null'
     return `// ${describe(s)}\n{kind:'look',name:'lab',look:${s.look},view:'${s.view}',\n`+
       ` glowCurve:${glowCurve}, // film: null. envelope=smoothstep(0,attack,t)*((1-knee)*exp(-(t-attack-.004)/tFast)+knee*exp(-(t-attack-.004)/tSlow)); the wave ignition uses time constants x wave (and x 7.5/(6+3*volatility)), the clock flash x 13/(13+4*escape)\n`+
+      ` signal:{speed:${s.signal===null?'null':num(Math.max(s.signal,signalLimit(s.radius)))},waveDistance:${num(s.dist)},anyDirection:${s.any}}, // speed in units/s (null = instant, the film); waveDistance 0 = from the axis (film), 1 = true distance between embers\n`+
       ` glowHandles:${handles}, // what the editor shows: time to peak, knee time and level, seconds to 1%, wave factor\n`+
       ` line:${JSON.stringify(describe(s))},\n timing:${fmt(t)},\n camera:{${Object.entries(camera).map(([k,v])=>k+':'+(typeof v==='number'?num(v):v)).join(',')}}}`
   }
   return {FILM,STATE_KEYS,TIMING_KEYS,CHOICES,SEEN,OWNER,lookNames,dials,leadAt,stretchOf,filmStretch,frontSpeed,CROSS,
-    lingerToTenth,longestHop,curveParams,curveValid,glowAt,readouts,CURVES,matches,activeItem,toHash,fromHash,describe,toVariant,same,STATION_FILL,LEAD,FREE_AT,LOOP}
+    lingerToTenth,longestHop,signalLimit,CHAMBER,curveParams,curveValid,glowAt,readouts,CURVES,matches,activeItem,toHash,fromHash,describe,toVariant,same,STATION_FILL,LEAD,FREE_AT,LOOP}
 }
 if(typeof module!=='undefined')module.exports=labSettings

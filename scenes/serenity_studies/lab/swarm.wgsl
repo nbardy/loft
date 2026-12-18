@@ -197,6 +197,9 @@ fn indexOf(c:vec3i)->u32 {return u32(c.x+16*(c.y+16*c.z));}
 // Multiplying simultaneous 1+pull factors becomes integer addition in log2
 // space. Leave the high bit for the heat front. All simultaneous
 // 3072 * 2^21 * (log2(1.1) + 23*log2(1.0035)) < 1.64e9 < 2^31.
+// Lab fork: a finite signal speed only moves a sender's nudge to a later slot. A sender adds at most once per slot
+// (its next flash is a whole period later, 64 ticks at the fastest clock, against delays under 127 ticks that are the
+// same for a given receiver), so a slot still holds at most one nudge per neighbour: the bound is unchanged.
 // Atomic addition and OR then commute even at the peak of a wave.
 const ignition = 0x80000000u;
 const scaleLog = 2097152.;
@@ -326,8 +329,16 @@ fn signal(@builtin(global_invocation_id) gid:vec3u) {
                         let receiver=Flies[j].pos.xy;
                         let rb=length(receiver);
                         let dr=rb-r;
-                        if dr>.004 {
-                            let travel=(96.*dr+.09*96.*length(d))*stretch;
+                        // Lab fork, Dials row 268 = (signal speed u/s, 0 = instant; wave distance blend 0 axis .. 1 true;
+                        // any direction; 0). All zero is the film: the original test and travel term below.
+                        let lab=Dials[268];
+                        if dr>.004 || (lab.z!=0. && rb>.0001 && length(d)>.0001) {
+                            var travel=(96.*dr+.09*96.*length(d))*stretch;
+                            if lab.y!=0. || lab.z!=0. {
+                                // Distance along the radius from the axis (film) to the true distance between the embers;
+                                // inward hops (dr < 0) travel by |dr|.
+                                travel=(96.*mix(abs(dr),length(d),lab.y)+.09*96.*length(d))*stretch;
+                            }
                             // dr > .004 keeps rb nonzero. Use one direction
                             // per tick, independent of the camera and draw order.
                             let skew=1.+dot(receiver,Vessel[0].relayBias)/rb;
@@ -339,7 +350,11 @@ fn signal(@builtin(global_invocation_id) gid:vec3u) {
                         }
                     }
                     if a.age!=0. {continue;}
-                    atomicAdd(&Inbox[ring*j+((Vessel[0].tick+1u)&wrap)],direct);
+                    // Lab fork: a finite signal speed delays the nudge by its distance; 0 is the film's next tick.
+                    // The host keeps speed >= 96*radius/126 so the delay is at most 127 ticks and never wraps the ring.
+                    var arrive=Vessel[0].tick+1u;
+                    if Dials[268].x>0. {arrive+=min(126u,u32(ceil(96.*length(d)/Dials[268].x)));}
+                    atomicAdd(&Inbox[ring*j+(arrive&wrap)],direct);
                     if Dials[1].x==0. || outside || Flies[j].escape>0. {continue;}
                     let path=length(d+a.mirror.xyz);
                     if path<.42 {

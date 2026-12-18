@@ -31,7 +31,7 @@ const effective=()=>{
 }
 
 // ---- GPU: the Loft plan, run as swarm-gpu.js runs the original -----------------------
-const WORDS={Dials:268*4,Vessel:40,Flies:3072*36,Inbox:3072*128,Cells:4096,Sprites:3072*16,Trace:2048*8}
+const WORDS={Dials:269*4,Vessel:40,Flies:3072*36,Inbox:3072*128,Cells:4096,Sprites:3072*16,Trace:2048*8}
 async function makeSim(device,bundle) {
   const {plan,record}=bundle
   const B=GPUBufferUsage,SH=GPUShaderStage
@@ -40,6 +40,7 @@ async function makeSim(device,bundle) {
     buffers[label]=device.createBuffer({label,size:words*4,usage:B.STORAGE|B.COPY_DST|B.COPY_SRC|(label==='Vessel'?B.INDIRECT:0)})
   }
   const history=device.createBuffer({label:'History',size:1024*32*4,usage:B.STORAGE|B.COPY_DST|B.COPY_SRC})
+  const angles=device.createBuffer({label:'Angles',size:1024*32*4,usage:B.STORAGE|B.COPY_DST|B.COPY_SRC})
   const authored=plan.passes.map(p=>p.Authored).filter(p=>p&&['feed','drift','signal','collect'].includes(p.label))
   if(authored.length!==4)throw Error('The plan lacks the four swarm passes')
   const entries=new Map()
@@ -63,8 +64,9 @@ async function makeSim(device,bundle) {
   const recLayout=device.createBindGroupLayout({entries:[
     {binding:0,visibility:SH.COMPUTE,buffer:{type:'read-only-storage'}},
     {binding:1,visibility:SH.COMPUTE,buffer:{type:'read-only-storage'}},
-    {binding:2,visibility:SH.COMPUTE,buffer:{type:'storage'}}]})
-  const recGroup=device.createBindGroup({layout:recLayout,entries:[buffers.Vessel,buffers.Flies,history].map((buffer,binding)=>({binding,resource:{buffer}}))})
+    {binding:2,visibility:SH.COMPUTE,buffer:{type:'storage'}},
+    {binding:3,visibility:SH.COMPUTE,buffer:{type:'storage'}}]})
+  const recGroup=device.createBindGroup({layout:recLayout,entries:[buffers.Vessel,buffers.Flies,history,angles].map((buffer,binding)=>({binding,resource:{buffer}}))})
   const recorder=await device.createComputePipelineAsync({label:'record',
     layout:device.createPipelineLayout({bindGroupLayouts:[globals,recLayout]}),
     compute:{module:device.createShaderModule({label:'record',code:record}),entryPoint:'record'}})
@@ -72,6 +74,7 @@ async function makeSim(device,bundle) {
   function reset(enc) {
     for(const [key,buffer] of Object.entries(buffers))if(key!=='Dials')enc.clearBuffer(buffer)
     enc.clearBuffer(history)
+    enc.clearBuffer(angles)
   }
   // One dispatch chain per tick; each dispatch sees the previous one's writes.
   function advance(enc,ticks) {
@@ -89,7 +92,7 @@ async function makeSim(device,bundle) {
     }
     pass.end()
   }
-  return {buffers,history,reset,advance}
+  return {buffers,history,angles,reset,advance}
 }
 
 function decodeArms(bytes) {
@@ -215,9 +218,9 @@ async function boot() {
   let tickLog=[],fpsLog=[],gpuLog=[]
   let live={alive:0,alignment:0,opening:0,heat:0,light:0,pressure:0,hinge:0,births:0}
   const stripSpan=1024
-  const strip={rings:new Float32Array(stripSpan*20),ticks:new Int32Array(stripSpan),fire:new Uint8Array(stripSpan),glow:new Float32Array(stripSpan),latest:0,seen:0}
+  const strip={rings:new Float32Array(stripSpan*20),ticks:new Int32Array(stripSpan),fire:new Uint8Array(stripSpan),glow:new Float32Array(stripSpan),ang:new Float32Array(stripSpan*32),latest:0,seen:0}
   // The loop's strip sweeps like a scope: column x is film time x/96 s, overwritten run after run.
-  const sweep={rings:new Float32Array(S.LOOP*20),fire:new Uint8Array(S.LOOP),glow:new Float32Array(S.LOOP),run:new Int32Array(S.LOOP).fill(-1),current:0,cursor:-1}
+  const sweep={rings:new Float32Array(S.LOOP*20),ang:new Float32Array(S.LOOP*32),fire:new Uint8Array(S.LOOP),glow:new Float32Array(S.LOOP),run:new Int32Array(S.LOOP).fill(-1),current:0,cursor:-1}
   function upload(s,at) {device.queue.writeBuffer(sim.buffers.Dials,0,S.dials(s,at))}
   function restart() {
     epoch++
@@ -236,7 +239,7 @@ async function boot() {
   }
 
   // ---- read-backs ----
-  const readA=device.createBuffer({size:256+1024*128,usage:B.COPY_DST|B.MAP_READ})
+  const readA=device.createBuffer({size:256+2*1024*128,usage:B.COPY_DST|B.MAP_READ})
   const readB=device.createBuffer({size:3072*64,usage:B.COPY_DST|B.MAP_READ})
   let readingA=false,readingB=false,lastA=-1e9,lastB=-1e9
   function parseA(data,sequence) {
@@ -252,10 +255,13 @@ async function boot() {
       for(let k=0;k<20;k++)strip.rings[slot*20+k]=f[w+12+k]
       strip.fire[slot]=u[w+3]?1:0
       strip.glow[slot]=f[w+4]
+      const wa=32832+r*32
+      for(let k=0;k<32;k++)strip.ang[slot*32+k]=u[wa+k]/4096
       strip.latest=Math.max(strip.latest,t)
       const x=t-S.LEAD-1
       if(x>=0&&x<S.LOOP) {
         for(let k=0;k<20;k++)sweep.rings[x*20+k]=f[w+12+k]
+        for(let k=0;k<32;k++)sweep.ang[x*32+k]=strip.ang[slot*32+k]
         sweep.fire[x]=u[w+3]?1:0;sweep.glow[x]=f[w+4];sweep.run[x]=epoch;sweep.cursor=x
       }
     }
@@ -334,7 +340,7 @@ async function boot() {
     }
     draw(enc,paused?0:(1-debt)/96)
     const pollA=!readingA&&now-lastA>=100,pollB=!readingB&&now-lastB>=600
-    if(pollA){enc.copyBufferToBuffer(sim.buffers.Vessel,0,readA,0,160);enc.copyBufferToBuffer(sim.history,0,readA,256,131072)}
+    if(pollA){enc.copyBufferToBuffer(sim.buffers.Vessel,0,readA,0,160);enc.copyBufferToBuffer(sim.history,0,readA,256,131072);enc.copyBufferToBuffer(sim.angles,0,readA,256+131072,131072)}
     if(pollB)enc.copyBufferToBuffer(sim.buffers.Sprites,0,readB,0,3072*64)
     device.queue.submit([enc.finish()])
     pending++
@@ -419,6 +425,16 @@ const CONTROLS=[
       fmt:v=>v<=1?'smooth':`${f2(v,0)} ticks · ${f2(96/v,0)} Hz steps`,line:'1 is smooth. Larger makes the front advance in discrete shells.'},
     {key:'pilot',label:'Pilot core',scale:LIN(.03,.3),round:.001,film:()=>.059,kind:'live',
       get:s=>s.pilot??.059,reset:null,fmt:v=>f2(v,3),line:'Radius of the axis core the pilot ignites. Widen it when the axis is sparse.'}]},
+  {group:'Signal',items:[
+    {key:'signal',label:'Signal speed',scale:LOG(.05,20),round:.01,film:()=>20,kind:'live',reset:null,
+      get:s=>s.signal??20,set:v=>v>=19?null:v,
+      fmt:(v,s)=>s.signal===null?'instant (film)':`${f2(Math.max(v,S.signalLimit(s.radius)),2)} u/s`,
+      line:s=>{const lim=S.signalLimit(s.radius),v=s.signal===null?null:Math.max(s.signal,lim)
+        return v===null?`Instant: every neighbour inside the radius feels a flash on the next tick, near or far. Slowest allowed at this radius: ${f2(lim,3)} u/s.`
+          :`A nudge takes ${f2(s.radius/v,2)} s to cross one radius and ${f2(S.CHAMBER/v,1)} s to cross the chamber. Slowest allowed here: ${f2(lim,3)} u/s.`}},
+    {key:'dist',label:'Wave measures distance',scale:LIN(0,1),round:.05,film:()=>0,kind:'live',
+      fmt:v=>v===0?'from the axis (film)':v>=1?'true distance':`${f2(v*100,0)} % true distance`,
+      line:'0: the relay delay follows how far out the receiver is from the axis (film). 1: the true distance between the two embers, so a wave can run round the glass.'}]},
   {group:'Flash',items:[
     {key:'linger',label:'Glow linger',scale:LIN(.3,4),round:.05,film:()=>FILM.linger,kind:'live',
       fmt:v=>`${f2(v)}× · ${f2(S.lingerToTenth(v))} s to a tenth`,line:'How long a flash takes to fall dark. Shorter is a more obvious blink; the wave is unchanged.'}]},
@@ -617,6 +633,11 @@ let cueRow,curveEditor
 let hashTimer=0
 function setState(patch) {
   state={...state,...patch}
+  // The nudge delay may not wrap the 128-tick inbox ring: refuse speeds under the limit for this radius.
+  if(state.signal!==null&&state.signal<S.signalLimit(state.radius)-1e-9) {
+    state.signal=Math.ceil(S.signalLimit(state.radius)*1000)/1000
+    toast(`Signal speed held at ${state.signal} u/s: slower would wrap the 128-tick ring at this radius`)
+  }
   refresh()
 }
 function refresh() {
@@ -717,9 +738,12 @@ function endHold(what) {
 }
 
 // ---- the strip: ring brightness against time, axis at the top, glass at the bottom ------------
-function drawStrip(L) {
-  const cv=$('strip'),ctx=cv.getContext('2d')
-  const W=cv.width,H=cv.height,R=14,span=768,bottom=R*8
+// One time-against-something map. src 'rings': 14 radial rings (axis top), with the glow line and pilot marks.
+// src 'ang': 32 angles round the rim (outer half of the wall), brightness against time.
+function drawMap(L,cv,src,R,rowH) {
+  const ctx=cv.getContext('2d')
+  const W=cv.width,H=cv.height,span=768,bottom=R*rowH
+  const stride=src==='rings'?20:32
   ctx.fillStyle='#101112';ctx.fillRect(0,0,W,H)
   // Columns of the picture, from the scrolling history or from the loop's sweep.
   const col=new Float32Array(span*R),glow=new Float32Array(span),fire=new Uint8Array(span),has=new Uint8Array(span),old=new Uint8Array(span)
@@ -730,10 +754,10 @@ function drawStrip(L) {
     for(let x=0;x<span;x++) {
       if(sw.run[x]<0)continue
       has[x]=1;old[x]=sw.run[x]!==L.epoch;glow[x]=sw.glow[x];fire[x]=sw.fire[x]
-      for(let r=0;r<R;r++)col[r*span+x]=sw.rings[x*20+r]
+      for(let r=0;r<R;r++)col[r*span+x]=sw[src][x*stride+r]
     }
   }else{
-    const {rings,ticks,latest}=L.strip
+    const {ticks,latest}=L.strip
     if(!latest)return
     // Left-aligned until the first full window, then scrolling.
     first=Math.max(1,latest-span+1)
@@ -741,9 +765,10 @@ function drawStrip(L) {
       const t=first+x,slot=((t%1024)+1024)%1024
       if(ticks[slot]!==t)continue
       has[x]=1;glow[x]=L.strip.glow[slot];fire[x]=L.strip.fire[slot]
-      for(let r=0;r<R;r++)col[r*span+x]=rings[slot*20+r]
+      for(let r=0;r<R;r++)col[r*span+x]=L.strip[src][slot*stride+r]
     }
   }
+  // Rings are each normalised to themselves (the radial wave is a front across rings); angles share one scale.
   const p=new Float32Array(R);let top1=0
   for(let r=0;r<R;r++) {
     const row=[];for(let x=0;x<span;x++)if(has[x])row.push(col[r*span+x])
@@ -752,7 +777,7 @@ function drawStrip(L) {
   }
   const img=new ImageData(span,R)
   for(let r=0;r<R;r++) {
-    const d=Math.max(p[r],.25*top1)+1e-4
+    const d=(src==='rings'?Math.max(p[r],.25*top1):top1)+1e-4
     for(let x=0;x<span;x++) {
       const o=4*(r*span+x)
       img.data[o+3]=255
@@ -764,31 +789,36 @@ function drawStrip(L) {
   const off=new OffscreenCanvas(span,R);off.getContext('2d').putImageData(img,0,0)
   ctx.imageSmoothingEnabled=false
   ctx.drawImage(off,0,0,W,bottom)
-  // Total glow underneath, a mark where the pilot fires, and seconds.
-  let gmax=1e-6
-  for(let x=0;x<span;x++)if(has[x])gmax=Math.max(gmax,glow[x])
-  ctx.strokeStyle='#ffaa3c';ctx.lineWidth=1.5;ctx.beginPath()
-  for(let x=0;x<span;x++) {
-    const y=bottom+34-28*(has[x]?glow[x]/gmax:0)
-    x?ctx.lineTo(x/span*W,y):ctx.moveTo(0,y)
+  if(src==='rings') {
+    // Total glow underneath and a mark where the pilot fires.
+    let gmax=1e-6
+    for(let x=0;x<span;x++)if(has[x])gmax=Math.max(gmax,glow[x])
+    ctx.strokeStyle='#ffaa3c';ctx.lineWidth=1.5;ctx.beginPath()
+    for(let x=0;x<span;x++) {
+      const y=bottom+34-28*(has[x]?glow[x]/gmax:0)
+      x?ctx.lineTo(x/span*W,y):ctx.moveTo(0,y)
+    }
+    ctx.stroke()
+    ctx.fillStyle='#78c8ff'
+    for(let x=0;x<span;x++)if(has[x]&&fire[x]&&!old[x]) {const X=x/span*W;ctx.beginPath();ctx.moveTo(X-5,0);ctx.lineTo(X+5,0);ctx.lineTo(X,8);ctx.fill()}
   }
-  ctx.stroke()
-  ctx.fillStyle='#78c8ff'
-  for(let x=0;x<span;x++)if(has[x]&&fire[x]&&!old[x]) {const X=x/span*W;ctx.beginPath();ctx.moveTo(X-5,0);ctx.lineTo(X+5,0);ctx.lineTo(X,8);ctx.fill()}
   ctx.font='20px ui-monospace,Menlo,monospace';ctx.fillStyle='#b8b3aa';ctx.strokeStyle='#ffffff30';ctx.lineWidth=1
   // Seconds: film time in the loop; in the scrolling view, seconds since the restart.
   const base=loop?0:first-S.LEAD
   for(let sec=Math.ceil(base/96);sec<=(base+span)/96;sec++) {
     const X=(sec*96-base)/span*W
     ctx.beginPath();ctx.moveTo(X,0);ctx.lineTo(X,bottom+4);ctx.stroke()
-    ctx.fillText(sec+' s',X+4,bottom+34)
+    ctx.fillText(sec+' s',X+4,bottom+(src==='rings'?34:20))
   }
   if(loop&&L.sweep.cursor>=0) {
     const X=(L.sweep.cursor+1)/span*W
     ctx.strokeStyle='#ffffffc0';ctx.beginPath();ctx.moveTo(X,0);ctx.lineTo(X,bottom);ctx.stroke()
   }
-  ctx.fillStyle='#ffffffb0';ctx.fillText('axis',6,22);ctx.fillText('glass',6,bottom-6)
+  ctx.fillStyle='#ffffffb0'
+  if(src==='rings'){ctx.fillText('axis',6,22);ctx.fillText('glass',6,bottom-6)}
+  else{ctx.fillText('rim: 0°',6,22);ctx.fillText('360°',6,bottom-6)}
 }
+const drawStrip=L=>{drawMap(L,$('strip'),'rings',14,8);drawMap(L,$('rim'),'ang',32,3)}
 
 function drawNumbers(L) {
   const live=L.live,n=L.neighbours,r=L.rates()

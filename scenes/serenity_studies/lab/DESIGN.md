@@ -119,3 +119,15 @@ are 77 ms (clock, escape 0) and 110 to 170 ms (wave, mean 133 ms), so the film's
 The editor's handles (attack a, knee time tk and level K, seconds to 1% t1) give the numbers: tSlow = (t1-tk)/ln(K/.02),
 L = (K/2) exp((tk-h)/tSlow), tFast = (tk-h)/ln((1-L)/(K/2)), h = a+.004: both parts equal (K/2 each) at the knee, the tail reaches 1% at t1.
 Handles that would give L >= .9 or a tFast under 4 ms are refused. Copy settings writes `glowCurve:{attack,knee:L,tFast,tSlow,wave}` and `glowHandles`.
+
+## Signal speed and wave distance (added after the owner's note that the signal should take time by distance)
+
+Dials row 268 = (signal speed u/s, wave distance blend, any direction, 0); all zero is the film. In `signal` (forked `swarm.wgsl`):
+- nudge: arrives at `tick + 1 + min(126, ceil(96*|d|/speed))` (speed 0 keeps `tick+1`). The ring holds 128 ticks, so with |d| < radius
+  the slowest legal speed is `96*radius/126` (radius/1.31 s); the host raises anything slower to the limit (toast) and says so on the control.
+  Log-space bound: a slot still receives at most one nudge per neighbour (a sender's next flash is at least 64 ticks later, its delay to a given
+  receiver is the same), so the `strength()` sum bound is unchanged; the comment above it says so.
+- relay travel: `(96*mix(|dr|, |d|, blend) + .09*96*|d|) * stretch` when blend or any-direction is set, else the film's expression; the
+  outward-only test `dr > .004` becomes "or any direction and the two embers are apart" (so inward and tangential hops are allowed).
+- The refractory test `cool` (no ignition within .54 of a clock period of the last one) is untouched and stops immediate ping-pong.
+- The recorder also bins the glow of the outer half of the wall into 32 angles per tick (`Angles`), drawn under the strip.

@@ -28,6 +28,32 @@ async function main(mode) {
   try {
     await sleep(2500)
     if(mode==='smoke') await shot(page,'smoke')
+    if(mode==='signal') {
+      const f=u=>new Float32Array(new Uint32Array([u]).buffer)[0]
+      const defs=await page.evaluate(()=>{const S=lab.S,F=S.FILM,P=Object.fromEntries(S.CHOICES.find(c=>c.id==='signal').items.map(i=>[i.name,i.patch]))
+        return [['film',F],['slow signal, film wave',{...F,...P['slow signal, film wave']}],['true-distance wave, any direction, rim',{...F,...P['true-distance wave, any direction, rim']}],['both',{...F,...P['both']}],
+          ['rim only, film signal and wave (control)',{...F,edge:3,pilot:.12}],
+          ['any direction + true distance + slow signal at 1.0 Hz (refractory stress)',{...F,...P['both'],speed:1,stretch:null}]]})
+      for(const [name,s] of defs) {
+        const full=await page.evaluate(([K,s])=>lab.identity(K,s,{flies:true,history:true}),[140+768,s])
+        const al=[],gl=[];for(let tick=141;tick<=908;tick++){const w=((tick-1)&1023)*32;al.push(f(full.history[w+2]));gl.push(f(full.history[w+4]))}
+        const win=al.slice(96*2-1),mean=win.reduce((a,b)=>a+b,0)/win.length
+        const g=gl.slice(96*2-1).sort((a,b)=>a-b),q=p=>g[Math.floor(p*(g.length-1))]
+        // Phase structure of the rim embers: |mean exp(i(2 pi phase - m azimuth))| for m = 0..3 (m = 0 is global locking).
+        const rim=[];for(let i=0;i<3072;i++){const o=36*i;if(!full.flies[o+8]||f(full.flies[o+7])>0)continue
+          const x=f(full.flies[o]),y=f(full.flies[o+1]),z=-f(full.flies[o+2]),u=Math.max(0,Math.min(1,(z-1.354)/.845)),wall=.433-.075*u-.264*u*u
+          if(Math.hypot(x,y)>.5*wall)rim.push([2*Math.PI*f(full.flies[o+9]),Math.atan2(y,x)])}
+        const R=[0,1,2,3].map(m=>{let a=0,b=0;for(const [p,az] of rim){a+=Math.cos(p-m*az);b+=Math.sin(p-m*az)};return (Math.hypot(a,b)/rim.length).toFixed(2)})
+        const dr=full.vessel
+        console.log(`${name}\n   synchrony mean 2-8 s ${mean.toFixed(2)}, at 8 s ${al.at(-1).toFixed(2)}, min ${Math.min(...win).toFixed(2)}, max ${Math.max(...win).toFixed(2)}; rim phase order m0..m3 ${R.join(' ')} (${rim.length} rim embers); glow p10 ${q(.1).toFixed(1)} median ${q(.5).toFixed(1)} p90 ${q(.9).toFixed(1)}; at 8 s: light ${f(dr[7]).toFixed(3)} heat ${f(dr[9]).toFixed(3)} pressure ${f(dr[11]).toFixed(3)} opening ${f(dr[8]).toFixed(3)} live ${dr[1]}`)
+      }
+    }
+    if(mode==='rim') {
+      await page.evaluate(()=>lab.set({view:'axis',edge:3,pilot:.12,signal:.25,dist:1,any:true}));await page.evaluate(()=>lab.restart());await sleep(8500)
+      await page.evaluate(()=>{document.getElementById('panel').scrollTo(0,0)});await shot(page,'rim-map-both')
+      await page.evaluate(()=>lab.set({signal:null,dist:0,any:false}));await sleep(9000);await shot(page,'rim-map-film-rim')
+      await page.evaluate(()=>{document.querySelector('[data-key=signal]').scrollIntoView({block:'center'})});await sleep(300);await shot(page,'signal-controls')
+    }
     if(mode==='glow') {
       const f=u=>new Float32Array(new Uint32Array([u]).buffer)[0]
       const names=['film 1.0','linger 2.5','snap with a tail','snap, short tail','snap, low knee']
