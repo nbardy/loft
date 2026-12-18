@@ -454,3 +454,241 @@ rms, peak, four band shares, the loudest 100 ms). A scene could say what it will
 `stages.json` rows hold a title and a note, not the `--set` list that made the stem.
 
 **Bakes (D).** `rim`. None wasted. Total 10 of 10: A 4 (2 wasted), dumps 2, B 1, C 2, D 1.
+
+
+## 18 Dec 2026: Use 2, the opening again (reworked engine)
+
+Same scene, same author tools, on Rework 2: `opening.loft`, `opening.wgsl`, `swarm_sound.wgsl` (unchanged), `bake.js`.
+Stems in `out/audio-engine/use2/`; every bake is one line of `use2/bakes.jsonl` (settings, queue seconds, bake seconds,
+why). Written by the author who is not the engine's; the port took one pass and one `loft check`, and the first bake of
+the port ran.
+
+### Where each of F1 to F35 stands
+
+| # | now | evidence |
+|---|---|---|
+| F1 | same | `swarm_sound.wgsl` is still a 396-line fork; the four swarm passes are still copied into `opening.loft` |
+| F2 | same | `sound_tables(modes: 129, places: 17)`, `ring(modes: 129, places: 17, ...)`, `listen(places: 17, ...)`: places three times, modes twice |
+| F3 | same | `dispatch("opening.wgsl", "sources", 1, bus: "../../../../stdlib/audio/bus_rows.wgsl", noise: ..., levels: levels, throat: throat_law, strike: shell_law, place: place, ship: ship_law)` is still two lines, twice |
+| F4 | smaller | `var st = Mine[0]; ... Mine[0] = st;` replaces `word`, `keep`, `band_at`, `keep_band` and 14 `keep(..)` lines; `sources` is 120 code lines against 151 |
+| F5 | same | `Push[4u * N + s]`, `Heard[5u * N + s]`, `j == 16` in `hear`: bare integers in two files |
+| F6 | same | `low_hz`, `low_q`, `low_out` are still if-chains |
+| F7 | smaller | `if i == 0 && j == 0 { return 1.0 }` where it was `resonant_gain(low_t60(0), 48000.0)`; one place still needs it (F36) |
+| F8 | same | roar and pulse still share one hull; keeping them apart is still a second copy |
+| F9 | same | nothing in the engine changed this; the swarm fork still supplies the numbers |
+| F10 | same | `param roar_gain ... throat_sat` are the same six, still set from `reference.json` |
+| F11 | same | no library tap; the opening needed none this time, so not exercised |
+| F12 | gone | 2.6 to 13.5 s per bake, median 3.75 s (was minutes); the GPU queue is now the wait (F41) |
+| F13 | same | `tanh` still spelled by hand in `.loft`; see F37 for what the WGSL `tanh` did |
+| F14 | same | `* 6.9077553 / 6.91` is still in `shell_t60` |
+| F15 | smaller | `if !shell_alive(i - 6) { return [0.0, 0.0, 0.0, 0.0] }` once in `mode`; was one predicate in three functions. The count 129 is still compile-time |
+| F16 | same | `shell_law()`, `shell_law_misc()` still return v4 read by position |
+| F17 | same | `fn kind(v: f) -> u` still turns a float back into a choice; I did not try `param shell: u` |
+| F18 | same | `low=crystal` / `low=bright` still read `use1/gains.json`, computed from the JavaScript engine |
+| F19 | smaller | the 64-voice table is gone: voices are read back from the event log the same pass writes (`vent_start[voices] = i32(round(e.pos_time.w * RATE))`); picking the nearest glass place by hand remains |
+| F20 | same | `loft check` still does not read WGSL; `bake.js validate` (naga over `loft show`) is mine and now runs before every bake |
+| F21 | same | an argument no hole receives is still accepted; `bake.js holes()` still catches it |
+| F22 | same | the pulse still cannot lean on the glass alone |
+| F23 | same | no publish mechanism; still a fork |
+| F24 | same | `rim: rim_law` on four dispatches |
+| F25 | smaller | a late row is skipped instead of hiding the rest of the tick, but a contact fraction of 1.0 would still be lost, so `min(sp.sound.y, 0.998)` stays |
+| F26 | same | the swarm's own question |
+| F27 | smaller | as F4: the offsets are gone, the 12 scalars have names (`st.warm`, `st.bloom`, `st.wheel`) |
+| F28 | same | levels not refitted |
+| F29 | same | every constant in that table is still in the file |
+| F30 | same | `param stem_per_film: f = 1820.0` |
+| F31 | smaller | `if i == 2 && j == 16 { return 0.172 / (hull_weight() * low_out(2)) }`: the engine's factor is gone, undoing the pickup weight is not |
+| F32 | smaller | as F4: `st.flux`, `st.tremor`, `st.wheel` |
+| F33 | same | `BLOOM_FLOOR` is still the old swarm's count |
+| F34 | smaller | a hit can now be asked for in dB (`bake.js dial`), but only as the loudest 100 ms, and it moves everything else with it (F38) |
+| F35 | smaller | `bakes.jsonl` and `NAME-dial.json` keep the settings, seconds and metrics of every bake; `stages.json` still holds only a title and a note |
+
+Counts: gone 1, smaller 10, same 24, worse 0.
+
+### New entries
+
+**F36. Noise sent as a force needs the decay factor taken out again.** `ring` now applies `1 - r^2` to every force push,
+so the wall's band noise (pushed on `x` as a force, so that it drives only the shell modes and not the roar's `y`
+turbulence) arrives too quiet, and `hear` has to cancel it:
+
+```loft
+# The wall's push is band noise: ring applies the decay factor to a force, so divide it back out (friction log F36).
+if j == 4 { return 0.5 * shell_project(i - 6) / sqrt(resonant_gain(shell_t60(i - 6), 48000.0)) }
+```
+That is F7 reversed: `hear` is plain for tones and pressures and still needs the decay time for noise. Wanted:
+`Push.w` (or a flag on the place) saying "this is a noise level", so `hear` is `0.5 * shell_project(k)`.
+
+**F37. A `tanh` that overflows is NaN on the GPU, and the failure names nothing.** The throat's choke was
+`c = law.y * tanh(c / law.y)`. The dial's first probe (`hit_trim=4`) made `c / law.y` pass 44 and the stem held NaN. The
+only message was `error: non-finite audio sample in WAV stream` (no pass, tick or sample), and the bake was one of the
+four wasted. The fix is mine and bit-identical elsewhere (`dial/clampcheck.wav32f` equals `physical.wav32f` byte for byte):
+
+```wgsl
+c = law.y * tanh(clamp(c / law.y, -20.0, 20.0));
+```
+Wanted: a `tanh` in the language that does not overflow (F13), and the stream error to carry the tick and the pass that
+last wrote the sample.
+
+**F38. `hit_trim` is a gain on the whole pressure pulse, not on the hit, and the choke caps the hit.** The pulse is
+`dQ/dt` of every flash. The first second of the cue (rms 51 in `physical`) is pulse, and so is the ignition at 3.9 s
+(rms 227), so a trim scales both. Two measured consequences:
+- The choke ceiling is `throat_sat x (pickup 5 + pickup 6) = 12.56 x 35.9 = 451`; `physical` peaks at 469 and holds
+  within 10 % of its peak for 17 ms at the hit. At `hit_trim = 4` with the ceiling left alone the ratio of the loudest
+  100 ms to the rms of 0 to 3 s fell from 16.7 dB to 13.2 dB.
+- With the ceiling opened with the trim (`tie=throat_sat`) the ratio stays at 16.7 dB at 4 x (16.4) and at the solved
+  1.92 x (16.67). "The hit 6 dB above the rest" cannot be asked for with this scene's knobs at all.
+```loft
+fn levels() -> v4 { [roar_gain * roar_trim, bloom_scale * roar_trim, blast_gain * hit_trim, 0.2] }
+```
+Wanted: a push that carries a name (F22), or a pulse law that is nonlinear in `dQ/dt`, so "the hit" is something a
+trim can reach without the first second.
+
+**F39. A state row cannot be declared in `.loft` as the WGSL struct is, and the 8-buffer limit forced the vent voices out of it.**
+The state is 12 scalars and 12 `SndBand` filters, 240 bytes. `.loft` has no array and no nested struct field, so the
+row is declared by stride, with a name per v4 that means nothing to the shader:
+
+```loft
+struct MineRow { scalars_a: v4, scalars_b: v4, scalars_c: v4, deep: v4, jet_a: v4, jet_b: v4, wall: v4, sub: v4, valve: v4,
+                 vent0: v4, vent1: v4, vent2: v4, vent3: v4, vent4: v4, vent5: v4 }
+```
+Reordering the WGSL struct changes nothing `loft check` can see as long as the size is 240 (F5 again). A second table for
+the 64 vent voices would have been the ninth storage buffer of the pass (three read, six written), so the voices live in
+the event log instead. That worked because their state is the impacts of the last 90 ms. Wanted: `struct MineRow` taken from
+the WGSL (or the reverse), and a binding limit the schedule reports with the pass name.
+
+**F40. Which mode is in which stage is a hand-kept contract in three places.** `ring(..., second: 5, third: 123)` counts
+modes from the end; `mode`, `shape` and `hear` each test `i < 6`, with the hull at 1 to 5 and the bulb at 0. Moving a hull
+mode means editing the call and three functions, and a mode in the wrong stage is silent (it hears the bulb one sample
+late, which here is -67 dB, so nothing would show). Wanted: `mode(i)` returning the stage as its fourth component, and no
+`second` or `third` on the call.
+
+**F41. The wait for the GPU is now the whole cost and `bake.js` has to separate it.** A bake is 2.6 to 13.5 s (median
+3.75 s); the queue behind other workers was 0 to 9 minutes (3,048 s over 25 bakes). `agent-build` prints the wait on stderr
+only, and `bake.js` reads it from there to report `queue_s` and `bake_s` separately. Wanted: the tool's own record of
+queue and run seconds. (A dial solve of 7 probes took 28 s of bake and, on a busy morning, over 20 minutes of wall.)
+
+**F42. The dial's two knobs did not measure what their names said.** `rms03` ("roar level") did not follow `roar_trim`:
+at 4 x it rose 3.1 dB, because the first second is pulse. A roar metric has to be taken where the roar is alone (1 to 3 s),
+and there `roar_trim` 3.29 gives +6.0 dB, not 2.0. The knob multiplies the roar push and the wall gust, and the
+pulse and the shell strikes sit in the window too. Wanted: the same as F38; a roar that has a stem of its own.
+
+### Use 1 against Use 2: the same sound?
+
+Sample by sample over 0 to 6 s (`bake.js compare`, `use2/*-vs-use1.json`), residual = Use 2 - Use 1 in dB of the Use 1
+stem's rms, correlation per channel:
+
+| stem | L residual | R residual | correlation | worst second |
+|---|---|---|---|---|
+| physical | -66.8 dB | -66.8 dB | 0.9999999 | -62.8 dB (4 to 5 s) |
+| ship | -75.9 dB | -75.9 dB | 1.0000000 | -72.6 dB |
+| rim | -77.7 dB | -77.6 dB | 1.0000000 | -73.4 dB |
+| crystal | +4.5 dB | +4.5 dB | 0.168 | not a twin |
+| bright | +4.7 dB | +4.6 dB | 0.178 | not a twin |
+
+Prediction written before the bake: physical at -40 dB (-35 to -50), ship and rim about -38. Missed by 27 to 38 dB in
+the good direction. I expected the one-sample exchange between the bulb and the hull to show at 0.3 to 0.8 degrees on
+about a third of the hull's drive; the residual is the same absolute size in `physical` and `ship` (0.023 on rms 50 and
+141), so it is a fixed error of about 0.02 stem units, in both stems, not a fraction of the signal: f32 summation order
+in the new `gather`, plus that small phase. Nothing is above -30 dB, so nothing else needs explaining. `bowed` (the same
+settings baked twice) equals `physical` byte for byte: bakes are deterministic.
+`crystal` and `bright` have no twin: Use 1 baked them in step A from the study's invented strikes (191 strikes, 793
+flashes); Use 2 drives them from the swarm's own numbers (190, 2,574), as `physical` does. Their metrics, for what they are
+worth: crystal rms 5.1 to 7.8, hit 24.0 to 35.2; bright rms 20.0 to 31.7, hit 97.1 to 142.4; the 1 to 8 kHz share of bright
+3.56 % to 1.92 %. The ear should not compare them with Use 1.
+
+### Use 1's leftover: the chamber alone with `rim = 0.4`
+
+`rim-chamber` (no throat in the stem) against `physical` (rim 1.45, no throat), `use2/*.json`:
+
+| | physical | rim-chamber | |
+|---|---|---|---|
+| strikes 0 to 6 s | 190 | 556 | 2.93 x |
+| flashes | 2,574 | 2,075 | -19 % |
+| rms (both channels) | 50.6 | 32.1 | -3.9 dB |
+| 150-1000 Hz share | 2.40 % | 12.09 % | 5.0 x |
+| 1-8 kHz share | 3.56 % | 16.51 % | 4.6 x |
+| 150-1000 Hz energy (share x rms^2) | 61.5 | 124.6 | +3.1 dB |
+| 1-8 kHz energy | 91.2 | 170.1 | +2.7 dB |
+| loudest 100 ms | 226.8 at 3.96 s | 101.3 at 4.15 s | |
+
+Use 1's prediction for the 150-1000 Hz share was 4 to 7 % (for the ship stem, where the throat hides it). Measured with
+the throat out: 12.1 %, above the range. Three times the strikes adds 3 dB, not 4.7 dB, to the two bands: the band
+energies include the roar's wall gust, which fell with the flashes (-19 %); I did not separate the two, so that is
+unverified.
+
+### Dial solves (`bake.js dial`)
+
+| stem | target | knob solved | achieved | bakes | bake seconds |
+|---|---|---|---|---|---|
+| `hit-forward` | loudest 100 ms of 0 to 6 s = Use 1 `physical` + 6 dB (53.11 dB re 1) | `hit_trim` 1.920, with `throat_sat` x 1.92 | 53.10 dB (-0.01) | 6 | 41 |
+| `roar-forward` | rms of 1 to 3 s = `physical` + 6 dB (31.59 dB) | `roar_trim` 3.292 | 31.64 dB (+0.04), hit 227 to 230 (+0.1 dB) | 7 | 28 |
+
+Prediction before the hit solve: trim 1.8 to 2.2 (hit); roar_trim 2.0 (roar). The hit's trim landed in range; the
+roar's missed (F42). Misses on the way: the ratio target (hit 6 dB above the rms of 0 to 3 s) is unreachable (F38), and
+`roar` measured over 0 to 3 s does not move (F42), so four bakes were thrown away. Solves bisect log(knob) and stop within
+0.1 dB. `hit-forward` is not "a harder hit": the whole pulse track is 6 dB up (rms of 0 to 3 s +6.05 dB), with the choke
+ceiling opened by the same factor, and that choice (opening the film's mouth) is the owner's, not mine.
+
+### What is left, ranked
+
+1. **The levels still come from the JavaScript engine (F10, F18, F28, F30).** Six `--set` numbers, three `low_gain` values and
+   `stem_per_film = 1820` are borrowed. A dial solves a target by bake; it cannot say what level a pascal is. A unit at the
+   microphone would remove the largest list in this file.
+2. **No cross-scene reuse (F1, F23, F24).** 396 lines of swarm are a fork, a parameter costs four dispatch lines, and the
+   fork must be re-verified by hand each time the film's swarm changes.
+3. **Integers shared by two languages (F5, F39, F40).** Places, stage ranges and the state row are agreed by counting; a slip is
+   silent or, at best, -67 dB.
+4. **The hit has no identity (F8, F22, F38).** A push cannot carry a name, so "the hit" and "the roar" cannot be dialled apart
+   by a trim, and the choke ceiling decides the loudest 100 ms.
+5. **Checks that stop at the language boundary (F20, F21, F37).** WGSL is not validated by `loft check`, an argument no hole
+   receives is accepted, and a NaN names no pass.
+
+### Counts, Use 1 against Use 2
+
+Measured; Use 1 from `git show 52812a0e:...` (the last commit touching either file).
+
+| | Use 1 | Use 2 |
+|---|---|---|
+| `opening.loft`, lines (total / without blanks and whole-line comments) | 243 / 180 | 247 / 180 |
+| `opening.wgsl`, lines (total / same) | 246 / 205 | 220 / 175 |
+| `sources` entry, code lines | 151 | 120 |
+| `bake.js`, lines | 246 | 375 (adds validate, compare, dial) |
+| wall seconds per bake, queue excluded | not recorded (Rework 1: 3 to 4 min for the 13 s cue, F12) | median 3.75, 2.6 to 13.5 (22 timed bakes) |
+| queue wait per bake | not recorded | 0 to about 9 min; 3,048 s over 25 bakes |
+| bakes | 10, 2 wasted (F21) | 25 of 40; 4 wasted, 2 checks (below) |
+
+`.loft` did not get shorter: three lines of `MineRow` and a stage comment cost what the removed `shell_alive` tests and
+`resonant_gain` factors saved. The WGSL lost 30 code lines (the state words and the vent voices).
+
+Engine names an author must know:
+- Use 1: schedules `audio_bus_tables`, `push_and_heard`, `ring`, `listen` (4); functions `shell_hz`, `shell_shape`,
+  `t60_of_q`, `resonant_gain`, `hiss_gain`, `radiation`, `hash2`, `hash3`, `first_draw` (9); WGSL `AudioEvent`,
+  `AUDIO_KIND_IMPACT`, `AUDIO_KIND_HEAT`, `AudioBusMeta`, `SndBand`, `snd_band`, `CameraTrack`, `frame` (8); tables `Push`,
+  `Heard`, `AudioEvents`; holes `place`, `mode`, `shape`, `hear`, `mic`; conventions: push `x`/`y`/`z`; strike place = `places`;
+  `hear` carries the decay factor; events time-ordered and inside the tick; bodies exchange one sample late; `listen`
+  clears `Heard`; place `w` sign; 8 buffers per pass.
+- Use 2: schedules `audio_bus_tables`, `sound_tables`, `ring` (with `second`, `third`), `listen` (4); functions as Use 1 minus
+  `hiss_gain` (8); the same eight WGSL names; tables `Push`, `Heard`, `AudioEvents`; the same five holes; conventions: push
+  `x`/`y`/`z`; strike place = `places`; stages by index order; `Hz <= 0` is absent; `ring` applies the decay factor (and noise
+  needs it back, F36); a row later than the tick is skipped; `listen` clears `Push` and `Heard`; place `w` sign; 8 buffers.
+  One name fewer, one convention fewer in the list that matters (the delay), one more (stage order).
+
+Numbers invented by the author (not from the simulation or the JavaScript engine): `EMBER_KG` 0.002 kg, `STRIKE_UNIT`
+0.002 N s, `HEAT_J` 1, `BLOOM_FLOOR` 15, `BLOOM_SPAN` 40, `PULSE_K` 0.005 s, the 0.998 contact clamp, the 64-voice cap and
+9-tick look-back (new in Use 2, from the 90 ms hiss), the `tanh` clamp 20 (new), `tol` 0.1 dB and bracket 1 to 4 of the dial
+(new). Unchanged from Use 1: the table of F29, none removed.
+
+Numbers borrowed from the old JavaScript engine: `roar_gain`, `bloom_scale`, `blast_gain`, `throat_k`, `throat_sat`
+(from `reference.json`); `low_gain` 29.93, 4.64, 18.81 (`gains.json`); `stem_per_film` 1820; the hull modes' `low_hz`, `low_q`,
+`low_out`; the shell's `shell_law*` rows for three shells; the wheel constants (31.2, 9.4, 6.0, 23.0, 0.55, 0.00084, 0.00019,
+0.21, 0.58, 0.39, 0.23, 0.24, 0.31, 0.98, 0.252, 0.29, 0.46); `0.172`, `0.114`, `0.052`; the microphone law (0.64, 3.26, 0.32);
+`6.91`; the radiation corner 800 Hz; the smoothing times 0.5, 0.3, 1.2, 0.25 s; the gas pitch law 700, 2400, 844; the vent
+envelope (0.003, 0.011, 53, 0.063, 0.09). No change from Use 1.
+
+Bakes wasted (4): `hit-forward-p0` at `hit_trim=4` (NaN, F37); the same probe after the clamp, without the choke tied
+(13.2 dB, showed the ceiling, F38); with it tied (16.4 dB, showed the ratio cannot move, F38); `roar-forward-p0` on the
+wrong metric (F42). Checks, not wasted: `bowed` (determinism, byte-identical to `physical`), `dial/clampcheck`
+(clamp changes nothing, byte-identical).
+
+Unverified: that the residual floor of 0.02 comes from `gather`'s summation order (I did not isolate it); that the band energy
+shortfall at `rim = 0.4` is the roar's gust; the `u`-typed `param shell`.
