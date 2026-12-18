@@ -40,7 +40,7 @@ pub schedule sound_tables(modes, places, block = 500) {
 # the same sample, and the `second` modes before those hear the first group.
 pub schedule ring(modes, places, place, mode, shape, hear, second = 0, third = 0, block = 500, rate = 48000, hz = 96) {
   pass ring_first reads [FrameUniform, AudioEvents, AudioBusMeta, Push] writes [Ring, Heard, Tone, Reach] {
-    dispatch("modal.wgsl", "step", (modes + 63) / 64, bus: "bus_rows.wgsl", noise: "noise.wgsl", stage: 1,
+    dispatch("modal.wgsl", "advance", (modes + 63) / 64, bus: "bus_rows.wgsl", noise: "noise.wgsl", stage: 1,
       modes: modes, second: second, third: third, places: places, block: block, rate: rate, hz: hz,
       place: place, mode: mode, shape: shape, hear: hear)
   }
@@ -50,7 +50,7 @@ pub schedule ring(modes, places, place, mode, shape, hear, second = 0, third = 0
       place: place, mode: mode, shape: shape, hear: hear)
   }
   pass ring_second reads [FrameUniform, AudioEvents, AudioBusMeta, Push] writes [Ring, Heard, Tone, Reach] {
-    dispatch("modal.wgsl", "step", (modes + 63) / 64, bus: "bus_rows.wgsl", noise: "noise.wgsl", stage: 2,
+    dispatch("modal.wgsl", "advance", (modes + 63) / 64, bus: "bus_rows.wgsl", noise: "noise.wgsl", stage: 2,
       modes: modes, second: second, third: third, places: places, block: block, rate: rate, hz: hz,
       place: place, mode: mode, shape: shape, hear: hear)
   }
@@ -60,7 +60,7 @@ pub schedule ring(modes, places, place, mode, shape, hear, second = 0, third = 0
       place: place, mode: mode, shape: shape, hear: hear)
   }
   pass ring_third reads [FrameUniform, AudioEvents, AudioBusMeta, Push] writes [Ring, Heard, Tone, Reach] {
-    dispatch("modal.wgsl", "step", (modes + 63) / 64, bus: "bus_rows.wgsl", noise: "noise.wgsl", stage: 3,
+    dispatch("modal.wgsl", "advance", (modes + 63) / 64, bus: "bus_rows.wgsl", noise: "noise.wgsl", stage: 3,
       modes: modes, second: second, third: third, places: places, block: block, rate: rate, hz: hz,
       place: place, mode: mode, shape: shape, hear: hear)
   }

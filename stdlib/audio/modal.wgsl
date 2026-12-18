@@ -4,7 +4,7 @@
 // and the mode is heard as Im z: the exact one-sample map of a damped
 // oscillator, which keeps the pole angle of a 40 Hz mode in f32.
 //
-// step (one thread per mode of this pass's stage). Per sample:
+// advance (one thread per mode of this pass's stage). Per sample:
 //   x = (1 - r^2) * sum over places j of hear(i, j) * (Push[j].x + Heard[j])
 //     + sqrt(1 - r^2) * hiss(i) * (sum of Push[j].y over the places it hears) * its own Gaussian noise
 // so a steady push at the mode's frequency comes out near the push's own
@@ -62,7 +62,7 @@ fn snd_contact(f: f32, T: f32) -> f32 {
 }
 
 @compute @workgroup_size(64)
-fn step(@builtin(global_invocation_id) gid: vec3u) {
+fn advance(@builtin(global_invocation_id) gid: vec3u) {
     let i = gid.x;
     if i < first_mode() || i >= last_mode() { return; }
     let first = i32(round(frame.eye.w * f32({{HZ}}))) * i32(N);
