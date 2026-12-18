@@ -14,7 +14,7 @@ const LOFT=path.resolve(process.env.LOFT||'target/lab/loft')
 const embed=(buf,level=9)=>gzipSync(buf,{level}).toString('base64')
 
 // The study's forked swarm, compiled to a plan: the four passes and their WGSL.
-const full=JSON.parse(execFileSync(LOFT,['show','scenes/serenity_studies/camera/swarm.loft','--json','--plan'],{maxBuffer:8<<20}))
+const full=JSON.parse(execFileSync(LOFT,['show','scenes/serenity_studies/lab/swarm.loft','--json','--plan'],{maxBuffer:8<<20}))
 const NAMES=['feed','drift','signal','collect']
 const kept=full.passes.filter(p=>p.Authored&&NAMES.includes(p.Authored.label))
 if(kept.length!==4)throw Error('The plan lacks the four swarm passes')

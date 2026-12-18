@@ -28,6 +28,35 @@ async function main(mode) {
   try {
     await sleep(2500)
     if(mode==='smoke') await shot(page,'smoke')
+    if(mode==='glow') {
+      const f=u=>new Float32Array(new Uint32Array([u]).buffer)[0]
+      const names=['film 1.0','linger 2.5','snap with a tail','snap, short tail','snap, low knee']
+      const states=await page.evaluate(()=>{const S=lab.S,F=S.FILM;return [F,{...F,linger:2.5},{...F,curve:S.CURVES.snap},{...F,curve:S.CURVES.short},{...F,curve:S.CURVES.low}]})
+      for(const [i,s] of states.entries()) {
+        const full=await page.evaluate(([K,s])=>lab.identity(K,s,{flies:false,history:true}),[140+768,s])
+        const g=[];for(let tick=141;tick<=908;tick++){const w=((tick-1)&1023)*32;g.push(f(full.history[w+4]))}
+        const win=g.slice(96*2-1).sort((a,b)=>a-b) // 2 to 8 s
+        const q=p=>win[Math.floor(p*(win.length-1))]
+        const drive=[]
+        for(const t of [3,6,8]) {const r=await page.evaluate(([K,s])=>lab.identity(K,s,{flies:false}),[140+96*t,s]);drive.push(`${t}s light ${f(r.vessel[7]).toFixed(3)} heat ${f(r.vessel[9]).toFixed(3)} live ${r.vessel[1]}`)}
+        console.log(`${names[i]}: glow sum 2-8 s: trough(p10) ${q(.1).toFixed(2)}, median ${q(.5).toFixed(2)}, peak(p90) ${q(.9).toFixed(2)}, peak/trough ${(q(.9)/q(.1)).toFixed(1)}; ${drive.join(' | ')}`)
+      }
+    }
+    if(mode==='curve') {
+      await page.evaluate(()=>lab.restart());await sleep(500)
+      await page.getByRole('radio',{name:'snap with a tail',exact:true}).click();await sleep(5500)
+      await page.evaluate(()=>{const e=document.querySelector('.curve');e.scrollIntoView({block:'center'})});await sleep(300)
+      await shot(page,'curve-editor-snap')
+      const kn=page.locator('[data-h=knee]');const box=await kn.boundingBox()
+      await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await page.mouse.move(box.x+box.width/2+30,box.y+box.height/2-25,{steps:6});await page.mouse.up()
+      await sleep(400);console.log('after dragging the knee:',JSON.stringify(await page.evaluate(()=>lab.state.curve)))
+      await page.locator('[data-h=tail]').focus();for(let k=0;k<5;k++)await page.keyboard.press('ArrowRight')
+      console.log('after 5 arrows on the tail handle:',JSON.stringify(await page.evaluate(()=>lab.state.curve)))
+      console.log('readouts:',await page.evaluate(()=>document.querySelector('.readouts').innerText.replace(/\n/g,' ')))
+      console.log((await page.evaluate(()=>lab.S.toVariant(lab.state))).split('\n').filter(l=>/glow/.test(l)).join('\n'))
+      await sleep(4000);await shot(page,'curve-editor-dragged')
+      await page.evaluate(()=>{document.getElementById('panel').scrollTo(0,0)});await page.evaluate(()=>lab.set({view:'axis'}));await sleep(300);await shot(page,'strip-snap')
+    }
     if(mode==='looks') {
       const {execFileSync}=require('node:child_process')
       const names=await page.evaluate(()=>lab.S.lookNames)

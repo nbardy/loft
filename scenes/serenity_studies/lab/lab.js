@@ -31,7 +31,7 @@ const effective=()=>{
 }
 
 // ---- GPU: the Loft plan, run as swarm-gpu.js runs the original -----------------------
-const WORDS={Dials:266*4,Vessel:40,Flies:3072*36,Inbox:3072*128,Cells:4096,Sprites:3072*16,Trace:2048*8}
+const WORDS={Dials:268*4,Vessel:40,Flies:3072*36,Inbox:3072*128,Cells:4096,Sprites:3072*16,Trace:2048*8}
 async function makeSim(device,bundle) {
   const {plan,record}=bundle
   const B=GPUBufferUsage,SH=GPUShaderStage
@@ -354,7 +354,7 @@ async function boot() {
   requestAnimationFrame(frame)
 
   // ---- for the checks: exact ticks, no drawing, a read-back of the whole swarm ----
-  async function identity(K,s=S.FILM) {
+  async function identity(K,s=S.FILM,want={flies:true,history:false}) {
     paused=true
     await device.queue.onSubmittedWorkDone()
     epoch++
@@ -366,12 +366,16 @@ async function boot() {
     sim.advance(run,K)
     const vb=device.createBuffer({size:160,usage:B.COPY_DST|B.MAP_READ})
     const fb=device.createBuffer({size:3072*144,usage:B.COPY_DST|B.MAP_READ})
+    const hb=device.createBuffer({size:131072,usage:B.COPY_DST|B.MAP_READ})
     run.copyBufferToBuffer(sim.buffers.Vessel,0,vb,0,160)
     run.copyBufferToBuffer(sim.buffers.Flies,0,fb,0,3072*144)
+    run.copyBufferToBuffer(sim.history,0,hb,0,131072)
     device.queue.submit([run.finish()])
-    await Promise.all([vb.mapAsync(GPUMapMode.READ),fb.mapAsync(GPUMapMode.READ)])
-    const out={vessel:Array.from(new Uint32Array(vb.getMappedRange().slice(0))),flies:Array.from(new Uint32Array(fb.getMappedRange().slice(0)))}
-    vb.destroy();fb.destroy()
+    await Promise.all([vb.mapAsync(GPUMapMode.READ),fb.mapAsync(GPUMapMode.READ),hb.mapAsync(GPUMapMode.READ)])
+    const out={vessel:Array.from(new Uint32Array(vb.getMappedRange().slice(0)))}
+    if(want.flies)out.flies=Array.from(new Uint32Array(fb.getMappedRange().slice(0)))
+    if(want.history)out.history=Array.from(new Uint32Array(hb.getMappedRange().slice(0)))
+    vb.destroy();fb.destroy();hb.destroy()
     tick=K;strip.latest=0;strip.seen=0
     return out
   }
@@ -510,7 +514,106 @@ function buildCues() {
     el('p',{class:'line'},'Film seconds at which the pilot fires. Empty means the periodic pilot (every clock period); times replace it until the last one.'))
   return {row,refresh:()=>{inputs.forEach((i,k)=>{if(document.activeElement!==i)i.value=state.cues[k]??''})}}
 }
-let cueRow
+
+// ---- the glow-curve editor: brightness against time, a log vertical scale so the low tail is readable ------------
+// x is sqrt(time) over 0 to 2 s (the attack stays draggable); y is log from 0.3 % to 100 %.
+function buildCurveEditor() {
+  const NS='http://www.w3.org/2000/svg'
+  const W=480,H=232,X0=48,X1=468,Y0=12,Y1=196,TMAX=2,BMIN=.003
+  const xOf=t=>X0+(X1-X0)*Math.sqrt(Math.max(0,Math.min(TMAX,t))/TMAX)
+  const tOf=x=>TMAX*Math.pow(Math.max(0,Math.min(1,(x-X0)/(X1-X0))),2)
+  const yOf=b=>Y0+(Y1-Y0)*(1-Math.log10(Math.max(b,BMIN)/BMIN)/Math.log10(1/BMIN))
+  const bOf=y=>BMIN*Math.pow(1/BMIN,1-(Math.max(Y0,Math.min(Y1,y))-Y0)/(Y1-Y0))
+  const svgEl=(tag,attrs={},text)=>{const e=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);if(text!==undefined)e.textContent=text;return e}
+  const svg=svgEl('svg',{viewBox:`0 0 ${W} ${H}`,class:'curve-svg',role:'group','aria-label':'Glow curve: brightness against time'})
+  for(const [b,label] of [[1,'100 %'],[.5,'50 %'],[.1,'10 %'],[.01,'1 %']]) {
+    svg.append(svgEl('line',{x1:X0,x2:X1,y1:yOf(b),y2:yOf(b),class:'grid'}),svgEl('text',{x:X0-6,y:yOf(b)+4,class:'axis',['text-anchor']:'end'},label))
+  }
+  for(const t of [0,.05,.1,.25,.5,1,2]) {
+    svg.append(svgEl('line',{x1:xOf(t),x2:xOf(t),y1:Y0,y2:Y1+4,class:'grid'}),svgEl('text',{x:xOf(t),y:Y1+19,class:'axis',['text-anchor']:t===0?'start':t===2?'end':'middle'},t+' s'))
+  }
+  const film=svgEl('path',{class:'film-path'}),live=svgEl('path',{class:'live-path'})
+  svg.append(film,live)
+  const pathFor=(c,linger)=>{
+    let d=''
+    for(let i=0;i<=200;i++){const x=X0+(X1-X0)*i/200;d+=(i?'L':'M')+x.toFixed(1)+' '+yOf(S.glowAt(c,tOf(x),linger)).toFixed(1)}
+    return d
+  }
+  film.setAttribute('d',pathFor(null,1))
+  const handles={}
+  const names={attack:'Attack: time to peak',knee:'Knee: where the fast drop ends and the tail takes over',tail:'Tail: time to 1 %'}
+  for(const key of ['attack','knee','tail']) {
+    const h=svgEl('circle',{r:9,class:'handle',tabindex:0,role:'slider','aria-label':names[key],'data-h':key})
+    handles[key]=h;svg.append(h)
+  }
+  const cur=()=>state.curve
+  function move(key,t,b) {
+    const c={...cur()}
+    if(key==='attack')c.attack=Math.max(.005,Math.min(.2,t))
+    if(key==='knee'){c.kneeT=t;c.kneeK=Math.max(.03,Math.min(.6,b))}
+    if(key==='tail')c.tail1=Math.min(TMAX,t)
+    c.attack=+c.attack.toFixed(4);c.kneeT=+c.kneeT.toFixed(3);c.kneeK=+c.kneeK.toFixed(3);c.tail1=+c.tail1.toFixed(3)
+    if(S.curveValid(c))setState({curve:c})
+  }
+  const toSvg=e=>{const r=svg.getBoundingClientRect();return [(e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height]}
+  for(const [key,h] of Object.entries(handles)) {
+    h.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();h.setPointerCapture(e.pointerId);h.dataset.drag='1'})
+    h.addEventListener('pointermove',e=>{
+      if(!h.dataset.drag||!cur())return
+      const [x,y]=toSvg(e);move(key,tOf(x),bOf(y))
+    })
+    h.addEventListener('pointerup',()=>{delete h.dataset.drag})
+    h.addEventListener('keydown',e=>{
+      const c=cur();if(!c)return
+      const d={ArrowLeft:-1,ArrowDown:-1,ArrowRight:1,ArrowUp:1}[e.key]
+      if(!d)return
+      e.preventDefault()
+      const horizontal=e.key==='ArrowLeft'||e.key==='ArrowRight'
+      const step=e.shiftKey?16:4
+      const t0=key==='attack'?c.attack:key==='knee'?c.kneeT:c.tail1
+      if(horizontal)move(key,tOf(xOf(t0)+d*step),c.kneeK)
+      else if(key==='knee')move(key,c.kneeT,c.kneeK*Math.pow(1.08,d*(e.shiftKey?3:1)))
+    })
+  }
+  const outs={}
+  const readRow=el('dl',{class:'readouts'})
+  for(const [k,label] of [['peak','to peak'],['half','to half'],['tenth','to 10 %'],['percent','to 1 %']]) {
+    outs[k]=el('dd',{});readRow.append(el('div',{},el('dt',{},label),outs[k]))
+  }
+  const wave=el('input',{type:'range',min:1,max:3,step:.05,id:'c-wave','aria-label':'How many times longer the wave ignition lasts than the clock flash'})
+  const waveOut=el('output',{for:'c-wave'})
+  wave.oninput=()=>{if(cur())setState({curve:{...cur(),wave:+wave.value}})}
+  const start=el('button',{type:'button',class:'act',onclick:()=>setState({curve:{...S.CURVES.snap},linger:1})},'Edit as a curve')
+  const off=el('button',{type:'button',class:'act',onclick:()=>setState({curve:null})},'Back to the film\'s envelope')
+  const fmt=t=>!isFinite(t)?'—':t<.1?`${(t*1000).toFixed(0)} ms`:t<1?`${(t*1000).toFixed(0)} ms`:`${t.toFixed(2)} s`
+  const row=el('div',{class:'ctl curve','data-key':'curve'},
+    el('label',{},el('span',{class:'name'},'Glow curve'),el('span',{class:'tag'},'live')),
+    el('p',{class:'line'},'How an ember\'s light rises and falls after a flash: brightness against time, log scale so the low tail shows. Faint grey is the film. Drag the three handles (arrow keys move the focused one).'),
+    svg,readRow,
+    el('div',{class:'wave'},el('label',{for:'c-wave'},'Wave ignition lasts'),wave,waveOut),
+    el('div',{class:'row2'},start,off))
+  return {row,refresh:()=>{
+    const c=cur()
+    row.classList.toggle('off',!c)
+    start.hidden=!!c;off.hidden=!c
+    for(const h of Object.values(handles))h.style.display=c?'':'none'
+    const lingerOnly=c?1:state.linger
+    live.setAttribute('d',pathFor(c,state.linger))
+    const r=S.readouts(c,state.linger),f=S.readouts(null,1)
+    for(const k of Object.keys(outs))outs[k].textContent=fmt(r[k])+(S.same(r,f)?'':'\nfilm '+fmt(f[k]))
+    if(c) {
+      handles.attack.setAttribute('cx',xOf(c.attack));handles.attack.setAttribute('cy',yOf(1))
+      handles.knee.setAttribute('cx',xOf(c.kneeT));handles.knee.setAttribute('cy',yOf(c.kneeK))
+      handles.tail.setAttribute('cx',xOf(c.tail1));handles.tail.setAttribute('cy',yOf(.01))
+      handles.attack.setAttribute('aria-valuetext',fmt(c.attack))
+      handles.knee.setAttribute('aria-valuetext',`${fmt(c.kneeT)}, ${(100*c.kneeK).toFixed(0)} %`)
+      handles.tail.setAttribute('aria-valuetext',fmt(c.tail1))
+      wave.value=c.wave;waveOut.textContent=`×${c.wave.toFixed(2)} (film about 1.7)`
+    }else{waveOut.textContent='needs a curve';wave.value=1.7}
+    wave.disabled=!c
+  }}
+}
+let cueRow,curveEditor
 let hashTimer=0
 function setState(patch) {
   state={...state,...patch}
@@ -520,6 +623,7 @@ function refresh() {
   refreshSliders()
   choiceRows.forEach(c=>c.refresh())
   cueRow.refresh()
+  curveEditor.refresh()
   seenButtons.forEach(([b,v])=>b.setAttribute('aria-pressed',S.matches(state,v.patch)))
   clearTimeout(hashTimer)
   hashTimer=setTimeout(()=>history.replaceState(null,'','#'+S.toHash(state)),250)
@@ -555,6 +659,7 @@ function buildUI() {
     for(const c of g.items) {
       sec.append(buildSlider(c))
       if(c.key==='pilot')sec.append((cueRow=buildCues()).row)
+      if(c.key==='linger')sec.append((curveEditor=buildCurveEditor()).row)
     }
     if(g.group==='Where they sit')sec.append(el('button',{type:'button',class:'act',onclick:()=>lab.restart()},'Re-seed (restart, same seed)'))
     sl.append(sec)

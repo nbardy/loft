@@ -104,3 +104,18 @@ on this Mac with the 0.5 ms recorder, the arms and the gas march costing most of
 - **Speed**: 96 ticks/s held (96 to 101) in every view; frames 17 to 28 fps with the GPU 98 % busy from other agents'
   jobs, so those frames are not a clean number (draw median 14 ms at 1500x900, 9.5 ms at 900x600 with the comet look).
   Prediction was 60 fps: not met under contention; the swarm itself costs about 1 ms of that.
+
+## Glow curve (added after the owner asked for an editable curve)
+
+Fork: `swarm.wgsl` / `swarm.loft` in this folder (a copy of `../camera/`'s with `drift`'s two envelopes replaced; `camera/` and
+`embers/` untouched). Dials is 268 rows. Row 267 = (attack a, curve on, 0, 0); row 266 = (L, tFast, tSlow, wave).
+Row 267.y = 0 (the film) takes the original two expressions unchanged. On:
+
+    clock flash  pulse = smoothstep(0,a,age)       * ((1-L) exp(-dc/(tFast*kc)) + L exp(-dc/(tSlow*kc))),  dc = max(0, age-a-.004), kc = 13/(13+4*escape)*linger
+    wave ignition hot  = smoothstep(0,a+.001,age2) * ((1-L) exp(-dw/(tFast*kw)) + L exp(-dw/(tSlow*kw))),  dw = max(0, age2-a-.025), kw = 7.5/(6+3*volatility)*wave*linger
+
+(age2 = time since the ember's last ignition.) At the film's a = .021 the holds are the film's .025 and .046. The film's time constants
+are 77 ms (clock, escape 0) and 110 to 170 ms (wave, mean 133 ms), so the film's wave/clock ratio is about 1.7, the default of `wave`.
+The editor's handles (attack a, knee time tk and level K, seconds to 1% t1) give the numbers: tSlow = (t1-tk)/ln(K/.02),
+L = (K/2) exp((tk-h)/tSlow), tFast = (tk-h)/ln((1-L)/(K/2)), h = a+.004: both parts equal (K/2 each) at the knee, the tail reaches 1% at t1.
+Handles that would give L >= .9 or a tFast under 4 ms are refused. Copy settings writes `glowCurve:{attack,knee:L,tFast,tSlow,wave}` and `glowHandles`.

@@ -13,6 +13,7 @@ function labSettings(V) {
   const FILM=Object.freeze({
     spawnRate:116,speed:.32,radius:.110,pull:.020,bias:.22,spin:.65,echoes:true,
     stretch:null,cap:30,quantum:1,linger:1,cues:[],edge:null,pilot:null,
+    curve:null,
     look:0,view:'axis',
     gas:1,local:0,haze:1,size:1,gain:1,cue:0,strike:1,fill:false,arms:null,
     clock:'loop',
@@ -42,15 +43,59 @@ function labSettings(V) {
   function leadAt(s,tick) {
     return s.clock==='free'?LEAD+Math.max(0,tick-(LEAD+Math.round(96*FREE_AT))):LEAD
   }
+
+  // ---- the glow curve ------------------------------------------------------------------------------------
+  // The editor holds four handles: attack a (s to peak), knee time tk and level K, and tail1 (s at which the glow is 1%),
+  // plus wave (how many times longer the wave ignition lasts than the clock flash). The shader takes
+  //   glow(t) = smoothstep(0,a,t) * ((1-L) exp(-(t-h)/tFast) + L exp(-(t-h)/tSlow)),  h = a + .004 (clock flash)
+  // with the two parts equal at the knee, each K/2 there, and the tail reaching 1% at tail1:
+  //   tSlow = (tail1-tk)/ln(K/.02),  L = (K/2) exp((tk-h)/tSlow),  tFast = (tk-h)/ln((1-L)/(K/2)).
+  function curveParams(c) {
+    const h=c.attack+.004,d=c.kneeT-h
+    const tSlow=(c.tail1-c.kneeT)/Math.log(c.kneeK/.02)
+    const L=c.kneeK/2*Math.exp(d/tSlow)
+    const tFast=d/Math.log((1-L)/(c.kneeK/2))
+    return {attack:c.attack,L,tFast,tSlow,wave:c.wave,hold:h}
+  }
+  const curveValid=c=>{
+    if(!(c.attack>=.005&&c.attack<=.2&&c.kneeK>=.03&&c.kneeK<=.6&&c.kneeT>c.attack+.02&&c.tail1>c.kneeT+.1&&c.wave>=.5&&c.wave<=4))return false
+    const p=curveParams(c)
+    return Number.isFinite(p.tFast)&&p.L<.9&&p.tFast>.004&&p.tSlow>p.tFast
+  }
+  // Clock-flash brightness at time t after a flash, for an ember with escape 0 (the curve the editor draws).
+  // curve null = the film's single exponential, stretched by linger.
+  function glowAt(c,t,linger=1) {
+    const sm=(a,x)=>{const u=clamp01(x/a);return u*u*(3-2*u)}
+    if(!c)return sm(.021,t)*Math.exp(-Math.max(0,t-.025)*13/linger)
+    const p=curveParams(c),d=Math.max(0,t-p.hold)
+    return sm(p.attack,t)*((1-p.L)*Math.exp(-d/(p.tFast*linger))+p.L*Math.exp(-d/(p.tSlow*linger)))
+  }
+  // First time after the peak at which the curve is at or below `level` (it is monotone there).
+  function timeTo(c,level,linger=1) {
+    for(let t=.02;t<20;t+=.001)if(glowAt(c,t,linger)<=level)return t
+    return Infinity
+  }
+  const readouts=(c,linger=1)=>({peak:c?c.attack:.021,half:timeTo(c,.5,linger),tenth:timeTo(c,.1,linger),percent:timeTo(c,.01,linger)})
+  const CURVES={
+    snap:{attack:.02,kneeT:.15,kneeK:.12,tail1:1.5,wave:1.7},
+    short:{attack:.02,kneeT:.15,kneeK:.12,tail1:.9,wave:1.7},
+    low:{attack:.02,kneeT:.15,kneeK:.06,tail1:1.5,wave:1.7},
+  }
   // studies.cjs dials() with the lab's state, plus row 265 from the camera study.
   function dials(s,tick=0) {
-    const d=new Float32Array(266*4)
+    const d=new Float32Array(268*4)
     d.set([s.spawnRate,s.speed,s.radius,s.pull,+s.echoes,1,leadAt(s,tick),0,1,0,1.30,76,0,-1000,-1000,0,0,s.bias,s.spin,0])
     d.set([stretchOf(s),s.cap,s.quantum,s.linger],261*4)
     d.set([0,1,2,3].map(k=>s.cues[k]??-1),262*4)
     d.set([1e4,1,ORIGINAL.lead-1,0],263*4)
     d.set([s.look,s.edge??0,s.pilot??0,0],264*4)
     if(s.fill)d.set(STATION_FILL,265*4)
+    // Rows 266 and 267 stay zero for the film's own envelopes.
+    if(s.curve) {
+      const p=curveParams(s.curve)
+      d.set([p.L,p.tFast,p.tSlow,p.wave],266*4)
+      d.set([p.attack,1,0,0],267*4)
+    }
     return d
   }
 
@@ -68,8 +113,10 @@ function labSettings(V) {
     {id:'timing',label:'Timing',note:'Sets clocks, radius, pull, wave and flash length together.',items:[
       ['original','original'],['slow-small','slowSmall'],['slow-wave','slowWave'],['beat','beat'],['stepped','stepped'],
       ['crackle','crackle'],['fizz','fizz'],['swell','swell']].map(([n])=>choice(n,timingPatch(T(n))))},
-    {id:'flash',label:'Flash length',note:'Seconds from bright to a tenth: 0.81, 0.54, 0.35, 0.23.',items:[
-      choice('as shown (2.5)',{linger:2.5}),choice('1.6',{linger:1.6}),choice('1.0 (film)',{linger:1}),choice('0.6',{linger:.6})]},
+    {id:'flash',label:'Flash length',note:'Snap: on in 20 ms, 12% by 0.15 s, 1% by 1.5 s (shorter tail, lower knee beside it). The four single exponentials reach a tenth at 0.81, 0.54, 0.35, 0.23 s.',items:[
+      choice('snap with a tail',{curve:CURVES.snap,linger:1}),choice('snap, short tail',{curve:CURVES.short,linger:1}),
+      choice('snap, low knee',{curve:CURVES.low,linger:1}),
+      choice('as shown (2.5)',{linger:2.5,curve:null}),choice('1.6',{linger:1.6,curve:null}),choice('1.0 (film)',{linger:1,curve:null}),choice('0.6',{linger:.6,curve:null})]},
     {id:'look',label:'Ember look',note:'Draw only.',items:lookNames.map(([n,i])=>choice(n,{look:i}))},
     {id:'view',label:'View',note:'axis: down the glass as the film opens. beside: between two arms. orbit: over the top.',items:[
       choice('axis',{view:'axis'}),choice('beside',{view:'beside'}),choice('orbit',{view:'orbit'})]},
@@ -124,7 +171,8 @@ function labSettings(V) {
     const spread=name('where'),timing=name('timing')
     bits.push(spread&&spread!=='film (normal)'?spread+' spread':s.edge===null?'film spread':`spread edge ${num(s.edge)}`)
     bits.push(timing?timing+' timing':`custom timing (${num(s.speed)} Hz, radius ${num(s.radius)}, front ${num(frontSpeed(s))} u/s)`)
-    bits.push(`flash ${num(s.linger)} (${lingerToTenth(s.linger).toFixed(2)} s to a tenth)`)
+    if(s.curve) {const r=readouts(s.curve);bits.push(`flash curve (peak ${(1e3*r.peak).toFixed(0)} ms, half ${(1e3*r.half).toFixed(0)} ms, 10% ${r.tenth.toFixed(2)} s, 1% ${r.percent.toFixed(2)} s)`)}
+    else bits.push(`flash ${num(s.linger)} (${lingerToTenth(s.linger).toFixed(2)} s to a tenth)`)
     bits.push((lookNames.find(l=>l[1]===s.look)||['look '+s.look])[0]+' ember')
     bits.push(s.view+' view')
     if(s.arms!==null)bits.push(`arms ${num(s.arms)} open`)
@@ -142,10 +190,15 @@ function labSettings(V) {
     const fmt=o=>'{'+Object.entries(o).map(([k,v])=>k+':'+(Array.isArray(v)?'['+v.join(',')+']':num(v))).join(',')+'}'
     const camera={gas:s.gas,local:s.local,haze:s.haze,size:s.size,gain:s.gain,cue:s.cue,strike:s.strike,
       station:s.fill?'['+STATION_FILL+']':null,arms:s.arms===null?'null':`[${num(s.arms)},5.2,7.2]`}
+    const gc=s.curve?curveParams(s.curve):null
+    const glowCurve=gc?`{attack:${num(gc.attack)},knee:${num(gc.L)},tFast:${num(gc.tFast)},tSlow:${num(gc.tSlow)},wave:${num(gc.wave)}}`:'null'
+    const handles=s.curve?`{attack:${num(s.curve.attack)},kneeT:${num(s.curve.kneeT)},kneeK:${num(s.curve.kneeK)},tail1:${num(s.curve.tail1)},wave:${num(s.curve.wave)}}`:'null'
     return `// ${describe(s)}\n{kind:'look',name:'lab',look:${s.look},view:'${s.view}',\n`+
+      ` glowCurve:${glowCurve}, // film: null. envelope=smoothstep(0,attack,t)*((1-knee)*exp(-(t-attack-.004)/tFast)+knee*exp(-(t-attack-.004)/tSlow)); the wave ignition uses time constants x wave (and x 7.5/(6+3*volatility)), the clock flash x 13/(13+4*escape)\n`+
+      ` glowHandles:${handles}, // what the editor shows: time to peak, knee time and level, seconds to 1%, wave factor\n`+
       ` line:${JSON.stringify(describe(s))},\n timing:${fmt(t)},\n camera:{${Object.entries(camera).map(([k,v])=>k+':'+(typeof v==='number'?num(v):v)).join(',')}}}`
   }
   return {FILM,STATE_KEYS,TIMING_KEYS,CHOICES,SEEN,OWNER,lookNames,dials,leadAt,stretchOf,filmStretch,frontSpeed,CROSS,
-    lingerToTenth,longestHop,matches,activeItem,toHash,fromHash,describe,toVariant,same,STATION_FILL,LEAD,FREE_AT,LOOP}
+    lingerToTenth,longestHop,curveParams,curveValid,glowAt,readouts,CURVES,matches,activeItem,toHash,fromHash,describe,toVariant,same,STATION_FILL,LEAD,FREE_AT,LOOP}
 }
 if(typeof module!=='undefined')module.exports=labSettings
