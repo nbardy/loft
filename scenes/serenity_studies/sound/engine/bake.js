@@ -52,7 +52,19 @@ function sets(tokens) {
   return out.flatMap(([k, v]) => ['--set', `${k}=${v}`])
 }
 
+// Every `key: value` argument of a dispatch must have its {{KEY}} hole in the shader it names. The engine does not
+// check this (a dispatch of the wrong file with the right arguments compiles): see friction log F21.
+function holes(scene) {
+  const text = fs.readFileSync(path.join(HERE, scene), 'utf8')
+  for (const m of text.matchAll(/dispatch\("([^"]+)",\s*"(\w+)",\s*\d+((?:,\s*\w+:\s*"?[\w.\/-]+"?)*)\)/g)) {
+    const shader = fs.readFileSync(path.join(HERE, m[1]), 'utf8')
+    for (const a of m[3].matchAll(/(\w+):/g)) if (!shader.includes('{{' + a[1].toUpperCase() + '}}'))
+      throw Error(`${scene}: dispatch of ${m[1]} passes ${a[1]}: but ${m[1]} has no {{${a[1].toUpperCase()}}}`)
+  }
+}
+
 function run(name, scene, tokens) {
+  holes(scene)
   const cmd = [path.join(os.homedir(), '.local/bin/agent-build'), '--gpu-share', '--mem', '1', '--max-wait', '40',
     path.join(ROOT, 'target/lab/loft-tools'), 'dump', path.join(HERE, scene), ...sets(tokens),
     '--stream', '--skip-render', '--fps', '96', '--start', String(-LEAD / 96), '--frames', String(FRAMES),

@@ -214,12 +214,12 @@ schedule Main {
   push_and_heard(places: 16)
   table(VesselSound, row: Word, capacity: 19000)
   pass vessel_sources reads [FrameUniform, Vessel, Sprites] writes [AudioEvents, AudioBusMeta, VesselSound, Push, Heard] {
-    dispatch("vessel.wgsl", "sources", 1, bus: "../../../../stdlib/audio/bus_rows.wgsl",
+    dispatch("opening.wgsl", "sources", 1, bus: "../../../../stdlib/audio/bus_rows.wgsl",
       noise: "../../../../stdlib/audio/noise.wgsl", levels: levels, throat: throat_law, strike: shell_law, place: place)
   }
   ring(modes: 135, places: 16, place: place, mode: mode, shape: shape, hear: hear)
   pass vessel_throat reads [FrameUniform, CameraTrack] writes [Heard] {
-    dispatch("vessel.wgsl", "throat", 1, bus: "../../../../stdlib/audio/bus_rows.wgsl",
+    dispatch("opening.wgsl", "throat", 1, bus: "../../../../stdlib/audio/bus_rows.wgsl",
       noise: "../../../../stdlib/audio/noise.wgsl", levels: levels, throat: throat_law, strike: shell_law, place: place)
   }
   listen(places: 16, place: place, mic: mic)
