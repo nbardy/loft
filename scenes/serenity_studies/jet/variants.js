@@ -33,7 +33,16 @@ const variants=[
   {name:'linger-long', gas:'gasLingerLong', plume:'plumeOriginal', span:'linger',
    line:'The same trail hangs to the end of the film, widening to about 1.4 hull and breaking into separate billows.'},
   {name:'linger-big', gas:'gasLingerBig', plume:'plumeOriginal', span:'linger',
-   line:'Large, slow billows: a big launch cloud that swells to about 2.2 hull with eddies 1.7 times larger, still there at the end.'},
+   line:'Large, slow billows: a big launch cloud that swells to about 2.2 hull with eddies 1.7 times larger, still there at the end.'},  // Round 3, A: knotwarp with the original's volume given back in steps.
+  {name:'kw-core', gas:'gasKwCore', plume:'plumeOriginal', span:'launch',
+   line:'knotwarp with a little volume back: a third less dimming between knots, the centre cone partly back on the axis under the folds.'},
+  {name:'kw-full', gas:'gasKwFull', plume:'plumeOriginal', span:'launch',
+   line:'Fuller: gaps nearly as bright as the original, the core cone on the axis and 15% wider, the warp kept off the core.'},
+  {name:'kw-fullest', gas:'gasKwFullest', plume:'plumeOriginal', span:'launch',
+   line:'Fullest: no thinning or dimming between knots, a 22% wider centre cone, no soot; folds still on the silhouette and knots still brighter.'},
+  // Round 3, B: the knotwarp jet itself stays behind (no volume).
+  {name:'stay', gas:'gasStay', plume:'plumeOriginal', span:'linger',
+   line:'Failed attempt (round 3, not shown): the kw-full jet stays, swells, separates into puffs and cools. Near the camera the swollen beam turns into stripes and its end cut shows as a straight line.'},
 ]
 // Not shown on the page: the measurement's gas-free baseline.
 const instruments={bare:{gas:'gasNone',plume:'plumeNone',span:'launch',line:'No main jet and no side plumes.'}}

@@ -1,22 +1,18 @@
-<p>The owner, after round 1: "Boost jet mix is pretty good, but i do love the domain warp a lot and throttle maybe focus on
-those too more" and "billows doesn't feel like billows it would be fun if the trail sits around more and disperses in
-billows over time". Round 2 has two parts. <b>A</b> leans the mix toward the warp and the knots. <b>B</b> makes a trail
-that stays where it was laid and breaks into billows after the ship has gone.</p>
-<p><b>A.</b> All four rows are the mix with knobs. <code>warpmix</code> has big folds that grow toward the camera.
-Round 1's marble came mostly from the fine strands (streaks along the axis) following the folds; here they fade as the
-warp grows. <code>knots</code> has bulging bright knots and dim misfire gaps, still separate by the camera.
-<code>knotwarp</code> has both. <code>ribbon</code> (my bolder idea) gives the white-hot core its own snaking line inside a
-dimmer flame. <b>Pick for A: <code>knotwarp</code></b>, which has both things the owner liked, plainly. Runner-up:
-<code>warpmix</code>, the closest to the mix. Still weak: some smooth folded layers at the bottom left by the camera in
-the warp variants, and a row of small curled tips on the upper edge at 14 s in <code>warpmix</code>.</p>
-<p><b>B.</b> The exhaust is now a volume fixed in the world. Each parcel knows when it was laid, so it knows its age. The
-drift dies in half a second, so the gas stays put. With age it widens, its eddies grow and fold, it cools from flame to
-ember to sunlit gray smoke, it breaks into separate billows and it fades. Gas laid while the ship was still slow piles up
-into a launch cloud; the fast part is a thin thread toward the vanishing point. <b>The film cut the jet pass at
-14.81 s</b> (in <code>jump()</code> and the display shader), so this fork makes that cut a per-variant constant. A
-winner must carry that one-word change. <b>Pick for B: <code>linger-long</code></b>: it hangs to the end, and you
-can still see the stars. Runner-up: <code>linger-big</code>, which is more dramatic but covers half the frame.</p>
-<p><b>The sky.</b> A lingering trail sits over the lower left of the frame and up to the vanishing point, where the
-jet was and where the galaxy is meant to rise. The coverage table is below. The jet pass can only brighten, so the smoke
-glows over the stars and never hides them. Cost: the volume is about 21–27 ms per display pass at 1200x520 when it fills
-the frame. That is fine for offline renders but too slow for live playback without a cheaper march.</p>
+<p>Round 3. The owner: "Knotwarp is nice it just needs a little more volume, original has more volume especially in the
+centre cone. Also the [linger variants] are kinda trash and they introduce a weird straight line artifact in the bottom
+left of the trail that seems to just appear and not line up with thrust positions".</p>
+<p><b>A. Where knotwarp's volume went.</b> Between knots the flux was 0.55 of the original and the heat about 0.7, and
+one pulse in three misfires. The radius pinched 14% there. The lateral warp pushed the narrow white cone off the axis
+into strands, and soot took up to 45% off the old gas by the camera. Measured: knotwarp's centre is at 0.48–0.75 of the
+original and its brightness at 0.57–0.85. The three new rows put that back by one knob (<code>fill</code>). The knots
+keep their boost and the silhouette keeps the full warp.</p>
+<p><b>Pick: <code>kw-core</code></b> for "a little": its centre is at 0.70–0.94 of the original and its brightness at
+0.83–1.15, and the knots and folds are as plain as in knotwarp. <b>Runner-up: <code>kw-full</code></b>, whose centre
+cone matches the original (0.97–1.11). It is 1.1–1.5× brighter overall, because the knots sit on top of a full body.
+<code>kw-fullest</code> is a solid white cone with knots and folds still showing, 1.4–1.8× the original.</p>
+<p><b>B. The straight line</b> in round 2 is explained under B below, with the frame. I tried once more without a volume:
+the jet itself stays (<code>stay</code>). It works up the trail but fails near the camera, where it makes stripes and a
+new straight edge. It is not clearly better than round 2, so I stopped: no clip, only the evidence frames. A trail that
+stays and billows in this shot needs swollen gas a few hull from the lens. The film-space beam cannot draw that, and the
+ray-marched volume read as fog. Doing it properly would mean a volume with real self-shadowing and a much smaller,
+puffier density, which costs far more and is a separate piece of work.</p>

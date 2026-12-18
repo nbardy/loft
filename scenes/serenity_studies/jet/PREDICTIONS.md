@@ -277,3 +277,86 @@ Cost (shared GPU, rough; jet share over the original's jet share at 13.6 s): `wa
 13.6 s and 32–41× at 16 s, when the volume fills half the frame: 21–27 ms per display pass at 1200x520. I predicted
 20–40×, and that holds. At 2400x1040 that is about 0.1 s a frame, which is fine offline but needs a cheaper march
 (fewer steps, or half resolution) for live playback.
+
+# Round 3: theory and predictions (written before the first round 3 render)
+
+The owner: "Knotwarp is nice it just needs a little more volume, original has more volume especially in the centre
+cone. Also the [linger variants] are kinda trash and they introduce a weird straight line artifact in the bottom left
+of the trail that seems to just appear and not line up with thrust positions".
+
+## A. Where knotwarp's volume went, by formula
+
+Against the original (which is `jetShade` with cool = 1, soot = 0, flux 1), knotwarp (`jetMixer`, warp 1, knots 1)
+loses volume in five places:
+
+1. **Flux between knots.** life × (0.55 + 1.25 pulse). `jetPulse` is a sin⁴ spike at 7 Hz, one pulse in three misfires,
+   and its mean is about 0.13. So the mean flux is about 0.71 of the original, and 0.55 in the gaps. This is the dark gap.
+2. **Heat between knots.** cool × (0.5 + 0.8 pulse). The white core term is (0.4 + 0.6 cool) and the body (0.7 + 0.3 cool),
+   so in a gap the core is about 0.7 and the body about 0.85 of the original, on top of (1).
+3. **Radius between knots.** R × (0.86 + …): the gaps are 14% narrower, so the cone pinches between knots.
+4. **The warp moves the core off the axis.** Even at the core the lateral warp displaces the body by about a third of its
+   amplitude, so the hot cone (exp(−9.8 radial²), only about 0.3 radius wide) is split into thin folded strands instead
+   of one bright cone on the axis.
+5. **Soot** takes up to 45% off gas older than 0.7 s, the part near the camera.
+
+Together, in a gap the centre is at about 0.55 × 0.7 ≈ 0.4 of the original and the body at about 0.45. That is "a narrow
+spine with bright lumps".
+
+The fix, as one knob `fill` (0 = knotwarp, 1 = the original's volume): the gap flux, heat and radius return toward the
+original by (1 − fill); the hot cone and half the body use the unwarped lateral coordinate (the centre cone back on the
+axis under the folds); the core is up to 22% wider; soot falls by (1 − fill). Knots keep their +1.25 pulse boost and the
+silhouette keeps the full warp.
+
+Instrument (`volume.py`): the recovered gas across the trail at every resolved hull distance, as ratios to the original
+at 13.35, 13.6 and 14.0 s. Width is the RMS spread, brightness is the integral across the section, centre is the gas
+within 0.3 radii of the axis.
+
+| variant | fill | width | brightness | centre | at a glance |
+|---|---|---|---|---|---|
+| knotwarp | 0 | 1.0–1.1 | 0.6–0.75 | 0.4–0.6 | thin spine, bright lumps, dark gaps |
+| kw-core | .35 | ≈ 1.05 | 0.75–0.85 | 0.65–0.8 | a visible cone under the knots |
+| kw-full | .7 | ≈ 1.1 | 0.9–1.0 | 0.85–1.0 | full cone, knots and folds still plain |
+| kw-fullest | 1 | 1.1–1.2 | 1.0–1.15 | 0.95–1.15 | as full as the original with knots on top |
+
+## B. The straight line, and one more attempt
+
+**The line (found before this round's renders, from round 2's `linger-long` clip, frames 11–15 = 13.36–13.53 s):** the
+beam always reaches `travel + 4.08` hull behind the nozzle, about 4 hull past the ignition point toward the camera. With
+the drift that dies away, `jetBirthW` clamps every parcel behind the launch point to te = 12.96. So that stretch has one
+age, one label, one pulse and one radius: a uniform cylinder with straight edges and streaks along the axis. It showed
+only while that clamped age was inside the hand-off fade (0.3–0.66 s), that is from 13.26 to 13.62 s. It is not a march
+bound or the `jetUntil` switch.
+
+**Attempt `stay` (no volume).** The kw-full jet itself stays. Its gas keeps a world label (where it was one second of
+drift ago), the drift dies in 0.5 s, and the flux it was laid with is kept: the engine winds down by emission time,
+13.72–14.57 s, the same window as the film's intensity. The film's screen-fraction fade goes. With age the radius swells
+by up to 0.55 hull, gas between knots thins to 0.12 while knots swell, so the knots separate into puffs. Heat goes with
+exp(−(a − 0.5)/0.8) to smoke lit across the axis by the sun's side, and it fades over 2.5 s. The launch end is a round
+cap (radius and flux fall off together), so the clamp makes no cylinder.
+
+Prediction: puffs of the flame's own texture strung along the old trail from 14.5 s, cooling from orange to gray
+by about 15.5 s and mostly gone by 17.5 s. Coverage (≥ 3/255) is about 25% at 15 s, 15% at 16.2 s and under 5% at
+17.1 s. No straight edge anywhere in 12.9–18 s. The silhouette of a tube seen in perspective is a pair of nearly
+straight lines toward the vanishing point, so the swelling and puffs must break it; that is the risk. Cost about
+equal to knotwarp (no volume).
+
+## Round 3 score
+
+Volume against the original (`volume.json`; width / brightness / centre, 1.00 = the original):
+
+| variant | 13.35 s | 13.6 s | 14.0 s | prediction (width / brightness / centre) |
+|---|---|---|---|---|
+| knotwarp | 1.07 / .85 / .75 | .90 / .58 / .56 | 1.06 / .57 / .48 | 1.0–1.1 ✓ / .6–.75 ✓ (13.35 is higher) / .4–.6 ✓ |
+| kw-core | 1.10 / 1.15 / .94 | .95 / .83 / .78 | 1.08 / .84 / .70 | ≈1.05 ✓ / .75–.85 ✓ (13.35 over) / .65–.8 ✓ (13.35 over) |
+| kw-full | 1.17 / 1.48 / 1.11 | 1.00 / 1.13 / .99 | 1.12 / 1.20 / .97 | ≈1.1 ✓ / .9–1.0 ✗ over / .85–1.0 ✓ |
+| kw-fullest | 1.24 / 1.79 / 1.23 | 1.06 / 1.42 / 1.14 | 1.17 / 1.55 / 1.17 | 1.1–1.2 ✓ / 1.0–1.15 ✗ over / .95–1.15 ✓ (13.35 over) |
+
+The diagnosis holds: knotwarp's centre is at half the original's by 14 s (.48), and the gaps are the cause. The fill
+restores it in proportion. I underestimated the total brightness of the fuller two: once the gaps are back at the
+original's level, the knots' +1.25 pulse boost sits on top, so kw-full is 1.1–1.5× the original and kw-fullest
+1.4–1.8×. The centre cone is matched at fill .7 (kw-full: .97–1.11).
+
+Regularity: restoring the gaps evens the edge again (burst .49 → .40 → .32 → .26, original .13). Knots and folds stay
+visible, and autocorrelation rises slightly (.17 → .24) as the knots grow more regular against a fuller body.
+
+B: the predicted risk happened. `stay` fails near the camera, so I stopped and rendered no clip (see NOTES).

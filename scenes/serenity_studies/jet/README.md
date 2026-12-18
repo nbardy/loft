@@ -12,11 +12,12 @@ From the worktree root:
 ~/.local/bin/agent-build --gpu-share --mem 1 node scenes/serenity_studies/jet/study.cjs [steps] [--only a,b]
 ```
 
-The default steps are `stills clips measure cover page`. `plume` (the side plumes) and `cost` (400 extra display
+The default steps are `stills clips measure volume cover page`. `plume` (the side plumes) and `cost` (400 extra display
 passes per variant, at 13.6 s and, for linger variants, at 16 s) run only when named. The output goes to
-`~/git/loft/out/serenity-studies/jet-round2/`: `index.html`, `sheet-launch.webp`, `sheet-linger.webp`, `stills/`,
-`clips/`, `measure.json` and `cover.json`. Round 1 is in `.../serenity-studies/jet/` (set `JET_STUDY_OUT` to rebuild
-it). Frames are cached
+`~/git/loft/out/serenity-studies/jet-round3/`: `index.html`, `sheet-launch.webp`, `sheet-linger.webp`, `stills/`,
+`clips/`, `measure.json`, `volume.json` and `cover.json`. Rounds 1 and 2 are in `.../serenity-studies/jet/` and
+`.../jet-round2/` (set `JET_STUDY_OUT` to rebuild one). `volume.py` measures the jet's width, brightness and centre
+against the original. Frames are cached
 under `cache/` and keyed by the shared shader text plus the two handlers a variant uses, so a rerun renders only
 what changed. One frame takes about 2 s at 1200x520. A full run of seven variants is about 450 frames, so split
 it with `--only` if it would take more than 10 minutes. To render a single frame:
@@ -44,6 +45,10 @@ span, and one line saying what it changes. The span is `launch` (the film's jet 
 | linger-short | Round 2. World-fixed trail that cools to lit smoke and fades about 1.5 s after the ship has gone. |
 | linger-long | Round 2. The same, hanging to the end and breaking into billows. |
 | linger-big | Round 2. Large, slow billows and a big launch cloud. |
+| kw-core | Round 3. knotwarp with a little volume back (fill .35). |
+| kw-full | Round 3. Fuller (fill .7). |
+| kw-fullest | Round 3. The original's volume under the knots and folds (fill 1). |
+| stay | Round 3, failed and not rendered: the knotwarp jet itself stays behind. |
 
 The round 2 handlers are thin: the A rows call `jetMixer` with knobs (warp, knots, ribbon), and the B rows add
 `jetSmoke` (a world-fixed ray-marched volume) with a `JetLinger` row (growth, fade, drift, heat, eddy size).

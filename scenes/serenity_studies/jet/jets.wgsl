@@ -114,7 +114,7 @@ fn jetOct(p:vec2f,k:f32,t:f32) -> f32 {
 // The original's film-space axis: perspective-correct hull distance d behind the nozzle.
 // foot is the hull distance one pixel spans along the axis. Up the trail it
 // reaches a hull unit per pixel, and texture finer than that crawls.
-struct JetFrame { inside:bool, along:f32, across:f32, fraction:f32, z:f32, d:f32, fire:f32, spread:f32, foot:f32 }
+struct JetFrame { inside:bool, along:f32, across:f32, fraction:f32, z:f32, d:f32, fire:f32, spread:f32, foot:f32, normal:vec2f }
 
 fn jetFrame(p:vec2f,nozzle:vec3f,focal:f32,gate:f32) -> JetFrame {
     let fire = smoothstep(.14,1.,thrust);
@@ -132,7 +132,7 @@ fn jetFrame(p:vec2f,nozzle:vec3f,focal:f32,gate:f32) -> JetFrame {
     let d = reach*fraction*z/max(.0001,end.z);
     let dz = -z*z*(1./max(.0001,end.z)-1./max(.0001,nozzle.z));
     let foot = abs(reach*(z+fraction*dz)/max(.0001,end.z))/(span*gate);
-    return JetFrame(inside,along,across,fraction,z,d,fire,1.-exp(-d*2.35),foot);
+    return JetFrame(inside,along,across,fraction,z,d,fire,1.-exp(-d*2.35),foot,vec2f(axis.y,-axis.x)/span);
 }
 
 // The original beam's hull radius at distance d.
@@ -495,7 +495,13 @@ fn gasMix(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32) -> vec3
 // fades the beam out between that age and 2.2 times it (a lingering volume
 // takes over). drift > 0 replaces the film's steady 3.45 hull/s drift with
 // one that dies away over that many seconds, so the gas stays where it was laid.
-struct JetKnobs { warp:f32, knots:f32, ribbon:f32, handoff:f32, drift:f32 }
+// Round 3. fill: 0 is knotwarp's thin spine; 1 gives back the original's
+// volume (no thinning or dimming between knots, the centre cone on the axis
+// under the folds, a 22% wider core, no soot). stay > 0: the beam is not
+// switched off with the ship; each parcel keeps the flux it was laid with,
+// swells by swell hull, separates into puffs, cools to lit smoke and fades
+// over stay seconds (drift must be > 0).
+struct JetKnobs { warp:f32, knots:f32, ribbon:f32, handoff:f32, drift:f32, fill:f32, stay:f32, swell:f32 }
 
 fn jetTravel(L:f32) -> f32 { let L2 = L*L; return L2*(9.+52.*L2*L); }
 
@@ -521,13 +527,22 @@ fn jetBirthW(u:f32,tau:f32) -> f32 {
 }
 
 fn jetMixer(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32,k:JetKnobs) -> vec3f {
-    if(intensity<=.001) { return vec3f(0.); }
+    let stays = k.stay>0.;
+    if(intensity<=.001 && !stays) { return vec3f(0.); }
     let j = jetFrame(p,nozzle,focal,gate);
     if(!j.inside) { return vec3f(0.); }
     var te = 0.;
     var s0 = 0.;
-    if(k.drift>0.){
-        te = jetBirthW(travel-j.d,k.drift);
+    // Staying gas: where it sits now, ahead of the ignition point.
+    let u = travel-j.d;
+    if(stays){
+        te = jetBirthW(u,k.drift);
+        // Where the gas was one second of drift ago: fixed to young gas, still
+        // for old gas, and never crushed in the launch pile.
+        let a0 = instant-te;
+        s0 = u+jetDrifted(a0,k.drift)-jetDrifted(max(0.,a0-1.),k.drift);
+    } else if(k.drift>0.){
+        te = jetBirthW(u,k.drift);
         s0 = jetTravel(te-12.96)+jetDrift*(te-13.);
     } else {
         te = jetBirth(j.d);
@@ -536,8 +551,17 @@ fn jetMixer(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32,k:JetK
     let a = instant-te;
     let pulse = jetPulse(te);
     let kn = k.knots;
+    let f = k.fill;
+    // Staying gas: separation of knots into puffs, and the launch end. All gas
+    // behind the launch point has the clamped emission time 12.96, so a
+    // cylinder there has constant age, label and radius: round 2's straight
+    // line. Here it is a rounded cap (radius and flux both fall off).
+    let sep = select(0.,smoothstep(.5,2.,a),stays);
+    let zEnd = -2.252-jetDrifted(max(0.,instant-12.96),max(k.drift,.01));
+    let endCap = select(1.,exp(-jumpSq(max(0.,zEnd-(u-2.252))/.7)),stays);
     // A knot keeps swelling as it ages, so it is still a bulge by the camera.
-    let R = (jetRadius(j)+.3*max(0.,a-.08))*((1.-.14*kn)+kn*pulse*(.35+.3*smoothstep(0.,1.,a)));
+    let R = (jetRadius(j)+.3*min(max(0.,a-.08),select(1e3,.8,stays))+k.swell*(1.-exp(-max(0.,a-.5)/1.8)))
+        *((1.-.14*kn*(1.-f))+kn*pulse*(.35+.3*smoothstep(0.,1.,a)+.6*sep))*(.4+.6*sqrt(endCap));
     let radius = max(.86/gate,focal*R/j.z);
     let lateral = j.across/radius;
     let cap = min(0.,j.along)/radius;
@@ -550,7 +574,8 @@ fn jetMixer(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32,k:JetK
     // Folding the smooth radial profile itself is what read as marble by the
     // camera. The lateral warp bends the silhouette fully, the core a third as
     // much, and eases by 40% in the oldest gas.
-    let l = lateral+(w1.y+w2.y)*(.35+.65*smoothstep(.2,.9,abs(lateral)))*(1.-.4*smoothstep(.6,1.4,a));
+    // fill keeps the warp off the core, so the body stays on the axis.
+    let l = lateral+(w1.y+w2.y)*(.35*(1.-.7*f)+.65*smoothstep(.2,.9,abs(lateral)))*(1.-.4*smoothstep(.6,1.4,a));
     let px = max(R/(radius*gate),j.foot);
     let band = jetBands(s,l*R,a,.62*R,px);
     let billow = band.x;
@@ -569,7 +594,14 @@ fn jetMixer(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32,k:JetK
     let core = length(vec2f(q-off,1.3*cap))/(.72+.12*cell);
     let cells = jumpSq(jumpSq(.5-.5*cell));
     let fade = select(1.,1.-smoothstep(k.handoff,2.2*k.handoff,a),k.handoff>0.);
-    let life = fade*((1.-.45*kn)+1.25*kn*pulse)*intensity*(1.-smoothstep(.13,1.,j.fraction))*(1.-smoothstep(5.8,9.,rr));
+    // Staying gas keeps the flux it was laid with (the engine winds down as
+    // the film's intensity does, by emission time), ends in the round cap,
+    // and fades over stay seconds; the film's screen-fraction fade is dropped.
+    // Between knots it thins with age, so the knots stand as separate puffs.
+    let laid = 1.-smoothstep(13.72,14.57,te);
+    let flux = select(intensity*(1.-smoothstep(.13,1.,j.fraction)),
+        laid*endCap*exp(-max(0.,a-.8)/max(k.stay,.01))*mix(1.,.12+1.5*sqrt(pulse),sep),stays);
+    let life = fade*((1.-.45*kn*(1.-f))+1.25*kn*pulse)*flux*(1.-smoothstep(5.8,9.,rr));
     // Strands are streaks along the axis (about 7:1). Under a strong warp they
     // follow the folds as veins: round 1's marble. They take a third of the
     // warp, at a lower lateral frequency, and fade with age as the warp grows.
@@ -577,13 +609,26 @@ fn jetMixer(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32,k:JetK
     let sw = s0+.3*(s-s0);
     let qw = lateral+.3*(l-lateral)+(q-l);
     let strand = jetAA(3.3,j.foot)*jetNoise(vec3f(2.*sw/R,14.*qw+1.6*swirl+roll,19.))*fine*(1.-(.3+.6*k.warp)*smoothstep(.3,1.,a));
-    let soot = smoothstep(.7,1.6,a)*smoothstep(.1,.8,band.w)*.45;
-    let cool = min(1.15,jetCool(a*(1.-.4*kn*pulse))*((1.-.5*kn)+.8*kn*pulse));
+    let soot = (1.-f)*smoothstep(.7,1.6,a)*smoothstep(.1,.8,band.w)*.45;
+    let cool = min(1.15,jetCool(a*(1.-.4*kn*pulse))*((1.-.5*kn*(1.-f))+.8*kn*pulse));
+    // The centre cone: the body without the lateral warp, on the axis.
+    let radial0 = length(vec2f(lateral+(q-l),cap))/(.89+.12*cell+.19*j.spread*billow);
     // The ribbon dims the flame body by 45% and lays a white-hot line on the
     // snaking core, so the core reads against the body instead of under it.
     let rib = k.ribbon*life*exp(-10.*core*core)*(.8+.5*pulse)*(.5+.5*cool);
-    return jetShadeSplit(mix(radial,core,k.ribbon),radial,rr,life*(1.-.45*k.ribbon),j.fire,billow,roll,grain,strand,swirl,cells,cool,soot)
+    let hotR = mix(mix(radial,core,k.ribbon),radial0,.8*f)*(1.-.22*f);
+    let flame = jetShadeSplit(hotR,mix(radial,radial0,.4*f),rr,life*(1.-.45*k.ribbon),j.fire,billow,roll,grain,strand,swirl,cells,cool,soot)
         +vec3f(3.5,1.84,.99)*rib;
+    if(!stays) { return flame; }
+    // Cooling to smoke lit by the sun: the side of each puff facing the sun
+    // (projected on the film, across the axis) is bright, the far side dark.
+    let sun2 = vec2f(dot(sunDir,rightAxis),-dot(sunDir,upAxis));
+    let side = dot(sun2,j.normal)/max(1e-3,length(sun2));
+    let lit = saturate(.5+.65*side*clamp(q,-1.6,1.6)+.25*billow);
+    let heatK = exp(-max(0.,a-.5)/.8);
+    let puff = life*exp(-1.5*radial*radial)*(1.+.35*billow)*smoothstep(.3,1.2,a);
+    let smoke = vec3f(.55,.5,.46)*(.12+.88*lit*lit)+vec3f(.03,.045,.06);
+    return flame*heatK+smoke*puff*(1.-heatK)*.9;
 }
 
 // ---------------------------------------------------------------- round 2: a trail that lingers in the world
@@ -731,34 +776,52 @@ fn jetSmoke(p:vec2f,focal:f32,gate:f32,k:JetLinger) -> vec3f {
 // ---------------------------------------------------------------- round 2 handlers
 
 fn gasWarpmix(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32) -> vec3f {
-    return jetMixer(p,nozzle,age,focal,gate,intensity,JetKnobs(1.,.3,0.,0.,0.));
+    return jetMixer(p,nozzle,age,focal,gate,intensity,JetKnobs(1.,.3,0.,0.,0.,0.,0.,0.));
 }
 
 fn gasKnots(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32) -> vec3f {
-    return jetMixer(p,nozzle,age,focal,gate,intensity,JetKnobs(0.,1.,0.,0.,0.));
+    return jetMixer(p,nozzle,age,focal,gate,intensity,JetKnobs(0.,1.,0.,0.,0.,0.,0.,0.));
 }
 
 fn gasKnotwarp(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32) -> vec3f {
-    return jetMixer(p,nozzle,age,focal,gate,intensity,JetKnobs(1.,1.,0.,0.,0.));
+    return jetMixer(p,nozzle,age,focal,gate,intensity,JetKnobs(1.,1.,0.,0.,0.,0.,0.,0.));
 }
 
 fn gasRibbon(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32) -> vec3f {
-    return jetMixer(p,nozzle,age,focal,gate,intensity,JetKnobs(.7,.8,1.,0.,0.));
+    return jetMixer(p,nozzle,age,focal,gate,intensity,JetKnobs(.7,.8,1.,0.,0.,0.,0.,0.));
 }
 
 fn gasLingerShort(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32) -> vec3f {
-    return jetMixer(p,nozzle,age,focal,gate,intensity,JetKnobs(0.,.3,0.,.3,.5))
+    return jetMixer(p,nozzle,age,focal,gate,intensity,JetKnobs(0.,.3,0.,.3,.5,0.,0.,0.))
         +jetSmoke(p,focal,gate,JetLinger(.6,1.2,1.,.5,.45,1.));
 }
 
 fn gasLingerLong(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32) -> vec3f {
-    return jetMixer(p,nozzle,age,focal,gate,intensity,JetKnobs(0.,.3,0.,.3,.5))
+    return jetMixer(p,nozzle,age,focal,gate,intensity,JetKnobs(0.,.3,0.,.3,.5,0.,0.,0.))
         +jetSmoke(p,focal,gate,JetLinger(.9,2.,3.5,.5,.6,1.));
 }
 
 fn gasLingerBig(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32) -> vec3f {
-    return jetMixer(p,nozzle,age,focal,gate,intensity,JetKnobs(0.,.3,0.,.3,.7))
+    return jetMixer(p,nozzle,age,focal,gate,intensity,JetKnobs(0.,.3,0.,.3,.7,0.,0.,0.))
         +jetSmoke(p,focal,gate,JetLinger(1.8,3.,5.,.7,.8,1.7));
+}
+
+// ---------------------------------------------------------------- round 3 handlers
+
+fn gasKwCore(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32) -> vec3f {
+    return jetMixer(p,nozzle,age,focal,gate,intensity,JetKnobs(1.,1.,0.,0.,0.,.35,0.,0.));
+}
+
+fn gasKwFull(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32) -> vec3f {
+    return jetMixer(p,nozzle,age,focal,gate,intensity,JetKnobs(1.,1.,0.,0.,0.,.7,0.,0.));
+}
+
+fn gasKwFullest(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32) -> vec3f {
+    return jetMixer(p,nozzle,age,focal,gate,intensity,JetKnobs(1.,1.,0.,0.,0.,1.,0.,0.));
+}
+
+fn gasStay(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32) -> vec3f {
+    return jetMixer(p,nozzle,age,focal,gate,intensity,JetKnobs(1.,1.,0.,0.,.5,.7,2.5,.55));
 }
 
 fn gasNone(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32) -> vec3f {
