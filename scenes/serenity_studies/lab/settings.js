@@ -166,7 +166,7 @@ function labSettings(V) {
   // Each sets the swarm, the flash curve, the signal settings and the ember look together.
   // One flash with the fizzle look is the base; rim-snap-film keeps the film's two glow sources for comparison.
   const BASE={...timingPatch(ORIGINAL),edge:3,pilot:.12,curve:null,linger:1,signal:null,dist:0,any:false,fill:false,
-    fuelBase:null,fuelSpread:null,waveGain:null,show:'both',behaviour:'one',flashEnergy:1,flashLevel:.7,flashSpread:.12,
+    fuelBase:null,fuelSpread:null,waveGain:null,show:'both',behaviour:'one',refractory:'flash',flashEnergy:1,flashLevel:.9,flashSpread:.12,
     fizzAmount:.6,fizzRate:1,sparks:.6,fizzCool:1,look:18}
   const recipe=(slug,line,over,extra={})=>({slug,line,patch:{...BASE,...over,linger:1},...extra})
   const SNAP={attack:.02,kneeT:.15,kneeK:.14,tail1:.9,wave:1.7}

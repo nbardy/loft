@@ -67,6 +67,11 @@ async function main(mode) {
       const times=process.env.PHASE_TIMES?process.env.PHASE_TIMES.split(',').map(Number):[]
       for(const [name,s] of sets){const r=await measure(page,s,{phaseTimes:times});console.log(name+'\n   '+fmtM(r)+'\n   JSON '+JSON.stringify({sync:+r.sync.toFixed(3),ratio:+r.ratio.toFixed(1),m:r.m.map(x=>+x.toFixed(3)),mOverM0:+r.mOverM0.toFixed(2),reach:+r.reachRadius.toFixed(3)}))}
     }
+    if(mode==='recipes') {
+      const defs=await page.evaluate(()=>lab.S.RECIPES.map(r=>[r.slug,lab.S.recipeState(r.slug)]))
+      defs.push(['rim-snap, refractory since last ignition',{...defs[0][1],refractory:'ignition'}])
+      for(const [name,s] of defs){const r=await measure(page,s);console.log(name+'\n   '+fmtM(r))}
+    }
     if(mode==='one') {
       const S=await page.evaluate(()=>({FILM:lab.S.FILM,rs:lab.S.recipeState('rim-snap-film')}))
       const film=S.rs,one={...film,behaviour:'one',look:18}
