@@ -103,7 +103,7 @@ module.exports = {
 <li>The film's own score is rebuilt and compared with <code>out/fitted-loft/score.wav</code> on every run of this page: the same bytes.</li>
 <li>The swarm is the film's: the 190 glass strikes of 0 to 6 s are the existing opening's, row for row (ember, instant, impulse).</li>
 <li>Glass and engines baked together against the sum of each baked apart: −124 dB. So the page mixes stems; nothing is shared but the hull, and the hull is linear.</li>
-<li>Dragon under crystal baked as one scene against this page's weighted sum of its three stems: −123 dB. It is one scene and five settings, not a mix made outside the engine.</li>
+<li>Dragon under crystal baked as one scene against the weighted sum of its three stems, at the first page's levels: −123 dB. It is one scene and five settings, not a mix made outside the engine. The same check at this page's levels waited 40 minutes for the GPU and did not run.</li>
 <li>The same settings baked twice: the same bytes. Strikes dropped by the bank: 0.</li>
 <li>No fire: no engine has a noise source. Energy above 1 kHz against each stem's total: horn −87 dB, beat −67 dB under crystal and −53 dB under bright, bottle −47 dB, dive −37 dB (the first 50 ms of each hook); the fire roar −38 dB.</li>
 <li>The film's flash fizz (noise sprays at 1 to 6.7 kHz, one per flash) and the film's bed are in the fire rows and in the one comparison row, and nowhere else.</li>

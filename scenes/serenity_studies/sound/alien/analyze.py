@@ -290,8 +290,15 @@ def stems(out):
     rows = out / "rows.json"
     if "check-dragon" in x and rows.exists():
         d = json.loads(rows.read_text())["levels"]["dragon"]["crystal"]
-        parts = x["shell-crystal"] + d["level"] * sum(w * x[name] for name, w in d["parts"])
-        c["dragon_one_bake_minus_page_sum_db"] = round(db(rms((x["check-dragon"] - parts)[:6 * RATE]) / rms(x["check-dragon"][:6 * RATE])), 1)
+        # The one-scene bake is only a check of the page if it was baked at the page's levels (bakes.jsonl says which).
+        baked = [json.loads(line) for line in (st / "bakes.jsonl").read_text().splitlines() if '"check-dragon"' in line]
+        horn = d["level"] * dict(d["parts"])["horn-dragon"]
+        if baked and abs(baked[-1]["set"]["horn"] / horn - 1) < 1e-6:
+            parts = x["shell-crystal"] + d["level"] * sum(w * x[name] for name, w in d["parts"])
+            c["dragon_one_bake_minus_page_sum_db"] = round(db(rms((x["check-dragon"] - parts)[:6 * RATE]) / rms(x["check-dragon"][:6 * RATE])), 1)
+        else:
+            c["dragon_one_bake_minus_page_sum_db"] = None
+            c["dragon_one_bake_note"] = "the one-scene bake on disk was made at other levels than the page's: run `bake.js batch check-dragon`"
     if "check-repeat" in x:
         c["repeat_identical"] = bool((st / "check-repeat.wav32f").read_bytes() == (st / "horn.wav32f").read_bytes())
     ring = st / "check-sum-ring.f32"

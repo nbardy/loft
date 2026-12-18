@@ -434,3 +434,7 @@ gate. Measured:
 - The comparison row (Breath, crystal, on the film's bed with the film's late fizz, as the first page mixed): passes.
 So no engine-in-front mix passes all of the film's gates. The gates assume the film's bed: it is what kept the crest
 under 16 dB and the mono fold filled. That is a finding about the gates and the bright shell as much as the engines.
+
+One check did not run: Dragon as one scene at round 2's levels (`bake.js batch check-dragon`) waited 40 minutes for the
+GPU and gave up. The one-scene bake on disk is round 1's (-123.0 dB against the sum of its stems at round 1's levels);
+`analyze.py` now reports it as stale instead of comparing it with the new levels.
