@@ -149,6 +149,23 @@ function labSettings(V) {
   const matches=(s,patch)=>Object.entries(patch).every(([k,v])=>same(s[k],v))
   const activeItem=(s,c)=>c.items.findIndex(i=>matches(s,i.patch))
 
+
+  // ---- recipes: named starting points. The integrated film loads its swarm settings from here by slug:
+  // `recipeState(slug)` is a whole state (the view and arms are the viewer's, so recipes leave them alone).
+  // Each sets the swarm, the flash curve, the signal settings and the ember look together.
+  const BASE={...timingPatch(ORIGINAL),edge:3,pilot:.12,curve:null,linger:1,signal:null,dist:0,any:false,fill:false,look:17}
+  const recipe=(slug,line,over,extra={})=>({slug,line,patch:{...BASE,...over,linger:1},...extra})
+  const RECIPES=[
+    recipe('rim-snap','Answers "rim seems to be best" and "go from flared up and bright to dark a little faster": the film, with the embers on the rim and a flash that drops to 14% in 0.15 s but keeps a tail to 1% at 0.9 s, so the flash keeps its punch. Smolder-comet embers. Try beside, arms half.',
+      {curve:{attack:.02,kneeT:.15,kneeK:.14,tail1:.9,wave:1.7}},{recommended:true}),
+    recipe('rim-tail','Answers "on fast, drop off fast, with a long tail at low %" literally: on in 20 ms, 12% by 0.15 s, 1% by 1.5 s, on the film and the rim. The tail lifts the glow between waves, so the flash has less contrast than rim-snap.',
+      {curve:CURVES.snap}),
+    recipe('slow-roll','Answers "lower the radius and clock cycle so it slows down the pattern" and "the blow up and resonance speed is very cool": a 0.2 Hz clock and a wave that takes 1.4 s to cross, on the rim, with a snap flash. Try beside.',
+      {speed:.2,stretch:4,cap:64,curve:{attack:.02,kneeT:.15,kneeK:.14,tail1:.9,wave:1.7}}),
+    recipe('quiet-build','Answers the first ask, "lower radius and clock cycle": slow-small clocks (0.16 Hz, radius 0.075) flicker, then one big wave at 2.7 s that reaches the glass. Try beside, arms half.',
+      {...timingPatch(T('slow-small')),cues:[2.7],curve:{attack:.02,kneeT:.15,kneeK:.14,tail1:.9,wave:1.7}}),
+  ]
+  const recipeState=slug=>{const r=RECIPES.find(r=>r.slug===slug);if(!r)throw Error('Unknown recipe '+slug);return {...FILM,...r.patch}}
   // Every named variant the owner has seen (variants.js), as a patch on the state.
   const SEEN=variants.filter(v=>v.kind!=='ref').map(v=>({
     name:v.name,line:v.line,
@@ -214,6 +231,6 @@ function labSettings(V) {
       ` line:${JSON.stringify(describe(s))},\n timing:${fmt(t)},\n camera:{${Object.entries(camera).map(([k,v])=>k+':'+(typeof v==='number'?num(v):v)).join(',')}}}`
   }
   return {FILM,STATE_KEYS,TIMING_KEYS,CHOICES,SEEN,OWNER,lookNames,dials,leadAt,stretchOf,filmStretch,frontSpeed,CROSS,
-    lingerToTenth,longestHop,signalLimit,CHAMBER,curveParams,curveValid,glowAt,readouts,CURVES,matches,activeItem,toHash,fromHash,describe,toVariant,same,STATION_FILL,LEAD,FREE_AT,LOOP}
+    RECIPES,recipeState,lingerToTenth,longestHop,signalLimit,CHAMBER,curveParams,curveValid,glowAt,readouts,CURVES,matches,activeItem,toHash,fromHash,describe,toVariant,same,STATION_FILL,LEAD,FREE_AT,LOOP}
 }
 if(typeof module!=='undefined')module.exports=labSettings

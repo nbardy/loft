@@ -32,7 +32,11 @@ button,input,textarea{font:inherit;color:inherit}
 #strip{display:block;width:100%;height:auto;aspect-ratio:1536/152;background:#101112;border-radius:4px}
 .cap{margin:6px 0 0;font-size:13px;color:var(--mute)}
 #panel{overflow-y:auto;border-left:1px solid var(--line);background:var(--panel);padding:0 20px 40px}
-#panel header{position:sticky;top:0;z-index:2;background:var(--panel);padding:16px 0 10px;border-bottom:1px solid var(--line)}
+#panel header{background:var(--panel);padding:16px 0 10px;border-bottom:1px solid var(--line)}
+#recipes h2{margin:6px 0 6px}
+#recipes .chip{min-height:40px;padding:4px 12px;font-weight:600}
+#recipes .star{font-weight:400;font-size:12px;color:var(--amber);margin-left:6px;letter-spacing:.03em}
+#recipe-line{min-height:4.2em;margin:4px 0 12px;color:#cfc9bd}
 h1{margin:0 0 4px;font-size:22px;font-weight:600;letter-spacing:.01em}
 #describe{margin:0 0 12px;font-size:14px;color:var(--amber);min-height:2.9em}
 .bar{display:flex;flex-wrap:wrap;gap:8px}
@@ -121,6 +125,7 @@ h2{margin:26px 0 6px;font-size:13px;font-weight:600;letter-spacing:.14em;text-tr
     <header>
       <h1>Firefly lab</h1>
       <p id="describe"></p>
+      <section id="recipes" aria-label="Recipes: starting points"><h2>Recipes</h2><div id="recipe-chips" class="chips" role="group" aria-label="Recipes"></div><p id="recipe-line" class="line"></p></section>
       <div class="bar">
         <button id="restart" type="button">Restart<kbd>R</kbd></button>
         <button id="pause" type="button" aria-pressed="false">Pause<kbd>P</kbd></button>

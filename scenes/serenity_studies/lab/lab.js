@@ -646,13 +646,18 @@ function refresh() {
   cueRow.refresh()
   curveEditor.refresh()
   seenButtons.forEach(([b,v])=>b.setAttribute('aria-pressed',S.matches(state,v.patch)))
+  const active=S.RECIPES.find(r=>S.matches(state,r.patch))
+  recipeButtons.forEach(([b,r])=>b.setAttribute('aria-pressed',r===active))
+  $('recipe-line').textContent=active?`${active.slug}: ${active.line}`:lastRecipe?`${lastRecipe.slug}, edited: ${lastRecipe.line}`
+    :'Pick a starting point; every slider and toggle below stays editable. The view is yours: a recipe may suggest one.'
   clearTimeout(hashTimer)
   hashTimer=setTimeout(()=>history.replaceState(null,'','#'+S.toHash(state)),250)
   $('stage').dataset.view=state.view
   $('describe').textContent=S.describe(state)
   $('b-state').textContent=slotB?'B kept':'B empty'
 }
-const seenButtons=[]
+const seenButtons=[],recipeButtons=[]
+let lastRecipe=null
 let toastTimer=0
 function toast(text) {
   const t=$('toast');t.textContent=text;t.classList.add('on')
@@ -684,6 +689,11 @@ function buildUI() {
     }
     if(g.group==='Where they sit')sec.append(el('button',{type:'button',class:'act',onclick:()=>lab.restart()},'Re-seed (restart, same seed)'))
     sl.append(sec)
+  }
+  for(const r of S.RECIPES) {
+    const b=el('button',{type:'button',class:'chip','aria-pressed':false,title:r.line},r.slug,r.recommended?el('span',{class:'star'},'★ recommended'):null)
+    b.onclick=()=>{lastRecipe=r;setState(r.patch)}
+    $('recipe-chips').append(b);recipeButtons.push([b,r])
   }
   const seen=$('seen')
   for(const v of [S.OWNER,...S.SEEN]) {
