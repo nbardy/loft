@@ -415,3 +415,42 @@ The share of embers deeper than 0.8 is `1 - 0.8^(1/rim)`: 14 % at 1.45, 43 % at 
 Prediction, written before the bake: `rim=0.4` gives 570 strikes in 0 to 6 s (range 450 to 650) against 190; flashes
 within 15 % of 2,574; the hit stays at 3.96 s within 0.1 s and its level within 1.5 dB; the 150-1000 Hz energy share
 (the shell) rises from 2.25 % to 4 to 7 %; no sound file is edited, only `--set rim=0.4`.
+
+**Result (D).** `ship` (rim 1.45) and `rim` (`--set rim=0.4`), same scene file, same everything else
+(`use1/ship.json`, `use1/rim.json`; strikes and flashes by second from the events log):
+
+| | `ship` rim 1.45 | `rim` 0.4 | prediction |
+|---|---|---|---|
+| strikes 0 to 6 s | 190 | 556 (2.93 x) | 570 (450 to 650): hit |
+| strikes per second, s0..s5 | 1, 50, 14, 10, 98, 17 | 16, 109, 41, 41, 293, 56 | |
+| flashes 0 to 6 s | 2,574 | 2,075 (-19 %) | within 15 %: missed |
+| flashes per second | 265 270 245 661 665 468 | 117 293 181 257 904 323 | |
+| stem rms | 141.4 | 129.5 (-0.8 dB) | |
+| hit (loudest 100 ms) | 277.5 at 3.96 s | 218.0 at 4.16 s (-2.1 dB) | within 0.1 s and 1.5 dB: missed |
+| 150-1000 Hz energy share | 2.25 % | 2.12 % | 4 to 7 %: missed |
+| 1-8 kHz energy share | 0.30 % | 0.38 % | |
+
+The strike count followed the geometry as predicted. The rest missed, for reasons the data show and I did not
+anticipate: the swarm's ignition wave moved from about 3 to 4 s to 4 to 5 s (flashes per second peak in s4, not s3),
+so the hit moved 0.2 s and fell 2 dB; the 150-1000 Hz share did not rise because the `ship` stem holds the throat,
+which is 132 rms of the 141 and fills that band, so three times the strikes is not visible in a share of the
+sum (the shell's own energy is not separable from this stem; I have no spare bake to render the chamber alone with
+`rim`). The roar and the pressure pulse followed the simulation without an edit to a sound file: they are driven by
+the swarm's heat release, which fell with the number of flashes.
+
+**F33. A sound does not know what the roar's floor means when the swarm changes.** `BLOOM_FLOOR = 15` (embers' light
+that must burn together before the roar starts) is a constant of the old swarm's counts. It happened to still
+produce a hit at 4.16 s with the rim spread, but nothing in the scene says what it should do if the swarm doubles,
+so "the sound must follow the simulation, whatever it becomes" is true of strikes (they come from contacts) and of
+the pulse (from heat) but not of the roar's threshold.
+
+**F34. The hit cannot be asked for.** "A deep bass explosion at the same time" is `hit_trim` (a multiplier) and the study's
+`blast: 16` (the hit's peak in units of the roar's rms, a statistic of the whole cue, F10). The scene has no way to say
+"the loudest 100 ms is 12 dB above the roar's rms and it is at the ignition"; I can only turn a gain and read the
+meter afterwards (`use1/*.json`: `hit_100ms_rms`, `hit_time_s`).
+
+**F35. Nothing keeps a record of what a stem is.** To compare the stems I wrote `bake.js metrics` (one file per bake,
+rms, peak, four band shares, the loudest 100 ms). A scene could say what it will print (strikes, flashes, hit).
+`stages.json` rows hold a title and a note, not the `--set` list that made the stem.
+
+**Bakes (D).** `rim`. None wasted. Total 10 of 10: A 4 (2 wasted), dumps 2, B 1, C 2, D 1.
