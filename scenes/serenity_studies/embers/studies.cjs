@@ -163,11 +163,15 @@ const handlers={
   },
   // A round 1 look shown as a reference: its clip is copied, its stills are
   // read from round 1's cache. Round 1's own page has no references.
+  // `study` names a sibling output folder (default: round 1's embers). A
+  // timing variant there has a clip but no stills.
   ref(v) {
-    if(path.resolve(OUT)===ROUND1)throw new Unrendered()
-    const r1=JSON.parse(fs.readFileSync(path.join(ROUND1,'manifest.json'),'utf8')).variants.find(x=>x.name===v.from)
-    if(!r1||!r1.clip||!r1.stills)throw Error(`${v.name}: round 1 has no rendered ${v.from}`)
-    return {copy:r1.clip,stills:r1.stills,clip:[]}
+    const src=v.study?path.join(path.dirname(ROUND1),v.study):ROUND1
+    // Like a render: copied when named, kept on the page once copied.
+    if(path.resolve(OUT)===src||!rendering&&!fs.existsSync(path.join(OUT,'clips',v.name+'.mp4')))throw new Unrendered()
+    const r=JSON.parse(fs.readFileSync(path.join(src,'manifest.json'),'utf8')).variants.find(x=>x.name===v.from)
+    if(!r||!r.clip)throw Error(`${v.name}: ${src} has no rendered ${v.from}`)
+    return {copy:r.clip,stills:r.stills??{},clip:[]}
   },
   pick(v) {
     return {probe:probe(v.timing),clip:clipTimes(0,8).map(t=>frame(v.timing,v.look,t))}
@@ -266,7 +270,7 @@ function main(argv) {
     const entry={name:v.name,kind:v.kind,line:v.line,look:v.look??0,timing:v.timing}
     if(p.copy) {
       entry.clip=path.join(mkdir(path.join(OUT,'clips')),v.name+'.mp4')
-      fs.copyFileSync(p.copy,entry.clip)
+      if(rendering)fs.copyFileSync(p.copy,entry.clip)
       entry.frames={copied:p.copy}
     }
     if(p.probe&&fs.existsSync(p.probe)) {

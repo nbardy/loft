@@ -80,6 +80,24 @@ const variants=[
   {kind:'look',name:'comet',look:6,line:'All three on every coal: a crusted bead head, a molten smear behind it ending in its own lit smoke, daughters on a flash.',timing:LOOK_TIMING},
   {kind:'look',name:'lifecycle',look:7,line:'Each in turn: a sealed bead in smoke; its flash ruptures it into a spitting streak; it re-crusts and smokes as it cools.',timing:LOOK_TIMING},
   {kind:'look',name:'mixed',look:8,line:'A mixed swarm: each coal is a spitter, a droplet or a smoky coal by its identity, a third each.',timing:LOOK_TIMING},
+  // Round 4: the owner picked the even spread. References are copied from
+  // the spread study; the merges run unchanged on slow-wave and slow-small.
+  {kind:'ref',name:'even-film-dot',study:'spread',from:'even',look:0,line:'Reference: the dot on the film timing with the even spread (copied from the spread study).',timing:spread(T.original,'even')},
+  {kind:'ref',name:'even-ss-dot',study:'spread',from:'slow-small-even',look:0,line:'Reference: the dot on slow-small with the even spread (copied from the spread study).',timing:spread(T.slowSmall,'even')},
+  {kind:'look',name:'dot-even',look:0,line:'The dot on slow-wave with the even spread: the like-for-like reference.',timing:spread(LOOK_TIMING,'even')},
+  {kind:'look',name:'comet-even',look:6,line:'Comet as committed, on slow-wave with the even spread.',timing:spread(LOOK_TIMING,'even')},
+  {kind:'look',name:'lifecycle-even',look:7,line:'Lifecycle as committed, on slow-wave with the even spread.',timing:spread(LOOK_TIMING,'even')},
+  {kind:'look',name:'comet-ss-even',look:6,line:'Comet as committed, on slow-small with the even spread.',timing:spread(T.slowSmall,'even')},
+  {kind:'look',name:'lifecycle-ss-even',look:7,line:'Lifecycle as committed, on slow-small with the even spread.',timing:spread(T.slowSmall,'even')},
+  // Round 4 tuning, a small and a bold move per look, on both timings.
+  {kind:'look',name:'comet-a',look:9,line:'Comet, small move: a .8 r head with darker plates and wider cracks; a shorter, narrower, thinner wake.',timing:spread(LOOK_TIMING,'even')},
+  {kind:'look',name:'comet-b',look:10,line:'Comet, bold: a 1.05 r crusted head with wide seams; the wake becomes one thin curling strand of smoke.',timing:spread(LOOK_TIMING,'even')},
+  {kind:'look',name:'lifecycle-a',look:11,line:'Lifecycle, small move: a spit lasts .8 s (was .35) and any coal hot enough streaks.',timing:spread(LOOK_TIMING,'even')},
+  {kind:'look',name:'lifecycle-b',look:12,line:'Lifecycle, bold: spitting is the warm state, re-spitting every .7 s; only cold coals crust over and smoke.',timing:spread(LOOK_TIMING,'even')},
+  {kind:'look',name:'comet-a-ss',look:9,line:'Comet small move on slow-small with the even spread.',timing:spread(T.slowSmall,'even')},
+  {kind:'look',name:'comet-b-ss',look:10,line:'Comet bold on slow-small with the even spread.',timing:spread(T.slowSmall,'even')},
+  {kind:'look',name:'lifecycle-a-ss',look:11,line:'Lifecycle small move on slow-small with the even spread.',timing:spread(T.slowSmall,'even')},
+  {kind:'look',name:'lifecycle-b-ss',look:12,line:'Lifecycle bold on slow-small with the even spread.',timing:spread(T.slowSmall,'even')},
   {kind:'pick',name:'pick',look:2,line:'The beat timing with the spitter ember, 0-8 s; the drive is pinned to the original from 4.5 s.',timing:PICK_TIMING},
 ]
 
@@ -89,8 +107,9 @@ function validate(v) {
   const t=v.timing
   for(const k of Object.keys(ORIGINAL))if(!(k in t))throw Error(`${v.name}: missing ${k}`)
   for(const k of Object.keys(t))if(!(k in ORIGINAL))throw Error(`${v.name}: unknown timing knob ${k}`)
-  if(!Number.isInteger(v.look??0)||(v.look??0)<0||(v.look??0)>8)throw Error(`${v.name}: look must be 0-8`)
-  if(v.kind==='ref'&&!v.from)throw Error(`${v.name}: a reference names the round 1 variant it copies`)
+  if(!Number.isInteger(v.look??0)||(v.look??0)<0||(v.look??0)>12)throw Error(`${v.name}: look must be 0-12`)
+  if(v.kind==='ref'&&!v.from)throw Error(`${v.name}: a reference names the variant it copies`)
+  if(v.kind==='ref'&&!/^[a-z0-9-]*$/.test(v.study??''))throw Error(`${v.name}: study is a sibling study folder name`)
   if(!Number.isInteger(t.cap)||t.cap<1||t.cap>127)throw Error(`${v.name}: cap must be 1-127 ticks`)
   if(!Number.isInteger(t.quantum)||t.quantum<1)throw Error(`${v.name}: quantum must be a positive tick count`)
   if(t.cues.length>4||t.cues.some(c=>!(c>=0)))throw Error(`${v.name}: up to four non-negative cues`)

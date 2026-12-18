@@ -55,9 +55,9 @@ the next `look` index (and raise the limit in `validate`).
 
 ### Merging looks (round 3)
 
-`STUDY_OUT=~/git/loft/out/serenity-studies/ember-merge node scenes/serenity_studies/embers/studies.cjs comet lifecycle mixed`
-writes the merge page. Only the named variants render; a `ref` variant copies its round 1 clip and reads its stills
-from round 1's folder, and variants with nothing in the output folder are left off the page. The merges share the
+`STUDY_OUT=~/git/loft/out/serenity-studies/ember-merge node scenes/serenity_studies/embers/studies.cjs r1-dot r1-spitter r1-droplet r1-smoky comet lifecycle mixed`
+writes the merge page. Only the named variants render; a named `ref` variant copies its clip and reads its stills
+from round 1's folder (or the sibling `study` it names), and variants with nothing in the output folder are left off the page. The merges share the
 parts of looks 2, 4 and 5 (`smear`, `daughters`, `bead`, `smokeLight` in `looks.wgsl`) and one rule: below about four
 pixels, where crust and smoke have nothing to show, every merge keeps the spitter's smear.
 

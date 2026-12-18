@@ -31,6 +31,10 @@ fn lookShape(look:u32)->vec4f {
         case 6u: {return vec4f(1.7,9.,12.,.045);}    // comet: the wake reaches 3 sigma past the tail
         case 7u: {return vec4f(1.7,9.,9.,.045);}     // life cycle: bead, spit, smoke in turn
         case 8u: {return vec4f(1.6,8.5,9.,.045);}    // mixed swarm: one of the three by id
+        case 9u: {return vec4f(1.7,9.,11.,.045);}    // comet, small move
+        case 10u: {return vec4f(1.7,9.,12.,.045);}   // comet, bold
+        case 11u: {return vec4f(1.7,9.,9.,.045);}    // lifecycle, small move
+        case 12u: {return vec4f(1.7,9.,9.,.045);}    // lifecycle, bold
         default: {return vec4f(1.,4.8,5.,0.);}
     }
 }
@@ -46,6 +50,10 @@ fn lookColor(look:u32,e:Ember)->vec3f {
         case 6u: {return comet(e);}
         case 7u: {return lifecycle(e);}
         case 8u: {return mixed(e);}
+        case 9u: {return cometTuned(e,vec4f(.8,.04,.3,.6),vec4f(.45,.8,.15,0.));}
+        case 10u: {return cometTuned(e,vec4f(1.05,.07,.15,.2),vec4f(.3,1.,0.,1.));}
+        case 11u: {return lifecycleTuned(e,vec4f(.8,.55,.9,0.));}
+        case 12u: {return lifecycleTuned(e,vec4f(.8,.25,.55,.7));}
         default: {return vec3f(4.,0.,4.)*step(length(e.d),e.r);}
     }
 }
@@ -313,6 +321,28 @@ fn daughters(e:Ember,tail:vec2f)->vec3f {
     }
     return fire(.95+.25*e.heat)*light*fade*select(.6,1.,ev.z>.5)*(.35+.65*e.heat);
 }
+// The same daughters from any event (age, key, 1 for a strike), so a look can
+// spit on its own schedule. A copy, not a refactor of daughters: sharing one
+// body changed one pixel of comet by 1/255 (float contraction), and the
+// committed looks must reproduce exactly.
+fn daughtersAt(e:Ember,tail:vec2f,ev:vec3f)->vec3f {
+    let a=ev.x;
+    if a>=.36 {return vec3f(0.);}
+    let fade=(1.-a/.36)*(1.-a/.36);
+    var light=vec3f(0.);
+    for(var k=0;k<3;k++) {
+        let g=hash1(ev.y+13.7*f32(k));
+        let ang=6.2832*g;
+        let kd=vec2f(cos(ang),sin(ang));
+        let reach=e.r*(3.+4.*hash1(ev.y+5.1*f32(k)+.3))*(1.-exp(-7.*a));
+        let head=kd*reach+tail*a*.8;
+        let trail=head-kd*e.r*(.6+2.2*exp(-7.*a));
+        let b=segment(e.d,trail,head);
+        let wd=max(.55,.22*e.r);
+        light+=exp(-b.x*b.x/(wd*wd))*(.3+.7*b.y);
+    }
+    return fire(.95+.25*e.heat)*light*fade*select(.6,1.,ev.z>.5)*(.35+.65*e.heat);
+}
 // The droplet's crusted bead at the coal, `size` coal radii across, sagging
 // `sag` along dir; `burst` opens the cracks further. Returns (temperature,
 // cover). Cracks need about four pixels of bead; below that they average.
@@ -346,6 +376,41 @@ fn bead(e:Ember,size:f32,dir:vec2f,sag:f32,burst:f32)->vec2f {
     let lod=smoothstep(2.2,5.,rp);
     let seam=mix(open*6.,1.-smoothstep(open-aa*.5,open+aa,d2-d1),lod);
     let crust=.16+.22*n.z;
+    let molten=saturate(seam+.6*fk*h);
+    return vec2f(h*mix(crust,1.45,molten)*cover,cover);
+}
+// A copy of bead with `dark` scaling the plates (1 is the droplet's); a copy
+// for the same reason as daughtersAt.
+fn beadCrust(e:Ember,size:f32,dir:vec2f,sag:f32,burst:f32,dark:f32)->vec2f {
+    let rp=e.r*size;
+    let sk=strikeKick(e);
+    var q=rotate2(e.d/rp,dir);
+    q=vec2f(q.x/sag,q.y*(1.+.25*sk));
+    let len2=dot(q,q);
+    let cover=saturate(.5+rp*(1.-sqrt(len2)));
+    if cover<=0. {return vec2f(0.);}
+    let n=vec3f(q,sqrt(max(0.,1.-len2)));
+    let a=.7*e.t+6.28*e.seed;
+    let c=cos(a);
+    let sn=sin(a);
+    let m=vec3f(n.x*c+n.z*sn,n.y,-n.x*sn+n.z*c);
+    var d1=9.;
+    var d2=9.;
+    for(var k=0;k<7;k++) {
+        let g=e.seed*31.+f32(k)*7.31;
+        let z=2.*hash1(g)-1.;
+        let t=6.2832*hash1(g+.5);
+        let o=vec3f(sqrt(1.-z*z)*vec2f(cos(t),sin(t)),z);
+        let dd=1.-dot(m,o);
+        if dd<d1 {d2=d1; d1=dd;} else if dd<d2 {d2=dd;}
+    }
+    let h=e.heat;
+    let fk=flashKick(e);
+    let open=.03+.1*h*h+.2*fk*h+.25*sk+burst;
+    let aa=1.6/max(rp,1.);
+    let lod=smoothstep(2.2,5.,rp);
+    let seam=mix(open*6.,1.-smoothstep(open-aa*.5,open+aa,d2-d1),lod);
+    let crust=(.16+.22*n.z)*dark;
     let molten=saturate(seam+.6*fk*h);
     return vec2f(h*mix(crust,1.45,molten)*cover,cover);
 }
@@ -433,4 +498,79 @@ fn mixed(e:Ember)->vec3f {
         case 1u: {return mix(spitter(e),droplet(e),detail(e));}
         default: {return mix(spitter(e),smoky(e),detail(e));}
     }
+}
+
+// ---- Round 4: comet and lifecycle tuned on the even spread (looks 9-12) ----
+
+// Comet with its head and smoke as knobs. head: (bead size in coal radii,
+// extra crack opening, wake thickness, crust darkness). tail: (wake length
+// per tail length, wake width in radii, wake widening, strand: 0 a soft
+// wake, 1 one thin curling strand).
+// Round 3's comet: a .6 r head was too small for its crust to read, and the
+// wakes piled into haze where coals crowd.
+fn cometTuned(e:Ember,head:vec4f,tail:vec4f)->vec3f {
+    let speed=length(e.vel);
+    let dir=moveDir(e);
+    let lod=detail(e);
+    let fk=flashKick(e);
+    let t=-dir*clamp(speed*lookShape(6u).w,3.5*e.r,8.*e.r);
+    // The crust needs a dark face and wide seams to read: open the cracks
+    // further and darken the plates between them.
+    let b=beadCrust(e,head.x,dir,1.,head.y+.3*fk,head.w);
+    // A bigger head would hide the smear; start the smear at its edge.
+    let tailLight=smear(e,t)*(1.-b.y*lod);
+    let L=length(t)/e.r;
+    let qm=rotate2(e.d/e.r,dir);
+    var haze=vec3f(0.);
+    if tail.w<.5 {
+        let along=qm.x+L*(.5+tail.x)+.8;
+        let sa=tail.x*L+.8;
+        let wide=tail.y*(1.+tail.z*max(0.,-qm.x));
+        let shape=exp(-along*along/(2.*sa*sa)-qm.y*qm.y/(2.*wide*wide));
+        haze=smokeLight(e,qm+vec2f(L,0.),shape,head.z+head.z*(1.-e.heat));
+    } else {
+        // One strand: a thin line that leaves the tail's end and curls with
+        // a slow wave fixed to the coal, lit by the head.
+        let x=-qm.x-L;
+        let curl=.8*sin(.9*x+3.*e.t*.25+6.28*e.seed)*smoothstep(0.,3.,x);
+        let off=qm.y-curl;
+        let w=max(.6/e.r,tail.y*(.4+.15*max(0.,x)));
+        // Gone (under 6%) before the quad's edge at 12 radii plus the streak.
+        let along=exp(-max(0.,x)/(.35*L+1.2))*smoothstep(-1.,.5,x);
+        let strand=exp(-off*off/(w*w))*along;
+        let q=e.d/e.r;
+        let lit=e.heat*(1.+1.6*fk)/(1.+.25*dot(q,q));
+        haze=vec3f(1.,.33,.07)*strand*lit*(.35+.4*(1.-e.heat))*4.;
+    }
+    return fire(b.x*1.2)+tailLight+haze+daughters(e,t);
+}
+
+// Lifecycle with the spit stage as knobs: (spit time constant in seconds,
+// heat at which a coal spits on its own, heat at which it is fully spitting,
+// period in seconds of further spits while hot; 0 = only on events).
+// Round 3's lifecycle spat for .35 s of a 5 s cycle and read as droplets.
+fn lifecycleTuned(e:Ember,k:vec4f)->vec3f {
+    let speed=length(e.vel);
+    let dir=moveDir(e);
+    let lod=detail(e);
+    let ev=spitEvent(e);
+    let spit=max(exp(-ev.x/k.x),smoothstep(k.y,k.z,e.heat));
+    let streak=max(spit,1.-lod);
+    let tail=-dir*clamp(speed*lookShape(7u).w,mix(1.8,5.,spit)*e.r,7.*e.r)*(.3+.7*streak);
+    let b=bead(e,mix(1.,.35,spit),dir,1.+.6*spit,.35*spit);
+    let tailLight=smear(e,tail)*streak*(1.+.6*spit)*(1.-b.y*lod*(1.-spit));
+    let q=e.d/e.r;
+    let lag=dir*min(1.6,speed/(e.r*12.+1.));
+    let qc=q+lag;
+    let shape=exp(-dot(qc,qc)/(2.*1.7*1.7));
+    let haze=smokeLight(e,qc,shape,(.2+.65*(1.-e.heat))*(1.-.7*spit));
+    var light=fire(b.x*1.2)+tailLight+haze+daughters(e,tail);
+    if k.w>0. {
+        // While hot it keeps spitting on its own clock, offset per coal so
+        // the swarm does not spit in step. Each spit is its own event.
+        let u=(e.life+e.seed*k.w)/k.w;
+        let rest=smoothstep(.5,.9,spit)*step(.36,ev.x);
+        light+=daughtersAt(e,tail,vec3f(fract(u)*k.w,floor(u)*3.1+1000.+97.*e.seed,0.))*rest;
+    }
+    return light;
 }

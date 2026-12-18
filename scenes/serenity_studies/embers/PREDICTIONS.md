@@ -221,3 +221,58 @@ per coal or per event.
   below the noise of a contended whole-frame render (process start, preroll and every pass). The analytic estimate of
   about 10x look 0's quad area stands (comet 12 radii of reach, 1.3x the others); it needs a clean `--zero-contention`
   profile to put a number on it.
+
+## Round 4: comet and lifecycle on the even spread (written before its renders)
+
+The owner: "I think even is good and comet and lifecycle are both close and need some tuning. 1 we need to see those
+with EVEN applied". Output: `~/git/loft/out/serenity-studies/ember-even/`.
+
+**Step 1, unchanged looks on even.** By round 2's model the inner third of the disc holds 12% of the swarm on even
+against 50% on the film law. So:
+- comet: the warm haze on the axis mostly goes, because about a quarter as many wakes overlap there. The comets fill
+  the disc evenly and still trace the swirl. The crust stays as small as before (.6 r).
+- lifecycle: the wave becomes a full ring of spits rolling out to the glass, not a bright core. In any one frame it
+  still reads mostly as droplets, because a coal spits for about .35 s of a 5 s clock cycle (7%). On slow-small (0.16
+  Hz, front .15 units/s) spits are rarer still, about 4% of the time per coal, so even more droplets.
+- glass: deep flies lunge to the glass on each flash, 23% of the swarm on the film law against 54% on even, so about
+  2.3x as many strikes. Every strike spits daughters and bursts the bead's cracks in both looks. Risk: a busy, sparkling
+  rim on slow-wave; on slow-small, fewer flashes means fewer strikes.
+
+**Step 1, seen.** The axis haze is gone, as predicted. Comet fills the disc and traces the swirl, but its heads still
+read as small rings, not crust. Lifecycle shows a ring of spits during the wave and droplets otherwise; slow-small
+has fewer spits. The rim is not busy on either timing: strikes add a few sparks at the glass, not a sparkle band.
+So the tuning targets the looks, not the strikes.
+
+**Step 2, the tuned looks (looks 9-12, on both timings with even).**
+- comet-a (small): head .8 r (was .6) with plates at .6 brightness and cracks .04 wider; wake shorter (.45 L), narrower
+  (.8 r) and thinner (.3). Prediction: the crust reads as a dark face with lit seams in the 3x crop at 5+ px; the
+  smoke shrinks to a short glow behind the tail.
+- comet-b (bold): head 1.05 r, plates at .2 (nearly black between molten seams), cracks .07 wider; the wake becomes
+  one thin curling strand. Prediction: unmistakably a crusted rock with a molten tail and a wisp. The smear starts
+  under a big head, so the tail looks shorter by about a radius.
+- lifecycle-a (small): spit time constant .8 s (was .35), and any coal above heat .55 streaks. Prediction: spitting
+  coals in any frame go from about 7% to 20-30% of the swarm during the wave on slow-wave, fewer on slow-small.
+- lifecycle-b (bold): a coal spits whenever it is warm (heat .25-.55) and throws daughters every .7 s while hot.
+  Prediction: most visible coals are streaks most of the time and beads are the cold minority, the opposite of round 3.
+  Risk: it becomes the spitter with a few droplets, and the daughters get busy.
+- Earlier looks: refactoring `bead` and `daughters` into general versions keeps the arithmetic. A fresh render of
+  comet-even at 3.9 s should equal the step 1 frame to the pixel.
+
+### Round 4 score
+
+- **Even removes the axis haze: right.** Comet fills the disc and still traces the swirl.
+- **Rim: the risk did not happen.** With about 2.3x the strikes, the glass shows a few more sparks, not a busy band,
+  on both timings.
+- **comet-a: right.** The .8 r head with darker plates reads as crust with lit seams in the 3x crop. The wake is a
+  short glow behind the tail.
+- **comet-b: half right.** The 1.05 r head is clearly a crusted rock. The curling strand is too faint at 1.6x gain;
+  4x and a wider strand (comet-b-ss only) help, but it is still subtle in the 3x crop.
+- **lifecycle-a: right in direction.** Visibly more streaks during the wave; still a mix of beads and sparks.
+- **lifecycle-b: right, including the risk.** Mostly streaks, beads the cold minority. At the wave's peak on slow-wave
+  it is a spark storm.
+- **Slow-small:** the chamber is nearly empty until about 3.5 s, then the wave fills it. Every look shows less of
+  itself before that.
+- **Reproducing the committed looks: wrong.** Byte-identical functions are not enough. Adding looks 9-12 to the same
+  shader module changes how the existing looks compile: comet and lifecycle move by 1/255 on 1 and 2 pixels at 3.9 s.
+  The committed source still reproduces its own frames exactly (re-rendered: identical hash). Look 0 is not in
+  `looks.wgsl` and still matches the original exactly.
