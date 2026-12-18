@@ -302,3 +302,8 @@ amount, before anything is measured. The other variants are multiples of it.
 | Star step p95, 1200 / 2400 (original .181 / .235) | .311 / .216 | | .25-.32 / .20-.23: more faint stars at the noise floor keep it above the original |
 | Pre-launch pixels = variant 0 | yes | | yes; variant 0 against fitted-native: the known 9 pixels by one code |
 | Sky pass at 1200 (original .41 ms) | 1.78 ms (4.4x) | 1.2-2.0 ms | 1.5-2.2 ms (4-5x): 12 dust octaves gated to ~8 (16 hashes), 2 filament taps, 14 layers of per-pixel arithmetic with 7 drawn (13 hashes), 3 Hermite exps |
+
+Calibration render (before any measurement): `night` at dust 1 gave mean dust opacity .173 (target .162, kept).
+The note's latitude law left the band unreadable (plane 3x the light at |b| = .35); replaced by
+A = 1 + .25 (V-3)^2 (cap 40), w = .25 - .012 V, which gives 9x. Star colours made less orange (hot fraction
+.75 - .02 V instead of .62 - .025 V). Streamers made of strands rather than a solid body.

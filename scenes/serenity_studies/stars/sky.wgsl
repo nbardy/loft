@@ -872,9 +872,12 @@ const REDDEN = vec3f(.78,1.,1.30);
 // A fixed rotation per dust octave, so no octave shares the lattice's axes.
 const DUST_ROT = mat3x3f(.5244,.8074,-.2704,-.6185,.5795,.5307,.5851,-.1110,.8033);
 
+// The note's A = .5 + .08 (V-4)^2, w = .30 - .01 V gave the band only 3x the light of the sky at
+// |b| = .35 in a first render, and no band read. This law gives 9x (2.7x at V = 6, 23x at V = 14):
+// nearer the measured plane-to-pole contrast of faint counts. Still to be fitted to a Gaia map.
 fn latitudeGain(b: f32,v: f32) -> f32 {
-    let A = .5+.08*(v-4.)*(v-4.);
-    let w = max(.05,.30-.01*v);
+    let A = min(40.,1.+.25*(v-3.)*(v-3.));
+    let w = max(.06,.25-.012*v);
     return (1.+A*exp(-abs(b)/w))/(1.+A*w*(1.-exp(-1./w)));
 }
 // Mean transmittance of the glow from a star slab with a centred dust slab of relative thickness SANDWICH.
@@ -1005,7 +1008,8 @@ fn nightSky(ray: vec3f,pixel: f32,adapt: f32,nt: Night) -> vec3f {
         let width = .022*(1.+.8*smoothstep(-.02,.12,along));
         let body = exp(-across*across/(width*width))*smoothstep(-.32,-.12,along)*(1.-smoothstep(.12,.3,along))
                   +.8*exp(-dot(x,x)/(2.*.035*.035));
-        let ts = nt.streamers*3.*body*exp(.8*G.x-.32*G.y)*(1.+filaments(ray,G.z,dth))/2.;
+        // Mostly strands: the filament field carries most of the depth, so the cloud is not a flat cut-out.
+        let ts = nt.streamers*1.6*body*exp(.8*G.x-.32*G.y)*(.3+1.4*filaments(ray,G.z,dth))/1.7;
         let sv = .8*sqrt(max(0.,1.-G.y));
         tFront=(exp(-ts*exp(-1.7321*sv-.5*sv*sv)*REDDEN)+4.*exp(-ts*exp(-.5*sv*sv)*REDDEN)+exp(-ts*exp(1.7321*sv-.5*sv*sv)*REDDEN))/6.;
         if(probe) { return .05*vec3f(tDust)*tFront.g; }
@@ -1028,7 +1032,7 @@ fn nightSky(ray: vec3f,pixel: f32,adapt: f32,nt: Night) -> vec3f {
         let meanF = s/(s-.4)*(pow(10.,1.5*(s-.4))-1.)/(pow(10.,1.5*s)-1.)*exp2(-1.3288*v0);
         let far = smoothstep(6.,13.,vm);
         let local = nbar*latitudeGain(b,vm)*side*(1.+nt.bulge*far*(bulge+2.*core))*mix(1.,clouds,far);
-        let hot = clamp(.62-.025*vm,.2,.6)*(1.-.6*bulge);
+        let hot = clamp(.75-.02*vm,.35,.7)*(1.-.6*bulge);
         let tint = hotTint(hot);
         let light = NIGHT_K*local*meanF;
         source+=light*tint;
