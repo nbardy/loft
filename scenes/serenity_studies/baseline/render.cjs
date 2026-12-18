@@ -44,6 +44,15 @@ const camPaths=require('../camera/paths.js')
 const jetTable=require('../jet/variants.js')
 const planetTable=require('../planet/variants.js')
 const starsTable=require('../stars/variants.js')
+const lab=require('../lab/settings.js')(emb)
+const R2=require('../camera/round2.js')
+const choiceNames=id=>lab.CHOICES.find(c=>c.id===id).items.map(i=>i.name)
+// A glow name is a choice of the lab's 'flash' group or (when the lab has them) a recipe; same for signal.
+const recipes=lab.RECIPES??{}
+const patchOf=(group,name)=>{
+  if(recipes[name])return recipes[name].patch??recipes[name]
+  return lab.CHOICES.find(c=>c.id===group).items.find(i=>i.name===name).patch
+}
 
 // The jet study's spans and handler signature live in its script; read them there rather than copy them.
 const jetSrc=fs.readFileSync(path.join(here,'../jet/study.cjs'),'utf8')
@@ -57,6 +66,7 @@ const SPREADS=['original','soft','even','rim']
 const known={
   spread:SPREADS, timing:embNames('timing'), look:embNames('look'), camera:camPaths.paths.map(p=>p.name),
   jet:jetTable.variants.map(v=>v.name), planet:planetTable.map(v=>v.name), sky:starsTable.map(v=>v.name),
+  glow:[...choiceNames('flash'),...Object.keys(recipes)], signal:[...choiceNames('signal'),...Object.keys(recipes)],
 }
 function parseOverrides(argv) {
   const over={}, rest=[]
@@ -93,10 +103,12 @@ function resolve(over={}) {
     if(tv.timing.edge!==null||tv.timing.pilot!==null)throw Error(`timing ${c.timing} already sets where the flies sit; use spread=original`)
     timing={...timing,...knobs}
   }
-  if(c.linger!=='timing') {
-    if(!(Number(c.linger)>0))throw Error(`linger must be "timing" or a positive number, got ${c.linger}`)
-    timing.linger=Number(c.linger)
-  }
+  // The lab's glow curve and signal settings, by name. Their patches (curve, linger, signal, dist, any) go into a lab state.
+  const gp=patchOf('flash',c.glow), sp=patchOf('signal',c.signal)
+  if(gp.linger!==undefined)timing.linger=gp.linger
+  const labState={...lab.FILM,...Object.fromEntries(lab.TIMING_KEYS.map(k=>[k,timing[k]])),cues:[...timing.cues],edge:timing.edge,pilot:timing.pilot,
+    look:look.look,curve:gp.curve??null,signal:sp.signal??null,dist:sp.dist??0,any:sp.any??false}
+  if(labState.curve&&!lab.curveValid(labState.curve))throw Error(`glow ${c.glow}: the lab says its curve is invalid`)
   const cp=camPaths.validate(camPaths.paths.find(p=>p.name===c.camera))
   const cam=camStudy().camera(cp)
   const rejoin=cp.kind==='side'?cp.join[1]:cp.kind==='retime'?cam.clock.span[1]:null
@@ -108,7 +120,7 @@ function resolve(over={}) {
   emb.validate({kind:'look',name:'baseline',line:'baseline',look:look.look,timing})
   const jv=jetTable.variants.find(v=>v.name===c.jet)
   if(!Object.hasOwn(SPANS,jv.span))throw Error(`jet ${jv.name} has span ${jv.span}; spans: ${Object.keys(SPANS)}`)
-  Object.assign(r,{timing,look:look.look,cam,camPath:cp,rejoin,
+  Object.assign(r,{timing,labState,look:look.look,cam,camPath:cp,rejoin,
     starsIdx:starsTable.findIndex(v=>v.name===c.sky),planetId:planetTable.find(v=>v.name===c.planet).id,
     gas:`const jetUntil = ${SPANS[jv.span].toFixed(2)};\nfn jumpGas${gasSig} { return ${jv.gas}(p,nozzle,age,focal,gate,intensity); }\n`,
     plume:`fn plume(ray: vec3f,x: f32) -> vec3f { return ${jv.plume}(ray,x); }\n`})
@@ -147,15 +159,29 @@ function frame(r,t,size='1200x520') {
   const gates=t>=Math.max(...all)||t<Math.min(...all)?FG:r.cam.gates
   const packed=rig.pack(pose,w,h)
   if(packed.length>44)throw Error('Lens grew past 11 rows; update render.cjs')
-  const lens=new Float32Array(56); lens.set(packed); lens.set(gates,44); lens[48]=r.starsIdx; lens[52]=r.planetId
+  // Rows 0-10 the film's, 11 camera gates, 12-13 glass gas and ember knobs, 14 arms (camera study), 15 stars, 16 planet.
+  const set=r.camSettings??R2.FILM
+  const lens=new Float32Array(68); lens.set(packed); lens.set(gates,44)
+  lens.set([set.gas,set.local,set.haze,0,set.size,set.gain,set.cue,set.strike],48)
+  lens.set(set.arms?[...set.arms,0]:[-1,0,0,0],56)
+  lens[60]=r.starsIdx; lens[64]=r.planetId
   const gear=rig.gearRows(pose.fold)
-  const dials=embStudy().dials(r.timing,r.look)
+  const dials=dials269(r)
   const trace=embStudy().traceFor(r.timing)
   const key=sha(sourceHash(),dials,lens,gear,fs.readFileSync(trace),r.gas,r.plume,String(t),size)
   const out=path.join(mkdir(path.join(CACHE,'frames')),key+'.png')
   if(!fs.existsSync(out))pending.push({kind:'baseline',t,size,out,lens:writeBin('lens',lens),gear:writeBin('gear',gear),
     dials:writeBin('dials',dials),trace,gas:r.gas,plume:r.plume,preroll:'collect='+(r.timing.lead+Math.round(96*t)-1)})
   return out
+}
+// Dials, 269 rows: the embers rows 0-264, row 265 the bulb fill, rows 266-268 the lab's glow curve and signal settings.
+function dials269(r) {
+  const d=new Float32Array(269*4)
+  d.set(embStudy().dials(r.timing,r.look))
+  const set=r.camSettings??R2.FILM
+  if(set.station)d.set(set.station,265*4)
+  d.set(lab.dials(r.labState).subarray(266*4),266*4)
+  return d
 }
 // The original film through fitted-native.cjs, for comparison.
 function nativeFrame(t,size='1200x520') {

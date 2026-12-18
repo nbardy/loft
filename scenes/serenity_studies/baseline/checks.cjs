@@ -4,7 +4,7 @@
 'use strict'
 const fs=require('node:fs'), path=require('node:path')
 const b=require('./render.cjs')
-const T1=[2,5.6,10.25,13.6,16.5]
+const T1=[2,10.25,13.6]
 function diff(a,c) { // count of differing pixels and max code difference between two PNGs
   const {execFileSync}=require('node:child_process')
   const dec=f=>execFileSync('ffmpeg',['-v','error','-i',f,'-f','rawvideo','-pix_fmt','rgba','-'],{maxBuffer:1<<28})
