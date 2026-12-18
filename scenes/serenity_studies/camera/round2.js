@@ -11,13 +11,16 @@
 //           d0 the depth of the bulb's middle (0 = none)
 //   strike  brightness of the marks where embers hit the glass; above 1 it
 //           also hides marks on the far side of the bulb
+//   arms    [opening, release start, release end]: the folding arms held at
+//           this opening (0 closed .. 1, the swarm's hinge units), blending back
+//           to the swarm's own opening over the release (film seconds); null = film
 //   station [middle, half range] of where flies circulate along the bulb
 //           (+z down the engine); null = the film's [1.743, .25]
 // Gas settings reach only the eye's view of the glass, never the light the
 // gas throws on the hull. Embers and strikes are drawn by motes.wgsl, the
 // station by swarm.wgsl (this changes the swarm itself).
 'use strict'
-const FILM=Object.freeze({gas:1,local:0,haze:1,size:1,gain:1,cue:0,strike:1,station:null})
+const FILM=Object.freeze({gas:1,local:0,haze:1,size:1,gain:1,cue:0,strike:1,station:null,arms:null})
 const set=over=>Object.freeze({...FILM,...over})
 const S={
   clearSmall:set({gas:.4}),
@@ -27,8 +30,8 @@ const S={
 }
 S.best=set({...S.clearBold,...{size:S.embers.size,gain:S.embers.gain,cue:S.embers.cue,strike:S.embers.strike},station:S.fill.station})
 const variants=[
-  {name:'beside',path:'beside',timing:'slow-small-even',settings:FILM,reference:true,line:'Round 1 beside, copied in.'},
-  {name:'orbit',path:'orbit',timing:'slow-small-even',settings:FILM,reference:true,line:'Round 1 orbit, copied in.'},
+  {name:'beside',path:'beside',timing:'slow-small-even',settings:FILM,reference:['camera','beside'],line:'Round 1 beside, copied in.'},
+  {name:'orbit',path:'orbit',timing:'slow-small-even',settings:FILM,reference:['camera','orbit'],line:'Round 1 orbit, copied in.'},
   {name:'clear-small',path:'beside',timing:'slow-small-even',settings:S.clearSmall,line:'beside, gas through the glass at 40%: the same fire, thinner.'},
   {name:'clear-bold',path:'beside',timing:'slow-small-even',settings:S.clearBold,line:'beside, gas at 15% and only around the burning clusters, their haze halved: clear glass between embers.'},
   {name:'embers',path:'orbit',timing:'slow-small-even',settings:S.embers,line:'orbit, embers 1.6x larger and 2.2x brighter with a depth cue, near-side strikes 3x.'},
@@ -45,8 +48,10 @@ function validate(s,name) {
   for(const k of Object.keys(FILM))if(!(k in s))throw Error(`${name}: missing ${k}`)
   for(const k of Object.keys(s))if(!(k in FILM))throw Error(`${name}: unknown setting ${k}`)
   if(!(s.gas>=0&&s.haze>=0&&s.local>=0&&s.local<=1&&s.size>0&&s.gain>0&&s.cue>=0&&s.strike>0))throw Error(`${name}: setting out of range`)
+  if(s.arms!==null&&!(s.arms[0]>=0&&s.arms[0]<=1&&s.arms[2]>s.arms[1]))throw Error(`${name}: arms is [opening 0..1, release start, release end]`)
   if(s.station!==null&&!(s.station[1]>0&&s.station[0]-s.station[1]>=1.354&&s.station[0]+s.station[1]<=2.2))
     throw Error(`${name}: station must stay inside the bulb, 1.354 to 2.2`)
   return s
 }
-module.exports={FILM,S,variants,stillsOnly,axial,validate}
+const drives=[['slow-small-even',FILM],['slow-small-even',S.fill],['even',FILM],['even',S.fill]]
+module.exports={FILM,S,variants,stillsOnly,axial,drives,validate}

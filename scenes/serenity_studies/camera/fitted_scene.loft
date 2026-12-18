@@ -47,14 +47,14 @@ pub schedule fit_scene(lens_rows) {
   }
   pass sun_depth reads [Lens,Vessel,Vertices,Gear,Corners] writes [KeyDepth] {
     draw("../../orbital_burn/fitted-depth.wgsl","sun","depthOnly",vertices: 1906140,cull: none,
-      view: "view.wgsl",geometry: "../../orbital_burn/fitted-mesh.wgsl")
+      view: "view.wgsl",geometry: "mesh.wgsl")
   }
 }
 
 pub schedule contact_depth_pass(scene_depth) {
   pass contact_depth reads [Lens,Vessel,Vertices,Gear,Corners] writes [scene_depth] {
     draw("../../orbital_burn/fitted-depth.wgsl","lensDepth","depthOnly",vertices: 1917660,cull: none,
-      view: "view.wgsl",geometry: "../../orbital_burn/fitted-mesh.wgsl")
+      view: "view.wgsl",geometry: "mesh.wgsl")
   }
 }
 

@@ -223,3 +223,54 @@ allowed.
 - Wrong: I expected "no gas" to leave clean glass. The 16 cluster kernels stay as a blown-out haze at 4 s, hence
   the `haze` setting.
 - Untested: strikes at 3x, and the depth cue in motion.
+
+# Round 3: beside, opened and closer (predictions, before rendering)
+
+**What sets the arms.** `fitted-mesh.wgsl` `swivel` turns each of the eight arms about its root at r .472, z -1.354,
+by .79 * `Vessel.drive.x` radians. `drive.x` is the swarm's `opening` (`saturate(hinge)`), and the vertex light
+transfer is blended at the same value. In the film (original swarm) the opening is about .02 at 2 s, .06 at 4 s and
+.74 at 10 s. The drive table on the page gives the rim timing. The new setting `arms` = [opening, release start,
+release end] (Lens row 14, read by the forked `mesh.wgsl`) holds the opening for the shot and blends back to the
+swarm's own over the release (5.2 to 7.2 s). It never touches the swarm's drive. The three amounts are .2, .45 and
+.75 (the last is about the film's own opening at 10 s, so it is still this ship).
+
+**Framing, measured by casting rays through the baked mesh (`framing.js`, 96 x 42 rays).** "Glass" is the share of the
+frame where a ray meets the bulb. "Uncovered" is the share of those where the glass is the first thing hit.
+
+| view | glass in frame | uncovered glass | visible glass in frame | closest to ship |
+|---|---|---|---|---|
+| beside (round 1/2), arms as film | .71 at 0 s, .65 at 2.5 s | .31 | .22 | .47 |
+| close, arms as film | .89 | .29 | .26 | .56 |
+| close, arms .2 | .89 | .41 | .37 | .48 |
+| close, arms .45 | .89 | .59 to .65 | .50 to .58 | .37 |
+| close, arms .75 | .89 | .70 to .76 | .63 to .68 | .25 |
+
+The close view sits in the widest gap. An azimuth sweep at r .78 puts the most visible glass at 157.5 to 202.5
+degrees, and the gap straight to port (180 degrees, y = 0) clears best once the arms open. It is .95 from the axis
+with a 30 degree lens, looking .2 forward along the bulb, and slides .2 across the gap in 5 s for parallax.
+Getting closer while opening the arms runs into them: at r .62 to .72 the opened arms come within .01 to .06 of
+the lens. So the camera stays at .95 and the lens does the zooming.
+
+**Predictions.**
+- Closed arms at the new framing are no better than round 2 (uncovered .29). The opening does the work: .2 is a
+  modest change, .45 shows the inside through a wide window, .75 shows most of it but looks splayed.
+- Rim spread (over half the swarm in the outer third of the radius) puts embers against the near glass. From the side
+  that gives large, near, bright embers at the front of the volume and fewer in the middle. Depth reads better, and
+  embers striking the glass are where the camera can see them. Risk: the near layer covers the far side.
+- The filled bulb still makes sense with rim: rim spreads the swarm radially, the station law spreads it along the
+  axis. The stills compare half-unfilled with open-half.
+- The film timing with rim has ignition waves at about .8 s and 3.9 s: they should read as rings sweeping through
+  the points.
+- Is there a moment in the flight where the side view already works? The arms are about .43 to .74 open from 8 to
+  10 s in the film. A side insert there needs no arms setting at all. The film's camera is far away by then, so an
+  insert would be a cut.
+
+### Score (round 3)
+- Right: opening the arms does the work (uncovered glass .29 closed → .41 / .59 / .73). Bright ember pixels at
+  1 s rise .030 → .044 → .053 → .059.
+- Right: rim helps from the side (a near layer of large embers, a thin middle, the far side visible).
+- Wrong: I expected the filled bulb to still help with rim. It changes little (.053 against .051 at 1 s, .026
+  against .031 at 3.9 s), and the forward third stays dark either way.
+- Right: the 0.8 s wave reads as a sweep through the points. The 3.9 s wave is thin on the film timing with rim.
+- Pixel check: with every setting at its default (arms included), the fork still matches `fitted-native.cjs`
+  at 2, 5.6 and 10.25 s.

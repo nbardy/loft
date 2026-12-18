@@ -31,7 +31,7 @@ const OPENING=.05
 const sha=(...parts)=>{const h=createHash('sha256');for(const p of parts)h.update(typeof p==='string'?p:Buffer.from(p.buffer?p.buffer:p,p.byteOffset||0,p.byteLength));return h.digest('hex').slice(0,24)}
 const mkdir=d=>{fs.mkdirSync(d,{recursive:true});return d}
 const SOURCES=['camera/fitted.loft','camera/fitted_scene.loft','camera/swarm.loft','camera/view.wgsl','camera/sky.wgsl',
-  'camera/motes.wgsl','camera/bore-light.wgsl','camera/swarm.wgsl','camera/gas.wgsl','camera/surface.wgsl','embers/looks.wgsl']
+  'camera/motes.wgsl','camera/bore-light.wgsl','camera/swarm.wgsl','camera/gas.wgsl','camera/surface.wgsl','camera/mesh.wgsl','embers/looks.wgsl']
 const round2=require('./round2.js')
 const sourceHash=()=>sha(...SOURCES.map(f=>fs.readFileSync(path.join(here,'..',f))))
 const {min,max,hypot,exp,log,atan,PI}=Math
@@ -180,10 +180,12 @@ function lensBytes(cam,t,set=round2.FILM) {
   const [w,h]=SIZE.split('x').map(Number)
   const all=[...cam.gates,...FILM_GATES]
   const gates=t>=max(...all)||t<min(...all)?FILM_GATES:cam.gates
-  const lens=new Float32Array(56)
+  const lens=new Float32Array(60)
   lens.set(rig.pack(pose,w,h)); lens.set(gates,44)
   // Row 12: the gas seen through the glass; row 13: the embers (round2.js).
   lens.set([set.gas,set.local,set.haze,0,set.size,set.gain,set.cue,set.strike],48)
+  // Row 14: the arms' opening for this shot (mesh.wgsl); negative is the film.
+  lens.set(set.arms?[...set.arms,0]:[-1,0,0,0],56)
   return {lens,gear:rig.gearRows(pose.fold)}
 }
 
@@ -445,62 +447,69 @@ function readDrive(png,timing) {
 }
 // mode: 'stills' (sheet, axial, probes), 'clips' (everything), 'page' (render
 // nothing, build from what exists), or 'only:NAME' (the clip of one variant).
-function round2Run(mode) {
+function roundRun(T,R,mode) {
   const only=mode.startsWith('only:')?mode.slice(5):null
-  const old=fs.existsSync(path.join(OUT2,'manifest.json'))?JSON.parse(fs.readFileSync(path.join(OUT2,'manifest.json'),'utf8')):null
-  const all=[...round2.variants,...round2.stillsOnly]
-  for(const v of all)round2.validate(v.settings,v.name)
-  const clipTimes=Array.from({length:(CLIP[1]-CLIP[0])*FPS},(_,i)=>CLIP[0]+i/FPS)
+  const old=fs.existsSync(path.join(R.out,'manifest.json'))?JSON.parse(fs.readFileSync(path.join(R.out,'manifest.json'),'utf8')):null
+  const all=[...T.variants,...T.stillsOnly]
+  for(const v of all)T.validate(v.settings,v.name)
+  const clipTimes=Array.from({length:(R.clip[1]-R.clip[0])*FPS},(_,i)=>R.clip[0]+i/FPS)
   const plan=all.filter(v=>!v.reference).map(v=>{
     const cam=camera(pathOf(v.path)), timing=timingOf(v.timing)
-    const wantClip=only?v.name===only:mode==='page'?v.name!=='no-gas':mode!=='stills'&&!round2.stillsOnly.includes(v)
+    const wantClip=only?v.name===only:mode==='page'?v.name!=='no-gas':mode!=='stills'&&!T.stillsOnly.includes(v)
     const clip=wantClip?clipTimes.map(t=>frame(cam,t,timing,v.settings)):null
-    const sheet=Object.fromEntries(SHEET2.map(t=>[t,frame(cam,t,timing,v.settings)]))
+    const sheet=Object.fromEntries(R.sheet.map(t=>[t,frame(cam,t,timing,v.settings)]))
     return {v,clip,sheet}
   })
   const film=camera(paths[0])
-  const axial=round2.axial.map(([name,set])=>({name,set,frames:Object.fromEntries(AXIAL.map(t=>[t,frame(film,t,SWARM,set)]))}))
-  const drive=[['slow-small-even',round2.FILM],['slow-small-even',round2.S.fill],['even',round2.FILM],['even',round2.S.fill]]
+  const axial=T.axial.map(([name,set])=>({name,set,frames:Object.fromEntries(AXIAL.map(t=>[t,frame(film,t,SWARM,set)]))}))
+  const drive=T.drives
     .map(([timing,set])=>({timing,fill:set.station!==null,png:probeDrive(timingOf(timing),set)}))
   if(only){const keep=pending.splice(0).filter(j=>plan.find(p=>p.v.name===only).clip.includes(j.out));pending.push(...keep)}
   if(mode==='page')pending.length=0
-  else flush('round2-'+(only??mode))
-  mkdir(OUT2)
+  else flush(R.label+'-'+(only??mode))
+  mkdir(R.out)
   // Round 1 references: copied, not rendered again.
-  const r1=path.join(path.dirname(OUT2),'camera')
-  for(const v of round2.variants.filter(v=>v.reference)) {
-    fs.copyFileSync(path.join(r1,'clips',v.path+'.mp4'),path.join(mkdir(path.join(OUT2,'clips')),v.name+'.mp4'))
-    for(const t of SHEET2)fs.copyFileSync(path.join(r1,'stills',`${v.path}-${t}.webp`),path.join(mkdir(path.join(OUT2,'stills')),`${v.name}-${t}.webp`))
+  // reference: [earlier output folder, its clip name], copied in, not rendered.
+  for(const v of T.variants.filter(v=>v.reference)) {
+    const [dir,name]=v.reference, from=path.join(path.dirname(R.out),dir)
+    fs.copyFileSync(path.join(from,'clips',name+'.mp4'),path.join(mkdir(path.join(R.out,'clips')),v.name+'.mp4'))
+    for(const t of R.sheet){const src=path.join(from,'stills',`${name}-${t}.webp`);if(fs.existsSync(src))fs.copyFileSync(src,path.join(mkdir(path.join(R.out,'stills')),`${v.name}-${t}.webp`))}
   }
   // A missing frame keeps the still from an earlier pass, if there is one, marked early.
   const early=new Set()
-  const still=(src,name,width=600)=>{const out=path.join(mkdir(path.join(OUT2,'stills')),name+'.webp')
+  const still=(src,name,width=600)=>{const out=path.join(mkdir(path.join(R.out,'stills')),name+'.webp')
     if(fs.existsSync(src)){execFileSync('cwebp',['-quiet','-q','95','-resize',String(width),'0',src,'-o',out]);return out}
     if(fs.existsSync(out)){early.add(out);return out}
     return null}
-  const entries=round2.variants.map(v=>{
+  const entries=T.variants.map(v=>{
     const p=plan.find(x=>x.v===v)
     const e={name:v.name,line:v.line,path:v.path,timing:v.timing,settings:v.settings}
-    if(v.reference){e.clip=path.join(OUT2,'clips',v.name+'.mp4');e.stills=Object.fromEntries(SHEET2.map(t=>[t,path.join(OUT2,'stills',`${v.name}-${t}.webp`)]));return e}
-    if(p.clip&&p.clip.every(f=>fs.existsSync(f))){const c=encodeClip(v.name,p.clip);const dst=path.join(mkdir(path.join(OUT2,'clips')),v.name+'.mp4');fs.copyFileSync(c,dst);e.clip=dst}
-    e.stills=Object.fromEntries(SHEET2.map(t=>[t,still(p.sheet[t],`${v.name}-${t}`)]))
-    e.full=Object.fromEntries(SHEET2.map(t=>[t,p.sheet[t]]))
+    if(v.reference){e.clip=path.join(R.out,'clips',v.name+'.mp4');e.stills=Object.fromEntries(R.sheet.map(t=>[t,path.join(R.out,'stills',`${v.name}-${t}.webp`)]).filter(([,f])=>fs.existsSync(f)));return e}
+    if(p.clip&&p.clip.every(f=>fs.existsSync(f))){const c=encodeClip(v.name,p.clip);const dst=path.join(mkdir(path.join(R.out,'clips')),v.name+'.mp4');fs.copyFileSync(c,dst);e.clip=dst}
+    e.stills=Object.fromEntries(R.sheet.map(t=>[t,still(p.sheet[t],`${v.name}-${t}`)]))
+    e.full=Object.fromEntries(R.sheet.map(t=>[t,p.sheet[t]]))
     return e
   })
-  for(const p of plan.filter(p=>round2.stillsOnly.includes(p.v)))
+  for(const p of plan.filter(p=>T.stillsOnly.includes(p.v)))
     entries.push({name:p.v.name,line:p.v.line,path:p.v.path,timing:p.v.timing,settings:p.v.settings,stillsOnly:!(p.clip&&p.clip.every(f=>fs.existsSync(f))),
-      clip:p.clip&&p.clip.every(f=>fs.existsSync(f))?(()=>{const dst=path.join(mkdir(path.join(OUT2,'clips')),p.v.name+'.mp4');fs.copyFileSync(encodeClip(p.v.name,p.clip),dst);return dst})():null,
-      stills:Object.fromEntries(SHEET2.map(t=>[t,still(p.sheet[t],`${p.v.name}-${t}`)])),full:p.sheet})
+      clip:p.clip&&p.clip.every(f=>fs.existsSync(f))?(()=>{const dst=path.join(mkdir(path.join(R.out,'clips')),p.v.name+'.mp4');fs.copyFileSync(encodeClip(p.v.name,p.clip),dst);return dst})():null,
+      stills:Object.fromEntries(R.sheet.map(t=>[t,still(p.sheet[t],`${p.v.name}-${t}`)])),full:p.sheet})
   const ax=axial.map(a=>({name:a.name,stills:Object.fromEntries(AXIAL.map(t=>[t,still(a.frames[t],`axial-${a.name}-${t}`)])),full:a.frames}))
   // The drive does not depend on the glass or the embers: an earlier probe of the same swarm stands.
-  const drives=drive.every(d=>fs.existsSync(d.png))?drive.map(d=>{const r=readDrive(d.png,timingOf(d.timing));return {...d,rows:[2,4,6,8,10,12].map(t=>({t,...r.at(t)}))}}):old.drives
+  const drives=!drive.length?[]:drive.every(d=>fs.existsSync(d.png))?drive.map(d=>{const r=readDrive(d.png,timingOf(d.timing));return {...d,rows:[2,4,6,8,10,12].map(t=>({t,...r.at(t)}))}}):old.drives
   for(const e of [...entries,...ax])e.early=Object.values(e.stills).some(f=>early.has(f))
-  fs.writeFileSync(path.join(OUT2,'manifest.json'),JSON.stringify({entries,axial:ax,drives,sheet:SHEET2,axialTimes:AXIAL},null,1))
+  fs.writeFileSync(path.join(R.out,'manifest.json'),JSON.stringify({entries,axial:ax,drives,sheet:R.sheet,axialTimes:AXIAL,page:R.page},null,1))
   // The page itself is assembled by round2-page.cjs from the manifest.
-  execFileSync('node',[path.join(here,'round2-page.cjs'),path.join(OUT2,'manifest.json')],{stdio:'inherit'})
+  execFileSync('node',[path.join(here,'round2-page.cjs'),path.join(R.out,'manifest.json')],{stdio:'inherit'})
+}
+const ROUNDS={
+  round2:{table:'./round2.js',label:'round2',out:OUT2,sheet:SHEET2,clip:[0,8],
+    page:{title:'Camera study, round 2: seeing the embers through the glass',notes:'round2-notes.html',weak:'round2-weak.html'}},
+  round3:{table:'./round3.js',label:'round3',out:path.join(path.dirname(OUT2),'camera-round3'),sheet:[.5,1,2,3,3.9,4.5],clip:[0,5],
+    page:{title:'Camera study, round 3: beside, opened and closer',notes:'round3-notes.html',weak:'round3-weak.html'}},
 }
 function main(argv) {
-  if(argv[0]==='round2')return round2Run(argv[1]??'clips')
+  if(ROUNDS[argv[0]]){const R=ROUNDS[argv[0]];return roundRun(require(R.table),R,argv[1]??'clips')}
   if(argv[0]==='--batch')return runBatch(argv[1])
   if(argv[0]==='match')return match()
   if(argv[0]==='still')return still(argv[1],argv.slice(2))
