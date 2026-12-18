@@ -60,8 +60,8 @@ const TUBES=[
 // lets out. A share of the embers that reach the neck while the vent is open leave through it instead of the nozzle.
 const VENTS=[
   {name:'none', line:'No vent.'},
-  {name:'neck-vent', t:2.15, az:PI, from:.10, to:.205, r:.019, open:9.3, span:.45, share:.05, speed:[.18,.55], drag:[.5,2.5], life:[1.6,3.4],
-   line:'A radial chimney on the neck (r .019, out to r .205 at t 2.15, port side); at 9.3 s it opens for .45 s and about 5% of the embers then in the neck puff out.'},
+  {name:'neck-vent', t:2.15, az:PI, from:.10, to:.205, r:.019, open:7.7, span:.5, share:.06, speed:[.18,.55], drag:[.5,2.5], life:[1.6,3.4],
+   line:'A radial chimney on the neck (r .019, out to r .205 at t 2.15, port side); at 7.7 s (before the valve opens the nozzle at 8.9 s) it opens for .5 s and about 6% of the embers then in the neck puff out.'},
 ]
 
 const byName=(table,name,what)=>{const v=table.find(x=>x.name===name);if(!v)throw Error(`Unknown ${what} ${name}. Known: ${table.map(x=>x.name).join(', ')}`);return v}

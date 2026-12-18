@@ -76,7 +76,10 @@ fn feedHit(ro:vec3f,ray:vec3f,reach:f32)->vec4f {
     let cell=lightCells(x,y);
     let samples=vec4u(Chamber[cell.x],Chamber[cell.y],Chamber[cell.x+128u],Chamber[cell.y+128u]);
     let facing=saturate(-dot(n,rd));
-    var c=intakeTint(vec4f(.55*(1.-facing)+.1,.32,0.,0.),x,y,samples)*(.35+.65*(1.-facing));
-    if FEED_CAP[2*k+1].w>.5 && along>.86 {c+=vec3f(1.,.3,.06)*(.5+.5*facing);}
+    // Copper: the swarm's light in its direction plus a warm grazing rim. The mouth is a glowing collar around a
+    // dark bore (only the rim of the end cap glows).
+    var c=intakeTint(vec4f(.55*(1.-facing)+.1,.32,0.,0.),x,y,samples)*(.35+.65*(1.-facing))
+        +vec3f(.5,.2,.07)*.07*(1.-facing)*(1.-facing);
+    if FEED_CAP[2*k+1].w>.5 && along>.86 {c=select(vec3f(.004,.002,.001),vec3f(1.,.3,.06)*(.6+.6*facing),facing<.8);}
     return vec4f(c,best);
 }

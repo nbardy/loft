@@ -273,7 +273,7 @@ fn drift(@builtin(global_invocation_id) gid:vec3u) {
     var vented=false;
     if VENT_ON {
         let now=seconds();
-        if a.feed.w<=0. && a.escape==0. && a.station>1.95 && a.elapsed>FEED_TIME+.1
+        if a.feed.w<=0. && a.escape==0. && a.station>1.9 && a.elapsed>FEED_TIME+.1
             && now>=VENT_OPEN && now<VENT_OPEN+VENT_SPAN && engineHash(a.id)<VENT_SHARE {
             a.feed=vec4f(a.pos,now);
             a.life=a.elapsed+mix(VENT_LIFE.x,VENT_LIFE.y,engineHash(a.id*7u+3u));

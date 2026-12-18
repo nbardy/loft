@@ -36,11 +36,15 @@ const VIEWS={
     line:'From port, level with the bulb, arms held 60% open, gas through the glass at 40%.'},
   'side-closed':{t:6,keys:[[-1.95,.04,-1.85],[0,0,-1.85],44],settings:{...R2.S.clearSmall,arms:[0,1e3,1e3+1]},
     line:'The same with the arms held closed: do they still close around the bulb?'},
+  'side-clear':{t:3,keys:[[-1.95,.04,-1.85],[0,0,-1.85],44],settings:{...R2.S.clearBold,arms:[.6,1e3,1e3+1]},
+    line:'The side view at 3 s (the feed at its strongest) with the glass nearly clear (camera study clear-bold).'},
+  'tubes-close':{t:3,keys:[[-1.25,.06,-1.70],[0,0,-1.48],32],settings:{...R2.S.clearBold,arms:[.9,1e3,1e3+1]},
+    line:'Close on the hull end of the bulb at 3 s, arms 90% open, glass nearly clear: the feed tubes and their streams.'},
   'three-quarter':{t:6,keys:[[-1.15,.62,-2.95],[0,0,-1.8],38],settings:{...R2.S.clearSmall,arms:[.6,1e3,1e3+1]},
     line:'Three-quarter from behind and above, arms 60% open.'},
-  'vent-close':{t:8.9,keys:[[-.40,.13,-2.44],[-.15,0,-2.15],28],settings:R2.FILM,
-    line:'Vent insert, close: the chimney on the neck from behind and port, the nozzle to the right.'},
-  'vent-wide':{t:8.9,keys:[[-.98,.36,-2.7],[-.3,0,-2.1],34],settings:R2.FILM,
+  'vent-close':{t:7.4,keys:[[-.36,.33,-2.66],[-.24,0,-2.15],32],settings:R2.FILM,
+    line:'Vent insert, close: the chimney on the neck from above and aft; embers leave across the frame.'},
+  'vent-wide':{t:7.4,keys:[[-.98,.36,-2.7],[-.3,0,-2.1],34],settings:R2.FILM,
     line:'Vent insert, wide: the bulb, the neck and the vent, embers drifting off into space.'},
 }
 
@@ -310,8 +314,9 @@ function main(argv) {
     console.log(sheet('shapes',vs,SHEET_VIEWS,grid))
   }
   if(cmd==='tubes'||cmd==='all') {
-    const vs=S.TUBES.map(t=>V(PICK.shape,t.name)); const grid=stillsOf(vs,SHEET_VIEWS); flush('tubes')
-    console.log(sheet('tubes',vs,SHEET_VIEWS,grid))
+    const views=[1,3.9,6,7,'side-clear','tubes-close']
+    const vs=S.TUBES.map(t=>V(PICK.shape,t.name)); const grid=stillsOf(vs,views); flush('tubes')
+    console.log(sheet('tubes',vs,views,grid))
   }
   if(cmd==='clips'||cmd==='all') {
     const jobs=[...PICK.top.map(s=>[V(s),12]),...S.TUBES.filter(t=>t.kind!=='none').map(t=>[V(PICK.shape,t.name),12])]
