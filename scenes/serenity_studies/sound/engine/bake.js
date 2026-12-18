@@ -8,9 +8,9 @@
 //   node bake.js metrics NAME                use1/NAME.json from the stem and the event log
 //   node bake.js dump NAME SCENE FRAMES [k=v ...]   swarm-only dump of Vessel, Sprites (identity proof)
 //   node bake.js compare NAME [USE1NAME]     use1/USE1NAME against use2/NAME over 0 to 6 s: residual dB re use1 rms, correlation
-//   node bake.js dial NAME SCENE knob=K metric=M target=T [lo= hi= tol= lo_from=STEM] [k=v ...]
+//   node bake.js dial NAME SCENE knob=K metric=M target=T [lo= hi= tol= lo_from=STEM tie=LEVEL] [k=v ...]
 //                                            solve a knob for a measured target by bisection over bakes (Use 2)
-//   Metrics for dial (mono (L+R)/2): rms03 = rms of 0 to 3 s in dB; hit_over_roar = loudest 100 ms of 0 to 6 s above that rms, dB.
+//   Metrics for dial (mono (L+R)/2): rms03 = rms of 0 to 3 s in dB; roar = rms of 1 to 3 s in dB; hit_over_roar = loudest 100 ms of 0 to 6 s above that rms, dB; hit = that loudest 100 ms, dB re 1.
 //   Target T: a number (the metric's value) or STEM+X / use1:STEM+X (the metric of that stem plus X dB).
 //   Every bake appends to use2/bakes.jsonl (name, settings, wall seconds, why).
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os')
@@ -103,7 +103,10 @@ function run(name, scene, tokens, why = '') {
   // stderr is read for agent-build's "gpu acquired after XmYs": the queue wait is not the bake.
   const r = require('node:child_process').spawnSync(cmd[0], cmd.slice(1), {cwd: ROOT, stdio: ['inherit', 'inherit', 'pipe'], maxBuffer: 1 << 26})
   process.stderr.write(r.stderr)
-  if (r.status !== 0) throw Error(`bake ${name} exited ${r.status}`)
+  if (r.status !== 0) {
+    fs.appendFileSync(path.join(USE, 'bakes.jsonl'), JSON.stringify({name, scene, set: tokens, failed: r.status, why}) + '\n')
+    throw Error(`bake ${name} exited ${r.status}`)
+  }
   const wall = (Date.now() - t) / 1000, q = /acquired after (?:(\d+)m)?(\d+)s/.exec(r.stderr.toString())
   const queue = q ? Number(q[1] ?? 0) * 60 + Number(q[2]) : 0
   console.log(`wall s ${wall} (GPU queue ${queue}, bake ${(wall - queue).toFixed(1)})`)
@@ -207,7 +210,10 @@ function dialMetrics(file) {
     for (let i = at; i < at + 4800; i++) w += mono[i] * mono[i]
     hit = Math.max(hit, Math.sqrt(w / 4800))
   }
-  return {rms03_db: 20 * Math.log10(rms03), hit_over_rms03_db: 20 * Math.log10(hit / rms03), hit_100ms_rms: hit, rms03}
+  // 1 to 3 s: the roar alone. The first second is the pressure pulse of the first flashes, so rms03 does not follow roar_trim.
+  let r = 0
+  for (let i = RATE; i < 3 * RATE; i++) r += mono[i] * mono[i]
+  return {roar_db: 20 * Math.log10(Math.sqrt(r / (2 * RATE))), hit_db: 20 * Math.log10(hit), rms03_db: 20 * Math.log10(rms03), hit_over_rms03_db: 20 * Math.log10(hit / rms03), hit_100ms_rms: hit, rms03}
 }
 
 function metrics(name) {
@@ -308,9 +314,11 @@ function compare(name, old = name) {
 // value at lo (saves the bake); hi is always baked, so a target hi cannot reach is an error, not a silent extrapolation.
 function dial(name, scene, tokens) {
   const opt = {lo: '1', hi: '4', tol: '0.1'}, rest = []
-  for (const t of tokens) { const m = /^(knob|metric|target|lo|hi|tol|lo_from)=(.*)$/.exec(t); if (m) opt[m[1]] = m[2]; else rest.push(t) }
+  for (const t of tokens) { const m = /^(knob|metric|target|lo|hi|tol|lo_from|tie)=(.*)$/.exec(t); if (m) opt[m[1]] = m[2]; else rest.push(t) }
   for (const k of ['knob', 'metric', 'target']) if (!opt[k]) throw Error('dial needs ' + k + '=')
-  const measure = file => dialMetrics(file)[opt.metric === 'rms03' ? 'rms03_db' : opt.metric === 'hit_over_roar' ? 'hit_over_rms03_db' : (() => { throw Error('metric: rms03 or hit_over_roar') })()]
+  const keyOf = {rms03: 'rms03_db', roar: 'roar_db', hit_over_roar: 'hit_over_rms03_db', hit: 'hit_db'}
+  if (!keyOf[opt.metric]) throw Error('metric: rms03, roar, hit_over_roar or hit')
+  const measure = file => dialMetrics(file)[keyOf[opt.metric]]
   let target = Number(opt.target)
   if (Number.isNaN(target)) {
     const m = /^(?:(use1):)?([\w-]+)([+-][\d.]+)$/.exec(opt.target)
@@ -321,7 +329,12 @@ function dial(name, scene, tokens) {
   let seconds = 0
   const probe = (x, label) => {
     const id = `dial/${name}-p${probes.length}`
-    seconds += run(id, scene, [...rest, `${opt.knob}=${x}`], `dial ${name}: ${opt.knob}=${x}`)
+    // tie=KEY: a level the knob must carry with it (the choke ceiling, for the hit). Its reference value is scaled by the
+    // knob and `levels` stops setting it, so one --set per key.
+    const ref = JSON.parse(fs.readFileSync(path.join(CHECK, 'reference.json'))).levels
+    const toks = rest.flatMap(t => t === 'levels' && opt.tie ? Object.entries(ref).filter(([k]) => k !== opt.tie).map(([k, v]) => `${k}=${v}`) : [t])
+    if (opt.tie) toks.push(`${opt.tie}=${ref[opt.tie] * x}`)
+    seconds += run(id, scene, [...toks, `${opt.knob}=${x}`], `dial ${name}: ${opt.knob}=${x}${opt.tie ? ' tie ' + opt.tie : ''}`)
     const value = measure(path.join(USE, id + '.wav32f'))
     probes.push({id, [opt.knob]: x, value, error_db: value - target})
     console.log(`probe ${probes.length}: ${opt.knob}=${x.toFixed(4)} ${opt.metric}=${value.toFixed(3)} (target ${target.toFixed(3)})`)

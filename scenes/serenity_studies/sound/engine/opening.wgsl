@@ -209,7 +209,9 @@ fn throat() {
     for (var s = 0u; s < N; s++) {
         var c = Heard[5u * N + s];
         c += law.x * c * abs(c);
-        c = law.y * tanh(c / law.y);
+        // tanh is NaN on the GPU once exp overflows (|x| > about 44). A hit 4 x harder than the film's reached it
+        // (friction log F37). tanh(20) is 1 to f32, so clamping changes nothing that was finite before.
+        c = law.y * tanh(clamp(c / law.y, -20.0, 20.0));
         Heard[5u * N + s] = c;
         Heard[6u * N + s] = c;
         Heard[15u * N + s] *= mix(a, b, f32(s) / f32(N));
