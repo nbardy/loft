@@ -40,6 +40,11 @@ const STEM = {
   // Checks: everything at once (must equal the sum of the stems above), and the horn again (must be the same bytes).
   'check-sum': {scene: 'alien.loft', set: {shell: 1, bottle: 1, dive: 1, horn: 1, beat: 1}, ring: true},
   'check-repeat': alone({horn: 1}),
+  // Dragon under crystal as one bake, at the levels the page solved (rows.json): must equal the page's sum of stems.
+  'check-dragon': {scene: 'alien.loft', get set() {
+    const d = JSON.parse(fs.readFileSync(path.join(OUT, 'rows.json'))).levels.dragon.crystal, w = Object.fromEntries(d.parts)
+    return {shell: 1, flare: 4, lurch: 0.25, horn: d.level * w['horn-dragon'], dive: d.level * w['dive-dragon'], bottle: d.level * w['bottle-dragon']}
+  }},
   'fire-crystal': fire(1, 'crystal'),
   'fire-bright': fire(2, 'bright'),
 }
@@ -105,7 +110,7 @@ function runAll(names) {
   }
 }
 function batch(names) {
-  if (!names.length) names = Object.keys(STEM)
+  if (!names.length) names = Object.keys(STEM).filter(n => n !== 'check-dragon')   // that one needs the page's levels first
   names.forEach(command)
   for (const scene of new Set(names.map(n => STEM[n].scene))) console.log(`${scene}: ${validate(scene)} modules valid`)
   const t = Date.now()

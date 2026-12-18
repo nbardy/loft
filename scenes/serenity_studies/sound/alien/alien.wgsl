@@ -156,7 +156,9 @@ fn sources() {
         let quiet = hush(f32(state) / 96.0);
         for (var k = 0u; k < RUNGS * SLOTS; k++) {
             if kicks[k] == 0.0 { continue; }
-            let when = (f32(tick) + (f32(k % SLOTS) + 0.5) / f32(SLOTS)) / 96.0;
+            // Somewhere inside its eighth, drawn per rung and tick, so that the eighths do not make a 768 Hz comb.
+            let within = f32(snd_hash3(k, bitcast<u32>(tick), 0x5eu) >> 8u) / 16777216.0;
+            let when = (f32(tick) + min((f32(k % SLOTS) + within) / f32(SLOTS), 0.997)) / 96.0;
             AudioEvents[end] = AudioEvent(vec4f(f32(k / SLOTS), 0.0, 100.0, when), vec4f(0.0, 0.0, 0.0, level.x * quiet * kicks[k]),
                                           vec4f(0.0), vec4u(0x00100000u + k, AUDIO_KIND_IMPACT, 0u, 0u));
             end = (end + 1u) % cap;

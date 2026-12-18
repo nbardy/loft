@@ -28,7 +28,7 @@ const CACHE = path.join(OUT, 'cache'), MEDIA = path.join(OUT, 'media')
 const OLD_CACHES = [path.join(SHARED, 'cache'), path.join(PRIMARY, 'out/serenity-studies/sound-round3/cache')]   // same keys, read only
 fs.mkdirSync(CACHE, {recursive: true}); fs.mkdirSync(MEDIA, {recursive: true})
 const {RATE, LENGTH} = film, FIVE = 5 * RATE, SIX = 6 * RATE
-const SOLO_DB = 8          // an engine alone is played this much above its level in the crystal mix
+const SOLO_DB = 6          // an engine alone is played this much above its level in the crystal mix
 const OFFSET = .8          // round 3: the opening is the original + 0.8 LU
 
 // ---- copied from ../engine/page.js (sha, cached, writeWav, lufs) ----
@@ -145,7 +145,10 @@ function sum(parts) {
   return {L, R}
 }
 const rmsOf = (x, a, b) => { let e = 0; for (let i = Math.round(a * RATE); i < Math.round(b * RATE); i++) e += x[i] * x[i]; return Math.sqrt(e / Math.round((b - a) * RATE)) }
-const ZERO = {L: new Float32Array(LENGTH), R: new Float32Array(LENGTH)}
+// The flash fizz for the alien rows: silent for the first six seconds, back by seven (the film's own meter needs it
+// later: without it `escape_mono` fails at 9 to 12.55 s).
+const LATE = {L: new Float32Array(LENGTH), R: new Float32Array(LENGTH)}
+for (let i = 0; i < LENGTH; i++) { const u = Math.min(1, Math.max(0, i / RATE - 6)), k = u * u * (3 - 2 * u); LATE.L[i] = k * fizz.L[i]; LATE.R[i] = k * fizz.R[i] }
 const mixOf = (c, g, bed, others, n = LENGTH) => {
   const L = new Float64Array(n), R = new Float64Array(n)
   for (let i = 0; i < n; i++) { L[i] = scale0 * (others.L[i] + bed.L[i] + g * c.L[i]); R[i] = scale0 * (others.R[i] + bed.R[i] + g * c.R[i]) }
@@ -162,10 +165,17 @@ function solve(chamber, bed) {   // ../engine/page.js step 6
 
 // ---- the engines ----
 const SHELLS = ['crystal', 'bright']
-// Dragon: the horn with flare 4, the dive 6 dB over it where it lands, the bottle level with it at the pilot's blow.
+// Dragon: the horn (flare, lurch); the dive at BLOW[0] times the horn's level where it lands (4.2 to 4.6 s); the
+// bottle's grain at BLOW[1] times the horn's level over the six seconds.
+const BLOW = (process.env.ALIEN_BLOW || '3,0.4').split(',').map(Number)
 function dragon() {
-  const h = S('horn-flare').raw, d = S('dive').raw, b = S('bottle').raw
-  return [['horn-flare', 1], ['dive', 2 * rmsOf(h, 4.2, 4.6) / rmsOf(d, 4.2, 4.6)], ['bottle', rmsOf(h, 3.93, 4.03) / rmsOf(b, 3.93, 4.03)]]
+  const h = S('horn-dragon').raw, d = S('dive-dragon').raw, b = S('bottle-dragon').raw
+  return [['horn-dragon', 1], ['dive-dragon', BLOW[0] * rmsOf(h, 4.2, 4.6) / rmsOf(d, 4.2, 4.6)], ['bottle-dragon', BLOW[1] * rmsOf(h, 0, 6) / rmsOf(b, 0, 6)]]
+}
+// Bloom: no horn. The dive; the bottle's grain a quarter of the dive's landing; the glass's beat at 0.7 of it.
+function bloom(shell) {
+  const d = S('dive-dragon').raw, b = S('bottle-dragon').raw, g = S(`beat-${shell}`).raw, land = rmsOf(d, 4.2, 4.6)
+  return [['dive-dragon', 1], ['bottle-dragon', .25 * land / rmsOf(b, 0, 6)], [`beat-${shell}`, .7 * land / rmsOf(g, 4.3, 4.8)]]
 }
 const ENGINES = [
   {id: 'bottle', name: 'Bottle', parts: () => [['bottle', 1]]},
@@ -173,7 +183,8 @@ const ENGINES = [
   {id: 'horn', name: 'Horn', parts: () => [['horn', 1]]},
   {id: 'beat', name: 'Beat', parts: shell => [[`beat-${shell}`, 1]]},
   {id: 'dragon', name: 'Dragon', parts: dragon},
-].filter(e => { try { e.parts('crystal').forEach(([n]) => S(n)); return true } catch (err) { console.log(`skipping ${e.id}: ${err.message}`); return false } })
+  {id: 'bloom', name: 'Bloom', parts: bloom},
+].filter(e => !process.env.ALIEN_ONLY || process.env.ALIEN_ONLY.split(',').includes(e.id)).filter(e => { try { e.parts('crystal').forEach(([n]) => S(n)); return true } catch (err) { console.log(`skipping ${e.id}: ${err.message}`); return false } })
 
 const rows = [], solved = {}
 for (const shell of SHELLS) {
@@ -193,9 +204,9 @@ for (const e of ENGINES) {
     // As loud as the fire roar under this shell, in mix units.
     const want = lufs(...Object.values(scaled(fireLow, scale0 * g)), 0, FIVE), have = lufs(...Object.values(scaled(body, scale0 * g)), 0, FIVE)
     const level = 10 ** ((want - have) / 20)
-    const chamber = sum([[`shell-${shell}`, 1], [body, level]]), gain = solve(chamber, ZERO)
+    const chamber = sum([[`shell-${shell}`, 1], [body, level]]), gain = solve(chamber, LATE)
     levels[e.id][shell] = {level, parts: e.parts(shell), gain_db: 20 * Math.log10(gain), fire_gain_db: 20 * Math.log10(g)}
-    rows.push({id: `${e.id}-${shell}`, group: e.id, shell, kind: 'mix', gain_db: 20 * Math.log10(gain), fizz: false, mix: mixOf(chamber, gain, ZERO, rest)})
+    rows.push({id: `${e.id}-${shell}`, group: e.id, shell, kind: 'mix', gain_db: 20 * Math.log10(gain), fizz: false, mix: mixOf(chamber, gain, LATE, rest)})
     if (shell === 'crystal') {
       rows.push({id: `${e.id}-alone`, group: e.id, kind: 'alone', mix: scaled(body, scale0 * gain * level * solo)})
       // The same mix with the film's flash fizz, to hear what leaving it out changed.
@@ -248,21 +259,21 @@ const row = id => rows.find(r => r.id === id)
 const play = (id, label) => row(id) ? `<button class="play" data-src="media/${id}-6s.wav" data-name="${esc(id)}">${esc(label)}</button>` : ''
 const verdict = r => !r?.verify ? '–' : r.verify.passed ? 'pass' : `<b class="miss">fail</b> ${esc((r.verify.failed_checks || ['no result']).join(', '))}`
 const BAND = ['20-60', '60-120', '120-400', 'above 400']
-const stemOf = id => id === 'fire' ? 'fire-alone-crystal' : id === 'beat' ? 'beat-crystal' : id === 'dragon' ? null : id
+const stemOf = id => id === 'fire' ? 'fire-alone-crystal' : id === 'beat' ? 'beat-crystal' : id === 'dragon' || id === 'bloom' ? null : id
 const bandCells = s => s ? BAND.map(b => `<td>${num(s[b])} %</td>`).join('') + `<td>${num(s.laptop_db)} dB</td>` : '<td colspan="5">–</td>'
 const section = e => {
   const t = text.engines[e.id], spec = stemOf(e.id)
   return `<section id="${e.id}">
   <h2>${esc(e.name)} <span class="sub">${esc(t.tag)}</span></h2>
   <p>${t.physics}</p>
-  <p class="buttons">${play(`${e.id}-alone`, 'alone')}${play(`${e.id}-crystal`, 'under crystal')}${play(`${e.id}-bright`, 'under bright')}${e.id === 'dragon' ? play('dragon-crystal-fizz', 'under crystal, with the film\'s flash fizz') : ''}</p>
-  ${spec ? `<img loading="lazy" src="spec/${spec}.webp" alt="Spectrogram of ${esc(e.name)} alone, 0 to 6.5 s">` : (t.spec || []).map(s => `<img loading="lazy" src="spec/${s}.webp" alt="Spectrogram of ${esc(s)}">`).join('')}
+  <p class="buttons">${play(`${e.id}-alone`, 'alone')}${play(`${e.id}-crystal`, 'under crystal')}${play(`${e.id}-bright`, 'under bright')}${e.id === 'dragon' ? play('dragon-crystal-fizz', 'under crystal, with the film\'s flash fizz left in') : ''}</p>
+  <img loading="lazy" src="spec/${spec || e.id + '-alone'}.webp" alt="Spectrogram of ${esc(e.name)} alone, 0 to 6.5 s">
   <p class="note"><b>Risk to the ear:</b> ${t.risk}</p>
   <p class="note"><b>Against the prediction:</b> ${t.score}</p>
   <p class="files">Whole film, 18 s: ${SHELLS.map(s => `<a href="${e.id}-${s}.wav">${e.id}-${s}.wav</a>`).join(' · ')} · stems: ${[...new Set(SHELLS.flatMap(s => e.parts(s).map(([n]) => n)))].map(n => `<a href="stems/${n}.wav32f">${n}.wav32f</a>`).join(' · ')}</p>
 </section>`
 }
-const alone = [['fire', 'Fire roar (the reference)', measure.stems['fire-alone-crystal']], ...ENGINES.map(e => [e.id, e.name, e.id === 'dragon' ? mixes['dragon-alone']?.bands_0_6 : measure.stems[stemOf(e.id)]])]
+const alone = [['fire', 'Fire roar (the reference)', measure.stems['fire-alone-crystal']], ...ENGINES.map(e => [e.id, e.name, stemOf(e.id) ? measure.stems[stemOf(e.id)] : mixes[`${e.id}-alone`]?.bands_0_6])]
 const mixRows = rows.filter(r => r.kind === 'mix')
 const html = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -275,7 +286,8 @@ body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 -apple-system,s
 main{max-width:900px;margin:0 auto;padding:20px 16px 64px}
 h1{font-size:22px;margin:0 0 8px}h2{font-size:18px;margin:0 0 6px}h3{font-size:14px;margin:20px 0 6px;color:var(--dim)}
 .sub{font-weight:400;color:var(--dim);font-size:15px;margin-left:6px}
-section{border-top:1px solid var(--line);padding:20px 0}
+section{border-top:1px solid var(--line);padding:20px 0;scroll-margin-top:calc(34vh + 70px)}
+p,li{overflow-wrap:break-word}code{overflow-wrap:anywhere}
 .stage{position:sticky;top:0;z-index:2;background:var(--bg);padding:8px 0 10px;border-bottom:1px solid var(--line)}
 .stage video{width:100%;display:block;background:#000;max-height:34vh;object-fit:contain}
 .now{font-size:13px;color:var(--dim);margin:6px 0 0;min-height:1.5em}

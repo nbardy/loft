@@ -245,3 +245,42 @@ which its own section predicts). Neither is hiss. The second bake reports a tone
 - **The film's flash fizz** (1 to 6.7 kHz noise sprays, one per flash) is left out of the alien rows for the first
   six seconds and returns by 7 s: without it the film's own meter fails `escape_mono` at 9 to 12.55 s (12.7 dB
   notch, gate 10; 6.6 dB with it), measured on the first bake. Predicted: every alien row passes `escape_mono`.
+
+# After the second and third bakes
+
+| | Predicted | Measured | Verdict |
+|---|---|---|---|
+| bottle, new field profile | 51 / 30 / 19 / 0 %, laptop -8.8 dB | 37.5 / 38.6 / 23.9 / 0.0 %, -7.8 dB | **miss** in the low band by 13 points: the sketch left the field out, and the field lifts the bottom rungs (43 to 47 Hz and up) across the 60 Hz edge |
+| bottle, blow over the first 750 ms | 15 dB | 14.8 dB | hit |
+| bottle, the clamp's line at 280 to 333 Hz | gone | strongest bin of 270 to 340 Hz is 0.3 dB over the median below it | hit |
+| bottle, slot comb | none at 384 Hz | 384 Hz: 6.9 dB over neighbours at -46 dB re the stem. But eight fixed slots made a new comb at 768 Hz, 29 dB over its neighbours at -41 dB. | **miss**, fixed in the third bake: each rung's kick is placed at random inside its eighth; 768 Hz is then 5.0 dB over its neighbours at -62 dB |
+| beat, four poles at 200 Hz | under 0.5 % above 400 Hz; above 1 kHz under -60 dB; toward 50 / 28 / 22 | crystal 0.0 %, -67 dB, 61.4 / 23.2 / 15.4; bright 0.1 %, -53 dB, 45.1 / 35.2 / 19.6 | hit on the first; bright misses the 1 kHz figure by 7 dB; shares missed (the low band gained, not the middle) |
+| lurch: the note at 4.1, 4.6, 5.0 s | 51.2, 50.1, 49.5 Hz (47.4, 48.4, 49.1 without) | 50.7, 51.3, 49.6 Hz (47.1, 48.5, 48.9 without), read in 300 ms windows | hit at 4.1 and 5.0 s; at 4.6 s it is 1.2 Hz sharper than predicted (the window still holds the peak) |
+| flare: the horn's jump at the 5.5 s flash wave | 6 to 9 dB | 7.0 dB | hit |
+| Dragon | 50 / 30 / 20 / 0.5 %, -8 dB; film meters pass | 36.3 / 39.5 / 23.4 / 0.8 %, -7.4 dB; pass under both shells | bands **miss** (same cause as the bottle's); meters hit |
+| Bloom | 50 / 28 / 21 / 1 %, -7.5 dB; loudest at 4.3 to 4.5 s | 42.2 / 37.3 / 19.5 / 1.1 %, -7.8 dB; loudest at 4.40 s; pass under both shells | low band misses by 8 points; the rest hit |
+| every alien row passes `escape_mono` with the fizz back by 7 s | pass | 6.6 dB notch in every row (gate 10) | hit |
+
+Two things were changed after measuring and are not predictions:
+- **Dragon's balance.** With the dive at twice the horn's level where it lands, the ring only matched the flash wave
+  at 5.6 s. It is now three times; the ring's landing is the loudest 100 ms (4.27 s), the flash wave is 2.4 dB under
+  it, and `throat_crest` is 13.3 dB (gate 16). The bottle's level was first set from a 100 ms window at the pilot's
+  blow, which is over in 30 ms, so the bottle came out 12 dB too loud and its grain buried the horn; it is now set
+  from its rms over six seconds, 8 dB under the horn.
+- **"Alone" on the page** is played 6 dB above its level in the mix, not 8: at 8 the fire roar alone clipped.
+
+Checks, final: glass and four engines baked together against the sum of the stems, -124.3 dB; Dragon under crystal
+baked as one scene against the page's weighted sum of its stems, -123.0 dB; the horn baked twice, the same bytes;
+strikes dropped, 0; strike rows against the existing opening, 190 of 190; the fire stems baked here against the main
+page's `use2/crystal` and `use2/bright`, the same bytes over their 6.5 s; the film's score rebuilt, the same bytes.
+
+Film meters (`serenity-audio.py`, 18 s mix): Dragon, Bloom, Horn and Bottle pass under both shells. Dive alone fails
+`throat_crest` (16.1 and 17.3 dB); Beat alone fails `iris_crest` under crystal (16.3) and `throat_crest` under bright
+(17.4): each is a hit with too little bed. The fire reference fails `throat_crest` (18.5 and 18.3), as on the main page.
+
+What a small speaker keeps (everything above 150 Hz against the whole stem, alone): fire -16.6 dB; bottle -7.8,
+dive -8.7, horn -8.5, beat -8.8 (crystal), Dragon -7.4, Bloom -7.8. In the film's mix the loudest 400 ms of the ring
+loses 8.9 dB on such a speaker with the fire roar and 5.6 dB with Dragon.
+
+What I could not measure: whether the horn reads as a motor, whether the bottle reads as a fire's rumble, whether
+the dive's first 50 ms reads as a zap or a click. The owner's ear is the judge.

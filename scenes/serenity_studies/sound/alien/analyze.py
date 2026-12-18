@@ -55,18 +55,26 @@ def shares(mono, a=0.0, b=6.0):
     out = {name: round(100 * v / total, 1) for (name, _, _), v in zip(BANDS, e)}
     out["laptop_db"] = round(10 * np.log10(max(p[f >= 150].sum() / whole, 1e-30)), 1)
     out["above_1k_db"] = round(10 * np.log10(max(p[f >= 1000].sum() / whole, 1e-30)), 1)
-    # Noise-likeness of 400 Hz to 8 kHz, on a 1/3-octave-smoothed spectrum: 1 is white noise, near 0 is lines.
-    sel = (f >= 400) & (f < 8000)
-    band = p[sel]
-    if band.sum() / whole > 1e-4:
-        frames = signal.stft(mono[int(a * RATE):int(b * RATE)], RATE, nperseg=4096, noverlap=3072)[2]
-        q = np.mean(np.abs(frames) ** 2, axis=1)
-        ff = np.fft.rfftfreq(4096, 1 / RATE)
-        q = q[(ff >= 400) & (ff < 8000)]
-        out["flatness_400_8k"] = round(float(np.exp(np.mean(np.log(q + 1e-30))) / np.mean(q)), 3)
-    else:
-        out["flatness_400_8k"] = None
+    out["tone_over_noise_db"] = tone_over_noise(mono[int(a * RATE):int(b * RATE)])
     return out
+
+
+def tone_over_noise(mono):
+    """Lines against a smooth spectrum, frame by frame (341 ms frames, 2.9 Hz bins): in each third octave from
+    160 Hz to 2 kHz, the strongest bin over the median bin; the mean over bands and frames, weighted by energy.
+    Below 160 Hz a third octave is too few bins to tell. Noise through any smooth filter scores 6 to 8 dB; lines,
+    steady or slowly gliding, score 15 dB or more."""
+    f, _, z = signal.stft(mono, RATE, nperseg=16384, noverlap=12288)
+    p = np.abs(z) ** 2
+    score = weight = 0.0
+    for k in range(-8, 4):
+        lo, hi = 1000 * 2 ** ((k - 0.5) / 3), 1000 * 2 ** ((k + 0.5) / 3)
+        band = p[(f >= lo) & (f < hi)]
+        e = band.sum(axis=0)
+        ok = e > 0
+        score += float((e[ok] * 10 * np.log10(band[:, ok].max(axis=0) / np.maximum(np.median(band[:, ok], axis=0), 1e-30))).sum())
+        weight += float(e[ok].sum())
+    return round(score / weight, 1) if weight else None
 
 
 def envelope(mono, step=0.25, end=6.5):
@@ -100,7 +108,9 @@ def tick_lines(mono, end=6.0):
 
 
 def peak_hz(mono, a, b, lo=20, hi=400):
-    f, p = spectrum(mono, a, b)
+    seg = mono[int(a * RATE):int(b * RATE)]
+    p = np.abs(np.fft.rfft(seg * np.hanning(len(seg)), 1 << 18)) ** 2      # zero-padded: 0.18 Hz bins
+    f = np.fft.rfftfreq(1 << 18, 1 / RATE)
     sel = (f >= lo) & (f <= hi)
     return round(float(f[sel][np.argmax(p[sel])]), 1)
 
@@ -178,7 +188,17 @@ def stems(out):
         marks["horn_note_hz"] = {str(t): peak_hz(h, t - 0.25, t + 0.25, 35, 60) for t in (0.5, 2.0, 4.25, 5.75)}
         marks["horn_rise_db"] = round(db(rms(h[int(5.5 * RATE):6 * RATE]) / max(rms(h[:int(0.25 * RATE)]), 1e-12)), 1)
         marks["horn_ring_over_gap_db"] = round(db(rms(h[int(3.93 * RATE):int(4.6 * RATE)]) / rms(h[int(2.5 * RATE):int(3.5 * RATE)])), 1)
+    if "horn-dragon" in mono:
+        marks["dragon_note_hz"] = {str(t): peak_hz(mono["horn-dragon"], t - 0.15, t + 0.15, 38, 62) for t in (3.6, 4.1, 4.6, 5.0)}
+        marks["horn_note_same_times_hz"] = {str(t): peak_hz(mono["horn"], t - 0.15, t + 0.15, 38, 62) for t in (3.6, 4.1, 4.6, 5.0)}
+        e = report["stems"]["horn-dragon"]["envelope_250ms_db"]
+        marks["flare_jump_at_5.5_db"] = round(e[22] - e[21], 1)
     if "bottle" in mono:
+        f, p = signal.welch(mono["bottle"][:6 * RATE], RATE, nperseg=16384, noverlap=8192)
+        marks["bottle_top_rung_line_db"] = round(float(10 * np.log10(p[(f >= 270) & (f < 340)].max() / np.median(p[(f >= 150) & (f < 270)]))), 1)
+        fz, pz = spectrum(mono["bottle"], 0, 6)
+        marks["bottle_slot_comb_db"] = {str(hz): round(float(10 * np.log10(pz[(fz > hz - 2) & (fz < hz + 2)].sum() / pz[fz >= 20].sum())), 1) for hz in (384, 768)}
+        marks["bottle_slot_comb_over_neighbours_db"] = {str(hz): round(float(10 * np.log10(pz[(fz > hz - 2) & (fz < hz + 2)].max() / np.median(pz[((fz > hz - 30) & (fz < hz - 5)) | ((fz > hz + 5) & (fz < hz + 30))]))), 1) for hz in (384, 768)}
         e = report["stems"]["bottle"]["envelope_250ms_db"]
         marks["bottle_blow_over_first_750ms_db"] = round(max(e[15], e[16]) - float(np.mean(e[:3])), 1)
         marks["bottle_first_blow_under_second_db"] = round(max(e[15], e[16]) - max(e[3], e[4]), 1)
@@ -202,6 +222,11 @@ def stems(out):
     if "check-sum" in x:
         parts = x["shell-crystal"] + x["bottle"] + x["dive"] + x["horn"] + x["beat-crystal"]
         c["together_minus_sum_db"] = round(db(rms((x["check-sum"] - parts)[:6 * RATE]) / rms(x["check-sum"][:6 * RATE])), 1)
+    rows = out / "rows.json"
+    if "check-dragon" in x and rows.exists():
+        d = json.loads(rows.read_text())["levels"]["dragon"]["crystal"]
+        parts = x["shell-crystal"] + d["level"] * sum(w * x[name] for name, w in d["parts"])
+        c["dragon_one_bake_minus_page_sum_db"] = round(db(rms((x["check-dragon"] - parts)[:6 * RATE]) / rms(x["check-dragon"][:6 * RATE])), 1)
     if "check-repeat" in x:
         c["repeat_identical"] = bool((st / "check-repeat.wav32f").read_bytes() == (st / "horn.wav32f").read_bytes())
     ring = st / "check-sum-ring.f32"
@@ -219,7 +244,7 @@ def stems(out):
             c[f"{name}_log"] = {"kicks": e["kicks"], "flashes": e["flashes"], "strikes": len(e["strikes"])}
     (out / "measure.json").write_text(json.dumps(report, indent=1))
     for name, r in report["stems"].items():
-        print(f"{name:20s} " + " ".join(f"{r[b[0]]:5.1f}" for b in BANDS) + f"  laptop {r['laptop_db']:6.1f}  >1k {r['above_1k_db']:6.1f}  flat {r['flatness_400_8k']}  crest {r['crest_0_6_db']}  hit {r['loudest_100ms']['t']}  tick {r['tick_line']}")
+        print(f"{name:20s} " + " ".join(f"{r[b[0]]:5.1f}" for b in BANDS) + f"  laptop {r['laptop_db']:6.1f}  >1k {r['above_1k_db']:6.1f}  tone/noise {r['tone_over_noise_db']}  crest {r['crest_0_6_db']}  hit {r['loudest_100ms']['t']}  tick {r['tick_line']}")
     print(json.dumps(marks, indent=1))
     print(json.dumps(c, indent=1))
 
@@ -241,6 +266,10 @@ def mixes(out, names):
             row[f"ring_over_gap_{label}_db"] = round(db(hit["rms"] / max(gap, 1e-12)), 1)
             row[f"ring_peak_t_{label}"] = hit["t"]
         row["hit_lost_on_laptop_db"] = round(db(loudest(m, 3.8, 5.0, 0.4)["rms"]) - db(loudest(lap, 3.8, 5.0, 0.4)["rms"]), 1)
+        if name.endswith("-alone"):
+            row["bands_0_6"]["envelope_250ms_db"] = envelope(m)
+            row["bands_0_6"]["loudest_100ms"] = loudest(m)
+            spectrogram(m, out / "spec" / f"{name}.webp", name)
         report[name] = row
     (out / "mixes.json").write_text(json.dumps(report, indent=1))
     print(json.dumps(report))
