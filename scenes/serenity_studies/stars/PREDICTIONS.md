@@ -307,3 +307,32 @@ Calibration render (before any measurement): `night` at dust 1 gave mean dust op
 The note's latitude law left the band unreadable (plane 3x the light at |b| = .35); replaced by
 A = 1 + .25 (V-3)^2 (cap 40), w = .25 - .012 V, which gives 9x. Star colours made less orange (hot fraction
 .75 - .02 V instead of .62 - .025 V). Streamers made of strands rather than a solid body.
+
+### Round 4 score (wrapped up early at the owner's request)
+
+Rendered: stills, 2400 stills and dust probes for all five; the zoom strip, 1200-wide motion, sky pass cost and a
+clip for the pick (`night-rich`); a clip for one alternative (`night-more`). **Not measured:** 2400-wide motion for
+any variant; zoom strips, motion and cost for night, night-less, night-more and streamers; clips for night,
+night-less and streamers. Shared GPU; cost is rough.
+
+| Check | Note | Mine | Measured (night-rich unless named) | Verdict |
+|---|---|---|---|---|
+| Stars per area 15x / 1x, same window | 50-300 | 60-200 | 345 (98 to 33,783); 6x: 71; 2.5x: 14 | more than both predicted: the 1x window holds few stars, the 15x frame resolves to V ~ 14 |
+| Stars in lanes / outside, within the band | .25-.45 | .30-.45 | 2.4 (night 2.1, more 2.0; round 3 lanes-bold .58) | **miss, and the test is confounded**: the dust follows the midplane, where the stars are densest, and the sandwich and scattered light leave lanes hardly darker, so lanes hold more detected stars than the band's thinner edges |
+| Dust spectral slope (tau), 6x / 15x | -2.7 +- .3 | -2.6 +- .3 | -2.95 / -3.19 | near miss at 6x, miss at 15x: steeper than k^-2.7 (value-noise octaves lose power near their own cell scale) |
+| Dust fine detail, 15x / 1x | ~1 | .3-.6 | 1.67 (.034, .044, .052, .056) | **my correction was wrong**: detail rose with zoom; the note's "flat" was nearer |
+| Zoom mean, picture / dust | < 1% | < 1% | .36% / 1.75% (dust at 15x) | picture hit, dust near miss |
+| Mean dust opacity | | night .16 | night .173, less .117, more .229, rich .173, streamers .177 | hit for night; less and more closer together than planned (.68x and 1.33x) |
+| Summed star flux step rms, 1200 | <= .2% | <= .15% | .04% (lanes-bold .17%, original .08%) | hit, steadier than both |
+| Star step p95, 1200 | | .25-.32 | .272 (lanes-bold .311, original .181) | hit; still above the original |
+| Pre-launch pixels = variant 0 | | yes | yes, all five | hit; variant 0 vs fitted-native: the known 9 pixels by one code |
+| Sky pass at 1200 | 1.2-2.0 ms | 1.5-2.2 ms (4-5x) | 2.25 ms (5.5x the original's .41) | **miss**: the 14-layer loop computes its counts, colours and cell sizes per pixel (pow, exp2, starTint) even for layers it does not draw, and the 8 dust octaves of 3D value noise cost 16 hashes; the per-layer constants belong in a table |
+
+**As a picture.** Against ESO's galactic centre at our scale and the ISS photograph: the star field is now the right
+kind (dense, faint stars that keep resolving to 15x, glow made of them, brighter stars with a PSF). The band's glow is
+a soft wash, and **the dust barely shows at 1x or 2400 wide**: the probe has filaments and mottling at every zoom, but
+in the picture the sandwich floor (.275 of the light always in front), the scattered light (.35 (1 - T)) and lanes
+sitting on the densest stars cancel most of the contrast. The photographs' lanes are dark brown with sharp
+filamentary edges against bright star clouds; ours are a faint shading. That is the largest gap. Next step if the
+round continued: a thinner front layer (zeta ~.25), scattered light ~.15, and a stronger star-cloud contrast on the
+band so lanes have something bright to cut.
