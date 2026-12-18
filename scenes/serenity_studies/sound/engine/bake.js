@@ -19,7 +19,8 @@ const {execFileSync} = require('node:child_process')
 
 const HERE = __dirname, STUDY = path.join(HERE, '..'), ROOT = path.join(HERE, '../../../..')
 const OUT = path.join(os.homedir(), 'git/loft/out/audio-engine'), CHECK = path.join(OUT, 'check'), USE = path.join(OUT, 'use2'), USE1 = path.join(OUT, 'use1')
-const RATE = 48000, N = 500, LEAD = 140, FRAMES = 764, SIX = 6 * RATE
+// FRAMES=1390 in the environment bakes the whole 13 s cue (roar.js does); 764 is the first 6.5 s.
+const RATE = 48000, N = 500, LEAD = 140, FRAMES = Number(process.env.FRAMES) || 764, SIX = 6 * RATE
 fs.mkdirSync(path.join(USE, 'dial'), {recursive: true})
 const f32 = file => { const b = fs.readFileSync(file); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)) }
 
@@ -103,7 +104,7 @@ function run(name, scene, tokens, why = '') {
     '--table', `AudioEvents=${path.join(USE, name + '-events.json')}`,
     // TAPS=1: also stream, per frame from the first lead frame (raw f32 is not trimmed), the scene's Tap rows and every
     // place's carried signal at the ears (listen's Carried: 17 places x 500 samples x L, R). Their sum is the stem.
-    ...(process.env.TAPS ? ['--table', `Tap=${path.join(USE, name + '-tap.f32')}`, '--table', `Carried=${path.join(USE, name + '-carried.f32')}`] : [])]
+    ...(process.env.TAPS === 'tap' ? ['--table', `Tap=${path.join(USE, name + '-tap.f32')}`] : process.env.TAPS ? ['--table', `Tap=${path.join(USE, name + '-tap.f32')}`, '--table', `Carried=${path.join(USE, name + '-carried.f32')}`] : [])]
   console.log(cmd.join(' '))
   const t = Date.now()
   // stderr is read for agent-build's "gpu acquired after XmYs": the queue wait is not the bake.
