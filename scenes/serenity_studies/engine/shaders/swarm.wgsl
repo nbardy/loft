@@ -2,8 +2,8 @@
 //   SHAPED   locate() follows the shape's wall (engineDelta), so embers stay inside the new glass;
 //   FEED_ON  an ember is born at the mouth of its feed tube, pushed along the tube and eased into its orbit
 //            over FEED_TIME seconds (feedMove); Fly.feed = (mouth, -(tube + 1));
-//   VENT_ON  while the relief vent is open, a share of the embers in the neck leave through it (ventMove);
-//            Fly.feed = (start, vent second).
+//   VENT_ON  the ring leak: embers by the hull end seep out of the seam between ring and glass (ventMove);
+//            Fly.feed = (start, leak second).
 // All off (today, no tubes, no vent) is the lab's swarm.
 // Lab fork of ../camera/swarm.wgsl: adds the glow curve (Dials rows 266, 267) to drift. Camera study fork of ../embers/swarm.wgsl: the station law reads Dials row 265.
 // Resident counterpart of fireflies.js. The strongest possible feed is
@@ -125,18 +125,23 @@ fn feedMove(a:ptr<function,Fly>) {
     let jet=(*a).feed.xyz+FEED_DIR[k].xyz*FEED_PUSH*(1.-exp(-e2/(.3*t2)));
     (*a).pos=mix(jet,(*a).pos,smoothstep(.15*t2,t2,e2));
 }
-// Drawn to the chimney's root (.16 s), up the chimney (to .26 s), then out on a cone with drag.
+fn ventPort(azimuth:f32)->u32 {
+    let n=i32(VENT_PORTS);
+    return u32((i32(floor(azimuth/(6.2831853/f32(n))))%n+n)%n);
+}
+// To the seam at its port (.22 s), then out and aft on a cone with drag.
 fn ventMove(a:ptr<function,Fly>) {
     let s=seconds()-(*a).feed.w;
     let id=(*a).id;
     let h=vec3f(engineHash(id*3u+1u),engineHash(id*5u+2u),engineHash(id*11u+5u));
-    var p=mix((*a).feed.xyz,VENT_IN,smoothstep(0.,.16,s));
-    p=mix(p,VENT_OUT,smoothstep(.12,.26,s));
-    let side=normalize(cross(VENT_NORMAL,vec3f(0.,0.,1.)));
-    let dir=normalize(VENT_NORMAL+1.1*(h.x-.5)*side+1.1*(h.y-.5)*vec3f(0.,0.,1.));
+    let paz=(f32(ventPort((*a).azimuth))+.5)*6.2831853/f32(VENT_PORTS);
+    let radial=vec3f(cos(paz),sin(paz),0.);
+    var p=mix((*a).feed.xyz,vec3f(radial.xy*VENT_R,-VENT_T),smoothstep(0.,.22,s));
+    let side=vec3f(-radial.y,radial.x,0.);
+    let dir=normalize(radial+vec3f(0.,0.,-VENT_AFT)+.7*(h.x-.5)*side+.5*(h.y-.5)*vec3f(0.,0.,1.));
     let speed=mix(VENT_SPEED.x,VENT_SPEED.y,h.z);
     let drag=mix(VENT_DRAG.x,VENT_DRAG.y,h.x);
-    p+=dir*speed*drag*(1.-exp(-max(0.,s-.26)/drag));
+    p+=dir*speed*drag*(1.-exp(-max(0.,s-.22)/drag));
     (*a).pos=p;
     (*a).escape=1.;
 }
@@ -273,8 +278,12 @@ fn drift(@builtin(global_invocation_id) gid:vec3u) {
     var vented=false;
     if VENT_ON {
         let now=seconds();
-        if a.feed.w<=0. && a.escape==0. && a.station>1.9 && a.elapsed>FEED_TIME+.1
-            && now>=VENT_OPEN && now<VENT_OPEN+VENT_SPAN && engineHash(a.id)<VENT_SHARE {
+        // The ring leak: an ember near the hull end of the bulb leaves by the port of the seam it is beside while
+        // that port flickers open, at a rate per second of VENT_SHARE x drive pressure.
+        let port=ventPort(a.azimuth);
+        let open=smoothstep(.55,.95,sin(6.2831853*now*VENT_FLICKER*(.8+.5*engineHash(port*31u+7u))+2.39996*f32(port)));
+        if a.feed.w<=0. && a.escape==0. && a.station<VENT_STATION && a.elapsed>FEED_TIME+.1
+            && engineHash(a.id*977u+Vessel[0].tick*2654435761u)<VENT_SHARE*Vessel[0].pressure*open*dt {
             a.feed=vec4f(a.pos,now);
             a.life=a.elapsed+mix(VENT_LIFE.x,VENT_LIFE.y,engineHash(a.id*7u+3u));
         }

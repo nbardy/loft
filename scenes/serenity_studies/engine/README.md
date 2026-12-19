@@ -1,4 +1,17 @@
-# Engine study: a narrower neck, a bigger bulb, feed tubes and a relief vent
+# Engine study: a tightened ring between body and bulb, outside feed pipes, a ring leak
+
+**Round 2 (current).** The owner: "It was supposed to be the ring round the edge between the body and the bulb that we
+tighten, and the fireflies would vent out of there a bit" and "the 'feed tubes' were supposed to be on the outside of
+the ship, the pipes by the rivet close up". So: `waist-modest` / `waist-bold` pull the whole coupling ring in
+(t 1.00 to 1.40: bands, ribs, return lines, drum and the arms' hinge circle) and swell the bulb behind it;
+`ring-ports` puts eight copper feed pipes with sight glasses on the outside over the ring (pipe 0 is the inserts
+study's feed line, `inserts/parts.js` `feedLine`, same position and sight glasses; its embers pass is copied as
+`shaders/pipe-embers.wgsl` for eight pipes), entering the ring, the swarm's embers born at the eight ports inside;
+`ring-leak` lets a few embers seep out of the seam between ring and glass at twelve flickering points, at a rate set
+by the drive pressure. Commands: `clay` (blocking tiles, surface channel 4 as clay), `waist` (beauty sheet),
+`ringvent` (the vent shot, two framings). Round 1's rows are marked `history` in the tables.
+
+Round 1 (history) follows.
 
 The owner: "the little ringed neck around the engine we should pull in a bit, and then make the bulb a tad bigger so
 it's kinda a narrower chokepoint, and then we should make there be little tubules in there pushing firefly. And we
@@ -11,6 +24,7 @@ Everything renders on the composed baseline (`../baseline/`, its picks unchanged
 node scenes/serenity_studies/engine/render.cjs bake      # CPU: bake the mesh tables every command needs (~10 s each)
 node scenes/serenity_studies/engine/render.cjs lint      # every needed graph through `loft check`, no GPU
 node scenes/serenity_studies/engine/render.cjs check     # today/none/none vs baseline/render.cjs at 2, 5.6, 10.25 s
+node scenes/serenity_studies/engine/render.cjs clay|waist|ringvent   # round 2
 node scenes/serenity_studies/engine/render.cjs label     # the labelled pictures of today's engine
 node scenes/serenity_studies/engine/render.cjs shapes|tubes|clips|vent|all
 node scenes/serenity_studies/engine/render.cjs still onion few-thick none 6 side
@@ -50,7 +64,7 @@ cannot disagree: they all read `shape.js` (the shaders through the generated blo
 | `page.cjs`, `imgs.py` | the page and the images |
 | `gen/` | generated per job, ignored |
 
-## Which copper lines feed which tubes (for joining with the inserts' sight-glass shot)
+## Round 1 (history): which return lines fed the inner tubes
 
 The coupling drum between the hull and the bulb carries 16 copper **return lines**, eight pairs, at r .437 from
 t 1.005 to 1.295 (`orbital_burn/mesh.js`: `beam(at(.437,k,1.005),at(.437,k,1.295),.033,.038,copper)` with

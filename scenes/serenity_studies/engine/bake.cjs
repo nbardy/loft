@@ -41,8 +41,8 @@ function warpVertex(shape,v,j,aft) {
   if(l>0){v[j+3]=m[0]/l;v[j+4]=m[1]/l;v[j+5]=m[2]/l}
 }
 
-function assetTables(shape,tube,vent) {
-  const extra=tube.kind==='none'&&vent.name==='none'?[]:[require('./fitting.js')(tube,vent)]
+function assetTables(shape,tube) {
+  const extra=tube.kind==='none'?[]:[require('./fitting.js')(tube)]
   const charts=[], mesh=require(OB+'/mesh.js')(charts,...fittings.map(k=>require(OB+'/'+k+'.js')),...extra)
   const {vertex:v,faces,ranges}=mesh
   if(shape.neck!=='none'||shape.bulb)for(const r of ranges)for(let i=r.start;i<r.end;i++)warpVertex(shape,v,i*11,r.hinge)
@@ -108,18 +108,25 @@ function sourceHash() {
     ...['lighting/strip_visibility.js','mesh/pressed_sheet.js',...['pack_alloy','rolled_alloy','scoring','weathered_coat'].map(k=>'materials/'+k+'.js')].map(f=>path.join(ROOT,'stdlib',f))]
   return sha(files.map(f=>sha(fs.readFileSync(f))).join(''))
 }
-const keyOf=(shape,tube,vent)=>sha(JSON.stringify([sourceHash(),shape,tube,vent])).slice(0,20)
+// The vent (ring leak) adds no geometry, so it is not part of the key.
+const keyOf=(shape,tube)=>sha(JSON.stringify([sourceHash(),shape,tube])).slice(0,20)
 // The table folder for a combination: {dir, files: {name: path}, counts}. Bakes when missing unless `need` is false.
 function tables(shapeName,tubeName,ventName,{need=true}={}) {
   const shape=S.byName(S.SHAPES,shapeName,'shape'), tube=S.byName(S.TUBES,tubeName,'tubes'), vent=S.byName(S.VENTS,ventName,'vent')
-  const dir=path.join(TABLES,keyOf(shape,tube,vent)), record=path.join(dir,'assets.json')
+  // Today without tubes is the film's own tables (bake.cjs --check proved them equal): no bake.
+  if(shape.name==='today'&&tube.kind==='none'&&!process.env.ENGINE_BAKE_TODAY) {
+    const meta=JSON.parse(fs.readFileSync(path.join(FILM,'assets.json'),'utf8')), files={}
+    for(const k of ['Vertices','Corners','Transfer','Lamps','Stock','Chamber'])files[k]=path.join(FILM,k+'.bin')
+    return {dir:FILM,files,hashes:meta.hashes,counts:{vertices:467374,glass:1890876,corners:1923708,glassStart:1906140,contact:1917660,transfer:1869496,cover:4994}}
+  }
+  const dir=path.join(TABLES,keyOf(shape,tube)), record=path.join(dir,'assets.json')
   if(!fs.existsSync(record)) {
     if(!need)throw Error(`Tables for ${shapeName}/${tubeName}/${ventName} are not baked: run bake.cjs ${shapeName} ${tubeName} ${ventName}`)
-    const t0=Date.now(), {tables,counts}=assetTables(shape,tube,vent)
+    const t0=Date.now(), {tables,counts}=assetTables(shape,tube)
     fs.mkdirSync(dir,{recursive:true})
     const hashes={}
     for(const [k,data] of Object.entries(tables)){hashes[k]=sha(data);fs.writeFileSync(path.join(dir,k+'.bin'),data)}
-    fs.writeFileSync(record,JSON.stringify({shape:shapeName,tubes:tubeName,vent:ventName,hashes,counts,ms:Date.now()-t0},null,1)+'\n')
+    fs.writeFileSync(record,JSON.stringify({shape:shapeName,tubes:tubeName,hashes,counts,ms:Date.now()-t0},null,1)+'\n')
   }
   const meta=JSON.parse(fs.readFileSync(record,'utf8'))
   const files={Stock:path.join(FILM,'Stock.bin'),Chamber:path.join(FILM,'Chamber.bin')}
@@ -131,6 +138,7 @@ if(require.main===module) {
   const a=process.argv.slice(2)
   if(a[0]==='--check') {
     const film=JSON.parse(fs.readFileSync(path.join(FILM,'assets.json'),'utf8')).hashes
+    process.env.ENGINE_BAKE_TODAY='1'
     const ours=tables('today','none','none')
     const rows=['Vertices','Corners','Transfer','Lamps'].map(k=>({table:k,equal:ours.hashes[k]===film[k]}))
     console.table(rows)
