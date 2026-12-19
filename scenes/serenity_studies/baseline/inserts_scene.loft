@@ -33,29 +33,29 @@ pub schedule fit_scene(lens_rows) {
   table(Lamps, row: LampRow, capacity: 131096)
 
   pass gas_sources reads [FrameUniform,Vessel,Sprites] writes [Gas] {
-    dispatch("../../orbital_burn/fitted-gas.wgsl","cluster",1,view: "../../orbital_burn/fitted-view.wgsl")
+    dispatch("../../orbital_burn/fitted-gas.wgsl","cluster",1,view: "view-inserts.wgsl")
   }
   pass bulb_radiance reads [Lens,Vessel,Gas] writes [BulbLight] {
     draw("../../orbital_burn/fitted-quartz.wgsl","screen","incident",vertices: 3,cull: none,
-      view: "../../orbital_burn/fitted-view.wgsl",gas_shader: "../../orbital_burn/corona.wgsl")
+      view: "view-inserts.wgsl",gas_shader: "../../orbital_burn/corona.wgsl")
   }
   pass bulb_average reads [Lens,Vessel,BulbLight] writes [BulbMean] {
     draw("../../orbital_burn/fitted-quartz.wgsl","screen","broad",vertices: 3,cull: none,
-      view: "../../orbital_burn/fitted-view.wgsl",gas_shader: "../../orbital_burn/corona.wgsl")
+      view: "view-inserts.wgsl",gas_shader: "../../orbital_burn/corona.wgsl")
   }
   pass glass_light reads [FrameUniform,Lens,Vessel,Sprites] writes [Chamber] {
-    dispatch("../../orbital_burn/bore-light.wgsl","illuminate",[16,8,1],view: "../../orbital_burn/fitted-view.wgsl")
+    dispatch("../../orbital_burn/bore-light.wgsl","illuminate",[16,8,1],view: "view-inserts.wgsl")
   }
   pass sun_depth reads [Lens,Vessel,Vertices,Gear,Corners] writes [KeyDepth] {
     draw("../../orbital_burn/fitted-depth.wgsl","sun","depthOnly",vertices: 1906140,cull: none,
-      view: "../../orbital_burn/fitted-view.wgsl",geometry: "../../orbital_burn/fitted-mesh.wgsl")
+      view: "view-inserts.wgsl",geometry: "../../orbital_burn/fitted-mesh.wgsl")
   }
 }
 
 pub schedule contact_depth_pass(scene_depth) {
   pass contact_depth reads [Lens,Vessel,Vertices,Gear,Corners] writes [scene_depth] {
     draw("../../orbital_burn/fitted-depth.wgsl","lensDepth","depthOnly",vertices: 1917660,cull: none,
-      view: "../../orbital_burn/fitted-view.wgsl",geometry: "../../orbital_burn/fitted-mesh.wgsl")
+      view: "view-inserts.wgsl",geometry: "../../orbital_burn/fitted-mesh.wgsl")
   }
 }
 
@@ -63,7 +63,7 @@ pub schedule print_scene(plate_a,plate_b) {
   forward_film(plate_a, plate_b, SceneDepth, Lens, Developed)
   pass display reads [Lens,Vessel,Developed,SceneDepth] writes [Swapchain] {
     draw("../jet/display.wgsl","screen","present",vertices: 3,cull: none,
-      view: "../../orbital_burn/fitted-view.wgsl",jump: "../jet/jump.wgsl",
+      view: "view-inserts.wgsl",jump: "../jet/jump.wgsl",
       jets: "../jet/jets.wgsl", gas_choice: "gen/gas.wgsl")
   }
 }

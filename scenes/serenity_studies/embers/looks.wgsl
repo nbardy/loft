@@ -40,6 +40,7 @@ fn lookShape(look:u32)->vec4f {
         case 15u: {return vec4f(1.8,10.,9.,.045);}   // smolder: ash crust
         case 16u: {return vec4f(1.8,10.,9.,.045);}   // smolder: tumbling lump
         case 17u: {return vec4f(1.8,10.,11.,.045);}  // smolder comet
+        case 18u: {return vec4f(1.7,9.,8.,.03);}     // fizzle (one-flash red-hot burn)
         default: {return vec4f(1.,4.8,5.,0.);}
     }
 }
@@ -64,6 +65,7 @@ fn lookColor(look:u32,e:Ember)->vec3f {
         case 15u: {return ashCrust(e);}
         case 16u: {return tumblingLump(e);}
         case 17u: {return smolderComet(e);}
+        case 18u: {return fizzleEmber(e);}
         default: {return vec3f(4.,0.,4.)*step(length(e.d),e.r);}
     }
 }
@@ -821,6 +823,49 @@ fn smolderComet(e:Ember)->vec3f {
     var light=tailLight+haze+daughters(e,t);
     if L.cover>0. {
         light+=fire(e.heat*burnSurface(e,L)*(.75+.25*L.n.z)*1.15)*L.cover;
+    }
+    return light;
+}
+
+// 18. Fizzle (one flash): red-hot burn that cools through orange to deep red
+// with patchy sputter and fine early sparks (matches lab/lab.wgsl fizzle defaults).
+fn fizzleEmber(e:Ember)->vec3f {
+    let amt=.6;
+    let rate=1.;
+    let spk=.6;
+    let cool=1.;
+    let tau=min(e.flash,3.);
+    let heat=saturate(e.heat);
+    let r=e.r;
+    let len=length(e.d);
+    let T=1.25*exp(-tau/(.38*cool));
+    let ph=tau*(5.+20.*heat)*rate+e.seed*61.;
+    let n=.6*noise2(vec2f(ph,e.seed*7.))+.4*noise2(vec2f(ph*2.7+9.1,e.seed*3.+1.));
+    let depth=amt*smoothstep(.04,.25,tau)*saturate(1.6*heat);
+    let flick=1.-depth*smoothstep(.2,.8,1.-n);
+    let ang=atan2(e.d.y,e.d.x);
+    let edge=noise2(vec2f(cos(ang),sin(ang))*1.6+vec2f(e.seed*13.,e.seed*5.));
+    let rr=r*(.5+.32*heat)*(1.+.5*(edge-.5));
+    let body=1.-smoothstep(rr-1.,rr+1.,len);
+    let m=noise2(e.d/r*3.2+vec2f(e.seed*17.,e.seed*5.));
+    let mottle=mix(1.,.45+1.1*m,(1.-heat)*detail(e));
+    let q=e.d-e.axis*.18*r;
+    let core=exp(-dot(q,q)/(.2*r*r))*smoothstep(.6,1.1,T);
+    let halo=exp(-dot(e.d,e.d)/(5.8*r*r));
+    let life=smoothstep(0.,.1,heat);
+    var light=fire(T)*(body*mottle*flick*(.5+.9*heat)+.28*halo*heat)*life;
+    light+=vec3f(1.,.88,.55)*core*1.2*heat*life;
+    for(var k=0;k<5;k++) {
+        if f32(k)+.5>spk*5. {continue;}
+        let hk=hash1(e.seed*91.7+f32(k)*13.3);
+        let hk2=hash1(hk*7.7+3.1);
+        let life2=.1+.16*hk2;
+        if tau>=life2 {continue;}
+        let u=tau/life2;
+        let a=6.2831853*hk;
+        let at=vec2f(cos(a),sin(a))*r*(1.3+4.2*hk2)*(1.-exp(-6.*u));
+        let d=e.d-at;
+        light+=vec3f(1.2,.85-.45*u,.4-.35*u)*exp(-dot(d,d)/1.1)*pow(1.-u,1.5)*(.5+.5*spk)*1.3;
     }
     return light;
 }

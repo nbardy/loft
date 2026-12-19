@@ -127,6 +127,7 @@ const variants=[
   {kind:'look',name:'ash-crust',look:15,stills:SMOLDER_STILLS,line:'Grey ash over an orange core; a flash or strike flakes it off in ragged patches and it grows back over 1.5 s.',timing:spread(T.slowSmall,'even')},
   {kind:'look',name:'lump',look:16,stills:SMOLDER_STILLS,line:'A strongly irregular tumbling lump, different for every ember, glowing at its thin edges and in fed patches.',timing:spread(T.slowSmall,'even')},
   {kind:'look',name:'smolder-comet',look:17,stills:SMOLDER_STILLS,line:'The burn-front lump as comet\'s head, with comet-a\'s smear, short wake and daughters.',timing:spread(T.slowSmall,'even')},
+  {kind:'look',name:'fizzle',look:18,line:'One-flash red-hot burn with patchy ember sputter and early sparks (from the firefly lab).',timing:spread(T.original,'rim')},
   {kind:'pick',name:'pick',look:2,line:'The beat timing with the spitter ember, 0-8 s; the drive is pinned to the original from 4.5 s.',timing:PICK_TIMING},
 ]
 
@@ -136,7 +137,7 @@ function validate(v) {
   const t=v.timing
   for(const k of Object.keys(ORIGINAL))if(!(k in t))throw Error(`${v.name}: missing ${k}`)
   for(const k of Object.keys(t))if(!(k in ORIGINAL))throw Error(`${v.name}: unknown timing knob ${k}`)
-  if(!Number.isInteger(v.look??0)||(v.look??0)<0||(v.look??0)>17)throw Error(`${v.name}: look must be 0-17`)
+  if(!Number.isInteger(v.look??0)||(v.look??0)<0||(v.look??0)>18)throw Error(`${v.name}: look must be 0-18`)
   if(v.stills!==undefined&&!(Array.isArray(v.stills)&&v.stills.every(t=>t>=0)))throw Error(`${v.name}: stills are film seconds`)
   if(v.kind==='ref'&&!v.from)throw Error(`${v.name}: a reference names the variant it copies`)
   if(v.kind==='ref'&&!/^[a-z0-9-]*$/.test(v.study??''))throw Error(`${v.name}: study is a sibling study folder name`)

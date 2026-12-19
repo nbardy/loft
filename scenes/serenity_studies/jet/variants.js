@@ -50,6 +50,8 @@ const variants=[
   // The finalized jet: onset-growth's settings, jetOnset(w0 .2, w1 .4, g0 .3, tau .07) over kw-full (fill .7).
   {name:'final', gas:'gasOnsetGrowth', plume:'plumeOriginal', span:'launch',
    line:'Final: the original jet for gas younger than 0.2 s (and for the whole launch until 13.16 s); body hands over to kw-full by 0.4 s; kw-full\'s waves and knots grow from 1% ripples, e-folding every 0.07 s, centred at 0.3 s of age.'},
+  {name:'final-tamed', gas:'gasFinalTamed', plume:'plumeOriginal', span:'launch',
+   line:'Final with near-camera distance attenuation (z < 10.5 hull): keeps final\'s onset, waves and knots down the trail while taming radius bloat, sideways curl lobes and knot glare as old gas passes the lens at 14 s.'},
   // Round 3, B: the knotwarp jet itself stays behind (no volume).
   {name:'stay', gas:'gasStay', plume:'plumeOriginal', span:'linger',
    line:'Failed attempt (round 3, not shown): the kw-full jet stays, swells, separates into puffs and cools. Near the camera the swollen beam turns into stripes and its end cut shows as a straight line.'},

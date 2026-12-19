@@ -106,6 +106,7 @@ fn skyOf(ray: vec3f,pixel: f32) -> vec3f {
         case 20u: { return skyStarlight(ray,pixel); }
         case 21u: { return skyStarlightRich(ray,pixel); }
         case 22u: { return skyStarlightGlare(ray,pixel); }
+        case 23u: { return skyStarlightV3(ray,pixel); }
         // study.cjs refuses unknown names; an index that slips past it is loud magenta.
         default: { return vec3f(40.,0.,40.); }
     }
@@ -1306,6 +1307,159 @@ fn skyStarlightGlare(ray: vec3f,pixel: f32) -> vec3f {
     return reveal5Sky(ray,pixel,Starlight(1.,.5,6.,1.));
 }
 // end starlight-glare
+// variant starlight-v3
+const SANDWICH_V3 = .86;
+const REDDEN_V3 = vec3f(.74,1.,1.38);
+fn sandwichV3(t: vec3f) -> vec3f {
+    let e = exp(-t);
+    return .5*(1.-SANDWICH_V3)*(1.+e)+SANDWICH_V3*(1.-e)/max(t,vec3f(1e-4));
+}
+fn starlightV3Layer(P0: vec2f,px: Pixel,cells: f32,occ: f32,v0: f32,slope: f32,hot: f32,wide: bool,
+                    tauEff: f32,vlim: f32,salt: u32) -> vec3f {
+    let shift = lsHash(vec4u(salt*0x9e3779b9u+vec4u(0u,1u,2u,3u))).xy*vec2f(cells,1.);
+    let cell = TAU/cells;
+    let P = P0/cell+shift;
+    let base = select(floor(P),floor(P-.5),wide);
+    let n = select(1,2,wide);
+    let span = pow(10.,1.5*slope)-1.;
+    let hasHalo = v0<6.5;
+    var sum = vec3f(0.);
+    for(var j=0; j<n; j++){
+        for(var i=0; i<n; i++){
+            let id = base+vec2f(f32(i),f32(j));
+            let wrap = id.x-cells*floor(id.x/cells);
+            let seed = u32(wrap)+u32(id.y+cells)*u32(cells)+salt*0x632be5abu;
+            let rnd = lsHash(seed+vec4u(0u,0x74ba26a3u,0xe290db69u,0x50b7162du));
+            let chance = min(.9,occ)*cos((id.y+.5-shift.y)*cell);
+            if(rnd.z<chance){
+                let v = v0+log2(1.+rnd.z/chance*span)*.30103/slope;
+                let seen = smoothstep(vlim+.5,vlim-.5,v);
+                let local = .2+.6*rnd.xy;
+                let sp = (id+local-shift)*cell;
+                let cl = cos(sp.y);
+                let dir = vec3f(-.7682,0.,.6402)*(sin(sp.x)*cl)+vec3f(-.1809,.9593,-.2170)*sin(sp.y)+vec3f(.6141,.2825,.7369)*(cos(sp.x)*cl);
+                let d = screenPixel(dir)-px.at;
+                let t = select(.62*rnd.w*rnd.w,.55+.45*rnd.w,fract(rnd.w*251.)<hot);
+                let colour = mix(vec3f(1.),starTint(t),.78);
+                let depth = clamp((fract(rnd.w*61.7)-.5*(1.-SANDWICH_V3))/SANDWICH_V3,0.,1.);
+                let lit = exp(-tauEff*depth*REDDEN_V3)*(NIGHT_K*exp2(-1.3288*v)*seen/px.solid);
+                if(hasHalo){
+                    // Flux-scaled perceptual star-size hierarchy across V < 6.5:
+                    // crisp pixel-integrated core plus continuous Spencer/Moffat chromatic bloom.
+                    let tier = saturate((6.5-v)/6.5);
+                    let t2 = tier*tier;
+                    let share = pixelShare(d,mix(.5,.64,t2));
+                    let r0 = mix(1.05,3.8,t2);
+                    let x = 1.+length(d)/r0;
+                    let halo = 1./(3.14159*r0*r0*x*x*x);
+                    let hw = mix(.05,.24,tier);
+                    let hero = smoothstep(2.2,.4,v);
+                    let spikes = hero*.5*(exp(-abs(d.x)/6.5)*exp(-d.y*d.y/.45)+exp(-abs(d.y)/6.5)*exp(-d.x*d.x/.45))/(4.*6.5*1.2533*.6708);
+                    let edge = 1.-smoothstep(.34,.49,max(abs(P.x-id.x-.5),abs(P.y-id.y-.5)));
+                    let boost = 1.+.22*tier;
+                    sum+=(colour*(1.-hw-.025*hero)*share+starTint(t)*edge*(hw*halo+.025*spikes))*lit*boost;
+                    continue;
+                }
+                sum+=colour*pixelShare(d,.5)*lit;
+            }
+        }
+    }
+    return sum;
+}
+fn starlightV3Sky(ray: vec3f,pixel: f32,adapt: f32) -> vec3f {
+    let dth = 1.6*pixel;
+    let g = galactic(ray);
+    let dl = g.x-FOCUS_L;
+    let b = g.y-(FOCUS_B+.03*dl)-.04*(lsNoise(vec3f(g.x*1.7,4.1,2.9))-.5);
+    let side = .45+.55*exp(-abs(dl)/.9);
+    let bulge = exp(-dl*dl/(2.*.12*.12)-b*b/(2.*.06*.06));
+    let core = exp(-dl*dl/(2.*.05*.05)-b*b/(2.*.026*.026));
+
+    // Crisp dark dust rifts: main midplane plus a bifurcating branch cutting into bright star clouds.
+    let mid = .025+.028*(2.*dn1(dl*4.+1.3,3u).x-1.);
+    let sh = 1./cosh((b-mid)/.038);
+    let plane = sh*sh;
+    let mid2 = -.032+.022*(2.*dn1(dl*5.2+4.7,9u).x-1.);
+    let sh2 = 1./cosh((b-mid2)/.022);
+    let branch = .48*sh2*sh2*smoothstep(.28,.72,dn(vec2f(dl*3.8,b*7.)+vec2f(4.1,2.3),17u));
+    let planeTot = min(1.35,plane+branch);
+    let soft = exp(-dl*dl/(2.*.09*.09)-b*b/(2.*.045*.045));
+    let tau0 = 1.35*2.75*planeTot*side*(1.-.42*soft);
+    let sigma = mix(.65,1.45,saturate(planeTot));
+    let G = dustLog(ray,dth);
+    let tauR = tau0*exp(sigma*G.x-.5*sigma*sigma*G.y)*(1.+2.1*filaments(ray,G.z,dth))/3.1;
+    let su = sigma*sqrt(max(0.,1.-G.y));
+    let m0 = exp(-1.7321*su-.5*su*su);
+    let m1 = exp(-.5*su*su);
+    let m2 = exp(1.7321*su-.5*su*su);
+    let tDust = exp(-tauR*m0)/6.+exp(-tauR*m1)*2./3.+exp(-tauR*m2)/6.;
+    let tauEff = -log(max(tDust,1e-6));
+    let front = .5*(1.-SANDWICH_V3);
+    let tGlow = sandwichV3(tauR*m0*REDDEN_V3)/6.+sandwichV3(tauR*m1*REDDEN_V3)*2./3.+sandwichV3(tauR*m2*REDDEN_V3)/6.;
+    if(probe) { return vec3f(.05*tDust); }
+
+    // Multi-scale granulated star clouds: macro pockets where coarse dust thins,
+    // meso star-cloud billows, and pixel-antialiased unresolved-star granulation.
+    let gcMacro = ((2.*fbm3(ray*5.5+3.)-1.)/.242-.75*G.z)/1.25;
+    let gcMeso = (2.*fbm3(ray*17.+vec3f(8.3,2.1,5.7))-1.)/.242;
+    let aaGran = 1.-smoothstep(.22,.48,48.*dth);
+    let gran = 1.+.38*aaGran*(2.*lsNoise(ray*48.+vec3f(3.7,11.2,7.1))-1.);
+    let gc = .72*gcMacro+.42*gcMeso;
+    let clouds = clamp(exp(1.05*gc-.55),.12,5.5)*gran;
+    let discBank = 1.+.55*smoothstep(.05,.55,dl)*exp(-b*b/(2.*.065*.065));
+
+    let p = vec3f(dot(ray,vec3f(-.7682,0.,.6402)),dot(ray,vec3f(-.1809,.9593,-.2170)),dot(ray,vec3f(.6141,.2825,.7369)));
+    let lat = length(p.xz);
+    let P0 = vec2f(atan2(p.x,p.z),asin(clamp(p.y,-1.,1.)));
+    let cosF = dot(ray,forwardAxis);
+    let spacing = 2.*extent.x/(dims.x*zoomFactor);
+    let px = Pixel(screenPixel(ray),spacing*spacing*cosF*cosF*cosF,dth);
+    let vlim = mix(6.,40.,adapt);
+    var resolved = vec3f(0.);
+    var glow = vec3f(0.);
+    var source = vec3f(0.);
+    var layerA = LAYER_A;
+    var layerB = LAYER_B;
+    for(var j=0u; j<14u; j++){
+        let la = layerA[j];
+        let lb = layerB[j];
+        let vm = la.x+.75;
+        let far = smoothstep(6.,13.,vm);
+        let gain = (1.+lb.x*exp(-abs(b)/lb.y))*lb.z;
+        let bulgeShare = 15.*far*(bulge+2.2*core);
+        let local = la.z*gain*side*discBank*(1.+bulgeShare)*mix(1.,clouds,far);
+        let cTint = mix(vec3f(.86,.96,1.12),vec3f(1.05,.90,.72),bulgeShare/(1.+bulgeShare));
+        let tint = cTint/dot(cTint,vec3f(.2126,.7152,.0722));
+        let light = NIGHT_K*local*la.w*tint;
+        source+=light;
+        let cell = TAU/lb.w;
+        let w = smoothstep(1.2,2.4,cell/dth);
+        let occ = local*cell*cell;
+        let kept = min(.9,occ)/max(occ,1e-9);
+        glow+=light*(1.-w*kept);
+        if(w>0. && lat>.05){
+            let hot = .55*(1.-.55*bulge);
+            resolved+=w*starlightV3Layer(P0,px,lb.w,occ,la.x,la.y,hot,cell/dth<10.,tauEff,vlim,200u+j);
+        }
+    }
+    let lit = mix(.3,1.,adapt);
+    let scattered = .045*(1.-tDust)*source*vec3f(.82,.92,1.08);
+    switch term {
+        case 1u: { return lit*glow; }
+        case 2u: { return lit*glow*tGlow; }
+        case 3u: { return lit*scattered; }
+        case 4u: { return lit*glow*front; }
+        default: {}
+    }
+    return vec3f(.0020,.0045,.0060)+lit*(glow*tGlow+scattered)+resolved;
+}
+fn skyStarlightV3(ray: vec3f,pixel: f32) -> vec3f {
+    if(instant<13.2) { return skyOriginal(ray,pixel); }
+    let next = starlightV3Sky(ray,pixel,smoothstep(14.2,15.8,instant));
+    if(instant>=14.6) { return next; }
+    return mix(skyOriginal(ray,pixel),next,smoothstep(13.2,14.6,instant));
+}
+// end starlight-v3
 
 // Group lit buildings around shared streets, with dark lots between them.
 // Keep the grid in the planet frame. Broaden unresolved windows toward

@@ -859,6 +859,75 @@ fn gasOnsetGrowth(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32)
     return jetOnset(p,nozzle,age,focal,gate,intensity,.2,.4,.3,0.,.07);
 }
 
+// Near-camera tamed mixer for final-tamed: identical to jetMixer (kw-full) for
+// gas further than 8 hull from the lens, and smoothly tames radius bloat,
+// sideways curl lobes, knot glare and core widening as old gas passes close to
+// the camera lens (z ~ 2.1..6 hull at 14 s), eliminating the broad X-shaped flare.
+fn jetMixerTamed(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32,k:JetKnobs) -> vec3f {
+    if(intensity<=.001) { return vec3f(0.); }
+    let j = jetFrame(p,nozzle,focal,gate);
+    if(!j.inside) { return vec3f(0.); }
+    let te = jetBirth(j.d);
+    let a = min(instant-te,max(0.,instant-12.96)+.05);
+    let pulse = jetPulse(te);
+    let kn = k.knots;
+    let f = k.fill;
+    let near = smoothstep(3.2,10.5,j.z);
+    let lensFade = mix(.42,1.,smoothstep(2.,6.8,j.z));
+    let knRad = kn*mix(.12,1.,near);
+    let swellAge = .3*min(max(0.,a-.08),.65)*mix(.1,1.,near);
+    let R = (jetRadius(j)+swellAge)
+        *((1.-.14*knRad*(1.-f))+knRad*pulse*(.35+.3*smoothstep(0.,1.,a)));
+    let radius = max(.86/gate,focal*R/j.z);
+    let lateral = j.across/radius;
+    let cap = min(0.,j.along)/radius;
+    let rr = lateral*lateral+cap*cap;
+    if(rr>=9.) { return vec3f(0.); }
+    let grow = j.spread*(.15+.85*smoothstep(0.,1.,a));
+    let warpNear = k.warp*mix(.08,1.,near);
+    let s0 = jetLabel(j.d);
+    let w1 = jetCurl(s0,lateral,.45,1.1,.3*a+11.,(.08+.56*warpNear)*grow*jetAA(.45,j.foot));
+    let w2 = jetCurl(s0+w1.x,lateral+w1.y,1.25,2.3,.7*a+29.,.22*warpNear*grow*jetAA(1.25,j.foot));
+    let s = s0+w1.x+w2.x;
+    let l = lateral+(w1.y+w2.y)*(.35*(1.-.7*f)+.65*smoothstep(.2,.9,abs(lateral)))*(1.-.4*smoothstep(.6,1.4,a));
+    let px = max(R/(radius*gate),j.foot);
+    let band = jetBands(s,l*R,a,.62*R,px);
+    let billow = band.x;
+    let roll = band.y;
+    let grain = band.z;
+    let swirl = .7*band.x+.3*band.w;
+    let cell = cos(16.2*log(1.+1.73*j.d)-5.3*age)*exp(-.6*j.d);
+    let burst = mix(.3,mix(.55,1.55,near),smoothstep(-.4,.5,jetNoise(vec3f(.13*s0,3.7,.25*a))));
+    let q = l+j.spread*burst*(.09*billow+.13*band.w);
+    let radial = length(vec2f(q,cap))/(.89+.12*cell+.19*j.spread*billow+.1*j.spread*grain*(.5+.5*warpNear));
+    let cells = jumpSq(jumpSq(.5-.5*cell));
+    let flux = intensity*(1.-smoothstep(.13,1.,j.fraction))*lensFade;
+    let knFlux = kn*mix(.15,1.,near);
+    let life = ((1.-.45*knFlux*(1.-f))+1.25*knFlux*pulse)*flux*(1.-smoothstep(5.8,9.,rr));
+    let fine = min(1.,radius*gate*.102);
+    let sw = s0+.3*(s-s0);
+    let qw = lateral+.3*(l-lateral)+(q-l);
+    let strand = jetAA(3.3,j.foot)*jetNoise(vec3f(2.*sw/R,14.*qw+1.6*swirl+roll,19.))*fine*(1.-(.3+.6*warpNear)*smoothstep(.3,1.,a));
+    let soot = (1.-f)*smoothstep(.7,1.6,a)*smoothstep(.1,.8,band.w)*.45;
+    let cool = min(1.15,jetCool(a*(1.-.4*knFlux*pulse))*((1.-.5*knFlux*(1.-f))+.8*knFlux*pulse)*mix(.68,1.,near));
+    let radial0 = length(vec2f(lateral+(q-l),cap))/(.89+.12*cell+.19*j.spread*billow);
+    let hotR = mix(radial,radial0,.8*f)*(1.-.22*f*near);
+    return jetShadeSplit(hotR,mix(radial,radial0,.4*f),rr,life,j.fire,billow,roll,grain,strand,swirl,cells,cool,soot);
+}
+
+fn gasFinalTamed(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32) -> vec3f {
+    if(intensity<=.001) { return vec3f(0.); }
+    let j = jetFrame(p,nozzle,focal,gate);
+    if(!j.inside) { return vec3f(0.); }
+    let ae = min(instant-jetBirth(j.d),instant-12.96);
+    let w = smoothstep(.2,.4,ae);
+    let g = 1./(1.+exp(-(ae-.3)/.07));
+    var light = vec3f(0.);
+    if(w<1.) { light += (1.-w)*gasOriginal(p,nozzle,age,focal,gate,intensity); }
+    if(w>0.) { light += w*jetMixerTamed(p,nozzle,age,focal,gate,intensity,JetKnobs(g,g,0.,0.,0.,.7,0.,0.)); }
+    return light;
+}
+
 fn gasNone(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32) -> vec3f {
     return vec3f(0.);
 }

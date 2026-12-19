@@ -1,8 +1,8 @@
-# Baseline: the studies' picks in one film (v2)
+# Baseline: the studies' picks in one film (v3)
 
 `picks.js` is one table, a row per study. `render.cjs` renders any frame with those picks, `film.cjs` the whole film with
 the inserts. A study of one thing is the baseline plus one override. The page is
-`~/git/loft/out/serenity-studies/baseline/index.html` (v1 is in its `v1/` folder).
+`~/git/loft/out/serenity-studies/baseline/index.html` (v1 is in its `v1/` folder; v3 polish notes and A/B metrics are in `V3_POLISH.md`).
 
 ```sh
 node scenes/serenity_studies/baseline/render.cjs picks                      # what the picks resolve to
@@ -28,10 +28,23 @@ killed at 10 minutes, and a frame took 4 to 6 s then); the graph is checked with
 when the lab branch with `rim-snap` is merged, `glow: 'rim-snap'` is the whole change. Recipes that set other things
 (timing, spread) are not read: those stay separate rows.
 
-## What changed from v1
+## What changed from v2 to v3
+
+- Fireflies (`#4/#6`): `glow: 'owner-snap'` (5/20/47/155 ms curve + one-flash behaviour) and `look: 'fizzle'` (look 18,
+  added to `../embers/looks.wgsl` and `../embers/variants.js`) over `spread: 'rim'` and `timing: 'original'`. `Dials`
+  now packs all 272 rows for `../lab/swarm.loft`, and `make-graph.cjs` emits `view.wgsl`/`view-inserts.wgsl` with the
+  5-`vec4f` `Sprite` struct.
+- Boost jet (`#21`): `jet: 'final-tamed'` (`gasFinalTamed` in `../jet/jets.wgsl`) keeps `final`'s straight onset and
+  mid-trail waves/knots while smoothly taming radius bloat, sideways curl lobes and knot glare near the lens (`z < 10.5`
+  hull) at 14 s. `final` stays intact for A/B comparison.
+- End sky (`#30`): `sky: 'starlight-v3'` (`skyStarlightV3` in `../stars/sky.wgsl`, composed into `limb.wgsl`) adds
+  richer granulated Milky Way star clouds, deeper fog-free dust-lane cuts, and a wider flux-scaled perceptual star-size
+  hierarchy across `V < 6.5`. `starlight-rich` stays intact for A/B comparison.
+
+## What changed from v1 to v2
 
 Camera `orbit` and the old planet, sky, jet, ember and spread picks are gone; the swarm is the lab's
-(`swarm.loft` is a symlink to `../lab/swarm.loft`, 269-row `Dials`); the whole film is assembled with the inserts.
+(`swarm.loft` is a symlink to `../lab/swarm.loft`, 272-row `Dials`); the whole film is assembled with the inserts.
 
 ## The graphs (generated, so they can be redone after a study moves on)
 

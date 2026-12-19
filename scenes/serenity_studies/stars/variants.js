@@ -53,4 +53,6 @@ module.exports = [
     line: 'The same with a richer core: twice the bulge of faint stars and strong star clouds.'},
   {name: 'starlight-glare', fn: 'skyStarlightGlare', round: 5,
     line: 'Bolder stars: a wider, stronger coloured halo and diffraction spikes on the brightest.'},
+  {name: 'starlight-v3', fn: 'skyStarlightV3', round: 5,
+    line: 'Baseline v3 sky: richer granulated Milky Way star clouds with crisp dust-lane cuts (thin front wash, low cold scatter) and a wider 4-tier perceptual star-size hierarchy (V < 6.5 flux-scaled bloom), fog-free.'},
 ]

@@ -47,8 +47,8 @@ const starsTable=require('../stars/variants.js')
 const lab=require('../lab/settings.js')(emb)
 const R2=require('../camera/round2.js')
 const choiceNames=id=>lab.CHOICES.find(c=>c.id===id).items.map(i=>i.name)
-// A glow name is a choice of the lab's 'flash' group or (when the lab has them) a recipe; same for signal.
-const recipes=lab.RECIPES??{}
+// A glow name is a choice of the lab's 'flash' group or a recipe slug (lab.RECIPES); same for signal.
+const recipes=Array.isArray(lab.RECIPES)?Object.fromEntries(lab.RECIPES.map(r=>[r.slug,r])):(lab.RECIPES??{})
 const patchOf=(group,name)=>{
   if(recipes[name])return recipes[name].patch??recipes[name]
   return lab.CHOICES.find(c=>c.id===group).items.find(i=>i.name===name).patch
@@ -103,11 +103,14 @@ function resolve(over={}) {
     if(tv.timing.edge!==null||tv.timing.pilot!==null)throw Error(`timing ${c.timing} already sets where the flies sit; use spread=original`)
     timing={...timing,...knobs}
   }
-  // The lab's glow curve and signal settings, by name. Their patches (curve, linger, signal, dist, any) go into a lab state.
+  // The lab's glow curve and signal settings, by name. Their patches (curve, linger, behaviour/one-flash, signal, dist, any) go into a lab state.
   const gp=patchOf('flash',c.glow), sp=patchOf('signal',c.signal)
   if(gp.linger!==undefined)timing.linger=gp.linger
   const labState={...lab.FILM,...Object.fromEntries(lab.TIMING_KEYS.map(k=>[k,timing[k]])),cues:[...timing.cues],edge:timing.edge,pilot:timing.pilot,
-    look:look.look,curve:gp.curve??null,signal:sp.signal??null,dist:sp.dist??0,any:sp.any??false}
+    look:look.look,curve:gp.curve??null,signal:sp.signal??null,dist:sp.dist??0,any:sp.any??false,
+    behaviour:gp.behaviour??lab.FILM.behaviour,refractory:gp.refractory??lab.FILM.refractory,
+    flashEnergy:gp.flashEnergy??lab.FILM.flashEnergy,flashLevel:gp.flashLevel??lab.FILM.flashLevel,flashSpread:gp.flashSpread??lab.FILM.flashSpread,
+    fuelBase:gp.fuelBase??lab.FILM.fuelBase,fuelSpread:gp.fuelSpread??lab.FILM.fuelSpread,waveGain:gp.waveGain??lab.FILM.waveGain}
   if(labState.curve&&!lab.curveValid(labState.curve))throw Error(`glow ${c.glow}: the lab says its curve is invalid`)
   const cp=camPaths.validate(camPaths.paths.find(p=>p.name===c.camera))
   const cam=camStudy().camera(cp)
@@ -166,7 +169,7 @@ function frame(r,t,size='1200x520') {
   lens.set(set.arms?[...set.arms,0]:[-1,0,0,0],56)
   lens[60]=r.starsIdx; lens[64]=r.planetId
   const gear=rig.gearRows(pose.fold)
-  const dials=dials269(r)
+  const dials=dials272(r)
   const trace=embStudy().traceFor(r.timing)
   const key=sha(sourceHash(),dials,lens,gear,fs.readFileSync(trace),r.gas,r.plume,String(t),size)
   const out=path.join(mkdir(path.join(CACHE,'frames')),key+'.png')
@@ -174,9 +177,9 @@ function frame(r,t,size='1200x520') {
     dials:writeBin('dials',dials),trace,gas:r.gas,plume:r.plume,preroll:'collect='+(r.timing.lead+Math.round(96*t)-1)})
   return out
 }
-// Dials, 269 rows: the embers rows 0-264, row 265 the bulb fill, rows 266-268 the lab's glow curve and signal settings.
-function dials269(r) {
-  const d=new Float32Array(269*4)
+// Dials, 272 rows: the embers rows 0-264, row 265 the bulb fill, rows 266-271 the lab's glow curve, signal, glow mix, one-flash and refractory settings.
+function dials272(r) {
+  const d=new Float32Array(272*4)
   d.set(embStudy().dials(r.timing,r.look))
   const set=r.camSettings??R2.FILM
   if(set.station)d.set(set.station,265*4)
@@ -192,7 +195,7 @@ function frameInsert(r,shotName,i,size='1200x520') {
   if(!shot)throw Error('Unknown insert '+shotName+'. Known: '+I.plan.shots.map(x=>x.name))
   const rows=I.frameRows(shot,i)
   const lens=new Float32Array(80); lens.set(rows); lens[72]=r.starsIdx; lens[76]=r.planetId
-  const t=I.plan.time, gear=rig.gearRows(0), dials=dials269(r), trace=embStudy().traceFor(r.timing)
+  const t=I.plan.time, gear=rig.gearRows(0), dials=dials272(r), trace=embStudy().traceFor(r.timing)
   const key=sha(sourceHash(),'insert',dials,lens,gear,fs.readFileSync(trace),r.gas,r.plume,String(t),size)
   const out=path.join(mkdir(path.join(CACHE,'frames')),key+'.png')
   if(!fs.existsSync(out))pending.push({kind:'baseline',graph:'inserts.loft',t,size,out,lens:writeBin('lens',lens),gear:writeBin('gear',gear),
