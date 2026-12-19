@@ -35,6 +35,8 @@ const clamp01=x=>Math.max(0,Math.min(1,x)), smooth=x=>{x=clamp01(x);return x*x*(
 // Every key becomes the same flat camera: eye, target, lens, roll, aperture,
 // near, exposure, plus the preset's fixed fields (sun, world).
 function camera(key) {
+  // {cam: name} recalls a named view from cameras.js (other fields override).
+  if(key.cam){const c=require('./cameras.js')[key.cam];if(!c)throw Error('Unknown camera '+key.cam);key={...c,...key,cam:undefined}}
   if(key.view) {
     const p=rig.views[key.view]
     if(!p)throw Error('Unknown framing.js view '+key.view)

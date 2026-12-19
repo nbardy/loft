@@ -131,6 +131,15 @@ module.exports={
         {caption:'reference 2',image:'out/serenity-studies/inserts-round3/reference/cockpit-ref-2.jpg'},
         {caption:'like reference 1: wide, level, window across the top',shot:'cockpit',frame:30,camera:{eye:[.02,.48,1.84],target:[.02,.47,2.1],lens:0.75,aperture:0,near:.003,exposure:1,sun:'film',world:1}},
         {caption:'like reference 2: higher, down along the console to the window',shot:'cockpit',frame:30,camera:{eye:[-.035,.53,1.80],target:[.03,.43,2.08],lens:0.8,aperture:0,near:.003,exposure:1,sun:'film',world:1}},
-        {caption:'own: further back, level, the start of a slow push',shot:'cockpit',frame:30,camera:{eye:[0,.5,1.78],target:[0,.455,2.1],lens:0.9,aperture:0,near:.003,exposure:1,sun:'film',world:1}}]}
+        {caption:'own: further back, level, the start of a slow push',shot:'cockpit',frame:30,camera:{eye:[0,.5,1.78],target:[0,.455,2.1],lens:0.9,aperture:0,near:.003,exposure:1,sun:'film',world:1}}]},
+    {name:'silhouette', title:'The yank against the window: the four best framings at the start and the end of the pull',
+      line:'Beauty at 480 wide, frames 120 (the held grip, just before the yank) and 124 (the lever on its stop), today\'s cabin, the quadrant throttle where it stands now.',
+      stills:['Cockpit-A','Cockpit-B','Cockpit-C','Cockpit-D'].flatMap(c=>[120,124].map(f=>({caption:c+', frame '+f,shot:'cockpit',frame:f,size:'480x208',camera:{cam:c,...{aperture:0,near:.003,exposure:1,sun:'film',world:1}}})))},
+    {name:'beauty', title:'Cockpit: the top three framings in full',
+      line:'Today\'s cabin, the end scene\'s sky at 16 s with the planet ahead, the lit console and the warm lamp over the pedestal; frame 100 (the hand on the throttle).',
+      stills:['Cockpit-A','Cockpit-B','Cockpit-C'].map(c=>({caption:c,shot:'cockpit',frame:100,camera:{cam:c,...{aperture:0,near:.003,exposure:1,sun:'film',world:1}}}))},
+    {name:'nose', title:'What the reshaped canopy does to the outside',
+      line:'The Canopy, Bridge and Head close-up cameras, each on today\'s cabin, the modest reshape and the bold one (frame 0 of the cockpit shot, so the sky is the end scene\'s).',
+      stills:['Canopy','Bridge','Head'].flatMap(v=>['film','modest','bold'].map(cabin=>({caption:v+', '+cabin,shot:'cockpit',frame:0,patch:{cabin},camera:{view:v}})))},
   ]
 }
