@@ -1,0 +1,82 @@
+# Grid-free orbital planet clouds, alpine/snow relief, city-light settlement webs,
+# and moonlit night-side limb + green O(1S) 557.7 nm / red O(1D) 630 nm airglow.
+# Include `stdlib/sky/planet_clouds.wgsl` in passes that call these functions.
+
+# context Planet radius (m), target cloud cover [0..1], optional hero storm direction, seed, and time (s).
+pub struct Weather {
+  radius_m: f,
+  cover: f,
+  storm: v3,
+  seed: u,
+  time_s: f
+}
+
+# context Visible optical depth `tau` and physical cloud-top height `top_m` above ground.
+pub struct Clouds {
+  tau: f,
+  top_m: f
+}
+
+# context Grid-free continent mask, bent-lattice alpine snow cover, dendritic valley floors, and mountain belt.
+pub struct PlanetRelief {
+  land: f,
+  snow: f,
+  valley: f,
+  belt: f
+}
+
+# context Orbital atmospheric limb haze, halo, horizon line, and night-side airglow strength.
+pub struct LimbAtmosphere {
+  haze: rgb,
+  halo: rgb,
+  line: rgb,
+  airglow: f
+}
+
+# context Default Earth-like orbital weather (6371 km radius, 0.67 mean cover, no hero storm).
+pub fn earth_weather() -> Weather =
+  wgsl() -> Weather { return earth_weather(); }
+
+# context Sunlit daytime orbital limb atmosphere preset (deep blue haze, no airglow).
+pub fn limb_day_air() -> LimbAtmosphere =
+  wgsl() -> LimbAtmosphere { return limb_day_air(); }
+
+# context Moonlit night-side orbital limb preset with attenuated rim and green+red airglow.
+pub fn limb_moonlit_air() -> LimbAtmosphere =
+  wgsl() -> LimbAtmosphere { return limb_moonlit_air(); }
+
+# context Grid-free orbital cloud optical depth and top height (m) at planet-frame unit normal `n`.
+pub fn cloud_cover(n: v3, footprint_m: f, weather: Weather) -> Clouds =
+  wgsl(n: v3, footprint_m: f, weather: Weather) -> Clouds {
+    return cloud_cover(n, footprint_m, weather);
+  }
+
+# context Composite orbital clouds (parallax, terminator reddening, two-stream + HG, shadows, glow) over ground.
+pub fn clouds_over(ground_albedo: rgb, ground_emit: rgb, n: v3, to_eye: v3, footprint_m: f,
+                   light: v3, light_rgb: rgb, weather: Weather) -> rgb =
+  wgsl(ground_albedo: rgb, ground_emit: rgb, n: v3, to_eye: v3, footprint_m: f,
+       light: v3, light_rgb: rgb, weather: Weather) -> rgb {
+    return clouds_over(ground_albedo, ground_emit, n, to_eye, footprint_m, light, light_rgb, weather);
+  }
+
+# context Grid-free continents and bent-lattice ridged alpine snow ranges with dendritic valleys.
+pub fn planet_alpine(n: v3, footprint_m: f, radius_m: f, seed: u) -> PlanetRelief =
+  wgsl(n: v3, footprint_m: f, radius_m: f, seed: u) -> PlanetRelief {
+    return planet_alpine(n, footprint_m, radius_m, seed);
+  }
+
+# context Footprint-conserving orbital city-light web along coasts, valleys, rivers, and metro highways.
+pub fn planet_city_lights(n: v3, relief: PlanetRelief, cloud_opacity: f,
+                          footprint_m: f, radius_m: f, gain: f) -> rgb =
+  wgsl(n: v3, relief: PlanetRelief, cloud_opacity: f,
+       footprint_m: f, radius_m: f, gain: f) -> rgb {
+    return planet_city_lights(n, relief, cloud_opacity, footprint_m, radius_m, gain);
+  }
+
+# context Composite space/terrain across the orbital limb with haze, halo, line, and green/red airglow.
+pub fn planet_limb_airglow(space: rgb, terrain: rgb, rd: v3, sun_dir: v3,
+                           limb: f, pixel_rad: f, day: f, air: LimbAtmosphere) -> rgb =
+  wgsl(space: rgb, terrain: rgb, rd: v3, sun_dir: v3,
+       limb: f, pixel_rad: f, day: f, air: LimbAtmosphere) -> rgb {
+    return planet_limb_airglow(space, terrain, rd, sun_dir, limb, pixel_rad, day, air);
+  }
