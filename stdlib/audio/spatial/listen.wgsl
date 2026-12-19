@@ -9,7 +9,14 @@
 // mix sums the places per sample into AudioOutBlock and ends the tick: it
 // clears Push and Heard.
 //
+// GATE(j, eye) -> [gain, cutoff Hz] says how much of place j reaches a listener
+// at `eye`, and how dull: a door between the place and the ear. Gain multiplies
+// the path; a cutoff above 0 adds two low-pass poles there (0 leaves the top
+// alone). It applies to conducted places too, so a sound can pass from the air
+// path to the structure as the listener leaves a room.
+//
 // Holes: PLACE(j) -> [x, y, z, w], MIC(eye) -> [reference m, obstruction 0..1],
+// GATE(j, eye) -> [gain, cutoff Hz],
 // PATH = stdlib::audio::spatial::propagation::arrival_path, PLACES, BLOCK, RATE, HZ.
 {{BUS}}
 
@@ -24,6 +31,7 @@ const SPAN: u32 = 4096u;            // samples of history per place: 29 m of tra
 @group(2) @binding(1) var<storage, read_write> Push: array<vec4f>;
 @group(2) @binding(2) var<storage, read_write> Tape: array<f32>;
 // Two rows per place, left then right: (knot index, head low-pass, wall pole, glass pole).
+// A conducted place keeps its gate's two low-pass states in the left row's y and z.
 @group(2) @binding(3) var<storage, read_write> Ears: array<vec4f>;
 @group(2) @binding(4) var<storage, read_write> Carried: array<vec2f>;   // place, sample
 @group(2) @binding(5) var<storage, read_write> AudioOutBlock: array<vec2f>;
@@ -32,7 +40,7 @@ struct Knot { arrive: vec2f, shadow: vec2f, gain: f32, pole: f32 }
 
 // The path from a point to the ears for the sample emitted at knot q.
 // Arrival is in samples from the start of this block.
-fn knot(at: vec3f, q: i32, first: i32) -> Knot {
+fn knot(j: u32, at: vec3f, q: i32, first: i32) -> Knot {
     let step = i32(N) / SUB;
     let s = q * step;
     let last = i32(arrayLength(&CameraTrack)) - 1;
@@ -55,8 +63,10 @@ fn knot(at: vec3f, q: i32, first: i32) -> Knot {
     var k: Knot;
     k.arrive = vec2f(f32(s - first)) + path.xy * RATE;
     k.shadow = rear * vec2f(0.77 - 0.49 * side, 0.77 + 0.49 * side);
-    k.gain = path.z;
+    let gate = {{GATE}}(j, eye);
+    k.gain = path.z * gate.x;
     k.pole = 1.0 - exp(-6.2831855 * path.w / RATE);
+    if gate.y > 0.0 { k.pole = min(k.pole, 1.0 - exp(-6.2831855 * gate.y / RATE)); }
     return k;
 }
 
@@ -74,7 +84,30 @@ fn carry(@builtin(global_invocation_id) gid: vec3u) {
     let step = i32(N) / SUB;
     let place = {{PLACE}}(j);
     if place.w <= 0.0 {
-        for (var s = 0u; s < N; s++) { Carried[j * N + s] = vec2f(-place.w * Heard[j * N + s]); }
+        // Conducted: no travel. The gate is taken at both ends of the tick and interpolated.
+        let last = i32(arrayLength(&CameraTrack)) - 1;
+        let tick = first / i32(N);
+        let ga = {{GATE}}(j, CameraTrack[clamp(tick, 0, last)].eye_time.xyz);
+        let gb = {{GATE}}(j, CameraTrack[clamp(tick + 1, 0, last)].eye_time.xyz);
+        let state = Ears[2u * j];
+        var one = state.y;
+        var two = state.z;
+        for (var s = 0u; s < N; s++) {
+            let g = mix(ga, gb, f32(s) / f32(N));
+            var v = Heard[j * N + s];
+            if g.y > 0.0 {
+                let pole = 1.0 - exp(-6.2831855 * g.y / RATE);
+                one += pole * (v - one);
+                two += pole * (one - two);
+                v = two;
+            } else {
+                // Keep the filter's memory on the signal so it engages without a step.
+                one = v;
+                two = v;
+            }
+            Carried[j * N + s] = vec2f(-place.w * g.x * v);
+        }
+        Ears[2u * j] = vec4f(state.x, one, two, state.w);
         return;
     }
     for (var s = 0u; s < N; s++) {
@@ -86,15 +119,15 @@ fn carry(@builtin(global_invocation_id) gid: vec3u) {
         var lp = state.y;
         var wall = state.z;
         var glass = state.w;
-        var a = knot(place.xyz, q, first);
-        var b = knot(place.xyz, q + 1, first);
+        var a = knot(j, place.xyz, q, first);
+        var b = knot(j, place.xyz, q + 1, first);
         for (var s = 0u; s < N; s++) {
             let t = f32(s);
             // A nonmonotone arrival (a supersonic path) would stall here; 64 knots is 160 ms.
             for (var guard = 0; guard < 64 && t >= b.arrive[ear]; guard++) {
                 q++;
                 a = b;
-                b = knot(place.xyz, q + 1, first);
+                b = knot(j, place.xyz, q + 1, first);
             }
             let u = (t - a.arrive[ear]) / max(b.arrive[ear] - a.arrive[ear], 1e-3);
             let p = f32(q * step - first) + u * f32(step);

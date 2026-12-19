@@ -19,11 +19,16 @@ const RATE = 48000, N = 500, LEAD = 140, SIX = 6 * RATE
 const LEVELS = JSON.parse(fs.readFileSync(path.join(OUT, 'check/reference.json'))).levels
 fs.mkdirSync(ROAR, {recursive: true})
 
+// ---- disk: only what a score or a listener needs stays (the disk is tight for everyone); single files, mine only ----
+const drop = (...names) => { for (const n of names) { try { fs.unlinkSync(path.join(ROAR, n)) } catch (e) { /* already gone */ } } }
+const dropBake = id => drop(id + '.wav32f', id + '-events.json', id + '-tap.f32')
+
 // ---- baking ----
 const ALONE = ['levels', 'low=crystal', 'rim=0.4', 'throat_level=0', 'shell=1', 'strikes=0', 'hit_trim=0']
-function bake(name, tokens, why) {
-  const r = spawnSync('node', [path.join(HERE, 'bake.js'), 'run', '../roar/' + name, 'roar.loft', ...tokens],
-    {cwd: HERE, stdio: 'inherit', env: {...process.env, FRAMES: '1390', TAPS: 'tap', WHY: why}})
+function bake(name, tokens, why, {frames = 1390, taps = 'tap', checkFinite = false} = {}) {
+  const extra = checkFinite ? ['--check-finite'] : []
+  const r = spawnSync('node', [path.join(HERE, 'bake.js'), 'run', '../roar/' + name, 'roar.loft', ...tokens, ...extra],
+    {cwd: HERE, stdio: 'inherit', env: {...process.env, FRAMES: String(frames), TAPS: taps, WHY: why}})
   if (r.status !== 0) throw Error(`bake ${name} failed (${r.status})`)
 }
 
@@ -265,13 +270,15 @@ function alone(r, tokens) {
     probes.push({id, roar_k: k, low400_db: sc.low400_db})
     console.log(`probe ${i}: roar_k=${k.toPrecision(5)} 20-400 Hz ${sc.low400_db.toFixed(2)} dB (target ${target === null ? '-' : target.toFixed(2)})`)
     if (r === 0 || Math.abs(sc.low400_db - target) <= 0.1) {
-      for (const ext of ['.wav32f', '-events.json', '-tap.f32']) fs.copyFileSync(path.join(ROAR, id + ext), path.join(ROAR, name + ext))
+      for (const ext of ['.wav32f', '-tap.f32']) fs.renameSync(path.join(ROAR, id + ext), path.join(ROAR, name + ext))
+      drop(id + '-events.json')
       const final = scores(name)
       fs.writeFileSync(path.join(ROAR, name + '.json'), JSON.stringify({roar: r, settings: [...ALONE, `roar=${r}`, ...(r ? [`roar_k=${k}`] : []), ...base],
         roar_k: r ? k : null, target_low400_db: target, probes, scores: final}, null, 2))
       console.log(JSON.stringify(final))
       return
     }
+    dropBake(id)
     k *= 10 ** ((target - sc.low400_db) / 20)
   }
   throw Error(`roar ${r}: 5 probes without landing within 0.1 dB`)
@@ -347,21 +354,36 @@ function stages(dropWhirl = false) {
     'Hot gas leaving the throat: turbulent mixing noise whose pitch climbs with the exit speed (about 20 Hz to 150 Hz) and whose level grows as the cube of that speed.',
     'The wave as one deflagration: the chamber\'s pressure builds and thumps the hull, then leaks out through the throat as a rush that starts high and slides down as the chamber empties.',
     'Combustion again, in eight sectors round the axis, each heard from its own place on the wall, so the fire moves round you as the swarm turns.']
-  const combos = (pre, stem, extra) => {
-    mk(pre + 'combo-x', 'Bloom with combustion at -6 dB, under crystal', 'A slow thump and falling rush with the broad combustion roar under it at half the level.', stem('combo-x'), extra({heading: 'Two combinations'}))
-    mk(pre + 'combo-y', 'Furnace with jet (tear 0.5) at -6 dB, under bright', 'A chugging pulse with a moving rush at half its level, under the dense bright shell.', stem('combo-y'), extra({}))
+  // one chamber gain for the whole section (the reference row's), the film's other sound lowered by one value; shell_stem is the stem with the roar at zero
+  const sec = (shell, extra = {}) => ({gain_from: 'roar-0', bed_db: 'roar-section', shell_stem: `roar/shell-${shell}.wav32f`, ...extra})
+  const COMBOS = [
+    ['x', 'Bloom with combustion at -6 dB, under crystal', 'A falling rush with the broad combustion roar under it at half the level (the bloom\'s thump is nearly gone in revision 2).', 'crystal'],
+    ['y', 'Furnace with jet (tear 0.5) at -6 dB, under bright', 'A chugging pulse with a moving rush at half its level, under the dense bright shell.', 'bright'],
+    ['z1', 'Furnace with combustion at -6 dB, under crystal', 'The chugging 42 to 46 Hz pulse for weight, with the broad combustion roar under it at half the level.', 'crystal'],
+    ['z2', 'Furnace with combustion at -6 dB, under bright', 'The same pair under the dense bright shell.', 'bright'],
+    ['y2', 'Furnace with jet (tear 0.5) at -12 dB, under bright', 'The chugging pulse with the moving rush at a quarter of its level, under the bright shell.', 'bright']]
+  const combos = (pre, stem, extra, live) => {
+    COMBOS.forEach(([id, title, note, shell], n) => {
+      if (!live && (id === 'z1' || id === 'z2' || id === 'y2')) return
+      mk(pre + 'combo-' + id, title + (live ? ', fire lifted' : ''), note, stem('combo-' + id), extra({...(n === 0 ? {heading: 'Combinations (what to try first is at the top of this section)'} : {}), ...(live ? sec(shell) : {})}))
+      if (live) mk('combo-' + id + '-film', title + ': as it sits in the film', 'The same stem with the film\'s other sound at its own level.', stem('combo-' + id), sec(shell, {bed_db: 0}))
+    })
   }
-  const singles = (pre, stem, extra) => {
-    notes.forEach((n, r) => { if (!(dropWhirl && r === 5)) mk(pre + 'roar-' + r, `Roar ${r}: ${NAMES[r]}, under the crystal shell`, n, stem('r' + r), extra(r === 0 ? {heading: 'Five roars and the reference, under the crystal shell (crowded-glass swarm, rim 0.4)'} : {})) })
-    mk(pre + 'roar-3-tear0', 'Jet, tear 0', 'The jet as a smooth rush: no intermittent large eddies, no steepened fronts.', stem('jt0'), extra({heading: 'The jet\'s tear, as a control (0.5 is roar 3 above)'}))
-    mk(pre + 'roar-3-tear1', 'Jet, tear 1', 'The jet torn: large eddies come and go and the fronts steepen into crackle.', stem('jt1'), extra({}))
+  const singles = (pre, stem, extra, live) => {
+    notes.forEach((n, r) => { if (!(dropWhirl && r === 5)) mk(pre + 'roar-' + r, `Roar ${r}: ${NAMES[r]}, under the crystal shell`, n, stem('r' + r), extra({...(r === 0 ? {heading: 'Five roars and the reference, under the crystal shell (crowded-glass swarm, rim 0.4)'} : {}), ...(live ? sec('crystal', r === 0 ? {gain_from: undefined, solve_bed_db: 0} : {}) : {})})) })
+    mk(pre + 'roar-3-tear0', 'Jet, tear 0', 'The jet as a smooth rush: no intermittent large eddies, no steepened fronts.', stem('jt0'), extra({heading: 'The jet\'s tear, as a control (0.5 is roar 3 above)', ...(live ? sec('crystal') : {})}))
+    mk(pre + 'roar-3-tear1', 'Jet, tear 1', 'The jet torn: large eddies come and go and the fronts steepen into crackle.', stem('jt1'), extra(live ? sec('crystal') : {}))
   }
-  combos('', n => 's-' + n, x => x)
-  singles('', n => 's-' + n, x => x)
+  // roars 0 and 3 (and the jet's tear controls) are unchanged from revision 1 (proved by `proof`): their stems stay under r1/, one copy
+  const live = n => (['r0', 'r3', 'jt0', 'jt1'].includes(n) ? 'r1/s-' : 's-') + n
+  combos('', n => 's-' + n, x => x, true)
+  singles('', live, x => x, true)
+  for (let r = 0; r < 6; r++) if (!(dropWhirl && r === 5)) section.push({id: 'alone-' + r, plain: true, title: `Roar ${r}: ${NAMES[r]}`, stem: `roar/${r === 3 ? 'r1/' : ''}alone-r${r}.wav32f`, section: SEC})
   // revision 1, kept under its own fold (stems under roar/r1/)
   const f = x => ({...x, fold: FOLD}), r1 = n => 'r1/s-' + n
-  combos('r1-', r1, f)
-  singles('r1-', r1, f)
+  combos('r1-', r1, f, false)
+  singles('r1-', r1, f, false)
+  if (dropWhirl) { const i = rows.findIndex(x => x.id === 'roar-5'); if (i >= 0) rows.splice(i, 1) }   // dropped: no stem under roar/ any more
   for (const r of section) { const i = rows.findIndex(x => x.id === r.id); if (i >= 0) rows.splice(i, 1) }
   for (const r of section) if (r.id.startsWith('r1-')) { r.title = 'Revision 1: ' + r.title; r.heading = undefined }
   fs.writeFileSync(file, JSON.stringify([...rows, ...section], null, 2) + '\n')
@@ -413,6 +435,7 @@ function table2() {
   md.push('\n## Solved gains\n', '| roar | roar_k | probes |', '|---|---|---|')
   for (const a of all.filter(Boolean)) md.push(`| ${a.roar} ${NAMES[a.roar]} | ${a.roar_k ?? '(the five levels of reference.json)'} | ${a.probes.length} |`)
   fs.writeFileSync(path.join(ROAR, 'scores-r2.md'), md.join('\n') + '\n')
+  for (let r = 0; r < 6; r++) drop(`alone-r${r}-tap.f32`)
   console.log(md[1])
 }
 // node roar.js proof R: bake roar R alone (0 or 3) with revision 1's solved settings and give the residual against its revision 1 stem
@@ -426,6 +449,237 @@ function proof(r) {
   const res = {roar: r, settings: j1.settings, samples_differing: n, max_abs_diff: mx, residual_db: ed === 0 ? '-inf (bit-identical)' : +db10(ed / ea).toFixed(1)}
   fs.writeFileSync(path.join(ROAR, id + '.json'), JSON.stringify(res, null, 2))
   console.log(JSON.stringify(res))
+  dropBake(id)
+}
+
+// node roar.js additive NAME ALONE SHELL: is the full stem NAME the roar alone ALONE plus the shell-only stem SHELL? (sample by sample, both ears)
+function additive(full, alone, shell) {
+  const F = wav(path.join(ROAR, full + '.wav32f')), A = wav(path.join(ROAR, alone + '.wav32f')), S = wav(path.join(ROAR, shell + '.wav32f'))
+  let ef = 0, ed = 0, mx = 0
+  for (const ch of ['L', 'R']) for (let i = 0; i < F[ch].length; i++) { const d = F[ch][i] - A[ch][i] - S[ch][i]; ef += F[ch][i] ** 2; ed += d * d; mx = Math.max(mx, Math.abs(d)) }
+  const res = {full, alone, shell, residual_db: +db10(ed / ef).toFixed(1), max_abs_diff: mx}
+  fs.writeFileSync(path.join(ROAR, `additive-${full}.json`), JSON.stringify(res, null, 2))
+  console.log(JSON.stringify(res))
+}
+
+// ---- Round 3 GPU trapped-bulb doors (design_docs/trapped_ring.md): 8 s bakes through real listen(..., gate) ----
+const DOOR_SPECS = [
+  {name: 'open', id: 0, title: 'Open (today, no door)', note: 'Reference control: no door gate; the six glass places follow the camera out.'},
+  {name: 'soft', id: 1, title: 'Soft door (1 - smoothstep(0.10, 0.90, x), 6->1.5 kHz)', note: 'Gas-borne ring and roar recede over ~1.4 s (4.5 to 5.9 s) into the dull -14 dB conducted hull-mount remnant.'},
+  {name: 'firm', id: 2, title: 'Firm door (1 - smoothstep(0.10, 0.18, x), 6->0.8 kHz)', note: 'Gas-borne places shut within 0.5 s of leaving the lip (4.5 to 5.0 s); conducted 400 Hz remnant and hull remain.'},
+  {name: 'aperture', id: 3, title: 'Aperture door (solid angle D=0.178 m, diffraction cutoff)', note: 'Physical nozzle opening: level follows solid angle 1 - x/sqrt(x^2+D^2) and cutoff follows c/(2 pi a sin theta).'},
+]
+const DOOR_PRED = {
+  open: {'5.0 s': [-3, 3], '5.5 s': [-4, 4], '6.0 s': [-6, 6], '7.0 s': [-8, 8]},
+  soft: {'5.0 s': [-4, -1], '5.5 s': [-14, -8], '6.0 s': [-99, -20], '7.0 s': [-30, -22]},
+  firm: {'5.0 s': [-99, -25], '5.5 s': 'remnant', '6.0 s': 'remnant', '7.0 s': 'remnant'},
+  aperture: {'5.0 s': [-13, -9], '5.5 s': [-25, -19], '6.0 s': [-99, -28], '7.0 s': 'remnant'},
+}
+function doorClicks(m, near = 4.5) {
+  const a = Math.round((near - 0.02) * RATE), b = Math.round((near + 0.02) * RATE), d2 = i => m[i + 1] - 2 * m[i] + m[i - 1]
+  let n = 0
+  for (let i = a; i < b; i++) {
+    let e = 0
+    for (let j = i - 480; j <= i + 480; j++) e += d2(j) ** 2
+    if (Math.abs(d2(i)) > 6 * Math.sqrt(e / 961)) n++
+  }
+  return n
+}
+function doorRingLevels(shellWav, lo = 250, hi = 8000) {
+  const m = new Float32Array(shellWav.L.length)
+  for (let i = 0; i < m.length; i++) m[i] = (shellWav.L[i] + shellWav.R[i]) / 2
+  const b = bandpass(m, lo, hi)
+  const ms = (a, c) => { let e = 0; for (let i = a; i < c; i++) e += b[i] * b[i]; return e / (c - a) }
+  const ref = ms(3 * RATE, 4 * RATE), out = {}
+  for (const t of [5.0, 5.5, 6.0, 7.0]) out[t.toFixed(1) + ' s'] = +db10(ms(Math.round((t - 0.25) * RATE), Math.round((t + 0.25) * RATE)) / ref).toFixed(1)
+  return out
+}
+function doorsGpu(frames = 908, skipBake = false, force = false) {
+  fs.mkdirSync(path.join(ROAR, 'r3'), {recursive: true})
+  // Hold one shared GPU burst slot for the whole batch (agent-build nests via AGENT_BUILD_HELD) so 16 short bakes
+  // (~6 s each) do not re-queue behind 10-minute render batches.
+  if (!skipBake && !process.env.AGENT_BUILD_HELD) {
+    const ab = path.join(os.homedir(), '.local/bin/agent-build')
+    const r = spawnSync(ab, ['--gpu-share', '--mem', '1', '--max-wait', '20', '--max-minutes', '10', 'Round 3 GPU audio doors',
+      'node', __filename, 'doors', String(frames), ...(force ? ['--force'] : [])], {cwd: HERE, stdio: 'inherit'})
+    if (r.status !== 0) throw Error(`doors GPU share exited ${r.status}`)
+    return
+  }
+  const r1k = JSON.parse(fs.readFileSync(path.join(ROAR, 'alone-r1.json'))).roar_k
+  const mixB = r1k * 10 ** (-6 / 20)
+  const shells = [
+    {name: 'bright', shell: 2, low: 'crystal'},
+    {name: 'crystal', shell: 1, low: 'crystal'},
+  ]
+  const result = {
+    engine: 'GPU listen(..., gate) in roar.loft',
+    frames, duration_s: +((frames - LEAD) / 96).toFixed(3),
+    pairing: {roar: 0, roar_b: 1, mix_b: mixB, ratio_db: -6, rim: 0.4},
+    definitions: {
+      ring_level: '250 Hz to 8 kHz of the GPU shell-only stem (roar_trim=0) with the same door, rms in 0.5 s around t, dB re its 3-4 s rms',
+      ring_above_600: '600 Hz to 8 kHz of the GPU shell-only stem at 7.0 s, dB re its 3-4 s 250-8000 Hz rms',
+      below_120: '1 to 120 Hz energy of the full pairing stem in 5 to 7 s, dB; a door must change it by under 1 dB',
+      clicks: 'curvature outliers (6 sigma of local 20 ms rms) within 20 ms of 4.5 s of the full pairing stem',
+    },
+    doors: {}, cells: [],
+  }
+  const needBake = id => force || !fs.existsSync(path.join(ROAR, id + '.wav32f')) || !fs.existsSync(path.join(ROAR, id + '-finite.json'))
+  for (const sh of shells) {
+    result.doors[sh.name] = {}
+    const baseTokens = ['levels', `low=${sh.low}`, 'rim=0.4', 'throat_level=0', `shell=${sh.shell}`]
+    for (const d of DOOR_SPECS) {
+      const fullId = `r3/gpu-${sh.name}-${d.name}`
+      const shellId = `r3/gpu-shell-${sh.name}-${d.name}`
+      if (!skipBake) {
+        if (needBake(fullId)) {
+          bake(fullId, [...baseTokens, 'roar=0', 'roar_b=1', `mix_b=${mixB}`, `door=${d.id}`],
+            `round3 GPU door ${d.name} (${sh.name}, roar 0+1 -6 dB, ${frames}f)`, {frames, taps: '', checkFinite: true})
+          drop(fullId + '-events.json')
+        }
+        if (needBake(shellId)) {
+          bake(shellId, [...baseTokens, 'roar=0', 'roar_trim=0', `door=${d.id}`],
+            `round3 GPU door ${d.name} shell-only (${sh.name}, ${frames}f)`, {frames, taps: '', checkFinite: true})
+          drop(shellId + '-events.json')
+        }
+      }
+      const fullW = wav(path.join(ROAR, fullId + '.wav32f'))
+      const shellW = wav(path.join(ROAR, shellId + '.wav32f'))
+      const mFull = new Float32Array(fullW.L.length)
+      for (let i = 0; i < mFull.length; i++) mFull[i] = (fullW.L[i] + fullW.R[i]) / 2
+      const ring = doorRingLevels(shellW, 250, 8000)
+      // Check residual above 600 Hz at 7.0 s vs 3-4 s ring band ref
+      const mSh = new Float32Array(shellW.L.length)
+      for (let i = 0; i < mSh.length; i++) mSh[i] = (shellW.L[i] + shellW.R[i]) / 2
+      const bAll = bandpass(mSh, 250, 8000), b600 = bandpass(mSh, 600, 8000)
+      const msOf = (arr, a, c) => { let e = 0; for (let i = a; i < c; i++) e += arr[i] * arr[i]; return e / (c - a) }
+      const above600_7s_db = +db10(msOf(b600, Math.round(6.75 * RATE), Math.round(7.25 * RATE)) / msOf(bAll, 3 * RATE, 4 * RATE)).toFixed(1)
+      const b120 = +db10(band(spec(mFull, 5 * RATE, 7 * RATE, 1 << 17), 1, 120)).toFixed(2)
+      const cl = doorClicks(mFull, 4.5)
+      const finFull = JSON.parse(fs.readFileSync(path.join(ROAR, fullId + '-finite.json'))).finite
+      const finShell = JSON.parse(fs.readFileSync(path.join(ROAR, shellId + '-finite.json'))).finite
+      const entry = {
+        stem: `roar/${fullId}.wav32f`, shell_stem: `roar/${shellId}.wav32f`,
+        ring, above_600_at_7s_db: above600_7s_db, below_120_db: b120, clicks_near_4p5: cl,
+        finite: finFull && finShell,
+      }
+      if (d.name !== 'open') {
+        const openR = result.doors[sh.name].open
+        entry.ring_drop_vs_open = Object.fromEntries(['5.0 s', '5.5 s', '6.0 s', '7.0 s'].map(k => [k, +(ring[k] - openR.ring[k]).toFixed(1)]))
+        entry.below_120_change_db = +(b120 - openR.below_120_db).toFixed(2)
+        entry.clicks_open = openR.clicks_near_4p5
+      }
+      result.doors[sh.name][d.name] = entry
+      for (const t of ['5.0 s', '5.5 s', '6.0 s', '7.0 s']) {
+        const p = DOOR_PRED[d.name][t], v = ring[t]
+        const ok = p === 'remnant' ? v <= -20 : v >= p[0] && v <= p[1]
+        result.cells.push({
+          shell: sh.name, door: d.name, at: t,
+          predicted: p === 'remnant' ? 'remnant only (at or below -20 dB)' : `${p[0] <= -99 ? 'at or below ' + p[1] : p[0] + ' to ' + p[1]} dB`,
+          measured: `${v} dB`, drop_vs_open: d.name === 'open' ? '–' : `${entry.ring_drop_vs_open[t]} dB`, verdict: ok ? 'hit' : 'miss',
+        })
+      }
+      if (d.name !== 'open') {
+        result.cells.push({
+          shell: sh.name, door: d.name, at: '5-7 s',
+          predicted: 'energy below 120 Hz changes under 1 dB',
+          measured: `${entry.below_120_change_db} dB`, drop_vs_open: `${entry.below_120_change_db} dB`,
+          verdict: Math.abs(entry.below_120_change_db) < 1 ? 'hit' : 'miss',
+        })
+        result.cells.push({
+          shell: sh.name, door: d.name, at: '4.5 s',
+          predicted: 'no click the open stem lacks',
+          measured: `${cl} outliers (open ${entry.clicks_open})`, drop_vs_open: '–',
+          verdict: cl <= entry.clicks_open ? 'hit' : 'miss',
+        })
+      }
+    }
+  }
+  fs.writeFileSync(path.join(ROAR, 'doors-gpu.json'), JSON.stringify(result, null, 2))
+  const hits = result.cells.filter(c => c.verdict === 'hit').length
+  const md = [
+    `# Trapped-bulb doors: GPU engine bakes (${result.duration_s} s, roar 0 + roar 1 at -6 dB)\n`,
+    `Real \`listen(..., gate)\` GPU bakes in \`roar.loft\`. ${hits} hits of ${result.cells.length} cells against \`design_docs/trapped_ring.md\`.\n`,
+    '| shell | door | at | predicted | measured (vs 3-4 s) | vs open | |',
+    '|---|---|---|---|---|---|---|',
+    ...result.cells.map(c => `| ${c.shell} | ${c.door} | ${c.at} | ${c.predicted} | ${c.measured} | ${c.drop_vs_open} | ${c.verdict} |`),
+    '\n## Remnant high-frequency check (600 Hz–8 kHz at 7.0 s vs 3–4 s ring band)\n',
+    '| shell | open | soft | firm | aperture |',
+    '|---|---|---|---|---|',
+    ...shells.map(sh => `| ${sh.name} | ${['open', 'soft', 'firm', 'aperture'].map(k => result.doors[sh.name][k].above_600_at_7s_db + ' dB').join(' | ')} |`),
+  ]
+  fs.writeFileSync(path.join(ROAR, 'doors-gpu.md'), md.join('\n') + '\n')
+  console.log(md.slice(0, 6).join('\n'))
+}
+
+// Append/replace the top Round 3 section in OUT/stages.json (preserving all earlier stages and sections).
+function stagesRound3() {
+  const file = path.join(OUT, 'stages.json')
+  const rows = JSON.parse(fs.readFileSync(file))
+  const SEC = 'Round 3: Roar 0+1 Pairings & Trapped Bulb Doors'
+  const sec = (shellStem, extra = {}) => ({section: SEC, gain_from: 'roar-0', bed_db: 'roar-section', shell_stem: shellStem, clip_s: 8, ...extra})
+  const section = []
+  const gpuJsonPath = path.join(ROAR, 'doors-gpu.json')
+  if (fs.existsSync(gpuJsonPath)) {
+    const gpu = JSON.parse(fs.readFileSync(gpuJsonPath))
+    const addShell = (shName, label, heading) => {
+      DOOR_SPECS.forEach((d, idx) => {
+        const entry = gpu.doors?.[shName]?.[d.name]
+        if (!entry || !fs.existsSync(path.join(OUT, entry.stem))) return
+        section.push({
+          id: `r3-gpu-${shName}-${d.name}`,
+          title: `GPU ${label}: ${d.title}, fire lifted`,
+          note: `${d.note} Real GPU listen(..., gate) 8 s bake (roar 0 + roar 1 at -6 dB, rim 0.4).`,
+          stem: entry.stem,
+          ...sec(entry.shell_stem, idx === 0 ? {heading} : {}),
+        })
+        if (d.name === 'firm' || d.name === 'aperture' || d.name === 'open') {
+          section.push({
+            id: `r3-gpu-${shName}-${d.name}-film`,
+            title: `GPU ${label}: ${d.name} door, as it sits in the film`,
+            note: `Same real GPU gate stem with the film's other sound at its own level (judged by serenity-audio).`,
+            stem: entry.stem,
+            ...sec(entry.shell_stem, {bed_db: 0}),
+          })
+        }
+      })
+    }
+    addShell('bright', 'Bright shell', 'Real GPU listen(..., gate) doors — Bright shell (8 s bakes, roar 0 + roar 1 at -6 dB)')
+    addShell('crystal', 'Crystal shell', 'Real GPU listen(..., gate) doors — Crystal shell (8 s bakes, roar 0 + roar 1 at -6 dB)')
+  }
+  // CPU preview pairings (roar 0 + roar 1 mixes)
+  const PAIR_META = [
+    ['pair-control', 'CPU preview: Roar 0 control under crystal', 'Reference roar alone under crystal (0 dB baseline for the roar 0+1 pairings).', 'roar/shell-crystal.wav32f'],
+    ['pair-m9', 'CPU preview: Roar 0 + Roar 1 at -9 dB, under crystal', 'Broad combustion texture tucked 9 dB below reference roar.', 'roar/shell-crystal.wav32f'],
+    ['pair-m6', 'CPU preview: Roar 0 + Roar 1 at -6 dB, under crystal', 'Balanced pairing: combustion at half the reference roar amplitude.', 'roar/shell-crystal.wav32f'],
+    ['pair-m3', 'CPU preview: Roar 0 + Roar 1 at -3 dB, under crystal', 'Heavier combustion pairing at -3 dB below reference roar.', 'roar/shell-crystal.wav32f'],
+    ['pair-jet', 'CPU preview: Roar 0 + Roar 1 (-6 dB) + Jet (-12 dB), under crystal', 'Adds r1 jet at -12 dB for upper-mid motion on top of the -6 dB pairing.', 'roar/shell-crystal.wav32f'],
+    ['pair-bright', 'CPU preview: Roar 0 + Roar 1 at -6 dB, under bright', 'The -6 dB pairing under the bright shell.', 'roar/shell-bright.wav32f'],
+  ]
+  PAIR_META.forEach(([key, title, note, shellStem], idx) => {
+    const stem = `roar/r3/${key}.wav32f`
+    if (!fs.existsSync(path.join(OUT, stem))) return
+    section.push({
+      id: `r3-${key}`, title, note, stem,
+      ...sec(shellStem, idx === 0 ? {heading: 'CPU preview: Roar 0 + Roar 1 pairings (from existing stems)'} : {}),
+    })
+  })
+  // CPU preview doors (folded so the real GPU doors stay front and center)
+  for (const [sh, pre, shellStem] of [['crystal', 'door-', 'roar/shell-crystal.wav32f'], ['bright', 'door-bright-', 'roar/shell-bright.wav32f']]) {
+    for (const d of ['soft', 'firm', 'aperture']) {
+      const stem = `roar/r3/${pre}${d}.wav32f`
+      if (!fs.existsSync(path.join(OUT, stem))) continue
+      section.push({
+        id: `r3-cpu-${sh}-${d}`,
+        title: `CPU preview door (${sh}): ${d}`,
+        note: 'CPU approximation from pre-baked stems (250 Hz / 150 Hz low-pass split); compare with the real GPU listen(..., gate) stems above.',
+        stem,
+        ...sec(shellStem, {fold: 'CPU preview doors (filter approximation)'}),
+      })
+    }
+  }
+  const filtered = rows.filter(r => r.section !== SEC && !section.some(s => s.id === r.id))
+  fs.writeFileSync(file, JSON.stringify([...filtered, ...section], null, 2) + '\n')
+  console.log(`updated ${file}: appended ${section.length} Round 3 rows under "${SEC}"`)
 }
 
 const [, , step, ...args] = process.argv
@@ -435,7 +689,11 @@ else if (step === 'stem') {
   const name = args[0]
   bake(name, ['levels', 'low=crystal', 'rim=0.4', 'throat_level=0', ...args.slice(1)], 'stem for listening')
   fs.writeFileSync(path.join(ROAR, name + '.json'), JSON.stringify({settings: args.slice(1), scores: scores(name)}, null, 2))
+  drop(name + '-tap.f32', name + '-events.json')
 } else if (step === 'table') table2()
 else if (step === 'proof') proof(Number(args[0]))
+else if (step === 'additive') additive(args[0], args[1], args[2])
 else if (step === 'stages') stages(args[0] === 'drop-whirl')
-else { console.error('usage: roar.js alone R | measure NAME | stem NAME k=v... | table'); process.exit(2) }
+else if (step === 'doors') doorsGpu(Number(args[0]) || 908, args.includes('--score-only'), args.includes('--force'))
+else if (step === 'stages-r3') stagesRound3()
+else { console.error('usage: roar.js alone R | measure NAME | stem NAME k=v... | table | doors [FRAMES] | stages | stages-r3'); process.exit(2) }

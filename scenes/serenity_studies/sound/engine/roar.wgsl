@@ -264,9 +264,19 @@ fn bloom(r: ptr<function, Roar>, e: Env, g: f32, s: u32) {
 fn whirl(st: ptr<function, Source>, e: Env, sectors: array<f32, 8>, g: f32, s: u32) {
     let fc = 6.0 * (1.16 + e.xs) / COMB_L;
     var sum = 0.0;
+    // The sector lights move (0.01 to 0.9, 2 to 10 times apart; not saturated) but 1 : 3 in light is 1 : 1.7 in a sum of independent
+    // sources, and below 400 Hz a head hears almost no level difference (the unweighted whirl swung 0.4 dB). The decision rule of
+    // roar_sources.md revision 2: weight each sector by (s_k / mean s)^2, normalised to sum 8, so the brightest sector dominates.
+    var sq = 0.0;
+    for (var k = 0u; k < 8u; k++) {
+        let v = mix((*st).cell[k].prev, sectors[k], e.u);
+        sq += v * v;
+    }
     for (var k = 0u; k < 8u; k++) {
         var c = (*st).cell[k];
-        let light = mix(c.prev, sectors[k], e.u) * SECTOR_LIGHT;
+        let v = mix(c.prev, sectors[k], e.u);
+        let weight = select(1.0, 8.0 * v * v / sq, sq > 1e-12);
+        let light = v * weight * SECTOR_LIGHT;
         c.q += (1.0 - exp(-6.2831855 * 60.0 / RATE)) * (light - c.q);
         let qn = c.q / QREF * cascade(&c.n.seed, &c.sh, fc, FS_HZ);
         let d = (qn - c.d) * RATE;
@@ -480,7 +490,7 @@ fn throat() {
         c = law.y * tanh(clamp(c / law.y, -20.0, 20.0));
         Heard[5u * N + s] = c;
         Heard[6u * N + s] = c;
-        Heard[15u * N + s] *= mix(a, b, f32(s) / f32(N));
+        if law.z < 0.5 { Heard[15u * N + s] *= mix(a, b, f32(s) / f32(N)); }
     }
 }
 

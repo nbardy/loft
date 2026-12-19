@@ -12,8 +12,10 @@
 # ../engines/vessel.js and low.js are its reference. Bake:
 #   node scenes/serenity_studies/sound/engine/check.js   (prints the command it runs)
 use stdlib::audio::bus::{audio_bus_tables}
-use stdlib::audio::modal::{sound_tables, ring, shell_hz, shell_shape, t60_of_q, resonant_gain, radiation, hash2, hash3, first_draw}
+use stdlib::audio::modal::{sound_tables, ring, is_struck, shell_hz, shell_shape, t60_of_q, resonant_gain, radiation, hash2, hash3, first_draw}
 use stdlib::audio::spatial::listen::{listen}
+
+const PLACES: u = 17
 
 # ---- Levels. The study set these from statistics of the whole cue; check.js
 # measures them from the reference and passes them with --set.
@@ -176,7 +178,7 @@ fn shape(i: u, j: u, p: v3) -> f {
     return 0.0
   }
   let k = i - 6
-  if j == 17 { return shell_at(k, p) }                      # struck (= the number of places)
+  if is_struck(j, PLACES) { return shell_at(k, p) }         # struck (= PLACES)
   if j >= 9 && j < 15 { return shell_at(k, p) * radiation(shell_f(k), 800.0) }
   if j == 15 { return 0.55 * shell_at(k, p) * radiation(shell_f(k), 800.0) }
   0.0
@@ -217,6 +219,29 @@ struct SpriteRow { pos: v4, velocity: v4, clock: v4, strike: v4, sound: v4 }
 struct MineRow { scalars_a: v4, scalars_b: v4, scalars_c: v4, deep: v4, jet_a: v4, jet_b: v4, wall: v4, sub: v4, valve: v4,
                  vent0: v4, vent1: v4, vent2: v4, vent3: v4, vent4: v4, vent5: v4, pulse: v4 }
 
+schedule sound_stage(modes, places) {
+  sound_tables(modes: modes, places: places)
+  table(Mine, row: MineRow, capacity: 1)
+  pass vessel_sources reads [FrameUniform, CameraTrack, Vessel, Sprites] writes [AudioEvents, AudioBusMeta, Mine, Push, Heard] {
+    dispatch("opening.wgsl", "sources", 1, bus: "../../../../stdlib/audio/bus_rows.wgsl",
+      noise: "../../../../stdlib/audio/noise.wgsl", levels: levels, throat: throat_law, strike: shell_law, place: place, ship: ship_law)
+  }
+  # Three stages, each on the sample of its cause: the bulb's air (mode 0), the hull that hears it at the mount (1..5), the glass (6..128).
+  ring(modes: modes, places: places, place: place, mode: mode, shape: shape, hear: hear, second: 5, third: 123)
+  # tap copies what the throat is given (the low layer, place 5) and the sources' pushes, for measurement:
+  # stream it with --table Tap=FILE.f32. It only reads; a bake that does not stream it hears nothing different.
+  table(Tap, row: Sample, capacity: 2500)
+  pass tap reads [FrameUniform] writes [Push, Heard, Tap] {
+    dispatch("opening.wgsl", "tap", 1, bus: "../../../../stdlib/audio/bus_rows.wgsl",
+      noise: "../../../../stdlib/audio/noise.wgsl", levels: levels, throat: throat_law, strike: shell_law, place: place, ship: ship_law)
+  }
+  pass vessel_throat reads [FrameUniform, CameraTrack] writes [Heard] {
+    dispatch("opening.wgsl", "throat", 1, bus: "../../../../stdlib/audio/bus_rows.wgsl",
+      noise: "../../../../stdlib/audio/noise.wgsl", levels: levels, throat: throat_law, strike: shell_law, place: place, ship: ship_law)
+  }
+  listen(places: places, place: place, mic: mic)
+}
+
 schedule Main {
   table(Dials, row: Dial, capacity: 261)
   table(Vessel, row: StateRow, capacity: 1)
@@ -238,24 +263,5 @@ schedule Main {
   }
 
   audio_bus_tables(events_cap: 16384, ticks_cap: 2048, stage_cap: 1, sectors_cap: 1)
-  sound_tables(modes: 129, places: 17)
-  table(Mine, row: MineRow, capacity: 1)
-  pass vessel_sources reads [FrameUniform, CameraTrack, Vessel, Sprites] writes [AudioEvents, AudioBusMeta, Mine, Push, Heard] {
-    dispatch("opening.wgsl", "sources", 1, bus: "../../../../stdlib/audio/bus_rows.wgsl",
-      noise: "../../../../stdlib/audio/noise.wgsl", levels: levels, throat: throat_law, strike: shell_law, place: place, ship: ship_law)
-  }
-  # Three stages, each on the sample of its cause: the bulb's air (mode 0), the hull that hears it at the mount (1..5), the glass (6..128).
-  ring(modes: 129, places: 17, place: place, mode: mode, shape: shape, hear: hear, second: 5, third: 123)
-  # tap copies what the throat is given (the low layer, place 5) and the sources' pushes, for measurement:
-  # stream it with --table Tap=FILE.f32. It only reads; a bake that does not stream it hears nothing different.
-  table(Tap, row: Sample, capacity: 2500)
-  pass tap reads [FrameUniform] writes [Push, Heard, Tap] {
-    dispatch("opening.wgsl", "tap", 1, bus: "../../../../stdlib/audio/bus_rows.wgsl",
-      noise: "../../../../stdlib/audio/noise.wgsl", levels: levels, throat: throat_law, strike: shell_law, place: place, ship: ship_law)
-  }
-  pass vessel_throat reads [FrameUniform, CameraTrack] writes [Heard] {
-    dispatch("opening.wgsl", "throat", 1, bus: "../../../../stdlib/audio/bus_rows.wgsl",
-      noise: "../../../../stdlib/audio/noise.wgsl", levels: levels, throat: throat_law, strike: shell_law, place: place, ship: ship_law)
-  }
-  listen(places: 17, place: place, mic: mic)
+  sound_stage(modes: 129, places: 17)
 }

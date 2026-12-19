@@ -1,28 +1,61 @@
 #!/usr/bin/env node
-// Bake and meter the opening scenes (opening.loft and its successors). Written by the
-// author of the opening, not the engine; check.js is the model and is not edited.
+// Bake and meter the opening scenes (opening.loft, roar.loft and their successors).
 //
 //   node bake.js gains                       low_gain of the study's ring-crystal and ring-bright (CPU, once)
-//   node bake.js run NAME SCENE [k=v ...]    one GPU bake of the first 6.5 s; `levels` expands to the five
-//                                            reference levels; `low=bowed|crystal|bright` sets low_gain
-//                                            TAPS=1 also streams Tap and Carried to use2/NAME-tap.f32, -carried.f32
-//   node bake.js metrics NAME                use1/NAME.json from the stem and the event log
-//   node bake.js dump NAME SCENE FRAMES [k=v ...]   swarm-only dump of Vessel, Sprites (identity proof)
+//   node bake.js run NAME SCENE [k=v ...] [--omit-pass PAT ...] [--check-finite]
+//                                            one GPU bake of FRAMES ticks (default 764 = 6.5 s; FRAMES=908 = 8 s; FRAMES=1390 = 13 s).
+//                                            `levels` expands to the five reference levels; `low=bowed|crystal|bright` sets low_gain.
+//                                            TAPS=tap streams Tap; TAPS=1 also streams Carried.
+//                                            Auto-retries agent-build exit 69 (queue timeout) with exponential backoff (F59).
+//                                            --omit-pass PAT matches pass names by exact name or prefix (F53).
+//                                            --check-finite verifies outputs and, on NaN/inf, isolates the first failing pass/tick in Push/Ring/Heard/Carried (F51).
+//   node bake.js check-finite FILE [FILE ...]   scan .wav32f or .f32 files for NaN/inf and print exact coordinates (F51)
+//   node bake.js passes SCENE [--omit-pass PAT ...]   list compute passes and preview --omit-pass prefix expansion (F53)
+//   node bake.js metrics NAME                use2/NAME.json from the stem and the event log
+//   node bake.js dump NAME SCENE FRAMES [k=v ...] [--omit-pass PAT ...]   swarm-only dump of Vessel, Sprites, Flies
 //   node bake.js compare NAME [USE1NAME]     use1/USE1NAME against use2/NAME over 0 to 6 s: residual dB re use1 rms, correlation
-//   node bake.js dial NAME SCENE knob=K metric=M target=T [lo= hi= tol= lo_from=STEM tie=LEVEL] [k=v ...]
-//                                            solve a knob for a measured target by bisection over bakes (Use 2)
-//   Metrics for dial (mono (L+R)/2): rms03 = rms of 0 to 3 s in dB; roar = rms of 1 to 3 s in dB; hit_over_roar = loudest 100 ms of 0 to 6 s above that rms, dB; hit = that loudest 100 ms, dB re 1.
-//   Target T: a number (the metric's value) or STEM+X / use1:STEM+X (the metric of that stem plus X dB).
+//   node bake.js dial NAME SCENE knob=K metric=M target=T [method=bisect|secant lo= hi= init= tol= lo_from= tie=] [k=v ...]
+//                                            solve a knob for a measured target by bisection or log-secant over bakes (F54)
+//   Metrics for dial (mono (L+R)/2): rms03 = rms 0-3 s dB; roar = rms 1-3 s dB; low400 / low400_db = 20-400 Hz rms 0-6 s dB;
+//     hit_over_roar = loudest 100 ms of 0-6 s above rms03, dB; hit = loudest 100 ms, dB re 1.
+//   Target T: a number (the metric's value) or [use1:|roar:]STEM+X (the metric of that stem plus X dB).
 //   Every bake appends to use2/bakes.jsonl (name, settings, wall seconds, why).
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os')
-const {execFileSync} = require('node:child_process')
+const {execFileSync, spawnSync} = require('node:child_process')
 
 const HERE = __dirname, STUDY = path.join(HERE, '..'), ROOT = path.join(HERE, '../../../..')
-const OUT = path.join(os.homedir(), 'git/loft/out/audio-engine'), CHECK = path.join(OUT, 'check'), USE = path.join(OUT, 'use2'), USE1 = path.join(OUT, 'use1')
-// FRAMES=1390 in the environment bakes the whole 13 s cue (roar.js does); 764 is the first 6.5 s.
+const OUT = path.join(os.homedir(), 'git/loft/out/audio-engine'), CHECK = path.join(OUT, 'check'), USE = path.join(OUT, 'use2'), USE1 = path.join(OUT, 'use1'), ROAR = path.join(OUT, 'roar')
+// FRAMES=1390 in the environment bakes the whole 13 s cue (roar.js does); 908 is 8 s; 764 is the first 6.5 s.
 const RATE = 48000, N = 500, LEAD = 140, FRAMES = Number(process.env.FRAMES) || 764, SIX = 6 * RATE
 fs.mkdirSync(path.join(USE, 'dial'), {recursive: true})
 const f32 = file => { const b = fs.readFileSync(file); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)) }
+const sleepMs = ms => { if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms) }
+
+// F58 resilience: ensure camera.bin and tables.json exist before invoking loft-tools dump.
+function ensureCamera() {
+  const camFile = path.join(CHECK, 'camera.bin'), tabFile = path.join(CHECK, 'tables.json')
+  if (!fs.existsSync(camFile) || !fs.existsSync(tabFile)) {
+    console.log('check/camera.bin or check/tables.json missing; regenerating via check.js camera')
+    execFileSync('node', [path.join(HERE, 'check.js'), 'camera'], {cwd: ROOT, stdio: 'inherit'})
+  }
+}
+
+// F59: run agent-build with automatic exponential backoff retries on exit code 69 (queue timeout).
+function runAgentBuild(cmd, {maxRetries = Number(process.env.BAKE_RETRIES ?? 8), baseBackoffS = Number(process.env.BAKE_BACKOFF_S ?? 15)} = {}) {
+  let attempt = 0, last = null
+  const t0 = Date.now()
+  while (true) {
+    last = spawnSync(cmd[0], cmd.slice(1), {cwd: ROOT, stdio: ['inherit', 'inherit', 'pipe'], maxBuffer: 1 << 26})
+    if (last.stderr) process.stderr.write(last.stderr)
+    if (last.status !== 69 || attempt >= maxRetries) {
+      return {...last, retries: attempt, wall_s: (Date.now() - t0) / 1000}
+    }
+    const delayS = Math.min(300, baseBackoffS * (2 ** attempt))
+    attempt++
+    console.error(`agent-build exited 69 (queue timeout); retry ${attempt}/${maxRetries} after ${delayS}s backoff...`)
+    sleepMs(delayS * 1000)
+  }
+}
 
 function gains() {
   const film = require(path.join(STUDY, 'film.js')), vessel = require(path.join(STUDY, 'engines/vessel.js'))
@@ -47,12 +80,34 @@ function gains() {
   console.log(result)
 }
 
+// Parse bake CLI tokens, separating --omit-pass PAT (F53) and --check-finite[=deep] (F51) from --set tokens.
+function parseFlags(tokens) {
+  const setTokens = [], omitPatterns = []
+  let checkFinite = false
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i]
+    if (t === '--omit-pass') {
+      if (i + 1 >= tokens.length) throw Error('--omit-pass requires a pass name or prefix')
+      omitPatterns.push(tokens[++i])
+    } else if (t.startsWith('--omit-pass=')) {
+      omitPatterns.push(t.slice('--omit-pass='.length))
+    } else if (t === '--check-finite') {
+      checkFinite = 'normal'
+    } else if (t === '--check-finite=deep') {
+      checkFinite = 'deep'
+    } else {
+      setTokens.push(t)
+    }
+  }
+  return {setTokens, omitPatterns, checkFinite}
+}
+
 function sets(tokens) {
   const ref = JSON.parse(fs.readFileSync(path.join(CHECK, 'reference.json'))), out = []
   for (const t of tokens) {
     if (t === 'levels') for (const [k, v] of Object.entries(ref.levels)) out.push([k, v])
     else if (t.startsWith('low=')) out.push(['low_gain', JSON.parse(fs.readFileSync(path.join(USE1, 'gains.json')))[t.slice(4)]])
-    else if (t.startsWith('lowx=')) { // low=crystal*2.5
+    else if (t.startsWith('lowx=')) { // lowx=crystal*2.5
       const [name, k] = t.slice(5).split('*')
       out.push(['low_gain', JSON.parse(fs.readFileSync(path.join(USE1, 'gains.json')))[name] * Number(k)])
     } else out.push(t.split('='))
@@ -73,65 +128,269 @@ function holes(scene) {
   }
 }
 
+function resolveScenePath(scene) {
+  if (path.isAbsolute(scene) && fs.existsSync(scene)) return scene
+  const local = path.join(HERE, scene)
+  if (fs.existsSync(local)) return local
+  return path.join(ROOT, scene)
+}
+
+// Expand every module with `loft show` once, returning [{name, wgsl}].
+function showModules(scenePath) {
+  const show = execFileSync(path.join(ROOT, 'target/lab/loft'), ['show', scenePath], {cwd: ROOT, maxBuffer: 1 << 28}).toString()
+  const parts = show.split(/^\/\/ ===== module (\w+) =====$/m).slice(1)
+  const out = []
+  for (let i = 0; i < parts.length; i += 2) {
+    if (/^(cull|classify|present|Vis|Shade)/.test(parts[i])) continue
+    out.push({name: parts[i], wgsl: parts[i + 1]})
+  }
+  return out
+}
+
+// F53: list compute pass names and expand --omit-pass prefixes into exact pass names before hitting the GPU queue.
+function scenePasses(scenePath) {
+  return showModules(scenePath).map(m => m.name)
+}
+
+function expandOmitPasses(scenePath, patterns, {optional = false} = {}) {
+  if (!patterns.length) return []
+  const passes = scenePasses(scenePath), matched = []
+  for (const pat of patterns) {
+    const hits = passes.filter(p => p === pat || p.startsWith(pat))
+    if (!hits.length) {
+      if (optional) continue
+      throw Error(`--omit-pass ${JSON.stringify(pat)} matches no pass in ${path.basename(scenePath)} (available: ${passes.join(', ')})`)
+    }
+    for (const h of hits) if (!matched.includes(h)) matched.push(h)
+  }
+  return matched
+}
+
 // loft check does not read WGSL (friction F20): expand every module with `loft show` and give it to naga.
+// Also checks F49 place-count consistency between const PLACES and expanded ring/listen modules.
 function validate(scene) {
+  const scenePath = resolveScenePath(scene)
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bake-naga-'))
-  const show = execFileSync(path.join(ROOT, 'target/lab/loft'), ['show', path.join(HERE, scene)], {cwd: ROOT, maxBuffer: 1 << 28}).toString()
+  const mods = showModules(scenePath)
+  const pCounts = new Map()
   let n = 0
-  for (const part of show.split(/^\/\/ ===== module (\w+) =====$/m).slice(1).reduce((a, x, i, all) => i % 2 ? a : [...a, [x, all[i + 1]]], [])) {
-    if (/^(cull|classify|present|Vis|Shade)/.test(part[0])) continue
-    const file = path.join(dir, part[0] + '.wgsl')
-    fs.writeFileSync(file, part[1])
+  for (const {name, wgsl} of mods) {
+    const pm = /^\s*const P:\s*u32\s*=\s*(\d+)u;/m.exec(wgsl)
+    if (pm) pCounts.set(name, Number(pm[1]))
+    const file = path.join(dir, name + '.wgsl')
+    fs.writeFileSync(file, wgsl)
     try { execFileSync(path.join(os.homedir(), '.cargo/bin/naga'), [file], {stdio: 'pipe'}) }
-    catch (e) { throw Error(`${scene}: naga rejects module ${part[0]}:\n${e.stderr}`) }
+    catch (e) { fs.rmSync(dir, {recursive: true}); throw Error(`${scene}: naga rejects module ${name}:\n${e.stderr}`) }
     n++
   }
   fs.rmSync(dir, {recursive: true})
+  // F49 guard: verify all ring/listen modules agree on P and match `const PLACES: u = N` when declared.
+  const uniqueP = [...new Set(pCounts.values())]
+  if (uniqueP.length > 1) {
+    throw Error(`${scene}: mismatched place counts across passes: ${[...pCounts.entries()].map(([k, v]) => `${k}=${v}`).join(', ')}`)
+  }
+  if (uniqueP.length === 1 && fs.existsSync(scenePath)) {
+    const src = fs.readFileSync(scenePath, 'utf8')
+    const cm = /^\s*const\s+PLACES\s*:\s*u\s*=\s*(\d+)/m.exec(src)
+    if (cm && Number(cm[1]) !== uniqueP[0]) {
+      throw Error(`${scene}: const PLACES = ${cm[1]} disagrees with schedule places = ${uniqueP[0]}`)
+    }
+  }
   return n
 }
 
-// Bake the first 6.5 s into use2/NAME.*, append the record to bakes.jsonl, return the wall seconds (GPU queue included).
-function run(name, scene, tokens, why = '') {
+// ---- F51: finiteness scanners for WAV32F and raw F32 / Ring table dumps ----
+function scanWav32f(file) {
+  const b = fs.readFileSync(file)
+  let at = 12
+  while (at + 8 <= b.length && b.toString('latin1', at, at + 4) !== 'data') at += 8 + b.readUInt32LE(at + 4)
+  const len = (b.length - at - 8) & ~7
+  const all = new Float32Array(b.buffer.slice(b.byteOffset + at + 8, b.byteOffset + at + 8 + len))
+  let bad = 0, first = null
+  for (let i = 0; i < all.length; i++) {
+    const v = all[i]
+    if (!Number.isFinite(v)) {
+      bad++
+      if (!first) {
+        const frameSample = i >> 1, tick = Math.floor(frameSample / N)
+        first = {sample_index: frameSample, channel: (i & 1) ? 'R' : 'L', tick, time_s: +(frameSample / RATE).toFixed(6), value: String(v)}
+      }
+    }
+  }
+  return {file, format: 'wav32f', floats_checked: all.length, non_finite_count: bad, finite: bad === 0, first}
+}
+
+function scanRawF32(file, {kind = 'f32', frames = null, places = null, modes = null} = {}) {
+  const b = fs.readFileSync(file)
+  const floats = new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + (b.length & ~3)))
+  let bad = 0, first = null
+  if (kind === 'Ring') {
+    // RingRow is vec4u(bitcast<u32>(re), bitcast<u32>(im), rng, dropped); check words 0 and 1 as f32.
+    const perTick = modes ? modes * 4 : (frames ? floats.length / frames : 4)
+    for (let i = 0; i + 1 < floats.length; i += 4) {
+      for (let w = 0; w < 2; w++) {
+        const v = floats[i + w]
+        if (!Number.isFinite(v)) {
+          bad++
+          if (!first) {
+            const idx = i + w, tick = Math.floor(idx / perTick), rem = idx - tick * perTick
+            first = {tick, sim_tick: tick - LEAD, time_s: +((tick - LEAD) / 96).toFixed(4), mode: Math.floor(rem / 4), field: w === 0 ? 're' : 'im', value: String(v)}
+          }
+        }
+      }
+    }
+    return {file, format: 'Ring', floats_checked: floats.length / 2, non_finite_count: bad, finite: bad === 0, first}
+  }
+  const perTick = frames ? Math.round(floats.length / frames) : null
+  for (let i = 0; i < floats.length; i++) {
+    const v = floats[i]
+    if (!Number.isFinite(v)) {
+      bad++
+      if (!first) {
+        const info = {index: i, value: String(v)}
+        if (perTick) {
+          const tick = Math.floor(i / perTick), rem = i - tick * perTick
+          info.tick = tick; info.sim_tick = tick - LEAD; info.time_s = +((tick - LEAD) / 96).toFixed(4)
+          if (kind === 'Push' && places) {
+            const cell = Math.floor(rem / 4), place = Math.floor(cell / N), sample = cell % N
+            info.place = place; info.sample = sample; info.field = ['x', 'y', 'z', 'w'][rem % 4]
+          } else if (kind === 'Heard' && places) {
+            info.place = Math.floor(rem / N); info.sample = rem % N
+          } else if (kind === 'Carried' && places) {
+            const cell = Math.floor(rem / 2); info.place = Math.floor(cell / N); info.sample = cell % N; info.ear = (rem & 1) ? 'R' : 'L'
+          }
+        }
+        first = info
+      }
+    }
+  }
+  return {file, format: kind, floats_checked: floats.length, non_finite_count: bad, finite: bad === 0, first}
+}
+
+function inferSceneDims(scenePath) {
+  const mods = showModules(scenePath)
+  let modes = null, places = null
+  for (const {wgsl} of mods) {
+    const mm = /^\s*const M:\s*u32\s*=\s*(\d+)u;/m.exec(wgsl)
+    const pm = /^\s*const P:\s*u32\s*=\s*(\d+)u;/m.exec(wgsl)
+    if (mm) modes = Number(mm[1])
+    if (pm) places = Number(pm[1])
+  }
+  return {modes, places}
+}
+
+// F51 deep diagnostic: re-run omitting listen_end (so Push and Heard aren't cleared) and stream raw Push/Ring/Heard/Carried.
+function diagnoseFinite(name, scene, setTokens, omitPasses) {
+  const scenePath = resolveScenePath(scene)
+  const {modes, places} = inferSceneDims(scenePath)
+  const diagDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bake-finite-'))
+  const tables = ['Push', 'Ring', 'Heard', 'Carried'].map(t => [t, path.join(diagDir, `${t}.f32`)])
+  const diagOmits = [...new Set([...omitPasses, ...expandOmitPasses(scenePath, ['listen_end'], {optional: true})])]
+  const cmd = [path.join(os.homedir(), '.local/bin/agent-build'), '--gpu-share', '--mem', '1', '--max-wait', '40',
+    path.join(ROOT, 'target/lab/loft-tools'), 'dump', scenePath, ...sets(setTokens),
+    ...diagOmits.flatMap(p => ['--omit-pass', p]),
+    '--stream', '--skip-render', '--fps', '96', '--start', String(-LEAD / 96), '--frames', String(FRAMES),
+    '--samples-per-frame', String(N), '--trim-leading-samples', String(LEAD * N),
+    '--tables', path.join(CHECK, 'tables.json'),
+    ...tables.flatMap(([t, f]) => ['--table', `${t}=${f}`])]
+  console.error(`[check-finite] running deep diagnostic probe (omitting listen_end) to isolate first NaN/inf...`)
+  const r = runAgentBuild(cmd)
+  const checks = {}
+  const stageOf = {Push: 'sources', Ring: 'ring', Heard: 'ring/throat', Carried: 'listen'}
+  let culprit = null
+  for (const [t, f] of tables) {
+    if (!fs.existsSync(f)) { checks[t] = {missing: true}; continue }
+    const res = scanRawF32(f, {kind: t, frames: FRAMES, places, modes})
+    checks[t] = {...res, file: t}
+    if (!res.finite && !culprit) culprit = {table: t, likely_pass: stageOf[t], first: res.first, non_finite_count: res.non_finite_count}
+  }
+  fs.rmSync(diagDir, {recursive: true})
+  const report = {name, scene, frames: FRAMES, modes, places, diag_exit: r.status, finite: !culprit, culprit, tables: checks}
+  const outPath = path.join(USE, name + '-finite.json')
+  fs.mkdirSync(path.dirname(outPath), {recursive: true})
+  fs.writeFileSync(outPath, JSON.stringify(report, null, 2))
+  console.error(`[check-finite] report written to ${outPath}: ${culprit ? `FIRST NON-FINITE in ${culprit.table} (${culprit.likely_pass}) at ${JSON.stringify(culprit.first)}` : 'all intermediate tables finite'}`)
+  return report
+}
+
+// Bake FRAMES ticks into use2/NAME.*, append the record to bakes.jsonl, return the bake seconds (GPU queue excluded).
+function run(name, scene, rawTokens, why = '') {
+  const {setTokens, omitPatterns, checkFinite} = parseFlags(rawTokens)
+  ensureCamera()
   holes(scene)
   validate(scene)
+  const scenePath = resolveScenePath(scene)
+  const omitPasses = expandOmitPasses(scenePath, omitPatterns)
   fs.mkdirSync(path.dirname(path.join(USE, name)), {recursive: true})
   const cmd = [path.join(os.homedir(), '.local/bin/agent-build'), '--gpu-share', '--mem', '1', '--max-wait', '40',
-    path.join(ROOT, 'target/lab/loft-tools'), 'dump', path.join(HERE, scene), ...sets(tokens),
+    path.join(ROOT, 'target/lab/loft-tools'), 'dump', scenePath, ...sets(setTokens),
+    ...omitPasses.flatMap(p => ['--omit-pass', p]),
     '--stream', '--skip-render', '--fps', '96', '--start', String(-LEAD / 96), '--frames', String(FRAMES),
     '--samples-per-frame', String(N), '--trim-leading-samples', String(LEAD * N),
     '--tables', path.join(CHECK, 'tables.json'),
     '--table', `AudioOutBlock=${path.join(USE, name + '.wav32f')}`,
     '--table', `AudioEvents=${path.join(USE, name + '-events.json')}`,
     // TAPS=1: also stream, per frame from the first lead frame (raw f32 is not trimmed), the scene's Tap rows and every
-    // place's carried signal at the ears (listen's Carried: 17 places x 500 samples x L, R). Their sum is the stem.
+    // place's carried signal at the ears (listen's Carried: places x 500 samples x L, R). Their sum is the stem.
     ...(process.env.TAPS === 'tap' ? ['--table', `Tap=${path.join(USE, name + '-tap.f32')}`] : process.env.TAPS ? ['--table', `Tap=${path.join(USE, name + '-tap.f32')}`, '--table', `Carried=${path.join(USE, name + '-carried.f32')}`] : [])]
   console.log(cmd.join(' '))
-  const t = Date.now()
-  // stderr is read for agent-build's "gpu acquired after XmYs": the queue wait is not the bake.
-  const r = require('node:child_process').spawnSync(cmd[0], cmd.slice(1), {cwd: ROOT, stdio: ['inherit', 'inherit', 'pipe'], maxBuffer: 1 << 26})
-  process.stderr.write(r.stderr)
+  const r = runAgentBuild(cmd)
   if (r.status !== 0) {
-    fs.appendFileSync(path.join(USE, 'bakes.jsonl'), JSON.stringify({name, scene, set: tokens, failed: r.status, why}) + '\n')
+    const errText = (r.stderr || '').toString()
+    fs.appendFileSync(path.join(USE, 'bakes.jsonl'), JSON.stringify({name, scene, set: setTokens, omit: omitPasses, retries: r.retries, failed: r.status, why}) + '\n')
+    if (checkFinite && /non-finite|NaN|inf/i.test(errText)) {
+      const diag = diagnoseFinite(name, scene, setTokens, omitPasses)
+      throw Error(`bake ${name} failed with non-finite sample: ${JSON.stringify(diag.culprit)}`)
+    }
     throw Error(`bake ${name} exited ${r.status}`)
   }
-  const wall = (Date.now() - t) / 1000, q = /acquired after (?:(\d+)m)?(\d+)s/.exec(r.stderr.toString())
+  const wall = r.wall_s, q = /acquired after (?:(\d+)m)?(\d+)s/.exec((r.stderr || '').toString())
   const queue = q ? Number(q[1] ?? 0) * 60 + Number(q[2]) : 0
-  console.log(`wall s ${wall} (GPU queue ${queue}, bake ${(wall - queue).toFixed(1)})`)
-  fs.appendFileSync(path.join(USE, 'bakes.jsonl'), JSON.stringify({name, scene, set: tokens, wall_s: wall, queue_s: queue, bake_s: wall - queue, why}) + '\n')
+  console.log(`wall s ${wall.toFixed(1)} (GPU queue ${queue}, bake ${(wall - queue).toFixed(1)}${r.retries ? `, retries ${r.retries}` : ''})`)
+  fs.appendFileSync(path.join(USE, 'bakes.jsonl'), JSON.stringify({name, scene, set: setTokens, omit: omitPasses, retries: r.retries, wall_s: wall, queue_s: queue, bake_s: wall - queue, why}) + '\n')
+  if (checkFinite) {
+    const wavScan = scanWav32f(path.join(USE, name + '.wav32f'))
+    const report = {name, scene, frames: FRAMES, wav: wavScan, finite: wavScan.finite}
+    for (const [label, suffix] of [['tap', '-tap.f32'], ['carried', '-carried.f32']]) {
+      const fp = path.join(USE, name + suffix)
+      if (fs.existsSync(fp)) {
+        const sc = scanRawF32(fp, {kind: label === 'carried' ? 'Carried' : 'f32', frames: FRAMES})
+        report[label] = sc
+        if (!sc.finite) report.finite = false
+      }
+    }
+    if (!report.finite || checkFinite === 'deep') {
+      report.deep = diagnoseFinite(name, scene, setTokens, omitPasses)
+      if (!report.deep.finite) report.finite = false
+    } else {
+      fs.writeFileSync(path.join(USE, name + '-finite.json'), JSON.stringify(report, null, 2))
+    }
+    console.log(`[check-finite] ${name}: finite=${report.finite} (${wavScan.floats_checked} wav floats checked)`)
+    if (!report.finite) throw Error(`check-finite failed for ${name}; see ${path.join(USE, name + '-finite.json')}`)
+  }
   return wall - queue
 }
 
-function dump(name, scene, frames, tokens) {
-  const fork = scene.includes('opening'), tables = path.join(USE, 'dials-only.json')
-  if (!fork) fs.writeFileSync(tables, JSON.stringify({Dials: JSON.parse(fs.readFileSync(path.join(CHECK, 'tables.json'))).Dials}))
+function dump(name, scene, frames, rawTokens) {
+  const {setTokens, omitPatterns} = parseFlags(rawTokens)
+  ensureCamera()
+  const local = fs.existsSync(path.join(HERE, scene))
+  const scenePath = resolveScenePath(scene)
+  const tables = path.join(USE, 'dials-only.json')
+  if (!local) fs.writeFileSync(tables, JSON.stringify({Dials: JSON.parse(fs.readFileSync(path.join(CHECK, 'tables.json'))).Dials}))
+  // F53: expand pass prefixes (e.g. `ring` -> ring_first, ring_first_heard, ..., ring_third_heard; `listen` -> listen, listen_end).
+  const defaultOmits = local ? expandOmitPasses(scenePath, ['vessel_sources', 'ring', 'tap', 'vessel_throat', 'listen'], {optional: true}) : []
+  const userOmits = expandOmitPasses(scenePath, omitPatterns)
+  const omits = [...new Set([...defaultOmits, ...userOmits])]
   const cmd = [path.join(os.homedir(), '.local/bin/agent-build'), '--gpu-share', '--mem', '1', '--max-wait', '40',
-    path.join(ROOT, 'target/lab/loft-tools'), 'dump', path.join(fork ? HERE : ROOT, scene), ...sets(tokens),
-    ...(fork ? ['--omit-pass', 'vessel_sources', '--omit-pass', 'ring', '--omit-pass', 'vessel_throat', '--omit-pass', 'listen'] : []),
+    path.join(ROOT, 'target/lab/loft-tools'), 'dump', scenePath, ...sets(setTokens),
+    ...omits.flatMap(p => ['--omit-pass', p]),
     '--skip-render', '--fps', '96', '--start', String(-LEAD / 96), '--frames', String(frames),
-    '--tables', fork ? path.join(CHECK, 'tables.json') : tables,
+    '--tables', local ? path.join(CHECK, 'tables.json') : tables,
     ...['Vessel', 'Sprites', 'Flies'].flatMap(t => ['--table', `${t}=${path.join(USE, `${name}-${t}.f32`)}`])]
   console.log(cmd.join(' '))
-  execFileSync(cmd[0], cmd.slice(1), {cwd: ROOT, stdio: 'inherit'})
+  const r = runAgentBuild(cmd)
+  if (r.status !== 0) throw Error(`dump ${name} exited ${r.status}`)
 }
 
 // Bit-for-bit comparison of the film's swarm and the fork: Vessel whole, and the first `kept` floats of
@@ -164,7 +423,8 @@ function wav(file) {
   const b = fs.readFileSync(file)
   let at = 12
   while (b.toString('latin1', at, at + 4) !== 'data') at += 8 + b.readUInt32LE(at + 4)
-  const all = new Float32Array(b.buffer.slice(b.byteOffset + at + 8)), n = all.length >> 1
+  const len = (b.length - at - 8) & ~7
+  const all = new Float32Array(b.buffer.slice(b.byteOffset + at + 8, b.byteOffset + at + 8 + len)), n = all.length >> 1
   const L = new Float32Array(n), R = new Float32Array(n)
   for (let i = 0; i < n; i++) { L[i] = all[2 * i]; R[i] = all[2 * i + 1] }
   return {L, R}
@@ -204,7 +464,7 @@ function events(file) {
   return out
 }
 
-// The two numbers `dial` aims at, on (L+R)/2: rms of 0 to 3 s, and the loudest 100 ms (hop 10 ms) of 0 to 6 s.
+// The metrics `dial` aims at, on (L+R)/2: rms 0-3 s, rms 1-3 s, loudest 100 ms of 0-6 s, and 20-400 Hz rms of 0-6 s (F54).
 function dialMetrics(file) {
   const {L, R} = wav(file), mono = new Float32Array(SIX)
   for (let i = 0; i < SIX; i++) mono[i] = (L[i] + R[i]) / 2
@@ -220,7 +480,27 @@ function dialMetrics(file) {
   // 1 to 3 s: the roar alone. The first second is the pressure pulse of the first flashes, so rms03 does not follow roar_trim.
   let r = 0
   for (let i = RATE; i < 3 * RATE; i++) r += mono[i] * mono[i]
-  return {roar_db: 20 * Math.log10(Math.sqrt(r / (2 * RATE))), hit_db: 20 * Math.log10(hit), rms03_db: 20 * Math.log10(rms03), hit_over_rms03_db: 20 * Math.log10(hit / rms03), hit_100ms_rms: hit, rms03}
+  // F54: 20 to 400 Hz rms over 0 to 6 s (Hann-windowed 524288-point FFT, matching roar.js).
+  const size = 1 << 19, re = new Float64Array(size), im = new Float64Array(size)
+  let wsum = 0
+  for (let i = 0; i < SIX; i++) {
+    const w = 0.5 - 0.5 * Math.cos(2 * Math.PI * (i + 0.5) / SIX)
+    re[i] = mono[i] * w; wsum += w * w
+  }
+  fft(re, im)
+  let e400 = 0
+  const hz = RATE / size
+  for (let k = Math.max(1, Math.ceil(20 / hz)); k <= Math.min(size / 2, Math.floor(400 / hz)); k++) {
+    e400 += 2 * (re[k] * re[k] + im[k] * im[k]) / (size * wsum)
+  }
+  const low400_rms = Math.sqrt(e400), low400_db = 10 * Math.log10(Math.max(e400, 1e-20))
+  return {
+    roar_db: 20 * Math.log10(Math.max(Math.sqrt(r / (2 * RATE)), 1e-10)),
+    hit_db: 20 * Math.log10(Math.max(hit, 1e-10)),
+    rms03_db: 20 * Math.log10(Math.max(rms03, 1e-10)),
+    hit_over_rms03_db: 20 * Math.log10(Math.max(hit, 1e-10) / Math.max(rms03, 1e-10)),
+    low400_db, low400_rms, hit_100ms_rms: hit, rms03
+  }
 }
 
 function metrics(name) {
@@ -272,8 +552,6 @@ function stage([name, title, note, rest]) {
 }
 
 // node bake.js sharing ALL CHAMBER THROAT: is the stem with both sounds on one hull the sum of the two alone?
-// r = ALL - (CHAMBER + THROAT), left channel and right. Reports rms of r against rms of ALL, per second, and the
-// throat as it sounds inside ALL (ALL - CHAMBER) against the throat alone, over the loudest 400 ms and elsewhere.
 function sharing(all, chamber, throat) {
   const A = wav(path.join(USE, all + '.wav32f')), C = wav(path.join(USE, chamber + '.wav32f')), T = wav(path.join(USE, throat + '.wav32f'))
   const rms = (x, from, to) => { let e = 0; for (let i = from; i < to; i++) e += x[i] * x[i]; return Math.sqrt(e / (to - from)) }
@@ -287,7 +565,6 @@ function sharing(all, chamber, throat) {
     for (let k = 0; k < 6; k++) perSecond.push({s: k, all_rms: rms(a, k * RATE, (k + 1) * RATE), residual_rms: rms(r, k * RATE, (k + 1) * RATE),
       residual_db: db(rms(r, k * RATE, (k + 1) * RATE) / rms(a, k * RATE, (k + 1) * RATE)),
       throat_alone_rms: rms(t, k * RATE, (k + 1) * RATE), throat_inside_all_rms: rms(inside, k * RATE, (k + 1) * RATE)})
-    // Loudest 400 ms of ALL
     let at = 0, top = 0
     for (let i = 0; i + 19200 <= n; i += 2400) { const v = rms(a, i, i + 19200); if (v > top) { top = v; at = i } }
     out[ch] = {residual_db_whole_0_6s: db(rms(r, 0, n) / rms(a, 0, n)), per_second: perSecond,
@@ -298,8 +575,7 @@ function sharing(all, chamber, throat) {
   console.log(JSON.stringify(out, null, 2))
 }
 
-// node bake.js compare NAME [USE1NAME]: sample-by-sample, per channel, over 0 to 6 s. Residual = use2 - use1; dB is
-// 20 log10 (rms residual / rms use1); correlation is Pearson. Also per second, to see where the residual lives.
+// node bake.js compare NAME [USE1NAME]: sample-by-sample, per channel, over 0 to 6 s.
 function compare(name, old = name) {
   const A = wav(path.join(USE1, old + '.wav32f')), B = wav(path.join(USE, name + '.wav32f')), out = {name, against: 'use1/' + old}
   const rms = (x, from, to) => { let e = 0; for (let i = from; i < to; i++) e += x[i] * x[i]; return Math.sqrt(e / (to - from)) }
@@ -315,68 +591,133 @@ function compare(name, old = name) {
   console.log(JSON.stringify(out))
 }
 
-// node bake.js dial NAME SCENE knob=K metric=M target=T [lo=1 hi=4 tol=0.1 lo_from=STEM] [k=v ...]
-// Bisection on log K between lo and hi. The metric must rise with the knob. Each probe is a bake of SCENE with K set
-// (use2/dial/NAME-pN.*); the probe that lands within tol dB becomes the stem NAME. lo_from = a stem whose metric is the
-// value at lo (saves the bake); hi is always baked, so a target hi cannot reach is an error, not a silent extrapolation.
+function resolveStemPath(spec) {
+  const m = /^(?:(use1|roar):)?([\w./-]+)$/.exec(spec)
+  if (!m) throw Error(`bad stem reference: ${spec}`)
+  const base = m[1] === 'use1' ? USE1 : m[1] === 'roar' ? ROAR : USE
+  return path.join(base, m[2].endsWith('.wav32f') ? m[2] : m[2] + '.wav32f')
+}
+
+// node bake.js dial NAME SCENE knob=K metric=M target=T [method=bisect|secant lo=1 hi=4 init=1 tol=0.1 lo_from=STEM tie=LEVEL max_probes=N] [k=v ...]
+// F54: supports method=secant (log-domain secant, 2-3 bakes for linear dB levels) and metric=low400 / low400_db (20-400 Hz, 0-6 s).
 function dial(name, scene, tokens) {
-  const opt = {lo: '1', hi: '4', tol: '0.1'}, rest = []
-  for (const t of tokens) { const m = /^(knob|metric|target|lo|hi|tol|lo_from|tie)=(.*)$/.exec(t); if (m) opt[m[1]] = m[2]; else rest.push(t) }
+  const opt = {method: 'bisect', lo: '1', hi: '4', tol: '0.1'}, rest = []
+  const explicit = new Set()
+  for (const t of tokens) {
+    const m = /^(knob|metric|target|method|lo|hi|init|tol|lo_from|tie|max_probes)=(.*)$/.exec(t)
+    if (m) { opt[m[1]] = m[2]; explicit.add(m[1]) } else rest.push(t)
+  }
   for (const k of ['knob', 'metric', 'target']) if (!opt[k]) throw Error('dial needs ' + k + '=')
-  const keyOf = {rms03: 'rms03_db', roar: 'roar_db', hit_over_roar: 'hit_over_rms03_db', hit: 'hit_db'}
-  if (!keyOf[opt.metric]) throw Error('metric: rms03, roar, hit_over_roar or hit')
+  if (!['bisect', 'secant'].includes(opt.method)) throw Error('method: bisect or secant')
+  const keyOf = {rms03: 'rms03_db', roar: 'roar_db', low400: 'low400_db', low400_db: 'low400_db', hit_over_roar: 'hit_over_rms03_db', hit: 'hit_db'}
+  if (!keyOf[opt.metric]) throw Error('metric: rms03, roar, low400, low400_db, hit_over_roar or hit')
   const measure = file => dialMetrics(file)[keyOf[opt.metric]]
   let target = Number(opt.target)
   if (Number.isNaN(target)) {
-    const m = /^(?:(use1):)?([\w-]+)([+-][\d.]+)$/.exec(opt.target)
-    if (!m) throw Error('target: a number or [use1:]STEM+dB')
-    target = measure(path.join(m[1] ? USE1 : USE, m[2] + '.wav32f')) + Number(m[3])
+    const m = /^((?:(?:use1|roar):)?[\w./-]+)([+-][\d.]+)$/.exec(opt.target)
+    if (!m) throw Error('target: a number or [use1:|roar:]STEM+dB')
+    target = measure(resolveStemPath(m[1])) + Number(m[2])
   }
+  const tol = Number(opt.tol)
+  const maxProbes = Number(opt.max_probes ?? (opt.method === 'secant' ? 8 : 14))
   const probes = []
   let seconds = 0
-  const probe = (x, label) => {
+  const probe = x => {
     const id = `dial/${name}-p${probes.length}`
-    // tie=KEY: a level the knob must carry with it (the choke ceiling, for the hit). Its reference value is scaled by the
-    // knob and `levels` stops setting it, so one --set per key.
     const ref = JSON.parse(fs.readFileSync(path.join(CHECK, 'reference.json'))).levels
     const toks = rest.flatMap(t => t === 'levels' && opt.tie ? Object.entries(ref).filter(([k]) => k !== opt.tie).map(([k, v]) => `${k}=${v}`) : [t])
     if (opt.tie) toks.push(`${opt.tie}=${ref[opt.tie] * x}`)
-    seconds += run(id, scene, [...toks, `${opt.knob}=${x}`], `dial ${name}: ${opt.knob}=${x}${opt.tie ? ' tie ' + opt.tie : ''}`)
+    seconds += run(id, scene, [...toks, `${opt.knob}=${x}`], `dial(${opt.method}) ${name}: ${opt.knob}=${x}${opt.tie ? ' tie ' + opt.tie : ''}`)
     const value = measure(path.join(USE, id + '.wav32f'))
     probes.push({id, [opt.knob]: x, value, error_db: value - target})
-    console.log(`probe ${probes.length}: ${opt.knob}=${x.toFixed(4)} ${opt.metric}=${value.toFixed(3)} (target ${target.toFixed(3)})`)
+    console.log(`probe ${probes.length}: ${opt.knob}=${x.toFixed(5)} ${opt.metric}=${value.toFixed(3)} (target ${target.toFixed(3)})`)
     return value
   }
-  let lo = Number(opt.lo), hi = Number(opt.hi)
-  const vlo = opt.lo_from ? measure(path.join(USE, opt.lo_from + '.wav32f')) : probe(lo)
-  if (vlo > target) throw Error(`dial: already above target at ${opt.knob}=${lo} (${vlo.toFixed(2)} > ${target.toFixed(2)})`)
-  if (probe(hi) < target) throw Error(`dial: ${opt.knob}=${hi} does not reach the target`)
-  let won = Math.abs(probes[probes.length - 1].error_db) <= Number(opt.tol) ? probes.length - 1 : -1
-  while (won < 0) {
-    const mid = Math.sqrt(lo * hi), v = probe(mid)
-    if (Math.abs(v - target) <= Number(opt.tol)) won = probes.length - 1
-    else if (v < target) lo = mid
-    else hi = mid
-    if (probes.length > 14) throw Error('dial: 14 probes without landing; widen tol')
+  let won = -1
+  if (opt.method === 'secant') {
+    const minK = explicit.has('lo') ? Number(opt.lo) : 1e-6
+    const maxK = explicit.has('hi') ? Number(opt.hi) : 1e6
+    const clampK = k => Math.max(minK, Math.min(maxK, k))
+    let x0 = clampK(Number(opt.init ?? opt.lo))
+    let v0
+    if (opt.lo_from) {
+      v0 = measure(resolveStemPath(opt.lo_from))
+      console.log(`init (from ${opt.lo_from}): ${opt.knob}=${x0.toFixed(5)} ${opt.metric}=${v0.toFixed(3)} (target ${target.toFixed(3)})`)
+    } else {
+      v0 = probe(x0)
+      if (!Number.isFinite(v0) || v0 < -150) throw Error(`dial(secant): ${opt.knob}=${x0} gave silent/broken metric ${v0}`)
+      if (Math.abs(v0 - target) <= tol) won = probes.length - 1
+    }
+    let x1 = clampK(x0 * 10 ** ((target - v0) / 20))
+    while (won < 0) {
+      if (probes.length >= maxProbes) throw Error(`dial(secant): ${maxProbes} probes without landing within ${tol} dB`)
+      const v1 = probe(x1)
+      if (!Number.isFinite(v1) || v1 < -150) throw Error(`dial(secant): ${opt.knob}=${x1} gave silent/broken metric ${v1}`)
+      if (Math.abs(v1 - target) <= tol) { won = probes.length - 1; break }
+      const dlog = Math.log10(x1 / x0), dv = v1 - v0
+      const slope = Math.abs(dv) > 1e-6 && Math.abs(dlog) > 1e-9 ? dv / dlog : 20
+      const stepLog = Math.max(-2, Math.min(2, (target - v1) / slope))
+      const x2 = clampK(x1 * 10 ** stepLog)
+      x0 = x1; v0 = v1; x1 = x2
+    }
+  } else {
+    let lo = Number(opt.lo), hi = Number(opt.hi)
+    const vlo = opt.lo_from ? measure(resolveStemPath(opt.lo_from)) : probe(lo)
+    if (vlo > target) throw Error(`dial: already above target at ${opt.knob}=${lo} (${vlo.toFixed(2)} > ${target.toFixed(2)})`)
+    if (probe(hi) < target) throw Error(`dial: ${opt.knob}=${hi} does not reach the target`)
+    won = Math.abs(probes[probes.length - 1].error_db) <= tol ? probes.length - 1 : -1
+    while (won < 0) {
+      const mid = Math.sqrt(lo * hi), v = probe(mid)
+      if (Math.abs(v - target) <= tol) won = probes.length - 1
+      else if (v < target) lo = mid
+      else hi = mid
+      if (probes.length >= maxProbes) throw Error(`dial: ${maxProbes} probes without landing; widen tol`)
+    }
   }
   const w = probes[won]
   for (const ext of ['.wav32f', '-events.json']) fs.copyFileSync(path.join(USE, w.id + ext), path.join(USE, name + ext))
-  const result = {name, scene, knob: opt.knob, metric: opt.metric, target, solved: w[opt.knob], achieved: w.value, error_db: w.error_db,
+  const result = {name, scene, method: opt.method, knob: opt.knob, metric: opt.metric, target, solved: w[opt.knob], achieved: w.value, error_db: w.error_db,
     bakes: probes.length, seconds_wall: seconds, lo_from: opt.lo_from ?? null, probes}
   fs.writeFileSync(path.join(USE, name + '-dial.json'), JSON.stringify(result, null, 2))
   console.log(JSON.stringify({...result, probes: undefined}))
   metrics(name)
 }
 
-const [, , step, ...args] = process.argv
-if (step === 'gains') gains()
-else if (step === 'run') run(args[0], args[1], args.slice(2), process.env.WHY ?? '')
-else if (step === 'dump') dump(args[0], args[1], Number(args[2]), args.slice(3))
-else if (step === 'metrics') metrics(args[0])
-else if (step === 'sharing') sharing(args[0], args[1], args[2])
-else if (step === 'identity') identity(args[0], args[1])
-else if (step === 'stage') stage(args)
-else if (step === 'compare') compare(args[0], args[1])
-else if (step === 'dial') dial(args[0], args[1], args.slice(2))
-else if (step === 'validate') console.log(validate(args[0]), 'modules valid')
-else { console.error('usage: bake.js gains | run NAME SCENE [k=v...] | dump NAME SCENE FRAMES | metrics NAME'); process.exit(2) }
+function checkFiniteCli(files) {
+  if (!files.length) throw Error('usage: bake.js check-finite FILE [FILE ...]')
+  const results = []
+  let ok = true
+  for (const f of files) {
+    const r = f.endsWith('.wav32f') ? scanWav32f(f) : scanRawF32(f, {kind: /ring/i.test(path.basename(f)) ? 'Ring' : 'f32'})
+    results.push(r)
+    if (!r.finite) ok = false
+  }
+  console.log(JSON.stringify(results.length === 1 ? results[0] : results, null, 2))
+  if (!ok) process.exit(1)
+}
+
+function passesCli(scene, rawTokens) {
+  const scenePath = resolveScenePath(scene)
+  const {omitPatterns} = parseFlags(rawTokens)
+  const all = scenePasses(scenePath)
+  const omitted = expandOmitPasses(scenePath, omitPatterns)
+  console.log(JSON.stringify({scene, passes: all, omitted, kept: all.filter(p => !omitted.includes(p))}, null, 2))
+}
+
+if (require.main === module) {
+  const [, , step, ...args] = process.argv
+  if (step === 'gains') gains()
+  else if (step === 'run') run(args[0], args[1], args.slice(2), process.env.WHY ?? '')
+  else if (step === 'dump') dump(args[0], args[1], Number(args[2]), args.slice(3))
+  else if (step === 'metrics') metrics(args[0])
+  else if (step === 'sharing') sharing(args[0], args[1], args[2])
+  else if (step === 'identity') identity(args[0], args[1])
+  else if (step === 'stage') stage(args)
+  else if (step === 'compare') compare(args[0], args[1])
+  else if (step === 'dial') dial(args[0], args[1], args.slice(2))
+  else if (step === 'validate') console.log(validate(args[0]), 'modules valid')
+  else if (step === 'passes') passesCli(args[0], args.slice(1))
+  else if (step === 'check-finite') checkFiniteCli(args)
+  else { console.error('usage: bake.js gains | run NAME SCENE [k=v...] [--omit-pass PAT] [--check-finite] | dump NAME SCENE FRAMES | metrics NAME | dial ... | passes SCENE | check-finite FILE...'); process.exit(2) }
+}
+module.exports = {dialMetrics, scanWav32f, scanRawF32, expandOmitPasses, scenePasses, validate}

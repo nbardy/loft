@@ -7,6 +7,9 @@
 #   place(j: u) -> v4      [x, y, z] m; w > 0 through air at gain w, w < 0 through
 #                          the structure at gain -w, w = 0 not heard
 #   mic(eye: v3) -> v2     [reference distance m, obstruction 0..1] at a camera position
+#   gate(j: u, eye: v3) -> v2   optional: [gain, cutoff Hz] of place j for a listener at eye:
+#                          a door between the place and the ear (cutoff 0 leaves the top alone).
+#                          It applies to conducted places too. Leave it out and every door is open.
 # It writes `block` stereo frames per tick to AudioOutBlock for `loft-tools dump --stream`.
 use stdlib::audio::spatial::propagation::{arrival_path}
 
@@ -16,18 +19,20 @@ pub struct StereoRow { l: f, r: f }
 
 # A microphone in open air, one metre of reference distance.
 pub fn open_air(eye: v3) -> v2 { [1.0, 0.0] }
+# Every place reaches the listener, with its top.
+pub fn open_gate(j: u, eye: v3) -> v2 { [1.0, 0.0] }
 
-pub schedule listen(places, place, mic, block = 500, rate = 48000, hz = 96) {
+pub schedule listen(places, place, mic, gate = open_gate, block = 500, rate = 48000, hz = 96) {
   table(Tape, row: TapeRow, capacity: places * 4096)
   table(Ears, row: EarRow, capacity: places * 2)
   table(Carried, row: StereoRow, capacity: places * block)
   table(AudioOutBlock, row: StereoRow, capacity: block)
   pass listen reads [FrameUniform, CameraTrack] writes [Heard, Tape, Ears, Carried] {
     dispatch("listen.wgsl", "carry", places, bus: "../bus_rows.wgsl",
-      places: places, block: block, rate: rate, hz: hz, place: place, mic: mic, path: arrival_path)
+      places: places, block: block, rate: rate, hz: hz, place: place, mic: mic, gate: gate, path: arrival_path)
   }
   pass listen_end reads [FrameUniform] writes [Heard, Push, Carried, AudioOutBlock] {
     dispatch("listen.wgsl", "end_tick", (block + 63) / 64, bus: "../bus_rows.wgsl",
-      places: places, block: block, rate: rate, hz: hz, place: place, mic: mic, path: arrival_path)
+      places: places, block: block, rate: rate, hz: hz, place: place, mic: mic, gate: gate, path: arrival_path)
   }
 }

@@ -941,3 +941,39 @@ switch kind { case 1u: { comb(&r, e, g, s); } case 2u: { furnace(&r, e, g, s); }
 (*st).slot[k] = r;
 ```
 Wanted: a row that is an array of structs a function can take by pointer into storage, or `Mine` rows by index with no copy.
+
+Revision 2 of the roars (cascade combustion, burst furnace, jet-tailed bloom; whirl dropped) added these:
+
+**F57. A table dump without `--stream` writes one row, silently.** The whirl decision needed the eight sector lights per tick;
+`--table Vessel=FILE` alone gave the last state only (160 bytes), after a 6 minute queue. The flag that makes it per frame is the
+one the audio bakes already pass:
+```
+loft-tools dump ... --stream --skip-render --fps 96 --frames 1390 --table Vessel=vessel-stream.f32     # 1390 rows of 40 floats
+```
+Wanted: a table dump says how many rows it wrote, and a one-row result for a many-frame run is a warning.
+
+**F58. Everything the bakes read from `out/audio-engine/check/` can vanish, and only one of its files has a one-line recipe.** A disk
+cleanup removed `camera.bin`; every bake then failed with "No such file" and my retry loop spent its tries on it. The camera
+track is 6 lines in `check.js prepare` (the rest of `prepare` runs the JavaScript reference for minutes), so I copied them:
+```
+for (let k = 0; k < ticks; k++) { const {side, up, front, roll, eye} = lens(k / 96, 1200, 520, {}), c = Math.cos(roll), s = Math.sin(roll)
+  cam.set([...eye, k / 96, ...front, 0, ...side.map((v, i) => v * c + up[i] * s), 1, ...up.map((v, i) => v * c - side[i] * s), 0, 0, 0, 0, 343], k * 20) }
+```
+Roar 0 came back bit-identical to revision 1, so the copy is the same track. Wanted: `check.js camera` as its own step.
+
+**F59. `agent-build` gives up after 40 minutes and bake.js turns that into a thrown error, so a long script dies on queue weather.** While the disk gate (20 GiB)
+held every GPU job, `exit 69` ended a six-step chain in a second each, with the earlier logs left looking like results. The chain
+now retries a step up to 8 times (`chain7.js`, 8 lines). Wanted: `bake.js run` retries exit 69 itself, and `agent-build` names the gate (disk) in
+the queue line, not only "waiting for pid".
+
+**F60. The page matched every row's loudness, which hid how the three sounds sit against each other.** Only when the owner reacted to
+another study did the measure exist: for the reference roar under crystal, over 0 to 6 s in 20 to 400 Hz, the roar is -14.0 dB against the film's own
+background (throat, rotor, air, fizz), and the shell with strikes and the hit is +4.1 dB against the roar. Getting the three apart cost a shell-only bake per shell
+(`roar_trim=0`), a band-rms in the page (a 20-line FFT copied in), and a decomposition that is only approximately additive:
+roar-alone plus shell-only against the full stem is -46.9 dB, because the throat is nonlinear. Wanted: `ring` can write named source groups to separate
+`Heard` rows, so a stem and its parts come from one bake, and the page reports part-against-part levels for every row.
+
+**F61. The whirl's sectors move and `listen` does not show it.** The sector lights (words 12 to 19 of `Vessel`) run 0.01 to 0.9 and differ by 2 to 10 times between
+sectors, yet the left-right level difference of eight independent wall sources is 0.4 dB, and 0.5 dB with each sector weighted by `(s / mean s)^2`. My reading, not tested:
+the camera is on the axis, equidistant from every wall place, and below 400 Hz a head model gives almost no level difference, so only phase and delay cues remain and the
+sources are independent noise. The whirl is dropped. Wanted: `listen` printing per-place left and right level, so "why no swing" is a table, not a theory (`Carried` has it, at 94 MB a bake).
