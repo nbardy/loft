@@ -121,9 +121,12 @@ module.exports={
       stills:[{caption:'reference 1',image:'out/serenity-studies/inserts-round3/reference/cockpit-ref-1.jpg'},
         {caption:'reference 2',image:'out/serenity-studies/inserts-round3/reference/cockpit-ref-2.jpg'},
         {caption:'real cabin, Cockpit-B (round 3)',image:'out/serenity-studies/inserts-round3/decide/realcabin-cockpit-b.webp'}]},
-    {name:'sign', title:'Sign: round 2 paint with the light widened, and the relief on top of it',
-      line:'Left: round 2\'s paints with the skirt only (0.15 of the core under a cos^0.5 cone, out to 0.30). Right: the same, plus relief: the lettering and rings slightly raised with a bevel that catches the lamp and a thin shadow below each stroke, the disc a shallow dome, bare steel only at the rim and fasteners. Lamp steady, frame 60.',
-      stills:[{caption:'round 2 paint, light widened',shot:'sign',frame:60,patch:{light:{dark:.16,boost:2.4,spot:3,skirt:.15,skirtSpot:.5,finishes:false}}},
-        {caption:'with relief',shot:'sign',frame:60}]}
+    {name:'sign', title:'Sign: metal, yellow paint and the red circle',
+      line:'Earlier: the polished-metal rework (letters went dark) and the gold relief (sign-1). New: each letter a yellow-gold painted face with a polished brass bevel, the paint worn through at the edges and in chips; the rings bare polished brass; the red disc as it was. Lamp steady, frame 60. The base-colour and roughness channels show the three finishes are distinct.',
+      stills:[{caption:'earlier: polished metal rework',image:'out/serenity-studies/inserts-round3/decide/sign-metal-rework.webp'},
+        {caption:'earlier: gold with relief (sign-1)',image:'out/serenity-studies/inserts-round3/decide/sign-relief-gold.webp'},
+        {caption:'new: metal, yellow paint, red circle',shot:'sign',frame:60},
+        {caption:'new, base colour channel',shot:'sign',frame:60,patch:{channel:1}},
+        {caption:'new, roughness channel',shot:'sign',frame:60,patch:{channel:3}}]}
   ]
 }

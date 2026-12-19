@@ -80,17 +80,24 @@ fn plateFinish(a0:Alloy,rest:vec3f,restNormal:vec3f,color:vec3f,code:f32)->Alloy
     let shade=(1.-.55*(1.-smoothstep(-.3,.3,min(below,ringDistance(length(p+vec2f(0.,1.4)))))))
              ;
     if code==157. || code==154. {
-        // Gold paint (round 2's body colour and roughness kept: the source of
-        // the letters' brightness), raised slightly: the bevel tilts the
-        // outer .7 of each stroke and ring a little, so its edges catch the
-        // lamp and its lower edges darken. A clear coat is approximated by a
-        // lower roughness on the bevel only.
-        let onRing=ring<stroke.x;
+        // Three finishes on the plate: the rings and each letter's bevel are
+        // bare polished brass (dark body, sharp glints); each letter's face is
+        // round 2's yellow-gold paint (bright, semi-matte), worn through to
+        // the brass at its edges and in a few chips; the disc stays enamel.
+        let onRing=code==154. || ring<stroke.x;
         let d=select(stroke.x,ring,onRing);
         let bevel=smoothstep(-.7,0.,d);
         let out2=select(stroke.yz,p/max(r,1.e-3)*sign(select(r-49.,r-59.,code==154.)),onRing);
         a.normal=normalize(restNormal+bevel*.35*normalize(tilt*out2.x+lift*out2.y+1.e-5));
-        a.rough=mix(a.rough,.18,bevel);
+        let brass=vec3f(.90,.68,.34);
+        var bare=1.;
+        if !onRing {
+            let chip=step(.74,lsNoise(rest*1500.))*smoothstep(.15,.5,bevel);
+            bare=clamp(max(smoothstep(.55,.85,bevel),chip),0.,1.);
+        }
+        a.base=mix(a.base,brass,bare);
+        a.metal=mix(.05,1.,bare);
+        a.rough=mix(.42,.14,bare);
     }else if code==34. {
         // Round 2's disc on a shallow dome, a touch glossier, with the
         // letters' shadows.
