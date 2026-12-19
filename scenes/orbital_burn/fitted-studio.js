@@ -194,7 +194,7 @@ function controlsFor(studio){
   let settings={...rig.settings},state={...first},adjust={},playing=false,origin
   // Camera and light edits survive a grid or engine change. Leave all
   // unedited properties under the control of the authored camera path.
-  const cameraKeys=['aim','yaw','pitch','range','size','near']
+  const cameraKeys=['aim','yaw','pitch','roll','range','size','near']
   const preset=query.get('pattern')||'Ripple'
   if(!Object.hasOwn(fireflyPatterns,preset))throw Error('Unknown firefly preset '+preset)
   pattern.value=preset
@@ -233,7 +233,7 @@ function controlsFor(studio){
     for(const key of ['preview','manual'])if(query.has(key))params.set(key,query.get(key))
     location.search=params
   }
-  let busy=false,dirty=false,pick,save=false,refine,resetSamples=false
+  let busy=false,dirty=false,pick,save=false,refine,resetSamples=false,navigation
   // The public capture API and interactive refinements use one GPU queue.
   // A programmatic render takes over until the next UI gesture. Without
   // this, a scheduled sample can write the old lens during a long export.
@@ -249,7 +249,7 @@ function controlsFor(studio){
   }
   const paint=studio.render
   studio.render=(options,capture,interactive=false)=>{
-    if(!interactive){auto=false;dirty=false;still();clearTimeout(refine);stop()}
+    if(!interactive){auto=false;dirty=false;still();navigation?.cancel();clearTimeout(refine);stop()}
     const task=tail.then(()=>paint(options,capture))
     tail=task.catch(()=>{})
     return task
@@ -337,7 +337,7 @@ function controlsFor(studio){
   }
   view.onchange=()=>select(view.value)
   byId('reset').onclick=()=>select(state.view)
-  byId('save').onclick=()=>{stop();still();save=true;draw()}
+  byId('save').onclick=()=>{stop();still();navigation.cancel();save=true;draw()}
   time.oninput=()=>{stop();state.time=+time.value;navigate()}
   channel.onchange=()=>{state.channel=channel.selectedIndex;draw()}
   local.onchange=()=>{state.local=local.selectedIndex;draw()}
@@ -353,6 +353,7 @@ function controlsFor(studio){
     if(playing){stop();if(cinema)draw();return}
     if(state.time>=18)state.time=0
     clearTimeout(refine)
+    still();navigation.cancel()
     playing=true;play.textContent='Pause'
     origin=performance.now()-1000*state.time
     requestAnimationFrame(tick)
@@ -398,9 +399,15 @@ function controlsFor(studio){
   for(const args of [['spawnRate','Births / s',1,140,1],['speed','Clock Hz',.01,2,.005],['radius','Radius',.002,.45,.001],
     ['pull','Nudge',0,.12,.001],['bias','Asymmetry',0,.7,.01],['spin','Spin',-3,3,.01],['echoes','Echoes',0,1,1]])slider('clocks',...args)
   pattern.onchange=()=>{stop();settings={...fireflyPatterns[pattern.value],echoes:pattern.value==='Ripple'||fireflyPatterns[pattern.value].echoes};draw()}
-  const navigation=orbitControls(canvas,{
+  navigation=orbitControls(canvas,{
     pose,axes:fittedAxes,start:stop,minDistance:.006,maxDistance:24,
-    change(patch){pick=null;adjust={...adjust,...patch};navigate()},
+    damping:true,dampingFactor:.14,keys:'shift-arrows',trackpadPan:'auto',
+    change(patch){
+      pick=null;adjust={...adjust,...patch}
+      if(cinema){clearTimeout(settle);moving=true}
+      draw()
+    },
+    onSettle(){if(moving){still();draw()}},
     focus(u,v){still();pick=[u,v];draw()}
   })
   document.onkeydown=e=>{
@@ -409,7 +416,7 @@ function controlsFor(studio){
     if(e.target!==document.body&&e.target!==canvas)return
     if(e.code==='KeyR')select(state.view)
     if(e.code==='Space'){e.preventDefault();start()}
-    if(e.code==='ArrowLeft'||e.code==='ArrowRight'){
+    if(!e.shiftKey&&(e.code==='ArrowLeft'||e.code==='ArrowRight')){
       e.preventDefault();stop()
       state.time=clamp(state.time+(e.code==='ArrowLeft'?-1:1)/48,0,18)
       draw()
