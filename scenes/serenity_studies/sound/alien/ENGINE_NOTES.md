@@ -152,3 +152,16 @@ across an edit to its shader; the checks here are now "the same to -100 dB" plus
 engine at its best: a body takes an event because the scene says so.
 
 Bakes in round 2: 5 (the new parts), 18 (everything again from the final shader), 1 (Dragon as one scene). None wasted.
+
+## Round 3: Horn and Beat together, with the GPU queue closed
+
+**A20. One engine acting on another had to be done to a stem.** The owner asked for two engines to work as one. In the
+scene the Beat's push is already in the source pass that makes the Horn, so a duck is `horn / (1 + level / ref)` and a
+lock is `st.turn += pull * beat * dial.x / RATE`: a line each. With no bake available, `combine.py` does both to the
+Horn's baked stem: a gain, and a time-warp by the phase the pull adds. The warp bends the hull's own filtering with the
+Horn, and it cannot do what the lock is for (the Horn ringing the glass). The engine being linear made the plain sum
+free; anything that is not a sum needs the GPU.
+
+**A21. Stems baked with different settings do not belong to one machine.** The `hum` was baked with `lurch` and the
+`horn` without, so the bed and the engine disagree on the note by up to 3.6 Hz at each ring. Nothing records which
+global settings a stem was baked with except `bakes.jsonl`, and the page mixed them without complaint.

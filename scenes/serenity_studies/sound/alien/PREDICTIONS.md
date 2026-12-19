@@ -497,3 +497,51 @@ gates by up to 5 dB; every bright row failed `chamber_mono` (the shell's own). S
 `chamber_mono`; the crystal rows fail one or two crest gates by about 1 dB (the Beat's bloom is peaky, the Horn's
 bed helps). If the pick misses by under 1 dB, the one change is the glass 6 dB under the engine instead of 4 (its
 strikes are the peaks), which is still inside "within 6 dB".
+
+# Round 3, after
+
+All from stems, on the CPU (`combine.py`, then `page.js`). No bake.
+
+| | 1. Both | 2. Hand-over | 3. One voice |
+|---|---|---|---|
+| Shares alone, predicted | 53 / 28 / 19 | 55 / 27 / 18 | as 1 within 2 points |
+| Shares alone, measured | 48.4 / 32.2 / 19.4 | 49.6 / 31.4 / 19.0 | 49.7 / 30.6 / 19.7 |
+| Laptop keeps: predicted, measured | -8.7, -9.1 dB | -8.8, -8.9 dB | -8.7, -8.7 dB |
+| Horn over Beat between the waves (2.5 to 3.5 s) | 9.1 dB (predicted 5 to 20) | 6.9 dB | 9.1 dB |
+| Beat over Horn after the second landing (4.3 to 5.05 s) | 4.3 dB | 12.7 dB (predicted 18 at the peak) | 4.8 dB |
+| Beat over Horn after the first landing (1.25 to 1.75 s) | 11.4 dB (predicted 12) | 16.4 dB | 11.2 dB |
+| Ring over gap, alone | 11.8 dB | 12.5 dB | 11.4 dB |
+| Crest 3 to 6 s, alone | 16.7 dB | 18.1 dB | 16.7 dB |
+| Engine over bed, crystal / bright | 8.1 / 9.5 dB | 6.8 / 10.1 dB | 8.1 / 10.7 dB |
+| Bright mix over crystal mix, 600 Hz to 4 kHz | 12.1 dB | 12.0 dB | 11.8 dB |
+
+The references under the same rule: Horn 40.9 / 36.6 / 22.5 %, engine 15.6 dB over the bed; Beat 56.2 / 26.5 / 17.3 %,
+19.0 dB (crystal) and 23.8 dB (bright) over the bed. In every row the engine is 1.0 dB over the bed in its worst half
+second and the glass is 4.0 dB under the engine.
+
+**Hand-over.** The Horn ducks 11.3 dB at 4.5 s and 5.5 dB at 1.5 s (predicted 12 and 6 to 7). It is still 4.5 dB down at
+5.5 s (predicted back within 3 dB after a second): the Beat's tail holds it.
+
+**One voice.** Missed: I predicted the Horn captured at 46.7 +/- 0.3 Hz from 4.3 to 4.8 s. The Beat's line beside the
+Horn is a cluster whose centre moves: 47.0 Hz at the first landing, 48.1 Hz at the second (42 to 52 Hz band). The
+first version of the pull, proportional to the line's instantaneous level, did not lock at all (the level flutters
+to nothing several times a second); the pull now follows the line's level through a 30 ms rise and 250 ms fall.
+The Horn's own stem then reads 44.0 -> 47.2 Hz at 1.4 to 1.6 s (hit: a lean to the Beat's line), 48.05 and 47.43 Hz
+at 4.3 to 4.5 and 4.5 to 4.8 s (free: 47.65 and 48.72), 48.53 Hz at 5.1 to 5.5 s (free 49.71), 1.7 turns added by 6 s.
+The bottom (38 to 58 Hz) of the mix is 0.9 dB louder than in 1 (predicted 1 to 3). The throb I predicted would vanish
+(under 1.5 dB) is 21.5 dB against 23.5 in 1: it is the Beat's own flutter (26.3 dB alone), not the two beating.
+
+**Film meters** (18 s, the film's jump and wake after the hush). None passes. Crest per cue (0 to 3, 3 to 6, 6 to 9, 9
+to 12.55 s; gate 16 dB), crystal: Both 16.1, 17.2, 15.0, 15.3; Hand-over 16.2, 17.8, 17.6, 15.1; One voice 16.2,
+17.1, 17.0, 15.0; Horn 16.1, 13.9, 15.3, 16.1; Beat 16.8, 19.9, 21.1, 17.5. Bright: all fail `chamber_mono` (16.9 dB)
+and two to four crest gates. Predicted: one or two crest gates by about 1 dB under crystal, `chamber_mono` under
+bright: hit for Both, low for the other two.
+One small change for the pick (Both, crystal), tried and not kept, because none passes:
+- glass 6 dB under the engine: 15.9, 16.8 (the first passes, the second still fails);
+- Beat 3 dB over the Horn and glass 6 dB under: 16.4, 15.8 (the second passes, the first fails);
+- Beat level with the Horn and glass 6 dB under: 16.6, 15.1;
+- the mount stiffening under the Beat's own peaks (6 dB off the top of each bloom): 16.1 to 15.9, 17.4 to 17.1.
+
+**A flaw in the bed for this round.** The `hum` stem was baked with the lurch (0.25 x the swarm's light) and the `horn`
+stem without it, so at each ring the hum's bottom is up to 3.6 Hz above the Horn's for about a second. The hum is 8 dB
+under the engine. It needs one bake of the hum without the lurch.

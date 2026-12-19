@@ -23,6 +23,10 @@ Round 2 stems: `hum` (the windings' hum: the machine's own bed), `shove` (the em
 `breath` (the dive with `fall`, `spread`, `edge`, `bite`, `teeth`, `sip`, `reach` set; see `bake.js`). The page puts the
 engine in front: the glass 4 dB under it, the hum 1 dB under its quietest half second, no film bed before 12.75 s.
 
+Round 3 (`combine.py`, no bake): `horn-duck-SHELL` (the Horn ducked by the Beat) and `horn-lock-SHELL` (the Horn's dial
+pulled by the Beat's line), made from the baked `horn` and `beat-SHELL` stems while the GPU queue was closed. Run it
+before `page.js`: `uv run scenes/serenity_studies/sound/alien/combine.py ~/git/loft/out/audio-engine/alien`.
+
 One engine alone: `--set horn=1 --set glass=0`. Under the crystal shell at the page's level: `--set shell=1
 --set horn=0.0161` (levels are in `rows.json`). The engines add in one scene: Dragon under crystal is
 `--set shell=1 --set flare=4 --set lurch=0.25 --set horn=0.00726 --set dive=0.1188 --set bottle=0.3803`, and

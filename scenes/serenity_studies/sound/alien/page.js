@@ -194,8 +194,18 @@ function breath(shell) {
   const d = raw('breath'), b = raw('bottle-dragon'), g = raw(`beat-${shell}`), s = raw('shove'), land = rmsOf(d, 4.2, 4.6)
   return [['breath', 1], [`beat-${shell}`, CMIX[0] * land / rmsOf(g, 4.3, 4.8)], ['shove', CMIX[1] * land / rmsOf(s, 4.2, 4.7)], ['bottle-dragon', GRAIN[2] * land / rmsOf(b, 0, 6)]]
 }
-const ROUND2 = ['breath', 'sway', 'struck']
+// Round 3: Horn and Beat. The Beat 6 dB over the (free) Horn in the half second after the second landing. `handover`
+// and `onevoice` use Horn stems that combine.py made from the baked ones: ducked by the Beat, and locked to it.
+const pair = horn => shell => {
+  const h = raw('horn'), g = raw(`beat-${shell}`)
+  return [[horn(shell), 1], [`beat-${shell}`, BEAT_OVER * rmsOf(h, 4.3, 4.8) / rmsOf(g, 4.3, 4.8)]]
+}
+const BEAT_OVER = Number(process.env.ALIEN_BEAT || 2)
+const ROUND2 = ['breath', 'sway', 'struck'], ROUND3 = ['both', 'handover', 'onevoice']
 const ENGINES = [
+  {id: 'both', name: '1. Both', parts: pair(() => 'horn')},
+  {id: 'handover', name: '2. Hand-over', parts: pair(shell => `horn-duck-${shell}`)},
+  {id: 'onevoice', name: '3. One voice', parts: pair(shell => `horn-lock-${shell}`)},
   {id: 'breath', name: 'Bloom C: Breath', parts: breath},
   {id: 'sway', name: 'Bloom B: Sway', parts: sway},
   {id: 'struck', name: 'Bloom A: Struck', parts: struck},
@@ -241,8 +251,13 @@ for (const e of ENGINES) {
     const k = scale0 * G, E = scaled(engine, k), H = scaled(hum, k * bed), Sh = scaled(glass, k)
     const worst = Math.min(...HALVES.map(t => db(rms2(E, t, t + .5) / Math.max(rms2(H, t, t + .5), 1e-12))))
     levels[e.id][shell] = {level, bed, gain_db: db(G), parts}
+    let duet = {}
+    if (ROUND3.includes(e.id)) {   // can each be heard? The Horn between the waves, the Beat in the second after a landing.
+      const [h, b] = parts.map(([name, w]) => scaled(S(name), k * level * w)), over = (x, y, a, c) => db(rms2(x, a, c) / rms2(y, a, c))
+      duet = {horn_over_beat_2_5_to_3_5_db: over(h, b, 2.5, 3.5), beat_over_horn_4_3_to_5_05_db: over(b, h, 4.3, 5.05), beat_over_horn_1_25_to_1_75_db: over(b, h, 1.25, 1.75)}
+    }
     fore[`${e.id}-${shell}`] = {engine_dbfs: db(rms2(E)), bed_dbfs: db(rms2(H)), shell_dbfs: db(rms2(Sh)),
-      engine_over_bed_db: db(rms2(E) / Math.max(rms2(H), 1e-12)), worst_half_second_db: worst, shell_under_engine_db: db(rms2(E) / rms2(Sh))}
+      engine_over_bed_db: db(rms2(E) / Math.max(rms2(H), 1e-12)), worst_half_second_db: worst, shell_under_engine_db: db(rms2(E) / rms2(Sh)), ...duet}
     rows.push({id: `${e.id}-${shell}`, group: e.id, shell, kind: 'film', gain_db: db(G), mix: withFilm(scaled(chamber, k))})
     rows.push({id: `${e.id}-${shell}-dry`, group: e.id, shell, kind: 'clip', mix: scaled(dry, k)})
     if (shell === 'crystal') {
@@ -295,7 +310,7 @@ for (const row of rows.filter(r => r.kind === 'film')) {
   console.log(`${row.id}: serenity-audio ${row.verify.passed ? 'pass' : 'FAIL ' + (row.verify.failed_checks || ['no result']).join(', ')}`)
 }
 const mixes = JSON.parse(py(['mixes', OUT, ...rows.map(r => r.id)], 'mixes'))
-const pluckNames = ['bloom', ...ROUND2, 'dive', 'bottle'].filter(id => rows.some(r => r.id === `${id}-alone`)).map(id => `${id}-alone`)
+const pluckNames = ['bloom', ...ROUND2, ...ROUND3, 'horn', 'beat', 'dive', 'bottle'].filter(id => rows.some(r => r.id === `${id}-alone`)).map(id => `${id}-alone`)
 py(['pluck', OUT, ...pluckNames], 'pluck')
 const pluck = JSON.parse(fs.readFileSync(path.join(OUT, 'pluck.json')))
 const measure = JSON.parse(fs.readFileSync(path.join(OUT, 'measure.json')))
@@ -346,7 +361,20 @@ const section = e => {
   <p class="files">Whole film, 18 s: ${SHELLS.map(s => `<a href="${e.id}-${s}.wav">${e.id}-${s}.wav</a>`).join(' · ')} · stems: ${[...new Set(SHELLS.flatMap(s => e.parts(s).map(([n]) => n)))].map(n => `<a href="stems/${n}.wav32f">${n}.wav32f</a>`).join(' · ')}</p>
 </section>`
 }
-const second = ENGINES.filter(e => ROUND2.includes(e.id)), first = ENGINES.filter(e => !ROUND2.includes(e.id))
+const second = ENGINES.filter(e => ROUND2.includes(e.id)), third = ENGINES.filter(e => ROUND3.includes(e.id)), first = ENGINES.filter(e => !ROUND2.includes(e.id) && !ROUND3.includes(e.id))
+const round3 = e => {
+  const t = text.round3.combos[e.id], f = fore[`${e.id}-crystal`], a = aloneStats(e.id)
+  return `<div class="engine" id="${e.id}">
+  <h3 class="big">${esc(e.name)} <span class="sub">${esc(t.tag)}</span></h3>
+  <p>${t.what}</p>
+  <p class="buttons">${play(`${e.id}-crystal`, 'with crystal, on the hum')}${play(`${e.id}-alone`, 'alone')}${play(`${e.id}-bright`, 'with bright, on the hum')}</p>
+  <img loading="lazy" src="spec/zoom-${e.id}-alone.webp" alt="${esc(e.name)} alone, the second landing close up">
+  <p class="note"><b>Can each be heard?</b> Horn over Beat between the waves (2.5 to 3.5 s): ${num(f.horn_over_beat_2_5_to_3_5_db)} dB. Beat over Horn after the second landing (4.3 to 5.05 s): ${num(f.beat_over_horn_4_3_to_5_05_db)} dB; after the first (1.25 to 1.75 s): ${num(f.beat_over_horn_1_25_to_1_75_db)} dB. The note at 1.4 to 1.6 s: ${num(a?.note_hz?.['1.4-1.6'])} Hz; at 4.3 to 4.8 s: ${num(a?.note_hz?.['4.3-4.8'])} Hz; throb of the bottom (40 to 55 Hz) over 4.3 to 4.9 s: ${num(a?.throb_db)} dB.</p>
+  <p class="note"><b>Risk to the ear:</b> ${t.risk}</p>
+  <p class="note"><b>Against the prediction:</b> ${t.score}</p>
+  <p class="note"><b>Film meter:</b> with crystal ${verdict(row(`${e.id}-crystal`))}; with bright ${verdict(row(`${e.id}-bright`))}.</p>
+</div>`
+}
 const html = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
@@ -382,6 +410,21 @@ a{color:var(--accent)}
   ${haveFilm ? '<video id="picture" src="media/picture-6s.mp4" muted playsinline preload="auto"></video>' : '<p class="note"><b>No picture:</b> the film file was not found.</p>'}
   <p class="now" id="now">Press any button below. The picture restarts with the sound; pressing another button while it plays switches the sound in place.</p>
 </div>
+<section id="round3">
+  <h2>Round 3 <span class="sub">Horn and Beat</span></h2>
+  ${text.round3.intro}
+  <h3>The two you picked, as they were</h3>
+  <p class="buttons">${play('horn-crystal', 'Horn, with crystal, on the hum')}${play('beat-crystal', 'Beat, with crystal, on the hum')}${play('horn-alone', 'Horn alone')}${play('beat-alone', 'Beat alone')}</p>
+  ${third.map(round3).join('\n')}
+  <div class="engine"><h3 class="big">Pick</h3>${text.round3.pick}</div>
+  <h3>The same three numbers for every row of this round</h3>
+  ${foreTable(['horn', 'beat', ...ROUND3])}
+  <p class="note">${text.round3.table}</p>
+  <h3>Alone, 0 to 6 s</h3>
+  <div class="scroll"><table><tr><th></th><th>20–60 Hz</th><th>60–120 Hz</th><th>120–400 Hz</th><th>above 400 Hz</th><th>laptop keeps</th></tr>
+  ${[...first.filter(e => ['horn', 'beat'].includes(e.id)), ...third].map(e => `<tr><th>${esc(e.name)}</th>${bandCells(aloneStats(e.id))}</tr>${text.round3.predicted[e.id] ? `<tr><th>&nbsp;&nbsp;predicted</th>${text.round3.predicted[e.id].map(c => `<td>${esc(c)}</td>`).join('')}</tr>` : ''}`).join('\n')}
+  </table></div>
+</section>
 <section id="round2">
   <h2>Round 2 <span class="sub">Bloom without the pluck, on the machine's own bed</span></h2>
   ${text.round2.intro}
@@ -395,7 +438,7 @@ a{color:var(--accent)}
   ${second.map(round2).join('\n')}
   <div class="engine"><h3 class="big">Pick</h3>${text.round2.pick}</div>
   <h3>Every "with a shell" row: is the engine in front, and can the glass be told?</h3>
-  ${foreTable(ENGINES.map(e => e.id))}
+  ${foreTable(ENGINES.filter(e => !ROUND3.includes(e.id)).map(e => e.id))}
   <p class="note">${text.round2.table}</p>
   <h3>The three Blooms alone, 0 to 6 s</h3>
   <div class="scroll"><table><tr><th></th><th>20–60 Hz</th><th>60–120 Hz</th><th>120–400 Hz</th><th>above 400 Hz</th><th>laptop keeps</th></tr>
