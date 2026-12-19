@@ -9,6 +9,10 @@ const STARS_ROW = 18u;
 {{HANGAR}}
 @fragment fn background(@builtin(position) pos:vec4f)->@location(0) vec4f {
     camera();
+    // Inserts: the end scene's sky is gated on film time (it crosses over
+    // from the original between 13.2 and 15.8 s). This shot runs on the
+    // film's clock before that, so it draws the sky at Lens[29].y instead.
+    if Lens[29].y>0. {instant=Lens[29].y;}
     planetVariant=u32(Lens[19].x);
     planetChart=0.;
     let uv=(pos.xy/dims-.5)*vec2f(2.,-2.);

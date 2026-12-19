@@ -35,6 +35,8 @@ const clamp01=x=>Math.max(0,Math.min(1,x)), smooth=x=>{x=clamp01(x);return x*x*(
 // Every key becomes the same flat camera: eye, target, lens, roll, aperture,
 // near, exposure, plus the preset's fixed fields (sun, world).
 function camera(key) {
+  // {cam: name} recalls a named view from cameras.js (other fields override).
+  if(key.cam){const c=require('./cameras.js')[key.cam];if(!c)throw Error('Unknown camera '+key.cam);key={...c,...key,cam:undefined}}
   if(key.view) {
     const p=rig.views[key.view]
     if(!p)throw Error('Unknown framing.js view '+key.view)
@@ -45,8 +47,11 @@ function camera(key) {
     return {eye,target,lens:p.size/p.range*(key.zoom||1),roll:p.roll||0,aperture:p.aperture||0,
       near:p.near??.25,exposure:p.exposure??1,fixed:{sun:p.sun??0,world:p.world??0}}
   }
-  for(const k of ['eye','target','lens'])if(key[k]===undefined)throw Error('Camera key needs view or eye/target/lens: missing '+k)
-  return {eye:key.eye,target:key.target,lens:key.lens,roll:key.roll??0,aperture:key.aperture??0,
+  // `look: [yaw, pitch]` (radians; yaw toward +x, the screen's left when
+  // looking forward; pitch up) may stand for `target`, 0.2 ahead.
+  const target=key.target??(key.look&&add(key.eye,mul([Math.sin(key.look[0])*Math.cos(key.look[1]),Math.sin(key.look[1]),Math.cos(key.look[0])*Math.cos(key.look[1])],.2)))
+  for(const [k,v] of [['eye',key.eye],['target',target],['lens',key.lens]])if(v===undefined)throw Error('Camera key needs view or eye/target(or look)/lens: missing '+k)
+  return {eye:key.eye,target,lens:key.lens,roll:key.roll??0,aperture:key.aperture??0,
     near:key.near??.25,exposure:key.exposure??1,fixed:{sun:key.sun??0,world:key.world??0}}
 }
 const flat=c=>[...c.eye,...c.target,Math.log(c.lens),c.roll,c.aperture,Math.log(c.near),c.exposure]
@@ -97,7 +102,7 @@ const parts=require('./parts.js')
 const extras=require('./extras.cjs')
 // The throttle a cockpit shot uses: parts.js's design, by name.
 function throttleOf(shot) {
-  const t=parts.throttles[shot.throttle]
+  const t=parts.throttlesAt(shot.throttleScale||1.4)[shot.throttle]
   if(!t)throw Error(`Shot ${shot.name}: unknown throttle ${shot.throttle}: ${Object.keys(parts.throttles).join(', ')}`)
   return t
 }
@@ -159,7 +164,7 @@ function skyRows(shot,rows) {
   const planet=planetTable.find(v=>v.name===shot.sky.planet)
   if(stars<0||!planet)throw Error(`Shot ${shot.name}: unknown sky ${JSON.stringify(shot.sky)}`)
   rows.set([stars,0,0,0],72); rows.set([planet.id,0,0,0],76)
-  rows.set([shot.sky.heading,0,0,0],116)
+  rows.set([shot.sky.heading,shot.sky.time??0,0,0],116)
 }
 
 // ---------- one frame: shot handlers, one per kind
@@ -171,7 +176,7 @@ const kinds={
     const warm=frame>shot.strike[catchFrame][0]&&level<1
     const colour=lampColour(level,frame,warm)
     const {dark,spot,boost,skirt=0,skirtSpot=0}=shot.light
-    rows.set([1,dark,spot,skirtSpot],44)
+    rows.set([1|(shot.light.finishes?4:0),dark,spot,skirtSpot],44)
     rows.set([...mul(colour,boost),0],48)
     rows.set([...colour,skirt],68)
   },
@@ -180,22 +185,34 @@ const kinds={
     const line=parts.feedLine, e=shot.embers
     rows.set([...line.from,line.radius],100)
     rows.set([...line.to,frame/plan.fps+e.start],104)
-    rows.set([...line.spans[0],...line.spans[1]],108)
-    rows.set([...line.spans[2],e.count,e.speed],112)
+    // Up to three sight glasses; unused spans are empty.
+    const span=i=>line.spans[i]||[0,0]
+    rows.set([...span(0),...span(1)],108)
+    rows.set([...span(2),e.count,e.speed],112)
   },
   cockpit(shot,frame,rows){
     const {theta,glow,flicker,latch,lamps,hand}=cockpitState(shot,frame)
     const t=throttleOf(shot)
-    rows.set([2,1,0,0],44)
+    rows.set([2|(shot.canopy?.clean?8:0),1,0,0],44)
     rows.set([glow,flicker,frame/plan.fps,Math.max(0,hand.opacity)],48)
     rows.set([...hand.centre,hand.curl],52)
     rows.set([...hand.fingers,hand.size],56)
     rows.set([...hand.normal,theta],60)
+    if(shot.lamp)rows.set([...shot.lamp.at,shot.lamp.power],68)
+    // `cabin` (a name in cabin.js): the canopy reshaped for this shot.
+    const cab=require('./cabin.js').variants[shot.cabin||'film']
+    if(cab===undefined)throw Error(`Shot ${shot.name}: unknown cabin ${shot.cabin}`)
+    if(cab)rows.set([...cab.front,...cab.top,1,0,0,0],128)
+    // `set` (set.js proportions): the cockpit set replaces the ship; the hull
+    // is not drawn and the local light field (built from the hull) is off.
+    if(shot.set){rows[133]=1;rows[43]=3}
+    if(shot.canopy?.hide)rows.set([...shot.canopy.hide.min,1,...shot.canopy.hide.max,0],120)
     // Pivot for the Extra lever; length 0 keeps ghost.wgsl's old lever off.
     rows.set([...parts.pivot,0],64)
     rows.set(lamps,80)
     rows.set([...add(parts.pivot,t.latchHinge||[0,0,0]),latch],88)
-    rows.set([...shot.seat.min,1,...shot.seat.max,0],92)
+    // `seat` (optional) cuts the seat inside a box (extras-place.wgsl).
+    if(shot.seat)rows.set([...shot.seat.min,1,...shot.seat.max,0],92)
     skyRows(shot,rows)
   },
   // A held place for a shot not chosen yet: a dark card drawn on the CPU
@@ -206,12 +223,12 @@ const kinds={
 // and the Extra table built from the shot's parts.
 const graphs={
   fitted:{file:'scenes/serenity_studies/inserts/fitted.loft',rows:18,sources:[]},
-  extras:{file:'scenes/serenity_studies/inserts/extras.loft',rows:30,
-    sources:['extras.loft','extras-surface.wgsl','extras-place.wgsl','extras-depth.wgsl','pipe-embers.wgsl','sky-cockpit.wgsl',
+  extras:{file:'scenes/serenity_studies/inserts/extras.loft',rows:34,
+    sources:['extras.loft','extras_scene.loft','cabin-mesh.wgsl','extras-surface.wgsl','extras-place.wgsl','extras-depth.wgsl','pipe-embers.wgsl','sky-cockpit.wgsl',
       'no-plume.wgsl','parts.js','extras.cjs','../baseline/limb.wgsl','../planet/planet-study.wgsl','../stars/variants.js']}
 }
 const graphOf=shot=>{const g=graphs[shot.graph||'fitted'];if(!g)throw Error(`Shot ${shot.name}: unknown graph ${shot.graph}`);return g}
-const extraSpec=shot=>shot.graph==='extras'?{throttle:shot.throttle||null,sightGlasses:shot.kind==='feed'}:null
+const extraSpec=shot=>shot.graph==='extras'?{throttle:shot.throttle||null,scale:shot.throttleScale||1.4,sightGlasses:shot.kind==='feed',set:shot.set||null}:null
 function frameRows(shot,frame,cameraOverride) {
   const handler=kinds[shot.kind]
   if(handler===null)throw Error(`Shot ${shot.name} is a ${shot.kind}: it has no rendered frames`)
@@ -219,8 +236,12 @@ function frameRows(shot,frame,cameraOverride) {
   const frames=Math.round(shot.seconds*plan.fps)
   const c=cameraOverride?camera(cameraOverride):track(shot,frames>1?frame/(frames-1):0)
   const rows=new Float32Array(graphOf(shot).rows*4)
-  rows.set(rig.pack(pose(c,frameTime(shot,frame)),W,H))
+  // `bus` (a shot's instrument and cabin-light power, 1 in the film) brightens a console.
+  rows.set(rig.pack({...pose(c,frameTime(shot,frame)),...(shot.bus?{bus:shot.bus}:{})},W,H))
   handler(shot,frame,rows)
+  // `channel` (a still's patch): 1 clay, 2-6 base colour, normal, roughness,
+  // visibility (Lens[0].y, as fitted-native.cjs's channel argument).
+  if(shot.channel)rows[1]=shot.channel
   return rows
 }
 const framesOf=shot=>Math.round(shot.seconds*plan.fps)
@@ -375,14 +396,45 @@ function stillJob(s) {
   if(!shot)throw Error('Unknown shot '+s.shot)
   const sh={...shot,...s.patch}
   const aperture=s.camera?camera(s.camera).aperture:track(sh,s.frame/Math.max(1,framesOf(sh)-1)).aperture
-  return {...job(frameRows(sh,s.frame,s.camera),frameTime(sh,s.frame),plan.size,graphOf(sh).file,0,extraSpec(sh)),aperture}
+  return {...job(frameRows(sh,s.frame,s.camera),frameTime(sh,s.frame),s.size||plan.size,graphOf(sh).file,0,extraSpec(sh)),aperture}
+}
+// A blocking sheet (a decision with `blocking`): every camera on every cabin
+// as small clay tiles, one labelled sheet per cabin, with the fraction of the
+// frame that sees sky through the glass (cabin-view.cjs) under each tile.
+function blockingStills(d) {
+  const b=d.blocking
+  // `variants`: [{name, patch, cast}] (cast: the cabin-view.cjs geometry).
+  return b.variants.flatMap(v=>b.cameras.map(c=>({shot:b.shot,frame:b.frame,size:b.size,
+    patch:{...v.patch,channel:b.channel},camera:{...b.lens,eye:c.eye,target:c.target,lens:c.lens},label:c.name,variant:v})))
+}
+function blockingSheets(d) {
+  const {frame:cast}=require('./cabin-view.cjs')
+  const look=(e,t)=>{const v=t.map((x,i)=>x-e[i]),h=Math.hypot(v[0],v[2]);return [Math.atan2(v[0],v[2]),Math.atan2(v[1],h)]}
+  const stills=blockingStills(d)
+  return d.blocking.variants.map(v=>{
+    const tiles=stills.filter(s=>s.variant===v).map(s=>{
+      const [yaw,pitch]=look(s.camera.eye,s.camera.target)
+      const glass=cast(s.camera.eye,yaw,pitch,s.camera.lens,48,20,[],v.cast).sky
+      return {png:stillJob(s).png,label:`${s.label}  glass ${Math.round(100*glass)}%`}
+    })
+    const src=`decide/${d.name}-${v.name}.webp`
+    py(`import sys,json
+from PIL import Image,ImageDraw
+t=json.loads(sys.argv[1]); cols=4
+ims=[Image.open(x['png']).convert('RGB') for x in t]; w,h=ims[0].size
+M=Image.new('RGB',(cols*w,((len(ims)+cols-1)//cols)*(h+18)),(8,10,12)); D=ImageDraw.Draw(M)
+for i,(im,x) in enumerate(zip(ims,t)):
+    X,Y=(i%cols)*w,(i//cols)*(h+18); M.paste(im,(X,Y)); D.text((X+6,Y+h+3),x['label'],fill=(220,220,200))
+M.save(sys.argv[2],quality=95)`,JSON.stringify(tiles),path.join(OUT,src))
+    return {src,caption:v.caption}
+  })
 }
 function decide() {
   const list=plan.decisions||[]
-  const rendered=list.flatMap(d=>d.stills.filter(s=>!s.image).map(stillJob))
+  const rendered=list.flatMap(d=>d.blocking?blockingStills(d).map(stillJob):d.stills.filter(s=>!s.image).map(stillJob))
   runJobs(rendered,'decide')
   fs.mkdirSync(path.join(OUT,'decide'),{recursive:true})
-  const out=list.map(d=>({title:d.title,line:d.line,stills:d.stills.map((s,i)=>{
+  const out=list.map(d=>({title:d.title,line:d.line,stills:d.blocking?blockingSheets(d):d.stills.map((s,i)=>{
     const src=`decide/${d.name}-${i}.webp`
     const from=s.image?path.join(HOME,s.image):stillJob(s).png
     py(`import sys\nfrom PIL import Image\nImage.open(sys.argv[1]).convert('RGB').save(sys.argv[2],quality=95)`,from,path.join(OUT,src))
@@ -398,6 +450,9 @@ if(require.main===module){
   const commands={
     all(){const jobs=plan.shots.flatMap(shotJobs);runJobs(jobs,'shots');decide();require('./page.cjs').build()},
     decide,
+    // clip SHOT: render one shot and write OUT/SHOT.mp4 (no cut, no page).
+    clip(){const shot=plan.shots.find(x=>x.name===rest[0]);if(!shot)throw Error('Unknown shot '+rest[0])
+      runJobs(shotJobs(shot),shot.name);require('./page.cjs').clip(shot)},
     render(){runJobs(plan.shots.flatMap(shotJobs),'shots')},
     page(){require('./page.cjs').build()},
     match, probe:()=>probe(rest[0]), batch:()=>batch(rest[0]), 'match-gpu':()=>matchGpu(rest[0])

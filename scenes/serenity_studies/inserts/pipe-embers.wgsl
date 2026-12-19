@@ -30,6 +30,8 @@ fn inSpan(s:f32)->f32 {
     let span=length(b-a); let dir=(b-a)/span;
     let p1=normalize(cross(dir,vec3f(0.,1.,0.)));
     let p2=cross(dir,p1);
+    let sSurf=dot(surface-a,dir)/span;
+    let surfWindow=inSpan(sSurf);
     var colour=vec3f(0.);
     for(var k=0u;k<count;k++){
         let seed=f32(k);
@@ -39,7 +41,7 @@ fn inSpan(s:f32)->f32 {
         let vis=inSpan(s);
         if vis<=0. {continue;}
         let ang=6.2832*hash1(seed+5.)+clock*(1.5+2.*hash1(seed+9.));
-        let r=radius*.5*sqrt(hash1(seed+7.));
+        let r=radius*.55*sqrt(hash1(seed+7.));
         let p=a+dir*s*span+(p1*cos(ang)+p2*sin(ang))*r;
         // A few flash as they pass: a sharp pulse on a slow per-ember cycle.
         let flash=pow(max(0.,sin(clock*(3.+2.*hash1(seed+17.))+seed*2.3)),24.)*step(.55,hash1(seed+11.));
@@ -47,13 +49,15 @@ fn inSpan(s:f32)->f32 {
         let t=dot(p-eye,rd);
         if t>0. && t<tScene {
             let d=length(eye+rd*t-p);
-            let core=exp(-(d*d)/(.0013*.0013));
-            let halo=exp(-d/.0035);
-            colour+=glow*(vec3f(1.,.78,.42)*3.*core+vec3f(1.,.42,.1)*.35*halo);
-        }
-        if z<1. {
-            let q=surface-p;
-            colour+=glow*vec3f(1.,.5,.16)*.000006/(dot(q,q)+.00003);
+            let core=exp(-(d*d)/(.0015*.0015));
+            let halo=exp(-d/.0038);
+            colour+=glow*(vec3f(1.,.82,.42)*5.5*core+vec3f(1.,.42,.08)*.55*halo+vec3f(1.,.32,.05)*.08*exp(-d/.007));
+            // Warm bounce only on surfaces behind the ember inside the sight-glass
+            // span (never bleeding through opaque foreground collars or brackets).
+            if z<1. && surfWindow>0. {
+                let q=surface-p;
+                colour+=glow*surfWindow*vec3f(1.,.36,.06)*.0000026/(dot(q,q)+.00006);
+            }
         }
     }
     return vec4f(colour,1.);

@@ -34,14 +34,17 @@ module.exports={
     // Round 3: Rivets becomes the start of a move down the drive collar to
     // the copper feed line, where sight glasses show the fireflies streaming
     // toward the engine (parts.js feedLine and sightGlasses, pipe-embers.wgsl).
-    {name:'feed', kind:'feed', graph:'extras', seconds:4, ends:[.15,.15],
+    {name:'feed', kind:'feed', graph:'extras', seconds:4, ends:[.15,.1],
       line:'Down the drive collar from the riveted strap to the copper feed line: through its sight glasses the fireflies stream aft into the engine.',
       keys:[{u:0,view:'Rivets',move:[.02,.07,-.14],look:[.02,.16],zoom:1.06},
         {u:.4,view:'Rivets',move:[-.01,-.05,.2],look:[-.02,-.06],zoom:.98},
-        {u:1,eye:[.585,.245,-1.045],target:[.4815,.1526,-1.09],lens:.62,roll:.1,aperture:.12,near:.02,sun:0,world:0}],
+        {u:.72,eye:[.588,.232,-1.032],target:[.4836,.1454,-1.084],lens:.6,roll:.1,aperture:.08,near:.02,sun:0,world:0},
+        {u:1,eye:[.586,.230,-1.036],target:[.4836,.1454,-1.087],lens:.58,roll:.1,aperture:.08,near:.02,sun:0,world:0}],
       // Embers along the whole line (only those inside a sight glass show):
-      // count, mean speed in hull units per second, clock offset.
-      embers:{count:110,speed:.06,start:3}},
+      // count, mean speed in hull units per second (toward the line's `to`
+      // end, the engine), clock offset. The move settles on the glass from
+      // u .72 (2.9 s), so the stream runs through it for the last second.
+      embers:{count:70,speed:.06,start:3}},
     {name:'sign', kind:'sign', seconds:2.75, ends:[.6,.3],
       // The shot before fades to black over its last `dip` frames.
       dip:6,
@@ -51,8 +54,9 @@ module.exports={
       // light is `boost` times the original at full strike, narrowed by a
       // cone exponent `spot` about its axis (the core). The skirt is the same
       // lamp to a wider cutoff under a cos^skirtSpot cone at `skirt` of the
-      // core, so the whole word reads (surface.wgsl signRelight).
-      light:{dark:.16,boost:2.4,spot:3,skirt:.32,skirtSpot:.7},
+      // core, so the whole word reads (surface.wgsl signRelight). `finishes`
+      // turns on the plate's relief and finishes (finish.wgsl plateFinish).
+      light:{dark:.16,boost:2.4,spot:3,skirt:.15,skirtSpot:.5,finishes:true},
       // The strike, as [frame at 24 fps, level] breakpoints joined linearly
       // (see strike() in inserts.cjs): two false starts, a catch, a dim
       // warm-up and steady light. Colour runs from sodium orange at low
@@ -62,19 +66,29 @@ module.exports={
     {name:'cockpit', kind:'cockpit', graph:'extras', seconds:127/24, ends:[1,.6], clock:'film',
       line:'From the pilot\'s seat, looking out past the toys through the windows at the stars: a ghost glow gathers on the toys, the T. rex flickers, a ghost hand reaches for the launch throttle, grips it, and yanks it down; its lamps run and the launch lamp fires.',
       keys:[
-        {u:0, eye:[.062,.478,1.905], target:[.026,.418,2.04], lens:1.22, roll:0, aperture:.006, near:.003, exposure:1.2, sun:'film', world:1},
-        {u:1, eye:[.058,.475,1.915], target:[.03,.414,2.04], lens:1.14, roll:0, aperture:.006, near:.003, exposure:1.2, sun:'film', world:1}],
+        {u:0, eye:[.06,.45,1.94], look:[-.2,.16], lens:1.75, roll:0, aperture:0, near:.003, exposure:1, sun:'film', world:1},
+        {u:1, eye:[.058,.448,1.945], look:[-.22,.14], lens:1.7, roll:0, aperture:0, near:.003, exposure:1, sun:'film', world:1}],
+      // The canopy for this shot: clean glass, and optionally the blackened
+      // members inside a box hidden (extras-place.wgsl).
+      canopy:{clean:true},
+      // A small warm lamp above the console (surface.wgsl), hull position and power.
+      lamp:{at:[.0,.47,1.99],power:20},
+      // Instruments and cabin lamps at twice the film's power: a lit panel.
+      bus:2,
       // The launch throttle (parts.js throttles): one name swaps the design.
       throttle:'quadrant',
-      // The seat the camera sits in is cut for this shot (extras-place.wgsl).
-      seat:{min:[.022,.28,1.84],max:[.135,.56,1.975]},
+      // The set's hero throttle is larger (parts.js throttlesAt).
+      throttleScale:2.4,
+      // The cockpit set (set.js proportions) instead of the ship's cabin.
+      set:'tall',
       // The end scene's sky and the baseline's planet, turned to a heading:
-      // at 1.57 rad the galaxy band crosses the upper windscreen and the
-      // planet's limb rises at the bottom of the left pane.
-      sky:{stars:'starlight-rich',planet:'moonlit-clean',heading:1.57},
+      // at 2.07 rad the planet's centre lies dead ahead, so its limb runs as
+      // a bright horizon across the lower windscreen with the stars above. `time`: the film
+      // second the sky is drawn at (its reveal is complete from 15.8 s).
+      sky:{stars:'starlight-rich',planet:'moonlit-clean',heading:2.07,time:16},
       // Hand length; `from` is where the reach starts, in hand lengths from
       // the grip (to the pilot's right, below, behind).
-      hand:{size:.027, from:[-.6,-1.2,-1.4]},
+      hand:{size:.032, from:[-.6,-1.2,-1.4]},
       // Beats in frames (24 fps) from the start of the shot:
       //   glow     rises [0..1], holds, falls [2..3]
       //   flicker  the T. rex lights on these frames
@@ -91,19 +105,31 @@ module.exports={
   // as rows). A still is a shot frame, with a patch and/or a camera, or an
   // existing image (path from ~/git/loft).
   decisions:[
-    {name:'throttle', title:'Decision: the launch throttle',
-      line:'Three designs, each real geometry in parts.js with the ship\'s own metals and lamps, from the shot\'s camera (hand on the grip, frame 100) and from a close three-quarter view. The shot uses the one named in shots.js (`throttle`); swapping is one name.',
-      stills:['quadrant','latch','dring'].flatMap(t=>[
-        {caption:t+': from the seat, frame 100',shot:'cockpit',frame:100,patch:{throttle:t}},
-        {caption:t+': three-quarter, lever at rest',shot:'cockpit',frame:8,patch:{throttle:t},
-          camera:{eye:[-.034,.462,2.0],target:[0,.432,1.965],lens:.75,near:.002,aperture:.004,exposure:1.25,sun:'film',world:1}}])},
-    {name:'framing', title:'Cockpit framing: round 2 and round 3',
-      line:'Round 2 sat behind the seat back (the padded leather in the lower frame was the seat\'s own head restraint) at eye height 0.485; round 3 cuts the seat, sits at a seated eye (0.478, z 1.905, where the seat back stood) with a wider lens.',
-      stills:[{caption:'round 2, frame 100',image:'out/serenity-studies/inserts-round2/frames/cockpit/0100.png'},
-        {caption:'round 3, frame 100',shot:'cockpit',frame:100}]},
-    {name:'sign', title:'Sign: round 2 and round 3, lamp steady',
-      line:'Round 3 adds the skirt (the whole word lit, the core still the hot spot) and distinct finishes: gloss enamel disc with crazing and chips to primer, gold metallic lettering, satin black field with dust, bare worn steel frame, polished brass ring.',
-      stills:[{caption:'round 2, frame 60',image:'out/serenity-studies/inserts-round2/frames/sign/0060.png'},
-        {caption:'round 3, frame 60',shot:'sign',frame:60}]}
+    {name:'setblock', title:'The cockpit set, in clay: two proportions, eight cameras over each shoulder',
+      line:'An interior built for the camera (set.js), not the ship\'s nose: the ship\'s own console and toys copied in, a nearly upright windscreen of panes behind thin struts, walls with pipes and lamp boards, an overhead panel, the pilot\'s seat in the foreground. Wide: windscreen half width 0.22, top 0.68, 12 degrees back. Tall: half width 0.19, top 0.73, 7 degrees back. R: over the right shoulder (seat lower right), L: over the left. Under each tile, the share of the frame that is glass (cabin-view.cjs). Clay (channel 1), frame 30.',
+      blocking:{shot:'cockpit',frame:30,size:'480x208',channel:1,
+        variants:[{name:'wide',caption:'set: wide',patch:{set:'wide'},cast:'set:wide'},{name:'tall',caption:'set: tall',patch:{set:'tall'},cast:'set:tall'}],
+        lens:{aperture:0,near:.003,exposure:1,sun:'film',world:1},
+        cameras:[
+          {name:'R-a',eye:[0.03, 0.53, 1.72],target:[0, 0.47, 2.1],lens:0.75},
+          {name:'R-b',eye:[0.02, 0.51, 1.76],target:[0, 0.47, 2.1],lens:0.85},
+          {name:'R-c',eye:[0.04, 0.55, 1.7],target:[0, 0.45, 2.1],lens:0.7},
+          {name:'R-d',eye:[0.01, 0.5, 1.74],target:[0, 0.49, 2.1],lens:1.0},
+          {name:'L-a',eye:[-0.12, 0.53, 1.72],target:[-0.03, 0.47, 2.1],lens:0.75},
+          {name:'L-b',eye:[-0.11, 0.51, 1.76],target:[-0.03, 0.47, 2.1],lens:0.85},
+          {name:'L-c',eye:[-0.13, 0.55, 1.7],target:[-0.02, 0.45, 2.1],lens:0.7},
+          {name:'L-d',eye:[-0.1, 0.5, 1.74],target:[-0.03, 0.49, 2.1],lens:1.0}]}},
+    {name:'refs', title:'The references and the real cabin',
+      line:'The owner\'s two references (composition and light only) and round 3\'s best framing inside the ship\'s real cabin (Cockpit-B).',
+      stills:[{caption:'reference 1',image:'out/serenity-studies/inserts-round3/reference/cockpit-ref-1.jpg'},
+        {caption:'reference 2',image:'out/serenity-studies/inserts-round3/reference/cockpit-ref-2.jpg'},
+        {caption:'real cabin, Cockpit-B (round 3)',image:'out/serenity-studies/inserts-round3/decide/realcabin-cockpit-b.webp'}]},
+    {name:'sign', title:'Sign: metal, yellow paint and the red circle',
+      line:'Earlier: the polished-metal rework (letters went dark) and the gold relief (sign-1). New: each letter a yellow-gold painted face with a polished brass bevel, the paint worn through at the edges and in chips; the rings bare polished brass; the red disc as it was. Lamp steady, frame 60. The base-colour and roughness channels show the three finishes are distinct.',
+      stills:[{caption:'earlier: polished metal rework',image:'out/serenity-studies/inserts-round3/decide/sign-metal-rework.webp'},
+        {caption:'earlier: gold with relief (sign-1)',image:'out/serenity-studies/inserts-round3/decide/sign-relief-gold.webp'},
+        {caption:'new: metal, yellow paint, red circle',shot:'sign',frame:60},
+        {caption:'new, base colour channel',shot:'sign',frame:60,patch:{channel:1}},
+        {caption:'new, roughness channel',shot:'sign',frame:60,patch:{channel:3}}]}
   ]
 }

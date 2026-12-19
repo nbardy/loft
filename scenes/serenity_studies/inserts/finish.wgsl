@@ -1,55 +1,122 @@
 // Inserts study fork of ../../orbital_burn/fitted-finish.wgsl: plateFinish() for
-// the name plate in the sign shot; nothing else changes.
+// the name plate in the sign shot (Lens[11].x bit 4); nothing else changes.
 // One finish for a camera hit, a reflection or a raster fragment.
 struct Finish { metal:Alloy, glaze:bool, strip:bool }
 // The name plate (../../orbital_burn/registry.js), in its own thousandths:
-// px along the word, py up, r from the disc's centre.
-//   oxide disc (34): gloss enamel, fine crazing, chips to primer at the rim
-//   lettering and inner ring (157): metallic gold paint, crinkled so a glint runs
-//   bronze ring (154): polished brass
-//   plinth and inset field (153): satin black with dust
-//   frame, shade and fasteners (152): bare worn steel
+// px along the word, py up, r from the disc's centre. Round 3 (second try)
+// keeps round 2's finishes and adds relief: the strokes of the lettering
+// (registry.js, half width 1.57) and the two rings as raised bevelled metal,
+// each casting a thin shadow just below it from the lamp above; the disc a
+// shallow dome in a worn semi-gloss; the field matte; wear only at the
+// plate's rim and round the four fasteners.
+const PLATE_STROKES=array<vec4f,37>(
+    vec4f(-75.0,12.0,-78.0,16.0),
+    vec4f(-78.0,16.0,-88.0,16.0),
+    vec4f(-88.0,16.0,-92.0,12.0),
+    vec4f(-92.0,12.0,-92.0,5.0),
+    vec4f(-92.0,5.0,-88.0,1.0),
+    vec4f(-88.0,1.0,-79.0,-1.0),
+    vec4f(-79.0,-1.0,-75.0,-5.0),
+    vec4f(-75.0,-5.0,-75.0,-12.0),
+    vec4f(-75.0,-12.0,-79.0,-16.0),
+    vec4f(-79.0,-16.0,-89.0,-16.0),
+    vec4f(-89.0,-16.0,-92.0,-13.0),
+    vec4f(-51.0,16.0,-67.0,16.0),
+    vec4f(-67.0,16.0,-67.0,-16.0),
+    vec4f(-67.0,-16.0,-51.0,-16.0),
+    vec4f(-67.0,1.0,-54.0,1.0),
+    vec4f(-43.0,-16.0,-43.0,16.0),
+    vec4f(-43.0,16.0,-31.0,16.0),
+    vec4f(-31.0,16.0,-26.0,11.0),
+    vec4f(-26.0,11.0,-26.0,6.0),
+    vec4f(-26.0,6.0,-31.0,1.0),
+    vec4f(-31.0,1.0,-43.0,1.0),
+    vec4f(-35.0,1.0,-25.0,-16.0),
+    vec4f(-2.0,16.0,-18.0,16.0),
+    vec4f(-18.0,16.0,-18.0,-16.0),
+    vec4f(-18.0,-16.0,-2.0,-16.0),
+    vec4f(-18.0,1.0,-5.0,1.0),
+    vec4f(6.0,-16.0,6.0,16.0),
+    vec4f(6.0,16.0,23.0,-16.0),
+    vec4f(23.0,-16.0,23.0,16.0),
+    vec4f(35.0,16.0,35.0,-16.0),
+    vec4f(31.0,16.0,39.0,16.0),
+    vec4f(31.0,-16.0,39.0,-16.0),
+    vec4f(48.0,16.0,66.0,16.0),
+    vec4f(57.0,16.0,57.0,-16.0),
+    vec4f(73.0,16.0,82.0,1.0),
+    vec4f(82.0,1.0,91.0,16.0),
+    vec4f(82.0,1.0,82.0,-16.0));
+
+fn strokeDistance(p:vec2f)->vec3f {
+    // Distance to the nearest stroke's centre line, and the direction to it.
+    var best=1.e9; var dir=vec2f(0.,1.);
+    for(var i=0;i<37;i++){
+        let s=PLATE_STROKES[i];
+        let a=s.xy; let ab=s.zw-s.xy;
+        let t=clamp(dot(p-a,ab)/dot(ab,ab),0.,1.);
+        let d=p-(a+ab*t); let l=length(d);
+        if l<best {best=l; dir=d/max(l,1.e-4);}
+    }
+    return vec3f(best-1.57,dir);
+}
+fn ringDistance(r:f32)->f32 {return min(abs(r-49.)-.63,abs(r-59.)-1.);}
 fn plateFinish(a0:Alloy,rest:vec3f,restNormal:vec3f,color:vec3f,code:f32)->Alloy {
     var a=a0;
     let side=sign(rest.x);
     let px=-side*(rest.z-1.049)*1000.;
     let py=(rest.y-(.351*(rest.z-.19)/1.46-.07))*1000.;
-    let r=length(vec2f(px,py));
-    if code==34. {
-        let craze=1.-smoothstep(.0,.035,abs(lsNoise(rest*2600.)-.5));
-        let chip=step(.64,lsNoise(rest*650.+3.1))*smoothstep(42.,53.,r);
-        a.base=mix(pow(color,vec3f(2.2))*1.15,vec3f(.30,.25,.23),chip);
-        a.metal=0.;
-        a.rough=mix(mix(.07,.3,craze),.62,chip);
-        a.normal=restNormal;
-    }else if code==157. {
-        // Metallic gold paint, not bare leaf: a diffuse body so the word
-        // reads under the skirt, a metallic sheen and a crinkled surface so
-        // the lamp's glint breaks up and travels as the camera drifts.
-        let n=vec3f(lsNoise(rest*700.),lsNoise(rest*700.+17.3),lsNoise(rest*700.+31.7))-.5;
-        a.normal=normalize(restNormal+.3*(n-restNormal*dot(n,restNormal)));
-        a.base=vec3f(.78,.60,.33);
-        a.metal=.5;
-        a.rough=.28;
-        a.aniso=.15;
-    }else if code==154. {
-        a.base=vec3f(.80,.56,.27);
-        a.metal=1.;
-        a.rough=.17;
+    let p=vec2f(px,py);
+    let r=length(p);
+    // The plate's own axes in hull space (registry.js `at`).
+    let ex=normalize(vec3f(.097,-side*.2404,-side));
+    let ey=vec3f(0.,1.,0.);
+    let tilt=(ex-restNormal*dot(ex,restNormal));
+    let lift=(ey-restNormal*dot(ey,restNormal));
+    let stroke=strokeDistance(p);
+    let ring=ringDistance(r);
+    // A raised edge one unit above: shadow from the lamp falls 1.4 below it.
+    let below=strokeDistance(p+vec2f(0.,1.4)).x;
+    let shade=(1.-.55*(1.-smoothstep(-.3,.3,min(below,ringDistance(length(p+vec2f(0.,1.4)))))))
+             ;
+    if code==157. || code==154. {
+        // Three finishes on the plate: the rings and each letter's bevel are
+        // bare polished brass (dark body, sharp glints); each letter's face is
+        // round 2's yellow-gold paint (bright, semi-matte), worn through to
+        // the brass at its edges and in a few chips; the disc stays enamel.
+        let onRing=code==154. || ring<stroke.x;
+        let d=select(stroke.x,ring,onRing);
+        let bevel=smoothstep(-.7,0.,d);
+        let out2=select(stroke.yz,p/max(r,1.e-3)*sign(select(r-49.,r-59.,code==154.)),onRing);
+        a.normal=normalize(restNormal+bevel*.35*normalize(tilt*out2.x+lift*out2.y+1.e-5));
+        let brass=vec3f(.90,.68,.34);
+        var bare=1.;
+        if !onRing {
+            let chip=step(.74,lsNoise(rest*1500.))*smoothstep(.15,.5,bevel);
+            bare=clamp(max(smoothstep(.55,.85,bevel),chip),0.,1.);
+        }
+        a.base=mix(a.base,brass,bare);
+        a.metal=mix(.05,1.,bare);
+        a.rough=mix(.42,.14,bare);
+    }else if code==34. {
+        // Round 2's disc on a shallow dome, a touch glossier, with the
+        // letters' shadows.
+        a.normal=normalize(restNormal+.2*(r/54.)*normalize(tilt*p.x+lift*p.y+1.e-5));
+        a.rough=max(.2,a.rough*.85);
+        a.base*=shade;
     }else if code==153. {
-        // Satin black field with soft dust drifts.
-        let dust=smoothstep(.55,.85,lsNoise(rest*70.));
-        a.base=vec3f(.03,.034,.036)+vec3f(.05,.045,.04)*dust;
-        a.metal=0.;
-        a.rough=.48+.25*dust;
-    }else if code==152. {
-        a.base=vec3f(.56,.55,.52);
-        a.metal=1.;
-        a.rough=.22+.1*lsNoise(rest*400.);
-        a.aniso=.3;
+        // Round 2's field, with the shadows below the raised work and bare
+        // steel only at the plate's rim and round the four fasteners.
+        let rim=smoothstep(112.,119.,abs(px))+smoothstep(66.,72.,abs(py));
+        let bolt=1.-smoothstep(6.,10.,length(abs(p)-vec2f(101.,55.)));
+        let worn=clamp(max(rim,bolt),0.,1.)*smoothstep(.4,.7,lsNoise(rest*900.));
+        a.base=mix(a.base*shade,vec3f(.42,.42,.4),worn);
+        a.metal=mix(a.metal,.9,worn);
+        a.rough=mix(a.rough,.3,worn);
     }
     return a;
 }
+
 fn paintFitting(rest:vec3f,restNormal:vec3f,hinge:vec2f,chart:vec2f,paint:vec3f,
                 code:f32,kind:f32,access:f32,foot:AlloyFootprint)->Finish {
     // The mesh palette belongs here. Other meshes can use the stock
@@ -203,9 +270,9 @@ fn paintFitting(rest:vec3f,restNormal:vec3f,hinge:vec2f,chart:vec2f,paint:vec3f,
         a.base*=mix(vec3f(1.),vec3f(.79,.65,.52),temper);
         a.rough+=.039*temper;
     }
-    // Inserts study, sign shot only (Lens[11].x bit 1): the name plate's
-    // parts get physically distinct finishes instead of one paint.
-    if (u32(Lens[11].x)&1u)!=0u && abs(rest.z-1.049)<.16 && abs(abs(rest.x)-.35)<.09 && rest.y>.03 && rest.y<.26 {
+    // Inserts study, sign shot only (Lens[11].x bit 4): the name plate's
+    // relief and finishes (plateFinish).
+    if (u32(Lens[11].x)&4u)!=0u && abs(rest.z-1.049)<.16 && abs(abs(rest.x)-.35)<.09 && rest.y>.03 && rest.y<.26 {
         a=plateFinish(a,rest,restNormal,color,code);
     }
     a.normal=direction(a.normal,hinge,rest.z);
