@@ -53,4 +53,38 @@ checks:`Today/no tubes/no vent through the engine graph equals baseline/render.c
 2, 5.6 and 10.25 s. The fork's bake of today equals out/fitted-loft (Vertices, Corners, Transfer, Lamps hashes).
 Every variant's graph passes <code>loft check</code>. <code>git diff --name-status b01fb0fa</code> shows only added files under
 scenes/serenity_studies/.`,
+r2:{
+summary:`Owner redirected the neck to <b>marker 5</b> (the coupling ring between body drum and bulb), moved the feed
+pipes onto the <b>outside of the hull</b> with glass windows converging on that ring, and moved the vent to a
+<b>ring leak</b> around the coupling itself (inner bulb tubes and nozzle chimney dropped). Clay blocking (18/18) and
+beauty stills (18/18 across <code>today</code>, <code>waist-modest</code>, and <code>waist-bold</code>) are rendered.
+<b>Recommendation: <code>waist-bold+ring-ports+ring-leak</code></b> — the pinched coupling ring and rounder bulb read
+unmistakably in the side view and at 10.25 s past the eight arms.`,
+clay:`Clay blocking (600×260, 6 views × 3 shapes) confirms the hourglass waist before shading. Projected coupling-ring
+span at 6 s narrows from <b>124.3 px</b> (<code>today</code>) to <b>109.7 px</b> (<code>waist-modest</code>) and
+<b>96.3 px</b> (<code>waist-bold</code>), while the bulb widens from <b>109.5 px</b> to <b>118.6 px</b> and
+<b>125.9 px</b>. Arm clearance to the glass stays at <code>.006</code> across all openings.`,
+waist:`In the beauty renders, <b><code>waist-bold</code></b> transforms the silhouette: at <b>10.25 s</b> (the hero
+port-quarter flight shot) and in <b><code>side</code></b>, the 32 coupling ribs clearly cone inward from the wide body
+drum into the tightened ring while the glowing bulb swells rounder behind it — reading cleanly past the 8 open arms.
+At <b>6 s</b> and <b>7 s</b> (rear-quarter camera), as predicted, the swollen bulb and arm petals hide most of the ring
+itself, reading mainly as the arm roots pulling inward and a fuller bulb. In <b><code>ring-whole</code></b>, the eight
+exterior copper pipes dive along the tapered ribs into the ring with warm embers glowing inside the sight-glass
+windows. <code>waist-modest</code> is subtle side-by-side and easy to miss alone.`,
+vent:`Round 2 replaces the nozzle chimney with a ring leak around the coupling (12 ports, ~3–8 embers in the air at
+once during 7.4–9.9 s). The beauty stills include <code>ring-leak</code>; the two 2.5 s motion clips
+(<code>clips/vent-ring-whole.mp4</code>, <code>clips/vent-ring-close.mp4</code>) are queued behind
+<code>node scenes/serenity_studies/engine/render.cjs ringvent</code> once the waist pick is locked.`,
+costs:`<ul>
+<li><b>Geometry</b>: warps the full coupling (<code>t 1.00..1.40</code>), 32 ribs, copper return lines, and hinge circle
+together; <code>waist-bold</code> pulls ring bands from <code>r .491</code> to <code>.383</code> and swells the bulb
+widest point to <code>.457</code> at <code>t 1.56</code>.</li>
+<li><b>Exterior pipes</b>: 8 copper pipes with 3 sight glasses each (pipe 0 aligned to the inserts study feed line),
+warped to follow the coned ribs into the coupling ring.</li>
+<li><b>Parity</b>: <code>today</code> through the round-2 graph still matches <code>baseline/render.cjs</code> to the
+exact RGBA hash at 2, 5.6, and 10.25 s.</li></ul>`,
+recommendation:`Lock <b><code>waist-bold+ring-ports+ring-leak</code></b>. It gives the unmistakable Firefly
+pinched-waist / swollen-bulb silhouette at 10.25 s and from the side without colliding with the 8 arms, and shows the
+exterior copper sight-glass pipes feeding the coupling ring in <code>ring-whole</code>.`,
+},
 }

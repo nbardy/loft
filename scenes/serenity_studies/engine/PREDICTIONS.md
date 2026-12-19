@@ -106,3 +106,59 @@ What could break: an open arm crossing the chimney in the frame; embers drawn fr
   shows it poorly (not predicted).
 - Not scored: the tubes sheet and the 0 to 6 s clips were still queued behind the machine's disk gate (free disk
   under 20 GB) when I stopped.
+
+# Round 2: the waist at the coupling ring, outside feed pipes, the ring leak (written before rendering)
+
+The owner settled it: the neck is the coupling ring between the body and the bulb (round 1's marker 5); the
+"tubules" are copper pipes on the outside of the hull with glass windows; the vent is that ring leaking a few
+fireflies. Round 1's throat shapes, inner tubes and chimney are history.
+
+**Waist.** The pull now covers the whole coupling (t 1.00 to 1.40) instead of t 1.20 to 1.40: the ring's bands, its
+32 ribs, the copper return lines and the drum inside all come in together, the ribs tapering from the body drum
+(r .544, unchanged) into the ring, and the hinges come in with it.
+
+| shape | ring bands r | glass root r | hinge r | bulb widest | step body to ring |
+|---|---|---|---|---|---|
+| today | .491 | .433 | .472 | .433 at t 1.354 | .053 |
+| waist-modest | .435 | .377 | .416 | .432 at t 1.55 | .109 |
+| waist-bold | .383 | .325 | .364 | .457 at t 1.56 | .161 |
+
+Ring moves in 17 px (modest) and 32 px (bold) per side at 6 s, 9.5 and 18 px at 7 s, 9 and 17 px at 10.25 s, 26 and
+50 px in the side view. Prediction: from the side and at 10.25 s (the ship seen from its port quarter) the waist
+reads clearly for bold and just for modest. At 6 and 7 s the camera is behind the engine: the bulb, now as wide as
+or wider than the ring, and the opening arms hide most of it, so there the waist will read only as the arms' roots
+moving in. If the clay shows the arms hiding it, the change needed is at their roots (the hinge circle is outside
+the ring by .04 and the root fittings sit over the ring's aft band).
+
+**Arms.** Clearance to the glass .006 at every opening, as before (computed for both waists).
+
+**Pipes.** Eight copper pipes, pipe 0 exactly on the inserts' feed line (r .505, azimuth .307, t 1.02 to 1.29, the
+same three sight glasses), warped with the ring so they dive with the waist. Each sight glass is .027 long and holds
+about 1.3 embers on average (14 per pipe, 28% of the run in glass); at .32 units/s an ember crosses a glass in about
+.08 s (2 frames at 24 fps): visible as a flicker of passing sparks in close views, sub-pixel at 7 s and later.
+The pipes are r .019: 11 px across in the side view, 6 px at 6 s, 3 px at 7 and 10.25 s.
+
+**Ring leak.** Rate = .09 per second x drive pressure x port duty (~.25) for each ember by the hull end
+(t < 1.62, about a third of the swarm). Pressure .32 at 6 s, .39 at 7.5 s, .52 at 9.5 s; with ~1000 embers: about
+1 ember/s at 6 s, 2 to 3 per second through the vent shot (7.4 to 9.9 s), each living 1.5 to 3.2 s: **3 to 8 in the
+air at once**, from 2 or 3 points of the 12 at a time, drifting aft and out .06 to .66 units.
+
+## Round 2 score (19 Dec 2026, after clay + beauty waist stills)
+
+- **Clay blocking (18/18 rendered, 600×260):** Held. On view `6 s`, projected `ring_135` spanY narrows from
+  `124.3 px` (`today`) to `109.7 px` (`waist-modest`) and `96.3 px` (`waist-bold`), while `bulb_156` widens from
+  `109.5 px` to `118.6 px` and `125.9 px` (`body_095` constant at `118.7 px`). Pixel diffs (>10 RGB): 9.74%
+  (`modest`), 11.20% (`bold`). Arm clearance stays `.006` across all openings.
+- **Beauty waist stills (18/18 rendered, 1200×520):**
+  - `side` & `10.25 s`: **Held strongly for `waist-bold`.** The 32 ribs visibly cone inward from the wide body drum
+    into the pinched coupling ring while the glowing bulb swells rounder behind it, reading clearly past the 8 open
+    arms even at hero flight distance (`10.25 s`). `waist-modest` is subtle side-by-side and easy to miss alone.
+  - `6 s` & `7 s` (rear quarter): **Held as predicted.** The enlarged bulb and opening petal arms partially screen
+    the ring itself; the change reads primarily as the arm roots pulling inward and a fuller bulb silhouette.
+  - `ring-whole`: **Held.** The exterior copper feed pipes follow the coned ribs cleanly into the coupling ring with
+    warm embers visible in the sight-glass bays.
+  - `ring-close`: Extreme macro frames the upper pipe/collar and dark rib slots cleanly; sight-glass embers sit
+    slightly off-center right/below the upper collar.
+- **Not yet rendered:** `render.cjs ringvent` motion clips (`clips/vent-ring-whole.mp4`, `clips/vent-ring-close.mp4`,
+  120 frames total) — ready to run once the owner confirms `waist-bold`.
+- **Verdict:** Recommend **`waist-bold+ring-ports+ring-leak`**.
