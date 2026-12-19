@@ -1,0 +1,103 @@
+# Orbital chiaroscuro lighting helpers (extracted from the ship_look AAA chiaroscuro study).
+# Eliminates double-counted secondary-bounce earthshine fog, gates studio fill cards on
+# secondary bounces and occluded crevices, balances directional key/rim/earthshine ratios,
+# and carves smooth 3D architectural shadow pockets for recessed practical lights and signs.
+# Include `stdlib/lighting/chiaroscuro.wgsl` in passes that call these functions.
+
+# context Orbital chiaroscuro rig: solar key, rim/fill card scales, secondary bounce gate, earthshine, and practicals.
+pub struct ChiaroscuroRig {
+  sun_scale: f,
+  rim_scale: f,
+  card_fill_scale: f,
+  secondary_card_scale: f,
+  cavity_suppress: f,
+  zenith_floor: f,
+  nadir_earthshine: f,
+  nadir_exponent: f,
+  practical_boost: f,
+  pocket_atten: f
+}
+
+# context Winning AAA orbital chiaroscuro preset (deep shadow floors, 0.18x secondary cards, cubic earthshine).
+pub fn chiaroscuro_aaa() -> ChiaroscuroRig =
+  wgsl() -> ChiaroscuroRig { return chiaroscuro_aaa(); }
+
+# context Sign-pocket preset preserving fuller fill while carving recessed fixture pockets.
+pub fn chiaroscuro_sign_pocket() -> ChiaroscuroRig =
+  wgsl() -> ChiaroscuroRig { return chiaroscuro_sign_pocket(); }
+
+# context Neutral baseline control matching stock unmodified environment and studio card ratios.
+pub fn chiaroscuro_baseline() -> ChiaroscuroRig =
+  wgsl() -> ChiaroscuroRig { return chiaroscuro_baseline(); }
+
+# context Secondary-bounce environment earthshine with clamped zenith floor and tapered nadir lobe.
+pub fn env_earthshine(ray_d: v3, nadir_axis: v3, sky_radiance: rgb, rig: ChiaroscuroRig) -> rgb =
+  wgsl(ray_d: v3, nadir_axis: v3, sky_radiance: rgb, rig: ChiaroscuroRig) -> rgb {
+    return env_earthshine(ray_d, nadir_axis, sky_radiance, rig);
+  }
+
+# context Custom-tinted secondary-bounce environment earthshine for non-Earth planetary palettes.
+pub fn env_earthshine_tinted(ray_d: v3, nadir_axis: v3, sky_radiance: rgb,
+                             zenith_tint: rgb, nadir_tint: rgb, rig: ChiaroscuroRig) -> rgb =
+  wgsl(ray_d: v3, nadir_axis: v3, sky_radiance: rgb,
+       zenith_tint: rgb, nadir_tint: rgb, rig: ChiaroscuroRig) -> rgb {
+    return env_earthshine_tinted(ray_d, nadir_axis, sky_radiance, zenith_tint, nadir_tint, rig);
+  }
+
+# context Studio card bounce and crevice multiplier (1.0 on exposed primary hits, secondary_card_scale on bounces).
+pub fn card_bounce_gain(primary: bool, cavity_ao: f, rig: ChiaroscuroRig) -> f =
+  wgsl(primary: bool, cavity_ao: f, rig: ChiaroscuroRig) -> f {
+    return card_bounce_gain(primary, cavity_ao, rig);
+  }
+
+# context Grazing anisotropic rim card gain with bounce, cavity, and architectural pocket gating.
+pub fn card_rim_gain(primary: bool, cavity_ao: f, pocket_mask: f, rig: ChiaroscuroRig) -> f =
+  wgsl(primary: bool, cavity_ao: f, pocket_mask: f, rig: ChiaroscuroRig) -> f {
+    return card_rim_gain(primary, cavity_ao, pocket_mask, rig);
+  }
+
+# context Broadside studio fill card gain with bounce, cavity, and architectural pocket gating.
+pub fn card_fill_gain(primary: bool, cavity_ao: f, pocket_mask: f, rig: ChiaroscuroRig) -> f =
+  wgsl(primary: bool, cavity_ao: f, pocket_mask: f, rig: ChiaroscuroRig) -> f {
+    return card_fill_gain(primary, cavity_ao, pocket_mask, rig);
+  }
+
+# context Grazing rim card strip width multiplier narrowing catchlights as rim_scale decreases.
+pub fn card_rim_width(rig: ChiaroscuroRig) -> f =
+  wgsl(rig: ChiaroscuroRig) -> f { return card_rim_width(rig); }
+
+# context Physical engine/thruster bounce gain retaining a 0.35 floor on secondary rays.
+pub fn drive_bounce_gain(primary: bool, rig: ChiaroscuroRig) -> f =
+  wgsl(primary: bool, rig: ChiaroscuroRig) -> f { return drive_bounce_gain(primary, rig); }
+
+# context Sharpens solar angular radius slightly when sun_scale > 1 for crisp orbital shadows.
+pub fn key_sun_radius(base_radius: f, rig: ChiaroscuroRig) -> f =
+  wgsl(base_radius: f, rig: ChiaroscuroRig) -> f { return key_sun_radius(base_radius, rig); }
+
+# context Scales directional solar key energy by rig.sun_scale.
+pub fn key_sun_energy(base_energy: rgb, rig: ChiaroscuroRig) -> rgb =
+  wgsl(base_energy: rgb, rig: ChiaroscuroRig) -> rgb { return key_sun_energy(base_energy, rig); }
+
+# context Smooth 3D architectural shadow-pocket mask attenuating fill inside recessed fixtures/signs.
+pub fn architectural_pocket(p: v3, center: v3, half_inner: v3, half_outer: v3, floor_atten: f) -> f =
+  wgsl(p: v3, center: v3, half_inner: v3, half_outer: v3, floor_atten: f) -> f {
+    return architectural_pocket(p, center, half_inner, half_outer, floor_atten);
+  }
+
+# context Widens practical light bar dimensions proportionally to rig.practical_boost.
+pub fn practical_bar_size(base_size: v2, rig: ChiaroscuroRig) -> v2 =
+  wgsl(base_size: v2, rig: ChiaroscuroRig) -> v2 { return practical_bar_size(base_size, rig); }
+
+# context Boosts recessed practical fixture radiance by rig.practical_boost.
+pub fn practical_radiance(base_radiance: rgb, rig: ChiaroscuroRig) -> rgb =
+  wgsl(base_radiance: rgb, rig: ChiaroscuroRig) -> rgb { return practical_radiance(base_radiance, rig); }
+
+# context Combined orbital chiaroscuro light balance: key + bounce-gated rim/fill + earthshine + practicals.
+pub fn chiaroscuro_balance(key_direct: rgb, rim_spec: rgb, fill_cards: rgb,
+                           earthshine: rgb, practical: rgb, primary: bool,
+                           cavity_ao: f, pocket_mask: f, rig: ChiaroscuroRig) -> rgb =
+  wgsl(key_direct: rgb, rim_spec: rgb, fill_cards: rgb,
+       earthshine: rgb, practical: rgb, primary: bool,
+       cavity_ao: f, pocket_mask: f, rig: ChiaroscuroRig) -> rgb {
+    return chiaroscuro_balance(key_direct, rim_spec, fill_cards, earthshine, practical, primary, cavity_ao, pocket_mask, rig);
+  }
