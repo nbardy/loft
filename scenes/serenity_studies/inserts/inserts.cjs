@@ -200,7 +200,8 @@ const kinds={
     rows.set([...parts.pivot,0],64)
     rows.set(lamps,80)
     rows.set([...add(parts.pivot,t.latchHinge||[0,0,0]),latch],88)
-    rows.set([...shot.seat.min,1,...shot.seat.max,0],92)
+    // `seat` (optional) cuts the seat inside a box (extras-place.wgsl).
+    if(shot.seat)rows.set([...shot.seat.min,1,...shot.seat.max,0],92)
     skyRows(shot,rows)
   },
   // A held place for a shot not chosen yet: a dark card drawn on the CPU
