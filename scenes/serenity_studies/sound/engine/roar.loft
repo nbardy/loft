@@ -241,12 +241,14 @@ fn mic(eye: v3) -> v2 {
 }
 
 # Trapped-bulb-ring doors (design_docs/trapped_ring.md): 0 open (today), 1 soft, 2 firm, 3 aperture.
-# Gas-borne places (throat mouth 6, jets 7..8, six glass places 9..14, whirl wall 17..24) pass through the door;
-# the hull's low modes (place 5) stay open; glass at the hull mount (place 15, conducted) crossfades to -14 dB
-# (two poles at 400 Hz) as the door closes.
+# Gas-borne mid/high places (jets & combustion direct path 7..8, six quartz glass places 9..14, whirl wall 17..24)
+# pass through the door; the low-layer places (hull pickup 5 and throat mouth 6, both carrying the 38..113 Hz
+# bulb-air + hull modes whose 3..9 m wavelengths diffract freely past the 0.178 m lip, ka < 0.19) stay open so
+# 1..120 Hz energy outside the bulb stays within < 1 dB; glass at the hull mount (place 15, conducted) crossfades
+# to -14 dB (two poles at 400 Hz) as the door closes.
 fn door_gate(j: u, eye: v3) -> v2 {
   if door < 0.5 { return [1.0, 0.0] }
-  if j == 5 { return [1.0, 0.0] }
+  if j == 5 || j == 6 { return [1.0, 0.0] }
   let x = max(0.0, -2.199 - eye.z)
   var g = 1.0
   var fc = 0.0
@@ -270,7 +272,7 @@ fn door_gate(j: u, eye: v3) -> v2 {
     let d_in = 1.0 - smoothstep(0.4, 1.8, length(eye - [0.0, 0.0, -1.79]))
     return [d_in * g + 0.199526 * (1.0 - g), 400.0 + 19600.0 * g]
   }
-  if (j >= 6 && j <= 14) || (j >= 17 && j < PLACES) { return [g, fc] }
+  if (j >= 7 && j <= 14) || (j >= 17 && j < PLACES) { return [g, fc] }
   [1.0, 0.0]
 }
 
