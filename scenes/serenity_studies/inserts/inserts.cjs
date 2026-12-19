@@ -450,6 +450,9 @@ if(require.main===module){
   const commands={
     all(){const jobs=plan.shots.flatMap(shotJobs);runJobs(jobs,'shots');decide();require('./page.cjs').build()},
     decide,
+    // clip SHOT: render one shot and write OUT/SHOT.mp4 (no cut, no page).
+    clip(){const shot=plan.shots.find(x=>x.name===rest[0]);if(!shot)throw Error('Unknown shot '+rest[0])
+      runJobs(shotJobs(shot),shot.name);require('./page.cjs').clip(shot)},
     render(){runJobs(plan.shots.flatMap(shotJobs),'shots')},
     page(){require('./page.cjs').build()},
     match, probe:()=>probe(rest[0]), batch:()=>batch(rest[0]), 'match-gpu':()=>matchGpu(rest[0])

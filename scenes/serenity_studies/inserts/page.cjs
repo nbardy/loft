@@ -147,4 +147,9 @@ function decisions() {
     `<figure style="margin:0"><img src="${s.src}" alt="${s.caption}"><figcaption style="color:#a9b6bb">${s.caption}</figcaption></figure>`).join('')}</div>`).join('\n')
 }
 function fmt(s){const mm=Math.floor(s/60);return `${mm}:${(s-60*mm).toFixed(3).padStart(6,'0')}`}
-module.exports={build,measure,plateRegions}
+function clip(shot) {
+  const {dir}=shotFrames(shot)
+  ff(['-framerate',String(plan.fps),'-i',path.join(dir,'%04d.png'),...AV1,path.join(OUT,shot.name+'.mp4')])
+  console.log('clip',path.join(OUT,shot.name+'.mp4'))
+}
+module.exports={build,measure,plateRegions,clip}
