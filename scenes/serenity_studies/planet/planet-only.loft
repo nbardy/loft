@@ -15,7 +15,7 @@ schedule Main {
     draw("planet-sky.wgsl","screen","background",vertices: 3,cull: none,
       view: "../../orbital_burn/fitted-view.wgsl", sky: "limb.wgsl", study: "planet-study.wgsl", hangar: "../../orbital_burn/hangar.wgsl", sign: "1.")
   }
-  pass empty_depth reads [] writes [SceneDepth] {
+  pass empty_depth writes [SceneDepth] {
     draw("empty-depth.wgsl","nowhere","depthOnly",vertices: 3,cull: none)
   }
   print_scene(PlateA,PlateB)
