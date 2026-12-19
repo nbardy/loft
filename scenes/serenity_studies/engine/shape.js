@@ -77,7 +77,7 @@ const TUBES=[
 // lets out. A share of the embers that reach the neck while the vent is open leave through it instead of the nozzle.
 const VENTS=[
   {name:'none', line:'No vent.'},
-  {name:'ring-leak', t:1.345, r:.452, ports:12, share:.09, station:1.62, flicker:1.3, aft:.8, speed:[.06,.22], drag:[1.,3.], life:[1.5,3.2],
+  {name:'ring-leak', t:1.33, r:.51, ports:12, share:.35, station:1.68, flicker:1.3, aft:.55, speed:[.28,.58], drag:[1.4,2.8], life:[1.5,3.2],
    line:'A few embers seep out of the seam between the ring and the glass, at twelve points round it, each flickering open and shut; the rate follows the drive pressure. They drift aft and outward.'},
 ]
 

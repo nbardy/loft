@@ -159,6 +159,25 @@ air at once**, from 2 or 3 points of the 12 at a time, drifting aft and out .06 
     warm embers visible in the sight-glass bays.
   - `ring-close`: Extreme macro frames the upper pipe/collar and dark rib slots cleanly; sight-glass embers sit
     slightly off-center right/below the upper collar.
-- **Not yet rendered:** `render.cjs ringvent` motion clips (`clips/vent-ring-whole.mp4`, `clips/vent-ring-close.mp4`,
-  120 frames total) — ready to run once the owner confirms `waist-bold`.
-- **Verdict:** Recommend **`waist-bold+ring-ports+ring-leak`**.
+- **Ringvent motion clips (`waist-bold+ring-ports+ring-leak`, 2.5 s @ 24 fps, `t = 7.4..9.9 s`):**
+  - **Initial pass (wrong / geometry-clipped):** With the original pre-render parameters (`r=.452`, `t=1.345`,
+    `share=.09`, `speed=[.06,.22]`, `aft=.8`), **zero** leaked fireflies were visible in either `vent-ring-whole.mp4`
+    or `vent-ring-close.mp4`. Under `waist-bold`, `VENT_R = warpRadius(.452, 1.345) = .3438` sat `.039` *inside* the
+    opaque coupling ring outer band (`r=.3828`) and inside the hinge/arm root envelope (`r=.364..0.46`); at
+    `speed=[.06,.22]`, embers never cleared the metal ring and opening arms into view.
+  - **After 1-line `ring-leak` tune in `shape.js` (`t=1.33`, `r=.51` → warped `.4017`, `share=.35`, `station=1.68`,
+    `aft=.55`, `speed=[.28,.58]`, `drag=[1.4,2.8]`):**
+    - `vent-ring-whole.mp4`: **Held.** **3–6 distinct glowing smoldering-comet fireflies** visibly leak from multiple
+      ports around the Marker-5 coupling seam (top hinge collar, mid-seam strut, lower hinge collar, far rim) and
+      drift cleanly outward and aft over the dark arms and planet backdrop throughout `7.4..9.9 s` (3 visible at
+      frame 0, 5–6 around frame 36 / `8.9 s`), while sparks stream through the exterior copper feed pipes' sight
+      glasses. From `8.9 s` onward the faster main nozzle exhaust enters far left as a separate stream.
+    - `vent-ring-close.mp4`: **Partial / sparse.** One high-detail macro ember with glowing cracked coal veins and an
+      amber tail emerges cleanly from the seam in the first ~0.4 s (frames 0–10, `vent-ring-close-0.webp`) and drifts
+      up-left past the copper bracket. However, frames 24/36/48 (`1.0–2.0 s`) show no foreground leak: the narrow
+      macro frustum covers only one foreground port (`port 5`, ~25% flicker duty), pushes the seam into the left third
+      behind the opening arm, and aims the right two-thirds forward into dark ribs between pipes.
+  - **Parity:** `render.cjs lint` passes all 3 graphs; `render.cjs check` confirms `today == baseline` to the exact
+    decoded RGBA hash at `t = 2`, `5.6`, and `10.25 s`.
+- **Verdict:** Recommend **`waist-bold+ring-ports+ring-leak`** with **`vent-ring-whole.mp4`** as the primary
+  ring-leak clip (`vent-ring-close.mp4` as a sparse macro accent).
