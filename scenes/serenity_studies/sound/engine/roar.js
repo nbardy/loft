@@ -375,6 +375,7 @@ function stages(dropWhirl = false) {
   const f = x => ({...x, fold: FOLD}), r1 = n => 'r1/s-' + n
   combos('r1-', r1, f, false)
   singles('r1-', r1, f, false)
+  if (dropWhirl) { const i = rows.findIndex(x => x.id === 'roar-5'); if (i >= 0) rows.splice(i, 1) }   // dropped: no stem under roar/ any more
   for (const r of section) { const i = rows.findIndex(x => x.id === r.id); if (i >= 0) rows.splice(i, 1) }
   for (const r of section) if (r.id.startsWith('r1-')) { r.title = 'Revision 1: ' + r.title; r.heading = undefined }
   fs.writeFileSync(file, JSON.stringify([...rows, ...section], null, 2) + '\n')
