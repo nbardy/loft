@@ -29,12 +29,12 @@ fn extrasCut(rest:vec3f,code:f32,kind:f32,paint:vec3f)->bool {
     // Canopy members hidden for the shot (code 36, blackened) inside a box:
     // rows 30 (min + on) and 31 (max).
     if Lens[30].w>0. && code==36. && all(rest>=Lens[30].xyz) && all(rest<=Lens[31].xyz) {return true;}
-    if Lens[28].z>0. && code==115. && paint.r>1.25*paint.b {
+    if Lens[28].z>0. && code==115. && length(rest.xy)>.484 {
         let a=Lens[25].xyz; let ab=Lens[26].xyz-a;
         let t=dot(rest-a,ab)/dot(ab,ab);
         let radial=length(rest-a-ab*t);
         let inside=(t>Lens[27].x && t<Lens[27].y) || (t>Lens[27].z && t<Lens[27].w) || (t>Lens[28].x && t<Lens[28].y);
-        if inside && radial<Lens[25].w*1.5 {return true;}
+        if inside && radial<Lens[25].w*1.6 {return true;}
     }
     return false;
 }

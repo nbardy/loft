@@ -38,8 +38,8 @@ module.exports={
       line:'Down the drive collar from the riveted strap to the copper feed line: through its sight glasses the fireflies stream aft into the engine.',
       keys:[{u:0,view:'Rivets',move:[.02,.07,-.14],look:[.02,.16],zoom:1.06},
         {u:.4,view:'Rivets',move:[-.01,-.05,.2],look:[-.02,-.06],zoom:.98},
-        {u:.72,eye:[.58,.24,-1.03],target:[.4815,.1526,-1.075],lens:.6,roll:.1,aperture:.08,near:.02,sun:0,world:0},
-        {u:1,eye:[.578,.238,-1.034],target:[.4815,.1526,-1.077],lens:.58,roll:.1,aperture:.08,near:.02,sun:0,world:0}],
+        {u:.72,eye:[.588,.232,-1.032],target:[.4836,.1454,-1.084],lens:.6,roll:.1,aperture:.08,near:.02,sun:0,world:0},
+        {u:1,eye:[.586,.230,-1.036],target:[.4836,.1454,-1.087],lens:.58,roll:.1,aperture:.08,near:.02,sun:0,world:0}],
       // Embers along the whole line (only those inside a sight glass show):
       // count, mean speed in hull units per second (toward the line's `to`
       // end, the engine), clock offset. The move settles on the glass from

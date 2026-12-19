@@ -124,27 +124,55 @@ const throttles=throttlesAt(1.4)
 // collar from about z -1.16, so the sight glasses sit forward of that). The engine is the
 // aft (-z) end; the embers flow from `from` to `to`. Spans are fractions of
 // the line, each a quartz sight glass with brass collars.
-// One long sight glass (about three pipe diameters) on the exposed stretch.
+// One long sight glass (about three pipe diameters) centered over the paired
+// return lines (collar.js a=.292, r=.505 -> [.4836, .1454]) on the exposed
+// stretch between the forward and aft swaged unions.
 // Spans are fractions of the line, at most three (pipe-embers.wgsl rows 27-28).
-const feedLine={from:[.4815,.1526,-1.02],to:[.4815,.1526,-1.29],radius:.019,
+const feedLine={from:[.4836,.1454,-1.02],to:[.4836,.1454,-1.29],radius:.0215,
   spans:[[.08,.43]]}
-// A sight glass on an axial line (from/to share x and y): a clear quartz tube
-// (thick wall: an outer and a sootier inner face) between two dark steel
-// collars with a brass band and a clamp ring.
+// A sight glass on an axial line (from/to share x and y): a clear thick-walled
+// quartz tube between closed dark-iron collars with aged bronze trim bands and
+// an external mid-tube clamp strap bolted back into the drive collar.
 function sightGlasses(h,line=feedLine) {
-  const [cx,cy]=line.from, z=t=>line.from[2]+(line.to[2]-line.from[2])*t
-  const quartz=[30,36,40,146], soot=[60,52,44,146], collar=[70,74,76,153]
+  const [cx,cy]=line.from, R=line.radius, z=t=>line.from[2]+(line.to[2]-line.from[2])*t
+  const quartz=[30,36,40,146], soot=[54,46,38,146]
+  const collar=[52,56,58,153], agedBronze=[148,96,52,154], clampSteel=[92,96,98,152]
+  const radial=Math.hypot(cx,cy), rx=cx/radial, ry=cy/radial, tx=-ry, ty=rx
   for(const [a,b] of line.spans){
-    const za=z(a),zb=z(b)
-    // Thick-walled quartz: outer and inner faces, a sootier inner one.
-    h.lathe(cx,cy,[[za,line.radius*.98],[zb,line.radius*.98]],quartz,28)
-    h.lathe(cx,cy,[[zb,line.radius*.72],[za,line.radius*.72]],soot,28)
-    // Brass collars with a rolled lip at each end, and a steel clamp band.
+    const za=z(a),zb=z(b),zm=.5*(za+zb)
+    // Clear thick-walled quartz: outer and inner faces.
+    h.lathe(cx,cy,[[za,R*.98],[zb,R*.98]],quartz,32)
+    h.lathe(cx,cy,[[zb,R*.82],[za,R*.82]],soot,32)
+    // Closed dark-iron end collars with machined bevels, recessed dark bore
+    // orifices, an aged bronze ring and a flush rear clamp collar.
     for(const [e,s] of [[za,1],[zb,-1]]){
-      h.lathe(cx,cy,[[e-s*.0005,line.radius*.95],[e-s*.0005,line.radius*1.25],[e+s*.007,line.radius*1.25],
-        [e+s*.008,line.radius*1.12],[e+s*.009,line.radius*1.04]],collar,28)
-      h.band(cx,cy,e+s*.0035,line.radius*1.27,.0015,brass,28)
-      h.band(cx,cy,e+s*.012,line.radius*1.06,.0025,steel,28)
+      // Inner lip facing the glass, closing down to the recessed ember orifice.
+      h.lathe(cx,cy,[[e-s*.001,R*.42],[e-s*.001,R*.84]],collar,32)
+      h.lathe(cx,cy,[[e-s*.001,R*.42],[e+s*.005,R*.42]],black,24)
+      h.lathe(cx,cy,[[e+s*.005,R*.42],[e+s*.005,.0005]],black,24)
+      // Main stepped flange gripping the outside of the quartz tube.
+      h.lathe(cx,cy,[[e-s*.002,R*.985],[e-s*.002,R*1.22]],collar,32)
+      h.lathe(cx,cy,[[e-s*.002,R*1.22],[e-s*.0008,R*1.26],[e+s*.0072,R*1.26],[e+s*.0086,R*1.21]],collar,32)
+      h.lathe(cx,cy,[[e+s*.0086,R*1.21],[e+s*.0086,R*1.12]],collar,32)
+      h.lathe(cx,cy,[[e+s*.0086,R*1.12],[e+s*.013,R*1.12],[e+s*.0135,R*1.04]],collar,32)
+      // Closed rear face sealing cleanly onto the paired copper return pipes.
+      h.lathe(cx,cy,[[e+s*.0135,R*1.04],[e+s*.0135,R*.42]],collar,32)
+      // Raised bevelled aged-bronze trim band around the collar barrel.
+      h.lathe(cx,cy,[[e+s*.0022,R*1.258],[e+s*.0028,R*1.295],[e+s*.0052,R*1.295],[e+s*.0058,R*1.258]],agedBronze,32)
+      // Flush machined steel clamp ring seated on the rear shoulder.
+      h.lathe(cx,cy,[[e+s*.0092,R*1.118],[e+s*.0096,R*1.16],[e+s*.0122,R*1.16],[e+s*.0126,R*1.118]],clampSteel,32)
+    }
+    // External mid-tube support strap wrapping cleanly outside the glass
+    // (never clipping the quartz wall), with a bronze bead and mounting foot.
+    h.lathe(cx,cy,[[zm-.0046,R*.995],[zm-.0046,R*1.13]],collar,32)
+    h.lathe(cx,cy,[[zm-.0046,R*1.13],[zm-.0038,R*1.155],[zm+.0038,R*1.155],[zm+.0046,R*1.13]],collar,32)
+    h.lathe(cx,cy,[[zm+.0046,R*1.13],[zm+.0046,R*.995]],collar,32)
+    h.lathe(cx,cy,[[zm-.0016,R*1.152],[zm-.0011,R*1.182],[zm+.0011,R*1.182],[zm+.0016,R*1.152]],agedBronze,32)
+    // Solid dark-iron saddle foot anchoring the clamp strap back into the collar bed.
+    h.beam([cx-rx*R*1.06,cy-ry*R*1.06,zm],[cx-rx*(R*1.06+.028),cy-ry*(R*1.06+.028),zm],.0095,.016,collar)
+    for(const side of [-1,1]){
+      h.beam([cx+tx*side*R*1.08-rx*.002,cy+ty*side*R*1.08-ry*.002,zm],
+        [cx+tx*side*R*1.24-rx*.002,cy+ty*side*R*1.24-ry*.002,zm],.007,.007,collar)
     }
   }
 }
