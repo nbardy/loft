@@ -74,6 +74,10 @@ module.exports={
       bus:2,
       // The launch throttle (parts.js throttles): one name swaps the design.
       throttle:'quadrant',
+      // The set's hero throttle is larger (parts.js throttlesAt).
+      throttleScale:2.4,
+      // The cockpit set (set.js proportions) instead of the ship's cabin.
+      set:'tall',
       // The end scene's sky and the baseline's planet, turned to a heading:
       // at 2.07 rad the planet's centre lies dead ahead, so its limb runs as
       // a bright horizon across the lower windscreen with the stars above. `time`: the film
@@ -81,7 +85,7 @@ module.exports={
       sky:{stars:'starlight-rich',planet:'moonlit-clean',heading:2.07,time:16},
       // Hand length; `from` is where the reach starts, in hand lengths from
       // the grip (to the pilot's right, below, behind).
-      hand:{size:.027, from:[-.6,-1.2,-1.4]},
+      hand:{size:.032, from:[-.6,-1.2,-1.4]},
       // Beats in frames (24 fps) from the start of the shot:
       //   glow     rises [0..1], holds, falls [2..3]
       //   flicker  the T. rex lights on these frames
@@ -98,48 +102,28 @@ module.exports={
   // as rows). A still is a shot frame, with a patch and/or a camera, or an
   // existing image (path from ~/git/loft).
   decisions:[
-    {name:'blocking', title:'Cockpit blocking: clay, every camera on today\'s cabin and the two reshaped canopies',
-      line:'Clay (channel 1), 480 wide, frame 30. Over the shoulder from the left (L, behind the starboard seat) and the right (R, behind the port seat), at two heights and two distances, two lenses, and the two framings closest to the references. Under each tile: the fraction of the frame that sees sky through the glass (cabin-view.cjs). Canopy rake from vertical: today 54 degrees, modest 38, bold 22 (cabin.js).',
-      blocking:{shot:'cockpit',frame:30,size:'480x208',channel:1,cabins:['film','modest','bold'],
+    {name:'setblock', title:'The cockpit set, in clay: two proportions, eight cameras over each shoulder',
+      line:'An interior built for the camera (set.js), not the ship\'s nose: the ship\'s own console and toys copied in, a nearly upright windscreen of panes behind thin struts, walls with pipes and lamp boards, an overhead panel, the pilot\'s seat in the foreground. Wide: windscreen half width 0.22, top 0.68, 12 degrees back. Tall: half width 0.19, top 0.73, 7 degrees back. R: over the right shoulder (seat lower right), L: over the left. Under each tile, the share of the frame that is glass (cabin-view.cjs). Clay (channel 1), frame 30.',
+      blocking:{shot:'cockpit',frame:30,size:'480x208',channel:1,
+        variants:[{name:'wide',caption:'set: wide',patch:{set:'wide'},cast:'set:wide'},{name:'tall',caption:'set: tall',patch:{set:'tall'},cast:'set:tall'}],
         lens:{aperture:0,near:.003,exposure:1,sun:'film',world:1},
         cameras:[
-      {name:'L-low-near-0.75',eye:[0.025,0.48,1.84],target:[0.0075,0.47,2.1],lens:0.75},
-      {name:'L-low-near-1.0',eye:[0.025,0.48,1.84],target:[0.0075,0.47,2.1],lens:1.0},
-      {name:'L-low-far-0.75',eye:[0.025,0.48,1.78],target:[0.0075,0.47,2.1],lens:0.75},
-      {name:'L-low-far-1.0',eye:[0.025,0.48,1.78],target:[0.0075,0.47,2.1],lens:1.0},
-      {name:'L-high-near-0.75',eye:[0.025,0.52,1.84],target:[0.0075,0.45,2.1],lens:0.75},
-      {name:'L-high-near-1.0',eye:[0.025,0.52,1.84],target:[0.0075,0.45,2.1],lens:1.0},
-      {name:'L-high-far-0.75',eye:[0.025,0.52,1.78],target:[0.0075,0.45,2.1],lens:0.75},
-      {name:'L-high-far-1.0',eye:[0.025,0.52,1.78],target:[0.0075,0.45,2.1],lens:1.0},
-      {name:'R-low-near-0.75',eye:[-0.025,0.48,1.84],target:[-0.0075,0.47,2.1],lens:0.75},
-      {name:'R-low-near-1.0',eye:[-0.025,0.48,1.84],target:[-0.0075,0.47,2.1],lens:1.0},
-      {name:'R-low-far-0.75',eye:[-0.025,0.48,1.78],target:[-0.0075,0.47,2.1],lens:0.75},
-      {name:'R-low-far-1.0',eye:[-0.025,0.48,1.78],target:[-0.0075,0.47,2.1],lens:1.0},
-      {name:'R-high-near-0.75',eye:[-0.025,0.52,1.84],target:[-0.0075,0.45,2.1],lens:0.75},
-      {name:'R-high-near-1.0',eye:[-0.025,0.52,1.84],target:[-0.0075,0.45,2.1],lens:1.0},
-      {name:'R-high-far-0.75',eye:[-0.025,0.52,1.78],target:[-0.0075,0.45,2.1],lens:0.75},
-      {name:'R-high-far-1.0',eye:[-0.025,0.52,1.78],target:[-0.0075,0.45,2.1],lens:1.0},
-      {name:'ref1',eye:[.02,.48,1.84],target:[.02,.47,2.1],lens:.75},
-      {name:'ref2',eye:[-.035,.53,1.80],target:[.03,.43,2.08],lens:.8}]}},
+          {name:'R-a',eye:[0.03, 0.53, 1.72],target:[0, 0.47, 2.1],lens:0.75},
+          {name:'R-b',eye:[0.02, 0.51, 1.76],target:[0, 0.47, 2.1],lens:0.85},
+          {name:'R-c',eye:[0.04, 0.55, 1.7],target:[0, 0.45, 2.1],lens:0.7},
+          {name:'R-d',eye:[0.01, 0.5, 1.74],target:[0, 0.49, 2.1],lens:1.0},
+          {name:'L-a',eye:[-0.12, 0.53, 1.72],target:[-0.03, 0.47, 2.1],lens:0.75},
+          {name:'L-b',eye:[-0.11, 0.51, 1.76],target:[-0.03, 0.47, 2.1],lens:0.85},
+          {name:'L-c',eye:[-0.13, 0.55, 1.7],target:[-0.02, 0.45, 2.1],lens:0.7},
+          {name:'L-d',eye:[-0.1, 0.5, 1.74],target:[-0.03, 0.49, 2.1],lens:1.0}]}},
+    {name:'refs', title:'The references and the real cabin',
+      line:'The owner\'s two references (composition and light only) and round 3\'s best framing inside the ship\'s real cabin (Cockpit-B).',
+      stills:[{caption:'reference 1',image:'out/serenity-studies/inserts-round3/reference/cockpit-ref-1.jpg'},
+        {caption:'reference 2',image:'out/serenity-studies/inserts-round3/reference/cockpit-ref-2.jpg'},
+        {caption:'real cabin, Cockpit-B (round 3)',image:'out/serenity-studies/inserts-round3/decide/realcabin-cockpit-b.webp'}]},
     {name:'sign', title:'Sign: round 2 paint with the light widened, and the relief on top of it',
       line:'Left: round 2\'s paints with the skirt only (0.15 of the core under a cos^0.5 cone, out to 0.30). Right: the same, plus relief: the lettering and rings slightly raised with a bevel that catches the lamp and a thin shadow below each stroke, the disc a shallow dome, bare steel only at the rim and fasteners. Lamp steady, frame 60.',
       stills:[{caption:'round 2 paint, light widened',shot:'sign',frame:60,patch:{light:{dark:.16,boost:2.4,spot:3,skirt:.15,skirtSpot:.5,finishes:false}}},
-        {caption:'with relief',shot:'sign',frame:60}]},
-    {name:'framing', title:'Cockpit: over the shoulder, after the two references',
-      line:'Behind and beside the port seat (the seat back in the lower right), console in the middle, the windscreen beyond with the planet\'s limb ahead (heading 2.07) and the end scene\'s stars (drawn at 16 s). Instruments at twice the film\'s power and a small warm lamp over the pedestal. Positions found with cabin-view.cjs. Frame 30.',
-      stills:[{caption:'reference 1',image:'out/serenity-studies/inserts-round3/reference/cockpit-ref-1.jpg'},
-        {caption:'reference 2',image:'out/serenity-studies/inserts-round3/reference/cockpit-ref-2.jpg'},
-        {caption:'like reference 1: wide, level, window across the top',shot:'cockpit',frame:30,camera:{eye:[.02,.48,1.84],target:[.02,.47,2.1],lens:0.75,aperture:0,near:.003,exposure:1,sun:'film',world:1}},
-        {caption:'like reference 2: higher, down along the console to the window',shot:'cockpit',frame:30,camera:{eye:[-.035,.53,1.80],target:[.03,.43,2.08],lens:0.8,aperture:0,near:.003,exposure:1,sun:'film',world:1}},
-        {caption:'own: further back, level, the start of a slow push',shot:'cockpit',frame:30,camera:{eye:[0,.5,1.78],target:[0,.455,2.1],lens:0.9,aperture:0,near:.003,exposure:1,sun:'film',world:1}}]},
-    {name:'silhouette', title:'The yank against the window: the four best framings at the start and the end of the pull',
-      line:'Beauty at 480 wide, frames 120 (the held grip, just before the yank) and 124 (the lever on its stop), today\'s cabin, the quadrant throttle where it stands now.',
-      stills:['Cockpit-A','Cockpit-B','Cockpit-C','Cockpit-D'].flatMap(c=>[120,124].map(f=>({caption:c+', frame '+f,shot:'cockpit',frame:f,size:'480x208',camera:{cam:c,...{aperture:0,near:.003,exposure:1,sun:'film',world:1}}})))},
-    {name:'beauty', title:'Cockpit: the top three framings in full',
-      line:'Today\'s cabin, the end scene\'s sky at 16 s with the planet ahead, the lit console and the warm lamp over the pedestal; frame 100 (the hand on the throttle).',
-      stills:['Cockpit-A','Cockpit-B','Cockpit-C'].map(c=>({caption:c,shot:'cockpit',frame:100,camera:{cam:c,...{aperture:0,near:.003,exposure:1,sun:'film',world:1}}}))},
-    {name:'nose', title:'What the reshaped canopy does to the outside',
-      line:'The Canopy, Bridge and Head close-up cameras, each on today\'s cabin, the modest reshape and the bold one (frame 0 of the cockpit shot, so the sky is the end scene\'s).',
-      stills:['Canopy','Bridge','Head'].flatMap(v=>['film','modest','bold'].map(cabin=>({caption:v+', '+cabin,shot:'cockpit',frame:0,patch:{cabin},camera:{view:v}})))},
+        {caption:'with relief',shot:'sign',frame:60}]}
   ]
 }

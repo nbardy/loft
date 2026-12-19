@@ -4,7 +4,7 @@
 // start + radius, 26 feed line end + clock, 27-28.xy sight-glass spans
 // (fractions of the line), 28.z ember count (0 = no cut, no embers), 29 sky heading,
 // 30-31 canopy member box (min + on, max).
-const EXTRA_GLASS=60000u;
+const EXTRA_GLASS=330000u;
 fn turnX(q:vec3f,a:f32)->vec3f {return vec3f(q.x,q.y*cos(a)-q.z*sin(a),q.y*sin(a)+q.z*cos(a));}
 fn extraPlace(p:vec3f,group:f32)->vec3f {
     var q=p;

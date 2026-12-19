@@ -102,7 +102,7 @@ const parts=require('./parts.js')
 const extras=require('./extras.cjs')
 // The throttle a cockpit shot uses: parts.js's design, by name.
 function throttleOf(shot) {
-  const t=parts.throttles[shot.throttle]
+  const t=parts.throttlesAt(shot.throttleScale||1.4)[shot.throttle]
   if(!t)throw Error(`Shot ${shot.name}: unknown throttle ${shot.throttle}: ${Object.keys(parts.throttles).join(', ')}`)
   return t
 }
@@ -201,6 +201,9 @@ const kinds={
     const cab=require('./cabin.js').variants[shot.cabin||'film']
     if(cab===undefined)throw Error(`Shot ${shot.name}: unknown cabin ${shot.cabin}`)
     if(cab)rows.set([...cab.front,...cab.top,1,0,0,0],128)
+    // `set` (set.js proportions): the cockpit set replaces the ship; the hull
+    // is not drawn and the local light field (built from the hull) is off.
+    if(shot.set){rows[133]=1;rows[43]=3}
     if(shot.canopy?.hide)rows.set([...shot.canopy.hide.min,1,...shot.canopy.hide.max,0],120)
     // Pivot for the Extra lever; length 0 keeps ghost.wgsl's old lever off.
     rows.set([...parts.pivot,0],64)
@@ -223,7 +226,7 @@ const graphs={
       'no-plume.wgsl','parts.js','extras.cjs','../baseline/limb.wgsl','../planet/planet-study.wgsl','../stars/variants.js']}
 }
 const graphOf=shot=>{const g=graphs[shot.graph||'fitted'];if(!g)throw Error(`Shot ${shot.name}: unknown graph ${shot.graph}`);return g}
-const extraSpec=shot=>shot.graph==='extras'?{throttle:shot.throttle||null,sightGlasses:shot.kind==='feed'}:null
+const extraSpec=shot=>shot.graph==='extras'?{throttle:shot.throttle||null,scale:shot.throttleScale||1.4,sightGlasses:shot.kind==='feed',set:shot.set||null}:null
 function frameRows(shot,frame,cameraOverride) {
   const handler=kinds[shot.kind]
   if(handler===null)throw Error(`Shot ${shot.name} is a ${shot.kind}: it has no rendered frames`)
@@ -398,20 +401,21 @@ function stillJob(s) {
 // frame that sees sky through the glass (cabin-view.cjs) under each tile.
 function blockingStills(d) {
   const b=d.blocking
-  return b.cabins.flatMap(cabin=>b.cameras.map(c=>({shot:b.shot,frame:b.frame,size:b.size,
-    patch:{cabin,channel:b.channel},camera:{...b.lens,eye:c.eye,target:c.target,lens:c.lens},label:c.name,cabin})))
+  // `variants`: [{name, patch, cast}] (cast: the cabin-view.cjs geometry).
+  return b.variants.flatMap(v=>b.cameras.map(c=>({shot:b.shot,frame:b.frame,size:b.size,
+    patch:{...v.patch,channel:b.channel},camera:{...b.lens,eye:c.eye,target:c.target,lens:c.lens},label:c.name,variant:v})))
 }
 function blockingSheets(d) {
   const {frame:cast}=require('./cabin-view.cjs')
   const look=(e,t)=>{const v=t.map((x,i)=>x-e[i]),h=Math.hypot(v[0],v[2]);return [Math.atan2(v[0],v[2]),Math.atan2(v[1],h)]}
   const stills=blockingStills(d)
-  return d.blocking.cabins.map(cabin=>{
-    const tiles=stills.filter(s=>s.cabin===cabin).map(s=>{
+  return d.blocking.variants.map(v=>{
+    const tiles=stills.filter(s=>s.variant===v).map(s=>{
       const [yaw,pitch]=look(s.camera.eye,s.camera.target)
-      const glass=cast(s.camera.eye,yaw,pitch,s.camera.lens,48,20,[],cabin).sky
+      const glass=cast(s.camera.eye,yaw,pitch,s.camera.lens,48,20,[],v.cast).sky
       return {png:stillJob(s).png,label:`${s.label}  glass ${Math.round(100*glass)}%`}
     })
-    const src=`decide/${d.name}-${cabin}.webp`
+    const src=`decide/${d.name}-${v.name}.webp`
     py(`import sys,json
 from PIL import Image,ImageDraw
 t=json.loads(sys.argv[1]); cols=4
@@ -420,7 +424,7 @@ M=Image.new('RGB',(cols*w,((len(ims)+cols-1)//cols)*(h+18)),(8,10,12)); D=ImageD
 for i,(im,x) in enumerate(zip(ims,t)):
     X,Y=(i%cols)*w,(i//cols)*(h+18); M.paste(im,(X,Y)); D.text((X+6,Y+h+3),x['label'],fill=(220,220,200))
 M.save(sys.argv[2],quality=95)`,JSON.stringify(tiles),path.join(OUT,src))
-    return {src,caption:`${cabin} cabin`+(cabin==='film'?' (today)':'')}
+    return {src,caption:v.caption}
   })
 }
 function decide() {

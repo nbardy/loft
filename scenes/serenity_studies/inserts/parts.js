@@ -23,8 +23,9 @@ const lamp=(i,rgb)=>[...rgb,200+i,3]
 const pivot=[0,.418,1.965]
 const along=(p,u,v,w)=>[p[0]+u,p[1]+v,p[2]+w]
 // Lever-local point at angle 0: u across (x), v up the lever, w forward.
-// Throttle parts are drawn at 1.4 times the numbers written below.
-const K=1.4
+// Throttle parts are drawn at K times the numbers written below (1.4 in the
+// ship's cabin; the cockpit set's hero throttle is larger: throttlesAt(K)).
+function throttlesAt(K) {
 const L=(u,v,w)=>along(pivot,K*u,K*v,K*w)
 // An arc of the lever's swing at radius r, from angle a to b (0 up, + forward).
 const swing=(x,r,t)=>[K*x,pivot[1]+K*r*cos(t),pivot[2]+K*r*sin(t)]
@@ -32,20 +33,24 @@ const swing=(x,r,t)=>[K*x,pivot[1]+K*r*cos(t),pivot[2]+K*r*sin(t)]
 // and the lamps (0 armed amber, 1-5 travel green, 6 launch red) on the
 // pilot's side of the slot.
 function housing(h,x0) {
-  const z=pivot[2]
-  h.box(0,.4275,z,.03,.003,.04,dark)
-  for(const s of [-1,1])h.box(s*.0062,.4295,z,.002,.0012,.036,steel)
-  for(let i=0;i<7;i++)h.box(x0,.4297,z-.0165+.0055*i,.0032,.001,.0032,lamp(i,i===0?[255,170,40]:i===6?[255,60,40]:[90,255,120]))
+  const z=pivot[2], k=K/1.4
+  h.box(0,.4275,z,.03,.003/k,.04,dark)
+  for(const s of [-1,1])h.box(s*.0062*k,.4295,z,.002,.0012/k,.036,steel)
+  for(let i=0;i<7;i++)h.box(x0*k,.4297,z+(-.0165+.0055*i)*k,.0032,.001/k,.0032,lamp(i,i===0?[255,170,40]:i===6?[255,60,40]:[90,255,120]))
 }
 
 // Each throttle: base(h) fixed parts, lever(h) the moving parts (group 1),
 // latch(h) group 2 if any; `length` pivot to grip centre, `grip` the grip's
 // half width, `travel` [rest, armed, pulled] angles, `latchHinge` (lever
 // local) and `latchOpen` when there is a latch, `line` what it is.
-const throttles={
+// Widths, heights and radii scale with the parts (k), positions through L and swing.
+const k=K/1.4
+const sc=h=>({...h,beam:(a,b,w,hh,m)=>h.beam(a,b,w*k,hh*k,m),pipe:(p,r,m,ref,n)=>h.pipe(p,r*k,m,ref,n),
+  box:(x,y,z,w,hh,l,m)=>h.box(x,y,z,w*k,hh*k,l*k,m),socket:(at,r)=>h.socket(at,r*k)})
+const designs={
   quadrant:{
     line:'Heavy T-handle in a gated brass quadrant: detent notches and engraved marks on both cheeks, a knurled grip with red end caps, lamps beside the slot.',
-    length:.019*1.4, grip:.009*1.4, travel:[.45,.55,-1.1],
+    length:.019*K, grip:.009*K, travel:[.45,.55,-1.1],
     base(h){
       housing(h,.0115)
       for(const s of [-1,1]){
@@ -71,7 +76,7 @@ const throttles={
   },
   latch:{
     line:'Twin levers joined by one grip, under a red spring latch the thumb flips up before the pull; lamps beside the slot.',
-    length:.018*1.4, grip:.008*1.4, travel:[.45,.55,-1.1], latchHinge:[0,.0208*1.4,-.0035*1.4], latchOpen:2.1,
+    length:.018*K, grip:.008*K, travel:[.45,.55,-1.1], latchHinge:[0,.0208*K,-.0035*K], latchOpen:2.1,
     base(h){
       housing(h,-.0115)
       for(const s of [-1,1])h.box(s*.0085,.4315,pivot[2],.0026,.0045,.034,steel)
@@ -90,7 +95,7 @@ const throttles={
   },
   dring:{
     line:'D-ring pull on a short curved rail between guard hoops; lamps beside the rail, one at each stop the carriage passes.',
-    length:.018*1.4, grip:.0075*1.4, travel:[.45,.55,-1.1],
+    length:.018*K, grip:.0075*K, travel:[.45,.55,-1.1],
     base(h){
       housing(h,.0115)
       for(const s of [-1,1]){
@@ -107,6 +112,10 @@ const throttles={
     }
   }
 }
+for(const d of Object.values(designs))for(const f of ['base','lever','latch'])if(d[f]){const g=d[f];d[f]=h=>g(sc(h))}
+return designs
+}
+const throttles=throttlesAt(1.4)
 
 // The fireflies' feed line: one of the two axial copper lines on the drive
 // collar (azimuth .333 rad about the drive axis, centre radius .505 from it,
@@ -134,4 +143,4 @@ function sightGlasses(h,line=feedLine) {
   }
 }
 
-if(typeof module!=='undefined')module.exports={throttles,sightGlasses,feedLine,pivot}
+if(typeof module!=='undefined')module.exports={throttles,throttlesAt,sightGlasses,feedLine,pivot}

@@ -13,6 +13,16 @@ const cabin=require('./cabin.js')
 const byCabin={}
 function trianglesFor(name='film'){
 if(byCabin[name])return byCabin[name]
+// 'set:<proportions>' casts against the cockpit set (the Extra table) instead of the hull.
+if(name.startsWith('set:')){
+  const file=require('./extras.cjs').extraTable({throttle:'quadrant',scale:2.4,sightGlasses:false,set:name.slice(4)},path.join(R,'out/inserts-tables'))
+  const b=fs.readFileSync(file),E=new Float32Array(b.buffer,b.byteOffset,b.length/4),out=[]
+  for(let r=0;r<E.length/16;r+=3){
+    if(E[16*r]===0&&E[16*r+1]===0&&E[16*r+2]===0&&E[16*r+16]===0)continue
+    out.push(E[16*r],E[16*r+1],E[16*r+2],E[16*r+16],E[16*r+17],E[16*r+18],E[16*r+32],E[16*r+33],E[16*r+34],E[16*r+3])
+  }
+  return byCabin[name]=new Float32Array(out)
+}
 const variant=cabin.variants[name]
 const tris=[]
 for(let t=0;t<1906140+17568;t+=3){

@@ -62,7 +62,10 @@ fn cabinTurn(d:vec3f,p:vec3f)->vec3f {
     let c=cos(ang); let sn=sin(ang);
     return vec3f(d.x,sn*d.z+c*d.y,c*d.z-sn*d.y);
 }
+// The cockpit set (Lens[33].y): the hull is not drawn at all; every hull
+// vertex goes to one far point, so its triangles have no area in any pass.
 fn position(v:Fitting)->vec3f {
+    if Lens[33].y>0. {return vec3f(0.,-1000.,0.);}
     if v.plate.w==0. {return cabinDeform(v.p.xyz);}
     let cs=vec2f(v.rgb.w,v.plate.z);
     let q=v.p.xyz+vec3f(bend(v.p.z).x-.472,0.,-1.354);

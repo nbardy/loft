@@ -28,8 +28,8 @@ schedule return_sources(volume) {
 schedule Main {
   # Rows 11-17 insert controls, 18 stars, 19 planet, 20-31 parts (extras-place.wgsl), 32-33 canopy reshape (cabin-mesh.wgsl).
   fit_scene(34)
-  # 60000 opaque vertices then 12000 glass, unindexed; unused rows are zero (no area).
-  table(Extra, row: ExtraRow, capacity: 72000)
+  # 330000 opaque vertices then 12000 glass, unindexed; unused rows are zero (no area).
+  table(Extra, row: ExtraRow, capacity: 342000)
   table(Transfer, row: LightRow, capacity: 1869496)
   pass close_depth reads [Lens,Vessel,Vertices,Gear,Corners] writes [FineDepth] {
     draw("../../orbital_burn/fitted-depth.wgsl","cropSun","depthOnly",vertices: 1906140,cull: none,
@@ -37,7 +37,7 @@ schedule Main {
   }
   contact_depth_pass(SceneDepth)
   pass extra_depth reads [Lens,Vessel,Extra] writes [SceneDepth] {
-    draw("extras-depth.wgsl","extraDepth","depthOnly",vertices: 60000,cull: none,
+    draw("extras-depth.wgsl","extraDepth","depthOnly",vertices: 330000,cull: none,
       view: "../../orbital_burn/fitted-view.wgsl",geometry: "cabin-mesh.wgsl",place: "extras-place.wgsl")
   }
   radiance_volume(Lens,Vessel,"../../orbital_burn/fitted-view.wgsl","../../orbital_burn/fitted-field.wgsl",return_sources)
@@ -55,7 +55,7 @@ schedule Main {
       gas_shader: "../../orbital_burn/corona.wgsl", instruments: "../../orbital_burn/instruments.wgsl", finish: "finish.wgsl", surface: "surface.wgsl", place: "extras-place.wgsl")
   }
   pass extra_a reads [Lens,Vessel,Vertices,Gear,Corners,Transfer,Stock,Lamps,Radiance,KeyDepth,FineDepth,SceneDepth,BulbMean,Extra] writes [PlateA,DepthA] {
-    draw("extras-surface.wgsl","extraOpaque","metal",vertices: 60000,cull: none,
+    draw("extras-surface.wgsl","extraOpaque","metal",vertices: 330000,cull: none,
       view: "../../orbital_burn/fitted-view.wgsl", geometry: "cabin-mesh.wgsl", sign: "-1.",
       stock_shader: "../../../stdlib/materials/rolled_alloy.wgsl", sky: "../../orbital_burn/limb.wgsl", hangar: "../../orbital_burn/hangar.wgsl",
       grid: "../../../stdlib/lighting/radiance_grid.wgsl", field: "../../orbital_burn/fitted-field.wgsl",
@@ -111,7 +111,7 @@ schedule Main {
       gas_shader: "../../orbital_burn/corona.wgsl", instruments: "../../orbital_burn/instruments.wgsl", finish: "finish.wgsl", surface: "surface.wgsl", place: "extras-place.wgsl")
   }
   pass extra_b reads [Lens,Vessel,Vertices,Gear,Corners,Transfer,Stock,Lamps,Radiance,KeyDepth,FineDepth,SceneDepth,BulbMean,Extra] writes [PlateB,DepthB] {
-    draw("extras-surface.wgsl","extraOpaque","metal",vertices: 60000,cull: none,
+    draw("extras-surface.wgsl","extraOpaque","metal",vertices: 330000,cull: none,
       view: "../../orbital_burn/fitted-view.wgsl", geometry: "cabin-mesh.wgsl", sign: "1.",
       stock_shader: "../../../stdlib/materials/rolled_alloy.wgsl", sky: "../../orbital_burn/limb.wgsl", hangar: "../../orbital_burn/hangar.wgsl",
       grid: "../../../stdlib/lighting/radiance_grid.wgsl", field: "../../orbital_burn/fitted-field.wgsl",
