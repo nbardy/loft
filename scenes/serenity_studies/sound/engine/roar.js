@@ -353,21 +353,28 @@ function stages(dropWhirl = false) {
     'Hot gas leaving the throat: turbulent mixing noise whose pitch climbs with the exit speed (about 20 Hz to 150 Hz) and whose level grows as the cube of that speed.',
     'The wave as one deflagration: the chamber\'s pressure builds and thumps the hull, then leaks out through the throat as a rush that starts high and slides down as the chamber empties.',
     'Combustion again, in eight sectors round the axis, each heard from its own place on the wall, so the fire moves round you as the swarm turns.']
-  const combos = (pre, stem, extra) => {
-    mk(pre + 'combo-x', 'Bloom with combustion at -6 dB, under crystal', 'A slow thump and falling rush with the broad combustion roar under it at half the level.', stem('combo-x'), extra({heading: 'Two combinations'}))
-    mk(pre + 'combo-y', 'Furnace with jet (tear 0.5) at -6 dB, under bright', 'A chugging pulse with a moving rush at half its level, under the dense bright shell.', stem('combo-y'), extra({}))
+  // one chamber gain for the whole section (the reference row's), the film's other sound lowered by one value; shell_stem is the stem with the roar at zero
+  const sec = (shell, extra = {}) => ({gain_from: 'roar-0', bed_db: 'roar-section', shell_stem: `roar/shell-${shell}.wav32f`, ...extra})
+  const combos = (pre, stem, extra, live) => {
+    mk(pre + 'combo-x', 'Bloom with combustion at -6 dB, under crystal' + (live ? ', fire lifted' : ''), 'A slow thump and falling rush with the broad combustion roar under it at half the level.', stem('combo-x'), extra({heading: 'Two combinations', ...(live ? sec('crystal') : {})}))
+    if (live) mk('combo-x-film', 'Bloom with combustion at -6 dB, under crystal: as it sits in the film', 'The same stem with the film\'s other sound at its own level.', stem('combo-x'), sec('crystal', {bed_db: 0}))
+    mk(pre + 'combo-y', 'Furnace with jet (tear 0.5) at -6 dB, under bright' + (live ? ', fire lifted' : ''), 'A chugging pulse with a moving rush at half its level, under the dense bright shell.', stem('combo-y'), extra(live ? sec('bright') : {}))
+    if (live) mk('combo-y-film', 'Furnace with jet at -6 dB, under bright: as it sits in the film', 'The same stem with the film\'s other sound at its own level.', stem('combo-y'), sec('bright', {bed_db: 0}))
   }
-  const singles = (pre, stem, extra) => {
-    notes.forEach((n, r) => { if (!(dropWhirl && r === 5)) mk(pre + 'roar-' + r, `Roar ${r}: ${NAMES[r]}, under the crystal shell`, n, stem('r' + r), extra(r === 0 ? {heading: 'Five roars and the reference, under the crystal shell (crowded-glass swarm, rim 0.4)'} : {})) })
-    mk(pre + 'roar-3-tear0', 'Jet, tear 0', 'The jet as a smooth rush: no intermittent large eddies, no steepened fronts.', stem('jt0'), extra({heading: 'The jet\'s tear, as a control (0.5 is roar 3 above)'}))
-    mk(pre + 'roar-3-tear1', 'Jet, tear 1', 'The jet torn: large eddies come and go and the fronts steepen into crackle.', stem('jt1'), extra({}))
+  const singles = (pre, stem, extra, live) => {
+    notes.forEach((n, r) => { if (!(dropWhirl && r === 5)) mk(pre + 'roar-' + r, `Roar ${r}: ${NAMES[r]}, under the crystal shell`, n, stem('r' + r), extra({...(r === 0 ? {heading: 'Five roars and the reference, under the crystal shell (crowded-glass swarm, rim 0.4)'} : {}), ...(live ? sec('crystal', r === 0 ? {gain_from: undefined, solve_bed_db: 0} : {}) : {})})) })
+    mk(pre + 'roar-3-tear0', 'Jet, tear 0', 'The jet as a smooth rush: no intermittent large eddies, no steepened fronts.', stem('jt0'), extra({heading: 'The jet\'s tear, as a control (0.5 is roar 3 above)', ...(live ? sec('crystal') : {})}))
+    mk(pre + 'roar-3-tear1', 'Jet, tear 1', 'The jet torn: large eddies come and go and the fronts steepen into crackle.', stem('jt1'), extra(live ? sec('crystal') : {}))
   }
-  combos('', n => 's-' + n, x => x)
-  singles('', n => 's-' + n, x => x)
+  // roars 0 and 3 (and the jet's tear controls) are unchanged from revision 1 (proved by `proof`): their stems stay under r1/, one copy
+  const live = n => (['r0', 'r3', 'jt0', 'jt1'].includes(n) ? 'r1/s-' : 's-') + n
+  combos('', n => 's-' + n, x => x, true)
+  singles('', live, x => x, true)
+  for (let r = 0; r < 6; r++) if (!(dropWhirl && r === 5)) section.push({id: 'alone-' + r, plain: true, title: `Roar ${r}: ${NAMES[r]}`, stem: `roar/${r === 3 ? 'r1/' : ''}alone-r${r}.wav32f`, section: SEC})
   // revision 1, kept under its own fold (stems under roar/r1/)
   const f = x => ({...x, fold: FOLD}), r1 = n => 'r1/s-' + n
-  combos('r1-', r1, f)
-  singles('r1-', r1, f)
+  combos('r1-', r1, f, false)
+  singles('r1-', r1, f, false)
   for (const r of section) { const i = rows.findIndex(x => x.id === r.id); if (i >= 0) rows.splice(i, 1) }
   for (const r of section) if (r.id.startsWith('r1-')) { r.title = 'Revision 1: ' + r.title; r.heading = undefined }
   fs.writeFileSync(file, JSON.stringify([...rows, ...section], null, 2) + '\n')
@@ -436,6 +443,15 @@ function proof(r) {
   dropBake(id)
 }
 
+// node roar.js additive NAME ALONE SHELL: is the full stem NAME the roar alone ALONE plus the shell-only stem SHELL? (sample by sample, both ears)
+function additive(full, alone, shell) {
+  const F = wav(path.join(ROAR, full + '.wav32f')), A = wav(path.join(ROAR, alone + '.wav32f')), S = wav(path.join(ROAR, shell + '.wav32f'))
+  let ef = 0, ed = 0, mx = 0
+  for (const ch of ['L', 'R']) for (let i = 0; i < F[ch].length; i++) { const d = F[ch][i] - A[ch][i] - S[ch][i]; ef += F[ch][i] ** 2; ed += d * d; mx = Math.max(mx, Math.abs(d)) }
+  const res = {full, alone, shell, residual_db: +db10(ed / ef).toFixed(1), max_abs_diff: mx}
+  fs.writeFileSync(path.join(ROAR, `additive-${full}.json`), JSON.stringify(res, null, 2))
+  console.log(JSON.stringify(res))
+}
 const [, , step, ...args] = process.argv
 if (step === 'alone') alone(Number(args[0]), args.slice(1))
 else if (step === 'measure') console.log(JSON.stringify(scores(args[0]), null, 1))
@@ -446,5 +462,6 @@ else if (step === 'stem') {
   drop(name + '-tap.f32', name + '-events.json')
 } else if (step === 'table') table2()
 else if (step === 'proof') proof(Number(args[0]))
+else if (step === 'additive') additive(args[0], args[1], args[2])
 else if (step === 'stages') stages(args[0] === 'drop-whirl')
 else { console.error('usage: roar.js alone R | measure NAME | stem NAME k=v... | table'); process.exit(2) }
