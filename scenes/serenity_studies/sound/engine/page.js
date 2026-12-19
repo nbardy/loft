@@ -221,15 +221,29 @@ function bandMs(sig, lo, hi) {
 }
 const db10 = x => 10 * Math.log10(Math.max(x, 1e-30))
 function levelsOf(row, g, bedGain) {
-  const full = chamberOf(row), shell = shellOf(row), roarSig = {L: new Float64Array(SIX), R: new Float64Array(SIX)}, shellSig = {L: new Float64Array(SIX), R: new Float64Array(SIX)}, bedSig = {L: new Float64Array(SIX), R: new Float64Array(SIX)}
+  const full = chamberOf(row), hasShell = !!row.shell_stem, shell = hasShell ? shellOf(row) : null
+  const chamSig = {L: new Float64Array(SIX), R: new Float64Array(SIX)}
+  const bedSig = {L: new Float64Array(SIX), R: new Float64Array(SIX)}
+  const roarSig = hasShell ? {L: new Float64Array(SIX), R: new Float64Array(SIX)} : null
+  const shellSig = hasShell ? {L: new Float64Array(SIX), R: new Float64Array(SIX)} : null
   for (const ch of ['L', 'R']) for (let i = 0; i < SIX; i++) {
-    roarSig[ch][i] = scale0 * g * (full[ch][i] - shell[ch][i]); shellSig[ch][i] = scale0 * g * shell[ch][i]
+    chamSig[ch][i] = scale0 * g * full[ch][i]
     bedSig[ch][i] = scale0 * bedGain * (rest[ch][i] + fizz[ch][i])
+    if (hasShell) {
+      roarSig[ch][i] = scale0 * g * (full[ch][i] - shell[ch][i])
+      shellSig[ch][i] = scale0 * g * shell[ch][i]
+    }
   }
-  const out = {}
+  const out = {has_shell: hasShell}
   for (const [k, lo, hi] of [['all', 0, RATE / 2], ['b20_400', 20, 400]]) {
-    const r = bandMs(roarSig, lo, hi), b = bandMs(bedSig, lo, hi), sh = bandMs(shellSig, lo, hi)
-    out[k] = {roar_db: db10(r), bed_db: db10(b), shell_db: db10(sh), roar_minus_bed_db: db10(r / b), shell_minus_roar_db: db10(sh / r)}
+    const c = bandMs(chamSig, lo, hi), b = bandMs(bedSig, lo, hi)
+    const entry = {chamber_db: db10(c), bed_db: db10(b), chamber_minus_bed_db: db10(c / b)}
+    if (hasShell) {
+      const r = bandMs(roarSig, lo, hi), sh = bandMs(shellSig, lo, hi)
+      Object.assign(entry, {roar_db: db10(r), shell_db: db10(sh), roar_minus_bed_db: db10(r / b),
+        shell_minus_roar_db: db10(sh / r), shell_minus_bed_db: db10(sh / b)})
+    }
+    out[k] = entry
   }
   return out
 }
@@ -298,7 +312,7 @@ for (const row of rows) {
     mix = mixOf(chamberOf(row), g, fizz, LENGTH, restOf(row), bedGainOf(row))
     row.gain_db = 20 * Math.log10(g)
     row.bed_db_used = bedDbOf(row)
-    if (row.shell_stem) row.levels = levelsOf(row, g, bedGainOf(row))
+    if (row.rest !== 'none') row.levels = levelsOf(row, g, bedGainOf(row))
   }
   mixes.set(row.id, mix)
   row.js_lufs_0_5 = lufs(mix.L, mix.R, 0, FIVE)
@@ -322,13 +336,15 @@ console.log(`original is bit-identical to ${SCORE}`)
 const haveFilm = fs.existsSync(FILM)
 const ff = argv => execFileSync('ffmpeg', ['-y', '-v', 'error', ...argv], {stdio: 'inherit'})
 for (const row of rows) {
-  row.clip_wav = `media/${row.id}-6s.wav`
-  ff(['-i', path.join(OUT, row.wav), '-t', '6', '-af', 'afade=t=out:st=5.94:d=0.06', '-c:a', 'pcm_s16le', path.join(OUT, row.clip_wav)])
+  const clipS = row.clip_s || 6, fadeSt = (clipS - 0.06).toFixed(2)
+  row.clip_s_used = clipS
+  row.clip_wav = `media/${row.id}-${clipS}s.wav`
+  ff(['-i', path.join(OUT, row.wav), '-t', String(clipS), '-af', `afade=t=out:st=${fadeSt}:d=0.06`, '-c:a', 'pcm_s16le', path.join(OUT, row.clip_wav)])
   row.clip_mp4 = null
   if (haveFilm) {
-    row.clip_mp4 = `media/${row.id}-6s.mp4`
-    ff(['-i', FILM, '-i', path.join(OUT, row.wav), '-map', '0:v:0', '-map', '1:a:0', '-t', '6', '-c:v', 'copy',
-      '-af', 'afade=t=out:st=5.94:d=0.06', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', path.join(OUT, row.clip_mp4)])
+    row.clip_mp4 = `media/${row.id}-${clipS}s.mp4`
+    ff(['-i', FILM, '-i', path.join(OUT, row.wav), '-map', '0:v:0', '-map', '1:a:0', '-t', String(clipS), '-c:v', 'copy',
+      '-af', `afade=t=out:st=${fadeSt}:d=0.06`, '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', path.join(OUT, row.clip_mp4)])
   }
 }
 
@@ -430,7 +446,10 @@ const diffNote = row => {
 const levelsLine = row => {
   if (!row.levels) return ''
   const a = row.levels.all, b = row.levels.b20_400
-  return `<p class="note">Levels as they enter the mix, 0–6 s (20–400 Hz in brackets): roar minus the film's other sound <b>${num(a.roar_minus_bed_db)}</b> (${num(b.roar_minus_bed_db)}) dB · shell with its strikes and the hit minus roar <b>${num(a.shell_minus_roar_db)}</b> (${num(b.shell_minus_roar_db)}) dB.</p>`
+  if (row.levels.has_shell) {
+    return `<p class="note">Part-against-part levels in mix, 0–6 s (20–400 Hz in brackets): chamber vs bed <b>${num(a.chamber_minus_bed_db)}</b> (${num(b.chamber_minus_bed_db)}) dB · roar vs bed <b>${num(a.roar_minus_bed_db)}</b> (${num(b.roar_minus_bed_db)}) dB · shell (+strikes+hit) vs roar <b>${num(a.shell_minus_roar_db)}</b> (${num(b.shell_minus_roar_db)}) dB · shell vs bed <b>${num(a.shell_minus_bed_db)}</b> (${num(b.shell_minus_bed_db)}) dB.</p>`
+  }
+  return `<p class="note">Part-against-part levels in mix, 0–6 s (20–400 Hz in brackets): chamber vs film bed <b>${num(a.chamber_minus_bed_db)}</b> (${num(b.chamber_minus_bed_db)}) dB (chamber ${num(a.chamber_db)} dB, bed ${num(a.bed_db)} dB).</p>`
 }
 const roarTable = row => {
   const m = row.meters, bands = ['20-60', '60-120', '120-400', 'above 400']
@@ -456,13 +475,48 @@ const roarScores = () => {
   <div class="scroll"><table><tr><th>roar</th><th>quantity</th><th>predicted</th><th>measured</th><th>rev. 1</th><th></th></tr>${sc.cells.map(c =>
     `<tr${c.verdict === 'miss' ? ' class="missrow"' : ''}><td>${c.roar} ${esc(c.name)}</td><td>${esc(c.quantity)}</td><td>${esc(c.predicted)}</td><td>${esc(c.measured)}</td><td>${esc(c.revision_1 ?? '')}</td><td>${c.verdict === 'miss' ? '<b class="miss">miss</b>' : esc(c.verdict)}</td></tr>`).join('')}</table></div>`
 }
+const round3Blocks = list => {
+  const gpu = optional('roar/doors-gpu.json'), cpu = optional('roar/doors.json')
+  const filmRows = list.filter(r => r.verify && !r.verify.skipped)
+  const checkBar = filmRows.length ? `<p><b>Audio-check status (<code>serenity-audio</code> on in-film mixes):</b> ${filmRows.map(r =>
+    `<a href="#${esc(r.id)}">${esc(r.id)}</a> ${r.verify.passed ? '<b>pass</b>' : `<b class="miss">fail</b> (${esc((r.verify.failed_checks || []).join(', '))})`}`).join(' · ')}.</p>` : ''
+  let before = checkBar
+  if (gpu) {
+    const hits = gpu.cells.filter(c => c.verdict === 'hit').length
+    const allFin = Object.values(gpu.doors).every(sh => Object.values(sh).every(d => d.finite))
+    before += `<p><b>Real GPU <code>listen(..., gate)</code> doors (${gpu.duration_s} s bakes, roar 0 + roar 1 at ${gpu.pairing.ratio_db} dB, rim ${gpu.pairing.rim}):</b> ${hits} of ${gpu.cells.length} cells hit against <code>design_docs/trapped_ring.md</code> · finiteness check: <b>${allFin ? 'all finite (pass)' : '<span class="miss">non-finite detected</span>'}</b>. Audio &amp; video clips in this section run <b>8 s</b> so you hear and see the camera leave the bulb (4.5–7.0 s).</p>`
+    before += `<h3>GPU doors: predictions against measurements (real <code>listen(..., gate)</code>)</h3>
+    <div class="scroll"><table><tr><th>shell</th><th>door</th><th>at</th><th>predicted</th><th>measured (vs 3–4 s)</th><th>vs open</th><th></th></tr>${gpu.cells.map(c =>
+      `<tr${c.verdict === 'miss' ? ' class="missrow"' : ''}><td>${esc(c.shell)}</td><td>${esc(c.door)}</td><td>${esc(c.at)}</td><td>${esc(c.predicted)}</td><td>${esc(c.measured)}</td><td>${esc(c.drop_vs_open)}</td><td>${c.verdict === 'miss' ? '<b class="miss">miss</b>' : esc(c.verdict)}</td></tr>`).join('')}</table></div>`
+    before += `<h3>GPU remnant above 600 Hz at 7.0 s (600 Hz–8 kHz vs 3–4 s ring band)</h3>
+    <div class="scroll"><table><tr><th>shell</th><th>open</th><th>soft</th><th>firm</th><th>aperture</th></tr>${Object.entries(gpu.doors).map(([sh, d]) =>
+      `<tr><th>${esc(sh)}</th>${['open', 'soft', 'firm', 'aperture'].map(k => `<td>${num(d[k]?.above_600_at_7s_db)} dB</td>`).join('')}</tr>`).join('')}</table></div>`
+  }
+  let after = ''
+  if (cpu) {
+    const hits = cpu.cells.filter(c => c.verdict === 'hit').length
+    after += `<h3>CPU preview: Roar 0 + Roar 1 pairings (roar pair alone, 0–6 s)</h3>
+    <div class="scroll"><table><tr><th>stem</th><th>20–60 / 60–120 / 120–400 / &gt;400 Hz (%)</th><th>laptop keeps (&gt;150 Hz)</th></tr>${Object.entries(cpu.pairings).map(([k, v]) =>
+      `<tr><th>${esc(k)}</th><td>${v.roar.share_pct.join(' / ')}</td><td>${num(v.roar.laptop_keeps_db)} dB</td></tr>`).join('')}</table></div>`
+    after += `<h3>CPU preview doors: predictions against measurements (${hits} of ${cpu.cells.length} hits)</h3>
+    <p class="note">${esc(cpu.definitions.preview)}</p>
+    <div class="scroll"><table><tr><th>shell</th><th>door</th><th>at</th><th>predicted</th><th>measured</th><th></th></tr>${cpu.cells.map(c =>
+      `<tr${c.verdict === 'miss' ? ' class="missrow"' : ''}><td>${esc(c.shell)}</td><td>${esc(c.door)}</td><td>${esc(c.at)}</td><td>${esc(c.predicted)}</td><td>${esc(c.measured)}</td><td>${c.verdict === 'miss' ? '<b class="miss">miss</b>' : esc(c.verdict)}</td></tr>`).join('')}</table></div>`
+    after += `<h3>Door gate closure timing (gas-borne places)</h3>
+    <div class="scroll"><table><tr><th>door</th><th>below −3 dB at</th><th>below −20 dB at</th><th>at 5.0 s</th><th>at 5.5 s</th><th>at 6.0 s</th></tr>${['soft', 'firm', 'aperture'].map(d => {
+      const r = cpu.doors.crystal[d]
+      return `<tr><th>${esc(d)}</th><td>${r.gain_below_minus3_db_at_s} s</td><td>${r.gain_below_minus20_db_at_s} s</td><td>${r.door_at['5.0'].g_db} dB, ${r.door_at['5.0'].fc_hz} Hz</td><td>${r.door_at['5.5'].g_db} dB, ${r.door_at['5.5'].fc_hz} Hz</td><td>${r.door_at['6.0'].g_db} dB, ${r.door_at['6.0'].fc_hz} Hz</td></tr>`
+    }).join('')}</table></div>`
+  }
+  return {before, after}
+}
 const section = (row, compact = false) => `${row.block === 'tear' ? tearBlock() : ''}${row.heading ? `<h3>${esc(row.heading)}</h3>` : ''}<section id="${esc(row.id)}">
   <h2>${esc(row.id)} · ${esc(row.title)}</h2>
   <p class="note">${esc(row.note || '')}${row.gain_from ? ` Mix gain taken from <code>${esc(row.gain_from)}</code>.` : ''}</p>
-  <p class="label">First 6 s</p><audio controls preload="none" src="${row.clip_wav}"></audio>
+  <p class="label">First ${row.clip_s_used || 6} s</p><audio controls preload="none" src="${row.clip_wav}"></audio>
   ${row.clip_only ? '<p class="note">This stage scores the opening only, so there is no whole-film mix to play.</p>' : `<p class="label">Whole film (18 s)</p><audio controls preload="none" src="${row.wav}"></audio>`}
-  ${row.clip_mp4 ? `<p class="label">First 6 s with the picture</p><video controls playsinline preload="metadata" src="${row.clip_mp4}"></video>` : '<p class="note">No picture clip: the film file was not found.</p>'}
-  ${compact ? roarTable(row) : meterTable(row)}${diffNote(row)}
+  ${row.clip_mp4 ? `<p class="label">First ${row.clip_s_used || 6} s with the picture</p><video controls playsinline preload="metadata" src="${row.clip_mp4}"></video>` : '<p class="note">No picture clip: the film file was not found.</p>'}
+  ${compact ? roarTable(row) : meterTable(row) + levelsLine(row)}${diffNote(row)}
 </section>`
 const missing = what => `<p class="note">${what} not yet measured.</p>`
 const val = v => Array.isArray(v) ? v.map(x => typeof x === 'number' ? num(x, 2) : esc(x)).join(', ')
@@ -514,7 +568,15 @@ function pageBody() {
   const pickC = passes('combo-z1-film') ? 'combo-z1-film' : 'combo-x-film', pickB = passes('combo-z2-film') ? 'combo-z2-film' : 'combo-y2-film'
   const picks = film.length ? `<p><b>Picks to try first:</b> under crystal ${link(pickC)}, under bright ${link(pickB)}. The film's meter on the combinations as they sit in the film: ${film.map(r => `${link(r.id)} ${r.verify.passed ? '<b>pass</b>' : `<b class="miss">fail</b> (${esc((r.verify.failed_checks || []).join(', '))})`}`).join(' · ')}.</p>` : ''
   const plain = plainRows.length ? `<h3>The roars alone: no shell, no hit, no throat, at the same gain</h3><ul class="plain">${plainRows.map(p => `<li>${esc(p.title)}<audio controls preload="none" src="${p.wav}"></audio></li>`).join('')}</ul>` : ''
-  return [...names.map((n, i) => i === 0 ? block(n, rows.filter(r => r.section === n), true, picks + sentence, plain + roarScores()) : block(n, rows.filter(r => r.section === n), false)), block('Earlier stages', earlier, false)].join('\n')
+  return [...names.map((n, i) => {
+    const list = rows.filter(r => r.section === n)
+    if (n === 'Round 3: Roar 0+1 Pairings & Trapped Bulb Doors') {
+      const {before, after} = round3Blocks(list)
+      return block(n, list, i === 0, before + sentence, after)
+    }
+    if (n === 'The fire roar (19 Dec)') return block(n, list, i === 0, picks + sentence, plain + roarScores())
+    return block(n, list, i === 0)
+  }), block('Earlier stages', earlier, false)].join('\n')
 }
 const html = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

@@ -3,6 +3,7 @@
 // swarm's own tables) against the study's JavaScript (../engines/vessel.js
 // and low.js, from the recorded replay) on the film's first six seconds.
 //
+//   node scenes/serenity_studies/sound/engine/check.js camera    camera track and tables.json only (CPU, <1 s)
 //   node scenes/serenity_studies/sound/engine/check.js prepare   reference stems, camera track, levels (CPU)
 //   node scenes/serenity_studies/sound/engine/check.js bake      two GPU bakes through agent-build
 //   node scenes/serenity_studies/sound/engine/check.js compare   the numbers of design_docs/audio_engine_rework.md section 9
@@ -63,20 +64,25 @@ function probedLow() {
   return m.exports
 }
 
-function prepare() {
+// Regenerate camera.bin and tables.json quickly without running the slow JS audio reference (F58).
+function camera() {
   fs.mkdirSync(WORK, {recursive: true})
-  const sc = scene()
-
-  // The camera for every tick of the film, in the ship's frame, as CameraTrack rows.
   const ticks = 18 * 96 + 1, cam = new Float32Array(ticks * 20)
   for (let k = 0; k < ticks; k++) {
     const {side, up, front, roll, eye} = lens(k / 96, 1200, 520, {}), c = Math.cos(roll), s = Math.sin(roll)
     cam.set([...eye, k / 96, ...front, 0, ...side.map((v, i) => v * c + up[i] * s), 1,
       ...up.map((v, i) => v * c - side[i] * s), 0, 0, 0, 0, 343], k * 20)
   }
-  put(path.join(WORK, 'camera.bin'), cam)
-  fs.writeFileSync(path.join(WORK, 'tables.json'), JSON.stringify({
-    Dials: path.join(ROOT, 'out/fitted-loft/Dials.bin'), CameraTrack: path.join(WORK, 'camera.bin')}))
+  const camFile = path.join(WORK, 'camera.bin'), tablesFile = path.join(WORK, 'tables.json')
+  put(camFile, cam)
+  fs.writeFileSync(tablesFile, JSON.stringify({
+    Dials: path.join(ROOT, 'out/fitted-loft/Dials.bin'), CameraTrack: camFile}))
+  console.log(`wrote ${camFile} (${ticks} ticks, ${cam.byteLength} bytes) and ${tablesFile}`)
+}
+
+function prepare() {
+  camera()
+  const sc = scene()
 
   // Levels the study set from statistics of the whole cue.
   const low = probedLow()(sc, BOWED.low), plain = require(path.join(STUDY, 'engines/low.js'))(sc, BOWED.low)
@@ -236,7 +242,8 @@ function compare() {
 }
 
 const step = process.argv[2]
-if (step === 'prepare') prepare()
+if (step === 'camera') camera()
+else if (step === 'prepare') prepare()
 else if (step === 'bake') bake()
 else if (step === 'compare') compare()
-else { console.error('usage: check.js prepare|bake|compare'); process.exit(2) }
+else { console.error('usage: check.js camera|prepare|bake|compare'); process.exit(2) }

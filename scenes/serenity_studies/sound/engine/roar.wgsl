@@ -490,7 +490,7 @@ fn throat() {
         c = law.y * tanh(clamp(c / law.y, -20.0, 20.0));
         Heard[5u * N + s] = c;
         Heard[6u * N + s] = c;
-        Heard[15u * N + s] *= mix(a, b, f32(s) / f32(N));
+        if law.z < 0.5 { Heard[15u * N + s] *= mix(a, b, f32(s) / f32(N)); }
     }
 }
 

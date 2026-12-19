@@ -19,8 +19,10 @@
 # ../engines/vessel.js and low.js are its reference. Bake:
 #   node scenes/serenity_studies/sound/engine/check.js   (prints the command it runs)
 use stdlib::audio::bus::{audio_bus_tables}
-use stdlib::audio::modal::{sound_tables, ring, shell_hz, shell_shape, t60_of_q, resonant_gain, radiation, hash2, hash3, first_draw}
+use stdlib::audio::modal::{sound_tables, ring, is_struck, shell_hz, shell_shape, t60_of_q, resonant_gain, radiation, hash2, hash3, first_draw}
 use stdlib::audio::spatial::listen::{listen}
+
+const PLACES: u = 25
 
 # ---- Levels. The study set these from statistics of the whole cue; check.js
 # measures them from the reference and passes them with --set.
@@ -42,6 +44,7 @@ param roar_b: f = 0.0 in 0.0..4.0               # a second roar added at mix_b (
 param mix_b: f = 0.0 in 0.0..1000000.0
 param tear: f = 0.5 in 0.0..1.0                 # the jet's torn quality: 0 a smooth rush, 1 torn
 param strikes: f = 1.0 in 0.0..1.0              # 0 silences the shell: no strikes and no vent hiss
+param door: f = 0.0 in 0.0..3.0                 # trapped-bulb door (design_docs/trapped_ring.md): 0 open, 1 soft, 2 firm, 3 aperture
 # The two sounds that share the ship's hull. 0 switches one off.
 param chamber_level: f = 1.0 in 0.0..100.0      # the roar, the pulse, the strikes and the shell
 param throat_level: f = 1.0 in 0.0..100.0       # the throat's wheel stroke (film.js renderRest), structure-borne part; 1 = the film's balance
@@ -95,7 +98,7 @@ fn shell_law() -> v4 { [shell_law_misc().z, shell_range().w * strikes, shell_law
 # choke 4.6 x past its ceiling (small-signal gain -57 dB for 20 ms: the roar cut out under the wave); scaled, its worst
 # gain is the study's -10.4 dB. A swarm whose low layer stays under the ceiling (rim 0.4) changes by under 0.1 dB.
 fn throat_scale() -> f { 17.72 / 13.34 }
-fn throat_law() -> v4 { [throat_k / throat_scale(), throat_sat * throat_scale(), 0.0, 0.0] }
+fn throat_law() -> v4 { [throat_k / throat_scale(), throat_sat * throat_scale(), door, 0.0] }
 
 # ---- Geometry (scenes/orbital_burn/fireflies.js): the glass narrows from the
 # closed top at z = -1.354 to the nozzle at z = -2.199.
@@ -124,7 +127,7 @@ fn place(j: u) -> v4 {
   if j == 14 { return ring_point(4.2, -1.7, 1.0) }
   if j == 15 { return [0.0, -wall_radius(-2.08), -2.08, -1.0] }
   # 17..24 (whirl only, silent otherwise: w = 0): eight points round the wall at 0.9 of its radius, angle 45 k degrees
-  if j >= 17 && j < 25 {
+  if j >= 17 && j < PLACES {
     let a = f32(j - 17) * 0.7853982
     let r = 0.9 * wall_radius(-1.75)
     return [r * cos(a), r * sin(a), -1.75, select(0.0, 0.5 * low_gain, whirl_on())]
@@ -209,7 +212,7 @@ fn shape(i: u, j: u, p: v3) -> f {
     return 0.0
   }
   let k = i - 8
-  if j == 25 { return shell_at(k, p) }                      # struck (= the number of places)
+  if is_struck(j, PLACES) { return shell_at(k, p) }         # struck (= PLACES)
   if j >= 9 && j < 15 { return shell_at(k, p) * radiation(shell_f(k), 800.0) }
   if j == 15 { return 0.55 * shell_at(k, p) * radiation(shell_f(k), 800.0) }
   0.0
@@ -237,6 +240,40 @@ fn mic(eye: v3) -> v2 {
   [0.64 + 3.26 * (exp(x) - exp(-x)) / (exp(x) + exp(-x)), 0.32 * smoothstep(0.4, 7.0, d)]
 }
 
+# Trapped-bulb-ring doors (design_docs/trapped_ring.md): 0 open (today), 1 soft, 2 firm, 3 aperture.
+# Gas-borne places (throat mouth 6, jets 7..8, six glass places 9..14, whirl wall 17..24) pass through the door;
+# the hull's low modes (place 5) stay open; glass at the hull mount (place 15, conducted) crossfades to -14 dB
+# (two poles at 400 Hz) as the door closes.
+fn door_gate(j: u, eye: v3) -> v2 {
+  if door < 0.5 { return [1.0, 0.0] }
+  if j == 5 { return [1.0, 0.0] }
+  let x = max(0.0, -2.199 - eye.z)
+  var g = 1.0
+  var fc = 0.0
+  if door < 1.5 {
+    let u = smoothstep(0.10, 0.90, x)
+    g = 1.0 - u
+    fc = 6000.0 + (1500.0 - 6000.0) * u
+  } else {
+    if door < 2.5 {
+      let u = smoothstep(0.10, 0.18, x)
+      g = 1.0 - u
+      fc = 6000.0 + (800.0 - 6000.0) * u
+    } else {
+      g = 1.0 - x / sqrt(x * x + 0.178 * 0.178)
+      let r = sqrt(eye.x * eye.x + eye.y * eye.y)
+      let sin_th = r / max(sqrt(r * r + x * x), 0.000001)
+      fc = min(40000.0, 582.0 / (6.2831853 * 0.089 * max(sin_th, 0.0001)))
+    }
+  }
+  if j == 15 {
+    let d_in = 1.0 - smoothstep(0.4, 1.8, length(eye - [0.0, 0.0, -1.79]))
+    return [d_in * g + 0.199526 * (1.0 - g), 400.0 + 19600.0 * g]
+  }
+  if (j >= 6 && j <= 14) || (j >= 17 && j < PLACES) { return [g, fc] }
+  [1.0, 0.0]
+}
+
 # ---- The simulation: the film's swarm (scenes/orbital_burn/swarm.loft) forked in swarm_sound.wgsl,
 # which moves the embers exactly as the film does and publishes contact speed and heat release.
 struct Word { value: u }
@@ -250,6 +287,29 @@ struct SpriteRow { pos: v4, velocity: v4, clock: v4, strike: v4, sound: v4 }
 struct MineRow { scalars_a: v4, scalars_b: v4, scalars_c: v4, deep: v4, jet_a: v4, jet_b: v4, wall: v4, sub: v4, valve: v4,
                  vent0: v4, vent1: v4, vent2: v4, vent3: v4, vent4: v4, vent5: v4, pulse: v4,
                  x00: v4, x01: v4, x02: v4, x03: v4, x04: v4, x05: v4, x06: v4, x07: v4, x08: v4, x09: v4, x10: v4, x11: v4, x12: v4, x13: v4, x14: v4, x15: v4, x16: v4, x17: v4, x18: v4, x19: v4, x20: v4, x21: v4, x22: v4, x23: v4, x24: v4, x25: v4, x26: v4, x27: v4, x28: v4, x29: v4, x30: v4, x31: v4, x32: v4, x33: v4, x34: v4, x35: v4, x36: v4, x37: v4, x38: v4, x39: v4, x40: v4, x41: v4, x42: v4, x43: v4, x44: v4, x45: v4, x46: v4, x47: v4, x48: v4, x49: v4, x50: v4, x51: v4, x52: v4, x53: v4, x54: v4 }
+
+schedule sound_stage(modes, places) {
+  sound_tables(modes: modes, places: places)
+  table(Mine, row: MineRow, capacity: 1)
+  pass vessel_sources reads [FrameUniform, CameraTrack, Vessel, Sprites] writes [AudioEvents, AudioBusMeta, Mine, Push, Heard] {
+    dispatch("roar.wgsl", "sources", 1, bus: "../../../../stdlib/audio/bus_rows.wgsl",
+      noise: "../../../../stdlib/audio/noise.wgsl", levels: levels, throat: throat_law, strike: shell_law, place: place, ship: ship_law, fire: fire_law, firegain: fire_gain)
+  }
+  # Three stages, each on the sample of its cause: the bulb's air (mode 0), the hull that hears it at the mount (1..5), the glass (6..128).
+  ring(modes: modes, places: places, place: place, mode: mode, shape: shape, hear: hear, second: 7, third: 123)
+  # tap copies what the throat is given (the low layer, place 5) and the sources' pushes, for measurement:
+  # stream it with --table Tap=FILE.f32. It only reads; a bake that does not stream it hears nothing different.
+  table(Tap, row: Sample, capacity: 4000)
+  pass tap reads [FrameUniform] writes [Push, Heard, Tap] {
+    dispatch("roar.wgsl", "tap", 1, bus: "../../../../stdlib/audio/bus_rows.wgsl",
+      noise: "../../../../stdlib/audio/noise.wgsl", levels: levels, throat: throat_law, strike: shell_law, place: place, ship: ship_law, fire: fire_law, firegain: fire_gain)
+  }
+  pass vessel_throat reads [FrameUniform, CameraTrack] writes [Heard] {
+    dispatch("roar.wgsl", "throat", 1, bus: "../../../../stdlib/audio/bus_rows.wgsl",
+      noise: "../../../../stdlib/audio/noise.wgsl", levels: levels, throat: throat_law, strike: shell_law, place: place, ship: ship_law, fire: fire_law, firegain: fire_gain)
+  }
+  listen(places: places, place: place, mic: mic, gate: door_gate)
+}
 
 schedule Main {
   table(Dials, row: Dial, capacity: 261)
@@ -272,24 +332,5 @@ schedule Main {
   }
 
   audio_bus_tables(events_cap: 16384, ticks_cap: 2048, stage_cap: 1, sectors_cap: 1)
-  sound_tables(modes: 131, places: 25)
-  table(Mine, row: MineRow, capacity: 1)
-  pass vessel_sources reads [FrameUniform, CameraTrack, Vessel, Sprites] writes [AudioEvents, AudioBusMeta, Mine, Push, Heard] {
-    dispatch("roar.wgsl", "sources", 1, bus: "../../../../stdlib/audio/bus_rows.wgsl",
-      noise: "../../../../stdlib/audio/noise.wgsl", levels: levels, throat: throat_law, strike: shell_law, place: place, ship: ship_law, fire: fire_law, firegain: fire_gain)
-  }
-  # Three stages, each on the sample of its cause: the bulb's air (mode 0), the hull that hears it at the mount (1..5), the glass (6..128).
-  ring(modes: 131, places: 25, place: place, mode: mode, shape: shape, hear: hear, second: 7, third: 123)
-  # tap copies what the throat is given (the low layer, place 5) and the sources' pushes, for measurement:
-  # stream it with --table Tap=FILE.f32. It only reads; a bake that does not stream it hears nothing different.
-  table(Tap, row: Sample, capacity: 4000)
-  pass tap reads [FrameUniform] writes [Push, Heard, Tap] {
-    dispatch("roar.wgsl", "tap", 1, bus: "../../../../stdlib/audio/bus_rows.wgsl",
-      noise: "../../../../stdlib/audio/noise.wgsl", levels: levels, throat: throat_law, strike: shell_law, place: place, ship: ship_law, fire: fire_law, firegain: fire_gain)
-  }
-  pass vessel_throat reads [FrameUniform, CameraTrack] writes [Heard] {
-    dispatch("roar.wgsl", "throat", 1, bus: "../../../../stdlib/audio/bus_rows.wgsl",
-      noise: "../../../../stdlib/audio/noise.wgsl", levels: levels, throat: throat_law, strike: shell_law, place: place, ship: ship_law, fire: fire_law, firegain: fire_gain)
-  }
-  listen(places: 25, place: place, mic: mic)
+  sound_stage(modes: 131, places: 25)
 }

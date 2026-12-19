@@ -6,7 +6,7 @@
 #   place(j: u) -> v4               [x, y, z] m; w is read by `listen`
 #   mode(i: u) -> v4                [Hz, T60 s, hiss, 0]; Hz <= 0 leaves the mode out
 #   shape(i: u, j: u, p: v3) -> f   how much mode i moves at place j (position p);
-#                                   j == places means a strike at free position p
+#                                   j == places (or is_struck(j, places)) means a strike at free position p
 #   hear(i: u, j: u, p: v3) -> f    how strongly mode i is driven from place j
 # Levels need no care for decay time: a steady push at a mode's own frequency
 # is heard at the push's level times hear times shape; turbulence of rms 1
@@ -23,6 +23,10 @@
 pub struct RingRow { re: u, im: u, rng: u, dropped: u }
 pub struct PushRow { push: v4 }
 pub struct HeardRow { value: f }
+
+# True when `shape(i, j, p)` is being asked for a free-position strike rather than a named place.
+# Define `const PLACES: u = N` once in a scene and pass it to `sound_tables`, `ring`, `listen`, and `is_struck(j, PLACES)`.
+pub fn is_struck(j: u, places: u) -> bool { j >= places }
 
 # Declares the tables sound passes share. Call it once, before the first pass that writes Push or Heard.
 pub schedule sound_tables(modes, places, block = 500) {
