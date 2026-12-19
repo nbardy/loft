@@ -18,9 +18,37 @@ async function unpack(b64) {
   return new Uint8Array(await new Response(stream).arrayBuffer())
 }
 
-// ---- state --------------------------------------------------------------------------
-let state=S.fromHash(location.hash)
-let slotB=null          // a second whole setting to flip to
+// ---- state & persistence ------------------------------------------------------------
+const STORAGE_KEY='serenity-firefly-lab-v1'
+function loadLocal() {
+  try {
+    const raw=localStorage.getItem(STORAGE_KEY)
+    if(!raw)return null
+    const parsed=JSON.parse(raw)
+    if(!parsed||typeof parsed!=='object')return null
+    return {
+      state:S.sanitizeState(parsed.state),
+      slotB:parsed.slotB?S.sanitizeState(parsed.slotB):null,
+      lastRecipe:typeof parsed.lastRecipe==='string'?S.RECIPES.find(r=>r.slug===parsed.lastRecipe)||null:null,
+    }
+  } catch(e) { return null }
+}
+function saveLocal() {
+  try {
+    localStorage.setItem(STORAGE_KEY,JSON.stringify({state,slotB,lastRecipe:lastRecipe?lastRecipe.slug:null}))
+    const elS=$('save-state');if(elS)elS.textContent='Saved locally'
+  } catch(e) {}
+}
+function clearLocal() {
+  try {
+    localStorage.removeItem(STORAGE_KEY)
+    const elS=$('save-state');if(elS)elS.textContent='Defaults (cleared)'
+  } catch(e) {}
+}
+const hasHash=location.hash.replace(/^#/,'').length>0
+const restored=!hasHash?loadLocal():null
+let state=hasHash?S.fromHash(location.hash):(restored?restored.state:{...S.FILM,cues:[]})
+let slotB=restored?restored.slotB:null   // a second whole setting to flip to
 let hold=null           // 'film' | 'B' while a key is held
 let paused=false
 const effective=()=>{
@@ -653,6 +681,7 @@ function setState(patch) {
     state.signal=Math.ceil(S.signalLimit(state.radius)*1000)/1000
     toast(`Signal speed held at ${state.signal} u/s: slower would wrap the 128-tick ring at this radius`)
   }
+  saveLocal()
   refresh()
 }
 function refresh() {
@@ -672,7 +701,7 @@ function refresh() {
   $('b-state').textContent=slotB?'B kept':'B empty'
 }
 const seenButtons=[],recipeButtons=[]
-let lastRecipe=null
+let lastRecipe=restored?restored.lastRecipe:null
 let toastTimer=0
 function toast(text) {
   const t=$('toast');t.textContent=text;t.classList.add('on')
@@ -707,7 +736,8 @@ function buildUI() {
     sl.append(sec)
   }
   for(const r of S.RECIPES) {
-    const b=el('button',{type:'button',class:'chip','aria-pressed':false,title:r.line},r.slug,r.recommended?el('span',{class:'star'},'★ recommended'):null)
+    const badge=r.badge?`★ ${r.badge}`:r.recommended?'★ recommended':null
+    const b=el('button',{type:'button',class:'chip','aria-pressed':false,title:r.line},r.slug,badge?el('span',{class:'star'},badge):null)
     b.onclick=()=>{lastRecipe=r;setState(r.patch)}
     $('recipe-chips').append(b);recipeButtons.push([b,r])
   }
@@ -720,14 +750,18 @@ function buildUI() {
   $('restart').onclick=()=>lab.restart()
   $('pause').onclick=()=>{paused=!paused;lab.setPaused(paused);$('pause').setAttribute('aria-pressed',paused)}
   $('copy').onclick=copySettings
-  $('keep').onclick=()=>{slotB={...state};toast('Kept as B: hold B to flip to it');refresh()}
+  $('keep').onclick=()=>{slotB={...state};saveLocal();toast('Kept as B (saved): hold B to flip to it');refresh()}
   const holdButton=(id,what)=>{
     const b=$(id)
     const on=e=>{e.preventDefault();startHold(what)},off=()=>endHold(what)
     b.addEventListener('pointerdown',on);b.addEventListener('pointerup',off);b.addEventListener('pointerleave',off);b.addEventListener('pointercancel',off)
   }
   holdButton('hold-film','film');holdButton('hold-b','B')
-  $('reset-all').onclick=()=>{state={...FILM};refresh()}
+  $('reset-all').onclick=()=>{
+    state={...FILM,cues:[]};slotB=null;lastRecipe=null;clearLocal()
+    clearTimeout(hashTimer);history.replaceState(null,'',location.pathname+location.search)
+    refresh();toast('Reset to film defaults (saved settings cleared)')
+  }
   document.addEventListener('keydown',e=>{
     if(e.metaKey||e.ctrlKey||e.altKey||/^(INPUT|TEXTAREA)$/.test(e.target.tagName)&&e.target.type!=='range')return
     if(e.repeat)return
@@ -861,6 +895,7 @@ function drawNumbers(L) {
 async function main() {
   buildUI()
   refresh()
+  if(restored){const elS=$('save-state');if(elS)elS.textContent='Restored from browser';toast('Restored your saved curve & settings')}
   try {
     const L=await boot()
     $('loading').hidden=true

@@ -69,7 +69,8 @@ async function main(mode) {
     }
     if(mode==='recipes') {
       const defs=await page.evaluate(()=>lab.S.RECIPES.map(r=>[r.slug,lab.S.recipeState(r.slug)]))
-      const extra=[['rim-snap, energy 1.0',{...defs[0][1],flashEnergy:1}],['rim-snap, refractory since last flash',{...defs[0][1],refractory:'flash'}]]
+      const rimSnap=defs.find(([k])=>k==='rim-snap')[1]
+      const extra=[['rim-snap, energy 1.0',{...rimSnap,flashEnergy:1}],['rim-snap, refractory since last flash',{...rimSnap,refractory:'flash'}]]
       for(const [name,s] of [...defs,...extra]){const r=await measure(page,s);console.log(name+'\n   '+fmtM(r))}
     }
     if(mode==='one') {

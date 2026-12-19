@@ -83,6 +83,7 @@ function labSettings(V) {
   }
   const readouts=(c,linger=1)=>({peak:c?c.attack:.021,half:timeTo(c,.5,linger),tenth:timeTo(c,.1,linger),percent:timeTo(c,.01,linger)})
   const CURVES={
+    ownerSnap:{attack:.005,kneeT:.047,kneeK:.1,tail1:.154,wave:1.7},
     snap:{attack:.02,kneeT:.15,kneeK:.12,tail1:1.5,wave:1.7},
     short:{attack:.02,kneeT:.15,kneeK:.12,tail1:.9,wave:1.7},
     low:{attack:.02,kneeT:.15,kneeK:.06,tail1:1.5,wave:1.7},
@@ -128,7 +129,8 @@ function labSettings(V) {
     {id:'timing',label:'Timing',note:'Sets clocks, radius, pull, wave and flash length together.',items:[
       ['original','original'],['slow-small','slowSmall'],['slow-wave','slowWave'],['beat','beat'],['stepped','stepped'],
       ['crackle','crackle'],['fizz','fizz'],['swell','swell']].map(([n])=>choice(n,timingPatch(T(n))))},
-    {id:'flash',label:'Flash length',note:'Snap: on in 20 ms, 12% by 0.15 s, 1% by 1.5 s (shorter tail, lower knee beside it). The four single exponentials reach a tenth at 0.81, 0.54, 0.35, 0.23 s.',items:[
+    {id:'flash',label:'Flash length',note:'Owner-snap: 5 ms peak, 20 ms half, 47 ms to 10%, 155 ms to 1%. Snap: on in 20 ms, 12% by 0.15 s, 1% by 1.5 s (shorter tail, lower knee beside it). The four single exponentials reach a tenth at 0.81, 0.54, 0.35, 0.23 s.',items:[
+      choice('owner-snap (5/20/47/155 ms)',{curve:CURVES.ownerSnap,linger:1}),
       choice('snap with a tail',{curve:CURVES.snap,linger:1}),choice('snap, short tail',{curve:CURVES.short,linger:1}),
       choice('snap, low knee',{curve:CURVES.low,linger:1}),
       choice('as shown (2.5)',{linger:2.5,curve:null}),choice('1.6',{linger:1.6,curve:null}),choice('1.0 (film)',{linger:1,curve:null}),choice('0.6',{linger:.6,curve:null})]},
@@ -171,6 +173,8 @@ function labSettings(V) {
   const recipe=(slug,line,over,extra={})=>({slug,line,patch:{...BASE,...over,linger:1},...extra})
   const SNAP={attack:.02,kneeT:.15,kneeK:.14,tail1:.9,wave:1.7}
   const RECIPES=[
+    recipe('owner-snap','Your tuned flash curve: 5 ms peak, 20 ms half, 47 ms to 10%, 155 ms to 1% ("really helped"). One flash with fizzle, rim spread, film timing. Try beside, arms half.',
+      {curve:CURVES.ownerSnap},{badge:'owner pick'}),
     recipe('rim-snap','Answers "I think it should just be one effect": one flash, a red-hot burn with an ember-like fizzle, on the rim ("rim seems to be best") with a flash that drops to 14% in 0.15 s and keeps a tail to 1% at 0.9 s ("dark a little faster", with its punch). Film timing. The pilot paces the swarm, so by 4 s it flashes as one: an outward sweep, then dark. Try beside, arms half.',
       {curve:SNAP},{recommended:true}),
     recipe('rim-tail','Answers "on fast, drop off fast, with a long tail at low %" literally: one flash on in 20 ms, 12% by 0.15 s, 1% by 1.5 s, on the film timing and the rim. The tail lifts the glow between waves, so the flash has less contrast than rim-snap (about half).',
@@ -192,32 +196,49 @@ function labSettings(V) {
   const OWNER={name:'owner so far',line:'rim spread, the film\'s timing, beside, arms half open',
     patch:{...timingPatch(ORIGINAL),edge:3,pilot:.12,view:'beside',arms:.45,fill:false}}
 
-  // ---- the URL hash: only what differs from the film -------------------------------
+  // ---- state validation & URL hash: only what differs from the film -----------------
+  function sanitizeState(raw) {
+    const s={...FILM,cues:[]}
+    if(!raw||typeof raw!=='object')return s
+    for(const k of STATE_KEYS) {
+      if(!(k in raw))continue
+      const v=raw[k]
+      if(k==='cues') {
+        if(Array.isArray(v))s.cues=v.map(Number).filter(x=>Number.isFinite(x)&&x>=0&&x<=7).sort((a,b)=>a-b).slice(0,4)
+        continue
+      }
+      if(k==='curve') {
+        if(v===null)s.curve=null
+        else if(v&&typeof v==='object'&&curveValid(v))s.curve={attack:+v.attack,kneeT:+v.kneeT,kneeK:+v.kneeK,tail1:+v.tail1,wave:+v.wave}
+        continue
+      }
+      if(typeof v===typeof FILM[k]||v===null||FILM[k]===null)s[k]=v
+    }
+    return s
+  }
   function toHash(s) {
     return Object.entries(s).filter(([k,v])=>!same(v,FILM[k])).map(([k,v])=>k+'='+encodeURIComponent(JSON.stringify(v))).join('&')
   }
   function fromHash(h) {
-    const s={...FILM,cues:[]}
+    const raw={}
     for(const part of h.replace(/^#/,'').split('&').filter(Boolean)) {
-      const [k,raw]=part.split('=')
+      const [k,val]=part.split('=')
       if(!STATE_KEYS.includes(k))continue
-      try {
-        const v=JSON.parse(decodeURIComponent(raw))
-        if(typeof v===typeof FILM[k]||v===null||FILM[k]===null)s[k]=v
-      } catch(e) {}
+      try { raw[k]=JSON.parse(decodeURIComponent(val)) } catch(e) {}
     }
-    return s
+    return sanitizeState(raw)
   }
 
   // ---- what the owner sends back -----------------------------------------------------
   const num=x=>x===null||typeof x==='boolean'?String(x):String(+Number(x).toPrecision(4))
+  const fmtT=t=>!isFinite(t)?'—':t<1?`${(1e3*t).toFixed(0)} ms`:`${t.toFixed(2)} s`
   function describe(s) {
     const bits=[]
     const name=(id)=>{const c=CHOICES.find(c=>c.id===id);const i=activeItem(s,c);return i<0?null:c.items[i].name}
     const spread=name('where'),timing=name('timing')
     bits.push(spread&&spread!=='film (normal)'?spread+' spread':s.edge===null?'film spread':`spread edge ${num(s.edge)}`)
     bits.push(timing?timing+' timing':`custom timing (${num(s.speed)} Hz, radius ${num(s.radius)}, front ${num(frontSpeed(s))} u/s)`)
-    if(s.curve) {const r=readouts(s.curve);bits.push(`flash curve (peak ${(1e3*r.peak).toFixed(0)} ms, half ${(1e3*r.half).toFixed(0)} ms, 10% ${r.tenth.toFixed(2)} s, 1% ${r.percent.toFixed(2)} s)`)}
+    if(s.curve) {const r=readouts(s.curve);bits.push(`flash curve (peak ${fmtT(r.peak)}, half ${fmtT(r.half)}, 10% ${fmtT(r.tenth)}, 1% ${fmtT(r.percent)})`)}
     else bits.push(`flash ${num(s.linger)} (${lingerToTenth(s.linger).toFixed(2)} s to a tenth)`)
     bits.push((lookNames.find(l=>l[1]===s.look)||['look '+s.look])[0]+' ember')
     bits.push(s.view+' view')
@@ -252,6 +273,6 @@ function labSettings(V) {
       ` line:${JSON.stringify(describe(s))},\n timing:${fmt(t)},\n camera:{${Object.entries(camera).map(([k,v])=>k+':'+(typeof v==='number'?num(v):v)).join(',')}}}`
   }
   return {FILM,STATE_KEYS,TIMING_KEYS,CHOICES,SEEN,OWNER,lookNames,dials,leadAt,stretchOf,filmStretch,frontSpeed,CROSS,
-    RECIPES,recipeState,FILM_MIX,lingerToTenth,longestHop,signalLimit,CHAMBER,curveParams,curveValid,glowAt,readouts,CURVES,matches,activeItem,toHash,fromHash,describe,toVariant,same,STATION_FILL,LEAD,FREE_AT,LOOP}
+    RECIPES,recipeState,FILM_MIX,lingerToTenth,longestHop,signalLimit,CHAMBER,curveParams,curveValid,glowAt,readouts,CURVES,matches,activeItem,sanitizeState,toHash,fromHash,describe,toVariant,same,STATION_FILL,LEAD,FREE_AT,LOOP}
 }
 if(typeof module!=='undefined')module.exports=labSettings

@@ -123,7 +123,10 @@ h2{margin:26px 0 6px;font-size:13px;font-weight:600;letter-spacing:.14em;text-tr
   </div>
   <aside id="panel" aria-label="Settings">
     <header>
-      <h1>Firefly lab</h1>
+      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap">
+        <h1>Firefly lab</h1>
+        <span style="font-size:13px;color:var(--mute)"><span id="save-state">Auto-saved</span> · <a href="../today.html" style="color:var(--blue);text-decoration:none">← Review hub</a></span>
+      </div>
       <p id="describe"></p>
       <section id="recipes" aria-label="Recipes: starting points"><h2>Recipes</h2><div id="recipe-chips" class="chips" role="group" aria-label="Recipes"></div><p id="recipe-line" class="line"></p></section>
       <div class="bar">
@@ -133,7 +136,7 @@ h2{margin:26px 0 6px;font-size:13px;font-weight:600;letter-spacing:.14em;text-tr
         <button id="hold-film" type="button" aria-pressed="false" title="Hold to see the film's original settings">Hold: film<kbd>F</kbd></button>
         <button id="hold-b" type="button" aria-pressed="false" title="Hold to see the kept setting">Hold: B<kbd>B</kbd></button>
         <button id="keep" type="button" title="Keep the current setting as B"><span id="b-state">B empty</span><kbd>K</kbd></button>
-        <button id="reset-all" type="button">All to film</button>
+        <button id="reset-all" type="button" title="Reset all sliders, glow curve, B slot and saved browser state back to the film's defaults">Reset to film</button>
       </div>
     </header>
     <h2>Everything we have</h2>
