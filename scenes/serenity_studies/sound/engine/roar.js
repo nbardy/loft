@@ -19,6 +19,10 @@ const RATE = 48000, N = 500, LEAD = 140, SIX = 6 * RATE
 const LEVELS = JSON.parse(fs.readFileSync(path.join(OUT, 'check/reference.json'))).levels
 fs.mkdirSync(ROAR, {recursive: true})
 
+// ---- disk: only what a score or a listener needs stays (the disk is tight for everyone); single files, mine only ----
+const drop = (...names) => { for (const n of names) { try { fs.unlinkSync(path.join(ROAR, n)) } catch (e) { /* already gone */ } } }
+const dropBake = id => drop(id + '.wav32f', id + '-events.json', id + '-tap.f32')
+
 // ---- baking ----
 const ALONE = ['levels', 'low=crystal', 'rim=0.4', 'throat_level=0', 'shell=1', 'strikes=0', 'hit_trim=0']
 function bake(name, tokens, why) {
@@ -265,13 +269,15 @@ function alone(r, tokens) {
     probes.push({id, roar_k: k, low400_db: sc.low400_db})
     console.log(`probe ${i}: roar_k=${k.toPrecision(5)} 20-400 Hz ${sc.low400_db.toFixed(2)} dB (target ${target === null ? '-' : target.toFixed(2)})`)
     if (r === 0 || Math.abs(sc.low400_db - target) <= 0.1) {
-      for (const ext of ['.wav32f', '-events.json', '-tap.f32']) fs.copyFileSync(path.join(ROAR, id + ext), path.join(ROAR, name + ext))
+      for (const ext of ['.wav32f', '-tap.f32']) fs.renameSync(path.join(ROAR, id + ext), path.join(ROAR, name + ext))
+      drop(id + '-events.json')
       const final = scores(name)
       fs.writeFileSync(path.join(ROAR, name + '.json'), JSON.stringify({roar: r, settings: [...ALONE, `roar=${r}`, ...(r ? [`roar_k=${k}`] : []), ...base],
         roar_k: r ? k : null, target_low400_db: target, probes, scores: final}, null, 2))
       console.log(JSON.stringify(final))
       return
     }
+    dropBake(id)
     k *= 10 ** ((target - sc.low400_db) / 20)
   }
   throw Error(`roar ${r}: 5 probes without landing within 0.1 dB`)
@@ -413,6 +419,7 @@ function table2() {
   md.push('\n## Solved gains\n', '| roar | roar_k | probes |', '|---|---|---|')
   for (const a of all.filter(Boolean)) md.push(`| ${a.roar} ${NAMES[a.roar]} | ${a.roar_k ?? '(the five levels of reference.json)'} | ${a.probes.length} |`)
   fs.writeFileSync(path.join(ROAR, 'scores-r2.md'), md.join('\n') + '\n')
+  for (let r = 0; r < 6; r++) drop(`alone-r${r}-tap.f32`)
   console.log(md[1])
 }
 // node roar.js proof R: bake roar R alone (0 or 3) with revision 1's solved settings and give the residual against its revision 1 stem
@@ -426,6 +433,7 @@ function proof(r) {
   const res = {roar: r, settings: j1.settings, samples_differing: n, max_abs_diff: mx, residual_db: ed === 0 ? '-inf (bit-identical)' : +db10(ed / ea).toFixed(1)}
   fs.writeFileSync(path.join(ROAR, id + '.json'), JSON.stringify(res, null, 2))
   console.log(JSON.stringify(res))
+  dropBake(id)
 }
 
 const [, , step, ...args] = process.argv
@@ -435,6 +443,7 @@ else if (step === 'stem') {
   const name = args[0]
   bake(name, ['levels', 'low=crystal', 'rim=0.4', 'throat_level=0', ...args.slice(1)], 'stem for listening')
   fs.writeFileSync(path.join(ROAR, name + '.json'), JSON.stringify({settings: args.slice(1), scores: scores(name)}, null, 2))
+  drop(name + '-tap.f32', name + '-events.json')
 } else if (step === 'table') table2()
 else if (step === 'proof') proof(Number(args[0]))
 else if (step === 'stages') stages(args[0] === 'drop-whirl')
