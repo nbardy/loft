@@ -19,18 +19,26 @@
 const {sin,cos,PI,log,max,min,hypot,atan2,round,sqrt}=Math
 const T0=1.354, SPAN=.845, BEND=2.10, PITCH=PI/4
 
+// Round 2 (the owner: "the ring round the edge between the body and the bulb that we tighten"): the waist rows pull
+// the whole coupling ring in (t 1.00 to 1.40, so its ribs taper in from the body drum), hinges with it, and swell the
+// bulb behind it. `span` is the neck window [a0, a1, c0, c1] of N(t). Rows marked history are round 1.
+const WAIST=[1.00,1.10,1.40,1.56]
 const SHAPES=[
   {name:'today', neck:'none', pull:0, bulb:0, peak:.5,
-   line:'The film as it is: the bulb widest at the hull (r .433), tapering into a ringed neck of r .15.'},
-  {name:'throat-modest', neck:'throat', pull:.10, bulb:.10, peak:.6,
+   line:'The film as it is: the bulb widest at the hull (r .433), the coupling ring r .46-.50 between body and bulb.'},
+  {name:'waist-modest', neck:'hull', span:WAIST, pull:.13, bulb:.10, peak:.42,
+   line:'The coupling ring pulled in 13% (bands r .491 to .435), ribs tapering in from the body drum, hinges in by .056; bulb up to +10% behind it.'},
+  {name:'waist-bold', neck:'hull', span:WAIST, pull:.25, bulb:.18, peak:.42,
+   line:'The ring pulled in 25% (bands r .491 to .383), hinges in by .108: a clear waist between body and bulb; bulb up to +18% behind it.'},
+  {name:'throat-modest', history:true, neck:'throat', pull:.10, bulb:.10, peak:.6,
    line:'The ringed neck at the nozzle pulled in 10% (r .150 to .136); the bulb swollen up to 10% (r +.035 at its middle).'},
-  {name:'throat-bold', neck:'throat', pull:.22, bulb:.22, peak:.62,
+  {name:'throat-bold', history:true, neck:'throat', pull:.22, bulb:.22, peak:.62,
    line:'The same, bolder: neck in 22% (r .117), bulb up to 22% (r +.08): a fat bulb pinching hard into the nozzle.'},
-  {name:'hull-modest', neck:'hull', pull:.10, bulb:.10, peak:.45,
+  {name:'hull-modest', history:true, neck:'hull', pull:.10, bulb:.10, peak:.45,
    line:'The other reading: the coupling ring between bulb and hull pulled in 10% (r .491 to .448), hinges with it; bulb up to 10%.'},
-  {name:'hull-bold', neck:'hull', pull:.22, bulb:.22, peak:.45,
+  {name:'hull-bold', history:true, neck:'hull', pull:.22, bulb:.22, peak:.45,
    line:'The hull reading, bolder: the coupling ring in 22% (r .396), the bulb rounding out from a narrow root.'},
-  {name:'onion', neck:'throat', pull:.17, bulb:.2, peak:.72,
+  {name:'onion', history:true, neck:'throat', pull:.17, bulb:.2, peak:.72,
    line:'My proportion: the neck in 17% (r .125), the bulb filled late (peak 72% of the way aft) so its shoulder sits right on the neck.'},
 ]
 
@@ -41,17 +49,26 @@ const SHAPES=[
 // the plate entry of the tube that serves its birth sector, runs along the tube for half its feed time, leaves the
 // mouth with a push and eases into its orbit (feedMove in shaders/swarm.wgsl).
 const LINE=.116/.437 // a return line's azimuth offset from its pair's axis, radians
+// Round 2 (the owner: "the 'feed tubes' were supposed to be on the outside of the ship, the pipes by the rivet close
+// up"): copper feed pipes run aft along the hull over the coupling ring, each with sight glasses, and enter the ring
+// round its circumference. Pipe 0 is the inserts study's feed line exactly (inserts/parts.js feedLine: centre
+// (.4815, .1526), r .505 at azimuth .3075, pipe r .019, z -1.02 to -1.29, sight-glass spans at .05-.15, .22-.32,
+// .39-.48 of its length); the others repeat it every 45 deg. Embers are born at the port where their pipe enters
+// and ease into the orbit; the embers inside the pipes are drawn by shaders/pipe-embers.wgsl.
+const FEEDLINE={az:atan2(.1526,.4815),r:hypot(.4815,.1526),t:[1.02,1.29],pipe:.019,spans:[[.05,.15],[.22,.32],[.39,.48]]}
 const TUBES=[
   {name:'none', kind:'none', line:'No tubes: embers appear in place (the film).'},
-  {name:'few-thick', kind:'tubes', feed:.8, push:.10,
+  {name:'ring-ports', kind:'ports', feed:.7, push:.07, pipes:8, count:14, speed:.32,
+   line:'Eight copper feed pipes along the hull (the inserts\' feed line and its copies every 45 deg), sight glasses on each, entering the ring; embers stream along them and are born at the eight ports inside the ring.'},
+  {name:'few-thick', history:true, kind:'tubes', feed:.8, push:.10,
    line:'Four copper feed tubes (r .016) continuing return lines 0+, 2+, 4+, 6+ through the base plate; a sight glass at t 1.375-1.45, quartz mouths at r .22, t 1.53. Each feeds two of the eight birth sectors.',
    tubes:Array.from({length:4},(_,i)=>({az:2*i*PITCH+LINE,line:`${2*i}+`,path:[[.437,1.29],[.40,1.345],[.31,1.375],[.29,1.45],[.22,1.53]],glass:[2,3],r:.016}))},
-  {name:'many-fine', kind:'tubes', feed:.7, push:.08,
+  {name:'many-fine', history:true, kind:'tubes', feed:.7, push:.08,
    line:'All sixteen return lines continue as fine copper capillaries (r .0065), alternately short (mouth t 1.47) and long (t 1.60), each with a sight glass.',
    tubes:Array.from({length:16},(_,i)=>{const s=i>>1, long=i&1
      return {az:s*PITCH+(long?LINE:-LINE),line:`${s}${long?'+':'-'}`,glass:[2,3],r:.0065,
        path:long?[[.437,1.29],[.40,1.345],[.25,1.38],[.235,1.47],[.15,1.60]]:[[.437,1.29],[.40,1.345],[.34,1.372],[.33,1.42],[.29,1.47]]}})},
-  {name:'ring', kind:'ring', feed:.7, push:.08,
+  {name:'ring', history:true, kind:'ring', feed:.7, push:.08,
    line:'Four return lines (0+, 2+, 4+, 6+) drop through the plate with sight glasses into a copper ring manifold (r .24, t 1.40); 24 short quartz nozzles point aft and in; each ember leaves the nearest one.',
    ring:{r:.24,t:1.40,pipe:.011,nozzles:24,nozzle:.005,reach:[-.012,.035],risers:4}},
 ]
@@ -60,8 +77,8 @@ const TUBES=[
 // lets out. A share of the embers that reach the neck while the vent is open leave through it instead of the nozzle.
 const VENTS=[
   {name:'none', line:'No vent.'},
-  {name:'neck-vent', t:2.15, az:PI, from:.10, to:.205, r:.019, open:7.7, span:.5, share:.06, speed:[.18,.55], drag:[.5,2.5], life:[1.6,3.4],
-   line:'A radial chimney on the neck (r .019, out to r .205 at t 2.15, port side); at 7.7 s (before the valve opens the nozzle at 8.9 s) it opens for .5 s and about 6% of the embers then in the neck puff out.'},
+  {name:'ring-leak', t:1.345, r:.452, ports:12, share:.09, station:1.62, flicker:1.3, aft:.8, speed:[.06,.22], drag:[1.,3.], life:[1.5,3.2],
+   line:'A few embers seep out of the seam between the ring and the glass, at twelve points round it, each flickering open and shut; the rate follows the drive pressure. They drift aft and outward.'},
 ]
 
 const byName=(table,name,what)=>{const v=table.find(x=>x.name===name);if(!v)throw Error(`Unknown ${what} ${name}. Known: ${table.map(x=>x.name).join(', ')}`);return v}
@@ -85,7 +102,8 @@ function shapeTerms(s,t) { // f and df/dt
     const [a,da]=smooth(1.97,BEND,t),[c,dc]=smooth(2.215,2.252,t)
     f-=s.pull*a*(1-c); df-=s.pull*(da*(1-c)-a*dc)
   } else if(s.neck==='hull') {
-    const [a,da]=smooth(1.08,1.20,t),[c,dc]=smooth(1.40,1.56,t)
+    const [a0,a1,c0,c1]=s.span??[1.08,1.20,1.40,1.56]
+    const [a,da]=smooth(a0,a1,t),[c,dc]=smooth(c0,c1,t)
     f-=s.pull*a*(1-c); df-=s.pull*(da*(1-c)-a*dc)
   } else if(s.neck!=='none')throw Error(`neck must be none, throat or hull, got ${s.neck}`)
   return [f,df]
@@ -122,6 +140,14 @@ function feedGeometry(shape,tube) {
       const m=pts.at(-1), p=pts.at(-2), d=m.map((x,k)=>x-p[k]), n=hypot(...d)
       mouths.push(m); dirs.push(d.map(x=>x/n)); paths.push(pts.slice(-3))
     }
+  } else if(tube.kind==='ports') {
+    for(let i=0;i<tube.pipes;i++) {
+      const az=FEEDLINE.az+i*PITCH
+      // Born just inside the ring at the glass root, pushed aft and in.
+      const pts=[[.45,1.335],[.40,1.365],[.36,1.42]].map(([r,t])=>W(polar(az,r,t)))
+      const d=pts[2].map((x,k)=>x-pts[1][k]), n=hypot(...d)
+      mouths.push(pts[1]); dirs.push(d.map(x=>x/n)); paths.push(pts)
+    }
   } else if(tube.kind==='ring') {
     const R=tube.ring, N=R.nozzles
     const ring=Array.from({length:49},(_,i)=>W(polar(2*PI*i/48,R.r,R.t)))
@@ -140,11 +166,17 @@ function feedGeometry(shape,tube) {
     if(!(c.glass&&i-1===c.glass[0]))caps.push([c.points[i-1],c.points[i],c.r,c.tip&&i===c.points.length-1?1:0])
   return {caps,mouths,dirs,chains,paths}
 }
-function ventGeometry(shape,vent) {
-  if(vent.name==='none')return null
-  const W=(p)=>warpPoint(shape,p,-p[2])
-  const a=W(polar(vent.az,vent.from,vent.t)), b=W(polar(vent.az,vent.to,vent.t))
-  return {a,b,normal:[cos(vent.az),sin(vent.az),0]}
+// The outside feed pipes: per pipe an axial run at r .505 over the coupling ring (8 stations from t 1.00 to 1.29), the
+// sight-glass spans in t, and the entry into the ring. `shape` warps them (today: rest).
+const PIPE_T=Array.from({length:8},(_,j)=>1.00+.29*j/7)
+function pipeGeometry(shape,tube) {
+  if(tube.kind!=='ports')return null
+  const W=(p)=>warpPoint(shape,p,-p[2]), L=FEEDLINE, len=L.t[1]-L.t[0]
+  const pipes=Array.from({length:tube.pipes},(_,i)=>{
+    const az=L.az+i*PITCH
+    return {az,run:PIPE_T.map(t=>W(polar(az,L.r,t))),entry:[[L.r,1.29],[.492,1.305],[.47,1.316]].map(([r,t])=>W(polar(az,r,t)))}
+  })
+  return {pipes,spans:L.spans.map(([a,b])=>[L.t[0]+a*len,L.t[0]+b*len]),radius:L.pipe,rest:{r:L.r,t:L.t}}
 }
 
 // ---- WGSL ------------------------------------------------------------------------------------------------------
@@ -177,7 +209,7 @@ fn engineDelta(t:f32)->vec2f {
     }`)
   }
   if(shape.neck!=='none') {
-    const [a0,a1,c0,c1]=shape.neck==='throat'?[1.97,BEND,2.215,2.252]:[1.08,1.20,1.40,1.56]
+    const [a0,a1,c0,c1]=shape.neck==='throat'?[1.97,BEND,2.215,2.252]:shape.span??[1.08,1.20,1.40,1.56]
     L.push(`    let na=engineSmooth(${f(a0)},${f(a1)},t);
     let nc=engineSmooth(${f(c0)},${f(c1)},t);
     q-=${f(shape.pull)}*vec2f(na.x*(1.-nc.x),na.y*(1.-nc.x)-na.x*nc.y);`)
@@ -188,14 +220,15 @@ fn engineDelta(t:f32)->vec2f {
   const fg=feedGeometry(shape,tube)
   L.push(`const FEED_ON=${tube.kind!=='none'};`, `const FEED_TIME=${f(tube.feed??1)};`, `const FEED_PUSH=${f(tube.push??0)};`,
     `const FEED_CAPS=${fg.caps.length}u;`)
-  if(fg.caps.length) {
-    L.push(`var<private> FEED_CAP:array<vec4f,${2*fg.caps.length}>=array<vec4f,${2*fg.caps.length}>(${fg.caps.map(([a,b,r,tip])=>`vec4f(${a.map(f)},${f(r)}),vec4f(${b.map(f)},${f(tip)})`).join(',')});`)
+  if(fg.mouths.length) {
+    L.push(fg.caps.length?`var<private> FEED_CAP:array<vec4f,${2*fg.caps.length}>=array<vec4f,${2*fg.caps.length}>(${fg.caps.map(([a,b,r,tip])=>`vec4f(${a.map(f)},${f(r)}),vec4f(${b.map(f)},${f(tip)})`).join(',')});`:`var<private> FEED_CAP:array<vec4f,2>=array<vec4f,2>(vec4f(0.),vec4f(0.));`)
     L.push(`var<private> FEED_MOUTH:array<vec4f,${fg.mouths.length}>=array<vec4f,${fg.mouths.length}>(${fg.mouths.map(m=>`vec4f(${m.map(f)},0.)`).join(',')});`)
     L.push(`var<private> FEED_DIR:array<vec4f,${fg.dirs.length}>=array<vec4f,${fg.dirs.length}>(${fg.dirs.map(m=>`vec4f(${m.map(f)},0.)`).join(',')});`)
     L.push(`var<private> FEED_PATH:array<vec4f,${3*fg.paths.length}>=array<vec4f,${3*fg.paths.length}>(${fg.paths.flat().map(m=>`vec4f(${m.map(f)},0.)`).join(',')});`)
     // Which tube serves an ember: its birth sector (8 slot axes), its birth id for two tubes per sector, or the
     // nearest of the ring's nozzles.
-    const pick=tube.kind==='ring'?`u32((i32(round(azimuth/${f(2*PI/tube.ring.nozzles)}))%${tube.ring.nozzles}+${tube.ring.nozzles})%${tube.ring.nozzles})`
+    const pick=tube.kind==='ports'?`u32((i32(round((azimuth-${f(FEEDLINE.az)})/.785398163))%8+8)%8)`
+      :tube.kind==='ring'?`u32((i32(round(azimuth/${f(2*PI/tube.ring.nozzles)}))%${tube.ring.nozzles}+${tube.ring.nozzles})%${tube.ring.nozzles})`
       :tube.tubes.length===4?`(u32((i32(round(azimuth/.785398163))%8+8)%8)>>1u)`
       :tube.tubes.length===16?`(2u*u32((i32(round(azimuth/.785398163))%8+8)%8)+(id&1u))`
       :(()=>{throw Error('tube count must be 4 or 16')})()
@@ -203,15 +236,24 @@ fn engineDelta(t:f32)->vec2f {
   } else L.push(`var<private> FEED_CAP:array<vec4f,2>=array<vec4f,2>(vec4f(0.),vec4f(0.));`,
     `var<private> FEED_MOUTH:array<vec4f,1>=array<vec4f,1>(vec4f(0.));`,`var<private> FEED_DIR:array<vec4f,1>=array<vec4f,1>(vec4f(0.));`,`var<private> FEED_PATH:array<vec4f,3>=array<vec4f,3>(vec4f(0.),vec4f(0.),vec4f(0.));`,
     `fn feedTube(azimuth:f32,id:u32)->u32 {return 0u;}`)
-  const vg=ventGeometry(shape,vent)
-  L.push(`const VENT_ON=${!!vg};`)
-  if(vg) {
-    L.push(`const VENT_IN=${v3(vg.a)};`, `const VENT_OUT=${v3(vg.b)};`, `const VENT_NORMAL=${v3(vg.normal)};`,
-      `const VENT_OPEN=${f(vent.open)};`, `const VENT_SPAN=${f(vent.span)};`, `const VENT_SHARE=${f(vent.share)};`,
+  // The ring leak: the seam radius at its station, warped like the ring.
+  const on=vent.name!=='none'
+  L.push(`const VENT_ON=${on};`)
+  if(on) {
+    L.push(`const VENT_T=${f(vent.t)};`, `const VENT_R=${f(warpRadius(shape,vent.r,vent.t))};`, `const VENT_PORTS=${vent.ports}u;`,
+      `const VENT_SHARE=${f(vent.share)};`, `const VENT_STATION=${f(vent.station)};`, `const VENT_FLICKER=${f(vent.flicker)};`, `const VENT_AFT=${f(vent.aft)};`,
       `const VENT_SPEED=vec2f(${f(vent.speed[0])},${f(vent.speed[1])});`, `const VENT_DRAG=vec2f(${f(vent.drag[0])},${f(vent.drag[1])});`,
       `const VENT_LIFE=vec2f(${f(vent.life[0])},${f(vent.life[1])});`)
-  } else L.push(`const VENT_IN=vec3f(0.);`,`const VENT_OUT=vec3f(0.);`,`const VENT_NORMAL=vec3f(1.,0.,0.);`,`const VENT_OPEN=0.;`,`const VENT_SPAN=0.;`,
-    `const VENT_SHARE=0.;`,`const VENT_SPEED=vec2f(0.);`,`const VENT_DRAG=vec2f(1.);`,`const VENT_LIFE=vec2f(1.);`)
+  } else L.push(`const VENT_T=0.;`,`const VENT_R=0.;`,`const VENT_PORTS=1u;`,`const VENT_SHARE=0.;`,`const VENT_STATION=0.;`,`const VENT_FLICKER=0.;`,
+    `const VENT_AFT=0.;`,`const VENT_SPEED=vec2f(0.);`,`const VENT_DRAG=vec2f(1.);`,`const VENT_LIFE=vec2f(1.);`)
+  // The outside pipes' embers (shaders/pipe-embers.wgsl).
+  const pg=pipeGeometry(shape,tube)
+  L.push(`const PIPES_ON=${!!pg};`)
+  if(pg) {
+    L.push(`const PIPE_N=${pg.pipes.length}u;`, `const PIPE_COUNT=${tube.count}u;`, `const PIPE_SPEED=${f(tube.speed)};`, `const PIPE_RADIUS=${f(pg.radius)};`,
+      `var<private> PIPE_PTS:array<vec4f,${8*pg.pipes.length}>=array<vec4f,${8*pg.pipes.length}>(${pg.pipes.flatMap(p=>p.run).map(m=>`vec4f(${m.map(f)},0.)`).join(',')});`,
+      `const PIPE_SPANS=array<vec2f,3>(${pg.spans.map(([a,b])=>`vec2f(${f(a)},${f(b)})`).join(',')});`)
+  }
   return L.join('\n')+'\n'
 }
 
@@ -243,4 +285,4 @@ function numbers(s) {
     arms:armClearance(s)}
 }
 
-module.exports={SHAPES,TUBES,VENTS,byName,glass0,delta,radius,warpRadius,warpPoint,hinge,feedGeometry,ventGeometry,block,numbers,T0,PITCH}
+module.exports={SHAPES,TUBES,VENTS,FEEDLINE,byName,glass0,delta,radius,warpRadius,warpPoint,hinge,feedGeometry,pipeGeometry,block,numbers,T0,PITCH}
