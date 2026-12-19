@@ -195,6 +195,10 @@ const kinds={
     rows.set([...hand.fingers,hand.size],56)
     rows.set([...hand.normal,theta],60)
     if(shot.lamp)rows.set([...shot.lamp.at,shot.lamp.power],68)
+    // `cabin` (a name in cabin.js): the canopy reshaped for this shot.
+    const cab=require('./cabin.js').variants[shot.cabin||'film']
+    if(cab===undefined)throw Error(`Shot ${shot.name}: unknown cabin ${shot.cabin}`)
+    if(cab)rows.set([...cab.front,...cab.top,1,0,0,0],128)
     if(shot.canopy?.hide)rows.set([...shot.canopy.hide.min,1,...shot.canopy.hide.max,0],120)
     // Pivot for the Extra lever; length 0 keeps ghost.wgsl's old lever off.
     rows.set([...parts.pivot,0],64)
@@ -212,8 +216,8 @@ const kinds={
 // and the Extra table built from the shot's parts.
 const graphs={
   fitted:{file:'scenes/serenity_studies/inserts/fitted.loft',rows:18,sources:[]},
-  extras:{file:'scenes/serenity_studies/inserts/extras.loft',rows:32,
-    sources:['extras.loft','extras-surface.wgsl','extras-place.wgsl','extras-depth.wgsl','pipe-embers.wgsl','sky-cockpit.wgsl',
+  extras:{file:'scenes/serenity_studies/inserts/extras.loft',rows:34,
+    sources:['extras.loft','extras_scene.loft','cabin-mesh.wgsl','extras-surface.wgsl','extras-place.wgsl','extras-depth.wgsl','pipe-embers.wgsl','sky-cockpit.wgsl',
       'no-plume.wgsl','parts.js','extras.cjs','../baseline/limb.wgsl','../planet/planet-study.wgsl','../stars/variants.js']}
 }
 const graphOf=shot=>{const g=graphs[shot.graph||'fitted'];if(!g)throw Error(`Shot ${shot.name}: unknown graph ${shot.graph}`);return g}
@@ -228,6 +232,9 @@ function frameRows(shot,frame,cameraOverride) {
   // `bus` (a shot's instrument and cabin-light power, 1 in the film) brightens a console.
   rows.set(rig.pack({...pose(c,frameTime(shot,frame)),...(shot.bus?{bus:shot.bus}:{})},W,H))
   handler(shot,frame,rows)
+  // `channel` (a still's patch): 1 clay, 2-6 base colour, normal, roughness,
+  // visibility (Lens[0].y, as fitted-native.cjs's channel argument).
+  if(shot.channel)rows[1]=shot.channel
   return rows
 }
 const framesOf=shot=>Math.round(shot.seconds*plan.fps)
@@ -382,14 +389,44 @@ function stillJob(s) {
   if(!shot)throw Error('Unknown shot '+s.shot)
   const sh={...shot,...s.patch}
   const aperture=s.camera?camera(s.camera).aperture:track(sh,s.frame/Math.max(1,framesOf(sh)-1)).aperture
-  return {...job(frameRows(sh,s.frame,s.camera),frameTime(sh,s.frame),plan.size,graphOf(sh).file,0,extraSpec(sh)),aperture}
+  return {...job(frameRows(sh,s.frame,s.camera),frameTime(sh,s.frame),s.size||plan.size,graphOf(sh).file,0,extraSpec(sh)),aperture}
+}
+// A blocking sheet (a decision with `blocking`): every camera on every cabin
+// as small clay tiles, one labelled sheet per cabin, with the fraction of the
+// frame that sees sky through the glass (cabin-view.cjs) under each tile.
+function blockingStills(d) {
+  const b=d.blocking
+  return b.cabins.flatMap(cabin=>b.cameras.map(c=>({shot:b.shot,frame:b.frame,size:b.size,
+    patch:{cabin,channel:b.channel},camera:{...b.lens,eye:c.eye,target:c.target,lens:c.lens},label:c.name,cabin})))
+}
+function blockingSheets(d) {
+  const {frame:cast}=require('./cabin-view.cjs')
+  const look=(e,t)=>{const v=t.map((x,i)=>x-e[i]),h=Math.hypot(v[0],v[2]);return [Math.atan2(v[0],v[2]),Math.atan2(v[1],h)]}
+  const stills=blockingStills(d)
+  return d.blocking.cabins.map(cabin=>{
+    const tiles=stills.filter(s=>s.cabin===cabin).map(s=>{
+      const [yaw,pitch]=look(s.camera.eye,s.camera.target)
+      const glass=cast(s.camera.eye,yaw,pitch,s.camera.lens,48,20,[],cabin).sky
+      return {png:stillJob(s).png,label:`${s.label}  glass ${Math.round(100*glass)}%`}
+    })
+    const src=`decide/${d.name}-${cabin}.webp`
+    py(`import sys,json
+from PIL import Image,ImageDraw
+t=json.loads(sys.argv[1]); cols=4
+ims=[Image.open(x['png']).convert('RGB') for x in t]; w,h=ims[0].size
+M=Image.new('RGB',(cols*w,((len(ims)+cols-1)//cols)*(h+18)),(8,10,12)); D=ImageDraw.Draw(M)
+for i,(im,x) in enumerate(zip(ims,t)):
+    X,Y=(i%cols)*w,(i//cols)*(h+18); M.paste(im,(X,Y)); D.text((X+6,Y+h+3),x['label'],fill=(220,220,200))
+M.save(sys.argv[2],quality=95)`,JSON.stringify(tiles),path.join(OUT,src))
+    return {src,caption:`${cabin} cabin`+(cabin==='film'?' (today)':'')}
+  })
 }
 function decide() {
   const list=plan.decisions||[]
-  const rendered=list.flatMap(d=>d.stills.filter(s=>!s.image).map(stillJob))
+  const rendered=list.flatMap(d=>d.blocking?blockingStills(d).map(stillJob):d.stills.filter(s=>!s.image).map(stillJob))
   runJobs(rendered,'decide')
   fs.mkdirSync(path.join(OUT,'decide'),{recursive:true})
-  const out=list.map(d=>({title:d.title,line:d.line,stills:d.stills.map((s,i)=>{
+  const out=list.map(d=>({title:d.title,line:d.line,stills:d.blocking?blockingSheets(d):d.stills.map((s,i)=>{
     const src=`decide/${d.name}-${i}.webp`
     const from=s.image?path.join(HOME,s.image):stillJob(s).png
     py(`import sys\nfrom PIL import Image\nImage.open(sys.argv[1]).convert('RGB').save(sys.argv[2],quality=95)`,from,path.join(OUT,src))

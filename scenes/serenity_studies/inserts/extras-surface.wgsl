@@ -35,7 +35,7 @@ fn fitting(id:u32)->Varying {
     i.rest=v.p.xyz; i.restN=v.n.xyz;
     i.chart=v.plate.xy; i.paint=v.rgb.xyz; i.coat=vec2f(v.p.w,v.n.w);
     i.P=position(v); i.hinge=vec2f(v.rgb.w,v.plate.z);
-    i.N=direction(i.restN,i.hinge,i.rest.z);
+    i.N=cabinTurn(direction(i.restN,i.hinge,i.rest.z),i.rest);
     i.clip=project(i.P,{{SIGN}});
     let light=posedLight(k);
     i.transferA=light.front;
