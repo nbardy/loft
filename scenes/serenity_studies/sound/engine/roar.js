@@ -355,11 +355,18 @@ function stages(dropWhirl = false) {
     'Combustion again, in eight sectors round the axis, each heard from its own place on the wall, so the fire moves round you as the swarm turns.']
   // one chamber gain for the whole section (the reference row's), the film's other sound lowered by one value; shell_stem is the stem with the roar at zero
   const sec = (shell, extra = {}) => ({gain_from: 'roar-0', bed_db: 'roar-section', shell_stem: `roar/shell-${shell}.wav32f`, ...extra})
+  const COMBOS = [
+    ['x', 'Bloom with combustion at -6 dB, under crystal', 'A falling rush with the broad combustion roar under it at half the level (the bloom\'s thump is nearly gone in revision 2).', 'crystal'],
+    ['y', 'Furnace with jet (tear 0.5) at -6 dB, under bright', 'A chugging pulse with a moving rush at half its level, under the dense bright shell.', 'bright'],
+    ['z1', 'Furnace with combustion at -6 dB, under crystal', 'The chugging 42 to 46 Hz pulse for weight, with the broad combustion roar under it at half the level.', 'crystal'],
+    ['z2', 'Furnace with combustion at -6 dB, under bright', 'The same pair under the dense bright shell.', 'bright'],
+    ['y2', 'Furnace with jet (tear 0.5) at -12 dB, under bright', 'The chugging pulse with the moving rush at a quarter of its level, under the bright shell.', 'bright']]
   const combos = (pre, stem, extra, live) => {
-    mk(pre + 'combo-x', 'Bloom with combustion at -6 dB, under crystal' + (live ? ', fire lifted' : ''), 'A slow thump and falling rush with the broad combustion roar under it at half the level.', stem('combo-x'), extra({heading: 'Two combinations', ...(live ? sec('crystal') : {})}))
-    if (live) mk('combo-x-film', 'Bloom with combustion at -6 dB, under crystal: as it sits in the film', 'The same stem with the film\'s other sound at its own level.', stem('combo-x'), sec('crystal', {bed_db: 0}))
-    mk(pre + 'combo-y', 'Furnace with jet (tear 0.5) at -6 dB, under bright' + (live ? ', fire lifted' : ''), 'A chugging pulse with a moving rush at half its level, under the dense bright shell.', stem('combo-y'), extra(live ? sec('bright') : {}))
-    if (live) mk('combo-y-film', 'Furnace with jet at -6 dB, under bright: as it sits in the film', 'The same stem with the film\'s other sound at its own level.', stem('combo-y'), sec('bright', {bed_db: 0}))
+    COMBOS.forEach(([id, title, note, shell], n) => {
+      if (!live && (id === 'z1' || id === 'z2' || id === 'y2')) return
+      mk(pre + 'combo-' + id, title + (live ? ', fire lifted' : ''), note, stem('combo-' + id), extra({...(n === 0 ? {heading: 'Combinations (what to try first is at the top of this section)'} : {}), ...(live ? sec(shell) : {})}))
+      if (live) mk('combo-' + id + '-film', title + ': as it sits in the film', 'The same stem with the film\'s other sound at its own level.', stem('combo-' + id), sec(shell, {bed_db: 0}))
+    })
   }
   const singles = (pre, stem, extra, live) => {
     notes.forEach((n, r) => { if (!(dropWhirl && r === 5)) mk(pre + 'roar-' + r, `Roar ${r}: ${NAMES[r]}, under the crystal shell`, n, stem('r' + r), extra({...(r === 0 ? {heading: 'Five roars and the reference, under the crystal shell (crowded-glass swarm, rim 0.4)'} : {}), ...(live ? sec('crystal', r === 0 ? {gain_from: undefined, solve_bed_db: 0} : {}) : {})})) })

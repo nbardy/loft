@@ -456,7 +456,7 @@ const roarScores = () => {
   <div class="scroll"><table><tr><th>roar</th><th>quantity</th><th>predicted</th><th>measured</th><th>rev. 1</th><th></th></tr>${sc.cells.map(c =>
     `<tr${c.verdict === 'miss' ? ' class="missrow"' : ''}><td>${c.roar} ${esc(c.name)}</td><td>${esc(c.quantity)}</td><td>${esc(c.predicted)}</td><td>${esc(c.measured)}</td><td>${esc(c.revision_1 ?? '')}</td><td>${c.verdict === 'miss' ? '<b class="miss">miss</b>' : esc(c.verdict)}</td></tr>`).join('')}</table></div>`
 }
-const section = (row, compact = false) => `${row.block === 'tear' ? tearBlock() : ''}${row.heading ? `<h3>${esc(row.heading)}</h3>` : ''}<section>
+const section = (row, compact = false) => `${row.block === 'tear' ? tearBlock() : ''}${row.heading ? `<h3>${esc(row.heading)}</h3>` : ''}<section id="${esc(row.id)}">
   <h2>${esc(row.id)} · ${esc(row.title)}</h2>
   <p class="note">${esc(row.note || '')}${row.gain_from ? ` Mix gain taken from <code>${esc(row.gain_from)}</code>.` : ''}</p>
   <p class="label">First 6 s</p><audio controls preload="none" src="${row.clip_wav}"></audio>
@@ -507,8 +507,14 @@ function pageBody() {
   const ref = rows.find(r => r.id === 'roar-0')
   const sentence = ref?.levels_at_film_bed ? (() => { const a = ref.levels_at_film_bed.all, b = ref.levels_at_film_bed.b20_400, N = sectionBedDb()
     return `<p>Levels, for the reference roar under the crystal shell, 0–6 s, as they enter the mix (20–400 Hz in brackets): the roar is <b>${num(a.roar_minus_bed_db)}</b> (${num(b.roar_minus_bed_db)}) dB against the film's other sound (the throat, rotor, air and fizz), and the shell with its strikes and the hit is <b>${num(a.shell_minus_roar_db)}</b> (${num(b.shell_minus_roar_db)}) dB against the roar. Every roar in this section is at one chamber gain, the reference's, so these hold for all of them. <b>The film's other sound is lowered by ${num(-N, 1)} dB in this section so the fire is what you hear</b>; rows marked "as it sits in the film" keep it at the film's own level, and only those are judged by the film's meter. The other rows are for listening to the roar, not film mixes.</p>` })() : ''
+  // which in-film combination rows pass the film's meter, and the two picks (crystal: Z1 if it passes else X; bright: Z2 if it passes, else Y2)
+  const film = rows.filter(r => /^combo-.*-film$/.test(r.id) && r.verify && !r.verify.skipped)
+  const passes = id => !!film.find(r => r.id === id)?.verify.passed
+  const link = id => `<a href="#${id.replace('-film', '')}">${id.replace('-film', '')}</a>`
+  const pickC = passes('combo-z1-film') ? 'combo-z1-film' : 'combo-x-film', pickB = passes('combo-z2-film') ? 'combo-z2-film' : 'combo-y2-film'
+  const picks = film.length ? `<p><b>Picks to try first:</b> under crystal ${link(pickC)}, under bright ${link(pickB)}. The film's meter on the combinations as they sit in the film: ${film.map(r => `${link(r.id)} ${r.verify.passed ? '<b>pass</b>' : `<b class="miss">fail</b> (${esc((r.verify.failed_checks || []).join(', '))})`}`).join(' · ')}.</p>` : ''
   const plain = plainRows.length ? `<h3>The roars alone: no shell, no hit, no throat, at the same gain</h3><ul class="plain">${plainRows.map(p => `<li>${esc(p.title)}<audio controls preload="none" src="${p.wav}"></audio></li>`).join('')}</ul>` : ''
-  return [...names.map((n, i) => i === 0 ? block(n, rows.filter(r => r.section === n), true, sentence, plain + roarScores()) : block(n, rows.filter(r => r.section === n), false)), block('Earlier stages', earlier, false)].join('\n')
+  return [...names.map((n, i) => i === 0 ? block(n, rows.filter(r => r.section === n), true, picks + sentence, plain + roarScores()) : block(n, rows.filter(r => r.section === n), false)), block('Earlier stages', earlier, false)].join('\n')
 }
 const html = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
