@@ -124,11 +124,16 @@ const throttles=throttlesAt(1.4)
 // collar from about z -1.16, so the sight glasses sit forward of that). The engine is the
 // aft (-z) end; the embers flow from `from` to `to`. Spans are fractions of
 // the line, each a quartz sight glass with brass collars.
+// One long sight glass (about three pipe diameters) on the exposed stretch.
+// Spans are fractions of the line, at most three (pipe-embers.wgsl rows 27-28).
 const feedLine={from:[.4815,.1526,-1.02],to:[.4815,.1526,-1.29],radius:.019,
-  spans:[[.05,.15],[.22,.32],[.39,.48]]}
+  spans:[[.08,.43]]}
+// A sight glass on an axial line (from/to share x and y): a clear quartz tube
+// (thick wall: an outer and a sootier inner face) between two dark steel
+// collars with a brass band and a clamp ring.
 function sightGlasses(h,line=feedLine) {
   const [cx,cy]=line.from, z=t=>line.from[2]+(line.to[2]-line.from[2])*t
-  const quartz=[30,36,40,146], soot=[60,52,44,146]
+  const quartz=[30,36,40,146], soot=[60,52,44,146], collar=[70,74,76,153]
   for(const [a,b] of line.spans){
     const za=z(a),zb=z(b)
     // Thick-walled quartz: outer and inner faces, a sootier inner one.
@@ -136,9 +141,10 @@ function sightGlasses(h,line=feedLine) {
     h.lathe(cx,cy,[[zb,line.radius*.72],[za,line.radius*.72]],soot,28)
     // Brass collars with a rolled lip at each end, and a steel clamp band.
     for(const [e,s] of [[za,1],[zb,-1]]){
-      h.lathe(cx,cy,[[e-s*.0005,line.radius*.95],[e-s*.0005,line.radius*1.22],[e+s*.004,line.radius*1.22],
-        [e+s*.005,line.radius*1.12],[e+s*.006,line.radius*1.04]],brass,28)
-      h.band(cx,cy,e+s*.0085,line.radius*1.06,.0025,steel,28)
+      h.lathe(cx,cy,[[e-s*.0005,line.radius*.95],[e-s*.0005,line.radius*1.25],[e+s*.007,line.radius*1.25],
+        [e+s*.008,line.radius*1.12],[e+s*.009,line.radius*1.04]],collar,28)
+      h.band(cx,cy,e+s*.0035,line.radius*1.27,.0015,brass,28)
+      h.band(cx,cy,e+s*.012,line.radius*1.06,.0025,steel,28)
     }
   }
 }

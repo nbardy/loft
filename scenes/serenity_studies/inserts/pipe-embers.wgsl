@@ -47,13 +47,13 @@ fn inSpan(s:f32)->f32 {
         let t=dot(p-eye,rd);
         if t>0. && t<tScene {
             let d=length(eye+rd*t-p);
-            let core=exp(-(d*d)/(.0013*.0013));
-            let halo=exp(-d/.0035);
-            colour+=glow*(vec3f(1.,.78,.42)*3.*core+vec3f(1.,.42,.1)*.35*halo);
+            let core=exp(-(d*d)/(.0017*.0017));
+            let halo=exp(-d/.004);
+            colour+=glow*(vec3f(1.,.8,.45)*5.*core+vec3f(1.,.45,.12)*.6*halo+vec3f(1.,.4,.1)*.12*exp(-d/.008));
         }
         if z<1. {
             let q=surface-p;
-            colour+=glow*vec3f(1.,.5,.16)*.000006/(dot(q,q)+.00003);
+            colour+=glow*vec3f(1.,.5,.16)*.000014/(dot(q,q)+.00003);
         }
     }
     return vec4f(colour,1.);

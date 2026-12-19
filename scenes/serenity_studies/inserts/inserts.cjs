@@ -185,8 +185,10 @@ const kinds={
     const line=parts.feedLine, e=shot.embers
     rows.set([...line.from,line.radius],100)
     rows.set([...line.to,frame/plan.fps+e.start],104)
-    rows.set([...line.spans[0],...line.spans[1]],108)
-    rows.set([...line.spans[2],e.count,e.speed],112)
+    // Up to three sight glasses; unused spans are empty.
+    const span=i=>line.spans[i]||[0,0]
+    rows.set([...span(0),...span(1)],108)
+    rows.set([...span(2),e.count,e.speed],112)
   },
   cockpit(shot,frame,rows){
     const {theta,glow,flicker,latch,lamps,hand}=cockpitState(shot,frame)

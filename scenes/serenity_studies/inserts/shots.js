@@ -34,14 +34,17 @@ module.exports={
     // Round 3: Rivets becomes the start of a move down the drive collar to
     // the copper feed line, where sight glasses show the fireflies streaming
     // toward the engine (parts.js feedLine and sightGlasses, pipe-embers.wgsl).
-    {name:'feed', kind:'feed', graph:'extras', seconds:4, ends:[.15,.15],
+    {name:'feed', kind:'feed', graph:'extras', seconds:4, ends:[.15,.1],
       line:'Down the drive collar from the riveted strap to the copper feed line: through its sight glasses the fireflies stream aft into the engine.',
       keys:[{u:0,view:'Rivets',move:[.02,.07,-.14],look:[.02,.16],zoom:1.06},
         {u:.4,view:'Rivets',move:[-.01,-.05,.2],look:[-.02,-.06],zoom:.98},
-        {u:1,eye:[.585,.245,-1.045],target:[.4815,.1526,-1.09],lens:.62,roll:.1,aperture:.12,near:.02,sun:0,world:0}],
+        {u:.72,eye:[.58,.24,-1.03],target:[.4815,.1526,-1.075],lens:.6,roll:.1,aperture:.08,near:.02,sun:0,world:0},
+        {u:1,eye:[.578,.238,-1.034],target:[.4815,.1526,-1.077],lens:.58,roll:.1,aperture:.08,near:.02,sun:0,world:0}],
       // Embers along the whole line (only those inside a sight glass show):
-      // count, mean speed in hull units per second, clock offset.
-      embers:{count:110,speed:.06,start:3}},
+      // count, mean speed in hull units per second (toward the line's `to`
+      // end, the engine), clock offset. The move settles on the glass from
+      // u .72 (2.9 s), so the stream runs through it for the last second.
+      embers:{count:70,speed:.06,start:3}},
     {name:'sign', kind:'sign', seconds:2.75, ends:[.6,.3],
       // The shot before fades to black over its last `dip` frames.
       dip:6,
