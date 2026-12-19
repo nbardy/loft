@@ -224,7 +224,8 @@ function frameRows(shot,frame,cameraOverride) {
   const frames=Math.round(shot.seconds*plan.fps)
   const c=cameraOverride?camera(cameraOverride):track(shot,frames>1?frame/(frames-1):0)
   const rows=new Float32Array(graphOf(shot).rows*4)
-  rows.set(rig.pack(pose(c,frameTime(shot,frame)),W,H))
+  // `bus` (a shot's instrument and cabin-light power, 1 in the film) brightens a console.
+  rows.set(rig.pack({...pose(c,frameTime(shot,frame)),...(shot.bus?{bus:shot.bus}:{})},W,H))
   handler(shot,frame,rows)
   return rows
 }

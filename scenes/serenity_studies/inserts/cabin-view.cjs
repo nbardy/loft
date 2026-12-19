@@ -18,8 +18,9 @@ for(let t=0;t<1906140+17568;t+=3){
   // The seat the shot cuts (extras-place.wgsl): skip it here too.
   const code=V[16*ks[0]+3],kind=V[16*ks[0]+7]
   const seat=[[.022,.28,1.84],[.135,.56,1.975]], cut=[24,22,125,151,126,124,127,0,12,115]
-  if(kind===0&&cut.includes(code)&&P.every(p=>p.every((v,i)=>v>=seat[0][i]&&v<=seat[1][i])))continue
-  tris.push([...P[0],...P[1],...P[2],code])
+  // Seat triangles carry code 1000+code so a frame can keep or skip them.
+  const inSeat=kind===0&&cut.includes(code)&&P.every(p=>p.every((v,i)=>v>=seat[0][i]&&v<=seat[1][i]))
+  tris.push([...P[0],...P[1],...P[2],inSeat?1000+code:code])
 }
 const T=new Float32Array(tris.flat())
 console.error('triangles',tris.length)
@@ -31,7 +32,7 @@ function cast(o,d,skip=[]){let best=1e9,code=-1,glass=false
     const sx=o[0]-ax,sy=o[1]-ay,sz=o[2]-az,u=(sx*hx+sy*hy+sz*hz)/det;if(u<0||u>1)continue
     const qx=sy*uz-sz*uy,qy=sz*ux-sx*uz,qz=sx*uy-sy*ux,v=(d[0]*qx+d[1]*qy+d[2]*qz)/det;if(v<0||u+v>1)continue
     const t=(vx*qx+vy*qy+vz*qz)/det
-    if(t>.002&&t<best){const c=T[i+9];if(c===146||c===147){glass=true;continue}if(skip.includes(c))continue;best=t;code=c}
+    if(t>.002&&t<best){const c=T[i+9];if(c===146||c===147){glass=true;continue}if(skip.includes(c)||(c>=1000&&skip.includes('seat')))continue;best=t;code=c}
   }
   return {t:best,code,glass}}
 const norm=v=>{const l=Math.hypot(...v);return v.map(x=>x/l)}
@@ -44,7 +45,7 @@ function frame(eye,yaw,pitch,lens,nx=40,ny=18,skip=[]){
       const sx=(i+.5)/nx*2-1,sy=1-(j+.5)/ny*2
       const d=norm(f.map((v,k)=>v+r[k]*sx*lens*1.155+u[k]*sy*lens*.5))
       const h=cast(eye,d,skip)
-      if(h.code<0){sky++;rowSky++;line+=h.glass?'*':'.'}else{line+=h.t<.06?'#':'o';if(sy>0)blockers[h.code]=(blockers[h.code]||0)+1}
+      if(h.code<0){sky++;rowSky++;line+=h.glass?'*':'.'}else{line+=h.code>=1000?'S':h.t<.06?'#':'o';if(sy>0)blockers[h.code]=(blockers[h.code]||0)+1}
     }rows.push(line)}
   return {sky:sky/(nx*ny),rows,blockers}
 }

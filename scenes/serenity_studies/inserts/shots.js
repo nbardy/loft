@@ -69,16 +69,16 @@ module.exports={
       // members inside a box hidden (extras-place.wgsl).
       canopy:{clean:true},
       // A small warm lamp above the console (surface.wgsl), hull position and power.
-      lamp:{at:[.035,.46,1.985],power:40},
+      lamp:{at:[.0,.47,1.99],power:20},
+      // Instruments and cabin lamps at twice the film's power: a lit panel.
+      bus:2,
       // The launch throttle (parts.js throttles): one name swaps the design.
       throttle:'quadrant',
-      // The seat the camera sits in is cut for this shot (extras-place.wgsl).
-      seat:{min:[.022,.28,1.84],max:[.135,.56,1.975]},
       // The end scene's sky and the baseline's planet, turned to a heading:
-      // at 1.57 rad the galaxy band crosses the upper windscreen and the
-      // planet's limb rises at the bottom of the left pane. `time`: the film
+      // at 2.07 rad the planet's centre lies dead ahead, so its limb runs as
+      // a bright horizon across the lower windscreen with the stars above. `time`: the film
       // second the sky is drawn at (its reveal is complete from 15.8 s).
-      sky:{stars:'starlight-rich',planet:'moonlit-clean',heading:1.57,time:16},
+      sky:{stars:'starlight-rich',planet:'moonlit-clean',heading:2.07,time:16},
       // Hand length; `from` is where the reach starts, in hand lengths from
       // the grip (to the pilot's right, below, behind).
       hand:{size:.027, from:[-.6,-1.2,-1.4]},
@@ -102,11 +102,12 @@ module.exports={
       line:'Left: round 2\'s paints with the skirt only (0.15 of the core under a cos^0.5 cone, out to 0.30). Right: the same, plus relief: the lettering and rings slightly raised with a bevel that catches the lamp and a thin shadow below each stroke, the disc a shallow dome, bare steel only at the rim and fasteners. Lamp steady, frame 60.',
       stills:[{caption:'round 2 paint, light widened',shot:'sign',frame:60,patch:{light:{dark:.16,boost:2.4,spot:3,skirt:.15,skirtSpot:.5,finishes:false}}},
         {caption:'with relief',shot:'sign',frame:60}]},
-    {name:'framing', title:'Cockpit: three framings with the end scene\'s sky',
-      line:'The sky drawn at film time 16 s (its reveal complete), turned to heading 1.57; clean canopy, no depth of field, a small warm lamp above the console. A: seated, level, wide. Middle: looking up 15 degrees, the toys low. C: looking up 26 degrees into the canopy. Frame 30.',
-      stills:[
-        {caption:'A: seated, level, wide',shot:'cockpit',frame:30,camera:{eye:[.06,.45,1.94],look:[-.2,.16],lens:1.75,aperture:0,near:.003,exposure:1,sun:'film',world:1}},
-        {caption:'middle: up 15 degrees, toys low',shot:'cockpit',frame:30,camera:{eye:[.06,.445,1.94],look:[-.2,.26],lens:1.9,aperture:0,near:.003,exposure:1,sun:'film',world:1}},
-        {caption:'C: looking up into the canopy',shot:'cockpit',frame:30,camera:{eye:[.06,.49,1.93],look:[0,.45],lens:1.5,aperture:0,near:.003,exposure:1,sun:'film',world:1}}]}
+    {name:'framing', title:'Cockpit: over the shoulder, after the two references',
+      line:'Behind and beside the port seat (the seat back in the lower right), console in the middle, the windscreen beyond with the planet\'s limb ahead (heading 2.07) and the end scene\'s stars (drawn at 16 s). Instruments at twice the film\'s power and a small warm lamp over the pedestal. Positions found with cabin-view.cjs. Frame 30.',
+      stills:[{caption:'reference 1',image:'out/serenity-studies/inserts-round3/reference/cockpit-ref-1.jpg'},
+        {caption:'reference 2',image:'out/serenity-studies/inserts-round3/reference/cockpit-ref-2.jpg'},
+        {caption:'like reference 1: wide, level, window across the top',shot:'cockpit',frame:30,camera:{eye:[.02,.48,1.84],target:[.02,.47,2.1],lens:0.75,aperture:0,near:.003,exposure:1,sun:'film',world:1}},
+        {caption:'like reference 2: higher, down along the console to the window',shot:'cockpit',frame:30,camera:{eye:[-.035,.53,1.80],target:[.03,.43,2.08],lens:0.8,aperture:0,near:.003,exposure:1,sun:'film',world:1}},
+        {caption:'own: further back, level, the start of a slow push',shot:'cockpit',frame:30,camera:{eye:[0,.5,1.78],target:[0,.455,2.1],lens:0.9,aperture:0,near:.003,exposure:1,sun:'film',world:1}}]}
   ]
 }
