@@ -117,7 +117,7 @@ struct SparkOutput {
     @builtin(sample_mask) mask:u32,
 }
 
-@fragment fn spark(m:MoteQuad) -> SparkOutput {
+fn shadeMote(m:MoteQuad,transmission:f32) -> SparkOutput {
     let time=m.chamber.w;
     var aperture=0.;
     if time<7.15 {
@@ -138,7 +138,7 @@ struct SparkOutput {
     var chamber=vec3f(0.);
     let blend=smoothstep(4.,6.7,time);
     if blend<1. || aperture>0. {chamber=boreRadiance(chamberMote(m));}
-    var light=mix(chamber,exteriorMote(m),blend);
+    var light=mix(chamber,transmission*exteriorMote(m),blend);
     if aperture>0. {
         // During the fade, only the exterior term is occluded. Preserve
         // its covered fraction when adding the chamber to all four samples.
@@ -146,4 +146,11 @@ struct SparkOutput {
         mask=15u;
     }
     return SparkOutput(vec4f(light,0.),mask);
+}
+
+@fragment fn spark(m:MoteQuad) -> SparkOutput {return shadeMote(m,1.);}
+@group(2) @binding(0) var<storage,read> CinemaKey:array<vec4f>;
+@fragment fn behindGlass(m:MoteQuad) -> SparkOutput {
+    let index=u32(m.clip.x)+u32(m.clip.y)*u32(Lens[8].x);
+    return shadeMote(m,CinemaKey[index].w);
 }

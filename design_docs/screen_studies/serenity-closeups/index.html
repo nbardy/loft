@@ -45,11 +45,13 @@ dialog[open]{display:grid;grid-template: auto minmax(0,1fr) auto / minmax(0,1fr)
 .bar{padding:12px var(--pad);gap:12px;background:var(--paper)}
 .bar button,.bar a{min-height:40px;display:grid;place-items:center;padding:6px 12px;border:1px solid var(--rule);border-radius:4px}
 .bar button:hover{border-color:currentColor}
-.bar #close,.bar #live{margin-left:auto}
+.bar #live,.bar #compareShot,.bar #compareShot[hidden]+#close{margin-left:auto}
+.bar #compareShot[hidden]{display:none}
+#lightbox .bar{flex-wrap:wrap}
 #frame{overflow:auto;min-height:0;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);cursor:zoom-in}
 #photo{width:100%;height:100%;min-height:0;object-fit:contain;background:none}
-#frame.large{cursor:grab;grid-template:minmax(1040px,1fr) / minmax(2400px,1fr)}
-#frame.large #photo{width:2400px;height:1040px;margin:auto}
+#frame.large{cursor:grab;grid-template:minmax(var(--h),1fr) / minmax(var(--w),1fr)}
+#frame.large #photo{width:var(--w);height:var(--h);margin:auto}
 #frame.large:active{cursor:grabbing}
 #zoom{min-width:66px}
 .actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
@@ -64,17 +66,30 @@ dialog[open]{display:grid;grid-template: auto minmax(0,1fr) auto / minmax(0,1fr)
 #dismiss,#inspect{margin-left:auto}
 #stage{container-type:size;display:grid;place-items:center}
 #pair{position:relative;aspect-ratio:30/13;width:min(100cqw,calc(100cqh * 30 / 13));overflow:hidden;--cut:50%}
-#pair img{position:absolute;inset:0;height:100%}
-#before{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
+#pair img,#mask{position:absolute;inset:0;height:100%;pointer-events:none}
+#mask{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
+#comparison.large #pair{width:min(100cqw,2400px);height:min(100cqh,1040px);touch-action:none;cursor:grab;user-select:none}
+#comparison.large #pair:active{cursor:grabbing}
+#comparison.large #pair img{width:2400px;height:1040px;left:var(--dx);top:var(--dy)}
+#comparison.large #split{pointer-events:none}
+#comparison.large #divider:before{cursor:ew-resize}
+#pairZoom{min-width:54px}
 #split{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:ew-resize;touch-action:pan-y}
 #pair:has(:focus-visible){outline:3px solid var(--brass);outline-offset:-3px}
 #divider{position:absolute;inset:0 auto 0 var(--cut);width:2px;background:white;transform:translateX(-50%);box-shadow:0 0 6px #0009}
 #divider:before{content:"↔";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);border-radius:50%;background:white;color:var(--paper);font-size:22px;width:40px;line-height:40px;text-align:center}
 #comparison .legend{justify-content:space-between}
-.legend button:first-child,.legend button:last-child{min-width:80px}
+.legend [data-cut]{min-width:80px}
+@media(max-width:430px){
+  #comparison .legend button{min-width:40px;padding-inline:6px}
+  #comparison #inspect,#lightbox #live{display:block;padding-block:9px;font-size:14px}
+  #inspect span,#live span{display:none}
+  #lightbox .bar{gap:6px;padding:8px}
+  #lightbox .bar :is(button,a){padding-inline:9px}
+}
 .legend span{color:var(--steel);font-size:14px}
 @media(orientation:portrait){
-  #comparison[open]{grid-template-rows:auto 43.334vw auto;align-content:center}
+  #comparison[open]:not(.large){grid-template-rows:auto 43.334vw auto;align-content:center}
 }
 @media(max-width:1100px) and (min-height:550px), (orientation:portrait){
   #comparison .bar:first-child #pairs{flex:1 0 100%;order:1}
@@ -100,10 +115,10 @@ dialog[open]{display:grid;grid-template: auto minmax(0,1fr) auto / minmax(0,1fr)
 </style>
 <header id="top">
   <div><h1>Serenity<span>Close-ups</span></h1>
-  <p><span id="count"></span> renders at 2400 × 1040. Open a still to zoom or follow its live camera in Loft.</p></div>
+  <p><span id="count"></span> Cinema views · 128 samples per pixel. Open a still at 2400 × 1040 or look for 4K to see the native 3840 × 1664 render.</p></div>
   <div class="actions">
     <a class="live" id="compareLink" href="#compare" aria-haspopup="dialog">Before / After</a>
-    <a class="live" href="#surface-Hinge" aria-haspopup="dialog">Surface &amp; light</a>
+    <a class="live" href="#surface-Seam" aria-haspopup="dialog">Surface &amp; light</a>
     <a class="live" href="../serenity-loft.html">Open Serenity in Loft ↗</a>
   </div>
 </header>
@@ -114,7 +129,7 @@ dialog[open]{display:grid;grid-template: auto minmax(0,1fr) auto / minmax(0,1fr)
   <div class="bar">
     <output id="position"></output>
     <strong id="title"></strong><span class="detail" id="description"></span>
-    <button id="close" autofocus>Close</button>
+    <a id="compareShot" hidden>Compare</a><button id="close" autofocus>Close</button>
   </div>
   <div id="frame"><img id="photo" draggable="false" alt=""></div>
   <div class="bar">
@@ -122,7 +137,7 @@ dialog[open]{display:grid;grid-template: auto minmax(0,1fr) auto / minmax(0,1fr)
     <button id="next" aria-label="Next render">→</button>
     <button id="zoom" title="Toggle actual size (Z)">1:1</button>
     <small>← → Browse &nbsp; · &nbsp; Z Zoom &nbsp; · &nbsp; Drag to pan &nbsp; · &nbsp; Esc Close</small>
-    <a id="live" class="live">Live in Loft ↗</a>
+    <a id="live" aria-label="Inspect in 3D" class="live"><span>Inspect in </span>3D ↗</a>
     <a id="save" download title="Download WebP" aria-label="Download WebP">↓</a>
   </div>
 </dialog>
@@ -131,24 +146,24 @@ dialog[open]{display:grid;grid-template: auto minmax(0,1fr) auto / minmax(0,1fr)
     <select id="study" aria-label="Comparison">
       <option value="compare">Before / After</option>
       <option value="surface">Surface detail</option>
-      <option value="light">Local lighting</option>
+      <option value="light">Indirect light</option>
     </select>
     <div id="pairs" role="group" aria-label="Choose camera"></div>
-    <a id="inspect" class="live">Live in Loft ↗</a>
+    <a id="inspect" aria-label="Inspect in 3D" class="live"><span>Inspect in </span>3D ↗</a>
     <button id="dismiss">Close</button>
   </div>
   <div id="stage">
     <div id="pair">
-      <img id="after" alt=""><img id="before" alt="">
+      <img id="after" alt=""><div id="mask"><img id="before" alt=""></div>
       <div id="divider" aria-hidden="true"></div>
       <input id="split" type="range" min="0" max="100" value="50" aria-label="Before image width" autofocus>
     </div>
   </div>
   <div class="bar legend">
     <button data-cut="100">Before</button>
-    <span class="detail">Drag the divider</span>
+    <span class="detail" id="dragHint">Drag the divider</span>
     <button data-cut="50" aria-label="Show both images equally">50 / 50</button>
-    <span class="detail">Use ← → to adjust</span>
+    <button id="pairZoom" title="Toggle actual size (Z)">1:1</button>
     <button data-cut="0">After</button>
   </div>
 </dialog>
@@ -170,16 +185,18 @@ for(const [group,entries] of Object.entries(plates)){
   const grid=section.querySelector('.grid')
   for(const [view,description] of Object.entries(entries)){
     const src=view.toLowerCase()+'.webp'
-    const href='../serenity-loft.html?view='+view+'&time=10.25'
+    const print=prints.includes(view)
+    const href='../serenity-loft.html?view='+view+'&time=10.25&samples=128'
     const number=serial(shots.length+1)
     grid.insertAdjacentHTML('beforeend',`
       <figure>
         <a href="#${view}"><img loading="lazy" width="2400" height="1040" src="${src}" alt="${view} · ${description}"></a>
-        <figcaption><span class="number">${number}</span><strong>${view}</strong>
-          <span class="detail">${description}</span><a href="${href}" aria-label="Open ${view} in Loft">Live ↗</a>
+        <figcaption><span class="number">${number}</span><strong>${view}</strong>${print?'<span class="number">4K</span>':''}
+          <span class="detail">${description}</span><a href="${href}" aria-label="Open ${view} in Loft">3D ↗</a>
         </figcaption>
       </figure>`)
-    shots.push({view,description,src,href,number,link:grid.lastElementChild.querySelector('a')})
+    shots.push({view,description,src:print?'print-'+src:src,href,number,
+      w:print?3840:2400,h:print?1664:1040,link:grid.lastElementChild.querySelector('a')})
   }
 }
 $('count').textContent=shots.length
@@ -196,20 +213,25 @@ track()
 
 let index=-1,drag
 function size(large,x=.5,y=.5){
+  const {w,h}=shots[index]
   frame.classList.toggle('large',large)
   $('zoom').textContent=large?'Fit':'1:1'
-  frame.scrollLeft=large?x*2400-frame.clientWidth/2:0
-  frame.scrollTop=large?y*1040-frame.clientHeight/2:0
+  frame.scrollLeft=large?x*w-frame.clientWidth/2:0
+  frame.scrollTop=large?y*h-frame.clientHeight/2:0
 }
 function show(i){
   index=(i+shots.length)%shots.length
   const shot=shots[index]
+  frame.style.setProperty('--w',shot.w+'px')
+  frame.style.setProperty('--h',shot.h+'px')
   $('photo').src=shot.src
   $('photo').alt=$('description').textContent=shot.description
   $('title').textContent=shot.view
-  $('position').textContent=shot.number+' / '+shots.length
+  $('position').textContent=shot.number+' / '+shots.length+(shot.w===3840?' · 4K':'')
   $('live').href=shot.href
   $('save').href=shot.src
+  $('compareShot').hidden=!studies.includes(shot.view)
+  $('compareShot').href=(matched.includes(shot.view)?'#compare-':'#light-')+shot.view
   if(!dialog.open)dialog.showModal()
   size(false)
   history.replaceState(null,'','#'+shot.view)
@@ -217,15 +239,16 @@ function show(i){
 const comparison=$('comparison'),split=$('split'),study=$('study')
 const cuts=comparison.querySelectorAll('[data-cut]')
 const pairs={
-  compare:['Before','After','before-','',matched],
+  compare:['Previous release','Cinema','before-','',matched],
   surface:['Normals','Roughness','normals-','roughness-',studies],
-  light:['No local return','Full lighting','no-return-','',studies]
+  light:['Direct only','Full lighting','no-return-','',studies]
 }
 function setStudy(view){
   const [left,right,,,views]=pairs[study.value]
   cuts[0].textContent=left
   cuts[2].textContent=right
   split.setAttribute('aria-label',left+' image width')
+  $('comparison').setAttribute('aria-label',study.selectedOptions[0].text+' · '+(study.value==='surface'?'8 samples per pixel':'128 samples per pixel in Cinema'))
   $('pairs').replaceChildren(...views.map(name=>{
     const button=document.createElement('button')
     button.textContent=name
@@ -239,12 +262,18 @@ study.onchange=()=>setStudy($('pairs').querySelector('[aria-pressed=true]').text
 function choose(button){
   const [left,right,first,second]=pairs[study.value]
   const view=button.textContent
+  if(view!==pairView){
+    pairView=view
+    // In the full ship shot, centre the first crop on the same two hatches.
+    center=view==='Flight'?[1649,352]:view==='Neck'||view==='Rake'?[1348,441]:[1200,520]
+    align()
+  }
   const file=view.toLowerCase()+'.webp'
   $('before').src=first+file
   $('after').src=second+file
   $('before').alt=view+' · '+left
   $('after').alt=view+' · '+right
-  $('inspect').href='../serenity-loft.html?view='+view+'&time=10.25'
+  $('inspect').href='../serenity-loft.html?view='+view+'&time=10.25&samples=128'
   for(const camera of $('pairs').children)camera.setAttribute('aria-pressed',camera===button)
   history.replaceState(null,'','#'+study.value+'-'+view)
   button.scrollIntoView({block:'nearest',inline:'nearest'})
@@ -257,6 +286,50 @@ function reveal(value){
   $('divider').hidden=value==='0'||value==='100'
   for(const button of cuts)button.setAttribute('aria-pressed',value===button.dataset.cut)
 }
+// Clip an unscaled mask over two identically positioned prints. Keeping
+// the wipe in window coordinates lets the eye stay on one scratch at 1:1.
+const pair=$('pair')
+let pairView,center=[1200,520],pan
+function align(){
+  if(!comparison.classList.contains('large'))return
+  const w=pair.clientWidth,h=pair.clientHeight
+  const dx=Math.round(Math.min(0,Math.max(w-2400,w/2-center[0])))
+  const dy=Math.round(Math.min(0,Math.max(h-1040,h/2-center[1])))
+  pair.style.setProperty('--dx',dx+'px')
+  pair.style.setProperty('--dy',dy+'px')
+  center=[w/2-dx,h/2-dy]
+}
+new ResizeObserver(align).observe(pair)
+$('pairZoom').onclick=()=>{
+  const large=comparison.classList.toggle('large')
+  $('pairZoom').textContent=large?'Fit':'1:1'
+  $('dragHint').textContent=large?'Drag the picture to pan or the divider to compare':'Drag the divider'
+  align()
+  split.focus({preventScroll:true})
+}
+comparison.onkeydown=e=>{
+  if(e.metaKey||e.ctrlKey||e.altKey)return
+  if(e.key.toLowerCase()==='z'){e.preventDefault();$('pairZoom').click()}
+}
+pair.onpointerdown=e=>{
+  if(!comparison.classList.contains('large')||e.button!==0||!e.isPrimary)return
+  const r=pair.getBoundingClientRect()
+  const wipe=Math.abs(e.clientX-r.left-r.width*split.value/100)<=26
+  pair.setPointerCapture(e.pointerId)
+  split.focus({preventScroll:true})
+  pan={wipe,x:e.clientX,y:e.clientY,center}
+}
+pair.onpointermove=e=>{
+  if(!pan||!pair.hasPointerCapture(e.pointerId))return
+  if(pan.wipe){
+    const r=pair.getBoundingClientRect()
+    reveal(String(Math.round(Math.max(0,Math.min(100,(e.clientX-r.left)*100/r.width)))))
+  }else{
+    center=[pan.center[0]+pan.x-e.clientX,pan.center[1]+pan.y-e.clientY]
+    align()
+  }
+}
+pair.onlostpointercapture=()=>{pan=undefined}
 split.oninput=()=>reveal(split.value)
 for(const button of cuts)button.onclick=()=>reveal(button.dataset.cut)
 $('dismiss').onclick=()=>comparison.close()
@@ -302,9 +375,10 @@ frame.onclick=e=>{
     if(!drag?.moved)size(false)
     return
   }
-  const r=frame.getBoundingClientRect(),scale=Math.min(r.width/2400,r.height/1040)
-  const x=.5+(e.clientX-r.left-r.width/2)/(2400*scale)
-  const y=.5+(e.clientY-r.top-r.height/2)/(1040*scale)
+  const {w,h}=shots[index]
+  const r=frame.getBoundingClientRect(),scale=Math.min(r.width/w,r.height/h)
+  const x=.5+(e.clientX-r.left-r.width/2)/(w*scale)
+  const y=.5+(e.clientY-r.top-r.height/2)/(h*scale)
   if(x>=0&&x<=1&&y>=0&&y<=1)size(true,x,y)
 }
 frame.onpointerdown=e=>{

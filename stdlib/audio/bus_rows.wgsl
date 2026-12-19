@@ -17,6 +17,8 @@ const AUDIO_KIND_RAGDOLL_HIT:    u32 = 6u;
 const AUDIO_KIND_DEBRIS_HIT:     u32 = 7u;
 const AUDIO_KIND_BLAST_WAVE:     u32 = 8u;
 const AUDIO_KIND_CROWD_CELL_BED: u32 = 9u;
+// Heat released at a point: vel_energy.w is joules, aux.x the release time in seconds.
+const AUDIO_KIND_HEAT:           u32 = 10u;
 
 // ---- Material IDs (bits 8..15 of AudioEvent.meta.y) ----
 const AUDIO_MAT_DEFAULT:   u32 = 0u;

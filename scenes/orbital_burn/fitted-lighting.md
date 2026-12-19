@@ -1,5 +1,77 @@
 # Lighting the fitted flight
 
+## Cinema on the same mesh
+
+[Cinema](cinema.loft) is the default for the [downloadable film and inspector](../../design_docs/screen_studies/serenity-loft.html). [Live](fitted.loft) covers continuous edits with baked transfer, local light volumes and multisample rasterization. Both read the same rest mesh, surface charts, lamps, [materials](fitted-finish.wgsl), [pose](fitted-mesh.wgsl), firefly clocks and lens. Both finish in [forward film](../../stdlib/engines/forward_film.loft). The camera name selects only a view. The 72 close-ups and the film all use Cinema.
+
+Start with the [neck comparison](../../design_docs/screen_studies/serenity-closeups/index.html#compare-Neck). The earlier covers had very little change in slope across their faces. A bright source could illuminate almost the whole face at once, leaving the finish flat even where its scratches were visible. The [new blanks](airframe.js) roll through two pressed ribs. Hinge barrels, riveted cheek, lamp surround, pipe bridge and end guards cast shadows and appear in each other's reflections. At a distance the ribs break up the highlight when individual scratches are smaller than a pixel.
+
+![The former panels, new panels under direct lighting, and new panels with full transport, at two scales](../../design_docs/screen_studies/cinema/serenity-cinema-neck.webp)
+
+**Read across each row.** The first column is the earlier Live release. The middle one has the new steel, geometry and lights with the secondary paths switched off. The last column restores the diffuse and glossy returns from the same 128 samples. Look inside the dip above the latch, at the inner rim of each hatch and at the strip under the pipes. Much of the wider highlight comes from the shape of the metal and the angle of the direct light. The secondary paths fill recesses and reflect the nearby warm hardware.
+
+### Transport
+
+The schedule calls [`cinema_pathtrace`](../../stdlib/engines/cinema_pathtrace.loft). Its default sampler knows the [lantern example's](../smoke_cinema_pathtrace.loft) world and medium contract. It cannot infer a ship's triangle records, texture coordinates, moving parts or camera. Here `sample_mesh` binds those inputs and calls the [standard surface integrator](../../stdlib/engines/cinema_surface.wgsl). `print_mesh` consumes the linear film before the lens. The same hooks can host a different scene. No renderer-specific Rust branch is involved.
+
+1. [Build once](../../stdlib/mesh/indexed_bvh.js) from the indexed mesh. Split independently moving groups before spatial binning. Preserve the three original vertex indices through the reorder. A position-only join loses the normal and chart at a crease. [Refit](../../stdlib/render/indexed_refit.wgsl) the moving leaves and their ancestors from the current GPU pose. For this hull the tree contains 641,236 triangles in 204,907 leaves. Its deepest leaf is at depth 29. Six ordered refit passes update 55,205 of 409,813 nodes. The packed tree uses 2,766,561 rows of 16 bytes, excluding capacity padding. The pose stays fixed through the exposure.
+2. The [trace kernel](fitted-trace.wgsl) samples the subpixel position and pupil. [Closest hit](../../stdlib/render/indexed_bvh.wgsl) returns the barycentrics. [`rayFootprint`](fitted-world.wgsl) projects two ray offsets onto the triangle plane and solves for their displacements in the undeformed chart. The [alloy evaluator](../../stdlib/materials/rolled_alloy.wgsl) receives that footprint or the equivalent fragment derivatives in Live. Fine slopes that no longer resolve widen and orient the specular lobe through the eigenvectors of the slope covariance. The resulting normal and brush tangent follow the moving plate.
+3. Trace a maximum of five vertices, including sheets. Use cosine sampling for diffuse and an anisotropic GGX distribution of visible normals for glossy continuation. After the third scattering opportunity, use Russian roulette with throughput compensation. A primary pane splits reflection and transmission. The parallel faces of a thin sheet restore the incident direction with a lateral shift, Fresnel loss and tinted attenuation. Opaque bars interrupt shadows through the canopy.
+4. Keep the primary light, emission and visible background separate. Classify the rest by the first scattering event. [Accumulate](../../stdlib/render/cinema_accumulate.wgsl) diffuse and glossy moments and material guides. [Filter](../../stdlib/render/atrous_split.loft) the two returns at strides 1, 2, 4, 8 and 16. [Restore the material response](fitted-print.wgsl) and add the sharp primary term before lens, glare and display mapping. The direct glint on a screw never goes through the wavelet. **Show unfiltered paths** skips this filtering in the displayed result.
+5. Reuse the sample history when switching the bounce masks or viewing raw light. Reset on motion, a clock change, geometry change or relight. The browser submits strips of at most 160 rows on the stationary full grid to bound individual WebGPU submissions. Native `--repeat open_exposure..expose_mesh=N` repeats only the exposure range. It does not replay the simulation, refit or final lens N times.
+
+The original [lantern](../smoke_cinema_pathtrace.loft) keeps the default sampler and film. At 512 × 288 and 2.8125 s on this Mac it gave identical PNGs before and after the change at 8 and 24 samples. Repeating `sample_cinema..remember_camera=3` also matched prerolling `remember_camera=2` and submitting one final frame. Repeating the narrow range is useful on the ship because the simulation and moving mesh sit earlier in the graph.
+
+### What the lights represent
+
+The key has a finite angular radius. The [world shader](fitted-world.wgsl) evaluates a broad GGX response for the source and traces visibility to a sampled point on its disk. The long warm and cool reflections come from finite rectangular studio lights placed around the hull. They are art-directed lights in ship space and can be blocked by geometry. Each fitting also sees the nearby service lamp for its bay. Letting the light graze the bent steel changes the fraction of each panel that reflects it. Moving the sun at a fixed camera tests whether that response comes from shading.
+
+This is a hybrid surface path tracer. The strip and disk responses approximate an area integral with a separate visibility sample. Cabin lights, plume and chamber emission have analytic terms. Secondary rays at the hot glass use a local bulb radiance estimate. The bore, individual coals and escaped sparks still use two depth-tested projections, each with four coverage samples. The hangar and orbit use procedural surroundings. A scratch can reflect a nearby bolt outside the screen. It cannot resolve every firefly as an independent light source through thick dispersive glass. The baked diffuse transfer and approximate light volume used by Live are excluded from the Cinema estimate.
+
+### When a groove falls below a pixel
+
+An ordinary filtered normal map loses the width of the reflection when two equal and opposite slopes cancel. In the [stock packer](../../stdlib/materials/pack_alloy.js) the mip levels retain the mean slope and a second moment. [Brush the steel](../../stdlib/materials/rolled_alloy.wgsl) in its original chart. Use the mean slope for the shading normal. Project the lost slope variance onto the tangent plane, with less variance along the length of the cut. Add that 2 × 2 covariance to the squared GGX widths, then use its principal directions for the new tangent and its eigenvalues for the widths. This is an approximation for the additional roughness. A sharp groove stays a groove in close-up and widens the reflected light in the wide shot.
+
+[Check it on the GPU](../../tools/loft-verify/metal-rectangle.cjs) with `tools/gpu_lock.sh --gpu-burst node tools/loft-verify/metal-rectangle.cjs`. With opposite slopes of 0.1 and roughness 0.2, the mean normal became flat and the effective roughness reached 0.28503. The second test crossed a 4∶1 brush over a different grain at 33 angles from 0° to 180°. Reconstructing the covariance from the returned tangent and widths gave a maximum absolute component error of 1.73 × 10⁻⁹ against the analytic sum on this GPU. Dropping the mixed term would rotate the glint at oblique angles.
+
+### Matched measurements
+
+The reference is the 2400 × 1040 weathered shot at 10.25 seconds, Chrome 159 on Apple Metal 3. All comparisons below use lossless RGBA before WebP or video compression. Rendering ran on a shared machine. These results describe appearance and deterministic replay, with no wall-clock performance claim.
+
+| Test | Observation |
+| --- | --- |
+| Same lens, turn the sun from Neck to Rake | Beauty changed at 68.07% of pixels by at least four RGB8 levels in one channel at eight samples. Base color, normal and roughness images each remained byte-identical at four samples. |
+| Suppress one return on Neck | With eight samples, removing glossy light changed 56.63% of pixels by the same threshold. Removing diffuse light changed 6.06%. Removing both changed 62.98%. |
+| Hold all else fixed at 128 samples | [Direct versus full](../../design_docs/screen_studies/serenity-closeups/index.html#light-Neck) changed 63.88% of all pixels and 93.59% of the hatches at x=1098, y=306, width=500, height=270. |
+| Previous release to Cinema | The hatches' 10th, 50th and 90th luma percentiles moved from 11, 55 and 104 to 20, 67 and 153. The release change includes geometry, lighting and finish. |
+| 24 versus 128 samples with the same finish | Mean absolute error per RGB8 channel was 0.70 on Neck and 0.92 on the hatches. These two exposures share a sample prefix. |
+| Pull back to [Flight](../../design_docs/screen_studies/serenity-closeups/index.html#compare-Flight) | On the neck at x=1470, y=280, width=358, height=144, the same luma percentiles rose from 13, 42 and 93 to 21, 64 and 147. We computed luma with 0.2126 R + 0.7152 G + 0.0722 B on the display bytes. |
+| [Direct versus full in flight](../../design_docs/screen_studies/serenity-closeups/index.html#light-Flight) | 80.34% of the neck crop crossed the four-level threshold. The mean change per channel was 6.04 for the lighting switch and 32.72 for the entire revision. The 24-sample movie input differed from the new 128-sample render by 1.52 in this crop and 0.46 over the frame. |
+| Discard navigation history | The stationary first sample before and after motion matched exactly. Rebuilding eight samples from zero reproduced the progressive exposure. Extending, retracting and extending the landing gear restored the original pixels. |
+
+**Native and browser agreement.** At the same 24 samples the mean absolute differences per RGB8 channel between native Loft and Chrome WebGPU were 0.00265 for Flight and 0.00375 for Neck. Of 2,496,000 pixels per view, 484 and 284 respectively changed by at least four levels in any channel. The largest single-channel differences were 80 on a fin and 59 at a canopy edge. These small regions matter for pixel comparisons. Use one backend for both sides of a material check. Two native 960 × 416 renders at 24 samples were byte-identical.
+
+At 24 samples the split filter reduced mean absolute RGB8 error from 1.146 to 0.875 on Neck and from 1.505 to 1.158 on Seam against the 128-sample unfiltered image. RMS error fell from 3.138 to 2.357 and from 3.393 to 2.434 respectively.
+
+A further run extended the Neck exposure through 512 samples to check how much that reference influenced the result. These are whole-frame errors in display RGB8 against the longer **unfiltered** exposure. Each row uses the same prefix. The 24-sample setting is the film budget while the hull fills the frame.
+
+| Samples per pixel | Mean absolute error, raw | Mean absolute error, filtered | RMS error, raw | RMS error, filtered |
+| ---: | ---: | ---: | ---: | ---: |
+| 8 | 1.983 | 1.416 | 5.181 | 3.597 |
+| 24 | 1.206 | 0.840 | 3.331 | 2.252 |
+| 128 | 0.483 | 0.423 | 1.427 | 1.157 |
+| 256 | 0.279 | 0.341 | 0.871 | 0.911 |
+
+On the hatches the 24-sample filtered error was 1.082. At 256 samples the raw estimate is closer to this particular reference. Half of the reference paths already occur in the 256-sample image. Use **Show unfiltered paths** on a long exposure to inspect the last few isolated glints. A small average error can hide individual pixels that still change by more than 100 levels.
+
+[Reproduce the captures](README.md#build-and-check-the-offline-viewer). The [gallery tool](../../tools/loft-verify/serenity-gallery.cjs) records the viewer hash, compiled graph, samples, raw RGBA hash and WebP hash. `--only Neck --convergence 128` additionally compares 1, 8, 24, 64 and 128 samples with the unfiltered 128-sample print and writes `out/fitted-loft/pixel-diff/Neck-errors.json`. Use `--only Neck --convergence 512` for the longer run. The measurement includes the display curve. The finite reference shares a sample prefix and carries its own noise. It can show convergence within this renderer.
+
+---
+
+## Live lighting and earlier measurements
+
+Select **Live** for the controls and effects below. The archived measurements apply to the named forward releases, including their older geometry, camera counts and recordings.
+
 ## Coverage and draw order
 
 [The schedule](fitted.loft) advances the swarm at 96 Hz. Both exposures use the same pose and particle positions. [The camera](fitted-view.wgsl) shifts the projection by (−0.25, −0.125) and (+0.25, +0.125) pixels. Each exposure has its own four-sample HDR and depth targets. MSAA resolves triangle coverage. The two projections also sample material detail at different positions.
@@ -29,7 +101,7 @@ In the 48 fps flight, 462 of 864 source frames changed. The first was frame 234 
 
 ## Nearby surfaces
 
-Start at **Cover** in the [live player](../../design_docs/screen_studies/serenity-loft.html?view=Cover). Keep **Beauty** selected and switch **Full lighting** to **Skip local reflections**. Look at the metal around a screw and the underside of the hinge. Try **Skip local bounce** on the painted leaf. The two diagnostic channels show incoming radiance before the receiving material, compressed with `sqrt(L / (0.18 + L))`. A red reflection on blue paint can be faint in the finished image.
+Select **Live** and open [Cover](../../design_docs/screen_studies/serenity-loft.html?view=Cover&cinema=0). Keep **Beauty** selected and switch **Full lighting** to **Skip local reflections**. Look at the metal around a screw and the underside of the hinge. Try **Skip local bounce** on the painted leaf. The two diagnostic channels show incoming radiance before the receiving material, compressed with `sqrt(L / (0.18 + L))`. A red reflection on blue paint can be faint in the finished image.
 
 The offline [transfer bake](transfer.cjs) traces 32 directions on both sides of each vertex at four drive positions. It carries two diffuse bounces and a separate response to the hot glass. Fine parts can lie completely inside one bake cell. Increasing bounce count alone leaves those parts unresolved. A small reflection also depends on the observer's direction, which an irradiance value cannot encode.
 
@@ -84,7 +156,7 @@ The resulting alpha is `1 - (1 - Fresnel) * transmission`. [The draw entry](fitt
 
 ## Where the approximations show
 
-The film and live viewer both use [forward film](../../stdlib/engines/forward_film.loft). A second mirror seen inside a reflection, a tiny occluder between two grille slats and light refracted through both walls of curved glass all need information the local field lacks. Increasing MSAA cannot recover these light paths. The [cinema path tracer](../../stdlib/engines/cinema_pathtrace.loft) expects scene intersection, material and light functions. Using it for this ship would require intersecting the posed triangles and evaluating the same finishes and moving emitters at secondary hits. The viewer has no switch for that.
+[Live](fitted.loft) uses the local field for nearby detail. Two mirrors reflecting each other and objects between individual grille slats can fall below the grid's resolution. Increasing MSAA cannot recover them. Switch to [Cinema](cinema.loft) to intersect the posed triangles at secondary hits. Both engines approximate the quartz as a thin sheet, so neither traces refraction through both walls of a thick curved vessel.
 
 The opaque nozzle face closes the mesh. [The intake](bore.wgsl) and its sparks share a projected opening of radius 0.080. Inside it, the chamber bypasses nozzle depth. Scrub **Flight** through 4.03 and 4.70 seconds to see the coals through the lip. The exterior sprite style finishes blending at 6.7 seconds. The opening fades from 5.55 to 7.15 seconds, retaining full chamber sprite footprints until it closes.
 
@@ -186,11 +258,11 @@ The [player check](../../tools/loft-verify/serenity-loft-show.cjs) pauses the ac
 | 492 | Fin | 0.809 | 0.914 | 8.27 | 6.35 |
 | 528 | Neck | 0.930 | 0.974 | 4.04 | 3.27 |
 
-The [exporter](../../tools/loft-verify/serenity-loft-film.cjs) keeps SVT-AV1 at preset 10, CRF 42, 4:2:0 and variance boost strength 4 with temporal filtering disabled. Fine glints were disappearing next to large areas of comparatively smooth paint. For seconds 6 to 13 it now uses variance boost curve 1 and octile 1 to favor the quietest part of a block. From 4 to 6 and 13 to 14 it uses curve 1 and octile 2. Other seconds retain the original settings. The MP4 grew from 14.76 to 23.89 MB. Losslessly grouping like bytes of the packed asset tables before compression saved 8.63 MB in the HTML, leaving a 99.09 MB standalone player.
+The [exporter](../../tools/loft-verify/serenity-loft-film.cjs) used SVT-AV1 at preset 10, CRF 42, 4:2:0 and variance boost strength 4 with temporal filtering disabled. Fine glints were disappearing next to large areas of comparatively smooth paint. For seconds 6 to 13 it used variance boost curve 1 and octile 1 to favor the quietest part of a block. From 4 to 6 and 13 to 14 it used curve 1 and octile 2. Other seconds retained the original settings. In that comparison the MP4 grew from 14.76 to 23.89 MB. Losslessly grouping like bytes of the packed asset tables before compression saved 8.63 MB in the HTML, leaving a 99.09 MB standalone player.
 
 ### Checking the steel and enamel revision
 
-The corrected standalone player is 99.17 MB including the 23.93 MB movie. All 864 presentation timestamps fell within one microsecond of the 48 Hz clock. Across the 11-second join the mean absolute change in 600 × 260 decoded gray was 7.57, against a median of 7.59 over the six steps on either side. Only the last three steps of the fade repeated exactly at that resolution.
+The earlier player at `dcd726b1` was 99.17 MB including the 23.93 MB movie. All 864 presentation timestamps fell within one microsecond of the 48 Hz clock. Across the 11-second join the mean absolute change in 600 × 260 decoded gray was 7.57, against a median of 7.59 over the six steps on either side. Only the last three steps of the fade repeated exactly at that resolution.
 
 Chrome 159 opened the file offline and decoded all 66 camera thumbnails. Returning from the film to live 3D reproduced the original uncompressed pixels at frames 80, 252, 492 and 528. At frame 492, decoded gradient gain was 0.890 for the whole frame, 0.915 on the hull and 0.833 on the neck. The corresponding mean absolute RGB8 errors were 2.12, 4.32 and 4.45. At frame 528 the neck measured 0.969 and 3.29. The loss depends on framing and motion even with the same shader.
 

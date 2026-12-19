@@ -1,0 +1,15 @@
+<ul>
+<li><b>What sets the arms.</b> <code>fitted-mesh.wgsl</code> turns the eight arms about their roots (r .472, z -1.354) by .79 &times; <code>Vessel.drive.x</code> rad. <code>drive.x</code> is the swarm's opening (its hinge, saturated), and the vertex light transfer is blended at the same value. The forked <code>mesh.wgsl</code> reads <code>arms</code> = [opening, release start, release end] from Lens row 14 and never touches the swarm. A negative value is the film's own, which is the default. Shown: .2, .45 and .75, held to 5.2 s, then eased back to the swarm's own opening by 7.2 s.</li>
+<li><b>The opening in the film.</b> Original swarm: .02 at 2 s, .06 at 4 s, .74 at 10 s. Film timing with rim: .01, .03, .16 at 6 s, .42 at 8 s, .62 at 10 s, .87 at 12 s. Slow-small with rim: .00, .03, and .25 at 10 s. So from about 8 to 10 s the arms are naturally at .45 to .75. A cut to this side view there would need no <code>arms</code> setting.</li>
+<li><b>Framing</b> (<code>framing.js</code>, 96 x 42 rays cast through the baked mesh; <code>framing.json</code> here):
+<table><tr><th>view</th><th>glass in frame</th><th>glass not hidden</th><th>visible glass in frame</th><th>closest to ship</th></tr>
+<tr><td>round 1/2 beside, arms as film</td><td>.71 (.65 at 2.5 s)</td><td>.31</td><td>.22</td><td>.47</td></tr>
+<tr><td>close, arms as film</td><td>.89</td><td>.29</td><td>.26</td><td>.56</td></tr>
+<tr><td>close, arms .2</td><td>.89</td><td>.41</td><td>.37</td><td>.48</td></tr>
+<tr><td>close, arms .45</td><td>.89</td><td>.55 to .65</td><td>.50 to .58</td><td>.37</td></tr>
+<tr><td>close, arms .75</td><td>.89</td><td>.70 to .76</td><td>.63 to .68</td><td>.25</td></tr></table>
+The close view sits straight to port (y = 0), in the gap that clears best as the arms open. It is .95 from the axis with a 30 degree lens, looking .2 forward along the bulb and sliding .2 across the gap in 5 s. A lens nearer than about .8 meets the opening arms, so the zoom is in the lens.</li>
+<li><b>Bright ember pixels</b> (share of the frame above 120 of 255) at 1 s, rim, film timing: closed .030, .2 .044, .45 .053, .75 .059. At 3.9 s: .015, .013, .026, .034. On slow-small with rim at 3.9 s: .095, the densest wave.</li>
+<li><b>Rim from beside.</b> Embers crowding the glass help. The near layer is large and bright, the middle is thin, so the far side shows through and depth reads. Strikes happen on the near glass. They do not hide the view, because rim leaves the middle sparse.</li>
+<li><b>The filled bulb with rim</b> buys little. At .45: .053 against .051 bright share at 1 s and .026 against .031 at 3.9 s (filled, unfilled). The forward third of the window stays dark either way: few embers there are lit when the waves pass. With rim I would leave the station at the film's.</li>
+</ul>

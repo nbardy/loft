@@ -21,7 +21,6 @@ struct Varying {
     @location(8) rest:vec3f, @location(9) restN:vec3f,
     @location(10) @interpolate(flat) hinge:vec2f,
 }
-fn posedDirection(i:Varying,d:vec3f)->vec3f {return direction(d,i.hinge,i.rest.z);}
 fn alloy_load(i:u32)->u32 {return Stock[i];}
 fn fitting(id:u32)->Varying {
     camera();
@@ -48,6 +47,7 @@ fn fitting(id:u32)->Varying {
 {{HANGAR}}
 {{GAS_SHADER}}
 {{INSTRUMENTS}}
+{{FINISH}}
 {{GRID}}
 {{FIELD}}
 {{LAMPS}}

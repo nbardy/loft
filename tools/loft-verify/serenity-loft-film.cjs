@@ -1,10 +1,10 @@
 // After the viewer and serenity-score.cjs, repeat this command to resume a partial export:
-// agent-build --gpu-share --cpu-cores 3 node tools/loft-verify/serenity-loft-film.cjs
+// tools/gpu_lock.sh --gpu-share --cpu-cores 3 --mem 2.5 node tools/loft-verify/serenity-loft-film.cjs
 // An optional positive integer limits how many new one-second segments to render.
 const {createHash,randomUUID}=require('node:crypto')
-const {spawn,execFileSync}=require('node:child_process')
+const {execFileSync}=require('node:child_process')
 const {once}=require('node:events')
-const {readFileSync:read,writeFileSync:write,existsSync,renameSync}=require('node:fs')
+const {readFileSync:read,writeFileSync:write,existsSync,renameSync,openSync,closeSync,readSync,writeSync}=require('node:fs')
 const {createServer}=require('node:http')
 const {resolve,basename}=require('node:path')
 const {chromium}=require('playwright')
@@ -12,14 +12,18 @@ const assert=require('node:assert/strict')
 
 const file=name=>resolve('out/fitted-loft',name)
 const width=2400,height=1040,fps=48,frames=18*fps,chunk=fps
+// At either end the camera sees only the two-exposure bore, then the sky.
+// Keep a single sample budget throughout the continuous hull reveal.
+const samples=Array.from({length:frames},(_,i)=>i<4*fps?1:i<14.48*fps?24:8)
+const cutoff=Date.now()+420000
 const limit=Number(process.argv[2]??frames/chunk)
 assert(Number.isInteger(limit)&&limit>0,'Use a positive segment count')
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex')
 const score=file('score.wav'),index=file('index.html')
-const plan=JSON.parse(read(file('plan.json')))
+const plan=JSON.parse(read(file('cinema.json')))
 const sound=JSON.parse(read(file('score.json')))
 assert.deepEqual(plan.size,[width,height])
-assert.equal(hash(read(file('fitted.loftb'))),plan.sha256,'Bundle no longer matches the manifest')
+assert.equal(hash(read(file('cinema.loftb'))),plan.sha256,'Bundle no longer matches the manifest')
 assert.equal(sound.bundleHash,plan.sha256,'Record the score from this build')
 assert.equal(hash(read(score)),sound.scoreHash,'Score changed after capture')
 
@@ -37,7 +41,7 @@ function verify(path,n) {
 }
 
 // One browser keeps the resident simulation and mesh across successive cuts.
-// Send raw pixels over loopback, with the encoder applying backpressure.
+// Send raw pixels over loopback into a checked, resumable cache.
 async function connect(browser,html) {
   const page=await browser.newPage()
   const route='/'+randomUUID()+'/'
@@ -46,16 +50,16 @@ async function connect(browser,html) {
   page.on('console',msg=>{if(msg.type()==='error'||msg.text().startsWith('Frame ')) console.error(msg.text().slice(0,600))})
   const server=createServer(async(req,res)=>{
     if(req.url==='/favicon.ico')return res.writeHead(204).end()
-    if(req.method==='GET' && req.url===route) {
+    if(req.method==='GET' && req.url===route+'?cinema=1&manual=1') {
       res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(html)
       return
     }
     if(!frame || req.method!=='POST' || req.url!==route+frame.next ||
         +req.headers['content-length']!==width*height*4) return res.writeHead(404).end()
-    const {input,hashes}=frame
+    const {fd,hashes}=frame
     try {
-      // One pipe write per frame. Waiting on every 64 KiB fragment stalls
-      // the renderer behind hundreds of unrelated scheduling decisions.
+      // Publish the hash after the entire raw frame reaches the cache.
+      // A stopped process can leave an extra uncommitted tail.
       const packet=Buffer.allocUnsafe(width*height*4)
       const begin=Date.now()
       let offset=0
@@ -65,8 +69,11 @@ async function connect(browser,html) {
       }
       assert.equal(offset,packet.length)
       const ready=Date.now()
-      if(!input.write(packet)) await once(input,'drain')
+      const at=hashes.length*packet.length
+      assert.equal(writeSync(fd,packet,0,packet.length,at),packet.length)
       hashes.push(hash(packet))
+      write(frame.meta+'.part',JSON.stringify({key:frame.key,first:frame.first,hashes}))
+      renameSync(frame.meta+'.part',frame.meta)
       frame.receive+=ready-begin
       frame.write+=Date.now()-ready
       frame.next++
@@ -78,7 +85,7 @@ async function connect(browser,html) {
   try {
     server.listen(0,'127.0.0.1')
     await once(server,'listening')
-    await page.goto('http://127.0.0.1:'+server.address().port+route,{timeout:120000})
+    await page.goto('http://127.0.0.1:'+server.address().port+route+'?cinema=1&manual=1',{timeout:120000})
     const adapter=await page.evaluate(async()=>{
       const studio=await window.loftReady
       if(!studio?.render) throw Error('Missing Loft viewer')
@@ -89,38 +96,31 @@ async function connect(browser,html) {
     assert(!adapter.isFallbackAdapter,'Software WebGPU adapter')
     console.log('Flight',adapter)
   } catch(e) {close();throw e}
-  async function capture(first,path) {
-    // Protect narrow highlights next to smooth plates. Let the quietest
-    // eighth of a block guide variance boost while the hull fills the
-    // frame. The same bias bought little in the dark opening and fade.
-    const second=first/fps
-    const hull=second>=6 && second<13
-    const detail=second>=4 && second<14 ?
-      ':variance-boost-curve=1:variance-octile='+(hull?1:2) : ''
-    const encoder=spawn('ffmpeg',['-v','error','-y','-f','rawvideo','-pixel_format','rgba',
-      '-video_size',width+'x'+height,'-framerate',String(fps),'-i','pipe:0','-an','-filter_threads','1',
-      '-vf','scale=out_color_matrix=bt709:out_range=tv','-colorspace','bt709','-color_primaries','bt709',
-      '-color_trc','iec61966-2-1','-pix_fmt','yuv420p','-c:v','libsvtav1','-preset','10','-crf','42',
-      '-svtav1-params','lp=2:tune=0:enable-tf=0:enable-variance-boost=1:variance-boost-strength=4'+detail,
-      '-video_track_timescale','48000',path],
-      {stdio:['pipe','ignore','inherit']})
-    const done=once(encoder,'close').then(([code])=>assert.equal(code,0,'Video encoder failed'))
-    encoder.stdin.on('error',()=>server.closeAllConnections())
-    const hashes=[]
-    frame={next:first,input:encoder.stdin,hashes,receive:0,write:0}
+  async function capture(first,path,key) {
+    // One rolling lossless second keeps resumption under 480 MB. Recheck
+    // every frame before encoding and keep the one-second GOP boundaries.
+    const raw=file('flight-cache.rgba'),meta=raw+'.json'
+    const saved=existsSync(meta)&&existsSync(raw)&&JSON.parse(read(meta))
+    const reuse=saved?.key===key && saved.first===first
+    const hashes=reuse?saved.hashes:[]
+    assert(hashes.length<=chunk)
+    const fd=openSync(raw,reuse?'r+':'w+')
+    const begin=first+hashes.length
+    console.log('Recording from frame',begin,'of',frames)
+    frame={next:begin,first,fd,key,meta,hashes,receive:0,write:0}
     try {
-      let drained
-      const stream=page.evaluate(async({first,chunk,fps,width,height})=>{
+      if(begin<first+chunk)await page.evaluate(async({begin,last,fps,width,height,samples,cutoff})=>{
         const studio=await window.loftReady
         const target=document.createElement('canvas')
         target.width=width
         target.height=height
         const ctx=target.getContext('2d',{alpha:false,willReadFrequently:true})
         let render=0,readback=0,wait=0,pending
-        for(let i=first;i<first+chunk;i++) {
+        for(let i=begin;i<last;i++) {
+          if(i>begin && Date.now()>=cutoff)break
           const start=performance.now()
           let pixels
-          await studio.render({view:'Flight',time:i/fps,finish:0},canvas=>{
+          await studio.render({view:'Flight',time:i/fps,finish:0,samples:samples[i]},canvas=>{
             if(canvas.width!==width || canvas.height!==height) throw Error('Unexpected flight dimensions')
             // WebGPU can retire a canvas once the current task yields.
             const read=performance.now()
@@ -141,23 +141,39 @@ async function connect(browser,html) {
           if((i+1)%12===0)console.log('Frame',i+1,'cumulative ms (render including readback, readback, upload wait)',Math.round(render),Math.round(readback),Math.round(wait))
         }
         await pending
-      },{first,chunk,fps,width,height}).then(()=>{drained=Date.now();encoder.stdin.end()})
-      await Promise.all([stream,done])
-      console.log('Receive, pipe and hash, encoder flush ms',frame.receive,frame.write,Date.now()-drained)
+      },{begin,last:first+chunk,fps,width,height,samples,cutoff})
       if(error)throw error
-      assert.equal(hashes.length,chunk)
-      assert(new Set(hashes).size>1,'Static flight segment at '+first)
-      verify(path,chunk)
-      return hashes
-    } finally {
-      frame=null
-      if(!encoder.stdin.writableEnded) {
-        // If the tab dies mid-segment, FFmpeg can stay blocked reading a
-        // partial frame even after SIGTERM. Close the pipe before signalling.
-        encoder.stdin.destroy()
-        encoder.kill()
+      if(hashes.length<chunk) {
+        console.log('Resume at frame',first+hashes.length)
+        return
       }
+      const block=Buffer.allocUnsafe(width*height*4)
+      for(let j=0;j<chunk;j++) {
+        assert.equal(readSync(fd,block,0,block.length,j*block.length),block.length)
+        assert.equal(hash(block),hashes[j],'Corrupt raw frame '+(first+j))
+      }
+      assert(new Set(hashes).size>1,'Static flight segment at '+first)
+      console.log('Receive, save and hash ms',frame.receive,frame.write)
+    } finally {
+      closeSync(fd)
+      frame=null
     }
+    // Protect narrow highlights next to smooth plates. Let the quietest
+    // eighth of a block guide variance boost while the hull fills the
+    // frame. The same bias bought little in the dark opening and fade.
+    const second=first/fps
+    const hull=second>=6 && second<13
+    const detail=second>=4 && second<14 ?
+      ':variance-boost-curve=1:variance-octile='+(hull?1:2) : ''
+    execFileSync('ffmpeg',['-v','error','-y','-f','rawvideo','-pixel_format','rgba',
+      '-video_size',width+'x'+height,'-framerate',String(fps),'-i',raw,'-an','-filter_threads','1',
+      '-vf','scale=out_color_matrix=bt709:out_range=tv','-colorspace','bt709','-color_primaries','bt709',
+      '-color_trc','iec61966-2-1','-pix_fmt','yuv420p','-c:v','libsvtav1','-preset','10','-crf','42',
+      '-svtav1-params','lp=2:tune=0:enable-tf=0:enable-variance-boost=1:variance-boost-strength=4'+detail,
+      '-video_track_timescale','48000',path],
+      {stdio:'inherit'})
+    verify(path,chunk)
+    return hashes
   }
   return {capture,close}
 }
@@ -181,10 +197,11 @@ async function main() {
         sources.push(...cached.hashes)
         console.log('Reused',path)
       } else {
-        if(added===limit) {console.log('Resume at frame',first);return}
+        if(added===limit||Date.now()>=cutoff) {console.log('Resume at frame',first);return}
         session??=await connect(browser,html)
         const temp=path+'.'+process.pid+'.part.mp4'
-        const hashes=await session.capture(first,temp)
+        const hashes=await session.capture(first,temp,key)
+        if(!hashes)return
         const metadata={key,first,sha256:hash(read(temp)),hashes}
         write(temp+'.json',JSON.stringify(metadata))
         renameSync(temp,path)
@@ -206,7 +223,7 @@ async function main() {
   assert(html.equals(read(index)) && sound.scoreHash===hash(read(score)),'Viewer or score changed during export')
   renameSync(temp,dest)
   write(file('flight.json'),JSON.stringify({bundleHash:plan.sha256,scoreHash:sound.scoreHash,
-    viewerHash:hash(html),movieHash:hash(read(dest)),width,height,fps,rgbaSHA256:sources},null,2)+'\n')
+    samples,viewerHash:hash(html),movieHash:hash(read(dest)),width,height,fps,rgbaSHA256:sources},null,2)+'\n')
   console.log(dest)
 }
 main().catch(e=>{console.error(e);process.exitCode=1})

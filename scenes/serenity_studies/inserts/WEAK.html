@@ -1,0 +1,12 @@
+<h2>What is weak (round 3)</h2>
+<ul>
+<li><b>The throttles are first drafts.</b> They are real geometry with the ship's metals (parts.js), lit and reflected by the live renderer, but modelled from boxes, beams and pipes in an afternoon: the quadrant's cheeks are flat sectors, the D-ring's hoops are plain tubes, and the latch design's flap is a slab. None has engraving you can read at shot size.</li>
+<li><b>Only the live renderer draws them.</b> The path tracer builds its BVH from the baked hull tables; the throttle and the sight glasses would have to be folded into those tables (a rebake) to be path traced.</li>
+<li><b>The yank moves down and to the right</b> (about 204 px down, 187 px right): the seat is left of the pedestal, so a pull toward the pilot also slides right on screen.</li>
+<li><b>No needles jump.</b> The stop answers with the throttle's own lamps (travel lamps flare, the red launch lamp fires); the console instruments are not animated.</li>
+<li><b>The seat cut is a box with a list of materials</b>: anything of those materials inside the box goes too. Nothing else visible was in it in the stills; check the console edge near the bottom left in motion.</li>
+<li><b>The hand</b> reads as a glowing hand on a grip at this distance, but it is small (about 70 px), and over the bright windscreen frame it reads as glare in some frames.</li>
+<li><b>Feed</b>: the brass collars read pale, almost glassy, under the embers' added light and the shallow focus; the embers are a full-screen pass (points with a halo and a little added light on nearby surfaces), not particles in the swarm, so they do not yet come from or go into the bulb's own simulation. The live renderer draws them convincingly behind the glass (the glass is drawn over them); no path tracing was needed.</li>
+<li><b>Sign</b>: the skirt is the original lamp to a wider cutoff, not a measured lamp profile; the lettering's glint comes from a noise-crinkled normal.</li>
+<li>Silent.</li>
+</ul>

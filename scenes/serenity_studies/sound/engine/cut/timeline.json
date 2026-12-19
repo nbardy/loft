@@ -1,0 +1,42 @@
+{
+  "picture": "/Users/nicholasbardy/git/loft/out/serenity-studies/baseline/clips/baseline-v2.mp4",
+  "fps": 24,
+  "chamber": "chamber-crystal.wav32f",
+  "launch_film_s": 13.0,
+  "interior_gain_db": -13.96,
+  "interior_below_opening_lu": 8,
+  "fade_ms": 30,
+  "interior_tail_s": 2,
+  "interior_fade_in_s": 0.5,
+  "interior_fade_out_s": 1.5,
+  "segments": [
+    {"name": "film-a", "frames": 255, "from": 0, "to": 10.625},
+    {"name": "hinge", "frames": 48, "interior_db": 0,
+     "mic": {"at": [0, 0, 0.9], "facing": [-1, 0, 0]}},
+    {"name": "studs", "frames": 48, "interior_db": 1,
+     "mic": {"at": [0, 0, 0.9], "facing": [-1, 0, 0]}},
+    {"name": "sign", "frames": 66, "interior_db": -1,
+     "mic": {"near": "plate", "m": 0.6, "from": [1, 0, 0]},
+     "false_starts": [[10, 12], [19, 22]], "catch": 28, "warm_until": 44, "white_by": 54},
+    {"name": "cockpit", "frames": 90, "interior_db": 0,
+     "mic": {"near": "lever", "m": 0.5, "from": [0, -1, 0]},
+     "lever_start": 62, "lever_stop": 74, "detents": 5, "estimated": true},
+    {"name": "film-b", "frames": 177, "from": 10.625, "to": 18}
+  ],
+  "lamp": {
+    "ramp_ms": 3,
+    "false_start_x": 1.5,
+    "warm": 1.0,
+    "faint_hum": 0.35,
+    "faint_buzz": 0.1,
+    "false_start_clicks": [2.5, 2.0],
+    "catch_click": [1.5, 24.0]
+  },
+  "lever": {"stop_weights": [1.0, 1.0]},
+  "level_ramp_s": 0.08,
+  "interior_levels": {
+    "wheel_gain": 1.0, "rumble_gain": 0.5, "hull_weight": 0.7, "cabin_weight": 0.6, "cabin_coupling": 0.8,
+    "hum_gain": 1.5, "direct_gain": 0.03, "buzz_gain": 15, "click_gain": 0.05,
+    "fric_gain": 0.008, "detent_gain": 0.12, "stop_gain": 3.2, "stop_push": 1.35
+  }
+}

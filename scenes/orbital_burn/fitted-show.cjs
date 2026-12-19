@@ -9,14 +9,20 @@ const read=name=>readFileSync(dir+name)
 const hash=data=>createHash('sha256').update(data).digest('hex')
 const {livePage,build}=require('./fitted-web.cjs')
 const gallery='design_docs/screen_studies/serenity-closeups/'
-const {plates:groups}=require('../../'+gallery+'plates.js')
+const {plates:groups,studies}=require('../../'+gallery+'plates.js')
 const film=read('flight.mp4')
 const trace=JSON.parse(read('flight.json'))
-const qa=JSON.parse(read('browser-check.json'))
+const qa=JSON.parse(read('cinema-check.json'))
+const liveCheck=JSON.parse(read('browser-check.json'))
+assert.equal(liveCheck.passed,true,'Check the Live engine too')
+assert.equal(liveCheck.bundleHash,JSON.parse(read('plan.json')).sha256,'Live changed after verification')
 const live=livePage()
 assert.equal(hash(live()),trace.viewerHash,'The viewer has changed since export')
 assert.equal(hash(film),trace.movieHash,'The movie has changed since export')
-assert.equal(trace.bundleHash,JSON.parse(read('plan.json')).sha256)
+assert.equal(trace.bundleHash,JSON.parse(read('cinema.json')).sha256)
+assert.equal(trace.bundleHash,qa.bundleHash)
+assert.equal(trace.samples.length,864)
+assert(trace.samples.every(n=>Number.isInteger(n)&&n>0),'Invalid exposure in flight')
 assert.equal(trace.scoreHash,hash(read('score.wav')))
 assert.equal(qa.passed,true)
 assert.equal(trace.rgbaSHA256.length,864)
@@ -26,27 +32,34 @@ assert.equal(trace.rgbaSHA256[492],qa.captures.find(row=>row.label==='10.25 s').
 // Change only the render grid. Loading one graph at a time avoids a second
 // copy of the mesh, baked transfer and material pyramids on smaller devices.
 const preview=build('preview','960x416')
+const traced=build('cinema-preview','960x416','cinema')
 const layout=JSON.parse(read('plan.json'))
 const small=JSON.parse(preview.plan)
 assert.deepEqual(small.passes,layout.passes)
 assert.deepEqual(small.tables,layout.tables)
+const cinema=JSON.parse(read('cinema.json'))
+assert.deepEqual(JSON.parse(traced.plan).passes,cinema.passes)
+assert.deepEqual(JSON.parse(traced.plan).tables,cinema.tables)
 const setup=`if(new URLSearchParams(location.search).get('preview')==='1'){
   Object.assign(plan,${preview.plan})
   inputs.bundle=${JSON.stringify(preview.bundle)}
+  Object.assign(cinemaPlan,${traced.plan})
+  inputs.cinema=${JSON.stringify(traced.bundle)}
 }
 `
-function theater(){
+function theater(sampleCounts){
   const grid=byId('grid')
   grid.value=plan.size[0]===960?'preview':'film'
   function changeGrid(camera,t,finish,channel,local=0,edits={}){
     const params=new URLSearchParams({view:camera,time:t,finish,channel,local,...edits})
     if(grid.value==='preview')params.set('preview','1')
+    if(query.has('manual'))params.set('manual','1')
     location.search=params
   }
   grid.onchange=async()=>{
     const studio=await window.loftReady
     changeGrid(byId('view').value,byId('time').value,byId('finish').selectedIndex,
-      byId('channel').selectedIndex,byId('local').selectedIndex,studio.cameraEdits())
+      byId('channel').selectedIndex,byId('local').selectedIndex,studio.edits())
   }
 
   const dialog=byId('theater'),video=byId('recording')
@@ -82,29 +95,20 @@ function theater(){
     video.play().catch(e=>{byId('message').textContent=e.message})
   }
   byId('close').onclick=()=>dialog.close()
-  async function inspectCamera(view,t){
-    if(grid.value==='preview'){grid.value='film';changeGrid(view,t,0,0);return}
-    await window.loftReady
-    // The recording and thumbnails both show the original weathered rig.
-    const set=(id,value)=>{
-      const node=byId(id)
-      if(node.tagName==='SELECT'&&typeof value==='number')node.selectedIndex=value
-      else node.value=value
-      if(node.onchange)node.onchange()
-      else node.oninput()
+  async function inspectCamera(view,t,samples=24){
+    if(grid.value==='preview'||!cinema){
+      grid.value='film'
+      changeGrid(view,t,0,0,0,{cinema:1,samples})
+      return
     }
-    set('view',view)
-    set('channel',0)
-    set('local',0)
-    set('finish',0)
-    set('pattern','Ripple')
-    set('time',t)
+    const studio=await window.loftReady
+    studio.inspect(view,t,samples)
   }
   inspect.onclick=()=>{
     if(video.seeking)return
     const t=Math.min(863,presented??Math.floor(video.currentTime*48))/48
     dialog.close()
-    inspectCamera('Flight',t)
+    inspectCamera('Flight',t,sampleCounts[Math.round(t*48)])
   }
   const views=byId('views')
   byId('browse').onclick=()=>{
@@ -124,6 +128,27 @@ function theater(){
 // goes back through the live renderer, even with no sibling files.
 const cameras=Object.values(groups).flatMap(Object.keys)
 assert.deepEqual([...cameras].sort(),Object.keys(require('./fitted-lens.js')().views).sort())
+const images=new Map()
+function verifyPlate(stem,view,samples,channel=0,local=0){
+  const proof=JSON.parse(read('pixel-diff/'+stem+'.json'))
+  assert.equal(proof.viewerHash,trace.viewerHash,stem+' was captured with a different viewer')
+  assert.equal(proof.bundleHash,trace.bundleHash,stem+' has a different renderer')
+  assert.deepEqual([proof.view,proof.samples,proof.channel??0,proof.local??0],[view,samples,channel,local])
+  assert.equal(proof.webp,hash(readFileSync(gallery+stem.toLowerCase()+'.webp')),stem+' changed since capture')
+  // Rake is the same camera and stock with only the sun rotated.
+  const subject=stem.replace(/^(normals|roughness)-Rake$/,'$1-Neck')
+  if(images.has(proof.rgba))assert.equal(images.get(proof.rgba),subject,'Repeated gallery image at '+stem)
+  if(subject!==stem)assert.equal(proof.rgba,JSON.parse(read('pixel-diff/'+subject+'.json')).rgba)
+  images.set(proof.rgba,subject)
+}
+for(const view of cameras){
+  verifyPlate(view,view,128)
+  if(studies.includes(view)){
+    verifyPlate('no-return-'+view,view,128,0,3)
+    verifyPlate('normals-'+view,view,8,2)
+    verifyPlate('roughness-'+view,view,8,3)
+  }
+}
 function printCamera([name,description]){
   const src=gallery+name.toLowerCase()+'.webp'
   const print=execFileSync('cwebp',['-quiet','-resize','330','143','-q','95',src,'-o','-'])
@@ -143,10 +168,11 @@ ${Object.entries(groups).map(([title,entries])=>`<h2>${title}</h2><section>${Obj
 <button id="inspect">Inspect frame in 3D</button><button id="close">Close</button>
 </div></dialog>
 <script type="application/octet-stream" id="av1">${film.toString('base64')}</script>
-<script>(${theater.toString()})()</script>
+<script type="application/json" id="exposures">${JSON.stringify(trace.samples)}</script>
+<script>(${theater.toString()})(JSON.parse(document.getElementById("exposures").textContent))</script>
 `
 const page=live(setup).replace('<h1>Serenity</h1>',`<h1>Serenity</h1><button id="watch" style="color:var(--accent)">Watch film · 48 fps</button><button id="browse" aria-haspopup="dialog">All views · ${cameras.length}</button>`)
-  .replace('<small>LOFT', '<select id="grid" aria-label="Resolution" title="Keep the framing and reload. Lighting and firefly edits reset."><option value="film">Film · 2400</option><option value="preview">Preview · 960</option></select><small>LOFT')
+  .replace('<small>LOFT', '<select id="grid" aria-label="Resolution" title="Keep the camera, lighting and fireflies at another resolution."><option value="film">Film · 2400</option><option value="preview">Preview · 960</option></select><small>LOFT')
   .replace('</style>',`dialog::backdrop{background:#020406ef}
 #views{width:min(96vw,1440px);max-height:92svh;padding:0 18px 18px;border:1px solid var(--line);background:#090c10;color:var(--ink)}
 #views .row{position:sticky;top:0;padding:12px 0;background:#090c10;border-bottom:1px solid var(--line)}
@@ -157,5 +183,6 @@ const page=live(setup).replace('<h1>Serenity</h1>',`<h1>Serenity</h1><button id=
 #views img{display:block;width:100%;height:auto;margin-bottom:6px;border-radius:4px}
 @media(max-width:600px){#views span{display:none}}</style>`)
   .replace('</html>',()=>theaterHTML+'</html>')
+assert(Buffer.byteLength(page)<100*1024**2,'Standalone page exceeds the repository file limit')
 writeFileSync(dir+'show.html',page)
 console.log(dir+'show.html',Buffer.byteLength(page),'bytes')

@@ -107,7 +107,7 @@ async function main() {
       const render = studio.render.bind(studio)
       // Observe only UI submissions. Never request another render to
       // compute the hash, which would bypass the inspect handler.
-      studio.render = async (options,capture) => {
+      studio.render = async (options,capture,interactive) => {
         let pixels
         const result = await render(options,canvas=>{
           const copy=document.createElement('canvas')
@@ -118,21 +118,23 @@ async function main() {
           pixels=ctx.getImageData(0,0,copy.width,copy.height).data
           window.livePixels=pixels
           return capture?.(canvas)
-        })
+        },interactive)
         const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256',pixels))
         const rgba = Array.from(bytes,x=>x.toString(16).padStart(2,'0')).join('')
-        window.liveFrames.push({options,rgba})
+        window.liveFrames.push({options,rgba,samples:studio.sampleCount})
         return result
       }
       return {vendor,architecture,description,isFallbackAdapter}
     })
     assert(!report.adapter.isFallbackAdapter)
+    assert.deepEqual(await page.evaluate(()=>JSON.parse(document.getElementById('exposures').textContent)),trace.samples)
     console.log('Initial scene ready',report.adapter)
     assert.doesNotMatch(JSON.stringify(report.adapter),/swiftshader|llvmpipe|software rasterizer/i)
     const clocks = page.locator('summary').filter({hasText:'Fireflies'})
     await clocks.click()
     await page.selectOption('#pattern','Spiral')
-    await page.waitForFunction(()=>window.liveFrames.length>0)
+    await page.waitForFunction(speed=>window.liveFrames.at(-1)?.options.controls.speed===speed,
+      require('../../scenes/orbital_burn/fireflies.js').fireflyPatterns.Spiral.speed,{timeout:90000})
     report.before = await page.evaluate(()=>window.liveFrames.at(-1).options)
     assert.equal(report.before.view,'Rex')
     assert.equal(report.before.local,3)
@@ -177,7 +179,10 @@ async function main() {
     await page.mouse.move(2,2)
     await photograph(page,'theater.webp')
     await page.click('#inspect')
-    await page.waitForFunction(t=>window.liveFrames.at(-1)?.options.time===t,time)
+    await page.waitForFunction(({t,n})=>{
+      const last=window.liveFrames.at(-1)
+      return last?.options.time===t && last.options.view==='Flight' && !last.options.motion && last.samples===n
+    },{t:time,n:trace.samples[frame]},{timeout:180000})
     report.inspected = await page.evaluate(()=>{
       if(document.getElementById('theater').open || !document.getElementById('recording').paused)
         throw Error('Movie did not close and pause')
@@ -217,7 +222,10 @@ async function main() {
         window.moviePixels=ctx.getImageData(0,0,2400,1040).data
       })
       await page.click('#inspect')
-      await page.waitForFunction(i=>Math.abs(window.liveFrames.at(-1)?.options.time*48-i)<1e-8,index)
+      await page.waitForFunction(({i,n})=>{
+        const last=window.liveFrames.at(-1)
+        return Math.abs(last?.options.time*48-i)<1e-8 && !last.options.motion && last.samples===n
+      },{i:index,n:trace.samples[index]},{timeout:180000})
       const replay=await page.evaluate(()=>window.liveFrames.at(-1))
       assert.equal(replay.rgba,trace.rgbaSHA256[index],'Incorrect frame after seek to '+index)
       report.decoded[index]=await page.evaluate(compareFrame,index)
@@ -237,11 +245,14 @@ async function main() {
       return buttons.map(b=>b.dataset.camera)
     })
     assert.deepEqual(names.sort(),Object.keys(require('../../scenes/orbital_burn/fitted-lens.js')().views).sort())
-    const qa=JSON.parse(readFileSync(file('browser-check.json')))
+    const qa=JSON.parse(readFileSync(file('cinema-check.json')))
     for(const view of ['Ring','Hinge','Vane','Wash','Rex','Flight']){
       if(view!=='Ring')await page.click('#browse')
       await page.click('#views [data-camera="'+view+'"]')
-      await page.waitForFunction(name=>window.liveFrames.at(-1)?.options.view===name,view)
+      await page.waitForFunction(name=>{
+        const last=window.liveFrames.at(-1)
+        return last?.options.view===name && !last.options.motion && last.samples===24
+      },view,{timeout:180000})
       const inspected=await page.evaluate(()=>window.liveFrames.at(-1))
       assert.equal(inspected.options.time,time)
       assert.equal(inspected.rgba===report.source,view==='Flight')
@@ -275,6 +286,41 @@ async function main() {
     assert.deepEqual([preview.grid,preview.view,preview.time],['preview','Flight',time])
     await page.mouse.move(2,2)
     await photograph(page,'preview.webp')
+    // Change the renderer in the UI, after a pan and resolution change.
+    // Check both the GPU pass list and a restored edit, so a selector
+    // which merely relabels the same graph cannot pass.
+    await page.selectOption('#samples','8')
+    await page.locator('summary').filter({hasText:'Light & lens'}).click()
+    await page.locator('#sun').fill('38')
+    await page.locator('#raw').check()
+    await page.waitForFunction(()=>document.getElementById('progress').textContent==='8 spp')
+    const mode=async value=>{
+      await Promise.all([
+        page.waitForURL(u=>u.searchParams.get('cinema')===value,{timeout:120000}),
+        page.selectOption('#engine',{index:Number(value)})
+      ])
+      const info=await page.evaluate(async()=>{
+        const {plan,edits}=await window.loftReady
+        const {aim,sun,raw,samples}=edits()
+        return {size:plan.size,hash:plan.sha256,view:document.getElementById('view').value,aim,sun,raw,samples,
+          traced:plan.passes.some(p=>p.name==='trace_mesh'),visible:!document.getElementById('grain').hidden}
+      })
+      assert.deepEqual(info.size,[960,416])
+      assert.deepEqual(info.aim,framing.aim)
+      assert.deepEqual([info.view,info.sun,info.samples,info.raw],['Flight',38,'8',1])
+      assert.equal(info.traced,value==='1')
+      assert.equal(info.visible,info.traced)
+      return info.hash
+    }
+    const fast=await mode('0'),cinema=await mode('1')
+    assert.notEqual(fast,cinema)
+    assert.equal(cinema,preview.hash)
+    await page.waitForFunction(()=>document.getElementById('progress').textContent==='8 spp')
+    const [download]=await Promise.all([page.waitForEvent('download'),page.click('#save')])
+    const still=readFileSync(await download.path())
+    assert.equal(still.toString('ascii',8,12),'WEBP')
+    report.switch={fast,cinema,stillBytes:still.length}
+    console.log('Engine, camera and light edits survived the round trip. Saved the preview.')
     assert.deepEqual(report.errors,[])
     report.passed=true
     console.log(report)
