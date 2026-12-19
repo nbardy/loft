@@ -534,5 +534,10 @@ fn shade(i: Varying) -> vec4f {
         plate+=f*(orbitRadiance(refl,.09,0.)*.17+cold*.6*glint);
     }
     if signShot() {plate=signRelight(plate,a,v,P,ao);}
+    // Inserts, cockpit (Lens[11].x bit 2): a small warm console lamp at
+    // Lens[17].xyz, power Lens[17].w, so the toys and the throttle read.
+    if (u32(Lens[11].x)&2u)!=0u && Lens[17].w>0. {
+        plate+=ao*cabinDisc(a,v,Lens[17].xyz-P,.006,vec3f(0.,-1.,0.),vec3f(1.,.8,.58)*Lens[17].w);
+    }
     return vec4f(max(plate,vec3f(0.)),1.);
 }

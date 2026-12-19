@@ -68,14 +68,17 @@ module.exports={
       // The canopy for this shot: clean glass, and optionally the blackened
       // members inside a box hidden (extras-place.wgsl).
       canopy:{clean:true},
+      // A small warm lamp above the console (surface.wgsl), hull position and power.
+      lamp:{at:[.035,.46,1.985],power:40},
       // The launch throttle (parts.js throttles): one name swaps the design.
       throttle:'quadrant',
       // The seat the camera sits in is cut for this shot (extras-place.wgsl).
       seat:{min:[.022,.28,1.84],max:[.135,.56,1.975]},
       // The end scene's sky and the baseline's planet, turned to a heading:
       // at 1.57 rad the galaxy band crosses the upper windscreen and the
-      // planet's limb rises at the bottom of the left pane.
-      sky:{stars:'starlight-rich',planet:'moonlit-clean',heading:1.57},
+      // planet's limb rises at the bottom of the left pane. `time`: the film
+      // second the sky is drawn at (its reveal is complete from 15.8 s).
+      sky:{stars:'starlight-rich',planet:'moonlit-clean',heading:1.57,time:16},
       // Hand length; `from` is where the reach starts, in hand lengths from
       // the grip (to the pilot's right, below, behind).
       hand:{size:.027, from:[-.6,-1.2,-1.4]},
@@ -95,16 +98,15 @@ module.exports={
   // as rows). A still is a shot frame, with a patch and/or a camera, or an
   // existing image (path from ~/git/loft).
   decisions:[
-    {name:'sign', title:'Sign: round 2, round 2 with the light widened, and the rework',
-      line:'Round 2 as the owner liked it; the same paint with the skirt only (0.15 of the core under a cos^0.5 cone, out to 0.30 from the plate centre); and the rework: raised bevelled metal lettering and rings that catch a glint and cast a thin shadow below each stroke, the disc a worn semi-gloss dome, the field matte, wear only at the rim and fasteners. Lamp steady, frame 60.',
-      stills:[{caption:'round 2, frame 60',image:'out/serenity-studies/inserts-round2/frames/sign/0060.png'},
-        {caption:'round 2 paint, light widened',shot:'sign',frame:60,patch:{light:{dark:.16,boost:2.4,spot:3,skirt:.15,skirtSpot:.5,finishes:false}}},
-        {caption:'rework: relief and finishes, light widened',shot:'sign',frame:60}]},
-    {name:'framing', title:'Cockpit: three framings from the seat',
-      line:'Found by ray casting the cabin from the seat (cabin-view.cjs): the canopy is a V of glass above the console. A: the seated eye level and wide, the console along the bottom. B: the same with the canopy\'s blackened members hidden. C: looking up into the glass, mostly sky. Clean canopy glass and no depth of field in all three, frame 30.',
-      stills:[{caption:'round 3 (rejected), frame 100',image:'out/serenity-studies/inserts-round3/decide/round3-framing-rejected.webp'},
+    {name:'sign', title:'Sign: round 2 paint with the light widened, and the relief on top of it',
+      line:'Left: round 2\'s paints with the skirt only (0.15 of the core under a cos^0.5 cone, out to 0.30). Right: the same, plus relief: the lettering and rings slightly raised with a bevel that catches the lamp and a thin shadow below each stroke, the disc a shallow dome, bare steel only at the rim and fasteners. Lamp steady, frame 60.',
+      stills:[{caption:'round 2 paint, light widened',shot:'sign',frame:60,patch:{light:{dark:.16,boost:2.4,spot:3,skirt:.15,skirtSpot:.5,finishes:false}}},
+        {caption:'with relief',shot:'sign',frame:60}]},
+    {name:'framing', title:'Cockpit: three framings with the end scene\'s sky',
+      line:'The sky drawn at film time 16 s (its reveal complete), turned to heading 1.57; clean canopy, no depth of field, a small warm lamp above the console. A: seated, level, wide. Middle: looking up 15 degrees, the toys low. C: looking up 26 degrees into the canopy. Frame 30.',
+      stills:[
         {caption:'A: seated, level, wide',shot:'cockpit',frame:30,camera:{eye:[.06,.45,1.94],look:[-.2,.16],lens:1.75,aperture:0,near:.003,exposure:1,sun:'film',world:1}},
-        {caption:'B: A with the canopy members hidden',shot:'cockpit',frame:30,camera:{eye:[.06,.45,1.94],look:[-.2,.16],lens:1.75,aperture:0,near:.003,exposure:1,sun:'film',world:1},patch:{canopy:{clean:true,hide:{min:[-.32,.44,1.6],max:[.32,.71,2.17]}}}},
+        {caption:'middle: up 15 degrees, toys low',shot:'cockpit',frame:30,camera:{eye:[.06,.445,1.94],look:[-.2,.26],lens:1.9,aperture:0,near:.003,exposure:1,sun:'film',world:1}},
         {caption:'C: looking up into the canopy',shot:'cockpit',frame:30,camera:{eye:[.06,.49,1.93],look:[0,.45],lens:1.5,aperture:0,near:.003,exposure:1,sun:'film',world:1}}]}
   ]
 }

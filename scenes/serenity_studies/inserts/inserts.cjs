@@ -162,7 +162,7 @@ function skyRows(shot,rows) {
   const planet=planetTable.find(v=>v.name===shot.sky.planet)
   if(stars<0||!planet)throw Error(`Shot ${shot.name}: unknown sky ${JSON.stringify(shot.sky)}`)
   rows.set([stars,0,0,0],72); rows.set([planet.id,0,0,0],76)
-  rows.set([shot.sky.heading,0,0,0],116)
+  rows.set([shot.sky.heading,shot.sky.time??0,0,0],116)
 }
 
 // ---------- one frame: shot handlers, one per kind
@@ -194,6 +194,7 @@ const kinds={
     rows.set([...hand.centre,hand.curl],52)
     rows.set([...hand.fingers,hand.size],56)
     rows.set([...hand.normal,theta],60)
+    if(shot.lamp)rows.set([...shot.lamp.at,shot.lamp.power],68)
     if(shot.canopy?.hide)rows.set([...shot.canopy.hide.min,1,...shot.canopy.hide.max,0],120)
     // Pivot for the Extra lever; length 0 keeps ghost.wgsl's old lever off.
     rows.set([...parts.pivot,0],64)

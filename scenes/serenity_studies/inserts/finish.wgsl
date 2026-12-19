@@ -80,28 +80,32 @@ fn plateFinish(a0:Alloy,rest:vec3f,restNormal:vec3f,color:vec3f,code:f32)->Alloy
     let shade=(1.-.55*(1.-smoothstep(-.3,.3,min(below,ringDistance(length(p+vec2f(0.,1.4)))))))
              ;
     if code==157. || code==154. {
-        // Polished raised metal, bevelled over the outer .9 of each stroke.
+        // Gold paint (round 2's body colour and roughness kept: the source of
+        // the letters' brightness), raised slightly: the bevel tilts the
+        // outer .7 of each stroke and ring a little, so its edges catch the
+        // lamp and its lower edges darken. A clear coat is approximated by a
+        // lower roughness on the bevel only.
         let onRing=ring<stroke.x;
-        let edge=1.-smoothstep(-.9,0.,select(stroke.x,ring,onRing));
+        let d=select(stroke.x,ring,onRing);
+        let bevel=smoothstep(-.7,0.,d);
         let out2=select(stroke.yz,p/max(r,1.e-3)*sign(select(r-49.,r-59.,code==154.)),onRing);
-        a.normal=normalize(restNormal+(1.-edge)*.9*normalize(tilt*out2.x+lift*out2.y+1.e-5));
-        a.base=select(vec3f(.92,.70,.36),vec3f(.80,.56,.27),code==154.);
-        a.metal=1.;
-        a.rough=.13+.05*(1.-edge);
+        a.normal=normalize(restNormal+bevel*.35*normalize(tilt*out2.x+lift*out2.y+1.e-5));
+        a.rough=mix(a.rough,.18,bevel);
     }else if code==34. {
-        // Worn semi-gloss over round 2's red and scratches, on a shallow dome.
-        a.normal=normalize(restNormal+.35*(r/54.)*normalize(tilt*p.x+lift*p.y+1.e-5));
-        a.rough=max(.16,a.rough*.7);
+        // Round 2's disc on a shallow dome, a touch glossier, with the
+        // letters' shadows.
+        a.normal=normalize(restNormal+.2*(r/54.)*normalize(tilt*p.x+lift*p.y+1.e-5));
+        a.rough=max(.2,a.rough*.85);
         a.base*=shade;
     }else if code==153. {
-        // Matte field; bare steel shows at the plate's rim and round the
-        // four fasteners (registry.js sockets at +-101, +-55).
+        // Round 2's field, with the shadows below the raised work and bare
+        // steel only at the plate's rim and round the four fasteners.
         let rim=smoothstep(112.,119.,abs(px))+smoothstep(66.,72.,abs(py));
         let bolt=1.-smoothstep(6.,10.,length(abs(p)-vec2f(101.,55.)));
         let worn=clamp(max(rim,bolt),0.,1.)*smoothstep(.4,.7,lsNoise(rest*900.));
         a.base=mix(a.base*shade,vec3f(.42,.42,.4),worn);
-        a.metal=mix(.05,.9,worn);
-        a.rough=mix(max(a.rough,.62),.3,worn);
+        a.metal=mix(a.metal,.9,worn);
+        a.rough=mix(a.rough,.3,worn);
     }
     return a;
 }
