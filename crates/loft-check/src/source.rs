@@ -1,7 +1,7 @@
 //! Resolve authored modules before inference. Source IDs address diagnostics;
 //! paths and ordered dependency edges are the input to the module cache.
 use loft_ir::{Code, Diag, Res, Sources, Span};
-use loft_parse::ast::{Import, Item, Module, ScheduleDecl};
+use loft_parse::ast::{Import, Item, Module, PassDecl, ScheduleDecl, ScheduleItem};
 use std::{collections::HashMap, fs, io, ops::Deref, path::{Path, PathBuf}};
 
 mod scope;
@@ -112,7 +112,16 @@ impl Graph {
 
     pub fn compute_only(&self) -> bool {
         schedule(&self.nodes[usize::from(self.entry)].module).is_some_and(|s| {
-            s.passes.iter().any(|p| p.resources.is_some()) && s.passes.iter().all(|p| p.resources.is_some() || p.verb.name == "table")
+            let mut has_compute = false;
+            let mut all_compute = true;
+            visit_schedule_passes(s, &mut |p| {
+                if p.resources.is_some() || p.repeat.is_some() {
+                    has_compute = true;
+                } else if p.verb.name != "table" {
+                    all_compute = false;
+                }
+            });
+            has_compute && all_compute
         })
     }
 
@@ -138,6 +147,38 @@ struct Loader<'a> {
     active: Vec<PathBuf>,
 }
 
+fn visit_pass(p: &PassDecl, f: &mut impl FnMut(&PassDecl)) {
+    f(p);
+    if let Some(rep) = &p.repeat {
+        for child in &rep.passes { visit_pass(child, f); }
+        visit_items(&rep.items, f);
+    }
+}
+
+fn visit_items(items: &[ScheduleItem], f: &mut impl FnMut(&PassDecl)) {
+    for item in items {
+        match item {
+            ScheduleItem::Pass(p) => visit_pass(p, f),
+            ScheduleItem::BuildForRange { body, .. } | ScheduleItem::BuildForEach { body, .. } => visit_items(body, f),
+            ScheduleItem::BuildIf { then, otherwise, .. } => {
+                visit_items(then, f);
+                visit_items(otherwise, f);
+            }
+        }
+    }
+}
+
+fn visit_schedule_passes(s: &ScheduleDecl, f: &mut impl FnMut(&PassDecl)) {
+    for p in &s.passes { visit_pass(p, f); }
+    visit_items(&s.items, f);
+}
+
+fn schedule_has_verb(s: &ScheduleDecl, verb: &str) -> bool {
+    let mut found = false;
+    visit_schedule_passes(s, &mut |p| { if p.verb.name == verb { found = true; } });
+    found
+}
+
 fn schedule(module: &Module) -> Option<&ScheduleDecl> {
     module.items.iter().find_map(|item| if let Item::Schedule(s) = item && s.params.is_empty() { Some(s) } else { None })
 }
@@ -151,7 +192,7 @@ impl Loader<'_> {
         self.graph.entry = self.visit(entry, Span::NONE, suffix)?;
         let root = &self.graph.nodes[usize::from(self.graph.entry)];
         let authored = schedule(&root.module);
-        if authored.is_some_and(|s| s.passes.iter().any(|p| p.verb.name == "render_bundle")) { return Ok(()); }
+        if authored.is_some_and(|s| schedule_has_verb(s, "render_bundle")) { return Ok(()); }
         let mut candidates = Vec::new();
         for (import, ids) in &root.imports {
             for id in ids {
@@ -172,7 +213,7 @@ impl Loader<'_> {
         }
         match candidates.as_slice() {
             [] => {
-                let path = if authored.is_some_and(|s| s.passes.iter().any(|p| p.verb.name == "woodblock")) { WOODBLOCK } else { REALTIME };
+                let path = if authored.is_some_and(|s| schedule_has_verb(s, "woodblock")) { WOODBLOCK } else { REALTIME };
                 let span = authored.map_or(Span::NONE, |s| s.name.span);
                 self.graph.recipe = Some((self.visit(&self.graph.root.join(path), span, "")?, span));
             }

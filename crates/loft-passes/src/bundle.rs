@@ -1,6 +1,18 @@
-//! Convert the existing lowered schedule to the pass-derived bundle ABI.
-use crate::{AuthoredCompute, Compiled, motion, program::{AuthoredRun, DispatchRows, Draw, Extent, FrameView, Pass, Program, abi}, shader::{push_module, push_table}};
-use loft_ir::{*, execution::{self, Execution, Image, Initializer}, precision::{Precision, Resolved, Role}};
+//! Convert the existing lowered schedule to the pass-derived bundle ABI (Execution v4).
+use crate::{
+    AuthoredCompute, BuildTarget, Compiled, motion,
+    program::{AuthoredPass, AuthoredRun, DispatchRows, Draw, Extent, FrameView, Pass, Program, ViewSpec, abi},
+    shader::{naga_capabilities, push_module, push_table},
+    telemetry::{BundleBudget, audit_bundle},
+};
+use loft_ir::{
+    *,
+    execution::{
+        self, DynamicDispatch, Execution, Image, Initializer, ModuleCaps, PassDeterminism,
+        PassTrigger, TriggerSpec, VariantChoice, VariantGroup, VariantPolicy, ViewTarget,
+    },
+    precision::{Precision, Resolved, Role},
+};
 use naga::{AddressSpace, ShaderStage, StorageAccess, TypeInner, valid};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -14,10 +26,19 @@ type Resources = BTreeMap<Address, TableId>;
 struct Entry { exported: String, slots: Vec<(Address, PassBinding)> }
 type Bindings = BTreeMap<(String, ShaderStage), Entry>;
 type ShadowBounds = ([f32; 3], [f32; 3], u32);
+type ViewOverrides = BTreeMap<(PassId, TableId, bool), (u64, u64)>;
 const FRAME_TIME_OFFSET: u32 = 140;
 
 #[derive(Default)]
-struct Builder { bundle: Bundle, bindings: Vec<Bindings>, baked_inputs: Resources, wave: u16, next_pass: u32 }
+struct Builder {
+    bundle: Bundle,
+    bindings: Vec<Bindings>,
+    module_map: Vec<usize>,
+    pass_labels: Vec<(PassId, String)>,
+    baked_inputs: Resources,
+    wave: u16,
+    next_pass: u32,
+}
 
 fn passes(decls: &[PassDecl]) -> impl Iterator<Item = &PassDecl> {
     let mut stack = vec![decls.iter()];
@@ -38,6 +59,23 @@ pub(super) fn assign_pass(pass: &mut PassDecl, next: &mut u32, wave: u16) {
     }
 }
 
+pub(super) fn assign_pass_with_map(
+    pass: &mut PassDecl,
+    next: &mut u32,
+    wave: u16,
+    id_map: &mut BTreeMap<PassId, PassId>,
+) {
+    let old = pass.id;
+    (pass.id, pass.wave) = (PassId(*next), wave);
+    if old != PassId(u32::MAX) {
+        id_map.insert(old, pass.id);
+    }
+    *next += 1;
+    if let PassRun::PassLoop { body, .. } = &mut pass.run {
+        for child in body.iter_mut() { assign_pass_with_map(child, next, wave, id_map); }
+    }
+}
+
 pub(super) fn after_pass(pass: &PassDecl) -> u32 {
     if let PassRun::PassLoop { body, .. } = &pass.run && let Some(last) = body.last() {
         after_pass(last)
@@ -45,8 +83,10 @@ pub(super) fn after_pass(pass: &PassDecl) -> u32 {
 }
 
 pub(super) fn repeat_pass(max_iters: u32, body: Vec<PassDecl>) -> PassDecl {
-    PassDecl { id: PassId(0), wave: 0, queue: QueueClass::Graphics, bindings: Box::new([]),
-        run: PassRun::PassLoop { max_iters, cond_buf: None, body: body.into() } }
+    PassDecl {
+        id: PassId(u32::MAX), wave: 0, queue: QueueClass::Graphics, bindings: Box::new([]),
+        run: PassRun::PassLoop { max_iters, cond_buf: None, body: body.into() },
+    }
 }
 
 fn retarget_hdr(ir: &mut naga::Module) {
@@ -57,7 +97,7 @@ fn retarget_hdr(ir: &mut naga::Module) {
     }
 }
 
-fn shader(mut ir: naga::Module, name: &str, nonce: Option<u32>, draw_words: u32, hdr: ImageFormat) -> Result<(String, Bindings)> {
+fn shader(mut ir: naga::Module, name: &str, nonce: Option<u32>, draw_words: u32, hdr: ImageFormat, explicit_features: Option<GpuFeatures>) -> Result<(String, Bindings)> {
     if matches!(hdr, ImageFormat::Rgba32Float) { retarget_hdr(&mut ir); }
     if let Some(nonce) = nonce && let Some((_, c)) = ir.constants.iter().find(|(_, c)| c.name.as_deref() == Some("LOFT_NONCE")) { ir.global_expressions[c.init] = naga::Expression::Literal(naga::Literal::U32(nonce)); }
     if let Some((_, v)) = ir.overrides.iter().find(|(_, v)| v.name.as_deref() == Some("loft_draw_words")) { ir.global_expressions[v.init.ok_or("missing cull stride override default")?] = naga::Expression::Literal(naga::Literal::U32(draw_words)); }
@@ -79,7 +119,10 @@ fn shader(mut ir: naga::Module, name: &str, nonce: Option<u32>, draw_words: u32,
         resources.push((handle, original, PassBinding { group, slot: *slot, resource: TableId(0), access }));
         *slot += 1;
     }
-    let mut caps = valid::Capabilities::default();
+    let mut caps = match explicit_features {
+        Some(f) => naga_capabilities(f),
+        None => valid::Capabilities::default() | valid::Capabilities::SUBGROUP | valid::Capabilities::SHADER_FLOAT32_ATOMIC | valid::Capabilities::SHADER_FLOAT16,
+    };
     if resources.iter().any(|(_, _, b)| b.access == BindAccess::AccelerationStructure) { caps |= valid::Capabilities::RAY_QUERY; }
     let info = valid::Validator::new(valid::ValidationFlags::all(), caps).validate(&ir).map_err(|e| format!("{name}: {e:?}"))?;
     let bindings = crate::shader::wgsl_entries(&ir).enumerate().map(|(i, (ep, exported))| {
@@ -91,7 +134,7 @@ fn shader(mut ir: naga::Module, name: &str, nonce: Option<u32>, draw_words: u32,
 }
 
 pub fn replacement(source: &str, hdr: ImageFormat) -> Result<String> {
-    Ok(shader(naga::front::wgsl::parse_str(source).map_err(|e| e.emit_to_string(source))?, "replacement", None, 4, hdr)?.0)
+    Ok(shader(naga::front::wgsl::parse_str(source).map_err(|e| e.emit_to_string(source))?, "replacement", None, 4, hdr, None)?.0)
 }
 
 impl Builder {
@@ -99,42 +142,27 @@ impl Builder {
         let mut b = Self::default();
         for (i, m) in program.modules.iter().enumerate() {
             let keep = program.passes.iter().any(|p| matches!(p, Pass::Authored(a) if a.module == i && !a.named_bindings.is_empty() && !a.bindings.iter().any(|(_, _, v)| *v == FrameView::HdrStore)));
-            let (code, reflected) = shader(m.naga.clone(), &m.name, nonce, draw_words, if keep { ImageFormat::Rgba16Float } else { hdr })?;
-            b.module(code, reflected);
+            let explicit_features = program.module_caps.get(&i).map(|c| c.required_features);
+            let (code, reflected) = shader(m.naga.clone(), &m.name, nonce, draw_words, if keep { ImageFormat::Rgba16Float } else { hdr }, explicit_features)?;
+            let idx = b.module(code, reflected);
+            b.module_map.push(idx);
         }
         Ok(b)
     }
 
-    fn module(&mut self, code: String, bindings: Bindings) -> usize {
-        let index = push_module(&mut self.bundle, code.into_bytes().into_boxed_slice());
-        self.bindings.resize_with(index, Bindings::new);
-        self.bindings.push(bindings);
-        index
+    fn mapped(&self, program_module: usize) -> usize {
+        self.module_map[program_module]
     }
 
-    fn native_world(&mut self, program: &Program) -> Result<()> {
-        let kind_modules: Vec<_> = program.kinds.iter().map(|k| k.module).filter(|&id| program.modules[id].wgsl.contains("fn loft_tiled_node(") && program.modules[id].wgsl.contains("fn world_secondary(")).collect();
-        if kind_modules.is_empty() || program.instances.is_empty() { return Ok(()); }
-        let bounds = self.f32s(6, program.instances.iter().flat_map(|i| i.lo.into_iter().chain(i.hi)));
-        self.baked_inputs.insert((3, u32::MAX), bounds);
-        for index in kind_modules {
-            let module = &mut self.bundle.modules[index];
-            let code = std::str::from_utf8(&module.bytes).map_err(|e| e.to_string())?;
-            let ir = naga::front::wgsl::parse_str(code).map_err(|e| e.emit_to_string(code))?;
-            let slot = ir.global_variables.iter().filter_map(|(_, g)| g.binding).filter(|b| b.group == 3).map(|b| b.binding + 1).max().unwrap_or(0);
-            let start = code.find("fn world_secondary(").ok_or("missing World traversal entry")?;
-            let end = start + code[start..].find("\n}").ok_or("missing World traversal body")? + 2;
-            let mut query = include_str!("world_ray_query.wgsl").replace("RAY_QUERY_SLOT", &slot.to_string());
-            let members = ir.types.iter().find_map(|(_, ty)| if let TypeInner::Struct { members, .. } = &ty.inner && ty.name.as_deref() == Some("LoftRay") { Some(members) } else { None }).filter(|m| m.len() == 4).ok_or("missing World ray type")?;
-            for (member, key) in members.iter().zip(["RAY_ORIGIN", "RAY_DIRECTION", "RAY_NEAR", "RAY_FAR"]) { query = query.replace(key, member.name.as_deref().ok_or("unnamed World ray field")?); }
-            let code = format!("enable wgpu_ray_query;\n{}{}{}", &code[..start], query, &code[end..]);
-            let ir = naga::front::wgsl::parse_str(&code).map_err(|e| e.emit_to_string(&code))?;
-            valid::Validator::new(valid::ValidationFlags::all(), valid::Capabilities::default() | valid::Capabilities::RAY_QUERY).validate(&ir).map_err(|e| e.emit_to_string(&code))?;
-            (module.hash, module.bytes) = (*blake3::hash(code.as_bytes()).as_bytes(), code.into_bytes().into_boxed_slice());
-            self.bindings[index].get_mut(&("shade".into(), ShaderStage::Compute)).ok_or("missing tiled shade entry")?.slots
-                .push(((3, u32::MAX), PassBinding { group: 3, slot, resource: bounds, access: BindAccess::AccelerationStructure }));
+    fn module(&mut self, code: String, bindings: Bindings) -> usize {
+        let index = push_module(&mut self.bundle, code.into_bytes().into_boxed_slice());
+        if index < self.bindings.len() {
+            self.bindings[index].extend(bindings);
+        } else {
+            self.bindings.resize_with(index, Bindings::new);
+            self.bindings.push(bindings);
         }
-        Ok(())
+        index
     }
 
     fn next_wave(&mut self) -> Result<()> { self.wave = self.wave.checked_add(1).ok_or("too many pass waves")?; Ok(()) }
@@ -154,16 +182,38 @@ impl Builder {
         self.bundle.resources.textures.push(TextureDecl { table, format, extent: [size.0, size.1, 1], samples, clear });
         table
     }
-
-    fn pass(&mut self, run: PassRun, resources: &Resources) -> Result<()> {
-        let decl = self.decl(run, resources)?;
-        self.push(decl);
-        Ok(())
+    fn ping_pong_texture(&mut self, format: ImageFormat, size: (u32, u32), samples: u8, clear: Option<[f64; 4]>) -> TableId {
+        let table = self.empty(4, 0, TableLifetime::PingPong);
+        self.bundle.resources.textures.push(TextureDecl { table, format, extent: [size.0, size.1, 1], samples, clear });
+        table
     }
 
-    fn push(&mut self, mut pass: PassDecl) {
+    fn pass(&mut self, run: PassRun, resources: &Resources) -> Result<PassId> {
+        let decl = self.decl(run, resources)?;
+        Ok(self.push(decl))
+    }
+
+    fn push(&mut self, mut pass: PassDecl) -> PassId {
         assign_pass(&mut pass, &mut self.next_pass, self.wave);
+        let id = pass.id;
         self.bundle.passes.push(pass);
+        id
+    }
+
+    fn push_labeled(&mut self, mut pass: PassDecl, label: impl Into<String>) -> PassId {
+        assign_pass(&mut pass, &mut self.next_pass, self.wave);
+        let id = pass.id;
+        self.pass_labels.push((id, label.into()));
+        self.bundle.passes.push(pass);
+        id
+    }
+
+    fn push_mapped(&mut self, mut pass: PassDecl, label: impl Into<String>, id_map: &mut BTreeMap<PassId, PassId>) -> PassId {
+        assign_pass_with_map(&mut pass, &mut self.next_pass, self.wave, id_map);
+        let id = pass.id;
+        self.pass_labels.push((id, label.into()));
+        self.bundle.passes.push(pass);
+        id
     }
 
     fn decl(&self, mut run: PassRun, resources: &Resources) -> Result<PassDecl> {
@@ -184,14 +234,14 @@ impl Builder {
             PassRun::RenderBundle { draws, .. } => for d in draws { bind_entry(d.module, &mut d.vertex_entry, Vertex)?; bind_entry(d.module, &mut d.fragment_entry, Fragment)?; },
             PassRun::PassLoop { .. } | PassRun::GenerateMips { .. } => {}
         }
-        Ok(PassDecl { id: PassId(0), wave: self.wave, queue: QueueClass::Graphics, bindings: bindings.into_values().collect(), run })
+        Ok(PassDecl { id: PassId(u32::MAX), wave: self.wave, queue: QueueClass::Graphics, bindings: bindings.into_values().collect(), run })
     }
 
-    fn compute(&mut self, module: usize, name: &str, dispatch: DispatchExtent, resources: &Resources) -> Result<()> {
+    fn compute(&mut self, module: usize, name: &str, dispatch: DispatchExtent, resources: &Resources) -> Result<PassId> {
         self.pass(PassRun::Compute { module: ModuleId(module as u32), entry: name.into(), dispatch }, resources)
     }
 
-    fn draw(&mut self, module: usize, (vertex, fragment): (&str, &str), (args, offset_bytes, index): (TableId, u32, Option<TableId>), (colors, depth, msaa): (&[TableId], Option<TableId>, u8), resources: &Resources) -> Result<()> {
+    fn draw(&mut self, module: usize, (vertex, fragment): (&str, &str), (args, offset_bytes, index): (TableId, u32, Option<TableId>), (colors, depth, msaa): (&[TableId], Option<TableId>, u8), resources: &Resources) -> Result<PassId> {
         self.pass(PassRun::RenderBundle {
             draws: Box::new([IndirectDraw { module: ModuleId(module as u32), vertex_entry: vertex.into(), fragment_entry: fragment.into(), args, offset_bytes, vertex: None, index }]),
             color_targets: colors.iter().map(|&table| TargetDesc { table }).collect(),
@@ -229,12 +279,27 @@ pub fn lower(program: &Program, compiled: &Compiled, size: (u32, u32), frame: im
 pub struct Options {
     pub nonce: Option<u32>, pub overdraw: bool, pub picture_only: bool, pub hardware_ray_query: bool,
     pub segment_tiles: bool, pub precision: Precision, pub features: GpuFeatures,
+    pub target: BuildTarget, pub det_only: bool,
 }
 
 pub struct Prepared {
     pub bundle: Bundle, pub planes: Option<[TableId; 2]>, pub shadow: Option<ShadowBounds>,
     pub shadow_wave: Option<u16>, pub tiled_modules: BTreeSet<ModuleId>, pub precision: Resolved,
     pub named_tables: BTreeMap<String, TableId>, pub pass_waves: Vec<(String, u16, bool)>,
+    pub pass_labels: Vec<(PassId, String)>,
+}
+
+impl Prepared {
+    /// Run the F39 WebGPU portable & native resource budget audit on this lowered bundle.
+    pub fn audit(&self) -> BundleBudget {
+        let table_names: BTreeMap<TableId, String> = self.named_tables.iter().map(|(k, &v)| (v, k.clone())).collect();
+        audit_bundle(&self.bundle, &self.pass_labels, &table_names)
+    }
+
+    /// Decode this bundle's `Execution` v4 descriptor (for manifest / CLI reporting).
+    pub fn execution(&self) -> std::result::Result<Execution, ()> {
+        Execution::from_tables(&self.bundle.tables)
+    }
 }
 
 pub fn lower_program(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Options, frame: impl Fn(bool, Option<ShadowBounds>) -> Vec<u8>) -> Result<Prepared> {
@@ -242,21 +307,36 @@ pub fn lower_program(program: &Program, params: Vec<ParamMeta>, size: (u32, u32)
 }
 
 fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Options, frame: impl Fn(bool, Option<ShadowBounds>) -> Vec<u8>, compute: &AuthoredCompute) -> Result<Prepared> {
-    let precision = opts.precision.resolve(opts.features);
+    let mut effective_features = opts.features;
+    if opts.hardware_ray_query {
+        effective_features |= GpuFeatures::RAY_QUERY;
+    }
+    let precision = opts.precision.resolve(effective_features);
     if compute.standalone && program.passes.is_empty() && program.dispatches.is_empty() {
         let mut bundle = compute.bundle.clone();
         bundle.params = params;
-        let bundle = compute_bakes(program, &compute.tables, bundle)?;
-        let pass_waves = compute.bundle.passes.iter().zip(&compute.labels).map(|(p, n)| (n.clone(), p.wave, false)).collect();
-        return Ok(Prepared { bundle, planes: None, shadow: None, shadow_wave: None, tiled_modules: BTreeSet::new(), precision, named_tables: compute.tables.clone(), pass_waves });
+        let pass_labels: Vec<(PassId, String)> = compute.bundle.passes.iter().zip(&compute.labels).map(|(p, n)| (p.id, n.clone())).collect();
+        let (bundle, pass_labels) = compute_bakes(program, compute, bundle, pass_labels, opts.target, opts.det_only, effective_features)?;
+        let pass_waves = bundle.passes.iter().map(|p| {
+            let lbl = pass_labels.iter().find(|(id, _)| *id == p.id).map_or_else(|| format!("pass_{}", p.id.0), |(_, s)| s.clone());
+            (lbl, p.wave, false)
+        }).collect();
+        return Ok(Prepared { bundle, planes: None, shadow: None, shadow_wave: None, tiled_modules: BTreeSet::new(), precision, named_tables: compute.tables.clone(), pass_waves, pass_labels });
     }
     let indexed = |k: &crate::program::KindTable| !opts.overdraw && program.modules[k.module].naga.entry_points.iter().any(|e| e.name == "vs_grid");
     let arg_words = if program.kinds.iter().any(indexed) { 5 } else { 4 };
     let hdr_format = Role::Radiance.format(if opts.overdraw { Resolved::HalfStorage } else { precision });
     let mut b = Builder::new(program, opts.nonce, arg_words, hdr_format)?;
     b.bundle.params = params;
-    if opts.hardware_ray_query && !opts.overdraw { b.native_world(program)?; }
     let (mut execution, mut bases, mut total_rows) = (Execution::default(), Vec::new(), 0);
+    let mut view_overrides: ViewOverrides = BTreeMap::new();
+    for (&prog_idx, caps) in &program.module_caps {
+        let module = ModuleId(b.mapped(prog_idx) as u32);
+        if !execution.module_caps.iter().any(|c| c.module == module) {
+            execution.module_caps.push(ModuleCaps { module, ..*caps });
+        }
+    }
+
     let kinds: Vec<_> = program.kind_words().map(|words @ [id, start, count, _]| {
         let rows = b.table(motion::row_table(program, &DispatchRows::Drawable(id as usize), TableId(0)).1);
         b.bundle.rows.insert(KindId(id), rows);
@@ -278,7 +358,8 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
     };
     for step in program.dispatches.iter().filter(|s| !opts.picture_only && !s.lockstep) {
         let (rows, res) = bind_motion(&mut b, step, None, &[]);
-        b.pass(motion::ticks_run(step.tier, ModuleId(step.module as u32), &step.entry, rows.ok_or("fixed-step rows are missing")?), &res)?;
+        let pid = b.pass(motion::ticks_run(step.tier, ModuleId(b.mapped(step.module) as u32), &step.entry, rows.ok_or("fixed-step rows are missing")?), &res)?;
+        b.pass_labels.push((pid, format!("motion::{}", step.entry)));
         b.next_wave()?;
     }
     let group: Vec<_> = program.dispatches.iter().filter(|s| s.lockstep).collect();
@@ -288,10 +369,11 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
         for (step, &(_, rows)) in group.iter().zip(&live) {
             let (_, res) = bind_motion(&mut b, step, Some(rows), &live);
             for entry in motion::snapshot_entry(step).into_iter().chain([step.entry.as_str()]) {
-                body.push(b.decl(motion::ticks_run(step.tier, ModuleId(step.module as u32), entry, rows), &res)?);
+                body.push(b.decl(motion::ticks_run(step.tier, ModuleId(b.mapped(step.module) as u32), entry, rows), &res)?);
             }
         }
-        b.pass(motion::loop_run(body), &Resources::new())?;
+        let pid = b.pass(motion::loop_run(body), &Resources::new())?;
+        b.pass_labels.push((pid, "motion::lockstep".into()));
         b.next_wave()?;
     }
 
@@ -320,32 +402,63 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
     let mut bakes: Vec<_> = program.bakes.iter().collect();
     bakes.sort_by_key(|bake| &bake.name);
     if !bakes.is_empty() { let s = b.external(); b.baked_inputs.insert((3, 2), s); }
-    let (mut images, mut named) = (BTreeMap::new(), BTreeMap::new());
+    let (mut images, mut named, mut view_scaled_targets) = (BTreeMap::new(), BTreeMap::new(), BTreeSet::new());
     for (slot, bake) in (3..).zip(bakes) {
         let texture = b.transient(4, 0);
         b.baked_inputs.insert((3, slot), texture);
         named.insert(bake.name.as_str(), texture);
-        execution.initializers.push(append_bake(&mut b, bake, texture)?);
+        let mapped_mod = b.mapped(bake.module);
+        let init = append_bake(&mut b, bake, texture, Some(mapped_mod), &mut execution)?;
+        execution.initializers.push(init);
     }
     let authored_passes = || program.passes.iter().filter_map(|p| if let Pass::Authored(a) = p { Some(a) } else { None });
     for pass in authored_passes() {
         for (name, decl) in &pass.targets {
             if images.contains_key(name.as_str()) { continue; }
             let [x, y] = target_size(name, decl.extent, size)?;
-            let id = b.texture(decl.format, (x, y), decl.samples, matches!(decl.format, ImageFormat::Depth32Float).then_some([1., 0., 0., 0.]));
+            let clear = if decl.persistent { None } else { matches!(decl.format, ImageFormat::Depth32Float).then_some([1., 0., 0., 0.]) };
+            let id = if decl.ping_pong {
+                b.ping_pong_texture(decl.format, (x, y), decl.samples, clear)
+            } else {
+                b.texture(decl.format, (x, y), decl.samples, clear)
+            };
+            if let loft_parse::ast::TargetExtent::View(scale) = decl.extent {
+                execution.view_targets.push(ViewTarget {
+                    table: id, scale: scale as f32, persistent: decl.persistent, reset_on_cut: decl.reset_on_cut,
+                });
+                view_scaled_targets.insert(name.as_str());
+            }
             images.insert(name.as_str(), ([x, y], decl.samples, decl.format));
             named.insert(name.as_str(), id);
         }
     }
     let layout_base = b.bundle.struct_layouts.len() as u32;
+    let mut needed_tables: Vec<&str> = Vec::new();
     for pass in authored_passes() {
         for (_, _, name) in &pass.named_bindings {
-            if named.contains_key(name.as_str()) { continue; }
-            let src = compute.tables.get(name).ok_or_else(|| format!("missing authored table `{name}`"))?;
-            let mut table = compute.bundle.tables.iter().find(|t| t.id == *src).cloned().ok_or_else(|| format!("missing allocation for table `{name}`"))?;
-            if let ElemFormat::Struct(index) = &mut table.format { *index += layout_base; }
-            named.insert(name.as_str(), b.table(table));
+            needed_tables.push(name.as_str());
         }
+        for tier in &pass.tiers {
+            for (_, _, name) in &tier.named_bindings {
+                needed_tables.push(name.as_str());
+            }
+            if let AuthoredRun::Compute { extent: Extent::Indirect { table, .. }, .. } = &tier.run {
+                needed_tables.push(table.as_str());
+            }
+        }
+        if let AuthoredRun::Compute { extent: Extent::Indirect { table, .. }, .. } = &pass.run {
+            needed_tables.push(table.as_str());
+        }
+        if let Some(rg) = &pass.repeat_group && let Some((cond_tbl, _)) = &rg.cond {
+            needed_tables.push(cond_tbl.as_str());
+        }
+    }
+    for name in needed_tables {
+        if named.contains_key(name) { continue; }
+        let src = compute.tables.get(name).ok_or_else(|| format!("missing authored table `{name}`"))?;
+        let mut table = compute.bundle.tables.iter().find(|t| t.id == *src).cloned().ok_or_else(|| format!("missing allocation for table `{name}`"))?;
+        if let ElemFormat::Struct(index) = &mut table.format { *index += layout_base; }
+        named.insert(name, b.table(table));
     }
     let mut named_tables: BTreeMap<String, TableId> = named.iter().map(|(k, v)| ((*k).to_owned(), *v)).collect();
     if !opts.picture_only {
@@ -357,7 +470,8 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
             let entry = &program.modules[module].naga.entry_points[0].name;
             if entry == "refresh_rigid" { res.insert((1, 0), read_table(&mut b, &DispatchRows::Drawable(i))); }
             let n = if entry == "refresh_grid" { k.n_rows } else { k.n_rows.div_ceil(64) };
-            b.compute(module, entry, DispatchExtent::Fixed([n.min(65535), n.div_ceil(65535), 1]), &res)?;
+            let pid = b.compute(b.mapped(module), entry, DispatchExtent::Fixed([n.min(65535), n.div_ceil(65535), 1]), &res)?;
+            b.pass_labels.push((pid, format!("{}.bounds", k.name)));
             b.next_wave()?;
         }
     }
@@ -365,11 +479,15 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
         let mask = program.passes.iter().filter_map(|p| if let Pass::Shadow(ids) = p { Some(ids) } else { None }).flatten().fold(0u32, |mask, &k| mask | (1 << k));
         let (fit_main, fit_alt) = (b.frame(vec![0; abi::FRAME_BYTES as usize]), b.frame(vec![0; abi::FRAME_BYTES as usize]));
         let res = Resources::from([((1, 0), instances), ((1, 1), b.words(1, [mask, side])), ((2, 0), fit_main), ((2, 1), fit_alt)]);
-        b.compute(module, "fit", DispatchExtent::Fixed([1, 1, 1]), &res)?;
+        let pid = b.compute(b.mapped(module), "fit", DispatchExtent::Fixed([1, 1, 1]), &res)?;
+        b.pass_labels.push((pid, "loft.frame_bounds".into()));
         b.next_wave()?;
         Some((b.next_pass_id(), fit_main, fit_alt))
     } else { None };
-    let (mut authored, mut present) = (compute.append_to(&mut b.bundle, &named, &mut named_tables).peekable(), Resources::from([((1, 0), hdr), ((1, 1), vis)]));
+    let appended = compute.append_to(&mut b.bundle, &named, &mut named_tables);
+    let mut authored = appended.passes.into_iter().peekable();
+    let mut compute_pass_id_map: BTreeMap<PassId, PassId> = BTreeMap::new();
+    let mut present = Resources::from([((1, 0), hdr), ((1, 1), vis)]);
     let spectral = program.path.as_ref().is_some_and(|p| matches!(p.integrator, crate::emit::paths::Integrator::Spectral));
     if let Some(path) = &program.path {
         present.extend(path_inputs(&mut b, program, path)?);
@@ -382,118 +500,503 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
     }
     b.bundle.resources.resets.extend([draw_args, shade_args]);
 
+    let stock_views = StockViews { instances, bases, draw_args, visible, vis, hdr, shade_args, tiles, shadow, sampler, depth, target, present_args, size, side, hdr_format, precision };
     let mut tile_lists: BTreeMap<usize, segment_tiles::TileList> = BTreeMap::new();
     let mut pass_waves = Vec::new();
-    for position in 0..=program.passes.len() {
+    let mut position = 0usize;
+    while position <= program.passes.len() {
         while authored.peek().is_some_and(|(slot, _, _)| *slot == position) {
             let (_, label, pass) = authored.next().expect("peeked authored pass");
             pass_waves.push((label.to_owned(), b.wave, false));
-            b.push(pass);
+            b.push_mapped(pass, label, &mut compute_pass_id_map);
             b.next_wave()?;
         }
         let Some(pass) = program.passes.get(position) else { break };
-        pass_waves.push(match pass {
-            Pass::Authored(a) => (a.label.clone(), b.wave, matches!(&a.run, AuthoredRun::FullScreen { .. } | AuthoredRun::Compute { extent: Extent::Pixels { .. } | Extent::Target { .. }, .. })),
-            Pass::Vis(_) => ("Vis".into(), b.wave, true), Pass::Shadow(_) => ("Shadow".into(), b.wave, true), Pass::Shade(_) => ("Shade".into(), b.wave, true), Pass::Path(_) => ("Path".into(), b.wave, true),
-        });
-        match pass {
-            Pass::Authored(a) => {
-                let res: Resources = a.bindings.iter().map(|&(g, s, v)| ((g, s), match v {
-                    FrameView::Instances => instances, FrameView::KindBases => bases, FrameView::DrawArgs => draw_args, FrameView::Visible => visible,
-                    FrameView::Visibility => vis, FrameView::HdrStore | FrameView::HdrSample => hdr, FrameView::ShadeArgs => shade_args, FrameView::Tiles => tiles,
-                    FrameView::ShadowMap => shadow, FrameView::ShadowSampler => sampler,
-                })).chain(a.named_bindings.iter().map(|(g, s, n)| ((*g, *s), named[n.as_str()]))).collect();
-                match &a.run {
-                    AuthoredRun::Compute { entry, extent } => {
-                        let groups = match extent {
-                            Extent::Groups(g) => *g,
-                            Extent::Instances { width } => [(program.instances.len() as u32).div_ceil(*width), 1, 1],
-                            Extent::Pixels { tile } => [size.0.div_ceil(tile[0]), size.1.div_ceil(tile[1]), 1],
-                            Extent::Target { name, tile } => { let ([x, y], _, _) = images[name.as_str()]; [x.div_ceil(tile[0]), y.div_ceil(tile[1]), 1] }
-                        };
-                        if a.repeat == 1 { b.compute(a.module, entry, DispatchExtent::Fixed(groups), &res)?; }
-                        else {
-                            let inner = b.decl(PassRun::Compute { module: ModuleId(a.module as u32), entry: entry.clone(), dispatch: DispatchExtent::Fixed(groups) }, &res)?;
-                            b.push(repeat_pass(a.repeat, vec![inner]));
-                        }
-                    }
-                    AuthoredRun::FullScreen { vertex, fragment, targets } => {
-                        let (mut colors, mut depth_att, mut shape, mut shadow_pass) = (vec![], None, None, false);
-                        let mut draw_args_buf = present_args;
-                        if let Some(targets) = targets {
-                            if let Some(v) = targets.vertices { draw_args_buf = b.words(4, [v, 1, 0, 0]); }
-                            for name in targets.colors.iter().chain(&targets.depth) {
-                                let (id, extent, samples, format) = match name.as_str() {
-                                    "Swapchain" => (target, [size.0, size.1], 1, None),
-                                    "ColorHdr" => (hdr, [size.0, size.1], 1, Some(hdr_format)),
-                                    "Vis64" => (vis, [size.0, size.1], 1, Some(Role::Integer.format(precision))),
-                                    "DepthBuf" => (depth, [size.0, size.1], 1, Some(Role::Depth.format(precision))),
-                                    "ShadowMap" => { shadow_pass = true; (shadow, [side, side], 1, Some(Role::Depth.format(precision))) }
-                                    _ => { let (e, s, f) = images[name.as_str()]; (named[name.as_str()], e, s, Some(f)) }
-                                };
-                                if shape.replace((extent, samples)).is_some_and(|old| old != (extent, samples)) { return Err(format!("pass `{}` has attachments with different extents or sample counts", a.label)); }
-                                match format {
-                                    Some(ImageFormat::Depth32Float) => depth_att = Some(id),
-                                    Some(ImageFormat::Rg32Uint) if targets.raster.is_some_and(|(_, bl)| bl != execution::BlendMode::Opaque) => return Err(format!("pass `{}` blends into integer target `{name}`", a.label)),
-                                    Some(ImageFormat::Rg32Uint | ImageFormat::Rgba16Float | ImageFormat::Rgba32Float) | None => colors.push(id),
-                                }
-                            }
-                            if shadow_pass { variants.push((b.next_pass_id(), alternate.ok_or("missing alternate frame")?)); }
-                            if let Some((cull, blend)) = targets.raster { execution.raster.push(execution::RasterState { pass: b.next_pass_id(), cull, blend }); }
-                        } else { colors.push(target); }
-                        b.draw(a.module, (vertex, fragment), (draw_args_buf, 0, None), (&colors, depth_att, shape.map_or(1, |(_, s)| s)), &res)?;
+
+        // Group consecutive frame passes belonging to the same `repeat N as step { ... }` block into one `PassRun::PassLoop`.
+        if let Pass::Authored(first_a) = pass && let Some(rg) = &first_a.repeat_group {
+            let group_id = rg.id;
+            let mut end = position + 1;
+            while let Some(Pass::Authored(next_a)) = program.passes.get(end)
+                && next_a.repeat_group.as_ref().is_some_and(|r| r.id == group_id)
+            {
+                end += 1;
+            }
+            let mut body_decls = Vec::new();
+            let mut body_meta: Vec<(String, AuthoredExtra, Vec<ViewSpec>, Option<loft_parse::ast::DeterminismSpec>)> = Vec::new();
+            for p_item in &program.passes[position..end] {
+                let Pass::Authored(a) = p_item else { unreachable!("grouped authored passes") };
+                let (decl, extra) = build_single_authored_decl(
+                    &mut b, a, a.module, &a.run, a.repeat, &a.bindings, &a.named_bindings,
+                    program, &images, &named, &view_scaled_targets, &stock_views,
+                )?;
+                body_decls.push(decl);
+                body_meta.push((a.label.clone(), extra, a.views.clone(), a.determinism));
+            }
+            let cond_buf = rg.cond.as_ref().map(|(tbl, off)| (named[tbl.as_str()], *off));
+            let loop_pass = PassDecl {
+                id: PassId(u32::MAX), wave: 0, queue: QueueClass::Graphics, bindings: Box::new([]),
+                run: PassRun::PassLoop { max_iters: rg.max_iters, cond_buf, body: body_decls.into() },
+            };
+            let loop_label = format!("repeat::{}", first_a.label);
+            let loop_id = b.push_labeled(loop_pass, loop_label.clone());
+            pass_waves.push((loop_label, b.wave, false));
+            // Attach child metadata using the assigned PassIds inside the pushed PassLoop.
+            if let Some(PassDecl { run: PassRun::PassLoop { body, .. }, .. }) = b.bundle.passes.last() {
+                for (child, (lbl, extra, views, det)) in body.iter().zip(body_meta) {
+                    let cid = child.id;
+                    b.pass_labels.push((cid, lbl));
+                    apply_authored_extra(child, extra, alternate, &mut variants, &mut execution)?;
+                    record_frame_views(child, &views, &named, &mut view_overrides);
+                    if let Some(spec) = det {
+                        record_authored_det(&mut execution, cid, spec);
                     }
                 }
             }
-            Pass::Vis(ids) | Pass::Shadow(ids) | Pass::Shade(ids) => for &id in ids {
-                let (k, (rows, kp)) = (id as usize, kinds[id as usize]);
-                let mut res = Resources::from([((1, 0), rows), ((1, 2), kp), ((1, 3), luts)]);
-                for (j, &r) in program.kinds[k].reads.iter().enumerate() { res.insert((1, 4 + j as u32), kinds[r as usize].0); }
-                if (matches!(pass, Pass::Vis(_) | Pass::Shadow(_)) || opts.overdraw) && matches!(program.kinds[k].draw, Draw::Analytic | Draw::Traced) { b.bundle.resources.cull_front.push(b.next_pass_id()); }
-                let (index, offset) = (grid_data.get(&k).copied(), id * arg_words * 4);
-                let vs = if index.is_some() { "vs_grid" } else { "vs" };
-                match pass {
-                    Pass::Vis(_) | Pass::Shadow(_) => {
-                        let (list, args, offset, color, depth) = if matches!(pass, Pass::Shadow(_)) {
-                            variants.push((b.next_pass_id(), alternate.ok_or("missing alternate frame")?));
-                            (all_rows, shadow_args, offset, shadow_vis, shadow)
-                        } else {
-                            let (list, args, offset) = tile_lists.get(&k).map_or((visible, draw_args, offset), |t| (t.rows, t.args, 0));
-                            (list, args, offset, vis, depth)
-                        };
-                        res.insert((1, 1), list);
-                        b.draw(program.kinds[k].module, (vs, "fs"), (args, offset, index), (&[color], Some(depth), 1), &res)?;
+            if let Some(trig) = &rg.trigger {
+                let resolved = resolve_trigger_tables(trig, &rg.dirty_tables, &named_tables);
+                execution.triggers.push(TriggerSpec { passes: vec![loop_id], trigger: resolved });
+            }
+            b.next_wave()?;
+            position = end;
+            continue;
+        }
+
+        pass_waves.push(match pass {
+            Pass::Authored(a) => (a.label.clone(), b.wave, matches!(&a.run, AuthoredRun::FullScreen { .. } | AuthoredRun::Compute { extent: Extent::Pixels { .. } | Extent::Target { .. }, .. })),
+            Pass::Vis(_) => ("Vis".into(), b.wave, true),
+            Pass::Shadow(_) => ("Shadow".into(), b.wave, true),
+            Pass::Shade(_) => ("Shade".into(), b.wave, true),
+            Pass::Path(_) => ("Path".into(), b.wave, true),
+        });
+        match pass {
+            Pass::Authored(a) => {
+                let mut emitted_ids = Vec::new();
+                if !a.tiers.is_empty() {
+                    let group_id = execution.variant_groups.len() as u32;
+                    let mut choices = Vec::with_capacity(a.tiers.len());
+                    for (t_idx, tier) in a.tiers.iter().enumerate() {
+                        let (decl, extra) = build_single_authored_decl(
+                            &mut b, a, tier.module, &tier.run, tier.repeat, &tier.bindings, &tier.named_bindings,
+                            program, &images, &named, &view_scaled_targets, &stock_views,
+                        )?;
+                        let pid = b.push_labeled(decl, format!("{}__tier{t_idx}", a.label));
+                        let pushed = b.bundle.passes.last().expect("pushed tier pass");
+                        apply_authored_extra(pushed, extra, alternate, &mut variants, &mut execution)?;
+                        record_frame_views(pushed, &a.views, &named, &mut view_overrides);
+                        if let Some(spec) = a.determinism {
+                            record_authored_det(&mut execution, pid, spec);
+                        }
+                        emitted_ids.push(pid);
+                        choices.push(VariantChoice {
+                            required_features: tier.required_features,
+                            min_workgroup_storage: tier.min_workgroup_storage,
+                            min_storage_binding: tier.min_storage_binding,
+                            passes: vec![pid],
+                        });
                     }
-                    Pass::Shade(_) if opts.overdraw => { res.insert((1, 1), visible); execution.additive.push(b.next_pass_id()); b.draw(program.kinds[k].module, ("vs", "fs_overdraw"), (draw_args, offset, None), (&[hdr], None, 1), &res)?; }
-                    Pass::Shade(_) => { res.extend([((1, 1), visible), ((2, 0), vis), ((2, 1), hdr), ((2, 2), tiles), ((2, 3), shadow), ((2, 4), sampler), ((2, 5), depth)]); b.compute(program.kinds[k].module, "shade", DispatchExtent::Indirect { buf: shade_args, offset_bytes: id * 12 }, &res)?; }
-                    Pass::Authored(_) | Pass::Path(_) => unreachable!(),
+                    execution.variant_groups.push(VariantGroup { group_id, choices });
+                } else {
+                    let (decl, extra) = build_single_authored_decl(
+                        &mut b, a, a.module, &a.run, a.repeat, &a.bindings, &a.named_bindings,
+                        program, &images, &named, &view_scaled_targets, &stock_views,
+                    )?;
+                    let pid = b.push_labeled(decl, a.label.clone());
+                    let pushed = b.bundle.passes.last().expect("pushed authored pass");
+                    apply_authored_extra(pushed, extra, alternate, &mut variants, &mut execution)?;
+                    record_frame_views(pushed, &a.views, &named, &mut view_overrides);
+                    if let Some(spec) = a.determinism {
+                        record_authored_det(&mut execution, pid, spec);
+                    }
+                    emitted_ids.push(pid);
                 }
-            },
+                if let Some(trig) = &a.trigger {
+                    let resolved = resolve_trigger_tables(trig, &a.dirty_tables, &named_tables);
+                    execution.triggers.push(TriggerSpec { passes: emitted_ids, trigger: resolved });
+                }
+            }
+            Pass::Vis(ids) | Pass::Shadow(ids) | Pass::Shade(ids) => {
+                let mut shadow_ids = Vec::new();
+                for &id in ids {
+                    let (k, (rows, kp)) = (id as usize, kinds[id as usize]);
+                    let mut res = Resources::from([((1, 0), rows), ((1, 2), kp), ((1, 3), luts)]);
+                    for (j, &r) in program.kinds[k].reads.iter().enumerate() { res.insert((1, 4 + j as u32), kinds[r as usize].0); }
+                    if (matches!(pass, Pass::Vis(_) | Pass::Shadow(_)) || opts.overdraw) && matches!(program.kinds[k].draw, Draw::Analytic | Draw::Traced) { b.bundle.resources.cull_front.push(b.next_pass_id()); }
+                    let (index, offset) = (grid_data.get(&k).copied(), id * arg_words * 4);
+                    let vs = if index.is_some() { "vs_grid" } else { "vs" };
+                    let bundle_mod = b.mapped(program.kinds[k].module);
+                    match pass {
+                        Pass::Vis(_) | Pass::Shadow(_) => {
+                            let (list, args, offset, color, depth_t, lbl) = if matches!(pass, Pass::Shadow(_)) {
+                                variants.push((b.next_pass_id(), alternate.ok_or("missing alternate frame")?));
+                                (all_rows, shadow_args, offset, shadow_vis, shadow, format!("Shadow::{}", program.kinds[k].name))
+                            } else {
+                                let (list, args, offset) = tile_lists.get(&k).map_or((visible, draw_args, offset), |t| (t.rows, t.args, 0));
+                                (list, args, offset, vis, depth, format!("Vis::{}", program.kinds[k].name))
+                            };
+                            res.insert((1, 1), list);
+                            let pid = b.draw(bundle_mod, (vs, "fs"), (args, offset, index), (&[color], Some(depth_t), 1), &res)?;
+                            b.pass_labels.push((pid, lbl));
+                            if matches!(pass, Pass::Shadow(_)) { shadow_ids.push(pid); }
+                        }
+                        Pass::Shade(_) if opts.overdraw => {
+                            res.insert((1, 1), visible);
+                            execution.additive.push(b.next_pass_id());
+                            let pid = b.draw(bundle_mod, ("vs", "fs_overdraw"), (draw_args, offset, None), (&[hdr], None, 1), &res)?;
+                            b.pass_labels.push((pid, format!("Shade::{}", program.kinds[k].name)));
+                        }
+                        Pass::Shade(_) => {
+                            res.extend([((1, 1), visible), ((2, 0), vis), ((2, 1), hdr), ((2, 2), tiles), ((2, 3), shadow), ((2, 4), sampler), ((2, 5), depth)]);
+                            let pid = b.compute(bundle_mod, "shade", DispatchExtent::Indirect { buf: shade_args, offset_bytes: id * 12 }, &res)?;
+                            b.pass_labels.push((pid, format!("Shade::{}", program.kinds[k].name)));
+                        }
+                        Pass::Authored(_) | Pass::Path(_) => unreachable!(),
+                    }
+                }
+                if !shadow_ids.is_empty() && let Some(trig) = &program.shadow_trigger {
+                    execution.triggers.push(TriggerSpec { passes: shadow_ids, trigger: trig.clone() });
+                }
+            }
             Pass::Path(module) => {
-                if spectral { b.compute(*module, "photons", DispatchExtent::Fixed([1024, 1, 1]), &present)?; b.next_wave()?; pass_waves.push(("Path".into(), b.wave, true)); }
-                b.draw(*module, ("vs_present", "fs_present"), (present_args, 0, None), (&[target], None, 1), &present)?;
+                let bundle_mod = b.mapped(*module);
+                if spectral {
+                    let pid = b.compute(bundle_mod, "photons", DispatchExtent::Fixed([1024, 1, 1]), &present)?;
+                    b.pass_labels.push((pid, "Path::photons".into()));
+                    b.next_wave()?;
+                    pass_waves.push(("Path".into(), b.wave, true));
+                }
+                let pid = b.draw(bundle_mod, ("vs_present", "fs_present"), (present_args, 0, None), (&[target], None, 1), &present)?;
+                b.pass_labels.push((pid, "Path".into()));
             }
         }
         if opts.segment_tiles && b.wave == 0 { tile_lists = segment_tiles::prepare(&mut b, program, size, &kinds, visible, draw_args, arg_words)?; }
         b.next_wave()?;
+        position += 1;
     }
     if authored.next().is_some() { return Err("authored compute position is outside the frame schedule".into()); }
+    compute.merge_execution_into(&mut execution, &mut view_overrides, &compute_pass_id_map, &appended.module_map, &appended.table_map, &named_tables);
+
     let shadow_wave = variants.first().and_then(|(id, _)| b.bundle.passes.iter().find(|p| p.id == *id)).map(|p| p.wave);
     if let Some((first, fit_main, fit_alt)) = fitted {
         let sun: BTreeSet<_> = variants.iter().map(|(id, _)| *id).collect();
         variants = passes(&b.bundle.passes).filter(|p| p.id.0 >= first.0).map(|p| (p.id, if sun.contains(&p.id) { fit_alt } else { fit_main })).collect();
     }
     b.bundle.resources.frame = Some(FrameData { main, variants, time_offset: FRAME_TIME_OFFSET });
-    execution.ranges = buffer_ranges(&b.bundle);
+    execution.ranges = buffer_ranges(&b.bundle, &view_overrides);
+    prune_bundle_for_target(&mut b.bundle, &mut execution, &mut b.pass_labels, opts.target, opts.det_only, effective_features)?;
     b.bundle.tables.extend(execution.table());
-    let tiled_modules = tile_lists.keys().map(|&k| ModuleId(program.kinds[k].module as u32)).collect();
-    Ok(Prepared { bundle: b.bundle, planes: Some([vis, depth]), shadow: shadow_bounds, shadow_wave, tiled_modules, precision, named_tables, pass_waves })
+    let tiled_modules = tile_lists.keys().map(|&k| ModuleId(b.mapped(program.kinds[k].module) as u32)).collect();
+    Ok(Prepared { bundle: b.bundle, planes: Some([vis, depth]), shadow: shadow_bounds, shadow_wave, tiled_modules, precision, named_tables, pass_waves, pass_labels: b.pass_labels })
 }
 
-fn buffer_ranges(bundle: &Bundle) -> Vec<execution::BufferView> {
+struct StockViews {
+    instances: TableId, bases: TableId, draw_args: TableId, visible: TableId, vis: TableId,
+    hdr: TableId, shade_args: TableId, tiles: TableId, shadow: TableId, sampler: TableId,
+    depth: TableId, target: TableId, present_args: TableId,
+    size: (u32, u32), side: u32, hdr_format: ImageFormat, precision: Resolved,
+}
+
+struct AuthoredExtra {
+    dynamic_dispatch: Option<DynamicDispatch>,
+    raster: Option<(execution::CullMode, execution::BlendMode)>,
+    shadow_pass: bool,
+}
+
+fn apply_authored_extra(
+    pass: &PassDecl,
+    extra: AuthoredExtra,
+    alternate: Option<TableId>,
+    variants: &mut Vec<(PassId, TableId)>,
+    execution: &mut Execution,
+) -> Result<()> {
+    if let Some(mut dd) = extra.dynamic_dispatch {
+        set_dynamic_dispatch_pass(&mut dd, inner_compute_pass_id(pass));
+        execution.dynamic_dispatches.push(dd);
+    }
+    if extra.shadow_pass {
+        variants.push((pass.id, alternate.ok_or("missing alternate frame")?));
+    }
+    if let Some((cull, blend)) = extra.raster {
+        execution.raster.push(execution::RasterState { pass: pass.id, cull, blend });
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_single_authored_decl(
+    b: &mut Builder,
+    a: &AuthoredPass,
+    prog_module: usize,
+    run: &AuthoredRun,
+    repeat: u32,
+    bindings: &[(u32, u32, FrameView)],
+    named_bindings: &[(u32, u32, String)],
+    program: &Program,
+    images: &BTreeMap<&str, ([u32; 2], u8, ImageFormat)>,
+    named: &BTreeMap<&str, TableId>,
+    view_scaled_targets: &BTreeSet<&str>,
+    sv: &StockViews,
+) -> Result<(PassDecl, AuthoredExtra)> {
+    let res: Resources = bindings.iter().map(|&(g, s, v)| ((g, s), match v {
+        FrameView::Instances => sv.instances, FrameView::KindBases => sv.bases, FrameView::DrawArgs => sv.draw_args, FrameView::Visible => sv.visible,
+        FrameView::Visibility => sv.vis, FrameView::HdrStore | FrameView::HdrSample => sv.hdr, FrameView::ShadeArgs => sv.shade_args, FrameView::Tiles => sv.tiles,
+        FrameView::ShadowMap => sv.shadow, FrameView::ShadowSampler => sv.sampler,
+    })).chain(named_bindings.iter().map(|(g, s, n)| ((*g, *s), named[n.as_str()]))).collect();
+    let bundle_mod = b.mapped(prog_module);
+    match run {
+        AuthoredRun::Compute { entry, extent } => {
+            let (dispatch, dyn_disp) = match extent {
+                Extent::Groups(g) => (DispatchExtent::Fixed(*g), None),
+                Extent::Instances { width } => (DispatchExtent::Fixed([(program.instances.len() as u32).div_ceil(*width), 1, 1]), None),
+                Extent::Pixels { tile } => (
+                    DispatchExtent::Fixed([sv.size.0.div_ceil(tile[0]), sv.size.1.div_ceil(tile[1]), 1]),
+                    Some(DynamicDispatch::Pixels { pass: PassId(0), scale: 1.0, workgroup: [tile[0], tile[1], 1] }),
+                ),
+                Extent::Target { name, tile } => {
+                    let ([x, y], _, _) = images[name.as_str()];
+                    let dd = view_scaled_targets.contains(name.as_str()).then(|| DynamicDispatch::Target {
+                        pass: PassId(0), table: named[name.as_str()], workgroup: [tile[0], tile[1], 1],
+                    });
+                    (DispatchExtent::Fixed([x.div_ceil(tile[0]), y.div_ceil(tile[1]), 1]), dd)
+                }
+                Extent::Indirect { table, offset_bytes } => (
+                    DispatchExtent::Indirect { buf: named[table.as_str()], offset_bytes: *offset_bytes },
+                    None,
+                ),
+            };
+            let inner = b.decl(PassRun::Compute { module: ModuleId(bundle_mod as u32), entry: entry.clone(), dispatch }, &res)?;
+            let extra = AuthoredExtra { dynamic_dispatch: dyn_disp, raster: None, shadow_pass: false };
+            if repeat == 1 {
+                Ok((inner, extra))
+            } else {
+                Ok((repeat_pass(repeat, vec![inner]), extra))
+            }
+        }
+        AuthoredRun::FullScreen { vertex, fragment, targets } => {
+            let (mut colors, mut depth_att, mut shape, mut shadow_pass, mut raster) = (vec![], None, None, false, None);
+            let mut draw_args_buf = sv.present_args;
+            if let Some(targets) = targets {
+                if let Some(v) = targets.vertices { draw_args_buf = b.words(4, [v, 1, 0, 0]); }
+                for name in targets.colors.iter().chain(&targets.depth) {
+                    let (id, extent, samples, format) = match name.as_str() {
+                        "Swapchain" => (sv.target, [sv.size.0, sv.size.1], 1, None),
+                        "ColorHdr" => (sv.hdr, [sv.size.0, sv.size.1], 1, Some(sv.hdr_format)),
+                        "Vis64" => (sv.vis, [sv.size.0, sv.size.1], 1, Some(Role::Integer.format(sv.precision))),
+                        "DepthBuf" => (sv.depth, [sv.size.0, sv.size.1], 1, Some(Role::Depth.format(sv.precision))),
+                        "ShadowMap" => { shadow_pass = true; (sv.shadow, [sv.side, sv.side], 1, Some(Role::Depth.format(sv.precision))) }
+                        _ => { let (e, s, f) = images[name.as_str()]; (named[name.as_str()], e, s, Some(f)) }
+                    };
+                    if shape.replace((extent, samples)).is_some_and(|old| old != (extent, samples)) {
+                        return Err(format!("pass `{}` has attachments with different extents or sample counts", a.label));
+                    }
+                    match format {
+                        Some(ImageFormat::Depth32Float) => depth_att = Some(id),
+                        Some(ImageFormat::Rg32Uint) if targets.raster.is_some_and(|(_, bl)| bl != execution::BlendMode::Opaque) => {
+                            return Err(format!("pass `{}` blends into integer target `{name}`", a.label));
+                        }
+                        Some(ImageFormat::Rg32Uint | ImageFormat::Rgba16Float | ImageFormat::Rgba32Float) | None => colors.push(id),
+                    }
+                }
+                raster = targets.raster;
+            } else {
+                colors.push(sv.target);
+            }
+            let decl = b.decl(PassRun::RenderBundle {
+                draws: Box::new([IndirectDraw {
+                    module: ModuleId(bundle_mod as u32), vertex_entry: vertex.clone(), fragment_entry: fragment.clone(),
+                    args: draw_args_buf, offset_bytes: 0, vertex: None, index: None,
+                }]),
+                color_targets: colors.iter().map(|&table| TargetDesc { table }).collect(),
+                depth: depth_att.map(|table| DepthDesc { table, write: true }),
+                msaa: shape.map_or(1, |(_, s)| s),
+            }, &res)?;
+            Ok((decl, AuthoredExtra { dynamic_dispatch: None, raster, shadow_pass }))
+        }
+    }
+}
+
+fn inner_compute_pass_id(pass: &PassDecl) -> PassId {
+    if let PassRun::PassLoop { body, .. } = &pass.run && let Some(first) = body.first() {
+        inner_compute_pass_id(first)
+    } else {
+        pass.id
+    }
+}
+
+fn set_dynamic_dispatch_pass(dd: &mut DynamicDispatch, pid: PassId) {
+    match dd {
+        DynamicDispatch::Pixels { pass, .. } | DynamicDispatch::Target { pass, .. } => *pass = pid,
+    }
+}
+
+fn record_frame_views(pass: &PassDecl, views: &[ViewSpec], named: &BTreeMap<&str, TableId>, out: &mut ViewOverrides) {
+    if views.is_empty() { return; }
+    match &pass.run {
+        PassRun::PassLoop { body, .. } => {
+            for child in body { record_frame_views(child, views, named, out); }
+        }
+        PassRun::Compute { .. } | PassRun::ComputeFusedTicks { .. } | PassRun::ComputeNonDetTicks { .. }
+        | PassRun::RenderBundle { .. } | PassRun::GenerateMips { .. } => {
+            for v in views {
+                if let Some(&tid) = named.get(v.table.as_str()) {
+                    out.insert((pass.id, tid, v.write), (v.offset, v.size));
+                }
+            }
+        }
+    }
+}
+
+fn record_authored_det(exec: &mut Execution, pass: PassId, spec: loft_parse::ast::DeterminismSpec) {
+    let entry = if spec.is_det() {
+        PassDeterminism::exact(pass)
+    } else if let Some(t) = spec.tolerance {
+        PassDeterminism::nondet(pass, t.max_abs, t.max_rel, t.psnr_min)
+    } else {
+        PassDeterminism::nondet(pass, f32::INFINITY, f32::INFINITY, 0.0)
+    };
+    exec.determinism.push(entry);
+}
+
+fn resolve_trigger_tables(trig: &PassTrigger, extra_names: &[String], named: &BTreeMap<String, TableId>) -> PassTrigger {
+    match trig {
+        PassTrigger::Load => PassTrigger::Load,
+        PassTrigger::Every { period, phase } => PassTrigger::Every { period: *period, phase: *phase },
+        PassTrigger::Dirty { params, tables, flags } => {
+            let mut tids = tables.clone();
+            for name in extra_names {
+                if let Some(&id) = named.get(name) && !tids.contains(&id) {
+                    tids.push(id);
+                }
+            }
+            PassTrigger::Dirty { params: params.clone(), tables: tids, flags: *flags }
+        }
+    }
+}
+
+fn prune_bundle_for_target(
+    bundle: &mut Bundle,
+    execution: &mut Execution,
+    pass_labels: &mut Vec<(PassId, String)>,
+    target: BuildTarget,
+    det_only: bool,
+    host_features: GpuFeatures,
+) -> Result<()> {
+    if target.is_fat() && !det_only {
+        return Ok(());
+    }
+    let (features, max_wg_storage, max_storage_binding) = target.profile_limits(host_features);
+    let policy = if det_only {
+        VariantPolicy::StrictDetOnly
+    } else if matches!(target, BuildTarget::WebGpuBaseline) {
+        VariantPolicy::ForcePortable
+    } else {
+        VariantPolicy::Fastest
+    };
+    let (_, inactive_vec) = execution
+        .resolve_variants(features, max_wg_storage, max_storage_binding, policy)
+        .ok_or_else(|| {
+            if det_only {
+                "bundle contains NonDet passes or tiers disallowed under --det-only".to_owned()
+            } else {
+                format!("no capability tier satisfies build target `{}`", target.name())
+            }
+        })?;
+    let inactive: BTreeSet<PassId> = inactive_vec.into_iter().collect();
+    if !inactive.is_empty() {
+        fn retain_passes(list: &mut Vec<PassDecl>, inactive: &BTreeSet<PassId>) {
+            list.retain(|p| !inactive.contains(&p.id));
+            for p in list.iter_mut() {
+                if let PassRun::PassLoop { body, .. } = &mut p.run {
+                    let mut v = std::mem::take(body).into_vec();
+                    retain_passes(&mut v, inactive);
+                    *body = v.into_boxed_slice();
+                }
+            }
+        }
+        retain_passes(&mut bundle.passes, &inactive);
+        pass_labels.retain(|(id, _)| !inactive.contains(id));
+        execution.ranges.retain(|r| !inactive.contains(&r.pass));
+        execution.additive.retain(|p| !inactive.contains(p));
+        execution.raster.retain(|r| !inactive.contains(&r.pass));
+        execution.dynamic_dispatches.retain(|d| !inactive.contains(&d.pass()));
+        execution.determinism.retain(|d| !inactive.contains(&d.pass));
+        for spec in &mut execution.triggers {
+            spec.passes.retain(|p| !inactive.contains(p));
+        }
+        execution.triggers.retain(|s| !s.passes.is_empty());
+        bundle.resources.cull_front.retain(|p| !inactive.contains(p));
+        if let Some(frame) = &mut bundle.resources.frame {
+            frame.variants.retain(|(p, _)| !inactive.contains(p));
+        }
+    }
+    execution.variant_groups.clear();
+    compact_unused_modules(bundle, execution);
+    Ok(())
+}
+
+fn compact_unused_modules(bundle: &mut Bundle, execution: &mut Execution) {
+    let mut used = BTreeSet::new();
+    for pass in passes(&bundle.passes) {
+        match &pass.run {
+            PassRun::Compute { module, .. } | PassRun::ComputeFusedTicks { module, .. } | PassRun::ComputeNonDetTicks { module, .. } => {
+                used.insert(*module);
+            }
+            PassRun::RenderBundle { draws, .. } => {
+                for d in draws { used.insert(d.module); }
+            }
+            PassRun::PassLoop { .. } | PassRun::GenerateMips { .. } => {}
+        }
+    }
+    if used.len() == bundle.modules.len() {
+        return;
+    }
+    let mut old_to_new: BTreeMap<ModuleId, ModuleId> = BTreeMap::new();
+    let mut compacted = Vec::with_capacity(used.len());
+    for mut m in std::mem::take(&mut bundle.modules) {
+        if used.contains(&m.id) {
+            let new_id = ModuleId(compacted.len() as u32);
+            old_to_new.insert(m.id, new_id);
+            m.id = new_id;
+            compacted.push(m);
+        }
+    }
+    bundle.modules = compacted;
+    fn remap_modules(list: &mut [PassDecl], map: &BTreeMap<ModuleId, ModuleId>) {
+        for p in list {
+            match &mut p.run {
+                PassRun::Compute { module, .. } | PassRun::ComputeFusedTicks { module, .. } | PassRun::ComputeNonDetTicks { module, .. } => {
+                    *module = map[module];
+                }
+                PassRun::RenderBundle { draws, .. } => {
+                    for d in draws.iter_mut() { d.module = map[&d.module]; }
+                }
+                PassRun::PassLoop { body, .. } => remap_modules(body, map),
+                PassRun::GenerateMips { .. } => {}
+            }
+        }
+    }
+    remap_modules(&mut bundle.passes, &old_to_new);
+    execution.module_caps.retain_mut(|c| {
+        if let Some(&new_id) = old_to_new.get(&c.module) {
+            c.module = new_id;
+            true
+        } else {
+            false
+        }
+    });
+}
+
+fn buffer_ranges(bundle: &Bundle, view_overrides: &ViewOverrides) -> Vec<execution::BufferView> {
     let tables = &bundle.tables;
     passes(&bundle.passes).flat_map(|p| p.bindings.iter().filter_map(move |bi| match bi.access {
-        BindAccess::ReadStorage | BindAccess::ReadWriteStorage => { let t = &tables[bi.resource.0 as usize]; Some(execution::BufferView { pass: p.id, group: bi.group, slot: bi.slot, offset: 0, size: (u64::from(t.capacity) * u64::from(t.stride_bytes)).max(4) }) }
+        BindAccess::ReadStorage | BindAccess::ReadWriteStorage => {
+            let is_write = matches!(bi.access, BindAccess::ReadWriteStorage);
+            let (offset, size) = view_overrides.get(&(p.id, bi.resource, is_write)).copied().unwrap_or_else(|| {
+                let t = &tables[bi.resource.0 as usize];
+                (0, (u64::from(t.capacity) * u64::from(t.stride_bytes)).max(4))
+            });
+            Some(execution::BufferView { pass: p.id, group: bi.group, slot: bi.slot, offset, size })
+        }
         BindAccess::SampledTex | BindAccess::StorageTex | BindAccess::BindlessTexArray | BindAccess::Sampler | BindAccess::AccelerationStructure => None,
     })).collect()
 }
@@ -509,36 +1012,60 @@ fn target_size(name: &str, extent: loft_parse::ast::TargetExtent, size: (u32, u3
     }
 }
 
-fn append_bake(b: &mut Builder, bake: &crate::bake_tex::Bake, texture: TableId) -> Result<Initializer> {
+fn append_bake(b: &mut Builder, bake: &crate::bake_tex::Bake, texture: TableId, module_override: Option<usize>, execution: &mut Execution) -> Result<Initializer> {
     use crate::bake_tex::{Clock, TexDim};
+    let mut bake_copy = bake.clone();
+    if let Some(m) = module_override { bake_copy.module = m; }
     let mut ids = Vec::new();
-    for pass in bake.passes(texture, b.next_pass_id()) {
-        ids.push(b.next_pass_id());
-        b.push(pass);
+    for pass in bake_copy.passes(texture, b.next_pass_id()) {
+        let pid = b.push_labeled(pass, format!("bake::{}", bake.name));
+        ids.push(pid);
         b.next_wave()?;
+    }
+    if let Some(trig) = &bake.trigger {
+        execution.triggers.push(TriggerSpec { passes: ids.clone(), trigger: trig.clone() });
     }
     let dimension = match bake.dim { TexDim::D2(..) => execution::Dimension::Plane, TexDim::D3(..) => execution::Dimension::Volume, TexDim::Cube(_) => execution::Dimension::Cube };
     let clock = match &bake.clock { Clock::Load => execution::Clock::Load, Clock::Dirty(w) => execution::Clock::Dirty(w.clone()) };
     Ok(Initializer { name: bake.name.clone(), passes: ids, clock, image: Some(Image { table: texture, dimension, extent: bake.size(), levels: bake.mip_count(), format: bake.storage()? }) })
 }
 
-fn compute_bakes(program: &Program, tables: &BTreeMap<String, TableId>, bundle: Bundle) -> Result<Bundle> {
+fn compute_bakes(
+    program: &Program,
+    compute: &AuthoredCompute,
+    bundle: Bundle,
+    pass_labels: Vec<(PassId, String)>,
+    target: BuildTarget,
+    det_only: bool,
+    host_features: GpuFeatures,
+) -> Result<(Bundle, Vec<(PassId, String)>)> {
     let next_pass = bundle.passes.last().map_or(0, after_pass);
     let wave = bundle.passes.last().map_or(Ok(0), |p| p.wave.checked_add(1).ok_or("too many pass waves"))?;
-    let mut b = Builder { bundle, wave, next_pass, ..Builder::default() };
-    let mut execution = Execution::default();
+    let mut b = Builder { bundle, pass_labels, wave, next_pass, ..Builder::default() };
+    let mut execution = compute.execution.clone();
+    for (idx, name) in &compute.dirty_table_names {
+        if let Some(&tid) = compute.tables.get(name)
+            && let Some(spec) = execution.triggers.get_mut(*idx)
+            && let PassTrigger::Dirty { tables, .. } = &mut spec.trigger
+            && !tables.contains(&tid)
+        {
+            tables.push(tid);
+        }
+    }
     for bake in &program.bakes {
-        let Some(&texture) = tables.get(&bake.name) else { continue };
+        let Some(&texture) = compute.tables.get(&bake.name) else { continue };
         b.bundle.tables.iter_mut().find(|t| t.id == texture).ok_or("unknown compute bake image")?.lifetime = TableLifetime::Transient;
         let orig = &program.modules[bake.module];
-        let (code, _) = shader(orig.naga.clone(), &orig.name, None, 4, ImageFormat::Rgba16Float)?;
+        let (code, _) = shader(orig.naga.clone(), &orig.name, None, 4, ImageFormat::Rgba16Float, None)?;
         let mut bake = bake.clone();
         bake.module = push_module(&mut b.bundle, code.into_bytes().into_boxed_slice());
-        execution.initializers.push(append_bake(&mut b, &bake, texture)?);
+        let init = append_bake(&mut b, &bake, texture, None, &mut execution)?;
+        execution.initializers.push(init);
     }
-    execution.ranges = buffer_ranges(&b.bundle);
+    execution.ranges = buffer_ranges(&b.bundle, &compute.view_overrides);
+    prune_bundle_for_target(&mut b.bundle, &mut execution, &mut b.pass_labels, target, det_only, host_features)?;
     b.bundle.tables.extend(execution.table());
-    Ok(b.bundle)
+    Ok((b.bundle, b.pass_labels))
 }
 
 fn path_inputs(b: &mut Builder, program: &Program, path: &crate::emit::paths::PathTrace) -> Result<[(Address, TableId); 5]> {
@@ -552,7 +1079,7 @@ fn path_inputs(b: &mut Builder, program: &Program, path: &crate::emit::paths::Pa
 
 pub fn lower_twin(ir: naga::Module, lut: &[f32], kind: [u32; 4], rows_bytes: u64, params: Vec<ParamMeta>, frame: Vec<u8>, samples: &[f32]) -> Result<(Bundle, TableId, TableId)> {
     if !samples.len().is_multiple_of(8) || samples.is_empty() { return Err("invalid twin sample extent".into()); }
-    let (count, (code, bindings), mut b) = (u32::try_from(samples.len() / 8).map_err(|_| "too many twin samples")?, shader(ir, "twin", None, 4, ImageFormat::Rgba16Float)?, Builder::default());
+    let (count, (code, bindings), mut b) = (u32::try_from(samples.len() / 8).map_err(|_| "too many twin samples")?, shader(ir, "twin", None, 4, ImageFormat::Rgba16Float, None)?, Builder::default());
     b.module(code, bindings);
     b.bundle.params = params;
     let rows = b.empty(4, u32::try_from(rows_bytes / 4).map_err(|_| "twin row extent")?, TableLifetime::External);

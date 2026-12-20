@@ -5,6 +5,22 @@ use loft_std::bundle::passes;
 use std::sync::Arc;
 use wgpu::{BindingType, BufferUsages as B, TextureUsages as T, TextureViewDimension as V};
 
+/// Safe metadata snapshot for one table in a loaded instance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TableInfo {
+    pub id: TableId,
+    pub format: ElemFormat,
+    pub lifetime: TableLifetime,
+    pub stride_bytes: u32,
+    pub capacity: u32,
+    pub active: u32,
+    pub byte_size: u64,
+    pub epoch: u64,
+    pub parity: u8,
+    pub is_texture: bool,
+    pub extent: Option<[u32; 3]>,
+}
+
 pub fn stale(stamp: Option<u64>, epochs: impl IntoIterator<Item = u64>) -> bool {
     stamp.is_none_or(|s| epochs.into_iter().any(|e| e > s))
 }
@@ -20,11 +36,11 @@ pub fn check_buffer(size: u64, usage: B, min: u64, required: B) -> Result<()> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TextureShape {
-    size: wgpu::Extent3d,
-    dim: wgpu::TextureDimension,
-    format: wgpu::TextureFormat,
-    samples: u32,
-    mips: u32,
+    pub(crate) size: wgpu::Extent3d,
+    pub(crate) dim: wgpu::TextureDimension,
+    pub(crate) format: wgpu::TextureFormat,
+    pub(crate) samples: u32,
+    pub(crate) mips: u32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -136,6 +152,7 @@ pub fn buffer_usage(bundle: &Bundle, table: TableId) -> B {
         if pass.bindings.iter().any(|b| b.resource == table) { usage |= B::STORAGE; }
         match &pass.run {
             PassRun::Compute { dispatch: DispatchExtent::Indirect { buf, .. }, .. } if *buf == table => usage |= B::INDIRECT,
+            PassRun::PassLoop { cond_buf: Some((buf, _)), .. } if *buf == table => usage |= B::STORAGE,
             PassRun::RenderBundle { draws, .. } => for draw in draws {
                 if draw.args == table { usage |= B::INDIRECT; }
                 if draw.vertex == Some(table) { usage |= B::VERTEX; }
@@ -175,8 +192,11 @@ pub fn render_bundle_stale(draws: &[IndirectDraw], cached_epoch: u64, epoch: imp
 
 pub enum Resource {
     Buffer(Option<Arc<wgpu::Buffer>>),
+    PingPongBuffer([Arc<wgpu::Buffer>; 2]),
+    SlabBuffer { slabs: Vec<Arc<wgpu::Buffer>>, slab_size: u64, total_size: u64 },
     Texture(TextureBinding),
     Attachment(wgpu::TextureView, TextureDecl),
+    PingPongAttachment([wgpu::TextureView; 2], TextureDecl),
     Sampler(wgpu::Sampler),
     AccelerationStructure(wgpu::Tlas),
     VacantAccelerationStructure,
@@ -185,23 +205,75 @@ pub enum Resource {
 pub enum TextureBinding { Vacant, Declared(TextureContract), Bound(TextureContract, Arc<wgpu::Texture>) }
 
 impl Resource {
-    pub fn texture(&self) -> Option<Arc<wgpu::Texture>> {
+    pub fn texture(&self) -> Option<Arc<wgpu::Texture>> { self.texture_slot(0) }
+
+    pub fn texture_slot(&self, slot: usize) -> Option<Arc<wgpu::Texture>> {
         match self {
             Self::Texture(TextureBinding::Bound(_, t)) => Some(Arc::clone(t)),
             Self::Attachment(v, _) => Some(Arc::new(v.texture().clone())),
-            Self::Buffer(_) | Self::Sampler(_) | Self::AccelerationStructure(_)
-            | Self::VacantAccelerationStructure | Self::HostAttachment | Self::Texture(_) => None,
+            Self::PingPongAttachment(views, _) => Some(Arc::new(views[slot & 1].texture().clone())),
+            Self::Buffer(_) | Self::PingPongBuffer(_) | Self::SlabBuffer { .. } | Self::Sampler(_)
+            | Self::AccelerationStructure(_) | Self::VacantAccelerationStructure | Self::HostAttachment
+            | Self::Texture(TextureBinding::Vacant | TextureBinding::Declared(_)) => None,
         }
     }
-    pub fn buffer(&self) -> Option<&Arc<wgpu::Buffer>> {
-        if let Self::Buffer(buf) = self { buf.as_ref() } else { None }
+
+    pub fn buffer(&self) -> Option<&Arc<wgpu::Buffer>> { self.buffer_slot(0) }
+
+    pub fn buffer_slot(&self, slot: usize) -> Option<&Arc<wgpu::Buffer>> {
+        match self {
+            Self::Buffer(buf) => buf.as_ref(),
+            Self::PingPongBuffer(bufs) => Some(&bufs[slot & 1]),
+            Self::SlabBuffer { .. } | Self::Texture(_) | Self::Attachment(..) | Self::PingPongAttachment(..)
+            | Self::Sampler(_) | Self::AccelerationStructure(_) | Self::VacantAccelerationStructure
+            | Self::HostAttachment => None,
+        }
     }
-    pub fn bytes(&self) -> Result<&wgpu::Buffer> {
-        self.buffer().map(Arc::as_ref).ok_or(RunnerError::AbiMismatch)
+
+    pub fn bytes(&self) -> Result<&wgpu::Buffer> { self.bytes_slot(0) }
+
+    pub fn bytes_slot(&self, slot: usize) -> Result<&wgpu::Buffer> {
+        self.buffer_slot(slot).map(Arc::as_ref).ok_or(RunnerError::AbiMismatch)
     }
-    pub fn attachment(&self) -> Option<(&wgpu::TextureView, TextureDecl)> {
-        if let Self::Attachment(view, decl) = self { Some((view, *decl)) } else { None }
+
+    pub fn attachment(&self) -> Option<(&wgpu::TextureView, TextureDecl)> { self.attachment_slot(0) }
+
+    pub fn attachment_slot(&self, slot: usize) -> Option<(&wgpu::TextureView, TextureDecl)> {
+        match self {
+            Self::Attachment(view, decl) => Some((view, *decl)),
+            Self::PingPongAttachment(views, decl) => Some((&views[slot & 1], *decl)),
+            Self::Buffer(_) | Self::PingPongBuffer(_) | Self::SlabBuffer { .. } | Self::Texture(_)
+            | Self::Sampler(_) | Self::AccelerationStructure(_) | Self::VacantAccelerationStructure
+            | Self::HostAttachment => None,
+        }
     }
+
+    pub fn extent(&self) -> Option<[u32; 3]> {
+        match self {
+            Self::Texture(TextureBinding::Bound(c, _)) => Some([c.0.size.width, c.0.size.height, c.0.size.depth_or_array_layers]),
+            Self::Attachment(_, decl) | Self::PingPongAttachment(_, decl) => Some(decl.extent),
+            Self::Buffer(_) | Self::PingPongBuffer(_) | Self::SlabBuffer { .. }
+            | Self::Texture(TextureBinding::Vacant | TextureBinding::Declared(_))
+            | Self::Sampler(_) | Self::AccelerationStructure(_) | Self::VacantAccelerationStructure
+            | Self::HostAttachment => None,
+        }
+    }
+
+    pub fn byte_size(&self) -> u64 {
+        match self {
+            Self::Buffer(Some(b)) => b.size(),
+            Self::PingPongBuffer(bufs) => bufs[0].size(),
+            Self::SlabBuffer { total_size, .. } => *total_size,
+            Self::Buffer(None) | Self::Texture(_) | Self::Attachment(..) | Self::PingPongAttachment(..)
+            | Self::Sampler(_) | Self::AccelerationStructure(_) | Self::VacantAccelerationStructure
+            | Self::HostAttachment => 0,
+        }
+    }
+
+    pub fn is_texture(&self) -> bool {
+        matches!(self, Self::Texture(_) | Self::Attachment(..) | Self::PingPongAttachment(..))
+    }
+
     pub fn declare(&mut self, desc: &wgpu::TextureDescriptor<'_>) -> Result<()> {
         let Self::Texture(binding) = self else { return Err(RunnerError::AbiMismatch) };
         let expected = TextureContract::from(desc);
@@ -213,15 +285,39 @@ impl Resource {
         }
         Ok(())
     }
+
     pub fn adopt(&mut self, tex: Arc<wgpu::Texture>) -> Result<()> {
-        let Self::Texture(TextureBinding::Declared(c) | TextureBinding::Bound(c, _)) = self else {
-            return Err(RunnerError::AbiMismatch);
-        };
-        if TextureShape::from_handle(&tex) != c.0 || !tex.usage().contains(c.1) { return Err(RunnerError::AbiMismatch); }
-        *self = Self::Texture(TextureBinding::Bound(*c, tex));
-        Ok(())
+        self.swap_texture(tex).map(|_| ())
     }
+
+    pub fn swap_texture(&mut self, tex: Arc<wgpu::Texture>) -> Result<Option<Arc<wgpu::Texture>>> {
+        let Self::Texture(binding) = self else { return Err(RunnerError::AbiMismatch); };
+        let contract = match *binding {
+            TextureBinding::Declared(c) | TextureBinding::Bound(c, _) => c,
+            TextureBinding::Vacant => return Err(RunnerError::AbiMismatch),
+        };
+        if TextureShape::from_handle(&tex) != contract.0 || !tex.usage().contains(contract.1) {
+            return Err(RunnerError::AbiMismatch);
+        }
+        let prev = match std::mem::replace(binding, TextureBinding::Bound(contract, tex)) {
+            TextureBinding::Bound(_, old) => Some(old),
+            TextureBinding::Vacant | TextureBinding::Declared(_) => None,
+        };
+        Ok(prev)
+    }
+
     pub fn bind(&self, slot: &wgpu::BindGroupLayoutEntry, logical: u64, range: (u64, u64), limits: &wgpu::Limits) -> Result<Bound<'_>> {
+        self.bind_slot(slot, logical, range, limits, 0)
+    }
+
+    pub fn bind_slot(
+        &self,
+        slot: &wgpu::BindGroupLayoutEntry,
+        logical: u64,
+        range: (u64, u64),
+        limits: &wgpu::Limits,
+        parity_slot: usize,
+    ) -> Result<Bound<'_>> {
         if slot.count.is_some() { return Err(RunnerError::Unsupported("texture binding arrays")); }
         match (self, slot.ty) {
             (Self::Buffer(Some(buf)), BindingType::Buffer { .. }) => {
@@ -229,10 +325,30 @@ impl Resource {
                 let size = buffer_range(buf.size(), buf.usage(), logical, offset, size, slot, limits)?;
                 Ok(Bound::Buffer(wgpu::BufferBinding { buffer: buf, offset, size: Some(size) }))
             }
+            (Self::PingPongBuffer(bufs), BindingType::Buffer { .. }) => {
+                let buf = &bufs[parity_slot & 1];
+                let (offset, size) = range;
+                let size = buffer_range(buf.size(), buf.usage(), logical, offset, size, slot, limits)?;
+                Ok(Bound::Buffer(wgpu::BufferBinding { buffer: buf, offset, size: Some(size) }))
+            }
+            (Self::SlabBuffer { slabs, slab_size, total_size }, BindingType::Buffer { .. }) => {
+                let (offset, size) = range;
+                let end = offset.checked_add(size).ok_or(RunnerError::AbiMismatch)?;
+                if size == 0 || end > *total_size || offset / *slab_size != (end - 1) / *slab_size {
+                    return Err(RunnerError::AbiMismatch);
+                }
+                let slab_idx = (offset / *slab_size) as usize;
+                let slab = slabs.get(slab_idx).ok_or(RunnerError::UnknownResource)?;
+                let local_off = offset % *slab_size;
+                let buf_size = buffer_range(slab.size(), slab.usage(), slab.size(), local_off, size, slot, limits)?;
+                Ok(Bound::Buffer(wgpu::BufferBinding { buffer: slab, offset: local_off, size: Some(buf_size) }))
+            }
             (Self::Texture(TextureBinding::Bound(_, tex)), BindingType::Texture { .. } | BindingType::StorageTexture { .. }) =>
                 Ok(Bound::Image(texture_view(tex, slot.ty)?)),
             (Self::Attachment(view, _), BindingType::Texture { .. } | BindingType::StorageTexture { .. }) =>
                 Ok(Bound::Image(view.clone())),
+            (Self::PingPongAttachment(views, _), BindingType::Texture { .. } | BindingType::StorageTexture { .. }) =>
+                Ok(Bound::Image(views[parity_slot & 1].clone())),
             (Self::Sampler(sampler), BindingType::Sampler(_)) => Ok(Bound::Sampler(sampler)),
             (Self::AccelerationStructure(tlas), BindingType::AccelerationStructure { vertex_return: false }) =>
                 Ok(Bound::AccelerationStructure(tlas)),
@@ -259,17 +375,49 @@ impl<'a> Bound<'a> {
 }
 
 impl crate::Table {
-    fn replace(&mut self, epoch: &mut u64, update: impl FnOnce(&mut Resource) -> Result<()>) -> Result<()> {
+    pub(crate) fn replace<T>(&mut self, epoch: &mut u64, update: impl FnOnce(&mut Resource) -> Result<T>) -> Result<T> {
         let next = next_epoch(*epoch)?;
-        update(&mut self.resource)?;
+        let out = update(&mut self.resource)?;
         self.epoch = next;
+        self.content_epoch = self.content_epoch.saturating_add(1);
         *epoch = next;
-        Ok(())
+        Ok(out)
+    }
+
+    pub(crate) fn mark_content_dirty(&mut self) {
+        self.content_epoch = self.content_epoch.saturating_add(1);
+    }
+
+    pub(crate) fn info(&self) -> TableInfo {
+        TableInfo {
+            id: self.decl.id,
+            format: self.decl.format,
+            lifetime: self.decl.lifetime,
+            stride_bytes: self.decl.stride_bytes,
+            capacity: self.decl.capacity,
+            active: self.active,
+            byte_size: self.resource.byte_size(),
+            epoch: self.epoch,
+            parity: self.parity,
+            is_texture: self.resource.is_texture(),
+            extent: self.resource.extent(),
+        }
     }
 }
 
 impl Runner {
+    /// Inspect a table's declared ABI, current active row count, epoch, parity, and dimensions.
+    pub fn table_info(&self, inst: InstanceId, table: TableId) -> Option<TableInfo> {
+        self.instances.get(inst.0 as usize)?.tables.get(&table).map(crate::Table::info)
+    }
+
     pub fn bind_external_buffer(&mut self, inst: InstanceId, table: TableId, buf: Arc<wgpu::Buffer>) -> Result<()> {
+        self.swap_external_buffer(inst, table, buf).map(|_| ())
+    }
+
+    /// Atomically replace an external/buffer table handle (e.g. M->L ping-pong swap) without recompiling pipelines,
+    /// returning the previously bound buffer so the caller can recycle it.
+    pub fn swap_external_buffer(&mut self, inst: InstanceId, table: TableId, buf: Arc<wgpu::Buffer>) -> Result<Option<Arc<wgpu::Buffer>>> {
         let limits = self.device.limits();
         let i = self.instance(inst)?;
         let t = i.tables.get_mut(&table).ok_or(RunnerError::UnknownResource)?;
@@ -282,9 +430,12 @@ impl Runner {
         }
         check_buffer(buf.size(), buf.usage(), logical, required)?;
         i.compute.check_buffer(table, buf.size(), buf.usage(), logical, &limits)?;
-        t.replace(&mut i.resource_epoch, |r| { *r = Resource::Buffer(Some(buf)); Ok(()) })?;
+        let prev = t.replace(&mut i.resource_epoch, |r| {
+            let Resource::Buffer(slot) = r else { return Err(RunnerError::AbiMismatch); };
+            Ok(slot.replace(buf))
+        })?;
         if t.decl.lifetime == TableLifetime::External { t.active = t.decl.capacity; }
-        Ok(())
+        Ok(prev)
     }
 
     /// Adopt or replace a TLAS created on this runner's device. Load the bundle with
@@ -339,16 +490,23 @@ impl Runner {
     }
 
     pub fn bind_external_texture(&mut self, inst: InstanceId, table: TableId, tex: Arc<wgpu::Texture>) -> Result<()> {
+        self.swap_external_texture(inst, table, tex).map(|_| ())
+    }
+
+    /// Replace a declared external texture handle without recompiling pipelines, returning the previous handle.
+    pub fn swap_external_texture(&mut self, inst: InstanceId, table: TableId, tex: Arc<wgpu::Texture>) -> Result<Option<Arc<wgpu::Texture>>> {
         let i = self.instance(inst)?;
         let t = i.tables.get_mut(&table).ok_or(RunnerError::UnknownResource)?;
-        t.replace(&mut i.resource_epoch, |r| r.adopt(tex))
+        t.replace(&mut i.resource_epoch, |r| r.swap_texture(tex))
     }
 
     pub fn export_buffer(&self, inst: InstanceId, table: TableId) -> Option<Arc<wgpu::Buffer>> {
-        self.instances.get(inst.0 as usize)?.tables.get(&table)?.buffer().map(Arc::clone)
+        let t = self.instances.get(inst.0 as usize)?.tables.get(&table)?;
+        t.resource.buffer_slot(usize::from(t.parity)).map(Arc::clone)
     }
 
     pub fn export_texture(&self, inst: InstanceId, table: TableId) -> Option<Arc<wgpu::Texture>> {
-        self.instances.get(inst.0 as usize)?.tables.get(&table)?.texture()
+        let t = self.instances.get(inst.0 as usize)?.tables.get(&table)?;
+        t.resource.texture_slot(usize::from(t.parity))
     }
 }

@@ -8,12 +8,13 @@ mod provenance;
 mod shade_schedule;
 mod shader;
 
-pub use loft_check::{Prog, TWIN_LIGHT, bsdf, check, kind_space, pose_field, source, world};
+pub use loft_check::{Prog, TWIN_LIGHT, bsdf, check, diagnostics, kind_space, pose_field, source, world};
 pub use loft_emit::emit;
 pub use loft_eval::{ad, eval, lip};
 pub use loft_gltf as gltf;
 pub use loft_parse as parse;
 pub use pipeline::param_key;
+pub use telemetry::{BudgetDiagnostic, BundleBudget, PassBudget, audit_bundle, audit_prepared};
 
 use crate::program::{Draw, Program};
 use eval::{Eval, RowVal, Tables, Val};
@@ -90,6 +91,9 @@ pub struct AuthoredCompute {
     standalone: bool, positions: Vec<usize>, labels: Vec<String>, pub bundle: loft_ir::Bundle, pub tables: BTreeMap<String, loft_ir::TableId>,
     pub determinism: BTreeMap<loft_ir::TableId, Determinism>, pub truth: BTreeMap<String, loft_ir::Verdict>,
     pub tiers: BTreeMap<String, Determinism>, producers: BTreeMap<loft_ir::TableId, Span>,
+    pub(crate) execution: loft_ir::execution::Execution,
+    pub(crate) view_overrides: BTreeMap<(loft_ir::PassId, loft_ir::TableId, bool), (u64, u64)>,
+    pub(crate) dirty_table_names: Vec<(usize, String)>,
 }
 
 pub struct CpuQuery { pub trace: f32, pub visible: f32, pub material: [f32; 3], pub surf_p: [f32; 3], pub surf_n: [f32; 3] }
@@ -207,14 +211,99 @@ fn as_v3(v: &RowVal, span: Span) -> Res<[f32; 3]> {
     if let RowVal::V(c) = v && let [x, y, z] = c.as_slice() { Ok([*x, *y, *z]) } else { fail(Code::E003, span, format!("expected a vec3, found {v:?}"), "pass vec3(x, y, z) or Pt[S](...)") }
 }
 
+/// Compile-time target profile controlling whether `tier requires(...)` groups stay fat or are pruned.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum BuildTarget {
+    /// Emit one fat `.loftb` retaining every declared capability tier.
+    #[default]
+    Portable,
+    /// Prune each `VariantGroup` to the best tier supported by the host features.
+    Native,
+    /// Prune strictly to baseline WebGPU (`features = empty`, 16 KiB shmem, 128 MiB storage binding).
+    WebGpuBaseline,
+    /// Prune to Apple M4 Metal profile (`F16 | SUBGROUPS | INT_ATOMICS | MULTI_DRAW_INDIRECT | RAY_QUERY`, 32 KiB shmem, 1 GiB storage binding).
+    MetalM4,
+    /// Prune to Vulkan RTX profile (`F16 | SUBGROUPS | FLOAT32_ATOMICS | COOP_MATRIX | RAY_QUERY | PACKED_INT8_DOT | INT_ATOMICS | MULTI_DRAW_INDIRECT | BINDLESS_TEXTURES`, 48 KiB shmem, 2 GiB storage binding).
+    VulkanRtx,
+}
+
+impl BuildTarget {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "portable" => Some(Self::Portable),
+            "native" => Some(Self::Native),
+            "webgpu-baseline" | "webgpu_baseline" => Some(Self::WebGpuBaseline),
+            "metal-m4" | "metal_m4" => Some(Self::MetalM4),
+            "vulkan-rtx" | "vulkan_rtx" => Some(Self::VulkanRtx),
+            _ => None,
+        }
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Portable => "portable",
+            Self::Native => "native",
+            Self::WebGpuBaseline => "webgpu-baseline",
+            Self::MetalM4 => "metal-m4",
+            Self::VulkanRtx => "vulkan-rtx",
+        }
+    }
+
+    pub const fn is_fat(self) -> bool {
+        matches!(self, Self::Portable)
+    }
+
+    pub const fn profile_limits(self, host_features: loft_ir::GpuFeatures) -> (loft_ir::GpuFeatures, u32, u64) {
+        use loft_ir::GpuFeatures as F;
+        match self {
+            Self::Portable => (host_features, u32::MAX, u64::MAX),
+            Self::Native => (host_features, 64 * 1024, 512 * 1024 * 1024),
+            Self::WebGpuBaseline => (
+                F::empty(),
+                loft_ir::execution::PORTABLE_MAX_WORKGROUP_STORAGE,
+                loft_ir::execution::PORTABLE_MAX_STORAGE_BINDING,
+            ),
+            Self::MetalM4 => (
+                F::from_bits_truncate(
+                    F::F16.bits() | F::SUBGROUPS.bits() | F::INT_ATOMICS.bits()
+                        | F::MULTI_DRAW_INDIRECT.bits() | F::RAY_QUERY.bits(),
+                ),
+                32 * 1024,
+                1024 * 1024 * 1024,
+            ),
+            Self::VulkanRtx => (
+                F::from_bits_truncate(
+                    F::F16.bits() | F::SUBGROUPS.bits() | F::FLOAT32_ATOMICS.bits()
+                        | F::COOP_MATRIX.bits() | F::RAY_QUERY.bits() | F::PACKED_INT8_DOT.bits()
+                        | F::INT_ATOMICS.bits() | F::MULTI_DRAW_INDIRECT.bits() | F::BINDLESS_TEXTURES.bits(),
+                ),
+                48 * 1024,
+                2 * 1024 * 1024 * 1024,
+            ),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
-pub struct CompileOptions<'a> { pub overrides: &'a [(String, f64)], pub samples: &'a [program::MotionSample], pub cache: &'a Path, pub aov: emit::Aov, pub features: loft_ir::GpuFeatures }
+pub struct CompileOptions<'a> {
+    pub overrides: &'a [(String, f64)], pub samples: &'a [program::MotionSample], pub cache: &'a Path,
+    pub aov: emit::Aov, pub features: loft_ir::GpuFeatures, pub target: BuildTarget, pub det_only: bool,
+}
 impl Default for CompileOptions<'_> {
-    fn default() -> Self { Self { overrides: &[], samples: &[], cache: Path::new("target/loft_cache"), aov: emit::Aov::Beauty, features: loft_ir::GpuFeatures::empty() } }
+    fn default() -> Self {
+        Self {
+            overrides: &[], samples: &[], cache: Path::new("target/loft_cache"),
+            aov: emit::Aov::Beauty, features: loft_ir::GpuFeatures::empty(),
+            target: BuildTarget::Portable, det_only: false,
+        }
+    }
 }
 impl<'a> CompileOptions<'a> {
     pub fn with_cache(mut self, cache: &'a Path) -> Self { self.cache = cache; self }
     pub fn with_aov(mut self, aov: emit::Aov) -> Self { self.aov = aov; self }
+    pub fn with_features(mut self, features: loft_ir::GpuFeatures) -> Self { self.features = features; self }
+    pub fn with_target(mut self, target: BuildTarget) -> Self { self.target = target; self }
+    pub fn with_det_only(mut self, det_only: bool) -> Self { self.det_only = det_only; self }
 }
 
 pub fn compile_with(src: &Graph, opts: &CompileOptions<'_>) -> Res<(Program, Report, Compiled)> { pipeline::compile(src, opts) }
@@ -224,6 +313,7 @@ pub fn compile_snapshot(src: &Graph, overrides: &[(String, f64)], samples: &[pro
 pub fn compile_snapshot_aov(src: &Graph, overrides: &[(String, f64)], samples: &[program::MotionSample], aov: emit::Aov) -> Res<(Program, Report, Compiled)> { compile_with(src, &CompileOptions { overrides, samples, aov, ..Default::default() }) }
 pub fn compile_aov(src: &Graph, overrides: &[(String, f64)], aov: emit::Aov) -> Res<(Program, Report, Compiled)> { compile_with(src, &CompileOptions { overrides, aov, ..Default::default() }) }
 pub fn compile_for_device(src: &Graph, overrides: &[(String, f64)], aov: emit::Aov, features: loft_ir::GpuFeatures) -> Res<(Program, Report, Compiled)> { compile_with(src, &CompileOptions { overrides, aov, features, ..Default::default() }) }
+pub fn compile_for_target(src: &Graph, overrides: &[(String, f64)], target: BuildTarget, det_only: bool) -> Res<(Program, Report, Compiled)> { compile_with(src, &CompileOptions { overrides, target, det_only, ..Default::default() }) }
 
 pub mod bake_tex;
 pub mod program;

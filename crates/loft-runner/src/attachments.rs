@@ -1,5 +1,6 @@
 use crate::{Result, RunnerError};
 use loft_ir::*;
+use std::collections::BTreeSet;
 use wgpu::{CompareFunction, LoadOp, Operations, RenderBundleDepthStencil, StoreOp, TextureFormat, TextureView};
 
 pub struct Color { pub view: TextureView, pub ops: Operations<wgpu::Color> }
@@ -73,20 +74,57 @@ impl Attachments {
 
     pub fn views<'a>(
         &self, target: &Target<'_>, internal: impl Fn(TableId) -> Option<(&'a TextureView, TextureDecl)>,
-        written: &mut std::collections::BTreeSet<TableId>,
+        written: &mut BTreeSet<TableId>,
     ) -> (Vec<Color>, Option<Depth>) {
-        // Internal targets are cleared on their first writer each frame. Caller targets always load.
-        let mut clear = |id, color: Option<[f64; 4]>| color.filter(|_| written.insert(id));
+        let empty = BTreeSet::new();
+        self.views_with_persistence(target, internal, written, &empty, &empty)
+    }
+
+    pub fn views_with_persistence<'a>(
+        &self,
+        target: &Target<'_>,
+        internal: impl Fn(TableId) -> Option<(&'a TextureView, TextureDecl)>,
+        written: &mut BTreeSet<TableId>,
+        persistent: &BTreeSet<TableId>,
+        force_clear: &BTreeSet<TableId>,
+    ) -> (Vec<Color>, Option<Depth>) {
+        // Internal non-persistent targets clear on their first writer each frame.
+        // Persistent targets use LoadOp::Load unless in `force_clear` (first frame / resize / reset_on_cut).
+        // Caller targets always load.
+        let mut clear = |id: TableId, color: Option<[f64; 4]>, default_clear: [f64; 4]| {
+            if !written.insert(id) {
+                return None;
+            }
+            if persistent.contains(&id) {
+                if force_clear.contains(&id) {
+                    Some(color.unwrap_or(default_clear))
+                } else {
+                    None
+                }
+            } else {
+                color
+            }
+        };
         let colors = self.colors.iter().map(|t| {
             let (view, color) = internal(t.table).map_or((target.color, None), |(view, decl)| (view, decl.clear));
-            Color { view: view.clone(), ops: stored(clear(t.table, color).map(|[r, g, b, a]| wgpu::Color { r, g, b, a })) }
+            let op_clear = if internal(t.table).is_some() {
+                clear(t.table, color, [0.0, 0.0, 0.0, 0.0])
+            } else {
+                None
+            };
+            Color { view: view.clone(), ops: stored(op_clear.map(|[r, g, b, a]| wgpu::Color { r, g, b, a })) }
         }).collect();
         let depth = self.depth.as_ref().map(|t| {
-            let (view, value) = match internal(t.table) {
-                Some((view, decl)) => (view, decl.clear),
-                None => (target.depth.expect("validated host depth"), None),
+            let (view, value, is_internal) = match internal(t.table) {
+                Some((view, decl)) => (view, decl.clear, true),
+                None => (target.depth.expect("validated host depth"), None, false),
             };
-            Depth { view: view.clone(), ops: t.write.then(|| stored(clear(t.table, value).map(|c| c[0] as f32))) }
+            let op_clear = if is_internal {
+                clear(t.table, value, [1.0, 0.0, 0.0, 0.0])
+            } else {
+                None
+            };
+            Depth { view: view.clone(), ops: t.write.then(|| stored(op_clear.map(|c| c[0] as f32))) }
         });
         (colors, depth)
     }

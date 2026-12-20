@@ -1,13 +1,24 @@
 //! Checked allocations and byte ranges for the table ABI.
 use crate::{Result, RunnerError, interop::{Resource, TextureBinding}};
 use loft_ir::{*, execution::{self, Execution, SamplerSpec}};
-use loft_std::bundle::{Resources, Role};
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use loft_std::bundle::{Role, passes};
+use std::{collections::{BTreeMap, BTreeSet, btree_map::Entry}, sync::Arc};
 use wgpu::TextureUsages as T;
 
+/// Maximum backing slab size (128 MiB) for transparent multi-slab tables exceeding `max_buffer_size`.
+pub const SLAB_SIZE: u64 = 128 * 1024 * 1024;
+
 pub enum Allocation {
-    Buffer(u64), ExternalBuffer, Texture, Attachment(TextureDecl),
-    Sampler(Option<SamplerSpec>), AccelerationStructure, HostAttachment,
+    Buffer(u64),
+    PingPongBuffer(u64),
+    SlabBuffer { total_size: u64, slab_size: u64 },
+    ExternalBuffer,
+    Texture,
+    Attachment(TextureDecl),
+    PingPongAttachment(TextureDecl),
+    Sampler(Option<SamplerSpec>),
+    AccelerationStructure,
+    HostAttachment,
 }
 
 pub fn allocations<'a>(b: &'a Bundle, limits: &wgpu::Limits) -> Result<Vec<(&'a TableDecl, u32, Allocation)>> {
@@ -17,13 +28,13 @@ pub fn allocations<'a>(b: &'a Bundle, limits: &wgpu::Limits) -> Result<Vec<(&'a 
 pub fn allocations_with_execution<'a>(
     b: &'a Bundle, limits: &wgpu::Limits, exec: &Execution,
 ) -> Result<Vec<(&'a TableDecl, u32, Allocation)>> {
-    let roles = Resources::new(b)?;
+    let roles = resolve_roles(b)?;
     let mut samplers: BTreeMap<_, _> = exec.samplers.iter().map(|spec| (spec.table, *spec)).collect();
     if samplers.len() != exec.samplers.len() { return Err(RunnerError::AbiMismatch); }
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
     for t in b.tables.iter().filter(|t| t.id != execution::DESCRIPTOR) {
-        let role = roles.role(t.id);
+        let role = roles.get(&t.id).copied().unwrap_or(Role::Buffer);
         if !seen.insert(t.id) || t.stride_bytes == 0 || !t.stride_bytes.is_multiple_of(4)
             || !t.initial.len().is_multiple_of(t.stride_bytes as usize)
             || matches!(t.format, ElemFormat::Struct(i) if b.struct_layouts.get(i as usize).is_none_or(|s| s.stride_bytes != t.stride_bytes))
@@ -39,20 +50,151 @@ pub fn allocations_with_execution<'a>(
         }
         let alloc = match role {
             Role::Buffer if t.lifetime == TableLifetime::External => Allocation::ExternalBuffer,
-            Role::Buffer => Allocation::Buffer(bounds(t, t.capacity, limits)?),
+            Role::Buffer if t.lifetime == TableLifetime::PingPong => Allocation::PingPongBuffer(bounds(t, t.capacity, limits)?),
+            Role::Buffer => allocate_buffer_plan(b, exec, t, limits)?,
             Role::Texture => Allocation::Texture,
-            Role::Attachment(desc) => Allocation::Attachment(desc),
+            Role::Attachment(mut desc) => {
+                if (desc.extent[0] == 0 || desc.extent[1] == 0) && exec.view_target(t.id).is_some() {
+                    desc.extent[0] = desc.extent[0].max(1);
+                    desc.extent[1] = desc.extent[1].max(1);
+                }
+                if t.lifetime == TableLifetime::PingPong {
+                    Allocation::PingPongAttachment(desc)
+                } else {
+                    Allocation::Attachment(desc)
+                }
+            }
             Role::Sampler => Allocation::Sampler(samplers.remove(&t.id)),
             Role::AccelerationStructure => Allocation::AccelerationStructure,
             Role::HostAttachment => Allocation::HostAttachment,
         };
         out.push((t, active, alloc));
     }
-    if b.rows.values().any(|id| !seen.contains(id) || !matches!(roles.role(*id), Role::Buffer)) {
+    if b.rows.values().any(|id| !seen.contains(id) || !matches!(roles.get(id).copied().unwrap_or(Role::Buffer), Role::Buffer)) {
         return Err(RunnerError::UnknownResource);
     }
     if !samplers.is_empty() { return Err(RunnerError::AbiMismatch); }
     Ok(out)
+}
+
+fn resolve_roles(bundle: &Bundle) -> Result<BTreeMap<TableId, Role>> {
+    let tables: BTreeMap<_, _> = bundle.tables.iter().map(|t| (t.id, t.lifetime)).collect();
+    let mut roles = BTreeMap::new();
+    for t in &bundle.resources.textures {
+        if !matches!(tables.get(&t.table), Some(TableLifetime::External | TableLifetime::PingPong))
+            || roles.insert(t.table, Role::Attachment(*t)).is_some()
+        {
+            return Err(RunnerError::AbiMismatch);
+        }
+    }
+    for &id in &bundle.resources.comparison_samplers {
+        if tables.get(&id) != Some(&TableLifetime::External) || roles.insert(id, Role::Sampler).is_some() {
+            return Err(RunnerError::AbiMismatch);
+        }
+    }
+    let (mut host_color, mut host_depth) = (None, None);
+    for pass in passes(&bundle.passes) {
+        match &pass.run {
+            PassRun::Compute { .. } | PassRun::ComputeFusedTicks { .. } | PassRun::ComputeNonDetTicks { .. }
+            | PassRun::PassLoop { .. } => {}
+            PassRun::GenerateMips { texture } => assign_role(&tables, &mut roles, *texture, Role::Texture)?,
+            PassRun::RenderBundle { draws, color_targets, depth, .. } => {
+                for id in color_targets.iter().map(|t| t.table) {
+                    assign_attachment(&tables, &mut roles, &mut host_color, id)?;
+                }
+                if let Some(depth) = depth {
+                    assign_attachment(&tables, &mut roles, &mut host_depth, depth.table)?;
+                }
+                for id in draws.iter().filter_map(|d| d.vertex) {
+                    assign_role(&tables, &mut roles, id, Role::Buffer)?;
+                }
+            }
+        }
+        for b in &pass.bindings {
+            let role = match b.access {
+                BindAccess::ReadStorage | BindAccess::ReadWriteStorage => Role::Buffer,
+                BindAccess::SampledTex | BindAccess::StorageTex | BindAccess::BindlessTexArray => Role::Texture,
+                BindAccess::Sampler => Role::Sampler,
+                BindAccess::AccelerationStructure => Role::AccelerationStructure,
+            };
+            assign_role(&tables, &mut roles, b.resource, role)?;
+        }
+    }
+    if host_color.is_some() && host_color == host_depth { return Err(RunnerError::AbiMismatch); }
+    Ok(roles)
+}
+
+fn assign_role(tables: &BTreeMap<TableId, TableLifetime>, roles: &mut BTreeMap<TableId, Role>, id: TableId, role: Role) -> Result<()> {
+    let lifetime = *tables.get(&id).ok_or(RunnerError::AbiMismatch)?;
+    match roles.entry(id) {
+        Entry::Vacant(e) if !matches!(role, Role::Sampler) || lifetime == TableLifetime::External => { e.insert(role); Ok(()) }
+        Entry::Occupied(e) if matches!((e.get(), role), (Role::Buffer, Role::Buffer) | (Role::Texture | Role::Attachment(_), Role::Texture)
+            | (Role::Sampler, Role::Sampler) | (Role::AccelerationStructure, Role::AccelerationStructure)) => Ok(()),
+        Entry::Vacant(_) | Entry::Occupied(_) => Err(RunnerError::AbiMismatch),
+    }
+}
+
+fn assign_attachment(
+    tables: &BTreeMap<TableId, TableLifetime>, roles: &mut BTreeMap<TableId, Role>,
+    host: &mut Option<TableId>, id: TableId,
+) -> Result<()> {
+    match roles.get(&id) {
+        Some(Role::Attachment(_)) => Ok(()),
+        None | Some(Role::HostAttachment) if tables.get(&id).is_none_or(|l| *l == TableLifetime::External) => {
+            if *host.get_or_insert(id) != id {
+                return Err(RunnerError::Unsupported("multiple host attachments of one kind"));
+            }
+            roles.insert(id, Role::HostAttachment);
+            Ok(())
+        }
+        None | Some(Role::HostAttachment | Role::Buffer | Role::Texture | Role::Sampler | Role::AccelerationStructure) =>
+            Err(RunnerError::AbiMismatch),
+    }
+}
+
+fn allocate_buffer_plan(b: &Bundle, exec: &Execution, t: &TableDecl, limits: &wgpu::Limits) -> Result<Allocation> {
+    let total_size = u64::from(t.capacity) * u64::from(t.stride_bytes);
+    if matches!(t.lifetime, TableLifetime::DynamicArena { max_rows } if t.capacity > max_rows) {
+        return Err(RunnerError::Capacity);
+    }
+    if total_size <= limits.max_buffer_size {
+        return Ok(Allocation::Buffer(total_size));
+    }
+    if !matches!(t.lifetime, TableLifetime::Static | TableLifetime::Transient) {
+        return Err(RunnerError::Capacity);
+    }
+    let slab_size = slab_eligible(b, exec, t.id, total_size, limits).ok_or(RunnerError::Capacity)?;
+    Ok(Allocation::SlabBuffer { total_size, slab_size })
+}
+
+fn slab_eligible(b: &Bundle, exec: &Execution, table: TableId, total_size: u64, limits: &wgpu::Limits) -> Option<u64> {
+    let align = u64::from(limits.min_storage_buffer_offset_alignment).max(4);
+    let raw = SLAB_SIZE.min(limits.max_buffer_size).min(limits.max_storage_buffer_binding_size);
+    let slab_size = (raw / align) * align;
+    if slab_size == 0 || total_size == 0 { return None; }
+    let views: BTreeMap<_, _> = exec.ranges.iter().map(|r| ((r.pass, r.group, r.slot), (r.offset, r.size))).collect();
+    for pass in passes(&b.passes) {
+        match &pass.run {
+            PassRun::Compute { dispatch: DispatchExtent::Indirect { buf, .. }, .. } if *buf == table => return None,
+            PassRun::RenderBundle { draws, .. } if draws.iter().any(|d| d.args == table || d.vertex == Some(table) || d.index == Some(table)) => {
+                return None;
+            }
+            PassRun::Compute { .. } | PassRun::ComputeFusedTicks { .. } | PassRun::ComputeNonDetTicks { .. }
+            | PassRun::RenderBundle { .. } | PassRun::PassLoop { .. } | PassRun::GenerateMips { .. } => {}
+        }
+        for binding in &pass.bindings {
+            if binding.resource != table { continue; }
+            let &(offset, size) = views.get(&(pass.id, binding.group, binding.slot))?;
+            let end = offset.checked_add(size)?;
+            if size == 0 || size > slab_size || end > total_size
+                || offset / slab_size != (end - 1) / slab_size
+                || !(offset % slab_size).is_multiple_of(align)
+            {
+                return None;
+            }
+        }
+    }
+    Some(slab_size)
 }
 
 pub fn bounds(t: &TableDecl, n: u32, limits: &wgpu::Limits) -> Result<u64> {
@@ -94,6 +236,18 @@ pub fn attachment(t: TextureDecl, limits: &wgpu::Limits) -> Result<wgpu::Texture
     })
 }
 
+pub(crate) fn recreate_attachment(d: &wgpu::Device, desc: TextureDecl, ping_pong: bool) -> Result<Resource> {
+    let tex_desc = attachment(desc, &d.limits())?;
+    if ping_pong {
+        let v0 = d.create_texture(&tex_desc).create_view(&Default::default());
+        let v1 = d.create_texture(&tex_desc).create_view(&Default::default());
+        Ok(Resource::PingPongAttachment([v0, v1], desc))
+    } else {
+        let v = d.create_texture(&tex_desc).create_view(&Default::default());
+        Ok(Resource::Attachment(v, desc))
+    }
+}
+
 pub fn compatible_state<'a>(
     old: Option<&StateStoreDecl>, new: Option<&'a mut StateStoreDecl>,
 ) -> Option<(TableId, &'a mut StateStoreDecl)> {
@@ -128,12 +282,35 @@ pub fn create(d: &wgpu::Device, q: &wgpu::Queue, t: &TableDecl, alloc: Allocatio
             if !t.initial.is_empty() { q.write_buffer(&buf, 0, &t.initial); }
             Resource::Buffer(Some(buf))
         }
+        Allocation::PingPongBuffer(size) => {
+            let b0 = allocate(d, size, usage);
+            let b1 = allocate(d, size, usage);
+            if !t.initial.is_empty() {
+                q.write_buffer(&b0, 0, &t.initial);
+                q.write_buffer(&b1, 0, &t.initial);
+            }
+            Resource::PingPongBuffer([b0, b1])
+        }
+        Allocation::SlabBuffer { total_size, slab_size } => {
+            let count = total_size.div_ceil(slab_size) as usize;
+            let mut slabs = Vec::with_capacity(count);
+            for i in 0..count {
+                let start = i as u64 * slab_size;
+                let len = (total_size - start).min(slab_size);
+                let slab = allocate(d, len, usage);
+                let init_start = start as usize;
+                if init_start < t.initial.len() {
+                    let init_end = (init_start + len as usize).min(t.initial.len());
+                    q.write_buffer(&slab, 0, &t.initial[init_start..init_end]);
+                }
+                slabs.push(slab);
+            }
+            Resource::SlabBuffer { slabs, slab_size, total_size }
+        }
         Allocation::ExternalBuffer => Resource::Buffer(None),
         Allocation::Texture => Resource::Texture(TextureBinding::Vacant),
-        Allocation::Attachment(desc) => {
-            let tex = d.create_texture(&attachment(desc, &d.limits())?);
-            Resource::Attachment(tex.create_view(&Default::default()), desc)
-        }
+        Allocation::Attachment(desc) => recreate_attachment(d, desc, false)?,
+        Allocation::PingPongAttachment(desc) => recreate_attachment(d, desc, true)?,
         Allocation::Sampler(spec) => {
             let nearest = spec.is_some_and(|s| s.nearest);
             let filter = if nearest { wgpu::FilterMode::Nearest } else { wgpu::FilterMode::Linear };

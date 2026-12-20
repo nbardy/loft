@@ -93,7 +93,7 @@ macro_rules! bundle_schema {
             access: BindAccess,
         });
 
-        $sum!(#[derive(Clone, Debug)]
+        $sum!(#[derive(Clone, Debug, PartialEq, Eq)]
         DispatchExtent {
             0 => Fixed(value: [u32; 3]),
             1 => FromRowCount { table: TableId, workgroup_x: u32 },

@@ -14,6 +14,15 @@ impl Ident {
     pub fn is_spread(&self) -> bool { self.name == ".." }
 }
 
+fn is_false(b: &bool) -> bool { !*b }
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct SymbolIdentity {
+    pub module: String,
+    pub name: String,
+    pub symbol: String,
+}
+
 #[derive(serde::Serialize, Clone, Debug, Default)]
 pub struct Module {
     /// Dimensions (length, time, mass, angle) on source types and literals. Their GPU representation is f32.
@@ -25,6 +34,9 @@ pub struct Module {
     pub bodies: HashMap<Span, Span>,
     /// Linked names for authored callbacks used by compiler-generated code.
     pub links: Vec<(String, String)>,
+    /// Clean `(module, name, symbol)` metadata for declared symbols before mangling.
+    #[serde(skip)]
+    pub identities: HashMap<String, SymbolIdentity>,
     pub file: Option<u16>,
     /// `diff(f, x)` sites, as written: the AD pass generates `f__d_x` (the parser already called it).
     pub diffs: Vec<(Ident, Ident)>,
@@ -83,7 +95,19 @@ impl Item {
 }
 
 #[derive(serde::Serialize, Clone, Debug)]
-pub struct TargetDecl { pub name: Ident, pub format: Ident, pub extent: TargetExtent, pub samples: u32, pub span: Span }
+pub struct TargetDecl {
+    pub name: Ident,
+    pub format: Ident,
+    pub extent: TargetExtent,
+    pub samples: u32,
+    #[serde(skip_serializing_if = "is_false")]
+    pub persistent: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub reset_on_cut: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub ping_pong: bool,
+    pub span: Span,
+}
 
 #[derive(serde::Serialize, Clone, Copy, Debug, PartialEq)]
 pub enum TargetExtent { Fixed(u32, u32), View(f64) }
@@ -95,7 +119,34 @@ pub enum TexDim { D2(u32, u32), D3(u32, u32, u32), Cube(u32) }
 pub enum BakeClock { Load, Dirty(Vec<Ident>) }
 
 #[derive(serde::Serialize, Clone, Debug)]
-pub struct BakeDecl { pub texel: FnDecl, pub dim: TexDim, pub format: Ident, pub clock: BakeClock, pub mips: bool }
+pub enum ScheduleTrigger {
+    Load,
+    Dirty(Vec<Ident>),
+    Every { period: Expr, phase: Option<Expr>, span: Span },
+}
+
+#[derive(serde::Serialize, Clone, Debug)]
+pub struct BakeDecl {
+    pub texel: FnDecl,
+    pub dim: TexDim,
+    pub format: Ident,
+    pub clock: BakeClock,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trigger: Option<ScheduleTrigger>,
+    pub mips: bool,
+}
+
+impl BakeDecl {
+    pub fn effective_trigger(&self) -> ScheduleTrigger {
+        if let Some(t) = &self.trigger {
+            return t.clone();
+        }
+        match &self.clock {
+            BakeClock::Load => ScheduleTrigger::Load,
+            BakeClock::Dirty(names) => ScheduleTrigger::Dirty(names.clone()),
+        }
+    }
+}
 
 /// Permissions checked at a kernel's typed boundary.
 #[derive(serde::Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -108,10 +159,31 @@ impl Determinism {
     pub fn is_det(&self) -> bool { *self == Self::Det }
 }
 
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq)]
+pub struct ToleranceSpec {
+    pub max_abs: f32,
+    pub max_rel: f32,
+    pub psnr_min: f32,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq)]
+pub struct DeterminismSpec {
+    pub tier: Determinism,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tolerance: Option<ToleranceSpec>,
+}
+
+impl DeterminismSpec {
+    pub const DET: Self = Self { tier: Determinism::Det, tolerance: None };
+    pub fn is_det(&self) -> bool { self.tier.is_det() }
+}
+
 #[derive(serde::Serialize, Clone, Debug)]
 pub struct KernelDecl {
     pub f: FnDecl,
     pub tier: Determinism,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tolerance: Option<ToleranceSpec>,
     pub allow: BTreeSet<KernelCapability>,
     /// Checked atomic destinations, keyed by the table parameter at this entry.
     pub writes: BTreeMap<String, Determinism>,
@@ -125,7 +197,13 @@ pub enum GeometryProof { Required, Unproved(UnprovedReason) }
 
 /// `law name(h: K, dt, tbl: [T]) writes h.{a, b} { ... }`.
 #[derive(serde::Serialize, Clone, Debug)]
-pub struct LawDecl { pub f: FnDecl, pub tier: Determinism, pub writes: Vec<Ident> }
+pub struct LawDecl {
+    pub f: FnDecl,
+    pub tier: Determinism,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tolerance: Option<ToleranceSpec>,
+    pub writes: Vec<Ident>,
+}
 
 /// `camera Main { at: ..., radius: ..., height: ..., period: ..., fov: ... }`: build-stage values.
 #[derive(serde::Serialize, Clone, Debug)]
@@ -273,6 +351,35 @@ pub struct ScheduleDecl {
     /// A schedule with parameters is a schedule function: a call to it in another schedule inlines its steps.
     pub params: Vec<ScheduleParam>,
     pub passes: Vec<PassDecl>,
+    /// Unexpanded schedule items when `build for` or `build if` is used in the schedule.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<ScheduleItem>,
+}
+
+#[derive(serde::Serialize, Clone, Debug)]
+pub enum ScheduleItem {
+    Pass(PassDecl),
+    BuildForRange { var: Ident, lo: Expr, hi: Expr, body: Vec<ScheduleItem>, span: Span },
+    BuildForEach { var: Ident, values: Vec<Expr>, body: Vec<ScheduleItem>, span: Span },
+    BuildIf { cond: Expr, then: Vec<ScheduleItem>, otherwise: Vec<ScheduleItem>, span: Span },
+}
+
+#[derive(serde::Serialize, Clone, Debug)]
+pub struct RepeatCond {
+    pub table: Ident,
+    pub offset: Expr,
+    pub span: Span,
+}
+
+#[derive(serde::Serialize, Clone, Debug)]
+pub struct RepeatDecl {
+    pub count: Expr,
+    pub cond: Option<RepeatCond>,
+    pub var: Ident,
+    pub passes: Vec<PassDecl>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<ScheduleItem>,
+    pub span: Span,
 }
 
 /// `pass label: verb(args) { body calls };`
@@ -285,10 +392,38 @@ pub struct PassDecl {
     pub args: Vec<Arg>, pub body: Vec<(Ident, Vec<Arg>)>, pub resources: Option<PassResources>,
     /// `on load` / `on dirty(...)`: the stage the step runs at. `None` runs it every frame.
     pub clock: Option<BakeClock>,
+    /// Extended schedule trigger (`on every(N)` / `on every(N, phase: K)`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trigger: Option<ScheduleTrigger>,
+    /// Explicit pass determinism & tolerance contract (`nondet` / `nondet(max_abs: ..., ...)`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub determinism: Option<DeterminismSpec>,
+    /// Stage-2 runtime loop (`repeat N [while Table[off] != 0] as step [on <trigger>] { ... }`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repeat: Option<Box<RepeatDecl>>,
 }
 
 impl PassDecl {
     pub fn scheduled_from(&self) -> Span { self.call_site.unwrap_or(self.verb.span) }
+
+    pub fn effective_trigger(&self) -> Option<ScheduleTrigger> {
+        if let Some(t) = &self.trigger {
+            return Some(t.clone());
+        }
+        match &self.clock {
+            Some(BakeClock::Load) => Some(ScheduleTrigger::Load),
+            Some(BakeClock::Dirty(names)) => Some(ScheduleTrigger::Dirty(names.clone())),
+            None => None,
+        }
+    }
+
+    pub fn is_det(&self) -> bool {
+        self.determinism.as_ref().is_none_or(DeterminismSpec::is_det)
+    }
+
+    pub fn tolerance(&self) -> Option<ToleranceSpec> {
+        self.determinism.as_ref().and_then(|d| d.tolerance)
+    }
 }
 
 /// A schedule function's parameter: `name`, `name = default`, or `..name` (every remaining positional argument).
@@ -296,7 +431,54 @@ impl PassDecl {
 pub enum ScheduleParam { One { name: Ident, default: Option<Expr> }, Rest(Ident) }
 
 #[derive(serde::Serialize, Clone, Debug)]
-pub struct PassResources { pub reads: Vec<Ident>, pub writes: Vec<Ident>, pub body: Block }
+pub struct ResourceView {
+    pub index: usize,
+    pub table: Ident,
+    pub offset: Expr,
+    pub size: Expr,
+    pub span: Span,
+}
+
+#[derive(serde::Serialize, Clone, Debug, Default, PartialEq, Eq)]
+pub struct TierRequirements {
+    pub features: u32,
+    pub shmem_bytes: u32,
+    pub storage_binding_bytes: u64,
+    pub subgroup_size_range: [u32; 2],
+}
+
+impl TierRequirements {
+    pub fn gpu_features(&self) -> loft_ir::GpuFeatures {
+        loft_ir::GpuFeatures::from_bits_truncate(self.features)
+    }
+
+    pub fn is_portable(&self) -> bool {
+        self.gpu_features().is_empty()
+            && self.shmem_bytes <= loft_ir::execution::PORTABLE_MAX_WORKGROUP_STORAGE
+            && self.storage_binding_bytes <= loft_ir::execution::PORTABLE_MAX_STORAGE_BINDING
+    }
+}
+
+#[derive(serde::Serialize, Clone, Debug)]
+pub struct PassTier {
+    pub is_default: bool,
+    pub requires: TierRequirements,
+    pub body: Block,
+    pub span: Span,
+}
+
+#[derive(serde::Serialize, Clone, Debug)]
+pub struct PassResources {
+    pub reads: Vec<Ident>,
+    pub writes: Vec<Ident>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub read_views: Vec<ResourceView>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub write_views: Vec<ResourceView>,
+    pub body: Block,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tiers: Vec<PassTier>,
+}
 
 #[derive(serde::Serialize, Clone, Debug)]
 pub struct Block { pub stmts: Vec<Stmt> }

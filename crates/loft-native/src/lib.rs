@@ -1,13 +1,15 @@
 //! Native execution of the Phase 1.5 picture and motion fixtures.
 mod motion;
 pub mod ray_query;
-mod reuse;
+pub use loft_ir::execution::{LoadReport, VariantPolicy};
 pub use motion::{sample_motion, sample_motion_timed, sample_motion_with_params};
 
 use loft_ir::{DepthConvention, GpuFeatures, HostCaps, InstanceId, IrTy, ModuleId, ParamId, ParamMeta, TableId, precision::Precision};
 use loft_passes::{emit::Aov, program::{Orbit, Program, abi}};
 use loft_runner::{Runner, frame::FrameOptions};
 use std::{collections::{BTreeMap, VecDeque}, path::Path, sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, Ordering}}, time::Instant};
+
+const SAMPLES: std::ops::Range<usize> = 188..192;
 
 pub struct Gpu {
     pub device: wgpu::Device, pub queue: wgpu::Queue, pub adapter: String, raw_adapter: wgpu::Adapter,
@@ -31,12 +33,13 @@ pub struct LoadStats {
 }
 
 pub struct Loaded {
-    size: (u32, u32), camera: Orbit, sun: [f32; 3], light_view: Option<(M4, f32, [f32; 3])>,
+    size: (u32, u32), aov: Aov, camera: Orbit, sun: [f32; 3], light_view: Option<(M4, f32, [f32; 3])>,
     frame_table: Option<TableId>, runner: Mutex<Runner>, id: InstanceId, kind_tables: Vec<TableId>,
     named_tables: BTreeMap<String, TableId>, pass_waves: Vec<(String, u16, bool)>,
     twin_sources: Vec<naga::Module>, luts: Vec<f32>, kind_words: Vec<[u32; 4]>,
-    params: Mutex<(Vec<f32>, bool)>, visibility: Mutex<reuse::Reuse>, shadow: Option<(u16, u32, Mutex<reuse::Reuse>)>,
+    params: Mutex<(Vec<f32>, bool)>,
     color: Option<(wgpu::Texture, wgpu::TextureView)>, planes: Option<[TableId; 2]>, clock: Option<Clock>,
+    load_report: LoadReport,
     pub stats: LoadStats, pub precision: loft_ir::precision::Resolved,
 }
 
@@ -127,12 +130,13 @@ fn validate_ticks(ticks: &[u64], required: &[bool]) -> Result<(u64, u64), String
 }
 
 impl Gpu {
-    fn features(&self) -> GpuFeatures {
-        let (has, mut f) = (self.device.features(), GpuFeatures::empty());
-        f.set(GpuFeatures::RAY_QUERY, has.contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY));
-        f.set(GpuFeatures::F16, has.contains(wgpu::Features::SHADER_F16));
-        f
+    /// Complete set of Loft hardware capabilities supported by this negotiated `wgpu::Device`.
+    pub fn gpu_features(&self) -> GpuFeatures {
+        loft_runner::device_gpu_features(&self.device)
     }
+
+    fn features(&self) -> GpuFeatures { self.gpu_features() }
+
     fn runner(&self, features: GpuFeatures) -> Runner {
         Runner::attach(Arc::new(self.device.clone()), Arc::new(self.queue.clone()), HostCaps { depth_convention: DepthConvention::StandardZeroToOne, msaa_samples: 1, features })
     }
@@ -190,24 +194,40 @@ impl Gpu {
 }
 
 impl Loaded {
-    pub fn new(g: &Gpu, p: &Program, size: (u32, u32), nonce: Option<u32>) -> Result<Self, String> { Self::with_aov(g, p, size, nonce, Aov::Beauty) }
+    pub fn new(g: &Gpu, p: &Program, size: (u32, u32), nonce: Option<u32>) -> Result<Self, String> {
+        Self::with_aov(g, p, size, nonce, Aov::Beauty)
+    }
 
     pub fn with_aov(g: &Gpu, p: &Program, size: (u32, u32), nonce: Option<u32>, aov: Aov) -> Result<Self, String> {
-        Self::prepare(g, p, size, nonce, aov, true)
+        Self::prepare(g, p, size, nonce, aov, true, VariantPolicy::Fastest)
+    }
+
+    /// Load a scene under an explicit `VariantPolicy` (`Fastest`, `ForcePortable`, or `StrictDetOnly`).
+    pub fn with_policy(g: &Gpu, p: &Program, size: (u32, u32), nonce: Option<u32>, aov: Aov, policy: VariantPolicy) -> Result<Self, String> {
+        Self::prepare(g, p, size, nonce, aov, true, policy)
     }
 
     /// Load the full schedule, including fixed-step passes, for offscreen execution.
     pub fn for_schedule(g: &Gpu, p: &Program, size: (u32, u32)) -> Result<Self, String> {
-        Self::prepare(g, p, size, None, Aov::Beauty, false)
+        Self::prepare(g, p, size, None, Aov::Beauty, false, VariantPolicy::Fastest)
     }
 
-    fn prepare(g: &Gpu, p: &Program, size: (u32, u32), nonce: Option<u32>, aov: Aov, picture_only: bool) -> Result<Self, String> {
+    /// Load the full schedule under an explicit `VariantPolicy`.
+    pub fn for_schedule_with_policy(g: &Gpu, p: &Program, size: (u32, u32), policy: VariantPolicy) -> Result<Self, String> {
+        Self::prepare(g, p, size, None, Aov::Beauty, false, policy)
+    }
+
+    fn prepare(
+        g: &Gpu, p: &Program, size: (u32, u32), nonce: Option<u32>,
+        aov: Aov, picture_only: bool, policy: VariantPolicy,
+    ) -> Result<Self, String> {
         let (started, d) = (Instant::now(), &g.device);
         if size.0 == 0 || size.1 == 0 || size.0.max(size.1) > d.limits().max_texture_dimension_2d { return Err("frame dimensions exceed device limits".into()); }
         let frame = |sun, alt: Option<([f32; 3], [f32; 3], u32)>| frame_bytes(p.camera, p.sun, size, 0., sun, alt.map(|(lo, hi, side)| sun_camera(p.sun, lo, hi, side)));
         let plan = loft_passes::bundle::lower_program(p, param_words(&p.params), size, loft_passes::bundle::Options {
             nonce, overdraw: aov == Aov::Overdraw, picture_only, segment_tiles: false,
-            hardware_ray_query: loft_runner::ray_query::has_aabb_capacity(d, p.instances.len()), precision: precision(), features: g.features(),
+            hardware_ray_query: loft_runner::ray_query::has_aabb_capacity(d, p.instances.len()),
+            precision: precision(), features: g.features(), ..Default::default()
         }, frame)?;
         let color = plan.bundle.passes.iter().any(|p| matches!(p.run, loft_ir::PassRun::RenderBundle { .. })).then(|| {
             let texture = g.tex("color", size, if aov == Aov::Beauty { COLOR } else { wgpu::TextureFormat::Rgba8Unorm }, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
@@ -221,11 +241,12 @@ impl Loaded {
         let mut runner = g.attach_runner().with_adapter(g.raw_adapter.clone(), cache.clone());
         let (layouts_start, scope) = (Instant::now(), d.push_error_scope(wgpu::ErrorFilter::Validation));
         let prepared = match &color {
-            Some((_, view)) => runner.load_bundle_for_frame(&plan.bundle, view, None),
-            None => runner.load_bundle(&plan.bundle),
+            Some((_, view)) => runner.load_bundle_for_frame_with_policy(&plan.bundle, view, None, policy),
+            None => runner.load_bundle_with_policy(&plan.bundle, policy),
         };
         if let Some(err) = pollster::block_on(scope.pop()) { return Err(err.to_string()); }
-        let id = prepared.map_err(runner_error)?;
+        let load_report = prepared.map_err(runner_error)?;
+        let id = load_report.instance;
         g.wait(None)?;
         let creates = runner.pipeline_creates(id).map_err(runner_error)?;
         let mut stats = LoadStats {
@@ -251,26 +272,35 @@ impl Loaded {
                 }
             }
         }
-        let photons = p.path.as_ref().is_some_and(|p| matches!(p.integrator, loft_passes::emit::paths::Integrator::Spectral));
-        let indexed = |k: &loft_passes::program::KindTable| aov != Aov::Overdraw && p.modules[k.module].naga.entry_points.iter().any(|e| e.name == "vs_grid");
-        // Standalone authored passes add waves outside the picture schedule's stage indices.
-        let (visibility, shadow) = if picture_only && p.compute.bundle.passes.is_empty()
-            && !p.passes.iter().any(|pass| matches!(pass, loft_passes::program::Pass::Authored(a) if a.repeat > 1))
-        {
-            (reuse::Reuse::visibility(p, indexed), reuse::Reuse::shadow_pass(p, plan.shadow_wave, photons, indexed))
-        } else { (reuse::Reuse::EveryFrame, None) };
         let queries = loft_runner::frame::stage_bound(&plan.bundle).saturating_mul(2).min(wgpu::QUERY_SET_MAX_QUERIES);
         let frame_table = plan.bundle.resources.frame.as_ref().map(|frame| frame.main);
         stats.resources_ms = resource_started.elapsed().as_secs_f64() * 1e3;
         Ok(Self {
-            size, camera: p.camera, sun: p.sun, light_view: plan.shadow.map(|(lo, hi, side)| sun_camera(p.sun, lo, hi, side)),
+            size, aov, camera: p.camera, sun: p.sun, light_view: plan.shadow.map(|(lo, hi, side)| sun_camera(p.sun, lo, hi, side)),
             frame_table, runner: Mutex::new(runner), id, kind_tables: plan.bundle.rows.values().copied().collect(),
             named_tables: plan.named_tables, pass_waves: plan.pass_waves,
             twin_sources: p.kinds.iter().map(|k| p.modules[k.module].naga.clone()).collect(), luts: p.luts.clone(),
-            kind_words: p.kind_words().collect(), params: Mutex::new((p.params.clone(), false)), visibility: Mutex::new(visibility), shadow,
-            color, planes: plan.planes,
+            kind_words: p.kind_words().collect(), params: Mutex::new((p.params.clone(), false)),
+            color, planes: plan.planes, load_report,
             clock: (g.timestamps && queries > 0).then(|| Clock::new(g, queries)), stats, precision: plan.precision,
         })
+    }
+
+    pub fn load_report(&self) -> &LoadReport { &self.load_report }
+
+    pub fn resize(&mut self, g: &Gpu, size: (u32, u32)) -> Result<(), String> {
+        if size.0 == 0 || size.1 == 0 || size.0.max(size.1) > g.device.limits().max_texture_dimension_2d {
+            return Err("frame dimensions exceed device limits".into());
+        }
+        self.runner.lock().unwrap().resize(self.id, size.0, size.1).map_err(runner_error)?;
+        if self.color.is_some() {
+            let fmt = if self.aov == Aov::Beauty { COLOR } else { wgpu::TextureFormat::Rgba8Unorm };
+            let texture = g.tex("color", size, fmt, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
+            let view = texture.create_view(&Default::default());
+            self.color = Some((texture, view));
+        }
+        self.size = size;
+        Ok(())
     }
 
     pub fn set_param_word(&self, word: usize, value: f32) -> Result<(), String> {
@@ -324,27 +354,31 @@ impl Loaded {
     pub fn frame(&self, g: &Gpu, t: f32) -> u32 { self.frame_samples(g, t, 1) }
     pub fn frame_samples(&self, g: &Gpu, t: f32, samples: u32) -> u32 { self.try_frame_samples(g, t, samples).expect("prepared frame") }
     pub fn try_frame_samples(&self, g: &Gpu, t: f32, samples: u32) -> Result<u32, String> { self.try_frame_omitting(g, t, samples, &[]) }
-    pub fn try_frame_omitting(&self, g: &Gpu, t: f32, samples: u32, omit_waves: &[u16]) -> Result<u32, String> { self.submit_frame(g, t, samples, self.clock.as_ref(), omit_waves).map(|s| s.0) }
+    pub fn try_frame_with_cut(&self, g: &Gpu, t: f32, samples: u32, camera_cut: bool) -> Result<u32, String> {
+        self.submit_frame(g, t, samples, self.clock.as_ref(), &[], camera_cut).map(|s| s.0)
+    }
+    pub fn try_frame_omitting(&self, g: &Gpu, t: f32, samples: u32, omit_waves: &[u16]) -> Result<u32, String> {
+        self.submit_frame(g, t, samples, self.clock.as_ref(), omit_waves, false).map(|s| s.0)
+    }
 
-    fn submit_frame(&self, g: &Gpu, t: f32, samples: u32, clock: Option<&Clock>, omit_waves: &[u16]) -> Result<(u32, wgpu::SubmissionIndex), String> {
-        let (mut params, mut runner, mut visibility) = (self.params.lock().unwrap(), self.runner.lock().unwrap(), self.visibility.lock().unwrap());
-        if !omit_waves.is_empty() { visibility.forget(); }
-        let reuse_vis = omit_waves.is_empty() && !matches!(*visibility, reuse::Reuse::EveryFrame) && !visibility.needs_draw(&self.uniform(t, samples, false), params.1);
-        let skip = omit_waves.is_empty().then(|| self.shadow.as_ref().filter(|(_, _, reuse)| !reuse.lock().unwrap().needs_draw(&self.uniform(t, samples, true), params.1))).flatten();
+    fn submit_frame(
+        &self, g: &Gpu, t: f32, samples: u32, clock: Option<&Clock>, omit_waves: &[u16], camera_cut: bool,
+    ) -> Result<(u32, wgpu::SubmissionIndex), String> {
+        let (mut params, mut runner) = (self.params.lock().unwrap(), self.runner.lock().unwrap());
         let uniform = |table| self.uniform(t, samples, Some(table) != self.frame_table);
-        let omit_waves = if !omit_waves.is_empty() { omit_waves } else if reuse_vis { &[1][..] } else { &[] };
-        let options = FrameOptions { uniform: Some(&uniform), timestamps: clock.map(|c| &c.set), omit_wave: skip.map(|x| x.0), omit_waves, ..Default::default() };
+        let options = FrameOptions {
+            uniform: Some(&uniform),
+            timestamps: clock.map(|c| &c.set),
+            omit_waves,
+            camera_cut,
+            ..Default::default()
+        };
         let (report, submission) = g.try_submit(|enc| match &self.color {
             Some((_, view)) => runner.encode_frame(self.id, enc, view, t.into(), options),
             None => runner.encode_compute(self.id, enc, t.into(), options),
-        }.map_err(runner_error)).inspect_err(|_| {
-            visibility.forget();
-            if let Some((_, _, reuse)) = &self.shadow { reuse.lock().unwrap().forget(); }
-        })?;
+        }.map_err(runner_error))?;
         if let Some(clock) = clock {
-            let mut skipped: Vec<_> = reuse_vis.then_some(1).into_iter().collect();
-            skipped.extend(skip.map(|x| x.1 as usize));
-            *clock.coverage.lock().unwrap() = (report.timestamp_required, skipped);
+            *clock.coverage.lock().unwrap() = (report.timestamp_required, Vec::new());
         }
         params.1 = false;
         Ok((report.commands, submission))
@@ -352,7 +386,7 @@ impl Loaded {
 
     fn uniform(&self, t: f32, samples: u32, sun: bool) -> Vec<u8> {
         let mut bytes = frame_bytes(self.camera, self.sun, self.size, t, sun, self.light_view);
-        bytes[reuse::SAMPLES].copy_from_slice(&samples.to_le_bytes());
+        bytes[SAMPLES].copy_from_slice(&samples.to_le_bytes());
         bytes
     }
 
@@ -378,7 +412,7 @@ impl Loaded {
                 if resolving.is_empty() { g.wait(Some(submitted.front().expect("full timestamp ring").2.clone()))?; resolve_ready(&mut submitted, &mut resolving); }
                 collect_oldest(&mut resolving, &mut timings)?;
             }
-            let (commands, submission) = self.submit_frame(g, t, 1, Some(&clocks[serial % depth]), &[])?;
+            let (commands, submission) = self.submit_frame(g, t, 1, Some(&clocks[serial % depth]), &[], false)?;
             let complete = Arc::new(AtomicBool::new(false));
             let flag = Arc::clone(&complete);
             g.queue.on_submitted_work_done(move || flag.store(true, Ordering::Release));

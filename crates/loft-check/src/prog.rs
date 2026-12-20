@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 pub struct Prog<'a> {
     pub dimensions: HashMap<Span, Dimension>,
     links: BTreeMap<(u16, &'a str), &'a str>,
+    pub identities: BTreeMap<&'a str, &'a SymbolIdentity>,
     pub fns: BTreeMap<&'a str, &'a FnDecl>,
     pub kinds: BTreeMap<&'a str, &'a KindDecl>,
     /// Declaration order; a kind's index here is its stage-0 table.
@@ -30,6 +31,7 @@ impl<'a> Prog<'a> {
             dimensions: modules.iter().flat_map(|m| m.dimensions.iter().copied()).collect(),
             links: modules.iter().filter_map(|m| m.file.map(|file| (file, &m.links)))
                 .flat_map(|(file, links)| links.iter().map(move |(name, key)| ((file, name.as_str()), key.as_str()))).collect(),
+            identities: modules.iter().flat_map(|m| m.identities.iter().map(|(k, v)| (k.as_str(), v))).collect(),
             fns: BTreeMap::new(), kinds: BTreeMap::new(), kind_order: vec![], consts: BTreeMap::new(),
             worlds: BTreeMap::new(), spaces: HashSet::new(), structs: BTreeMap::new(), aliases: BTreeMap::new(),
             scans: BTreeMap::new(), kernels: BTreeMap::new(), bakes: BTreeMap::new(), targets: BTreeMap::new(),
@@ -105,6 +107,19 @@ impl<'a> Prog<'a> {
     pub fn param_slot(&self, name: &str) -> Option<usize> { self.continuous_params().position(|(key, _)| key == name).map(|i| 3 + i) }
     pub fn param_word(&self, name: &str) -> Option<usize> { self.param_slot(name).map(|slot| slot * 4) }
     pub fn kind_index(&self, name: &str) -> usize { self.kind_order.iter().position(|k| *k == name).expect("checked kind") }
+
+    /// Clean `(module, name, symbol)` identity for a linked symbol (never leaks `loft_m_<hex>_*` as `name`).
+    pub fn symbol_identity(&self, symbol: &str) -> SymbolIdentity {
+        if let Some(id) = self.identities.get(symbol) {
+            return (*id).clone();
+        }
+        crate::diagnostics::decode_symbol_identity(symbol)
+    }
+
+    /// Clean `(module, name, symbol)` identity for a kind symbol.
+    pub fn kind_identity(&self, symbol: &str) -> SymbolIdentity {
+        self.symbol_identity(symbol)
+    }
 
     pub fn runtime_constant(&self, name: &str) -> bool {
         let (mut pending, mut known) = (vec![name], HashSet::new());

@@ -1,7 +1,7 @@
 //! Frame recording and fixed-step scheduling on a caller-owned encoder.
-use crate::{FrameIdentity, Result, Runner, RunnerError, Table, attachments::Target, mips, schedule::Order};
+use crate::{FrameIdentity, Result, Runner, RunnerError, Table, attachments::Target, initialize::TriggerState, interop, schedule::Order, storage};
 use loft_abi::AdvanceArgs;
-use loft_ir::{Bundle, InstanceId, ModuleId, PassId, TableId};
+use loft_ir::{Bundle, InstanceId, ModuleId, PassId, TableId, execution::{LoadReport, VIEWPORT_RESIZED, VariantPolicy}};
 use loft_std::stepping::{Fused, History};
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -17,6 +17,8 @@ pub struct FrameOptions<'a> {
     /// Additional waves with retained outputs. Each omitted wave leaves its attachments intact.
     pub omit_waves: &'a [u16],
     pub scissors: Option<ScissorFn<'a>>,
+    /// Signal a camera discontinuity / scene cut (`CAM_FLAG_CUT`), resetting `reset_on_cut` persistent targets.
+    pub camera_cut: bool,
 }
 
 #[derive(Default)]
@@ -40,9 +42,9 @@ pub fn stage_bound(bundle: &Bundle) -> u32 {
             PassRun::PassLoop { max_iters, .. } => {
                 let children = loft_std::bundle::children(&pass.run);
                 let mut leaves = loft_std::bundle::passes(children).filter(|p| !matches!(p.run, PassRun::PassLoop { .. }));
-                // A repeated wave of dispatches consumes one pair for the entire batch.
+                // A pure-compute PassLoop records as one `Pass::ComputeLoop` consuming 1 timestamp pair.
                 if let Some(first) = leaves.next() && matches!(first.run, PassRun::Compute { .. })
-                    && leaves.all(|p| matches!(p.run, PassRun::Compute { .. }) && p.wave == first.wave && template(p.id) == template(first.id))
+                    && leaves.all(|p| matches!(p.run, PassRun::Compute { .. }) && template(p.id) == template(first.id))
                 { 1 } else { stages(children, template).saturating_mul(*max_iters) }
             }
             PassRun::ComputeFusedTicks { .. } | PassRun::ComputeNonDetTicks { .. } => 0,
@@ -55,7 +57,80 @@ pub fn stage_bound(bundle: &Bundle) -> u32 {
 impl Runner {
     /// Prepare all cold pipeline misses together when the host already has its attachments.
     pub fn load_bundle_for_frame(&mut self, bundle: &Bundle, color: &wgpu::TextureView, depth: Option<&wgpu::TextureView>) -> Result<InstanceId> {
-        self.load(bundle, Some(Target { color, depth, caps: self.caps }), BTreeMap::new())
+        self.load(bundle, Some(Target { color, depth, caps: self.caps }), BTreeMap::new(), VariantPolicy::Fastest).map(|r| r.instance)
+    }
+
+    /// Prepare a bundle for frame rendering under an explicit `VariantPolicy`, returning the full `LoadReport`.
+    pub fn load_bundle_for_frame_with_policy(
+        &mut self,
+        bundle: &Bundle,
+        color: &wgpu::TextureView,
+        depth: Option<&wgpu::TextureView>,
+        policy: VariantPolicy,
+    ) -> Result<LoadReport> {
+        self.load(bundle, Some(Target { color, depth, caps: self.caps }), BTreeMap::new(), policy)
+    }
+
+    /// Resize all viewport-scaled `ViewTarget` resources for `inst` to `(width, height)`, zeroing them
+    /// while preserving all `Static` tables and fixed-size targets, bumping `resource_epoch`, and setting
+    /// the `VIEWPORT_RESIZED` flag bit for the next frame.
+    pub fn resize(&mut self, inst: InstanceId, width: u32, height: u32) -> Result<()> {
+        let device = Arc::clone(&self.device);
+        let limits = device.limits();
+        if width == 0 || height == 0 || width.max(height) > limits.max_texture_dimension_2d {
+            return Err(RunnerError::Capacity);
+        }
+        let instance = self.instance(inst)?;
+        let view_targets = instance.execution.view_targets.clone();
+        if view_targets.is_empty() {
+            if instance.viewport != [width, height] {
+                instance.viewport = [width, height];
+                instance.pending_flags |= VIEWPORT_RESIZED;
+            }
+            return Ok(());
+        }
+        let epoch = interop::next_epoch(instance.resource_epoch)?;
+        for vt in view_targets {
+            let [tw, th] = vt.scaled_extent(width, height);
+            let t = instance.tables.get_mut(&vt.table).ok_or(RunnerError::UnknownResource)?;
+            match &t.resource {
+                interop::Resource::Attachment(_, desc) => {
+                    let mut desc = *desc;
+                    desc.extent = [tw, th, 1];
+                    t.resource = storage::recreate_attachment(&device, desc, false)?;
+                }
+                interop::Resource::PingPongAttachment(_, desc) => {
+                    let mut desc = *desc;
+                    desc.extent = [tw, th, 1];
+                    t.resource = storage::recreate_attachment(&device, desc, true)?;
+                    t.parity = 0;
+                }
+                interop::Resource::Texture(interop::TextureBinding::Bound(contract, _)) => {
+                    let mut c = *contract;
+                    c.0.size.width = tw;
+                    c.0.size.height = th;
+                    let tex = Arc::new(device.create_texture(&wgpu::TextureDescriptor {
+                        label: None, size: c.0.size, mip_level_count: c.0.mips,
+                        sample_count: c.0.samples, dimension: c.0.dim, format: c.0.format,
+                        usage: c.1, view_formats: &[],
+                    }));
+                    t.resource = interop::Resource::Texture(interop::TextureBinding::Bound(c, tex));
+                }
+                interop::Resource::Buffer(_) | interop::Resource::PingPongBuffer(_) | interop::Resource::SlabBuffer { .. }
+                | interop::Resource::Texture(interop::TextureBinding::Vacant | interop::TextureBinding::Declared(_))
+                | interop::Resource::Sampler(_) | interop::Resource::AccelerationStructure(_)
+                | interop::Resource::VacantAccelerationStructure | interop::Resource::HostAttachment => {}
+            }
+            if let Some(decl_tex) = instance.decl.resources.textures.iter_mut().find(|d| d.table == vt.table) {
+                decl_tex.extent = [tw, th, 1];
+            }
+            t.epoch = epoch;
+            t.content_epoch = t.content_epoch.saturating_add(1);
+        }
+        instance.viewport = [width, height];
+        instance.resource_epoch = epoch;
+        instance.pending_flags |= VIEWPORT_RESIZED;
+        Ok(())
     }
 
     pub fn prepare_frame(&mut self, id: InstanceId, view: &wgpu::TextureView) -> Result<()> {
@@ -64,9 +139,9 @@ impl Runner {
     }
 
     pub fn load_stage_count(&mut self, id: InstanceId) -> Result<u32> {
-        Ok(self.instance(id)?.initializers.clocks.iter()
-            .filter(|i| matches!(i.clock, mips::Clock::Load { done: false }))
-            .map(|i| i.passes.len() as u32).sum())
+        Ok(self.instance(id)?.initializers.triggers.iter()
+            .filter(|g| g.load_bake_eligible && matches!(g.state, TriggerState::Load { done: false }))
+            .map(|g| g.passes.len() as u32).sum())
     }
 
     pub fn encode_load(&mut self, id: InstanceId, enc: &mut wgpu::CommandEncoder, timer: Option<&wgpu::QuerySet>) -> Result<FrameRecord> {
@@ -76,7 +151,8 @@ impl Runner {
 
     pub fn image(&self, id: InstanceId, name: &str) -> Option<Arc<wgpu::Texture>> {
         let inst = self.instances.get(id.0 as usize)?;
-        inst.tables.get(inst.initializers.images.get(name)?)?.texture()
+        let t = inst.tables.get(inst.initializers.images.get(name)?)?;
+        t.resource.texture_slot(usize::from(t.parity))
     }
 
     pub fn pipeline_creates(&mut self, id: InstanceId) -> Result<&PipelineCreates> {

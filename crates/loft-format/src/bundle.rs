@@ -135,17 +135,61 @@ fn read_bulk<T: SplitRecord>(entries: Vec<T::Fields>, bytes: &[u8]) -> Result<Ve
     Ok(out)
 }
 
+/// Map Loft `GpuFeatures` to Naga `Capabilities` for offline WGSL parsing and validation.
+pub fn naga_capabilities(features: GpuFeatures) -> naga::valid::Capabilities {
+    use naga::valid::Capabilities;
+    let mut caps = Capabilities::default();
+    if features.contains(GpuFeatures::F16) {
+        caps |= Capabilities::SHADER_FLOAT16;
+    }
+    if features.contains(GpuFeatures::SUBGROUPS) {
+        caps |= Capabilities::SUBGROUP | Capabilities::SUBGROUP_BARRIER;
+    }
+    if features.contains(GpuFeatures::FLOAT32_ATOMICS) {
+        caps |= Capabilities::SHADER_FLOAT32_ATOMIC;
+    }
+    if features.contains(GpuFeatures::COOP_MATRIX) {
+        caps |= Capabilities::COOPERATIVE_MATRIX;
+    }
+    if features.contains(GpuFeatures::RAY_QUERY) {
+        caps |= Capabilities::RAY_QUERY;
+    }
+    if features.contains(GpuFeatures::BINDLESS_TEXTURES) {
+        caps |= Capabilities::TEXTURE_AND_SAMPLER_BINDING_ARRAY
+            | Capabilities::TEXTURE_AND_SAMPLER_BINDING_ARRAY_NON_UNIFORM_INDEXING;
+    }
+    // `GpuFeatures::PACKED_INT8_DOT` (`dot4I8Packed` / `dot4U8Packed`) is accepted by Naga's
+    // baseline WGSL frontend/validator without a separate `Capabilities` bit.
+    let _ = features.contains(GpuFeatures::PACKED_INT8_DOT);
+    caps
+}
+
 /// Validate the portable shader payload without creating a device or a pipeline.
+///
+/// Modules with a declared `ModuleCaps` entry are validated strictly against their
+/// declared `required_features` so fat bundles with multiple tiers validate offline.
+/// Legacy v1–v3 modules without a `ModuleCaps` entry retain the historical Loft capability set.
 pub fn validate_wgsl(bundle: &Bundle) -> Result<(), BundleError> {
     use naga::valid::{Capabilities, ValidationFlags, Validator};
-    let capabilities = Capabilities::default() | Capabilities::SUBGROUP | Capabilities::SHADER_FLOAT32_ATOMIC
-        | Capabilities::RAY_QUERY | Capabilities::SHADER_FLOAT16;
+    let exec = execution::Execution::from_tables(&bundle.tables).map_err(|()| BundleError::Encoding)?;
+    let legacy_capabilities = Capabilities::default()
+        | Capabilities::SUBGROUP
+        | Capabilities::SHADER_FLOAT32_ATOMIC
+        | Capabilities::RAY_QUERY
+        | Capabilities::SHADER_FLOAT16;
     for module in &bundle.modules {
-        if module.target != ShaderTarget::Wgsl { return Err(BundleError::Shader(module.id, "expected portable WGSL".into())); }
+        if module.target != ShaderTarget::Wgsl {
+            return Err(BundleError::Shader(module.id, "expected portable WGSL".into()));
+        }
         let shader = |reason: String| BundleError::Shader(module.id, reason);
         let source = std::str::from_utf8(&module.bytes).map_err(|e| shader(e.to_string()))?;
-        crate::wgsl::validate(source, &mut Validator::new(ValidationFlags::all(), capabilities))
-            .map_err(|e| shader(e.emit_to_string(source)))?;
+        if let Some(caps) = exec.module_caps(module.id) {
+            crate::wgsl::validate_with_caps(source, naga_capabilities(caps.required_features))
+                .map_err(|e| shader(e.emit_to_string(source)))?;
+        } else {
+            crate::wgsl::validate(source, &mut Validator::new(ValidationFlags::all(), legacy_capabilities))
+                .map_err(|e| shader(e.emit_to_string(source)))?;
+        }
     }
     Ok(())
 }

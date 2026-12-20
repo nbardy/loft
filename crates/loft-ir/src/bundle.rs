@@ -47,6 +47,79 @@ bitflags::bitflags! {
         const FLOAT32_ATOMICS = 1 << 10;
     }
 }
+
+impl GpuFeatures {
+    /// Hardware features that can break cross-device bitwise determinism and are rejected in `Det` passes (`E504`).
+    pub const NONDET_FEATURES: Self = Self::F16
+        .union(Self::COOP_MATRIX)
+        .union(Self::FLOAT32_ATOMICS)
+        .union(Self::RAY_QUERY);
+
+    /// Subset of `self` that requires an explicit `nondet(...)` tolerance contract.
+    pub const fn nondet_subset(self) -> Self {
+        self.intersection(Self::NONDET_FEATURES)
+    }
+
+    /// True if any feature in `self` is disallowed in exact-hash `Det` passes.
+    pub const fn requires_nondet(self) -> bool {
+        !self.nondet_subset().is_empty()
+    }
+}
+
+impl TableLifetime {
+    pub const fn is_static(self) -> bool {
+        matches!(self, Self::Static)
+    }
+
+    pub const fn is_transient(self) -> bool {
+        matches!(self, Self::Transient)
+    }
+
+    pub const fn is_ping_pong(self) -> bool {
+        matches!(self, Self::PingPong)
+    }
+
+    pub const fn is_external(self) -> bool {
+        matches!(self, Self::External)
+    }
+
+    /// Number of backing GPU resource slots required for this lifetime (`2` for `PingPong`, `1` otherwise).
+    pub const fn slot_count(self) -> usize {
+        match self {
+            Self::PingPong => 2,
+            Self::Static | Self::DynamicArena { .. } | Self::Transient | Self::External => 1,
+        }
+    }
+
+    /// Whether backing contents persist across frames by default.
+    pub const fn persists_across_frames(self) -> bool {
+        match self {
+            Self::Static | Self::DynamicArena { .. } | Self::PingPong | Self::External => true,
+            Self::Transient => false,
+        }
+    }
+}
+
+impl DispatchExtent {
+    pub const fn fixed(x: u32, y: u32, z: u32) -> Self {
+        Self::Fixed([x, y, z])
+    }
+
+    pub const fn indirect(buf: TableId, offset_bytes: u32) -> Self {
+        Self::Indirect { buf, offset_bytes }
+    }
+
+    pub const fn is_indirect(&self) -> bool {
+        matches!(self, Self::Indirect { .. })
+    }
+
+    pub const fn indirect_source(&self) -> Option<(TableId, u32)> {
+        match *self {
+            Self::Indirect { buf, offset_bytes } => Some((buf, offset_bytes)),
+            Self::Fixed(_) | Self::FromRowCount { .. } => None,
+        }
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DepthConvention {
     StandardZeroToOne,

@@ -34,13 +34,14 @@ pub(super) fn compile(src: &Graph, opts: &CompileOptions<'_>) -> Res<(Program, R
     timings.lap("schedule");
     let input = SceneInputs { modules: &modules, meshes: &meshes, src, opts: *opts };
     let mut scene = stage0::evaluate(&p, &mut types, &input, &mut schedule, &mut timings)?;
-    let lower_passes::LoweredPasses { bakes, dispatches, modules: shader_modules, passes } =
+    let lower_passes::LoweredPasses { bakes, dispatches, modules: shader_modules, passes, module_caps } =
         lower_passes::lower(&p, &types, &input, &mut schedule, &mut scene, &mut timings)?;
-    let schedule::Schedule { drawn, compute, path, camera, sun, shadow_size, shadow_clock, .. } = schedule;
+    let schedule::Schedule { drawn, compute, path, camera, sun, shadow_size, shadow_clock, shadow_trigger, .. } = schedule;
     let stage0::Stage0Scene { tables, luts, params, segments, lut_words, kinds, instances, reports, .. } = scene;
     let program = Program {
         segments, param_ranges: reflect_params(&p, &types)?, bakes, path, dispatches, modules: shader_modules,
-        kinds, instances, camera, sun, params, shadow_size, luts: lut_words, passes, shadow_clock, compute: compute.clone(),
+        kinds, instances, camera, sun, params, shadow_size, luts: lut_words, passes, shadow_clock, shadow_trigger,
+        module_caps, compute: compute.clone(),
     };
     let drawn = drawn.iter().map(|d| (p.kind_index(d), d.to_string())).collect();
     Ok((program, Report { kinds: reports, ms: timings.ms }, Compiled { modules, types, tables, luts, drawn, meshes, compute }))
@@ -67,6 +68,19 @@ pub fn param_key(modules: &[Module], name: &str) -> Res<String> {
 }
 
 fn apply_overrides(modules: &mut [Module], overrides: &[(String, f64)]) -> Res<()> {
+    let mut seen = BTreeSet::new();
+    for (name, _) in overrides {
+        if !seen.insert(name.as_str()) {
+            let span = modules.iter().flat_map(|m| &m.items)
+                .find_map(|it| if let Item::Const(c) = it && c.comptime && c.name.name == *name { Some(c.name.span) } else { None })
+                .unwrap_or(Span::NONE);
+            return fail(
+                Code::E602, span,
+                format!("duplicate --set `{name}`"),
+                format!("pass `--set {name}=...` only once"),
+            );
+        }
+    }
     for c in modules.iter_mut().flat_map(|m| &mut m.items).filter_map(|it| if let Item::Const(c) = it { Some(c) } else { None }) {
         if c.comptime && let Some((_, v)) = overrides.iter().find(|(n, _)| n == &c.name.name) {
             let ty_name = if let Some(TyExpr::Name(n)) = &c.ty { n.name.as_str() } else { "" };

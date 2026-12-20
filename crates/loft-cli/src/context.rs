@@ -1,42 +1,137 @@
-//! The authoring guide plus the public surface of the installed source library.
+//! Token-budgeted `loft spec [TOPIC] [--json] [--tokens]` plus backward-compatible
+//! `loft context` / `loft docs` aliases and live `stdlib/` public signature catalog.
 use crate::budget::Failure;
 use loft_ir::Sources;
 use loft_parse::{
     ast::{Item, Module},
     lex::{Kind, Lex, scan},
 };
+use serde_json::json;
 use std::{fmt::Write as _, fs, path::{Path, PathBuf}};
 
-const GUIDE: &str = include_str!("../../../docs/context.md");
-const USAGE: &str = "usage: loft context [--section core|bandlimit|pbr|engines|styles|passes|geometry|sculpt|cull|motion|all] [--guide TOPIC]\n       loft docs [TOPIC]  List guides and skills or read one. Try loft docs engines or loft docs studies.";
+const SPEC_BUDGET_TOKENS: usize = 1000;
+const SPEC_USAGE: &str = "usage: loft spec [core|schedule|lighting|sdf|materials|audio|neural|cli|list] [--json] [--tokens]";
+const USAGE: &str = "usage: loft spec [TOPIC] [--json] [--tokens]\n       loft context [--section core|bandlimit|pbr|engines|styles|passes|geometry|sculpt|cull|motion|all] [--guide TOPIC]\n       loft docs [TOPIC]  List spec cards or read one. Try loft spec or loft spec schedule.";
 
-macro_rules! skill {
-    ($name:literal, $summary:literal) => {
-        ($name, $summary, include_str!(concat!("../../../.agents/skills/", $name, "/SKILL.md")))
-    };
+const SPEC_CARDS: &[(&str, &str, &str)] = &[
+    ("core", "Core syntax, orbit/t=0 camera, 4 Lipschitz rules, Execution v4, router & exit codes", include_str!("../../../docs/spec_cards/core.md")),
+    ("schedule", "Schedule algebra, loops, triggers, capability tiers, determinism & WGSL ABI", include_str!("../../../docs/spec_cards/schedule.md")),
+    ("lighting", "Direct light, shadows, GI/radiance cascades, sky, atmosphere & film", include_str!("../../../docs/spec_cards/lighting.md")),
+    ("sdf", "Kinds, unified shape(q,n), SDF primitives, volumes, Lipschitz & L1 spatial checks", include_str!("../../../docs/spec_cards/sdf.md")),
+    ("materials", "Composable BSDF lobes, OpenPBR, Continuum PBR, noise, AA & importers", include_str!("../../../docs/spec_cards/materials.md")),
+    ("audio", "Deterministic audio bus, modal synthesis, spatial listen & 3D FDTD", include_str!("../../../docs/spec_cards/audio.md")),
+    ("neural", "In-shader neural schedules, slabbed weights, ReadbackRing & ML interop", include_str!("../../../docs/spec_cards/neural.md")),
+    ("cli", "CLI commands, flags, build targets, check --json schema & exit codes", include_str!("../../../docs/spec_cards/cli.md")),
+];
+
+pub(crate) fn approx_tokens(text: &str) -> usize {
+    ((text.len() as f64) / 3.8).ceil() as usize
 }
 
-// Keep the listing and lookup together. The CLI also serves these outside the checkout.
-const TOPICS: &[(&str, &str, &str)] = &[
-    ("quickstart", "Write and render a first scene", include_str!("../../../docs/LOFT_QUICKSTART.md")),
-    ("engines", "Choose a renderer by scene input and find a matching example", include_str!("../../../docs/ENGINE_SELECTION.md")),
-    ("web", "Embed a WebGPU viewer or share a camera and depth with Three.js", include_str!("../../../extras/loft-web/README.md")),
-    ("studies", "Compare shader balls, angles, lighting and variations", include_str!("../../../docs/STUDIES.md")),
-    ("consumer", "Scene, material, crowd and audio modules", include_str!("../../../docs/LOFT_CONSUMER_CONTEXT.md")),
-    ("bandlimit", "Coverage, periodic filtering and antialiasing", include_str!("../../../docs/BANDLIMIT_AND_AA.md")),
-    ("continuum", "Continuum materials and stochastic untiling", include_str!("../../../docs/CONTINUUM_MATERIALS.md")),
-    ("micro", "Micro-surface texture craft and atlas baking", include_str!("../../../docs/TEXTURE_CRAFT_GUIDE.md")),
-    ("bsdf", "OpenPBR, glints, hair and cloth", include_str!("../../../docs/SOTA_BSDF_MODULES.md")),
-    skill!("visual-studies", "Skill for choosing and reviewing matched renders"),
-    skill!("game-view-study", "Skill for player cameras, motion and frame budgets"),
-    skill!("multi-scale-material-study", "Skill for checking detail at physical scales"),
-    skill!("continuum-pbr-craft", "Skill for authoring multi-scale PBR surfaces"),
-    skill!("sdf-character-craft", "Skill for sculpting characters and creatures"),
-    skill!("motion-craft", "Skill for locomotion, poses and contact"),
-    skill!("audio-sound-direction", "Skill for directing and reviewing scene sound"),
-    skill!("physical-3d-audio-craft", "Skill for spatial sound and voices"),
-    skill!("volcanic-acoustics", "Skill for volcanic sound"),
-];
+fn resolve_card(topic: &str) -> Option<(&'static str, &'static str, &'static str)> {
+    let canonical = match topic {
+        "quickstart" | "consumer" => "core",
+        "engines" | "web" | "passes" => "schedule",
+        "studies" | "bandlimit" | "aa" | "moire" | "continuum" | "micro" | "textures" | "bsdf"
+        | "continuum-pbr-craft" | "multi-scale-material-study" => "materials",
+        "sdf-character-craft" | "geometry" | "sculpt" => "sdf",
+        "audio-sound-direction" | "physical-3d-audio-craft" | "volcanic-acoustics" => "audio",
+        "visual-studies" | "game-view-study" | "motion-craft" => "cli",
+        other => other,
+    };
+    SPEC_CARDS.iter().copied().find(|(key, _, _)| *key == canonical)
+}
+
+pub(crate) fn run_spec(args: &[String]) -> Result<(), Failure> {
+    let mut as_json = false;
+    let mut show_tokens = false;
+    let mut topic: Option<&str> = None;
+    for arg in args {
+        match arg.as_str() {
+            "--json" => as_json = true,
+            "--tokens" => show_tokens = true,
+            "--help" | "-h" | "list" => topic = Some("list"),
+            s if s.starts_with('-') => return Err(Failure::Usage(SPEC_USAGE.into())),
+            s => {
+                if topic.is_some() {
+                    return Err(Failure::Usage(SPEC_USAGE.into()));
+                }
+                topic = Some(s);
+            }
+        }
+    }
+
+    if topic == Some("list") || (show_tokens && topic.is_none()) {
+        let cards: Vec<_> = SPEC_CARDS.iter().map(|&(name, summary, body)| {
+            let bytes = body.len();
+            let tokens = approx_tokens(body);
+            json!({
+                "topic": name,
+                "summary": summary,
+                "bytes": bytes,
+                "tokens": tokens,
+                "within_budget": tokens <= SPEC_BUDGET_TOKENS,
+            })
+        }).collect();
+        let all_ok = SPEC_CARDS.iter().all(|&(_, _, body)| approx_tokens(body) <= SPEC_BUDGET_TOKENS);
+        if as_json {
+            let payload = json!({
+                "budget_tokens": SPEC_BUDGET_TOKENS,
+                "all_within_budget": all_ok,
+                "cards": cards,
+            });
+            println!("{}", serde_json::to_string_pretty(&payload).map_err(|e| Failure::Usage(e.to_string()))?);
+        } else {
+            println!("{SPEC_USAGE}\n");
+            for &(name, summary, body) in SPEC_CARDS {
+                let bytes = body.len();
+                let tokens = approx_tokens(body);
+                if show_tokens {
+                    println!("  {name:<12} {bytes:>5} B  {tokens:>4} tok  (<= {SPEC_BUDGET_TOKENS}: {})  {summary}",
+                        tokens <= SPEC_BUDGET_TOKENS);
+                } else {
+                    println!("  {name:<12} ({tokens:>3} tok)  {summary}");
+                }
+            }
+        }
+        return Ok(());
+    }
+
+    let requested = topic.unwrap_or("core");
+    let Some((name, summary, body)) = resolve_card(requested) else {
+        return Err(Failure::Usage(format!(
+            "unknown spec topic {requested:?}; expected core|schedule|lighting|sdf|materials|audio|neural|cli|list"
+        )));
+    };
+    let bytes = body.len();
+    let tokens = approx_tokens(body);
+    if as_json {
+        let payload = if show_tokens {
+            json!({
+                "topic": name,
+                "summary": summary,
+                "bytes": bytes,
+                "tokens": tokens,
+                "within_budget": tokens <= SPEC_BUDGET_TOKENS,
+            })
+        } else {
+            json!({
+                "topic": name,
+                "summary": summary,
+                "bytes": bytes,
+                "tokens": tokens,
+                "within_budget": tokens <= SPEC_BUDGET_TOKENS,
+                "content": body,
+            })
+        };
+        println!("{}", serde_json::to_string_pretty(&payload).map_err(|e| Failure::Usage(e.to_string()))?);
+    } else if show_tokens {
+        println!("{name}: {bytes} bytes, {tokens} tokens (<= {SPEC_BUDGET_TOKENS}: {})", tokens <= SPEC_BUDGET_TOKENS);
+    } else {
+        print!("{body}");
+    }
+    Ok(())
+}
 
 enum Section {
     All,
@@ -60,15 +155,12 @@ enum Command {
 
 impl Command {
     fn guide(topic: &str) -> Result<Self, Failure> {
-        let name = match topic {
-            "list" | "--help" | "-h" => return Ok(Self::GuideList),
-            "aa" | "moire" => "bandlimit",
-            "textures" => "micro",
-            other => other,
-        };
-        TOPICS.iter().find(|(key, _, _)| *key == name)
-            .map(|&(_, _, body)| Self::Guide(body))
-            .ok_or_else(|| Failure::Usage(format!("Unknown Loft topic {topic:?}. Run loft docs to list guides and skills.")))
+        if matches!(topic, "list" | "--help" | "-h") {
+            return Ok(Self::GuideList);
+        }
+        resolve_card(topic)
+            .map(|(_, _, body)| Self::Guide(body))
+            .ok_or_else(|| Failure::Usage(format!("Unknown Loft topic {topic:?}. Run `loft spec list` or `loft docs`.")))
     }
 
     fn parse(args: &[String]) -> Result<Self, Failure> {
@@ -146,9 +238,9 @@ pub(crate) fn run(args: &[String]) -> Result<(), Failure> {
     };
     match cmd {
         Command::GuideList => {
-            println!("{USAGE}\n\nGuides and skills (loft docs TOPIC or loft context --guide TOPIC)");
-            for (name, summary, _) in TOPICS {
-                println!("  {name:27} {summary}");
+            println!("{USAGE}\n\nSpec cards (loft spec TOPIC, loft docs TOPIC, or loft context --guide TOPIC):");
+            for &(name, summary, body) in SPEC_CARDS {
+                println!("  {name:<12} ({:>3} tok)  {summary}", approx_tokens(body));
             }
             Ok(())
         }
@@ -160,13 +252,12 @@ pub(crate) fn run(args: &[String]) -> Result<(), Failure> {
             let cwd = std::env::current_dir().map_err(|e| Failure::Usage(e.to_string()))?;
             let mut out = String::new();
             if matches!(section, Section::All | Section::Core) {
-                writeln!(out, "{}\n", GUIDE.trim_end()).unwrap();
+                writeln!(out, "{}\n", SPEC_CARDS[0].2.trim_end()).unwrap();
                 core(&mut out);
             }
-            // A standalone binary still carries the authoring guide and compiler vocabulary.
             let Some(root) = find_stdlib_root(&cwd) else {
                 if matches!(section, Section::Core) {
-                    println!("{out}Public signatures unavailable because Loft could not find stdlib/. Run `loft docs` for embedded guides.");
+                    println!("{out}Public signatures unavailable because Loft could not find stdlib/. Run `loft spec list` for embedded spec cards.");
                     return Ok(());
                 }
                 return Err(Failure::Usage("cannot find the Loft workspace and its stdlib/".into()));
@@ -177,11 +268,10 @@ pub(crate) fn run(args: &[String]) -> Result<(), Failure> {
             out.push_str("## Public signatures\n\n");
             catalog(&mut out, &root.join("stdlib"), &section)?;
             if matches!(section, Section::Core) {
-                out.push_str("## Explore stdlib & docs (on demand)\n\n");
-                out.push_str("- Pull scoped stdlib signatures: `loft context --section bandlimit|pbr|engines|styles|passes|geometry|sculpt|cull|motion|all`\n");
-                out.push_str("- Pull deep markdown guides (works from any repo): `loft context --guide list|bandlimit|continuum|micro|bsdf|consumer|studies|engines|web`\n");
-                out.push_str("- Fork any module locally: `loft fork engines/realtime my_engine.loft` (or browse `stdlib/`)\n");
-                out.push_str("- Deep guides on disk: `docs/BANDLIMIT_AND_AA.md`, `docs/CORE_RENDERS.md`, `docs/SOTA_BSDF_MODULES.md`, `docs/FAL_PATINA_IMPORT.md`, `docs/PHILOSOPHY.md`\n");
+                out.push_str("## Explore spec cards & stdlib (on demand)\n\n");
+                out.push_str("- Token-budgeted spec cards: `loft spec [core|schedule|lighting|sdf|materials|audio|neural|cli] [--json] [--tokens]`\n");
+                out.push_str("- Scoped stdlib signatures: `loft context --section bandlimit|pbr|engines|styles|passes|geometry|sculpt|cull|motion|all`\n");
+                out.push_str("- Fork any stdlib module locally: `loft fork engines/realtime my_engine.loft`\n");
             }
             print!("{out}");
             Ok(())
@@ -195,8 +285,6 @@ fn core(out: &mut String) {
     let aliases = loft_parse::TYPE_ALIASES.iter().map(|&(short, _)| short);
     let types = builtin_types().chain(aliases).collect::<Vec<_>>();
     out.push_str("## Compiler vocabulary\n\n");
-    // Builtins are listed as bare names; say they need no import. Without this, a model filed `mix_bsdf`
-    // under the catalog heading it belongs to (`use stdlib::materials::bsdf::{mix_bsdf}`), an E011.
     writeln!(out, "Builtins (always in scope, never imported): {}", names.join(" ")).unwrap();
     writeln!(out, "Types: {}", types.join(" ")).unwrap();
     writeln!(out, "Units: {}", loft_parse::UNIT_SYMBOLS.join(" ")).unwrap();
@@ -262,7 +350,6 @@ fn signature(out: &mut String, ast: &Module, item: &Item, tokens: &[Lex<'_>]) {
     let start = tokens[..at(name.lo)].iter().rposition(|t| t.text == "pub").unwrap();
     let trivia = &tokens[..start];
     let leading = trivia.iter().rposition(|t| !t.kind.is_trivia()).map_or(0, |i| {
-        // A comment on the previous declaration's line belongs to that declaration.
         trivia[i..].iter().position(|t| t.kind == Kind::Newline).map_or(start, |n| i + n)
     });
     if let Some(contract) = trivia[leading..].iter().rev()
@@ -285,7 +372,6 @@ fn signature(out: &mut String, ast: &Module, item: &Item, tokens: &[Lex<'_>]) {
         && f.attrs.iter().any(|a| a.name.name == "lobe")
         && let Some(light) = f.params.len().checked_sub(3).map(|i| &f.params[i])
     {
-        // The renderer supplies the trailing light parameters at the material call site.
         compact(out, &tokens[start..at(light.name.span.lo)], false);
         if out.ends_with(',') { out.pop(); }
         out.push(')');

@@ -1,7 +1,15 @@
-use crate::{AuthoredCompute, CompileOptions, GPU_ORDER, Prog, arg, as_v3, check, emit, eval::Tables, fail, frame_pass::{FramePass, stock_store}, kind_args, named_arg, program::{Orbit, StepClock, abi}, schedule_params, shade_schedule, source::Graph};
+use crate::{
+    AuthoredCompute, CompileOptions, GPU_ORDER, Prog, arg, as_v3,
+    authored_compute::{compute_repeat, eval_u64_stage0, lower_trigger},
+    check, emit, eval::Tables, fail,
+    frame_pass::{FramePass, stock_store},
+    kind_args, named_arg,
+    program::{Orbit, RepeatGroupInfo, StepClock, abi},
+    schedule_params, shade_schedule, source::Graph,
+};
 use emit::{paths::{PathTrace, WorldResources}, shade_tiles::{Lighting, Visibility}};
 use loft_eval::{as_f32, stage0};
-use loft_ir::{Code, Diag, Res, Span};
+use loft_ir::{Code, Diag, Res, Span, execution::PassTrigger};
 use loft_parse::ast::*;
 use std::collections::{BTreeMap, HashSet};
 
@@ -9,6 +17,7 @@ pub(super) struct Schedule<'a> {
     pub(super) decl: &'a ScheduleDecl, pub(super) rows_fns: Vec<&'a FnDecl>, pub(super) camera: Orbit, pub(super) sun: [f32; 3],
     pub(super) lighting: Lighting<'a>, pub(super) sky: &'a str, pub(super) steps: Vec<Step<'a>>, pub(super) drawn: Vec<&'a str>,
     casters: Vec<&'a str>, pub(super) caster_ids: Vec<u32>, pub(super) shadow_size: u32, pub(super) shadow_clock: StepClock,
+    pub(super) shadow_trigger: Option<PassTrigger>,
     pub(super) path: Option<PathTrace>, pub(super) tiled_world: Option<PathTrace>, pub(super) path_entry: Option<&'a str>,
     pub(super) paper: Option<&'a str>, pub(super) compute: AuthoredCompute, pub(super) ids: Vec<u32>,
 }
@@ -18,7 +27,8 @@ pub(super) enum Step<'a> { Vis, Shadow, Shade, Frame(Box<FramePass<'a>>) }
 #[derive(Default)]
 struct Draft<'a> {
     camera: Option<Orbit>, sun: Option<[f32; 3]>, light: Option<Lighting<'a>>, steps: Vec<Step<'a>>, drawn: Vec<&'a str>,
-    casters: Vec<&'a str>, shadow_size: u32, shadow_clock: StepClock, path: Option<PathTrace>, path_entry: Option<&'a str>, paper: Option<&'a str>,
+    casters: Vec<&'a str>, shadow_size: u32, shadow_clock: StepClock, shadow_trigger: Option<PassTrigger>,
+    path: Option<PathTrace>, path_entry: Option<&'a str>, paper: Option<&'a str>,
 }
 
 pub(super) fn resolve<'a>(p: &Prog<'a>, modules: &'a [Module], types: &mut Vec<Ty>, src: &Graph, opts: &CompileOptions<'_>) -> Res<Schedule<'a>> {
@@ -27,17 +37,95 @@ pub(super) fn resolve<'a>(p: &Prog<'a>, modules: &'a [Module], types: &mut Vec<T
     let mut rows_fns: Vec<&FnDecl> = modules.iter().flat_map(|m| &m.items).filter_map(|item| if let Item::Build(f) = item { Some(f) } else { None }).collect();
     let (mut draft, mut compute) = (Draft::default(), AuthoredCompute { standalone: src.compute_only(), ..AuthoredCompute::default() });
     let entry_passes = || sched.passes.iter().filter(|pass| pass.scheduled_from().file == src.entry());
-    let has_graph_res = |pass: &PassDecl| pass.resources.as_ref().is_some_and(|r| FramePass::draws(r) || r.reads.iter().chain(&r.writes).any(|n| p.targets.contains_key(n.name.as_str())));
-    let explicit_graph = entry_passes().any(has_graph_res) && !entry_passes().any(|pass| pass.resources.is_none() && matches!(pass.verb.name.as_str(), "render_bundle" | "shade_tiles" | "screen_pass" | "woodblock" | "realtime"));
+    let has_graph_res = |pass: &PassDecl| {
+        let single = |pd: &PassDecl| pd.resources.as_ref().is_some_and(|r| FramePass::draws(r) || r.reads.iter().chain(&r.writes).any(|n| p.targets.contains_key(n.name.as_str())));
+        single(pass) || pass.repeat.as_ref().is_some_and(|rep| rep.passes.iter().any(single))
+    };
+    let explicit_graph = entry_passes().any(has_graph_res) && !entry_passes().any(|pass| pass.resources.is_none() && pass.repeat.is_none() && matches!(pass.verb.name.as_str(), "render_bundle" | "shade_tiles" | "screen_pass" | "woodblock" | "realtime"));
     let screen_only = sched.implicit && entry_passes().any(|pass| pass.verb.name == "screen_pass") && !p.kinds.values().any(|k| !k.queries.is_empty() || k.name.name == "Mesh");
     let entry_only = compute.standalone || screen_only || explicit_graph;
     let passes = || sched.passes.iter().filter(|pd| !entry_only || pd.scheduled_from().file == src.entry());
     let (has_shadow, mut emitted_passes, mut compute_rows, mut labels, mut path_position) = (passes().any(|p| p.verb.name == "find_shadow_map"), HashSet::new(), BTreeMap::new(), HashSet::new(), None);
-    let mut available: HashSet<&str> = ["FrameUniform", "InputsBuf", "ParamsBuf", "RowTables", "LutTables", "BodyTables", "StateBuf", "PoseBuf"].into_iter().chain(p.bakes.keys().copied()).collect();
-    if let Some(&name) = p.targets.keys().find(|&&n| stock_store(n) || available.contains(n) || matches!(n, "Drawables" | "Casters")) { return fail(Code::E011, sched.name.span, format!("`{name}` is a stock frame store"), "choose a distinct target name"); }
+    let mut next_repeat_group = 0u32;
+    let mut available: HashSet<&str> = ["FrameUniform", "InputsBuf", "ParamsBuf", "RowTables", "LutTables", "BodyTables", "StateBuf", "PoseBuf"]
+        .into_iter()
+        .chain(p.bakes.keys().copied())
+        .chain(p.targets.iter().filter_map(|(&name, t)| t.persistent.then_some(name)))
+        .collect();
+    if let Some(&name) = p.targets.keys().find(|&&n| stock_store(n) || ["FrameUniform", "InputsBuf", "ParamsBuf", "RowTables", "LutTables", "BodyTables", "StateBuf", "PoseBuf"].contains(&n) || p.bakes.contains_key(n) || matches!(n, "Drawables" | "Casters")) {
+        return fail(Code::E011, sched.name.span, format!("`{name}` is a stock frame store"), "choose a distinct target name");
+    }
     for pd in passes() {
+        if let Some(rep) = &pd.repeat {
+            let all_custom = !rep.passes.is_empty() && rep.passes.iter().all(|child| {
+                child.resources.as_ref().is_some_and(|r| {
+                    !FramePass::draws(r) && r.reads.iter().chain(&r.writes).all(|n| compute_rows.contains_key(n.name.as_str()) || p.bakes.contains_key(n.name.as_str()))
+                })
+            });
+            if all_custom {
+                if let Some(cond) = &rep.cond && !available.contains(cond.table.name.as_str()) {
+                    return fail(Code::E505, cond.table.span, format!("{} read before it was written", cond.table.name), "schedule its producer before this repeat loop");
+                }
+                for child in &rep.passes {
+                    if labels.contains(child.label.name.as_str()) {
+                        return fail(Code::E505, child.label.span, format!("duplicate pass {}", child.label.name), "give each pass its own label");
+                    }
+                    if let Some(r) = &child.resources {
+                        check_reads(&available, r.reads.iter().map(|n| (n.name.as_str(), n.span)))?;
+                        available.extend(r.writes.iter().map(|n| n.name.as_str()));
+                    }
+                }
+                compute.lower_repeat(p, types, src, overrides, pd, rep, &compute_rows, features)?;
+                compute.positions.resize(compute.bundle.passes.len(), if path_position.is_some() { 1 } else { draft.steps.len() });
+                continue;
+            }
+            let max_iters = compute_repeat(p, types, overrides, &rep.count)?;
+            let cond = match &rep.cond {
+                None => None,
+                Some(c) => {
+                    if !available.contains(c.table.name.as_str()) {
+                        return fail(Code::E505, c.table.span, format!("{} read before it was written", c.table.name), "schedule its producer before this repeat loop");
+                    }
+                    let off = eval_u64_stage0(p, types, overrides, &c.offset, "repeat condition offset")?;
+                    let offset = u32::try_from(off).map_err(|_| Diag::new(Code::E602, c.offset.span, "repeat condition offset exceeds u32", "use a smaller byte offset"))?;
+                    Some((c.table.name.clone(), offset))
+                }
+            };
+            let (trigger, dirty_tables) = match pd.effective_trigger() {
+                Some(t) => {
+                    let (tr, dt) = lower_trigger(p, types, overrides, &t, &compute.tables)?;
+                    (Some(tr), dt)
+                }
+                None => (None, Vec::new()),
+            };
+            let group_id = next_repeat_group;
+            next_repeat_group += 1;
+            let info = RepeatGroupInfo { id: group_id, max_iters, cond, trigger, dirty_tables };
+            for child in &rep.passes {
+                let Some(resources) = &child.resources else {
+                    return fail(Code::E520, child.label.span, "repeat body requires pass declarations with reads/writes", "write pass label reads [...] writes [...] { ... }");
+                };
+                let Some(mut frame) = FramePass::classify(p, types, src, overrides, child, resources, &compute)? else {
+                    return fail(Code::E520, child.label.span, format!("pass `{}` in frame repeat cannot mix standalone compute and frame targets", child.label.name), "use consistent frame passes or compute passes in one repeat block");
+                };
+                check_reads(&available, frame.reads.iter().map(|&r| (r, child.label.span)))?;
+                if !labels.insert(child.label.name.as_str()) || compute.truth.contains_key(&child.label.name) || p.kinds.contains_key(child.label.name.as_str()) {
+                    return fail(Code::E505, child.label.span, format!("duplicate render pass {}", child.label.name), "give each frame pass its own label and schedule one producer per renderer resource");
+                }
+                for &id in frame.writes.iter().filter_map(|name| compute.tables.get(*name)) {
+                    compute.producers.entry(id).or_insert(child.label.span);
+                    compute.determinism.insert(id, Determinism::NonDet);
+                }
+                available.extend(frame.writes.iter().copied());
+                frame.repeat_group = Some(info.clone());
+                draft.steps.push(Step::Frame(Box::new(frame)));
+            }
+            continue;
+        }
         if let Some(resources) = &pd.resources {
-            if pd.clock.is_some() { return fail(Code::E520, pd.label.span, "`on` is lowered for `find_shadow_map` only in this build", "remove the clause; the pass runs every frame"); }
+            if opts.det_only && !pd.is_det() {
+                return fail(Code::E504, pd.label.span, format!("pass `{}` is marked nondet, which is disallowed under --det-only", pd.label.name), "remove `nondet` or build without --det-only");
+            }
             let custom = resources.reads.iter().chain(&resources.writes).all(|r| compute_rows.contains_key(r.name.as_str()) || p.bakes.contains_key(r.name.as_str()));
             if (!custom || FramePass::draws(resources)) && let Some(frame) = FramePass::classify(p, types, src, overrides, pd, resources, &compute)? {
                 check_reads(&available, frame.reads.iter().map(|&r| (r, pd.label.span)))?;
@@ -58,10 +146,9 @@ pub(super) fn resolve<'a>(p: &Prog<'a>, modules: &'a [Module], types: &mut Vec<T
         }
         let verb = pd.verb.name.as_str();
         if GPU_ORDER.contains(&verb) && !emitted_passes.insert(verb) { return fail(Code::E505, pd.verb.span, format!("duplicate render pass {verb}"), "schedule one producer per renderer resource"); }
-        if pd.clock.is_some() && verb != "find_shadow_map" { return fail(Code::E520, pd.verb.span, format!("`on` is lowered for `find_shadow_map` only in this build, not `{verb}`"), "remove the clause; the step runs every frame"); }
         match verb {
             "table" => {
-                let (name, row) = compute.declare_table(p, types, overrides, pd)?;
+                let (name, row) = compute.declare_table(p, types, src, overrides, pd)?;
                 if p.targets.contains_key(name) { return fail(Code::E011, pd.label.span, format!("`{name}` already names a target"), "choose a distinct table name"); }
                 compute_rows.insert(name, row);
                 available.insert(name);
@@ -70,14 +157,14 @@ pub(super) fn resolve<'a>(p: &Prog<'a>, modules: &'a [Module], types: &mut Vec<T
                 if !pd.args.is_empty() || !p.fns[v].params.is_empty() { return fail(Code::E405, pd.verb.span, "a rows pass calls a `comptime fn` with no arguments", "read stage-0 constants inside the fn"); }
                 rows_fns.push(p.fns[v]);
             }
-            _ => draft.lower_pass(p, modules, types, overrides, pd)?,
+            _ => draft.lower_pass(p, modules, types, overrides, pd, &compute.tables)?,
         }
         if verb == "screen_pass" { path_position = Some(compute.positions.len()); }
         let (reads, writes) = renderer_effects(verb, has_shadow);
         check_reads(&available, reads.iter().map(|&r| (r, pd.verb.span)))?;
         available.extend(writes);
     }
-    let Draft { camera, sun, light, steps, drawn, casters, shadow_size, shadow_clock, path, path_entry, paper } = draft;
+    let Draft { camera, sun, light, steps, drawn, casters, shadow_size, shadow_clock, shadow_trigger, path, path_entry, paper } = draft;
     let generic_frame = !steps.is_empty() && steps.iter().all(|s| matches!(s, Step::Frame(_)));
     if let Some(pos) = path_position { compute.positions[..pos].fill(0); }
     let camera = match camera {
@@ -95,11 +182,11 @@ pub(super) fn resolve<'a>(p: &Prog<'a>, modules: &'a [Module], types: &mut Vec<T
         return fail(Code::E520, sched.name.span, "conflicting raster and presentation recipes", "use one shade and film recipe for the raster schedule");
     }
     let tiled_world = (world_lighting && aov == emit::Aov::Beauty).then(|| PathTrace { integrator: emit::paths::Integrator::Reference, bounces: 0, lens: [0.0, 1.0], lamps: vec![], worlds: vec![], media: vec![] });
-    Ok(Schedule { decl: sched, rows_fns, camera, sun, lighting, sky, steps, drawn, casters, shadow_size, shadow_clock, path, tiled_world, path_entry, paper, compute, ids: vec![], caster_ids: vec![] })
+    Ok(Schedule { decl: sched, rows_fns, camera, sun, lighting, sky, steps, drawn, casters, shadow_size, shadow_clock, shadow_trigger, path, tiled_world, path_entry, paper, compute, ids: vec![], caster_ids: vec![] })
 }
 
 impl<'a> Draft<'a> {
-    fn lower_pass(&mut self, p: &Prog<'a>, modules: &'a [Module], types: &mut Vec<Ty>, overrides: &[(String, f64)], pd: &'a PassDecl) -> Res<()> {
+    fn lower_pass(&mut self, p: &Prog<'a>, modules: &'a [Module], types: &mut Vec<Ty>, overrides: &[(String, f64)], pd: &'a PassDecl, tables: &BTreeMap<String, loft_ir::TableId>) -> Res<()> {
         match pd.verb.name.as_str() {
             "run_laws" | "check" => {}
             "orbit" => self.camera = Some(orbit(p, types, overrides, pd)?),
@@ -117,6 +204,10 @@ impl<'a> Draft<'a> {
                 self.shadow_size = eval_f32(p, types, overrides, arg(pd, "size")?)? as u32;
                 if !(64..=8192).contains(&self.shadow_size) { return fail(Code::E520, pd.verb.span, "a shadow map needs a size of 64 to 8192 texels", "write `find_shadow_map(Kind, ..., size: 1024u)`"); }
                 self.shadow_clock = shadow_clock(pd, &self.casters)?;
+                if let Some(trig) = pd.effective_trigger() {
+                    let (pt, _) = lower_trigger(p, types, overrides, &trig, tables)?;
+                    self.shadow_trigger = Some(pt);
+                }
                 self.steps.push(Step::Shadow);
             }
             "shade_tiles" => { self.light = Some(shade_schedule::lighting(p, types, pd)?); self.sun = Some(eval_v3(p, types, overrides, arg(pd, "sun")?)?); self.steps.push(Step::Shade); }

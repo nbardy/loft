@@ -1,5 +1,5 @@
 //! Parse and validate WGSL with the caller's capabilities and diagnostic policy.
-use naga::{Module, WithSpan, front::wgsl::{Frontend, Options, ParseError}, valid::{Capabilities, ModuleInfo, ValidationError, Validator}};
+use naga::{Module, WithSpan, front::wgsl::{Frontend, Options, ParseError}, valid::{Capabilities, ModuleInfo, ValidationError, ValidationFlags, Validator}};
 
 #[derive(Debug)]
 pub enum Error {
@@ -28,6 +28,15 @@ impl std::fmt::Display for Error {
 pub fn validate(source: &str, validator: &mut Validator) -> Result<(Module, ModuleInfo), Error> {
     let module = parse(source, Capabilities::all()).map_err(Error::Parse)?;
     let info = validator.validate(&module).map_err(|e| Error::Validate(Box::new(e)))?;
+    Ok((module, info))
+}
+
+/// Parse and validate WGSL against an exact capability set (enforcing both `enable` directives and IR rules).
+pub fn validate_with_caps(source: &str, capabilities: Capabilities) -> Result<(Module, ModuleInfo), Error> {
+    let module = parse(source, capabilities).map_err(Error::Parse)?;
+    let info = Validator::new(ValidationFlags::all(), capabilities)
+        .validate(&module)
+        .map_err(|e| Error::Validate(Box::new(e)))?;
     Ok((module, info))
 }
 

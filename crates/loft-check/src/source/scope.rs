@@ -86,7 +86,8 @@ impl<'a> Linker<'a> {
     fn scope(&self, id: u16) -> Res<Scope<'_>> {
         let own = &self.names[usize::from(id)];
         let mut scope = Scope {
-            own, bare: &self.bare, bare_spaces: &self.bare_spaces, stock_public: &self.stock_public,
+            own, module_path: &self.graph.sources.files[usize::from(id)].0,
+            bare: &self.bare, bare_spaces: &self.bare_spaces, stock_public: &self.stock_public,
             imported: Names::default(), modules: HashMap::new(), selected_from: Vec::new(),
             intrinsic_modules: HashMap::new(), derivatives: HashMap::new(),
         };
@@ -183,6 +184,7 @@ fn intrinsic_alias(import: &Import, name: &str) -> bool {
 
 struct Scope<'a> {
     own: &'a Names,
+    module_path: &'a str,
     bare: &'a HashSet<String>,
     bare_spaces: &'a HashSet<String>,
     stock_public: &'a HashMap<String, Decl>,
@@ -375,6 +377,111 @@ impl Scope<'_> {
         Ok(())
     }
 
+    fn dirty_name(&self, n: &mut Ident, params: &[String]) -> Res<()> {
+        if !params.contains(&n.name) && !matches!(n.name.as_str(), "viewport" | "camera" | "cut" | "tables") {
+            self.ident(n)?;
+        }
+        Ok(())
+    }
+
+    fn trigger(&self, trigger: &mut ScheduleTrigger, params: &[String]) -> Res<()> {
+        match trigger {
+            ScheduleTrigger::Load => Ok(()),
+            ScheduleTrigger::Dirty(names) => {
+                for n in names { self.dirty_name(n, params)?; }
+                Ok(())
+            }
+            ScheduleTrigger::Every { period, phase, .. } => {
+                self.expr(period, params)?;
+                if let Some(p) = phase { self.expr(p, params)?; }
+                Ok(())
+            }
+        }
+    }
+
+    fn check_pass_block_spread(block: &Block) -> Res<()> {
+        if let [Stmt::Expr(Expr { kind: ExprKind::Call { args, .. }, .. })] = block.stmts.as_slice()
+            && let Some(arg) = args.iter().find(|arg| arg.is_spread())
+        {
+            return Err(Diag::new(Code::E003, arg.value.span, "a pass operation cannot take a record spread",
+                "give the dispatch or draw arguments directly"));
+        }
+        Ok(())
+    }
+
+    fn schedule_pass(&self, pass: &mut PassDecl, params: &[String]) -> Res<()> {
+        if let Some(BakeClock::Dirty(names)) = &mut pass.clock {
+            for n in names { self.dirty_name(n, params)?; }
+        }
+        if let Some(trig) = &mut pass.trigger {
+            self.trigger(trig, params)?;
+        }
+        if let Some(rep) = &mut pass.repeat {
+            self.expr(&mut rep.count, params)?;
+            if let Some(cond) = &mut rep.cond {
+                if !params.contains(&cond.table.name) { self.ident(&mut cond.table)?; }
+                self.expr(&mut cond.offset, params)?;
+            }
+            let mut inner = params.to_vec();
+            inner.push(rep.var.name.clone());
+            for child in &mut rep.passes { self.schedule_pass(child, &inner)?; }
+            self.schedule_items(&mut rep.items, &inner)?;
+            return Ok(());
+        }
+        if pass.resources.is_none() && !params.contains(&pass.verb.name) { self.ident(&mut pass.verb)?; }
+        for arg in &mut pass.args {
+            if pass.verb.name == "table" && arg.name.as_ref().is_some_and(|n| n.name == "lifetime") {
+                continue;
+            }
+            self.expr(&mut arg.value, params)?;
+        }
+        for (name, args) in &mut pass.body { self.ident(name)?; self.args(args, params)?; }
+        if let Some(resources) = &mut pass.resources {
+            Self::check_pass_block_spread(&resources.body)?;
+            for tier in &resources.tiers { Self::check_pass_block_spread(&tier.body)?; }
+            for texture in resources.reads.iter_mut().chain(&mut resources.writes).filter(|t| !params.contains(&t.name)) {
+                self.ident(texture)?;
+            }
+            for view in resources.read_views.iter_mut().chain(&mut resources.write_views) {
+                if !params.contains(&view.table.name) { self.ident(&mut view.table)?; }
+                self.expr(&mut view.offset, params)?;
+                self.expr(&mut view.size, params)?;
+            }
+            self.block(&mut resources.body, &mut params.to_vec())?;
+            for tier in &mut resources.tiers {
+                self.block(&mut tier.body, &mut params.to_vec())?;
+            }
+        }
+        Ok(())
+    }
+
+    fn schedule_items(&self, items: &mut [ScheduleItem], params: &[String]) -> Res<()> {
+        for item in items {
+            match item {
+                ScheduleItem::Pass(p) => self.schedule_pass(p, params)?,
+                ScheduleItem::BuildForRange { var, lo, hi, body, .. } => {
+                    self.expr(lo, params)?;
+                    self.expr(hi, params)?;
+                    let mut inner = params.to_vec();
+                    inner.push(var.name.clone());
+                    self.schedule_items(body, &inner)?;
+                }
+                ScheduleItem::BuildForEach { var, values, body, .. } => {
+                    for v in values { self.expr(v, params)?; }
+                    let mut inner = params.to_vec();
+                    inner.push(var.name.clone());
+                    self.schedule_items(body, &inner)?;
+                }
+                ScheduleItem::BuildIf { cond, then, otherwise, .. } => {
+                    self.expr(cond, params)?;
+                    self.schedule_items(then, params)?;
+                    self.schedule_items(otherwise, params)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn item(&self, item: &mut Item) -> Res<()> {
         match item {
             Item::Use(_) | Item::Space(_) | Item::Target(_) => {}
@@ -383,7 +490,8 @@ impl Scope<'_> {
             Item::Kernel(k) => self.function(&mut k.f)?,
             Item::Bake(b) => {
                 self.function(&mut b.texel)?;
-                if let BakeClock::Dirty(names) = &mut b.clock { for n in names { self.ident(n)?; } }
+                if let BakeClock::Dirty(names) = &mut b.clock { for n in names { self.dirty_name(n, &[])?; } }
+                if let Some(trig) = &mut b.trigger { self.trigger(trig, &[])?; }
             }
             Item::TypeAlias(_, ty) => self.ty(ty, &[])?,
             Item::Struct(_, fields) => self.columns(fields)?,
@@ -420,25 +528,9 @@ impl Scope<'_> {
                     if let ScheduleParam::One { default: Some(value), .. } = param { self.expr(value, &[])?; }
                 }
                 for pass in &mut s.passes {
-                    if pass.resources.is_none() && !params.contains(&pass.verb.name) { self.ident(&mut pass.verb)?; }
-                    self.args(&mut pass.args, &params)?;
-                    if let Some(BakeClock::Dirty(names)) = &mut pass.clock {
-                        for n in names.iter_mut().filter(|n| !params.contains(&n.name)) { self.ident(n)?; }
-                    }
-                    for (name, args) in &mut pass.body { self.ident(name)?; self.args(args, &params)?; }
-                    if let Some(resources) = &mut pass.resources {
-                        if let [Stmt::Expr(Expr { kind: ExprKind::Call { args, .. }, .. })] = resources.body.stmts.as_slice()
-                            && let Some(arg) = args.iter().find(|arg| arg.is_spread())
-                        {
-                            return Err(Diag::new(Code::E003, arg.value.span, "a pass operation cannot take a record spread",
-                                "give the dispatch or draw arguments directly"));
-                        }
-                        for texture in resources.reads.iter_mut().chain(&mut resources.writes).filter(|t| !params.contains(&t.name)) {
-                            self.ident(texture)?;
-                        }
-                        self.block(&mut resources.body, &mut params.clone())?;
-                    }
+                    self.schedule_pass(pass, &params)?;
                 }
+                self.schedule_items(&mut s.items, &params)?;
             }
         }
         self.rename(item);
@@ -472,6 +564,15 @@ impl Scope<'_> {
             let authored = format!("{}__d_{}", f.name, x.name);
             self.ident(f)?;
             self.derivatives.insert(authored, format!("{}__d_{}", f.name, x.name));
+        }
+        for (name, decl) in &self.own.values {
+            if !name.starts_with('#') {
+                module.identities.insert(decl.key.clone(), SymbolIdentity {
+                    module: self.module_path.to_owned(),
+                    name: name.clone(),
+                    symbol: decl.key.clone(),
+                });
+            }
         }
         for (name, decl) in self.own.values.iter().chain(&self.imported.values) {
             if !name.starts_with('#') { module.links.push((name.clone(), decl.key.clone())); }

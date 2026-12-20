@@ -52,6 +52,37 @@ impl std::fmt::Debug for Pass {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ViewSpec {
+    pub table: String,
+    pub write: bool,
+    pub offset: u64,
+    pub size: u64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct RepeatGroupInfo {
+    pub id: u32,
+    pub max_iters: u32,
+    pub cond: Option<(String, u32)>,
+    pub trigger: Option<loft_ir::execution::PassTrigger>,
+    pub dirty_tables: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct AuthoredTier {
+    pub is_default: bool,
+    pub module: usize,
+    pub required_features: loft_ir::GpuFeatures,
+    pub min_workgroup_storage: u32,
+    pub min_storage_binding: u64,
+    pub subgroup_size_range: [u32; 2],
+    pub run: AuthoredRun,
+    pub repeat: u32,
+    pub bindings: Vec<(u32, u32, FrameView)>,
+    pub named_bindings: Vec<(u32, u32, String)>,
+}
+
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AuthoredPass {
     pub label: String, pub module: usize, pub run: AuthoredRun, pub bindings: Vec<(u32, u32, FrameView)>,
@@ -61,6 +92,18 @@ pub struct AuthoredPass {
     pub named_bindings: Vec<(u32, u32, String)>,
     #[serde(skip)]
     pub(crate) targets: BTreeMap<String, Target>,
+    #[serde(skip)]
+    pub(crate) views: Vec<ViewSpec>,
+    #[serde(skip)]
+    pub(crate) trigger: Option<loft_ir::execution::PassTrigger>,
+    #[serde(skip)]
+    pub(crate) dirty_tables: Vec<String>,
+    #[serde(skip)]
+    pub(crate) determinism: Option<loft_parse::ast::DeterminismSpec>,
+    #[serde(skip)]
+    pub(crate) tiers: Vec<AuthoredTier>,
+    #[serde(skip)]
+    pub(crate) repeat_group: Option<RepeatGroupInfo>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -83,7 +126,13 @@ pub struct DrawTargets {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum Extent { Groups([u32; 3]), Instances { width: u32 }, Pixels { tile: [u32; 2] }, Target { name: String, tile: [u32; 2] } }
+pub enum Extent {
+    Groups([u32; 3]),
+    Instances { width: u32 },
+    Pixels { tile: [u32; 2] },
+    Target { name: String, tile: [u32; 2] },
+    Indirect { table: String, offset_bytes: u32 },
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum FrameView { Instances, KindBases, DrawArgs, Visible, Visibility, HdrStore, HdrSample, ShadeArgs, Tiles, ShadowMap, ShadowSampler }
@@ -127,7 +176,8 @@ pub struct Program {
     pub dispatches: Vec<Dispatch>, pub modules: Vec<ShaderModule>, pub kinds: Vec<KindTable>,
     pub instances: Vec<Instance>, pub camera: Orbit, pub sun: [f32; 3], pub params: Vec<f32>,
     pub param_ranges: Vec<(String, Option<[f32; 2]>)>, pub shadow_size: u32, pub luts: Vec<f32>,
-    pub passes: Vec<Pass>, pub shadow_clock: StepClock, pub compute: crate::AuthoredCompute,
+    pub passes: Vec<Pass>, pub shadow_clock: StepClock, pub shadow_trigger: Option<loft_ir::execution::PassTrigger>,
+    pub module_caps: BTreeMap<usize, loft_ir::execution::ModuleCaps>, pub compute: crate::AuthoredCompute,
 }
 
 impl Program {

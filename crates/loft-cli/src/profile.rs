@@ -1,6 +1,7 @@
 use crate::{budget::Failure, flag, sources};
-use loft_cli::{percentile_nearest_rank, shader_hashes, write_json};
+use loft_cli::{percentile_nearest_rank, shader_hashes, variant_policy, write_json};
 use loft_cli::native::{self, FrameTiming, Loaded};
+use loft_passes::emit::Aov;
 use loft_passes::program::Program;
 use loft_passes::telemetry::{self, ModuleTelemetry};
 use serde::Serialize;
@@ -57,9 +58,10 @@ pub(crate) fn run(args: &[String], set: &[(String, f64)]) -> Result<(), Failure>
     let loads = flag(&mut args, "--loads")?
         .map(|s| count(&s).ok_or_else(|| Failure::Usage("--loads takes a positive count".into())))
         .transpose()?;
+    let variant = variant_policy(&mut args)?;
     let [scene] = args.as_slice() else {
         return Err(Failure::Usage(
-            "usage: loft profile SCENE --size WxH [--frames N] [--nonce N] [--loads N] [--timestamps immediate|ring|ab] [--json OUT]".into(),
+            "usage: loft profile SCENE --size WxH [--frames N] [--nonce N] [--loads N] [--variant fastest|portable|det-only] [--timestamps immediate|ring|ab] [--json OUT]".into(),
         ));
     };
     let src = sources(Path::new(scene)).map_err(Failure::Usage)?;
@@ -71,7 +73,7 @@ pub(crate) fn run(args: &[String], set: &[(String, f64)]) -> Result<(), Failure>
     let mut loaded = None;
     for _ in 0..loads.unwrap_or(1) {
         let started = Instant::now();
-        loaded = Some(Loaded::new(&gpu, &program, size, nonce).map_err(Failure::Device)?);
+        loaded = Some(Loaded::with_policy(&gpu, &program, size, nonce, Aov::Beauty, variant).map_err(Failure::Device)?);
         device_loads_ms.push(started.elapsed().as_secs_f64() * 1e3);
     }
     let loaded = loaded.expect("at least one device load");

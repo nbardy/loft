@@ -1,6 +1,6 @@
 //! Source rendering shared by stills and clips.
 use crate::{budget, budget::Failure, flag, sources};
-use loft_cli::{native::{self, Gpu, Loaded}, write_png};
+use loft_cli::{native::{self, Gpu, Loaded, VariantPolicy}, variant_policy, write_png};
 use loft_passes::emit::Aov;
 use std::{path::{Path, PathBuf}, process::Command, time::Instant};
 
@@ -39,6 +39,7 @@ struct Options {
     preroll: Option<(String, u32)>,
     repeat: Option<(String, String, u32)>,
     view: Option<String>,
+    variant: VariantPolicy,
     max_build: Option<f64>,
     max_frame: Option<f64>,
 }
@@ -75,6 +76,7 @@ impl Options {
         let aov = flag(&mut args, "--aov")?.map_or(Ok(Aov::Beauty), |value| value.parse().map_err(|e: &str| Failure::Usage(e.into())))?;
         let engine = flag(&mut args, "--engine")?;
         let view = flag(&mut args, "--views")?;
+        let variant = variant_policy(&mut args)?;
         let mut live = Vec::new();
         while let Some(pair) = flag(&mut args, "--live")? {
             let (name, value) = pair.split_once('=').ok_or_else(|| Failure::Usage("--live requires PARAM=VALUE".into()))?;
@@ -89,7 +91,7 @@ impl Options {
         if scene.starts_with('-') || !start.is_finite() {
             return Err(Failure::Usage("expected a scene path and finite frame times".into()));
         }
-        Ok(Self { scene: scene.into(), out, size, samples, start, aov, engine, live, tables, preroll, repeat, view, max_build, max_frame })
+        Ok(Self { scene: scene.into(), out, size, samples, start, aov, engine, live, tables, preroll, repeat, view, variant, max_build, max_frame })
     }
 }
 
@@ -135,7 +137,7 @@ pub(crate) fn run(args: &[String], set: &[(String, f64)]) -> Result<(), Failure>
                 .map_err(|d| Failure::Compile(d.render(&src)))?.0;
         }
     }
-    let loaded = Loaded::with_aov(&g, &program, opts.size, None, opts.aov).map_err(Failure::Device)?;
+    let loaded = Loaded::with_policy(&g, &program, opts.size, None, opts.aov, opts.variant).map_err(Failure::Device)?;
     for (word, value) in live { loaded.set_param_word(word, value).map_err(Failure::Usage)?; }
     for (name, path) in &opts.tables {
         let decl = program.compute.tables.get(name).and_then(|id| program.compute.bundle.tables.get(id.0 as usize))

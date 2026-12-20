@@ -1,7 +1,267 @@
-//! Static counts over Naga IR. Each reachable function is visited once per module.
-use crate::program::{Program, ShaderModule};
-use naga::{AddressSpace, Block, Expression, Function, MathFunction, Statement, TypeInner};
+//! Static counts over Naga IR and F39 WebGPU portable/native resource budget auditing.
+use crate::{program::{Program, ShaderModule}, shader::{entry_workgroup_bytes, naga_capabilities, wgsl_entries}};
+use loft_ir::{BindAccess, Bundle, GpuFeatures, PassDecl, PassId, PassRun, TableId, TableLifetime, execution::{DESCRIPTOR, Execution, PassTrigger}};
+use naga::{AddressSpace, Block, Expression, Function, MathFunction, ShaderStage, Statement, TypeInner};
 use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// F39 portable & native WebGPU resource budget thresholds.
+pub const WEBGPU_STORAGE_WARN: u32 = 8;
+pub const WEBGPU_STORAGE_ERR: u32 = 10;
+pub const WEBGPU_BINDING_WARN_BYTES: u64 = 128 * 1024 * 1024;
+pub const WEBGPU_BINDING_ERR_BYTES: u64 = 512 * 1024 * 1024;
+pub const WEBGPU_SHMEM_WARN_BYTES: u32 = 16 * 1024;
+pub const WEBGPU_SHMEM_ERR_BYTES: u32 = 32 * 1024;
+
+#[derive(Clone, Debug, Serialize)]
+pub struct PassBudget {
+    pub pass_id: u32,
+    pub label: String,
+    pub kind: String,
+    pub trigger: String,
+    pub storage_buffers: u32,
+    pub max_binding_bytes: u64,
+    pub workgroup_shmem_bytes: u32,
+    pub det: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct BudgetDiagnostic {
+    pub severity: String,
+    pub code: String,
+    pub pass: String,
+    pub message: String,
+    pub value: u64,
+    pub limit: u64,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct BundleBudget {
+    pub modules: usize,
+    pub passes: Vec<PassBudget>,
+    pub vram_tables_bytes: u64,
+    pub vram_tables_mib: f64,
+    pub max_binding_bytes: u64,
+    pub max_binding_mib: f64,
+    pub max_storage_per_stage: u32,
+    pub max_workgroup_shmem_bytes: u32,
+    pub diagnostics: Vec<BudgetDiagnostic>,
+    pub has_errors: bool,
+}
+
+/// Audit a lowered bundle against WebGPU portable (warn) and native (error) resource limits
+/// plus transient dead-write detection.
+pub fn audit_bundle(
+    bundle: &Bundle,
+    pass_labels: &[(PassId, String)],
+    table_names: &BTreeMap<TableId, String>,
+) -> BundleBudget {
+    let exec = Execution::from_tables(&bundle.tables).unwrap_or_default();
+    let label_map: BTreeMap<PassId, &str> = pass_labels.iter().map(|(id, s)| (*id, s.as_str())).collect();
+    let table_map: BTreeMap<TableId, &loft_ir::TableDecl> = bundle.tables.iter().map(|t| (t.id, t)).collect();
+    let range_map: BTreeMap<(PassId, u8, u32), u64> = exec.ranges.iter()
+        .map(|r| ((r.pass, r.group, r.slot), r.size))
+        .collect();
+
+    let vram_tables_bytes: u64 = bundle.tables.iter()
+        .filter(|t| t.id != DESCRIPTOR && !t.lifetime.is_external())
+        .map(|t| u64::from(t.capacity).saturating_mul(u64::from(t.stride_bytes)).saturating_mul(t.lifetime.slot_count() as u64))
+        .sum();
+
+    let parsed_modules: Vec<Option<(naga::Module, naga::valid::ModuleInfo, BTreeMap<(String, ShaderStage), usize>)>> =
+        bundle.modules.iter().map(|blob| {
+            let src = std::str::from_utf8(&blob.bytes).ok()?;
+            let ir = naga::front::wgsl::parse_str(src).ok()?;
+            let caps = exec.module_caps(blob.id)
+                .map_or_else(|| naga_capabilities(GpuFeatures::all()), |c| naga_capabilities(c.required_features));
+            let info = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), caps).validate(&ir).ok()?;
+            let mut ep_map = BTreeMap::new();
+            for (idx, (ep, exported)) in wgsl_entries(&ir).enumerate() {
+                ep_map.insert((ep.name.clone(), ep.stage), idx);
+                ep_map.insert((exported, ep.stage), idx);
+            }
+            Some((ir, info, ep_map))
+        }).collect();
+
+    let mut budget = BundleBudget {
+        modules: bundle.modules.len(),
+        vram_tables_bytes,
+        vram_tables_mib: (vram_tables_bytes as f64) / (1024.0 * 1024.0),
+        ..BundleBudget::default()
+    };
+
+    let mut ever_read: BTreeSet<TableId> = BTreeSet::new();
+    let mut written_by: Vec<(TableId, String)> = Vec::new();
+    let mut stack: Vec<(&PassDecl, String)> = bundle.passes.iter().rev()
+        .map(|p| (p, label_map.get(&p.id).copied().unwrap_or("pass").to_owned()))
+        .collect();
+
+    while let Some((pass, default_label)) = stack.pop() {
+        let label = label_map.get(&pass.id).copied().map_or(default_label, str::to_owned);
+        let (kind, mut shmem, is_nondet_run) = match &pass.run {
+            PassRun::Compute { module, entry, .. } => {
+                let s = parsed_modules.get(module.0 as usize).and_then(Option::as_ref)
+                    .and_then(|(ir, info, eps)| eps.get(&(entry.clone(), ShaderStage::Compute)).map(|&i| entry_workgroup_bytes(ir, info, i)))
+                    .unwrap_or(0);
+                let cap_s = exec.module_caps(*module).map_or(0, |c| c.min_workgroup_storage);
+                ("compute".to_owned(), s.max(cap_s), false)
+            }
+            PassRun::ComputeFusedTicks { module, entry, .. } => {
+                let s = parsed_modules.get(module.0 as usize).and_then(Option::as_ref)
+                    .and_then(|(ir, info, eps)| eps.get(&(entry.clone(), ShaderStage::Compute)).map(|&i| entry_workgroup_bytes(ir, info, i)))
+                    .unwrap_or(0);
+                ("ticks".to_owned(), s, false)
+            }
+            PassRun::ComputeNonDetTicks { module, entry, .. } => {
+                let s = parsed_modules.get(module.0 as usize).and_then(Option::as_ref)
+                    .and_then(|(ir, info, eps)| eps.get(&(entry.clone(), ShaderStage::Compute)).map(|&i| entry_workgroup_bytes(ir, info, i)))
+                    .unwrap_or(0);
+                ("ticks".to_owned(), s, true)
+            }
+            PassRun::RenderBundle { .. } => ("render".to_owned(), 0, false),
+            PassRun::PassLoop { body, .. } => {
+                for child in body.iter().rev() {
+                    let child_label = label_map.get(&child.id).copied().map_or_else(|| format!("{label}::{}", child.id.0), str::to_owned);
+                    stack.push((child, child_label));
+                }
+                ("loop".to_owned(), 0, false)
+            }
+            PassRun::GenerateMips { .. } => ("mips".to_owned(), 0, false),
+        };
+        let trigger = match exec.trigger_for(pass.id) {
+            None => "every_frame".to_owned(),
+            Some(PassTrigger::Load) => "on_load".to_owned(),
+            Some(PassTrigger::Dirty { .. }) => "on_dirty".to_owned(),
+            Some(PassTrigger::Every { period, phase: 0 }) => format!("on_every({period})"),
+            Some(PassTrigger::Every { period, phase }) => format!("on_every({period}, phase: {phase})"),
+        };
+        let det = !is_nondet_run && exec.is_pass_det(pass.id);
+
+        let mut storage_buffers = 0u32;
+        let mut pass_max_binding = 0u64;
+        for bi in &pass.bindings {
+            match bi.access {
+                BindAccess::ReadStorage | BindAccess::ReadWriteStorage => {
+                    storage_buffers += 1;
+                    let sz = range_map.get(&(pass.id, bi.group, bi.slot)).copied().unwrap_or_else(|| {
+                        table_map.get(&bi.resource).map_or(0, |t| u64::from(t.capacity).saturating_mul(u64::from(t.stride_bytes)))
+                    });
+                    pass_max_binding = pass_max_binding.max(sz);
+                }
+                BindAccess::SampledTex | BindAccess::StorageTex | BindAccess::BindlessTexArray
+                | BindAccess::Sampler | BindAccess::AccelerationStructure => {}
+            }
+            match bi.access {
+                BindAccess::ReadStorage | BindAccess::SampledTex | BindAccess::BindlessTexArray
+                | BindAccess::Sampler | BindAccess::AccelerationStructure => {
+                    ever_read.insert(bi.resource);
+                }
+                BindAccess::ReadWriteStorage | BindAccess::StorageTex => {
+                    written_by.push((bi.resource, label.clone()));
+                }
+            }
+        }
+        // Indirect dispatch / loop condition buffers are also consumed by the pass.
+        match &pass.run {
+            PassRun::Compute { dispatch, .. } => {
+                if let Some((buf, _)) = dispatch.indirect_source() { ever_read.insert(buf); }
+                if let loft_ir::DispatchExtent::FromRowCount { table, .. } = dispatch { ever_read.insert(*table); }
+            }
+            PassRun::PassLoop { cond_buf: Some((buf, _)), .. } => { ever_read.insert(*buf); }
+            PassRun::RenderBundle { draws, .. } => {
+                for d in draws {
+                    ever_read.insert(d.args);
+                    if let Some(v) = d.vertex { ever_read.insert(v); }
+                    if let Some(i) = d.index { ever_read.insert(i); }
+                }
+            }
+            PassRun::ComputeFusedTicks { .. } | PassRun::ComputeNonDetTicks { .. }
+            | PassRun::PassLoop { cond_buf: None, .. } | PassRun::GenerateMips { .. } => {}
+        }
+
+        if shmem == 0 && let PassRun::Compute { module, .. } = &pass.run {
+            if let Some(caps) = exec.module_caps(*module) {
+                shmem = caps.min_workgroup_storage;
+            }
+        }
+
+        budget.max_storage_per_stage = budget.max_storage_per_stage.max(storage_buffers);
+        budget.max_binding_bytes = budget.max_binding_bytes.max(pass_max_binding);
+        budget.max_workgroup_shmem_bytes = budget.max_workgroup_shmem_bytes.max(shmem);
+
+        if storage_buffers > WEBGPU_STORAGE_ERR {
+            budget.has_errors = true;
+            budget.diagnostics.push(BudgetDiagnostic {
+                severity: "error".into(), code: "E_WEBGPU_STORAGE_BUFFERS".into(), pass: label.clone(),
+                message: format!("pass `{label}` binds {storage_buffers} storage buffers (limit {WEBGPU_STORAGE_ERR})"),
+                value: u64::from(storage_buffers), limit: u64::from(WEBGPU_STORAGE_ERR),
+            });
+        } else if storage_buffers > WEBGPU_STORAGE_WARN {
+            budget.diagnostics.push(BudgetDiagnostic {
+                severity: "warning".into(), code: "W_WEBGPU_STORAGE_BUFFERS".into(), pass: label.clone(),
+                message: format!("pass `{label}` binds {storage_buffers} storage buffers (portable WebGPU limit {WEBGPU_STORAGE_WARN})"),
+                value: u64::from(storage_buffers), limit: u64::from(WEBGPU_STORAGE_WARN),
+            });
+        }
+
+        if pass_max_binding > WEBGPU_BINDING_ERR_BYTES {
+            budget.has_errors = true;
+            budget.diagnostics.push(BudgetDiagnostic {
+                severity: "error".into(), code: "E_WEBGPU_BINDING_SIZE".into(), pass: label.clone(),
+                message: format!("pass `{label}` binds {:.1} MiB storage buffer (limit 512 MiB)", pass_max_binding as f64 / (1024.0 * 1024.0)),
+                value: pass_max_binding, limit: WEBGPU_BINDING_ERR_BYTES,
+            });
+        } else if pass_max_binding > WEBGPU_BINDING_WARN_BYTES {
+            budget.diagnostics.push(BudgetDiagnostic {
+                severity: "warning".into(), code: "W_WEBGPU_BINDING_SIZE".into(), pass: label.clone(),
+                message: format!("pass `{label}` binds {:.1} MiB storage buffer (portable WebGPU limit 128 MiB; use view(...) to slice)", pass_max_binding as f64 / (1024.0 * 1024.0)),
+                value: pass_max_binding, limit: WEBGPU_BINDING_WARN_BYTES,
+            });
+        }
+
+        if shmem > WEBGPU_SHMEM_ERR_BYTES {
+            budget.has_errors = true;
+            budget.diagnostics.push(BudgetDiagnostic {
+                severity: "error".into(), code: "E_WEBGPU_SHMEM".into(), pass: label.clone(),
+                message: format!("pass `{label}` uses {shmem} B workgroup shared memory (limit {WEBGPU_SHMEM_ERR_BYTES} B)"),
+                value: u64::from(shmem), limit: u64::from(WEBGPU_SHMEM_ERR_BYTES),
+            });
+        } else if shmem > WEBGPU_SHMEM_WARN_BYTES {
+            budget.diagnostics.push(BudgetDiagnostic {
+                severity: "warning".into(), code: "W_WEBGPU_SHMEM".into(), pass: label.clone(),
+                message: format!("pass `{label}` uses {shmem} B workgroup shared memory (portable WebGPU limit {WEBGPU_SHMEM_WARN_BYTES} B)"),
+                value: u64::from(shmem), limit: u64::from(WEBGPU_SHMEM_WARN_BYTES),
+            });
+        }
+
+        budget.passes.push(PassBudget {
+            pass_id: pass.id.0, label, kind, trigger, storage_buffers,
+            max_binding_bytes: pass_max_binding, workgroup_shmem_bytes: shmem, det,
+        });
+    }
+
+    // Dead-write notes: transient tables written by a pass and never read anywhere in the bundle.
+    let mut reported_dead: BTreeSet<TableId> = BTreeSet::new();
+    for (tid, pass_label) in written_by {
+        if ever_read.contains(&tid) || !reported_dead.insert(tid) { continue; }
+        let Some(decl) = table_map.get(&tid) else { continue };
+        if decl.lifetime != TableLifetime::Transient { continue; }
+        let tname = table_names.get(&tid).map(String::as_str).unwrap_or("transient");
+        budget.diagnostics.push(BudgetDiagnostic {
+            severity: "note".into(), code: "N_DEAD_WRITE".into(), pass: pass_label.clone(),
+            message: format!("pass `{pass_label}` writes transient table `{tname}` (table #{}) which is never read", tid.0),
+            value: u64::from(tid.0), limit: 0,
+        });
+    }
+
+    budget.max_binding_mib = (budget.max_binding_bytes as f64) / (1024.0 * 1024.0);
+    budget
+}
+
+/// Audit a lowered `bundle::Prepared` plan using its pass labels and named tables.
+pub fn audit_prepared(prepared: &crate::bundle::Prepared) -> BundleBudget {
+    prepared.audit()
+}
 
 #[derive(Debug, Serialize)]
 pub struct StorageEntry { pub entry: String, pub stage: naga::ShaderStage, pub bindings: Vec<(u32, u32)> }

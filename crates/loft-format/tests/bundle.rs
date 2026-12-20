@@ -77,3 +77,72 @@ fn pass_tree_preserves_the_wire_depth_limit() {
         });
     }
 }
+
+#[test]
+fn validate_wgsl_enforces_per_module_caps_on_fat_bundles() {
+    use loft_ir::execution::{Execution, ModuleCaps};
+
+    let portable_src = "@compute @workgroup_size(1) fn main() {}";
+    let f16_src = "enable f16; @compute @workgroup_size(1) fn main() { let x: f16 = 1.0h; }";
+    let subgroup_src = "@compute @workgroup_size(1) fn main() { let s = subgroupAdd(1u); }";
+    let atomic_f32_src = "@group(0) @binding(0) var<storage, read_write> acc: atomic<f32>;
+        @compute @workgroup_size(1) fn main() { atomicAdd(&acc, 1.0); }";
+    let coop_src = "enable wgpu_cooperative_matrix; @compute @workgroup_size(1) fn main() {}";
+    let dot_src = "@compute @workgroup_size(1) fn main() { let d = dot4I8Packed(1u, 2u); }";
+    let rq_src = "enable wgpu_ray_query;
+        @group(0) @binding(0) var scene: acceleration_structure;
+        @compute @workgroup_size(1) fn main() {
+            var q: ray_query;
+            rayQueryInitialize(&q, scene, RayDesc(0u, 255u, 0.0, 1.0, vec3f(0.0), vec3f(0.0, 0.0, 1.0)));
+            let hit = rayQueryProceed(&q);
+        }";
+
+    let blob = |id: u32, src: &str| ModuleBlob {
+        id: ModuleId(id),
+        hash: *blake3::hash(src.as_bytes()).as_bytes(),
+        target: ShaderTarget::Wgsl,
+        bytes: src.as_bytes().into(),
+    };
+
+    let exec = Execution {
+        module_caps: vec![
+            ModuleCaps::portable(ModuleId(0)),
+            ModuleCaps { required_features: GpuFeatures::F16, ..ModuleCaps::portable(ModuleId(1)) },
+            ModuleCaps { required_features: GpuFeatures::SUBGROUPS, ..ModuleCaps::portable(ModuleId(2)) },
+            ModuleCaps { required_features: GpuFeatures::FLOAT32_ATOMICS, ..ModuleCaps::portable(ModuleId(3)) },
+            ModuleCaps { required_features: GpuFeatures::COOP_MATRIX, ..ModuleCaps::portable(ModuleId(4)) },
+            ModuleCaps { required_features: GpuFeatures::PACKED_INT8_DOT, ..ModuleCaps::portable(ModuleId(5)) },
+            ModuleCaps { required_features: GpuFeatures::RAY_QUERY, ..ModuleCaps::portable(ModuleId(6)) },
+        ],
+        ..Execution::default()
+    };
+
+    let bundle = Bundle {
+        modules: vec![
+            blob(0, portable_src),
+            blob(1, f16_src),
+            blob(2, subgroup_src),
+            blob(3, atomic_f32_src),
+            blob(4, coop_src),
+            blob(5, dot_src),
+            blob(6, rq_src),
+        ],
+        tables: exec.table().into_iter().collect(),
+        ..Bundle::default()
+    };
+    let encoded = encode(&bundle);
+    let decoded = decode(&encoded).unwrap();
+    validate_wgsl(&decoded).unwrap();
+
+    // A module claiming portable caps must fail offline validation if it uses `enable f16;`.
+    let bad_exec = Execution {
+        module_caps: vec![ModuleCaps::portable(ModuleId(0))],
+        ..Execution::default()
+    };
+    let bad_bundle = Bundle {
+        modules: vec![blob(0, f16_src)],
+        tables: bad_exec.table().into_iter().collect(),
+        ..Bundle::default()
+    };
+    assert!(matches!(validate_wgsl(&bad_bundle), Err(BundleError::Shader(ModuleId(0), _))));
+}

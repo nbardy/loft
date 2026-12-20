@@ -50,12 +50,23 @@ pub struct CheckedEffects {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct Target { pub format: ImageFormat, pub extent: TargetExtent, pub samples: u8 }
+pub struct Target {
+    pub format: ImageFormat,
+    pub extent: TargetExtent,
+    pub samples: u8,
+    pub persistent: bool,
+    pub reset_on_cut: bool,
+    pub ping_pong: bool,
+}
 
 impl PartialEq for Target {
     fn eq(&self, other: &Self) -> bool {
         std::mem::discriminant(&self.format) == std::mem::discriminant(&other.format)
-            && self.extent == other.extent && self.samples == other.samples
+            && self.extent == other.extent
+            && self.samples == other.samples
+            && self.persistent == other.persistent
+            && self.reset_on_cut == other.reset_on_cut
+            && self.ping_pong == other.ping_pong
     }
 }
 
@@ -91,7 +102,14 @@ pub(crate) fn target(decl: &TargetDecl) -> Res<Target> {
         4 => 4,
         _ => return Err(e602(decl.span, "unsupported target sample count", "use `msaa 1` or `msaa 4`")),
     };
-    Ok(Target { format, extent: decl.extent, samples })
+    Ok(Target {
+        format,
+        extent: decl.extent,
+        samples,
+        persistent: decl.persistent,
+        reset_on_cut: decl.reset_on_cut,
+        ping_pong: decl.ping_pong,
+    })
 }
 
 pub fn check(p: &Prog, types: &mut Vec<Ty>) -> Res<CheckedEffects> {
@@ -176,7 +194,93 @@ pub fn check(p: &Prog, types: &mut Vec<Ty>) -> Res<CheckedEffects> {
     for k in p.kernels.values() { effects.insert(k.f.name.name.clone(), ck.kernel(k)?); }
     for law in p.laws.values() { ck.motion(&law.f, Some(&law.writes))?; }
     for f in p.checks.values() { ck.motion(f, None)?; }
+    check_schedule_passes(p)?;
     Ok(CheckedEffects { kernels: effects })
+}
+
+fn check_trigger(trigger: &ScheduleTrigger) -> Res<()> {
+    if let ScheduleTrigger::Every { period, phase, .. } = trigger {
+        if let ExprKind::Num { value, float, .. } = &period.kind
+            && (*float || *value < 1.0 || value.fract() != 0.0)
+        {
+            return Err(e602(period.span, "`on every(N)` requires a positive integer period", "write e.g. `on every(4)`"));
+        }
+        if let Some(p) = phase
+            && let ExprKind::Num { value, float, .. } = &p.kind
+            && (*float || *value < 0.0 || value.fract() != 0.0)
+        {
+            return Err(e602(p.span, "`on every(N, phase: K)` requires a nonnegative integer phase", "write e.g. `on every(4, phase: 1)`"));
+        }
+    }
+    Ok(())
+}
+
+fn check_pass_list(passes: &[PassDecl]) -> Res<()> {
+    for pass in passes {
+        if let Some(trig) = &pass.trigger {
+            check_trigger(trig)?;
+        }
+        if let Some(rep) = &pass.repeat {
+            check_pass_list(&rep.passes)?;
+        }
+        if let Some(resources) = &pass.resources && !resources.tiers.is_empty() {
+            let last_idx = resources.tiers.len() - 1;
+            if !resources.tiers[last_idx].is_default {
+                return Err(diag(
+                    Code::E520,
+                    pass.label.span,
+                    format!("tiered pass `{}` must end with a mandatory portable `tier default {{ ... }}`", pass.label.name),
+                    "add a portable `tier default { ... }` block as the final tier",
+                ));
+            }
+            for (i, tier) in resources.tiers.iter().enumerate() {
+                if i < last_idx && tier.is_default {
+                    return Err(diag(
+                        Code::E520,
+                        tier.span,
+                        "`tier default` must be the final fallback tier",
+                        "move `tier default { ... }` to the end of the pass",
+                    ));
+                }
+                if tier.is_default && !tier.requires.is_portable() {
+                    return Err(e504(
+                        tier.span,
+                        format!(
+                            "`tier default` in pass `{}` must be portable (features = empty, shmem <= {} B, storage_binding <= {} B)",
+                            pass.label.name,
+                            loft_ir::execution::PORTABLE_MAX_WORKGROUP_STORAGE,
+                            loft_ir::execution::PORTABLE_MAX_STORAGE_BINDING,
+                        ),
+                        "move hardware features or elevated limits into an earlier `tier requires(...)` block",
+                    ));
+                }
+                if pass.is_det() && tier.requires.gpu_features().requires_nondet() {
+                    return Err(e504(
+                        tier.span,
+                        format!(
+                            "deterministic pass `{}` cannot require non-deterministic hardware features ({:?})",
+                            pass.label.name,
+                            tier.requires.gpu_features().nondet_subset(),
+                        ),
+                        "mark the pass `nondet(...)` with an explicit tolerance contract, or remove f16/coop_matrix/float32_atomics/ray_query from this tier",
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_schedule_passes(p: &Prog<'_>) -> Res<()> {
+    for bake in p.bakes.values() {
+        if let Some(trig) = &bake.trigger {
+            check_trigger(trig)?;
+        }
+    }
+    if let Some(sched) = p.schedule {
+        check_pass_list(&sched.passes)?;
+    }
+    Ok(())
 }
 
 /// Types one stage-0 expression (a schedule argument): it may read `comptime const`s and call any fn.
@@ -232,11 +336,12 @@ pub struct Scheduled<'a> {
     pub span: Span,
 }
 
-/// The one reading of `run_laws` and `check` passes: the checker enforces tiers
-/// and write ownership on it, and motion lowering selects each kind's entries.
-pub fn motion_schedule<'a>(p: &Prog<'a>) -> Res<Vec<Scheduled<'a>>> {
-    let mut out = vec![];
-    for pass in p.schedule.into_iter().flat_map(|s| &s.passes) {
+fn collect_motion_passes<'a>(p: &Prog<'a>, passes: &'a [PassDecl], out: &mut Vec<Scheduled<'a>>) -> Res<()> {
+    for pass in passes {
+        if let Some(rep) = &pass.repeat {
+            collect_motion_passes(p, &rep.passes, out)?;
+            continue;
+        }
         let is_law = match pass.verb.name.as_str() { "run_laws" => true, "check" => false, _ => continue };
         for a in &pass.args {
             let span = a.value.span;
@@ -254,6 +359,16 @@ pub fn motion_schedule<'a>(p: &Prog<'a>) -> Res<Vec<Scheduled<'a>>> {
             let target = if let Some(TyExpr::Name(k)) = f.params.first().and_then(|prm| prm.ty.as_ref()) { Some(k) } else { None };
             out.push(Scheduled { f, law, target, span });
         }
+    }
+    Ok(())
+}
+
+/// The one reading of `run_laws` and `check` passes: the checker enforces tiers
+/// and write ownership on it, and motion lowering selects each kind's entries.
+pub fn motion_schedule<'a>(p: &Prog<'a>) -> Res<Vec<Scheduled<'a>>> {
+    let mut out = vec![];
+    if let Some(s) = p.schedule {
+        collect_motion_passes(p, &s.passes, &mut out)?;
     }
     Ok(out)
 }

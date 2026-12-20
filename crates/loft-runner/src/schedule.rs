@@ -1,6 +1,6 @@
 //! Resolve and validate bundle declarations before creating pipelines.
 use crate::{attachments::Attachments, bindings::{self, merge_bindings, slot}, Result, RunnerError};
-use loft_ir::{*, execution::{self, Execution, RasterState}};
+use loft_ir::{*, execution::{self, Execution, RasterState, STEP_UNIFORM_BINDING, STEP_UNIFORM_STRIDE, SelectedVariant, StepUniform, VariantPolicy}};
 use loft_std::{bundle::{children, distinct_passes}, stepping::Fused};
 use naga::ShaderStage;
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,14 +20,20 @@ pub struct Raster {
     pub cull_front: bool,
 }
 pub enum Pass {
-    Kernel { module: ModuleId, entry: String, slots: Slots, work: Work },
-    Draw(Raster, Slots),
+    Kernel { module: ModuleId, entry: String, slots: Slots, work: Work, uses_step: bool },
+    Draw(Raster, Slots, bool),
     Mips(TableId),
 }
 
 pub enum Order {
     Run(PassId),
-    Repeat(u32, Vec<Order>),
+    Repeat {
+        pass: PassId,
+        wave: u16,
+        count: u32,
+        step_base_offset: u32,
+        children: Vec<Order>,
+    },
     /// Tick passes advanced together: for each due tick, each pass in order advances to that tick (DESIGN §5.3).
     Lockstep(Vec<PassId>),
 }
@@ -35,7 +41,7 @@ impl Order {
     pub fn visit(&self, f: &mut impl FnMut(PassId)) {
         match self {
             Self::Run(id) => f(*id),
-            Self::Repeat(count, children) => {
+            Self::Repeat { count, children, .. } => {
                 for _ in 0..*count { for child in children { child.visit(f); } }
             }
             Self::Lockstep(ids) => ids.iter().copied().for_each(f),
@@ -47,6 +53,95 @@ pub struct Schedule {
     pub passes: BTreeMap<PassId, Pass>,
     pub order: Vec<Order>,
     pub outbox: Option<TableId>,
+    pub step_ring_bytes: Vec<u8>,
+}
+
+/// Map a `wgpu::Device`'s negotiated features to Loft's full `GpuFeatures` bitset.
+pub fn device_gpu_features(device: &wgpu::Device) -> GpuFeatures {
+    wgpu_features_to_gpu_features(device.features())
+}
+
+/// Map `wgpu::Features` to Loft's full `GpuFeatures` bitset.
+pub fn wgpu_features_to_gpu_features(has: wgpu::Features) -> GpuFeatures {
+    let mut f = GpuFeatures::INT_ATOMICS | GpuFeatures::PACKED_INT8_DOT;
+    f.set(GpuFeatures::TIMESTAMPS, has.contains(wgpu::Features::TIMESTAMP_QUERY));
+    f.set(GpuFeatures::PIPELINE_CACHE, has.contains(wgpu::Features::PIPELINE_CACHE));
+    f.set(GpuFeatures::SUBGROUPS, has.contains(wgpu::Features::SUBGROUP));
+    f.set(GpuFeatures::F16, has.contains(wgpu::Features::SHADER_F16));
+    f.set(GpuFeatures::MULTI_DRAW_INDIRECT, has.contains(wgpu::Features::MULTI_DRAW_INDIRECT_COUNT));
+    f.set(GpuFeatures::BINDLESS_TEXTURES, has.contains(wgpu::Features::TEXTURE_BINDING_ARRAY));
+    f.set(GpuFeatures::RAY_QUERY, has.contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY));
+    f.set(GpuFeatures::COOP_MATRIX, has.contains(wgpu::Features::EXPERIMENTAL_COOPERATIVE_MATRIX));
+    f.set(GpuFeatures::FLOAT32_ATOMICS, has.contains(wgpu::Features::SHADER_FLOAT32_ATOMIC));
+    f
+}
+
+/// Resolve `Execution` v4 `VariantGroup`s against `(features, limits, policy)` and prune inactive
+/// passes and modules BEFORE calling `schedule::modules(...)` so baseline devices never compile
+/// higher-tier shaders (`enable f16;`, cooperative matrix, etc.).
+pub(crate) fn resolve_and_prune(
+    decl: &mut Bundle,
+    exec: &mut Execution,
+    features: GpuFeatures,
+    limits: &wgpu::Limits,
+    policy: VariantPolicy,
+    supplied: &mut BTreeMap<ModuleId, naga::Module>,
+) -> Result<(Vec<SelectedVariant>, BTreeSet<PassId>)> {
+    let (selected, inactive_vec) = exec
+        .resolve_variants(
+            features,
+            limits.max_compute_workgroup_storage_size,
+            limits.max_storage_buffer_binding_size,
+            policy,
+        )
+        .ok_or(RunnerError::Unsupported("no compatible variant tier for device capabilities and policy"))?;
+    let inactive: BTreeSet<PassId> = inactive_vec.into_iter().collect();
+    if !inactive.is_empty() {
+        decl.passes.retain(|p| !inactive.contains(&p.id));
+        exec.raster.retain(|r| !inactive.contains(&r.pass));
+        exec.ranges.retain(|r| !inactive.contains(&r.pass));
+        exec.additive.retain(|p| !inactive.contains(p));
+        exec.dynamic_dispatches.retain(|d| !inactive.contains(&d.pass()));
+        exec.determinism.retain(|d| !inactive.contains(&d.pass));
+        for spec in &mut exec.triggers { spec.passes.retain(|p| !inactive.contains(p)); }
+        exec.triggers.retain(|s| !s.passes.is_empty());
+        for init in &mut exec.initializers { init.passes.retain(|p| !inactive.contains(p)); }
+        exec.initializers.retain(|i| !i.passes.is_empty());
+
+        let active_modules = referenced_modules(&decl.passes, &inactive);
+        decl.modules.retain(|m| active_modules.contains(&m.id));
+        supplied.retain(|id, _| active_modules.contains(id));
+        exec.module_caps.retain(|c| active_modules.contains(&c.module));
+    }
+    for blob in &decl.modules {
+        if let Some(caps) = exec.module_caps(blob.id)
+            && !caps.satisfied_by(
+                features,
+                limits.max_compute_workgroup_storage_size,
+                limits.max_storage_buffer_binding_size,
+            )
+        {
+            return Err(RunnerError::Unsupported("shader module exceeds device capabilities"));
+        }
+    }
+    Ok((selected, inactive))
+}
+
+fn referenced_modules(passes: &[PassDecl], inactive: &BTreeSet<PassId>) -> BTreeSet<ModuleId> {
+    let mut out = BTreeSet::new();
+    for pass in loft_std::bundle::passes(passes) {
+        if inactive.contains(&pass.id) { continue; }
+        match &pass.run {
+            PassRun::Compute { module, .. }
+            | PassRun::ComputeFusedTicks { module, .. }
+            | PassRun::ComputeNonDetTicks { module, .. } => { out.insert(*module); }
+            PassRun::RenderBundle { draws, .. } => {
+                for draw in draws { out.insert(draw.module); }
+            }
+            PassRun::PassLoop { .. } | PassRun::GenerateMips { .. } => {}
+        }
+    }
+    out
 }
 
 pub(crate) struct Shader { pub(crate) ir: naga::Module, info: naga::valid::ModuleInfo }
@@ -57,7 +152,9 @@ struct Linker<'a> {
     culling: &'a [PassId],
     raster: BTreeMap<PassId, RasterState>,
     passes: BTreeMap<PassId, Pass>,
+    inactive: &'a BTreeSet<PassId>,
     outbox: Option<TableId>,
+    step_ring_bytes: Vec<u8>,
 }
 
 impl Schedule {
@@ -79,6 +176,16 @@ impl Schedule {
 
     pub(crate) fn link(b: &Bundle, exec: &Execution, shaders: BTreeMap<ModuleId, Shader>)
         -> Result<(Self, BTreeMap<ModuleId, Shader>)> {
+        let empty = BTreeSet::new();
+        Self::link_with_inactive(b, exec, shaders, &empty)
+    }
+
+    pub(crate) fn link_with_inactive(
+        b: &Bundle,
+        exec: &Execution,
+        shaders: BTreeMap<ModuleId, Shader>,
+        inactive: &BTreeSet<PassId>,
+    ) -> Result<(Self, BTreeMap<ModuleId, Shader>)> {
         let raster: BTreeMap<_, _> = exec.raster.iter().map(|state| (state.pass, *state)).collect();
         if raster.len() != exec.raster.len() || !distinct_passes(&b.passes) {
             return Err(RunnerError::AbiMismatch);
@@ -86,11 +193,12 @@ impl Schedule {
         let mut link = Linker {
             tables: b.tables.iter().filter(|t| t.id != execution::DESCRIPTOR).map(|t| (t.id, t)).collect(),
             layouts: &b.struct_layouts, shaders, culling: &b.resources.cull_front, raster,
-            passes: BTreeMap::new(), outbox: None,
+            passes: BTreeMap::new(), inactive, outbox: None,
+            step_ring_bytes: StepUniform::for_step(0, 1).to_slot_bytes().to_vec(),
         };
-        let order = b.passes.iter().map(|p| link.pass(p)).collect::<Result<_>>()?;
+        let order = b.passes.iter().filter(|p| !inactive.contains(&p.id)).map(|p| link.pass(p)).collect::<Result<_>>()?;
         if !link.raster.is_empty() { return Err(RunnerError::AbiMismatch); }
-        Ok((Self { passes: link.passes, order, outbox: link.outbox }, link.shaders))
+        Ok((Self { passes: link.passes, order, outbox: link.outbox, step_ring_bytes: link.step_ring_bytes }, link.shaders))
     }
 }
 
@@ -129,10 +237,7 @@ pub(crate) fn modules(
 
 /// Decode the single reserved execution descriptor. Legacy bundles can omit it.
 pub fn descriptor(b: &Bundle) -> Result<Execution> {
-    let mut descriptors = b.tables.iter().filter(|t| t.id == execution::DESCRIPTOR);
-    let Some(table) = descriptors.next() else { return Ok(Execution::default()) };
-    if descriptors.next().is_some() { return Err(RunnerError::AbiMismatch); }
-    Execution::read(table).ok_or(RunnerError::AbiMismatch)
+    Execution::from_tables(&b.tables).map_err(|()| RunnerError::AbiMismatch)
 }
 
 impl Linker<'_> {
@@ -150,18 +255,33 @@ impl Linker<'_> {
             PassRun::RenderBundle { draws, color_targets, depth, msaa } =>
                 self.draw(p, draws, color_targets, depth, *msaa)?,
             PassRun::PassLoop { max_iters, cond_buf, .. } => {
-                if cond_buf.is_some() {
-                    return Err(RunnerError::Unsupported("conditional loop requires shader lowering"));
+                if let Some((buf, offset)) = cond_buf {
+                    if !offset.is_multiple_of(4) || !self.tables.contains_key(buf) {
+                        return Err(RunnerError::AbiMismatch);
+                    }
                 }
                 // A loop of tick passes repeats per due tick, not a fixed count: rows that read each other's rows
                 // advance in lockstep. `max_iters` plays no part; each pass still splits a long catch-up itself.
                 let ticks = |run: &PassRun| matches!(run, PassRun::ComputeFusedTicks { .. } | PassRun::ComputeNonDetTicks { .. });
-                let children = children(&p.run);
-                if !children.is_empty() && children.iter().all(|child| ticks(&child.run)) {
-                    let ids = children.iter().map(|child| { self.pass(child)?; Ok(child.id) }).collect::<Result<_>>()?;
+                let active_children: Vec<_> = children(&p.run).iter().filter(|c| !self.inactive.contains(&c.id)).collect();
+                if !active_children.is_empty() && active_children.iter().all(|child| ticks(&child.run)) {
+                    let ids = active_children.iter().map(|child| { self.pass(child)?; Ok(child.id) }).collect::<Result<_>>()?;
                     return Ok(Order::Lockstep(ids));
                 }
-                return Ok(Order::Repeat(*max_iters, children.iter().map(|c| self.pass(c)).collect::<Result<_>>()?));
+                let step_base_offset = u32::try_from(self.step_ring_bytes.len()).map_err(|_| RunnerError::Capacity)?;
+                let needed = max_iters.checked_mul(STEP_UNIFORM_STRIDE).ok_or(RunnerError::Capacity)?;
+                let _ = step_base_offset.checked_add(needed).ok_or(RunnerError::Capacity)?;
+                if *max_iters > 0 {
+                    self.step_ring_bytes.extend_from_slice(&StepUniform::ring_bytes(*max_iters));
+                }
+                let linked_children = active_children.iter().map(|c| self.pass(c)).collect::<Result<_>>()?;
+                return Ok(Order::Repeat {
+                    pass: p.id,
+                    wave: p.wave,
+                    count: *max_iters,
+                    step_base_offset,
+                    children: linked_children,
+                });
             }
             PassRun::GenerateMips { texture } => Pass::Mips(*texture),
         };
@@ -192,6 +312,7 @@ impl Linker<'_> {
         let shader = self.shader(module)?;
         let (used, _) = shader.entry(ShaderStage::Compute, entry)?;
         let entries = bindings::reflect(&shader.ir, used, p)?;
+        let uses_step = entries.contains_key(&(0, STEP_UNIFORM_BINDING));
         let outbox_addr = shader.ir.global_variables.iter()
             .find(|(h, v)| !used[*h].is_empty() && v.name.as_deref() == Some("loft_outbox"))
             .map(|(_, var)| var.binding);
@@ -204,7 +325,7 @@ impl Linker<'_> {
                 return Err(RunnerError::AbiMismatch);
             }
         }
-        Ok(Pass::Kernel { module, entry: entry.into(), slots: groups(p, entries, S::COMPUTE)?, work })
+        Ok(Pass::Kernel { module, entry: entry.into(), slots: groups(p, entries, S::COMPUTE)?, work, uses_step })
     }
 
     fn draw(&mut self, p: &PassDecl, draws: &[IndirectDraw], colors: &[TargetDesc],
@@ -229,8 +350,9 @@ impl Linker<'_> {
             let vertex_layout = vertex_layout(&shader.ir, vertex, table, self.layouts)?;
             Ok(Draw { decl: draw.clone(), index, vertex_layout, state })
         }).collect::<Result<_>>()?;
+        let uses_step = reflected.contains_key(&(0, STEP_UNIFORM_BINDING));
         let targets = Attachments { colors: colors.into(), depth: depth.clone(), samples };
-        Ok(Pass::Draw(Raster { draws, targets, cull_front: self.culling.contains(&p.id) }, groups(p, reflected, S::FRAGMENT)?))
+        Ok(Pass::Draw(Raster { draws, targets, cull_front: self.culling.contains(&p.id) }, groups(p, reflected, S::FRAGMENT)?, uses_step))
     }
 
     fn index_format(&self, id: TableId) -> Result<wgpu::IndexFormat> {

@@ -31,7 +31,7 @@ pub(super) fn prepare(b: &mut Builder, p: &Program, size: (u32, u32), kinds: &[(
 fn tile_shader(arg_words: u32) -> Result<(String, Bindings)> {
     let (head, tail) = include_str!("segment_tiles.wgsl").split_once("TILE_SIDE").expect("tile side binding");
     let source = format!("{head}{SIDE}{tail}");
-    shader(naga::front::wgsl::parse_str(&source).map_err(|e| e.emit_to_string(&source))?, "segment tiles", None, arg_words, ImageFormat::Rgba16Float)
+    shader(naga::front::wgsl::parse_str(&source).map_err(|e| e.emit_to_string(&source))?, "segment tiles", None, arg_words, ImageFormat::Rgba16Float, None)
 }
 
 #[cfg(test)]

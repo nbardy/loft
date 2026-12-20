@@ -13,6 +13,7 @@ fn platform_abi() {
         GpuFeatures::RAY_QUERY,
         GpuFeatures::PACKED_INT8_DOT,
         GpuFeatures::COOP_MATRIX,
+        GpuFeatures::FLOAT32_ATOMICS,
     ];
     for (bit, feature) in features.into_iter().enumerate() {
         assert_eq!(feature.bits(), 1 << bit);

@@ -1,6 +1,6 @@
 //! Match each declared slot to the resource type used by this entry point.
 use crate::{Result, RunnerError};
-use loft_ir::*;
+use loft_ir::{*, execution::STEP_UNIFORM_BINDING};
 use naga::{AddressSpace, ImageClass, ImageDimension, StorageAccess, TypeInner};
 use std::collections::BTreeMap;
 use wgpu::{BindGroupLayoutEntry as Entry, BindingType as Binding};
@@ -11,7 +11,15 @@ pub fn reflect(ir: &naga::Module, usage: &naga::valid::FunctionInfo, pass: &Pass
         let Some(binding) = var.binding.as_ref().filter(|_| !usage[handle].is_empty()) else { continue };
         let address = (binding.group, binding.binding);
         let mut entry = match var.space {
-            AddressSpace::Uniform => slot(binding.binding, wgpu::BufferBindingType::Uniform),
+            AddressSpace::Uniform => {
+                let mut e = slot(binding.binding, wgpu::BufferBindingType::Uniform);
+                if address == (0, STEP_UNIFORM_BINDING)
+                    && let Binding::Buffer { has_dynamic_offset, .. } = &mut e.ty
+                {
+                    *has_dynamic_offset = true;
+                }
+                e
+            }
             AddressSpace::Storage { access } => slot(binding.binding, wgpu::BufferBindingType::Storage {
                 read_only: access == StorageAccess::LOAD,
             }),
@@ -84,7 +92,7 @@ pub fn reflect(ir: &naga::Module, usage: &naga::valid::FunctionInfo, pass: &Pass
         use BindAccess::*;
         use wgpu::BufferBindingType::{Storage, Uniform};
         let access = match entry.ty {
-            Binding::Buffer { ty: Uniform, .. } if address == (0, 0) => None,
+            Binding::Buffer { ty: Uniform, .. } if address == (0, 0) || address == (0, STEP_UNIFORM_BINDING) => None,
             Binding::Buffer { ty: Storage { read_only: true }, .. } if matches!(address, (0, 1 | 2)) => None,
             Binding::Buffer { ty: Storage { read_only: true }, .. } => Some(ReadStorage),
             Binding::Buffer { ty: Storage { read_only: false }, .. } => Some(ReadWriteStorage),
@@ -113,6 +121,15 @@ pub fn slot(binding: u32, ty: wgpu::BufferBindingType) -> Entry {
         binding,
         visibility: wgpu::ShaderStages::COMPUTE,
         ty: Binding::Buffer { ty, has_dynamic_offset: false, min_binding_size: None },
+        count: None,
+    }
+}
+
+pub fn dynamic_uniform_slot(binding: u32, min_size: Option<wgpu::BufferSize>) -> Entry {
+    Entry {
+        binding,
+        visibility: wgpu::ShaderStages::COMPUTE | wgpu::ShaderStages::VERTEX_FRAGMENT,
+        ty: Binding::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: true, min_binding_size: min_size },
         count: None,
     }
 }

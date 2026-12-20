@@ -20,16 +20,31 @@ pub fn render(d: &Diag, src: &Sources) -> String {
     d.render(src)
 }
 
-/// `--set NAME=VALUE` pairs.
+/// `--set NAME=VALUE` pairs. Duplicate keys are rejected with `E602`.
 pub fn overrides(args: &mut Vec<String>) -> Result<Vec<(String, f64)>, String> {
-    let mut out = vec![];
+    let mut out: Vec<(String, f64)> = vec![];
     while let Some(i) = args.iter().position(|a| a == "--set") {
         let kv = args.get(i + 1).cloned().ok_or("--set needs NAME=VALUE")?;
         args.drain(i..i + 2);
         let (k, v) = kv.split_once('=').ok_or("--set needs NAME=VALUE")?;
+        if out.iter().any(|(existing, _)| existing == k) {
+            return Err(format!("error[E602]: duplicate --set {k}"));
+        }
         out.push((k.to_string(), v.parse::<f64>().map_err(|_| format!("--set {k}: `{v}` is not a number"))?));
     }
     Ok(out)
+}
+
+pub fn variant_policy(args: &mut Vec<String>) -> Result<loft_ir::execution::VariantPolicy, Failure> {
+    use loft_ir::execution::VariantPolicy;
+    match flag(args, "--variant")?.as_deref() {
+        None | Some("fastest") => Ok(VariantPolicy::Fastest),
+        Some("portable") => Ok(VariantPolicy::ForcePortable),
+        Some("det-only" | "det_only") => Ok(VariantPolicy::StrictDetOnly),
+        Some(other) => Err(Failure::Usage(format!(
+            "unknown --variant `{other}`; expected fastest, portable, or det-only"
+        ))),
+    }
 }
 
 pub fn flag(args: &mut Vec<String>, name: &str) -> Result<Option<String>, Failure> {
@@ -41,10 +56,9 @@ pub fn flag(args: &mut Vec<String>, name: &str) -> Result<Option<String>, Failur
 }
 
 pub fn shader_hashes(program: &Program) -> Result<Vec<(String, String)>, String> {
-    program.modules.iter().map(|module| {
-        let bytes = serde_json::to_vec(&module.naga).map_err(|err| err.to_string())?;
-        Ok((module.name.clone(), format!("{:x}", Sha256::digest(bytes))))
-    }).collect()
+    Ok(program.modules.iter().map(|module| {
+        (module.name.clone(), format!("{:x}", Sha256::digest(module.wgsl.as_bytes())))
+    }).collect())
 }
 
 pub fn write_json(path: &str, value: &impl Serialize) -> Result<(), Failure> {

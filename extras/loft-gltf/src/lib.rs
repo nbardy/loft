@@ -19,11 +19,12 @@ use std::collections::BTreeMap;
 #[derive(Debug, Default)]
 pub struct GltfScene {
     pub meshes: BTreeMap<String, MeshAsset>,
+    pub nodes: BTreeMap<String, MeshAsset>,
 }
 
 impl GltfScene {
     pub fn mesh(&self, name: &str, site: Span) -> Res<MeshAsset> {
-        self.meshes.get(name).copied().ok_or_else(|| {
+        self.meshes.get(name).or_else(|| self.nodes.get(name)).copied().ok_or_else(|| {
             Diag::new(
                 Code::E602,
                 site,
@@ -44,6 +45,9 @@ type Point = [f32; 3];
 type Triangle = [Point; 3];
 
 pub struct Mesh {
+    pub name: String,
+    pub node_names: Vec<String>,
+    pub group_names: Vec<String>,
     pub triangles: Vec<Triangle>,
     tree: Bvh2,
     pub lo: Point,
@@ -56,7 +60,18 @@ pub struct Mesh {
 }
 
 impl Mesh {
-    fn new(triangles: Vec<Triangle>, materials: Vec<(usize, Factors)>) -> Result<Self, String> {
+    /// Preferred human-readable part name for spatial inspection (first glTF node name, else mesh name).
+    pub fn part_name(&self) -> &str {
+        self.node_names.first().map(String::as_str).unwrap_or(&self.name)
+    }
+
+    fn new(
+        name: String,
+        node_names: Vec<String>,
+        group_names: Vec<String>,
+        triangles: Vec<Triangle>,
+        materials: Vec<(usize, Factors)>,
+    ) -> Result<Self, String> {
         if triangles.is_empty() { return Err("mesh contains no triangles".into()); }
         let mut bounds = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
         let instances = triangles.iter().enumerate().map(|(row, triangle)| {
@@ -70,7 +85,7 @@ impl Mesh {
         }).collect::<Vec<_>>();
         let tree = Bvh2::build(&instances).map_err(|e| format!("triangle bounds: {e:?}"))?;
         let Factors { color, roughness, metal } = materials[0].1;
-        Ok(Self { triangles, tree, lo: bounds.0, hi: bounds.1, color, roughness, metal, materials })
+        Ok(Self { name, node_names, group_names, triangles, tree, lo: bounds.0, hi: bounds.1, color, roughness, metal, materials })
     }
 
     pub fn hit(&self, origin: Point, dir: Point) -> f32 {

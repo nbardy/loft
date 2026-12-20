@@ -2,6 +2,7 @@
 pub mod bsdf;
 pub mod check;
 pub mod defaults;
+pub mod diagnostics;
 pub mod infer;
 pub mod paths;
 mod prog;

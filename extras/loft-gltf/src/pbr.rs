@@ -202,7 +202,38 @@ pub(super) fn load(path: &Path, out: &mut Vec<Mesh>) -> Result<GltfScene, String
     };
     let default = Material::default();
     let mut scene = GltfScene::default();
-    for (i, mesh) in doc.meshes.ok_or("missing meshes")?.into_iter().enumerate() {
+    let gltf_meshes = doc.meshes.ok_or("missing meshes")?;
+    let mut parent = vec![None; doc.nodes.len()];
+    for (p, node) in doc.nodes.iter().enumerate() {
+        for &child in &node.children {
+            if let Some(slot) = parent.get_mut(child) {
+                *slot = Some(p);
+            }
+        }
+    }
+    let mut mesh_node_names = vec![Vec::<String>::new(); gltf_meshes.len()];
+    let mut mesh_group_names = vec![Vec::<String>::new(); gltf_meshes.len()];
+    for (idx, node) in doc.nodes.iter().enumerate() {
+        let Some(mesh_idx) = node.mesh.filter(|&m| m < gltf_meshes.len()) else { continue };
+        if let Some(name) = node.name.as_deref().filter(|s| !s.is_empty())
+            && !mesh_node_names[mesh_idx].iter().any(|existing| existing == name)
+        {
+            mesh_node_names[mesh_idx].push(name.to_owned());
+        }
+        let mut cur = parent[idx];
+        let mut hops = 0usize;
+        while let Some(p) = cur {
+            if hops >= doc.nodes.len() { break; }
+            hops += 1;
+            if let Some(group) = doc.nodes[p].name.as_deref().filter(|s| !s.is_empty())
+                && !mesh_group_names[mesh_idx].iter().any(|existing| existing == group)
+            {
+                mesh_group_names[mesh_idx].push(group.to_owned());
+            }
+            cur = parent[p];
+        }
+    }
+    for (i, mesh) in gltf_meshes.into_iter().enumerate() {
         let mut triangles = Vec::new();
         let mut factors = Vec::new();
         for primitive in mesh.primitives {
@@ -219,7 +250,12 @@ pub(super) fn load(path: &Path, out: &mut Vec<Mesh>) -> Result<GltfScene, String
         if scene.meshes.insert(name.clone(), asset).is_some() {
             return Err(format!("duplicate mesh name {name}"));
         }
-        out.push(Mesh::new(triangles, factors)?);
+        let node_names = std::mem::take(&mut mesh_node_names[i]);
+        let group_names = std::mem::take(&mut mesh_group_names[i]);
+        for node_name in &node_names {
+            scene.nodes.entry(node_name.clone()).or_insert(asset);
+        }
+        out.push(Mesh::new(name, node_names, group_names, triangles, factors)?);
     }
     Ok(scene)
 }

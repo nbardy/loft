@@ -2,11 +2,17 @@ use super::{SceneInputs, Timings, schedule::{Schedule, Step}, stage0::Stage0Scen
 use crate::{CompileOptions, Prog, bake_tex, emit, fail, frame_pass::Facts, program::{Dispatch, DispatchRows, KindTable, Pass, ShaderModule, abi}, shader::naga_module};
 use emit::shade_tiles::{Lighting, Visibility};
 use loft_eval::eval::{RowVal, Tables};
-use loft_ir::{Code, Diag, Res};
+use loft_ir::{Code, Diag, GpuFeatures, ModuleId, Res, execution::ModuleCaps};
 use loft_parse::ast::*;
 use std::collections::BTreeMap;
 
-pub(super) struct LoweredPasses { pub(super) bakes: Vec<bake_tex::Bake>, pub(super) dispatches: Vec<Dispatch>, pub(super) modules: Vec<ShaderModule>, pub(super) passes: Vec<Pass> }
+pub(super) struct LoweredPasses {
+    pub(super) bakes: Vec<bake_tex::Bake>,
+    pub(super) dispatches: Vec<Dispatch>,
+    pub(super) modules: Vec<ShaderModule>,
+    pub(super) passes: Vec<Pass>,
+    pub(super) module_caps: BTreeMap<usize, ModuleCaps>,
+}
 
 pub(super) fn lower(p: &Prog<'_>, types: &[Ty], input: &SceneInputs<'_, '_>, schedule: &mut Schedule<'_>, scene: &mut Stage0Scene, timings: &mut Timings) -> Res<LoweredPasses> {
     let SceneInputs { modules, src, opts, .. } = *input;
@@ -50,37 +56,75 @@ pub(super) fn lower(p: &Prog<'_>, types: &[Ty], input: &SceneInputs<'_, '_>, sch
         texts.push(("loft.frame_bounds".into(), em.out + include_str!("../../../../stdlib/core/shadow_fit.wgsl")));
     }
     let (Schedule { path, steps, shadow_size, path_entry, paper, ids, caster_ids, .. }, Stage0Scene { kinds, lut_refs, lut_words, .. }, first_frame) = (schedule, scene, texts.len());
+    let mut text_features: Vec<GpuFeatures> = vec![features; texts.len()];
+    let mut module_caps: BTreeMap<usize, ModuleCaps> = BTreeMap::new();
     if let Some(path) = path.as_ref() {
         *shadow_size = 0;
         texts.push(("present".into(), emit::paths::module(emit::Emitter::for_scene(p, types, lut_refs, &fixed), kinds, &kind_modules, path, path_entry.expect("checked path entry"))?));
+        text_features.push(features);
     } else {
         let facts = Facts { drawn: ids.len() as u32, edges: visibility, aov, paper: *paper };
-        for frame in steps.iter().filter_map(|s| if let Step::Frame(f) = s { Some(f) } else { None }) { texts.push((frame.decl.label.name.clone(), frame.module(p, types, src, &facts)?)); }
+        for frame in steps.iter().filter_map(|s| if let Step::Frame(f) = s { Some(f) } else { None }) {
+            if frame.tiers.is_empty() {
+                texts.push((frame.decl.label.name.clone(), frame.module(p, types, src, &facts)?));
+                text_features.push(features);
+            } else {
+                for (tier, (name, tier_feat, wgsl)) in frame.tiers.iter().zip(frame.tier_modules(p, types, src, &facts)?) {
+                    let mod_idx = texts.len();
+                    texts.push((name, wgsl));
+                    text_features.push(tier_feat);
+                    module_caps.insert(mod_idx, ModuleCaps {
+                        module: ModuleId(mod_idx as u32),
+                        required_features: tier_feat,
+                        min_workgroup_storage: tier.requires.shmem_bytes,
+                        min_storage_binding: tier.requires.storage_binding_bytes,
+                        subgroup_size_range: tier.requires.subgroup_size_range,
+                    });
+                }
+            }
+        }
     }
     drop(kind_modules);
     let (mut bakes, mut bake_modules) = (Vec::new(), Vec::new());
     for decl in modules.iter().flat_map(|m| &m.items).filter_map(|it| if let Item::Bake(d) = it { Some(d) } else { None }) {
-        let (bake, module) = bake_tex::bake_shader(p, types, decl, texts.len() + bake_modules.len(), Some(src))?;
+        let (bake, module) = bake_tex::bake_shader(p, types, opts.overrides, decl, texts.len() + bake_modules.len(), Some(src))?;
         bake_modules.push(module);
         bakes.push(bake);
     }
     timings.lap("emit");
     if texts.iter().any(|(_, w)| w.contains("loft_ggx_energy(") && (w.contains("var<storage, read> luts:") || w.contains("var<storage, read> world_luts:"))) { lut_words.extend(crate::bsdf::energy_words()); }
-    let mut shader_modules = texts.into_iter().map(|(n, w)| {
-        let mut m = naga_module(&n, w, src, features)?;
+    let mut shader_modules = texts.into_iter().zip(text_features).map(|((n, w), mod_features)| {
+        let mut m = naga_module(&n, w, src, mod_features)?;
         if let Some(k) = p.kinds.get(n.as_str()) { let (file, line, col, _, _) = src.locate(k.name.span); m.span = Some((file, line, col)); }
         Ok(m)
     }).collect::<Res<Vec<_>>>()?;
     shader_modules.extend(bake_modules);
     timings.lap("naga");
-    let mut frame_modules = shader_modules.iter().enumerate().skip(first_frame);
+    let mut frame_cursor = first_frame;
     let passes = if path.is_some() { vec![Pass::Path(first_frame)] } else {
         steps.iter().map(|step| Ok(match step {
             Step::Vis => Pass::Vis(ids.clone()), Step::Shadow => Pass::Shadow(caster_ids.clone()), Step::Shade => Pass::Shade(ids.clone()),
-            Step::Frame(frame) => { let (index, module) = frame_modules.next().expect("emitted frame module"); Pass::Authored(frame.lowered(module, index)?) }
+            Step::Frame(frame) => {
+                if frame.tiers.is_empty() {
+                    let index = frame_cursor;
+                    frame_cursor += 1;
+                    Pass::Authored(frame.lowered(&shader_modules[index], index)?)
+                } else {
+                    let count = frame.tiers.len();
+                    let slice: Vec<(usize, &ShaderModule)> = (frame_cursor..frame_cursor + count).map(|i| (i, &shader_modules[i])).collect();
+                    frame_cursor += count;
+                    let pass = frame.lowered_tiered(&slice)?;
+                    for t in &pass.tiers {
+                        if let Some(caps) = module_caps.get_mut(&t.module) {
+                            caps.min_workgroup_storage = caps.min_workgroup_storage.max(t.min_workgroup_storage);
+                        }
+                    }
+                    Pass::Authored(pass)
+                }
+            }
         })).collect::<Res<_>>()?
     };
-    Ok(LoweredPasses { bakes, dispatches, modules: shader_modules, passes })
+    Ok(LoweredPasses { bakes, dispatches, modules: shader_modules, passes, module_caps })
 }
 
 fn lower_world(p: &Prog<'_>, types: &[Ty], opts: &CompileOptions<'_>, schedule: &mut Schedule<'_>, scene: &mut Stage0Scene, kind_modules: &[emit::KindModule], fixed: &BTreeMap<(String, String), String>) -> Res<(Visibility, Vec<String>)> {

@@ -151,6 +151,7 @@ fn read_field(
             ),
             precision: loft_native::precision(),
             features,
+            ..Default::default()
         },
         frame,
     )?;

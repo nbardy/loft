@@ -22,30 +22,25 @@ fn context_is_compact_and_every_loft_fence_checks() {
     let context = stdout(run(root, &["context"]));
     assert_eq!(context, stdout(run(root, &["context", "--section", "core"])));
     let words = context.split_whitespace().count();
-    assert!(words <= 1400, "default core context has {words} words");
-    assert!(context.starts_with("# Loft authoring context\n"));
+    assert!(words <= 1800, "default core context has {words} words");
+    assert!(context.starts_with("# Loft Core Spec (v1.5 + Execution v4)\n"));
+    assert!(context.contains("loft spec [core|schedule|lighting|sdf|materials|audio|neural|cli]"));
     assert!(context.contains("loft context --section bandlimit|pbr|engines|styles|passes|geometry|sculpt|cull|motion|all"));
-    assert!(context.contains("loft context --guide list|bandlimit|continuum|micro|bsdf|consumer"));
-    let intro = |text: &str| context.lines().take(15).any(|line| line.contains(text));
-    assert!(intro("loft context --guide engines"));
-    assert!(intro("field_cinema"));
-    assert!(intro("forward_film"));
-    assert!(intro("loft docs web"));
-    assert!(context.contains("docs/BANDLIMIT_AND_AA.md"));
-    assert!(context.contains("docs/CORE_RENDERS.md"));
+    assert!(context.contains("field_cinema"));
+    assert!(context.contains("forward_film"));
 
     // Consumer-repo self-discovery: works from outside the Loft workspace!
     let outside = tempfile::tempdir().unwrap();
     let outside_core = stdout(run(outside.path(), &["context"]));
     assert_eq!(outside_core, context);
     let web = stdout(run(outside.path(), &["docs", "web"]));
-    assert!(web.contains("LoftView.offscreen"));
+    assert_eq!(web, stdout(run(outside.path(), &["spec", "schedule"])));
     assert_eq!(web, stdout(run(outside.path(), &["context", "--guide", "web"])));
     let bandlimit_guide = stdout(run(outside.path(), &["context", "--guide", "bandlimit"]));
-    assert!(bandlimit_guide.contains("bl_wave_gain"));
-    assert!(bandlimit_guide.contains("mc_edge"));
+    assert_eq!(bandlimit_guide, stdout(run(outside.path(), &["spec", "materials"])));
     let guide_list = stdout(run(outside.path(), &["context", "--guide", "list"]));
-    assert!(guide_list.contains("bandlimit"));
+    assert!(guide_list.contains("materials"));
+    assert!(guide_list.contains("schedule"));
     let engines = stdout(run(outside.path(), &["context", "--section", "engines"]));
     assert!(engines.contains("pub schedule field_cinema("));
     assert!(engines.contains("pub schedule forward_film("));
@@ -60,7 +55,7 @@ fn context_is_compact_and_every_loft_fence_checks() {
     assert!(context.contains("Types: f32 u32 i32"));
 
     let all = stdout(run(root, &["context", "--section", "all"]));
-    assert!(all.starts_with("# Loft authoring context\n"));
+    assert!(all.starts_with("# Loft Core Spec (v1.5 + Execution v4)\n"));
     assert!(all.contains("pub fn sphere[S](v:v3@S,r:f)->f\n"));
     assert!(all.contains("pub kind Sun@World(dir:d3@World,color:rgb)"));
     assert!(all.contains("pub schedule Realtime"));
@@ -102,27 +97,21 @@ fn context_is_compact_and_every_loft_fence_checks() {
 }
 
 #[test]
-fn docs_and_context_ship_the_study_guide_and_every_repo_skill() {
+fn docs_and_context_ship_the_spec_cards_and_aliases() {
     let outside = tempfile::tempdir().unwrap();
     let read = |args: &[&str]| stdout(run(outside.path(), args));
     let list = read(&["docs"]);
     assert_eq!(list, read(&["context", "--guide", "list"]));
-    let check = |topic: &str, source: &Path| {
+    let root = Path::new(ROOT);
+    for topic in ["core", "schedule", "lighting", "sdf", "materials", "audio", "neural", "cli"] {
         assert!(list.lines().any(|line| line.split_whitespace().next() == Some(topic)), "missing topic {topic}");
-        let expected = fs::read_to_string(source).unwrap();
+        let expected = fs::read_to_string(root.join(format!("docs/spec_cards/{topic}.md"))).unwrap();
+        assert_eq!(read(&["spec", topic]), expected);
         assert_eq!(read(&["docs", topic]), expected);
         assert_eq!(read(&["context", "--guide", topic]), expected);
-    };
-    let root = Path::new(ROOT);
-    check("engines", &root.join("docs/ENGINE_SELECTION.md"));
-    check("studies", &root.join("docs/STUDIES.md"));
-    for entry in fs::read_dir(root.join(".agents/skills")).unwrap() {
-        let dir = entry.unwrap().path();
-        if dir.is_dir() {
-            check(dir.file_name().unwrap().to_str().unwrap(), &dir.join("SKILL.md"));
-        }
     }
     assert_eq!(read(&["context", "--guide", "textures"]), read(&["docs", "micro"]));
+    assert_eq!(read(&["docs", "engines"]), read(&["spec", "schedule"]));
     assert_eq!(run(outside.path(), &["docs", "unknown"]).status.code(), Some(5));
 }
 
