@@ -1441,3 +1441,30 @@ plan('gateway',[3.261,4.493,6.14,7.531,8.643,10.274].flatMap(t=>[0,1.571,3.142,4
   yaw:-.813*Math.cos(a),elevation:-.813*Math.sin(a),mark_y:-3.248,camera_roll:a>3.2?a-6.283:a,stock:8,sun:.997,exposure:.624},t])),'918x596')
 plan('gatehouse',[7.343,7.802,8.469,8.938,9.632,10.457].flatMap(t=>[[0,0],[1,0],[1,17],[1,16]].map(([siphon,cloud_view])=>[
  t+' s    /    '+(!siphon?'Direct':cloud_view===17?'Lanes':cloud_view===16?'Depth':'Intake'),{...outward56,mark_y:-8.71,siphon,cloud_view,focal_mm:15.74},t])),'808x693')
+
+const load57={...throat55,fill:1,gut_mps:11.4,muscle:.44,grit:.811,pulse:.61,stock:7,focal_mm:44.37,
+  eye_m:3.5,height:52.22,closeup:0,pan:-.34,rise:-.041,yaw:.472,altitude:.33,sun:1.29,clarity_m:101}
+const arch57={...load57,height:33.25,pan:-.58,rise:-.163,eye_m:6.1,yaw:.359,focal_mm:29.7}
+const tone57={...load57,eye_m:13.42,height:38.22,focal_mm:61.78,rise:-.182,yaw:.088,pan:-.49,sun:-.46,stock:8}
+const meal57=[['First',{},9.5],['Crest',{},10.875],['Late',{},12.25],['Fast',{gut_mps:21.84,throat_mps:34,muscle:.81},13],
+ ['Narrow',{gut_mps:6.35,shoulder:.714,muscle:.86,flatten:.172,chine:.213},11.64],['Split',{siphon:.414,fill:.72},11.72]]
+logTables('volumeproof',{...load57,rays:2,reflection_rays:2,grain:0,diffusion:0},[
+ ['Bank',{},8.6875,'Sources Meal Passage'],
+ ...meal57.flatMap(([name,p,t])=>[
+    [name+' empty',{...p,fill:0},t,name==='Crest'?'Shell AirGrains Passage SandPatch':'Shell'],
+    [name,p,t,name==='Crest'?'Shell Meal Girth Swept Correction Passage SandPatch AirGrains':'Shell Meal Girth Swept Correction']
+ ]),
+ ['Dive',{action:3},9.25,'Shell Meal Correction'],
+ ['Dive empty',{action:3,fill:0},9.25,'Shell'],
+ ['Again',{},10.875,'Shell Meal Girth Swept Correction']
+],'342x208')
+const clock57=[9.16,9.672,10.166,10.639,11.079,11.61,12.15,12.843]
+plan('belly',clock57.flatMap(t=>[[0,0],[1,0],[1,69]].map(([fill,channel])=>[
+ t+' s    /    '+(!fill?'Empty':channel?'Change':'Loaded'),{...load57,fill,channel,grain:.21},t])),'1027x561')
+plan('pushon',[9.667,10.133,10.462,10.86,11.312,11.742,12.249,12.913].flatMap(t=>[6.12,8.36,11.4,15.72,21.19].map(gut_mps=>[
+ t+' s    /    '+gut_mps+' mps',{...arch57,channel:69,gut_mps},t])),'748x459')
+plan('girdle',[9.814,10.167,10.655,11.056,11.752,12.42].flatMap(t=>[0,.27,.65,1].map(muscle=>[
+ t+' s    /    '+muscle+' contraction',{...tone57,gut_mps:8.72,muscle},t])),'896x571')
+plan('chamber',[9.916,10.32,10.876,11.513,12.278,12.987].flatMap(t=>[.48,.762,1].flatMap(fill=>[0,69].map(channel=>[
+ t+' s    /    '+Math.round(fill*100)+' pct'+(channel?' change':' print'),{...tone57,channel,fill,stock:7,yaw:-.156,rise:-.114,pan:-.522,eye_m:3.279,
+  height:43.8,gut_mps:8.6,sun:1.194,grain:.29},t]))),'744x483')

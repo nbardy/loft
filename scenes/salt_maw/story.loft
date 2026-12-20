@@ -122,7 +122,7 @@ fn glass() -> v4 { [focal_mm,camera_roll,pupil_x,pupil_y] }
 fn focus_plane() -> f { focus_scale }
 param sun: f = 0.25 in -3.2..3.2
 param altitude: f = 0.52 in -0.2..1.5
-param channel: f = 0 in 0..68
+param channel: f = 0 in 0..69
 fn valves() -> v4 { [jaw,reach,roll,notch] }
 fn build_form() -> v4 { [shoulder,spacing,bias,teeth] }
 fn lens() -> v4 { [yaw,elevation,height,closeup] }
@@ -311,6 +311,11 @@ param throat_mps: f = 19.2 in 10..38
 param ribbons: f = 0.72 in 0..1
 param grit: f = 0.56 in 0..1
 fn intake() -> v4 { [siphon,throat_mps,ribbons,grit] }
+# Fraction of ingested volume carried in the expansion of the trunk.
+param fill: f = 0 in 0..1
+param gut_mps: f = 11.4 in 6..22
+param muscle: f = 0.44 in 0..1
+fn meal() -> v4 { [fill,gut_mps,muscle,source_cells] }
 param intake_cell: f = 0.42 in 0.38..1
 param grain_depth: f = 1.34 in 0..4
 param glint: f = 0.76 in 0..2
@@ -371,6 +376,7 @@ struct Node { pos: v4, uv: v4 }
 struct PrintRow { value: u }
 struct Concentration { value: f }
 struct Channel { centre:v4, direction:v4, side:v4 }
+struct RingLoad { centre:v4, slice:v4 }
 struct Ejection { start: v4, velocity: v4, record: v4 }
 struct Setting { value: v4 }
 struct Mote { p: v4, d: v4 }
@@ -536,6 +542,25 @@ schedule Main {
       lag: "../../stdlib/motion/inertia_sample.wgsl",follow: "follow_tip.wgsl",flex: flex,profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",dentition: dentition,
       domain: domain,weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
       terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
+  }
+  table(Meal,row: Setting,capacity: 512)
+  table(Girth,row: RingLoad,capacity: 258)
+  table(Swept,row: Setting,capacity: 257)
+  table(Correction,row: Setting,capacity: 1)
+  pass swallow reads [FrameUniform,Sources] writes [Meal] {
+    dispatch("meal.wgsl","transport",1,noise: "../../stdlib/noise/value3.wgsl",meal: meal,intake: intake,stage: stage)
+  }
+  pass measure_trunk reads [FrameUniform,Shell,BurrowSpine,Meal] writes [Girth] {
+    dispatch("girth.wgsl","gauge",258,path: "../../stdlib/motion/burrow.wgsl")
+  }
+  pass swept_skin reads [FrameUniform,Shell,Girth] writes [Swept] {
+    dispatch("swept.wgsl","sweep",257,volume: "../../stdlib/motion/swept_volume.wgsl")
+  }
+  pass close_volume reads [FrameUniform,Swept] writes [Correction] {
+    dispatch("fill.wgsl","match_volume",1,volume: "../../stdlib/motion/swept_volume.wgsl")
+  }
+  pass distend reads [FrameUniform,Girth,Correction] writes [Shell] {
+    dispatch("distend.wgsl","distend",486,mode: mode)
   }
   quad_bvh(Shell,"patches.wgsl",1024,trace_options)
   table(ViewFrame,row: Setting,capacity: 6)

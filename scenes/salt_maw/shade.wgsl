@@ -194,6 +194,13 @@ fn rim_line(f:Fragment,drow:f32,width:f32,offset:f32)->f32 {
     let dh=fwidth(f.uv.z);
     let drow=fwidth(f.row);
     let da=fwidth(f.uv.x);
+    if channel_id()==69. {
+        let offset=select(0.,f.uv.w,f.start==0u && f.row<257.);
+        let muscle=select(vec3f(.158,.74,1.),vec3f(1.,.423,.092),offset>=0.);
+        let ink=.24+.76*abs(dot(n,normalize(vec3f(.15,.75,.61))));
+        let body=mix(vec3f(.055,.044,.041),vec3f(.24,.18,.126),smoothstep(-.26,.21,p.y));
+        return vec4f(ink*mix(body,muscle,1.-exp(-3.1*abs(offset))),1.);
+    }
     if channel_id()==68. {
         if f.start>=200322u {return vec4f(0,0,0,1);}
         if f.start==150721u {return vec4f(1,1,0,1);}
