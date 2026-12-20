@@ -350,6 +350,18 @@ fn rim_line(f:Fragment,drow:f32,width:f32,offset:f32)->f32 {
     let seed=select(continuum_hash(key_seed^f.start),key_seed,f.start==0u);
     let substrate=tissue_finish(chart,foot,n,f.tangent,inv,wax,wear,pigment,control.x*(1.-.53*tooth),seed);
     var skin=substrate;
+    var marks=vec3f(0.);
+    let shell=cuticle_settings();
+    let band_area=(1.-smoothstep(-2.6,.02,s))*select(0.,1.,f.row<400.);
+    if shell.x*band_area>0. {
+        let rings=growth_front(a,s,shell_rings(),style.z,ring_settings());
+        let plate=continuum_scute(skin,chart,vec2f(rings.y/6.28318530718,rings.z),
+              foot,n,f.tangent,inv,shell.x*band_area*control.x,shell.y,seed);
+        skin=plate.finish;
+        marks=plate.marks;
+    }
+    if ch==66. {return vec4f(marks,1.);}
+    if ch==67. {return vec4f(band_area,inner,lip,1.);}
     var mineral_mask=vec3f(0.);
     let hardness=tooth_finish();
     if tooth>0. && hardness.x>0. {

@@ -57,7 +57,16 @@ for(let j=0;j<30;j+=5){
   report.push(line)
 }
 const counts=bytes=>bytes.subarray(16*139057).filter(x=>x).length
-assert(dump(30).equals(dump(32))&&counts(dump(30))===0&&counts(dump(31))===0,'The sheltered teeth touched the bed')
+// Only the 2.74 m seat is sheltered at the short reach. A viewport
+// change once reused that empty readback for the shallow seat too.
+assert(dump(30).equals(dump(32))&&counts(dump(30))===0,'The sheltered teeth touched the bed')
+const near=dump(31)
+const marks=[0,1,2].map(k=>{
+ const start=16*(139057+k*3888)
+ return near.subarray(start,start+16*3888).filter(x=>x!==0).length
+})
+assert(marks[0]>marks[1]&&marks[1]>marks[2]&&marks[2]>0,'Lost the exposed seat or its three contact histories')
+console.log('Shallow contact, short gesture',marks)
 const deep=i=>readFileSync(resolve(home,'socketproof','deep'+i+'.bin'))
 assert.deepEqual([1,3,4].map(i=>deep(i).readFloatLE(144)),[1,0,1])
 assert.deepEqual([1,3,4].map(i=>deep(i).readFloatLE(200)),[.37,.37,2.74].map(Math.fround))

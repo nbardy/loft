@@ -77,14 +77,9 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
     var radial=b.across*cos(angle)+b.front*sin(angle);
     let flex=smoothstep(-3.,max(5.,edge),s);
     let shield=pow(.5+.5*cos(5.*a+.21*sin(s*.3)-.1),4.);
-    let kink=armour*(.14*shield+.081*sin(3.*a+.22*s))*(1.-smoothstep(0.,10.,s));
-    let bias=-2.47*cos(a+.31)+.68*sin(2.*a-.053*s)+.28*cos(3.*a+.092*s);
-    let buckle=.32*sin(.29*s+1.2*sin(a))+.13*sin(.56*s+2.*a);
-    let sweep=shape.w*(bias+buckle);
-    let coarse=s+c.x*seam+.37*sin(2.*a+.19*s)+.22*sin(a-.11*s)+.07*sin(5.*a+.45*s)+.29*sin(.34*s)+kink+sweep;
-    let long_arc=s+.44*sin(2.*a+.081*s)-.211*sin(a+.019*s)+.134*sin(.46*s)+.093*sin(3.*a-.21*s);
-    let phase=mix(coarse,long_arc+.18*seam,carve.w)/form.y;
-    let w=TAU*phase+c.x*.52;
+    let rings=growth_front(a,s,vec4f(c.x,form.y,carve.w,shape.w),style.z,ring_settings());
+    let phase=rings.x;
+    let w=rings.y;
     // A long sloping step with a short, worn undercut at its base.
     let crest=.5+.5*cos(w-.33*sin(w+.72));
     let overlap=.21*smoothstep(.13,.49,crest)-.177*pow(1.-crest,3.)-.054;
@@ -167,7 +162,7 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
         let curvature=dot(tangent_after-tangent_before,radial)/1.38;
         let extent=select(r+edge_thickness,radius,any(body.xyw!=vec3f(0.)) && s<0.);
         let room=saturate(1.-max(7.,extent)*curvature);
-        overlap_shift=.066*min(form.y,1.78)*sin(w)*saturate(plates)*density*room;
+        overlap_shift=.066*min(rings.z,1.78)*sin(w)*saturate(plates)*density*room;
     }
     let advance=.48*inside*flap.ridge*(1.-overlap_hood)+overlap_shift*smoothstep(.12,1.,side);
     let p=b.p+radial*radius+b.axis*(cap*edge_thickness+advance)

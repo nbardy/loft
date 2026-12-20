@@ -20,6 +20,9 @@ fn stop_settings()->vec4f{return {{STOPS}}();}
 fn channel_id()->f32{return {{MODE}}();}
 fn studio_settings()->vec4f{return {{RIG}}();}
 fn gloss_map()->vec4f{return {{GLOSS}}();}
+fn shell_rings()->vec4f{return {{RINGS}}();}
+fn ring_settings()->vec2f{return {{BANDS}}();}
+fn cuticle_settings()->vec2f{return {{CUTICLE}}();}
 fn margin_settings()->vec4f{return {{MARGINS}}();}
 fn reflected_sky(d:vec3f)->vec3f{return {{CANOPY}}(d);}
 {{PROJECTION}}
@@ -111,6 +114,7 @@ fn hidden(a:Address)->bool{
 {{MINERAL}}
 {{FLUX}}
 {{MUCOSA}}
+{{SCUTE}}
 {{RUGAE}}
 fn plume()->vec4f {return {{PLUME}}();}
 {{GRID}}

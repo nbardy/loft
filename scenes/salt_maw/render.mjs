@@ -15,7 +15,7 @@ if(!studies.length)studies.push('clay')
 if(studies[0]==='clay')studies.push('column','comb','light','interior','motion','prints','studio','scale','surface')
 if(studies[0]==='poses')studies.push('micro','hdr')
 for(const name of studies) {
-const scene=resolve(dir,['studio','scale','surface','hdr','micro','cortex','cards','limits','sediment','clasts','prisms','burnish','alveoli','crimp','layers'].includes(name)?'studio.loft':
+const scene=resolve(dir,['studio','scale','surface','hdr','micro','cortex','cards','limits','sediment','clasts','prisms','burnish','alveoli','crimp','layers','sheath','striations','patina','shieldproof'].includes(name)?'studio.loft':
   ['clay','column','comb','clay8'].includes(name)?'main.loft':
   ['patchproof','survey','fans','slides'].includes(name)?'bed.loft':'story.loft')
 const out=resolve(root,name)
@@ -38,78 +38,86 @@ const jobs=name==='clay'?clay:JSON.parse(readFileSync(resolve(root,name+'.json')
 const start=streaming?Number(process.env.STREAM_START):0
 const count=streaming?Number(process.env.STREAM_N):jobs.length
 if(!Number.isInteger(start)||!Number.isInteger(count)||start<0||count<1||start+count>jobs.length)throw Error('Invalid frame interval')
-const capture=streaming?mkdtempSync(resolve(tmpdir(),'maw-frame-')):out
 const port=Number(process.env.PORT||17742)
 const base='http://127.0.0.1:'+port
-const server=spawn(process.env.LOFT_TOOLS||'loft-tools',['serve',scene,'--port',String(port),'--size',jobs[0].size||'512x512','--out-dir',capture,'--idle-timeout','30'],{stdio:['ignore','pipe','inherit']})
-const lines=createInterface({input:server.stdout})
-const exit=once(server,'exit')
 async function post(path,args){
   const r=await fetch(base+path,{method:'POST',body:JSON.stringify(args),headers:{'content-type':'application/json'}})
   if(!r.ok) throw Error(await r.text())
   return r
 }
-try {
-  const ready=await Promise.race([once(lines,'line'),exit])
-  if(!String(ready[0]).includes('"ready":true')) throw Error('serve failed: '+ready)
-  const measurements=[]
-  const results=jobs.map((j,i)=>{
-    const live={...defaults,...(['clay','column','comb','clay8'].includes(name)?{channel:1}:{}),...j.live}
-    for(const key of Object.keys(live)) if(!(key in defaults)) throw Error('Unknown live control '+key)
-    if(live.mineral_depth>0&&live.row_depth<0)throw Error('Transmitted enamel needs seated plates. Set row_depth to a nonnegative distance in '+name)
-    if((live.cusp>=0||live.renewal>0)&&live.row_depth<0)throw Error('A cut or renewing crown needs a seated plate in '+name)
-    if(live.tooth_sweep&&live.cusp<0)throw Error('A swept tooth needs a nonnegative cusp in '+name)
-    if(live.samples>1){
-      if(!Number.isInteger(live.samples)||live.samples>256||live.subframe!==1||live.channel!==0)throw Error('Invalid multi-sample exposure')
-      // /dump selects the loaded beauty instance by scene, not by
-      // viewport. All subframes must address the same pair of targets.
-      if(jobs.some(q=>q.size!==j.size))throw Error('Split mixed sizes before accumulating light')
-      if(j.shutter_s!==undefined&&!(j.shutter_s>=0&&j.shutter_s<=.5))throw Error('Invalid shutter time')
-    }
-    const target=streaming?{frame:i}:{out:j.id+(j.ext||'.webp')}
-    return {args:{...target,size:j.size||'512x512',live,t:j.t||0},label:j.label,shutter_s:j.shutter_s}
-  })
-  for(let i=start;i<start+count;i++){
-    const j=jobs[i], saved=results[i].args
-    const args=streaming?{out:'frame.png',size:saved.size,live:saved.live,t:saved.t}:saved
-    if(!streaming&&process.env.RESUME==='1'&&!j.dump&&!["motion","seam8"].includes(name)&&existsSync(resolve(out,args.out))) {
-      const file=readFileSync(resolve(out,args.out))
-      if(j.ext==='.png'?file.subarray(-8).toString('hex')==='49454e44ae426082':file.readUInt32LE(4)+8===file.length)continue
-    }
-    const taps=args.live.samples||1
-    const frames=[]
-    const sample=k=>({
-      t:args.t+((k-.5)/taps-.5)*(j.shutter_s||0),
-      live:{...args.live,subframe:k}
-    })
-    // A raw readback of the camera advances the same graph without
-    // saving or encoding a full image at every aperture position.
-    for(let k=1;k<taps;k++){
-      const values=await post('/dump',{...sample(k),table:'ViewFrame',format:'raw',omit_pass:'print_frame'})
-      const camera=Buffer.from(await values.arrayBuffer())
-      if(camera.length!==96||camera.readFloatLE(88)!==k)throw Error('Subframe was not executed')
-      if(j.dump==='ViewFrame')frames.push(camera)
-    }
-    const data=await (await post('/render',taps>1?{...args,...sample(taps)}:args)).json()
-    if(data.metrics.warnings?.length) throw Error(JSON.stringify(data.metrics.warnings))
-    if(i===start||i%36===0) console.error(name,j.id,args.size,args.t)
-    if(streaming){
-      // The local render endpoint writes to disk. Reuse one scratch frame
-      // and respect encoder back pressure instead of collecting a sequence.
-      const frame=readFileSync(resolve(capture,args.out))
-      if(!process.stdout.write(frame))await once(process.stdout,'drain')
-    }
-    if(j.dump){
-      const last=Buffer.from(await (await post('/dump',{table:j.dump,format:'raw'})).arrayBuffer())
-      writeFileSync(resolve(out,j.id+'.bin'),Buffer.concat([...frames,last]))
-    }
-    if(["motion","seam8"].includes(name))measurements.push(measure(await (await post('/dump',{table:'Shell',format:'raw'})).arrayBuffer(),args))
+const measurements=[]
+const results=jobs.map((j,i)=>{
+  const live={...defaults,...(['clay','column','comb','clay8'].includes(name)?{channel:1}:{}),...j.live}
+  for(const key of Object.keys(live)) if(!(key in defaults)) throw Error('Unknown live control '+key)
+  if(live.mineral_depth>0&&live.row_depth<0)throw Error('Transmitted enamel needs seated plates. Set row_depth to a nonnegative distance in '+name)
+  if((live.cusp>=0||live.renewal>0)&&live.row_depth<0)throw Error('A cut or renewing crown needs a seated plate in '+name)
+  if(live.tooth_sweep&&live.cusp<0)throw Error('A swept tooth needs a nonnegative cusp in '+name)
+  if(live.samples>1){
+    if(!Number.isInteger(live.samples)||live.samples>256||live.subframe!==1||live.channel!==0)throw Error('Invalid multi-sample exposure')
+    if(j.shutter_s!==undefined&&!(j.shutter_s>=0&&j.shutter_s<=.5))throw Error('Invalid shutter time')
   }
+  const target=streaming?{frame:i}:{out:j.id+(j.ext||'.webp')}
+  return {args:{...target,size:j.size||'512x512',live,t:j.t||0},label:j.label,shutter_s:j.shutter_s}
+})
+// /dump resolves the loaded instance by scene. Even single-sample shots
+// can read the previous camera's tables after a viewport change. Keep
+// one instance at a time, including for comparison sheets with inserts.
+const capture=streaming?mkdtempSync(resolve(tmpdir(),'maw-frame-')):out
+try {
+ for(let first=start,last;first<start+count;first=last){
+  const size=results[first].args.size
+  last=first+1
+  while(last<start+count&&results[last].args.size===size)last++
+  const server=spawn(process.env.LOFT_TOOLS||'loft-tools',['serve',scene,'--port',String(port),'--size',size,'--out-dir',capture,'--idle-timeout','30'],{stdio:['ignore','pipe','inherit']})
+  const lines=createInterface({input:server.stdout})
+  const exit=once(server,'exit')
+  try {
+    const ready=await Promise.race([once(lines,'line'),exit])
+    if(!String(ready[0]).includes('"ready":true')) throw Error('serve failed: '+ready)
+    for(let i=first;i<last;i++){
+      const j=jobs[i], saved=results[i].args
+      const args=streaming?{out:'frame.png',size:saved.size,live:saved.live,t:saved.t}:saved
+      if(!streaming&&process.env.RESUME==='1'&&!j.dump&&!["motion","seam8"].includes(name)&&existsSync(resolve(out,args.out))) {
+        const file=readFileSync(resolve(out,args.out))
+        if(j.ext==='.png'?file.subarray(-8).toString('hex')==='49454e44ae426082':file.readUInt32LE(4)+8===file.length)continue
+      }
+      const taps=args.live.samples||1
+      const frames=[]
+      const sample=k=>({
+        t:args.t+((k-.5)/taps-.5)*(j.shutter_s||0),
+        live:{...args.live,subframe:k}
+      })
+      // A raw readback of the camera advances the same graph without
+      // saving or encoding a full image at every aperture position.
+      for(let k=1;k<taps;k++){
+        const values=await post('/dump',{...sample(k),table:'ViewFrame',format:'raw',omit_pass:'print_frame'})
+        const camera=Buffer.from(await values.arrayBuffer())
+        if(camera.length!==96||camera.readFloatLE(88)!==k)throw Error('Subframe was not executed')
+        if(j.dump==='ViewFrame')frames.push(camera)
+      }
+      const data=await (await post('/render',taps>1?{...args,...sample(taps)}:args)).json()
+      if(data.metrics.warnings?.length) throw Error(JSON.stringify(data.metrics.warnings))
+      if(i===first||i%36===0) console.error(name,j.id,args.size,args.t)
+      if(streaming){
+        // The local render endpoint writes to disk. Reuse one scratch frame
+        // and respect encoder back pressure instead of collecting a sequence.
+        const frame=readFileSync(resolve(capture,args.out))
+        if(!process.stdout.write(frame))await once(process.stdout,'drain')
+      }
+      if(j.dump){
+        const last=Buffer.from(await (await post('/dump',{table:j.dump,format:'raw'})).arrayBuffer())
+        writeFileSync(resolve(out,j.id+'.bin'),Buffer.concat([...frames,last]))
+      }
+      if(["motion","seam8"].includes(name))measurements.push(measure(await (await post('/dump',{table:'Shell',format:'raw'})).arrayBuffer(),args))
+    }
+  } finally {
+    if(server.exitCode===null)await post('/quit',{}).catch(()=>server.kill())
+    await exit
+  }
+ }
   if(measurements.length)writeFileSync(resolve(out,'geometry.json'),JSON.stringify(measurements))
   writeFileSync(resolve(out,'manifest.json'),JSON.stringify(results,null,2))
 } finally {
-  if(server.exitCode===null)await post('/quit',{}).catch(()=>server.kill())
-  await exit
   if(streaming){
     const path=resolve(capture,'frame.png')
     if(existsSync(path))unlinkSync(path)

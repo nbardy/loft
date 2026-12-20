@@ -27,6 +27,7 @@ fn flex_settings()->vec4f{return {{FLEX}}();}
 {{RUGAE}}
 {{FOLLOW}}
 fn body_settings()->vec4f{return {{BODY}}();}
+fn ring_settings()->vec2f{return {{BANDS}}();}
 {{OVALIZE}}
 {{ANATOMY}}
 

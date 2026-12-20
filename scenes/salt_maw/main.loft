@@ -39,6 +39,9 @@ fn structure() -> v4 { [saddle,lip_roll,vault,lamellae] }
 param beak: f = 0 in -0.55..1.38
 param turn_in: f = 0 in -0.65..1.32
 param haunch: f = 0 in -1..1.4
+param collar_rate: f = 0 in -0.38..0.96
+param cant_m: f = 0 in -3..3
+fn bands() -> v2 { [collar_rate,cant_m] }
 param annuli: f = 0 in 0..1
 fn contour() -> v4 { [beak,turn_in,haunch,annuli] }
 # Two- and three-lobed equal-area sections, turn over 32 m, collar growth.
@@ -79,7 +82,7 @@ schedule Main {
   table(Shell,row: Node,capacity: 150721)
   pass bend reads [FrameUniform,BurrowSpine] writes [Shell] {
     dispatch("shell.wgsl","sculpt",2356,arc: arc,form: build_form,valves: valves,
-      path: "../../stdlib/motion/burrow.wgsl",anatomy: "anatomy.wgsl",ovalize: "../../stdlib/motion/ovalize.wgsl",body: body,replacement: replacement,contour: contour,profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",dentition: dentition)
+      path: "../../stdlib/motion/burrow.wgsl",anatomy: "anatomy.wgsl",ovalize: "../../stdlib/motion/ovalize.wgsl",body: body,bands: bands,replacement: replacement,contour: contour,profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",dentition: dentition)
   }
   pass cast reads [FrameUniform,Shell,BurrowSpine] writes [SunMap] {
     draw("mesh.wgsl","sun_vertex","shadow",vertices: 884736,cull: none,

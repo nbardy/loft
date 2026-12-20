@@ -249,3 +249,13 @@ board menagerie 233 "A dozen animals in grey clay" "In each row the same animal 
 board plinth 234 "A dozen rises" "The same twelve necks take the full weight of the head. Each row begins at the angle of the portrait, moves lower and turns round the lit shoulder." 3 848 906
 board mantles 235 "Where the colour breaks" "Grazing key, high gold, deep red. Look for places where a change in the section turns a plane away from the light, leaving one line to carry the weight." 3 820 866
 board creature 236 "The throat from four sides" "The first two views look into each of the twelve mouths. The third sits under the short hook. The last follows the ridges all the way up the back." 4 775 617
+board sheath 237 "Horn above the skin" "Hold the same place on a flat sample. Cross the page from a few centimetres to 7.7 metres. The second surface has a hard coat. The last two let the worn edge open." 5 802 452
+board striations 238 "The tracks of abrasion" "Raking light, colour, surface normal and roughness. The small fibres disappear into the light spread. The cuts from the free edge last longer." 4 852 503
+board patina 239 "A sample bent round a corner" "Increase the thickness of the coat from top to bottom and the intensity of the splits across each row. Look for the pale edges on the bend." 5 788 481
+board collars 240 "Gathering the collar" "Wider rings down the page. Moving right, the same growth reaches the shoulder with progressively less space between the steps." 5 760 814
+board slopes 241 "The slant of the plates" "Change the height of the ring on one side by nearly six metres down this sheet. Turn the sun across it. The third image in the second row keeps the lower half quiet." 4 826 897
+board scutes 242 "Three bright spots are too many" "The glare of a fully polished step distracts from the mouth. Keep the change in profile, let the shadows close up and try a thinner finish on the next print." 4 870 926
+board wearing 243 "The inside of a cut" "Six patches under the strip light. The last column marks polished skin in red, the openings in green and the root of each plate in blue." 5 753 497
+board fissures 244 "A lens on the first crack" "Each row approaches one split selected on the actual mesh. The field contracts from 4.29 metres to 87 millimetres. At that scale the base of the cut fills the frame." 4 764 487
+board sanding 245 "Under the horn" "Hold six points on the collar. From left to right a narrow split wears through the protective layer and a fine, raised edge catches the light." 5 737 509
+board armature 246 "Attached to the moving skin" "Three splits through the same six phases of motion. Look at the angle of the valley on either side as the bend travels beneath the camera." 6 781 464

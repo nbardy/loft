@@ -634,7 +634,7 @@ for(const row_depth of [2.74,.74,2.74]){
 }
 writeFileSync(resolve(root,'toothproof.json'),JSON.stringify(biteStudy.map((v,i)=>({id:'tooth'+String(i).padStart(2,'0'),...v})),null,2))
 // A deeper reach puts the first row into the undisturbed edge of the
-// vent. The shorter feeding gesture only contacts the bed with the lip.
+// vent. At short reach the deeper seat stays clear of the bank.
 const trial28=[]
 for(const [row_depth,dump] of [[2.74,'ContactLog'],[.37,'FlightStamp'],[.37,'ContactLog'],[.37,'FlightStamp'],[2.74,'FlightStamp'],[2.74,'ContactLog']]){
  trial28.push({id:'deep'+trial28.length,size:'328x290',t:7.69,live:{...teeth28[5][1],row_depth,transport:0,reach:15.8,bias:.51},label:dump,dump})
@@ -1012,3 +1012,39 @@ reads('familyproof',families41.map(([label,p])=>[label,{...plain41,...p,height:7
 writeFileSync(resolve(root,'families.json'),JSON.stringify(families41.map(([label,p])=>({label,live:{...best40,...p}})),null,2))
 const strong41=[1,3,7,10].map(i=>families41[i])
 reads('carryproof',strong41.flatMap(([label,p])=>[[1,2.98],[1,3.756],[1,7.212],[1,9.43],[3,5.789],[3,6.758],[3,8.73],[3,10.61]].map(([action,t])=>[label+' / '+action,{...plain41,...p,action,sway:.857,inertia:.81,height:78,pan:-.17},t])),'Shell','437x272')
+
+const body42={...best40,...families41[1][1],chine:-.164,flatten:-.056,twist:.197,collar_m:.712,shoulder:1.043,haunch:.523,bow:.114,bank:.159,
+  lean:.828,crown:-.493,annuli:.968,neck_wear:.157,reach:10.746,beak:1.076,roll:-2.157,turn_in:.6,brow:.382,skew:.493,
+  elevation:-.125,yaw:.045,focal_mm:52.35,height:52.65,pan:-.072,rise:.143,spacing:2.15,dust:.882,diffusion:.644,grain:.62,foredune:1.13}
+const rib42={collar_rate:.64,cant_m:-.85,carapace:1,splits:1.12}
+const print42={...body42,...rib42}
+const material42=[
+ ['Tissue',{}],
+ ['Dry',{carapace:1}],
+ ['Checked',{carapace:1,splits:1}],
+ ['Scored',{carapace:1,splits:2}]]
+const swatches42=(p,width_mm)=>({specimen:0,rig:1,flat:1,width_mm,...p})
+plan('sheath',material42.flatMap(([label,p])=>[71,325,1140,3410,7700].map(w=>[label+'   /   '+w+' mm',swatches42(p,w)])),'802x452')
+plan('striations',[120,565,1934,7325].flatMap(w=>[0,1,2,3].map((channel,i)=>[w+' mm    /    '+['Light','Pigment','Normal','Spread'][i],swatches42({...material42[3][1],channel},w)])),'852x503')
+plan('patina',[0,.37,.65,1].flatMap(carapace=>[0,.5,1,1.5,2].map(splits=>['Shell '+carapace+'    /    '+splits,{...swatches42({carapace,splits},2670),flat:0,rig:0}])),'788x481')
+const creases42=[[-.31,-2.73,2.17],[0,0,2.55],[.376,-1.97,2.042],[.655,-1.279,2.18],[.934,1.41,1.83]]
+const clear42={...print42,transport:0,mineral_depth:0,rim_gain:0,brow_gain:0,vermilion:0,reflection:0,exit_dye:0,grain:0,diffusion:0,channel:1}
+reads('ringproof',creases42.flatMap(([collar_rate,cant_m,spacing])=>[[0,0],[1,3.361],[1,7.762],[3,6.212],[3,8.973]].map(([action,t])=>[
+ collar_rate+'    /    '+action,{...clear42,annuli:1,collar_rate,cant_m,spacing,inertia:.836,sway:.879,action},t])),'Shell','323x365')
+plan('collars',[1.51,1.782,2.07,2.35,2.747].flatMap(spacing=>[-.215,0,.35,.651,.926].map(collar_rate=>[spacing+' m    /    '+collar_rate,{...print42,spacing,collar_rate}])),'760x814')
+plan('slopes',[-2.873,-1.421,0,1.478,2.938].flatMap(cant_m=>[.1,.322,.464,.662].map(sun=>[cant_m+' m    /    '+Math.round(57.296*sun)+' deg',{...print42,sun,cant_m}])),'826x897')
+const windows42=[['Wide',body42],['Side',{...body42,yaw:.388,pan:-.152}],['Light',{...body42,sun:.161,altitude:.442}],['Dark',{...body42,sun:.67,altitude:.31}]]
+plan('scutes',windows42.flatMap(([name,v])=>material42.map(([label,p])=>[name+'   /   '+label,{...v,collar_rate:.64,cant_m:-.85,...p}])),'870x926')
+const chart42=exterior29({...clear42,...lamps30,...rib42,mount:1,mark_x:26.245,mark_y:270.1,height:4.119,focal_mm:48,channel:0,yaw:.03,elevation:-.07,cards:4,lamp_grid:2})
+const sites42=[[7,277],[29,265],[55,298],[79,241],[143,285],[173,314]]
+plan('wearing',sites42.flatMap(([mark_x,mark_y])=>[0,2,3,4,66].map((channel,i)=>['Row '+mark_y+'   /   '+['Light','Pigment','Normal','Spread','Wear'][i],{...chart42,mark_x,mark_y,channel,height:3.517}])),'753x497')
+const splits42=sites42.flatMap(([mark_x,mark_y],i)=>['ViewFrame','Shell'].map(dump=>({label:'Site '+i,dump,t:0,size:'771x509',live:{...chart42,mark_x,mark_y,channel:66}})))
+const check42=windows42.flatMap(([label,v])=>[0,0,67,66].map((channel,i)=>({label,t:0,size:'826x897',live:{...v,...rib42,channel,carapace:i?1:0,diffusion:0,grain:0}})))
+writeFileSync(resolve(root,'barkproof.json'),JSON.stringify([...check42,...splits42].map((p,i)=>({id:'horn'+String(i).padStart(2,'0'),...p,ext:'.png'})),null,2))
+const witness42=[]
+for(const [kind,source] of [['Set back',biteStudy[30]],['Shallow',biteStudy[31]],['Reach',trial28[0]],['Reach open',trial28[2]]]){
+ const live={...source.live,channel:1,transport:0,dust:0,splay:0}
+ for(const dump of ['SandPatch','ContactLog'])witness42.push({label:kind,live,dump,t:7.69})
+ for(let j=0;j<16;j++)witness42.push({label:kind,live,dump:'Shell',t:7+.25*j})
+}
+writeFileSync(resolve(root,'burialproof.json'),JSON.stringify(witness42.map((r,i)=>({...r,id:'expose'+i,size:'296x224'})),null,2))

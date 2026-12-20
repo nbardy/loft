@@ -21,6 +21,7 @@ fn follow_tip(q:f32,s:f32,edge:f32,open:f32,axis:vec3f,t:f32)->vec3f{return vec3
 {{SCORE}}
 {{RUGAE}}
 fn body_settings()->vec4f{return {{BODY}}();}
+fn ring_settings()->vec2f{return {{BANDS}}();}
 {{OVALIZE}}
 {{ANATOMY}}
 @compute @workgroup_size(64) fn tips(@builtin(global_invocation_id) id:vec3u){

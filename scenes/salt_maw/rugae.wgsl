@@ -76,3 +76,22 @@ fn hood_at(a:f32,s:f32,d:f32,roll:f32,settings:vec4f)->Hood {
     let seam=roof*pow(slash,5.)*smoothstep(.03,.92,.5+.5*cos(9.*a-.84*s));
     return Hood(roof,shelf,crest,shade,pad,cut,seam,line,fall);
 }
+
+// One coordinate for the surface profile, overhang and optical finish.
+// Settings are weather, spacing, smoothing and lamella strength.
+fn growth_front(a:f32,s:f32,settings:vec4f,plating:f32,bands:vec2f)->vec3f {
+    let seam=.057*sin(2.7*s+.82*sin(7.*a))+.085*cos(.77*s+4.*a)+.027*sin(13.*a-1.8*s);
+    let armour=max(0.,plating);
+    let shield=pow(.5+.5*cos(5.*a+.21*sin(s*.3)-.1),4.);
+    let kink=armour*(.14*shield+.081*sin(3.*a+.22*s))*(1.-smoothstep(0.,10.,s));
+    let bias=-2.47*cos(a+.31)+.68*sin(2.*a-.053*s)+.28*cos(3.*a+.092*s);
+    let buckle=.32*sin(.29*s+1.2*sin(a))+.13*sin(.56*s+2.*a);
+    let sweep=settings.w*(bias+buckle);
+    let coarse=s+settings.x*seam+.37*sin(2.*a+.19*s)+.22*sin(a-.11*s)+.07*sin(5.*a+.45*s)+.29*sin(.34*s)+kink+sweep;
+    let long_arc=s+.44*sin(2.*a+.081*s)-.211*sin(a+.019*s)+.134*sin(.46*s)+.093*sin(3.*a-.21*s);
+    let station=mix(coarse,long_arc+.18*seam,settings.z)+bands.y*cos(a-.31);
+    let u=tanh(station/8.5);
+    let phase=(station+8.5*bands.x*u)/settings.y;
+    let pitch=settings.y/(1.+bands.x*(1.-u*u));
+    return vec3f(phase,6.28318530718*phase+settings.x*.52,pitch);
+}

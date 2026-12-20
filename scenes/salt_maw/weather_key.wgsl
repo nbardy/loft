@@ -8,7 +8,7 @@
         && all(FlightStamp[11]=={{DIVE}}()) && all(FlightStamp[12].xyz==vec3f({{PUSH}}(),{{WEAR}}(),{{DENTITION}}().x))
         && all(FlightStamp[13]=={{CONTOUR}}()) && all(FlightStamp[14]=={{FLEX}}())
         && all(FlightStamp[15]=={{HOOD}}()) && all(FlightStamp[16]=={{REPLACEMENT}}())
-        && all(FlightStamp[17]=={{BODY}}());
+        && all(FlightStamp[17]=={{BODY}}()) && all(FlightStamp[18].xy=={{BANDS}}());
     for(var i=0u;i<9u;i++){
         same=same && all(FlightStamp[i]==values[i]);
         FlightStamp[i]=values[i];
@@ -24,4 +24,5 @@
     FlightStamp[15]={{HOOD}}();
     FlightStamp[16]={{REPLACEMENT}}();
     FlightStamp[17]={{BODY}}();
+    FlightStamp[18]=vec4f({{BANDS}}(),0,0);
 }

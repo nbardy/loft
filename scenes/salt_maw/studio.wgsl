@@ -2,6 +2,7 @@
 {{TISSUE}}
 {{MINERAL}}
 {{MUCOSA}}
+{{SCUTE}}
 {{CARDS}}
 @group(1) @binding(0) var<storage,read> ContinuumBank:array<ContinuumRow>;
 @group(1) @binding(1) var<storage,read> ContinuumStatus:array<ContinuumState>;
@@ -41,6 +42,11 @@ fn swatch(p:vec3f,n:vec3f,fp:f32)->Tissue {
     let seed=ContinuumStatus[0].seed;
     let unit=mat2x2f(1.,0.,0.,1.);
     var skin=tissue_finish(chart,fp,n,tangent,unit,wet,wear,stock,settings.w,seed);
+    let outer={{CUTICLE}}();
+    if id==0u && outer.x>0. {
+        let ring=vec2f(.147+.78*p.y+.053*dot(p,tangent),1./.78);
+        skin=continuum_scute(skin,chart,ring,fp,n,tangent,unit,outer.x*settings.w,outer.y,seed).finish;
+    }
     let glaze={{TOOTH_FINISH}}();
     if id==3u && glaze.x>0. {
         let axis=vec2f(dot(p,tangent),p.y+.57);
