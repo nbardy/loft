@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: Apache-2.0
+# SSRC A/B Study 3 — Crystal Palace Arcade (Existing Scene: scenes/palace_arcade/main.loft).
+#   gi_mode = 0: baseline palace_arcade
+#   gi_mode = 1: palace_arcade + screen_space_rc_depth (sunlit-arch bounce into shadowed bays + vault occlusion)
+#   gi_mode = 2: pure SSRC indirect GI visualization (gi_only)
+use stdlib::geometry::revolve::{revolve_z}
+use stdlib::geometry::arch::{arch_point, arch_crossing}
+use stdlib::post::display::{agx_display}
+use stdlib::lighting::screen_space_rc::{screen_space_rc_depth}
+
+param span: f = 11 in 8.8..13.2
+param articulated: f = 1 in 0..1
+param raking: f = 1 in 0..1
+param gi_mode: f = 1 in 0..2
+
+fn controls() -> v4 { [span, articulated, raking, time] }
+fn ssrc_enable() -> f { select(0.0, 1.0, gi_mode > 0.5) }
+fn ssrc_gi_only() -> f { select(0.0, 1.0, gi_mode > 1.5) }
+
+target SunDepth: depth32f 2048x2048
+target Hall: rgba16f view * 2
+target HallDepth: depth32f view * 2
+target HallLit: rgba16f view * 2
+
+# 40 bays x 1024 quads, 2048 fountain, 12 palms x 512, 2 closing planes.
+schedule Main {
+  pass shadows reads [FrameUniform] writes [SunDepth] {
+    draw("../palace_arcade/model.wgsl", "light_vertex", "depth_only", vertices: 294924, cull: none,
+      settings: controls, arch: arch_point, crossing: arch_crossing, turn: revolve_z, finish: "")
+  }
+  pass nave reads [FrameUniform, SunDepth] writes [Hall, HallDepth] {
+    draw("../palace_arcade/model.wgsl", "camera_vertex", "shade", vertices: 294924, cull: none,
+      settings: controls, arch: arch_point, crossing: arch_crossing, turn: revolve_z, finish: "../palace_arcade/finish.wgsl")
+  }
+  screen_space_rc_depth(
+    Hall, HallDepth, HallLit,
+    color_name: "Hall",
+    depth_name: "HallDepth",
+    depth_near: 0.08,
+    depth_far: 0.0,
+    tan_half_fov: 0.535,
+    gi_strength: 0.78,
+    ao_strength: 0.42,
+    thickness: 0.90,
+    dist_falloff: 0.09,
+    max_rad: 10.0,
+    enable: ssrc_enable,
+    gi_only: ssrc_gi_only,
+  )
+  pass print_view reads [FrameUniform, HallLit] writes [Swapchain] {
+    draw("ssrc_palace_print.wgsl", "screen", "print_color", vertices: 3, cull: none,
+      display: agx_display, gi_only_fn: ssrc_gi_only)
+  }
+}

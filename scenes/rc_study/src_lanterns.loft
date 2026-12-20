@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+# Three Iron & Brass Lanterns (scenes/v09/01_hero_shape.loft) shaded with 3D Split Radiance Cascades (SRC)
+# Compare Direct (gi_mode=0) vs 3D SRC (gi_mode=1) vs Pure Indirect GI (gi_mode=2) vs Probe Grid (gi_mode=3).
+
+use stdlib::lighting::split_radiance_cascades::{split_radiance_cascades}
+use stdlib::post::display::{agx_display}
+
+param gi_mode: f = 1 in 0..3
+param temporal_blend: f = 0 in 0..0.95
+param multibounce: f = 0 in 0..1
+param gi_gain: f = 1 in 0..4
+
+fn lanterns_config() -> v4 {
+  [gi_mode, temporal_blend, multibounce, gi_gain]
+}
+
+fn print_lanterns(c: rgb) -> rgb {
+  agx_display(c)
+}
+
+schedule Main {
+  orbit(at: [0, 0.65, -0.15]@World, radius: 3.6m, height: 0.55m, period: 24s, fov: 40deg)
+  split_radiance_cascades("src_lanterns.wgsl", lanterns_config, print_lanterns, 0.14, 4.5, 2)
+}

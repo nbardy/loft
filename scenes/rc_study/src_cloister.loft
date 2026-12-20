@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+# Rain-Dark Cloister Lantern shaded with 3D Split Radiance Cascades (SRC)
+# Exact camera, geometry, light, sky, and AgX film curve from scenes/smoke_cinema_pathtrace.loft.
+
+use stdlib::lighting::split_radiance_cascades::{split_radiance_cascades}
+use stdlib::post::display::{agx_display}
+
+param gi_mode: f = 1 in 0..3
+param temporal_blend: f = 0 in 0..0.95
+param multibounce: f = 0 in 0..1
+param gi_gain: f = 1 in 0..4
+
+fn cloister_config() -> v4 {
+  [gi_mode, temporal_blend, multibounce, gi_gain]
+}
+
+fn print_cloister(c: rgb) -> rgb {
+  agx_display(c * 1.15)
+}
+
+schedule Main {
+  orbit(at: [0, 0.72, 0]@World, radius: 4.25m, height: 0.80m, period: 64s, fov: 38deg)
+  split_radiance_cascades("src_cloister.wgsl", cloister_config, print_cloister, 0.16, 5.5, 2)
+}

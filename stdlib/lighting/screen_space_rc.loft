@@ -1,0 +1,275 @@
+# SPDX-License-Identifier: Apache-2.0
+# Screen-Space 2.5D Radiance Cascades (SSRC) — 4 cascades (c3 -> c2 -> c1 -> c0),
+# K = 4 angular branching, l = 4 ray interval scaling, depth-thickness occlusion,
+# and depth+normal-aware bilateral cascade merging. Zero Monte Carlo noise.
+use stdlib::lighting::xegtao::{AaaGuide}
+use stdlib::lighting::ibl_octa::{AaaSurface, AaaDirect}
+
+# Half-resolution geometry guide (view-space normal.xyz + linear depth; 0 = sky)
+# and direct/emissive radiance buffer (linear RGB + albedo/radiance luma).
+target SsrcGuide: rgba16f view * 0.5
+target SsrcDirect: rgba16f view * 0.5
+
+# Four packed half-resolution cascades — every cascade has identical texel count:
+#   SsrcC3: 256 dirs/probe, 16x16 half-px probe blocks
+#   SsrcC2:  64 dirs/probe,  8x8  half-px probe blocks
+#   SsrcC1:  16 dirs/probe,  4x4  half-px probe blocks
+#   SsrcC0:   4 dirs/probe,  2x2  half-px probe blocks
+target SsrcC3: rgba16f view * 0.5
+target SsrcC2: rgba16f view * 0.5
+target SsrcC1: rgba16f view * 0.5
+target SsrcC0: rgba16f view * 0.5
+
+# Full-resolution composited output and pure SSRC indirect GI AOV (rgb = GI, a = AO).
+pub target SsrcOut: rgba16f view
+pub target SsrcGi: rgba16f view
+
+fn ssrc_always_on() -> f { 1.0 }
+fn ssrc_beauty() -> f { 0.0 }
+
+schedule ssrc_cascades(
+  use_depth_proj = 0,
+  depth_near = 0.08,
+  depth_far = 0.0,
+  tan_half_fov = 0.535,
+  gi_strength = 1.15,
+  ao_strength = 0.50,
+  thickness = 0.55,
+  dist_falloff = 0.20,
+  max_rad = 12.0,
+  enable = ssrc_always_on,
+  gi_only = ssrc_beauty,
+) {
+  pass ssrc_c3 reads [FrameUniform, SsrcGuide, SsrcDirect] writes [SsrcC3] {
+    draw(
+      "screen_space_rc.wgsl", "vs_ssrc", "fs_trace_c3",
+      cull: none, blend: opaque, vertices: 3,
+      cascade_idx: 3, upper_c: "SsrcC0",
+      color_tex: "SsrcUnusedColor", depth_tex: "SsrcUnusedDepth",
+      use_depth_proj: use_depth_proj,
+      depth_near: depth_near, depth_far: depth_far, tan_half_fov: tan_half_fov,
+      gi_strength: gi_strength, ao_strength: ao_strength,
+      thickness: thickness, dist_falloff: dist_falloff, max_rad: max_rad,
+      enable_fn: enable, gi_only_fn: gi_only,
+      aov_mode: if aov != beauty { 1 } else { 0 },
+    )
+  }
+  pass ssrc_c2 reads [FrameUniform, SsrcGuide, SsrcDirect, SsrcC3] writes [SsrcC2] {
+    draw(
+      "screen_space_rc.wgsl", "vs_ssrc", "fs_trace_merge",
+      cull: none, blend: opaque, vertices: 3,
+      cascade_idx: 2, upper_c: "SsrcC3",
+      color_tex: "SsrcUnusedColor", depth_tex: "SsrcUnusedDepth",
+      use_depth_proj: use_depth_proj,
+      depth_near: depth_near, depth_far: depth_far, tan_half_fov: tan_half_fov,
+      gi_strength: gi_strength, ao_strength: ao_strength,
+      thickness: thickness, dist_falloff: dist_falloff, max_rad: max_rad,
+      enable_fn: enable, gi_only_fn: gi_only,
+      aov_mode: if aov != beauty { 1 } else { 0 },
+    )
+  }
+  pass ssrc_c1 reads [FrameUniform, SsrcGuide, SsrcDirect, SsrcC2] writes [SsrcC1] {
+    draw(
+      "screen_space_rc.wgsl", "vs_ssrc", "fs_trace_merge",
+      cull: none, blend: opaque, vertices: 3,
+      cascade_idx: 1, upper_c: "SsrcC2",
+      color_tex: "SsrcUnusedColor", depth_tex: "SsrcUnusedDepth",
+      use_depth_proj: use_depth_proj,
+      depth_near: depth_near, depth_far: depth_far, tan_half_fov: tan_half_fov,
+      gi_strength: gi_strength, ao_strength: ao_strength,
+      thickness: thickness, dist_falloff: dist_falloff, max_rad: max_rad,
+      enable_fn: enable, gi_only_fn: gi_only,
+      aov_mode: if aov != beauty { 1 } else { 0 },
+    )
+  }
+  pass ssrc_c0 reads [FrameUniform, SsrcGuide, SsrcDirect, SsrcC1] writes [SsrcC0] {
+    draw(
+      "screen_space_rc.wgsl", "vs_ssrc", "fs_trace_merge",
+      cull: none, blend: opaque, vertices: 3,
+      cascade_idx: 0, upper_c: "SsrcC1",
+      color_tex: "SsrcUnusedColor", depth_tex: "SsrcUnusedDepth",
+      use_depth_proj: use_depth_proj,
+      depth_near: depth_near, depth_far: depth_far, tan_half_fov: tan_half_fov,
+      gi_strength: gi_strength, ao_strength: ao_strength,
+      thickness: thickness, dist_falloff: dist_falloff, max_rad: max_rad,
+      enable_fn: enable, gi_only_fn: gi_only,
+      aov_mode: if aov != beauty { 1 } else { 0 },
+    )
+  }
+}
+
+# Drop-in replacement for `gtao_gi` on Vis64 + ColorHdr scenes (e.g. Realtime).
+pub schedule screen_space_rc_vis64(
+  gi_strength = 1.15,
+  ao_strength = 0.52,
+  thickness = 0.45,
+  dist_falloff = 0.14,
+  max_rad = 10.0,
+  enable = ssrc_always_on,
+  gi_only = ssrc_beauty,
+) {
+  pass ssrc_prep_vis64 reads [FrameUniform, ColorHdr, Vis64] writes [SsrcGuide, SsrcDirect] {
+    draw(
+      "screen_space_rc.wgsl", "vs_ssrc", "fs_prep_vis64",
+      cull: none, blend: opaque, vertices: 3,
+      cascade_idx: 0, upper_c: "SsrcC0",
+      color_tex: "SsrcUnusedColor", depth_tex: "SsrcUnusedDepth",
+      use_depth_proj: 0,
+      depth_near: 0.08, depth_far: 0.0, tan_half_fov: 0.535,
+      gi_strength: gi_strength, ao_strength: ao_strength,
+      thickness: thickness, dist_falloff: dist_falloff, max_rad: max_rad,
+      enable_fn: enable, gi_only_fn: gi_only,
+      aov_mode: if aov != beauty { 1 } else { 0 },
+    )
+  }
+  ssrc_cascades(
+    use_depth_proj: 0,
+    gi_strength: gi_strength, ao_strength: ao_strength,
+    thickness: thickness, dist_falloff: dist_falloff, max_rad: max_rad,
+    enable: enable, gi_only: gi_only,
+  )
+  pass ssrc_resolve_vis64 reads [FrameUniform, ColorHdr, Vis64, SsrcGuide, SsrcC0] writes [SsrcOut, SsrcGi] {
+    draw(
+      "screen_space_rc.wgsl", "vs_ssrc", "fs_resolve_vis64",
+      cull: none, blend: opaque, vertices: 3,
+      cascade_idx: 0, upper_c: "SsrcC0",
+      color_tex: "SsrcUnusedColor", depth_tex: "SsrcUnusedDepth",
+      use_depth_proj: 0,
+      depth_near: 0.08, depth_far: 0.0, tan_half_fov: 0.535,
+      gi_strength: gi_strength, ao_strength: ao_strength,
+      thickness: thickness, dist_falloff: dist_falloff, max_rad: max_rad,
+      enable_fn: enable, gi_only_fn: gi_only,
+      aov_mode: if aov != beauty { 1 } else { 0 },
+    )
+  }
+  pass ssrc_blit_vis64 reads [SsrcOut] writes [ColorHdr] {
+    draw(
+      "screen_space_rc.wgsl", "vs_ssrc", "fs_blit",
+      cull: none, blend: opaque, vertices: 3,
+      cascade_idx: 0, upper_c: "SsrcC0",
+      color_tex: "SsrcUnusedColor", depth_tex: "SsrcUnusedDepth",
+      use_depth_proj: 0,
+      depth_near: 0.08, depth_far: 0.0, tan_half_fov: 0.535,
+      gi_strength: gi_strength, ao_strength: ao_strength,
+      thickness: thickness, dist_falloff: dist_falloff, max_rad: max_rad,
+      enable_fn: enable, gi_only_fn: gi_only,
+      aov_mode: if aov != beauty { 1 } else { 0 },
+    )
+  }
+}
+
+# Drop-in GI pass for `realtime_aaa` scenes (AaaGuide, AaaSurface, AaaDirect, ColorHdr).
+pub schedule screen_space_rc_aaa(
+  gi_strength = 1.25,
+  ao_strength = 0.40,
+  thickness = 0.75,
+  dist_falloff = 0.10,
+  max_rad = 14.0,
+  enable = ssrc_always_on,
+  gi_only = ssrc_beauty,
+) {
+  pass ssrc_prep_aaa reads [FrameUniform, AaaGuide, AaaSurface, AaaDirect] writes [SsrcGuide, SsrcDirect] {
+    draw(
+      "screen_space_rc.wgsl", "vs_ssrc", "fs_prep_aaa",
+      cull: none, blend: opaque, vertices: 3,
+      cascade_idx: 0, upper_c: "SsrcC0",
+      color_tex: "SsrcUnusedColor", depth_tex: "SsrcUnusedDepth",
+      use_depth_proj: 0,
+      depth_near: 0.08, depth_far: 0.0, tan_half_fov: 0.535,
+      gi_strength: gi_strength, ao_strength: ao_strength,
+      thickness: thickness, dist_falloff: dist_falloff, max_rad: max_rad,
+      enable_fn: enable, gi_only_fn: gi_only,
+      aov_mode: if aov != beauty { 1 } else { 0 },
+    )
+  }
+  ssrc_cascades(
+    use_depth_proj: 0,
+    gi_strength: gi_strength, ao_strength: ao_strength,
+    thickness: thickness, dist_falloff: dist_falloff, max_rad: max_rad,
+    enable: enable, gi_only: gi_only,
+  )
+  pass ssrc_resolve_aaa reads [FrameUniform, AaaGuide, AaaSurface, ColorHdr, SsrcGuide, SsrcC0] writes [SsrcOut, SsrcGi] {
+    draw(
+      "screen_space_rc.wgsl", "vs_ssrc", "fs_resolve_aaa",
+      cull: none, blend: opaque, vertices: 3,
+      cascade_idx: 0, upper_c: "SsrcC0",
+      color_tex: "SsrcUnusedColor", depth_tex: "SsrcUnusedDepth",
+      use_depth_proj: 0,
+      depth_near: 0.08, depth_far: 0.0, tan_half_fov: 0.535,
+      gi_strength: gi_strength, ao_strength: ao_strength,
+      thickness: thickness, dist_falloff: dist_falloff, max_rad: max_rad,
+      enable_fn: enable, gi_only_fn: gi_only,
+      aov_mode: if aov != beauty { 1 } else { 0 },
+    )
+  }
+  pass ssrc_blit_aaa reads [SsrcOut] writes [ColorHdr] {
+    draw(
+      "screen_space_rc.wgsl", "vs_ssrc", "fs_blit",
+      cull: none, blend: opaque, vertices: 3,
+      cascade_idx: 0, upper_c: "SsrcC0",
+      color_tex: "SsrcUnusedColor", depth_tex: "SsrcUnusedDepth",
+      use_depth_proj: 0,
+      depth_near: 0.08, depth_far: 0.0, tan_half_fov: 0.535,
+      gi_strength: gi_strength, ao_strength: ao_strength,
+      thickness: thickness, dist_falloff: dist_falloff, max_rad: max_rad,
+      enable_fn: enable, gi_only_fn: gi_only,
+      aov_mode: if aov != beauty { 1 } else { 0 },
+    )
+  }
+}
+
+# Generic depth-buffer SSRC pass for any raster scene (reconstructs view-space
+# normals from depth derivatives and composites into `out_tex` at native resolution).
+pub schedule screen_space_rc_depth(
+  color_tex,
+  depth_tex,
+  out_tex,
+  color_name = "Hall",
+  depth_name = "HallDepth",
+  depth_near = 0.08,
+  depth_far = 0.0,
+  tan_half_fov = 0.535,
+  gi_strength = 0.78,
+  ao_strength = 0.42,
+  thickness = 0.90,
+  dist_falloff = 0.09,
+  max_rad = 10.0,
+  enable = ssrc_always_on,
+  gi_only = ssrc_beauty,
+) {
+  pass ssrc_prep_depth reads [FrameUniform, color_tex, depth_tex] writes [SsrcGuide, SsrcDirect] {
+    draw(
+      "screen_space_rc.wgsl", "vs_ssrc", "fs_prep_depth",
+      cull: none, blend: opaque, vertices: 3,
+      cascade_idx: 0, upper_c: "SsrcC0",
+      color_tex: color_name, depth_tex: depth_name,
+      use_depth_proj: 1,
+      depth_near: depth_near, depth_far: depth_far, tan_half_fov: tan_half_fov,
+      gi_strength: gi_strength, ao_strength: ao_strength,
+      thickness: thickness, dist_falloff: dist_falloff, max_rad: max_rad,
+      enable_fn: enable, gi_only_fn: gi_only,
+      aov_mode: if aov != beauty { 1 } else { 0 },
+    )
+  }
+  ssrc_cascades(
+    use_depth_proj: 1,
+    depth_near: depth_near, depth_far: depth_far, tan_half_fov: tan_half_fov,
+    gi_strength: gi_strength, ao_strength: ao_strength,
+    thickness: thickness, dist_falloff: dist_falloff, max_rad: max_rad,
+    enable: enable, gi_only: gi_only,
+  )
+  pass ssrc_resolve_depth reads [FrameUniform, color_tex, depth_tex, SsrcGuide, SsrcC0] writes [out_tex] {
+    draw(
+      "screen_space_rc.wgsl", "vs_ssrc", "fs_resolve_depth",
+      cull: none, blend: opaque, vertices: 3,
+      cascade_idx: 0, upper_c: "SsrcC0",
+      color_tex: color_name, depth_tex: depth_name,
+      use_depth_proj: 1,
+      depth_near: depth_near, depth_far: depth_far, tan_half_fov: tan_half_fov,
+      gi_strength: gi_strength, ao_strength: ao_strength,
+      thickness: thickness, dist_falloff: dist_falloff, max_rad: max_rad,
+      enable_fn: enable, gi_only_fn: gi_only,
+      aov_mode: if aov != beauty { 1 } else { 0 },
+    )
+  }
+}
