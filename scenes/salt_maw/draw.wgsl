@@ -9,6 +9,7 @@ fn country_settings()->vec4f{return {{COUNTRY}}();}
 fn wind_detail()->vec2f{return {{WIND}}();}
 fn lighting()->vec4f{return {{LIGHTING}}();}
 fn transport()->vec4f{return {{TRANSPORT}}();}
+fn stain()->vec4f{return {{STAIN}}();}
 fn feeding_settings()->vec4f{return {{FEEDING}}();}
 fn rest_valves()->vec4f{return {{VALVES}}();}
 {{SCORE}}

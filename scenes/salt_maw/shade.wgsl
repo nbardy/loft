@@ -10,6 +10,32 @@ fn continuum_load(i:u32)->ContinuumRow {return ContinuumBank[i];}
 fn lamp(i:u32)->mat3x4f {
     return mat3x4f(LampRead[i].source,LampRead[i].once,LampRead[i].twice);
 }
+fn soft_light(f:Fragment)->mat3x4f {
+    let u=240.*fract(f.uv.x/6.2831853);
+    let x=u32(u)%240u;
+    let y=(x+1u)%240u;
+    var row=f.row-416.;
+    if f.start!=0u {
+        // On the enamel recover the underlying chart from the same
+        // cleft warp as the sculpt. Depth on its own is not a row.
+        let edge=f.uv.y+f.uv.z;
+        var lo=0.;
+        var hi=143.;
+        for(var it=0;it<10;it++){
+            let mid=.5*(lo+hi);
+            let q=9.-mid*.16875;
+            let station=q+(edge-9.)*smoothstep(-6.,9.,q);
+            if station>f.uv.y {lo=mid;}else{hi=mid;}
+        }
+        row=.5*(lo+hi);
+    }
+    let v=clamp(row,0.,143.);
+    let r=min(u32(v),142u);
+    let first=1920u+240u*r;
+    let a=lamp(first+x)*(1.-fract(u))+lamp(first+y)*fract(u);
+    let b=lamp(first+240u+x)*(1.-fract(u))+lamp(first+240u+y)*fract(u);
+    return a+(b-a)*(v-f32(r));
+}
 fn surface_field(f:Fragment)->SurfaceLight {
     // Invert the two affine halves of this quad, including the tooth
     // charts. A bilinear filter would spill energy across the diagonal.
@@ -317,8 +343,26 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
         let broad=lit.sky.rgb+radiance.z*scatter;
         let coming=control.w*vec3f(2.17,.98,.48)*lit.through.rgb*texture_response*(1.-.91*coating);
         let rim=vec3f(1.47,.42,.076)*grazing*max(0.,dot(n,l)+.37)*fraction;
-        let measured=mat.base*(broad+direct)+spec*direct*1.8+coming+rim+(sheen+sheen_wet)*sqrt(max(0.,lit.sky.w));
-        beauty=mix(beauty,measured*(1.-.22*soot),tracing.x);
+        var subsurface=coming;
+        var cheek=vec3f(0.);
+        var soft:mat3x4f;
+        let amount=stain().w;
+        if amount>0. && inner>0. {
+            soft=soft_light(f);
+            let cuts=(1.-.76*folds.sulcus)*(1.-.79*flap.cuts);
+            let cushion=(.53+.44*flute+.33*folds.ridge)*cuts*(1.-saturate(.58*trough));
+            let contour=smoothstep(.16,1.97,depth)*(1.-smoothstep(9.,15.,depth));
+            let exitant=inner*contour*mix(cushion,.217,tooth)*(1.-.92*coating);
+            let path=control.w*amount*exitant*soft[1].rgb;
+            cheek=vec3f(1.21,.73,.43)*path;
+            subsurface=coming*(1.-.85*saturate(amount)*soft[0].w);
+        }
+        if ch==31. {return vec4f(2.*soft[0].rgb,1.);}
+        if ch==32. {return vec4f(2.*soft[1].rgb,1.);}
+        if ch==33. {return vec4f(cheek,1.);}
+        let measured=mat.base*(broad+direct)+spec*direct*1.8+subsurface+cheek+rim+(sheen+sheen_wet)*sqrt(max(0.,lit.sky.w));
+        let throat_mask=1.-.965*inner*smoothstep(6.,16.,depth);
+        beauty=mix(beauty,measured*(1.-.22*soot)*throat_mask,tracing.x);
     }
     switch u32(ch) {
         case 2u:{return vec4f(mat.base,1);}

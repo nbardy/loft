@@ -90,7 +90,8 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
     let ribs=.16*cos(3.*(a-v.z)+.17*s)+.06*sin(7.*a+.09*s);
     let trunk=8.*mix(form.x,1.,smoothstep(-29.,-1.,s))+.52*cos(.19*s+.65);
     let tail=1.-smoothstep(-19.,-5.,s);
-    let bones=c.x*((.83*band+pad+abrasion+seam*.24)*(1.-.61*carve.w)+.62*shoulder-.52*tail);
+    let axial=mix(neck_wear(),1.,smoothstep(-1.,4.,s));
+    let bones=c.x*(axial*(.83*band+pad+abrasion+seam*.24)*(1.-.61*carve.w)+.62*shoulder-.52*tail);
     let flare=c.z*(1.4*smoothstep(.64,1.,flex)-.7*smoothstep(.18,.72,flex))*smoothstep(0.,.75,v.x);
     let muscle=(.61*soft*cos(3.*a-.08*s)+armour*(.45*shield-.18))*(1.-smoothstep(-6.,3.,s));
     let pull=style.x*flex*flex*(.77*cos(a-.29)+.35*sin(4.*a+.28))*smoothstep(.1,.72,v.x);
@@ -99,7 +100,7 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
     let tips=bloom*(carve.x*blade_tip*(.26-1.36*exp(-sqr(depth/1.77)))
         +carve.y*(.49*tongue.x-1.32*tongue.y)*exp(-sqr(depth/2.64)));
     let r=trunk+ribs+bones+swallow+flex*(mix(-6.55,2.7,v.x)+lag)+flare+.48*u*cos(3.*(a-v.z))+muscle+pull+haunch+tips;
-    let thick=mix(1.24,.39,smoothstep(-3.,edge,s))+c.x*(.078*sin(a*14.+s)+.058*cos(28.*a)+.11*stress);
+    let thick=mix(1.24,.39,smoothstep(-3.,edge,s))+c.x*axial*(.078*sin(a*14.+s)+.058*cos(28.*a)+.11*stress);
     // The recess just behind the rim terminates at a second gripping fold.
     let inset=edge-s-1.69-.23*sin(5.*a)-.06*cos(17.*a);
     let grip=c.x*(.32*exp(-sqr(inset/.43))-.14*exp(-sqr((inset-.54)/.25)));

@@ -18,6 +18,7 @@ fn climate()->vec4f {return {{WEATHER}}();}
 {{DEPOSIT}}
 {{TERRAIN}}
 {{LANDSCAPE}}
+fn neck_wear()->f32 {return {{WEAR}}();}
 fn features()->vec4f{return {{CHARACTER}}();}
 fn contour()->vec4f{return {{CONTOUR}}();}
 fn structure()->vec4f{return {{STRUCTURE}}();}

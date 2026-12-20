@@ -74,7 +74,9 @@ fn mean_colour(p:Node,land:bool)->vec3f {
     let rotation=phase_shift(i+0x7199u);
     let attenuation=mix(1.,light_at(p.pos.xyz).z,{{CLOUDS}}().x);
     let sigma={{LIGHTING}}().y*vec3f(1.,2.39,3.78);
-    let tissue=i<139057u && p.uv.z<16. && p.uv.y> -8.;
+    // A binary depth limit appears as a dark circle in translucent tissue.
+    let taper=smoothstep(-11.,-4.,p.uv.y)*(1.-smoothstep(9.5,18.5,p.uv.z));
+    let tissue=i<139057u && taper>0.;
     var potential=0.;
     var lit=0.;
     var transmitted=vec3f(0);
@@ -99,7 +101,7 @@ fn mean_colour(p:Node,land:bool)->vec3f {
     }
     let inv=1./f32(count);
     let direct=lit*inv*attenuation;
-    let trans=transmitted*inv*attenuation;
+    let trans=transmitted*inv*attenuation*taper;
     let source=vec3f(2.97,2.23,1.51)*(direct*colour+vec3f(.73,.44,.32)*trans);
     VertexLamps[i]=VertexLamp(loc,vec4f(n,eps),vec4f(colour,direct),vec4f(source,potential*inv));
     Through[i]=vec4f(trans,distance_sum/max(1.,exits));

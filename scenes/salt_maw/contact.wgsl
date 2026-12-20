@@ -9,6 +9,7 @@ struct Node { pos:vec4f, uv:vec4f }
 fn rest_valves()->vec4f {return {{VALVES}}();}
 fn form_settings()->vec4f {return {{FORM}}();}
 fn stage_settings()->vec4f {return {{STAGE}}();}
+fn neck_wear()->f32 {return {{WEAR}}();}
 fn features()->vec4f{return {{CHARACTER}}();}
 fn contour()->vec4f{return {{CONTOUR}}();}
 fn structure()->vec4f{return {{STRUCTURE}}();}

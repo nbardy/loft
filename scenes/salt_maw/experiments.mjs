@@ -586,3 +586,26 @@ const dayTests=[
 writeFileSync(resolve(root,'dayproof.json'),JSON.stringify(dayTests.map(([dump,p],i)=>({
  id:'day'+String(i).padStart(2,'0'),dump,t:0,label:dump,live:{...ember26,...p},size:'384x416'
 })),null,2))
+const soft27={...ember26,weathering:.458,neck_wear:.082,return_gain:.251,scatter_m:1.35,blush:1.35,amber:1.51,transport:.86,absorption:.85}
+const core27={...soft27,height:29.8,rise:.489,pan:-.083,elevation:-.081,yaw:-.108}
+const tissue27=[
+ ['Crest',soft27,0],
+ ['Rest',{...soft27,closeup:1,height:32,pan:0,rise:.079,yaw:-.31,elevation:.15,jaw:.36},0],
+ ['Moving',{...flex24,...flexCamera,neck_wear:.082,return_gain:.251,transport:.86,blush:1.35},3.673],
+ ['Contact',{...rays25[3][1],neck_wear:.082,return_gain:.251,transport:.86,blush:1.35,sun:-.66},7.55]]
+const spreadTests=[]
+for(const [label,live,t] of tissue27){
+ for(const dump of ['SheetPoints','SheetRim','SheetBlur'])spreadTests.push({label,live,dump,t})
+}
+for(const [label,p] of [['Identity',{scatter_m:0}],['Reseek',{yaw:.913}],['Wide',{scatter_m:3.4}]]){
+ spreadTests.push({label,live:{...soft27,...p},dump:'SheetBlur',t:0})
+}
+for(const neck_wear of [1,0,1])spreadTests.push({label:'Wear',live:{...tissue27[2][1],neck_wear,transport:0,blush:0},dump:'Flights',t:3.29})
+writeFileSync(resolve(root,'sheetproof.json'),JSON.stringify(spreadTests.map((p,i)=>({
+  id:'sheet'+String(i).padStart(2,'0'),size:'352x328',...p
+})),null,2))
+plan('blush',[0,.53,1.15,1.94,3.11].flatMap(scatter_m=>[0,.67,1.25,2.09,3.37].map(blush=>[scatter_m+' m   /   Blush '+blush,{...soft27,scatter_m,blush}])),'732x801')
+plan('spill',[[0,.047],[.55,.18],[1.21,.228],[1.77,.354],[2.28,.512],[3.14,.686]].flatMap(([scatter_m,sun])=>[31,32,33,0].map(channel=>[scatter_m+' m   /   '+({0:'Print',31:'Source',32:'Spread',33:'Released'})[channel],{...core27,sun,channel,scatter_m,blush:1.92}])),'742x638')
+plan('headlight',[-.11,.082,.277,.402,.568,.793].flatMap(sun=>[.374,.51,.653,.816,.974].map(altitude=>[Math.round(57.296*sun)+' deg  /  '+Math.round(57.296*altitude)+' deg',{...soft27,sun,altitude,blush:2,scatter_m:1.16}])),'748x814')
+plan('shoulder',[0,.159,.364,.686,1].flatMap(neck_wear=>[0,.31,.618,.918].map(weathering=>['Axial '+neck_wear+'   /   Edge '+weathering,{...soft27,neck_wear,weathering,blush:1.88,height:49.71,rise:.158}])),'720x756')
+plan('redturn',[2.29,2.961,3.42,4.28,5.36,6.315,7.485].flatMap(t=>[.11,1,2.02].map(blush=>[t.toFixed(2)+' s   /   Blush '+blush,{...tissue27[2][1],blush,scatter_m:1.12,sun:.032,altitude:.646,rise:.041,elevation:.126,pan:-.082,height:36.11,yaw:-.03-1.38*Math.min(1,Math.max(0,(t-4.56)/2.7))},t])),'786x450')
