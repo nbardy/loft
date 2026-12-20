@@ -6,7 +6,13 @@ fn stop_settings()->vec4f{return {{STOPS}}();}
 fn channel_id()->f32{return {{MODE}}();}
 fn stage_settings()->vec4f{return vec4f(0);}
 fn event_time()->f32{return 0.;}
-{{CAMERA}}
+{{ORBIT}}
+{{PROJECTION}}
+{{SUN}}
+fn camera()->Camera {
+    let c=orbit();
+    return Camera(c.aim,c.right,c.up,c.back,c.h,1.95,.25,1.0004,vec2f(0),1.95*c.h);
+}
 struct Node { pos:vec4f, uv:vec4f }
 @group(1) @binding(0) var<storage,read> Shell:array<Node>;
 struct Fragment {

@@ -1,0 +1,91 @@
+{{PATH}}
+{{CHART}}
+struct Node { pos:vec4f, uv:vec4f }
+@group(1) @binding(0) var<storage,read_write> ViewFrame:array<vec4f>;
+@group(1) @binding(1) var<storage,read> Shell:array<Node>;
+@group(1) @binding(2) var<storage,read> BurrowSpine:array<BurrowStation>;
+fn arc_settings()->vec4f {return {{ARC}}(frame.eye.w);}
+fn stop_settings()->vec4f {return {{STOPS}}();}
+fn lens_settings()->vec4f {return {{LENS}}();}
+fn stage_settings()->vec4f {return {{STAGE}}();}
+fn rest_valves()->vec4f {return {{VALVES}}();}
+{{SCORE}}
+{{ORBIT}}
+
+struct Mark { p:vec3f, x:vec3f, y:vec3f, n:vec3f, status:f32 }
+fn world(p:vec3f,status:f32)->Mark {
+    return Mark(p,vec3f(1,0,0),vec3f(0,1,0),vec3f(0,0,1),status);
+}
+fn attached(start:u32,extent:vec2u,requested:vec2f,hand:f32)->Mark {
+    let uv=clamp(requested,vec2f(0),vec2f(extent));
+    let cell=min(vec2u(uv),extent-1u);
+    let h=uv-vec2f(cell);
+    let stride=extent.x+1u;
+    let first=start+cell.x+stride*cell.y;
+    let lower=h.x+h.y>1.;
+    let v=select(h,1.-h,lower);
+    let w=vec3f(1.-v.x-v.y,v);
+    let ids=vec3u(first+select(0u,stride+1u,lower),first+select(1u,stride,lower),first+select(stride,1u,lower));
+    var p=vec3f(0);
+    var n=vec3f(0);
+    var x=vec3f(0);
+    for(var j=0u;j<3u;j++){
+        let c=chart_of(ids[j]);
+        let u=Shell[relative_to(c,1,0)].pos.xyz-Shell[relative_to(c,-1,0)].pos.xyz;
+        let d=Shell[relative_to(c,0,1)].pos.xyz-Shell[relative_to(c,0,-1)].pos.xyz;
+        let normal=cross(d,u);
+        x+=w[j]*u/max(length(u),1.e-9);
+        n+=w[j]*normal/max(length(normal),1.e-9);
+        p+=w[j]*Shell[ids[j]].pos.xyz;
+    }
+    let b=cross(n,x);
+    // A collapsed end cap has no local tangent. Keep the mark but
+    // label this exposure with status 2 for the world-upright basis.
+    if dot(b,b)<1.e-9 {return world(p,2.);}
+    let back=normalize(n);
+    let up=hand*normalize(b);
+    return Mark(p,cross(up,back),up,back,select(0.,1.,any(requested!=uv)));
+}
+fn registration(q:vec4f)->Mark {
+    switch u32(round(q.x)){
+        case 1u:{return attached(0u,vec2u(240,576),q.yz,select(-1.,1.,q.z>=408.));}
+        case 2u:{
+            let tooth=clamp(round(q.w),0.,143.);
+            var mark=attached(139057u+81u*u32(tooth),vec2u(8),q.yz,1.);
+            if tooth!=round(q.w) {mark.status=max(1.,mark.status);}
+            return mark;
+        }
+        case 3u:{return attached(150721u,vec2u(256,192),q.yz,1.);}
+        default:{return world(q.yzw,0.);}
+    }
+}
+@compute @workgroup_size(1) fn place(){
+    let glass={{GLASS}}();
+    let mark={{MARK}}();
+    var view=orbit();
+    var status=0.;
+    if mark.x>=.5 {
+        let m=registration(mark);
+        let look=lens_settings();
+        let offset=stop_settings().xy;
+        let ca=cos(look.x);
+        let sa=sin(look.x);
+        let right=ca*m.x-sa*m.n;
+        let back=(sa*m.x+ca*m.n)*cos(look.y)+m.y*sin(look.y);
+        let up=cross(back,right);
+        let aim=m.p+look.z*(offset.x*right+offset.y*up);
+        view=Orbit(aim,right,up,back,look.z);
+        status=m.status;
+    }
+    let focal=1.95*(glass.x/46.8);
+    let distance_m=view.h*focal;
+    let near=min(.25,.1*distance_m);
+    let far=max(625.25,distance_m+222.);
+    let c=cos(glass.y);
+    let s=sin(glass.y);
+    ViewFrame[0]=vec4f(view.aim,view.h);
+    ViewFrame[1]=vec4f(c*view.right+s*view.up,focal);
+    ViewFrame[2]=vec4f(c*view.up-s*view.right,near);
+    ViewFrame[3]=vec4f(view.back,far/(far-near));
+    ViewFrame[4]=vec4f(glass.zw,distance_m*{{FOCUS}}(),status);
+}

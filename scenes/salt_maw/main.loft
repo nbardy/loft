@@ -65,12 +65,12 @@ schedule Main {
   pass cast reads [FrameUniform,Shell,BurrowSpine] writes [SunMap] {
     draw("mesh.wgsl","sun_vertex","shadow",vertices: 884736,cull: none,
       arc: arc,lens: lens,stops: stops,mode: mode,path: "../../stdlib/motion/burrow.wgsl",
-      camera: "camera.wgsl",surface: "")
+      orbit: "orbit.wgsl",sun: "sun.wgsl",projection: "projection.wgsl",surface: "")
   }
   pass sculpt reads [FrameUniform,Shell,BurrowSpine,SunMap] writes [Plate,Z] {
     draw("mesh.wgsl","camera_vertex","shade",vertices: 884736,cull: none,
       arc: arc,lens: lens,stops: stops,mode: mode,path: "../../stdlib/motion/burrow.wgsl",
-      camera: "camera.wgsl",surface: "surface.wgsl")
+      orbit: "orbit.wgsl",sun: "sun.wgsl",projection: "projection.wgsl",surface: "surface.wgsl")
   }
   pass print_frame reads [FrameUniform,Plate,Z] writes [Swapchain] {
     draw("print.wgsl","screen","print_plate",vertices: 3,cull: none)

@@ -167,7 +167,7 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
 @fragment fn shade(f:Fragment)->@location(0) vec4f {
     let c=camera();
     let p=f.pos.xyz;
-    let view=normalize(c.aim+c.back*c.h*1.95-p);
+    let view=normalize(camera_origin(c)-p);
     // Smooth normals can disagree with the triangle at a grazing angle.
     // Facing them towards the eye put ink-black dots on the dune crests.
     let outward=normalize(f.normal);

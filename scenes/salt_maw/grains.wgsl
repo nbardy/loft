@@ -1,18 +1,17 @@
-{{PATH}}
 {{NOISE}}
 fn plume()->vec4f {return {{PLUME}}();}
 {{GRID}}
 struct Mote { p:vec4f, d:vec4f }
-fn arc_settings()->vec4f{return {{ARC}}(frame.eye.w);}
 fn rest_valves()->vec4f{return {{VALVES}}();}
 fn stage_settings()->vec4f{return {{STAGE}}();}
 {{SCORE}}
-@group(1) @binding(0) var<storage,read> BurrowSpine:array<BurrowStation>;
+@group(1) @binding(0) var<storage,read> ViewFrame:array<vec4f>;
 @group(1) @binding(1) var<storage,read> AirGrains:array<Mote>;
 @group(1) @binding(2) var<storage,read> HazeField:array<vec2u>;
-fn lens_settings()->vec4f{return {{LENS}}();}
 fn stop_settings()->vec4f{return {{STOPS}}();}
+{{PROJECTION}}
 {{CAMERA}}
+{{SUN}}
 {{VOLUME}}
 @group(3) @binding(0) var SunMap:texture_depth_2d;
 @group(3) @binding(1) var Z:texture_depth_2d;
@@ -32,11 +31,11 @@ fn sunlight(p:vec3f)->f32 {
     let p=mote.p.xyz-.5*delta;
     let weight={{CLOUDS}}().x;
     let c=camera();
-    let relative=p-c.aim-1.95*c.h*c.back;
+    let relative=p-camera_origin(c);
     let depth=-dot(relative,c.back);
-    if depth<.25 {return hidden();}
+    if depth<c.near {return hidden();}
     let radius=.64*mote.p.w*mix(1.,.77,weight)*st.w;
-    let pixel=.45*depth/(1.95*f32(frame.size.y));
+    let pixel=.45*depth/(c.focal*f32(frame.size.y));
     let offset=array(vec2f(-1,-1),vec2f(1,-1),vec2f(-1,1),vec2f(-1,1),vec2f(1,-1),vec2f(1,1))[idx%6u];
     // Project the secant through the perspective divide as well. A
     // grain moving along the optical axis at the margin still streaks.

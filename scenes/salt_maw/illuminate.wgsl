@@ -1,17 +1,13 @@
-{{PATH}}
 fn plume()->vec4f {return {{PLUME}}();}
 {{GRID}}
 @group(1) @binding(0) var<storage,read_write> HazeField:array<vec2u>;
-@group(1) @binding(1) var<storage,read> BurrowSpine:array<BurrowStation>;
-@group(1) @binding(2) var<storage,read> DustDensity:array<u32>;
+@group(1) @binding(1) var<storage,read> DustDensity:array<u32>;
 @group(3) @binding(0) var SunMap:texture_depth_2d;
-fn arc_settings()->vec4f{return {{ARC}}(frame.eye.w);}
 fn rest_valves()->vec4f{return {{VALVES}}();}
-fn lens_settings()->vec4f{return {{LENS}}();}
 fn stop_settings()->vec4f{return {{STOPS}}();}
 fn stage_settings()->vec4f{return {{STAGE}}();}
 {{SCORE}}
-{{CAMERA}}
+{{SUN}}
 fn raw_density(i:vec3i)->f32 {
     if !voxel_in(i) {return 0.;}
     return f32(DustDensity[voxel_id(i)])/1048576.;

@@ -640,3 +640,55 @@ for(const [row_depth,dump] of [[2.74,'ContactLog'],[.37,'FlightStamp'],[.37,'Con
  trial28.push({id:'deep'+trial28.length,size:'328x290',t:7.69,live:{...teeth28[5][1],row_depth,transport:0,reach:15.8,bias:.51},label:dump,dump})
 }
 writeFileSync(resolve(root,'socketproof.json'),JSON.stringify(trial28,null,2))
+const pin29={...seal28,pan:0,rise:0,yaw:.051,elevation:.162,closeup:0,focal_mm:42,grain:.266,blowing_sand:0,transport:1}
+const pockets29=[
+ ['Crown',{mount:2,mark_x:4.26,mark_y:5.28,mark_z:34,sun:-.64,altitude:1.08}],
+ ['Edge',{mount:1,mark_x:159.62,mark_y:407.25,sun:.18,altitude:.632}],
+ ['Velvet',{mount:1,mark_x:156.45,mark_y:439.3,sun:.25,altitude:.571}],
+ ['Saddle',{mount:1,mark_x:79.2,mark_y:411.43,sun:-.21,altitude:.727}],
+ ['Hide',{mount:1,mark_x:7.2,mark_y:269.32,sun:-.67,altitude:.461}],
+ ['Bank',{mount:3,mark_x:131.6,mark_y:169.2,sun:-.61,altitude:.392}]
+]
+const optical29=[18,29,46.8,76,116]
+plan('dolly',[-.22,-.063,.066,.238,.451].flatMap(yaw=>optical29.map(focal_mm=>[Math.round(yaw*57.3)+' deg   /   '+focal_mm+' mm',{...seal28,focal_mm,yaw,transport:.79,foredune:.847,height:59.8}])),'736x785')
+plan('following',pockets29.flatMap(([label,p])=>[4.63,1.62,.48,.143,.036].map(height=>[label+'    /    '+Math.round(1000*height)+' mm',{...pin29,...p,height,focal_mm:32,dust:0}])),'752x504')
+plan('mounted',[16,29,34,37,47,78].flatMap(mark_z=>[.64,1.37,2.75,5.43].map(height=>['Tooth '+(mark_z+1)+'   /   '+height+' m',{...pin29,...pockets29[0][1],mark_z,height,focal_mm:29,enamel:.61,exposure:.56,altitude:1.06,sun:-1.79,elevation:.246}])),'759x529')
+plan('collar',[270.34,369.72,401.42,409.44,416.53,438.9].flatMap(mark_y=>[4.185,11.42,80.13,158.23].map(mark_x=>['Row '+mark_y.toFixed(1)+'   /   '+Math.round(1.5*mark_x)+' deg',{...pin29,mount:1,mark_x,mark_y,height:3.6,focal_mm:31,exposure:.28,sun:-.149,altitude:.853}])),'754x520')
+plan('looking',[2.072,2.876,3.632,4.78,6.115,7.28,8.394].flatMap(t=>pockets29.slice(0,3).map(([label,p])=>[t.toFixed(2)+' s    /    '+label,{...pin29,...p,height:3.384,focal_mm:26,action:1,inertia:.942,sway:.91,bank:.118,exposure:.33,sun:-.363,altitude:.557},t])),'768x456')
+const lensTest29=[
+ ['Dry enamel',{...pockets29[0][1],height:.48,focal_mm:68,action:1,inertia:1,sway:.82},3.45],
+ ['Left pupil',{...pockets29[0][1],height:.48,focal_mm:68,action:1,inertia:1,sway:.82,pupil_x:-.035},3.45],
+ ['Right pupil',{...pockets29[0][1],height:.48,focal_mm:68,action:1,inertia:1,sway:.82,pupil_x:.035},3.45],
+ ['Tip before crest',{...pockets29[1][1],height:.036,focal_mm:32,camera_roll:.65,action:1,inertia:1,sway:.82},2.61],
+ ['Tip after crest',{...pockets29[1][1],height:.036,focal_mm:32,camera_roll:.65,action:1,inertia:1,sway:.82},4.36],
+ ['Feeding',{...pockets29[0][1],height:.33,action:1,focal_mm:32,camera_roll:-1.211,inertia:1},7.58],
+ ['Dune',{...pockets29[5][1],height:12.06,focal_mm:18,action:3,camera_roll:.39},7.24],
+ ['World',{mount:4,mark_x:6,mark_y:18,mark_z:6,height:64,focal_mm:112}],
+ ['Orbit',{mount:0,height:64,focal_mm:112}],
+]
+const lensproof=[]
+for(const [label,p,t] of lensTest29){
+ for(const dump of ['ViewFrame','Shell','ProbeHits']){
+   lensproof.push({size:'511x287',t:t||0,label,dump,live:{...pin29,...p,channel:20,transport:0}})
+ }
+}
+lensproof.push(lensproof[0])
+writeFileSync(resolve(root,'lensproof.json'),JSON.stringify(lensproof.map((p,i)=>({id:'lens'+String(i).padStart(2,'0'),...p})),null,2))
+function level29(focal_mm,yaw,metres=14.5){
+ const height=60.2,rise=.108,zoom=focal_mm/24
+ const elevation=Math.asin((metres-18)/(height*Math.hypot(zoom,rise)))-Math.atan2(rise,zoom)
+ return {...seal28,transport:.79,foredune:.847,height,rise,yaw,elevation,focal_mm,pan:-.046}
+}
+plan('level',[-.22,-.063,.066,.238,.451].flatMap(yaw=>optical29.map(focal_mm=>[Math.round(yaw*57.3)+' deg    /    '+focal_mm+' mm',level29(focal_mm,yaw)])),'852x785')
+plan('loweye',[8.95,11.61,14.5,19.02,24.76].flatMap(h=>[17,31,48,62].map(f=>[h+' m    /    '+f+' mm',level29(f,.046,h)])),'792x812')
+plan('lipride',[2.072,2.59,2.876,3.23,3.632,4.78,5.33,5.833].flatMap(t=>[pockets29[1],pockets29[2],pockets29[3]].map(([label,p],i)=>[t.toFixed(2)+' s    /    '+label,{...pin29,...p,height:3.384,focal_mm:26,action:1,inertia:.942,sway:.91,bank:.118,exposure:.33,sun:-.363,altitude:.557,camera_roll:i===0?-1.3:.42},t])),'768x456')
+const eyeLog=[]
+for(const scene of ['level','loweye','lipride']){
+ const entries=JSON.parse(readFileSync(resolve(root,scene+'.json')))
+ for(const {id,live,t} of entries){
+  const capture=dump=>eyeLog.push({id:'eye'+String(eyeLog.length).padStart(3,'0'),label:id,live:{...live,transport:0,channel:18},t,dump,size:'274x216'})
+  if(scene==='lipride'&&id.endsWith('000')||scene==='level'&&id.endsWith('000')||scene==='lipride'&&eyeLog.at(-1)?.t!==t)capture('Shell')
+  capture('ViewFrame')
+ }
+}
+writeFileSync(resolve(root,'eyeproof.json'),JSON.stringify(eyeLog,null,2))

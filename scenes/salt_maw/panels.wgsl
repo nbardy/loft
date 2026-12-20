@@ -1,20 +1,16 @@
-{{PATH}}
 fn plume()->vec4f {return {{PLUME}}();}
 {{GRID}}
 struct Node { pos:vec4f, uv:vec4f }
 struct Panel { position:vec4f, axis:vec4f, albedo:vec4f, source:vec4f }
 @group(1) @binding(0) var<storage,read_write> Panels:array<Panel>;
 @group(1) @binding(1) var<storage,read> Shell:array<Node>;
-@group(1) @binding(2) var<storage,read> BurrowSpine:array<BurrowStation>;
-@group(1) @binding(3) var<storage,read> HazeField:array<vec2u>;
+@group(1) @binding(2) var<storage,read> HazeField:array<vec2u>;
 @group(3) @binding(0) var SunMap:texture_depth_2d;
-fn arc_settings()->vec4f {return {{ARC}}(frame.eye.w);}
 fn rest_valves()->vec4f{return {{VALVES}}();}
 fn stage_settings()->vec4f{return {{STAGE}}();}
-fn lens_settings()->vec4f{return {{LENS}}();}
 fn stop_settings()->vec4f{return {{STOPS}}();}
 {{SCORE}}
-{{CAMERA}}
+{{SUN}}
 {{VOLUME}}
 fn point(x:u32,y:u32)->vec3f {return Shell[241u*y+x].pos.xyz;}
 struct Footprint { p:vec3f, n:vec3f, area:f32 }

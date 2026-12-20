@@ -1,5 +1,4 @@
-{{PATH}}
-@group(1) @binding(1) var<storage,read> BurrowSpine:array<BurrowStation>;
+@group(1) @binding(1) var<storage,read> ViewFrame:array<vec4f>;
 @group(1) @binding(2) var<storage,read> HazeField:array<vec2u>;
 {{LAYOUT}}
 @group(1) @binding(3) var<storage,read> ProbeHits:array<ProbeSample>;
@@ -12,13 +11,13 @@ fn plume()->vec4f {return {{PLUME}}();}
 {{VEIL}}
 {{GRADE}}
 {{PRESS}}
-fn arc_settings()->vec4f{return {{ARC}}(frame.eye.w);}
 fn rest_valves()->vec4f{return {{VALVES}}();}
-fn lens_settings()->vec4f{return {{LENS}}();}
 fn stop_settings()->vec4f{return {{STOPS}}();}
 fn stage_settings()->vec4f{return {{STAGE}}();}
 {{SCORE}}
+{{PROJECTION}}
 {{CAMERA}}
+{{SUN}}
 @group(3) @binding(0) var Plate:texture_2d<f32>;
 @group(3) @binding(1) var Z:texture_depth_2d;
 @group(3) @binding(2) var GrainLayer:texture_2d<f32>;
@@ -108,9 +107,9 @@ fn develop_linear(hdr:vec3f)->vec3f {
     }
     let c=camera();
     let offset=(uv-.5)*vec2f(resolution.x/resolution.y,-1.);
-    let ray=normalize(offset.x*c.right+offset.y*c.up-1.95*c.back);
-    let eye=c.aim+c.back*c.h*1.95;
-    let distance_m=(.25*1.0004/(1.0004-z))/dot(-c.back,ray);
+    let ray=camera_ray(c,offset);
+    let eye=camera_origin(c);
+    let distance_m=camera_range(c,z,ray);
     let t=event_time();
     let st=stage_settings();
     let clouds={{CLOUDS}}();
@@ -124,7 +123,7 @@ fn develop_linear(hdr:vec3f)->vec3f {
     let grain_colour=develop_linear((deposit.x*vec3f(.223,.078,.026)+deposit.y*vec3f(1.38,.74,.289))/denom);
     switch u32(round(clouds.w)){
         case 4u:{return vec4f(vec3f(grain_alpha),1.);}
-        case 5u:{return vec4f(grain_alpha*mix(vec3f(.99,.58,.23),vec3f(.22,.44,.74),smoothstep(.66,1.46,grain_distance/(1.95*c.h))),1.);}
+        case 5u:{return vec4f(grain_alpha*mix(vec3f(.99,.58,.23),vec3f(.22,.44,.74),smoothstep(.66,1.46,grain_distance/(c.focal*c.h))),1.);}
         case 6u:{
             let packed=min(65534u,u32(round(65535.*deposit.w/(.33+deposit.w))));
             return vec4f(vec2f(f32(packed&255u),f32(packed>>8u))/255.,0.,1.);
@@ -148,7 +147,7 @@ fn develop_linear(hdr:vec3f)->vec3f {
     if z<1. {
         // Alpha measures exposure to the outdoor atmosphere. A view down
         // the gullet should not integrate sky into an enclosed cavity.
-        let fog=src.a*(1.-exp(-st.z*(max(0.,distance_m-c.h*1.97)/{{COUNTRY}}().w)));
+        let fog=src.a*(1.-exp(-st.z*(max(0.,distance_m-c.h*(c.focal+.02))/{{COUNTRY}}().w)));
         c0=mix(develop_linear(src.xyz),sky,fog);
     }
     var over_grains=grain_colour;

@@ -1,18 +1,17 @@
-{{PATH}}
 {{LAYOUT}}
 @group(1) @binding(0) var<storage,read_write> ProbeHits:array<ProbeSample>;
 @group(1) @binding(1) var<storage,read> QuadBvh:array<vec4u>;
-@group(1) @binding(2) var<storage,read> BurrowSpine:array<BurrowStation>;
+@group(1) @binding(2) var<storage,read> ViewFrame:array<vec4f>;
 @group(3) @binding(0) var Z:texture_depth_2d;
 fn bvhRow(i:u32)->vec4u {return QuadBvh[i];}
 {{TRACE}}
-fn arc_settings()->vec4f{return {{ARC}}(frame.eye.w);}
 fn rest_valves()->vec4f{return {{VALVES}}();}
-fn lens_settings()->vec4f{return {{LENS}}();}
 fn stop_settings()->vec4f{return {{STOPS}}();}
 fn stage_settings()->vec4f{return {{STAGE}}();}
 {{SCORE}}
+{{PROJECTION}}
 {{CAMERA}}
+{{SUN}}
 fn raw_clay(ray:vec3f,o:vec3f,h:MeshHit)->vec4f {
     if h.tri==0u {return vec4f(vec3f(.062,.057,.049)*(.91-.46*ray.y),.09);}
     let a=bvhRow(h.tri);
@@ -44,13 +43,13 @@ fn raw_clay(ray:vec3f,o:vec3f,h:MeshHit)->vec4f {
     let pixel=min(res-1u,cell*stride+vec2u(stride/2u));
     let c=camera();
     let offset=(vec2f(pixel)+.5-.5*vec2f(res))*vec2f(1.,-1.)/f32(res.y);
-    let ray=normalize(offset.x*c.right+offset.y*c.up-1.95*c.back);
-    let o=c.aim+1.95*c.h*c.back;
+    let ray=camera_ray(c,offset);
+    let o=camera_origin(c);
     let forward=dot(-c.back,ray);
-    let near=.25/forward;
-    let far=.25*1.0004/((1.0004-1.)*forward);
+    let near=c.near/forward;
+    let far=camera_range(c,1.,ray);
     let z=textureLoad(Z,vec2i(pixel),0);
-    let raster=select(-1.,near*1.0004/(1.0004-z),z<1.);
+    let raster=select(-1.,camera_range(c,z,ray),z<1.);
     let h=intersectMesh(o,ray,near,far,false);
     ProbeHits[id.x]=ProbeSample(vec4f(o,far),vec4f(ray,raster),
         vec4f(h.t,h.uv,f32(h.tri)),raw_clay(ray,o,h));

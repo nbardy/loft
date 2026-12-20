@@ -1,4 +1,3 @@
-{{PATH}}
 {{BASIS}}
 {{CHART}}
 struct VertexLamp { position:vec4f, axis:vec4f, albedo:vec4f, source:vec4f }
@@ -7,20 +6,17 @@ struct Node { pos:vec4f, uv:vec4f }
 @group(1) @binding(1) var<storage,read_write> Through:array<vec4f>;
 @group(1) @binding(2) var<storage,read> Shell:array<Node>;
 @group(1) @binding(3) var<storage,read> QuadBvh:array<vec4u>;
-@group(1) @binding(4) var<storage,read> BurrowSpine:array<BurrowStation>;
-@group(1) @binding(5) var<storage,read> HazeField:array<vec2u>;
+@group(1) @binding(4) var<storage,read> HazeField:array<vec2u>;
 fn bvhRow(i:u32)->vec4u {return QuadBvh[i];}
 {{TRACE}}
 fn plume()->vec4f {return {{PLUME}}();}
 {{GRID}}
 {{VOLUME}}
-fn arc_settings()->vec4f{return {{ARC}}(frame.eye.w);}
 fn rest_valves()->vec4f{return {{VALVES}}();}
-fn lens_settings()->vec4f{return {{LENS}}();}
 fn stop_settings()->vec4f{return {{STOPS}}();}
 fn stage_settings()->vec4f{return {{STAGE}}();}
 {{SCORE}}
-{{CAMERA}}
+{{SUN}}
 fn sheet_distance(p:Node,n:vec3f,d:vec3f,bias:f32)->f32 {
     let start=p.pos.xyz-bias*n;
     let h=intersectMesh(start,d,.25*bias,10.,false);

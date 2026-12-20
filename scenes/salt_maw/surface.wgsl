@@ -10,7 +10,7 @@ fn visibility(p:vec3f,n:vec3f)->f32 {
 }
 @fragment fn shade(f:Fragment)->@location(0) vec4f {
     let c=camera();
-    let view=normalize(c.aim+c.back*c.h*1.95-f.pos.xyz);
+    let view=normalize(camera_origin(c)-f.pos.xyz);
     let n=faceForward(normalize(f.normal),-view,normalize(f.normal));
     let vis=visibility(f.pos.xyz,n);
     let ao=mix(1.,.14,smoothstep(0.,12.,f.uv.z)*smoothstep(0.,.5,-f.pos.w));

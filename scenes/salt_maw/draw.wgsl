@@ -1,5 +1,4 @@
-{{PATH}}
-@group(1) @binding(1) var<storage,read> BurrowSpine:array<BurrowStation>;
+@group(1) @binding(1) var<storage,read> ViewFrame:array<vec4f>;
 fn stage_settings()->vec4f{return {{STAGE}}();}
 fn finish_settings()->vec4f{return {{FINISH}}();}
 fn structure()->vec4f{return {{STRUCTURE}}();}
@@ -14,11 +13,11 @@ fn stain()->vec4f{return {{STAIN}}();}
 fn feeding_settings()->vec4f{return {{FEEDING}}();}
 fn rest_valves()->vec4f{return {{VALVES}}();}
 {{SCORE}}
-fn arc_settings()->vec4f{return {{ARC}}(frame.eye.w);}
-fn lens_settings()->vec4f{return {{LENS}}();}
 fn stop_settings()->vec4f{return {{STOPS}}();}
 fn channel_id()->f32{return {{MODE}}();}
+{{PROJECTION}}
 {{CAMERA}}
+{{SUN}}
 struct Node { pos:vec4f, uv:vec4f }
 @group(1) @binding(0) var<storage,read> Shell:array<Node>;
 @group(1) @binding(2) var<storage,read> ContactLog:array<vec4u>;

@@ -55,10 +55,24 @@ param damping: f = 0.58 in 0.13..1.6
 fn flex() -> v4 { [inertia,spring_hz,damping,0] }
 param yaw: f = 0.047 in -3.2..3.2
 param elevation: f = -0.069 in -1.55..1.55
-param height: f = 59 in 1..100
+param height: f = 59 in 0.025..138
 param closeup: f = 0 in 0..2
 param pan: f = -0.1 in -1..1
 param rise: f = 0.086 in -1..1
+param focal_mm: f = 46.8 in 12..240
+param camera_roll: f = 0 in -3.2..3.2
+param pupil_x: f = 0 in -0.14..0.14
+param pupil_y: f = 0 in -0.14..0.14
+param focus_scale: f = 1 in 0.05..10
+# 0 orbit, 1 mantle, 2 tooth, 3 terrain, 4 world. On a chart the
+# coordinates are column, row and (only for a tooth) plate index.
+param mount: f = 0 in 0..4
+param mark_x: f = 0 in -480..480
+param mark_y: f = 0 in -144..576
+param mark_z: f = 0 in -480..480
+fn tracker() -> v4 { [mount,mark_x,mark_y,mark_z] }
+fn glass() -> v4 { [focal_mm,camera_roll,pupil_x,pupil_y] }
+fn focus_plane() -> f { focus_scale }
 param sun: f = 0.25 in -3.2..3.2
 param altitude: f = 0.52 in -0.2..1.5
 param channel: f = 0 in 0..34
@@ -339,31 +353,37 @@ schedule Main {
       terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
   quad_bvh(Shell,"patches.wgsl",1024,trace_options)
-  pass cast reads [FrameUniform,Shell,BurrowSpine,ContactLog] writes [SunMap] {
+  table(ViewFrame,row: Setting,capacity: 5)
+  pass compose reads [FrameUniform,Shell,BurrowSpine] writes [ViewFrame] {
+    dispatch("compose.wgsl","place",1,arc: arc,lens: lens,stops: stops,stage: stage,valves: valves,
+      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",orbit: "orbit.wgsl",
+      chart: "charts.wgsl",mark: tracker,glass: glass,focus: focus_plane)
+  }
+  pass cast reads [FrameUniform,Shell,ViewFrame,ContactLog] writes [SunMap] {
     draw("draw.wgsl","sun_vertex","shadow",vertices: 1228800,cull: none,
       country: country,wind: sweep,hills: "",dunes: "",transport: transfer,stain: sheet_settings,dentition: dentition,
-      arc: arc,lens: lens,stops: stops,mode: mode,stage: stage,valves: valves,finish: finish,
-      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",camera: "camera.wgsl",
+      stops: stops,mode: mode,stage: stage,valves: valves,finish: finish,
+      score: "score.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",sun: "sun.wgsl",
       surface: "",core: "",tissue: "",noise: "",profiles: profiles,structure: structure,rugae: "",clouds: fog_settings,plume: plume,grid: "",volume: "",feeding: feeding,current: current,lighting: lighting)
   }
-  pass light_spray reads [FrameUniform,BurrowSpine,DustDensity,SunMap] writes [HazeField] {
-    dispatch("illuminate.wgsl","illuminate",3840,arc: arc,lens: lens,stops: stops,stage: stage,valves: valves,feeding: feeding,
-      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",camera: "camera.wgsl",plume: plume,grid: "voxel.wgsl",clouds: fog_settings)
+  pass light_spray reads [FrameUniform,DustDensity,SunMap] writes [HazeField] {
+    dispatch("illuminate.wgsl","illuminate",3840,stops: stops,stage: stage,valves: valves,feeding: feeding,
+      score: "score.wgsl",sun: "sun.wgsl",plume: plume,grid: "voxel.wgsl",clouds: fog_settings)
   }
   table(Panels,row: DiffusePanel,capacity: 1920)
-  pass expose_lining reads [FrameUniform,Shell,BurrowSpine,HazeField,SunMap] writes [Panels] {
-    dispatch("panels.wgsl","expose",30,arc: arc,lens: lens,stops: stops,stage: stage,valves: valves,
-      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",camera: "camera.wgsl",lighting: lighting,
+  pass expose_lining reads [FrameUniform,Shell,HazeField,SunMap] writes [Panels] {
+    dispatch("panels.wgsl","expose",30,stops: stops,stage: stage,valves: valves,
+      score: "score.wgsl",sun: "sun.wgsl",lighting: lighting,
       plume: plume,grid: "voxel.wgsl",clouds: fog_settings,volume: "volume.wgsl")
   }
   panel_exchange(1920)
   table(VertexLamps,row: VertexLamp,capacity: 200322)
   table(Through,row: Setting,capacity: 200322)
-  pass catch_sun reads [FrameUniform,Shell,QuadBvh,BurrowSpine,HazeField] writes [VertexLamps,Through] {
+  pass catch_sun reads [FrameUniform,Shell,QuadBvh,HazeField] writes [VertexLamps,Through] {
     dispatch("daylight.wgsl","expose_mesh",3131,dentition: dentition,transport: transfer,lighting: lighting,chart: "charts.wgsl",
       trace: "../../stdlib/render/indexed_bvh.wgsl",basis: "../../stdlib/lighting/mesh_basis.wgsl",
-      arc: arc,lens: lens,stops: stops,stage: stage,valves: valves,
-      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",camera: "camera.wgsl",
+      stops: stops,stage: stage,valves: valves,
+      score: "score.wgsl",sun: "sun.wgsl",
       plume: plume,grid: "voxel.wgsl",clouds: fog_settings,volume: "volume.wgsl")
   }
   mesh_exchange(200322,canopy,transfer)
@@ -381,36 +401,36 @@ schedule Main {
   pass collect_light reads [FrameUniform,VertexLamps,Through,MeshFirst,MeshSecond] writes [SurfaceMap] {
     dispatch("gather.wgsl","gather",3131,transport: transfer,chart: "charts.wgsl")
   }
-  pass sculpt reads [FrameUniform,Shell,BurrowSpine,ContactLog,ContinuumBank,ContinuumStatus,HazeField,LampRead,SurfaceMap,SunMap] writes [Plate,Z] {
+  pass sculpt reads [FrameUniform,Shell,ViewFrame,ContactLog,ContinuumBank,ContinuumStatus,HazeField,LampRead,SurfaceMap,SunMap] writes [Plate,Z] {
     draw("draw.wgsl","camera_vertex","shade",vertices: 1228800,cull: none,
       country: country,wind: sweep,hills: "landscape.wgsl",dunes: "dunes.wgsl",transport: transfer,stain: sheet_settings,dentition: dentition,
-      arc: arc,lens: lens,stops: stops,mode: mode,stage: stage,valves: valves,finish: finish,
-      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",camera: "camera.wgsl",
+      stops: stops,mode: mode,stage: stage,valves: valves,finish: finish,
+      score: "score.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",sun: "sun.wgsl",
       core: "../../stdlib/materials/continuum.wgsl",tissue: "../../stdlib/materials/continuum_tissue.wgsl",
       noise: "../../stdlib/noise/value3.wgsl",surface: "shade.wgsl",profiles: profiles,structure: structure,rugae: "rugae.wgsl",
       clouds: fog_settings,plume: plume,grid: "voxel.wgsl",volume: "volume.wgsl",feeding: feeding,current: current,lighting: lighting)
   }
   table(ProbeHits,row: ProbeSample,capacity: 147456)
-  pass probe_sight reads [FrameUniform,QuadBvh,BurrowSpine,Z] writes [ProbeHits] {
-    dispatch("sight.wgsl","probe",1152,mode: mode,arc: arc,lens: lens,stops: stops,stage: stage,valves: valves,
-      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",camera: "camera.wgsl",
+  pass probe_sight reads [FrameUniform,QuadBvh,ViewFrame,Z] writes [ProbeHits] {
+    dispatch("sight.wgsl","probe",1152,mode: mode,stops: stops,stage: stage,valves: valves,
+      score: "score.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",sun: "sun.wgsl",
       layout: "probe.wgsl",trace: "../../stdlib/render/indexed_bvh.wgsl")
   }
   pass clear_grains reads [FrameUniform] writes [GrainLayer] {
     draw("clear_grains.wgsl","screen","empty",vertices: 3,cull: none)
   }
-  pass grains reads [FrameUniform,BurrowSpine,AirGrains,HazeField,SunMap,Z] writes [GrainLayer] {
+  pass grains reads [FrameUniform,ViewFrame,AirGrains,HazeField,SunMap,Z] writes [GrainLayer] {
     draw("grains.wgsl","scatter","grain_color",vertices: 1327104,cull: none,blend: additive,
-      arc: arc,lens: lens,stops: stops,mode: mode,stage: stage,valves: valves,
-      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",camera: "camera.wgsl",
+      stops: stops,mode: mode,stage: stage,valves: valves,
+      score: "score.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",sun: "sun.wgsl",
       clouds: fog_settings,plume: plume,grid: "voxel.wgsl",volume: "volume.wgsl",noise: "../../stdlib/noise/value3.wgsl",current: current)
   }
-  pass develop reads [FrameUniform,Grade,BurrowSpine,HazeField,ProbeHits,Plate,Z,GrainLayer] writes [Negative] {
+  pass develop reads [FrameUniform,Grade,ViewFrame,HazeField,ProbeHits,Plate,Z,GrainLayer] writes [Negative] {
     draw("air.wgsl","screen","print_plate",vertices: 3,cull: none,mode: mode,current: current,layout: "probe.wgsl",
       country: country,wind: sweep,hills: "landscape.wgsl",veil: "crest_dust.wgsl",
       weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",clouds: fog_settings,plume: plume,grid: "voxel.wgsl",volume: "volume.wgsl",
-      arc: arc,lens: lens,stops: stops,stage: stage,valves: valves,film: film,grade: "grade.wgsl",ink: ink,press: "screenprint.wgsl",
-      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",camera: "camera.wgsl",noise: "../../stdlib/noise/value3.wgsl")
+      stops: stops,stage: stage,valves: valves,film: film,grade: "grade.wgsl",ink: ink,press: "screenprint.wgsl",
+      score: "score.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",sun: "sun.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
   pass print_frame reads [FrameUniform,Negative] writes [Swapchain] {
     draw("darkroom.wgsl","screen","print_frame",vertices: 3,cull: none,mode: mode,print_settings: emulsion_settings,
