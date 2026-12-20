@@ -108,3 +108,8 @@ board gait 98 "A full turn of the shoulder" "The same three sun angles on the or
 board ropes 99 "The turn on the way down" "A short valve can change the timing of contact even when the centreline is identical. Follow the head from breach to recovery." 5 736 446
 board notches 100 "Under the second fold" "A closer view of the mouth. Find one sliver of red and check that the pale blades retreat when the sun turns behind the tongue." 4 780 606
 board thrust 101 "The inside of the bend" "Where the neck compresses, shorten each overhang according to the room left on that side of the curve. Compare the turn at the bottom of the dive." 3 876 506
+board transport 102 "Light from the opposite valve" "Turn the lamp down the page. The two returns are lifted for inspection. The last panel shows how much of the hemisphere is filled by adjacent tissue." 5 678 536
+board absorption 103 "The thickness of the living wall" "Down the page more light is lost for every metre of flesh. Along each row the sun moves past the cut edge." 4 812 674
+board resonance 104 "Light caught a second time" "Include more of the two diffuse returns down the page. The columns amplify their contribution before the print curve." 4 736 630
+board furnace 105 "Where the red gathers" "At the left, the earlier painted return. To the right, increase the contribution from paired surfaces, real wall thickness and diffuse reflection." 4 764 832
+board torch 106 "Moving the cavity past the sun" "Watch the warm patch change sides as the jaw tips forward. Compare the earlier accent, a mixed solution and the new light alone." 3 822 514

@@ -5,6 +5,7 @@ fn finish_settings()->vec4f{return {{FINISH}}();}
 fn structure()->vec4f{return {{STRUCTURE}}();}
 fn profiles()->vec4f{return {{PROFILES}}();}
 fn cloud_settings()->vec4f{return {{CLOUDS}}();}
+fn lighting()->vec4f{return {{LIGHTING}}();}
 fn feeding_settings()->vec4f{return {{FEEDING}}();}
 fn rest_valves()->vec4f{return {{VALVES}}();}
 {{SCORE}}
@@ -35,6 +36,7 @@ struct Fragment {
     @location(2) normal:vec3f,
     @location(3) tangent:vec3f,
     @location(4) grit:f32,
+    @location(5) row:f32,
 }
 struct Address { start:u32, nx:u32, ny:u32, x:u32, y:u32 }
 fn addr(i:u32)->Address {
@@ -70,7 +72,7 @@ fn hidden(a:Address)->bool{
 @vertex fn camera_vertex(@builtin(vertex_index) i:u32)->Fragment {
     let a=addr(i);
     if hidden(a) {
-        return Fragment(vec4f(2,2,2,1),vec4f(0),vec4f(0),vec3f(0,1,0),vec3f(1,0,0),0.);
+        return Fragment(vec4f(2,2,2,1),vec4f(0),vec4f(0),vec3f(0,1,0),vec3f(1,0,0),0.,0.);
     }
     let j=locate(a);
     let pt=Shell[j];
@@ -82,7 +84,8 @@ fn hidden(a:Address)->bool{
     let tx=select(dx,vec3f(1,0,0),dot(dx,dx)<.00000001);
     let normal=cross(dy,tx);
     let safe=select(normal,vec3f(0,1,0),dot(normal,normal)<.00000001);
-    return Fragment(project(pt.pos.xyz),pt.pos,pt.uv,normalize(safe),normalize(tx),stain_at(j));
+    let row=select(416.+pt.uv.z*5.925926,f32(a.y),a.start==0u);
+    return Fragment(project(pt.pos.xyz),pt.pos,pt.uv,normalize(safe),normalize(tx),stain_at(j),row);
 }
 {{CORE}}
 {{NOISE}}

@@ -1,4 +1,5 @@
 use stdlib::motion::burrow::{burrow_history}
+use stdlib::lighting::panel_exchange::{DiffusePanel,panel_exchange}
 use stdlib::materials::continuum::{ContinuumState}
 use stdlib::materials::continuum_tissue::{continuum_tissue,tissue_inputs}
 use stdlib::physics::sand_bed::{sand_bed}
@@ -42,7 +43,7 @@ param pan: f = -0.1 in -1..1
 param rise: f = 0.086 in -1..1
 param sun: f = 0.25 in -3.2..3.2
 param altitude: f = 0.52 in -0.2..1.5
-param channel: f = 0 in 0..13
+param channel: f = 0 in 0..17
 fn valves() -> v4 { [jaw,reach,roll,notch] }
 fn build_form() -> v4 { [shoulder,spacing,bias,teeth] }
 fn lens() -> v4 { [yaw,elevation,height,closeup] }
@@ -141,6 +142,11 @@ param intake_cell: f = 0.42 in 0.38..1
 param grain_depth: f = 1.34 in 0..4
 param glint: f = 0.76 in 0..2
 fn plume() -> v4 { [intake_cell,grain_depth,glint,0] }
+param exchange: f = 0 in 0..1
+param absorption: f = 1 in 0.29..2.9
+param return_gain: f = 1 in 0..4
+param bounces: f = 2 in 0..2
+fn lighting() -> v4 { [exchange,absorption,return_gain,bounces] }
 
 struct Node { pos: v4, uv: v4 }
 struct PrintRow { value: u }
@@ -214,19 +220,26 @@ schedule Main {
     draw("draw.wgsl","sun_vertex","shadow",vertices: 1228800,cull: none,
       arc: arc,lens: lens,stops: stops,mode: mode,stage: stage,valves: valves,finish: finish,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",camera: "camera.wgsl",
-      surface: "",core: "",tissue: "",noise: "",profiles: profiles,structure: structure,rugae: "",clouds: fog_settings,plume: plume,grid: "",volume: "",feeding: feeding,current: current)
+      surface: "",core: "",tissue: "",noise: "",profiles: profiles,structure: structure,rugae: "",clouds: fog_settings,plume: plume,grid: "",volume: "",feeding: feeding,current: current,lighting: lighting)
   }
   pass light_spray reads [FrameUniform,BurrowSpine,DustDensity,SunMap] writes [HazeField] {
     dispatch("illuminate.wgsl","illuminate",3840,arc: arc,lens: lens,stops: stops,stage: stage,valves: valves,feeding: feeding,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",camera: "camera.wgsl",plume: plume,grid: "voxel.wgsl",clouds: fog_settings)
   }
-  pass sculpt reads [FrameUniform,Shell,BurrowSpine,ContactLog,ContinuumBank,ContinuumStatus,HazeField,SunMap] writes [Plate,Z] {
+  table(Panels,row: DiffusePanel,capacity: 1920)
+  pass expose_lining reads [FrameUniform,Shell,BurrowSpine,HazeField,SunMap] writes [Panels] {
+    dispatch("panels.wgsl","expose",30,arc: arc,lens: lens,stops: stops,stage: stage,valves: valves,
+      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",camera: "camera.wgsl",lighting: lighting,
+      plume: plume,grid: "voxel.wgsl",clouds: fog_settings,volume: "volume.wgsl")
+  }
+  panel_exchange(1920)
+  pass sculpt reads [FrameUniform,Shell,BurrowSpine,ContactLog,ContinuumBank,ContinuumStatus,HazeField,Panels,Irradiance,SunMap] writes [Plate,Z] {
     draw("draw.wgsl","camera_vertex","shade",vertices: 1228800,cull: none,
       arc: arc,lens: lens,stops: stops,mode: mode,stage: stage,valves: valves,finish: finish,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",camera: "camera.wgsl",
       core: "../../stdlib/materials/continuum.wgsl",tissue: "../../stdlib/materials/continuum_tissue.wgsl",
       noise: "../../stdlib/noise/value3.wgsl",surface: "shade.wgsl",profiles: profiles,structure: structure,rugae: "rugae.wgsl",
-      clouds: fog_settings,plume: plume,grid: "voxel.wgsl",volume: "volume.wgsl",feeding: feeding,current: current)
+      clouds: fog_settings,plume: plume,grid: "voxel.wgsl",volume: "volume.wgsl",feeding: feeding,current: current,lighting: lighting)
   }
   pass clear_grains reads [FrameUniform] writes [GrainLayer] {
     draw("clear_grains.wgsl","screen","empty",vertices: 3,cull: none)

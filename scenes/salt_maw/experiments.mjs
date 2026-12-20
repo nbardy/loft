@@ -371,3 +371,23 @@ reads('bendproof',[
  ...[2.2,4.07,5.6,6.57,7.49,8.11,9.6,10.58,11.42,12.3].map(t=>['Long undercut',{...anatomy16[5][1],channel:1,action:1,sway:1.29,lamellae:1.35,spacing:1.8},t])
 ],'Shell','368x232')
 plan('thrust',[1.15,2.04,3.63,6.38,7.51,8.46,10.37].flatMap(t=>[0,.8,1.35].map(lamellae=>[t.toFixed(2)+' s   /   Overlap '+lamellae,{...pocket,action:1,lamellae,...tracked(t),sway:.77,channel:1,sun:-.19,altitude:.7,height:tracked(t).height*.89},t])),'876x506')
+
+const highLip={...anatomy16[6][1],lip_roll:.496,skew:.438,saddle:.52,bias:.362,weathering:.455,
+  scars:.62,vault:.824,palate:.91,amber:1.26,spacing:1.71,lamellae:.59,grain:.735,
+  exchange:1,absorption:.873,return_gain:1.71,bounces:2}
+const sectionCam={...highLip,...quarter16[1][1],yaw:-.57,elevation:.426,height:29.35,pan:-.053,rise:.089,grain:.43}
+const panelproof=[]
+for(const [p,t] of [[sectionCam,0],[{...sectionCam,action:1,sway:.8},3.53],[{...sectionCam,action:1,sway:.8,closeup:1.6,height:27},8.35]]){
+ for(const [dump,extra] of [
+ ['Panels',{}],['Irradiance',{}],['ViewSums',{}],['Panels',{yaw:.6,rise:-.17}],['Irradiance',{yaw:.6,rise:-.17}],
+ ['Panels',{absorption:2*p.absorption}],['Irradiance',{absorption:2*p.absorption}],
+ ['Panels',{sun:-1.94}],['Irradiance',{sun:-1.94}]]){
+ panelproof.push({id:'panelproof'+String(panelproof.length).padStart(3,'0'),label:dump,t,live:{...p,...extra},size:'418x288',dump})
+ }
+}
+writeFileSync(resolve(root,'panelproof.json'),JSON.stringify(panelproof,null,2))
+plan('transport',[-1.65,-.44,.06,.61,1.29].flatMap(sun=>[0,14,15,16,17].map(channel=>[Math.round(sun*57.3)+' deg    /    '+({0:'Print',14:'Transmitted',15:'First ×5',16:'Second ×16',17:'Coverage'})[channel],{...sectionCam,sun,channel}])),'678x536')
+plan('absorption',[.32,.57,.94,1.43,2.36].flatMap(absorption=>[-.43,-.05,.35,.972].map(sun=>['Loss '+absorption+'   /   '+Math.round(sun*57.3)+' deg',{...sectionCam,absorption,sun}])),'812x674')
+plan('resonance',[0,.49,1,1.61,2].flatMap(bounces=>[0,.64,1.5,3.3].map(return_gain=>['Pass '+bounces+'   /   Return '+return_gain,{...sectionCam,absorption:1.02,bounces,return_gain,sun:-.641,altitude:.77,elevation:.35,height:25}])),'736x630')
+plan('furnace',[-.52,-.25,.055,.337,.612,1.027].flatMap(sun=>[0,.42,.78,1].map(exchange=>[Math.round(57.3*sun)+' deg   /   Exchange '+exchange,{...highLip,sun,exchange}])),'764x832')
+plan('torch',[1.92,3.28,4.11,5.88,7.27,8.51,10.89].flatMap(t=>[0,.6,1].map(exchange=>[t.toFixed(2)+' s   /   Exchange '+exchange,{...highLip,action:1,sway:.8,exchange,closeup:1,height:34,rise:.019,pan:0,elevation:.136,yaw:-.43-.98*Math.min(1,Math.max(0,(t-5)/1.8)),sun:-.23,ejecta:.87},t])),'822x514')

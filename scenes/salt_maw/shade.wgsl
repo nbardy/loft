@@ -1,8 +1,26 @@
 @group(1) @binding(3) var<storage,read> ContinuumBank:array<ContinuumRow>;
 @group(1) @binding(4) var<storage,read> ContinuumStatus:array<ContinuumState>;
 @group(1) @binding(5) var<storage,read> HazeField:array<vec2u>;
+struct Panel { position:vec4f, axis:vec4f, albedo:vec4f, source:vec4f }
+struct LightPair { once:vec4f, twice:vec4f }
+@group(1) @binding(6) var<storage,read> Panels:array<Panel>;
+@group(1) @binding(7) var<storage,read> Irradiance:array<LightPair>;
 @group(3) @binding(0) var SunMap:texture_depth_2d;
 fn continuum_load(i:u32)->ContinuumRow {return ContinuumBank[i];}
+fn lamp(i:u32)->mat3x4f {
+    return mat3x4f(Panels[i].source,Irradiance[i].once,Irradiance[i].twice);
+}
+fn returned(a:f32,row:f32)->mat3x4f {
+    let uv=vec2f(60.*fract(a/6.2831853),clamp((row-408.)*.25,0.,31.));
+    let i=vec2u(uv);
+    let h=fract(uv);
+    let x=i.x%60u;
+    let y=(i.x+1u)%60u;
+    let first=min(i.y,30u)*60u;
+    let b=lamp(first+x)*(1.-h.x)+lamp(first+y)*h.x;
+    let c=lamp(first+60u+x)*(1.-h.x)+lamp(first+60u+y)*h.x;
+    return b+(c-b)*(uv.y-f32(first/60u));
+}
 
 // Invert the projected position secants, then carry the material secants
 // through that inverse. This also reverses the bitangent on the lining.
@@ -218,7 +236,15 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
         *(1.-.87*tooth)*(1.-.55*saturate(wound));
     let caul=flap.ridge*chamber*inner*(.23+.77*wrap)*(.18+.82*bounce_side)*(.67+.34*rub);
     let deep=mix(old,live,arch)*(1.-saturate(.86*trough));
-    let trans=control.w*(vec3f(1.36,.052,.008)*deep+vec3f(1.04,.123,.016)*caul)*(1.-.91*coating);
+    let painted=vec3f(1.36,.052,.008)*deep+vec3f(1.04,.123,.016)*caul;
+    let radiance=lighting();
+    let field=returned(a,f.row);
+    let received=field[1].xyz*saturate(radiance.w)+field[2].xyz*saturate(radiance.w-1.);
+    let texture_response=(.56+.43*flute+.22*wrinkle)*(1.-.51*folds.sulcus)*(1.-saturate(.76*trough));
+    let through=vec3f(2.51,.146,.031)*field[0].w*texture_response;
+    let transferred=through+mat.base*vec3f(5.26,3.4,2.43)*received*radiance.z;
+    let lining_light=transferred*(1.-.91*tooth)+.23*vec3f(1.,.19,.041)*edge_light;
+    let trans=control.w*mix(painted,lining_light,radiance.x*saturate(inner+.33*lip))*(1.-.91*coating);
     let glow=vec3f(1.47,.42,.076)*grazing*max(0.,dot(n,l)+.37)*vis;
     let indirect=sky+bounce+inner*vec3f(.23,.046,.022)*max(0.,N.y+.26);
     let sheen=vec3f(.17,.041,.018)*lip*(.18+.82*vn)*pow(saturate(.5+.5*N.y),3.);
@@ -246,6 +272,10 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
         case 11u:{return vec4f(inner*folds.hood,inner*folds.pad,saturate(wound),1);}
         case 12u:{return vec4f(coating,.43*coating,.21*max(0.,f.grit-coating),1);}
         case 13u:{return vec4f(inner*vec3f(flap.ridge,flap.groove,flap.cuts),1);}
+        case 14u:{return vec4f(inner*through,1);}
+        case 15u:{return vec4f(5.*inner*field[1].xyz,1);}
+        case 16u:{return vec4f(16.*inner*field[2].xyz,1);}
+        case 17u:{return vec4f(vec3f(inner*field[1].w),1);}
         default:{return vec4f(beauty,mix(1.,.06,inner*smoothstep(1.,7.,depth)));}
     }
 }

@@ -1,0 +1,28 @@
+# Diffuse exchange between small oriented patches. The caller supplies
+# Panels with one row per patch. Position.w is area, axis.xyz a unit
+# outward normal, albedo.rgb a diffuse reflectance and source.rgb the
+# initial outgoing energy per unit area. The other lanes belong to the
+# caller. Supply nonnegative areas, unit-range reflectance and source
+# values in a common linear space. Zero-area rows are inactive.
+#
+# Irradiance.once and .twice contain the first two reflected incident
+# fields. Multiply by the receiver reflectance once when shading it.
+# Their w components record the normalised view-factor row sum.
+# Work is quadratic. Pairs use facing and finite area without a visibility
+# query between them. Use for an open cavity or a convex interior.
+pub struct DiffusePanel { position: v4, axis: v4, albedo: v4, source: v4 }
+pub struct PanelLight { once: v4, twice: v4 }
+pub schedule panel_exchange(count) {
+  table(ViewSums,row: PanelLight,capacity: count)
+  table(FirstLight,row: PanelLight,capacity: count)
+  table(Irradiance,row: PanelLight,capacity: count)
+  pass solid_angles reads [FrameUniform,Panels] writes [ViewSums] {
+    dispatch("panel_angles.wgsl","measure",count,common: "panel_exchange.wgsl")
+  }
+  pass first_return reads [FrameUniform,Panels,ViewSums] writes [FirstLight] {
+    dispatch("panel_first.wgsl","first",count,common: "panel_exchange.wgsl",weight: "panel_weight.wgsl")
+  }
+  pass second_return reads [FrameUniform,Panels,ViewSums,FirstLight] writes [Irradiance] {
+    dispatch("panel_second.wgsl","second",count,common: "panel_exchange.wgsl",weight: "panel_weight.wgsl")
+  }
+}
