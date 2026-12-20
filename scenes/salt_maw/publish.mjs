@@ -7,15 +7,15 @@ const read=p=>JSON.parse(readFileSync(resolve(root,p),'utf8'))
 const titles=Object.fromEntries([...readFileSync(resolve(src,'boards.sh'),'utf8').matchAll(/^board (\w+) (\d+) "([^"]+)"/gm)].map(m=>[m[2]+'-'+m[1]+'.webp',m[3]]))
 const groups=[
   [1,2,3,11,18,23,28,29,32,39,45,46,59,60],
-  [10,14,16,19,20,24,25,31,33,40,41,42,43,44,61,62,63,64,65,66,67,68,71,72,73,74,76,77],
-  [5,7,8,9,12,17,21,26,34,35,36,37,38,47,48,75,78,79,80],
-  [4,6,13,15,22,27,30,49,50,51,52,53,54,55,56,57,58,69,70]
+  [10,14,16,19,20,24,25,31,33,40,41,42,43,44,61,62,63,64,65,66,67,68,71,72,73,74,76,77,81,82,83,85],
+  [5,7,8,9,12,17,21,26,34,35,36,37,38,47,48,75,78,79,80,86],
+  [4,6,13,15,22,27,30,49,50,51,52,53,54,55,56,57,58,69,70,84]
 ]
 let count=0
-const boards=readdirSync(resolve(root,'boards')).filter(x=>x.endsWith('.webp')).sort().map(x=>{
-  const group=groups.findIndex(a=>a.includes(Number(x.slice(0,2))))+1
+const boards=readdirSync(resolve(root,'boards')).filter(x=>x.endsWith('.webp')).sort((a,b)=>parseInt(a,10)-parseInt(b,10)).map(x=>{
+  const group=groups.findIndex(a=>a.includes(parseInt(x,10)))+1
   if(!titles[x]||!group)throw Error('Unlabelled plate '+x)
-  const study=x.slice(3,-5)
+  const study=x.slice(x.indexOf('-')+1,-5)
   count+=read(study+'/manifest.json').length
   return [x,titles[x],group]
 })

@@ -87,3 +87,9 @@ board intake 77 "Air below the near lip" "At the high end the particles are lost
 board flour 78 "What stays behind" "The same contact with three degrees of retention. Follow the lowest valve after the head comes away from the bed." 3 848 526
 board sediment 79 "Dust in the pores" "On neutral cards, compare the dry flank with the softer lining, lip and short enamel blade. More grit remains on the surface down the page." 4 784 488
 board clasts 80 "The grains caught by the lip" "From 1.8 metres to 12 millimetres in the same patch of the rolled lip. Look for a continuous shift from dark wet tissue to dusty mineral." 4 726 540
+board rills 81 "Where the meal comes from" "Read across from the old ring to material released from the actual withdrawal cells. Three levels of convergence bring out the bands under the jaw." 4 864 504
+board siphon 82 "Looking through the gap" "Orbit the basin down the page. Across each row, raise the eye until the paths across the bank become legible." 4 768 496
+board sweep 83 "A turn in the current" "Reverse the turn and watch for a sheet that sweeps up to the throat. The same packet of sand always departs from the same place." 4 848 486
+board crackle 84 "The length of a glint" "The lamp moves through five angles. Read left to right from an instantaneous exposure to a nearly open shutter." 4 800 480
+board undertow 85 "Below the surface of the cloud" "The final print, in-scattered light, extinction and the warm sunlit fraction against cooler shadow. Each row moves on by 350 milliseconds." 4 736 450
+board grit 86 "Sand on the lifted valve" "A light along the edge catches grit left on the surface. The last column tracks the area that touched the dune, even after the head comes up." 4 816 538

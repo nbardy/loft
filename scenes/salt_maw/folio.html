@@ -308,7 +308,7 @@ choices('fieldControls',['On the skin','Bare','Gale','Forecast'],s=>s,i=>{
  ][i]
  $('time').oninput()
 })
-$('boards').innerHTML=data.boards.map(([src,title])=>'<figure><a href="boards/'+src+'"><img loading="lazy" src="previews/'+src+'" alt="'+title+'"><h3>'+title+'</h3><small>Plate '+src.slice(0,2)+' &nbsp; / &nbsp; Open full size ↗</small></a></figure>').join('')
+$('boards').innerHTML=data.boards.map(([src,title])=>'<figure><a href="boards/'+src+'"><img loading="lazy" src="previews/'+src+'" alt="'+title+'"><h3>'+title+'</h3><small>Plate '+src.split('-')[0]+' &nbsp; / &nbsp; Open full size ↗</small></a></figure>').join('')
 choices('groups',['All','Form','Motion','Tissue','Light & colour'],s=>s,i=>{
  Array.from($('boards').children).forEach((el,j)=>el.hidden=!!i&&data.boards[j][2]!==i)
 })

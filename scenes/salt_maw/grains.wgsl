@@ -38,7 +38,9 @@ fn sunlight(p:vec3f)->f32 {
     let local=unit*offset.x*(scale*st.w+.42*length(along))+vec2f(-unit.y,unit.x)*offset.y*scale*st.w;
     let pos=project(p+local.x*c.right+local.y*c.up);
     let light=sunlight(p)*mix(1.,light_at(p).z,weight);
-    let color=pale*mix(vec3f(.23,.083,.025),vec3f(1.14,.57,.21),light);
+    let current=select(0.,1.,{{CURRENT}}().x>.5 && idx/6u>=98304u);
+    let gleam=current*(.19+.59*pow(saturate(.5-.5*dot(c.back,key())),6.))*pow(saturate(pale-.18),3.);
+    let color=pale*mix(vec3f(.23,.083,.025),vec3f(1.14,.57,.21),light)+gleam*vec3f(1.,.61,.295);
     return Grain(pos,color,offset);
 }
 @fragment fn grain_color(g:Grain)->@location(0) vec4f {

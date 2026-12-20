@@ -298,3 +298,21 @@ plan('intake',[.13,.28,.56,1].flatMap(intake_dust=>[7.76,8.19,8.67,9.34].map(t=>
 plan('flour',[7.69,8.62,9.46,10.12,11.03,12.11].flatMap(t=>[0,1,1.71].map(crust=>[t.toFixed(2)+' s    /   Grit '+crust,{...wetCam,crust,closeup:1,height:22.8,yaw:-.87,sun:-.975,elevation:.176,rise:.01},t])),'848x526')
 plan('sediment',[0,.37,.7,1.15].flatMap(crust=>['Mantle','Lining','Lip','Enamel'].map((name,specimen)=>[name+'   /   Grit '+crust,{specimen,width_mm:1024,rig:1,crust}])),'784x488')
 plan('clasts',[1800,480,96,24,12].flatMap(width_mm=>[0,.31,.58,1].map(crust=>[width_mm+' mm   /   Grit '+crust,{specimen:2,width_mm,rig:1,flat:1,crust}])),'726x540')
+
+const pullCam={...wetCam,source_cells:1,gather:.936,spiral:.449,ejecta:.8,crust:1.32,grain:.41,shutter:.018,
+ yaw:-2.091,sun:-.54,altitude:.26,elevation:.143,height:13.36,rise:.096,pan:0,closeup:1.961,dust:.46,intake_dust:.27,opacity:1.13}
+const sourceTests=[
+ ['Sources',{},8.4],['Sources',{sun:2.33,spiral:0},12.4],['Sources',{rake:.01},8],['Sources',{},7],
+ ['AirGrains',{},8.4],['AirGrains',{},8.382],['AirGrains',{shutter:0},8.4],
+ ...[7.25,7.58,7.91,8.89,9.48,10.12,10.74].map(t=>['AirGrains',{},t]),
+ ['SandPatch',{},8.4],['LandingGrid',{},8.4]
+]
+writeFileSync(resolve(root,'sourceproof.json'),JSON.stringify(sourceTests.map(([dump,p,t],i)=>({
+ id:'sourceproof'+String(i).padStart(3,'0'),label:dump+' / '+t,live:{...pullCam,...p},size:'512x288',dump,t
+})),null,2))
+plan('rills',[7.65,8.14,8.69,9.28,9.91].flatMap(t=>[0,.67,.954,1].map((gather,i)=>[t.toFixed(2)+' s   /   '+(i?'Gather '+gather:'Ring'),{...pullCam,source_cells:i?1:0,gather:i?gather:.92},t])),'864x504')
+plan('siphon',[-2.848,-2.45,-2.124,-1.83,-1.41,-.994].flatMap(yaw=>[.042,.21,.382,.565].map(elevation=>[Math.round(57.3*yaw)+' deg    /    Eye '+Math.round(57.3*elevation),{...pullCam,yaw,elevation,height:16.9},8.56])),'768x496')
+plan('sweep',[-1.4,-.76,0,.57,1.25].flatMap(spiral=>[7.93,8.28,8.86,9.62].map(t=>[t.toFixed(2)+' s   /   '+Math.round(57.3*spiral)+' deg',{...pullCam,yaw:-2.338,elevation:.206,height:12.68,sun:.28,spiral},t])),'848x486')
+plan('crackle',[-1,-.34,.25,1.01,1.94].flatMap(sun=>[0,.008,.019,.04].map(shutter=>[Math.round(57.3*sun)+' deg   /   '+Math.round(shutter*1000)+' ms',{...pullCam,yaw:-1.35,elevation:.131,shutter,sun,height:12.2,rise:.11},8.43])),'800x480')
+plan('undertow',[7.58,7.93,8.28,8.63,8.98,9.33].flatMap(t=>[0,1,2,3].map(cloud_view=>[t.toFixed(2)+' s   /   '+['Print','Light','Density','Shadow'][cloud_view],{...pullCam,cloud_view,elevation:.228,spiral:-.65,yaw:-1.93,sun:.7,opacity:1.2,intake_dust:.55},t])),'736x450')
+plan('grit',[9.84,10.1,10.36,10.62,10.88].flatMap(t=>[0,.94,1.82,-1].map(crust=>[t.toFixed(2)+' s   /   '+(crust<0?'Contact':'Grit '+crust),{...pullCam,crust:crust<0?1.5:crust,channel:crust<0?12:0,yaw:-1.32,sun:2.324,altitude:.19,elevation:.119,height:14.06,closeup:1,rise:-.236,pan:.155},t])),'816x538')

@@ -59,7 +59,8 @@ fn powder(p:vec3f,t:f32)->vec2f {
     }
     let whorl=vec3f(p.x-1.9*t,p.y-.85*t-5.7*max(t-7.,0.),p.z);
     let density=grain3(whorl*.24)+.44*grain3(whorl*.59)+.21*grain3(whorl*1.22);
-    return vec2f(.16*curtain+.065*blow,.57*spray+.43*pull)*smoothstep(.36,1.26,density);
+    let lift=select(1.,.15+.72*{{CURRENT}}().w,{{CURRENT}}().x>.5);
+    return vec2f(.16*curtain+.065*blow*lift,.57*spray+.43*pull*lift)*smoothstep(.36,1.26,density);
 }
 fn develop_linear(hdr:vec3f)->vec3f {
     let x=max(vec3f(0),hdr*exp2({{FILM}}().y));
