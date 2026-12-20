@@ -340,6 +340,30 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
         mineral_mask=vec3f(plate.crown,plate.polish,plate.cut);
     }
     if ch==44. {return vec4f(mineral_mask,1.);}
+    var seat:Backing;
+    var transfer=vec3f(1.);
+    let covered_gum=embedded>0. && hardness.z>0.;
+    if covered_gum {
+        seat=tooth_support(f);
+        let k=vec3f(.385,1.49,5.68);
+        let g=vec3f(5.7,5.1,3.9)*(.62+.81*calcium);
+        let slab=two_flux(k,g,seat.thickness*hardness.z);
+        let floor_color=clamp(gum*rake*(1.-saturate(trough)),vec3f(0.),vec3f(.94));
+        // The upward field includes repeated returns between the gum
+        // and the bottom of the mineral. Count the first crossing once.
+        transfer=slab.transmittance/max(vec3f(.0001),1.-floor_color*slab.reflectance);
+        let both=slab.reflectance+floor_color*slab.transmittance*transfer;
+        if ch==57. {return vec4f(seat.thickness*4.,calcium,1.,1.);}
+        if ch==58. {return vec4f(slab.reflectance,1.);}
+        if ch==59. {return vec4f(slab.transmittance,1.);}
+        if ch==60. {return vec4f(transfer,1.);}
+        // Retain the micrometre relief from the prism bundles. Near
+        // the edge let the layer thin all the way back to the membrane.
+        let structure_tint=clamp((skin.base+.044)/(pigment+.044),vec3f(.46),vec3f(1.73));
+        let finish=smoothstep(.002,.069,seat.thickness);
+        skin.base=saturate(both*mix(vec3f(1.),structure_tint,.38*finish));
+    }
+    if ch>=57. && ch<=60. {return vec4f(0.,0.,0.,1.);}
     let treatment=lining_finish()*control.x;
     var glands=vec3f(0.);
     var liquid=vec3f(0.);
@@ -424,19 +448,24 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
         let direct=vec3f(2.97,2.23,1.51)*area;
         let scatter=(lit.ground.rgb+lit.body.rgb)*saturate(tracing.w)+lit.second.rgb*saturate(tracing.w-1.);
         let broad=lit.sky.rgb+radiance.z*scatter;
-        let coming=control.w*vec3f(2.17,.98,.48)*lit.through.rgb*texture_response*(1.-.91*coating);
+        let source_path=select(lit.through.rgb,seat.through,covered_gum);
+        let coming=control.w*vec3f(2.17,.98,.48)*source_path*texture_response*(1.-.91*coating);
         let rim=vec3f(1.47,.42,.076)*grazing*max(0.,dot(n,l)+.37)*fraction;
         var subsurface=coming;
         var cheek=vec3f(0.);
         var soft:mat3x4f;
         let amount=stain().w;
         if amount>0. && inner>0. {
-            soft=soft_light(f);
+            if covered_gum {
+                soft=mat3x4f(seat.source,seat.blurred,vec4f(0.));
+            }else{
+                soft=soft_light(f);
+            }
             let cuts=(1.-.76*folds.sulcus)*(1.-.79*flap.cuts);
             let cushion=(.53+.44*flute+.33*folds.ridge)*cuts*(1.-saturate(.58*trough));
             let contour=smoothstep(.16,1.97,depth)*(1.-smoothstep(9.,15.,depth));
             let veneer=mix(.217,cushion*(1.-.72*calcium),embedded);
-            let exitant=inner*contour*mix(cushion,veneer,tooth)*(1.-.92*coating);
+            let exitant=inner*contour*select(mix(cushion,veneer,tooth),cushion,covered_gum)*(1.-.92*coating);
             let path=control.w*amount*exitant*soft[1].rgb;
             cheek=vec3f(1.21,.73,.43)*path;
             subsurface=coming*(1.-.85*saturate(amount)*soft[0].w);
@@ -447,7 +476,7 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
         let film=gloss_map();
         let coated=saturate(inner+lip+tooth);
         let outward_path=exit_layer(mat.base,pigment,glands.y+.41*glands.z,film.z*coated*(1.-tooth));
-        let emerging=(subsurface+cheek)*outward_path*path_loss;
+        let emerging=(subsurface+cheek)*outward_path*path_loss*transfer;
         let substrate_light=mat.base*(broad+direct)+emerging;
         var measured=substrate_light+spec*direct*1.8+rim+(sheen+sheen_wet)*sqrt(max(0.,lit.sky.w));
         if ch==52. {return vec4f(.47*outward_path,1.);}

@@ -41,7 +41,10 @@ param enamel: f = 0.58 in 0..1
 fn dentition() -> v4 { [row_depth,teeth,tooth_tip,enamel] }
 param glaze: f = 0 in 0..1
 param scour: f = 0 in 0..2
-fn tooth_finish() -> v2 { [glaze,scour] }
+# Optical thickness relative to the height above the supporting triangle.
+# Zero retains the solid version of the same plate.
+param mineral_depth: f = 0 in 0..4
+fn tooth_finish() -> v4 { [glaze,scour,mineral_depth,0] }
 param saddle: f = 0 in -1..1
 param lip_roll: f = 0 in 0..1.3
 param vault: f = 0 in 0..1.35
@@ -94,7 +97,7 @@ fn glass() -> v4 { [focal_mm,camera_roll,pupil_x,pupil_y] }
 fn focus_plane() -> f { focus_scale }
 param sun: f = 0.25 in -3.2..3.2
 param altitude: f = 0.52 in -0.2..1.5
-param channel: f = 0 in 0..56
+param channel: f = 0 in 0..60
 fn valves() -> v4 { [jaw,reach,roll,notch] }
 fn build_form() -> v4 { [shoulder,spacing,bias,teeth] }
 fn lens() -> v4 { [yaw,elevation,height,closeup] }
@@ -274,7 +277,7 @@ param lamp_turn: f = 0 in -3.2..3.2
 param lamp_power: f = 1 in 0..4
 param lamp_grid: f = 3 in 0..5
 fn softboxes() -> v4 { [floor(cards+0.5),lamp_turn,lamp_power,lamp_grid] }
-fn diffuse_transport() -> f { select(transport,1.0,reflection+exit_dye>0.0) }
+fn diffuse_transport() -> f { select(transport,1.0,reflection+exit_dye+mineral_depth>0.0) }
 fn trace_options() -> v2 { [max(max(diffuse_transport(),trace_channel()-19.0),floor(cards+0.5)),sand] }
 fn transfer() -> v4 { [min(1.0,max(diffuse_transport(),trace_channel()-22.0)),rays,sun_disc,bounces] }
 param blush: f = 0 in 0..4
@@ -402,7 +405,7 @@ schedule Main {
     draw("draw.wgsl","sun_vertex","shadow",vertices: 1228800,cull: none,
       gloss: gloss_map,canopy: canopy,dfg: "",brdf: "",reflected: "",mirror: "",
       mucosa: "",lining: lining,
-      mineral: "",tooth_finish: tooth_finish,
+      mineral: "",flux: "",socket: "",tooth_finish: tooth_finish,
       rig: softboxes,rest: "",trace: "",area: "",cards: "",
       country: country,wind: sweep,hills: "",dunes: "",transport: transfer,stain: sheet_settings,dentition: dentition,
       stops: stops,mode: mode,stage: stage,valves: valves,finish: finish,
@@ -451,6 +454,7 @@ schedule Main {
       reflected: "reflection.wgsl",mirror: "../../stdlib/lighting/reflect_mesh.wgsl",
       mucosa: "../../stdlib/materials/continuum_mucosa.wgsl",lining: lining,
       mineral: "../../stdlib/materials/continuum_enamel.wgsl",tooth_finish: tooth_finish,
+      flux: "../../stdlib/materials/two_flux.wgsl",socket: "socket.wgsl",
       rig: softboxes,rest: "rest.wgsl",trace: "../../stdlib/render/indexed_bvh.wgsl",area: "../../stdlib/lighting/rectangular_area.wgsl",cards: "rectangles.wgsl",
       country: country,wind: sweep,hills: "landscape.wgsl",dunes: "dunes.wgsl",transport: transfer,stain: sheet_settings,dentition: dentition,
       stops: stops,mode: mode,stage: stage,valves: valves,finish: finish,

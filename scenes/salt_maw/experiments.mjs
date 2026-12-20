@@ -843,7 +843,7 @@ writeFileSync(resolve(root,'longshutter.json'),JSON.stringify(shutter35.map((p,i
 const pick35={...dawn34,altitude:.257,sun:.345,reflection:.923,rays:16,reflection_rays:16}
 const read35=[
  ['Low sun    /    14.7 degrees',pick35,0,'2520x2640'],
- ['The light turns under the hood',{...core27,...mirror34,height:20.6,rise:.721,pan:.025,yaw:-.109,sun:.345,altitude:.342,rays:16,reflection_rays:12},0,'2664x1308'],
+ ['The light turns under the hood',{...pick35,height:20.6,rise:.721,pan:.025,yaw:-.109,elevation:-.081,altitude:.342,reflection_rays:12},0,'2664x1308'],
  ['A flush crown    /    136 cm',{...place34(0,1.36),altitude:.573,reflection_rays:24,rays:16},0,'1320x1308'],
  ['The wet pad    /    34 cm',{...place34(2,.344),altitude:.573,reflection_rays:24,rays:16},0,'1320x1308'],
  ...[1.663,2.696,4.223,6.167].map(t=>[t.toFixed(3)+' s',{...pick35,...wide(t),action:1,ejecta:1.21,rays:8,reflection_rays:8},t,'1290x588'])]
@@ -872,3 +872,30 @@ plan('crypt',trial36.flatMap(([name,p])=>[[1,'Clay'],[55,'Fold'],[53,'Escape'],[
 plan('pleats',[0,.327,.69,1.074,1.477].flatMap(pleats=>[[.343,.212],[.39,.722],[-.82,.305],[-1.44,.427]].map(([sun,altitude])=>['Cut '+pleats+'    /    '+Math.round(sun*57.296)+' deg',{...window36,...brow36,pleats,sun,altitude,height:18.66,pan:.083,rise:.805}])),'765x508')
 plan('lids',trial36.flatMap(([label,p])=>[[1,2.72],[1,3.48],[1,4.721],[1,7.653],[3,5.97]].map(([action,t])=>[label+'   /   '+t+' s',{...flame36,...p,...flexCamera,action,sway:.913,inertia:.934,yaw:t<4?-.253:-1.28,elevation:.251},t])),'685x562')
 reads('scorelines',[0,1,3,4].flatMap(k=>[1,3].map(action=>[trial36[k][0]+'    /    '+(action===1?'Drink':'Dive'),{...clay36,...trial36[k][1],action,channel:56},3.57])),'RimTrace','1650x607')
+
+const lid37={brow:.318,visor:.872,brim_m:3.251,pleats:.463}
+const present37={...flame36,...lid37}
+const arc37={...read35[1][1],...lid37,grain:.47,rays:8,reflection_rays:8}
+const chip37={...place34(0,1.36),...lid37,altitude:.573}
+const high37={...chip37,mark_z:30,sun:.345,altitude:.242}
+const now37=[
+ ['Distance',present37],
+ ['Sun behind',arc37],
+ ['Cross light',{...arc37,sun:-1.455,altitude:.431,yaw:-.217}],
+ ['Inside',{...rim28,...mirror34,...lid37}],
+ ['At the root',chip37],
+ ['Thick side',high37]]
+const densities37=[0,.23,.6,1,2.67]
+plan('vaulted',[-1,0,1.34,2.74,4.15].flatMap(row_depth=>[arc37,{...arc37,sun:-1.455,altitude:.431,yaw:-.217},present37,{...rim28,...mirror34,...lid37}].map((p,i)=>[['Arc','Sun','Profile','Throat'][i]+'   /   '+(row_depth>=0?row_depth+' m':'Old cut'),{...p,row_depth}])),'861x573')
+plan('milk',now37.flatMap(([label,p])=>densities37.map(mineral_depth=>[label+'  /  '+(mineral_depth===0?'Solid':mineral_depth),{...p,mineral_depth}])),'730x593')
+plan('measures',now37.slice(1).flatMap(([label,p])=>[57,58,59,60,53,0].map((channel,i)=>[label+'   /   '+['Seat','Reflected','Crossing','On tissue','Red','Light'][i],{...p,channel,mineral_depth:1}])),'585x419')
+plan('mineral',[[.145,.197],[.35,.48],[-.25,.652],[-.61,1.29],[-1.327,.434]].flatMap(([sun,altitude])=>[.21,.49,.736,.948].map(enamel=>['Sun '+Math.round(57.296*sun)+' deg   /   '+enamel,{...arc37,sun,altitude,enamel,mineral_depth:1.06}])),'833x493')
+plan('crowns',[0,1,2].flatMap(row=>[31,32,33,34,35].map(n=>['Row '+(row+1)+'   /   '+(n+1),{...chip37,mark_z:n+48*row,mark_y:5.45,sun:-1.214,altitude:.514,height:1.693,mineral_depth:.61}])),'675x605')
+plan('staining',[0,.218,.62,1.08,2.32].flatMap(mineral_depth=>[1,2,3,4].map(cards=>['Layer '+mineral_depth+'   /   '+names30[cards-1],{...ivory35,...lid37,mark_y:4.78,height:1.213,cards,mineral_depth}])),'749x566')
+const deposition37=[]
+for(const [name,p] of now37){
+ for(const [mineral_depth,channel] of [[0,0],[0,34],[1,34],[1,0],[1,57],[1,58],[1,59],[1,60],[1,53]]){
+   deposition37.push({label:name,live:{...p,grain:0,diffusion:0,channel,mineral_depth}})
+ }
+}
+writeFileSync(resolve(root,'pearlproof.json'),JSON.stringify(deposition37.map((p,i)=>({id:'film'+String(i).padStart(2,'0'),...p,ext:'.png',size:'914x639',t:0})),null,2))

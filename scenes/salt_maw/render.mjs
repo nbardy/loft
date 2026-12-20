@@ -56,6 +56,7 @@ try {
   const results=jobs.map((j,i)=>{
     const live={...defaults,...(['clay','column','comb','clay8'].includes(name)?{channel:1}:{}),...j.live}
     for(const key of Object.keys(live)) if(!(key in defaults)) throw Error('Unknown live control '+key)
+    if(live.mineral_depth>0&&live.row_depth<0)throw Error('Transmitted enamel needs seated plates. Set row_depth to a nonnegative distance in '+name)
     if(live.samples>1){
       if(!Number.isInteger(live.samples)||live.samples>256||live.subframe!==1||live.channel!==0)throw Error('Invalid multi-sample exposure')
       // /dump selects the loaded beauty instance by scene, not by
