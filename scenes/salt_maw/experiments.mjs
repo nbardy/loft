@@ -972,4 +972,10 @@ const best40={...copper40,sun:.445,altitude:.254,rim_mm:124,vermilion:1.14}
 const print40={...best40,focal_mm:46.8,rays:12,reflection_rays:12,samples:6,subpixel:1,grain:.86}
 const final40=[['hook','A curl of sky',print40,'2580x2712'],
  ['valves','The dark flap',{...print40,...edge39,...chosen38,...gains39,sun:.445,altitude:.254,rim_mm:124,vermilion:1.14,brow_gain:1.14,rays:12,reflection_rays:12,height:27.12,rise:.552,grain:.73},'3018x2232']]
-writeFileSync(resolve(root,'studies40.json'),JSON.stringify(final40.map(([id,label,live,size])=>({id,label,live,size,t:0,ext:'.png'})),null,2))
+// Each accumulated negative needs its own viewport for the initial pass.
+function prints(entries){
+ for(const [id,label,live,size,t=0,shutter_s=0] of entries){
+   writeFileSync(resolve(root,id+'-print.json'),JSON.stringify([{id,label,live,size,t,shutter_s,ext:'.png'}],null,2))
+ }
+}
+prints(final40)
