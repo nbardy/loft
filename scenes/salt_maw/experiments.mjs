@@ -1513,3 +1513,33 @@ plan('spokes',bed59.flatMap(t=>fits59.map(sag_m=>[t+' s   /   '+(sag_m?sag_m+' m
  {...seat59,sag_m,cloud_view:13,grain:0,diffusion:0,yaw:-1.76,height:27.35,focal_mm:25.68,eye_m:18.15,rise:.078},t])),'715x545')
 plan('bankeye',[7.173,7.531,8.103,8.711,9.334,10.266].flatMap(t=>[-2.24,-1.795,-1.414,-.95].map(yaw=>[
  t+' s   /   '+Math.round(57.296*yaw)+' deg',{...seat59,eye_m:1.638,yaw,rise:.231,focal_mm:24.52,height:15.85,stock:8,exposure:.12,sun:1.139},t])),'987x590')
+
+const stain60={...seat59,sag_m:1.16,yaw:-1.819,eye_m:1.677,pan:-.048,rise:.179,height:20.75,focal_mm:26.2,stock:7,
+ sun:.761,grain_mm:9,crumble:.22,shutter:.013,grit:.79,gut_mps:8.6,muscle:.61,dry_s:.6,crust:1.264}
+const detail60={...stain60,closeup:0,mount:1,mark_x:153.2,mark_y:407.44,eye_m:-1,pan:0,rise:0,
+ yaw:.11,elevation:-.09,focal_mm:62,height:.84,cards:2,lamp_grid:2,lamp_turn:-.35,lamp_power:1.2,
+ exchange:0,reflection:0,blush:0,transport:0,dust_path_m:0,exit_dye:0,mineral_depth:0,rim_gain:0,brow_gain:0,
+ vermilion:0,grain:0,diffusion:0,strength:0,exposure:0}
+logTables('siltproof',{...detail60,cards:0,channel:70,rays:2,reflection_rays:2},[
+ ['Early',{},6.74,'FilmState'],['Partial',{},8.873,'Touch FilmState'],['Raised',{},11.25,'FilmState'],
+ ['Last',{},12.45,'FilmState'],['Swift',{dry_s:.036},11.25,'FilmState'],['Slow',{dry_s:5.6},11.25,'FilmState'],
+ ['Trace',{dry_s:0},8.873,'ContactLog FilmState'],['Throw',{action:3},8.873,'Touch FilmState'],
+ ['Return',{mark_x:30,focal_mm:141},8.873,'Touch FilmState'],['Clean',{crust:0},11.25,'FilmState']
+],'233x181')
+const addr60=[153.2,151.71,1.2,30.89,53.2,64.25,74.1,81.73]
+plan('smear',addr60.flatMap(mark_x=>[399.54,404.61,409.5,414.4,423.83].map(mark_y=>[
+ 'Column '+mark_x+'   /   '+mark_y,{...detail60,mark_x,mark_y,height:1.57,channel:70},11.125])),'558x418')
+plan('stubble',addr60.flatMap(mark_x=>[399.54,404.61,409.5,414.4,423.83].map(mark_y=>[
+ 'Column '+mark_x+'   /   '+mark_y,{...detail60,mark_x,mark_y,height:1.57},11.125])),'715x485')
+plan('scrubbing',[7.444,8.103,8.731,9.264,9.823,10.375,10.895,11.64].flatMap(t=>[[7,0],[8,0],[7,70]].map(([stock,channel])=>[
+ t+' s   /   '+(channel?'Deposits':papers[stock-7].name),{...stain60,stock,channel},t])),'1210x698')
+const grains60={...detail60,mark_x:152.359,mark_y:407.372,height:.075,cards:1,lamp_grid:3,lamp_turn:.2,crust:1.151,lamp_power:1.1}
+const decays60=[['Bare',{crust:0}],['Trace',{dry_s:0}],['Wet',{dry_s:3.16}],['Half',{dry_s:.817}],['Dry',{dry_s:.34}]]
+const spans60=[2.62,.856,.264,.086,.0262]
+plan('salts',spans60.flatMap(height=>decays60.map(([label,p])=>[
+ (height*1000).toFixed(1)+' mm   /   '+label,{...grains60,...p,height},11.31])),'865x571')
+plan('whetstone',[[152.36,407.37],[69.16,403.539],[29.36,409.64],[55.38,352.772],[148.33,413.87]].flatMap(([mark_x,mark_y])=>[10.97,11.25,11.64,12.21,12.843].map(t=>[
+ mark_x+'   /   '+t+' s',{...grains60,mark_x,mark_y,height:.388,cards:2,lamp_turn:-.713},t])),'765x518')
+plan('mica',spans60.flatMap(height=>[0,2,3,4,71,72].map((channel,j)=>[
+ (height*1000).toFixed(1)+' mm   /   '+['Rake','Colour','Normal','Rough','Binder','Relief'][j],
+ {...grains60,height,cards:3,channel,mark_x:69.162,mark_y:403.539,dry_s:.427},11.31])),'691x504')

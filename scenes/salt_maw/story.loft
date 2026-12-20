@@ -123,7 +123,7 @@ fn glass() -> v4 { [focal_mm,camera_roll,pupil_x,pupil_y] }
 fn focus_plane() -> f { focus_scale }
 param sun: f = 0.25 in -3.2..3.2
 param altitude: f = 0.52 in -0.2..1.5
-param channel: f = 0 in 0..69
+param channel: f = 0 in 0..72
 fn valves() -> v4 { [jaw,reach,roll,notch] }
 fn build_form() -> v4 { [shoulder,spacing,bias,teeth] }
 fn lens() -> v4 { [yaw,elevation,height,closeup] }
@@ -300,6 +300,9 @@ fn fog_settings() -> v4 { [suspension,opacity,backlight,cloud_view] }
 param splay: f = 0.8 in 0..0.93
 param jaw_load: f = 0 in 0..1.5
 fn contact_scale() -> f { jaw_load }
+# Positive drying time in seconds switches on wet and dry deposits.
+param dry_s: f = 0 in 0..6
+fn drying_time() -> f { dry_s }
 param crust: f = 1.2 in 0..2
 param gather: f = 0.76 in 0..1
 param intake_dust: f = 0.44 in 0..1.5
@@ -501,12 +504,17 @@ schedule Main {
       noise: "../../stdlib/noise/value3.wgsl")
   }
   table(ContactLog,row: Trace,capacity: 150721)
-  pass impressions reads [FrameUniform,FlightStamp,BurrowSpine,SandHistory,SandPatch,SpringLag,Tension] writes [ContactLog] {
+  table(Touch,row: Trace,capacity: 150721)
+  pass impressions reads [FrameUniform,FlightStamp,BurrowSpine,SandHistory,SandPatch,SpringLag,Tension] writes [ContactLog,Touch] {
     dispatch("contact.wgsl","impress",2356,membrane: "membrane.wgsl",settle: "settle.wgsl",sag: lip_sag,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",fitted: "fitted.wgsl",anatomy: "anatomy.wgsl",ovalize: "../../stdlib/motion/ovalize.wgsl",body: body,bands: bands,replacement: replacement,contour: contour,
       lag: "../../stdlib/motion/inertia_sample.wgsl",follow: "follow_tip.wgsl",flex: flex,profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",dentition: dentition,
       domain: domain,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
       terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
+  }
+  table(FilmState,row: Setting,capacity: 150721)
+  pass lip_history reads [FrameUniform,ContactLog,Touch] writes [FilmState] {
+    dispatch("exposure.wgsl","expose",1178,drying: drying_time,feeding: feeding,residence: "../../stdlib/materials/film_residence.wgsl")
   }
   table(Channels,row: Channel,capacity: 17835)
   pass measure_gullet reads [FrameUniform,FlightStamp,BurrowSpine,SpringLag,Tension] writes [Channels] {
@@ -590,10 +598,10 @@ schedule Main {
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",orbit: "orbit.wgsl",
       chart: "charts.wgsl",mark: tracker,glass: glass,focus: focus_plane,level: level_eye)
   }
-  pass cast reads [FrameUniform,Shell,ViewFrame,ContactLog] writes [SunMap] {
+  pass cast reads [FrameUniform,Shell,ViewFrame,FilmState] writes [SunMap] {
     draw("draw.wgsl","sun_vertex","shadow",vertices: 1228800,cull: none,
       gloss: gloss_map,canopy: canopy,dfg: "",brdf: "",reflected: "",mirror: "",
-      scute: "",cuticle: cuticle,mucosa: "",lining: lining,
+      silt: "",scute: "",cuticle: cuticle,mucosa: "",lining: lining,
       mineral: "",flux: "",socket: "",tooth_finish: tooth_finish,
       rig: softboxes,rest: "",trace: "",area: "",cards: "",
       country: country,wind: sweep,hills: "",dunes: "",transport: transfer,stain: sheet_settings,dentition: dentition,
@@ -650,11 +658,11 @@ schedule Main {
     dispatch("gather.wgsl","gather",3131,transport: transfer,chart: "charts.wgsl",
       lighting: lighting,stain: sheet_settings,finish: finish,margins: margins)
   }
-  pass sculpt reads [FrameUniform,Shell,ViewFrame,ContactLog,ContinuumBank,QuadBvh,HazeField,LampRead,SurfaceMap,SunMap] writes [Plate,Z] {
+  pass sculpt reads [FrameUniform,Shell,ViewFrame,FilmState,ContinuumBank,QuadBvh,HazeField,LampRead,SurfaceMap,SunMap] writes [Plate,Z] {
     draw("draw.wgsl","camera_vertex","shade",vertices: 1228800,cull: none,
       gloss: gloss_map,canopy: canopy,dfg: "../../stdlib/materials/dfg_lut.wgsl",brdf: "../../stdlib/materials/openpbr.wgsl",
       reflected: "reflection.wgsl",mirror: "../../stdlib/lighting/reflect_mesh.wgsl",
-      scute: "../../stdlib/materials/continuum_scute.wgsl",cuticle: cuticle,
+      silt: "../../stdlib/materials/continuum_silt.wgsl",scute: "../../stdlib/materials/continuum_scute.wgsl",cuticle: cuticle,
       mucosa: "../../stdlib/materials/continuum_mucosa.wgsl",lining: lining,
       mineral: "../../stdlib/materials/continuum_enamel.wgsl",tooth_finish: tooth_finish,
       flux: "../../stdlib/materials/two_flux.wgsl",socket: "socket.wgsl",

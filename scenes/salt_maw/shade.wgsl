@@ -419,8 +419,28 @@ fn rim_line(f:Fragment,drow:f32,width:f32,offset:f32)->f32 {
     }
     if ch==45. {return vec4f(glands,1.);}
     if ch==46. {return vec4f(liquid,1.);}
-    let coating=crust_mask(chart,foot,f.grit*(.65+.42*wax),seed);
-    let mat=tissue_crust(skin,chart,foot,n,f.tangent,inv,coating,seed);
+    if ch==70. {return vec4f(f.grit.yzw,1.);}
+    var coating=0.;
+    var mat=skin;
+    var binder=vec3f(0.);
+    var particles=vec3f(0.);
+    if f.grit.x>0. {
+        let dose=f.grit.x*(.65+.42*wax);
+        if f.grit.y+f.grit.z>0. {
+            let wet=f.grit.y/(f.grit.y+f.grit.z);
+            let clinging=continuum_silt(skin,chart,foot,n,f.tangent,inv,dose,wet,seed);
+            coating=clinging.light.x;
+            binder=clinging.light;
+            particles=clinging.detail;
+            mat=clinging.finish;
+            liquid.x=mix(liquid.x,binder.y,coating);
+        } else {
+            coating=crust_mask(chart,foot,dose,seed);
+            mat=tissue_crust(skin,chart,foot,n,f.tangent,inv,coating,seed);
+        }
+    }
+    if ch==71. {return vec4f(binder,1.);}
+    if ch==72. {return vec4f(particles*vec3f(1.,6.,1.),1.);}
     let N=mat.n;
     switch u32(ch) {
         case 2u:{return vec4f(mat.base,1);}
@@ -593,7 +613,7 @@ fn rim_line(f:Fragment,drow:f32,width:f32,offset:f32)->f32 {
         case 9u:{return vec4f(trans*occlusion,1);}
         case 10u:{return vec4f(vec3f(rad),1);}
         case 11u:{return vec4f(inner*folds.hood,inner*folds.pad,saturate(wound),1);}
-        case 12u:{return vec4f(coating,.43*coating,.21*max(0.,f.grit-coating),1);}
+        case 12u:{return vec4f(coating,.43*coating,.21*max(0.,f.grit.x-coating),1);}
         case 13u:{return vec4f(inner*vec3f(flap.ridge,flap.groove,flap.cuts),1);}
         case 14u:{return vec4f(inner*through,1);}
         case 15u:{return vec4f(5.*inner*field[1].xyz,1);}

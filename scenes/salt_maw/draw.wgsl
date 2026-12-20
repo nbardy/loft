@@ -30,18 +30,10 @@ fn reflected_sky(d:vec3f)->vec3f{return {{CANOPY}}(d);}
 {{SUN}}
 struct Node { pos:vec4f, uv:vec4f }
 @group(1) @binding(0) var<storage,read> Shell:array<Node>;
-@group(1) @binding(2) var<storage,read> ContactLog:array<vec4u>;
-fn impression(v:vec4u,i:u32)->f32 {
-    return f32((v[i/4u]>>(8u*(i%4u)))&255u)/255.;
-}
-fn stain_at(i:u32)->f32 {
-    if i>=150721u || stage_settings().x<.5 {return 0.;}
-    let f=(event_time()-7.)*4.;
-    if f<0. {return 0.;}
-    let j=min(14u,u32(f));
-    let v=ContactLog[i];
-    let z=mix(impression(v,j),impression(v,j+1u),saturate(f-f32(j)));
-    return z*pow(.9,max(0.,f-15.))*feeding_settings().y;
+@group(1) @binding(2) var<storage,read> FilmState:array<vec4f>;
+fn stain_at(i:u32)->vec4f {
+    if i>=150721u || stage_settings().x<.5 {return vec4f(0.);}
+    return FilmState[i];
 }
 struct Fragment {
     @builtin(position) clip:vec4f,
@@ -49,7 +41,7 @@ struct Fragment {
     @location(1) uv:vec4f,
     @location(2) normal:vec3f,
     @location(3) tangent:vec3f,
-    @location(4) grit:f32,
+    @location(4) grit:vec4f,
     @location(5) row:f32,
     @location(6) local:vec2f,
     @location(7) @interpolate(flat) start:u32,
@@ -97,7 +89,7 @@ fn hidden(a:Address)->bool{
 @vertex fn camera_vertex(@builtin(vertex_index) i:u32)->Fragment {
     let a=addr(i);
     if hidden(a) {
-        return Fragment(vec4f(2,2,2,1),vec4f(0),vec4f(0),vec3f(0,1,0),vec3f(1,0,0),0.,0.,vec2f(0),0u);
+        return Fragment(vec4f(2,2,2,1),vec4f(0),vec4f(0),vec3f(0,1,0),vec3f(1,0,0),vec4f(0),0.,vec2f(0),0u);
     }
     let j=locate(a);
     let pt=Shell[j];
@@ -115,6 +107,7 @@ fn hidden(a:Address)->bool{
 {{CORE}}
 {{NOISE}}
 {{TISSUE}}
+{{SILT}}
 {{MINERAL}}
 {{FLUX}}
 {{MUCOSA}}
