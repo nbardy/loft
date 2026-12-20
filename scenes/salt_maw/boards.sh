@@ -170,3 +170,8 @@ board following 160 "Six marks in dune light" "Each row holds one point on the a
 board mounted 161 "The face of a single tooth" "Stand on the crown of six different replacements. As we pull away the nearest neighbours take shape, then the three ranks of plates and the soft grooves around them." 4 759 529
 board collar 162 "Around the roll" "Start on the hide and follow four lines over the rim to the red surface under it. Each exposure covers 3.6 m at the centre." 4 754 520
 board lipride 163 "An eye that travels with the mouth" "From the breach to the first turn. The camera rides a lobe, a soft cushion and the saddle as each changes its angle to the sun." 3 768 456
+board insidebox 164 "Bring the light inside" "Each view covers 1.68 m from top to bottom. Move a broad softbox, two opposite raking lights and a narrow strip across the tooth, rim, lining, saddle, hide, corner and seam." 4 692 486
+board closebox 165 "What remains at 96 millimetres" "The same seven marks and four pairs of lights as 164. Each light keeps its apparent size. The third row has fine hairs against a soft red ground." 4 692 486
+board separate 166 "What makes a glint" "Beauty, pigment, normal, roughness, diffuse and glossy reflection under the strip. Compare the damp pleats with the lip and the broken reflection on the dry fold." 6 657 439
+board raking 167 "One tooth shadows the next" "Every column integrates the same 144 directions on each light. First remove the blockers, then test one, four, nine and 36 parts of each aperture for obstructions." 5 588 422
+board boxturn 168 "A strip circles the surface" "The emitter advances in eighths of a turn against a fixed tooth, one rolled edge and the load-bearing saddle. Its first and last positions coincide." 3 598 375

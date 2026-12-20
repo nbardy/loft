@@ -1,5 +1,6 @@
 @group(1) @binding(3) var<storage,read> ContinuumBank:array<ContinuumRow>;
-@group(1) @binding(4) var<storage,read> ContinuumStatus:array<ContinuumState>;
+@group(1) @binding(4) var<storage,read> QuadBvh:array<vec4u>;
+fn bvhRow(i:u32)->vec4u {return QuadBvh[i];}
 @group(1) @binding(5) var<storage,read> HazeField:array<vec2u>;
 struct Lamp { source:vec4f, once:vec4f, twice:vec4f }
 struct SurfaceLight { sky:vec4f, body:vec4f, ground:vec4f, second:vec4f, through:vec4f }
@@ -227,6 +228,11 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
         return vec4f(vec3f(.59,.51,.42)*(.19+.84*raking),1);
     }
     if f.pos.w>2. {
+        let rig=studio_settings();
+        if rig.x>0. {
+            let sand=Tissue(vec3f(.64,.32,.13)*(.89+.23*grain3(7.*p)),n,.76,0.);
+            return in_studio(p,c,view,dp,sand,rig,channel_id());
+        }
         let fraction=saturate(lit.ground.w/max(.012,lit.body.w));
         let sun=mix(ground_shadow(p,n)*attenuation,fraction,tracing.x);
         let ground=desert(p,n,view,sun,fp,f.uv.zw);
@@ -288,11 +294,21 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
     let faience=mix(flesh,mineral,tooth)*rake;
     let pigment=faience*(1.-saturate(trough))*(1.-.22*soot*saturate(shape.w));
     let inv=rest_differential(n,f.tangent,dp,dc);
-    let seed=ContinuumStatus[0].seed;
+    // Same rounded input as donors(). The published bank is the read
+    // dependency, freeing slot four for blockers on the posed mesh.
+    let seed=u32(floor(control.z+.5));
     let skin=tissue_finish(chart,foot,n,f.tangent,inv,wax,wear,pigment,control.x*(1.-.53*tooth),seed);
     let coating=crust_mask(chart,foot,f.grit*(.65+.42*wax),seed);
     let mat=tissue_crust(skin,chart,foot,n,f.tangent,inv,coating,seed);
     let N=mat.n;
+    switch u32(ch) {
+        case 2u:{return vec4f(mat.base,1);}
+        case 3u:{return vec4f(.5+.5*N,1);}
+        case 4u:{return vec4f(vec3f(mat.rough),1);}
+        default:{}
+    }
+    let rig=studio_settings();
+    if rig.x>0. && (ch==0. || ch>=35.) {return in_studio(p,c,view,dp,mat,rig,ch);}
     let refl=transpose(continuum_surface_frame(N));
     let nl=dot(N,l);
     let spec=continuum_smooth_ggx_lobe(refl*view,refl*l,mat.rough,vec3f(.032));
@@ -377,9 +393,6 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
         beauty=mix(beauty,measured*(1.-.22*soot)*throat_mask,tracing.x);
     }
     switch u32(ch) {
-        case 2u:{return vec4f(mat.base,1);}
-        case 3u:{return vec4f(.5+.5*N,1);}
-        case 4u:{return vec4f(vec3f(mat.rough),1);}
         case 5u:{return vec4f(vec3f(vis),1);}
         case 6u:{return vec4f(inner,lip,tooth,1);}
         case 7u:{return vec4f(vec3f(occlusion),1);}

@@ -15,6 +15,7 @@ fn rest_valves()->vec4f{return {{VALVES}}();}
 {{SCORE}}
 fn stop_settings()->vec4f{return {{STOPS}}();}
 fn channel_id()->f32{return {{MODE}}();}
+fn studio_settings()->vec4f{return {{RIG}}();}
 {{PROJECTION}}
 {{CAMERA}}
 {{SUN}}
@@ -107,4 +108,7 @@ fn plume()->vec4f {return {{PLUME}}();}
 {{VOLUME}}
 {{HILLS}}
 {{DUNES}}
+{{TRACE}}
+{{AREA}}
+{{CARDS}}
 {{SURFACE}}

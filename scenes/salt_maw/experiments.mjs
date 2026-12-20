@@ -649,12 +649,18 @@ const pockets29=[
  ['Hide',{mount:1,mark_x:7.2,mark_y:269.32,sun:-.67,altitude:.461}],
  ['Bank',{mount:3,mark_x:131.6,mark_y:169.2,sun:-.61,altitude:.392}]
 ]
+function mounted29(name,entries,size){plan(name,entries.map(([label,p,t])=>[label,exterior29(p),t]),size)}
+function exterior29(p){
+ if(p.mount!==1||p.mark_y>=408)return p
+ const angle=p.camera_roll||0
+ return {...p,yaw:-p.yaw,elevation:-p.elevation,camera_roll:angle+Math.PI*(angle>0?-1:1)}
+}
 const optical29=[18,29,46.8,76,116]
 plan('dolly',[-.22,-.063,.066,.238,.451].flatMap(yaw=>optical29.map(focal_mm=>[Math.round(yaw*57.3)+' deg   /   '+focal_mm+' mm',{...seal28,focal_mm,yaw,transport:.79,foredune:.847,height:59.8}])),'736x785')
-plan('following',pockets29.flatMap(([label,p])=>[4.63,1.62,.48,.143,.036].map(height=>[label+'    /    '+Math.round(1000*height)+' mm',{...pin29,...p,height,focal_mm:32,dust:0}])),'752x504')
+mounted29('following',pockets29.flatMap(([label,p])=>[4.63,1.62,.48,.143,.036].map(height=>[label+'    /    '+Math.round(1000*height)+' mm',{...pin29,...p,height,focal_mm:32,dust:0}])),'752x504')
 plan('mounted',[16,29,34,37,47,78].flatMap(mark_z=>[.64,1.37,2.75,5.43].map(height=>['Tooth '+(mark_z+1)+'   /   '+height+' m',{...pin29,...pockets29[0][1],mark_z,height,focal_mm:29,enamel:.61,exposure:.56,altitude:1.06,sun:-1.79,elevation:.246}])),'759x529')
-plan('collar',[270.34,369.72,401.42,409.44,416.53,438.9].flatMap(mark_y=>[4.185,11.42,80.13,158.23].map(mark_x=>['Row '+mark_y.toFixed(1)+'   /   '+Math.round(1.5*mark_x)+' deg',{...pin29,mount:1,mark_x,mark_y,height:3.6,focal_mm:31,exposure:.28,sun:-.149,altitude:.853}])),'754x520')
-plan('looking',[2.072,2.876,3.632,4.78,6.115,7.28,8.394].flatMap(t=>pockets29.slice(0,3).map(([label,p])=>[t.toFixed(2)+' s    /    '+label,{...pin29,...p,height:3.384,focal_mm:26,action:1,inertia:.942,sway:.91,bank:.118,exposure:.33,sun:-.363,altitude:.557},t])),'768x456')
+mounted29('collar',[270.34,369.72,401.42,409.44,416.53,438.9].flatMap(mark_y=>[4.185,11.42,80.13,158.23].map(mark_x=>['Row '+mark_y.toFixed(1)+'   /   '+Math.round(1.5*mark_x)+' deg',{...pin29,mount:1,mark_x,mark_y,height:3.6,focal_mm:31,exposure:.28,sun:-.149,altitude:.853}])),'754x520')
+mounted29('looking',[2.072,2.876,3.632,4.78,6.115,7.28,8.394].flatMap(t=>pockets29.slice(0,3).map(([label,p])=>[t.toFixed(2)+' s    /    '+label,{...pin29,...p,height:3.384,focal_mm:26,action:1,inertia:.942,sway:.91,bank:.118,exposure:.33,sun:-.363,altitude:.557},t])),'768x456')
 const lensTest29=[
  ['Dry enamel',{...pockets29[0][1],height:.48,focal_mm:68,action:1,inertia:1,sway:.82},3.45],
  ['Left pupil',{...pockets29[0][1],height:.48,focal_mm:68,action:1,inertia:1,sway:.82,pupil_x:-.035},3.45],
@@ -669,7 +675,7 @@ const lensTest29=[
 const lensproof=[]
 for(const [label,p,t] of lensTest29){
  for(const dump of ['ViewFrame','Shell','ProbeHits']){
-   lensproof.push({size:'511x287',t:t||0,label,dump,live:{...pin29,...p,channel:20,transport:0}})
+   lensproof.push({size:'511x287',t:t||0,label,dump,live:exterior29({...pin29,...p,channel:20,transport:0})})
  }
 }
 lensproof.push(lensproof[0])
@@ -681,7 +687,7 @@ function level29(focal_mm,yaw,metres=14.5){
 }
 plan('level',[-.22,-.063,.066,.238,.451].flatMap(yaw=>optical29.map(focal_mm=>[Math.round(yaw*57.3)+' deg    /    '+focal_mm+' mm',level29(focal_mm,yaw)])),'852x785')
 plan('loweye',[8.95,11.61,14.5,19.02,24.76].flatMap(h=>[17,31,48,62].map(f=>[h+' m    /    '+f+' mm',level29(f,.046,h)])),'792x812')
-plan('lipride',[2.072,2.59,2.876,3.23,3.632,4.78,5.33,5.833].flatMap(t=>[pockets29[1],pockets29[2],pockets29[3]].map(([label,p],i)=>[t.toFixed(2)+' s    /    '+label,{...pin29,...p,height:3.384,focal_mm:26,action:1,inertia:.942,sway:.91,bank:.118,exposure:.33,sun:-.363,altitude:.557,camera_roll:i===0?-1.3:.42},t])),'768x456')
+mounted29('lipride',[2.072,2.59,2.876,3.23,3.632,4.78,5.33,5.833].flatMap(t=>[pockets29[1],pockets29[2],pockets29[3]].map(([label,p],i)=>[t.toFixed(2)+' s    /    '+label,{...pin29,...p,height:3.384,focal_mm:26,action:1,inertia:.942,sway:.91,bank:.118,exposure:.33,sun:-.363,altitude:.557,camera_roll:i===0?-1.3:.42},t])),'768x456')
 const eyeLog=[]
 for(const scene of ['level','loweye','lipride']){
  const entries=JSON.parse(readFileSync(resolve(root,scene+'.json')))
@@ -692,3 +698,26 @@ for(const scene of ['level','loweye','lipride']){
  }
 }
 writeFileSync(resolve(root,'eyeproof.json'),JSON.stringify(eyeLog,null,2))
+
+const lamps30={...pin29,transport:0,exchange:0,blush:0,dust:0,sand:0,grain:0,diffusion:0,exposure:0,strength:0,edition:0,cards:1,lamp_grid:3,yaw:.12,elevation:.149,focal_mm:38}
+const marks30=[...pockets29.slice(0,5),['Corner',{mount:1,mark_x:11.42,mark_y:409.75}],['Seam',{mount:1,mark_x:239.9999,mark_y:317.88}]]
+const names30=['Broad','Left rake','Right rake','Strip']
+const near30=(p,h=1.18)=>({...lamps30,...p,height:h})
+function four30(label,p,h){
+ return names30.map((title,k)=>[label+'   /   '+title,{...near30(p,h),cards:1+k}])
+}
+plan('insidebox',marks30.flatMap(([label,p])=>four30(label,p,1.68)),'692x486')
+plan('closebox',marks30.flatMap(([label,p])=>four30(label,p,.096)),'692x486')
+plan('separate',marks30.slice(0,6).flatMap(([label,p])=>[0,2,3,4,36,37].map((channel,k)=>[label+'   /   '+['Beauty','Pigment','Normal','Rough','Diffuse','Gloss'][k],{...near30(p,.348),channel,cards:4}])),'657x439')
+plan('raking',[.444,1.47,2.21,3.84,5.12].flatMap(height=>[0,1,2,3,5].map(lamp_grid=>[height+' m    /    '+[0,1,2,3,4,6][lamp_grid]+' per side',{...near30(marks30[0][1],height),cards:2,lamp_grid,yaw:-.213}])),'588x422')
+plan('boxturn',Array.from({length:9},(_,i)=>Math.PI*(i/4-1)).flatMap(lamp_turn=>[0,1,3].map(k=>[marks30[k][0]+'   /   '+Math.round(180*lamp_turn/Math.PI)+' deg',{...near30(marks30[k][1],.697),lamp_turn,cards:4}])),'598x375')
+const light30=[]
+for(const k of [0,2,4]) {
+ const [label,p]=marks30[k]
+ const rig=near30(p,k===0?2.576:.225)
+ for(const cards of [2,3])for(const channel of [2,3,4,38])light30.push([label,{...rig,cards,channel}])
+ for(const channel of [36,37,38])light30.push([label,{...rig,cards:4,channel}])
+ for(const lamp_grid of [0,3,5])light30.push([label,{...rig,cards:2,lamp_grid,channel:38}])
+}
+writeFileSync(resolve(root,'boxproof.json'),JSON.stringify(light30.map(([label,live],i)=>({id:'l'+String(i).padStart(2,'0'),label,live,size:'512x328',ext:'.png'})),null,2))
+reads('rollproof',Array.from({length:33},(_,i)=>['Step '+i,{...pin29,mount:1,mark_x:159.62,mark_y:407+i/16,height:1.3,channel:2,transport:0},0]),'ViewFrame','184x126')

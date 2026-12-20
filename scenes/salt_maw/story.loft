@@ -75,7 +75,7 @@ fn glass() -> v4 { [focal_mm,camera_roll,pupil_x,pupil_y] }
 fn focus_plane() -> f { focus_scale }
 param sun: f = 0.25 in -3.2..3.2
 param altitude: f = 0.52 in -0.2..1.5
-param channel: f = 0 in 0..34
+param channel: f = 0 in 0..38
 fn valves() -> v4 { [jaw,reach,roll,notch] }
 fn build_form() -> v4 { [shoulder,spacing,bias,teeth] }
 fn lens() -> v4 { [yaw,elevation,height,closeup] }
@@ -238,7 +238,14 @@ param transport: f = 0 in 0..1
 param rays: f = 8 in 1..64
 param sun_disc: f = 0.098 in 0..0.48
 fn trace_channel() -> f { select(channel,0.0,channel>=34.0) }
-fn trace_options() -> v2 { [max(transport,trace_channel()-19.0),sand] }
+# Broad, left and right rakes, narrow strip. Grid levels select
+# 0, 1, 2, 3, 4 or 6 visibility cells along each side of each card.
+param cards: f = 0 in 0..4
+param lamp_turn: f = 0 in -3.2..3.2
+param lamp_power: f = 1 in 0..4
+param lamp_grid: f = 3 in 0..5
+fn softboxes() -> v4 { [floor(cards+0.5),lamp_turn,lamp_power,lamp_grid] }
+fn trace_options() -> v2 { [max(max(transport,trace_channel()-19.0),floor(cards+0.5)),sand] }
 fn transfer() -> v4 { [min(1.0,max(transport,trace_channel()-22.0)),rays,sun_disc,bounces] }
 param blush: f = 0 in 0..4
 param scatter_m: f = 1.35 in 0..3.4
@@ -361,6 +368,7 @@ schedule Main {
   }
   pass cast reads [FrameUniform,Shell,ViewFrame,ContactLog] writes [SunMap] {
     draw("draw.wgsl","sun_vertex","shadow",vertices: 1228800,cull: none,
+      rig: softboxes,trace: "",area: "",cards: "",
       country: country,wind: sweep,hills: "",dunes: "",transport: transfer,stain: sheet_settings,dentition: dentition,
       stops: stops,mode: mode,stage: stage,valves: valves,finish: finish,
       score: "score.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",sun: "sun.wgsl",
@@ -401,8 +409,9 @@ schedule Main {
   pass collect_light reads [FrameUniform,VertexLamps,Through,MeshFirst,MeshSecond] writes [SurfaceMap] {
     dispatch("gather.wgsl","gather",3131,transport: transfer,chart: "charts.wgsl")
   }
-  pass sculpt reads [FrameUniform,Shell,ViewFrame,ContactLog,ContinuumBank,ContinuumStatus,HazeField,LampRead,SurfaceMap,SunMap] writes [Plate,Z] {
+  pass sculpt reads [FrameUniform,Shell,ViewFrame,ContactLog,ContinuumBank,QuadBvh,HazeField,LampRead,SurfaceMap,SunMap] writes [Plate,Z] {
     draw("draw.wgsl","camera_vertex","shade",vertices: 1228800,cull: none,
+      rig: softboxes,trace: "../../stdlib/render/indexed_bvh.wgsl",area: "../../stdlib/lighting/rectangular_area.wgsl",cards: "rectangles.wgsl",
       country: country,wind: sweep,hills: "landscape.wgsl",dunes: "dunes.wgsl",transport: transfer,stain: sheet_settings,dentition: dentition,
       stops: stops,mode: mode,stage: stage,valves: valves,finish: finish,
       score: "score.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",sun: "sun.wgsl",
@@ -427,6 +436,7 @@ schedule Main {
   }
   pass develop reads [FrameUniform,Grade,ViewFrame,HazeField,ProbeHits,Plate,Z,GrainLayer] writes [Negative] {
     draw("air.wgsl","screen","print_plate",vertices: 3,cull: none,mode: mode,current: current,layout: "probe.wgsl",
+      rig: softboxes,
       country: country,wind: sweep,hills: "landscape.wgsl",veil: "crest_dust.wgsl",
       weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",clouds: fog_settings,plume: plume,grid: "voxel.wgsl",volume: "volume.wgsl",
       stops: stops,stage: stage,valves: valves,film: film,grade: "grade.wgsl",ink: ink,press: "screenprint.wgsl",

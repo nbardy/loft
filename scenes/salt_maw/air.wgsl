@@ -105,6 +105,10 @@ fn develop_linear(hdr:vec3f)->vec3f {
         let backdrop=vec3f(.30,.29,.27)*(.55+.6*uv.y);
         return vec4f(select(backdrop,src.xyz,z<1.),1);
     }
+    if {{RIG}}().x>0. {
+        let backdrop=vec3f(.16,.17,.18)*(.92+.2*uv.y);
+        return vec4f(develop_linear(select(backdrop,src.xyz,z<1.)),1.);
+    }
     let c=camera();
     let offset=(uv-.5)*vec2f(resolution.x/resolution.y,-1.);
     let ray=camera_ray(c,offset);

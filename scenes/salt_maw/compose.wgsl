@@ -16,7 +16,7 @@ struct Mark { p:vec3f, x:vec3f, y:vec3f, n:vec3f, status:f32 }
 fn world(p:vec3f,status:f32)->Mark {
     return Mark(p,vec3f(1,0,0),vec3f(0,1,0),vec3f(0,0,1),status);
 }
-fn attached(start:u32,extent:vec2u,requested:vec2f,hand:f32)->Mark {
+fn attached(start:u32,extent:vec2u,requested:vec2f)->Mark {
     let uv=clamp(requested,vec2f(0),vec2f(extent));
     let cell=min(vec2u(uv),extent-1u);
     let h=uv-vec2f(cell);
@@ -43,19 +43,21 @@ fn attached(start:u32,extent:vec2u,requested:vec2f,hand:f32)->Mark {
     // label this exposure with status 2 for the world-upright basis.
     if dot(b,b)<1.e-9 {return world(p,2.);}
     let back=normalize(n);
-    let up=hand*normalize(b);
+    // Both tangent axes must follow the chart around the rolled rim.
+    // Reorienting them at its middle made the crossing jump by pi.
+    let up=normalize(b);
     return Mark(p,cross(up,back),up,back,select(0.,1.,any(requested!=uv)));
 }
 fn registration(q:vec4f)->Mark {
     switch u32(round(q.x)){
-        case 1u:{return attached(0u,vec2u(240,576),q.yz,select(-1.,1.,q.z>=408.));}
+        case 1u:{return attached(0u,vec2u(240,576),q.yz);}
         case 2u:{
             let tooth=clamp(round(q.w),0.,143.);
-            var mark=attached(139057u+81u*u32(tooth),vec2u(8),q.yz,1.);
+            var mark=attached(139057u+81u*u32(tooth),vec2u(8),q.yz);
             if tooth!=round(q.w) {mark.status=max(1.,mark.status);}
             return mark;
         }
-        case 3u:{return attached(150721u,vec2u(256,192),q.yz,1.);}
+        case 3u:{return attached(150721u,vec2u(256,192),q.yz);}
         default:{return world(q.yzw,0.);}
     }
 }
