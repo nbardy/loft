@@ -1292,3 +1292,26 @@ plan('traces',strip50.flatMap(t=>[[-.384,0],[-.384,12],[1.11,0],[1.11,12]].map((
  t+' s    /    '+(cloud_view?'Tracks':'Print'),{...neck50,yaw,cloud_view,rise:-.193,height:33},t])),'904x596')
 plan('loosecoat',tug50.flatMap(t=>[0,.19,.37,.58,.835].map(carry=>[
  t+' s    /    '+carry+' speed',{...loose50,carry},t])),'761x525')
+
+const gust51={...cling50,drainage:1,glide:.916,cling:.638,carry:.281,tear:.83,winnow:.484}
+const inner51={...neck50,...gust51,height:32.61,closeup:1,yaw:.872,eye_m:14.1,elevation:0,rise:-.208,pan:0,sun:1.182,stock:8}
+const stern51={...inner51,yaw:-.371,sun:.485,rise:-.259,eye_m:14.36,stock:7}
+logTables('runnelproof',{...gust51,...silhouette47},[
+ ['Main',{},2.5,'RunoffSurface Runnels Flights LandingGrid Shell AirGrains'],
+ ['Shift',{yaw:1.277,eye_m:13.8},2.5,'Flights AirGrains'],
+ ['Up',{},3.25,'AirGrains'],
+ ['Old',{drainage:0},3.25,'Flights'],
+ ['Gripped',{glide:0},2.5,'Runnels Flights'],
+ ['Wider',{shoulder:1.247},2.5,'Flights'],
+ ['Later',{cling:1.05},2.5,'Runnels Flights'],
+ ['Again',{},2.5,'Flights LandingGrid AirGrains']
+],'351x227')
+const moments51=[2.055,2.521,2.912,3.351,3.804,4.422]
+plan('scree',[1.971,2.466,2.935,3.458,4.135].flatMap(t=>[[0,0],[0,12],[1,12],[1,0]].map(([drainage,cloud_view])=>[
+ t+' s    /    '+(drainage?'Tangent':'Station')+(cloud_view?'    /    Tracks':''),{...stern51,drainage,cloud_view},t])),'994x705')
+plan('rivulets',moments51.flatMap(t=>[0,.24,.53,.79,1].map(drainage=>[
+ t+' s    /    '+drainage+' slope',{...inner51,drainage},t])),'827x565')
+plan('pumice',moments51.flatMap(t=>[.37,.572,.784,1].map(repose=>[
+ t+' s    /    '+repose+' friction',{...stern51,cloud_view:12,repose},t])),'834x554')
+plan('ochre',moments51.flatMap(t=>[[7,.103],[7,1.136],[8,.642],[11,.986]].map(([stock,sun])=>[
+ t+' s    /    '+papers[stock-7].name+' '+Math.round(sun*57.296)+' deg',{...gust51,stock,sun},t])),'1072x574')

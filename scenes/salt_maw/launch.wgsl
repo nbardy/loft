@@ -22,6 +22,7 @@ fn generation()->vec4f{return {{REPLACEMENT}}();}
 fn dentition()->vec4f{return {{DENTITION}}();}
 {{SCORE}}
 @group(1) @binding(5) var<storage,read> SpringLag:array<SpringSample>;
+@group(1) @binding(6) var<storage,read> Runnels:array<u32>;
 fn flex_settings()->vec4f{return {{FLEX}}();}
 {{LAG}}
 {{RUGAE}}
@@ -92,8 +93,9 @@ fn from_vent(i:u32,start:f32,kind:f32)->Launch {
     return Launch(origin,vec3f(d.x*speed,launch_y,d.y*speed),start,kind);
 }
 fn arc_at(t:f32)->vec4f {return {{ARC}}(t);}
-fn coating()->vec2f {return {{COATING}}();}
+fn coating()->vec4f {return {{COATING}}();}
 {{RUNOFF}}
+{{SEED}}
 {{RIDE}}
 fn from_skin(i:u32,start:f32)->Launch {
     let k=hash_u(i+91411u);

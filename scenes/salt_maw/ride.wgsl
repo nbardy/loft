@@ -3,12 +3,8 @@ fn pose_at(tick:u32)->Pose {
     let t=f32(tick)/24.;
     return Pose(arc_at(t),valve_at(t),t,tick+1u);
 }
-fn thread_id(i:u32)->u32 {return ((i*5999u)%49152u)%96u;}
-fn attachment(i:u32,depart:f32)->f32 {
-    let phase=saturate((depart-1.)/1.28);
-    return 8.63-26.78*pow(phase,1.68)+.49*(rnd(i+27791u)-.5);
-}
-fn wet_chart(i:u32,depart:f32,time:f32)->vec3f {
+fn wet_chart(i:u32,depart:f32,tick:u32)->vec3f {
+    let time=f32(tick)/24.;
     let j=thread_id(i);
     let k=hash_u(i+91411u);
     let s=attachment(i,depart);
@@ -19,7 +15,14 @@ fn wet_chart(i:u32,depart:f32,time:f32)->vec3f {
     let lock=smoothstep(0.,3.65,slide);
     let lane=.074*sin(12.*a+.57*sin(5.*a)+.48)+.041*sin(6.*a-.81);
     let angle=a+(.38+.62*lock)*lane+.036*sin(4.*a+.173*s-.078*slide)+.029*(rnd(k)-.5);
-    let uv=vec2f(240.*fract(angle/TAU),6.25*(55.+s-slide));
+    var uv=vec2f(240.*fract(angle/TAU),6.25*(55.+s-slide));
+    let flow=coating().z;
+    if flow>0. {
+        let track=unpack2x16unorm(Runnels[(tick-24u)*49152u+(i-49152u)]);
+        // A strand passing meridian zero must take the short path.
+        let delta=fract(track.x-angle/TAU+.5)-.5;
+        uv=vec2f(240.*fract(angle/TAU+flow*delta),mix(uv.y,85.+315.*track.y,flow));
+    }
     return vec3f(uv,.058+.149*rnd(k+7u));
 }
 fn coat_vertex(uv:vec2f,pose:Pose)->Node {
@@ -27,7 +30,7 @@ fn coat_vertex(uv:vec2f,pose:Pose)->Node {
 }
 fn ride_pin(i:u32,depart:f32,tick:u32)->Rider {
     let pose=pose_at(tick);
-    let uv=wet_chart(i,depart,pose.time);
+    let uv=wet_chart(i,depart,tick);
     let lo=floor(uv.xy);
     let w=fract(uv.xy);
     // Keep the diagonal shared with the rasterizer. Interpolating

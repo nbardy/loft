@@ -266,7 +266,8 @@ fn flight() -> v4 { [coat,cling,impulse,carry] }
 # release. Glide is the fraction of gravity along the material chart.
 param runoff: f = 0 in 0..1
 param glide: f = 0.81 in 0..1
-fn coating() -> v2 { [runoff,glide] }
+param drainage: f = 0 in 0..1
+fn coating() -> v4 { [runoff,glide,drainage,domain().w] }
 # Fraction of the vent that lifts as a sheet, reference rise at
 # impulse 1.12, transverse convergence and unresolved optical share.
 param curtain: f = 0 in 0..1
@@ -393,9 +394,21 @@ schedule Main {
   pass empty_grid reads [FrameUniform,FlightStamp] writes [LandingGrid] {
     dispatch("clear_landings.wgsl","clear_landings",7515)
   }
-  pass launch_sand reads [FrameUniform,FlightStamp,BurrowSpine,SandHistory,SpringLag] writes [Flights,LandingGrid] {
+  table(RunoffSurface,row: Setting,capacity: 890880)
+  table(Runnels,row: PrintRow,capacity: 7127040)
+  pass measure_slopes reads [FrameUniform,FlightStamp,BurrowSpine,SpringLag] writes [RunoffSurface] {
+    dispatch("slopes.wgsl","survey",13920,coating: coating,
+      arc: arc,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,noise: "../../stdlib/noise/value3.wgsl",
+      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",ovalize: "../../stdlib/motion/ovalize.wgsl",body: body,bands: bands,replacement: replacement,contour: contour,
+      lag: "../../stdlib/motion/inertia_sample.wgsl",follow: "follow_tip.wgsl",flex: flex,profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",dentition: dentition)
+  }
+  pass slip reads [FrameUniform,FlightStamp,RunoffSurface] writes [Runnels] {
+    dispatch("runnels.wgsl","drain",768,coating: coating,seed: "runnel_seed.wgsl",runoff: "../../stdlib/physics/sand_runoff.wgsl",
+      noise: "../../stdlib/noise/value3.wgsl")
+  }
+  pass launch_sand reads [FrameUniform,FlightStamp,BurrowSpine,SandHistory,SpringLag,Runnels] writes [Flights,LandingGrid] {
     dispatch("launch.wgsl","eject",2304,sheet: sheet_launch,fan: "fan.wgsl",
-      coating: coating,ride: "ride.wgsl",runoff: "../../stdlib/physics/sand_runoff.wgsl",
+      coating: coating,seed: "runnel_seed.wgsl",ride: "ride.wgsl",runoff: "../../stdlib/physics/sand_runoff.wgsl",
       separation: separation,disperse: "disperse.wgsl",drag: "../../stdlib/physics/sand_drag.wgsl",
       ballistic: "../../stdlib/physics/sand_curtain.wgsl",arc: arc,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,dive: dive,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",ovalize: "../../stdlib/motion/ovalize.wgsl",body: body,bands: bands,replacement: replacement,contour: contour,
@@ -448,8 +461,8 @@ schedule Main {
       domain: domain,weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
       terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
-  pass along_skin reads [FrameUniform,Flights,BurrowSpine,SandHistory,SandPatch,SpringLag] writes [DustDensity,AirGrains] {
-    dispatch("coating.wgsl","cling",768,coating: coating,ride: "ride.wgsl",runoff: "../../stdlib/physics/sand_runoff.wgsl",
+  pass along_skin reads [FrameUniform,Flights,BurrowSpine,SandHistory,SandPatch,SpringLag,Runnels] writes [DustDensity,AirGrains] {
+    dispatch("coating.wgsl","cling",768,coating: coating,seed: "runnel_seed.wgsl",ride: "ride.wgsl",runoff: "../../stdlib/physics/sand_runoff.wgsl",
       plume: plume,outer: outer_box,grid: "voxel.wgsl",clouds: fog_settings,mass: "cloud_mass.wgsl",current: current,
       arc: arc,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",ovalize: "../../stdlib/motion/ovalize.wgsl",body: body,bands: bands,replacement: replacement,contour: contour,

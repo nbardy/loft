@@ -16,6 +16,7 @@ struct Mote { p:vec4f, d:vec4f }
 @group(1) @binding(4) var<storage,read> SandHistory:array<vec2f>;
 @group(1) @binding(5) var<storage,read> SandPatch:array<vec2f>;
 @group(1) @binding(6) var<storage,read> SpringLag:array<SpringSample>;
+@group(1) @binding(7) var<storage,read> Runnels:array<u32>;
 fn rest_valves()->vec4f {return {{VALVES}}();}
 fn form_settings()->vec4f {return {{FORM}}();}
 fn stage_settings()->vec4f {return {{STAGE}}();}
@@ -31,7 +32,7 @@ fn flex_settings()->vec4f{return {{FLEX}}();}
 fn body_settings()->vec4f{return {{BODY}}();}
 fn ring_settings()->vec2f{return {{BANDS}}();}
 fn arc_at(t:f32)->vec4f {return {{ARC}}(t);}
-fn coating()->vec2f {return {{COATING}}();}
+fn coating()->vec4f {return {{COATING}}();}
 fn patch_domain()->vec4f {return {{DOMAIN}}();}
 fn bed_mix()->f32 {return {{MIXING}}();}
 fn climate()->vec4f {return {{WEATHER}}();}
@@ -44,6 +45,7 @@ fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
 {{OVALIZE}}
 {{ANATOMY}}
 {{RUNOFF}}
+{{SEED}}
 {{RIDE}}
 {{GRID}}
 fn add_cloud(cell:u32,units:u32){atomicAdd(&DustDensity[cell],units);}
