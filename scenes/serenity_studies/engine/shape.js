@@ -24,9 +24,22 @@ const T0=1.354, SPAN=.845, BEND=2.10, PITCH=PI/4
 // bulb behind it. `span` is the neck window [a0, a1, c0, c1] of N(t). Rows marked history are round 1.
 const WAIST=[1.00,1.10,1.40,1.56]
 const RING_ONLY=[1.00,1.08,1.33,1.43]
+// Round 4b (the owner: "not the ring neck, the big thick ring tighter, the one near the butt"):
+// The big thick louver/3-rod collar sits at t = 0.776..1.014 (centered at 0.896, r = 0.562),
+// ahead of the ribbed barrel (t = 1.014..1.355) and bulb (t = 1.354..2.252).
+// There is a clean vertex gap at t = 0.758..0.776, so [0.760, 0.776, 1.014, 1.12] tightens
+// 100% of the big thick ring while leaving the aft cargo hull (t <= 0.758), the aft ribbed
+// barrel (t >= 1.12) and the classic Firefly bulb (bulb: 0) completely untouched.
+const THICK_RING=[.760,.776,1.014,1.12]
 const SHAPES=[
   {name:'today', neck:'none', pull:0, bulb:0, peak:.5,
    line:'The film as it is: the bulb widest at the hull (r .433), the coupling ring r .46-.50 between body and bulb.'},
+  {name:'thick-ring-soft', neck:'hull', span:THICK_RING, pull:.12, bulb:0, peak:.42,
+   line:'Big thick butt-collar ring (t .776-1.014) tightened 9% (r .562 -> .510); ribbed neck and classic Firefly bulb untouched.'},
+  {name:'thick-ring-mid', neck:'hull', span:THICK_RING, pull:.19, bulb:0, peak:.42,
+   line:'Big thick butt-collar ring (t .776-1.014) tightened 15% (r .562 -> .480) into a crisp waist; ribbed neck and classic bulb untouched.'},
+  {name:'thick-ring-tight', neck:'hull', span:THICK_RING, pull:.27, bulb:0, peak:.42,
+   line:'Big thick butt-collar ring (t .776-1.014) tightened 21% (r .562 -> .445) into a bold tight waist; ribbed neck and classic bulb untouched.'},
   {name:'ring-cinch-soft', neck:'hull', span:RING_ONLY, pull:.07, bulb:0, peak:.42,
    line:'Classic Firefly bulb untouched (bulb 0%); ONLY the ribbed coupling ring pulled inward 7% cleanly.'},
   {name:'ring-cinch-mid', neck:'hull', span:RING_ONLY, pull:.11, bulb:0, peak:.42,

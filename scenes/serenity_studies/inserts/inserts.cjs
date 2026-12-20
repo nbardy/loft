@@ -272,8 +272,8 @@ function job(rows,time,size,graph=GRAPH,samples=0,extra=null) {
   const engine=samples?'cinema'+samples:''
   const g=Object.values(graphs).find(x=>x.file===graph)
   const more=g&&g.sources.length?sha(g.sources.map(f=>sha(fs.readFileSync(path.join(__dirname,f)))).join('')+JSON.stringify(extra)):''
-  const key=sha(sourceHash.value+ghost+engine+more+graph+size+time+sha(Buffer.from(rows.buffer)))
   const table=extra?extras.extraTable(extra,TABLES):null
+  const key=sha(sourceHash.value+ghost+engine+more+graph+size+time+(table||'')+sha(Buffer.from(rows.buffer)))
   return {key,rows:Array.from(rows),time,size,graph,samples,extra:table,png:path.join(CACHE,key+'.png')}
 }
 let tree

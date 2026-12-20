@@ -135,10 +135,11 @@ function originalStrikes(scene, L, R) {
   }
 }
 
-// Everything that is not the chamber: dogs, throat, iris ports, jump, plume.
-// Copied from bakeScore; adds into L and R in the shipped order.
-function renderRest(scene, L, R, wake = true) {
-  const {frames, flashCount: flashes} = scene
+// The 8 ascending FM-chirp petal "dog latch" strikes (t = 5.96..7.00 s and
+// 9.87..10.54 s). Split out so callers can drop them cleanly (dogs = false)
+// without breaking bakeOriginal's bit-identical score.wav contract.
+function renderDogs(scene, L, R) {
+  const {frames} = scene
   const rate = RATE, spatialVoice = mixSpatial
   for (let k = 0; k < 4; k++) {
     const axis = tau * (k + .33) / 4, pitch = .91 + .063 * k
@@ -159,6 +160,14 @@ function renderRest(scene, L, R, wake = true) {
     strike(.255 + .027 * k, .82)
     strike(.72 + .028 * k, 1.2)
   }
+}
+
+// Everything that is not the chamber: dogs, throat, iris ports, jump, plume.
+// Copied from bakeScore; adds into L and R in the shipped order.
+function renderRest(scene, L, R, wake = true, dogs = true) {
+  const {frames, flashCount: flashes} = scene
+  const rate = RATE, spatialVoice = mixSpatial
+  if (dogs) renderDogs(scene, L, R)
 
   const low = band(483, 21, 106), valve = band(193, 99, 721), breath = band(319, 369, 3780)
   const keel = panel(48, 4.7), frameMode = panel(92, 5.4), duct = panel(279, 5.1), caseMode = panel(524, 6.9)
@@ -335,5 +344,5 @@ function bakeOriginal(replay) {
   return {L, R, scale}
 }
 
-module.exports = {RATE, LENGTH, TICKS, prepare, listener, rise, band, panel, master, renderRest,
+module.exports = {RATE, LENGTH, TICKS, prepare, listener, rise, band, panel, master, renderRest, renderDogs,
   bakeOriginal, originalFlashes, originalStrikes, mixSpatial}

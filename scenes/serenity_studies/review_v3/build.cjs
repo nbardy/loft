@@ -153,23 +153,29 @@ const v3Deltas = {
     'original': optAsset(path.join(V3_STILLS, 'v3-16s-sky-original.png')),
   },
   engine: {
-    't10.25': {
-      today: asset(path.join(engStills, 'today-t10.25.webp'), 'engine today 10.25'),
-      soft: asset(path.join(engStills, 'ring-cinch-soft+ring-ports+ring-leak-t10.25.png'), 'engine ring-cinch-soft 10.25'),
-      mid: asset(path.join(engStills, 'ring-cinch-mid+ring-ports+ring-leak-t10.25.png'), 'engine ring-cinch-mid 10.25'),
-      tight: asset(path.join(engStills, 'ring-cinch-tight+ring-ports+ring-leak-t10.25.png'), 'engine ring-cinch-tight 10.25'),
-    },
     side: {
       today: asset(path.join(engStills, 'today-side.webp'), 'engine today side'),
-      soft: asset(path.join(engStills, 'ring-cinch-soft+ring-ports+ring-leak-side.png'), 'engine ring-cinch-soft side'),
-      mid: asset(path.join(engStills, 'ring-cinch-mid+ring-ports+ring-leak-side.png'), 'engine ring-cinch-mid side'),
-      tight: asset(path.join(engStills, 'ring-cinch-tight+ring-ports+ring-leak-side.png'), 'engine ring-cinch-tight side'),
+      soft: asset(path.join(engStills, 'thick-ring-soft+ring-ports+ring-leak-side.png'), 'engine thick-ring-soft side'),
+      mid: asset(path.join(engStills, 'thick-ring-mid+ring-ports+ring-leak-side.png'), 'engine thick-ring-mid side'),
+      tight: asset(path.join(engStills, 'thick-ring-tight+ring-ports+ring-leak-side.png'), 'engine thick-ring-tight side'),
+    },
+    't10.25': {
+      today: asset(path.join(engStills, 'today-t10.25.webp'), 'engine today 10.25'),
+      soft: asset(path.join(engStills, 'thick-ring-soft+ring-ports+ring-leak-t10.25.png'), 'engine thick-ring-soft 10.25'),
+      mid: asset(path.join(engStills, 'thick-ring-mid+ring-ports+ring-leak-t10.25.png'), 'engine thick-ring-mid 10.25'),
+      tight: asset(path.join(engStills, 'thick-ring-tight+ring-ports+ring-leak-t10.25.png'), 'engine thick-ring-tight 10.25'),
+    },
+    'ring-whole': {
+      today: asset(path.join(engStills, 'today-ring-whole.webp'), 'engine today ring-whole'),
+      soft: asset(path.join(engStills, 'thick-ring-soft+ring-ports+ring-leak-ring-whole.png'), 'engine thick-ring-soft ring-whole'),
+      mid: asset(path.join(engStills, 'thick-ring-mid+ring-ports+ring-leak-ring-whole.png'), 'engine thick-ring-mid ring-whole'),
+      tight: asset(path.join(engStills, 'thick-ring-tight+ring-ports+ring-leak-ring-whole.png'), 'engine thick-ring-tight ring-whole'),
     },
     'ring-close': {
       today: asset(path.join(engStills, 'today-ring-close.webp'), 'engine today ring-close'),
-      soft: asset(path.join(engStills, 'ring-cinch-soft+ring-ports+ring-leak-ring-close.png'), 'engine ring-cinch-soft ring-close'),
-      mid: asset(path.join(engStills, 'ring-cinch-mid+ring-ports+ring-leak-ring-close.png'), 'engine ring-cinch-mid ring-close'),
-      tight: asset(path.join(engStills, 'ring-cinch-tight+ring-ports+ring-leak-ring-close.png'), 'engine ring-cinch-tight ring-close'),
+      soft: asset(path.join(engStills, 'thick-ring-soft+ring-ports+ring-leak-ring-close.png'), 'engine thick-ring-soft ring-close'),
+      mid: asset(path.join(engStills, 'thick-ring-mid+ring-ports+ring-leak-ring-close.png'), 'engine thick-ring-mid ring-close'),
+      tight: asset(path.join(engStills, 'thick-ring-tight+ring-ports+ring-leak-ring-close.png'), 'engine thick-ring-tight ring-close'),
     },
   },
   videos: {
@@ -184,10 +190,24 @@ const v3Deltas = {
   },
   cockpitBeauty: [
     {
+      id: 'cockpit-wide-R-dual-back',
+      label: '★ Serenity Dual-Chair Wide (Pulled Back)',
+      short: '★ Dual-Wide',
+      desc: 'NEW Serenity movie-reference dual-chair bridge: sculpted pilot & co-pilot bucket chairs (steel rear shells, chrome headrest posts, leather bolsters), unobstructed panoramic center windscreen (NO center vertical bar!), dual CRT consoles, control yokes, Wash’s dinosaurs & ghost hand on throttle.',
+      src: asset(path.join(insDir, 'probe/cockpit-wide-R-dual-back.png'), 'cockpit-wide-R-dual-back.png'),
+    },
+    {
+      id: 'cockpit-wide-R-dual',
+      label: '★ Serenity Dual-Chair Wide-R (Closer)',
+      short: 'Dual-Wide-R',
+      desc: 'Same rebuilt Serenity dual-chair bridge & panoramic windscreen at the closer R-b camera distance — frames the ghost hand, dinosaurs, and both chair shoulders tighter.',
+      src: asset(path.join(insDir, 'probe/cockpit-wide-R-dual.png'), 'cockpit-wide-R-dual.png'),
+    },
+    {
       id: 'cockpit-wide-R',
-      label: 'Wide · Right Shoulder (R-b)',
-      short: 'Wide-R',
-      desc: 'Wide interior set over right shoulder — Wash’s dinosaurs, ghost hand gripping the 2.4× lit quadrant throttle, glowing bus=2 instruments, starry planet limb.',
+      label: 'Before: Wide-R (Single Box Chair)',
+      short: 'Old Wide-R',
+      desc: 'Previous single-seat blockout for A/B comparison.',
       src: asset(path.join(cockpitBeautyDir, 'cockpit-wide-R.png'), 'cockpit-wide-R.png'),
     },
     {
@@ -220,10 +240,10 @@ const v3Deltas = {
     roarM6: asset(path.join(AUDIO_ROOT, 'r3-pair-m6.wav'), 'roar m6'),
     roarM3: asset(path.join(AUDIO_ROOT, 'r3-pair-m3.wav'), 'roar m3'),
     roarRef: asset(path.join(AUDIO_ROOT, 'roar-0.wav'), 'roar 0'),
-    doorAperture: asset(path.join(AUDIO_ROOT, 'r3-gpu-crystal-aperture-film.wav'), 'door aperture'),
-    doorFirm: asset(path.join(AUDIO_ROOT, 'r3-gpu-crystal-firm-film.wav'), 'door firm'),
+    doorAperture: asset(path.join(AUDIO_ROOT, 'r3-gpu-crystal-aperture-film-nodoop.wav'), 'door aperture (no-doop)'),
+    doorFirm: asset(path.join(AUDIO_ROOT, 'r3-gpu-crystal-firm-film-nodoop.wav'), 'door firm (no-doop)'),
     doorSoft: asset(path.join(AUDIO_ROOT, 'r3-gpu-crystal-soft.wav'), 'door soft'),
-    doorOpen: asset(path.join(AUDIO_ROOT, 'r3-gpu-crystal-open-film.wav'), 'door open'),
+    doorOpen: asset(path.join(AUDIO_ROOT, 'r3-gpu-crystal-open-film-nodoop.wav'), 'door open (no-doop)'),
   },
 }
 
@@ -956,18 +976,19 @@ mountSplit('cmp-embers', {
   getSrc: (cam, key) => DATA.v3Deltas[cam.id][key] || DATA.v3Deltas[cam.id]['v3-fizzle'],
 });
 
-// ---- 4. Engine Ring Cinch (bulb=0) & Upgraded Feed Tube ----
+// ---- 4. Big Thick Butt-Collar Ring Cinch (t=0.776..1.014, bulb=0) & Bouncing Feed Tube ----
 mountSplit('cmp-engine', {
   cameras: [
+    { id: 'side', label: 'Side Profile (Thick Ring)' },
     { id: 't10.25', label: '10.25 s (Hero Flight)' },
-    { id: 'side', label: 'Side Profile' },
+    { id: 'ring-whole', label: 'Ring Whole (3/4)' },
     { id: 'ring-close', label: 'Marker-5 Ring Close' },
   ],
   options: [
-    { key: 'today', label: 'today (original)' },
-    { key: 'soft', label: 'ring-cinch-soft (7%)' },
-    { key: 'mid', label: '★ ring-cinch-mid (11%)' },
-    { key: 'tight', label: 'ring-cinch-tight (15%)' },
+    { key: 'today', label: 'today (original r=.562)' },
+    { key: 'soft', label: 'thick-ring-soft (−9%, r=.510)' },
+    { key: 'mid', label: '★ thick-ring-mid (−15%, r=.480)' },
+    { key: 'tight', label: 'thick-ring-tight (−21%, r=.445)' },
   ],
   defaultLeft: 'today',
   defaultRight: 'mid',
@@ -975,17 +996,17 @@ mountSplit('cmp-engine', {
 });
 
 document.getElementById('insert-videos').innerHTML = [
-  ['★ Rivets → Half-Comet Feed Tube (feed.mp4)', 'UPGRADED: craggy 3D-tumbling smoldering coal heads + razor-tapered golden comet tails + pinpoint micro-sparks inside clear quartz glass; dark iron-bronze collars razor-sharp.', DATA.v3Deltas.videos.feed],
+  ['★ Rivets → Bouncing Half-Comet Feed Tube (feed.mp4)', 'UPGRADED: circular-billiard bouncing half-comet embers inside clear quartz glass — 6-segment history-traced curved comet tails bend cleanly around wall bounces and align strictly with real 3D velocity (zero sideways drift).', DATA.v3Deltas.videos.feed],
   ['★ Ring-Cinch-Mid Ringvent (vent-ring-cinch-mid.mp4)', 'NEW: 11% coupling-drum cinch (bulb=0, classic Firefly bulb 100% preserved) with staggered ember seam leaks.', DATA.v3Deltas.videos.ventCinchMid],
   ['SERENITY Nameplate (sign.mp4)', 'R3 sign-2: worn yellow-gold painted faces, brass bevel & rings, red disc. Steady contrast 44.1× linear / 9.27× display.', DATA.v3Deltas.videos.sign],
   ['Marker-5 Ringvent Close (vent-ring-close.mp4)', 'Macro seam accent shot.', DATA.v3Deltas.videos.ventClose],
 ].map(([t,p,src]) => '<div class="mitem"><h3>'+t+'</h3><p>'+p+'</p><video controls loop muted playsinline src="'+src+'"></video></div>').join('');
 
-// ---- 5. Lit Beauty Cockpit 4-Way Selector (+ Optional A/B Split) ----
+// ---- 5. Lit Beauty Cockpit Selector (+ Optional A/B Split) ----
 (function mountCockpit() {
   const host = document.getElementById('cockpit-selector');
   const items = DATA.v3Deltas.cockpitBeauty;
-  let activeId = 'cockpit-low-hero';
+  let activeId = 'cockpit-wide-R-dual-back';
   let splitMode = false;
 
   const ctrl = document.createElement('div');

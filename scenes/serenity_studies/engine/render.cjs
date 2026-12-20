@@ -28,7 +28,7 @@ const BATCH=Number(process.env.ENGINE_BATCH||60)
 const {sha,mkdir}=B
 
 // The study's picks: the shape and tubes the tube, clip and vent renders use. Change after looking.
-const PICK={shape:'ring-cinch-mid',tubes:'ring-ports',vent:'ring-leak',waists:['waist-modest','waist-bold'],cinches:['ring-cinch-soft','ring-cinch-mid','ring-cinch-tight']}
+const PICK={shape:'thick-ring-mid',tubes:'ring-ports',vent:'ring-leak',waists:['waist-modest','waist-bold'],cinches:['ring-cinch-soft','ring-cinch-mid','ring-cinch-tight'],thickRings:['thick-ring-soft','thick-ring-mid','thick-ring-tight']}
 // Round 1 picks, for the history section and its commands (tubes, clips).
 const ROUND1={shape:'throat-bold',tubes:'few-thick',top:['throat-bold','onion']}
 const FILM_TIMES=[1,3.9,5,6,7,10.25]
@@ -381,6 +381,17 @@ function main(argv) {
     }
     return console.log(sheet('ring-cinch',vs,views,grid))
   }
+  if(cmd==='thick-ring') { // round 4b: big thick butt-collar ring (t .776-1.014) tightened, bulb 0%
+    const views=[10.25,'side','ring-whole','ring-close']
+    const vs=PICK.thickRings.map(w=>V(w,PICK.tubes,PICK.vent))
+    const grid=stillsOf(vs,views); flush('thick-ring')
+    for(const [i,v] of vs.entries())for(const [k,view] of views.entries()) {
+      const pngOut=path.join(mkdir(path.join(OUT,'stills')),`${vname(v)}-${viewName(view)}.png`)
+      fs.copyFileSync(grid[i][k],pngOut)
+      console.log(pngOut)
+    }
+    return console.log(sheet('thick-ring',vs,views,grid))
+  }
   if(cmd==='cinch-vent') { // round 3: short ringvent clip for the selected ring-cinch shape
     const shape=argv[1]||PICK.shape, view=argv[2]||'ring-close', secs=Number(argv[3]||1.5)
     const v=V(shape,PICK.tubes,PICK.vent)
@@ -389,8 +400,8 @@ function main(argv) {
     return
   }
   if(cmd==='page')return require('./page.cjs')({OUT,S,VIEWS,PICK,ROUND1,FILM_TIMES,SHEET_VIEWS,WAIST_VIEWS,vname})
-  if(!['bake','check','lint','clay','waist','cinch','cinch-vent','ringvent','label','shapes','tubes','clips','vent','all','still','page'].includes(cmd))
-    throw Error('usage: render.cjs bake|check|label|shapes|tubes|clips|vent|cinch|cinch-vent|all|still|page')
+  if(!['bake','check','lint','clay','waist','cinch','thick-ring','cinch-vent','ringvent','label','shapes','tubes','clips','vent','all','still','page'].includes(cmd))
+    throw Error('usage: render.cjs bake|check|label|shapes|tubes|clips|vent|cinch|thick-ring|cinch-vent|all|still|page')
 }
 module.exports={frame,flush,VIEWS,PICK,project,lensFor,viewRun}
 if(require.main===module)main(process.argv.slice(2))
