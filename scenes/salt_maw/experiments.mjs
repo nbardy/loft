@@ -899,3 +899,37 @@ for(const [name,p] of now37){
  }
 }
 writeFileSync(resolve(root,'pearlproof.json'),JSON.stringify(deposition37.map((p,i)=>({id:'film'+String(i).padStart(2,'0'),...p,ext:'.png',size:'914x639',t:0})),null,2))
+
+const cusps38=[
+ ['Block',{tooth_tip:.812}],
+ ['Chisel',{cusp:.03,tooth_tip:.674,tooth_sweep:0}],
+ ['Round',{cusp:.362,tooth_tip:.54,tooth_sweep:.062}],
+ ['Delta',{cusp:.894,tooth_tip:.249,tooth_sweep:0}],
+ ['Hook',{cusp:.74,tooth_tip:.361,tooth_sweep:.274}],
+ ['Sweep',{cusp:.618,tooth_tip:.185,tooth_sweep:-.407}]]
+const spec38={...chip37,mineral_depth:.736,mark_z:34,mark_y:4.34,height:2.482,yaw:-.042,elevation:.052}
+const daylight38={...spec38,sun:-1.37,altitude:.67}
+const soft38={...spec38,cards:4,lamp_grid:3}
+const view38={...arc37,sun:-1.364,altitude:.493,yaw:-.237,mineral_depth:.736}
+const turn38={...rim28,...mirror34,...lid37,sun:-1.086,altitude:.829,mineral_depth:.736}
+const line38={...cusps38[4][1],renewal:.729,tooth_cycle:.19,mineral_depth:.736,teeth:.741}
+const test38={...clay36,...line38,channel:34}
+const views38=[['Studio',soft38],['Daylight',daylight38],['Window',view38],['Inside',turn38]]
+plan('cusps',cusps38.flatMap(([label,p])=>views38.map(([name,v])=>[label+'   /   '+name,{...v,...p}])),'787x626')
+plan('hooks',[-.402,-.179,0,.194,.41].flatMap(tooth_sweep=>[.167,.283,.416,.577,.84].map(tooth_tip=>['Lean '+tooth_sweep+'   /   '+tooth_tip,{...daylight38,tooth_tip,tooth_sweep,cusp:.74}])),'628x554')
+plan('generation',[0,.248,.519,.746,1].flatMap(renewal=>views38.map(([label,p])=>[label+'   /   '+renewal,{...p,...line38,renewal}])),'821x653')
+plan('gaps',Array.from({length:12},(_,i)=>[i+'/12',{...soft38,...line38,renewal:1,tooth_cycle:i/12,height:2.98}]),'885x691')
+plan('reachin',[[0,.38],[.274,1.23],[.38,2.25],[.69,2.63],[1,3.08]].flatMap(([renewal,row_depth])=>[[.345,.257],[-.24,.491],[-1.38,.356],[-1.024,1.063]].map(([sun,altitude])=>['Renewal '+renewal+'   /   '+row_depth+' m',{...arc37,...line38,renewal,row_depth,sun,altitude}])),'820x540')
+plan('nest',[.17,.4,.62,.84,1].flatMap(cusp=>[.17,.38,.613,.823].map(tooth_tip=>['Point '+cusp+'   /   Tip '+tooth_tip,{...turn38,...line38,cusp,tooth_tip,channel:34}])),'766x657')
+const proof38=Array.from({length:13},(_,i)=>['Cycle '+i+'/12',{...test38,renewal:1,tooth_cycle:i/12},0])
+for(const tooth_sweep of [-.42,.42])for(const cusp of [0,.42,.74,1])for(const tooth_tip of [.12,.96]){
+ proof38.push(['Limit',{...test38,cusp,tooth_sweep,tooth_tip,renewal:0},0])
+}
+for(const t of [3.45,6.564,8.113])proof38.push(['Moving',{...test38,action:1,inertia:.91,sway:.86,renewal:0},t])
+reads('cuspproof',proof38,'Shell','386x271')
+const chosen38={...line38,tooth_tip:.424,cusp:.678,tooth_sweep:.186,renewal:.637}
+function clock38(p){
+ return Array.from({length:48},(_,i)=>[i+'/48',{...p,...chosen38,renewal:1,tooth_cycle:i/48,height:2.802},0])
+}
+reads('renew',clock38(soft38),'Shell','1050x660')
+plan('renewlight',clock38(daylight38),'1050x660')

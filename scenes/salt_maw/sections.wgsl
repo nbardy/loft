@@ -12,6 +12,7 @@ fn profiles()->vec4f{return {{PROFILES}}();}
 fn contour()->vec4f{return {{CONTOUR}}();}
 fn hood_settings()->vec4f{return {{HOOD}}();}
 fn structure()->vec4f{return {{STRUCTURE}}();}
+fn generation()->vec4f{return {{REPLACEMENT}}();}
 fn dentition()->vec4f{return {{DENTITION}}();}
 {{SCORE}}
 @group(1) @binding(3) var<storage,read> SpringLag:array<SpringSample>;

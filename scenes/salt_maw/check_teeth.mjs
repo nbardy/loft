@@ -1,3 +1,4 @@
+import {crownSamples} from './geometry.mjs'
 import {readFileSync,writeFileSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
 import {resolve} from 'node:path'
@@ -16,39 +17,13 @@ function census(i){
   }
   return {rows,total:rows.reduce((a,b)=>a+b,0)}
 }
-const sub=(a,b)=>a.map((v,k)=>v-b[k])
-const lerp=(a,b,u)=>a.map((v,k)=>v*(1-u)+u*b[k])
-const cross=([x,y,z],[a,b,c])=>[y*c-z*b,z*a-x*c,x*b-y*a]
-const dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0)
 const percentile=(x,v)=>x.sort((a,b)=>a-b)[Math.floor((x.length-1)*v)]
 function relief(i,validate){
  const bytes=dump(i)
  const d=new Float32Array(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength))
  assert(d.every(Number.isFinite))
- const at=id=>[d[8*id],d[8*id+1],d[8*id+2],d[8*id+5]]
  const sides=[],signed=[],projection=[],errors=[]
- for(let v=139057;v<150721;v++){
-  const q=d[v*8+4]*240/(2*Math.PI)
-  const x=(Math.floor(q)%240+240)%240,u=q-Math.floor(q)
-  const p=at(v),s=p[3]
-  let upper=416
-  const station=y=>lerp(at(y*241+x),at(y*241+x+1),u)[3]
-  while(upper<575&&station(upper+1)>s)upper++
-  const k=upper*241+x
-  const a=at(k),b=at(k+1),c=at(k+241),e=at(k+242)
-  const top=lerp(a,b,u),bottom=lerp(c,e,u),diagonal=lerp(c,b,u)
-  const lower=s<diagonal[3]
-  const left=lower?diagonal:top,right=lower?bottom:diagonal
-  const f=Math.abs(left[3]-right[3])<1e-9?0:(left[3]-s)/(left[3]-right[3])
-  const support=lerp(left,right,f)
-  const delta=sub(p,support).slice(0,3)
-  const n=lower?cross(sub(c,e),sub(b,e)):cross(sub(c,a),sub(b,a))
-  // With D as the lower-right corner the two backward edges appear
-  // in the opposite order to the ABC orientation.
-  const h=(lower?-1:1)*dot(n,delta)/Math.max(1e-10,Math.hypot(...n))
-  const dist=Math.hypot(...delta)
-  const j=v-139057,ix=j%9,iy=Math.floor(j/9)%9,tooth=Math.floor(j/81)
-  const margin=ix===0||ix===8||iy===0||iy===8
+ for(const {ix,iy,tooth,margin,h,dist} of crownSamples(d)){
   const expected=margin?-.054:(.058+.111*iy/8)*(1-.08*Math.floor(tooth/48))*(1+.096*Math.sin(7.23*tooth+.41))*jobs[i].args.live.teeth
   if(margin){
     sides.push(h)

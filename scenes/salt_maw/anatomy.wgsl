@@ -214,12 +214,29 @@ fn seat_plate(turn:f32,slot:f32,pose:Pose)->Node {
     }
     return Node(vec4f(point,-2.),vec4f(TAU*turn,s,lip-s,0.));
 }
-fn flat_plate(i:u32,x:f32,y:f32,pose:Pose)->Node {
+fn cut_plate(i:u32,x:f32,y:f32,pose:Pose,row:f32,number:f32,chip:f32,lean:f32)->Node {
+    let form=generation();
     let profile=dentition();
-    let row=f32(i/48u);
-    let number=f32(i%48u);
-    let chip=sin(7.23*f32(i)+.41);
-    let lean=.042*sin(1.51*number+row)+.032*chip;
+    let centre=number+.5*row+.026*chip;
+    let angle=TAU*centre/48.;
+    let point=2.*x-1.;
+    let corner=(sqrt(point*point+.046)-.21447611)/.80826532;
+    let length_y=1.-mix(.1194*point*point,.59*corner,form.x);
+    let v=y*length_y;
+    let sweep=form.y*sin(3.*(angle-pose.jaw.z)+.49);
+    let width=.965*mix(1.,profile.z,v);
+    let u=(x-.5)*width+(lean+sweep)*v;
+    // Keep the pitch, taper and the station affine in v. A quadratic
+    // sweep can invert the end triangle on a sharply tapered plate.
+    let half_pitch=TAU/96.;
+    let edge=mix(cleft(angle-half_pitch,pose),cleft(angle+half_pitch,pose),u+.5);
+    let drift=.069*sin(5.*angle+.173)+.034*chip;
+    let socket=.61*edge-1.12-profile.x*(1.+.048*edge)+drift;
+    let bite=.896+.045*cos(f32(i)*1.73)+.082*lean;
+    return seat_plate((centre+u)/48.,socket-.655*row-bite*v,pose);
+}
+fn bent_plate(i:u32,x:f32,y:f32,pose:Pose,row:f32,number:f32,chip:f32,lean:f32)->Node {
+    let profile=dentition();
     let width=mix(.965,.965*profile.z,smoothstep(.18,1.,y));
     let turn=(number+.5*row+.026*chip+lean*y+(x-.5)*width)/48.;
     let a=TAU*turn;
@@ -229,7 +246,21 @@ fn flat_plate(i:u32,x:f32,y:f32,pose:Pose)->Node {
     let socket=.61*edge-1.12-profile.x*(1.+.048*edge)+drift;
     let bite=.789+.107*crown+.045*cos(f32(i)*1.73)+.082*lean;
     let s=socket-.655*row-bite*y;
-    let seat=seat_plate(turn,s,pose);
+    return seat_plate(turn,s,pose);
+}
+fn flat_plate(i:u32,x:f32,y:f32,pose:Pose)->Node {
+    let profile=dentition();
+    let form=generation();
+    let row=f32(i/48u);
+    let number=f32(i%48u);
+    let chip=sin(7.23*f32(i)+.41);
+    let lean=.042*sin(1.51*number+row)+.032*chip;
+    var seat:Node;
+    if form.x>=0. {
+        seat=cut_plate(i,x,y,pose,row,number,chip,lean);
+    }else{
+        seat=bent_plate(i,x,y,pose,row,number,chip,lean);
+    }
     let b=burrow_pose(seat.uv.y+pose.arc.x,pose.index);
     let radial=normalize(seat.pos.xyz-b.p);
     // Close every edge under the gum. At the last interval the swept
@@ -237,7 +268,9 @@ fn flat_plate(i:u32,x:f32,y:f32,pose:Pose)->Node {
     let rim=smoothstep(0.,.17,min(x,1.-x))*smoothstep(0.,.32,y)*(1.-smoothstep(.89,1.,y));
     let scale=(1.-.08*row)*(1.+.096*chip);
     let height=(.058+.111*y)*scale*profile.y;
-    let relief=mix(-.054,height,rim)-.17*(1.-smoothstep(0.,.22,profile.y));
+    let age=fract(form.w+.618033989*number+.311*sin(number*.734)+row/3.);
+    let deployed=smoothstep(.041,.35,age)*(1.-smoothstep(.71,.987,age));
+    let relief=mix(-.054,height,rim*mix(1.,deployed,form.z))-.17*(1.-smoothstep(0.,.22,profile.y));
     return Node(vec4f(seat.pos.xyz-radial*relief,-2.),vec4f(seat.uv.xyz,y));
 }
 fn comb(i:u32,x:f32,y:f32,pose:Pose)->Node {

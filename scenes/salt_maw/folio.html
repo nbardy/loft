@@ -35,6 +35,15 @@ input{accent-color:var(--rust);width:100%;margin:0;min-height:36px}output{font-v
 #run img{aspect-ratio:16/9}#run figcaption{font-size:13px}
 #pathControls{display:flex;align-items:center;gap:24px;margin-top:12px}
 #pathTime{min-width:70px}
+#eruption{aspect-ratio:1050/660;background:#241916}
+#teeth{scroll-margin-top:32px}
+#arches{aspect-ratio:16 / 2.6;margin-top:19px}
+#growthControls{display:flex;gap:16px;align-items:center}
+#growthControls button{min-width:5.4em}
+#cycle{flex:1;min-width:60px}
+#tipCount,#toothNumber{font-size:14px;color:var(--dim);font-variant-numeric:tabular-nums}
+#tipCount{display:block;margin-top:6px}
+#toothNumber{min-width:5em;text-align:right}
 .pair{display:grid;grid-template-columns:1.35fr 1fr;align-items:center;gap:6%}
 .pair>*{min-width:0}#split{position:relative}
 #split img{aspect-ratio:848/896}#revised{position:absolute;inset:0;clip-path:inset(0 0 0 50%)}
@@ -131,6 +140,19 @@ body:has(dialog[open]){overflow:hidden}
 <div class="row"><small>03 &nbsp; / &nbsp; Early</small><small>04 &nbsp; / &nbsp; Revised</small></div></div>
 <div><h3>Follow a single fold</h3><p>Drag the line across the shoulder. The third sculpt carried the uneven cut of the mouth down the whole animal. Keeping each ring level below the neck cleared the crosshatching in the light.</p>
 <a href="RESEARCH.md">Read the critique</a></div></div>
+<div class="pair sub" id="teeth"><figure>
+<img id="eruption" alt="Flat crowns growing through the wet lining in three staggered rows" loading="lazy">
+<figcaption>One full replacement cycle in 48 views. Time is compressed for this study.</figcaption>
+</figure><div>
+<b>At the lip</b><h3>Three rows in reserve</h3>
+<p>Follow the pale edge near the centre. As it wears away, another takes over behind it. The same arc is shown under a studio strip and in the desert.</p>
+<div class="choices" id="rowLight"></div>
+<canvas id="arches" width="960" height="156" aria-label="Height of the cutting edge above its socket for all 144 teeth in three rows. The bracket marks the centre of the photograph."></canvas>
+<output id="tipCount" for="cycle"></output>
+<div class="row" id="growthControls"><button id="grow" type="button">Play</button>
+<input id="cycle" type="range" min="0" max="47" value="8" step="1" aria-label="Tooth replacement phase"><output id="toothNumber" for="cycle"></output></div>
+<a href="boards/214-cusps.webp">Compare six cutting edges</a>
+</div></div>
 </section>
 <section id="print"><div class="gradeGrid"><div><b>03 &nbsp; / &nbsp; Light</b><h2>The colour of dust</h2>
 <p>Compare seven print stocks on one negative. Sienna uses the measured colour of the high sky, the dust, the horizon and the dark face of the animal.</p>
@@ -228,6 +250,44 @@ function choices(id,labels,display,fn){
 choices('forms',['Saddle','Wedge','Cup','Bell','Keel','Scallop'],s=>s,i=>{
  $('angles').innerHTML=['Axial','Three quarters','Profile','Reverse'].map((title,j)=>'<figure><img src="clay/c'+i+j+'.webp" alt="'+title+' clay"><figcaption>'+title+'</figcaption></figure>').join('')
 })
+{
+ const cycle=$('cycle'), play=$('grow'), chart=$('arches').getContext('2d')
+ let set='renew',timer=null
+ function step(){
+   const i=Number(cycle.value),row=data.tips[i]
+   $('eruption').src=still(set,i)
+   $('toothNumber').textContent=(i+1)+' / 48'
+   const h=Math.round(row.heights[34])
+   $('tipCount').textContent=row.count+' raised tips · '+Math.abs(h)+' mm '+(h<0?'below':'above')+' the gum at the mark'
+   chart.clearRect(0,0,960,156)
+   row.heights.forEach((h,j)=>{
+     const col=j%48,band=Math.floor(j/48)
+     const t=Math.max(0,Math.min(1,h/100))
+     const x=col*19.78+1+band*4,y=band*40+15
+     chart.fillStyle='rgb('+[51+194*t,37+165*t,30+105*t].map(Math.round).join(',')+')'
+     chart.fillRect(x,y,15,33)
+   })
+   chart.strokeStyle='#ff8843'
+   chart.lineWidth=3
+   chart.strokeRect(669,9,23,45)
+   chart.fillStyle='#ff8843'
+   chart.fillRect(673,0,15,4)
+ }
+ function stop(){
+   if(timer!==null)clearInterval(timer)
+   timer=null
+   play.textContent='Play'
+ }
+ play.onclick=()=>{
+   if(timer!==null){stop();return}
+   play.textContent='Pause'
+   timer=setInterval(()=>{cycle.value=(Number(cycle.value)+1)%48;step()},100)
+ }
+ choices('rowLight',['Strip light','Desert sun'],s=>s,i=>{set=i?'renewlight':'renew';step()})
+ cycle.oninput=()=>{stop();step()}
+ new IntersectionObserver(([v])=>{if(!v.isIntersecting)stop()}).observe($('teeth'))
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()})
+}
 choices('grades',data.stocks,a=>a[0]+'<div>'+a.slice(2).map(h=>'<i style="background:#'+h+'"></i>').join('')+'</div>',i=>{
  $('codes').textContent=data.stocks[i].slice(2).map(h=>'#'+h.toUpperCase()).join('  ')
  $('ev').onchange=()=>$('proof').src=still('bracket',i*3+Number($('ev').value))

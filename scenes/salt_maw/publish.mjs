@@ -18,6 +18,8 @@ groups[1].push(206,207)
 groups[2].push(204,205)
 groups[0].push(208,212)
 groups[2].push(209,210,211,213)
+groups[0].push(214,215,216,218,219)
+groups[1].push(217,220,221)
 let count=0
 const boards=readdirSync(resolve(root,'boards')).filter(x=>x.endsWith('.webp')).sort((a,b)=>parseInt(a,10)-parseInt(b,10)).map(x=>{
   const group=groups.findIndex(a=>a.includes(parseInt(x,10)))+1
@@ -72,14 +74,15 @@ const fields=flights.results.map(({rows:r},i)=>({
 }))
 fields.push({mm:pack('patchproof/patchproof000.bin'),net:ledger.rows.map(r=>r.sum),slip:ledger.rows.map(r=>r.exchange),poses:capture('action3')})
 const beats=read('whip/manifest.json').filter((_,i)=>i%3===0).map(j=>j.args.t)
-const html=readFileSync(resolve(src,'folio.html'),'utf8').replace('/*DATA*/null',()=>JSON.stringify({boards,stocks,rows,fields,beats,count,tones}))
+const tips=read('renew/projections.json')
+const html=readFileSync(resolve(src,'folio.html'),'utf8').replace('/*DATA*/null',()=>JSON.stringify({boards,stocks,rows,fields,beats,count,tones,tips}))
 const script=html.split('<script>')[1].split('</script>')[0]
 new Function(script)
 for(const file of ['NORTH_STAR.md','RESEARCH.md','README.md'])copyFileSync(resolve(src,file),resolve(root,file))
 const assets=new Set(['README.md','height.webp','veil.webp','grades/swatches.json','grades/agreement.json','selected/manifest.json','spine/frames.json'])
 for(const m of html.split('<script>')[0].matchAll(/(?:src|href|poster)="([^"#]+)"/g))assets.add(m[1])
 for(const [src] of boards)for(const folder of ['boards','previews'])assets.add(folder+'/'+src)
-for(const name of ['clay','whip','cards','cortex','bracket','action3','editions','tracked']){
+for(const name of ['clay','whip','cards','cortex','bracket','action3','editions','tracked','renew','renewlight']){
   for(const {args} of read(name+'/manifest.json'))assets.add(name+'/'+args.out)
 }
 for(const [name] of stocks)assets.add('grades/'+name+'.cube')

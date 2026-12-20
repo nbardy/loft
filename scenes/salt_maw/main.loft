@@ -23,6 +23,14 @@ fn profiles() -> v4 { [skew,palate,plating,scars] }
 param row_depth: f = -1 in -1..6
 param enamel: f = 0.58 in 0..1
 fn dentition() -> v4 { [row_depth,teeth,tooth_tip,enamel] }
+# Negative cusp selects the old plate that follows the entire socket.
+param cusp: f = -1 in -1..1
+param tooth_sweep: f = 0 in -0.42..0.42
+param renewal: f = 0 in 0..1
+param tooth_cycle: f = 0 in 0..1
+# Use the same phase bit pattern at both ends. A nested fract in a
+# sum let the GPU reassociate the period with the angular offsets.
+fn replacement() -> v4 { [cusp,tooth_sweep,renewal,select(tooth_cycle,0.0,tooth_cycle>=1.0)] }
 param saddle: f = 0 in -1..1
 param lip_roll: f = 0 in 0..1.3
 param vault: f = 0 in 0..1.35
@@ -65,7 +73,7 @@ schedule Main {
   table(Shell,row: Node,capacity: 150721)
   pass bend reads [FrameUniform,BurrowSpine] writes [Shell] {
     dispatch("shell.wgsl","sculpt",2356,arc: arc,form: build_form,valves: valves,
-      path: "../../stdlib/motion/burrow.wgsl",anatomy: "anatomy.wgsl",contour: contour,profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",dentition: dentition)
+      path: "../../stdlib/motion/burrow.wgsl",anatomy: "anatomy.wgsl",replacement: replacement,contour: contour,profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",dentition: dentition)
   }
   pass cast reads [FrameUniform,Shell,BurrowSpine] writes [SunMap] {
     draw("mesh.wgsl","sun_vertex","shadow",vertices: 884736,cull: none,

@@ -24,6 +24,7 @@ fn contour()->vec4f{return {{CONTOUR}}();}
 fn hood_settings()->vec4f{return {{HOOD}}();}
 fn structure()->vec4f{return {{STRUCTURE}}();}
 fn profiles()->vec4f{return {{PROFILES}}();}
+fn generation()->vec4f{return {{REPLACEMENT}}();}
 fn dentition()->vec4f{return {{DENTITION}}();}
 fn muscle_time()->f32{return select(-12.,event_time(),stage_settings().x>.5);}
 @group(1) @binding(4) var<storage,read> SpringLag:array<SpringSample>;

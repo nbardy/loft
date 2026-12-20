@@ -15,6 +15,7 @@ fn contour()->vec4f{return {{CONTOUR}}();}
 fn hood_settings()->vec4f{return {{HOOD}}();}
 fn structure()->vec4f{return {{STRUCTURE}}();}
 fn profiles()->vec4f{return {{PROFILES}}();}
+fn generation()->vec4f{return {{REPLACEMENT}}();}
 fn dentition()->vec4f{return {{DENTITION}}();}
 fn bed_mix()->f32 {return {{MIXING}}();}
 fn patch_domain()->vec4f {return {{DOMAIN}}();}
