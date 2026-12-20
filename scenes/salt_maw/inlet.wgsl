@@ -26,6 +26,9 @@ fn ring_settings()->vec2f{return {{BANDS}}();}
 {{OVALIZE}}
 {{ANATOMY}}
 {{FITTED}}
+@group(1) @binding(4) var<storage,read> Tension:array<f32>;
+{{MEMBRANE}}
+{{SETTLE}}
 var<workgroup> radius:array<f32,96>;
 var<workgroup> valley:array<vec3f,96>;
 var<workgroup> needed:u32;
@@ -41,7 +44,7 @@ var<workgroup> needed:u32;
     let a=pose.jaw.z+TAU*(f32(i)+.5)/96.;
     let edge=cleft(a,pose);
     let s=min(station,edge);
-    let tissue_point=tissue(a,s,edge,-1.,0.,pose);
+    let tissue_point=rest_on_bank(tissue(a,s,edge,-1.,0.,pose),pose.time);
     let b=burrow_pose(pose.arc.x+station,pose.index);
     let delta=tissue_point.pos.xyz-b.p;
     let spoke=vec2f(dot(delta,b.across),dot(delta,b.front));

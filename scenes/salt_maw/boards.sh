@@ -326,3 +326,6 @@ board quintet 306 "Under a moving loupe" "Each pair follows one real packet into
 board silt 307 "Sand against the bank" "Read across from the soft original edge into a sharp stream of grit. The last three columns let each large clump break apart. Look for the width where sand starts to look like water." 5 887 558
 board bread 308 "Crumbs of light" "The same five treatments from inside the throat. Keep an eye on the sky between the streams as well as the grains crossing the red light on the fold." 5 863 631
 board straw 309 "Torn out of the air" "See where a shutter can keep the throwing hand of the wind visible. At the right the clumps get so wide the stream starts to merge into a sheet." 5 930 512
+board tether 310 "How low the edge can hang" "The first column has one foot in the bank. Read across as the rolled muscle slackens and the other two take the weight. Look for the last line of sky under the near tip." 6 789 537
+board spokes 311 "Supports in the bank" "These marks come from the same six rims. Follow the forks of pressure on the far bank and the separate streak where the long toe starts to drag." 6 715 545
+board bankeye 312 "A head below the arch" "The eye is a little more than a metre and a half above the datum. Follow the shade across the scooping tip, down through the bright edge of the moving sand and up the far side of the jaw." 4 987 590

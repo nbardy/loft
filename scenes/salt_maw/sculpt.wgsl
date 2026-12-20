@@ -37,6 +37,9 @@ fn ring_settings()->vec2f{return {{BANDS}}();}
 {{OVALIZE}}
 {{ANATOMY}}
 {{FITTED}}
+@group(1) @binding(5) var<storage,read> Tension:array<f32>;
+{{MEMBRANE}}
+{{SETTLE}}
 fn plant(d:Node,t:f32)->Node {
     if diving() || t<6.8 || t>10.65 || d.uv.y< -9. {return d;}
     let p=d.pos.xyz;
@@ -56,7 +59,7 @@ fn plant(d:Node,t:f32)->Node {
     let pose=fitted_pose(0u,muscle_time());
     if i>=209162u {return;}
     if i<150721u {
-        Shell[i]=plant(animal_vertex(i,pose),pose.time);
+        Shell[i]=plant(rest_on_bank(animal_vertex(i,pose),pose.time),pose.time);
     } else if i<200322u {
         let j=i-150721u;
         let grid=vec2f(f32(j%257u)-128.,f32(j/257u)-96.);

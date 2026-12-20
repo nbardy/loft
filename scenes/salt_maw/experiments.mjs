@@ -1490,3 +1490,26 @@ function size58(series,base){
 plan('silt',size58([7.649,8.251,8.875,9.32,10.021],{...throat55,grit:.817}),'887x558')
 plan('bread',size58([8.37,8.875,9.35,9.881,10.319],{...outward56,mark_y:-8.71,focal_mm:15.25}),'863x631')
 plan('straw',size58([1.72,2.14,2.74,3.45,4.2],{...gust51,sun:1.136}),'930x512')
+
+const seat59={...throat55,grit:.815,grain_mm:9,crumble:.29,shutter:.0138,sag_m:1.64,fill:1,gut_mps:11.4,muscle:.44,grain:.265}
+const proof59={...seat59,rays:2,reflection_rays:2,grain:0,diffusion:0}
+logTables('stringproof',proof59,[
+ ['Bare',{sag_m:0},8.25,'Levers JawPrint Tension Shell'],
+ ['Fine',{sag_m:.24},8.25,'Bearings Tension JawPrint'],
+ ['Half',{sag_m:.57},8.25,'Bearings Tension JawPrint'],
+ ['Mid',{sag_m:1.16},8.25,'Bearings Tension JawPrint'],
+ ['Main',{},8.25,'Levers Bearings Tension JawPrint Pressure ForcedGrid Shell'],
+ ['First',{},7.58333333333,'Shell'],['Last',{},9.125,'Shell'],
+ ['Loose',{sag_m:4.21},8.25,'Bearings Tension JawPrint'],
+ ['Dive',{action:3},8.25,'Shell Bearings'],
+ ['Old',{sag_m:0,action:3},8.25,'Shell'],
+ ['Again',{focal_mm:90,yaw:-.8},7.95,'Bearings Tension JawPrint Pressure'],
+ ['Empty',{jaw_load:0},8.25,'Tension Pressure']
+],'371x217')
+const fits59=[0,.24,.57,1.16,1.64,4.21]
+const bed59=[7.188,7.594,8.241,8.742,9.209,9.83]
+plan('tether',bed59.flatMap(t=>fits59.map(sag_m=>[t+' s   /   '+(sag_m?sag_m+' m':'Free'),{...seat59,sag_m},t])),'789x537')
+plan('spokes',bed59.flatMap(t=>fits59.map(sag_m=>[t+' s   /   '+(sag_m?sag_m+' m':'Free'),
+ {...seat59,sag_m,cloud_view:13,grain:0,diffusion:0,yaw:-1.76,height:27.35,focal_mm:25.68,eye_m:18.15,rise:.078},t])),'715x545')
+plan('bankeye',[7.173,7.531,8.103,8.711,9.334,10.266].flatMap(t=>[-2.24,-1.795,-1.414,-.95].map(yaw=>[
+ t+' s   /   '+Math.round(57.296*yaw)+' deg',{...seat59,eye_m:1.638,yaw,rise:.231,focal_mm:24.52,height:15.85,stock:8,exposure:.12,sun:1.139},t])),'987x590')

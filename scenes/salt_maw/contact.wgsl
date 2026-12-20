@@ -30,6 +30,9 @@ fn ring_settings()->vec2f{return {{BANDS}}();}
 {{OVALIZE}}
 {{ANATOMY}}
 {{FITTED}}
+@group(1) @binding(6) var<storage,read> Tension:array<f32>;
+{{MEMBRANE}}
+{{SETTLE}}
 {{SAMPLE}}
 {{PATCH}}
 {{DEPOSIT}}
@@ -49,7 +52,7 @@ fn ring_settings()->vec2f{return {{BANDS}}();}
         let tick=168u+6u*j;
         let t=f32(tick)/24.;
         let pose=fitted_pose(tick+1u,t);
-        let p=animal_vertex(i,pose).pos.xyz;
+        let p=rest_on_bank(animal_vertex(i,pose),t).pos.xyz;
         let gap=p.y-bed(p.xz,t);
         let damp=1.-smoothstep(-.23,1.02,gap);
         trace=max(.9*trace,damp);
