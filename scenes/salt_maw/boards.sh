@@ -259,3 +259,8 @@ board wearing 243 "The inside of a cut" "Six patches under the strip light. The 
 board fissures 244 "A lens on the first crack" "Each row approaches one split selected on the actual mesh. The field contracts from 4.29 metres to 87 millimetres. At that scale the base of the cut fills the frame." 4 764 487
 board sanding 245 "Under the horn" "Hold six points on the collar. From left to right a narrow split wears through the protective layer and a fine, raised edge catches the light." 5 737 509
 board armature 246 "Attached to the moving skin" "Three splits through the same six phases of motion. Look at the angle of the valley on either side as the bend travels beneath the camera." 6 781 464
+board lowair 247 "Let the bend touch the ground" "Across each row the dust thins. Down the sheet it reaches higher. Keep the turn at the foot of the animal dark enough to read all the way to the dune." 5 824 877
+board castair 248 "A shadow through the air" "Read total opacity, sun and shade in the dust, scattered light, then the finished view. In the second row a dark shaft runs from the body towards the camera." 4 962 514
+board sundust 249 "The glancing beam" "Turn the sun from the side to directly behind the animal. Moving right the dust throws more light forwards. The same veil can hide one leg of the bend." 5 803 458
+board outrun 250 "Wind through the shadow" "From above, follow a thin layer of dust as the wind turns. Stronger streaks to the right. The last view in each row puts them back into the light." 4 908 547
+board tumble 251 "Through the wake" "The old mist, the new low dust and a second sun position. Look for the far dune in the middle and the light held up by the lifted sand as the head curls back." 3 1017 494

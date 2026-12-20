@@ -1,3 +1,7 @@
+@group(1) @binding(2) var<storage,read> LayerLight:array<vec4f>;
+fn layer_settings()->vec4f{return {{LAYER}}();}
+{{BOX}}
+{{LOW}}
 fn plume()->vec4f {return {{PLUME}}();}
 {{GRID}}
 @group(1) @binding(0) var<storage,read_write> HazeField:array<vec2u>;
@@ -19,17 +23,7 @@ fn filtered_density(i:vec3i)->f32 {
     return .4*raw_density(i)+.1*(raw_density(i+x)+raw_density(i-x)
         +raw_density(i+y)+raw_density(i-y)+raw_density(i+z)+raw_density(i-z));
 }
-fn sun_coverage(p:vec3f)->f32 {
-    let q=key_clip(p);
-    if max(abs(q.x),abs(q.y))>.98 {return 1.;}
-    let uv=(vec2f(.5,-.5)*q.xy+.5)*vec2f(textureDimensions(SunMap));
-    var result=0.;
-    for(var k=0u;k<4u;k++){
-        let d=13.*(vec2f(f32(k%2u),f32(k/2u))-.5);
-        result+=.25*step(q.z-.00067,textureLoad(SunMap,vec2i(uv+d),0));
-    }
-    return result;
-}
+{{SUNLIGHT}}
 @compute @workgroup_size(128) fn illuminate(@builtin(global_invocation_id) id:vec3u){
     let j=id.x;
     let ctrl={{CLOUDS}}();
@@ -58,7 +52,7 @@ fn sun_coverage(p:vec3f)->f32 {
     }
     let beam=exp(-st.z*tau);
     var light=0.;
-    if sigma>0. {light=sigma*sun_coverage(p)*beam;}
+    if sigma>0. {light=sigma*sun_coverage(p)*beam*floor_transmittance(p);}
     // A rational curve gives extra codes to the thin edge of the cloud.
     // It also avoids relying on the optional half-float packing feature.
     let pair=vec2f(sigma,light);

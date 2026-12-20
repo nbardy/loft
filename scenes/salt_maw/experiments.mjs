@@ -680,10 +680,16 @@ for(const [label,p,t] of lensTest29){
 }
 lensproof.push(lensproof[0])
 writeFileSync(resolve(root,'lensproof.json'),JSON.stringify(lensproof.map((p,i)=>({id:'lens'+String(i).padStart(2,'0'),...p})),null,2))
-function level29(focal_mm,yaw,metres=14.5){
- const height=60.2,rise=.108,zoom=focal_mm/24
+// Solve for a physical eye height after the gate shift. Reusing a
+// tilt at a lower shift put the whole camera below the front dune.
+function level(p,metres){
+ const {height,rise,focal_mm}=p,zoom=focal_mm/24
  const elevation=Math.asin((metres-18)/(height*Math.hypot(zoom,rise)))-Math.atan2(rise,zoom)
- return {...seal28,transport:.79,foredune:.847,height,rise,yaw,elevation,focal_mm,pan:-.046}
+ if(!Number.isFinite(elevation)||p.closeup||p.mount||p.action===2||p.action===4)throw Error('Need a reachable orbit about the main vent')
+ return {...p,elevation}
+}
+function level29(focal_mm,yaw,metres=14.5){
+ return level({...seal28,transport:.79,foredune:.847,height:60.2,rise:.108,yaw,focal_mm,pan:-.046},metres)
 }
 plan('level',[-.22,-.063,.066,.238,.451].flatMap(yaw=>optical29.map(focal_mm=>[Math.round(yaw*57.3)+' deg    /    '+focal_mm+' mm',level29(focal_mm,yaw)])),'852x785')
 plan('loweye',[8.95,11.61,14.5,19.02,24.76].flatMap(h=>[17,31,48,62].map(f=>[h+' m    /    '+f+' mm',level29(f,.046,h)])),'792x812')
@@ -1048,3 +1054,28 @@ for(const [kind,source] of [['Set back',biteStudy[30]],['Shallow',biteStudy[31]]
  for(let j=0;j<16;j++)witness42.push({label:kind,live,dump:'Shell',t:7+.25*j})
 }
 writeFileSync(resolve(root,'burialproof.json'),JSON.stringify(witness42.map((r,i)=>({...r,id:'expose'+i,size:'296x224'})),null,2))
+
+const selected43={...print42,carapace:.57,spacing:2.08,collar_rate:.56,cant_m:-1.18,sun:.386,altitude:.262,grain:.625}
+const weather43={...selected43,dust_path_m:54,dust_height_m:2.4,phase_g:.48,gusts:.78}
+const tests43=[
+ ['Horizontal',0,0,{}],['Camera',0,0,{yaw:-1.08,rise:-.27}],['Halved',0,0,{dust_path_m:108}],
+ ['Corner',Math.PI/4,Math.atan(1/Math.SQRT2),{}],['High',2.51,1.5,{}],['Low',-.8312,.0484,{}],
+ ['Lift',.193,.228,{action:1,gusts:.913},3.82],['Feed',1.114,.051,{action:1,gusts:1.137},7.638],
+ ['Dive',2.406,.161,{action:3,gusts:.771},6.58],['Below',-2.909,-.175,{dust_height_m:5.6}]]
+const field43=tests43.flatMap(([label,sun,altitude,p,t=0])=>['LayerLight','Shell'].map(dump=>({label,t,dump,live:{...weather43,
+  gusts:0,grain:0,diffusion:0,cloud_view:8,rays:2,reflection_rays:2,sun,altitude,...p}})))
+writeFileSync(resolve(root,'airproof.json'),JSON.stringify(field43.map((r,i)=>({...r,id:'g'+i,ext:'.png',size:'368x232'})),null,2))
+plan('lowair',[.87,1.837,3.16,4.801,7.01].flatMap(dust_height_m=>[18,36,54,105,249].map(dust_path_m=>[
+ dust_height_m+' m    /    '+dust_path_m+' m',{...weather43,dust_height_m,dust_path_m}])),'824x877')
+const valley43=level({...weather43,focal_mm:43.17,height:38.17,pan:-.213,rise:-.292,sun:.176,altitude:.117},10.6)
+const dust43=[
+ ['From the side',{}],['Forward',{sun:1.33}],['Across the bend',{sun:-.31}],['Oblique',level({...valley43,rise:-.191,pan:.09,yaw:-.14},7.5)],
+ ['Turned away',{sun:-1.38}]]
+plan('castair',dust43.flatMap(([label,p])=>[9,8,1,0].map((cloud_view,j)=>[label+'   /   '+['Total','Low','Scatter','Print'][j],{...valley43,...p,dust_path_m:26,dust_height_m:4.74,cloud_view}])),'962x514')
+plan('sundust',[.075,.492,.838,1.208,1.572].flatMap(sun=>[-.48,0,.37,.62,.82].map(phase_g=>[Math.round(sun*57.296)+' deg    /    '+phase_g,{...valley43,dust_path_m:29,dust_height_m:4.21,phase_g,sun}])),'803x458')
+const down43={...weather43,mount:4,mark_x:-9,mark_y:.4,mark_z:19,height:51.62,focal_mm:36,yaw:.24,elevation:1.265,pan:0,rise:0,sun:.735,altitude:.264,dust_path_m:16,dust_height_m:4.19}
+plan('outrun',[[0,0],[-5.117,.37],[-2.6,2.47],[.48,-3.71],[4.117,3.16]].flatMap(([wind_x,wind_z],i)=>[
+  [.54,8],[1.18,8],[1.8,8],[1.8,0]].map(([gusts,cloud_view])=>[['Still','West','North west','South','North east'][i]+'    /    '+(cloud_view?'Gust '+gusts:'Light'),{...down43,gusts,cloud_view,wind_x,wind_z}])),'908x547')
+const moving43=level({...weather43,action:1,height:60.4,pan:-.28,rise:.049,sun:.55,altitude:.196,sway:.86,inertia:.87,blowing_sand:.59},10.3)
+plan('tumble',[[1,1.782],[1,2.763],[1,3.993],[1,6.78],[1,7.716],[3,5.52],[3,6.79],[3,7.389],[3,10.043]].flatMap(([action,t])=>[
+  ['Early mist',{dust_path_m:0,linear_air:1}],['Low sun',{}],['Backlight',{sun:1.213,dust_path_m:34,phase_g:.65}]].map(([label,p])=>[t+' s    /    '+label,{...moving43,...p,action},t])),'1017x494')

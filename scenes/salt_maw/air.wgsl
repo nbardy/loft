@@ -1,3 +1,7 @@
+@group(1) @binding(5) var<storage,read> LayerLight:array<vec4f>;
+fn layer_settings()->vec4f{return {{LAYER}}();}
+{{BOX}}
+{{LOW}}
 @group(1) @binding(1) var<storage,read> ViewFrame:array<vec4f>;
 @group(1) @binding(2) var<storage,read> HazeField:array<vec2u>;
 {{LAYOUT}}
@@ -207,12 +211,27 @@ fn rim_trace(uv:vec2f)->vec4f {
     }
     var over_grains=grain_colour;
     if st.y>0. && st.z>0. {
-        let begin=max(0.,dot(c.aim-eye,ray)-60.);
-        let end=min(distance_m,begin+120.);
+        let settings=layer_settings();
+        let have_low=settings.x>0.;
+        var begin=max(0.,dot(c.aim-eye,ray)-60.);
+        var end=min(distance_m,begin+120.);
+        if have_low {
+            // Intersect the union of the bed and the taller launch plume.
+            let inv=1./select(ray,vec3f(1.e-9),abs(ray)<vec3f(1.e-9));
+            let a=(LOW_MIN-eye)*inv;
+            let b=(vec3f(90,56,94)-eye)*inv;
+            let lo=min(a,b);
+            let hi=max(a,b);
+            begin=max(0.,max(lo.x,max(lo.y,lo.z)));
+            end=min(distance_m,min(hi.x,min(hi.y,hi.z)));
+        }
         let active_event=st.x>.5 && t>.94 && t<spray_end()+.5;
         let has_grains=active_event && clouds.x>0. && t<spray_end();
         let local=!diving() && has_grains && t>=7.03 && t<=10.84;
-        let steps=select(select(40u,72u,has_grains),116u,local);
+        var steps=select(select(40u,72u,has_grains),116u,local);
+        if have_low && !local {
+            steps=max(steps,min(134u,u32(ceil(max(0.,end-begin)/1.7))));
+        }
         let wide=max(0.,end-begin)/f32(steps);
         let centre=dot(vec3f(-31.5,6.11,1.1)-eye,ray);
         let near=clamp(centre-14.,begin,max(begin,end));
@@ -223,6 +242,14 @@ fn rim_trace(uv:vec2f)->vec4f {
         let forward=pow(saturate(.5+.5*dot(ray,key())),6.);
         let illumination=vec3f(.87,.584,.317)+clouds.z*vec3f(.31,.30,.257)*forward;
         let occluded=vec3f(.465,.238,.134)+.088*clouds.z*forward;
+        let g=settings.z;
+        let d=max(.001,1.+g*g-2.*g*dot(ray,key()));
+        let phase=(1.-g*g)/(4.*d*sqrt(d));
+        let direct=vec3f(2.97,2.23,1.51)*phase;
+        let ambient=vec3f(.181,.107,.061);
+        let albedo=vec3f(.86,.64,.367);
+        var integrated=vec3f(0);
+        let position=select(.5+.73*grain,fract(.5+grain+.618033989*(taps.x-1.)),have_low);
         for(var j=0u;j<steps;j++){
             var step_m=wide;
             var start=begin+wide*f32(j);
@@ -239,23 +266,37 @@ fn rim_trace(uv:vec2f)->vec4f {
                 }
             }
             if step_m<=0. {continue;}
-            let loc=eye+ray*(start+(.5+.73*grain)*step_m);
-            if loc.y>55. || loc.y< -8. {continue;}
+            let loc=eye+ray*(start+position*step_m);
+            if loc.y>55. || loc.y<select(-8.,-9.,have_low) {continue;}
             var haze=vec2f(0);
             if loc.y<24. {
-                let mist=.056*exp(-.061*loc.y*loc.y-.00113*dot(loc.xz,loc.xz));
-                haze.x=mist*(.61+.75*grain3(.24*loc));
+                if !have_low {
+                    let mist=.056*exp(-.061*loc.y*loc.y-.00113*dot(loc.xz,loc.xz));
+                    haze.x=mist*(.61+.75*grain3(.24*loc));
+                }
                 if active_event {haze+=powder(loc,t)*mix(vec2f(1.),vec2f(.54,.083),clouds.x);}
             }
+            var low=vec3f(0);
+            if have_low && loc.y<28. {low=low_field(loc);}
             var suspended=vec2f(0);
-            if has_grains {suspended=clouds.x*light_at(loc).xy;}
-            let extinction=haze.x+haze.y+suspended.x;
+            var beam=1.;
+            if has_grains {
+                let airborne=light_at(loc);
+                suspended=clouds.x*airborne.xy;
+                beam=mix(1.,airborne.z,clouds.x);
+            }
+            let extinction=haze.x+haze.y+suspended.x+low.x;
             if extinction<.00001 {continue;}
             let amount=1.-exp(-extinction*step_m*st.z);
             let bright=vec3f(.94,.71,.46)+.08*sun;
             let umber=mix(vec3f(.52,.284,.145),vec3f(.93,.66,.36),saturate(.32+.046*loc.y+.026*loc.x));
             let source=occluded*suspended.x+(illumination-occluded)*suspended.y;
-            let inscatter=air_light((haze.x*bright+haze.y*umber+source)/extinction);
+            var inscatter=air_light((haze.x*bright+haze.y*umber+source)/extinction);
+            if have_low {
+                let lit=low.y*beam+suspended.y+.59*(haze.x+haze.y);
+                inscatter=albedo*(ambient+direct*lit/extinction);
+                integrated+=tr*amount*vec3f(low.x,low.y*beam,low.x-low.y*beam)/extinction;
+            }
             // Save the integral only as far as the transparent grains.
             // Splitting the hit step avoids a visible jump on a long pan.
             let partial=clamp(grain_distance-start,0.,step_m);
@@ -272,6 +313,8 @@ fn rim_trace(uv:vec2f)->vec4f {
             case 1u:{return vec4f(scattered,1.);}
             case 2u:{return vec4f(vec3f(beams.x),1.);}
             case 3u:{return vec4f(beams.y,beams.x*.73,beams.x-beams.y,1.);}
+            case 8u:{return vec4f(integrated,1.);}
+            case 9u:{return vec4f(1.-tr,integrated.x,beams.x,1.);}
             default:{}
         }
         c0=tr*c0+scattered;

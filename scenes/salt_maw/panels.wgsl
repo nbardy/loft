@@ -1,3 +1,7 @@
+@group(1) @binding(3) var<storage,read> LayerLight:array<vec4f>;
+fn layer_settings()->vec4f{return {{LAYER}}();}
+{{BOX}}
+{{LOW}}
 fn plume()->vec4f {return {{PLUME}}();}
 {{GRID}}
 struct Node { pos:vec4f, uv:vec4f }
@@ -36,7 +40,7 @@ fn reached(f:Footprint)->f32 {
             }
         }
     }
-    return vis*facing*mix(1.,light_at(f.p).z,{{CLOUDS}}().x);
+    return vis*facing*mix(1.,light_at(f.p).z,{{CLOUDS}}().x)*floor_transmittance(f.p);
 }
 @compute @workgroup_size(64) fn expose(@builtin(global_invocation_id) id:vec3u){
     let i=id.x;

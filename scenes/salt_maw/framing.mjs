@@ -37,7 +37,7 @@ function fitLens(vertices,lens,gate){
 }
 // A correctly fitted gate can still look out from beneath the dunes.
 // Sample the same two affine halves as the Loft terrain mesh.
-function ground(vertices,x,z){
+export function ground(vertices,x,z){
  function height(i,j,k=1){return vertices[8*(150721+257*j+i)+k]}
  if(x<height(0,0,0)||x>height(256,0,0)||z<height(0,0,2)||z>height(0,192,2))return null
  let i=0,j=0
@@ -77,7 +77,7 @@ export function fit(vertices,lens,gate={}){
 export function plan(name,entries,size){
  writeFileSync(resolve(root,name+'.json'),JSON.stringify(entries.map(([label,live,t=0],i)=>({label,id:name+String(i).padStart(3,'0'),live,size,t})),null,2))
 }
-if(fileURLToPath(import.meta.url)===resolve(process.argv[1])){
+if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
  const families=read('families.json')
  const rows=families.map(({label,live},i)=>({label,live,verts:shell('familyproof',i)}))
  const directions=[

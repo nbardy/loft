@@ -105,7 +105,7 @@ fn integration() -> v4 {
     let n=floor(samples+0.5)
     [min(n,floor(subframe+0.5)),n,aperture_mm,subpixel]
 }
-fn scene_light() -> f { max(linear_air,samples-1.0) }
+fn scene_light() -> f { select(max(linear_air,samples-1.0),1.0,dust_path_m>0.0) }
 # 0 orbit, 1 mantle, 2 tooth, 3 terrain, 4 world. On a chart the
 # coordinates are column, row and (only for a tooth) plate index.
 param mount: f = 0 in 0..4
@@ -261,7 +261,14 @@ fn flight() -> v4 { [coat,cling,impulse,carry] }
 param suspension: f = 1 in 0..1
 param opacity: f = 1.35 in 0..4
 param backlight: f = 0.84 in 0..2
-param cloud_view: f = 0 in 0..7
+# Zero keeps the original art-directed mist. Otherwise specify the
+# horizontal mean free path in metres at the surface of the dunes.
+param dust_path_m: f = 0 in 0..400
+param dust_height_m: f = 2.4 in 0.35..8
+param phase_g: f = 0.48 in -0.55..0.86
+param gusts: f = 0.78 in 0..1.8
+fn low_layer() -> v4 { [dust_path_m*sand,dust_height_m,phase_g,gusts] }
+param cloud_view: f = 0 in 0..9
 fn fog_settings() -> v4 { [suspension,opacity,backlight,cloud_view] }
 param splay: f = 0.8 in 0..0.93
 param crust: f = 1.2 in 0..2
@@ -303,7 +310,7 @@ param lamp_turn: f = 0 in -3.2..3.2
 param lamp_power: f = 1 in 0..4
 param lamp_grid: f = 3 in 0..5
 fn softboxes() -> v4 { [floor(cards+0.5),lamp_turn,lamp_power,lamp_grid] }
-fn diffuse_transport() -> f { select(transport,1.0,reflection+exit_dye+mineral_depth+rim_gain+brow_gain+vermilion>0.0) }
+fn diffuse_transport() -> f { select(transport,1.0,reflection+exit_dye+mineral_depth+rim_gain+brow_gain+vermilion+dust_path_m>0.0) }
 fn trace_options() -> v2 { [max(max(diffuse_transport(),trace_channel()-19.0),floor(cards+0.5)),sand] }
 fn transfer() -> v4 { [min(1.0,max(diffuse_transport(),trace_channel()-22.0)),rays,sun_disc,bounces] }
 param blush: f = 0 in 0..4
@@ -321,6 +328,7 @@ fn canopy(d:rgb) -> rgb {
 
 struct Node { pos: v4, uv: v4 }
 struct PrintRow { value: u }
+struct Concentration { value: f }
 struct Ejection { start: v4, velocity: v4, record: v4 }
 struct Setting { value: v4 }
 struct Mote { p: v4, d: v4 }
@@ -438,21 +446,34 @@ schedule Main {
       score: "score.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",sun: "sun.wgsl",
       surface: "",core: "",tissue: "",noise: "",profiles: profiles,structure: structure,hood: hood,rugae: "",clouds: fog_settings,plume: plume,grid: "",volume: "",feeding: feeding,current: current,lighting: lighting)
   }
-  pass light_spray reads [FrameUniform,DustDensity,SunMap] writes [HazeField] {
+  table(FloorDust,row: Concentration,capacity: 344064)
+  pass low_air reads [FrameUniform,Shell] writes [FloorDust] {
+    dispatch("loft_dust.wgsl","atmosphere",224,box: "dust_grid.wgsl",bed: "ground_height.wgsl",
+      noise: "../../stdlib/noise/value3.wgsl",layer: low_layer,stage: stage,weather: weather)
+  }
+  table(LayerLight,row: Setting,capacity: 344064)
+  pass light_layer reads [FrameUniform,FloorDust,SunMap] writes [LayerLight] {
+    dispatch("layer_sun.wgsl","illuminate_air",2688,stops: stops,sun: "sun.wgsl",box: "dust_grid.wgsl",
+      sunlight: "sun_coverage.wgsl",integral: "../../stdlib/lighting/voxel_path.wgsl",layer: low_layer,stage: stage)
+  }
+  pass light_spray reads [FrameUniform,DustDensity,LayerLight,SunMap] writes [HazeField] {
     dispatch("illuminate.wgsl","illuminate",3840,stops: stops,stage: stage,valves: valves,feeding: feeding,
+      box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,sunlight: "sun_coverage.wgsl",
       score: "score.wgsl",sun: "sun.wgsl",plume: plume,grid: "voxel.wgsl",clouds: fog_settings)
   }
   table(Panels,row: DiffusePanel,capacity: 1920)
-  pass expose_lining reads [FrameUniform,Shell,HazeField,SunMap] writes [Panels] {
+  pass expose_lining reads [FrameUniform,Shell,HazeField,LayerLight,SunMap] writes [Panels] {
     dispatch("panels.wgsl","expose",30,stops: stops,stage: stage,valves: valves,
+      box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,
       score: "score.wgsl",sun: "sun.wgsl",lighting: lighting,
       plume: plume,grid: "voxel.wgsl",clouds: fog_settings,volume: "volume.wgsl")
   }
   panel_exchange(1920)
   table(VertexLamps,row: VertexLamp,capacity: 200322)
   table(Through,row: Setting,capacity: 200322)
-  pass catch_sun reads [FrameUniform,Shell,QuadBvh,HazeField] writes [VertexLamps,Through] {
+  pass catch_sun reads [FrameUniform,Shell,QuadBvh,HazeField,LayerLight] writes [VertexLamps,Through] {
     dispatch("daylight.wgsl","expose_mesh",3131,dentition: dentition,transport: transfer,lighting: lighting,chart: "charts.wgsl",
+      box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,
       trace: "../../stdlib/render/indexed_bvh.wgsl",basis: "../../stdlib/lighting/mesh_basis.wgsl",
       stops: stops,stage: stage,valves: valves,
       score: "score.wgsl",sun: "sun.wgsl",
@@ -499,14 +520,16 @@ schedule Main {
   pass clear_grains reads [FrameUniform] writes [GrainLayer] {
     draw("clear_grains.wgsl","screen","empty",vertices: 3,cull: none)
   }
-  pass grains reads [FrameUniform,ViewFrame,AirGrains,HazeField,SunMap,Z] writes [GrainLayer] {
+  pass grains reads [FrameUniform,ViewFrame,AirGrains,HazeField,LayerLight,SunMap,Z] writes [GrainLayer] {
     draw("grains.wgsl","scatter","grain_color",vertices: 1327104,cull: none,blend: additive,
+      box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,
       stops: stops,mode: mode,stage: stage,valves: valves,
       score: "score.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",sun: "sun.wgsl",
       clouds: fog_settings,plume: plume,grid: "voxel.wgsl",volume: "volume.wgsl",noise: "../../stdlib/noise/value3.wgsl",current: current)
   }
-  pass develop reads [FrameUniform,Grade,ViewFrame,HazeField,ProbeHits,RimTrace,Plate,Z,GrainLayer,Negative] writes [Negative] {
+  pass develop reads [FrameUniform,Grade,ViewFrame,HazeField,ProbeHits,RimTrace,LayerLight,Plate,Z,GrainLayer,Negative] writes [Negative] {
     draw("air.wgsl","screen","print_plate",vertices: 3,cull: none,mode: mode,current: current,layout: "probe.wgsl",
+      box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,
       rig: softboxes,integration: integration,linear: scene_light,
       country: country,wind: sweep,hills: "landscape.wgsl",veil: "crest_dust.wgsl",
       weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",clouds: fog_settings,plume: plume,grid: "voxel.wgsl",volume: "volume.wgsl",

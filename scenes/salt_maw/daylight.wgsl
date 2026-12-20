@@ -1,3 +1,7 @@
+@group(1) @binding(5) var<storage,read> LayerLight:array<vec4f>;
+fn layer_settings()->vec4f{return {{LAYER}}();}
+{{BOX}}
+{{LOW}}
 {{BASIS}}
 {{CHART}}
 struct VertexLamp { position:vec4f, axis:vec4f, albedo:vec4f, source:vec4f }
@@ -72,7 +76,7 @@ fn mean_colour(p:Node,land:bool)->vec3f {
     let disc=1.-cos(ctl.z);
     let count=select(max(1u,u32(round(ctl.y))),1u,ctl.z<.0001);
     let rotation=phase_shift(i+0x7199u);
-    let attenuation=mix(1.,light_at(p.pos.xyz).z,{{CLOUDS}}().x);
+    let attenuation=mix(1.,light_at(p.pos.xyz).z,{{CLOUDS}}().x)*floor_transmittance(p.pos.xyz);
     let sigma={{LIGHTING}}().y*vec3f(1.,2.39,3.78);
     // A binary depth limit appears as a dark circle in translucent tissue.
     let taper=smoothstep(-11.,-4.,p.uv.y)*(1.-smoothstep(9.5,18.5,p.uv.z));
