@@ -133,3 +133,8 @@ board gap 123 "A window onto the hollow" "Slide the two ridges along the ground.
 board country 124 "Past the vent" "Without the creature, read the scale of the country. The rows increase the height of the distant dunes. The columns turn the sun." 4 870 464
 board terrainlight 125 "Light along a torn crest" "At a low sun angle the foreground blade turns into a dark wedge. The warm channel at its upper edge persists while the jaw fills with shadow." 4 714 764
 board crossing 126 "The animal passes the foreground" "Compare each time at three eye heights. The closest ridge should frame a burst of sand, then open up as the animal turns." 3 896 490
+board dunegrain 127 "Ribs along a wind face" "Near the surface, the sharp short stroke sits above a slower undulation. At a distance the marks merge. The sun turns down the page." 4 866 464
+board saltwind 128 "The first metre of air" "A separate layer of pale, moving grains runs along the crest. Each row carries more dust to the right. Look at the gap below the distant hills." 4 866 464
+board slipface 129 "The sheltered face" "Lower the light behind the crest. Move from the bare dune to a blowing surface. Each column uses the same load of sand." 4 768 830
+board warmbank 130 "The light on two lips" "The near dune has a narrow line of windblown light. On the animal, the same sun picks out the red edge of the tongue." 4 738 806
+board windlift 131 "Crosswind" "The same wind moves the thin veil at the left edge, carries the shower off the shoulder and changes where it falls. Read downward for time." 3 852 474

@@ -6,6 +6,8 @@ fn plume()->vec4f {return {{PLUME}}();}
 {{VOLUME}}
 {{NOISE}}
 {{DEPOSIT}}
+{{HILLS}}
+{{VEIL}}
 {{GRADE}}
 {{PRESS}}
 fn arc_settings()->vec4f{return {{ARC}}(frame.eye.w);}
@@ -95,6 +97,9 @@ fn develop_linear(hdr:vec3f)->vec3f {
     let t=event_time();
     let st=stage_settings();
     let clouds={{CLOUDS}}();
+    let load={{WIND}}().y*st.y*st.z;
+    var drift=0.;
+    if load>0. {drift=load*crest_dust(eye,ray,distance_m,t,{{COUNTRY}}(),{{WEATHER}}().xy);}
     let deposit=textureLoad(GrainLayer,ix,0);
     let denom=max(1e-7,deposit.w);
     let grain_alpha=1.-exp(-deposit.w);
@@ -106,6 +111,10 @@ fn develop_linear(hdr:vec3f)->vec3f {
         case 6u:{
             let packed=min(65534u,u32(round(65535.*deposit.w/(.33+deposit.w))));
             return vec4f(vec2f(f32(packed&255u),f32(packed>>8u))/255.,0.,1.);
+        }
+        case 7u:{
+            let code=min(65534u,u32(round(65535.*drift/(.5+drift))));
+            return vec4f(vec2f(f32(code&255u),f32(code>>8u))/255.,0.,1.);
         }
         default:{}
     }
@@ -197,6 +206,11 @@ fn develop_linear(hdr:vec3f)->vec3f {
         c0=tr*c0+scattered;
     }
     c0=mix(c0,over_grains,grain_alpha);
+    // The drift lies on the camera side of the two vents in the wide
+    // compositions. The depth limit keeps it off an intervening surface.
+    let low_sun=saturate(.35+1.3*key().y+.43*sun);
+    let lift=mix(vec3f(.77,.426,.21),vec3f(1.065,.826,.506),low_sun);
+    c0=mix(c0,lift,1.-exp(-drift));
     let vignette=1.-.19*falloff*falloff;
     let exposed=saturate(c0*vignette);
     let value=dot(exposed,vec3f(.25,.65,.10));

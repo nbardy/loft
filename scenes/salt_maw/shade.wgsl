@@ -160,7 +160,11 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
         let raking=max(0.,dot(n,key()))*ground_shadow(p,n);
         return vec4f(vec3f(.59,.51,.42)*(.19+.84*raking),1);
     }
-    if f.pos.w>2. {return vec4f(desert(p,n,view,ground_shadow(p,n)*attenuation,fp,f.uv.zw),1);}
+    if f.pos.w>2. {
+        let sun=ground_shadow(p,n)*attenuation;
+        let ground=desert(p,n,view,sun,fp,f.uv.zw);
+        return vec4f(dunes(p,n,view,dp,ground,sun),1);
+    }
     let vis=visibility(p,n)*attenuation;
     let inner=smoothstep(.25,.95,-f.pos.w);
     let tooth=step(1.5,-f.pos.w);

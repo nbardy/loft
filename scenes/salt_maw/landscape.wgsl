@@ -16,16 +16,23 @@ fn dune_blade(x:f32,z:f32,h:f32,lee:f32)->f32 {
     let f=grain3(vec3f(x*.69,z*.47,1.26))-.5;
     return (d+(.24*f+comb)*smoothstep(.0,1.24,d))*lee;
 }
-fn foredune(p:vec2f,offset:f32)->f32 {
+fn ridge_line(p:vec2f,offset:f32)->vec2f {
     let x=p.x-offset;
     let small=grain3(vec3f(p*vec2f(.128,.082),4.9))-.5;
     let scallop=2.5*sin(.137*x+.84)+.63*cos(.322*x+.395)+.78*small;
     let z=52.+.136*x+scallop+1.9*cos(.061*x);
-    let gap=p.y-z;
     let left=exp(-.0055*(x+13.)*(x+13.));
     let right=exp(-.008*(x-22.)*(x-22.));
     let h=.83+5.61*left+2.82*right+.26*small;
-    let crest=dune_blade(x,gap,h,1.);
+    return vec2f(z,h);
+}
+fn foredune(p:vec2f,offset:f32)->f32 {
+    let shape=ridge_line(p,offset);
+    let x=p.x-offset;
+    let left=exp(-.0055*(x+13.)*(x+13.));
+    let right=exp(-.008*(x-22.)*(x-22.));
+    let gap=p.y-shape.x;
+    let crest=dune_blade(x,gap,shape.y,1.);
     let split=dune_blade(x+7.,gap-5.61+.284*x,1.43+.78*left,.91);
     let low=dune_blade(x-16.,p.y-72.+.24*x+1.4*cos(.21*x),.98+1.16*right,.87);
     return max(crest,max(split,low));

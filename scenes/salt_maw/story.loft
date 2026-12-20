@@ -77,6 +77,9 @@ param dune_shift: f = 0 in -34..34
 param horizon: f = 0 in 0..1.5
 param clarity_m: f = 37.037037 in 12..140
 fn country() -> v4 { [foredune,dune_shift,horizon,clarity_m] }
+param dune_ribs: f = 0 in 0..1.5
+param blowing_sand: f = 0 in 0..3
+fn sweep() -> v2 { [dune_ribs,blowing_sand] }
 
 # The phase of the head and the path through the vent can be edited
 # separately. Bow redistributes the turn. Bank tips it toward the lens.
@@ -179,7 +182,7 @@ fn flight() -> v4 { [coat,cling,impulse,carry] }
 param suspension: f = 1 in 0..1
 param opacity: f = 1.35 in 0..4
 param backlight: f = 0.84 in 0..2
-param cloud_view: f = 0 in 0..6
+param cloud_view: f = 0 in 0..7
 fn fog_settings() -> v4 { [suspension,opacity,backlight,cloud_view] }
 param splay: f = 0.8 in 0..0.93
 param crust: f = 1.2 in 0..2
@@ -287,6 +290,7 @@ schedule Main {
   }
   pass cast reads [FrameUniform,Shell,BurrowSpine,ContactLog] writes [SunMap] {
     draw("draw.wgsl","sun_vertex","shadow",vertices: 1228800,cull: none,
+      country: country,wind: sweep,hills: "",dunes: "",
       arc: arc,lens: lens,stops: stops,mode: mode,stage: stage,valves: valves,finish: finish,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",camera: "camera.wgsl",
       surface: "",core: "",tissue: "",noise: "",profiles: profiles,structure: structure,rugae: "",clouds: fog_settings,plume: plume,grid: "",volume: "",feeding: feeding,current: current,lighting: lighting)
@@ -304,6 +308,7 @@ schedule Main {
   panel_exchange(1920)
   pass sculpt reads [FrameUniform,Shell,BurrowSpine,ContactLog,ContinuumBank,ContinuumStatus,HazeField,Panels,Irradiance,SunMap] writes [Plate,Z] {
     draw("draw.wgsl","camera_vertex","shade",vertices: 1228800,cull: none,
+      country: country,wind: sweep,hills: "landscape.wgsl",dunes: "dunes.wgsl",
       arc: arc,lens: lens,stops: stops,mode: mode,stage: stage,valves: valves,finish: finish,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",camera: "camera.wgsl",
       core: "../../stdlib/materials/continuum.wgsl",tissue: "../../stdlib/materials/continuum_tissue.wgsl",
@@ -321,7 +326,7 @@ schedule Main {
   }
   pass develop reads [FrameUniform,Grade,BurrowSpine,HazeField,Plate,Z,GrainLayer] writes [Negative] {
     draw("air.wgsl","screen","print_plate",vertices: 3,cull: none,mode: mode,current: current,
-      country: country,
+      country: country,wind: sweep,hills: "landscape.wgsl",veil: "crest_dust.wgsl",
       weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",clouds: fog_settings,plume: plume,grid: "voxel.wgsl",volume: "volume.wgsl",
       arc: arc,lens: lens,stops: stops,stage: stage,valves: valves,film: film,grade: "grade.wgsl",ink: ink,press: "screenprint.wgsl",
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",camera: "camera.wgsl",noise: "../../stdlib/noise/value3.wgsl")

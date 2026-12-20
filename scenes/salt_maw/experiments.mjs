@@ -463,3 +463,20 @@ for(const [i,[dump,extra]] of [
   ['Shell',{foredune:1.53,horizon:1.47,dune_shift:-5}]
 ].entries())terrainProof.push({id:'ground'+i,label:dump,t:3.14,live:{...distance21,action:3,...extra},size:'412x446',dump})
 writeFileSync(resolve(root,'countryproof.json'),JSON.stringify(terrainProof,null,2))
+
+const wind22={...distance21,dune_ribs:1,blowing_sand:.91,foredune:1.031,dune_shift:2.8,clarity_m:57.3,elevation:-.138,sun:.236,altitude:.463}
+const low22={...wind22,action:1,dust:.94,pan:-.49,rise:-.377,height:30,elevation:.006,yaw:-.019}
+const bankSun=[[-.37,.22],[.126,.35],[.41,.48],[.71,.24],[1.04,.483]]
+plan('dunegrain',bankSun.flatMap(([sun,altitude])=>[0,.54,1,1.45].map(dune_ribs=>[Math.round(57*sun)+' deg   /   Ribs '+dune_ribs,{...low22,sun,altitude,dune_ribs,blowing_sand:0},.47])),'866x464')
+plan('saltwind',bankSun.flatMap(([sun,altitude])=>[0,.63,1.42,2.62].map(blowing_sand=>[Math.round(57*sun)+' deg   /   Haze '+blowing_sand,{...low22,sun,altitude,blowing_sand},.47])),'866x464')
+plan('slipface',[-.147,-.119,-.063,.045].flatMap(sun=>[0,.41,.82,1.31].map(dune_ribs=>['Sun '+Math.round(57*sun)+'   /   Relief '+dune_ribs,{...wind22,sun,dune_ribs,blowing_sand:dune_ribs*.86,dune_shift:2.15,altitude:.565}])),'768x830')
+plan('warmbank',[[.082,.33],[.193,.508],[.314,.727],[.477,.253],[.682,.46]].flatMap(([sun,altitude])=>[0,.71,1.24,2.5].map(blowing_sand=>[Math.round(57*sun)+' deg   /   Haze '+blowing_sand,{...wind22,blowing_sand,sun,altitude}])),'738x806')
+plan('windlift',[0,.72,1.48,1.91,2.32,2.77,3.38].flatMap(t=>[-3.65,-1.316,1.649].map(wind_x=>[t.toFixed(2)+' s   /   '+wind_x+' m/s',{...wind22,action:1,blowing_sand:1.25,wind_x,wind_z:.546,pan:-.12,rise:.131,height:60,elevation:-.141,altitude:.415,sway:.76,bank:.094},t])),'852x474')
+const windproof=[]
+for(const camera of [wind22,low22]){
+ for(const [blowing_sand,extra] of [[0,{}],[.46,{}],[1.84,{}],[.46,{foredune:0}],[.46,{}],[.46,{wind_x:4.85}]]){
+    const id=windproof.length
+    windproof.push({id:'air'+id,ext:'.png',label:'Dune attenuation '+id,t:.426,size:'780x510',live:{...camera,blowing_sand,cloud_view:7,diffusion:0,grain:0,...extra}})
+ }
+}
+writeFileSync(resolve(root,'windproof.json'),JSON.stringify(windproof,null,2))
