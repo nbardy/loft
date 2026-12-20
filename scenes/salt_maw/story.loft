@@ -117,7 +117,7 @@ fn glass() -> v4 { [focal_mm,camera_roll,pupil_x,pupil_y] }
 fn focus_plane() -> f { focus_scale }
 param sun: f = 0.25 in -3.2..3.2
 param altitude: f = 0.52 in -0.2..1.5
-param channel: f = 0 in 0..67
+param channel: f = 0 in 0..68
 fn valves() -> v4 { [jaw,reach,roll,notch] }
 fn build_form() -> v4 { [shoulder,spacing,bias,teeth] }
 fn lens() -> v4 { [yaw,elevation,height,closeup] }

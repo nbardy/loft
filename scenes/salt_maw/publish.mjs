@@ -28,6 +28,7 @@ groups[2].push(237,238,239,242,243,244,245)
 groups[1].push(246)
 groups[3].push(247,248,249,250)
 groups[1].push(251)
+groups[0].push(252,253,254)
 let count=0
 const boards=readdirSync(resolve(root,'boards')).filter(x=>x.endsWith('.webp')).sort((a,b)=>parseInt(a,10)-parseInt(b,10)).map(x=>{
   const group=groups.findIndex(a=>a.includes(parseInt(x,10)))+1

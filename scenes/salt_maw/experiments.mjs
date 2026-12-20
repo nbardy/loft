@@ -1079,3 +1079,19 @@ plan('outrun',[[0,0],[-5.117,.37],[-2.6,2.47],[.48,-3.71],[4.117,3.16]].flatMap(
 const moving43=level({...weather43,action:1,height:60.4,pan:-.28,rise:.049,sun:.55,altitude:.196,sway:.86,inertia:.87,blowing_sand:.59},10.3)
 plan('tumble',[[1,1.782],[1,2.763],[1,3.993],[1,6.78],[1,7.716],[3,5.52],[3,6.79],[3,7.389],[3,10.043]].flatMap(([action,t])=>[
   ['Early mist',{dust_path_m:0,linear_air:1}],['Low sun',{}],['Backlight',{sun:1.213,dust_path_m:34,phase_g:.65}]].map(([label,p])=>[t+' s    /    '+label,{...moving43,...p,action},t])),'1017x494')
+
+const facing44={...weather43,dust_path_m:61,dust_height_m:2.69,gusts:1.12,dune_shift:3.88,dune_ribs:.86,blowing_sand:.84,grain:.71}
+const silhouettes44=[
+  ['Basin',{}],
+  ['Briar',{reach:12.681,bias:.218,notch:1.214,roll:-1.977,brow:-.15,turn_in:1.15,saddle:.28,shoulder:.86,haunch:.67,chine:-.35,flatten:.066,collar_m:1.02,bank:.258,lean:.70,crown:-.416,pitch:.387,scars:.887,beak:.654}],
+  ['Cove',{roll:-2.454,lean:1.12,crown:-.81,bow:.149,bank:.213,reach:10.95,notch:.64,jaw:.793,haunch:.17,shoulder:.91,bias:.518,beak:1.306,turn_in:.332,lip_roll:.475,collar_m:.37,chine:.212,flatten:-.094,twist:.443}],
+  ['Slate',{lean:.645,crown:-.402,bow:.03,bank:.089,roll:-2.031,pitch:.421,reach:10.458,notch:.756,bias:.418,brow:.686,beak:.892,lip_roll:.41,jaw:.942,shoulder:1.071,chine:-.361,flatten:-.292,twist:.816,collar_m:1.408,haunch:.754,cant_m:-1.785}],
+  ['Anchor',{lean:.572,crown:-.819,bow:.225,bank:.034,pitch:.303,roll:-1.947,reach:8.217,notch:.52,bias:.332,brow:.413,curl:.16,lip_roll:.88,turn_in:.784,shoulder:1.282,collar_m:.376,haunch:.82,chine:.312,twist:1.44,flatten:.287,spacing:2.424}],
+  ['Spear',{lean:.461,crown:-.369,travel:42.7,pitch:.394,bow:.101,bank:.149,roll:-2.051,reach:13.821,notch:1.475,bias:.218,brow:.475,saddle:.321,jaw:.702,beak:.967,turn_in:.243,shoulder:.812,chine:-.229,flatten:-.133,twist:-.527,collar_m:.451,haunch:.613,spacing:1.71}],
+  ['Oak',{lean:.472,crown:-.228,bow:.118,bank:.02,roll:-2.346,reach:11.661,notch:.806,bias:.464,saddle:.306,lip_roll:.39,beak:1.302,curl:.47,shoulder:.882,collar_m:1.21,haunch:.41,flatten:.22,chine:-.166,twist:-.311,cant_m:-.79}],
+  ['Pitcher',{lean:.943,crown:-.547,bank:.301,bow:.109,pitch:.313,roll:-2.358,reach:9.912,bias:.191,jaw:1.164,notch:.658,saddle:-.305,lip_roll:.717,beak:1.027,turn_in:.22,curl:.257,skew:.51,shoulder:.746,collar_m:-.48,haunch:-.45,chine:-.41,flatten:.183,twist:.691,spacing:1.97}],
+  ['Oar',{lean:.638,crown:-.349,travel:41,bow:.098,bank:.24,roll:-2.18,reach:11.792,notch:.924,bias:.402,brow:.36,jaw:.837,saddle:.642,lip_roll:.448,beak:1.074,turn_in:.654,shoulder:.858,chine:-.22,twist:.303,flatten:-.023,collar_m:.928,haunch:.613,cant_m:-1.23,spacing:1.935}],
+  ['Wing',{lean:1.18,crown:-.496,bow:-.174,bank:.011,pitch:.505,roll:-1.82,reach:11.252,notch:.79,jaw:.929,bias:.239,lip_roll:.372,beak:.865,turn_in:.782,shoulder:.745,collar_m:1.163,haunch:.632,chine:-.127,flatten:.315,twist:1.361,spacing:2.361}]]
+const poses44=silhouettes44.map(([label,p])=>[label,{...facing44,...p}])
+writeFileSync(resolve(root,'poses44.json'),JSON.stringify(poses44,null,2))
+reads('gestureproof',poses44.map(([label,p])=>[label,{...p,dust_path_m:0,dust:0,vermilion:0,brow_gain:0,rim_gain:0,reflection:0,exit_dye:0,transport:0,mineral_depth:0,channel:1,grain:0,pan:0,height:76}]),'Shell','397x419')

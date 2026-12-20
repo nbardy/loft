@@ -6,7 +6,12 @@ fn desert_position(grid:vec2f,settings:vec4f)->vec2f {
     let distant=sign(grid)*edge*edge*edge*vec2f(238,286);
     // The camera-side dune needs the fine mesh. The back and the two
     // sides recede into haze and can afford longer triangles.
-    return p+saturate(settings.z)*distant*vec2f(1.,select(1.,0.,grid.y>0.));
+    // A long lens can be beyond the near edge of the mesh. Stretch
+    // only the last four rows beyond the crest, or the bottom of the
+    // image sees the sky through the end of the desert.
+    let near=saturate((grid.y-92.)/4.);
+    let z=select(distant.y,212.*near*near*near,grid.y>0.);
+    return p+saturate(settings.z)*vec2f(distant.x,z);
 }
 fn dune_blade(x:f32,z:f32,h:f32,lee:f32)->f32 {
     let lip=sqrt(z*z+.12);

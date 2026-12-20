@@ -194,6 +194,12 @@ fn rim_line(f:Fragment,drow:f32,width:f32,offset:f32)->f32 {
     let dh=fwidth(f.uv.z);
     let drow=fwidth(f.row);
     let da=fwidth(f.uv.x);
+    if channel_id()==68. {
+        if f.start>=200322u {return vec4f(0,0,0,1);}
+        if f.start==150721u {return vec4f(1,1,0,1);}
+        if f.start>=139057u {return vec4f(0,0,1,1);}
+        return select(vec4f(1,0,0,1),vec4f(0,1,0,1),f.pos.w<0.);
+    }
     if channel_id()>=61. && f.start!=0u {return vec4f(0.,0.,0.,1.);}
     if channel_id()==34. {
         if f.start<139057u || f.start>=150721u {return vec4f(vec3f(.026+.019*n.y),1.);}
