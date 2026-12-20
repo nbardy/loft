@@ -62,7 +62,7 @@ try {
   for(let i=start;i<start+count;i++){
     const j=jobs[i], saved=results[i].args
     const args=streaming?{out:'frame.png',size:saved.size,live:saved.live,t:saved.t}:saved
-    if(!streaming&&process.env.RESUME==='1'&&!j.dump&&name!=='motion'&&existsSync(resolve(out,args.out))) {
+    if(!streaming&&process.env.RESUME==='1'&&!j.dump&&!["motion","seam8"].includes(name)&&existsSync(resolve(out,args.out))) {
       const file=readFileSync(resolve(out,args.out))
       if(j.ext==='.png'?file.subarray(-8).toString('hex')==='49454e44ae426082':file.readUInt32LE(4)+8===file.length)continue
     }
@@ -76,7 +76,7 @@ try {
       if(!process.stdout.write(frame))await once(process.stdout,'drain')
     }
     if(j.dump)writeFileSync(resolve(out,j.id+'.bin'),Buffer.from(await (await post('/dump',{table:j.dump,format:'raw'})).arrayBuffer()))
-    if(name==='motion')measurements.push(measure(await (await post('/dump',{table:'Shell',format:'raw'})).arrayBuffer(),args))
+    if(["motion","seam8"].includes(name))measurements.push(measure(await (await post('/dump',{table:'Shell',format:'raw'})).arrayBuffer(),args))
   }
   if(measurements.length)writeFileSync(resolve(out,'geometry.json'),JSON.stringify(measurements))
   writeFileSync(resolve(out,'manifest.json'),JSON.stringify(results,null,2))

@@ -29,6 +29,24 @@ fn visibility(p:vec3f,n:vec3f)->f32 {
     }}
     return mix(v/16.,1.,smoothstep(.77,.99,max(abs(q.x),abs(q.y))));
 }
+// The first blocker is the sunlit skin. Its distance from the outer
+// surface is only a thickness estimate near the rim. Keep a gap between
+// valves dark, and suppress sub-texel self-shadow in the chipped lip.
+fn transmitted_red(p:vec3f,n:vec3f)->f32 {
+    let q=key_clip(p);
+    if max(abs(q.x),abs(q.y))>.96 {return 0.;}
+    let dim=vec2f(textureDimensions(SunMap));
+    let st=(vec2f(.5,-.5)*q.xy+.5)*dim;
+    var amount=0.;
+    for(var k=0u;k<9u;k++){
+        let a=f32(k)*2.399963;
+        let tap=1.35*sqrt(f32(k))*vec2f(cos(a),sin(a));
+        let depth=textureLoad(SunMap,vec2i(st+tap),0);
+        let gap=180.*max(0.,q.z-depth);
+        amount+=exp(-.96*gap)*smoothstep(.047,.28,gap);
+    }
+    return amount/9.*smoothstep(-.09,.52,-dot(n,key()));
+}
 // The penumbra on a dune grows with distance from the blocker. Account
 // for the receiver's slope, so the wide taps do not shadow the dune itself.
 fn ground_shadow(p:vec3f,n:vec3f)->f32 {
@@ -116,9 +134,13 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32)->vec3f {
         return vec4f(vec3f(.71,.63,.55)*light*occlusion+.035*pow(1.-vn,3.),1);
     }
     let control=finish_settings();
+    let style=profiles();
     let a=f.uv.x;
     let s=f.uv.y;
     let rest=vec3f(cos(a)*8.,sin(a)*8.,s);
+    let folds=rugae(a,s,depth);
+    let arch=saturate(style.y);
+    let wound=scar(a,s)*style.w*exp(-.5*depth);
     let flute=grain3(rest*vec3f(.8,.8,.32));
     let rub=grain3(rest*vec3f(2.2,2.2,1.6));
     let wear=smoothstep(.57,.98,f.uv.w+.23*(rub-.5))*(1.-inner)+.73*tooth;
@@ -128,7 +150,7 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32)->vec3f {
     let worn=smoothstep(.6,.88,.62*flute+.38*rub);
     let flush=smoothstep(-7.,4.,s);
     let dry=mix(vec3f(.136,.074,.045),vec3f(.391,.171,.062),.41*wear+.23*flute+.32*worn);
-    let hide=mix(dry,vec3f(.37,.071,.022),.44*flush);
+    let hide=mix(dry,vec3f(.37,.071,.022),.44*flush)*(1.-.18*saturate(style.z)*soot);
     let rake=.66+.34*flute+.24*fleck-.32*soot;
     let inset=depth-1.69-.23*sin(5.*a)-.06*cos(17.*a);
     let grip=exp(-inset*inset*5.4);
@@ -136,8 +158,12 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32)->vec3f {
     let fold=.5+.5*cos(fold_phase);
     let wrinkle=.5+.5*sin(27.*a+1.27*s+2.*flute);
     let furrow=smoothstep(.68,.99,.5+.5*sin(2.1*fold_phase+1.1*wrinkle+fleck));
-    let gum=mix(vec3f(.20,.029,.016),vec3f(.53,.091,.027),.51*fold+.28*rub+.15*wrinkle);
-    let flesh=mix(mix(hide,gum,inner),vec3f(.51,.146,.055),lip);
+    let base_gum=mix(vec3f(.20,.029,.016),vec3f(.53,.091,.027),.51*fold+.28*rub+.15*wrinkle);
+    let organ=.26*folds.pad+.25*folds.ridge+.21*flute+.19*rub+.08*wrinkle;
+    let deep_gum=mix(vec3f(.088,.016,.015),vec3f(.48,.069,.029),organ)*(1.-.42*folds.sulcus);
+    let gum=mix(base_gum,deep_gum,arch);
+    let blush=mix(vec3f(.51,.146,.055),vec3f(.31,.048,.024),saturate(.35*arch+.66*wound));
+    let flesh=mix(mix(hide,gum,inner),blush,lip);
     let mineral=mix(vec3f(.36,.16,.066),vec3f(.56,.31,.13),f.uv.w);
     let pigment=mix(flesh,mineral,tooth)*rake;
     let inv=rest_differential(n,f.tangent,dp,dc);
@@ -161,11 +187,26 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32)->vec3f {
     let under=translucency*(.32+thin+.34*return_patch)*(.35+.65*fold)*(.53+.47*furrow);
     let fold_light=grip*inner*(.24+.76*ear)*(.33+.67*bounce_side)*(.25+.75*max(0.,dot(N,l)+.45));
     let edge_light=(.4+.6*saturate(dot(n,l)))*lip*(.26+.74*vis);
-    let trans=control.w*vec3f(1.36,.052,.008)*(1.25*under+.31*edge_light+.23*vis*wrap*inner+.42*fold_light);
+    let old=1.25*under+.31*edge_light+.23*vis*wrap*inner+.42*fold_light;
+    let rad=transmitted_red(p,n);
+    let throat=valve_settings().z;
+    let inside=pow(saturate(.5+.5*cos(a-throat+.247+.125*(flute-.5))),8.);
+    let dome=exp(-.076*(depth-4.56)*(depth-4.56));
+    let alive=(.19+.59*flute+.33*folds.pad)*(.38+.58*folds.ridge)*(1.-.69*folds.sulcus);
+    let warm=inner*inside*(.14+.86*bounce_side)*(.086+.83*dome)*alive;
+    let crown=folds.hood*inner*(.24+.76*bounce_side)*(.16+.76*wrap);
+    let live=(warm+.37*crown+.78*rad*(inner+.87*lip)+.22*edge_light+.13*vis*wrap*inner)
+        *(1.-.87*tooth)*(1.-.55*saturate(wound));
+    let trans=control.w*vec3f(1.36,.052,.008)*mix(old,live,arch);
     let glow=vec3f(1.47,.42,.076)*grazing*max(0.,dot(n,l)+.37)*vis;
     let indirect=sky+bounce+inner*vec3f(.23,.046,.022)*max(0.,N.y+.26);
     let sheen=vec3f(.17,.041,.018)*lip*(.18+.82*vn)*pow(saturate(.5+.5*N.y),3.);
-    let beauty=(mat.base*(indirect+keylight)+spec*keylight*1.8+trans+glow+sheen)*occlusion*(1.-.22*soot);
+    // A broad reflection of dusty sky follows the soft, damp underside.
+    let r=reflect(-view,N);
+    let strip=exp(-29.*(r.y-.087)*(r.y-.087))*smoothstep(.21,.78,r.z);
+    let damp=(.006+.074*pow(1.-vn,2.))*arch*strip*wax*(.28+.72*fleck);
+    let sheen_wet=vec3f(1.,.68,.38)*damp*(.62+.41*inner)*(1.-.35*tooth);
+    let beauty=(mat.base*(indirect+keylight)+spec*keylight*1.8+trans+glow+sheen+sheen_wet)*occlusion*(1.-.22*soot);
     switch u32(ch) {
         case 2u:{return vec4f(mat.base,1);}
         case 3u:{return vec4f(.5+.5*N,1);}
@@ -180,6 +221,8 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32)->vec3f {
             return vec4f(colour,1);
         }
         case 9u:{return vec4f(trans*occlusion,1);}
+        case 10u:{return vec4f(vec3f(rad),1);}
+        case 11u:{return vec4f(inner*folds.hood,inner*folds.pad,saturate(wound),1);}
         default:{return vec4f(beauty,mix(1.,.06,inner*smoothstep(1.,7.,depth)));}
     }
 }

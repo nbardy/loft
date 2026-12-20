@@ -1,6 +1,6 @@
 // One piecewise-linear contract drives the .cube exports and the Loft LUT.
 // Input and output are display RGB in [0,1]. Red is the fastest axis.
-import {mkdirSync,writeFileSync} from 'node:fs'
+import {mkdirSync,readFileSync,writeFileSync} from 'node:fs'
 import {resolve} from 'node:path'
 const root=resolve(process.env.OUT||'out/sandworm_atlas','grades')
 mkdirSync(root,{recursive:true})
@@ -10,21 +10,26 @@ const stock=[
  ['Salt',.22,'0e1015','282832','573a37','92563e','bc8662','ded1b6','fffbee'],
  ['Carmine',.26,'120c0f','2c171c','661a1a','aa3420','db6936','f2b474','ffebc4'],
  ['Night',.21,'090c17','152034','2b3b50','545368','96736d','e1aa78','ffe2b5'],
- ['Silver',0,'121212','282828','484848','717171','9c9c9c','cacaca','f6f6f6']
+ ['Silver',0,'121212','282828','484848','717171','9c9c9c','cacaca','f6f6f6'],
+ JSON.parse(readFileSync(new URL('sienna.json',import.meta.url)))
 ]
 const rgb=h=>[0,2,4].map(i=>parseInt(h.slice(i,i+2),16)/255)
 const V=a=>'vec3f('+a.map(v=>v.toFixed(8)).join(',')+')'
-const knots=[0,.16,.29,.43,.61,.8,1]
-let table=''
+let table='',fitted=''
 for(const [k,[name,chroma,...colors]] of stock.entries()){
   const palette=colors.map(rgb)
-  table+='    case '+k+'u: {return Stock('+palette.map(V).join(',')+','+chroma.toFixed(4)+');}\n'
+  const last=palette.length-1
+  const knots=last===6?[0,.16,.29,.43,.61,.8,1]:palette.map((_,j)=>j/last)
+  if(last===6)table+='    case '+k+'u: {return Stock('+palette.map(V).join(',')+','+chroma.toFixed(4)+');}\n'
+  else fitted+='    if idx=='+k+'u {\n        let values=array('+palette.map(V).join(',')+');\n'+
+      '        let y=l*'+last+'.;\n        let i=min('+ (last-1) +'u,u32(y));\n'+
+      '        return saturate(mix(values[i],values[i+1u],y-f32(i))+(c-l)*'+chroma.toFixed(4)+');\n    }\n'
   const lines=['TITLE "Salt Maw / '+name+'"','LUT_3D_SIZE 33','DOMAIN_MIN 0 0 0','DOMAIN_MAX 1 1 1']
   for(let z=0;z<=32;z++)for(let y=0;y<=32;y++)for(let x=0;x<=32;x++){
     const c=[x/32,y/32,z/32]
     const l=.25*c[0]+.65*c[1]+.10*c[2]
     let i=0
-    while(i<5&&l>knots[i+1])i++
+    while(i<last-1&&l>knots[i+1])i++
     const u=(l-knots[i])/(knots[i+1]-knots[i])
     lines.push(c.map((a,j)=>Math.min(1,Math.max(0,palette[i][j]*(1-u)+palette[i+1][j]*u+(a-l)*chroma)).toFixed(7)).join(' '))
   }
@@ -39,8 +44,8 @@ ${table}    default: {return Stock();}
   }
 }
 fn print_stock(c:vec3f,idx:u32)->vec3f {
-    let s=stock(idx);
     let l=dot(c,vec3f(.25,.65,.1));
+${fitted}    let s=stock(idx);
     var q=mix(s.a,s.b,saturate(l/.16));
     q=mix(q,s.c,saturate((l-.16)/.13));
     q=mix(q,s.d,saturate((l-.29)/.14));

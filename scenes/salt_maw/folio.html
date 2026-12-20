@@ -86,7 +86,7 @@ footer{margin:3em 0 5em}#bed{background:#211c19}
 <a href="RESEARCH.md">Read the critique</a></div></div>
 </section>
 <section id="print"><div class="grid"><div><b>03 &nbsp; / &nbsp; Light</b><h2>The colour of dust</h2>
-<p>Compare the same exposure through six print stocks. The low horizon stays pale enough to separate the unlit belly from the dune.</p>
+<p>Compare seven print stocks on one negative. Sienna uses the measured colour of the high sky, the dust, the horizon and the dark face of the animal.</p>
 <div id="grades"></div><div class="row"><a id="cube" download>Download this LUT</a><select id="ev" aria-label="Exposure"><option value="0">−0.65 EV</option><option value="1" selected>0 EV</option><option value="2">+0.65 EV</option></select></div>
 <small>33³ &nbsp; / &nbsp; display RGB</small><div id="codes" class="stamp"></div></div><img id="proof" alt="Print proof"></div></section>
 <section id="tissue"><b>04 &nbsp; / &nbsp; Continuum</b><h2>The surface at six scales</h2>
@@ -155,7 +155,7 @@ choices('forms',['Saddle','Wedge','Cup','Bell','Keel','Scallop'],s=>s,i=>{
 })
 choices('grades',data.stocks,a=>a[0]+'<div>'+a.slice(2).map(h=>'<i style="background:#'+h+'"></i>').join('')+'</div>',i=>{
  $('codes').textContent=data.stocks[i].slice(2).map(h=>'#'+h.toUpperCase()).join('  ')
- $('ev').onchange=()=>$('proof').src=still('reprint',i*3+Number($('ev').value))
+ $('ev').onchange=()=>$('proof').src=still('bracket',i*3+Number($('ev').value))
  $('ev').onchange();$('cube').href='grades/'+data.stocks[i][0]+'.cube'
 })
 choices('materials',['Mantle','Lining','Lip','Enamel'],s=>s,i=>{

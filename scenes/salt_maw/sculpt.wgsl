@@ -18,7 +18,10 @@ fn climate()->vec4f {return {{WEATHER}}();}
 {{DEPOSIT}}
 {{TERRAIN}}
 fn features()->vec4f{return {{CHARACTER}}();}
+fn profiles()->vec4f{return {{PROFILES}}();}
+fn tip_width()->f32{return {{TIP}}();}
 fn muscle_time()->f32{return select(-12.,event_time(),stage_settings().x>.5);}
+{{RUGAE}}
 {{ANATOMY}}
 @compute @workgroup_size(64) fn sculpt(@builtin(global_invocation_id) id:vec3u) {
     let i=id.x;

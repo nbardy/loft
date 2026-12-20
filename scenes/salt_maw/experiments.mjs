@@ -172,3 +172,45 @@ plan('fans',[-5.2,-1.65,0,4.8].flatMap(wind_x=>[.71,1,1.28].map(spread=>['Wind '
 plan('slides',[.39,.48,.6,.81].flatMap(repose=>[1.4,6.1,8.6,10.1].map(t=>['Slope '+repose+'   /   '+t+' s',{repose,view_mode:0},t])),'704x528')
 plan('crosswind',[1.79,2.42,3.2,4.22,5.27].flatMap(t=>[-5.2,0,4.8].map(wind_x=>[t.toFixed(2)+' s    /    '+wind_x+' m/s',{...faces[0][1],action:2,wind_x,sway:.81,dust:1.11,spread:1.09},t])),'896x504')
 plan('bank',[6.96,7.57,8.48,9.31,10.17].flatMap(t=>[[0,0],[1,0],[1,.6],[1,1]].map(([bed_field,rake])=>[t.toFixed(2)+' s   /   '+(bed_field?'Lobe '+rake:'Radial'),{action:1,closeup:1,height:31,rise:-.04,pan:0,elevation:.27,yaw:-1.153,sun:-.34,dust:.42,bed_field,rake},t])),'800x512')
+// Eighth sculpt. Compare the same mouth in clay, against the sun and
+// illuminated from within. All poses preserve the envelope of the 7th rig.
+const longTongue=issue[0].live
+const faceStudy={...longTongue,closeup:1,pan:0,rise:.057,height:32.45,yaw:-.49,elevation:.29}
+const oldValve={skew:0,scars:0,palate:0,plating:0,tooth_tip:.14}
+const lips=[
+  ['Even',oldValve],
+  ['Underbite',{skew:-.84,scars:.55,palate:.81,jaw:.97}],
+  ['Nipped',{skew:.46,scars:1.03,palate:.66,notch:1.09}],
+  ['Vault',{skew:.8,scars:.58,palate:1.18,notch:.92}],
+  ['Spade',{skew:1.19,scars:.73,palate:1.,notch:.67,jaw:.82}],
+  ['Scissor',{skew:1.33,scars:1.3,palate:.34,notch:1.21,jaw:.71}],
+]
+const anatomyAngles=[
+  ['Axial',{channel:1,yaw:-.79,elevation:.78,sun:-.33,altitude:1.08}],
+  ['Profile',{channel:1,yaw:.58,elevation:.02,sun:-.28,altitude:.91}],
+  ['Lit',{sun:-.16,altitude:.63}],['One rim',{yaw:.06,elevation:-.112,sun:.19,altitude:.55}],
+]
+plan('muscle',lips.flatMap(([label,p])=>anatomyAngles.map(([angle,cam])=>[label+'    /    '+angle,{...faceStudy,...p,...cam}])),'784x784')
+plan('mantle',[-1,-.5,0,.38,.93,1.4].flatMap(plating=>[[-.71,1],[.08,1],[.08,0],[.74,0]].map(([yaw,channel])=>['Plating '+plating+'   /   '+(channel?'Clay':'Kiln')+' '+Math.round(57.3*yaw)+' deg',{...longTongue,height:61,rise:.068,pan:-.066,plating,channel,yaw}])),'672x816')
+plan('vault',[0,.4,.81,1.13,1.5].flatMap(palate=>[0,1,9,11].map(channel=>['Hood '+palate+'   /   '+({0:'Kiln',1:'Clay',9:'Red',11:'Anatomy'})[channel],{...longTongue,...details[0][1],pan:-.19,rise:.23,skew:.7,palate,channel,height:17}])),'768x640')
+plan('tips',[.14,.43,.68,.91].flatMap(tooth_tip=>[.61,1.06,1.6,2.4].map(teeth=>['End '+tooth_tip+'   /   Lift '+teeth,{...longTongue,...details[1][1],tooth_tip,teeth,skew:.61,palate:.93}])),'864x648')
+plan('backlight',[-.81,-.21,.37,1.06,2.2].flatMap(sun=>[0,5,10,9].map(channel=>[Math.round(57.3*sun)+' deg   /   '+({0:'Kiln',5:'Sun',9:'Combined',10:'Through skin'})[channel],{...faceStudy,yaw:-.315,elevation:.127,height:30,skew:.76,scars:.61,palate:1,sun,channel}])),'736x672')
+plan('alcove',[-2.62,-1.4,.13,1.67,2.91].flatMap(sun=>[7.77,8.55,9.86,11.22].map(t=>[Math.round(57.3*sun)+' deg   /   '+t+' s',{...longTongue,action:1,sun,altitude:.3,height:29,elevation:.38,yaw:-1.367,pan:-.13,rise:-.13,closeup:1,dust:.27,rake:.94,wind_x:-3.7},t])),'832x520')
+plan('redwall',lips.flatMap(([label,p])=>[-.13,.14,.35].map(sun=>[label+'   /   '+Math.round(sun*57.3)+' deg',{...longTongue,...p,sun}])),'880x944')
+plan('seam8',[.73,1.74,2.38,3.57,6.68,7.52,8.81,9.61,10.57,12.8].flatMap(t=>[0,3,5].map(i=>[lips[i][0]+'   /   '+t+' s',{...longTongue,...lips[i][1],action:2,sway:.81},t])),'512x288')
+const mould={...longTongue,skew:.578,scars:.79,palate:.81,plating:.178,tooth_tip:.665,teeth:.8,notch:.823,jaw:.889,amber:1.14}
+const negativeViews=[
+ ['Test',{}],['Turn',{skew:.89,sun:.366,height:58,roll:-1.94,crown:-.63}],
+ ['Rise',{skew:.433,sun:.21,altitude:.608,bank:.073,lean:.98}],
+ ['Wet',{...faceStudy,amber:.9,skew:.76,scars:.79,palate:.93,plating:.178,teeth:.82,tooth_tip:.67}],
+ ['Eruption',{...issue[2].live,action:1,skew:.59,scars:.73,palate:.71,sway:.88,plating:.23},2.74],
+ ['Down',{...issue[4].live,action:1,sun:1.67},8.13]
+]
+writeFileSync(resolve(root,'ungraded.json'),JSON.stringify(negativeViews.map(([label,extra,t=0],i)=>({
+  id:'ungraded'+String(i).padStart(3,'0'),label,size:i<4?'1104x1182':'1352x760',t,live:{...mould,...extra,grain:0,strength:0},ext:'.png'
+})),null,2))
+const stockNames=['Kiln','Saffron','Salt','Carmine','Night','Silver','Sienna']
+reads('cubeproof',stockNames.map((label,stock)=>[label,{stock,strength:1}]),'Grade','192x192')
+plan('bracket',stockNames.flatMap((name,stock)=>[-.65,0,.65].map(exposure=>[name+'   /   '+exposure+' EV',{...mould,stock,strength:1,exposure}])),'768x832')
+plan('fitted',negativeViews.flatMap(([key,p,t])=>[['Neutral',0,0],['Kiln',0,1],['Sienna',6,1],['Light stain',6,.72]].map(([name,stock,strength])=>[key+'   /   '+name,{...mould,...p,grain:0,stock,strength},t])),'832x888')
+plan('pigment',[-.37,.09,.24,.52,1.13].flatMap(sun=>[.47,.93,1.39,1.88].map(amber=>[Math.round(sun*57)+' deg   /   Return '+amber,{...mould,skew:.64,roll:-1.998,notch:.793,sun,stock:6,strength:1,amber}])),'784x816')

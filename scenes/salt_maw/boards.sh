@@ -51,3 +51,13 @@ board fans 41 "Where the grains return" "Wind in metres per second changes down 
 board slides 42 "The bank gives way" "Vary the slope threshold from loose to firm. The bite draws on the same lobed footprint each time. Look at the near edge of the depression." 4 704 528
 board crosswind 43 "A sheet breaks in the wind" "The shutter times match across each row. A grain begins with no sideways drift from the wind and accelerates towards the wind speed." 3 896 504
 board bank 44 "The shape left by the bite" "Start with the radial control. Then follow three valve prints from smooth to scalloped. The 780 cubic metres removed are constant across the page." 4 800 512
+board muscle 45 "Which tongue carries the weight?" "Compare the same cleft from above and from the side. In the two prints on the right, find the small side tongue against the pale sky." 4 784 784
+board mantle 46 "Soft flanks and shields" "More of the ring turns to hard plate down the page. Where does the material start to make the body look stiff?" 4 672 816
+board vault 47 "The small vault inside the mouth" "Follow a crescent of red light below the rolled edge. In the last column red marks the hood, green the muscle pad and blue the worn margin." 4 768 640
+board tips 48 "Less point, more blade" "The free edge of the tooth gets broader down the page. Its height above the lining increases from left to right." 4 864 648
+board backlight 49 "What passes through the lip" "Turn the sun around the jaw. Separate the shadow, red transmitted through thin skin and the full red return. The last also includes light from the opposite cheek." 4 736 672
+board alcove 50 "Light on the eroded wall" "A low sun turns around the bite. Find a view where the lip, the flow across the bank and the hollow left behind can be read at the same time." 4 832 520
+board redwall 51 "Three hours of red light" "A companion to plate 45. The width of the stripe of red and its distance from the sunlit edge matter more than the brightness of the teeth." 3 880 944
+board bracket 52 "Print tests in seven stocks" "Expose the same animal at −0.65, 0 and +0.65 EV. The last stock uses measured colours from the first reference to bring up the dark umber and delay the gold." 3 768 832
+board fitted 53 "Keeping the temperature" "One calibration shot and five other views. First the ungraded negative, then Kiln and Sienna, then a lighter application of Sienna. No grain in this comparison." 4 832 888
+board pigment 54 "A red light under the skin" "Sienna at full strength. Change the sun angle by row and raise the warm return across the page. Keep one dark shape inside the three valves." 4 784 816

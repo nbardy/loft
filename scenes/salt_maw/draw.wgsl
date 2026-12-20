@@ -2,6 +2,7 @@
 @group(1) @binding(1) var<storage,read> BurrowSpine:array<BurrowStation>;
 fn stage_settings()->vec4f{return {{STAGE}}();}
 fn finish_settings()->vec4f{return {{FINISH}}();}
+fn profiles()->vec4f{return {{PROFILES}}();}
 fn rest_valves()->vec4f{return {{VALVES}}();}
 {{SCORE}}
 fn arc_settings()->vec4f{return {{ARC}}(frame.eye.w);}
@@ -66,4 +67,5 @@ fn hidden(a:Address)->bool{
 {{CORE}}
 {{NOISE}}
 {{TISSUE}}
+{{RUGAE}}
 {{SURFACE}}

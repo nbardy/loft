@@ -7,6 +7,9 @@ fn form_settings()->vec4f {return {{FORM}}();}
 fn valve_settings()->vec4f {return {{VALVES}}();}
 fn features()->vec4f{return vec4f(0,1,0,0);}
 fn muscle_time()->f32{return -12.;}
+fn profiles()->vec4f{return {{PROFILES}}();}
+fn tip_width()->f32{return {{TIP}}();}
+{{RUGAE}}
 {{ANATOMY}}
 @compute @workgroup_size(64) fn sculpt(@builtin(global_invocation_id) id:vec3u) {
     let i=id.x;

@@ -6,10 +6,10 @@ const root=resolve(process.env.OUT||'out/sandworm_atlas')
 const read=p=>JSON.parse(readFileSync(resolve(root,p),'utf8'))
 const titles=Object.fromEntries([...readFileSync(resolve(src,'boards.sh'),'utf8').matchAll(/^board (\w+) (\d+) "([^"]+)"/gm)].map(m=>[m[2]+'-'+m[1]+'.webp',m[3]]))
 const groups=[
-  [1,2,3,11,18,23,28,29,32,39],
+  [1,2,3,11,18,23,28,29,32,39,45,46],
   [10,14,16,19,20,24,25,31,33,40,41,42,43,44],
-  [5,7,8,9,12,17,21,26,34,35,36,37,38],
-  [4,6,13,15,22,27,30]
+  [5,7,8,9,12,17,21,26,34,35,36,37,38,47,48],
+  [4,6,13,15,22,27,30,49,50,51,52,53,54]
 ]
 let count=0
 const boards=readdirSync(resolve(root,'boards')).filter(x=>x.endsWith('.webp')).sort().map(x=>{
@@ -43,7 +43,7 @@ for(const file of ['NORTH_STAR.md','RESEARCH.md','README.md'])copyFileSync(resol
 const assets=new Set(['README.md','height.webp','veil.webp','grades/swatches.json','grades/agreement.json','selected/manifest.json','spine/frames.json'])
 for(const m of html.split('<script>')[0].matchAll(/(?:src|href|poster)="([^"#]+)"/g))assets.add(m[1])
 for(const [src] of boards)for(const folder of ['boards','previews'])assets.add(folder+'/'+src)
-for(const name of ['clay','whip','cards','cortex','reprint','action3']){
+for(const name of ['clay','whip','cards','cortex','bracket','action3']){
   for(const {args} of read(name+'/manifest.json'))assets.add(name+'/'+args.out)
 }
 for(const [name] of stocks)assets.add('grades/'+name+'.cube')
