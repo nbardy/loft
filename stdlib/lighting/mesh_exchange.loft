@@ -1,0 +1,27 @@
+# Diffuse exchange on the animated surface built by quad_bvh. Supply
+# VertexLamps in source vertex order. position.w marks a second group
+# of sources (0 or 1, constant per triangle). axis.xyz is the normal,
+# axis.w is the origin offset in world units or zero for an inactive
+# receiver. albedo and source are the diffuse reflectance and outgoing
+# radiance in linear RGB. Their alpha lanes belong to the caller.
+#
+# Sky(direction) supplies environment radiance. Controls are enable,
+# cosine sample count, reserved and order. First fields separate sky
+# and the two surface groups. RGB is incident irradiance divided by pi.
+# Alpha records the fraction of directions, including absorbed rays.
+# The second field includes reflected skylight and double reflection.
+pub struct VertexLamp { position:v4, axis:v4, albedo:v4, source:v4 }
+pub struct FirstField { sky:v4, body:v4, ground:v4 }
+pub struct SecondField { energy:v4 }
+pub schedule mesh_exchange(count,sky,controls) {
+  table(MeshFirst,row: FirstField,capacity: count)
+  table(MeshSecond,row: SecondField,capacity: count)
+  pass trace_incident reads [FrameUniform,VertexLamps,QuadBvh] writes [MeshFirst] {
+    dispatch("mesh_first.wgsl","first",(count+63)/64,sky: sky,controls: controls,
+      trace: "../render/indexed_bvh.wgsl",common: "mesh_exchange.wgsl",basis: "mesh_basis.wgsl")
+  }
+  pass trace_reflected reads [FrameUniform,VertexLamps,QuadBvh,MeshFirst] writes [MeshSecond] {
+    dispatch("mesh_second.wgsl","second",(count+63)/64,controls: controls,
+      trace: "../render/indexed_bvh.wgsl",common: "mesh_exchange.wgsl",basis: "mesh_basis.wgsl")
+  }
+}

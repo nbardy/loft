@@ -8,6 +8,7 @@ fn cloud_settings()->vec4f{return {{CLOUDS}}();}
 fn country_settings()->vec4f{return {{COUNTRY}}();}
 fn wind_detail()->vec2f{return {{WIND}}();}
 fn lighting()->vec4f{return {{LIGHTING}}();}
+fn transport()->vec4f{return {{TRANSPORT}}();}
 fn feeding_settings()->vec4f{return {{FEEDING}}();}
 fn rest_valves()->vec4f{return {{VALVES}}();}
 {{SCORE}}
@@ -39,6 +40,8 @@ struct Fragment {
     @location(3) tangent:vec3f,
     @location(4) grit:f32,
     @location(5) row:f32,
+    @location(6) local:vec2f,
+    @location(7) @interpolate(flat) start:u32,
 }
 struct Address { start:u32, nx:u32, ny:u32, x:u32, y:u32 }
 fn addr(i:u32)->Address {
@@ -63,7 +66,7 @@ fn hidden(a:Address)->bool{
     if channel_id()==19. {return a.start!=150721u;}
     if a.start<150721u {return false;}
     if channel_id()==18. {return a.start!=150721u;}
-    if channel_id()>=20. {return stage_settings().y==0. || a.start!=150721u;}
+    if channel_id()>=20. && channel_id()<23. {return stage_settings().y==0. || a.start!=150721u;}
     if stage_settings().y==0. || channel_id()!=0. {return true;}
     return a.start>=200322u && (diving() || {{CURRENT}}().x>.5 || stage_settings().w==0. || event_time()<7.03 || event_time()>10.57);
 }
@@ -79,7 +82,7 @@ fn hidden(a:Address)->bool{
 @vertex fn camera_vertex(@builtin(vertex_index) i:u32)->Fragment {
     let a=addr(i);
     if hidden(a) {
-        return Fragment(vec4f(2,2,2,1),vec4f(0),vec4f(0),vec3f(0,1,0),vec3f(1,0,0),0.,0.);
+        return Fragment(vec4f(2,2,2,1),vec4f(0),vec4f(0),vec3f(0,1,0),vec3f(1,0,0),0.,0.,vec2f(0),0u);
     }
     let j=locate(a);
     let pt=Shell[j];
@@ -92,7 +95,7 @@ fn hidden(a:Address)->bool{
     let normal=cross(dy,tx);
     let safe=select(normal,vec3f(0,1,0),dot(normal,normal)<.00000001);
     let row=select(416.+pt.uv.z*5.925926,f32(a.y),a.start==0u);
-    return Fragment(project(pt.pos.xyz),pt.pos,pt.uv,normalize(safe),normalize(tx),stain_at(j),row);
+    return Fragment(project(pt.pos.xyz),pt.pos,pt.uv,normalize(safe),normalize(tx),stain_at(j),row,vec2f(vec2u(a.x,a.y)),a.start);
 }
 {{CORE}}
 {{NOISE}}

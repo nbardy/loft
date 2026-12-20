@@ -1,14 +1,33 @@
 @group(1) @binding(3) var<storage,read> ContinuumBank:array<ContinuumRow>;
 @group(1) @binding(4) var<storage,read> ContinuumStatus:array<ContinuumState>;
 @group(1) @binding(5) var<storage,read> HazeField:array<vec2u>;
-struct Panel { position:vec4f, axis:vec4f, albedo:vec4f, source:vec4f }
-struct LightPair { once:vec4f, twice:vec4f }
-@group(1) @binding(6) var<storage,read> Panels:array<Panel>;
-@group(1) @binding(7) var<storage,read> Irradiance:array<LightPair>;
+struct Lamp { source:vec4f, once:vec4f, twice:vec4f }
+struct SurfaceLight { sky:vec4f, body:vec4f, ground:vec4f, second:vec4f, through:vec4f }
+@group(1) @binding(6) var<storage,read> LampRead:array<Lamp>;
+@group(1) @binding(7) var<storage,read> SurfaceMap:array<SurfaceLight>;
 @group(3) @binding(0) var SunMap:texture_depth_2d;
 fn continuum_load(i:u32)->ContinuumRow {return ContinuumBank[i];}
 fn lamp(i:u32)->mat3x4f {
-    return mat3x4f(Panels[i].source,Irradiance[i].once,Irradiance[i].twice);
+    return mat3x4f(LampRead[i].source,LampRead[i].once,LampRead[i].twice);
+}
+fn surface_field(f:Fragment)->SurfaceLight {
+    // Invert the two affine halves of this quad, including the tooth
+    // charts. A bilinear filter would spill energy across the diagonal.
+    let limit=select(select(vec2u(8,8),vec2u(256,192),f.start==150721u),vec2u(240,576),f.start==0u);
+    let uv=clamp(f.local,vec2f(0.),vec2f(limit));
+    let cell=min(vec2u(uv),limit-1u);
+    let h=uv-vec2f(cell);
+    let stride=limit.x+1u;
+    let origin=f.start+cell.x+cell.y*stride;
+    let second=h.x+h.y>1.;
+    let u=select(h,1.-h,second);
+    let v=1.-u.x-u.y;
+    let a=SurfaceMap[select(origin,origin+stride+1u,second)];
+    let b=SurfaceMap[origin+select(1u,stride,second)];
+    let c=SurfaceMap[origin+select(stride,1u,second)];
+    return SurfaceLight(v*a.sky+u.x*b.sky+u.y*c.sky,v*a.body+u.x*b.body+u.y*c.body,
+        v*a.ground+u.x*b.ground+u.y*c.ground,v*a.second+u.x*b.second+u.y*c.second,
+        v*a.through+u.x*b.through+u.y*c.through);
 }
 fn returned(a:f32,row:f32)->mat3x4f {
     let uv=vec2f(60.*fract(a/6.2831853),clamp((row-408.)*.25,0.,31.));
@@ -156,12 +175,29 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
         return vec4f(vec3f(.75,.39,.18)*falling*cover*light,1.);
     }
     let attenuation=mix(1.,light_at(p).z,cloud_settings().x);
+    let tracing=transport();
+    var lit:SurfaceLight;
+    if tracing.x>0. {
+        lit=surface_field(f);
+        switch u32(round(channel_id())){
+            case 23u:{return vec4f(vec3f(lit.ground.w),1.);}
+            case 24u:{return vec4f(3.*lit.sky.rgb,1.);}
+            case 25u:{return vec4f(1.1*lit.ground.rgb,1.);}
+            case 26u:{return vec4f(4.*lit.body.rgb,1.);}
+            case 27u:{return vec4f(7.*lit.second.rgb,1.);}
+            case 28u:{return vec4f(2.*lit.through.rgb,1.);}
+            case 29u:{return vec4f(vec3f(lit.sky.w),1.);}
+            case 30u:{return vec4f(vec3f(.86,.69,.55)*lit.through.w*.236,1.);}
+            default:{}
+        }
+    }
     if f.pos.w>2. && channel_id()==18. {
         let raking=max(0.,dot(n,key()))*ground_shadow(p,n);
         return vec4f(vec3f(.59,.51,.42)*(.19+.84*raking),1);
     }
     if f.pos.w>2. {
-        let sun=ground_shadow(p,n)*attenuation;
+        let fraction=saturate(lit.ground.w/max(.012,lit.body.w));
+        let sun=mix(ground_shadow(p,n)*attenuation,fraction,tracing.x);
         let ground=desert(p,n,view,sun,fp,f.uv.zw);
         return vec4f(dunes(p,n,view,dp,ground,sun),1);
     }
@@ -271,7 +307,19 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
     let strip=exp(-29.*(r.y-.087)*(r.y-.087))*smoothstep(.21,.78,r.z);
     let damp=(.006+.074*pow(1.-vn,2.))*arch*strip*mat.moisture*(.28+.72*fleck);
     let sheen_wet=vec3f(1.,.68,.38)*damp*(.62+.41*inner)*(1.-.35*tooth);
-    let beauty=(mat.base*(indirect+keylight)+spec*keylight*1.8+trans+glow+sheen+sheen_wet)*occlusion*(1.-.22*soot);
+    var beauty=(mat.base*(indirect+keylight)+spec*keylight*1.8+trans+glow+sheen+sheen_wet)*occlusion*(1.-.22*soot);
+    if tracing.x>0. {
+        let fraction=saturate(lit.ground.w/max(.008,lit.body.w));
+        let change=max(0.,nl)-max(0.,dot(n,l));
+        let area=max(0.,lit.ground.w+fraction*change);
+        let direct=vec3f(2.97,2.23,1.51)*area;
+        let scatter=(lit.ground.rgb+lit.body.rgb)*saturate(tracing.w)+lit.second.rgb*saturate(tracing.w-1.);
+        let broad=lit.sky.rgb+radiance.z*scatter;
+        let coming=control.w*vec3f(2.17,.98,.48)*lit.through.rgb*texture_response*(1.-.91*coating);
+        let rim=vec3f(1.47,.42,.076)*grazing*max(0.,dot(n,l)+.37)*fraction;
+        let measured=mat.base*(broad+direct)+spec*direct*1.8+coming+rim+(sheen+sheen_wet)*sqrt(max(0.,lit.sky.w));
+        beauty=mix(beauty,measured*(1.-.22*soot),tracing.x);
+    }
     switch u32(ch) {
         case 2u:{return vec4f(mat.base,1);}
         case 3u:{return vec4f(.5+.5*N,1);}

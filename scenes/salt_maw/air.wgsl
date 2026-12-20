@@ -87,7 +87,7 @@ fn develop_linear(hdr:vec3f)->vec3f {
     let src=textureLoad(Plate,ix,0);
     let resolution=vec2f(frame.size.xy);
     let uv=p.xy/resolution;
-    if {{MODE}}()>=20. {
+    if {{MODE}}()>=20. && {{MODE}}()<23. {
         let sample=ProbeHits[probe_index(vec2u(ix))];
         if {{MODE}}()==21. {
             let difference=abs(sample.hit.x-sample.sight.w);

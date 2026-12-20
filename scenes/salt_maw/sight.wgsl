@@ -35,7 +35,7 @@ fn raw_clay(ray:vec3f,o:vec3f,h:MeshHit)->vec4f {
     return vec4f(ink*(.087+.061*n.y+.85*light),light);
 }
 @compute @workgroup_size(128) fn probe(@builtin(global_invocation_id) id:vec3u){
-    if {{MODE}}()<20. {return;}
+    if {{MODE}}()<20. || {{MODE}}()>=23. {return;}
     let res=frame.size.xy;
     let stride=probe_stride();
     let dim=(res+vec2u(stride-1u))/stride;

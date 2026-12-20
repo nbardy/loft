@@ -560,3 +560,29 @@ const slope25=[
   ['Full plate',{lamellae:1,annuli:1}]
 ]
 plan('meridian',slope25.flatMap(([label,p])=>[0,3,5,20,22].map(channel=>[label+'    /   '+({0:'Print',3:'Normal',5:'Visible',20:'Ray',22:'Sun'})[channel],{...head24,...p,height:27.4,rise:.328,pan:.015,channel}])),'512x288')
+const ember26={...head24,weathering:.092,transport:1,sun_disc:.112,rays:8,return_gain:.43,absorption:.876}
+const flame26={...ember26,height:27.47,rise:.429,pan:-.142}
+const still26=[
+  ['Bend',ember26],['Tongue',flame26],
+  ['Gullet',{...flame26,closeup:1,yaw:-.654,elevation:.34,rise:-.02,pan:.03,height:29.7}],
+  ['Underneath',{...flame26,closeup:1,yaw:-.018,elevation:.026,rise:.06,pan:.012,height:16.4}],
+  ['Turn',{...flex24,weathering:.085,transport:1,rays:8,sun_disc:.112,return_gain:.43,...flexCamera,sun:-.422,altitude:.74},5.621],
+  ['Bite',{...rays25[3][1],weathering:.085,transport:1,rays:8,sun_disc:.112,return_gain:.43,sun:-.83,altitude:.29},7.421]
+]
+const orders26=[
+ ['Control',{transport:0}],['Half',{transport:.55}],['Traced',{}],['Full return',{return_gain:1}]
+]
+plan('reflection',still26.flatMap(([label,p,t])=>orders26.map(([name,m])=>[label+'   /   '+name,{...p,...m},t])),'812x868')
+plan('energy',still26.slice(0,4).flatMap(([label,p,t])=>[23,24,25,26,27,28,29,30].map(channel=>[label+'   /   '+['Sun','Sky','Dune','Surface','Second','Through','Escape','Path'][channel-23],{...p,channel},t])),'632x698')
+plan('penumbra',[.005,.065,.15,.238,.38].flatMap(sun_disc=>[.24,.47,.83,1.36].map(return_gain=>['Sun '+(57.296*sun_disc).toFixed(1)+' deg   /   Return '+return_gain,{...ember26,sun_disc,return_gain,rays:12}])),'728x798')
+plan('tint',[.33,.53,.87,1.36,2.16].flatMap(absorption=>[-.164,.21,.45,.782].map(sun=>['Absorb '+absorption+'   /   Sun '+Math.round(57.296*sun),{...flame26,absorption,sun,rays:12}])),'716x682')
+const dayTests=[
+  ['VertexLamps',{}],['MeshFirst',{}],['MeshSecond',{}],['Through',{}],
+  ['Through',{absorption:.42}],['Through',{absorption:1.48}],
+  ['SurfaceMap',{}],['SurfaceMap',{yaw:-1.46,pan:.3,rise:.35,height:48,exposure:1}],
+  ['MeshFirst',{sand:0}],['MeshSecond',{bounces:1}],
+  ['VertexLamps',{sun_disc:0}],['SurfaceMap',{}],
+]
+writeFileSync(resolve(root,'dayproof.json'),JSON.stringify(dayTests.map(([dump,p],i)=>({
+ id:'day'+String(i).padStart(2,'0'),dump,t:0,label:dump,live:{...ember26,...p},size:'384x416'
+})),null,2))
