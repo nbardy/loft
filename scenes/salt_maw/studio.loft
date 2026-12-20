@@ -10,6 +10,11 @@ param channel: f = 0 in 0..5
 param flat: f = 0 in 0..1
 param crust: f = 0 in 0..2
 param glaze: f = 0 in 0..1
+param papillae: f = 0 in 0..2
+param veins: f = 0 in 0..2
+param creases: f = 0 in 0..2
+param saliva: f = 0 in 0..2
+fn lining() -> v4 { [papillae,veins,creases,saliva] }
 param scour: f = 0 in 0..2
 param enamel: f = 0.58 in 0..1
 fn tooth_finish() -> v4 { [glaze,scour,enamel,0] }
@@ -25,6 +30,7 @@ schedule Main {
       core: "../../stdlib/materials/continuum.wgsl",
       tissue: "../../stdlib/materials/continuum_tissue.wgsl",
       mineral: "../../stdlib/materials/continuum_enamel.wgsl",tooth_finish: tooth_finish,
+      mucosa: "../../stdlib/materials/continuum_mucosa.wgsl",lining: lining,
       cards: "../continuum_obsidian_sheet/softboxes.wgsl",setup: setup,controls: controls,dust: amount)
   }
 }

@@ -57,7 +57,9 @@ for(let i=0;i<jobs.length;){
  const m=center(j).slice(0,2).map(decode)
  const old=center(jobs[i+1]).slice(0,2).map(decode)
  const measure=center(jobs[i+2])
- const observed=(measure[0]+256*measure[1])*1e-7
+ const code=measure[0]+256*measure[1]+65536*measure[2]
+ assert(code!==16777215&&code>0,'Saturated or absent footprint')
+ const observed=code*1e-7
  const error=max(chart.map((s,k)=>wrap(s/.049152-m[k])))
  if(!originals.has(j.label))originals.set(j.label,old)
  const drift=max(sub(old,originals.get(j.label)).map(wrap))

@@ -78,7 +78,7 @@ fn glass() -> v4 { [focal_mm,camera_roll,pupil_x,pupil_y] }
 fn focus_plane() -> f { focus_scale }
 param sun: f = 0.25 in -3.2..3.2
 param altitude: f = 0.52 in -0.2..1.5
-param channel: f = 0 in 0..44
+param channel: f = 0 in 0..46
 fn valves() -> v4 { [jaw,reach,roll,notch] }
 fn build_form() -> v4 { [shoulder,spacing,bias,teeth] }
 fn lens() -> v4 { [yaw,elevation,height,closeup] }
@@ -92,6 +92,11 @@ param dust: f = 1 in 0..2
 param ejecta: f = 1 in 0..2
 param detail: f = 1 in 0..1
 param wet: f = 1 in 0..2
+param papillae: f = 0 in 0..2
+param veins: f = 0 in 0..2
+param creases: f = 0 in 0..2
+param saliva: f = 0 in 0..2
+fn lining() -> v4 { [papillae,veins,creases,saliva] }
 param seed: f = 19 in 1..65535
 param amber: f = 1 in 0..2
 param stock: f = 0 in 0..6
@@ -371,6 +376,7 @@ schedule Main {
   }
   pass cast reads [FrameUniform,Shell,ViewFrame,ContactLog] writes [SunMap] {
     draw("draw.wgsl","sun_vertex","shadow",vertices: 1228800,cull: none,
+      mucosa: "",lining: lining,
       mineral: "",tooth_finish: tooth_finish,
       rig: softboxes,rest: "",trace: "",area: "",cards: "",
       country: country,wind: sweep,hills: "",dunes: "",transport: transfer,stain: sheet_settings,dentition: dentition,
@@ -415,6 +421,7 @@ schedule Main {
   }
   pass sculpt reads [FrameUniform,Shell,ViewFrame,ContactLog,ContinuumBank,QuadBvh,HazeField,LampRead,SurfaceMap,SunMap] writes [Plate,Z] {
     draw("draw.wgsl","camera_vertex","shade",vertices: 1228800,cull: none,
+      mucosa: "../../stdlib/materials/continuum_mucosa.wgsl",lining: lining,
       mineral: "../../stdlib/materials/continuum_enamel.wgsl",tooth_finish: tooth_finish,
       rig: softboxes,rest: "rest.wgsl",trace: "../../stdlib/render/indexed_bvh.wgsl",area: "../../stdlib/lighting/rectangular_area.wgsl",cards: "rectangles.wgsl",
       country: country,wind: sweep,hills: "landscape.wgsl",dunes: "dunes.wgsl",transport: transfer,stain: sheet_settings,dentition: dentition,

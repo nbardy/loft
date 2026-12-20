@@ -185,3 +185,14 @@ board strings 175 "The small split in the ivory" "The same widths and finishes a
 board tarnish 176 "From the root to the edge" "Each row is a different crown. At the left the old finish continues out of the gum. In the last pair the loaded third is more polished than the root." 4 715 429
 board split 177 "The rubbed third of the tooth" "Finish, pigment, normal, roughness and wear. In the last column red marks the mineral surface, yellow the polished region and pale strokes the deepest cuts." 5 638 412
 board polished 178 "A thin line around the throat" "Follow the enamel from a full view to a raking study and back into the sand. The change from plain to scoured should be hard to see in the silhouette." 4 768 728
+board alveoli 179 "Two scales of living tissue" "A flat lining under a raking source at 96, 480 and 1,800 mm across. Add soft raised caps, a branching stain and a thin clear film in successive rows." 3 1200 720
+board crimp 180 "The skin across the roll" "The same series on lip tissue. A single trough interrupts the nearest view. Farther out, smaller troughs start to read as long folds." 3 1200 720
+board layers 181 "Three substances in two lights" "Compare flat and curved portions under broad and raking light. Each pair increases the treatment of a lining, the rolling lip or the enamel." 4 672 378
+board swell 182 "When the red catches light" "A broad cushion in the wall of the mouth. Look for the small reflection that starts to separate from the surface at the lower left." 3 1200 720
+board liquid 183 "The reflection on the turn" "At 96 mm the edge looks almost flat. At 1,800 mm the wet reflection travels across the whole roll and breaks at the creases." 3 1200 720
+board gum 184 "What produces a wet crease" "Beauty, pigment, normals, roughness, raised tissue and the wet layer. In the last column red shows coverage, green marks deep lines and blue the tendency to collect water." 6 696 440
+board vessels 185 "Blood under the surface" "The vessel stain moves from zero to nearly twice the nominal amount. The last column is too strong. Watch for green lines on a bright lip." 5 683 446
+board moisture 186 "Where the film lies" "Increase clear coverage down the plate. In the last row the hard strip begins to read as a window. The central two rows retain a broken reflection." 4 717 409
+board curled 187 "Let the grain bend" "Compare with 175. The cross lines now follow local growth, and the youngest tissue has more of the colour of the gum. Width and wear are held as before." 3 1200 720
+board rolled 188 "Over the edge" "Walk a 916 mm high frame from hide to mouth on five paths. The rake catches a fine crossed line just before the lens turns into the cavity." 5 642 448
+board moistlight 189 "What the noon light misses" "The old surface, the raised cells, the vein stain and the wet film. The last row has a strong reflection. On the sheltered pad above it even the fullest treatment looks flat." 4 762 715

@@ -756,3 +756,28 @@ for(const [label,mark_y] of [['Root',2.65],['Edge',6.61]]){
 }
 for(const p of [enamel32[0][1],enamel32[3][1]])for(const channel of [0,34])crownTest.push(['Portrait',{...seal28,...p,grain:0,diffusion:0,channel}])
 writeFileSync(resolve(root,'ivoryproof.json'),JSON.stringify(crownTest.map(([label,live],i)=>({id:'coat'+String(i).padStart(2,'0'),live,label,t:0,size:'920x808',ext:'.png'})),null,2))
+
+const velvet33={papillae:.91,veins:.786,creases:.863,saliva:.94}
+const soft33={...velvet33,glaze:.652,scour:.97,enamel:.493}
+const life33=[['Earlier surface',{}],['Relief',{papillae:.91,creases:.863}],['Veins',{...velvet33,saliva:0}],['Film',velvet33]]
+const specimen33=(specimen,rig)=>life33.flatMap(([name,p])=>scales32.map(width_mm=>[name+'   /   '+width_mm+' mm',{...p,flat:1,width_mm,specimen,rig}]))
+plan('alveoli',specimen33(1,1),'1200x720')
+plan('crimp',specimen33(2,1),'1200x720')
+plan('layers',[1,2,3].flatMap(specimen=>[0,.54,1,1.67].flatMap(f=>[0,1].map(rig=>[stock[specimen]+'   /   '+f+'   /   '+['Broad','Rake'][rig],{...soft33,width_mm:821,specimen,rig,scour:f,papillae:f,creases:f,glaze:Math.min(1,f),veins:f,saliva:f}]))),'672x378')
+function plate33(id,cards){return life33.flatMap(([label,p])=>scales32.map(w=>[label+'   /   '+w+' mm',{...near30(marks30[id][1],.0006*w),cards,lamp_grid:2,...p}]))}
+plan('swell',plate33(2,2),'1200x720')
+plan('liquid',plate33(1,4),'1200x720')
+plan('gum',[0,1,2,3,5].flatMap(k=>[0,2,3,4,45,46].map((channel,i)=>[marks30[k][0]+'   /   '+['Broad','Base','Normal','Spread','Glands','Film'][i],{...near30(marks30[k][1],k===0?.917:.158),...soft33,cards:1,channel}])),'696x440')
+plan('vessels',[1,2,3,5].flatMap(k=>[0,.21,.63,1.03,1.73].map(veins=>[marks30[k][0]+'   /   '+veins,{...near30(marks30[k][1],.69),...soft33,cards:1,saliva:.44,veins}])),'683x446')
+plan('moisture',[0,.39,.86,1.22,1.75].flatMap(saliva=>[1,2,3,5].map(k=>[marks30[k][0]+'   /   '+saliva,{...near30(marks30[k][1],.165),...soft33,cards:4,saliva}])),'717x409')
+plan('curled',enamel32.flatMap(([label,p])=>scales32.map(width_mm=>[label+'    /    '+width_mm+' mm',onPlate32({...soft33,...p,enamel:.61},width_mm)])),'1200x720')
+plan('rolled',[159.62,81.47,8.19,138.25,239.946].flatMap(mark_x=>[398.64,402.83,408,413.41,418.35].map(mark_y=>[Math.round(1.5*mark_x)+' deg   /   '+mark_y,{...near30({mount:1,mark_x,mark_y},.916),...soft33,cards:2,lamp_grid:4}])),'642x448')
+plan('moistlight',[seal28,core27,rim28,facing28,{...pin29,...marks30[2][1],height:1.06,glaze:1,grain:0,diffusion:0},{...pin29,...marks30[3][1],height:.353,grain:0,diffusion:0}].flatMap((v,i)=>life33.map(([label,p])=>[['Portrait','Upper','Opening','Inside','Velvet','Saddle'][i]+'   /   '+label,{...v,...p,glaze:.652,scour:.97,enamel:.493}])),'762x715')
+const relief33=[]
+for(const k of [1,2,3]){
+ const [label,p]=marks30[k]
+ for(const saliva of [0,1.27])for(const channel of [0,2,4,37,45,46])relief33.push([label,{...near30(p,.124),...soft33,saliva,channel,cards:4}])
+ for(const cards of [2,3])for(const channel of [0,2,3,4])relief33.push([label,{...near30(p,.124),...soft33,channel,cards}])
+}
+for(const height of [.0576,.288,1.08])for(const papillae of [0,1])relief33.push(['Lining',{...near30(marks30[2][1],height),...soft33,saliva:0,papillae,channel:3,cards:0}])
+writeFileSync(resolve(root,'wetproof.json'),JSON.stringify(relief33.map(([label,live],i)=>({id:'wet'+String(i).padStart(2,'0'),live,label,t:0,size:i<60?'526x409':'1200x720',ext:'.png'})),null,2))

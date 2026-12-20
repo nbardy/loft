@@ -36,19 +36,24 @@ fn continuum_enamel(under:Tissue,p:vec2f,span:vec2f,foot:f32,n:vec3f,along:vec3f
     let hair=1.-smoothstep(.000019,.000149,foot);
     // The visible front of a growth increment forms an arc across
     // the bundle. Its 17 mm first harmonic survives at the mid scale.
-    let ring=369.6*q.y+1.1*surface.z+.57*fan.z+theta.y;
+    // A constant pitch over a straight bundle produces a visible weave.
+    // Vary deposition through the growing sheet, with its derivative.
+    let frequency=369.6*(.917+.166*r.w);
+    let ring=frequency*q.y+4.97*surface.z+1.73*fan.z+.28*column.z+theta.y;
+    let wave=vec2f(0.,frequency)+4.97*vec2f(7,11)*surface.xy+1.73*vec2f(33,7)*fan.xy
+        +.28*vec2f(147,19)*column.xy;
     let stripe=.61*sin(ring)+.18*sin(2.*ring+.82);
     let ds=.61*cos(ring)+.36*cos(2.*ring+.82);
     let band=1.-smoothstep(.0022,.0085,foot);
     var slope=broad*(vec2f(.067,.045)*surface.xy+vec2f(.084,.016)*fan.xy);
-    slope+=band*vec2f(0.,.049*ds)+rods*vec2f(.105,.014)*column.xy;
+    slope+=band*(.000064*ds)*wave+rods*vec2f(.094,.013)*column.xy;
     slope+=threads*vec2f(.081,.0064)*ridge.xy;
     let root=vec3f(.269,.089,.037);
     let ivory=mix(vec3f(.41,.223,.105),vec3f(.643,.51,.329),calcium);
     let edge=mix(vec3f(.306,.134,.053),ivory,.24+.74*crest);
-    let opacity=clamp(.43+.58*crest+.16*surface.z,0.,1.);
+    let opacity=clamp(.21+.77*crest+.21*surface.z,0.,1.);
     var tint=mix(root,edge,opacity);
-    let bands=.136*broad*fan.z+.054*rods*column.z+.042*threads*ridge.z+.024*band*stripe;
+    let bands=.114*broad*fan.z+.054*rods*column.z+.042*threads*ridge.z+.014*band*stripe;
     tint+=vec3f(1.,.81,.66)*bands+vec3f(.086,.056,.052)*surface.z;
     var fissure=0.;
     if rods>0. {

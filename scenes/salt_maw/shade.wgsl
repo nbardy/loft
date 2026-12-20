@@ -300,8 +300,10 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
     }
     if ch==41. {return chart_meter(chart);}
     if ch==42. {
-        let code=min(65535u,u32(round(foot*10000000.)));
-        return vec4f(vec2f(f32(code&255u),f32(code>>8u))/255.,map.minor/max(foot,1.e-10),1.);
+        // The grazing crown measured 8.68 mm / pixel, beyond the old
+        // two-byte chart. Keep 0.1 micrometre resolution in three bytes.
+        let code=min(16777215u,u32(round(foot*10000000.)));
+        return vec4f(vec3f(vec3u(code,code>>8u,code>>16u)&vec3u(255u))/255.,1.);
     }
     if ch==43. {
         let k=clamp(log2(max(.00001,foot)/.0001),-2.,9.);
@@ -322,6 +324,17 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
         mineral_mask=vec3f(plate.crown,plate.polish,plate.cut);
     }
     if ch==44. {return vec4f(mineral_mask,1.);}
+    let treatment=lining_finish()*control.x;
+    var glands=vec3f(0.);
+    var liquid=vec3f(0.);
+    if tooth==0. && inner+lip>0. && any(treatment>vec4f(0.)) {
+        let membrane=continuum_mucosa(skin,chart,foot,n,f.tangent,inv,inner,lip,treatment,seed);
+        skin=membrane.finish;
+        glands=membrane.lobes;
+        liquid=membrane.film;
+    }
+    if ch==45. {return vec4f(glands,1.);}
+    if ch==46. {return vec4f(liquid,1.);}
     let coating=crust_mask(chart,foot,f.grit*(.65+.42*wax),seed);
     let mat=tissue_crust(skin,chart,foot,n,f.tangent,inv,coating,seed);
     let N=mat.n;

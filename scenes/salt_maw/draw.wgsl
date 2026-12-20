@@ -10,6 +10,7 @@ fn lighting()->vec4f{return {{LIGHTING}}();}
 fn transport()->vec4f{return {{TRANSPORT}}();}
 fn dentition()->vec4f {return {{DENTITION}}();}
 fn tooth_finish()->vec2f {return {{TOOTH_FINISH}}();}
+fn lining_finish()->vec4f {return {{LINING}}();}
 fn stain()->vec4f{return {{STAIN}}();}
 fn feeding_settings()->vec4f{return {{FEEDING}}();}
 fn rest_valves()->vec4f{return {{VALVES}}();}
@@ -104,6 +105,7 @@ fn hidden(a:Address)->bool{
 {{NOISE}}
 {{TISSUE}}
 {{MINERAL}}
+{{MUCOSA}}
 {{RUGAE}}
 fn plume()->vec4f {return {{PLUME}}();}
 {{GRID}}

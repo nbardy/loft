@@ -1,6 +1,7 @@
 {{CORE}}
 {{TISSUE}}
 {{MINERAL}}
+{{MUCOSA}}
 {{CARDS}}
 @group(1) @binding(0) var<storage,read> ContinuumBank:array<ContinuumRow>;
 @group(1) @binding(1) var<storage,read> ContinuumStatus:array<ContinuumState>;
@@ -45,6 +46,11 @@ fn swatch(p:vec3f,n:vec3f,fp:f32)->Tissue {
         let axis=vec2f(dot(p,tangent),p.y+.57);
         let plate=continuum_enamel(skin,axis,vec2f(.99,.88),fp,n,tangent,unit,glaze.x*settings.w,glaze.y,glaze.z,seed);
         skin=plate.finish;
+    }
+    let treatment={{LINING}}()*settings.w;
+    if (id==1u || id==2u) && any(treatment>vec4f(0.)) {
+        let membrane=continuum_mucosa(skin,chart,fp,n,tangent,unit,f32(id==1u),f32(id==2u),treatment,seed);
+        skin=membrane.finish;
     }
     let mask=crust_mask(chart,fp,{{DUST}}(),seed);
     return tissue_crust(skin,chart,fp,n,tangent,unit,mask,seed);
