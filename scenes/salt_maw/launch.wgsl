@@ -13,6 +13,7 @@ fn rest_valves()->vec4f {return {{VALVES}}();}
 fn form_settings()->vec4f {return {{FORM}}();}
 fn stage_settings()->vec4f {return {{STAGE}}();}
 fn features()->vec4f{return {{CHARACTER}}();}
+fn structure()->vec4f{return {{STRUCTURE}}();}
 fn profiles()->vec4f{return {{PROFILES}}();}
 fn tip_width()->f32{return {{TIP}}();}
 {{SCORE}}

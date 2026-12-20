@@ -4,7 +4,7 @@
     let values=array({{DOMAIN}}(),{{WEATHER}}(),{{REST}}(),{{RIG}}(),
         {{VALVES}}(),{{FORM}}(),{{CHARACTER}}(),{{PROFILES}}(),{{FLIGHT}}());
     let marks=vec2f({{TIP}}(),{{MIXING}}());
-    var same=FlightStamp[9].y==playing && all(FlightStamp[9].zw==marks);
+    var same=FlightStamp[9].y==playing && all(FlightStamp[9].zw==marks) && all(FlightStamp[10]=={{STRUCTURE}}());
     for(var i=0u;i<9u;i++){
         same=same && all(FlightStamp[i]==values[i]);
         FlightStamp[i]=values[i];
@@ -12,4 +12,5 @@
     // The receipt is camera independent. A stationary exposure has no
     // launch field and selects the paired analytical forecast instead.
     FlightStamp[9]=vec4f(select(1.,0.,same),playing,marks);
+    FlightStamp[10]={{STRUCTURE}}();
 }

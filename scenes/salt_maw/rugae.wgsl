@@ -22,3 +22,25 @@ fn scar(a:f32,s:f32)->f32 {
     let nick=pow(saturate(.5+.5*sin(13.*u-.14*s+1.51*sin(4.*u))),10.);
     return seam*(.81+.24*sin(39.*u+.55*s))+.51*nick;
 }
+
+// The first component follows the high valve. Viewed from the portrait
+// camera the second is the upright lip and the third catches the flow.
+fn tongues(q:f32)->vec3f {
+    let w=saturate((vec3f(1.)+2.*cos(vec3f(q,q-2.0943951,q+2.0943951)))/3.);
+    return w*w;
+}
+struct Crescent { band:f32, ridge:f32, groove:f32, cuts:f32 }
+fn crescent(a:f32,s:f32,d:f32,roll:f32)->Crescent {
+    let q=a-roll;
+    let band=pow(saturate(.5+.5*cos(q+.094)),9.);
+    let width=pow(saturate(.5+.5*cos(3.*q+.38)),1.32);
+    let top=1.14+2.26*width+.32*sin(2.*q+.8)+.074*sin(13.*a);
+    let line=d-top;
+    let crest=exp(-1.74*line*line);
+    let groove=exp(-3.7*(line-.94)*(line-.94));
+    let crease=8.46*s+2.6*sin(2.*q-.34*s)+.48*sin(17.*a+.23*s)+.42*sin(5.*a+1.4*s);
+    let nib=.29*cos(34.*a+1.4*s)+.34*sin(.81*s+7.*a);
+    let cuts=smoothstep(.57,.995,.5+.5*cos(crease+nib))*(.69+.3*cos(13.*a+.9*s));
+    let ramp=band*smoothstep(.09,1.2,d);
+    return Crescent(band,crest*ramp,groove*ramp,cuts*band);
+}

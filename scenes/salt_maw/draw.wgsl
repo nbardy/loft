@@ -2,6 +2,7 @@
 @group(1) @binding(1) var<storage,read> BurrowSpine:array<BurrowStation>;
 fn stage_settings()->vec4f{return {{STAGE}}();}
 fn finish_settings()->vec4f{return {{FINISH}}();}
+fn structure()->vec4f{return {{STRUCTURE}}();}
 fn profiles()->vec4f{return {{PROFILES}}();}
 fn cloud_settings()->vec4f{return {{CLOUDS}}();}
 fn feeding_settings()->vec4f{return {{FEEDING}}();}

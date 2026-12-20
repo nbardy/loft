@@ -4,11 +4,11 @@ import {fileURLToPath} from 'node:url'
 const src=dirname(fileURLToPath(import.meta.url))
 const root=resolve(process.env.OUT||'out/sandworm_atlas')
 const read=p=>JSON.parse(readFileSync(resolve(root,p),'utf8'))
-const titles=Object.fromEntries([...readFileSync(resolve(src,'boards.sh'),'utf8').matchAll(/^board (\w+) (\d+) "([^"]+)"/gm)].map(m=>[m[2]+'-'+m[1]+'.webp',m[3]]))
+const titles=Object.fromEntries([...readFileSync(resolve(src,'boards.sh'),'utf8').matchAll(/^board (\w+) (\d+) "([^"]+)" "([^"]+)"/gm)].map(m=>[m[2]+'-'+m[1]+'.webp',[m[3],m[4]]]))
 const groups=[
-  [1,2,3,11,18,23,28,29,32,39,45,46,59,60],
-  [10,14,16,19,20,24,25,31,33,40,41,42,43,44,61,62,63,64,65,66,67,68,71,72,73,74,76,77,81,82,83,85,89,91,93],
-  [5,7,8,9,12,17,21,26,34,35,36,37,38,47,48,75,78,79,80,86],
+  [1,2,3,11,18,23,28,29,32,39,45,46,59,60,94,95,97,98],
+  [10,14,16,19,20,24,25,31,33,40,41,42,43,44,61,62,63,64,65,66,67,68,71,72,73,74,76,77,81,82,83,85,89,91,93,99,101],
+  [5,7,8,9,12,17,21,26,34,35,36,37,38,47,48,75,78,79,80,86,96,100],
   [4,6,13,15,22,27,30,49,50,51,52,53,54,55,56,57,58,69,70,84,87,88,90,92]
 ]
 let count=0
@@ -17,7 +17,7 @@ const boards=readdirSync(resolve(root,'boards')).filter(x=>x.endsWith('.webp')).
   if(!titles[x]||!group)throw Error('Unlabelled plate '+x)
   const study=x.slice(x.indexOf('-')+1,-5)
   count+=read(study+'/manifest.json').length
-  return [x,titles[x],group]
+  return [x,titles[x][0],group,titles[x][1]]
 })
 if(boards.length!==Object.keys(titles).length)throw Error('Incomplete plate sequence, run boards.sh')
 const stocks=read('grades/swatches.json')

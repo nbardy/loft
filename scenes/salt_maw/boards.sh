@@ -100,3 +100,11 @@ board clarity 90 "How much of the shower to keep" "Keep the volume and change th
 board swallow 91 "Through the moving cleft" "Three approaches to the near lip. From the side, the gap exposes more of the curve. From the front, look for the two overlapping valves." 3 848 510
 board balance 92 "Between powder and sparkle" "Cloud density and reflected light rise together down each column. Separate the strands with the smallest grains that still carry the motion." 4 810 482
 board drop 93 "The bank drawn upwards" "Two views into the shadow and two across the warm far side. Follow one patch of lit sand until it disappears behind the near valve." 4 824 492
+board faces 94 "A roll of flesh around the opening" "Six new mouths beneath the earlier geometry. Compare the upper tongue and the reach of the two unequal side valves from four directions." 4 748 622
+board cups 95 "The span and curl of a tongue" "Broaden the tips down the page. The roll thickens and cups inwards to the right. Check the character of the small upright valve." 4 846 744
+board roof 96 "A crescent inside the roof" "A second fold rises along the long tongue. The last column marks the crest in red, the deeper channel in green, and the fine creases in blue." 4 752 544
+board scales 97 "The slope of the plates" "A longer pitch opens the folds from left to right. Down the page, an offset along the spine gives the lit shoulder a steeper undercut." 4 740 744
+board gait 98 "A full turn of the shoulder" "The same three sun angles on the original shape and six new silhouettes. Judge the thin upright valve at a distance." 3 828 892
+board ropes 99 "The turn on the way down" "A short valve can change the timing of contact even when the centreline is identical. Follow the head from breach to recovery." 5 736 446
+board notches 100 "Under the second fold" "A closer view of the mouth. Find one sliver of red and check that the pale blades retreat when the sun turns behind the tongue." 4 780 606
+board thrust 101 "The inside of the bend" "Where the neck compresses, shorten each overhang according to the room left on that side of the curve. Compare the turn at the bottom of the dive." 3 876 506

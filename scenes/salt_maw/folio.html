@@ -62,6 +62,45 @@ footer{margin:3em 0 5em}#bed{background:#211c19}
 #airMass output{display:block;font-size:clamp(17px,1.7vw,31px);font-family:Baskerville,serif}
 #parcel{margin:.95em 0;background:#211c19}
 #massPlot[hidden]{display:none}
+.gradeGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:4%;grid-template-rows:auto auto 1fr}
+.gradeGrid #proof{grid-area:1/2/4/3;align-self:start;position:sticky;top:1em;max-height:89vh;object-fit:contain}
+.gradeGrid .sub{margin-top:1.8em}
+#grades{margin-top:0}
+#filter{display:flex;justify-content:space-between;align-items:center;gap:18px;margin-bottom:18px;flex-wrap:wrap}
+#filter input{background:transparent;border:none;border-bottom:1px solid var(--rule);font:inherit;color:var(--paper);width:min(100%,305px);padding:.5em 0}
+#filter input::placeholder{color:var(--dim)}
+#filter input:focus-visible{outline:2px solid var(--rust);outline-offset:4px}
+#groups{margin:0}
+#tally{display:block;margin:0 0 1.7em}
+body:has(dialog[open]){overflow:hidden}
+#mount{background:#100d0c;color:var(--paper);inset:0;border:0;width:100%;height:100%;max-width:none;max-height:none;padding:0}
+#mount[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+#mount::backdrop{background:#100d0c}
+#mount .row{margin:0;background:var(--ink);border:1px solid var(--rule);padding:12px clamp(12px,3vw,40px);gap:10px}
+#mount h3{font-size:clamp(20px,2.45vw,34px);margin:0 auto 0 0}
+#mountControls>div{display:flex;gap:6px;align-items:center}
+#mount button{min-width:40px;padding:9px 12px}
+#mountWindow{overflow:auto;overscroll-behavior:contain;display:flex;outline-offset:-2px;touch-action:pan-x pan-y pinch-zoom}
+#sheet{margin:auto;flex:none;-webkit-user-select:none;user-select:none;cursor:zoom-in}
+#mountWindow.zoomed #sheet{cursor:grab}
+#mountWindow.drag #sheet{cursor:grabbing}
+#sheetTitle{max-width:75vw}
+#fullSheet{font-size:14px}
+@media(max-width:760px){
+ .gradeGrid{grid-template-columns:100%;display:grid;grid-template-rows:auto auto auto auto}
+ .gradeGrid #proof{grid-area:2/1/3/2;position:static;max-height:53svh;margin:0 auto 16px}
+ #grades{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ #grades button{padding:8px;gap:6px}
+ #grades div{height:24px;flex-basis:52%}
+ #grades button:last-child{grid-column:span 2}
+ #grades button:last-child div{flex-basis:77%}
+ #codes{overflow-wrap:anywhere}
+ #filter input{width:100%}
+ #mount .row{padding:9px 12px;gap:8px}
+ #mount button{padding:8px}
+ #sheetIndex{order:-1;flex-basis:100%}
+ #mountControls #fullSheet{flex-basis:100%;text-align:center}
+}
 @media(max-width:760px){#sand .grid#compare{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:760px){header,.grid,.pair,.details,#compare{grid-template-columns:minmax(0,1fr);gap:24px}header{padding:32px 0}h1 br{display:none}h1{font-size:19vw}nav{font-size:10px;gap:11px}header p{margin-bottom:10px}.stamp{font-size:12px}#boards figure{margin-bottom:8px}#run{gap:4px}#run figcaption{font-size:11px}button,select{font-size:15px;padding:8px 11px}nav a:first-child{flex-basis:100%}h2{font-size:clamp(42px,11.8vw,64px)}}
 </style>
@@ -93,15 +132,16 @@ footer{margin:3em 0 5em}#bed{background:#211c19}
 <div><h3>Follow a single fold</h3><p>Drag the line across the shoulder. The third sculpt carried the uneven cut of the mouth down the whole animal. Keeping each ring level below the neck cleared the crosshatching in the light.</p>
 <a href="RESEARCH.md">Read the critique</a></div></div>
 </section>
-<section id="print"><div class="grid"><div><b>03 &nbsp; / &nbsp; Light</b><h2>The colour of dust</h2>
+<section id="print"><div class="gradeGrid"><div><b>03 &nbsp; / &nbsp; Light</b><h2>The colour of dust</h2>
 <p>Compare seven print stocks on one negative. Sienna uses the measured colour of the high sky, the dust, the horizon and the dark face of the animal.</p>
-<div id="grades"></div><div class="row"><a id="cube" download>Download this LUT</a><select id="ev" aria-label="Exposure"><option value="0">−0.65 EV</option><option value="1" selected>0 EV</option><option value="2">+0.65 EV</option></select></div>
+</div><img id="proof" alt="Print proof">
+<div><div id="grades"></div><div class="row"><a id="cube" download>Download this LUT</a><select id="ev" aria-label="Exposure"><option value="0">−0.65 EV</option><option value="1" selected>0 EV</option><option value="2">+0.65 EV</option></select></div>
 <small>33³ &nbsp; / &nbsp; display RGB</small><div id="codes" class="stamp"></div>
+</div>
 <div class="sub"><h3>Seven readings</h3>
 <p>Four bands of sky, then three tones of shadow and rust. The second reading comes from one ungrained Sienna print.</p>
 <div id="sampleTones"></div>
 <a href="grades/reading2.json" download>Download the measurements</a></div></div>
-<img id="proof" alt="Print proof"></div>
 <div id="positive" class="pair sub"><img id="editionPreview" alt="Printed study" loading="lazy"><div>
 <h3>Five ways to print the same frame</h3>
 <p>Follow the outline of the cheek. The wet brush follows its curve. In chalk, the grain of the paper breaks the curve into short marks.</p>
@@ -144,11 +184,20 @@ footer{margin:3em 0 5em}#bed{background:#211c19}
 <div class="grid sub"><figure><a href="bite.webp"><img loading="lazy" src="bite.webp" alt="A curtain of sand inside the jaw"></a><figcaption>The sand disappears behind the leading edge.</figcaption></figure>
 <figure><a href="cut.webp"><img loading="lazy" src="cut.webp" alt="Cut print of the crest"></a><figcaption>Two directions of hatching hold the dark side of the arc together.</figcaption></figure></div></section>
 <section id="archive"><b>06 &nbsp; / &nbsp; Plates</b><h2>The working atlas</h2>
-<p>Open any sheet at full size. The studies include rejected shapes, calibration views and the final choices.</p>
-<div id="groups" class="group-select"></div>
+<p>Open a sheet to zoom in. The arrow keys move through the selection. The studies include rejected shapes, calibration views and the final choices.</p>
+<div id="filter"><div id="groups" class="group-select"></div><input type="search" id="find" aria-label="Find plates by number or keyword" placeholder="Plate number or keyword"></div>
+<output class="stamp" id="tally" aria-live="polite"></output>
 <div class="grid" id="boards"></div></section>
 <footer><a href="RESEARCH.md">Read the critique</a><a href="NORTH_STAR.md">Art direction</a><a href="#top">Back to the top ↑</a></footer>
 </main>
+<dialog id="mount" aria-labelledby="sheetTitle">
+<div class="row"><b id="sheetIndex"></b><h3 id="sheetTitle"></h3><button autofocus id="dismiss">Close</button></div>
+<div id="mountWindow" tabindex="0"><img id="sheet" draggable="false" alt=""></div>
+<div class="row" id="mountControls"><div>
+  <button id="prev" aria-label="Previous plate">←</button><button id="next" aria-label="Next plate">→</button>
+</div><div><button id="minus" aria-label="Zoom out">−</button><button id="fit" aria-label="Fit whole plate">Fit</button><button id="plus" aria-label="Zoom in">+</button><output id="magnification" class="stamp"></output></div>
+<a id="fullSheet" target="_blank" rel="noopener">Original size ↗</a></div>
+</dialog>
 <script>
 const data=/*DATA*/null
 const $=id=>document.getElementById(id)
@@ -309,7 +358,80 @@ choices('fieldControls',['On the skin','Bare','Gale','Forecast'],s=>s,i=>{
  $('time').oninput()
 })
 $('boards').innerHTML=data.boards.map(([src,title])=>'<figure><a href="boards/'+src+'"><img loading="lazy" src="previews/'+src+'" alt="'+title+'"><h3>'+title+'</h3><small>Plate '+src.split('-')[0]+' &nbsp; / &nbsp; Open full size ↗</small></a></figure>').join('')
-choices('groups',['All','Form','Motion','Tissue','Light & colour'],s=>s,i=>{
- Array.from($('boards').children).forEach((el,j)=>el.hidden=!!i&&data.boards[j][2]!==i)
+let group=0,visible=[],index=0,factor=1,drag=null
+const lightbox=$('mount'),viewport=$('mountWindow'),sheet=$('sheet')
+function filter(){
+ const words=$('find').value.toLowerCase().trim().split(/\s+/)
+ visible=[]
+ Array.from($('boards').children).forEach((el,j)=>{
+   const [src,title,category,caption]=data.boards[j]
+   const label=(src.split('-')[0]+' '+title+' '+caption).toLowerCase()
+   el.hidden=Boolean(group&&category!==group)||!words.every(w=>label.includes(w))
+   if(!el.hidden)visible.push(j)
+ })
+ $('tally').textContent=visible.length?visible.length+' of '+data.boards.length+' plates':'No matches. Try a different group or word.'
+}
+choices('groups',['All','Form','Motion','Tissue','Light & colour'],s=>s,i=>{group=i;filter()})
+$('find').oninput=filter
+function resize(scale){
+ if(!lightbox.open||!sheet.naturalWidth)return
+ const {clientWidth:w,clientHeight:h}=viewport
+ const point=[(viewport.scrollLeft+w/2)/Math.max(w,sheet.clientWidth),(viewport.scrollTop+h/2)/Math.max(h,sheet.clientHeight)]
+ const smallest=Math.min(w/sheet.naturalWidth,h/sheet.naturalHeight,1)
+ const largest=Math.max(1,2/smallest)
+ factor=Math.max(1,Math.min(largest,scale))
+ sheet.style.width=Math.floor(smallest*factor*sheet.naturalWidth)+'px'
+ viewport.classList.toggle('zoomed',factor>1)
+ viewport.scrollTo(point[0]*sheet.clientWidth-w/2,point[1]*sheet.clientHeight-h/2)
+ $('magnification').textContent=Math.round(100*smallest*factor)+'%'
+ $('minus').disabled=factor<=1
+ $('plus').disabled=factor>=largest
+}
+function showSheet(n){
+ if(!visible.length)return
+ index=(n+visible.length)%visible.length
+ const [src,title,,caption]=data.boards[visible[index]]
+ if(!lightbox.open)lightbox.showModal()
+ $('sheetIndex').textContent='Plate '+src.split('-')[0]+'   /   '+(index+1)+' of '+visible.length
+ $('sheetTitle').textContent=title
+ $('prev').disabled=$('next').disabled=visible.length===1
+ sheet.alt=caption
+ sheet.style.visibility='hidden'
+ sheet.onload=()=>{factor=1;resize(1);sheet.style.visibility='visible'}
+ sheet.src=$('fullSheet').href='boards/'+src
+}
+Array.from($('boards').children).forEach((node,j)=>{
+ node.firstChild.addEventListener('click',e=>{
+   if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return
+   e.preventDefault()
+   showSheet(visible.indexOf(j))
+ })
 })
+$('prev').onclick=()=>showSheet(index-1)
+$('next').onclick=()=>showSheet(index+1)
+$('fit').onclick=()=>resize(1)
+$('plus').onclick=()=>resize(factor*1.65)
+$('minus').onclick=()=>resize(factor/1.65)
+$('dismiss').onclick=()=>lightbox.close()
+lightbox.onclose=()=>{sheet.removeAttribute('src');drag=null}
+lightbox.onkeydown=e=>{
+ const action={'ArrowRight':'next','ArrowLeft':'prev','+':'plus','=':'plus','-':'minus','0':'fit'}[e.key]
+ if(action&&!e.ctrlKey&&!e.metaKey){e.preventDefault();$(action).click()}
+}
+window.addEventListener('resize',()=>resize(factor))
+sheet.onclick=()=>{if(!drag?.moved)resize(factor===1?2.6:1);drag=null}
+sheet.onpointerdown=e=>{
+ drag=null
+ if(e.pointerType!=='mouse'||factor===1||e.button!==0)return
+ sheet.setPointerCapture(e.pointerId)
+ viewport.classList.add('drag')
+ drag={x:e.clientX,y:e.clientY,l:viewport.scrollLeft,t:viewport.scrollTop,moved:false}
+}
+sheet.onpointermove=e=>{
+ if(!e.buttons||!drag)return
+ const dx=e.clientX-drag.x,dy=e.clientY-drag.y
+ if(Math.hypot(dx,dy)>3)drag.moved=true
+ viewport.scrollTo(drag.l-dx,drag.t-dy)
+}
+sheet.onlostpointercapture=()=>viewport.classList.remove('drag')
 </script></html>

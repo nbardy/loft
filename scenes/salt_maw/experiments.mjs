@@ -340,3 +340,34 @@ plan('swallow',[7.32,7.81,8.17,8.53,8.91,9.26,9.64,10.17].flatMap(t=>[[windowCam
 const amberGap={...amberCam,glint:1.53,grain:.429,dust:.44,intake_dust:.21,opacity:.87,grain_depth:2.59,ejecta:1.19,shutter:.0085}
 plan('balance',[[.06,.32],[.19,.75],[.23,1.21],[.28,1.87],[.58,1.71]].flatMap(([intake_dust,glint])=>[.6,.93,1.25,1.6].map(ejecta=>['Haze '+intake_dust+'   /   Glint '+glint+'   /   Size '+ejecta,{...amberGap,intake_dust,glint,ejecta},8.43])),'810x482')
 plan('drop',[7.67,8.06,8.45,8.84,9.23,9.62].flatMap(t=>[[-2.49,2.848],[-2.22,2.55],[-1.73,-.18],[-1.38,1.94]].map(([yaw,sun])=>[t.toFixed(2)+' s   /   '+Math.round(yaw*57.3)+' deg',{...amberGap,yaw,sun,altitude:.257,elevation:.132,closeup:1.927,height:15.4},t])),'824x492')
+
+const knife={...sienna,diffusion:.83,grain:.72,saddle:0,lip_roll:0,vault:0,lamellae:0}
+const pocket={...knife,saddle:.67,lip_roll:.74,vault:.82,lamellae:.81,spacing:1.67,skew:.463,weathering:.49,bias:.318,amber:1.22}
+const anatomy16=[
+ ['Previous',knife],
+ ['Blunt',{...pocket,saddle:.98,lip_roll:1.08,vault:.66,skew:.27,notch:.58,roll:-1.962,bias:.218}],
+ ['Curl',{...pocket,saddle:.5,lip_roll:1.22,vault:1.21,skew:.72,notch:.71,reach:11.14}],
+ ['Fork',{...pocket,saddle:-.56,lip_roll:.61,vault:.64,reach:11.83,skew:.59,roll:-2.146,notch:.92}],
+ ['Spoon',pocket],
+ ['Cowl',{...pocket,roll:-1.806,saddle:.89,lip_roll:.826,vault:1.17,teeth:.72,notch:.998,reach:10.98,bias:.403,shoulder:1.034,spacing:1.89}],
+ ['Sling',{...pocket,roll:-2.19,saddle:.372,lip_roll:.534,vault:1.07,teeth:.72,notch:.69,reach:9.87,bias:.411,crown:-.574,bank:.248,bow:.065}]
+]
+const quarter16=[
+ ['Face',{yaw:-.782,elevation:.498,height:32.7,pan:0,rise:.049,closeup:1}],
+ ['Three quarters',{yaw:-.314,elevation:.122,height:34.36,pan:0,rise:.053,closeup:1}],
+ ['Profile',{yaw:.227,elevation:.012,height:36.44,pan:0,rise:.033,closeup:1}],
+ ['Reverse',{yaw:.94,elevation:.1,height:36.4,pan:0,rise:0,closeup:1}]
+]
+plan('faces',anatomy16.flatMap(([label,p])=>quarter16.map(([angle,v])=>[label+'   /   '+angle,{...p,...v,channel:1,altitude:.74,sun:-.24}])),'748x622')
+plan('cups',[-1,-.49,0,.53,.981].flatMap(saddle=>[0,.43,.81,1.26].map(lip_roll=>['Width '+saddle+'   /   Curl '+lip_roll,{...pocket,saddle,lip_roll,...quarter16[1][1],yaw:-.089,elevation:.064,grain:.52}])),'846x744')
+plan('roof',[0,.36,.79,1.04,1.35].flatMap(vault=>[0,1,9,13].map(channel=>['Rise '+vault+'    /    '+({0:'Colour',1:'Clay',9:'Return',13:'Fold'})[channel],{...pocket,vault,...quarter16[1][1],yaw:-.329,elevation:.278,height:22,rise:.187,pan:-.13,channel,sun:.54}])),'752x544')
+plan('scales',[0,.45,.779,1.04,1.31].flatMap(lamellae=>[1.14,1.48,1.81,2.22].map(spacing=>['Overlap '+lamellae+'   /   Pitch '+spacing+' m',{...pocket,lamellae,spacing,height:43,rise:-.018,pan:-.186,sun:.02,yaw:.138}])),'740x744')
+plan('gait',anatomy16.flatMap(([label,p])=>[[-.28,.48],[.124,.445],[.31,.557]].map(([sun,altitude])=>[label+'   /   '+Math.round(57.296*sun)+' deg',{...p,sun,altitude}])),'828x892')
+plan('ropes',anatomy16.slice(1).flatMap(([label,p])=>[1.91,3.62,6.11,8.64,10.88].map(t=>[label+'   /   '+t.toFixed(2)+' s',{...blast,...p,action:1,...tracked(t),sway:.77,height:tracked(t).height*1.08,grain_depth:2.5,ejecta:1.07},t])),'736x446')
+plan('notches',anatomy16.slice(1).flatMap(([label,p])=>[-.72,-.295,.08,.46].map(sun=>[label+'   /   '+Math.round(sun*57.3)+' deg',{...p,...quarter16[0][1],yaw:-.57,elevation:.421,height:21.39,rise:.154,pan:-.093,sun,altitude:.747,grain:.51}])),'780x606')
+reads('formproof',[0,3.62,8.41].flatMap(t=>anatomy16.map(([label,p])=>[label,{...p,channel:1,action:t===0?0:1,grain:0,dust:0,sway:.77},t])),'Shell','384x288')
+reads('bendproof',[
+ ...[0,3.62,8.41].flatMap(t=>anatomy16.map(([label,p])=>[label,{...p,channel:1,action:t===0?0:1,grain:0,dust:0,sway:.77},t])),
+ ...[2.2,4.07,5.6,6.57,7.49,8.11,9.6,10.58,11.42,12.3].map(t=>['Long undercut',{...anatomy16[5][1],channel:1,action:1,sway:1.29,lamellae:1.35,spacing:1.8},t])
+],'Shell','368x232')
+plan('thrust',[1.15,2.04,3.63,6.38,7.51,8.46,10.37].flatMap(t=>[0,.8,1.35].map(lamellae=>[t.toFixed(2)+' s   /   Overlap '+lamellae,{...pocket,action:1,lamellae,...tracked(t),sway:.77,channel:1,sun:-.19,altitude:.7,height:tracked(t).height*.89},t])),'876x506')

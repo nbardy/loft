@@ -209,3 +209,18 @@ Concentrate the same 491,520 voxels around the bite at 42 cm spacing. Density is
 On five frames from the breach and intake the integrated optical depth drifted 0.22–1.06% over a 40 ms shutter bracket. Each empty-frame check measured exactly zero and returning to the first exposure reproduced its measurements. A smaller box with 42 cm cells retained 324.5715 m³ of the 324.5715 m³ in transit at 8.40 s. The absorption peak rose from 0.86 to 2.58 per metre. The finest 38 cm box started to shed material at its bounds. Keep 42 cm. The ordinary breach still uses 1 m cells.
 
 The new grains got lost under the old haze in 87. In 92 the middle two sizes and the second row hold together. Use a shorter exposure, reduce the powder, and open the light on the skin beside the current. Column four of 93 exposes the tongue and the flat row of teeth behind the flow. A side shot is better for seeing where the sand goes. Keep both for the edit.
+
+## 28 · a mouth that carries its own weight
+
+In the warmest portraits the right-hand valve becomes a thin vertical finger. The roll around the edge is continuous but mostly uniform, the long tongue reads as a triangle, and the repeated bright marks across the throat suggest a striped fabric. The neck looks flexible but its horizontal folds are too similar near and far. Test four changes in the geometry, then turn the light.
+
+* Change the angular width of each crest with a periodic warp of up to 0.116 radians. Even at the broadest setting the local slope of that additional warp is at least 0.652. Shorten the right valve, give the long valve another metre and let the small valve thicken as it curls towards the opening.
+* Place a second raised crescent a few metres behind the lip of the large valve. Its radius of relief is 1.1 m. Bring the surface forward by as much as 0.48 m as it turns up. The returned light should form a sliver inside the larger red tongue. Carry the same relief into the underlying enamel.
+* Sweep the annuli obliquely upwards on the exposed side. Offset their crest along the tangent so a thin undercut gives way to a smooth, broad face. Suppress every second or third crease in selected bands of muscle. Seek a quiet belly with most of the visible rhythm in the light.
+* Check the resulting chart in clay and in motion. A crown should still have exactly three load-bearing peaks above the notches. The cylinder seam must stay within 1 mm, and no plate should split the surface as the fold reaches the tight downward turn.
+
+### Turning a plate back on itself
+
+All 21 charts on the first pass kept the three tips. At 8.41 seconds, the longer undercut on the inside of the bend reversed the order of between 64 and 133 axial edges per new specimen. The largest reversal was 15.8 mm. The original pitch calculation assumed an unbent tube. For the offset surface the available axial distance per metre is 1 − r κ·n. Measure that dot product on the transported frame 69 cm either side of the station. Bound the advance by 0.066 pitch times that ratio. The largest available displacement will now occur on the outside of the bend. Check the original 21 poses and another ten under more extreme load. The earlier figures and surfaces remain documented in plates 94–100.
+
+After the curvature correction, all 31 cases had three peaks and no reversed axial edges. The smallest projected spacing was 26.06 mm. The widest measured seam was 0.0213 mm. This checks the section of the chart through row 304, before the uneven tips begin, and it does not prove freedom from every possible collision at arbitrary live values. Plate 101 shows the corrected clay.

@@ -5,7 +5,10 @@ fn cleft(a:f32,pose:Pose)->f32 {
     let v=pose.jaw;
     let style=profiles();
     let q=a-v.z;
-    let phase=q+.084*sin(a+.61)+.042*sin(2.*a-.23)+style.x*(.061*sin(2.*q)+.082*sin(q-.83));
+    let shape=structure();
+    let weights=tongues(q);
+    let track=q+.084*sin(a+.61)+.042*sin(2.*a-.23)+style.x*(.061*sin(2.*q)+.082*sin(q-.83));
+    let phase=track-.116*shape.x*sin(3.*track);
     let arch=pow(saturate(.5+.5*cos(3.*phase)),v.w);
     let c=features();
     let time=pose.time;
@@ -15,7 +18,9 @@ fn cleft(a:f32,pose:Pose)->f32 {
     let asymmetry=style.x*arch*(-1.75*sin(q)-.56*(1.-cos(q))+.34*sin(4.*a-.92));
     let bite=style.w*(.78*scar(a,8.)+.24*sin(6.*a+.22))*smoothstep(.07,.65,arch);
     // The rollout from q=-6 to q=9 must retain a positive derivative.
-    return max(.35,1.2+v.y*arch*(1.+form_settings().z*cos(q))+1.33*c.x*ragged+arch*follow+asymmetry-bite);
+    let cut=shape.x*dot(weights,vec3f(1.04,-1.57,-.37))*smoothstep(.08,.78,arch);
+    let scallop=shape.y*(.25*sin(9.*a+.47)+.19*sin(6.*q+.41))*arch;
+    return max(.35,1.2+v.y*arch*(1.+form_settings().z*cos(q))+1.33*c.x*ragged+arch*follow+asymmetry-bite+cut+scallop);
 }
 fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
     let settings=pose.arc;
@@ -24,6 +29,13 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
     let b=burrow_pose(s+settings.x,pose.index);
     let c=features();
     let style=profiles();
+    let shape=structure();
+    let depth=edge-s;
+    let tongue=tongues(a-v.z);
+    let open=smoothstep(.16,.81,v.x);
+    let roll_in=shape.y*exp(-sqr(depth/2.14))*(.19+.81*open);
+    let wattle=roll_in*(.21+.79*smoothstep(-1.,6.,s));
+    let plates=shape.w*(1.-smoothstep(-3.,5.,s));
     let soft=saturate(-style.z);
     let armour=max(0.,style.z);
     let time=pose.time;
@@ -41,18 +53,26 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
     let stress=(.5+.5*long_fold);
     let pad=stress*stress*(.34+shoulder*.11)-.15;
     let drift=style.x*smoothstep(-3.,11.,s)*(.122*sin(2.*a+.38)+.052*cos(3.*a));
-    let angle=a+.13*sin(.09*s)+.12*u+drift;
+    let turn=wattle*(.092*tongue.x-.105*tongue.y-.031*tongue.z);
+    let angle=a+.13*sin(.09*s)+.12*u+drift+turn;
     let radial=b.across*cos(angle)+b.front*sin(angle);
     let flex=smoothstep(-3.,max(5.,edge),s);
     let shield=pow(.5+.5*cos(5.*a+.21*sin(s*.3)-.1),4.);
     let kink=armour*(.14*shield+.081*sin(3.*a+.22*s))*(1.-smoothstep(0.,10.,s));
-    let phase=(s+c.x*seam+.37*sin(2.*a+.19*s)+.22*sin(a-.11*s)+.07*sin(5.*a+.45*s)+.29*sin(.34*s)+kink)/form.y;
+    let bias=-2.47*cos(a+.31)+.68*sin(2.*a-.053*s)+.28*cos(3.*a+.092*s);
+    let buckle=.32*sin(.29*s+1.2*sin(a))+.13*sin(.56*s+2.*a);
+    let sweep=shape.w*(bias+buckle);
+    let phase=(s+c.x*seam+.37*sin(2.*a+.19*s)+.22*sin(a-.11*s)+.07*sin(5.*a+.45*s)+.29*sin(.34*s)+kink+sweep)/form.y;
     let w=TAU*phase+c.x*.52;
     // A long sloping step with a short, worn undercut at its base.
     let crest=.5+.5*cos(w-.33*sin(w+.72));
     let overlap=.21*smoothstep(.13,.49,crest)-.177*pow(1.-crest,3.)-.054;
     let steps=c.y*(.143*crest-.13*pow(1.-crest,2.))*(1.+c.x*.41*sin(4.*a+.45*s));
-    let corrugation=(steps*(1.-.88*soft)+armour*overlap*(.47+.53*shield))*(1.-smoothstep(-2.,7.,s));
+    let base_steps=(steps*(1.-.88*soft)+armour*overlap*(.47+.53*shield))*(1.-smoothstep(-2.,7.,s));
+    let density=.71+.164*sin(2.7*phase+1.75*sin(3.*a))+.125*sin(.8*phase+5.*a);
+    let ledge=.5+.5*cos(w+.54*sin(w+.51));
+    let blade=.235*ledge-.107*pow(1.-ledge,6.)-.041;
+    let corrugation=mix(base_steps,plates*blade*density,saturate(plates));
     let ribs=.16*cos(3.*(a-v.z)+.17*s)+.06*sin(7.*a+.09*s);
     let trunk=8.*mix(form.x,1.,smoothstep(-29.,-1.,s))+.52*cos(.19*s+.65);
     let tail=1.-smoothstep(-19.,-5.,s);
@@ -65,20 +85,38 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
     // The recess just behind the rim terminates at a second gripping fold.
     let inset=edge-s-1.69-.23*sin(5.*a)-.06*cos(17.*a);
     let grip=c.x*(.32*exp(-sqr(inset/.43))-.14*exp(-sqr((inset-.54)/.25)));
-    let depth=edge-s;
     let folds=rugae(a,s,depth,v.z);
+    let flap=crescent(a,s,depth,v.z);
+    let inside=shape.z*smoothstep(.0,.95,-side)*open;
     let round=.135*cos(4.6*s+.9*sin(3.*a)+2.6*c.x*seam+.41*sin(12.*a+.34*s))+.056*cos(23.*a+s*.24)+c.x*.1*band-grip;
     let flesh=.07-.152*folds.ridge+.039*folds.sulcus-.39*folds.pad-.76*folds.hood-.09*grip;
     let lining=mix(round,flesh,saturate(style.y))-.27*max(0.,style.y-1.)*folds.hood;
-    let dent=mix(lining,corrugation,side*.5+.5)*smoothstep(.05,1.25,depth);
+    let seam_in=inside*(-1.1*flap.ridge+.22*flap.groove+.063*flap.cuts);
+    let dent=(mix(lining,corrugation,side*.5+.5)+seam_in)*smoothstep(.05,1.25,depth);
     let pinch=style.w*(.073*sin(9.*a+.6)-.132*scar(a,s));
     let lip=(.22+c.x*(.11*sin(7.*a)+.068*sin(18.*a))+pinch)*exp(-sqr(depth/.68))-.13*c.x*exp(-sqr((depth-1.05)/.33));
     let root=select(smoothstep(-18.,-8.,s),1.,side>0.);
     let keel=.26*exp(-sqr(sin(1.5*(a-v.z)+.13)*5.))*smoothstep(-2.,6.,s);
-    let edge_thickness=max(.21,thick+lip);
-    let radius=max(.01,(r+side*edge_thickness+dent+keel)*root);
-    let p=b.p+radial*radius+b.axis*cap*edge_thickness;
-    return Node(vec4f(p,side),vec4f(a,s,depth,crest));
+    let roll_flesh=wattle*(.38+.247*tongue.y-.081*tongue.x+.12*cos(5.*a+.6));
+    let edge_thickness=max(.21,thick+lip+roll_flesh);
+    let tucked=wattle*open*dot(tongue,vec3f(-1.31,-1.44,.41));
+    let radius=max(.01,(r+tucked+side*edge_thickness+dent+keel)*root);
+    // An offset tube has only 1 - radius * curvature metres of axial
+    // room per metre on the centreline. A fixed overhang reverses the
+    // order of the rings on the inside of the strike. Measure the actual
+    // turn on this side, including the bank and the travelling bend.
+    var overlap_shift=0.;
+    if plates>0. && side>.12 {
+        let station=s+settings.x;
+        let tangent_before=burrow_pose(station-.69,pose.index).axis;
+        let tangent_after=burrow_pose(station+.69,pose.index).axis;
+        let curvature=dot(tangent_after-tangent_before,radial)/1.38;
+        let room=saturate(1.-max(7.,r+edge_thickness)*curvature);
+        overlap_shift=.066*min(form.y,1.78)*sin(w)*saturate(plates)*density*room;
+    }
+    let advance=.48*inside*flap.ridge+overlap_shift*smoothstep(.12,1.,side);
+    let p=b.p+radial*radius+b.axis*(cap*edge_thickness+advance);
+    return Node(vec4f(p,side),vec4f(a,s,depth,mix(crest,ledge,saturate(plates))));
 }
 fn mantle(turn:f32,y:f32,pose:Pose)->Node {
     let a=TAU*turn;

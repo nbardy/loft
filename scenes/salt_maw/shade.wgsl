@@ -144,10 +144,13 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
     }
     let control=finish_settings();
     let style=profiles();
+    let shape=structure();
     let a=f.uv.x;
     let s=f.uv.y;
     let rest=vec3f(cos(a)*8.,sin(a)*8.,s);
     let folds=rugae(a,s,depth,valve_settings().z);
+    let flap=crescent(a,s,depth,valve_settings().z);
+    let chamber=shape.z*smoothstep(.16,.81,valve_settings().x);
     let arch=saturate(style.y);
     let wound=scar(a,s)*style.w*exp(-.5*depth);
     let flute=grain3(rest*vec3f(.8,.8,.32));
@@ -174,7 +177,9 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
     let blush=mix(vec3f(.51,.146,.055),vec3f(.31,.048,.024),saturate(.35*arch+.66*wound));
     let flesh=mix(mix(hide,gum,inner),blush,lip);
     let mineral=mix(vec3f(.36,.16,.066),vec3f(.56,.31,.13),f.uv.w);
-    let pigment=mix(flesh,mineral,tooth)*rake;
+    let trough=inner*chamber*(.57*flap.groove+.32*flap.cuts);
+    let faience=mix(flesh,mineral,tooth)*rake;
+    let pigment=faience*(1.-saturate(trough))*(1.-.22*soot*saturate(shape.w));
     let inv=rest_differential(n,f.tangent,dp,dc);
     let seed=ContinuumStatus[0].seed;
     let skin=tissue_finish(chart,foot,n,f.tangent,inv,wax,wear,pigment,control.x*(1.-.53*tooth),seed);
@@ -205,11 +210,15 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
     let inside=pow(saturate(.5+.5*cos(a-throat+.247+.125*(flute-.5))),8.);
     let dome=exp(-.076*(depth-4.56)*(depth-4.56));
     let alive=(.19+.59*flute+.33*folds.pad)*(.38+.58*folds.ridge)*(1.-.69*folds.sulcus);
-    let warm=inner*inside*(.14+.86*bounce_side)*(.086+.83*dome)*alive;
+    let stipple=(.36+.51*flute+.28*fleck)*(.84+.15*folds.ridge)*(1.-.76*flap.cuts);
+    let velvet=mix(alive,stipple,saturate(chamber)*.89);
+    let warm=inner*inside*(.14+.86*bounce_side)*(.086+.83*dome)*velvet;
     let crown=folds.hood*inner*(.24+.76*bounce_side)*(.16+.76*wrap);
     let live=(warm+.37*crown+.78*rad*(inner+.87*lip)+.22*edge_light+.13*vis*wrap*inner)
         *(1.-.87*tooth)*(1.-.55*saturate(wound));
-    let trans=control.w*vec3f(1.36,.052,.008)*mix(old,live,arch)*(1.-.91*coating);
+    let caul=flap.ridge*chamber*inner*(.23+.77*wrap)*(.18+.82*bounce_side)*(.67+.34*rub);
+    let deep=mix(old,live,arch)*(1.-saturate(.86*trough));
+    let trans=control.w*(vec3f(1.36,.052,.008)*deep+vec3f(1.04,.123,.016)*caul)*(1.-.91*coating);
     let glow=vec3f(1.47,.42,.076)*grazing*max(0.,dot(n,l)+.37)*vis;
     let indirect=sky+bounce+inner*vec3f(.23,.046,.022)*max(0.,N.y+.26);
     let sheen=vec3f(.17,.041,.018)*lip*(.18+.82*vn)*pow(saturate(.5+.5*N.y),3.);
@@ -236,6 +245,7 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
         case 10u:{return vec4f(vec3f(rad),1);}
         case 11u:{return vec4f(inner*folds.hood,inner*folds.pad,saturate(wound),1);}
         case 12u:{return vec4f(coating,.43*coating,.21*max(0.,f.grit-coating),1);}
+        case 13u:{return vec4f(inner*vec3f(flap.ridge,flap.groove,flap.cuts),1);}
         default:{return vec4f(beauty,mix(1.,.06,inner*smoothstep(1.,7.,depth)));}
     }
 }
