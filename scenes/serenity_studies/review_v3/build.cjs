@@ -58,6 +58,8 @@ const engStills = path.join(STUDIES, 'engine/stills')
 const engClips = path.join(STUDIES, 'engine/clips')
 const insDir = path.join(STUDIES, 'inserts-round3')
 const cockpitBeautyDir = path.join(insDir, 'beauty')
+const planetV2Dir = path.join(STUDIES, 'planet-v2')
+const planetV2Stills = path.join(planetV2Dir, 'stills')
 const camClips = path.join(STUDIES, 'camera-round3/clips')
 
 // 1. Inner Engine Start v4 (0-5s)
@@ -191,31 +193,38 @@ const v3Deltas = {
   cockpitBeauty: [
     {
       id: 'cockpit-dual-wide-hero',
-      label: '★ Serenity Bridge Wide Hero (Frame 84)',
-      short: '★ Bridge Wide',
-      desc: 'NEW movie-reference Serenity dual-chair bridge (Codex gpt-6.3-astra ultra + Neon review ACCEPT): twin sculpted tan canvas-leather bucket seats with "LOCK SEAT IN FLIGHT" placards, angled corrugated Prussian-blue windscreen trusses, Chinese brow stencil, overhead dual CRTs, warm gooseneck lamps, sunken grated aisle + stacked equipment cases, Wash’s dinosaurs & ghost hand gripping the illuminated LAUNCH throttle.',
-      src: asset(path.join(insDir, 'probe/cockpit-dual-wide-hero.png'), 'cockpit-dual-wide-hero.png'),
+      label: '★ Serenity Bridge Wide + ISS-Night Planet (Frame 84)',
+      short: '★ Bridge + ISS-Night',
+      desc: 'NEW Serenity dual-chair bridge + stdlib/planet/ iss-night 420 km orbital horizon + starlight-v4: fractal coastlines, coastal city webs, detached 557.7 nm O(1S) emerald airglow (22 px above sapphire rim), dual sculpted chairs, Wash’s dinosaurs & ghost hand on LAUNCH throttle.',
+      src: asset(path.join(planetV2Stills, 'cockpit-wide-iss-night.png'), 'cockpit-wide-iss-night.png'),
     },
     {
       id: 'cockpit-dual-over-shoulder',
-      label: '★ Serenity Over-Shoulder Pull (Frame 84)',
-      short: '★ Over-Shoulder',
-      desc: 'Over-the-shoulder cinematic framing past the pilot’s chair onto Wash’s dinosaurs, illuminated LAUNCH throttle + ghost hand, dual glowing gauges, overhead CRTs, and the moonlit planet limb.',
-      src: asset(path.join(insDir, 'probe/cockpit-dual-over-shoulder.png'), 'cockpit-dual-over-shoulder.png'),
-    },
-    {
-      id: 'cockpit-dual-beat-44',
-      label: '★ Beat 1: T-Rex Ghost Flash (Frame 44)',
-      short: '★ Beat 44 (T-Rex)',
-      desc: 'Camera move start: symmetrical establishing dual-chair bridge framing as the ghost glow ignites Wash’s T-Rex on the pilot dash.',
-      src: asset(path.join(insDir, 'probe/cockpit-dual-beat-44.png'), 'cockpit-dual-beat-44.png'),
+      label: '★ Serenity Over-Shoulder + ISS-Night (Frame 84)',
+      short: '★ Shoulder + ISS-Night',
+      desc: 'Over-the-shoulder framing past the pilot’s chair onto Wash’s dinosaurs, illuminated LAUNCH throttle + ghost hand, dual glowing gauges, overhead CRTs, and the sweeping iss-night orbital horizon.',
+      src: asset(path.join(planetV2Stills, 'cockpit-shoulder-iss-night.png'), 'cockpit-shoulder-iss-night.png'),
     },
     {
       id: 'cockpit-dual-beat-124',
-      label: '★ Beat 2: Throttle Yank & Fire (Frame 124)',
-      short: '★ Beat 124 (Yank)',
-      desc: 'Camera move climax: pushes into the close-up hero pull as the ghost hand yanks the LAUNCH quadrant throttle to the stop and all 7 travel lamps blaze.',
-      src: asset(path.join(insDir, 'probe/cockpit-dual-beat-124.png'), 'cockpit-dual-beat-124.png'),
+      label: '★ Beat 2: Throttle Yank + ISS-Night & Milky Way (Frame 124)',
+      short: '★ Beat 124 + ISS-Night',
+      desc: 'Climax close-up as the ghost hand yanks the LAUNCH throttle down — sweeping low-orbit coastline, 24 px detached green airglow, and starlight-v4 Milky Way rising straight behind the hand.',
+      src: asset(path.join(planetV2Stills, 'cockpit-beat124-iss-night.png'), 'cockpit-beat124-iss-night.png'),
+    },
+    {
+      id: 'cockpit-dual-beat-44',
+      label: 'Beat 1: T-Rex Ghost Flash (Frame 44)',
+      short: 'Beat 44 (T-Rex)',
+      desc: 'Symmetrical establishing dual-chair bridge framing as the ghost glow ignites Wash’s T-Rex on the pilot dash.',
+      src: asset(path.join(insDir, 'probe/cockpit-dual-beat-44.png'), 'cockpit-dual-beat-44.png'),
+    },
+    {
+      id: 'cockpit-dual-wide-old-planet',
+      label: 'Before Planet Upgrade: Bridge Wide (old moonlit-clean)',
+      short: 'Before (Old Planet)',
+      desc: 'Same new Serenity dual-chair bridge with the old moonlit-clean planet & starlight-rich for instant A/B planet comparison.',
+      src: asset(path.join(insDir, 'probe/cockpit-dual-wide-hero.png'), 'cockpit-dual-wide-hero.png'),
     },
     {
       id: 'cockpit-dual-three-quarter',
@@ -226,8 +235,8 @@ const v3Deltas = {
     },
     {
       id: 'cockpit-wide-R',
-      label: 'Before: Old Single-Box Wide-R',
-      short: 'Before (Old)',
+      label: 'Before All: Old Single-Box Wide-R',
+      short: 'Old Single-Box',
       desc: 'Original single-seat blockout for A/B comparison.',
       src: asset(path.join(cockpitBeautyDir, 'cockpit-wide-R.png'), 'cockpit-wide-R.png'),
     },
@@ -440,7 +449,8 @@ table.tbl td.num,table.tbl th.num{text-align:right;font-family:ui-monospace,Menl
       <a class="nav-pill new" href="#sec-dune">★ 2. Dune Monolith Neck</a>
       <a class="nav-pill new" href="#sec-v3">★ 3. End Sky v4 &amp; Film Deltas</a>
       <a class="nav-pill new" href="#sec-engine">★ 4. Ring Cinch (bulb=0) &amp; Feed</a>
-      <a class="nav-pill new" href="#sec-cockpit">★ 5. Lit Beauty Cockpit (4-Way)</a>
+      <a class="nav-pill new" href="#sec-cockpit">★ 5. Dual-Chair Bridge + ISS-Night</a>
+      <a class="nav-pill new" href="../planet-v2/index.html">★ Planet Continuum Gallery (8 NASA Refs)</a>
       <a class="nav-pill" href="#sec-cinema">6. Cinema PBR (Locked)</a>
       <a class="nav-pill" href="#sec-audio">7. Audio (Hand-over Locked)</a>
       <a class="nav-pill ext" href="../lab/index.html">Firefly Lab</a>
