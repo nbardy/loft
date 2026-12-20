@@ -160,3 +160,7 @@ board spill 150 "Beyond the first crease" "The light forming behind the tongue, 
 board headlight 151 "A single plane of vermilion" "Five elevations of the disk at each of six bearings. Follow the red inside the broad fold as the sun moves off the shoulder and the upright lip turns to gold." 5 748 814
 board shoulder 152 "A worn edge and a smooth neck" "Wear at the exposed end increases to the right. Down each column let a little more of that wear continue into the neck. The diamonds return at the lower right." 4 720 756
 board redturn 153 "Red in motion" "The lit cushion folds away as the head accelerates toward the basin. The same tissue opens to the bank and darkens again at contact." 3 786 450
+board replacements 154 "Three rows below the light" "The unseated comparison is at the left. Four new cuts follow the actual lining. Move the row back in steps and leave only a low enamel surface above the gum." 5 778 711
+board rows 155 "Which teeth are visible" "On the same six views as 154, each exposed row has one colour. Red at the front, green behind, blue deepest. A few crowns remain visible when the mouth closes." 5 764 672
+board dentine 156 "Who catches the rake" "Each new row broadens the free end. The crowns stand further off the gum to the right. The exposed enamel should catch a broken line of light along a single side." 4 784 618
+board bedded 157 "Colour of the replacement" "Turn up the mineral content of the leading edges down the page. At the root, every plate begins inside the red lining. Compare the open end to the raking view." 4 726 772

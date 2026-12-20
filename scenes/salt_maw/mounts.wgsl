@@ -11,7 +11,7 @@ fn features()->vec4f{return {{CHARACTER}}();}
 fn profiles()->vec4f{return {{PROFILES}}();}
 fn contour()->vec4f{return {{CONTOUR}}();}
 fn structure()->vec4f{return {{STRUCTURE}}();}
-fn tip_width()->f32{return {{TIP}}();}
+fn dentition()->vec4f{return {{DENTITION}}();}
 // Measure the unloaded chart. Feeding the solved offset back into this
 // point would make scrubbing differ from a continuous run.
 fn follow_tip(q:f32,s:f32,edge:f32,open:f32,axis:vec3f,t:f32)->vec3f{return vec3f(0);}

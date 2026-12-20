@@ -179,6 +179,11 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
     let dc=mat2x2f(dpdx(chart),dpdy(chart));
     let foot=max(length(dc[0]),length(dc[1]));
     let dh=fwidth(f.uv.z);
+    if channel_id()==34. {
+        if f.start<139057u || f.start>=150721u {return vec4f(vec3f(.026+.019*n.y),1.);}
+        let row=(f.start-139057u)/3888u;
+        return vec4f(array(vec3f(1,0,0),vec3f(0,1,0),vec3f(0,0,1))[row],1.);
+    }
     if channel_id()==19. {
         let lift=f.uv.z;
         let amount=1.-exp(-1.26*abs(lift));
@@ -274,7 +279,11 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
     let gum=mix(base_gum,deep_gum,arch);
     let blush=mix(vec3f(.51,.146,.055),vec3f(.31,.048,.024),saturate(.35*arch+.66*wound));
     let flesh=mix(mix(hide,gum,inner),blush,lip);
-    let mineral=mix(vec3f(.36,.16,.066),vec3f(.56,.31,.13),f.uv.w);
+    let hard=mix(vec3f(.36,.16,.066),vec3f(.56,.31,.13),f.uv.w);
+    let profile=dentition();
+    let embedded=select(0.,tooth,profile.x>=0.);
+    let calcium=profile.w*smoothstep(.04,.89,f.uv.w);
+    let mineral=mix(hard,mix(gum,hard,calcium),embedded);
     let trough=inner*chamber*(.57*flap.groove+.32*flap.cuts);
     let faience=mix(flesh,mineral,tooth)*rake;
     let pigment=faience*(1.-saturate(trough))*(1.-.22*soot*saturate(shape.w));
@@ -324,7 +333,9 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
     let through=vec3f(2.51,.146,.031)*field[0].w*texture_response;
     let transferred=through+mat.base*vec3f(5.26,3.4,2.43)*received*radiance.z;
     let lining_light=transferred*(1.-.91*tooth)+.23*vec3f(1.,.19,.041)*edge_light;
-    let trans=control.w*mix(painted,lining_light,radiance.x*saturate(inner+.33*lip))*(1.-.91*coating);
+    let lit_enamel=embedded*(1.-.83*calcium)*(.68*warm+.117*fold_light);
+    let red_return=mix(painted,lining_light,radiance.x*saturate(inner+.33*lip))+vec3f(1.32,.096,.017)*lit_enamel;
+    let trans=control.w*red_return*(1.-.91*coating);
     let glow=vec3f(1.47,.42,.076)*grazing*max(0.,dot(n,l)+.37)*vis;
     let indirect=sky+bounce+inner*vec3f(.23,.046,.022)*max(0.,N.y+.26);
     let sheen=vec3f(.17,.041,.018)*lip*(.18+.82*vn)*pow(saturate(.5+.5*N.y),3.);
@@ -352,7 +363,8 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
             let cuts=(1.-.76*folds.sulcus)*(1.-.79*flap.cuts);
             let cushion=(.53+.44*flute+.33*folds.ridge)*cuts*(1.-saturate(.58*trough));
             let contour=smoothstep(.16,1.97,depth)*(1.-smoothstep(9.,15.,depth));
-            let exitant=inner*contour*mix(cushion,.217,tooth)*(1.-.92*coating);
+            let veneer=mix(.217,cushion*(1.-.72*calcium),embedded);
+            let exitant=inner*contour*mix(cushion,veneer,tooth)*(1.-.92*coating);
             let path=control.w*amount*exitant*soft[1].rgb;
             cheek=vec3f(1.21,.73,.43)*path;
             subsurface=coming*(1.-.85*saturate(amount)*soft[0].w);

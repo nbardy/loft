@@ -609,3 +609,34 @@ plan('spill',[[0,.047],[.55,.18],[1.21,.228],[1.77,.354],[2.28,.512],[3.14,.686]
 plan('headlight',[-.11,.082,.277,.402,.568,.793].flatMap(sun=>[.374,.51,.653,.816,.974].map(altitude=>[Math.round(57.296*sun)+' deg  /  '+Math.round(57.296*altitude)+' deg',{...soft27,sun,altitude,blush:2,scatter_m:1.16}])),'748x814')
 plan('shoulder',[0,.159,.364,.686,1].flatMap(neck_wear=>[0,.31,.618,.918].map(weathering=>['Axial '+neck_wear+'   /   Edge '+weathering,{...soft27,neck_wear,weathering,blush:1.88,height:49.71,rise:.158}])),'720x756')
 plan('redturn',[2.29,2.961,3.42,4.28,5.36,6.315,7.485].flatMap(t=>[.11,1,2.02].map(blush=>[t.toFixed(2)+' s   /   Blush '+blush,{...tissue27[2][1],blush,scatter_m:1.12,sun:.032,altitude:.646,rise:.041,elevation:.126,pan:-.082,height:36.11,yaw:-.03-1.38*Math.min(1,Math.max(0,(t-4.56)/2.7))},t])),'786x450')
+const seal28={...soft27,scatter_m:1.141,blush:1.72,teeth:.742,tooth_tip:.812,enamel:.47,row_depth:2.74,sun:.313,altitude:.601}
+const rim28={...seal28,...details[1][1],sun:-1.454,height:17.43,pan:.13,rise:.076}
+const facing28={...seal28,closeup:1,yaw:-.548,elevation:.518,rise:.042,pan:0,height:29.17}
+const wear28=[['Original',{row_depth:-1}],['Flush',{row_depth:0}],['Sheltered',{row_depth:1.54}],['Set back',{row_depth:2.74}],['Root',{row_depth:4.16}]]
+const teeth28=[
+ ['Whole',seal28,0],['Front',facing28,0],['Lower',rim28,0],
+ ['Turn',{...tissue27[2][1],row_depth:seal28.row_depth,tooth_tip:seal28.tooth_tip,teeth:seal28.teeth},4.792],
+ ['Fold',{...tissue27[3][1],row_depth:seal28.row_depth,tooth_tip:seal28.tooth_tip,teeth:seal28.teeth,action:3},6.25],
+ ['Feeding',{...tissue27[3][1],row_depth:seal28.row_depth,tooth_tip:seal28.tooth_tip,teeth:seal28.teeth},7.69]]
+plan('replacements',teeth28.flatMap(([label,p,t])=>wear28.map(([name,m])=>[label+'   /   '+name,{...p,...m},t])),'778x711')
+plan('rows',teeth28.flatMap(([label,p,t])=>wear28.map(([name,m])=>[label+'   /   '+name,{...p,...m,channel:34,transport:0},t])),'764x672')
+plan('dentine',[.27,.51,.726,.866,.945].flatMap(tooth_tip=>[.42,.74,1.3,1.82].map(teeth=>['Width '+tooth_tip+'   /   Lift '+teeth,{...rim28,tooth_tip,teeth,row_depth:1.56,enamel:.73,altitude:1.03,sun:-2.42}])),'784x618')
+plan('bedded',[0,.27,.58,.824,1].flatMap(enamel=>[seal28,core27,facing28,rim28].map((p,i)=>['Enamel '+enamel+'    /    '+['Bend','Detail','Open','Rake'][i],{...p,blush:1.74,tooth_tip:.79,teeth:.84,row_depth:1.87,enamel}])),'726x772')
+const biteStudy=[]
+for(const [label,p,t] of teeth28){
+ for(const [name,m] of wear28){
+   const view={...p,...m,channel:34,transport:0}
+   biteStudy.push({label:label+' / '+name,live:view,t,ext:'.png',size:'916x850',...(name==='Set back'?{dump:'Shell'}:{})})
+ }
+}
+for(const row_depth of [2.74,.74,2.74]){
+ biteStudy.push({label:'Rebuild contact',live:{...teeth28[5][1],row_depth,transport:0},t:7.69,size:'352x318',dump:'ContactLog'})
+}
+writeFileSync(resolve(root,'toothproof.json'),JSON.stringify(biteStudy.map((v,i)=>({id:'tooth'+String(i).padStart(2,'0'),...v})),null,2))
+// A deeper reach puts the first row into the undisturbed edge of the
+// vent. The shorter feeding gesture only contacts the bed with the lip.
+const trial28=[]
+for(const [row_depth,dump] of [[2.74,'ContactLog'],[.37,'FlightStamp'],[.37,'ContactLog'],[.37,'FlightStamp'],[2.74,'FlightStamp'],[2.74,'ContactLog']]){
+ trial28.push({id:'deep'+trial28.length,size:'328x290',t:7.69,live:{...teeth28[5][1],row_depth,transport:0,reach:15.8,bias:.51},label:dump,dump})
+}
+writeFileSync(resolve(root,'socketproof.json'),JSON.stringify(trial28,null,2))

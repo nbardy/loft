@@ -11,7 +11,7 @@ fn features()->vec4f{return {{CHARACTER}}();}
 fn profiles()->vec4f{return {{PROFILES}}();}
 fn contour()->vec4f{return {{CONTOUR}}();}
 fn structure()->vec4f{return {{STRUCTURE}}();}
-fn tip_width()->f32{return {{TIP}}();}
+fn dentition()->vec4f{return {{DENTITION}}();}
 {{SCORE}}
 @group(1) @binding(3) var<storage,read> SpringLag:array<SpringSample>;
 fn flex_settings()->vec4f{return {{FLEX}}();}

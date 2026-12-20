@@ -11,7 +11,7 @@ fn muscle_time()->f32{return -12.;}
 fn contour()->vec4f{return {{CONTOUR}}();}
 fn structure()->vec4f{return {{STRUCTURE}}();}
 fn profiles()->vec4f{return {{PROFILES}}();}
-fn tip_width()->f32{return {{TIP}}();}
+fn dentition()->vec4f{return {{DENTITION}}();}
 fn follow_tip(q:f32,s:f32,edge:f32,open:f32,axis:vec3f,t:f32)->vec3f{return vec3f(0);}
 {{RUGAE}}
 {{ANATOMY}}

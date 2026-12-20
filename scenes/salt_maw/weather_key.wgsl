@@ -3,9 +3,9 @@
     let playing=select(0.,1.,{{STAGE}}().x>.5);
     let values=array({{DOMAIN}}(),{{WEATHER}}(),{{REST}}(),{{RIG}}(),
         {{VALVES}}(),{{FORM}}(),{{CHARACTER}}(),{{PROFILES}}(),{{FLIGHT}}());
-    let marks=vec2f({{TIP}}(),{{MIXING}}());
+    let marks=vec2f({{DENTITION}}().z,{{MIXING}}());
     var same=FlightStamp[9].y==playing && all(FlightStamp[9].zw==marks) && all(FlightStamp[10]=={{STRUCTURE}}())
-        && all(FlightStamp[11]=={{DIVE}}()) && all(FlightStamp[12].xy==vec2f({{PUSH}}(),{{WEAR}}()))
+        && all(FlightStamp[11]=={{DIVE}}()) && all(FlightStamp[12].xyz==vec3f({{PUSH}}(),{{WEAR}}(),{{DENTITION}}().x))
         && all(FlightStamp[13]=={{CONTOUR}}()) && all(FlightStamp[14]=={{FLEX}}());
     for(var i=0u;i<9u;i++){
         same=same && all(FlightStamp[i]==values[i]);
@@ -16,7 +16,7 @@
     FlightStamp[9]=vec4f(select(1.,0.,same),playing,marks);
     FlightStamp[10]={{STRUCTURE}}();
     FlightStamp[11]={{DIVE}}();
-    FlightStamp[12]=vec4f({{PUSH}}(),{{WEAR}}(),0,0);
+    FlightStamp[12]=vec4f({{PUSH}}(),{{WEAR}}(),{{DENTITION}}().x,0);
     FlightStamp[13]={{CONTOUR}}();
     FlightStamp[14]={{FLEX}}();
 }

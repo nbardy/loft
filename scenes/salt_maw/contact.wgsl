@@ -14,7 +14,7 @@ fn features()->vec4f{return {{CHARACTER}}();}
 fn contour()->vec4f{return {{CONTOUR}}();}
 fn structure()->vec4f{return {{STRUCTURE}}();}
 fn profiles()->vec4f{return {{PROFILES}}();}
-fn tip_width()->f32{return {{TIP}}();}
+fn dentition()->vec4f{return {{DENTITION}}();}
 fn bed_mix()->f32 {return {{MIXING}}();}
 fn patch_domain()->vec4f {return {{DOMAIN}}();}
 {{SCORE}}

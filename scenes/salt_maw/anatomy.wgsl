@@ -163,14 +163,78 @@ fn mantle(turn:f32,y:f32,pose:Pose)->Node {
     let q=mix(9.,-18.,(y-416.)/160.);
     return tissue(a,q+(edge-9.)*smoothstep(-6.,9.,q),edge,-1.,0.,pose);
 }
+fn inner_station(y:u32,edge:vec2f)->vec2f {
+    let q=9.-.16875*f32(y-416u);
+    return vec2f(q)+(edge-9.)*smoothstep(-6.,9.,q);
+}
+fn seat_plate(turn:f32,slot:f32,pose:Pose)->Node {
+    let column=240.*fract(turn);
+    let x=min(239.,floor(column));
+    let u=column-x;
+    let a=vec2f(x,x+1.)/240.;
+    let edge=vec2f(cleft(TAU*a.x,pose),cleft(TAU*a.y,pose));
+    let lip=mix(edge.x,edge.y,u);
+    let s=min(lip,slot);
+    let w=vec2f(1.-u,u);
+    var top=416u;
+    var base=576u;
+    for(var k=0;k<8;k++){
+        let j=(top+base)/2u;
+        if dot(w,inner_station(j,edge))>s {top=j;}else{base=j;}
+    }
+    let high=inner_station(top,edge);
+    let low=inner_station(base,edge);
+    // Invert the diagonal using its station, not its vertical fraction.
+    // The cleft can make one side of a cell much longer than the other.
+    let second=s<mix(low.x,high.y,u);
+    let d=select((dot(w,high)-s)/(high.x-low.x),(s-dot(w,low))/(high.y-low.y),second);
+    let t=saturate(d);
+    let v=select(u,1.-u,second);
+    let weights=vec3f(max(0.,1.-v-t),v,t);
+    var point=vec3f(0.);
+    for(var k=0u;k<3u;k++){
+        let right=(k==1u)!=second;
+        let down=(k==2u)!=second;
+        let corner=mantle(a[u32(right)],f32(select(top,base,down)),pose);
+        point+=weights[k]*corner.pos.xyz;
+    }
+    return Node(vec4f(point,-2.),vec4f(TAU*turn,s,lip-s,0.));
+}
+fn flat_plate(i:u32,x:f32,y:f32,pose:Pose)->Node {
+    let profile=dentition();
+    let row=f32(i/48u);
+    let number=f32(i%48u);
+    let chip=sin(7.23*f32(i)+.41);
+    let lean=.042*sin(1.51*number+row)+.032*chip;
+    let width=mix(.965,.965*profile.z,smoothstep(.18,1.,y));
+    let turn=(number+.5*row+.026*chip+lean*y+(x-.5)*width)/48.;
+    let a=TAU*turn;
+    let edge=cleft(a,pose);
+    let crown=1.-sqr(2.*x-1.);
+    let drift=.069*sin(5.*a+.173)+.034*chip;
+    let socket=.61*edge-1.12-profile.x*(1.+.048*edge)+drift;
+    let bite=.789+.107*crown+.045*cos(f32(i)*1.73)+.082*lean;
+    let s=socket-.655*row-bite*y;
+    let seat=seat_plate(turn,s,pose);
+    let b=burrow_pose(seat.uv.y+pose.arc.x,pose.index);
+    let radial=normalize(seat.pos.xyz-b.p);
+    // Close every edge under the gum. At the last interval the swept
+    // crown folds sharply back, leaving no upright, paper-thin free end.
+    let rim=smoothstep(0.,.17,min(x,1.-x))*smoothstep(0.,.32,y)*(1.-smoothstep(.89,1.,y));
+    let scale=(1.-.08*row)*(1.+.096*chip);
+    let height=(.058+.111*y)*scale*profile.y;
+    let relief=mix(-.054,height,rim)-.17*(1.-smoothstep(0.,.22,profile.y));
+    return Node(vec4f(seat.pos.xyz-radial*relief,-2.),vec4f(seat.uv.xyz,y));
+}
 fn comb(i:u32,x:f32,y:f32,pose:Pose)->Node {
+    if dentition().x>=0. {return flat_plate(i,x,y,pose);}
     let row=f32(i/48u);
     let drift=sin(7.21*f32(i));
     let turn=(f32(i%48u)+.5*row+.062*drift+.109*drift*y)/48.;
-    let fraction=mix(1.,tip_width(),smoothstep(.09,1.,y));
+    let fraction=mix(1.,dentition().z,smoothstep(.09,1.,y));
     let a=TAU*(turn+(x-.5)*.019*fraction);
     let edge=cleft(a,pose);
-    let arc=.14*tip_width()*(1.-sqr(2.*x-1.));
+    let arc=.14*dentition().z*(1.-sqr(2.*x-1.));
     let s=edge*.61-1.12-row*.91-y*(.96+.091*cos(f32(i)*3.7)+arc);
     let panel=tissue(a,s,edge,-1.,0.,pose);
     let b=burrow_pose(s+pose.arc.x,pose.index);

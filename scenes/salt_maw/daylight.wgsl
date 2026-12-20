@@ -41,8 +41,12 @@ fn sheet_distance(p:Node,n:vec3f,d:vec3f,bias:f32)->f32 {
 }
 fn mean_colour(p:Node,land:bool)->vec3f {
     if land {return mix(vec3f(.548,.265,.107),vec3f(.36,.143,.053),smoothstep(.06,2.4,-p.uv.z));}
-    if p.pos.w< -1.5 {return vec3f(.465,.223,.113);}
     let maroon=mix(vec3f(.472,.112,.057),vec3f(.219,.047,.022),smoothstep(.5,11.,p.uv.z));
+    if p.pos.w< -1.5 {
+        let dent={{DENTITION}}();
+        let mineral=select(1.,dent.w*smoothstep(.08,.83,p.uv.w),dent.x>=0.);
+        return mix(maroon,vec3f(.465,.223,.113),mineral);
+    }
     let clay=mix(vec3f(.176,.077,.039),vec3f(.308,.132,.068),p.uv.w);
     return mix(clay,maroon,smoothstep(-.65,.7,-p.pos.w));
 }
