@@ -194,6 +194,7 @@ fn rim_line(f:Fragment,drow:f32,width:f32,offset:f32)->f32 {
     let dh=fwidth(f.uv.z);
     let drow=fwidth(f.row);
     let da=fwidth(f.uv.x);
+    if channel_id()>=61. && f.start!=0u {return vec4f(0.,0.,0.,1.);}
     if channel_id()==34. {
         if f.start<139057u || f.start>=150721u {return vec4f(vec3f(.026+.019*n.y),1.);}
         let row=(f.start-139057u)/3888u;
@@ -499,7 +500,7 @@ fn rim_line(f:Fragment,drow:f32,width:f32,offset:f32)->f32 {
         var measured=substrate_light+spec*direct*1.8+rim+(sheen+sheen_wet)*sqrt(max(0.,lit.sky.w));
         if ch==52. {return vec4f(.47*outward_path,1.);}
         if ch==53. {return vec4f(emerging,1.);}
-        if film.x>0. || ch>=47. {
+        if film.x>0. || (ch>=47. && ch<=51.) {
             var reflected:ReflectedLight;
             var direct_gloss=vec3f(0.);
             if coated>0. {
@@ -524,7 +525,11 @@ fn rim_line(f:Fragment,drow:f32,width:f32,offset:f32)->f32 {
             measured=mix(measured,layered,saturate(film.x)*coated);
         }
         let margins=margin_settings();
-        if ch>=61. || any(margins.xy>vec2f(0.)) {
+        if ch==64. {
+            if f.row<400. || f.row>416. {return vec4f(0.,0.,0.,1.);}
+            return vec4f((1.+240.*fract(a/6.2831853))/255.,(f.row-400.)/16.,lit.sky.w,1.);
+        }
+        if ch>=61. || any(margins.xyw>vec3f(0.)) {
             let width=margins.z;
             let scratch=.078*(rub-.5)+.052*(flute-.5);
             let outer_line=rim_line(f,drow,width,scratch)*(1.-tooth);
@@ -533,10 +538,18 @@ fn rim_line(f:Fragment,drow:f32,width:f32,offset:f32)->f32 {
             let bleed=.136*saturate(covered)*(.31+.73*flute);
             let warm_edge=vec3f(2.61,.486,.131)*outer_line*margins.x;
             let warm_brow=(vec3f(3.51,.723,.248)*inner_line+vec3f(2.85,.379,.085)*bleed)*margins.y;
-            let returned_light=(warm_edge+warm_brow)*lit.outgoing.w*hair*(1.-.89*coating);
+            // The low tongue sees almost no sun at the portrait angle.
+            // Its upper surface sees the sky even at the bottom of the cleft.
+            let wet_width=width*clamp(.42+1.12*flute,.68,1.32);
+            let band=rim_line(f,drow,wet_width,.037+scratch*2.36);
+            let polish=saturate(.56+1.16*(rub-.42)+.71*(fleck-.45)-.49*wound);
+            let sky_edge=1.52*lit.sky.r*lit.sky.w*lit.sky.w;
+            let stain_light=vec3f(1.35,.206,.062)*sky_edge*band*polish*margins.w*(1.-.96*coating);
+            let returned_light=(warm_edge+warm_brow)*lit.outgoing.w*hair*(1.-.89*coating)+stain_light;
             if ch==61. {return vec4f(vec3f(lit.outgoing.w),1.);}
             if ch==62. {return vec4f(outer_line,inner_line,bleed*5.,1.);}
             if ch==63. {return vec4f(returned_light,1.);}
+            if ch==65. {return vec4f(stain_light*2.,1.);}
             measured+=returned_light;
         }
         let throat_mask=1.-.965*inner*smoothstep(6.,16.,depth);

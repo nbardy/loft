@@ -41,7 +41,9 @@ fn paint(p:vec2f,uv:vec2f,c:vec3f,r:f32,dry:f32)->vec3f {
 }
 @fragment fn print_frame(@builtin(position) p:vec4f)->@location(0) vec4f {
     let centre=textureLoad(Negative,vec2i(p.xy),0);
-    if {{MODE}}()==42. {
+    // Chart and station bytes must survive the sRGB frame export.
+    // A linear 65/255 otherwise decodes as meridian 138 in the proof.
+    if {{MODE}}()==42. || {{MODE}}()==64. {
         return vec4f(select(centre.xyz/12.92,pow((centre.xyz+.055)/1.055,vec3f(2.4)),centre.xyz>vec3f(.04045)),1.);
     }
     if {{MODE}}()!=0. {return vec4f(centre.xyz,1.);}

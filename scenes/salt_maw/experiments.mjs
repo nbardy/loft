@@ -956,3 +956,20 @@ for(const [label,p,t] of [
  }
 }
 writeFileSync(resolve(root,'rimproof.json'),JSON.stringify(exposure39.map((p,i)=>({id:'edge'+String(i).padStart(2,'0'),...p,size:'812x852',ext:'.png'})),null,2))
+
+const copper40={...glow39,brow_gain:1.14,rim_gain:.746,rim_mm:121,vermilion:1}
+const low40={...copper40,mount:4,mark_x:3,mark_y:27.93,mark_z:27.85,height:12.2,pan:0,rise:0,yaw:.06,elevation:-.138,focal_mm:112}
+const polish40=[['Sky',copper40],['Hook',low40],['Arch',{...edge39,...gains39}],['Cleft',{...turn38,...chosen38,...gains39,sun:.371,altitude:.126}]]
+plan('polish',polish40.flatMap(([label,p])=>[0,.391,.814,1.23,2.319].map(vermilion=>[label+'   /   '+vermilion,{...p,vermilion}])),'838x664')
+plan('openair',[.052,.192,.354,.577].flatMap(sun=>[64,29,65,63,0].map((channel,i)=>[Math.round(sun*57.296)+' deg    /    '+['Turn','Sky','Red','Both','Print'][i],{...low40,sun,channel}])),'824x460')
+plan('lacquer',[64,87,121,165,232].flatMap(rim_mm=>[.375,.812,1.32,2.44].map(vermilion=>[rim_mm+' mm   /   '+vermilion,{...low40,rim_mm,vermilion}])),'839x498')
+plan('ember',[.119,.25,.357,.451,.52].flatMap(sun=>[.12,.233,.345,.467].map(altitude=>[Math.round(sun*57.3)+' deg    /    '+Math.round(altitude*57.3)+' deg',{...copper40,rim_mm:128,vermilion:.784,sun,altitude}])),'813x869')
+const tests40=[copper40,{...copper40,action:1,...flexCamera,inertia:.94,sway:.88},{...copper40,action:3,...flexCamera,inertia:.94,sway:.88,sun:-.484,yaw:-1.356}]
+writeFileSync(resolve(root,'edgeproof.json'),JSON.stringify(tests40.flatMap((p,k)=>[0,0,64,65].map((channel,r)=>({
+ id:'sky'+k+r,label:['Still','Rise','Turn'][k],live:{...p,vermilion:r===0?0:1,channel,grain:0,diffusion:0},t:[0,3.52,5.067][k],size:'812x852',ext:'.png'
+}))),null,2))
+const best40={...copper40,sun:.445,altitude:.254,rim_mm:124,vermilion:1.14}
+const print40={...best40,focal_mm:46.8,rays:12,reflection_rays:12,samples:6,subpixel:1,grain:.86}
+const final40=[['hook','A curl of sky',print40,'2580x2712'],
+ ['valves','The dark flap',{...print40,...edge39,...chosen38,...gains39,sun:.445,altitude:.254,rim_mm:124,vermilion:1.14,brow_gain:1.14,rays:12,reflection_rays:12,height:27.12,rise:.552,grain:.73},'3018x2232']]
+writeFileSync(resolve(root,'studies40.json'),JSON.stringify(final40.map(([id,label,live,size])=>({id,label,live,size,t:0,ext:'.png'})),null,2))
