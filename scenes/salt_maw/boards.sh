@@ -119,3 +119,8 @@ board pierce 109 "A second breach in reverse" "The eye stays on the strike as th
 board recoil 110 "The recoil of the bank" "Five impulses, one debit of 680 cubic metres. Read across a row to see what stays aloft as the head disappears." 4 822 470
 board wake 111 "The last exposed ring" "The clearance shrinks. Follow the bridge below the dune from the horizon, above the shoulder and high over the two openings." 3 796 480
 board choice 112 "Feed or dive" "A single opening gesture. Left, a long pull and a recovery. Right, the terminal dive. Read each pair at the same time from the same camera." 2 1088 612
+board shoal 113 "A shoulder of displaced sand" "A fixed camera and a fixed shower. As the loop contracts it parts the bed. Compare the undisturbed return on the left with three strengths of contact." 4 832 486
+board rimwake 114 "Slip at the near edge" "Look along the low bank. Grains lifted by the passing flank roll toward the floor as the arch sinks out of sight." 3 938 478
+board afterimage 115 "Footprint of a disappearing arch" "Clay from overhead. The same circle of falling sand surrounds the second opening. Read across for the effect of pressure beneath the body." 3 962 536
+board relief19 116 "The imprint of the arc" "The taller bridge takes longer to reach the bed. Follow the last glint of sun through six moments and four heights of the arch." 6 710 482
+board reliefmap 117 "Two vents, one bed" "Height relative to the undisturbed dune. Orange rises, blue recedes. Contours are half a metre apart. The material shifts under the arch." 3 762 426

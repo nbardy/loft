@@ -5,7 +5,7 @@
         {{VALVES}}(),{{FORM}}(),{{CHARACTER}}(),{{PROFILES}}(),{{FLIGHT}}());
     let marks=vec2f({{TIP}}(),{{MIXING}}());
     var same=FlightStamp[9].y==playing && all(FlightStamp[9].zw==marks) && all(FlightStamp[10]=={{STRUCTURE}}())
-        && all(FlightStamp[11]=={{DIVE}}());
+        && all(FlightStamp[11]=={{DIVE}}()) && FlightStamp[12].x=={{PUSH}}();
     for(var i=0u;i<9u;i++){
         same=same && all(FlightStamp[i]==values[i]);
         FlightStamp[i]=values[i];
@@ -15,4 +15,5 @@
     FlightStamp[9]=vec4f(select(1.,0.,same),playing,marks);
     FlightStamp[10]={{STRUCTURE}}();
     FlightStamp[11]={{DIVE}}();
+    FlightStamp[12]=vec4f({{PUSH}}(),0,0,0);
 }

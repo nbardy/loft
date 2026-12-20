@@ -415,3 +415,18 @@ plan('pierce',[6.34,6.78,7.08,7.39,7.81,8.34,8.76].flatMap(t=>[[-2.45,.217],[-1.
 plan('recoil',[.43,.7,1,1.23,1.43].flatMap(kick=>[7.24,7.83,8.42,9.01].map(t=>['Kick '+kick+'    /    '+t.toFixed(2)+' s',{...plunge,kick,closeup:2,height:43,rise:.18,pan:.195,yaw:-.315,elevation:.074,sun:.57},t])),'822x470')
 plan('wake',[6.62,7.29,7.96,8.63,9.30,9.97,10.64,11.31,11.98,12.65].flatMap(t=>[[-.25,.091],[.184,.782],[.47,1.424]].map(([yaw,elevation])=>[t.toFixed(2)+' s   /   '+Math.round(57.3*elevation)+' deg',{...plunge,...headOn,elevation,yaw,pan:-.419,rise:elevation>.5?-.04:-.112,sun:.66,altitude:.27,height:54},t])),'796x480')
 plan('choice',[4.48,5.44,6.4,7.36,8.32,9.28,10.24,11.2,12.16,13].flatMap(t=>[1,3].map(action=>[(action===1?'Feed':'Dive')+'    /    '+t.toFixed(2)+' s',{...plunge,action,...headOn,pan:-.286,height:69,rise:.031,sun:.17,elevation:.166},t])),'1088x612')
+
+const pressureproof=[]
+for(const [run,settings] of [{heave:0},{heave:3.8},{heave:6.8},{heave:3.8,action:1},{heave:6.8,action:0},{heave:3.8,yaw:-1.03,sun:.67}].entries()){
+  for(const dump of ['Sections','Pressure','ForcedGrid','LandingGrid','SandPatch']){
+    pressureproof.push({id:'p'+run+'-'+dump,label:dump,t:9.7,live:{...plunge,...headOn,...settings},size:'368x220',dump})
+  }
+}
+writeFileSync(resolve(root,'pressureproof.json'),JSON.stringify(pressureproof,null,2))
+const lastBank={...plunge,...headOn,pan:-.454,rise:-.285,sun:-.62,altitude:.198,dust:.48,kick:.796}
+const bankTimes=[8.18,9.02,9.97,10.53,11.13,11.67,12.49]
+plan('shoal',bankTimes.flatMap(t=>[0,2.1,3.8,6.5].map(heave=>[t.toFixed(2)+' s   /   Pressure '+heave,{...lastBank,heave},t])),'832x486')
+plan('rimwake',bankTimes.flatMap(t=>[0,3.8,6.5].map(heave=>[t.toFixed(2)+' s   /   Pressure '+heave,{...lastBank,yaw:-.212,height:29,pan:-.797,rise:-.51,elevation:.431,heave,sun:.34,altitude:.232},t])),'938x478')
+plan('afterimage',[9.56,10.37,10.87,11.42,12,13].flatMap(t=>[0,3.8,6.8].map(heave=>[t.toFixed(2)+' s   /   Pressure '+heave,{...lastBank,yaw:.01,height:40,pan:-.538,rise:-.15,elevation:1.494,heave,channel:18,altitude:.36,sun:.88},t])),'962x536')
+plan('relief19',spans.flatMap(arch=>[9.69,10.19,10.69,11.19,11.69,13].map(t=>[t.toFixed(2)+' s   /   '+Math.round(15.75*(1+Math.sin(arch))/Math.cos(arch)*10)/10+' m',{...lastBank,yaw:.302,height:32,pan:-.57,rise:-.43,elevation:.369,arch,heave:5.4,altitude:.23,sun:.42},t])),'710x482')
+plan('reliefmap',[7.54,8.39,9.46,10.16,10.71,11.23,11.65,12.35,13].flatMap(t=>[0,3.8,6.8].map(heave=>[t.toFixed(2)+' s   /   Pressure '+heave,{...lastBank,yaw:.0,height:43,pan:-.5,rise:-.116,elevation:1.54,heave,channel:19},t])),'762x426')

@@ -133,6 +133,16 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
     let chart=vec2f(f.uv.x*(48.*1.024/6.2831853),f.uv.y+roll);
     let dc=mat2x2f(dpdx(chart),dpdy(chart));
     let foot=max(length(dc[0]),length(dc[1]));
+    let dh=fwidth(f.uv.z);
+    if channel_id()==19. {
+        let lift=f.uv.z;
+        let amount=1.-exp(-1.26*abs(lift));
+        let pigment=select(vec3f(.039,.242,.32),vec3f(.986,.34,.065),lift>0.);
+        let step_m=abs(fract(lift*2.+.5)-.5);
+        let line=1.-smoothstep(.014,.014+min(.37,2.*dh),step_m);
+        let paint=mix(vec3f(.139,.115,.105),pigment,amount);
+        return vec4f(paint*(.82+.18*n.y)+.35*line*amount,1);
+    }
     if f.pos.w>3.5 {
         let vis=visibility(p,n);
         let speed=event_time()-.85*f.uv.y;
@@ -146,6 +156,10 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
         return vec4f(vec3f(.75,.39,.18)*falling*cover*light,1.);
     }
     let attenuation=mix(1.,light_at(p).z,cloud_settings().x);
+    if f.pos.w>2. && channel_id()==18. {
+        let raking=max(0.,dot(n,key()))*ground_shadow(p,n);
+        return vec4f(vec3f(.59,.51,.42)*(.19+.84*raking),1);
+    }
     if f.pos.w>2. {return vec4f(desert(p,n,view,ground_shadow(p,n)*attenuation,fp,f.uv.zw),1);}
     let vis=visibility(p,n)*attenuation;
     let inner=smoothstep(.25,.95,-f.pos.w);
@@ -156,7 +170,7 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
     let l=key();
     let vn=saturate(dot(n,view));
     let ch=channel_id();
-    if ch==1. {
+    if ch==1. || ch==18. {
         let light=.07+.13*(.5+.5*n.y)+.77*max(0.,dot(n,l))*vis;
         return vec4f(vec3f(.71,.63,.55)*light*occlusion+.035*pow(1.-vn,3.),1);
     }

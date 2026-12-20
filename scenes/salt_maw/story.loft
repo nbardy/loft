@@ -43,7 +43,7 @@ param pan: f = -0.1 in -1..1
 param rise: f = 0.086 in -1..1
 param sun: f = 0.25 in -3.2..3.2
 param altitude: f = 0.52 in -0.2..1.5
-param channel: f = 0 in 0..17
+param channel: f = 0 in 0..19
 fn valves() -> v4 { [jaw,reach,roll,notch] }
 fn build_form() -> v4 { [shoulder,spacing,bias,teeth] }
 fn lens() -> v4 { [yaw,elevation,height,closeup] }
@@ -81,6 +81,8 @@ param sway: f = 0 in 0..1.5
 
 param arch: f = 0.144 in -0.28..0.33
 param kick: f = 1 in 0.4..1.45
+param heave: f = 3.8 in 0..7
+fn push() -> f { heave }
 fn crossing(a:f,k:f) -> v4 = wgsl(a:f,k:f) -> v4 {
     let radius=15.75/cos(a);
     return vec4f(a,radius*(3.14159265+2.*a),radius*(1.+sin(a))*cos(.051),k);
@@ -207,11 +209,11 @@ schedule Main {
   continuum_tissue(donors)
   burrow_at(launch,bend,base_level)
   sand_bed(force)
-  table(FlightStamp,row: Setting,capacity: 12)
+  table(FlightStamp,row: Setting,capacity: 13)
   table(LandingGrid,row: PrintRow,capacity: 961849)
   table(Flights,row: Ejection,capacity: 147456)
   pass wind_changed reads [FrameUniform] writes [FlightStamp] {
-    dispatch("weather_key.wgsl","mark",1,domain: domain,weather: weather,rest: rest_pose,rig: rig,dive: dive,
+    dispatch("weather_key.wgsl","mark",1,domain: domain,weather: weather,rest: rest_pose,rig: rig,dive: dive,push: push,
       stage: stage,valves: valves,form: build_form,character: character,profiles: profiles,structure: structure,flight: flight,tip: tip,mixing: blend_beds)
   }
   pass empty_grid reads [FrameUniform,FlightStamp] writes [LandingGrid] {
@@ -223,7 +225,22 @@ schedule Main {
       domain: domain,weather: weather,deposit: "deposit.wgsl",flight: flight,
       sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
-  receiving_patch(domain,weather,forcing,"deposit.wgsl","returns.wgsl")
+  table(Sections,row: Setting,capacity: 10329)
+  table(Pressure,row: PrintRow,capacity: 961536)
+  table(ForcedGrid,row: Beam,capacity: 961536)
+  pass measure_sections reads [FrameUniform,FlightStamp,BurrowSpine] writes [Sections] {
+    dispatch("sections.wgsl","section",162,arc: arc,character: character,form: build_form,valves: valves,stage: stage,dive: dive,
+      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",profiles: profiles,
+      structure: structure,rugae: "rugae.wgsl",tip: tip)
+  }
+  pass squeeze reads [FrameUniform,FlightStamp,Sections] writes [Pressure] {
+    dispatch("pressure.wgsl","sweep",7512,domain: domain,stage: stage,push: push,deposit: "deposit.wgsl",
+      noise: "../../stdlib/noise/value3.wgsl")
+  }
+  pass spread_pressure reads [FrameUniform,FlightStamp,LandingGrid,Pressure] writes [ForcedGrid] {
+    dispatch("push.wgsl","push",7512,stage: stage)
+  }
+  receiving_patch(domain,weather,forcing,"deposit.wgsl","returns.wgsl",ForcedGrid,FlightStamp)
   table(Sources,row: Setting,capacity: 49152)
   pass debit reads [FrameUniform,FlightStamp] writes [Sources] {
     dispatch("sources.wgsl","debit",1,domain: domain,weather: weather,deposit: "deposit.wgsl",

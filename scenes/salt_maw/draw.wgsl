@@ -56,7 +56,11 @@ fn addr(i:u32)->Address {
 }
 fn locate(a:Address)->u32 {return a.start+a.y*(a.nx+1u)+a.x;}
 fn hidden(a:Address)->bool{
+    // A specimen in isolation can appear to float long after burial.
+    // Keep the original clean turntable and a separate contact view.
+    if channel_id()==19. {return a.start!=150721u;}
     if a.start<150721u {return false;}
+    if channel_id()==18. {return a.start!=150721u;}
     if stage_settings().y==0. || channel_id()!=0. {return true;}
     return a.start>=200322u && (diving() || {{CURRENT}}().x>.5 || stage_settings().w==0. || event_time()<7.03 || event_time()>10.57);
 }
