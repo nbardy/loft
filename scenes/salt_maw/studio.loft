@@ -9,6 +9,10 @@ param detail: f = 1 in 0..1
 param channel: f = 0 in 0..5
 param flat: f = 0 in 0..1
 param crust: f = 0 in 0..2
+param glaze: f = 0 in 0..1
+param scour: f = 0 in 0..2
+param enamel: f = 0.58 in 0..1
+fn tooth_finish() -> v4 { [glaze,scour,enamel,0] }
 fn amount() -> f { crust }
 fn inputs() -> ContinuumState { tissue_inputs(u32(floor(seed+0.5))) }
 fn setup() -> v4 { [specimen,width_mm,rig,detail] }
@@ -20,6 +24,7 @@ schedule Main {
     draw("studio.wgsl","screen","specimen_shot",vertices: 3,cull: none,
       core: "../../stdlib/materials/continuum.wgsl",
       tissue: "../../stdlib/materials/continuum_tissue.wgsl",
+      mineral: "../../stdlib/materials/continuum_enamel.wgsl",tooth_finish: tooth_finish,
       cards: "../continuum_obsidian_sheet/softboxes.wgsl",setup: setup,controls: controls,dust: amount)
   }
 }

@@ -311,7 +311,17 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
     // dependency, freeing slot four for blockers on the posed mesh.
     let key_seed=u32(floor(control.z+.5));
     let seed=select(continuum_hash(key_seed^f.start),key_seed,f.start==0u);
-    let skin=tissue_finish(chart,foot,n,f.tangent,inv,wax,wear,pigment,control.x*(1.-.53*tooth),seed);
+    let substrate=tissue_finish(chart,foot,n,f.tangent,inv,wax,wear,pigment,control.x*(1.-.53*tooth),seed);
+    var skin=substrate;
+    var mineral_mask=vec3f(0.);
+    let hardness=tooth_finish();
+    if tooth>0. && hardness.x>0. {
+        let plate=continuum_enamel(substrate,chart-vec2f(.495,0.),vec2f(.99,.88),foot,n,f.tangent,inv,
+            hardness.x*control.x,hardness.y,profile.w,seed);
+        skin=plate.finish;
+        mineral_mask=vec3f(plate.crown,plate.polish,plate.cut);
+    }
+    if ch==44. {return vec4f(mineral_mask,1.);}
     let coating=crust_mask(chart,foot,f.grit*(.65+.42*wax),seed);
     let mat=tissue_crust(skin,chart,foot,n,f.tangent,inv,coating,seed);
     let N=mat.n;

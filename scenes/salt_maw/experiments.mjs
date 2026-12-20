@@ -740,3 +740,19 @@ for(const t of moments31){
  }
 }
 writeFileSync(resolve(root,'restproof.json'),JSON.stringify(path31,null,2))
+
+const enamel32=[['No mineral',{glaze:0,scour:0}],['Grown',{glaze:1,scour:0}],['Rubbed',{glaze:1,scour:.8}],['Worn',{glaze:1,scour:1.6}]]
+const scales32=[96,480,1800]
+plan('prisms',enamel32.flatMap(([label,p])=>scales32.map(width_mm=>[label+'    /    '+width_mm+' mm',{specimen:3,rig:1,flat:1,width_mm,enamel:.61,...p}])),'1200x720')
+plan('burnish',enamel32.flatMap(([label,p])=>[0,1,2,3].map(channel=>[label+'   /   '+['Broad','Pigment','Normal','Spread'][channel],{specimen:3,rig:0,flat:0,width_mm:960,enamel:.61,channel,...p}])),'842x545')
+const onPlate32=(p,width_mm)=>({...near30(marks30[0][1],.0006*width_mm),mark_y:5.98,cards:4,lamp_grid:3,enamel:.61,...p})
+plan('strings',enamel32.flatMap(([label,p])=>scales32.map(width_mm=>[label+'    /    '+width_mm+' mm',onPlate32(p,width_mm)])),'1200x720')
+plan('tarnish',[16,29,34,37,47,78].flatMap(mark_z=>enamel32.map(([label,p])=>['Plate '+(mark_z+1)+'    /    '+label,onPlate32({...p,mark_z,cards:2,yaw:.16,lamp_grid:5},1630)])),'715x429')
+plan('split',[16,29,34,37,47,78].flatMap(mark_z=>[0,2,3,4,44].map((channel,k)=>['Plate '+(mark_z+1)+'    /    '+['Beauty','Tint','Normal','Spread','Wear'][k],onPlate32({glaze:1,scour:1.6,channel,mark_z,cards:1},1140)])),'638x412')
+plan('polished',[seal28,facing28,rim28,{...seal28,closeup:1,yaw:-.623,elevation:.43,pan:.216,rise:.039,height:14.79},{...seal28,closeup:2,yaw:-.897,elevation:.13,height:22,action:1,pan:0,rise:.03}].flatMap((view,i)=>enamel32.map(([label,p])=>[['Bend','Front','Raking','Throat','Thirst'][i]+'   /   '+label,{...view,...p,enamel:.61},i===4?7.746:0])),'768x728')
+const crownTest=[]
+for(const [label,mark_y] of [['Root',2.65],['Edge',6.61]]){
+ for(const p of [{glaze:1,scour:0},{glaze:1,scour:1.6}])for(const channel of [0,2,4,44])crownTest.push([label,onPlate32({...p,mark_y,channel},186)])
+}
+for(const p of [enamel32[0][1],enamel32[3][1]])for(const channel of [0,34])crownTest.push(['Portrait',{...seal28,...p,grain:0,diffusion:0,channel}])
+writeFileSync(resolve(root,'ivoryproof.json'),JSON.stringify(crownTest.map(([label,live],i)=>({id:'coat'+String(i).padStart(2,'0'),live,label,t:0,size:'920x808',ext:'.png'})),null,2))
