@@ -1,0 +1,913 @@
+# SPDX-License-Identifier: Apache-2.0
+# Reciprocal Holographic Radiance Cascades (R-HRC) — 2D/2.5D Global Illumination.
+# Exact adjoint/transpose Crofton-measure solver after Orion Reed (2025/2026):
+#   - Strictly reciprocal (|Phi(p->q) - Phi(q->p)| ~ 0) & PSD multi-bounce energy-stable
+#   - Continuous Beer-Lambert participating media (scene.w opacity in [0, 1])
+#   - Analytic GPU Crofton cone weights (no host cones.bin upload)
+#   - Live-configurable tent filter (tent = 0: plain HRC; tent = 1: 3-tap R-HRC tent)
+#   - Row-major pixel layout: index = y * N + x  (x in [0, N), y in [0, N))
+#
+# Public tables (allocated by reciprocal_hrc_128 / reciprocal_hrc_256 / reciprocal_hrc_256_bounce):
+#   RhrcScene   : vec4f = (emit.r, emit.g, emit.b, opacity)
+#   RhrcFluence : vec4f = (fluence.r, fluence.g, fluence.b, luma)
+#   RhrcSurface : vec4f = incident fluence (equals RhrcFluence in air/media, exact wall irradiance on solids)
+#   RhrcEmit    : vec4f = primary emission + opacity (for multi-bounce)
+#   RhrcAlbedo  : vec4f = diffuse/scattering albedo (for multi-bounce)
+#
+# GPU memory footprint (<= 6 storage buffers per compute pass, max buffer <= 7.53 MiB):
+#   N = 128 : 3.68 MiB total (RhrcKept 1.64 MiB, Ping/Pong 1.04 MiB, Scene/Fluence/Surf/Leaves 1.00 MiB)
+#   N = 256 : 15.67 MiB total (+2.00 MiB RhrcEmit/RhrcAlbedo for multi-bounce = 17.67 MiB)
+
+pub struct RhrcVec4 { x: f, y: f, z: f, w: f }
+pub struct RhrcWord { x: u, y: u }
+pub struct RhrcU32  { v: u }
+pub struct RhrcF32  { v: f }
+
+pub fn rhrc_tent_on() -> f { 1.0 }
+pub fn rhrc_tent_off() -> f { 0.0 }
+pub fn rhrc_bounce_on() -> f { 1.0 }
+pub fn rhrc_bounce_off() -> f { 0.0 }
+
+# ---- Internal dispatch templates (keep every pass <= 6 storage buffers, zero alias) ----
+
+schedule rhrc_cones_pass(n, count, tent) {
+  pass rhrc_build_cones reads [FrameUniform] writes [RhrcCones] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_build_cones", 1,
+      n: n, orient: 0, length: 1, count: count, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "UnusedInBuf", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "RhrcCones", out_buf: "UnusedOutBuf", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+}
+
+pub schedule rhrc_bounce_256(gain = rhrc_bounce_on) {
+  pass rhrc_bounce reads [FrameUniform, RhrcEmit, RhrcAlbedo, RhrcFluence, RhrcSurface] writes [RhrcScene] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_bounce", 256,
+      n: 256, orient: 0, length: 1, count: 65536, tent: rhrc_tent_on, bounce_gain: gain,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "UnusedInBuf", fluence_rd: "RhrcFluence", surf_rd: "RhrcSurface",
+      scene_wr: "RhrcScene", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "UnusedOutBuf", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+}
+
+# ---- N = 128 solver (7 levels: L = 1..64, 2 orientations) ----
+
+schedule rhrc_orient_128_0(tent) {
+  pass rhrc128_o0_leaf reads [FrameUniform, RhrcScene] writes [RhrcLeaves] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_leaf", 128,
+      n: 128, orient: 0, length: 1, count: 32768, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "RhrcScene", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "UnusedInBuf", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "RhrcLeaves", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "UnusedOutBuf", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc128_o0_up2 reads [FrameUniform, RhrcLeaves] writes [RhrcKept, RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up_leaf", 162,
+      n: 128, orient: 0, length: 2, count: 41280, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "RhrcLeaves", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "UnusedInBuf", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc128_o0_up4 reads [FrameUniform, RhrcPong] writes [RhrcKept, RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up", 146,
+      n: 128, orient: 0, length: 4, count: 37152, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc128_o0_up8 reads [FrameUniform, RhrcPing] writes [RhrcKept, RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up", 138,
+      n: 128, orient: 0, length: 8, count: 35088, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc128_o0_up16 reads [FrameUniform, RhrcPong] writes [RhrcKept, RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up", 134,
+      n: 128, orient: 0, length: 16, count: 34056, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc128_o0_up32 reads [FrameUniform, RhrcPing] writes [RhrcKept, RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up", 132,
+      n: 128, orient: 0, length: 32, count: 33540, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc128_o0_up64 reads [FrameUniform, RhrcPong] writes [RhrcKept] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up_top", 131,
+      n: 128, orient: 0, length: 64, count: 33282, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "UnusedOutBuf", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc128_o0_dn64 reads [FrameUniform, RhrcKept, RhrcCones] writes [RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down_top", 131,
+      n: 128, orient: 0, length: 64, count: 33282, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "UnusedInBuf", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc128_o0_dn32 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPing] writes [RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 132,
+      n: 128, orient: 0, length: 32, count: 33540, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc128_o0_dn16 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPong] writes [RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 134,
+      n: 128, orient: 0, length: 16, count: 34056, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc128_o0_dn8 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPing] writes [RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 138,
+      n: 128, orient: 0, length: 8, count: 35088, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc128_o0_dn4 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPong] writes [RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 146,
+      n: 128, orient: 0, length: 4, count: 37152, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc128_o0_dn2 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPing] writes [RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 162,
+      n: 128, orient: 0, length: 2, count: 41280, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc128_o0_dn1 reads [FrameUniform, RhrcLeaves, RhrcCones, RhrcPong] writes [RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down_leaf", 194,
+      n: 128, orient: 0, length: 1, count: 49536, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "RhrcLeaves", kept_rd: "UnusedKeptRd",
+      cones_rd: "RhrcCones", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc128_o0_pixels reads [FrameUniform, RhrcScene, RhrcLeaves, RhrcCones, RhrcPing] writes [RhrcFluence, RhrcSurface] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_pixels", 64,
+      n: 128, orient: 0, length: 1, count: 16384, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "RhrcScene", leaves_rd: "RhrcLeaves", kept_rd: "UnusedKeptRd",
+      cones_rd: "RhrcCones", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "UnusedOutBuf", fluence_wr: "RhrcFluence", surf_wr: "RhrcSurface")
+  }
+}
+
+schedule rhrc_orient_128_1(tent) {
+  pass rhrc128_o1_leaf reads [FrameUniform, RhrcScene] writes [RhrcLeaves] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_leaf", 128,
+      n: 128, orient: 1, length: 1, count: 32768, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "RhrcScene", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "UnusedInBuf", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "RhrcLeaves", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "UnusedOutBuf", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc128_o1_up2 reads [FrameUniform, RhrcLeaves] writes [RhrcKept, RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up_leaf", 162,
+      n: 128, orient: 1, length: 2, count: 41280, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "RhrcLeaves", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "UnusedInBuf", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc128_o1_up4 reads [FrameUniform, RhrcPong] writes [RhrcKept, RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up", 146,
+      n: 128, orient: 1, length: 4, count: 37152, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc128_o1_up8 reads [FrameUniform, RhrcPing] writes [RhrcKept, RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up", 138,
+      n: 128, orient: 1, length: 8, count: 35088, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc128_o1_up16 reads [FrameUniform, RhrcPong] writes [RhrcKept, RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up", 134,
+      n: 128, orient: 1, length: 16, count: 34056, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc128_o1_up32 reads [FrameUniform, RhrcPing] writes [RhrcKept, RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up", 132,
+      n: 128, orient: 1, length: 32, count: 33540, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc128_o1_up64 reads [FrameUniform, RhrcPong] writes [RhrcKept] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up_top", 131,
+      n: 128, orient: 1, length: 64, count: 33282, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "UnusedOutBuf", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc128_o1_dn64 reads [FrameUniform, RhrcKept, RhrcCones] writes [RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down_top", 131,
+      n: 128, orient: 1, length: 64, count: 33282, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "UnusedInBuf", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc128_o1_dn32 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPing] writes [RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 132,
+      n: 128, orient: 1, length: 32, count: 33540, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc128_o1_dn16 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPong] writes [RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 134,
+      n: 128, orient: 1, length: 16, count: 34056, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc128_o1_dn8 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPing] writes [RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 138,
+      n: 128, orient: 1, length: 8, count: 35088, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc128_o1_dn4 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPong] writes [RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 146,
+      n: 128, orient: 1, length: 4, count: 37152, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc128_o1_dn2 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPing] writes [RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 162,
+      n: 128, orient: 1, length: 2, count: 41280, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc128_o1_dn1 reads [FrameUniform, RhrcLeaves, RhrcCones, RhrcPong] writes [RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down_leaf", 194,
+      n: 128, orient: 1, length: 1, count: 49536, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "RhrcLeaves", kept_rd: "UnusedKeptRd",
+      cones_rd: "RhrcCones", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc128_o1_pixels reads [FrameUniform, RhrcScene, RhrcLeaves, RhrcCones, RhrcPing] writes [RhrcFluence, RhrcSurface] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_pixels", 64,
+      n: 128, orient: 1, length: 1, count: 16384, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "RhrcScene", leaves_rd: "RhrcLeaves", kept_rd: "UnusedKeptRd",
+      cones_rd: "RhrcCones", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "UnusedOutBuf", fluence_wr: "RhrcFluence", surf_wr: "RhrcSurface")
+  }
+}
+
+pub schedule reciprocal_hrc_128(sources, tent = rhrc_tent_on) {
+  table(RhrcScene,   row: RhrcVec4, capacity: 16384)
+  table(RhrcFluence, row: RhrcVec4, capacity: 16384)
+  table(RhrcSurface, row: RhrcVec4, capacity: 16384)
+  table(RhrcLeaves,  row: RhrcWord, capacity: 32768)
+  table(RhrcKept,    row: RhrcWord, capacity: 214398)
+  table(RhrcPing,    row: RhrcU32,  capacity: 148608)
+  table(RhrcPong,    row: RhrcU32,  capacity: 123840)
+  table(RhrcCones,   row: RhrcF32,  capacity: 518)
+  rhrc_cones_pass(128, 518, tent)
+  sources(RhrcScene)
+  rhrc_orient_128_0(tent)
+  rhrc_orient_128_1(tent)
+}
+
+# ---- N = 256 solver (8 levels: L = 1..128, 2 orientations) ----
+
+schedule rhrc_orient_256_0(tent) {
+  pass rhrc256_o0_leaf reads [FrameUniform, RhrcScene] writes [RhrcLeaves] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_leaf", 512,
+      n: 256, orient: 0, length: 1, count: 131072, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "RhrcScene", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "UnusedInBuf", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "RhrcLeaves", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "UnusedOutBuf", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_o0_up2 reads [FrameUniform, RhrcLeaves] writes [RhrcKept, RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up_leaf", 643,
+      n: 256, orient: 0, length: 2, count: 164480, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "RhrcLeaves", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "UnusedInBuf", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_o0_up4 reads [FrameUniform, RhrcPong] writes [RhrcKept, RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up", 579,
+      n: 256, orient: 0, length: 4, count: 148032, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_o0_up8 reads [FrameUniform, RhrcPing] writes [RhrcKept, RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up", 547,
+      n: 256, orient: 0, length: 8, count: 139808, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_o0_up16 reads [FrameUniform, RhrcPong] writes [RhrcKept, RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up", 531,
+      n: 256, orient: 0, length: 16, count: 135696, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_o0_up32 reads [FrameUniform, RhrcPing] writes [RhrcKept, RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up", 523,
+      n: 256, orient: 0, length: 32, count: 133640, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_o0_up64 reads [FrameUniform, RhrcPong] writes [RhrcKept, RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up", 519,
+      n: 256, orient: 0, length: 64, count: 132612, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_o0_up128 reads [FrameUniform, RhrcPing] writes [RhrcKept] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up_top", 517,
+      n: 256, orient: 0, length: 128, count: 132098, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "UnusedOutBuf", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_o0_dn128 reads [FrameUniform, RhrcKept, RhrcCones] writes [RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down_top", 517,
+      n: 256, orient: 0, length: 128, count: 132098, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "UnusedInBuf", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_o0_dn64 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPong] writes [RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 519,
+      n: 256, orient: 0, length: 64, count: 132612, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_o0_dn32 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPing] writes [RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 523,
+      n: 256, orient: 0, length: 32, count: 133640, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_o0_dn16 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPong] writes [RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 531,
+      n: 256, orient: 0, length: 16, count: 135696, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_o0_dn8 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPing] writes [RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 547,
+      n: 256, orient: 0, length: 8, count: 139808, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_o0_dn4 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPong] writes [RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 579,
+      n: 256, orient: 0, length: 4, count: 148032, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_o0_dn2 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPing] writes [RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 643,
+      n: 256, orient: 0, length: 2, count: 164480, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_o0_dn1 reads [FrameUniform, RhrcLeaves, RhrcCones, RhrcPong] writes [RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down_leaf", 771,
+      n: 256, orient: 0, length: 1, count: 197376, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "RhrcLeaves", kept_rd: "UnusedKeptRd",
+      cones_rd: "RhrcCones", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_o0_pixels reads [FrameUniform, RhrcScene, RhrcLeaves, RhrcCones, RhrcPing] writes [RhrcFluence, RhrcSurface] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_pixels", 256,
+      n: 256, orient: 0, length: 1, count: 65536, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "RhrcScene", leaves_rd: "RhrcLeaves", kept_rd: "UnusedKeptRd",
+      cones_rd: "RhrcCones", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "UnusedOutBuf", fluence_wr: "RhrcFluence", surf_wr: "RhrcSurface")
+  }
+}
+
+schedule rhrc_orient_256_1(tent) {
+  pass rhrc256_o1_leaf reads [FrameUniform, RhrcScene] writes [RhrcLeaves] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_leaf", 512,
+      n: 256, orient: 1, length: 1, count: 131072, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "RhrcScene", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "UnusedInBuf", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "RhrcLeaves", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "UnusedOutBuf", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_o1_up2 reads [FrameUniform, RhrcLeaves] writes [RhrcKept, RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up_leaf", 643,
+      n: 256, orient: 1, length: 2, count: 164480, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "RhrcLeaves", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "UnusedInBuf", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_o1_up4 reads [FrameUniform, RhrcPong] writes [RhrcKept, RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up", 579,
+      n: 256, orient: 1, length: 4, count: 148032, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_o1_up8 reads [FrameUniform, RhrcPing] writes [RhrcKept, RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up", 547,
+      n: 256, orient: 1, length: 8, count: 139808, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_o1_up16 reads [FrameUniform, RhrcPong] writes [RhrcKept, RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up", 531,
+      n: 256, orient: 1, length: 16, count: 135696, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_o1_up32 reads [FrameUniform, RhrcPing] writes [RhrcKept, RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up", 523,
+      n: 256, orient: 1, length: 32, count: 133640, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_o1_up64 reads [FrameUniform, RhrcPong] writes [RhrcKept, RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up", 519,
+      n: 256, orient: 1, length: 64, count: 132612, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_o1_up128 reads [FrameUniform, RhrcPing] writes [RhrcKept] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up_top", 517,
+      n: 256, orient: 1, length: 128, count: 132098, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "UnusedOutBuf", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_o1_dn128 reads [FrameUniform, RhrcKept, RhrcCones] writes [RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down_top", 517,
+      n: 256, orient: 1, length: 128, count: 132098, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "UnusedInBuf", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_o1_dn64 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPong] writes [RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 519,
+      n: 256, orient: 1, length: 64, count: 132612, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_o1_dn32 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPing] writes [RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 523,
+      n: 256, orient: 1, length: 32, count: 133640, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_o1_dn16 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPong] writes [RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 531,
+      n: 256, orient: 1, length: 16, count: 135696, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_o1_dn8 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPing] writes [RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 547,
+      n: 256, orient: 1, length: 8, count: 139808, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_o1_dn4 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPong] writes [RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 579,
+      n: 256, orient: 1, length: 4, count: 148032, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_o1_dn2 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPing] writes [RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 643,
+      n: 256, orient: 1, length: 2, count: 164480, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_o1_dn1 reads [FrameUniform, RhrcLeaves, RhrcCones, RhrcPong] writes [RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down_leaf", 771,
+      n: 256, orient: 1, length: 1, count: 197376, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "RhrcLeaves", kept_rd: "UnusedKeptRd",
+      cones_rd: "RhrcCones", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_o1_pixels reads [FrameUniform, RhrcScene, RhrcLeaves, RhrcCones, RhrcPing] writes [RhrcFluence, RhrcSurface] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_pixels", 256,
+      n: 256, orient: 1, length: 1, count: 65536, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "RhrcScene", leaves_rd: "RhrcLeaves", kept_rd: "UnusedKeptRd",
+      cones_rd: "RhrcCones", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "UnusedOutBuf", fluence_wr: "RhrcFluence", surf_wr: "RhrcSurface")
+  }
+}
+
+# Second-bounce orientation passes (distinct labels for Loft schedule DAG uniqueness).
+schedule rhrc_b1_orient_256_0(tent) {
+  pass rhrc256_b1_o0_leaf reads [FrameUniform, RhrcScene] writes [RhrcLeaves] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_leaf", 512,
+      n: 256, orient: 0, length: 1, count: 131072, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "RhrcScene", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "UnusedInBuf", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "RhrcLeaves", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "UnusedOutBuf", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_b1_o0_up2 reads [FrameUniform, RhrcLeaves] writes [RhrcKept, RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up_leaf", 643,
+      n: 256, orient: 0, length: 2, count: 164480, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "RhrcLeaves", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "UnusedInBuf", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_b1_o0_up4 reads [FrameUniform, RhrcPong] writes [RhrcKept, RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up", 579,
+      n: 256, orient: 0, length: 4, count: 148032, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_b1_o0_up8 reads [FrameUniform, RhrcPing] writes [RhrcKept, RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up", 547,
+      n: 256, orient: 0, length: 8, count: 139808, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_b1_o0_up16 reads [FrameUniform, RhrcPong] writes [RhrcKept, RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up", 531,
+      n: 256, orient: 0, length: 16, count: 135696, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_b1_o0_up32 reads [FrameUniform, RhrcPing] writes [RhrcKept, RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up", 523,
+      n: 256, orient: 0, length: 32, count: 133640, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_b1_o0_up64 reads [FrameUniform, RhrcPong] writes [RhrcKept, RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up", 519,
+      n: 256, orient: 0, length: 64, count: 132612, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_b1_o0_up128 reads [FrameUniform, RhrcPing] writes [RhrcKept] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up_top", 517,
+      n: 256, orient: 0, length: 128, count: 132098, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "UnusedOutBuf", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_b1_o0_dn128 reads [FrameUniform, RhrcKept, RhrcCones] writes [RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down_top", 517,
+      n: 256, orient: 0, length: 128, count: 132098, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "UnusedInBuf", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_b1_o0_dn64 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPong] writes [RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 519,
+      n: 256, orient: 0, length: 64, count: 132612, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_b1_o0_dn32 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPing] writes [RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 523,
+      n: 256, orient: 0, length: 32, count: 133640, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_b1_o0_dn16 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPong] writes [RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 531,
+      n: 256, orient: 0, length: 16, count: 135696, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_b1_o0_dn8 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPing] writes [RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 547,
+      n: 256, orient: 0, length: 8, count: 139808, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_b1_o0_dn4 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPong] writes [RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 579,
+      n: 256, orient: 0, length: 4, count: 148032, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_b1_o0_dn2 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPing] writes [RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 643,
+      n: 256, orient: 0, length: 2, count: 164480, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_b1_o0_dn1 reads [FrameUniform, RhrcLeaves, RhrcCones, RhrcPong] writes [RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down_leaf", 771,
+      n: 256, orient: 0, length: 1, count: 197376, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "RhrcLeaves", kept_rd: "UnusedKeptRd",
+      cones_rd: "RhrcCones", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_b1_o0_pixels reads [FrameUniform, RhrcScene, RhrcLeaves, RhrcCones, RhrcPing] writes [RhrcFluence, RhrcSurface] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_pixels", 256,
+      n: 256, orient: 0, length: 1, count: 65536, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "RhrcScene", leaves_rd: "RhrcLeaves", kept_rd: "UnusedKeptRd",
+      cones_rd: "RhrcCones", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "UnusedOutBuf", fluence_wr: "RhrcFluence", surf_wr: "RhrcSurface")
+  }
+}
+
+schedule rhrc_b1_orient_256_1(tent) {
+  pass rhrc256_b1_o1_leaf reads [FrameUniform, RhrcScene] writes [RhrcLeaves] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_leaf", 512,
+      n: 256, orient: 1, length: 1, count: 131072, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "RhrcScene", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "UnusedInBuf", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "RhrcLeaves", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "UnusedOutBuf", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_b1_o1_up2 reads [FrameUniform, RhrcLeaves] writes [RhrcKept, RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up_leaf", 643,
+      n: 256, orient: 1, length: 2, count: 164480, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "RhrcLeaves", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "UnusedInBuf", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_b1_o1_up4 reads [FrameUniform, RhrcPong] writes [RhrcKept, RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up", 579,
+      n: 256, orient: 1, length: 4, count: 148032, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_b1_o1_up8 reads [FrameUniform, RhrcPing] writes [RhrcKept, RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up", 547,
+      n: 256, orient: 1, length: 8, count: 139808, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_b1_o1_up16 reads [FrameUniform, RhrcPong] writes [RhrcKept, RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up", 531,
+      n: 256, orient: 1, length: 16, count: 135696, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_b1_o1_up32 reads [FrameUniform, RhrcPing] writes [RhrcKept, RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up", 523,
+      n: 256, orient: 1, length: 32, count: 133640, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_b1_o1_up64 reads [FrameUniform, RhrcPong] writes [RhrcKept, RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up", 519,
+      n: 256, orient: 1, length: 64, count: 132612, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_b1_o1_up128 reads [FrameUniform, RhrcPing] writes [RhrcKept] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_up_top", 517,
+      n: 256, orient: 1, length: 128, count: 132098, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "UnusedKeptRd",
+      cones_rd: "UnusedConesRd", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "RhrcKept",
+      cones_wr: "UnusedConesWr", out_buf: "UnusedOutBuf", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_b1_o1_dn128 reads [FrameUniform, RhrcKept, RhrcCones] writes [RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down_top", 517,
+      n: 256, orient: 1, length: 128, count: 132098, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "UnusedInBuf", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_b1_o1_dn64 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPong] writes [RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 519,
+      n: 256, orient: 1, length: 64, count: 132612, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_b1_o1_dn32 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPing] writes [RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 523,
+      n: 256, orient: 1, length: 32, count: 133640, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_b1_o1_dn16 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPong] writes [RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 531,
+      n: 256, orient: 1, length: 16, count: 135696, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_b1_o1_dn8 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPing] writes [RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 547,
+      n: 256, orient: 1, length: 8, count: 139808, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_b1_o1_dn4 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPong] writes [RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 579,
+      n: 256, orient: 1, length: 4, count: 148032, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_b1_o1_dn2 reads [FrameUniform, RhrcKept, RhrcCones, RhrcPing] writes [RhrcPong] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down", 643,
+      n: 256, orient: 1, length: 2, count: 164480, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "UnusedLeavesRd", kept_rd: "RhrcKept",
+      cones_rd: "RhrcCones", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPong", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_b1_o1_dn1 reads [FrameUniform, RhrcLeaves, RhrcCones, RhrcPong] writes [RhrcPing] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_down_leaf", 771,
+      n: 256, orient: 1, length: 1, count: 197376, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "UnusedSceneRd", leaves_rd: "RhrcLeaves", kept_rd: "UnusedKeptRd",
+      cones_rd: "RhrcCones", in_buf: "RhrcPong", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "RhrcPing", fluence_wr: "UnusedFluenceWr", surf_wr: "UnusedSurfWr")
+  }
+  pass rhrc256_b1_o1_pixels reads [FrameUniform, RhrcScene, RhrcLeaves, RhrcCones, RhrcPing] writes [RhrcFluence, RhrcSurface] {
+    dispatch("reciprocal_hrc.wgsl", "rhrc_pixels", 256,
+      n: 256, orient: 1, length: 1, count: 65536, tent: tent, bounce_gain: rhrc_bounce_off,
+      scene_rd: "RhrcScene", leaves_rd: "RhrcLeaves", kept_rd: "UnusedKeptRd",
+      cones_rd: "RhrcCones", in_buf: "RhrcPing", fluence_rd: "UnusedFluenceRd", surf_rd: "UnusedSurfRd",
+      scene_wr: "UnusedSceneWr", leaves_wr: "UnusedLeavesWr", kept_wr: "UnusedKeptWr",
+      cones_wr: "UnusedConesWr", out_buf: "UnusedOutBuf", fluence_wr: "RhrcFluence", surf_wr: "RhrcSurface")
+  }
+}
+
+pub schedule reciprocal_hrc_256(sources, tent = rhrc_tent_on) {
+  table(RhrcScene,   row: RhrcVec4, capacity: 65536)
+  table(RhrcFluence, row: RhrcVec4, capacity: 65536)
+  table(RhrcSurface, row: RhrcVec4, capacity: 65536)
+  table(RhrcLeaves,  row: RhrcWord, capacity: 131072)
+  table(RhrcKept,    row: RhrcWord, capacity: 986366)
+  table(RhrcPing,    row: RhrcU32,  capacity: 592128)
+  table(RhrcPong,    row: RhrcU32,  capacity: 493440)
+  table(RhrcCones,   row: RhrcF32,  capacity: 1031)
+  rhrc_cones_pass(256, 1031, tent)
+  sources(RhrcScene)
+  rhrc_orient_256_0(tent)
+  rhrc_orient_256_1(tent)
+}
+
+# 2-bounce diffuse GI at N = 256:
+#   sources(RhrcScene, RhrcEmit, RhrcAlbedo) initializes primary scene, primary emission, and wall/media albedo.
+#   Pass 1 solves direct GI -> rhrc_bounce adds diffuse bounce -> Pass 2 solves 2-bounce GI.
+pub schedule reciprocal_hrc_256_bounce(sources, tent = rhrc_tent_on, bounce_gain = rhrc_bounce_on) {
+  table(RhrcScene,   row: RhrcVec4, capacity: 65536)
+  table(RhrcFluence, row: RhrcVec4, capacity: 65536)
+  table(RhrcSurface, row: RhrcVec4, capacity: 65536)
+  table(RhrcLeaves,  row: RhrcWord, capacity: 131072)
+  table(RhrcKept,    row: RhrcWord, capacity: 986366)
+  table(RhrcPing,    row: RhrcU32,  capacity: 592128)
+  table(RhrcPong,    row: RhrcU32,  capacity: 493440)
+  table(RhrcCones,   row: RhrcF32,  capacity: 1031)
+  table(RhrcEmit,    row: RhrcVec4, capacity: 65536)
+  table(RhrcAlbedo,  row: RhrcVec4, capacity: 65536)
+  rhrc_cones_pass(256, 1031, tent)
+  sources(RhrcScene, RhrcEmit, RhrcAlbedo)
+  rhrc_orient_256_0(tent)
+  rhrc_orient_256_1(tent)
+  rhrc_bounce_256(bounce_gain)
+  rhrc_b1_orient_256_0(tent)
+  rhrc_b1_orient_256_1(tent)
+}

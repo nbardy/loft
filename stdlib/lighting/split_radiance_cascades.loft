@@ -1,0 +1,192 @@
+# SPDX-License-Identifier: Apache-2.0
+# Split Radiance Cascades (SRC) 3D Diffuse Global Illumination
+# Freeman, Sannikov, Pitt-Francis (arXiv:2607.20384)
+#
+# Persistent GPU storage budget (29.75 MiB total, <= 4 storage buffers per pass):
+#   SrcMeta       :    66,064 x  4 B =  0.25 MiB (counts, frame idx, probe keys, R2 offsets)
+#   SrcHashTable  :   131,072 x  4 B =  0.50 MiB (65,536 open-addressing slots x 2 u32)
+#   SrcAccum      : 2,621,440 x  4 B = 10.00 MiB (655,360 buckets x 4 atomic<u32>)
+#   SrcCones      :   655,360 x 16 B = 10.00 MiB (merged directional cones I_0..I_3)
+#   SrcIrradiance :   589,824 x 16 B =  9.00 MiB (16,384 c0 probes x 6x6 octahedral maps)
+
+struct SrcU32 { value: u }
+struct SrcV4 { value: v4 }
+
+target SrcGBufPos: rgba32f view
+target SrcGBufNorm: rgba16f view
+target SrcGBufAlbedo: rgba16f view
+target SrcGBufDirect: rgba16f view
+
+# Reusable 3D Split Radiance Cascades schedule.
+#   world          : scene WGSL fragment defining src_gbuffer_pixel(px) and src_trace_ray(o, d, t_max, multibounce)
+#   config         : fn() -> v4 returning [gi_mode, temporal_blend, multibounce, gi_gain]
+#   tonemap        : fn(c: rgb) -> rgb mapping linear HDR radiance to display RGB
+#   base_spacing   : c0 probe spacing at LOD 0 in metres (t0 = 1.6 * base_spacing, t3 = 64 * t0)
+#   lod0_dist      : Chebyshev distance from camera for LOD 0 boundary in metres
+#   rays_per_pixel : rays traced per visible surface pixel (1 or 2)
+pub schedule split_radiance_cascades(
+  world,
+  config,
+  tonemap,
+  base_spacing = 0.16,
+  lod0_dist = 5.5,
+  rays_per_pixel = 2,
+) {
+  table(SrcMeta, row: SrcU32, capacity: 66064)
+  table(SrcHashTable, row: SrcU32, capacity: 131072)
+  table(SrcAccum, row: SrcU32, capacity: 2621440)
+  table(SrcCones, row: SrcV4, capacity: 655360)
+  table(SrcIrradiance, row: SrcV4, capacity: 589824)
+
+  pass src_gbuffer reads [FrameUniform] writes [SrcGBufPos, SrcGBufNorm, SrcGBufAlbedo, SrcGBufDirect] {
+    draw("split_radiance_cascades.wgsl", "src_screen_vs", "src_gbuffer_fs",
+      vertices: 3, cull: none, blend: opaque,
+      world: world, config: config, tonemap: tonemap,
+      base_spacing: base_spacing, lod0_dist: lod0_dist, rays_per_pixel: rays_per_pixel)
+  }
+
+  pass src_begin_frame reads [FrameUniform] writes [SrcMeta] {
+    dispatch("split_radiance_cascades.wgsl", "src_begin_frame", [1, 1, 1],
+      world: world, config: config, tonemap: tonemap,
+      base_spacing: base_spacing, lod0_dist: lod0_dist, rays_per_pixel: rays_per_pixel)
+  }
+
+  pass src_clear_hash reads [FrameUniform] writes [SrcMeta, SrcHashTable] {
+    dispatch("split_radiance_cascades.wgsl", "src_clear_hash", [256, 1, 1],
+      world: world, config: config, tonemap: tonemap,
+      base_spacing: base_spacing, lod0_dist: lod0_dist, rays_per_pixel: rays_per_pixel)
+  }
+
+  pass src_clear_irrad reads [FrameUniform] writes [SrcMeta, SrcIrradiance] {
+    dispatch("split_radiance_cascades.wgsl", "src_clear_irrad", [2304, 1, 1],
+      world: world, config: config, tonemap: tonemap,
+      base_spacing: base_spacing, lod0_dist: lod0_dist, rays_per_pixel: rays_per_pixel)
+  }
+
+  pass src_decay_accum reads [FrameUniform] writes [SrcMeta, SrcAccum] {
+    dispatch("split_radiance_cascades.wgsl", "src_decay_accum", [2560, 1, 1],
+      world: world, config: config, tonemap: tonemap,
+      base_spacing: base_spacing, lod0_dist: lod0_dist, rays_per_pixel: rays_per_pixel)
+  }
+
+  pass src_init_c0 reads [FrameUniform, SrcGBufPos] writes [SrcMeta, SrcHashTable] {
+    dispatch("split_radiance_cascades.wgsl", "src_init_c0", Pixels,
+      world: world, config: config, tonemap: tonemap,
+      base_spacing: base_spacing, lod0_dist: lod0_dist, rays_per_pixel: rays_per_pixel)
+  }
+
+  pass src_init_c1 reads [FrameUniform] writes [SrcMeta, SrcHashTable] {
+    dispatch("split_radiance_cascades.wgsl", "src_init_c1", [256, 1, 1],
+      world: world, config: config, tonemap: tonemap,
+      base_spacing: base_spacing, lod0_dist: lod0_dist, rays_per_pixel: rays_per_pixel)
+  }
+
+  pass src_init_c2 reads [FrameUniform] writes [SrcMeta, SrcHashTable] {
+    dispatch("split_radiance_cascades.wgsl", "src_init_c2", [64, 1, 1],
+      world: world, config: config, tonemap: tonemap,
+      base_spacing: base_spacing, lod0_dist: lod0_dist, rays_per_pixel: rays_per_pixel)
+  }
+
+  pass src_init_c3 reads [FrameUniform] writes [SrcMeta, SrcHashTable] {
+    dispatch("split_radiance_cascades.wgsl", "src_init_c3", [16, 1, 1],
+      world: world, config: config, tonemap: tonemap,
+      base_spacing: base_spacing, lod0_dist: lod0_dist, rays_per_pixel: rays_per_pixel)
+  }
+
+  pass src_count_rays reads [FrameUniform, SrcGBufPos] writes [SrcMeta, SrcHashTable] {
+    dispatch("split_radiance_cascades.wgsl", "src_count_rays", Pixels,
+      world: world, config: config, tonemap: tonemap,
+      base_spacing: base_spacing, lod0_dist: lod0_dist, rays_per_pixel: rays_per_pixel)
+  }
+
+  pass src_r2_up_0 reads [FrameUniform] writes [SrcMeta, SrcHashTable] {
+    dispatch("split_radiance_cascades.wgsl", "src_r2_up_0", [256, 1, 1],
+      world: world, config: config, tonemap: tonemap,
+      base_spacing: base_spacing, lod0_dist: lod0_dist, rays_per_pixel: rays_per_pixel)
+  }
+
+  pass src_r2_up_1 reads [FrameUniform] writes [SrcMeta, SrcHashTable] {
+    dispatch("split_radiance_cascades.wgsl", "src_r2_up_1", [64, 1, 1],
+      world: world, config: config, tonemap: tonemap,
+      base_spacing: base_spacing, lod0_dist: lod0_dist, rays_per_pixel: rays_per_pixel)
+  }
+
+  pass src_r2_up_2 reads [FrameUniform] writes [SrcMeta, SrcHashTable] {
+    dispatch("split_radiance_cascades.wgsl", "src_r2_up_2", [16, 1, 1],
+      world: world, config: config, tonemap: tonemap,
+      base_spacing: base_spacing, lod0_dist: lod0_dist, rays_per_pixel: rays_per_pixel)
+  }
+
+  pass src_r2_down_3 reads [FrameUniform] writes [SrcMeta] {
+    dispatch("split_radiance_cascades.wgsl", "src_r2_down_3", [8, 1, 1],
+      world: world, config: config, tonemap: tonemap,
+      base_spacing: base_spacing, lod0_dist: lod0_dist, rays_per_pixel: rays_per_pixel)
+  }
+
+  pass src_r2_down_2 reads [FrameUniform] writes [SrcMeta, SrcHashTable] {
+    dispatch("split_radiance_cascades.wgsl", "src_r2_down_2", [16, 1, 1],
+      world: world, config: config, tonemap: tonemap,
+      base_spacing: base_spacing, lod0_dist: lod0_dist, rays_per_pixel: rays_per_pixel)
+  }
+
+  pass src_r2_down_1 reads [FrameUniform] writes [SrcMeta, SrcHashTable] {
+    dispatch("split_radiance_cascades.wgsl", "src_r2_down_1", [64, 1, 1],
+      world: world, config: config, tonemap: tonemap,
+      base_spacing: base_spacing, lod0_dist: lod0_dist, rays_per_pixel: rays_per_pixel)
+  }
+
+  pass src_r2_down_0 reads [FrameUniform] writes [SrcMeta, SrcHashTable] {
+    dispatch("split_radiance_cascades.wgsl", "src_r2_down_0", [256, 1, 1],
+      world: world, config: config, tonemap: tonemap,
+      base_spacing: base_spacing, lod0_dist: lod0_dist, rays_per_pixel: rays_per_pixel)
+  }
+
+  pass src_trace_and_deposit reads [FrameUniform, SrcGBufPos, SrcGBufNorm] writes [SrcMeta, SrcHashTable, SrcAccum, SrcIrradiance] {
+    dispatch("split_radiance_cascades.wgsl", "src_trace_and_deposit", Pixels,
+      world: world, config: config, tonemap: tonemap,
+      base_spacing: base_spacing, lod0_dist: lod0_dist, rays_per_pixel: rays_per_pixel)
+  }
+
+  pass src_merge_c3 reads [FrameUniform] writes [SrcMeta, SrcHashTable, SrcAccum, SrcCones] {
+    dispatch("split_radiance_cascades.wgsl", "src_merge_c3", [4096, 1, 1],
+      world: world, config: config, tonemap: tonemap,
+      base_spacing: base_spacing, lod0_dist: lod0_dist, rays_per_pixel: rays_per_pixel)
+  }
+
+  pass src_merge_c2 reads [FrameUniform] writes [SrcMeta, SrcHashTable, SrcAccum, SrcCones] {
+    dispatch("split_radiance_cascades.wgsl", "src_merge_c2", [2048, 1, 1],
+      world: world, config: config, tonemap: tonemap,
+      base_spacing: base_spacing, lod0_dist: lod0_dist, rays_per_pixel: rays_per_pixel)
+  }
+
+  pass src_merge_c1 reads [FrameUniform] writes [SrcMeta, SrcHashTable, SrcAccum, SrcCones] {
+    dispatch("split_radiance_cascades.wgsl", "src_merge_c1", [2048, 1, 1],
+      world: world, config: config, tonemap: tonemap,
+      base_spacing: base_spacing, lod0_dist: lod0_dist, rays_per_pixel: rays_per_pixel)
+  }
+
+  pass src_merge_c0 reads [FrameUniform] writes [SrcMeta, SrcHashTable, SrcAccum, SrcCones] {
+    dispatch("split_radiance_cascades.wgsl", "src_merge_c0", [2048, 1, 1],
+      world: world, config: config, tonemap: tonemap,
+      base_spacing: base_spacing, lod0_dist: lod0_dist, rays_per_pixel: rays_per_pixel)
+  }
+
+  pass src_bake_irradiance reads [FrameUniform] writes [SrcMeta, SrcCones, SrcIrradiance] {
+    dispatch("split_radiance_cascades.wgsl", "src_bake_irradiance", [16384, 1, 1],
+      world: world, config: config, tonemap: tonemap,
+      base_spacing: base_spacing, lod0_dist: lod0_dist, rays_per_pixel: rays_per_pixel)
+  }
+
+  pass src_shade reads [FrameUniform, SrcGBufPos, SrcGBufNorm, SrcGBufAlbedo, SrcGBufDirect] writes [SrcMeta, SrcHashTable, SrcIrradiance, ColorHdr] {
+    dispatch("split_radiance_cascades.wgsl", "src_shade", Pixels,
+      world: world, config: config, tonemap: tonemap,
+      base_spacing: base_spacing, lod0_dist: lod0_dist, rays_per_pixel: rays_per_pixel)
+  }
+
+  pass src_present reads [FrameUniform, ColorHdr] writes [Swapchain] {
+    draw("split_radiance_cascades.wgsl", "src_screen_vs", "src_present_fs",
+      vertices: 3, cull: none, blend: opaque,
+      world: world, config: config, tonemap: tonemap,
+      base_spacing: base_spacing, lod0_dist: lod0_dist, rays_per_pixel: rays_per_pixel)
+  }
+}

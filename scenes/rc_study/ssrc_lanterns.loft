@@ -1,0 +1,85 @@
+# SPDX-License-Identifier: Apache-2.0
+# SSRC A/B Study 2 — Three Iron & Brass Lanterns (Existing Scene: scenes/v09/01_hero_shape.loft).
+#   gi_mode = 0: Realtime baseline (direct sun_sky only)
+#   gi_mode = 1: Realtime + existing stdlib/lighting/gtao_gi
+#   gi_mode = 2: Realtime + screen_space_rc_vis64 (long-range warm lantern bounce on ground & lanterns)
+#   gi_mode = 3: pure SSRC indirect GI visualization (gi_only)
+use stdlib::sdf::solid::{sphere, capsule, round_box}
+use stdlib::materials::bsdf::{ggx, coat, emit_lobe}
+use stdlib::integrators::direct::{sun_sky}
+use stdlib::sky::environment::*
+use stdlib::lighting::gtao_gi::{gtao_gi}
+use stdlib::lighting::screen_space_rc::{screen_space_rc_vis64, SsrcOut, SsrcGi}
+
+param gi_mode: f = 2 in 0..3
+
+fn selected_gi_mode() -> f { gi_mode }
+fn ssrc_on() -> f { 1.0 }
+fn ssrc_beauty_mode() -> f { 0.0 }
+
+target DirectHdr: rgba16f view
+target GtaoResult: rgba16f view
+
+kind Lantern @World (at: p3@World, height: m > 0m = 1.1m, glow: f = 1.0) {
+  shape(q, n) {
+    let iron = ggx([0.07, 0.08, 0.10], 0.34, 0.88)
+    let brass = ggx([0.78, 0.56, 0.22], 0.24, 0.92) + coat(0.5, 0.08)
+    let flame = emit_lobe([1.9, 0.85, 0.22] * glow)
+    let base = at + [0, 0.06, 0]
+    let top = at + [0, height, 0]
+    union(0.025) {
+      round_box(q - base, [0.22, 0.05, 0.22], 0.02) with iron
+      capsule(q, base, top, 0.032) with iron
+      sphere(q - (top + [0, 0.14, 0]), 0.14) with flame
+      sphere(q - (top + [0, 0.30, 0]), 0.09) with brass
+    }
+  }
+}
+
+kind CourtyardPlinth @World (at: p3@World) {
+  shape(q, n) {
+    let stone = ggx([0.24, 0.23, 0.22], 0.78, 0.04)
+    round_box(q - at, [2.6, 0.08, 2.2], 0.03) with stone
+  }
+}
+
+build {
+  emit CourtyardPlinth(at: [0, -0.09, -0.15]@World)
+  emit Lantern(at: [0, 0, 0]@World)
+  emit Lantern(at: [-0.85, 0, -0.35]@World, height: 0.85m, glow: 0.65)
+  emit Lantern(at: [0.85, 0, -0.35]@World, height: 0.95m, glow: 1.25)
+}
+
+schedule Main {
+  orbit(at: [0, 0.45, -0.1]@World, radius: 3.8m, height: 0.95m, period: 24s, fov: 40deg)
+  cull_indirect(CourtyardPlinth, Lantern)
+  render_bundle(Vis64) { draw_indirect(CourtyardPlinth, Lantern) }
+  find_shadow_map(CourtyardPlinth, Lantern, size: 1024)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [0.5, 0.75, 0.35])
+
+  # Preserve pure Realtime baseline before running both gtao_gi and SSRC for matched A/B.
+  pass save_direct reads [ColorHdr] writes [DirectHdr] {
+    draw("ssrc_select.wgsl", "vs_sel", "fs_copy_hdr", cull: none, blend: opaque, vertices: 3, mode_fn: selected_gi_mode)
+  }
+  gtao_gi()
+  pass save_gtao reads [ColorHdr] writes [GtaoResult] {
+    draw("ssrc_select.wgsl", "vs_sel", "fs_copy_hdr", cull: none, blend: opaque, vertices: 3, mode_fn: selected_gi_mode)
+  }
+  pass restore_direct reads [DirectHdr] writes [ColorHdr] {
+    draw("ssrc_select.wgsl", "vs_sel", "fs_restore_direct", cull: none, blend: opaque, vertices: 3, mode_fn: selected_gi_mode)
+  }
+  screen_space_rc_vis64(
+    gi_strength: 1.15,
+    ao_strength: 0.52,
+    thickness: 0.45,
+    dist_falloff: 0.14,
+    max_rad: 10.0,
+    enable: ssrc_on,
+    gi_only: ssrc_beauty_mode,
+  )
+  pass select_gi_mode reads [FrameUniform, DirectHdr, GtaoResult, SsrcOut, SsrcGi] writes [ColorHdr] {
+    draw("ssrc_select.wgsl", "vs_sel", "fs_select_mode", cull: none, blend: opaque, vertices: 3, mode_fn: selected_gi_mode)
+  }
+  tonemap_aces(ColorHdr, sky: sky_color)
+}

@@ -1,0 +1,95 @@
+# SPDX-License-Identifier: Apache-2.0
+# SSRC A/B Study 1 — Meridian Court (Existing Scene: scenes/smoke_realtime_aaa.loft).
+#   gi_mode = 0: exact realtime_aaa baseline (XeGTAO + IBL + froxel fog + bloom)
+#   gi_mode = 1: realtime_aaa + screen_space_rc_aaa (warm bronze-lantern bounce on wet basalt & arches)
+#   gi_mode = 2: pure SSRC indirect GI visualization (gi_only)
+use stdlib::lighting::xegtao::{AaaGuide, xegtao}
+use stdlib::lighting::ibl_octa::{AaaSurface, AaaDirect, ibl_lighting}
+use stdlib::lighting::froxel_fog::{FogLight, fog_light, froxel_fog}
+use stdlib::lighting::screen_space_rc::{screen_space_rc_aaa}
+use stdlib::render::svgf::{AaaMotion, svgf_history, svgf}
+use stdlib::render::bloom_kawase::{bloom_kawase}
+
+param gi_mode: f = 1 in 0..2
+
+fn ssrc_enable() -> f { select(0.0, 1.0, gi_mode > 0.5) }
+fn ssrc_gi_only() -> f { select(0.0, 1.0, gi_mode > 1.5) }
+
+fn lamp_position() -> rgb { [-0.88, 2.52, 0.0] }
+fn lattice_transmission(rel: rgb) -> f =
+  wgsl(rel: rgb) -> f {
+    let r = length(rel.xz);
+    let shell = .308 / max(.001, r);
+    if shell >= 1 { return 1.0; }
+    let h = rel.y * shell;
+    let phi = atan2(rel.z, rel.x);
+    let mullion = abs(sin(4.0 * phi));
+    let aperture = smoothstep(.10, .28, mullion);
+    let upper = mix(1.0, smoothstep(.58, .83, mullion), smoothstep(-.06, .22, h));
+    let pane = aperture * upper * (1 - smoothstep(.37, .49, abs(h)));
+    let vent = (1 - smoothstep(.10, .30, abs(mullion - .52))) * smoothstep(.49, .68, -h);
+    return .045 + .955 * max(pane, .34 * vent);
+  }
+fn court_lamp(p: rgb) -> FogLight {
+  let rel = p - lamp_position()
+  let d2 = dot(rel, rel)
+  let axis = normalize([0.91, 0.28, -0.30])
+  let aim = abs(dot(axis, rel)) / max(sqrt(d2), 0.00001)
+  let lens = 0.68 + 8.6 * smoothstep(0.959, 0.990, aim)
+  let source = [17.7, 6.30, 1.35] * lens * lattice_transmission(rel) / (0.18 + d2)
+  fog_light(-rel / max(sqrt(d2), 0.00001), source)
+}
+fn arcade_visibility(p: rgb, l: rgb) -> f =
+  wgsl(p: rgb, l: rgb) -> f {
+    let pivot = vec3f(0, 0, -4.4);
+    let origin = loft_rot_y(p - pivot, .29) + pivot;
+    let dir = loft_rot_y(l, .29);
+    var v = 1.0;
+    for (var row = 0; row < 3; row++) {
+      let z = -4.4 - 6.0 * f32(row);
+      let t = (z - origin.z) / dir.z;
+      if t <= .08 { continue; }
+      let q = origin + dir * t; let span = q.x / 4.0;
+      let arch = vec2f((fract(span + .5) - .5) * 4.0, max(0.0, q.y - 2.85));
+      let clear = 1 - smoothstep(1.53, 1.76, length(arch));
+      let above = smoothstep(5.00, 5.20, q.y);
+      v *= max(above, clear);
+    }
+    return v;
+  }
+fn court_sun(p: rgb) -> FogLight {
+  let l = normalize([-0.86, 0.61, 0.30])
+  fog_light(l, [0.30, 0.56, 0.78] * (0.045 + 0.955 * arcade_visibility(p, l)))
+}
+fn court_mist(p: rgb) -> f {
+  let bank = 0.5 + 0.5 * sin(p.x * 1.05 + p.z * 0.72 + 1.35 * sin(0.74 * p.z + 0.29 * p.y))
+  let near = smoothstep(1.0, 8.0, -p.z)
+  let smoke = exp(-0.30 * dot(p - lamp_position(), p - lamp_position()))
+  0.006 + (0.009 + 0.026 * bank + 0.034 * near) * exp(-0.29 * max(0.0, p.y)) + 0.046 * smoke
+}
+
+schedule court_mesh(draw_count = 196119) {
+  pass court_geometry reads [FrameUniform, PreviousView] writes [AaaGuide, AaaSurface, AaaDirect, AaaMotion, DepthBuf] {
+    draw("../smoke_realtime_aaa.wgsl", "mesh", "material", vertices: draw_count, cull: none,
+         lamp: court_lamp, sunlight: court_sun, center: lamp_position)
+  }
+}
+
+schedule Main {
+  orbit(at: [0.0, 1.99, -0.22]@World, radius: 8.5m, height: 1.02m, period: 240s, fov: 39deg)
+  svgf_history(57600)
+  court_mesh()
+  xegtao(1.3)
+  ibl_lighting(svgf, 0.35)
+  froxel_fog(court_mist, court_sun, court_lamp, 40.0)
+  screen_space_rc_aaa(
+    gi_strength: 1.25,
+    ao_strength: 0.40,
+    thickness: 0.75,
+    dist_falloff: 0.10,
+    max_rad: 14.0,
+    enable: ssrc_enable,
+    gi_only: ssrc_gi_only,
+  )
+  bloom_kawase(0.13)
+}
