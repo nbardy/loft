@@ -480,3 +480,23 @@ for(const camera of [wind22,low22]){
  }
 }
 writeFileSync(resolve(root,'windproof.json'),JSON.stringify(windproof,null,2))
+
+const rise23={...wind22,sun:.314,altitude:.727,blowing_sand:.71,rise:.082}
+const bevel23={...rise23,beak:1,turn_in:.681,haunch:.47,annuli:.829,shoulder:.844}
+const shapes23=[
+ ['Round',rise23],
+ ['Bevel',{...rise23,beak:1}],
+ ['Turned',bevel23],
+ ['Blade',{...bevel23,beak:1.316,turn_in:.42,annuli:.94,haunch:.22,roll:-2.132,notch:.93,lip_roll:.214,reach:10.59}],
+ ['Barrel',{...bevel23,haunch:1.14,crown:-.649,turn_in:1.12,roll:-2.212,notch:.581,beak:.637}],
+ ['Barb',{...bevel23,haunch:.731,turn_in:-.32,reach:9.773,beak:1.136,roll:-2.065,annuli:.463,bias:.48,shoulder:.78}],
+ ['Rill',{...bevel23,haunch:.821,turn_in:.284,saddle:.153,beak:.81,annuli:.955,notch:.84,roll:-2.21,spacing:1.43,bank:.168,pitch:.313,lean:1.096,crown:-.528}]
+]
+const views23=[['Through',{yaw:-.73,elevation:.69}],['Edge',{yaw:-.22,elevation:.126}],['Skirt',{yaw:.39,elevation:-.16}],['Reverse',{yaw:-1.79,elevation:.07}]]
+plan('beaks',shapes23.flatMap(([title,live])=>views23.map(([view,c])=>[title+'  /  '+view,{...live,channel:1,pan:0,rise:.05,height:35,sun:-.282,closeup:1,...c}])),'674x612')
+plan('annuli',[0,.39,.74,1].flatMap(annuli=>[0,.37,.8,1.285].map(lamellae=>['Arc '+annuli+'    /    Shift '+lamellae,{...bevel23,annuli,lamellae,closeup:0,pan:.387,rise:.469,yaw:.49,height:17.68,elevation:.178,sun:.37,altitude:.272}])),'752x714')
+plan('haunch',[-.77,-.25,.26,.77,1.27].flatMap(haunch=>[.66,.824,1,1.186].map(shoulder=>['Barrel '+haunch+'   /   Root '+shoulder,{...bevel23,shoulder,haunch,height:59.3,pan:-.079,rise:.075,channel:18,sun:.024,altitude:.567}])),'716x772')
+plan('iris',[0,.31,.68,.99,1.31].flatMap(beak=>[-.55,0,.64,1.26].map(turn_in=>['Length '+beak+'   /   Turn '+turn_in,{...bevel23,turn_in,beak,closeup:1,pan:0,rise:.082,height:33,yaw:-.122,elevation:.009,sun:.081,altitude:.588}])),'760x640')
+plan('carving',shapes23.flatMap(([title,p])=>[[-.031,.44],[.318,.714],[.69,.367]].map(([sun,altitude])=>[title+'    /    '+Math.round(57*sun)+' deg',{...p,sun,altitude}])),'846x914')
+plan('headturn',shapes23.flatMap(([title,p])=>[2.47,3.57,6.29,7.37,8.46,10.584].map(t=>[title+'  /  '+t.toFixed(2)+' s',{...p,action:1,sway:.842,closeup:1,height:36,pan:0,rise:.018,yaw:-.16-1.2*Math.min(1,Math.max(0,(t-4.64)/2.72)),elevation:.15,sun:-.22,altitude:.521,foredune:0,blowing_sand:0},t])),'670x422')
+reads('cutproof',[0,3.57,7.64,8.54,11.07].flatMap(t=>shapes23.map(([name,p])=>[name,{...p,action:t===0?0:1,channel:1,sway:.842,grain:0,dust:0},t])),'Shell','370x380')

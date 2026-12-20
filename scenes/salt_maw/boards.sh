@@ -138,3 +138,9 @@ board saltwind 128 "The first metre of air" "A separate layer of pale, moving gr
 board slipface 129 "The sheltered face" "Lower the light behind the crest. Move from the bare dune to a blowing surface. Each column uses the same load of sand." 4 768 830
 board warmbank 130 "The light on two lips" "The near dune has a narrow line of windblown light. On the animal, the same sun picks out the red edge of the tongue." 4 738 806
 board windlift 131 "Crosswind" "The same wind moves the thin veil at the left edge, carries the shower off the shoulder and changes where it falls. Read downward for time." 3 852 474
+board beaks 132 "A bevel on the lower tongue" "A comparison in clay. Start with the round lip, lengthen its leading point and let the upright valve turn back. Check that three surfaces still meet." 4 674 612
+board annuli 133 "One line around the shoulder" "The rings become more continuous down the page. From left to right, displace and deepen the fold until a slight overhang appears." 4 752 714
+board haunch 134 "Carrying a heavier crown" "Change the amount of mass below the collar down the page and the width of the buried root across it. Watch the empty space inside the bend." 4 716 772
+board iris 135 "The two shorter lips" "Lengthen and bevel the lower tongue down the page. Broaden the right valve and curl it in from the side across each row." 4 760 640
+board carving 136 "A red wedge across the aperture" "Three fixed lamps. Compare the lift of the near edge and the amount of red still visible through the fork, then read the line of the neck below it." 3 846 914
+board headturn 137 "What stays open in the turn" "Follow each of the seven cuts to the feeding ground. The pointed lip arrives first and has to make room for the other two." 6 670 422

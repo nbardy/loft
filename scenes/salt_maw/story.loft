@@ -35,6 +35,11 @@ param lip_roll: f = 0 in 0..1.3
 param vault: f = 0 in 0..1.35
 param lamellae: f = 0 in 0..1.35
 fn structure() -> v4 { [saddle,lip_roll,vault,lamellae] }
+param beak: f = 0 in -0.55..1.38
+param turn_in: f = 0 in -0.65..1.32
+param haunch: f = 0 in -1..1.4
+param annuli: f = 0 in 0..1
+fn contour() -> v4 { [beak,turn_in,haunch,annuli] }
 param yaw: f = 0.047 in -3.2..3.2
 param elevation: f = -0.069 in -1.55..1.55
 param height: f = 59 in 1..100
@@ -219,11 +224,11 @@ schedule Main {
   continuum_tissue(donors)
   burrow_at(launch,bend,base_level)
   sand_bed(force)
-  table(FlightStamp,row: Setting,capacity: 13)
+  table(FlightStamp,row: Setting,capacity: 14)
   table(LandingGrid,row: PrintRow,capacity: 961849)
   table(Flights,row: Ejection,capacity: 147456)
   pass wind_changed reads [FrameUniform] writes [FlightStamp] {
-    dispatch("weather_key.wgsl","mark",1,domain: domain,weather: weather,rest: rest_pose,rig: rig,dive: dive,push: push,
+    dispatch("weather_key.wgsl","mark",1,domain: domain,weather: weather,rest: rest_pose,rig: rig,dive: dive,push: push,contour: contour,
       stage: stage,valves: valves,form: build_form,character: character,profiles: profiles,structure: structure,flight: flight,tip: tip,mixing: blend_beds)
   }
   pass empty_grid reads [FrameUniform,FlightStamp] writes [LandingGrid] {
@@ -231,7 +236,7 @@ schedule Main {
   }
   pass launch_sand reads [FrameUniform,FlightStamp,BurrowSpine,SandHistory] writes [Flights,LandingGrid] {
     dispatch("launch.wgsl","eject",2304,arc: arc,character: character,form: build_form,valves: valves,stage: stage,dive: dive,
-      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",profiles: profiles,structure: structure,rugae: "rugae.wgsl",tip: tip,
+      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",contour: contour,profiles: profiles,structure: structure,rugae: "rugae.wgsl",tip: tip,
       domain: domain,weather: weather,deposit: "deposit.wgsl",flight: flight,
       sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
@@ -240,7 +245,7 @@ schedule Main {
   table(ForcedGrid,row: Beam,capacity: 961536)
   pass measure_sections reads [FrameUniform,FlightStamp,BurrowSpine] writes [Sections] {
     dispatch("sections.wgsl","section",162,arc: arc,character: character,form: build_form,valves: valves,stage: stage,dive: dive,
-      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",profiles: profiles,
+      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",contour: contour,profiles: profiles,
       structure: structure,rugae: "rugae.wgsl",tip: tip)
   }
   pass squeeze reads [FrameUniform,FlightStamp,Sections] writes [Pressure] {
@@ -259,7 +264,7 @@ schedule Main {
   table(ContactLog,row: Trace,capacity: 150721)
   pass impressions reads [FrameUniform,FlightStamp,BurrowSpine,SandHistory,SandPatch] writes [ContactLog] {
     dispatch("contact.wgsl","impress",2356,arc: arc,character: character,form: build_form,valves: valves,stage: stage,
-      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",profiles: profiles,structure: structure,rugae: "rugae.wgsl",tip: tip,
+      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",contour: contour,profiles: profiles,structure: structure,rugae: "rugae.wgsl",tip: tip,
       domain: domain,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
       terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
@@ -284,7 +289,7 @@ schedule Main {
   pass bend reads [FrameUniform,SandHistory,BurrowSpine,SandPatch] writes [Shell] {
     dispatch("sculpt.wgsl","sculpt",3269,arc: arc,character: character,form: build_form,valves: valves,stage: stage,feeding: feeding,
       landscape: "landscape.wgsl",country: country,
-      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",profiles: profiles,structure: structure,rugae: "rugae.wgsl",tip: tip,
+      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",contour: contour,profiles: profiles,structure: structure,rugae: "rugae.wgsl",tip: tip,
       domain: domain,weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
       terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
