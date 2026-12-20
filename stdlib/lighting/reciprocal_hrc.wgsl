@@ -10,9 +10,6 @@
 
 const RHRC_N: i32 = {{N}};
 const RHRC_ROWS: i32 = {{N}} + 1;
-const RHRC_ORIENT: i32 = {{ORIENT}};
-const RHRC_LEN: i32 = {{LENGTH}};
-const RHRC_COUNT: u32 = {{COUNT}}u;
 // Optimal Chebyshev linear chord fit c0 + (c1 - c0) * |tan(theta)| to sec(theta) on [-pi/4, pi/4].
 const RHRC_CHORD: vec2f = vec2f(0.96043387, 1.3582586);
 const RHRC_PI: f32 = 3.14159265;
@@ -105,6 +102,19 @@ fn rhrc_slot(length: i32, block: i32, rise: i32, row: i32) -> i32 {
     return (block * (2 * length + 1) + rise + length) * RHRC_ROWS + row;
 }
 
+fn rhrc_level_count(length: i32) -> u32 {
+    return u32((RHRC_N / length) * (2 * length + 1) * RHRC_ROWS);
+}
+
+fn rhrc_len_from_groups(gx: u32) -> i32 {
+    var l = 2;
+    loop {
+        if ((rhrc_level_count(l) + 255u) / 256u == gx || l >= RHRC_N / 2) { break; }
+        l *= 2;
+    }
+    return l;
+}
+
 // Closed-form offset of cascade level `length` (L = 2, 4, ..., N/2) inside packed RhrcKept.
 fn rhrc_kept_offset(length: i32) -> i32 {
     let k = i32(firstTrailingBit(u32(length)));
@@ -130,8 +140,8 @@ fn rhrc_weight(length: i32, rise: i32, bend: i32, tent_on: bool) -> f32 {
     return select(0.0, 0.125, k == 2 && tented);
 }
 
-fn rhrc_material(column: i32, row: i32) -> vec4f {
-    let idx = select(row * RHRC_N + column, column * RHRC_N + row, RHRC_ORIENT == 0);
+fn rhrc_material(column: i32, row: i32, orient: i32) -> vec4f {
+    let idx = select(row * RHRC_N + column, column * RHRC_N + row, orient == 0);
     return {{SCENE_RD}}[u32(idx)];
 }
 
@@ -144,8 +154,8 @@ fn rhrc_extinction(opacity: f32) -> f32 {
     return -log(1.0 - o);
 }
 
-fn rhrc_pixel_half(column: i32, chord: i32, row: i32) -> RhrcHalf {
-    let p = rhrc_material(column, row);
+fn rhrc_pixel_half(column: i32, chord: i32, row: i32, orient: i32) -> RhrcHalf {
+    let p = rhrc_material(column, row, orient);
     if (p.w >= 1.0) { return RhrcHalf(p.xyz, 0.0, 0.0); }
     let l = 0.5 * RHRC_CHORD[chord];
     let x = rhrc_extinction(p.w) * l;
@@ -254,22 +264,26 @@ fn rhrc_build_cones(@builtin(local_invocation_id) lid: vec3u) {
 }
 
 // Pass 1 (per orientation): precompute half-chord Beer-Lambert leaves for chord in {0, 1}.
-@compute @workgroup_size(256)
-fn rhrc_leaf(@builtin(global_invocation_id) gid: vec3u) {
-    let i = gid.x;
-    if (i >= RHRC_COUNT) { return; }
+fn rhrc_leaf_impl(i: u32, orient: i32) {
+    if (i >= u32(2 * RHRC_N * RHRC_N)) { return; }
     let row = i32(i) % RHRC_N;
     let column = (i32(i) / RHRC_N) % RHRC_N;
     let chord = i32(i) / (RHRC_N * RHRC_N);
-    let h = rhrc_pixel_half(column, chord, row);
+    let h = rhrc_pixel_half(column, chord, row, orient);
     {{LEAVES_WR}}[i] = rhrc_pack_word(vec4f(h.radiance, h.T));
 }
+
+@compute @workgroup_size(256)
+fn rhrc_leaf_0(@builtin(global_invocation_id) gid: vec3u) { rhrc_leaf_impl(gid.x, 0); }
+
+@compute @workgroup_size(256)
+fn rhrc_leaf_1(@builtin(global_invocation_id) gid: vec3u) { rhrc_leaf_impl(gid.x, 1); }
 
 // Pass 2a (per orientation, L = 2): upward merge directly from leaf rays.
 @compute @workgroup_size(256)
 fn rhrc_up_leaf(@builtin(global_invocation_id) gid: vec3u) {
     let i = gid.x;
-    if (i >= RHRC_COUNT) { return; }
+    if (i >= rhrc_level_count(2)) { return; }
     let tent_on = {{TENT}}() > 0.5;
     let length = 2;
     let row = i32(i) % RHRC_ROWS;
@@ -305,11 +319,11 @@ fn rhrc_child_kept(h: i32, block: i32, rise: i32, row: i32) -> RhrcRay {
 
 // Pass 2b (per orientation, L = 4 .. N/4): upward merge between cascade levels.
 @compute @workgroup_size(256)
-fn rhrc_up(@builtin(global_invocation_id) gid: vec3u) {
+fn rhrc_up(@builtin(global_invocation_id) gid: vec3u, @builtin(num_workgroups) nwg: vec3u) {
     let i = gid.x;
-    if (i >= RHRC_COUNT) { return; }
+    let length = rhrc_len_from_groups(nwg.x);
+    if (i >= rhrc_level_count(length)) { return; }
     let tent_on = {{TENT}}() > 0.5;
-    let length = RHRC_LEN;
     let h = length / 2;
     let row = i32(i) % RHRC_ROWS;
     let rest = i32(i) / RHRC_ROWS;
@@ -337,9 +351,9 @@ fn rhrc_up(@builtin(global_invocation_id) gid: vec3u) {
 @compute @workgroup_size(256)
 fn rhrc_up_top(@builtin(global_invocation_id) gid: vec3u) {
     let i = gid.x;
-    if (i >= RHRC_COUNT) { return; }
+    let length = RHRC_N / 2;
+    if (i >= rhrc_level_count(length)) { return; }
     let tent_on = {{TENT}}() > 0.5;
-    let length = RHRC_LEN;
     let h = length / 2;
     let row = i32(i) % RHRC_ROWS;
     let rest = i32(i) / RHRC_ROWS;
@@ -368,9 +382,9 @@ fn rhrc_sibling_kept(length: i32, block: i32, rise: i32, row: i32) -> vec4f {
 @compute @workgroup_size(256)
 fn rhrc_down_top(@builtin(global_invocation_id) gid: vec3u) {
     let i = gid.x;
-    if (i >= RHRC_COUNT) { return; }
+    let length = RHRC_N / 2;
+    if (i >= rhrc_level_count(length)) { return; }
     let tent_on = {{TENT}}() > 0.5;
-    let length = RHRC_LEN;
     let P = 2 * length;
     let row = i32(i) % RHRC_ROWS;
     let rest = i32(i) / RHRC_ROWS;
@@ -400,11 +414,11 @@ fn rhrc_down_top(@builtin(global_invocation_id) gid: vec3u) {
 
 // Pass 3b (per orientation, L = N/4 .. 2): adjoint downward cascade propagation.
 @compute @workgroup_size(256)
-fn rhrc_down(@builtin(global_invocation_id) gid: vec3u) {
+fn rhrc_down(@builtin(global_invocation_id) gid: vec3u, @builtin(num_workgroups) nwg: vec3u) {
     let i = gid.x;
-    if (i >= RHRC_COUNT) { return; }
+    let length = rhrc_len_from_groups(nwg.x);
+    if (i >= rhrc_level_count(length)) { return; }
     let tent_on = {{TENT}}() > 0.5;
-    let length = RHRC_LEN;
     let P = 2 * length;
     let row = i32(i) % RHRC_ROWS;
     let rest = i32(i) / RHRC_ROWS;
@@ -440,7 +454,7 @@ fn rhrc_down(@builtin(global_invocation_id) gid: vec3u) {
 @compute @workgroup_size(256)
 fn rhrc_down_leaf(@builtin(global_invocation_id) gid: vec3u) {
     let i = gid.x;
-    if (i >= RHRC_COUNT) { return; }
+    if (i >= rhrc_level_count(1)) { return; }
     let tent_on = {{TENT}}() > 0.5;
     let length = 1;
     let P = 2;
@@ -477,17 +491,15 @@ fn rhrc_down_leaf(@builtin(global_invocation_id) gid: vec3u) {
 }
 
 // Pass 4 (per orientation): gather exact R-HRC fluence into RhrcFluence and boundary fluence into RhrcSurface.
-@compute @workgroup_size(256)
-fn rhrc_pixels(@builtin(global_invocation_id) gid: vec3u) {
-    let i = gid.x;
-    if (i >= RHRC_COUNT) { return; }
+fn rhrc_pixels_impl(i: u32, orient: i32) {
+    if (i >= u32(RHRC_N * RHRC_N)) { return; }
     let column = i32(i) / RHRC_N;
     let row = i32(i) % RHRC_N;
     var sum = vec3f(0.0);
     var surf_sum = vec3f(0.0);
     var mine = array<RhrcHalf, 2>(
-        rhrc_pixel_half(column, 0, row),
-        rhrc_pixel_half(column, 1, row)
+        rhrc_pixel_half(column, 0, row, orient),
+        rhrc_pixel_half(column, 1, row, orient)
     );
     for (var a = -1; a <= 1; a++) {
         let k = {{CONES_RD}}[u32(a + 1)];
@@ -508,11 +520,11 @@ fn rhrc_pixels(@builtin(global_invocation_id) gid: vec3u) {
         let k = select({{CONES_RD}}[0u] + {{CONES_RD}}[2u], {{CONES_RD}}[1u], chord == 0);
         own += k * 4.0 * (0.5 * RHRC_CHORD[chord] - mine[chord].slope);
     }
-    let mat = rhrc_material(column, row);
-    let world = u32(select(row * RHRC_N + column, column * RHRC_N + row, RHRC_ORIENT == 0));
+    let mat = rhrc_material(column, row, orient);
+    let world = u32(select(row * RHRC_N + column, column * RHRC_N + row, orient == 0));
     var value = 0.5 * (sum + own * mat.xyz);
     var surf_val = select(value, surf_sum, mat.w >= 1.0);
-    if (RHRC_ORIENT == 1) {
+    if (orient == 1) {
         value += {{FLUENCE_WR}}[world].xyz;
         surf_val += {{SURF_WR}}[world].xyz;
     }
@@ -520,13 +532,19 @@ fn rhrc_pixels(@builtin(global_invocation_id) gid: vec3u) {
     {{SURF_WR}}[world] = vec4f(surf_val, dot(surf_val, vec3f(0.2126, 0.7152, 0.0722)));
 }
 
+@compute @workgroup_size(256)
+fn rhrc_pixels_0(@builtin(global_invocation_id) gid: vec3u) { rhrc_pixels_impl(gid.x, 0); }
+
+@compute @workgroup_size(256)
+fn rhrc_pixels_1(@builtin(global_invocation_id) gid: vec3u) { rhrc_pixels_impl(gid.x, 1); }
+
 // Multi-bounce diffuse feedback pass:
 //   opaque walls (opacity >= 1): RhrcScene.rgb = RhrcEmit.rgb + gain * RhrcAlbedo.rgb * RhrcSurface.rgb / PI
 //   media        (opacity <  1): RhrcScene.rgb = RhrcEmit.rgb + gain * RhrcAlbedo.rgb * RhrcFluence.rgb / (2*PI)
 @compute @workgroup_size(256)
 fn rhrc_bounce(@builtin(global_invocation_id) gid: vec3u) {
     let i = gid.x;
-    if (i >= RHRC_COUNT) { return; }
+    if (i >= u32(RHRC_N * RHRC_N)) { return; }
     let emit = RhrcEmit[i];
     let albedo = RhrcAlbedo[i].rgb;
     let gain = max(0.0, {{BOUNCE_GAIN}}());

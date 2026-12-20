@@ -35,7 +35,7 @@ schedule smoke_sources(scene, emit, albedo) {
 }
 
 schedule Main {
-  reciprocal_hrc_256_bounce(smoke_sources, tent: scene_tent, bounce_gain: scene_bounce_gain)
+  reciprocal_hrc_256_bounce(smoke_sources, tent: scene_tent, bounce_gain: scene_bounce_gain, tent_param: tent)
   pass rhrc_present reads [FrameUniform, RhrcFluence, RhrcSurface, RhrcEmit, RhrcAlbedo] writes [Swapchain] {
     draw("smoke_reciprocal_hrc.wgsl", "vs_screen", "fs_present", vertices: 3, cull: none,
       mode_fn: scene_mode, swap_fn: scene_swap_pq, display: agx_display,
