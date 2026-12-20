@@ -265,3 +265,19 @@ const tracked=t=>{
 }
 plan('tracked',fieldRuns.flatMap(([label,p])=>Array.from({length:53},(_,i)=>[label+'   /   '+(i/4).toFixed(2)+' s',{...blast,...p,...tracked(i/4)},i/4])),'640x360')
 plan('pairs',[1.87,2.43,2.94,3.46,3.85,4.46,5.12].flatMap(t=>fieldRuns.map(([label,p])=>[label+'   /   '+t.toFixed(2)+' s',{...blast,...p,...tracked(t)},t])),'944x532')
+const stormCam=t=>({...blast,...tracked(t),grain:.45,dust:.87,opacity:1.35,suspension:1,ejecta:.71})
+const fogTimes=[1.89,2.67,3.54,4.77,7.78,8.59,9.83]
+const fogCam=t=>t<7?stormCam(t):{...turnover,height:29,grain:.48,elevation:.24,opacity:1.35,ejecta:.7,dust:.79}
+const optics=[]
+for(const t of [2.67,3.54,8.59])for(const [dump,extra] of [
+ ['DustDensity',{}],['HazeField',{}],['DustDensity',{sun:-2.67}],['HazeField',{sun:-2.67}],
+ ['HazeField',{opacity:2.7}],['AirGrains',{}]]){
+ optics.push({id:'optics'+String(optics.length).padStart(3,'0'),label:t+'   /   '+dump,t,dump,live:{...fogCam(t),...extra},size:'496x288'})
+}
+writeFileSync(resolve(root,'optics.json'),JSON.stringify(optics,null,2))
+plan('turbid',fogTimes.flatMap(t=>[[0,1.35],[1,.53],[1,1.35],[1,2.76]].map(([suspension,opacity])=>[t.toFixed(2)+' s   /   '+(suspension?'Density '+opacity:'Analytic'),{...fogCam(t),suspension,opacity},t])),'832x468')
+plan('inlight',fogTimes.flatMap(t=>[0,1,2,3].map(cloud_view=>[t.toFixed(2)+' s   /   '+['All','Scattered','Particles','Sun / shadow'][cloud_view],{...fogCam(t),cloud_view,grain:0,diffusion:0},t])),'704x396')
+plan('beams',[-1.42,-.37,.64,1.57,2.73].flatMap(sun=>[2.18,3.19,4.11,8.5].map(t=>[Math.round(sun*57.3)+' deg   /   '+t+' s',{...fogCam(t),sun,backlight:1.24,altitude:.339},t])),'864x486')
+plan('motes',[.12,.46,.78,1.33].flatMap(ejecta=>[2.5,3.75,7.87,9.18].map(t=>[t.toFixed(2)+' s   /   Grain '+ejecta,{...fogCam(t),ejecta,opacity:1.82,stock:0,strength:.96},t])),'848x480')
+plan('billow',[1.66,2.19,2.63,3.26,3.98,4.62].flatMap(t=>[[.33,.167],[-.2,-.035],[-.72,.08]].map(([yaw,elevation])=>[t.toFixed(2)+' s   /   '+Math.round(yaw*57.3)+' deg',{...stormCam(t),yaw,elevation,height:58,rise:.106,pan:-.073,sun:.98,backlight:1.32,impulse:1.2,carry:.416},t])),'832x552')
+plan('muzzle',[7.17,7.73,8.29,8.88,9.56,10.21].flatMap(t=>[-1.05,-1.735,-2.15].map(yaw=>[t.toFixed(2)+' s   /   '+Math.round(yaw*57.3)+' deg',{...fogCam(t),yaw,closeup:1.65,rise:.023,height:22,sun:-1.48,opacity:1.47},t])),'848x512')

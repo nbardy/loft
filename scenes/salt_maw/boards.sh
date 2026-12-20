@@ -74,3 +74,9 @@ board fall 64 "Inside the shower" "Turn around the moving vent from left to righ
 board hollow 65 "The animal leaves a trace" "Lock the eye to the cut in the dune. The mouth rises out of the shot. The layers where the grain is disturbed hold a darker pigment." 5 688 448
 board core 66 "Excavation" "Raise the eye from the level of the exposed wall and look down into the oval. The sun stays over the same shoulder." 4 816 510
 board pairs 67 "How the storm changes the shot" "Compare the coated animal, the bare control and the wind test at matching shutter times. All three have exactly the same mass at departure." 3 944 532
+board turbid 68 "What fills the spaces" "Compare the analytical veil with three extinctions in a volume drawn from the actual grain paths. Enlarge the second row to inspect the spray." 4 832 468
+board inlight 69 "Beam and shadow" "Read across each row. The second view isolates scattered colour, the third shows coverage by the packets, and the fourth separates sunlit ochre from blue shadow." 4 704 396
+board beams 70 "Backlight in three dimensions" "Look for the shadow of the body cutting into the dust and the long cast of the cloud on the slope. The last column moves the same test to the bite." 4 864 486
+board motes 71 "How many points can the eye take?" "Increase the width of individual grains while keeping the total optical mass fixed. The last row makes the texture tell too much of the story." 4 848 480
+board billow 72 "Two veils behind the cheek" "Six moments, three eyes. The first curtain comes from the vent. The second falls from the moving flank." 3 832 552
+board muzzle 73 "Small eddies under the lip" "Three cameras watch grains crossing the rolled edge into the cavity. The dense streams no longer cast solid spokes onto the bank." 3 848 512

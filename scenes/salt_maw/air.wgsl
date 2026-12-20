@@ -1,5 +1,8 @@
 {{PATH}}
 @group(1) @binding(1) var<storage,read> BurrowSpine:array<BurrowStation>;
+@group(1) @binding(2) var<storage,read> HazeField:array<vec2u>;
+{{GRID}}
+{{VOLUME}}
 {{NOISE}}
 {{DEPOSIT}}
 {{GRADE}}
@@ -81,6 +84,7 @@ fn develop_linear(hdr:vec3f)->vec3f {
     let distance_m=(.25*1.0004/(1.0004-z))/dot(-c.back,ray);
     let t=event_time();
     let st=stage_settings();
+    let clouds={{CLOUDS}}();
     let film={{FILM}}();
     let grain=rnd(u32(p.x)+frame.size.x*u32(p.y))-.5;
     let falloff=length(uv-.5);
@@ -100,22 +104,43 @@ fn develop_linear(hdr:vec3f)->vec3f {
     if st.y>0. && st.z>0. {
         let begin=max(0.,dot(c.aim-eye,ray)-60.);
         let end=min(distance_m,begin+120.);
-        let step_m=max(0.,(end-begin)/40.);
+        let active_event=st.x>.5 && t>.94 && t<11.41;
+        let has_grains=active_event && clouds.x>0. && t<10.91;
+        let steps=select(40u,72u,has_grains);
+        let step_m=max(0.,(end-begin)/f32(steps));
         var scattered=vec3f(0);
         var tr=1.;
-        let active_event=st.x>0. && t>.94 && t<11.41;
-        for(var j=0u;j<40u;j++){
-            let loc=eye+ray*(begin+(f32(j)+.5+.84*grain)*step_m);
-            if loc.y>24. || loc.y< -6. {continue;}
-            let mist=.056*exp(-.061*loc.y*loc.y-.00113*dot(loc.xz,loc.xz));
-            var haze=vec2f(mist*(.61+.75*grain3(.24*loc)),0);
-            if active_event {haze+=powder(loc,t);}
-            let extinction=haze.x+haze.y;
+        var beams=vec2f(0);
+        let forward=pow(saturate(.5+.5*dot(ray,key())),6.);
+        let illumination=vec3f(.87,.584,.317)+clouds.z*vec3f(.31,.30,.257)*forward;
+        let occluded=vec3f(.465,.238,.134)+.088*clouds.z*forward;
+        for(var j=0u;j<steps;j++){
+            let loc=eye+ray*(begin+(f32(j)+.5+.73*grain)*step_m);
+            if loc.y>55. || loc.y< -8. {continue;}
+            var haze=vec2f(0);
+            if loc.y<24. {
+                let mist=.056*exp(-.061*loc.y*loc.y-.00113*dot(loc.xz,loc.xz));
+                haze.x=mist*(.61+.75*grain3(.24*loc));
+                if active_event {haze+=powder(loc,t)*mix(vec2f(1.),vec2f(.54,.083),clouds.x);}
+            }
+            var suspended=vec2f(0);
+            if has_grains {suspended=clouds.x*light_at(loc).xy;}
+            let extinction=haze.x+haze.y+suspended.x;
+            if extinction<.00001 {continue;}
             let amount=1.-exp(-extinction*step_m*st.z);
             let bright=vec3f(.94,.71,.46)+.08*sun;
             let umber=mix(vec3f(.52,.284,.145),vec3f(.93,.66,.36),saturate(.32+.046*loc.y+.026*loc.x));
-            scattered+=tr*amount*mix(bright,umber,haze.y/max(.00001,extinction));
+            let source=occluded*suspended.x+(illumination-occluded)*suspended.y;
+            scattered+=tr*amount*(haze.x*bright+haze.y*umber+source)/extinction;
+            beams+=tr*amount*suspended/extinction;
             tr*=1.-amount;
+            if tr<.002 {break;}
+        }
+        switch u32(round(clouds.w)){
+            case 1u:{return vec4f(scattered,1.);}
+            case 2u:{return vec4f(vec3f(beams.x),1.);}
+            case 3u:{return vec4f(beams.y,beams.x*.73,beams.x-beams.y,1.);}
+            default:{}
         }
         c0=tr*c0+scattered;
     }

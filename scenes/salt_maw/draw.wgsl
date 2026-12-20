@@ -3,6 +3,7 @@
 fn stage_settings()->vec4f{return {{STAGE}}();}
 fn finish_settings()->vec4f{return {{FINISH}}();}
 fn profiles()->vec4f{return {{PROFILES}}();}
+fn cloud_settings()->vec4f{return {{CLOUDS}}();}
 fn rest_valves()->vec4f{return {{VALVES}}();}
 {{SCORE}}
 fn arc_settings()->vec4f{return {{ARC}}(frame.eye.w);}
@@ -44,6 +45,9 @@ fn hidden(a:Address)->bool{
 @vertex fn sun_vertex(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
     let a=addr(i);
     if hidden(a) {return vec4f(2,2,2,1);}
+    // A cutout casts a solid shadow before the fragment coverage mask.
+    // The density integral now supplies that shadow along the sun ray.
+    if a.start>=200322u && cloud_settings().x>0. {return vec4f(2,2,2,1);}
     return key_clip(Shell[locate(a)].pos.xyz);
 }
 @fragment fn shadow(){}
@@ -68,4 +72,6 @@ fn hidden(a:Address)->bool{
 {{NOISE}}
 {{TISSUE}}
 {{RUGAE}}
+{{GRID}}
+{{VOLUME}}
 {{SURFACE}}

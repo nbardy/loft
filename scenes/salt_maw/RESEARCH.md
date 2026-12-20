@@ -155,3 +155,25 @@ Compare the bare and coated animal at 2.93 and 3.54 seconds on plate 61. On the 
 All 49,152 small packets in the coated test came from the moving skin. The last left it at 3.583 s. The last forecast impact was at 7.052 s. The largest simultaneous quantity attached to the skin was 158.58 m³. All three ledgers returned precisely 100,663,296 integer quanta. The worst deviation of integrated bed volume from predicted forcing was 0.000489 m³. The worst vertical miss against the forecast was 0.26 mm. The current and recorded spine at 3.25 seconds agreed exactly. Flight and bed histories repeated byte for byte. In the gale a net loss from the measured bed is correct.
 
 Plate 66 shows the wall left by the mouth. At a low eye the circular stripes of the cut fight with a thin pattern under the grains. The eight dense streams are casting a hard shadow even where their colour is dithered. Replace that with attenuation from the same cloud used by the camera.
+
+## 23 · light travelling through the spray
+
+The fast diagnostic on plates 61 and 67 tells the eye where the grains travel but leaves them looking like separate dots. Use the measured packet positions for a three dimensional optical density grid. A second field integrates attenuation in the direction of the sun. The mesh shadow still occludes light where the body is solid. The eight illustrated streams should no longer cast solid spokes into the sand.
+
+Use 96 × 64 × 80 one-metre cells above the measured bed and a narrow border at each end of z. The extra buffers are 491,520 u32 density values, 491,520 eight-byte light cells and 147,456 32-byte splat records, or 10,616,832 bytes. Put each packet into its eight neighbours with trilinear weights. Use 1,048,576 quanta per cubic metre. Even assigning all 2,140 m³ of outgoing and incoming sand to a single cell fits in u32. The optical density is a separate view of the transported volume. It never contributes sand to the ledger. The only deposit is the measured impact.
+
+Filter each voxel with a symmetric seven-tap kernel of unit sum. At 0.1 m³ of represented sand per cubic metre and an effective extinction of 1.35 square metres per cubic metre, the beam falls to exp(−1.08) or 34% after 8 m. The effective coefficient includes unresolved fines. It is an art control, not a measured property of desert grains. The sign and direction of every beam must agree with the terrain shadow. Compare the integrated density before and after filtering, inspect the transmittance and compare it to a second illumination direction with identical particles.
+
+## 24 · the cloud and the cut
+
+On plate 68, row three, the left part of the eruption has a body now. At 2.76 the rising sand makes a single brown lobe. Around 1.35 a darker veil still admits some light. The loose points to the right of the shoulder need a little more glow. Compare print 71. The second and third rows preserve a direction in the cast without overwhelming the soft suspension. At the bite the same opacity swallows the streams. The hard spokes on the ground have gone.
+
+Changing the lamp produced identical density buffers in all three tests. In the frames at 2.67, 3.54 and 8.59 seconds the volume filter and the compressed light field preserved total represented volume within 0.00005 percent, after accounting for the free edges of the grid. The fraction seeing the attenuated sun was 24.9%, 41.2% and 12.9%. Doubling the extinction agreed with squaring the original transmittance within 0.002, the threshold for stopping a deeply shadowed ray. The image still uses a broader, soft veil for finer dust that hangs longer in the air.
+
+## 25 · after a mouthful
+
+The body currently intersects the sand. Let the flexible parts widen and lift where they push into the bed. For a clearance deficit d use a smooth positive part, (d + sqrt(d² + 0.36)) / 2. There is no jump at contact. With 80% compliance, a 3 m intrusion into a level surface should leave about 0.58 m below the old level before the small splay correction. Test both the mouth seam and the minimum clearance of the rolled edge in the real field.
+
+Remember the material points that touched the bank. Store sixteen contact values, one every 0.25 s starting at 7 s, in four packed words per vertex, 2,411,536 bytes. Keep 90% of the last impression on each tick unless fresh contact deepens it. The half-life after contact is 1.645 s. Bake from the posed chart and sample it by material vertex even if the camera seeks. The end of a complete feeding stroke should carry some pale grit on the low valves, and no grit high on the shoulder. Inspect the crust on neutral cards, at the lip, and in motion.
+
+The intake is still a visual carrier of the sink. Match its release times to the cubic volume curve with stratified packets. Let a grain move first across the bank and then up into the throat. Vary how tightly neighbouring paths converge. It should be possible to see the inward direction even if some streams lie in shadow.

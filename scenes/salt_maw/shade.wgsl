@@ -1,5 +1,6 @@
 @group(1) @binding(2) var<storage,read> ContinuumBank:array<ContinuumRow>;
 @group(1) @binding(3) var<storage,read> ContinuumStatus:array<ContinuumState>;
+@group(1) @binding(4) var<storage,read> HazeField:array<vec2u>;
 @group(3) @binding(0) var SunMap:texture_depth_2d;
 fn continuum_load(i:u32)->ContinuumRow {return ContinuumBank[i];}
 
@@ -119,15 +120,16 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
         let speed=event_time()-.85*f.uv.y;
         let clumps=grain3(vec3f(2.5*cos(f.uv.x),2.5*sin(f.uv.x),19.*speed+11.*f.uv.z));
         let sand_grain=rnd(u32(f.clip.x)*971u+u32(f.clip.y));
-        let broken=.27+.44*clumps+.35*saturate(dot(n,view));
+        let broken=(.27+.44*clumps+.35*saturate(dot(n,view)))*(1.-.89*cloud_settings().x);
         if sand_grain>broken*smoothstep(4.,93.,f.uv.w) {discard;}
         let falling=.34+.36*clumps+.58*sand_grain;
         let light=.34+.73*saturate(dot(n,key()))*(.42+.58*vis);
         let cover=mix(1.,.08,smoothstep(.35,.84,f.uv.y));
         return vec4f(vec3f(.75,.39,.18)*falling*cover*light,1.);
     }
-    if f.pos.w>2. {return vec4f(desert(p,n,view,ground_shadow(p,n),fp,f.uv.zw),1);}
-    let vis=visibility(p,n);
+    let attenuation=mix(1.,light_at(p).z,cloud_settings().x);
+    if f.pos.w>2. {return vec4f(desert(p,n,view,ground_shadow(p,n)*attenuation,fp,f.uv.zw),1);}
+    let vis=visibility(p,n)*attenuation;
     let inner=smoothstep(.25,.95,-f.pos.w);
     let tooth=step(1.5,-f.pos.w);
     let lip=(1.-smoothstep(.04,1.26,f.uv.z))*(1.-tooth);

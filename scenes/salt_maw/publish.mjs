@@ -7,9 +7,9 @@ const read=p=>JSON.parse(readFileSync(resolve(root,p),'utf8'))
 const titles=Object.fromEntries([...readFileSync(resolve(src,'boards.sh'),'utf8').matchAll(/^board (\w+) (\d+) "([^"]+)"/gm)].map(m=>[m[2]+'-'+m[1]+'.webp',m[3]]))
 const groups=[
   [1,2,3,11,18,23,28,29,32,39,45,46,59,60],
-  [10,14,16,19,20,24,25,31,33,40,41,42,43,44,61,62,63,64,65,66,67],
+  [10,14,16,19,20,24,25,31,33,40,41,42,43,44,61,62,63,64,65,66,67,68,71,72,73],
   [5,7,8,9,12,17,21,26,34,35,36,37,38,47,48],
-  [4,6,13,15,22,27,30,49,50,51,52,53,54,55,56,57,58]
+  [4,6,13,15,22,27,30,49,50,51,52,53,54,55,56,57,58,69,70]
 ]
 let count=0
 const boards=readdirSync(resolve(root,'boards')).filter(x=>x.endsWith('.webp')).sort().map(x=>{
