@@ -31,6 +31,8 @@ groups[1].push(251)
 groups[0].push(252,253,254)
 groups[0].push(255)
 groups[3].push(256,257,258,259)
+groups[0].push(260)
+groups[3].push(261)
 let count=0
 const boards=readdirSync(resolve(root,'boards')).filter(x=>x.endsWith('.webp')).sort((a,b)=>parseInt(a,10)-parseInt(b,10)).map(x=>{
   const group=groups.findIndex(a=>a.includes(parseInt(x,10)))+1
@@ -98,6 +100,8 @@ for(const [src] of boards)for(const folder of ['boards','previews'])assets.add(f
 for(const name of ['clay','whip','cards','cortex','printsun','printlip','printrise','action3','editions','tracked','renew','renewlight']){
   for(const {args} of read(name+'/manifest.json'))assets.add(name+'/'+args.out)
 }
+for(const path of ['wall/manifest.json','oxide.webp','claybank.webp','indigo.webp','portrait.webp','hook.webp','valves.webp'])assets.add(path)
+for(const j of read('wall/manifest.json'))assets.add('wall/'+j.args.out)
 for(const [name] of stocks)assets.add('grades/'+name+'.cube')
 for(const name of assets)if(!existsSync(resolve(root,name)))throw Error('Missing '+name)
 writeFileSync(resolve(root,'index.html'),html)

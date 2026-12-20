@@ -1124,3 +1124,41 @@ for(const [dir,label,base,t=0] of proofs45){
  }
 }
 writeFileSync(resolve(root,'reproof.json'),JSON.stringify(cubes45,null,2))
+
+const brick46={...rock45,stock:7,sun:.356,altitude:.273,exposure:.071,grain:.824,vermilion:1.28,diffusion:.574,amber:1.325}
+const lift46=level({...roots45[2][1],stock:7,focal_mm:57.32,height:61.7,pan:-.115,rise:.185,yaw:.107,
+  sun:.376,altitude:.226,dune_shift:4.81,grain:.817,exposure:.116,amber:1.364},14.36)
+const arc46={...brick46,closeup:1,focal_mm:49.3,pan:.019,rise:.056,yaw:-.536,elevation:.458,grain:.61}
+const angles46=[
+ ['Threshing floor',{yaw:-.516,elevation:.314,height:28.91,pan:.029,rise:.062}],
+ ['Cup',{yaw:-.738,elevation:.378,height:22.73,pan:.047,rise:.054}],
+ ['Along the ridge',{yaw:-.322,elevation:.254,height:15.52,pan:.108,rise:-.013}],
+ ['Shadows',{yaw:-.241,elevation:.617,height:16.8,pan:.14,rise:.059}],
+ ['Down the throat',{yaw:-.691,elevation:.739,height:26.61,pan:.047,rise:.053}],
+ ['One wall',{yaw:-1.298,elevation:.875,height:12.457,pan:.219,rise:.068}]]
+const late46=[
+ ['Red earth',{stock:7,sun:.389,altitude:.264}],
+ ['Grazing',{stock:7,sun:-.293,altitude:.563}],
+ ['Across',{stock:7,sun:-1.196,altitude:.776}],
+ ['White rock',{stock:8,sun:-1.289,altitude:.628}],
+ ['Backlight',{stock:8,sun:-.907,altitude:.291}]]
+const arrival46=angles46.flatMap(([label,p])=>late46.map(([light,q])=>[label+'    /    '+light,{...arc46,...p,...q}]))
+plan('arrivals',arrival46,'876x673')
+const pulp46=angles46.map(([label,p],i)=>({label,t:0,live:{...arc46,...p,...late46[2][1],channel:34,grain:0,diffusion:0,dust_path_m:0,
+  transport:0,reflection:0,mineral_depth:0,exit_dye:0,vermilion:0,rim_gain:0,brow_gain:0},id:'part'+i,size:'876x673',ext:'.png'}))
+writeFileSync(resolve(root,'openproof.json'),JSON.stringify(pulp46,null,2))
+const negative46={rays:14,reflection_rays:14,samples:8,subpixel:1}
+const front46=[
+ ['oxide','The first lift',{...brick46,...negative46},'2616x2736'],
+ ['claybank','Above the bank',{...lift46,...negative46},'2616x2736'],
+ ['indigo','Last light',{...brick46,stock:11,sun:.636,altitude:.176,exposure:-.16,grain:.753,...negative46},'2616x2736']]
+prints(front46)
+
+const inserts46=[
+ ['The three rows',{...arc46,...angles46[3][1],...late46[2][1],height:14.95,pan:.072,rise:.041,exposure:.142}],
+ ['The rolled lip',{...lift46,height:18.12,rise:.917,pan:.19,yaw:.025,elevation:-.042,focal_mm:63.2,sun:.282,altitude:.362}],
+ ['The far tongue',{...brick46,stock:11,closeup:1,height:16.96,yaw:-.39,elevation:.21,pan:-.229,rise:.288,
+   sun:.712,altitude:.263,focal_mm:64.11,exposure:-.082}]]
+writeFileSync(resolve(root,'insets.json'),JSON.stringify(inserts46.map(([label,p],i)=>({
+  id:'inset'+i,label,live:{...p,...negative46,samples:6,grain:.76},size:'2616x1272',ext:'.png',t:0
+})),null,2))

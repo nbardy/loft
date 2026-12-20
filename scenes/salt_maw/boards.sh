@@ -3,6 +3,10 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 board() {
   if [[ -f "${OUT:-out/sandworm_atlas}/boards/$2-$1.webp" && "${REPRINT:-0}" != 1 ]]; then return 0; fi
+  if [[ "$1" == wall && -f "${OUT:-out/sandworm_atlas}/insets/manifest.json" ]]; then
+    node scenes/salt_maw/wall.mjs "$@"
+    return
+  fi
   if [[ -f "${OUT:-out/sandworm_atlas}/$1/manifest.json" ]]; then
     if [[ "$1" == sectionproof ]]; then
       node scenes/salt_maw/sections.mjs "$@"
@@ -272,3 +276,5 @@ board keysun 256 "Hold the eye and move the sun" "The first light runs along the
 board printsun 257 "The colour of a folded edge" "Each group of three opens the lens by 0.65 stops. The final five papers separate red and gold with the dyes in the cube. Look for the small reflected red on the lower tip." 6 818 877
 board printrise 258 "The sand catches light" "The same twelve papers on the ascent. Calcite holds open the pale dust. Eclipse puts the moving mass into silhouette. Azurite catches the front of the falling spray." 6 818 877
 board printlip 259 "A red within a red" "A single patch of light between the two skins. Compare the little gold edge above it with the curved dark floor beneath. The last two stocks turn this into a night study." 6 818 877
+board arrivals 260 "When the teeth appear" "Each row has the same three generations of flat teeth. A low sun keeps the rows in shadow. In the third and fourth columns a cross light reaches the comb." 5 876 673
+board wall 261 "The light inside the fold" "Two animals, in daylight and at dusk. The first insert catches all three generations of enamel, the second sits along the lower lip and the third turns into the warm lining."

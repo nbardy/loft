@@ -17,6 +17,9 @@ h1,h2,h3{overflow-wrap:break-word}
 h1,h2,h3{font:normal clamp(50px,5.5vw,98px)/1.02 Baskerville,'Times New Roman',serif;letter-spacing:-.032em;margin:.22em 0 .32em}
 h1{font-size:clamp(92px,11.6vw,204px);line-height:.86;margin:.28em 0}h3{font-size:clamp(24px,2.55vw,48px)}
 p{max-width:66ch;color:var(--dim);margin:.6em 0 1.5em}
+#heroChoices{margin:1.7em 0 .85em}
+#heroChoices button{font-size:clamp(13px,1.22vw,18px);padding:7px 14px}
+#heroImage{aspect-ratio:2616/2736}
 header p{max-width:34ch;font-size:clamp(18px,1.6vw,25px);line-height:1.4}
 figcaption{margin:10px 0 0;color:var(--dim);font-size:14px}
 figure{margin:0}video{background:#100c0a;aspect-ratio:16/9;object-fit:contain}#motion .grid{align-items:end;margin-top:3em}#motion .grid video{aspect-ratio:1.55}#sync{margin-bottom:20px}#compare{align-items:center;grid-template-columns:1fr 1.35fr}#compare figure{min-width:0}#compare img{aspect-ratio:16/9}#print .grid{align-items:center}button,select{border:1px solid var(--rule);color:var(--paper);background:transparent;font:inherit;padding:9px 15px;cursor:pointer}
@@ -119,8 +122,10 @@ body:has(dialog[open]){overflow:hidden}
 <main id="top">
 <header><div><span class="eyebrow">Anatomy of a burrower</span><h1>Salt<br> Maw</h1>
 <p>At a distance, one dark bend. Closer, three muscular valves. Only at the lip do you see the teeth.</p>
+<div class="choices" id="heroChoices"></div>
+<p><a id="heroDetail" href="wall/oxide-detail.webp">See the three rows</a> &nbsp; / &nbsp; <a href="boards/261-wall.webp">Open the triptych</a></p>
 <a href="NORTH_STAR.md">Read the art direction</a><div class="row"><span class="stamp" id="count"></span></div></div>
-<figure><a href="portrait.webp"><img src="portrait.webp" alt="The burrower, its inner lip lit against dusty orange air"></a></figure></header>
+<figure><a id="heroPlate" href="wall/oxide.webp"><img id="heroImage" src="oxide.webp" alt="The burrower, its inner lip lit against dusty orange air"></a></figure></header>
 <section id="motion"><b>01 &nbsp; / &nbsp; Behaviour</b><h2>The breach and the bite</h2>
 <p>Watch the lag between the rising column and the opening jaw. As the animal folds forward, watch the bank beneath the lower lip.</p>
 <video controls muted playsinline preload="metadata" poster="breach.webp" src="performance.mp4"></video>
@@ -249,6 +254,19 @@ function choices(id,labels,display,fn){
    $(id).append(b);return b
  })
  buttons[0].click()
+}
+{
+ const frames=[['oxide','Oxide','See the three rows','The burrower, its inner lip lit against dusty orange air'],
+   ['claybank','Claybank','Inspect the lower lip','A longer animal turning above a low ridge'],
+   ['indigo','Indigo','See inside the fold','The upper tongue glows pink in deep blue shadow']]
+ choices('heroChoices',frames,p=>p[1],i=>{
+    const [key,,caption,alt]=frames[i]
+    $('heroPlate').href='wall/'+key+'.webp'
+    $('heroImage').src=key+'.webp'
+    $('heroImage').alt=alt
+    $('heroDetail').href='wall/'+key+'-detail.webp'
+    $('heroDetail').textContent=caption
+ })
 }
 choices('forms',['Saddle','Wedge','Cup','Bell','Keel','Scallop'],s=>s,i=>{
  $('angles').innerHTML=['Axial','Three quarters','Profile','Reverse'].map((title,j)=>'<figure><img src="clay/c'+i+j+'.webp" alt="'+title+' clay"><figcaption>'+title+'</figcaption></figure>').join('')
