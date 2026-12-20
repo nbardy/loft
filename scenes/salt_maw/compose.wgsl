@@ -4,6 +4,8 @@ struct Node { pos:vec4f, uv:vec4f }
 @group(1) @binding(0) var<storage,read_write> ViewFrame:array<vec4f>;
 @group(1) @binding(1) var<storage,read> Shell:array<Node>;
 @group(1) @binding(2) var<storage,read> BurrowSpine:array<BurrowStation>;
+struct Mote { p:vec4f,d:vec4f }
+@group(1) @binding(3) var<storage,read> AirGrains:array<Mote>;
 fn arc_settings()->vec4f {return burrow_drive(0u).curve;}
 fn stop_settings()->vec4f {return {{STOPS}}();}
 fn lens_settings()->vec4f {return {{LENS}}();}
@@ -73,6 +75,12 @@ fn registration(q:vec4f)->Mark {
         }
         case 3u:{return attached(150721u,vec2u(256,192),q.yz);}
         case 5u:{return along_neck(q.yzw);}
+        case 6u:{
+            let i=clamp(round(q.y),0.,221183.);
+            let mote=AirGrains[u32(i)];
+            if mote.p.w<=0. {return world(vec3f(0),4.);}
+            return world(mote.p.xyz,select(0.,1.,i!=round(q.y)));
+        }
         default:{return world(q.yzw,0.);}
     }
 }

@@ -110,11 +110,12 @@ fn integration() -> v4 {
     [min(n,floor(subframe+0.5)),n,aperture_mm,subpixel]
 }
 fn scene_light() -> f { select(max(linear_air,samples-1.0),1.0,dust_path_m>0.0) }
-# 0 orbit, 1 mantle, 2 tooth, 3 terrain, 4 world, 5 eye in the neck.
+# 0 orbit, 1 mantle, 2 tooth, 3 terrain, 4 world, 5 eye in the neck,
+# 6 grain by AirGrains index in mark_x. Status 4 is an inactive grain.
 # On a chart use column, row and plate index. In the neck use offsets
 # in metres across, along from the throat and forward in the moving frame.
-param mount: f = 0 in 0..5
-param mark_x: f = 0 in -480..480
+param mount: f = 0 in 0..6
+param mark_x: f = 0 in -480..221183
 param mark_y: f = 0 in -144..576
 param mark_z: f = 0 in -480..480
 fn tracker() -> v4 { [mount,mark_x,mark_y,mark_z] }
@@ -291,7 +292,7 @@ param dust_height_m: f = 2.4 in 0.35..8
 param phase_g: f = 0.48 in -0.55..0.86
 param gusts: f = 0.78 in 0..1.8
 fn low_layer() -> v4 { [dust_path_m*sand,dust_height_m,phase_g,gusts] }
-param cloud_view: f = 0 in 0..17
+param cloud_view: f = 0 in 0..19
 fn fog_settings() -> v4 { [suspension,opacity,backlight,cloud_view] }
 param splay: f = 0.8 in 0..0.93
 param jaw_load: f = 0 in 0..1.5
@@ -316,6 +317,10 @@ param fill: f = 0 in 0..1
 param gut_mps: f = 11.4 in 6..22
 param muscle: f = 0.44 in 0..1
 fn meal() -> v4 { [fill,gut_mps,muscle,source_cells] }
+# A positive width selects the finite, shutter-integrated clump.
+param grain_mm: f = 0 in 0..90
+param crumble: f = 0 in 0..1
+fn focus_grit() -> v4 { [grain_mm,crumble,mark_x,mount] }
 param intake_cell: f = 0.42 in 0.38..1
 param grain_depth: f = 1.34 in 0..4
 param glint: f = 0.76 in 0..2
@@ -564,7 +569,7 @@ schedule Main {
   }
   quad_bvh(Shell,"patches.wgsl",1024,trace_options)
   table(ViewFrame,row: Setting,capacity: 6)
-  pass compose reads [FrameUniform,Shell,BurrowSpine] writes [ViewFrame] {
+  pass compose reads [FrameUniform,Shell,BurrowSpine,AirGrains] writes [ViewFrame] {
     dispatch("compose.wgsl","place",1,lens: lens,stops: stops,stage: stage,valves: valves,
       integration: integration,aperture: "../../stdlib/post/aperture.wgsl",
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",orbit: "orbit.wgsl",
@@ -656,7 +661,8 @@ schedule Main {
     draw("clear_grains.wgsl","screen","empty",vertices: 3,cull: none)
   }
   pass grains reads [FrameUniform,ViewFrame,AirGrains,HazeField,LayerLight,Flights,Passage,SunMap,Z] writes [GrainLayer] {
-    draw("grains.wgsl","scatter","grain_color",vertices: 1327104,cull: none,blend: additive,intake: intake,sheet: sheet_launch,
+    draw("grains.wgsl","scatter","grain_color",vertices: 4866048,cull: none,blend: additive,
+      grit: focus_grit,trail: "../../stdlib/render/shutter_trail.wgsl",fragments: "fragments.wgsl",intake: intake,sheet: sheet_launch,
       box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,
       stops: stops,mode: mode,stage: stage,valves: valves,
       score: "score.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",sun: "sun.wgsl",

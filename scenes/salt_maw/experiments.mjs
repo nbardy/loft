@@ -1468,3 +1468,25 @@ plan('girdle',[9.814,10.167,10.655,11.056,11.752,12.42].flatMap(t=>[0,.27,.65,1]
 plan('chamber',[9.916,10.32,10.876,11.513,12.278,12.987].flatMap(t=>[.48,.762,1].flatMap(fill=>[0,69].map(channel=>[
  t+' s    /    '+Math.round(fill*100)+' pct'+(channel?' change':' print'),{...tone57,channel,fill,stock:7,yaw:-.156,rise:-.114,pan:-.522,eye_m:3.279,
   height:43.8,gut_mps:8.6,sun:1.194,grain:.29},t]))),'744x483')
+
+const tags58=[102830,134164,113574]
+const shutters58=[0,.01,1/48,.039]
+const single58={...throat55,grit:.817,grain_mm:16,crumble:0,grain:0,diffusion:0,mount:6,mark_y:0,mark_z:0,eye_m:-1,
+ closeup:0,height:2.84,focal_mm:113.6,yaw:0,elevation:0,pan:0,rise:0,camera_roll:0,cloud_view:18,rays:2,reflection_rays:2}
+const indiv58=tags58.flatMap((mark_x,m)=>[0,1].flatMap(crumble=>shutters58.map((shutter,s)=>[
+ 'Arc'+m+'-'+crumble+'-'+s,{...single58,mark_x,shutter,crumble},8.875])))
+const trials58=[...indiv58.map(row=>[...row,'ViewFrame']),...indiv58.slice(0,4).map(row=>[...row,'AirGrains']),
+ ['Repeat',indiv58[0][1],8.875,'ViewFrame'],['Absent',indiv58[0][1],0,'ViewFrame']]
+writeFileSync(resolve(root,'clumpproof.json'),JSON.stringify(trials58.map(([label,live,t,dump],i)=>({
+ id:'clumpproof'+String(i).padStart(3,'0'),live,t,size:'742x516',ext:'.png',dump,label})),null,2))
+plan('quintet',indiv58.map(([name,p,t])=>[
+ (tags58.indexOf(p.mark_x)+1)+'   /   '+(p.crumble?'Five':'One')+'   /   '+Math.round(1000*p.shutter)+' ms',
+ {...p,cloud_view:19,height:2.38},t]),'784x519')
+const modes58=[[0,0],[9,0],[16,.84],[30,.84],[56,1]]
+function size58(series,base){
+ return series.flatMap(t=>modes58.map(([grain_mm,crumble])=>[t+' s   /   '+(!grain_mm?'Soft':grain_mm+' mm   /   '+(crumble?'Broken':'Whole')),
+ {...base,grain_mm,crumble,shutter:1/48},t]))
+}
+plan('silt',size58([7.649,8.251,8.875,9.32,10.021],{...throat55,grit:.817}),'887x558')
+plan('bread',size58([8.37,8.875,9.35,9.881,10.319],{...outward56,mark_y:-8.71,focal_mm:15.25}),'863x631')
+plan('straw',size58([1.72,2.14,2.74,3.45,4.2],{...gust51,sun:1.136}),'930x512')

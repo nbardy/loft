@@ -228,7 +228,8 @@ fn impression(uv:vec2f,t:f32)->vec4f {
             let backing=select(vec3f(.021,.016,.015),.13*src.rgb,z<1.);
             return vec4f(mix(backing,vec3f(1.,.71,.32),1.-exp(-190.*deposit.w)),1.);
         }
-        case 6u:{
+        case 19u:{return vec4f(grain_alpha*vec3f(1.,.654,.163),1.);}
+        case 6u,18u:{
             let packed=min(65534u,u32(round(65535.*deposit.w/(.33+deposit.w))));
             return vec4f(vec2f(f32(packed&255u),f32(packed>>8u))/255.,0.,1.);
         }
