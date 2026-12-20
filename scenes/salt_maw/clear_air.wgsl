@@ -5,4 +5,5 @@
     DustDensity[491520u+id.x]=0u;
     if id.x<2u {DustDensity[983040u+id.x]=0u;}
     Pebbles[id.x]=0u;
+    Pebbles[491520u+id.x]=0u;
 }

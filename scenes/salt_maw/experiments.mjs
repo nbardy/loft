@@ -1383,3 +1383,31 @@ plan('hoist',[6.921,7.266,7.95,8.915,9.325,9.625,9.875,10.424].flatMap(t=>[0,.44
  t+' s    /    '+(cushion_s?'Lead':'Direct')+(cloud_view?' pressure':' jaw'),{...under54,cushion_s,cloud_view},t]))),'885x552')
 plan('lowcave',[7.104,7.793,8.512,9.116,9.61,10.663].flatMap(t=>[-2.21,-1.899,-1.617,-1.312,-1.08].map(yaw=>[
  t+' s    /    '+Math.round(yaw*57.296)+' deg',{...under54,yaw,focal_mm:22.4,eye_m:2.164,stock:7,rise:.181,sun:.669,altitude:.298,opacity:1.367},t])),'838x545')
+
+const throat55={...under54,siphon:1,throat_mps:19.2,ribbons:.72,grit:.56,eye_m:2.164,focal_mm:22.4,stock:7,rise:.181,sun:.669,altitude:.298,opacity:1.367}
+const cut55={...throat55,eye_m:7.4,yaw:-1.899,focal_mm:39.5,height:29.2,rise:.266,grain:0,diffusion:0}
+const inside55={...throat55,eye_m:3.57,yaw:-1.73,focal_mm:36.3,height:14.66,rise:.16,altitude:.347,grain:.19}
+logTables('courseproof',{...throat55,rays:2,reflection_rays:2,grain:0,diffusion:0,shutter:1/48},[
+ ['Main',{},8.875,'Sources Channels Passage AirGrains DustDensity Pebbles HazeField Shell SandPatch'],
+ ['Previous',{},8.875-1/48,'Passage AirGrains'],
+ ['Light',{grit:0},8.875,'Passage AirGrains DustDensity Pebbles HazeField'],
+ ['NoMist',{grit:1},8.875,'Passage DustDensity Pebbles HazeField'],
+ ['Silent',{saltation:0,grit:1},8.875,'Passage DustDensity Pebbles HazeField'],
+ ['Lens',{yaw:-.71,sun:2.16},8.875,'AirGrains Passage'],
+ ['Raw',{siphon:0},8.875,'Sources Passage SandPatch'],
+ ['Half',{siphon:.5},8.875,'AirGrains Passage'],
+ ['Late',{},9.625,'Shell Passage AirGrains'],
+ ['Last',{},10.875,'Passage AirGrains'],
+ ['End',{},11.8,'Passage AirGrains'],
+ ['Dive',{action:3},8.875,'Passage'],
+ ['Again',{},8.875,'Channels AirGrains Passage']
+],'342x221')
+const times55=[7.374,7.91,8.379,8.848,9.332,9.823,10.422,10.965]
+plan('siphon',times55.flatMap(t=>[[0,0],[1,0],[1,17],[1,15]].map(([siphon,cloud_view])=>[
+ t+' s    /    '+(!siphon?'Direct':cloud_view===15?'Cutaway':cloud_view===17?'At the lip':'Sections'),{...cut55,siphon,cloud_view},t])),'912x578')
+plan('passage',[7.845,8.424,9.085,9.563,10.22,10.542].flatMap(t=>[11.4,15.2,19.2,24.7,32.5].map(throat_mps=>[
+ t+' s    /    '+throat_mps+' mps',{...cut55,yaw:-.789,eye_m:4.35,cloud_view:16,throat_mps,pan:.012,height:32.82},t])),'756x517')
+plan('streambed',[7.426,7.943,8.32,8.765,9.353,9.874].flatMap(t=>[0,.293,.56,.786,1].map(grit=>[
+ t+' s    /    '+Math.round(grit*100)+' percent grit',{...throat55,grit},t])),'824x550')
+plan('swathe',[7.643,7.985,8.362,8.771,9.225,9.628].flatMap(t=>[0,.35,.72,1].map(ribbons=>[
+ t+' s    /    '+ribbons+' spread',{...inside55,ribbons},t])),'934x601')

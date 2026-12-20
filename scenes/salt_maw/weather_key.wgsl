@@ -3,13 +3,14 @@
     let playing=select(0.,1.,{{STAGE}}().x>.5);
     let values=array({{DOMAIN}}(),{{WEATHER}}(),{{REST}}(),{{RIG}}(),
         {{VALVES}}(),{{FORM}}(),{{CHARACTER}}(),{{PROFILES}}(),{{FLIGHT}}());
+    let inside=select(0.,1.,{{INTAKE}}().x>0.);
     let marks=vec2f({{DENTITION}}().z,{{MIXING}}());
     var same=FlightStamp[9].y==playing && all(FlightStamp[9].zw==marks) && all(FlightStamp[10]=={{STRUCTURE}}())
         && all(FlightStamp[11]=={{DIVE}}()) && all(FlightStamp[12]==vec4f({{PUSH}}(),{{WEAR}}(),{{DENTITION}}().x,{{CONTACT}}()))
         && all(FlightStamp[13]=={{CONTOUR}}()) && all(FlightStamp[14]=={{FLEX}}())
         && all(FlightStamp[15]=={{HOOD}}()) && all(FlightStamp[16]=={{REPLACEMENT}}())
         && all(FlightStamp[17]=={{BODY}}()) && all(FlightStamp[18]==vec4f({{BANDS}}(),{{SEPARATION}}()))
-        && all(FlightStamp[19].xyz=={{SHEET}}().xyz) && all(FlightStamp[20]=={{COATING}}()) && all(FlightStamp[21]=={{STANCE}}());
+        && all(FlightStamp[19]==vec4f({{SHEET}}().xyz,inside)) && all(FlightStamp[20]=={{COATING}}()) && all(FlightStamp[21]=={{STANCE}}());
     for(var i=0u;i<9u;i++){
         same=same && all(FlightStamp[i]==values[i]);
         FlightStamp[i]=values[i];
@@ -28,7 +29,7 @@
     FlightStamp[18]=vec4f({{BANDS}}(),{{SEPARATION}}());
     // Optical separation between powder and coarse grains has no
     // influence on speed or the receiving grid.
-    FlightStamp[19]=vec4f({{SHEET}}().xyz,0.);
+    FlightStamp[19]=vec4f({{SHEET}}().xyz,inside);
     FlightStamp[20]={{COATING}}();
     FlightStamp[21]={{STANCE}}();
 }

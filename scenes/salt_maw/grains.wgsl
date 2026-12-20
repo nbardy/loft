@@ -1,6 +1,7 @@
 @group(1) @binding(3) var<storage,read> LayerLight:array<vec4f>;
 struct Ejection { start:vec4f, velocity:vec4f, record:vec4f }
 @group(1) @binding(4) var<storage,read> Flights:array<Ejection>;
+@group(1) @binding(5) var<storage,read> Passage:array<vec4f>;
 fn layer_settings()->vec4f{return {{LAYER}}();}
 {{BOX}}
 {{LOW}}
@@ -59,6 +60,19 @@ fn sunlight(p:vec3f)->f32 {
         area=resolved*{{CLOUDS}}().y*st.z*st.w*(plume().y/1.34)/6.2133854;
         pale*=.73;
     }
+    let debug={{CLOUDS}}().w;
+    var route=vec4f(0);
+    if i>=98304u && i<147456u {route=Passage[i-98304u];}
+    if debug>=15. && route.x<=0. {return hidden();}
+    if route.x>0. {
+        let share=mix(1.,{{INTAKE}}().w,weight);
+        let uptake=smoothstep(6.84,7.34,event_time());
+        let extinction={{CLOUDS}}().y*mix(1.,{{CURRENT}}().w,uptake);
+        if share<=0. && debug<15. {return hidden();}
+        radius=(.031+.052*pale)*sqrt(st.w);
+        area=(780./49152.)*share*extinction*st.z*st.w*(plume().y/1.34)/6.2133854;
+        if debug>=15. {area=.0037;}
+    }
     let pixel=.45*depth/(c.focal*f32(frame.size.y));
     let offset=array(vec2f(-1,-1),vec2f(1,-1),vec2f(-1,1),vec2f(-1,1),vec2f(1,-1),vec2f(1,1))[idx%6u];
     // Project the secant through the perspective divide as well. A
@@ -75,6 +89,14 @@ fn sunlight(p:vec3f)->f32 {
     let gleam=current*plume().z*(.21+.67*pow(saturate(.5-.5*dot(c.back,key())),6.))*pow(saturate(pale-.18),3.);
     let tau=area/(footprint.x*footprint.y);
     let dose=vec4f(pale*(1.-light),pale*light+gleam,length(relative)*.01,1.)*tau;
+    if debug>=15. {
+        var pigment=array(vec3f(1.,.312,.05),vec3f(.41,.83,1.),vec3f(.91,.668,.247))[u32(route.x)-1u];
+        if debug==16. {
+            let inside=mix(vec3f(.23,.73,1.),vec3f(.73,.34,.895),smoothstep(0.,14.,-route.y));
+            pigment=select(inside,vec3f(1.,.58,.14),route.z<1.);
+        }
+        return Grain(pos,vec4f(pigment,1.)*tau,offset*3.);
+    }
     if {{CLOUDS}}().w==12. {
         if i<49152u || i>=98304u || Flights[i].record.z!=6. {return hidden();}
         let riding=frame.eye.w<Flights[i].start.w;
@@ -84,6 +106,8 @@ fn sunlight(p:vec3f)->f32 {
 }
 @fragment fn grain_color(g:Grain)->@location(0) vec4f {
     let r2=dot(g.xy,g.xy);
-    if r2>9. || g.clip.z>=textureLoad(Z,vec2i(g.clip.xy),0) {discard;}
+    let view={{CLOUDS}}().w;
+    let cutaway=view==15. || view==16.;
+    if r2>9. || (!cutaway && g.clip.z>=textureLoad(Z,vec2i(g.clip.xy),0)) {discard;}
     return g.dose*exp(-.5*r2);
 }

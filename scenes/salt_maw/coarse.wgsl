@@ -5,6 +5,7 @@ struct Mote { p:vec4f, d:vec4f }
 @group(1) @binding(0) var<storage,read_write> Pebbles:array<atomic<u32>>;
 @group(1) @binding(1) var<storage,read> AirGrains:array<Mote>;
 @group(1) @binding(2) var<storage,read> Flights:array<Ejection>;
+@group(1) @binding(3) var<storage,read> Passage:array<vec4f>;
 fn plume()->vec4f {return {{PLUME}}();}
 fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
 {{GRID}}
@@ -13,7 +14,15 @@ fn add_cloud(cell:u32,units:u32){atomicAdd(&Pebbles[cell],units);}
 @compute @workgroup_size(128) fn classify(@builtin(global_invocation_id) id:vec3u){
     let i=id.x;
     let front={{SHEET}}();
-    if front.w>=1. || {{CLOUDS}}().x<=0. {return;}
+    if {{CLOUDS}}().x<=0. {return;}
+    let grit={{INTAKE}}().w;
+    // The curtain and coating occupy 98,304 slots together. Feeding
+    // occupies 49,152. A clamped out-of-range read of the last live
+    // lane marked the saltation tracers as a second helping of grit.
+    if i<49152u && grit>0. && Passage[i].x>0. {
+        deposit_cloud(AirGrains[i+98304u].p.xyz,grit*(780./49152.),1u);
+    }
+    if front.w>=1. {return;}
     let p=AirGrains[i].p;
     let record=Flights[i].record;
     if p.w==0. || (record.z!=4. && record.z!=6.) {return;}

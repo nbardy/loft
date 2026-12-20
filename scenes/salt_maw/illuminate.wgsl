@@ -21,7 +21,7 @@ fn raw_density(i:vec3i,layer:u32)->f32 {
 fn density(i:vec3i,layer:u32)->vec2f {
     if !voxel_in(i) {return vec2f(0.);}
     let j=voxel_id(i);
-    let coarse=select(0.,f32(Pebbles[j]),layer==0u);
+    let coarse=f32(Pebbles[layer*CLOUD_CELLS+j]);
     return vec2f(f32(DustDensity[layer*CLOUD_CELLS+j]),coarse)/1048576.;
 }
 fn filtered_density(i:vec3i,layer:u32)->vec2f {
@@ -38,7 +38,7 @@ fn filtered_density(i:vec3i,layer:u32)->vec2f {
     let st=stage_settings();
     let t=event_time();
     let layer=j/CLOUD_CELLS;
-    let off=st.x<.5 || st.y<=0. || st.z<=0. || t<1. || t>spray_end() || ctrl.x==0.;
+    let off=st.x<.5 || st.y<=0. || st.z<=0. || t<1. || t>spray_end({{INTAKE}}().x) || ctrl.x==0.;
     let flags=vec2u(DustDensity[2u*CLOUD_CELLS],DustDensity[2u*CLOUD_CELLS+1u]);
     if j==0u {HazeField[2u*CLOUD_CELLS]=select(flags,vec2u(0),off);}
     if off || flags[layer]==0u {

@@ -220,7 +220,7 @@ fn impression(uv:vec2f,t:f32)->vec4f {
     switch u32(round(clouds.w)){
         case 4u:{return vec4f(vec3f(grain_alpha),1.);}
         case 5u:{return vec4f(grain_alpha*mix(vec3f(.99,.58,.23),vec3f(.22,.44,.74),smoothstep(.66,1.46,grain_distance/(c.focal*c.h))),1.);}
-        case 12u:{
+        case 12u,15u,16u,17u:{
             let backing=select(vec3f(.021,.016,.015),.127*src.rgb,z<1.);
             return vec4f(mix(backing,deposit.xyz/denom,1.-exp(-4.*deposit.w)),1.);
         }
@@ -270,9 +270,9 @@ fn impression(uv:vec2f,t:f32)->vec4f {
             begin=max(0.,max(lo.x,max(lo.y,lo.z)));
             end=min(distance_m,min(hi.x,min(hi.y,hi.z)));
         }
-        let active_event=st.x>.5 && t>.94 && t<spray_end()+.5;
-        let has_grains=active_event && clouds.x>0. && t<spray_end();
-        let local=!diving() && has_grains && t>=7.03 && t<=10.84;
+        let active_event=st.x>.5 && t>.94 && t<spray_end({{INTAKE}}().x)+.5;
+        let has_grains=active_event && clouds.x>0. && t<spray_end({{INTAKE}}().x);
+        let local=!diving() && has_grains && t>=7.03 && t<=select(10.84,12.44,{{INTAKE}}().x>0.);
         var steps=select(select(40u,72u,has_grains),116u,local);
         if have_low && !local {
             steps=max(steps,min(134u,u32(ceil(max(0.,end-begin)/1.7))));

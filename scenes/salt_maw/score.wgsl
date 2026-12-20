@@ -2,7 +2,7 @@
 // score in story.loft also drives the spine integration pass.
 fn event_time()->f32 {return select(6.,clamp(frame.eye.w,0.,13.),stage_settings().x>.5);}
 fn diving()->bool {return stage_settings().x>2.5;}
-fn spray_end()->f32 {return select(10.91,13.,diving());}
+fn spray_end(inside:f32)->f32 {return select(10.91,13.,diving() || inside>0.);}
 fn valve_at(t:f32)->vec4f {
     let jaws=rest_valves();
     if stage_settings().x<.5 {return jaws;}
