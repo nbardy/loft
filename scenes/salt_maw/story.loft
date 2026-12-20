@@ -63,6 +63,12 @@ param turn_in: f = 0 in -0.65..1.32
 param haunch: f = 0 in -1..1.4
 param annuli: f = 0 in 0..1
 fn contour() -> v4 { [beak,turn_in,haunch,annuli] }
+# Two- and three-lobed equal-area sections, turn over 32 m, collar growth.
+param flatten: f = 0 in -0.54..0.54
+param chine: f = 0 in -0.54..0.54
+param twist: f = 0 in -2..2
+param collar_m: f = 0 in -1.8..2.2
+fn body() -> v4 { [flatten,chine,twist,collar_m] }
 param brow: f = 0 in -0.64..1
 param visor: f = 0 in 0..1.8
 param brim_m: f = 4.6 in 1.6..7
@@ -328,16 +334,16 @@ schedule Main {
   table(RimTrace,row: Setting,capacity: 18780)
   pass sample_motion reads [FrameUniform,BurrowSpine] writes [SpringTargets,RimTrace] {
     dispatch("mounts.wgsl","tips",15,mode: mode,arc: arc,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,
-      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",replacement: replacement,contour: contour,
+      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",ovalize: "../../stdlib/motion/ovalize.wgsl",body: body,replacement: replacement,contour: contour,
       flex: flex,profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",dentition: dentition)
   }
   inertial_follow(3,313,24)
   sand_bed(force)
-  table(FlightStamp,row: Setting,capacity: 17)
+  table(FlightStamp,row: Setting,capacity: 18)
   table(LandingGrid,row: PrintRow,capacity: 961849)
   table(Flights,row: Ejection,capacity: 147456)
   pass wind_changed reads [FrameUniform] writes [FlightStamp] {
-    dispatch("weather_key.wgsl","mark",1,domain: domain,weather: weather,rest: rest_pose,rig: rig,dive: dive,push: push,contour: contour,flex: flex,replacement: replacement,
+    dispatch("weather_key.wgsl","mark",1,domain: domain,weather: weather,rest: rest_pose,rig: rig,dive: dive,push: push,body: body,contour: contour,flex: flex,replacement: replacement,
       stage: stage,valves: valves,form: build_form,character: character,wear: erosion,profiles: profiles,structure: structure,hood: hood,flight: flight,dentition: dentition,mixing: blend_beds)
   }
   pass empty_grid reads [FrameUniform,FlightStamp] writes [LandingGrid] {
@@ -345,7 +351,7 @@ schedule Main {
   }
   pass launch_sand reads [FrameUniform,FlightStamp,BurrowSpine,SandHistory,SpringLag] writes [Flights,LandingGrid] {
     dispatch("launch.wgsl","eject",2304,arc: arc,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,dive: dive,
-      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",replacement: replacement,contour: contour,
+      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",ovalize: "../../stdlib/motion/ovalize.wgsl",body: body,replacement: replacement,contour: contour,
       lag: "../../stdlib/motion/inertia_sample.wgsl",follow: "follow_tip.wgsl",flex: flex,profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",dentition: dentition,
       domain: domain,weather: weather,deposit: "deposit.wgsl",flight: flight,
       sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
@@ -355,7 +361,7 @@ schedule Main {
   table(ForcedGrid,row: Beam,capacity: 961536)
   pass measure_sections reads [FrameUniform,FlightStamp,BurrowSpine,SpringLag] writes [Sections] {
     dispatch("sections.wgsl","section",162,arc: arc,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,dive: dive,
-      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",replacement: replacement,contour: contour,
+      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",ovalize: "../../stdlib/motion/ovalize.wgsl",body: body,replacement: replacement,contour: contour,
       lag: "../../stdlib/motion/inertia_sample.wgsl",follow: "follow_tip.wgsl",flex: flex,profiles: profiles,
       structure: structure,hood: hood,rugae: "rugae.wgsl",dentition: dentition)
   }
@@ -375,7 +381,7 @@ schedule Main {
   table(ContactLog,row: Trace,capacity: 150721)
   pass impressions reads [FrameUniform,FlightStamp,BurrowSpine,SandHistory,SandPatch,SpringLag] writes [ContactLog] {
     dispatch("contact.wgsl","impress",2356,arc: arc,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,
-      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",replacement: replacement,contour: contour,
+      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",ovalize: "../../stdlib/motion/ovalize.wgsl",body: body,replacement: replacement,contour: contour,
       lag: "../../stdlib/motion/inertia_sample.wgsl",follow: "follow_tip.wgsl",flex: flex,profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",dentition: dentition,
       domain: domain,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
       terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
@@ -401,7 +407,7 @@ schedule Main {
   pass bend reads [FrameUniform,SandHistory,BurrowSpine,SandPatch,SpringLag] writes [Shell] {
     dispatch("sculpt.wgsl","sculpt",3269,arc: arc,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,feeding: feeding,
       landscape: "landscape.wgsl",country: country,
-      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",replacement: replacement,contour: contour,
+      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",ovalize: "../../stdlib/motion/ovalize.wgsl",body: body,replacement: replacement,contour: contour,
       lag: "../../stdlib/motion/inertia_sample.wgsl",follow: "follow_tip.wgsl",flex: flex,profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",dentition: dentition,
       domain: domain,weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
       terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")

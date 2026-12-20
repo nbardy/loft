@@ -74,7 +74,7 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
     let bevel=-.145*carve.x*blade_tip*sin(2.81*(a-v.z+1.91));
     let arc_turn=carve.y*tongue.y*(.064+.148*sin(3.*(a-v.z-1.88)));
     let angle=a+.13*sin(.09*s)+.12*u+drift+turn+bloom*(bevel+arc_turn);
-    let radial=b.across*cos(angle)+b.front*sin(angle);
+    var radial=b.across*cos(angle)+b.front*sin(angle);
     let flex=smoothstep(-3.,max(5.,edge),s);
     let shield=pow(.5+.5*cos(5.*a+.21*sin(s*.3)-.1),4.);
     let kink=armour*(.14*shield+.081*sin(3.*a+.22*s))*(1.-smoothstep(0.,10.,s));
@@ -136,7 +136,25 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
     let taper=bloom*(.67*carve.x*blade_tip+.39*carve.y*tongue.y)*exp(-sqr(depth/2.38));
     let edge_thickness=max(.155,max(.21,thick+lip+roll_flesh)*(1.-taper));
     let tucked=wattle*open*dot(tongue,vec3f(-1.31,-1.44,.41));
-    let radius=max(.01,(r+tucked+side*edge_thickness+dent+keel)*root);
+    var radius=max(.01,(r+tucked+side*edge_thickness+dent+keel)*root);
+    let body=body_settings();
+    if s<0. && any(body.xyw!=vec3f(0.)) {
+        let station=s+settings.x;
+        let inlet=burrow_pose(station-2.5,pose.index).axis;
+        let outlet=burrow_pose(station+2.5,pose.index).axis;
+        let bend=length(outlet-inlet)*.2;
+        let flare_m=body.w*exp(-sqr((s+13.)/8.35));
+        // Use one factor around the whole ring. Limiting each spoke
+        // separately would change the enclosed area in a tight bend.
+        let outer=8.*mix(form.x,1.,smoothstep(-29.,-1.,s))+3.24+max(0.,flare_m);
+        let room=1.-smoothstep(.55,.858,bend*outer);
+        let blend=room*(1.-smoothstep(-8.4,0.,s));
+        let wind=body.z*smoothstep(0.,32.,-s);
+        let axes=vec2f(.12+wind,rest_valves().z+wind);
+        let pair=ovalize(angle,body.xy*blend,axes);
+        radial=b.across*cos(pair.x)+b.front*sin(pair.x);
+        radius=max(.01,(radius+root*blend*flare_m)*pair.y);
+    }
     // An offset tube has only 1 - radius * curvature metres of axial
     // room per metre on the centreline. A fixed overhang reverses the
     // order of the rings on the inside of the strike. Measure the actual
@@ -147,7 +165,8 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
         let tangent_before=burrow_pose(station-.69,pose.index).axis;
         let tangent_after=burrow_pose(station+.69,pose.index).axis;
         let curvature=dot(tangent_after-tangent_before,radial)/1.38;
-        let room=saturate(1.-max(7.,r+edge_thickness)*curvature);
+        let extent=select(r+edge_thickness,radius,any(body.xyw!=vec3f(0.)) && s<0.);
+        let room=saturate(1.-max(7.,extent)*curvature);
         overlap_shift=.066*min(form.y,1.78)*sin(w)*saturate(plates)*density*room;
     }
     let advance=.48*inside*flap.ridge*(1.-overlap_hood)+overlap_shift*smoothstep(.12,1.,side);

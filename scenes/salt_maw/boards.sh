@@ -4,7 +4,9 @@ cd "$(dirname "$0")/../.."
 board() {
   if [[ -f "${OUT:-out/sandworm_atlas}/boards/$2-$1.webp" && "${REPRINT:-0}" != 1 ]]; then return 0; fi
   if [[ -f "${OUT:-out/sandworm_atlas}/$1/manifest.json" ]]; then
-    if [[ $# == 4 ]]; then
+    if [[ "$1" == sectionproof ]]; then
+      node scenes/salt_maw/sections.mjs "$@"
+    elif [[ $# == 4 ]]; then
       node scenes/salt_maw/spread.mjs "$@"
     else
       node scenes/salt_maw/board.mjs "$@"
@@ -241,3 +243,9 @@ board polish 227 "A trace on the lower hook" "The line of sky catches on the rol
 board openair 228 "In the shadow of the tongue" "From left to right, addresses along the folded lip, open sky, sky alone on the polish, the two returns together and the final light. Turn the sun clockwise down the sheet." 5 824 460
 board lacquer 229 "The width of a red hair" "Polish the rim from 64 to 232 mm down this sheet. From left to right the reflection grows about six times stronger. Watch where it tips over into a painted outline." 4 839 498
 board ember 230 "As the high fold catches" "Raise the sun from 7 to 27 degrees across the page. Rotate it from 7 to 30 degrees down the page. Look for one line on the lower tongue and a second line above the warm pad." 4 813 869
+board sectionproof 231 "Ten cuts through one neck" "Three measured cross sections of each animal. Blueprints for a broad fan, a triangular keel and a coiled neck. The last animal carries an added collar."
+board shank 232 "The weight of a flat plane" "Hold the head upright and turn the ten bodies from 231 under a fixed light relative to the eye. The width lost along one side of a section appears on another." 4 612 772
+board menagerie 233 "A dozen animals in grey clay" "In each row the same animal turns through four angles. Let the body fall out of sight behind the head and look at the interval of sky between the tongues." 4 637 733
+board plinth 234 "A dozen rises" "The same twelve necks take the full weight of the head. Each row begins at the angle of the portrait, moves lower and turns round the lit shoulder." 3 848 906
+board mantles 235 "Where the colour breaks" "Grazing key, high gold, deep red. Look for places where a change in the section turns a plane away from the light, leaving one line to carry the weight." 3 820 866
+board creature 236 "The throat from four sides" "The first two views look into each of the twelve mouths. The third sits under the short hook. The last follows the ridges all the way up the back." 4 775 617

@@ -25,6 +25,8 @@ fn flex_settings()->vec4f{return {{FLEX}}();}
 {{LAG}}
 {{RUGAE}}
 {{FOLLOW}}
+fn body_settings()->vec4f{return {{BODY}}();}
+{{OVALIZE}}
 {{ANATOMY}}
 {{SAMPLE}}
 {{PATCH}}

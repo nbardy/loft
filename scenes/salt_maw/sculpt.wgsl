@@ -32,6 +32,8 @@ fn flex_settings()->vec4f{return {{FLEX}}();}
 {{LAG}}
 {{RUGAE}}
 {{FOLLOW}}
+fn body_settings()->vec4f{return {{BODY}}();}
+{{OVALIZE}}
 {{ANATOMY}}
 fn plant(d:Node,t:f32)->Node {
     if diving() || t<6.8 || t>10.65 || d.uv.y< -9. {return d;}

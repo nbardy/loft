@@ -20,6 +20,8 @@ fn dentition()->vec4f{return {{DENTITION}}();}
 fn follow_tip(q:f32,s:f32,edge:f32,open:f32,axis:vec3f,t:f32)->vec3f{return vec3f(0);}
 {{SCORE}}
 {{RUGAE}}
+fn body_settings()->vec4f{return {{BODY}}();}
+{{OVALIZE}}
 {{ANATOMY}}
 @compute @workgroup_size(64) fn tips(@builtin(global_invocation_id) id:vec3u){
     let i=id.x;

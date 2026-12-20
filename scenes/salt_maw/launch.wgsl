@@ -26,6 +26,8 @@ fn flex_settings()->vec4f{return {{FLEX}}();}
 {{LAG}}
 {{RUGAE}}
 {{FOLLOW}}
+fn body_settings()->vec4f{return {{BODY}}();}
+{{OVALIZE}}
 {{ANATOMY}}
 
 fn forecast(xz:vec2f,t:f32)->f32 {

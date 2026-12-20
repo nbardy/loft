@@ -7,7 +7,8 @@
     var same=FlightStamp[9].y==playing && all(FlightStamp[9].zw==marks) && all(FlightStamp[10]=={{STRUCTURE}}())
         && all(FlightStamp[11]=={{DIVE}}()) && all(FlightStamp[12].xyz==vec3f({{PUSH}}(),{{WEAR}}(),{{DENTITION}}().x))
         && all(FlightStamp[13]=={{CONTOUR}}()) && all(FlightStamp[14]=={{FLEX}}())
-        && all(FlightStamp[15]=={{HOOD}}()) && all(FlightStamp[16]=={{REPLACEMENT}}());
+        && all(FlightStamp[15]=={{HOOD}}()) && all(FlightStamp[16]=={{REPLACEMENT}}())
+        && all(FlightStamp[17]=={{BODY}}());
     for(var i=0u;i<9u;i++){
         same=same && all(FlightStamp[i]==values[i]);
         FlightStamp[i]=values[i];
@@ -22,4 +23,5 @@
     FlightStamp[14]={{FLEX}}();
     FlightStamp[15]={{HOOD}}();
     FlightStamp[16]={{REPLACEMENT}}();
+    FlightStamp[17]={{BODY}}();
 }

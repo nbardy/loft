@@ -979,3 +979,36 @@ function prints(entries){
  }
 }
 prints(final40)
+
+const sections41=[
+ ['Round',{}],
+ ['Fan',{flatten:-.46}],
+ ['Blade',{flatten:.46}],
+ ['Shovel',{chine:-.51}],
+ ['Reed',{chine:.51}],
+ ['Shell',{flatten:-.39,chine:.29,twist:.63}],
+ ['Keel',{flatten:.174,chine:-.327,twist:-.413}],
+ ['Wound',{flatten:.317,chine:.224,twist:1.79}],
+ ['Plate',{flatten:-.18,chine:-.28,twist:-1.67}],
+ ['Collar',{collar_m:1.6}]]
+const plain41={...best40,transport:0,reflection:0,exit_dye:0,vermilion:0,brow_gain:0,rim_gain:0,mineral_depth:0,channel:1,grain:0,dust:0}
+const upright41={...plain41,lean:0,crown:0,bank:0,bow:0,pitch:0,pulse:0,shoulder:.945,lamellae:0,height:70,sun:-.68,altitude:.58}
+reads('sectionproof',sections41.map(([label,p])=>[label,{...upright41,...p}]),'Shell','327x355')
+plan('shank',sections41.flatMap(([name,p])=>[-1.79,-.87,0,.94].map(yaw=>[name+'   /   '+Math.round(yaw*57.296)+' deg',{...upright41,...p,sun:yaw-.78,lamellae:.53,height:62,pan:-.097,elevation:.028}])),'612x772')
+const families41=[
+ ['Sickle',{}],
+ ['Cairn',{lean:.73,crown:-.44,bank:.183,bow:.126,twist:-.19,chine:-.279,flatten:-.149,shoulder:1.06,collar_m:1.082,haunch:.552,spacing:1.631}],
+ ['Stone',{lean:.575,crown:-.291,pitch:.33,bank:.13,flatten:-.473,shoulder:.926,collar_m:1.81,reach:8.7,bias:.541,brow:.76,roll:-2.254,notch:.775,spacing:1.905}],
+ ['Horn',{lean:.643,crown:-.671,pitch:.381,bow:.126,bank:.153,chine:.421,twist:.46,shoulder:.98,collar_m:1.548,reach:12.661,notch:1.268,roll:-2.073,beak:1.12,turn_in:.811,bias:.296}],
+ ['Sail',{lean:1.091,crown:-.317,pitch:.348,bow:-.074,bank:.061,chine:-.18,flatten:.35,twist:-1.452,shoulder:.839,collar_m:.873,roll:-1.986,reach:13.12,notch:.691,spacing:2.288}],
+ ['Vessel',{lean:.31,crown:-.718,bow:.102,bank:-.077,chine:-.42,twist:-.617,shoulder:.784,collar_m:2.14,haunch:1.146,reach:8.46,notch:.53,turn_in:.756,jaw:.811,lip_roll:.662,roll:-2.18}],
+ ['Spur',{lean:1.193,crown:-.94,bow:.044,bank:.108,chine:.147,flatten:-.279,twist:1.68,shoulder:.743,collar_m:-.53,beak:1.324,reach:10.76,turn_in:-.313,skew:.687,pitch:.303}],
+ ['Prow',{lean:.92,crown:-.512,pitch:.22,bow:.012,bank:.117,chine:-.372,twist:.387,flatten:-.139,shoulder:1.156,haunch:.958,collar_m:.527,notch:.812,lip_roll:.422,reach:11.751,roll:-2.202,spacing:1.452}],
+ ['Drift',{lean:-.284,crown:.261,bow:.272,bank:.19,pitch:.41,chine:.271,flatten:-.256,twist:-1.38,shoulder:.933,collar_m:1.62,spacing:2.3,lamellae:1.05,beak:.411,roll:-1.936,reach:9.83,notch:.772}],
+ ['Well',{lean:.097,crown:-.094,pitch:.55,bank:.23,bow:-.174,twist:1.128,chine:.5,shoulder:.705,collar_m:-.974,haunch:-.638,jaw:1.161,roll:-1.953,notch:.451,reach:8.318}],
+ ['Lance',{lean:.486,crown:-.451,pitch:.311,bow:.143,bank:.106,chine:-.24,twist:.54,flatten:.233,shoulder:.827,collar_m:.623,haunch:.893,roll:-2.147,notch:1.291,reach:13.546,saddle:.13,bias:.262,jaw:.671,spacing:1.137}],
+ ['Bell',{lean:.89,crown:-.319,pitch:.551,bow:-.19,bank:.315,chine:.343,twist:-.635,flatten:.17,shoulder:1.147,collar_m:1.846,roll:-2.185,saddle:.391,lip_roll:.536,notch:.674,reach:8.53,bias:.313,jaw:1.12,lamellae:.61,spacing:1.888}]]
+reads('familyproof',families41.map(([label,p])=>[label,{...plain41,...p,height:72}]),'Shell','363x391')
+writeFileSync(resolve(root,'families.json'),JSON.stringify(families41.map(([label,p])=>({label,live:{...best40,...p}})),null,2))
+const strong41=[1,3,7,10].map(i=>families41[i])
+reads('carryproof',strong41.flatMap(([label,p])=>[[1,2.98],[1,3.756],[1,7.212],[1,9.43],[3,5.789],[3,6.758],[3,8.73],[3,10.61]].map(([action,t])=>[label+' / '+action,{...plain41,...p,action,sway:.857,inertia:.81,height:78,pan:-.17},t])),'Shell','437x272')
