@@ -1,0 +1,18 @@
+# Camera study copy of ../embers/probe.loft, on the forked swarm here.
+# The swarm alone, with a recorder. Each tick `record` appends the drive
+# state and a 20-ring radial histogram of chamber glow to Probe; `show`
+# prints Probe as exact 24-bit RGB pixel pairs. Render with
+# --preroll record=N --size 2048x96 (see studies.cjs probe()).
+use self::swarm::{swarm_tick}
+struct Word { value: u }
+
+schedule Main {
+  swarm_tick(Dials, Vessel, Sprites)
+  table(Probe, row: Word, capacity: 98304)
+  pass record reads [FrameUniform, Dials, Vessel, Flies] writes [Probe] {
+    dispatch("probe.wgsl", "record", 48)
+  }
+  pass show reads [Probe] writes [Swapchain] {
+    draw("probe-show.wgsl", "screen", "show", vertices: 3, cull: none)
+  }
+}

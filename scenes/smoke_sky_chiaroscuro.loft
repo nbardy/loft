@@ -1,0 +1,57 @@
+# Smoke verification scene exercising stdlib::sky::night_sky, stdlib::sky::planet_clouds,
+# and stdlib::lighting::chiaroscuro together in one pass (CPU loft check + naga validation).
+use stdlib::sky::night_sky::{Galaxy, NIGHT_SKY_FILM_EXPOSURE, milky_way, galaxy_preset, star_blackbody, point_star, dust_extinction, night_sky}
+use stdlib::sky::planet_clouds::{Weather, Clouds, PlanetRelief, LimbAtmosphere, earth_weather, limb_day_air, limb_moonlit_air, cloud_cover, clouds_over, planet_alpine, planet_city_lights, planet_limb_airglow}
+use stdlib::lighting::chiaroscuro::{ChiaroscuroRig, chiaroscuro_aaa, chiaroscuro_sign_pocket, chiaroscuro_baseline, env_earthshine, env_earthshine_tinted, card_bounce_gain, card_rim_gain, card_fill_gain, card_rim_width, drive_bounce_gain, key_sun_radius, key_sun_energy, architectural_pocket, practical_bar_size, practical_radiance, chiaroscuro_balance}
+use stdlib::post::display::{agx_display}
+
+fn sky_exposure() -> f { NIGHT_SKY_FILM_EXPOSURE }
+
+# Verify pure-.loft composition over the stdlib structs and functions.
+fn closing_backdrop(rd: v3, pixel: f) -> rgb {
+  let g = galaxy_preset([0.087, -0.075, 0.993], [0.2765, 0.961, 0.0], 0.85, 3)
+  let hero = point_star(rd, pixel, [0.31, 0.12, 0.94], -1.2, 9500.0)
+  (night_sky(rd, pixel, g) + hero) * NIGHT_SKY_FILM_EXPOSURE
+}
+
+schedule Main {
+  pass orbital_smoke reads [FrameUniform] writes [Swapchain] {
+    draw("smoke_sky_chiaroscuro.wgsl", "screen", "orbital_fragment", vertices: 3, cull: none,
+      sky_src: "../stdlib/sky/night_sky.wgsl",
+      planet_src: "../stdlib/sky/planet_clouds.wgsl",
+      chiaroscuro_src: "../stdlib/lighting/chiaroscuro.wgsl",
+      closing_backdrop_fn: closing_backdrop,
+      milky_way_fn: milky_way,
+      galaxy_preset_fn: galaxy_preset,
+      blackbody_fn: star_blackbody,
+      point_star_fn: point_star,
+      dust_fn: dust_extinction,
+      night_sky_fn: night_sky,
+      exposure_fn: sky_exposure,
+      earth_weather_fn: earth_weather,
+      day_air_fn: limb_day_air,
+      moon_air_fn: limb_moonlit_air,
+      cloud_cover_fn: cloud_cover,
+      clouds_over_fn: clouds_over,
+      alpine_fn: planet_alpine,
+      city_lights_fn: planet_city_lights,
+      limb_airglow_fn: planet_limb_airglow,
+      aaa_rig_fn: chiaroscuro_aaa,
+      pocket_rig_fn: chiaroscuro_sign_pocket,
+      base_rig_fn: chiaroscuro_baseline,
+      env_earthshine_fn: env_earthshine,
+      env_tinted_fn: env_earthshine_tinted,
+      bounce_gain_fn: card_bounce_gain,
+      rim_gain_fn: card_rim_gain,
+      fill_gain_fn: card_fill_gain,
+      rim_width_fn: card_rim_width,
+      drive_gain_fn: drive_bounce_gain,
+      sun_radius_fn: key_sun_radius,
+      sun_energy_fn: key_sun_energy,
+      pocket_fn: architectural_pocket,
+      bar_size_fn: practical_bar_size,
+      practical_rad_fn: practical_radiance,
+      balance_fn: chiaroscuro_balance,
+      display: agx_display)
+  }
+}

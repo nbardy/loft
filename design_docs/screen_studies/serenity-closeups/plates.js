@@ -15,6 +15,12 @@ const plates = {
     Rake: 'The same view with the sun across the lids',
     Cover: 'Replacement panels and pressed ribs',
     Latch: 'Seat, lever and hinge',
+    Keeper: 'Catch, cotter pin and twin rivet lines',
+    Filler: 'Locking cap in the aft service plate',
+    Rail: 'Copper feed at the lower return',
+    Guard: 'Reinforcement at the rear of the cockpit',
+    Saddle: 'Bridge over the cargo shell',
+    Seam: 'Pressed seam beside the inspection light',
     Hinge: 'Looking back towards the bulkhead light',
     Vent: 'Folded lips over the plenum',
     Spine: 'The dorsal conduit and access doors'
@@ -83,7 +89,11 @@ const plates = {
     Glass: 'The pressure vessel under the petals'
   }
 }
-// The first ten lenses also have matched renders of the previous build.
-const matched = ['Neck','Cover','Head','Shoulder','Fin','Flight','Rivets','Glass','Ring','Cowl']
-const studies = [...matched,'Hinge','Blinds','Ridge','Scoop','Vane','Elbow']
-if (typeof module !== 'undefined') module.exports = {plates,studies}
+// Keep the original lenses for the release comparison. The final group
+// adds detail studies that did not have matching camera plates before.
+const matched = ['Neck','Cover','Head','Shoulder','Fin','Flight','Rivets','Glass','Ring','Cowl','Rake','Latch','Hinge']
+const studies = [...matched,'Blinds','Ridge','Scoop','Vane','Elbow','Seam','Keeper','Filler','Saddle','Rail','Guard']
+// These lenses also have native 3840 × 1664 prints. Keep the same
+// 2400 × 1040 samples on both sides of all comparison wipes.
+const prints = ['Neck','Seam','Flight','Rivets']
+if (typeof module !== 'undefined') module.exports = {plates,studies,matched,prints}

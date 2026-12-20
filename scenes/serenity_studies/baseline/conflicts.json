@@ -1,0 +1,76 @@
+[
+ {
+  "t": 14,
+  "box": [
+   0,
+   100,
+   640,
+   420
+  ],
+  "title": "Jet `final` is still a wide fan at 14 s",
+  "text": "At 14 s the final jet is a broad bright X-shaped flare filling the lower left (two lobes crossing at a white core) where the original is a thin plume with a dark edge; at 13.6 s the trail is fuller than the original's with a bright knot midway. It is less blown out than v1's kw-full but the silhouette is still a different shape, and it takes a third of the frame at the moment the ship leaves. The ship and the pull away read less than in the film."
+ },
+ {
+  "t": 3,
+  "box": [
+   200,
+   0,
+   800,
+   520
+  ],
+  "title": "Opening: the quiet dark at 2 to 3 s is gone (smolder-comet, rim, snap tail)",
+  "text": "The film's 2 and 3 s are nearly black with a few dim dots (it breathes). With the rim spread, the comet look and the glow tail the glass is crowded with bright comets round the rim at 1 s, and at 2 and 3 s with dozens of dim streaks with heads over the whole disc: busier, redder, never dark. Mean picture level is 1.4x (2 s) and 1.6x (3 s) the film's; at 1 s and 4 s it is equal. The film's slow pulse becomes a constant flicker."
+ },
+ {
+  "t": 5,
+  "box": [
+   250,
+   0,
+   700,
+   520
+  ],
+  "title": "The chamber at 5 s is a seething orange mass",
+  "text": "At 5 s, just before the lens leaves the throat, the chamber is a red-orange mottled mass (the long tail keeps hundreds of embers lit at once); the film's is dark with sparse dots. Mean level is only 1.1x the film's, so it is texture, not exposure. The drive is pinned to the original trace from 4.5 s, so the launch is not changed by the tail: the launch frames (13.35, 13.6 s) are within 10% of the film's mean level, and the difference there is the jet."
+ },
+ {
+  "t": 10.25,
+  "box": [
+   0,
+   0,
+   720,
+   520
+  ],
+  "title": "Moonlit planet: lacy contrast and a green limb against the ship",
+  "text": "moonlit-clean's ground is a high-contrast lacy white-on-dark pattern with amber lights scattered in it, and the limb has a green airglow line; the film's planet is a dull teal with a thin white limb. The planet is now the busiest thing in the frame at 8.5, 10.25 and 12 s, competing with the ship and with the embers on it. The amber lights are sparse enough that the v1 problem (embers and city lights indistinguishable) is mostly gone."
+ },
+ {
+  "t": 12,
+  "box": [
+   0,
+   150,
+   600,
+   370
+  ],
+  "title": "Embers over the planet and the nozzle plume",
+  "text": "The smolder-comet embers with the snap-and-tail glow are amber darts spread over the globe. On the moonlit planet they read as sparks and no longer as lights, but they still hide the soft nozzle plume the film shows at 12 s, and their spray is much wider than the film's fine dots."
+ },
+ {
+  "t": 15,
+  "box": [
+   300,
+   0,
+   900,
+   420
+  ],
+  "title": "End sky: the band arrives at 15 s and the teal is gone",
+  "text": "starlight-rich shows a dust-lane band and dense stars at 15 s, a second after the jet has left, where the film's sky is plain dark teal mottle; the band is still visible at 17.5 s as the picture fades. Overall level is about the film's (0.058 against 0.056 at 15 s), so it is the pattern, not brightness. The sky is also neutral black, not the film's teal, so the colour changes at 14.5 s against the ship shots before it. The band lies along the departed jet's line."
+ },
+ {
+  "title": "Cut points and exposure (mean picture level, 0 to 1)",
+  "text": "Film to hinge 0.198 to 0.251 (the hinge is lit stronger than the film's wide shot); hinge to studs 0.262 to 0.219; studs to sign 0.219 to 0.012, a drop to near black, which stays at 0.01 to 0.04 for the first two seconds of the sign shot until the lamp warms; sign to cockpit 0.048 to 0.102; cockpit back to the film 0.164 to 0.198. The sign cut is the hard one; the others are within a stop. The film resumes on the frame it left (10.625 s), so the cut back is exact."
+ },
+ {
+  "title": "Frozen world in the inserts",
+  "text": "The four inserts are hull and interior close-ups: in the frames sampled (sheet and the first, middle and last frames of each) the planet, sky, embers and gas are never in frame, so the baseline's picks cannot be seen there. The only difference between the original and the baseline version of an insert is a slight shading change in the studs (the swarm's glow lights the hull): the studs shot is a little darker and less sheened. The swarm is frozen at 10.625 s in all four, as the study built it."
+ }
+]

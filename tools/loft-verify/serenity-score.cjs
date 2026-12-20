@@ -13,8 +13,8 @@ const dialRows = Array.from(require('../../scenes/orbital_burn/fitted-lens.js')(
 const digest = bytes => createHash('sha256').update(bytes).digest('hex')
 
 async function capture() {
-  const plan=JSON.parse(readFileSync(file('plan.json')))
-  const bytes=readFileSync(file('fitted.loftb'))
+  const plan=JSON.parse(readFileSync(file('cinema.json')))
+  const bytes=readFileSync(file('cinema.loftb'))
   assert.equal(digest(bytes),plan.sha256,'Rebuild the bundle and manifest together')
   const prefix=plan.passes.slice(0,4)
   assert.deepEqual(prefix.map(p=>p.name),['feed','drift','signal','collect'])

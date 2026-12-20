@@ -25,6 +25,12 @@ function packAlloy(includeScores=true) {
   // 2x2 boxes so the next level sees precisely the stored slope moments.
   const chain=new Float16Array(words.buffer,(3*at+wear.length)*4)
   chain.set(src)
+  packAlloy.reduce(chain)
+  return words
+}
+// Shared with the portable viewer. Omit the derived levels in transit,
+// then reconstruct the same rounded half floats before hashing the atlas.
+packAlloy.reduce=function reduceScoreLevels(chain){
   let base=0
   for(let n=2048;n>1;n>>=1){
     const dst=base+4*n*n
@@ -35,7 +41,6 @@ function packAlloy(includeScores=true) {
     }
     base=dst
   }
-  return words
 }
 packAlloy.words=(includeScores=true)=>3*87381+349525+(includeScores?2*5592405:0)
 if(typeof module!=='undefined')module.exports=packAlloy

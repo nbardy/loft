@@ -1,0 +1,22 @@
+# Study-only view: the forked sky passes and the film print, with no hull, motes or jets.
+# Same tables as fitted.loft. Use it to inspect the planet; it is not a shot.
+use self::fitted_scene::{fit_scene,print_scene,KeyDepth,SceneDepth,PlateA,PlateB}
+
+struct PlanetRow { value: v4 }
+
+schedule Main {
+  fit_scene(11)
+  table(Planet, row: PlanetRow, capacity: 1)
+  pass sky_a reads [Lens,Vessel,KeyDepth,Planet] writes [PlateA] {
+    draw("planet-sky.wgsl","screen","background",vertices: 3,cull: none,
+      view: "../../orbital_burn/fitted-view.wgsl", sky: "limb.wgsl", study: "planet-study.wgsl", hangar: "../../orbital_burn/hangar.wgsl", sign: "-1.")
+  }
+  pass sky_b reads [Lens,Vessel,KeyDepth,Planet] writes [PlateB] {
+    draw("planet-sky.wgsl","screen","background",vertices: 3,cull: none,
+      view: "../../orbital_burn/fitted-view.wgsl", sky: "limb.wgsl", study: "planet-study.wgsl", hangar: "../../orbital_burn/hangar.wgsl", sign: "1.")
+  }
+  pass empty_depth writes [SceneDepth] {
+    draw("empty-depth.wgsl","nowhere","depthOnly",vertices: 3,cull: none)
+  }
+  print_scene(PlateA,PlateB)
+}

@@ -111,16 +111,16 @@ fn vinylStamp(point: vec2f) -> vec3f {
 }
 
 // All three figures share the mould frame, fixed to the ledge in both
-// viewers. Evaluate derivatives before the material branch. No screen
+// viewers. The same stock footprint filters the scale pattern. No screen
 // coordinates enter the pattern and no implicit texture reads follow.
-fn miniatureFinish(stock: Alloy,p: vec3f,normal: vec3f,tint: vec3f,chart: vec2f,code: f32) -> Alloy {
+fn miniatureFinish(stock: Alloy,p: vec3f,normal: vec3f,tint: vec3f,chart: vec2f,code: f32,foot: AlloyFootprint) -> Alloy {
     var a = stock;
     var n = normal;
-    let dx = dpdx(p);
-    let dy = dpdy(p);
-    let nx = dpdx(n);
-    let ny = dpdy(n);
-    let span = fwidth(chart.x);
+    let dx = foot.dx;
+    let dy = foot.dy;
+    let nx = foot.nx;
+    let ny = foot.ny;
+    let span = abs(foot.du.x)+abs(foot.dv.x);
     // The intervening codes belong to the airframe and service lamps.
     // In particular, 160 must keep the formed steel's normal and roughness.
     let enamel = code==166.;

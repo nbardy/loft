@@ -121,7 +121,10 @@ fn leaf_basis(n: vec3f) -> mat3x3f {
 
 // Heitz's isotropic GGX visible-normal sampler in the local tangent frame.
 fn leaf_sample_vndf(v: vec3f, rough: f32, u: vec2f) -> vec3f {
-    let alpha = rough*rough;
+    return leaf_sample_axes(v,vec2f(rough*rough),u);
+}
+
+fn leaf_sample_axes(v: vec3f, alpha: vec2f, u: vec2f) -> vec3f {
     let vh = normalize(vec3f(alpha*v.xy,v.z));
     let len2 = dot(vh.xy,vh.xy);
     let t1 = select(vec3f(1,0,0),vec3f(-vh.y,vh.x,0)/sqrt(max(len2,1e-20)),len2>0.0);

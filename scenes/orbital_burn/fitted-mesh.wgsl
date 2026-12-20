@@ -7,8 +7,8 @@ struct Fitting { p:vec4f, n:vec4f, rgb:vec4f, plate:vec4f }
 @group(1) @binding(8) var<storage,read> Gear:array<Fitting>;
 // The optional gear sits between the hull and the two glazing draws.
 // Keep the draw boundaries shared by the light, lens and colour passes.
-const HULL_VERTICES=409935u;
-const GEAR_START=1629828u;
+const HULL_VERTICES=467374u;
+const GEAR_START=1890876u;
 const GLASS_START=GEAR_START+15264u;
 fn skipGear(id:u32)->bool {return !hangar && id>=GEAR_START && id<GLASS_START;}
 fn corner(k:u32)->Fitting {

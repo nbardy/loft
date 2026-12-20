@@ -37,7 +37,7 @@ footer{border-top:1px solid var(--metal);padding-top:15px;font-size:14px}footer 
 <div id="stage" role="slider" tabindex="0" aria-label="Earlier image width" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
 <video id="b" playsinline muted preload="auto"></video>
 <div id="earlier"><video id="a" playsinline muted preload="auto"></video></div>
-<div id="rule"></div><span class="badge" id="old">Earlier</span><span class="badge" id="new">Revised</span>
+<div id="rule"></div><span class="badge" id="old">Live</span><span class="badge" id="new">Cinema</span>
 <span id="feedback" aria-live="polite">Loading footage…</span>
 </div>
 <div class="controls">
@@ -48,10 +48,10 @@ footer{border-top:1px solid var(--metal);padding-top:15px;font-size:14px}footer 
 </div>
 <footer>
 <div id="beats" class="cluster"><button data-at="80">Ignition</button><button data-at="328">Glass</button><button data-at="411">Fins</button><button data-at="492">Bank</button><button data-at="528">11 s</button><button data-at="627">Departure</button></div>
-<div id="cuts" class="cluster"><button data-x="100">Earlier</button><button data-x="50">Wipe</button><button data-x="0">Revised</button>
+<div id="cuts" class="cluster"><button data-x="100">Live</button><button data-x="50">Wipe</button><button data-x="0">Cinema</button>
 <select id="focus" aria-label="Magnification"><option value="fit">Fit</option><option value="neck">Neck · 3×</option><option value="pod">Pod · 3×</option><option value="fin">Fin · 3×</option><option value="core">Centre · 3×</option></select></div>
 </footer>
-<div id="guide">Drag the divider or press A, W and B for earlier, wipe and revised. Space plays. Left and right step one frame or move the focused divider. Pause for a matched frame and double-click to magnify. The earlier export comes from 19aa7b72.</div>
+<div id="guide">Drag the divider or press A, W and B for Live, wipe and Cinema. Space plays. Left and right step one frame or move the focused divider. Pause for a matched frame and double-click to magnify. Live shows the previous release at dcd726b1. Cinema includes new metalwork, lights and reflections. Both films use two four-sample coverage passes for the embers.</div>
 </main>
 <script type="application/octet-stream" id="oldMovie">@@EARLIER@@</script>
 <script type="application/octet-stream" id="newMovie">@@REVISED@@</script>
@@ -61,6 +61,7 @@ const a=$('a'),b=$('b'),stage=$('stage'),media=[a,b],fps=48
 const limit=(v,max)=>Math.max(0,Math.min(max,v))
 let ready=false,running=false,cur=492,split=50,move=false
 const inspect=$('live').href.split('?')[0]
+const samples=@@SAMPLES@@
 function wipe(x){
  split=limit(x,100)
  stage.style.setProperty('--split',split+'%')
@@ -77,9 +78,9 @@ function zoom(z,x=.5,y=.5){
 }
 function time(i){
  cur=limit(i,863)
- $('frame').textContent=String(cur).padStart(3,'0')+' / '+(cur/fps).toFixed(3)+' s'
+ $('frame').textContent=String(cur).padStart(3,'0')+' / '+(cur/fps).toFixed(3)+' s · '+samples[cur]+' spp'
  $('seek').value=cur
- $('live').href=inspect+'?view=Flight&time='+(cur/fps)
+ $('live').href=inspect+'?view=Flight&time='+(cur/fps)+'&samples='+samples[cur]
  document.querySelectorAll('[data-at]').forEach(el=>el.classList.toggle('active',+el.dataset.at===cur))
 }
 function feedback(){

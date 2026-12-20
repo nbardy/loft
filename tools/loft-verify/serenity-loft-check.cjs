@@ -235,7 +235,7 @@ async function main() {
     page.on('console', m => {
       if (m.type()==='error') {report.errors.push(m.text());console.error(m.text())}
     })
-    await page.goto(pathToFileURL(file('index.html')).href)
+    await page.goto(pathToFileURL(file('index.html')).href+'?cinema=0&manual=1')
     report.adapter = await page.evaluate(async () => {
       const studio = await window.loftReady
       if (!studio || typeof studio.render!=='function') throw Error('Loft studio failed to initialize')
@@ -243,6 +243,11 @@ async function main() {
       if (!adapter) throw Error('No WebGPU adapter')
       const {vendor,architecture,description,isFallbackAdapter} = adapter.info
       return {vendor,architecture,description,isFallbackAdapter}
+    })
+    report.bundleHash=await page.evaluate(async()=>{
+      const {plan}=await window.loftReady
+      if(plan.tables.Tree!==undefined)throw Error('Expected the Live renderer')
+      return plan.sha256
     })
     console.log(report.adapter)
     assert(!report.adapter.isFallbackAdapter,'Fallback adapter')

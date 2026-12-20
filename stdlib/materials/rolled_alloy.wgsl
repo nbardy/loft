@@ -1,6 +1,14 @@
-// Include in a fragment stage with fn alloy_load(i:u32)->u32 for packAlloy().
+// Include with fn alloy_load(i:u32)->u32 for packAlloy().
 // Supply the position, geometric normal and lights in the same object frame.
-// Call all three material functions before divergent exits for derivatives.
+// For a traced surface supply explicit rest-space derivatives. Fragment
+// callers can keep the implicit wrappers before any divergent exits.
+struct AlloyFootprint {
+    dx:vec3f, dy:vec3f, nx:vec3f, ny:vec3f, du:vec2f, dv:vec2f,
+}
+fn alloyFootprint(p:vec3f,n:vec3f,uv:vec2f)->AlloyFootprint {
+    return AlloyFootprint(dpdx(p),dpdy(p),dpdx(n),dpdy(n),dpdx(uv),dpdy(uv));
+}
+
 const MATTE=0i;
 const ENAMEL=1i;
 const BLUED=2i;
@@ -171,6 +179,10 @@ fn rolledAlloy(p:vec3f,gn:vec3f,pigment:vec3f,finish:i32,uv:vec2f,polished:f32,b
 // For physically modelled returns, latches and fasteners. Follow the long
 // axis of the formed blank, retaining only the small radius of its cut edge.
 fn formedAlloy(p:vec3f,gn:vec3f,pigment:vec3f,finish:i32,uv:vec2f,polished:f32,bakedAccess:f32,formed:bool)->Alloy {
+    return formedAlloyAt(p,gn,pigment,finish,uv,polished,bakedAccess,formed,alloyFootprint(p,gn,uv));
+}
+
+fn formedAlloyAt(p:vec3f,gn:vec3f,pigment:vec3f,finish:i32,uv:vec2f,polished:f32,bakedAccess:f32,formed:bool,foot:AlloyFootprint)->Alloy {
     let panel=finish==ENAMEL || finish==BLUED;
     let copper=finish==COPPER || finish==BRASS;
     let tool=finish==MACHINED || copper || finish==BLACKENED || finish==NICKEL;
@@ -180,12 +192,12 @@ fn formedAlloy(p:vec3f,gn:vec3f,pigment:vec3f,finish:i32,uv:vec2f,polished:f32,b
 
     // Contract normal derivatives against the inverse surface metric.
     // This keeps curvature and the chart bevel independent of camera roll.
-    let dx=dpdx(p);
-    let dy=dpdy(p);
-    let nx=dpdx(gn);
-    let ny=dpdy(gn);
-    let du=dpdx(uv);
-    let dv=dpdy(uv);
+    let dx=foot.dx;
+    let dy=foot.dy;
+    let nx=foot.nx;
+    let ny=foot.ny;
+    let du=foot.du;
+    let dv=foot.dv;
     let x2=max(1.e-12,dot(dx,dx));
     let y2=max(1.e-12,dot(dy,dy));
     let xy=dot(dx,dy);
@@ -315,8 +327,12 @@ fn formedAlloy(p:vec3f,gn:vec3f,pigment:vec3f,finish:i32,uv:vec2f,polished:f32,b
 }
 
 fn wearCoat(a:Alloy,p:vec3f,n:vec3f,chart:vec2f,strength:f32)->Alloy {
-    let dx=dpdx(p);
-    let dy=dpdy(p);
+    return wearCoatAt(a,p,n,chart,strength,alloyFootprint(p,n,chart));
+}
+
+fn wearCoatAt(a:Alloy,p:vec3f,n:vec3f,chart:vec2f,strength:f32,foot:AlloyFootprint)->Alloy {
+    let dx=foot.dx;
+    let dy=foot.dy;
     if strength<=0. {return a;}
     let d=raDetail(RA_WEAR,p/.637,dx/.637,dy/.637,raWeights(n));
     let gradient=d.slope-n*dot(d.slope,n);
@@ -341,9 +357,13 @@ fn wearCoat(a:Alloy,p:vec3f,n:vec3f,chart:vec2f,strength:f32)->Alloy {
 // A maintenance pass leaves long scuffs in the direction the skin was
 // stripped. A larger impression of the same scoring die leaves a broad burr.
 fn scourAlloy(a:Alloy,p:vec3f,n:vec3f,chart:vec2f,paint:vec3f,strength:f32)->Alloy {
-    let dx=dpdx(p);
-    let dy=dpdy(p);
-    let edgeWidth=fwidth(chart);
+    return scourAlloyAt(a,p,n,chart,paint,strength,alloyFootprint(p,n,chart));
+}
+
+fn scourAlloyAt(a:Alloy,p:vec3f,n:vec3f,chart:vec2f,paint:vec3f,strength:f32,foot:AlloyFootprint)->Alloy {
+    let dx=foot.dx;
+    let dy=foot.dy;
+    let edgeWidth=abs(foot.du)+abs(foot.dv);
     if strength<=0. {return a;}
     let w=raWeights(n);
     // The rolling direction is along the keel. Stops, wiped streaks and
@@ -384,8 +404,12 @@ fn scourAlloy(a:Alloy,p:vec3f,n:vec3f,chart:vec2f,paint:vec3f,strength:f32)->All
 }
 
 fn scoreAlloy(a:Alloy,p:vec3f,gn:vec3f,pigment:vec3f,chart:vec2f,strength:f32,polish:f32)->Alloy {
-    let dx=dpdx(p);
-    let dy=dpdy(p);
+    return scoreAlloyAt(a,p,gn,pigment,chart,strength,polish,alloyFootprint(p,gn,chart));
+}
+
+fn scoreAlloyAt(a:Alloy,p:vec3f,gn:vec3f,pigment:vec3f,chart:vec2f,strength:f32,polish:f32,foot:AlloyFootprint)->Alloy {
+    let dx=foot.dx;
+    let dy=foot.dy;
     let fp=sqrt(length(cross(dx,dy)));
     let amount=strength*(1.-.48*polish);
     if amount<=0. {return a;}
@@ -428,6 +452,49 @@ fn scoreAlloy(a:Alloy,p:vec3f,gn:vec3f,pigment:vec3f,chart:vec2f,strength:f32,po
     let peakFit=r4*coverage*variance/max(1.e-10,r4*coverage+(1.-coverage)*variance);
     let unresolved=smoothstep(2.,8.,fp*(2048./.416));
     b.rough=min(1.,sqrt(sqrt(r4+mix(scale*residual,peakFit,unresolved))));
+    return b;
+}
+
+// Brush a field of fine cuts along a unit stock direction. A compressed
+// texture coordinate stretches the marks. Its transpose also acts on the
+// slopes, so the grooves get longer without growing deeper. Stock lengths
+// are in the same units as p. The die stores the two-axis residual energy.
+fn brushAlloyAt(a:Alloy,p:vec3f,gn:vec3f,axis:vec3f,pitch:f32,aspect:f32,
+                 gain:f32,foot:AlloyFootprint)->Alloy {
+    if gain<=0. {return a;}
+    let r=1./max(1.,aspect);
+    let stretch=(1.-r)*axis;
+    let x=foot.dx-stretch*dot(axis,foot.dx);
+    let y=foot.dy-stretch*dot(axis,foot.dy);
+    let q=(p-stretch*dot(axis,p))/pitch;
+    let field=raDetail(RA_DIE,q,x/pitch,y/pitch,raWeights(gn));
+    let slope=gain*(field.slope-stretch*dot(axis,field.slope));
+    var b=a;
+    b.normal=normalize(a.normal-(slope-gn*dot(gn,slope)));
+    let t=raTangent(b.normal,a.tangent);
+    let v=cross(b.normal,t);
+    let tool=vec2f(dot(t,axis),dot(v,axis));
+
+    // In the local tangent plane add the covariance of the lost slopes
+    // to the existing GGX widths. The draw can cross an earlier pass at
+    // any angle. Keeping only the diagonal would rotate the glint at 45°.
+    let variance=.5*gain*gain*field.response.x;
+    let width=a.rough*a.rough*vec2f(1./(1.+a.aniso),1.+a.aniso);
+    let k=variance*(r*r-1.);
+    let d=width*width+variance+k*tool*tool;
+    let xy=k*tool.x*tool.y;
+    let avg=.5*(d.x+d.y);
+    let spread=length(vec2f(.5*(d.x-d.y),xy));
+    let lo=max(.000016,avg-spread);
+    let hi=max(lo,avg+spread);
+    let dir=select(vec2f(-xy,d.x-lo),vec2f(d.y-lo,-xy),d.x<=d.y);
+    b.tangent=t;
+    if dot(dir,dir)>1.e-18 {b.tangent=normalize(t*dir.x+v*dir.y);}
+    b.rough=min(1.,sqrt(sqrt(sqrt(lo*hi))));
+    b.aniso=sqrt(sqrt(hi/lo))-1.;
+    let cut=clamp(gain*field.response.y,-.52,.62);
+    b.base=mix(b.base,vec3f(.539,.562,.58),max(0.,cut))*(1.+.33*min(0.,cut));
+    b.metal=mix(b.metal,.979,max(0.,cut));
     return b;
 }
 

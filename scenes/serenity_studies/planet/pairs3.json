@@ -1,0 +1,6 @@
+[
+ {"variant":"clean","time":10.25,"box":[0,0,900,400],"photo":"cloud-oblique.webp","photo_box":[500,640,1900,1260],"caption":"clean, 10.25 s, 100% at 2400 (out of focus in the film) · an ISS oblique cloud field"},
+ {"variant":"clean","time":10.25,"box":[0,0,900,400],"photo":"earth-night-a09.jpg","photo_box":[100,320,860,620],"caption":"clean, 10.25 s · a09 under a full moon"},
+ {"variant":"cells","time":10.25,"box":[0,0,900,400],"photo":"cloud-open-cells.webp","photo_box":[0,900,1400,1520],"caption":"cells, 10.25 s · open and closed marine cells (MODIS)"},
+ {"variant":"cells","time":10.25,"box":[0,0,900,400],"photo":"cloud-popcorn.webp","photo_box":[300,700,1700,1320],"caption":"cells, 10.25 s · popcorn convection with clear river lanes (ISS)"}
+]

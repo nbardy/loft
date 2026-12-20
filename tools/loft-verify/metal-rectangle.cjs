@@ -16,6 +16,9 @@ const code=readFileSync('stdlib/materials/rolled_alloy.wgsl','utf8')+
   readFileSync('stdlib/lighting/strip_visibility.wgsl','utf8')+`
 // Two opposing slopes, then their packed one-texel parent.
 fn alloy_load(i:u32)->u32 {
+    // A fully unresolved die. Both slopes average to zero, but their
+    // second moment is 1/32 (binary16 0x2800) in every parent texel.
+    if i>=RA_DIE {return select(0u,0x2800u,(i&1u)==1u);}
     if i==4u {return 128u|(128u<<8u)|(128u<<16u)|(73u<<24u);}
     let x=select(176u,80u,(i&1u)==0u);
     return x|(128u<<8u)|(128u<<16u)|(51u<<24u);
@@ -103,6 +106,15 @@ fn compare(@builtin(workgroup_id) id:vec3u,@builtin(local_invocation_index) lane
             results[6369u+id.x]=vec4f(s.x,m.x,
                 sqrt(sqrt(s.w-.5*dot(s.xy,s.xy))),
                 sqrt(sqrt(m.w-.5*dot(m.xy,m.xy))));
+            // Cross the original draw at oblique angles. As the narrow axis
+            // changes sides it must retain the mixed moment, not just x and y.
+            var foot:AlloyFootprint;
+            foot.dx=side;
+            foot.dy=vec3f(0.,1.,0.);
+            let angle=3.14159265*f32(id.x)/32.;
+            let tool=vec3f(cos(angle),sin(angle),0.);
+            let sheet=brushAlloyAt(sample,vec3f(0.),normal,tool,1.,4.,.5,foot);
+            results[6402u+id.x]=vec4f(sheet.tangent.xy,sheet.rough,sheet.aniso);
         }
     }
 }`
@@ -120,7 +132,7 @@ async function main(){
         const errors=(await module.getCompilationInfo()).messages.filter(m=>m.type==='error')
         if(errors.length)throw Error(errors.map(e=>e.lineNum+' '+e.message).join('\n'))
         const pipe=await device.createComputePipelineAsync({layout:'auto',compute:{module,entryPoint:'compare'}})
-        const B=GPUBufferUsage, size=33*24*4*32+66*16
+        const B=GPUBufferUsage, size=33*24*4*32+99*16
         const out=device.createBuffer({size,usage:B.STORAGE|B.COPY_SRC})
         const read=device.createBuffer({size,usage:B.COPY_DST|B.MAP_READ})
         const bytes=Uint8Array.from(atob(data),c=>c.charCodeAt(0))
@@ -141,7 +153,7 @@ async function main(){
     assert(samples.every(Number.isFinite))
     // A mean of opposed slopes is flat. Filtering roughness independently
     // would leave the mirror just as sharp across this whole sweep.
-    const stock=samples.slice(6369*4)
+    const stock=samples.slice(6369*4,6402*4)
     for(let i=0;i<33;i++){
       const slope=-.1+.2*i/32
       const moment=.2**4+.5*.1**2
@@ -150,6 +162,22 @@ async function main(){
       expected.forEach((v,k)=>assert(Math.abs(stock[4*i+k]-v)<1e-5,'Incorrect slope filtering at '+i+' channel '+k))
     }
     console.log('Opposing slopes, roughness at left, midpoint and right',stock[2],stock[66],stock[130])
+    // Reconstruct the covariance from the returned principal widths and
+    // compare with direct addition of two independent rotated slope fields.
+    // This catches an off-axis glint rotating back onto the texture axes.
+    let maxError=0
+    for(let i=0;i<=32;i++){
+      const [x,y,rough,aniso]=samples.slice((6402+i)*4,(6403+i)*4)
+      assert(Math.abs(x*x+y*y-1)<1e-5,'Invalid brush frame at '+i)
+      const a=Math.PI*i/32,c=Math.cos(a),s=Math.sin(a)
+      const lo=rough**4/(1+aniso)**2,hi=rough**4*(1+aniso)**2
+      const seen=[lo*x*x+hi*y*y,(lo-hi)*x*y,lo*y*y+hi*x*x]
+      const v=1/256
+      const expected=[.18**4/1.52**2+v*(s*s+c*c/16),-v*15/16*c*s,.18**4*1.52**2+v*(c*c+s*s/16)]
+      maxError=Math.max(maxError,...seen.map((z,k)=>Math.abs(z-expected[k])))
+    }
+    assert(maxError<2e-7,'Brush covariance changed by '+maxError)
+    console.log('Crossed brush max covariance error',maxError)
     const edge=samples.slice(6336*4,6369*4)
     let e2=0,peak=0
     for(let i=0;i<33;i++){

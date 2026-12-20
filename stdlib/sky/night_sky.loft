@@ -1,0 +1,55 @@
+# Band-limited procedural night sky: sub-pixel analytically spread point stars,
+# Gaia eDR3 + Tycho-2 magnitude layers with zoom-invariant continuum hand-off,
+# and k^-2.7 lognormal Milky Way dust lanes without brown fog.
+# Include `stdlib/sky/night_sky.wgsl` in passes that call these functions.
+# Radiance output is in V = 0 stars per steradian (1 S10 = 0.328; film exposure ~1.3e-4).
+
+# context Milky Way orientation, dust depth, star density, PSF pixel sigma, magnitude range, and glare.
+pub struct Galaxy {
+  centre: v3,
+  pole: v3,
+  dust: f,
+  clouds: f,
+  bulge: f,
+  star_density: f,
+  star_size: f,
+  min_mag: f,
+  max_mag: f,
+  glare: f,
+  seed: u
+}
+
+# Film-calibrated exposure factor converting V=0 stars/sr to scene linear radiance.
+pub const NIGHT_SKY_FILM_EXPOSURE: f = 0.00013
+
+# context Default calibrated Milky Way galaxy (Round 5 fog-free starlight preset).
+pub fn milky_way() -> Galaxy =
+  wgsl() -> Galaxy { return milky_way(); }
+
+# context Concise Galaxy constructor from galactic centre, pole, dust scale, and realization seed.
+pub fn galaxy_preset(centre: v3, pole: v3, dust: f, seed: u) -> Galaxy =
+  wgsl(centre: v3, pole: v3, dust: f, seed: u) -> Galaxy {
+    return galaxy_preset(centre, pole, dust, seed);
+  }
+
+# context Unit-luminance linear RGB blackbody star colour for temperature in Kelvin (2600..20000 K).
+pub fn star_blackbody(kelvin: f) -> rgb =
+  wgsl(kelvin: f) -> rgb { return star_blackbody(kelvin); }
+
+# context Footprint-conserving, sub-pixel analytically spread point star in V=0 stars/sr units.
+pub fn point_star(rd: v3, pixel: f, at: v3, magnitude: f, kelvin: f) -> rgb =
+  wgsl(rd: v3, pixel: f, at: v3, magnitude: f, kelvin: f) -> rgb {
+    return point_star(rd, pixel, at, magnitude, kelvin);
+  }
+
+# context Gauss-Hermite folded interstellar dust transmittance (x=T_V, y=tau_eff, z=coarse_field).
+pub fn dust_extinction(rd: v3, pixel: f, galaxy: Galaxy) -> v3 =
+  wgsl(rd: v3, pixel: f, galaxy: Galaxy) -> v3 {
+    return dust_extinction(rd, pixel, galaxy);
+  }
+
+# context Band-limited night sky radiance in V=0 stars/sr; large pixel (~0.3 rad) gives sky-lighting mean.
+pub fn night_sky(rd: v3, pixel: f, galaxy: Galaxy) -> rgb =
+  wgsl(rd: v3, pixel: f, galaxy: Galaxy) -> rgb {
+    return night_sky(rd, pixel, galaxy);
+  }

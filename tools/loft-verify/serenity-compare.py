@@ -155,9 +155,18 @@ def compare_flights(out):
             raise ValueError(f"{label} has no embedded MP4")
         return stream[1]
 
-    baseline = "19aa7b72:" + page.as_posix()
+    baseline = "dcd726b1:" + page.as_posix()
     old = movie(subprocess.check_output(["git", "show", baseline]), baseline)
-    new = movie(page.read_bytes(), page)
+    release = page.read_bytes()
+    new = movie(release, page)
+    # The shot changes budget during the flight. Preserve the exposure
+    # of the exact frame when going from a paused wipe to the 3D view.
+    counts = re.search(rb'<script type="application/json" id="exposures">([^<]+)</script>', release)
+    if counts is None:
+        raise ValueError(f"{page} has no Cinema exposure record")
+    samples = json.loads(counts[1])
+    if not isinstance(samples, list) or len(samples) != 864 or any(type(n) is not int or n < 1 for n in samples):
+        raise ValueError("Expected one positive sample count per frame")
     if old == new:
         raise ValueError("The two releases contain the same movie")
     out.mkdir(parents=True, exist_ok=True)
@@ -167,6 +176,7 @@ def compare_flights(out):
     path = quote(Path(os.path.relpath(gallery, out)).as_posix()).encode()
     template = Path(__file__).with_suffix(".html").read_bytes()
     target.write_bytes(template.replace(b"@@GALLERY@@", path)
+                       .replace(b"@@SAMPLES@@", json.dumps(samples).encode())
                        .replace(b"@@EARLIER@@", old).replace(b"@@REVISED@@", new))
     print(target)
 
@@ -174,7 +184,7 @@ def compare_flights(out):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--flight", action="store_true",
-                        help="compare the shipped movie to 19aa7b72 without re-rendering")
+                        help="compare the shipped movie to dcd726b1 without re-rendering")
     parser.add_argument("--reference", type=Path, default=Path("out/serenity-flight-1215/aa/final.rgba"))
     parser.add_argument("--out", type=Path, default=Path("out/fitted-loft"))
     parser.add_argument("--native", type=Path, help="defaults to native.png in --out")
