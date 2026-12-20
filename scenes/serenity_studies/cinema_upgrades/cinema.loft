@@ -8,8 +8,10 @@ use stdlib::render::atrous_split::{atrous_filter,DiffuseB,GlossyB}
 
 param cinema_pixels: u = 624000 in 1..8294400
 
+param cinema_samples: u = 1 in 1..1000000
+
 struct Block { value: v4 }
-struct FilmPath { diffuse: v4, glossy: v4, direct: v4, state: v4 }
+struct FilmPath { diffuse: v4, glossy: v4, direct: v4, albedo: v4, f0: v4, geometry: v4, state: v4 }
 
 schedule posed_mesh(rows) {
   table(Tree,row: Block,capacity: rows)
@@ -47,7 +49,7 @@ schedule sample_mesh(world,batch,depth,radius,focus) {
     dispatch("exposure.wgsl","beginExposure",1,view: "../../orbital_burn/fitted-view.wgsl")
   }
   pass trace_mesh reads [FrameUniform,Lens,Vessel,Vertices,Gear,Tree,Stock,Exposure,KeyDepth,BulbMean] writes [Paths] {
-    dispatch("trace.wgsl","trace",Pixels,world: world,depth: depth,
+    dispatch("trace.wgsl","trace",Pixels,repeat: cinema_samples,history: "history.wgsl",world: world,depth: depth,
       view: "../../orbital_burn/fitted-view.wgsl",geometry: "../../orbital_burn/fitted-mesh.wgsl",bvh: "../../../stdlib/render/indexed_bvh.wgsl",
       sampling: "../../../stdlib/sampling/pmj02.wgsl",adaptive: "../../../stdlib/sampling/adaptive_confidence.wgsl",
       layers: "../../../stdlib/materials/layers.wgsl",pbr_layers: "../../../stdlib/materials/pbr_layers.wgsl",
@@ -60,8 +62,8 @@ schedule sample_mesh(world,batch,depth,radius,focus) {
       instruments: "../../orbital_burn/instruments.wgsl",finish: "../ship_look/finish.wgsl",lamps: "../../orbital_burn/fitted-lamps.wgsl",
       strip: "../../../stdlib/lighting/strip_visibility.wgsl")
   }
-  pass expose_mesh reads [FrameUniform,Exposure] writes [Paths,CinemaDiffuse,CinemaGlossy,CinemaAlbedo,CinemaF0,CinemaGeometry,CinemaKey] {
-    dispatch("accumulate.wgsl","accumulate",Pixels,adaptive: "../../../stdlib/sampling/adaptive_confidence.wgsl")
+  pass expose_mesh reads [FrameUniform,Exposure,Paths] writes [CinemaDiffuse,CinemaGlossy,CinemaAlbedo,CinemaF0,CinemaGeometry,CinemaKey] {
+    dispatch("accumulate.wgsl","accumulate",Pixels,history: "history.wgsl")
   }
 }
 

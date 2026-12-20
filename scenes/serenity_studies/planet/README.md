@@ -37,7 +37,9 @@ a pixel cone and distances in km for Earth or equatorial radii for the giant.
   the blue edge. The 245 km oxygen layer is much fainter. Neither is a screen-space stripe.
 - Compare the day and night shores. Both use the same procedural terrain. Moonlight changes
   the exposure and illuminant. Settlement emission stops at sea level and travels through
-  the same clouds as reflected light.
+  the same clouds as reflected light. Check the snow in the foreground of the glint view.
+  The width of a valley accounts for its slope across the pixel footprint so steep banks
+  keep a continuous edge.
 - On the giant, the thin foreground ring and broad bands of shadow are different views of
   one radial optical-depth profile. The camera sees the rings closer to edge-on than the sun.
 
@@ -47,8 +49,12 @@ midpoint. Surface relief changes shading and local visibility on a spherical gro
 The study uses synthetic geography and colors chosen for the film, without satellite
 texture maps or spectral calibration.
 
-Cinema reads the baseline picks into Lens rows 18 and 19. A quick check of the same
-environment on primary rays is
+Cinema reads the baseline picks into Lens rows 18 and 19. The driver sets
+`cinema_samples` on the trace dispatch. The camera and weather stay fixed while each
+pixel accumulates its samples, then the denoiser runs once. A cut or change of sky
+resets the history. At 3840 × 2160 the history buffer alone uses 886 MiB. The driver
+requests the exclusive GPU slot for that size. To check the environment on primary rays
+at preview resolution, run
 
 ```sh
 LOFT="$HOME/git/loft/target/lab/loft" node scenes/serenity_studies/cinema_upgrades/render.cjs render \

@@ -1,7 +1,5 @@
 // Track Lens[13..19] in Exposure[61..67]. Changing the sky must invalidate
 // accumulated radiance and adaptive convergence just like a camera cut.
-// Exposure[64] carries adaptive sampling controls (minSpp, tol, rawRelax, heatmapMax)
-// so expose_mesh can read them without adding a 9th storage buffer binding.
 {{VIEW}}
 @group(1) @binding(3) var<storage,read> Dials:array<vec4u>;
 @group(1) @binding(4) var<storage,read_write> Exposure:array<vec4u>;
@@ -35,5 +33,8 @@ fn beginExposure() {
     for(var i=0u;i<16u;i++){Exposure[45u+i]=Gas[i];}
     let stepPx=max(1u,u32(Lens[11].w));
     same=same && Exposure[0].y==stepPx;
-    Exposure[0]=vec4u(select(1u,Exposure[0].x+1u,same),stepPx,0u,0u);
+    // The trace pass repeats within this exposure. Invalidate each pixel once
+    // on a cut even when it converged before the last sample of the old view.
+    let epoch=Exposure[0].x+select(1u,0u,same);
+    Exposure[0]=vec4u(epoch,stepPx,0u,0u);
 }

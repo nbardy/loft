@@ -2,7 +2,6 @@
 //   - Lens[17].x: Multi-Scattering GGX energy compensation (Lazarov/Karis E + Turquin boost)
 //   - Lens[17].y: Thin-Film Thermal Oxidation Iridescence (Belcour & Barla Airy phase)
 //   - Lens[17].z: Dual-Lobe Dielectric Clearcoat over enamel & painted figures
-//   - 64-byte CineRecord with persistent adaptive-sampling state.
 const CINE_END=0u;
 const CINE_ALLOY=1u;
 const CINE_SHEET=2u;
@@ -164,14 +163,4 @@ fn cineTrace(px:vec2u,index:u32,first:CineRay,depth:u32)->CineResult {
         }
     }
     return result;
-}
-
-struct CineRecord {
-    d:vec3f, material:u32, s:vec3f, shape:u32, key:vec3f, depth:u32, state:vec4f,
-}
-fn cinePack(r:CineResult)->CineRecord {
-    let material=pack4x8unorm(vec4f(sqrt(max(vec3f(0.),r.pigment)),r.metal));
-    let shape=pack4x8unorm(vec4f(.5+.5*r.geometry.xyz,r.rough));
-    let depth=(bitcast<u32>(r.geometry.w)&0xffffff00u)|u32(saturate(r.transmission)*255.+.5);
-    return CineRecord(r.diffuse,material,r.glossy,shape,r.direct,depth,vec4f(0.));
 }

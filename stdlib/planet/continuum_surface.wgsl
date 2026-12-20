@@ -84,9 +84,14 @@ fn geoRelief(p: vec3f, fp: f32) -> vec4f {
         // banks leave a steep scarp and a long dip slope around each cut.
         let slope = transpose(turn)*field.xyz*freq + .58*rock.xyz;
         let s = field.w + .58*(rock.w-1.);
-        let cut = 1./(1.+7.*s*s);
+        // The bed narrows on steep slopes even when the parent octave is
+        // resolved. Broaden the Lorentzian with the projected pixel and
+        // preserve its area, or the shaded bank breaks into isolated dots.
+        let ds = slope+dot(slope,strike)*fold.xyz/164.+dot(slope,slip)*fault.xyz/46.;
+        let width = sqrt(1.+(7./6.)*fp*fp*dot(ds,ds));
+        let cut = width/(width*width+7.*s*s);
         let bank = 1./(1.+abs(s));
-        let incision = vec4f((-9.52*s*cut*cut-.16*bank*bank)*slope,.68*cut+.16*(1.-s*bank));
+        let incision = vec4f((-9.52*s*cut*cut/width-.16*bank*bank)*slope,.68*cut+.16*(1.-s*bank));
         // The mean incised fraction is in the base height.
         let w = gain*(1.-smoothstep(.105,.32,freq*fp));
         let lift = 1.+w*(.405-incision.w);

@@ -253,11 +253,11 @@ function runBatchFile(batchFile) {
         'render', GRAPH,
         '--size', job.size,
         '--set', `cinema_pixels=${job.pixels}`,
+        '--set', `cinema_samples=${job.samples}`,
         '--time', String(job.time),
         '--out', tmpOut,
         '--preroll', job.preroll,
       ]
-      if (job.samples > 1) args.push('--repeat', `open_exposure..expose_mesh=${job.samples}`)
       for (const [k, f] of Object.entries(job.tables)) args.push('--table', `${k}=${f}`)
       const t0 = Date.now()
       execFileSync(LOFT, args, { stdio: ['ignore', 'ignore', 'inherit'] })
@@ -296,11 +296,14 @@ function cmdRender(variants, cameras, opts) {
   const batchDir = mkdir(path.join(CACHE, 'batches'))
   const chunks = []
   for (let i = 0; i < missing.length; i += opts.batch) chunks.push(missing.slice(i, i + opts.batch))
-  console.log(`Queued ${missing.length} frame(s) across ${chunks.length} GPU batch(es) via agent-build --gpu-burst --mem 1 --max-minutes 5.`)
+  console.log(`Queued ${missing.length} frame(s) across ${chunks.length} GPU batch(es) via agent-build.`)
   for (const [bi, chunk] of chunks.entries()) {
     const bf = path.join(batchDir, `batch-${Date.now()}-${bi}.json`)
     fs.writeFileSync(bf, JSON.stringify(chunk, null, 2))
-    const args = ['--gpu-burst', '--gpu-util', '50', '--cpu-cores', '2', '--mem', '1', '--max-wait', '45', '--max-minutes', '5', 'Cinema adaptive PBR batch', 'node', path.relative(ROOT, __filename), '_batch', '--file', bf]
+    const gate = chunk.some(j => j.pixels >= 3840 * 2160)
+      ? ['--gpu', '--mem', '4']
+      : ['--gpu-burst', '--gpu-util', '50', '--mem', '1', '--max-minutes', '5', 'Cinema adaptive PBR batch']
+    const args = [...gate, '--cpu-cores', '2', '--max-wait', '45', 'node', path.relative(ROOT, __filename), '_batch', '--file', bf]
     if (opts.dryRun) console.log('DRY RUN:', AGENT_BUILD, args.join(' '))
     else execFileSync(AGENT_BUILD, args, { stdio: 'inherit' })
   }
