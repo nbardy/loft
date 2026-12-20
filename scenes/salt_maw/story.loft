@@ -265,6 +265,10 @@ param throw_m: f = 23.5 in 2..30
 param tear: f = 0.78 in 0..1.5
 param fines: f = 0.126 in 0..1
 fn sheet_launch() -> v4 { [curtain,throw_m,tear,fines] }
+# Portion of the curtain that breaks free and its terminal fall speed.
+param winnow: f = 0 in 0..1
+param settle_mps: f = 6.7 in 4..12
+fn separation() -> v2 { [winnow,settle_mps] }
 param suspension: f = 1 in 0..1
 param opacity: f = 1.35 in 0..4
 param backlight: f = 0.84 in 0..2
@@ -365,7 +369,7 @@ schedule Main {
   table(LandingGrid,row: PrintRow,capacity: 961849)
   table(Flights,row: Ejection,capacity: 147456)
   pass wind_changed reads [FrameUniform] writes [FlightStamp] {
-    dispatch("weather_key.wgsl","mark",1,sheet: sheet_launch,domain: domain,weather: weather,rest: rest_pose,rig: rig,dive: dive,push: push,body: body,bands: bands,contour: contour,flex: flex,replacement: replacement,
+    dispatch("weather_key.wgsl","mark",1,sheet: sheet_launch,separation: separation,domain: domain,weather: weather,rest: rest_pose,rig: rig,dive: dive,push: push,body: body,bands: bands,contour: contour,flex: flex,replacement: replacement,
       stage: stage,valves: valves,form: build_form,character: character,wear: erosion,profiles: profiles,structure: structure,hood: hood,flight: flight,dentition: dentition,mixing: blend_beds)
   }
   pass empty_grid reads [FrameUniform,FlightStamp] writes [LandingGrid] {
@@ -373,6 +377,7 @@ schedule Main {
   }
   pass launch_sand reads [FrameUniform,FlightStamp,BurrowSpine,SandHistory,SpringLag] writes [Flights,LandingGrid] {
     dispatch("launch.wgsl","eject",2304,sheet: sheet_launch,fan: "fan.wgsl",
+      separation: separation,disperse: "disperse.wgsl",drag: "../../stdlib/physics/sand_drag.wgsl",
       ballistic: "../../stdlib/physics/sand_curtain.wgsl",arc: arc,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,dive: dive,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",ovalize: "../../stdlib/motion/ovalize.wgsl",body: body,bands: bands,replacement: replacement,contour: contour,
       lag: "../../stdlib/motion/inertia_sample.wgsl",follow: "follow_tip.wgsl",flex: flex,profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",dentition: dentition,
@@ -418,6 +423,7 @@ schedule Main {
   }
   pass drift reads [FrameUniform,SandHistory,BurrowSpine,SandPatch,Flights,Sources,Pressure] writes [DustDensity,AirGrains] {
     dispatch("transit.wgsl","transit",1728,mass: "cloud_mass.wgsl",arc: arc,stage: stage,valves: valves,clouds: fog_settings,feeding: feeding,current: current,
+      separation: separation,disperse: "disperse.wgsl",drag: "../../stdlib/physics/sand_drag.wgsl",
       saltation: loose_grains,hops: "saltation.wgsl",
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",plume: plume,grid: "voxel.wgsl",
       domain: domain,weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",

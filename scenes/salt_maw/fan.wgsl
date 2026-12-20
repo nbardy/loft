@@ -36,5 +36,6 @@ fn from_sheet(i:u32,start:f32,phase:f32,front:vec4f)->Launch {
     let v=launch+fuzz;
     let horizontal=n*v.x+tangent*v.z;
     let p=vec3f(n.x*r,forecast(r*n,start)+.026,n.y*r);
-    return Launch(p,vec3f(horizontal.x,v.y,horizontal.y),start,4.);
+    let limit=u32(round(separation().x*49152.));
+    return Launch(p,vec3f(horizontal.x,v.y,horizontal.y),start,select(4.,5.,release_rank(i)<limit));
 }

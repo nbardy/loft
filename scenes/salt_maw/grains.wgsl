@@ -44,9 +44,12 @@ fn sunlight(p:vec3f)->f32 {
     var area=plume().y*radius*radius;
     var pale=mote.d.w;
     let i=idx/6u;
-    if i<49152u && Flights[i].record.z==4. {
+    if i<49152u && Flights[i].record.z>=4. {
         let m=Flights[i].record.y*(1360./393216.);
-        let resolved=m*(1.-weight*{{SHEET}}().w);
+        // Detached dust contributes its entire weight to the volume.
+        // A second resolved footprint would turn talc back into grit.
+        let fine=select({{SHEET}}().w,1.,Flights[i].record.z==5.);
+        let resolved=m*(1.-weight*fine);
         if resolved<=0. {return hidden();}
         radius=(.046+.057*pale)*sqrt(st.w);
         // The elliptical footprint ends at radius three. Its projected

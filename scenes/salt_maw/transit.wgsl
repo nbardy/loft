@@ -22,6 +22,9 @@ fn climate()->vec4f {return {{WEATHER}}();}
 {{PATCH}}
 {{DEPOSIT}}
 {{TERRAIN}}
+fn separation()->vec2f{return {{SEPARATION}}();}
+{{DISPERSE}}
+{{DRAG}}
 struct Ejection { start:vec4f, velocity:vec4f, record:vec4f }
 fn inward(u:f32,a:f32,r:vec4f,h:vec4f,throat:BurrowFrame,t:f32)->vec3f {
     // Let the sheet slide across the bank before detaching. The angular
@@ -105,9 +108,10 @@ fn add_cloud(cell:u32,units:u32){atomicAdd(&DustDensity[cell],units);}
         let age=t-f.start.w;
         if age<0. || age>f.velocity.w {return;}
         let wind=vec3f(climate().x,0,climate().y);
-        p=ballistic_grain(f.start.xyz,f.velocity.xyz,age)+wind*wind_time(age);
+        let release=split_age(i,f.record.z,f.velocity.y);
+        p=sand_flight(f.start.xyz,f.velocity.xyz,age,wind,release);
         let previous=max(0.,age-{{CURRENT}}().z);
-        q=ballistic_grain(f.start.xyz,f.velocity.xyz,previous)+wind*wind_time(previous);
+        q=sand_flight(f.start.xyz,f.velocity.xyz,previous,wind,release);
         if p.y<bed(p.xz,t) {return;}
         scale*=select(.78,1.18,f.record.y>1.);
         pale*=.74+.42*r.y;

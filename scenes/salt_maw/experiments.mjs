@@ -1198,3 +1198,34 @@ plan('cataract',[0,.083,.238,.64,1].flatMap(fines=>[1.728,2.153,2.834,3.673].map
 const foot47=level({...burst47,pan:-.648,rise:-.129,height:29.3,yaw:.284,focal_mm:42.71,foredune:0,stock:8,tear:1.023,fines:.094},7.21)
 plan('rind',[1.772,2.261,2.618,3.055,3.72,4.028].flatMap(t=>[0,.443,.78,1.478].map(sun=>[t+' s    /    '+Math.round(sun*57.296)+' deg',{...foot47,sun},t])),'906x601')
 plan('fragile',[1.689,2.174,2.669,3.063].flatMap(t=>[0,.01,.021,.034,.0416].map(shutter=>[t+' s    /    '+Math.round(1000*shutter)+' ms',{...foot47,shutter,cloud_view:4},t])),'781x469')
+
+function logTables(name,base,cases,size){
+ const jobs=cases.flatMap(([label,p,t,fields])=>fields.split(' ').map(dump=>({
+    label,live:{...base,...p},t,size,dump,ext:'.png'
+ })))
+ writeFileSync(resolve(root,name+'.json'),JSON.stringify(jobs.map((j,i)=>({...j,id:name+String(i).padStart(3,'0')})),null,2))
+}
+const winnow48={...burst47,winnow:.375,settle_mps:6.7,wind_x:-3.61,wind_z:1.317}
+const edges48={...foot47,tear:.906,throw_m:24.17,winnow:.4375,settle_mps:6.71,wind_x:-3.61,wind_z:1.317}
+const stress48={throw_m:30,impulse:1.32,winnow:1,wind_x:-6.92,wind_z:-5.75}
+logTables('liftproof',{...witness47,winnow:.375,settle_mps:6.7,wind_x:-3.61,wind_z:1.317},[
+ ['Unbroken',{winnow:0},3.044,'Flights'],
+ ['Mixed',{},3.044,'Flights LandingGrid AirGrains DustDensity Pebbles'],
+ ['Roll',{yaw:1.1},2.101,'Flights AirGrains'],
+ ['Start',{},1.383,'AirGrains'],
+ ['Drop',{},4.131,'AirGrains'],
+ ['Powder',{fines:1},3.044,'Flights Pebbles DustDensity'],
+ ['Drift',{wind_x:5.08},3.044,'Flights AirGrains LandingGrid'],
+ ['Slow',{settle_mps:4},3.044,'Flights AirGrains LandingGrid'],
+ ['Fast',{settle_mps:12},3.044,'Flights AirGrains LandingGrid'],
+ ['Low',{...stress48,settle_mps:4},6.998,'Flights AirGrains LandingGrid'],
+ ['High',{...stress48,settle_mps:12},6.998,'Flights AirGrains LandingGrid'],
+ ['Half',{winnow:.5},3.044,'Flights'],
+ ['Quarter',{winnow:.25},3.044,'Flights'],
+ ['Return',{},3.044,'Flights LandingGrid AirGrains']
+],'387x229')
+const instants48=[1.735,2.258,2.731,3.123,3.755,4.305]
+plan('winnow',instants48.flatMap(t=>[0,.225,.375,.625,1].map(winnow=>[t+' s    /    '+100*winnow+' %',{...winnow48,winnow},t])),'854x457')
+plan('embers',[2.054,2.573,3.178,3.81,4.55].flatMap(t=>[4,6.7,9.4,12].map(settle_mps=>[t+' s    /    '+settle_mps+' m/s',{...edges48,settle_mps},t])),'983x656')
+plan('eddy',[-6.5,-3.2,0,3.2,6.5].flatMap(wind_x=>[2.089,2.683,3.427,4.15].map(t=>[wind_x+' m/s    /    '+t+' s',{...winnow48,winnow:.584,wind_x,wind_z:.025,stock:11,exposure:.18},t])),'922x499')
+plan('separate',[1.517,2.038,2.629,3.248,4.059,4.682].flatMap(t=>[[0,'Print'],[3,'Powder'],[4,'Clods'],[9,'Extinction']].map(([cloud_view,name])=>[t+' s    /    '+name,{...edges48,sun:1.142,cloud_view},t])),'913x607')

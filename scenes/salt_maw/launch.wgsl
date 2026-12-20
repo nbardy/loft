@@ -34,21 +34,24 @@ fn ring_settings()->vec2f{return {{BANDS}}();}
 fn forecast(xz:vec2f,t:f32)->f32 {
     return sand_base(xz)+sand_profile(0u,length(xz),t).x+sand_profile(1u,length(xz-BITE),t).x;
 }
-fn gap_at(p:vec3f,v:vec3f,wind:vec3f,t:f32,age:f32)->f32 {
-    let x=ballistic_grain(p,v,age)+wind*wind_time(age);
+fn separation()->vec2f{return {{SEPARATION}}();}
+{{DISPERSE}}
+{{DRAG}}
+fn gap_at(p:vec3f,v:vec3f,wind:vec3f,t:f32,age:f32,release:vec2f)->f32 {
+    let x=sand_flight(p,v,age,wind,release);
     return x.y-forecast(x.xz,t+age);
 }
-fn impact(p:vec3f,v:vec3f,wind:vec3f,t:f32)->f32 {
+fn impact(p:vec3f,v:vec3f,wind:vec3f,t:f32,release:vec2f)->f32 {
     var lo=0.;
     var hi=.125;
-    for(var i=0;i<71;i++){
-        if gap_at(p,v,wind,t,hi)<=0. {break;}
+    for(var i=0;i<95;i++){
+        if gap_at(p,v,wind,t,hi,release)<=0. {break;}
         lo=hi;
         hi+=.125;
     }
     for(var i=0;i<13;i++){
         let age=.5*(lo+hi);
-        if gap_at(p,v,wind,t,age)>0. {lo=age;}else{hi=age;}
+        if gap_at(p,v,wind,t,age,release)>0. {lo=age;}else{hi=age;}
     }
     return .5*(lo+hi);
 }
@@ -171,8 +174,9 @@ fn from_impact(i:u32,t:f32)->Launch {
     else if little && rnd(i+7342u)<{{FLIGHT}}().x {packet=from_mantle(i,depart);}
     else if !little && rnd(i+255103u)<front.x {packet=from_sheet(i,depart,q,front);}
     else {packet=from_vent(i,depart,0.);}
-    let hit=impact(packet.p,packet.v,drift,packet.time);
-    let end=ballistic_grain(packet.p,packet.v,hit)+drift*wind_time(hit);
+    let release=split_age(i,packet.kind,packet.v.y);
+    let hit=impact(packet.p,packet.v,drift,packet.time,release);
+    let end=sand_flight(packet.p,packet.v,hit,drift,release);
     let error=end.y-forecast(end.xz,packet.time+hit);
     distribute(end.xz,packet.time+hit,mass);
     Flights[i]=Ejection(vec4f(packet.p,packet.time),vec4f(packet.v,hit),
