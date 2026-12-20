@@ -1,0 +1,116 @@
+# Dune Monolithic Neck & Dramatic Style Study.
+# Keeps Adaptive Confidence Sampling (16-96 spp, 8 bounces) + Enamel Clearcoat
+# + MS-GGX from cinema_upgrades, adding isolated Dune controls in Lens[18..19]:
+#   - Satin-titanium / matte-ceramic low-clutter PBR (finish.wgsl)
+#   - Monumental single-key orbital chiaroscuro + dusty horizon haze (world.wgsl)
+#   - Greig Fraser Dune Film Print LUT + 35mm grain (display.wgsl)
+# 0 LOC in crates/ — pure Loft schedule + WGSL shaders + offline mesh baker.
+use self::fitted_scene::{fit_scene,print_scene,contact_depth_pass,KeyDepth,BulbMean,SceneDepth,PlateA,PlateB,DepthA,DepthB}
+use stdlib::engines::cinema_pathtrace::{cinema_pathtrace}
+use stdlib::render::atrous_split::{atrous_filter,DiffuseB,GlossyB}
+
+param cinema_pixels: u = 624000 in 1..8294400
+
+struct Block { value: v4 }
+struct FilmPath { diffuse: v4, glossy: v4, direct: v4, state: v4 }
+
+schedule posed_mesh(rows) {
+  table(Tree,row: Block,capacity: rows)
+  pass refit_5 reads [FrameUniform,Lens,Vessel,Vertices,Gear] writes [Tree] {
+    dispatch("../../orbital_burn/fitted-refit.wgsl","refit",1,layer: 5,
+      view: "../../orbital_burn/fitted-view.wgsl",geometry: "../../orbital_burn/fitted-mesh.wgsl",refit: "../../../stdlib/render/indexed_refit.wgsl")
+  }
+  pass refit_4 reads [FrameUniform,Lens,Vessel,Vertices,Gear] writes [Tree] {
+    dispatch("../../orbital_burn/fitted-refit.wgsl","refit",32,layer: 4,
+      view: "../../orbital_burn/fitted-view.wgsl",geometry: "../../orbital_burn/fitted-mesh.wgsl",refit: "../../../stdlib/render/indexed_refit.wgsl")
+  }
+  pass refit_3 reads [FrameUniform,Lens,Vessel,Vertices,Gear] writes [Tree] {
+    dispatch("../../orbital_burn/fitted-refit.wgsl","refit",136,layer: 3,
+      view: "../../orbital_burn/fitted-view.wgsl",geometry: "../../orbital_burn/fitted-mesh.wgsl",refit: "../../../stdlib/render/indexed_refit.wgsl")
+  }
+  pass refit_2 reads [FrameUniform,Lens,Vessel,Vertices,Gear] writes [Tree] {
+    dispatch("../../orbital_burn/fitted-refit.wgsl","refit",14,layer: 2,
+      view: "../../orbital_burn/fitted-view.wgsl",geometry: "../../orbital_burn/fitted-mesh.wgsl",refit: "../../../stdlib/render/indexed_refit.wgsl")
+  }
+  pass refit_1 reads [FrameUniform,Lens,Vessel,Vertices,Gear] writes [Tree] {
+    dispatch("../../orbital_burn/fitted-refit.wgsl","refit",1,layer: 1,
+      view: "../../orbital_burn/fitted-view.wgsl",geometry: "../../orbital_burn/fitted-mesh.wgsl",refit: "../../../stdlib/render/indexed_refit.wgsl")
+  }
+  pass refit_0 reads [FrameUniform,Lens,Vessel,Vertices,Gear] writes [Tree] {
+    dispatch("../../orbital_burn/fitted-refit.wgsl","refit",1,layer: 0,
+      view: "../../orbital_burn/fitted-view.wgsl",geometry: "../../orbital_burn/fitted-mesh.wgsl",refit: "../../../stdlib/render/indexed_refit.wgsl")
+  }
+}
+
+schedule sample_mesh(world,batch,depth,radius,focus) {
+  table(Exposure,row: Block,capacity: 68)
+  table(Paths,row: FilmPath,capacity: cinema_pixels)
+  table(CinemaKey,row: Block,capacity: cinema_pixels)
+  pass open_exposure reads [FrameUniform,Lens,Dials,Vessel,Lamps,Gas] writes [Exposure] {
+    dispatch("exposure.wgsl","beginExposure",1,view: "../../orbital_burn/fitted-view.wgsl")
+  }
+  pass trace_mesh reads [FrameUniform,Lens,Vessel,Vertices,Gear,Tree,Stock,Exposure,KeyDepth,BulbMean] writes [Paths] {
+    dispatch("trace.wgsl","trace",Pixels,world: world,depth: depth,
+      view: "../../orbital_burn/fitted-view.wgsl",geometry: "../../orbital_burn/fitted-mesh.wgsl",bvh: "../../../stdlib/render/indexed_bvh.wgsl",
+      sampling: "../../../stdlib/sampling/pmj02.wgsl",adaptive: "../../../stdlib/sampling/adaptive_confidence.wgsl",
+      layers: "../../../stdlib/materials/layers.wgsl",pbr_layers: "../../../stdlib/materials/pbr_layers.wgsl",
+      stock_shader: "../../../stdlib/materials/rolled_alloy.wgsl",transport: "surface.wgsl",
+      sky: "../../orbital_burn/limb.wgsl",hangar: "../../orbital_burn/hangar.wgsl",gas_shader: "../../orbital_burn/corona.wgsl",
+      instruments: "../../orbital_burn/instruments.wgsl",finish: "finish.wgsl",lamps: "../../orbital_burn/fitted-lamps.wgsl",
+      strip: "../../../stdlib/lighting/strip_visibility.wgsl")
+  }
+  pass expose_mesh reads [FrameUniform,Exposure] writes [Paths,CinemaDiffuse,CinemaGlossy,CinemaAlbedo,CinemaF0,CinemaGeometry,CinemaKey] {
+    dispatch("accumulate.wgsl","accumulate",Pixels,adaptive: "../../../stdlib/sampling/adaptive_confidence.wgsl")
+  }
+}
+
+fn linear_film(raw: rgb, clean: rgb) -> rgb { clean }
+schedule print_mesh(film) {
+  atrous_filter(film)
+  pass print_a reads [FrameUniform,Lens,CinemaDiffuse,CinemaGlossy,CinemaAlbedo,CinemaF0,CinemaKey,DiffuseB,GlossyB] writes [PlateA] {
+    draw("print.wgsl","screen","printPlate",vertices: 3,cull: none,view: "../../orbital_burn/fitted-view.wgsl",adaptive: "../../../stdlib/sampling/adaptive_confidence.wgsl")
+  }
+  pass solid_a reads [Lens,Vessel,Vertices,Gear,Corners] writes [DepthA] {
+    draw("../../orbital_burn/fitted-depth.wgsl","leftDepth","depthOnly",vertices: 1906140,cull: none,
+      view: "../../orbital_burn/fitted-view.wgsl",geometry: "../../orbital_burn/fitted-mesh.wgsl")
+  }
+  pass intake_a reads [Lens,Vessel,Chamber] writes [PlateA] {
+    draw("../../orbital_burn/fitted-bore.wgsl","screen","port",vertices: 3,cull: none,blend: alpha,
+      view: "../../orbital_burn/fitted-view.wgsl", bore: "../../orbital_burn/bore.wgsl", ember: "../../orbital_burn/ember.wgsl", sign: "-1.")
+  }
+  pass resident_a reads [Lens,Vessel,Sprites,CinemaKey,DepthA] writes [PlateA] {
+    draw("../../orbital_burn/fitted-motes.wgsl","insideMotes","behindGlass",vertices: 36864,cull: none,blend: additive,
+      view: "../../orbital_burn/fitted-view.wgsl", ember: "../../orbital_burn/ember.wgsl", z: "DepthA", sign: "-1.")
+  }
+  pass escaped_a reads [Lens,Vessel,Sprites,DepthA] writes [PlateA] {
+    draw("../../orbital_burn/fitted-motes.wgsl","outsideMotes","spark",vertices: 36864,cull: none,blend: additive,
+      view: "../../orbital_burn/fitted-view.wgsl", ember: "../../orbital_burn/ember.wgsl", z: "DepthA", sign: "-1.")
+  }
+  pass print_b reads [FrameUniform,Lens,CinemaDiffuse,CinemaGlossy,CinemaAlbedo,CinemaF0,CinemaKey,DiffuseB,GlossyB] writes [PlateB] {
+    draw("print.wgsl","screen","printPlate",vertices: 3,cull: none,view: "../../orbital_burn/fitted-view.wgsl",adaptive: "../../../stdlib/sampling/adaptive_confidence.wgsl")
+  }
+  pass solid_b reads [Lens,Vessel,Vertices,Gear,Corners] writes [DepthB] {
+    draw("../../orbital_burn/fitted-depth.wgsl","rightDepth","depthOnly",vertices: 1906140,cull: none,
+      view: "../../orbital_burn/fitted-view.wgsl",geometry: "../../orbital_burn/fitted-mesh.wgsl")
+  }
+  pass intake_b reads [Lens,Vessel,Chamber] writes [PlateB] {
+    draw("../../orbital_burn/fitted-bore.wgsl","screen","port",vertices: 3,cull: none,blend: alpha,
+      view: "../../orbital_burn/fitted-view.wgsl", bore: "../../orbital_burn/bore.wgsl", ember: "../../orbital_burn/ember.wgsl", sign: "1.")
+  }
+  pass resident_b reads [Lens,Vessel,Sprites,CinemaKey,DepthB] writes [PlateB] {
+    draw("../../orbital_burn/fitted-motes.wgsl","insideMotes","behindGlass",vertices: 36864,cull: none,blend: additive,
+      view: "../../orbital_burn/fitted-view.wgsl", ember: "../../orbital_burn/ember.wgsl", z: "DepthB", sign: "1.")
+  }
+  pass escaped_b reads [Lens,Vessel,Sprites,DepthB] writes [PlateB] {
+    draw("../../orbital_burn/fitted-motes.wgsl","outsideMotes","spark",vertices: 36864,cull: none,blend: additive,
+      view: "../../orbital_burn/fitted-view.wgsl", ember: "../../orbital_burn/ember.wgsl", z: "DepthB", sign: "1.")
+  }
+  print_scene(PlateA,PlateB)
+}
+
+schedule Main {
+  fit_scene(20)
+  contact_depth_pass(SceneDepth)
+  posed_mesh(2900000)
+  cinema_pathtrace("world.wgsl",cinema_pixels,1,8,0.0,1.0,linear_film,sample_mesh,print_mesh)
+}

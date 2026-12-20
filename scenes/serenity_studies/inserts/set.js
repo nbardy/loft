@@ -22,9 +22,10 @@ const quartz=[30,36,40,146]
 const lampLit=rgb=>[...rgb,0,3]
 
 // Hull regions whose triangles are copied into the set unchanged: the
-// console with its panels, pedestal and toys. (The set has its own lamp boards.)
+// console with its panels, pedestal and toys (clamped below y=0.428 so no
+// stray upper canopy shards float above the windscreen sill).
 const keep=[
-  [[-.15,.29,1.9],[.15,.47,2.08]],
+  [[-.15,.29,1.9],[.15,.428,2.08]],
 ]
 // The ship's own two seats fall inside those boxes; they are left out (the
 // set has its own seat). Paint codes of the seats (mesh.js bucket, chair.js).
@@ -62,8 +63,10 @@ function cockpitSet(h,name='wide') {
   for(const s of [-1,1]){strut(s*p.half);h.beam([s*wallX,sill.y,zAt(sill.y)-p.wrap-.004],[s*wallX,p.top,zAt(p.top)-p.wrap-.004],.012,.012,dark)}
   h.beam([-wallX,sill.y-.004,sill.z-.006],[wallX,sill.y-.004,sill.z-.006],.012,.012,steel)
   h.beam([-wallX,p.top+.004,topZ-.004],[wallX,p.top+.004,topZ-.004],.016,.014,steel)
-  // Below the sill, a dark coaming closes the gap to the console top.
-  h.grid(1,1,(u,v)=>[-wallX+2*wallX*u,.36+(sill.y-.36)*v,sill.z+.004],dark)
+  // Below the sill, a solid dark front bulkhead closes all the way down to the
+  // floor so space never leaks under the dashboard, plus a clean glareshield ledge.
+  h.grid(1,1,(u,v)=>[-wallX+2*wallX*u,floor+(sill.y-floor)*v,sill.z+.004],dark)
+  h.grid(1,1,(u,v)=>[-wallX+2*wallX*u,.386,2.025+(sill.z+.004-2.025)*v],dark)
   // Roof from the header back, with two ribs.
   h.grid(1,1,(u,v)=>[-wallX+2*wallX*u,p.top+.012,back+(topZ-back)*v],dark)
   for(const z of [1.78,1.92])h.beam([-wallX,p.top+.004,z],[wallX,p.top+.004,z],.014,.01,steel)
@@ -72,9 +75,10 @@ function cockpitSet(h,name='wide') {
   h.box(0,p.top-.049,1.93,.14,.003,.075,wall)
   for(let i=0;i<6;i++)for(let j=0;j<2;j++)
     h.box(-.05+.02*i,p.top-.051,1.905+.05*j,.008,.002,.008,lampLit(i%3===0?[255,60,40]:i%3===1?[255,170,40]:[90,255,140]))
-  // Side walls with panels and pipes, cool painted steel.
+  // Side walls with panels and pipes, cool painted steel (plus lower forward gusset closing to the sill).
   for(const s of [-1,1]){
     h.grid(1,1,(u,v)=>[s*wallX,floor+(p.top-floor)*v,back+(sill.z-p.wrap-back)*u],wall)
+    h.grid(1,1,(u,v)=>[s*wallX,floor+(sill.y-floor)*v,(sill.z-p.wrap)+(sill.z+.006-(sill.z-p.wrap))*u],dark)
     for(const [z0,z1] of [[1.7,1.8],[1.82,1.95]])
       h.plate((u,v,d)=>[s*(wallX-.002-d),.47+.06*v,(z0+z1)/2+(z1-z0)/2*u],steel,.004)
     for(const [y,r,m] of [[.55,.006,copper],[.565,.004,brass],[.36,.008,copper]])
@@ -87,12 +91,12 @@ function cockpitSet(h,name='wide') {
   }
   // Floor.
   h.grid(1,1,(u,v)=>[-wallX+2*wallX*u,floor,back+(sill.z-back)*v],rubber)
-  // The pilot's seat (port side), back and headrest, a dark foreground shape.
+  // The pilot's seat (port side), contoured back and headrest as a dark foreground anchor.
   const seatX=-.045
-  h.box(seatX,.33,1.9,.09,.02,.09,pad)
-  h.box(seatX,.41,1.86,.088,.14,.026,leather)
-  h.box(seatX,.495,1.858,.06,.035,.024,leather)
-  for(const s of [-1,1])h.box(seatX+s*.047,.4,1.875,.012,.1,.05,pad)
+  h.box(seatX,.33,1.9,.088,.02,.09,pad)
+  h.box(seatX,.398,1.86,.082,.116,.024,leather)
+  h.box(seatX,.472,1.859,.052,.032,.022,leather)
+  for(const s of [-1,1])h.box(seatX+s*.044,.39,1.874,.011,.09,.046,pad)
 }
 
 if(typeof module!=='undefined')module.exports={cockpitSet,proportions,keep,seats}

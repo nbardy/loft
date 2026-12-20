@@ -26,35 +26,9 @@ fn cineFresnel(f0:vec3f,cosine:f32)->vec3f {
     return mix(f0,vec3f(1.),pow(saturate(1.-cosine),5.));
 }
 
-// Lazarov/Karis analytic directional albedo E(mu, rough) for GGX.
-fn ggxEnvAlbedo(mu:f32,rough:f32)->f32 {
-    let c0=vec4f(-1.,-.0275,-.572,.022);
-    let c1=vec4f(1.,.0425,1.04,-.04);
-    let r=clamp(rough,.02,1.)*c0+c1;
-    let a004=min(r.x*r.x,exp2(-9.28*saturate(mu)))*r.x+r.y;
-    let ab=vec2f(-1.04,1.04)*a004+r.zw;
-    return clamp(ab.x+ab.y,.28,1.);
-}
-// Turquin multi-scattering GGX energy compensation factor (1 when gain==0).
-fn ggxMultiScatter(f0:vec3f,mu:f32,rough:f32,gain:f32)->vec3f {
-    if gain<=0. {return vec3f(1.);}
-    let e=ggxEnvAlbedo(mu,rough);
-    return min(vec3f(2.2),vec3f(1.)+f0*((1.-e)/e)*gain);
-}
-// Physical Airy thin-film interference for an n=2.15 thermal oxide layer on metal.
-fn thinFilmTint(cosTheta:f32,thicknessNm:f32)->vec3f {
-    let sin2t=max(0.,1.-cosTheta*cosTheta)/(2.15*2.15);
-    let cosT=sqrt(max(.01,1.-sin2t));
-    let opd=2.*2.15*thicknessNm*cosT;
-    let phase=6.2831853*opd/vec3f(650.,530.,460.)+vec3f(3.14159265);
-    return .5+.5*cos(phase);
-}
-fn oxideModulateF0(f0:vec3f,cosTheta:f32,oxideNm:f32,oxideGain:f32)->vec3f {
-    if oxideGain<=0. || oxideNm<=0. {return f0;}
-    let tint=thinFilmTint(cosTheta,oxideNm);
-    // Restrained aerospace temper-film modulation (straw -> bronze -> gunmetal blue, never neon).
-    return f0*mix(vec3f(1.),mix(vec3f(.86),vec3f(1.18),tint),saturate(oxideGain));
-}
+// Aliases to stdlib/materials/pbr_layers.wgsl helpers.
+fn ggxMultiScatter(f0:vec3f,mu:f32,rough:f32,gain:f32)->vec3f {return pbr_ggx_multiscatter(f0,mu,rough,gain);}
+fn oxideModulateF0(f0:vec3f,cosTheta:f32,oxideNm:f32,oxideGain:f32)->vec3f {return pbr_oxide_f0(f0,cosTheta,oxideNm,oxideGain);}
 
 fn cineRandom(px:vec2u,index:u32,dim:u32)->vec2f {
     if dim<7u {return pmj_pair(px,index,dim);}

@@ -1,6 +1,7 @@
 // Adaptive confidence accumulator: maintains per-pixel sample count n_px and
 // Welford running mean/M2 on total perceptual radiance (direct + diffuse + glossy).
 // Stops pixels once n_px >= minSpp and SEM <= tol * (meanY + 0.015).
+{{ADAPTIVE}}
 struct CineRecord {
     d:vec3f, material:u32, s:vec3f, shape:u32, key:vec3f, depth:u32, state:vec4f,
 }
@@ -49,7 +50,7 @@ fn accumulate(@builtin(global_invocation_id) id:vec3u) {
     if i>=arrayLength(&Paths) {return;}
     let wave=Exposure[0].x;
     let pitch=Exposure[0].y;
-    if wave>1u && pitch<=1u && Paths[i].depth==0xffffffffu {
+    if wave>1u && pitch<=1u && Paths[i].depth==ADAPTIVE_SKIP_SENTINEL {
         // Pixel already converged on a previous wave; keep buffers untouched.
         return;
     }
@@ -84,23 +85,6 @@ fn accumulate(@builtin(global_invocation_id) id:vec3u) {
         CinemaAlbedo[i]=(history*CinemaAlbedo[i]+rho)*w;
         CinemaF0[i]=vec4f((history*CinemaF0[i].rgb+f0)*w,bitcast<f32>(nU));
     }
-    // Welford update on total perceptual radiance (including chromatic peak weight
-    // so saturated sign/drive glints get full precision).
-    let tot=keyRgb+dRgb+sRgb;
-    let yTot=max(dot(tot,vec3f(.2126,.7152,.0722)),.35*max(tot.r,max(tot.g,tot.b)));
-    let delta=yTot-prev.y;
-    let meanY=prev.y+delta*w;
-    let m2=prev.z+delta*(yTot-meanY);
     let adapt=bitcast<vec4f>(Exposure[64]);
-    let minSpp=adapt.x;
-    let tol=adapt.y;
-    var converged=0.;
-    if minSpp>0. && pitch<=1u && nPx>=minSpp {
-        let varY=m2/max(1.,nPx-1.);
-        let sem=sqrt(max(0.,varY/nPx));
-        if sem<=tol*(meanY+.015) {
-            converged=1.;
-        }
-    }
-    Paths[i].state=vec4f(nPx,meanY,m2,converged);
+    Paths[i].state=adaptive_step(r.state,wave,pitch,keyRgb+dRgb+sRgb,adapt.x,adapt.y);
 }

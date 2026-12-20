@@ -55,4 +55,6 @@ module.exports = [
     line: 'Bolder stars: a wider, stronger coloured halo and diffraction spikes on the brightest.'},
   {name: 'starlight-v3', fn: 'skyStarlightV3', round: 5,
     line: 'Baseline v3 sky: richer granulated Milky Way star clouds with crisp dust-lane cuts (thin front wash, low cold scatter) and a wider 4-tier perceptual star-size hierarchy (V < 6.5 flux-scaled bloom), fog-free.'},
+  {name: 'starlight-v4', fn: 'skyStarlightV4', round: 5,
+    line: 'Full-frame sweeping Milky Way diagonal: continuous golden core to sapphire spiral-arm star clouds, Barnard dark rifts cutting through clustered stars, subtle H-alpha emission knots, and 10 chromatic hero stars with crisp optical spikes.'},
 ]

@@ -49,14 +49,15 @@ schedule sample_mesh(world,batch,depth,radius,focus) {
   pass trace_mesh reads [FrameUniform,Lens,Vessel,Vertices,Gear,Tree,Stock,Exposure,KeyDepth,BulbMean] writes [Paths] {
     dispatch("trace.wgsl","trace",Pixels,world: world,depth: depth,
       view: "../../orbital_burn/fitted-view.wgsl",geometry: "../../orbital_burn/fitted-mesh.wgsl",bvh: "../../../stdlib/render/indexed_bvh.wgsl",
-      sampling: "../../../stdlib/sampling/pmj02.wgsl",layers: "../../../stdlib/materials/layers.wgsl",
+      sampling: "../../../stdlib/sampling/pmj02.wgsl",adaptive: "../../../stdlib/sampling/adaptive_confidence.wgsl",
+      layers: "../../../stdlib/materials/layers.wgsl",pbr_layers: "../../../stdlib/materials/pbr_layers.wgsl",
       stock_shader: "../../../stdlib/materials/rolled_alloy.wgsl",transport: "surface.wgsl",
       sky: "../../orbital_burn/limb.wgsl",hangar: "../../orbital_burn/hangar.wgsl",gas_shader: "../../orbital_burn/corona.wgsl",
       instruments: "../../orbital_burn/instruments.wgsl",finish: "../ship_look/finish.wgsl",lamps: "../../orbital_burn/fitted-lamps.wgsl",
       strip: "../../../stdlib/lighting/strip_visibility.wgsl")
   }
   pass expose_mesh reads [FrameUniform,Exposure] writes [Paths,CinemaDiffuse,CinemaGlossy,CinemaAlbedo,CinemaF0,CinemaGeometry,CinemaKey] {
-    dispatch("accumulate.wgsl","accumulate",Pixels)
+    dispatch("accumulate.wgsl","accumulate",Pixels,adaptive: "../../../stdlib/sampling/adaptive_confidence.wgsl")
   }
 }
 
@@ -64,7 +65,7 @@ fn linear_film(raw: rgb, clean: rgb) -> rgb { clean }
 schedule print_mesh(film) {
   atrous_filter(film)
   pass print_a reads [FrameUniform,Lens,CinemaDiffuse,CinemaGlossy,CinemaAlbedo,CinemaF0,CinemaKey,DiffuseB,GlossyB] writes [PlateA] {
-    draw("print.wgsl","screen","printPlate",vertices: 3,cull: none,view: "../../orbital_burn/fitted-view.wgsl")
+    draw("print.wgsl","screen","printPlate",vertices: 3,cull: none,view: "../../orbital_burn/fitted-view.wgsl",adaptive: "../../../stdlib/sampling/adaptive_confidence.wgsl")
   }
   pass solid_a reads [Lens,Vessel,Vertices,Gear,Corners] writes [DepthA] {
     draw("../../orbital_burn/fitted-depth.wgsl","leftDepth","depthOnly",vertices: 1906140,cull: none,
@@ -83,7 +84,7 @@ schedule print_mesh(film) {
       view: "../../orbital_burn/fitted-view.wgsl", ember: "../../orbital_burn/ember.wgsl", z: "DepthA", sign: "-1.")
   }
   pass print_b reads [FrameUniform,Lens,CinemaDiffuse,CinemaGlossy,CinemaAlbedo,CinemaF0,CinemaKey,DiffuseB,GlossyB] writes [PlateB] {
-    draw("print.wgsl","screen","printPlate",vertices: 3,cull: none,view: "../../orbital_burn/fitted-view.wgsl")
+    draw("print.wgsl","screen","printPlate",vertices: 3,cull: none,view: "../../orbital_burn/fitted-view.wgsl",adaptive: "../../../stdlib/sampling/adaptive_confidence.wgsl")
   }
   pass solid_b reads [Lens,Vessel,Vertices,Gear,Corners] writes [DepthB] {
     draw("../../orbital_burn/fitted-depth.wgsl","rightDepth","depthOnly",vertices: 1906140,cull: none,

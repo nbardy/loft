@@ -13,7 +13,9 @@ fn bvhRow(i:u32)->vec4u {return Tree[i];}
 fn alloy_load(i:u32)->u32 {return Stock[i];}
 {{BVH}}
 {{SAMPLING}}
+{{ADAPTIVE}}
 {{LAYERS}}
+{{PBR_LAYERS}}
 {{STOCK_SHADER}}
 {{TRANSPORT}}
 {{SKY}}
@@ -37,8 +39,8 @@ fn trace(@builtin(global_invocation_id) id:vec3u) {
     let index=Exposure[0].x-1u;
     let prevState=Paths[i].state;
     // Adaptive early exit: converged pixels skip tracing completely.
-    if index>0u && stepPx==1u && Lens[16].x>0. && prevState.w>=1. {
-        Paths[i].depth=0xffffffffu;
+    if adaptive_should_skip(index,stepPx,Lens[16].x,prevState) {
+        Paths[i].depth=ADAPTIVE_SKIP_SENTINEL;
         return;
     }
     camera();

@@ -23,9 +23,16 @@ const T0=1.354, SPAN=.845, BEND=2.10, PITCH=PI/4
 // the whole coupling ring in (t 1.00 to 1.40, so its ribs taper in from the body drum), hinges with it, and swell the
 // bulb behind it. `span` is the neck window [a0, a1, c0, c1] of N(t). Rows marked history are round 1.
 const WAIST=[1.00,1.10,1.40,1.56]
+const RING_ONLY=[1.00,1.08,1.33,1.43]
 const SHAPES=[
   {name:'today', neck:'none', pull:0, bulb:0, peak:.5,
    line:'The film as it is: the bulb widest at the hull (r .433), the coupling ring r .46-.50 between body and bulb.'},
+  {name:'ring-cinch-soft', neck:'hull', span:RING_ONLY, pull:.07, bulb:0, peak:.42,
+   line:'Classic Firefly bulb untouched (bulb 0%); ONLY the ribbed coupling ring pulled inward 7% cleanly.'},
+  {name:'ring-cinch-mid', neck:'hull', span:RING_ONLY, pull:.11, bulb:0, peak:.42,
+   line:'Classic Firefly bulb untouched (bulb 0%); ONLY the ribbed coupling ring pulled inward 11% into a crisp mechanical waist.'},
+  {name:'ring-cinch-tight', neck:'hull', span:RING_ONLY, pull:.15, bulb:0, peak:.42,
+   line:'Classic Firefly bulb untouched (bulb 0%); ONLY the ribbed coupling ring pulled inward 15%.'},
   {name:'waist-modest', neck:'hull', span:WAIST, pull:.13, bulb:.10, peak:.42,
    line:'The coupling ring pulled in 13% (bands r .491 to .435), ribs tapering in from the body drum, hinges in by .056; bulb up to +10% behind it.'},
   {name:'waist-bold', neck:'hull', span:WAIST, pull:.25, bulb:.18, peak:.42,

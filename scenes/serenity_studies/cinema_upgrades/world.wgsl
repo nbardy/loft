@@ -224,22 +224,8 @@ fn cineIntersect(ray:CineRay,primary:bool)->CineVertex {
     return hit;
 }
 
-// Crisp isotropic dielectric GGX clearcoat highlight for direct light sources.
 fn clearcoatDirect(n:vec3f,v:vec3f,l:vec3f,energy:vec3f,coatStrength:f32)->vec3f {
-    if coatStrength<=0. {return vec3f(0.);}
-    let nl=dot(n,l);
-    let nv=dot(n,v);
-    if nl<=0. || nv<=0. {return vec3f(0.);}
-    let h=normalize(v+l);
-    let nh=saturate(dot(n,h));
-    let vh=saturate(dot(v,h));
-    let a2=(.08*.08)*(.08*.08);
-    let denom=nh*nh*(a2-1.)+1.;
-    let D=a2/(3.14159265*denom*denom);
-    let k=.08*.08*.5;
-    let G=(nv/(nv*(1.-k)+k))*(nl/(nl*(1.-k)+k));
-    let F=coatStrength*(.04+.96*pow(1.-vh,5.));
-    return energy*(D*G*F/(4.*max(1.e-4,nv)));
+    return pbr_clearcoat_direct(n,v,l,energy,coatStrength,.08);
 }
 
 // Effective direct Alloy with MS-GGX & thin-film iridescence baked into specular response.

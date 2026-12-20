@@ -44,7 +44,7 @@ module.exports={
       // count, mean speed in hull units per second (toward the line's `to`
       // end, the engine), clock offset. The move settles on the glass from
       // u .72 (2.9 s), so the stream runs through it for the last second.
-      embers:{count:70,speed:.06,start:3}},
+      embers:{count:44,speed:.065,start:3}},
     {name:'sign', kind:'sign', seconds:2.75, ends:[.6,.3],
       // The shot before fades to black over its last `dip` frames.
       dip:6,
@@ -71,8 +71,8 @@ module.exports={
       // The canopy for this shot: clean glass, and optionally the blackened
       // members inside a box hidden (extras-place.wgsl).
       canopy:{clean:true},
-      // A small warm lamp above the console (surface.wgsl), hull position and power.
-      lamp:{at:[.0,.47,1.99],power:20},
+      // Warm overhead cabin dome lamp above the console/throttle (surface.wgsl), hull position and power.
+      lamp:{at:[.01,.58,1.96],power:55},
       // Instruments and cabin lamps at twice the film's power: a lit panel.
       bus:2,
       // The launch throttle (parts.js throttles): one name swaps the design.
@@ -88,7 +88,7 @@ module.exports={
       sky:{stars:'starlight-rich',planet:'moonlit-clean',heading:2.07,time:16},
       // Hand length; `from` is where the reach starts, in hand lengths from
       // the grip (to the pilot's right, below, behind).
-      hand:{size:.032, from:[-.6,-1.2,-1.4]},
+      hand:{size:.056, from:[-.6,-1.2,-1.4]},
       // Beats in frames (24 fps) from the start of the shot:
       //   glow     rises [0..1], holds, falls [2..3]
       //   flicker  the T. rex lights on these frames

@@ -28,7 +28,7 @@ const BATCH=Number(process.env.ENGINE_BATCH||60)
 const {sha,mkdir}=B
 
 // The study's picks: the shape and tubes the tube, clip and vent renders use. Change after looking.
-const PICK={shape:'waist-bold',tubes:'ring-ports',vent:'ring-leak',waists:['waist-modest','waist-bold']}
+const PICK={shape:'ring-cinch-mid',tubes:'ring-ports',vent:'ring-leak',waists:['waist-modest','waist-bold'],cinches:['ring-cinch-soft','ring-cinch-mid','ring-cinch-tight']}
 // Round 1 picks, for the history section and its commands (tubes, clips).
 const ROUND1={shape:'throat-bold',tubes:'few-thick',top:['throat-bold','onion']}
 const FILM_TIMES=[1,3.9,5,6,7,10.25]
@@ -74,7 +74,7 @@ function dials269(r) {
   d.set(B.embStudy().dials(r.timing,r.look))
   const set=r.camSettings??R2.FILM
   if(set.station)d.set(set.station,265*4)
-  d.set(lab.dials(r.labState).subarray(266*4),266*4)
+  d.set(lab.dials(r.labState).subarray(266*4,269*4),266*4)
   return d
 }
 // Lens, 17 rows, as baseline/render.cjs frame().
@@ -100,7 +100,7 @@ function project(lens,p,size='1200x520') {
 }
 
 // ---- gen: one complete graph per (shape, tubes, vent) -----------------------------------------------------------
-const REMAP={'../camera/view.wgsl':'view.wgsl','../camera/mesh.wgsl':'../shaders/mesh.wgsl','../../orbital_burn/corona.wgsl':'../shaders/corona.wgsl',
+const REMAP={'view.wgsl':'view.wgsl','../camera/mesh.wgsl':'../shaders/mesh.wgsl','../../orbital_burn/corona.wgsl':'../shaders/corona.wgsl',
   '../camera/gas.wgsl':'../shaders/glass-gas.wgsl','../../orbital_burn/fitted-quartz.wgsl':'../shaders/quartz.wgsl','../camera/surface.wgsl':'../shaders/surface.wgsl',
   '../camera/motes.wgsl':'../shaders/motes.wgsl','../../orbital_burn/bore.wgsl':'../shaders/bore.wgsl','gen/plume.wgsl':'plume.wgsl','gen/gas.wgsl':'jetgas.wgsl'}
 function rebase(text) {
@@ -217,7 +217,10 @@ function flush(label='batch') {
     const file=path.join(CACHE,'batches',label+'-'+sha(JSON.stringify(jobs.map(j=>j.out)))+'.json')
     fs.writeFileSync(file,JSON.stringify(jobs))
     console.log(`${label}: ${jobs.length} renders`)
-    execFileSync(AGENT_BUILD,['--gpu-share','--mem','1','--max-wait','120','node',__filename,'--batch',file],{stdio:'inherit'})
+    const gpuArgs=process.env.ENGINE_GPU_BURST==='1'
+      ?['--gpu-burst','--mem','1','--max-wait','120','--max-minutes','5','engine ring-cinch renders','--','node',__filename,'--batch',file]
+      :['--gpu-share','--mem','1','--max-wait','120','node',__filename,'--batch',file]
+    execFileSync(AGENT_BUILD,gpuArgs,{stdio:'inherit'})
   }
 }
 
@@ -367,9 +370,27 @@ function main(argv) {
     const files=views.map(x=>frame(v,Number.isFinite(Number(x))?Number(x):x)); flush('still')
     for(const [i,f] of files.entries()){const o=path.join(mkdir(path.join(OUT,'stills')),`${vname(v)}-${viewName(Number.isFinite(Number(views[i]))?Number(views[i]):views[i])}.png`);fs.copyFileSync(f,o);console.log(o)}
   }
+  if(cmd==='cinch') { // round 3: ring-cinch-soft/mid/tight (bulb 0%) at 10.25, side, ring-close
+    const views=[10.25,'side','ring-close']
+    const vs=PICK.cinches.map(w=>V(w,PICK.tubes,PICK.vent))
+    const grid=stillsOf(vs,views); flush('cinch')
+    for(const [i,v] of vs.entries())for(const [k,view] of views.entries()) {
+      const pngOut=path.join(mkdir(path.join(OUT,'stills')),`${vname(v)}-${viewName(view)}.png`)
+      fs.copyFileSync(grid[i][k],pngOut)
+      console.log(pngOut)
+    }
+    return console.log(sheet('ring-cinch',vs,views,grid))
+  }
+  if(cmd==='cinch-vent') { // round 3: short ringvent clip for the selected ring-cinch shape
+    const shape=argv[1]||PICK.shape, view=argv[2]||'ring-close', secs=Number(argv[3]||1.5)
+    const v=V(shape,PICK.tubes,PICK.vent)
+    const files=clipOf(v,view,VIEWS[view].t,VIEWS[view].t+secs,24); flush('cinch-vent')
+    console.log(encodeClip(`vent-${shape}`,files,24))
+    return
+  }
   if(cmd==='page')return require('./page.cjs')({OUT,S,VIEWS,PICK,ROUND1,FILM_TIMES,SHEET_VIEWS,WAIST_VIEWS,vname})
-  if(!['bake','check','lint','clay','waist','ringvent','label','shapes','tubes','clips','vent','all','still','page'].includes(cmd))
-    throw Error('usage: render.cjs bake|check|label|shapes|tubes|clips|vent|all|still|page')
+  if(!['bake','check','lint','clay','waist','cinch','cinch-vent','ringvent','label','shapes','tubes','clips','vent','all','still','page'].includes(cmd))
+    throw Error('usage: render.cjs bake|check|label|shapes|tubes|clips|vent|cinch|cinch-vent|all|still|page')
 }
 module.exports={frame,flush,VIEWS,PICK,project,lensFor,viewRun}
 if(require.main===module)main(process.argv.slice(2))

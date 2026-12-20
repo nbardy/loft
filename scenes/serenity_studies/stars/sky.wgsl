@@ -106,6 +106,7 @@ fn skyOf(ray: vec3f,pixel: f32) -> vec3f {
         case 21u: { return skyStarlightRich(ray,pixel); }
         case 22u: { return skyStarlightGlare(ray,pixel); }
         case 23u: { return skyStarlightV3(ray,pixel); }
+        case 24u: { return skyStarlightV4(ray,pixel); }
         // study.cjs refuses unknown names; an index that slips past it is loud magenta.
         default: { return vec3f(40.,0.,40.); }
     }
@@ -1459,6 +1460,160 @@ fn skyStarlightV3(ray: vec3f,pixel: f32) -> vec3f {
     return mix(skyOriginal(ray,pixel),next,smoothstep(13.2,14.6,instant));
 }
 // end starlight-v3
+
+// variant starlight-v4
+// Full-frame sweeping Milky Way astrophotography sky:
+//   - Continuous diagonal band from lower-left sapphire spiral arm through sculpted golden core
+//   - Crisp multi-branch dark Barnard rifts carving deep into dense sparkling star clusters
+//   - Subtle photographic H-alpha rose-crimson star-forming knots along rift bays
+//   - 10 compositional chromatic hero anchor stars with razor-thin optical diffraction spikes
+fn starlightV4Hero(ray: vec3f,px: Pixel,at: vec3f,flux: f32,col: vec3f) -> vec3f {
+    let d = screenPixel(at)-px.at;
+    let r2 = dot(d,d);
+    if(r2>6400. || dot(ray,at)<.5) { return vec3f(0.); }
+    let r = sqrt(r2);
+    let core = pixelShare(d,.54)*1.85;
+    let halo = 1./(3.14159*2.6*2.6*pow(1.+r/2.6,3.));
+    let wide = .012/(1.+r2/55.);
+    // Diagonal 45-deg optical diffraction cross (sub-pixel razor thin, photographic)
+    let u = .7071068*(d.x+d.y);
+    let v = .7071068*(d.x-d.y);
+    let spLen = mix(10.,22.,saturate((flux-.9)/1.8));
+    let sp = .095*(exp(-abs(u)/spLen)*exp(-v*v/.22)+exp(-abs(v)/spLen)*exp(-u*u/.22));
+    return flux*(mix(vec3f(1.),col,.28)*core + col*(.22*halo + wide + sp));
+}
+fn starlightV4Sky(ray: vec3f,pixel: f32,adapt: f32) -> vec3f {
+    let dth = 1.6*pixel;
+    let g = galactic(ray);
+    let dl = g.x-FOCUS_L;
+    let warp = .045*(lsNoise(vec3f(g.x*1.9,3.7,2.1))-.5)+.02*(lsNoise(vec3f(g.x*4.3,1.2,6.4))-.5);
+    let b = g.y-(FOCUS_B+.02*dl)-warp;
+
+    // Continuous sweeping spiral-arm band across the full frame (no isolated corner smudge).
+    let armLong = .56+.44*exp(-pow(dl-.10,2.)/(2.*.62*.62));
+    let armLat = exp(-b*b/(2.*.130*.130));
+    let broadArm = exp(-b*b/(2.*.23*.23));
+    let dlCore = dl-.06;
+    let bulge = exp(-dlCore*dlCore/(2.*.19*.19)-b*b/(2.*.082*.082));
+    let core = exp(-dlCore*dlCore/(2.*.075*.075)-b*b/(2.*.036*.036));
+
+    // Multi-branch dark Great Rift + Barnard dust lanes carving deep into clouds and stars.
+    let mid1 = .014+.032*(2.*dn1(dl*3.8+1.1,3u).x-1.);
+    let sh1 = 1./cosh((b-mid1)/.033);
+    let mid2 = -.038+.026*(2.*dn1(dl*5.1+4.4,9u).x-1.);
+    let sh2 = 1./cosh((b-mid2)/.021);
+    let mid3 = .060+.024*(2.*dn1(dl*6.4+7.9,13u).x-1.);
+    let sh3 = 1./cosh((b-mid3)/.019);
+    let rift1 = sh1*sh1;
+    let rift2 = .72*sh2*sh2*smoothstep(.20,.65,dn(vec2f(dl*3.4,b*6.5)+vec2f(4.1,2.3),17u));
+    let rift3 = .48*sh3*sh3*smoothstep(.32,.76,dn(vec2f(dl*4.8,b*8.2)+vec2f(1.7,5.9),23u));
+    let planeTot = min(1.55,rift1+rift2+rift3);
+    let tau0 = 3.85*planeTot*armLong*(1.-.18*core);
+    let sigma = mix(.75,1.62,saturate(planeTot));
+    let G = dustLog(ray,dth);
+    let fil = filaments(ray,G.z,dth);
+    let tauR = tau0*exp(sigma*G.x-.5*sigma*sigma*G.y)*(1.+2.5*fil)/3.5;
+    let su = sigma*sqrt(max(0.,1.-G.y));
+    let m0 = exp(-1.7321*su-.5*su*su);
+    let m1 = exp(-.5*su*su);
+    let m2 = exp(1.7321*su-.5*su*su);
+    let tDust = exp(-tauR*m0)/6.+exp(-tauR*m1)*2./3.+exp(-tauR*m2)/6.;
+    let tauEff = -log(max(tDust,1e-6));
+    let tGlow = sandwichV3(tauR*m0*REDDEN_V3)/6.+sandwichV3(tauR*m1*REDDEN_V3)*2./3.+sandwichV3(tauR*m2*REDDEN_V3)/6.;
+    if(probe) { return vec3f(.05*tDust); }
+
+    // Multi-scale granulated star clouds: sculpted pockets + fine unresolved-star sparkle (never flat fog).
+    let gcMacro = ((2.*fbm3(ray*4.8+2.4)-1.)/.242-.72*G.z)/1.25;
+    let gcMeso = (2.*fbm3(ray*16.+vec3f(8.3,2.1,5.7))-1.)/.242;
+    let aaGran1 = 1.-smoothstep(.20,.46,54.*dth);
+    let aaGran2 = 1.-smoothstep(.20,.46,128.*dth);
+    let gran1 = 2.*lsNoise(ray*54.+vec3f(3.7,11.2,7.1))-1.;
+    let gran2 = 2.*lsNoise(ray*128.+vec3f(19.1,4.3,13.7))-1.;
+    let gran = max(.25,1.+.48*aaGran1*gran1+.36*aaGran2*gran2);
+    let gc = .70*gcMacro+.48*gcMeso;
+    let clouds = clamp(exp(.92*gc-.56),.12,3.4)*gran;
+
+    // Luminous star-cloud banks sweeping smoothly from lower-left sapphire arm to warm golden core.
+    let armPockets = 1.+1.18*armLat*(.52+.48*smoothstep(.15,.75,fbm3(ray*6.8+vec3f(1.2,4.8,9.1))))
+                     +.52*broadArm*smoothstep(.30,.80,fbm3(ray*9.6+vec3f(5.1,1.7,3.3)));
+
+    let p = vec3f(dot(ray,vec3f(-.7682,0.,.6402)),dot(ray,vec3f(-.1809,.9593,-.2170)),dot(ray,vec3f(.6141,.2825,.7369)));
+    let lat = length(p.xz);
+    let P0 = vec2f(atan2(p.x,p.z),asin(clamp(p.y,-1.,1.)));
+    let cosF = dot(ray,forwardAxis);
+    let spacing = 2.*extent.x/(dims.x*zoomFactor);
+    let px = Pixel(screenPixel(ray),spacing*spacing*cosF*cosF*cosF,dth);
+    let vlim = mix(6.,40.,adapt);
+    var resolved = vec3f(0.);
+    var glow = vec3f(0.);
+    var source = vec3f(0.);
+    var layerA = LAYER_A;
+    var layerB = LAYER_B;
+    for(var j=0u; j<14u; j++){
+        let la = layerA[j];
+        let lb = layerB[j];
+        let vm = la.x+.75;
+        let far = smoothstep(5.5,12.5,vm);
+        let gain = (1.+lb.x*exp(-abs(b)/lb.y))*lb.z;
+        let bulgeShare = 5.4*far*(bulge+1.45*core);
+        // Strongly cluster resolved stars inside bright galactic clouds & arms.
+        let cloudCluster = mix(1.+.65*armLat,clouds*armPockets,far);
+        let local = la.z*gain*armLong*(1.+bulgeShare)*cloudCluster;
+        // Rich warm-gold core vs cool sapphire-silver spiral arm star clouds.
+        let armBlue = vec3f(.68,.88,1.26);
+        let coreGold = vec3f(1.16,.89,.62);
+        let cTint = mix(armBlue,coreGold,saturate(bulgeShare/(1.05+bulgeShare)));
+        let tint = cTint/dot(cTint,vec3f(.2126,.7152,.0722));
+        let light = NIGHT_K*local*la.w*tint;
+        source+=light;
+        let cell = TAU/lb.w;
+        let w = smoothstep(1.2,2.4,cell/dth);
+        let occ = local*cell*cell;
+        let kept = min(.9,occ)/max(occ,1e-9);
+        glow+=light*(1.-w*kept);
+        if(w>0. && lat>.05){
+            let hot = .62*(1.-.46*bulge);
+            resolved+=w*starlightV3Layer(P0,px,lb.w,occ,la.x,la.y,hot,cell/dth<10.,tauEff,vlim,260u+j);
+        }
+    }
+
+    // Subtle photographic H-alpha rose-crimson star-forming knots & blue reflection wisps along the arm.
+    let ha1 = exp(-pow(dl-.08,2.)/(2.*.044*.044)-pow(b+.032,2.)/(2.*.022*.022));
+    let ha2 = exp(-pow(dl-.34,2.)/(2.*.056*.056)-pow(b-.028,2.)/(2.*.026*.026));
+    let ha3 = exp(-pow(dl-.58,2.)/(2.*.052*.052)-pow(b+.018,2.)/(2.*.026*.026));
+    let haTex = smoothstep(.34,.76,fbm3(ray*24.+vec3f(2.1,7.4,4.9)))*(.55+.45*gran);
+    let hAlpha = (ha1+.92*ha2+.78*ha3)*haTex*vec3f(.078,.015,.028)*tDust;
+    let blueRef = exp(-pow(dl-.46,2.)/(2.*.16*.16)-pow(b-.048,2.)/(2.*.055*.055))
+                 *smoothstep(.36,.78,fbm3(ray*16.+vec3f(6.2,1.9,8.4)))*vec3f(.010,.022,.044)*tDust;
+
+    // 10 compositional hero anchor stars distributed across the full 16.0s frame
+    // (dl in [-0.15..+0.78], b in [-0.17..+0.20]) with vivid blackbody tints & razor-thin optical spikes.
+    let hStars =
+        starlightV4Hero(ray,px,sphere(FOCUS_L+.68,FOCUS_B+.04), 2.55,vec3f(.68,.84,1.30)) +
+        starlightV4Hero(ray,px,sphere(FOCUS_L+.26,FOCUS_B-.11), 2.30,vec3f(1.26,.80,.44)) +
+        starlightV4Hero(ray,px,sphere(FOCUS_L+.44,FOCUS_B+.14), 1.95,vec3f(.76,.92,1.24)) +
+        starlightV4Hero(ray,px,sphere(FOCUS_L-.08,FOCUS_B+.11), 2.10,vec3f(1.06,.98,.88)) +
+        starlightV4Hero(ray,px,sphere(FOCUS_L+.14,FOCUS_B+.17), 1.55,vec3f(.66,.82,1.32)) +
+        starlightV4Hero(ray,px,sphere(FOCUS_L+.56,FOCUS_B-.12), 1.75,vec3f(1.22,.76,.40)) +
+        starlightV4Hero(ray,px,sphere(FOCUS_L+.36,FOCUS_B-.01), 1.45,vec3f(.82,.94,1.18)) +
+        starlightV4Hero(ray,px,sphere(FOCUS_L+.04,FOCUS_B-.14), 1.65,vec3f(1.14,.90,.66)) +
+        starlightV4Hero(ray,px,sphere(FOCUS_L+.74,FOCUS_B+.15), 1.35,vec3f(.74,.88,1.26)) +
+        starlightV4Hero(ray,px,sphere(FOCUS_L-.14,FOCUS_B-.06), 1.50,vec3f(1.20,.84,.50));
+
+    let lit = mix(.3,1.,adapt);
+    // Gentle shoulder on diffuse glow so the golden core stays rich & sculpted (never flat white fog).
+    let rawGlow = glow*tGlow*.95;
+    let sculptedGlow = rawGlow/(vec3f(1.)+.65*rawGlow);
+    let scattered = .020*(1.-tDust)*source*vec3f(.76,.88,1.14);
+    return vec3f(.0011,.0025,.0042)+lit*(sculptedGlow+scattered+hAlpha+blueRef)+1.28*resolved+lit*hStars;
+}
+fn skyStarlightV4(ray: vec3f,pixel: f32) -> vec3f {
+    if(instant<13.2) { return skyOriginal(ray,pixel); }
+    let next = starlightV4Sky(ray,pixel,smoothstep(14.2,15.8,instant));
+    if(instant>=14.6) { return next; }
+    return mix(skyOriginal(ray,pixel),next,smoothstep(13.2,14.6,instant));
+}
+// end starlight-v4
 
 // Group lit buildings around shared streets, with dark lots between them.
 // Keep the grid in the planet frame. Broaden unresolved windows toward
