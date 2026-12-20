@@ -8,7 +8,8 @@ fn light_cell(p:vec3i)->vec3f {
     return vec3f(.125*levels/(65535.-levels),bitcast<f32>(v.y));
 }
 fn light_at(p:vec3f)->vec3f {
-    let cell=p-ORIGIN-.5;
+    let box=cloud_box();
+    let cell=(p-box.xyz)/box.w-.5;
     let i=vec3i(floor(cell));
     if any(i<vec3i(-1)) || any(i>=EXTENT) {return vec3f(0,0,1);}
     let f=fract(cell);

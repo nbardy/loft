@@ -1,6 +1,7 @@
 {{PATH}}
 @group(1) @binding(1) var<storage,read> BurrowSpine:array<BurrowStation>;
 @group(1) @binding(2) var<storage,read> HazeField:array<vec2u>;
+fn plume()->vec4f {return {{PLUME}}();}
 {{GRID}}
 {{VOLUME}}
 {{NOISE}}
@@ -16,6 +17,7 @@ fn stage_settings()->vec4f{return {{STAGE}}();}
 {{CAMERA}}
 @group(3) @binding(0) var Plate:texture_2d<f32>;
 @group(3) @binding(1) var Z:texture_depth_2d;
+@group(3) @binding(2) var GrainLayer:texture_2d<f32>;
 
 @vertex fn screen(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
     return vec4f(array(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3))[i],0,1);
@@ -86,6 +88,20 @@ fn develop_linear(hdr:vec3f)->vec3f {
     let t=event_time();
     let st=stage_settings();
     let clouds={{CLOUDS}}();
+    let deposit=textureLoad(GrainLayer,ix,0);
+    let denom=max(1e-7,deposit.w);
+    let grain_alpha=1.-exp(-deposit.w);
+    let grain_distance=100.*deposit.z/denom;
+    let grain_colour=develop_linear((deposit.x*vec3f(.223,.078,.026)+deposit.y*vec3f(1.38,.74,.289))/denom);
+    switch u32(round(clouds.w)){
+        case 4u:{return vec4f(vec3f(grain_alpha),1.);}
+        case 5u:{return vec4f(grain_alpha*mix(vec3f(.99,.58,.23),vec3f(.22,.44,.74),smoothstep(.66,1.46,grain_distance/(1.95*c.h))),1.);}
+        case 6u:{
+            let packed=min(65534u,u32(round(65535.*deposit.w/(.33+deposit.w))));
+            return vec4f(vec2f(f32(packed&255u),f32(packed>>8u))/255.,0.,1.);
+        }
+        default:{}
+    }
     let film={{FILM}}();
     let grain=rnd(u32(p.x)+frame.size.x*u32(p.y))-.5;
     let falloff=length(uv-.5);
@@ -102,13 +118,18 @@ fn develop_linear(hdr:vec3f)->vec3f {
         let fog=src.a*(1.-exp(-st.z*(max(0.,distance_m-c.h*1.97)*.027)));
         c0=mix(develop_linear(src.xyz),sky,fog);
     }
+    var over_grains=grain_colour;
     if st.y>0. && st.z>0. {
         let begin=max(0.,dot(c.aim-eye,ray)-60.);
         let end=min(distance_m,begin+120.);
         let active_event=st.x>.5 && t>.94 && t<11.41;
         let has_grains=active_event && clouds.x>0. && t<10.91;
-        let steps=select(40u,72u,has_grains);
-        let step_m=max(0.,(end-begin)/f32(steps));
+        let local=has_grains && t>=7.03 && t<=10.84;
+        let steps=select(select(40u,72u,has_grains),116u,local);
+        let wide=max(0.,end-begin)/f32(steps);
+        let centre=dot(vec3f(-31.5,6.11,1.1)-eye,ray);
+        let near=clamp(centre-14.,begin,max(begin,end));
+        let far=clamp(centre+14.,near,max(near,end));
         var scattered=vec3f(0);
         var tr=1.;
         var beams=vec2f(0);
@@ -116,7 +137,22 @@ fn develop_linear(hdr:vec3f)->vec3f {
         let illumination=vec3f(.87,.584,.317)+clouds.z*vec3f(.31,.30,.257)*forward;
         let occluded=vec3f(.465,.238,.134)+.088*clouds.z*forward;
         for(var j=0u;j<steps;j++){
-            let loc=eye+ray*(begin+(f32(j)+.5+.73*grain)*step_m);
+            var step_m=wide;
+            var start=begin+wide*f32(j);
+            if local {
+                if j<14u {
+                    step_m=(near-begin)/14.;
+                    start=begin+f32(j)*step_m;
+                }else if j<102u {
+                    step_m=(far-near)/88.;
+                    start=near+f32(j-14u)*step_m;
+                }else{
+                    step_m=(end-far)/14.;
+                    start=far+f32(j-102u)*step_m;
+                }
+            }
+            if step_m<=0. {continue;}
+            let loc=eye+ray*(start+(.5+.73*grain)*step_m);
             if loc.y>55. || loc.y< -8. {continue;}
             var haze=vec2f(0);
             if loc.y<24. {
@@ -132,7 +168,15 @@ fn develop_linear(hdr:vec3f)->vec3f {
             let bright=vec3f(.94,.71,.46)+.08*sun;
             let umber=mix(vec3f(.52,.284,.145),vec3f(.93,.66,.36),saturate(.32+.046*loc.y+.026*loc.x));
             let source=occluded*suspended.x+(illumination-occluded)*suspended.y;
-            scattered+=tr*amount*(haze.x*bright+haze.y*umber+source)/extinction;
+            let inscatter=(haze.x*bright+haze.y*umber+source)/extinction;
+            // Save the integral only as far as the transparent grains.
+            // Splitting the hit step avoids a visible jump on a long pan.
+            let partial=clamp(grain_distance-start,0.,step_m);
+            if partial>0. {
+                let fraction=select(1.-exp(-extinction*partial*st.z),amount,partial>=step_m);
+                over_grains=scattered+tr*(fraction*inscatter+(1.-fraction)*grain_colour);
+            }
+            scattered+=tr*amount*inscatter;
             beams+=tr*amount*suspended/extinction;
             tr*=1.-amount;
             if tr<.002 {break;}
@@ -145,6 +189,7 @@ fn develop_linear(hdr:vec3f)->vec3f {
         }
         c0=tr*c0+scattered;
     }
+    c0=mix(c0,over_grains,grain_alpha);
     let vignette=1.-.19*falloff*falloff;
     let exposed=saturate(c0*vignette);
     let value=dot(exposed,vec3f(.25,.65,.10));

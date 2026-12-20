@@ -316,3 +316,27 @@ plan('sweep',[-1.4,-.76,0,.57,1.25].flatMap(spiral=>[7.93,8.28,8.86,9.62].map(t=
 plan('crackle',[-1,-.34,.25,1.01,1.94].flatMap(sun=>[0,.008,.019,.04].map(shutter=>[Math.round(57.3*sun)+' deg   /   '+Math.round(shutter*1000)+' ms',{...pullCam,yaw:-1.35,elevation:.131,shutter,sun,height:12.2,rise:.11},8.43])),'800x480')
 plan('undertow',[7.58,7.93,8.28,8.63,8.98,9.33].flatMap(t=>[0,1,2,3].map(cloud_view=>[t.toFixed(2)+' s   /   '+['Print','Light','Density','Shadow'][cloud_view],{...pullCam,cloud_view,elevation:.228,spiral:-.65,yaw:-1.93,sun:.7,opacity:1.2,intake_dust:.55},t])),'736x450')
 plan('grit',[9.84,10.1,10.36,10.62,10.88].flatMap(t=>[0,.94,1.82,-1].map(crust=>[t.toFixed(2)+' s   /   '+(crust<0?'Contact':'Grit '+crust),{...pullCam,crust:crust<0?1.5:crust,channel:crust<0?12:0,yaw:-1.32,sun:2.324,altitude:.19,elevation:.119,height:14.06,closeup:1,rise:-.236,pan:.155},t])),'816x538')
+
+const windowCam={...pullCam,yaw:-2.52,closeup:1.914,height:15.7,elevation:.103,rise:.063,pan:0,sun:.118,altitude:.361,dust:.6,gather:.914}
+const focusTests=[]
+for(const intake_cell of [1,.61,.42,.38])for(const [dump,extra] of [
+ ['DustDensity',{}],['HazeField',{}],['DustDensity',{sun:-2.67}],['HazeField',{sun:-2.67}],
+ ['HazeField',{opacity:2.7}],['AirGrains',{}]]){
+ focusTests.push({id:'focusproof'+String(focusTests.length).padStart(3,'0'),label:intake_cell+' m   /   '+dump,t:8.4,dump,live:{...windowCam,intake_cell,opacity:1.35,...extra},size:'416x272'})
+}
+writeFileSync(resolve(root,'focusproof.json'),JSON.stringify(focusTests,null,2))
+const streaks=[]
+for(const t of [2.85,3.65,7.87,8.42,9.4])for(const [shutter,ejecta] of [[0,.82],[.008,.82],[.018,.82],[.028,.82],[.04,.82],[.04,0],[0,.82]]){
+ streaks.push({id:'trails'+String(streaks.length).padStart(3,'0'),label:t+' s   /   '+shutter,t,live:{...(t>7?windowCam:stormCam(t)),shutter,ejecta,grain:0,diffusion:0,cloud_view:6},size:'768x432',ext:'.png'})
+}
+writeFileSync(resolve(root,'trails.json'),JSON.stringify(streaks,null,2))
+const amberCam={...pullCam,yaw:-1.35,elevation:.131,height:12.2,rise:.11,sun:1.94,grain:.56,opacity:1.35,intake_dust:.49,glint:.62}
+plan('wick',[7.88,8.43,8.91,9.45,10.21].flatMap(t=>[0,.008,.019,.04].map(shutter=>[t.toFixed(2)+' s    /    '+Math.round(1000*shutter)+' ms',{...amberCam,shutter},t])),'800x480')
+plan('narrow',[1,.72,.52,.42,.38].flatMap(intake_cell=>[0,1,2,3].map(cloud_view=>[Math.round(intake_cell*100)+' cm   /   '+['Print','Light','Density','Shadow'][cloud_view],{...windowCam,cloud_view,grain:.39,intake_cell,intake_dust:.63,spiral:-.66,sun:-.5},8.36])),'824x494')
+plan('parallax',[2.24,3.46,7.91,8.45,9.46].flatMap(t=>[0,4,5].map(cloud_view=>[t.toFixed(2)+' s   /   '+(cloud_view===0?'Print':cloud_view===4?'Coverage':'Depth'),{...(t<7?stormCam(t):windowCam),cloud_view,grain:.24,grain_depth:1.7,glint:.41,ejecta:1},t])),'856x481')
+plan('clarity',[0,.6,1.33,2.1,3.42].flatMap(grain_depth=>[2.17,3.1,7.97,8.85].map(t=>[t.toFixed(2)+' s    /    Depth '+grain_depth,{...(t<7?stormCam(t):windowCam),grain_depth,glint:.48,grain:.46,ejecta:1},t])),'812x488')
+plan('swallow',[7.32,7.81,8.17,8.53,8.91,9.26,9.64,10.17].flatMap(t=>[[windowCam,-2.54],[windowCam,-2.12],[amberCam,-1.35]].map(([style,yaw])=>[t.toFixed(2)+' s    /    '+Math.round(yaw*57.3)+' deg',{...style,yaw,shutter:.014,grain_depth:1.49,glint:.57,spiral:.44,grain:.55},t])),'848x510')
+
+const amberGap={...amberCam,glint:1.53,grain:.429,dust:.44,intake_dust:.21,opacity:.87,grain_depth:2.59,ejecta:1.19,shutter:.0085}
+plan('balance',[[.06,.32],[.19,.75],[.23,1.21],[.28,1.87],[.58,1.71]].flatMap(([intake_dust,glint])=>[.6,.93,1.25,1.6].map(ejecta=>['Haze '+intake_dust+'   /   Glint '+glint+'   /   Size '+ejecta,{...amberGap,intake_dust,glint,ejecta},8.43])),'810x482')
+plan('drop',[7.67,8.06,8.45,8.84,9.23,9.62].flatMap(t=>[[-2.49,2.848],[-2.22,2.55],[-1.73,-.18],[-1.38,1.94]].map(([yaw,sun])=>[t.toFixed(2)+' s   /   '+Math.round(yaw*57.3)+' deg',{...amberGap,yaw,sun,altitude:.257,elevation:.132,closeup:1.927,height:15.4},t])),'824x492')

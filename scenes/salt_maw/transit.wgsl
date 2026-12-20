@@ -1,5 +1,6 @@
 {{PATH}}
 {{NOISE}}
+fn plume()->vec4f {return {{PLUME}}();}
 {{GRID}}
 struct Mote { p:vec4f, d:vec4f }
 fn arc_settings()->vec4f{return {{ARC}}(frame.eye.w);}
@@ -80,7 +81,8 @@ fn rill(source:vec4f,t:f32,r:vec4f,h:vec4f)->vec3f {
 }
 // This is an instantaneous optical field. It never writes into the bed.
 fn deposit_cloud(p:vec3f,mass:f32){
-    let pos=p-ORIGIN-.5;
+    let box=cloud_box();
+    let pos=(p-box.xyz)/box.w-.5;
     let base=vec3i(floor(pos));
     let f=fract(pos);
     for(var j=0u;j<8u;j++){

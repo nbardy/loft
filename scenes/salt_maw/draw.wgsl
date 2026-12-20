@@ -87,6 +87,7 @@ fn hidden(a:Address)->bool{
 {{NOISE}}
 {{TISSUE}}
 {{RUGAE}}
+fn plume()->vec4f {return {{PLUME}}();}
 {{GRID}}
 {{VOLUME}}
 {{SURFACE}}

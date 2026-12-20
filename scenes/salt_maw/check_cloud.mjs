@@ -3,7 +3,7 @@
 import {readFileSync,writeFileSync} from 'node:fs'
 import {resolve} from 'node:path'
 import assert from 'node:assert/strict'
-const root=resolve(process.env.OUT||'out/sandworm_atlas','optics')
+const root=resolve(process.env.OUT||'out/sandworm_atlas',process.argv[2]||'optics')
 const jobs=JSON.parse(readFileSync(resolve(root,'manifest.json')))
 const get=i=>readFileSync(resolve(root,jobs[i].args.out.replace('.webp','.bin')))
 const view=b=>new DataView(b.buffer,b.byteOffset,b.length)
@@ -12,7 +12,7 @@ function scalar(view,offset){
  return .125*code/(65535-code)
 }
 const results=[]
-for(let run=0;run<18;run+=6){
+for(let run=0;run<jobs.length;run+=6){
  const raw=get(run)
  assert(raw.equals(get(run+2)),'Sunlight modified the density')
  const original=view(get(run+1)),opposite=view(get(run+3)),double=view(get(run+4))
@@ -21,7 +21,8 @@ for(let run=0;run<18;run+=6){
  assert.equal(raw.length,491520*4)
  assert.equal(grains.byteLength,147456*32)
  const {t,live}=jobs[run].args
- const opacity=live.opacity*(t>7.34?live.intake_dust??1:1)
+ const pitch=t>=7?live.intake_cell??1:1
+ const opacity=live.opacity*(t>7.34?live.intake_dust??1:1)/(pitch**3)
  let mass=0,filtered=0,lost=0,lighting=0,change=0,peak=0,law=0,screen=0
  for(let i=0;i<491520;i++){
    const d=raw.readUInt32LE(4*i)/1048576
@@ -41,8 +42,15 @@ for(let run=0;run<18;run+=6){
  }
  for(let i=0;i<147456;i++)if(grains.getFloat32(i*32+12,true)>0)screen++
  const rel=Math.abs((mass-lost)-filtered)/mass
- const report={t,screen,mass,filtered,lost,rel,peak,litFraction:lighting/mass,changedBySun:change/mass,law}
+ const report={t,pitch,screen,mass,filtered,lost,rel,peak,litFraction:lighting/mass,changedBySun:change/mass,law}
  results.push(report);console.log(report)
  assert(rel<.00055&&change/mass>.018&&law<.0022&&screen>1500,'Optical conservation or response missed')
+}
+if(process.argv[2]==='focusproof'){
+ const ref=results[0]
+ for(const test of results){
+   assert.equal(test.screen,ref.screen)
+   assert(Math.abs(test.mass/ref.mass-1)<.004,'Excessive loss at the edge of the compact volume')
+ }
 }
 writeFileSync(resolve(root,'light.json'),JSON.stringify(results,null,2))

@@ -93,3 +93,10 @@ board sweep 83 "A turn in the current" "Reverse the turn and watch for a sheet t
 board crackle 84 "The length of a glint" "The lamp moves through five angles. Read left to right from an instantaneous exposure to a nearly open shutter." 4 800 480
 board undertow 85 "Below the surface of the cloud" "The final print, in-scattered light, extinction and the warm sunlit fraction against cooler shadow. Each row moves on by 350 milliseconds." 4 736 450
 board grit 86 "Sand on the lifted valve" "A light along the edge catches grit left on the surface. The last column tracks the area that touched the dune, even after the head comes up." 4 816 538
+board wick 87 "Light held through a longer exposure" "Four shutter lengths with the same integrated weight per particle. Follow the line of the stream as the lip lifts clear of the bank." 4 800 480
+board narrow 88 "A closer grid for the bite" "Move the existing light volume around the bite and change the cell width. Thin folds separate from one another at finer spacings." 4 824 494
+board parallax 89 "Layering the grains" "Print, fractional coverage and mean camera distance. Warm colours are closer to the eye, blue ones further away." 3 856 481
+board clarity 90 "How much of the shower to keep" "Keep the volume and change the optical weight of individual grains. The first row leaves only the illuminated haze." 4 812 488
+board swallow 91 "Through the moving cleft" "Three approaches to the near lip. From the side, the gap exposes more of the curve. From the front, look for the two overlapping valves." 3 848 510
+board balance 92 "Between powder and sparkle" "Cloud density and reflected light rise together down each column. Separate the strands with the smallest grains that still carry the motion." 4 810 482
+board drop 93 "The bank drawn upwards" "Two views into the shadow and two across the warm far side. Follow one patch of lit sand until it disappears behind the near valve." 4 824 492
