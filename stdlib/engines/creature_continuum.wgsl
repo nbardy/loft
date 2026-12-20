@@ -55,14 +55,18 @@ fn castCreature(px:vec2f)->CreaturePixel {
     if !normalView {sky=background(ro,rd,l,.5*ndc*vec2f(size.x/size.y,1));}
     return CreaturePixel(vec4f(sky,1),vec2u(0xffffffffu),.999999);
 }
-@fragment fn trace_creature(@builtin(position) px:vec4f)->CreaturePixel {
+fn resolveCreature(px:vec4f)->CreaturePixel {
     if normalView {return castCreature(px.xy);}
     let jitter=array(vec2f(.375,.125),vec2f(-.375,-.125),vec2f(-.125,.375),vec2f(.125,-.375));
-    let count=clamp(rayCount(),1,4);
+    let count=clamp(rayCount(),1,4); // One centered ray or up to four rotated samples.
     var sample=castCreature(px.xy+select(jitter[0],vec2f(0),count==1));
     for(var i=1;i<count;i++){
         sample.color+=castCreature(px.xy+jitter[i]).color;
     }
     sample.color/=f32(count);
     return sample;
+}
+
+@fragment fn trace_creature(@builtin(position) px:vec4f)->CreaturePixel {
+    return resolveCreature(px);
 }
