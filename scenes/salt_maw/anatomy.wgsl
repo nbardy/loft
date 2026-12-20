@@ -10,7 +10,11 @@ fn cleft(a:f32,pose:Pose)->f32 {
     let weights=tongues(q);
     let track=q+.084*sin(a+.61)+.042*sin(2.*a-.23)+style.x*(.061*sin(2.*q)+.082*sin(q-.83));
     let phase=track-.116*shape.x*sin(3.*track);
-    let arch=pow(saturate(.5+.5*cos(3.*phase)),v.w);
+    let arc=pow(saturate(.5+.5*cos(3.*phase)),v.w);
+    // Widen the high tongue without raising the tip or moving the
+    // junction. At full breadth the transfer is still monotonic.
+    let width=hood_settings().x*smoothstep(.43,.84,cos(q))*smoothstep(0.,.5,arc);
+    let arch=arc+width*arc*(1.-arc);
     let c=features();
     let time=pose.time;
     let carve=contour();
@@ -27,7 +31,10 @@ fn cleft(a:f32,pose:Pose)->f32 {
     let scallop=shape.y*(.25*sin(9.*a+.47)+.19*sin(6.*q+.41))*arch;
     let extension=carve.x*2.42*lower_tip(q)+carve.y*(.58*weights.x-.61*weights.y);
     let tip=extension*smoothstep(.09,.85,arch)*smoothstep(.18,.78,v.x);
-    return max(.35,1.2+v.y*arch*(1.+form_settings().z*cos(q))+1.33*c.x*ragged+arch*follow+asymmetry-bite+cut+scallop+tip);
+    // Uncompressed nicks on a closing valve rose above the cut of the
+    // neighbouring tissue. Shorten both worn edges with their support.
+    let strain=.18+.82*smoothstep(.52,.94,v.y/rest_valves().y);
+    return max(.35,1.2+v.y*arch*(1.+form_settings().z*cos(q))+strain*1.33*c.x*ragged+arch*follow+asymmetry-strain*bite+cut+scallop+tip);
 }
 fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
     let settings=pose.arc;
@@ -106,12 +113,19 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
     let grip=c.x*(.32*exp(-sqr(inset/.43))-.14*exp(-sqr((inset-.54)/.25)));
     let folds=rugae(a,s,depth,v.z);
     let flap=crescent(a,s,depth,v.z);
+    let hood=hood_settings();
+    let brim=hood_at(a,s,depth,v.z,hood);
+    let soft_edge=open*smoothstep(.0,.95,-side);
+    let overlap_hood=saturate(hood.y)*brim.back;
     let inside=shape.z*smoothstep(.0,.95,-side)*open;
     let round=.135*cos(4.6*s+.9*sin(3.*a)+2.6*c.x*seam+.41*sin(12.*a+.34*s))+.056*cos(23.*a+s*.24)+c.x*.1*band-grip;
     let flesh=.07-.152*folds.ridge+.039*folds.sulcus-.39*folds.pad-.76*folds.hood-.09*grip;
     let lining=mix(round,flesh,saturate(style.y))-.27*max(0.,style.y-1.)*folds.hood;
     let seam_in=inside*(-1.1*flap.ridge+.22*flap.groove+.063*flap.cuts);
-    let dent=(mix(lining,corrugation,side*.5+.5)+seam_in)*smoothstep(.05,1.25,depth);
+    let underside=.33*brim.back+.718*brim.shelf+.37*brim.edge-.12*brim.shade-.105*brim.seam;
+    let ribs_in=hood.w*(.192*brim.cut-.319*brim.pad);
+    let surface=mix(lining,corrugation,side*.5+.5)+seam_in;
+    let dent=(surface*(1.-.78*overlap_hood*soft_edge)+soft_edge*(ribs_in-hood.y*underside))*smoothstep(.05,1.25,depth);
     let pinch=style.w*(.073*sin(9.*a+.6)-.132*scar(a,s));
     let lip=(.22+c.x*(.11*sin(7.*a)+.068*sin(18.*a))+pinch)*exp(-sqr(depth/.68))-.13*c.x*exp(-sqr((depth-1.05)/.33));
     let root=select(smoothstep(-18.,-8.,s),1.,side>0.);
@@ -136,7 +150,7 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
         let room=saturate(1.-max(7.,r+edge_thickness)*curvature);
         overlap_shift=.066*min(form.y,1.78)*sin(w)*saturate(plates)*density*room;
     }
-    let advance=.48*inside*flap.ridge+overlap_shift*smoothstep(.12,1.,side);
+    let advance=.48*inside*flap.ridge*(1.-overlap_hood)+overlap_shift*smoothstep(.12,1.,side);
     let p=b.p+radial*radius+b.axis*(cap*edge_thickness+advance)
         +follow_tip(a-v.z,s,edge,open,b.axis,time);
     return Node(vec4f(p,side),vec4f(a,s,depth,mix(crest,ledge,saturate(plates))));

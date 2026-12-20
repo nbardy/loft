@@ -848,3 +848,27 @@ const read35=[
  ['The wet pad    /    34 cm',{...place34(2,.344),altitude:.573,reflection_rays:24,rays:16},0,'1320x1308'],
  ...[1.663,2.696,4.223,6.167].map(t=>[t.toFixed(3)+' s',{...pick35,...wide(t),action:1,ejecta:1.21,rays:8,reflection_rays:8},t,'1290x588'])]
 writeFileSync(resolve(root,'sunrise.json'),JSON.stringify(read35.map(([label,live,t,size],i)=>({id:'sunrise'+String(i).padStart(3,'0'),live,label,t,size,ext:'.png'})),null,2))
+
+const flame36={...pick35,reflection_rays:7,rays:8}
+const brow36={brow:.703,visor:1.35,brim_m:4.6,pleats:.814}
+const trial36=[['Open',{}],['Low',{brow:-.46,visor:1,brim_m:2.6}],['Deep',{visor:1.35}],['Broad',brow36],['Veil',{brow:.91,visor:1.73,brim_m:6.02,pleats:1.32}]]
+const window36={...flame36,height:30.2,rise:.465,pan:-.109,elevation:-.081,yaw:-.099}
+const fronts36=[['At a distance',flame36],['From below',window36],['The opening',{...facing28,...mirror34,sun:.345,altitude:.257}],['Cross light',{...window36,sun:-1.26,altitude:.539,yaw:-.269}]]
+const clay36={...flame36,reflection:0,exit_dye:0,transport:0,channel:1,dust:0,grain:0,sun:-.538,altitude:.514,pan:0,rise:.059,closeup:1,height:33.75}
+reads('archproof',[[0,0],[1,2.71],[1,3.53],[1,7.84],[1,9.69],[3,5.167],[3,6.613]].flatMap(([action,t])=>trial36.map(([label,p])=>[label+' / '+action,{...clay36,...p,action,sway:.913,inertia:.934},t])),'Shell','388x333')
+const tests36=[]
+for(const [name,p] of fronts36.slice(0,3)){
+ for(const k of [0,2,3,4])for(const channel of [54,53,55,0]){
+   const [label,v]=trial36[k]
+   tests36.push({label:name+' / '+label,live:{...p,...v,grain:0,diffusion:0,channel}})
+ }
+}
+for(const [visor,yaw] of [[1.35,-.3],[1.35,.16],[1.34,.16],[1.35,.16],[1.35,-.3]])tests36.push({label:'Contact',live:{...clay36,...brow36,action:1,visor,yaw},t:7.79,dump:'FlightStamp'})
+writeFileSync(resolve(root,'brimproof.json'),JSON.stringify(tests36.map((v,i)=>({id:'brim'+String(i).padStart(2,'0'),t:0,ext:'.png',size:'812x712',...v})),null,2))
+plan('wings',[-.62,-.224,.16,.461,.73,1].flatMap(brow=>[[-.618,.69],[-.22,.24],[.24,-.07],[-1.74,.08]].map(([yaw,elevation])=>['Width '+brow+'    /    '+Math.round(yaw*57.296)+' deg',{...clay36,...brow36,brow,yaw,elevation}])),'742x652')
+plan('visors',[0,.557,.961,1.352,1.782].flatMap(visor=>fronts36.map(([label,p])=>[label+'   /   '+visor+' m',{...p,...brow36,visor}])),'822x816')
+plan('retreat',[2.12,3.05,3.87,4.61,5.36,6.42].flatMap(brim_m=>[0,.34,.675,.97].map(brow=>['Inset '+brim_m+' m   /   '+brow,{...flame36,...brow36,brow,brim_m}])),'790x848')
+plan('crypt',trial36.flatMap(([name,p])=>[[1,'Clay'],[55,'Fold'],[53,'Escape'],[0,'Print']].map(([channel,stage])=>[name+'    /    '+stage,{...window36,...p,channel}])),'890x701')
+plan('pleats',[0,.327,.69,1.074,1.477].flatMap(pleats=>[[.343,.212],[.39,.722],[-.82,.305],[-1.44,.427]].map(([sun,altitude])=>['Cut '+pleats+'    /    '+Math.round(sun*57.296)+' deg',{...window36,...brow36,pleats,sun,altitude,height:18.66,pan:.083,rise:.805}])),'765x508')
+plan('lids',trial36.flatMap(([label,p])=>[[1,2.72],[1,3.48],[1,4.721],[1,7.653],[3,5.97]].map(([action,t])=>[label+'   /   '+t+' s',{...flame36,...p,...flexCamera,action,sway:.913,inertia:.934,yaw:t<4?-.253:-1.28,elevation:.251},t])),'685x562')
+reads('scorelines',[0,1,3,4].flatMap(k=>[1,3].map(action=>[trial36[k][0]+'    /    '+(action===1?'Drink':'Dive'),{...clay36,...trial36[k][1],action,channel:56},3.57])),'RimTrace','1650x607')

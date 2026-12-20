@@ -2,6 +2,7 @@
 @group(1) @binding(2) var<storage,read> HazeField:array<vec2u>;
 {{LAYOUT}}
 @group(1) @binding(3) var<storage,read> ProbeHits:array<ProbeSample>;
+@group(1) @binding(4) var<storage,read> RimTrace:array<vec4f>;
 fn plume()->vec4f {return {{PLUME}}();}
 {{GRID}}
 {{VOLUME}}
@@ -101,6 +102,26 @@ fn accumulate(ix:vec2i,x:vec3f,alpha:f32,s:vec4f)->vec4f {
     if s.x==s.y {sum/=s.y;}
     return sum;
 }
+fn section_pair(tick:u32,angle:f32)->f32 {
+    let j=min(239u,u32(angle));
+    let k=(j+1u)%240u;
+    let a=RimTrace[tick*60u+j/4u][j%4u];
+    let b=RimTrace[tick*60u+k/4u][k%4u];
+    return mix(a,b,fract(angle));
+}
+fn rim_trace(uv:vec2f)->vec4f {
+    let time=312.*uv.x;
+    let tick=min(311u,u32(time));
+    let angle=240.*fract(uv.y+.5+rest_valves().z/6.2831853);
+    let h=mix(section_pair(tick,angle),section_pair(tick+1u,angle),fract(time));
+    let ink=vec3f(.014,.009,.007);
+    let ochre=mix(vec3f(.092,.022,.016),vec3f(.81,.178,.041),smoothstep(3.1,12.,h));
+    let sun=mix(ochre,vec3f(1.,.78,.34),smoothstep(11.,18.,h));
+    let line=1.-smoothstep(.04,.35,abs(h-3.1));
+    let grid=1.-smoothstep(.002,.017,abs(fract(time/24.+.5)-.5));
+    let bed=mix(ink,sun,smoothstep(3.,3.2,h));
+    return vec4f(mix(bed,vec3f(.95,.76,.39),.84*line+.058*grid),1.);
+}
 @fragment fn print_plate(@builtin(position) p:vec4f)->@location(0) vec4f {
     let ix=vec2i(p.xy);
     // An untouched colour pixel still holds the previous view. The depth
@@ -109,6 +130,7 @@ fn accumulate(ix:vec2i,x:vec3f,alpha:f32,s:vec4f)->vec4f {
     let src=textureLoad(Plate,ix,0);
     let resolution=vec2f(frame.size.xy);
     let uv=p.xy/resolution;
+    if {{MODE}}()==56. {return rim_trace(uv);}
     if {{MODE}}()>=20. && {{MODE}}()<23. {
         let sample=ProbeHits[probe_index(vec2u(ix))];
         if {{MODE}}()==21. {

@@ -33,6 +33,11 @@ param turn_in: f = 0 in -0.65..1.32
 param haunch: f = 0 in -1..1.4
 param annuli: f = 0 in 0..1
 fn contour() -> v4 { [beak,turn_in,haunch,annuli] }
+param brow: f = 0 in -0.64..1
+param visor: f = 0 in 0..1.8
+param brim_m: f = 4.6 in 1.6..7
+param pleats: f = 0 in 0..1.5
+fn hood() -> v4 { [brow,visor,brim_m,pleats] }
 param yaw: f = 0 in -3.2..3.2
 param elevation: f = -0.12 in -1.55..1.55
 param height: f = 55 in 1..100
@@ -60,7 +65,7 @@ schedule Main {
   table(Shell,row: Node,capacity: 150721)
   pass bend reads [FrameUniform,BurrowSpine] writes [Shell] {
     dispatch("shell.wgsl","sculpt",2356,arc: arc,form: build_form,valves: valves,
-      path: "../../stdlib/motion/burrow.wgsl",anatomy: "anatomy.wgsl",contour: contour,profiles: profiles,structure: structure,rugae: "rugae.wgsl",dentition: dentition)
+      path: "../../stdlib/motion/burrow.wgsl",anatomy: "anatomy.wgsl",contour: contour,profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",dentition: dentition)
   }
   pass cast reads [FrameUniform,Shell,BurrowSpine] writes [SunMap] {
     draw("mesh.wgsl","sun_vertex","shadow",vertices: 884736,cull: none,

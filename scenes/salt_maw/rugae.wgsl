@@ -44,3 +44,35 @@ fn crescent(a:f32,s:f32,d:f32,roll:f32)->Crescent {
     let ramp=band*smoothstep(.09,1.2,d);
     return Crescent(band,crest*ramp,groove*ramp,cuts*band);
 }
+
+// All coordinates belong to the same returned edge, including the
+// compacted layer above the light. The centre of the new edge is a
+// distance in metres below the lip, limited by the local free length.
+struct Hood {
+    back:f32, shelf:f32, edge:f32, shade:f32, pad:f32, cut:f32, seam:f32
+}
+fn hood_at(a:f32,s:f32,d:f32,roll:f32,settings:vec4f)->Hood {
+    let q=a-roll;
+    let gate=smoothstep(.49,.89,cos(q+.046));
+    let wing=pow(saturate(.5+.5*cos(q+.064)),4.7);
+    let fall=gate*wing*smoothstep(.2,1.32,d);
+    let length_m=max(.44,s+d);
+    let arc=min(.52*length_m,settings.z*(.86+.14*cos(3.*q+.24))+.41*sin(3.*q+.37));
+    let line=d-arc-.069*sin(11.*a+.6)-.15*sin(5.*a-.12*s);
+    let crest=fall*exp(-3.96*line*line);
+    let shelf=fall*exp(-.87*(line+.42)*(line+.42));
+    let roof=fall*(1.-smoothstep(-.48,.85,line));
+    let shade=fall*exp(-2.65*(line-.99)*(line-.99));
+    let pad=fall*smoothstep(.11,1.74,line)*(1.-smoothstep(5.4,8.6,line));
+    // Near the corners the short slashes shallower than an enamel
+    // crown dissolve into the main furrows.
+    let slope=s+.893*sin(2.*q+.29*s)+.37*cos(3.*a-.12*s)+.213*sin(4.*a+.4*s);
+    let rough=.41*sin(13.*a+.83*s)+.17*cos(27.*a-.42*s);
+    let phase=5.26*slope+.91*cos(.83*s+3.*a)+rough;
+    let slash=.5+.5*cos(31.*a+.56*s+2.8*sin(7.*a-.71*s));
+    let notch=smoothstep(.51,.994,.5+.5*cos(phase+.42*slash));
+    let weight=.65+.234*sin(.82*s+7.*a)+.114*cos(9.*a-.78*s);
+    let cut=pad*notch*weight;
+    let seam=roof*pow(slash,5.)*smoothstep(.03,.92,.5+.5*cos(9.*a-.84*s));
+    return Hood(roof,shelf,crest,shade,pad,cut,seam);
+}

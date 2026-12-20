@@ -3,6 +3,7 @@ struct Node { pos:vec4f, uv:vec4f }
 struct SpringTarget { anchor:vec4f, load:vec4f }
 @group(1) @binding(0) var<storage,read_write> SpringTargets:array<SpringTarget>;
 @group(1) @binding(1) var<storage,read> BurrowSpine:array<BurrowStation>;
+@group(1) @binding(2) var<storage,read_write> RimTrace:array<vec4f>;
 fn rest_valves()->vec4f {return {{VALVES}}();}
 fn form_settings()->vec4f {return {{FORM}}();}
 fn stage_settings()->vec4f {return {{STAGE}}();}
@@ -10,6 +11,7 @@ fn neck_wear()->f32 {return {{WEAR}}();}
 fn features()->vec4f{return {{CHARACTER}}();}
 fn profiles()->vec4f{return {{PROFILES}}();}
 fn contour()->vec4f{return {{CONTOUR}}();}
+fn hood_settings()->vec4f{return {{HOOD}}();}
 fn structure()->vec4f{return {{STRUCTURE}}();}
 fn dentition()->vec4f{return {{DENTITION}}();}
 // Measure the unloaded chart. Feeding the solved offset back into this
@@ -26,6 +28,14 @@ fn follow_tip(q:f32,s:f32,edge:f32,open:f32,axis:vec3f,t:f32)->vec3f{return vec3
     let t=f32(tick)/24.;
     let jaw=valve_at(t);
     let pose=Pose({{ARC}}(t),jaw,t,tick+1u);
+    if {{MODE}}()==56. {
+        for(var j=0u;j<20u;j++){
+            let block=20u*valve+j;
+            var values=vec4f(0.);
+            for(var k=0u;k<4u;k++){values[k]=cleft(TAU*(f32(block*4u+k)/240.),pose);}
+            RimTrace[tick*60u+block]=values;
+        }
+    }
     let a=jaw.z+vec3f(.052,1.91,-1.91)[valve];
     let edge=cleft(a,pose);
     let p=tissue(a,edge,edge,0.,0.,pose).pos.xyz;

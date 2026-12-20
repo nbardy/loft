@@ -255,6 +255,18 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
     let rest=vec3f(cos(a)*8.,sin(a)*8.,s);
     let folds=rugae(a,s,depth,valve_settings().z);
     let flap=crescent(a,s,depth,valve_settings().z);
+    let hood=hood_settings();
+    let brim=hood_at(a,s,depth,valve_settings().z,hood);
+    let sleeve=inner*(1.-tooth);
+    let covered=sleeve*hood.y*(brim.back+.48*brim.shade);
+    let scratched=sleeve*hood.w*brim.cut;
+    let bead=sleeve*hood.y*brim.edge;
+    if ch==54. {
+        return vec4f(sleeve*saturate(cos(a-valve_settings().z)),sleeve*depth*.05,saturate(covered),1.);
+    }
+    if ch==55. {
+        return vec4f(covered,bead,scratched,1.);
+    }
     let chamber=shape.z*smoothstep(.16,.81,valve_settings().x);
     let arch=saturate(style.y);
     let wound=scar(a,s)*style.w*exp(-.5*depth);
@@ -288,7 +300,11 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
     let mineral=mix(hard,mix(gum,hard,calcium),embedded);
     let trough=inner*chamber*(.57*flap.groove+.32*flap.cuts);
     let faience=mix(flesh,mineral,tooth)*rake;
-    let pigment=faience*(1.-saturate(trough))*(1.-.22*soot*saturate(shape.w));
+    let untreated=faience*(1.-saturate(trough))*(1.-.22*soot*saturate(shape.w));
+    let hood_color=vec3f(.124,.041,.019)*(.71+.52*flute-.41*brim.seam);
+    let shell_color=mix(untreated,hood_color,saturate(.87*covered));
+    let horn=vec3f(.53,.168,.046)*(.61+.37*rub+.23*wrinkle);
+    let pigment=mix(shell_color,horn,saturate(bead*.73))*(1.-saturate(.69*scratched));
     let map=skin_map(f,c,n,view);
     let chart=map.chart;
     let inv=map.inv;
@@ -388,7 +404,10 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
     let lining_light=transferred*(1.-.91*tooth)+.23*vec3f(1.,.19,.041)*edge_light;
     let lit_enamel=embedded*(1.-.83*calcium)*(.68*warm+.117*fold_light);
     let red_return=mix(painted,lining_light,radiance.x*saturate(inner+.33*lip))+vec3f(1.32,.096,.017)*lit_enamel;
-    let trans=control.w*red_return*(1.-.91*coating);
+    // The extra layer must filter outgoing light as well. Diffusion
+    // would otherwise fill the visor from the neighbouring cushion.
+    let path_loss=exp(-3.24*covered-.98*scratched-1.15*hood.y*brim.seam*sleeve);
+    let trans=control.w*red_return*(1.-.91*coating)*path_loss;
     let glow=vec3f(1.47,.42,.076)*grazing*max(0.,dot(n,l)+.37)*vis;
     let indirect=sky+bounce+inner*vec3f(.23,.046,.022)*max(0.,N.y+.26);
     let sheen=vec3f(.17,.041,.018)*lip*(.18+.82*vn)*pow(saturate(.5+.5*N.y),3.);
@@ -428,7 +447,7 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
         let film=gloss_map();
         let coated=saturate(inner+lip+tooth);
         let outward_path=exit_layer(mat.base,pigment,glands.y+.41*glands.z,film.z*coated*(1.-tooth));
-        let emerging=(subsurface+cheek)*outward_path;
+        let emerging=(subsurface+cheek)*outward_path*path_loss;
         let substrate_light=mat.base*(broad+direct)+emerging;
         var measured=substrate_light+spec*direct*1.8+rim+(sheen+sheen_wet)*sqrt(max(0.,lit.sky.w));
         if ch==52. {return vec4f(.47*outward_path,1.);}

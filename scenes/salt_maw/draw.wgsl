@@ -1,6 +1,7 @@
 @group(1) @binding(1) var<storage,read> ViewFrame:array<vec4f>;
 fn stage_settings()->vec4f{return {{STAGE}}();}
 fn finish_settings()->vec4f{return {{FINISH}}();}
+fn hood_settings()->vec4f{return {{HOOD}}();}
 fn structure()->vec4f{return {{STRUCTURE}}();}
 fn profiles()->vec4f{return {{PROFILES}}();}
 fn cloud_settings()->vec4f{return {{CLOUDS}}();}

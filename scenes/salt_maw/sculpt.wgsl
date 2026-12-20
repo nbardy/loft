@@ -21,6 +21,7 @@ fn climate()->vec4f {return {{WEATHER}}();}
 fn neck_wear()->f32 {return {{WEAR}}();}
 fn features()->vec4f{return {{CHARACTER}}();}
 fn contour()->vec4f{return {{CONTOUR}}();}
+fn hood_settings()->vec4f{return {{HOOD}}();}
 fn structure()->vec4f{return {{STRUCTURE}}();}
 fn profiles()->vec4f{return {{PROFILES}}();}
 fn dentition()->vec4f{return {{DENTITION}}();}

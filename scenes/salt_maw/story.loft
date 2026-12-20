@@ -52,6 +52,11 @@ param turn_in: f = 0 in -0.65..1.32
 param haunch: f = 0 in -1..1.4
 param annuli: f = 0 in 0..1
 fn contour() -> v4 { [beak,turn_in,haunch,annuli] }
+param brow: f = 0 in -0.64..1
+param visor: f = 0 in 0..1.8
+param brim_m: f = 4.6 in 1.6..7
+param pleats: f = 0 in 0..1.5
+fn hood() -> v4 { [brow,visor,brim_m,pleats] }
 param inertia: f = 0 in 0..2
 param spring_hz: f = 0.84 in 0.36..2.5
 param damping: f = 0.58 in 0.13..1.6
@@ -89,7 +94,7 @@ fn glass() -> v4 { [focal_mm,camera_roll,pupil_x,pupil_y] }
 fn focus_plane() -> f { focus_scale }
 param sun: f = 0.25 in -3.2..3.2
 param altitude: f = 0.52 in -0.2..1.5
-param channel: f = 0 in 0..53
+param channel: f = 0 in 0..56
 fn valves() -> v4 { [jaw,reach,roll,notch] }
 fn build_form() -> v4 { [shoulder,spacing,bias,teeth] }
 fn lens() -> v4 { [yaw,elevation,height,closeup] }
@@ -304,19 +309,20 @@ schedule Main {
   continuum_tissue(donors)
   burrow_at(launch,bend,base_level)
   table(SpringTargets,row: SpringTarget,capacity: 939)
-  pass sample_motion reads [FrameUniform,BurrowSpine] writes [SpringTargets] {
-    dispatch("mounts.wgsl","tips",15,arc: arc,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,
+  table(RimTrace,row: Setting,capacity: 18780)
+  pass sample_motion reads [FrameUniform,BurrowSpine] writes [SpringTargets,RimTrace] {
+    dispatch("mounts.wgsl","tips",15,mode: mode,arc: arc,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",contour: contour,
-      flex: flex,profiles: profiles,structure: structure,rugae: "rugae.wgsl",dentition: dentition)
+      flex: flex,profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",dentition: dentition)
   }
   inertial_follow(3,313,24)
   sand_bed(force)
-  table(FlightStamp,row: Setting,capacity: 15)
+  table(FlightStamp,row: Setting,capacity: 16)
   table(LandingGrid,row: PrintRow,capacity: 961849)
   table(Flights,row: Ejection,capacity: 147456)
   pass wind_changed reads [FrameUniform] writes [FlightStamp] {
     dispatch("weather_key.wgsl","mark",1,domain: domain,weather: weather,rest: rest_pose,rig: rig,dive: dive,push: push,contour: contour,flex: flex,
-      stage: stage,valves: valves,form: build_form,character: character,wear: erosion,profiles: profiles,structure: structure,flight: flight,dentition: dentition,mixing: blend_beds)
+      stage: stage,valves: valves,form: build_form,character: character,wear: erosion,profiles: profiles,structure: structure,hood: hood,flight: flight,dentition: dentition,mixing: blend_beds)
   }
   pass empty_grid reads [FrameUniform,FlightStamp] writes [LandingGrid] {
     dispatch("clear_landings.wgsl","clear_landings",7515)
@@ -324,7 +330,7 @@ schedule Main {
   pass launch_sand reads [FrameUniform,FlightStamp,BurrowSpine,SandHistory,SpringLag] writes [Flights,LandingGrid] {
     dispatch("launch.wgsl","eject",2304,arc: arc,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,dive: dive,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",contour: contour,
-      lag: "../../stdlib/motion/inertia_sample.wgsl",follow: "follow_tip.wgsl",flex: flex,profiles: profiles,structure: structure,rugae: "rugae.wgsl",dentition: dentition,
+      lag: "../../stdlib/motion/inertia_sample.wgsl",follow: "follow_tip.wgsl",flex: flex,profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",dentition: dentition,
       domain: domain,weather: weather,deposit: "deposit.wgsl",flight: flight,
       sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
@@ -335,7 +341,7 @@ schedule Main {
     dispatch("sections.wgsl","section",162,arc: arc,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,dive: dive,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",contour: contour,
       lag: "../../stdlib/motion/inertia_sample.wgsl",follow: "follow_tip.wgsl",flex: flex,profiles: profiles,
-      structure: structure,rugae: "rugae.wgsl",dentition: dentition)
+      structure: structure,hood: hood,rugae: "rugae.wgsl",dentition: dentition)
   }
   pass squeeze reads [FrameUniform,FlightStamp,Sections] writes [Pressure] {
     dispatch("pressure.wgsl","sweep",7512,domain: domain,stage: stage,push: push,deposit: "deposit.wgsl",
@@ -354,7 +360,7 @@ schedule Main {
   pass impressions reads [FrameUniform,FlightStamp,BurrowSpine,SandHistory,SandPatch,SpringLag] writes [ContactLog] {
     dispatch("contact.wgsl","impress",2356,arc: arc,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",contour: contour,
-      lag: "../../stdlib/motion/inertia_sample.wgsl",follow: "follow_tip.wgsl",flex: flex,profiles: profiles,structure: structure,rugae: "rugae.wgsl",dentition: dentition,
+      lag: "../../stdlib/motion/inertia_sample.wgsl",follow: "follow_tip.wgsl",flex: flex,profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",dentition: dentition,
       domain: domain,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
       terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
@@ -380,7 +386,7 @@ schedule Main {
     dispatch("sculpt.wgsl","sculpt",3269,arc: arc,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,feeding: feeding,
       landscape: "landscape.wgsl",country: country,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",contour: contour,
-      lag: "../../stdlib/motion/inertia_sample.wgsl",follow: "follow_tip.wgsl",flex: flex,profiles: profiles,structure: structure,rugae: "rugae.wgsl",dentition: dentition,
+      lag: "../../stdlib/motion/inertia_sample.wgsl",follow: "follow_tip.wgsl",flex: flex,profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",dentition: dentition,
       domain: domain,weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
       terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
@@ -401,7 +407,7 @@ schedule Main {
       country: country,wind: sweep,hills: "",dunes: "",transport: transfer,stain: sheet_settings,dentition: dentition,
       stops: stops,mode: mode,stage: stage,valves: valves,finish: finish,
       score: "score.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",sun: "sun.wgsl",
-      surface: "",core: "",tissue: "",noise: "",profiles: profiles,structure: structure,rugae: "",clouds: fog_settings,plume: plume,grid: "",volume: "",feeding: feeding,current: current,lighting: lighting)
+      surface: "",core: "",tissue: "",noise: "",profiles: profiles,structure: structure,hood: hood,rugae: "",clouds: fog_settings,plume: plume,grid: "",volume: "",feeding: feeding,current: current,lighting: lighting)
   }
   pass light_spray reads [FrameUniform,DustDensity,SunMap] writes [HazeField] {
     dispatch("illuminate.wgsl","illuminate",3840,stops: stops,stage: stage,valves: valves,feeding: feeding,
@@ -450,7 +456,7 @@ schedule Main {
       stops: stops,mode: mode,stage: stage,valves: valves,finish: finish,
       score: "score.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",sun: "sun.wgsl",
       core: "../../stdlib/materials/continuum.wgsl",tissue: "../../stdlib/materials/continuum_tissue.wgsl",
-      noise: "../../stdlib/noise/value3.wgsl",surface: "shade.wgsl",profiles: profiles,structure: structure,rugae: "rugae.wgsl",
+      noise: "../../stdlib/noise/value3.wgsl",surface: "shade.wgsl",profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",
       clouds: fog_settings,plume: plume,grid: "voxel.wgsl",volume: "volume.wgsl",feeding: feeding,current: current,lighting: lighting)
   }
   table(ProbeHits,row: ProbeSample,capacity: 147456)
@@ -468,7 +474,7 @@ schedule Main {
       score: "score.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",sun: "sun.wgsl",
       clouds: fog_settings,plume: plume,grid: "voxel.wgsl",volume: "volume.wgsl",noise: "../../stdlib/noise/value3.wgsl",current: current)
   }
-  pass develop reads [FrameUniform,Grade,ViewFrame,HazeField,ProbeHits,Plate,Z,GrainLayer,Negative] writes [Negative] {
+  pass develop reads [FrameUniform,Grade,ViewFrame,HazeField,ProbeHits,RimTrace,Plate,Z,GrainLayer,Negative] writes [Negative] {
     draw("air.wgsl","screen","print_plate",vertices: 3,cull: none,mode: mode,current: current,layout: "probe.wgsl",
       rig: softboxes,integration: integration,linear: scene_light,
       country: country,wind: sweep,hills: "landscape.wgsl",veil: "crest_dust.wgsl",
