@@ -1,5 +1,5 @@
 // Inserts study fork of ../../orbital_burn/surface.wgsl. Changes: signShot(),
-// signDark() and signRelight() for the name plate shot; nothing else.
+// signDark() and signRelight() for the name plate shot, bridgeLight() for the cockpit set.
 // The flight pose and extra collar metal share a two-bounce bake.
 // Direct lights and surface gradients are evaluated per fragment.
 fn sat(x: f32) -> f32 {return clamp(x,0.,1.);}
@@ -238,6 +238,45 @@ fn signRelight(plate:vec3f,a:Alloy,v:vec3f,P:vec3f,ao:f32)->vec3f {
     return Lens[11].y*(plate-lamp)+Lens[12].xyz*lit;
 }
 
+// The freestanding set has no hull light bake. Its window spans both
+// stations, with a cold return from the recessed steps and a warm pool
+// beneath each shade. Positions are the centres of the fixtures in set.js.
+fn bridgeLight(stock:Alloy,v:vec3f,p:vec3f,ao:f32,code:f32)->vec3f {
+    var a=stock;
+    // Keep the cloth nap broad, with worn patches on the shoulder rolls.
+    if code==125. {
+        let rub=lsNoise(p*94.)+.55*lsNoise(p*368.);
+        a.base*=.56+.45*rub;
+        a.rough=max(.53,a.rough);
+    }
+    let side=select(-1.,1.,p.x>0.);
+    let sky=smoothstep(.287,.416,p.y);
+    let gate=(.105+.635*sky)*(1.-.62*smoothstep(.17,.30,abs(p.x)));
+    let n=a.normal;
+    let fill=mix(vec3f(.069,.079,.096),vec3f(.124,.152,.167),.5+.5*n.y);
+    var c=a.base*fill*(1.-.84*a.metal);
+    // Skylight through the forward panes, a long grazing highlight along
+    // the rolled sill, and light returning from the aft hatch.
+    c+=gate*metalLight(a,v,normalize(vec3f(.32,.53,1.)),vec3f(.96,1.96,3.1),.57);
+    c+=gate*metalStrip(a,v,normalize(vec3f(-.5,.18,.95)),vec3f(.27,.64,1.04),vec3f(1.,0.,0.),.74,.135);
+    c+=metalLight(a,v,normalize(vec3f(.67,.65,-.74)),vec3f(.33,.241,.178),.55);
+    c+=metalLight(a,v,normalize(vec3f(-.7,.42,-.53)),vec3f(.088,.171,.279),.61);
+    let lamp=vec3f(side*.125,.430,1.948)-p;
+    // Offset points from the receiver to the lamp, positive Y under the shade.
+    let pool=smoothstep(.53,.94,lamp.y/max(.001,length(lamp)));
+    c+=pool*cabinDisc(a,v,lamp,.009,vec3f(0.,-1.,0.),vec3f(84.,39.,13.));
+    c+=cabinDisc(a,v,Lens[17].xyz-p,.006,vec3f(0.,-1.,0.),vec3f(1.,.71,.42)*Lens[17].w);
+    let below=vec3f(.049*side,.261,1.878)-p;
+    c+=cabinDisc(a,v,below,.036,normalize(vec3f(-side,.24,.2)),vec3f(.49,1.44,2.41));
+    let footwell=vec3f(.049*side,.34,1.951)-p;
+    c+=cabinDisc(a,v,footwell,.016,vec3f(0.,-1.,0.),vec3f(1.82,3.96,5.1));
+    let palm=Lens[13].xyz-p;
+    c+=Lens[12].w*cabinDisc(a,v,palm,.012,Lens[15].xyz,vec3f(.46,1.,1.38));
+    // The overhead lamps fade along the seat backs and under the desks.
+    let bounce=.76+.24*smoothstep(.27,.495,p.y);
+    return c*ao*mix(.48,1.,ao)*mix(.47,1.,a.occlusion)*bounce;
+}
+
 fn shade(i: Varying) -> vec4f {
     let P = i.P;
     let N = i.N;
@@ -295,6 +334,12 @@ fn shade(i: Varying) -> vec4f {
     if hangar {
         return parkedHull(i,a,v,gn,b,glow,key,cabin,chartPixel,code,kind,paintJob.glaze,local);
     }
+    let bridge=(u32(Lens[11].x)&2u)!=0u && localMask()==3u;
+    if bridge && code==148. && P.y>.5 {
+        let crt=instrument(chart,chartPixel,P.x>0.);
+        let phosphor=select(vec3f(1.,.52,.14)*dot(crt,vec3f(.42,.84,.12)),crt,P.x>0.);
+        return vec4f(vec3f(.004,.009,.011)+.87*bus*phosphor,1.);
+    }
     if(code==148.){
         let r = reflect(-v,gn);
         let fresnel = .036+.964*pow(1.-sat(dot(gn,v)),5.);
@@ -311,6 +356,7 @@ fn shade(i: Varying) -> vec4f {
     }
 
     let ao = contact(P,i.clip.xy,gn);
+    if bridge && !pane {return vec4f(bridgeLight(a,v,P,ao,code),1.);}
     let ambientAccess = a.occlusion*ao;
     let n = a.normal;
     let nv = sat(dot(n,v));

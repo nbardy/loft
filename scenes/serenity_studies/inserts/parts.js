@@ -17,10 +17,9 @@ const steel=[150,152,150,152], dark=[46,52,54,153], brass=[178,128,70,154], nick
 const rubber=[40,38,35,126], red=[150,32,22,156], ivory=[220,205,170,56], black=[24,26,27,153]
 const lamp=(i,rgb)=>[...rgb,200+i,3]
 
-// The pedestal's top (mesh.js: box(0,.422,1.957,.037,.008,.128)) at y .426,
-// z 1.893..2.021. Every throttle pivots at `pivot`, upright at angle 0, and
-// is pulled aft (negative angle): toward the pilot and down.
-const pivot=[0,.418,1.965]
+// Pivot beneath the starboard launch plinth (set.js). Both the hand
+// and the moving groups use this origin through inserts.cjs.
+const pivot=[-.041,.418,2.042]
 const along=(p,u,v,w)=>[p[0]+u,p[1]+v,p[2]+w]
 // Lever-local point at angle 0: u across (x), v up the lever, w forward.
 // Throttle parts are drawn at K times the numbers written below (1.4 in the
@@ -28,15 +27,15 @@ const along=(p,u,v,w)=>[p[0]+u,p[1]+v,p[2]+w]
 function throttlesAt(K) {
 const L=(u,v,w)=>along(pivot,K*u,K*v,K*w)
 // An arc of the lever's swing at radius r, from angle a to b (0 up, + forward).
-const swing=(x,r,t)=>[K*x,pivot[1]+K*r*cos(t),pivot[2]+K*r*sin(t)]
+const swing=(x,r,t)=>[pivot[0]+K*x,pivot[1]+K*r*cos(t),pivot[2]+K*r*sin(t)]
 // The base every design shares: a dark housing on the pedestal with a slot,
 // and the lamps (0 armed amber, 1-5 travel green, 6 launch red) on the
 // pilot's side of the slot.
 function housing(h,x0) {
-  const z=pivot[2], k=K/1.4
-  h.box(0,.4275,z,.03,.003/k,.04,dark)
-  for(const s of [-1,1])h.box(s*.0062*k,.4295,z,.002,.0012/k,.036,steel)
-  for(let i=0;i<7;i++)h.box(x0*k,.4297,z+(-.0165+.0055*i)*k,.0032,.001/k,.0032,lamp(i,i===0?[255,170,40]:i===6?[255,60,40]:[90,255,120]))
+  const [x,,z]=pivot, k=K/1.4
+  h.box(x,.4275,z,.03,.003/k,.04,dark)
+  for(const s of [-1,1])h.box(x+s*.0062*k,.4295,z,.002,.0012/k,.036,steel)
+  for(let i=0;i<7;i++)h.box(x+x0*k,.4297,z+(-.0165+.0055*i)*k,.0032,.001/k,.0032,lamp(i,i===0?[255,170,40]:i===6?[255,60,40]:[90,255,120]))
 }
 
 // Each throttle: base(h) fixed parts, lever(h) the moving parts (group 1),
@@ -63,7 +62,12 @@ const designs={
           h.beam(swing(x+s*.0006,.0118,t),swing(x+s*.0006,.0132,t),.0011,.0011,brass)
           h.beam(swing(x+s*.001,.0075,t),swing(x+s*.001,.0105,t),.00025,.00025,black)
         }
-        h.socket((u,v,d)=>[x+s*(.0009+d),pivot[1]+u,pivot[2]+v],.0016)
+        // Bridge both cheek skins so they have a solid silhouette at a rake.
+        h.grid(14,1,(a,v)=>swing(x+s*.0009*v,.0125,-1.4+2.05*a),brass)
+        for(const t of [-1.4,.65])h.grid(1,1,(u,v)=>swing(x+s*.0009*v,.004+.0085*u,t),brass)
+        // Phosphor inset in the cheek, separate from the chase lamps.
+        h.grid(12,1,(u,v)=>swing(x+s*.00093,.0107+.00058*v,-1.13+1.71*u),[176,84,24,0,3])
+        h.socket((u,v,d)=>[pivot[0]+K*(x+s*.0009)+s*d,pivot[1]+.017+u,pivot[2]+v],.0016)
       }
     },
     lever(h){
@@ -71,7 +75,16 @@ const designs={
       h.beam(L(0,.003,0),L(0,.008,0),.0032,.0032,nickel)
       // Knurled T grip along x: ridges as alternating rubber and steel bands.
       for(let k=0;k<8;k++)h.pipe([L(-.008+.002*k,.019,0),L(-.008+.002*(k+1),.019,0)],k%2?.0026:.0029,k%2?rubber:steel,[0,1,0],14)
-      for(const s of [-1,1])h.pipe([L(s*.008,.019,0),L(s*.0095,.019,0)],.0021,red,[0,1,0],12)
+      for(const s of [-1,1]){
+        // Turn the end caps back over the open grip and seat the locator
+        // ring between the red collar and its steel ferrule.
+        const cap=[[.00799,.00214],[.0085,.00214],[.00854,.00198],[.00932,.00198],[.0096,.0017],[.0096,.00001]]
+        for(const [a,b,m] of [[0,1,[184,65,22,0,3]],[1,4,red],[4,5,nickel]])
+          h.grid(12,b-a,(u,v)=>{
+            const [x,r]=cap[a+Math.round(v*(b-a))]
+            return L(s*x,.019+r*cos(tau*u),r*sin(tau*u))
+          },m,true)
+      }
     }
   },
   latch:{
@@ -79,7 +92,7 @@ const designs={
     length:.018*K, grip:.008*K, travel:[.45,.55,-1.1], latchHinge:[0,.0208*K,-.0035*K], latchOpen:2.1,
     base(h){
       housing(h,-.0115)
-      for(const s of [-1,1])h.box(s*.0085,.4315,pivot[2],.0026,.0045,.034,steel)
+      for(const s of [-1,1])h.box(pivot[0]+s*.0085,.4315,pivot[2],.0026,.0045,.034,steel)
     },
     lever(h){
       for(const s of [-1,1])h.beam(L(s*.004,0,0),L(s*.004,.0175,0),.0018,.0018,steel)

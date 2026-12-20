@@ -66,13 +66,14 @@ module.exports={
     {name:'cockpit', kind:'cockpit', graph:'extras', seconds:127/24, ends:[1,.6], clock:'film',
       line:'From the pilot\'s seat, looking out past the toys through the windows at the stars: a ghost glow gathers on the toys, the T. rex flickers, a ghost hand reaches for the launch throttle, grips it, and yanks it down; its lamps run and the launch lamp fires.',
       keys:[
-        {u:0, eye:[.06,.45,1.94], look:[-.2,.16], lens:1.75, roll:0, aperture:0, near:.003, exposure:1, sun:'film', world:1},
-        {u:1, eye:[.058,.448,1.945], look:[-.22,.14], lens:1.7, roll:0, aperture:0, near:.003, exposure:1, sun:'film', world:1}],
+        {u:0,eye:[-.052,.557,1.471],target:[.016,.409,2.018],lens:.849,roll:-.016,aperture:0,near:.003,exposure:1.23,sun:'film',world:1},
+        {u:84/126,eye:[.082,.535,1.684],target:[-.006,.45,2.025],lens:.928,roll:.007,aperture:.017,near:.003,exposure:1.23,sun:'film',world:1},
+        {u:1,eye:[.05,.519,1.828],target:[-.014,.428,2.031],lens:.901,roll:0,aperture:0,near:.003,exposure:1.23,sun:'film',world:1}],
       // The canopy for this shot: clean glass, and optionally the blackened
       // members inside a box hidden (extras-place.wgsl).
       canopy:{clean:true},
       // Warm overhead cabin dome lamp above the console/throttle (surface.wgsl), hull position and power.
-      lamp:{at:[.01,.58,1.96],power:55},
+      lamp:{at:[.044,.482,1.984],power:169},
       // Instruments and cabin lamps at twice the film's power: a lit panel.
       bus:2,
       // The launch throttle (parts.js throttles): one name swaps the design.
@@ -80,7 +81,7 @@ module.exports={
       // The set's hero throttle is larger (parts.js throttlesAt).
       throttleScale:2.4,
       // The cockpit set (set.js proportions) instead of the ship's cabin.
-      set:'tall',
+      set:'wide',
       // The end scene's sky and the baseline's planet, turned to a heading:
       // at 2.07 rad the planet's centre lies dead ahead, so its limb runs as
       // a bright horizon across the lower windscreen with the stars above. `time`: the film

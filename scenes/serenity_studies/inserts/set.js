@@ -1,221 +1,537 @@
-// The cockpit set: an authentic Firefly/Serenity dual-chair flight deck built
-// for the wide-R camera (the film cuts into it, so the hull itself is hidden
-// via cabin-mesh.wgsl Lens[33].y). Keeps the ship's own center console,
-// pedestal, screens and Wash's dinosaurs copied triangle-for-triangle from the
-// baked hull (`keep` boxes, extras.cjs), and surrounds them with:
-//   - Dual sculpted pilot (+X, Wash) and co-pilot (-X) bucket seats with
-//     rolled leather bolsters, quilted backs, brushed steel rear shells,
-//     headrest posts and 4-point harness straps
-//   - Wide unobstructed panoramic center windscreen (NO center vertical bar)
-//     framed by Serenity's angled structural A-pillars and wrap-around side
-//     quarter panes beneath a riveted overhead brow switch console
-//   - Full wrap-around padded glareshield, outboard angled CRT monitor hoods,
-//     twin pilot/co-pilot control yokes, and warm industrial ribbed bulkheads.
-const {PI,cos,sin,tan}=Math
+// The insert set uses the hull's axes. Wash sits at +X (left in the aft
+// camera). The two decks step down into the passage between the stations.
+const {PI,sin,cos,round}=Math, tau=2*PI, sides=[-1,1]
+const steel=[103,113,121,152], chrome=[176,170,154,127], dark=[33,43,52,153]
+const navy=[46,64,86,151], blue=[65,86,111,151], ink=[27,42,59,151]
+const rubber=[25,28,30,126], brass=[176,128,71,119], copper=[171,91,52,154]
+const bone=[218,207,178,0], oxide=[154,51,29,151], loom=[177,124,40,126]
+const red=[188,39,21,0,3], amber=[189,98,27,0,3], green=[43,151,103,0,3]
+const bulb=[254,183,96,0,3], quartz=[28,34,38,146]
 
-const steel=[96,104,108,152], chrome=[158,154,146,131], dark=[30,34,38,153]
-const wall=[62,74,78,153], olive=[68,72,62,153], rubber=[28,27,26,126]
-const brass=[174,124,66,154], copper=[152,86,48,154]
-const leather=[68,42,30,125], pad=[40,28,24,22], harness=[156,108,48,56]
-const quartz=[28,34,38,146]
-const lampLit=rgb=>[...rgb,0,3]
-
-// Hull regions whose triangles are copied into the set unchanged: the center
-// console with its screens, pedestal and Wash's dinosaurs (clamped below
-// y=0.428 so no stray upper canopy shards float above the windscreen sill).
+// The fitted flight deck gets station()'s Y/Z offset, the toys do not.
+// Keep whole assemblies, not the roof, cut ends of the lamp stalks, or
+// the original seats. The latter share paint codes with the scope rims.
 const keep=[
-  [[-.15,.29,1.9],[.15,.428,2.08]],
+  [[.009,.38975,2.0055],[.097,.417,2.028]],
+  [[-.0191,.3969,1.899],[.0191,.4015,1.9671]],
+  [[.02399,.342,1.9399],[.09401,.3895,2.0071]],
+  [[-.09401,.342,1.9399],[-.02399,.3895,2.0071]]
 ]
-// Exclude the ship's original seats inside `keep`; the set builds its own
-// detailed dual pilot & co-pilot chairs positioned cleanly for the wide-R shot.
-const seats={boxes:[[[.02,.28,1.84],[.135,.56,1.975]],[[-.135,.28,1.84],[-.02,.56,1.975]]],
-  codes:[24,22,125,151,126,124,127,0,12,115]}
+const seats={boxes:[keep[0]],codes:[126]} // The old rubber shelf coincides with the new pad.
+const proportions={wide:{top:617,throat:64},tall:{top:657,throat:68}}
 
-const sill={y:.425,z:2.085}       // windscreen lower sill right behind console
-const floor=.29, back=1.64, wallX=.275
-
-const proportions={
-  // Wide: panoramic Serenity bridge windscreen (owner-locked wide-R framing).
-  wide:{half:.225,center:.132,top:.685,rake:.20,wrap:.065},
-  // Tall: slightly taller/more upright variant if ever requested.
-  tall:{half:.195,center:.115,top:.73,rake:.12,wrap:.075},
-}
-
-// Sculpted Serenity bucket pilot seat centered at (cx, z0) facing +Z.
-// Includes steel floor pedestal, quilted leather seat & curved back, rolled
-// side bolsters, brushed steel rear shell & rib spine (hero detail from
-// over-the-shoulder wide-R), twin headrest posts, tapered headrest, armrests,
-// and shoulder harness straps.
-function pilotChair(h, cx, z0) {
-  // Floor pedestal & swivel base
-  h.box(cx, floor+.022, z0+.025, .062, .044, .068, dark)
-  h.beam([cx, floor+.044, z0+.025], [cx, .332, z0+.028], .026, .026, steel)
-  // Seat pan frame & cushion
-  h.box(cx, .332, z0+.038, .092, .016, .092, dark)
-  h.box(cx, .344, z0+.040, .084, .014, .084, pad)
-  for(let i=0;i<3;i++)
-    h.box(cx, .353, z0+.012+.026*i, .072, .007, .021, leather)
-  // Swept curved seat back: u in [-1,1] wraps forward at the edges, v in [0,1] rises & reclines
-  const backAt=(u,v,d)=>[cx+.044*u, .350+.102*v, z0-.014*v+.015*u*u+d]
-  // Brushed dark-steel structural rear shell (visible from behind the seats!)
-  h.grid(8, 3, (u,v)=>backAt(2*u-1, v, -.014), dark)
-  h.grid(6, 3, (u,v)=>backAt(1.7*u-.85, .08+.84*v, -.018), steel)
-  // Vertical spine ribs & bolted cross-brace on the rear shell
-  for(const s of [-1,1])
-    h.beam(backAt(s*.36,.08,-.019), backAt(s*.36,.92,-.019), .007, .007, dark)
-  h.beam(backAt(-.68,.54,-.019), backAt(.68,.54,-.019), .008, .007, steel)
-  h.beam(backAt(-.62,.86,-.019), backAt(.62,.86,-.019), .009, .008, dark)
-  // Four quilted horizontal leather back cushions (front face)
-  for(let i=0;i<4;i++)
-    h.grid(6, 2, (u,v)=>backAt(1.62*u-.81, (i+.88*v)/4, .004*sin(PI*v)), leather)
-  // Thick rolled side bolsters wrapping each flank of the chair
-  for(const s of [-1,1]) {
-    h.grid(5, 3, (u,v)=>backAt(s*(.84+.18*cos(PI*u)), v, .002+.017*sin(PI*u)), pad)
-    // Shoulder harness straps over the top of the seat back
-    h.grid(1, 2, (u,v)=>backAt(s*(.36+.14*u), .52+.46*v, .007), harness)
-    h.box(cx+s*.019, .426, z0-.005, .009, .012, .005, brass)
-    // Slim tubular armrests
-    h.beam([cx+s*.050, .382, z0+.005], [cx+s*.050, .380, z0+.074], .009, .011, pad)
-    h.beam([cx+s*.050, .344, z0+.014], [cx+s*.050, .380, z0+.014], .007, .007, steel)
-  }
-  // Twin chrome headrest posts rising cleanly from the top shoulder rail
-  for(const s of [-1,1])
-    h.beam([cx+s*.016, .448, z0-.013], [cx+s*.016, .468, z0-.015], .0045, .0045, chrome)
-  // Tapered sculpted leather headrest with steel back plate (compact so it
-  // frames the cockpit without blocking the horizon or throttle!)
-  const hrAt=(u,v,d)=>[cx+(.030-.005*v)*u, .462+.030*v, z0-.014-.003*v+.006*u*u+d]
-  h.grid(6, 2, (u,v)=>hrAt(2*u-1, v, -.009), dark)
-  h.grid(6, 2, (u,v)=>hrAt(2*u-1, v, .005+.004*sin(PI*v)), leather)
-}
-
-// Compact pilot control yoke horn mounted ahead of each chair.
-function controlYoke(h, cx) {
-  h.beam([cx, floor+.02, 1.985], [cx, .392, 1.965], .012, .012, dark)
-  h.box(cx, .392, 1.962, .054, .010, .012, steel)
-  for(const s of [-1,1]) {
-    h.beam([cx+s*.026, .392, 1.962], [cx+s*.032, .414, 1.958], .008, .009, rubber)
-    h.box(cx+s*.032, .415, 1.958, .007, .004, .007, s>0?brass:dark)
+// Stations, sheet profiles and turned parts below are in thousandths of
+// a hull unit. Convert at the mesh boundary, including socket stand-offs.
+const scaled=p=>p.map(x=>x*.001)
+function shop(h) {
+  return {
+    grid:(n,m,at,paint,wrap)=>h.grid(n,m,(u,v)=>scaled(at(u,v)),paint,wrap),
+    box:(x,y,z,w,t,l,m)=>h.box(x*.001,y*.001,z*.001,w*.001,t*.001,l*.001,m),
+    beam:(a,b,w,t,m)=>h.beam(scaled(a),scaled(b),w*.001,t*.001,m),
+    pipe:(path,r,m,axis,n=7)=>h.pipe(path.map(scaled),r*.001,m,axis,n),
+    plate:(at,m,t)=>h.plate((u,v,d)=>scaled(at(u,v,d*1000)),m,t*.001),
+    socket:(at,r)=>h.socket((u,v,d)=>scaled(at(u*1000,v*1000,d*1000)),r*.001)
   }
 }
+const mix=(a,b,t)=>a.map((x,i)=>x+(b[i]-x)*t)
+const path=(n,at)=>Array.from({length:n+1},(_,i)=>at(i/n))
+const across=[1,0,0], up=[0,1,0], forward=[0,0,1]
 
-function cockpitSet(h, name='wide') {
-  const p=proportions[name]
-  if(!p)throw Error(`Unknown set proportions ${name}: ${Object.keys(proportions).join(', ')}`)
-  const H=p.top-sill.y, topZ=sill.z+H*tan(p.rake)
-  const zAt=y=>sill.z+(y-sill.y)*tan(p.rake)
-
-  // ---- 1. Panoramic Serenity Windscreen (NO center vertical bar!) ----
-  // Wide unobstructed center glass pane + two angled outer front panes + two
-  // wrap-around side quarter panes sweeping back to the side bulkheads.
-  const cBot=p.center, cTop=p.center*.86
-  const oBot=p.half,   oTop=p.half*.92
-  // Center panoramic pane
-  h.grid(1,1,(u,v)=>{
-    const y=sill.y+H*v, hw=cBot+(cTop-cBot)*v
-    return [-hw+2*hw*u, y, zAt(y)]
-  },quartz)
-  // Left/right flanking panes + wrap-around quarter panes
-  for(const s of [-1,1]) {
-    h.grid(1,1,(u,v)=>{
-      const y=sill.y+H*v, x0=cBot+(cTop-cBot)*v, x1=oBot+(oTop-oBot)*v
-      return [s*(x0+(x1-x0)*u), y, zAt(y)-.018*u]
-    },quartz)
-    h.grid(1,1,(u,v)=>{
-      const y=sill.y+H*v, x1=oBot+(oTop-oBot)*v
-      return [s*(x1+(wallX-x1)*u), y, zAt(y)-.018-p.wrap*u]
-    },quartz)
+// Skin a pressed, convex blank between two clipped outlines. Each bend
+// has its own normals so the rolled edge can flash independently.
+function pressing(h,rings,m) {
+  for(let j=1;j<rings.length;j++) {
+    const a=rings[j-1], b=rings[j]
+    for(let i=0;i<a.length;i++)h.grid(1,1,(u,v)=>(v?b:a)[(i+u)%a.length],m)
   }
-
-  // Serenity's iconic angled trapezoidal A-pillars & outer corner frames
-  for(const s of [-1,1]) {
-    // Primary angled A-pillar flanking the wide center panoramic glass
-    h.beam([s*cBot, sill.y, zAt(sill.y)-.005], [s*cTop, p.top, zAt(p.top)-.005], .012, .014, dark)
-    h.beam([s*cBot, sill.y, zAt(sill.y)-.010], [s*cTop, p.top, zAt(p.top)-.010], .005, .004, steel)
-    // Secondary angled corner mullion between front-side pane and wrap pane
-    h.beam([s*oBot, sill.y, zAt(sill.y)-.022], [s*oTop, p.top, zAt(p.top)-.022], .011, .013, dark)
-    // Rear bulkhead window frame post
-    h.beam([s*wallX, sill.y, zAt(sill.y)-.018-p.wrap-.004], [s*wallX, p.top, zAt(p.top)-.018-p.wrap-.004], .016, .016, dark)
+  for(const a of [rings[0],rings.at(-1)]) {
+    const n=a.length/2
+    for(let i=0;i<n-1;i++)h.grid(1,1,(u,v)=>a[v?a.length-1-i-u:i+u],m)
   }
-
-  // Lower padded glareshield sill & faceted upper brow header
-  h.beam([-cBot, sill.y-.004, sill.z-.006], [cBot, sill.y-.004, sill.z-.006], .015, .018, rubber)
-  for(const s of [-1,1]) {
-    h.beam([s*cBot, sill.y-.004, sill.z-.006], [s*oBot, sill.y-.004, sill.z-.024], .015, .018, rubber)
-    h.beam([s*oBot, sill.y-.004, sill.z-.024], [s*wallX, sill.y-.004, sill.z-.024-p.wrap], .015, .018, rubber)
-  }
-  // Upper brow header & riveted brow coaming
-  h.beam([-wallX, p.top+.004, topZ-.006], [wallX, p.top+.004, topZ-.006], .018, .018, dark)
-  h.beam([-cTop, p.top-.008, topZ-.012], [cTop, p.top-.008, topZ-.012], .010, .014, steel)
-
-  // ---- 2. Solid Lower Front Bulkhead & Wrap-Around Dual-Station Console ----
-  h.grid(1,1,(u,v)=>[-wallX+2*wallX*u, floor+(sill.y-floor)*v, sill.z+.006], dark)
-  // Full dark-rubberized glareshield top shelf (sits cleanly at y=0.385 right
-  // under Wash's dinosaurs' feet so the whole dino diorama stands proud!).
-  h.grid(1,1,(u,v)=>[-wallX+2*wallX*u, .385, 1.995+(sill.z+.005-1.995)*v], rubber)
-  // Front sloped instrument fascia under the glareshield across both stations
-  for(const s of [-1,1]) {
-    // Wrap-around side wing dash connecting center console (|x|=.14) to side walls
-    h.box(s*.205, .368, 2.025, .125, .078, .095, dark)
-    h.grid(1,1,(u,v)=>[s*(.145+.12*u), .348+.056*v, 1.972+.038*v], olive)
-    // Angled CRT / tactical radar monitor cowl for Pilot (+X) and Co-Pilot (-X)
-    const mx=s*.182
-    h.box(mx, .406, 2.032, .054, .042, .046, dark)
-    h.box(mx, .406, 2.008, .044, .032, .004, steel)
-    // Softly glowing muted scope CRT screen facing aft toward the seat
-    h.box(mx, .406, 2.005, .036, .024, .002, lampLit(s>0?[62,155,172]:[186,124,48]))
-    // Recessed aviation toggle/indicator row below each outboard CRT
-    for(let i=0;i<5;i++) {
-      const bx=s*(.156+.019*i)
-      h.box(bx, .372, 1.988, .007, .005, .004, lampLit((i===0)?[210,72,42]:(i%2===0)?[215,152,54]:[74,195,148]))
-      h.beam([bx, .360, 1.984], [bx, .356, 1.976], .0025, .0025, chrome)
+}
+function corners(x,y,r) {
+  return [[-x+r,-y],[x-r,-y],[x,-y+r],[x,y-r],[x-r,y],[-x+r,y],[-x,y-r],[-x,-y+r]]
+}
+const type={A:[2,5,7,5,5],C:[3,4,4,4,3],E:[7,4,6,4,7],F:[7,4,6,4,4],G:[3,4,5,5,3],
+    H:[5,5,7,5,5],I:[7,2,2,2,7],K:[5,5,6,5,5],L:[4,4,4,4,7],N:[5,7,7,7,5],
+    U:[5,5,5,5,7],O:[2,5,5,5,2],S:[3,4,2,1,6],T:[7,2,2,2,2]}
+function stencil(h,word,at,m) {
+  for(const [i,c] of [...word].entries())if(c!==' '){
+    for(const [j,bits] of type[c].entries())for(let k=0;k<3;k++)if(bits&(4>>k)){
+      const a=k
+      while(k<2 && bits&(2>>k))k++
+      h.grid(1,1,(u,v)=>at(4*i+a+(k+1-a)*u-2*word.length+.5,2.5-j-v),m)
     }
   }
-  // Dual pilot & co-pilot control yokes
-  controlYoke(h, .095)
-  controlYoke(h, -.095)
+}
+function tag(h,at,w,t) {
+  h.plate((u,v,d)=>at(w*u,t*v,d),bone,.55)
+  for(let i=-2;i<=2;i++)h.grid(1,1,(u,v)=>at((u-.5)*w*(i===2?.92:1.44),(.32*i+.087*v)*t,.59),i===2?oxide:rubber)
+  for(const s of sides)h.grid(6,1,(u,v)=>at(.79*s*w+.55*cos(tau*u)*(1-.98*v),.55*sin(tau*u)*(1-.98*v),.61),dark,true)
+}
 
-  // ---- 3. Roof, Structural Ribs & Serenity Overhead Switch Bank ----
-  h.grid(1,1,(u,v)=>[-wallX+2*wallX*u, p.top+.014, back+(topZ-back)*v], dark)
-  for(const z of [1.74, 1.88, 2.01])
-    h.beam([-wallX, p.top+.004, z], [wallX, p.top+.004, z], .014, .012, steel)
-  // Angled central overhead switch panel + twin grab rails
-  h.box(0, p.top-.022, 1.955, .17, .034, .095, dark)
-  h.box(0, p.top-.040, 1.955, .155, .004, .085, olive)
-  for(let i=0;i<7;i++) for(let j=0;j<2;j++)
-    h.box(-.06+.02*i, p.top-.043, 1.928+.052*j, .007, .002, .007,
-      lampLit((i+j)%5===0?[220,68,42]:(i+j)%3===0?[82,205,138]:[225,156,52]))
-  for(const s of [-1,1])
-    h.beam([s*.105, p.top-.034, 1.89], [s*.105, p.top-.034, 2.02], .005, .005, steel)
+// A deep rolled channel with the corrugations below the flange lips.
+// The same endpoints bound the glass, sill and crown gussets.
+function stanchion(h,a,b,w) {
+  const rise=b[1]-a[1], run=b[0]-a[0], len=Math.hypot(rise,run)
+  const at=(x,t,d)=>{
+    const [X,Y,Z]=mix(a,b,t)
+    return [X+x*rise/len,Y-x*run/len,Z-d]
+  }
+  const profile=[[-.5,-3],[.5,-3],[.5,10],[.44,14],[.29,14],[.26,10],[-.26,10],[-.29,14],[-.44,14],[-.5,10]]
+  for(let i=0;i<profile.length;i++)h.grid(1,1,(u,v)=>{
+    const [x,d]=profile[(i+u)%profile.length]
+    return at(x*w,v,d)
+  },i===5?rubber:i===3||i===7?blue:navy)
+  for(const s of sides) {
+    h.pipe([at(s*.46*w,0,12),at(s*.46*w,1,12)],1.1,dark,forward)
+    for(const t of [.19,.71])h.socket((u,v,d)=>at(s*.365*w+u,t+v/len,14+d),1.35)
+  }
+  const n=round(len/6)
+  for(let i=1;i<n;i++) {
+    const t=i/n
+    h.grid(1,2,(u,v)=>at((u-.5)*.51*w,t+(v-.5)*4.6/len,10+2.4*sin(PI*v)),i%5?dark:steel)
+  }
+  for(const end of [0,1]){
+    const boot=(u,v,d)=>at((.59-.09*v*(end?-1:1))*u*w,end+.052*(v+(end?-1:1)),14+d)
+    h.plate(boot,blue,2.5)
+    for(const s of sides)h.socket((u,v,d)=>boot(.63*s+u/(.56*w),v/(len*.052),2.5+d),2.2)
+  }
+}
 
-  // ---- 4. Lived-in Industrial Side Walls, Ribs & Hydraulic Conduits ----
-  for(const s of [-1,1]) {
-    h.grid(1,1,(u,v)=>[s*wallX, floor+(p.top-floor)*v, back+(sill.z-.018-p.wrap-back)*u], wall)
-    h.grid(1,1,(u,v)=>[s*wallX, floor+(sill.y-floor)*v, (sill.z-.018-p.wrap)+(sill.z+.006-(sill.z-.018-p.wrap))*u], dark)
-    // Vertical structural ribs along each cabin bulkhead
-    for(const z of [1.74, 1.86, 1.96])
-      h.beam([s*(wallX-.007), floor, z], [s*(wallX-.007), p.top, z], .012, .014, dark)
-    // Riveted inspection plates
-    for(const [z0,z1] of [[1.75,1.85],[1.87,1.955]])
-      h.plate((u,v,d)=>[s*(wallX-.003-d), .48+.055*v, (z0+z1)/2+(z1-z0)/2*u], olive, .004)
-    // Copper & brass hydraulic conduit runs along upper & lower wall
-    for(const [y,r,m] of [[.57,.0055,copper],[.585,.0038,brass],[.355,.007,copper]])
-      h.pipe([[s*(wallX-.012),y,back],[s*(wallX-.012),y,sill.z-.018-p.wrap-.01]], r, m, [0,1,0], 10)
-    // Subtle warm recessed cabin work-strip overhead (replaces harsh cyan neon)
-    h.box(s*(wallX-.007), .615, 1.89, .004, .012, .048, lampLit([210,164,104]))
-    // Compact aviation breaker/annunciator panel (toned down vs giant neon tiles)
-    h.box(s*(wallX-.010), .462, 1.965, .007, .052, .076, dark)
-    for(let i=0;i<4;i++) for(let j=0;j<3;j++)
-      h.box(s*(wallX-.014), .446+.015*j, 1.940+.017*i, .002, .0045, .0045,
-        lampLit((i+j)%5===0?[205,65,40]:(i+j)%3===0?[78,192,160]:[215,152,55]))
+// The vacuum tubes bulge through stepped rubber masks. A clevis takes
+// the load at the top and the harness returns through the back of the box.
+function monitor(h,s,top) {
+  const y=top-62
+  const face=(x,v,d)=>[s*164-x,y+v-.18*d,1994-.18*v-d+.16*s*x]
+  h.beam(face(0,18,-14),[s*151,top,2012],15,17,dark)
+  for(const f of sides)h.beam(face(f*29,15,-7),[s*164-f*27,top-4,2014],4,6,steel)
+  pressing(h,[[32,20,-32],[38,24,-19],[38,24,0],[36.5,22.5,2]].map(([w,t,d])=>
+    corners(w,t,4).map(([x,v])=>face(x,v,d))),ink)
+  h.plate((u,v,d)=>face(35*u,21*v,2+d),dark,1.4)
+  h.plate((u,v,d)=>face(30*u,19*v,3.4+d),rubber,1.2)
+  h.grid(10,6,(u,v)=>face(51*(u-.5),32*(v-.5),4.7+2.5*sin(PI*u)*sin(PI*v)),[35,137,148,148,3])
+  for(const f of sides) {
+    h.beam(face(-31,f*18.5,3.1),face(31,f*18.5,3.1),2,2,steel)
+    for(let i=-2;i<=2;i++)h.grid(1,1,(u,v)=>face(f*31+3*(u-.5),5*i+1.1*v,3.6),i===-2?(f===s?amber:green):rubber)
+  }
+  h.pipe([face(31,9,-16),face(45,14,-24),face(47,30,-28),[s*124,top,2025]],2,rubber,forward)
+}
+
+const wallX=327, aft=1410
+function windscreen(h,{top,throat}) {
+  const crown=[0,top+9,2049], nose=[0,373,2124]
+  h.grid(1,1,(u,v)=>[wallX*(2*u-1),top+25,aft+v*(2090-aft)],ink)
+  for(const z of [1650,1815,1940,2042])h.beam([-wallX,top+14,z],[wallX,top+14,z],21,23,navy)
+  for(const s of sides) {
+    const low=[nose,[s*183,396,2095],[s*284,434,1993],[s*wallX,464,1878]]
+    const high=[crown,[s*throat,top,2040],[s*198,top-12,2016],[s*wallX,top-33,1900]]
+    for(let j=0;j<3;j++){
+      const base=t=>mix(low[j],low[j+1],t), roof=t=>mix(high[j],high[j+1],t)
+      h.grid(1,1,(u,v)=>v?roof(u):base(u),quartz)
+      h.grid(1,1,(u,v)=>{const [x,y,z]=base(u);return [x,234+(y-234)*v,z]},ink)
+      h.grid(1,1,(u,v)=>{const [x,y,z]=roof(u);return [x,y+(top+26-y)*v,z]},navy)
+      h.beam(base(0),base(1),19,16,navy)
+      h.pipe([base(0),base(1)].map(([x,y,z])=>[x,y+6,z-7]),3.2,rubber,up)
+      h.beam(roof(0),roof(1),32,26,navy)
+      h.pipe([roof(0),roof(1)].map(([x,y,z])=>[x,y-10,z-15]),2.1,steel,up)
+      if(j<2)stanchion(h,low[j+1],high[j+1],j?25:32)
+    }
+    // The side shell meets the last quarter light along its swept edge.
+    h.grid(1,1,(u,v)=>[s*wallX,234+v*230,aft+u*(1878-aft)],ink)
+    h.grid(1,1,(u,v)=>[s*wallX,464+v*(top-497),aft+u*(1878-aft+22*v)],navy)
+    h.grid(1,1,(u,v)=>[s*wallX,top-33+v*58,aft+u*(1900-aft)],ink)
+    h.beam(low[3],high[3],23,28,dark)
+    for(const z of [1620,1755,1868]){
+      h.beam([s*318,258,z],[s*318,top-30,z],21,22,navy)
+      h.beam([s*318,top-73,z],[s*245,top+15,z],23,23,blue)
+    }
+    for(let i=0;i<4;i++) {
+      const y=497+i*10
+      h.pipe([[s*305,y,aft],[s*305,y,1805],[s*303,y+5,1822],[s*294,y+18,1845],[s*251,top,1932]],i===1?4:3,[copper,dark,brass,rubber][i],up,9)
+    }
+    for(const z of [1700,1800])h.box(s*301,512,z,5,48,8,steel)
+    for(let j=0;j<3;j++) {
+      const Y=309+15*j
+      h.pipe([[s*301,Y,1604],[s*301,Y,1792],[s*300,Y+8,1822],[s*286,Y+33,1863],[s*265,Y+38,1874]],j?3:5,[copper,brass,rubber][j],up)
+      for(const z of [1670,1785])h.box(s*302,Y,z,12,13,6,navy)
+    }
+    for(const z of [1679,1798]){
+      h.plate((u,v,d)=>[s*(327-d),418+53*v,z+47*u],blue,5)
+      for(let j=0;j<9;j++)h.grid(1,1,(u,v)=>[s*(321-2*v),397+j*5+3*v,z-32+64*u],dark)
+      if(z===1798)tag(h,(u,v,d)=>[s*(322-d),451+v,z+u],18,7)
+    }
+    // The brow is a deep folded beam, angled toward the crew at each end.
+    const brow=(x,y,d)=>[s*x,top-5-.135*x+y,2020-.27*x-d]
+    h.beam(brow(0,0,0),brow(302,0,0),31,26,navy)
+    h.beam(brow(0,10,15),brow(302,10,15),3,2,blue)
+    for(let j=0;j<5;j++)h.socket((u,v,d)=>brow(13+j*57+u,5+v,16.4+d),1.7)
+    h.pipe([[30,-8,14],[30,-15,22],[33,-18,25],[38,-19,26],[85,-19,26],[90,-18,25],[93,-15,22],[93,-8,14]]
+      .map(p=>brow(...p)),1.65,chrome,up,9)
+    if(s<0)tag(h,(x,y,d)=>brow(63+x,y,16.5+d),15,6)
+    else for(let j=0;j<3;j++){
+      for(let i=0;i<4;i++)h.grid(1,1,(u,v)=>brow(38+16*j+3*i+u+.79*v,8*v-5,16.5),loom)
+      h.grid(1,1,(u,v)=>brow(37+16*j+13*u,5*u+v-4,16.55),loom)
+    }
+    monitor(h,s,top)
+  }
+  // A spring lead hanging from the starboard side of the brow.
+  const lead=t=>[-216+3.4*cos(22*PI*t),top-39-62*t,1945+3.4*sin(22*PI*t)]
+  h.pipe(path(62,lead),.95,rubber,up,5)
+  h.beam(lead(0),[-216,top-34,1968],8,8,dark)
+  h.beam(lead(1),[-224,top-121,1947],9,8,dark)
+  for(let j=0;j<4;j++)h.box(-223,top-116-j*1.7,1942,6,.85,1.3,steel)
+}
+
+// A guarded annunciator board and a pair of warm vertical gauges. The
+// dark wells and backing stay visible when only a few circuits are lit.
+function annunciators(h,s) {
+  const at=(x,y,d)=>[s*(171+x-.28*d),411+y+.16*d,2008-.28*x+.16*y-d]
+  h.plate((u,v,d)=>at(67*u,23*v,d-15),ink,15)
+  h.plate((u,v,d)=>at(63*u,20*v,d),navy,2)
+  for(const f of sides) {
+    h.socket((u,v,d)=>at(54*f+u,15+v,2+d),1.4)
+    h.socket((u,v,d)=>at(54*f+u,-15+v,2+d),1.4)
+  }
+  h.plate((u,v,d)=>at(-32+21*u,15*v,2+d),dark,1.4)
+  for(let i=0;i<6;i++)for(let j=0;j<5;j++) {
+    const x=-48+6.5*i,y=10-j*5
+    const m=[red,rubber,green,amber,rubber,red,green,rubber,rubber][(j*13+i*i+4*i+3+s)%9]
+    h.grid(6,1,(u,v)=>at(x+1.39*cos(tau*u)*(1-.98*v*v),y+1.39*sin(tau*u)*(1-.98*v*v),3.4+.88*v),m,true)
+  }
+  h.plate((u,v,d)=>at(10+18*u,20*v,2+d),rubber,3)
+  for(const f of sides) {
+    const x=10+f*8
+    h.plate((u,v,d)=>at(x+6.5*u,15*v,5+d),brass,1)
+    h.plate((u,v,d)=>at(x+5.7*u,14*v,6+d),dark,1.2)
+    h.grid(5,1,(u,v)=>at(x+7.7*(u-.5),23*(v-.5),7.3+1.4*sin(u*PI)),s===f?[165,86,29,0,3]:[148,54,20,0,3])
+    for(let i=-4;i<=4;i++)h.grid(1,1,(u,v)=>at(x-3.6+(i%2?2:4)*u,2.4*i+.54*v,8.8),rubber)
+    h.grid(1,1,(u,v)=>at(x+7*(u-.5),-2+f*5+1.5*v,9),bulb)
+    h.plate((u,v,d)=>at(41+9*u,f*8+6*v,2+d),dark,1.6)
+    for(let j=-1;j<=1;j++)h.beam(at(35,f*8+2.5*j,4),at(47,f*8+2.5*j,4),1,1,steel)
+  }
+  h.beam(at(0,-18,-5),[s*171,375,1997],24,18,navy)
+}
+
+function lamp(h,s) {
+  const neck=t=>[s*(112+13*t*t),424+15*t+27*sin(PI*t),2017-69*t]
+  h.pipe(path(14,neck),1.65,dark,forward,8)
+  for(const t of [0,.12,.77,.86])h.pipe([neck(t),neck(t+.05)],1.96,chrome,forward)
+  h.beam([116*s,417,2021],neck(0),8,8,dark)
+  const shade=[[1,7],[4,7],[4,5],[8,4],[10,1],[10,-1],[8,-1],[7,-2.4],[.1,-2.4]]
+  for(const [a,b,m] of [[0,5,ink],[5,6,chrome],[6,8,bulb]])
+    h.grid(12,b-a,(u,v)=>{
+      const [r,y]=shade[a+round(v*(b-a))]
+      return [125*s+r*cos(tau*u),432+y-.31*r*sin(tau*u),1948+r*sin(tau*u)]
+    },m,true)
+}
+
+// A real break between the piloting shelf and the long outboard return.
+// The two support webs flank the footwell under each inclined desk.
+function station(h,s) {
+  const top=(x,z,d)=>[s*x,361+.27*(z-1940)+.085*(x-94)+d,z]
+  const outline=[[91,1940],[112,1918],[194,1918],[228,1942],[228,2009],[207,2035],[101,2035],[91,2024]]
+  const rim=(inset,d)=>outline.map(([x,z])=>top(x+inset*(160-x),z+inset*(1970-z),d))
+  pressing(h,[rim(.09,-31),rim(0,-22),rim(0,-2),rim(.025,0)],navy)
+  h.plate((u,v,d)=>top(156+53*u,1952+31*v,d),blue,1.5)
+  for(const f of sides){
+    const x=151+f*49
+    h.beam(top(x,1953,-19),[s*(x+5*f),267,1976],15,19,ink)
+    h.beam([s*(x+5*f),273,1976],top(x,2012,-23),7,9,steel)
+    h.pipe([top(x,1946,-16),[s*x,316,1960],[s*x,293,1980],[s*x,285,2053]],3.1,copper,across)
+  }
+  // Slotted levers, booted toggle rows and white index paint.
+  for(let i=0;i<7;i++)for(let j=0;j<3;j++) {
+    const x=115+11*i, z=1934+14*j
+    h.grid(1,1,(u,v)=>top(x+8*(u-.5),z+11*(v-.5),1.6),ink)
+    h.grid(6,1,(u,v)=>top(x+2.8*cos(tau*u)*(1-.51*v),z+2.8*sin(tau*u)*(1-.51*v),1.65+2*v),rubber,true)
+    const tip=top(x,z+((i+3*j+s)%4?3:-3),9)
+    h.beam(top(x,z,3),tip,1.35,1.35,chrome)
+    h.box(...tip,2.5,2.3,2.2,j===2&&i<2?oxide:bone)
+    h.grid(1,1,(u,v)=>top(x+5*(u-.5),z+4+v,1.7),j===2&&i%3===1?amber:steel)
+  }
+  h.pipe([[113,1919,-12],[113,1910,-11],[117,1907,-10],[183,1907,-10],[187,1910,-11],[187,1919,-12]]
+    .map(p=>top(...p)),2,chrome,up)
+  // Staggered boot, polished stem and canted palm grip.
+  const axis=(y,r,a)=>top(200+r*cos(a),1950-.16*y+r*sin(a),y)
+  for(const [profile,m] of [
+    [[[1,11],[4,11],[6,8],[9,10],[11,8],[13,8],[16,5]],rubber],
+    [[[14,4],[25,4]],chrome],
+    [[[23,5],[27,7],[39,6],[47,8],[51,7],[52,.1]],dark],
+    [[[52,3],[53,3],[54,.1]],s>0?oxide:bone]
+  ])h.grid(10,profile.length-1,(u,v)=>axis(...profile[round(v*(profile.length-1))],tau*u),m,true)
+  // The return, angled toward the elbow, is a separate folded casing.
+  const wing=(x,z,d)=>[s*(240+x-.13*z),371+.24*x+.18*z+d,1882+z+.13*x]
+  pressing(h,[[35,87,-44],[40,94,-31],[40,94,-4],[37,91,0]].map(([w,l,d])=>
+    corners(w,l,13).map(([x,z])=>wing(x,z,d))),navy)
+  h.plate((u,v,d)=>wing(34*u,87*v,d),ink,1.6)
+  for(const f of sides){
+    h.beam(wing(32*f,-81,2),wing(32*f,81,2),2,3,steel)
+    h.beam(wing(0,f*58,-31),[s*249,266,1882+f*66],18,18,navy)
+  }
+  for(let j=0;j<3;j++) {
+    const z=j*32-2
+    h.plate((u,v,d)=>wing(30*u,z+15*v,1.6+d),j?navy:blue,1.8)
+    for(let i=0;i<6;i++) {
+      const x=i*9-22.5
+      h.grid(1,1,(u,v)=>wing(x+6*(u-.5),z+17*(v-.5),3.6),rubber)
+      h.beam(wing(x,z,3.5),wing(x,z+(i%3?4:-4),11),1.4,1.4,chrome)
+      h.grid(1,1,(u,v)=>wing(x+5*(u-.5),z+10+v*2,3.55),[dark,red,dark,dark,green,amber,dark][(i+2*j)%7])
+    }
+  }
+  if(s>0){
+    for(const [r,k,d,m] of [[23,21,2,steel],[21,19,4,rubber],[19,14,5,brass],[14,.1,5,dark]])
+      h.grid(24,1,(u,v)=>wing((r+(k-r)*v)*cos(tau*u),-51+(r+(k-r)*v)*sin(tau*u),d+v),m,true)
+    h.beam(wing(-10,-51,6),wing(11,-51,8),5,5,rubber)
+  }else{
+    h.plate((u,v,d)=>wing(23*u,-50+29*v,1.7+d),navy,2)
+    for(let j=-1;j<=1;j++){
+      h.grid(1,1,(u,v)=>wing(13*j+6*(u-.5),-50+43*(v-.5),3.8),rubber)
+      h.beam(wing(13*j,-51,4),wing(13*j,-48+8*j,17),3,3,steel)
+      h.box(...wing(13*j,-48+8*j,18),10,6,8,j?dark:oxide)
+    }
+  }
+  h.pipe([wing(-27,-70,-5),wing(-27,-70,11),wing(-27,-65,15),wing(-27,-28,15),wing(-27,-23,11),wing(-27,-23,-5)],2,chrome,across)
+  annunciators(h,s)
+  lamp(h,s)
+
+  // The loom turns into an elbow below the quarter light.
+  h.beam([s*234,409,1992],[s*242,409,1978],16,11,navy)
+  // Clipped hydraulic unions and cable loops at the outboard fold.
+  for(let j=0;j<4;j++) {
+    const wire=t=>[s*(229+j*5+39*t),406+11*t+48*t*t-27*sin(PI*t)+j*4,1992-85*t-5*j]
+    h.pipe(path(8,wire),j===1?2.8:2.2,[rubber,loom,copper,rubber][j],across)
+    for(const t of [.02,.86])h.pipe([wire(t),wire(t+.045)],3.1,steel,across)
+    h.pipe([wire(1),[s*292,472+j*4,1872-j*3],[s*320,459+j*4,1868-j*3]],3.1,j===1?loom:dark,up)
+  }
+  for(const f of sides)h.pipe(path(11,t=>[s*(107+78*t),348-39*sin(t*PI)+f*5,1970+18*sin(PI*t)+9*f]),2,f>0?rubber:loom,up)
+}
+
+function instruments(h) {
+  // A pair of narrow cantilevered housings either side of the breaker rail.
+  // The screens slope up to the step on which the toys actually stand.
+  for(const s of sides) {
+    const scope=(x,z,d)=>[s*(59+x),358+.24*z+d,1950+z]
+    pressing(h,[[32,24,-23],[39,37,-13],[39,37,0]].map(([w,l,d])=>
+      corners(w,l,6).map(([x,z])=>scope(x,z+22,d))),navy)
+    h.plate((u,v,d)=>scope(36*u,22+34*v,d-.2),rubber,1.4)
+    // Recessed service light behind the lower lip of each scope.
+    h.box(49*s,342,1951,35,4,6,rubber)
+    h.box(49*s,340,1951,30,1,3,[75,113,126,0,3])
+    h.beam([s*51,347,1974],[s*137,346,1962],17,12,ink)
+    h.beam([s*65,346,1970],[s*109,307,1983],8,8,blue)
+    h.beam([s*81,351,1970],[s*81,369,2029],35,24,dark)
+    const ledge=(x,z,d)=>[s*(54+x),390+d,2043+z]
+    pressing(h,[[42,36,-37],[54,39,-14],[54,39,-3],[53,38,-1]].map(([w,l,d])=>
+      corners(w,l,6).map(([x,z])=>ledge(x,z,d))),navy)
+    h.plate((u,v,d)=>ledge(52*u,37*v,-1+d),rubber,1)
+    h.beam(ledge(-48,37,0),ledge(48,37,0),4,4,dark)
+    h.beam([s*52,371,2065],[s*153,353,2084],16,17,ink)
+  }
+  // The switch rail is suspended above the equipment bay. Its aft end
+  // and underside are both visible from the aisle.
+  pressing(h,[[16,28,366],[22,37,382],[22,37,395],[20,35,397]].map(([w,l,y])=>
+    corners(w,l,4).map(([x,z])=>[x,y,1933+z])),ink)
+  for(const s of sides) {
+    h.pipe([[s*20,389,1899],[s*21,396,1903],[s*21,397,1963],[s*21,380,1979]],1.4,steel,across)
+    h.beam([s*17,381,1910],[s*42,347,1954],6,6,navy)
+  }
+  h.plate((u,v,d)=>[18*u,397+d,1933+34*v],dark,1.17)
+  h.plate((u,v,d)=>[16*u,388+4*v,1896-d],rubber,1)
+  for(let i=0;i<7;i++)h.grid(1,1,(u,v)=>[4*i-13+2*u,388+v,1894.8],i===1||i===4?amber:steel)
+  h.beam([0,382,1958],[0,372,2024],34,24,navy)
+  // The 2.4x quadrant's foot is 51.43 by 68.57. Its polished top
+  // bears directly on the raised plinth at y=.426, clear of the radar.
+  pressing(h,[[32,38,388],[32,38,395],[28,36,422],[27,35,426]].map(([w,l,y])=>
+    corners(w,l,4).map(([x,z])=>[x-41,y,2042+z])),ink)
+  for(const s of sides){
+    h.beam([-41+s*30,394,2010],[-41+s*26,422,2010],3,3,steel)
+    h.beam([-41+s*26,422,2010],[-41+s*26,422,2075],2,2,chrome)
+  }
+  // Markings on the aft cheek face the pilot. The relief follows the
+  // taper of the plinth so the label stays proud at oblique angles.
+  const label=(x,y,d)=>[-41-x,409+y,2004.98+.074*y-d]
+  h.plate((u,v,d)=>label(12.8*u,4.6*v,d),brass,.55)
+  stencil(h,'LAUNCH',(u,v)=>label(.86*u,.98*v,.63),bulb)
+  for(const s of sides) {
+    h.beam([-41+s*23,395,2004],[-41+s*20,421,2006],2,3,steel)
+    for(let i=0;i<4;i++)h.grid(1,1,(u,v)=>[-41+s*(14+4*u),402+4*i+v,2004+.075*(7+4*i)-.3],i===2?amber:dark)
+  }
+}
+
+function deck(h) {
+  function tread(x,y,z,width) {
+    for(const f of sides)h.grid(1,1,(u,v)=>[x+width*(u-.5),y-v*6,z+3*f],dark)
+    h.grid(1,1,(u,v)=>[x+width*(u-.5),y,z+6*(v-.5)],dark)
+  }
+  h.box(0,230,1770,660,10,720,ink)
+  for(const s of sides) {
+    h.box(196*s,246,1767,262,22,714,ink)
+    h.beam([66*s,253,aft],[66*s,253,2124],8,28,navy)
+    h.beam([64*s,267,aft],[64*s,267,2124],5,3,steel)
+    for(let i=16;i<66;i++)tread(s*196,268,1415+10*i,262)
+    for(let i=0;i<5;i++)h.beam([s*(73+55*i),267,aft],[s*(73+55*i),267,2106],3,2,steel)
+    for(let i=0;i<5;i++){
+      const z=1731+i*48
+      h.box(s*61,250,z,2,9,30,rubber)
+      h.box(s*59.8,250,z,1,2,24,[63,127,158,0,3])
+    }
+  }
+  for(let i=18;i<53;i++)tread(0,239,1418+i*11,126)
+  for(let i=-1;i<=1;i++)h.beam([32*i,238,aft],[32*i,238,1996],2,2,steel)
+  // Returns of the two desks frame the step down to the stowage bay.
+  for(const s of sides){
+    const side=(u,v,d)=>[s*(87+15*u+3*v),304+v*39,1946-d+6*v-6*u]
+    h.plate(side,navy,6)
+    h.plate((u,v,d)=>side(.81*u,.84*v,6+d),ink,2)
+    for(let j=0;j<5;j++)h.beam(side(-.55,.28+j*.09,8),side(.55,.28+j*.09,8),2,2,dark)
+    tag(h,(u,v,d)=>side(u/15,-.27+v/39,8+d),8,4)
+    h.beam([s*87,277,1944],[s*98,277,2011],19,20,navy)
+    h.beam([s*87,328,1949],[s*87,346,1961],21,17,ink)
+  }
+  // Stack of fluted transport cases, with lipped lids, catches, recessed
+  // handles and rolled corner bumpers, seen beneath the switch rail.
+  for(let i=0;i<3;i++) {
+    const y=253.5+i*29,x=i===1?-7:4,z=1973+i*5
+    pressing(h,[-1,90].map(d=>corners(44,14.5,4).map(([a,b])=>[x+a,y+b,z+d])),i===1?ink:rubber)
+    for(const f of sides) {
+      for(const j of [21,27,33,39])h.box(x+f*j,y-2,z-1.3,3,20,3,dark)
+      h.box(x+f*34,y+7,z-3,5,7,3,steel)
+      h.beam([x+f*15,y,z-6],[x+f*15,y,z],3,3,steel)
+    }
+    h.box(x,y+8,z+43,89,2,94,dark)
+    h.box(x,y-1,z-1.6,35,12,1.4,dark)
+    if(i===1)tag(h,(u,v,d)=>[x+27+u,y-1+v,z-3-d],7,3)
+    h.beam([x-15,y,z-6],[x+15,y,z-6],3,3,steel)
+    for(let j=0;j<10;j++)h.box(x+8*j-36,y+14,z+45,4,2,79,dark)
+  }
+}
+// Both buckets use the same local profiles. The ram bears on
+// the raised grate, with daylight between the carriage and the pan.
+function pilotChair(h,cx,z0) {
+  const {grid,plate,pipe,beam,box,socket}=h
+  // The pilot's bucket is swung part way toward the aisle. The ram and
+  // floor tracks stay aligned with the ship under the rotating carriage.
+  const yaw=cx>0?-.21:.135
+  const at=(x,y,z)=>{
+    const a=y>316?yaw:0
+    return [cx+x*cos(a)+(z-41)*sin(a),y,z0+41+(z-41)*cos(a)-x*sin(a)]
+  }
+  const hide=cx>0?[152,111,78,125]:[130,89,61,125], cushion=[173,118,78,125], welt=[194,148,103,125]
+  const scuff=[62,56,52,126], web=[98,68,49,125], ink=[104,42,30,0]
+  const turn=(rows,m)=>grid(12,rows.length-1,(u,v)=>{
+    const [y,r]=rows[round(v*(rows.length-1))]
+    return at(r*cos(tau*u),y,41+r*sin(tau*u))
+  },m,true)
+  turn([[273,23],[274,25],[278,25],[279,21],[281,15],[302,15],[303,17],[306,17],[307,11]],dark)
+  turn([[306,11],[316,11],[317,21],[320,22]],chrome)
+  turn([[282,15],[283,16],[286,16],[287,15]],brass)
+  for(const s of sides) {
+    box(...at(22*s,270,38),11,4,102,dark)
+    box(...at(22*s,273,38),6,2,101,steel)
+    box(...at(22*s,276,41),14,5,54,navy)
+    for(const f of sides){
+      beam(at(23*s,277,41+f*14),at(32*s,319,41+f*28),6,7,steel)
+      beam(at(29*s,312,41+f*26),at(34*s,333,41+f*28),9,8,dark)
+    }
+  }
+  plate((u,v,d)=>at(42*u,317+d,39+42*v),dark,6)
+  plate((u,v,d)=>at(43*u,322+d,39+43*v),web,7)
+
+  // Independent, crowned thigh pads roll under at the knee. The raised
+  // outer pad runs out before the split, leaving the front corners free.
+  const arc=x=>Math.sign(x)*Math.abs(x)**.56
+  function pad(x,y,w,r,rows,m){
+    grid(12,rows.length-1,(u,v)=>{
+      const [z,k,lift]=rows[round(v*(rows.length-1))]
+      return at(x+w*k*arc(cos(tau*u)),y+lift+r*k*arc(sin(tau*u)),z)
+    },m,true)
+  }
+  for(const s of sides){
+    pad(17*s,334,16.8,10,[[4,.2,0],[12,.93,0],[22,1,0],[54,1,1],[74,1,3],
+      [83,.96,3],[88,.79,2],[90,.43,1],[90.3,.01,1]],cushion)
+    pad(38*s,338,6.8,13,[[9,.3,1],[22,.93,2],[37,1,1],[64,.97,0],[76,.72,-2],[81,.02,-3]],hide)
+    // A folding elbow pad on a clevis, with an exposed transverse pivot.
+    beam(at(45*s,334,12),at(49*s,373,19),6,8,steel)
+    beam(at(49*s,372,16),at(49*s,372,72),8,5,dark)
+    pad(48*s,377,6.8,5.7,[[10,.02,0],[13,.92,0],[20,1,0],[67,1,0],[73,.84,-.5],[75,.01,-1]],hide)
+    grid(12,5,(u,v)=>{
+      const [x,r]=[[39,8],[47,8],[49,7],[49,4],[50,4],[50,.01]][round(v*5)]
+      return at(s*x,336+r*cos(tau*u),12+r*sin(tau*u))
+    },dark,true)
+    socket((a,b,d)=>at(s*(50+d),336+a,12+b),3.4)
   }
 
-  // ---- 5. Rubberized Deck Floor & Center Aisle Runner ----
-  h.grid(1,1,(u,v)=>[-wallX+2*wallX*u, floor, back+(sill.z-back)*v], rubber)
-  h.box(0, floor+.002, 1.82, .072, .004, .32, dark)
+  // Height, half width, rear sweep, wrap and thickness of the stuffed
+  // back. The same closed section runs through the corner into the roll.
+  const rows=[[326,34,-5,5,.8],[331,41,-8,6,1],[340,44,-8,7,1],
+    [350,44,-7,9,1],[357,44,-5,10,1],[365,44,-6,11,1],[391,43,-11,11,1],
+    [419,42,-17,10,1],[441,42,-21,9,1],[450,42,-23,8,1],[456,41,-24,7,1],
+    [462,38,-24,6,1],[466,33,-23,5,.89],[468,26,-20,4,.51]]
+  const half=[[0,0],[.23,0],[.46,0],[.58,0],[.78,0],[.9,0],[.97,1],[1,4],[1,12],
+    [.97,16],[.89,19],[.79,18],[.71,14],[.57,12],[.3,13],[0,13]]
+  const loop=[...half,...half.slice(1,-1).reverse().map(([x,d])=>[-x,d])]
+  const section=([x,d],[y,w,z,b,k])=>at(w*x,y,z+b*x*x+k*d)
+  const edge=u=>loop[round(u*loop.length)]
+  grid(loop.length,rows.length-1,(u,v)=>section(edge(u),rows[round(v*(rows.length-1))]),hide,true)
+  for(const row of [rows[0],rows.at(-1)]){
+    grid(loop.length,1,(u,v)=>{
+      const [x,d]=edge(u)
+      return section([x*(1-.999*v),d+(7-d)*.999*v],row)
+    },hide,true)
+  }
+  for(const j of [4,6,8,10])grid(8,3,(u,v)=>{
+    const a=rows[j], b=rows[j+2]
+    return section([.74*(2*u-1),12+4*sin(PI*v)],a.map((x,k)=>x+(b[k]-x)*v))
+  },cushion)
+  const rim=s=>rows.slice(1).map(row=>section([s*.961,.64],row))
+  pipe([...rim(1),...rim(-1).reverse()],1.16,welt,forward,7)
+  for(const s of sides){
+    const strip=[[.565,-.1],[.58,-1.4],[.6,-2.1],[.75,-2.1],[.77,-1.4],[.79,-.1]]
+    grid(5,6,(u,v)=>{
+      const [x,d]=strip[round(u*5)]
+      return section([s*x,d],rows[3+round(6*v)])
+    },scuff)
+    for(const j of [3,9])grid(5,1,(u,v)=>{
+      const [x,d]=strip[round(u*5)]
+      return section([s*x,d*(1-v)+.3*v],rows[j])
+    },scuff)
+    for(const j of [4,8]){
+      const [y,w,z,b]=rows[j]
+      socket((u,v,d)=>at(w*s*.67+u,y+v,z+b*.67*.67-2-d-.2*v),1.5)
+    }
+    pipe(rows.slice(9).map(row=>section([s*.988,2.3],row)),1.5,chrome,[0,0,1],7)
+  }
 
-  // ---- 6. Dual Sculpted Pilot (+X) & Co-Pilot (-X) Chairs ----
-  pilotChair(h, .095, 1.855)   // Port / Screen-Left: Wash's pilot seat (behind dinosaurs!)
-  pilotChair(h, -.095, 1.855)  // Starboard / Screen-Right: Co-pilot seat (foreground anchor in wide-R!)
+  pipe([[-18,454,-21],[-18,454,-26],[-15,454,-29],[15,454,-29],[18,454,-26],[18,454,-21]].map(p=>at(...p)),1.2,steel,up)
+  pipe([at(-11,454,-29),at(11,454,-29)],1.8,rubber,up)
+  // Fired red type on the small ivory safety plate, facing aft (-X right).
+  const tag=(x,y,d)=>at(-x,437+y,-21-.187*y-d)
+  plate((u,v,d)=>tag(20*u,6.8*v,d-2.8),web,3.2)
+  plate((u,v,d)=>tag(18.7*u,6*v,d+.39),bone,0.58)
+  for(const [i,word] of ['LOCK SEAT','IN FLIGHT'].entries())
+    stencil(h,word,(u,v)=>tag(.76*u,.74*(v+3-6*i),1.01),ink)
+  for(const s of sides)socket((u,v,d)=>tag(15.5*s+u,v,.96+d),1.1)
+  const flap=(u,v,d)=>at(20*u,380+21*v,-9-4.1*v-d)
+  plate((u,v,d)=>flap(u,v,d-3),web,4)
+  plate((u,v,d)=>flap(.91*u,.91*v,d+.95),hide,0.9)
+  plate((u,v,d)=>flap(.4*u,.62+.087*v,1.8+d),bone,0.38)
+  plate((u,v,d)=>at(22*u,337+6*v,-5-d),scuff,5)
+  box(...at(0,337,-11),22,4,3,steel)
+  box(...at(0,337,-13),9,2,2,brass)
+}
+
+function cockpitSet(mesh,name='wide') {
+  const p=proportions[name]
+  if(!p)throw Error('Unknown cockpit proportions '+name)
+  const h=shop(mesh)
+  windscreen(h,p)
+  deck(h)
+  instruments(h)
+  for(const s of sides){
+    station(h,s)
+    pilotChair(h,s*148,s>0?1826:1808)
+  }
 }
 
 if(typeof module!=='undefined')module.exports={cockpitSet,proportions,keep,seats}
