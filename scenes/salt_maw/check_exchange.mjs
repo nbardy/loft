@@ -15,7 +15,8 @@ function floats(i,n){
 const lamps=floats(0,16),first=floats(1,12),second=floats(2,4),through=floats(3,4)
 const weak=floats(4,4),strong=floats(5,4)
 assert(bytes(6).equals(bytes(7))&&bytes(6).equals(bytes(11)),'Camera or history altered a world-space light')
-const map=floats(6,20),bare=floats(8,12),off=floats(9,4),point=floats(10,16)
+// The sixth vec4 is the outgoing radiance sampled by the wet surface.
+const map=floats(6,24),bare=floats(8,12),off=floats(9,4),point=floats(10,16)
 assert(off.every(x=>x===0),'Second field not cleared')
 assert(first.every(x=>x>=-1e-6)&&second.every(x=>x>=-1e-6)&&map.every(x=>x>=-1e-6))
 const key={...jobs[0].args.live}

@@ -232,3 +232,8 @@ board reachin 218 "Losing the line in the distance" "Four lights on the same val
 board nest 219 "The angle of a channel" "Red, green and blue mark the three overlapping generations, from mouth to gullet. The points sharpen down the page and broaden across it." 4 766 657
 board renew 220 "One cycle under glass" "Read across the rows. Forty-eight states of a complete set of 144 crowns, under one strip of white light. Follow the closure of a socket on the right." 6 1050 660
 board renewlight 221 "The same cycle by daylight" "Everything in 220 under a low warm key. The troughs between the teeth catch a little red. The strongest shadow follows the cutting edge." 6 1050 660
+board blades 222 "What catches on the turn" "Read across for the outer edge, the underfold, both and double strength. Even the strongest light leaves the near hook dark. Look at the fourth row." 5 756 671
+board grazing 223 "How much light gets through" "From left to right, sunlight reaching the two sides, creases that could catch it, the resulting glints and the finished image. The red trace is the outer roll." 4 839 702
+board widths 224 "A stroke at the scale of a dune" "Spread the line from 43 to 459 mm down the page. The last column is bright enough to detach from the flesh at the broader widths." 4 751 804
+board seasons 225 "Twenty-five suns" "Turn the light clockwise across each row. Raise it from 4 to 55 degrees as you descend. When the hook comes out of the dark, the rings on the far shoulder begin to disappear." 5 778 840
+board firelight 226 "The edge of the visor" "Watch the line lift out of the gap between the two folds. Columns raise the return inside the hood. Rows turn the light away from the mouth." 4 802 538

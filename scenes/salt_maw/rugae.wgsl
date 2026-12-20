@@ -49,7 +49,7 @@ fn crescent(a:f32,s:f32,d:f32,roll:f32)->Crescent {
 // compacted layer above the light. The centre of the new edge is a
 // distance in metres below the lip, limited by the local free length.
 struct Hood {
-    back:f32, shelf:f32, edge:f32, shade:f32, pad:f32, cut:f32, seam:f32
+    back:f32, shelf:f32, edge:f32, shade:f32, pad:f32, cut:f32, seam:f32, line:f32, fall:f32
 }
 fn hood_at(a:f32,s:f32,d:f32,roll:f32,settings:vec4f)->Hood {
     let q=a-roll;
@@ -74,5 +74,5 @@ fn hood_at(a:f32,s:f32,d:f32,roll:f32,settings:vec4f)->Hood {
     let weight=.65+.234*sin(.82*s+7.*a)+.114*cos(9.*a-.78*s);
     let cut=pad*notch*weight;
     let seam=roof*pow(slash,5.)*smoothstep(.03,.92,.5+.5*cos(9.*a-.84*s));
-    return Hood(roof,shelf,crest,shade,pad,cut,seam);
+    return Hood(roof,shelf,crest,shade,pad,cut,seam,line,fall);
 }

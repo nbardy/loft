@@ -8,6 +8,37 @@ struct SurfaceLight { sky:vec4f, body:vec4f, ground:vec4f, second:vec4f, through
 @group(1) @binding(3) var<storage,read> MeshFirst:array<FirstField>;
 @group(1) @binding(4) var<storage,read> MeshSecond:array<vec4f>;
 @group(1) @binding(5) var<storage,read> SheetBlur:array<vec4f>;
+// Carry available sunlight around a folded edge, including the parts
+// facing away from the eye. Spacing varies with both roll and stretch.
+fn margin_source(i:u32)->f32 {
+    let row=i/241u;
+    let x=i%241u;
+    if row<400u || row>=560u {return 0.;}
+    if row<=416u {
+        let centre=VertexLamps[408u*241u+x].position.xyz;
+        var sum=0.;
+        var span=0.;
+        for(var r=396u;r<=420u;r+=2u){
+            let j=r*241u+x;
+            let a=VertexLamps[j-241u].position.xyz;
+            let b=VertexLamps[j+241u].position.xyz;
+            let node=VertexLamps[j];
+            let w=distance(b,a);
+            sum+=w*node.albedo.w*exp(-.86*distance(node.position.xyz,centre));
+            span+=w;
+        }
+        return sum/max(1.e-7,span);
+    }
+    // Pair the same rest station across the wall, including the
+    // unequal steps on the two sides of the chart.
+    let opposite=400.-1.0546875*f32(row-416u);
+    let j=241u*u32(opposite)+x;
+    let a=VertexLamps[j];
+    let b=VertexLamps[j+241u];
+    let mate=mix(a.position.xyz,b.position.xyz,fract(opposite));
+    let d=distance(mate,VertexLamps[i].position.xyz);
+    return mix(a.albedo.w,b.albedo.w,fract(opposite))*exp(-.72*d);
+}
 @compute @workgroup_size(64) fn gather(@builtin(global_invocation_id) id:vec3u){
     let i=id.x;
     if {{TRANSPORT}}().x<=0. || i>=200322u {return;}
@@ -52,6 +83,8 @@ struct SurfaceLight { sky:vec4f, body:vec4f, ground:vec4f, second:vec4f, through
         scatter+=vec3f(.74,.52,.31)*{{STAIN}}().w*source.xyz;
     }
     let radiance=p.albedo.xyz*arrival+scatter*{{FINISH}}().w;
+    var across=0.;
+    if any({{MARGINS}}().xy>vec2f(0.)){across=margin_source(i);}
     SurfaceMap[i]=SurfaceLight(sky*inv,vec4f(wall.rgb*inv,wall.w),vec4f(sand.rgb*inv,sand.w),
-        extra*inv,passed,vec4f(radiance,1.));
+        extra*inv,passed,vec4f(radiance,across));
 }

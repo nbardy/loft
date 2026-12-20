@@ -933,3 +933,26 @@ function clock38(p){
 }
 reads('renew',clock38(soft38),'Shell','1050x660')
 plan('renewlight',clock38(daylight38),'1050x660')
+
+const glow39={...present37,...chosen38,rays:8,reflection_rays:8}
+const gains39={rim_gain:1,brow_gain:1.42,rim_mm:140}
+const edge39={...window36,...lid37,...chosen38,height:28.2,rise:.528,yaw:-.03}
+const mouth39={...edge39,height:17.32,pan:-.064,rise:.967,elevation:-.107}
+const hook39={...edge39,height:15.07,pan:-.438,rise:.692,yaw:.046,elevation:-.107}
+const places39=[['Profile',glow39],['Upper',edge39],['Inside',mouth39],['Lower',hook39],['Open',{...turn38,...chosen38,sun:.254,altitude:.482}]]
+const edges39=[['Off',{}],['Lip',{rim_gain:1}],['Fold',{brow_gain:1.42}],['Both',gains39],['Twice',{rim_gain:2,brow_gain:2.84}]]
+plan('blades',places39.flatMap(([name,p])=>edges39.map(([label,k])=>[name+'  /  '+label,{...p,...k}])),'756x671')
+plan('grazing',places39.flatMap(([name,p])=>[61,62,63,0].map((channel,k)=>[name+'   /   '+['Received','Location','Returned','Print'][k],{...p,...gains39,channel}])),'839x702')
+plan('widths',[43,83,127,181,261,459].flatMap(rim_mm=>[0,.457,1.14,2.06].map(gain=>[rim_mm+' mm   /   '+gain,{...glow39,rim_mm,rim_gain:gain,brow_gain:gain*1.47}])),'751x804')
+plan('seasons',[.077,.235,.438,.616,.952].flatMap(altitude=>[-.106,.138,.341,.496,.713].map(sun=>[Math.round(57.296*sun)+' deg   /   '+Math.round(57.296*altitude)+' deg',{...glow39,...gains39,sun,altitude}])),'778x840')
+plan('firelight',[0,.11,.228,.32,.415,.652].flatMap(sun=>[0,.76,1.52,2.91].map(brow_gain=>['Sun '+Math.round(sun*57.3)+' deg    /    '+brow_gain,{...mouth39,rim_gain:1,brow_gain,rim_mm:159,sun}])),'802x538')
+const exposure39=[]
+for(const [label,p,t] of [
+ ['Static',glow39,0],
+ ['Rising',{...glow39,...flexCamera,action:1,inertia:.93,sway:.91,bank:.181,sun:.122,altitude:.583},3.42],
+ ['Turning',{...glow39,...flexCamera,action:3,inertia:.93,sway:.91,yaw:-1.124,sun:-.573,altitude:.227},5.45]]){
+ for(const [channel,dump,k] of [[0,'VertexLamps',gains39],[0,'SurfaceMap',gains39],[0,'SurfaceMap',{...gains39,yaw:-.84,elevation:.263,pan:.178}],[0,null,{}],[61],[62],[63]]){
+   exposure39.push({label,t,live:{...p,...(k||gains39),channel,grain:0,diffusion:0},dump})
+ }
+}
+writeFileSync(resolve(root,'rimproof.json'),JSON.stringify(exposure39.map((p,i)=>({id:'edge'+String(i).padStart(2,'0'),...p,size:'812x852',ext:'.png'})),null,2))

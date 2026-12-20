@@ -165,6 +165,22 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
     let slope=.75+.25*dot(n,normalize(vec3f(.48,.8,.4)));
     return sand*(dust+key_light)*shade*slope;
 }
+fn bright_seam(x:f32,w:f32,p:f32)->f32 {
+    let width=sqrt(w*w+p*p/6.);
+    let d=x/width;
+    return w*exp(-d*d)/width;
+}
+// Put the first line on the moving return of the outer lip. Its metric
+// is half the distance between the lips, which varies under compression.
+fn rim_line(f:Fragment,drow:f32,width:f32,offset:f32)->f32 {
+    if f.row<400. || f.row>416. {return 0.;}
+    let x=240.*fract(f.uv.x/6.28318530718);
+    let i=400u*241u+min(u32(x),239u);
+    let a=mix(Shell[i].pos.xyz,Shell[i+1u].pos.xyz,fract(x));
+    let b=mix(Shell[i+3856u].pos.xyz,Shell[i+3857u].pos.xyz,fract(x));
+    let pitch=.09817477*distance(a,b);
+    return bright_seam((f.row-408.)*pitch+offset,width,drow*pitch);
+}
 @fragment fn shade(f:Fragment)->@location(0) vec4f {
     let c=camera();
     let p=f.pos.xyz;
@@ -176,6 +192,8 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
     let dp=mat2x3f(dpdx(p),dpdy(p));
     let fp=max(length(dp[0]),length(dp[1]));
     let dh=fwidth(f.uv.z);
+    let drow=fwidth(f.row);
+    let da=fwidth(f.uv.x);
     if channel_id()==34. {
         if f.start<139057u || f.start>=150721u {return vec4f(vec3f(.026+.019*n.y),1.);}
         let row=(f.start-139057u)/3888u;
@@ -504,6 +522,22 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
             }
             let layered=substrate_light*(1.-reflected.albedo)+mirror*max(1.,film.x)+direct_gloss+rim;
             measured=mix(measured,layered,saturate(film.x)*coated);
+        }
+        let margins=margin_settings();
+        if ch>=61. || any(margins.xy>vec2f(0.)) {
+            let width=margins.z;
+            let scratch=.078*(rub-.5)+.052*(flute-.5);
+            let outer_line=rim_line(f,drow,width,scratch)*(1.-tooth);
+            let inner_line=sleeve*saturate(hood.y)*brim.fall*bright_seam(brim.line+.207+scratch,width,dh+1.76*da);
+            let hair=saturate(.52+.56*rub+.32*fleck-.33*wound-.31*brim.seam);
+            let bleed=.136*saturate(covered)*(.31+.73*flute);
+            let warm_edge=vec3f(2.61,.486,.131)*outer_line*margins.x;
+            let warm_brow=(vec3f(3.51,.723,.248)*inner_line+vec3f(2.85,.379,.085)*bleed)*margins.y;
+            let returned_light=(warm_edge+warm_brow)*lit.outgoing.w*hair*(1.-.89*coating);
+            if ch==61. {return vec4f(vec3f(lit.outgoing.w),1.);}
+            if ch==62. {return vec4f(outer_line,inner_line,bleed*5.,1.);}
+            if ch==63. {return vec4f(returned_light,1.);}
+            measured+=returned_light;
         }
         let throat_mask=1.-.965*inner*smoothstep(6.,16.,depth);
         beauty=mix(beauty,measured*(1.-.22*soot)*throat_mask,tracing.x);
