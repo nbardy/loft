@@ -5,6 +5,11 @@
 // period drops below ~3 pixels (0.35 cycles per pixel). px is the pixel's
 // length on the unit globe along the foreshortened axis.
 
+{{PLANET_SURFACE}}
+{{PLANET_WEATHER}}
+{{PLANET_AIR}}
+{{PLANET_ORBIT}}
+
 var<private> planetVariant: u32;
 // Round 5: > 0 renders a top-down patch of the globe (the chart view) instead of the camera's view.
 var<private> planetChart: f32;
@@ -55,6 +60,10 @@ fn studyPlanet(ray: vec3f,pixel: f32) -> vec3f {
         case 32u: { return variantMoonlitClean(g); }
         case 33u: { return diagMoonCloud(g); }
         case 34u: { return diagMoonCloudOld(g); }
+        case 35u: { return issNight(g); }
+        case 36u: { return issTerminator(g); }
+        case 37u: { return cassiniRinged(g); }
+        case 38u: { return issSunglint(g); }
         default: { return vec3f(4.,0.,4.); }
     }
 }
@@ -1369,3 +1378,65 @@ fn variantMoonlitClean(g: PsGlobe) -> vec3f {
 }
 fn diagMoonCloud(g: PsGlobe) -> vec3f { return pdGrey(g,.8*pmCloud(g).x); }
 fn diagMoonCloudOld(g: PsGlobe) -> vec3f { return pdGrey(g,.8*prSoft(g,5.).x); }
+
+// The shot and ray tracer share a body-fixed frame. Pin the prime meridian
+// to a hull direction, never the moving camera. Columns are east, up and
+// downrange. The second reference handles a nadir along the first.
+fn psOrbitFrame() -> mat3x3f {
+    let up = normalize(-planetAxis);
+    var meridian = vec3f(.750,-.560,.351);
+    if abs(dot(up,meridian))>.99 { meridian = vec3f(0.,0.,1.); }
+    let east = normalize(cross(up,meridian));
+    return mat3x3f(east,up,cross(east,up));
+}
+
+fn psEarth(g:PsGlobe, light:vec3f, night:f32) -> vec3f {
+    // Set the suborbital latitude once for the entire sequence. The bridge,
+    // exterior and chart all pass over the same inhabited coast.
+    let a = -.054;
+    let latitude = mat3x3f(1.,0.,0., 0.,cos(a),sin(a), 0.,-sin(a),cos(a));
+    let frameToBody = latitude*transpose(psOrbitFrame());
+    let ray = frameToBody*g.ray;
+    let origin = latitude[1]*(6371./g.radius);
+    // Chart views are orthographic samples of the same terrain around the
+    // sub-orbital point. Do not project a second perspective camera on top.
+    if planetChart>0. {
+        let f = dot(g.ray,forwardAxis);
+        let here = .3*vec2f(dot(g.ray,rightAxis),dot(g.ray,upAxis))/(f*extent.x);
+        let n = latitude*normalize(vec3f(-here.x,1.,here.y+.16));
+        return planetEarth(n*6791.,-n,light,g.px*6371./420.,night,vec3f(0.));
+    }
+    var space = vec3f(0.);
+    if g.limb<g.pixel*1.6 {
+        // Preserve the film's stellar reveal. Daylight exposure loses the
+        // distant stars, and the night camera suppresses the old teal floor.
+        let adapt = smoothstep(13.2,15.8,instant);
+        space = lsDeep(g.ray,g.pixel)*night*mix(.32,1.,adapt);
+        // At the moonlit exposure a sparse foreground survives above the
+        // limb. The end-of-burn catalogue takes over with the Milky Way.
+        let latitude = length(g.ray.xz);
+        if night>0. && latitude>.025 && adapt<1. {
+            let uv = vec2f(atan2(g.ray.x,g.ray.z),asin(clamp(g.ray.y,-1.,1.)))*.159155+.5;
+            space += (1.-adapt)*lsStars(uv,latitude,713.,.104,.062,g.pixel);
+        }
+    }
+    return planetEarth(origin,ray,light,1.6*g.pixel,night,space);
+}
+
+fn issNight(g:PsGlobe) -> vec3f {
+    return psEarth(g,normalize(vec3f(-.54,.62,.57)),1.);
+}
+fn issTerminator(g:PsGlobe) -> vec3f {
+    return psEarth(g,normalize(vec3f(-.073,-.303,.950)),0.);
+}
+fn issSunglint(g:PsGlobe) -> vec3f {
+    return psEarth(g,normalize(vec3f(.18,.55,.816)),0.);
+}
+fn cassiniRinged(g:PsGlobe) -> vec3f {
+    let q = transpose(psOrbitFrame())*g.ray;
+    // View just above the equator. Solar elevation deliberately differs
+    // from the observer's so the ring shadow is distinct from the rings.
+    let pole = normalize(vec3f(0.,.0035,1.));
+    let ray = vec3f(-q.x,0.,0.)+pole*q.y+vec3f(0.,pole.z,-pole.y)*q.z;
+    return planetGiant(pole/g.radius,ray,normalize(vec3f(-.93,.17,.17)),1.6*g.pixel,vec3f(0.));
+}

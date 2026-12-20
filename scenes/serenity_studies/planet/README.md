@@ -3,6 +3,58 @@
 Studies of the planet behind the ship in the Serenity flight (about 4 to 13 s). The owner's note
 was "the planet needs a little more detail". Read [PREDICTIONS.md](PREDICTIONS.md) for the theory and its score.
 
+## Orbital gallery
+
+From the checkout root, with the prebuilt Loft CLI available, run
+
+```sh
+LOFT="$HOME/git/loft/target/lab/loft" node scenes/serenity_studies/planet/gallery.cjs
+```
+
+The script submits separate bridge and flight batches through `agent-build` and writes ten 1200×520 PNGs
+to `~/git/loft/out/serenity-studies/planet-v2/stills/`. A positional directory selects a different
+round. Wide and shoulder hold frame 84 at two camera positions. Frame 124 checks the pulled
+lever. The flight frames are the original path at 10.25, 12 and 16 seconds.
+
+| ID | Preset | Bare study |
+|---|---|---|
+| 35 | `iss-night` | Moonlit coast with a 95 km oxygen shell over three cloud decks |
+| 36 | `iss-terminator` | Low sun through the curved atmosphere above the same coast |
+| 37 | `cassini-ringed` | Oblate giant from 4.15 equatorial radii, with a shallow view of its rings |
+| 38 | `iss-sunglint` | Wind-roughened sea with the sun high enough to see the specular return |
+
+The standalone Earth camera sits 420 km above a 6,371 km sphere. The bridge uses the same
+altitude, with an independent attitude for the entire dolly. The flight camera retains the
+film's angular diameter. All use the same body-fixed geography. The scene chooses lighting
+and exposure. The [planet library](../../../stdlib/INDEX.md#planetary-radiance) accepts
+a pixel cone and distances in km for Earth or equatorial radii for the giant.
+
+### What to check in the gallery
+
+- Compare the wide view and frame 124. A single sky attitude carries the horizon across
+  the mullions as the camera moves. The coast should frame a dark bay behind the throttle.
+- In the night portrait, the tangent to the 95 km oxygen shell sits about 30 pixels above
+  the blue edge. The 245 km oxygen layer is much fainter. Neither is a screen-space stripe.
+- Compare the day and night shores. Both use the same procedural terrain. Moonlight changes
+  the exposure and illuminant. Settlement emission stops at sea level and travels through
+  the same clouds as reflected light.
+- On the giant, the thin foreground ring and broad bands of shadow are different views of
+  one radial optical-depth profile. The camera sees the rings closer to edge-on than the sun.
+
+The weather model integrates one column along each spherical cloud chord and traces
+shadow rays to the overlying decks. It approximates the density through each deck by its
+midpoint. Surface relief changes shading and local visibility on a spherical ground hit.
+The study uses synthetic geography and colors chosen for the film, without satellite
+texture maps or spectral calibration.
+
+Cinema reads the baseline picks into Lens rows 18 and 19. A quick check of the same
+environment on primary rays is
+
+```sh
+LOFT="$HOME/git/loft/target/lab/loft" node scenes/serenity_studies/cinema_upgrades/render.cjs render \
+  --camera Flight --variant v3-cinema-24spp --size 480x208 --time 10.25 --no-heatmap
+```
+
 ## Run
 
 From the worktree root:

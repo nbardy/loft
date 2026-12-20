@@ -28,6 +28,13 @@ killed at 10 minutes, and a frame took 4 to 6 s then); the graph is checked with
 when the lab branch with `rim-snap` is merged, `glow: 'rim-snap'` is the whole change. Recipes that set other things
 (timing, spread) are not read: those stay separate rows.
 
+## Orbital lighting
+
+The current picks use `iss-night` with `starlight-v4`. See the [planet gallery](../planet/README.md)
+for the camera and review frames. To recover the earlier exterior, pass
+`--pick planet=moonlit-clean --pick sky=starlight-v3`. Cinema's trace shader also reads the composed
+limb, with a cone angle supplied by the ray. The original hull lighting still handles rough reflections.
+
 ## What changed from v2 to v3
 
 - Fireflies (`#4/#6`): `glow: 'owner-snap'` (5/20/47/155 ms curve + one-flash behaviour) and `look: 'fizzle'` (look 18,
@@ -61,7 +68,7 @@ writes per frame from the jet's variant row), planet handlers, inserts' surface,
 camera paths and `camera()`, embers `dials()`, `frame()`, `traceFor()`, the inserts' camera and light rows, the lab's
 `settings.js`.
 
-Composed (copied by function): `limb.wgsl` (`compose-limb.cjs`), read by the two sky passes only:
+Composed (copied by function): `limb.wgsl` (`compose-limb.cjs`), read by both sky passes and the Cinema environment:
 `lsDeep`, `skyOf` and all sky functions up to `district` from `../stars/sky.wgsl` (its `Lens[11]` becomes
 `Lens[STARS_ROW]`, a constant each sky shader defines); `orbitRadiance` and `orbitOriginal` from `../planet/limb.wgsl`;
 `plume` as the `{{PLUMES}}` hole from `../jet/limb.wgsl`; the rest from `orbital_burn/limb.wgsl`. It fails if a study
@@ -79,10 +86,10 @@ the original swarm.
 
 ## The film
 
-`film.cjs`: film from 0 to the cut (10.625 s), the inserts (hinge, studs, sign, cockpit, in `../inserts/shots.js` order),
-film from the cut to 18 s: 28.5 s, 684 frames at 24 fps. In the inserts the world is frozen at the cut (every frame
-prerolls the same ticks; only the camera and the lamp / hand rows move), drawn through `inserts.loft` with the baseline
-picks (planet, sky, ember look, swarm, jet handler).
+The timeline in `film.cjs` follows [shots.js](../inserts/shots.js). At 10.625 s the hinge, feed, sign and cockpit
+inserts start. Flight resumes at 12.5 s, one tick after the last cockpit pose. Hinge and sign use `inserts.loft`.
+Feed and cockpit render through [extras.loft](../inserts/extras.loft) with the Extra mesh, 34 Lens rows,
+the shot's clock and the baseline sky selections. This preserves the chair geometry and throttle motion.
 
 **The fifth insert is not in.** `film.cjs` has it behind `--fifth`: the camera study's round 3 `close` framing (clear
 glass, bigger embers), its first 2.5 s shifted to the cut and run live. At 10.6 s the chamber is already a blazing
@@ -93,7 +100,7 @@ adaptation.
 ## Speed
 
 The fast path (`../tools/serve-clip.cjs`) was not adapted: it serves the Flight camera of the original graph; the baseline
-needs its own tables (15 and 20 Lens rows, 269 Dials, Trace), the gen files per frame and the insert cameras. Frames are
+needs its own tables (17, 20 or 34 Lens rows, 272 baseline Dials, Trace or Extra), the gen files per frame and the insert cameras. Frames are
 rendered one process each, in batches under the 10 minute slot: 1.9 s a frame when the GPU is idle, 4 to 6 s when shared.
 
 ## Checks

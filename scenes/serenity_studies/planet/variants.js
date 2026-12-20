@@ -65,4 +65,12 @@ module.exports=[
     what:'Moonlit (the default) without the grid: its light, airglow and lights as they are, with clean\'s bent-lattice snow and cloud, the cloud amount restored.'},
   {id:33,name:'cloud-moonclean',handler:'diagMoonCloud',what:'Diagnostic: moonlit-clean\'s cloud opacity alone, as grey.'},
   {id:34,name:'cloud-moonlit',handler:'diagMoonCloudOld',what:'Diagnostic: moonlit\'s cloud opacity alone, as grey.'},
+  {id:35,name:'iss-night',handler:'issNight',
+    what:'Moonlit archipelago, alpine catchments and coastal cities under three cloud decks and detached oxygen emission.'},
+  {id:36,name:'iss-terminator',handler:'issTerminator',
+    what:'Last sunlight through the long tangent column, looking across the night coast.'},
+  {id:37,name:'cassini-ringed',handler:'cassiniRinged',
+    what:'Oblate giant with a sheared storm, translucent rings and solar shadows through the gaps.'},
+  {id:38,name:'iss-sunglint',handler:'issSunglint',
+    what:'Low sunlight reflected from wind-roughened water beneath broken cumulus.'},
 ]

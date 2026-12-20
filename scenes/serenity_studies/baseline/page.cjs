@@ -52,12 +52,12 @@ table{border-collapse:collapse}td,th{border:1px solid #444;padding:4px 8px;verti
 <p>Every current pick in one film, with the inserts, 1200x520, 24 fps, silent. v1 is kept in <a href="v1/index.html">v1/</a>.</p>
 ${v3Html}
 <h2>The film</h2>
-<p>Left: baseline v2 (${(10.625+insertSeconds+7.375).toFixed(1)} s: the film to 10.625 s, the four inserts, the film from 10.625 s to the end). Right: the original film, picture only, following the left one: it plays along for the stretch they share, holds on the cut frame while the inserts play, and picks up again at the zoom out.</p>
+<p>Left: baseline v2 (${(I.plan.cut+insertSeconds+18-I.plan.resume).toFixed(1)} s: the film to ${I.plan.cut} s, the four inserts, then the launch from ${I.plan.resume} s). Right: the original film, picture only, following the left one: it plays along for the stretch they share, holds on the cut frame while the inserts play, and picks up again at the zoom out.</p>
 <div class="pair">${vid('clips/baseline-v2.mp4','baseline v2','a')}${vid('clips/original-film.mp4','original film (synced)','o')}</div>
 <script>
-const a=document.getElementById('a'),o=document.getElementById('o'),CUT=10.625,D=${insertSeconds};
+const a=document.getElementById('a'),o=document.getElementById('o'),CUT=${I.plan.cut},RESUME=${I.plan.resume},D=${insertSeconds};
 if(a&&o){
- const want=t=>t<CUT?t:t<CUT+D?CUT:t-D
+ const want=t=>t<CUT?t:t<CUT+D?CUT:RESUME+t-CUT-D
  const sync=()=>{const w=want(a.currentTime);if(Math.abs(o.currentTime-w)>.1)o.currentTime=w
    if(a.paused||(a.currentTime>=CUT&&a.currentTime<CUT+D))o.pause();else o.play().catch(()=>{})}
  a.addEventListener('timeupdate',sync);a.addEventListener('seeked',sync);a.addEventListener('play',sync);a.addEventListener('pause',()=>o.pause())
@@ -65,7 +65,7 @@ if(a&&o){
 </script>
 <h2>Sheet</h2><p>The sixteen times, original (live renderer) above, baseline below: 1 2 3 4 / 5 6 7 8.5 / 10.25 12 13.35 13.6 / 14 15 16.5 17.5 s.</p>
 ${has('sheet.webp')?'<img src="sheet.webp">':''}
-<h3>Inserts</h3><p>One frame of each: hinge, studs, sign, cockpit; above, the same shot through the baseline's insert graph with every pick original (the inserts study's look), below with the baseline's picks.</p>
+<h3>Inserts</h3><p>One frame of each: hinge, feed, sign, cockpit; above, the same shot through the baseline's insert graph with every pick original (the inserts study's look), below with the baseline's picks.</p>
 ${has('sheet-inserts.webp')?'<img src="sheet-inserts.webp">':''}
 <h2>Picks</h2><table><tr><th>row</th><th>study</th><th>pick</th><th>original is</th><th>status</th><th></th></tr>
 ${picks.map(p=>`<tr><td><code>${p.row}</code></td><td>${p.study}</td><td><code>${esc(p.pick)}</code></td><td><code>${esc(p.original)}</code></td><td class="${p.status}">${p.status}</td><td>${esc(p.line)}</td></tr>`).join('')}</table>

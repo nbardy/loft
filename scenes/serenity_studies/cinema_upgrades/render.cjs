@@ -16,6 +16,11 @@ const ROOT = path.resolve(HERE, '../../..')
 process.chdir(ROOT)
 
 const V = require('./variants.js')
+const picks = require('../baseline/picks.js')
+const stars = require('../stars/variants.js')
+const planets = require('../planet/variants.js')
+const sky = V.byName(stars, picks.find(p => p.row === 'sky').pick, 'sky')
+const planet = V.byName(planets, picks.find(p => p.row === 'planet').pick, 'planet')
 const rig = require('../../orbital_burn/fitted-lens.js')()
 const assets = require('../../orbital_burn/fitted-assets.cjs')
 const fittedTree = require('../../orbital_burn/fitted-tree.js')
@@ -80,6 +85,8 @@ function sourceHash() {
   walk('scenes/orbital_burn', false)
   walk('scenes/serenity_studies/ship_look', false)
   walk('scenes/serenity_studies/cinema_upgrades', false)
+  files.push('scenes/serenity_studies/baseline/limb.wgsl', 'scenes/serenity_studies/planet/planet-study.wgsl',
+    'scenes/serenity_studies/jet/plumes.wgsl')
   files.sort()
   const st = fs.statSync(LOFT)
   return cachedSrcHash = sha(
@@ -132,7 +139,7 @@ function packCinemaLens(cameraName, variant, time, size, channel = 0) {
   const pose = rig.pose(cameraName, time)
   pose.pass = 0
   pose.local = 0
-  const lens = new Float32Array(72)
+  const lens = new Float32Array(80)
   lens.set(rig.pack(pose, w, h))
   lens[1] = channel
   lens[2] = lens[3] = 0
@@ -144,6 +151,9 @@ function packCinemaLens(cameraName, variant, time, size, channel = 0) {
   lens.set(variant.lens15, 60)
   lens.set(variant.lens16, 64)
   lens.set(variant.lens17, 68)
+  // Rows 18 and 19 share the insert graph's sky selection convention.
+  lens[72] = stars.indexOf(sky)
+  lens[76] = planet.id
   return { pose, lens, w, h }
 }
 
@@ -290,7 +300,7 @@ function cmdRender(variants, cameras, opts) {
   for (const [bi, chunk] of chunks.entries()) {
     const bf = path.join(batchDir, `batch-${Date.now()}-${bi}.json`)
     fs.writeFileSync(bf, JSON.stringify(chunk, null, 2))
-    const args = ['--gpu-burst', '--mem', '1', '--max-minutes', '5', 'Cinema adaptive PBR batch', 'node', path.relative(ROOT, __filename), '_batch', '--file', bf]
+    const args = ['--gpu-burst', '--gpu-util', '50', '--cpu-cores', '2', '--mem', '1', '--max-wait', '45', '--max-minutes', '5', 'Cinema adaptive PBR batch', 'node', path.relative(ROOT, __filename), '_batch', '--file', bf]
     if (opts.dryRun) console.log('DRY RUN:', AGENT_BUILD, args.join(' '))
     else execFileSync(AGENT_BUILD, args, { stdio: 'inherit' })
   }

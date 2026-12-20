@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Opening v4 runner (0-5 s Inner Engine Start on top of Baseline v3).
 // Wraps Baseline v3's resolved picks (spread=rim, timing=original, glow=owner-snap,
-// signal=film, look=fizzle, camera=original, jet=final-tamed, planet=moonlit-clean,
-// sky=starlight-v3, drive=rejoin) without touching scenes/orbital_burn/ or
+// signal=film, look=fizzle, camera=original, jet=final-tamed, planet=iss-night,
+// sky=starlight-v4, drive=rejoin) without touching scenes/orbital_burn/ or
 // scenes/serenity_studies/baseline/.
 //
 // Usage:
@@ -95,6 +95,11 @@ function sourceHashFor(mode) {
     'scenes/serenity_studies/baseline/view.wgsl',
     'scenes/serenity_studies/baseline/sky.wgsl',
     'scenes/serenity_studies/baseline/limb.wgsl',
+    'scenes/serenity_studies/planet/planet-study.wgsl',
+    'stdlib/planet/continuum_surface.wgsl',
+    'stdlib/planet/clouds_volumetric.wgsl',
+    'stdlib/planet/atmosphere_limb.wgsl',
+    'stdlib/planet/orbit.wgsl',
     'scenes/serenity_studies/camera/motes.wgsl',
     'scenes/serenity_studies/lab/swarm.wgsl',
     'scenes/orbital_burn/bore.wgsl',

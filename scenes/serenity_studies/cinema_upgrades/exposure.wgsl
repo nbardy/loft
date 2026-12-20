@@ -1,4 +1,5 @@
-// Copy of ../ship_look/exposure.wgsl extended to track Lens[13..17] in Exposure[61..65].
+// Track Lens[13..19] in Exposure[61..67]. Changing the sky must invalidate
+// accumulated radiance and adaptive convergence just like a camera cut.
 // Exposure[64] carries adaptive sampling controls (minSpp, tol, rawRelax, heatmapMax)
 // so expose_mesh can read them without adding a 9th storage buffer binding.
 {{VIEW}}
@@ -17,7 +18,7 @@ fn beginExposure() {
         same=same && all(Exposure[1u+i]==row);
         Exposure[1u+i]=row;
     }
-    for(var i=0u;i<5u;i++){
+    for(var i=0u;i<7u;i++){
         let ctrl=bitcast<vec4u>(Lens[13u+i]);
         same=same && all(Exposure[61u+i]==ctrl);
         Exposure[61u+i]=ctrl;

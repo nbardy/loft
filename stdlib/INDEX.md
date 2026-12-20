@@ -56,6 +56,17 @@ Paths below are relative to `stdlib/`. Start with the [studio quickstart](../doc
 | [noise/cellular.loft](noise/cellular.loft) | Voronoi / Worley cellular noise: `cellular2`, `facet_site` |
 | [noise/pattern.loft](noise/pattern.loft) | Domain-warped 3D bump & fabric tilts: `tangent_tilt`, `warp3`, `warped_fbm`, `cloth_bump`, `feather_bump`, `stone_bump`, `hammered_bump`, `asphalt_bump`, `turf_bump`, `uv_weave_bump`, `medieval_wool_bump` |
 
+### Planetary radiance
+
+Include the first three WGSL fragments before `orbit.wgsl` as in the [orbital study](../scenes/serenity_studies/planet/planet-only.loft). Use unit directions in the rotating planet frame, with `ray` from the observer, `light` toward the source and `pixel` the full angular pixel width in radians. Set `night` to 0 for sunlight or 1 for moonlight. All radiance is scene linear.
+
+| Module | Usage |
+| --- | --- |
+| [planet/continuum_surface.wgsl](planet/continuum_surface.wgsl) | `planetSurface(n, view, light, fp, shadow, night)` shades coastlines, wind-roughened seas, mountain relief and settlements. Pass the radial normal, direction toward the observer, footprint in km per pixel and direct light visibility. |
+| [planet/clouds_volumetric.wgsl](planet/clouds_volumetric.wgsl) | `planetClouds(origin, ray, light, pixel, night)` returns premultiplied radiance, transmittance and ground light visibility for three cloud shells. `giantWeather(n, fp)` returns storm and belt reflectance with a footprint in radii per pixel. |
+| [planet/atmosphere_limb.wgsl](planet/atmosphere_limb.wgsl) | `planetAir(origin, ray, light, pixel, night, behind, cloudTransmission)` integrates spherical extinction, scattering and oxygen emission. Pass the ground and cloud composite as `behind` and the view transmittance through the decks (1 for clear sky). `planetRings(origin, ray, light, pixel, behind)` and `ringShadow(p, light, fp)` share the same equatorial optical depths and gaps. |
+| [planet/orbit.wgsl](planet/orbit.wgsl) | `planetEarth(origin, ray, light, pixel, night, space)` uses planet-centred km and a 6,371 km radius. `planetGiant(origin, ray, light, pixel, space)` uses equatorial radii and +Y north, including for rings. Place the observer outside the atmosphere and supply sky radiance along the ray. Both work in compute and fragment passes. |
+
 ### Lighting, Sky, Integrators & Post
 | Module | Purpose & Key Public Exports |
 | --- | --- |

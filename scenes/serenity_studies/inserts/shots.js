@@ -82,11 +82,10 @@ module.exports={
       throttleScale:2.4,
       // The cockpit set (set.js proportions) instead of the ship's cabin.
       set:'wide',
-      // The end scene's sky and the baseline's planet, turned to a heading:
-      // at 2.07 rad the planet's centre lies dead ahead, so its limb runs as
-      // a bright horizon across the lower windscreen with the stars above. `time`: the film
-      // second the sky is drawn at (its reveal is complete from 15.8 s).
-      sky:{stars:'starlight-rich',planet:'moonlit-clean',heading:2.07,time:16},
+      // One attitude for the whole dolly. At 420 km the tangent dips 20.26°
+      // below horizontal. Put it above the grip, with the peninsula beyond
+      // the console. Angles in radians, time at the end sky's full reveal.
+      sky:{stars:'starlight-v4',planet:'iss-night',heading:.075,pitch:.305,altitudeKm:420,time:16},
       // Hand length; `from` is where the reach starts, in hand lengths from
       // the grip (to the pilot's right, below, behind).
       hand:{size:.056, from:[-.6,-1.2,-1.4]},

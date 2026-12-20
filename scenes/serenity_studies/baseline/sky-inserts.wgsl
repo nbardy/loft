@@ -4,7 +4,6 @@
 @group(3) @binding(0) var KeyDepth:texture_depth_2d;
 const STARS_ROW = 18u;
 {{SKY}}
-{{STUDY}}
 {{HANGAR}}
 @fragment fn background(@builtin(position) pos:vec4f)->@location(0) vec4f {
     camera();

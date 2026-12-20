@@ -41,7 +41,11 @@ const direct=argv.includes('--direct')
 // variant reaches (its dispatcher case, its handler, and what they call), so adding
 // or editing one variant re-renders only the variants that share the edited code.
 const read=f=>fs.readFileSync(path.join(here,f),'utf8')
-const study=read('planet-study.wgsl')
+const study=['planet-study.wgsl',
+  '../../../stdlib/planet/continuum_surface.wgsl',
+  '../../../stdlib/planet/clouds_volumetric.wgsl',
+  '../../../stdlib/planet/atmosphere_limb.wgsl',
+  '../../../stdlib/planet/orbit.wgsl'].map(read).join('\n')
 const chunks=new Map(study.split(/^(?=fn |const |struct |var)/m).map(c=>[(/^(?:fn|const|struct|var<private>)\s+(\w+)/.exec(c)||[,''])[1],c]))
 function sourceKey(v){
   const dispatch=chunks.get('studyPlanet').split('\n').filter(l=>!/case \d+u:/.test(l)||l.includes(`case ${v.id}u:`)).join('\n')
@@ -203,6 +207,8 @@ function worker(file){
   for(const j of batch){
     if(j.native){execFileSync('node',['scenes/orbital_burn/fitted-native.cjs','Flight',String(j.time),j.size,j.file],{stdio:['ignore','ignore','inherit']});continue}
     const [w,h]=j.size.split('x').map(Number),pose=rig.pose('Flight',j.time)
+    // Suppress the film print's jump flare along with the physical jet.
+    if(j.graph!=='shot'&&j.id>=35)pose.flying=false
     const data={Lens:rig.pack(pose,w,h),Dials:rig.dials(),Gear:rig.gearRows(pose.fold),
       Planet:new Float32Array([j.id,j.graph==='shot'?0:1,j.graph==='chart'?1:0,0])}
     const args=['render',GRAPHS[j.graph],'--size',j.size,'--time',String(j.time),'--out',j.file]

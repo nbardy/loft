@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Writes baseline/limb.wgsl, the one limb.wgsl the two sky passes read. The stars, planet and jet studies each forked
 // orbital_burn/limb.wgsl and changed only their own functions, so the composition is a splice by top-level item:
-//   stars   lsStars-to-district: lsDeep, skyOf, all sky handlers and helpers (Lens[11] -> Lens[12], row 11 is the
+//   stars   lsStars-to-district: lsDeep, skyOf, all sky handlers and helpers (Lens[11] -> Lens[STARS_ROW], row 11 is the
 //           camera's gates here)                                          from ../stars/sky.wgsl
 //   planet  orbitRadiance (rough==0 goes to studyPlanet) + orbitOriginal  from ../planet/limb.wgsl
 //   jet     plume -> the {{PLUMES}} hole                                  from ../jet/limb.wgsl
@@ -40,7 +40,9 @@ function compose() {
     for(const [n,it] of m) if(!own[who].has(n)&&!(orig.has(n)&&norm(orig.get(n).text)===norm(it.text)))
       throw Error(`${who}/limb.wgsl changes ${n}, which is not one of its functions (${[...own[who]]})`)
   for(const n of orig.keys()) if(!stars.some(s=>s.name===n)) throw Error(`stars/sky.wgsl lost ${n}`)
-  const out=[]
+  // Keep the planet dispatch and its four stdlib includes attached to the
+  // composed sky, including for the bridge and the Cinema ray environment.
+  const out=[{text:'{{STUDY}}'}]
   for(const s of stars) {
     if(s.name==='orbitRadiance') { out.push(planet.get('orbitRadiance'),planet.get('orbitOriginal')); continue }
     if(s.name==='plume') { out.push(jet.get('{{PLUMES}}')); continue }

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The whole film with the inserts, at 1200x520 and 24 fps.  node film.cjs queue|clip|sheet|probe
-//   timeline: film 0 to the cut (10.625 s), the inserts (fifth, hinge, studs, sign, cockpit), film from the cut to 18 s.
+//   timeline: film to the cut, inserts (optional fifth, hinge, feed, sign, cockpit), then the launch from plan.resume.
 //   queue   request every frame and render what is not cached (batches of 120 under agent-build)
 //   clip    encode baseline-v2.mp4 (and original-film.mp4 from the film file, picture only)
 //   sheet   sheet.webp (16 times, original above) and sheet-inserts.webp (one frame per insert)
@@ -12,7 +12,7 @@ const b=require('./render.cjs')
 const FILM_FILE=path.join(os.homedir(),'git/loft/out/serenity-cinema/Serenity-Cinema-48.mp4')
 const FPS=24
 const SHEET=[1,2,3,4,5,6,7,8.5,10.25,12,13.35,13.6,14,15,16.5,17.5]
-const INSERT_SHOT={fifth:29,hinge:24,studs:24,sign:55,cockpit:82}
+const INSERT_SHOT={fifth:29,hinge:24,feed:48,sign:55,cockpit:82}
 const py=(...args)=>execFileSync('uv',['run','-q','--with','pillow','python','-I',path.join(__dirname,'imgs.py'),...args.map(String)])
 
 function timeline(r,{fifth=true}={}) {
@@ -21,7 +21,10 @@ function timeline(r,{fifth=true}={}) {
   segs.push({name:'film-a',from:0,to:cut,files:n(0,cut).map(t=>b.frame(r,t))})
   if(fifth){const rr=b.fifthRun(r);segs.push({name:'fifth',files:n(0,b.FIFTH.seconds).map(u=>b.frame(rr,cut+u))})}
   for(const shot of I.plan.shots)segs.push({name:shot.name,files:Array.from({length:I.framesOf(shot)},(_,i)=>b.frameInsert(r,shot.name,i))})
-  segs.push({name:'film-b',from:cut,to:18,files:n(cut,18).map(t=>b.frame(r,t))})
+  // The hand already plays up to the launch clock. Replaying from the
+  // cut would reverse the ship's motion by almost two seconds.
+  const resume=I.plan.resume
+  segs.push({name:'film-b',from:resume,to:18,files:n(resume,18).map(t=>b.frame(r,t))})
   return segs
 }
 const origFrames=()=>{ // the sheet's originals: film frames through fitted-native.cjs, inserts through the all-original picks

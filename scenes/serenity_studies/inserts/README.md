@@ -23,7 +23,7 @@ new sign) are `decisions` in `shots.js`, rendered by `inserts.cjs decide`.
 
 [extras.cjs](extras.cjs) builds the `Extra` table from a part list; [extras.loft](extras.loft) is fitted.loft plus the
 Extra draws (opaque, depth, glass), the embers pass, the seat cut and [sky-cockpit.wgsl](sky-cockpit.wgsl) (the
-baseline's composed sky with `starlight-rich`, turned to a heading). These parts are drawn by the live renderer; the
+composed `starlight-v4` and `iss-night` sky at 420 km, with heading and pitch in radians). These parts are drawn by the live renderer; the
 path tracer's BVH is built from the baked hull only, so they would need folding into the baked tables to be path traced.
 
 **Round 2** (`shots.js` at commit `f95d17d3`, page `~/git/loft/out/serenity-studies/inserts-round2/index.html`): hinge, rivets

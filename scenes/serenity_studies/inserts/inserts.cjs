@@ -164,7 +164,11 @@ function skyRows(shot,rows) {
   const planet=planetTable.find(v=>v.name===shot.sky.planet)
   if(stars<0||!planet)throw Error(`Shot ${shot.name}: unknown sky ${JSON.stringify(shot.sky)}`)
   rows.set([stars,0,0,0],72); rows.set([planet.id,0,0,0],76)
-  rows.set([shot.sky.heading,shot.sky.time??0,0,0],116)
+  // Zero altitude retains the original hull-relative sky for archived probes.
+  const {heading,time=0,pitch=0,altitudeKm=0}=shot.sky
+  if(![heading,time,pitch,altitudeKm].every(Number.isFinite)||altitudeKm<0)
+    throw Error(`Shot ${shot.name}: invalid sky attitude or altitude`)
+  rows.set([heading,time,pitch,altitudeKm],116)
 }
 
 // ---------- one frame: shot handlers, one per kind
@@ -219,13 +223,17 @@ const kinds={
   // by page.cjs, no GPU frames.
   slot:null
 }
-// The graph a shot renders through; the extras graph carries 30 Lens rows
+// The graph a shot renders through; the extras graph carries 34 Lens rows
 // and the Extra table built from the shot's parts.
 const graphs={
   fitted:{file:'scenes/serenity_studies/inserts/fitted.loft',rows:18,sources:[]},
   extras:{file:'scenes/serenity_studies/inserts/extras.loft',rows:34,
     sources:['extras.loft','extras_scene.loft','cabin-mesh.wgsl','extras-surface.wgsl','extras-place.wgsl','extras-depth.wgsl','pipe-embers.wgsl','sky-cockpit.wgsl',
-      'no-plume.wgsl','parts.js','extras.cjs','../baseline/limb.wgsl','../planet/planet-study.wgsl','../stars/variants.js']}
+      'no-plume.wgsl','parts.js','extras.cjs','../baseline/limb.wgsl','../planet/planet-study.wgsl','../stars/variants.js',
+      '../../../stdlib/planet/continuum_surface.wgsl',
+      '../../../stdlib/planet/clouds_volumetric.wgsl',
+      '../../../stdlib/planet/atmosphere_limb.wgsl',
+      '../../../stdlib/planet/orbit.wgsl']}
 }
 const graphOf=shot=>{const g=graphs[shot.graph||'fitted'];if(!g)throw Error(`Shot ${shot.name}: unknown graph ${shot.graph}`);return g}
 const extraSpec=shot=>shot.graph==='extras'?{throttle:shot.throttle||null,scale:shot.throttleScale||1.4,sightGlasses:shot.kind==='feed',set:shot.set||null}:null
@@ -443,7 +451,7 @@ function decide() {
   fs.writeFileSync(path.join(OUT,'decide.json'),JSON.stringify(out,null,1))
 }
 
-module.exports={sourceHash,plan,frameRows,framesOf,frameTime,cockpitState,kinds,lever,graphOf,extraSpec,throttleOf,strike,lampColour,camera,track,pose,shotJobs,job,W,H,OUT,ROWS}
+module.exports={sourceHash,plan,frameRows,framesOf,frameTime,cockpitState,kinds,lever,graphOf,extraSpec,throttleOf,strike,lampColour,camera,track,pose,shotJobs,job,renderJob,W,H,OUT,ROWS}
 if(require.main===module){
   const [cmd='all',...rest]=process.argv.slice(2)
   sourceHash.value=sourceHash()

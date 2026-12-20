@@ -186,14 +186,23 @@ function dials272(r) {
   d.set(lab.dials(r.labState).subarray(266*4),266*4)
   return d
 }
-// ---- the inserts: the insert study's camera and light rows, drawn through inserts.loft with the baseline's picks.
-// The world is frozen at the cut (plan.time): every frame prerolls the same ticks, only the camera and the controls move.
+// Metal inserts freeze at the cut. The bridge and feed own their clock,
+// mesh and draw order in the insert study. Both graphs use the same sky IDs.
 let insertsMod=null
 const inserts=()=>insertsMod??=require('../inserts/inserts.cjs')
-function frameInsert(r,shotName,i,size='1200x520') {
+function frameInsert(r,shotName,i,size='1200x520',camera) {
   const I=inserts(), shot=I.plan.shots.find(x=>x.name===shotName)
   if(!shot)throw Error('Unknown insert '+shotName+'. Known: '+I.plan.shots.map(x=>x.name))
-  const rows=I.frameRows(shot,i)
+  const rows=I.frameRows(shot,i,camera)
+  // Packing the 34-row cockpit into the old 20-row insert table loses
+  // the canopy and the sky orientation, as well as the separate Extra mesh.
+  if(shot.graph==='extras') {
+    rows[72]=r.starsIdx; rows[76]=r.planetId
+    I.sourceHash.value??=I.sourceHash()
+    const job=I.job(rows,I.frameTime(shot,i),size,I.graphOf(shot).file,0,I.extraSpec(shot))
+    if(!fs.existsSync(job.png))pending.push({kind:'extras',job})
+    return job.png
+  }
   const lens=new Float32Array(80); lens.set(rows); lens[72]=r.starsIdx; lens[76]=r.planetId
   const t=I.plan.time, gear=rig.gearRows(0), dials=dials272(r), trace=embStudy().traceFor(r.timing)
   const key=sha(sourceHash(),'insert',dials,lens,gear,fs.readFileSync(trace),r.gas,r.plume,String(t),size)
@@ -224,6 +233,10 @@ function runBatch(file) {
   const {hashes}=prepare()
   mkdir(path.join(here,'gen'))
   for(const [i,job] of jobs.entries()) {
+    if(job.kind==='extras') {
+      inserts().renderJob(job.job)
+      continue
+    }
     if(job.kind==='cmd') { // a study's own batch or worker, run in this slot for check 2
       execFileSync(job.argv[0],job.argv.slice(1),{stdio:['ignore','ignore','inherit'],env:{...process.env,...job.env}})
       process.stdout.write(`\r${path.basename(file)} ${i+1}/${jobs.length}`)

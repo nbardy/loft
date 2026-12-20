@@ -18,6 +18,7 @@ fn alloy_load(i:u32)->u32 {return Stock[i];}
 {{PBR_LAYERS}}
 {{STOCK_SHADER}}
 {{TRANSPORT}}
+const STARS_ROW = 18u;
 {{SKY}}
 {{HANGAR}}
 {{GAS_SHADER}}
@@ -44,6 +45,8 @@ fn trace(@builtin(global_invocation_id) id:vec3u) {
         return;
     }
     camera();
+    planetVariant=u32(Lens[19].x);
+    planetChart=0.;
     let cell=vec2f(min(vec2u(stepPx),frame.size.xy-px));
     let film=vec2f(px)+select(.5*cell,pmj_pair(px,index,0u),stepPx==1u);
     let sensor=boreRay(film,0.);

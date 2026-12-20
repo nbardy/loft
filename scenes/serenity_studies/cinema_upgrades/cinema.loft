@@ -40,7 +40,7 @@ schedule posed_mesh(rows) {
 }
 
 schedule sample_mesh(world,batch,depth,radius,focus) {
-  table(Exposure,row: Block,capacity: 66)
+  table(Exposure,row: Block,capacity: 68)
   table(Paths,row: FilmPath,capacity: cinema_pixels)
   table(CinemaKey,row: Block,capacity: cinema_pixels)
   pass open_exposure reads [FrameUniform,Lens,Dials,Vessel,Lamps,Gas] writes [Exposure] {
@@ -52,7 +52,11 @@ schedule sample_mesh(world,batch,depth,radius,focus) {
       sampling: "../../../stdlib/sampling/pmj02.wgsl",adaptive: "../../../stdlib/sampling/adaptive_confidence.wgsl",
       layers: "../../../stdlib/materials/layers.wgsl",pbr_layers: "../../../stdlib/materials/pbr_layers.wgsl",
       stock_shader: "../../../stdlib/materials/rolled_alloy.wgsl",transport: "surface.wgsl",
-      sky: "../../orbital_burn/limb.wgsl",hangar: "../../orbital_burn/hangar.wgsl",gas_shader: "../../orbital_burn/corona.wgsl",
+      sky: "../baseline/limb.wgsl", study: "../planet/planet-study.wgsl",
+      planet_surface: "../../../stdlib/planet/continuum_surface.wgsl", planet_weather: "../../../stdlib/planet/clouds_volumetric.wgsl",
+      planet_air: "../../../stdlib/planet/atmosphere_limb.wgsl", planet_orbit: "../../../stdlib/planet/orbit.wgsl",
+      plumes: "../jet/plumes.wgsl", plume_choice: "plume.wgsl",
+      hangar: "../../orbital_burn/hangar.wgsl",gas_shader: "../../orbital_burn/corona.wgsl",
       instruments: "../../orbital_burn/instruments.wgsl",finish: "../ship_look/finish.wgsl",lamps: "../../orbital_burn/fitted-lamps.wgsl",
       strip: "../../../stdlib/lighting/strip_visibility.wgsl")
   }
@@ -106,7 +110,7 @@ schedule print_mesh(film) {
 }
 
 schedule Main {
-  fit_scene(18)
+  fit_scene(20)
   contact_depth_pass(SceneDepth)
   posed_mesh(2900000)
   cinema_pathtrace("world.wgsl",cinema_pixels,1,8,0.0,1.0,linear_film,sample_mesh,print_mesh)

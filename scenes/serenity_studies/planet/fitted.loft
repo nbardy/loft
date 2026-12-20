@@ -36,7 +36,10 @@ schedule Main {
   # The two exposures have independent depth. Both see the same 96 Hz tick.
   pass sky_a reads [Lens,Vessel,KeyDepth,Planet] writes [PlateA] {
     draw("planet-sky.wgsl","screen","background",vertices: 3,cull: none,
-      view: "../../orbital_burn/fitted-view.wgsl", sky: "limb.wgsl", study: "planet-study.wgsl", hangar: "../../orbital_burn/hangar.wgsl", sign: "-1.")
+      view: "../../orbital_burn/fitted-view.wgsl", sky: "limb.wgsl", study: "planet-study.wgsl",
+      planet_surface: "../../../stdlib/planet/continuum_surface.wgsl", planet_weather: "../../../stdlib/planet/clouds_volumetric.wgsl",
+      planet_air: "../../../stdlib/planet/atmosphere_limb.wgsl", planet_orbit: "../../../stdlib/planet/orbit.wgsl",
+      hangar: "../../orbital_burn/hangar.wgsl", sign: "-1.")
   }
   pass coating_a reads [Lens,Vessel,Vertices,Gear,Corners,Transfer,Stock,Lamps,Radiance,KeyDepth,FineDepth,SceneDepth,BulbMean] writes [PlateA,DepthA] {
     draw("../../orbital_burn/fitted-surface.wgsl","opaque","metal",vertices: 1906140,cull: none,
@@ -68,7 +71,10 @@ schedule Main {
   }
   pass sky_b reads [Lens,Vessel,KeyDepth,Planet] writes [PlateB] {
     draw("planet-sky.wgsl","screen","background",vertices: 3,cull: none,
-      view: "../../orbital_burn/fitted-view.wgsl", sky: "limb.wgsl", study: "planet-study.wgsl", hangar: "../../orbital_burn/hangar.wgsl", sign: "1.")
+      view: "../../orbital_burn/fitted-view.wgsl", sky: "limb.wgsl", study: "planet-study.wgsl",
+      planet_surface: "../../../stdlib/planet/continuum_surface.wgsl", planet_weather: "../../../stdlib/planet/clouds_volumetric.wgsl",
+      planet_air: "../../../stdlib/planet/atmosphere_limb.wgsl", planet_orbit: "../../../stdlib/planet/orbit.wgsl",
+      hangar: "../../orbital_burn/hangar.wgsl", sign: "1.")
   }
   pass coating_b reads [Lens,Vessel,Vertices,Gear,Corners,Transfer,Stock,Lamps,Radiance,KeyDepth,FineDepth,SceneDepth,BulbMean] writes [PlateB,DepthB] {
     draw("../../orbital_burn/fitted-surface.wgsl","opaque","metal",vertices: 1906140,cull: none,

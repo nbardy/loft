@@ -44,7 +44,10 @@ schedule Main {
   # The two exposures have independent depth. Both see the same 96 Hz tick.
   pass sky_a reads [Lens,Vessel,KeyDepth] writes [PlateA] {
     draw("sky-cockpit.wgsl","screen","background",vertices: 3,cull: none,
-      view: "../../orbital_burn/fitted-view.wgsl", sky: "../baseline/limb.wgsl", study: "../planet/planet-study.wgsl", hangar: "../../orbital_burn/hangar.wgsl", plumes: "no-plume.wgsl", sign: "-1.")
+      view: "../../orbital_burn/fitted-view.wgsl", sky: "../baseline/limb.wgsl", study: "../planet/planet-study.wgsl",
+      planet_surface: "../../../stdlib/planet/continuum_surface.wgsl", planet_weather: "../../../stdlib/planet/clouds_volumetric.wgsl",
+      planet_air: "../../../stdlib/planet/atmosphere_limb.wgsl", planet_orbit: "../../../stdlib/planet/orbit.wgsl",
+      hangar: "../../orbital_burn/hangar.wgsl", plumes: "no-plume.wgsl", sign: "-1.")
   }
   pass coating_a reads [Lens,Vessel,Vertices,Gear,Corners,Transfer,Stock,Lamps,Radiance,KeyDepth,FineDepth,SceneDepth,BulbMean,Extra] writes [PlateA,DepthA] {
     draw("extras-surface.wgsl","opaque","metal",vertices: 1906140,cull: none,
@@ -100,7 +103,10 @@ schedule Main {
   }
   pass sky_b reads [Lens,Vessel,KeyDepth] writes [PlateB] {
     draw("sky-cockpit.wgsl","screen","background",vertices: 3,cull: none,
-      view: "../../orbital_burn/fitted-view.wgsl", sky: "../baseline/limb.wgsl", study: "../planet/planet-study.wgsl", hangar: "../../orbital_burn/hangar.wgsl", plumes: "no-plume.wgsl", sign: "1.")
+      view: "../../orbital_burn/fitted-view.wgsl", sky: "../baseline/limb.wgsl", study: "../planet/planet-study.wgsl",
+      planet_surface: "../../../stdlib/planet/continuum_surface.wgsl", planet_weather: "../../../stdlib/planet/clouds_volumetric.wgsl",
+      planet_air: "../../../stdlib/planet/atmosphere_limb.wgsl", planet_orbit: "../../../stdlib/planet/orbit.wgsl",
+      hangar: "../../orbital_burn/hangar.wgsl", plumes: "no-plume.wgsl", sign: "1.")
   }
   pass coating_b reads [Lens,Vessel,Vertices,Gear,Corners,Transfer,Stock,Lamps,Radiance,KeyDepth,FineDepth,SceneDepth,BulbMean,Extra] writes [PlateB,DepthB] {
     draw("extras-surface.wgsl","opaque","metal",vertices: 1906140,cull: none,

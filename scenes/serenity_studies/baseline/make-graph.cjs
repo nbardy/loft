@@ -29,7 +29,10 @@ const display=view=>`  pass display reads [Lens,Vessel,Developed,SceneDepth] wri
 `
 const sky=(x,sign,shader,view,)=>`  pass sky_${x} reads [Lens,Vessel,KeyDepth] writes [Plate${x.toUpperCase()}] {
     draw("${shader}","screen","background",vertices: 3,cull: none,
-      view: "${view}", sky: "limb.wgsl", study: "../planet/planet-study.wgsl", hangar: "../../orbital_burn/hangar.wgsl",
+      view: "${view}", sky: "limb.wgsl", study: "../planet/planet-study.wgsl",
+      planet_surface: "../../../stdlib/planet/continuum_surface.wgsl", planet_weather: "../../../stdlib/planet/clouds_volumetric.wgsl",
+      planet_air: "../../../stdlib/planet/atmosphere_limb.wgsl", planet_orbit: "../../../stdlib/planet/orbit.wgsl",
+      hangar: "../../orbital_burn/hangar.wgsl",
       plumes: "../jet/plumes.wgsl", plume_choice: "gen/plume.wgsl", sign: "${sign}")
   }
 `

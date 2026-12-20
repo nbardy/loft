@@ -25,7 +25,9 @@ fn environment(ray:CineRay,primary:bool)->vec3f {
     if primary {
         if channel!=0 || (flying && instant<4.) {return vec3f(0.);}
         if hangar {return hangarSky(ray.d,0.);}
-        var rgb=orbitRadiance(ray.d,0.,.57*ray.spread);
+        // The shared sky expects 1/1.6 of a pixel. Compute rays carry the
+        // full angular width explicitly, including the preview sample stride.
+        var rgb=orbitRadiance(ray.d,0.,ray.spread/1.6);
         let jet=Lens[10].x;
         if jet>0. {rgb+=jet*(plume(ray.d,-1.214)+plume(ray.d,1.214));}
         return rgb;
