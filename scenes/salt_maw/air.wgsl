@@ -1,6 +1,8 @@
 {{PATH}}
 @group(1) @binding(1) var<storage,read> BurrowSpine:array<BurrowStation>;
 @group(1) @binding(2) var<storage,read> HazeField:array<vec2u>;
+{{LAYOUT}}
+@group(1) @binding(3) var<storage,read> ProbeHits:array<ProbeSample>;
 fn plume()->vec4f {return {{PLUME}}();}
 {{GRID}}
 {{VOLUME}}
@@ -85,6 +87,21 @@ fn develop_linear(hdr:vec3f)->vec3f {
     let src=textureLoad(Plate,ix,0);
     let resolution=vec2f(frame.size.xy);
     let uv=p.xy/resolution;
+    if {{MODE}}()>=20. {
+        let sample=ProbeHits[probe_index(vec2u(ix))];
+        if {{MODE}}()==21. {
+            let difference=abs(sample.hit.x-sample.sight.w);
+            let miss=sample.hit.w==0.;
+            let absent=sample.sight.w<0.;
+            if miss!=absent {return vec4f(1.,.087,.016,1.);}
+            if miss {return vec4f(.018,.013,.011,1.);}
+            let relative=difference/max(1.,sample.hit.x);
+            let value=mix(vec3f(.062,.146,.155),vec3f(1.,.61,.062),smoothstep(.00005,.0005,relative));
+            return vec4f(value,1.);
+        }
+        if {{MODE}}()==22. {return vec4f(vec3f(sample.light.w),1.);}
+        return vec4f(sample.light.rgb,1.);
+    }
     if {{MODE}}()!=0. {
         let backdrop=vec3f(.30,.29,.27)*(.55+.6*uv.y);
         return vec4f(select(backdrop,src.xyz,z<1.),1);

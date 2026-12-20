@@ -1,0 +1,20 @@
+# Rebuild a deforming collection of rectangular grids for indexed_bvh.wgsl.
+# Each block holds 64 leaf tiles. Use a power of two blocks. Geometry is a
+# WGSL include that binds points at group 1 binding 1 and provides
+# quad_vertex(i:u32)->vec3f and quad_tile(i:u32,variant:f32)->vec2u.
+# Return (first vertex, row stride) of a 2x2 quad tile, or stride zero
+# to skip a tile. Put neighbouring tiles at neighbouring Morton addresses.
+# Controls.x enables the build, controls.y is passed through as variant.
+# The last word of each triangle vertex retains the source vertex ID.
+pub struct MeshWord { a:u, b:u, c:u, d:u }
+pub schedule quad_bvh(points,geometry,blocks,controls) {
+  table(QuadBvh,row: MeshWord,capacity: blocks * 1792)
+  pass tile_bounds reads [FrameUniform,points] writes [QuadBvh] {
+    dispatch("quad_bvh.wgsl","collect",blocks,blocks: blocks,controls: controls,
+      common: "quad_bounds.wgsl",geometry: geometry)
+  }
+  pass tree_bounds reads [FrameUniform] writes [QuadBvh] {
+    dispatch("quad_bvh_upper.wgsl","reduce_roots",1,blocks: blocks,controls: controls,
+      common: "quad_bounds.wgsl")
+  }
+}

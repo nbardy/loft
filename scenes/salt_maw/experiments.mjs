@@ -534,3 +534,29 @@ plan('settling',[2.07,2.78,3.32,3.72,5.14,6.31,7.41,8.28].flatMap(t=>[0,.92,1.86
 plan('closure',[4.74,5.13,5.49,5.95,6.43,6.81,7.13].flatMap(t=>[0,.96,1.785].map(inertia=>[t.toFixed(2)+' s   /   Response '+inertia,{...flex24,...flexCamera,action:3,inertia,yaw:-1.11-.752*Math.min(1,Math.max(0,(t-4.66)/2.15)),elevation:.171,altitude:.364,sun:-.489,height:38.8},t])),'846x506')
 const recheck23=JSON.parse(readFileSync(resolve(root,'cutproof.json')))
 writeFileSync(resolve(root,'wornproof.json'),JSON.stringify(recheck23,null,2))
+const rays25=[
+  ['Crest',{...head24,height:53,rise:.123},0],
+  ['Gullet',{...flex24,yaw:-.51,elevation:.28,closeup:1,rise:0,pan:-.02,height:19,sand:0},3.66],
+  ['Inner edge',{...flex24,yaw:-.06,elevation:-.076,closeup:1,rise:.124,pan:-.029,height:23},3.65],
+  ['First contact',{...flex24,yaw:-1.54,elevation:.15,closeup:1,rise:.021,pan:0,height:33},7.24],
+  ['Feeding',{...flex24,yaw:-.36,elevation:.06,closeup:1,rise:.135,pan:0,height:36},8.56],
+  ['The crossing',{...flex24,action:3,yaw:.35,elevation:.23,closeup:0,rise:-.163,pan:-.46,height:54},7.34],
+  ['Last ring',{...flex24,action:3,yaw:.11,elevation:.07,closeup:0,rise:-.366,pan:-.44,height:41},9.36]
+]
+plan('witness',rays25.flatMap(([name,p,t])=>[18,20,22,21].map(channel=>[name+'   /   '+({18:'Clay',20:'Ray',21:'Difference',22:'Sun'})[channel],{...p,channel:channel===18&&p.sand===0?1:channel},t])),'512x288')
+const meshproof=[]
+for(const i of [0,1,5]){
+  const [name,p,t]=rays25[i]
+  for(const dump of ['Shell','QuadBvh','ProbeHits']){
+    meshproof.push({id:'mesh'+String(meshproof.length).padStart(2,'0'),size:'512x288',dump,t,label:name,live:{...p,channel:20}})
+  }
+}
+meshproof.push({id:'mesh09',size:'512x288',dump:'ProbeHits',t:0,label:'Reseek',live:{...rays25[0][1],channel:20}})
+writeFileSync(resolve(root,'meshproof.json'),JSON.stringify(meshproof,null,2))
+const slope25=[
+  ['Current',{}],['No abrasion',{weathering:0}],['No plates',{plating:0,lamellae:0}],
+  ['Shallow',{relief:.176,lamellae:.18}],['Early relief',{relief:.082,lamellae:0,plating:0}],
+  ['No steps',{relief:0,plating:0,lamellae:0}],['Smooth',{weathering:0,relief:0,plating:0,lamellae:0}],
+  ['Full plate',{lamellae:1,annuli:1}]
+]
+plan('meridian',slope25.flatMap(([label,p])=>[0,3,5,20,22].map(channel=>[label+'    /   '+({0:'Print',3:'Normal',5:'Visible',20:'Ray',22:'Sun'})[channel],{...head24,...p,height:27.4,rise:.328,pan:.015,channel}])),'512x288')

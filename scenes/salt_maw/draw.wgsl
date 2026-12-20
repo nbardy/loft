@@ -63,6 +63,7 @@ fn hidden(a:Address)->bool{
     if channel_id()==19. {return a.start!=150721u;}
     if a.start<150721u {return false;}
     if channel_id()==18. {return a.start!=150721u;}
+    if channel_id()>=20. {return stage_settings().y==0. || a.start!=150721u;}
     if stage_settings().y==0. || channel_id()!=0. {return true;}
     return a.start>=200322u && (diving() || {{CURRENT}}().x>.5 || stage_settings().w==0. || event_time()<7.03 || event_time()>10.57);
 }

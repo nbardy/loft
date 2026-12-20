@@ -149,3 +149,5 @@ board damping 139 "Taking the bounce out of a gesture" "Follow the turn across t
 board slack 140 "First touch" "The leading tongue flexes before it is forced up by the bed. The four responses share one centreline and ground plane." 4 754 456
 board settling 141 "A moving point of red" "Compare the light held by the inner crease while the three valves move under their own weight. The right-hand column exaggerates the displacement." 3 862 504
 board closure 142 "Drawing the edges together" "The same elastic response on the dive. The offsets diminish as the valves come together, keeping the end narrow enough to bore into the bank." 3 846 506
+board witness 143 "Light against the actual cut" "Smooth clay, flat triangles, direct sun and a comparison of first hits. Blue marks agreement. Gold shows a larger depth difference and red marks a missed edge." 4 512 288
+board meridian 144 "Where the diamonds came from" "Read the print against the normal, visibility, hard facets and direct sun. The second strip keeps the overhangs and takes the lengthwise abrasion off the neck." 5 512 288

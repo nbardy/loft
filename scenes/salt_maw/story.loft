@@ -1,6 +1,7 @@
 use stdlib::motion::inertia::{SpringTarget,inertial_follow}
 use stdlib::motion::burrow::{burrow_at}
 use stdlib::lighting::panel_exchange::{DiffusePanel,panel_exchange}
+use stdlib::render::quad_bvh::{quad_bvh}
 use stdlib::materials::continuum::{ContinuumState}
 use stdlib::materials::continuum_tissue::{continuum_tissue,tissue_inputs}
 use stdlib::physics::sand_bed::{sand_bed}
@@ -53,7 +54,8 @@ param pan: f = -0.1 in -1..1
 param rise: f = 0.086 in -1..1
 param sun: f = 0.25 in -3.2..3.2
 param altitude: f = 0.52 in -0.2..1.5
-param channel: f = 0 in 0..19
+param channel: f = 0 in 0..22
+fn trace_options() -> v2 { [max(0.0,channel-19.0),sand] }
 fn valves() -> v4 { [jaw,reach,roll,notch] }
 fn build_form() -> v4 { [shoulder,spacing,bias,teeth] }
 fn lens() -> v4 { [yaw,elevation,height,closeup] }
@@ -220,6 +222,7 @@ struct Setting { value: v4 }
 struct Mote { p: v4, d: v4 }
 struct Beam { source: u, shade: u }
 struct Trace { a: u, b: u, c: u, d: u }
+struct ProbeSample { origin: v4, sight: v4, hit: v4, light: v4 }
 target SunMap: depth32f 2048x2048
 target Z: depth32f view
 target Plate: rgba16f view
@@ -309,6 +312,7 @@ schedule Main {
       domain: domain,weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
       terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
+  quad_bvh(Shell,"patches.wgsl",1024,trace_options)
   pass cast reads [FrameUniform,Shell,BurrowSpine,ContactLog] writes [SunMap] {
     draw("draw.wgsl","sun_vertex","shadow",vertices: 1228800,cull: none,
       country: country,wind: sweep,hills: "",dunes: "",
@@ -336,6 +340,12 @@ schedule Main {
       noise: "../../stdlib/noise/value3.wgsl",surface: "shade.wgsl",profiles: profiles,structure: structure,rugae: "rugae.wgsl",
       clouds: fog_settings,plume: plume,grid: "voxel.wgsl",volume: "volume.wgsl",feeding: feeding,current: current,lighting: lighting)
   }
+  table(ProbeHits,row: ProbeSample,capacity: 147456)
+  pass probe_sight reads [FrameUniform,QuadBvh,BurrowSpine,Z] writes [ProbeHits] {
+    dispatch("sight.wgsl","probe",1152,mode: mode,arc: arc,lens: lens,stops: stops,stage: stage,valves: valves,
+      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",camera: "camera.wgsl",
+      layout: "probe.wgsl",trace: "../../stdlib/render/indexed_bvh.wgsl")
+  }
   pass clear_grains reads [FrameUniform] writes [GrainLayer] {
     draw("clear_grains.wgsl","screen","empty",vertices: 3,cull: none)
   }
@@ -345,8 +355,8 @@ schedule Main {
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",camera: "camera.wgsl",
       clouds: fog_settings,plume: plume,grid: "voxel.wgsl",volume: "volume.wgsl",noise: "../../stdlib/noise/value3.wgsl",current: current)
   }
-  pass develop reads [FrameUniform,Grade,BurrowSpine,HazeField,Plate,Z,GrainLayer] writes [Negative] {
-    draw("air.wgsl","screen","print_plate",vertices: 3,cull: none,mode: mode,current: current,
+  pass develop reads [FrameUniform,Grade,BurrowSpine,HazeField,ProbeHits,Plate,Z,GrainLayer] writes [Negative] {
+    draw("air.wgsl","screen","print_plate",vertices: 3,cull: none,mode: mode,current: current,layout: "probe.wgsl",
       country: country,wind: sweep,hills: "landscape.wgsl",veil: "crest_dust.wgsl",
       weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",clouds: fog_settings,plume: plume,grid: "voxel.wgsl",volume: "volume.wgsl",
       arc: arc,lens: lens,stops: stops,stage: stage,valves: valves,film: film,grade: "grade.wgsl",ink: ink,press: "screenprint.wgsl",
