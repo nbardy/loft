@@ -57,8 +57,11 @@ param stock: f = 0 in 0..6
 param exposure: f = 0 in -4..4
 param strength: f = 0.86 in 0..1
 param grain: f = 1 in 0..2
-param edition: f = 0 in 0..2
+param edition: f = 0 in 0..4
+param diffusion: f = 0.72 in 0..2
+param brush: f = 6 in 1..18
 fn ink() -> f { edition }
+fn emulsion_settings() -> v4 { [edition,grain,diffusion,brush] }
 fn stage() -> v4 { [action,sand,dust,ejecta] }
 fn finish() -> v4 { [detail,wet,seed,amber] }
 fn film() -> v4 { [stock,exposure,strength,grain] }
@@ -112,6 +115,7 @@ struct PrintRow { value: u }
 target SunMap: depth32f 2048x2048
 target Z: depth32f view
 target Plate: rgba16f view
+target Negative: rgba16f view
 schedule Main {
   continuum_tissue(donors)
   burrow(launch,bend)
@@ -148,10 +152,14 @@ schedule Main {
       domain: domain,weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
       terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
-  pass print_frame reads [FrameUniform,Grade,BurrowSpine,Plate,Z] writes [Swapchain] {
+  pass develop reads [FrameUniform,Grade,BurrowSpine,Plate,Z] writes [Negative] {
     draw("air.wgsl","screen","print_plate",vertices: 3,cull: none,mode: mode,
       weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",
       arc: arc,lens: lens,stops: stops,stage: stage,valves: valves,film: film,grade: "grade.wgsl",ink: ink,press: "screenprint.wgsl",
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",camera: "camera.wgsl",noise: "../../stdlib/noise/value3.wgsl")
+  }
+  pass print_frame reads [FrameUniform,Negative] writes [Swapchain] {
+    draw("darkroom.wgsl","screen","print_frame",vertices: 3,cull: none,mode: mode,print_settings: emulsion_settings,
+      pigment: "../../stdlib/post/pigment.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
 }

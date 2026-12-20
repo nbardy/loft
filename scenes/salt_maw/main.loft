@@ -60,6 +60,6 @@ schedule Main {
       camera: "camera.wgsl",surface: "surface.wgsl")
   }
   pass print_frame reads [FrameUniform,Plate,Z] writes [Swapchain] {
-    draw("print.wgsl","screen","print_plate",vertices: 3,cull: none,mode: mode)
+    draw("print.wgsl","screen","print_plate",vertices: 3,cull: none)
   }
 }

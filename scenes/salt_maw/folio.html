@@ -42,7 +42,11 @@ input{accent-color:var(--rust);width:100%;margin:0;min-height:36px}output{font-v
 .sub{margin-top:clamp(38px,5vw,90px)}
 #macro,#sample{object-fit:contain;background:#211c19}
 #sample{aspect-ratio:784/448}#macro{aspect-ratio:656/528}#proof{aspect-ratio:768/832}
-#codes{line-height:1.7}
+#codes{line-height:1.7;max-width:56ch}
+#sampleTones{display:grid;grid-template-columns:auto 1fr;gap:6px 13px;align-items:center;margin:16px 0}
+#sampleTones div{display:flex;height:23px}
+#editionPreview{aspect-ratio:640/680}
+#positive p{max-width:46ch}
 #boards img{aspect-ratio:1.125}
 .group-select{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:2.3em}
 #boards figure[hidden]{display:none}
@@ -88,7 +92,19 @@ footer{margin:3em 0 5em}#bed{background:#211c19}
 <section id="print"><div class="grid"><div><b>03 &nbsp; / &nbsp; Light</b><h2>The colour of dust</h2>
 <p>Compare seven print stocks on one negative. Sienna uses the measured colour of the high sky, the dust, the horizon and the dark face of the animal.</p>
 <div id="grades"></div><div class="row"><a id="cube" download>Download this LUT</a><select id="ev" aria-label="Exposure"><option value="0">−0.65 EV</option><option value="1" selected>0 EV</option><option value="2">+0.65 EV</option></select></div>
-<small>33³ &nbsp; / &nbsp; display RGB</small><div id="codes" class="stamp"></div></div><img id="proof" alt="Print proof"></div></section>
+<small>33³ &nbsp; / &nbsp; display RGB</small><div id="codes" class="stamp"></div>
+<div class="sub"><h3>Seven readings</h3>
+<p>Four bands of sky, then three tones of shadow and rust. The second reading comes from one ungrained Sienna print.</p>
+<div id="sampleTones"></div>
+<a href="grades/reading2.json" download>Download the measurements</a></div></div>
+<img id="proof" alt="Print proof"></div>
+<div id="positive" class="pair sub"><img id="editionPreview" alt="Printed study" loading="lazy"><div>
+<h3>Five ways to print the same frame</h3>
+<p>Follow the outline of the cheek. The wet brush follows its curve. In chalk, the grain of the paper breaks the curve into short marks.</p>
+<div class="row"><label for="subject">Study</label><select id="subject"><option value="0">Portrait</option><option value="1">Valve</option><option value="2">Flank</option><option value="3">Jet</option><option value="4">Turn</option><option value="5">Feeding</option></select></div>
+<div id="media" class="choices"></div><p id="printCaption"></p>
+<a href="boards/58-editions.webp">Open the full sheet</a></div></div>
+</section>
 <section id="tissue"><b>04 &nbsp; / &nbsp; Continuum</b><h2>The surface at six scales</h2>
 <p>The dry shell catches sand in transverse creases. Softer fibres run into the mouth. Inspect the same patch with a field of view from ten metres down to twelve millimetres.</p>
 <div id="matControls"><div id="materials" class="choices"></div><select id="source" aria-label="Material lighting">
@@ -157,6 +173,13 @@ choices('grades',data.stocks,a=>a[0]+'<div>'+a.slice(2).map(h=>'<i style="backgr
  $('codes').textContent=data.stocks[i].slice(2).map(h=>'#'+h.toUpperCase()).join('  ')
  $('ev').onchange=()=>$('proof').src=still('bracket',i*3+Number($('ev').value))
  $('ev').onchange();$('cube').href='grades/'+data.stocks[i][0]+'.cube'
+})
+$('grades').lastElementChild.click()
+$('sampleTones').innerHTML=data.tones.map(([label,row])=>'<small>'+label+'</small><div>'+row.map(h=>'<i title="'+h+'" style="background:'+h+'"></i>').join('')+'</div>').join('')
+choices('media',['Scan','Engraving','Graphite','Gouache','Chalk'],s=>s,i=>{
+ $('subject').onchange=()=>$('editionPreview').src=still('editions',5*Number($('subject').value)+i)
+ $('subject').onchange()
+ $('printCaption').textContent=['Two widths of diffusion soften the border between the sky and the rim.','Two directions of hatching cross the darkest passages.','Take away the colour and watch where the three shapes separate.','A wet brush blends adjacent tones along the contour.','Dry marks run through the light as well as the shadow.'][i]
 })
 choices('materials',['Mantle','Lining','Lip','Enamel'],s=>s,i=>{
  $('source').onchange=()=>$('sample').src=still('cards',4*i+Number($('source').value))

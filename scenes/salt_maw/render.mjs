@@ -16,7 +16,7 @@ if(studies[0]==='clay')studies.push('column','comb','light','interior','motion',
 if(studies[0]==='poses')studies.push('micro','hdr')
 for(const name of studies) {
 const scene=resolve(dir,['studio','scale','surface','hdr','micro','cortex','cards','limits'].includes(name)?'studio.loft':
-  ['clay','column','comb'].includes(name)?'main.loft':
+  ['clay','column','comb','clay8'].includes(name)?'main.loft':
   ['patchproof','survey','fans','slides'].includes(name)?'bed.loft':'story.loft')
 const out=resolve(root,name)
 mkdirSync(out,{recursive:true})
@@ -54,7 +54,7 @@ try {
   if(!String(ready[0]).includes('"ready":true')) throw Error('serve failed: '+ready)
   const measurements=[]
   const results=jobs.map((j,i)=>{
-    const live={...defaults,...(['clay','column','comb'].includes(name)?{channel:1}:{}),...j.live}
+    const live={...defaults,...(['clay','column','comb','clay8'].includes(name)?{channel:1}:{}),...j.live}
     for(const key of Object.keys(live)) if(!(key in defaults)) throw Error('Unknown live control '+key)
     const target=streaming?{frame:i}:{out:j.id+(j.ext||'.webp')}
     return {args:{...target,size:j.size||'512x512',live,t:j.t||0},label:j.label}

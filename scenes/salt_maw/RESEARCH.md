@@ -115,3 +115,21 @@ The first portrait reads #BE4C21, #D57F3E, #DFB77B and #E0C892 in the four sky b
 ## 17 · fitting the print
 
 Use the first ungraded negative only. Its four sky bands have mean RGB #9C5A42, #B58468, #D5B898 and #DDCAA8. The red and green in the lowest band are already close, and adding red to the entire sky would miss. Fit seventeen neutral RGB stops every 1/16 display luma. Retain 0.22 of the residual chroma about display luma. For each of the seven masks, accumulate the barycentric weights of the two nearest stops at all eight corners of the 33³ lattice, including trilinear interpolation. Account for the warm accent applied after the grade. This gives seven linear equations per channel. Bias the solution toward Kiln with a penalty on slope changes in the correction. Enforce a positive slope on the neutral axis and check all 35,937 GPU nodes against the exported LUT. The targets are measurements, not texture samples.
+
+## 18 · reading Sienna
+
+In the fitted proof the upper sky settles down and becomes one large shape. On the feeding shot, the new shadow colour gives some air to the creases. It also flattens the foreground sand. Kiln separates the larger jets more clearly. Keep both. The change to the angular silhouette has made a hard, unnaturally tidy line more visible. The upper tongue still needs a wider patch of broken red below its rim.
+
+On the fit shot the average of the seven Oklab gaps is 0.155 in Sienna and 2.598 in Kiln. On the two withheld variations of the portrait those averages are 0.422 and 0.583 in Sienna, 2.616 and 2.699 in Kiln. The framing of the sky is the same in these shots. They test a different arrangement of tissue within that atmosphere. Do not apply a numerical comparison of fixed regions to a shot where those regions cover different subjects. The last three held-out views on plate 53 are for the eye. The seven LUTs agree with all 251,559 packed GPU texels to within 0.000489 per channel.
+
+## 19 · the edge of a print
+
+A quiet rectangle of the upper sky in the first reference gives root mean square horizontal luma differences of 4.17, 5.31, 5.32, 5.43, 5.65 and 5.98 codes at separations of 1, 2, 4, 8, 16 and 32 pixels in an 832 square sample. The corresponding values in the first oversampled portrait are 0.77, 1.02, 1.32, 1.57, 1.70 and 2.10. There are two distinct problems. The outline needs a little light travelling across it, and the open areas need grain which survives the reduction to print size.
+
+The next pass adds one rgba16f surface, 8 bytes per pixel or 11.52 MB at 1600 by 900. A short and a broad halo share the same 16 taps. After exposure and before grain, let local light scatter with a warmer return into the dark side. For the painted edition, use the established Kuwahara idea of estimating a colour from the neighbouring region with the least local variance. Orient the four overlapping regions along a tangent to the image. Soften the decision between them to avoid hard seams. Carry pigment along that tangent. All of this is a print of the same photographed geometry. The camera, the projected grain paths and the folds remain three dimensional.
+
+## 20 · the painted editions
+
+The strongest chalk proof on plate 58 has a convincing blast of ochre and far too much movement in the throat. A narrow gouache brush is the most successful of the painted variants. It keeps a soft red cuff without knocking the dark edge out of the sky. At 832 pixels the oversampled scan gives a one-pixel luma difference of 3.27 at grain 0.67 and 4.95 at grain 1. Interpolate to about 0.84, with a little less for a painting. The texture is measured at a common field size. In a film it competes with actual grains of sand, so reduce it there.
+
+In plate 59 the second row preserves a nice, slim forward lip. Looking at the whole sheet small, the mouth is legible but the upper valve still looks hollow. Let the lip turn in a little more and break its regular shadow with wet folds. At the same time, watch the rising head. There is virtually no sand carried on its shoulders. The vent and the shedding of the mantle need to happen at different times.

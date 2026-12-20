@@ -207,10 +207,28 @@ const negativeViews=[
  ['Down',{...issue[4].live,action:1,sun:1.67},8.13]
 ]
 writeFileSync(resolve(root,'ungraded.json'),JSON.stringify(negativeViews.map(([label,extra,t=0],i)=>({
-  id:'ungraded'+String(i).padStart(3,'0'),label,size:i<4?'1104x1182':'1352x760',t,live:{...mould,...extra,grain:0,strength:0},ext:'.png'
+  id:'ungraded'+String(i).padStart(3,'0'),label,size:i<4?'1104x1182':'1352x760',t,live:{...mould,...extra,grain:0,diffusion:0,strength:0},ext:'.png'
 })),null,2))
 const stockNames=['Kiln','Saffron','Salt','Carmine','Night','Silver','Sienna']
 reads('cubeproof',stockNames.map((label,stock)=>[label,{stock,strength:1}]),'Grade','192x192')
 plan('bracket',stockNames.flatMap((name,stock)=>[-.65,0,.65].map(exposure=>[name+'   /   '+exposure+' EV',{...mould,stock,strength:1,exposure}])),'768x832')
-plan('fitted',negativeViews.flatMap(([key,p,t])=>[['Neutral',0,0],['Kiln',0,1],['Sienna',6,1],['Light stain',6,.72]].map(([name,stock,strength])=>[key+'   /   '+name,{...mould,...p,grain:0,stock,strength},t])),'832x888')
+plan('fitted',negativeViews.flatMap(([key,p,t])=>[['Neutral',0,0],['Kiln',0,1],['Sienna',6,1],['Light stain',6,.72]].map(([name,stock,strength])=>[key+'   /   '+name,{...mould,...p,grain:0,diffusion:0,stock,strength},t])),'832x888')
 plan('pigment',[-.37,.09,.24,.52,1.13].flatMap(sun=>[.47,.93,1.39,1.88].map(amber=>[Math.round(sun*57)+' deg   /   Return '+amber,{...mould,skew:.64,roll:-1.998,notch:.793,sun,stock:6,strength:1,amber}])),'784x816')
+const sienna={...mould,stock:6,strength:1}
+const printSubjects=[
+ ['Gate',sienna],
+ ['Valve',{...faceStudy,...lips[3][1],stock:6,strength:.94,amber:1.18,skew:.51,notch:.74,yaw:-.183,elevation:.09}],
+ ['Dry neck',{...sienna,lean:.95,pitch:.373,bank:-.063,plating:.51,yaw:.39,height:58,pan:-.113,rise:.125,altitude:.416,sun:.49}],
+ ['Jet',{...sienna,...issue[2].live,action:1,sway:.88,height:56,rise:.077},2.74],
+ ['Turn',{...sienna,action:2,sway:.93,sun:-.49,dust:1.36},5.48],
+ ['Return',{...sienna,action:1,sun:1.67,height:28,rise:0,pan:0,elevation:.254,yaw:-1.57,closeup:1,dust:.51},8.57]
+]
+plan('scatter',printSubjects.slice(0,4).flatMap(([name,p,t])=>[0,.65,1.22,1.94].map(diffusion=>[name+'   /   Spill '+diffusion,{...p,grain:.19,diffusion},t])),'816x872')
+plan('tooth',[[0,0],[.65,.4],[1,.75],[1.31,1.1],[1.69,1.47]].flatMap(([grain,diffusion])=>[0,3,4].map(edition=>['Grain '+grain+'   /   '+['Scan','','','Gouache','Chalk'][edition],{...sienna,grain,diffusion,edition,brush:6.2}])),'832x888')
+plan('wash',printSubjects.flatMap(([name,p,t])=>[[0,1],[3,4.2],[3,10],[4,8.4]].map(([edition,brush])=>[name+'   /   '+(edition===0?'Scan':(edition===3?'Gouache ':'Chalk ')+brush),{...p,grain:.86,diffusion:.76,edition,brush},t])),'792x848')
+plan('editions',printSubjects.flatMap(([name,p,t])=>[0,1,2,3,4].map(edition=>[name+'   /   '+['Scan','Engraving','Graphite','Gouache','Chalk'][edition],{...p,grain:.79,diffusion:.83,edition,brush:6.7},t])),'640x680')
+plan('vantage',[.2,.48,.74,1.07].flatMap(skew=>[.36,.72,1.18,1.45].map(palate=>['Skew '+skew+'   /   Hood '+palate,{...sienna,skew,palate,roll:-2.08,notch:.766,altitude:.478,sun:.048,amber:1.29,diffusion:.97}])),'928x992')
+plan('clay8',lips.flatMap(([name,profile])=>anatomyAngles.map(([angle,p])=>[name+'   /   '+angle,{closeup:1,height:34,pan:0,rise:.04,channel:1,...p,...profile}])),'640x640')
+writeFileSync(resolve(root,'fibre.json'),JSON.stringify([.67,1.,1.33,1.66,1.97].map((grain,i)=>({
+  id:'fibre'+i,label:'Grain '+grain,size:'1248x1332',live:{...sienna,diffusion:.97,grain},ext:'.png'
+})),null,2))

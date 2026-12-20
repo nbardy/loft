@@ -127,10 +127,8 @@ fn develop_linear(hdr:vec3f)->vec3f {
     // Hold the living reds in a warm stock without pushing the dune red.
     let red=exposed.r-exposed.g;
     display+=vec3f(.16,-.052,-.022)*smoothstep(.19,.58,red)*select(film.z,0.,round(film.x)==5.);
-    let dye=grain3(vec3f(offset*164.,7.4))-.5;
-    display+=.024*dye*film.w;
-    if {{INK}}()>0. {display=drypoint(display,offset,gradient,select(0.,1.,z<1.),{{INK}}());}
-    display+=.038*film.w*grain*(.48+.68*display.y);
-    let linear=select(display/12.92,pow(max(vec3f(0),(display+.055)/1.055),vec3f(2.4)),display>vec3f(.04045));
-    return vec4f(linear,1);
+    let edition=round({{INK}}());
+    let coverage=select(0.,1.,z<1.);
+    if edition==1. || edition==2. {display=drypoint(display,offset,gradient,coverage,edition);}
+    return vec4f(display,coverage);
 }

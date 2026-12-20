@@ -61,3 +61,9 @@ board redwall 51 "Three hours of red light" "A companion to plate 45. The width 
 board bracket 52 "Print tests in seven stocks" "Expose the same animal at −0.65, 0 and +0.65 EV. The last stock uses measured colours from the first reference to bring up the dark umber and delay the gold." 3 768 832
 board fitted 53 "Keeping the temperature" "One calibration shot and five other views. First the ungraded negative, then Kiln and Sienna, then a lighter application of Sienna. No grain in this comparison." 4 832 888
 board pigment 54 "A red light under the skin" "Sienna at full strength. Change the sun angle by row and raise the warm return across the page. Keep one dark shape inside the three valves." 4 784 816
+board scatter 55 "Light crossing the silhouette" "Keep the grain low to see the edge. Each column lets a little more light from the sky fall into the outline and the rolled lip." 4 816 872
+board tooth 56 "The texture of the page" "Start with no grain. Increase the strength of the emulsion and diffusion together down the page. The two brushes at right have the same width." 3 832 888
+board wash 57 "Brushes along the surface" "Follow the contour of the tall valve or a single ridge in the dust. Compare two widths of wet paint with a dry chalk mark." 4 792 848
+board editions 58 "An animal in five media" "One piece of geometry seen as a scan, an engraving, a graphite drawing, a wet painting and a dry painting. Watch where the broad shadow breaks apart." 5 640 680
+board vantage 59 "The length of the high valve" "Narrow the far tongue down the page. Thicken the crescent of tissue beneath it from left to right. Keep the lighting and print constant." 4 928 992
+board clay8 60 "The sculpt on its own" "The lightweight rig carries the same valve profiles as the full scene. Check all three forms without bruising, muscle action or a weathered shell." 4 640 640
