@@ -75,7 +75,7 @@ fn glass() -> v4 { [focal_mm,camera_roll,pupil_x,pupil_y] }
 fn focus_plane() -> f { focus_scale }
 param sun: f = 0.25 in -3.2..3.2
 param altitude: f = 0.52 in -0.2..1.5
-param channel: f = 0 in 0..38
+param channel: f = 0 in 0..43
 fn valves() -> v4 { [jaw,reach,roll,notch] }
 fn build_form() -> v4 { [shoulder,spacing,bias,teeth] }
 fn lens() -> v4 { [yaw,elevation,height,closeup] }
@@ -368,7 +368,7 @@ schedule Main {
   }
   pass cast reads [FrameUniform,Shell,ViewFrame,ContactLog] writes [SunMap] {
     draw("draw.wgsl","sun_vertex","shadow",vertices: 1228800,cull: none,
-      rig: softboxes,trace: "",area: "",cards: "",
+      rig: softboxes,rest: "",trace: "",area: "",cards: "",
       country: country,wind: sweep,hills: "",dunes: "",transport: transfer,stain: sheet_settings,dentition: dentition,
       stops: stops,mode: mode,stage: stage,valves: valves,finish: finish,
       score: "score.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",sun: "sun.wgsl",
@@ -411,7 +411,7 @@ schedule Main {
   }
   pass sculpt reads [FrameUniform,Shell,ViewFrame,ContactLog,ContinuumBank,QuadBvh,HazeField,LampRead,SurfaceMap,SunMap] writes [Plate,Z] {
     draw("draw.wgsl","camera_vertex","shade",vertices: 1228800,cull: none,
-      rig: softboxes,trace: "../../stdlib/render/indexed_bvh.wgsl",area: "../../stdlib/lighting/rectangular_area.wgsl",cards: "rectangles.wgsl",
+      rig: softboxes,rest: "rest.wgsl",trace: "../../stdlib/render/indexed_bvh.wgsl",area: "../../stdlib/lighting/rectangular_area.wgsl",cards: "rectangles.wgsl",
       country: country,wind: sweep,hills: "landscape.wgsl",dunes: "dunes.wgsl",transport: transfer,stain: sheet_settings,dentition: dentition,
       stops: stops,mode: mode,stage: stage,valves: valves,finish: finish,
       score: "score.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",sun: "sun.wgsl",

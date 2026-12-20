@@ -109,6 +109,7 @@ fn plume()->vec4f {return {{PLUME}}();}
 {{HILLS}}
 {{DUNES}}
 {{TRACE}}
+{{REST}}
 {{AREA}}
 {{CARDS}}
 {{SURFACE}}

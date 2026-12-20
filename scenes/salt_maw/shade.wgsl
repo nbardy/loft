@@ -175,10 +175,6 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
     let n=select(outward,faceForward(outward,-view,outward),f.pos.w>3.5);
     let dp=mat2x3f(dpdx(p),dpdy(p));
     let fp=max(length(dp[0]),length(dp[1]));
-    let roll=.66*acos(clamp(f.pos.w,-1.,1.));
-    let chart=vec2f(f.uv.x*(48.*1.024/6.2831853),f.uv.y+roll);
-    let dc=mat2x2f(dpdx(chart),dpdy(chart));
-    let foot=max(length(dc[0]),length(dc[1]));
     let dh=fwidth(f.uv.z);
     if channel_id()==34. {
         if f.start<139057u || f.start>=150721u {return vec4f(vec3f(.026+.019*n.y),1.);}
@@ -293,10 +289,28 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
     let trough=inner*chamber*(.57*flap.groove+.32*flap.cuts);
     let faience=mix(flesh,mineral,tooth)*rake;
     let pigment=faience*(1.-saturate(trough))*(1.-.22*soot*saturate(shape.w));
-    let inv=rest_differential(n,f.tangent,dp,dc);
+    let map=skin_map(f,c,n,view);
+    let chart=map.chart;
+    let inv=map.inv;
+    let foot=map.pitch;
+    if ch==39. {return chart_ramp(chart);}
+    if ch==40. {
+        let roll=.66*acos(clamp(f.pos.w,-1.,1.));
+        return chart_ramp(vec2f(f.uv.x*(48.*1.024/6.2831853),f.uv.y+roll));
+    }
+    if ch==41. {return chart_meter(chart);}
+    if ch==42. {
+        let code=min(65535u,u32(round(foot*10000000.)));
+        return vec4f(vec2f(f32(code&255u),f32(code>>8u))/255.,map.minor/max(foot,1.e-10),1.);
+    }
+    if ch==43. {
+        let k=clamp(log2(max(.00001,foot)/.0001),-2.,9.);
+        return vec4f(.08+.88*saturate(k/7.),.12+.71*map.minor/max(foot,1.e-10),.03+.73*saturate(1.-k/4.),1.);
+    }
     // Same rounded input as donors(). The published bank is the read
     // dependency, freeing slot four for blockers on the posed mesh.
-    let seed=u32(floor(control.z+.5));
+    let key_seed=u32(floor(control.z+.5));
+    let seed=select(continuum_hash(key_seed^f.start),key_seed,f.start==0u);
     let skin=tissue_finish(chart,foot,n,f.tangent,inv,wax,wear,pigment,control.x*(1.-.53*tooth),seed);
     let coating=crust_mask(chart,foot,f.grit*(.65+.42*wax),seed);
     let mat=tissue_crust(skin,chart,foot,n,f.tangent,inv,coating,seed);

@@ -721,3 +721,22 @@ for(const k of [0,2,4]) {
 }
 writeFileSync(resolve(root,'boxproof.json'),JSON.stringify(light30.map(([label,live],i)=>({id:'l'+String(i).padStart(2,'0'),label,live,size:'512x328',ext:'.png'})),null,2))
 reads('rollproof',Array.from({length:33},(_,i)=>['Step '+i,{...pin29,mount:1,mark_x:159.62,mark_y:407+i/16,height:1.3,channel:2,transport:0},0]),'ViewFrame','184x126')
+
+const tension31=[marks30[0],marks30[1],marks30[2],marks30[3],['Near seam',{mount:1,mark_x:239.412,mark_y:397.22}],['Far seam',{mount:1,mark_x:.61,mark_y:397.22}]]
+const moments31=[2.592,3.72,4.832,6.116,7.63]
+const carried31=(p,height)=>({...near30(p,height),action:1,inertia:.942,sway:.91,bank:.118,lamp_grid:0,yaw:.11,elevation:.183})
+plan('labels',tension31.flatMap(([n,p])=>moments31.map(t=>[n+'  /  '+t.toFixed(2)+' s',{...carried31(p,.452),channel:41,cards:0},t])),'592x414')
+plan('phase',tension31.slice(0,4).flatMap(([n,p])=>moments31.map(t=>[n+'  /  '+t.toFixed(2)+' s',{...carried31(p,.079),channel:39,cards:0},t])),'542x372')
+plan('abrasion',tension31.flatMap(([n,p])=>moments31.map(t=>[n+'  /  '+t.toFixed(2)+' s',{...carried31(p,.079),cards:2},t])),'612x402')
+plan('friction',tension31.flatMap(([n,p])=>[.064,.232,.81,2.963].map(height=>[n+'  /  '+height+' m',{...near30(p,height),channel:43,cards:0}])),'656x462')
+const path31=[]
+for(const t of moments31){
+ for(const [k,[label,p]] of tension31.entries()){
+  const push=(channel,dump)=>path31.push({id:'rest'+String(path31.length).padStart(3,'0'),label,t,live:{...carried31(p,k===0?1.15:.0823),channel,cards:0},dump,size:'441x281',ext:'.png'})
+  if(k===0)push(39,'Shell')
+  push(39,'ViewFrame')
+  push(40)
+  push(42)
+ }
+}
+writeFileSync(resolve(root,'restproof.json'),JSON.stringify(path31,null,2))
