@@ -22,9 +22,12 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 import json
+import math
+import os
 from pathlib import Path
 import shutil
 import sys
+import tempfile
 import threading
 from typing import Any, Callable, Sequence
 
@@ -45,6 +48,24 @@ DEFAULT_SOURCES_REL = (
 )
 DEFAULT_OUT_DIR_REL = Path("out/seeds_v1_unified")
 DEFAULT_RENDER_JOBS = 2
+DISABLED_AGENT_BUILD = Path("/nonexistent/.agent-build-disabled")
+
+# Must match `training/loft/data.py` in `creative` so merged prompt catalogs always load cleanly.
+RESERVED_CLAIM_IDS = frozenset((
+    "gist",
+    "readability",
+    "motion",
+    "commitment",
+    "mood",
+    "intrigue",
+    "art_direction",
+    "h_in_frame",
+    "h_connected",
+    "h_no_clip",
+    "h_moves",
+    "h_stable",
+))
+MAX_CLAIM_WEIGHT = 1e6
 
 REQUIRED_SEED_ROW_KEYS = (
     "id",
@@ -82,7 +103,73 @@ class SeedCandidate:
         return (0 if self.frame_512 is not None else 1, self.source_index)
 
 
-# --- Frame Inspection --------------------------------------------------------
+# --- Frame Inspection & Validation Helpers -----------------------------------
+
+
+def _write_text_atomic(path: Path, text: str) -> None:
+    """Atomically write UTF-8 text via a sibling temp file + `os.replace`."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, path)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def _copy_if_different(src: Path, dst: Path) -> None:
+    """Copy `src` to `dst` unless both already resolve to the same file."""
+    if src.resolve() != dst.resolve():
+        shutil.copy2(src, dst)
+
+
+def _normalize_scores(raw_scores: Any, *, where: str) -> dict[str, float]:
+    """Normalize `scores` to `dict[str, float]` with values in `[0, 1]` (exact `data.load_seeds` contract)."""
+    if raw_scores is None:
+        return {}
+    if not isinstance(raw_scores, dict):
+        raise ValueError(f"{where}: scores must be a dict mapping axis names to floats in [0, 1]")
+    out: dict[str, float] = {}
+    for axis, value in raw_scores.items():
+        if type(axis) is not str or not axis.strip():
+            raise ValueError(f"{where}: invalid score axis key {axis!r}")
+        if type(value) not in (int, float) or not math.isfinite(value) or not 0.0 <= float(value) <= 1.0:
+            raise ValueError(f"{where}: score {axis!r}={value!r} must be a finite number in [0, 1]")
+        out[axis] = float(value)
+    return out
+
+
+def _validate_nonempty_siblings(files: dict[str, str], *, where: str) -> list[str]:
+    """Verify every sibling `.loft`/`.wgsl` module is non-empty (required by `data._written_seeds`)."""
+    errors: list[str] = []
+    for name, content in sorted(files.items()):
+        if name == fanout.ENTRY_FILENAME:
+            continue
+        if type(content) is not str or not content.strip():
+            errors.append(f"{where}: sibling file `{name}` is empty or whitespace-only")
+    return errors
+
+
+def _validate_environment_claims(spec: fanout.PromptSpec, *, where: str) -> None:
+    """Enforce the strict claim invariants required by `training.loft.data.load_environments`."""
+    if not spec.claims:
+        raise ValueError(f"{where}: claims must be non-empty for environment {spec.id!r}")
+    claim_ids = [c.id for c in spec.claims]
+    if len(set(claim_ids)) != len(claim_ids):
+        raise ValueError(f"{where}: duplicate claim ids in environment {spec.id!r}: {claim_ids}")
+    reserved = sorted(set(claim_ids) & RESERVED_CLAIM_IDS)
+    if reserved:
+        raise ValueError(f"{where}: reserved claim ids in environment {spec.id!r}: {reserved}")
+    for c in spec.claims:
+        if not 0.0 < c.weight <= MAX_CLAIM_WEIGHT:
+            raise ValueError(
+                f"{where}: claim {c.id!r} weight {c.weight!r} must satisfy 0 < weight <= {MAX_CLAIM_WEIGHT:g}"
+            )
 
 
 def inspect_frame_512(seed_dir: Path) -> dict[str, Any] | None:
@@ -116,6 +203,26 @@ def _frames_list_from_frame_512(frame_512: dict[str, Any] | None) -> list[dict[s
     ]
 
 
+def _sync_seed_frame_metadata(seed_dir: Path) -> dict[str, Any] | None:
+    """Sync `seed_meta.json` `frame_512`/`frames` with the verified 512x512 PNG on disk."""
+    meta_path = seed_dir / "seed_meta.json"
+    disk_frame = inspect_frame_512(seed_dir)
+    if not meta_path.is_file():
+        return disk_frame
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return disk_frame
+    if not isinstance(meta, dict):
+        return disk_frame
+    expected_frames = _frames_list_from_frame_512(disk_frame)
+    if meta.get("frame_512") != disk_frame or meta.get("frames") != expected_frames:
+        meta["frame_512"] = disk_frame
+        meta["frames"] = expected_frames
+        _write_text_atomic(meta_path, json.dumps(meta, indent=2) + "\n")
+    return disk_frame
+
+
 # --- Prompt Merging ----------------------------------------------------------
 
 
@@ -143,6 +250,8 @@ def merge_prompt_files(
             use_canonical_eval_splits=True,
         )
         spec_by_id = {s.id: s for s in specs}
+        for spec in specs:
+            _validate_environment_claims(spec, where=str(src))
 
         for lineno, raw_line in enumerate(src.read_text(encoding="utf-8").splitlines(), 1):
             stripped = raw_line.strip()
@@ -162,9 +271,8 @@ def merge_prompt_files(
 
     merged_rows.sort(key=lambda r: r["id"])
     out_resolved = out_prompts_path.expanduser().resolve()
-    out_resolved.parent.mkdir(parents=True, exist_ok=True)
     text = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in merged_rows)
-    out_resolved.write_text(text, encoding="utf-8")
+    _write_text_atomic(out_resolved, text)
     return merged_rows
 
 
@@ -200,6 +308,17 @@ def discover_winning_candidates(
                 require_render=False,
             )
             if meta is None:
+                scanned_invalid += 1
+                continue
+
+            files, file_errors = fanout.collect_seed_files(child, loft_root)
+            file_errors.extend(_validate_nonempty_siblings(files, where=str(child)))
+            if file_errors:
+                scanned_invalid += 1
+                continue
+            try:
+                _normalize_scores(meta.get("scores"), where=str(child))
+            except ValueError:
                 scanned_invalid += 1
                 continue
 
@@ -254,6 +373,7 @@ def materialize_seed_folder(
 
     prev_bundle_sha = _read_existing_bundle_sha(dest_dir)
     files, errors = fanout.collect_seed_files(candidate.seed_dir, loft_root)
+    errors.extend(_validate_nonempty_siblings(files, where=str(candidate.seed_dir)))
     if errors:
         raise ValueError(f"Winning seed {candidate.seed_dir} failed file validation: {errors}")
 
@@ -267,14 +387,14 @@ def materialize_seed_folder(
             existing.unlink()
 
     for name in sorted(files):
-        shutil.copy2(candidate.seed_dir / name, dest_dir / name)
+        _copy_if_different(candidate.seed_dir / name, dest_dir / name)
 
     # Sync or preserve valid 512x512 frame.
     dest_frame = dest_dir / "frame_512.png"
     frame_512: dict[str, Any] | None = None
     if candidate.frame_512 is not None:
         src_frame = candidate.seed_dir / "frame_512.png"
-        shutil.copy2(src_frame, dest_frame)
+        _copy_if_different(src_frame, dest_frame)
         frame_512 = inspect_frame_512(dest_dir)
     elif (
         preserve_existing_frame
@@ -296,6 +416,9 @@ def materialize_seed_folder(
 
     split = str(prompt_row["split"]) if (prompt_row and prompt_row.get("split")) else str(candidate.meta.get("split", "train"))
     meta: dict[str, Any] = dict(candidate.meta)
+    scores = _normalize_scores(meta.get("scores"), where=str(candidate.seed_dir))
+    if meta.get("over_draw_budget") is None:
+        meta.pop("over_draw_budget", None)
     meta.update({
         "status": "passed",
         "environment": candidate.env_id,
@@ -305,11 +428,11 @@ def materialize_seed_folder(
         "files": sorted(files.keys()),
         "frame_512": frame_512,
         "frames": _frames_list_from_frame_512(frame_512),
-        "scores": meta.get("scores") if isinstance(meta.get("scores"), dict) else {},
+        "scores": scores,
         "gate_errors": [],
         "provenance": provenance,
     })
-    (dest_dir / "seed_meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    _write_text_atomic(dest_dir / "seed_meta.json", json.dumps(meta, indent=2) + "\n")
     return meta
 
 
@@ -322,14 +445,20 @@ def render_missing_frames(
     loft_bin: Path,
     *,
     jobs: int = DEFAULT_RENDER_JOBS,
-    agent_build: Path = fanout.DEFAULT_AGENT_BUILD,
+    agent_build: Path | None = fanout.DEFAULT_AGENT_BUILD,
+    use_agent_build: bool = True,
     timeout_s: int = fanout.DEFAULT_RENDER_TIMEOUT_S,
     log_fn: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
-    """Render missing `frame_512.png` files via `agent-build --gpu-burst` + `loft render`."""
+    """Render missing `frame_512.png` files via `agent-build --gpu-burst` (unless disabled) + `loft render`.
+
+    Persists each seed's `seed_meta.json` atomically immediately after its render finishes so interrupted
+    runs are 100% resumable.
+    """
     if jobs < 1:
         raise ValueError(f"jobs must be >= 1, got {jobs}")
     out_resolved = out_dir.expanduser().resolve()
+    effective_agent_build = agent_build if (use_agent_build and agent_build is not None) else DISABLED_AGENT_BUILD
     missing_dirs: list[Path] = []
 
     for child in sorted(out_resolved.iterdir(), key=lambda p: p.name):
@@ -338,7 +467,8 @@ def render_missing_frames(
         meta_path = child / "seed_meta.json"
         if not meta_path.is_file():
             continue
-        if inspect_frame_512(child) is None:
+        # Sync any already-rendered on-disk frame into seed_meta.json before scheduling work.
+        if _sync_seed_frame_metadata(child) is None:
             missing_dirs.append(child)
 
     rendered = 0
@@ -352,33 +482,46 @@ def render_missing_frames(
                 log_fn(msg)
 
     def _render_one(seed_dir: Path) -> tuple[str, fanout.RenderCheckResult]:
-        res = fanout.run_loft_render(
-            loft_bin,
-            seed_dir,
-            out_resolved,
-            entry=fanout.ENTRY_FILENAME,
-            agent_build=agent_build,
-            timeout_s=timeout_s,
-        )
+        try:
+            res = fanout.run_loft_render(
+                loft_bin,
+                seed_dir,
+                out_resolved,
+                entry=fanout.ENTRY_FILENAME,
+                agent_build=effective_agent_build,
+                timeout_s=timeout_s,
+            )
+        except Exception as err:
+            return seed_dir.name, fanout.RenderCheckResult(
+                attempted=True,
+                passed=False,
+                error=f"unexpected render error: {err}",
+            )
+        if res.passed and res.frame_relpath and res.sha256:
+            meta_path = seed_dir / "seed_meta.json"
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            frame_512 = {
+                "path": res.frame_relpath,
+                "seconds": 0.0,
+                "sha256": res.sha256,
+                "size": list(res.size or fanout.MANDATORY_FRAME_SIZE),
+            }
+            meta["frame_512"] = frame_512
+            meta["frames"] = _frames_list_from_frame_512(frame_512)
+            _write_text_atomic(meta_path, json.dumps(meta, indent=2) + "\n")
         return seed_dir.name, res
 
     with ThreadPoolExecutor(max_workers=jobs) as pool:
-        futures = [pool.submit(_render_one, sd) for sd in missing_dirs]
-        for fut in as_completed(futures):
-            env_id, res = fut.result()
+        future_map = {pool.submit(_render_one, sd): sd.name for sd in missing_dirs}
+        for fut in as_completed(future_map):
+            env_id = future_map[fut]
+            try:
+                env_id, res = fut.result()
+            except Exception as err:
+                failed[env_id] = f"unexpected render error: {err}"
+                _log(f"[render_failed] {env_id}: {err}")
+                continue
             if res.passed and res.frame_relpath and res.sha256:
-                seed_dir = out_resolved / env_id
-                meta_path = seed_dir / "seed_meta.json"
-                meta = json.loads(meta_path.read_text(encoding="utf-8"))
-                frame_512 = {
-                    "path": res.frame_relpath,
-                    "seconds": 0.0,
-                    "sha256": res.sha256,
-                    "size": list(res.size or fanout.MANDATORY_FRAME_SIZE),
-                }
-                meta["frame_512"] = frame_512
-                meta["frames"] = _frames_list_from_frame_512(frame_512)
-                meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
                 rendered += 1
                 _log(f"[rendered] {env_id} ({res.render_ms:.0f} ms)")
             elif res.skipped_gpu_paused:
@@ -413,6 +556,11 @@ def export_unified_catalog(
 ) -> dict[str, Any]:
     """Write `seeds.jsonl` and `manifest.json` matching the exact `loft-seeds-v1` schema."""
     out_resolved = out_dir.expanduser().resolve()
+    if out_resolved.is_dir():
+        for child in sorted(out_resolved.iterdir(), key=lambda p: p.name):
+            if child.is_dir() and not child.is_symlink() and (child / "seed_meta.json").is_file():
+                _sync_seed_frame_metadata(child)
+
     manifest = fanout.export_catalog(
         out_resolved,
         loft_root,
@@ -428,7 +576,7 @@ def export_unified_catalog(
     manifest["sources"] = [str(s.expanduser().resolve()) for s in sources]
     manifest["source_counts"] = dict(sorted(source_counts.items()))
     manifest["unified_prompts_file"] = prompts_resolved.name
-    (out_resolved / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    _write_text_atomic(out_resolved / "manifest.json", json.dumps(manifest, indent=2) + "\n")
     return manifest
 
 
@@ -443,7 +591,8 @@ def unify_seeds(
     max_lipschitz: float = fanout.DEFAULT_MAX_LIPSCHITZ,
     render_missing: bool = False,
     jobs: int = DEFAULT_RENDER_JOBS,
-    agent_build: Path = fanout.DEFAULT_AGENT_BUILD,
+    agent_build: Path | None = fanout.DEFAULT_AGENT_BUILD,
+    use_agent_build: bool = True,
     preserve_existing_frames: bool = True,
     strict: bool = False,
     log_fn: Callable[[str], None] | None = None,
@@ -458,7 +607,7 @@ def unify_seeds(
     # Copy merged prompt JSONL into out_dir so the unified folder is 100% self-contained.
     out_prompts_resolved = out_prompts_path.expanduser().resolve()
     bundled_prompts_path = out_resolved / out_prompts_resolved.name
-    shutil.copy2(out_prompts_resolved, bundled_prompts_path)
+    _copy_if_different(out_prompts_resolved, bundled_prompts_path)
 
     winners, scan_stats = discover_winning_candidates(
         sources,
@@ -485,27 +634,31 @@ def unify_seeds(
         source_counts[src_key] = source_counts.get(src_key, 0) + 1
 
     render_summary: dict[str, Any] | None = None
-    if render_missing:
-        render_summary = render_missing_frames(
+    manifest: dict[str, Any] = {}
+    try:
+        if render_missing:
+            render_summary = render_missing_frames(
+                out_resolved,
+                loft_root,
+                loft_bin,
+                jobs=jobs,
+                agent_build=agent_build,
+                use_agent_build=use_agent_build,
+                log_fn=log_fn,
+            )
+    finally:
+        # Always re-export `seeds.jsonl` + `manifest.json` even if renders fail, skip, or get interrupted.
+        manifest = export_unified_catalog(
             out_resolved,
             loft_root,
-            loft_bin,
-            jobs=jobs,
-            agent_build=agent_build,
-            log_fn=log_fn,
+            prompts_path=out_prompts_resolved,
+            sources=sources,
+            source_counts=source_counts,
+            loft_bin=loft_bin,
+            max_lipschitz=max_lipschitz,
+            render_enabled=render_missing,
+            expected_ids=list(prompt_by_id.keys()),
         )
-
-    manifest = export_unified_catalog(
-        out_resolved,
-        loft_root,
-        prompts_path=out_prompts_resolved,
-        sources=sources,
-        source_counts=source_counts,
-        loft_bin=loft_bin,
-        max_lipschitz=max_lipschitz,
-        render_enabled=render_missing,
-        expected_ids=list(prompt_by_id.keys()),
-    )
 
     summary: dict[str, Any] = {
         "out_dir": str(out_resolved),
@@ -561,6 +714,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--loft-root", type=Path, default=None, help="Loft repository root (auto-detected).")
     parser.add_argument("--loft-bin", type=Path, default=None, help="Executable `loft` binary (auto-detected).")
     parser.add_argument("--agent-build", type=Path, default=fanout.DEFAULT_AGENT_BUILD, help="Path to `agent-build` GPU guard.")
+    parser.add_argument(
+        "--no-agent-build",
+        action="store_true",
+        help="Invoke `loft render` directly without `agent-build` (e.g. dedicated Linux GPU hosts).",
+    )
     parser.add_argument("--max-lipschitz", type=float, default=fanout.DEFAULT_MAX_LIPSCHITZ, help="Max allowed derived L.")
     parser.add_argument("--render-missing", action="store_true", help="Render missing 512x512 frames via `agent-build --gpu-burst`.")
     parser.add_argument("--jobs", type=int, default=DEFAULT_RENDER_JOBS, help="Parallel worker count for --render-missing.")
@@ -591,6 +749,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         render_missing=args.render_missing,
         jobs=args.jobs,
         agent_build=args.agent_build,
+        use_agent_build=not args.no_agent_build,
         preserve_existing_frames=not args.no_preserve_existing_frames,
         strict=args.strict,
         log_fn=lambda msg: print(msg, file=sys.stderr, flush=True),
