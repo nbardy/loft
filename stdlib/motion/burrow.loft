@@ -11,7 +11,7 @@ fn surface_level(sec:f) -> f { 0 }
 pub schedule burrow(launch,bend) {
   table(BurrowSpine,row: BurrowStation,capacity: 321)
   pass transport_spine reads [FrameUniform] writes [BurrowSpine] {
-    dispatch("burrow_integrate.wgsl","transport",1,launch: launch,bend: bend,level: surface_level)
+    dispatch("burrow_integrate.wgsl","transport",1,step: "burrow_step.wgsl",launch: launch,bend: bend,level: surface_level)
   }
 }
 
@@ -27,6 +27,21 @@ pub schedule burrow_history(launch,bend) {
 pub schedule burrow_at(launch,bend,level) {
   table(BurrowSpine,row: BurrowStation,capacity: 100794)
   pass transport_spine reads [FrameUniform] writes [BurrowSpine] {
-    dispatch("burrow_integrate.wgsl","record",10,launch: launch,bend: bend,level: level)
+    dispatch("burrow_integrate.wgsl","record",10,step: "burrow_step.wgsl",launch: launch,bend: bend,level: level)
+  }
+}
+
+# Provide BurrowPlan with the live approach, then the 313 recorded poses.
+# Curve packs length, initial lean, terminal lean and pitch in radians.
+# Base packs the launch position in metres and yaw about the vertical.
+# Twist.x rolls the material frame from zero at the base to its value in
+# radians at the end of the curve. Twist.yzw are caller data. The bend
+# function takes station, time, curve and twist. The last 314 rows retain
+# the drives so all consumers use the same fit without an extra binding.
+pub struct BurrowDrive { curve: v4, base: v4, twist: v4 }
+pub schedule fitted_burrow(bend) {
+  table(BurrowSpine,row: BurrowStation,capacity: 101108)
+  pass transport_spine reads [FrameUniform,BurrowPlan] writes [BurrowSpine] {
+    dispatch("burrow_fitted.wgsl","transport",10,bend: bend,step: "burrow_step.wgsl")
   }
 }

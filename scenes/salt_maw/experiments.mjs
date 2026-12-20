@@ -1337,3 +1337,29 @@ plan('dredge',[7.146,7.363,7.758,8.288,8.717,9.468].flatMap(t=>[0,.37,.84,1.42].
  t+' s    /    '+jaw_load+' load',{...contact52,yaw:-2.485,eye_m:7.316,stock:8,height:17.51,rise:.081,sun:.36,altitude:.41,jaw_load},t])),'952x613')
 plan('basin',[6.981,7.343,7.653,8.113,8.556,9.133].flatMap(t=>[-2.92,-2.249,-1.586,-.894,-.208].map(yaw=>[
  t+' s    /    '+Math.round(yaw*57.296)+' deg',{...contact52,yaw,eye_m:3.884,height:14.63,focal_mm:35.46,rise:.15,sun:1.177,stock:8},t])),'803x547')
+
+const planted53={...contact52,stance:1,bite_m:1.12,bank_turn:1.06}
+const floor53={...planted53,eye_m:3.9,height:14.6,rise:.185,yaw:-1.43,stock:8,grain:.23,sun:1.38}
+const bend53={...planted53,closeup:0,height:44.3,eye_m:7.1,elevation:.126,rise:-.112,pan:-.283,yaw:.239,focal_mm:42.71}
+logTables('bearingproof',{...planted53,rays:2,reflection_rays:2,grain:0,diffusion:0},[
+ ['Bare',{stance:0},8.25,'BurrowSpine JawPrint LandingGrid'],
+ ['Main',{},8.25,'BurrowPlan BurrowSpine Pressure JawPrint SandPatch LandingGrid Shell'],
+ ['Turn',{yaw:-2.44},8.25,'BurrowSpine Pressure JawPrint'],
+ ['Short',{reach:5.35},7.5,'BurrowSpine JawPrint'],
+ ['Long',{reach:15.98},9.125,'BurrowSpine JawPrint'],
+ ['Low',{bite_m:.15},8.25,'Pressure JawPrint'],
+ ['High',{bite_m:2.16},8.25,'Pressure JawPrint'],
+ ['Unturned',{bank_turn:0},8.25,'BurrowSpine JawPrint'],
+ ['Down',{action:3},9.25,'BurrowSpine'],
+ ['Dive',{action:3,stance:0},9.25,'BurrowSpine'],
+ ['Again',{},8.25,'BurrowPlan BurrowSpine Pressure JawPrint Shell']
+],'368x234')
+const beats53=[6.33,6.91,7.25,7.75,8.59,9.365,10.033,10.756]
+plan('footing',beats53.flatMap(t=>[0,1].flatMap(stance=>[bend53,planted53].map((p,i)=>[
+ t+' s    /    '+(stance?'Fitted':'Free')+(i?' jaw':' arch'),{...p,stance},t]))),'894x547')
+plan('stops',[7.29,7.75,8.292,8.83,9.33,9.75].flatMap(t=>[.03,.62,1.12,1.67,2.21].map(bite_m=>[
+ t+' s    /    '+bite_m+' m',{...planted53,bite_m,cloud_view:13,grain:0,diffusion:0},t])),'768x567')
+plan('tines',[7.11,7.313,7.693,8.22,8.746,9.49].flatMap(t=>[0,.51,1.06,1.516].map(bank_turn=>[
+ t+' s    /    '+Math.round(bank_turn*57.296)+' deg',{...floor53,bank_turn},t])),'923x616')
+plan('heel',[7.012,7.493,8.3,9.18,9.78,10.488].flatMap(t=>[-2.517,-1.934,-1.188,-.552,.042].map(yaw=>[
+ t+' s    /    '+Math.round(yaw*57.296)+' deg',{...planted53,yaw,eye_m:5.485,sun:1.207,height:17.2,rise:.147,focal_mm:41.3},t])),'826x525')

@@ -19,3 +19,9 @@ fn burrow_pose(metres:f32,pose:u32)->BurrowFrame {
 fn burrow_frame(metres:f32)->BurrowFrame {
     return burrow_pose(metres,0u);
 }
+// Only valid on the extended table produced by fitted_burrow.
+struct BurrowDrive { curve:vec4f,base:vec4f,twist:vec4f }
+fn burrow_drive(pose:u32)->BurrowDrive {
+    let d=BurrowSpine[100794u+pose];
+    return BurrowDrive(d.origin,d.axis,d.across);
+}

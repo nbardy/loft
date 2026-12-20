@@ -12,7 +12,7 @@ let drift=0,stepError=0,peakBend=0,arcError=0,plantError=0,relaxed=null,tests=0,
 for(const {args,label} of shots){
   const file=read(args.out.split('.')[0]+'.bin')
   const f=new Float32Array(file.buffer,file.byteOffset,file.length/4)
-  if(![321*12,314*321*12].includes(f.length) || !f.every(Number.isFinite))throw Error('Bad centreline data')
+  if(![321*12,314*321*12,314*322*12].includes(f.length) || !f.every(Number.isFinite))throw Error('Bad centreline data')
   const {travel,lean,crown,pitch,action,bow,bank}=args.live
   const planar=!action&&!bow&&!bank
   const anchored=action&&args.t>=7&&args.t<=9.78

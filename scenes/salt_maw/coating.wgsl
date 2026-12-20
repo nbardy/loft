@@ -31,7 +31,6 @@ fn dentition()->vec4f{return {{DENTITION}}();}
 fn flex_settings()->vec4f{return {{FLEX}}();}
 fn body_settings()->vec4f{return {{BODY}}();}
 fn ring_settings()->vec2f{return {{BANDS}}();}
-fn arc_at(t:f32)->vec4f {return {{ARC}}(t);}
 fn coating()->vec4f {return {{COATING}}();}
 fn patch_domain()->vec4f {return {{DOMAIN}}();}
 fn bed_mix()->f32 {return {{MIXING}}();}
@@ -44,6 +43,7 @@ fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
 {{FOLLOW}}
 {{OVALIZE}}
 {{ANATOMY}}
+{{FITTED}}
 {{RUNOFF}}
 {{SEED}}
 {{RIDE}}

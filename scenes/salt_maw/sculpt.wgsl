@@ -4,7 +4,7 @@
 struct Node { pos: vec4f, uv: vec4f }
 @group(1) @binding(0) var<storage,read_write> Shell:array<Node>;
 @group(1) @binding(1) var<storage,read> SandHistory:array<vec2f>;
-fn arc_settings()->vec4f{return {{ARC}}(frame.eye.w);}
+fn arc_settings()->vec4f{return burrow_drive(0u).curve;}
 fn rest_valves()->vec4f {return {{VALVES}}();}
 fn form_settings()->vec4f {return {{FORM}}();}
 fn stage_settings()->vec4f {return {{STAGE}}();}
@@ -36,6 +36,7 @@ fn body_settings()->vec4f{return {{BODY}}();}
 fn ring_settings()->vec2f{return {{BANDS}}();}
 {{OVALIZE}}
 {{ANATOMY}}
+{{FITTED}}
 fn plant(d:Node,t:f32)->Node {
     if diving() || t<6.8 || t>10.65 || d.uv.y< -9. {return d;}
     let p=d.pos.xyz;
@@ -52,7 +53,7 @@ fn plant(d:Node,t:f32)->Node {
 }
 @compute @workgroup_size(64) fn sculpt(@builtin(global_invocation_id) id:vec3u) {
     let i=id.x;
-    let pose=Pose(arc_settings(),valve_settings(),muscle_time(),0u);
+    let pose=fitted_pose(0u,muscle_time());
     if i>=209162u {return;}
     if i<150721u {
         Shell[i]=plant(animal_vertex(i,pose),pose.time);

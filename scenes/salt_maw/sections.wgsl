@@ -24,6 +24,7 @@ fn body_settings()->vec4f{return {{BODY}}();}
 fn ring_settings()->vec2f{return {{BANDS}}();}
 {{OVALIZE}}
 {{ANATOMY}}
+{{FITTED}}
 fn surface_point(a:f32,s:f32,pose:Pose,b:BurrowFrame)->vec2f {
     let end=cleft(a,pose);
     let p=tissue(a,s,end,1.,0.,pose).pos.xyz-b.p;
@@ -35,7 +36,7 @@ fn surface_point(a:f32,s:f32,pose:Pose,b:BurrowFrame)->vec2f {
     let tick=i/33u;
     if !diving() || tick<156u || tick>305u {Sections[i]=vec4f(0);return;}
     let t=f32(tick)/24.;
-    let pose=Pose({{ARC}}(t),valve_at(t),t,tick+1u);
+    let pose=fitted_pose(tick+1u,t);
     let q=f32(i%33u)*{{DIVE}}().y/32.;
     let b=burrow_pose(q,tick+1u);
     let s=q-pose.arc.x;

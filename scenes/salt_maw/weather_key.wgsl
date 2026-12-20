@@ -9,7 +9,7 @@
         && all(FlightStamp[13]=={{CONTOUR}}()) && all(FlightStamp[14]=={{FLEX}}())
         && all(FlightStamp[15]=={{HOOD}}()) && all(FlightStamp[16]=={{REPLACEMENT}}())
         && all(FlightStamp[17]=={{BODY}}()) && all(FlightStamp[18]==vec4f({{BANDS}}(),{{SEPARATION}}()))
-        && all(FlightStamp[19].xyz=={{SHEET}}().xyz) && all(FlightStamp[20]=={{COATING}}());
+        && all(FlightStamp[19].xyz=={{SHEET}}().xyz) && all(FlightStamp[20]=={{COATING}}()) && all(FlightStamp[21]=={{STANCE}}());
     for(var i=0u;i<9u;i++){
         same=same && all(FlightStamp[i]==values[i]);
         FlightStamp[i]=values[i];
@@ -30,4 +30,5 @@
     // influence on speed or the receiving grid.
     FlightStamp[19]=vec4f({{SHEET}}().xyz,0.);
     FlightStamp[20]={{COATING}}();
+    FlightStamp[21]={{STANCE}}();
 }

@@ -29,6 +29,7 @@ fn body_settings()->vec4f{return {{BODY}}();}
 fn ring_settings()->vec2f{return {{BANDS}}();}
 {{OVALIZE}}
 {{ANATOMY}}
+{{FITTED}}
 {{SAMPLE}}
 {{PATCH}}
 {{DEPOSIT}}
@@ -47,7 +48,7 @@ fn ring_settings()->vec2f{return {{BANDS}}();}
     for(var j=0u;j<16u;j++){
         let tick=168u+6u*j;
         let t=f32(tick)/24.;
-        let pose=Pose({{ARC}}(t),valve_at(t),t,1u+tick);
+        let pose=fitted_pose(tick+1u,t);
         let p=animal_vertex(i,pose).pos.xyz;
         let gap=p.y-bed(p.xz,t);
         let damp=1.-smoothstep(-.23,1.02,gap);

@@ -1,7 +1,7 @@
 struct Rider { p:vec3f, n:vec3f }
 fn pose_at(tick:u32)->Pose {
     let t=f32(tick)/24.;
-    return Pose(arc_at(t),valve_at(t),t,tick+1u);
+    return fitted_pose(tick+1u,t);
 }
 fn wet_chart(i:u32,depart:f32,tick:u32)->vec3f {
     let time=f32(tick)/24.;

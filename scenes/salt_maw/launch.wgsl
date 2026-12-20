@@ -31,6 +31,7 @@ fn body_settings()->vec4f{return {{BODY}}();}
 fn ring_settings()->vec2f{return {{BANDS}}();}
 {{OVALIZE}}
 {{ANATOMY}}
+{{FITTED}}
 
 fn forecast(xz:vec2f,t:f32)->f32 {
     return sand_base(xz)+sand_profile(0u,length(xz),t).x+sand_profile(1u,length(xz-BITE),t).x;
@@ -92,7 +93,6 @@ fn from_vent(i:u32,start:f32,kind:f32)->Launch {
     let origin=vec3f(r*d.x,forecast(r*d,start)+.015,r*d.y);
     return Launch(origin,vec3f(d.x*speed,launch_y,d.y*speed),start,kind);
 }
-fn arc_at(t:f32)->vec4f {return {{ARC}}(t);}
 fn coating()->vec4f {return {{COATING}}();}
 {{RUNOFF}}
 {{SEED}}

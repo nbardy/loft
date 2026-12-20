@@ -35,6 +35,7 @@ fn climate()->vec4f {return {{WEATHER}}();}
 {{FOLLOW}}
 {{OVALIZE}}
 {{ANATOMY}}
+{{FITTED}}
 @compute @workgroup_size(64) fn press(@builtin(global_invocation_id) id:vec3u) {
     if FlightStamp[9].x<.5 {return;}
     let i=id.x;
@@ -46,7 +47,7 @@ fn climate()->vec4f {return {{WEATHER}}();}
     let rows=array(360.,373.,384.,392.,397.,400.,404.,408.,412.,416.,420.,426.);
     let tick=156u+i/2880u;
     let t=f32(tick)/24.;
-    let pose=Pose({{ARC}}(t),valve_at(t),t,tick+1u);
+    let pose=fitted_pose(tick+1u,t);
     let p=mantle(f32(i%240u)/240.,rows[(i/240u)%12u],pose).pos.xyz;
     let d=bed(p.xz,t)-p.y;
     JawPrint[i]=vec4f(p,d);

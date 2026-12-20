@@ -24,14 +24,15 @@ fn body_settings()->vec4f{return {{BODY}}();}
 fn ring_settings()->vec2f{return {{BANDS}}();}
 {{OVALIZE}}
 {{ANATOMY}}
+{{FITTED}}
 @compute @workgroup_size(64) fn tips(@builtin(global_invocation_id) id:vec3u){
     let i=id.x;
     if i>=939u {return;}
     let valve=i/313u;
     let tick=i%313u;
     let t=f32(tick)/24.;
-    let jaw=valve_at(t);
-    let pose=Pose({{ARC}}(t),jaw,t,tick+1u);
+    let pose=fitted_pose(tick+1u,t);
+    let jaw=pose.jaw;
     if {{MODE}}()==56. {
         for(var j=0u;j<20u;j++){
             let block=20u*valve+j;

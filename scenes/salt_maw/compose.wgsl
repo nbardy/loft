@@ -4,7 +4,7 @@ struct Node { pos:vec4f, uv:vec4f }
 @group(1) @binding(0) var<storage,read_write> ViewFrame:array<vec4f>;
 @group(1) @binding(1) var<storage,read> Shell:array<Node>;
 @group(1) @binding(2) var<storage,read> BurrowSpine:array<BurrowStation>;
-fn arc_settings()->vec4f {return {{ARC}}(frame.eye.w);}
+fn arc_settings()->vec4f {return burrow_drive(0u).curve;}
 fn stop_settings()->vec4f {return {{STOPS}}();}
 fn lens_settings()->vec4f {return {{LENS}}();}
 fn stage_settings()->vec4f {return {{STAGE}}();}

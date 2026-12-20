@@ -4,7 +4,7 @@ fn plume()->vec4f {return {{PLUME}}();}
 fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
 {{GRID}}
 struct Mote { p:vec4f, d:vec4f }
-fn arc_settings()->vec4f{return {{ARC}}(frame.eye.w);}
+fn arc_settings()->vec4f{return burrow_drive(0u).curve;}
 fn rest_valves()->vec4f{return {{VALVES}}();}
 fn stage_settings()->vec4f{return {{STAGE}}();}
 {{SCORE}}
@@ -53,8 +53,8 @@ fn inward(u:f32,a:f32,r:vec4f,h:vec4f,throat:BurrowFrame,t:f32)->vec3f {
 fn throat_end(t:f32,phi:f32,r:f32)->vec3f {
     let q=clamp(t*24.,0.,312.);
     let tick=min(311u,u32(q));
-    let a=burrow_pose({{ARC}}(f32(tick)/24.).x-3.,tick+1u);
-    let b=burrow_pose({{ARC}}(f32(tick+1u)/24.).x-3.,tick+2u);
+    let a=burrow_pose(burrow_drive(tick+1u).curve.x-3.,tick+1u);
+    let b=burrow_pose(burrow_drive(tick+2u).curve.x-3.,tick+2u);
     let d=r*vec2f(cos(phi),sin(phi));
     return mix(a.p+a.front*d.x+a.across*d.y,b.p+b.front*d.x+b.across*d.y,q-f32(tick));
 }

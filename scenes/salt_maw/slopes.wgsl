@@ -25,13 +25,14 @@ fn ring_settings()->vec2f{return {{BANDS}}();}
 {{FOLLOW}}
 {{OVALIZE}}
 {{ANATOMY}}
+{{FITTED}}
 @compute @workgroup_size(64) fn survey(@builtin(global_invocation_id) id:vec3u){
     let mobility={{COATING}}();
     if FlightStamp[9].x<.5 || FlightStamp[9].y<.5 || mobility.x*mobility.z<=0. {return;}
     let i=id.x;
     let tick=24u+i/6144u;
     let t=f32(tick)/24.;
-    let pose=Pose({{ARC}}(t),valve_at(t),t,tick+1u);
+    let pose=fitted_pose(tick+1u,t);
     // 0.8 m is exactly five rows in the uncut chart.
     let node=mantle(f32(i%96u)/96.,85.+5.*f32(i/96u%64u),pose);
     RunoffSurface[i]=vec4f(node.pos.xyz,node.uv.y);
