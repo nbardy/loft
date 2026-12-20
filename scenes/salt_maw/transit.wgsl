@@ -99,7 +99,7 @@ fn deposit_cloud(p:vec3f,mass:f32){
     AirGrains[i]=Mote(vec4f(0),vec4f(0));
     let st=stage_settings();
     let t=event_time();
-    if st.x==0. || st.y==0. || t<1. || t>10.91 {return;}
+    if st.x==0. || st.y==0. || t<1. || t>spray_end() {return;}
     var mass=780./49152.;
     let k=hash_u(i);
     let r=vec4f(rnd(k),rnd(k+1u),rnd(k+2u),rnd(k+3u));
@@ -108,7 +108,7 @@ fn deposit_cloud(p:vec3f,mass:f32){
     var q=vec3f(0);
     var scale=.016+.041*h.x*h.x;
     var pale=.51+.57*h.w;
-    if i<98304u {
+    if i<98304u || diving() {
         let f=Flights[i];
         mass=f.record.y*(1360./393216.);
         let age=t-f.start.w;

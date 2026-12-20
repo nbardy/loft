@@ -113,3 +113,9 @@ board absorption 103 "The thickness of the living wall" "Down the page more ligh
 board resonance 104 "Light caught a second time" "Include more of the two diffuse returns down the page. The columns amplify their contribution before the print curve." 4 736 630
 board furnace 105 "Where the red gathers" "At the left, the earlier painted return. To the right, increase the contribution from paired surfaces, real wall thickness and diffuse reflection." 4 764 832
 board torch 106 "Moving the cavity past the sun" "Watch the warm patch change sides as the jaw tips forward. Compare the earlier accent, a mixed solution and the new light alone." 3 822 514
+board dive 107 "Over and under" "After the common breach the lips close. The head bores into the next dune, the rest of the body passes along the arch and the whole curve subsides." 3 908 510
+board spans 108 "Four heights between the same two holes" "The span stays at 31.5 metres. Raising the first tangent makes room for a taller and longer arc. Each row has the same entry speed." 6 664 472
+board pierce 109 "A second breach in reverse" "The eye stays on the strike as the jaw shortens, the point goes under and the advancing shoulder throws sand clear." 3 864 498
+board recoil 110 "The recoil of the bank" "Five impulses, one debit of 680 cubic metres. Read across a row to see what stays aloft as the head disappears." 4 822 470
+board wake 111 "The last exposed ring" "The clearance shrinks. Follow the bridge below the dune from the horizon, above the shoulder and high over the two openings." 3 796 480
+board choice 112 "Feed or dive" "A single opening gesture. Left, a long pull and a recovery. Right, the terminal dive. Read each pair at the same time from the same camera." 2 1088 612

@@ -125,7 +125,10 @@ fn mantle(turn:f32,y:f32,pose:Pose)->Node {
     // Carrying the shear from the cut edge down the neck made the normal
     // stencil span half a fold, producing a checkerboard in raking light.
     if y<400. {
-        let q=mix(-55.,9.,y/400.);
+        // Keep a buried tail when the head passes the second opening.
+        // Only redistribute samples on the uncut part of the chart.
+        let original=mix(-55.,9.,y/400.);
+        let q=original-max(0.,pose.arc.x-48.)*(1.-smoothstep(-55.,-17.,original));
         let s=q+(edge-9.)*smoothstep(-6.,9.,q);
         return tissue(a,s,edge,1.,0.,pose);
     }

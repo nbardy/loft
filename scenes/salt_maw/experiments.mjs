@@ -391,3 +391,27 @@ plan('absorption',[.32,.57,.94,1.43,2.36].flatMap(absorption=>[-.43,-.05,.35,.97
 plan('resonance',[0,.49,1,1.61,2].flatMap(bounces=>[0,.64,1.5,3.3].map(return_gain=>['Pass '+bounces+'   /   Return '+return_gain,{...sectionCam,absorption:1.02,bounces,return_gain,sun:-.641,altitude:.77,elevation:.35,height:25}])),'736x630')
 plan('furnace',[-.52,-.25,.055,.337,.612,1.027].flatMap(sun=>[0,.42,.78,1].map(exchange=>[Math.round(57.3*sun)+' deg   /   Exchange '+exchange,{...highLip,sun,exchange}])),'764x832')
 plan('torch',[1.92,3.28,4.11,5.88,7.27,8.51,10.89].flatMap(t=>[0,.6,1].map(exchange=>[t.toFixed(2)+' s   /   Exchange '+exchange,{...highLip,action:1,sway:.8,exchange,closeup:1,height:34,rise:.019,pan:0,elevation:.136,yaw:-.43-.98*Math.min(1,Math.max(0,(t-5)/1.8)),sun:-.23,ejecta:.87},t])),'822x514')
+
+const plunge={...highLip,action:3,sway:.84,bank:.091,dust:.83,opacity:1.26,backlight:1.043,exchange:.568,grain:.54,
+  grain_depth:2.49,ejecta:1.076,shutter:.0108,sun:.268,altitude:.388,arch:.144,kick:1,wind_x:-1.86,wind_z:.59}
+const spans=[-.26,-.075,.144,.315]
+const headOn={height:48,pan:-.453,rise:-.112,yaw:.08,elevation:.17}
+const archProof=[]
+function proof18(live,t,dump){
+ archProof.push({id:'diveproof'+String(archProof.length).padStart(3,'0'),label:dump+'    /    '+t,t,live:{...plunge,...headOn,...live},size:'512x288',dump})
+}
+for(const arch of spans){
+ for(const dump of ['BurrowSpine','Flights','LandingGrid','SandPatch'])proof18({arch},7.5,dump)
+ for(const t of [6.58,7.03,13])proof18({arch},t,'Shell')
+}
+proof18({action:1},7.5,'BurrowSpine')
+proof18({action:1},7.5,'Flights')
+proof18({arch:spans[0],sun:-1.87},9.75,'LandingGrid')
+writeFileSync(resolve(root,'diveproof.json'),JSON.stringify(archProof,null,2))
+const downTimes=[0,.93,1.61,2.37,3.26,3.87,4.72,5.11,5.55,5.97,6.31,6.62,6.86,7.12,7.37,7.69,8.05,8.46,8.93,9.34,9.79,10.19,10.59,11.04,11.56,12.24,13]
+plan('dive',downTimes.map(t=>[t.toFixed(2)+' s',{...plunge,action:4},t]),'908x510')
+plan('spans',spans.flatMap(arch=>[5.42,6.09,6.67,7.32,8.2,10.28].map(t=>[t.toFixed(2)+' s   /   '+Math.round(15.75*(1+Math.sin(arch))/Math.cos(arch)*10)/10+' m',{...plunge,...headOn,arch,yaw:-.038,height:56,pan:-.39,rise:-.06,sun:-.055,channel:1},t])),'664x472')
+plan('pierce',[6.34,6.78,7.08,7.39,7.81,8.34,8.76].flatMap(t=>[[-2.45,.217],[-1.16,.062],[-.38,-.014]].map(([yaw,elevation])=>[t.toFixed(2)+' s   /   '+Math.round(57.3*yaw)+' deg',{...plunge,closeup:2,height:33,rise:.232,pan:0,yaw,elevation,sun:-.368,altitude:.274},t])),'864x498')
+plan('recoil',[.43,.7,1,1.23,1.43].flatMap(kick=>[7.24,7.83,8.42,9.01].map(t=>['Kick '+kick+'    /    '+t.toFixed(2)+' s',{...plunge,kick,closeup:2,height:43,rise:.18,pan:.195,yaw:-.315,elevation:.074,sun:.57},t])),'822x470')
+plan('wake',[6.62,7.29,7.96,8.63,9.30,9.97,10.64,11.31,11.98,12.65].flatMap(t=>[[-.25,.091],[.184,.782],[.47,1.424]].map(([yaw,elevation])=>[t.toFixed(2)+' s   /   '+Math.round(57.3*elevation)+' deg',{...plunge,...headOn,elevation,yaw,pan:-.419,rise:elevation>.5?-.04:-.112,sun:.66,altitude:.27,height:54},t])),'796x480')
+plan('choice',[4.48,5.44,6.4,7.36,8.32,9.28,10.24,11.2,12.16,13].flatMap(t=>[1,3].map(action=>[(action===1?'Feed':'Dive')+'    /    '+t.toFixed(2)+' s',{...plunge,action,...headOn,pan:-.286,height:69,rise:.031,sun:.17,elevation:.166},t])),'1088x612')

@@ -107,19 +107,53 @@ fn from_mantle(i:u32,start:f32)->Launch {
     let v=vec3f(fling.x,clamp(fling.y,-14.,17.),fling.z);
     return Launch(p+n*offset,v,pose.time,1.);
 }
+fn impact_skin(a:f32,s:f32,tick:u32)->vec3f {
+    let pose=pose_at(tick);
+    let edge=cleft(a,pose);
+    return tissue(a,min(s,edge),edge,1.,0.,pose).pos.xyz;
+}
+fn from_impact(i:u32,t:f32)->Launch {
+    let k=hash_u(i+9171u);
+    let clump=i/83u;
+    let a=TAU*rnd(clump+882u)+.087*(rnd(k)-.5);
+    let tick=u32(round(24.*t));
+    let route={{DIVE}}();
+    let pose=pose_at(tick);
+    let s=route.y-pose.arc.x;
+    // Differentiate the same material station. Moving the sample with
+    // the crossing would miss the downward speed of the passing skin.
+    let p=impact_skin(a,s,tick);
+    let v=12.*(impact_skin(a,s,tick+1u)-impact_skin(a,s,tick-1u));
+    let contact=p.xz-BITE;
+    let axis=contact*inverseSqrt(max(.001,dot(contact,contact)));
+    let crosswind=vec2f(-axis.y,axis.x);
+    let radius=max(length(contact),2.2)+.34+1.26*rnd(k+1u);
+    let pos=BITE+axis*radius;
+    let down=clamp(-v.y,3.,16.);
+    let plume=.5+.5*sin(5.*a+1.1*sin(7.*a)+.66*cos(2.*a));
+    let kick=route.w*(.76+.26*rnd(clump+624u)+.17*rnd(k+2u));
+    let push=kick*(.65+.41*rnd(clump+148u))*(2.31+.49*down)*{{WEATHER}}().z;
+    let scatter=.41*v.xz+push*(axis+crosswind*(.27*rnd(k+3u)-.135));
+    let up=clamp(kick*(2.+down*(.25+.81*plume)),3.4,17.34);
+    return Launch(vec3f(pos.x,forecast(pos,t)+.036,pos.y),vec3f(scatter.x,up,scatter.y),t,3.);
+}
 @compute @workgroup_size(64) fn eject(@builtin(global_invocation_id) id:vec3u){
-    if FlightStamp[9].x<.5 || FlightStamp[9].y<.5 {return;}
+    if FlightStamp[9].x<.5 {return;}
     let i=id.x;
+    let impact_slot=i>=98304u;
+    if FlightStamp[9].y<.5 || (impact_slot && !diving()) {Flights[i]=Ejection();return;}
     let little=i>=49152u;
-    let mass=select(7u,1u,little);
+    let mass=select(select(7u,1u,little),4u,impact_slot);
     // 5999 and 49152 are coprime. Stratification removes visible and
     // measurable jumps of mass when a whole angular cluster launches.
     let u=(f32((i*5999u)%49152u)+.5)/49152.;
-    let depart=1.+1.28*(.5-sin(asin(1.-2.*u)/3.));
+    let q=.5-sin(asin(1.-2.*u)/3.);
+    let depart=select(1.+1.28*q,6.72+1.36*q,impact_slot);
     let wind={{WEATHER}}().xy;
     let drift=vec3f(wind.x,0,wind.y);
     var packet:Launch;
-    if little && rnd(i+7342u)<{{FLIGHT}}().x {packet=from_mantle(i,depart);}
+    if impact_slot {packet=from_impact(i,depart);}
+    else if little && rnd(i+7342u)<{{FLIGHT}}().x {packet=from_mantle(i,depart);}
     else {packet=from_vent(i,depart,0.);}
     let hit=impact(packet.p,packet.v,drift,packet.time);
     let end=ballistic_grain(packet.p,packet.v,hit)+drift*wind_time(hit);

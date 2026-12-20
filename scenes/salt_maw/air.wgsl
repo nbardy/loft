@@ -52,7 +52,7 @@ fn powder(p:vec3f,t:f32)->vec2f {
         spray=smoothstep(1.,1.34,t)*exp(-dr*dr-dy*dy-.56*age)*(.48+.52*plume);
     }
     var pull=0.;
-    if t>7.03 && t<10.56 && length(p.xz-vec2f(-31.,1.))<18. {
+    if !diving() && t>7.03 && t<10.56 && length(p.xz-vec2f(-31.,1.))<18. {
         let local=p.xz-vec2f(-31.5,1.1);
         let u=saturate((10.6-length(local))/8.8);
         let age=saturate((t-.85*u-7.03)/2.68);
@@ -61,6 +61,13 @@ fn powder(p:vec3f,t:f32)->vec2f {
     }
     let whorl=vec3f(p.x-1.9*t,p.y-.85*t-5.7*max(t-7.,0.),p.z);
     let density=grain3(whorl*.24)+.44*grain3(whorl*.59)+.21*grain3(whorl*1.22);
+    if diving() {
+        let age=max(0.,t-6.72);
+        let vapour=smoothstep(6.62,7.85,t)-smoothstep(8.37,12.96,t);
+        let fringe=(length(p.xz-BITE-wind*wind_time(age))-(5.+3.44*age))/(3.74+2.1*age);
+        let halo=vapour*exp(-fringe*fringe-p.y*p.y/(18.+5.*age));
+        return vec2f(.16*curtain+.143*halo,.57*spray)*smoothstep(.36,1.26,density);
+    }
     let lift=select(1.,.15+.72*{{CURRENT}}().w,{{CURRENT}}().x>.5);
     return vec2f(.16*curtain+.065*blow*lift,.57*spray+.43*pull*lift)*smoothstep(.36,1.26,density);
 }
@@ -122,9 +129,9 @@ fn develop_linear(hdr:vec3f)->vec3f {
     if st.y>0. && st.z>0. {
         let begin=max(0.,dot(c.aim-eye,ray)-60.);
         let end=min(distance_m,begin+120.);
-        let active_event=st.x>.5 && t>.94 && t<11.41;
-        let has_grains=active_event && clouds.x>0. && t<10.91;
-        let local=has_grains && t>=7.03 && t<=10.84;
+        let active_event=st.x>.5 && t>.94 && t<spray_end()+.5;
+        let has_grains=active_event && clouds.x>0. && t<spray_end();
+        let local=!diving() && has_grains && t>=7.03 && t<=10.84;
         let steps=select(select(40u,72u,has_grains),116u,local);
         let wide=max(0.,end-begin)/f32(steps);
         let centre=dot(vec3f(-31.5,6.11,1.1)-eye,ray);

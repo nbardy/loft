@@ -22,7 +22,9 @@ for(let i=0;i<321*12;i++)peak=Math.max(peak,Math.abs(spine[i]-spine[321*12*(1+ti
 assert(peak<.001,'Timeline and active pose disagree')
 const results=[]
 for(const [a,b,c] of [[0,4,5],[7,8,9],[10,11,12]]){
- const f=array(a),u=array(b,Uint32Array),bed=array(c)
+ const all=array(a),u=array(b,Uint32Array),bed=array(c)
+ const f=all.subarray(0,98304*12)
+ assert(all.subarray(98304*12).every(v=>v===0),'Dive history leaked into the feeding take')
  assert.equal(f.length,98304*12);assert.equal(u.length,961849);assert.equal(bed.length,961536*2)
  const unit=1360/(49152*8),q=unit/256
  const buckets=()=>Array(313).fill(0)

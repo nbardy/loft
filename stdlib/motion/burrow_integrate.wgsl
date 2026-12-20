@@ -9,7 +9,7 @@ fn integrate_spine(sec:f32,base:u32){
     let right=vec3f(1,0,0);
     var axis=sin(launch.z)*right+cos(launch.z)*lift;
     var side=cos(launch.z)*right-sin(launch.z)*lift;
-    var p=vec3f(launch.x,0,launch.y);
+    var p=vec3f(launch.x,{{LEVEL}}(sec),launch.y);
     var previous={{BEND}}(0.,sec);
     BurrowSpine[base]=BurrowStation(vec4f(p,0),vec4f(axis,0),vec4f(side,0));
     for(var i=1u;i<=320u;i++){

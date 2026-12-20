@@ -58,7 +58,7 @@ fn locate(a:Address)->u32 {return a.start+a.y*(a.nx+1u)+a.x;}
 fn hidden(a:Address)->bool{
     if a.start<150721u {return false;}
     if stage_settings().y==0. || channel_id()!=0. {return true;}
-    return a.start>=200322u && ({{CURRENT}}().x>.5 || stage_settings().w==0. || event_time()<7.03 || event_time()>10.57);
+    return a.start>=200322u && (diving() || {{CURRENT}}().x>.5 || stage_settings().w==0. || event_time()<7.03 || event_time()>10.57);
 }
 @vertex fn sun_vertex(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
     let a=addr(i);

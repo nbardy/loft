@@ -25,7 +25,7 @@ fn muscle_time()->f32{return select(-12.,event_time(),stage_settings().x>.5);}
 {{RUGAE}}
 {{ANATOMY}}
 fn plant(d:Node,t:f32)->Node {
-    if t<6.8 || t>10.65 || d.uv.y< -9. {return d;}
+    if diving() || t<6.8 || t>10.65 || d.uv.y< -9. {return d;}
     let p=d.pos.xyz;
     let response={{FEEDING}}().x*smoothstep(-9.,-1.,d.uv.y)*smoothstep(6.8,7.44,t)*(1.-smoothstep(9.69,10.65,t));
     let gap=bed(p.xz,t)-p.y;

@@ -48,7 +48,7 @@ fn sunlight(p:vec3f)->f32 {
     let local=3.*(unit*offset.x*footprint.x+transverse*offset.y*footprint.y);
     let pos=project(p+local.x*c.right+local.y*c.up);
     let light=sunlight(p)*mix(1.,light_at(p).z,weight);
-    let current=select(0.,1.,{{CURRENT}}().x>.5 && idx/6u>=98304u);
+    let current=select(0.,1.,!diving() && {{CURRENT}}().x>.5 && idx/6u>=98304u);
     let pale=mote.d.w;
     let gleam=current*plume().z*(.21+.67*pow(saturate(.5-.5*dot(c.back,key())),6.))*pow(saturate(pale-.18),3.);
     let tau=plume().y*radius*radius/(footprint.x*footprint.y);

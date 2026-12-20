@@ -7,10 +7,11 @@
 # one interval, expressed in the moving frame. Each interval is an arc of
 # exactly 0.25 m. Include burrow.wgsl in consumers to sample between rows.
 pub struct BurrowStation { origin: v4, axis: v4, across: v4 }
+fn surface_level(sec:f) -> f { 0 }
 pub schedule burrow(launch,bend) {
   table(BurrowSpine,row: BurrowStation,capacity: 321)
   pass transport_spine reads [FrameUniform] writes [BurrowSpine] {
-    dispatch("burrow_integrate.wgsl","transport",1,launch: launch,bend: bend)
+    dispatch("burrow_integrate.wgsl","transport",1,launch: launch,bend: bend,level: surface_level)
   }
 }
 
@@ -18,8 +19,14 @@ pub schedule burrow(launch,bend) {
 # Use this when a body launches something whose origin must stay fixed
 # while the animal moves. The history is defined even after a time seek.
 pub schedule burrow_history(launch,bend) {
+  burrow_at(launch,bend,surface_level)
+}
+
+# Keep arc station and the height of its support independent. This allows
+# the entire track to settle while material continues to travel along it.
+pub schedule burrow_at(launch,bend,level) {
   table(BurrowSpine,row: BurrowStation,capacity: 100794)
   pass transport_spine reads [FrameUniform] writes [BurrowSpine] {
-    dispatch("burrow_integrate.wgsl","record",10,launch: launch,bend: bend)
+    dispatch("burrow_integrate.wgsl","record",10,launch: launch,bend: bend,level: level)
   }
 }

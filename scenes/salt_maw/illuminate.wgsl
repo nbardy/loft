@@ -39,14 +39,15 @@ fn sun_coverage(p:vec3f)->f32 {
     let ctrl={{CLOUDS}}();
     let st=stage_settings();
     let t=event_time();
-    if st.x<.5 || st.y<=0. || st.z<=0. || t<1. || t>10.91 || ctrl.x==0. {
+    if st.x<.5 || st.y<=0. || st.z<=0. || t<1. || t>spray_end() || ctrl.x==0. {
         HazeField[j]=vec2u(0u,bitcast<u32>(1.));
         return;
     }
     let i=vec3i(i32(j%96u),i32((j/96u)%64u),i32(j/6144u));
     let box=cloud_box();
     let p=box.xyz+box.w*(vec3f(i)+.5);
-    let opacity=ctrl.y/(box.w*box.w*box.w)*mix(1.,{{FEEDING}}().w,smoothstep(6.84,7.34,t));
+    let uptake=select(smoothstep(6.84,7.34,t),0.,diving());
+    let opacity=ctrl.y/(box.w*box.w*box.w)*mix(1.,{{FEEDING}}().w,uptake);
     let sigma=opacity*filtered_density(i);
     let l=key();
     // The tap at the origin contributes half the optical path. Finish

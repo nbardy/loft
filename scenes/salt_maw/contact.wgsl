@@ -25,7 +25,7 @@ fn patch_domain()->vec4f {return {{DOMAIN}}();}
 @compute @workgroup_size(64) fn impress(@builtin(global_invocation_id) id:vec3u){
     let i=id.x;
     if i>=150721u || FlightStamp[9].x<.5 {return;}
-    if FlightStamp[9].y<.5 || i/241u<282u || (i/241u>537u && i<139057u) {
+    if diving() || FlightStamp[9].y<.5 || i/241u<282u || (i/241u>537u && i<139057u) {
         ContactLog[i]=vec4u(0);return;
     }
     // Use material vertices, never projected pixels. This is a history

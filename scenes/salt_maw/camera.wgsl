@@ -3,7 +3,8 @@ fn camera()->Camera {
     let a=arc_settings();
     var c=lens_settings();
     var offset=stop_settings().xy;
-    if stage_settings().x>1.5 {
+    let mode=stage_settings().x;
+    if mode>1.5 && mode<=2.5 {
         // Follow the exposed arc. Leave room for the delayed upper valve,
         // then lift the eye to see over the near bank during the bite.
         let t=event_time();
@@ -12,6 +13,14 @@ fn camera()->Camera {
         let sink=smoothstep(6.,8.1,t)-smoothstep(9.2,12.4,t);
         c=vec4f(-.21+.4*turn,-.019-.04*upstroke+.34*turn,53.+9.*upstroke-20.*sink,0.);
         offset=vec2f(-.08-.43*turn,-.095+.16*upstroke-.21*sink);
+    }
+    if mode>3.5 {
+        let t=event_time();
+        let top=smoothstep(.63,3.43,t);
+        let dip=smoothstep(4.49,7.69,t);
+        let settle=smoothstep(8.,12.55,t);
+        c=vec4f(-.19+.43*dip,-.028-.038*top+.267*dip+.114*settle,55.+13.*top-16.*dip-10.*settle,0.);
+        offset=vec2f(-.08-.322*dip-.057*settle,-.086+.184*top-.208*dip-.287*settle);
     }
     let head=burrow_frame(a.x);
     let right=vec3f(cos(c.x),0,-sin(c.x));
