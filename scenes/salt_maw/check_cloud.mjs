@@ -19,7 +19,8 @@ for(let run=0;run<jobs.length;run+=6){
  const grains=view(get(run+5))
  assert.equal(original.byteLength,491520*8)
  assert.equal(raw.length,491520*4)
- assert.equal(grains.byteLength,147456*32)
+ assert([147456,221184].includes(grains.byteLength/32),'Unknown particle table')
+ assert(get(run+5).subarray(147456*32).every(x=>x===0),'Diving spray leaked into the feeding take')
  const {t,live}=jobs[run].args
  const pitch=t>=7?live.intake_cell??1:1
  const opacity=live.opacity*(t>7.34?live.intake_dust??1:1)/(pitch**3)

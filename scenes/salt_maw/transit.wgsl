@@ -14,6 +14,7 @@ fn stage_settings()->vec4f{return {{STAGE}}();}
 @group(1) @binding(4) var<storage,read> SandPatch:array<vec2f>;
 @group(1) @binding(5) var<storage,read> Flights:array<Ejection>;
 @group(1) @binding(6) var<storage,read> Sources:array<vec4f>;
+@group(1) @binding(7) var<storage,read> Pressure:array<u32>;
 fn patch_domain()->vec4f {return {{DOMAIN}}();}
 fn bed_mix()->f32 {return {{MIXING}}();}
 fn climate()->vec4f {return {{WEATHER}}();}
@@ -94,12 +95,14 @@ fn deposit_cloud(p:vec3f,mass:f32){
         atomicAdd(&DustDensity[voxel_id(cell)],units);
     }
 }
+{{HOPS}}
 @compute @workgroup_size(128) fn transit(@builtin(global_invocation_id) id:vec3u){
     let i=id.x;
     AirGrains[i]=Mote(vec4f(0),vec4f(0));
     let st=stage_settings();
     let t=event_time();
     if st.x==0. || st.y==0. || t<1. || t>spray_end() {return;}
+    if i>=147456u {saltation(i,t);return;}
     var mass=780./49152.;
     let k=hash_u(i);
     let r=vec4f(rnd(k),rnd(k+1u),rnd(k+2u),rnd(k+3u));

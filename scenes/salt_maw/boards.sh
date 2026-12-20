@@ -124,3 +124,7 @@ board rimwake 114 "Slip at the near edge" "Look along the low bank. Grains lifte
 board afterimage 115 "Footprint of a disappearing arch" "Clay from overhead. The same circle of falling sand surrounds the second opening. Read across for the effect of pressure beneath the body." 3 962 536
 board relief19 116 "The imprint of the arc" "The taller bridge takes longer to reach the bed. Follow the last glint of sun through six moments and four heights of the arch." 6 710 482
 board reliefmap 117 "Two vents, one bed" "Height relative to the undisturbed dune. Orange rises, blue recedes. Contours are half a metre apart. The material shifts under the arch." 3 762 426
+board saltation 118 "Running over the last ring" "The right two columns draw the loose surface layer as it tumbles back. One hop cannot last a second. The sand keeps moving after the arch has gone." 3 904 508
+board avalanches 119 "Where the bank slips" "Follow the same three settings from a higher camera. Look at the light along the near edge as the rim of the hole falls inward." 3 862 485
+board drifts 120 "Dust, particles and distance" "An overhead print followed by the dust opacity, visible grains and their distance from the eye. A bright ring follows pressure from two openings to one." 4 774 436
+board nearbank 121 "The shoulder leaves the light" "Five views across a moving ridge. Read each row left to right. The last glint of sand stays illuminated in the hollow." 4 808 466

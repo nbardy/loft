@@ -83,6 +83,8 @@ param arch: f = 0.144 in -0.28..0.33
 param kick: f = 1 in 0.4..1.45
 param heave: f = 3.8 in 0..7
 fn push() -> f { heave }
+param saltation: f = 1 in 0..3
+fn loose_grains() -> f { saltation }
 fn crossing(a:f,k:f) -> v4 = wgsl(a:f,k:f) -> v4 {
     let radius=15.75/cos(a);
     return vec4f(a,radius*(3.14159265+2.*a),radius*(1.+sin(a))*cos(.051),k);
@@ -254,13 +256,14 @@ schedule Main {
       terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
   table(DustDensity,row: PrintRow,capacity: 491520)
-  table(AirGrains,row: Mote,capacity: 147456)
+  table(AirGrains,row: Mote,capacity: 221184)
   table(HazeField,row: Beam,capacity: 491520)
   pass clear_air reads [FrameUniform] writes [DustDensity] {
     dispatch("clear_air.wgsl","clear_air",3840)
   }
-  pass drift reads [FrameUniform,SandHistory,BurrowSpine,SandPatch,Flights,Sources] writes [DustDensity,AirGrains] {
-    dispatch("transit.wgsl","transit",1152,arc: arc,stage: stage,valves: valves,clouds: fog_settings,feeding: feeding,current: current,
+  pass drift reads [FrameUniform,SandHistory,BurrowSpine,SandPatch,Flights,Sources,Pressure] writes [DustDensity,AirGrains] {
+    dispatch("transit.wgsl","transit",1728,arc: arc,stage: stage,valves: valves,clouds: fog_settings,feeding: feeding,current: current,
+      saltation: loose_grains,hops: "saltation.wgsl",
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",plume: plume,grid: "voxel.wgsl",
       domain: domain,weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
       terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
@@ -305,7 +308,7 @@ schedule Main {
     draw("clear_grains.wgsl","screen","empty",vertices: 3,cull: none)
   }
   pass grains reads [FrameUniform,BurrowSpine,AirGrains,HazeField,SunMap,Z] writes [GrainLayer] {
-    draw("grains.wgsl","scatter","grain_color",vertices: 884736,cull: none,blend: additive,
+    draw("grains.wgsl","scatter","grain_color",vertices: 1327104,cull: none,blend: additive,
       arc: arc,lens: lens,stops: stops,mode: mode,stage: stage,valves: valves,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",camera: "camera.wgsl",
       clouds: fog_settings,plume: plume,grid: "voxel.wgsl",volume: "volume.wgsl",noise: "../../stdlib/noise/value3.wgsl",current: current)

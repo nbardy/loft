@@ -430,3 +430,21 @@ plan('rimwake',bankTimes.flatMap(t=>[0,3.8,6.5].map(heave=>[t.toFixed(2)+' s   /
 plan('afterimage',[9.56,10.37,10.87,11.42,12,13].flatMap(t=>[0,3.8,6.8].map(heave=>[t.toFixed(2)+' s   /   Pressure '+heave,{...lastBank,yaw:.01,height:40,pan:-.538,rise:-.15,elevation:1.494,heave,channel:18,altitude:.36,sun:.88},t])),'962x536')
 plan('relief19',spans.flatMap(arch=>[9.69,10.19,10.69,11.19,11.69,13].map(t=>[t.toFixed(2)+' s   /   '+Math.round(15.75*(1+Math.sin(arch))/Math.cos(arch)*10)/10+' m',{...lastBank,yaw:.302,height:32,pan:-.57,rise:-.43,elevation:.369,arch,heave:5.4,altitude:.23,sun:.42},t])),'710x482')
 plan('reliefmap',[7.54,8.39,9.46,10.16,10.71,11.23,11.65,12.35,13].flatMap(t=>[0,3.8,6.8].map(heave=>[t.toFixed(2)+' s   /   Pressure '+heave,{...lastBank,yaw:.0,height:43,pan:-.5,rise:-.116,elevation:1.54,heave,channel:19},t])),'762x426')
+
+const crest20={...lastBank,yaw:-.289,elevation:.267,pan:.337,closeup:2,height:19,rise:.13,dust:.739,grain:.364,
+  sun:-.031,altitude:.318,heave:3.8,shutter:.018,kick:.767,ejecta:1.34,grain_depth:2.61}
+const pourTimes=[8.45,9.36,9.92,10.43,10.86,11.3,11.74,12.18]
+const pressureCamera={...lastBank,yaw:.082,elevation:.498,pan:-.659,closeup:0,height:31.6,rise:-.384,dust:.68,sun:.48,altitude:.214,kick:.66}
+plan('saltation',pourTimes.flatMap(t=>[0,1,2.72].map(saltation=>[t.toFixed(2)+' s   /   Hop '+saltation,{...crest20,saltation},t])),'904x508')
+plan('avalanches',pourTimes.flatMap(t=>[0,1,2.72].map(saltation=>[t.toFixed(2)+' s   /   Hop '+saltation,{...pressureCamera,saltation},t])),'862x485')
+plan('drifts',pourTimes.flatMap(t=>[0,2,4,5].map(cloud_view=>[t.toFixed(2)+' s   /   '+['Print','','Dust','','Solid grains','Distance'][cloud_view],{...pressureCamera,yaw:-.048,elevation:.94,rise:-.121,height:38,pan:-.562,cloud_view,saltation:2.18},t])),'774x436')
+plan('nearbank',[[1.61,.24],[-.51,.25],[-.19,.62],[.574,.184],[.12,1.42]].flatMap(([yaw,elevation])=>[10.25,10.81,11.24,11.63].map(t=>[Math.round(57.3*yaw)+' deg   /   '+t.toFixed(2)+' s',{...crest20,closeup:0,yaw,elevation,height:22,pan:(-21.75*Math.cos(yaw)+4.9*Math.sin(yaw))/22,rise:Math.max(-.96,(-14*Math.cos(elevation)+Math.sin(elevation)*(21.75*Math.sin(yaw)+4.9*Math.cos(yaw)))/22),saltation:2.21,heave:4.27,sun:-.38,altitude:.291},t])),'808x466')
+const saltproof=[]
+for(const [i,[name,t,saltation,more]] of [
+ ['Pressure',10.58,1],['SandPatch',10.58,1],['SandPatch',9.36,0],
+ ['AirGrains',10.58,1],['AirGrains',10.562,1],['AirGrains',10.58,0],['AirGrains',10.58,1,{yaw:.84,sun:1.71}],
+ ['DustDensity',10.58,0],['DustDensity',10.58,1],['DustDensity',10.58,2],
+ ...[5.48,7.64,8.47,9.54,10.94,11.48,12.15].map(t=>['AirGrains',t,1]),
+ ['AirGrains',10.58,1,{action:1}]
+].entries())saltproof.push({id:'s'+String(i).padStart(2,'0'),label:name,size:'418x244',t,dump:name,live:{...crest20,saltation,...more}})
+writeFileSync(resolve(root,'saltproof.json'),JSON.stringify(saltproof,null,2))
