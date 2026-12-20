@@ -6,6 +6,7 @@ struct Mote { p:vec4f, d:vec4f }
 @group(1) @binding(1) var<storage,read> AirGrains:array<Mote>;
 @group(1) @binding(2) var<storage,read> Flights:array<Ejection>;
 fn plume()->vec4f {return {{PLUME}}();}
+fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
 {{GRID}}
 fn add_cloud(cell:u32,units:u32){atomicAdd(&Pebbles[cell],units);}
 {{MASS}}
@@ -16,5 +17,5 @@ fn add_cloud(cell:u32,units:u32){atomicAdd(&Pebbles[cell],units);}
     let p=AirGrains[i].p;
     let record=Flights[i].record;
     if p.w==0. || record.z!=4. {return;}
-    deposit_cloud(p.xyz,record.y*(1360./393216.)*(1.-front.w));
+    deposit_cloud(p.xyz,record.y*(1360./393216.)*(1.-front.w),0u);
 }

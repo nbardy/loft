@@ -1229,3 +1229,27 @@ plan('winnow',instants48.flatMap(t=>[0,.225,.375,.625,1].map(winnow=>[t+' s    /
 plan('embers',[2.054,2.573,3.178,3.81,4.55].flatMap(t=>[4,6.7,9.4,12].map(settle_mps=>[t+' s    /    '+settle_mps+' m/s',{...edges48,settle_mps},t])),'983x656')
 plan('eddy',[-6.5,-3.2,0,3.2,6.5].flatMap(wind_x=>[2.089,2.683,3.427,4.15].map(t=>[wind_x+' m/s    /    '+t+' s',{...winnow48,winnow:.584,wind_x,wind_z:.025,stock:11,exposure:.18},t])),'922x499')
 plan('separate',[1.517,2.038,2.629,3.248,4.059,4.682].flatMap(t=>[[0,'Print'],[3,'Powder'],[4,'Clods'],[9,'Extinction']].map(([cloud_view,name])=>[t+' s    /    '+name,{...edges48,sun:1.142,cloud_view},t])),'913x607')
+
+const cross49={...winnow48,...stress48,wind_x:-1.336,wind_z:-2.37,settle_mps:12,closeup:2,pan:-.031,rise:.123,elevation:.156,yaw:-1.378,
+  focal_mm:40.78,height:22.7,reach:14.47,bias:.493,sun:1.94,altitude:.352,intake_dust:.81,grain:.332,foredune:0}
+const flow49=['Low','High','Until','After','At','Wide','Dark','Left','North','Overlap','Dive','Only','Noon']
+const through49=[
+ [{...stress48,settle_mps:4},6.998],[stress48,6.998],[{},6.999],[{},7.001],[{},7.19],[{intake_cell:.85},7.19],[{intake_dust:0},7.19],
+ [{wind_x:-4.116,wind_z:-.287},7.14],[{wind_x:-6.75,wind_z:4.91},7.14],[{wind_x:-1.,wind_z:-1.81},7.286],[{action:3,saltation:0},7.19],
+ [{},8.51],[{altitude:1.119,sun:.187},7.19]]
+logTables('veilproof',{...cross49,cloud_view:10,grain:0,diffusion:0,rays:2,reflection_rays:2},
+ through49.map(([p,t],i)=>[flow49[i],p,t,'HazeField DustDensity AirGrains']),'383x241')
+const angles49=[['West',-1.336,-2.37],['East',-4.116,-.287],['South',-6.75,4.91],['North',-1.,-1.81]]
+plan('twilight',[6.783,6.999,7.104,7.221,7.353,7.567].flatMap(t=>angles49.map(([name,wind_x,wind_z])=>[
+ t+' s    /    '+name,{...cross49,wind_x,wind_z,cloud_view:11},t])),'939x581')
+plan('handful',[6.16,6.712,7.145,7.51,8.235,9.178].flatMap(t=>[[-1.378,.156],[-2.572,.244],[-.727,.178],[.318,.567]].map(([yaw,elevation])=>[
+ t+' s    /    '+Math.round(yaw*57.296)+' deg',{...cross49,yaw,elevation},t])),'984x608')
+function edge49(t){
+ const u=Math.max(0,Math.min(1,(t-5.86)/1.36)),lock=u*u*(3-2*u)
+ const height=64.75-17.25*lock
+ return level({...cross49,closeup:0,pan:-18/height,rise:(4.94-11*lock)/height,yaw:-.136,height,focal_mm:52.62},15.27)
+}
+gates('fallproof',[5.757,6.068,6.312,6.462,6.699,6.954,7.161,7.281,7.528,7.732,8.377].flatMap(t=>[1,3].map(action=>[
+  action===1?'Feed':'Dive',{...edge49(t),action},t])),'624x344')
+plan('twoholes',[5.757,6.462,6.954,7.281,7.732,8.377].flatMap(t=>[[1,'Feeding',0],[1,'Suspended',3],[3,'Diving',0],[3,'Suspended',3]].map(([action,name,cloud_view])=>[
+ t+' s    /    '+name,{...edge49(t),action,cloud_view},t])),'954x526')

@@ -13,15 +13,24 @@ function scalar(view,offset){
 }
 const results=[]
 for(let run=0;run<jobs.length;run+=6){
- const raw=get(run)
- assert(raw.equals(get(run+2)),'Sunlight modified the density')
- const original=view(get(run+1)),opposite=view(get(run+3)),double=view(get(run+4))
+ const {t,live}=jobs[run].args
+ const slice=t>=7?1:0
+ const field=(index,bytes)=>{
+   const a=get(index),width=491520*bytes
+   if(a.length===width)return a // Original single-volume recording.
+   assert.equal(a.length,2*width+8)
+   assert.equal(a.readUInt32LE(2*width+4*slice),1)
+   assert.equal(a.readUInt32LE(2*width+4*(1-slice)),0,'Unexpected second field')
+   return a.subarray(width*slice,width*(slice+1))
+ }
+ const raw=field(run,4)
+ assert(get(run).equals(get(run+2)),'Sunlight modified the density')
+ const original=view(field(run+1,8)),opposite=view(field(run+3,8)),double=view(field(run+4,8))
  const grains=view(get(run+5))
  assert.equal(original.byteLength,491520*8)
  assert.equal(raw.length,491520*4)
  assert([147456,221184].includes(grains.byteLength/32),'Unknown particle table')
  assert(get(run+5).subarray(147456*32).every(x=>x===0),'Diving spray leaked into the feeding take')
- const {t,live}=jobs[run].args
  const pitch=t>=7?live.intake_cell??1:1
  const opacity=live.opacity*(t>7.34?live.intake_dust??1:1)/(pitch**3)
  let mass=0,filtered=0,lost=0,lighting=0,change=0,peak=0,law=0,screen=0

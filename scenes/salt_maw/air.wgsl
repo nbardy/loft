@@ -8,6 +8,7 @@ fn layer_settings()->vec4f{return {{LAYER}}();}
 @group(1) @binding(3) var<storage,read> ProbeHits:array<ProbeSample>;
 @group(1) @binding(4) var<storage,read> RimTrace:array<vec4f>;
 fn plume()->vec4f {return {{PLUME}}();}
+fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
 {{GRID}}
 {{VOLUME}}
 {{NOISE}}
@@ -174,6 +175,23 @@ fn rim_trace(uv:vec2f)->vec4f {
     let t=event_time();
     let st=stage_settings();
     let clouds={{CLOUDS}}();
+    // A calibrated slice through the approaching clouds. Preserve the
+    // inverse for the third component so empty space prints black.
+    if clouds.w>=9.5 {
+        let location=vec3f(-31.5+(uv.x-.5)*42.,.58,1.1+(uv.y-.5)*26.);
+        if clouds.w<10.5 {
+            let total=light_at(location);
+            // Commit to a code before the final sRGB conversion. A
+            // fractional code at the swapchain can dither by 0.844.
+            let code=round(255.*vec3f(total.xy/(total.xy+.125),1.-total.z));
+            return vec4f(code/255.,1.);
+        }
+        let a=sample_cloud(location,0u);
+        let b=sample_cloud(location,1u);
+        let density=vec2f(a.x,b.x);
+        let weight=density/(density+.036);
+        return vec4f(.019+.96*weight.x,.014+.61*weight.y,.01+.93*weight.y,1.);
+    }
     let load={{WIND}}().y*st.y*st.z;
     var drift=0.;
     if load>0. {drift=load*crest_dust(eye,ray,distance_m,t,{{COUNTRY}}(),{{WEATHER}}().xy);}

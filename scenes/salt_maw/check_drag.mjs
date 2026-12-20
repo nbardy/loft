@@ -90,7 +90,7 @@ for(const label of ['Mixed','Roll','Start','Drop','Drift','Slow','Fast','Low','H
  samples.push({label,t,n,median,partials,error,streak})
  if(label==='Mixed'){
     const actual=sum(read(label,'Pebbles',Uint32Array))/1048576
-    const cloud=sum(read(label,'DustDensity',Uint32Array))/1048576
+    const cloud=sum(read(label,'DustDensity',Uint32Array).subarray(0,491520))/1048576
     assert(Math.abs(actual-coarse)<.1&&Math.abs(cloud-total)<.1,'Optical split lost material')
     samples.at(-1).optics={actual,coarse,cloud,total}
  }

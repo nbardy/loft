@@ -1,6 +1,7 @@
 {{PATH}}
 {{NOISE}}
 fn plume()->vec4f {return {{PLUME}}();}
+fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
 {{GRID}}
 struct Mote { p:vec4f, d:vec4f }
 fn arc_settings()->vec4f{return {{ARC}}(frame.eye.w);}
@@ -86,6 +87,12 @@ fn rill(source:vec4f,t:f32,r:vec4f,h:vec4f)->vec3f {
 // This is an instantaneous optical field. It never writes into the bed.
 fn add_cloud(cell:u32,units:u32){atomicAdd(&DustDensity[cell],units);}
 {{MASS}}
+fn suspend(p:vec3f,mass:f32,layer:u32){
+    if {{CLOUDS}}().x<=0. {return;}
+    let flag=2u*CLOUD_CELLS+layer;
+    if atomicLoad(&DustDensity[flag])==0u {atomicStore(&DustDensity[flag],1u);}
+    deposit_cloud(p,mass,layer);
+}
 {{HOPS}}
 @compute @workgroup_size(128) fn transit(@builtin(global_invocation_id) id:vec3u){
     let i=id.x;
@@ -141,6 +148,8 @@ fn add_cloud(cell:u32,units:u32){atomicAdd(&DustDensity[cell],units);}
         scale*=1.31-.67*u;
         pale*=.91+.23*d.x;
     }
-    if {{CLOUDS}}().x>0. {deposit_cloud(p,mass);}
+    // An extreme throw can still be falling while the other vent draws
+    // in sand. Assign by origin, never by the current exposure time.
+    suspend(p,mass,select(0u,1u,i>=98304u));
     AirGrains[i]=Mote(vec4f(p,scale),vec4f(p-q,pale));
 }

@@ -279,7 +279,7 @@ param dust_height_m: f = 2.4 in 0.35..8
 param phase_g: f = 0.48 in -0.55..0.86
 param gusts: f = 0.78 in 0..1.8
 fn low_layer() -> v4 { [dust_path_m*sand,dust_height_m,phase_g,gusts] }
-param cloud_view: f = 0 in 0..9
+param cloud_view: f = 0 in 0..11
 fn fog_settings() -> v4 { [suspension,opacity,backlight,cloud_view] }
 param splay: f = 0.8 in 0..0.93
 param crust: f = 1.2 in 0..2
@@ -294,6 +294,15 @@ param intake_cell: f = 0.42 in 0.38..1
 param grain_depth: f = 1.34 in 0..4
 param glint: f = 0.76 in 0..2
 fn plume() -> v4 { [intake_cell,grain_depth,glint,action] }
+fn vent_box(sec:f,wind:v4,sheet:f) -> v4 = wgsl(sec:f,wind:v4,sheet:f) -> v4 {
+    let open=smoothstep(3.06,6.86,sec)*min(1.,sheet*4.);
+    let age=clamp(sec-1.52,0.,7.5);
+    let elapsed=age-1.6*(1.-exp(-age/1.6));
+    let centre=mix(vec2f(-8.,0.),wind.xy*elapsed,open);
+    let dx=1.+open*(.49+.72*smoothstep(1.,1.45,wind.z));
+    return vec4f(centre.x-48.*dx,-8.,centre.y-40.*dx,dx);
+}
+fn outer_box(sec:f) -> v4 { vent_box(sec,weather(),curtain) }
 param exchange: f = 0 in 0..1
 param absorption: f = 1 in 0.29..2.9
 param return_gain: f = 1 in 0..4
@@ -414,10 +423,10 @@ schedule Main {
       domain: domain,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
       terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
-  table(DustDensity,row: PrintRow,capacity: 491520)
+  table(DustDensity,row: PrintRow,capacity: 983042)
   table(Pebbles,row: PrintRow,capacity: 491520)
   table(AirGrains,row: Mote,capacity: 221184)
-  table(HazeField,row: Beam,capacity: 491520)
+  table(HazeField,row: Beam,capacity: 983041)
   pass clear_air reads [FrameUniform] writes [DustDensity,Pebbles] {
     dispatch("clear_air.wgsl","clear_air",3840)
   }
@@ -425,12 +434,12 @@ schedule Main {
     dispatch("transit.wgsl","transit",1728,mass: "cloud_mass.wgsl",arc: arc,stage: stage,valves: valves,clouds: fog_settings,feeding: feeding,current: current,
       separation: separation,disperse: "disperse.wgsl",drag: "../../stdlib/physics/sand_drag.wgsl",
       saltation: loose_grains,hops: "saltation.wgsl",
-      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",plume: plume,grid: "voxel.wgsl",
+      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",plume: plume,outer: outer_box,grid: "voxel.wgsl",
       domain: domain,weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
       terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
   pass sieve reads [FrameUniform,AirGrains,Flights] writes [Pebbles] {
-    dispatch("coarse.wgsl","classify",384,plume: plume,grid: "voxel.wgsl",sheet: sheet_launch,
+    dispatch("coarse.wgsl","classify",384,plume: plume,outer: outer_box,grid: "voxel.wgsl",sheet: sheet_launch,
       mass: "cloud_mass.wgsl",clouds: fog_settings)
   }
   table(Grade,row: PrintRow,capacity: 35937)
@@ -463,7 +472,7 @@ schedule Main {
       country: country,wind: sweep,hills: "",dunes: "",transport: transfer,stain: sheet_settings,dentition: dentition,
       stops: stops,mode: mode,stage: stage,valves: valves,finish: finish,margins: margins,rings: shell_rings,bands: bands,
       score: "score.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",sun: "sun.wgsl",
-      surface: "",core: "",tissue: "",noise: "",profiles: profiles,structure: structure,hood: hood,rugae: "",clouds: fog_settings,plume: plume,grid: "",volume: "",feeding: feeding,current: current,lighting: lighting)
+      surface: "",core: "",tissue: "",noise: "",profiles: profiles,structure: structure,hood: hood,rugae: "",clouds: fog_settings,plume: plume,outer: outer_box,grid: "",volume: "",feeding: feeding,current: current,lighting: lighting)
   }
   table(FloorDust,row: Concentration,capacity: 344064)
   pass low_air reads [FrameUniform,Shell] writes [FloorDust] {
@@ -476,16 +485,16 @@ schedule Main {
       sunlight: "sun_coverage.wgsl",integral: "../../stdlib/lighting/voxel_path.wgsl",layer: low_layer,stage: stage)
   }
   pass light_spray reads [FrameUniform,DustDensity,LayerLight,Pebbles,SunMap] writes [HazeField] {
-    dispatch("illuminate.wgsl","illuminate",3840,stops: stops,stage: stage,valves: valves,feeding: feeding,
+    dispatch("illuminate.wgsl","illuminate",7680,stops: stops,stage: stage,valves: valves,feeding: feeding,
       box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,sunlight: "sun_coverage.wgsl",
-      score: "score.wgsl",sun: "sun.wgsl",plume: plume,grid: "voxel.wgsl",clouds: fog_settings)
+      score: "score.wgsl",sun: "sun.wgsl",plume: plume,outer: outer_box,grid: "voxel.wgsl",clouds: fog_settings)
   }
   table(Panels,row: DiffusePanel,capacity: 1920)
   pass expose_lining reads [FrameUniform,Shell,HazeField,LayerLight,SunMap] writes [Panels] {
     dispatch("panels.wgsl","expose",30,stops: stops,stage: stage,valves: valves,
       box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,
       score: "score.wgsl",sun: "sun.wgsl",lighting: lighting,
-      plume: plume,grid: "voxel.wgsl",clouds: fog_settings,volume: "volume.wgsl")
+      plume: plume,outer: outer_box,grid: "voxel.wgsl",clouds: fog_settings,volume: "volume.wgsl")
   }
   panel_exchange(1920)
   table(VertexLamps,row: VertexLamp,capacity: 200322)
@@ -496,7 +505,7 @@ schedule Main {
       trace: "../../stdlib/render/indexed_bvh.wgsl",basis: "../../stdlib/lighting/mesh_basis.wgsl",
       stops: stops,stage: stage,valves: valves,
       score: "score.wgsl",sun: "sun.wgsl",
-      plume: plume,grid: "voxel.wgsl",clouds: fog_settings,volume: "volume.wgsl")
+      plume: plume,outer: outer_box,grid: "voxel.wgsl",clouds: fog_settings,volume: "volume.wgsl")
   }
   mesh_exchange(200322,canopy,transfer)
   table(SheetPoints,row: SheetPoint,capacity: 34560)
@@ -528,7 +537,7 @@ schedule Main {
       score: "score.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",sun: "sun.wgsl",
       core: "../../stdlib/materials/continuum.wgsl",tissue: "../../stdlib/materials/continuum_tissue.wgsl",
       noise: "../../stdlib/noise/value3.wgsl",surface: "shade.wgsl",profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",
-      clouds: fog_settings,plume: plume,grid: "voxel.wgsl",volume: "volume.wgsl",feeding: feeding,current: current,lighting: lighting)
+      clouds: fog_settings,plume: plume,outer: outer_box,grid: "voxel.wgsl",volume: "volume.wgsl",feeding: feeding,current: current,lighting: lighting)
   }
   table(ProbeHits,row: ProbeSample,capacity: 147456)
   pass probe_sight reads [FrameUniform,QuadBvh,ViewFrame,Z] writes [ProbeHits] {
@@ -544,14 +553,14 @@ schedule Main {
       box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,
       stops: stops,mode: mode,stage: stage,valves: valves,
       score: "score.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",sun: "sun.wgsl",
-      clouds: fog_settings,plume: plume,grid: "voxel.wgsl",volume: "volume.wgsl",noise: "../../stdlib/noise/value3.wgsl",current: current)
+      clouds: fog_settings,plume: plume,outer: outer_box,grid: "voxel.wgsl",volume: "volume.wgsl",noise: "../../stdlib/noise/value3.wgsl",current: current)
   }
   pass develop reads [FrameUniform,Grade,ViewFrame,HazeField,ProbeHits,RimTrace,LayerLight,Plate,Z,GrainLayer,Negative] writes [Negative] {
     draw("air.wgsl","screen","print_plate",vertices: 3,cull: none,mode: mode,current: current,layout: "probe.wgsl",
       box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,
       rig: softboxes,integration: integration,linear: scene_light,sheet: sheet_launch,
       country: country,wind: sweep,hills: "landscape.wgsl",veil: "crest_dust.wgsl",
-      weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",clouds: fog_settings,plume: plume,grid: "voxel.wgsl",volume: "volume.wgsl",
+      weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",clouds: fog_settings,plume: plume,outer: outer_box,grid: "voxel.wgsl",volume: "volume.wgsl",
       stops: stops,stage: stage,valves: valves,film: film,grade: "grade.wgsl",ink: ink,press: "screenprint.wgsl",
       score: "score.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",sun: "sun.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }

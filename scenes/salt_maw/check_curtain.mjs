@@ -96,7 +96,7 @@ for(const i of [4,9,10,11]){
 }
 summary.motion=motion
 const cloud=[]
-const d=array(5,Uint32Array),reference=array(15),entire=array(18,Uint32Array)
+const d=array(5,Uint32Array).subarray(0,491520),reference=array(15),entire=array(18,Uint32Array)
 for(const i of [5,13,17]){
  const p=jobs[i].args.live
  const resolved=array(i+1,Uint32Array),screen=array(i+2),words=array(i+2,Uint32Array)

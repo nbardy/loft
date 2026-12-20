@@ -3,6 +3,7 @@ fn layer_settings()->vec4f{return {{LAYER}}();}
 {{BOX}}
 {{LOW}}
 fn plume()->vec4f {return {{PLUME}}();}
+fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
 {{GRID}}
 struct Node { pos:vec4f, uv:vec4f }
 struct Panel { position:vec4f, axis:vec4f, albedo:vec4f, source:vec4f }

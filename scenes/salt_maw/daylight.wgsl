@@ -14,6 +14,7 @@ struct Node { pos:vec4f, uv:vec4f }
 fn bvhRow(i:u32)->vec4u {return QuadBvh[i];}
 {{TRACE}}
 fn plume()->vec4f {return {{PLUME}}();}
+fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
 {{GRID}}
 {{VOLUME}}
 fn rest_valves()->vec4f{return {{VALVES}}();}

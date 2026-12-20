@@ -6,6 +6,7 @@ fn layer_settings()->vec4f{return {{LAYER}}();}
 {{LOW}}
 {{NOISE}}
 fn plume()->vec4f {return {{PLUME}}();}
+fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
 {{GRID}}
 struct Mote { p:vec4f, d:vec4f }
 fn rest_valves()->vec4f{return {{VALVES}}();}

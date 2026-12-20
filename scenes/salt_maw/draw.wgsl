@@ -121,6 +121,7 @@ fn hidden(a:Address)->bool{
 {{SCUTE}}
 {{RUGAE}}
 fn plume()->vec4f {return {{PLUME}}();}
+fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
 {{GRID}}
 {{VOLUME}}
 {{HILLS}}

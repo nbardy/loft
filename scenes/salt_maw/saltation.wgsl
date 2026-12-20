@@ -62,7 +62,7 @@ fn saltation(id:u32,t:f32) {
     let q=hop(start,shift,birth,life,max(birth,t-{{CURRENT}}().z));
     let envelope=sin(3.14159265*u);
     let mass=volume*strength*envelope;
-    if {{CLOUDS}}().x>0. {deposit_cloud(p,.138*mass);}
+    suspend(p,.138*mass,1u);
     // The represented volume changes the optical cross section. Capping
     // the radius leaves dense events to the continuous extinction field.
     let scale=(.024+.037*rnd(k+6u))*sqrt(min(2.,mass/.046));
