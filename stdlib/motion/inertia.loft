@@ -1,0 +1,16 @@
+use stdlib::motion::solve::{step_spring_exact}
+
+# Provide SpringTargets in track-major order, at a fixed sample rate.
+# Anchor.xyz is a kinematic point in metres, anchor.w is its natural Hz.
+# Load.xyz is world acceleration in m/s², load.w is the damping ratio.
+# Each track starts at rest in equilibrium with its first external load.
+# SpringLag stores world offsets relative to the moving target and their
+# rates. Add the offsets to a rigid pose, or bend a chart towards them.
+pub struct SpringTarget { anchor: v4, load: v4 }
+pub struct SpringSample { offset: v4, rate: v4 }
+pub schedule inertial_follow(tracks,samples,hz) {
+  table(SpringLag,row: SpringSample,capacity: tracks * samples)
+  pass inertial_motion reads [FrameUniform,SpringTargets] writes [SpringLag] {
+    dispatch("inertia.wgsl","follow",tracks,samples: samples,hz: hz,step: step_spring_exact)
+  }
+}

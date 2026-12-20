@@ -500,3 +500,37 @@ plan('iris',[0,.31,.68,.99,1.31].flatMap(beak=>[-.55,0,.64,1.26].map(turn_in=>['
 plan('carving',shapes23.flatMap(([title,p])=>[[-.031,.44],[.318,.714],[.69,.367]].map(([sun,altitude])=>[title+'    /    '+Math.round(57*sun)+' deg',{...p,sun,altitude}])),'846x914')
 plan('headturn',shapes23.flatMap(([title,p])=>[2.47,3.57,6.29,7.37,8.46,10.584].map(t=>[title+'  /  '+t.toFixed(2)+' s',{...p,action:1,sway:.842,closeup:1,height:36,pan:0,rise:.018,yaw:-.16-1.2*Math.min(1,Math.max(0,(t-4.64)/2.72)),elevation:.15,sun:-.22,altitude:.521,foredune:0,blowing_sand:0},t])),'670x422')
 reads('cutproof',[0,3.57,7.64,8.54,11.07].flatMap(t=>shapes23.map(([name,p])=>[name,{...p,action:t===0?0:1,channel:1,sway:.842,grain:0,dust:0},t])),'Shell','370x380')
+
+const head24={...shapes23[3][1],beak:.955,turn_in:.438,annuli:.88,haunch:.346,reach:10.317,roll:-2.157,
+  weathering:.392,bias:.373,lip_roll:.36,plating:.077,sun:.228,altitude:.547,amber:1.41}
+const flex24={...head24,action:1,sway:.842,inertia:1,spring_hz:.84,damping:.58,bank:.118,foredune:0,blowing_sand:0,
+   grain:.398,ejecta:.871,grain_depth:2.24,dust:.734,exchange:.548,shutter:.0151}
+const flexCamera={closeup:1,height:37,pan:0,rise:.061,yaw:-.233,elevation:.123}
+const flexProof=[]
+function record24(dump,t,p={}){
+  flexProof.push({id:'flex'+String(flexProof.length).padStart(2,'0'),label:dump,size:'410x282',dump,t,live:{...flex24,...flexCamera,...p}})
+}
+for(const [spring_hz,damping,action] of [[.84,.58,1],[.84,1,1],[.67,1.32,1],[.84,.58,3],[1.18,.24,1]]){
+  for(const dump of ['SpringTargets','SpringLag'])record24(dump,2.947,{spring_hz,damping,action})
+}
+record24('SpringLag',8.388,{yaw:.84,sun:-2.3})
+record24('SpringTargets',9.33)
+record24('Shell',3.46)
+record24('Shell',3.46,{inertia:0})
+record24('Shell',6.48)
+record24('Shell',3.46,{yaw:1.21,dust:0})
+record24('Shell',3.46,{action:3})
+record24('Flights',8.4)
+record24('Flights',8.4,{inertia:0})
+record24('Flights',3.4)
+record24('ContactLog',8.4)
+record24('ContactLog',8.4,{inertia:0})
+writeFileSync(resolve(root,'flexproof.json'),JSON.stringify(flexProof,null,2))
+const escapes=[['Fixed',{inertia:0}],['Heavy',{spring_hz:.491}],['Loaded',{}],['Light',{spring_hz:1.61}]]
+plan('lag',[1.65,2.03,2.56,3.09,3.44,3.82,4.17,4.61].flatMap(t=>escapes.map(([label,setting])=>[t.toFixed(2)+' s   /   '+label,{...flex24,...flexCamera,...setting,channel:1,sun:-.41,altitude:.674},t])),'732x510')
+plan('damping',[.22,.37,.58,1,1.42].flatMap(damping=>[2.26,3.43,3.87,5.41,6.784].map(t=>['Damping '+damping+'    /    '+t.toFixed(2)+' s',{...flex24,...flexCamera,damping,altitude:.493,sun:-.22,yaw:-.21-1.21*Math.max(0,(t-4.54)/2.28)},t])),'702x426')
+plan('slack',[5.19,5.67,6.17,6.49,6.86,7.22,7.75,8.54].flatMap(t=>escapes.map(([label,setting])=>[t.toFixed(2)+' s   /   '+label,{...flex24,...flexCamera,...setting,channel:18,altitude:.645,sun:.283,yaw:-.78-.88*Math.min(1,Math.max(0,(t-5.)/2.21)),elevation:.168},t])),'754x456')
+plan('settling',[2.07,2.78,3.32,3.72,5.14,6.31,7.41,8.28].flatMap(t=>[0,.92,1.861].map(inertia=>[t.toFixed(2)+' s   /   Response '+inertia,{...flex24,...flexCamera,inertia,sun:.22,altitude:.61,yaw:.15-1.519*Math.min(1,Math.max(0,(t-4.66)/2.15)),height:31.8,elevation:.128,pan:-.035},t])),'862x504')
+plan('closure',[4.74,5.13,5.49,5.95,6.43,6.81,7.13].flatMap(t=>[0,.96,1.785].map(inertia=>[t.toFixed(2)+' s   /   Response '+inertia,{...flex24,...flexCamera,action:3,inertia,yaw:-1.11-.752*Math.min(1,Math.max(0,(t-4.66)/2.15)),elevation:.171,altitude:.364,sun:-.489,height:38.8},t])),'846x506')
+const recheck23=JSON.parse(readFileSync(resolve(root,'cutproof.json')))
+writeFileSync(resolve(root,'wornproof.json'),JSON.stringify(recheck23,null,2))

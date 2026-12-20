@@ -3,7 +3,7 @@ import {resolve} from 'node:path'
 import assert from 'node:assert/strict'
 // Match the crown and the scissor edge in the portrait rather than
 // rewarding a larger tip that the camera cannot see.
-const home=resolve(process.env.OUT||'out/sandworm_atlas','cutproof')
+const home=resolve(process.env.OUT||'out/sandworm_atlas',process.argv[2]||'cutproof')
 const jobs=JSON.parse(readFileSync(resolve(home,'manifest.json')))
 const reports=[]
 for(const {label,args} of jobs.filter(j=>j.args.t===0)){

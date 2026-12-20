@@ -12,7 +12,11 @@ fn contour()->vec4f{return {{CONTOUR}}();}
 fn structure()->vec4f{return {{STRUCTURE}}();}
 fn tip_width()->f32{return {{TIP}}();}
 {{SCORE}}
+@group(1) @binding(3) var<storage,read> SpringLag:array<SpringSample>;
+fn flex_settings()->vec4f{return {{FLEX}}();}
+{{LAG}}
 {{RUGAE}}
+{{FOLLOW}}
 {{ANATOMY}}
 fn surface_point(a:f32,s:f32,pose:Pose,b:BurrowFrame)->vec2f {
     let end=cleft(a,pose);

@@ -24,7 +24,11 @@ fn structure()->vec4f{return {{STRUCTURE}}();}
 fn profiles()->vec4f{return {{PROFILES}}();}
 fn tip_width()->f32{return {{TIP}}();}
 fn muscle_time()->f32{return select(-12.,event_time(),stage_settings().x>.5);}
+@group(1) @binding(4) var<storage,read> SpringLag:array<SpringSample>;
+fn flex_settings()->vec4f{return {{FLEX}}();}
+{{LAG}}
 {{RUGAE}}
+{{FOLLOW}}
 {{ANATOMY}}
 fn plant(d:Node,t:f32)->Node {
     if diving() || t<6.8 || t>10.65 || d.uv.y< -9. {return d;}

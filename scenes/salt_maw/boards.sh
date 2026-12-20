@@ -144,3 +144,8 @@ board haunch 134 "Carrying a heavier crown" "Change the amount of mass below the
 board iris 135 "The two shorter lips" "Lengthen and bevel the lower tongue down the page. Broaden the right valve and curl it in from the side across each row." 4 760 640
 board carving 136 "A red wedge across the aperture" "Three fixed lamps. Compare the lift of the near edge and the amount of red still visible through the fork, then read the line of the neck below it." 3 846 914
 board headturn 137 "What stays open in the turn" "Follow each of the seven cuts to the feeding ground. The pointed lip arrives first and has to make room for the other two." 6 670 422
+board lag 138 "After the head stops" "The leading point of each valve follows the trajectory of its unloaded edge. Read along for a fixed tongue, a slow response, a middle response and a light one." 4 732 510
+board damping 139 "Taking the bounce out of a gesture" "Follow the turn across the sheet. Down the page, the wet tissue damps out an increasing share of the swing." 5 702 426
+board slack 140 "First touch" "The leading tongue flexes before it is forced up by the bed. The four responses share one centreline and ground plane." 4 754 456
+board settling 141 "A moving point of red" "Compare the light held by the inner crease while the three valves move under their own weight. The right-hand column exaggerates the displacement." 3 862 504
+board closure 142 "Drawing the edges together" "The same elastic response on the dive. The offsets diminish as the valves come together, keeping the end narrow enough to bore into the bank." 3 846 506

@@ -17,7 +17,11 @@ fn tip_width()->f32{return {{TIP}}();}
 fn bed_mix()->f32 {return {{MIXING}}();}
 fn patch_domain()->vec4f {return {{DOMAIN}}();}
 {{SCORE}}
+@group(1) @binding(5) var<storage,read> SpringLag:array<SpringSample>;
+fn flex_settings()->vec4f{return {{FLEX}}();}
+{{LAG}}
 {{RUGAE}}
+{{FOLLOW}}
 {{ANATOMY}}
 {{SAMPLE}}
 {{PATCH}}

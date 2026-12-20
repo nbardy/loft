@@ -13,7 +13,11 @@ fn cleft(a:f32,pose:Pose)->f32 {
     let arch=pow(saturate(.5+.5*cos(3.*phase)),v.w);
     let c=features();
     let time=pose.time;
-    let ragged=.24*sin(13.*a+2.*sin(7.*a))+.15*cos(29.*a)+.12*sin(42.*a+1.7);
+    let carve=contour();
+    // On a long bevel the two shortest wear marks could cut an extra
+    // hook into the side of a cleft. Keep them on the free edge.
+    let nick=1.-.6*saturate(carve.x)*(1.-smoothstep(.57,.9,arch));
+    let ragged=.24*sin(13.*a+2.*sin(7.*a))+nick*(.15*cos(29.*a)+.12*sin(42.*a+1.7));
     let lift=smoothstep(1.46,3.82,time)-smoothstep(7.1,9.18,time);
     let follow=c.w*lift*(.53*cos(a-2.*time)+.3*cos(2.*a+.9*time));
     let asymmetry=style.x*arch*(-1.75*sin(q)-.56*(1.-cos(q))+.34*sin(4.*a-.92));
@@ -21,7 +25,6 @@ fn cleft(a:f32,pose:Pose)->f32 {
     // The rollout from q=-6 to q=9 must retain a positive derivative.
     let cut=shape.x*dot(weights,vec3f(1.04,-1.57,-.37))*smoothstep(.08,.78,arch);
     let scallop=shape.y*(.25*sin(9.*a+.47)+.19*sin(6.*q+.41))*arch;
-    let carve=contour();
     let extension=carve.x*2.42*lower_tip(q)+carve.y*(.58*weights.x-.61*weights.y);
     let tip=extension*smoothstep(.09,.85,arch)*smoothstep(.18,.78,v.x);
     return max(.35,1.2+v.y*arch*(1.+form_settings().z*cos(q))+1.33*c.x*ragged+arch*follow+asymmetry-bite+cut+scallop+tip);
@@ -133,7 +136,8 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
         overlap_shift=.066*min(form.y,1.78)*sin(w)*saturate(plates)*density*room;
     }
     let advance=.48*inside*flap.ridge+overlap_shift*smoothstep(.12,1.,side);
-    let p=b.p+radial*radius+b.axis*(cap*edge_thickness+advance);
+    let p=b.p+radial*radius+b.axis*(cap*edge_thickness+advance)
+        +follow_tip(a-v.z,s,edge,open,b.axis,time);
     return Node(vec4f(p,side),vec4f(a,s,depth,mix(crest,ledge,saturate(plates))));
 }
 fn mantle(turn:f32,y:f32,pose:Pose)->Node {

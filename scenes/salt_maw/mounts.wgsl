@@ -1,0 +1,34 @@
+{{PATH}}
+struct Node { pos:vec4f, uv:vec4f }
+struct SpringTarget { anchor:vec4f, load:vec4f }
+@group(1) @binding(0) var<storage,read_write> SpringTargets:array<SpringTarget>;
+@group(1) @binding(1) var<storage,read> BurrowSpine:array<BurrowStation>;
+fn rest_valves()->vec4f {return {{VALVES}}();}
+fn form_settings()->vec4f {return {{FORM}}();}
+fn stage_settings()->vec4f {return {{STAGE}}();}
+fn features()->vec4f{return {{CHARACTER}}();}
+fn profiles()->vec4f{return {{PROFILES}}();}
+fn contour()->vec4f{return {{CONTOUR}}();}
+fn structure()->vec4f{return {{STRUCTURE}}();}
+fn tip_width()->f32{return {{TIP}}();}
+// Measure the unloaded chart. Feeding the solved offset back into this
+// point would make scrubbing differ from a continuous run.
+fn follow_tip(q:f32,s:f32,edge:f32,open:f32,axis:vec3f,t:f32)->vec3f{return vec3f(0);}
+{{SCORE}}
+{{RUGAE}}
+{{ANATOMY}}
+@compute @workgroup_size(64) fn tips(@builtin(global_invocation_id) id:vec3u){
+    let i=id.x;
+    if i>=939u {return;}
+    let valve=i/313u;
+    let tick=i%313u;
+    let t=f32(tick)/24.;
+    let jaw=valve_at(t);
+    let pose=Pose({{ARC}}(t),jaw,t,tick+1u);
+    let a=jaw.z+vec3f(.052,1.91,-1.91)[valve];
+    let edge=cleft(a,pose);
+    let p=tissue(a,edge,edge,0.,0.,pose).pos.xyz;
+    let setup={{FLEX}}();
+    let hz=setup.y*vec3f(.78,1.37,1.06)[valve];
+    SpringTargets[i]=SpringTarget(vec4f(p,hz),vec4f(0,-9.81,0,setup.z));
+}
