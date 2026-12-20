@@ -67,6 +67,17 @@ param camera_roll: f = 0 in -3.2..3.2
 param pupil_x: f = 0 in -0.14..0.14
 param pupil_y: f = 0 in -0.14..0.14
 param focus_scale: f = 1 in 0.05..10
+# One exposure spans successive subframes. Start at 1 on every cut.
+param subframe: f = 1 in 1..256
+param samples: f = 1 in 1..256
+param aperture_mm: f = 0 in 0..278
+param subpixel: f = 0 in 0..1
+param linear_air: f = 0 in 0..1
+fn integration() -> v4 {
+    let n=floor(samples+0.5)
+    [min(n,floor(subframe+0.5)),n,aperture_mm,subpixel]
+}
+fn scene_light() -> f { max(linear_air,samples-1.0) }
 # 0 orbit, 1 mantle, 2 tooth, 3 terrain, 4 world. On a chart the
 # coordinates are column, row and (only for a tooth) plate index.
 param mount: f = 0 in 0..4
@@ -288,7 +299,7 @@ target SunMap: depth32f 2048x2048
 target Z: depth32f view
 target Plate: rgba16f view
 target GrainLayer: rgba16f view
-target Negative: rgba16f view
+target Negative: rgba32f view persistent ping_pong
 schedule Main {
   continuum_tissue(donors)
   burrow_at(launch,bend,base_level)
@@ -374,9 +385,10 @@ schedule Main {
       terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
   quad_bvh(Shell,"patches.wgsl",1024,trace_options)
-  table(ViewFrame,row: Setting,capacity: 5)
+  table(ViewFrame,row: Setting,capacity: 6)
   pass compose reads [FrameUniform,Shell,BurrowSpine] writes [ViewFrame] {
     dispatch("compose.wgsl","place",1,arc: arc,lens: lens,stops: stops,stage: stage,valves: valves,
+      integration: integration,aperture: "../../stdlib/post/aperture.wgsl",
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",orbit: "orbit.wgsl",
       chart: "charts.wgsl",mark: tracker,glass: glass,focus: focus_plane)
   }
@@ -456,9 +468,9 @@ schedule Main {
       score: "score.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",sun: "sun.wgsl",
       clouds: fog_settings,plume: plume,grid: "voxel.wgsl",volume: "volume.wgsl",noise: "../../stdlib/noise/value3.wgsl",current: current)
   }
-  pass develop reads [FrameUniform,Grade,ViewFrame,HazeField,ProbeHits,Plate,Z,GrainLayer] writes [Negative] {
+  pass develop reads [FrameUniform,Grade,ViewFrame,HazeField,ProbeHits,Plate,Z,GrainLayer,Negative] writes [Negative] {
     draw("air.wgsl","screen","print_plate",vertices: 3,cull: none,mode: mode,current: current,layout: "probe.wgsl",
-      rig: softboxes,
+      rig: softboxes,integration: integration,linear: scene_light,
       country: country,wind: sweep,hills: "landscape.wgsl",veil: "crest_dust.wgsl",
       weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",clouds: fog_settings,plume: plume,grid: "voxel.wgsl",volume: "volume.wgsl",
       stops: stops,stage: stage,valves: valves,film: film,grade: "grade.wgsl",ink: ink,press: "screenprint.wgsl",

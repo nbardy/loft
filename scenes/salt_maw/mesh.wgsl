@@ -11,7 +11,7 @@ fn event_time()->f32{return 0.;}
 {{SUN}}
 fn camera()->Camera {
     let c=orbit();
-    return Camera(c.aim,c.right,c.up,c.back,c.h,1.95,.25,1.0004,vec2f(0),1.95*c.h);
+    return Camera(c.aim,c.right,c.up,c.back,c.h,1.95,.25,1.0004,vec2f(0),1.95*c.h,vec2f(0));
 }
 struct Node { pos:vec4f, uv:vec4f }
 @group(1) @binding(0) var<storage,read> Shell:array<Node>;

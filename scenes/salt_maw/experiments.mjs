@@ -808,3 +808,43 @@ for(const [label,p] of sites34.slice(0,4)){
  for(const reflection of [0,1])reflected34.push([label,{...p,reflection,channel:2}])
 }
 writeFileSync(resolve(root,'mirrorproof.json'),JSON.stringify(reflected34.map(([label,live],i)=>({id:'shell'+String(i).padStart(2,'0'),live,label,t:0,size:'368x234',ext:'.png'})),null,2))
+
+const ivory35={...near30(marks30[0][1],.311),...soft33,cards:4,mark_y:6.08,yaw:-.641,elevation:.406,lamp_grid:2,focal_mm:48,linear_air:1}
+const paper35={...near30(marks30[2][1],.159),...soft33,cards:4,yaw:.41,elevation:-.483,lamp_grid:0,focal_mm:48,linear_air:1}
+const film35={...ivory35,height:1.682,action:1,sway:.94,inertia:.93,bank:.102}
+const aperture35=42
+const pupil35=.0005*aperture35*Math.SQRT1_2
+const opening35=[
+ ['Single',ivory35],
+ ['Right',{...ivory35,pupil_x:pupil35}],
+ ['Left',{...ivory35,pupil_x:-pupil35}],
+ ['Both',{...ivory35,aperture_mm:aperture35,samples:2}],
+ ['Stopped',{...ivory35,aperture_mm:0,samples:4}],
+ ['Pupil',{...paper35,aperture_mm:aperture35,subpixel:1,samples:16}],
+ ['Earlier',film35,2.58],
+ ['Later',film35,2.72],
+ ['Travel',{...film35,samples:2},2.65,.28],
+ ['Restart',{...ivory35,aperture_mm:aperture35,samples:2}],
+ ['Odd',{...ivory35,aperture_mm:aperture35,subpixel:1,samples:7}],
+ ['Dune',{...seal28,linear_air:1,grain:0,diffusion:0}],
+ ['Dune twice',{...seal28,linear_air:1,grain:0,diffusion:0,samples:2}]]
+writeFileSync(resolve(root,'apertureproof.json'),JSON.stringify(opening35.map(([label,live,t=0,shutter_s],i)=>({id:'pupil'+String(i).padStart(2,'0'),live,label,t,shutter_s,dump:'ViewFrame',size:'512x324',ext:'.png'})),null,2))
+const patches35=[
+ ['Crown',ivory35],
+ ['Crimp',{...ivory35,...marks30[1][1],height:.158,yaw:.717,elevation:.31}],
+ ['Pad',paper35],
+ ['Turn',{...paper35,...marks30[5][1],height:.136,yaw:-.127,elevation:.749,cards:2}]]
+plan('apertures',patches35.flatMap(([label,p])=>[0,5.84,16.7,38.2].map(aperture_mm=>[label+'    /    '+aperture_mm+' mm',{...p,aperture_mm,samples:aperture_mm>0?12:1}])),'744x480')
+plan('focuspull',patches35.flatMap(([label,p])=>[.839,.913,1,1.086,1.243].map(focus_scale=>[label+'    /    '+(p.height*2*focus_scale).toFixed(3)+' m',{...p,focus_scale,aperture_mm:22,samples:12,subpixel:.74}])),'700x475')
+plan('linearair',[.99,1.75,2.81,3.47,6.15,7.51].flatMap(t=>[[0,-.346],[0,0],[1,-.346],[1,0]].map(([linear_air,exposure])=>[t+' s   /   '+['Print','Scene'][linear_air]+'   /   '+exposure,{...seal28,...wide(t),action:1,ejecta:1.4,linear_air,exposure,transport:.74},t])),'726x411')
+const shutter35=[1.72,2.164,2.772,3.461,5.31,6.613,7.224].flatMap(t=>[0,.021,.067].map(shutter_s=>({label:t.toFixed(3)+' s   /   '+Math.round(1000*shutter_s)+' ms',shutter_s,t,live:{...seal28,...wide(t),action:1,linear_air:1,samples:shutter_s===0?1:6,subpixel:shutter_s>0?1:0,grain:.48,transport:.57,rays:4}})))
+writeFileSync(resolve(root,'longshutter.json'),JSON.stringify(shutter35.map((p,i)=>({...p,id:'longshutter'+String(i).padStart(3,'0'),size:'755x416'})),null,2))
+
+const pick35={...dawn34,altitude:.257,sun:.345,reflection:.923,rays:16,reflection_rays:16}
+const read35=[
+ ['Low sun    /    14.7 degrees',pick35,0,'2520x2640'],
+ ['The light turns under the hood',{...core27,...mirror34,height:20.6,rise:.721,pan:.025,yaw:-.109,sun:.345,altitude:.342,rays:16,reflection_rays:12},0,'2664x1308'],
+ ['A flush crown    /    136 cm',{...place34(0,1.36),altitude:.573,reflection_rays:24,rays:16},0,'1320x1308'],
+ ['The wet pad    /    34 cm',{...place34(2,.344),altitude:.573,reflection_rays:24,rays:16},0,'1320x1308'],
+ ...[1.663,2.696,4.223,6.167].map(t=>[t.toFixed(3)+' s',{...pick35,...wide(t),action:1,ejecta:1.21,rays:8,reflection_rays:8},t,'1290x588'])]
+writeFileSync(resolve(root,'sunrise.json'),JSON.stringify(read35.map(([label,live,t,size],i)=>({id:'sunrise'+String(i).padStart(3,'0'),live,label,t,size,ext:'.png'})),null,2))

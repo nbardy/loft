@@ -440,7 +440,7 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
                 let ng=cross(dp[0],dp[1]);
                 let geom=normalize(select(ng,-ng,dot(ng,view)<0.));
                 let rot=fract(.754877666*f.clip.x+.569840296*f.clip.y);
-                let phase=fract(film.w+.49*rot);
+                let phase=fract(film.w+.49*rot+.618033989*(ViewFrame[5].z-1.));
                 let f0=mix(.032,.021,liquid.x);
                 reflected=reflect_mesh(p,geom,N,view,mat.rough,f0,max(1u,u32(round(film.y))),phase);
                 direct_gloss=finite_sun(refl,view,l,tracing.z,mat.rough,f0)*fraction;

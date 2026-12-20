@@ -11,6 +11,7 @@ fn stage_settings()->vec4f {return {{STAGE}}();}
 fn rest_valves()->vec4f {return {{VALVES}}();}
 {{SCORE}}
 {{ORBIT}}
+{{APERTURE}}
 
 struct Mark { p:vec3f, x:vec3f, y:vec3f, n:vec3f, status:f32 }
 fn world(p:vec3f,status:f32)->Mark {
@@ -89,5 +90,8 @@ fn registration(q:vec4f)->Mark {
     ViewFrame[1]=vec4f(c*view.right+s*view.up,focal);
     ViewFrame[2]=vec4f(c*view.up-s*view.right,near);
     ViewFrame[3]=vec4f(view.back,far/(far-near));
-    ViewFrame[4]=vec4f(glass.zw,distance_m*{{FOCUS}}(),status);
+    let settings={{INTEGRATION}}();
+    let tap=aperture_sample(u32(settings.x)-1u,u32(settings.y),settings.z,settings.w);
+    ViewFrame[4]=vec4f(glass.zw+tap.xy,distance_m*{{FOCUS}}(),status);
+    ViewFrame[5]=vec4f(tap.zw/f32(frame.size.y),settings.xy);
 }

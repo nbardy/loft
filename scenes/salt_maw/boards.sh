@@ -4,7 +4,11 @@ cd "$(dirname "$0")/../.."
 board() {
   if [[ -f "${OUT:-out/sandworm_atlas}/boards/$2-$1.webp" && "${REPRINT:-0}" != 1 ]]; then return 0; fi
   if [[ -f "${OUT:-out/sandworm_atlas}/$1/manifest.json" ]]; then
-    node scenes/salt_maw/board.mjs "$@"
+    if [[ $# == 4 ]]; then
+      node scenes/salt_maw/spread.mjs "$@"
+    else
+      node scenes/salt_maw/board.mjs "$@"
+    fi
   fi
 }
 board clay 01 "Six mouths in the round" "Read each row from the throat to the far shoulder. Look for three valves sharing a single dark cavity." 4 512 512
@@ -202,3 +206,8 @@ board exit 192 "How red leaves the fold" "Increase the local optical depth at th
 board brightwet 193 "A cooler edge against the fire" "Reflection strength increases toward the right. Follow the outermost tip of the little tongue as the sun climbs down the plate. The lower views start to lose it." 4 747 784
 board lastlight 194 "The brightest moment at each mark" "Hold the lens on a single crown, the tip, a sheltered pad, the saddle and a corner of the roll. The sun climbs to the right." 5 642 446
 board waterline 195 "A moving fleck on the saddle" "Each row raises the sun. Across it, liquid fills a few more of the hollows. Near the foot of the sheet the white streak finally travels out of frame." 4 660 435
+board apertures 196 "Where the focus falls" "Hold the camera on one point of the tooth, the lip, the pad and a turned corner. The entrance pupil opens from a pinhole to 38 mm. The hard streak in the pad breaks first." 4 744 480
+board focuspull 197 "Through the film" "Carry the focal plane through four tissues. Under the 22 mm pupil the edge of the tooth comes clear just before the marks on the surface. Distances are measured from the camera." 5 700 475
+board linearair 198 "A stop for the air" "On the left the dust is laid on the print. On the right it shares the exposure of the animal. Each pair starts a third of a stop down. Follow the edge of the dune." 4 726 411
+board longshutter 199 "The time inside a frame" "Compare a single instant with 21 and 67 ms of travel through the same pose. Six exposures keep the arrest at the top clear. The fastest edge breaks into separate steps on the right." 3 755 416
+board sunrise 200 "The light inside the fold" "A small selection from the first two hundred plates. The last red tongue has a thinner shield than it needs. The quiet crown, the fall of the sand and the arc of the neck can stay."

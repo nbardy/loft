@@ -2,9 +2,11 @@
 
 [Art direction](NORTH_STAR.md) · [Observations](RESEARCH.md)
 
-From the repository root, use the existing lab binaries. The first command checks the graph without starting a device. The second makes a manual pose. The third seeks into the breach.
+From the repository root, use the lab binaries for this revision. The exposure stack needs persistent targets and the render server’s raw table endpoint. An old server can reject a graph accepted by a newer CLI.
 
 ```sh
+CARGO_BUILD_JOBS=2 tools/dev.sh build loft-tools --fast
+CARGO_BUILD_JOBS=2 tools/dev.sh build loft-cli --fast
 target/lab/loft check scenes/salt_maw/story.loft
 tools/gpu_lock.sh --gpu-burst --gpu-util 40 --cpu-cores 2 target/lab/loft render scenes/salt_maw/story.loft --size 1280x1440 --out out/salt-maw.webp
 tools/gpu_lock.sh --gpu-burst --gpu-util 40 --cpu-cores 2 target/lab/loft render scenes/salt_maw/story.loft --live action=1 --t 2.6 --size 1600x900 --out out/vent.webp

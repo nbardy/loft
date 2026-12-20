@@ -21,6 +21,7 @@ fn stage_settings()->vec4f{return {{STAGE}}();}
 @group(3) @binding(0) var Plate:texture_2d<f32>;
 @group(3) @binding(1) var Z:texture_depth_2d;
 @group(3) @binding(2) var GrainLayer:texture_2d<f32>;
+@group(3) @binding(3) var Negative:texture_2d<f32>;
 
 @vertex fn screen(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
     return vec4f(array(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3))[i],0,1);
@@ -78,6 +79,28 @@ fn develop_linear(hdr:vec3f)->vec3f {
     let x=max(vec3f(0),hdr*exp2({{FILM}}().y));
     return pow(x/(1.+x),vec3f(.454545));
 }
+fn incident(hdr:vec3f)->vec3f {
+    if {{LINEAR}}()>.5 {return hdr;}
+    return develop_linear(hdr);
+}
+fn air_light(display:vec3f)->vec3f {
+    if {{LINEAR}}()<=.5 {return display;}
+    // At the shoulder continue the inverse curve with its tangent.
+    // Clamping to white before adding light would make a sky sample
+    // dominate the energy of the whole aperture at a silhouette.
+    let limit=.91;
+    let x=pow(clamp(display,vec3f(0.),vec3f(limit)),vec3f(2.2));
+    let slope=2.2*pow(limit,1.2)/pow(1.-pow(limit,2.2),2.);
+    return x/(1.-x)+slope*max(vec3f(0.),display-limit);
+}
+fn accumulate(ix:vec2i,x:vec3f,alpha:f32,s:vec4f)->vec4f {
+    // Ping-pong resolves the old and new Negative to distinct textures.
+    // The first tap always begins a new exposure, including after seek.
+    var sum=vec4f(x,alpha);
+    if s.x>1. {sum+=textureLoad(Negative,ix,0);}
+    if s.x==s.y {sum/=s.y;}
+    return sum;
+}
 @fragment fn print_plate(@builtin(position) p:vec4f)->@location(0) vec4f {
     let ix=vec2i(p.xy);
     // An untouched colour pixel still holds the previous view. The depth
@@ -106,9 +129,12 @@ fn develop_linear(hdr:vec3f)->vec3f {
         if {{MODE}}()==42. || {{MODE}}()>=47. && {{MODE}}()<=51. {return vec4f(select(vec3f(0),src.xyz,z<1.),1);}
         return vec4f(select(backdrop,src.xyz,z<1.),1);
     }
+    let taps={{INTEGRATION}}();
     if {{RIG}}().x>0. {
         let backdrop=vec3f(.16,.17,.18)*(.92+.2*uv.y);
-        return vec4f(develop_linear(select(backdrop,src.xyz,z<1.)),1.);
+        let e=accumulate(ix,select(backdrop,src.xyz,z<1.),1.,taps);
+        if taps.x<taps.y {return e;}
+        return vec4f(develop_linear(e.rgb),1.);
     }
     let c=camera();
     let offset=(uv-.5)*vec2f(resolution.x/resolution.y,-1.);
@@ -125,7 +151,7 @@ fn develop_linear(hdr:vec3f)->vec3f {
     let denom=max(1e-7,deposit.w);
     let grain_alpha=1.-exp(-deposit.w);
     let grain_distance=100.*deposit.z/denom;
-    let grain_colour=develop_linear((deposit.x*vec3f(.223,.078,.026)+deposit.y*vec3f(1.38,.74,.289))/denom);
+    let grain_colour=incident((deposit.x*vec3f(.223,.078,.026)+deposit.y*vec3f(1.38,.74,.289))/denom);
     switch u32(round(clouds.w)){
         case 4u:{return vec4f(vec3f(grain_alpha),1.);}
         case 5u:{return vec4f(grain_alpha*mix(vec3f(.99,.58,.23),vec3f(.22,.44,.74),smoothstep(.66,1.46,grain_distance/(c.focal*c.h))),1.);}
@@ -147,13 +173,13 @@ fn develop_linear(hdr:vec3f)->vec3f {
     let air=1.-smoothstep(.008,.34,ray.y+.035*(fleck-.5)+.011*(veil-.5));
     let high=mix(vec3f(.642,.362,.264),vec3f(.89,.811,.675),air);
     let sun=pow(max(0.,dot(ray,key())),6.);
-    let sky=high+.19*sun+.085*(fleck-.5)+.027*(veil-.5);
+    let sky=air_light(high+.19*sun+.085*(fleck-.5)+.027*(veil-.5));
     var c0=sky;
     if z<1. {
         // Alpha measures exposure to the outdoor atmosphere. A view down
         // the gullet should not integrate sky into an enclosed cavity.
         let fog=src.a*(1.-exp(-st.z*(max(0.,distance_m-c.h*(c.focal+.02))/{{COUNTRY}}().w)));
-        c0=mix(develop_linear(src.xyz),sky,fog);
+        c0=mix(incident(src.xyz),sky,fog);
     }
     var over_grains=grain_colour;
     if st.y>0. && st.z>0. {
@@ -205,7 +231,7 @@ fn develop_linear(hdr:vec3f)->vec3f {
             let bright=vec3f(.94,.71,.46)+.08*sun;
             let umber=mix(vec3f(.52,.284,.145),vec3f(.93,.66,.36),saturate(.32+.046*loc.y+.026*loc.x));
             let source=occluded*suspended.x+(illumination-occluded)*suspended.y;
-            let inscatter=(haze.x*bright+haze.y*umber+source)/extinction;
+            let inscatter=air_light((haze.x*bright+haze.y*umber+source)/extinction);
             // Save the integral only as far as the transparent grains.
             // Splitting the hit step avoids a visible jump on a long pan.
             let partial=clamp(grain_distance-start,0.,step_m);
@@ -231,7 +257,11 @@ fn develop_linear(hdr:vec3f)->vec3f {
     // compositions. The depth limit keeps it off an intervening surface.
     let low_sun=saturate(.35+1.3*key().y+.43*sun);
     let lift=mix(vec3f(.77,.426,.21),vec3f(1.065,.826,.506),low_sun);
-    c0=mix(c0,lift,1.-exp(-drift));
+    c0=mix(c0,air_light(lift),1.-exp(-drift));
+    let scan=accumulate(ix,c0,select(0.,1.,z<1.),taps);
+    if taps.x<taps.y {return scan;}
+    c0=scan.rgb;
+    if {{LINEAR}}()>.5 {c0=develop_linear(scan.rgb);}
     let vignette=1.-.19*falloff*falloff;
     let exposed=saturate(c0*vignette);
     let value=dot(exposed,vec3f(.25,.65,.10));
@@ -241,7 +271,7 @@ fn develop_linear(hdr:vec3f)->vec3f {
     let red=exposed.r-exposed.g;
     display+=vec3f(.16,-.052,-.022)*smoothstep(.19,.58,red)*select(film.z,0.,round(film.x)==5.);
     let edition=round({{INK}}());
-    let coverage=select(0.,1.,z<1.);
+    let coverage=scan.w;
     if edition==1. || edition==2. {display=drypoint(display,offset,gradient,coverage,edition);}
     return vec4f(display,coverage);
 }

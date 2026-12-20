@@ -28,3 +28,39 @@
 3. Compare dry and wet finishes with a moving light and fixed rest charts. At a 48 m field across 1200 px a 12 mm mark is unresolved. Fold the slope variance into roughness. Use the same mark at a 1.8 m field to check registration.
 4. Separate displaced sand, ballistic fall, inward transport, and the veil of suspended dust. Check the before and after ground profile, the interval of mouth contact and the trajectory of a single grain.
 5. Bracket exposure, sun direction, air density and print separately. Retain the losing comparisons with a plain description of what they cost. Judge the winner full size, at a quarter, and in monochrome. Review the moving cut in strips and return to the sculpt if needed.
+
+## The picture to come back to
+
+A bank of pale dust cuts across a low sky. Above it the air has the colour of iron in a kiln. The animal stands almost upright, sags at the base, turns heavily, then reaches once more into that hot air. A dune hides part of the lower bend. A viewer should feel that an enormous length of it is still moving underground.
+
+Read the shape of the darkness first. The curve is thickest where the mantle bears the weight of the head. A continuous shape of brown-black shadow travels up under the chin and into the mouth. A narrow change in plane is enough to find the underside of the lip. Preserve the size of that shadow even when rendering individual scales and flying grit.
+
+Of the three tongues, the long one turns a warm pad toward the sun. Keep a cooler, darker hood above it. A horn-coloured seam bends over the pad. A few soft transverse wrinkles cross the light at an angle. The near tongue makes a lean, upturned hook on the sky. The shortest stands on the other side like the rolled end of a heavy sheet. Leave a slit of air at the hook, and let the remaining edges overlap. Unequal heights matter more than matching angles. The hinges are soft enough to buckle under their own weight.
+
+There is one surprise in the colour. A broad warm sky has muted chroma, the sand has gone almost white, and the light bouncing out of that dark mouth is still red. It should feel possible to find it with a hand inside a fold of skin. Leave a visible interval between the brightest red and the blade of light on the outermost lip. The best colour test is still the first picture at the scale of a postcard.
+
+## How the animal works
+
+A long annular body pushes compressed sand ahead of a travelling bend. The near tongue scoops. Two side valves guide the flow and close out of step. A raised wet fold turns the grains into a shallow moving sheet. Three ranks of broad teeth lie along its path. A newly grown plate is darker at the root. Sand polishes the exposed end, wears down the fine ribs and eventually cuts a split up from the free edge. Let a raking view discover the stagger. In the portrait, insist on a common dark floor behind the valves.
+
+The dry back has widely spaced, overlapping rings. At a bend, open the spacing in tension and let the steps press together on the inside. A few large planar scars set the scale. Deeper scuffs appear only on the lit face. Reserve conspicuous surface colour changes for a specific cause, like a newly wet fold or mineral dust trapped by saliva. Continue the same skin coordinates from the outside over the roll and down into the throat.
+
+## Sequence of impressions
+
+1. **Below.** Wind crosses a crest while the ground rises under it. The first sign of the animal is a fault opening in the bank. A rumble starts before the silhouette changes.
+2. **Release.** A compressed front clears a hole. A skirt of displaced sand follows it and opens in a few torn curtains. Heavy grains keep travelling while fine dust drifts away. The head outruns the opening of the jaw.
+3. **Hang.** Keep a long enough interval to see the three ends move separately. Restrict the brightest detail to the warm patch and the worn right edge. Drop the level of the rushing sand enough to hear the moving body.
+4. **Weight.** As the shoulder commits, the long tongue carries past its rest position and checks. The camera should stay close enough to the ground to feel its own size. Sand enters the shadow before the mouth reaches the bank.
+5. **Feeding.** Find a stream on the outside, follow it to the lip, lose it behind the lip and see it emerge inside. Pull small slides from the bank as material disappears. Leave a trace on the moving skin. Let one contraction travel away down the neck.
+6. **Descent.** Give the animal a second behaviour. It crosses a clear interval of sky, noses back under a second bank, and pulls its last exposed rings down through the opening. Let the wake outlive the animal. Finish on the terrain long enough to see and hear it settle.
+
+## What earns a place in the final selection
+
+* At about 160 pixels high, a viewer can count the three tips and find the single red patch without being told to look for teeth.
+* In monochrome, the body still feels heavy and the pale part of the sky still separates the hook from the neck. In colour, the hottest light is on a bevel or the air beside it.
+* At an arm’s length the growth of the tooth differs from the soft wall that carries it. In a macro shot a camera can hold one pore, split or trapped grain while the light crosses it.
+* At normal speed the motion has a distinct anticipation, launch, hang, deliberate fall and aftermath. Pausing through the apex shows where momentum changes direction. Scrubbing backwards recovers the same poses.
+* A curtain has a source, an arc, a landing, dark occlusion at its root and a broken illuminated edge. Inhaled sand has a measurable source at the bank and a destination behind the rim. Keep the dense stream and suspended dust legible independently.
+* A variation earns another sheet by answering a question. Keep the losing comparisons with their settings. When more polish makes the animal smaller, busier or harder to read, return to the last clear silhouette and start the next study there.
+
+This is a direction for an original creature. The references guide the distribution of heat, darkness, weight and scale. Build the animal, air, sand and camera in Loft. Preserve a clean lighting view alongside the strongest print, and keep the motion, material and colour choices available for the next pass.
