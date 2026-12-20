@@ -29,6 +29,8 @@ groups[1].push(246)
 groups[3].push(247,248,249,250)
 groups[1].push(251)
 groups[0].push(252,253,254)
+groups[0].push(255)
+groups[3].push(256,257,258,259)
 let count=0
 const boards=readdirSync(resolve(root,'boards')).filter(x=>x.endsWith('.webp')).sort((a,b)=>parseInt(a,10)-parseInt(b,10)).map(x=>{
   const group=groups.findIndex(a=>a.includes(parseInt(x,10)))+1
@@ -41,6 +43,8 @@ if(boards.length!==Object.keys(titles).length)throw Error('Incomplete plate sequ
 const stocks=read('grades/swatches.json')
 const {target,results}=read('grades/reading2.json')
 const tones=[['Reference',target.colors],['Sienna',results.find(x=>x.key==='fitted/fitted002.webp').colors]]
+const oxide=read('grades/checks45.json').results.find(x=>x.key==='reproof/dye01.png')
+tones.push(['Oxide',oxide.colors])
 const {rows}=read('sand.json')
 const ledger=read('patchproof/ledger.json')
 const flights=read('delivery/mass.json')
@@ -88,10 +92,10 @@ const html=readFileSync(resolve(src,'folio.html'),'utf8').replace('/*DATA*/null'
 const script=html.split('<script>')[1].split('</script>')[0]
 new Function(script)
 for(const file of ['NORTH_STAR.md','RESEARCH.md','README.md'])copyFileSync(resolve(src,file),resolve(root,file))
-const assets=new Set(['README.md','height.webp','veil.webp','grades/swatches.json','grades/agreement.json','selected/manifest.json','spine/frames.json'])
+const assets=new Set(['README.md','height.webp','veil.webp','grades/swatches.json','grades/agreement.json','grades/reprint.json','grades/checks45.json','selected/manifest.json','spine/frames.json'])
 for(const m of html.split('<script>')[0].matchAll(/(?:src|href|poster)="([^"#]+)"/g))assets.add(m[1])
 for(const [src] of boards)for(const folder of ['boards','previews'])assets.add(folder+'/'+src)
-for(const name of ['clay','whip','cards','cortex','bracket','action3','editions','tracked','renew','renewlight']){
+for(const name of ['clay','whip','cards','cortex','printsun','printlip','printrise','action3','editions','tracked','renew','renewlight']){
   for(const {args} of read(name+'/manifest.json'))assets.add(name+'/'+args.out)
 }
 for(const [name] of stocks)assets.add('grades/'+name+'.cube')

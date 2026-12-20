@@ -1,6 +1,7 @@
 // One piecewise-linear contract drives the .cube exports and the Loft LUT.
 // Input and output are display RGB in [0,1]. Red is the fastest axis.
 import {mkdirSync,readFileSync,writeFileSync} from 'node:fs'
+import {papers} from './papers.mjs'
 import {resolve} from 'node:path'
 const root=resolve(process.env.OUT||'out/sandworm_atlas','grades')
 mkdirSync(root,{recursive:true})
@@ -11,19 +12,27 @@ const stock=[
  ['Carmine',.26,'120c0f','2c171c','661a1a','aa3420','db6936','f2b474','ffebc4'],
  ['Night',.21,'090c17','152034','2b3b50','545368','96736d','e1aa78','ffe2b5'],
  ['Silver',0,'121212','282828','484848','717171','9c9c9c','cacaca','f6f6f6'],
- JSON.parse(readFileSync(new URL('sienna.json',import.meta.url)))
+ JSON.parse(readFileSync(new URL('sienna.json',import.meta.url))),
+ ...papers.map(({name,chroma,stops})=>[name,chroma,...stops.split(' ')])
 ]
 const rgb=h=>[0,2,4].map(i=>parseInt(h.slice(i,i+2),16)/255)
 const V=a=>'vec3f('+a.map(v=>v.toFixed(8)).join(',')+')'
+function smooth(a,b,x){
+  const t=Math.min(1,Math.max(0,(x-a)/(b-a)))
+  return t*t*(3-2*t)
+}
 let table='',fitted=''
 for(const [k,[name,chroma,...colors]] of stock.entries()){
   const palette=colors.map(rgb)
   const last=palette.length-1
+  const paper=papers.find(p=>p.name===name)
+  if(paper&&last!==16)throw Error('Need 17 stops for '+name)
+  const split=paper?' + deposits(c,l,'+V(paper.red)+','+V(paper.gold)+')':''
   const knots=last===6?[0,.16,.29,.43,.61,.8,1]:palette.map((_,j)=>j/last)
   if(last===6)table+='    case '+k+'u: {return Stock('+palette.map(V).join(',')+','+chroma.toFixed(4)+');}\n'
   else fitted+='    if idx=='+k+'u {\n        let values=array('+palette.map(V).join(',')+');\n'+
       '        let y=l*'+last+'.;\n        let i=min('+ (last-1) +'u,u32(y));\n'+
-      '        return saturate(mix(values[i],values[i+1u],y-f32(i))+(c-l)*'+chroma.toFixed(4)+');\n    }\n'
+      '        return saturate(mix(values[i],values[i+1u],y-f32(i))+(c-l)*'+chroma.toFixed(4)+split+');\n    }\n'
   const lines=['TITLE "Salt Maw / '+name+'"','LUT_3D_SIZE 33','DOMAIN_MIN 0 0 0','DOMAIN_MAX 1 1 1']
   for(let z=0;z<=32;z++)for(let y=0;y<=32;y++)for(let x=0;x<=32;x++){
     const c=[x/32,y/32,z/32]
@@ -31,7 +40,11 @@ for(const [k,[name,chroma,...colors]] of stock.entries()){
     let i=0
     while(i<last-1&&l>knots[i+1])i++
     const u=(l-knots[i])/(knots[i+1]-knots[i])
-    lines.push(c.map((a,j)=>Math.min(1,Math.max(0,palette[i][j]*(1-u)+palette[i+1][j]*u+(a-l)*chroma)).toFixed(7)).join(' '))
+    const excess=c[0]-2*c[1]+c[2]
+    const red=smooth(44,84,255*excess)*smooth(.048,.23,l)*(1-smooth(.351,.538,l))
+    const gold=smooth(.037,.136,c[1]-c[2])*(1-smooth(-.059,.071,excess))*smooth(.27,.565,l)*(1-smooth(.61,.816,l))
+    const shift=j=>paper?(paper.red[j]*red+paper.gold[j]*gold)/255:0
+    lines.push(c.map((a,j)=>Math.min(1,Math.max(0,palette[i][j]*(1-u)+palette[i+1][j]*u+(a-l)*chroma+shift(j))).toFixed(7)).join(' '))
   }
   writeFileSync(resolve(root,name+'.cube'),lines.join('\n')+'\n')
 }
@@ -42,6 +55,15 @@ fn stock(i:u32)->Stock{
   switch i {
 ${table}    default: {return Stock();}
   }
+}
+// Red curvature separates red tissue and the yellow slope at the
+// same luma. Fade it out where the sky begins to share the signal.
+fn deposits(c:vec3f,l:f32,red:vec3f,gold:vec3f)->vec3f {
+    let excess=c.r-2.*c.g+c.b;
+    let r=smoothstep(44.,84.,255.*excess)*smoothstep(.048,.23,l)*(1.-smoothstep(.351,.538,l));
+    let y=smoothstep(.037,.136,c.g-c.b)*(1.-smoothstep(-.059,.071,excess))
+        *smoothstep(.27,.565,l)*(1.-smoothstep(.61,.816,l));
+    return (red*r+gold*y)/255.;
 }
 fn print_stock(c:vec3f,idx:u32)->vec3f {
     let l=dot(c,vec3f(.25,.65,.1));

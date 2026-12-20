@@ -334,9 +334,10 @@ fn rim_trace(uv:vec2f)->vec4f {
     let value=dot(exposed,vec3f(.25,.65,.10));
     let gradient=vec2f(dpdx(value),dpdy(value));
     var display=mix(exposed,develop(exposed),film.z);
-    // Hold the living reds in a warm stock without pushing the dune red.
+    // The first seven papers kept red separately. The later cubes
+    // already contain both dyes, including in their external files.
     let red=exposed.r-exposed.g;
-    display+=vec3f(.16,-.052,-.022)*smoothstep(.19,.58,red)*select(film.z,0.,round(film.x)==5.);
+    display+=vec3f(.16,-.052,-.022)*smoothstep(.19,.58,red)*select(film.z,0.,round(film.x)==5. || round(film.x)>6.);
     let edition=round({{INK}}());
     let coverage=scan.w;
     if edition==1. || edition==2. {display=drypoint(display,offset,gradient,coverage,edition);}

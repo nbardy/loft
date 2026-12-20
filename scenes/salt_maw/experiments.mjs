@@ -1,4 +1,5 @@
 import {readFileSync,mkdirSync,writeFileSync} from 'node:fs'
+import {papers} from './papers.mjs'
 import {resolve} from 'node:path'
 const root=resolve(process.env.OUT||'out/sandworm_atlas')
 mkdirSync(root,{recursive:true})
@@ -210,7 +211,8 @@ writeFileSync(resolve(root,'ungraded.json'),JSON.stringify(negativeViews.map(([l
   id:'ungraded'+String(i).padStart(3,'0'),label,size:i<4?'1104x1182':'1352x760',t,live:{...mould,...extra,grain:0,diffusion:0,strength:0},ext:'.png'
 })),null,2))
 const stockNames=['Kiln','Saffron','Salt','Carmine','Night','Silver','Sienna']
-reads('cubeproof',stockNames.map((label,stock)=>[label,{stock,strength:1}]),'Grade','192x192')
+const galleryStocks=[...stockNames,...papers.map(p=>p.name)]
+reads('cubeproof',galleryStocks.map((label,stock)=>[label,{stock,strength:1}]),'Grade','192x192')
 plan('bracket',stockNames.flatMap((name,stock)=>[-.65,0,.65].map(exposure=>[name+'   /   '+exposure+' EV',{...mould,stock,strength:1,exposure}])),'768x832')
 plan('fitted',negativeViews.flatMap(([key,p,t])=>[['Neutral',0,0],['Kiln',0,1],['Sienna',6,1],['Light stain',6,.72]].map(([name,stock,strength])=>[key+'   /   '+name,{...mould,...p,grain:0,diffusion:0,stock,strength},t])),'832x888')
 plan('pigment',[-.37,.09,.24,.52,1.13].flatMap(sun=>[.47,.93,1.39,1.88].map(amber=>[Math.round(sun*57)+' deg   /   Return '+amber,{...mould,skew:.64,roll:-1.998,notch:.793,sun,stock:6,strength:1,amber}])),'784x816')
@@ -1095,3 +1097,30 @@ const silhouettes44=[
 const poses44=silhouettes44.map(([label,p])=>[label,{...facing44,...p}])
 writeFileSync(resolve(root,'poses44.json'),JSON.stringify(poses44,null,2))
 reads('gestureproof',poses44.map(([label,p])=>[label,{...p,dust_path_m:0,dust:0,vermilion:0,brow_gain:0,rim_gain:0,reflection:0,exit_dye:0,transport:0,mineral_depth:0,channel:1,grain:0,pan:0,height:76}]),'Shell','397x419')
+
+const oar45=poses44[8][1],basin45=poses44[0][1],wing45=poses44[9][1]
+const roots45=[
+ ['Oar',{...oar45}],
+ ['Broad',{...oar45,shoulder:.994,haunch:.743,collar_m:.814,lean:.786,crown:-.47,bank:.165,bow:.082,twist:.193,flatten:-.08,roll:-2.123,reach:11.42,spacing:2.018,brow:.523,carapace:.517}],
+ ['Lift',{...basin45,travel:42.08,roll:-2.12,bank:.224,bow:.082,lean:.78,crown:-.398,beak:1.161,reach:11.88,skew:.674,notch:.847,brow:.532,turn_in:.782,lamellae:.658}],
+ ['Wing',{...wing45}],
+ ['Hook',{...wing45,lean:1.017,crown:-.606,bow:-.076,bank:.107,shoulder:.84,collar_m:1.038,haunch:.456,twist:1.132,flatten:.212,reach:11.316,roll:-1.966,brow:.39,turn_in:.546,spacing:2.178,carapace:.423}],
+ ['Rock',{...wing45,lean:.932,crown:-.55,bank:.139,bow:-.054,travel:40.678,reach:11.67,roll:-2.071,beak:.933,notch:.947,bias:.381,collar_m:.671,haunch:.553,twist:.599,chine:-.227,flatten:.073,shoulder:.898,spacing:2.091,lamellae:.643,carapace:.39,cant_m:-1.541}]]
+writeFileSync(resolve(root,'roots45.json'),JSON.stringify(roots45,null,2))
+reads('rootproof',roots45.map(([label,p])=>[label,{...p,dust_path_m:0,dust:0,vermilion:0,brow_gain:0,rim_gain:0,reflection:0,exit_dye:0,transport:0,mineral_depth:0,channel:1,grain:0,pan:0,height:76}]),'Shell','401x452')
+
+const rock45=level({...roots45[5][1],focal_mm:48.84,height:58.391,rise:.15,pan:-.114,yaw:.043,sun:.391,altitude:.226,
+  foredune:1.18,dune_ribs:.812,dune_shift:3.87,wind_x:-2.042,wind_z:1.1,dust_path_m:71,dust_height_m:2.51,amber:1.39,
+  vermilion:1.41,blowing_sand:.89,rim_mm:128},10.83)
+const mirror45={...final40[1][2],samples:1,subpixel:0,linear_air:1,grain:.64,height:26.62,rise:.569,focal_mm:47,rays:8,reflection_rays:8}
+const leap45=level({...moving43,yaw:-.179,pan:-.098,rise:.096,height:58.63,foredune:.93,dune_shift:-8,sun:.687,altitude:.219},10.75)
+const proofs45=[['printsun','Portrait',rock45],['printrise','Breach',leap45,3.217],['printlip','Fold',mirror45]]
+const cubes45=[]
+for(const [dir,label,base,t=0] of proofs45){
+ plan(dir,galleryStocks.flatMap((name,stock)=>[-.65,0,.65].map(exposure=>[name+'   /   '+exposure+' EV',{...base,stock,exposure,strength:1},t])),'818x877')
+ for(let stock=6;stock<galleryStocks.length;stock++){
+   const live={...base,diffusion:0,grain:0,stock,strength:stock===6?0:1}
+   cubes45.push({id:'dye'+String(cubes45.length).padStart(2,'0'),label,live,t,size:'476x519',ext:'.png'})
+ }
+}
+writeFileSync(resolve(root,'reproof.json'),JSON.stringify(cubes45,null,2))
