@@ -371,7 +371,7 @@ fn extract_isosurface(grid: &[f32], n: usize, lo: Point, hi: Point, iso: f32) ->
                         id
                     });
                 }
-                for tri in TRI_TABLE[case].chunks_exact(3).take_while(|v| v[0] >= 0) {
+                for tri in TRI_TABLE[case].as_chunks::<3>().0.iter().take_while(|v| v[0] >= 0) {
                     let mut idx = [
                         ids[tri[0] as usize],
                         ids[tri[1] as usize],
@@ -544,8 +544,8 @@ pub fn cli(args: &[String]) -> Result<bool, String> {
             .ok_or("export requires SCENE.loft --out ASSET.glb")?,
     );
     let mut opts = json!({"set":{}});
-    let mut flags = args[1..].chunks_exact(2);
-    for flag in flags.by_ref() {
+    let (flags, rest) = args[1..].as_chunks::<2>();
+    for flag in flags {
         let val = &flag[1];
         let number = |v: &str| {
             v.parse::<f64>()
@@ -566,7 +566,7 @@ pub fn cli(args: &[String]) -> Result<bool, String> {
             flag => return Err(format!("unknown export option {flag}")),
         }
     }
-    if !flags.remainder().is_empty() {
+    if !rest.is_empty() {
         return Err("export option missing its value".into());
     }
     let mut session = Session::new(".".into())?;
@@ -915,8 +915,8 @@ mod tests {
         let bin = &bytes[json_end + 8..];
         for axis in 0..3 {
             let coord =
-                |p: &[u8]| f32::from_le_bytes(p[axis * 4..axis * 4 + 4].try_into().unwrap());
-            let coords = bin[..mesh.positions.len() * 12].chunks_exact(12).map(coord);
+                |p: &[u8; 12]| f32::from_le_bytes(p[axis * 4..axis * 4 + 4].try_into().unwrap());
+            let coords = bin[..mesh.positions.len() * 12].as_chunks::<12>().0.iter().map(coord);
             let min = coords.clone().fold(f32::INFINITY, f32::min);
             let max = coords.fold(f32::NEG_INFINITY, f32::max);
             assert_eq!(doc["accessors"][0]["min"][axis], json!(min));

@@ -49,13 +49,12 @@ pub(crate) fn parse_wgsl(source: &str, caps: naga::valid::Capabilities) -> Resul
 
 pub(crate) fn format_stride_mismatch(ir: &naga::Module, elem_ty: naga::Handle<naga::Type>, binding_name: &str, resource_name: &str, wgsl_stride_bytes: u32, loft_stride_bytes: u32) -> String {
     let (delta_bytes, ctx) = (i64::from(wgsl_stride_bytes) - i64::from(loft_stride_bytes), ir.to_ctx());
-    let detail = match &ir.types[elem_ty].inner {
-        naga::TypeInner::Struct { members, span } => {
-            let name = ir.types[elem_ty].name.as_deref().unwrap_or("<anonymous>");
-            let fields: Vec<_> = members.iter().enumerate().map(|(i, m)| format!("#{i} {}@{}(+{}B)", m.name.as_deref().unwrap_or("_"), m.offset, ir.types[m.ty].inner.size(ctx))).collect();
-            format!("; wgsl_struct={name} (span={span}B): [{}]", fields.join(", "))
-        }
-        other => format!("; wgsl_elem_size={}B", other.size(ctx)),
+    let detail = if let naga::TypeInner::Struct { members, span } = &ir.types[elem_ty].inner {
+        let name = ir.types[elem_ty].name.as_deref().unwrap_or("<anonymous>");
+        let fields: Vec<_> = members.iter().enumerate().map(|(i, m)| format!("#{i} {}@{}(+{}B)", m.name.as_deref().unwrap_or("_"), m.offset, ir.types[m.ty].inner.size(ctx))).collect();
+        format!("; wgsl_struct={name} (span={span}B): [{}]", fields.join(", "))
+    } else {
+        format!("; wgsl_elem_size={}B", ir.types[elem_ty].inner.size(ctx))
     };
     format!("E520_STRIDE_MISMATCH: WGSL binding `{binding_name}` for table `{resource_name}` has wgsl_stride_bytes={wgsl_stride_bytes}, loft_stride_bytes={loft_stride_bytes}, delta_bytes={delta_bytes:+}{detail}")
 }

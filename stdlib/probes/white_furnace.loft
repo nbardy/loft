@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: Apache-2.0
+# Layer 3 Domain Invariant Probe — White-Furnace Energy Conservation (stdlib/probes/white_furnace.loft).
+# Checks hemispherical directional albedo E under unit constant radiance L_i = 1.0:
+#   0.90 <= E <= 1.01  (no catastrophic energy loss, no super-unity white-furnace amplification).
+
+pub const WHITE_FURNACE_MIN: f = 0.90
+pub const WHITE_FURNACE_MAX: f = 1.01
+
+pub struct WhiteFurnaceReport { energy: f, min_e: f, max_e: f }
+
+pub fn white_furnace_ok(energy: f) -> bool {
+  energy >= WHITE_FURNACE_MIN && energy <= WHITE_FURNACE_MAX
+}
+
+pub fn white_furnace_margin(energy: f) -> f {
+  min(energy - WHITE_FURNACE_MIN, WHITE_FURNACE_MAX - energy)
+}
+
+pub fn lambert_furnace_energy(albedo: f) -> f {
+  clamp(albedo, 0.0, 1.0)
+}
+
+pub fn ggx_multiscatter_furnace(rough: f, nv: f, f0: f) -> f {
+  let r = clamp(rough, 0.02, 1.0)
+  let mu = clamp(nv, 0.02, 1.0)
+  let eo = ggx_energy(r, mu)
+  let f_ss = f0 + (max(1.0 - r, f0) - f0) * pow(1.0 - mu, 5.0)
+  let f_avg = (1.0 + 20.0 * f0) / 21.0
+  let e_ms = max(1.0 - eo.x, 0.0)
+  let f_ms = f_avg * f_avg * eo.y / max(1.0 - f_avg * (1.0 - eo.y), 1.0e-6)
+  f_ss * eo.x + f_ms * e_ms
+}

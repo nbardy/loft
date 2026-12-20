@@ -155,6 +155,20 @@ impl ModuleCaps {
     pub const fn satisfied_by(self, features: GpuFeatures, max_workgroup_storage: u32, max_storage_binding: u64) -> bool {
         caps_satisfied(self.required_features, self.min_workgroup_storage, self.min_storage_binding, features, max_workgroup_storage, max_storage_binding)
     }
+    pub const fn satisfied_by_device(self, features: GpuFeatures, max_workgroup_storage: u32, max_storage_binding: u64, subgroup_size_range: [u32; 2]) -> bool {
+        self.satisfied_by(features, max_workgroup_storage, max_storage_binding)
+            && subgroup_size_satisfied(self.subgroup_size_range, subgroup_size_range)
+    }
+}
+
+/// Check whether a device's `[min, max]` subgroup size range satisfies a required `[lo, hi]` range (`[0, 0]` = unconstrained).
+pub const fn subgroup_size_satisfied(required: [u32; 2], device_range: [u32; 2]) -> bool {
+    let [req_min, req_max] = required;
+    if req_min == 0 && req_max == 0 { return true; }
+    let [dev_min, dev_max] = device_range;
+    dev_min > 0 && dev_max >= dev_min
+        && (req_min == 0 || dev_min >= req_min)
+        && (req_max == 0 || dev_max <= req_max)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -182,7 +196,14 @@ impl VariantGroup {
         &self, features: GpuFeatures, max_workgroup_storage: u32, max_storage_binding: u64,
         policy: VariantPolicy, is_pass_det: impl Fn(PassId) -> bool,
     ) -> Option<(usize, &VariantChoice)> {
-        let fits = |c: &VariantChoice| c.satisfied_by(features, max_workgroup_storage, max_storage_binding);
+        self.select_choice_where(features, max_workgroup_storage, max_storage_binding, policy, is_pass_det, |_| true)
+    }
+
+    pub fn select_choice_where(
+        &self, features: GpuFeatures, max_workgroup_storage: u32, max_storage_binding: u64,
+        policy: VariantPolicy, is_pass_det: impl Fn(PassId) -> bool, extra_fits: impl Fn(&VariantChoice) -> bool,
+    ) -> Option<(usize, &VariantChoice)> {
+        let fits = |c: &VariantChoice| c.satisfied_by(features, max_workgroup_storage, max_storage_binding) && extra_fits(c);
         match policy {
             VariantPolicy::Fastest => self.choices.iter().enumerate().find(|(_, c)| fits(c)),
             VariantPolicy::ForcePortable => self.choices.iter().enumerate().rev().find(|(_, c)| c.is_portable() && fits(c)),
@@ -283,6 +304,7 @@ impl<'a> Reader<'a> {
 }
 
 impl Execution {
+    #[allow(clippy::result_unit_err)]
     pub fn from_tables(tables: &[TableDecl]) -> Result<Self, ()> {
         let mut descriptors = tables.iter().filter(|t| t.id == DESCRIPTOR);
         let Some(table) = descriptors.next() else { return Ok(Self::default()); };
@@ -304,9 +326,16 @@ impl Execution {
     pub fn resolve_variants(
         &self, features: GpuFeatures, max_workgroup_storage: u32, max_storage_binding: u64, policy: VariantPolicy,
     ) -> Option<(Vec<SelectedVariant>, Vec<PassId>)> {
+        self.resolve_variants_where(features, max_workgroup_storage, max_storage_binding, policy, |_| true)
+    }
+
+    pub fn resolve_variants_where(
+        &self, features: GpuFeatures, max_workgroup_storage: u32, max_storage_binding: u64,
+        policy: VariantPolicy, extra_fits: impl Fn(&VariantChoice) -> bool,
+    ) -> Option<(Vec<SelectedVariant>, Vec<PassId>)> {
         let (mut selected, mut inactive) = (Vec::with_capacity(self.variant_groups.len()), Vec::new());
         for group in &self.variant_groups {
-            let (choice_index, c) = group.select_choice(features, max_workgroup_storage, max_storage_binding, policy, |p| self.is_pass_det(p))?;
+            let (choice_index, c) = group.select_choice_where(features, max_workgroup_storage, max_storage_binding, policy, |p| self.is_pass_det(p), &extra_fits)?;
             selected.push(SelectedVariant {
                 group_id: group.group_id, choice_index, required_features: c.required_features,
                 min_workgroup_storage: c.min_workgroup_storage, min_storage_binding: c.min_storage_binding,

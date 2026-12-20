@@ -1,7 +1,7 @@
 //! Resolve and validate bundle declarations before creating pipelines.
 use crate::{attachments::Attachments, bindings::{self, merge_bindings, slot}, Result, RunnerError};
-use loft_ir::{*, execution::{self, Execution, RasterState, STEP_UNIFORM_BINDING, STEP_UNIFORM_STRIDE, SelectedVariant, StepUniform, VariantPolicy}};
-use loft_std::{bundle::{children, distinct_passes}, stepping::Fused};
+use loft_ir::{*, execution::{self, Execution, RasterState, STEP_UNIFORM_BINDING, STEP_UNIFORM_STRIDE, SelectedVariant, StepUniform, VariantPolicy, subgroup_size_satisfied}};
+use loft_std::{bundle::{children, distinct_passes, retain_passes}, stepping::Fused};
 use naga::ShaderStage;
 use std::collections::{BTreeMap, BTreeSet};
 use wgpu::{BindGroupLayoutEntry as Entry, BufferBindingType::Storage, ShaderStages as S};
@@ -55,15 +55,20 @@ pub fn wgpu_features_to_gpu_features(has: wgpu::Features) -> GpuFeatures {
 /// Resolve `VariantGroup`s and prune inactive passes/modules BEFORE calling `schedule::modules(...)`.
 pub(crate) fn resolve_and_prune(
     decl: &mut Bundle, exec: &mut Execution, features: GpuFeatures, limits: &wgpu::Limits,
-    policy: VariantPolicy, supplied: &mut BTreeMap<ModuleId, naga::Module>,
+    subgroup_range: [u32; 2], policy: VariantPolicy, supplied: &mut BTreeMap<ModuleId, naga::Module>,
 ) -> Result<(Vec<SelectedVariant>, BTreeSet<PassId>)> {
     let (wg, sb) = (limits.max_compute_workgroup_storage_size, limits.max_storage_buffer_binding_size);
-    let (selected, inactive_vec) = exec.resolve_variants(features, wg, sb, policy)
-        .ok_or(RunnerError::Unsupported("no compatible variant tier for device capabilities and policy"))?;
+    let (selected, inactive_vec) = exec.resolve_variants_where(features, wg, sb, policy, |choice| {
+        let mut ids: BTreeSet<PassId> = choice.passes.iter().copied().collect();
+        expand_inactive(&decl.passes, &mut ids, false);
+        let mut mods = BTreeSet::new();
+        for p in loft_std::bundle::passes(&decl.passes).filter(|p| ids.contains(&p.id)) { collect_pass_modules(&p.run, &mut mods); }
+        mods.into_iter().all(|mid| exec.module_caps(mid).is_none_or(|c| subgroup_size_satisfied(c.subgroup_size_range, subgroup_range)))
+    }).ok_or(RunnerError::Unsupported("no compatible variant tier for device capabilities and policy"))?;
     let mut inactive: BTreeSet<PassId> = inactive_vec.into_iter().collect();
     if !inactive.is_empty() {
         expand_inactive(&decl.passes, &mut inactive, false);
-        decl.passes.retain(|p| !inactive.contains(&p.id));
+        retain_passes(&mut decl.passes, &|id| !inactive.contains(&id));
         decl.resources.cull_front.retain(|p| !inactive.contains(p));
         if let Some(frame) = &mut decl.resources.frame { frame.variants.retain(|(p, _)| !inactive.contains(p)); }
         exec.raster.retain(|r| !inactive.contains(&r.pass));
@@ -80,7 +85,7 @@ pub(crate) fn resolve_and_prune(
         supplied.retain(|id, _| active_modules.contains(id));
         exec.module_caps.retain(|c| active_modules.contains(&c.module));
     }
-    if decl.modules.iter().any(|b| exec.module_caps(b.id).is_some_and(|c| !c.satisfied_by(features, wg, sb))) {
+    if decl.modules.iter().any(|b| exec.module_caps(b.id).is_some_and(|c| !c.satisfied_by_device(features, wg, sb, subgroup_range))) {
         return Err(RunnerError::Unsupported("shader module exceeds device capabilities"));
     }
     Ok((selected, inactive))
@@ -94,15 +99,17 @@ fn expand_inactive(passes: &[PassDecl], inactive: &mut BTreeSet<PassId>, ancesto
     }
 }
 
+fn collect_pass_modules(run: &PassRun, out: &mut BTreeSet<ModuleId>) {
+    match run {
+        PassRun::Compute { module, .. } | PassRun::ComputeFusedTicks { module, .. } | PassRun::ComputeNonDetTicks { module, .. } => { out.insert(*module); }
+        PassRun::RenderBundle { draws, .. } => out.extend(draws.iter().map(|d| d.module)),
+        PassRun::PassLoop { .. } | PassRun::GenerateMips { .. } => {}
+    }
+}
+
 fn referenced_modules(passes: &[PassDecl], inactive: &BTreeSet<PassId>) -> BTreeSet<ModuleId> {
     let mut out = BTreeSet::new();
-    for pass in loft_std::bundle::passes(passes).filter(|p| !inactive.contains(&p.id)) {
-        match &pass.run {
-            PassRun::Compute { module, .. } | PassRun::ComputeFusedTicks { module, .. } | PassRun::ComputeNonDetTicks { module, .. } => { out.insert(*module); }
-            PassRun::RenderBundle { draws, .. } => out.extend(draws.iter().map(|d| d.module)),
-            PassRun::PassLoop { .. } | PassRun::GenerateMips { .. } => {}
-        }
-    }
+    for pass in loft_std::bundle::passes(passes).filter(|p| !inactive.contains(&p.id)) { collect_pass_modules(&pass.run, &mut out); }
     out
 }
 

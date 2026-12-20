@@ -1,6 +1,8 @@
-//! Run a scene offscreen and export or stream named GPU buffer tables (JSON, raw f32, or WAV).
+//! Run a scene offscreen and export or stream named GPU buffer tables (JSON, raw f32, or WAV),
+//! with exact `(tick, sample_offset, table, value)` WAV non-finite attribution and `--blame-nan` wave bisection.
 use crate::{
     dag::{Session, StepOutcome, StepSpec, Warnings, parse_omit_passes, parse_overrides, resolve_omit_waves},
+    nan_blame::{self, NanBlameReport},
     render::pack_table_rows,
 };
 use loft_native::Loaded;
@@ -14,7 +16,8 @@ use std::{
 pub const USAGE: &str = "loft-tools dump SCENE.loft (--table NAME=PATH | --table NAME --out PATH | --table NAME --wav PATH) ...
   [--stream] [--wav OUT.wav] [--format f32|wav|wav32f|json] [--frames N] [--fps F] [--start S]
   [--rate HZ] [--channels C] [--samples-per-frame N] [--trim-leading-samples N] [--postroll-frames N]
-  [--size WxH] [--tables NAME=PATH.json|MAP.json] [--set K=V] [--live K=V] [--skip-render] [--omit-pass NAME]";
+  [--size WxH] [--tables NAME=PATH.json|MAP.json] [--set K=V] [--live K=V] [--skip-render] [--omit-pass NAME]
+  [--blame-nan] [--json]";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Format {
@@ -45,6 +48,59 @@ struct TableOutput {
     table: String,
     path: PathBuf,
     format: Format,
+}
+
+/// Exact location of a non-finite audio sample observed during WAV streaming.
+#[derive(Clone, Debug)]
+pub(crate) struct NonFiniteWavSample {
+    pub tick: u32,
+    pub sample_offset: u64,
+    pub channel: u16,
+    pub table_word_idx: usize,
+    pub table: String,
+    pub value: f32,
+}
+
+impl NonFiniteWavSample {
+    pub(crate) fn message(&self) -> String {
+        format!(
+            "non-finite audio sample in WAV stream: tick={}, sample_offset={}, table={}, value={} (channel={}, table_idx={}, bits=0x{:08x})",
+            self.tick,
+            self.sample_offset,
+            self.table,
+            nan_blame::format_non_finite(self.value),
+            self.channel,
+            self.table_word_idx,
+            self.value.to_bits(),
+        )
+    }
+
+    pub(crate) fn to_json(&self) -> Value {
+        json!({
+            "tick": self.tick,
+            "sample_offset": self.sample_offset,
+            "channel": self.channel,
+            "table_word_idx": self.table_word_idx,
+            "table": self.table,
+            "value": nan_blame::format_non_finite(self.value),
+            "bits": format!("0x{:08x}", self.value.to_bits()),
+        })
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum WavPushError {
+    NonFinite(NonFiniteWavSample),
+    Other(String),
+}
+
+impl WavPushError {
+    pub(crate) fn into_message(self) -> String {
+        match self {
+            Self::NonFinite(sample) => sample.message(),
+            Self::Other(msg) => msg,
+        }
+    }
 }
 
 /// Slice a per-frame interleaved f32 audio table block down to the exact video-frame sample count
@@ -137,10 +193,18 @@ impl StreamingWavWriter {
         })
     }
 
-    pub(crate) fn push_f32_bytes(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let frame_bytes = usize::from(self.channels) * 4;
+    pub(crate) fn push_f32_bytes_at(
+        &mut self,
+        table: &str,
+        tick: u32,
+        bytes: &[u8],
+    ) -> Result<(), WavPushError> {
+        let ch_count = usize::from(self.channels);
+        let frame_bytes = ch_count * 4;
         if !bytes.len().is_multiple_of(frame_bytes) {
-            return Err("WAV table must contain whole interleaved sample frames".into());
+            return Err(WavPushError::Other(
+                "WAV table must contain whole interleaved sample frames".into(),
+            ));
         }
         let total_frames = bytes.len() / frame_bytes;
         let skip = self.remaining_trim.min(total_frames);
@@ -160,33 +224,53 @@ impl StreamingWavWriter {
             return Ok(());
         }
         let slice = &bytes[skip * frame_bytes..(skip + take) * frame_bytes];
+        let make_err = |word_i: usize, x: f32| -> WavPushError {
+            let frame_in_slice = word_i / ch_count;
+            let channel = (word_i % ch_count) as u16;
+            let sample_offset = self.written_samples + frame_in_slice as u64;
+            let table_word_idx = (skip + frame_in_slice) * ch_count + (word_i % ch_count);
+            WavPushError::NonFinite(NonFiniteWavSample {
+                tick,
+                sample_offset,
+                channel,
+                table_word_idx,
+                table: table.to_owned(),
+                value: x,
+            })
+        };
         match self.encoding {
             WavEncoding::Pcm24 => {
-                for chunk in slice.as_chunks::<4>().0 {
+                for (word_i, chunk) in slice.as_chunks::<4>().0.iter().enumerate() {
                     let x = f32::from_le_bytes(*chunk);
                     if !x.is_finite() {
-                        return Err("non-finite audio sample in WAV stream".into());
+                        return Err(make_err(word_i, x));
                     }
                     let pcm = (f64::from(x.clamp(-1.0, 1.0)) * 8_388_607.0).round() as i32;
                     self.writer
                         .write_all(&pcm.to_le_bytes()[..3])
-                        .map_err(|e| format!("{}: {e}", self.path.display()))?;
+                        .map_err(|e| WavPushError::Other(format!("{}: {e}", self.path.display())))?;
                 }
             }
             WavEncoding::Float32 => {
-                for chunk in slice.as_chunks::<4>().0 {
+                for (word_i, chunk) in slice.as_chunks::<4>().0.iter().enumerate() {
                     let x = f32::from_le_bytes(*chunk);
                     if !x.is_finite() {
-                        return Err("non-finite audio sample in WAV stream".into());
+                        return Err(make_err(word_i, x));
                     }
                 }
                 self.writer
                     .write_all(slice)
-                    .map_err(|e| format!("{}: {e}", self.path.display()))?;
+                    .map_err(|e| WavPushError::Other(format!("{}: {e}", self.path.display())))?;
             }
         }
         self.written_samples += take as u64;
         Ok(())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn push_f32_bytes(&mut self, bytes: &[u8]) -> Result<(), String> {
+        self.push_f32_bytes_at("<wav>", 0, bytes)
+            .map_err(WavPushError::into_message)
     }
 
     pub(crate) fn finish(self) -> Result<u64, String> {
@@ -290,7 +374,10 @@ pub(crate) fn load_table_spec(spec: &str) -> Result<Vec<(String, Vec<u8>)>, Stri
         if name.is_empty() || path_str.is_empty() {
             return Err(format!("invalid table upload `{spec}` (expected NAME=PATH)"));
         }
-        return Ok(vec![(name.to_owned(), read_single_table_file(Path::new(path_str), Some(name))?)]);
+        return Ok(vec![(
+            name.to_owned(),
+            read_single_table_file(Path::new(path_str), Some(name))?,
+        )]);
     }
     let path = Path::new(spec);
     let data: Value = serde_json::from_slice(&fs::read(path).map_err(|e| format!("{spec}: {e}"))?)
@@ -298,9 +385,9 @@ pub(crate) fn load_table_spec(spec: &str) -> Result<Vec<(String, Vec<u8>)>, Stri
     if let (Some(name), Some(rows)) = (data.get("table").and_then(Value::as_str), data.get("rows")) {
         return Ok(vec![(name.to_owned(), pack_table_rows(rows)?)]);
     }
-    let obj = data
-        .as_object()
-        .ok_or_else(|| format!("{spec}: --tables needs NAME=PATH, a table map, or {{table, rows}}"))?;
+    let obj = data.as_object().ok_or_else(|| {
+        format!("{spec}: --tables needs NAME=PATH, a table map, or {{table, rows}}")
+    })?;
     let mut out = Vec::with_capacity(obj.len());
     for (name, val) in obj {
         let bytes = if let Some(p) = val.as_str() {
@@ -350,7 +437,10 @@ pub(crate) fn upload_tables_value(
     let mut uploads: Vec<(String, Vec<u8>)> = Vec::new();
     if let Some(s) = val.as_str() {
         if let Some((name, p)) = s.split_once('=') {
-            uploads.push((name.to_owned(), read_single_table_file(&resolve_path(p), Some(name))?));
+            uploads.push((
+                name.to_owned(),
+                read_single_table_file(&resolve_path(p), Some(name))?,
+            ));
         } else {
             let p = resolve_path(s);
             uploads.extend(load_table_spec(&p.to_string_lossy())?);
@@ -361,7 +451,10 @@ pub(crate) fn upload_tables_value(
                 .as_str()
                 .ok_or("tables array entries must be `NAME=PATH` or `MAP.json` strings")?;
             if let Some((name, p)) = s.split_once('=') {
-                uploads.push((name.to_owned(), read_single_table_file(&resolve_path(p), Some(name))?));
+                uploads.push((
+                    name.to_owned(),
+                    read_single_table_file(&resolve_path(p), Some(name))?,
+                ));
             } else {
                 let p = resolve_path(s);
                 uploads.extend(load_table_spec(&p.to_string_lossy())?);
@@ -431,6 +524,8 @@ struct DumpConfig {
     stream: bool,
     skip_render: bool,
     omit_passes: Vec<String>,
+    blame_nan: bool,
+    as_json: bool,
 }
 
 fn parse_size_str(s: &str) -> Result<(u32, u32), String> {
@@ -455,6 +550,76 @@ fn parse_live_kv(kv: &str) -> Result<(String, f32), String> {
         return Err(format!("--live {k}: `{v}` must be finite"));
     }
     Ok((k.to_owned(), val))
+}
+
+fn prepare_dump_instance(
+    session: &mut Session,
+    scene: &Path,
+    cfg: &DumpConfig,
+    resolve_upload: &impl Fn(&str) -> PathBuf,
+    warnings: &mut Warnings,
+) -> Result<(std::sync::Arc<crate::dag::CompiledEntry>, Loaded), String> {
+    let (entry, loaded) = session.load_fresh_schedule(scene, &cfg.overrides, cfg.size)?;
+    warnings.check_bound(entry.global_l_max);
+    for (word, value) in warnings.live_words(&entry, &cfg.live)? {
+        loaded.set_param_word(word, value)?;
+    }
+    for spec in &cfg.uploads {
+        let loaded_uploads = if let Some((name, p)) = spec.split_once('=') {
+            vec![(
+                name.to_owned(),
+                read_single_table_file(&resolve_upload(p), Some(name))?,
+            )]
+        } else {
+            let p = resolve_upload(spec);
+            load_table_spec(&p.to_string_lossy())?
+        };
+        write_uploads(&loaded, &entry.program, loaded_uploads)?;
+    }
+    if let Some(val) = &cfg.inline_tables {
+        upload_tables_value(&loaded, &entry.program, val, resolve_upload)?;
+    }
+    Ok((entry, loaded))
+}
+
+struct DumpBlameCtx<'a> {
+    pass_waves: &'a [(String, u16, bool)],
+    base_omit_waves: &'a [u16],
+    scan_specs: &'a [nan_blame::TableScanSpec],
+    fail_tick: u32,
+    focus_table: Option<&'a str>,
+}
+
+fn blame_dump_nan(
+    session: &mut Session,
+    scene: &Path,
+    cfg: &DumpConfig,
+    resolve_upload: &impl Fn(&str) -> PathBuf,
+    ctx: &DumpBlameCtx<'_>,
+) -> Result<Option<NanBlameReport>, String> {
+    nan_blame::bisect_wave_for_nan(ctx.pass_waves, ctx.base_omit_waves, ctx.fail_tick, |tick_limit, omit_last| {
+        let mut quiet = Warnings::default();
+        let (_, probe_loaded) =
+            prepare_dump_instance(session, scene, cfg, resolve_upload, &mut quiet)?;
+        let gpu = session.gpu()?;
+        for idx in 0..tick_limit {
+            let t = (cfg.start + f64::from(idx) / cfg.fps) as f32;
+            if ctx.base_omit_waves.is_empty() {
+                probe_loaded.try_frame_samples(gpu, t, 1)?;
+            } else {
+                probe_loaded.try_frame_omitting(gpu, t, 1, ctx.base_omit_waves)?;
+            }
+        }
+        let t_last = (cfg.start + f64::from(tick_limit) / cfg.fps) as f32;
+        if omit_last.is_empty() {
+            probe_loaded.try_frame_samples(gpu, t_last, 1)?;
+        } else {
+            probe_loaded.try_frame_omitting(gpu, t_last, 1, omit_last)?;
+        }
+        Ok(nan_blame::scan_loaded_tables(gpu, &probe_loaded, ctx.scan_specs, ctx.focus_table)
+            .into_iter()
+            .next())
+    })
 }
 
 fn execute_dump(
@@ -482,25 +647,11 @@ fn execute_dump(
     }
 
     let mut warnings = Warnings::default();
-    let (entry, loaded) = session.load_fresh_schedule(scene, &cfg.overrides, cfg.size)?;
-    warnings.check_bound(entry.global_l_max);
-    for (word, value) in warnings.live_words(&entry, &cfg.live)? {
-        loaded.set_param_word(word, value)?;
-    }
-    for spec in &cfg.uploads {
-        let loaded_uploads = if let Some((name, p)) = spec.split_once('=') {
-            vec![(name.to_owned(), read_single_table_file(&resolve_upload(p), Some(name))?)]
-        } else {
-            let p = resolve_upload(spec);
-            load_table_spec(&p.to_string_lossy())?
-        };
-        write_uploads(&loaded, &entry.program, loaded_uploads)?;
-    }
-    if let Some(val) = &cfg.inline_tables {
-        upload_tables_value(&loaded, &entry.program, val, &resolve_upload)?;
-    }
-
-    let omit_waves = resolve_omit_waves(loaded.pass_waves(), cfg.skip_render, &cfg.omit_passes)?;
+    let (entry, loaded) =
+        prepare_dump_instance(session, scene, cfg, &resolve_upload, &mut warnings)?;
+    let pass_waves = loaded.pass_waves().to_vec();
+    let scan_specs = nan_blame::float_table_specs(&entry);
+    let omit_waves = resolve_omit_waves(&pass_waves, cfg.skip_render, &cfg.omit_passes)?;
 
     // Determine exact sample-count cap when compensating lookahead trim with postroll frames.
     let wav_max_samples = if cfg.stream && cfg.trim_leading_samples > 0 && cfg.postroll_frames > 0 {
@@ -551,31 +702,76 @@ fn execute_dump(
         }
     }
 
-    let gpu = session.gpu()?;
-    for index in 0..total_frames {
-        let t = (cfg.start + f64::from(index) / cfg.fps) as f32;
-        if omit_waves.is_empty() {
-            loaded.try_frame_samples(gpu, t, 1)?;
+    let mut stream_non_finite: Option<NonFiniteWavSample> = None;
+    {
+        let gpu = session.gpu()?;
+        'frames: for index in 0..total_frames {
+            let t = (cfg.start + f64::from(index) / cfg.fps) as f32;
+            if omit_waves.is_empty() {
+                loaded.try_frame_samples(gpu, t, 1)?;
+            } else {
+                loaded.try_frame_omitting(gpu, t, 1, &omit_waves)?;
+            }
+            for (table, writer) in &mut stream_wavs {
+                let bytes = loaded.read_table_bytes(gpu, table)?;
+                let slice = frame_audio_slice(
+                    &bytes,
+                    cfg.rate,
+                    cfg.fps,
+                    cfg.channels,
+                    cfg.samples_per_frame,
+                )?;
+                if let Err(err) = writer.push_f32_bytes_at(table, index, slice) {
+                    match err {
+                        WavPushError::NonFinite(sample) => {
+                            stream_non_finite = Some(sample);
+                            break 'frames;
+                        }
+                        WavPushError::Other(msg) => return Err(msg),
+                    }
+                }
+            }
+            for (table, path, writer) in &mut stream_raws {
+                let bytes = loaded.read_table_bytes(gpu, table)?;
+                writer
+                    .write_all(&bytes)
+                    .map_err(|e| format!("{}: {e}", path.display()))?;
+            }
+        }
+    }
+
+    if let Some(sample) = stream_non_finite {
+        let blame = if cfg.blame_nan {
+            blame_dump_nan(
+                session,
+                scene,
+                cfg,
+                &resolve_upload,
+                &DumpBlameCtx {
+                    pass_waves: &pass_waves,
+                    base_omit_waves: &omit_waves,
+                    scan_specs: &scan_specs,
+                    fail_tick: sample.tick,
+                    focus_table: Some(&sample.table),
+                },
+            )?
         } else {
-            loaded.try_frame_omitting(gpu, t, 1, &omit_waves)?;
+            None
+        };
+        if cfg.as_json {
+            let payload = json!({
+                "ok": false,
+                "finite_ok": false,
+                "error": sample.message(),
+                "wav_non_finite": sample.to_json(),
+                "nan_blame": blame.as_ref().map(NanBlameReport::to_json),
+            });
+            println!("{}", serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?);
         }
-        for (table, writer) in &mut stream_wavs {
-            let bytes = loaded.read_table_bytes(gpu, table)?;
-            let slice = frame_audio_slice(
-                &bytes,
-                cfg.rate,
-                cfg.fps,
-                cfg.channels,
-                cfg.samples_per_frame,
-            )?;
-            writer.push_f32_bytes(slice)?;
-        }
-        for (table, path, writer) in &mut stream_raws {
-            let bytes = loaded.read_table_bytes(gpu, table)?;
-            writer
-                .write_all(&bytes)
-                .map_err(|e| format!("{}: {e}", path.display()))?;
-        }
+        return Err(match blame {
+            Some(b) => format!("{} | blame-nan: {}", sample.message(), b.summary()),
+            None => sample.message(),
+        });
     }
 
     let mut written_wav_samples: Vec<u64> = Vec::new();
@@ -588,45 +784,144 @@ fn execute_dump(
             .map_err(|e| format!("{}: {e}", path.display()))?;
     }
 
-    for out in final_outputs {
-        if let Some(parent) = out.path.parent().filter(|p| !p.as_os_str().is_empty()) {
-            fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-        }
-        match out.format {
-            Format::Json => {
-                let values = loaded.read_table_f32(gpu, &out.table)?;
-                if values.iter().any(|v| !v.is_finite()) {
-                    return Err(format!(
-                        "table `{}` contains non-finite f32 words that JSON cannot represent",
-                        out.table
-                    ));
+    let last_tick = total_frames - 1;
+    let mut deferred_non_finite: Option<(String, usize, f32, String)> = None;
+    {
+        let gpu = session.gpu()?;
+        for out in final_outputs {
+            if let Some(parent) = out.path.parent().filter(|p| !p.as_os_str().is_empty()) {
+                fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+            }
+            match out.format {
+                Format::Json => {
+                    let values = loaded.read_table_f32(gpu, &out.table)?;
+                    if let Some((idx, &val)) = values.iter().enumerate().find(|(_, v)| !v.is_finite())
+                    {
+                        let msg = format!(
+                            "table `{}` contains non-finite f32 word at tick={}, first_idx={}, value={} (bits=0x{:08x}) that JSON cannot represent",
+                            out.table,
+                            last_tick,
+                            idx,
+                            nan_blame::format_non_finite(val),
+                            val.to_bits(),
+                        );
+                        deferred_non_finite = Some((out.table.clone(), idx, val, msg));
+                        break;
+                    }
+                    let json = serde_json::to_vec(&values).map_err(|e| e.to_string())?;
+                    fs::write(&out.path, json)
+                        .map_err(|e| format!("{}: {e}", out.path.display()))?;
                 }
-                let json = serde_json::to_vec(&values).map_err(|e| e.to_string())?;
-                fs::write(&out.path, json)
-                    .map_err(|e| format!("{}: {e}", out.path.display()))?;
+                Format::Raw => {
+                    let bytes = loaded.read_table_bytes(gpu, &out.table)?;
+                    fs::write(&out.path, bytes)
+                        .map_err(|e| format!("{}: {e}", out.path.display()))?;
+                }
+                Format::WavPcm24 | Format::WavF32 => {
+                    let bytes = loaded.read_table_bytes(gpu, &out.table)?;
+                    let enc = match out.format {
+                        Format::WavPcm24 => WavEncoding::Pcm24,
+                        Format::WavF32 => WavEncoding::Float32,
+                        Format::Raw | Format::Json => unreachable!(),
+                    };
+                    let mut writer = StreamingWavWriter::create(
+                        &out.path,
+                        cfg.rate,
+                        cfg.channels,
+                        enc,
+                        cfg.trim_leading_samples,
+                        None,
+                    )?;
+                    if let Err(err) = writer.push_f32_bytes_at(&out.table, last_tick, &bytes) {
+                        match err {
+                            WavPushError::NonFinite(sample) => {
+                                deferred_non_finite = Some((
+                                    sample.table.clone(),
+                                    sample.table_word_idx,
+                                    sample.value,
+                                    sample.message(),
+                                ));
+                                break;
+                            }
+                            WavPushError::Other(msg) => return Err(msg),
+                        }
+                    }
+                    written_wav_samples.push(writer.finish()?);
+                }
             }
-            Format::Raw => {
-                let bytes = loaded.read_table_bytes(gpu, &out.table)?;
-                fs::write(&out.path, bytes)
-                    .map_err(|e| format!("{}: {e}", out.path.display()))?;
-            }
-            Format::WavPcm24 | Format::WavF32 => {
-                let bytes = loaded.read_table_bytes(gpu, &out.table)?;
-                let enc = match out.format {
-                    Format::WavPcm24 => WavEncoding::Pcm24,
-                    Format::WavF32 => WavEncoding::Float32,
-                    Format::Raw | Format::Json => unreachable!(),
-                };
-                let mut writer = StreamingWavWriter::create(
-                    &out.path,
-                    cfg.rate,
-                    cfg.channels,
-                    enc,
-                    cfg.trim_leading_samples,
-                    None,
-                )?;
-                writer.push_f32_bytes(&bytes)?;
-                written_wav_samples.push(writer.finish()?);
+        }
+    }
+
+    if let Some((table, idx, val, msg)) = deferred_non_finite {
+        let blame = if cfg.blame_nan {
+            blame_dump_nan(
+                session,
+                scene,
+                cfg,
+                &resolve_upload,
+                &DumpBlameCtx {
+                    pass_waves: &pass_waves,
+                    base_omit_waves: &omit_waves,
+                    scan_specs: &scan_specs,
+                    fail_tick: last_tick,
+                    focus_table: Some(&table),
+                },
+            )?
+        } else {
+            None
+        };
+        if cfg.as_json {
+            let payload = json!({
+                "ok": false,
+                "finite_ok": false,
+                "error": msg,
+                "table": table,
+                "first_idx": idx,
+                "value": nan_blame::format_non_finite(val),
+                "nan_blame": blame.as_ref().map(NanBlameReport::to_json),
+            });
+            println!("{}", serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?);
+        }
+        return Err(match blame {
+            Some(b) => format!("{msg} | blame-nan: {}", b.summary()),
+            None => msg,
+        });
+    }
+
+    let mut nan_blame_json = Value::Null;
+    if cfg.blame_nan {
+        let hits = {
+            let gpu = session.gpu()?;
+            nan_blame::scan_loaded_tables(gpu, &loaded, &scan_specs, None)
+        };
+        if let Some(first_hit) = hits.first() {
+            let blame = blame_dump_nan(
+                session,
+                scene,
+                cfg,
+                &resolve_upload,
+                &DumpBlameCtx {
+                    pass_waves: &pass_waves,
+                    base_omit_waves: &omit_waves,
+                    scan_specs: &scan_specs,
+                    fail_tick: last_tick,
+                    focus_table: Some(&first_hit.table),
+                },
+            )?;
+            if let Some(report) = blame {
+                nan_blame_json = report.to_json();
+                if cfg.as_json {
+                    let payload = json!({
+                        "ok": false,
+                        "finite_ok": false,
+                        "nan_blame": nan_blame_json,
+                    });
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?
+                    );
+                }
+                return Err(format!("non-finite float table detected | blame-nan: {}", report.summary()));
             }
         }
     }
@@ -637,6 +932,8 @@ fn execute_dump(
         .map(|o| o.path.display().to_string())
         .collect();
     let metrics = json!({
+        "ok": true,
+        "finite_ok": true,
         "warnings": warnings,
         "frames": cfg.frames,
         "postroll_frames": cfg.postroll_frames,
@@ -646,6 +943,8 @@ fn execute_dump(
         "skip_render": cfg.skip_render,
         "omitted_waves": omit_waves,
         "wav_samples": written_wav_samples,
+        "artifacts": artifacts,
+        "nan_blame": nan_blame_json,
     });
     Ok((artifacts, metrics))
 }
@@ -710,6 +1009,7 @@ pub fn run(session: &mut Session, scene: &Path, step: &StepSpec) -> Result<StepO
     let samples_per_frame = args.get("samples_per_frame").and_then(Value::as_u64).map(|n| n as usize);
     let trim_leading_samples = args.get("trim_leading_samples").and_then(Value::as_u64).unwrap_or(0) as usize;
     let skip_render = args.get("skip_render").and_then(Value::as_bool).unwrap_or(false);
+    let blame_nan = args.get("blame_nan").and_then(Value::as_bool).unwrap_or(false);
     let omit_passes = parse_omit_passes(args.get("omit_pass"))?;
     let overrides = args.get("set").map(parse_overrides).unwrap_or_default();
     let mut live = Vec::new();
@@ -740,6 +1040,8 @@ pub fn run(session: &mut Session, scene: &Path, step: &StepSpec) -> Result<StepO
         stream,
         skip_render,
         omit_passes,
+        blame_nan,
+        as_json: false,
     };
     let out_dir = session.out_dir.clone();
     let (artifacts, metrics) = execute_dump(session, scene, &cfg, |p| {
@@ -769,7 +1071,13 @@ pub fn cli(args: &[String]) -> Result<bool, String> {
     let (scene, rest) = args.split_first().ok_or(USAGE)?;
     let (cfg, _) = parse_cli_options(rest, overrides)?;
     let mut session = Session::new(PathBuf::from("out/loft_tools"))?;
-    execute_dump(&mut session, Path::new(scene), &cfg, |p| PathBuf::from(p))?;
+    let (_, metrics) = execute_dump(&mut session, Path::new(scene), &cfg, |p| PathBuf::from(p))?;
+    if cfg.as_json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&metrics).map_err(|e| e.to_string())?
+        );
+    }
     Ok(false)
 }
 
@@ -796,6 +1104,8 @@ fn parse_cli_options(
     let mut size: (u32, u32) = (64, 64);
     let mut stream = false;
     let mut skip_render = false;
+    let mut blame_nan = false;
+    let mut as_json = false;
 
     let mut i = 0;
     let next_val = |i: &mut usize, flag: &str| -> Result<&str, String> {
@@ -817,6 +1127,14 @@ fn parse_cli_options(
                 skip_render = true;
                 i += 1;
             }
+            "--blame-nan" => {
+                blame_nan = true;
+                i += 1;
+            }
+            "--json" => {
+                as_json = true;
+                i += 1;
+            }
             "--table" => {
                 let v = next_val(&mut i, flag)?;
                 if let Some((name, path)) = v.split_once('=') {
@@ -824,10 +1142,8 @@ fn parse_cli_options(
                         return Err(format!("invalid --table `{v}` (expected NAME=PATH)"));
                     }
                     table_pairs.push((name.to_owned(), PathBuf::from(path)));
-                } else {
-                    if primary_table.replace(v.to_owned()).is_some() {
-                        return Err("duplicate bare --table (use --table NAME=PATH for multiple outputs)".into());
-                    }
+                } else if primary_table.replace(v.to_owned()).is_some() {
+                    return Err("duplicate bare --table (use --table NAME=PATH for multiple outputs)".into());
                 }
             }
             "--out" => {
@@ -906,9 +1222,7 @@ fn parse_cli_options(
         outputs.push(TableOutput { table, path, format });
     }
     if let Some(wav) = &wav_path {
-        let table = primary_table
-            .clone()
-            .ok_or("--wav requires --table NAME")?;
+        let table = primary_table.clone().ok_or("--wav requires --table NAME")?;
         let format = match format_str.as_deref() {
             Some(f) => Format::parse(Some(f), wav)?,
             None => Format::WavPcm24,
@@ -916,9 +1230,7 @@ fn parse_cli_options(
         outputs.push(TableOutput { table, path: wav.clone(), format });
     }
     if let Some(out) = &out_path {
-        let table = primary_table
-            .clone()
-            .ok_or("--out requires --table NAME")?;
+        let table = primary_table.clone().ok_or("--out requires --table NAME")?;
         let format = Format::parse(format_str.as_deref(), out)?;
         outputs.push(TableOutput { table, path: out.clone(), format });
     }
@@ -947,6 +1259,8 @@ fn parse_cli_options(
             stream,
             skip_render,
             omit_passes,
+            blame_nan,
+            as_json,
         },
         (),
     ))
@@ -960,8 +1274,9 @@ mod tests {
     fn streaming_wav_pcm24_trims_leading_and_caps_postroll_exact() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("master.wav");
-        // 2 frames @ 2000 stereo samples/frame + 1 postroll frame, trim 144 samples -> exact 4000 stereo samples.
-        let mut w = StreamingWavWriter::create(&path, 48000, 2, WavEncoding::Pcm24, 144, Some(4000)).unwrap();
+        let mut w =
+            StreamingWavWriter::create(&path, 48000, 2, WavEncoding::Pcm24, 144, Some(4000))
+                .unwrap();
         let mut block = Vec::with_capacity(2000 * 8);
         for i in 0..2000u32 {
             let l = (i as f32 / 2000.0) * 0.5;
@@ -987,22 +1302,48 @@ mod tests {
         assert_eq!(data_bytes, 4000 * 6);
         assert_eq!(raw.len(), 44 + 4000 * 6);
 
-        // First written sample should match input index 144!
-        let s0_bytes = [raw[44], raw[45], raw[46], if raw[46] & 0x80 != 0 { 0xFF } else { 0x00 }];
+        let s0_bytes = [
+            raw[44],
+            raw[45],
+            raw[46],
+            if raw[46] & 0x80 != 0 { 0xFF } else { 0x00 },
+        ];
         let s0 = i32::from_le_bytes(s0_bytes) as f64 / 8_388_607.0;
         let expected = (144.0 / 2000.0) * 0.5;
         assert!((s0 - expected).abs() < 1e-6, "got {s0}, expected {expected}");
     }
 
     #[test]
-    fn streaming_wav_rejects_non_finite_samples() {
+    fn streaming_wav_reports_exact_tick_sample_offset_table_and_value_on_non_finite() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("bad.wav");
-        let mut w = StreamingWavWriter::create(&path, 48000, 2, WavEncoding::Pcm24, 0, None).unwrap();
+        let mut w =
+            StreamingWavWriter::create(&path, 48000, 2, WavEncoding::Pcm24, 0, None).unwrap();
+        // Tick 0: 4 clean stereo sample frames.
+        let clean = vec![0u8; 4 * 8];
+        w.push_f32_bytes_at("AudioOutBlock", 0, &clean).unwrap();
+        // Tick 1: frame 2 right channel is -Inf -> global sample_offset = 4 + 2 = 6, channel = 1.
         let mut bad = Vec::new();
-        bad.extend_from_slice(&f32::NAN.to_le_bytes());
-        bad.extend_from_slice(&0.0f32.to_le_bytes());
-        assert!(w.push_f32_bytes(&bad).is_err());
+        for _ in 0..2 {
+            bad.extend_from_slice(&0.1f32.to_le_bytes());
+            bad.extend_from_slice(&0.1f32.to_le_bytes());
+        }
+        bad.extend_from_slice(&0.2f32.to_le_bytes());
+        bad.extend_from_slice(&f32::NEG_INFINITY.to_le_bytes());
+        let err = w
+            .push_f32_bytes_at("AudioOutBlock", 1, &bad)
+            .unwrap_err()
+            .into_message();
+        assert!(err.contains("tick=1"), "expected tick=1 in `{err}`");
+        assert!(
+            err.contains("sample_offset=6"),
+            "expected sample_offset=6 in `{err}`"
+        );
+        assert!(
+            err.contains("table=AudioOutBlock"),
+            "expected table=AudioOutBlock in `{err}`"
+        );
+        assert!(err.contains("value=-Inf"), "expected value=-Inf in `{err}`");
     }
 
     #[test]
@@ -1019,26 +1360,38 @@ mod tests {
     }
 
     #[test]
-    fn parse_cli_supports_multi_table_stream_wav_live_and_omit() {
+    fn parse_cli_supports_multi_table_stream_wav_live_omit_and_blame_nan() {
         let args: Vec<String> = [
-            "--table", "AudioOutBlock",
-            "--wav", "out/master.wav",
-            "--table", "AudioSignals=out/signals.json",
+            "--table",
+            "AudioOutBlock",
+            "--wav",
+            "out/master.wav",
+            "--table",
+            "AudioSignals=out/signals.json",
             "--stream",
-            "--frames", "205",
-            "--postroll-frames", "1",
-            "--fps", "24",
-            "--start", "0.5",
-            "--trim-leading-samples", "144",
-            "--live", "gain=0.8",
+            "--frames",
+            "205",
+            "--postroll-frames",
+            "1",
+            "--fps",
+            "24",
+            "--start",
+            "0.5",
+            "--trim-leading-samples",
+            "144",
+            "--live",
+            "gain=0.8",
             "--skip-render",
-            "--omit-pass", "debug_overlay",
+            "--omit-pass",
+            "debug_overlay",
+            "--blame-nan",
+            "--json",
         ]
         .into_iter()
         .map(str::to_owned)
         .collect();
         let (cfg, ()) = parse_cli_options(&args, vec![]).unwrap();
-        assert!(cfg.stream && cfg.skip_render);
+        assert!(cfg.stream && cfg.skip_render && cfg.blame_nan && cfg.as_json);
         assert_eq!(cfg.frames, 205);
         assert_eq!(cfg.postroll_frames, 1);
         assert_eq!(cfg.channels, 2);

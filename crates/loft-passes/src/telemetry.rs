@@ -1,5 +1,5 @@
 //! Static counts over Naga IR and F39 WebGPU portable/native resource budget auditing.
-use crate::{program::{Program, ShaderModule}, shader::{entry_workgroup_bytes, naga_capabilities, wgsl_entries}};
+use crate::{program::{Program, ShaderModule}, shader::{entry_workgroup_bytes, naga_capabilities, parse_wgsl, wgsl_entries}};
 use loft_ir::{BindAccess, Bundle, DispatchExtent, GpuFeatures, PassDecl, PassId, PassRun, TableId, TableLifetime, execution::{DESCRIPTOR, Execution, PassTrigger}};
 use naga::{AddressSpace, Block, Expression, Function, MathFunction, ShaderStage, Statement, TypeInner};
 use serde::Serialize;
@@ -36,8 +36,8 @@ pub fn audit_bundle(bundle: &Bundle, pass_labels: &[(PassId, String)], table_nam
     let vram_tables_bytes: u64 = bundle.tables.iter().filter(|t| t.id != DESCRIPTOR && !t.lifetime.is_external())
         .map(|t| u64::from(t.capacity).saturating_mul(u64::from(t.stride_bytes)).saturating_mul(t.lifetime.slot_count() as u64)).sum();
     let parsed: Vec<_> = bundle.modules.iter().map(|blob| {
-        let ir = naga::front::wgsl::parse_str(std::str::from_utf8(&blob.bytes).ok()?).ok()?;
         let caps = exec.module_caps(blob.id).map_or_else(|| naga_capabilities(GpuFeatures::all()), |c| naga_capabilities(c.required_features));
+        let ir = parse_wgsl(std::str::from_utf8(&blob.bytes).ok()?, caps).ok()?;
         let info = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), caps).validate(&ir).ok()?;
         let mut eps = BTreeMap::new();
         for (i, (ep, exp)) in wgsl_entries(&ir).enumerate() { eps.insert((ep.name.clone(), ep.stage), i); eps.insert((exp, ep.stage), i); }

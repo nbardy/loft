@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: Apache-2.0
+# Layer 3 Domain Invariant Probe — Audio Signal QA Thresholds (stdlib/probes/audio_qa.loft).
+# Shared numeric invariants matching tools/loft-tools/src/probe.rs & tools/audio_qa/math_critic.py:
+#   - True peak ceiling <= -0.3 dBFS
+#   - DC offset <= -40.0 dB
+#   - Integrated loudness in [-24.0, -12.0] LUFS
+#   - Frame-boundary tick spur <= 12.0 dB above noise floor.
+
+pub const AUDIO_TRUE_PEAK_MAX_DB: f = -0.3
+pub const AUDIO_DC_MAX_DB: f = -40.0
+pub const AUDIO_LUFS_TARGET_LO: f = -24.0
+pub const AUDIO_LUFS_TARGET_HI: f = -12.0
+pub const AUDIO_TICK_SPUR_MAX_DB: f = 12.0
+
+pub struct AudioQaReport { peak_db: f, dc_db: f, lufs: f, tick_spur_db: f }
+
+pub fn linear_to_db(x: f) -> f {
+  8.68588964 * log(max(abs(x), 1.0e-12))
+}
+
+pub fn audio_peak_ok(peak_lin: f) -> bool {
+  linear_to_db(peak_lin) <= AUDIO_TRUE_PEAK_MAX_DB
+}
+
+pub fn audio_dc_ok(dc_lin: f) -> bool {
+  linear_to_db(dc_lin) <= AUDIO_DC_MAX_DB
+}
+
+pub fn audio_lufs_ok(lufs: f) -> bool {
+  lufs >= AUDIO_LUFS_TARGET_LO && lufs <= AUDIO_LUFS_TARGET_HI
+}
+
+pub fn audio_tick_spur_ok(spur_db: f) -> bool {
+  spur_db <= AUDIO_TICK_SPUR_MAX_DB
+}
+
+pub fn audio_qa_ok(peak_lin: f, dc_lin: f, lufs: f, spur_db: f) -> bool {
+  audio_peak_ok(peak_lin) && audio_dc_ok(dc_lin) && audio_lufs_ok(lufs) && audio_tick_spur_ok(spur_db)
+}

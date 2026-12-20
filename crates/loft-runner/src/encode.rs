@@ -255,9 +255,10 @@ fn shader_sources(d: &wgpu::Device, blobs: &[ModuleBlob], mut shaders: BTreeMap<
     let browser = cfg!(target_arch = "wasm32") && d.adapter_info().backend == wgpu::Backend::BrowserWebGpu;
     blobs.iter().map(|blob| {
         let shader = shaders.remove(&blob.id).ok_or(RunnerError::AbiMismatch)?;
-        if !browser { return Ok((blob.id, wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(shader.ir)))); }
-        if blob.target != ShaderTarget::Wgsl { return Err(RunnerError::Unsupported("in-memory Naga IR on browser WebGPU")); }
-        Ok((blob.id, wgpu::ShaderSource::Wgsl(std::str::from_utf8(&blob.bytes).map_err(|_| RunnerError::AbiMismatch)?.to_owned().into())))
+        if browser && blob.target == ShaderTarget::Wgsl {
+            return Ok((blob.id, wgpu::ShaderSource::Wgsl(std::str::from_utf8(&blob.bytes).map_err(|_| RunnerError::AbiMismatch)?.to_owned().into())));
+        }
+        Ok((blob.id, wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(shader.ir))))
     }).collect()
 }
 

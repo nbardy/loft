@@ -23,6 +23,8 @@ pub(crate) struct FramePass<'a> {
     pub(crate) dirty_tables: Vec<String>, pub(crate) repeat_group: Option<RepeatGroupInfo>,
 }
 
+type ClassifiedBody<'a> = (PathBuf, Form, Vec<(String, &'a Expr)>);
+
 #[derive(Clone, Copy)]
 enum Resource { Target(Target), Table(u32), Bake }
 #[derive(Clone)]
@@ -113,7 +115,7 @@ impl<'a> FramePass<'a> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn classify_body(p: &Prog<'a>, types: &mut Vec<Ty>, src: &Graph, overrides: &[(String, f64)], decl: &'a PassDecl, body: &'a Block, reads: &[&'a str], writes: &[&'a str], compute: &AuthoredCompute) -> Res<(PathBuf, Form, Vec<(String, &'a Expr)>)> {
+    fn classify_body(p: &Prog<'a>, types: &mut Vec<Ty>, src: &Graph, overrides: &[(String, f64)], decl: &'a PassDecl, body: &'a Block, reads: &[&'a str], writes: &[&'a str], compute: &AuthoredCompute) -> Res<ClassifiedBody<'a>> {
         let err = |msg: String, fix: &str| Diag::new(Code::E520, decl.label.span, msg, fix);
         let [Stmt::Expr(Expr { kind: ExprKind::Call { callee, args }, .. })] = body.stmts.as_slice() else {
             return Err(err("a frame pass body is one dispatch(...) or draw(...) call".into(), "write dispatch(\"t.wgsl\", \"entry\", Pixels, hole: value) or draw(\"t.wgsl\", \"vs\", \"fs\", hole: value)"));

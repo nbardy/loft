@@ -11,6 +11,8 @@ mod diff;
 mod dump;
 mod export;
 mod inspect;
+mod nan_blame;
+mod probe;
 mod render;
 mod serve;
 mod slice;
@@ -28,9 +30,10 @@ fn dispatch(session: &mut Session, scene: &Path, step: &StepSpec) -> Result<Step
         "render" => render::run_render(session, scene, step),
         "clip" => render::run_clip(session, scene, step),
         "dump" => dump::run(session, scene, step),
+        "probe" => probe::run(session, scene, step),
         "diff" => diff::run(session, scene, step),
         "trail" => trail::run(session, scene, step),
-        other => Err(format!("unknown tool `{other}` (expected: inspect, slice, export, render, clip, dump, diff, trail)")),
+        other => Err(format!("unknown tool `{other}` (expected: inspect, slice, export, render, clip, dump, probe, diff, trail)")),
     }
 }
 
@@ -45,14 +48,16 @@ const USAGE: &str = "Usage:
       [--trim-leading-samples N] [--postroll-frames N] [--signal-table NAME]
       [--export-table NAME=PATH] [--tables NAME=PATH] [--omit-audio-pass NAME]
       [--resume DIR] [--set K=V] [--live K=V]
-  loft-tools inspect SCENE.loft [--t S] [--json]
+  loft-tools inspect SCENE.loft|MODEL.glb [--t S] [--parts MANIFEST.json] [--almost-touch-mm 5.0] [--set K=V] [--json]
+  loft-tools render SCENE.loft [--out OUT.png|.webp] [--preview [OUT.webp]] [--size WxH] [--t S] [--samples N] [--blame-nan] [--json]
+  loft-tools probe <reciprocity|white_furnace|audio_qa> SCENE.loft|AUDIO.wav [--json]
   loft-tools slice SCENE.loft [--plane x=0] [--out OUT.png] [--res N]
   loft-tools diff A.png B.png [--out DIFF.png] [--gain N]
   loft-tools serve SCENE.loft [--port PORT] [--size WxH] [--out-dir DIR] [--idle-timeout S]
   loft-tools export SCENE.loft --out ASSET.glb [--tables TABLE.json] [--iso F] [--bounds x0,y0,z0,x1,y1,z1] [--t S] [--set K=V]
   loft-tools help | -h | --help
 
-Graph steps: inspect, slice, render (still, sheet, sweep, aov), export, clip, dump, diff, trail.";
+Graph steps: inspect, slice, render (still, preview, sheet, sweep, aov), export, clip, dump, probe, diff, trail.";
 
 fn build_av_bake_graph(scene: &Path, options: &[String], overrides: &[(String, f64)]) -> Result<PipelineGraph, String> {
     let mut out_mp4 = PathBuf::from("out/av_bake/movie.mp4");
@@ -227,10 +232,19 @@ fn run_cli() -> Result<bool, String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str).unwrap_or("help") {
         "help" | "-h" | "--help" => {
-            println!("{USAGE}\n\n{}\n\n{}", dump::USAGE, render::CLIP_USAGE);
+            println!(
+                "{USAGE}\n\n{}\n\n{}\n\n{}\n\n{}\n\n{}",
+                inspect::USAGE,
+                render::RENDER_USAGE,
+                dump::USAGE,
+                render::CLIP_USAGE,
+                probe::USAGE,
+            );
             Ok(false)
         }
         "dump" => dump::cli(&args[1..]),
+        "render" => render::cli(&args[1..]),
+        "probe" => probe::cli(&args[1..]),
         "clip" => render::clip_cli(&args[1..]),
         "av-bake" => av_bake_cli(&args[1..]),
         "export" => export::cli(&args[1..]),
@@ -241,18 +255,7 @@ fn run_cli() -> Result<bool, String> {
             let (_, gate_failed) = run_graph(&graph, dispatch)?;
             Ok(gate_failed)
         }
-        "inspect" => {
-            let scene = PathBuf::from(args.get(1).ok_or("usage: loft-tools inspect SCENE [--t S] [--json]")?);
-            let t: f64 = cli_flag(&args, "--t").as_deref().unwrap_or("0").parse().map_err(|_| "invalid --t")?;
-            let mut session = Session::new(PathBuf::from("out/loft_tools"))?;
-            let step = StepSpec {
-                id: "inspect".into(), tool: "inspect".into(), scene: None, after: vec![],
-                gate: false, cache: false, args: json!({ "t": t }),
-            };
-            let out = inspect::run(&mut session, &scene, &step)?;
-            println!("{}", serde_json::to_string_pretty(&out.metrics).map_err(|e| e.to_string())?);
-            Ok(false)
-        }
+        "inspect" => inspect::cli(&args[1..]),
         "slice" => {
             let scene = PathBuf::from(args.get(1).ok_or("usage: loft-tools slice SCENE --plane x=0 --out OUT.png")?);
             let plane = cli_flag(&args, "--plane").unwrap_or_else(|| "x=0".into());
@@ -290,7 +293,7 @@ fn run_cli() -> Result<bool, String> {
             serve::run(&scene, &out_dir, port, &size, idle)?;
             Ok(false)
         }
-        other => Err(format!("unknown subcommand `{other}` (expected: run, av-bake, clip, dump, inspect, slice, diff, export, serve)")),
+        other => Err(format!("unknown subcommand `{other}` (expected: run, av-bake, clip, dump, inspect, render, probe, slice, diff, export, serve)")),
     }
 }
 

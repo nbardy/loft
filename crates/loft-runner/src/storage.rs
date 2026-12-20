@@ -1,8 +1,8 @@
 //! Checked allocations and byte ranges for the table ABI.
 use crate::{Result, RunnerError, interop::{Resource, TextureBinding}};
 use loft_ir::{*, execution::{self, Execution, SamplerSpec}};
-use loft_std::bundle::{Role, passes};
-use std::{collections::{BTreeMap, BTreeSet, btree_map::Entry}, sync::Arc};
+use loft_std::bundle::{Resources as BundleResources, Role, passes};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use wgpu::TextureUsages as T;
 
 /// Maximum backing slab size (128 MiB) for transparent multi-slab tables exceeding `max_buffer_size`.
@@ -23,12 +23,12 @@ pub fn allocations_with_execution<'a>(b: &'a Bundle, limits: &wgpu::Limits, exec
 }
 
 pub(crate) fn allocations_active<'a>(b: &'a Bundle, limits: &wgpu::Limits, exec: &Execution, inactive: &BTreeSet<PassId>) -> Result<Vec<(&'a TableDecl, u32, Allocation)>> {
-    let roles = resolve_roles(b, inactive)?;
+    let roles = BundleResources::new_active(b, inactive)?;
     let mut samplers: BTreeMap<_, _> = exec.samplers.iter().map(|s| (s.table, *s)).collect();
     if samplers.len() != exec.samplers.len() { return Err(RunnerError::AbiMismatch); }
     let (mut seen, mut out) = (BTreeSet::new(), Vec::new());
     for t in b.tables.iter().filter(|t| t.id != execution::DESCRIPTOR) {
-        let role = roles.get(&t.id).copied().unwrap_or(Role::Buffer);
+        let role = roles.role(t.id);
         if !seen.insert(t.id) || t.stride_bytes == 0 || !t.stride_bytes.is_multiple_of(4)
             || !t.initial.len().is_multiple_of(t.stride_bytes as usize)
             || matches!(t.format, ElemFormat::Struct(i) if b.struct_layouts.get(i as usize).is_none_or(|s| s.stride_bytes != t.stride_bytes))
@@ -55,66 +55,11 @@ pub(crate) fn allocations_active<'a>(b: &'a Bundle, limits: &wgpu::Limits, exec:
         };
         out.push((t, active, alloc));
     }
-    if b.rows.values().any(|id| !seen.contains(id) || !matches!(roles.get(id).copied().unwrap_or(Role::Buffer), Role::Buffer)) {
+    if b.rows.values().any(|id| !seen.contains(id) || !matches!(roles.role(*id), Role::Buffer)) {
         return Err(RunnerError::UnknownResource);
     }
     if !samplers.is_empty() { return Err(RunnerError::AbiMismatch); }
     Ok(out)
-}
-
-fn resolve_roles(bundle: &Bundle, inactive: &BTreeSet<PassId>) -> Result<BTreeMap<TableId, Role>> {
-    let tables: BTreeMap<_, _> = bundle.tables.iter().map(|t| (t.id, t.lifetime)).collect();
-    let mut roles = BTreeMap::new();
-    for t in &bundle.resources.textures {
-        if !matches!(tables.get(&t.table), Some(TableLifetime::External | TableLifetime::PingPong)) || roles.insert(t.table, Role::Attachment(*t)).is_some() {
-            return Err(RunnerError::AbiMismatch);
-        }
-    }
-    for &id in &bundle.resources.comparison_samplers {
-        if tables.get(&id) != Some(&TableLifetime::External) || roles.insert(id, Role::Sampler).is_some() { return Err(RunnerError::AbiMismatch); }
-    }
-    let (mut host_color, mut host_depth) = (None, None);
-    let assign = |roles: &mut BTreeMap<TableId, Role>, id, role| -> Result<()> {
-        let lifetime = *tables.get(&id).ok_or(RunnerError::AbiMismatch)?;
-        match roles.entry(id) {
-            Entry::Vacant(e) if !matches!(role, Role::Sampler) || lifetime == TableLifetime::External => { e.insert(role); Ok(()) }
-            Entry::Occupied(e) if matches!((e.get(), role), (Role::Buffer, Role::Buffer) | (Role::Texture | Role::Attachment(_), Role::Texture) | (Role::Sampler, Role::Sampler) | (Role::AccelerationStructure, Role::AccelerationStructure)) => Ok(()),
-            Entry::Vacant(_) | Entry::Occupied(_) => Err(RunnerError::AbiMismatch),
-        }
-    };
-    let attach = |roles: &mut BTreeMap<TableId, Role>, host: &mut Option<TableId>, id| -> Result<()> {
-        match roles.get(&id) {
-            Some(Role::Attachment(_)) => Ok(()),
-            None | Some(Role::HostAttachment) if tables.get(&id).is_none_or(|l| *l == TableLifetime::External) => {
-                if *host.get_or_insert(id) != id { return Err(RunnerError::Unsupported("multiple host attachments of one kind")); }
-                roles.insert(id, Role::HostAttachment);
-                Ok(())
-            }
-            None | Some(Role::HostAttachment | Role::Buffer | Role::Texture | Role::Sampler | Role::AccelerationStructure) => Err(RunnerError::AbiMismatch),
-        }
-    };
-    for pass in passes(&bundle.passes).filter(|p| !inactive.contains(&p.id)) {
-        match &pass.run {
-            PassRun::Compute { .. } | PassRun::ComputeFusedTicks { .. } | PassRun::ComputeNonDetTicks { .. } | PassRun::PassLoop { .. } => {}
-            PassRun::GenerateMips { texture } => assign(&mut roles, *texture, Role::Texture)?,
-            PassRun::RenderBundle { draws, color_targets, depth, .. } => {
-                for t in color_targets { attach(&mut roles, &mut host_color, t.table)?; }
-                if let Some(d) = depth { attach(&mut roles, &mut host_depth, d.table)?; }
-                for id in draws.iter().filter_map(|d| d.vertex) { assign(&mut roles, id, Role::Buffer)?; }
-            }
-        }
-        for b in &pass.bindings {
-            let role = match b.access {
-                BindAccess::ReadStorage | BindAccess::ReadWriteStorage => Role::Buffer,
-                BindAccess::SampledTex | BindAccess::StorageTex | BindAccess::BindlessTexArray => Role::Texture,
-                BindAccess::Sampler => Role::Sampler,
-                BindAccess::AccelerationStructure => Role::AccelerationStructure,
-            };
-            assign(&mut roles, b.resource, role)?;
-        }
-    }
-    if host_color.is_some() && host_color == host_depth { return Err(RunnerError::AbiMismatch); }
-    Ok(roles)
 }
 
 fn buffer_allocation(b: &Bundle, exec: &Execution, t: &TableDecl, limits: &wgpu::Limits, inactive: &BTreeSet<PassId>) -> Result<Allocation> {

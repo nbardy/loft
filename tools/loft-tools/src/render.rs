@@ -1,17 +1,23 @@
-//! Single-session GPU capture tools: `render` (`still` / `aov` strip + Clay matcap / `sheet` / `sweep`) + `clip` (H.264 MP4) + automatic exposure audit.
+//! Single-session GPU capture tools: `render` (`still` / `--preview` / `--blame-nan` / `aov` strip + Clay matcap / `sheet` / `sweep`) + `clip` (H.264 MP4) + automatic exposure & alarm audit.
 use crate::{
     dag::{Session, StepOutcome, StepSpec, Warnings, parse_omit_passes, parse_overrides, resolve_omit_waves},
-    dump::{StreamingWavWriter, WavEncoding, frame_audio_slice, upload_tables_value},
+    dump::{StreamingWavWriter, WavEncoding, WavPushError, frame_audio_slice, upload_tables_value},
+    nan_blame::{self, NanBlameReport},
 };
 use loft_cli::percentile_nearest_rank;
 use loft_passes::emit::Aov;
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::Read,
+    io::{ErrorKind, Read},
     path::{Path, PathBuf},
     process::Command,
 };
+
+pub const RENDER_USAGE: &str = "loft-tools render SCENE.loft [--out OUT.png|.webp] [--preview [OUT.webp]]
+  [--size WxH] [--t S] [--samples N] [--aov AOV] [--clay] [--tables NAME=PATH.json|MAP.json]
+  [--omit-pass NAME] [--skip-render] [--live K=V] [--set K=V] [--max-blown-white-pct F]
+  [--blame-nan] [--json]";
 
 pub const CLIP_USAGE: &str = "loft-tools clip SCENE.loft --out MOVIE.mp4 [--size WxH] [--frames N] [--fps F] [--start S]
   [--tables NAME=PATH.json|MAP.json] [--audio-wav PATH.wav | --audio-table NAME [--audio-rate HZ] [--audio-channels C] [--trim-leading-samples N]]
@@ -19,6 +25,18 @@ pub const CLIP_USAGE: &str = "loft-tools clip SCENE.loft --out MOVIE.mp4 [--size
 
 pub(crate) fn is_webp(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("webp"))
+}
+
+pub(crate) fn preview_size((w, h): (u32, u32)) -> (u32, u32) {
+    const LONG_EDGE: u32 = 400;
+    let (w, h) = (w.max(1), h.max(1));
+    if w >= h {
+        let sh = ((f64::from(h) * f64::from(LONG_EDGE) / f64::from(w)).round() as u32).max(2);
+        (LONG_EDGE, sh)
+    } else {
+        let sw = ((f64::from(w) * f64::from(LONG_EDGE) / f64::from(h)).round() as u32).max(2);
+        (sw, LONG_EDGE)
+    }
 }
 
 pub(crate) fn write_still(path: &Path, size: (u32, u32), rgba: &[u8]) -> Result<(), String> {
@@ -31,12 +49,45 @@ pub(crate) fn write_still(path: &Path, size: (u32, u32), rgba: &[u8]) -> Result<
     loft_cli::write_png(source.path(), size, rgba)?;
     // Stage beside the destination so a failed encode preserves the previous plate.
     let encoded = tempfile::NamedTempFile::new_in(dir).map_err(|e| e.to_string())?;
-    let output = Command::new("cwebp").args(["-quiet", "-q", "95", "-m", "6"])
-        .arg(source.path()).arg("-o").arg(encoded.path()).output()
-        .map_err(|e| format!("{}: WebP output requires cwebp on PATH: {e}", path.display()))?;
-    if !output.status.success() {
-        return Err(format!("{}: cwebp {}: {}", path.display(), output.status,
-                           String::from_utf8_lossy(&output.stderr).trim()));
+    match Command::new("cwebp")
+        .args(["-quiet", "-q", "95", "-m", "6"])
+        .arg(source.path())
+        .arg("-o")
+        .arg(encoded.path())
+        .output()
+    {
+        Ok(output) if output.status.success() => {}
+        Ok(output) => {
+            return Err(format!(
+                "{}: cwebp {}: {}",
+                path.display(),
+                output.status,
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            let ff = Command::new("ffmpeg")
+                .args(["-y", "-nostdin", "-v", "error", "-i"])
+                .arg(source.path())
+                .args(["-c:v", "libwebp", "-quality", "92", "-f", "webp"])
+                .arg(encoded.path())
+                .output()
+                .map_err(|fe| {
+                    format!(
+                        "{}: WebP output requires cwebp or ffmpeg on PATH: {fe}",
+                        path.display()
+                    )
+                })?;
+            if !ff.status.success() {
+                return Err(format!(
+                    "{}: ffmpeg libwebp {}: {}",
+                    path.display(),
+                    ff.status,
+                    String::from_utf8_lossy(&ff.stderr).trim()
+                ));
+            }
+        }
+        Err(e) => return Err(format!("{}: cwebp: {e}", path.display())),
     }
     encoded.persist(path).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(())
@@ -52,31 +103,165 @@ fn parse_size(v: Option<&Value>, default: (u32, u32)) -> Result<(u32, u32), Stri
 }
 
 fn exposure_stats(rgba: &[u8]) -> (f64, f64, f64, f64) {
-    let n = (rgba.len() / 4).max(1);
+    let audit = audit_frame(rgba, None);
+    (audit.p50_luma, audit.p95_luma, audit.blown_white_pct, audit.crushed_black_pct)
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct FrameAudit {
+    pub p05_luma: f64,
+    pub p50_luma: f64,
+    pub p95_luma: f64,
+    pub mean_luma: f64,
+    pub dynamic_range: f64,
+    pub blown_white_pct: f64,
+    pub crushed_black_pct: f64,
+    pub foreground_pct: Option<f64>,
+    pub alarms: Vec<String>,
+    pub alarm_details: Vec<Value>,
+}
+
+pub(crate) fn audit_frame(rgba: &[u8], planes: Option<&(Vec<u8>, Vec<u8>)>) -> FrameAudit {
+    let chunks = rgba.as_chunks::<4>().0;
+    let n = chunks.len().max(1);
     let (mut blown, mut crushed) = (0usize, 0usize);
     let mut hist = [0u32; 256];
-    for px in rgba.as_chunks::<4>().0 {
-        let r = px[0];
-        let g = px[1];
-        let b = px[2];
+    let mut sum_luma = 0.0f64;
+    let mut max_rgb = 0u8;
+    let first_rgb = chunks.first().map(|p| [p[0], p[1], p[2]]).unwrap_or([0; 3]);
+    let mut constant_frame = true;
+
+    for px in chunks {
+        let (r, g, b) = (px[0], px[1], px[2]);
+        if [r, g, b] != first_rgb {
+            constant_frame = false;
+        }
         let max_c = r.max(g).max(b);
+        max_rgb = max_rgb.max(max_c);
         let luma = ((77u32 * u32::from(r) + 150u32 * u32::from(g) + 29u32 * u32::from(b)) >> 8) as usize;
         hist[luma.min(255)] += 1;
-        if max_c >= 252 { blown += 1; }
-        if max_c <= 3 { crushed += 1; }
+        sum_luma += luma as f64 / 255.0;
+        if max_c >= 252 {
+            blown += 1;
+        }
+        if max_c <= 3 {
+            crushed += 1;
+        }
     }
+
     let percentile = |frac: f64| -> f64 {
         let target = (n as f64 * frac) as u32;
         let mut acc = 0u32;
         for (i, &c) in hist.iter().enumerate() {
             acc += c;
-            if acc >= target { return (i as f64 / 255.0 * 1000.0).round() / 1000.0; }
+            if acc >= target {
+                return (i as f64 / 255.0 * 1000.0).round() / 1000.0;
+            }
         }
         1.0
     };
-    let blown_pct = (blown as f64 * 100.0 / n as f64 * 100.0).round() / 100.0;
-    let crushed_pct = (crushed as f64 * 100.0 / n as f64 * 100.0).round() / 100.0;
-    (percentile(0.50), percentile(0.95), blown_pct, crushed_pct)
+    let p05_luma = percentile(0.05);
+    let p50_luma = percentile(0.50);
+    let p95_luma = percentile(0.95);
+    let mean_luma = (sum_luma / n as f64 * 1000.0).round() / 1000.0;
+    let dynamic_range = ((p95_luma - p05_luma).max(0.0) * 1000.0).round() / 1000.0;
+    let blown_white_pct = (blown as f64 * 100.0 / n as f64 * 100.0).round() / 100.0;
+    let crushed_black_pct = (crushed as f64 * 100.0 / n as f64 * 100.0).round() / 100.0;
+
+    let foreground_pct = planes.map(|(vis_bytes, depth_bytes)| {
+        let vis_chunks = vis_bytes.as_chunks::<4>().0;
+        let depth_chunks = depth_bytes.as_chunks::<4>().0;
+        let total = vis_chunks.len().min(depth_chunks.len()).max(1);
+        let hits = vis_chunks
+            .iter()
+            .zip(depth_chunks)
+            .filter(|(v, d)| {
+                let vis_id = u32::from_le_bytes(**v);
+                let depth = f32::from_le_bytes(**d);
+                vis_id != u32::MAX && depth.is_finite() && depth < 0.99999
+            })
+            .count();
+        (hits as f64 * 100.0 / total as f64 * 100.0).round() / 100.0
+    });
+
+    let mut alarms = Vec::new();
+    let mut alarm_details = Vec::new();
+    let mut push_alarm = |code: &str, message: String, value: Value, threshold: Value| {
+        alarms.push(code.to_owned());
+        alarm_details.push(json!({
+            "code": code,
+            "message": message,
+            "value": value,
+            "threshold": threshold,
+        }));
+    };
+
+    let pure_black = max_rgb <= 3 || (p95_luma <= 0.012 && crushed_black_pct >= 99.5);
+    if pure_black {
+        push_alarm(
+            "pure_black",
+            format!("frame is pure black (max_rgb={max_rgb}, crushed_black_pct={crushed_black_pct:.2}%)"),
+            json!(crushed_black_pct),
+            json!(99.5),
+        );
+    }
+
+    let empty_frame = match foreground_pct {
+        Some(fg) => fg <= 0.0,
+        None => constant_frame,
+    };
+    if empty_frame {
+        push_alarm(
+            "empty_frame",
+            if foreground_pct.is_some() {
+                "zero foreground geometry hits in visibility plane".into()
+            } else {
+                format!("constant uniform frame rgb={first_rgb:?} with zero spatial variation")
+            },
+            json!(foreground_pct.unwrap_or(0.0)),
+            json!(0.0),
+        );
+    }
+
+    if blown_white_pct >= 15.0 || (p95_luma >= 0.99 && blown_white_pct >= 5.0) {
+        push_alarm(
+            "blown_out",
+            format!("highlights clipped (blown_white_pct={blown_white_pct:.2}%, p95_luma={p95_luma:.3})"),
+            json!(blown_white_pct),
+            json!(15.0),
+        );
+    }
+
+    if !pure_black && crushed_black_pct >= 50.0 {
+        push_alarm(
+            "crushed_shadows",
+            format!("shadows heavily crushed (crushed_black_pct={crushed_black_pct:.2}%)"),
+            json!(crushed_black_pct),
+            json!(50.0),
+        );
+    }
+
+    if !pure_black && !empty_frame && dynamic_range < 0.08 {
+        push_alarm(
+            "flat_contrast",
+            format!("very low dynamic range (p95-p05={dynamic_range:.3} < 0.08)"),
+            json!(dynamic_range),
+            json!(0.08),
+        );
+    }
+
+    FrameAudit {
+        p05_luma,
+        p50_luma,
+        p95_luma,
+        mean_luma,
+        dynamic_range,
+        blown_white_pct,
+        crushed_black_pct,
+        foreground_pct,
+        alarms,
+        alarm_details,
+    }
 }
 
 /// Synthesizes a high-contrast ink-on-parchment concept-art Silhouette check directly from the Normal AOV.
@@ -220,7 +405,7 @@ fn rec709(px: &[u8]) -> f64 {
 fn focal_contrast(pixels: &[u8], (w,h): (u32,u32)) -> Value {
     let mut focal = Vec::new();
     let mut background = Vec::new();
-    for (i,pixel) in pixels.chunks_exact(4).enumerate() {
+    for (i, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
         let u = ((i%w as usize) as f64+0.5)/f64::from(w);
         let v = ((i/w as usize) as f64+0.5)/f64::from(h);
         if (0.275..=0.725).contains(&u) && (0.275..=0.725).contains(&v) { focal.push(rec709(pixel)/255.0); }
@@ -301,7 +486,7 @@ fn parse_crop(value: &Value) -> Result<[f64; 4], String> {
 fn crop_render_size(dst: (u32, u32), [u0, v0, u1, v1]: [f64; 4]) -> (u32, u32) {
     let scale = |len: u32, span: f64| -> u32 {
         let raw = (f64::from(len) / span.max(1e-3)).ceil() as u32;
-        ((raw.clamp(len, 1536) + 15) / 16 * 16).min(1536)
+        (raw.clamp(len, 1536).div_ceil(16) * 16).min(1536)
     };
     (scale(dst.0, u1 - u0), scale(dst.1, v1 - v0))
 }
@@ -550,20 +735,75 @@ fn load_view(
 
 type CaptureTiming = Option<(f64, Vec<f64>)>;
 
+fn capture_samples(
+    session: &mut Session,
+    loaded: &loft_native::Loaded,
+    t: f32,
+    samples: u32,
+    omit_waves: &[u16],
+) -> Result<(Vec<u8>, CaptureTiming), String> {
+    let gpu = session.gpu()?;
+    let commands = if omit_waves.is_empty() {
+        loaded.try_frame_samples(gpu, t, samples)?
+    } else {
+        loaded.try_frame_omitting(gpu, t, samples, omit_waves)?
+    };
+    let timing = if commands > 0 { loaded.gpu_ms(gpu)? } else { None };
+    Ok((loaded.pixels(gpu)?, timing))
+}
+
 fn capture(
     session: &mut Session,
     loaded: &loft_native::Loaded,
     t: f32,
     omit_waves: &[u16],
 ) -> Result<(Vec<u8>, CaptureTiming), String> {
-    let gpu = session.gpu()?;
-    let commands = if omit_waves.is_empty() {
-        loaded.try_frame_samples(gpu, t, 1)?
-    } else {
-        loaded.try_frame_omitting(gpu, t, 1, omit_waves)?
-    };
-    let timing = if commands > 0 { loaded.gpu_ms(gpu)? } else { None };
-    Ok((loaded.pixels(gpu)?, timing))
+    capture_samples(session, loaded, t, 1, omit_waves)
+}
+
+struct RenderBlameCtx<'a> {
+    overrides: &'a [(String, f64)],
+    live: &'a [(String, f32)],
+    tables: Option<&'a Value>,
+    aov: Aov,
+    size: (u32, u32),
+    t: f32,
+    samples: u32,
+    pass_waves: &'a [(String, u16, bool)],
+    base_omit_waves: &'a [u16],
+    scan_specs: &'a [nan_blame::TableScanSpec],
+}
+
+fn blame_render_nan(
+    session: &mut Session,
+    scene: &Path,
+    ctx: &RenderBlameCtx<'_>,
+) -> Result<Option<NanBlameReport>, String> {
+    let out_dir = session.out_dir.clone();
+    nan_blame::bisect_wave_for_nan(ctx.pass_waves, ctx.base_omit_waves, 0, |_tick, omit| {
+        let entry = session.compile(scene, ctx.overrides, ctx.aov)?;
+        let mut quiet = Warnings::default();
+        let words = quiet.live_words(&entry, ctx.live)?;
+        let gpu = session.gpu()?;
+        let fresh = loft_native::Loaded::with_aov(gpu, &entry.program, ctx.size, None, ctx.aov)?;
+        for (word, value) in words {
+            fresh.set_param_word(word, value)?;
+        }
+        if let Some(tables_val) = ctx.tables {
+            upload_tables_value(&fresh, &entry.program, tables_val, |p| {
+                let pb = PathBuf::from(p);
+                if pb.is_absolute() || pb.exists() { pb } else { out_dir.join(pb) }
+            })?;
+        }
+        if omit.is_empty() {
+            fresh.try_frame_samples(gpu, ctx.t, ctx.samples)?;
+        } else {
+            fresh.try_frame_omitting(gpu, ctx.t, ctx.samples, omit)?;
+        }
+        Ok(nan_blame::scan_loaded_tables(gpu, &fresh, ctx.scan_specs, None)
+            .into_iter()
+            .next())
+    })
 }
 
 fn with_timing(mut metrics: Value, timing: CaptureTiming) -> Value {
@@ -727,7 +967,7 @@ pub fn run_render(session: &mut Session, scene: &Path, step: &StepSpec) -> Resul
             if plate && let Some(normals) = normals {
                 let normals = crop.map_or_else(|| std::borrow::Cow::Borrowed(normals.as_slice()), |r|
                     std::borrow::Cow::Owned(crop_tile(&normals, render_size, size, r)));
-                let count = normals.chunks_exact(4).filter(|p| p[..3] != [0;3]).count();
+                let count = normals.as_chunks::<4>().0.iter().filter(|p| p[..3] != [0;3]).count();
                 focal["silhouette_fill_pct"] = json!((count as f64*10000.0/(normals.len()/4) as f64).round()/100.0);
             }
             let px = match crop {
@@ -766,21 +1006,355 @@ pub fn run_render(session: &mut Session, scene: &Path, step: &StepSpec) -> Resul
         });
     }
 
-    // Mode 4: Single still frame + automatic exposure audit!
-    let size = parse_size(step.args.get("size"), (1280, 720))?;
+    // Mode 4: Single still / fast `--preview` frame + exposure/dead-frame alarms + optional `--blame-nan`!
+    let preview = step.args.get("preview").and_then(Value::as_bool).unwrap_or(false);
+    let blame_nan = step.args.get("blame_nan").and_then(Value::as_bool).unwrap_or(false);
+    let requested_size = parse_size(step.args.get("size"), (1280, 720))?;
+    let size = if preview { preview_size(requested_size) } else { requested_size };
+    let samples = if preview {
+        1
+    } else {
+        step.args.get("samples").and_then(Value::as_u64).unwrap_or(1).max(1) as u32
+    };
     let clay = step.args.get("clay").and_then(Value::as_bool).unwrap_or(false);
-    let aov = if clay { Aov::Normal } else { Aov::Beauty };
-    let (px, ms, _) = render_one(session, &overrides, aov, size, t, &live_base, step.args.get("tables"), clay, &omit_base, skip_render_base)?;
-    let (p50, p95, blown, crushed) = exposure_stats(&px);
+    let aov = if clay {
+        Aov::Normal
+    } else if let Some(ch) = step.args.get("aov").and_then(Value::as_str) {
+        ch.parse().map_err(|e: &str| e.to_owned())?
+    } else {
+        Aov::Beauty
+    };
+
+    let entry = session.compile(scene, &overrides, aov)?;
+    let loaded = load_view(session, scene, &overrides, aov, size, &live_base, &mut warnings)?;
+    if let Some(tables_val) = step.args.get("tables") {
+        if tables_val.is_object() {
+            apply_tile_tables(session, scene, Some(tables_val))?;
+        } else {
+            let out_dir = session.out_dir.clone();
+            upload_tables_value(&loaded, &entry.program, tables_val, |p| {
+                let pb = PathBuf::from(p);
+                if pb.is_absolute() || pb.exists() { pb } else { out_dir.join(pb) }
+            })?;
+        }
+    }
+    let pass_waves = loaded.pass_waves().to_vec();
+    let omit_waves = resolve_omit_waves(&pass_waves, skip_render_base, &omit_base)?;
+    let (raw_px, ms) = capture_samples(session, &loaded, t, samples, &omit_waves)?;
+    let planes = loaded.picture_planes(session.gpu()?).ok();
+    let px = if clay {
+        let cam = entry.program.camera;
+        let (_, depth) = planes
+            .as_ref()
+            .ok_or("clay render requires visibility/depth picture planes")?;
+        clay_from_normal_depth_cam(&raw_px, depth, size, cam.fov, Some((cam, t)))
+    } else {
+        raw_px
+    };
+
+    let audit = audit_frame(&px, planes.as_ref());
     write_still(&out_path, size, &px)?;
-    let fail = max_blown.is_some_and(|cap| blown > cap);
+
+    let mut non_finite_hits = Vec::new();
+    let mut nan_blame_report: Option<NanBlameReport> = None;
+    if preview || blame_nan {
+        let scan_specs = nan_blame::float_table_specs(&entry);
+        non_finite_hits = {
+            let gpu = session.gpu()?;
+            nan_blame::scan_loaded_tables(gpu, &loaded, &scan_specs, None)
+        };
+        if !non_finite_hits.is_empty() && blame_nan {
+            nan_blame_report = blame_render_nan(
+                session,
+                scene,
+                &RenderBlameCtx {
+                    overrides: &overrides,
+                    live: &live_base,
+                    tables: step.args.get("tables"),
+                    aov,
+                    size,
+                    t,
+                    samples,
+                    pass_waves: &pass_waves,
+                    base_omit_waves: &omit_waves,
+                    scan_specs: &scan_specs,
+                },
+            )?;
+        }
+    }
+
+    let finite_ok = non_finite_hits.is_empty();
+    let blown_fail = max_blown.is_some_and(|cap| audit.blown_white_pct > cap);
+    let nan_fail = !finite_ok && blame_nan;
+    let fail = blown_fail || nan_fail;
+    let mut messages = Vec::new();
+    if blown_fail {
+        messages.push(format!(
+            "blown_white_pct {:.2}% > max_blown_white_pct {max_blown:?}%",
+            audit.blown_white_pct
+        ));
+    }
+    if nan_fail {
+        if let Some(blame) = &nan_blame_report {
+            messages.push(format!("blame-nan: {}", blame.summary()));
+        } else if let Some(hit) = non_finite_hits.first() {
+            messages.push(format!(
+                "non-finite value in table `{}` at idx {} ({})",
+                hit.table,
+                hit.first_idx,
+                nan_blame::format_non_finite(hit.value)
+            ));
+        }
+    }
+
+    let hit_json: Vec<Value> = non_finite_hits.iter().map(nan_blame::NonFiniteHit::to_json).collect();
+    let metrics = with_timing(
+        json!({
+            "warnings": warnings,
+            "mode": if preview { "preview" } else { "still" },
+            "preview": preview,
+            "out": out_path.display().to_string(),
+            "size": [size.0, size.1],
+            "t": t,
+            "samples": samples,
+            "p05_luma": audit.p05_luma,
+            "p50_luma": audit.p50_luma,
+            "p95_luma": audit.p95_luma,
+            "mean_luma": audit.mean_luma,
+            "dynamic_range": audit.dynamic_range,
+            "blown_white_pct": audit.blown_white_pct,
+            "crushed_black_pct": audit.crushed_black_pct,
+            "foreground_pct": audit.foreground_pct,
+            "alarms": audit.alarms,
+            "alarm_details": audit.alarm_details,
+            "finite_ok": finite_ok,
+            "non_finite_hits": hit_json,
+            "nan_blame": nan_blame_report.as_ref().map(NanBlameReport::to_json),
+        }),
+        ms,
+    );
     Ok(StepOutcome {
-        id: step.id.clone(), tool: step.tool.clone(),
-        status: if fail { "fail" } else { "ok" }.into(), elapsed_ms: 0.0,
+        id: step.id.clone(),
+        tool: step.tool.clone(),
+        status: if fail { "fail" } else { "ok" }.into(),
+        elapsed_ms: 0.0,
         artifacts: vec![out_path.display().to_string()],
-        metrics: with_timing(json!({ "warnings": warnings, "mode": "still", "size": [size.0, size.1], "t": t, "p50_luma": p50, "p95_luma": p95, "blown_white_pct": blown, "crushed_black_pct": crushed }), ms),
-        message: fail.then(|| format!("blown_white_pct {blown:.2}% > max_blown_white_pct {max_blown:?}%")),
+        metrics,
+        message: (!messages.is_empty()).then(|| messages.join("; ")),
     })
+}
+
+fn looks_like_image_path(s: &str) -> bool {
+    let lower = s.to_ascii_lowercase();
+    lower.ends_with(".webp") || lower.ends_with(".png")
+}
+
+fn parse_render_cli_args(args: &[String]) -> Result<(PathBuf, Value, bool), String> {
+    let mut owned = args.to_vec();
+    let overrides = loft_cli::overrides(&mut owned)?;
+    let mut scene: Option<PathBuf> = None;
+    let mut out_path: Option<String> = None;
+    let mut preview = false;
+    let mut preview_out: Option<String> = None;
+    let mut size: Option<String> = None;
+    let mut t: f64 = 0.0;
+    let mut samples: u64 = 1;
+    let mut aov: Option<String> = None;
+    let mut clay = false;
+    let mut tables: Vec<String> = Vec::new();
+    let mut omit_passes: Vec<String> = Vec::new();
+    let mut skip_render = false;
+    let mut max_blown: Option<f64> = None;
+    let mut blame_nan = false;
+    let mut as_json = false;
+    let mut live = serde_json::Map::new();
+
+    let mut i = 0usize;
+    let next_val = |i: &mut usize, flag: &str, list: &[String]| -> Result<String, String> {
+        let v = list
+            .get(*i + 1)
+            .filter(|a| !a.starts_with("--"))
+            .ok_or_else(|| format!("{flag} requires a value"))?;
+        *i += 2;
+        Ok(v.clone())
+    };
+    while i < owned.len() {
+        let tok = owned[i].as_str();
+        match tok {
+            "--preview" => {
+                preview = true;
+                if let Some(next) = owned.get(i + 1)
+                    && !next.starts_with('-')
+                    && !next.ends_with(".loft")
+                    && (looks_like_image_path(next) || scene.is_some())
+                {
+                    preview_out = Some(next.clone());
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+            "--blame-nan" => {
+                blame_nan = true;
+                i += 1;
+            }
+            "--json" => {
+                as_json = true;
+                i += 1;
+            }
+            "--clay" => {
+                clay = true;
+                i += 1;
+            }
+            "--skip-render" => {
+                skip_render = true;
+                i += 1;
+            }
+            "--out" => out_path = Some(next_val(&mut i, tok, &owned)?),
+            "--size" => size = Some(next_val(&mut i, tok, &owned)?),
+            "--t" | "--time" => {
+                t = next_val(&mut i, tok, &owned)?
+                    .parse()
+                    .map_err(|_| "invalid --t")?;
+            }
+            "--samples" => {
+                samples = next_val(&mut i, tok, &owned)?
+                    .parse()
+                    .map_err(|_| "invalid --samples")?;
+            }
+            "--aov" => aov = Some(next_val(&mut i, tok, &owned)?),
+            "--tables" => tables.push(next_val(&mut i, tok, &owned)?),
+            "--omit-pass" => omit_passes.push(next_val(&mut i, tok, &owned)?),
+            "--max-blown-white-pct" => {
+                max_blown = Some(
+                    next_val(&mut i, tok, &owned)?
+                        .parse()
+                        .map_err(|_| "invalid --max-blown-white-pct")?,
+                );
+            }
+            "--live" => {
+                let kv = next_val(&mut i, tok, &owned)?;
+                let (k, v) = kv.split_once('=').ok_or("--live needs NAME=VALUE")?;
+                let n: f64 = v
+                    .parse()
+                    .map_err(|_| format!("--live {k}: `{v}` is not a number"))?;
+                if !n.is_finite() {
+                    return Err(format!("--live {k}: `{v}` must be finite"));
+                }
+                live.insert(k.to_owned(), json!(n));
+            }
+            other if other.starts_with('-') => {
+                return Err(format!("unknown render option {other}\n{RENDER_USAGE}"));
+            }
+            pos => {
+                if scene.replace(PathBuf::from(pos)).is_some() {
+                    return Err(format!("unexpected extra positional argument `{pos}`\n{RENDER_USAGE}"));
+                }
+                i += 1;
+            }
+        }
+    }
+
+    let scene = scene.ok_or_else(|| format!("usage: {RENDER_USAGE}"))?;
+    let stem = scene
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("render");
+    let resolved_out = preview_out.or(out_path).unwrap_or_else(|| {
+        if preview {
+            format!("out/loft_tools/{stem}_preview.webp")
+        } else {
+            format!("out/loft_tools/{stem}.png")
+        }
+    });
+
+    let mut map = serde_json::Map::new();
+    map.insert("out".into(), json!(resolved_out));
+    map.insert("t".into(), json!(t));
+    map.insert("samples".into(), json!(if preview { 1 } else { samples.max(1) }));
+    if preview {
+        map.insert("preview".into(), json!(true));
+    }
+    if blame_nan {
+        map.insert("blame_nan".into(), json!(true));
+    }
+    if let Some(s) = size {
+        map.insert("size".into(), json!(s));
+    }
+    if let Some(a) = aov {
+        map.insert("aov".into(), json!(a));
+    }
+    if clay {
+        map.insert("clay".into(), json!(true));
+    }
+    if skip_render {
+        map.insert("skip_render".into(), json!(true));
+    }
+    if !tables.is_empty() {
+        map.insert("tables".into(), json!(tables));
+    }
+    if !omit_passes.is_empty() {
+        map.insert("omit_pass".into(), json!(omit_passes));
+    }
+    if let Some(b) = max_blown {
+        map.insert("max_blown_white_pct".into(), json!(b));
+    }
+    if !live.is_empty() {
+        map.insert("live".into(), Value::Object(live));
+    }
+    if !overrides.is_empty() {
+        let mut set_map = serde_json::Map::new();
+        for (k, v) in overrides {
+            set_map.insert(k, json!(v));
+        }
+        map.insert("set".into(), Value::Object(set_map));
+    }
+    Ok((scene, Value::Object(map), as_json))
+}
+
+pub fn cli(args: &[String]) -> Result<bool, String> {
+    let (scene, step_args, as_json) = parse_render_cli_args(args)?;
+    let mut session = Session::new(PathBuf::from("."))?;
+    let step = StepSpec {
+        id: "render".into(),
+        tool: "render".into(),
+        scene: None,
+        after: vec![],
+        gate: false,
+        cache: false,
+        args: step_args,
+    };
+    let out = run_render(&mut session, &scene, &step)?;
+    if as_json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&out).map_err(|e| e.to_string())?
+        );
+    } else {
+        let alarms = out
+            .metrics
+            .get("alarms")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(",")
+            })
+            .unwrap_or_default();
+        println!(
+            "wrote {} ({}x{}, finite_ok={}, alarms=[{}])",
+            out.artifacts.first().map(String::as_str).unwrap_or(""),
+            out.metrics["size"][0],
+            out.metrics["size"][1],
+            out.metrics["finite_ok"],
+            alarms,
+        );
+        if let Some(msg) = &out.message {
+            eprintln!("render: {msg}");
+        }
+    }
+    Ok(out.status == "fail")
 }
 
 pub(crate) fn validate_clip_audio_options(
@@ -983,7 +1557,9 @@ pub fn run_clip(session: &mut Session, scene: &Path, step: &StepSpec) -> Result<
             if let Some((tbl, writer)) = audio_writer.as_mut() {
                 let bytes = loaded.read_table_bytes(gpu, tbl)?;
                 let slice = frame_audio_slice(&bytes, audio_rate, fps, audio_channels, samples_per_frame)?;
-                writer.push_f32_bytes(slice)?;
+                writer
+                    .push_f32_bytes_at(tbl, i, slice)
+                    .map_err(WavPushError::into_message)?;
             }
             write_png_atomic(&frame_path, size, &px)?;
             Some(px)
@@ -1262,7 +1838,7 @@ mod tests {
         // The single flat normal and unit visibility give the same resin value at every pixel.
         let flat_depth = ((400.0f32-20.0)/399.95).to_le_bytes().repeat(65*65);
         let plane = clay_from_normal_depth(&normals,&flat_depth,size,0.80);
-        assert!(plane.chunks_exact(4).all(|p|p[..3] == flat));
+        assert!(plane.as_chunks::<4>().0.iter().all(|p| p[..3] == flat));
         assert_eq!(flat, shade(0.5));
         assert!(shade(0.975).iter().zip(flat.iter()).all(|(a, b)| a < b));
         // A 45-degree tilted flat plane must NOT suffer false self-occlusion!
@@ -1314,5 +1890,101 @@ mod tests {
         write_png_atomic(&p, (4, 2), &[128u8; 4 * 2 * 4]).unwrap();
         assert!(is_valid_cached_png(&p, (4, 2)));
         assert!(!is_valid_cached_png(&p, (8, 2)));
+    }
+
+    #[test]
+    fn preview_size_scales_long_edge_to_400_preserving_aspect() {
+        assert_eq!(preview_size((1280, 720)), (400, 225));
+        assert_eq!(preview_size((2400, 1040)), (400, 173));
+        assert_eq!(preview_size((720, 1280)), (225, 400));
+        assert_eq!(preview_size((512, 512)), (400, 400));
+    }
+
+    #[test]
+    fn audit_frame_detects_all_five_dead_frame_and_exposure_alarms() {
+        let black = vec![0u8; 64 * 4];
+        let a_black = audit_frame(&black, None);
+        assert!(a_black.alarms.iter().any(|a| a == "pure_black"));
+        assert!(a_black.alarms.iter().any(|a| a == "empty_frame"));
+
+        let mut blown = Vec::with_capacity(100 * 4);
+        for i in 0..100 {
+            let v = if i < 25 { 255u8 } else { 110u8 };
+            blown.extend_from_slice(&[v, v, v, 255]);
+        }
+        let a_blown = audit_frame(&blown, None);
+        assert!(a_blown.alarms.iter().any(|a| a == "blown_out"));
+
+        let mut crushed = Vec::with_capacity(100 * 4);
+        for i in 0..100 {
+            let v = if i < 65 { 1u8 } else { 160u8 };
+            crushed.extend_from_slice(&[v, v, v, 255]);
+        }
+        let a_crushed = audit_frame(&crushed, None);
+        assert!(a_crushed.alarms.iter().any(|a| a == "crushed_shadows"));
+        assert!(!a_crushed.alarms.iter().any(|a| a == "pure_black"));
+
+        let mut flat = Vec::with_capacity(100 * 4);
+        for i in 0..100 {
+            let v = 120u8 + (i % 6) as u8;
+            flat.extend_from_slice(&[v, v, v, 255]);
+        }
+        let a_flat = audit_frame(&flat, None);
+        assert!(a_flat.alarms.iter().any(|a| a == "flat_contrast"));
+
+        // Non-constant sky gradient with zero visibility hits -> empty_frame via picture_planes!
+        let mut sky = Vec::with_capacity(100 * 4);
+        let mut vis = Vec::with_capacity(100 * 4);
+        let mut depth = Vec::with_capacity(100 * 4);
+        for i in 0..100u8 {
+            sky.extend_from_slice(&[30 + i, 50 + i, 90 + i, 255]);
+            vis.extend_from_slice(&u32::MAX.to_le_bytes());
+            depth.extend_from_slice(&1.0f32.to_le_bytes());
+        }
+        let a_empty = audit_frame(&sky, Some(&(vis, depth)));
+        assert!(a_empty.alarms.iter().any(|a| a == "empty_frame"));
+        assert_eq!(a_empty.foreground_pct, Some(0.0));
+
+        // Healthy frame with wide dynamic range and foreground hits -> zero alarms.
+        let mut good_vis = Vec::with_capacity(100 * 4);
+        let mut good_depth = Vec::with_capacity(100 * 4);
+        for _ in 0..100 {
+            good_vis.extend_from_slice(&1u32.to_le_bytes());
+            good_depth.extend_from_slice(&0.5f32.to_le_bytes());
+        }
+        let a_good = audit_frame(&sky, Some(&(good_vis, good_depth)));
+        assert!(a_good.alarms.is_empty(), "unexpected alarms: {:?}", a_good.alarms);
+    }
+
+    #[test]
+    fn parse_render_cli_handles_preview_variants_and_blame_nan() {
+        let (s1, a1, j1) = parse_render_cli_args(&[
+            "scenes/demo.loft".into(),
+            "--preview".into(),
+            "out/p.webp".into(),
+            "--samples".into(),
+            "8".into(),
+            "--blame-nan".into(),
+            "--json".into(),
+        ])
+        .unwrap();
+        assert_eq!(s1, PathBuf::from("scenes/demo.loft"));
+        assert_eq!(a1["preview"], json!(true));
+        assert_eq!(a1["out"], json!("out/p.webp"));
+        assert_eq!(a1["samples"], json!(1));
+        assert_eq!(a1["blame_nan"], json!(true));
+        assert!(j1);
+
+        // `--preview` immediately before `SCENE.loft` must NOT consume `SCENE.loft` as OUT.webp!
+        let (s2, a2, j2) = parse_render_cli_args(&[
+            "--preview".into(),
+            "scenes/demo.loft".into(),
+            "--json".into(),
+        ])
+        .unwrap();
+        assert_eq!(s2, PathBuf::from("scenes/demo.loft"));
+        assert_eq!(a2["preview"], json!(true));
+        assert_eq!(a2["out"], json!("out/loft_tools/demo_preview.webp"));
+        assert!(j2);
     }
 }

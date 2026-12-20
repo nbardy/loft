@@ -26,7 +26,7 @@ camera Main { at: [0,0,0]@World, radius: 3, fov: 40deg }
 fn program(text: &str, aov: Aov) -> loft_passes::program::Program {
     let src = Graph::text(&root(), Path::new("scene.loft"), text);
     let cache = tempfile::tempdir().unwrap();
-    let opts = CompileOptions::default().with_cache(cache.path()).with_aov(aov);
+    let opts = CompileOptions { cache: cache.path(), aov, ..Default::default() };
     compile_with(&src, &opts).unwrap_or_else(|e| panic!("{}", e.render(&src))).0
 }
 

@@ -574,6 +574,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "loft-ipc"
+version = "0.10.0"
+dependencies = [
+ "libc",
+ "loft-ir",
+ "loft-runner",
+ "wgpu",
+]
+
+[[package]]
 name = "loft-ir"
 version = "0.10.0"
 dependencies = [
@@ -719,6 +729,7 @@ name = "loft-web"
 version = "0.10.0"
 dependencies = [
  "futures-channel",
+ "js-sys",
  "loft-ir",
  "loft-runner",
  "loft-std",

@@ -182,7 +182,7 @@ fn unpack_texture_rows(padded: &[u8], pitch: usize, used: usize, output: Readbac
         ReadbackFormat::Rgb8 => {
             let mut out = Vec::with_capacity(rows * (used / 4) * 3);
             for row in padded.chunks_exact(pitch) {
-                for px in row[..used].chunks_exact(4) {
+                for px in row[..used].as_chunks::<4>().0 {
                     if swap_rb { out.extend_from_slice(&[px[2], px[1], px[0]]); } else { out.extend_from_slice(&px[..3]); }
                 }
             }

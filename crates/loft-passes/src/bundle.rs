@@ -213,6 +213,7 @@ impl Prepared {
     pub fn audit(&self) -> BundleBudget {
         audit_bundle(&self.bundle, &self.pass_labels, &self.named_tables.iter().map(|(k, &v)| (v, k.clone())).collect())
     }
+    #[allow(clippy::result_unit_err)]
     pub fn execution(&self) -> std::result::Result<Execution, ()> { Execution::from_tables(&self.bundle.tables) }
 }
 

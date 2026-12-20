@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: Apache-2.0
+# Layer 3 Domain Invariant Probe — Optical & Volumetric Reciprocity (stdlib/probes/reciprocity.loft).
+# Verifies Helmholtz reciprocity between swapped probe points p and q:
+#   max_rel_asym = |E(p -> q) - E(q -> p)| / max(|E(p -> q)|, |E(q -> p)|, 1e-6) <= tol.
+
+pub const DEFAULT_RECIPROCITY_TOL: f = 1.0e-4
+
+pub struct ReciprocityReport { asym: f, tol: f, passed: f }
+
+pub fn reciprocity_rel_asym(a: f, b: f) -> f {
+  let denom = max(max(abs(a), abs(b)), 1.0e-6)
+  abs(a - b) / denom
+}
+
+pub fn reciprocity_rgb_asym(a: rgb, b: rgb) -> f {
+  let dr = reciprocity_rel_asym(a.x, b.x)
+  let dg = reciprocity_rel_asym(a.y, b.y)
+  let db = reciprocity_rel_asym(a.z, b.z)
+  max(dr, max(dg, db))
+}
+
+pub fn reciprocity_passes(a: f, b: f, tol: f) -> bool {
+  reciprocity_rel_asym(a, b) <= tol
+}
+
+pub fn reciprocity_rgb_passes(a: rgb, b: rgb, tol: f) -> bool {
+  reciprocity_rgb_asym(a, b) <= tol
+}
+
+# Reusable two-pass schedule helper wrapping any `solve(swap_pq)` schedule.
+pub schedule reciprocity_probe(solve, swap_param) {
+  solve(swap_param)
+}

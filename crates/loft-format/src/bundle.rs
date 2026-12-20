@@ -147,7 +147,6 @@ pub fn naga_capabilities(features: GpuFeatures) -> naga::valid::Capabilities {
         (GpuFeatures::BINDLESS_TEXTURES, C::TEXTURE_AND_SAMPLER_BINDING_ARRAY.union(C::TEXTURE_AND_SAMPLER_BINDING_ARRAY_NON_UNIFORM_INDEXING)),
     ];
     // `PACKED_INT8_DOT` (`dot4I8Packed` / `dot4U8Packed`) needs no extra Naga `Capabilities` bit.
-    let _ = features.contains(GpuFeatures::PACKED_INT8_DOT);
     MAP.iter().fold(C::default(), |acc, &(f, c)| if features.contains(f) { acc | c } else { acc })
 }
 

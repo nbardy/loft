@@ -58,8 +58,9 @@ impl Instance {
         let (device, queue, adapter) = (&*runner.device, &*runner.queue, runner.adapter.as_ref());
         let (mut exec, mut decl) = (schedule::descriptor(decl)?, decl.clone());
         decl.tables.retain(|t| t.id != execution::DESCRIPTOR);
-        let (gpu_features, limits) = (schedule::device_gpu_features(device), device.limits());
-        let (selected_variants, inactive_passes) = schedule::resolve_and_prune(&mut decl, &mut exec, gpu_features, &limits, policy, &mut modules)?;
+        let (gpu_features, limits, info) = (schedule::device_gpu_features(device), device.limits(), device.adapter_info());
+        let subgroup_range = [info.subgroup_min_size, info.subgroup_max_size];
+        let (selected_variants, inactive_passes) = schedule::resolve_and_prune(&mut decl, &mut exec, gpu_features, &limits, subgroup_range, policy, &mut modules)?;
 
         let mut viewport = target.map_or([0, 0], |t| [t.color.texture().width(), t.color.texture().height()]);
         if viewport[0] > 0 && viewport[1] > 0 {
@@ -82,8 +83,8 @@ impl Instance {
             let size = tables.get(&s.table).ok_or(RunnerError::UnknownResource)?.bytes()?.size();
             (0..s.checkpoint_slots).map(|_| storage::allocate(device, size, wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST)).collect()
         } else { Vec::new() };
-        let initializers = Initializers::prepare(&exec, &mut decl, &mut tables, device, adapter)?;
-        let compute = encode::ComputeCache::prepare(device, &decl, &exec, adapter, runner.pipeline_cache.as_ref(), target.map(|t| (t, &tables)), runner.pipeline_clock, modules, &inactive_passes)?;
+        let initializers = Initializers::prepare(&exec, &mut decl, &mut tables, &mut modules, device, adapter)?;
+        let compute = encode::ComputeCache::prepare(device, &decl, &exec, adapter, runner.pipeline_cache.as_ref(), target.map(|t| (t, &tables)), runner.pipeline_clock, modules.clone(), &inactive_passes)?;
         initializers.check_params(compute.params.bytes().len() / 4, &tables)?;
 
         let active_features = selected_variants.iter().map(|v| v.required_features)
@@ -95,7 +96,7 @@ impl Instance {
         let inst = Self {
             tables, decl, execution: exec, compute, initializers, checkpoints, resource_epoch: 0, viewport,
             pending_flags: FIRST_FRAME, frame_idx: 0, last_camera_bytes: None, load_report: report.clone(),
-            inactive_passes, uploads: wgpu::util::StagingBelt::new(device.clone(), 4096),
+            inactive_passes, naga_modules: modules, uploads: wgpu::util::StagingBelt::new(device.clone(), 4096),
             history: Default::default(), outbox: None, pick_source: None,
         };
         Ok((inst, report))
@@ -109,7 +110,12 @@ pub(super) struct Initializers {
 }
 
 impl Initializers {
-    pub fn prepare(exec: &Execution, decl: &mut Bundle, tables: &mut BTreeMap<TableId, Table>, device: &wgpu::Device, adapter: Option<&wgpu::Adapter>) -> Result<Self> {
+    pub fn prepare(
+        exec: &Execution, decl: &mut Bundle, tables: &mut BTreeMap<TableId, Table>,
+        supplied: &mut BTreeMap<ModuleId, naga::Module>, device: &wgpu::Device, adapter: Option<&wgpu::Adapter>,
+    ) -> Result<Self> {
+        let downlevel = adapter.map_or_else(wgpu::DownlevelFlags::all, |a| a.get_downlevel_capabilities().flags);
+        let caps = wgpu_naga_bridge::features_to_naga_capabilities(device.features(), downlevel);
         let (mut seen, mut out) = (BTreeSet::new(), Self::default());
         for init in &exec.initializers {
             if init.passes.is_empty() || init.passes.iter().any(|id| !seen.insert(*id)
@@ -126,7 +132,8 @@ impl Initializers {
                 if has_mips != (image.levels > 1) { return Err(RunnerError::AbiMismatch); }
                 let id = init.passes[0];
                 let pass = decl.passes.iter_mut().find(|p| p.id == id).ok_or(RunnerError::AbiMismatch)?;
-                let (module, slot, name, actual, workgroup) = bake_shader(&decl.modules, pass, image.table)?;
+                let BakeShader { module, slot, ep_index, target_gv, format: actual, workgroup, mut ir } =
+                    bake_shader(&decl.modules, supplied, pass, image.table, caps)?;
                 if matches!(image.format, ImageStorage::LegacyReflect) { desc.format = actual; }
                 if desc.format != actual { return Err(RunnerError::AbiMismatch); }
                 let dim = match image.dimension { Dimension::Plane => mips::Dimension::D2, Dimension::Volume => mips::Dimension::D3, Dimension::Cube => mips::Dimension::Cube };
@@ -138,16 +145,15 @@ impl Initializers {
                 let group = dim.group(device.limits().max_compute_workgroup_size_z, device.limits().max_compute_invocations_per_workgroup);
                 let split_cube = dim == mips::Dimension::Cube && workgroup == [8, 8, 6] && group != workgroup;
                 if packed || split_cube {
-                    let mut source = std::str::from_utf8(&decl.modules[module].bytes).map_err(|_| RunnerError::AbiMismatch)?.to_owned();
                     if split_cube {
-                        source = source.replace("@workgroup_size(8, 8, 6)", &format!("@workgroup_size(8, 8, {})", group[2]));
+                        ir.entry_points[ep_index].workgroup_size = group;
                         let PassRun::Compute { dispatch: DispatchExtent::Fixed(size), .. } = &mut pass.run else { return Err(RunnerError::AbiMismatch); };
                         size[2] = image.extent[2].div_ceil(group[2]);
                     }
                     if packed {
                         let pack = mips::Packed::new(device, &tex, dim, 0)?;
                         let packed_slot = next_slot(pass, 2)?;
-                        source = pack.shader(&source, &name, 2, packed_slot)?;
+                        pack.rewrite_module(&mut ir, target_gv, 2, packed_slot)?;
                         let pack_table = TableId(tables.keys().map(|id| id.0).max().unwrap_or(0).checked_add(1).ok_or(RunnerError::Capacity)?);
                         pass.bindings[slot] = PassBinding { group: 2, slot: packed_slot, resource: pack_table, access: BindAccess::ReadWriteStorage };
                         let decl_table = TableDecl { id: pack_table, stride_bytes: 4, capacity: (pack.buffer.size() / 4).try_into().map_err(|_| RunnerError::Capacity)?, initial: Box::new([]), format: ElemFormat::U32, lifetime: TableLifetime::Transient };
@@ -157,8 +163,10 @@ impl Initializers {
                     }
                     let mut blob = decl.modules[module].clone();
                     blob.id = ModuleId(decl.modules.iter().map(|m| m.id.0).max().unwrap_or(0).checked_add(1).ok_or(RunnerError::Capacity)?);
-                    blob.bytes = source.into_bytes().into_boxed_slice();
-                    blob.hash = *blake3::hash(&blob.bytes).as_bytes();
+                    blob.target = ShaderTarget::NagaIr;
+                    blob.bytes = Box::new([]);
+                    blob.hash = [0; 32];
+                    supplied.insert(blob.id, ir);
                     let PassRun::Compute { module, .. } = &mut pass.run else { return Err(RunnerError::AbiMismatch); };
                     *module = blob.id;
                     decl.modules.push(blob);
@@ -203,22 +211,38 @@ fn next_slot(pass: &PassDecl, group: u8) -> Result<u32> {
     pass.bindings.iter().filter(|b| b.group == group).map(|b| b.slot).max().map_or(Ok(0), |s| s.checked_add(1).ok_or(RunnerError::Capacity))
 }
 
-fn bake_shader(modules: &[ModuleBlob], pass: &PassDecl, table: TableId) -> Result<(usize, usize, String, F, [u32; 3])> {
+struct BakeShader {
+    module: usize, slot: usize, ep_index: usize, target_gv: naga::Handle<naga::GlobalVariable>,
+    format: F, workgroup: [u32; 3], ir: naga::Module,
+}
+
+fn bake_shader(
+    modules: &[ModuleBlob], supplied: &BTreeMap<ModuleId, naga::Module>,
+    pass: &PassDecl, table: TableId, caps: naga::valid::Capabilities,
+) -> Result<BakeShader> {
     let PassRun::Compute { module, entry, .. } = &pass.run else { return Err(RunnerError::AbiMismatch); };
     let index = modules.iter().position(|m| m.id == *module).ok_or(RunnerError::UnknownResource)?;
-    if modules[index].target == ShaderTarget::NagaIr { return Err(RunnerError::Unsupported("image initializer requires WGSL")); }
     let (slot, binding) = pass.bindings.iter().enumerate().find(|(_, b)| b.resource == table && b.access == BindAccess::StorageTex).ok_or(RunnerError::AbiMismatch)?;
-    let source = std::str::from_utf8(&modules[index].bytes).map_err(|_| RunnerError::AbiMismatch)?;
-    let ir = naga::front::wgsl::parse_str(source).map_err(|e| RunnerError::InvalidShader(e.to_string()))?;
-    let workgroup = ir.entry_points.iter().find(|ep| ep.name == *entry && ep.stage == naga::ShaderStage::Compute).ok_or(RunnerError::AbiMismatch)?.workgroup_size;
+    let ir = match modules[index].target {
+        ShaderTarget::Wgsl => {
+            let source = std::str::from_utf8(&modules[index].bytes).map_err(|_| RunnerError::AbiMismatch)?;
+            loft_format::wgsl::parse(source, caps).map_err(|e| RunnerError::InvalidShader(e.emit_to_string(source)))?
+        }
+        ShaderTarget::NagaIr => supplied.get(module).cloned().ok_or(RunnerError::Unsupported("Naga IR requires an in-memory module"))?,
+        ShaderTarget::Msl | ShaderTarget::Spirv | ShaderTarget::Ptx | ShaderTarget::Wasm => return Err(RunnerError::Unsupported("shader target")),
+    };
+    let (ep_index, workgroup) = ir.entry_points.iter().enumerate()
+        .find(|(_, ep)| ep.name == *entry && ep.stage == naga::ShaderStage::Compute)
+        .map(|(i, ep)| (i, ep.workgroup_size))
+        .ok_or(RunnerError::AbiMismatch)?;
     let address = Some(naga::ResourceBinding { group: u32::from(binding.group), binding: binding.slot });
-    let (variable, format) = ir.global_variables.iter().find_map(|(_, var)| {
+    let (target_gv, format) = ir.global_variables.iter().find_map(|(h, var)| {
         let naga::TypeInner::Image { class: naga::ImageClass::Storage { format, access }, .. } = ir.types[var.ty].inner else { return None; };
-        (var.binding == address && access == naga::StorageAccess::STORE).then_some((var, format))
+        (var.binding == address && access == naga::StorageAccess::STORE).then_some((h, format))
     }).ok_or(RunnerError::AbiMismatch)?;
     use naga::StorageFormat as S;
     if !matches!(format, S::R8Unorm | S::R16Float | S::R32Float | S::Rgba8Unorm | S::Rgba16Float) { return Err(RunnerError::Unsupported("bake storage format")); }
-    Ok((index, slot, variable.name.clone().ok_or(RunnerError::AbiMismatch)?, wgpu_naga_bridge::map_storage_format_from_naga(format), workgroup))
+    Ok(BakeShader { module: index, slot, ep_index, target_gv, format: wgpu_naga_bridge::map_storage_format_from_naga(format), workgroup, ir })
 }
 
 fn image_desc<'a>(image: &Image, limits: &wgpu::Limits) -> Result<wgpu::TextureDescriptor<'a>> {

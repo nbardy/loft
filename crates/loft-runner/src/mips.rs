@@ -3,6 +3,7 @@ use std::{collections::HashMap, sync::Arc};
 use wgpu::*;
 
 pub use loft_std::mips::{Clock, Dimension};
+use loft_std::mips::{PackSpec, Packing};
 
 fn storage_view(dim: Dimension) -> TextureViewDimension {
     match dim { Dimension::D2 => TextureViewDimension::D2, Dimension::D3 => TextureViewDimension::D3, Dimension::Cube => TextureViewDimension::D2Array }
@@ -44,8 +45,6 @@ pub fn bindings(dim: Dimension, format: TextureFormat) -> [BindGroupLayoutEntry;
 pub struct Pipelines(HashMap<(Dimension, TextureFormat, Option<[u32; 3]>), ComputePipeline>);
 pub struct Mips(Vec<(Pass, Option<Packed>)>);
 
-enum Packing { Unorm8, HalfNearest, HalfTowardZero }
-
 pub struct Packed {
     pub buffer: Arc<Buffer>,
     texture: Texture,
@@ -76,42 +75,16 @@ impl Packed {
         })
     }
 
-    pub fn shader(&self, source: &str, target: &str, group: u32, slot: u32) -> Result<String> {
-        let (args, layer, dimensions) = match self.dim {
-            Dimension::D2 => ("p: vec2i", "0u", format!("vec2u({}u, {}u)", self.extent.width, self.extent.height)),
-            Dimension::Cube => ("p: vec2i, face: i32", "u32(face)", format!("vec2u({}u, {}u)", self.extent.width, self.extent.height)),
-            Dimension::D3 => ("p: vec3i", "u32(p.z)", format!("vec3u({}u, {}u, {}u)", self.extent.width, self.extent.height, self.extent.depth_or_array_layers)),
-        };
-        let (per_word, value) = match self.packing {
-            Packing::Unorm8 => (4, "let bits = pack4x8unorm(vec4f(v.x, 0.0, 0.0, 0.0));"),
-            Packing::HalfNearest => (2, "let bits = pack2x16float(vec2f(v.x, 0.0)) & 65535u;"),
-            // Metal's R16Float texture store truncates the magnitude. The pack builtin
-            // rounds to nearest, so move one half step toward zero if it rounded away.
-            Packing::HalfTowardZero => (2, "
-  let nearest = pack2x16float(vec2f(v.x, 0.0)) & 65535u;
-  let rounded = unpack2x16float(nearest).x;
-  let bits = nearest - select(0u, 1u, abs(rounded) > abs(v.x));"),
-        };
-        let declaration = format!("var {target}: texture_storage_");
-        let begin = source.find(&declaration).ok_or(RunnerError::AbiMismatch)?;
-        let end = begin + source[begin..].find(';').ok_or(RunnerError::AbiMismatch)? + 1;
-        let attributes = source[..begin].rfind("@group(").ok_or(RunnerError::AbiMismatch)?;
-        let store = format!("textureStore({target},");
-        if !source[end..].contains(&store) { return Err(RunnerError::AbiMismatch); }
-        let (row, h, bits) = (self.pitch / 4, self.extent.height, 32 / per_word);
-        // Two or four invocations can own distinct texels in one output word.
-        // The pass clears the buffer first, allowing atomicOr with disjoint masks.
-        let writer = format!(r"
-@group({group}) @binding({slot}) var<storage, read_write> loft_packed: array<atomic<u32>>;
-fn loft_pack({args}, v: vec4f) {{
-  let x = u32(p.x);
-  let i = ({layer} * {h}u + u32(p.y)) * {row}u + x / {per_word}u;
-  {value}
-  atomicOr(&loft_packed[i], bits << ((x % {per_word}u) * {bits}u));
-}}
-");
-        let calls = source[end..].replace(&store, "loft_pack(").replace(&format!("textureDimensions({target})"), &dimensions);
-        Ok(format!("{}{writer}{calls}", &source[..attributes]))
+    fn spec(&self) -> PackSpec {
+        PackSpec { dim: self.dim, extent: [self.extent.width, self.extent.height, self.extent.depth_or_array_layers], pitch: self.pitch, packing: self.packing }
+    }
+
+    pub fn rewrite_module(&self, ir: &mut naga::Module, target: naga::Handle<naga::GlobalVariable>, group: u32, slot: u32) -> Result<()> {
+        loft_std::mips::rewrite_packed_storage(ir, target, self.spec(), group, slot)
+    }
+
+    pub fn mip_source(&self, wg: [u32; 3]) -> String {
+        loft_std::mips::source_packed(self.spec(), wg)
     }
 
     pub fn record(&self, pass: &Pass, enc: &mut CommandEncoder, stamps: Option<Stamps<'_>>) -> u32 {
@@ -140,15 +113,17 @@ impl Pipelines {
             let extent = dim.extent(size, level as u32 + 1);
             let packed = (!texture.usage().contains(TextureUsages::STORAGE_BINDING))
                 .then(|| Packed::new(device, texture, dim, level as u32 + 1)).transpose()?;
+            let wg = dim.group(limits.max_compute_workgroup_size_z, limits.max_compute_invocations_per_workgroup);
             let pipeline = match self.0.entry((dim, format, packed.as_ref().map(|_| extent))) {
                 std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
                 std::collections::hash_map::Entry::Vacant(entry) => {
-                    let mut text = source(dim, format, &limits)?;
                     let mut entries = bindings(dim, format);
-                    if let Some(output) = &packed {
-                        text = output.shader(&text, "dst", 0, 1)?;
+                    let text = if let Some(output) = &packed {
                         entries[1] = crate::bindings::slot(1, BufferBindingType::Storage { read_only: false });
-                    }
+                        output.mip_source(wg)
+                    } else {
+                        source(dim, format, &limits)?
+                    };
                     let group = crate::bindings::layout(device, &entries);
                     let layout = device.create_pipeline_layout(&PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&group)], immediate_size: 0 });
                     let module = device.create_shader_module(ShaderModuleDescriptor { label: Some("mip reduction"), source: ShaderSource::Wgsl(text.into()) });
@@ -164,7 +139,6 @@ impl Pipelines {
             let bg = crate::bindings::group_resources(device, &pipeline.get_bind_group_layout(0), &[
                 BindingResource::TextureView(&pair[0]), target,
             ]);
-            let wg = dim.group(limits.max_compute_workgroup_size_z, limits.max_compute_invocations_per_workgroup);
             let work = Work::Direct(std::array::from_fn(|i| extent[i].div_ceil(wg[i])));
             Ok((Pass::Compute(vec![Dispatch { pipeline: pipeline.clone(), groups: vec![bg], work }]), packed))
         }).collect::<Result<_>>()?;

@@ -11,7 +11,7 @@ struct Frame {
 @group(1) @binding(5) var<storage, read_write> rows: array<u32>;
 @group(1) @binding(6) var<storage, read_write> tile_args: array<vec4u>;
 override loft_draw_words: u32 = 4u;
-const side = TILE_SIDEu;
+const side: u32 = 32u;
 
 fn projected_ball(p: vec4f) -> vec4f {
   let m = frame.view_proj;

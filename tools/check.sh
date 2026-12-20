@@ -29,6 +29,22 @@ static_checks() {
     tools/check_pins.sh
   fi
   uv run --no-project python tools/check_corpus.py
+  uv run --no-project python -c '
+import glob, math, os, sys
+cards = sorted(glob.glob("docs/spec_cards/*.md"))
+if "docs/spec_cards/core.md" not in cards:
+    sys.exit("spec_cards: missing docs/spec_cards/core.md")
+failed = []
+for path in cards:
+    size = os.path.getsize(path)
+    tokens = math.ceil(size / 3.8)
+    limit = 1000 if os.path.basename(path) == "core.md" else 1100
+    if tokens > limit:
+        failed.append(f"{path}: {tokens} tokens ({size} bytes) > {limit}")
+if failed:
+    sys.exit("spec_cards token budget exceeded:\n  " + "\n  ".join(failed))
+print(f"spec_cards: {len(cards)} cards within token budget")
+'
   uv run --script tools/check_loft_grammar.py
 }
 

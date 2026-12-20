@@ -70,7 +70,10 @@ fn verify(bundle: &Bundle, repeat: u32, body_sizes: &[usize]) {
                 assert!(repeat == 1 || size == 0);
                 std::slice::from_ref(outer)
             }
-            _ => panic!("expected compute"),
+            PassRun::ComputeFusedTicks { .. }
+            | PassRun::RenderBundle { .. }
+            | PassRun::GenerateMips { .. }
+            | PassRun::ComputeNonDetTicks { .. } => panic!("expected compute"),
         };
         for pass in leaves {
             let PassRun::Compute { module, entry, .. } = &pass.run else {

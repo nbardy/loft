@@ -1,12 +1,16 @@
 //! Run a Loft bundle on a canvas or a texture shared with a browser host.
 #![cfg(target_arch = "wasm32")]
 
-use loft_ir::{DepthConvention, GpuFeatures, HostCaps, InstanceId, TableId};
-use loft_runner::{Runner, RunnerError, bundle, frame::FrameOptions};
-use std::sync::{Arc, OnceLock};
+use loft_ir::{DepthConvention, HostCaps, InstanceId, TableId, TextureDecl};
+use loft_runner::{Runner, RunnerError, bundle, frame::FrameOptions, interop, storage};
+use std::{collections::BTreeMap, sync::{Arc, OnceLock}};
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 use wgpu::{CurrentSurfaceTexture as Frame, TextureUsages};
+
+const OUTPUT_USAGE: TextureUsages = TextureUsages::RENDER_ATTACHMENT
+    .union(TextureUsages::COPY_SRC)
+    .union(TextureUsages::TEXTURE_BINDING);
 
 #[wasm_bindgen]
 pub struct LoftView {
@@ -15,7 +19,14 @@ pub struct LoftView {
     device: Arc<wgpu::Device>,
     queue: Arc<wgpu::Queue>,
     surface: Option<wgpu::Surface<'static>>,
+    surface_config: Option<wgpu::SurfaceConfiguration>,
+    color_format: wgpu::TextureFormat,
     color: wgpu::TextureView,
+    max_texture_dim: u32,
+    buffer_usages: BTreeMap<TableId, wgpu::BufferUsages>,
+    declared_textures: BTreeMap<TableId, TextureDecl>,
+    buffer_pools: BTreeMap<TableId, [Arc<wgpu::Buffer>; 2]>,
+    texture_pools: BTreeMap<TableId, [Arc<wgpu::Texture>; 2]>,
     last_wave: u16,
     first_draw: Option<u16>,
     failure: Arc<OnceLock<String>>,
@@ -23,6 +34,30 @@ pub struct LoftView {
 
 fn error(e: RunnerError) -> JsError {
     JsError::new(&format!("Loft runner: {e:?}"))
+}
+
+fn set_prop(obj: &js_sys::Object, key: &str, value: &JsValue) -> Result<(), JsError> {
+    js_sys::Reflect::set(obj.as_ref(), &JsValue::from_str(key), value)
+        .map(|_| ())
+        .map_err(|e| JsError::new(&format!("JS property `{key}` failed: {e:?}")))
+}
+
+fn create_color_target(
+    device: &wgpu::Device,
+    width: u32,
+    height: u32,
+    format: wgpu::TextureFormat,
+) -> wgpu::TextureView {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("Loft output"),
+        size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: OUTPUT_USAGE,
+        view_formats: &[],
+    }).create_view(&Default::default())
 }
 
 #[wasm_bindgen]
@@ -46,6 +81,23 @@ impl LoftView {
             .ok_or_else(|| JsError::new("This device has no browser WebGPU handle"))
     }
 
+    /// Borrow the underlying GPUQueue for sharing with another WebGPU producer.
+    #[wasm_bindgen(getter)]
+    pub fn queue(&self) -> Result<JsValue, JsError> {
+        self.check()?;
+        self.queue.as_webgpu().cloned().map(Into::into)
+            .ok_or_else(|| JsError::new("This queue has no browser WebGPU handle"))
+    }
+
+    /// Borrow a bound Loft table's underlying GPUBuffer. Its owner is the view.
+    pub fn buffer(&self, table: u32) -> Result<JsValue, JsError> {
+        self.check()?;
+        self.runner.export_buffer(self.id, TableId(table))
+            .and_then(|buffer| buffer.as_webgpu().cloned())
+            .map(Into::into)
+            .ok_or_else(|| JsError::new("Expected a bound Loft buffer table"))
+    }
+
     /// Borrow the result texture or a named texture table. Its owner is the view.
     pub fn texture(&self, table: Option<u32>) -> Result<JsValue, JsError> {
         self.check()?;
@@ -57,7 +109,168 @@ impl LoftView {
         handle.map(Into::into).ok_or_else(|| JsError::new("Expected a Loft texture table"))
     }
 
-    async fn create(width: u32, height: u32, canvas: Option<HtmlCanvasElement>, bytes: Vec<u8>) -> Result<LoftView, JsError> {
+    /// Allocate a 2-slot ping-pong GPUBuffer pool for an external buffer table,
+    /// bind slot 0 immediately, and return `[slot0, slot1]` as JS `GPUBuffer` handles.
+    pub fn create_ping_pong_buffers(&mut self, table: u32, byte_size: u32) -> Result<js_sys::Array, JsError> {
+        self.check()?;
+        let size = u64::from(byte_size);
+        if size == 0 || !size.is_multiple_of(4) {
+            return Err(JsError::new("Ping-pong buffer byte_size must be a non-zero multiple of 4"));
+        }
+        if size > self.device.limits().max_buffer_size {
+            return Err(JsError::new("Ping-pong buffer exceeds WebGPU max_buffer_size"));
+        }
+        let tid = TableId(table);
+        let usage = self.buffer_usages.get(&tid).copied()
+            .ok_or_else(|| error(RunnerError::UnknownResource))?;
+        let mk = |slot: u8| {
+            Arc::new(self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(if slot == 0 { "Loft ping-pong buf 0" } else { "Loft ping-pong buf 1" }),
+                size,
+                usage,
+                mapped_at_creation: false,
+            }))
+        };
+        let pair = [mk(0), mk(1)];
+        let h0 = pair[0].as_webgpu().cloned()
+            .ok_or_else(|| JsError::new("This buffer has no browser WebGPU handle"))?;
+        let h1 = pair[1].as_webgpu().cloned()
+            .ok_or_else(|| JsError::new("This buffer has no browser WebGPU handle"))?;
+        self.runner.bind_external_buffer(self.id, tid, Arc::clone(&pair[0])).map_err(error)?;
+        self.buffer_pools.insert(tid, pair);
+        let arr = js_sys::Array::new();
+        arr.push(&h0.into());
+        arr.push(&h1.into());
+        Ok(arr)
+    }
+
+    /// Swap the active external buffer binding to `slot` (0 or 1), optionally updating
+    /// its active row count, and return the table's new resource epoch.
+    pub fn swap_buffer_slot(&mut self, table: u32, slot: u8, active_rows: Option<u32>) -> Result<u32, JsError> {
+        self.check()?;
+        if slot > 1 {
+            return Err(JsError::new("Ping-pong buffer slot must be 0 or 1"));
+        }
+        let tid = TableId(table);
+        let buf = self.buffer_pools.get(&tid)
+            .map(|pair| Arc::clone(&pair[usize::from(slot)]))
+            .ok_or_else(|| JsError::new("No ping-pong buffer pool allocated for table"))?;
+        self.runner.swap_external_buffer(self.id, tid, buf).map_err(error)?;
+        if let Some(rows) = active_rows {
+            self.runner.set_table_active(self.id, tid, rows).map_err(error)?;
+        }
+        let epoch = self.runner.table_info(self.id, tid)
+            .map(|info| info.epoch)
+            .ok_or_else(|| error(RunnerError::UnknownResource))?;
+        Ok(epoch as u32)
+    }
+
+    /// Allocate a 2-slot ping-pong GPUTexture pool matching a texture table's format,
+    /// extent, and usages, bind slot 0 immediately, and return `[slot0, slot1]` handles.
+    /// View-scaled external texture pools must be recreated after `resize()`.
+    pub fn create_ping_pong_textures(&mut self, table: u32) -> Result<js_sys::Array, JsError> {
+        self.check()?;
+        let tid = TableId(table);
+        let desc = if let Some(existing) = self.runner.export_texture(self.id, tid) {
+            wgpu::TextureDescriptor {
+                label: None,
+                size: existing.size(),
+                mip_level_count: existing.mip_level_count(),
+                sample_count: existing.sample_count(),
+                dimension: existing.dimension(),
+                format: existing.format(),
+                usage: existing.usage(),
+                view_formats: &[],
+            }
+        } else if let Some(mut decl) = self.declared_textures.get(&tid).copied() {
+            if decl.extent[0] == 0 || decl.extent[1] == 0 {
+                let view_tex = self.color.texture();
+                decl.extent[0] = decl.extent[0].max(view_tex.width());
+                decl.extent[1] = decl.extent[1].max(view_tex.height());
+            }
+            storage::attachment(decl, &self.device.limits()).map_err(error)?
+        } else {
+            return Err(JsError::new("Texture table has no bound handle or declared descriptor"));
+        };
+        let mk = |slot: u8| {
+            Arc::new(self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(if slot == 0 { "Loft ping-pong tex 0" } else { "Loft ping-pong tex 1" }),
+                ..desc.clone()
+            }))
+        };
+        let pair = [mk(0), mk(1)];
+        let h0 = pair[0].as_webgpu().cloned()
+            .ok_or_else(|| JsError::new("This texture has no browser WebGPU handle"))?;
+        let h1 = pair[1].as_webgpu().cloned()
+            .ok_or_else(|| JsError::new("This texture has no browser WebGPU handle"))?;
+        self.runner.swap_external_texture(self.id, tid, Arc::clone(&pair[0])).map_err(error)?;
+        self.texture_pools.insert(tid, pair);
+        let arr = js_sys::Array::new();
+        arr.push(&h0.into());
+        arr.push(&h1.into());
+        Ok(arr)
+    }
+
+    /// Swap the active external texture binding to `slot` (0 or 1) and return its new epoch.
+    pub fn swap_texture_slot(&mut self, table: u32, slot: u8) -> Result<u32, JsError> {
+        self.check()?;
+        if slot > 1 {
+            return Err(JsError::new("Ping-pong texture slot must be 0 or 1"));
+        }
+        let tid = TableId(table);
+        let tex = self.texture_pools.get(&tid)
+            .map(|pair| Arc::clone(&pair[usize::from(slot)]))
+            .ok_or_else(|| JsError::new("No ping-pong texture pool allocated for table"))?;
+        self.runner.swap_external_texture(self.id, tid, tex).map_err(error)?;
+        let epoch = self.runner.table_info(self.id, tid)
+            .map(|info| info.epoch)
+            .ok_or_else(|| error(RunnerError::UnknownResource))?;
+        Ok(epoch as u32)
+    }
+
+    /// Drain sparse GPU outbox events as `{ events: [{ tag, instance_id, site_id, tick, payload }], dropped }`.
+    pub fn drain_events(&mut self) -> Result<JsValue, JsError> {
+        self.check()?;
+        let (events, dropped) = self.runner.drain_events(self.id).map_err(error)?;
+        let list = js_sys::Array::new();
+        for ev in events {
+            let obj = js_sys::Object::new();
+            set_prop(&obj, "tag", &JsValue::from_f64(f64::from(ev.tag)))?;
+            set_prop(&obj, "instance_id", &JsValue::from_f64(f64::from(ev.instance_id)))?;
+            set_prop(&obj, "site_id", &JsValue::from_f64(f64::from(ev.site_id)))?;
+            set_prop(&obj, "tick", &JsValue::from_f64(f64::from(ev.tick)))?;
+            set_prop(&obj, "payload", &js_sys::Float32Array::from(ev.payload.as_slice()).into())?;
+            list.push(&obj.into());
+        }
+        let out = js_sys::Object::new();
+        set_prop(&out, "events", &list.into())?;
+        set_prop(&out, "dropped", &JsValue::from_f64(f64::from(dropped)))?;
+        Ok(out.into())
+    }
+
+    /// Resize the canvas surface, native output target, and all `view`-scaled Loft targets.
+    pub fn resize(&mut self, width: u32, height: u32) -> Result<(), JsError> {
+        self.check()?;
+        if width == 0 || height == 0 || width.max(height) > self.max_texture_dim {
+            return Err(JsError::new("Loft resize target exceeds WebGPU texture limits"));
+        }
+        self.runner.resize(self.id, width, height).map_err(error)?;
+        if let (Some(surface), Some(config)) = (&self.surface, &mut self.surface_config) {
+            config.width = width;
+            config.height = height;
+            surface.configure(&self.device, config);
+        }
+        self.color = create_color_target(&self.device, width, height, self.color_format);
+        self.runner.prepare_frame(self.id, &self.color).map_err(error)?;
+        self.check()
+    }
+
+    async fn create(
+        width: u32,
+        height: u32,
+        canvas: Option<HtmlCanvasElement>,
+        bytes: Vec<u8>,
+    ) -> Result<LoftView, JsError> {
         let bundle = bundle::decode(&bytes).map_err(RunnerError::Bundle).map_err(error)?;
         let last_wave = loft_std::bundle::passes(&bundle.passes).map(|p| p.wave).max()
             .ok_or_else(|| JsError::new("Empty Loft schedule"))?;
@@ -69,11 +282,16 @@ impl LoftView {
         let adapter = gpu.request_adapter(&wgpu::RequestAdapterOptions {
             compatible_surface: surface.as_ref(), ..Default::default()
         }).await?;
-        if width.max(height) > adapter.limits().max_texture_dimension_2d {
+        let max_texture_dim = adapter.limits().max_texture_dimension_2d;
+        if width.max(height) > max_texture_dim {
             return Err(JsError::new("Loft target exceeds WebGPU texture limits"));
         }
+        let optional = wgpu::Features::SHADER_F16 | wgpu::Features::SUBGROUP;
+        let required_features = adapter.features() & optional;
         let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor {
-            required_limits: adapter.limits(), ..Default::default()
+            required_features,
+            required_limits: adapter.limits(),
+            ..Default::default()
         }).await?;
         let (device, queue) = (Arc::new(device), Arc::new(queue));
         let failure = Arc::new(OnceLock::new());
@@ -86,28 +304,51 @@ impl LoftView {
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         // The runner uses the base texture format for its render pipelines. A canvas
         // requires unorm, so encode sRGB on the native target and copy its bytes.
-        let format = if let Some(surface) = &surface {
+        let (surface_config, color_format) = if let Some(surface) = &surface {
             let mut config = surface.get_default_config(&adapter, width, height)
                 .ok_or_else(|| JsError::new("No WebGPU canvas configuration"))?;
             config.usage |= TextureUsages::COPY_DST;
             surface.configure(&device, &config);
-            config.format.add_srgb_suffix()
-        } else { wgpu::TextureFormat::Rgba8UnormSrgb };
-        let color = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("Loft output"),
-            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
-            mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC | TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        }).create_view(&Default::default());
-        let caps = HostCaps { depth_convention: DepthConvention::StandardZeroToOne,
-            msaa_samples: 1, features: GpuFeatures::empty() };
+            let format = config.format.add_srgb_suffix();
+            (Some(config), format)
+        } else {
+            (None, wgpu::TextureFormat::Rgba8UnormSrgb)
+        };
+        let color = create_color_target(&device, width, height, color_format);
+        let buffer_usages = bundle.tables.iter()
+            .filter(|t| t.id != loft_ir::execution::DESCRIPTOR)
+            .map(|t| (t.id, interop::buffer_usage(&bundle, t.id)))
+            .collect();
+        let declared_textures = bundle.resources.textures.iter()
+            .map(|t| (t.table, *t))
+            .collect();
+        let caps = HostCaps {
+            depth_convention: DepthConvention::StandardZeroToOne,
+            msaa_samples: 1,
+            features: loft_runner::device_gpu_features(&device),
+        };
         let mut runner = Runner::attach(Arc::clone(&device), Arc::clone(&queue), caps).with_adapter(adapter, None);
         let loaded = runner.load_bundle_for_frame(&bundle, &color, None);
         if let Some(e) = scope.pop().await { return Err(JsError::new(&e.to_string())); }
         let id = loaded.map_err(error)?;
-        Ok(Self { runner, id, device, queue, surface, color, last_wave, first_draw, failure })
+        Ok(Self {
+            runner,
+            id,
+            device,
+            queue,
+            surface,
+            surface_config,
+            color_format,
+            color,
+            max_texture_dim,
+            buffer_usages,
+            declared_textures,
+            buffer_pools: BTreeMap::new(),
+            texture_pools: BTreeMap::new(),
+            last_wave,
+            first_draw,
+            failure,
+        })
     }
 
     pub fn write(&mut self, table: u32, bytes: &[u8]) -> Result<(), JsError> {

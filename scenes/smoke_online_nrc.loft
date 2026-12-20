@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: Apache-2.0
+# Online-Trained Neural Radiance Cache (NRC) Smoke Scene (Execution v4 End-to-End).
+# Demonstrates:
+#   - `on load` deterministic Xavier initialization (`nrc_init`)
+#   - `target NrcHistory: rgba16f view persistent ping_pong` surviving `Runner::resize`
+#   - `repeat` multi-step online training (`nrc_grad` + `nrc_adam`) with `StepUniform` & `indirect(NrcArgs, offset: ...)`
+#   - Pass-scoped capability tiers (`f16, subgroups, float32_atomics, shmem: 32 KiB` vs portable `tier default`)
+#   - Explicit `nondet(max_rel: 2e-2, psnr_min: 38.0)` tolerance contract.
+use stdlib::lighting::online_nrc::{NrcF32, NrcU32, NrcSample, online_nrc}
+use stdlib::post::display::{agx_display}
+
+target NrcHistory: rgba16f view persistent ping_pong
+target NrcOut: rgba16f view
+
+schedule fill_nrc_batch(queue, args) {
+  pass nrc_fill_samples reads [FrameUniform] writes [queue, args] {
+    dispatch("smoke_online_nrc.wgsl", "fill_samples", 4,
+      display: agx_display,
+      stats_rd: "UnusedStatsRd", hist_rd: "UnusedHistRd",
+      queue_wr: "NrcQueue", args_wr: "NrcArgs")
+  }
+}
+
+schedule Main {
+  online_nrc(fill_nrc_batch, NrcHistory, NrcOut, steps: 4)
+  pass nrc_present reads [FrameUniform, NrcHistory, NrcStats] writes [Swapchain] {
+    draw("smoke_online_nrc.wgsl", "vs_screen", "fs_present", vertices: 3, cull: none,
+      display: agx_display,
+      stats_rd: "NrcStats", hist_rd: "NrcHistory",
+      queue_wr: "UnusedQueueWr", args_wr: "UnusedArgsWr")
+  }
+}

@@ -126,7 +126,7 @@ fn cull_and_indexed_draw_link_in_order_with_combined_usage() {
             panic!("expected cull dispatch");
         };
         assert_eq!(slots[1][0].1, ARGS);
-        let schedule::Pass::Draw(raster, _) = &schedule.passes[&DRAW] else {
+        let schedule::Pass::Draw(raster, _, _) = &schedule.passes[&DRAW] else {
             panic!("expected raster pass");
         };
         assert_eq!(raster.draws[0].index, Some((INDICES, gpu_format)));
@@ -287,7 +287,7 @@ enable wgpu_ray_query;
     let schedule::Pass::Kernel { slots, .. } = &sched.passes[&CULL] else { panic!("expected trace pass"); };
     assert_eq!(slots[2][0].1, TLAS);
     assert_eq!(slots[2][0].0.ty, wgpu::BindingType::AccelerationStructure { vertex_return: false });
-    let schedule::Pass::Draw(raster, _) = &sched.passes[&DRAW] else { panic!("expected raster pass"); };
+    let schedule::Pass::Draw(raster, _, _) = &sched.passes[&DRAW] else { panic!("expected raster pass"); };
     assert_eq!(raster.draws.len(), 2);
     assert_eq!((raster.draws[0].decl.offset_bytes, raster.draws[1].decl.offset_bytes), (0, 20));
     assert_eq!(raster.draws[1].index, Some((INDICES, IndexFormat::Uint32)));

@@ -46,6 +46,7 @@ struct Instance {
     tables: BTreeMap<TableId, Table>, decl: Bundle, execution: execution::Execution,
     resource_epoch: u64, viewport: [u32; 2], pending_flags: u32, frame_idx: u64,
     last_camera_bytes: Option<[u8; 140]>, load_report: LoadReport, inactive_passes: BTreeSet<PassId>,
+    naga_modules: BTreeMap<ModuleId, naga::Module>,
     checkpoints: Vec<Arc<wgpu::Buffer>>, history: History, uploads: wgpu::util::StagingBelt,
     outbox: Option<events::Outbox>, pick_source: Option<pick::Source>,
     compute: encode::ComputeCache, initializers: initialize::Initializers,
@@ -208,9 +209,11 @@ impl Runner {
         let mut decl = inst.decl.clone();
         let m = decl.modules.iter_mut().find(|m| m.id == module).ok_or(RunnerError::UnknownResource)?;
         (m.bytes, m.target, m.hash) = (wgsl.as_bytes().into(), ShaderTarget::Wgsl, *blake3::hash(wgsl.as_bytes()).as_bytes());
-        let mut replacement = encode::ComputeCache::prepare(&device, &decl, &inst.execution, adapter.as_ref(), cache.as_ref(), None, clock, BTreeMap::new(), &inst.inactive_passes)?;
+        let mut supplied = inst.naga_modules.clone();
+        supplied.remove(&module);
+        let mut replacement = encode::ComputeCache::prepare(&device, &decl, &inst.execution, adapter.as_ref(), cache.as_ref(), None, clock, supplied.clone(), &inst.inactive_passes)?;
         replacement.params.copy_from(&inst.compute.params);
-        (inst.decl, inst.compute) = (decl, replacement);
+        (inst.decl, inst.compute, inst.naga_modules) = (decl, replacement, supplied);
         Ok(())
     }
 

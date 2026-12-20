@@ -57,7 +57,10 @@ schedule Main {{
         let leaf = match &expanded.passes[0].run {
             PassRun::PassLoop { body, .. } => body[0].clone(),
             PassRun::Compute { .. } => expanded.passes[0].clone(),
-            _ => panic!("expected a compute dispatch"),
+            PassRun::ComputeFusedTicks { .. }
+            | PassRun::RenderBundle { .. }
+            | PassRun::GenerateMips { .. }
+            | PassRun::ComputeNonDetTicks { .. } => panic!("expected a compute dispatch"),
         };
         // Independent passes in distinct waves provide the explicit unrolled reference.
         expanded.passes = (0..n)

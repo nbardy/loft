@@ -24,6 +24,7 @@ impl Orbit {
 }
 
 /// The frame's passes in schedule order; one variant per pass kind, one handler each in the runner.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, PartialEq, serde::Serialize)]
 pub enum Pass { Vis(Vec<u32>), Shadow(Vec<u32>), Shade(Vec<u32>), Authored(AuthoredPass), Path(usize) }
 

@@ -255,6 +255,7 @@ impl AuthoredCompute {
         Ok((name, row))
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn emit_passes(&mut self, passes: Vec<IrPassDecl>, next: &mut u32, wave: u16, label: &str, views: &[ViewSpec], record_det: bool, det: bool, tol: Option<ToleranceSpec>) -> Vec<PassId> {
         let mut ids = Vec::with_capacity(passes.len());
         for mut pass in passes {
@@ -272,7 +273,7 @@ impl AuthoredCompute {
     pub(super) fn lower(&mut self, p: &Prog<'_>, types: &mut Vec<Ty>, src: &Graph, overrides: &[(String, f64)], (decl, resources, rows): (&PassDecl, &PassResources, &BTreeMap<&str, &str>), features: GpuFeatures) -> Res<()> {
         let err = |msg: String| Diag::new(Code::E520, decl.label.span, msg, "match the pass body, tables and declared resource effects");
         if self.truth.contains_key(&decl.label.name) { return Err(err(format!("duplicate compute pass {}", decl.label.name))); }
-        let allowed = self.allowed_resources(p, resources, &err)?;
+        let allowed = self.allowed_resources(p, resources, err)?;
         let views = eval_resource_views(p, types, overrides, resources, &self.tables, &self.bundle.tables)?;
         let trigger_info = decl.effective_trigger().map(|t| lower_trigger(p, types, overrides, &t, &self.tables)).transpose()?;
         let cached = matches!(&trigger_info, Some((PassTrigger::Load | PassTrigger::Dirty { .. }, _)));
