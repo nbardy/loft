@@ -1,0 +1,5 @@
+param mane_width: f = 0.97 in 0.8..1.25
+param chin_lift: f = -0.02 in -0.15..0.15
+param snout_extension: f = -0.012 in -0.025..0.04
+param temple_setback: f = 0.038 in 0.0..0.08
+pub fn expression() -> v4 { [mane_width,chin_lift,snout_extension,temple_setback] }

@@ -1,0 +1,5 @@
+# Scale across the nail, downward travel of the hood and soil heave in metres.
+param toe_width: f = 0.94 in 0.75..1.2
+param overlap: f = 0.008 in 0.0..0.03
+param berm: f = 0.024 in 0.0..0.055
+pub fn foot_settings() -> rgb { [toe_width,overlap,berm] }

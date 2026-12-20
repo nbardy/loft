@@ -57,11 +57,17 @@ def has_keep_marker(path: Path, stop: Path) -> bool:
     return False
 
 
-def collect_out(older_than_hours: float, include_frames: bool) -> list[tuple[str, Path, int]]:
+def collect_out(
+    older_than_hours: float,
+    include_frames: bool,
+    raw_buffer_hours: float | None = None,
+) -> list[tuple[str, Path, int]]:
     out_root = REPO / "out"
     if not out_root.is_dir():
         return []
-    cutoff = time.time() - older_than_hours * 3600
+    now = time.time()
+    cutoff = now - older_than_hours * 3600
+    raw_cutoff = now - (raw_buffer_hours if raw_buffer_hours is not None else older_than_hours) * 3600
     actions: list[tuple[str, Path, int]] = []
 
     for child in sorted(out_root.iterdir()):
@@ -105,7 +111,8 @@ def collect_out(older_than_hours: float, include_frames: bool) -> list[tuple[str
                     st = fpath.stat()
                 except OSError:
                     continue
-                if st.st_mtime <= cutoff:
+                file_cutoff = raw_cutoff if is_raw else cutoff
+                if st.st_mtime <= file_cutoff:
                     kind = "raw-buffer" if is_raw else ("dup-binary" if is_dup_elf else "render-frame")
                     actions.append((kind, fpath, st.st_size))
     return actions
@@ -148,6 +155,7 @@ def main() -> int:
     ap.add_argument("--apply", action="store_true", help="Actually delete selected regenerable items")
     ap.add_argument("--scheduled", action="store_true", help="Conservative defaults for automated daily cleanup")
     ap.add_argument("--older-than-hours", type=float, default=24.0, help="Min age of out/ artifacts before pruning (default: 24h)")
+    ap.add_argument("--raw-buffer-hours", type=float, default=6.0, help="Min age of raw .rgba/.f32/.bin buffers before pruning (default: 6h)")
     ap.add_argument("--keep-frames", action="store_true", help="Keep old PNG/WebP render frames; only remove raw buffers and duplicated binaries")
     ap.add_argument("--cambium-age-hours", type=float, default=2.0, help="Min age of unreferenced Cambium caches")
     args = ap.parse_args()
@@ -155,7 +163,11 @@ def main() -> int:
     if args.scheduled:
         args.older_than_hours = max(args.older_than_hours, 48.0)
 
-    actions = collect_out(args.older_than_hours, include_frames=not args.keep_frames)
+    actions = collect_out(
+        args.older_than_hours,
+        include_frames=not args.keep_frames,
+        raw_buffer_hours=min(args.older_than_hours, args.raw_buffer_hours),
+    )
     actions.extend(collect_cambium(args.cambium_age_hours))
 
     by_kind: dict[str, tuple[int, int]] = {}

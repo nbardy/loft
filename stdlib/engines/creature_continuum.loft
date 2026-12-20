@@ -5,3 +5,7 @@ pub schedule creature_present(exposure = 1.0) {
       sky: sky_color, exposure: exposure, normals: if aov == normal { 1 } else { 0 })
   }
 }
+
+# Optional callback for trace_creature's rayCount. Existing scenes may supply their own.
+param samples: f = 1.0 in 1.0..4.0
+pub fn creature_samples() -> f { samples }
