@@ -1,0 +1,15 @@
+# A centreline and a rotation-minimising frame at 25 cm stations from
+# an exit in the XZ plane. launch(seconds) gives x, z, lean from vertical
+# and forward pitch. bend(metres,seconds) gives accumulated turns in
+# radians toward the carried side and front. Hold it constant for a straight.
+#
+# The difference of consecutive bend samples is the rotation vector for
+# one interval, expressed in the moving frame. Each interval is an arc of
+# exactly 0.25 m. Include burrow.wgsl in consumers to sample between rows.
+pub struct BurrowStation { origin: v4, axis: v4, across: v4 }
+pub schedule burrow(launch,bend) {
+  table(BurrowSpine,row: BurrowStation,capacity: 321)
+  pass transport_spine reads [FrameUniform] writes [BurrowSpine] {
+    dispatch("burrow_integrate.wgsl","transport",1,launch: launch,bend: bend)
+  }
+}

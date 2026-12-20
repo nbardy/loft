@@ -1,0 +1,185 @@
+@group(1) @binding(2) var<storage,read> ContinuumBank:array<ContinuumRow>;
+@group(1) @binding(3) var<storage,read> ContinuumStatus:array<ContinuumState>;
+@group(3) @binding(0) var SunMap:texture_depth_2d;
+fn continuum_load(i:u32)->ContinuumRow {return ContinuumBank[i];}
+
+// Invert the projected position secants, then carry the material secants
+// through that inverse. This also reverses the bitangent on the lining.
+// Bound the gain when the rolled edge projects to a grazing sliver.
+fn rest_differential(n:vec3f,along:vec3f,dp:mat2x3f,dc:mat2x2f)->mat2x2f {
+    let t=normalize(along-dot(n,along)*n);
+    let b=cross(t,n);
+    let x=vec2f(dot(dp[0],t),dot(dp[0],b));
+    let y=vec2f(dot(dp[1],t),dot(dp[1],b));
+    let det=x.x*y.y-x.y*y.x;
+    let j=dc*mat2x2f(y.y,-x.y,-y.x,x.x)*(det/(det*det+1e-18));
+    return j*(1./max(1.,.3333*max(length(j[0]),length(j[1]))));
+}
+
+fn visibility(p:vec3f,n:vec3f)->f32 {
+    let q=key_clip(p+.079*n);
+    if max(abs(q.x),abs(q.y))>.99 {return 1.;}
+    let coord=(vec2f(.5,-.5)*q.xy+.5)*vec2f(textureDimensions(SunMap))-.5;
+    let xy=vec2i(coord);
+    var v=0.;
+    for(var i=-2;i<=2;i++){for(var j=-2;j<=2;j++){
+        let d=vec2i(i,j);
+        let w=max(vec2f(0),2.-abs(vec2f(d)-fract(coord)));
+        v+=w.x*w.y*step(q.z-.00036,textureLoad(SunMap,xy+d,0));
+    }}
+    return mix(v/16.,1.,smoothstep(.77,.99,max(abs(q.x),abs(q.y))));
+}
+// The penumbra on a dune grows with distance from the blocker. Account
+// for the receiver's slope, so the wide taps do not shadow the dune itself.
+fn ground_shadow(p:vec3f,n:vec3f)->f32 {
+    let q=key_clip(p+.11*n);
+    let extent=max(abs(q.x),abs(q.y));
+    if extent>=.99 {return 1.;}
+    let l=key();
+    let right=normalize(cross(vec3f(0,1,0),l));
+    let pixel=vec2f(textureDimensions(SunMap));
+    let coord=(vec2f(.5,-.5)*q.xy+.5)*pixel;
+    let depth=q.z-.00045;
+    let slope=vec2f(dot(n,right),-dot(n,cross(l,right)))/(180.*max(.26,dot(l,n)));
+    var sum=0.;
+    var blockers=0.;
+    for(var i=0;i<8;i++){
+        let a=2.399963*f32(i);
+        let d=vec2f(cos(a),sin(a))*1.18*sqrt((f32(i)+.5)*.125);
+        let gap=depth+dot(d,slope)-textureLoad(SunMap,vec2i(coord+d*pixel/96.),0);
+        blockers+=step(.001,gap);
+        sum+=max(gap,0.);
+    }
+    let radius=clamp(3.33*sum/max(1.,blockers),.14,1.18);
+    var covered=0.;
+    for(var i=0;i<24;i++){
+        let a=2.399963*f32(i);
+        let d=vec2f(cos(a),sin(a))*radius*sqrt((f32(i)+.5)/24.);
+        let uv=clamp(vec2i(coord+d*pixel/96.),vec2i(0),vec2i(pixel)-1);
+        covered+=step(depth+dot(d,slope),textureLoad(SunMap,uv,0));
+    }
+    return mix(covered/24.,1.,smoothstep(.77,.99,extent));
+}
+fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32)->vec3f {
+    let l=key();
+    let ripples=.5+.5*sin(19.*p.z+3.8*p.x+8.*grain3(.42*p)+1.5*grain3(1.07*p));
+    let bank=.5+.5*grain3(p*.2);
+    let lee=smoothstep(.5,.94,n.y);
+    let wind=(1.-smoothstep(.045,.25,fp))*.17*lee*(ripples-.5);
+    let local=length(p.xz);
+    let shade=mix(.41,1.,smoothstep(7.,20.,local));
+    let sand=vec3f(.64,.32,.13)*(bank+wind+.09*grain3(p*7.));
+    let forward=pow(saturate(1.-dot(v,n)),4.);
+    let key_light=vec3f(2.85,2.29,1.52)*max(0.,dot(n,l))*light;
+    let dust=vec3f(.39,.245,.16)*(.8+.2*n.y)+vec3f(.072,.032,.01)*bank+vec3f(.09,.065,.032)*forward;
+    let slope=.75+.25*dot(n,normalize(vec3f(.48,.8,.4)));
+    return sand*(dust+key_light)*shade*slope;
+}
+@fragment fn shade(f:Fragment)->@location(0) vec4f {
+    let c=camera();
+    let p=f.pos.xyz;
+    let view=normalize(c.aim+c.back*c.h*1.95-p);
+    // Smooth normals can disagree with the triangle at a grazing angle.
+    // Facing them towards the eye put ink-black dots on the dune crests.
+    let outward=normalize(f.normal);
+    let n=select(outward,faceForward(outward,-view,outward),f.pos.w>3.5);
+    let dp=mat2x3f(dpdx(p),dpdy(p));
+    let fp=max(length(dp[0]),length(dp[1]));
+    let roll=.66*acos(clamp(f.pos.w,-1.,1.));
+    let chart=vec2f(f.uv.x*(48.*1.024/6.2831853),f.uv.y+roll);
+    let dc=mat2x2f(dpdx(chart),dpdy(chart));
+    let foot=max(length(dc[0]),length(dc[1]));
+    if f.pos.w>3.5 {
+        let vis=visibility(p,n);
+        let speed=event_time()-.85*f.uv.y;
+        let clumps=grain3(vec3f(2.5*cos(f.uv.x),2.5*sin(f.uv.x),19.*speed+11.*f.uv.z));
+        let sand_grain=rnd(u32(f.clip.x)*971u+u32(f.clip.y));
+        let broken=.27+.44*clumps+.35*saturate(dot(n,view));
+        if sand_grain>broken*smoothstep(4.,93.,f.uv.w) {discard;}
+        let falling=.34+.36*clumps+.58*sand_grain;
+        let light=.34+.73*saturate(dot(n,key()))*(.42+.58*vis);
+        let cover=mix(1.,.08,smoothstep(.35,.84,f.uv.y));
+        return vec4f(vec3f(.75,.39,.18)*falling*cover*light,1.);
+    }
+    if f.pos.w>2. {return vec4f(desert(p,n,view,ground_shadow(p,n),fp),1);}
+    let vis=visibility(p,n);
+    let inner=smoothstep(.25,.95,-f.pos.w);
+    let tooth=step(1.5,-f.pos.w);
+    let lip=(1.-smoothstep(.04,1.26,f.uv.z))*(1.-tooth);
+    let depth=max(0.,f.uv.z);
+    let occlusion=mix(1.,.005,smoothstep(.6,10.8,depth)*inner);
+    let l=key();
+    let vn=saturate(dot(n,view));
+    let ch=channel_id();
+    if ch==1. {
+        let light=.07+.13*(.5+.5*n.y)+.77*max(0.,dot(n,l))*vis;
+        return vec4f(vec3f(.71,.63,.55)*light*occlusion+.035*pow(1.-vn,3.),1);
+    }
+    let control=finish_settings();
+    let a=f.uv.x;
+    let s=f.uv.y;
+    let rest=vec3f(cos(a)*8.,sin(a)*8.,s);
+    let flute=grain3(rest*vec3f(.8,.8,.32));
+    let rub=grain3(rest*vec3f(2.2,2.2,1.6));
+    let wear=smoothstep(.57,.98,f.uv.w+.23*(rub-.5))*(1.-inner)+.73*tooth;
+    let soot=(1.-smoothstep(.015,.23,f.uv.w))*(1.-inner)*(1.-lip)*(1.-smoothstep(-2.,7.,s));
+    let wax=mix(clamp((.86*inner+.42*lip)*control.y,0.,1.),.78,tooth);
+    let fleck=grain3(rest*vec3f(4.6,4.6,1.3));
+    let worn=smoothstep(.6,.88,.62*flute+.38*rub);
+    let flush=smoothstep(-7.,4.,s);
+    let dry=mix(vec3f(.136,.074,.045),vec3f(.391,.171,.062),.41*wear+.23*flute+.32*worn);
+    let hide=mix(dry,vec3f(.37,.071,.022),.44*flush);
+    let rake=.66+.34*flute+.24*fleck-.32*soot;
+    let inset=depth-1.69-.23*sin(5.*a)-.06*cos(17.*a);
+    let grip=exp(-inset*inset*5.4);
+    let fold_phase=4.6*s+.9*sin(3.*a)+1.36*(rub-.5)+.41*sin(12.*a+.34*s);
+    let fold=.5+.5*cos(fold_phase);
+    let wrinkle=.5+.5*sin(27.*a+1.27*s+2.*flute);
+    let furrow=smoothstep(.68,.99,.5+.5*sin(2.1*fold_phase+1.1*wrinkle+fleck));
+    let gum=mix(vec3f(.20,.029,.016),vec3f(.53,.091,.027),.51*fold+.28*rub+.15*wrinkle);
+    let flesh=mix(mix(hide,gum,inner),vec3f(.51,.146,.055),lip);
+    let mineral=mix(vec3f(.36,.16,.066),vec3f(.56,.31,.13),f.uv.w);
+    let pigment=mix(flesh,mineral,tooth)*rake;
+    let inv=rest_differential(n,f.tangent,dp,dc);
+    let mat=tissue_finish(chart,foot,n,f.tangent,inv,wax,wear,pigment,control.x*(1.-.53*tooth),ContinuumStatus[0].seed);
+    let N=mat.n;
+    let refl=transpose(continuum_surface_frame(N));
+    let nl=dot(N,l);
+    let spec=continuum_smooth_ggx_lobe(refl*view,refl*l,mat.rough,vec3f(.032));
+    let wrap=smoothstep(-.28,.44,nl);
+    let grazing=pow(1.-vn,3.);
+    let sky=vec3f(.088,.099,.102)*(.6+.4*N.y);
+    let bounce=vec3f(.118,.041,.014)*(.5-.5*N.y);
+    let keylight=vec3f(2.97,2.23,1.51)*vis*max(0.,nl);
+    // Broad wrap from the illuminated far valve, plus the thin rolled edge.
+    let thin=exp(-depth*.31);
+    let ear=pow(saturate(.5+.5*cos(a+2.22+.07*(flute-.5))),7.);
+    let bounce_side=saturate(dot(l,normalize(vec3f(.87,.52,-.46))));
+    let backing=inner*ear*(.18+.82*bounce_side)*(1.-.71*tooth);
+    let translucency=backing*(.34+.31*flute+.16*wrinkle)*(.17+.83*smoothstep(.15,3.2,depth));
+    let return_patch=exp(-.12*(depth-3.86)*(depth-3.86));
+    let under=translucency*(.32+thin+.34*return_patch)*(.35+.65*fold)*(.53+.47*furrow);
+    let fold_light=grip*inner*(.24+.76*ear)*(.33+.67*bounce_side)*(.25+.75*max(0.,dot(N,l)+.45));
+    let edge_light=(.4+.6*saturate(dot(n,l)))*lip*(.26+.74*vis);
+    let trans=control.w*vec3f(1.36,.052,.008)*(1.25*under+.31*edge_light+.23*vis*wrap*inner+.42*fold_light);
+    let glow=vec3f(1.47,.42,.076)*grazing*max(0.,dot(n,l)+.37)*vis;
+    let indirect=sky+bounce+inner*vec3f(.23,.046,.022)*max(0.,N.y+.26);
+    let sheen=vec3f(.17,.041,.018)*lip*(.18+.82*vn)*pow(saturate(.5+.5*N.y),3.);
+    let beauty=(mat.base*(indirect+keylight)+spec*keylight*1.8+trans+glow+sheen)*occlusion*(1.-.22*soot);
+    switch u32(ch) {
+        case 2u:{return vec4f(mat.base,1);}
+        case 3u:{return vec4f(.5+.5*N,1);}
+        case 4u:{return vec4f(vec3f(mat.rough),1);}
+        case 5u:{return vec4f(vec3f(vis),1);}
+        case 6u:{return vec4f(inner,lip,tooth,1);}
+        case 7u:{return vec4f(vec3f(occlusion),1);}
+        case 8u:{
+            let area=clamp(abs(determinant(inv)),.04,3.);
+            let ratio=log2(area);
+            let colour=mix(vec3f(.27),select(vec3f(.19,.43,.82),vec3f(.85,.26,.05),ratio>0.),saturate(abs(ratio)));
+            return vec4f(colour,1);
+        }
+        case 9u:{return vec4f(trans*occlusion,1);}
+        default:{return vec4f(beauty,mix(1.,.06,inner*smoothstep(1.,7.,depth)));}
+    }
+}

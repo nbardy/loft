@@ -1,0 +1,150 @@
+use stdlib::motion::burrow::{burrow}
+use stdlib::materials::continuum::{ContinuumState}
+use stdlib::materials::continuum_tissue::{continuum_tissue,tissue_inputs}
+use stdlib::physics::sand_bed::{sand_bed}
+use stdlib::physics::sand_patch::{sand_patch}
+use self::sediment::{blend_beds,domain,weather,volumes,loads}
+
+param travel: f = 38 in -22..48
+param lean: f = 1.08 in -1.35..1.35
+param crown: f = -0.56 in -1.35..1.35
+param pitch: f = 0.46 in -1.4..1.6
+param jaw: f = 0.89 in 0..1.5
+param reach: f = 10 in 3..16
+param roll: f = -1.89 in -4..4
+param notch: f = 0.77 in 0.25..2
+param weathering: f = 0.71 in 0..1.5
+param relief: f = 0.49 in 0..1.5
+param curl: f = 0.55 in -1..1.5
+param pulse: f = 1 in 0..1.5
+fn character() -> v4 { [weathering,relief,curl,pulse] }
+param shoulder: f = 1 in 0.55..1.4
+param spacing: f = 1.44 in 1..3
+param bias: f = 0.22 in 0..0.65
+param teeth: f = 0.8 in 0..3
+param yaw: f = 0.047 in -3.2..3.2
+param elevation: f = -0.069 in -1.55..1.55
+param height: f = 59 in 1..100
+param closeup: f = 0 in 0..1
+param pan: f = -0.1 in -1..1
+param rise: f = 0.086 in -1..1
+param sun: f = 0.25 in -3.2..3.2
+param altitude: f = 0.52 in -0.2..1.5
+param channel: f = 0 in 0..9
+fn valves() -> v4 { [jaw,reach,roll,notch] }
+fn build_form() -> v4 { [shoulder,spacing,bias,teeth] }
+fn lens() -> v4 { [yaw,elevation,height,closeup] }
+fn stops() -> v4 { [pan,rise,sun,altitude] }
+fn mode() -> f { channel }
+
+# 0 holds the manual pose, 1 plays the score, 2 adds the tracking camera.
+param action: f = 0 in 0..2
+param sand: f = 1 in 0..1
+param dust: f = 1 in 0..2
+param ejecta: f = 1 in 0..2
+param detail: f = 1 in 0..1
+param wet: f = 1 in 0..2
+param seed: f = 19 in 1..65535
+param amber: f = 1 in 0..2
+param stock: f = 0 in 0..5
+param exposure: f = 0 in -4..4
+param strength: f = 0.86 in 0..1
+param grain: f = 1 in 0..2
+param edition: f = 0 in 0..2
+fn ink() -> f { edition }
+fn stage() -> v4 { [action,sand,dust,ejecta] }
+fn finish() -> v4 { [detail,wet,seed,amber] }
+fn film() -> v4 { [stock,exposure,strength,grain] }
+fn donors() -> ContinuumState { tissue_inputs(u32(floor(seed+0.5))) }
+
+# The phase of the head and the path through the vent can be edited
+# separately. Bow redistributes the turn. Bank tips it toward the lens.
+param bow: f = 0 in -0.54..0.54
+param bank: f = 0 in -0.8..0.8
+param sway: f = 0 in 0..1.5
+
+fn advancing(sec:f,playing:f,rest:v4) -> v4 = wgsl(sec:f,playing:f,rest:v4) -> v4 {
+    if playing<.5 {return rest;}
+    let t=clamp(sec,0.,13.);
+    let lift=smoothstep(.44,3.53,t);
+    let bow=smoothstep(1.42,3.58,t);
+    let check=smoothstep(3.42,4.7,t);
+    let strike=smoothstep(4.8,7.84,t);
+    let recover=smoothstep(9.1,12.6,t);
+    let pull=smoothstep(7.08,8.72,t);
+    let thrust=exp(-4.*(t-3.35)*(t-3.35));
+    let rise=mix(-22.,rest.x,lift)+2.8*thrust-1.2*check;
+    let length_m=mix(rise,41.7,strike)+1.1*pull+recover;
+    let lower=mix(mix(.33,rest.y,bow),.205,strike)+.25*recover;
+    let upper=mix(mix(.26,rest.z,bow)-.14*thrust+.16*check,-2.70,strike)-.055*pull+1.48*recover;
+    let pitch=mix(mix(.21,rest.w,lift)+.1*check,.09,strike)+.43*recover;
+    return vec4f(length_m,lower,upper,pitch);
+}
+fn arc(sec:f) -> v4 { advancing(sec,action,[travel,lean,crown,pitch]) }
+fn launch(sec:f) -> v4 {
+    let a=arc(sec)
+    [0,0,a.y,a.w]
+}
+fn turning(q:f,sec:f,a:v4,b:v4) -> v2 = wgsl(q:f,sec:f,a:v4,b:v4) -> v2 {
+    let u=saturate(q/max(18.,a.x));
+    let t=clamp(sec,0.,13.);
+    let action=smoothstep(.25,.75,b.w);
+    // Release the sideways strain before ground contact. A larger or
+    // smaller flourish should still feed through the same patch of sand.
+    let free=mix(1.,smoothstep(.96,2.45,t)-smoothstep(5.14,7.,t)+smoothstep(9.78,12.1,t),action);
+    let beat=free*action*b.z;
+    let lead=1.64*t-2.38*u;
+    let bow=4.*u*(1.-u)*(b.x*free+.088*beat*sin(lead));
+    let bank=sin(1.57079633*u)*(b.y*free+.238*beat*cos(lead-.81));
+    return vec2f((a.z-a.y)*u+bow,bank);
+}
+fn bend(q:f,sec:f) -> v2 { turning(q,sec,arc(sec),[bow,bank,sway,action]) }
+
+struct Node { pos: v4, uv: v4 }
+struct PrintRow { value: u }
+target SunMap: depth32f 2048x2048
+target Z: depth32f view
+target Plate: rgba16f view
+schedule Main {
+  continuum_tissue(donors)
+  burrow(launch,bend)
+  sand_bed(volumes)
+  sand_patch(domain,weather,loads,"deposit.wgsl")
+  table(Grade,row: PrintRow,capacity: 35937)
+  table(Shell,row: Node,capacity: 209162)
+  pass emulsion reads [FrameUniform] writes [Grade] {
+    dispatch("lut.wgsl","bake_print",562,film: film,stock: "stock.wgsl")
+  }
+  pass bend reads [FrameUniform,SandHistory,BurrowSpine,SandPatch] writes [Shell] {
+    dispatch("sculpt.wgsl","sculpt",3269,arc: arc,character: character,form: build_form,valves: valves,stage: stage,
+      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",
+      domain: domain,weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
+      terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
+  }
+  pass cast reads [FrameUniform,Shell,BurrowSpine] writes [SunMap] {
+    draw("draw.wgsl","sun_vertex","shadow",vertices: 1228800,cull: none,
+      arc: arc,lens: lens,stops: stops,mode: mode,stage: stage,valves: valves,finish: finish,
+      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",camera: "camera.wgsl",
+      surface: "",core: "",tissue: "",noise: "")
+  }
+  pass sculpt reads [FrameUniform,Shell,BurrowSpine,ContinuumBank,ContinuumStatus,SunMap] writes [Plate,Z] {
+    draw("draw.wgsl","camera_vertex","shade",vertices: 1228800,cull: none,
+      arc: arc,lens: lens,stops: stops,mode: mode,stage: stage,valves: valves,finish: finish,
+      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",camera: "camera.wgsl",
+      core: "../../stdlib/materials/continuum.wgsl",tissue: "../../stdlib/materials/continuum_tissue.wgsl",
+      noise: "../../stdlib/noise/value3.wgsl",surface: "shade.wgsl")
+  }
+  pass grains reads [FrameUniform,SandHistory,BurrowSpine,SandPatch] writes [Plate,Z] {
+    draw("grains.wgsl","scatter","grain_color",vertices: 294912,cull: none,
+      arc: arc,lens: lens,stops: stops,mode: mode,stage: stage,valves: valves,
+      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",camera: "camera.wgsl",
+      domain: domain,weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
+      terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
+  }
+  pass print_frame reads [FrameUniform,Grade,BurrowSpine,Plate,Z] writes [Swapchain] {
+    draw("air.wgsl","screen","print_plate",vertices: 3,cull: none,mode: mode,
+      weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",
+      arc: arc,lens: lens,stops: stops,stage: stage,valves: valves,film: film,grade: "grade.wgsl",ink: ink,press: "screenprint.wgsl",
+      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",camera: "camera.wgsl",noise: "../../stdlib/noise/value3.wgsl")
+  }
+}

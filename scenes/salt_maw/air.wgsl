@@ -1,0 +1,136 @@
+{{PATH}}
+@group(1) @binding(1) var<storage,read> BurrowSpine:array<BurrowStation>;
+{{NOISE}}
+{{DEPOSIT}}
+{{GRADE}}
+{{PRESS}}
+fn arc_settings()->vec4f{return {{ARC}}(frame.eye.w);}
+fn rest_valves()->vec4f{return {{VALVES}}();}
+fn lens_settings()->vec4f{return {{LENS}}();}
+fn stop_settings()->vec4f{return {{STOPS}}();}
+fn stage_settings()->vec4f{return {{STAGE}}();}
+{{SCORE}}
+{{CAMERA}}
+@group(3) @binding(0) var Plate:texture_2d<f32>;
+@group(3) @binding(1) var Z:texture_depth_2d;
+
+@vertex fn screen(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
+    return vec4f(array(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3))[i],0,1);
+}
+fn powder(p:vec3f,t:f32)->vec2f {
+    let rise=smoothstep(.95,2.6,t);
+    let impact=smoothstep(6.72,7.8,t);
+    let vent=rise*(1.-smoothstep(3.2,6.7,t));
+    let sink=impact*(1.-smoothstep(8.4,11.4,t));
+    let forces={{WEATHER}}();
+    let blend={{MIXING}}();
+    let wind=mix(vec2f(1.2,.25),forces.xy,blend);
+    let drift=p.xz-wind*max(0.,t-1.2);
+    let r=length(drift);
+    let expansion=8.+5.*max(0.,t-1.35);
+    let height=p.y/(1.7+13.*rise);
+    let delta=(r-expansion)/max(3.,expansion*.4);
+    let curtain=vent*exp(-delta*delta-height*height*1.68);
+    let path=(length(p.xz-vec2f(-31.,1.))-8.)/6.;
+    let blow=sink*exp(-path*path-p.y*p.y/37.);
+    var spray=0.;
+    if t>1. && t<6.6 && r<53. {
+        // Backtrace to the mean ballistic flight in this sector. The
+        // limits are the first and last possible times of launch.
+        let xz=p.xz-blend*forces.xy*wind_time(max(0.,t-1.64));
+        let a=atan2(xz.y,xz.x+.000001);
+        let plume=sector(a);
+        let speed=6.75*mix(1.,forces.z,blend);
+        let age=clamp((length(xz)-6.25)/speed,max(0.,t-2.28),t-1.);
+        let dr=(length(xz)-6.25-speed*age)/(1.83+2.17*age);
+        let dy=(p.y-age*(7.5+10.*plume-4.905*age))/(1.5+1.88*age);
+        spray=smoothstep(1.,1.34,t)*exp(-dr*dr-dy*dy-.56*age)*(.48+.52*plume);
+    }
+    var pull=0.;
+    if t>7.03 && t<10.56 && length(p.xz-vec2f(-31.,1.))<18. {
+        let local=p.xz-vec2f(-31.5,1.1);
+        let u=saturate((10.6-length(local))/8.8);
+        let age=saturate((t-.85*u-7.03)/2.68);
+        let dy=(p.y-u*(3.7+6.3*u))/(1.34+u);
+        pull=4.*age*(1.-age)*exp(-dy*dy)*smoothstep(0.,.29,u);
+    }
+    let whorl=vec3f(p.x-1.9*t,p.y-.85*t-5.7*max(t-7.,0.),p.z);
+    let density=grain3(whorl*.24)+.44*grain3(whorl*.59)+.21*grain3(whorl*1.22);
+    return vec2f(.16*curtain+.065*blow,.57*spray+.43*pull)*smoothstep(.36,1.26,density);
+}
+fn develop_linear(hdr:vec3f)->vec3f {
+    let x=max(vec3f(0),hdr*exp2({{FILM}}().y));
+    return pow(x/(1.+x),vec3f(.454545));
+}
+@fragment fn print_plate(@builtin(position) p:vec4f)->@location(0) vec4f {
+    let ix=vec2i(p.xy);
+    // An untouched colour pixel still holds the previous view. The depth
+    // attachment clears to one and owns the current-frame coverage test.
+    let z=textureLoad(Z,ix,0);
+    let src=textureLoad(Plate,ix,0);
+    let resolution=vec2f(frame.size.xy);
+    let uv=p.xy/resolution;
+    if {{MODE}}()!=0. {
+        let backdrop=vec3f(.30,.29,.27)*(.55+.6*uv.y);
+        return vec4f(select(backdrop,src.xyz,z<1.),1);
+    }
+    let c=camera();
+    let offset=(uv-.5)*vec2f(resolution.x/resolution.y,-1.);
+    let ray=normalize(offset.x*c.right+offset.y*c.up-1.95*c.back);
+    let eye=c.aim+c.back*c.h*1.95;
+    let distance_m=(.25*1.0004/(1.0004-z))/dot(-c.back,ray);
+    let t=event_time();
+    let st=stage_settings();
+    let film={{FILM}}();
+    let grain=rnd(u32(p.x)+frame.size.x*u32(p.y))-.5;
+    let falloff=length(uv-.5);
+    let fleck=grain3(vec3f(ray*vec3f(8.,26.,8.)+vec3f(0,0,.033*t)));
+    let veil=grain3(ray*vec3f(17.,61.,17.)+vec3f(-.087*t,0,1.7));
+    let air=1.-smoothstep(.008,.34,ray.y+.035*(fleck-.5)+.011*(veil-.5));
+    let high=mix(vec3f(.642,.362,.264),vec3f(.89,.811,.675),air);
+    let sun=pow(max(0.,dot(ray,key())),6.);
+    let sky=high+.19*sun+.085*(fleck-.5)+.027*(veil-.5);
+    var c0=sky;
+    if z<1. {
+        // Alpha measures exposure to the outdoor atmosphere. A view down
+        // the gullet should not integrate sky into an enclosed cavity.
+        let fog=src.a*(1.-exp(-st.z*(max(0.,distance_m-c.h*1.97)*.027)));
+        c0=mix(develop_linear(src.xyz),sky,fog);
+    }
+    if st.y>0. && st.z>0. {
+        let begin=max(0.,dot(c.aim-eye,ray)-60.);
+        let end=min(distance_m,begin+120.);
+        let step_m=max(0.,(end-begin)/40.);
+        var scattered=vec3f(0);
+        var tr=1.;
+        let active_event=st.x>0. && t>.94 && t<11.41;
+        for(var j=0u;j<40u;j++){
+            let loc=eye+ray*(begin+(f32(j)+.5+.84*grain)*step_m);
+            if loc.y>24. || loc.y< -6. {continue;}
+            let mist=.056*exp(-.061*loc.y*loc.y-.00113*dot(loc.xz,loc.xz));
+            var haze=vec2f(mist*(.61+.75*grain3(.24*loc)),0);
+            if active_event {haze+=powder(loc,t);}
+            let extinction=haze.x+haze.y;
+            let amount=1.-exp(-extinction*step_m*st.z);
+            let bright=vec3f(.94,.71,.46)+.08*sun;
+            let umber=mix(vec3f(.52,.284,.145),vec3f(.93,.66,.36),saturate(.32+.046*loc.y+.026*loc.x));
+            scattered+=tr*amount*mix(bright,umber,haze.y/max(.00001,extinction));
+            tr*=1.-amount;
+        }
+        c0=tr*c0+scattered;
+    }
+    let vignette=1.-.19*falloff*falloff;
+    let exposed=saturate(c0*vignette);
+    let value=dot(exposed,vec3f(.25,.65,.10));
+    let gradient=vec2f(dpdx(value),dpdy(value));
+    var display=mix(exposed,develop(exposed),film.z);
+    // Hold the living reds in a warm stock without pushing the dune red.
+    let red=exposed.r-exposed.g;
+    display+=vec3f(.16,-.052,-.022)*smoothstep(.19,.58,red)*select(film.z,0.,round(film.x)==5.);
+    let dye=grain3(vec3f(offset*164.,7.4))-.5;
+    display+=.024*dye*film.w;
+    if {{INK}}()>0. {display=drypoint(display,offset,gradient,select(0.,1.,z<1.),{{INK}}());}
+    display+=.038*film.w*grain*(.48+.68*display.y);
+    let linear=select(display/12.92,pow(max(vec3f(0),(display+.055)/1.055),vec3f(2.4)),display>vec3f(.04045));
+    return vec4f(linear,1);
+}

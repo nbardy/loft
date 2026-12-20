@@ -1,0 +1,92 @@
+import {measure} from './geometry.mjs'
+// Run inside the GPU reservation. Each entry sets an independent pose.
+import {spawn} from 'node:child_process'
+import {once} from 'node:events'
+import {createInterface} from 'node:readline'
+import {readFileSync,mkdirSync,mkdtempSync,writeFileSync,existsSync,unlinkSync,rmdirSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {resolve,dirname} from 'node:path'
+import {fileURLToPath} from 'node:url'
+const dir=dirname(fileURLToPath(import.meta.url))
+const root=resolve(process.env.OUT||'out/sandworm_atlas')
+const streaming=process.env.STREAM_START!==undefined
+const studies=process.argv.slice(2)
+if(!studies.length)studies.push('clay')
+if(studies[0]==='clay')studies.push('column','comb','light','interior','motion','prints','studio','scale','surface')
+if(studies[0]==='poses')studies.push('micro','hdr')
+for(const name of studies) {
+const scene=resolve(dir,['studio','scale','surface','hdr','micro','cortex','cards','limits'].includes(name)?'studio.loft':
+  ['clay','column','comb'].includes(name)?'main.loft':
+  ['patchproof','survey','fans','slides'].includes(name)?'bed.loft':'story.loft')
+const out=resolve(root,name)
+mkdirSync(out,{recursive:true})
+let source=readFileSync(scene,'utf8')
+if(source.includes('use self::sediment::'))source+='\n'+readFileSync(resolve(dir,'sediment.loft'),'utf8')
+const defaults=Object.fromEntries([...source.matchAll(/^(?:pub )?param (\w+): f = ([\d.-]+)/gm)].map(m=>[m[1],Number(m[2])]))
+const views=[
+  {yaw:-.955,elevation:.86},{yaw:-.26,elevation:.26},{yaw:.615,elevation:0},{yaw:-1.55,elevation:.18},
+]
+const study=[
+  {label:'Saddle'}, {label:'Wedge',jaw:.42,notch:1.36,reach:13,bias:.1},
+  {label:'Cup',jaw:.64,notch:.35,roll:-1.2,reach:7},
+  {label:'Bell',jaw:1.25,notch:.66,reach:8,bias:.06},
+  {label:'Keel',jaw:.78,reach:12,bias:.48,roll:-2.05,notch:1.45},
+  {label:'Scallop',jaw:1,notch:.44,reach:13,roll:-1.3},
+]
+const clay=study.flatMap(({label,...p},row)=>views.map((cam,col)=>({id:'c'+row+col,label:label+'    /    '+['Axial','Three quarters','Profile','Reverse'][col],live:{closeup:1,height:34,pan:0,sun:-.26,altitude:.82,...p,...cam}})))
+const jobs=name==='clay'?clay:JSON.parse(readFileSync(resolve(root,name+'.json')))
+const start=streaming?Number(process.env.STREAM_START):0
+const count=streaming?Number(process.env.STREAM_N):jobs.length
+if(!Number.isInteger(start)||!Number.isInteger(count)||start<0||count<1||start+count>jobs.length)throw Error('Invalid frame interval')
+const capture=streaming?mkdtempSync(resolve(tmpdir(),'maw-frame-')):out
+const port=Number(process.env.PORT||17742)
+const base='http://127.0.0.1:'+port
+const server=spawn(process.env.LOFT_TOOLS||'loft-tools',['serve',scene,'--port',String(port),'--size',jobs[0].size||'512x512','--out-dir',capture,'--idle-timeout','30'],{stdio:['ignore','pipe','inherit']})
+const lines=createInterface({input:server.stdout})
+const exit=once(server,'exit')
+async function post(path,args){
+  const r=await fetch(base+path,{method:'POST',body:JSON.stringify(args),headers:{'content-type':'application/json'}})
+  if(!r.ok) throw Error(await r.text())
+  return r
+}
+try {
+  const ready=await Promise.race([once(lines,'line'),exit])
+  if(!String(ready[0]).includes('"ready":true')) throw Error('serve failed: '+ready)
+  const measurements=[]
+  const results=jobs.map((j,i)=>{
+    const live={...defaults,...(['clay','column','comb'].includes(name)?{channel:1}:{}),...j.live}
+    for(const key of Object.keys(live)) if(!(key in defaults)) throw Error('Unknown live control '+key)
+    const target=streaming?{frame:i}:{out:j.id+(j.ext||'.webp')}
+    return {args:{...target,size:j.size||'512x512',live,t:j.t||0},label:j.label}
+  })
+  for(let i=start;i<start+count;i++){
+    const j=jobs[i], saved=results[i].args
+    const args=streaming?{out:'frame.png',size:saved.size,live:saved.live,t:saved.t}:saved
+    if(!streaming&&process.env.RESUME==='1'&&!j.dump&&name!=='motion'&&existsSync(resolve(out,args.out))) {
+      const file=readFileSync(resolve(out,args.out))
+      if(j.ext==='.png'?file.subarray(-8).toString('hex')==='49454e44ae426082':file.readUInt32LE(4)+8===file.length)continue
+    }
+    const data=await (await post('/render',args)).json()
+    if(data.metrics.warnings?.length) throw Error(JSON.stringify(data.metrics.warnings))
+    if(i===start||i%36===0) console.error(name,j.id,args.size,args.t)
+    if(streaming){
+      // The local render endpoint writes to disk. Reuse one scratch frame
+      // and respect encoder back pressure instead of collecting a sequence.
+      const frame=readFileSync(resolve(capture,args.out))
+      if(!process.stdout.write(frame))await once(process.stdout,'drain')
+    }
+    if(j.dump)writeFileSync(resolve(out,j.id+'.bin'),Buffer.from(await (await post('/dump',{table:j.dump,format:'raw'})).arrayBuffer()))
+    if(name==='motion')measurements.push(measure(await (await post('/dump',{table:'Shell',format:'raw'})).arrayBuffer(),args))
+  }
+  if(measurements.length)writeFileSync(resolve(out,'geometry.json'),JSON.stringify(measurements))
+  writeFileSync(resolve(out,'manifest.json'),JSON.stringify(results,null,2))
+} finally {
+  if(server.exitCode===null)await post('/quit',{}).catch(()=>server.kill())
+  await exit
+  if(streaming){
+    const path=resolve(capture,'frame.png')
+    if(existsSync(path))unlinkSync(path)
+    rmdirSync(capture)
+  }
+}
+}

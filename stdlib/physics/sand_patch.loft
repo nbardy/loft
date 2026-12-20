@@ -1,0 +1,16 @@
+# Replayable height changes across a 64 by 48 cell patch, sampled at
+# 24 Hz for 13 seconds. The domain is (centre X, centre Z, cell m, tan phi).
+# loads(sec,controls) returns four signed cumulative volumes in cubic metres.
+# The library supplies sand_base(xz) in metres and sand_weights(xz,controls),
+# four nonnegative footprints with positive support. Each is normalised here.
+# All live inputs to the bake must be included in domain() and controls().
+pub struct SandCell { height_change: f, transport: f }
+pub struct PatchStamp { region: v4, controls: v4 }
+pub schedule sand_patch(domain,controls,loads,library) {
+  table(SandPatch,row: SandCell,capacity: 961536)
+  table(SandKey,row: PatchStamp,capacity: 1)
+  pass settle_patch reads [FrameUniform] writes [SandPatch,SandKey] {
+    dispatch("sand_patch.wgsl","settle",1,domain: domain,controls: controls,loads: loads,
+      library: library,noise: "../noise/value3.wgsl")
+  }
+}

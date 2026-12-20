@@ -1,0 +1,174 @@
+import {readFileSync,mkdirSync,writeFileSync} from 'node:fs'
+import {resolve} from 'node:path'
+const root=resolve(process.env.OUT||'out/sandworm_atlas')
+mkdirSync(root,{recursive:true})
+function plan(name,entries,size){
+  const jobs=entries.map(([label,live,t=0],i)=>({id:name+String(i).padStart(3,'0'),label,live,t,size}))
+  writeFileSync(resolve(root,name+'.json'),JSON.stringify(jobs,null,2))
+}
+const shapes=[
+  ['Stem',{lean:.25,crown:.21,shoulder:.64}],
+  ['Hook',{lean:1.14,crown:-.89,shoulder:.89}],
+  ['Reed',{lean:.89,crown:-.45,shoulder:.66,spacing:1.07}],
+  ['Buttress',{lean:1.18,crown:-.53,shoulder:1.33,spacing:2.35}],
+  ['Shear',{lean:1.3,crown:-.14,shoulder:1.12,spacing:1.8}],
+  ['Bow',{lean:.52,crown:-1.03,shoulder:.96,pitch:.14}],
+]
+plan('column',shapes.flatMap(([name,p])=>[0,-.59,.58].map(yaw=>[name+'   /   '+Math.round(57.296*yaw)+' deg',{sun:-.18,altitude:.65,pan:0,rise:.03,height:62,...p,yaw}])),'608x704')
+const teethCam={yaw:-.61,elevation:.49,closeup:1,pan:0,rise:0,height:22,altitude:1.05,sun:-.88}
+plan('comb',[0,.7,1.25,2.8].flatMap(teeth=>[.54,.84,1.08].map(jaw=>['Lift '+teeth+'    /    Gape '+jaw,{...teethCam,teeth,jaw}])),'720x640')
+import {wide} from './animation.mjs'
+const variants=[
+ ['Saddle',{}],['Chalice',{roll:-1.24,notch:.58,jaw:.97,reach:12}],
+ ['Tusk',{jaw:.65,reach:13,notch:1.35,roll:-2.02,bias:.42}],
+ ['Scoop',{roll:-.98,jaw:1.06,reach:11,bias:.29,notch:1.1}],
+]
+plan('light',variants.flatMap(([name,p])=>[-.62,.22,.71,1.23].map(sun=>[name+'   /   '+Math.round(57.296*sun)+' deg',{...p,sun}])),'640x704')
+plan('prints',['Kiln','Saffron','Salt','Carmine','Night','Silver'].flatMap((name,stock)=>[-.65,0,.65].map(exposure=>[name+'   /   '+exposure+' EV',{stock,exposure,strength:1}])),'672x704')
+plan('interior',variants.flatMap(([name,p])=>[-1.19,-.6,.02,.64].map(sun=>[name+'   /   '+Math.round(57.296*sun)+' deg',{...p,yaw:-.29,elevation:.34,closeup:1,height:31,pan:0,rise:.03,sun,altitude:.78}])),'704x640')
+const beats=[0,.7,1,1.25,1.52,1.86,2.24,2.66,3.1,3.57,4.1,4.7,5.36,5.87,6.26,6.69,7.1,7.5,7.86,8.25,8.77,9.26,9.86,10.51,11.2,11.9,12.45,12.99]
+plan('motion',beats.map(t=>[t.toFixed(2)+' s',{action:1,...wide(t)},t]),'768x432')
+const path=resolve(root,'motion.json')
+const frames=JSON.parse(readFileSync(path))
+frames[0].dump='SandHistory'
+writeFileSync(path,JSON.stringify(frames,null,2))
+const stock=['Mantle','Lining','Lip','Enamel']
+plan('studio',stock.flatMap((label,specimen)=>[[0,0],[1,0],[1,1]].map(([detail,rig])=>[label+'    /    '+(!detail?'Control':rig?'Rake':'Soft'),{specimen,detail,rig}])),'768x432')
+plan('scale',stock.flatMap((label,specimen)=>[10000,1800,480,96,12].map(width_mm=>[label+'   /   '+width_mm+' mm',{specimen,width_mm,flat:1,rig:1}])),'512x448')
+plan('surface',stock.flatMap((label,specimen)=>[0,1,2,3].map(channel=>[label+'    /    '+['Beauty','Base','Normal','Roughness'][channel],{specimen,channel,width_mm:720}])),'640x384')
+const cameras=[
+ ['Below',{yaw:-.14,elevation:-.11,height:59,rise:.085,pan:-.11}],
+ ['Crest',{yaw:-.42,elevation:-.055,height:56,rise:.1,pan:-.03}],
+ ['Lean',{yaw:.085,elevation:-.05,height:57,rise:.087,pan:-.11}],
+ ['Eye',{yaw:-.05,elevation:.055,height:54,rise:.105,pan:-.106}],
+ ['Flank',{yaw:-.73,elevation:-.09,height:58,rise:.075,pan:.06}],
+]
+const next=[
+ ['Saddle',{roll:-1.91,notch:.88}],
+ ['Reed',{roll:-1.74,reach:8.4,shoulder:.76,spacing:1.23,jaw:.81,lean:1.15,crown:-.49}],
+ ['Hook',{roll:-2.06,reach:9.8,notch:1.23,jaw:.96,lean:1.24,crown:-.69,bias:.28,shoulder:.86}],
+ ['Shell',{roll:-2.22,notch:.56,reach:8.8,jaw:.94,bias:.37,spacing:1.8,shoulder:1.15}],
+ ['Blade',{roll:-1.44,reach:11,bias:.29,notch:1.33,jaw:.82,crown:-.72,shoulder:.87}],
+]
+plan('poses',next.flatMap(([label,p])=>cameras.map(([camera,view])=>[label+'   /   '+camera,{...p,...view}])),'704x736')
+plan('second',next.flatMap(([name,p])=>[.05,.39,.79,1.17].map(sun=>[name+'    /    '+Math.round(sun*57.3)+' deg',{...p,sun,altitude:.62,yaw:-.33,elevation:.23,closeup:1,rise:.04,pan:0,height:34}])),'768x672')
+plan('relight',[-.38,.15,.5,.83,1.17].flatMap(sun=>[.17,.43,.79,1.13].map(altitude=>['Az '+Math.round(57.3*sun)+'   /   El '+Math.round(57.3*altitude),{sun,altitude,...cameras[0][1]}])),'640x704')
+plan('motion2',beats.map(t=>[t.toFixed(2)+' s',{action:1,...wide(t)},t]),'832x468')
+plan('cuts',[1.86,2.54,3.48,6.38,7.55,11.65].flatMap(t=>[0,1,2].map(edition=>[t.toFixed(2)+' s    /    '+['Print','Linocut','Graphite'][edition],{action:1,...wide(t),edition},t])),'832x468')
+plan('swallow',[7.1,7.8,8.51,9.3].flatMap(t=>[[.28,.22],[-.77,.24],[-1.74,.32],[-2.35,.1]].map(([yaw,elevation])=>[t.toFixed(2)+' s   /   '+Math.round(57.3*yaw)+' deg',{action:1,closeup:1,pan:0,rise:0,height:33,yaw,elevation,sun:-.41},t])),'736x512')
+plan('micro',stock.flatMap((label,specimen)=>[480,96,24,12].map(width_mm=>[label+'    /    '+width_mm+' mm',{specimen,width_mm,flat:1,rig:1}])),'608x512')
+plan('hdr',stock.flatMap((label,specimen)=>[0,1].map(rig=>[label+'    /    '+rig,{specimen,rig,channel:5}])),'512x320')
+const anatomy=[
+ ['Saddle',{roll:-1.91,notch:.88,lean:1.08,crown:-.56}],
+ ['Cowl',{roll:-1.98,notch:1.03,reach:9.3,shoulder:.86,spacing:1.55,jaw:.82,lean:1.17,crown:-.55,bias:.3}],
+ ['Barb',{roll:-1.57,notch:.85,reach:9.6,jaw:.94,lean:1.25,crown:-.78,bias:.32,shoulder:.92}],
+ ['Crown',{roll:-1.74,notch:1.15,reach:9.8,shoulder:.88,spacing:1.63,jaw:.83,lean:1.12,crown:-.50,bias:.19,pitch:.64}],
+]
+const keys=[
+ ['Red',{sun:-.22,altitude:.33,yaw:-.07}],
+ ['Amber',{sun:.18,altitude:.53,yaw:.055}],
+ ['Rim',{sun:.54,altitude:.34,yaw:.12}],
+ ['Low',{sun:.23,altitude:.27,yaw:.024,elevation:-.143,rise:.11,height:55}],
+ ['High',{sun:.32,altitude:.89,yaw:.055,elevation:.02,pan:-.075,height:56,rise:.088}],
+]
+plan('portrait3',anatomy.flatMap(([name,p])=>keys.map(([key,l])=>[name+'   /   '+key,{...p,...l}])),'848x896')
+plan('feeding',[7.37,7.91,8.65,9.3,9.95].flatMap(t=>[[-.61,.11],[-1.43,.13],[-2.36,.055],[2.83,.14]].map(([yaw,elevation])=>[t.toFixed(2)+' s    /    '+Math.round(yaw*57.3)+' deg',{action:1,closeup:1,pan:0,rise:0,height:28,yaw,elevation,sun:-.32,dust:.74},t])),'800x512')
+plan('action3',beats.map(t=>[t.toFixed(2)+' s',{action:2},t]),'896x504')
+plan('lining',anatomy.flatMap(([name,p])=>[0,.64,1.12,1.67].map(amber=>[name+'   /   Return '+amber,{...p,amber,closeup:1,pan:0,height:31,rise:.05,elevation:.29,yaw:-.37,sun:.48,altitude:.68}])),'832x736')
+plan('prints3',['Kiln','Saffron','Salt','Carmine','Night','Silver'].flatMap((name,stock)=>[-.65,0,.65].map(exposure=>[name+'   /   '+exposure+' EV',{stock,exposure,strength:1,...anatomy[1][1],...keys[1][1]}])),'768x832')
+plan('finalists',anatomy.flatMap(([name,p])=>keys.map(([key,l])=>[name+'   /   '+key,{...p,...l}])),'848x896')
+const keyTimes=[1.22,1.68,1.93,2.12,2.34,2.54,2.81,3.17,3.57,4.4,5.72,6.38,6.91,7.42,7.98,8.64,9.2,9.85,10.22,11.4]
+plan('arc',keyTimes.map(t=>[t.toFixed(2)+' s',{action:2},t]),'960x540')
+plan('flow',[7.37,7.91,8.65,9.3,9.95].flatMap(t=>[[-.61,.11],[-1.43,.13],[-2.36,.055],[2.83,.14]].map(([yaw,elevation])=>[t.toFixed(2)+' s    /    '+Math.round(yaw*57.3)+' deg',{action:1,closeup:1,pan:0,rise:0,height:28,yaw,elevation,sun:-.32,dust:.74},t])),'800x512')
+plan('recess',anatomy.flatMap(([name,p])=>[-.47,.05,.48,.94].map(sun=>[name+'   /   '+Math.round(57.296*sun)+' deg',{...p,closeup:1,pan:0,height:31,rise:.05,elevation:.29,yaw:-.37,sun,altitude:.68}])),'832x736')
+plan('reprint',['Kiln','Saffron','Salt','Carmine','Night','Silver'].flatMap((name,stock)=>[-.65,0,.65].map(exposure=>[name+'   /   '+exposure+' EV',{stock,exposure,strength:1,...anatomy[1][1],...keys[1][1]}])),'768x832')
+// Changes in curvature and light are isolated before choosing a new take.
+const flexes=[
+ ['Circle',{}],['Early',{bow:-.24}],['Late',{bow:.21}],
+ ['Away',{bank:-.42,bow:-.09}],['Forward',{bank:.46,bow:.08}],['Roll',{bank:.55,bow:-.19}],
+]
+const bodyViews=[[-.12,-.04],[-.86,.04],[.45,.12],[-.21,.9]]
+const checks=[
+ ['Constant bend',{}],['Straight',{lean:.32,crown:.32}],['Reverse',{lean:-.81,crown:.71}],['Pitch',{pitch:.94,travel:42.5}],
+ ...flexes.slice(1),
+ ...[2.74,3.43,4.7,5.86,6.32,7.5,8.5,9.5,10.4,11.75,12.8].flatMap(t=>[0,1].map(sway=>[t+' s   /   '+(sway?'Free':'Planar'),{sway,bow:sway*.095,bank:sway*.21,action:2},t]))
+]
+function reads(name,items,table,frame){
+ plan(name,items,frame)
+ const file=resolve(root,name+'.json')
+ const a=JSON.parse(readFileSync(file))
+ a.forEach(j=>{j.dump=table})
+ writeFileSync(file,JSON.stringify(a,null,2))
+}
+reads('spine',checks.map(([name,p,t])=>[name,{channel:1,height:75,pan:0,...p},t]),'BurrowSpine','352x224')
+reads('gradegrid',['Kiln','Saffron','Salt','Carmine','Night','Silver'].map((name,stock)=>[name,{stock,strength:1}]),'Grade','192x192')
+plan('body',flexes.flatMap(([label,p])=>bodyViews.map(([yaw,elevation])=>[label+'   /   '+Math.round(yaw*57.3)+' deg',{...p,channel:1,height:64,pan:0,rise:.05,yaw,elevation,sun:-.08,altitude:.75}])),'656x672')
+plan('pressure',[0,.3,.64,1.24].flatMap(weathering=>[0,1,3,5].map(channel=>['Wear '+weathering+'    /    '+['Key','Form','','Normal','','Shadow'][channel],{...anatomy[1][1],...keys[1][1],weathering,channel}])),'704x768')
+plan('bendlight',flexes.flatMap(([name,p])=>[[-.22,.39],[.10,.67],[.32,.38],[.59,.25]].map(([sun,altitude])=>[name+'   /   '+Math.round(57.3*sun)+' deg',{...p,roll:-1.95,lean:1.04,crown:-.58,shoulder:.92,pitch:.39,bias:.26,spacing:1.59,weathering:.55,sun,altitude,height:60,pan:-.11,rise:.086}])),'784x848')
+plan('whip',[1.94,2.94,3.68,4.6,5.43,6.19,7.22,8.74,10.52,11.59,12.52].flatMap(t=>[[0,0,0],[1.13,.095,.21],[.81,-.13,-.26]].map(([sway,bow,bank])=>[t.toFixed(2)+' s   /   '+(sway===0?'Circle':bow>0?'Toward':'Away'),{action:2,sway,bow,bank},t])),'800x450')
+const hold={lean:1.035,crown:-.58,shoulder:.9,spacing:1.56,pitch:.439,weathering:.34,teeth:.71,relief:.57,reach:10.15,bias:.29,jaw:.87,roll:-1.984,notch:.82,amber:1.1}
+const faces=[
+ ['Saddle',{...hold,bow:.043,bank:.186}],
+ ['Crook',{...hold,bow:.105,bank:.195,lean:.96,crown:-.72,roll:-1.85,bias:.36}],
+ ['Hood',{...hold,bow:-.124,bank:.166,reach:9.81,bias:.32,roll:-1.88}],
+ ['Fin',{...hold,bow:.023,bank:.09,roll:-2.18,bias:.38,reach:9.88,crown:-.54,notch:1.02}],
+ ['Hook',{...hold,bow:.123,bank:.11,roll:-1.69,reach:9.4,lean:.98,crown:-.76}],
+ ['Rush',{...hold,roll:-1.91,reach:10.2,bank:.29,bow:.075,lean:1.18,crown:-.42,pitch:.27}]
+]
+const portraitKeys=[
+ ['Furnace',{yaw:.118,sun:.17,altitude:.405,height:55.2,rise:.11,pan:-.113,elevation:-.137,dust:.95}],
+ ['Return',{yaw:.078,sun:.225,altitude:.547,height:56,rise:.098,pan:-.11,elevation:-.089,dust:1.11}],
+ ['Copper',{yaw:-.046,sun:-.151,altitude:.29,height:58,rise:.092,pan:-.103,elevation:-.14,dust:.84}],
+ ['Veil',{yaw:.142,sun:.41,altitude:.579,height:56,rise:.092,pan:-.087,elevation:-.078,dust:1.31}],
+ ['Side',{yaw:-.19,sun:.41,altitude:.86,height:55,rise:.127,pan:-.02,elevation:.01,dust:.74}],
+]
+plan('silk',faces.flatMap(([form,c])=>portraitKeys.map(([key,p])=>[form+'    /    '+key,{...c,...p}])),'840x896')
+const drams=[
+ ['From below',{height:51,pan:-.11,rise:.12,elevation:-.17,yaw:-.14,sun:.22,altitude:.56}],
+ ['Crosswind',{height:49,pan:-.24,rise:.15,elevation:.01,yaw:.259,sun:-.18,altitude:.48}],
+ ['Distant',{height:68,pan:-.33,rise:.08,elevation:-.127,yaw:-.45,sun:.21,altitude:.44}],
+ ['Backlight',{height:46,pan:.049,rise:.075,elevation:-.13,yaw:-.871,sun:.92,altitude:.39}],
+]
+plan('gust',[1.82,2.21,2.69,3.19,3.48].flatMap(t=>drams.map(([label,cam])=>[label+'   /   '+t.toFixed(2)+' s',{...faces[0][1],...cam,action:1,sway:.71,dust:1.11,ejecta:1.15},t])),'960x540')
+plan('cortex',stock.flatMap((label,specimen)=>[10000,1800,480,96,24,12].map(width_mm=>[label+'    /    '+width_mm+' mm',{specimen,width_mm,flat:1,rig:1}])),'656x528')
+plan('cards',stock.flatMap((label,specimen)=>[[0,0,0],[1,0,0],[1,1,0],[1,0,3]].map(([detail,rig,channel])=>[label+'    /    '+(!detail?'Control':channel?'Roughness':rig?'Rake':'Soft'),{specimen,detail,rig,channel}])),'784x448')
+plan('limits',stock.flatMap((label,specimen)=>[0,1].map(rig=>[label+'    /    '+rig,{specimen,rig,channel:5}])),'512x320')
+const details=[
+ ['Fold',{yaw:-.47,elevation:.26,pan:-.28,rise:.29,closeup:1,height:13.9,sun:-.47,altitude:.63}],
+ ['Lining',{yaw:-.77,elevation:.527,pan:.19,rise:.14,closeup:1,height:16,sun:-.69,altitude:.93}],
+ ['Gullet',{yaw:-.56,elevation:.36,pan:-.03,rise:.055,closeup:1,height:29,sun:.39,altitude:.67}],
+ ['Lip',{yaw:-.29,elevation:.42,pan:0,rise:-.211,closeup:1,height:15,sun:-.95,altitude:.65}],
+ ['Flank',{yaw:.57,elevation:-.04,pan:.26,rise:-.21,closeup:1,height:23,sun:.12,altitude:.47}],
+]
+const hush={...faces[0][1],roll:-2.018,bank:.108,weathering:.39}
+plan('cutsurface',details.flatMap(([name,p])=>[[0,0],[1,0],[1,4],[1,8]].map(([detail,channel])=>[name+'   /   '+(!detail?'Bare':channel===4?'Roughness':channel===8?'Strain':'Tissue'),{...hush,...p,detail,channel}])),'848x624')
+plan('enamel',[0,.64,.98,1.53,2.21].flatMap(teeth=>[-1.24,-.64,-.18,.45].map(sun=>['Lift '+teeth+'   /   '+Math.round(sun*57.3)+' deg',{...hush,...details[1][1],teeth,sun}])),'784x624')
+plan('transmission',details.flatMap(([name,p])=>[[0,0],[.85,0],[1.44,0],[1.44,9]].map(([amber,channel])=>[name+'   /   '+(channel?'Transmission':'Amber '+amber),{...hush,...p,amber,channel}])),'752x528')
+plan('keepers',[faces[0],faces[2],faces[3],['Long',{...hush,crown:-.49,reach:10.44,bow:.026,bank:.165,lean:1.067,roll:-2.011,weathering:.46,pitch:.42,shoulder:.92,notch:.93,bias:.4}]].flatMap(([name,p])=>portraitKeys.slice(0,4).map(([label,key])=>[name+'   /   '+label,{...p,...key}])),'928x992')
+// The edition is rendered directly from the chosen setups. Keep the
+// oversampled inputs lossless for the print and coverage comparisons.
+const issue=[]
+function pull(id,label,group,number,size,overrides={},seconds){
+ const j=JSON.parse(readFileSync(resolve(root,group+'.json')))[number]
+ issue.push({id,label,size,t:seconds??j.t,live:{...j.live,...overrides},ext:'.png'})
+}
+pull('portrait','The long tongue','keepers',15,'2574x2754',{pitch:.433,yaw:.06,sun:.158,altitude:.501,weathering:.36,amber:1.32,reach:10.4,lean:1.074,roll:-2.024,bank:.144,height:56.3,rise:.108,pan:-.103,elevation:-.112,bias:.366,dust:1.16})
+pull('veil','Veil','keepers',3,'2574x2754')
+pull('breach','Above the spray','gust',8,'3456x1944',{height:52,rise:.122,amber:1.31,weathering:.49},2.81)
+pull('valve','The wet fold','recess',2,'2880x2550',{teeth:.86,amber:1.1,weathering:.62})
+pull('bite','The draw','flow',4,'3456x1944',{weathering:.53,dust:.67,teeth:.78},8.028)
+pull('lining','Under the ridge','cutsurface',1,'3030x2232')
+pull('cut','Crest, a drypoint','gust',10,'3456x1944',{edition:1,sun:.601})
+pull('height','Buried light','silk',13,'2574x2754',{bank:.215,sun:.31,amber:1.22})
+writeFileSync(resolve(root,'selected.json'),JSON.stringify(issue,null,2))
+reads('patchproof',[
+ ['Normal',{view_mode:1},5.8],['Seek',{view_mode:1},1.3],
+ ['Left',{view_mode:1,wind_x:-4},5.8],['Right',{view_mode:1,wind_x:4},5.8],
+ ['Repeat',{view_mode:1},5.8],['Loose',{view_mode:2,repose:.46},8.55],
+ ['Firm',{view_mode:2,repose:.77},8.55]
+],'SandPatch','448x336')
+plan('survey',[1.17,2.3,3.72,5.8,8.64,10.92].flatMap(t=>[0,1,2,3].map(view_mode=>[t.toFixed(2)+' s   /   '+['Relief','Change','Transport','Difference'][view_mode],{view_mode},t])),'704x528')
+plan('fans',[-5.2,-1.65,0,4.8].flatMap(wind_x=>[.71,1,1.28].map(spread=>['Wind '+wind_x+' m/s    /    Reach '+spread,{wind_x,spread,view_mode:1},6.14])),'800x600')
+plan('slides',[.39,.48,.6,.81].flatMap(repose=>[1.4,6.1,8.6,10.1].map(t=>['Slope '+repose+'   /   '+t+' s',{repose,view_mode:0},t])),'704x528')
+plan('crosswind',[1.79,2.42,3.2,4.22,5.27].flatMap(t=>[-5.2,0,4.8].map(wind_x=>[t.toFixed(2)+' s    /    '+wind_x+' m/s',{...faces[0][1],action:2,wind_x,sway:.81,dust:1.11,spread:1.09},t])),'896x504')
+plan('bank',[6.96,7.57,8.48,9.31,10.17].flatMap(t=>[[0,0],[1,0],[1,.6],[1,1]].map(([bed_field,rake])=>[t.toFixed(2)+' s   /   '+(bed_field?'Lobe '+rake:'Radial'),{action:1,closeup:1,height:31,rise:-.04,pan:0,elevation:.27,yaw:-1.153,sun:-.34,dust:.42,bed_field,rake},t])),'800x512')

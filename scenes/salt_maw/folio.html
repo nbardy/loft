@@ -1,0 +1,244 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Salt Maw · Creature studies in Loft</title>
+<style>
+:root{color-scheme:dark;--paper:#f1dfc1;--dim:#bba995;--rust:#ea9053;--ink:#191513;--rule:#58473c}
+*{box-sizing:border-box}body{margin:0;background:var(--ink);color:var(--paper);font:17px/1.57 'Avenir Next',Arial,sans-serif}
+a{color:inherit;text-underline-offset:.27em}a:hover,button:hover{color:var(--rust)}
+main,nav{margin:auto;width:min(91vw,1480px)}
+nav,footer,.row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px}
+nav{padding:22px 0;border-bottom:1px solid var(--rule)}nav a{text-decoration:none}
+b,nav,.eyebrow,small{font:600 12px/1.5 'Avenir Next',Arial,sans-serif;text-transform:uppercase;letter-spacing:.16em}
+nav a:first-child,.eyebrow,b{color:var(--rust)}nav a:first-child{margin-right:auto}
+section{border-bottom:1px solid var(--rule);padding:clamp(45px,7vw,108px) 0}
+img,video,canvas{display:block;width:100%}
+header{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,6fr);align-items:center;gap:6%;padding:48px 0}
+h1,h2,h3{overflow-wrap:break-word}
+h1,h2,h3{font:normal clamp(50px,5.5vw,98px)/1.02 Baskerville,'Times New Roman',serif;letter-spacing:-.032em;margin:.22em 0 .32em}
+h1{font-size:clamp(92px,11.6vw,204px);line-height:.86;margin:.28em 0}h3{font-size:clamp(24px,2.55vw,48px)}
+p{max-width:66ch;color:var(--dim);margin:.6em 0 1.5em}
+header p{max-width:34ch;font-size:clamp(18px,1.6vw,25px);line-height:1.4}
+figcaption{margin:10px 0 0;color:var(--dim);font-size:14px}
+figure{margin:0}video{background:#100c0a;aspect-ratio:16/9;object-fit:contain}#motion .grid{align-items:end;margin-top:3em}#motion .grid video{aspect-ratio:1.55}#sync{margin-bottom:20px}#compare{align-items:center;grid-template-columns:1fr 1.35fr}#compare figure{min-width:0}#compare img{aspect-ratio:16/9}#print .grid{align-items:center}button,select{border:1px solid var(--rule);color:var(--paper);background:transparent;font:inherit;padding:9px 15px;cursor:pointer}
+button[aria-pressed=true]{background:var(--paper);border-color:var(--paper);color:var(--ink)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}
+#boards figure{margin-bottom:28px}#boards img{background:#211c19;aspect-ratio:1.35;object-fit:contain}
+#boards a{text-decoration:none}#boards img:hover{outline:1px solid var(--rust)}
+#boards h3{margin-top:16px}.row{margin:16px 0}
+.choices{display:flex;gap:8px;flex-wrap:wrap}
+#grades button{display:flex;width:100%;align-items:center;gap:12px;justify-content:space-between;text-align:left}
+#grades div{display:flex;flex:0 0 60%;height:30px}i{display:block;flex:1}
+#grades{display:grid;gap:8px;margin:1em 0}
+input{accent-color:var(--rust);width:100%;margin:0;min-height:36px}output{font-variant-numeric:tabular-nums}
+.figure-link{display:block;position:relative}a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--rust);outline-offset:5px}
+#run{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+#run img{aspect-ratio:16/9}#run figcaption{font-size:13px}
+#pathControls{display:flex;align-items:center;gap:24px;margin-top:12px}
+#pathTime{min-width:70px}
+.pair{display:grid;grid-template-columns:1.35fr 1fr;align-items:center;gap:6%}
+.pair>*{min-width:0}#split{position:relative}
+#split img{aspect-ratio:848/896}#revised{position:absolute;inset:0;clip-path:inset(0 0 0 50%)}
+#divider{position:absolute;top:0;bottom:0;width:2px;background:var(--paper);left:50%}
+.sub{margin-top:clamp(38px,5vw,90px)}
+#macro,#sample{object-fit:contain;background:#211c19}
+#sample{aspect-ratio:784/448}#macro{aspect-ratio:656/528}#proof{aspect-ratio:768/832}
+#codes{line-height:1.7}
+#boards img{aspect-ratio:1.125}
+.group-select{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:2.3em}
+#boards figure[hidden]{display:none}
+#matControls{display:flex;gap:15px;justify-content:space-between;align-items:center;flex-wrap:wrap;margin-bottom:20px}
+.details{display:grid;grid-template-columns:1fr 1fr;gap:28px;align-items:center}
+.stamp{font-family:Menlo,monospace;font-size:14px;color:var(--dim)}
+footer{margin:3em 0 5em}#bed{background:#211c19}
+#map{cursor:crosshair;outline-offset:4px;aspect-ratio:4/3}#map:focus-visible{outline:2px solid var(--rust)}
+#sand .grid#compare{grid-template-columns:1fr 1fr;align-items:start}#compare>div{min-width:0}
+.lost{color:#80c7db}.gained{color:#f3a267}#timebar{display:flex;gap:24px;align-items:center;padding-bottom:16px}
+#sec{white-space:nowrap}#site{min-height:1.6em;display:block}
+@media(max-width:760px){#sand .grid#compare{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:760px){header,.grid,.pair,.details,#compare{grid-template-columns:minmax(0,1fr);gap:24px}header{padding:32px 0}h1 br{display:none}h1{font-size:19vw}nav{font-size:10px;gap:11px}header p{margin-bottom:10px}.stamp{font-size:12px}#boards figure{margin-bottom:8px}#run{gap:4px}#run figcaption{font-size:11px}button,select{font-size:15px;padding:8px 11px}nav a:first-child{flex-basis:100%}h2{font-size:clamp(42px,11.8vw,64px)}}
+</style>
+<nav><a href="#top">Loft &nbsp; / &nbsp; Field studies</a><a href="#motion">Motion</a><a href="#form">Form</a><a href="#print">Colour</a><a href="#tissue">Tissue</a><a href="#sand">Sand</a><a href="#archive">Boards</a></nav>
+<main id="top">
+<header><div><span class="eyebrow">Anatomy of a burrower</span><h1>Salt<br> Maw</h1>
+<p>At a distance, one dark bend. Closer, three muscular valves. Only at the lip do you see the teeth.</p>
+<a href="NORTH_STAR.md">Read the art direction</a><div class="row"><span class="stamp" id="count"></span></div></div>
+<figure><a href="portrait.webp"><img src="portrait.webp" alt="The burrower, its inner lip lit against dusty orange air"></a></figure></header>
+<section id="motion"><b>01 &nbsp; / &nbsp; Behaviour</b><h2>The breach and the bite</h2>
+<p>Watch the lag between the rising column and the opening jaw. As the animal folds forward, watch the bank beneath the lower lip.</p>
+<video controls muted playsinline preload="metadata" poster="breach.webp" src="performance.mp4"></video>
+<div class="row"><a href="performance.mp4" download>Download the film</a><a href="breach.webp">Open the action still</a></div>
+<div class="grid"><figure><video controls muted playsinline preload="metadata" src="orbit.mp4" poster="clay/c01.webp"></video><figcaption><a href="orbit.mp4" download>Articulation in clay</a> &nbsp; / &nbsp; 6 seconds</figcaption></figure>
+<figure><video controls muted playsinline preload="metadata" src="feed.mp4" poster="bite.webp"></video><figcaption><a href="feed.mp4" download>Below the lip</a> &nbsp; / &nbsp; 4.5 seconds</figcaption></figure></div>
+<h3 class="sub">A shoulder that follows through</h3>
+<p>Scrub the turn. The middle and right poses swing to opposite sides, then converge with the circular bend at contact.</p>
+<div id="run"></div><div id="pathControls"><output class="stamp" id="pathTime"></output><input id="path" type="range" min="0" max="10" step="1" value="3" aria-label="Compare three ways to bend"></div>
+</section>
+<section id="form"><b>02 &nbsp; / &nbsp; Structure</b><h2>Three unequal valves</h2>
+<p>Hold a camera angle and switch the sculpt. The side view reveals how far the tip reaches beyond the nearer fold.</p>
+<div class="choices" id="forms"></div>
+<div id="angles" class="grid" style="margin-top:20px"></div>
+<div class="pair sub"><div><div id="split">
+<img loading="lazy" src="portrait3/portrait3006.webp" alt="The third sculpt with a broken pattern on the shoulder">
+<img id="revised" loading="lazy" src="finalists/finalists006.webp" alt="The smoother fourth sculpt under the same light">
+<div id="divider"></div></div><input type="range" aria-label="Compare shoulder revisions" id="wipe" min="0" max="100" value="50">
+<div class="row"><small>03 &nbsp; / &nbsp; Early</small><small>04 &nbsp; / &nbsp; Revised</small></div></div>
+<div><h3>Follow a single fold</h3><p>Drag the line across the shoulder. The third sculpt carried the uneven cut of the mouth down the whole animal. Keeping each ring level below the neck cleared the crosshatching in the light.</p>
+<a href="RESEARCH.md">Read the critique</a></div></div>
+</section>
+<section id="print"><div class="grid"><div><b>03 &nbsp; / &nbsp; Light</b><h2>The colour of dust</h2>
+<p>Compare the same exposure through six print stocks. The low horizon stays pale enough to separate the unlit belly from the dune.</p>
+<div id="grades"></div><div class="row"><a id="cube" download>Download this LUT</a><select id="ev" aria-label="Exposure"><option value="0">−0.65 EV</option><option value="1" selected>0 EV</option><option value="2">+0.65 EV</option></select></div>
+<small>33³ &nbsp; / &nbsp; display RGB</small><div id="codes" class="stamp"></div></div><img id="proof" alt="Print proof"></div></section>
+<section id="tissue"><b>04 &nbsp; / &nbsp; Continuum</b><h2>The surface at six scales</h2>
+<p>The dry shell catches sand in transverse creases. Softer fibres run into the mouth. Inspect the same patch with a field of view from ten metres down to twelve millimetres.</p>
+<div id="matControls"><div id="materials" class="choices"></div><select id="source" aria-label="Material lighting">
+<option value="0">Smooth control</option><option value="1" selected>Soft light</option><option value="2">Grazing light</option><option value="3">Roughness</option></select></div>
+<div class="pair"><figure><img id="sample" alt="Neutral sphere and bevelled slab"><figcaption id="tissueCaption"></figcaption></figure>
+<div><img id="macro" alt="A scale study under raking light"><div class="row"><output id="scale" class="stamp"></output><small>Field width</small></div>
+<input type="range" min="0" max="5" value="2" id="zoom" aria-label="Material magnification"></div></div>
+<div class="grid sub"><figure><a href="valve.webp"><img src="valve.webp" loading="lazy" alt="Detail of the rolled lip"></a><figcaption>The inner fold shelters three rows of broad replacement teeth.</figcaption></figure>
+<figure><a href="lining.webp"><img src="lining.webp" loading="lazy" alt="Recessed enamel on the inner lining"></a><figcaption>Only a few of the edges catch the light at a time.</figcaption></figure></div>
+</section>
+<section id="sand"><b>05 &nbsp; / &nbsp; Ground</b><h2>Where the sand goes</h2>
+<p>Scrub the eruption. The sand first lifts at the vent, flies out in uneven fans, then falls downwind. A second hollow opens below the jaw. The map shows measured changes across a 96 by 72 metre patch.</p>
+<div id="timebar"><output class="stamp" id="sec" for="time"></output><input aria-label="Sand time" type="range" id="time" min="0" max="312" step="1" value="204"></div>
+<div class="grid" id="compare"><figure>
+<canvas id="map" width="1024" height="768" tabindex="0" aria-label="Sand height change seen from above. Move with arrow keys or touch a point." aria-describedby="site"></canvas>
+<div class="row"><small class="lost">Excavation</small><span class="stamp">12 m grid</span><small class="gained">Deposit</small></div>
+<output class="stamp" id="site"></output>
+<figcaption>Point or use the arrow keys to probe the nearest 1.5 m cell. The coloured field is smoothed between samples.</figcaption>
+<div class="row"><span>Net <output id="total"></output></span><span>Redistributed <output id="slip"></output> this tick</span></div>
+<a href="patchproof/ledger.json" download>Download the volume ledger</a></figure>
+<div><figure><img id="sync" alt="Nearest rendered pose"><figcaption id="poseTime"></figcaption></figure>
+<div class="row"><span><b>Vent</b> &nbsp; <output id="vent"></output></span><span><small>Bite</small> &nbsp; <output id="bite"></output></span></div>
+<canvas id="bed" width="1400" height="330" aria-label="Height changes across the two sand beds"></canvas>
+<div class="row"><span class="stamp">0 m &nbsp; / &nbsp; centre</span><span class="stamp">64 m &nbsp; / &nbsp; radius</span></div>
+<p>The earlier model spread the same volumes in circles. Here the two profiles share one exaggerated vertical scale.</p>
+<a href="sand.json" download>Download the radial profiles</a></div></div>
+<div class="grid sub"><figure><a href="bite.webp"><img loading="lazy" src="bite.webp" alt="A curtain of sand inside the jaw"></a><figcaption>The sand disappears behind the leading edge.</figcaption></figure>
+<figure><a href="cut.webp"><img loading="lazy" src="cut.webp" alt="Cut print of the crest"></a><figcaption>Two directions of hatching hold the dark side of the arc together.</figcaption></figure></div></section>
+<section id="archive"><b>06 &nbsp; / &nbsp; Plates</b><h2>The working atlas</h2>
+<p>Open any sheet at full size. The studies include rejected shapes, calibration views and the final choices.</p>
+<div id="groups" class="group-select"></div>
+<div class="grid" id="boards"></div></section>
+<footer><a href="RESEARCH.md">Read the critique</a><a href="NORTH_STAR.md">Art direction</a><a href="#top">Back to the top ↑</a></footer>
+</main>
+<script>
+const data=/*DATA*/null
+const $=id=>document.getElementById(id)
+const still=(set,i)=>set+'/'+set+String(i).padStart(3,'0')+'.webp'
+$('count').textContent=data.boards.length+' plates   /   '+data.count+' studies'
+const rigNames=['Circular bend','Toward the eye','Away from the eye']
+$('run').innerHTML=rigNames.map((name,j)=>'<figure><img id="turn'+j+'" alt="'+name+'"><figcaption>'+name+'</figcaption></figure>').join('')
+$('path').oninput=()=>{
+ const i=Number($('path').value)
+ $('pathTime').textContent=data.beats[i].toFixed(2)+' s'
+ rigNames.forEach((name,j)=>$('turn'+j).src=still('whip',i*3+j))
+}
+$('path').oninput()
+$('wipe').oninput=()=>{
+ const pct=$('wipe').value+'%'
+ $('revised').style.clipPath='inset(0 0 0 '+pct+')'
+ $('divider').style.left=pct
+}
+$('wipe').oninput()
+function choices(id,labels,display,fn){
+ const buttons=labels.map((label,i)=>{
+   const b=document.createElement('button')
+   b.innerHTML=display(label);b.onclick=()=>{buttons.forEach(x=>x.setAttribute('aria-pressed',String(x===b)));fn(i)}
+   $(id).append(b);return b
+ })
+ buttons[0].click()
+}
+choices('forms',['Saddle','Wedge','Cup','Bell','Keel','Scallop'],s=>s,i=>{
+ $('angles').innerHTML=['Axial','Three quarters','Profile','Reverse'].map((title,j)=>'<figure><img src="clay/c'+i+j+'.webp" alt="'+title+' clay"><figcaption>'+title+'</figcaption></figure>').join('')
+})
+choices('grades',data.stocks,a=>a[0]+'<div>'+a.slice(2).map(h=>'<i style="background:#'+h+'"></i>').join('')+'</div>',i=>{
+ $('codes').textContent=data.stocks[i].slice(2).map(h=>'#'+h.toUpperCase()).join('  ')
+ $('ev').onchange=()=>$('proof').src=still('reprint',i*3+Number($('ev').value))
+ $('ev').onchange();$('cube').href='grades/'+data.stocks[i][0]+'.cube'
+})
+choices('materials',['Mantle','Lining','Lip','Enamel'],s=>s,i=>{
+ $('source').onchange=()=>$('sample').src=still('cards',4*i+Number($('source').value))
+ $('zoom').oninput=()=>{
+   const j=Number($('zoom').value)
+   $('macro').src=still('cortex',6*i+j)
+   $('scale').textContent=['10 m','1.8 m','480 mm','96 mm','24 mm','12 mm'][j]
+ }
+ $('tissueCaption').textContent=['Dry, crosswise wear on the exposed flank.','Sheltered fibres stretch along the direction of flow.','A softer transition where the outer layer rolls back.','Short polishing marks and a sharper highlight.'][i]
+ $('source').onchange();$('zoom').oninput()
+})
+const ctx=$('bed').getContext('2d')
+const cells=new DataView(Uint8Array.from(atob(data.field.mm),c=>c.charCodeAt(0)).buffer)
+const map=$('map'), brush=map.getContext('2d')
+const small=document.createElement('canvas')
+small.width=64;small.height=48
+const paint=small.getContext('2d'),colour=paint.createImageData(64,48)
+let col=16,row=24
+function sample(i){return cells.getInt16(2*(3072*Number($('time').value)+i),true)*.001}
+function readMap(){
+ brush.drawImage(small,0,0,1024,768)
+ brush.lineWidth=1.5;brush.strokeStyle='rgba(251,220,179,0.14)'
+ brush.beginPath()
+ for(let k=128;k<1024;k+=128){brush.moveTo(k,0);brush.lineTo(k,768)}
+ for(let k=128;k<768;k+=128){brush.moveTo(0,k);brush.lineTo(1024,k)}
+ brush.stroke()
+ const x=(col+.5)*16,y=(row+.5)*16
+ brush.beginPath();brush.arc(x,y,10,0,2*Math.PI)
+ brush.lineWidth=6;brush.strokeStyle='#29201a';brush.stroke()
+ brush.lineWidth=3;brush.strokeStyle='#fff6e6';brush.stroke()
+ const h=sample(row*64+col)
+ $('site').textContent='X '+(-8+1.5*(col-31.5)).toFixed(2)+' m   /   Z '+(1.5*(row-23.5)).toFixed(2)+' m   /   '+(h>0?'+':'')+h.toFixed(3)+' m'
+}
+function drawMap(tick){
+ for(let i=0;i<3072;i++){
+   const h=sample(i)
+   const f=1-Math.exp(-1.75*Math.abs(h))
+   const bright=Math.min(1,Math.max(0,(Math.abs(h)-1.5)/4))
+   const ink=h>0?[243,133,55]:[62,159,197]
+   for(let j=0;j<3;j++){
+     colour.data[4*i+j]=[40,33,29][j]*(1-f)+f*(ink[j]+bright*([250,229,192][j]-ink[j]))
+   }
+   colour.data[4*i+3]=255
+ }
+ paint.putImageData(colour,0,0)
+ $('total').textContent=data.field.net[tick].toFixed(1)+' m³'
+ $('slip').textContent=data.field.slip[tick].toFixed(2)+' m³'
+ readMap()
+}
+const clamp=(x,max)=>Math.min(max,Math.max(0,x))
+map.onpointermove=map.onpointerdown=e=>{
+ const box=map.getBoundingClientRect()
+ col=clamp(Math.floor(64*(e.clientX-box.left)/box.width),63)
+ row=clamp(Math.floor(48*(e.clientY-box.top)/box.height),47)
+ readMap()
+}
+map.onkeydown=e=>{
+ const dir={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[e.key]
+ if(!dir)return
+ e.preventDefault()
+ col=clamp(col+dir[0],63);row=clamp(row+dir[1],47);readMap()
+}
+$('time').oninput=()=>{
+ const tick=data.rows[Number($('time').value)]
+ drawMap(Number($('time').value))
+ $('sec').textContent=tick.t.toFixed(2)+' s'
+ const match=data.poses.reduce((a,b)=>Math.abs(a.t-tick.t)<Math.abs(b.t-tick.t)?a:b)
+ $('sync').src='action3/'+match.out
+ $('poseTime').textContent='Nearest study frame  /  '+match.t.toFixed(2)+' s'
+ ctx.clearRect(0,0,1400,330)
+ ctx.strokeStyle='#53483c';ctx.lineWidth=1
+ for(let i=0;i<8;i++){ctx.beginPath();ctx.moveTo(i*175,0);ctx.lineTo(i*175,330);ctx.stroke()}
+ ctx.beginPath();ctx.moveTo(0,133);ctx.lineTo(1400,133);ctx.stroke()
+ tick.beds.forEach((b,i)=>{
+   $(i?'bite':'vent').textContent=b.sum.toFixed(1)+' m³'
+   ctx.beginPath();ctx.strokeStyle=i?'#f1dfc1':'#ea9053';ctx.lineWidth=4
+   b.profile.forEach((h,j)=>ctx.lineTo((j+.5)*1400/128,133-h*26));ctx.stroke()
+ })
+}
+$('time').oninput()
+$('boards').innerHTML=data.boards.map(([src,title])=>'<figure><a href="boards/'+src+'"><img loading="lazy" src="previews/'+src+'" alt="'+title+'"><h3>'+title+'</h3><small>Plate '+src.slice(0,2)+' &nbsp; / &nbsp; Open full size ↗</small></a></figure>').join('')
+choices('groups',['All','Form','Motion','Tissue','Light & colour'],s=>s,i=>{
+ Array.from($('boards').children).forEach((el,j)=>el.hidden=!!i&&data.boards[j][2]!==i)
+})
+</script></html>

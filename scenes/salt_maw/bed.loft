@@ -1,0 +1,19 @@
+use stdlib::physics::sand_bed::{sand_bed}
+use stdlib::physics::sand_patch::{sand_patch}
+use self::sediment::{blend_beds,domain,weather,volumes,loads}
+
+# 0 sand relief, 1 signed change, 2 redistribution per tick, 3 difference
+# from the radial control. Each image covers the exact 96 by 72 m domain.
+param view_mode: f = 0 in 0..3
+fn view() -> f { view_mode }
+
+schedule Main {
+  sand_bed(volumes)
+  sand_patch(domain,weather,loads,"deposit.wgsl")
+  pass survey reads [FrameUniform,SandHistory,SandPatch] writes [Swapchain] {
+    draw("survey.wgsl","screen","measure",vertices: 3, cull: none,
+      mode: view,domain: domain,mixing: blend_beds,
+      sample: "../../stdlib/physics/sand_sample.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
+      deposit: "deposit.wgsl",noise: "../../stdlib/noise/value3.wgsl",terrain: "terrain.wgsl")
+  }
+}

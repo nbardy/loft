@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+board() {
+  if [[ -f "${OUT:-out/sandworm_atlas}/boards/$2-$1.webp" && "${REPRINT:-0}" != 1 ]]; then return 0; fi
+  if [[ -f "${OUT:-out/sandworm_atlas}/$1/manifest.json" ]]; then
+    node scenes/salt_maw/board.mjs "$@"
+  fi
+}
+board clay 01 "Six mouths in the round" "Read each row from the throat to the far shoulder. Look for three valves sharing a single dark cavity." 4 512 512
+board column 02 "Carrying the weight" "Six distributions of mass. The profile changes with the lower tangent, the neck width and the spacing between folds." 3 608 704
+board comb 03 "Replacement rows" "From buried to proud. The rows change projection, the columns open the mouth." 3 720 640
+board light 04 "The grazing sun" "Four heads under a turning key. The camera, exposure and sky treatment stay fixed." 4 640 704
+board interior 05 "Inside the valve" "Reach, lip thickness and the visibility of the first row under a traveling light." 4 704 640
+board prints 06 "Six print stocks" "Exposure increases from left to right. Each stock uses a 33 by 33 by 33 cube in display RGB." 3 672 704
+board studio 07 "What the light catches" "Control, fine relief and a raking source. Each pair of forms shares its rest chart and neutral studio." 3 768 432
+board scale 08 "The same patch, five distances" "The centre is anchored. Compare the broad effect of unresolved grain with the actual height variation at the right." 5 512 448
+board surface 09 "The surface under the print" "Beauty, diffuse pigment, shading normal and perceptual roughness. The four specimens span 720 mm." 4 640 384
+board motion 10 "From the vent to the trough" "The body moves first. The valves open at the crest and fold together as the bed collapses." 4 768 432
+board poses 11 "A change in the silhouette" "New shoulders, a softened skirt and a broken lip. Cameras stay fixed down each column." 5 704 736
+board second 12 "The red return" "Find the patch of reflected light on the wet inner fold. The tooth rows should sit below it." 4 768 672
+board relight 13 "Turn the light across the mouth" "The key moves from front to back down the page, and climbs from left to right." 4 640 704
+board motion2 14 "Clearance and follow-through" "A wider gate at the crest, a higher view at the bite. The contraction follows the load down the trunk." 4 832 468
+board cuts 15 "Three ways to print a gesture" "A continuous print, two directions of cut hatching and a warm monochrome proof." 3 832 468
+board swallow 16 "At the sand line" "Four cameras follow contact at the second vent. Watch the gap between the near valve and the bed." 4 736 512
+board micro 17 "Under the skin" "A second pass at the same anchored patch. Look for finite pores and separate fibres in the two closest views." 4 608 512
+board portrait3 18 "An inner ridge" "Vary the valve roll and the light together. The inner return is now concentrated just behind a raised fold." 5 848 896
+board feeding 19 "The draw of the mouth" "Dense and loose sand follow the bank into the gullet. The rate of bed loss controls the dense cross section." 4 800 512
+board action3 20 "One continuous take" "Watch for headroom, a readable hang at the crest, the second point of contact and the pulse after closure." 4 896 504
+board lining 21 "How much red to keep" "No warm return at the left. The centre pair retains shadow behind the fold. The far right tests the upper limit." 4 832 736
+board prints3 22 "Print proof with the revised mouth" "The same setup across six stocks, with three exposure offsets. Plate 06 retains the original cropped gesture." 3 768 832
+board finalists 23 "A quieter flank" "Match these to plate 18. Follow a single fold through the grazing light on the shoulder. The silhouette and its shadow now share the same steps." 5 848 896
+board arc 24 "Gravity in the spray" "A hand-scored sweep against a falling sheet of grains. The heavier part of the veil follows the centre of each ballistic arc." 4 960 540
+board flow 25 "Tearing the streams apart" "Compare the same moments on plate 19. Much of the dense stream is now loose sand and the fine veil rises with the current." 4 800 512
+board recess 26 "The cavity behind the teeth" "Keep the deep throat in shadow as the sun crosses the three tips. Watch for the point at which the enamel begins to compete with the soft ridge." 4 832 736
+board reprint 27 "The six dyes at full strength" "Three exposures at the same angle. Silver is the control for the value structure of the other five prints." 3 768 832
+board body 28 "Turning out of plane" "Three levels of curvature through the side, then three compound turns. The high view in the last column separates depth from reach." 4 656 672
+board pressure 29 "Reading the shoulders" "A lit print, clay, the normal and sun visibility. Separate the rhythm of the mantle from the little shadows cast by frayed edges." 4 704 768
+board bendlight 30 "Stealing a longer rim" "Change the bend down the page and let four low suns cross the valves. Look for the broadest uninterrupted dark plane." 4 784 848
+board whip 31 "Three paths into the same bite" "Read across at one time. The shoulder swings through the frame, the turn dies at contact and the spring returns with the swallow." 3 800 450
+board silk 32 "What to leave in shadow" "Six variants with quieter skin. The flares on the rim, the weight on the ground and the shape of the dark throat decide this sheet." 5 840 896
+board gust 33 "Above the spray" "A low eye on the three valves, a view through the wind, a distant witness and a look into the light." 4 960 540
+board cortex 34 "Abrasion, pores and fibres" "A 10 m field on the left closes to 12 mm at the right. The same patch now has marks between the large folds and the small pores." 6 656 528
+board cards 35 "Four tissues in neutral light" "Read across from a smooth control to a soft box, a rake and a roughness map. White areas on the last image scatter light more broadly." 4 784 448
+board cutsurface 36 "On the animal" "Control, layered finish, roughness and surface compression. Red marks compression and blue marks stretch relative to the chart." 4 848 624
+board enamel 37 "Shark plates" "Each short tooth narrows and leans with the flow. The lift goes from hidden to deliberately too tall. Look at the three rows as a group." 4 784 624
+board transmission 38 "Seeing through the lip" "Hold the key and surface fixed. Read across from an opaque control to an isolated red return. The recess should keep its shape." 4 752 528
+board keepers 39 "The long tongue" "Four last adjustments to the crown. Let one tongue carry most of the reflected red, one hold the sun, and the third cut a dark foreground shape." 4 928 992
+board survey 40 "A bed that can move sideways" "Each map spans 96 by 72 m. Read relief, change in height, transport per tick and difference from the radial control. Rust means gain and blue means loss." 4 704 528
+board fans 41 "Where the grains return" "Wind in metres per second changes down the page. Horizontal launch speed increases to the right. Each bed has gained the same 960 cubic metres." 3 800 600
+board slides 42 "The bank gives way" "Vary the slope threshold from loose to firm. The bite draws on the same lobed footprint each time. Look at the near edge of the depression." 4 704 528
+board crosswind 43 "A sheet breaks in the wind" "The shutter times match across each row. A grain begins with no sideways drift from the wind and accelerates towards the wind speed." 3 896 504
+board bank 44 "The shape left by the bite" "Start with the radial control. Then follow three valve prints from smooth to scalloped. The 780 cubic metres removed are constant across the page." 4 800 512
