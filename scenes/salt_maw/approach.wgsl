@@ -2,9 +2,8 @@
 // The positive part of the chart rides the straight terminal tangent.
 // Test it in that local frame before making the arc of the neck.
 struct BurrowFrame { p:vec3f, across:vec3f, front:vec3f, axis:vec3f }
-struct BurrowDrive { curve:vec4f, base:vec4f, twist:vec4f }
 struct Node { pos:vec4f, uv:vec4f }
-@group(1) @binding(0) var<storage,read_write> BurrowPlan:array<BurrowDrive>;
+@group(1) @binding(0) var<storage,read_write> Footing:array<vec4f>;
 @group(1) @binding(1) var<storage,read> SandHistory:array<vec2f>;
 fn burrow_pose(q:f32,index:u32)->BurrowFrame {
     return BurrowFrame(vec3f(0,q,0),vec3f(1,0,0),vec3f(0,0,1),vec3f(0,1,0));
@@ -31,12 +30,7 @@ fn ring_settings()->vec2f{return {{BANDS}}();}
 {{NOISE}}
 {{DEPOSIT}}
 
-struct Seat {
-    curve:vec4f, yaw:f32,
-    across:vec3f, axis:vec3f, front:vec3f
-}
-// Solve the chord including the horizontal offset of the working tip.
-// Three angular limits keep the approach on the near circular branch.
+{{CHORD}}
 fn seat(n:vec3f,h:f32,stroke:f32,twist:f32)->Seat {
     let u=cos(twist);
     let v=sin(twist);
@@ -44,19 +38,7 @@ fn seat(n:vec3f,h:f32,stroke:f32,twist:f32)->Seat {
     let front=v*n.x+u*n.z;
     let pitch=clamp(-asin(clamp(front,-1.,1.)),-.736,.736);
     let beta=-.5*TAU+clamp(atan2(across,-n.y),-.059,.413);
-    let axis=vec3f(sin(beta),cos(beta)*cos(pitch),cos(beta)*sin(pitch));
-    let side=vec3f(cos(beta),-sin(beta)*cos(pitch),-sin(beta)*sin(pitch));
-    let face=vec3f(0,-sin(pitch),cos(pitch));
-    let vertical=h/cos(pitch);
-    let z=vertical*sin(pitch)+axis.z*stroke;
-    let x=-sqrt(max(1.,dot(BITE,BITE)-z*z));
-    let dx=x-stroke*axis.x;
-    let mid=atan2(dx,vertical);
-    let half_turn=mid-beta;
-    let distance_m=length(vec2f(dx,vertical))*half_turn/max(.001,sin(half_turn));
-    let yaw=atan2(BITE.x,BITE.y)-atan2(x,z);
-    let curve=vec4f(distance_m,2.*mid-beta,beta,pitch);
-    return Seat(curve,yaw,u*side+v*face,axis,u*face-v*side);
+    return chord(beta,pitch,h,stroke,twist);
 }
 var<workgroup> rim:array<vec4f,240>;
 var<workgroup> bearing:vec4f;
@@ -68,24 +50,20 @@ fn support_at(j:u32)->vec4f {
                                          @builtin(workgroup_id) group:vec3u){
     let id=group.x;
     let t=select((f32(id)-1.)/24.,frame.eye.w,id==0u);
-    let arc={{ARC}}(t);
     let control={{STANCE}}();
-    let base={{BASE}}(t);
     var jaw=valve_at(t);
-    let origin=vec4f(0,base.y,base.x,0);
     if i==0u {
         let feed=stage_settings().x>.5 && !diving();
         plant=select(0.,control.x*(smoothstep(5.11,7.29,t)-smoothstep(9.66,11.64,t)),feed);
     }
     let engagement=workgroupUniformLoad(&plant);
     if engagement<=0. {
-        if i==0u {BurrowPlan[id]=BurrowDrive(arc,origin,vec4f(0,0,0,jaw.y));}
+        if i==0u {Footing[id]=vec4f(0);}
         return;
     }
     let roll=control.z;
     let stroke_m=min(jaw.y,7.4);
     let length_m=1.7+stroke_m;
-    let distance_m=mix(jaw.y,stroke_m,engagement);
     jaw.y=stroke_m;
     // The quadrature turns with the chart. Picking the nearest angular
     // vertex in world space introduces a sharp change of support at a seam.
@@ -126,8 +104,6 @@ fn support_at(j:u32)->vec4f {
     }
     if i==0u {
         let s=seat(plane.xyz,plane.w,length_m,roll);
-        let curve=mix(arc,s.curve,engagement);
-        let entry=vec4f(origin.xyz,engagement*s.yaw);
-        BurrowPlan[id]=BurrowDrive(curve,entry,vec4f(roll*engagement,engagement,length_m,distance_m));
+        Footing[id]=vec4f(s.curve.zw,plane.w,engagement);
     }
 }

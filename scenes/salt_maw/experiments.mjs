@@ -1363,3 +1363,23 @@ plan('tines',[7.11,7.313,7.693,8.22,8.746,9.49].flatMap(t=>[0,.51,1.06,1.516].ma
  t+' s    /    '+Math.round(bank_turn*57.296)+' deg',{...floor53,bank_turn},t])),'923x616')
 plan('heel',[7.012,7.493,8.3,9.18,9.78,10.488].flatMap(t=>[-2.517,-1.934,-1.188,-.552,.042].map(yaw=>[
  t+' s    /    '+Math.round(yaw*57.296)+' deg',{...planted53,yaw,eye_m:5.485,sun:1.207,height:17.2,rise:.147,focal_mm:41.3},t])),'826x525')
+
+const brace54={...planted53,cushion_s:.32}
+const under54={...floor53,cushion_s:.44,bite_m:.735,bank_turn:.509,eye_m:4.4,yaw:-1.617,height:18.71,rise:.132}
+logTables('cushionproof',{...brace54,rays:2,reflection_rays:2,grain:0,diffusion:0},[
+ ['Raw',{cushion_s:0},9.625,'Footing BurrowPlan JawPrint'],
+ ['Free',{stance:0},9.625,'BurrowPlan'],
+ ['Main',{},9.625,'Footing BurrowPlan BurrowSpine JawPrint'],
+ ['Mild',{cushion_s:.16},9.625,'BurrowPlan JawPrint'],
+ ['Long',{cushion_s:.53},9.625,'BurrowPlan JawPrint'],
+ ['Half',{},9.604166667,'BurrowPlan BurrowSpine'],
+ ['Turn',{bank_turn:.509,bite_m:.735,cushion_s:.44},8.5,'Footing BurrowPlan BurrowSpine JawPrint'],
+ ['Fast',{bank_turn:.509,bite_m:.735},8.5,'BurrowPlan JawPrint'],
+ ['Again',{},9.625,'Footing BurrowPlan BurrowSpine JawPrint']
+],'358x220')
+plan('brake',[8.826,9.118,9.312,9.5,9.625,9.75,9.96,10.159].flatMap(t=>[0,.16,.32,.53].map(cushion_s=>[
+ t+' s    /    '+cushion_s+' s',{...bend53,cushion_s,height:37.6,rise:-.208,eye_m:4.1,pan:-.451,yaw:.085},t])),'874x492')
+plan('hoist',[6.921,7.266,7.95,8.915,9.325,9.625,9.875,10.424].flatMap(t=>[0,.44].flatMap(cushion_s=>[0,13].map(cloud_view=>[
+ t+' s    /    '+(cushion_s?'Lead':'Direct')+(cloud_view?' pressure':' jaw'),{...under54,cushion_s,cloud_view},t]))),'885x552')
+plan('lowcave',[7.104,7.793,8.512,9.116,9.61,10.663].flatMap(t=>[-2.21,-1.899,-1.617,-1.312,-1.08].map(yaw=>[
+ t+' s    /    '+Math.round(yaw*57.296)+' deg',{...under54,yaw,focal_mm:22.4,eye_m:2.164,stock:7,rise:.181,sun:.669,altitude:.298,opacity:1.367},t])),'838x545')
