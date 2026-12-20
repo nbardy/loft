@@ -27,7 +27,7 @@ Physical sound from the scene's own shells, plates, and cavities:
 ## Execution v4 Volumetric 3D FDTD Substepping
 Use `repeat` + `ping_pong` to run hundreds of audio substeps per frame in **1 `ComputePass`** with 0 per-frame allocations (instead of unrolling 500+ passes):
 ```loft
-table(Pressure, F32Row, 262144, lifetime: ping_pong)
+table(Pressure, row: F32Row, capacity: 262144, lifetime: ping_pong)
 repeat 500 as step {
   pass fdtd_step reads [Pressure, Boundary] writes [Pressure] {
     dispatch("fdtd_3d.wgsl", "step", Groups)

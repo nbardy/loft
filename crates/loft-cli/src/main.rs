@@ -1,7 +1,7 @@
 //! `loft`: the meta engine's command line (spec, build, check, inspect, show, still, play, bench, clip, render, profile, fork, lint).
 mod build;
 mod glb;
-pub mod play;
+mod play;
 mod render;
 mod clip;
 mod profile;
@@ -104,7 +104,7 @@ fn run_check_json(scene_path: &Path, set: &[(String, f64)], time: f32, offline: 
     let thresh = loft_passes::diagnostics::LIPSCHITZ_WARN_THRESHOLD;
     for attr in &static_diags.lipschitz {
         let rk = report.kinds.iter().find(|k| k.name == attr.kind.symbol || k.name == attr.kind.name);
-        if attr.exceeds_threshold || rk.is_some_and(|k| k.l_max > thresh) {
+        if rk.map_or(attr.exceeds_threshold, |k| k.l_max > thresh) {
             diagnostics.push(json!({
                 "severity": "warning", "code": "W_HIGH_LIPSCHITZ", "kind": attr.kind,
                 "derived_l_min": rk.map(|k| k.l_min), "derived_l_max": rk.map(|k| k.l_max),
@@ -114,7 +114,7 @@ fn run_check_json(scene_path: &Path, set: &[(String, f64)], time: f32, offline: 
         }
     }
     for k in report.kinds.iter().filter(|k| k.derive_s > SLOW_DERIVE_S) {
-        let id = prog.kind_identity(&k.name);
+        let id = prog.symbol_identity(&k.name);
         diagnostics.push(json!({
             "severity": "warning", "code": "W_SLOW_DERIVE", "kind": id, "derive_s": round2(k.derive_s), "evals": k.evals,
             "message": format!("kind `{}` took {:.1} s to derive bounds ({} evals)", id.name, k.derive_s, k.evals),

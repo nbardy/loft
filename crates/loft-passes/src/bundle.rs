@@ -392,23 +392,37 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
         if let Pass::Authored(first_a) = pass && let Some(rg) = &first_a.repeat_group {
             let mut end = position + 1;
             while let Some(Pass::Authored(na)) = program.passes.get(end) && na.repeat_group.as_ref().is_some_and(|r| r.id == rg.id) { end += 1; }
-            let (mut body_decls, mut body_meta) = (Vec::new(), Vec::new());
+            let (mut body_decls, mut body_meta, mut group_choices) = (Vec::new(), Vec::new(), Vec::<(u32, Vec<VariantChoice>)>::new());
             for p_item in &program.passes[position..end] {
                 let Pass::Authored(a) = p_item else { unreachable!("grouped authored passes") };
-                let (decl, extra) = build_authored_decl(&mut b, a, a.module, &a.run, a.repeat, &a.bindings, &a.named_bindings, program, &images, &named, &view_scaled, &sv)?;
-                body_decls.push(decl);
-                body_meta.push((a.label.clone(), extra, &a.views, a.determinism));
+                if !a.tiers.is_empty() {
+                    let slot = group_choices.len();
+                    group_choices.push((execution.variant_groups.len() as u32 + slot as u32, Vec::with_capacity(a.tiers.len())));
+                    for (t_idx, t) in a.tiers.iter().enumerate() {
+                        let (decl, extra) = build_authored_decl(&mut b, a, t.module, &t.run, t.repeat, &t.bindings, &t.named_bindings, program, &images, &named, &view_scaled, &sv)?;
+                        body_decls.push(decl);
+                        body_meta.push((format!("{}__tier{t_idx}", a.label), extra, &a.views, tier_det_spec(a, t), Some((slot, t.required_features, t.min_workgroup_storage, t.min_storage_binding))));
+                    }
+                } else {
+                    let (decl, extra) = build_authored_decl(&mut b, a, a.module, &a.run, a.repeat, &a.bindings, &a.named_bindings, program, &images, &named, &view_scaled, &sv)?;
+                    body_decls.push(decl);
+                    body_meta.push((a.label.clone(), extra, &a.views, a.determinism, None));
+                }
             }
             let cond_buf = rg.cond.as_ref().map(|(tbl, off)| (named[tbl.as_str()], *off));
             let loop_label = format!("repeat::{}", first_a.label);
             let loop_id = b.push_pass(PassDecl { id: PassId(u32::MAX), wave: 0, queue: QueueClass::Graphics, bindings: Box::new([]), run: PassRun::PassLoop { max_iters: rg.max_iters, cond_buf, body: body_decls.into() } }, Some(loop_label.clone()), None);
             pass_waves.push((loop_label, b.wave, false));
             if let Some(PassDecl { run: PassRun::PassLoop { body, .. }, .. }) = b.bundle.passes.last() {
-                for (child, (lbl, extra, views, det)) in body.iter().zip(body_meta) {
+                for (child, (lbl, extra, views, det, choice)) in body.iter().zip(body_meta) {
                     b.pass_labels.push((child.id, lbl));
                     finish_authored_pass(child, extra, views, det, &named, alternate, &mut variants, &mut execution, &mut view_overrides)?;
+                    if let Some((slot, required_features, min_workgroup_storage, min_storage_binding)) = choice {
+                        group_choices[slot].1.push(VariantChoice { required_features, min_workgroup_storage, min_storage_binding, passes: vec![child.id] });
+                    }
                 }
             }
+            for (group_id, choices) in group_choices { execution.variant_groups.push(VariantGroup { group_id, choices }); }
             if let Some(trig) = &rg.trigger { execution.triggers.push(TriggerSpec { passes: vec![loop_id], trigger: resolve_trigger_tables(trig, &rg.dirty_tables, &named_tables) }); }
             b.next_wave()?;
             position = end;
@@ -426,7 +440,7 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
                     for (t_idx, t) in a.tiers.iter().enumerate() {
                         let (decl, extra) = build_authored_decl(&mut b, a, t.module, &t.run, t.repeat, &t.bindings, &t.named_bindings, program, &images, &named, &view_scaled, &sv)?;
                         let pid = b.push_pass(decl, Some(format!("{}__tier{t_idx}", a.label)), None);
-                        finish_authored_pass(b.bundle.passes.last().expect("pushed tier"), extra, &a.views, a.determinism, &named, alternate, &mut variants, &mut execution, &mut view_overrides)?;
+                        finish_authored_pass(b.bundle.passes.last().expect("pushed tier"), extra, &a.views, tier_det_spec(a, t), &named, alternate, &mut variants, &mut execution, &mut view_overrides)?;
                         emitted_ids.push(pid);
                         choices.push(VariantChoice { required_features: t.required_features, min_workgroup_storage: t.min_workgroup_storage, min_storage_binding: t.min_storage_binding, passes: vec![pid] });
                     }
@@ -516,6 +530,10 @@ struct StockViews {
 }
 struct AuthoredExtra { dynamic_dispatch: Option<DynamicDispatch>, raster: Option<(execution::CullMode, execution::BlendMode)>, shadow_pass: bool }
 
+fn tier_det_spec(a: &AuthoredPass, t: &crate::program::AuthoredTier) -> Option<loft_parse::ast::DeterminismSpec> {
+    Some(if t.det { loft_parse::ast::DeterminismSpec::DET } else { a.determinism.unwrap_or(loft_parse::ast::DeterminismSpec { tier: loft_parse::ast::Determinism::NonDet, tolerance: None }) })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn finish_authored_pass(pass: &PassDecl, extra: AuthoredExtra, views: &[ViewSpec], det: Option<loft_parse::ast::DeterminismSpec>, named: &BTreeMap<&str, TableId>, alternate: Option<TableId>, variants: &mut Vec<(PassId, TableId)>, execution: &mut Execution, view_overrides: &mut ViewOverrides) -> Result<()> {
     if let Some(mut dd) = extra.dynamic_dispatch {
@@ -604,7 +622,18 @@ fn prune_bundle_for_target(bundle: &mut Bundle, execution: &mut Execution, pass_
     let (features, max_wg, max_bind) = target.profile_limits(host_features);
     let policy = if det_only { VariantPolicy::StrictDetOnly } else if matches!(target, BuildTarget::WebGpuBaseline) { VariantPolicy::ForcePortable } else { VariantPolicy::Fastest };
     let (_, inactive_vec) = execution.resolve_variants(features, max_wg, max_bind, policy).ok_or_else(|| if det_only { "bundle contains NonDet passes or tiers disallowed under --det-only".to_owned() } else { format!("no capability tier satisfies build target `{}`", target.name()) })?;
-    let inactive: BTreeSet<PassId> = inactive_vec.into_iter().collect();
+    let mut inactive: BTreeSet<PassId> = inactive_vec.into_iter().collect();
+    fn expand_inactive(list: &[PassDecl], inactive: &mut BTreeSet<PassId>) {
+        fn mark_all(p: &PassDecl, out: &mut BTreeSet<PassId>) {
+            out.insert(p.id);
+            if let PassRun::PassLoop { body, .. } = &p.run { for c in body { mark_all(c, out); } }
+        }
+        for p in list {
+            if inactive.contains(&p.id) { mark_all(p, inactive); }
+            else if let PassRun::PassLoop { body, .. } = &p.run { expand_inactive(body, inactive); }
+        }
+    }
+    expand_inactive(&bundle.passes, &mut inactive);
     if !inactive.is_empty() {
         fn retain_passes(list: &mut Vec<PassDecl>, inactive: &BTreeSet<PassId>) {
             list.retain(|p| !inactive.contains(&p.id));
@@ -676,9 +705,11 @@ fn target_size(name: &str, extent: loft_parse::ast::TargetExtent, size: (u32, u3
     match extent {
         loft_parse::ast::TargetExtent::Fixed(w, h) => Ok([w, h]),
         loft_parse::ast::TargetExtent::View(scale) => {
-            let dims = [size.0, size.1].map(|s| (f64::from(s) * scale).ceil());
-            if dims.iter().any(|s| !(1.0..=f64::from(u32::MAX)).contains(s)) { return Err(format!("target `{name}` has an out-of-range scaled view extent")); }
-            Ok(dims.map(|s| s as u32))
+            let dims = [size.0, size.1].map(|s| (f64::from(s) * scale).round());
+            if !scale.is_finite() || scale <= 0.0 || dims.iter().any(|s| !(0.0..=f64::from(u32::MAX)).contains(s)) {
+                return Err(format!("target `{name}` has an out-of-range scaled view extent"));
+            }
+            Ok(ViewTarget { table: TableId(0), scale: scale as f32, persistent: false, reset_on_cut: false }.scaled_extent(size.0, size.1))
         }
     }
 }

@@ -56,11 +56,11 @@ impl Attachments {
 
     pub fn views<'a>(&self, target: &Target<'_>, internal: impl Fn(TableId) -> Option<(&'a TextureView, TextureDecl)>, written: &mut BTreeSet<TableId>) -> (Vec<Color>, Option<Depth>) {
         let empty = BTreeSet::new();
-        self.views_with_persistence(target, internal, written, &empty, &empty)
+        self.views_with_persistence(target, |id, _| internal(id), written, &empty, &empty)
     }
 
     pub fn views_with_persistence<'a>(
-        &self, target: &Target<'_>, internal: impl Fn(TableId) -> Option<(&'a TextureView, TextureDecl)>,
+        &self, target: &Target<'_>, internal: impl Fn(TableId, bool) -> Option<(&'a TextureView, TextureDecl)>,
         written: &mut BTreeSet<TableId>, persistent: &BTreeSet<TableId>, force_clear: &BTreeSet<TableId>,
     ) -> (Vec<Color>, Option<Depth>) {
         let mut clear = |id: TableId, color: Option<[f64; 4]>, fallback: [f64; 4]| {
@@ -68,15 +68,15 @@ impl Attachments {
             if persistent.contains(&id) { force_clear.contains(&id).then(|| color.unwrap_or(fallback)) } else { color }
         };
         let colors = self.colors.iter().map(|t| {
-            let (view, op) = match internal(t.table) {
+            let (view, op) = match internal(t.table, true) {
                 Some((v, d)) => (v, clear(t.table, d.clear, [0.0; 4])),
                 None => (target.color, None),
             };
             Color { view: view.clone(), ops: stored(op.map(|[r, g, b, a]| wgpu::Color { r, g, b, a })) }
         }).collect();
         let depth = self.depth.as_ref().map(|t| {
-            let (view, op) = match internal(t.table) {
-                Some((v, d)) => (v, clear(t.table, d.clear, [1.0, 0.0, 0.0, 0.0])),
+            let (view, op) = match internal(t.table, t.write) {
+                Some((v, d)) => (v, t.write.then(|| clear(t.table, d.clear, [1.0, 0.0, 0.0, 0.0])).flatten()),
                 None => (target.depth.expect("validated host depth"), None),
             };
             Depth { view: view.clone(), ops: t.write.then(|| stored(op.map(|c| c[0] as f32))) }

@@ -84,7 +84,7 @@ pub(super) fn resolve<'a>(p: &Prog<'a>, modules: &'a [Module], types: &mut Vec<T
             continue;
         }
         if let Some(resources) = &pd.resources {
-            if opts.det_only && !pd.is_det() { return fail(Code::E504, pd.label.span, format!("pass `{}` is marked nondet, which is disallowed under --det-only", pd.label.name), "remove `nondet` or build without --det-only"); }
+            if opts.det_only && !pd.is_det() && resources.tiers.is_empty() { return fail(Code::E504, pd.label.span, format!("pass `{}` is marked nondet, which is disallowed under --det-only", pd.label.name), "remove `nondet` or build without --det-only"); }
             let custom = resources.reads.iter().chain(&resources.writes).all(|r| compute_rows.contains_key(r.name.as_str()) || p.bakes.contains_key(r.name.as_str()));
             if (!custom || FramePass::draws(resources)) && let Some(frame) = FramePass::classify(p, types, src, overrides, pd, resources, &compute)? {
                 register_frame(frame, &pd.label, &mut available, &mut labels, &mut compute, &mut draft)?;

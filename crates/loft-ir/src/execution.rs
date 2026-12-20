@@ -322,7 +322,6 @@ impl Execution {
         Some((selected, inactive))
     }
 
-    #[allow(dead_code)]
     pub fn table(&self) -> Option<TableDecl> {
         let has_v4 = !self.triggers.is_empty() || !self.view_targets.is_empty() || !self.dynamic_dispatches.is_empty()
             || !self.module_caps.is_empty() || !self.variant_groups.is_empty() || !self.determinism.is_empty();
@@ -401,7 +400,6 @@ impl Execution {
         })
     }
 
-    #[allow(dead_code)]
     pub fn read(table: &TableDecl) -> Option<Self> {
         if table.stride_bytes != 1 || table.capacity as usize != table.initial.len()
             || table.format != ElemFormat::U8 || table.lifetime != TableLifetime::Static { return None; }

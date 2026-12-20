@@ -11,12 +11,20 @@ pub(crate) fn clock(p: &Prog<'_>, clock: &BakeClock) -> Res<Clock> {
     match clock {
         BakeClock::Load => Ok(Clock::Load),
         BakeClock::Dirty(names) => {
-            let mut words = BTreeSet::new();
+            let (mut words, mut has_v4_dep) = (BTreeSet::new(), false);
             for name in names {
-                let w = p.param_word(&name.name).ok_or_else(|| Diag::new(Code::E011, name.span, "dirty bake watches an unknown live parameter", "name a live scalar param"))?;
-                if !words.insert(w) { return Err(Diag::new(Code::E011, name.span, "duplicate dirty parameter", "watch each parameter once")); }
+                let s = name.name.as_str();
+                if let Some(w) = p.param_word(s) {
+                    if !words.insert(w) { return Err(Diag::new(Code::E011, name.span, "duplicate dirty parameter", "watch each parameter once")); }
+                } else if matches!(s, "viewport" | "camera" | "Casters" | "cut" | "first_frame")
+                    || p.targets.contains_key(s) || p.bakes.contains_key(s) || p.kinds.contains_key(s)
+                {
+                    has_v4_dep = true;
+                } else {
+                    return Err(Diag::new(Code::E011, name.span, "dirty bake watches an unknown live parameter", "name a live scalar param"));
+                }
             }
-            Ok(Clock::Dirty(words.into_iter().collect()))
+            if words.is_empty() && has_v4_dep { Ok(Clock::Load) } else { Ok(Clock::Dirty(words.into_iter().collect())) }
         }
     }
 }

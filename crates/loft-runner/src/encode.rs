@@ -143,7 +143,7 @@ impl ComputeCache {
         if !ranges.is_empty() { return Err(RunnerError::AbiMismatch); }
         let templates = Templates::new(b, 256)?;
         let gpu_templates = b.resources.frame.iter().flat_map(|f| &f.variants).map(|(_, t)| *t).filter(|t| {
-            loft_std::bundle::passes(&b.passes).flat_map(|p| &p.bindings).any(|x| x.resource == *t && x.access == BindAccess::ReadWriteStorage)
+            loft_std::bundle::passes(&b.passes).filter(|p| !inactive.contains(&p.id)).flat_map(|p| &p.bindings).any(|x| x.resource == *t && x.access == BindAccess::ReadWriteStorage)
         }).collect();
         let (device, sources) = (d.clone(), shader_sources(d, &b.modules, shaders)?);
         let modules: BTreeMap<_, _> = create_all(sources, move |(id, source)| (id, device.create_shader_module(wgpu::ShaderModuleDescriptor { label: None, source })))?.into_iter().collect();
@@ -159,6 +159,7 @@ impl ComputeCache {
         let (input, params) = (inputs::Inputs::new(&b.resources.inputs, limit)?, params::Params::new(&b.params, limit)?);
         let input_buffer = storage::buffer(d, None, input.size().max(4), U::STORAGE | U::COPY_DST);
         let param_buffer = d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, usage: U::STORAGE | U::COPY_DST, contents: params.bytes() });
+        if schedule.step_ring_bytes.len() as u64 > limits.max_buffer_size { return Err(RunnerError::Capacity); }
         let step_buffer = d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("step uniform ring"), usage: U::UNIFORM, contents: &schedule.step_ring_bytes });
         let step_binding = wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &step_buffer, offset: 0, size: wgpu::BufferSize::new(u64::from(STEP_UNIFORM_STRIDE)) });
         let fixed = bindings::group_resources(d, &layout, &[frame.as_entire_binding(), input_buffer.as_entire_binding(), param_buffer.as_entire_binding(), step_binding]);
@@ -187,7 +188,7 @@ impl ComputeCache {
         let (mut passes, mut linked, mut recipes, mut renders, mut unique) = (BTreeMap::new(), Vec::new(), Vec::new(), Vec::new(), HashMap::new());
         for (id, pass) in schedule.passes {
             match pass {
-                schedule::Pass::Kernel { module, entry, work, slots, .. } => {
+                schedule::Pass::Kernel { module, entry, work, slots } => {
                     let (groups, layout, pp_writes) = link(id, slots);
                     let index = *unique.entry((module, entry.clone(), layout.clone())).or_insert_with(|| { recipes.push((module, entry.clone(), layout.clone())); recipes.len() - 1 });
                     linked.push((id, groups, pp_writes.into_iter().collect::<Vec<_>>(), work, index));
@@ -196,9 +197,14 @@ impl ComputeCache {
                     let (groups, layout, mut pp_writes) = link(id, slots);
                     for t in &spec.targets.colors { if pp_tables.contains(&t.table) { pp_writes.insert(t.table); } }
                     if let Some(depth) = &spec.targets.depth && depth.write && pp_tables.contains(&depth.table) { pp_writes.insert(depth.table); }
-                    let bypass_bundle = (in_loop_passes.contains(&id) && uses_step) || !pp_writes.is_empty() || groups.iter().any(|g| !g.ping_pong.is_empty());
+                    let pp_draw_bufs = spec.draws.iter().any(|d| {
+                        pp_tables.contains(&d.decl.args)
+                            || d.decl.vertex.is_some_and(|v| pp_tables.contains(&v))
+                            || d.index.is_some_and(|(i, _)| pp_tables.contains(&i))
+                    });
+                    let bypass_bundle = (in_loop_passes.contains(&id) && uses_step) || !pp_writes.is_empty() || pp_draw_bufs || groups.iter().any(|g| !g.ping_pong.is_empty());
                     let shaders = spec.draws.iter().map(|draw| modules[&draw.decl.module].clone()).collect();
-                    let draw = embed::Render { spec, shaders, layout, cached: None, additive: exec.additive.contains(&id), uses_step, bypass_bundle };
+                    let draw = embed::Render { spec, shaders, layout, cached: None, additive: exec.additive.contains(&id), bypass_bundle };
                     if let Some((target, tables)) = canvas { draw.misses(target, |id| tables.get(&id)?.attachment(), &mut renders)?; }
                     passes.insert(id, Command { groups, ping_pong_writes: pp_writes.into_iter().collect(), op: Operation::Draw(draw) });
                 }
@@ -308,7 +314,7 @@ impl FrameWalk<'_, '_> {
         }
     }
 
-    fn record_pass(&mut self, id: PassId, lockstep: Option<(u32, bool, bool)>, step_offset: u32, in_loop: bool) {
+    fn record_pass(&mut self, id: PassId, lockstep: Option<(u32, bool, bool)>, step_offset: u32) {
         let wave = self.c.waves[&id];
         if self.raster_error.is_some() || self.options.omit_wave == Some(wave) || self.options.omit_waves.contains(&wave) { return; }
         if let Some(&ti) = self.initializers.pass_trigger.get(&id) {
@@ -332,7 +338,7 @@ impl FrameWalk<'_, '_> {
             }
             Operation::Draw(draw) => match draw.pass(
                 self.target.expect("validated targets"), self.tables, &mut self.written, self.persistent,
-                self.force_clear, &self.c.fixed, &cmd.groups, step_offset, in_loop,
+                self.force_clear, &self.c.fixed, &cmd.groups, step_offset,
                 |module| self.options.scissors.and_then(|f| f(wave, module)),
             ) {
                 Ok(pass) => {
@@ -372,9 +378,9 @@ impl FrameWalk<'_, '_> {
         }
     }
 
-    fn walk_order(&mut self, item: &Order, step_offset: u32, in_loop: bool) {
+    fn walk_order(&mut self, item: &Order, step_offset: u32) {
         match item {
-            Order::Run(id) => self.record_pass(*id, None, step_offset, in_loop),
+            Order::Run(id) => self.record_pass(*id, None, step_offset),
             Order::Repeat { pass, wave, count, step_base_offset, children } => {
                 if self.raster_error.is_some() || self.options.omit_wave == Some(*wave) || self.options.omit_waves.contains(wave) { return; }
                 if let Some(&ti) = self.initializers.pass_trigger.get(pass) {
@@ -393,17 +399,40 @@ impl FrameWalk<'_, '_> {
                 }
                 for iter in 0..*count {
                     let dyn_off = *step_base_offset + iter * STEP_UNIFORM_STRIDE;
-                    for child in children { self.walk_order(child, dyn_off, true); }
+                    for child in children { self.walk_order(child, dyn_off); }
                 }
             }
-            Order::Lockstep(ids) => for &id in ids { self.record_pass(id, None, step_offset, in_loop); },
+            Order::Lockstep(ids) => for &id in ids { self.record_pass(id, None, step_offset); },
         }
     }
 }
 
 impl Instance {
     pub fn prepare(&mut self, d: &wgpu::Device, target: Option<&attachments::Target<'_>>, to: u32) -> Result<()> {
-        if let Some(t) = target && self.viewport == [0, 0] { self.viewport = [t.color.texture().width(), t.color.texture().height()]; }
+        if let Some(t) = target && self.viewport == [0, 0] {
+            let [w, h] = [t.color.texture().width(), t.color.texture().height()];
+            if w == 0 || h == 0 || w.max(h) > d.limits().max_texture_dimension_2d { return Err(RunnerError::Capacity); }
+            let resizes: Vec<_> = self.execution.view_targets.iter().filter_map(|vt| {
+                let ext = vt.scaled_extent(w, h);
+                let cur = self.tables.get(&vt.table).and_then(|tb| tb.resource.extent());
+                (cur != Some([ext[0], ext[1], 1])).then_some((vt.table, ext))
+            }).collect();
+            if !resizes.is_empty() {
+                for &(tid, ext) in &resizes {
+                    let tb = self.tables.get(&tid).ok_or(RunnerError::UnknownResource)?;
+                    storage::validate_table_image_resize(d, tb, ext)?;
+                }
+                let epoch = interop::next_epoch(self.resource_epoch)?;
+                for (tid, ext) in resizes {
+                    let tb = self.tables.get_mut(&tid).ok_or(RunnerError::UnknownResource)?;
+                    storage::recreate_table_image(d, tb, Some(ext))?;
+                    if let Some(td) = self.decl.resources.textures.iter_mut().find(|td| td.table == tid) { td.extent = [ext[0], ext[1], 1]; }
+                    (tb.epoch, tb.content_epoch) = (epoch, tb.content_epoch.saturating_add(1));
+                }
+                self.resource_epoch = epoch;
+            }
+            self.viewport = [w, h];
+        }
         let (c, tables) = (&mut self.compute, &self.tables);
         let mut recipes = Vec::new();
         for cmd in c.passes.values() {
@@ -481,11 +510,32 @@ impl Instance {
         if let Some(data) = inputs { upload(&mut self.uploads, enc, data, &self.compute.input_buffer, 0); }
         for id in &self.decl.resources.resets {
             let t = self.tables.get(id).ok_or(RunnerError::UnknownResource)?;
-            let buf = t.bytes_slot(usize::from(t.parity))?;
-            if t.decl.initial.is_empty() { enc.clear_buffer(buf, 0, None); } else { upload(&mut self.uploads, enc, &t.decl.initial, buf, 0); }
+            match &t.resource {
+                Resource::SlabBuffer { slabs, slab_size, .. } => {
+                    if t.decl.initial.is_empty() {
+                        for slab in slabs { enc.clear_buffer(slab, 0, None); }
+                    } else {
+                        for (i, slab) in slabs.iter().enumerate() {
+                            if let Ok(start) = usize::try_from((i as u64).saturating_mul(*slab_size)) && start < t.decl.initial.len() {
+                                let end = start.saturating_add(*slab_size as usize).min(t.decl.initial.len());
+                                upload(&mut self.uploads, enc, &t.decl.initial[start..end], slab, 0);
+                            } else {
+                                enc.clear_buffer(slab, 0, None);
+                            }
+                        }
+                    }
+                }
+                Resource::Buffer(_) | Resource::PingPongBuffer(_) | Resource::Texture(_) | Resource::Attachment(..)
+                | Resource::PingPongAttachment(..) | Resource::Sampler(_) | Resource::AccelerationStructure(_)
+                | Resource::VacantAccelerationStructure | Resource::HostAttachment => {
+                    let buf = t.bytes_slot(usize::from(t.parity))?;
+                    if t.decl.initial.is_empty() { enc.clear_buffer(buf, 0, None); } else { upload(&mut self.uploads, enc, &t.decl.initial, buf, 0); }
+                }
+            }
         }
         if matches!(self.compute.templates, Templates::Clock) {
             upload(&mut self.uploads, enc, [(clock.time as f32).to_le_bytes(), clock.dt.to_le_bytes()].as_flattened(), &self.compute.frame, 0);
+            upload(&mut self.uploads, enc, &frame_flags.to_le_bytes(), &self.compute.frame, 176);
         }
 
         let params_f32: Vec<f32> = self.compute.params.bytes().as_chunks::<4>().0.iter().copied().map(f32::from_le_bytes).collect();
@@ -511,11 +561,11 @@ impl Instance {
                         let (first, last) = (*ticks.start(), *ticks.end());
                         for tick in ticks {
                             for (n, &id) in ids.iter().enumerate() {
-                                walk.record_pass(id, Some((tick, tick == first && n == 0, tick == last && n + 1 == ids.len())), 0, false);
+                                walk.record_pass(id, Some((tick, tick == first && n == 0, tick == last && n + 1 == ids.len())), 0);
                             }
                         }
                     }
-                    Order::Run(_) | Order::Repeat { .. } => walk.walk_order(item, 0, false),
+                    Order::Run(_) | Order::Repeat { .. } => walk.walk_order(item, 0),
                 }
             }
             if let Some(error) = walk.raster_error { return Err(error); }
@@ -572,8 +622,15 @@ fn prepare_loop_seqs(
     for item in order {
         let Order::Repeat { pass, children, .. } = item else { continue };
         let Some(child_ids) = children.iter().map(|ch| match ch {
-            Order::Run(cid) if matches!(passes.get(cid).map(|c| &c.op), Some(Operation::Kernel(_, schedule::Work::Dispatch(_))))
-                && !initializers.pass_trigger.contains_key(cid) && !initializers.packed.contains_key(cid) => Some(*cid),
+            Order::Run(cid) if !initializers.pass_trigger.contains_key(cid) && !initializers.packed.contains_key(cid) => {
+                match passes.get(cid).map(|c| &c.op) {
+                    Some(Operation::Kernel(_, schedule::Work::Dispatch(DispatchExtent::Indirect { buf, .. }))) => {
+                        (!tables[buf].decl.lifetime.is_ping_pong()).then_some(*cid)
+                    }
+                    Some(Operation::Kernel(_, schedule::Work::Dispatch(DispatchExtent::Fixed(_) | DispatchExtent::FromRowCount { .. }))) => Some(*cid),
+                    Some(Operation::Kernel(_, schedule::Work::Ticks(_)) | Operation::Draw(_) | Operation::Mips(_, _)) | None => None,
+                }
+            }
             Order::Run(_) | Order::Repeat { .. } | Order::Lockstep(_) => None,
         }).collect::<Option<Vec<_>>>() else { continue };
         if !same_template(templates, &child_ids) { continue; }

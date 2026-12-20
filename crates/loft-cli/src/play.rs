@@ -227,15 +227,12 @@ impl Frames {
     }
 }
 
-pub struct Player {
+struct Player {
     gpu: Arc<Gpu>, ring: Frames, scene: Scene, timers: Vec<QueryPage>,
     tx: mpsc::Sender<Sample>, rx: mpsc::Receiver<Sample>, index: u32, size: Size,
 }
 
 impl Player {
-    pub fn open(device: wgpu::Device, queue: wgpu::Queue, path: &Path, size: Size, overrides: &[(String, f64)]) -> Result<Self, Failure> {
-        Self::load(Arc::new(Gpu { device, queue, adapter: String::new() }), path, size, overrides, &mut Files::new())
-    }
     fn load(gpu: Arc<Gpu>, path: &Path, size: Size, set: &[(String, f64)], files: &mut Files) -> Result<Self, Failure> {
         let ring = Frames::new(&gpu, size)?;
         let scene = if model_path(path) { glb::load(&gpu, path, size, set, ring.view(0))?.0 }
@@ -251,25 +248,13 @@ impl Player {
             Ok(p)
         }).collect()
     }
-    pub fn play_on_surface(&mut self, texture: wgpu::SurfaceTexture, time: f32, yaw: f32, fov: Option<f32>) -> Result<Vec<f64>, Failure> {
-        if !time.is_finite() || time < 0. || !yaw.is_finite() || fov.is_some_and(|x| !(x > 0. && x < std::f32::consts::PI)) {
-            return Err(Failure::Usage("invalid frame time or camera angle".into()));
-        }
-        if (texture.texture.width(), texture.texture.height()) != self.size {
-            return Err(Failure::Usage("surface dimensions differ from the player".into()));
-        }
-        let view = texture.texture.create_view(&Default::default());
-        self.draw(time, yaw, fov, Some(&view))?;
-        self.gpu.queue.present(texture);
-        self.rx.try_iter().collect()
-    }
     fn draw(&mut self, time: f32, yaw: f32, fov: Option<f32>, view: Option<&wgpu::TextureView>) -> Result<(), Failure> {
         let slot = self.ring.begin(&self.gpu)?;
         self.ring.submit(&self.gpu, &mut self.scene, DrawFrame { index: self.index, time, yaw, fov }, slot, view, self.timers.get_mut(slot))?;
         self.index = self.index.wrapping_add(1);
         Ok(())
     }
-    pub fn finish(&mut self) -> Result<Vec<f64>, Failure> {
+    fn finish(&mut self) -> Result<Vec<f64>, Failure> {
         self.ring.finish(&self.gpu)?;
         if self.timers.iter().any(|p| !p.coverage.is_empty()) {
             let mut enc = self.gpu.device.create_command_encoder(&Default::default());

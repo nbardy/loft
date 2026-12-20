@@ -205,7 +205,6 @@ impl Resource {
         }
         Ok(())
     }
-    pub fn adopt(&mut self, tex: Arc<wgpu::Texture>) -> Result<()> { self.swap_texture(tex).map(|_| ()) }
     pub fn swap_texture(&mut self, tex: Arc<wgpu::Texture>) -> Result<Option<Arc<wgpu::Texture>>> {
         let Self::Texture(binding) = self else { return Err(RunnerError::AbiMismatch); };
         let contract = match *binding { TextureBinding::Declared(c) | TextureBinding::Bound(c, _) => c, TextureBinding::Vacant => return Err(RunnerError::AbiMismatch) };
@@ -216,9 +215,6 @@ impl Resource {
         })
     }
 
-    pub fn bind(&self, slot: &wgpu::BindGroupLayoutEntry, logical: u64, range: (u64, u64), limits: &wgpu::Limits) -> Result<Bound<'_>> {
-        self.bind_slot(slot, logical, range, limits, 0)
-    }
     pub fn bind_slot(&self, slot: &wgpu::BindGroupLayoutEntry, logical: u64, range: (u64, u64), limits: &wgpu::Limits, parity_slot: usize) -> Result<Bound<'_>> {
         if slot.count.is_some() { return Err(RunnerError::Unsupported("texture binding arrays")); }
         match (self, slot.ty) {

@@ -15,6 +15,7 @@ fn private(site: Span, name: &str, declaration: Span) -> Diag {
     e011(site, format!("`{name}` is private"), "import a public declaration").note(declaration, "private declaration here")
 }
 fn shared_space(n: &str) -> bool { matches!(n, "World" | "Local") }
+const DIRTY_KEYWORDS: &[&str] = &["viewport", "camera", "Casters", "cut", "first_frame"];
 
 fn key(path: &str, name: &str) -> String {
     // Encode the portable lexical path, independently of DFS order or source text.
@@ -378,7 +379,7 @@ impl Scope<'_> {
     }
 
     fn dirty_name(&self, n: &mut Ident, params: &[String]) -> Res<()> {
-        if !params.contains(&n.name) && !matches!(n.name.as_str(), "viewport" | "camera" | "cut" | "tables") { self.ident(n)?; }
+        if !params.contains(&n.name) && !DIRTY_KEYWORDS.contains(&n.name.as_str()) { self.ident(n)?; }
         Ok(())
     }
 
@@ -501,7 +502,13 @@ impl Scope<'_> {
                     ScheduleParam::One { name, .. } | ScheduleParam::Rest(name) => name.name.clone(),
                 }).collect();
                 for param in &mut s.params {
-                    if let ScheduleParam::One { default: Some(value), .. } = param { self.expr(value, &[])?; }
+                    if let ScheduleParam::One { default: Some(value), .. } = param {
+                        let dirty_kw = matches!(&value.kind, ExprKind::Name(n)
+                            if DIRTY_KEYWORDS.contains(&n.as_str())
+                                && !self.own.values.contains_key(n.as_str())
+                                && !self.imported.values.contains_key(n.as_str()));
+                        if !dirty_kw { self.expr(value, &[])?; }
+                    }
                 }
                 for pass in &mut s.passes {
                     self.schedule_pass(pass, &params)?;

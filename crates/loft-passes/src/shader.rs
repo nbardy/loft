@@ -30,14 +30,21 @@ pub(crate) fn push_table(bundle: &mut Bundle, mut table: TableDecl) -> TableId {
 
 pub(crate) fn naga_capabilities(features: GpuFeatures) -> naga::valid::Capabilities {
     use naga::valid::Capabilities as C;
-    let mut caps = C::default();
-    caps.set(C::SHADER_FLOAT16, features.contains(GpuFeatures::F16));
-    caps.set(C::SUBGROUP | C::SUBGROUP_BARRIER, features.contains(GpuFeatures::SUBGROUPS));
-    caps.set(C::SHADER_FLOAT32_ATOMIC, features.contains(GpuFeatures::FLOAT32_ATOMICS));
-    caps.set(C::COOPERATIVE_MATRIX, features.contains(GpuFeatures::COOP_MATRIX));
-    caps.set(C::RAY_QUERY, features.contains(GpuFeatures::RAY_QUERY));
-    caps.set(C::TEXTURE_AND_SAMPLER_BINDING_ARRAY | C::TEXTURE_AND_SAMPLER_BINDING_ARRAY_NON_UNIFORM_INDEXING, features.contains(GpuFeatures::BINDLESS_TEXTURES));
-    caps
+    const MAP: &[(GpuFeatures, C)] = &[
+        (GpuFeatures::F16, C::SHADER_FLOAT16),
+        (GpuFeatures::SUBGROUPS, C::SUBGROUP.union(C::SUBGROUP_BARRIER)),
+        (GpuFeatures::FLOAT32_ATOMICS, C::SHADER_FLOAT32_ATOMIC),
+        (GpuFeatures::COOP_MATRIX, C::COOPERATIVE_MATRIX),
+        (GpuFeatures::RAY_QUERY, C::RAY_QUERY),
+        (GpuFeatures::BINDLESS_TEXTURES, C::TEXTURE_AND_SAMPLER_BINDING_ARRAY.union(C::TEXTURE_AND_SAMPLER_BINDING_ARRAY_NON_UNIFORM_INDEXING)),
+    ];
+    MAP.iter().fold(C::default(), |acc, &(f, c)| if features.contains(f) { acc | c } else { acc })
+}
+
+pub(crate) fn parse_wgsl(source: &str, caps: naga::valid::Capabilities) -> Result<naga::Module, naga::front::wgsl::ParseError> {
+    let mut opts = naga::front::wgsl::Options::new();
+    opts.capabilities = caps;
+    naga::front::wgsl::Frontend::new_with_options(opts).parse(source)
 }
 
 pub(crate) fn format_stride_mismatch(ir: &naga::Module, elem_ty: naga::Handle<naga::Type>, binding_name: &str, resource_name: &str, wgsl_stride_bytes: u32, loft_stride_bytes: u32) -> String {
@@ -58,18 +65,74 @@ pub(crate) fn entry_workgroup_bytes(ir: &naga::Module, info: &naga::valid::Modul
     ir.global_variables.iter().filter(|(h, v)| v.space == naga::AddressSpace::WorkGroup && !usage[*h].is_empty()).map(|(_, v)| ir.types[v.ty].inner.size(ctx)).sum()
 }
 
-pub(crate) fn wgsl_reads_frame_clock(wgsl: &str) -> bool {
-    let is_id = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
-    let has = |line: &str, needle: &str, dot: bool| {
-        let (bytes, mut at) = (line.as_bytes(), 0);
-        while let Some(rel) = line[at..].find(needle) {
-            let (p, e) = (at + rel, at + rel + needle.len());
-            if (if dot { p > 0 && bytes[p - 1] == b'.' } else { p == 0 || !is_id(bytes[p - 1]) }) && (e == bytes.len() || !is_id(bytes[e])) { return true; }
-            at = p + 1;
+/// Inspect Naga IR reachable from `entry_indices` (or all entries if empty) for reads of the frame clock (`@group(0) @binding(0)` `eye.w` / `time` / `frame_idx`, or globals `loft_tick_time` / `frame_idx`).
+pub(crate) fn naga_reads_frame_clock(ir: &naga::Module, entry_indices: &[usize]) -> bool {
+    use naga::{Expression as E, Statement as S, SwizzleComponent, TypeInner, VectorSize};
+    let is_frame = |g: &naga::GlobalVariable| g.binding.as_ref().is_some_and(|b| b.group == 0 && b.binding == 0);
+    let is_clock = |g: &naga::GlobalVariable| matches!(g.name.as_deref(), Some("loft_tick_time" | "frame_idx"));
+    fn collect_calls(block: &naga::Block, visited: &mut [bool], queue: &mut Vec<naga::Handle<naga::Function>>) {
+        for stmt in block {
+            match stmt {
+                S::Block(b) => collect_calls(b, visited, queue),
+                S::If { accept, reject, .. } => { collect_calls(accept, visited, queue); collect_calls(reject, visited, queue); }
+                S::Switch { cases, .. } => for c in cases { collect_calls(&c.body, visited, queue); },
+                S::Loop { body, continuing, .. } => { collect_calls(body, visited, queue); collect_calls(continuing, visited, queue); }
+                S::Call { function, .. } => if !std::mem::replace(&mut visited[function.index()], true) { queue.push(*function); }
+                S::Emit(_) | S::Break | S::Continue | S::Return { .. } | S::Kill | S::Store { .. }
+                | S::ControlBarrier(_) | S::MemoryBarrier(_) | S::ImageStore { .. } | S::Atomic { .. }
+                | S::ImageAtomic { .. } | S::WorkGroupUniformLoad { .. } | S::RayQuery { .. }
+                | S::RayPipelineFunction(_) | S::SubgroupBallot { .. } | S::SubgroupGather { .. }
+                | S::SubgroupCollectiveOperation { .. } | S::CooperativeStore { .. } => {}
+            }
+        }
+    }
+    let check_fn = |func: &naga::Function| -> bool {
+        let (mut tag, mut ty_of) = (vec![0u8; func.expressions.len()], vec![None; func.expressions.len()]);
+        for (h, expr) in func.expressions.iter() {
+            let idx = h.index();
+            if let E::GlobalVariable(g) = expr {
+                let gv = &ir.global_variables[*g];
+                if is_clock(gv) { return true; }
+                if is_frame(gv) { tag[idx] = 1; ty_of[idx] = Some(gv.ty); }
+            } else if let E::Load { pointer } = expr {
+                tag[idx] = tag[pointer.index()];
+                ty_of[idx] = ty_of[pointer.index()];
+            } else if let E::AccessIndex { base, index } = expr {
+                let bt = tag[base.index()];
+                if bt == 1 && let Some(th) = ty_of[base.index()] {
+                    let st = if let TypeInner::Pointer { base: inner, .. } = &ir.types[th].inner { *inner } else { th };
+                    if let TypeInner::Struct { members, .. } = &ir.types[st].inner && let Some(m) = members.get(*index as usize) {
+                        if matches!(m.name.as_deref(), Some("time" | "frame_idx")) { return true; }
+                        if (m.offset == 128 && matches!(ir.types[m.ty].inner, TypeInner::Vector { size: VectorSize::Quad, .. })) || m.name.as_deref() == Some("eye") {
+                            tag[idx] = 2;
+                        }
+                    }
+                } else if bt == 2 && *index == 3 {
+                    return true;
+                }
+            } else if let E::Access { base, .. } = expr {
+                if tag[base.index()] == 2 { return true; }
+            } else if let E::Swizzle { vector, pattern, size } = expr {
+                let len = match size { VectorSize::Bi => 2, VectorSize::Tri => 3, VectorSize::Quad => 4 };
+                if tag[vector.index()] == 2 && pattern[..len].contains(&SwizzleComponent::W) { return true; }
+            }
         }
         false
     };
-    wgsl.lines().map(|l| l.split("//").next().unwrap_or("")).any(|l| has(l, "time", true) || has(l, "frame_idx", true) || has(l, "frame_idx", false) || has(l, "loft_tick_time", false))
+    let (mut visited, mut queue) = (vec![false; ir.functions.len()], Vec::new());
+    let entries: Vec<usize> = if entry_indices.is_empty() { (0..ir.entry_points.len()).collect() } else { entry_indices.to_vec() };
+    for &ei in &entries {
+        if let Some(ep) = ir.entry_points.get(ei) {
+            if check_fn(&ep.function) { return true; }
+            collect_calls(&ep.function.body, &mut visited, &mut queue);
+        }
+    }
+    while let Some(fh) = queue.pop() {
+        let f = &ir.functions[fh];
+        if check_fn(f) { return true; }
+        collect_calls(&f.body, &mut visited, &mut queue);
+    }
+    false
 }
 
 pub(crate) fn pass_determinism(pass: PassId, det: bool, tol: Option<ToleranceSpec>) -> PassDeterminism {
@@ -107,9 +170,9 @@ pub(crate) fn naga_module(name: &str, text: String, src: &Sources, features: Gpu
     prelude.push_str(&text);
     let map = provenance::Map::new(prelude);
     let diag = |at: Option<Span>, msg: String| Diag::new(Code::E701, at.unwrap_or(Span::NONE), format!("WGSL validation in {name}: {msg}"), "correct the WGSL expression at this source location");
-    let module = naga::front::wgsl::parse_str(&map.shader).map_err(|e| diag(e.labels().find_map(|(s, _)| map.origin(s)), e.emit_to_string(&map.shader)))?;
     let mut caps = naga_capabilities(features);
     if map.shader.contains("wgpu_ray_query") { caps |= naga::valid::Capabilities::RAY_QUERY; }
+    let module = parse_wgsl(&map.shader, caps).map_err(|e| diag(e.labels().find_map(|(s, _)| map.origin(s)), e.emit_to_string(&map.shader)))?;
     naga::valid::Validator::new(naga::valid::ValidationFlags::all(), caps).validate(&module).map_err(|e| diag(e.spans().find_map(|(s, _)| map.origin(*s)), e.emit_to_string(&map.shader)))?;
     let origins = map.expressions(&module, src);
     Ok(ShaderModule { name: name.into(), wgsl: map.shader, naga: module, span: None, origins })

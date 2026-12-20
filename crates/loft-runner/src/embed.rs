@@ -7,7 +7,7 @@ use wgpu::*;
 
 pub(super) struct Render {
     pub spec: Raster, pub shaders: Vec<ShaderModule>, pub layout: PipelineLayout,
-    pub additive: bool, pub uses_step: bool, pub bypass_bundle: bool,
+    pub additive: bool, pub bypass_bundle: bool,
     pub cached: Option<(Canvas, Vec<RenderPipeline>, u64, Option<command::Raster>)>,
 }
 
@@ -56,9 +56,9 @@ impl Render {
     pub fn pass(
         &self, target: &Target<'_>, tables: &BTreeMap<TableId, Table>, written: &mut BTreeSet<TableId>,
         persistent: &BTreeSet<TableId>, force_clear: &BTreeSet<TableId>, fixed: &BindGroup, groups: &[Group],
-        step_offset: u32, in_loop: bool, scissors: impl FnOnce(ModuleId) -> Option<([u32; 2], u32)>,
+        step_offset: u32, scissors: impl FnOnce(ModuleId) -> Option<([u32; 2], u32)>,
     ) -> super::Result<command::Pass> {
-        let (colors, depth) = self.spec.targets.views_with_persistence(target, |id| tables.get(&id)?.attachment_for_write(true), written, persistent, force_clear);
+        let (colors, depth) = self.spec.targets.views_with_persistence(target, |id, is_write| tables.get(&id)?.attachment_for_write(is_write), written, persistent, force_clear);
         let (_, pipelines, _, bundle) = self.cached.as_ref().expect("prepared raster pass");
         if let Some((size, side)) = self.spec.draws.first().and_then(|d| scissors(d.decl.module)) {
             let [draw] = self.spec.draws.as_slice() else { return Err(RunnerError::Unsupported("a tile draw must be the only draw of its pass")); };
@@ -75,7 +75,7 @@ impl Render {
                 vertex: vertex_buffer(draw, tables)?.cloned(), args: args_buf.clone(), size, side, step_offset,
             }] });
         }
-        if self.bypass_bundle || (in_loop && self.uses_step) {
+        if self.bypass_bundle {
             let bound: Vec<_> = encode::bound_groups(fixed, groups, tables).cloned().collect();
             let draws = self.spec.draws.iter().zip(pipelines).map(|(draw, pipeline)| {
                 let (at, offset) = (&tables[&draw.decl.args], u64::from(draw.decl.offset_bytes));

@@ -1,5 +1,5 @@
 //! Frame passes a schedule writes: a WGSL template whose holes the schedule fills, bound to the frame's stores by name.
-use crate::{AuthoredCompute, Prog, authored_compute::{compute_extent, compute_repeat, eval_resource_views, lower_trigger, parse_indirect_extent}, emit, fail, program::{AuthoredPass, AuthoredRun, AuthoredTier, DrawTargets, Extent, FrameView, RepeatGroupInfo, ShaderModule, ViewSpec, ViewStore, abi}, shader::{entry_workgroup_bytes, format_stride_mismatch, naga_capabilities, wgsl_reads_frame_clock}, source::Graph};
+use crate::{AuthoredCompute, Prog, authored_compute::{compute_extent, compute_repeat, eval_resource_views, lower_trigger, parse_indirect_extent}, emit, fail, program::{AuthoredPass, AuthoredRun, AuthoredTier, DrawTargets, Extent, FrameView, RepeatGroupInfo, ShaderModule, ViewSpec, ViewStore, abi}, shader::{entry_workgroup_bytes, format_stride_mismatch, naga_capabilities, naga_reads_frame_clock}, source::Graph};
 use emit::{Aov, shade_tiles::Visibility};
 use loft_check::check::Target;
 use loft_ir::{Code, Diag, GpuFeatures, ImageFormat, Res, execution::{BlendMode, CullMode, PassTrigger}};
@@ -25,7 +25,9 @@ pub(crate) struct FramePass<'a> {
 
 #[derive(Clone, Copy)]
 enum Resource { Target(Target), Table(u32), Bake }
+#[derive(Clone)]
 enum Form { Compute { entry: String, extent: ExtentSpec, repeat: u32 }, FullScreen { vertex: String, fragment: String, targets: Option<DrawTargets> } }
+#[derive(Clone)]
 enum ExtentSpec { Groups([u32; 3]), Instances, Pixels, Target(String), Indirect { table: String, offset_bytes: u32 } }
 
 pub(crate) struct Facts<'p> { pub(crate) drawn: u32, pub(crate) edges: Visibility, pub(crate) aov: Aov, pub(crate) paper: Option<&'p str> }
@@ -102,8 +104,8 @@ impl<'a> FramePass<'a> {
                 let (template, form, holes) = Self::classify_body(p, types, src, overrides, decl, &tier.body, &reads, &writes, compute)?;
                 tiers.push(FrameTier { is_default: tier.is_default, requires: tier.requires.clone(), template, form, holes });
             }
-            let def_body = &resources.tiers.iter().find(|t| t.is_default).unwrap_or(&resources.tiers[0]).body;
-            Self::classify_body(p, types, src, overrides, decl, def_body, &reads, &writes, compute)?
+            let def = tiers.iter().find(|t| t.is_default).unwrap_or(&tiers[0]);
+            (def.template.clone(), def.form.clone(), def.holes.clone())
         } else {
             Self::classify_body(p, types, src, overrides, decl, &resources.body, &reads, &writes, compute)?
         };
@@ -296,35 +298,34 @@ impl<'a> FramePass<'a> {
     }
 
     pub(crate) fn lowered(&self, module: &ShaderModule, index: usize) -> Res<AuthoredPass> {
-        self.check_det_cached_clock(module)?;
-        let (run, repeat, bindings, named_bindings, _) = self.lower_form(&self.form, module, None)?;
+        let (run, repeat, bindings, named_bindings, _, _) = self.lower_form(&self.form, module, None)?;
         Ok(self.make_authored(index, run, repeat, bindings, named_bindings, Vec::new()))
     }
 
     pub(crate) fn lowered_tiered(&self, modules: &[(usize, &ShaderModule)]) -> Res<AuthoredPass> {
         let mut authored_tiers = Vec::with_capacity(self.tiers.len());
         for (tier, &(module, m)) in self.tiers.iter().zip(modules) {
-            self.check_det_cached_clock(m)?;
-            let (run, repeat, bindings, named_bindings, shmem) = self.lower_form(&tier.form, m, Some(tier.requires.gpu_features()))?;
+            let (run, repeat, bindings, named_bindings, shmem, det) = self.lower_form(&tier.form, m, Some(tier.requires.gpu_features()))?;
             authored_tiers.push(AuthoredTier {
-                is_default: tier.is_default, module, required_features: tier.requires.gpu_features(),
+                module, required_features: tier.requires.gpu_features(), det,
                 min_workgroup_storage: tier.requires.shmem_bytes.max(shmem), min_storage_binding: tier.requires.storage_binding_bytes,
-                subgroup_size_range: tier.requires.subgroup_size_range, run, repeat, bindings, named_bindings,
+                run, repeat, bindings, named_bindings,
             });
         }
-        let d = authored_tiers.iter().find(|t| t.is_default).unwrap_or(&authored_tiers[0]).clone();
+        let def_idx = self.tiers.iter().position(|t| t.is_default).unwrap_or(0);
+        let d = authored_tiers[def_idx].clone();
         Ok(self.make_authored(d.module, d.run, d.repeat, d.bindings, d.named_bindings, authored_tiers))
     }
 
-    fn check_det_cached_clock(&self, module: &ShaderModule) -> Res<()> {
-        if matches!(self.trigger, Some(PassTrigger::Load | PassTrigger::Dirty { .. })) && self.decl.is_det() && wgsl_reads_frame_clock(&module.wgsl) {
+    fn check_det_cached_clock(&self, ir: &naga::Module, entries: &[usize], tier_is_det: bool) -> Res<()> {
+        if matches!(self.trigger, Some(PassTrigger::Load | PassTrigger::Dirty { .. })) && tier_is_det && naga_reads_frame_clock(ir, entries) {
             return fail(Code::E504, self.decl.label.span, format!("Det pass `{}` with `on load`/`on dirty` reads `time`/`frame_idx`", self.decl.label.name), "remove `time`/`frame_idx` read, mark the pass `nondet`, or run it every frame");
         }
         Ok(())
     }
 
     #[allow(clippy::type_complexity)]
-    fn lower_form(&self, form: &Form, module: &ShaderModule, tier_features: Option<GpuFeatures>) -> Res<(AuthoredRun, u32, Vec<(u32, u32, FrameView)>, Vec<(u32, u32, String)>, u32)> {
+    fn lower_form(&self, form: &Form, module: &ShaderModule, tier_features: Option<GpuFeatures>) -> Res<(AuthoredRun, u32, Vec<(u32, u32, FrameView)>, Vec<(u32, u32, String)>, u32, bool)> {
         let (label, ir, mut entries) = (&self.decl.label.name, &module.naga, vec![]);
         let entry = |name: &str, stage: naga::ShaderStage| ir.entry_points.iter().enumerate().find(|(_, e)| e.name == name && e.stage == stage)
             .ok_or_else(|| self.error(format!("the template has no {stage:?} entry `{name}`"), "name an entry the template declares"));
@@ -345,9 +346,21 @@ impl<'a> FramePass<'a> {
                 (AuthoredRun::FullScreen { vertex: vertex.clone(), fragment: fragment.clone(), targets: targets.clone() }, 1)
             }
         };
-        let caps = tier_features.map_or_else(naga::valid::Capabilities::all, naga_capabilities);
-        let usage = if self.named.is_empty() && !matches!(&run, AuthoredRun::FullScreen { targets: Some(_), .. }) && tier_features.is_none() { None }
-            else { Some(naga::valid::Validator::new(naga::valid::ValidationFlags::all(), caps).validate(ir).map_err(|e| self.error(e.to_string(), "correct the WGSL module"))?) };
+        let det_caps = naga_capabilities(GpuFeatures::all().difference(GpuFeatures::NONDET_FEATURES));
+        let tier_is_det = tier_features.map_or_else(|| self.decl.is_det(), |tf| !tf.requires_nondet());
+        self.check_det_cached_clock(ir, &entries, tier_is_det)?;
+        let caps = tier_features.map_or_else(|| if self.decl.is_det() { det_caps } else { naga::valid::Capabilities::all() }, naga_capabilities);
+        let usage = if self.named.is_empty() && !matches!(&run, AuthoredRun::FullScreen { targets: Some(_), .. }) && tier_features.is_none() && !self.decl.is_det() { None }
+            else {
+                Some(naga::valid::Validator::new(naga::valid::ValidationFlags::all(), caps).validate(ir).map_err(|e| {
+                    if self.decl.is_det() && tier_features.is_none()
+                        && naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all()).validate(ir).is_ok()
+                    {
+                        Diag::new(Code::E504, self.decl.label.span, format!("Det frame pass `{label}` uses non-deterministic GPU capability: {e}"), "mark the pass `nondet` or avoid f16 / float32_atomics / ray_query / coop_matrix")
+                    } else { self.error(e.to_string(), "correct the WGSL module") }
+                })?)
+            };
+        let actual_det = tier_is_det && (tier_features.is_none() || naga::valid::Validator::new(naga::valid::ValidationFlags::all(), det_caps).validate(ir).is_ok());
         let shmem = usage.as_ref().map_or(0, |info| entries.iter().map(|&i| entry_workgroup_bytes(ir, info, i)).max().unwrap_or(0));
         let (mut bindings, mut named_bindings) = (vec![], vec![]);
         for (handle, global) in ir.global_variables.iter() {
@@ -378,7 +391,7 @@ impl<'a> FramePass<'a> {
         if self.writes.contains(&"TileLists") && !matches!(&run, AuthoredRun::Compute { extent: Extent::Pixels { tile }, .. } if *tile == [abi::TILE; 2]) {
             return Err(self.error(format!("TileLists holds {0}x{0} tiles", abi::TILE), format!("dispatch `{label}` over Pixels with @workgroup_size({0}, {0})", abi::TILE)));
         }
-        Ok((run, repeat, bindings, named_bindings, shmem))
+        Ok((run, repeat, bindings, named_bindings, shmem, actual_det))
     }
 }
 

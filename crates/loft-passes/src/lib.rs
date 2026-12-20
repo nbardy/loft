@@ -14,7 +14,7 @@ pub use loft_eval::{ad, eval, lip};
 pub use loft_gltf as gltf;
 pub use loft_parse as parse;
 pub use pipeline::param_key;
-pub use telemetry::{BudgetDiagnostic, BundleBudget, PassBudget, audit_bundle, audit_prepared};
+pub use telemetry::{BudgetDiagnostic, BundleBudget, PassBudget, audit_bundle};
 
 use crate::program::{Draw, Program};
 use eval::{Eval, RowVal, Tables, Val};
@@ -247,13 +247,6 @@ pub struct CompileOptions<'a> {
 }
 impl Default for CompileOptions<'_> {
     fn default() -> Self { Self { overrides: &[], samples: &[], cache: Path::new("target/loft_cache"), aov: emit::Aov::Beauty, features: loft_ir::GpuFeatures::empty(), target: BuildTarget::Portable, det_only: false } }
-}
-impl<'a> CompileOptions<'a> {
-    pub fn with_cache(mut self, cache: &'a Path) -> Self { self.cache = cache; self }
-    pub fn with_aov(mut self, aov: emit::Aov) -> Self { self.aov = aov; self }
-    pub fn with_features(mut self, features: loft_ir::GpuFeatures) -> Self { self.features = features; self }
-    pub fn with_target(mut self, target: BuildTarget) -> Self { self.target = target; self }
-    pub fn with_det_only(mut self, det_only: bool) -> Self { self.det_only = det_only; self }
 }
 
 pub fn compile_with(src: &Graph, opts: &CompileOptions<'_>) -> Res<(Program, Report, Compiled)> { pipeline::compile(src, opts) }

@@ -1,7 +1,7 @@
 use crate::{
     AuthoredCompute, Prog, arg, emit, fail, program::ViewSpec,
     renderer_bundle::{after_pass, assign_pass, repeat_pass},
-    shader::{attach_dirty_tables, entry_workgroup_bytes, format_stride_mismatch, naga_capabilities, naga_module, naga_module_from_ir, pass_determinism, push_module, push_table, record_views, wgsl_reads_frame_clock},
+    shader::{attach_dirty_tables, entry_workgroup_bytes, format_stride_mismatch, naga_capabilities, naga_module, naga_module_from_ir, naga_reads_frame_clock, parse_wgsl, pass_determinism, push_module, push_table, record_views},
     source::Graph,
 };
 use loft_emit::{bake_tex::SAMPLE_TEXTURE_PREFIX, naga_ir};
@@ -279,15 +279,17 @@ impl AuthoredCompute {
         let (pass_det, pass_tol) = (decl.is_det(), decl.tolerance());
         let (mut next, wave) = (self.bundle.passes.last().map_or(0, after_pass), self.bundle.passes.len().try_into().map_err(|_| err("too many compute passes".into()))?);
         let (emitted_ids, combined_tier) = if !resources.tiers.is_empty() {
-            let (mut choices, mut combined) = (Vec::with_capacity(resources.tiers.len()), if pass_det { Determinism::Det } else { Determinism::NonDet });
+            let (mut choices, mut combined) = (Vec::with_capacity(resources.tiers.len()), Determinism::Det);
             for tier in &resources.tiers {
-                let (tp, td) = self.lower_stmts(p, types, src, overrides, decl, &tier.body.stmts, rows, &allowed, features, Some(&tier.requires), pass_det && cached)?;
-                if !td.is_det() { combined = Determinism::NonDet; }
-                choices.push((tier.requires.clone(), tp));
+                let tier_det_cap = !tier.requires.gpu_features().requires_nondet();
+                let (tp, td) = self.lower_stmts(p, types, src, overrides, decl, &tier.body.stmts, rows, &allowed, features, Some(&tier.requires), tier_det_cap && cached)?;
+                let this_det = tier_det_cap && td.is_det();
+                if !this_det { combined = Determinism::NonDet; }
+                choices.push((tier.requires.clone(), tp, this_det));
             }
             let (group_id, mut ir_choices, mut all_ids) = (self.execution.variant_groups.len() as u32, Vec::with_capacity(choices.len()), Vec::new());
-            for (req, tp) in choices {
-                let choice_ids = self.emit_passes(tp, &mut next, wave, &decl.label.name, &views, true, pass_det && combined.is_det(), pass_tol);
+            for (req, tp, this_det) in choices {
+                let choice_ids = self.emit_passes(tp, &mut next, wave, &decl.label.name, &views, true, this_det, pass_tol);
                 all_ids.extend_from_slice(&choice_ids);
                 ir_choices.push(VariantChoice { required_features: req.gpu_features(), min_workgroup_storage: req.shmem_bytes, min_storage_binding: req.storage_binding_bytes, passes: choice_ids });
             }
@@ -383,15 +385,24 @@ impl AuthoredCompute {
                     None => (DispatchExtent::Fixed(compute_extent(p, types, overrides, extent_expr)?), false),
                 })
             };
-            let (entry, dispatch, wgsl, mut bindings, converted, tier, shmem, eff_feat) = match (callee.name.as_str(), call_args.as_slice()) {
+            let (entry, dispatch, wgsl, ir, mut bindings, converted, tier, shmem, eff_feat) = match (callee.name.as_str(), call_args.as_slice()) {
                 ("dispatch", [Arg { value: Expr { kind: ExprKind::String(file), .. }, .. }, Arg { value: Expr { kind: ExprKind::String(entry), .. }, .. }, extent]) => {
                     let (dispatch, indirect) = parse_dispatch(&extent.value, &mut all_mapped)?;
                     let (file, entry) = (serde_json::from_str::<String>(file).map_err(|e| err(format!("invalid WGSL file literal: {e}")))?, serde_json::from_str::<String>(entry).map_err(|e| err(format!("invalid WGSL entry literal: {e}")))?);
                     let path = src.source_path(decl.label.span.file).with_file_name(file);
                     let source = std::fs::read_to_string(&path).map_err(|e| err(format!("{}: {e}", path.display())))?;
                     let tier_feat = tier_caps.map_or(host_features, TierRequirements::gpu_features);
-                    let (entry, wgsl, bindings, shmem) = link_raw_compute(&source, &entry, allowed, &self.bundle.tables, !multi && !indirect, tier_caps.map(TierRequirements::gpu_features), host_features).map_err(err)?;
-                    (entry, dispatch, wgsl, bindings, Vec::new(), if tier_caps.is_some() && decl.is_det() { Determinism::Det } else { Determinism::NonDet }, shmem, tier_feat)
+                    let (entry, wgsl, ir, bindings, shmem) = link_raw_compute(&source, &entry, allowed, &self.bundle.tables, !multi && !indirect, tier_caps.map(TierRequirements::gpu_features), host_features).map_err(err)?;
+                    let tier_det_cap = tier_caps.is_some_and(|req| !req.gpu_features().requires_nondet());
+                    let consumes_nondet = bindings.iter()
+                        .filter(|b| matches!(b.access, BindAccess::ReadStorage | BindAccess::SampledTex))
+                        .find_map(|b| self.producers.get(&b.resource).copied())
+                        .or_else(|| dispatch.indirect_source().and_then(|(buf, _)| self.producers.get(&buf).copied()));
+                    if tier_det_cap && decl.is_det() && let Some(prod) = consumes_nondet {
+                        return Err(Diag::new(Code::E504, decl.label.span, format!("Det dispatch `{}` consumes a NonDet table", decl.label.name), "use a Det producer or tag the consumer nondet").note(prod, "NonDet producer"));
+                    }
+                    let tier = if tier_det_cap && consumes_nondet.is_none() { Determinism::Det } else { Determinism::NonDet };
+                    (entry, dispatch, wgsl, ir, bindings, Vec::new(), tier, shmem, tier_feat)
                 }
                 ("compute", args) => {
                     let (bad, mut named) = (|| err("write compute(entry: kernel_name, extent: n, parameter: value, ...)".into()), BTreeMap::new());
@@ -446,7 +457,7 @@ impl AuthoredCompute {
                             used_pairs.insert((ea.id, BindAccess::SampledTex));
                         }
                         if !multi && !indirect && used_pairs.len() != expected_pairs.len() { return Err(bad()); }
-                        ("main".into(), dispatch, module.wgsl, bindings, converted, kernel.tier, shmem, tier_feat)
+                        ("main".into(), dispatch, module.wgsl, module.naga, bindings, converted, kernel.tier, shmem, tier_feat)
                     } else {
                         let f = p.fns.get(entry).copied().ok_or_else(|| err(format!("unknown kernel {entry}")))?;
                         if !matches!(f.shader_stage()?, Some(ShaderStage::Compute(_))) { return Err(err(format!("{entry} needs a compute attribute"))); }
@@ -468,12 +479,12 @@ impl AuthoredCompute {
                         let shmem = entry_workgroup_bytes(&module.naga, &info, 0);
                         let bindings = reflect_compute(&module.naga, info.get_entry_point(0), allowed, &self.bundle.tables, |sp, n| if sp == naga::AddressSpace::Handle { n.strip_prefix(SAMPLE_TEXTURE_PREFIX) } else { tables.get(n).copied() }, !multi && !indirect).map_err(err)?;
                         for b in &bindings { if let Some(prod) = self.producers.get(&b.resource) { return Err(Diag::new(Code::E504, decl.label.span, format!("Det compute entry {entry} consumes a NonDet table"), "use a Det producer").note(*prod, "NonDet producer")); } }
-                        ("main".into(), dispatch, module.wgsl, bindings, Vec::new(), Determinism::Det, shmem, tier_caps.map_or(GpuFeatures::empty(), TierRequirements::gpu_features))
+                        ("main".into(), dispatch, module.wgsl, module.naga, bindings, Vec::new(), Determinism::Det, shmem, tier_caps.map_or(GpuFeatures::empty(), TierRequirements::gpu_features))
                     }
                 }
                 _ => return Err(err("write dispatch(\"module.wgsl\", \"entry\", extent) or compute(entry: kernel, extent: n, ...)".into())),
             };
-            if forbid_clock && tier.is_det() && wgsl_reads_frame_clock(&wgsl) { return clock_err(""); }
+            if forbid_clock && tier.is_det() && naga_reads_frame_clock(&ir, &[]) { return clock_err(""); }
             bindings.sort_by_key(|b| (b.group, b.slot));
             for b in &bindings { all_mapped.insert((b.resource, b.access)); }
             if !tier.is_det() { combined_tier = Determinism::NonDet; }
@@ -546,17 +557,18 @@ fn compute_argument(p: &Prog<'_>, types: &mut Vec<Ty>, overrides: &[(String, f64
     })
 }
 
-fn link_raw_compute(source: &str, entry: &str, allowed: &BTreeMap<&str, AllowedEntry>, tables: &[TableDecl], require_all: bool, tier_features: Option<GpuFeatures>, host_features: GpuFeatures) -> Result<(String, String, Vec<PassBinding>, u32), String> {
+fn link_raw_compute(source: &str, entry: &str, allowed: &BTreeMap<&str, AllowedEntry>, tables: &[TableDecl], require_all: bool, tier_features: Option<GpuFeatures>, host_features: GpuFeatures) -> Result<(String, String, naga::Module, Vec<PassBinding>, u32), String> {
     use naga::{ShaderStage, valid};
-    let mut ir = naga::front::wgsl::parse_str(source).map_err(|e| e.emit_to_string(source))?;
     let caps = tier_features.map_or_else(|| naga_capabilities(host_features) | valid::Capabilities::SUBGROUP | valid::Capabilities::SHADER_FLOAT32_ATOMIC, naga_capabilities);
+    let mut ir = parse_wgsl(source, caps).map_err(|e| e.emit_to_string(source))?;
     let validate = |ir: &naga::Module| valid::Validator::new(valid::ValidationFlags::all(), caps).validate(ir).map_err(|e| e.emit_to_string(source));
     let entry_index = ir.entry_points.iter().position(|ep| ep.stage == ShaderStage::Compute && ep.name == entry).ok_or_else(|| format!("WGSL has no compute entry {entry}"))?;
     let info = validate(&ir)?;
     let (shmem, bindings) = (entry_workgroup_bytes(&ir, &info, entry_index), reflect_compute(&ir, info.get_entry_point(entry_index), allowed, tables, |_, name| Some(name), require_all)?);
     ir.entry_points.retain(|ep| ep.stage == ShaderStage::Compute && ep.name == entry);
     let (_, exported) = crate::shader::wgsl_entries(&ir).next().expect("selected compute entry");
-    Ok((exported, naga_ir::to_wgsl(&ir, &validate(&ir)?).map_err(|e| e.to_string())?, bindings, shmem))
+    let wgsl = naga_ir::to_wgsl(&ir, &validate(&ir)?).map_err(|e| e.to_string())?;
+    Ok((exported, wgsl, ir, bindings, shmem))
 }
 
 fn reflect_compute<'a>(ir: &'a naga::Module, usage: &naga::valid::FunctionInfo, allowed: &BTreeMap<&str, AllowedEntry>, tables: &[TableDecl], resource_name: impl Fn(naga::AddressSpace, &'a str) -> Option<&'a str>, require_all: bool) -> Result<Vec<PassBinding>, String> {

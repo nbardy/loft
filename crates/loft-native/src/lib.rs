@@ -37,7 +37,7 @@ pub struct Loaded {
     frame_table: Option<TableId>, runner: Mutex<Runner>, id: InstanceId, kind_tables: Vec<TableId>,
     named_tables: BTreeMap<String, TableId>, pass_waves: Vec<(String, u16, bool)>,
     twin_sources: Vec<naga::Module>, luts: Vec<f32>, kind_words: Vec<[u32; 4]>,
-    params: Mutex<(Vec<f32>, bool)>, color: Option<(wgpu::Texture, wgpu::TextureView)>,
+    params: Mutex<Vec<f32>>, color: Option<(wgpu::Texture, wgpu::TextureView)>,
     planes: Option<[TableId; 2]>, clock: Option<Clock>, load_report: LoadReport,
     pub stats: LoadStats, pub precision: loft_ir::precision::Resolved,
 }
@@ -241,7 +241,7 @@ impl Loaded {
             frame_table: plan.bundle.resources.frame.as_ref().map(|f| f.main), runner: Mutex::new(runner), id,
             kind_tables: plan.bundle.rows.values().copied().collect(), named_tables: plan.named_tables, pass_waves: plan.pass_waves,
             twin_sources: p.kinds.iter().map(|k| p.modules[k.module].naga.clone()).collect(), luts: p.luts.clone(),
-            kind_words: p.kind_words().collect(), params: Mutex::new((p.params.clone(), false)), color, planes: plan.planes, load_report,
+            kind_words: p.kind_words().collect(), params: Mutex::new(p.params.clone()), color, planes: plan.planes, load_report,
             clock: (g.timestamps && queries > 0).then(|| Clock::new(g, queries)), stats, precision: plan.precision,
         })
     }
@@ -265,10 +265,10 @@ impl Loaded {
 
     pub fn set_param_word(&self, word: usize, value: f32) -> Result<(), String> {
         let mut params = self.params.lock().unwrap();
-        let slot = params.0.get_mut(word).ok_or("unknown parameter word")?;
+        let slot = params.get_mut(word).ok_or("unknown parameter word")?;
         if slot.to_bits() != value.to_bits() {
             self.runner.lock().unwrap().set_param(self.id, ParamId(word as u32), &[value]).map_err(runner_error)?;
-            (*slot, params.1) = (value, true);
+            *slot = value;
         }
         Ok(())
     }
@@ -276,7 +276,6 @@ impl Loaded {
     pub fn write_table(&self, name: &str, offset: u64, bytes: &[u8]) -> Result<(), String> {
         let &tid = self.named_tables.get(name).ok_or_else(|| format!("unknown table `{name}`"))?;
         self.runner.lock().unwrap().write_table_bytes(self.id, tid, offset, bytes).map_err(runner_error)?;
-        self.params.lock().unwrap().1 = true;
         Ok(())
     }
 
@@ -303,7 +302,7 @@ impl Loaded {
     pub fn try_frame_omitting(&self, g: &Gpu, t: f32, samples: u32, omit_waves: &[u16]) -> Result<u32, String> { self.submit_frame(g, t, samples, self.clock.as_ref(), omit_waves, false).map(|s| s.0) }
 
     fn submit_frame(&self, g: &Gpu, t: f32, samples: u32, clock: Option<&Clock>, omit_waves: &[u16], camera_cut: bool) -> Result<(u32, wgpu::SubmissionIndex), String> {
-        let (mut params, mut runner) = (self.params.lock().unwrap(), self.runner.lock().unwrap());
+        let mut runner = self.runner.lock().unwrap();
         let uniform = |table| { let mut b = frame_bytes(self.camera, self.sun, self.size, t, Some(table) != self.frame_table, self.light_view); b[SAMPLES].copy_from_slice(&samples.to_le_bytes()); b };
         let options = FrameOptions { uniform: Some(&uniform), timestamps: clock.map(|c| &c.set), omit_waves, camera_cut, ..Default::default() };
         let (report, submission) = g.try_submit(|enc| match &self.color {
@@ -311,7 +310,6 @@ impl Loaded {
             None => runner.encode_compute(self.id, enc, t.into(), options),
         }.map_err(runner_error))?;
         if let Some(clock) = clock { *clock.coverage.lock().unwrap() = (report.timestamp_required, Vec::new()); }
-        params.1 = false;
         Ok((report.commands, submission))
     }
 
@@ -387,7 +385,7 @@ impl Loaded {
         let src_rows = self.runner.lock().unwrap().export_buffer(self.id, rows).ok_or("missing rows table")?;
         let (bundle, rows, output) = loft_passes::bundle::lower_twin(
             self.twin_sources[k].clone(), &self.luts, self.kind_words[k], src_rows.size(),
-            param_words(&self.params.lock().unwrap().0), frame_bytes(self.camera, self.sun, self.size, 0., false, self.light_view), samples,
+            param_words(&self.params.lock().unwrap()), frame_bytes(self.camera, self.sun, self.size, 0., false, self.light_view), samples,
         )?;
         let mut runner = g.attach_runner();
         let id = runner.load_bundle(&bundle).map_err(runner_error)?;

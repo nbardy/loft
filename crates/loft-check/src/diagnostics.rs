@@ -263,7 +263,7 @@ pub fn attribute_kind_lipschitz(p: &Prog<'_>, kind: &KindDecl, src: Option<&Sour
         local_l: local_l.is_finite().then_some(local_l), unbounded: !local_l.is_finite(), reason,
     }).collect();
     Some(LipschitzAttribution {
-        kind: p.kind_identity(&kind.name.name),
+        kind: p.symbol_identity(&kind.name.name),
         estimated_l: out.lip.is_finite().then_some(out.lip),
         exceeds_threshold: !out.lip.is_finite() || out.lip > threshold,
         top_contributors,

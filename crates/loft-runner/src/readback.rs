@@ -16,8 +16,8 @@ struct RingSlot { buffer: wgpu::Buffer, pending: Option<(u64, SlotDone)> }
 enum RingKind {
     Buffer { byte_size: u64 },
     Texture {
-        width: u32, height: u32, layers: u32, aspect: wgpu::TextureAspect,
-        bpp: u32, used_row: u32, pitch: u32, output: ReadbackFormat,
+        width: u32, height: u32, layers: u32, format: wgpu::TextureFormat, aspect: wgpu::TextureAspect,
+        bpp: u32, used_row: u32, pitch: u32, output: ReadbackFormat, swap_rb: bool,
     },
 }
 
@@ -33,7 +33,7 @@ impl ReadbackRing {
         if slot_count == 0 || byte_size == 0 || !byte_size.is_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT) {
             return Err(RunnerError::AbiMismatch);
         }
-        if byte_size > device.limits().max_buffer_size { return Err(RunnerError::Capacity); }
+        if byte_size > device.limits().max_buffer_size || byte_size > u64::from(u32::MAX) { return Err(RunnerError::Capacity); }
         Ok(Self::new_ring(device, byte_size, slot_count, "readback buffer ring", RingKind::Buffer { byte_size }))
     }
 
@@ -46,12 +46,23 @@ impl ReadbackRing {
         }
         let aspect = texture_aspect(format);
         let bpp = format.block_copy_size(Some(aspect)).ok_or(RunnerError::AbiMismatch)?;
-        if output == ReadbackFormat::Rgb8 && bpp != 4 { return Err(RunnerError::AbiMismatch); }
+        let swap_rb = match output {
+            ReadbackFormat::Raw => false,
+            ReadbackFormat::Rgb8 => {
+                if format == wgpu::TextureFormat::Rgba8Unorm || format == wgpu::TextureFormat::Rgba8UnormSrgb {
+                    false
+                } else if format == wgpu::TextureFormat::Bgra8Unorm || format == wgpu::TextureFormat::Bgra8UnormSrgb {
+                    true
+                } else {
+                    return Err(RunnerError::AbiMismatch);
+                }
+            }
+        };
         let used_row = width.checked_mul(bpp).ok_or(RunnerError::Capacity)?;
         let pitch = used_row.checked_next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT).ok_or(RunnerError::Capacity)?;
         let total = u64::from(pitch).checked_mul(u64::from(height)).and_then(|v| v.checked_mul(u64::from(layers))).ok_or(RunnerError::Capacity)?;
         if total > device.limits().max_buffer_size { return Err(RunnerError::Capacity); }
-        Ok(Self::new_ring(device, total, slot_count, "readback texture ring", RingKind::Texture { width, height, layers, aspect, bpp, used_row, pitch, output }))
+        Ok(Self::new_ring(device, total, slot_count, "readback texture ring", RingKind::Texture { width, height, layers, format, aspect, bpp, used_row, pitch, output, swap_rb }))
     }
 
     pub fn for_texture_rgb512(device: &wgpu::Device, batch_layers: u32) -> Result<Self> {
@@ -81,12 +92,11 @@ impl ReadbackRing {
     }
 
     pub fn enqueue_texture(&mut self, encoder: &mut wgpu::CommandEncoder, texture: &wgpu::Texture, mip_level: u32) -> Result<u64> {
-        let RingKind::Texture { width, height, layers, aspect, bpp, used_row, pitch, output } = self.kind else {
+        let RingKind::Texture { width, height, layers, format, aspect, bpp, used_row, pitch, output, swap_rb } = self.kind else {
             return Err(RunnerError::AbiMismatch);
         };
         if !texture.usage().contains(wgpu::TextureUsages::COPY_SRC) || texture.sample_count() != 1
-            || mip_level >= texture.mip_level_count() || texture.format().block_dimensions() != (1, 1)
-            || texture.format().block_copy_size(Some(texture_aspect(texture.format()))) != Some(bpp)
+            || mip_level >= texture.mip_level_count() || texture.format() != format
         { return Err(RunnerError::AbiMismatch); }
         let ext = texture.size().mip_level_size(mip_level, texture.dimension());
         if (ext.width, ext.height, ext.depth_or_array_layers) != (width, height, layers) { return Err(RunnerError::AbiMismatch); }
@@ -100,7 +110,7 @@ impl ReadbackRing {
             ),
             move |seq, bytes| ReadbackFrame {
                 seq, width, height, layers, bytes_per_pixel: out_bpp,
-                data: unpack_texture_rows(bytes, pitch as usize, used_row as usize, output),
+                data: unpack_texture_rows(bytes, pitch as usize, used_row as usize, output, swap_rb),
             },
         )
     }
@@ -161,7 +171,7 @@ fn texture_aspect(format: wgpu::TextureFormat) -> wgpu::TextureAspect {
     if format == wgpu::TextureFormat::Depth32Float { wgpu::TextureAspect::DepthOnly } else { wgpu::TextureAspect::All }
 }
 
-fn unpack_texture_rows(padded: &[u8], pitch: usize, used: usize, output: ReadbackFormat) -> Vec<u8> {
+fn unpack_texture_rows(padded: &[u8], pitch: usize, used: usize, output: ReadbackFormat, swap_rb: bool) -> Vec<u8> {
     let rows = padded.len() / pitch;
     match output {
         ReadbackFormat::Raw => {
@@ -172,7 +182,9 @@ fn unpack_texture_rows(padded: &[u8], pitch: usize, used: usize, output: Readbac
         ReadbackFormat::Rgb8 => {
             let mut out = Vec::with_capacity(rows * (used / 4) * 3);
             for row in padded.chunks_exact(pitch) {
-                for px in row[..used].chunks_exact(4) { out.extend_from_slice(&px[..3]); }
+                for px in row[..used].chunks_exact(4) {
+                    if swap_rb { out.extend_from_slice(&[px[2], px[1], px[0]]); } else { out.extend_from_slice(&px[..3]); }
+                }
             }
             out
         }
@@ -207,7 +219,7 @@ pub fn read_texture(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::
         wgpu::TexelCopyBufferInfo { buffer: read, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(pitch), rows_per_image: Some(extent.height) } },
         extent,
     ))?;
-    Ok(unpack_texture_rows(&padded, pitch as usize, used as usize, ReadbackFormat::Raw))
+    Ok(unpack_texture_rows(&padded, pitch as usize, used as usize, ReadbackFormat::Raw, false))
 }
 
 #[cfg(not(target_arch = "wasm32"))]

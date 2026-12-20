@@ -61,12 +61,17 @@ impl Runner {
             if instance.viewport != [width, height] { (instance.viewport, instance.pending_flags) = ([width, height], instance.pending_flags | VIEWPORT_RESIZED); }
             return Ok(());
         }
+        let targets: Vec<_> = view_targets.iter().map(|vt| {
+            let ext = vt.scaled_extent(width, height);
+            let t = instance.tables.get(&vt.table).ok_or(RunnerError::UnknownResource)?;
+            storage::validate_table_image_resize(&device, t, ext)?;
+            Ok((vt.table, ext))
+        }).collect::<Result<_>>()?;
         let epoch = interop::next_epoch(instance.resource_epoch)?;
-        for vt in view_targets {
-            let [tw, th] = vt.scaled_extent(width, height);
-            let t = instance.tables.get_mut(&vt.table).ok_or(RunnerError::UnknownResource)?;
+        for (tid, [tw, th]) in targets {
+            let t = instance.tables.get_mut(&tid).ok_or(RunnerError::UnknownResource)?;
             storage::recreate_table_image(&device, t, Some([tw, th]))?;
-            if let Some(d) = instance.decl.resources.textures.iter_mut().find(|d| d.table == vt.table) { d.extent = [tw, th, 1]; }
+            if let Some(d) = instance.decl.resources.textures.iter_mut().find(|d| d.table == tid) { d.extent = [tw, th, 1]; }
             (t.epoch, t.content_epoch) = (epoch, t.content_epoch.saturating_add(1));
         }
         (instance.viewport, instance.resource_epoch) = ([width, height], epoch);

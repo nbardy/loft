@@ -2,10 +2,10 @@
 
 ## Composable BSDF Lobes (`stdlib::materials::bsdf`, prelude)
 - Stock lobes omit trailing `(n, v, l)` (the compiler supplies them):
-  - `lambert(albedo)` · `ggx(albedo, rough, metal)` · `coat(rough, weight)` · `sheen(color, rough)` · `sss(color, wrap)` · `film(ior, thick)` · `emit_lobe(rgb)`
-  - Bump variants take `v4(tilt_xyz, height)` from `stdlib::noise::pattern`: `ggx_bump`, `coat_bump`, `sheen_bump`, `velvet_bump`, `fabric_bsdf`.
+  - `lambert(albedo)` · `ggx(albedo, rough, metal)` · `coat(weight, rough)` · `sheen(color, rough)` · `sss(color, wrap)` · `film(weight, ior, thickness_nm)` · `emit_lobe(rgb)`
+  - Bump variants take `tilt: rgb` (`bump.xyz` from `stdlib::noise::pattern`): `ggx_bump`, `coat_bump`, `sheen_bump`, `velvet_bump`, `fabric_bsdf`.
 - Combine lobes with `+`, `mix_bsdf(a, b, t)`, or `select(false_b, true_b, cond)`.
-- Custom `@lobe` functions end with `(..., n: rgb, v: rgb, l: rgb) -> rgb`.
+- Custom lobes use `[pub] lobe name(..., n: rgb, v: rgb, l: rgb) { v4(brdf_cos, trans) }`.
 - Avoid plastic/clay surfaces: give sky-facing surfaces roughness variation + normal micro-structure (or use `RasterPbr` / `openpbr`).
 
 ## SOTA BSDF Modules (`stdlib::materials`)

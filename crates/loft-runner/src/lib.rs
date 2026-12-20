@@ -168,7 +168,9 @@ impl Runner {
 
     pub fn set_table_active(&mut self, id: InstanceId, table: TableId, n: u32) -> Result<()> {
         let table = self.instance(id)?.table_mut(table)?;
-        table.bytes()?;
+        if !matches!(table.resource, Resource::Buffer(Some(_)) | Resource::PingPongBuffer(_) | Resource::SlabBuffer { .. }) {
+            return Err(RunnerError::AbiMismatch);
+        }
         table.set_active(n)
     }
 

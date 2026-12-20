@@ -58,8 +58,8 @@ pub struct RepeatGroupInfo { pub id: u32, pub max_iters: u32, pub cond: Option<(
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct AuthoredTier {
-    pub is_default: bool, pub module: usize, pub required_features: loft_ir::GpuFeatures,
-    pub min_workgroup_storage: u32, pub min_storage_binding: u64, pub subgroup_size_range: [u32; 2],
+    pub module: usize, pub required_features: loft_ir::GpuFeatures, pub det: bool,
+    pub min_workgroup_storage: u32, pub min_storage_binding: u64,
     pub run: AuthoredRun, pub repeat: u32, pub bindings: Vec<(u32, u32, FrameView)>, pub named_bindings: Vec<(u32, u32, String)>,
 }
 

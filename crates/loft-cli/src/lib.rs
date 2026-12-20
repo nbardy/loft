@@ -131,10 +131,7 @@ pub fn write(path: &Path, bytes: &[u8]) -> Result<(), Failure> {
 }
 
 pub fn live_names<'a>(prog: &'a loft_passes::Prog<'_>) -> impl Iterator<Item = &'a str> {
-    use loft_parse::ast::TyExpr;
-    prog.consts.iter().filter_map(|(&name, c)| {
-        (c.comptime && matches!(&c.ty, Some(TyExpr::Name(n)) if n.name == "f32")).then_some(name)
-    })
+    prog.continuous_params().map(|(name, _)| name)
 }
 
 #[cfg(test)]

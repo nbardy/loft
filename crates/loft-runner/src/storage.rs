@@ -19,7 +19,11 @@ pub fn allocations<'a>(b: &'a Bundle, limits: &wgpu::Limits) -> Result<Vec<(&'a 
 }
 
 pub fn allocations_with_execution<'a>(b: &'a Bundle, limits: &wgpu::Limits, exec: &Execution) -> Result<Vec<(&'a TableDecl, u32, Allocation)>> {
-    let roles = resolve_roles(b)?;
+    allocations_active(b, limits, exec, &BTreeSet::new())
+}
+
+pub(crate) fn allocations_active<'a>(b: &'a Bundle, limits: &wgpu::Limits, exec: &Execution, inactive: &BTreeSet<PassId>) -> Result<Vec<(&'a TableDecl, u32, Allocation)>> {
+    let roles = resolve_roles(b, inactive)?;
     let mut samplers: BTreeMap<_, _> = exec.samplers.iter().map(|s| (s.table, *s)).collect();
     if samplers.len() != exec.samplers.len() { return Err(RunnerError::AbiMismatch); }
     let (mut seen, mut out) = (BTreeSet::new(), Vec::new());
@@ -37,7 +41,7 @@ pub fn allocations_with_execution<'a>(b: &'a Bundle, limits: &wgpu::Limits, exec
         let alloc = match role {
             Role::Buffer if t.lifetime == TableLifetime::External => Allocation::ExternalBuffer,
             Role::Buffer if t.lifetime == TableLifetime::PingPong => Allocation::PingPongBuffer(bounds(t, t.capacity, limits)?),
-            Role::Buffer => buffer_allocation(b, exec, t, limits)?,
+            Role::Buffer => buffer_allocation(b, exec, t, limits, inactive)?,
             Role::Texture => Allocation::Texture,
             Role::Attachment(mut desc) => {
                 if (desc.extent[0] == 0 || desc.extent[1] == 0) && exec.view_target(t.id).is_some() {
@@ -58,7 +62,7 @@ pub fn allocations_with_execution<'a>(b: &'a Bundle, limits: &wgpu::Limits, exec
     Ok(out)
 }
 
-fn resolve_roles(bundle: &Bundle) -> Result<BTreeMap<TableId, Role>> {
+fn resolve_roles(bundle: &Bundle, inactive: &BTreeSet<PassId>) -> Result<BTreeMap<TableId, Role>> {
     let tables: BTreeMap<_, _> = bundle.tables.iter().map(|t| (t.id, t.lifetime)).collect();
     let mut roles = BTreeMap::new();
     for t in &bundle.resources.textures {
@@ -89,7 +93,7 @@ fn resolve_roles(bundle: &Bundle) -> Result<BTreeMap<TableId, Role>> {
             None | Some(Role::HostAttachment | Role::Buffer | Role::Texture | Role::Sampler | Role::AccelerationStructure) => Err(RunnerError::AbiMismatch),
         }
     };
-    for pass in passes(&bundle.passes) {
+    for pass in passes(&bundle.passes).filter(|p| !inactive.contains(&p.id)) {
         match &pass.run {
             PassRun::Compute { .. } | PassRun::ComputeFusedTicks { .. } | PassRun::ComputeNonDetTicks { .. } | PassRun::PassLoop { .. } => {}
             PassRun::GenerateMips { texture } => assign(&mut roles, *texture, Role::Texture)?,
@@ -113,18 +117,22 @@ fn resolve_roles(bundle: &Bundle) -> Result<BTreeMap<TableId, Role>> {
     Ok(roles)
 }
 
-fn buffer_allocation(b: &Bundle, exec: &Execution, t: &TableDecl, limits: &wgpu::Limits) -> Result<Allocation> {
+fn buffer_allocation(b: &Bundle, exec: &Execution, t: &TableDecl, limits: &wgpu::Limits, inactive: &BTreeSet<PassId>) -> Result<Allocation> {
     let total_size = u64::from(t.capacity) * u64::from(t.stride_bytes);
     if matches!(t.lifetime, TableLifetime::DynamicArena { max_rows } if t.capacity > max_rows) { return Err(RunnerError::Capacity); }
     if total_size <= limits.max_buffer_size { return Ok(Allocation::Buffer(total_size)); }
-    if !matches!(t.lifetime, TableLifetime::Static | TableLifetime::Transient) { return Err(RunnerError::Capacity); }
+    if !matches!(t.lifetime, TableLifetime::Static | TableLifetime::Transient) || b.state.as_ref().is_some_and(|s| s.table == t.id) {
+        return Err(RunnerError::Capacity);
+    }
     let align = u64::from(limits.min_storage_buffer_offset_alignment).max(4);
     let slab_size = (SLAB_SIZE.min(limits.max_buffer_size).min(limits.max_storage_buffer_binding_size) / align) * align;
     if slab_size == 0 || total_size == 0 { return Err(RunnerError::Capacity); }
     let views: BTreeMap<_, _> = exec.ranges.iter().map(|r| ((r.pass, r.group, r.slot), (r.offset, r.size))).collect();
-    for pass in passes(&b.passes) {
+    for pass in passes(&b.passes).filter(|p| !inactive.contains(&p.id)) {
         match &pass.run {
             PassRun::Compute { dispatch: DispatchExtent::Indirect { buf, .. }, .. } if *buf == t.id => return Err(RunnerError::Capacity),
+            PassRun::ComputeFusedTicks { instances, .. } | PassRun::ComputeNonDetTicks { instances, .. } if *instances == t.id => return Err(RunnerError::Capacity),
+            PassRun::PassLoop { cond_buf: Some((buf, _)), .. } if *buf == t.id => return Err(RunnerError::Capacity),
             PassRun::RenderBundle { draws, .. } if draws.iter().any(|d| d.args == t.id || d.vertex == Some(t.id) || d.index == Some(t.id)) => return Err(RunnerError::Capacity),
             PassRun::Compute { .. } | PassRun::ComputeFusedTicks { .. } | PassRun::ComputeNonDetTicks { .. }
             | PassRun::RenderBundle { .. } | PassRun::PassLoop { .. } | PassRun::GenerateMips { .. } => {}
@@ -178,6 +186,32 @@ pub(crate) fn recreate_attachment(d: &wgpu::Device, desc: TextureDecl, ping_pong
     let td = attachment(desc, &d.limits())?;
     let view = || d.create_texture(&td).create_view(&Default::default());
     Ok(if ping_pong { Resource::PingPongAttachment([view(), view()], desc) } else { Resource::Attachment(view(), desc) })
+}
+
+/// Pre-validate a resize target before mutating any table or epoch.
+pub(crate) fn validate_table_image_resize(d: &wgpu::Device, t: &crate::Table, [w, h]: [u32; 2]) -> Result<()> {
+    let limits = d.limits();
+    if w == 0 || h == 0 || w.max(h) > limits.max_texture_dimension_2d { return Err(RunnerError::Capacity); }
+    match &t.resource {
+        Resource::Attachment(_, desc) | Resource::PingPongAttachment(_, desc) => {
+            let mut next = *desc;
+            next.extent = [w, h, 1];
+            attachment(next, &limits)?;
+        }
+        Resource::Texture(TextureBinding::Bound(c, _)) => {
+            let (max_side, limit) = match c.0.dim {
+                wgpu::TextureDimension::D3 => (w.max(h).max(c.0.size.depth_or_array_layers), limits.max_texture_dimension_3d),
+                wgpu::TextureDimension::D1 | wgpu::TextureDimension::D2 => (w.max(h), limits.max_texture_dimension_2d),
+            };
+            let max_mips = u32::BITS - max_side.leading_zeros();
+            if max_side > limit || c.0.mips > max_mips { return Err(RunnerError::Capacity); }
+        }
+        Resource::Buffer(_) | Resource::PingPongBuffer(_) | Resource::SlabBuffer { .. }
+        | Resource::Texture(TextureBinding::Vacant | TextureBinding::Declared(_))
+        | Resource::Sampler(_) | Resource::AccelerationStructure(_)
+        | Resource::VacantAccelerationStructure | Resource::HostAttachment => {}
+    }
+    Ok(())
 }
 
 /// Recreate a texture or attachment resource zeroed, optionally updating its 2D `[width, height]`.

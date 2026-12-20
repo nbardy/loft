@@ -22,7 +22,7 @@
 - **Targets:** `target Name: rgba16float view [msaa 4] [persistent[(reset: cut)]] [ping_pong]`.
   - `persistent` pre-seeds `available` (no `E505`), uses `LoadOp::Load`, resets on resize/cut if `reset: cut`.
   - `ping_pong` allocates 2 slots; `reads [X]` binds `X[parity]`, `writes [X]` binds `X[parity ^ 1]` (no RO/RW aliasing), flips parity after write.
-- **Tables & views:** `table(Name, Row, cap[, lifetime: static|transient|ping_pong|external, from: "init.bin"])`; `view(Table, off, len)` lowers to `BufferView` (`Execution::ranges`, bindings <= 128 MiB even on >256 MiB slab-backed tables); `dispatch("f.wgsl", "ep", indirect(Args, offset: 0u))`.
+- **Tables & views:** `table(Name, row: Row, capacity: cap[, lifetime: static|transient|ping_pong|external, from: "init.bin"])`; `view(Table, off, len)` lowers to `BufferView` (`Execution::ranges`, bindings <= 128 MiB even on >256 MiB slab-backed tables); `dispatch("f.wgsl", "ep", indirect(Args, offset: 0u))`.
 
 ## Capability Tiering & Determinism (D2)
 Ordered `tier requires(...)` blocks inside a `pass`, ending in mandatory portable `tier default` (`features = empty`, `shmem <= 16 KiB`, `storage_binding <= 128 MiB`):

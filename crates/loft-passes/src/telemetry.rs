@@ -138,8 +138,6 @@ pub fn audit_bundle(bundle: &Bundle, pass_labels: &[(PassId, String)], table_nam
     budget
 }
 
-pub fn audit_prepared(prepared: &crate::bundle::Prepared) -> BundleBudget { prepared.audit() }
-
 #[derive(Debug, Serialize)]
 pub struct StorageEntry { pub entry: String, pub stage: naga::ShaderStage, pub bindings: Vec<(u32, u32)> }
 

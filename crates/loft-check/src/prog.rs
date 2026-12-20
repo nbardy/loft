@@ -100,7 +100,7 @@ impl<'a> Prog<'a> {
         }
     }
 
-    pub fn continuous_params(&self) -> impl Iterator<Item = (&str, &ConstDecl)> {
+    pub fn continuous_params(&self) -> impl Iterator<Item = (&'a str, &'a ConstDecl)> {
         self.consts.iter().filter(|(_, c)| c.comptime && matches!(&c.ty, Some(TyExpr::Name(n)) if n.name == "f32")).map(|(&name, &c)| (name, c))
     }
 
@@ -114,11 +114,6 @@ impl<'a> Prog<'a> {
             return (*id).clone();
         }
         crate::diagnostics::decode_symbol_identity(symbol)
-    }
-
-    /// Clean `(module, name, symbol)` identity for a kind symbol.
-    pub fn kind_identity(&self, symbol: &str) -> SymbolIdentity {
-        self.symbol_identity(symbol)
     }
 
     pub fn runtime_constant(&self, name: &str) -> bool {

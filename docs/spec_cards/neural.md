@@ -3,7 +3,7 @@
 ## In-Shader Neural Schedules (Execution v4 D1 + D2)
 Run Online NRC, diffusion/rectified-flow denoisers, or Q4 neural policies directly inside `.loft` schedules without Rust special cases:
 - **Weight tables & >256 MiB WebGPU unification:**
-  - Declare weights with `table(Weights, U32Row, cap, lifetime: static, from: "weights_q4.bin")`.
+  - Declare weights with `table(Weights, row: U32Row, capacity: cap, lifetime: static, from: "weights_q4.bin")`.
   - Bind per-layer slices via `view(Weights, layer_off, layer_bytes)` in `reads`/`writes` (lowers to `Execution::ranges`).
   - Keep every `view(...)` slice `<= 128 MiB`; if total table size exceeds WebGPU's 256 MiB `max_buffer_size`, `loft-runner` transparently backs the table with 128 MiB aligned slabs so the exact same `.loftb` runs on browser WebGPU and desktop!
 - **Iterative steps & zero idle cost:**

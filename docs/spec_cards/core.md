@@ -1,6 +1,6 @@
 # Loft Core Spec (v1.5 + Execution v4)
 
-One compiler + generic `wgpu` runner (`unsafe_code = "deny"`). Renderers, GI, materials, audio, and neural passes live in `stdlib/`.
+Compiler + generic `wgpu` runner (`unsafe_code = "deny"`). Renderers, GI, materials, audio, and neural passes live in `stdlib/`.
 
 ## Minimal Scene & Schedule
 ```loft
@@ -34,7 +34,7 @@ schedule Main {
 
 ## Syntax, Spaces & Imports
 - Spaces: `p3@S`, `v3@S`, `d3@S`, `n3@S`, `xf@A>B`; only point literals take `@S` (`[x,y,z]@S`). Units: `m`, `s`, `rad`, `deg`.
-- Types: `f`/`i`/`u`/`b`, `v2..v4`, `rgb`, `array[T,N]`, `Table<Row>`; `#` comments, `let`/`var`, `for i in 0..n`, `if`/`else`, `match`, `select(f,t,c)`.
+- Types: `f`/`i`/`u`/`bool`, `v2..v4`, `rgb`, `array[T,N]`, `Table<Row>`; `#` comments, `let`/`var`, `for i in 0..n`, `if`/`else`, `match`, `select(f,t,c)`.
 - Imports: `use self::<stem>::{Sym}`, `use stdlib::<dir>::<mod>::{Sym}`. Builtins (`mix`, `length`, `dot`, `smoothstep`, `mix_bsdf`) + prelude (`sphere`, `capsule`, `round_box`, `lambert`, `ggx`, `sun_sky`, `sky_color`, `tonemap_aces`) need no import.
 
 ## 4 Lipschitz Rules (`derived L <= 4.0`)

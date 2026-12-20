@@ -25,9 +25,8 @@ kernel_decl: "kernel" LIDENT "(" params? ")" det_clause? ("allow" "(" capability
 det_clause:  "nondet" ("(" tol_arg ("," tol_arg)* ","? ")")?
 tol_arg:     LIDENT ":" expr
 capability: "atomics" | "workgroup" | "subgroups" | "dynamic_loops"
-bake_tex_decl: "bake_tex" UIDENT bake_tex_dim LIDENT "on" bake_tex_clock "mips" "(" ("true" | "false") ")" "(" LIDENT ":" type_expr ")" block
+bake_tex_decl: "bake_tex" UIDENT bake_tex_dim LIDENT step_clock "mips" "(" ("true" | "false") ")" "(" LIDENT ":" type_expr ")" block
 bake_tex_dim: GRID_DIM | TEX_DIM_3D | "cube" GRID_DIM
-bake_tex_clock: "load" | "dirty" "(" ident_list ")" | "every" "(" expr ("," ("phase" ":")? expr)? ")"
 TEX_DIM_3D: /[0-9]+x[0-9]+x[0-9]+/
 camera_decl: "camera" UIDENT "{" field_inits "}"
 target_decl: "target" UIDENT ":" LIDENT (GRID_DIM | INT "x" INT | "view" ("*" NUMBER)?)? target_mod*
@@ -89,7 +88,7 @@ pass_tier:   "tier" ("default" ("requires" tier_reqs)? | "requires" tier_reqs) b
 tier_reqs:   "(" tier_req ("," tier_req)* ","? ")"
 tier_req:    LIDENT (":" (byte_size | INT ".." INT))?
 byte_size:   NUMBER UIDENT? | BYTE_SIZE
-sched_build_for: "build" "for" for_bind ("," for_bind)* sched_block
+sched_build_for: "build" "for" for_bind sched_block
 sched_build_if:  "build" "if" expr sched_block sched_else?
 sched_else:  "else" ("build"? "if" expr sched_block sched_else? | sched_block)
 sched_repeat: "repeat" expr ("while" name_ref "[" expr "]" "!=" expr)? ("as" LIDENT)? step_clock? sched_block step_clock?

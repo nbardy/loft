@@ -94,7 +94,7 @@ fn analyze(program: &Program, prog: Option<&Prog<'_>>, time: f32) -> Spatial {
         }
         if rows > 0 {
             let l_max = k.lipschitz.iter().copied().fold(0.0f32, f32::max);
-            let id = prog.map_or_else(|| decode_symbol_identity(&k.name), |p| p.kind_identity(&k.name));
+            let id = prog.map_or_else(|| decode_symbol_identity(&k.name), |p| p.symbol_identity(&k.name));
             boxes.push(KindBox { id, lo, hi, rows, draw: k.draw, l_max });
         }
     }

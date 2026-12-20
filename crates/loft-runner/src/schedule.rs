@@ -14,7 +14,7 @@ pub struct Draw {
 }
 pub struct Raster { pub draws: Vec<Draw>, pub targets: Attachments, pub cull_front: bool }
 pub enum Pass {
-    Kernel { module: ModuleId, entry: String, slots: Slots, work: Work, uses_step: bool },
+    Kernel { module: ModuleId, entry: String, slots: Slots, work: Work },
     Draw(Raster, Slots, bool),
     Mips(TableId),
 }
@@ -60,9 +60,12 @@ pub(crate) fn resolve_and_prune(
     let (wg, sb) = (limits.max_compute_workgroup_storage_size, limits.max_storage_buffer_binding_size);
     let (selected, inactive_vec) = exec.resolve_variants(features, wg, sb, policy)
         .ok_or(RunnerError::Unsupported("no compatible variant tier for device capabilities and policy"))?;
-    let inactive: BTreeSet<PassId> = inactive_vec.into_iter().collect();
+    let mut inactive: BTreeSet<PassId> = inactive_vec.into_iter().collect();
     if !inactive.is_empty() {
+        expand_inactive(&decl.passes, &mut inactive, false);
         decl.passes.retain(|p| !inactive.contains(&p.id));
+        decl.resources.cull_front.retain(|p| !inactive.contains(p));
+        if let Some(frame) = &mut decl.resources.frame { frame.variants.retain(|(p, _)| !inactive.contains(p)); }
         exec.raster.retain(|r| !inactive.contains(&r.pass));
         exec.ranges.retain(|r| !inactive.contains(&r.pass));
         exec.additive.retain(|p| !inactive.contains(p));
@@ -81,6 +84,14 @@ pub(crate) fn resolve_and_prune(
         return Err(RunnerError::Unsupported("shader module exceeds device capabilities"));
     }
     Ok((selected, inactive))
+}
+
+fn expand_inactive(passes: &[PassDecl], inactive: &mut BTreeSet<PassId>, ancestor_inactive: bool) {
+    for p in passes {
+        let dead = ancestor_inactive || inactive.contains(&p.id);
+        if dead { inactive.insert(p.id); }
+        expand_inactive(children(&p.run), inactive, dead);
+    }
 }
 
 fn referenced_modules(passes: &[PassDecl], inactive: &BTreeSet<PassId>) -> BTreeSet<ModuleId> {
@@ -103,17 +114,13 @@ struct Linker<'a> {
 }
 
 impl Schedule {
-    pub fn new(b: &Bundle, features: wgpu::Features) -> Result<Self> { Self::with_execution(b, features, &descriptor(b)?) }
-    pub fn with_execution(b: &Bundle, features: wgpu::Features, exec: &Execution) -> Result<Self> {
-        let shaders = modules(&b.modules, features, wgpu::DownlevelFlags::all(), BTreeMap::new())?;
-        Self::link(b, exec, shaders).map(|(s, _)| s)
+    pub fn new(b: &Bundle, features: wgpu::Features) -> Result<Self> {
+        let (exec, shaders) = (descriptor(b)?, modules(&b.modules, features, wgpu::DownlevelFlags::all(), BTreeMap::new())?);
+        Self::link_with_inactive(b, &exec, shaders, &BTreeSet::new()).map(|(s, _)| s)
     }
     pub fn with_modules(b: &Bundle, features: wgpu::Features, supplied: BTreeMap<ModuleId, naga::Module>) -> Result<Self> {
         let (exec, shaders) = (descriptor(b)?, modules(&b.modules, features, wgpu::DownlevelFlags::all(), supplied)?);
-        Self::link(b, &exec, shaders).map(|(s, _)| s)
-    }
-    pub(crate) fn link(b: &Bundle, exec: &Execution, shaders: BTreeMap<ModuleId, Shader>) -> Result<(Self, BTreeMap<ModuleId, Shader>)> {
-        Self::link_with_inactive(b, exec, shaders, &BTreeSet::new())
+        Self::link_with_inactive(b, &exec, shaders, &BTreeSet::new()).map(|(s, _)| s)
     }
     pub(crate) fn link_with_inactive(b: &Bundle, exec: &Execution, shaders: BTreeMap<ModuleId, Shader>, inactive: &BTreeSet<PassId>) -> Result<(Self, BTreeMap<ModuleId, Shader>)> {
         let raster: BTreeMap<_, _> = exec.raster.iter().map(|s| (s.pass, *s)).collect();
@@ -202,14 +209,13 @@ impl Linker<'_> {
         let shader = self.shader(module)?;
         let (used, _) = shader.entry(ShaderStage::Compute, entry)?;
         let entries = bindings::reflect(&shader.ir, used, p)?;
-        let uses_step = entries.contains_key(&(0, STEP_UNIFORM_BINDING));
         let outbox_addr = shader.ir.global_variables.iter().find(|(h, v)| !used[*h].is_empty() && v.name.as_deref() == Some("loft_outbox")).map(|(_, v)| v.binding);
         if let Some(addr) = outbox_addr {
             let addr = addr.ok_or(RunnerError::AbiMismatch)?;
             let slot = p.bindings.iter().find(|b| u32::from(b.group) == addr.group && b.slot == addr.binding && b.access == BindAccess::ReadWriteStorage).ok_or(RunnerError::AbiMismatch)?;
             if self.outbox.replace(slot.resource).is_some_and(|old| old != slot.resource) { return Err(RunnerError::AbiMismatch); }
         }
-        Ok(Pass::Kernel { module, entry: entry.into(), slots: groups(p, entries, S::COMPUTE)?, work, uses_step })
+        Ok(Pass::Kernel { module, entry: entry.into(), slots: groups(p, entries, S::COMPUTE)?, work })
     }
 
     fn draw(&mut self, p: &PassDecl, draws: &[IndirectDraw], colors: &[TargetDesc], depth: &Option<DepthDesc>, samples: u8) -> Result<Pass> {

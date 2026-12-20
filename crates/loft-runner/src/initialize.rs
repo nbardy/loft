@@ -1,6 +1,6 @@
 use super::*;
 use crate::execution::{
-    CAM_FLAG_CUT, Clock, DIRTY_FLAG_CAMERA, DIRTY_FLAG_CUT, DIRTY_FLAG_FIRST_FRAME, DIRTY_FLAG_VIEWPORT,
+    CAM_FLAG_CUT, DIRTY_FLAG_CAMERA, DIRTY_FLAG_CUT, DIRTY_FLAG_FIRST_FRAME, DIRTY_FLAG_VIEWPORT,
     Dimension, Execution, FIRST_FRAME, Image, ImageStorage, LoadReport, PassTrigger, VIEWPORT_RESIZED, VariantPolicy,
 };
 use crate::interop::{TextureBinding, TextureContract, storage_access};
@@ -74,7 +74,7 @@ impl Instance {
             viewport = [((tex.extent[0] as f32 * inv).round() as u32).max(1), ((tex.extent[1] as f32 * inv).round() as u32).max(1)];
         }
 
-        let mut tables = storage::allocations_with_execution(&decl, &limits, &exec)?.into_iter().map(|(t, active, alloc)| {
+        let mut tables = storage::allocations_active(&decl, &limits, &exec, &inactive_passes)?.into_iter().map(|(t, active, alloc)| {
             let resource = storage::create(device, queue, t, alloc, interop::buffer_usage(&decl, t.id), decl.resources.comparison_samplers.contains(&t.id))?;
             Ok((t.id, Table { decl: t.clone(), resource, active, epoch: 0, content_epoch: 0, parity: 0 }))
         }).collect::<Result<BTreeMap<_, _>>>()?;
@@ -165,9 +165,17 @@ impl Initializers {
                 }
                 tables.get_mut(&image.table).expect("validated image table").resource = Resource::Texture(TextureBinding::Bound(contract, tex));
             }
+            let fallback = PassTrigger::from(&init.clock);
+            let trigger = exec.triggers.iter()
+                .find(|spec| spec.passes.iter().any(|p| init.passes.contains(p)))
+                .map_or(&fallback, |spec| &spec.trigger);
+            if matches!(trigger, PassTrigger::Every { period: 0, .. }) { return Err(RunnerError::AbiMismatch); }
             let idx = out.triggers.len();
             for &pid in &init.passes { out.pass_trigger.insert(pid, idx); }
-            out.triggers.push(TriggerGroup { name: Some(init.name.clone()), passes: init.passes.clone(), state: TriggerState::from_trigger(&PassTrigger::from(&init.clock)), load_bake_eligible: matches!(init.clock, Clock::Load) });
+            out.triggers.push(TriggerGroup {
+                name: Some(init.name.clone()), passes: init.passes.clone(),
+                state: TriggerState::from_trigger(trigger), load_bake_eligible: matches!(trigger, PassTrigger::Load),
+            });
         }
         let all_pass_ids: BTreeSet<PassId> = passes(&decl.passes).map(|p| p.id).collect();
         for spec in &exec.triggers {
