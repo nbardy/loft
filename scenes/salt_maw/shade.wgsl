@@ -3,7 +3,7 @@
 fn bvhRow(i:u32)->vec4u {return QuadBvh[i];}
 @group(1) @binding(5) var<storage,read> HazeField:array<vec2u>;
 struct Lamp { source:vec4f, once:vec4f, twice:vec4f }
-struct SurfaceLight { sky:vec4f, body:vec4f, ground:vec4f, second:vec4f, through:vec4f }
+struct SurfaceLight { sky:vec4f, body:vec4f, ground:vec4f, second:vec4f, through:vec4f, outgoing:vec4f }
 @group(1) @binding(6) var<storage,read> LampRead:array<Lamp>;
 @group(1) @binding(7) var<storage,read> SurfaceMap:array<SurfaceLight>;
 @group(3) @binding(0) var SunMap:texture_depth_2d;
@@ -54,7 +54,7 @@ fn surface_field(f:Fragment)->SurfaceLight {
     let c=SurfaceMap[origin+select(stride,1u,second)];
     return SurfaceLight(v*a.sky+u.x*b.sky+u.y*c.sky,v*a.body+u.x*b.body+u.y*c.body,
         v*a.ground+u.x*b.ground+u.y*c.ground,v*a.second+u.x*b.second+u.y*c.second,
-        v*a.through+u.x*b.through+u.y*c.through);
+        v*a.through+u.x*b.through+u.y*c.through,v*a.outgoing+u.x*b.outgoing+u.y*c.outgoing);
 }
 fn returned(a:f32,row:f32)->mat3x4f {
     let uv=vec2f(60.*fract(a/6.2831853),clamp((row-408.)*.25,0.,31.));
@@ -425,7 +425,38 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
         if ch==31. {return vec4f(2.*soft[0].rgb,1.);}
         if ch==32. {return vec4f(2.*soft[1].rgb,1.);}
         if ch==33. {return vec4f(cheek,1.);}
-        let measured=mat.base*(broad+direct)+spec*direct*1.8+subsurface+cheek+rim+(sheen+sheen_wet)*sqrt(max(0.,lit.sky.w));
+        let film=gloss_map();
+        let coated=saturate(inner+lip+tooth);
+        let outward_path=exit_layer(mat.base,pigment,glands.y+.41*glands.z,film.z*coated*(1.-tooth));
+        let emerging=(subsurface+cheek)*outward_path;
+        let substrate_light=mat.base*(broad+direct)+emerging;
+        var measured=substrate_light+spec*direct*1.8+rim+(sheen+sheen_wet)*sqrt(max(0.,lit.sky.w));
+        if ch==52. {return vec4f(.47*outward_path,1.);}
+        if ch==53. {return vec4f(emerging,1.);}
+        if film.x>0. || ch>=47. {
+            var reflected:ReflectedLight;
+            var direct_gloss=vec3f(0.);
+            if coated>0. {
+                let ng=cross(dp[0],dp[1]);
+                let geom=normalize(select(ng,-ng,dot(ng,view)<0.));
+                let rot=fract(.754877666*f.clip.x+.569840296*f.clip.y);
+                let phase=fract(film.w+.49*rot);
+                let f0=mix(.032,.021,liquid.x);
+                reflected=reflect_mesh(p,geom,N,view,mat.rough,f0,max(1u,u32(round(film.y))),phase);
+                direct_gloss=finite_sun(refl,view,l,tracing.z,mat.rough,f0)*fraction;
+            }
+            let mirror=reflected.sky+reflected.body+reflected.ground;
+            switch u32(ch){
+                case 47u:{return vec4f(4.*reflected.sky,1.);}
+                case 48u:{return vec4f(4.*reflected.body,1.);}
+                case 49u:{return vec4f(4.*reflected.ground,1.);}
+                case 50u:{return vec4f(4.*mirror,1.);}
+                case 51u:{return vec4f(reflected.fraction,1.);}
+                default:{}
+            }
+            let layered=substrate_light*(1.-reflected.albedo)+mirror*max(1.,film.x)+direct_gloss+rim;
+            measured=mix(measured,layered,saturate(film.x)*coated);
+        }
         let throat_mask=1.-.965*inner*smoothstep(6.,16.,depth);
         beauty=mix(beauty,measured*(1.-.22*soot)*throat_mask,tracing.x);
     }

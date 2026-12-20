@@ -103,7 +103,7 @@ fn develop_linear(hdr:vec3f)->vec3f {
     }
     if {{MODE}}()!=0. {
         let backdrop=vec3f(.30,.29,.27)*(.55+.6*uv.y);
-        if {{MODE}}()==42. {return vec4f(select(vec3f(0),src.xyz,z<1.),1);}
+        if {{MODE}}()==42. || {{MODE}}()>=47. && {{MODE}}()<=51. {return vec4f(select(vec3f(0),src.xyz,z<1.),1);}
         return vec4f(select(backdrop,src.xyz,z<1.),1);
     }
     if {{RIG}}().x>0. {

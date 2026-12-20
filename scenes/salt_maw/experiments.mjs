@@ -781,3 +781,30 @@ for(const k of [1,2,3]){
 }
 for(const height of [.0576,.288,1.08])for(const papillae of [0,1])relief33.push(['Lining',{...near30(marks30[2][1],height),...soft33,saliva:0,papillae,channel:3,cards:0}])
 writeFileSync(resolve(root,'wetproof.json'),JSON.stringify(relief33.map(([label,live],i)=>({id:'wet'+String(i).padStart(2,'0'),live,label,t:0,size:i<60?'526x409':'1200x720',ext:'.png'})),null,2))
+
+const mirror34={...soft33,transport:1,reflection:1,reflection_rays:9,exit_dye:.81}
+const dawn34={...seal28,...mirror34}
+function place34(index,height){
+ const p=marks30[index][1]
+ return {...pin29,...p,...mirror34,height,grain:0,diffusion:0,clarity_m:120,dust:0}
+}
+const sites34=[
+ ['Tooth',place34(0,2.78)],
+ ['Rim',place34(1,.49)],
+ ['Pad',place34(2,.476)],
+ ['Saddle',place34(3,.431)],
+ ['Mouth',{...rim28,...mirror34}],
+ ['Crown',{...core27,...mirror34}]]
+plan('mirror',sites34.flatMap(([name,p])=>[47,48,49,50,51,0].map((channel,i)=>[name+'   /   '+['Sky','Skin','Sand','Sum','Hits','Image'][i],{...p,channel,reflection_rays:16}])),'587x426')
+plan('exit',sites34.flatMap(([name,p])=>[0,.43,.86,1.35,1.96].map(exit_dye=>[name+'   /   '+exit_dye,{...p,exit_dye}])),'647x451')
+plan('springs',sites34.flatMap(([name,p])=>[[0,0],[1,0],[0,1],[1,1]].map(([reflection,exit_dye])=>[name+'   /   '+[['No layer','Dye'],['Mirror','Both']][reflection][exit_dye],{...p,reflection,exit_dye}])),'719x490')
+plan('brightwet',[.061,.257,.486,.749,1.14].flatMap(altitude=>[0,.47,.923,1.57].map(reflection=>['Sun '+Math.round(altitude*57.296)+' deg   /   '+reflection,{...dawn34,sun:.345,altitude,reflection}])),'747x784')
+plan('lastlight',[0,1,2,3,5].flatMap((k,i)=>[.187,.344,.573,.887,1.284].map(altitude=>[marks30[k][0]+'   /   '+Math.round(altitude*57.296)+' deg',{...place34(k,[1.36,.49,.344,.671,.48][i]),altitude,reflection_rays:16}])),'642x446')
+plan('waterline',[.116,.404,.831,1.151,1.421].flatMap(altitude=>[.112,.698,1.16,1.71].map(saliva=>['Sun '+Math.round(altitude*57.296)+' deg    /    '+saliva,{...place34(3,.762),saliva,altitude,reflection_rays:24}])),'660x435')
+const reflected34=[]
+for(const [label,p] of sites34.slice(0,4)){
+ for(const channel of [47,48,49,50,51])reflected34.push([label,{...p,channel,reflection_rays:16}])
+ for(const reflection_rays of [2,8,32])reflected34.push([label,{...p,reflection_rays,channel:50}])
+ for(const reflection of [0,1])reflected34.push([label,{...p,reflection,channel:2}])
+}
+writeFileSync(resolve(root,'mirrorproof.json'),JSON.stringify(reflected34.map(([label,live],i)=>({id:'shell'+String(i).padStart(2,'0'),live,label,t:0,size:'368x234',ext:'.png'})),null,2))

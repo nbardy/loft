@@ -18,6 +18,8 @@ fn rest_valves()->vec4f{return {{VALVES}}();}
 fn stop_settings()->vec4f{return {{STOPS}}();}
 fn channel_id()->f32{return {{MODE}}();}
 fn studio_settings()->vec4f{return {{RIG}}();}
+fn gloss_map()->vec4f{return {{GLOSS}}();}
+fn reflected_sky(d:vec3f)->vec3f{return {{CANOPY}}(d);}
 {{PROJECTION}}
 {{CAMERA}}
 {{SUN}}
@@ -116,4 +118,8 @@ fn plume()->vec4f {return {{PLUME}}();}
 {{REST}}
 {{AREA}}
 {{CARDS}}
+{{DFG}}
+{{BRDF}}
+{{REFLECTED}}
+{{MIRROR}}
 {{SURFACE}}
