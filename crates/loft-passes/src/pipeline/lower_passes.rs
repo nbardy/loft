@@ -2,17 +2,11 @@ use super::{SceneInputs, Timings, schedule::{Schedule, Step}, stage0::Stage0Scen
 use crate::{CompileOptions, Prog, bake_tex, emit, fail, frame_pass::Facts, program::{Dispatch, DispatchRows, KindTable, Pass, ShaderModule, abi}, shader::naga_module};
 use emit::shade_tiles::{Lighting, Visibility};
 use loft_eval::eval::{RowVal, Tables};
-use loft_ir::{Code, Diag, GpuFeatures, ModuleId, Res, execution::ModuleCaps};
+use loft_ir::{Code, Diag, ModuleId, Res, execution::ModuleCaps};
 use loft_parse::ast::*;
 use std::collections::BTreeMap;
 
-pub(super) struct LoweredPasses {
-    pub(super) bakes: Vec<bake_tex::Bake>,
-    pub(super) dispatches: Vec<Dispatch>,
-    pub(super) modules: Vec<ShaderModule>,
-    pub(super) passes: Vec<Pass>,
-    pub(super) module_caps: BTreeMap<usize, ModuleCaps>,
-}
+pub(super) struct LoweredPasses { pub(super) bakes: Vec<bake_tex::Bake>, pub(super) dispatches: Vec<Dispatch>, pub(super) modules: Vec<ShaderModule>, pub(super) passes: Vec<Pass>, pub(super) module_caps: BTreeMap<usize, ModuleCaps> }
 
 pub(super) fn lower(p: &Prog<'_>, types: &[Ty], input: &SceneInputs<'_, '_>, schedule: &mut Schedule<'_>, scene: &mut Stage0Scene, timings: &mut Timings) -> Res<LoweredPasses> {
     let SceneInputs { modules, src, opts, .. } = *input;
@@ -56,8 +50,7 @@ pub(super) fn lower(p: &Prog<'_>, types: &[Ty], input: &SceneInputs<'_, '_>, sch
         texts.push(("loft.frame_bounds".into(), em.out + include_str!("../../../../stdlib/core/shadow_fit.wgsl")));
     }
     let (Schedule { path, steps, shadow_size, path_entry, paper, ids, caster_ids, .. }, Stage0Scene { kinds, lut_refs, lut_words, .. }, first_frame) = (schedule, scene, texts.len());
-    let mut text_features: Vec<GpuFeatures> = vec![features; texts.len()];
-    let mut module_caps: BTreeMap<usize, ModuleCaps> = BTreeMap::new();
+    let (mut text_features, mut module_caps) = (vec![features; texts.len()], BTreeMap::new());
     if let Some(path) = path.as_ref() {
         *shadow_size = 0;
         texts.push(("present".into(), emit::paths::module(emit::Emitter::for_scene(p, types, lut_refs, &fixed), kinds, &kind_modules, path, path_entry.expect("checked path entry"))?));
@@ -69,17 +62,11 @@ pub(super) fn lower(p: &Prog<'_>, types: &[Ty], input: &SceneInputs<'_, '_>, sch
                 texts.push((frame.decl.label.name.clone(), frame.module(p, types, src, &facts)?));
                 text_features.push(features);
             } else {
-                for (tier, (name, tier_feat, wgsl)) in frame.tiers.iter().zip(frame.tier_modules(p, types, src, &facts)?) {
+                for (tier, (name, required_features, wgsl)) in frame.tiers.iter().zip(frame.tier_modules(p, types, src, &facts)?) {
                     let mod_idx = texts.len();
                     texts.push((name, wgsl));
-                    text_features.push(tier_feat);
-                    module_caps.insert(mod_idx, ModuleCaps {
-                        module: ModuleId(mod_idx as u32),
-                        required_features: tier_feat,
-                        min_workgroup_storage: tier.requires.shmem_bytes,
-                        min_storage_binding: tier.requires.storage_binding_bytes,
-                        subgroup_size_range: tier.requires.subgroup_size_range,
-                    });
+                    text_features.push(required_features);
+                    module_caps.insert(mod_idx, ModuleCaps { module: ModuleId(mod_idx as u32), required_features, min_workgroup_storage: tier.requires.shmem_bytes, min_storage_binding: tier.requires.storage_binding_bytes, subgroup_size_range: tier.requires.subgroup_size_range });
                 }
             }
         }
@@ -100,27 +87,17 @@ pub(super) fn lower(p: &Prog<'_>, types: &[Ty], input: &SceneInputs<'_, '_>, sch
     }).collect::<Res<Vec<_>>>()?;
     shader_modules.extend(bake_modules);
     timings.lap("naga");
-    let mut frame_cursor = first_frame;
+    let mut cursor = first_frame;
     let passes = if path.is_some() { vec![Pass::Path(first_frame)] } else {
         steps.iter().map(|step| Ok(match step {
             Step::Vis => Pass::Vis(ids.clone()), Step::Shadow => Pass::Shadow(caster_ids.clone()), Step::Shade => Pass::Shade(ids.clone()),
+            Step::Frame(frame) if frame.tiers.is_empty() => { let i = cursor; cursor += 1; Pass::Authored(frame.lowered(&shader_modules[i], i)?) }
             Step::Frame(frame) => {
-                if frame.tiers.is_empty() {
-                    let index = frame_cursor;
-                    frame_cursor += 1;
-                    Pass::Authored(frame.lowered(&shader_modules[index], index)?)
-                } else {
-                    let count = frame.tiers.len();
-                    let slice: Vec<(usize, &ShaderModule)> = (frame_cursor..frame_cursor + count).map(|i| (i, &shader_modules[i])).collect();
-                    frame_cursor += count;
-                    let pass = frame.lowered_tiered(&slice)?;
-                    for t in &pass.tiers {
-                        if let Some(caps) = module_caps.get_mut(&t.module) {
-                            caps.min_workgroup_storage = caps.min_workgroup_storage.max(t.min_workgroup_storage);
-                        }
-                    }
-                    Pass::Authored(pass)
-                }
+                let slice: Vec<_> = (cursor..cursor + frame.tiers.len()).map(|i| (i, &shader_modules[i])).collect();
+                cursor += frame.tiers.len();
+                let pass = frame.lowered_tiered(&slice)?;
+                for t in &pass.tiers { if let Some(c) = module_caps.get_mut(&t.module) { c.min_workgroup_storage = c.min_workgroup_storage.max(t.min_workgroup_storage); } }
+                Pass::Authored(pass)
             }
         })).collect::<Res<_>>()?
     };

@@ -146,3 +146,31 @@ fn validate_wgsl_enforces_per_module_caps_on_fat_bundles() {
     };
     assert!(matches!(validate_wgsl(&bad_bundle), Err(BundleError::Shader(ModuleId(0), _))));
 }
+
+#[test]
+fn validates_wgsl_with_legacy_loft_capabilities() {
+    for source in [
+        "@compute @workgroup_size(1) fn main() { let sum = subgroupAdd(1u); }",
+        "enable f16; @compute @workgroup_size(1) fn main() { let value = 1.0h; }",
+        "@group(0) @binding(0) var<storage, read_write> sum: atomic<f32>;
+         @compute @workgroup_size(1) fn main() { atomicAdd(&sum, 1.0); }",
+        "enable wgpu_ray_query;
+         @group(0) @binding(0) var scene: acceleration_structure;
+         @compute @workgroup_size(1) fn main() {
+             var query: ray_query;
+             rayQueryInitialize(&query, scene, RayDesc(0u, 255u, 0.0, 1.0, vec3f(0.0), vec3f(0.0, 0.0, 1.0)));
+             let hit = rayQueryProceed(&query);
+         }",
+    ] {
+        let bundle = Bundle {
+            modules: vec![ModuleBlob {
+                id: ModuleId(0),
+                hash: *blake3::hash(source.as_bytes()).as_bytes(),
+                target: ShaderTarget::Wgsl,
+                bytes: source.as_bytes().into(),
+            }],
+            ..Bundle::default()
+        };
+        validate_wgsl(&bundle).unwrap_or_else(|err| panic!("{source}\n{err:?}"));
+    }
+}

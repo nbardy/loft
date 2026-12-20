@@ -11,34 +11,17 @@ pub fn reflect(ir: &naga::Module, usage: &naga::valid::FunctionInfo, pass: &Pass
         let Some(binding) = var.binding.as_ref().filter(|_| !usage[handle].is_empty()) else { continue };
         let address = (binding.group, binding.binding);
         let mut entry = match var.space {
-            AddressSpace::Uniform => {
-                let mut e = slot(binding.binding, wgpu::BufferBindingType::Uniform);
-                if address == (0, STEP_UNIFORM_BINDING)
-                    && let Binding::Buffer { has_dynamic_offset, .. } = &mut e.ty
-                {
-                    *has_dynamic_offset = true;
-                }
-                e
-            }
-            AddressSpace::Storage { access } => slot(binding.binding, wgpu::BufferBindingType::Storage {
-                read_only: access == StorageAccess::LOAD,
-            }),
+            AddressSpace::Uniform if address == (0, STEP_UNIFORM_BINDING) => dynamic_uniform_slot(binding.binding, None),
+            AddressSpace::Uniform => slot(binding.binding, wgpu::BufferBindingType::Uniform),
+            AddressSpace::Storage { access } => slot(binding.binding, wgpu::BufferBindingType::Storage { read_only: access == StorageAccess::LOAD }),
             AddressSpace::Handle => {
                 let (ty, count) = if let TypeInner::BindingArray { base, size } = ir.types[var.ty].inner {
-                    let naga::ArraySize::Constant(count) = size else {
-                        return Err(RunnerError::Unsupported("runtime binding array length"));
-                    };
+                    let naga::ArraySize::Constant(count) = size else { return Err(RunnerError::Unsupported("runtime binding array length")); };
                     (base, Some(count))
-                } else {
-                    (var.ty, None)
-                };
+                } else { (var.ty, None) };
                 let ty = match ir.types[ty].inner {
                     TypeInner::AccelerationStructure { vertex_return } => Binding::AccelerationStructure { vertex_return },
-                    TypeInner::Sampler { comparison } => Binding::Sampler(if comparison {
-                        wgpu::SamplerBindingType::Comparison
-                    } else {
-                        wgpu::SamplerBindingType::Filtering
-                    }),
+                    TypeInner::Sampler { comparison } => Binding::Sampler(if comparison { wgpu::SamplerBindingType::Comparison } else { wgpu::SamplerBindingType::Filtering }),
                     TypeInner::Image { dim, arrayed, class } => {
                         let view_dimension = match (dim, arrayed) {
                             (ImageDimension::D1, false) => wgpu::TextureViewDimension::D1,
@@ -56,38 +39,30 @@ pub fn reflect(ir: &naga::Module, usage: &naga::valid::FunctionInfo, pass: &Pass
                                     naga::ScalarKind::Float => T::Float { filterable: usage.sampling_set.iter().any(|s| s.image == handle) },
                                     naga::ScalarKind::Sint => T::Sint,
                                     naga::ScalarKind::Uint => T::Uint,
-                                    naga::ScalarKind::Bool | naga::ScalarKind::AbstractInt | naga::ScalarKind::AbstractFloat =>
-                                        return Err(RunnerError::AbiMismatch),
+                                    naga::ScalarKind::Bool | naga::ScalarKind::AbstractInt | naga::ScalarKind::AbstractFloat => return Err(RunnerError::AbiMismatch),
                                 };
                                 Binding::Texture { sample_type, view_dimension, multisampled: multi }
                             }
                             ImageClass::Depth { multi } => Binding::Texture { sample_type: T::Depth, view_dimension, multisampled: multi },
                             ImageClass::Storage { format, access } => Binding::StorageTexture {
-                                access: if access.contains(StorageAccess::ATOMIC) {
-                                    wgpu::StorageTextureAccess::Atomic
-                                } else if access == StorageAccess::LOAD {
-                                    wgpu::StorageTextureAccess::ReadOnly
-                                } else if access == StorageAccess::STORE {
-                                    wgpu::StorageTextureAccess::WriteOnly
-                                } else {
-                                    wgpu::StorageTextureAccess::ReadWrite
-                                },
+                                access: if access.contains(StorageAccess::ATOMIC) { wgpu::StorageTextureAccess::Atomic }
+                                    else if access == StorageAccess::LOAD { wgpu::StorageTextureAccess::ReadOnly }
+                                    else if access == StorageAccess::STORE { wgpu::StorageTextureAccess::WriteOnly }
+                                    else { wgpu::StorageTextureAccess::ReadWrite },
                                 format: wgpu_naga_bridge::map_storage_format_from_naga(format),
                                 view_dimension,
                             },
                             ImageClass::External => return Err(RunnerError::Unsupported("external video texture")),
                         }
                     }
-                    TypeInner::Scalar(_) | TypeInner::Vector { .. } | TypeInner::Matrix { .. }
-                    | TypeInner::CooperativeMatrix { .. } | TypeInner::Atomic(_) | TypeInner::Pointer { .. }
-                    | TypeInner::ValuePointer { .. } | TypeInner::Array { .. } | TypeInner::Struct { .. }
-                    | TypeInner::RayQuery { .. } | TypeInner::BindingArray { .. } => return Err(RunnerError::AbiMismatch),
+                    TypeInner::Scalar(_) | TypeInner::Vector { .. } | TypeInner::Matrix { .. } | TypeInner::CooperativeMatrix { .. }
+                    | TypeInner::Atomic(_) | TypeInner::Pointer { .. } | TypeInner::ValuePointer { .. } | TypeInner::Array { .. }
+                    | TypeInner::Struct { .. } | TypeInner::RayQuery { .. } | TypeInner::BindingArray { .. } => return Err(RunnerError::AbiMismatch),
                 };
                 Entry { binding: binding.binding, visibility: wgpu::ShaderStages::COMPUTE, ty, count }
             }
-            AddressSpace::Function | AddressSpace::Private | AddressSpace::WorkGroup
-            | AddressSpace::Immediate | AddressSpace::TaskPayload | AddressSpace::RayPayload
-            | AddressSpace::IncomingRayPayload => return Err(RunnerError::AbiMismatch),
+            AddressSpace::Function | AddressSpace::Private | AddressSpace::WorkGroup | AddressSpace::Immediate
+            | AddressSpace::TaskPayload | AddressSpace::RayPayload | AddressSpace::IncomingRayPayload => return Err(RunnerError::AbiMismatch),
         };
         use BindAccess::*;
         use wgpu::BufferBindingType::{Storage, Uniform};
@@ -103,9 +78,7 @@ pub fn reflect(ir: &naga::Module, usage: &naga::valid::FunctionInfo, pass: &Pass
             Binding::AccelerationStructure { .. } => Some(AccelerationStructure),
             Binding::Buffer { ty: Uniform, .. } | Binding::ExternalTexture => return Err(RunnerError::AbiMismatch),
         };
-        if let Some(access) = access && !pass.bindings.iter()
-            .any(|s| (u32::from(s.group), s.slot) == address && s.access == access)
-        {
+        if let Some(access) = access && !pass.bindings.iter().any(|s| (u32::from(s.group), s.slot) == address && s.access == access) {
             return Err(RunnerError::AbiMismatch);
         }
         if binding.group != 0 && let Binding::Buffer { min_binding_size, .. } = &mut entry.ty {
@@ -117,34 +90,21 @@ pub fn reflect(ir: &naga::Module, usage: &naga::valid::FunctionInfo, pass: &Pass
 }
 
 pub fn slot(binding: u32, ty: wgpu::BufferBindingType) -> Entry {
-    Entry {
-        binding,
-        visibility: wgpu::ShaderStages::COMPUTE,
-        ty: Binding::Buffer { ty, has_dynamic_offset: false, min_binding_size: None },
-        count: None,
-    }
+    Entry { binding, visibility: wgpu::ShaderStages::COMPUTE, ty: Binding::Buffer { ty, has_dynamic_offset: false, min_binding_size: None }, count: None }
 }
 
 pub fn dynamic_uniform_slot(binding: u32, min_size: Option<wgpu::BufferSize>) -> Entry {
     Entry {
-        binding,
-        visibility: wgpu::ShaderStages::COMPUTE | wgpu::ShaderStages::VERTEX_FRAGMENT,
-        ty: Binding::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: true, min_binding_size: min_size },
-        count: None,
+        binding, visibility: wgpu::ShaderStages::COMPUTE | wgpu::ShaderStages::VERTEX_FRAGMENT,
+        ty: Binding::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: true, min_binding_size: min_size }, count: None,
     }
 }
 
-pub fn merge_bindings(
-    reflected: &mut BTreeMap<(u32, u32), Entry>,
-    stage: BTreeMap<(u32, u32), Entry>,
-    visibility: wgpu::ShaderStages,
-) -> Result<()> {
+pub fn merge_bindings(reflected: &mut BTreeMap<(u32, u32), Entry>, stage: BTreeMap<(u32, u32), Entry>, visibility: wgpu::ShaderStages) -> Result<()> {
     for (address, mut entry) in stage {
         entry.visibility = visibility;
         let merged = reflected.entry(address).or_insert(entry);
-        if merged.ty != entry.ty || merged.count != entry.count {
-            return Err(RunnerError::AbiMismatch);
-        }
+        if merged.ty != entry.ty || merged.count != entry.count { return Err(RunnerError::AbiMismatch); }
         merged.visibility |= visibility;
     }
     Ok(())
@@ -158,12 +118,8 @@ pub fn group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, entries: &[w
     device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout, entries })
 }
 
-pub(crate) fn group_resources(
-    device: &wgpu::Device, layout: &wgpu::BindGroupLayout, resources: &[wgpu::BindingResource<'_>],
-) -> wgpu::BindGroup {
-    let entries: Vec<_> = resources.iter().enumerate()
-        .map(|(i, resource)| wgpu::BindGroupEntry { binding: i as u32, resource: resource.clone() })
-        .collect();
+pub(crate) fn group_resources(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, resources: &[wgpu::BindingResource<'_>]) -> wgpu::BindGroup {
+    let entries: Vec<_> = resources.iter().enumerate().map(|(i, r)| wgpu::BindGroupEntry { binding: i as u32, resource: r.clone() }).collect();
     group(device, layout, &entries)
 }
 

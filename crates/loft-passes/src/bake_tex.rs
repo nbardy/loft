@@ -1,14 +1,11 @@
 //! Texture declarations lower into an ordinary compute pass and an optional mip pass.
-use crate::{Prog, fail, program::ShaderModule, shader::naga_module_from_ir};
+use crate::{Prog, authored_compute::lower_trigger, program::ShaderModule, shader::naga_module_from_ir};
 pub use loft_emit::bake_tex::Clock;
-use loft_eval::{eval::RowVal, stage0};
-use loft_ir::{
-    BindAccess, Code, DispatchExtent, ModuleId, PassBinding, PassDecl, PassId, PassRun, QueueClass, Res, Sources, TableId,
-    execution::{DIRTY_FLAG_CAMERA, DIRTY_FLAG_CUT, DIRTY_FLAG_FIRST_FRAME, DIRTY_FLAG_VIEWPORT, ImageStorage, PassTrigger},
-};
+use loft_ir::{BindAccess, DispatchExtent, ModuleId, PassBinding, PassDecl, PassId, PassRun, QueueClass, Res, Sources, TableId, execution::{ImageStorage, PassTrigger}};
 pub use loft_parse::ast::TexDim;
 use loft_parse::ast::{BakeDecl, ScheduleTrigger};
 use naga::StorageFormat;
+use std::collections::BTreeMap;
 
 const FORMATS: [(&str, StorageFormat, ImageStorage); 5] = [
     ("r8unorm", StorageFormat::R8Unorm, ImageStorage::R8Unorm), ("r16float", StorageFormat::R16Float, ImageStorage::R16Float),
@@ -19,61 +16,18 @@ const FORMATS: [(&str, StorageFormat, ImageStorage); 5] = [
 #[derive(Clone, Debug)]
 pub struct Bake {
     pub name: String, pub dim: TexDim, pub format: StorageFormat, pub clock: Clock,
-    pub trigger: Option<PassTrigger>,
-    pub mips: bool, pub module: usize, pub rows_per_invocation: u32,
-}
-
-fn eval_u32_stage0(p: &Prog<'_>, types: &[loft_parse::ast::Ty], overrides: &[(String, f64)], e: &loft_parse::ast::Expr) -> Res<u32> {
-    let mut scratch = types.to_vec();
-    match stage0(p, &mut scratch, e, overrides)? {
-        RowVal::U(n) => Ok(n),
-        RowVal::I(n) if n >= 0 => Ok(n as u32),
-        RowVal::F(n) if n.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(&f64::from(n)) => Ok(n as u32),
-        RowVal::I(_) | RowVal::F(_) | RowVal::V(_) | RowVal::B(_) | RowVal::X(_) => {
-            fail(Code::E602, e.span, "invalid trigger cadence integer", "use a nonnegative integer expression")
-        }
-    }
+    pub trigger: Option<PassTrigger>, pub mips: bool, pub module: usize, pub rows_per_invocation: u32,
 }
 
 /// Lower a texture bake directly to Naga IR alongside its WGSL representation.
-pub(crate) fn bake_shader(
-    p: &Prog<'_>,
-    types: &[loft_parse::ast::Ty],
-    overrides: &[(String, f64)],
-    decl: &BakeDecl,
-    module: usize,
-    src: Option<&Sources>,
-) -> Res<(Bake, ShaderModule)> {
+pub(crate) fn bake_shader(p: &Prog<'_>, types: &[loft_parse::ast::Ty], overrides: &[(String, f64)], decl: &BakeDecl, module: usize, src: Option<&Sources>) -> Res<(Bake, ShaderModule)> {
     let (_, format, _) = FORMATS.into_iter().find(|(n, _, _)| *n == decl.format.name).expect("parser checks the bake format");
     let (clock, rows_per_invocation, lowered) = loft_emit::naga_ir::lower_bake(p, types, decl)?;
     let trigger = match decl.effective_trigger() {
         ScheduleTrigger::Load => None,
-        ScheduleTrigger::Dirty(names) => {
-            let (mut params, mut flags) = (Vec::new(), 0u8);
-            for ident in &names {
-                match ident.name.as_str() {
-                    "viewport" => flags |= DIRTY_FLAG_VIEWPORT,
-                    "camera" => flags |= DIRTY_FLAG_CAMERA,
-                    "cut" => flags |= DIRTY_FLAG_CUT,
-                    "first_frame" => flags |= DIRTY_FLAG_FIRST_FRAME,
-                    other => if let Some(word) = p.param_word(other) { params.push(word); }
-                }
-            }
-            (flags != 0).then_some(PassTrigger::Dirty { params, tables: Vec::new(), flags })
-        }
-        ScheduleTrigger::Every { period, phase, span } => {
-            let period = eval_u32_stage0(p, types, overrides, &period)?;
-            if period == 0 {
-                return fail(Code::E602, span, "on every(N) requires N >= 1", "use a positive integer period");
-            }
-            let phase = match &phase {
-                Some(e) => eval_u32_stage0(p, types, overrides, e)?,
-                None => 0,
-            };
-            if phase >= period {
-                return fail(Code::E602, span, format!("on every({period}, phase: {phase}) requires phase < period"), "use a phase in 0..period");
-            }
-            Some(PassTrigger::Every { period, phase })
+        trig @ (ScheduleTrigger::Dirty(_) | ScheduleTrigger::Every { .. }) => {
+            let (pt, _) = lower_trigger(p, &mut types.to_vec(), overrides, &trig, &BTreeMap::new())?;
+            (!matches!(&pt, PassTrigger::Dirty { tables, flags: 0, .. } if tables.is_empty())).then_some(pt)
         }
     };
     let (shader, _) = naga_module_from_ir(&decl.texel.name.name, lowered, decl.texel.name.span, src)?;

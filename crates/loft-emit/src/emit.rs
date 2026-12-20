@@ -694,13 +694,9 @@ pub fn emit_kind_module<'a>(
             let dist = if count_steps { "((bitcast<u32>(t) & 0xffffff00u) | steps)" } else { "bitcast<u32>(t)" };
             let vis_twin = if k.query(QueryKind::Visible).is_some() { "q_visible(row, pl, dl)" } else { "0.0" };
             let use_contact = contact && aov == Aov::Beauty && !split_ao;
-            let geo_tpl = if split_ao {
-                include_str!("../../../stdlib/render/ray_geometry_split_ao.wgsl")
-            } else if use_contact {
-                include_str!("../../../stdlib/render/ray_geometry_contact.wgsl")
-            } else {
-                include_str!("../../../stdlib/render/ray_geometry.wgsl")
-            };
+            let geo_tpl = if split_ao { include_str!("../../../stdlib/render/ray_geometry_split_ao.wgsl") }
+                else if use_contact { include_str!("../../../stdlib/render/ray_geometry_contact.wgsl") }
+                else { include_str!("../../../stdlib/render/ray_geometry.wgsl") };
             (
                 tpl(include_str!("../../../stdlib/core/ray_vis.wgsl"), &[("ROW_ID", row_id), ("CORNER_ID", corner_id), ("PRIMARY_DIRECTION", primary_dir), ("HIT", &hit), ("DISTANCE", dist)]),
                 tpl(geo_tpl, &[("DISTANCE_BITS", if count_steps { "v.y & 0xffffff00u" } else { "v.y" })]),
@@ -713,19 +709,10 @@ pub fn emit_kind_module<'a>(
     let (shade, diagnostics) = match aov {
         Aov::Beauty => (light.map_or_else(|| black.into(), |l| {
             let (shadow, ao) = if contact {
-                let ao = match draw {
-                    Draw::Surface { .. } | Draw::Mesh { .. } => "loft_screen_ao(p, n, px)",
-                    Draw::Analytic | Draw::Traced => "min(ao, loft_screen_ao(p, n, px))",
-                };
-                let shadow = if has_contact {
-                    "loft_shadow(p, n, px) * loft_contact_shadow"
-                } else {
-                    "loft_shadow(p, n, px) * loft_screen_contact_shadow(p, n, sun, px)"
-                };
+                let ao = match draw { Draw::Surface { .. } | Draw::Mesh { .. } => "loft_screen_ao(p, n, px)", Draw::Analytic | Draw::Traced => "min(ao, loft_screen_ao(p, n, px))" };
+                let shadow = if has_contact { "loft_shadow(p, n, px) * loft_contact_shadow" } else { "loft_shadow(p, n, px) * loft_screen_contact_shadow(p, n, sun, px)" };
                 (shadow, ao)
-            } else {
-                ("loft_shadow(p, n)", "ao")
-            };
+            } else { ("loft_shadow(p, n)", "ao") };
             format!("{}(b, n, -rd, sun, {shadow}, {ao})", fn_symbol(l))
         }), ""),
         Aov::Albedo => (layout.first_field(|i, name| {

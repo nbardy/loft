@@ -112,14 +112,10 @@ impl Graph {
 
     pub fn compute_only(&self) -> bool {
         schedule(&self.nodes[usize::from(self.entry)].module).is_some_and(|s| {
-            let mut has_compute = false;
-            let mut all_compute = true;
+            let (mut has_compute, mut all_compute) = (false, true);
             visit_schedule_passes(s, &mut |p| {
-                if p.resources.is_some() || p.repeat.is_some() {
-                    has_compute = true;
-                } else if p.verb.name != "table" {
-                    all_compute = false;
-                }
+                if p.resources.is_some() || p.repeat.is_some() { has_compute = true; }
+                else if p.verb.name != "table" { all_compute = false; }
             });
             has_compute && all_compute
         })
@@ -154,28 +150,22 @@ fn visit_pass(p: &PassDecl, f: &mut impl FnMut(&PassDecl)) {
         visit_items(&rep.items, f);
     }
 }
-
 fn visit_items(items: &[ScheduleItem], f: &mut impl FnMut(&PassDecl)) {
     for item in items {
         match item {
             ScheduleItem::Pass(p) => visit_pass(p, f),
             ScheduleItem::BuildForRange { body, .. } | ScheduleItem::BuildForEach { body, .. } => visit_items(body, f),
-            ScheduleItem::BuildIf { then, otherwise, .. } => {
-                visit_items(then, f);
-                visit_items(otherwise, f);
-            }
+            ScheduleItem::BuildIf { then, otherwise, .. } => { visit_items(then, f); visit_items(otherwise, f); }
         }
     }
 }
-
 fn visit_schedule_passes(s: &ScheduleDecl, f: &mut impl FnMut(&PassDecl)) {
     for p in &s.passes { visit_pass(p, f); }
     visit_items(&s.items, f);
 }
-
 fn schedule_has_verb(s: &ScheduleDecl, verb: &str) -> bool {
     let mut found = false;
-    visit_schedule_passes(s, &mut |p| { if p.verb.name == verb { found = true; } });
+    visit_schedule_passes(s, &mut |p| found |= p.verb.name == verb);
     found
 }
 

@@ -228,26 +228,18 @@ impl<'src> Parser<'src, '_> {
     fn resources(&mut self, keyword: &str) -> Res<(Vec<Ident>, Vec<ResourceView>)> {
         if !self.eat(keyword) { return Ok((vec![], vec![])); }
         self.expect("[")?;
-        let mut names = vec![];
-        let mut views = vec![];
+        let (mut names, mut views) = (vec![], vec![]);
         while !self.eat("]") {
             let start = self.cur().span;
             if self.is("view") && self.peek_is(1, "(") {
-                self.pop();
-                self.expect("(")?;
-                let table = self.reference()?;
-                self.expect(",")?;
-                let offset = self.expr(0)?;
-                self.expect(",")?;
+                self.pop(); self.expect("(")?;
+                let table = self.reference()?; self.expect(",")?;
+                let offset = self.expr(0)?; self.expect(",")?;
                 let size = self.expr(0)?;
-                let end = self.cur().span;
-                self.expect(")")?;
-                let index = names.len();
-                names.push(table.clone());
-                views.push(ResourceView { index, table, offset, size, span: start.to(end) });
-            } else {
-                names.push(self.reference()?);
-            }
+                let end = self.cur().span; self.expect(")")?;
+                views.push(ResourceView { index: names.len(), table: table.clone(), offset, size, span: start.to(end) });
+                names.push(table);
+            } else { names.push(self.reference()?); }
             if !self.eat(",") { self.expect("]")?; break; }
         }
         Ok((names, views))
@@ -353,9 +345,7 @@ impl<'src> Parser<'src, '_> {
             "declare a v1 item or put row generation inside build { ... }"))
     }
 
-    fn skip_header_newlines(&mut self) {
-        while self.cur().kind == Kind::Newline { self.pop(); }
-    }
+    fn skip_header_newlines(&mut self) { while self.cur().kind == Kind::Newline { self.pop(); } }
 
     fn split_trigger(trigger: Option<ScheduleTrigger>) -> (Option<BakeClock>, Option<ScheduleTrigger>) {
         match trigger {
@@ -366,39 +356,36 @@ impl<'src> Parser<'src, '_> {
         }
     }
 
+    fn split_schedule_items(raw: Vec<ScheduleItem>) -> (Vec<PassDecl>, Vec<ScheduleItem>) {
+        if raw.iter().all(|it| matches!(it, ScheduleItem::Pass(_))) {
+            let ps = raw.into_iter().map(|it| match it {
+                ScheduleItem::Pass(p) => p,
+                ScheduleItem::BuildForRange { .. } | ScheduleItem::BuildForEach { .. } | ScheduleItem::BuildIf { .. } => unreachable!(),
+            }).collect();
+            (ps, vec![])
+        } else { (vec![], raw) }
+    }
+
+    fn eat_trigger(&mut self, slot: &mut Option<ScheduleTrigger>) -> Res<()> {
+        if self.eat("on") {
+            if slot.is_some() { return Err(diag(Code::E001, self.tokens[self.at - 1].span, "duplicate `on` trigger", "specify `on` once")); }
+            *slot = Some(self.trigger()?);
+        }
+        Ok(())
+    }
+
     fn parse_determinism(&mut self) -> Res<DeterminismSpec> {
-        if !self.eat("nondet") {
-            return Ok(DeterminismSpec::DET);
-        }
-        if !self.eat("(") {
-            return Ok(DeterminismSpec { tier: Determinism::NonDet, tolerance: None });
-        }
-        let mut tol = ToleranceSpec::default();
-        let mut seen = HashSet::new();
-        let entries = self.comma_list(")", |p| {
-            let key = p.ident()?;
-            p.expect(":")?;
-            let val = p.expr(0)?;
-            Ok((key, val))
-        })?;
-        if entries.is_empty() {
-            return self.err("at least one tolerance key (`max_abs`, `max_rel`, or `psnr_min`)");
-        }
+        if !self.eat("nondet") { return Ok(DeterminismSpec::DET); }
+        if !self.eat("(") { return Ok(DeterminismSpec { tier: Determinism::NonDet, tolerance: None }); }
+        let (mut tol, mut seen) = (ToleranceSpec::default(), HashSet::new());
+        let entries = self.comma_list(")", |p| { let k = p.ident()?; p.expect(":")?; Ok((k, p.expr(0)?)) })?;
+        if entries.is_empty() { return self.err("at least one tolerance key (`max_abs`, `max_rel`, or `psnr_min`)"); }
         for (key, val) in entries {
-            if !seen.insert(key.name.clone()) {
-                return Err(diag(Code::E011, key.span, format!("duplicate tolerance key `{}`", key.name), "specify each tolerance bound once"));
-            }
-            let ExprKind::Num { value, .. } = &val.kind else {
-                return Err(diag(Code::E003, val.span, "tolerance bound must be a nonnegative numeric literal", "write e.g. `max_rel: 2e-2`"));
-            };
-            if !value.is_finite() || *value < 0.0 {
-                return Err(diag(Code::E003, val.span, "tolerance bound must be a nonnegative numeric literal", "write e.g. `max_rel: 2e-2`"));
-            }
-            let n = *value as f32;
+            if !seen.insert(key.name.clone()) { return Err(diag(Code::E011, key.span, format!("duplicate tolerance key `{}`", key.name), "specify each tolerance bound once")); }
+            let ExprKind::Num { value, .. } = &val.kind else { return Err(diag(Code::E003, val.span, "tolerance bound must be a nonnegative numeric literal", "write e.g. `max_rel: 2e-2`")); };
+            if !value.is_finite() || *value < 0.0 { return Err(diag(Code::E003, val.span, "tolerance bound must be a nonnegative numeric literal", "write e.g. `max_rel: 2e-2`")); }
             match key.name.as_str() {
-                "max_abs" => tol.max_abs = n,
-                "max_rel" => tol.max_rel = n,
-                "psnr_min" => tol.psnr_min = n,
+                "max_abs" => tol.max_abs = *value as f32, "max_rel" => tol.max_rel = *value as f32, "psnr_min" => tol.psnr_min = *value as f32,
                 _ => return Err(diag(Code::E001, key.span, format!("unknown tolerance key `{}`", key.name), "use `max_abs`, `max_rel`, or `psnr_min`")),
             }
         }
@@ -406,89 +393,48 @@ impl<'src> Parser<'src, '_> {
     }
 
     fn parse_byte_size(&mut self) -> Res<u64> {
+        const UNITS: &[(&str, u64)] = &[("", 1), ("B", 1), ("KiB", 1024), ("MiB", 1024 * 1024), ("GiB", 1024 * 1024 * 1024), ("KB", 1000), ("MB", 1_000_000), ("GB", 1_000_000_000)];
         let tok = self.cur();
-        if tok.kind != Kind::Number {
-            return self.err("a byte size (e.g. `32 KiB`, `400 MiB`, or bytes)");
-        }
+        if tok.kind != Kind::Number { return self.err("a byte size (e.g. `32 KiB`, `400 MiB`, or bytes)"); }
         self.pop();
-        let end = tok.text.bytes().take_while(u8::is_ascii_digit).count();
-        let (digits, inline_unit) = tok.text.split_at(end);
+        let (digits, inline_unit) = tok.text.split_at(tok.text.bytes().take_while(u8::is_ascii_digit).count());
         let value = digits.parse::<u64>().map_err(|_| diag(Code::E001, tok.span, "invalid byte size", "use a nonnegative integer"))?;
-        let unit_str = if !inline_unit.is_empty() {
-            inline_unit
-        } else if self.cur().kind == Kind::Word
-            && matches!(self.cur().text, "B" | "KiB" | "MiB" | "GiB" | "KB" | "MB" | "GB")
-        {
-            self.pop().text
-        } else {
-            ""
-        };
-        let mult: u64 = match unit_str {
-            "" | "B" => 1,
-            "KiB" => 1024,
-            "MiB" => 1024 * 1024,
-            "GiB" => 1024 * 1024 * 1024,
-            "KB" => 1000,
-            "MB" => 1000 * 1000,
-            "GB" => 1000 * 1000 * 1000,
-            _ => return Err(diag(Code::E001, tok.span, format!("unknown byte size unit `{unit_str}`"), "use B, KiB, MiB, GiB, KB, MB or GB")),
-        };
+        let unit_str = if !inline_unit.is_empty() { inline_unit }
+            else if self.cur().kind == Kind::Word && UNITS.iter().any(|&(u, _)| !u.is_empty() && u == self.cur().text) { self.pop().text }
+            else { "" };
+        let mult = UNITS.iter().find_map(|&(u, m)| (u == unit_str).then_some(m))
+            .ok_or_else(|| diag(Code::E001, tok.span, format!("unknown byte size unit `{unit_str}`"), "use B, KiB, MiB, GiB, KB, MB or GB"))?;
         value.checked_mul(mult).ok_or_else(|| diag(Code::E001, tok.span, "byte size overflow", "use a smaller byte limit"))
     }
 
     fn parse_tier_requirements(&mut self) -> Res<TierRequirements> {
-        use loft_ir::GpuFeatures;
+        use loft_ir::GpuFeatures as F;
+        const FEATURES: &[(&str, F)] = &[
+            ("coop_matrix", F::COOP_MATRIX), ("f16", F::F16), ("subgroups", F::SUBGROUPS),
+            ("float32_atomics", F::FLOAT32_ATOMICS), ("ray_query", F::RAY_QUERY), ("packed_int8_dot", F::PACKED_INT8_DOT),
+            ("int_atomics", F::INT_ATOMICS), ("multi_draw_indirect", F::MULTI_DRAW_INDIRECT),
+            ("bindless_textures", F::BINDLESS_TEXTURES), ("timestamps", F::TIMESTAMPS), ("pipeline_cache", F::PIPELINE_CACHE),
+        ];
         self.expect("(")?;
-        let mut req = TierRequirements::default();
-        let mut seen = HashSet::new();
+        let (mut req, mut seen) = (TierRequirements::default(), HashSet::new());
         let items = self.comma_list(")", |p| {
             let name = p.ident()?;
-            if p.eat(":") {
-                if name.name == "subgroup_size" {
-                    let lo = p.integer()?;
-                    p.expect("..")?;
-                    let hi = p.integer()?;
-                    return Ok((name, 2u8, (u64::from(lo) << 32) | u64::from(hi)));
-                }
-                let bytes = p.parse_byte_size()?;
-                Ok((name, 1u8, bytes))
-            } else {
-                Ok((name, 0u8, 0))
+            if !p.eat(":") { return Ok((name, 0u8, 0)); }
+            if name.name == "subgroup_size" {
+                let lo = p.integer()?; p.expect("..")?;
+                return Ok((name, 2u8, (u64::from(lo) << 32) | u64::from(p.integer()?)));
             }
+            Ok((name, 1u8, p.parse_byte_size()?))
         })?;
         for (name, kind, val) in items {
-            if !seen.insert(name.name.clone()) {
-                return Err(diag(Code::E011, name.span, format!("duplicate tier requirement `{}`", name.name), "list each requirement once"));
-            }
+            if !seen.insert(name.name.clone()) { return Err(diag(Code::E011, name.span, format!("duplicate tier requirement `{}`", name.name), "list each requirement once")); }
+            if kind == 0 && let Some((_, feat)) = FEATURES.iter().find(|&&(k, _)| k == name.name) { req.features |= feat.bits(); continue; }
             match (kind, name.name.as_str()) {
-                (0, "coop_matrix") => req.features |= GpuFeatures::COOP_MATRIX.bits(),
-                (0, "f16") => req.features |= GpuFeatures::F16.bits(),
-                (0, "subgroups") => req.features |= GpuFeatures::SUBGROUPS.bits(),
-                (0, "float32_atomics") => req.features |= GpuFeatures::FLOAT32_ATOMICS.bits(),
-                (0, "ray_query") => req.features |= GpuFeatures::RAY_QUERY.bits(),
-                (0, "packed_int8_dot") => req.features |= GpuFeatures::PACKED_INT8_DOT.bits(),
-                (0, "int_atomics") => req.features |= GpuFeatures::INT_ATOMICS.bits(),
-                (0, "multi_draw_indirect") => req.features |= GpuFeatures::MULTI_DRAW_INDIRECT.bits(),
-                (0, "bindless_textures") => req.features |= GpuFeatures::BINDLESS_TEXTURES.bits(),
-                (0, "timestamps") => req.features |= GpuFeatures::TIMESTAMPS.bits(),
-                (0, "pipeline_cache") => req.features |= GpuFeatures::PIPELINE_CACHE.bits(),
-                (1, "shmem") => {
-                    req.shmem_bytes = u32::try_from(val).map_err(|_| diag(Code::E001, name.span, "shmem limit exceeds u32", "use a smaller workgroup memory limit"))?;
-                }
-                (1, "storage_binding") => {
-                    req.storage_binding_bytes = val;
-                }
-                (2, "subgroup_size") => {
-                    req.subgroup_size_range = [(val >> 32) as u32, (val & 0xFFFF_FFFF) as u32];
-                }
-                _ => {
-                    return Err(diag(
-                        Code::E001,
-                        name.span,
-                        format!("unknown tier requirement `{}`", name.name),
-                        "use coop_matrix, f16, subgroups, float32_atomics, ray_query, packed_int8_dot, shmem: <size>, or storage_binding: <size>",
-                    ));
-                }
+                (1, "shmem") => req.shmem_bytes = u32::try_from(val).map_err(|_| diag(Code::E001, name.span, "shmem limit exceeds u32", "use a smaller workgroup memory limit"))?,
+                (1, "storage_binding") => req.storage_binding_bytes = val,
+                (2, "subgroup_size") => req.subgroup_size_range = [(val >> 32) as u32, (val & 0xFFFF_FFFF) as u32],
+                _ => return Err(diag(Code::E001, name.span, format!("unknown tier requirement `{}`", name.name),
+                    "use coop_matrix, f16, subgroups, float32_atomics, ray_query, packed_int8_dot, shmem: <size>, or storage_binding: <size>")),
             }
         }
         Ok(req)
@@ -498,198 +444,109 @@ impl<'src> Parser<'src, '_> {
         let start = self.cur().span;
         self.expect("tier")?;
         let (is_default, requires) = if self.eat("default") {
-            let requires = if self.eat("requires") { self.parse_tier_requirements()? } else { TierRequirements::default() };
-            (true, requires)
-        } else {
-            self.expect("requires")?;
-            (false, self.parse_tier_requirements()?)
-        };
+            (true, if self.eat("requires") { self.parse_tier_requirements()? } else { TierRequirements::default() })
+        } else { self.expect("requires")?; (false, self.parse_tier_requirements()?) };
         let body = self.block(false)?;
-        let span = start.to(self.tokens[self.at - 1].span);
-        Ok(PassTier { is_default, requires, body, span })
+        Ok(PassTier { is_default, requires, body, span: start.to(self.tokens[self.at - 1].span) })
     }
 
     fn pass_body(&mut self) -> Res<(Block, Vec<PassTier>)> {
         let mut look = self.at + 1;
         while self.tokens.get(look).is_some_and(|t| t.text == ";") { look += 1; }
-        if self.is("{") && self.tokens.get(look).is_some_and(|t| t.text == "tier") {
-            self.expect("{")?;
-            self.seps();
-            let mut tiers = vec![];
-            while !self.eat("}") {
-                tiers.push(self.pass_tier()?);
-                self.end()?;
-            }
-            Ok((Block { stmts: vec![] }, tiers))
-        } else {
-            Ok((self.block(false)?, vec![]))
-        }
+        if !self.is("{") || !self.tokens.get(look).is_some_and(|t| t.text == "tier") { return Ok((self.block(false)?, vec![])); }
+        self.expect("{")?; self.seps();
+        let mut tiers = vec![];
+        while !self.eat("}") { tiers.push(self.pass_tier()?); self.end()?; }
+        Ok((Block { stmts: vec![] }, tiers))
     }
 
     fn schedule_item_block(&mut self) -> Res<Vec<ScheduleItem>> {
-        self.expect("{")?;
-        self.seps();
+        self.expect("{")?; self.seps();
         let mut items = vec![];
-        while !self.eat("}") {
-            items.push(self.schedule_item()?);
-            self.end()?;
-        }
+        while !self.eat("}") { items.push(self.schedule_item()?); self.end()?; }
         Ok(items)
     }
 
     fn schedule_build_if(&mut self, start: Span) -> Res<ScheduleItem> {
-        let cond = self.expr_before_block()?;
-        let then = self.schedule_item_block()?;
+        let (cond, then) = (self.expr_before_block()?, self.schedule_item_block()?);
         let otherwise = if self.eat("else") {
-            if self.eat("build") {
-                let nested = self.cur().span;
-                self.expect("if")?;
-                vec![self.schedule_build_if(nested)?]
-            } else if self.eat("if") {
-                vec![self.schedule_build_if(self.tokens[self.at - 1].span)?]
-            } else {
-                self.schedule_item_block()?
-            }
-        } else {
-            vec![]
-        };
+            if self.eat("build") { let n = self.cur().span; self.expect("if")?; vec![self.schedule_build_if(n)?] }
+            else if self.eat("if") { vec![self.schedule_build_if(self.tokens[self.at - 1].span)?] }
+            else { self.schedule_item_block()? }
+        } else { vec![] };
         Ok(ScheduleItem::BuildIf { cond, then, otherwise, span: start.to(self.tokens[self.at - 1].span) })
     }
 
     fn schedule_item(&mut self) -> Res<ScheduleItem> {
         let start = self.cur().span;
         if self.is("for") {
-            return Err(diag(
-                Code::E520,
-                start,
-                "bare `for` is not allowed directly in a schedule",
-                "use `build for v in lo..hi { ... }` for compile-time unrolling (max 64) or `repeat N as step { ... }` for a runtime GPU loop",
-            ));
+            return Err(diag(Code::E520, start, "bare `for` is not allowed directly in a schedule",
+                "use `build for v in lo..hi { ... }` for compile-time unrolling (max 64) or `repeat N as step { ... }` for a runtime GPU loop"));
         }
         if self.eat("build") {
             if self.eat("for") {
-                let var = self.ident()?;
-                self.expect("in")?;
+                let var = self.ident()?; self.expect("in")?;
                 if self.eat("[") {
                     let values = self.list("]", false)?.into_iter().map(|a| a.value).collect();
                     let body = self.schedule_item_block()?;
                     return Ok(ScheduleItem::BuildForEach { var, values, body, span: start.to(self.tokens[self.at - 1].span) });
                 }
-                let lo = self.expr(0)?;
-                self.expect("..")?;
-                let hi = self.expr_before_block()?;
-                let body = self.schedule_item_block()?;
+                let lo = self.expr(0)?; self.expect("..")?;
+                let (hi, body) = (self.expr_before_block()?, self.schedule_item_block()?);
                 return Ok(ScheduleItem::BuildForRange { var, lo, hi, body, span: start.to(self.tokens[self.at - 1].span) });
             }
-            if self.eat("if") {
-                return self.schedule_build_if(start);
-            }
+            if self.eat("if") { return self.schedule_build_if(start); }
             return self.err("`for` or `if` after `build` in schedule");
         }
         if self.eat("repeat") {
             let count = self.expr_before_block()?;
             let cond = if self.eat("while") {
                 let cstart = self.cur().span;
-                let table = self.reference()?;
-                self.expect("[")?;
-                let offset = self.expr(0)?;
-                self.expect("]")?;
-                self.expect("!=")?;
+                let table = self.reference()?; self.expect("[")?;
+                let offset = self.expr(0)?; self.expect("]")?; self.expect("!=")?;
                 let zspan = self.cur().span;
                 let zero = self.expr_before_block()?;
                 if !matches!(&zero.kind, ExprKind::Num { value, .. } if *value == 0.0) {
                     return Err(diag(Code::E520, zspan, "repeat while condition must test `!= 0`", "write `while Table[off] != 0`"));
                 }
                 Some(RepeatCond { table, offset, span: cstart.to(zspan) })
-            } else {
-                None
-            };
+            } else { None };
             let var = if self.eat("as") { self.ident()? } else { named("step", start) };
-            let mut trig = if self.eat("on") { Some(self.trigger()?) } else { None };
-            let body_items = self.schedule_item_block()?;
-            if self.eat("on") {
-                if trig.is_some() {
-                    return Err(diag(Code::E001, self.tokens[self.at - 1].span, "duplicate `on` trigger on repeat", "specify `on` once"));
-                }
-                trig = Some(self.trigger()?);
-            }
-            let (passes, items) = if body_items.iter().all(|it| matches!(it, ScheduleItem::Pass(_))) {
-                let ps = body_items.into_iter().map(|it| match it {
-                    ScheduleItem::Pass(p) => p,
-                    ScheduleItem::BuildForRange { .. } | ScheduleItem::BuildForEach { .. } | ScheduleItem::BuildIf { .. } => unreachable!(),
-                }).collect();
-                (ps, vec![])
-            } else {
-                (vec![], body_items)
-            };
+            let mut trig = None;
+            self.eat_trigger(&mut trig)?;
+            let (passes, items) = Self::split_schedule_items(self.schedule_item_block()?);
+            self.eat_trigger(&mut trig)?;
             let (clock, trigger) = Self::split_trigger(trig);
             let span = start.to(self.tokens[self.at - 1].span);
             return Ok(ScheduleItem::Pass(PassDecl {
-                label: named(&format!("repeat_{}_{}", start.file, start.lo), start),
-                verb: named("repeat", start),
-                call_site: None,
-                args: vec![],
-                body: vec![],
-                resources: None,
-                clock,
-                trigger,
-                determinism: None,
+                label: named(&format!("repeat_{}_{}", start.file, start.lo), start), verb: named("repeat", start),
+                call_site: None, args: vec![], body: vec![], resources: None, clock, trigger, determinism: None,
                 repeat: Some(Box::new(RepeatDecl { count, cond, var, passes, items, span })),
             }));
         }
         let explicit = self.eat("pass");
         let verb = self.reference()?;
-        let (mut args, mut body, mut resources) = (vec![], vec![], None);
-        let mut determinism = None;
-        let mut trig = None;
+        let (mut args, mut body, mut resources, mut determinism, mut trig) = (vec![], vec![], None, None, None);
         if explicit {
             self.skip_header_newlines();
-            if self.is("nondet") {
-                determinism = Some(self.parse_determinism()?);
-                self.skip_header_newlines();
-            }
-            if self.eat("on") {
-                trig = Some(self.trigger()?);
-                self.skip_header_newlines();
-            }
-            let (reads, read_views) = self.resources("reads")?;
-            self.skip_header_newlines();
-            let (writes, write_views) = self.resources("writes")?;
-            self.skip_header_newlines();
-            if determinism.is_none() && self.is("nondet") {
-                determinism = Some(self.parse_determinism()?);
-                self.skip_header_newlines();
-            }
-            if self.eat("on") {
-                if trig.is_some() {
-                    return Err(diag(Code::E001, self.tokens[self.at - 1].span, "duplicate `on` trigger on pass", "specify `on` once"));
-                }
-                trig = Some(self.trigger()?);
-                self.skip_header_newlines();
-            }
+            if self.is("nondet") { determinism = Some(self.parse_determinism()?); self.skip_header_newlines(); }
+            self.eat_trigger(&mut trig)?; self.skip_header_newlines();
+            let (reads, read_views) = self.resources("reads")?; self.skip_header_newlines();
+            let (writes, write_views) = self.resources("writes")?; self.skip_header_newlines();
+            if determinism.is_none() && self.is("nondet") { determinism = Some(self.parse_determinism()?); self.skip_header_newlines(); }
+            self.eat_trigger(&mut trig)?; self.skip_header_newlines();
             let (pass_block, tiers) = self.pass_body()?;
             resources = Some(PassResources { reads, writes, read_views, write_views, body: pass_block, tiers });
         } else {
             args = self.args()?;
             if self.eat("{") {
                 self.seps();
-                while !self.eat("}") {
-                    let f = self.ident()?;
-                    body.push((f, self.args()?));
-                    self.end()?;
-                }
+                while !self.eat("}") { let f = self.ident()?; body.push((f, self.args()?)); self.end()?; }
             }
         }
-        if self.eat("on") {
-            if trig.is_some() {
-                return Err(diag(Code::E001, self.tokens[self.at - 1].span, "duplicate `on` trigger", "specify `on` once"));
-            }
-            trig = Some(self.trigger()?);
-        }
+        self.eat_trigger(&mut trig)?;
         let (clock, trigger) = Self::split_trigger(trig);
-        Ok(ScheduleItem::Pass(PassDecl {
-            label: verb.clone(), verb, call_site: None, args, body, resources, clock, trigger, determinism, repeat: None,
-        }))
+        Ok(ScheduleItem::Pass(PassDecl { label: verb.clone(), verb, call_site: None, args, body, resources, clock, trigger, determinism, repeat: None }))
     }
 
     fn schedule(&mut self) -> Res<ScheduleDecl> {
@@ -697,31 +554,19 @@ impl<'src> Parser<'src, '_> {
         let params = if self.is("(") { self.schedule_params()? } else { vec![] };
         // body_start records the next token as the body's opening, so it must follow the parameter list.
         self.body_start(&name);
-        self.expect("{")?;
-        self.seps();
+        self.expect("{")?; self.seps();
         let (mut radiance, mut raw_items) = (None, vec![]);
         while !self.eat("}") {
             if self.eat("type") {
                 let n = self.cur().span;
                 self.expect("Radiance")?; self.expect("=")?;
-                if radiance.replace((named("Radiance", n), self.ty()?)).is_some() {
-                    return Err(diag(Code::E011, n, "duplicate Radiance binding", "bind Radiance once"));
-                }
-                self.end()?;
-                continue;
+                if radiance.replace((named("Radiance", n), self.ty()?)).is_some() { return Err(diag(Code::E011, n, "duplicate Radiance binding", "bind Radiance once")); }
+                self.end()?; continue;
             }
             raw_items.push(self.schedule_item()?);
             self.end()?;
         }
-        let (passes, items) = if raw_items.iter().all(|it| matches!(it, ScheduleItem::Pass(_))) {
-            let ps = raw_items.into_iter().map(|it| match it {
-                ScheduleItem::Pass(p) => p,
-                ScheduleItem::BuildForRange { .. } | ScheduleItem::BuildForEach { .. } | ScheduleItem::BuildIf { .. } => unreachable!(),
-            }).collect();
-            (ps, vec![])
-        } else {
-            (vec![], raw_items)
-        };
+        let (passes, items) = Self::split_schedule_items(raw_items);
         Ok(ScheduleDecl { implicit: false, name, params, passes, items, radiance })
     }
 
@@ -820,24 +665,15 @@ impl<'src> Parser<'src, '_> {
         loop {
             if self.eat("msaa") {
                 if has_msaa { return Err(diag(Code::E001, self.tokens[self.at - 1].span, "duplicate `msaa` on target", "specify `msaa` once")); }
-                samples = self.integer()?;
-                has_msaa = true;
+                (samples, has_msaa) = (self.integer()?, true);
             } else if self.eat("persistent") {
                 if persistent { return Err(diag(Code::E001, self.tokens[self.at - 1].span, "duplicate `persistent` on target", "specify `persistent` once")); }
                 persistent = true;
-                if self.eat("(") {
-                    self.expect("reset")?;
-                    self.expect(":")?;
-                    self.expect("cut")?;
-                    self.expect(")")?;
-                    reset_on_cut = true;
-                }
+                if self.eat("(") { self.expect("reset")?; self.expect(":")?; self.expect("cut")?; self.expect(")")?; reset_on_cut = true; }
             } else if self.eat("ping_pong") {
                 if ping_pong { return Err(diag(Code::E001, self.tokens[self.at - 1].span, "duplicate `ping_pong` on target", "specify `ping_pong` once")); }
                 ping_pong = true;
-            } else {
-                break;
-            }
+            } else { break; }
         }
         Ok(TargetDecl { name, format, extent, samples, persistent, reset_on_cut, ping_pong, span: start.to(self.tokens[self.at - 1].span) })
     }
@@ -889,10 +725,7 @@ impl<'src> Parser<'src, '_> {
         if self.eat("dirty") {
             self.expect("(")?;
             let mut names = vec![self.reference()?];
-            while self.eat(",") {
-                if self.is(")") { break; }
-                names.push(self.reference()?);
-            }
+            while self.eat(",") && !self.is(")") { names.push(self.reference()?); }
             self.expect(")")?;
             return Ok(ScheduleTrigger::Dirty(names));
         }
@@ -900,16 +733,10 @@ impl<'src> Parser<'src, '_> {
             self.expect("(")?;
             let period = self.expr(0)?;
             let phase = if self.eat(",") {
-                if self.is("phase") && self.peek_is(1, ":") {
-                    self.pop();
-                    self.pop();
-                }
+                if self.is("phase") && self.peek_is(1, ":") { self.pop(); self.pop(); }
                 Some(self.expr(0)?)
-            } else {
-                None
-            };
-            let end = self.cur().span;
-            self.expect(")")?;
+            } else { None };
+            let end = self.cur().span; self.expect(")")?;
             return Ok(ScheduleTrigger::Every { period, phase, span: start.to(end) });
         }
         self.err("`load`, `dirty(...)`, or `every(N)`")

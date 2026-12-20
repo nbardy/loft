@@ -12,13 +12,8 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
-pub fn sources(scene: &Path) -> Result<Graph, String> {
-    Graph::file(scene, "")
-}
-
-pub fn render(d: &Diag, src: &Sources) -> String {
-    d.render(src)
-}
+pub fn sources(scene: &Path) -> Result<Graph, String> { Graph::file(scene, "") }
+pub fn render(d: &Diag, src: &Sources) -> String { d.render(src) }
 
 /// `--set NAME=VALUE` pairs. Duplicate keys are rejected with `E602`.
 pub fn overrides(args: &mut Vec<String>) -> Result<Vec<(String, f64)>, String> {
@@ -27,9 +22,7 @@ pub fn overrides(args: &mut Vec<String>) -> Result<Vec<(String, f64)>, String> {
         let kv = args.get(i + 1).cloned().ok_or("--set needs NAME=VALUE")?;
         args.drain(i..i + 2);
         let (k, v) = kv.split_once('=').ok_or("--set needs NAME=VALUE")?;
-        if out.iter().any(|(existing, _)| existing == k) {
-            return Err(format!("error[E602]: duplicate --set {k}"));
-        }
+        if out.iter().any(|(existing, _)| existing == k) { return Err(format!("error[E602]: duplicate --set {k}")); }
         out.push((k.to_string(), v.parse::<f64>().map_err(|_| format!("--set {k}: `{v}` is not a number"))?));
     }
     Ok(out)
@@ -41,9 +34,7 @@ pub fn variant_policy(args: &mut Vec<String>) -> Result<loft_ir::execution::Vari
         None | Some("fastest") => Ok(VariantPolicy::Fastest),
         Some("portable") => Ok(VariantPolicy::ForcePortable),
         Some("det-only" | "det_only") => Ok(VariantPolicy::StrictDetOnly),
-        Some(other) => Err(Failure::Usage(format!(
-            "unknown --variant `{other}`; expected fastest, portable, or det-only"
-        ))),
+        Some(other) => Err(Failure::Usage(format!("unknown --variant `{other}`; expected fastest, portable, or det-only"))),
     }
 }
 
@@ -56,25 +47,17 @@ pub fn flag(args: &mut Vec<String>, name: &str) -> Result<Option<String>, Failur
 }
 
 pub fn shader_hashes(program: &Program) -> Result<Vec<(String, String)>, String> {
-    Ok(program.modules.iter().map(|module| {
-        (module.name.clone(), format!("{:x}", Sha256::digest(module.wgsl.as_bytes())))
-    }).collect())
+    Ok(program.modules.iter().map(|m| (m.name.clone(), format!("{:x}", Sha256::digest(m.wgsl.as_bytes())))).collect())
 }
 
 pub fn write_json(path: &str, value: &impl Serialize) -> Result<(), Failure> {
     let data = serde_json::to_string_pretty(value).map_err(|e| Failure::Usage(e.to_string()))?;
-    if path == "-" {
-        println!("{data}");
-        Ok(())
-    } else {
-        std::fs::write(path, data + "\n").map_err(|e| Failure::Usage(format!("{path}: {e}")))
-    }
+    if path == "-" { println!("{data}"); Ok(()) }
+    else { std::fs::write(path, data + "\n").map_err(|e| Failure::Usage(format!("{path}: {e}"))) }
 }
 
 pub fn write_png(path: &Path, size: (u32, u32), rgba: &[u8]) -> Result<(), String> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
+    if let Some(dir) = path.parent() { std::fs::create_dir_all(dir).map_err(|e| e.to_string())?; }
     let f = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut e = png::Encoder::new(std::io::BufWriter::new(f), size.0, size.1);
     e.set_color(png::ColorType::Rgba);
@@ -130,27 +113,17 @@ pub fn authored_checks(g: &Gpu, p: &Program, t: f32) -> Result<Vec<(String, Verd
     native::sample_motion(g, p, t).map(|samples| check_records(p, &samples))
 }
 
-pub fn quantile(xs: &[f64], q: f64) -> f64 {
-    let mut s = xs.to_vec();
-    s.sort_by(f64::total_cmp);
-    percentile_nearest_rank(&s, q)
-}
+pub fn quantile(xs: &[f64], q: f64) -> f64 { let mut s = xs.to_vec(); s.sort_by(f64::total_cmp); percentile_nearest_rank(&s, q) }
 
-/// Select the one-based rank ceil(p * N) from a nonempty, ascending sample.
-/// A fraction of zero selects the minimum.
 pub fn percentile_nearest_rank(sorted: &[f64], p: f64) -> f64 {
     assert!(!sorted.is_empty() && (0.0..=1.0).contains(&p));
-    let rank = (p * sorted.len() as f64).ceil() as usize;
-    sorted[rank.saturating_sub(1)]
+    sorted[((p * sorted.len() as f64).ceil() as usize).saturating_sub(1)]
 }
 
 pub fn write(path: &Path, bytes: &[u8]) -> Result<(), Failure> {
     use std::io::Write;
     let err = |e: std::io::Error| Failure::Usage(format!("{}: {e}", path.display()));
-    let dir = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
+    let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let mut file = tempfile::NamedTempFile::new_in(dir).map_err(err)?;
     file.write_all(bytes).map_err(err)?;
     file.persist(path).map_err(|e| err(e.error))?;
@@ -167,23 +140,15 @@ pub fn live_names<'a>(prog: &'a loft_passes::Prog<'_>) -> impl Iterator<Item = &
 #[cfg(test)]
 mod tests {
     use super::*;
-
     #[test]
     fn nearest_rank_uses_the_lower_median_and_exact_p95_boundary() {
-        let samples = std::array::from_fn::<_, 21, _>(|i| (i + 1) as f64);
-        assert_eq!(percentile_nearest_rank(&samples[..20], 0.5), 10.0);
-        assert_eq!(percentile_nearest_rank(&samples[..20], 0.95), 19.0);
-        assert_eq!(percentile_nearest_rank(&samples, 0.95), 20.0);
-        assert_eq!(percentile_nearest_rank(&samples, 0.0), 1.0);
-        assert_eq!(percentile_nearest_rank(&samples, 1.0), 21.0);
-        assert_eq!(percentile_nearest_rank(&samples[..1], 0.95), 1.0);
+        let s = std::array::from_fn::<_, 21, _>(|i| (i + 1) as f64);
+        assert_eq!((percentile_nearest_rank(&s[..20], 0.5), percentile_nearest_rank(&s[..20], 0.95), percentile_nearest_rank(&s, 0.95)), (10.0, 19.0, 20.0));
+        assert_eq!((percentile_nearest_rank(&s, 0.0), percentile_nearest_rank(&s, 1.0), percentile_nearest_rank(&s[..1], 0.95)), (1.0, 21.0, 1.0));
     }
-
     #[test]
     fn authored_verdicts_require_a_record_and_finite_evidence() {
-        for record in [None, Some([0.0, 0.0]), Some([1.0, f32::NAN]), Some([3.0, 0.0])] {
-            assert!(matches!(decode_verdict(record), Verdict::Unknown { .. }));
-        }
+        for r in [None, Some([0.0, 0.0]), Some([1.0, f32::NAN]), Some([3.0, 0.0])] { assert!(matches!(decode_verdict(r), Verdict::Unknown { .. })); }
         assert!(matches!(decode_verdict(Some([2.0, 1.0])), Verdict::Missed { .. }));
         assert!(matches!(decode_verdict(Some([1.0, 1.0])), Verdict::Held { .. }));
     }

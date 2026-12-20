@@ -1,20 +1,4 @@
-//! `loft`: the meta engine's command line.
-//!
-//!   loft spec [TOPIC] [--json] [--tokens]     token-budgeted spec cards (core + 7 lazy topics)
-//!   loft docs [TOPIC]                         alias for spec cards
-//!   loft check SCENE [--json] [--offline] [--set NAME=VALUE]...   compile, L0/L1 audit, and scheduled checks
-//!   loft show SCENE [MODULE] [--set ...]        print the generated WGSL (every module, or the one named)
-//!   loft still SCENE OUT.png [--t SECONDS] [--size WxH] [--aov AOV] [--set ...]
-//!   loft still MODEL.glb [OUT.png | --out OUT.png] [--size WxH]
-//!   loft play SCENE.loft|MODEL.glb [--size WxH] [--frames N] [--headless] [--watch] [--orbit-speed RAD/S] [--fov DEG] [--set K=V]
-//!   loft bench MODEL.glb [--size WxH] [--warmup N] [--frames N]
-//!   loft still SCENE OUT.png --edit EDITED --kind K   recompile kind K from EDITED, swap it in live, check against a fresh load
-//!   loft gate [--approve]                       the five gates on every scene in engines/gates.json
-//!   loft diff REFERENCE.png FRAME.png          compare a Phase 5 frame with its reference
-//!   loft load SCENE --nonce N [--set ...]       one load in this process with driver nonce N (cache experiments)
-//!
-//! A scene loads the core prelude and its reachable authored modules.
-
+//! `loft`: the meta engine's command line (spec, build, check, inspect, show, still, play, bench, clip, render, profile, fork, lint).
 mod build;
 mod glb;
 pub mod play;
@@ -27,87 +11,64 @@ mod inspect;
 mod lint;
 
 use loft_cli::{artifact, authored_checks, budget, budget::Failure, flag, overrides, render, sources, write_json};
-use std::path::{Path, PathBuf};
-use std::process::ExitCode;
-use std::time::Instant;
+use serde_json::{Value, json};
+use std::{path::{Path, PathBuf}, process::ExitCode, time::Instant};
 
-/// Per kind, the cold bound derivation `check` warns about. The shipped scenes derive each kind in well under
-/// it; every slow case the Auncel authors measured was above it (2 to 9 min, and 7 to 125 s after restructuring).
 const SLOW_DERIVE_S: f64 = 10.0;
 
 fn model_path(path: &Path) -> bool {
-    path.extension().and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("glb") || ext.eq_ignore_ascii_case("gltf"))
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("glb") || e.eq_ignore_ascii_case("gltf"))
 }
 
 fn model_size(args: &mut Vec<String>) -> Result<(u32, u32), Failure> {
     let Some(value) = flag(args, "--size")? else { return Ok((1280, 800)); };
-    let positive = |n: &str| n.parse::<u32>().ok().filter(|v| *v > 0);
-    value.split_once('x').and_then(|(w, h)| Some((positive(w)?, positive(h)?)))
+    let pos = |n: &str| n.parse::<u32>().ok().filter(|&v| v > 0);
+    value.split_once('x').and_then(|(w, h)| Some((pos(w)?, pos(h)?)))
         .ok_or_else(|| Failure::Usage("--size requires positive WxH dimensions".into()))
 }
 
 fn round2(v: f64) -> f64 { (v * 100.0).round() / 100.0 }
 
-fn diag_code_label(d: &loft_ir::Diag) -> String {
-    if d.msg.starts_with("E520_STRIDE_MISMATCH") {
-        "E520_STRIDE_MISMATCH".into()
-    } else if d.msg.starts_with("E520_UNUSED_HOLE") {
-        "E520_UNUSED_HOLE".into()
-    } else {
-        d.code.to_string()
-    }
-}
-
-fn collect_diag_json(d: &loft_ir::Diag, src: &loft_ir::Sources, out: &mut Vec<serde_json::Value>) {
-    let location = (usize::from(d.span.file) < src.files.len()).then(|| {
-        let (path, line, col, _, _) = src.locate(d.span);
+fn span_loc(src: &loft_ir::Sources, sp: loft_ir::Span) -> Option<String> {
+    (usize::from(sp.file) < src.files.len()).then(|| {
+        let (path, line, col, _, _) = src.locate(sp);
         format!("{path}:{line}:{col}")
-    });
-    let notes: Vec<_> = d.notes.iter().map(|(sp, msg)| {
-        let loc = (usize::from(sp.file) < src.files.len()).then(|| {
-            let (path, line, col, _, _) = src.locate(*sp);
-            format!("{path}:{line}:{col}")
-        });
-        serde_json::json!({ "location": loc, "span": sp, "message": msg })
-    }).collect();
-    out.push(serde_json::json!({
-        "severity": if d.code.is_warning() { "warning" } else { "error" },
-        "code": diag_code_label(d),
-        "location": location,
-        "span": d.span,
-        "message": d.msg,
-        "fix": d.fix,
-        "notes": notes,
-    }));
-    for extra in &d.also {
-        collect_diag_json(extra, src, out);
-    }
+    })
 }
 
-fn emit_check_json(payload: &serde_json::Value) -> Result<(), Failure> {
-    let line = serde_json::to_string(payload).map_err(|e| Failure::Usage(e.to_string()))?;
-    println!("{line}");
+fn collect_diag_json(d: &loft_ir::Diag, src: &loft_ir::Sources, out: &mut Vec<Value>) {
+    let code: String = if d.msg.starts_with("E520_STRIDE_MISMATCH") { "E520_STRIDE_MISMATCH".into() }
+        else if d.msg.starts_with("E520_UNUSED_HOLE") { "E520_UNUSED_HOLE".into() }
+        else { d.code.to_string() };
+    let notes: Vec<_> = d.notes.iter().map(|(sp, msg)| json!({ "location": span_loc(src, *sp), "span": sp, "message": msg })).collect();
+    out.push(json!({
+        "severity": if d.code.is_warning() { "warning" } else { "error" },
+        "code": code, "location": span_loc(src, d.span), "span": d.span,
+        "message": d.msg, "fix": d.fix, "notes": notes,
+    }));
+    for extra in &d.also { collect_diag_json(extra, src, out); }
+}
+
+fn emit_json(v: &Value) -> Result<(), Failure> {
+    println!("{}", serde_json::to_string(v).map_err(|e| Failure::Usage(e.to_string()))?);
     Ok(())
+}
+
+fn emit_check_fail(started: Instant, exit_code: u8, modules: usize, diagnostics: Vec<Value>) -> Result<(), Failure> {
+    emit_json(&json!({
+        "ok": false, "elapsed_ms": round2(started.elapsed().as_secs_f64() * 1000.0), "exit_code": exit_code,
+        "l0_static": { "modules": modules, "passes": [], "vram_tables_mib": 0.0, "max_binding_mib": 0.0,
+            "max_storage_per_stage": 0, "max_workgroup_shmem_bytes": 0, "diagnostics": diagnostics },
+        "l1_spatial": Value::Null,
+    }))
 }
 
 fn run_check_json(scene_path: &Path, set: &[(String, f64)], time: f32, offline: bool) -> Result<(), Failure> {
     let started = Instant::now();
-    let elapsed_ms = || round2(started.elapsed().as_secs_f64() * 1000.0);
     let src = match sources(scene_path) {
         Ok(src) => src,
         Err(err) => {
-            emit_check_json(&serde_json::json!({
-                "ok": false,
-                "elapsed_ms": elapsed_ms(),
-                "exit_code": 5,
-                "l0_static": {
-                    "modules": 0, "passes": [], "vram_tables_mib": 0.0, "max_binding_mib": 0.0,
-                    "max_storage_per_stage": 0, "max_workgroup_shmem_bytes": 0,
-                    "diagnostics": [{ "severity": "error", "code": "E_USAGE", "message": err }],
-                },
-                "l1_spatial": serde_json::Value::Null,
-            }))?;
+            emit_check_fail(started, 5, 0, vec![json!({ "severity": "error", "code": "E_USAGE", "message": err })])?;
             return Err(Failure::Usage(err));
         }
     };
@@ -116,147 +77,73 @@ fn run_check_json(scene_path: &Path, set: &[(String, f64)], time: f32, offline: 
         Err(d) => {
             let mut diags = Vec::new();
             collect_diag_json(&d, &src, &mut diags);
-            emit_check_json(&serde_json::json!({
-                "ok": false,
-                "elapsed_ms": elapsed_ms(),
-                "exit_code": 1,
-                "l0_static": {
-                    "modules": 0, "passes": [], "vram_tables_mib": 0.0, "max_binding_mib": 0.0,
-                    "max_storage_per_stage": 0, "max_workgroup_shmem_bytes": 0,
-                    "diagnostics": diags,
-                },
-                "l1_spatial": serde_json::Value::Null,
-            }))?;
+            emit_check_fail(started, 1, 0, diags)?;
             return Err(Failure::Compile(render(&d, &src)));
         }
     };
     let plan = match artifact::prepare(&program, &compiled, (64, 64)) {
         Ok(plan) => plan,
         Err(err) => {
-            emit_check_json(&serde_json::json!({
-                "ok": false,
-                "elapsed_ms": elapsed_ms(),
-                "exit_code": 1,
-                "l0_static": {
-                    "modules": program.modules.len(), "passes": [], "vram_tables_mib": 0.0, "max_binding_mib": 0.0,
-                    "max_storage_per_stage": 0, "max_workgroup_shmem_bytes": 0,
-                    "diagnostics": [{ "severity": "error", "code": "E520", "message": err }],
-                },
-                "l1_spatial": serde_json::Value::Null,
-            }))?;
+            emit_check_fail(started, 1, program.modules.len(), vec![json!({ "severity": "error", "code": "E520", "message": err })])?;
             return Err(Failure::Compile(err));
         }
     };
 
-    let budget = plan.audit();
-    let prog = compiled.prog();
+    let (budget, prog) = (plan.audit(), compiled.prog());
     let static_diags = loft_passes::diagnostics::analyze(&prog, Some(&src));
-
-    let passes_json: Vec<_> = budget.passes.iter().map(|p| serde_json::json!({
-        "label": p.label,
-        "kind": p.kind,
-        "trigger": p.trigger,
-        "storage_buffers": p.storage_buffers,
-        "shmem_bytes": p.workgroup_shmem_bytes,
-        "det": p.det,
+    let passes: Vec<_> = budget.passes.iter().map(|p| json!({
+        "label": p.label, "kind": p.kind, "trigger": p.trigger,
+        "storage_buffers": p.storage_buffers, "shmem_bytes": p.workgroup_shmem_bytes, "det": p.det,
     })).collect();
-
-    let mut diagnostics: Vec<serde_json::Value> = budget.diagnostics.iter().map(|d| serde_json::json!({
-        "severity": d.severity,
-        "code": d.code,
-        "pass": d.pass,
-        "message": d.message,
-        "value": d.value,
-        "limit": d.limit,
+    let mut diagnostics: Vec<Value> = budget.diagnostics.iter().map(|d| json!({
+        "severity": d.severity, "code": d.code, "pass": d.pass, "message": d.message, "value": d.value, "limit": d.limit,
     })).collect();
-
     for w in &static_diags.warnings {
-        diagnostics.push(serde_json::json!({
-            "severity": "warning",
-            "code": w.code,
-            "location": w.location,
-            "span": w.span,
-            "message": w.message,
-            "fix": w.fix,
-        }));
+        diagnostics.push(json!({ "severity": "warning", "code": w.code, "location": w.location, "span": w.span, "message": w.message, "fix": w.fix }));
     }
-
+    let thresh = loft_passes::diagnostics::LIPSCHITZ_WARN_THRESHOLD;
     for attr in &static_diags.lipschitz {
-        let report_kind = report.kinds.iter().find(|k| k.name == attr.kind.symbol || k.name == attr.kind.name);
-        let exceeds = attr.exceeds_threshold
-            || report_kind.is_some_and(|k| k.l_max > loft_passes::diagnostics::LIPSCHITZ_WARN_THRESHOLD);
-        if exceeds {
-            diagnostics.push(serde_json::json!({
-                "severity": "warning",
-                "code": "W_HIGH_LIPSCHITZ",
-                "kind": attr.kind,
-                "derived_l_min": report_kind.map(|k| k.l_min),
-                "derived_l_max": report_kind.map(|k| k.l_max),
-                "estimated_l": attr.estimated_l,
-                "contributors": attr.top_contributors,
-                "message": format!(
-                    "kind `{}` exceeds target Lipschitz bound {:.1}",
-                    attr.kind.name, loft_passes::diagnostics::LIPSCHITZ_WARN_THRESHOLD
-                ),
+        let rk = report.kinds.iter().find(|k| k.name == attr.kind.symbol || k.name == attr.kind.name);
+        if attr.exceeds_threshold || rk.is_some_and(|k| k.l_max > thresh) {
+            diagnostics.push(json!({
+                "severity": "warning", "code": "W_HIGH_LIPSCHITZ", "kind": attr.kind,
+                "derived_l_min": rk.map(|k| k.l_min), "derived_l_max": rk.map(|k| k.l_max),
+                "estimated_l": attr.estimated_l, "contributors": attr.top_contributors,
+                "message": format!("kind `{}` exceeds target Lipschitz bound {thresh:.1}", attr.kind.name),
             }));
         }
     }
-
     for k in report.kinds.iter().filter(|k| k.derive_s > SLOW_DERIVE_S) {
         let id = prog.kind_identity(&k.name);
-        diagnostics.push(serde_json::json!({
-            "severity": "warning",
-            "code": "W_SLOW_DERIVE",
-            "kind": id,
-            "derive_s": round2(k.derive_s),
-            "evals": k.evals,
+        diagnostics.push(json!({
+            "severity": "warning", "code": "W_SLOW_DERIVE", "kind": id, "derive_s": round2(k.derive_s), "evals": k.evals,
             "message": format!("kind `{}` took {:.1} s to derive bounds ({} evals)", id.name, k.derive_s, k.evals),
         }));
     }
 
-    let l1_spatial = inspect::l1_spatial(&program, Some(&prog), time);
-
-    let mut failed = false;
-    let mut checks_json = Vec::new();
+    let (mut failed, mut checks) = (false, Vec::new());
     if !offline && program.dispatches.iter().any(|m| !m.checks.is_empty()) {
         let g = loft_cli::native::gpu().map_err(Failure::Device)?;
         for (name, verdict) in authored_checks(&g, &program, time).map_err(Failure::Device)? {
             let held = matches!(verdict, loft_ir::Verdict::Held { .. });
             failed |= !held;
-            checks_json.push(serde_json::json!({
-                "name": name,
-                "held": held,
-                "verdict": verdict.to_string(),
-            }));
+            checks.push(json!({ "name": name, "held": held, "verdict": verdict.to_string() }));
         }
     }
-
     let exit_code: u8 = if failed { 2 } else if budget.has_errors { 1 } else { 0 };
-    let mut payload = serde_json::json!({
-        "ok": exit_code == 0,
-        "elapsed_ms": elapsed_ms(),
-        "exit_code": exit_code,
+    let mut payload = json!({
+        "ok": exit_code == 0, "elapsed_ms": round2(started.elapsed().as_secs_f64() * 1000.0), "exit_code": exit_code,
         "l0_static": {
-            "modules": budget.modules,
-            "passes": passes_json,
-            "vram_tables_mib": round2(budget.vram_tables_mib),
-            "max_binding_mib": round2(budget.max_binding_mib),
-            "max_storage_per_stage": budget.max_storage_per_stage,
-            "max_workgroup_shmem_bytes": budget.max_workgroup_shmem_bytes,
-            "diagnostics": diagnostics,
+            "modules": budget.modules, "passes": passes, "vram_tables_mib": round2(budget.vram_tables_mib),
+            "max_binding_mib": round2(budget.max_binding_mib), "max_storage_per_stage": budget.max_storage_per_stage,
+            "max_workgroup_shmem_bytes": budget.max_workgroup_shmem_bytes, "diagnostics": diagnostics,
         },
-        "l1_spatial": l1_spatial,
+        "l1_spatial": inspect::l1_spatial(&program, Some(&prog), time),
     });
-    if !checks_json.is_empty() {
-        payload["checks"] = serde_json::Value::Array(checks_json);
-    }
-    emit_check_json(&payload)?;
-    if failed {
-        return Err(Failure::Truth("authored checks failed".into()));
-    }
-    if budget.has_errors {
-        return Err(Failure::Compile("static resource budget limits exceeded".into()));
-    }
+    if !checks.is_empty() { payload["checks"] = Value::Array(checks); }
+    emit_json(&payload)?;
+    if failed { return Err(Failure::Truth("authored checks failed".into())); }
+    if budget.has_errors { return Err(Failure::Compile("static resource budget limits exceeded".into())); }
     Ok(())
 }
 
@@ -272,8 +159,7 @@ fn command(mut args: Vec<String>, set: &[(String, f64)]) -> Result<(), Failure> 
         flag(&mut args, "--max-frame-ms")?.map(|s| s.parse::<f64>().ok().filter(|x| x.is_finite() && *x >= 0.)
             .ok_or_else(|| Failure::Usage("--max-frame-ms takes a nonnegative finite budget".into()))).transpose()?
     } else { None };
-    let scene = |args: &[String]| args.get(1).map(PathBuf::from)
-        .ok_or_else(|| Failure::Usage(format!("usage: loft {cmd} SCENE")));
+    let scene = |args: &[String]| args.get(1).map(PathBuf::from).ok_or_else(|| Failure::Usage(format!("usage: loft {cmd} SCENE")));
     let exact = |args: &[String], min: usize, max: usize| {
         if !(min..=max).contains(&args.len()) || args.iter().skip(1).any(|s| s.starts_with('-')) {
             return Err(Failure::Usage(format!("invalid arguments for loft {cmd}")));
@@ -284,8 +170,7 @@ fn command(mut args: Vec<String>, set: &[(String, f64)]) -> Result<(), Failure> 
         "build" if let Some(path) = flag(&mut args, "--json")? => {
             exact(&args, 2, 2)?;
             let src = sources(&scene(&args)?).map_err(Failure::Usage)?;
-            let (program, _, _) = loft_passes::compile(&src, set)
-                .map_err(|d| Failure::Compile(render(&d, &src)))?;
+            let (program, _, _) = loft_passes::compile(&src, set).map_err(|d| Failure::Compile(render(&d, &src)))?;
             write_json(&path, &loft_passes::telemetry::collect(&program))
         }
         "build" => build::run(&args[1..], set),
@@ -296,13 +181,11 @@ fn command(mut args: Vec<String>, set: &[(String, f64)]) -> Result<(), Failure> 
         "fmt" => Err(Failure::Usage("loft fmt is reserved for Phase 2 authoring".into())),
         "show" => {
             let kind = flag(&mut args, "--kind")?;
-            let json = args.iter().any(|a| a == "--json");
-            let plan = args.iter().any(|a| a == "--plan");
+            let (json, plan) = (args.iter().any(|a| a == "--json"), args.iter().any(|a| a == "--plan"));
             args.retain(|a| a != "--json" && a != "--plan");
             exact(&args, 2, if kind.is_some() { 2 } else { 3 })?;
             let src = sources(&scene(&args)?).map_err(Failure::Usage)?;
-            let (program, _, _) = loft_passes::compile(&src, set)
-                .map_err(|d| Failure::Compile(render(&d, &src)))?;
+            let (program, _, _) = loft_passes::compile(&src, set).map_err(|d| Failure::Compile(render(&d, &src)))?;
             profile::show(&program, kind.as_deref().or_else(|| args.get(2).map(String::as_str)), plan, json)
         }
         "inspect" => {
@@ -316,17 +199,13 @@ fn command(mut args: Vec<String>, set: &[(String, f64)]) -> Result<(), Failure> 
             inspect::run(&path, &program, Some(&prog), time, json)
         }
         "check" => {
-            let offline = args.iter().any(|a| a == "--offline");
-            let as_json = args.iter().any(|a| a == "--json");
+            let (offline, as_json) = (args.iter().any(|a| a == "--offline"), args.iter().any(|a| a == "--json"));
             args.retain(|a| a != "--offline" && a != "--json");
             exact(&args, 2, 2)?;
             let path = scene(&args)?;
-            if as_json {
-                return run_check_json(&path, set, time, offline);
-            }
+            if as_json { return run_check_json(&path, set, time, offline); }
             let src = sources(&path).map_err(Failure::Usage)?;
             let (program, report, compiled) = loft_passes::compile(&src, set).map_err(|d| Failure::Compile(render(&d, &src)))?;
-            // Dry-run full GPU bundle lowering on CPU so table/attachment/WGSL wiring bugs never survive `loft check`!
             loft_passes::bundle::lower(&program, &compiled, (64, 64), |_, _| vec![0u8; 256]).map_err(Failure::Compile)?;
             let mut failed = false;
             if !offline && program.dispatches.iter().any(|m| !m.checks.is_empty()) {
@@ -351,12 +230,8 @@ fn command(mut args: Vec<String>, set: &[(String, f64)]) -> Result<(), Failure> 
             Ok(())
         }
         "still" => {
-            let edit = flag(&mut args, "--edit")?;
-            let kind = flag(&mut args, "--kind")?;
-            if edit.is_some() {
-                return Err(Failure::Usage("still --edit was retired; render the edited scene directly".into()));
-            }
-            if kind.is_some() { return Err(Failure::Usage("still --kind needs --edit SOURCE".into())); }
+            if flag(&mut args, "--edit")?.is_some() { return Err(Failure::Usage("still --edit was retired; render the edited scene directly".into())); }
+            if flag(&mut args, "--kind")?.is_some() { return Err(Failure::Usage("still --kind needs --edit SOURCE".into())); }
             let size = model_size(&mut args)?;
             let path = scene(&args)?;
             if model_path(&path) {
@@ -376,11 +251,9 @@ fn command(mut args: Vec<String>, set: &[(String, f64)]) -> Result<(), Failure> 
         "bench" => {
             let size = model_size(&mut args)?;
             let mut count = |name, default, min| flag(&mut args, name)?.map_or(Ok(default), |s| {
-                s.parse::<u32>().ok().filter(|&v| v >= min)
-                    .ok_or_else(|| Failure::Usage(format!("{name} requires an integer >= {min}")))
+                s.parse::<u32>().ok().filter(|&v| v >= min).ok_or_else(|| Failure::Usage(format!("{name} requires an integer >= {min}")))
             });
-            let warmup = count("--warmup", 8, 0)?;
-            let frames = count("--frames", 60, 1)?;
+            let (warmup, frames) = (count("--warmup", 8, 0)?, count("--frames", 60, 1)?);
             exact(&args, 2, 2)?;
             let path = scene(&args)?;
             if !model_path(&path) { return Err(Failure::Usage("usage: loft bench MODEL.glb|MODEL.gltf".into())); }
@@ -390,14 +263,11 @@ fn command(mut args: Vec<String>, set: &[(String, f64)]) -> Result<(), Failure> 
             let nonce: u32 = flag(&mut args, "--nonce")?.and_then(|s| s.parse().ok()).filter(|&n| n != 0)
                 .ok_or_else(|| Failure::Usage("load needs --nonce N (a nonzero u32)".into()))?;
             exact(&args, 2, 2)?;
-            let path = scene(&args)?;
-            let g = loft_cli::native::gpu().map_err(Failure::Device)?;
-            let src = sources(&path).map_err(Failure::Usage)?;
-            // The Load gate's pair: a cold load (fresh derivation cache, new driver key), then the same load again.
-            let cache = std::env::temp_dir().join(format!("loft_load_{nonce}"));
+            let (path, g) = (scene(&args)?, loft_cli::native::gpu().map_err(Failure::Device)?);
+            let (src, cache) = (sources(&path).map_err(Failure::Usage)?, std::env::temp_dir().join(format!("loft_load_{nonce}")));
             std::fs::create_dir_all(&cache).map_err(|e| Failure::Usage(e.to_string()))?;
             for pass in ["cold", "warm"] {
-                let t = std::time::Instant::now();
+                let t = Instant::now();
                 let (p, report, _) = loft_passes::compile_cached(&src, set, &cache).map_err(|d| Failure::Compile(render(&d, &src)))?;
                 let front = t.elapsed().as_secs_f64();
                 let l = loft_cli::native::Loaded::new(&g, &p, (1280, 800), Some(nonce)).map_err(Failure::Device)?;
@@ -418,67 +288,49 @@ fn command(mut args: Vec<String>, set: &[(String, f64)]) -> Result<(), Failure> 
 }
 
 fn exec_sibling(name: &str, subcommand: &str, args: &[String]) -> Result<ExitCode, Failure> {
-    let exe = std::env::current_exe().map_err(|e| Failure::Device(e.to_string()))?;
-    let sibling = exe.with_file_name(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+    let sibling = std::env::current_exe().map_err(|e| Failure::Device(e.to_string()))?
+        .with_file_name(format!("{name}{}", std::env::consts::EXE_SUFFIX));
     let mut child = std::process::Command::new(&sibling);
     child.arg(subcommand).args(args);
-    let launch_error = |e: std::io::Error| if e.kind() == std::io::ErrorKind::NotFound {
-        Failure::Device(format!("{} is missing. Build it with tools/dev.sh build {name} using the same profile as loft.", sibling.display()))
-    } else {
-        Failure::Device(format!("{}: {e}", sibling.display()))
-    };
+    let err = |e: std::io::Error| Failure::Device(if e.kind() == std::io::ErrorKind::NotFound {
+        format!("{} is missing. Build it with tools/dev.sh build {name} using the same profile as loft.", sibling.display())
+    } else { format!("{}: {e}", sibling.display()) });
     #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        Err(launch_error(child.exec()))
-    }
+    { use std::os::unix::process::CommandExt; Err(err(child.exec())) }
     #[cfg(not(unix))]
-    child.status().map(|status| status.code().map_or(ExitCode::FAILURE, |code| ExitCode::from(code as u8))).map_err(launch_error)
+    child.status().map(|s| s.code().map_or(ExitCode::FAILURE, |c| ExitCode::from(c as u8))).map_err(err)
 }
 
 const HELP: &str = "usage: loft spec|build|check|inspect|show|still|play|bench|clip|gate|load|render|profile|controls|fmt|fork|docs|context|diff|lint
   loft spec [TOPIC] [--json] [--tokens]  Token-budgeted spec cards (core + 7 lazy topics).
   loft check SCENE [--json] [--offline]  Compile, L0/L1 static+spatial audit, and scheduled checks.
   loft build SCENE -o FILE.loftb [--size WxH] [--target portable|native|webgpu-baseline|metal-m4|vulkan-rtx] [--det-only] [--manifest FILE.json]
-  loft render SCENE --out FRAME.webp [--size WxH] [--variant fastest|portable|det-only] [--table NAME=FILE.bin]... [--preroll PASS=COUNT]
-              [--repeat FIRST..LAST=COUNT]  Repeat an inclusive range of waves within one frame.
-  loft docs [TOPIC]    Alias for spec cards. See loft spec list.
-  loft context         Authoring reference and public signatures. See loft context --help.";
+  loft render SCENE --out FRAME.webp [--size WxH] [--variant fastest|portable|det-only] [--table NAME=FILE.bin]... [--preroll PASS=COUNT] [--repeat FIRST..LAST=COUNT]
+  loft docs [TOPIC] | loft context       Spec cards and public stdlib signatures.";
 
 fn dispatch(mut args: Vec<String>) -> Result<ExitCode, Failure> {
     match args.first().map(String::as_str) {
-        Some("--help" | "-h" | "help") if args.len() == 1 => {
-            println!("{HELP}");
-            return Ok(ExitCode::SUCCESS);
-        }
+        Some("--help" | "-h" | "help") if args.len() == 1 => { println!("{HELP}"); return Ok(ExitCode::SUCCESS); }
         Some("spec") => return context::run_spec(&args[1..]).map(|()| ExitCode::SUCCESS),
         Some("context" | "docs") => return context::run(&args).map(|()| ExitCode::SUCCESS),
         Some("fork") => return fork::run(&args[1..]).map(|()| ExitCode::SUCCESS),
         Some(_) | None => {}
     }
-    // Route using the same argument view as the original commands, then forward overrides unchanged.
     let mut parsed = args.clone();
     let set = overrides(&mut parsed).map_err(Failure::Usage)?;
-    // The one precision control: widths are decided by role unless the author forces f32 everywhere.
     if let Some(choice) = flag(&mut parsed, "--precision")? {
-        if choice != "f32" {
-            return Err(Failure::Usage("--precision takes f32, the only choice; without it each role gets the width it needs".into()));
-        }
+        if choice != "f32" { return Err(Failure::Usage("--precision takes f32, the only choice; without it each role gets the width it needs".into())); }
         loft_cli::native::set_precision(loft_ir::precision::Precision::F32);
     }
-    let trace_requested = |tail: &[String]| tail.iter().any(|a| {
-        matches!(a.as_str(), "--trace" | "--record" | "--replay" | "--format")
-    });
+    let trace_req = |tail: &[String]| tail.iter().any(|a| matches!(a.as_str(), "--trace" | "--record" | "--replay" | "--format"));
     let subcommand = match parsed.as_slice() {
         [cmd, ..] if cmd == "diff" => return exec_sibling("loft-verify", cmd, &parsed[1..]),
         [cmd, ..] if matches!(cmd.as_str(), "controls" | "gate") => cmd.as_str(),
-        [cmd, tail @ ..] if cmd == "check" && trace_requested(tail) => "trace-check",
-        [cmd, tail @ ..] if cmd == "render" && trace_requested(tail) => "trace-render",
-        [cmd, speed] if cmd == "profile" && speed == "--speed-gate" && set.is_empty() =>
-            return exec_sibling("loft-verify", "gate", &parsed[1..]),
+        [cmd, tail @ ..] if cmd == "check" && trace_req(tail) => "trace-check",
+        [cmd, tail @ ..] if cmd == "render" && trace_req(tail) => "trace-render",
+        [cmd, speed] if cmd == "profile" && speed == "--speed-gate" && set.is_empty() => return exec_sibling("loft-verify", "gate", &parsed[1..]),
         _ => return command(parsed, &set).map(|()| ExitCode::SUCCESS),
     };
-    // Overrides can precede the subcommand. Forward them in their original order.
     let i = args.chunks(2).take_while(|pair| pair[0] == "--set").count() * 2;
     args.remove(i);
     exec_sibling("loft-verify", subcommand, &args)
@@ -487,32 +339,17 @@ fn dispatch(mut args: Vec<String>) -> Result<ExitCode, Failure> {
 fn main() -> ExitCode {
     match dispatch(std::env::args().skip(1).collect()) {
         Ok(code) => code,
-        Err(failure) => {
-            let (code, message) = failure.exit();
-            eprintln!("{message}");
-            ExitCode::from(code)
-        }
+        Err(failure) => { let (code, message) = failure.exit(); eprintln!("{message}"); ExitCode::from(code) }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
     #[test]
     fn fake_foot_20mm() {
-        let fixture = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../tests/fixtures/pin-drift.loft"
-        );
-        let check = |drift: &str| {
-            dispatch(vec![
-                "check".into(),
-                fixture.into(),
-                "--set".into(),
-                format!("drift_m={drift}"),
-            ])
-        };
+        let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/pin-drift.loft");
+        let check = |drift: &str| dispatch(vec!["check".into(), fixture.into(), "--set".into(), format!("drift_m={drift}")]);
         check("0").unwrap();
         assert_eq!(check("0.020").unwrap_err().exit().0, 2);
     }

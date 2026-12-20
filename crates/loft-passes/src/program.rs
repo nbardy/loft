@@ -1,7 +1,7 @@
 //! The lowered program: what the runner needs and nothing about the language.
 pub use loft_check::program::{Dispatch, DispatchBinding, DispatchRead, DispatchResource, DispatchRows, Draw, Instance, KindTable, abi};
 use loft_check::check::Target;
-use loft_ir::execution::{BlendMode, CullMode};
+use loft_ir::execution::{BlendMode, CullMode, ModuleCaps, PassTrigger};
 use std::collections::BTreeMap;
 
 #[derive(serde::Serialize)]
@@ -32,14 +32,12 @@ impl Pass {
     pub fn presents(&self) -> bool {
         match self {
             Self::Path(_) => true,
-            Self::Authored(a) => matches!(&a.run, AuthoredRun::FullScreen { targets, .. }
-                if targets.as_ref().is_none_or(|t| t.colors.iter().any(|name| name == "Swapchain"))),
+            Self::Authored(a) => matches!(&a.run, AuthoredRun::FullScreen { targets, .. } if targets.as_ref().is_none_or(|t| t.colors.iter().any(|n| n == "Swapchain"))),
             Self::Vis(_) | Self::Shadow(_) | Self::Shade(_) => false,
         }
     }
 }
 
-// Reports and gate tables name passes by their Debug head; an authored pass is named by its schedule label.
 impl std::fmt::Debug for Pass {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -53,57 +51,30 @@ impl std::fmt::Debug for Pass {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct ViewSpec {
-    pub table: String,
-    pub write: bool,
-    pub offset: u64,
-    pub size: u64,
-}
+pub struct ViewSpec { pub table: String, pub write: bool, pub offset: u64, pub size: u64 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct RepeatGroupInfo {
-    pub id: u32,
-    pub max_iters: u32,
-    pub cond: Option<(String, u32)>,
-    pub trigger: Option<loft_ir::execution::PassTrigger>,
-    pub dirty_tables: Vec<String>,
-}
+pub struct RepeatGroupInfo { pub id: u32, pub max_iters: u32, pub cond: Option<(String, u32)>, pub trigger: Option<PassTrigger>, pub dirty_tables: Vec<String> }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct AuthoredTier {
-    pub is_default: bool,
-    pub module: usize,
-    pub required_features: loft_ir::GpuFeatures,
-    pub min_workgroup_storage: u32,
-    pub min_storage_binding: u64,
-    pub subgroup_size_range: [u32; 2],
-    pub run: AuthoredRun,
-    pub repeat: u32,
-    pub bindings: Vec<(u32, u32, FrameView)>,
-    pub named_bindings: Vec<(u32, u32, String)>,
+    pub is_default: bool, pub module: usize, pub required_features: loft_ir::GpuFeatures,
+    pub min_workgroup_storage: u32, pub min_storage_binding: u64, pub subgroup_size_range: [u32; 2],
+    pub run: AuthoredRun, pub repeat: u32, pub bindings: Vec<(u32, u32, FrameView)>, pub named_bindings: Vec<(u32, u32, String)>,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AuthoredPass {
     pub label: String, pub module: usize, pub run: AuthoredRun, pub bindings: Vec<(u32, u32, FrameView)>,
-    #[serde(default = "one", skip_serializing_if = "is_one")]
-    pub repeat: u32,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub named_bindings: Vec<(u32, u32, String)>,
-    #[serde(skip)]
-    pub(crate) targets: BTreeMap<String, Target>,
-    #[serde(skip)]
-    pub(crate) views: Vec<ViewSpec>,
-    #[serde(skip)]
-    pub(crate) trigger: Option<loft_ir::execution::PassTrigger>,
-    #[serde(skip)]
-    pub(crate) dirty_tables: Vec<String>,
-    #[serde(skip)]
-    pub(crate) determinism: Option<loft_parse::ast::DeterminismSpec>,
-    #[serde(skip)]
-    pub(crate) tiers: Vec<AuthoredTier>,
-    #[serde(skip)]
-    pub(crate) repeat_group: Option<RepeatGroupInfo>,
+    #[serde(default = "one", skip_serializing_if = "is_one")] pub repeat: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub named_bindings: Vec<(u32, u32, String)>,
+    #[serde(skip)] pub(crate) targets: BTreeMap<String, Target>,
+    #[serde(skip)] pub(crate) views: Vec<ViewSpec>,
+    #[serde(skip)] pub(crate) trigger: Option<PassTrigger>,
+    #[serde(skip)] pub(crate) dirty_tables: Vec<String>,
+    #[serde(skip)] pub(crate) determinism: Option<loft_parse::ast::DeterminismSpec>,
+    #[serde(skip)] pub(crate) tiers: Vec<AuthoredTier>,
+    #[serde(skip)] pub(crate) repeat_group: Option<RepeatGroupInfo>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -117,22 +88,13 @@ fn is_one(n: &u32) -> bool { *n == one() }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DrawTargets {
-    pub colors: Vec<String>,
-    pub depth: Option<String>,
-    #[serde(skip)]
-    pub raster: Option<(CullMode, BlendMode)>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub vertices: Option<u32>,
+    pub colors: Vec<String>, pub depth: Option<String>,
+    #[serde(skip)] pub raster: Option<(CullMode, BlendMode)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub vertices: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum Extent {
-    Groups([u32; 3]),
-    Instances { width: u32 },
-    Pixels { tile: [u32; 2] },
-    Target { name: String, tile: [u32; 2] },
-    Indirect { table: String, offset_bytes: u32 },
-}
+pub enum Extent { Groups([u32; 3]), Instances { width: u32 }, Pixels { tile: [u32; 2] }, Target { name: String, tile: [u32; 2] }, Indirect { table: String, offset_bytes: u32 } }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum FrameView { Instances, KindBases, DrawArgs, Visible, Visibility, HdrStore, HdrSample, ShadeArgs, Tiles, ShadowMap, ShadowSampler }
@@ -145,18 +107,12 @@ impl FrameView {
     pub fn stock(name: &str) -> Option<(Self, ViewStore, bool)> {
         use ViewStore::{Kinds, Named};
         Some(match name {
-            "insts" => (Self::Instances, Kinds, false),
-            "bases" => (Self::KindBases, Kinds, false),
-            "draw_args" => (Self::DrawArgs, Named("IndirectBuf"), true),
-            "visible" => (Self::Visible, Named("IndirectBuf"), true),
-            "vis_tex" => (Self::Visibility, Named("Vis64"), false),
-            "hdr" => (Self::HdrStore, Named("ColorHdr"), true),
-            "hdr_tex" => (Self::HdrSample, Named("ColorHdr"), false),
-            "shade_args" => (Self::ShadeArgs, Named("TileLists"), true),
-            "tiles" => (Self::Tiles, Named("TileLists"), true),
-            "shadow_tex" => (Self::ShadowMap, Named("ShadowMap"), false),
-            "shadow_smp" => (Self::ShadowSampler, Named("ShadowMap"), false),
-            _ => return None,
+            "insts" => (Self::Instances, Kinds, false), "bases" => (Self::KindBases, Kinds, false),
+            "draw_args" => (Self::DrawArgs, Named("IndirectBuf"), true), "visible" => (Self::Visible, Named("IndirectBuf"), true),
+            "vis_tex" => (Self::Visibility, Named("Vis64"), false), "hdr" => (Self::HdrStore, Named("ColorHdr"), true),
+            "hdr_tex" => (Self::HdrSample, Named("ColorHdr"), false), "shade_args" => (Self::ShadeArgs, Named("TileLists"), true),
+            "tiles" => (Self::Tiles, Named("TileLists"), true), "shadow_tex" => (Self::ShadowMap, Named("ShadowMap"), false),
+            "shadow_smp" => (Self::ShadowSampler, Named("ShadowMap"), false), _ => return None,
         })
     }
 }
@@ -176,8 +132,8 @@ pub struct Program {
     pub dispatches: Vec<Dispatch>, pub modules: Vec<ShaderModule>, pub kinds: Vec<KindTable>,
     pub instances: Vec<Instance>, pub camera: Orbit, pub sun: [f32; 3], pub params: Vec<f32>,
     pub param_ranges: Vec<(String, Option<[f32; 2]>)>, pub shadow_size: u32, pub luts: Vec<f32>,
-    pub passes: Vec<Pass>, pub shadow_clock: StepClock, pub shadow_trigger: Option<loft_ir::execution::PassTrigger>,
-    pub module_caps: BTreeMap<usize, loft_ir::execution::ModuleCaps>, pub compute: crate::AuthoredCompute,
+    pub passes: Vec<Pass>, pub shadow_clock: StepClock, pub shadow_trigger: Option<PassTrigger>,
+    pub module_caps: BTreeMap<usize, ModuleCaps>, pub compute: crate::AuthoredCompute,
 }
 
 impl Program {

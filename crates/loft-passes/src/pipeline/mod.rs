@@ -71,14 +71,8 @@ fn apply_overrides(modules: &mut [Module], overrides: &[(String, f64)]) -> Res<(
     let mut seen = BTreeSet::new();
     for (name, _) in overrides {
         if !seen.insert(name.as_str()) {
-            let span = modules.iter().flat_map(|m| &m.items)
-                .find_map(|it| if let Item::Const(c) = it && c.comptime && c.name.name == *name { Some(c.name.span) } else { None })
-                .unwrap_or(Span::NONE);
-            return fail(
-                Code::E602, span,
-                format!("duplicate --set `{name}`"),
-                format!("pass `--set {name}=...` only once"),
-            );
+            let span = modules.iter().flat_map(|m| &m.items).find_map(|it| if let Item::Const(c) = it && c.comptime && c.name.name == *name { Some(c.name.span) } else { None }).unwrap_or(Span::NONE);
+            return fail(Code::E602, span, format!("duplicate --set `{name}`"), format!("pass `--set {name}=...` only once"));
         }
     }
     for c in modules.iter_mut().flat_map(|m| &mut m.items).filter_map(|it| if let Item::Const(c) = it { Some(c) } else { None }) {

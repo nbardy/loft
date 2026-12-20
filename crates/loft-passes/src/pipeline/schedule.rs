@@ -1,25 +1,18 @@
-use crate::{
-    AuthoredCompute, CompileOptions, GPU_ORDER, Prog, arg, as_v3,
-    authored_compute::{compute_repeat, eval_u64_stage0, lower_trigger},
-    check, emit, eval::Tables, fail,
-    frame_pass::{FramePass, stock_store},
-    kind_args, named_arg,
-    program::{Orbit, RepeatGroupInfo, StepClock, abi},
-    schedule_params, shade_schedule, source::Graph,
-};
+use crate::{AuthoredCompute, CompileOptions, GPU_ORDER, Prog, arg, as_v3, authored_compute::{compute_repeat, eval_u64_stage0, lower_trigger}, check, emit, eval::Tables, fail, frame_pass::{FramePass, stock_store}, kind_args, named_arg, program::{Orbit, RepeatGroupInfo, StepClock, abi}, schedule_params, shade_schedule, source::Graph};
 use emit::{paths::{PathTrace, WorldResources}, shade_tiles::{Lighting, Visibility}};
 use loft_eval::{as_f32, stage0};
 use loft_ir::{Code, Diag, Res, Span, execution::PassTrigger};
 use loft_parse::ast::*;
 use std::collections::{BTreeMap, HashSet};
 
+const STOCK_AVAILABLE: [&str; 8] = ["FrameUniform", "InputsBuf", "ParamsBuf", "RowTables", "LutTables", "BodyTables", "StateBuf", "PoseBuf"];
+
 pub(super) struct Schedule<'a> {
     pub(super) decl: &'a ScheduleDecl, pub(super) rows_fns: Vec<&'a FnDecl>, pub(super) camera: Orbit, pub(super) sun: [f32; 3],
     pub(super) lighting: Lighting<'a>, pub(super) sky: &'a str, pub(super) steps: Vec<Step<'a>>, pub(super) drawn: Vec<&'a str>,
     casters: Vec<&'a str>, pub(super) caster_ids: Vec<u32>, pub(super) shadow_size: u32, pub(super) shadow_clock: StepClock,
-    pub(super) shadow_trigger: Option<PassTrigger>,
-    pub(super) path: Option<PathTrace>, pub(super) tiled_world: Option<PathTrace>, pub(super) path_entry: Option<&'a str>,
-    pub(super) paper: Option<&'a str>, pub(super) compute: AuthoredCompute, pub(super) ids: Vec<u32>,
+    pub(super) shadow_trigger: Option<PassTrigger>, pub(super) path: Option<PathTrace>, pub(super) tiled_world: Option<PathTrace>,
+    pub(super) path_entry: Option<&'a str>, pub(super) paper: Option<&'a str>, pub(super) compute: AuthoredCompute, pub(super) ids: Vec<u32>,
 }
 
 pub(super) enum Step<'a> { Vis, Shadow, Shade, Frame(Box<FramePass<'a>>) }
@@ -45,96 +38,56 @@ pub(super) fn resolve<'a>(p: &Prog<'a>, modules: &'a [Module], types: &mut Vec<T
     let screen_only = sched.implicit && entry_passes().any(|pass| pass.verb.name == "screen_pass") && !p.kinds.values().any(|k| !k.queries.is_empty() || k.name.name == "Mesh");
     let entry_only = compute.standalone || screen_only || explicit_graph;
     let passes = || sched.passes.iter().filter(|pd| !entry_only || pd.scheduled_from().file == src.entry());
-    let (has_shadow, mut emitted_passes, mut compute_rows, mut labels, mut path_position) = (passes().any(|p| p.verb.name == "find_shadow_map"), HashSet::new(), BTreeMap::new(), HashSet::new(), None);
-    let mut next_repeat_group = 0u32;
-    let mut available: HashSet<&str> = ["FrameUniform", "InputsBuf", "ParamsBuf", "RowTables", "LutTables", "BodyTables", "StateBuf", "PoseBuf"]
-        .into_iter()
-        .chain(p.bakes.keys().copied())
-        .chain(p.targets.iter().filter_map(|(&name, t)| t.persistent.then_some(name)))
-        .collect();
-    if let Some(&name) = p.targets.keys().find(|&&n| stock_store(n) || ["FrameUniform", "InputsBuf", "ParamsBuf", "RowTables", "LutTables", "BodyTables", "StateBuf", "PoseBuf"].contains(&n) || p.bakes.contains_key(n) || matches!(n, "Drawables" | "Casters")) {
+    let (has_shadow, mut emitted_passes, mut compute_rows, mut labels, mut path_position, mut next_repeat) = (passes().any(|p| p.verb.name == "find_shadow_map"), HashSet::new(), BTreeMap::new(), HashSet::new(), None, 0u32);
+    let mut available: HashSet<&'a str> = STOCK_AVAILABLE.into_iter().chain(p.bakes.keys().copied()).chain(p.targets.iter().filter_map(|(&n, t)| t.persistent.then_some(n))).collect();
+    if let Some(&name) = p.targets.keys().find(|&&n| stock_store(n) || STOCK_AVAILABLE.contains(&n) || p.bakes.contains_key(n) || matches!(n, "Drawables" | "Casters")) {
         return fail(Code::E011, sched.name.span, format!("`{name}` is a stock frame store"), "choose a distinct target name");
     }
+    let register_frame = |frame: FramePass<'a>, label_ident: &'a Ident, available: &mut HashSet<&'a str>, labels: &mut HashSet<&'a str>, compute: &mut AuthoredCompute, draft: &mut Draft<'a>| -> Res<()> {
+        check_reads(available, frame.reads.iter().map(|&r| (r, label_ident.span)))?;
+        if !labels.insert(label_ident.name.as_str()) || compute.truth.contains_key(&label_ident.name) || p.kinds.contains_key(label_ident.name.as_str()) {
+            return fail(Code::E505, label_ident.span, format!("duplicate render pass {}", label_ident.name), "give each frame pass its own label and schedule one producer per renderer resource");
+        }
+        for &id in frame.writes.iter().filter_map(|name| compute.tables.get(*name)) { compute.producers.entry(id).or_insert(label_ident.span); compute.determinism.insert(id, Determinism::NonDet); }
+        available.extend(frame.writes.iter().copied());
+        draft.steps.push(Step::Frame(Box::new(frame)));
+        Ok(())
+    };
     for pd in passes() {
         if let Some(rep) = &pd.repeat {
-            let all_custom = !rep.passes.is_empty() && rep.passes.iter().all(|child| {
-                child.resources.as_ref().is_some_and(|r| {
-                    !FramePass::draws(r) && r.reads.iter().chain(&r.writes).all(|n| compute_rows.contains_key(n.name.as_str()) || p.bakes.contains_key(n.name.as_str()))
-                })
-            });
+            let all_custom = !rep.passes.is_empty() && rep.passes.iter().all(|c| c.resources.as_ref().is_some_and(|r| !FramePass::draws(r) && r.reads.iter().chain(&r.writes).all(|n| compute_rows.contains_key(n.name.as_str()) || p.bakes.contains_key(n.name.as_str()))));
             if all_custom {
-                if let Some(cond) = &rep.cond && !available.contains(cond.table.name.as_str()) {
-                    return fail(Code::E505, cond.table.span, format!("{} read before it was written", cond.table.name), "schedule its producer before this repeat loop");
-                }
+                if let Some(cond) = &rep.cond && !available.contains(cond.table.name.as_str()) { return fail(Code::E505, cond.table.span, format!("{} read before it was written", cond.table.name), "schedule its producer before this repeat loop"); }
                 for child in &rep.passes {
-                    if labels.contains(child.label.name.as_str()) {
-                        return fail(Code::E505, child.label.span, format!("duplicate pass {}", child.label.name), "give each pass its own label");
-                    }
-                    if let Some(r) = &child.resources {
-                        check_reads(&available, r.reads.iter().map(|n| (n.name.as_str(), n.span)))?;
-                        available.extend(r.writes.iter().map(|n| n.name.as_str()));
-                    }
+                    if labels.contains(child.label.name.as_str()) { return fail(Code::E505, child.label.span, format!("duplicate pass {}", child.label.name), "give each pass its own label"); }
+                    if let Some(r) = &child.resources { check_reads(&available, r.reads.iter().map(|n| (n.name.as_str(), n.span)))?; available.extend(r.writes.iter().map(|n| n.name.as_str())); }
                 }
                 compute.lower_repeat(p, types, src, overrides, pd, rep, &compute_rows, features)?;
                 compute.positions.resize(compute.bundle.passes.len(), if path_position.is_some() { 1 } else { draft.steps.len() });
                 continue;
             }
             let max_iters = compute_repeat(p, types, overrides, &rep.count)?;
-            let cond = match &rep.cond {
-                None => None,
-                Some(c) => {
-                    if !available.contains(c.table.name.as_str()) {
-                        return fail(Code::E505, c.table.span, format!("{} read before it was written", c.table.name), "schedule its producer before this repeat loop");
-                    }
-                    let off = eval_u64_stage0(p, types, overrides, &c.offset, "repeat condition offset")?;
-                    let offset = u32::try_from(off).map_err(|_| Diag::new(Code::E602, c.offset.span, "repeat condition offset exceeds u32", "use a smaller byte offset"))?;
-                    Some((c.table.name.clone(), offset))
-                }
-            };
-            let (trigger, dirty_tables) = match pd.effective_trigger() {
-                Some(t) => {
-                    let (tr, dt) = lower_trigger(p, types, overrides, &t, &compute.tables)?;
-                    (Some(tr), dt)
-                }
-                None => (None, Vec::new()),
-            };
-            let group_id = next_repeat_group;
-            next_repeat_group += 1;
-            let info = RepeatGroupInfo { id: group_id, max_iters, cond, trigger, dirty_tables };
+            let cond = rep.cond.as_ref().map(|c| -> Res<_> {
+                if !available.contains(c.table.name.as_str()) { return fail(Code::E505, c.table.span, format!("{} read before it was written", c.table.name), "schedule its producer before this repeat loop"); }
+                let off = u32::try_from(eval_u64_stage0(p, types, overrides, &c.offset, "repeat condition offset")?).map_err(|_| Diag::new(Code::E602, c.offset.span, "repeat condition offset exceeds u32", "use a smaller byte offset"))?;
+                Ok((c.table.name.clone(), off))
+            }).transpose()?;
+            let (trigger, dirty_tables) = pd.effective_trigger().map(|t| lower_trigger(p, types, overrides, &t, &compute.tables)).transpose()?.map_or((None, Vec::new()), |(t, d)| (Some(t), d));
+            let info = RepeatGroupInfo { id: next_repeat, max_iters, cond, trigger, dirty_tables };
+            next_repeat += 1;
             for child in &rep.passes {
-                let Some(resources) = &child.resources else {
-                    return fail(Code::E520, child.label.span, "repeat body requires pass declarations with reads/writes", "write pass label reads [...] writes [...] { ... }");
-                };
-                let Some(mut frame) = FramePass::classify(p, types, src, overrides, child, resources, &compute)? else {
-                    return fail(Code::E520, child.label.span, format!("pass `{}` in frame repeat cannot mix standalone compute and frame targets", child.label.name), "use consistent frame passes or compute passes in one repeat block");
-                };
-                check_reads(&available, frame.reads.iter().map(|&r| (r, child.label.span)))?;
-                if !labels.insert(child.label.name.as_str()) || compute.truth.contains_key(&child.label.name) || p.kinds.contains_key(child.label.name.as_str()) {
-                    return fail(Code::E505, child.label.span, format!("duplicate render pass {}", child.label.name), "give each frame pass its own label and schedule one producer per renderer resource");
-                }
-                for &id in frame.writes.iter().filter_map(|name| compute.tables.get(*name)) {
-                    compute.producers.entry(id).or_insert(child.label.span);
-                    compute.determinism.insert(id, Determinism::NonDet);
-                }
-                available.extend(frame.writes.iter().copied());
+                let resources = child.resources.as_ref().ok_or_else(|| Diag::new(Code::E520, child.label.span, "repeat body requires pass declarations with reads/writes", "write pass label reads [...] writes [...] { ... }"))?;
+                let mut frame = FramePass::classify(p, types, src, overrides, child, resources, &compute)?.ok_or_else(|| Diag::new(Code::E520, child.label.span, format!("pass `{}` in frame repeat cannot mix standalone compute and frame targets", child.label.name), "use consistent frame passes or compute passes in one repeat block"))?;
                 frame.repeat_group = Some(info.clone());
-                draft.steps.push(Step::Frame(Box::new(frame)));
+                register_frame(frame, &child.label, &mut available, &mut labels, &mut compute, &mut draft)?;
             }
             continue;
         }
         if let Some(resources) = &pd.resources {
-            if opts.det_only && !pd.is_det() {
-                return fail(Code::E504, pd.label.span, format!("pass `{}` is marked nondet, which is disallowed under --det-only", pd.label.name), "remove `nondet` or build without --det-only");
-            }
+            if opts.det_only && !pd.is_det() { return fail(Code::E504, pd.label.span, format!("pass `{}` is marked nondet, which is disallowed under --det-only", pd.label.name), "remove `nondet` or build without --det-only"); }
             let custom = resources.reads.iter().chain(&resources.writes).all(|r| compute_rows.contains_key(r.name.as_str()) || p.bakes.contains_key(r.name.as_str()));
             if (!custom || FramePass::draws(resources)) && let Some(frame) = FramePass::classify(p, types, src, overrides, pd, resources, &compute)? {
-                check_reads(&available, frame.reads.iter().map(|&r| (r, pd.label.span)))?;
-                if !labels.insert(pd.label.name.as_str()) || compute.truth.contains_key(&pd.label.name) || p.kinds.contains_key(pd.label.name.as_str()) {
-                    return fail(Code::E505, pd.label.span, format!("duplicate render pass {}", pd.label.name), "give each frame pass its own label and schedule one producer per renderer resource");
-                }
-                for &id in frame.writes.iter().filter_map(|name| compute.tables.get(*name)) { compute.producers.entry(id).or_insert(pd.label.span); compute.determinism.insert(id, Determinism::NonDet); }
-                available.extend(frame.writes.iter().copied());
-                draft.steps.push(Step::Frame(Box::new(frame)));
+                register_frame(frame, &pd.label, &mut available, &mut labels, &mut compute, &mut draft)?;
                 continue;
             }
             if labels.contains(pd.label.name.as_str()) { return fail(Code::E505, pd.label.span, format!("duplicate pass {}", pd.label.name), "give each pass its own label"); }
@@ -204,10 +157,7 @@ impl<'a> Draft<'a> {
                 self.shadow_size = eval_f32(p, types, overrides, arg(pd, "size")?)? as u32;
                 if !(64..=8192).contains(&self.shadow_size) { return fail(Code::E520, pd.verb.span, "a shadow map needs a size of 64 to 8192 texels", "write `find_shadow_map(Kind, ..., size: 1024u)`"); }
                 self.shadow_clock = shadow_clock(pd, &self.casters)?;
-                if let Some(trig) = pd.effective_trigger() {
-                    let (pt, _) = lower_trigger(p, types, overrides, &trig, tables)?;
-                    self.shadow_trigger = Some(pt);
-                }
+                if let Some(trig) = pd.effective_trigger() { self.shadow_trigger = Some(lower_trigger(p, types, overrides, &trig, tables)?.0); }
                 self.steps.push(Step::Shadow);
             }
             "shade_tiles" => { self.light = Some(shade_schedule::lighting(p, types, pd)?); self.sun = Some(eval_v3(p, types, overrides, arg(pd, "sun")?)?); self.steps.push(Step::Shade); }

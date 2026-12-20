@@ -213,73 +213,29 @@ fn as_v3(v: &RowVal, span: Span) -> Res<[f32; 3]> {
 
 /// Compile-time target profile controlling whether `tier requires(...)` groups stay fat or are pruned.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub enum BuildTarget {
-    /// Emit one fat `.loftb` retaining every declared capability tier.
-    #[default]
-    Portable,
-    /// Prune each `VariantGroup` to the best tier supported by the host features.
-    Native,
-    /// Prune strictly to baseline WebGPU (`features = empty`, 16 KiB shmem, 128 MiB storage binding).
-    WebGpuBaseline,
-    /// Prune to Apple M4 Metal profile (`F16 | SUBGROUPS | INT_ATOMICS | MULTI_DRAW_INDIRECT | RAY_QUERY`, 32 KiB shmem, 1 GiB storage binding).
-    MetalM4,
-    /// Prune to Vulkan RTX profile (`F16 | SUBGROUPS | FLOAT32_ATOMICS | COOP_MATRIX | RAY_QUERY | PACKED_INT8_DOT | INT_ATOMICS | MULTI_DRAW_INDIRECT | BINDLESS_TEXTURES`, 48 KiB shmem, 2 GiB storage binding).
-    VulkanRtx,
-}
+pub enum BuildTarget { #[default] Portable, Native, WebGpuBaseline, MetalM4, VulkanRtx }
 
 impl BuildTarget {
     pub fn parse(s: &str) -> Option<Self> {
         match s {
-            "portable" => Some(Self::Portable),
-            "native" => Some(Self::Native),
+            "portable" => Some(Self::Portable), "native" => Some(Self::Native),
             "webgpu-baseline" | "webgpu_baseline" => Some(Self::WebGpuBaseline),
-            "metal-m4" | "metal_m4" => Some(Self::MetalM4),
-            "vulkan-rtx" | "vulkan_rtx" => Some(Self::VulkanRtx),
+            "metal-m4" | "metal_m4" => Some(Self::MetalM4), "vulkan-rtx" | "vulkan_rtx" => Some(Self::VulkanRtx),
             _ => None,
         }
     }
-
     pub const fn name(self) -> &'static str {
-        match self {
-            Self::Portable => "portable",
-            Self::Native => "native",
-            Self::WebGpuBaseline => "webgpu-baseline",
-            Self::MetalM4 => "metal-m4",
-            Self::VulkanRtx => "vulkan-rtx",
-        }
+        match self { Self::Portable => "portable", Self::Native => "native", Self::WebGpuBaseline => "webgpu-baseline", Self::MetalM4 => "metal-m4", Self::VulkanRtx => "vulkan-rtx" }
     }
-
-    pub const fn is_fat(self) -> bool {
-        matches!(self, Self::Portable)
-    }
-
+    pub const fn is_fat(self) -> bool { matches!(self, Self::Portable) }
     pub const fn profile_limits(self, host_features: loft_ir::GpuFeatures) -> (loft_ir::GpuFeatures, u32, u64) {
-        use loft_ir::GpuFeatures as F;
+        use loft_ir::{GpuFeatures as F, execution::{PORTABLE_MAX_STORAGE_BINDING, PORTABLE_MAX_WORKGROUP_STORAGE}};
         match self {
             Self::Portable => (host_features, u32::MAX, u64::MAX),
             Self::Native => (host_features, 64 * 1024, 512 * 1024 * 1024),
-            Self::WebGpuBaseline => (
-                F::empty(),
-                loft_ir::execution::PORTABLE_MAX_WORKGROUP_STORAGE,
-                loft_ir::execution::PORTABLE_MAX_STORAGE_BINDING,
-            ),
-            Self::MetalM4 => (
-                F::from_bits_truncate(
-                    F::F16.bits() | F::SUBGROUPS.bits() | F::INT_ATOMICS.bits()
-                        | F::MULTI_DRAW_INDIRECT.bits() | F::RAY_QUERY.bits(),
-                ),
-                32 * 1024,
-                1024 * 1024 * 1024,
-            ),
-            Self::VulkanRtx => (
-                F::from_bits_truncate(
-                    F::F16.bits() | F::SUBGROUPS.bits() | F::FLOAT32_ATOMICS.bits()
-                        | F::COOP_MATRIX.bits() | F::RAY_QUERY.bits() | F::PACKED_INT8_DOT.bits()
-                        | F::INT_ATOMICS.bits() | F::MULTI_DRAW_INDIRECT.bits() | F::BINDLESS_TEXTURES.bits(),
-                ),
-                48 * 1024,
-                2 * 1024 * 1024 * 1024,
-            ),
+            Self::WebGpuBaseline => (F::empty(), PORTABLE_MAX_WORKGROUP_STORAGE, PORTABLE_MAX_STORAGE_BINDING),
+            Self::MetalM4 => (F::from_bits_truncate(F::F16.bits() | F::SUBGROUPS.bits() | F::INT_ATOMICS.bits() | F::MULTI_DRAW_INDIRECT.bits() | F::RAY_QUERY.bits()), 32 * 1024, 1024 * 1024 * 1024),
+            Self::VulkanRtx => (F::from_bits_truncate(F::F16.bits() | F::SUBGROUPS.bits() | F::FLOAT32_ATOMICS.bits() | F::COOP_MATRIX.bits() | F::RAY_QUERY.bits() | F::PACKED_INT8_DOT.bits() | F::INT_ATOMICS.bits() | F::MULTI_DRAW_INDIRECT.bits() | F::BINDLESS_TEXTURES.bits()), 48 * 1024, 2 * 1024 * 1024 * 1024),
         }
     }
 }
@@ -290,13 +246,7 @@ pub struct CompileOptions<'a> {
     pub aov: emit::Aov, pub features: loft_ir::GpuFeatures, pub target: BuildTarget, pub det_only: bool,
 }
 impl Default for CompileOptions<'_> {
-    fn default() -> Self {
-        Self {
-            overrides: &[], samples: &[], cache: Path::new("target/loft_cache"),
-            aov: emit::Aov::Beauty, features: loft_ir::GpuFeatures::empty(),
-            target: BuildTarget::Portable, det_only: false,
-        }
-    }
+    fn default() -> Self { Self { overrides: &[], samples: &[], cache: Path::new("target/loft_cache"), aov: emit::Aov::Beauty, features: loft_ir::GpuFeatures::empty(), target: BuildTarget::Portable, det_only: false } }
 }
 impl<'a> CompileOptions<'a> {
     pub fn with_cache(mut self, cache: &'a Path) -> Self { self.cache = cache; self }

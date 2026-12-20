@@ -378,19 +378,14 @@ impl Scope<'_> {
     }
 
     fn dirty_name(&self, n: &mut Ident, params: &[String]) -> Res<()> {
-        if !params.contains(&n.name) && !matches!(n.name.as_str(), "viewport" | "camera" | "cut" | "tables") {
-            self.ident(n)?;
-        }
+        if !params.contains(&n.name) && !matches!(n.name.as_str(), "viewport" | "camera" | "cut" | "tables") { self.ident(n)?; }
         Ok(())
     }
 
     fn trigger(&self, trigger: &mut ScheduleTrigger, params: &[String]) -> Res<()> {
         match trigger {
             ScheduleTrigger::Load => Ok(()),
-            ScheduleTrigger::Dirty(names) => {
-                for n in names { self.dirty_name(n, params)?; }
-                Ok(())
-            }
+            ScheduleTrigger::Dirty(names) => { for n in names { self.dirty_name(n, params)?; } Ok(()) }
             ScheduleTrigger::Every { period, phase, .. } => {
                 self.expr(period, params)?;
                 if let Some(p) = phase { self.expr(p, params)?; }
@@ -403,19 +398,14 @@ impl Scope<'_> {
         if let [Stmt::Expr(Expr { kind: ExprKind::Call { args, .. }, .. })] = block.stmts.as_slice()
             && let Some(arg) = args.iter().find(|arg| arg.is_spread())
         {
-            return Err(Diag::new(Code::E003, arg.value.span, "a pass operation cannot take a record spread",
-                "give the dispatch or draw arguments directly"));
+            return Err(Diag::new(Code::E003, arg.value.span, "a pass operation cannot take a record spread", "give the dispatch or draw arguments directly"));
         }
         Ok(())
     }
 
     fn schedule_pass(&self, pass: &mut PassDecl, params: &[String]) -> Res<()> {
-        if let Some(BakeClock::Dirty(names)) = &mut pass.clock {
-            for n in names { self.dirty_name(n, params)?; }
-        }
-        if let Some(trig) = &mut pass.trigger {
-            self.trigger(trig, params)?;
-        }
+        if let Some(BakeClock::Dirty(names)) = &mut pass.clock { for n in names { self.dirty_name(n, params)?; } }
+        if let Some(trig) = &mut pass.trigger { self.trigger(trig, params)?; }
         if let Some(rep) = &mut pass.repeat {
             self.expr(&mut rep.count, params)?;
             if let Some(cond) = &mut rep.cond {
@@ -425,32 +415,23 @@ impl Scope<'_> {
             let mut inner = params.to_vec();
             inner.push(rep.var.name.clone());
             for child in &mut rep.passes { self.schedule_pass(child, &inner)?; }
-            self.schedule_items(&mut rep.items, &inner)?;
-            return Ok(());
+            return self.schedule_items(&mut rep.items, &inner);
         }
         if pass.resources.is_none() && !params.contains(&pass.verb.name) { self.ident(&mut pass.verb)?; }
         for arg in &mut pass.args {
-            if pass.verb.name == "table" && arg.name.as_ref().is_some_and(|n| n.name == "lifetime") {
-                continue;
-            }
-            self.expr(&mut arg.value, params)?;
+            if !(pass.verb.name == "table" && arg.name.as_ref().is_some_and(|n| n.name == "lifetime")) { self.expr(&mut arg.value, params)?; }
         }
         for (name, args) in &mut pass.body { self.ident(name)?; self.args(args, params)?; }
-        if let Some(resources) = &mut pass.resources {
-            Self::check_pass_block_spread(&resources.body)?;
-            for tier in &resources.tiers { Self::check_pass_block_spread(&tier.body)?; }
-            for texture in resources.reads.iter_mut().chain(&mut resources.writes).filter(|t| !params.contains(&t.name)) {
-                self.ident(texture)?;
+        if let Some(res) = &mut pass.resources {
+            Self::check_pass_block_spread(&res.body)?;
+            for t in &res.tiers { Self::check_pass_block_spread(&t.body)?; }
+            for tex in res.reads.iter_mut().chain(&mut res.writes).filter(|t| !params.contains(&t.name)) { self.ident(tex)?; }
+            for v in res.read_views.iter_mut().chain(&mut res.write_views) {
+                if !params.contains(&v.table.name) { self.ident(&mut v.table)?; }
+                self.expr(&mut v.offset, params)?; self.expr(&mut v.size, params)?;
             }
-            for view in resources.read_views.iter_mut().chain(&mut resources.write_views) {
-                if !params.contains(&view.table.name) { self.ident(&mut view.table)?; }
-                self.expr(&mut view.offset, params)?;
-                self.expr(&mut view.size, params)?;
-            }
-            self.block(&mut resources.body, &mut params.to_vec())?;
-            for tier in &mut resources.tiers {
-                self.block(&mut tier.body, &mut params.to_vec())?;
-            }
+            self.block(&mut res.body, &mut params.to_vec())?;
+            for tier in &mut res.tiers { self.block(&mut tier.body, &mut params.to_vec())?; }
         }
         Ok(())
     }
@@ -460,22 +441,17 @@ impl Scope<'_> {
             match item {
                 ScheduleItem::Pass(p) => self.schedule_pass(p, params)?,
                 ScheduleItem::BuildForRange { var, lo, hi, body, .. } => {
-                    self.expr(lo, params)?;
-                    self.expr(hi, params)?;
-                    let mut inner = params.to_vec();
-                    inner.push(var.name.clone());
+                    self.expr(lo, params)?; self.expr(hi, params)?;
+                    let mut inner = params.to_vec(); inner.push(var.name.clone());
                     self.schedule_items(body, &inner)?;
                 }
                 ScheduleItem::BuildForEach { var, values, body, .. } => {
                     for v in values { self.expr(v, params)?; }
-                    let mut inner = params.to_vec();
-                    inner.push(var.name.clone());
+                    let mut inner = params.to_vec(); inner.push(var.name.clone());
                     self.schedule_items(body, &inner)?;
                 }
                 ScheduleItem::BuildIf { cond, then, otherwise, .. } => {
-                    self.expr(cond, params)?;
-                    self.schedule_items(then, params)?;
-                    self.schedule_items(otherwise, params)?;
+                    self.expr(cond, params)?; self.schedule_items(then, params)?; self.schedule_items(otherwise, params)?;
                 }
             }
         }

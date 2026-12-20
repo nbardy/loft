@@ -8,18 +8,10 @@ pub(super) fn request_auto() -> Result<Gpu, String> {
         power_preference: wgpu::PowerPreference::HighPerformance, ..Default::default()
     })).map_err(|e| format!("no adapter: {e}"))?;
     let al = adapter.limits();
-    let wanted = F::TIMESTAMP_QUERY
-        | F::PIPELINE_CACHE
-        | F::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
-        | F::SHADER_F16
-        | F::SUBGROUP
-        | F::SHADER_FLOAT32_ATOMIC
-        | F::EXPERIMENTAL_RAY_QUERY
-        | F::EXPERIMENTAL_COOPERATIVE_MATRIX
-        | F::MULTI_DRAW_INDIRECT_COUNT
-        | F::TEXTURE_BINDING_ARRAY;
+    let wanted = F::TIMESTAMP_QUERY | F::PIPELINE_CACHE | F::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
+        | F::SHADER_F16 | F::SUBGROUP | F::SHADER_FLOAT32_ATOMIC | F::EXPERIMENTAL_RAY_QUERY
+        | F::EXPERIMENTAL_COOPERATIVE_MATRIX | F::MULTI_DRAW_INDIRECT_COUNT | F::TEXTURE_BINDING_ARRAY;
     let mut features = adapter.features() & wanted;
-    // The feature bit alone does not grant room to bind and build one acceleration structure.
     let traversal = features.contains(F::EXPERIMENTAL_RAY_QUERY) && [
         al.max_blas_geometry_count, al.max_blas_primitive_count, al.max_tlas_instance_count,
         al.max_acceleration_structures_per_shader_stage, al.max_buffers_and_acceleration_structures_per_shader_stage,
@@ -41,19 +33,12 @@ pub(super) fn request_auto() -> Result<Gpu, String> {
         #[allow(unsafe_code)]
         let experimental_features = if experimental { unsafe { wgpu::ExperimentalFeatures::enabled() } } else { Default::default() };
         pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("loft-runner"),
-            required_features: req_features,
-            experimental_features,
-            required_limits: limits.clone(),
-            ..Default::default()
+            label: Some("loft-runner"), required_features: req_features, experimental_features, required_limits: limits.clone(), ..Default::default()
         }))
     };
     let (device, queue) = match request(features) {
         Ok(pair) => pair,
-        Err(_) if coop => {
-            features.remove(F::EXPERIMENTAL_COOPERATIVE_MATRIX);
-            request(features).map_err(|e| format!("no device: {e}"))?
-        }
+        Err(_) if coop => { features.remove(F::EXPERIMENTAL_COOPERATIVE_MATRIX); request(features).map_err(|e| format!("no device: {e}"))? }
         Err(e) => return Err(format!("no device: {e}")),
     };
     let info = adapter.get_info();

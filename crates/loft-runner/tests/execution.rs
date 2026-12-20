@@ -81,7 +81,7 @@ fn link_uses_per_pass_state_and_checks_optional_vertex_tables() {
     bundle.resources.comparison_samplers.push(sampler.table);
     let link = |bundle: &Bundle| schedule::Schedule::new(bundle, wgpu::Features::empty());
     let schedule = link(&bundle).unwrap();
-    let schedule::Pass::Draw(draw, _) = &schedule.passes[&raster.pass] else { panic!("expected raster") };
+    let schedule::Pass::Draw(draw, _, _) = &schedule.passes[&raster.pass] else { panic!("expected raster") };
     assert_eq!(draw.draws[0].state, Some(raster));
     let allocations = storage::allocations(&bundle, &wgpu::Limits::default()).unwrap();
     assert!(matches!(allocations[2].2, storage::Allocation::Sampler(Some(spec)) if spec == sampler));
