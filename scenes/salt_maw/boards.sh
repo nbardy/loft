@@ -128,3 +128,8 @@ board saltation 118 "Running over the last ring" "The right two columns draw the
 board avalanches 119 "Where the bank slips" "Follow the same three settings from a higher camera. Look at the light along the near edge as the rim of the hole falls inward." 3 862 485
 board drifts 120 "Dust, particles and distance" "An overhead print followed by the dust opacity, visible grains and their distance from the eye. A bright ring follows pressure from two openings to one." 4 774 436
 board nearbank 121 "The shoulder leaves the light" "Five views across a moving ridge. Read each row left to right. The last glint of sand stays illuminated in the hollow." 4 808 466
+board ridge 122 "On the near dune" "Raise a crest along the lower edge. Each row lowers the camera in a straight arc about the same point high on the trunk. Keep the notch between the banks open." 4 762 824
+board gap 123 "A window onto the hollow" "Slide the two ridges along the ground. Nothing within the active basin changes. Look for a quiet diagonal below the open jaw." 5 692 752
+board country 124 "Past the vent" "Without the creature, read the scale of the country. The rows increase the height of the distant dunes. The columns turn the sun." 4 870 464
+board terrainlight 125 "Light along a torn crest" "At a low sun angle the foreground blade turns into a dark wedge. The warm channel at its upper edge persists while the jaw fills with shadow." 4 714 764
+board crossing 126 "The animal passes the foreground" "Compare each time at three eye heights. The closest ridge should frame a burst of sand, then open up as the animal turns." 3 896 490

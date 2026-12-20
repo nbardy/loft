@@ -17,6 +17,7 @@ fn climate()->vec4f {return {{WEATHER}}();}
 {{PATCH}}
 {{DEPOSIT}}
 {{TERRAIN}}
+{{LANDSCAPE}}
 fn features()->vec4f{return {{CHARACTER}}();}
 fn structure()->vec4f{return {{STRUCTURE}}();}
 fn profiles()->vec4f{return {{PROFILES}}();}
@@ -47,9 +48,10 @@ fn plant(d:Node,t:f32)->Node {
     } else if i<200322u {
         let j=i-150721u;
         let grid=vec2f(f32(j%257u)-128.,f32(j/257u)-96.);
-        let ground=grid*(.49+.000050*grid*grid);
+        let country={{COUNTRY}}();
+        let ground=desert_position(grid,country);
         let change=displacement(ground,event_time());
-        let y=sand_base(ground)+change.x;
+        let y=scenic_height(ground,sand_base(ground),country)+change.x;
         Shell[i]=Node(vec4f(ground.x,y,ground.y,3),vec4f(ground,change));
     } else {
         Shell[i]=intake(i-200322u);

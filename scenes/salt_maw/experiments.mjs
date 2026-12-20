@@ -448,3 +448,18 @@ for(const [i,[name,t,saltation,more]] of [
  ['AirGrains',10.58,1,{action:1}]
 ].entries())saltproof.push({id:'s'+String(i).padStart(2,'0'),label:name,size:'418x244',t,dump:name,live:{...crest20,saltation,...more}})
 writeFileSync(resolve(root,'saltproof.json'),JSON.stringify(saltproof,null,2))
+
+const distance21={...highLip,exchange:.418,foredune:1,horizon:1.08,dune_shift:0,clarity_m:65,sun:.337,altitude:.501,grain:.596}
+const horizonCam={...distance21,action:1,yaw:.014,elevation:-.046,pan:-.094,rise:-.038,height:46,dust:1.03}
+plan('ridge',[-.061,-.094,-.112,-.137,-.16].flatMap(elevation=>[0,.76,1.035,1.29].map(foredune=>[Math.round(57.296*elevation*10)/10+' deg   /   Dune '+foredune,{...distance21,elevation,foredune}])),'762x824')
+plan('gap',[.83,1.047,1.19,1.335].flatMap(foredune=>[-11,-5,0,4.8,11.1].map(dune_shift=>['Height '+foredune+'   /   Shift '+dune_shift+' m',{...distance21,foredune,dune_shift,elevation:-.124}])),'692x752')
+plan('country',[0,.6,.99,1.24,1.5].flatMap(horizon=>[-1.714,-.82,.2,1.12].map(sun=>['Distant '+horizon+'   /   '+Math.round(sun*57.296)+' deg',{...horizonCam,horizon,sun,altitude:.205,clarity_m:87.5},0])),'870x464')
+plan('terrainlight',[.196,.29,.386,.51,.71].flatMap(altitude=>[-.57,-.159,.344,.782].map(sun=>[Math.round(altitude*57.296)+' up   /   '+Math.round(57.296*sun)+' deg',{...distance21,sun,altitude,foredune:1.08,dune_shift:1.7,elevation:-.139,clarity_m:77.8}])),'714x764')
+plan('crossing',[.37,1.28,1.86,2.34,2.89,3.56,4.18,4.79].flatMap(t=>[-.159,-.112,-.048].map(elevation=>[t.toFixed(2)+' s   /   '+Math.round(57.296*elevation)+' deg',{...distance21,...plunge,elevation,height:64,pan:-.071,rise:.129,sun:.28,foredune:1.078,clarity_m:62.5},t])),'896x490')
+const terrainProof=[]
+for(const [i,[dump,extra]] of [
+  ['Shell',{}],['Shell',{foredune:0,horizon:0}],['Shell',{elevation:-.15}],['SandPatch',{}],
+  ['SandPatch',{foredune:0,horizon:0}],['LandingGrid',{foredune:0,horizon:0}],['LandingGrid',{}],
+  ['Shell',{foredune:1.53,horizon:1.47,dune_shift:-5}]
+].entries())terrainProof.push({id:'ground'+i,label:dump,t:3.14,live:{...distance21,action:3,...extra},size:'412x446',dump})
+writeFileSync(resolve(root,'countryproof.json'),JSON.stringify(terrainProof,null,2))

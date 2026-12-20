@@ -1,0 +1,60 @@
+// Keep both the support of the bilinear bed and the original grid in
+// its neighbourhood. Only the outer samples open out into the long view.
+fn desert_position(grid:vec2f,settings:vec4f)->vec2f {
+    let p=grid*(.49+.000050*grid*grid);
+    let edge=saturate((abs(grid)-vec2f(76,72))/vec2f(52,24));
+    let distant=sign(grid)*edge*edge*edge*vec2f(238,286);
+    // The camera-side dune needs the fine mesh. The back and the two
+    // sides recede into haze and can afford longer triangles.
+    return p+saturate(settings.z)*distant*vec2f(1.,select(1.,0.,grid.y>0.));
+}
+fn dune_blade(x:f32,z:f32,h:f32,lee:f32)->f32 {
+    let lip=sqrt(z*z+.12);
+    let slope=mix(.278,.594,smoothstep(-.6,.6,z));
+    let d=max(0.,h-(lip-.31)*slope);
+    let comb=.153*sin(.41*x+.23*z)+.083*cos(.936*x-.28*z);
+    let f=grain3(vec3f(x*.69,z*.47,1.26))-.5;
+    return (d+(.24*f+comb)*smoothstep(.0,1.24,d))*lee;
+}
+fn foredune(p:vec2f,offset:f32)->f32 {
+    let x=p.x-offset;
+    let small=grain3(vec3f(p*vec2f(.128,.082),4.9))-.5;
+    let scallop=2.5*sin(.137*x+.84)+.63*cos(.322*x+.395)+.78*small;
+    let z=52.+.136*x+scallop+1.9*cos(.061*x);
+    let gap=p.y-z;
+    let left=exp(-.0055*(x+13.)*(x+13.));
+    let right=exp(-.008*(x-22.)*(x-22.));
+    let h=.83+5.61*left+2.82*right+.26*small;
+    let crest=dune_blade(x,gap,h,1.);
+    let split=dune_blade(x+7.,gap-5.61+.284*x,1.43+.78*left,.91);
+    let low=dune_blade(x-16.,p.y-72.+.24*x+1.4*cos(.21*x),.98+1.16*right,.87);
+    return max(crest,max(split,low));
+}
+fn ergs(p:vec2f)->f32 {
+    let rock=grain3(vec3f(p*vec2f(.019,.026),5.47));
+    let slope=grain3(vec3f(p*vec2f(.013,.024),1.13));
+    let fold=p.y+.249*p.x+12.*sin(p.x*.034)+11.*rock;
+    let phase=.0187*fold;
+    let crest=fract(phase+.69);
+    let back=min(crest/.714,(1.-crest)/.286);
+    let variation=grain3(vec3f(p*vec2f(.052,.044),1.98));
+    let range_m=2.91+9.24*slope+1.31*variation;
+    let higher=7.*smoothstep(139.,275.,length(p));
+    return (range_m+higher)*back+.89*variation;
+}
+fn scenic_height(p:vec2f,base:f32,settings:vec4f)->f32 {
+    var y=base;
+    // Guard the next vertex too. The row at 37.19 m is outside the
+    // deposit stencil but shares a triangle with its last active row.
+    if settings.x>0. && p.y>38.5 {
+        let mask=smoothstep(38.5,46.,p.y)*(1.-smoothstep(72.,89.,p.y));
+        let front=foredune(p,settings.y);
+        y+=mask*(front*settings.x-.78*base*saturate(settings.x));
+    }
+    let far=max(-p.y,.73*abs(p.x));
+    if settings.z>0. && far>58. {
+        let mask=smoothstep(58.,93.,far);
+        y+=mask*(settings.z*ergs(p)-.59*base*saturate(settings.z));
+    }
+    return y;
+}

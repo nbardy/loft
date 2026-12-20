@@ -122,7 +122,7 @@ fn develop_linear(hdr:vec3f)->vec3f {
     if z<1. {
         // Alpha measures exposure to the outdoor atmosphere. A view down
         // the gullet should not integrate sky into an enclosed cavity.
-        let fog=src.a*(1.-exp(-st.z*(max(0.,distance_m-c.h*1.97)*.027)));
+        let fog=src.a*(1.-exp(-st.z*(max(0.,distance_m-c.h*1.97)/{{COUNTRY}}().w)));
         c0=mix(develop_linear(src.xyz),sky,fog);
     }
     var over_grains=grain_colour;
