@@ -13,9 +13,9 @@ fn add_cloud(cell:u32,units:u32){atomicAdd(&Pebbles[cell],units);}
 @compute @workgroup_size(128) fn classify(@builtin(global_invocation_id) id:vec3u){
     let i=id.x;
     let front={{SHEET}}();
-    if front.x<=0. || front.w>=1. || {{CLOUDS}}().x<=0. {return;}
+    if front.w>=1. || {{CLOUDS}}().x<=0. {return;}
     let p=AirGrains[i].p;
     let record=Flights[i].record;
-    if p.w==0. || record.z!=4. {return;}
+    if p.w==0. || (record.z!=4. && record.z!=6.) {return;}
     deposit_cloud(p.xyz,record.y*(1360./393216.)*(1.-front.w),0u);
 }

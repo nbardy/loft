@@ -45,14 +45,14 @@ fn sunlight(p:vec3f)->f32 {
     var area=plume().y*radius*radius;
     var pale=mote.d.w;
     let i=idx/6u;
-    if i<49152u && Flights[i].record.z>=4. {
+    if i<98304u && Flights[i].record.z>=4. {
         let m=Flights[i].record.y*(1360./393216.);
         // Detached dust contributes its entire weight to the volume.
         // A second resolved footprint would turn talc back into grit.
         let fine=select({{SHEET}}().w,1.,Flights[i].record.z==5.);
         let resolved=m*(1.-weight*fine);
         if resolved<=0. {return hidden();}
-        radius=(.046+.057*pale)*sqrt(st.w);
+        radius=select(.046+.057*pale,.031+.036*pale,Flights[i].record.z==6.)*sqrt(st.w);
         // The elliptical footprint ends at radius three. Its projected
         // integral must stay fixed as the shutter stretches the grain.
         area=resolved*{{CLOUDS}}().y*st.z*st.w*(plume().y/1.34)/6.2133854;
@@ -74,6 +74,11 @@ fn sunlight(p:vec3f)->f32 {
     let gleam=current*plume().z*(.21+.67*pow(saturate(.5-.5*dot(c.back,key())),6.))*pow(saturate(pale-.18),3.);
     let tau=area/(footprint.x*footprint.y);
     let dose=vec4f(pale*(1.-light),pale*light+gleam,length(relative)*.01,1.)*tau;
+    if {{CLOUDS}}().w==12. {
+        if i<49152u || i>=98304u || Flights[i].record.z!=6. {return hidden();}
+        let riding=frame.eye.w<Flights[i].start.w;
+        return Grain(pos,vec4f(select(vec3f(1.,.39,.068),vec3f(.24,.78,1.),riding),1.)*tau,offset*3.);
+    }
     return Grain(pos,dose,offset*3.);
 }
 @fragment fn grain_color(g:Grain)->@location(0) vec4f {

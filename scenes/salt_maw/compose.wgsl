@@ -82,6 +82,21 @@ fn registration(q:vec4f)->Mark {
     }
     let focal=1.95*(glass.x/46.8);
     let distance_m=view.h*focal;
+    let height_m={{LEVEL}}();
+    if height_m>=0. {
+        // Solve after shifting the target. A fixed elevation relative
+        // to the rising jaw put the first exposures underneath the bed.
+        let required=(height_m-view.aim.y)/distance_m;
+        if abs(required)>1. {status=3.;}
+        let y=clamp(required,-1.,1.);
+        var bearing=view.back.xz;
+        if dot(bearing,bearing)<1.e-10 {bearing=vec2f(-view.right.z,view.right.x);}
+        let h=normalize(bearing);
+        let right=vec3f(h.y,0,-h.x);
+        let span=sqrt(max(0.,1.-y*y));
+        let back=vec3f(span*h.x,y,span*h.y);
+        view=Orbit(view.aim,right,cross(back,right),back,view.h);
+    }
     let near=min(.25,.1*distance_m);
     let far=max(625.25,distance_m+222.);
     let c=cos(glass.y);

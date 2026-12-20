@@ -177,7 +177,7 @@ fn rim_trace(uv:vec2f)->vec4f {
     let clouds={{CLOUDS}}();
     // A calibrated slice through the approaching clouds. Preserve the
     // inverse for the third component so empty space prints black.
-    if clouds.w>=9.5 {
+    if clouds.w>=9.5 && clouds.w<11.5 {
         let location=vec3f(-31.5+(uv.x-.5)*42.,.58,1.1+(uv.y-.5)*26.);
         if clouds.w<10.5 {
             let total=light_at(location);
@@ -203,6 +203,10 @@ fn rim_trace(uv:vec2f)->vec4f {
     switch u32(round(clouds.w)){
         case 4u:{return vec4f(vec3f(grain_alpha),1.);}
         case 5u:{return vec4f(grain_alpha*mix(vec3f(.99,.58,.23),vec3f(.22,.44,.74),smoothstep(.66,1.46,grain_distance/(c.focal*c.h))),1.);}
+        case 12u:{
+            let backing=select(vec3f(.021,.016,.015),.127*src.rgb,z<1.);
+            return vec4f(mix(backing,deposit.xyz/denom,1.-exp(-4.*deposit.w)),1.);
+        }
         case 6u:{
             let packed=min(65534u,u32(round(65535.*deposit.w/(.33+deposit.w))));
             return vec4f(vec2f(f32(packed&255u),f32(packed>>8u))/255.,0.,1.);

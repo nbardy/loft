@@ -95,6 +95,10 @@ param camera_roll: f = 0 in -3.2..3.2
 param pupil_x: f = 0 in -0.14..0.14
 param pupil_y: f = 0 in -0.14..0.14
 param focus_scale: f = 1 in 0.05..10
+# A nonnegative eye height above datum keeps a moving aim on a
+# horizontal camera rail. The original free orbit uses a negative value.
+param eye_m: f = -1 in -1..160
+fn level_eye() -> f { eye_m }
 # One exposure spans successive subframes. Start at 1 on every cut.
 param subframe: f = 1 in 1..256
 param samples: f = 1 in 1..256
@@ -258,6 +262,11 @@ param cling: f = 0.46 in 0..1.25
 param impulse: f = 1.12 in 0.55..1.32
 param carry: f = 0.34 in 0..0.84
 fn flight() -> v4 { [coat,cling,impulse,carry] }
+# Part of the mantle load that runs along a strip of skin before
+# release. Glide is the fraction of gravity along the material chart.
+param runoff: f = 0 in 0..1
+param glide: f = 0.81 in 0..1
+fn coating() -> v2 { [runoff,glide] }
 # Fraction of the vent that lifts as a sheet, reference rise at
 # impulse 1.12, transverse convergence and unresolved optical share.
 param curtain: f = 0 in 0..1
@@ -279,7 +288,7 @@ param dust_height_m: f = 2.4 in 0.35..8
 param phase_g: f = 0.48 in -0.55..0.86
 param gusts: f = 0.78 in 0..1.8
 fn low_layer() -> v4 { [dust_path_m*sand,dust_height_m,phase_g,gusts] }
-param cloud_view: f = 0 in 0..11
+param cloud_view: f = 0 in 0..12
 fn fog_settings() -> v4 { [suspension,opacity,backlight,cloud_view] }
 param splay: f = 0.8 in 0..0.93
 param crust: f = 1.2 in 0..2
@@ -374,11 +383,11 @@ schedule Main {
   }
   inertial_follow(3,313,24)
   sand_bed(force)
-  table(FlightStamp,row: Setting,capacity: 20)
+  table(FlightStamp,row: Setting,capacity: 21)
   table(LandingGrid,row: PrintRow,capacity: 961849)
   table(Flights,row: Ejection,capacity: 147456)
   pass wind_changed reads [FrameUniform] writes [FlightStamp] {
-    dispatch("weather_key.wgsl","mark",1,sheet: sheet_launch,separation: separation,domain: domain,weather: weather,rest: rest_pose,rig: rig,dive: dive,push: push,body: body,bands: bands,contour: contour,flex: flex,replacement: replacement,
+    dispatch("weather_key.wgsl","mark",1,sheet: sheet_launch,separation: separation,coating: coating,domain: domain,weather: weather,rest: rest_pose,rig: rig,dive: dive,push: push,body: body,bands: bands,contour: contour,flex: flex,replacement: replacement,
       stage: stage,valves: valves,form: build_form,character: character,wear: erosion,profiles: profiles,structure: structure,hood: hood,flight: flight,dentition: dentition,mixing: blend_beds)
   }
   pass empty_grid reads [FrameUniform,FlightStamp] writes [LandingGrid] {
@@ -386,6 +395,7 @@ schedule Main {
   }
   pass launch_sand reads [FrameUniform,FlightStamp,BurrowSpine,SandHistory,SpringLag] writes [Flights,LandingGrid] {
     dispatch("launch.wgsl","eject",2304,sheet: sheet_launch,fan: "fan.wgsl",
+      coating: coating,ride: "ride.wgsl",runoff: "../../stdlib/physics/sand_runoff.wgsl",
       separation: separation,disperse: "disperse.wgsl",drag: "../../stdlib/physics/sand_drag.wgsl",
       ballistic: "../../stdlib/physics/sand_curtain.wgsl",arc: arc,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,dive: dive,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",ovalize: "../../stdlib/motion/ovalize.wgsl",body: body,bands: bands,replacement: replacement,contour: contour,
@@ -438,8 +448,17 @@ schedule Main {
       domain: domain,weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
       terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
+  pass along_skin reads [FrameUniform,Flights,BurrowSpine,SandHistory,SandPatch,SpringLag] writes [DustDensity,AirGrains] {
+    dispatch("coating.wgsl","cling",768,coating: coating,ride: "ride.wgsl",runoff: "../../stdlib/physics/sand_runoff.wgsl",
+      plume: plume,outer: outer_box,grid: "voxel.wgsl",clouds: fog_settings,mass: "cloud_mass.wgsl",current: current,
+      arc: arc,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,
+      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",ovalize: "../../stdlib/motion/ovalize.wgsl",body: body,bands: bands,replacement: replacement,contour: contour,
+      lag: "../../stdlib/motion/inertia_sample.wgsl",follow: "follow_tip.wgsl",flex: flex,profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",dentition: dentition,
+      domain: domain,weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
+      terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
+  }
   pass sieve reads [FrameUniform,AirGrains,Flights] writes [Pebbles] {
-    dispatch("coarse.wgsl","classify",384,plume: plume,outer: outer_box,grid: "voxel.wgsl",sheet: sheet_launch,
+    dispatch("coarse.wgsl","classify",768,plume: plume,outer: outer_box,grid: "voxel.wgsl",sheet: sheet_launch,
       mass: "cloud_mass.wgsl",clouds: fog_settings)
   }
   table(Grade,row: PrintRow,capacity: 35937)
@@ -461,7 +480,7 @@ schedule Main {
     dispatch("compose.wgsl","place",1,arc: arc,lens: lens,stops: stops,stage: stage,valves: valves,
       integration: integration,aperture: "../../stdlib/post/aperture.wgsl",
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",orbit: "orbit.wgsl",
-      chart: "charts.wgsl",mark: tracker,glass: glass,focus: focus_plane)
+      chart: "charts.wgsl",mark: tracker,glass: glass,focus: focus_plane,level: level_eye)
   }
   pass cast reads [FrameUniform,Shell,ViewFrame,ContactLog] writes [SunMap] {
     draw("draw.wgsl","sun_vertex","shadow",vertices: 1228800,cull: none,

@@ -1253,3 +1253,42 @@ gates('fallproof',[5.757,6.068,6.312,6.462,6.699,6.954,7.161,7.281,7.528,7.732,8
   action===1?'Feed':'Dive',{...edge49(t),action},t])),'624x344')
 plan('twoholes',[5.757,6.462,6.954,7.281,7.732,8.377].flatMap(t=>[[1,'Feeding',0],[1,'Suspended',3],[3,'Diving',0],[3,'Suspended',3]].map(([action,name,cloud_view])=>[
  t+' s    /    '+name,{...edge49(t),action,cloud_view},t])),'954x526')
+
+const cling50={...winnow48,winnow:.447,runoff:1,glide:.81,cling:.7,carry:.32,wind_x:-2.95,wind_z:.67,tear:.607,fines:.079,sun:.773,shutter:1/48}
+const base50={...cling50,rays:2,reflection_rays:2,grain:0,diffusion:0}
+logTables('pinproof',base50,[
+ ['Loose',{runoff:0},2.5,'Flights AirGrains'],
+ ['Early',{},2.,'Shell AirGrains'],
+ ['Before',{},2.5-1/48,'AirGrains'],
+ ['Main',{},2.5,'Flights LandingGrid Shell AirGrains Pebbles DustDensity'],
+ ['After',{},2.5+1/48,'AirGrains'],
+ ['Up',{},2.875,'Shell AirGrains'],
+ ['Down',{},3.25,'Shell AirGrains'],
+ ['Again',{yaw:.933},2.5,'AirGrains Flights'],
+ ['Slide',{glide:0},2.5,'Flights AirGrains'],
+ ['Gone',{cling:0},2.5,'Flights LandingGrid'],
+ ['Heavy',{cling:1.25,glide:1,carry:.62},2.5,'Flights LandingGrid'],
+ ['Half',{runoff:.5},2.5,'Flights AirGrains'],
+ ['Return',{},2.5,'Flights AirGrains LandingGrid']
+],'381x219')
+const strip50=[1.932,2.296,2.627,3.061,3.537,4.123]
+plan('robes',strip50.flatMap(t=>[[0,0],[1,0],[1,.515],[1,1]].map(([runoff,glide])=>[
+ t+' s    /    '+(runoff?'Glide '+glide:'Release'),{...cling50,runoff,glide},t])),'988x537')
+const neck50={...cling50,eye_m:11.83,height:27.6,closeup:1,yaw:-.426,elevation:0,rise:-.088,pan:0,focal_mm:43.8,sun:1.096}
+const across50={...neck50,rise:-.193,height:33}
+const loose50={...neck50,height:26.41,yaw:1.113,eye_m:13.74,rise:-.223,cling:.558,glide:.73,winnow:.42,sun:1.067,stock:7}
+const tug50=[2.257,2.923,3.716,4.423]
+logTables('railproof',{...silhouette47},[
+ ...strip50.flatMap((t,i)=>[
+  ['Face'+i,neck50,t,'ViewFrame Shell'],['Left'+i,{...across50,yaw:-.384},t,'ViewFrame'],
+  ['Right'+i,{...across50,yaw:1.11},t,'ViewFrame']]),
+ ...tug50.map((t,i)=>['Coat'+i,loose50,t,'ViewFrame Shell']),
+ ['Free',{...neck50,eye_m:-1},strip50[2],'ViewFrame'],
+ ['Out of reach',{...neck50,eye_m:139,height:3},strip50[2],'ViewFrame']
+].map(([s,p,t,f])=>[s,{...p,...silhouette47},t,f]),'351x231')
+plan('raised',strip50.flatMap(t=>[.26,.55,.87,1.23].map(cling=>[
+ t+' s    /    '+cling+' hold',{...neck50,cling},t])),'938x657')
+plan('traces',strip50.flatMap(t=>[[-.384,0],[-.384,12],[1.11,0],[1.11,12]].map(([yaw,cloud_view])=>[
+ t+' s    /    '+(cloud_view?'Tracks':'Print'),{...neck50,yaw,cloud_view,rise:-.193,height:33},t])),'904x596')
+plan('loosecoat',tug50.flatMap(t=>[0,.19,.37,.58,.835].map(carry=>[
+ t+' s    /    '+carry+' speed',{...loose50,carry},t])),'761x525')

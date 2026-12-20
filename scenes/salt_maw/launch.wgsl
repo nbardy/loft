@@ -91,9 +91,34 @@ fn from_vent(i:u32,start:f32,kind:f32)->Launch {
     let origin=vec3f(r*d.x,forecast(r*d,start)+.015,r*d.y);
     return Launch(origin,vec3f(d.x*speed,launch_y,d.y*speed),start,kind);
 }
-fn pose_at(tick:u32)->Pose {
-    let t=f32(tick)/24.;
-    return Pose({{ARC}}(t),valve_at(t),t,tick+1u);
+fn arc_at(t:f32)->vec4f {return {{ARC}}(t);}
+fn coating()->vec2f {return {{COATING}}();}
+{{RUNOFF}}
+{{RIDE}}
+fn from_skin(i:u32,start:f32)->Launch {
+    let k=hash_u(i+91411u);
+    let group=thread_id(i);
+    let load={{FLIGHT}}();
+    let split=.47+1.27*rnd(group+3497u)+.378*rnd(k+4u);
+    let nominal=1.931-.034*attachment(i,start)+load.y*split+.11*rnd(k+3u);
+    var tick=u32(ceil(24.*max(start,nominal)));
+    var pin=ride_pin(i,start,tick);
+    for(var j=0;j<12;j++){
+        let t=f32(tick)/24.;
+        if pin.p.y>=forecast(pin.p.xz,t)+.18 {
+            let previous=ride_pin(i,start,tick-1u);
+            let next=ride_pin(i,start,tick+1u);
+            let speed=12.*(next.p-previous.p);
+            let retained=load.w*(.68+.51*rnd(group+759u));
+            let kick=(1.-retained)*max(0.,dot(speed,pin.n))+.49+1.53*rnd(group+382u);
+            let v=retained*speed+kick*pin.n;
+            return Launch(pin.p,vec3f(v.x,clamp(v.y,-15.,18.),v.z),t,6.);
+        }
+        tick+=3u;
+        pin=ride_pin(i,start,tick);
+    }
+    // A station that never emerged returns to the loose vent class.
+    return from_vent(i,start,2.);
 }
 fn from_mantle(i:u32,start:f32)->Launch {
     let k=hash_u(i+670u);
@@ -171,7 +196,11 @@ fn from_impact(i:u32,t:f32)->Launch {
     let drift=vec3f(wind.x,0,wind.y);
     var packet:Launch;
     if impact_slot {packet=from_impact(i,depart);}
-    else if little && rnd(i+7342u)<{{FLIGHT}}().x {packet=from_mantle(i,depart);}
+    else if little && rnd(i+7342u)<{{FLIGHT}}().x {
+        let chosen=(i*19801u+11481u)%49152u;
+        if chosen<u32(round(coating().x*49152.)) {packet=from_skin(i,depart);}
+        else {packet=from_mantle(i,depart);}
+    }
     else if !little && rnd(i+255103u)<front.x {packet=from_sheet(i,depart,q,front);}
     else {packet=from_vent(i,depart,0.);}
     let release=split_age(i,packet.kind,packet.v.y);

@@ -9,7 +9,7 @@
         && all(FlightStamp[13]=={{CONTOUR}}()) && all(FlightStamp[14]=={{FLEX}}())
         && all(FlightStamp[15]=={{HOOD}}()) && all(FlightStamp[16]=={{REPLACEMENT}}())
         && all(FlightStamp[17]=={{BODY}}()) && all(FlightStamp[18]==vec4f({{BANDS}}(),{{SEPARATION}}()))
-        && all(FlightStamp[19].xyz=={{SHEET}}().xyz);
+        && all(FlightStamp[19].xyz=={{SHEET}}().xyz) && all(FlightStamp[20].xy=={{COATING}}());
     for(var i=0u;i<9u;i++){
         same=same && all(FlightStamp[i]==values[i]);
         FlightStamp[i]=values[i];
@@ -29,4 +29,5 @@
     // Optical separation between powder and coarse grains has no
     // influence on speed or the receiving grid.
     FlightStamp[19]=vec4f({{SHEET}}().xyz,0.);
+    FlightStamp[20]=vec4f({{COATING}}(),0.,0.);
 }
