@@ -1,0 +1,14 @@
+@group(1) @binding(0) var<storage,read_write> FlightStamp:array<vec4f>;
+@compute @workgroup_size(1) fn mark(){
+    let playing=select(0.,1.,{{STAGE}}().x>.5);
+    let values=array({{DOMAIN}}(),{{WEATHER}}(),{{REST}}(),{{RIG}}(),
+        {{VALVES}}(),{{FORM}}(),{{CHARACTER}}(),{{PROFILES}}(),{{FLIGHT}}());
+    var same=FlightStamp[9].y==playing;
+    for(var i=0u;i<9u;i++){
+        same=same && all(FlightStamp[i]==values[i]);
+        FlightStamp[i]=values[i];
+    }
+    // The receipt is camera independent. A stationary exposure has no
+    // launch field and selects the paired analytical forecast instead.
+    FlightStamp[9]=vec4f(select(1.,0.,same),playing,0,0);
+}

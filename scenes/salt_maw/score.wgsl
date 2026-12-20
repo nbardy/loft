@@ -1,10 +1,9 @@
 // Opening and valve roll lag behind the body lift. The angle and travel
 // score in story.loft also drives the spine integration pass.
 fn event_time()->f32 {return select(6.,clamp(frame.eye.w,0.,13.),stage_settings().x>.5);}
-fn valve_settings()->vec4f {
+fn valve_at(t:f32)->vec4f {
     let jaws=rest_valves();
     if stage_settings().x<.5 {return jaws;}
-    let t=event_time();
     let bow=smoothstep(1.42,3.58,t);
     let check=smoothstep(3.42,4.7,t);
     let strike=smoothstep(4.8,7.84,t);
@@ -15,3 +14,4 @@ fn valve_settings()->vec4f {
     let roll=jaws.z+.24*bow-.49*strike+.14*recover;
     return vec4f(clamp(open,.08,1.38),jaws.y,roll,jaws.w);
 }
+fn valve_settings()->vec4f {return valve_at(event_time());}

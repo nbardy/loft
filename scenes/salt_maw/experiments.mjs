@@ -232,3 +232,36 @@ plan('clay8',lips.flatMap(([name,profile])=>anatomyAngles.map(([angle,p])=>[name
 writeFileSync(resolve(root,'fibre.json'),JSON.stringify([.67,1.,1.33,1.66,1.97].map((grain,i)=>({
   id:'fibre'+i,label:'Grain '+grain,size:'1248x1332',live:{...sienna,diffusion:.97,grain},ext:'.png'
 })),null,2))
+const erupt={...sienna,action:1,bank:.139,sway:.81,roll:-2.063,notch:.792,grain:.56,skew:.54,palate:.78,sun:.17,altitude:.425,wind_x:-2.1,dust:.86}
+const blast={...erupt,height:60,rise:.021,pan:-.11,yaw:-.19,elevation:-.018}
+const turnover={...erupt,closeup:2,height:27,rise:.084,pan:0,elevation:.48,yaw:-1.865,sun:1.65,altitude:.379,dust:.51}
+const flightRuns=[
+ ['Riding',{},3.25,'Flights'],['Seek',{yaw:.61,sun:-.86},2,'Flights'],
+ ['Wind',{wind_x:5.3},3.25,'Flights'],['Return',{},3.25,'Flights'],
+ ['Impact',{},4.13,'LandingGrid'],['Bed',{},7.92,'SandPatch'],
+ ['Track',{},3.25,'BurrowSpine'],['No coat',{coat:0},3.25,'Flights'],
+ ['No coat / impact',{coat:0},4.13,'LandingGrid'],['No coat / bed',{coat:0},4.25,'SandPatch'],
+ ['Gale',{wind_x:-6.8,wind_z:4.1,spread:1.41,impulse:1.28},4.25,'Flights'],
+ ['Gale / impact',{wind_x:-6.8,wind_z:4.1,spread:1.41,impulse:1.28},4.25,'LandingGrid'],
+ ['Gale / bed',{wind_x:-6.8,wind_z:4.1,spread:1.41,impulse:1.28},4.25,'SandPatch'],
+ ['Shed',{},3.25,'LandingGrid'],['Rebuild',{},4.79,'SandPatch']
+]
+writeFileSync(resolve(root,'delivery.json'),JSON.stringify(flightRuns.map(([label,p,t,dump],i)=>({
+ id:'delivery'+String(i).padStart(3,'0'),label,live:{...blast,...p},size:'512x288',dump,t
+})),null,2))
+const airborne=[1.81,2.29,2.93,3.54,4.32,5.45]
+plan('riding',airborne.flatMap(t=>[0,.48,1].map(coat=>[t.toFixed(2)+' s   /   Coat '+coat,{...blast,coat},t])),'944x532')
+plan('clinging',[.01,.32,.77,1.22].flatMap(cling=>[2.4,2.94,3.55,4.57].map(t=>[t.toFixed(2)+' s   /   Delay '+cling,{...blast,cling,dust:.37},t])),'800x488')
+plan('throwing',[.07,.28,.49,.74].flatMap(carry=>[2.68,3.41,4.18,5.12].map(t=>[t.toFixed(2)+' s   /   Carry '+carry,{...blast,carry,dust:.54},t])),'800x488')
+plan('fall',[1.84,2.58,3.19,4.07,4.96].flatMap(t=>[-1.24,-.58,.09,1.1].map(yaw=>[t.toFixed(2)+' s   /   '+Math.round(57.3*yaw)+' deg',{...blast,yaw,height:47,rise:.025,pan:0,sun:.51,impulse:1.24,cling:.44,carry:.39},t])),'848x544')
+plan('hollow',[-2.22,-1.13,.52,1.67].flatMap(sun=>[7.03,8.78,9.89,11.48,12.7].map(t=>[Math.round(57.3*sun)+' deg   /   '+t+' s',{...turnover,sun,rake:.935,wind_x:-3.7},t])),'688x448')
+plan('core',[.37,.56,.73,.89].flatMap(elevation=>[7.57,9.21,10.48,11.88].map(t=>[Math.round(57.3*elevation)+' deg   /   '+t+' s',{...turnover,yaw:-1.173,elevation,height:24,dust:.38},t])),'816x510')
+// The comparison strip reuses the measured parameters. The camera can
+// change across shutter times without changing the flight cache.
+const fieldRuns=[0,7,10].map(i=>flightRuns[i])
+const tracked=t=>{
+ const v=wide(t)
+ return {...v,height:v.height*1.08,rise:v.rise+.027}
+}
+plan('tracked',fieldRuns.flatMap(([label,p])=>Array.from({length:53},(_,i)=>[label+'   /   '+(i/4).toFixed(2)+' s',{...blast,...p,...tracked(i/4)},i/4])),'640x360')
+plan('pairs',[1.87,2.43,2.94,3.46,3.85,4.46,5.12].flatMap(t=>fieldRuns.map(([label,p])=>[label+'   /   '+t.toFixed(2)+' s',{...blast,...p,...tracked(t)},t])),'944x532')

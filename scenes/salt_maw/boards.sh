@@ -67,3 +67,10 @@ board wash 57 "Brushes along the surface" "Follow the contour of the tall valve 
 board editions 58 "An animal in five media" "One piece of geometry seen as a scan, an engraving, a graphite drawing, a wet painting and a dry painting. Watch where the broad shadow breaks apart." 5 640 680
 board vantage 59 "The length of the high valve" "Narrow the far tongue down the page. Thicken the crescent of tissue beneath it from left to right. Keep the lighting and print constant." 4 928 992
 board clay8 60 "The sculpt on its own" "The lightweight rig carries the same valve profiles as the full scene. Check all three forms without bruising, muscle action or a weathered shell." 4 640 640
+board riding 61 "What the mantle carries" "Read across each row. Shift up to an eighth of the ejected volume from the vent to the moving shoulder. The total amount thrown stays the same." 3 944 532
+board clinging 62 "Delaying the second curtain" "Down the page the grains remain stuck for longer. The release time depends on their station on the body and the start of the eruption." 4 800 488
+board throwing 63 "The speed of the skin" "Keep more of the surface velocity down the page. In the upper row the grains slip downward as the shoulder rises. In the last they fly past the head." 4 800 488
+board fall 64 "Inside the shower" "Turn around the moving vent from left to right. Compare the front and back of each stream against the distant dust." 4 848 544
+board hollow 65 "The animal leaves a trace" "Lock the eye to the cut in the dune. The mouth rises out of the shot. The layers where the grain is disturbed hold a darker pigment." 5 688 448
+board core 66 "Excavation" "Raise the eye from the level of the exposed wall and look down into the oval. The sun stays over the same shoulder." 4 816 510
+board pairs 67 "How the storm changes the shot" "Compare the coated animal, the bare control and the wind test at matching shutter times. All three have exactly the same mass at departure." 3 944 532

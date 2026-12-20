@@ -7,7 +7,7 @@ const read=p=>JSON.parse(readFileSync(resolve(root,p),'utf8'))
 const titles=Object.fromEntries([...readFileSync(resolve(src,'boards.sh'),'utf8').matchAll(/^board (\w+) (\d+) "([^"]+)"/gm)].map(m=>[m[2]+'-'+m[1]+'.webp',m[3]]))
 const groups=[
   [1,2,3,11,18,23,28,29,32,39,45,46,59,60],
-  [10,14,16,19,20,24,25,31,33,40,41,42,43,44],
+  [10,14,16,19,20,24,25,31,33,40,41,42,43,44,61,62,63,64,65,66,67],
   [5,7,8,9,12,17,21,26,34,35,36,37,38,47,48],
   [4,6,13,15,22,27,30,49,50,51,52,53,54,55,56,57,58]
 ]
@@ -25,27 +25,54 @@ const {target,results}=read('grades/reading2.json')
 const tones=[['Reference',target.colors],['Sienna',results.find(x=>x.key==='fitted/fitted002.webp').colors]]
 const {rows}=read('sand.json')
 const ledger=read('patchproof/ledger.json')
-const bytes=readFileSync(resolve(root,'patchproof/patchproof000.bin'))
-// Inline the measured field so the book works even with file:// requests
-// disabled. Round only the probe values. Volumes always come from f32.
-if(bytes.length!==rows.length*3072*8||ledger.rows.length!==rows.length)throw Error('Incompatible sand histories')
-const heights=Buffer.alloc(bytes.length/4)
-for(let i=0;i<bytes.length/8;i++){
-  const h=bytes.readFloatLE(8*i)
-  if(!Number.isFinite(h))throw Error('Invalid sand height')
-  heights.writeInt16LE(Math.round(h*1000),2*i)
+const flights=read('delivery/mass.json')
+// Store signed changes in millimetres. Skip stationary runs in the
+// time-major buffer. The volumes below always use the original f32 data.
+function pack(src){
+  const bytes=readFileSync(resolve(root,src))
+  if(bytes.length!==rows.length*3072*8)throw Error('Incompatible sand histories')
+  const codes=Buffer.alloc(6*bytes.length/8)
+  let n=0,skip=0
+  const previous=new Int16Array(3072)
+  function advance(){
+    if(skip===0)return
+    codes.writeInt16LE(0,n)
+    codes.writeUInt16LE(skip,n+2)
+    skip=0;n+=4
+  }
+  for(let i=0;i<bytes.length/8;i++){
+    const h=Math.round(1000*bytes.readFloatLE(8*i))
+    if(!Number.isFinite(h)||Math.abs(h)>32767)throw Error('Invalid sand height')
+    const j=i%3072,d=h-previous[j]
+    if(!d){
+      if(++skip===65535)advance()
+    }else{
+      advance()
+      codes.writeInt16LE(d,n)
+      n+=2
+      previous[j]=h
+    }
+  }
+  advance()
+  return codes.subarray(0,n).toString('base64')
 }
-const field={mm:heights.toString('base64'),net:ledger.rows.map(r=>r.sum),slip:ledger.rows.map(r=>r.exchange)}
-const poses=read('action3/manifest.json').map(job=>({out:job.args.out,t:job.args.t}))
+const capture=(set,lo,hi)=>read(set+'/manifest.json').slice(lo,hi).map(({args})=>({out:set+'/'+args.out,t:args.t}))
+const fields=flights.results.map(({rows:r},i)=>({
+  mm:pack('delivery/delivery'+['005','009','012'][i]+'.bin'),
+  net:r.map(x=>x.measured),slip:r.map(x=>x.exchange),
+  air:r.map(x=>x.air),coat:r.map(x=>x.bound),escaped:r.map(x=>x.exported),
+  poses:capture('tracked',i*53,(i+1)*53)
+}))
+fields.push({mm:pack('patchproof/patchproof000.bin'),net:ledger.rows.map(r=>r.sum),slip:ledger.rows.map(r=>r.exchange),poses:capture('action3')})
 const beats=read('whip/manifest.json').filter((_,i)=>i%3===0).map(j=>j.args.t)
-const html=readFileSync(resolve(src,'folio.html'),'utf8').replace('/*DATA*/null',()=>JSON.stringify({boards,stocks,rows,field,poses,beats,count,tones}))
+const html=readFileSync(resolve(src,'folio.html'),'utf8').replace('/*DATA*/null',()=>JSON.stringify({boards,stocks,rows,fields,beats,count,tones}))
 const script=html.split('<script>')[1].split('</script>')[0]
 new Function(script)
 for(const file of ['NORTH_STAR.md','RESEARCH.md','README.md'])copyFileSync(resolve(src,file),resolve(root,file))
 const assets=new Set(['README.md','height.webp','veil.webp','grades/swatches.json','grades/agreement.json','selected/manifest.json','spine/frames.json'])
 for(const m of html.split('<script>')[0].matchAll(/(?:src|href|poster)="([^"#]+)"/g))assets.add(m[1])
 for(const [src] of boards)for(const folder of ['boards','previews'])assets.add(folder+'/'+src)
-for(const name of ['clay','whip','cards','cortex','bracket','action3','editions']){
+for(const name of ['clay','whip','cards','cortex','bracket','action3','editions','tracked']){
   for(const {args} of read(name+'/manifest.json'))assets.add(name+'/'+args.out)
 }
 for(const [name] of stocks)assets.add('grades/'+name+'.cube')

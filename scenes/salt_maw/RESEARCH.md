@@ -133,3 +133,25 @@ The next pass adds one rgba16f surface, 8 bytes per pixel or 11.52 MB at 1600 by
 The strongest chalk proof on plate 58 has a convincing blast of ochre and far too much movement in the throat. A narrow gouache brush is the most successful of the painted variants. It keeps a soft red cuff without knocking the dark edge out of the sky. At 832 pixels the oversampled scan gives a one-pixel luma difference of 3.27 at grain 0.67 and 4.95 at grain 1. Interpolate to about 0.84, with a little less for a painting. The texture is measured at a common field size. In a film it competes with actual grains of sand, so reduce it there.
 
 In plate 59 the second row preserves a nice, slim forward lip. Looking at the whole sheet small, the mouth is legible but the upper valve still looks hollow. Let the lip turn in a little more and break its regular shadow with wet folds. At the same time, watch the rising head. There is virtually no sand carried on its shoulders. The vent and the shedding of the mantle need to happen at different times.
+
+## 21 · sand from the shoulder
+
+The outgoing sand is now a physical source for the directional bed. Keep the 960 m³ lift, the 1,360 m³ shot and the 780 m³ bite. Split the shot into 49,152 coarse packets from the vent and 49,152 smaller packets. The former weigh seven units apiece, the latter one, so at full adhesion 170 m³ can ride up on the flank. Distribute initial separation times by the inverse of 3u² − 2u³ at stratified midpoints. The count should track the release curve to within 0.014 m³. The small packets can depart the skin later, but never earlier than they left the bed.
+
+Measure the velocity of a point fixed in the material at the instant of release with a centred, 1/24 s difference on the same transported spine and cut chart that form the mesh. This needs 314 × 321 stations of twelve floats each or 4,838,112 bytes. The current pose is first. Poses 0 through 312 follow it. The first and the matching stored pose should agree to within 0.001 m at a tick. Carry part of the surface velocity into flight. Back off to a vent launch with a recorded reason if the selected point has not surfaced. Stop at the first bracketed crossing of the radial forecast. At 13 refinements of a 0.125 s bracket the width is 15.26 microseconds, under a millimetre of travel at 60 m/s. This is a one-way impact estimate. The final bed can move after contact.
+
+Splat each landing in tent weights quantised to sixteenths in each direction. Four integer products sum to 256 exactly. With 49,152 × 8 × 256 = 100,663,296 quanta, a single cell could receive every packet without wrapping a u32. Keep an explicit ledger of the portion that goes outside the domain. A continuous score, a seek and a return to the original release controls should have the same launch records. At the end require all 100,663,296 quanta accounted for and a bed gain of 180 m³ minus exported mass to within 0.1 m³.
+
+## 22 · reading the two showers
+
+Compare the bare and coated animal at 2.93 and 3.54 seconds on plate 61. On the right of the body a second, narrow curtain travels up and outwards. The high carry setting on plate 63 sends the far tips over the silhouette and distracts from the jaw. Hold carry between 0.28 and 0.42. The air above the shoulder still looks peppered. There is virtually no scattering between the particles. At 3.54 seconds the fixed camera on plate 61 also cuts the very tip of the high valve. Plate 67 restores headroom and tests the camera used for the interactive comparison.
+
+| Run | Highest trajectory | Material past boundary | Net bed gain |
+| --- | ---: | ---: | ---: |
+| With the coating | 42.29 m | 44.64 m³ | 135.36 m³ |
+| Bare | 27.43 m | 46.44 m³ | 133.56 m³ |
+| Taller, broader, windier | 42.29 m | 312.27 m³ | −132.27 m³ |
+
+All 49,152 small packets in the coated test came from the moving skin. The last left it at 3.583 s. The last forecast impact was at 7.052 s. The largest simultaneous quantity attached to the skin was 158.58 m³. All three ledgers returned precisely 100,663,296 integer quanta. The worst deviation of integrated bed volume from predicted forcing was 0.000489 m³. The worst vertical miss against the forecast was 0.26 mm. The current and recorded spine at 3.25 seconds agreed exactly. Flight and bed histories repeated byte for byte. In the gale a net loss from the measured bed is correct.
+
+Plate 66 shows the wall left by the mouth. At a low eye the circular stripes of the cut fight with a thin pattern under the grains. The eight dense streams are casting a hard shadow even where their colour is dithered. Replace that with attenuation from the same cloud used by the camera.

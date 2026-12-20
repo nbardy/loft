@@ -17,7 +17,8 @@ fn camera()->Camera {
     let right=vec3f(cos(c.x),0,-sin(c.x));
     let back=vec3f(sin(c.x)*cos(c.y),sin(c.y),cos(c.x)*cos(c.y));
     let up=cross(back,right);
-    let aim=mix(vec3f(6,18,6),head.p+head.axis*4.,c.w)+c.z*(offset.x*right+offset.y*up);
+    let tracked=mix(vec3f(6,18,6),head.p+head.axis*4.,min(c.w,1.));
+    let aim=mix(tracked,vec3f(-31.5,2.,1.1),max(0.,c.w-1.))+c.z*(offset.x*right+offset.y*up);
     return Camera(aim,right,up,back,c.z);
 }
 fn project(p:vec3f)->vec4f {

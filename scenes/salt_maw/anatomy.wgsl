@@ -1,13 +1,14 @@
 const TAU=6.28318530718;
+struct Pose { arc:vec4f, jaw:vec4f, time:f32, index:u32 }
 fn sqr(x:f32)->f32 {return x*x;}
-fn cleft(a:f32)->f32 {
-    let v=valve_settings();
+fn cleft(a:f32,pose:Pose)->f32 {
+    let v=pose.jaw;
     let style=profiles();
     let q=a-v.z;
     let phase=q+.084*sin(a+.61)+.042*sin(2.*a-.23)+style.x*(.061*sin(2.*q)+.082*sin(q-.83));
     let arch=pow(saturate(.5+.5*cos(3.*phase)),v.w);
     let c=features();
-    let time=muscle_time();
+    let time=pose.time;
     let ragged=.24*sin(13.*a+2.*sin(7.*a))+.15*cos(29.*a)+.12*sin(42.*a+1.7);
     let lift=smoothstep(1.46,3.82,time)-smoothstep(7.1,9.18,time);
     let follow=c.w*lift*(.53*cos(a-2.*time)+.3*cos(2.*a+.9*time));
@@ -16,16 +17,16 @@ fn cleft(a:f32)->f32 {
     // The rollout from q=-6 to q=9 must retain a positive derivative.
     return max(.35,1.2+v.y*arch*(1.+form_settings().z*cos(q))+1.33*c.x*ragged+arch*follow+asymmetry-bite);
 }
-fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32)->Node {
-    let settings=arc_settings();
+fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
+    let settings=pose.arc;
     let form=form_settings();
-    let v=valve_settings();
-    let b=burrow_frame(s+settings.x);
+    let v=pose.jaw;
+    let b=burrow_pose(s+settings.x,pose.index);
     let c=features();
     let style=profiles();
     let soft=saturate(-style.z);
     let armour=max(0.,style.z);
-    let time=muscle_time();
+    let time=pose.time;
     let u=smoothstep(-3.,12.,s);
     // The raised area travels down the animal after the bite. At a fixed
     // material station the narrow contraction follows the wider bolus.
@@ -65,7 +66,7 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32)->Node {
     let inset=edge-s-1.69-.23*sin(5.*a)-.06*cos(17.*a);
     let grip=c.x*(.32*exp(-sqr(inset/.43))-.14*exp(-sqr((inset-.54)/.25)));
     let depth=edge-s;
-    let folds=rugae(a,s,depth);
+    let folds=rugae(a,s,depth,v.z);
     let round=.135*cos(4.6*s+.9*sin(3.*a)+2.6*c.x*seam+.41*sin(12.*a+.34*s))+.056*cos(23.*a+s*.24)+c.x*.1*band-grip;
     let flesh=.07-.152*folds.ridge+.039*folds.sulcus-.39*folds.pad-.76*folds.hood-.09*grip;
     let lining=mix(round,flesh,saturate(style.y))-.27*max(0.,style.y-1.)*folds.hood;
@@ -79,37 +80,36 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32)->Node {
     let p=b.p+radial*radius+b.axis*cap*edge_thickness;
     return Node(vec4f(p,side),vec4f(a,s,depth,crest));
 }
-fn mantle(turn:f32,y:f32)->Node {
+fn mantle(turn:f32,y:f32,pose:Pose)->Node {
     let a=TAU*turn;
-    let edge=cleft(a);
+    let edge=cleft(a,pose);
     // Keep the angular neighbours at the same station on the trunk.
     // Carrying the shear from the cut edge down the neck made the normal
     // stencil span half a fold, producing a checkerboard in raking light.
     if y<400. {
         let q=mix(-55.,9.,y/400.);
         let s=q+(edge-9.)*smoothstep(-6.,9.,q);
-        return tissue(a,s,edge,1.,0.);
+        return tissue(a,s,edge,1.,0.,pose);
     }
     // A single sheet turns back through a semicircle into the gullet.
     if y<=416. {
         let t=(y-400.)*TAU/32.;
-        return tissue(a,edge,edge,cos(t),sin(t));
+        return tissue(a,edge,edge,cos(t),sin(t),pose);
     }
     let q=mix(9.,-18.,(y-416.)/160.);
-    return tissue(a,q+(edge-9.)*smoothstep(-6.,9.,q),edge,-1.,0.);
+    return tissue(a,q+(edge-9.)*smoothstep(-6.,9.,q),edge,-1.,0.,pose);
 }
-fn comb(i:u32,x:f32,y:f32)->Node {
+fn comb(i:u32,x:f32,y:f32,pose:Pose)->Node {
     let row=f32(i/48u);
     let drift=sin(7.21*f32(i));
     let turn=(f32(i%48u)+.5*row+.062*drift+.109*drift*y)/48.;
     let fraction=mix(1.,tip_width(),smoothstep(.09,1.,y));
     let a=TAU*(turn+(x-.5)*.019*fraction);
-    let edge=cleft(a);
+    let edge=cleft(a,pose);
     let arc=.14*tip_width()*(1.-sqr(2.*x-1.));
     let s=edge*.61-1.12-row*.91-y*(.96+.091*cos(f32(i)*3.7)+arc);
-    let panel=tissue(a,s,edge,-1.,0.);
-    let ar=arc_settings();
-    let b=burrow_frame(s+ar.x);
+    let panel=tissue(a,s,edge,-1.,0.,pose);
+    let b=burrow_pose(s+pose.arc.x,pose.index);
     let n=normalize(panel.pos.xyz-b.p);
     let shoulder=smoothstep(.0,.20,x)*(1.-smoothstep(.80,1.,x));
     let h=form_settings().w*(.084+.182*y)*(.21+.79*shoulder)*smoothstep(0.,.36,y)*(1.+.14*drift);

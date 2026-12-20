@@ -17,8 +17,17 @@ fn climate()->vec4f {return {{WEATHER}}();}
 {{PATCH}}
 {{DEPOSIT}}
 {{TERRAIN}}
+struct Ejection { start:vec4f, velocity:vec4f, record:vec4f }
+@group(1) @binding(3) var<storage,read> Flights:array<Ejection>;
+@group(3) @binding(0) var SunMap:texture_depth_2d;
 struct Grain { @builtin(position) clip:vec4f,@location(0) tone:vec3f,@location(1) xy:vec2f }
 fn hidden()->Grain {return Grain(vec4f(2,2,2,1),vec3f(0),vec2f(0));}
+fn sunlight(p:vec3f)->f32 {
+    let s=key_clip(p);
+    if max(abs(s.x),abs(s.y))>.99 {return 1.;}
+    let xy=vec2i((s.xy*vec2f(.5,-.5)+.5)*vec2f(textureDimensions(SunMap)));
+    return step(s.z-.0004,textureLoad(SunMap,xy,0));
+}
 @vertex fn scatter(@builtin(vertex_index) idx:u32)->Grain {
     let st=stage_settings();
     let t=event_time();
@@ -27,30 +36,25 @@ fn hidden()->Grain {return Grain(vec4f(2,2,2,1),vec3f(0),vec2f(0));}
     let k=hash_u(i);
     let r=vec4f(rnd(k),rnd(k+1u),rnd(k+2u),rnd(k+3u));
     let h=vec4f(rnd(k+4u),rnd(k+5u),rnd(k+6u),rnd(k+7u));
-    let bundle=rnd(i/83u)*6.2831853;
-    let a=bundle+.087*(r.x-.5);
-    let d=vec2f(cos(a),sin(a));
     var p=vec3f(0);
     var q=vec3f(0);
-    var scale=.014+.039*h.x*h.x;
-    let plume=sector(a);
-    // Reuse the full sample budget. The last possible outbound grain has
-    // already landed before the first one can enter the mouth.
-    if t<6.99 {
-        let start=1.+1.28*(.37*r.y+.63*rnd(735u+i/83u));
-        let age=t-start;
-        if age<0. || age>4.4 {return hidden();}
-        let rad=4.5+3.5*r.z;
-        let orig=vec3f(rad*d.x,bed(rad*d,start),rad*d.y);
-        let forces=climate();
-        let speed=(3.3+6.9*(.23*r.w+.77*rnd(416u+i/83u)))*mix(1.,forces.z,bed_mix());
-        let drift=vec3f(forces.x,0,forces.y)*bed_mix();
-        let launch=vec3f(d.x*speed,5.1+4.8*h.y+10.*plume,d.y*speed);
-        p=ballistic_grain(orig,launch,age)+drift*wind_time(age);
-        q=ballistic_grain(orig,launch,age-.012)+drift*wind_time(age-.012);
+    var scale=.016+.041*h.x*h.x;
+    var pale=.51+.57*h.w;
+    if i<98304u {
+        let f=Flights[i];
+        let age=t-f.start.w;
+        if age<0. || age>f.velocity.w {return hidden();}
+        let wind=vec3f(climate().x,0,climate().y);
+        p=ballistic_grain(f.start.xyz,f.velocity.xyz,age)+wind*wind_time(age);
+        q=ballistic_grain(f.start.xyz,f.velocity.xyz,age-.014)+wind*wind_time(age-.014);
         if p.y<bed(p.xz,t) {return hidden();}
-        scale*=mix(.55,1.38,plume);
+        scale*=select(.78,1.18,f.record.y>1.);
+        pale*=.74+.42*r.y;
     }else{
+        if t<7.03 || t>10.9 {return hidden();}
+        let bundle=rnd(i/83u)*6.2831853;
+        let a=bundle+.087*(r.x-.5);
+        let d=vec2f(cos(a),sin(a));
         // A contracting stream begins on the bank. Its endpoint moves
         // with the jaw so that it actually crosses the near rim in depth.
         let start=7.03+2.68*(.44*r.y+.56*rnd(983u+i/83u));
@@ -65,7 +69,8 @@ fn hidden()->Grain {return Grain(vec4f(2,2,2,1),vec3f(0),vec2f(0));}
         p=mix(mix(src,sink,u),mix(sink,end,u),u);
         p.y+=.5*sin(u*3.14159)*(r.z-.5);
         q=p-.027*mix(sink-src,end-sink,u);
-        scale*=1.22-.61*u;
+        scale*=1.31-.67*u;
+        pale*=.91+.23*d.x;
     }
     let c=camera();
     let offset=array(vec2f(-1,-1),vec2f(1,-1),vec2f(-1,1),vec2f(-1,1),vec2f(1,-1),vec2f(1,1))[idx%6u];
@@ -74,7 +79,8 @@ fn hidden()->Grain {return Grain(vec4f(2,2,2,1),vec3f(0),vec2f(0));}
     let unit=normalize(along+vec2f(.00001));
     let local=unit*offset.x*(scale*st.w+.42*length(along))+vec2f(-unit.y,unit.x)*offset.y*scale*st.w;
     let pos=project(p+local.x*c.right+local.y*c.up);
-    let color=vec3f(1.12,.51,.16)*(.26+.96*h.w)*(.72+.25*d.x);
+    let light=sunlight(p);
+    let color=pale*mix(vec3f(.23,.083,.025),vec3f(1.14,.57,.21),light);
     return Grain(pos,color,offset);
 }
 @fragment fn grain_color(g:Grain)->@location(0) vec4f {

@@ -58,6 +58,10 @@ footer{margin:3em 0 5em}#bed{background:#211c19}
 #sand .grid#compare{grid-template-columns:1fr 1fr;align-items:start}#compare>div{min-width:0}
 .lost{color:#80c7db}.gained{color:#f3a267}#timebar{display:flex;gap:24px;align-items:center;padding-bottom:16px}
 #sec{white-space:nowrap}#site{min-height:1.6em;display:block}
+#airMass{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.7em}
+#airMass output{display:block;font-size:clamp(17px,1.7vw,31px);font-family:Baskerville,serif}
+#parcel{margin:.95em 0;background:#211c19}
+#massPlot[hidden]{display:none}
 @media(max-width:760px){#sand .grid#compare{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:760px){header,.grid,.pair,.details,#compare{grid-template-columns:minmax(0,1fr);gap:24px}header{padding:32px 0}h1 br{display:none}h1{font-size:19vw}nav{font-size:10px;gap:11px}header p{margin-bottom:10px}.stamp{font-size:12px}#boards figure{margin-bottom:8px}#run{gap:4px}#run figcaption{font-size:11px}button,select{font-size:15px;padding:8px 11px}nav a:first-child{flex-basis:100%}h2{font-size:clamp(42px,11.8vw,64px)}}
 </style>
@@ -117,15 +121,21 @@ footer{margin:3em 0 5em}#bed{background:#211c19}
 </section>
 <section id="sand"><b>05 &nbsp; / &nbsp; Ground</b><h2>Where the sand goes</h2>
 <p>Scrub the eruption. The sand first lifts at the vent, flies out in uneven fans, then falls downwind. A second hollow opens below the jaw. The map shows measured changes across a 96 by 72 metre patch.</p>
-<div id="timebar"><output class="stamp" id="sec" for="time"></output><input aria-label="Sand time" type="range" id="time" min="0" max="312" step="1" value="204"></div>
+<div id="fieldControls" class="choices"></div><p id="condition"></p>
+<div id="timebar"><output class="stamp" id="sec" for="time"></output><input aria-label="Sand time" type="range" id="time" min="0" max="312" step="1" value="82"></div>
 <div class="grid" id="compare"><figure>
 <canvas id="map" width="1024" height="768" tabindex="0" aria-label="Sand height change seen from above. Move with arrow keys or touch a point." aria-describedby="site"></canvas>
 <div class="row"><small class="lost">Excavation</small><span class="stamp">12 m grid</span><small class="gained">Deposit</small></div>
 <output class="stamp" id="site"></output>
 <figcaption>Point or use the arrow keys to probe the nearest 1.5 m cell. The coloured field is smoothed between samples.</figcaption>
 <div class="row"><span>Net <output id="total"></output></span><span>Redistributed <output id="slip"></output> this tick</span></div>
-<a href="patchproof/ledger.json" download>Download the volume ledger</a></figure>
+<a href="delivery/mass.json" download>Flight ledger</a> &nbsp; / &nbsp; <a href="patchproof/ledger.json" download>Forecast</a></figure>
 <div><figure><img id="sync" alt="Nearest rendered pose"><figcaption id="poseTime"></figcaption></figure>
+<div id="massPlot"><div id="airMass">
+<span><small class="gained">On skin</small><output id="carried"></output></span>
+<span><small>In flight</small><output id="flying"></output></span>
+<span><small class="lost">Outside</small><output id="escaped"></output></span>
+</div><canvas width="1200" height="240" id="parcel" aria-label="Cubic metres riding on the animal, in the air and beyond the edge of the measured bed"></canvas></div>
 <div class="row"><span><b>Vent</b> &nbsp; <output id="vent"></output></span><span><small>Bite</small> &nbsp; <output id="bite"></output></span></div>
 <canvas id="bed" width="1400" height="330" aria-label="Height changes across the two sand beds"></canvas>
 <div class="row"><span class="stamp">0 m &nbsp; / &nbsp; centre</span><span class="stamp">64 m &nbsp; / &nbsp; radius</span></div>
@@ -192,13 +202,40 @@ choices('materials',['Mantle','Lining','Lip','Enamel'],s=>s,i=>{
  $('source').onchange();$('zoom').oninput()
 })
 const ctx=$('bed').getContext('2d')
-const cells=new DataView(Uint8Array.from(atob(data.field.mm),c=>c.charCodeAt(0)).buffer)
+let field,cells
+function unpack(text){
+ const bytes=new DataView(Uint8Array.from(atob(text),c=>c.charCodeAt(0)).buffer)
+ const values=new Int16Array(313*3072)
+ let loc=0
+ for(let j=0;j<bytes.byteLength;j+=2){
+   const code=bytes.getInt16(j,true)
+   if(code===0){j+=2;loc+=bytes.getUint16(j,true)}
+   else values[loc++]=code
+ }
+ if(loc!==values.length)throw Error('Incomplete bed')
+ for(let i=3072;i<values.length;i++)values[i]+=values[i-3072]
+ return values
+}
 const map=$('map'), brush=map.getContext('2d')
 const small=document.createElement('canvas')
 small.width=64;small.height=48
 const paint=small.getContext('2d'),colour=paint.createImageData(64,48)
 let col=16,row=24
-function sample(i){return cells.getInt16(2*(3072*Number($('time').value)+i),true)*.001}
+function sample(i){return cells[3072*Number($('time').value)+i]*.001}
+function parcelGraph(tick){
+ $('massPlot').hidden=!field.air
+ if(!field.air)return
+ const plot=$('parcel').getContext('2d')
+ plot.clearRect(0,0,1200,240)
+ for(const [key,id,ink] of [['coat','carried','#f3a267'],['air','flying','#f1dfc1'],['escaped','escaped','#80c7db']]){
+   $(id).textContent=field[key][tick].toFixed(1)+' m³'
+   plot.lineWidth=4;plot.strokeStyle=ink;plot.beginPath()
+   field[key].forEach((mass,i)=>plot.lineTo(1200*i/312,226-.154*mass))
+   plot.stroke()
+ }
+ plot.lineWidth=2;plot.strokeStyle='#dbca9c';plot.beginPath()
+ plot.moveTo(tick*1200/312,0);plot.lineTo(tick*1200/312,240);plot.stroke()
+}
 function readMap(){
  brush.drawImage(small,0,0,1024,768)
  brush.lineWidth=1.5;brush.strokeStyle='rgba(251,220,179,0.14)'
@@ -225,8 +262,9 @@ function drawMap(tick){
    colour.data[4*i+3]=255
  }
  paint.putImageData(colour,0,0)
- $('total').textContent=data.field.net[tick].toFixed(1)+' m³'
- $('slip').textContent=data.field.slip[tick].toFixed(2)+' m³'
+ $('total').textContent=field.net[tick].toFixed(1)+' m³'
+ $('slip').textContent=field.slip[tick].toFixed(2)+' m³'
+ parcelGraph(tick)
  readMap()
 }
 const clamp=(x,max)=>Math.min(max,Math.max(0,x))
@@ -246,8 +284,8 @@ $('time').oninput=()=>{
  const tick=data.rows[Number($('time').value)]
  drawMap(Number($('time').value))
  $('sec').textContent=tick.t.toFixed(2)+' s'
- const match=data.poses.reduce((a,b)=>Math.abs(a.t-tick.t)<Math.abs(b.t-tick.t)?a:b)
- $('sync').src='action3/'+match.out
+ const match=field.poses.reduce((a,b)=>Math.abs(a.t-tick.t)<Math.abs(b.t-tick.t)?a:b)
+ $('sync').src=match.out
  $('poseTime').textContent='Nearest study frame  /  '+match.t.toFixed(2)+' s'
  ctx.clearRect(0,0,1400,330)
  ctx.strokeStyle='#53483c';ctx.lineWidth=1
@@ -259,7 +297,17 @@ $('time').oninput=()=>{
    b.profile.forEach((h,j)=>ctx.lineTo((j+.5)*1400/128,133-h*26));ctx.stroke()
  })
 }
-$('time').oninput()
+choices('fieldControls',['On the skin','Bare','Gale','Forecast'],s=>s,i=>{
+ field=data.fields[i]
+ cells=unpack(field.mm)
+ $('condition').textContent=[
+  'An eighth of the shot rides up on the animal. The sun reaches the high spray after the vent has stopped throwing sand.',
+  'All the sand leaves from the vent. Watch the right side of the shoulder around 3.5 seconds.',
+  'A stronger wind and a taller, wider shot carry a larger share beyond the edge of this map.',
+  'The previous model predicted two return patterns. The accompanying pose is from the earlier radial take.'
+ ][i]
+ $('time').oninput()
+})
 $('boards').innerHTML=data.boards.map(([src,title])=>'<figure><a href="boards/'+src+'"><img loading="lazy" src="previews/'+src+'" alt="'+title+'"><h3>'+title+'</h3><small>Plate '+src.slice(0,2)+' &nbsp; / &nbsp; Open full size ↗</small></a></figure>').join('')
 choices('groups',['All','Form','Motion','Tissue','Light & colour'],s=>s,i=>{
  Array.from($('boards').children).forEach((el,j)=>el.hidden=!!i&&data.boards[j][2]!==i)

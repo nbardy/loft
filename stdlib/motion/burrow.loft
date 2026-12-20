@@ -13,3 +13,13 @@ pub schedule burrow(launch,bend) {
     dispatch("burrow_integrate.wgsl","transport",1,launch: launch,bend: bend)
   }
 }
+
+# Same leading 321 stations, followed by 313 full poses at 24 Hz.
+# Use this when a body launches something whose origin must stay fixed
+# while the animal moves. The history is defined even after a time seek.
+pub schedule burrow_history(launch,bend) {
+  table(BurrowSpine,row: BurrowStation,capacity: 100794)
+  pass transport_spine reads [FrameUniform] writes [BurrowSpine] {
+    dispatch("burrow_integrate.wgsl","record",10,launch: launch,bend: bend)
+  }
+}

@@ -1,0 +1,129 @@
+{{PATH}}
+{{NOISE}}
+{{SAMPLE}}
+{{DEPOSIT}}
+struct Node { pos:vec4f, uv:vec4f }
+struct Ejection { start:vec4f, velocity:vec4f, record:vec4f }
+@group(1) @binding(0) var<storage,read_write> Flights:array<Ejection>;
+@group(1) @binding(1) var<storage,read_write> LandingGrid:array<atomic<u32>>;
+@group(1) @binding(2) var<storage,read> FlightStamp:array<vec4f>;
+@group(1) @binding(3) var<storage,read> BurrowSpine:array<BurrowStation>;
+@group(1) @binding(4) var<storage,read> SandHistory:array<vec2f>;
+fn rest_valves()->vec4f {return {{VALVES}}();}
+fn form_settings()->vec4f {return {{FORM}}();}
+fn stage_settings()->vec4f {return {{STAGE}}();}
+fn features()->vec4f{return {{CHARACTER}}();}
+fn profiles()->vec4f{return {{PROFILES}}();}
+fn tip_width()->f32{return {{TIP}}();}
+{{SCORE}}
+{{RUGAE}}
+{{ANATOMY}}
+
+fn forecast(xz:vec2f,t:f32)->f32 {
+    return sand_base(xz)+sand_profile(0u,length(xz),t).x+sand_profile(1u,length(xz-BITE),t).x;
+}
+fn gap_at(p:vec3f,v:vec3f,wind:vec3f,t:f32,age:f32)->f32 {
+    let x=ballistic_grain(p,v,age)+wind*wind_time(age);
+    return x.y-forecast(x.xz,t+age);
+}
+fn impact(p:vec3f,v:vec3f,wind:vec3f,t:f32)->f32 {
+    var lo=0.;
+    var hi=.125;
+    for(var i=0;i<71;i++){
+        if gap_at(p,v,wind,t,hi)<=0. {break;}
+        lo=hi;
+        hi+=.125;
+    }
+    for(var i=0;i<13;i++){
+        let age=.5*(lo+hi);
+        if gap_at(p,v,wind,t,age)>0. {lo=age;}else{hi=age;}
+    }
+    return .5*(lo+hi);
+}
+fn give(cell:vec2i,tick:u32,m:u32){
+    // Keep exports in a separate ledger past the last tick. Clamping
+    // cells to the nearest edge would build a spurious wall at the border.
+    if any(cell<vec2i(0)) || any(cell>=vec2i(64,48)) {
+        atomicAdd(&LandingGrid[961536u+tick],m);
+    }else{
+        atomicAdd(&LandingGrid[3072u*tick+u32(cell.y*64+cell.x)],m);
+    }
+}
+fn distribute(xz:vec2f,sec:f32,units:u32){
+    let domain={{DOMAIN}}();
+    let q=(xz-domain.xy)/domain.z+vec2f(31.5,23.5);
+    let cell=vec2i(floor(q));
+    let f=vec2u(round(16.*fract(q)));
+    let tick=u32(clamp(ceil(sec*24.),1.,312.));
+    give(cell,tick,units*(16u-f.x)*(16u-f.y));
+    give(cell+vec2i(1,0),tick,units*f.x*(16u-f.y));
+    give(cell+vec2i(0,1),tick,units*(16u-f.x)*f.y);
+    give(cell+1,tick,units*f.x*f.y);
+}
+
+struct Launch { p:vec3f, v:vec3f, time:f32, kind:f32 }
+fn from_vent(i:u32,start:f32,kind:f32)->Launch {
+    let k=hash_u(i+191u);
+    let group=i/79u;
+    let a=TAU*rnd(group+207u)+.11*(rnd(k)-.5);
+    let d=vec2f(cos(a),sin(a));
+    let plume=sector(a);
+    let r=5.9+3.12*rnd(k+1u);
+    let speed=(2.83+7.3*(.25*rnd(k+2u)+.75*rnd(416u+group)))*{{WEATHER}}().z;
+    let launch_y={{FLIGHT}}().z*(4.5+3.8*rnd(k+4u)+10.7*plume+1.8*(rnd(group+89u)-.5));
+    let origin=vec3f(r*d.x,forecast(r*d,start)+.015,r*d.y);
+    return Launch(origin,vec3f(d.x*speed,launch_y,d.y*speed),start,kind);
+}
+fn pose_at(tick:u32)->Pose {
+    let t=f32(tick)/24.;
+    return Pose({{ARC}}(t),valve_at(t),t,tick+1u);
+}
+fn from_mantle(i:u32,start:f32)->Launch {
+    let k=hash_u(i+670u);
+    let group=i/131u;
+    let turn=rnd(group+516u)+.009*(rnd(k)-.5);
+    let s=-19.+26.9*(.84*rnd(group+991u)+.16*rnd(k+1u));
+    let y=(s+55.)*6.25;
+    let ride={{FLIGHT}}();
+    let nominal=1.92-.039*s+ride.y*(.37+1.48*rnd(group+81u))+.13*rnd(k+2u);
+    let tick=u32(ceil(24.*max(nominal,start)));
+    let pose=pose_at(tick);
+    // Evaluate the same point in the uncut material chart at three
+    // shutter times. Holding world height fixed would strip the surface
+    // velocity from these grains as the neck lengthens.
+    let pin=mantle(turn,y,pose);
+    let p=pin.pos.xyz;
+    if p.y<forecast(p.xz,pose.time)+.17 {return from_vent(i,start,2.);}
+    let last=mantle(turn,y,pose_at(tick-1u));
+    let next=mantle(turn,y,pose_at(tick+1u));
+    let velocity=12.*(next.pos.xyz-last.pos.xyz);
+    let axis=burrow_pose(pose.arc.x+pin.uv.y,pose.index);
+    let n=normalize(p-axis.p);
+    let offset=.08+.25*rnd(k+6u);
+    let retained=ride.w*(.77+.32*rnd(k+4u));
+    let push=(1.-retained)*max(0.,dot(velocity,n))+.77+1.83*rnd(group+73u);
+    let fling=retained*velocity+push*n;
+    let v=vec3f(fling.x,clamp(fling.y,-14.,17.),fling.z);
+    return Launch(p+n*offset,v,pose.time,1.);
+}
+@compute @workgroup_size(64) fn eject(@builtin(global_invocation_id) id:vec3u){
+    if FlightStamp[9].x<.5 || FlightStamp[9].y<.5 {return;}
+    let i=id.x;
+    let little=i>=49152u;
+    let mass=select(7u,1u,little);
+    // 5999 and 49152 are coprime. Stratification removes visible and
+    // measurable jumps of mass when a whole angular cluster launches.
+    let u=(f32((i*5999u)%49152u)+.5)/49152.;
+    let depart=1.+1.28*(.5-sin(asin(1.-2.*u)/3.));
+    let wind={{WEATHER}}().xy;
+    let drift=vec3f(wind.x,0,wind.y);
+    var packet:Launch;
+    if little && rnd(i+7342u)<{{FLIGHT}}().x {packet=from_mantle(i,depart);}
+    else {packet=from_vent(i,depart,0.);}
+    let hit=impact(packet.p,packet.v,drift,packet.time);
+    let end=ballistic_grain(packet.p,packet.v,hit)+drift*wind_time(hit);
+    let error=end.y-forecast(end.xz,packet.time+hit);
+    distribute(end.xz,packet.time+hit,mass);
+    Flights[i]=Ejection(vec4f(packet.p,packet.time),vec4f(packet.v,hit),
+        vec4f(depart,f32(mass),packet.kind,error));
+}

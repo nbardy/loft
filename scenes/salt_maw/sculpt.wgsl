@@ -25,18 +25,20 @@ fn muscle_time()->f32{return select(-12.,event_time(),stage_settings().x>.5);}
 {{ANATOMY}}
 @compute @workgroup_size(64) fn sculpt(@builtin(global_invocation_id) id:vec3u) {
     let i=id.x;
+    let pose=Pose(arc_settings(),valve_settings(),muscle_time(),0u);
     if i>=209162u {return;}
     if i<139057u {
-        Shell[i]=mantle(f32(i%241u)/240.,f32(i/241u));
+        Shell[i]=mantle(f32(i%241u)/240.,f32(i/241u),pose);
     } else if i<150721u {
         let j=i-139057u;
-        Shell[i]=comb(j/81u,f32(j%9u)/8.,f32((j/9u)%9u)/8.);
+        Shell[i]=comb(j/81u,f32(j%9u)/8.,f32((j/9u)%9u)/8.,pose);
     } else if i<200322u {
         let j=i-150721u;
         let grid=vec2f(f32(j%257u)-128.,f32(j/257u)-96.);
         let ground=grid*(.49+.000050*grid*grid);
-        let y=bed(ground,event_time());
-        Shell[i]=Node(vec4f(ground.x,y,ground.y,3),vec4f(ground,0,0));
+        let change=displacement(ground,event_time());
+        let y=sand_base(ground)+change.x;
+        Shell[i]=Node(vec4f(ground.x,y,ground.y,3),vec4f(ground,change));
     } else {
         Shell[i]=intake(i-200322u);
     }

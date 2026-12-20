@@ -3,8 +3,7 @@ struct BurrowStation { origin:vec4f, axis:vec4f, across:vec4f }
 
 // The moving basis is ordered across, axis, front. Rotate it through the
 // bend without adding roll. The exact chord is ds * sinc(turn / 2).
-@compute @workgroup_size(1) fn transport(){
-    let sec=frame.eye.w;
+fn integrate_spine(sec:f32,base:u32){
     let launch={{LAUNCH}}(sec);
     let lift=vec3f(0,cos(launch.w),sin(launch.w));
     let right=vec3f(1,0,0);
@@ -12,7 +11,7 @@ struct BurrowStation { origin:vec4f, axis:vec4f, across:vec4f }
     var side=cos(launch.z)*right-sin(launch.z)*lift;
     var p=vec3f(launch.x,0,launch.y);
     var previous={{BEND}}(0.,sec);
-    BurrowSpine[0]=BurrowStation(vec4f(p,0),vec4f(axis,0),vec4f(side,0));
+    BurrowSpine[base]=BurrowStation(vec4f(p,0),vec4f(axis,0),vec4f(side,0));
     for(var i=1u;i<=320u;i++){
         let q=.25*f32(i);
         let next={{BEND}}(q,sec);
@@ -27,6 +26,14 @@ struct BurrowStation { origin:vec4f, axis:vec4f, across:vec4f }
         side+=dot(side,normal)*(rotated-normal);
         axis=normalize(cos(angle)*axis+sin(angle)*normal);
         side=normalize(side-dot(side,axis)*axis);
-        BurrowSpine[i]=BurrowStation(vec4f(p,q),vec4f(axis,delta.x*4.),vec4f(side,delta.y*4.));
+        BurrowSpine[base+i]=BurrowStation(vec4f(p,q),vec4f(axis,delta.x*4.),vec4f(side,delta.y*4.));
     }
+}
+@compute @workgroup_size(1) fn transport(){
+    integrate_spine(frame.eye.w,0u);
+}
+@compute @workgroup_size(32) fn record(@builtin(global_invocation_id) id:vec3u){
+    let i=id.x;
+    if i>=314u {return;}
+    integrate_spine(select((f32(i)-1.)/24.,frame.eye.w,i==0u),321u*i);
 }

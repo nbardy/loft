@@ -3,6 +3,7 @@
 struct PatchStamp { region:vec4f, controls:vec4f }
 @group(1) @binding(0) var<storage,read_write> SandPatch:array<vec2f>;
 @group(1) @binding(1) var<storage,read_write> SandKey:array<PatchStamp>;
+{{SOURCE}}
 var<workgroup> level:array<f32,3072>;
 var<workgroup> sums:array<vec4f,128>;
 var<workgroup> current:u32;
@@ -46,7 +47,7 @@ fn relax_grid(lane:u32,parity:u32,limit_m:f32){
     let params={{CONTROLS}}();
     if lane==0u {
         let same=all(SandKey[0].region==region) && all(SandKey[0].controls==params);
-        current=select(0u,1u,same);
+        current=select(0u,1u,same && !deposits_changed());
     }
     // Publish the key only after the history is complete. Time, lighting
     // and camera changes do not invalidate this world-space calculation.
@@ -74,11 +75,11 @@ fn relax_grid(lane:u32,parity:u32,limit_m:f32){
     var previous=vec4f(0);
     for(var tick=0u;tick<=312u;tick++){
         let supply={{LOADS}}(f32(tick)/24.,params);
-        let delta=supply-previous;
+        let delta=(supply-previous)*vec4f(1.,forecast_share(),forecast_share(),1.);
         previous=supply;
         for(var k=0u;k<24u;k++){
             let i=lane+k*128u;
-            forced[k]=level[i]+dot(delta,weights[k]);
+            forced[k]=level[i]+dot(delta,weights[k])+deposit_volume(tick*3072u+i)/area;
             level[i]=forced[k];
         }
         if tick!=0u {relax_grid(lane,tick&1u,region.z*region.w);}

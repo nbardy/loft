@@ -78,7 +78,7 @@ fn ground_shadow(p:vec3f,n:vec3f)->f32 {
     }
     return mix(covered/24.,1.,smoothstep(.77,.99,extent));
 }
-fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32)->vec3f {
+fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
     let l=key();
     let ripples=.5+.5*sin(19.*p.z+3.8*p.x+8.*grain3(.42*p)+1.5*grain3(1.07*p));
     let bank=.5+.5*grain3(p*.2);
@@ -86,7 +86,14 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32)->vec3f {
     let wind=(1.-smoothstep(.045,.25,fp))*.17*lee*(ripples-.5);
     let local=length(p.xz);
     let shade=mix(.41,1.,smoothstep(7.,20.,local));
-    let sand=vec3f(.64,.32,.13)*(bank+wind+.09*grain3(p*7.));
+    // A newly cut face has no old wind ripples. Deeper sand catches
+    // less gold and the moving surface exposes thin darker beds.
+    let cut=smoothstep(.06,2.4,-change.x);
+    let mobile=smoothstep(.012,.18,abs(change.y));
+    let new_grains=smoothstep(.025,.39,abs(change.x));
+    let strata=sin(7.1*p.y+.36*p.z+.22*p.x+.44*grain3(p*.88));
+    let under=mix(vec3f(.64,.32,.13),vec3f(.398,.149,.052)*(.93+.09*strata),cut);
+    let sand=under*(bank+wind*(1.-new_grains)+.09*grain3(p*7.)+.045*mobile);
     let forward=pow(saturate(1.-dot(v,n)),4.);
     let key_light=vec3f(2.85,2.29,1.52)*max(0.,dot(n,l))*light;
     let dust=vec3f(.39,.245,.16)*(.8+.2*n.y)+vec3f(.072,.032,.01)*bank+vec3f(.09,.065,.032)*forward;
@@ -119,7 +126,7 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32)->vec3f {
         let cover=mix(1.,.08,smoothstep(.35,.84,f.uv.y));
         return vec4f(vec3f(.75,.39,.18)*falling*cover*light,1.);
     }
-    if f.pos.w>2. {return vec4f(desert(p,n,view,ground_shadow(p,n),fp),1);}
+    if f.pos.w>2. {return vec4f(desert(p,n,view,ground_shadow(p,n),fp,f.uv.zw),1);}
     let vis=visibility(p,n);
     let inner=smoothstep(.25,.95,-f.pos.w);
     let tooth=step(1.5,-f.pos.w);
@@ -138,7 +145,7 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32)->vec3f {
     let a=f.uv.x;
     let s=f.uv.y;
     let rest=vec3f(cos(a)*8.,sin(a)*8.,s);
-    let folds=rugae(a,s,depth);
+    let folds=rugae(a,s,depth,valve_settings().z);
     let arch=saturate(style.y);
     let wound=scar(a,s)*style.w*exp(-.5*depth);
     let flute=grain3(rest*vec3f(.8,.8,.32));

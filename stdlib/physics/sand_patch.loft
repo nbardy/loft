@@ -11,6 +11,18 @@ pub schedule sand_patch(domain,controls,loads,library) {
   table(SandKey,row: PatchStamp,capacity: 1)
   pass settle_patch reads [FrameUniform] writes [SandPatch,SandKey] {
     dispatch("sand_patch.wgsl","settle",1,domain: domain,controls: controls,loads: loads,
-      library: library,noise: "../noise/value3.wgsl")
+      library: library,source: "sand_fixed.wgsl",noise: "../noise/value3.wgsl")
+  }
+}
+
+# The caller supplies the landing volumes and their invalidation key.
+# The middle pair of analytical footprints represents predicted returns.
+# Replacing them by the measured deposits avoids counting the mass twice.
+pub schedule receiving_patch(domain,controls,loads,library,source) {
+  table(SandPatch,row: SandCell,capacity: 961536)
+  table(SandKey,row: PatchStamp,capacity: 1)
+  pass settle_patch reads [FrameUniform,LandingGrid,FlightStamp] writes [SandPatch,SandKey] {
+    dispatch("sand_patch.wgsl","settle",1,domain: domain,controls: controls,loads: loads,
+      library: library,source: source,noise: "../noise/value3.wgsl")
   }
 }

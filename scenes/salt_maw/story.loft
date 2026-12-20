@@ -1,8 +1,8 @@
-use stdlib::motion::burrow::{burrow}
+use stdlib::motion::burrow::{burrow_history}
 use stdlib::materials::continuum::{ContinuumState}
 use stdlib::materials::continuum_tissue::{continuum_tissue,tissue_inputs}
 use stdlib::physics::sand_bed::{sand_bed}
-use stdlib::physics::sand_patch::{sand_patch}
+use stdlib::physics::sand_patch::{receiving_patch}
 use self::sediment::{blend_beds,domain,weather,volumes,loads}
 
 param travel: f = 38 in -22..48
@@ -32,7 +32,7 @@ fn tip() -> f { tooth_tip }
 param yaw: f = 0.047 in -3.2..3.2
 param elevation: f = -0.069 in -1.55..1.55
 param height: f = 59 in 1..100
-param closeup: f = 0 in 0..1
+param closeup: f = 0 in 0..2
 param pan: f = -0.1 in -1..1
 param rise: f = 0.086 in -1..1
 param sun: f = 0.25 in -3.2..3.2
@@ -90,7 +90,9 @@ fn advancing(sec:f,playing:f,rest:v4) -> v4 = wgsl(sec:f,playing:f,rest:v4) -> v
     let pitch=mix(mix(.21,rest.w,lift)+.1*check,.09,strike)+.43*recover;
     return vec4f(length_m,lower,upper,pitch);
 }
-fn arc(sec:f) -> v4 { advancing(sec,action,[travel,lean,crown,pitch]) }
+fn rest_pose() -> v4 { [travel,lean,crown,pitch] }
+fn rig() -> v4 { [bow,bank,sway,action] }
+fn arc(sec:f) -> v4 { advancing(sec,action,rest_pose()) }
 fn launch(sec:f) -> v4 {
     let a=arc(sec)
     [0,0,a.y,a.w]
@@ -108,19 +110,44 @@ fn turning(q:f,sec:f,a:v4,b:v4) -> v2 = wgsl(q:f,sec:f,a:v4,b:v4) -> v2 {
     let bank=sin(1.57079633*u)*(b.y*free+.238*beat*cos(lead-.81));
     return vec2f((a.z-a.y)*u+bow,bank);
 }
-fn bend(q:f,sec:f) -> v2 { turning(q,sec,arc(sec),[bow,bank,sway,action]) }
+fn bend(q:f,sec:f) -> v2 { turning(q,sec,arc(sec),rig()) }
+
+# One eighth of the expelled volume can leave with the moving mantle.
+param coat: f = 1 in 0..1
+param cling: f = 0.46 in 0..1.25
+param impulse: f = 1.12 in 0.55..1.32
+param carry: f = 0.34 in 0..0.84
+fn flight() -> v4 { [coat,cling,impulse,carry] }
 
 struct Node { pos: v4, uv: v4 }
 struct PrintRow { value: u }
+struct Ejection { start: v4, velocity: v4, record: v4 }
+struct Setting { value: v4 }
 target SunMap: depth32f 2048x2048
 target Z: depth32f view
 target Plate: rgba16f view
 target Negative: rgba16f view
 schedule Main {
   continuum_tissue(donors)
-  burrow(launch,bend)
+  burrow_history(launch,bend)
   sand_bed(volumes)
-  sand_patch(domain,weather,loads,"deposit.wgsl")
+  table(FlightStamp,row: Setting,capacity: 10)
+  table(LandingGrid,row: PrintRow,capacity: 961849)
+  table(Flights,row: Ejection,capacity: 98304)
+  pass wind_changed reads [FrameUniform] writes [FlightStamp] {
+    dispatch("weather_key.wgsl","mark",1,domain: domain,weather: weather,rest: rest_pose,rig: rig,
+      stage: stage,valves: valves,form: build_form,character: character,profiles: profiles,flight: flight)
+  }
+  pass empty_grid reads [FrameUniform,FlightStamp] writes [LandingGrid] {
+    dispatch("clear_landings.wgsl","clear_landings",7515)
+  }
+  pass launch_sand reads [FrameUniform,FlightStamp,BurrowSpine,SandHistory] writes [Flights,LandingGrid] {
+    dispatch("launch.wgsl","eject",1536,arc: arc,character: character,form: build_form,valves: valves,stage: stage,
+      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",profiles: profiles,rugae: "rugae.wgsl",tip: tip,
+      domain: domain,weather: weather,deposit: "deposit.wgsl",flight: flight,
+      sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
+  }
+  receiving_patch(domain,weather,loads,"deposit.wgsl","returns.wgsl")
   table(Grade,row: PrintRow,capacity: 35937)
   table(Shell,row: Node,capacity: 209162)
   pass emulsion reads [FrameUniform] writes [Grade] {
@@ -145,8 +172,8 @@ schedule Main {
       core: "../../stdlib/materials/continuum.wgsl",tissue: "../../stdlib/materials/continuum_tissue.wgsl",
       noise: "../../stdlib/noise/value3.wgsl",surface: "shade.wgsl",profiles: profiles,rugae: "rugae.wgsl")
   }
-  pass grains reads [FrameUniform,SandHistory,BurrowSpine,SandPatch] writes [Plate,Z] {
-    draw("grains.wgsl","scatter","grain_color",vertices: 294912,cull: none,
+  pass grains reads [FrameUniform,SandHistory,BurrowSpine,SandPatch,Flights,SunMap] writes [Plate,Z] {
+    draw("grains.wgsl","scatter","grain_color",vertices: 884736,cull: none,
       arc: arc,lens: lens,stops: stops,mode: mode,stage: stage,valves: valves,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",camera: "camera.wgsl",
       domain: domain,weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",

@@ -1,8 +1,8 @@
 // A returning hood inside the high valve. Both shaders sample the same
 // periodic rest coordinates so the blush stays on the moving fold.
 struct Rugae { hood:f32, pad:f32, ridge:f32, sulcus:f32 }
-fn rugae(a:f32,s:f32,depth:f32)->Rugae {
-    let q=a-valve_settings().z;
+fn rugae(a:f32,s:f32,depth:f32,roll:f32)->Rugae {
+    let q=a-roll;
     let dome=pow(saturate(.5+.5*cos(q+.09)),11.);
     let line=depth-(2.04+1.23*sin(q+.38)+.18*sin(6.*a+.56));
     let hood=dome*(exp(-2.13*line*line)+.43*exp(-11.*(line-.62)*(line-.62)));
