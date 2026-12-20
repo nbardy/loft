@@ -49,6 +49,19 @@ fn attached(start:u32,extent:vec2u,requested:vec2f)->Mark {
     let up=normalize(b);
     return Mark(p,cross(up,back),up,back,select(0.,1.,any(requested!=uv)));
 }
+fn along_neck(q:vec3f)->Mark {
+    let end=arc_settings().x;
+    let base=burrow_frame(end+q.y);
+    let p=base.p+base.across*q.x+base.front*q.z;
+    // Sight along the chord of the remaining bend. A tangent at the
+    // camera alone can point straight into the far wall of the throat.
+    let target_p=burrow_frame(end+max(0.,q.y+.25)).p;
+    let back=normalize(base.p-target_p);
+    let side=cross(base.front,back);
+    if dot(side,side)<1.e-9 {return Mark(p,base.across,base.front,-base.axis,2.);}
+    let right=normalize(side);
+    return Mark(p,right,cross(back,right),back,0.);
+}
 fn registration(q:vec4f)->Mark {
     switch u32(round(q.x)){
         case 1u:{return attached(0u,vec2u(240,576),q.yz);}
@@ -59,12 +72,14 @@ fn registration(q:vec4f)->Mark {
             return mark;
         }
         case 3u:{return attached(150721u,vec2u(256,192),q.yz);}
+        case 5u:{return along_neck(q.yzw);}
         default:{return world(q.yzw,0.);}
     }
 }
 @compute @workgroup_size(1) fn place(){
     let glass={{GLASS}}();
     let mark={{MARK}}();
+    let focal=1.95*(glass.x/46.8);
     var view=orbit();
     var status=0.;
     if mark.x>=.5 {
@@ -76,11 +91,13 @@ fn registration(q:vec4f)->Mark {
         let right=ca*m.x-sa*m.n;
         let back=(sa*m.x+ca*m.n)*cos(look.y)+m.y*sin(look.y);
         let up=cross(back,right);
-        let aim=m.p+look.z*(offset.x*right+offset.y*up);
+        var aim=m.p+look.z*(offset.x*right+offset.y*up);
+        // This mount registers the eye itself. Keep it in the same
+        // gap between streams when changing focal length or direction.
+        if round(mark.x)==5. {aim-=back*look.z*focal;}
         view=Orbit(aim,right,up,back,look.z);
         status=m.status;
     }
-    let focal=1.95*(glass.x/46.8);
     let distance_m=view.h*focal;
     let height_m={{LEVEL}}();
     if height_m>=0. {

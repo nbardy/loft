@@ -32,7 +32,7 @@ board second 12 "The red return" "Find the patch of reflected light on the wet i
 board relight 13 "Turn the light across the mouth" "The key moves from front to back down the page, and climbs from left to right." 4 640 704
 board motion2 14 "Clearance and follow-through" "A wider gate at the crest, a higher view at the bite. The contraction follows the load down the trunk." 4 832 468
 board cuts 15 "Three ways to print a gesture" "A continuous print, two directions of cut hatching and a warm monochrome proof." 3 832 468
-board swallow 16 "At the sand line" "Four cameras follow contact at the second vent. Watch the gap between the near valve and the bed." 4 736 512
+board sandline 16 "At the sand line" "Four cameras follow contact at the second vent. Watch the gap between the near valve and the bed." 4 736 512
 board micro 17 "Under the skin" "A second pass at the same anchored patch. Look for finite pores and separate fibres in the two closest views." 4 608 512
 board portrait3 18 "An inner ridge" "Vary the valve roll and the light together. The inner return is now concentrated just behind a raised fold." 5 848 896
 board feeding 19 "The draw of the mouth" "Dense and loose sand follow the bank into the gullet. The rate of bed loss controls the dense cross section." 4 800 512
@@ -98,7 +98,7 @@ board flour 78 "What stays behind" "The same contact with three degrees of reten
 board sediment 79 "Dust in the pores" "On neutral cards, compare the dry flank with the softer lining, lip and short enamel blade. More grit remains on the surface down the page." 4 784 488
 board clasts 80 "The grains caught by the lip" "From 1.8 metres to 12 millimetres in the same patch of the rolled lip. Look for a continuous shift from dark wet tissue to dusty mineral." 4 726 540
 board rills 81 "Where the meal comes from" "Read across from the old ring to material released from the actual withdrawal cells. Three levels of convergence bring out the bands under the jaw." 4 864 504
-board siphon 82 "Looking through the gap" "Orbit the basin down the page. Across each row, raise the eye until the paths across the bank become legible." 4 768 496
+board gapstudy 82 "Looking through the gap" "Orbit the basin down the page. Across each row, raise the eye until the paths across the bank become legible." 4 768 496
 board sweep 83 "A turn in the current" "Reverse the turn and watch for a sheet that sweeps up to the throat. The same packet of sand always departs from the same place." 4 848 486
 board crackle 84 "The length of a glint" "The lamp moves through five angles. Read left to right from an instantaneous exposure to a nearly open shutter." 4 800 480
 board undertow 85 "Below the surface of the cloud" "The final print, in-scattered light, extinction and the warm sunlit fraction against cooler shadow. Each row moves on by 350 milliseconds." 4 736 450
@@ -151,7 +151,7 @@ board windlift 131 "Crosswind" "The same wind moves the thin veil at the left ed
 board beaks 132 "A bevel on the lower tongue" "A comparison in clay. Start with the round lip, lengthen its leading point and let the upright valve turn back. Check that three surfaces still meet." 4 674 612
 board annuli 133 "One line around the shoulder" "The rings become more continuous down the page. From left to right, displace and deepen the fold until a slight overhang appears." 4 752 714
 board haunch 134 "Carrying a heavier crown" "Change the amount of mass below the collar down the page and the width of the buried root across it. Watch the empty space inside the bend." 4 716 772
-board iris 135 "The two shorter lips" "Lengthen and bevel the lower tongue down the page. Broaden the right valve and curl it in from the side across each row." 4 760 640
+board bevels 135 "The two shorter lips" "Lengthen and bevel the lower tongue down the page. Broaden the right valve and curl it in from the side across each row." 4 760 640
 board carving 136 "A red wedge across the aperture" "Three fixed lamps. Compare the lift of the near edge and the amount of red still visible through the fork, then read the line of the neck below it." 3 846 914
 board headturn 137 "What stays open in the turn" "Follow each of the seven cuts to the feeding ground. The pointed lip arrives first and has to make room for the other two." 6 670 422
 board lag 138 "After the head stops" "The leading point of each valve follows the trajectory of its unloaded edge. Read along for a fixed tongue, a slow response, a middle response and a light one." 4 732 510
@@ -182,7 +182,7 @@ board collar 162 "Around the roll" "Start on the hide and follow four lines over
 board lipride 163 "An eye that travels with the mouth" "From the breach to the first turn. The camera rides a lobe, a soft cushion and the saddle as each changes its angle to the sun." 3 768 456
 board insidebox 164 "Bring the light inside" "Each view covers 1.68 m from top to bottom. Move a broad softbox, two opposite raking lights and a narrow strip across the tooth, rim, lining, saddle, hide, corner and seam." 4 692 486
 board closebox 165 "What remains at 96 millimetres" "The same seven marks and four pairs of lights as 164. Each light keeps its apparent size. The third row has fine hairs against a soft red ground." 4 692 486
-board separate 166 "What makes a glint" "Beauty, pigment, normal, roughness, diffuse and glossy reflection under the strip. Compare the damp pleats with the lip and the broken reflection on the dry fold." 6 657 439
+board dampstrip 166 "What makes a glint" "Beauty, pigment, normal, roughness, diffuse and glossy reflection under the strip. Compare the damp pleats with the lip and the broken reflection on the dry fold." 6 657 439
 board raking 167 "One tooth shadows the next" "Every column integrates the same 144 directions on each light. First remove the blockers, then test one, four, nine and 36 parts of each aperture for obstructions." 5 588 422
 board boxturn 168 "A strip circles the surface" "The emitter advances in eighths of a turn against a fixed tooth, one rolled edge and the load-bearing saddle. Its first and last positions coincide." 3 598 375
 board labels 169 "A net sewn to the fold" "The chart follows the middle of a crown, a lip, a pad, the saddle and two sides of a seam. Each line is 48 mm from its neighbour in the resting material." 5 592 414
@@ -313,3 +313,8 @@ board siphon 293 "Three paths under the tongue" "First the earlier direct lift. 
 board passage 294 "Into the bend" "The orange grains are still approaching. Blue shows a packet crossing the entrance and violet shows the last fourteen metres. At the higher speeds the throat empties sooner." 5 756 517
 board streambed 295 "How much of a grain to see" "Keep all the shadows. In each successive exposure make more of the sand visible as separate grains and leave less of it in the haze. Watch the edge of the stream below the red." 5 824 550
 board swathe 296 "Against the lining" "The channels begin close together. As they move apart they come nearer the three lobes. The end of each path stays clear of the soft wall inside the neck." 4 934 601
+board iris 297 "Through the hollow" "The camera moves with the body. In each row come forward down the neck until the sky opens through the lips. The colour on the far wall survives long after the crest." 4 856 671
+board noon 298 "Where the sun can enter" "Five sun positions at a single camera position. From wall to wall, follow the warm return just behind each tooth row as the jaw turns over." 5 736 641
+board gullet 299 "Inside a mouthful" "Hold the lens at the centre of the moving throat. From left to right come forward through the streams. The brightest opening closes first and opens again after the swallow." 4 873 643
+board gateway 300 "Against four walls" "Look sideways at the inner lining from four places about the axis. The rows of teeth should join into a low band under the lip, with room for the sand to pass along the wall." 4 918 596
+board gatehouse 301 "What passes the eye" "Look out from 8.71 metres inside. The first lift stops ahead of the lens. The new passage continues around it. The final view marks the distance along the path, from orange through blue to violet." 4 808 693

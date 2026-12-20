@@ -1,4 +1,4 @@
-import {readFileSync,readdirSync,writeFileSync,copyFileSync,existsSync} from 'node:fs'
+import {readFileSync,writeFileSync,copyFileSync,existsSync} from 'node:fs'
 import {resolve,dirname} from 'node:path'
 import {fileURLToPath} from 'node:url'
 const src=dirname(fileURLToPath(import.meta.url))
@@ -43,15 +43,19 @@ groups[1].push(282,283,284,285)
 groups[1].push(286,287,288,289)
 groups[1].push(290,291,292)
 groups[1].push(293,294,295,296)
+groups[1].push(297,298,299,300,301)
 let count=0
-const boards=readdirSync(resolve(root,'boards')).filter(x=>x.endsWith('.webp')).sort((a,b)=>parseInt(a,10)-parseInt(b,10)).map(x=>{
+// Old links may still refer to earlier names of the same mounted print.
+const boards=Object.keys(titles).sort((a,b)=>parseInt(a,10)-parseInt(b,10)).map(x=>{
   const group=groups.findIndex(a=>a.includes(parseInt(x,10)))+1
-  if(!titles[x]||!group)throw Error('Unlabelled plate '+x)
+  if(!group)throw Error('Ungrouped plate '+x)
+  if(!existsSync(resolve(root,'boards',x))||!existsSync(resolve(root,'previews',x)))throw Error('Missing plate '+x)
   const study=x.slice(x.indexOf('-')+1,-5)
   count+=read(study+'/manifest.json').length
   return [x,titles[x][0],group,titles[x][1]]
 })
-if(boards.length!==Object.keys(titles).length)throw Error('Incomplete plate sequence, run boards.sh')
+if(new Set(boards.map(([path])=>path.slice(path.indexOf('-')+1))).size!==boards.length)throw Error('Duplicate set in boards.sh')
+if(boards.some(([path],i)=>parseInt(path,10)!==i+1))throw Error('Incomplete plate sequence')
 const stocks=read('grades/swatches.json')
 const {target,results}=read('grades/reading2.json')
 const tones=[['Reference',target.colors],['Sienna',results.find(x=>x.key==='fitted/fitted002.webp').colors]]

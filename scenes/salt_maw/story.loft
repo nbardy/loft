@@ -110,9 +110,10 @@ fn integration() -> v4 {
     [min(n,floor(subframe+0.5)),n,aperture_mm,subpixel]
 }
 fn scene_light() -> f { select(max(linear_air,samples-1.0),1.0,dust_path_m>0.0) }
-# 0 orbit, 1 mantle, 2 tooth, 3 terrain, 4 world. On a chart the
-# coordinates are column, row and (only for a tooth) plate index.
-param mount: f = 0 in 0..4
+# 0 orbit, 1 mantle, 2 tooth, 3 terrain, 4 world, 5 eye in the neck.
+# On a chart use column, row and plate index. In the neck use offsets
+# in metres across, along from the throat and forward in the moving frame.
+param mount: f = 0 in 0..5
 param mark_x: f = 0 in -480..480
 param mark_y: f = 0 in -144..576
 param mark_z: f = 0 in -480..480
