@@ -89,7 +89,23 @@ h2{margin:26px 0 6px;font-size:13px;font-weight:600;letter-spacing:.14em;text-tr
 .curve .wave output,.curve .wave label{grid-area:auto;text-align:left}
 .curve .wave output{font:14px ui-monospace,Menlo,monospace;color:#f1cfa6;min-width:150px}
 .curve .wave input{width:100%;min-width:0}
-.curve .row2{grid-area:row2;display:flex;gap:8px}
+.curve .row2{grid-area:row2;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.curve-nums{grid-area:nums;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:6px 0}
+.curve-nums label{display:flex;flex-direction:column;gap:3px;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--mute)}
+.curve-nums input{width:100%;min-height:32px;padding:3px 7px;border:1px solid #3a3d40;border-radius:5px;background:#0f1011;font:13.5px ui-monospace,Menlo,monospace;color:#f1cfa6}
+.curve{grid-template-areas:"label out" "line line" "svg svg" "nums nums" "read read" "wave wave" "row2 row2"}
+.saved-bar{display:flex;gap:6px;margin:6px 0 8px}
+.saved-bar input{flex:1;min-width:0;min-height:34px;padding:4px 9px;border:1px solid #3a3d40;border-radius:6px;background:#0f1011;font-size:14px}
+.saved-bar button{min-height:34px;padding:4px 10px;border:1px solid #3a3d40;border-radius:6px;background:#17191a;cursor:pointer;font-size:13.5px}
+.saved-bar button:hover{border-color:#8a7157}
+.preset-pill{display:inline-flex;align-items:center;gap:4px;border:1px solid #3a3d40;border-radius:6px;background:#17191a;overflow:hidden}
+.preset-pill button{border:0;background:transparent;padding:4px 9px;min-height:32px;cursor:pointer;font-size:13.5px}
+.preset-pill button:hover{background:#232629}
+.preset-pill .del{color:#d88;padding:4px 7px;border-left:1px solid #2c2e30}
+.group h2{cursor:pointer;user-select:none;display:flex;justify-content:space-between;align-items:center}
+.group h2::after{content:'▾';font-size:12px;color:var(--mute)}
+.group.collapsed h2::after{content:'▸'}
+.group.collapsed > :not(h2){display:none}
 #copied{width:100%;height:150px;margin-top:20px;padding:10px;border:1px solid #2c2e30;border-radius:6px;background:#0d0e0f;color:#b9b4a9;font:12.5px/1.4 ui-monospace,Menlo,monospace;resize:vertical}
 @media(max-width:1000px){#app{grid-template-columns:1fr;grid-template-rows:60vh auto;height:auto}#panel{border-left:0}}
 @media(prefers-reduced-motion:reduce){#toast{transition:none}}
@@ -125,17 +141,28 @@ h2{margin:26px 0 6px;font-size:13px;font-weight:600;letter-spacing:.14em;text-tr
     <header>
       <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap">
         <h1>Firefly lab</h1>
-        <span style="font-size:13px;color:var(--mute)"><span id="save-state">Auto-saved</span> · <a href="../today.html" style="color:var(--blue);text-decoration:none">← Review hub</a></span>
+        <span style="font-size:13px;color:var(--mute)"><span id="save-state">Auto-saved</span> · <a href="../review-v3/index.html" style="color:var(--amber);text-decoration:none;font-weight:600">← V3 Review</a> · <a href="../today.html" style="color:var(--blue);text-decoration:none">Hub</a></span>
       </div>
       <p id="describe"></p>
       <section id="recipes" aria-label="Recipes: starting points"><h2>Recipes</h2><div id="recipe-chips" class="chips" role="group" aria-label="Recipes"></div><p id="recipe-line" class="line"></p></section>
+      <section id="saved-presets" aria-label="Saved custom presets">
+        <h2 style="margin-top:12px">Your saved snapshots</h2>
+        <div class="saved-bar">
+          <input id="preset-name" type="text" placeholder="Name this tune (e.g. snappy-rim-v2)" aria-label="Snapshot name">
+          <button id="preset-save" type="button">Save</button>
+          <button id="preset-import" type="button" title="Paste a copied lab link or #hash to load it">Import link</button>
+        </div>
+        <div id="preset-list" class="chips"></div>
+      </section>
       <div class="bar">
         <button id="restart" type="button">Restart<kbd>R</kbd></button>
         <button id="pause" type="button" aria-pressed="false">Pause<kbd>P</kbd></button>
         <button id="copy" type="button">Copy settings<kbd>C</kbd></button>
+        <button id="hold-v3" type="button" aria-pressed="false" title="Hold to compare against Baseline v3 (owner-snap + fizzle)">Hold: v3<kbd>V</kbd></button>
         <button id="hold-film" type="button" aria-pressed="false" title="Hold to see the film's original settings">Hold: film<kbd>F</kbd></button>
         <button id="hold-b" type="button" aria-pressed="false" title="Hold to see the kept setting">Hold: B<kbd>B</kbd></button>
         <button id="keep" type="button" title="Keep the current setting as B"><span id="b-state">B empty</span><kbd>K</kbd></button>
+        <button id="load-v3" type="button" title="Load Baseline v3 pick (owner-snap + fizzle + rim)">Load v3</button>
         <button id="reset-all" type="button" title="Reset all sliders, glow curve, B slot and saved browser state back to the film's defaults">Reset to film</button>
       </div>
     </header>

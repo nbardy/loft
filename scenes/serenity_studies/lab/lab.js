@@ -20,6 +20,19 @@ async function unpack(b64) {
 
 // ---- state & persistence ------------------------------------------------------------
 const STORAGE_KEY='serenity-firefly-lab-v1'
+const PRESETS_KEY='serenity-firefly-lab-presets-v1'
+const V3_STATE=S.recipeState('owner-snap')
+function loadPresets() {
+  try {
+    const raw=localStorage.getItem(PRESETS_KEY)
+    const arr=raw?JSON.parse(raw):[]
+    return Array.isArray(arr)?arr.filter(x=>x&&typeof x.name==='string'&&x.state):[]
+  } catch(e) { return [] }
+}
+function savePresets(arr) {
+  try { localStorage.setItem(PRESETS_KEY,JSON.stringify(arr)) } catch(e) {}
+}
+let customPresets=loadPresets()
 function loadLocal() {
   try {
     const raw=localStorage.getItem(STORAGE_KEY)
@@ -47,13 +60,14 @@ function clearLocal() {
 }
 const hasHash=location.hash.replace(/^#/,'').length>0
 const restored=!hasHash?loadLocal():null
-let state=hasHash?S.fromHash(location.hash):(restored?restored.state:{...S.FILM,cues:[]})
+let state=hasHash?S.fromHash(location.hash):(restored?restored.state:{...V3_STATE,cues:[]})
 let slotB=restored?restored.slotB:null   // a second whole setting to flip to
-let hold=null           // 'film' | 'B' while a key is held
+let hold=null           // 'film' | 'v3' | 'B' while a key is held
 let paused=false
 const effective=()=>{
   const keep={view:state.view,clock:state.clock}
   if(hold==='film')return {...S.FILM,...keep}
+  if(hold==='v3')return {...V3_STATE,...keep}
   if(hold==='B'&&slotB)return {...slotB,...keep}
   return state
 }
@@ -638,22 +652,43 @@ function buildCurveEditor() {
   for(const [k,label] of [['peak','to peak'],['half','to half'],['tenth','to 10 %'],['percent','to 1 %']]) {
     outs[k]=el('dd',{});readRow.append(el('div',{},el('dt',{},label),outs[k]))
   }
+  const numInputs={}
+  const numRow=el('div',{class:'curve-nums'})
+  const numDefs=[
+    ['attack','Attack (ms)',5,200,1,c=>Math.round(c.attack*1000),(c,v)=>({...c,attack:v/1000})],
+    ['kneeT','Knee (ms)',25,1800,5,c=>Math.round(c.kneeT*1000),(c,v)=>({...c,kneeT:v/1000})],
+    ['kneeK','Knee (%)',3,60,1,c=>Math.round(c.kneeK*100),(c,v)=>({...c,kneeK:v/100})],
+    ['tail1','Tail 1% (ms)',130,2000,10,c=>Math.round(c.tail1*1000),(c,v)=>({...c,tail1:v/1000})],
+  ]
+  for(const [k,label,min,max,step,get,apply] of numDefs) {
+    const inp=el('input',{type:'number',min,max,step,'aria-label':label})
+    inp.onchange=()=>{
+      const c=cur();if(!c)return
+      const v=Number(inp.value);if(!Number.isFinite(v))return
+      const next=apply(c,v)
+      if(S.curveValid(next))setState({curve:next})
+      else {toast('Curve constraint violated (attack < knee < tail1)');refresh()}
+    }
+    numInputs[k]={inp,get}
+    numRow.append(el('label',{},label,inp))
+  }
   const wave=el('input',{type:'range',min:1,max:3,step:.05,id:'c-wave','aria-label':'How many times longer the wave ignition lasts than the clock flash'})
   const waveOut=el('output',{for:'c-wave'})
   wave.oninput=()=>{if(cur())setState({curve:{...cur(),wave:+wave.value}})}
-  const start=el('button',{type:'button',class:'act',onclick:()=>setState({curve:{...S.CURVES.snap},linger:1})},'Edit as a curve')
+  const start=el('button',{type:'button',class:'act',onclick:()=>setState({curve:{...S.CURVES.ownerSnap},linger:1})},'Edit as a curve')
   const off=el('button',{type:'button',class:'act',onclick:()=>setState({curve:null})},'Back to the film\'s envelope')
   const fmt=t=>!isFinite(t)?'—':t<.1?`${(t*1000).toFixed(0)} ms`:t<1?`${(t*1000).toFixed(0)} ms`:`${t.toFixed(2)} s`
   const row=el('div',{class:'ctl curve','data-key':'curve'},
     el('label',{},el('span',{class:'name'},'Glow curve'),el('span',{class:'tag'},'live')),
-    el('p',{class:'line'},'How an ember\'s light rises and falls after a flash: brightness against time, log scale so the low tail shows. Faint grey is the film. Drag the three handles (arrow keys move the focused one).'),
-    svg,readRow,
+    el('p',{class:'line'},'How an ember\'s light rises and falls after a flash: brightness against time, log scale so the low tail shows. Faint grey is the film. Drag the handles or type exact ms / % below.'),
+    svg,numRow,readRow,
     el('div',{class:'wave'},el('label',{for:'c-wave'},'Wave ignition lasts'),wave,waveOut),
     el('div',{class:'row2'},start,off))
   return {row,refresh:()=>{
     const c=cur()
     row.classList.toggle('off',!c)
     row.querySelector('.wave').style.display=state.behaviour==='one'?'none':''
+    numRow.style.display=c?'':'none'
     start.hidden=!!c;off.hidden=!c
     for(const h of Object.values(handles))h.style.display=c?'':'none'
     const lingerOnly=c?1:state.linger
@@ -661,6 +696,7 @@ function buildCurveEditor() {
     const r=S.readouts(c,state.linger),f=S.readouts(null,1)
     for(const k of Object.keys(outs))outs[k].textContent=fmt(r[k])+(S.same(r,f)?'':'\nfilm '+fmt(f[k]))
     if(c) {
+      for(const {inp,get} of Object.values(numInputs))if(document.activeElement!==inp)inp.value=get(c)
       handles.attack.setAttribute('cx',xOf(c.attack));handles.attack.setAttribute('cy',yOf(1))
       handles.knee.setAttribute('cx',xOf(c.kneeT));handles.knee.setAttribute('cy',yOf(c.kneeK))
       handles.tail.setAttribute('cx',xOf(c.tail1));handles.tail.setAttribute('cy',yOf(.01))
@@ -721,11 +757,30 @@ async function copySettings() {
   if(!ok) {$('copied').select();try{ok=document.execCommand('copy')}catch(e){}}
   toast(ok?'Copied: '+S.describe(state):'Could not copy: select the text below')
 }
+function renderCustomPresets() {
+  const list=$('preset-list')
+  if(!list)return
+  list.innerHTML=''
+  if(!customPresets.length) {
+    list.append(el('span',{style:'font-size:13px;color:var(--mute)'},'No saved snapshots yet — tweak sliders and click Save.'))
+    return
+  }
+  for(const [idx,p] of customPresets.entries()) {
+    const loadBtn=el('button',{type:'button',title:S.describe(S.sanitizeState(p.state))},p.name)
+    loadBtn.onclick=()=>{lastRecipe=null;setState(S.sanitizeState(p.state));toast('Loaded snapshot: '+p.name)}
+    const delBtn=el('button',{type:'button',class:'del','aria-label':'Delete '+p.name,title:'Delete snapshot'},'×')
+    delBtn.onclick=()=>{customPresets.splice(idx,1);savePresets(customPresets);renderCustomPresets();toast('Deleted snapshot: '+p.name)}
+    list.append(el('span',{class:'preset-pill'},loadBtn,delBtn))
+  }
+}
 function buildUI() {
   const quick=$('quick'),sl=$('sliders')
   for(const c of S.CHOICES) {const r=buildChoice(c);choiceRows.push(r);quick.append(r.row)}
+  const openGroups=new Set(['Pattern & timing','Flash & glow'])
   for(const g of CONTROLS) {
-    const sec=el('section',{class:'group'},el('h2',{},g.group))
+    const h=el('h2',{},g.group)
+    const sec=el('section',{class:'group'+(openGroups.has(g.group)?'':' collapsed')},h)
+    h.onclick=()=>sec.classList.toggle('collapsed')
     for(const c of g.items) {
       sec.append(buildSlider(c))
       if(c.key==='pilot')sec.append((cueRow=buildCues()).row)
@@ -740,6 +795,25 @@ function buildUI() {
     const b=el('button',{type:'button',class:'chip','aria-pressed':false,title:r.line},r.slug,badge?el('span',{class:'star'},badge):null)
     b.onclick=()=>{lastRecipe=r;setState(r.patch)}
     $('recipe-chips').append(b);recipeButtons.push([b,r])
+  }
+  renderCustomPresets()
+  $('preset-save').onclick=()=>{
+    const inp=$('preset-name')
+    const name=(inp.value||'').trim()||`tune-${customPresets.length+1}`
+    const existing=customPresets.findIndex(x=>x.name===name)
+    const entry={name,state:{...state},savedAt:new Date().toISOString()}
+    if(existing>=0)customPresets[existing]=entry
+    else customPresets.unshift(entry)
+    savePresets(customPresets);renderCustomPresets();inp.value=''
+    toast('Saved snapshot: '+name)
+  }
+  $('preset-import').onclick=()=>{
+    const raw=prompt('Paste a Firefly Lab link (or #hash) to load:')
+    if(!raw)return
+    const idx=raw.indexOf('#')
+    const hash=idx>=0?raw.slice(idx):raw
+    const loaded=S.fromHash(hash)
+    lastRecipe=null;setState(loaded);toast('Imported settings from link')
   }
   const seen=$('seen')
   for(const v of [S.OWNER,...S.SEEN]) {
@@ -756,9 +830,13 @@ function buildUI() {
     const on=e=>{e.preventDefault();startHold(what)},off=()=>endHold(what)
     b.addEventListener('pointerdown',on);b.addEventListener('pointerup',off);b.addEventListener('pointerleave',off);b.addEventListener('pointercancel',off)
   }
-  holdButton('hold-film','film');holdButton('hold-b','B')
+  holdButton('hold-v3','v3');holdButton('hold-film','film');holdButton('hold-b','B')
+  $('load-v3').onclick=()=>{
+    const r=S.RECIPES.find(x=>x.slug==='owner-snap')
+    lastRecipe=r||null;setState({...V3_STATE,cues:[]});toast('Loaded Baseline v3 pick (owner-snap + fizzle + rim)')
+  }
   $('reset-all').onclick=()=>{
-    state={...FILM,cues:[]};slotB=null;lastRecipe=null;clearLocal()
+    state={...S.FILM,cues:[]};slotB=null;lastRecipe=null;clearLocal()
     clearTimeout(hashTimer);history.replaceState(null,'',location.pathname+location.search)
     refresh();toast('Reset to film defaults (saved settings cleared)')
   }
@@ -768,6 +846,7 @@ function buildUI() {
     const k=e.key.toLowerCase()
     if(k==='r')lab.restart()
     else if(k==='p')$('pause').click()
+    else if(k==='v')startHold('v3')
     else if(k==='f')startHold('film')
     else if(k==='b')startHold('B')
     else if(k==='k')$('keep').click()
@@ -776,8 +855,8 @@ function buildUI() {
     else if(k==='2')setState({view:'beside'})
     else if(k==='3')setState({view:'orbit'})
   })
-  document.addEventListener('keyup',e=>{const k=e.key.toLowerCase();if(k==='f')endHold('film');if(k==='b')endHold('B')})
-  window.addEventListener('blur',()=>{endHold('film');endHold('B')})
+  document.addEventListener('keyup',e=>{const k=e.key.toLowerCase();if(k==='v')endHold('v3');if(k==='f')endHold('film');if(k==='b')endHold('B')})
+  window.addEventListener('blur',()=>{endHold('v3');endHold('film');endHold('B')})
   // Drag turns a side view round the bulb; wheel zooms; double click resets.
   const stage=$('stage');let drag=null
   stage.addEventListener('pointerdown',e=>{drag=[e.clientX,user.yaw];stage.setPointerCapture(e.pointerId)})
@@ -788,13 +867,15 @@ function buildUI() {
 }
 function startHold(what) {
   if(what==='B'&&!slotB){toast('Nothing kept as B yet: press K to keep the current setting');return}
-  hold=what;$('banner').textContent=what==='film'?'The film\'s original settings':'B';$('banner').hidden=false
-  $('hold-'+(what==='film'?'film':'b')).setAttribute('aria-pressed',true)
+  hold=what
+  $('banner').textContent=what==='film'?'The film\'s original settings':what==='v3'?'Baseline v3 (owner-snap + fizzle)':'B'
+  $('banner').hidden=false
+  $('hold-'+(what==='film'?'film':what==='v3'?'v3':'b')).setAttribute('aria-pressed',true)
 }
 function endHold(what) {
   if(hold!==what)return
   hold=null;$('banner').hidden=true
-  $('hold-'+(what==='film'?'film':'b')).setAttribute('aria-pressed',false)
+  $('hold-'+(what==='film'?'film':what==='v3'?'v3':'b')).setAttribute('aria-pressed',false)
 }
 
 // ---- the strip: ring brightness against time, axis at the top, glass at the bottom ------------
