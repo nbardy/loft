@@ -1,0 +1,34 @@
+use stdlib::materials::continuum::{ContinuumState,continuum_inputs,continuum_bank_tables,continuum_reduce_and_publish}
+
+# context Central multilayer Bragg optical thickness in nm (480 teal-emerald, 540 emerald-bronze, 595 bronze-gold)
+pub param film_nm: f = 548 in 440..640
+# context Micro-riblet relief depth multiplier baked into level-zero donors (0.5 smooth beetle to 1.5 deeply striated)
+pub param riblet_depth: f = 1.0 in 0.4..1.6
+# context Scuffed matte-brown abrasion intensity along exposed pronotum ridges, sutures, and leg joints
+pub param wear: f = 0.62 in 0..1
+# context Strength of angle-dependent emerald-bronze-violet structural iridescence
+pub param iridescence: f = 0.92 in 0..1.4
+# context Integer biological growth, punctation, and abrasion history seed
+pub param seed: f = 42 in 0..65535
+
+# context Build the ContinuumState snapshot for iridescent segmented chitin (32 mm periodic donor span at 256x256)
+pub fn continuum_chitin_inputs(seed_id: u, thickness_nm: f, relief_scale: f) -> ContinuumState {
+  continuum_inputs([thickness_nm,relief_scale,0,0],seed_id,1,0.5,[0.000125,0.000125])
+}
+
+fn chitin_default_inputs() -> ContinuumState {
+  continuum_chitin_inputs(u32(floor(seed+0.5)),film_nm,riblet_depth)
+}
+
+# context Live non-baking surface controls: (film_nm, wear, iridescence, seed)
+pub fn chitin_controls() -> v4 = v4(film_nm,wear,iridescence,floor(seed+0.5))
+
+# context Allocate and bake the 2x256^2 ContinuumBank for intact iridescent epicuticle (bank 0) and scuffed matte-brown wear (bank 1)
+pub schedule bake_continuum_chitin(inputs = chitin_default_inputs) {
+  continuum_bank_tables(ContinuumBank,ContinuumStatus,inputs)
+  pass chitin_deposit reads [FrameUniform,ContinuumStatus] writes [ContinuumBank] {
+    dispatch("continuum_chitin_deposit.wgsl","deposit",64,core: "continuum.wgsl",
+      chitin: "continuum_chitin.wgsl",inputs: inputs)
+  }
+  continuum_reduce_and_publish(ContinuumBank,ContinuumStatus,inputs)
+}

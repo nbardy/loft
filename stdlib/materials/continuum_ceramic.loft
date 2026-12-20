@@ -1,0 +1,35 @@
+use stdlib::materials::continuum::{ContinuumState,continuum_inputs,continuum_bank_tables,continuum_reduce_and_publish}
+
+# context Integer seed controlling glaze craze crackle and clay speckle history
+pub param ceramic_seed: f = 17 in 0..65535
+# context Celadon iron-oxide glaze depth: 0 pale misty ice-celadon, 1 deep Longquan jade
+pub param glaze_depth: f = 0.62 in 0..1
+# context Craze crackle density scale in the baked 256² meso moment bank
+pub param crackle_density: f = 0.52 in 0.1..1.0
+# context Exposed matte stoneware chip wear around rims and kintsugi fracture shoulders
+pub param chip_wear: f = 0.42 in 0..1
+# context Gold-lacquer kintsugi repair seam strength (live edit, does not rebake bank)
+pub param kintsugi_strength: f = 0.90 in 0..1
+
+# context Build an exact structural input snapshot for the celadon stoneware ContinuumBank
+pub fn continuum_ceramic_inputs(seed: u, glaze_depth_v: f, crackle_v: f, chip_v: f) -> ContinuumState {
+  # Meso bank spans 0.24 m × 0.24 m (0.9375 mm per texel at 256²), matching wheel-thrown glaze craze plates
+  continuum_inputs([glaze_depth_v, crackle_v, chip_v, 0.0], seed, 1, 0.55, [0.24 / 256.0, 0.24 / 256.0])
+}
+
+fn ceramic_default_inputs() -> ContinuumState {
+  continuum_ceramic_inputs(u32(floor(ceramic_seed + 0.5)), glaze_depth, crackle_density, chip_wear)
+}
+
+# context Live celadon ceramic surface controls (glaze depth, crackle contrast, chip wear, kintsugi strength)
+pub fn ceramic_controls() -> v4 = v4(glaze_depth, crackle_density, chip_wear, kintsugi_strength)
+
+# context Bake intact celadon crackle glaze (bank 0) and exposed buff stoneware clay (bank 1)
+pub schedule bake_continuum_ceramic(inputs = ceramic_default_inputs) {
+  continuum_bank_tables(ContinuumBank, ContinuumStatus, inputs)
+  pass ceramic_deposit reads [FrameUniform, ContinuumStatus] writes [ContinuumBank] {
+    dispatch("continuum_ceramic_deposit.wgsl", "deposit", 64, core: "continuum.wgsl",
+      ceramic: "continuum_ceramic.wgsl", inputs: inputs)
+  }
+  continuum_reduce_and_publish(ContinuumBank, ContinuumStatus, inputs)
+}

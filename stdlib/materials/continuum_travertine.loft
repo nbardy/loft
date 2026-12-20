@@ -1,0 +1,33 @@
+use stdlib::materials::continuum::{ContinuumState,continuum_inputs,continuum_bank_tables,continuum_reduce_and_publish}
+
+# context Roman travertine macro controls: pore_density (0.15..1.0), band_contrast (0.0..1.0), weathering (0.0..1.0), and integer quarry seed
+pub param travertine_pore_density: f = 0.62 in 0.15..1.0
+pub param travertine_band_contrast: f = 0.72 in 0.0..1.0
+pub param travertine_weathering: f = 0.55 in 0.0..1.0
+pub param travertine_seed: f = 17 in 0..65535
+
+# context Build the ContinuumState snapshot for banded porous Roman travertine. pitch_m is 0.64 m / 256 = 0.0025 m/texel; pigment gain is 0.30.
+pub fn continuum_travertine_inputs(seed: u, pore_density: f, band_contrast: f, weathering: f) -> ContinuumState {
+  continuum_inputs([pore_density,band_contrast,weathering,0.0],seed,1,0.30,[0.0025,0.0025])
+}
+
+fn continuum_travertine_default_inputs() -> ContinuumState {
+  continuum_travertine_inputs(u32(floor(travertine_seed+0.5)),travertine_pore_density,travertine_band_contrast,travertine_weathering)
+}
+
+# context Pack live exposed-face travertine controls (edge wear bias, mortar strength, mineral sinter strength, dry roughness offset) without rebaking donors
+pub fn continuum_travertine_exposure(edge_wear: f, mortar_strength: f, sinter_strength: f, rough_bias: f) -> v4 {
+  [edge_wear,mortar_strength,sinter_strength,rough_bias]
+}
+
+# context Bake donor 0 (intact quarry-split travertine) and donor 1 (weathered water-worn travertine) into ContinuumBank with 9 linear-moment mip levels each
+pub schedule bake_continuum_travertine(inputs = continuum_travertine_default_inputs) {
+  continuum_bank_tables(ContinuumBank,ContinuumStatus,inputs)
+  pass travertine_deposit reads [FrameUniform,ContinuumStatus] writes [ContinuumBank] {
+    dispatch("continuum_travertine_deposit.wgsl","deposit",64,
+      core: "continuum.wgsl",
+      travertine: "continuum_travertine.wgsl",
+      inputs: inputs)
+  }
+  continuum_reduce_and_publish(ContinuumBank,ContinuumStatus,inputs)
+}

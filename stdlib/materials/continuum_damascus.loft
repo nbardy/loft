@@ -1,0 +1,39 @@
+use stdlib::materials::continuum::{ContinuumState,continuum_inputs,continuum_bank_tables,continuum_reduce_and_publish}
+
+# context Damascus billet pattern family (0 raindrop-ladder, 1 twisted star, 2 flowing waves)
+pub param pattern: f = 2 in 0..2
+# context Ferric-chloride acid-etch topographic relief depth (0 light polish to 1 deep sculpted ridges)
+pub param etch_depth: f = 0.78 in 0..1
+# context Surface wear mixing fresh satin-etched steel (0) with forge-tarnished scaled troughs (1)
+pub param wear: f = 0.24 in 0..1
+# context Longitudinal whetstone honing mark intensity across proud nickel and etched bands
+pub param hone_strength: f = 0.65 in 0..1
+# context Base satin-etched steel roughness baked into level-zero donors (0.14 mirror-honed to 0.36 matte)
+pub param base_rough: f = 0.21 in 0.14..0.36
+# context Integer billet forging and folding seed
+pub param seed: f = 23 in 0..65535
+
+# context Build the ContinuumState snapshot for acid-etched pattern-welded Damascus steel (64 mm periodic donor span)
+pub fn continuum_damascus_inputs(seed_id: u, etch_val: f, pattern_id: f, rough_val: f) -> ContinuumState {
+  continuum_inputs([etch_val,pattern_id,rough_val,0],seed_id,1,0.55,[0.00025,0.00025])
+}
+
+fn damascus_default_inputs() -> ContinuumState {
+  continuum_damascus_inputs(u32(floor(seed+0.5)),etch_depth,floor(pattern+0.5),base_rough)
+}
+
+# context Live non-baking surface controls: (etch_depth, wear, hone_strength, seed)
+pub fn damascus_controls() -> v4 = v4(etch_depth,wear,hone_strength,floor(seed+0.5))
+
+# context Live pattern selector for shader macro coupling: (pattern_id, base_rough, 0, 0)
+pub fn damascus_style() -> v4 = v4(floor(pattern+0.5),base_rough,0,0)
+
+# context Allocate and bake the 2x256^2 ContinuumBank for fresh acid-etched Damascus (bank 0) and tarnished/scaled Damascus (bank 1)
+pub schedule bake_continuum_damascus(inputs = damascus_default_inputs) {
+  continuum_bank_tables(ContinuumBank,ContinuumStatus,inputs)
+  pass damascus_deposit reads [FrameUniform,ContinuumStatus] writes [ContinuumBank] {
+    dispatch("continuum_damascus_deposit.wgsl","deposit",64,core: "continuum.wgsl",
+      damascus: "continuum_damascus.wgsl",inputs: inputs)
+  }
+  continuum_reduce_and_publish(ContinuumBank,ContinuumStatus,inputs)
+}

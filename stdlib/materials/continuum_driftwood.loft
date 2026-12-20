@@ -1,0 +1,39 @@
+use stdlib::materials::continuum::{ContinuumState,continuum_inputs,continuum_bank_tables,continuum_reduce_and_publish}
+
+# context Deterministic seed for growth rings, buried knots, sun-checks and weathering history
+pub param seed: f = 73 in 0..65535
+# context Latewood ridge and longitudinal fiber relief strength (0.2 subtle, 2.0 deeply eroded conifer)
+pub param grain_relief: f = 1.25 in 0.2..2.0
+# context Density of sharp longitudinal sun-checks and desiccation splits (0 few, 1 heavily checked)
+pub param check_density: f = 0.72 in 0..1
+# context Tidal wetness multiplier controlling dark waterlogged lower wood and damp sheen (0 dry, 1 soaked)
+pub param wetness: f = 0.85 in 0..1
+# context Damp olive-brown intertidal algae colonization intensity near the waterline (0 clean, 1 heavy)
+pub param algae_tint: f = 0.78 in 0..1
+
+# context Build an exact ContinuumState snapshot for the Sun-Bleached Silver Driftwood donors.
+# Level-0 covers 0.512 m x 0.512 m (0.002 m/texel) of periodic anisotropic conifer latewood ridges.
+# Gain 0.26 retains full 8-bit linear residual precision between deep sun-checks and bright silver cellulose.
+pub fn continuum_driftwood_inputs(seed_val: u, relief: f, checks: f, wet: f) -> ContinuumState {
+  continuum_inputs([relief,checks,wet,0],seed_val,1,0.26,[0.002,0.002])
+}
+
+fn driftwood_default_inputs() -> ContinuumState {
+  continuum_driftwood_inputs(u32(floor(seed+0.5)),grain_relief,check_density,wetness)
+}
+
+# context Live exposure controls (seed, grain_relief, check_density, wetness) for driftwood shading
+pub fn continuum_driftwood_controls() -> v4 = v4(floor(seed+0.5),grain_relief,check_density,wetness)
+
+# context Secondary live tint control (algae_tint, 0, 0, 0)
+pub fn continuum_driftwood_extra() -> v4 = v4(algae_tint,0,0,0)
+
+# context Allocate and bake the 2x256^2 linear-moment driftwood donor bank (donor 0 intact dry silver, donor 1 weathered eroded)
+pub schedule bake_continuum_driftwood(inputs = driftwood_default_inputs) {
+  continuum_bank_tables(ContinuumBank,ContinuumStatus,inputs)
+  pass driftwood_deposit reads [FrameUniform,ContinuumStatus] writes [ContinuumBank] {
+    dispatch("continuum_driftwood_deposit.wgsl","deposit",64,core: "continuum.wgsl",
+      driftwood: "continuum_driftwood.wgsl",inputs: inputs)
+  }
+  continuum_reduce_and_publish(ContinuumBank,ContinuumStatus,inputs)
+}

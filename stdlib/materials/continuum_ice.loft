@@ -1,0 +1,33 @@
+use stdlib::materials::continuum::{ContinuumState,continuum_inputs,continuum_bank_tables,continuum_reduce_and_publish}
+
+# context Integer glacial compaction, dust horizon and fracture history seed
+pub param seed: f = 17 in 0..65535
+# context Strength of horizontal annual bubble and dust stratification (0 clear ice to 1 strongly banded)
+pub param strata: f = 0.72 in 0..1
+# context Crystalline hoarfrost growth inside sheltered hollows and lee crevices
+pub param frost: f = 0.68 in 0..1
+# context Glossy meltwater glaze film intensity on sunlit faces
+pub param melt_glaze: f = 0.78 in 0..1
+
+# context Pack live surface controls (seed, strata, frost, melt_glaze) for shader evaluation
+pub fn ice_controls() -> v4 = v4(floor(seed+0.5),strata,frost,melt_glaze)
+
+# context Build an explicit ContinuumState snapshot for stratified glacial blue ice donors (0.512 m span, 2 mm/texel)
+pub fn continuum_ice_inputs_for(ice_seed: u, strata_strength: f, frost_density: f) -> ContinuumState {
+  continuum_inputs([strata_strength,frost_density,0,0],ice_seed,1,0.5,[0.002,0.002])
+}
+
+# context Build the live structural snapshot from this module's params
+pub fn continuum_ice_inputs() -> ContinuumState {
+  continuum_ice_inputs_for(u32(floor(seed+0.5)),strata,frost)
+}
+
+# context Allocate and bake the 2x256^2 linear-moment pyramid for intact glacial ice (bank 0) and fractured/frosted ice (bank 1)
+pub schedule bake_continuum_ice(inputs = continuum_ice_inputs) {
+  continuum_bank_tables(ContinuumBank,ContinuumStatus,inputs)
+  pass ice_deposit reads [FrameUniform,ContinuumStatus] writes [ContinuumBank] {
+    dispatch("continuum_ice_deposit.wgsl","deposit",128,core: "continuum.wgsl",
+      ice: "continuum_ice.wgsl",inputs: inputs)
+  }
+  continuum_reduce_and_publish(ContinuumBank,ContinuumStatus,inputs)
+}

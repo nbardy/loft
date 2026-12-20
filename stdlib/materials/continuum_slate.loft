@@ -1,0 +1,34 @@
+use stdlib::materials::continuum::{ContinuumState,continuum_inputs,continuum_bank_tables,continuum_reduce_and_publish}
+
+# context Deterministic geological seed for cleavage planes, quartz fissures and runoff history
+pub param seed: f = 42 in 0..65535
+# context Metamorphic foliation dip angle in degrees (typical highland slate 12-32 deg)
+pub param foliation_deg: f = 22 in 0..45
+# context Rain runoff wetness across vertical ledges and exposed slate (0 dry, 1 storm-soaked)
+pub param wetness: f = 0.68 in 0..1
+# context Pale hydrothermal quartz fissure vein density (0 sparse, 1 heavily veined)
+pub param quartz_density: f = 0.58 in 0..1
+
+# context Build an exact ContinuumState snapshot for the Cleaved Highland Slate donors.
+# Level-0 donor covers 0.512 m x 0.512 m (0.002 m/texel) of periodic foliation and cleavage steps.
+# Gain 0.22 preserves 8-bit residual precision across dark blue-black slate and bright quartz/mica flecks.
+pub fn continuum_slate_inputs(seed_val: u, dip_deg: f, wet: f, quartz: f) -> ContinuumState {
+  continuum_inputs([dip_deg,wet,quartz,0],seed_val,1,0.22,[0.002,0.002])
+}
+
+fn slate_default_inputs() -> ContinuumState {
+  continuum_slate_inputs(u32(floor(seed+0.5)),foliation_deg,wetness,quartz_density)
+}
+
+# context Live exposure controls (seed, dip_deg, wetness, quartz_density) for slate shading
+pub fn continuum_slate_controls() -> v4 = v4(floor(seed+0.5),foliation_deg,wetness,quartz_density)
+
+# context Allocate and bake the 2x256^2 linear-moment slate donor bank (donor 0 intact, donor 1 weathered/wet)
+pub schedule bake_continuum_slate(inputs = slate_default_inputs) {
+  continuum_bank_tables(ContinuumBank,ContinuumStatus,inputs)
+  pass slate_deposit reads [FrameUniform,ContinuumStatus] writes [ContinuumBank] {
+    dispatch("continuum_slate_deposit.wgsl","deposit",64,core: "continuum.wgsl",
+      slate: "continuum_slate.wgsl",inputs: inputs)
+  }
+  continuum_reduce_and_publish(ContinuumBank,ContinuumStatus,inputs)
+}

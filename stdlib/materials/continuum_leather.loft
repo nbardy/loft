@@ -1,0 +1,31 @@
+use stdlib::materials::continuum::{ContinuumState,continuum_inputs,continuum_bank_tables,continuum_reduce_and_publish}
+
+# context Leather finish ID: 0 chestnut saddle, 1 russet pull-up, 2 oxblood bridle, 3 oiled walnut
+pub param variant: f = 0 in 0..3
+# context Integer hide growth and pebble follicle history seed
+pub param seed: f = 7 in 0..65535
+# context Global wear mixing intact full-grain and compressed burnished donors without rebaking
+pub param wear: f = 0.55 in 0..1
+# context Fine fingernail arc and buckle-tongue scuff intensity
+pub param scuff: f = 0.45 in 0..1
+
+# context Pack live shading controls (variant, seed, wear, scuff) for the WGSL leather evaluator
+pub fn leather_controls() -> v4 = v4(floor(variant+0.5),floor(seed+0.5),wear,scuff)
+
+# context Exact input snapshot for baking the two registered vegetable-tanned saddle leather donors
+pub fn continuum_leather_inputs() -> ContinuumState {
+  let id = floor(variant+0.5)
+  # 25.6 mm periodic donor span gives 0.1 mm texels for crisp 0.4-1.4 mm pebbled follicles
+  let span = if id==0 { 0.0256 } else if id==1 { 0.02304 } else if id==2 { 0.02048 } else { 0.02816 }
+  continuum_inputs([id,0,0,0],u32(floor(seed+0.5)),1,0.40,[span/256.0,span/256.0])
+}
+
+# context Allocate ContinuumBank and bake intact + compressed vegetable-tanned leather linear-moment pyramids
+pub schedule bake_continuum_leather(inputs = continuum_leather_inputs) {
+  continuum_bank_tables(ContinuumBank,ContinuumStatus,inputs)
+  pass leather_deposit reads [FrameUniform,ContinuumStatus] writes [ContinuumBank] {
+    dispatch("continuum_leather_deposit.wgsl","deposit",64,core: "continuum.wgsl",
+      leather: "continuum_leather.wgsl",inputs: inputs)
+  }
+  continuum_reduce_and_publish(ContinuumBank,ContinuumStatus,inputs)
+}

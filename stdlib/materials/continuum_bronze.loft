@@ -1,0 +1,34 @@
+use stdlib::materials::continuum::{ContinuumState,continuum_inputs,continuum_bank_tables,continuum_reduce_and_publish}
+
+# context Verdigris buildup density in sheltered recesses and rain-drip paths (0 clean cast bronze to 1 heavy coastal patina)
+pub param patina: f = 0.68 in 0..1
+# context Hand-rubbed edge polish removing patina to reveal bright golden bronze (0 untouched to 1 heavily buffed rims)
+pub param rub_wear: f = 0.64 in 0..1
+# context Maritime salt-spray chloride bloom and cuprite tarnish richness
+pub param salt_air: f = 0.58 in 0..1
+# context Sand-cast mold roughness baked into level-zero donors (0.24 fine chased to 0.50 coarse architectural sand-cast)
+pub param cast_rough: f = 0.34 in 0.24..0.50
+# context Integer casting and weathering seed
+pub param seed: f = 17 in 0..65535
+
+# context Build the ContinuumState snapshot for sand-cast architectural bronze (192 mm periodic donor span)
+pub fn continuum_bronze_inputs(seed_id: u, patina_bias: f, base_rough: f) -> ContinuumState {
+  continuum_inputs([patina_bias,base_rough,0,0],seed_id,1,0.45,[0.00075,0.00075])
+}
+
+fn bronze_default_inputs() -> ContinuumState {
+  continuum_bronze_inputs(u32(floor(seed+0.5)),patina,cast_rough)
+}
+
+# context Live non-baking surface controls: (patina, rub_wear, salt_air, seed)
+pub fn bronze_controls() -> v4 = v4(patina,rub_wear,salt_air,floor(seed+0.5))
+
+# context Allocate and bake the 2x256^2 ContinuumBank for intact cast bronze (bank 0) and verdigris crust (bank 1)
+pub schedule bake_continuum_bronze(inputs = bronze_default_inputs) {
+  continuum_bank_tables(ContinuumBank,ContinuumStatus,inputs)
+  pass bronze_deposit reads [FrameUniform,ContinuumStatus] writes [ContinuumBank] {
+    dispatch("continuum_bronze_deposit.wgsl","deposit",64,core: "continuum.wgsl",
+      bronze: "continuum_bronze.wgsl",inputs: inputs)
+  }
+  continuum_reduce_and_publish(ContinuumBank,ContinuumStatus,inputs)
+}
