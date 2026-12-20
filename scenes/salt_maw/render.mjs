@@ -15,7 +15,7 @@ if(!studies.length)studies.push('clay')
 if(studies[0]==='clay')studies.push('column','comb','light','interior','motion','prints','studio','scale','surface')
 if(studies[0]==='poses')studies.push('micro','hdr')
 for(const name of studies) {
-const scene=resolve(dir,['studio','scale','surface','hdr','micro','cortex','cards','limits'].includes(name)?'studio.loft':
+const scene=resolve(dir,['studio','scale','surface','hdr','micro','cortex','cards','limits','sediment','clasts'].includes(name)?'studio.loft':
   ['clay','column','comb','clay8'].includes(name)?'main.loft':
   ['patchproof','survey','fans','slides'].includes(name)?'bed.loft':'story.loft')
 const out=resolve(root,name)

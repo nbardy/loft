@@ -23,15 +23,26 @@ fn tip_width()->f32{return {{TIP}}();}
 fn muscle_time()->f32{return select(-12.,event_time(),stage_settings().x>.5);}
 {{RUGAE}}
 {{ANATOMY}}
+fn plant(d:Node,t:f32)->Node {
+    if t<6.8 || t>10.65 || d.uv.y< -9. {return d;}
+    let p=d.pos.xyz;
+    let response={{FEEDING}}().x*smoothstep(-9.,-1.,d.uv.y)*smoothstep(6.8,7.44,t)*(1.-smoothstep(9.69,10.65,t));
+    let gap=bed(p.xz,t)-p.y;
+    let lift=.5*(gap+sqrt(gap*gap+.36))*response;
+    let dist=p.xz-BITE;
+    let spread=.49*dist*inverseSqrt(.21+dot(dist,dist))*min(3.,lift);
+    let centre=p.xz+spread;
+    let adjust=bed(centre,t)-bed(p.xz,t);
+    // Ease the whole rolled sheet, including its inset enamel, against
+    // the same local ground. A hard maximum would flatten its normals.
+    return Node(vec4f(centre.x,p.y+lift+response*adjust,centre.y,d.pos.w),d.uv);
+}
 @compute @workgroup_size(64) fn sculpt(@builtin(global_invocation_id) id:vec3u) {
     let i=id.x;
     let pose=Pose(arc_settings(),valve_settings(),muscle_time(),0u);
     if i>=209162u {return;}
-    if i<139057u {
-        Shell[i]=mantle(f32(i%241u)/240.,f32(i/241u),pose);
-    } else if i<150721u {
-        let j=i-139057u;
-        Shell[i]=comb(j/81u,f32(j%9u)/8.,f32((j/9u)%9u)/8.,pose);
+    if i<150721u {
+        Shell[i]=plant(animal_vertex(i,pose),pose.time);
     } else if i<200322u {
         let j=i-150721u;
         let grid=vec2f(f32(j%257u)-128.,f32(j/257u)-96.);

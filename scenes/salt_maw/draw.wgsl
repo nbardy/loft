@@ -4,6 +4,7 @@ fn stage_settings()->vec4f{return {{STAGE}}();}
 fn finish_settings()->vec4f{return {{FINISH}}();}
 fn profiles()->vec4f{return {{PROFILES}}();}
 fn cloud_settings()->vec4f{return {{CLOUDS}}();}
+fn feeding_settings()->vec4f{return {{FEEDING}}();}
 fn rest_valves()->vec4f{return {{VALVES}}();}
 {{SCORE}}
 fn arc_settings()->vec4f{return {{ARC}}(frame.eye.w);}
@@ -13,12 +14,26 @@ fn channel_id()->f32{return {{MODE}}();}
 {{CAMERA}}
 struct Node { pos:vec4f, uv:vec4f }
 @group(1) @binding(0) var<storage,read> Shell:array<Node>;
+@group(1) @binding(2) var<storage,read> ContactLog:array<vec4u>;
+fn impression(v:vec4u,i:u32)->f32 {
+    return f32((v[i/4u]>>(8u*(i%4u)))&255u)/255.;
+}
+fn stain_at(i:u32)->f32 {
+    if i>=150721u || stage_settings().x<.5 {return 0.;}
+    let f=(event_time()-7.)*4.;
+    if f<0. {return 0.;}
+    let j=min(14u,u32(f));
+    let v=ContactLog[i];
+    let z=mix(impression(v,j),impression(v,j+1u),saturate(f-f32(j)));
+    return z*pow(.9,max(0.,f-15.))*feeding_settings().y;
+}
 struct Fragment {
     @builtin(position) clip:vec4f,
     @location(0) pos:vec4f,
     @location(1) uv:vec4f,
     @location(2) normal:vec3f,
     @location(3) tangent:vec3f,
+    @location(4) grit:f32,
 }
 struct Address { start:u32, nx:u32, ny:u32, x:u32, y:u32 }
 fn addr(i:u32)->Address {
@@ -54,7 +69,7 @@ fn hidden(a:Address)->bool{
 @vertex fn camera_vertex(@builtin(vertex_index) i:u32)->Fragment {
     let a=addr(i);
     if hidden(a) {
-        return Fragment(vec4f(2,2,2,1),vec4f(0),vec4f(0),vec3f(0,1,0),vec3f(1,0,0));
+        return Fragment(vec4f(2,2,2,1),vec4f(0),vec4f(0),vec3f(0,1,0),vec3f(1,0,0),0.);
     }
     let j=locate(a);
     let pt=Shell[j];
@@ -66,7 +81,7 @@ fn hidden(a:Address)->bool{
     let tx=select(dx,vec3f(1,0,0),dot(dx,dx)<.00000001);
     let normal=cross(dy,tx);
     let safe=select(normal,vec3f(0,1,0),dot(normal,normal)<.00000001);
-    return Fragment(project(pt.pos.xyz),pt.pos,pt.uv,normalize(safe),normalize(tx));
+    return Fragment(project(pt.pos.xyz),pt.pos,pt.uv,normalize(safe),normalize(tx),stain_at(j));
 }
 {{CORE}}
 {{NOISE}}

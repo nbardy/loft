@@ -20,7 +20,8 @@ for(let run=0;run<18;run+=6){
  assert.equal(original.byteLength,491520*8)
  assert.equal(raw.length,491520*4)
  assert.equal(grains.byteLength,147456*32)
- const {t,live:{opacity}}=jobs[run].args
+ const {t,live}=jobs[run].args
+ const opacity=live.opacity*(t>7.34?live.intake_dust??1:1)
  let mass=0,filtered=0,lost=0,lighting=0,change=0,peak=0,law=0,screen=0
  for(let i=0;i<491520;i++){
    const d=raw.readUInt32LE(4*i)/1048576

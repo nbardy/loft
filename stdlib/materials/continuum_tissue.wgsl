@@ -120,3 +120,34 @@ fn tissue_finish(chart:vec2f,footprint:f32,n:vec3f,along:vec3f,inv:mat2x2f,
     let rough=clamp(mix(mix(.75,.36,wetness),r,amount)-.07*wear,.16,.96);
     return Tissue(max(vec3f(.002),pigment+bump*(t.pigment_phase.rgb+stain)),shaded,rough,wetness);
 }
+
+// Grains retained by a damp substrate. The coverage mask and clumps use
+// the same closed rest chart as the underlying tissue. Sub-pixel relief
+// contributes to the roughness of the exposed layer.
+fn crust_mask(chart:vec2f,fp:f32,amount:f32,seed:u32)->f32 {
+    if amount<=0. {return 0.;}
+    let clump=tissue_field(chart/49.152,vec2i(77,127),seed+2903u).z;
+    let grit=tissue_field(chart/49.152,vec2i(417,523),seed+1657u).z;
+    let fleck=tissue_field(chart/1.024,vec2i(96,135),seed+142u).z;
+    let broken=(1.-smoothstep(.031,.18,fp))*grit+.58*(1.-smoothstep(.002,.023,fp))*fleck;
+    let coat=amount*(.94+.91*clump+.71*broken);
+    return smoothstep(.04,.8,coat);
+}
+fn tissue_crust(base:Tissue,chart:vec2f,fp:f32,n:vec3f,along:vec3f,inv:mat2x2f,mask:f32,seed:u32)->Tissue {
+    if mask<=0. {return base;}
+    let u=chart/1.024;
+    let dull=tissue_field(u/48.,vec2i(189,277),seed+14u);
+    let clump=tissue_field(u,vec2i(41,65),seed+11u);
+    let grain=tissue_field(u,vec2i(1136,1379),seed+19u);
+    let wet=base.moisture*(.71+.34*dull.z);
+    let coarse=1.-smoothstep(.003,.041,fp);
+    let fine=1.-smoothstep(.00022,.00113,fp);
+    let ochre=mix(vec3f(.61,.284,.097),vec3f(.306,.116,.042),wet);
+    let colour=ochre*(1.+.28*dull.z+.39*coarse*clump.z+.64*fine*grain.z);
+    let gradient=transpose(inv)*(.066*coarse*clump.xy+.331*fine*grain.xy);
+    let x=normalize(along-dot(n,along)*n);
+    let normal=normalize(n-gradient.x*x-gradient.y*cross(x,n));
+    let rough=sqrt(.315+.089*(1.-fine*fine)-.17*wet);
+    return Tissue(mix(base.base,colour,mask),normalize(mix(base.n,normal,mask)),
+        sqrt(mix(base.rough*base.rough,rough*rough,mask)),base.moisture*(1.-.74*mask));
+}

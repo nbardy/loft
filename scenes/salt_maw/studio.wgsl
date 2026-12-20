@@ -36,7 +36,11 @@ fn swatch(p:vec3f,n:vec3f,fp:f32)->Tissue {
     let wear=array(.12,0.,.38,.73)[id];
     let tangent=select(vec3f(1,0,0),vec3f(0,0,1),abs(n.x)>.95);
     let chart=vec2f(dot(p,tangent),p.y)+vec2f(3.11,2.64);
-    return tissue_finish(chart,fp,n,tangent,mat2x2f(1.,0.,0.,1.),wet,wear,stock,settings.w,ContinuumStatus[0].seed);
+    let seed=ContinuumStatus[0].seed;
+    let unit=mat2x2f(1.,0.,0.,1.);
+    let skin=tissue_finish(chart,fp,n,tangent,unit,wet,wear,stock,settings.w,seed);
+    let mask=crust_mask(chart,fp,{{DUST}}(),seed);
+    return tissue_crust(skin,chart,fp,n,tangent,unit,mask,seed);
 }
 fn direct(p:vec3f,v:vec3f,mat:Tissue,rake:bool,solid:bool)->vec3f {
     let basis=transpose(continuum_surface_frame(mat.n));

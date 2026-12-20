@@ -20,6 +20,29 @@ fn climate()->vec4f {return {{WEATHER}}();}
 {{DEPOSIT}}
 {{TERRAIN}}
 struct Ejection { start:vec4f, velocity:vec4f, record:vec4f }
+fn inward(u:f32,a:f32,r:vec4f,h:vec4f,throat:BurrowFrame,t:f32)->vec3f {
+    // Let the sheet slide across the bank before detaching. The angular
+    // contraction gathers neighbouring paths into six irregular channels.
+    let angle=a+.14*sin(3.*a+1.2*t)+.064*sin(7.*a-.79*t);
+    let tension={{FEEDING}}().z;
+    let shift=.148*sin(6.*angle+.32*sin(2.*angle)-1.1*t)+.076*sin(3.*angle+.53*t);
+    let phi=a+tension*smoothstep(.02,.56,u)*shift;
+    let d=vec2f(cos(phi),sin(phi));
+    let reach=mix(8.1+5.8*h.z,4.+1.9*h.z,smoothstep(0.,.61,u));
+    let xz=BITE+d*reach;
+    let crawl=vec3f(xz.x,bed(xz,t)+.053+.27*r.y,xz.y);
+    let lift=saturate((u-.14-.092*h.z)/(.86-.092*h.z));
+    let start=vec3f(BITE.x+6.41*d.x,1.47+1.67*h.w,BITE.y+5.96*d.y);
+    let end=throat.p+(throat.front*d.x+throat.across*d.y)*(1.4+2.*h.x);
+    let upper=mix(start,end,lift);
+    let drawn=mix(mix(crawl,start,lift),upper,lift);
+    let old_xz=BITE+vec2f(cos(a),sin(a))*(8.3+5.6*h.z);
+    let src=vec3f(old_xz.x,bed(old_xz,t),old_xz.y);
+    let sink=vec3f(BITE.x+3.1*d.x,1.8+2.8*h.w,BITE.y+4.8*d.y);
+    let spray=mix(mix(src,sink,u),mix(sink,end,u),u);
+    let p=mix(spray,drawn,tension);
+    return p+vec3f(0,.5*sin(u*3.14159)*(r.z-.5),0);
+}
 // This is an instantaneous optical field. It never writes into the bed.
 fn deposit_cloud(p:vec3f,mass:f32){
     let pos=p-ORIGIN-.5;
@@ -72,13 +95,8 @@ fn deposit_cloud(p:vec3f,mass:f32){
         if u<0. || u>1. {return;}
         let ar=arc_settings();
         let throat=burrow_frame(ar.x-3.);
-        let end=throat.p+(throat.front*d.x+throat.across*d.y)*(1.4+2.*h.x);
-        let xz=BITE+d*(8.3+5.6*h.z);
-        let src=vec3f(xz.x,bed(xz,t),xz.y);
-        let sink=vec3f(BITE.x+3.1*d.x,1.8+2.8*h.w,BITE.y+4.8*d.y);
-        p=mix(mix(src,sink,u),mix(sink,end,u),u);
-        p.y+=.5*sin(u*3.14159)*(r.z-.5);
-        q=p-.027*mix(sink-src,end-sink,u);
+        p=inward(u,a,r,h,throat,t);
+        q=inward(max(0.,u-.014/(.67+.5*r.w)),a,r,h,throat,t-.014);
         scale*=1.31-.67*u;
         pale*=.91+.23*d.x;
     }

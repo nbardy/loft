@@ -37,7 +37,7 @@ param pan: f = -0.1 in -1..1
 param rise: f = 0.086 in -1..1
 param sun: f = 0.25 in -3.2..3.2
 param altitude: f = 0.52 in -0.2..1.5
-param channel: f = 0 in 0..11
+param channel: f = 0 in 0..12
 fn valves() -> v4 { [jaw,reach,roll,notch] }
 fn build_form() -> v4 { [shoulder,spacing,bias,teeth] }
 fn lens() -> v4 { [yaw,elevation,height,closeup] }
@@ -123,6 +123,11 @@ param opacity: f = 1.35 in 0..4
 param backlight: f = 0.84 in 0..2
 param cloud_view: f = 0 in 0..3
 fn fog_settings() -> v4 { [suspension,opacity,backlight,cloud_view] }
+param splay: f = 0.8 in 0..0.93
+param crust: f = 1.2 in 0..2
+param gather: f = 0.76 in 0..1
+param intake_dust: f = 0.44 in 0..1.5
+fn feeding() -> v4 { [splay,crust,gather,intake_dust] }
 
 struct Node { pos: v4, uv: v4 }
 struct PrintRow { value: u }
@@ -130,6 +135,7 @@ struct Ejection { start: v4, velocity: v4, record: v4 }
 struct Setting { value: v4 }
 struct Mote { p: v4, d: v4 }
 struct Beam { source: u, shade: u }
+struct Trace { a: u, b: u, c: u, d: u }
 target SunMap: depth32f 2048x2048
 target Z: depth32f view
 target Plate: rgba16f view
@@ -143,7 +149,7 @@ schedule Main {
   table(Flights,row: Ejection,capacity: 98304)
   pass wind_changed reads [FrameUniform] writes [FlightStamp] {
     dispatch("weather_key.wgsl","mark",1,domain: domain,weather: weather,rest: rest_pose,rig: rig,
-      stage: stage,valves: valves,form: build_form,character: character,profiles: profiles,flight: flight)
+      stage: stage,valves: valves,form: build_form,character: character,profiles: profiles,flight: flight,tip: tip,mixing: blend_beds)
   }
   pass empty_grid reads [FrameUniform,FlightStamp] writes [LandingGrid] {
     dispatch("clear_landings.wgsl","clear_landings",7515)
@@ -155,6 +161,13 @@ schedule Main {
       sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
   receiving_patch(domain,weather,loads,"deposit.wgsl","returns.wgsl")
+  table(ContactLog,row: Trace,capacity: 150721)
+  pass impressions reads [FrameUniform,FlightStamp,BurrowSpine,SandHistory,SandPatch] writes [ContactLog] {
+    dispatch("contact.wgsl","impress",2356,arc: arc,character: character,form: build_form,valves: valves,stage: stage,
+      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",profiles: profiles,rugae: "rugae.wgsl",tip: tip,
+      domain: domain,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
+      terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
+  }
   table(DustDensity,row: PrintRow,capacity: 491520)
   table(AirGrains,row: Mote,capacity: 147456)
   table(HazeField,row: Beam,capacity: 491520)
@@ -162,7 +175,7 @@ schedule Main {
     dispatch("clear_air.wgsl","clear_air",3840)
   }
   pass drift reads [FrameUniform,SandHistory,BurrowSpine,SandPatch,Flights] writes [DustDensity,AirGrains] {
-    dispatch("transit.wgsl","transit",1152,arc: arc,stage: stage,valves: valves,clouds: fog_settings,
+    dispatch("transit.wgsl","transit",1152,arc: arc,stage: stage,valves: valves,clouds: fog_settings,feeding: feeding,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",grid: "voxel.wgsl",
       domain: domain,weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
       terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
@@ -173,28 +186,28 @@ schedule Main {
     dispatch("lut.wgsl","bake_print",562,film: film,stock: "stock.wgsl")
   }
   pass bend reads [FrameUniform,SandHistory,BurrowSpine,SandPatch] writes [Shell] {
-    dispatch("sculpt.wgsl","sculpt",3269,arc: arc,character: character,form: build_form,valves: valves,stage: stage,
+    dispatch("sculpt.wgsl","sculpt",3269,arc: arc,character: character,form: build_form,valves: valves,stage: stage,feeding: feeding,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",profiles: profiles,rugae: "rugae.wgsl",tip: tip,
       domain: domain,weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
       terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
-  pass cast reads [FrameUniform,Shell,BurrowSpine] writes [SunMap] {
+  pass cast reads [FrameUniform,Shell,BurrowSpine,ContactLog] writes [SunMap] {
     draw("draw.wgsl","sun_vertex","shadow",vertices: 1228800,cull: none,
       arc: arc,lens: lens,stops: stops,mode: mode,stage: stage,valves: valves,finish: finish,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",camera: "camera.wgsl",
-      surface: "",core: "",tissue: "",noise: "",profiles: profiles,rugae: "",clouds: fog_settings,grid: "",volume: "")
+      surface: "",core: "",tissue: "",noise: "",profiles: profiles,rugae: "",clouds: fog_settings,grid: "",volume: "",feeding: feeding)
   }
   pass light_spray reads [FrameUniform,BurrowSpine,DustDensity,SunMap] writes [HazeField] {
-    dispatch("illuminate.wgsl","illuminate",3840,arc: arc,lens: lens,stops: stops,stage: stage,valves: valves,
+    dispatch("illuminate.wgsl","illuminate",3840,arc: arc,lens: lens,stops: stops,stage: stage,valves: valves,feeding: feeding,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",camera: "camera.wgsl",grid: "voxel.wgsl",clouds: fog_settings)
   }
-  pass sculpt reads [FrameUniform,Shell,BurrowSpine,ContinuumBank,ContinuumStatus,HazeField,SunMap] writes [Plate,Z] {
+  pass sculpt reads [FrameUniform,Shell,BurrowSpine,ContactLog,ContinuumBank,ContinuumStatus,HazeField,SunMap] writes [Plate,Z] {
     draw("draw.wgsl","camera_vertex","shade",vertices: 1228800,cull: none,
       arc: arc,lens: lens,stops: stops,mode: mode,stage: stage,valves: valves,finish: finish,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",camera: "camera.wgsl",
       core: "../../stdlib/materials/continuum.wgsl",tissue: "../../stdlib/materials/continuum_tissue.wgsl",
       noise: "../../stdlib/noise/value3.wgsl",surface: "shade.wgsl",profiles: profiles,rugae: "rugae.wgsl",
-      clouds: fog_settings,grid: "voxel.wgsl",volume: "volume.wgsl")
+      clouds: fog_settings,grid: "voxel.wgsl",volume: "volume.wgsl",feeding: feeding)
   }
   pass grains reads [FrameUniform,BurrowSpine,AirGrains,HazeField,SunMap] writes [Plate,Z] {
     draw("grains.wgsl","scatter","grain_color",vertices: 884736,cull: none,

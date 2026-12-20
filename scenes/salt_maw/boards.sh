@@ -80,3 +80,10 @@ board beams 70 "Backlight in three dimensions" "Look for the shadow of the body 
 board motes 71 "How many points can the eye take?" "Increase the width of individual grains while keeping the total optical mass fixed. The last row makes the texture tell too much of the story." 4 848 480
 board billow 72 "Two veils behind the cheek" "Six moments, three eyes. The first curtain comes from the vent. The second falls from the moving flank." 3 832 552
 board muzzle 73 "Small eddies under the lip" "Three cameras watch grains crossing the rolled edge into the cavity. The dense streams no longer cast solid spokes onto the bank." 3 848 512
+board yielding 74 "Yield at contact" "Read each row from a rigid valve to a compliant one. The grain splats are out of the way so the surface that meets the sand is visible." 3 928 544
+board trace 75 "Where the bank touched the animal" "The print, the form and the retained sand. Warm areas in the last column are a memory on the material, so the mark travels with the mouth." 3 848 528
+board drag 76 "Pull along the slope" "Direct suction first. Down the page more of the path hugs the bank before turning up into the gullet." 4 816 494
+board intake 77 "Air below the near lip" "At the high end the particles are lost in the dust. At the low end look for separated paths against the underside of the tongue." 4 816 494
+board flour 78 "What stays behind" "The same contact with three degrees of retention. Follow the lowest valve after the head comes away from the bed." 3 848 526
+board sediment 79 "Dust in the pores" "On neutral cards, compare the dry flank with the softer lining, lip and short enamel blade. More grit remains on the surface down the page." 4 784 488
+board clasts 80 "The grains caught by the lip" "From 1.8 metres to 12 millimetres in the same patch of the rolled lip. Look for a continuous shift from dark wet tissue to dusty mineral." 4 726 540

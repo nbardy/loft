@@ -117,3 +117,8 @@ fn comb(i:u32,x:f32,y:f32,pose:Pose)->Node {
     // sampled tooth can otherwise peek through a high-curvature fold.
     return Node(vec4f(panel.pos.xyz-n*(h-mix(.35,.035,smoothstep(.0,.16,form_settings().w))),-2.),vec4f(a,s,edge-s,y));
 }
+fn animal_vertex(i:u32,pose:Pose)->Node {
+    if i<139057u {return mantle(f32(i%241u)/240.,f32(i/241u),pose);}
+    let j=i-139057u;
+    return comb(j/81u,f32(j%9u)/8.,f32((j/9u)%9u)/8.,pose);
+}

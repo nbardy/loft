@@ -15,10 +15,5 @@ fn tip_width()->f32{return {{TIP}}();}
     let i=id.x;
     let pose=Pose(arc_settings(),valve_settings(),muscle_time(),0u);
     if i>=150721u {return;}
-    if i<139057u {
-        Shell[i]=mantle(f32(i%241u)/240.,f32(i/241u),pose);
-    } else {
-        let j=i-139057u;
-        Shell[i]=comb(j/81u,f32(j%9u)/8.,f32((j/9u)%9u)/8.,pose);
-    }
+    Shell[i]=animal_vertex(i,pose);
 }

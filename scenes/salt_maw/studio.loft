@@ -8,6 +8,8 @@ param seed: f = 19 in 1..65535
 param detail: f = 1 in 0..1
 param channel: f = 0 in 0..5
 param flat: f = 0 in 0..1
+param crust: f = 0 in 0..2
+fn amount() -> f { crust }
 fn inputs() -> ContinuumState { tissue_inputs(u32(floor(seed+0.5))) }
 fn setup() -> v4 { [specimen,width_mm,rig,detail] }
 fn controls() -> v2 { [channel,flat] }
@@ -18,6 +20,6 @@ schedule Main {
     draw("studio.wgsl","screen","specimen_shot",vertices: 3,cull: none,
       core: "../../stdlib/materials/continuum.wgsl",
       tissue: "../../stdlib/materials/continuum_tissue.wgsl",
-      cards: "../continuum_obsidian_sheet/softboxes.wgsl",setup: setup,controls: controls)
+      cards: "../continuum_obsidian_sheet/softboxes.wgsl",setup: setup,controls: controls,dust: amount)
   }
 }

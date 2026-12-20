@@ -281,3 +281,20 @@ plan('beams',[-1.42,-.37,.64,1.57,2.73].flatMap(sun=>[2.18,3.19,4.11,8.5].map(t=
 plan('motes',[.12,.46,.78,1.33].flatMap(ejecta=>[2.5,3.75,7.87,9.18].map(t=>[t.toFixed(2)+' s   /   Grain '+ejecta,{...fogCam(t),ejecta,opacity:1.82,stock:0,strength:.96},t])),'848x480')
 plan('billow',[1.66,2.19,2.63,3.26,3.98,4.62].flatMap(t=>[[.33,.167],[-.2,-.035],[-.72,.08]].map(([yaw,elevation])=>[t.toFixed(2)+' s   /   '+Math.round(yaw*57.3)+' deg',{...stormCam(t),yaw,elevation,height:58,rise:.106,pan:-.073,sun:.98,backlight:1.32,impulse:1.2,carry:.416},t])),'832x552')
 plan('muzzle',[7.17,7.73,8.29,8.88,9.56,10.21].flatMap(t=>[-1.05,-1.735,-2.15].map(yaw=>[t.toFixed(2)+' s   /   '+Math.round(yaw*57.3)+' deg',{...fogCam(t),yaw,closeup:1.65,rise:.023,height:22,sun:-1.48,opacity:1.47},t])),'848x512')
+const wetCam={...turnover,gather:.81,crust:1.24,grain:.52,splay:.8,ejecta:.91,intake_dust:.34,dust:.77,closeup:1.53,height:22,elevation:.177,yaw:-1.76,sun:1.42,rise:.027}
+const pressTimes=[7.5,8.25,9,9.75]
+const contactTests=[
+ ['History',{},7,'ContactLog'],['Seek',{yaw:.17},11.24,'ContactLog'],
+ ['Reverse jaw',{roll:-1.05},9.3,'ContactLog'],['Rebuild',{},8,'ContactLog'],
+ ...pressTimes.flatMap(t=>[0,.8].map(splay=>['Stroke '+splay,{splay},t,'Shell']))
+]
+writeFileSync(resolve(root,'contactproof.json'),JSON.stringify(contactTests.map(([label,p,t,dump],i)=>({
+ id:'contactproof'+String(i).padStart(3,'0'),label,live:{...wetCam,...p},size:'512x288',dump,t
+})),null,2))
+plan('yielding',[7.32,7.76,8.42,9.1,9.7].flatMap(t=>[0,.42,.83].map(splay=>[t.toFixed(2)+' s   /   Splay '+splay,{...wetCam,splay,dust:.24,ejecta:0,height:20,crust:0},t])),'928x544')
+plan('trace',[7,7.5,8.25,9.5,10.5,11.75,13].flatMap(t=>[0,1,12].map(channel=>[t.toFixed(2)+' s   /   '+(channel===0?'Print':channel===1?'Shape':'Contact'),{...wetCam,channel,closeup:1,sun:-.76,height:29,yaw:-1.24,elevation:.32},t])),'848x528')
+plan('drag',[0,.49,.85,1].flatMap(gather=>[7.65,8.11,8.76,9.19].map(t=>[t.toFixed(2)+' s    /   Gather '+gather,{...wetCam,gather,yaw:-1.92,sun:-.544,elevation:.025,closeup:1.3,rise:-.087},t])),'816x494')
+plan('intake',[.13,.28,.56,1].flatMap(intake_dust=>[7.76,8.19,8.67,9.34].map(t=>[t.toFixed(2)+' s    /   Dust '+intake_dust,{...wetCam,intake_dust,closeup:1.12,yaw:-1.63,sun:-.49,elevation:.134,rise:-.052,height:25},t])),'816x494')
+plan('flour',[7.69,8.62,9.46,10.12,11.03,12.11].flatMap(t=>[0,1,1.71].map(crust=>[t.toFixed(2)+' s    /   Grit '+crust,{...wetCam,crust,closeup:1,height:22.8,yaw:-.87,sun:-.975,elevation:.176,rise:.01},t])),'848x526')
+plan('sediment',[0,.37,.7,1.15].flatMap(crust=>['Mantle','Lining','Lip','Enamel'].map((name,specimen)=>[name+'   /   Grit '+crust,{specimen,width_mm:1024,rig:1,crust}])),'784x488')
+plan('clasts',[1800,480,96,24,12].flatMap(width_mm=>[0,.31,.58,1].map(crust=>[width_mm+' mm   /   Grit '+crust,{specimen:2,width_mm,rig:1,flat:1,crust}])),'726x540')

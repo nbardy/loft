@@ -1,6 +1,6 @@
-@group(1) @binding(2) var<storage,read> ContinuumBank:array<ContinuumRow>;
-@group(1) @binding(3) var<storage,read> ContinuumStatus:array<ContinuumState>;
-@group(1) @binding(4) var<storage,read> HazeField:array<vec2u>;
+@group(1) @binding(3) var<storage,read> ContinuumBank:array<ContinuumRow>;
+@group(1) @binding(4) var<storage,read> ContinuumStatus:array<ContinuumState>;
+@group(1) @binding(5) var<storage,read> HazeField:array<vec2u>;
 @group(3) @binding(0) var SunMap:texture_depth_2d;
 fn continuum_load(i:u32)->ContinuumRow {return ContinuumBank[i];}
 
@@ -176,7 +176,10 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
     let mineral=mix(vec3f(.36,.16,.066),vec3f(.56,.31,.13),f.uv.w);
     let pigment=mix(flesh,mineral,tooth)*rake;
     let inv=rest_differential(n,f.tangent,dp,dc);
-    let mat=tissue_finish(chart,foot,n,f.tangent,inv,wax,wear,pigment,control.x*(1.-.53*tooth),ContinuumStatus[0].seed);
+    let seed=ContinuumStatus[0].seed;
+    let skin=tissue_finish(chart,foot,n,f.tangent,inv,wax,wear,pigment,control.x*(1.-.53*tooth),seed);
+    let coating=crust_mask(chart,foot,f.grit*(.65+.42*wax),seed);
+    let mat=tissue_crust(skin,chart,foot,n,f.tangent,inv,coating,seed);
     let N=mat.n;
     let refl=transpose(continuum_surface_frame(N));
     let nl=dot(N,l);
@@ -206,14 +209,14 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
     let crown=folds.hood*inner*(.24+.76*bounce_side)*(.16+.76*wrap);
     let live=(warm+.37*crown+.78*rad*(inner+.87*lip)+.22*edge_light+.13*vis*wrap*inner)
         *(1.-.87*tooth)*(1.-.55*saturate(wound));
-    let trans=control.w*vec3f(1.36,.052,.008)*mix(old,live,arch);
+    let trans=control.w*vec3f(1.36,.052,.008)*mix(old,live,arch)*(1.-.91*coating);
     let glow=vec3f(1.47,.42,.076)*grazing*max(0.,dot(n,l)+.37)*vis;
     let indirect=sky+bounce+inner*vec3f(.23,.046,.022)*max(0.,N.y+.26);
     let sheen=vec3f(.17,.041,.018)*lip*(.18+.82*vn)*pow(saturate(.5+.5*N.y),3.);
     // A broad reflection of dusty sky follows the soft, damp underside.
     let r=reflect(-view,N);
     let strip=exp(-29.*(r.y-.087)*(r.y-.087))*smoothstep(.21,.78,r.z);
-    let damp=(.006+.074*pow(1.-vn,2.))*arch*strip*wax*(.28+.72*fleck);
+    let damp=(.006+.074*pow(1.-vn,2.))*arch*strip*mat.moisture*(.28+.72*fleck);
     let sheen_wet=vec3f(1.,.68,.38)*damp*(.62+.41*inner)*(1.-.35*tooth);
     let beauty=(mat.base*(indirect+keylight)+spec*keylight*1.8+trans+glow+sheen+sheen_wet)*occlusion*(1.-.22*soot);
     switch u32(ch) {
@@ -232,6 +235,7 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
         case 9u:{return vec4f(trans*occlusion,1);}
         case 10u:{return vec4f(vec3f(rad),1);}
         case 11u:{return vec4f(inner*folds.hood,inner*folds.pad,saturate(wound),1);}
+        case 12u:{return vec4f(coating,.43*coating,.21*max(0.,f.grit-coating),1);}
         default:{return vec4f(beauty,mix(1.,.06,inner*smoothstep(1.,7.,depth)));}
     }
 }

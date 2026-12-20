@@ -44,7 +44,8 @@ fn sun_coverage(p:vec3f)->f32 {
     }
     let i=vec3i(i32(j%96u),i32((j/96u)%64u),i32(j/6144u));
     let p=vec3f(i)+ORIGIN+.5;
-    let sigma=ctrl.y*filtered_density(i);
+    let opacity=ctrl.y*mix(1.,{{FEEDING}}().w,smoothstep(6.84,7.34,t));
+    let sigma=opacity*filtered_density(i);
     let l=key();
     // The tap at the origin contributes half the optical path. Finish
     // outside the cell so that the receiver never shadows itself twice.
@@ -54,7 +55,7 @@ fn sun_coverage(p:vec3f)->f32 {
         let q=vec3f(i)+.5+l*(1.17+step_m*f32(k));
         let cell=vec3i(floor(q));
         if !voxel_in(cell) || tau*st.z>6.2 {break;}
-        tau+=step_m*ctrl.y*raw_density(cell);
+        tau+=step_m*opacity*raw_density(cell);
     }
     let beam=exp(-st.z*tau);
     var light=0.;
