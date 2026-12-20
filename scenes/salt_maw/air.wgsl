@@ -68,6 +68,8 @@ fn powder(p:vec3f,t:f32)->vec2f {
         let dy=(p.y-u*(3.7+6.3*u))/(1.34+u);
         pull=4.*age*(1.-age)*exp(-dy*dy)*smoothstep(0.,.29,u);
     }
+    let shoulder={{SHEET}}();
+    let loose=1.-shoulder.x*(1.-shoulder.w);
     let whorl=vec3f(p.x-1.9*t,p.y-.85*t-5.7*max(t-7.,0.),p.z);
     let density=grain3(whorl*.24)+.44*grain3(whorl*.59)+.21*grain3(whorl*1.22);
     if diving() {
@@ -75,10 +77,10 @@ fn powder(p:vec3f,t:f32)->vec2f {
         let vapour=smoothstep(6.62,7.85,t)-smoothstep(8.37,12.96,t);
         let fringe=(length(p.xz-BITE-wind*wind_time(age))-(5.+3.44*age))/(3.74+2.1*age);
         let halo=vapour*exp(-fringe*fringe-p.y*p.y/(18.+5.*age));
-        return vec2f(.16*curtain+.143*halo,.57*spray)*smoothstep(.36,1.26,density);
+        return vec2f(.16*curtain*loose+.143*halo,.57*spray*loose)*smoothstep(.36,1.26,density);
     }
     let lift=select(1.,.15+.72*{{CURRENT}}().w,{{CURRENT}}().x>.5);
-    return vec2f(.16*curtain+.065*blow*lift,.57*spray+.43*pull*lift)*smoothstep(.36,1.26,density);
+    return vec2f(.16*curtain*loose+.065*blow*lift,.57*spray*loose+.43*pull*lift)*smoothstep(.36,1.26,density);
 }
 fn develop_linear(hdr:vec3f)->vec3f {
     let x=max(vec3f(0),hdr*exp2({{FILM}}().y));

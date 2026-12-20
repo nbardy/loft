@@ -1,4 +1,5 @@
 @group(1) @binding(2) var<storage,read> LayerLight:array<vec4f>;
+@group(1) @binding(3) var<storage,read> Pebbles:array<u32>;
 fn layer_settings()->vec4f{return {{LAYER}}();}
 {{BOX}}
 {{LOW}}
@@ -16,12 +17,17 @@ fn raw_density(i:vec3i)->f32 {
     if !voxel_in(i) {return 0.;}
     return f32(DustDensity[voxel_id(i)])/1048576.;
 }
-fn filtered_density(i:vec3i)->f32 {
+fn density(i:vec3i)->vec2f {
+    if !voxel_in(i) {return vec2f(0.);}
+    let j=voxel_id(i);
+    return vec2f(f32(DustDensity[j]),f32(Pebbles[j]))/1048576.;
+}
+fn filtered_density(i:vec3i)->vec2f {
     let x=vec3i(1,0,0);
     let y=vec3i(0,1,0);
     let z=vec3i(0,0,1);
-    return .4*raw_density(i)+.1*(raw_density(i+x)+raw_density(i-x)
-        +raw_density(i+y)+raw_density(i-y)+raw_density(i+z)+raw_density(i-z));
+    return .4*density(i)+.1*(density(i+x)+density(i-x)
+        +density(i+y)+density(i-y)+density(i+z)+density(i-z));
 }
 {{SUNLIGHT}}
 @compute @workgroup_size(128) fn illuminate(@builtin(global_invocation_id) id:vec3u){
@@ -38,11 +44,12 @@ fn filtered_density(i:vec3i)->f32 {
     let p=box.xyz+box.w*(vec3f(i)+.5);
     let uptake=select(smoothstep(6.84,7.34,t),0.,diving());
     let opacity=ctrl.y/(box.w*box.w*box.w)*mix(1.,{{FEEDING}}().w,uptake);
-    let sigma=opacity*filtered_density(i);
+    let counts=filtered_density(i);
+    let sigma=opacity*max(0.,counts.x-counts.y);
     let l=key();
     // The tap at the origin contributes half the optical path. Finish
     // outside the cell so that the receiver never shadows itself twice.
-    var tau=.5*sigma*box.w;
+    var tau=.5*(opacity*counts.x)*box.w;
     let step_m=1.45;
     for(var k=0;k<44;k++){
         let q=vec3f(i)+.5+l*(1.17+step_m*f32(k));

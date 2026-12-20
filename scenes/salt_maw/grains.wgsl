@@ -1,4 +1,6 @@
 @group(1) @binding(3) var<storage,read> LayerLight:array<vec4f>;
+struct Ejection { start:vec4f, velocity:vec4f, record:vec4f }
+@group(1) @binding(4) var<storage,read> Flights:array<Ejection>;
 fn layer_settings()->vec4f{return {{LAYER}}();}
 {{BOX}}
 {{LOW}}
@@ -38,7 +40,20 @@ fn sunlight(p:vec3f)->f32 {
     let relative=p-camera_origin(c);
     let depth=-dot(relative,c.back);
     if depth<c.near {return hidden();}
-    let radius=.64*mote.p.w*mix(1.,.77,weight)*st.w;
+    var radius=.64*mote.p.w*mix(1.,.77,weight)*st.w;
+    var area=plume().y*radius*radius;
+    var pale=mote.d.w;
+    let i=idx/6u;
+    if i<49152u && Flights[i].record.z==4. {
+        let m=Flights[i].record.y*(1360./393216.);
+        let resolved=m*(1.-weight*{{SHEET}}().w);
+        if resolved<=0. {return hidden();}
+        radius=(.046+.057*pale)*sqrt(st.w);
+        // The elliptical footprint ends at radius three. Its projected
+        // integral must stay fixed as the shutter stretches the grain.
+        area=resolved*{{CLOUDS}}().y*st.z*st.w*(plume().y/1.34)/6.2133854;
+        pale*=.73;
+    }
     let pixel=.45*depth/(c.focal*f32(frame.size.y));
     let offset=array(vec2f(-1,-1),vec2f(1,-1),vec2f(-1,1),vec2f(-1,1),vec2f(1,-1),vec2f(1,1))[idx%6u];
     // Project the secant through the perspective divide as well. A
@@ -52,9 +67,8 @@ fn sunlight(p:vec3f)->f32 {
     let pos=project(p+local.x*c.right+local.y*c.up);
     let light=sunlight(p)*mix(1.,light_at(p).z,weight)*floor_transmittance(p);
     let current=select(0.,1.,!diving() && {{CURRENT}}().x>.5 && idx/6u>=98304u);
-    let pale=mote.d.w;
     let gleam=current*plume().z*(.21+.67*pow(saturate(.5-.5*dot(c.back,key())),6.))*pow(saturate(pale-.18),3.);
-    let tau=plume().y*radius*radius/(footprint.x*footprint.y);
+    let tau=area/(footprint.x*footprint.y);
     let dose=vec4f(pale*(1.-light),pale*light+gleam,length(relative)*.01,1.)*tau;
     return Grain(pos,dose,offset*3.);
 }

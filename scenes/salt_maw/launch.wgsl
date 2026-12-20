@@ -74,6 +74,8 @@ fn distribute(xz:vec2f,sec:f32,units:u32){
 }
 
 struct Launch { p:vec3f, v:vec3f, time:f32, kind:f32 }
+{{BALLISTIC}}
+{{FAN}}
 fn from_vent(i:u32,start:f32,kind:f32)->Launch {
     let k=hash_u(i+191u);
     let group=i/79u;
@@ -157,7 +159,9 @@ fn from_impact(i:u32,t:f32)->Launch {
     let mass=select(select(7u,1u,little),4u,impact_slot);
     // 5999 and 49152 are coprime. Stratification removes visible and
     // measurable jumps of mass when a whole angular cluster launches.
-    let u=(f32((i*5999u)%49152u)+.5)/49152.;
+    let front={{SHEET}}();
+    let rank=select((i*5999u)%49152u,sheet_rank(i),!little && front.x>0.);
+    let u=(f32(rank)+.5)/49152.;
     let q=.5-sin(asin(1.-2.*u)/3.);
     let depart=select(1.+1.28*q,6.72+1.36*q,impact_slot);
     let wind={{WEATHER}}().xy;
@@ -165,6 +169,7 @@ fn from_impact(i:u32,t:f32)->Launch {
     var packet:Launch;
     if impact_slot {packet=from_impact(i,depart);}
     else if little && rnd(i+7342u)<{{FLIGHT}}().x {packet=from_mantle(i,depart);}
+    else if !little && rnd(i+255103u)<front.x {packet=from_sheet(i,depart,q,front);}
     else {packet=from_vent(i,depart,0.);}
     let hit=impact(packet.p,packet.v,drift,packet.time);
     let end=ballistic_grain(packet.p,packet.v,hit)+drift*wind_time(hit);

@@ -258,6 +258,13 @@ param cling: f = 0.46 in 0..1.25
 param impulse: f = 1.12 in 0.55..1.32
 param carry: f = 0.34 in 0..0.84
 fn flight() -> v4 { [coat,cling,impulse,carry] }
+# Fraction of the vent that lifts as a sheet, reference rise at
+# impulse 1.12, transverse convergence and unresolved optical share.
+param curtain: f = 0 in 0..1
+param throw_m: f = 23.5 in 2..30
+param tear: f = 0.78 in 0..1.5
+param fines: f = 0.126 in 0..1
+fn sheet_launch() -> v4 { [curtain,throw_m,tear,fines] }
 param suspension: f = 1 in 0..1
 param opacity: f = 1.35 in 0..4
 param backlight: f = 0.84 in 0..2
@@ -354,18 +361,19 @@ schedule Main {
   }
   inertial_follow(3,313,24)
   sand_bed(force)
-  table(FlightStamp,row: Setting,capacity: 19)
+  table(FlightStamp,row: Setting,capacity: 20)
   table(LandingGrid,row: PrintRow,capacity: 961849)
   table(Flights,row: Ejection,capacity: 147456)
   pass wind_changed reads [FrameUniform] writes [FlightStamp] {
-    dispatch("weather_key.wgsl","mark",1,domain: domain,weather: weather,rest: rest_pose,rig: rig,dive: dive,push: push,body: body,bands: bands,contour: contour,flex: flex,replacement: replacement,
+    dispatch("weather_key.wgsl","mark",1,sheet: sheet_launch,domain: domain,weather: weather,rest: rest_pose,rig: rig,dive: dive,push: push,body: body,bands: bands,contour: contour,flex: flex,replacement: replacement,
       stage: stage,valves: valves,form: build_form,character: character,wear: erosion,profiles: profiles,structure: structure,hood: hood,flight: flight,dentition: dentition,mixing: blend_beds)
   }
   pass empty_grid reads [FrameUniform,FlightStamp] writes [LandingGrid] {
     dispatch("clear_landings.wgsl","clear_landings",7515)
   }
   pass launch_sand reads [FrameUniform,FlightStamp,BurrowSpine,SandHistory,SpringLag] writes [Flights,LandingGrid] {
-    dispatch("launch.wgsl","eject",2304,arc: arc,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,dive: dive,
+    dispatch("launch.wgsl","eject",2304,sheet: sheet_launch,fan: "fan.wgsl",
+      ballistic: "../../stdlib/physics/sand_curtain.wgsl",arc: arc,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,dive: dive,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",ovalize: "../../stdlib/motion/ovalize.wgsl",body: body,bands: bands,replacement: replacement,contour: contour,
       lag: "../../stdlib/motion/inertia_sample.wgsl",follow: "follow_tip.wgsl",flex: flex,profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",dentition: dentition,
       domain: domain,weather: weather,deposit: "deposit.wgsl",flight: flight,
@@ -402,17 +410,22 @@ schedule Main {
       terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
   table(DustDensity,row: PrintRow,capacity: 491520)
+  table(Pebbles,row: PrintRow,capacity: 491520)
   table(AirGrains,row: Mote,capacity: 221184)
   table(HazeField,row: Beam,capacity: 491520)
-  pass clear_air reads [FrameUniform] writes [DustDensity] {
+  pass clear_air reads [FrameUniform] writes [DustDensity,Pebbles] {
     dispatch("clear_air.wgsl","clear_air",3840)
   }
   pass drift reads [FrameUniform,SandHistory,BurrowSpine,SandPatch,Flights,Sources,Pressure] writes [DustDensity,AirGrains] {
-    dispatch("transit.wgsl","transit",1728,arc: arc,stage: stage,valves: valves,clouds: fog_settings,feeding: feeding,current: current,
+    dispatch("transit.wgsl","transit",1728,mass: "cloud_mass.wgsl",arc: arc,stage: stage,valves: valves,clouds: fog_settings,feeding: feeding,current: current,
       saltation: loose_grains,hops: "saltation.wgsl",
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",plume: plume,grid: "voxel.wgsl",
       domain: domain,weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
       terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
+  }
+  pass sieve reads [FrameUniform,AirGrains,Flights] writes [Pebbles] {
+    dispatch("coarse.wgsl","classify",384,plume: plume,grid: "voxel.wgsl",sheet: sheet_launch,
+      mass: "cloud_mass.wgsl",clouds: fog_settings)
   }
   table(Grade,row: PrintRow,capacity: 35937)
   table(Shell,row: Node,capacity: 209162)
@@ -456,7 +469,7 @@ schedule Main {
     dispatch("layer_sun.wgsl","illuminate_air",2688,stops: stops,sun: "sun.wgsl",box: "dust_grid.wgsl",
       sunlight: "sun_coverage.wgsl",integral: "../../stdlib/lighting/voxel_path.wgsl",layer: low_layer,stage: stage)
   }
-  pass light_spray reads [FrameUniform,DustDensity,LayerLight,SunMap] writes [HazeField] {
+  pass light_spray reads [FrameUniform,DustDensity,LayerLight,Pebbles,SunMap] writes [HazeField] {
     dispatch("illuminate.wgsl","illuminate",3840,stops: stops,stage: stage,valves: valves,feeding: feeding,
       box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,sunlight: "sun_coverage.wgsl",
       score: "score.wgsl",sun: "sun.wgsl",plume: plume,grid: "voxel.wgsl",clouds: fog_settings)
@@ -520,8 +533,8 @@ schedule Main {
   pass clear_grains reads [FrameUniform] writes [GrainLayer] {
     draw("clear_grains.wgsl","screen","empty",vertices: 3,cull: none)
   }
-  pass grains reads [FrameUniform,ViewFrame,AirGrains,HazeField,LayerLight,SunMap,Z] writes [GrainLayer] {
-    draw("grains.wgsl","scatter","grain_color",vertices: 1327104,cull: none,blend: additive,
+  pass grains reads [FrameUniform,ViewFrame,AirGrains,HazeField,LayerLight,Flights,SunMap,Z] writes [GrainLayer] {
+    draw("grains.wgsl","scatter","grain_color",vertices: 1327104,cull: none,blend: additive,sheet: sheet_launch,
       box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,
       stops: stops,mode: mode,stage: stage,valves: valves,
       score: "score.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",sun: "sun.wgsl",
@@ -530,7 +543,7 @@ schedule Main {
   pass develop reads [FrameUniform,Grade,ViewFrame,HazeField,ProbeHits,RimTrace,LayerLight,Plate,Z,GrainLayer,Negative] writes [Negative] {
     draw("air.wgsl","screen","print_plate",vertices: 3,cull: none,mode: mode,current: current,layout: "probe.wgsl",
       box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,
-      rig: softboxes,integration: integration,linear: scene_light,
+      rig: softboxes,integration: integration,linear: scene_light,sheet: sheet_launch,
       country: country,wind: sweep,hills: "landscape.wgsl",veil: "crest_dust.wgsl",
       weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",clouds: fog_settings,plume: plume,grid: "voxel.wgsl",volume: "volume.wgsl",
       stops: stops,stage: stage,valves: valves,film: film,grade: "grade.wgsl",ink: ink,press: "screenprint.wgsl",

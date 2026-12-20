@@ -81,20 +81,8 @@ fn rill(source:vec4f,t:f32,r:vec4f,h:vec4f)->vec3f {
     return vec3f(xz.x,y,xz.y);
 }
 // This is an instantaneous optical field. It never writes into the bed.
-fn deposit_cloud(p:vec3f,mass:f32){
-    let box=cloud_box();
-    let pos=(p-box.xyz)/box.w-.5;
-    let base=vec3i(floor(pos));
-    let f=fract(pos);
-    for(var j=0u;j<8u;j++){
-        let offset=vec3i(i32(j&1u),i32((j>>1u)&1u),i32(j>>2u));
-        let cell=base+offset;
-        if !voxel_in(cell) {continue;}
-        let weight=select(1.-f,f,offset==vec3i(1));
-        let units=u32(round(1048576.*mass*weight.x*weight.y*weight.z));
-        atomicAdd(&DustDensity[voxel_id(cell)],units);
-    }
-}
+fn add_cloud(cell:u32,units:u32){atomicAdd(&DustDensity[cell],units);}
+{{MASS}}
 {{HOPS}}
 @compute @workgroup_size(128) fn transit(@builtin(global_invocation_id) id:vec3u){
     let i=id.x;

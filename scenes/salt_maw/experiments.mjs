@@ -1162,3 +1162,39 @@ const inserts46=[
 writeFileSync(resolve(root,'insets.json'),JSON.stringify(inserts46.map(([label,p],i)=>({
   id:'inset'+i,label,live:{...p,...negative46,samples:6,grain:.76},size:'2616x1272',ext:'.png',t:0
 })),null,2))
+
+const burst47=level({...brick46,action:1,height:69.21,focal_mm:45.14,pan:-.135,rise:.129,yaw:-.071,sway:.83,inertia:.81,sun:.556,altitude:.272,
+  curtain:1,throw_m:23.5,tear:.78,fines:.126,dust_height_m:2.38,dust_path_m:72,wind_x:-2.051,wind_z:.613,opacity:1.72,grain:.521,
+  foredune:.571,dune_shift:-11.35,shutter:.012,exposure:.068},11.86)
+const witness47={...burst47,rays:2,reflection_rays:2,diffusion:0,grain:0}
+const silhouette47={dust_path_m:0,dust:0,transport:0,reflection:0,exit_dye:0,brow_gain:0,rim_gain:0,vermilion:0,mineral_depth:0,channel:68,
+  samples:1,subframe:1,grain:0,diffusion:0,rays:1,reflection_rays:1}
+function gates(name,frames,size){
+ writeFileSync(resolve(root,name+'.json'),JSON.stringify(frames.map(([label,live,t],i)=>({
+   label,live:{...live,...silhouette47},t,size,id:name+String(i).padStart(3,'0'),ext:'.png'
+ })),null,2))
+}
+gates('panproof',Array.from({length:44},(_,i)=>['Breach',burst47,(32+i*2)/24]),'665x351')
+const log47=[]
+function record47(caseName,p,t,dumps){
+ for(const dump of dumps.split(' '))log47.push({label:caseName,id:'fan'+String(log47.length).padStart(2,'0'),live:{...witness47,...p},t,size:'409x257',dump,ext:'.png'})
+}
+record47('Independent',{curtain:0},2.744,'Flights')
+record47('High',{},2.744,'Flights LandingGrid SandPatch AirGrains DustDensity Pebbles HazeField')
+record47('Turn',{yaw:.764},2.163,'Flights AirGrains')
+record47('Ground',{},1.783,'AirGrains')
+record47('Return',{},4.118,'AirGrains')
+record47('Fine',{fines:1},2.744,'Flights DustDensity Pebbles HazeField')
+record47('Dry',{fines:0},2.744,'Flights DustDensity Pebbles HazeField')
+record47('Loose',{tear:0},2.744,'Flights')
+record47('Lift',{throw_m:17.35},2.744,'Flights')
+record47('Again',{},2.744,'Flights LandingGrid AirGrains')
+writeFileSync(resolve(root,'fanproof.json'),JSON.stringify(log47,null,2))
+const times47=[1.426,1.882,2.463,3.118,3.794,4.22]
+const splays47=[['Independent',{curtain:0}],['Lifting',{tear:0}],['Breaking',{}],['Torn',{tear:1.464,fines:.059}]]
+plan('curtains',times47.flatMap(t=>splays47.map(([name,p])=>[t+' s    /    '+name,{...burst47,...p},t])),'972x513')
+plan('ribbons',[.0,.39,.751,1.11,1.5].flatMap(tear=>[12.83,18.4,24.1,29.7].map(throw_m=>[tear+'    /    '+throw_m+' m',{...burst47,tear,throw_m},2.94])),'1008x531')
+plan('cataract',[0,.083,.238,.64,1].flatMap(fines=>[1.728,2.153,2.834,3.673].map(t=>[fines+' fine    /    '+t+' s',{...burst47,fines,throw_m:27.2,tear:1.013,sun:1.083},t])),'944x531')
+const foot47=level({...burst47,pan:-.648,rise:-.129,height:29.3,yaw:.284,focal_mm:42.71,foredune:0,stock:8,tear:1.023,fines:.094},7.21)
+plan('rind',[1.772,2.261,2.618,3.055,3.72,4.028].flatMap(t=>[0,.443,.78,1.478].map(sun=>[t+' s    /    '+Math.round(sun*57.296)+' deg',{...foot47,sun},t])),'906x601')
+plan('fragile',[1.689,2.174,2.669,3.063].flatMap(t=>[0,.01,.021,.034,.0416].map(shutter=>[t+' s    /    '+Math.round(1000*shutter)+' ms',{...foot47,shutter,cloud_view:4},t])),'781x469')
