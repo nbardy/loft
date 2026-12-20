@@ -1,6 +1,44 @@
 // The page's words (page.js). Numbers quoted here are from measure.json, mixes.json and rows.json of the bake of
 // 19 Dec 2026; page.js prints the tables from the files themselves.
 module.exports = {
+  round3: {
+    intro: `<p>You said of round 2: "beat and horn with crystal on the hum are both good, I'd like best of both worlds". The page had no such pair: Dragon is Horn, Dive and Bottle, and the Blooms have the Beat but no Horn. Here are three ways to put them together. The mix rule is round 2's: the engine in front, the glass 4 dB under it, the hum 1 dB under the engine's quietest half second, nothing of the film's before its hush.</p>
+<p>What each brings: the <b>Horn</b> is the swarm's lock made audible, a breath that climbs 25 dB over the six seconds, and its risk is a motor. The <b>Beat</b> is made entirely from the glass ring you chose, a bloom of about a second after each wave of strikes, and its risk is a hum with no body between waves. The Beat gives the Horn events; the Horn gives the Beat a body.</p>
+<p>The GPU queue was closed (the disk is too full for it), so all three are made on the CPU from the stems already baked. The first is exact: the scene is linear, and one bake with both engines on gives the same thing. The second and third change the Horn by what the Beat is doing, which in the scene is a line or two of the source pass; here it is done to the Horn's baked stem (<code>combine.py</code>), and what a bake would add is said under each.</p>`,
+
+    combos: {
+      both: {
+        tag: 'the Beat rides on the Horn',
+        what: `The two as they are, pushing the same mount. The Beat is set 6 dB over the Horn in the half second after the second landing, so that it owns that second and is under the Horn the rest of the time. The Horn carries the time between waves; each landing blooms out of it and sinks back into it.`,
+        risk: `Two things at once. At the first landing the Horn is still faint and the Beat is 11 dB over it: the opening second may read as the Beat alone. The bottom flutters by 23 dB while the glass rings; that is the Beat's own (alone it flutters by 26 dB: its low line is a cluster a few hertz wide), not the two grinding as I predicted.`,
+        score: `Predicted 53 / 28 / 19 % and −8.7 dB on a laptop; measured 48.4 / 32.2 / 19.4 % and −9.1 dB. Horn over Beat between the waves: predicted 5 to 20 dB, measured 9.1. Beat over Horn after the first landing: predicted 12 dB, measured 11.4.`,
+      },
+      handover: {
+        tag: 'the mount takes one push at a time',
+        what: `A mount that is pressed hard takes less of another push. The Horn's push is divided by one plus the Beat's level over a third of its peak. The Horn ducks 11 dB as the second wave lands (5.5 dB at the first), the Beat owns the landing and its tail, and the Horn comes back as the glass dies. A bake would do the same in the source pass, where the Beat's push is already in hand.`,
+        risk: `The duck may be heard as a hole, and the Horn's return as a second swell a second later. It is the peakiest of the three (crest 18.1 dB over 3 to 6 s alone), because the Horn's bed is gone exactly when the peak comes.`,
+        score: `Predicted a duck of 12 dB at the second landing and 6 to 7 dB at the first; measured 11.3 and 5.5 dB. Predicted back within 3 dB a second later; it is still 4.5 dB down at 5.5 s: missed. Predicted 55 / 27 / 18 %; measured 49.6 / 31.4 / 19.0 %.`,
+      },
+      onevoice: {
+        tag: 'the bunch locks to the glass',
+        what: `Two things that push one mount at nearly the same pitch pull each other into step, which is the film's own subject. The Beat's lowest line (47 to 48 Hz) pulls the Horn's dial as a forced oscillator is pulled, with a lock range of 10 Hz at the Beat's peak. While the glass rings, the Horn's note leaves the field's and takes the glass's: at the first landing it leans from 44.0 up to 47.2 Hz (the Beat's line is at 47.0); at the second it follows the line within 0.7 Hz, up to 1.3 Hz either side of where the field would have it, until 5.5 s, and then goes back to the field's. In step, the two bottoms add: that band is 0.9 dB louder than in the plain sum. The glass sets the engine's pitch, so the bright shell pulls it elsewhere (its line is at 44 to 46 Hz).`,
+        risk: `Of the three it differs least from the first at a first listen: the lock is in the pitch of the bottom, and the Beat is the louder of the two when it happens. The lean at the first landing is a bend of 1.2 semitones below 100 Hz. Made from stems, the hull's own filtering is bent with the Horn (under 3 Hz, for about a second).`,
+        score: `Predicted the note captured at 46.7 ± 0.3 Hz from 4.3 to 4.8 s: missed. The Beat's line there is not a steady 46.7 Hz; its centre is 48.1 Hz at the second landing and 47.0 at the first, and the Horn follows it. The lean at the first landing was predicted (43.7 to 46.7 Hz) and measured (44.0 to 47.2). Bottom 1 to 3 dB louder: 0.9 dB. Throb under 1.5 dB: 21.5 dB against 23.5, because the throb is the Beat's own. Shares as the first within 2 points: 49.7 / 30.6 / 19.7 %.`,
+      },
+    },
+
+    pick: `<p><b>1. Both</b>, with crystal, on the hum. It is the two sounds you chose and nothing else, each heard where it should be: the Horn is 9.1 dB over the Beat between the waves, and the Beat is 4.3 dB over the Horn in the three quarters of a second after the second landing. It is also the only one of the three that is exact rather than a sketch.</p>
+<p><b>3. One voice</b> is the one to bake when the queue opens. From stems only the Horn's pitch can follow the glass. A bake can close the loop the other way: the Horn's sixth and seventh harmonics cross the crystal's 290, 327 and 336 Hz modes exactly as the second wave lands, so a Horn that pushed the glass would ring it, and the Beat would then be made of the Horn as well as of the strikes.</p>
+<p><b>Film meter.</b> No row of this round passes. With crystal: Both fails <code>chamber_crest</code> (16.1 dB) and <code>throat_crest</code> (17.2 dB) against a gate of 16; Hand-over 16.2, 17.8 and <code>iris_crest</code> 17.6; One voice 16.2, 17.1 and 17.0. With bright every row also fails <code>chamber_mono</code> (the bright shell's own 16.9 dB, as in round 2). I looked for one small change that would let Both pass and found none. The glass 6 dB under the engine instead of 4 passes the first gate (15.9) and leaves the second (16.8). The Beat 3 dB over the Horn instead of 6, with the glass at 6, passes the second (15.8) and fails the first (16.4). A mount that stiffens under the Beat's peaks changes nothing (17.1 to 17.4). The two gates pull opposite ways: the first cue is peaky because its first second is nearly silent (the Horn's loudness is the swarm's lock, and there is none yet), the second because the bloom, the strikes and the Horn's pulses land together. So the rule is left as round 2's.</p>`,
+
+    table: `As in round 2: levels are rms over 0 to 6 s in the mix; the engine is over the bed by 3 dB or more and by 1.0 dB in its worst half second, and the glass is 4.0 dB under the engine, in every row. One flaw to know: the hum was baked with the lurch (its pitch rises with the swarm's light, up to 3.6 Hz at the second ring) and the Horn without it, so for about a second at each ring the bed and the Horn's bottom are a few hertz apart. The bed is 8 dB under the engine. A bake of the hum without the lurch removes it.`,
+
+    predicted: {
+      both: ['53 %', '28 %', '19 %', '0 %', '−8.7 dB'],
+      handover: ['55 %', '27 %', '18 %', '0 %', '−8.8 dB'],
+      onevoice: ['53 %', '28 %', '19 %', '0 %', '−8.7 dB'],
+    },
+  },
   round2: {
     intro: `<p>You said of the first page: "Bloom ... has a sick roar, but then it also has some weird laser pluck", and "the 'alone' each has a different noise and then the 'under' has the old fire again". Both were true, and both are measured below.</p>
 <p><b>Why every "under" row was the old fire.</b> Those rows put the engine under the film's own bed: the throat's wheel, valve and duct air, a fire-style rumble. In <code>bloom-crystal</code> the film's bed sat at −27.1 dBFS, Bloom at −34.1 and the glass at −42.3: the bed was 7 dB over the engine and 15 dB over the glass, and "alone" played the engine 6 dB hotter than it sat in the mix. An engine with no fire in it cannot sit on the fire engine's throat.</p>

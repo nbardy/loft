@@ -438,3 +438,110 @@ under 16 dB and the mono fold filled. That is a finding about the gates and the 
 One check did not run: Dragon as one scene at round 2's levels (`bake.js batch check-dragon`) waited 40 minutes for the
 GPU and gave up. The one-scene bake on disk is round 1's (-123.0 dB against the sum of its stems at round 1's levels);
 `analyze.py` now reports it as stale instead of comparing it with the new levels.
+
+# Round 3 (19 Dec 2026): Horn and Beat together. Written before anything is rendered
+
+The owner's words on round 2: "beat and horn with crystal on the hum are both good, I'd like best of both worlds".
+The page had no such combination. The GPU queue is closed (14 GB of disk free, it needs 20), so all three are made
+from the stems already baked (`horn`, `beat-crystal`, `beat-bright`, `hum`, the shells), on the CPU, by `combine.py`.
+The mix rule is round 2's: engine in front, the glass 4 dB under it, the hum 1 dB under the engine's quietest half
+second.
+
+What the two stems do alone (250 ms rms, stem units, dB): the Horn climbs 30 -> 37 (1 s) -> 47 (2.5 s) -> 50 (4.3 s)
+-> 55 (5.8 s). The Beat is 6 at 1.25 to 1.75 s, about -5 between, 14 at 4.25 to 4.5 s, then 12, 8, 7, -1, -8 each
+quarter second after. The Horn's note is 43.7 Hz at the first landing and 47.1 to 48.5 Hz at the second; the Beat's
+strongest lines under crystal are 46.7, 96.0 and 105.3 Hz.
+
+## 1. Both: the Beat rides on the Horn
+
+A plain sum on the mount. The Beat is set 6 dB over the Horn in the half second after the second landing (4.3 to
+4.8 s), so it stays over the Horn for about 0.75 s and is 5 to 20 dB under it between waves. At the first landing the
+Horn is still faint and the Beat is 12 dB over it. The Horn's fundamental (47.1 to 48.5 Hz) and the Beat's 46.7 Hz
+line are 0.4 to 1.8 Hz apart there, so the bottom throbs once or twice a second while the glass rings.
+Predicted alone: 53 / 28 / 19 / 0 %, laptop -8.7 dB; the throb in the 40 to 55 Hz band over 4.3 to 4.9 s at
+least 3 dB peak to peak. Risk: two things at once, grinding at the landing; the Beat is as much of the energy as
+the Horn, so it may be the Beat with a drone under it.
+
+## 2. Hand-over: the mount takes one push at a time
+
+A mount that is pressed hard takes less of another push. The Horn's push is divided by (1 + the Beat's envelope /
+a third of its peak at the second landing): the Horn ducks 12 dB as the second wave lands and 6 to 7 dB at the first,
+and is back within 3 dB about a second later. The Beat is at the same level as in 1, so at the landing it is 18 dB
+over the Horn and owns it. Predicted alone: 55 / 27 / 18 %, laptop -8.8 dB; Horn's own level at 4.3 to 4.5 s 11 to
+13 dB under its level in 1. Risk: the duck may be heard as a hole (pumping), and the Horn's return as a second swell.
+
+## 3. One voice: the bunch locks to the glass
+
+Two oscillators that push the same mount at nearly the same pitch pull each other into step: this is the film's own
+subject. The Beat's 46.7 Hz push on the mount pulls the Horn's dial as a forced oscillator is pulled (Adler:
+d(phase)/dt = detuning - K sin(phase difference)), with K proportional to the Beat's push in the 38 to 58 Hz band
+and 10 Hz at its peak after the second landing. While the glass rings hard the Horn's note is captured: predicted
+46.7 +/- 0.3 Hz from 4.3 to 4.8 s (47.4 to 48.8 Hz in 1), and briefly at the first landing (K is 4 Hz there, the
+detuning 3 Hz) a lean of the note from 43.7 up to 46.7 Hz and back. Locked, the two fundamentals add in step:
+the throb of 1 is gone (under 1.5 dB peak to peak in the 40 to 55 Hz band) and that band is 1 to 3 dB louder. Outside
+the blooms it is the Horn. The glass sets the engine's pitch: under bright the Beat's lines are 42.7 and 50.0 Hz and
+the capture will differ. Predicted alone: as 1 within 2 points. Risk: the lean at the first landing is a pitch bend
+of 1.2 semitones in a tenth of a second, below 100 Hz; its fourth harmonic moves 175 to 187 Hz, which the pluck
+measure may flag at a tenth of an octave.
+From stems this is a time-warp of the Horn's stem by the phase the pull adds; the hull's own filtering is warped with
+it (an error of under 3 Hz in where its modes sit, for half a second). A bake would do it in the source pass, where
+the Beat's push is already in hand (`st.turn += pull * beat * dial.x / RATE`), and could close the loop the other
+way too: the Horn's sixth and seventh harmonics cross the crystal's 290, 327 and 336 Hz modes exactly at the second
+landing (note 46.7 to 48.3 Hz), so a Horn that pushed the glass would ring it, and the Beat would then be made of the
+Horn. That needs the shell to hear the mount and cannot be made from stems.
+
+## Film meters, predicted
+
+Round 2: `horn-crystal` failed `chamber_crest` and `escape_crest` by 0.1 dB each; `beat-crystal` failed four crest
+gates by up to 5 dB; every bright row failed `chamber_mono` (the shell's own). So: every bright row here fails
+`chamber_mono`; the crystal rows fail one or two crest gates by about 1 dB (the Beat's bloom is peaky, the Horn's
+bed helps). If the pick misses by under 1 dB, the one change is the glass 6 dB under the engine instead of 4 (its
+strikes are the peaks), which is still inside "within 6 dB".
+
+# Round 3, after
+
+All from stems, on the CPU (`combine.py`, then `page.js`). No bake.
+
+| | 1. Both | 2. Hand-over | 3. One voice |
+|---|---|---|---|
+| Shares alone, predicted | 53 / 28 / 19 | 55 / 27 / 18 | as 1 within 2 points |
+| Shares alone, measured | 48.4 / 32.2 / 19.4 | 49.6 / 31.4 / 19.0 | 49.7 / 30.6 / 19.7 |
+| Laptop keeps: predicted, measured | -8.7, -9.1 dB | -8.8, -8.9 dB | -8.7, -8.7 dB |
+| Horn over Beat between the waves (2.5 to 3.5 s) | 9.1 dB (predicted 5 to 20) | 6.9 dB | 9.1 dB |
+| Beat over Horn after the second landing (4.3 to 5.05 s) | 4.3 dB | 12.7 dB (predicted 18 at the peak) | 4.8 dB |
+| Beat over Horn after the first landing (1.25 to 1.75 s) | 11.4 dB (predicted 12) | 16.4 dB | 11.2 dB |
+| Ring over gap, alone | 11.8 dB | 12.5 dB | 11.4 dB |
+| Crest 3 to 6 s, alone | 16.7 dB | 18.1 dB | 16.7 dB |
+| Engine over bed, crystal / bright | 8.1 / 9.5 dB | 6.8 / 10.1 dB | 8.1 / 10.7 dB |
+| Bright mix over crystal mix, 600 Hz to 4 kHz | 12.1 dB | 12.0 dB | 11.8 dB |
+
+The references under the same rule: Horn 40.9 / 36.6 / 22.5 %, engine 15.6 dB over the bed; Beat 56.2 / 26.5 / 17.3 %,
+19.0 dB (crystal) and 23.8 dB (bright) over the bed. In every row the engine is 1.0 dB over the bed in its worst half
+second and the glass is 4.0 dB under the engine.
+
+**Hand-over.** The Horn ducks 11.3 dB at 4.5 s and 5.5 dB at 1.5 s (predicted 12 and 6 to 7). It is still 4.5 dB down at
+5.5 s (predicted back within 3 dB after a second): the Beat's tail holds it.
+
+**One voice.** Missed: I predicted the Horn captured at 46.7 +/- 0.3 Hz from 4.3 to 4.8 s. The Beat's line beside the
+Horn is a cluster whose centre moves: 47.0 Hz at the first landing, 48.1 Hz at the second (42 to 52 Hz band). The
+first version of the pull, proportional to the line's instantaneous level, did not lock at all (the level flutters
+to nothing several times a second); the pull now follows the line's level through a 30 ms rise and 250 ms fall.
+The Horn's own stem then reads 44.0 -> 47.2 Hz at 1.4 to 1.6 s (hit: a lean to the Beat's line), 48.05 and 47.43 Hz
+at 4.3 to 4.5 and 4.5 to 4.8 s (free: 47.65 and 48.72), 48.53 Hz at 5.1 to 5.5 s (free 49.71), 1.7 turns added by 6 s.
+The bottom (38 to 58 Hz) of the mix is 0.9 dB louder than in 1 (predicted 1 to 3). The throb I predicted would vanish
+(under 1.5 dB) is 21.5 dB against 23.5 in 1: it is the Beat's own flutter (26.3 dB alone), not the two beating.
+
+**Film meters** (18 s, the film's jump and wake after the hush). None passes. Crest per cue (0 to 3, 3 to 6, 6 to 9, 9
+to 12.55 s; gate 16 dB), crystal: Both 16.1, 17.2, 15.0, 15.3; Hand-over 16.2, 17.8, 17.6, 15.1; One voice 16.2,
+17.1, 17.0, 15.0; Horn 16.1, 13.9, 15.3, 16.1; Beat 16.8, 19.9, 21.1, 17.5. Bright: all fail `chamber_mono` (16.9 dB)
+and two to four crest gates. Predicted: one or two crest gates by about 1 dB under crystal, `chamber_mono` under
+bright: hit for Both, low for the other two.
+One small change for the pick (Both, crystal), tried and not kept, because none passes:
+- glass 6 dB under the engine: 15.9, 16.8 (the first passes, the second still fails);
+- Beat 3 dB over the Horn and glass 6 dB under: 16.4, 15.8 (the second passes, the first fails);
+- Beat level with the Horn and glass 6 dB under: 16.6, 15.1;
+- the mount stiffening under the Beat's own peaks (6 dB off the top of each bloom): 16.1 to 15.9, 17.4 to 17.1.
+
+**A flaw in the bed for this round.** The `hum` stem was baked with the lurch (0.25 x the swarm's light) and the `horn`
+stem without it, so at each ring the hum's bottom is up to 3.6 Hz above the Horn's for about a second. The hum is 8 dB
+under the engine. It needs one bake of the hum without the lurch.

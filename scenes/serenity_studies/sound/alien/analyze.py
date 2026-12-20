@@ -342,6 +342,14 @@ def mixes(out, names):
         row["crest_3_6_db"] = round(db(np.abs(x[3 * RATE:]).max() / rms(x[3 * RATE:])), 1)
         row["hit_lost_on_laptop_db"] = round(db(loudest(m, 3.8, 5.0, 0.4)["rms"]) - db(loudest(lap, 3.8, 5.0, 0.4)["rms"]), 1)
         if name.endswith("-alone"):
+            # The bottom of the roar: its note, and how much it throbs after the second landing.
+            low = signal.hilbert(signal.sosfiltfilt(signal.butter(4, (38, 58), fs=RATE, btype="bandpass", output="sos"), m))
+            phase = np.unwrap(np.angle(low))
+            hz = lambda a, b: round(float((phase[int(b * RATE)] - phase[int(a * RATE)]) / (2 * np.pi * (b - a))), 2)
+            row["bands_0_6"]["note_hz"] = {f"{a}-{b}": hz(a, b) for a, b in ((1.2, 1.4), (1.4, 1.6), (4.0, 4.3), (4.3, 4.8), (5.1, 5.5))}
+            level = signal.sosfiltfilt(signal.butter(2, 8, fs=RATE, output="sos"), np.abs(low))[int(4.3 * RATE):int(4.9 * RATE)]
+            row["bands_0_6"]["throb_db"] = round(db(level.max() / max(level.min(), 1e-12)), 1)
+            row["bands_0_6"]["bottom_4_3_4_8_dbfs"] = round(db(rms(low.real[int(4.3 * RATE):int(4.8 * RATE)])), 1)
             row["bands_0_6"]["envelope_250ms_db"] = envelope(m)
             row["bands_0_6"]["loudest_100ms"] = loudest(m)
             spectrogram(m, out / "spec" / f"{name}.webp", name)
