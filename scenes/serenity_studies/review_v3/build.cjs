@@ -190,24 +190,45 @@ const v3Deltas = {
   },
   cockpitBeauty: [
     {
-      id: 'cockpit-wide-R-dual-back',
-      label: '★ Serenity Dual-Chair Wide (Pulled Back)',
-      short: '★ Dual-Wide',
-      desc: 'NEW Serenity movie-reference dual-chair bridge: sculpted pilot & co-pilot bucket chairs (steel rear shells, chrome headrest posts, leather bolsters), unobstructed panoramic center windscreen (NO center vertical bar!), dual CRT consoles, control yokes, Wash’s dinosaurs & ghost hand on throttle.',
-      src: asset(path.join(insDir, 'probe/cockpit-wide-R-dual-back.png'), 'cockpit-wide-R-dual-back.png'),
+      id: 'cockpit-dual-wide-hero',
+      label: '★ Serenity Bridge Wide Hero (Frame 84)',
+      short: '★ Bridge Wide',
+      desc: 'NEW movie-reference Serenity dual-chair bridge (Codex gpt-6.3-astra ultra + Neon review ACCEPT): twin sculpted tan canvas-leather bucket seats with "LOCK SEAT IN FLIGHT" placards, angled corrugated Prussian-blue windscreen trusses, Chinese brow stencil, overhead dual CRTs, warm gooseneck lamps, sunken grated aisle + stacked equipment cases, Wash’s dinosaurs & ghost hand gripping the illuminated LAUNCH throttle.',
+      src: asset(path.join(insDir, 'probe/cockpit-dual-wide-hero.png'), 'cockpit-dual-wide-hero.png'),
     },
     {
-      id: 'cockpit-wide-R-dual',
-      label: '★ Serenity Dual-Chair Wide-R (Closer)',
-      short: 'Dual-Wide-R',
-      desc: 'Same rebuilt Serenity dual-chair bridge & panoramic windscreen at the closer R-b camera distance — frames the ghost hand, dinosaurs, and both chair shoulders tighter.',
-      src: asset(path.join(insDir, 'probe/cockpit-wide-R-dual.png'), 'cockpit-wide-R-dual.png'),
+      id: 'cockpit-dual-over-shoulder',
+      label: '★ Serenity Over-Shoulder Pull (Frame 84)',
+      short: '★ Over-Shoulder',
+      desc: 'Over-the-shoulder cinematic framing past the pilot’s chair onto Wash’s dinosaurs, illuminated LAUNCH throttle + ghost hand, dual glowing gauges, overhead CRTs, and the moonlit planet limb.',
+      src: asset(path.join(insDir, 'probe/cockpit-dual-over-shoulder.png'), 'cockpit-dual-over-shoulder.png'),
+    },
+    {
+      id: 'cockpit-dual-beat-44',
+      label: '★ Beat 1: T-Rex Ghost Flash (Frame 44)',
+      short: '★ Beat 44 (T-Rex)',
+      desc: 'Camera move start: symmetrical establishing dual-chair bridge framing as the ghost glow ignites Wash’s T-Rex on the pilot dash.',
+      src: asset(path.join(insDir, 'probe/cockpit-dual-beat-44.png'), 'cockpit-dual-beat-44.png'),
+    },
+    {
+      id: 'cockpit-dual-beat-124',
+      label: '★ Beat 2: Throttle Yank & Fire (Frame 124)',
+      short: '★ Beat 124 (Yank)',
+      desc: 'Camera move climax: pushes into the close-up hero pull as the ghost hand yanks the LAUNCH quadrant throttle to the stop and all 7 travel lamps blaze.',
+      src: asset(path.join(insDir, 'probe/cockpit-dual-beat-124.png'), 'cockpit-dual-beat-124.png'),
+    },
+    {
+      id: 'cockpit-dual-three-quarter',
+      label: 'Bridge 3/4 Interior Inspection (Frame 84)',
+      short: '3/4 Inspection',
+      desc: 'Oblique interior check showing sculpted chair pedestals, slatted grating, hydraulic copper pipes, stacked center cases, and zero clipping.',
+      src: asset(path.join(insDir, 'probe/cockpit-dual-three-quarter.png'), 'cockpit-dual-three-quarter.png'),
     },
     {
       id: 'cockpit-wide-R',
-      label: 'Before: Wide-R (Single Box Chair)',
-      short: 'Old Wide-R',
-      desc: 'Previous single-seat blockout for A/B comparison.',
+      label: 'Before: Old Single-Box Wide-R',
+      short: 'Before (Old)',
+      desc: 'Original single-seat blockout for A/B comparison.',
       src: asset(path.join(cockpitBeautyDir, 'cockpit-wide-R.png'), 'cockpit-wide-R.png'),
     },
     {
@@ -1006,7 +1027,7 @@ document.getElementById('insert-videos').innerHTML = [
 (function mountCockpit() {
   const host = document.getElementById('cockpit-selector');
   const items = DATA.v3Deltas.cockpitBeauty;
-  let activeId = 'cockpit-wide-R-dual-back';
+  let activeId = 'cockpit-dual-wide-hero';
   let splitMode = false;
 
   const ctrl = document.createElement('div');
