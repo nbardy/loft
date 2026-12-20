@@ -45,6 +45,7 @@ fn sunlight(p:vec3f)->f32 {
     var area=plume().y*radius*radius;
     var pale=mote.d.w;
     let i=idx/6u;
+    if {{CLOUDS}}().w==14. && i<147456u {return hidden();}
     if i<98304u && Flights[i].record.z>=4. {
         let m=Flights[i].record.y*(1360./393216.);
         // Detached dust contributes its entire weight to the volume.
@@ -70,7 +71,7 @@ fn sunlight(p:vec3f)->f32 {
     let local=3.*(unit*offset.x*footprint.x+transverse*offset.y*footprint.y);
     let pos=project(p+local.x*c.right+local.y*c.up);
     let light=sunlight(p)*mix(1.,light_at(p).z,weight)*floor_transmittance(p);
-    let current=select(0.,1.,!diving() && {{CURRENT}}().x>.5 && idx/6u>=98304u);
+    let current=select(0.,1.,!diving() && {{CURRENT}}().x>.5 && i>=98304u && i<147456u);
     let gleam=current*plume().z*(.21+.67*pow(saturate(.5-.5*dot(c.back,key())),6.))*pow(saturate(pale-.18),3.);
     let tau=area/(footprint.x*footprint.y);
     let dose=vec4f(pale*(1.-light),pale*light+gleam,length(relative)*.01,1.)*tau;

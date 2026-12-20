@@ -93,6 +93,8 @@ fn suspend(p:vec3f,mass:f32,layer:u32){
     if atomicLoad(&DustDensity[flag])==0u {atomicStore(&DustDensity[flag],1u);}
     deposit_cloud(p,mass,layer);
 }
+fn jaw_pressure()->f32 {return {{CONTACT}}();}
+{{NEIGHBOURS}}
 {{HOPS}}
 @compute @workgroup_size(128) fn transit(@builtin(global_invocation_id) id:vec3u){
     let i=id.x;

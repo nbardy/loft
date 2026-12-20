@@ -1315,3 +1315,25 @@ plan('pumice',moments51.flatMap(t=>[.37,.572,.784,1].map(repose=>[
  t+' s    /    '+repose+' friction',{...stern51,cloud_view:12,repose},t])),'834x554')
 plan('ochre',moments51.flatMap(t=>[[7,.103],[7,1.136],[8,.642],[11,.986]].map(([stock,sun])=>[
  t+' s    /    '+papers[stock-7].name+' '+Math.round(sun*57.296)+' deg',{...gust51,stock,sun},t])),'1072x574')
+
+const contact52={...gust51,reach:14.73,bias:.494,row_depth:2.74,jaw_load:.84,splay:.8,closeup:2,height:20.86,pan:-.037,rise:.139,
+ eye_m:6.487,elevation:0,focal_mm:45.76,yaw:-1.335,sun:1.64,altitude:.362,stock:7,intake_dust:.436,foredune:0,grain:.386,saltation:1.33}
+logTables('scoopproof',{...contact52,rays:2,reflection_rays:2,grain:0,diffusion:0},[
+ ['Unloaded',{jaw_load:0},7.625,'SandPatch LandingGrid Sources Pressure AirGrains'],
+ ['Main',{},7.625,'SandPatch Pressure JawPrint ForcedGrid LandingGrid Sources AirGrains'],
+ ['Lighter',{jaw_load:.42},7.625,'Pressure JawPrint SandPatch'],
+ ['Strain',{splay:.17},8.24,'Pressure JawPrint SandPatch'],
+ ['Turn',{yaw:-2.54,sun:-1.951},7.625,'Pressure AirGrains'],
+ ['Short',{reach:5.35},7.625,'Pressure JawPrint'],
+ ['Long',{reach:15.98,jaw_load:1.4},7.625,'Pressure SandPatch'],
+ ['Again',{},7.625,'SandPatch Pressure JawPrint AirGrains']
+],'376x238')
+const at52=[6.984,7.154,7.361,7.672,8.174,8.735,9.438,10.128]
+plan('scoop',at52.flatMap(t=>[[0,0],[.84,0],[.84,13],[.84,14]].map(([jaw_load,cloud_view])=>[
+ t+' s    /    '+(!jaw_load?'Control':cloud_view===13?'Pressure':cloud_view===14?'Surface':'Loaded'),{...contact52,jaw_load,cloud_view},t])),'912x617')
+plan('debit',[7.163,7.349,7.722,8.32,9.056,9.582].flatMap(t=>[10.83,12.935,14.73,15.98].map(reach=>[
+ t+' s    /    '+reach+' m',{...contact52,reach,cloud_view:13,grain:0,diffusion:0},t])),'860x614')
+plan('dredge',[7.146,7.363,7.758,8.288,8.717,9.468].flatMap(t=>[0,.37,.84,1.42].map(jaw_load=>[
+ t+' s    /    '+jaw_load+' load',{...contact52,yaw:-2.485,eye_m:7.316,stock:8,height:17.51,rise:.081,sun:.36,altitude:.41,jaw_load},t])),'952x613')
+plan('basin',[6.981,7.343,7.653,8.113,8.556,9.133].flatMap(t=>[-2.92,-2.249,-1.586,-.894,-.208].map(yaw=>[
+ t+' s    /    '+Math.round(yaw*57.296)+' deg',{...contact52,yaw,eye_m:3.884,height:14.63,focal_mm:35.46,rise:.15,sun:1.177,stock:8},t])),'803x547')

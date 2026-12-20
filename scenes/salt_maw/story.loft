@@ -289,9 +289,11 @@ param dust_height_m: f = 2.4 in 0.35..8
 param phase_g: f = 0.48 in -0.55..0.86
 param gusts: f = 0.78 in 0..1.8
 fn low_layer() -> v4 { [dust_path_m*sand,dust_height_m,phase_g,gusts] }
-param cloud_view: f = 0 in 0..12
+param cloud_view: f = 0 in 0..14
 fn fog_settings() -> v4 { [suspension,opacity,backlight,cloud_view] }
 param splay: f = 0.8 in 0..0.93
+param jaw_load: f = 0 in 0..1.5
+fn contact_scale() -> f { jaw_load }
 param crust: f = 1.2 in 0..2
 param gather: f = 0.76 in 0..1
 param intake_dust: f = 0.44 in 0..1.5
@@ -388,7 +390,7 @@ schedule Main {
   table(LandingGrid,row: PrintRow,capacity: 961849)
   table(Flights,row: Ejection,capacity: 147456)
   pass wind_changed reads [FrameUniform] writes [FlightStamp] {
-    dispatch("weather_key.wgsl","mark",1,sheet: sheet_launch,separation: separation,coating: coating,domain: domain,weather: weather,rest: rest_pose,rig: rig,dive: dive,push: push,body: body,bands: bands,contour: contour,flex: flex,replacement: replacement,
+    dispatch("weather_key.wgsl","mark",1,sheet: sheet_launch,separation: separation,coating: coating,contact: contact_scale,domain: domain,weather: weather,rest: rest_pose,rig: rig,dive: dive,push: push,body: body,bands: bands,contour: contour,flex: flex,replacement: replacement,
       stage: stage,valves: valves,form: build_form,character: character,wear: erosion,profiles: profiles,structure: structure,hood: hood,flight: flight,dentition: dentition,mixing: blend_beds)
   }
   pass empty_grid reads [FrameUniform,FlightStamp] writes [LandingGrid] {
@@ -429,10 +431,22 @@ schedule Main {
     dispatch("pressure.wgsl","sweep",7512,domain: domain,stage: stage,push: push,deposit: "deposit.wgsl",
       noise: "../../stdlib/noise/value3.wgsl")
   }
-  pass spread_pressure reads [FrameUniform,FlightStamp,LandingGrid,Pressure] writes [ForcedGrid] {
-    dispatch("push.wgsl","push",7512,stage: stage)
+  receiving_patch(domain,weather,forcing,"deposit.wgsl","initial_deposit.wgsl",LandingGrid,FlightStamp)
+  table(JawPrint,row: Setting,capacity: 313920)
+  pass lip_load reads [FrameUniform,FlightStamp,BurrowSpine,SandPatch,SandHistory,SpringLag] writes [Pressure,JawPrint] {
+    dispatch("impress.wgsl","press",4905,arc: arc,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,
+      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",anatomy: "anatomy.wgsl",ovalize: "../../stdlib/motion/ovalize.wgsl",body: body,bands: bands,replacement: replacement,contour: contour,
+      lag: "../../stdlib/motion/inertia_sample.wgsl",follow: "follow_tip.wgsl",flex: flex,profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",dentition: dentition,
+      domain: domain,weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
+      terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
-  receiving_patch(domain,weather,forcing,"deposit.wgsl","returns.wgsl",ForcedGrid,FlightStamp)
+  pass spread_pressure reads [FrameUniform,FlightStamp,LandingGrid,Pressure] writes [ForcedGrid] {
+    dispatch("push.wgsl","push",7512,stage: stage,neighbours: "pressure_neighbours.wgsl")
+  }
+  pass loaded_bed reads [FrameUniform,ForcedGrid,FlightStamp] writes [SandPatch,SandKey] {
+    dispatch("../../stdlib/physics/sand_patch.wgsl","settle",1,domain: domain,controls: weather,loads: forcing,
+      library: "deposit.wgsl",source: "returns.wgsl",noise: "../../stdlib/noise/value3.wgsl")
+  }
   table(Sources,row: Setting,capacity: 49152)
   pass debit reads [FrameUniform,FlightStamp] writes [Sources] {
     dispatch("sources.wgsl","debit",1,domain: domain,weather: weather,deposit: "deposit.wgsl",
@@ -456,7 +470,7 @@ schedule Main {
   pass drift reads [FrameUniform,SandHistory,BurrowSpine,SandPatch,Flights,Sources,Pressure] writes [DustDensity,AirGrains] {
     dispatch("transit.wgsl","transit",1728,mass: "cloud_mass.wgsl",arc: arc,stage: stage,valves: valves,clouds: fog_settings,feeding: feeding,current: current,
       separation: separation,disperse: "disperse.wgsl",drag: "../../stdlib/physics/sand_drag.wgsl",
-      saltation: loose_grains,hops: "saltation.wgsl",
+      saltation: loose_grains,contact: contact_scale,hops: "saltation.wgsl",neighbours: "pressure_neighbours.wgsl",
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",plume: plume,outer: outer_box,grid: "voxel.wgsl",
       domain: domain,weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
       terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
@@ -587,12 +601,12 @@ schedule Main {
       score: "score.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",sun: "sun.wgsl",
       clouds: fog_settings,plume: plume,outer: outer_box,grid: "voxel.wgsl",volume: "volume.wgsl",noise: "../../stdlib/noise/value3.wgsl",current: current)
   }
-  pass develop reads [FrameUniform,Grade,ViewFrame,HazeField,ProbeHits,RimTrace,LayerLight,Plate,Z,GrainLayer,Negative] writes [Negative] {
+  pass develop reads [FrameUniform,Grade,ViewFrame,HazeField,ProbeHits,RimTrace,LayerLight,Pressure,ForcedGrid,Plate,Z,GrainLayer,Negative] writes [Negative] {
     draw("air.wgsl","screen","print_plate",vertices: 3,cull: none,mode: mode,current: current,layout: "probe.wgsl",
       box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,
       rig: softboxes,integration: integration,linear: scene_light,sheet: sheet_launch,
       country: country,wind: sweep,hills: "landscape.wgsl",veil: "crest_dust.wgsl",
-      weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",clouds: fog_settings,plume: plume,outer: outer_box,grid: "voxel.wgsl",volume: "volume.wgsl",
+      weather: weather,domain: domain,mixing: blend_beds,deposit: "deposit.wgsl",clouds: fog_settings,plume: plume,outer: outer_box,grid: "voxel.wgsl",volume: "volume.wgsl",
       stops: stops,stage: stage,valves: valves,film: film,grade: "grade.wgsl",ink: ink,press: "screenprint.wgsl",
       score: "score.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",sun: "sun.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }

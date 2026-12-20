@@ -15,7 +15,7 @@ fn hop(start:vec2f,shift:vec2f,birth:f32,life:f32,t:f32)->vec3f {
 }
 fn saltation(id:u32,t:f32) {
     let strength={{SALTATION}}()*bed_mix();
-    if !diving() || strength<=0. || t<6.55 {return;}
+    if (!diving() && jaw_pressure()<=0.) || strength<=0. || t<6.55 {return;}
     let sample=id-147456u;
     let cell=sample%3072u;
     let last=min(312u,u32(t*24.)+1u);
@@ -28,14 +28,12 @@ fn saltation(id:u32,t:f32) {
     let u=(t-birth)/life;
     if u<=0. || u>=1. {return;}
     let origin=vec2i(i32(cell%64u),i32(cell/64u));
-    let neighbours=array(vec2i(-4,0),vec2i(4,0),vec2i(0,-4),vec2i(0,4),
-        vec2i(-3,-3),vec2i(3,-3),vec2i(-3,3),vec2i(3,3));
     let pressure=rate(row);
     let slip=max(0.,-SandPatch[row].y);
     var volume=slip;
     var prefix:array<f32,8>;
     for(var j=0u;j<8u;j++){
-        let q=origin+neighbours[j];
+        let q=origin+pressure_offset(j,diving());
         if all(q>=vec2i(0)) && all(q<vec2i(64,48)){
             let flux=pressure-rate(3072u*tick+u32(q.y*64+q.x));
             volume+=f32(max(0,flux))/65536.;
@@ -53,7 +51,7 @@ fn saltation(id:u32,t:f32) {
     } else {
         for(var j=0u;j<8u;j++){
             if which<prefix[j] {
-                shift=vec2f(neighbours[j])*grid.z*(.41+.59*rnd(k+5u));
+                shift=vec2f(pressure_offset(j,diving()))*grid.z*(.41+.59*rnd(k+5u));
                 break;
             }
         }

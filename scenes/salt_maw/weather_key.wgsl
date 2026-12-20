@@ -5,7 +5,7 @@
         {{VALVES}}(),{{FORM}}(),{{CHARACTER}}(),{{PROFILES}}(),{{FLIGHT}}());
     let marks=vec2f({{DENTITION}}().z,{{MIXING}}());
     var same=FlightStamp[9].y==playing && all(FlightStamp[9].zw==marks) && all(FlightStamp[10]=={{STRUCTURE}}())
-        && all(FlightStamp[11]=={{DIVE}}()) && all(FlightStamp[12].xyz==vec3f({{PUSH}}(),{{WEAR}}(),{{DENTITION}}().x))
+        && all(FlightStamp[11]=={{DIVE}}()) && all(FlightStamp[12]==vec4f({{PUSH}}(),{{WEAR}}(),{{DENTITION}}().x,{{CONTACT}}()))
         && all(FlightStamp[13]=={{CONTOUR}}()) && all(FlightStamp[14]=={{FLEX}}())
         && all(FlightStamp[15]=={{HOOD}}()) && all(FlightStamp[16]=={{REPLACEMENT}}())
         && all(FlightStamp[17]=={{BODY}}()) && all(FlightStamp[18]==vec4f({{BANDS}}(),{{SEPARATION}}()))
@@ -19,7 +19,7 @@
     FlightStamp[9]=vec4f(select(1.,0.,same),playing,marks);
     FlightStamp[10]={{STRUCTURE}}();
     FlightStamp[11]={{DIVE}}();
-    FlightStamp[12]=vec4f({{PUSH}}(),{{WEAR}}(),{{DENTITION}}().x,0);
+    FlightStamp[12]=vec4f({{PUSH}}(),{{WEAR}}(),{{DENTITION}}().x,{{CONTACT}}());
     FlightStamp[13]={{CONTOUR}}();
     FlightStamp[14]={{FLEX}}();
     FlightStamp[15]={{HOOD}}();

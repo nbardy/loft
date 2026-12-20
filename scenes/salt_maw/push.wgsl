@@ -6,18 +6,18 @@
 @group(1) @binding(2) var<storage,read> LandingGrid:array<u32>;
 @group(1) @binding(3) var<storage,read> Pressure:array<u32>;
 fn change(i:u32)->i32 {return i32(Pressure[i])-i32(Pressure[i-3072u]);}
+{{NEIGHBOURS}}
 @compute @workgroup_size(128) fn push(@builtin(global_invocation_id) id:vec3u) {
     if FlightStamp[9].x<.5 {return;}
     let i=id.x;
     let t=i/3072u;
     var net=0;
-    if t>=156u && t<=306u && {{STAGE}}().x>2.5 {
+    let arch={{STAGE}}().x>2.5;
+    if t>=156u && t<=306u && (arch || FlightStamp[12].w>0.) {
         let home=change(i);
         let p=vec2i(i32(i%64u),i32((i/64u)%48u));
-        let neighbours=array(vec2i(-4,0),vec2i(4,0),vec2i(0,-4),vec2i(0,4),
-            vec2i(-3,-3),vec2i(3,-3),vec2i(-3,3),vec2i(3,3));
         for(var j=0u;j<8u;j++){
-            let q=p+neighbours[j];
+            let q=p+pressure_offset(j,arch);
             if all(q>=vec2i(0)) && all(q<vec2i(64,48)) {
                 net+=change(3072u*t+u32(q.y*64+q.x))-home;
             }

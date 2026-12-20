@@ -1,4 +1,6 @@
 @group(1) @binding(5) var<storage,read> LayerLight:array<vec4f>;
+@group(1) @binding(6) var<storage,read> Pressure:array<u32>;
+@group(1) @binding(7) var<storage,read> ForcedGrid:array<vec2u>;
 fn layer_settings()->vec4f{return {{LAYER}}();}
 {{BOX}}
 {{LOW}}
@@ -129,6 +131,20 @@ fn rim_trace(uv:vec2f)->vec4f {
     let bed=mix(ink,sun,smoothstep(3.,3.2,h));
     return vec4f(mix(bed,vec3f(.95,.76,.39),.84*line+.058*grid),1.);
 }
+fn impression(uv:vec2f,t:f32)->vec4f {
+    let domain={{DOMAIN}}();
+    let xz=BITE+(uv-.5)*vec2f(42.,30.);
+    let q=vec2f(31.5,23.5)+(xz-domain.xy)/domain.z;
+    let ij=vec2u(clamp(round(q),vec2f(0),vec2f(63,47)));
+    let k=ij.x+64u*ij.y+3072u*u32(round(24.*t));
+    let pressure=f32(Pressure[k])/(8192.*domain.z*domain.z);
+    let change=f32(bitcast<i32>(ForcedGrid[k].y))/65536.;
+    let base=mix(vec3f(.064,.048,.041),vec3f(.98,.36,.089),1.-exp(-1.5*pressure));
+    let tint=select(vec3f(1.,.85,.58),vec3f(.2,.67,.86),change<0.);
+    let lines=abs(fract(q+.5)-.5);
+    let tile_light=.029*(1.-smoothstep(.47,.5,max(lines.x,lines.y)));
+    return vec4f(mix(base,tint,1.-exp(-3.5*abs(change)))+tile_light,1.);
+}
 @fragment fn print_plate(@builtin(position) p:vec4f)->@location(0) vec4f {
     let ix=vec2i(p.xy);
     // An untouched colour pixel still holds the previous view. The depth
@@ -175,6 +191,7 @@ fn rim_trace(uv:vec2f)->vec4f {
     let t=event_time();
     let st=stage_settings();
     let clouds={{CLOUDS}}();
+    if clouds.w==13. {return impression(uv,t);}
     // A calibrated slice through the approaching clouds. Preserve the
     // inverse for the third component so empty space prints black.
     if clouds.w>=9.5 && clouds.w<11.5 {
@@ -206,6 +223,10 @@ fn rim_trace(uv:vec2f)->vec4f {
         case 12u:{
             let backing=select(vec3f(.021,.016,.015),.127*src.rgb,z<1.);
             return vec4f(mix(backing,deposit.xyz/denom,1.-exp(-4.*deposit.w)),1.);
+        }
+        case 14u:{
+            let backing=select(vec3f(.021,.016,.015),.13*src.rgb,z<1.);
+            return vec4f(mix(backing,vec3f(1.,.71,.32),1.-exp(-190.*deposit.w)),1.);
         }
         case 6u:{
             let packed=min(65534u,u32(round(65535.*deposit.w/(.33+deposit.w))));
