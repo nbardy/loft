@@ -265,6 +265,24 @@ impl Loader<'_> {
     fn targets(&self, parts: &[&str], importing: &Path, span: Span) -> Res<Vec<PathBuf>> {
         let root = &self.graph.root;
         let under = |mut path: PathBuf, components: &[&str]| { path.extend(components); path.with_extension("loft") };
+        let supers = parts.iter().take_while(|&&p| p == "super").count();
+        if supers > 0 {
+            let Some((first, rest)) = parts[supers..].split_first() else {
+                return Err(Diag::new(Code::E011, span, format!("incomplete import {}", parts.join("::")), "name a module after `super::`"));
+            };
+            let mut base = importing.parent().ok_or_else(|| {
+                Diag::new(Code::E011, span, "cannot resolve `super::` from rootless path", "import from a file inside the workspace")
+            })?;
+            for _ in 0..supers {
+                base = base.parent().ok_or_else(|| {
+                    Diag::new(Code::E011, span, format!("too many `super::` segments in {}", parts.join("::")), "stay within the workspace directory")
+                })?;
+            }
+            if importing.starts_with(root) && !base.starts_with(root) {
+                return Err(Diag::new(Code::E011, span, format!("import {} escapes the workspace root", parts.join("::")), "keep relative imports inside the workspace"));
+            }
+            return Ok(vec![under(base.join(first), rest)]);
+        }
         let aliases: &[&str] = match parts {
             ["stdlib", first, rest @ ..] => return Ok(vec![under(root.join("stdlib").join(first), rest)]),
             ["self", first, rest @ ..] => return Ok(vec![under(importing.with_file_name(first), rest)]),
@@ -278,7 +296,7 @@ impl Loader<'_> {
             ["std", "light"] => &["lighting/world", "lighting/emitters", "sky/environment", "integrators/direct", "materials/bsdf"],
             ["std", "noise"] => &["noise/value"],
             ["std", "math" | "color" | "quant"] => &[],
-            _ => return Err(Diag::new(Code::E011, span, format!("unsupported import {}", parts.join("::")), "start a module path with stdlib:: or self::")),
+            _ => return Err(Diag::new(Code::E011, span, format!("unsupported import {}", parts.join("::")), "start a module path with stdlib::, self::, or super::")),
         };
         Ok(aliases.iter().map(|part| root.join(format!("stdlib/{part}.loft"))).collect())
     }

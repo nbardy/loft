@@ -301,9 +301,11 @@ fn exec_sibling(name: &str, subcommand: &str, args: &[String]) -> Result<ExitCod
     child.status().map(|s| s.code().map_or(ExitCode::FAILURE, |c| ExitCode::from(c as u8))).map_err(err)
 }
 
-const HELP: &str = "usage: loft spec|build|check|inspect|show|still|play|bench|clip|gate|load|render|profile|controls|fmt|fork|docs|context|diff|lint
+const HELP: &str = "usage: loft spec|build|check|wgsl-check|test-gpu|inspect|show|still|play|bench|clip|gate|load|render|profile|controls|fmt|fork|docs|context|diff|lint
   loft spec [TOPIC] [--json] [--tokens]  Token-budgeted spec cards (core + 7 lazy topics).
   loft check SCENE [--json] [--offline]  Compile, L0/L1 static+spatial audit, and scheduled checks.
+  loft wgsl-check [--json] [--forbid-holes] [--features LIST] FILE_OR_DIR ...  Validate standalone WGSL modules.
+  loft test-gpu [--json] [--offline] SCENE_OR_DIR ...  Run GPU tests (alias: `loft test --gpu`).
   loft build SCENE -o FILE.loftb [--size WxH] [--target portable|native|webgpu-baseline|metal-m4|vulkan-rtx] [--det-only] [--manifest FILE.json]
   loft render SCENE --out FRAME.webp [--size WxH] [--variant fastest|portable|det-only] [--table NAME=FILE.bin]... [--preroll PASS=COUNT] [--repeat FIRST..LAST=COUNT]
   loft docs [TOPIC] | loft context       Spec cards and public stdlib signatures.";
@@ -314,6 +316,8 @@ fn dispatch(mut args: Vec<String>) -> Result<ExitCode, Failure> {
         Some("spec") => return context::run_spec(&args[1..]).map(|()| ExitCode::SUCCESS),
         Some("context" | "docs") => return context::run(&args).map(|()| ExitCode::SUCCESS),
         Some("fork") => return fork::run(&args[1..]).map(|()| ExitCode::SUCCESS),
+        Some("wgsl-check") => return loft_cli::wgsl_check::run(&args[1..]).map(|()| ExitCode::SUCCESS),
+        Some("test-gpu" | "test") => return loft_cli::test_gpu::run(&args[1..]).map(|()| ExitCode::SUCCESS),
         Some(_) | None => {}
     }
     let mut parsed = args.clone();

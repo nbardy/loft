@@ -101,8 +101,12 @@ fn evaluate_rows(p: &Prog<'_>, types: &[Ty], src: &crate::source::Graph, opts: &
             let col = k.row.iter().position(|f| f.name.name == *field).ok_or_else(|| Diag::new(Code::E602, k.name.span, "snapshot field is absent", "sample the current row layout"))?;
             let rf = &k.row[col];
             let ty = ck.resolve(&rf.ty, true)?;
-            let width = ty.words().expect("checked row field") as usize;
-            if ev.tables[t].len().checked_mul(width) != Some(values.len()) { return fail(Code::E602, rf.name.span, "motion field size differs from build", "sample the same scene and parameter values"); }
+            let width = ty.words().ok_or_else(|| {
+                Diag::new(Code::E602, rf.name.span, format!("motion field `{}` has non-storable type `{ty}`", rf.name.name), "use a scalar, vector, point, frame or Xform column")
+            })? as usize;
+            if width == 0 || ev.tables[t].len().checked_mul(width) != Some(values.len()) {
+                return fail(Code::E602, rf.name.span, "motion field size differs from build", "sample the same scene and parameter values");
+            }
             for (i, words) in values.chunks_exact(width).enumerate() {
                 let value = unpack_field(&ty, words).ok_or_else(|| Diag::new(Code::E602, rf.name.span, "invalid or nonfinite motion result", "guard the law expression"))?;
                 if let Some(range) = &rf.range { ev.validate_range(&rf.name, range, as_f32(value.clone(), rf.name.span)?, rf.name.span)?; }

@@ -48,7 +48,14 @@ impl Group {
                 });
                 t.resource.bind_slot(e, logical, self.range(e.binding, logical), &limits, parity_slot)
             }).collect::<Result<Vec<_>>>()?;
-            let entries: Vec<_> = self.slots.iter().zip(&handles).map(|((e, _), h)| wgpu::BindGroupEntry { binding: e.binding, resource: h.binding() }).collect();
+            let view_refs: Vec<Vec<&wgpu::TextureView>> = handles.iter().map(|h| match h {
+                interop::Bound::ImageArray(views) => views.iter().collect(),
+                interop::Bound::Buffer(_) | interop::Bound::Image(_) | interop::Bound::Sampler(_) | interop::Bound::AccelerationStructure(_) => Vec::new(),
+            }).collect();
+            let entries: Vec<_> = self.slots.iter().zip(&handles).zip(&view_refs).map(|(((e, _), h), refs)| wgpu::BindGroupEntry {
+                binding: e.binding,
+                resource: h.binding_with_array(refs),
+            }).collect();
             Ok(bindings::group(d, &self.layout, &entries))
         }).collect::<Result<Vec<_>>>()?;
         self.cached = Some((epoch, variants));
@@ -127,6 +134,15 @@ impl ComputeCache {
                 for (slot, table) in slots {
                     let range = ranges.remove(&(id, group, slot.binding));
                     if range.is_some() && !matches!(slot.ty, wgpu::BindingType::Buffer { .. }) { return Err(RunnerError::AbiMismatch); }
+                    if slot.count.is_some() {
+                        let ok = match slot.ty {
+                            wgpu::BindingType::Texture { .. } => d.features().contains(wgpu::Features::TEXTURE_BINDING_ARRAY),
+                            wgpu::BindingType::StorageTexture { .. } => d.features().contains(wgpu::Features::TEXTURE_BINDING_ARRAY | wgpu::Features::STORAGE_RESOURCE_BINDING_ARRAY),
+                            wgpu::BindingType::Buffer { .. } | wgpu::BindingType::Sampler(_)
+                            | wgpu::BindingType::AccelerationStructure { .. } | wgpu::BindingType::ExternalTexture => false,
+                        };
+                        if !ok { return Err(RunnerError::Unsupported("texture binding arrays")); }
+                    }
                     match slot.ty {
                         wgpu::BindingType::Buffer { .. } => {
                             let (logical, usage) = usages[table];
@@ -134,8 +150,15 @@ impl ComputeCache {
                             interop::buffer_range(logical, usage, logical, off, sz, slot, &limits)?;
                         }
                         wgpu::BindingType::StorageTexture { format, access, .. } => interop::storage_access(d.features(), adapter, format, access)?,
+                        wgpu::BindingType::AccelerationStructure { vertex_return: true }
+                            if !d.features().contains(wgpu::Features::EXPERIMENTAL_RAY_HIT_VERTEX_RETURN) =>
+                        {
+                            return Err(RunnerError::Unsupported("ray-hit vertex return"));
+                        }
                         wgpu::BindingType::Sampler(_) | wgpu::BindingType::Texture { .. }
-                        | wgpu::BindingType::AccelerationStructure { .. } | wgpu::BindingType::ExternalTexture => {}
+                        | wgpu::BindingType::AccelerationStructure { vertex_return: false }
+                        | wgpu::BindingType::AccelerationStructure { vertex_return: true }
+                        | wgpu::BindingType::ExternalTexture => {}
                     }
                 }
             }
@@ -165,7 +188,11 @@ impl ComputeCache {
         let fixed = bindings::group_resources(d, &layout, &[frame.as_entire_binding(), input_buffer.as_entire_binding(), param_buffer.as_entire_binding(), step_binding]);
         #[allow(clippy::mutable_key_type)]
         let (mut layouts, mut pipelines) = (HashMap::new(), HashMap::new());
-        let mut link = |id, slots: schedule::Slots| {
+        let mut link = |id, slots: schedule::Slots, immediate_size: u32| -> Result<_> {
+            if immediate_size > 0 {
+                if !d.features().contains(wgpu::Features::IMMEDIATES) { return Err(RunnerError::Unsupported("immediate/push constants")); }
+                if immediate_size > limits.max_immediate_size { return Err(RunnerError::Capacity); }
+            }
             let mut pp_writes = BTreeSet::new();
             let groups: Vec<_> = slots.into_iter().enumerate().map(|(index, slots)| {
                 let entries: Vec<_> = slots.iter().map(|(e, _)| *e).collect();
@@ -179,8 +206,10 @@ impl ComputeCache {
             }).collect();
             let bgls: Vec<_> = std::iter::once(Some(&layout)).chain(groups.iter().map(|g| Some(&g.layout))).collect();
             let key: Vec<_> = groups.iter().map(|g| g.layout.clone()).collect();
-            let pl = pipelines.entry(key).or_insert_with(|| d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &bgls, immediate_size: 0 })).clone();
-            (groups, pl, pp_writes)
+            let pl = pipelines.entry((key, immediate_size)).or_insert_with(|| {
+                d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &bgls, immediate_size })
+            }).clone();
+            Ok((groups, pl, pp_writes))
         };
         let mut in_loop_passes = BTreeSet::new();
         collect_in_loop(&schedule.order, false, &mut in_loop_passes);
@@ -188,13 +217,13 @@ impl ComputeCache {
         let (mut passes, mut linked, mut recipes, mut renders, mut unique) = (BTreeMap::new(), Vec::new(), Vec::new(), Vec::new(), HashMap::new());
         for (id, pass) in schedule.passes {
             match pass {
-                schedule::Pass::Kernel { module, entry, work, slots } => {
-                    let (groups, layout, pp_writes) = link(id, slots);
+                schedule::Pass::Kernel { module, entry, work, slots, immediate_size } => {
+                    let (groups, layout, pp_writes) = link(id, slots, immediate_size)?;
                     let index = *unique.entry((module, entry.clone(), layout.clone())).or_insert_with(|| { recipes.push((module, entry.clone(), layout.clone())); recipes.len() - 1 });
                     linked.push((id, groups, pp_writes.into_iter().collect::<Vec<_>>(), work, index));
                 }
                 schedule::Pass::Draw(spec, slots, uses_step) => {
-                    let (groups, layout, mut pp_writes) = link(id, slots);
+                    let (groups, layout, mut pp_writes) = link(id, slots, spec.immediate_size)?;
                     for t in &spec.targets.colors { if pp_tables.contains(&t.table) { pp_writes.insert(t.table); } }
                     if let Some(depth) = &spec.targets.depth && depth.write && pp_tables.contains(&depth.table) { pp_writes.insert(depth.table); }
                     let pp_draw_bufs = spec.draws.iter().any(|d| {
@@ -251,18 +280,65 @@ impl ComputeCache {
     }
 }
 
+fn naga_module_digest(id: ModuleId, ir: &naga::Module) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(&id.0.to_le_bytes());
+    hasher.update(&(ir.entry_points.len() as u64).to_le_bytes());
+    for ep in &ir.entry_points {
+        hasher.update(&(ep.name.len() as u64).to_le_bytes());
+        hasher.update(ep.name.as_bytes());
+        hasher.update(format!("{:?}", ep.stage).as_bytes());
+        for s in ep.workgroup_size { hasher.update(&s.to_le_bytes()); }
+    }
+    hasher.update(&(ir.functions.len() as u64).to_le_bytes());
+    hasher.update(&(ir.global_variables.len() as u64).to_le_bytes());
+    hasher.update(&(ir.types.len() as u64).to_le_bytes());
+    *hasher.finalize().as_bytes()
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn hot_swap_naga_module(
+    device: &wgpu::Device,
+    adapter: Option<&wgpu::Adapter>,
+    cache: Option<&wgpu::PipelineCache>,
+    clock: Option<fn() -> Duration>,
+    inst: &mut Instance,
+    module: ModuleId,
+    ir: naga::Module,
+    fallback_wgsl: Option<&str>,
+) -> Result<()> {
+    let mut decl = inst.decl.clone();
+    let m = decl.modules.iter_mut().find(|m| m.id == module).ok_or(RunnerError::UnknownResource)?;
+    m.target = ShaderTarget::NagaIr;
+    (m.bytes, m.hash) = match fallback_wgsl {
+        Some(wgsl) => (Box::<[u8]>::from(wgsl.as_bytes()), *blake3::hash(wgsl.as_bytes()).as_bytes()),
+        None => (Box::<[u8]>::default(), naga_module_digest(module, &ir)),
+    };
+    let mut supplied = inst.naga_modules.clone();
+    supplied.insert(module, ir);
+    let mut replacement = ComputeCache::prepare(
+        device, &decl, &inst.execution, adapter, cache, None, clock, supplied.clone(), &inst.inactive_passes,
+    )?;
+    replacement.params.copy_from(&inst.compute.params);
+    (inst.decl, inst.compute, inst.naga_modules) = (decl, replacement, supplied);
+    Ok(())
+}
+
 fn shader_sources(d: &wgpu::Device, blobs: &[ModuleBlob], mut shaders: BTreeMap<ModuleId, schedule::Shader>) -> Result<Vec<(ModuleId, wgpu::ShaderSource<'static>)>> {
     let browser = cfg!(target_arch = "wasm32") && d.adapter_info().backend == wgpu::Backend::BrowserWebGpu;
     blobs.iter().map(|blob| {
         let shader = shaders.remove(&blob.id).ok_or(RunnerError::AbiMismatch)?;
-        if browser && blob.target == ShaderTarget::Wgsl {
-            return Ok((blob.id, wgpu::ShaderSource::Wgsl(std::str::from_utf8(&blob.bytes).map_err(|_| RunnerError::AbiMismatch)?.to_owned().into())));
+        if browser {
+            if blob.target == ShaderTarget::Wgsl || !blob.bytes.is_empty() {
+                return Ok((blob.id, wgpu::ShaderSource::Wgsl(std::str::from_utf8(&blob.bytes).map_err(|_| RunnerError::AbiMismatch)?.to_owned().into())));
+            }
+            return Err(RunnerError::Unsupported("BrowserWebGpu requires fallback WGSL bytes for NagaIr"));
         }
         Ok((blob.id, wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(shader.ir))))
     }).collect()
 }
 
-struct Batch<'a> { encoder: &'a mut wgpu::CommandEncoder, timer: Option<&'a wgpu::QuerySet>, timestamp_start: u32, pending: Option<(u16, Pass, bool)>, report: FrameRecord, stamp_error: bool }
+struct Batch<'a> { encoder: &'a mut wgpu::CommandEncoder, timer: Option<&'a wgpu::QuerySet>, timestamp_start: u32, inside_pass_timestamps: bool, pending: Option<(u16, Pass, bool)>, report: FrameRecord, stamp_error: bool }
 impl<'a> Batch<'a> {
     fn stamps(&mut self) -> Option<Stamps<'a>> {
         let set = self.timer?;
@@ -274,7 +350,9 @@ impl<'a> Batch<'a> {
         if let Some((wave, pass, required)) = self.pending.take() {
             let stamps = self.stamps();
             self.report.timestamp_required.push(required);
-            self.report.commands += pass.record(self.encoder, stamps);
+            let multi = matches!(&pass, Pass::Compute(k) if k.len() > 1) || matches!(&pass, Pass::ComputeStep(k) if k.len() > 1);
+            let inside = self.inside_pass_timestamps && self.timer.is_some() && multi;
+            self.report.commands += if inside { pass.record_with_dispatch_stamps(self.encoder, stamps, true) } else { pass.record(self.encoder, stamps) };
             self.report.stages.push(wave.to_string());
         }
     }
@@ -569,7 +647,7 @@ impl Instance {
                 checkpoints: &self.checkpoints, state_decl: &self.decl.state, target, persistent: &persistent,
                 force_clear: &force_clear, trigger_due: &trigger_due, options: &options, clock, frame_flags,
                 tables: &mut self.tables, history: &mut self.history, uploads: &mut self.uploads,
-                batch: Batch { encoder: enc, timer: options.timestamps, timestamp_start: options.timestamp_start, pending: None, stamp_error: false, report: FrameRecord::default() },
+                batch: Batch { encoder: enc, timer: options.timestamps, timestamp_start: options.timestamp_start, inside_pass_timestamps: schedule::supports_inside_pass_timestamps(d), pending: None, stamp_error: false, report: FrameRecord::default() },
                 written: BTreeSet::new(), template: None, trigger_ran: vec![false; self.initializers.triggers.len()], raster_error: None,
             };
             for (item, &from) in self.compute.order.iter().zip(&froms) {

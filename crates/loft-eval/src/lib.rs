@@ -51,21 +51,44 @@ pub fn pack(row: &[RowVal], out: &mut Vec<f32>) {
     }
 }
 
+/// Decode one packed row field from raw 32-bit GPU words, preserving exact integer bit patterns.
+pub fn unpack_field_words(ty: &Ty, words: &[u32]) -> Option<RowVal> {
+    if ty.words()? as usize != words.len() { return None; }
+    let floats = || -> Option<Vec<f32>> {
+        let fs: Vec<f32> = words.iter().copied().map(f32::from_bits).collect();
+        fs.iter().all(|x| x.is_finite()).then_some(fs)
+    };
+    Some(match ty {
+        Ty::U32 | Ty::Id(_) => RowVal::U(words[0]),
+        Ty::I32 => RowVal::I(words[0] as i32),
+        Ty::Bool => {
+            if words[0] == 0.0f32.to_bits() || words[0] == (-0.0f32).to_bits() {
+                RowVal::B(false)
+            } else if words[0] == 1.0f32.to_bits() {
+                RowVal::B(true)
+            } else {
+                return None;
+            }
+        }
+        Ty::F32 => {
+            let v = f32::from_bits(words[0]);
+            if v.is_finite() { RowVal::F(v) } else { return None; }
+        }
+        Ty::VecN(_) | Ty::Geo(..) | Ty::Frame(_) => RowVal::V(floats()?),
+        Ty::Xform(..) => {
+            let fs = floats()?;
+            RowVal::X(eval::Rigid {
+                r: std::array::from_fn(|i| std::array::from_fn(|j| fs[3 * j + i])),
+                t: [fs[9], fs[10], fs[11]],
+            })
+        }
+        Ty::Void | Ty::AbstractInt | Ty::Map(..) | Ty::Row(_) | Ty::Table(_) | Ty::Verdict
+        | Ty::Struct(_) | Ty::Array(..) | Ty::Bsdf => return None,
+    })
+}
+
 /// Decode one packed row field, checking finiteness only for floating-point lanes.
 pub fn unpack_field(ty: &Ty, words: &[f32]) -> Option<RowVal> {
-    if ty.words()? as usize != words.len() { return None; }
-    let finite = || words.iter().all(|x| x.is_finite());
-    Some(match ty {
-        Ty::U32 | Ty::Id(_) => RowVal::U(words[0].to_bits()),
-        Ty::I32 => RowVal::I(words[0].to_bits() as i32),
-        Ty::Bool if matches!(words[0], 0.0 | 1.0) => RowVal::B(words[0] != 0.0),
-        Ty::F32 if finite() => RowVal::F(words[0]),
-        Ty::VecN(_) | Ty::Geo(..) | Ty::Frame(_) if finite() => RowVal::V(words.to_vec()),
-        Ty::Xform(..) if finite() => RowVal::X(eval::Rigid {
-            r: std::array::from_fn(|i| std::array::from_fn(|j| words[3 * j + i])),
-            t: [words[9], words[10], words[11]],
-        }),
-        Ty::Void | Ty::AbstractInt | Ty::Map(..) | Ty::Row(_) | Ty::Table(_) | Ty::Verdict | Ty::Struct(_) | Ty::Array(..) | Ty::Bsdf
-        | Ty::Bool | Ty::F32 | Ty::VecN(_) | Ty::Geo(..) | Ty::Frame(_) | Ty::Xform(..) => return None,
-    })
+    let raw: Vec<u32> = words.iter().copied().map(f32::to_bits).collect();
+    unpack_field_words(ty, &raw)
 }

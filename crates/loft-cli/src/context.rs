@@ -130,6 +130,22 @@ impl Section {
             Self::Cull => g("cull") || path == Path::new("engines/raster_pbr.loft"),
         }
     }
+
+    fn includes_wgsl(&self, rel: &Path) -> bool {
+        let g = |dir: &str| rel.starts_with(dir);
+        match self {
+            Self::All | Self::Passes => true,
+            Self::Core => g("core"),
+            Self::Bandlimit => g("textures") || g("materials"),
+            Self::Engines => g("engines") || g("render") || g("schedules") || g("integrators"),
+            Self::Motion => g("motion"),
+            Self::Styles => g("styles") || g("materials") || g("post") || g("noise"),
+            Self::Pbr => g("lighting") || g("materials") || g("noise") || g("textures"),
+            Self::Geometry => g("geometry") || g("mesh") || g("foliage") || g("sdf"),
+            Self::Sculpt => g("sculpt") || g("field"),
+            Self::Cull => g("cull"),
+        }
+    }
 }
 
 fn find_stdlib_root(cwd: &Path) -> Option<PathBuf> {
@@ -173,7 +189,9 @@ pub(crate) fn run(args: &[String]) -> Result<(), Failure> {
             };
             if matches!(section, Section::All | Section::Passes) { writeln!(out, "Raster passes: {}\n", loft_passes::GPU_ORDER.join(" ")).unwrap(); }
             out.push_str("## Public signatures\n\n");
-            catalog(&mut out, &root.join("stdlib"), &section)?;
+            let stdlib_dir = root.join("stdlib");
+            catalog(&mut out, &stdlib_dir, &section)?;
+            wgsl_catalog(&mut out, &stdlib_dir, &section)?;
             if matches!(section, Section::Core) {
                 out.push_str("## Explore spec cards & stdlib (on demand)\n\n\
                     - Token-budgeted spec cards: `loft spec [core|schedule|lighting|sdf|materials|audio|neural|cli] [--json] [--tokens]`\n\
@@ -196,7 +214,7 @@ fn core(out: &mut String) {
 
 fn catalog(out: &mut String, library: &Path, section: &Section) -> Result<(), Failure> {
     let mut paths = Vec::new();
-    modules(library, &mut paths).map_err(|e| Failure::Usage(format!("{}: {e}", library.display())))?;
+    files_with_ext(library, "loft", &mut paths).map_err(|e| Failure::Usage(format!("{}: {e}", library.display())))?;
     paths.sort();
     for path in paths {
         let rel = path.strip_prefix(library).expect("walked under stdlib");
@@ -218,11 +236,38 @@ fn catalog(out: &mut String, library: &Path, section: &Section) -> Result<(), Fa
     Ok(())
 }
 
-fn modules(dir: &Path, paths: &mut Vec<PathBuf>) -> std::io::Result<()> {
+fn wgsl_catalog(out: &mut String, library: &Path, section: &Section) -> Result<(), Failure> {
+    let mut paths = Vec::new();
+    files_with_ext(library, "wgsl", &mut paths).map_err(|e| Failure::Usage(format!("{}: {e}", library.display())))?;
+    paths.sort();
+    let mut wrote_header = false;
+    for path in paths {
+        let rel = path.strip_prefix(library).expect("walked under stdlib");
+        if !section.includes_wgsl(rel) { continue; }
+        let source = fs::read_to_string(&path).map_err(|e| Failure::Usage(format!("{}: {e}", path.display())))?;
+        if loft_passes::legacy_holes::has_holes(&source) || source.contains("//@import") { continue; }
+        let Ok(reflected) = loft_passes::naga_reflect::reflect_wgsl_summary(&source, loft_ir::GpuFeatures::all()) else { continue };
+        let lines = loft_passes::naga_reflect::format_summary_lines(&reflected);
+        if lines.is_empty() { continue; }
+        if !wrote_header {
+            out.push_str("## WGSL stdlib signatures\n\n");
+            wrote_header = true;
+        }
+        writeln!(out, "stdlib/{}", rel.display()).unwrap();
+        for line in lines {
+            writeln!(out, "  {line}").unwrap();
+        }
+        out.push('\n');
+    }
+    Ok(())
+}
+
+fn files_with_ext(dir: &Path, ext: &str, paths: &mut Vec<PathBuf>) -> std::io::Result<()> {
     for entry in fs::read_dir(dir)? {
         let (entry, path) = { let e = entry?; let p = e.path(); (e, p) };
         let ft = entry.file_type()?;
-        if ft.is_dir() { modules(&path, paths)?; } else if ft.is_file() && path.extension().is_some_and(|e| e == "loft") { paths.push(path); }
+        if ft.is_dir() { files_with_ext(&path, ext, paths)?; }
+        else if ft.is_file() && path.extension().is_some_and(|e| e == ext) { paths.push(path); }
     }
     Ok(())
 }

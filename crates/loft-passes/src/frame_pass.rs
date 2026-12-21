@@ -1,5 +1,5 @@
 //! Frame passes a schedule writes: a WGSL template whose holes the schedule fills, bound to the frame's stores by name.
-use crate::{AuthoredCompute, Prog, authored_compute::{compute_extent, compute_repeat, eval_resource_views, lower_trigger, parse_indirect_extent}, emit, fail, program::{AuthoredPass, AuthoredRun, AuthoredTier, DrawTargets, Extent, FrameView, RepeatGroupInfo, ShaderModule, ViewSpec, ViewStore, abi}, shader::{entry_workgroup_bytes, format_stride_mismatch, naga_capabilities, naga_reads_frame_clock}, source::Graph};
+use crate::{AuthoredCompute, Prog, authored_compute::{compute_extent, compute_repeat, eval_resource_views, lower_trigger, parse_indirect_extent}, emit, fail, legacy_holes, program::{AuthoredPass, AuthoredRun, AuthoredTier, DrawTargets, Extent, FrameView, RepeatGroupInfo, ShaderModule, ViewSpec, ViewStore, abi}, shader::{entry_workgroup_bytes, format_stride_mismatch, naga_capabilities, naga_reads_frame_clock}, source::Graph};
 use emit::{Aov, shade_tiles::Visibility};
 use loft_check::check::Target;
 use loft_ir::{Code, Diag, GpuFeatures, ImageFormat, Res, execution::{BlendMode, CullMode, PassTrigger}};
@@ -11,7 +11,6 @@ pub(crate) fn stock_store(name: &str) -> bool {
 }
 const EDGES: [&str; 3] = ["none", "taps", "coverage"];
 const AOVS: [&str; 8] = ["beauty", "albedo", "normal", "depth", "id", "sdf_steps", "lipschitz_ratio", "overdraw"];
-const MAX_NESTING: u32 = 8;
 
 pub(crate) struct FrameTier<'a> { pub(crate) is_default: bool, pub(crate) requires: TierRequirements, template: PathBuf, form: Form, holes: Vec<(String, &'a Expr)> }
 
@@ -65,20 +64,12 @@ fn read(src: &Graph, path: &Path, at: &Expr) -> Res<String> { src.read_asset(pat
 fn expr_name(e: &Expr) -> Option<&str> { if let ExprKind::Name(n) = &e.kind { Some(n.as_str()) } else { None } }
 fn body_draws(body: &Block) -> bool { matches!(body.stmts.as_slice(), [Stmt::Expr(Expr { kind: ExprKind::Call { callee, .. }, .. })] if callee.name == "draw") }
 
-fn scan_holes(mut rest: &str, out: &mut BTreeSet<String>) {
-    while let Some((_, marker)) = rest.split_once("{{") {
-        let Some((key, after)) = marker.split_once("}}") else { break };
-        out.insert(key.to_owned());
-        rest = after;
-    }
-}
-
 fn collect_expr_holes(src: &Graph, e: &Expr, out: &mut BTreeSet<String>) -> Res<()> {
     match &e.kind {
         ExprKind::String(_) => {
             let t = literal(e)?;
-            if t.ends_with(".wgsl") && let Ok(text) = src.read_asset(&src.source_path(e.span.file).with_file_name(&t)) { scan_holes(&text, out); }
-            else { scan_holes(&t, out); }
+            if t.ends_with(".wgsl") && let Ok(text) = src.read_asset(&src.source_path(e.span.file).with_file_name(&t)) { legacy_holes::scan_holes(&text, out); }
+            else { legacy_holes::scan_holes(&t, out); }
         }
         ExprKind::If { then, otherwise, cases: None, .. } => { collect_expr_holes(src, &then.value, out)?; collect_expr_holes(src, &otherwise.value, out)?; }
         ExprKind::If { then, otherwise, cases: Some(cases), .. } => { for (_, v) in cases.arms(&then.value) { collect_expr_holes(src, v, out)?; } collect_expr_holes(src, &otherwise.value, out)?; }
@@ -241,14 +232,17 @@ impl<'a> FramePass<'a> {
         }
         let template = src.read_asset(template_path).map_err(|err| self.error(format!("{}: {err}", template_path.display()), "name a WGSL template next to the schedule"))?;
         let mut template_holes = BTreeSet::new();
-        scan_holes(&template, &mut template_holes);
-        for _ in 0..=MAX_NESTING {
+        legacy_holes::scan_holes(&template, &mut template_holes);
+        if std::env::var_os("LOFT_FORBID_HOLES").is_some() && !template_holes.is_empty() {
+            legacy_holes::check_forbid_holes(&template, &template_path.display().to_string(), self.decl.label.span)?;
+        }
+        for _ in 0..=legacy_holes::MAX_NESTING {
             let before = template_holes.len();
             for (key, e) in holes { if template_holes.contains(key) { collect_expr_holes(src, e, &mut template_holes)?; } }
             if template_holes.len() == before { break; }
         }
         let (mut out, mut used_keys) = (String::with_capacity(template.len()), BTreeSet::new());
-        self.fill(&template, &values, 0, &mut out, &mut used_keys)?;
+        legacy_holes::fill(&template, &values, 0, &self.decl.label.name, self.decl.label.span, &mut out, &mut used_keys)?;
         // Resolving the presentation schedule consumes its sky callback even
         // when an earlier atmosphere pass has already shaded the background.
         if std::ptr::eq(holes, self.holes.as_slice()) && self.sky(p).is_some() {
@@ -261,20 +255,6 @@ impl<'a> FramePass<'a> {
             return Err(self.error(format!("E520_UNUSED_HOLE in `{}`: unused_args={unused_args:?}, template_holes={known:?}", self.decl.label.name), format!("remove unused hole argument(s) `{rm}` or add {{{{...}}}} placeholders to `{}`", template_path.display())));
         }
         Ok(emit::template_module(p, types, &roots, &out))
-    }
-
-    fn fill(&self, mut rest: &str, values: &BTreeMap<&str, String>, depth: u32, out: &mut String, used_keys: &mut BTreeSet<String>) -> Res<()> {
-        while let Some((before, marker)) = rest.split_once("{{") {
-            let Some((key, after)) = marker.split_once("}}") else { return Err(self.error("an unclosed `{{` in the template".into(), "close the hole with `}}`")); };
-            let value = values.get(key).ok_or_else(|| self.error(format!("the template has hole {{{{{key}}}}}, which `{}` does not fill", self.decl.label.name), format!("add `{}: ...` to the call", key.to_ascii_lowercase())))?;
-            if depth == MAX_NESTING { return Err(self.error(format!("hole {{{{{key}}}}} nests more than {MAX_NESTING} deep"), "a fragment must not name its own hole")); }
-            used_keys.insert(key.to_owned());
-            out.push_str(before);
-            self.fill(value, values, depth + 1, out, used_keys)?;
-            rest = after;
-        }
-        out.push_str(rest);
-        Ok(())
     }
 
     fn value<'p>(p: &Prog<'p>, src: &Graph, e: &Expr, facts: &Facts<'p>) -> Res<Fragment<'p>> {

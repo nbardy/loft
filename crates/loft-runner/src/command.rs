@@ -119,7 +119,8 @@ impl Pass {
             (Self::Compute(a), Self::Compute(b)) => a.extend(b),
             (Self::ComputeStep(a), Self::ComputeStep(b)) => a.extend(b),
             (Self::Render { colors: a, depth: x, rasters: r }, Self::Render { colors: b, depth: y, rasters: s })
-                if a.iter().map(|c| &c.view).eq(b.iter().map(|c| &c.view)) && x.as_ref().map(|d| &d.view) == y.as_ref().map(|d| &d.view) => r.extend(s),
+                if a.iter().map(|c| (&c.view, c.resolve_target.as_ref())).eq(b.iter().map(|c| (&c.view, c.resolve_target.as_ref())))
+                    && x.as_ref().map(|d| &d.view) == y.as_ref().map(|d| &d.view) => r.extend(s),
             (_, next) => return Err(next),
         }
         Ok(())
@@ -135,9 +136,13 @@ impl Pass {
     }
 
     pub fn record(&self, encoder: &mut CommandEncoder, stamps: Option<Stamps<'_>>) -> u32 {
+        self.record_with_dispatch_stamps(encoder, stamps, false)
+    }
+
+    pub fn record_with_dispatch_stamps(&self, encoder: &mut CommandEncoder, stamps: Option<Stamps<'_>>, inside_pass: bool) -> u32 {
         match self {
-            Self::Compute(k) => record_compute_iter(encoder, stamps, k.iter().map(|d| (d, None))),
-            Self::ComputeStep(k) => record_compute_iter(encoder, stamps, k.iter().map(|d| (&d.dispatch, Some(d.step_offset)))),
+            Self::Compute(k) => record_compute_iter(encoder, stamps, inside_pass, k.iter().map(|d| (d, None))),
+            Self::ComputeStep(k) => record_compute_iter(encoder, stamps, inside_pass, k.iter().map(|d| (&d.dispatch, Some(d.step_offset)))),
             Self::ComputeLoop(run) => record_compute_loop(encoder, run, stamps),
             Self::Render { colors, depth, rasters } => record_render(encoder, colors, depth.as_ref(), rasters, stamps),
         }
@@ -149,15 +154,32 @@ fn begin_compute<'a>(enc: &'a mut CommandEncoder, stamps: Option<Stamps<'a>>) ->
     enc.begin_compute_pass(&ComputePassDescriptor { label: None, timestamp_writes })
 }
 
-fn record_compute_iter<'a>(enc: &mut CommandEncoder, stamps: Option<Stamps<'_>>, items: impl ExactSizeIterator<Item = (&'a Dispatch, Option<u32>)>) -> u32 {
+fn record_compute_iter<'a>(
+    enc: &mut CommandEncoder, stamps: Option<Stamps<'_>>, inside_pass: bool,
+    items: impl ExactSizeIterator<Item = (&'a Dispatch, Option<u32>)>,
+) -> u32 {
     let count = items.len() as u32;
-    let mut pass = begin_compute(enc, stamps);
-    for (k, step_off) in items {
+    let inline = inside_pass && count > 0 && stamps.is_some_and(|s| s.start.is_some() && s.end.is_some());
+    let mut pass = begin_compute(enc, (!inline).then_some(stamps).flatten());
+    let per_dispatch = inline && stamps.is_some_and(|s| {
+        let (Some(start), Some(end)) = (s.start, s.end) else { return false; };
+        count.checked_mul(2).and_then(|n| start.checked_add(n)).is_some_and(|hi| hi <= end.saturating_add(1) && hi <= s.set.count())
+    });
+    for (idx, (k, step_off)) in items.enumerate() {
+        let i = idx as u32;
+        if inline && let Some(s) = stamps && let Some(start) = s.start {
+            if per_dispatch { pass.write_timestamp(s.set, start + i * 2); }
+            else if i == 0 { pass.write_timestamp(s.set, start); }
+        }
         pass.set_pipeline(&k.pipeline);
-        for (i, g) in k.groups.iter().enumerate() {
-            if i == 0 && let Some(off) = step_off { pass.set_bind_group(0, g, &[off]); } else { pass.set_bind_group(i as u32, g, &[]); }
+        for (slot, g) in k.groups.iter().enumerate() {
+            if slot == 0 && let Some(off) = step_off { pass.set_bind_group(0, g, &[off]); } else { pass.set_bind_group(slot as u32, g, &[]); }
         }
         dispatch_work(&mut pass, &k.work);
+        if inline && let Some(s) = stamps {
+            if per_dispatch && let Some(start) = s.start { pass.write_timestamp(s.set, start + i * 2 + 1); }
+            else if i + 1 == count && let Some(end) = s.end { pass.write_timestamp(s.set, end); }
+        }
     }
     count
 }
@@ -196,8 +218,10 @@ fn bind_render(pass: &mut RenderPass<'_>, pipeline: &RenderPipeline, vertex: Opt
 }
 
 fn record_render(enc: &mut CommandEncoder, colors: &[Color], depth: Option<&Depth>, rasters: &[Raster], stamps: Option<Stamps<'_>>) -> u32 {
-    let colors: Vec<_> = colors.iter().map(|c| Some(RenderPassColorAttachment { view: &c.view, ops: c.ops, resolve_target: None, depth_slice: None })).collect();
-    let depth_stencil_attachment = depth.map(|d| RenderPassDepthStencilAttachment { view: &d.view, depth_ops: d.ops, stencil_ops: None });
+    let colors: Vec<_> = colors.iter().map(|c| Some(RenderPassColorAttachment {
+        view: &c.view, ops: c.ops, resolve_target: c.resolve_target.as_ref(), depth_slice: None,
+    })).collect();
+    let depth_stencil_attachment = depth.map(|d| RenderPassDepthStencilAttachment { view: &d.view, depth_ops: d.ops, stencil_ops: d.stencil_ops });
     let timestamp_writes = stamps.map(|s| RenderPassTimestampWrites { query_set: s.set, beginning_of_pass_write_index: s.start, end_of_pass_write_index: s.end });
     let mut pass = enc.begin_render_pass(&RenderPassDescriptor { color_attachments: &colors, depth_stencil_attachment, timestamp_writes, ..Default::default() });
     let mut commands = 0;
@@ -241,10 +265,35 @@ fn record_render(enc: &mut CommandEncoder, colors: &[Color], depth: Option<&Dept
     commands
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExtendedBlend { Opaque, Alpha, Additive, PremultipliedAlpha, Multiply, Min, Max }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TargetState { pub blend: ExtendedBlend, pub write_mask: ColorWrites }
+
+fn blend_state(mode: ExtendedBlend) -> Option<BlendState> {
+    let op = |operation| {
+        let c = BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::One, operation };
+        Some(BlendState { color: c, alpha: c })
+    };
+    match mode {
+        ExtendedBlend::Opaque => None,
+        ExtendedBlend::Alpha => Some(BlendState::ALPHA_BLENDING),
+        ExtendedBlend::Additive => op(BlendOperation::Add),
+        ExtendedBlend::PremultipliedAlpha => Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+        ExtendedBlend::Multiply => Some(BlendState {
+            color: BlendComponent { src_factor: BlendFactor::Dst, dst_factor: BlendFactor::Zero, operation: BlendOperation::Add },
+            alpha: BlendComponent { src_factor: BlendFactor::DstAlpha, dst_factor: BlendFactor::Zero, operation: BlendOperation::Add },
+        }),
+        ExtendedBlend::Min => op(BlendOperation::Min),
+        ExtendedBlend::Max => op(BlendOperation::Max),
+    }
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub struct RasterRecipe {
     canvas: Canvas, layout: PipelineLayout, vertex: String, vertex_layout: Option<(u64, Vec<VertexAttribute>)>,
-    fragment: String, cull: CullMode, blend: BlendMode, module: ModuleId,
+    fragment: String, cull: CullMode, blend: BlendMode, module: ModuleId, target_states: Vec<TargetState>,
 }
 impl RasterRecipe {
     pub fn new(canvas: &Canvas, layout: &PipelineLayout, draw: &crate::schedule::Draw, cull: bool, additive: bool) -> Self {
@@ -253,20 +302,22 @@ impl RasterRecipe {
             |s| (s.cull, s.blend),
         );
         Self { canvas: canvas.clone(), layout: layout.clone(), vertex: draw.decl.vertex_entry.clone(),
-            vertex_layout: draw.vertex_layout.clone(), fragment: draw.decl.fragment_entry.clone(), cull, blend, module: draw.decl.module }
+            vertex_layout: draw.vertex_layout.clone(), fragment: draw.decl.fragment_entry.clone(), cull, blend, module: draw.decl.module, target_states: Vec::new() }
     }
 
+    pub fn with_target_states(mut self, states: Vec<TargetState>) -> Self { self.target_states = states; self }
+
     pub fn create(&self, device: &Device, shader: &ShaderModule, cache: Option<&PipelineCache>) -> RenderPipeline {
-        let blend = match self.blend {
-            BlendMode::Opaque => None,
-            BlendMode::Alpha => Some(BlendState::ALPHA_BLENDING),
-            BlendMode::Additive => {
-                let c = BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::One, operation: BlendOperation::Add };
-                Some(BlendState { color: c, alpha: c })
-            }
+        let default_blend = match self.blend {
+            BlendMode::Opaque => ExtendedBlend::Opaque,
+            BlendMode::Alpha => ExtendedBlend::Alpha,
+            BlendMode::Additive => ExtendedBlend::Additive,
         };
         let cull_mode = match self.cull { CullMode::None => None, CullMode::Front => Some(Face::Front), CullMode::Back => Some(Face::Back) };
-        let targets: Vec<_> = self.canvas.colors.iter().map(|&format| Some(ColorTargetState { format, blend, write_mask: ColorWrites::ALL })).collect();
+        let targets: Vec<_> = self.canvas.colors.iter().enumerate().map(|(i, &format)| {
+            let st = self.target_states.get(i).copied().unwrap_or(TargetState { blend: default_blend, write_mask: ColorWrites::ALL });
+            Some(ColorTargetState { format, blend: blend_state(st.blend), write_mask: st.write_mask })
+        }).collect();
         let vertex_layout = self.vertex_layout.as_ref().map(|(stride, attributes)| Some(VertexBufferLayout { array_stride: *stride, step_mode: VertexStepMode::Vertex, attributes }));
         device.create_render_pipeline(&RenderPipelineDescriptor {
             label: None, layout: Some(&self.layout),

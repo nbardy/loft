@@ -47,13 +47,49 @@ fn sample(g: &Gpu, p: &Program, seconds: f32, params: &[(usize, f32)], clock: Op
 fn collect(g: &Gpu, runner: &Runner, id: InstanceId, p: &Program, step: &Dispatch, rows: TableId, results: Option<TableId>) -> Result<MotionSample, String> {
     let (name, n_rows, stride, _) = step.input.view(&p.kinds).ok_or("dispatch input table is missing")?;
     let state_buf = runner.export_buffer(id, rows).ok_or("missing state table")?;
-    let state = read_words(g, &state_buf, f32::from_le_bytes)?;
-    let rows = state.chunks_exact(stride as usize).take(n_rows as usize);
-    let fields = step.read_writes(rows);
+    let raw_words = read_words(g, &state_buf, u32::from_le_bytes)?;
+    let stride_usize = stride as usize;
+    let n_rows_usize = n_rows as usize;
+    let needed = n_rows_usize
+        .checked_mul(stride_usize)
+        .ok_or("motion state table size overflow")?;
+    if stride_usize == 0 && n_rows_usize > 0 {
+        return Err("motion state table has zero stride".into());
+    }
+    if raw_words.len() < needed {
+        return Err(format!(
+            "motion state buffer for `{name}` returned {} words, expected at least {needed} ({n_rows} rows x stride {stride})",
+            raw_words.len()
+        ));
+    }
+    let mut fields = Vec::with_capacity(step.fields.len());
+    for (field_name, word_offset, word_width) in &step.fields {
+        let start = *word_offset as usize;
+        let width = *word_width as usize;
+        let end = start
+            .checked_add(width)
+            .filter(|&e| e <= stride_usize)
+            .ok_or_else(|| format!("motion field `{name}.{field_name}` ({word_offset}+{word_width}) exceeds stride {stride}"))?;
+        let mut packed = Vec::with_capacity(n_rows_usize.saturating_mul(width));
+        for row_idx in 0..n_rows_usize {
+            let base = row_idx * stride_usize;
+            for &word in &raw_words[base + start..base + end] {
+                packed.push(f32::from_bits(word));
+            }
+        }
+        fields.push((field_name.clone(), packed));
+    }
     let checks = match results.and_then(|t| runner.export_buffer(id, t)) {
         Some(result) => {
             let records = read_words(g, &result, u32::from_le_bytes)?;
-            step.checks.iter().enumerate().map(|(i, n)| (n.clone(), records.chunks_exact(step.checks.len() * 8).take(n_rows as usize).map(|r| [r[i * 8 + 4] as f32, f32::from_bits(r[i * 8 + 6])]).collect())).collect()
+            step.checks.iter().enumerate().map(|(i, n)| {
+                (
+                    n.clone(),
+                    records.chunks_exact(step.checks.len() * 8).take(n_rows_usize)
+                        .map(|r| [r[i * 8 + 4] as f32, f32::from_bits(r[i * 8 + 6])])
+                        .collect(),
+                )
+            }).collect()
         }
         None => vec![],
     };

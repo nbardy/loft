@@ -53,8 +53,16 @@ pub fn lower_bake(p: &Prog<'_>, types: &[Ty], decl: &BakeDecl) -> Res<(crate::ba
 }
 
 #[allow(clippy::result_large_err)]
+pub fn validate_with_caps(
+    module: &naga::Module,
+    caps: Capabilities,
+) -> Result<ModuleInfo, naga::WithSpan<ValidationError>> {
+    Validator::new(ValidationFlags::all(), caps).validate(module)
+}
+
+#[allow(clippy::result_large_err)]
 pub fn validate(module: &naga::Module) -> Result<ModuleInfo, naga::WithSpan<ValidationError>> {
-    Validator::new(ValidationFlags::all(), Capabilities::empty()).validate(module)
+    validate_with_caps(module, Capabilities::empty())
 }
 
 pub fn to_wgsl(module: &naga::Module, info: &ModuleInfo) -> Result<String, naga::back::wgsl::Error> {

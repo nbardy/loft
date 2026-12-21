@@ -38,7 +38,7 @@ pub(crate) fn naga_capabilities(features: GpuFeatures) -> naga::valid::Capabilit
         (GpuFeatures::RAY_QUERY, C::RAY_QUERY),
         (GpuFeatures::BINDLESS_TEXTURES, C::TEXTURE_AND_SAMPLER_BINDING_ARRAY.union(C::TEXTURE_AND_SAMPLER_BINDING_ARRAY_NON_UNIFORM_INDEXING)),
     ];
-    MAP.iter().fold(C::default(), |acc, &(f, c)| if features.contains(f) { acc | c } else { acc })
+    MAP.iter().fold(C::SHADER_FLOAT16_IN_FLOAT32, |acc, &(f, c)| if features.contains(f) { acc | c } else { acc })
 }
 
 pub(crate) fn parse_wgsl(source: &str, caps: naga::valid::Capabilities) -> Result<naga::Module, naga::front::wgsl::ParseError> {

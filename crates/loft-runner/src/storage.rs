@@ -127,6 +127,120 @@ pub fn attachment(t: TextureDecl, limits: &wgpu::Limits) -> Result<wgpu::Texture
     })
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ExtendedFormat {
+    R16Float, Rg16Float, R32Float, R32Uint, Rg11b10Ufloat, Rgba8Unorm, Rgba8UnormSrgb,
+    Rgba16Float, Rgba32Float, Rg32Uint, Depth32Float, Depth24PlusStencil8,
+}
+
+impl ExtendedFormat {
+    pub const fn to_wgpu(self) -> wgpu::TextureFormat {
+        match self {
+            Self::R16Float => wgpu::TextureFormat::R16Float,
+            Self::Rg16Float => wgpu::TextureFormat::Rg16Float,
+            Self::R32Float => wgpu::TextureFormat::R32Float,
+            Self::R32Uint => wgpu::TextureFormat::R32Uint,
+            Self::Rg11b10Ufloat => wgpu::TextureFormat::Rg11b10Ufloat,
+            Self::Rgba8Unorm => wgpu::TextureFormat::Rgba8Unorm,
+            Self::Rgba8UnormSrgb => wgpu::TextureFormat::Rgba8UnormSrgb,
+            Self::Rgba16Float => wgpu::TextureFormat::Rgba16Float,
+            Self::Rgba32Float => wgpu::TextureFormat::Rgba32Float,
+            Self::Rg32Uint => wgpu::TextureFormat::Rg32Uint,
+            Self::Depth32Float => wgpu::TextureFormat::Depth32Float,
+            Self::Depth24PlusStencil8 => wgpu::TextureFormat::Depth24PlusStencil8,
+        }
+    }
+
+    pub const fn supports_storage(self) -> bool {
+        match self {
+            Self::R32Float | Self::R32Uint | Self::Rgba8Unorm | Self::Rgba16Float | Self::Rgba32Float | Self::Rg32Uint => true,
+            Self::R16Float | Self::Rg16Float | Self::Rg11b10Ufloat | Self::Rgba8UnormSrgb | Self::Depth32Float | Self::Depth24PlusStencil8 => false,
+        }
+    }
+}
+
+pub fn extended_texture_descriptor(
+    format: ExtendedFormat, extent: [u32; 3], dimension: wgpu::TextureDimension,
+    samples: u8, mip_levels: u32, transient: bool, limits: &wgpu::Limits,
+) -> Result<wgpu::TextureDescriptor<'static>> {
+    let [width, height, depth_or_array_layers] = extent;
+    if width == 0 || height == 0 || depth_or_array_layers == 0 || mip_levels == 0 || !matches!(samples, 1 | 4) {
+        return Err(RunnerError::AbiMismatch);
+    }
+    let is_depth = matches!(format, ExtendedFormat::Depth32Float | ExtendedFormat::Depth24PlusStencil8);
+    let max_side = match dimension {
+        wgpu::TextureDimension::D1 => return Err(RunnerError::Unsupported("1D extended texture")),
+        wgpu::TextureDimension::D2 => {
+            if width.max(height) > limits.max_texture_dimension_2d || depth_or_array_layers > limits.max_texture_array_layers {
+                return Err(RunnerError::Capacity);
+            }
+            if samples == 4 && (depth_or_array_layers != 1 || mip_levels != 1 || matches!(format, ExtendedFormat::Rgba32Float)) {
+                return Err(RunnerError::AbiMismatch);
+            }
+            width.max(height)
+        }
+        wgpu::TextureDimension::D3 => {
+            if samples != 1 || is_depth { return Err(RunnerError::AbiMismatch); }
+            let max_3d = width.max(height).max(depth_or_array_layers);
+            if max_3d > limits.max_texture_dimension_3d { return Err(RunnerError::Capacity); }
+            max_3d
+        }
+    };
+    if mip_levels > u32::BITS - max_side.leading_zeros() { return Err(RunnerError::Capacity); }
+    let mut usage = T::TEXTURE_BINDING | T::RENDER_ATTACHMENT;
+    if !transient && samples == 1 { usage |= T::COPY_SRC; }
+    if samples == 1 && format.supports_storage() { usage |= T::STORAGE_BINDING; }
+    Ok(wgpu::TextureDescriptor {
+        label: None, size: wgpu::Extent3d { width, height, depth_or_array_layers },
+        mip_level_count: mip_levels, sample_count: u32::from(samples), dimension, format: format.to_wgpu(), usage, view_formats: &[],
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct PassInterval { pub first_write: usize, pub last_read: usize }
+impl PassInterval {
+    pub const fn overlaps(self, other: Self) -> bool { self.first_write <= other.last_read && other.first_write <= self.last_read }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TransientKey {
+    pub format: wgpu::TextureFormat, pub extent: [u32; 3], pub dimension: wgpu::TextureDimension,
+    pub samples: u32, pub usage: wgpu::TextureUsages,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TransientPlan { pub slots: Vec<TransientKey>, pub assignments: BTreeMap<TableId, usize> }
+
+pub struct TransientPool { plan: TransientPlan, textures: Vec<Arc<wgpu::Texture>> }
+impl TransientPool {
+    pub fn plan(requests: &[(TableId, TransientKey, PassInterval)]) -> TransientPlan {
+        let mut sorted = requests.to_vec();
+        sorted.sort_by_key(|&(table, _, iv)| (iv.first_write, iv.last_read, table));
+        let (mut slots, mut live, mut assignments): (Vec<TransientKey>, Vec<Vec<PassInterval>>, BTreeMap<TableId, usize>) = Default::default();
+        for (table, key, iv) in sorted {
+            let slot_idx = match slots.iter().enumerate().position(|(i, &k)| k == key && live[i].iter().all(|o| !iv.overlaps(*o))) {
+                Some(i) => { live[i].push(iv); i }
+                None => { slots.push(key); live.push(vec![iv]); slots.len() - 1 }
+            };
+            assignments.insert(table, slot_idx);
+        }
+        TransientPlan { slots, assignments }
+    }
+
+    pub fn allocate(device: &wgpu::Device, plan: TransientPlan) -> Self {
+        let textures = plan.slots.iter().map(|k| Arc::new(device.create_texture(&wgpu::TextureDescriptor {
+            label: None, size: wgpu::Extent3d { width: k.extent[0], height: k.extent[1], depth_or_array_layers: k.extent[2] },
+            mip_level_count: 1, sample_count: k.samples, dimension: k.dimension, format: k.format, usage: k.usage, view_formats: &[],
+        }))).collect();
+        Self { plan, textures }
+    }
+
+    pub fn texture(&self, table: TableId) -> Option<&Arc<wgpu::Texture>> { self.plan.assignments.get(&table).and_then(|&i| self.textures.get(i)) }
+    pub fn physical_count(&self) -> usize { self.textures.len() }
+    pub fn logical_count(&self) -> usize { self.plan.assignments.len() }
+    pub fn plan_ref(&self) -> &TransientPlan { &self.plan }
+}
+
 pub(crate) fn recreate_attachment(d: &wgpu::Device, desc: TextureDecl, ping_pong: bool) -> Result<Resource> {
     let td = attachment(desc, &d.limits())?;
     let view = || d.create_texture(&td).create_view(&Default::default());
@@ -152,7 +266,7 @@ pub(crate) fn validate_table_image_resize(d: &wgpu::Device, t: &crate::Table, [w
             if max_side > limit || c.0.mips > max_mips { return Err(RunnerError::Capacity); }
         }
         Resource::Buffer(_) | Resource::PingPongBuffer(_) | Resource::SlabBuffer { .. }
-        | Resource::Texture(TextureBinding::Vacant | TextureBinding::Declared(_))
+        | Resource::Texture(TextureBinding::Vacant | TextureBinding::Declared(_) | TextureBinding::BoundArray(..))
         | Resource::Sampler(_) | Resource::AccelerationStructure(_)
         | Resource::VacantAccelerationStructure | Resource::HostAttachment => {}
     }
@@ -183,7 +297,7 @@ pub(crate) fn recreate_table_image(d: &wgpu::Device, t: &mut crate::Table, new_e
             t.resource = Resource::Texture(TextureBinding::Bound(c, tex));
         }
         Resource::Buffer(_) | Resource::PingPongBuffer(_) | Resource::SlabBuffer { .. }
-        | Resource::Texture(TextureBinding::Vacant | TextureBinding::Declared(_))
+        | Resource::Texture(TextureBinding::Vacant | TextureBinding::Declared(_) | TextureBinding::BoundArray(..))
         | Resource::Sampler(_) | Resource::AccelerationStructure(_)
         | Resource::VacantAccelerationStructure | Resource::HostAttachment => return Ok(false),
     }

@@ -3,8 +3,6 @@
 //! E401/E402 on kind parameters, E403 stage-0 statements outside `comptime fn`, E404 kind code reading stage 0.
 //! Output: the type of every expression, by id.
 
-#[path = "kernel_units.rs"]
-mod kernel_units;
 use crate::Prog;
 use loft_builtins::{ArgShape, Builtin, BuiltinSpec, MotionClass, PolyRule, RetShape, SigRule, lookup};
 use loft_ir::{Code, Diag, ImageFormat, Res, Span};
@@ -24,8 +22,6 @@ pub struct Ck<'p, 'a> {
     pub(crate) hints: Option<&'p mut crate::infer::Hints>,
     kernel: Option<&'a KernelDecl>,
     atomic_writes: BTreeMap<String, Determinism>,
-    local_units: HashMap<Span, Dimension>,
-    expr_units: HashMap<u32, Dimension>,
     ownership: Option<(String, Vec<String>)>,
     /// A kind query is being checked: `K[i]` reads kind K's rows (laws declare `[K]` parameters instead).
     query: bool,
@@ -414,7 +410,6 @@ impl<'p, 'a> Ck<'p, 'a> {
         Self {
             p, types, scopes: vec![], comptime: false, stage: None, ret: Ty::Void, fresh: 0, sig_vars: vec![],
             hints: None, ownership: None, query: false, kernel: None, atomic_writes: BTreeMap::new(),
-            local_units: HashMap::new(), expr_units: HashMap::new(),
         }
     }
 
@@ -660,12 +655,9 @@ impl<'p, 'a> Ck<'p, 'a> {
     }
 
     pub(crate) fn kernel(&mut self, k: &'a KernelDecl) -> Res<BTreeMap<String, Determinism>> {
-        self.local_units.clear();
-        self.expr_units.clear();
         for p in &k.f.params {
             if let Some(t) = &p.ty {
                 self.resolve(t, true)?;
-                self.local_units.insert(p.name.span, self.declared_unit(t));
             }
         }
         self.kernel = Some(k);
@@ -883,13 +875,6 @@ impl<'p, 'a> Ck<'p, 'a> {
                     self.check_assign(value, &t, &want)?;
                     t = want;
                 }
-                if self.kernel.is_some() {
-                    let dim = match ty {
-                        Some(t) => { let d = self.declared_unit(t); self.expect_unit(value, d)?; d }
-                        None => self.expr_units[&value.id],
-                    };
-                    self.local_units.insert(name.span, dim);
-                }
                 if t == Ty::AbstractInt { t = Ty::I32; }
                 self.bind(&name.name, Local { ty: t, mutable: *mutable, map: None, span: name.span });
             }
@@ -927,7 +912,6 @@ impl<'p, 'a> Ck<'p, 'a> {
                 self.set(target, l.ty.clone());
                 let t = self.expr(value)?;
                 self.assignable(&t, &l.ty, value.span)?;
-                if self.kernel.is_some() { self.expect_unit(value, self.local_units[&l.span])?; }
                 self.coerce_match_int(value, &l.ty);
             }
             Stmt::Map { name, head, stages } => self.map(name, head, stages)?,
@@ -1099,10 +1083,6 @@ impl<'p, 'a> Ck<'p, 'a> {
 
     fn expr(&mut self, e: &Expr) -> Res<Ty> {
         let t = self.expr_inner(e)?;
-        if self.kernel.is_some() {
-            let dim = self.kernel_unit(e)?;
-            self.expr_units.insert(e.id, dim);
-        }
         Ok(self.set(e, t))
     }
 
@@ -1373,9 +1353,6 @@ impl<'p, 'a> Ck<'p, 'a> {
 
     fn call(&mut self, callee: &Ident, args: &[Arg], span: Span) -> Res<Ty> {
         if let Some((_, fields)) = self.p.structs.get(callee.name.as_str()).copied() {
-            if !self.comptime {
-                return Err(e404(span, "record construction runs at build time", "construct the record in build code"));
-            }
             let types = args.iter().map(|arg| self.expr(&arg.value)).collect::<Res<Vec<_>>>()?;
             let bindings = bind_arguments(ParameterList::Struct(fields), args, span, |i| struct_fields(self.p, &types[i], args[i].value.span))?;
             for (field, binding) in fields.iter().zip(bindings) {
@@ -1464,7 +1441,6 @@ impl<'p, 'a> Ck<'p, 'a> {
         if callee.name.starts_with(CSG_BUILTIN_PREFIX) && matches!(builtin_name(&callee.name), "min" | "max") {
             for (arg, actual) in args.iter().zip(&ts) {
                 self.check_assign(&arg.value, actual, &Ty::F32)?;
-                if self.kernel.is_some() { self.expect_unit(&arg.value, [0.0; 4])?; }
             }
             return Ok(Ty::F32);
         }
@@ -1932,7 +1908,6 @@ pub fn check_kernel_argument<'a>(p: &Prog<'a>, types: &mut Vec<Ty>, kernel: &'a 
     ck.scopes.push(HashMap::new());
     let (expected, actual) = (ck.resolve(ty, true)?, ck.expr(value)?);
     ck.assignable(&actual, &expected, value.span)?;
-    ck.expect_unit(value, ck.declared_unit(ty))?;
     ck.set(value, expected);
     Ok(())
 }

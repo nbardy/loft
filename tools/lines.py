@@ -36,11 +36,10 @@ for crate, count in sorted(counts.items()):
     print(f"{crate:20} {count:6,d}")
 print(f"{'shared':20} {shared:6,d}")
 ratchets = [
-    # Ratchet at the measured lean2 total merged with main (23 Nov 2026). The G5.1 target stays 18,000 in docs/V1_5_GOALS.md;
-    # lean2 showed the present architecture cannot reach it, so this ceiling only stops growth.
-    ("Rust core", total, 33_895),
-    # The runner now includes the former GPU support crate.
-    ("loft-runner", counts["loft-runner"], 3_474),
+    # Tightened in Wave 0 of the Loft v2.1 IR rework (HEAD baseline: 25,303 scc Code).
+    ("Rust core", total, 25_500),
+    # Includes headroom for Waves 1+2B hardware unlocks + gpu_test (HEAD baseline: 3,409 scc Code).
+    ("loft-runner", counts["loft-runner"], 4_100),
     ("loft-cli/native", native, 450),
     ("loft-std wgpu deps", wgpu, 0),
 ]

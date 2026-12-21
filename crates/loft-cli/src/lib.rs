@@ -2,6 +2,8 @@
 #[path = "build/artifact.rs"]
 pub mod artifact;
 pub mod budget;
+pub mod test_gpu;
+pub mod wgsl_check;
 pub use loft_native as native;
 
 use budget::Failure;
