@@ -122,7 +122,7 @@ try {
   }
  }
   if(measurements.length)writeFileSync(resolve(out,'geometry.json'),JSON.stringify(measurements))
-  if(bounds.length)writeFileSync(resolve(out,'bounds.json'),JSON.stringify(bounds,null,2))
+  if(bounds.length)writeFileSync(resolve(out,streaming?'bounds-'+start+'.json':'bounds.json'),JSON.stringify(bounds,null,2))
   writeFileSync(resolve(out,'manifest.json'),JSON.stringify(results,null,2))
 } finally {
   if(streaming){

@@ -465,3 +465,5 @@ board bitewatch2 445 "Feeding from the luminous side" "Look through the falling 
 board leapwatch0 446 "Diving from a fixed point" "The second strip follows the re-entry. Along the lower edge of the arch the small interval of light fills with the sand flung up by the impact." 13 808 455
 board leapwatch1 447 "The crossing" "Follow the head back under the sand. The body remains intact even at the sharpest bend. Follow the mast at the right as it leaves the picture." 13 808 455
 board leapwatch2 448 "A trace on the dune" "In the second strip light falling across the rings travels all the way down into the hole. At the end only the sliding sand tells us where the body went." 13 808 455
+board longbreath 449 "The neck stays in the picture" "A single observer at the near bank. The camera rises as the mouth commits. Follow the gap that opens at the upper edge as the exposed arch overtakes the head." 6 832 468
+board farspring 450 "The slope after the dive" "The view is from the quiet side of the arch. The shorter lens move keeps the crest of the second wave together. Watch the scar in the last six frames." 6 832 468

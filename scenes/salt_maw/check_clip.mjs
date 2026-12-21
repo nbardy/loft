@@ -6,7 +6,7 @@ const name=process.argv[2]
 const path=resolve(root,name)
 const count=JSON.parse(readFileSync(resolve(path,'manifest.json'))).length
 const w=192,h=108,stride=w*h
-const data=execFileSync('ffmpeg',['-v','error','-threads','2','-i',path+'.mp4','-vf','scale=192:108:flags=area,format=gray','-f','rawvideo','-'],{maxBuffer:stride*(count+1)})
+const data=execFileSync('ffmpeg',['-v','error','-threads','2','-i',path+'.mp4','-filter_threads','2','-vf','scale=192:108:flags=area,format=gray','-threads','2','-f','rawvideo','-'],{maxBuffer:stride*(count+1)})
 if(data.length!==stride*count)throw Error('Unexpected frame count')
 const rows=[]
 for(let i=0;i<count;i++){

@@ -122,6 +122,38 @@ export function frameBounds(viewBuffer,shellBuffer,args){
     left=Math.min(left,sx);top=Math.min(top,sy);rightMin=Math.min(rightMin,1-sx);bottom=Math.min(bottom,1-sy)
  }
  if(status>0)throw Error('Camera status '+status+' at '+args.t+' s')
- return {t:args.t,status,camera,aim,back,ground:floor,clearance:floor===null?null:camera[1]-floor,
-    above,highest,nearest,top,left,right:rightMin,bottom}
+ const point=i=>[shell[i*8],shell[i*8+1],shell[i*8+2]]
+ function section(row){
+    const ring=Array.from({length:240},(_,k)=>point(row*241+k))
+    if(Math.hypot(...sub(ring[0],point(row*241+240)))>.001)throw Error('Open ring at '+row)
+    const centre=[0,1,2].map(k=>ring.reduce((v,p)=>v+p[k],0)/240)
+    const offsets=ring.map(p=>sub(p,centre))
+    const vector=[0,0,0]
+    let clear=0,wet=Infinity
+    for(let k=0;k<240;k++){
+       const triangle=cross(offsets[k],offsets[(k+1)%240])
+       for(let a=0;a<3;a++)vector[a]+=triangle[a]*.5
+       const [x,y,z]=ring[k],level=ground(x,z)
+       if(level===null)throw Error('Off the bed in section '+row)
+       if(y>level)clear++
+       wet=Math.min(wet,y-level)
+    }
+    const area=Math.hypot(...vector)
+    if(!(area>.001))throw Error('Collapsed section '+row+' at '+args.t)
+    return {row,centre,area,axis:vector.map(x=>x/area),open:clear/240,lowest:wet}
+ }
+ // Use distances from the projected aperture rather than the longest
+ // lobe. The latter changes identity as the valves close.
+ // Row 574 closes the drawing to a pinhole. Put the physical source
+ // at 552, where the bent bore still admits a 1.5 m disc.
+ const tube=[416,448,488,536,552].map(section)
+ const origin=tube[0].centre
+ const throat=sub(origin,tube.at(-1).centre)
+ // Parametric winding depends on the chart orientation. Point to sky
+ // at the crest and down into the bank as the head turns over.
+ if(dot(throat,tube[0].axis)<0)for(const s of tube)s.axis=s.axis.map(x=>-x)
+ const vents=[[0,ground(0,0),0],[-31.5,ground(-31.5,1.1),1.1]]
+ const runners=Array.from({length:args.live.skiffs},(_,i)=>point(209162+i*3888+40))
+ return {t:args.t,status,camera,aim,back,panAxis:right,ground:floor,clearance:floor===null?null:camera[1]-floor,
+    above,highest,nearest,top,left,right:rightMin,bottom,tube,runners,vents}
 }

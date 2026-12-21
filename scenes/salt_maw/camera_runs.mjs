@@ -31,3 +31,28 @@ export function cameraSets(dive){
      focal_mm:54.63,mark_z:cam.mark_z+2.3,eye_m:cam.eye_m+1.38,skiffs:0}}]
  ]
 }
+
+const near=cameraSets(false)[1][1]
+const far=cameraSets(true)[2][1]
+
+// Roll back as the rising shoulder overtakes the lips. The camera
+// anticipates the rebound by a little over a quarter of a second.
+export function draw(t){
+ const pivot=near(t)
+ const crest=smooth(1.32,3.08,t)-smooth(4.65,6.122,t)
+ const shoulder=smooth(5.978,7.59,t)
+ const raise=smooth(6.221,7.405,t)-smooth(8.427,9.649,t)
+ const settle=smooth(8.332,10.298,t)
+ const returnUp=smooth(9.781,11.653,t)
+ const pan=smooth(9.722,12.813,t)
+ return {...pivot,height:pivot.height+1.4*crest+7.61*shoulder-6.09*settle,
+    mark_y:pivot.mark_y+.58*crest+1.45*raise+4.024*returnUp,
+    mark_x:pivot.mark_x+13.128*pan}
+}
+
+export function spring(t){
+ const pivot=far(t)
+ const approach=smooth(4.87,7.47,t)
+ return {...pivot,height:pivot.height-3.7*approach,
+    mark_y:pivot.mark_y-1.033*approach}
+}

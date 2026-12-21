@@ -2406,3 +2406,23 @@ for(const [set,dive] of [['bitewatch',false],['leapwatch',true]]){
    writeFileSync(path,JSON.stringify(jobs,null,2))
  }
 }
+
+import {draw,spring} from './camera_runs.mjs'
+const marks96=[0,.83,1.33,1.68,1.942,2.234,2.639,2.914,3.165,3.28,3.377,3.581,3.92,4.47,4.82,
+ 5.383,5.915,6.201,6.61,6.982,7.309,7.553,7.89,8.239,8.591,8.94,9.311,9.492,9.629,10.143,
+ 10.6,10.963,11.295,11.776,12.416,12.957]
+function track96(name,cam){
+ reserve(name)
+ const jobs=marks96.map((t,i)=>({label:t+' s',live:cam(t),t,size:'832x468',
+   id:name+String(i).padStart(3,'0'),bounds:true}))
+ writeFileSync(resolve(root,name+'.json'),JSON.stringify(jobs,null,2))
+}
+track96('longbreath',draw)
+track96('farspring',spring)
+
+logTables('portproof',{},[
+ ...[.84,1.623,2.486,3.364,3.924,4.614,5.741,6.822,7.854,8.924,9.91,11.52,12.9].map(t=>['Fold '+t,draw(t),t,'Shell']),
+ ['Tuck',spring(6.583),6.583,'Shell'],
+ ['Draw',draw(8.924),8.924,'Flights Knock Sources'],
+ ['Spring',spring(8.924),8.924,'Flights Knock Impulse']
+],'280x160')
