@@ -5,7 +5,7 @@ struct GuardPoint { pos_w:vec4f, vel_r:vec4f }
 const rankCount=3u;
 fn controls()->vec4f {
     let t={{CLOCK}}();
-    return vec4f(saturate(select(frame.eye.w,t,t>=0.)),1.,{{SHAPE}}().zw);
+    return vec4f(strideAt(select(frame.eye.w,t,t>=0.)),1.,{{SHAPE}}().zw);
 }
 // Stationary guards never kick up the escort's marching plume. The
 // animal's foot still displaces sand in front of and behind them.

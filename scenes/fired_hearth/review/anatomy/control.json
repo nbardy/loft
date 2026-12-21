@@ -1,0 +1,236 @@
+{
+  "origin": "CPU evaluation of emitted WGSL. Foreleg 894f12544dc272bac7c969a380c734e2c053d320d7d7646ba4fc67340e5e099b and ragdoll 8a054dbc0e8536cce4d7d343b6322d0b5998b70816538301a5d4bbfe4fe68fd1",
+  "stride_m": 1.94,
+  "rates": {
+    "24": [
+      {
+        "max_burial_m": 0.0,
+        "max_overlap_m": 2e-05,
+        "wake_s": 0.625,
+        "reconstructed_first_touch": {
+          "node": 2,
+          "capsule": 0,
+          "time_s": 0.591667,
+          "normal": [
+            0.01793,
+            -0.30594,
+            0.95188
+          ],
+          "overlap_mm": 5.43,
+          "impulse_Ns": 26.828
+        },
+        "strongest_at_wake": {
+          "node": 1,
+          "time_s": 0.625,
+          "impulse_Ns": 69.338
+        },
+        "max_bone_error_m": 0.00032,
+        "max_speed_m_s": 18.257,
+        "chest_y_m": 0.15,
+        "final_speed_m_s": 0.0
+      },
+      {
+        "max_burial_m": 0.0,
+        "max_overlap_m": 0.0,
+        "wake_s": 0.66667,
+        "reconstructed_first_touch": {
+          "node": 6,
+          "capsule": 3,
+          "time_s": 0.641667,
+          "normal": [
+            0.64073,
+            0.06686,
+            0.76485
+          ],
+          "overlap_mm": 5.51,
+          "impulse_Ns": 10.913
+        },
+        "strongest_at_wake": {
+          "node": 6,
+          "time_s": 0.641667,
+          "impulse_Ns": 10.913
+        },
+        "max_bone_error_m": 0.00039,
+        "max_speed_m_s": 9.965,
+        "chest_y_m": 0.15,
+        "final_speed_m_s": 0.0
+      },
+      {
+        "max_burial_m": 0.0,
+        "max_overlap_m": 0.0,
+        "wake_s": null,
+        "reconstructed_first_touch": null,
+        "strongest_at_wake": null,
+        "max_bone_error_m": 0.0,
+        "max_speed_m_s": 0.0,
+        "chest_y_m": 1.45,
+        "final_speed_m_s": 0.0
+      }
+    ],
+    "30": [
+      {
+        "max_burial_m": 0.0,
+        "max_overlap_m": 0.0,
+        "wake_s": 0.6,
+        "reconstructed_first_touch": {
+          "node": 2,
+          "capsule": 0,
+          "time_s": 0.591667,
+          "normal": [
+            0.01795,
+            -0.3098,
+            0.95063
+          ],
+          "overlap_mm": 5.98,
+          "impulse_Ns": 27.044
+        },
+        "strongest_at_wake": {
+          "node": 2,
+          "time_s": 0.591667,
+          "impulse_Ns": 27.044
+        },
+        "max_bone_error_m": 0.00072,
+        "max_speed_m_s": 11.567,
+        "chest_y_m": 0.15,
+        "final_speed_m_s": 0.0
+      },
+      {
+        "max_burial_m": 0.0,
+        "max_overlap_m": 0.0,
+        "wake_s": 0.66667,
+        "reconstructed_first_touch": {
+          "node": 6,
+          "capsule": 3,
+          "time_s": 0.641667,
+          "normal": [
+            0.63991,
+            0.05541,
+            0.76645
+          ],
+          "overlap_mm": 4.12,
+          "impulse_Ns": 11.061
+        },
+        "strongest_at_wake": {
+          "node": 6,
+          "time_s": 0.641667,
+          "impulse_Ns": 11.061
+        },
+        "max_bone_error_m": 0.00045,
+        "max_speed_m_s": 9.805,
+        "chest_y_m": 0.15,
+        "final_speed_m_s": 0.0
+      },
+      {
+        "max_burial_m": 0.0,
+        "max_overlap_m": 0.0,
+        "wake_s": null,
+        "reconstructed_first_touch": null,
+        "strongest_at_wake": null,
+        "max_bone_error_m": 0.0,
+        "max_speed_m_s": 0.0,
+        "chest_y_m": 1.45,
+        "final_speed_m_s": 0.0
+      }
+    ],
+    "60": [
+      {
+        "max_burial_m": 0.0,
+        "max_overlap_m": 0.0,
+        "wake_s": 0.6,
+        "reconstructed_first_touch": {
+          "node": 2,
+          "capsule": 0,
+          "time_s": 0.591667,
+          "normal": [
+            0.01795,
+            -0.31334,
+            0.94947
+          ],
+          "overlap_mm": 5.93,
+          "impulse_Ns": 27.002
+        },
+        "strongest_at_wake": {
+          "node": 2,
+          "time_s": 0.591667,
+          "impulse_Ns": 27.001
+        },
+        "max_bone_error_m": 0.00323,
+        "max_speed_m_s": 18.642,
+        "chest_y_m": 0.15,
+        "final_speed_m_s": 0.0
+      },
+      {
+        "max_burial_m": 0.0,
+        "max_overlap_m": 0.0,
+        "wake_s": 0.65,
+        "reconstructed_first_touch": {
+          "node": 6,
+          "capsule": 3,
+          "time_s": 0.641667,
+          "normal": [
+            0.63986,
+            0.0484,
+            0.76697
+          ],
+          "overlap_mm": 3.61,
+          "impulse_Ns": 11.001
+        },
+        "strongest_at_wake": {
+          "node": 6,
+          "time_s": 0.641667,
+          "impulse_Ns": 11.001
+        },
+        "max_bone_error_m": 0.00036,
+        "max_speed_m_s": 10.361,
+        "chest_y_m": 0.401,
+        "final_speed_m_s": 0.666
+      },
+      {
+        "max_burial_m": 0.0,
+        "max_overlap_m": 0.0,
+        "wake_s": null,
+        "reconstructed_first_touch": null,
+        "strongest_at_wake": null,
+        "max_bone_error_m": 0.0,
+        "max_speed_m_s": 0.0,
+        "chest_y_m": 1.45,
+        "final_speed_m_s": 0.0
+      }
+    ]
+  },
+  "shifted": [
+    {
+      "max_burial_m": 0.0,
+      "max_overlap_m": 0.0,
+      "wake_s": null,
+      "reconstructed_first_touch": null,
+      "strongest_at_wake": null,
+      "max_bone_error_m": 0.0,
+      "max_speed_m_s": 0.0,
+      "chest_y_m": 1.45,
+      "final_speed_m_s": 0.0
+    },
+    {
+      "max_burial_m": 0.0,
+      "max_overlap_m": 0.0,
+      "wake_s": null,
+      "reconstructed_first_touch": null,
+      "strongest_at_wake": null,
+      "max_bone_error_m": 0.0,
+      "max_speed_m_s": 0.0,
+      "chest_y_m": 1.45,
+      "final_speed_m_s": 0.0
+    },
+    {
+      "max_burial_m": 0.0,
+      "max_overlap_m": 0.0,
+      "wake_s": null,
+      "reconstructed_first_touch": null,
+      "strongest_at_wake": null,
+      "max_bone_error_m": 0.0,
+      "max_speed_m_s": 0.0,
+      "chest_y_m": 1.45,
+      "final_speed_m_s": 0.0
+    }
+  ]
+}

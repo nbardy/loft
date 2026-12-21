@@ -14,7 +14,7 @@ fn processionSettings()->vec3f {return {{PROCESSION}}();}
 {{SHADOW_PCF}}
 {{DERMIS}}
 {{NOISE_SRC}}
-fn inspectionMode()->f32 {return {{INSPECTION}}();}
+{{SILT}}
 fn lightSettings()->vec4f {return {{DAYLIGHT}}();}
 {{AIR}}
 {{FINISH}}
@@ -29,3 +29,9 @@ fn mappedSun(p:vec3f,n:vec3f,soft:f32)->f32 {
         floor(px.xy/px.w*vec2f(frame.size.xy)*.5),soft*(1.35+.48*smoothstep(.2,3.7,p.y)));
 }
 {{ENGINE}}
+
+// At a folded edge we measured up to 882 steps to the far bank.
+// Keep the other portraits on their original 384-step budget.
+@fragment fn trace_hide(@builtin(position) px:vec4f)->CreaturePixel {
+    return resolveCreatureWithLimit(px,1024,true);
+}
