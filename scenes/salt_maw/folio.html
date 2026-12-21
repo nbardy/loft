@@ -19,7 +19,7 @@ h1{font-size:clamp(92px,11.6vw,204px);line-height:.86;margin:.28em 0}h3{font-siz
 p{max-width:66ch;color:var(--dim);margin:.6em 0 1.5em}
 #heroChoices{margin:1.7em 0 .85em}
 #heroChoices button{font-size:clamp(13px,1.22vw,18px);padding:7px 14px}
-#heroImage{aspect-ratio:2616/2736}
+#heroImage{aspect-ratio:2616/2736;object-fit:contain}
 header p{max-width:34ch;font-size:clamp(18px,1.6vw,25px);line-height:1.4}
 figcaption{margin:10px 0 0;color:var(--dim);font-size:14px}
 figure{margin:0}video{background:#100c0a;aspect-ratio:16/9;object-fit:contain}#motion .grid{align-items:end;margin-top:3em}#motion .grid video{aspect-ratio:1.55}#sync{margin-bottom:20px}#compare{align-items:center;grid-template-columns:1fr 1.35fr}#compare figure{min-width:0}#compare img{aspect-ratio:16/9}#print .grid{align-items:center}button,select{border:1px solid var(--rule);color:var(--paper);background:transparent;font:inherit;padding:9px 15px;cursor:pointer}
@@ -258,13 +258,16 @@ function choices(id,labels,display,fn){
 {
  const frames=[['oxide','Oxide','See the three rows','The burrower, its inner lip lit against dusty orange air'],
    ['claybank','Claybank','Inspect the lower lip','A longer animal turning above a low ridge'],
-   ['indigo','Indigo','See inside the fold','The upper tongue glows pink in deep blue shadow']]
+   ['indigo','Indigo','See inside the fold','The upper tongue glows pink in deep blue shadow'],
+   ['sundial','Sundial','Turn the light','A slit of air between the two tips at the top of the rise','365-stillair'],
+   ['spindrift','Spindrift','Raise the curtain','Two wings of orange spray falling away from the lit shoulder','366-flurries'],
+   ['overhang','Overhang','Follow the fall','A heavy armoured arch turning its valves toward the sand','354-underpass']]
  choices('heroChoices',frames,p=>p[1],i=>{
-    const [key,,caption,alt]=frames[i]
-    $('heroPlate').href='wall/'+key+'.webp'
+    const [key,,caption,alt,sheet]=frames[i]
+    $('heroPlate').href=(sheet?'':'wall/')+key+'.webp'
     $('heroImage').src=key+'.webp'
     $('heroImage').alt=alt
-    $('heroDetail').href='wall/'+key+'-detail.webp'
+    $('heroDetail').href=sheet?'boards/'+sheet+'.webp':'wall/'+key+'-detail.webp'
     $('heroDetail').textContent=caption
  })
 }

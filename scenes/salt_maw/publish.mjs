@@ -65,6 +65,8 @@ groups[1].push(351,352,353,354)
 groups[3].push(355)
 groups[1].push(356,357,358,359)
 groups[3].push(360,361,362)
+groups[1].push(363,364)
+groups[3].push(365,366)
 let count=0
 // Old links may still refer to earlier names of the same mounted print.
 const boards=Object.keys(titles).sort((a,b)=>parseInt(a,10)-parseInt(b,10)).map(x=>{
@@ -135,7 +137,8 @@ for(const [src] of boards)for(const folder of ['boards','previews'])assets.add(f
 for(const name of ['clay','whip','cards','cortex','printsun','printlip','printrise','action3','editions','tracked','renew','renewlight']){
   for(const {args} of read(name+'/manifest.json'))assets.add(name+'/'+args.out)
 }
-for(const path of ['wall/manifest.json','oxide.webp','claybank.webp','indigo.webp','portrait.webp','hook.webp','valves.webp'])assets.add(path)
+for(const path of ['wall/manifest.json','oxide.webp','claybank.webp','indigo.webp','portrait.webp','hook.webp','valves.webp',
+                   'sundial.webp','spindrift.webp','overhang.webp'])assets.add(path)
 for(const j of read('wall/manifest.json'))assets.add('wall/'+j.args.out)
 for(const [name] of stocks)assets.add('grades/'+name+'.cube')
 for(const name of assets)if(!existsSync(resolve(root,name)))throw Error('Missing '+name)

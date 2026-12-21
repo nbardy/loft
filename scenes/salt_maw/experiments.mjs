@@ -1819,3 +1819,39 @@ gates('glabellamask',angled72.filter((_,i)=>i%6===0),'741x806')
 plan('backbone',[-.803,-.47,-.062,.451,.91,1.182].flatMap(yaw=>[.097,.461,.892,1.332].map(sun=>[
  Math.round(yaw*57.296)+' deg   /   '+Math.round(sun*57.296)+' deg',{...curl72,yaw,pan:-.11-.127*yaw,height:67,sun,
  altitude:.147,stock:5,grain:.447,foredune:1.01},3.787])),'741x808')
+
+const pause73={...angled72[14][1],yaw:-.068,pan:-.114,height:60.873,rise:.157,eye_m:9.594,
+ grain:.584,shutter:.016,grain_mm:10.1,foredune:1.16,dune_shift:-1.45,stock:7,sun:.523}
+const rests73=[3.288,3.598,3.917,4.192,4.387,4.584]
+const atten73=[0,.12,.326,.583,1]
+const held73=rests73.flatMap(t=>atten73.map(ejecta=>[
+ t+' s   /   '+Math.round(100*ejecta)+'%',{...pause73,ejecta},t]))
+plan('sift',held73,'805x826')
+gates('siftmask',held73.filter((_,i)=>i%5===0),'805x826')
+writeFileSync(resolve(root,'siftproof.json'),JSON.stringify(rests73.flatMap((t,j)=>[
+ {label:'Mask',live:{...pause73,...silhouette47},t},...atten73.map(ejecta=>({label:'Strength '+ejecta,
+ live:{...pause73,ejecta,grain:0,diffusion:0},t}))
+]).map((a,i)=>({...a,id:'speck'+i,size:'556x571',ext:'.png'})),null,2))
+const veil73=[.079,.236,.523,.832]
+plan('chaff',[7.21,11.38,16.75,22.91,28.86].flatMap(throw_m=>veil73.map(fines=>[
+ throw_m+' m   /   '+Math.round(fines*100)+'% fine',{...pause73,throw_m,fines,ejecta:.492},3.917])),'812x835')
+const stone73={...pause73,altitude:.238,exposure:-.025,grain:.706,amber:1.218,blush:1.563,dust_path_m:83,carry:.136,fines:.227,
+ winnow:.49,opacity:1.321,glide:.87,ejecta:.12,throw_m:12.383,settle_mps:6.87,shutter:.0111}
+const set73=[-.243,-.147,-.063,.017,.135,.218]
+const shade73=set73.flatMap(yaw=>[.288,.412,.537,.661,.834].map(sun=>[
+ Math.round(57.296*yaw)+' deg   /   '+Math.round(57.296*sun)+' deg',{...stone73,yaw,sun,pan:-.119-.095*yaw},3.971]))
+plan('stillair',shade73,'887x916')
+gates('stillmask',shade73.filter((_,i)=>i%5===0),'887x916')
+const quick73={...pause73,altitude:.211,exposure:.087,grain:.608,throw_m:27.516,grain_mm:14.281,crumble:.384,fines:.39,
+ winnow:.56,settle_mps:7.667,carry:.17,opacity:1.36,ejecta:.826,tear:.922,shutter:.018,backlight:1.36}
+plan('flurries',[2.727,2.984,3.286,3.485,3.753,4.071].flatMap(t=>[-.329,-.166,.006,.222,.456].map(yaw=>[
+ t+' s   /   '+Math.round(57.296*yaw)+' deg',{...quick73,yaw,sun:.48+.653*yaw,pan:-.111-.141*yaw,height:65.28,rise:.143},t])),'842x808')
+
+const press73={samples:9,subpixel:1,rays:12,reflection_rays:12,grain:.678,shutter:.002}
+const still73={...stone73,yaw:.014,pan:-.123,sun:.631,exposure:.051,eye_m:10.19,altitude:.249}
+const rising73={...quick73,yaw:-.166,sun:.48-.653*.166,pan:-.111+.141*.166,height:65.28,rise:.143}
+prints([
+ ['sundial','The last light in the crease',{...still73,...press73},'2673x2757',3.971,.0077],
+ ['spindrift','Spray breaks through the saddle',{...rising73,...press73},'2736x2628',3.485,.0145],
+ ['overhang','A single tip above the bank',{...throat70,sun:1.145,...press73},'3072x1932',5.981,.0052]
+])
