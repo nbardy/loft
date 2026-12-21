@@ -12,6 +12,9 @@ param wind_start: f = 1.6 in 0.0..30.0
 # Break up the edge in the coordinates of the moving sheet.
 param wind_fray: f = 0.0 in 0.0..1.0
 fn breakup() -> f = wind_fray
+# The shared wake now stores stretch, curl, shear and strand count in
+# a fourth row. Keep the recorded hoof plume on the neutral wind path.
+fn wind_path() -> v4 = [1,1,1,13]
 # The third channel goes to the camera. The gait supplies time here.
 fn inlet() -> v4 = [wind_model, select(0.0, 1.12, wind_depth > 0.0), wind_depth, 0.81]
 fn release() -> v4 {
@@ -28,11 +31,11 @@ struct Inlet { data: v4 }
 struct Scatter { direct: u, sky: u }
 
 pub schedule lift_sand(clock=release) {
-  table(WindTunnel,row: Inlet,capacity: 3)
+  table(WindTunnel,row: Inlet,capacity: 4)
   # Keep Salt Maw's field layout. Its sampler starts at word pair 983041.
   table(HazeField,row: Scatter,capacity: 4259841)
   pass gust reads [FrameUniform] writes [WindTunnel] {
-    dispatch("../salt_maw/wake_controls.wgsl","set_inlet",1,flow: inlet,view: clock,fray: breakup)
+    dispatch("../salt_maw/wake_controls.wgsl","set_inlet",1,flow: inlet,view: clock,fray: breakup,current: wind_path)
   }
   pass thrown reads [FrameUniform,WindTunnel] writes [HazeField] {
     dispatch(powder::crosswind,320)

@@ -12,7 +12,7 @@ fn grains(p:vec3f,air:vec4f,step:vec4f)->f32 {
     let phase=step.y+.49-p.z/step.z-.045;
     let beat=cos(6.2831853*phase);
     let pulse=.77+.23*(2.*beat*beat-1.);
-    let veil=cloud::fog(p,step.x,air,dust::WindTunnel[2].x)*pulse;
+    let veil=cloud::fog(p,step.x,air,dust::WindTunnel[2].x,dust::WindTunnel[3])*pulse;
     let lean=select(-1.,1.,p.x>=0.);
     let land=.5+.5*lean*beat;
     let width=.40+.205*s;
