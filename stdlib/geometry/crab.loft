@@ -1,0 +1,78 @@
+use stdlib::geometry::analytic::{ray_round_cone}
+use stdlib::sdf::solid::{box_sdf}
+use stdlib::materials::bsdf::{ggx, coat, emit_lobe}
+
+# Shared joints have the same rest coordinate, hence the same displacement on either link.
+fn joint(at: p3@World, motion: v3) -> p3@World {
+  let beat = sin(3.6 * time + 0.8 * at.x) - sin(0.8 * at.x)
+  at + motion * (beat * clamp(at.y + at.z * 0.35, 0.0, 1.3))
+}
+
+pub kind Plate @World (at: p3@World, axes: rgb, pigment: rgb, finish: rgb, motion: v3) {
+  trace(p) {
+    let q = p - joint(at, motion)
+    let r = max(axes, rgb(0.001))
+    let d = (length(q.xyz / r) - 1.0) * min(r.x, min(r.y, r.z))
+    max(d, box_sdf(q, r))
+  }
+  visible(ro, rd) {
+    let r = max(axes, rgb(0.001))
+    let q = (ro - joint(at, motion)).xyz / r
+    let v = rd.xyz / r
+    let a = max(dot(v, v), 0.000001)
+    let b = dot(q, v)
+    let h = b * b - a * (dot(q, q) - 1.0)
+    select((-b - sqrt(max(h, 0.0))) / a, -1.0, h < 0.0)
+  }
+  material(p, n) {
+    let q = (p - joint(at, motion)).xyz / max(axes, rgb(0.001))
+    let rim = smoothstep(0.20, 0.65, q.y)
+    let ridge = smoothstep(0.67, 0.93, abs(q.x) + 0.08 * cos(12.0 * q.z))
+    let hue = pigment * (0.73 + 0.24 * rim + 0.20 * ridge)
+    ggx(hue, finish.x, 0.07) + coat(finish.y, 0.18) + emit_lobe(hue * finish.z * ridge)
+  }
+}
+
+pub kind Limb @World (a: p3@World, b: p3@World, root: m > 0m, tip: m > 0m, pigment: rgb, motion: v3) {
+  trace(p) {
+    let start = joint(a, motion)
+    let end = joint(b, motion)
+    let axis = end - start
+    let span = max(length(axis), 0.001)
+    let q = p - start
+    let along = dot(q, axis) / span
+    let radial = length(q - axis * (along / span))
+    let slope = clamp((root - tip) / span, -0.999, 0.999)
+    let station = clamp(along - radial * slope / max(sqrt(max(1.0 - slope*slope, 0.0)), 0.031), 0.0, span)
+    let field = length(q - axis * (station / span)) - (root - slope * station)
+    max(field, box_sdf(p - mix(start, end, 0.5), abs(axis.xyz) * 0.5 + rgb(max(root, tip))))
+  }
+  visible(ro, rd) = ray_round_cone(ro, rd, joint(a, motion), joint(b, motion), root, tip)
+  material(p, n) = ggx(pigment, 0.46, 0.04)
+}
+
+# plan = walking reach, knee height above hip, link thickness.
+# feet = longitudinal fan, asymmetric step, eye stalk height.
+pub build fn crab_body(at: p3@World, axes: rgb, pairs: u, plan: v3, feet: v3,
+                       paint: rgb, finish: rgb, motion: v3) {
+  emit Plate(at: at, axes: axes, pigment: paint, finish: finish, motion: motion)
+  build for side_id in 0..2 {
+    let side = select(-1.0, 1.0, side_id == 1)
+    let socket = at + [side * axes.x * 0.45, axes.y * 0.52, axes.z * 0.68]
+    let eye = socket + [side * 0.06, feet.z, 0.06]
+    let er = 0.054 + 0.033 * axes.x
+    emit Limb(a: socket, b: eye, root: er * 0.65, tip: er * 0.47, pigment: paint, motion: motion)
+    emit Plate(at: eye, axes: [er, er, er], pigment: [0.032, 0.023, 0.021], finish: finish, motion: motion)
+    build for leg in 0..pairs {
+      let fan = 1.0 - 2.0 * f32(leg) / max(f32(pairs) - 1.0, 1.0)
+      let hip = at + [side * axes.x * 0.69, -axes.y * 0.24, fan * axes.z * 0.69]
+      let spread = 1.0 - 0.18 * abs(fan)
+      let knee = hip + [side * plan.x * 0.53 * spread, plan.y, fan * feet.x * 0.38]
+      let ankle = [hip.x + side * plan.x * spread, 0.13 + max(side * fan * feet.y, 0.0), hip.z + fan * feet.x]@World
+      let toe = ankle + [side * 0.13 * plan.x, -0.10, -0.07 * plan.x]
+      emit Limb(a: hip, b: knee, root: plan.z * 1.42, tip: plan.z, pigment: paint * 0.76, motion: motion)
+      emit Limb(a: knee, b: ankle, root: plan.z, tip: plan.z * 0.42, pigment: paint * 0.93, motion: motion)
+      emit Limb(a: ankle, b: toe, root: plan.z * 0.46, tip: plan.z * 0.11, pigment: paint * 0.43, motion: motion)
+    }
+  }
+}
