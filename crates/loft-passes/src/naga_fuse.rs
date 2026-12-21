@@ -8,7 +8,9 @@ use loft_ir::{Code, Diag, GpuFeatures, ImageFormat, Res, Sources, Span, executio
 use loft_parse::ast::{Determinism, TargetExtent};
 use naga::{AddressSpace, BinaryOperator as BO, Binding, Block, BuiltIn, Expression as E, Function, FunctionArgument, FunctionResult, GlobalVariable, Handle, ImageClass, ImageDimension, ImageQuery, Literal, MathFunction as MF, Module, RelationalFunction, ResourceBinding, Scalar, ScalarKind, ShaderStage, Span as IrSpan, Statement as S, StorageAccess, StorageFormat, SwizzleComponent as SC, Type, TypeInner as TI, VectorSize};
 use serde::Serialize;
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub enum FusePolicy { #[default] Auto, Tile, Compute, NoFuse }
@@ -258,7 +260,7 @@ impl IrEmit {
     fn e(&mut self, ex: E) -> Handle<E> { if ex.needs_pre_emit() { self.flush(); return self.f.expressions.append(ex, self.sp); } let h = self.f.expressions.append(ex, self.sp); self.emit_from.get_or_insert(h.index()); h }
     fn arg(&mut self, name: &str, ty: Handle<Type>, binding: Option<Binding>) -> Handle<E> { let i = self.f.arguments.len() as u32; self.f.arguments.push(FunctionArgument { name: Some(name.into()), ty, binding }); self.e(E::FunctionArgument(i)) }
     fn stmt(&mut self, s: S) { self.flush(); self.f.body.push(s, self.sp); }
-    fn call(&mut self, function: Handle<Function>, arguments: Vec<Handle<E>>) -> Handle<E> { let res = self.e(E::CallResult(function)); self.stmt(S::Call { function, arguments, result: Some(res) }); res }
+    fn call(&mut self, function: Handle<Function>, arguments: Vec<Handle<E>>) -> Handle<E> { self.flush(); let res = self.f.expressions.append(E::CallResult(function), self.sp); self.f.body.push(S::Call { function, arguments, result: Some(res) }, self.sp); res }
 }
 fn storage_format(fmt: ImageFormat) -> StorageFormat { match fmt { ImageFormat::Rgba16Float => StorageFormat::Rgba16Float, ImageFormat::Rgba32Float => StorageFormat::Rgba32Float, ImageFormat::Rg32Uint => StorageFormat::Rg32Uint, ImageFormat::Depth32Float => StorageFormat::R32Float } }
 fn add_ty(m: &mut Module, inner: TI) -> Handle<Type> { m.types.insert(Type { name: None, inner }, IrSpan::UNDEFINED) }
@@ -397,4 +399,41 @@ pub fn fuse_dag(nodes: &[FuseNode], modules: &[LinkInput<'_>], sources: &Sources
         groups.push(FusedGroup { name, node_ids: idxs.iter().map(|&k| nodes[k].id.clone()).collect(), external_inputs: ext_inputs.into_iter().map(str::to_owned).collect(), output: sink.output.clone(), dispatch, linked: LinkedModule { module: dst, info, spans, reflected, files, wgsl }, barriers_after });
     }
     Ok(FusePlan { groups, unfused_nodes })
+}
+
+static GLOBAL_NO_FUSE: AtomicBool = AtomicBool::new(false);
+thread_local! {
+    static TLS_NO_FUSE: Cell<Option<bool>> = const { Cell::new(None) };
+}
+
+/// Enable or disable process-wide fusion bypass (used by CLI `--no-fuse`).
+pub fn set_no_fuse(disabled: bool) { GLOBAL_NO_FUSE.store(disabled, Ordering::Relaxed); }
+
+/// Thread-scoped fusion toggle safe for parallel Rust integration tests.
+pub fn with_no_fuse<T>(disabled: bool, f: impl FnOnce() -> T) -> T {
+    struct Reset(Option<bool>);
+    impl Drop for Reset { fn drop(&mut self) { TLS_NO_FUSE.with(|c| c.set(self.0)); } }
+    let prev = TLS_NO_FUSE.with(|c| c.replace(Some(disabled)));
+    let _guard = Reset(prev);
+    f()
+}
+
+/// Resolves effective global fusion policy: TLS override > CLI `--no-fuse` > `LOFT_NO_FUSE` env > `requested`.
+pub fn effective_global_policy(requested: FusePolicy) -> FusePolicy {
+    if let Some(disabled) = TLS_NO_FUSE.with(Cell::get) { return if disabled { FusePolicy::NoFuse } else { requested }; }
+    let env_off = std::env::var_os("LOFT_NO_FUSE").is_some_and(|v| !v.is_empty() && v != "0" && v != "false");
+    if GLOBAL_NO_FUSE.load(Ordering::Relaxed) || env_off { FusePolicy::NoFuse } else { requested }
+}
+
+/// Synthesizes a standalone 1-stage `FusedGroup` for a pure `Pointwise` or `CombineAdd`
+/// node when fusion is disabled (`FusePolicy::NoFuse`) for bit-equivalent A/B benchmarking.
+pub fn synthesize_single_stage(node: &FuseNode, modules: &[LinkInput<'_>], sources: &Sources) -> Res<FusedGroup> {
+    let mut single = node.clone();
+    single.policy = match node.policy { FusePolicy::Auto | FusePolicy::NoFuse => FusePolicy::Auto, FusePolicy::Tile => FusePolicy::Tile, FusePolicy::Compute => FusePolicy::Compute };
+    let uncapped = FuseCostBudget { max_alu_ops: u32::MAX, max_transcendentals: u32::MAX, max_live_f32_est: u32::MAX, max_sampled_reads: u32::MAX, max_storage_buffers: u32::MAX, max_storage_textures: u32::MAX, max_divergent_branches: u32::MAX };
+    let plan = fuse_dag(&[single], modules, sources, FusePolicy::Auto, &uncapped)?;
+    plan.groups.into_iter().next().ok_or_else(|| {
+        let why = plan.unfused_nodes.first().map(|(_, b)| format!("{b:?}")).unwrap_or_default();
+        Diag::new(Code::E520, node.call_site, format!("cannot synthesize standalone pass for fuse stage `{}` ({why})", node.id), "ensure the stage is pure pointwise or use `@auto`/`@tile` for Swapchain sinks")
+    })
 }

@@ -121,7 +121,20 @@ pub fn check(p: &Prog, types: &mut Vec<Ty>) -> Res<CheckedEffects> {
         if let Some(r) = &c.range { ck.range(r)?; }
         if let Some(ty) = &c.ty {
             let want = ck.resolve(ty, true)?;
-            ck.check_assign(&c.value, &t, &want)?;
+            if c.comptime && let Ty::Struct(sname) = &want && let Some(&(_, fields)) = p.structs.get(sname.as_str()) {
+                if c.range.is_some() {
+                    return Err(e003(c.name.span, "grouped `param` struct cannot carry a scalar range",
+                        "put `in lo..hi` ranges on the struct's fields instead of the whole param"));
+                }
+                for field in fields {
+                    let ft = ck.resolve(&field.ty, true)?;
+                    if !matches!(ft, Ty::F32 | Ty::VecN(2..=4)) {
+                        return Err(e003(field.ty.span(), format!("grouped `param` struct field `{}` has unsupported type `{ft}`", field.name.name),
+                            "use f, v2, v3/rgb, or v4 fields in a param struct"));
+                    }
+                }
+            }
+            ck.check_contextual(&c.value, &t, &want)?;
         }
     }
     for w in p.wgsl_uses.values() {
@@ -230,10 +243,43 @@ fn check_trigger(trigger: &ScheduleTrigger) -> Res<()> {
     Ok(())
 }
 
-fn check_pass_list(passes: &[PassDecl]) -> Res<()> {
+fn check_pass_list(p: &Prog<'_>, passes: &[PassDecl]) -> Res<()> {
     for pass in passes {
         if let Some(trig) = &pass.trigger { check_trigger(trig)?; }
-        if let Some(rep) = &pass.repeat { check_pass_list(&rep.passes)?; }
+        if let Some(rep) = &pass.repeat { check_pass_list(p, &rep.passes)?; }
+        if let Some(fuse) = &pass.fuse {
+            if fuse.stmts.is_empty() {
+                return Err(diag(Code::E520, fuse.span, "empty `fuse` block", "add at least one `|>` stage statement"));
+            }
+            let mut seen_binds = HashSet::new();
+            for (idx, stmt) in fuse.stmts.iter().enumerate() {
+                if let Some(bind) = &stmt.bind {
+                    if !seen_binds.insert(bind.name.as_str()) {
+                        return Err(e011(bind.span, format!("duplicate fuse binding `{}`", bind.name),
+                            "give each `let` binding in a fuse block a distinct name"));
+                    }
+                } else if idx + 1 < fuse.stmts.len() {
+                    return Err(diag(Code::E520, stmt.span, "intermediate fuse statement must bind a name",
+                        "write `let name = ...` for every statement before the final sink"));
+                }
+                if let FuseInput::Add(ids) = &stmt.input && ids.len() < 2 {
+                    return Err(diag(Code::E520, stmt.span, "additive fuse input needs at least two operands", "write `a + b`"));
+                }
+                for stage in &stmt.stages {
+                    if pass.is_det()
+                        && let Some((alias, member)) = stage.callee.name.split_once("::")
+                        && p.wgsl_uses.contains_key(alias)
+                        && p.wgsl_abis.get(alias)
+                            .and_then(|abi| abi.functions.iter().find(|f| f.name == member))
+                            .is_some_and(|f| !f.profile.det || f.profile.purity == loft_ir::wgsl_abi::WgslPurity::SideEffecting)
+                    {
+                        return Err(e504(stage.callee.span,
+                            format!("deterministic fuse block invokes non-deterministic or impure WGSL stage `{member}`"),
+                            "mark the fuse block `nondet(...)` or call a pure deterministic stage"));
+                    }
+                }
+            }
+        }
         let Some(resources) = &pass.resources else { continue };
         let Some((last, head)) = resources.tiers.split_last() else { continue };
         if !last.is_default {
@@ -260,7 +306,7 @@ fn check_pass_list(passes: &[PassDecl]) -> Res<()> {
 
 fn check_schedule_passes(p: &Prog<'_>) -> Res<()> {
     for bake in p.bakes.values() { if let Some(trig) = &bake.trigger { check_trigger(trig)?; } }
-    if let Some(sched) = p.schedule { check_pass_list(&sched.passes)?; }
+    if let Some(sched) = p.schedule { check_pass_list(p, &sched.passes)?; }
     Ok(())
 }
 
@@ -597,10 +643,50 @@ impl<'p, 'a> Ck<'p, 'a> {
         self.check_assign(e, actual, want)
     }
 
+    fn fits_contextual(&self, e: &Expr, from: &Ty, to: &Ty) -> bool {
+        if self.assignable(from, to, e.span).is_ok() { return true; }
+        if matches!(from, Ty::VecN(3)) && matches!(to, Ty::Geo(_, s) if !matches!(s, Space::Var(_)))
+            && (matches!(&e.kind, ExprKind::Ctor { ty: TyExpr::Name(n), .. } if n.name == "vec3f") || is_bracket_ctor(e))
+        {
+            return true;
+        }
+        if let Ty::Array(elem_ty, count) = to
+            && let ExprKind::Ctor { ty: TyExpr::Array(el, _, _), args } = &e.kind
+            && matches!(el.as_ref(), TyExpr::Name(n) if n.name == BRACKET_ARRAY)
+            && args.len() == *count as usize
+        {
+            return args.iter().all(|a| {
+                let a_ty = self.types.get(a.value.id as usize).unwrap_or(&Ty::Void);
+                self.fits_contextual(&a.value, a_ty, elem_ty)
+            });
+        }
+        false
+    }
+
     fn contextual(&mut self, e: &Expr, from: &Ty, to: &Ty) -> bool {
         if matches!(from, Ty::VecN(3)) && matches!(to, Ty::Geo(_, s) if !matches!(s, Space::Var(_)))
-            && matches!(&e.kind, ExprKind::Ctor { ty: TyExpr::Name(n), .. } if n.name == "vec3f")
+            && (matches!(&e.kind, ExprKind::Ctor { ty: TyExpr::Name(n), .. } if n.name == "vec3f") || is_bracket_ctor(e))
         {
+            self.set(e, to.clone());
+            return true;
+        }
+        if let Ty::Array(elem_ty, count) = to
+            && let ExprKind::Ctor { ty: TyExpr::Array(el, _, _), args } = &e.kind
+            && matches!(el.as_ref(), TyExpr::Name(n) if n.name == BRACKET_ARRAY)
+            && args.len() == *count as usize
+            && self.fits_contextual(e, from, to)
+        {
+            for a in args {
+                let a_ty = self.types.get(a.value.id as usize).cloned().unwrap_or(Ty::Void);
+                if matches!(elem_ty.as_ref(), Ty::F32 | Ty::I32 | Ty::U32) {
+                    self.coerce_match_int(&a.value, elem_ty);
+                }
+                if a_ty == Ty::AbstractInt && matches!(elem_ty.as_ref(), Ty::F32 | Ty::I32 | Ty::U32) {
+                    self.set(&a.value, (**elem_ty).clone());
+                } else {
+                    let _ = self.contextual(&a.value, &a_ty, elem_ty);
+                }
+            }
             self.set(e, to.clone());
             return true;
         }
@@ -913,10 +999,21 @@ impl<'p, 'a> Ck<'p, 'a> {
                 let mut t = self.expr(value)?;
                 if let Some(ty) = ty {
                     let want = self.resolve(ty, false)?;
-                    self.check_assign(value, &t, &want)?;
+                    self.check_contextual(value, &t, &want)?;
                     t = want;
                 }
                 if t == Ty::AbstractInt { t = Ty::I32; }
+                if matches!(&t, Ty::Array(elem, _) if **elem == Ty::AbstractInt) {
+                    let Ty::Array(_, n) = t else { unreachable!() };
+                    t = Ty::Array(Box::new(Ty::I32), n);
+                    self.set(value, t.clone());
+                    if let ExprKind::Ctor { args, .. } = &value.kind {
+                        for a in args {
+                            self.coerce_match_int(&a.value, &Ty::I32);
+                            if self.types.get(a.value.id as usize) == Some(&Ty::AbstractInt) { self.set(&a.value, Ty::I32); }
+                        }
+                    }
+                }
                 self.bind(&name.name, Local { ty: t, mutable: *mutable, map: None, span: name.span });
             }
             Stmt::Assign { target, value, .. } => {
@@ -939,7 +1036,7 @@ impl<'p, 'a> Ck<'p, 'a> {
                 };
                 if indexed {
                     let (want, actual) = (self.expr(target)?, self.expr(value)?);
-                    return self.check_assign(value, &actual, &want);
+                    return self.check_contextual(value, &actual, &want);
                 }
                 let ExprKind::Name(n) = &target.kind else {
                     return Err(e003(target.span, "assignment needs a mutable local", "assign the whole variable or a mutable array element"));
@@ -952,7 +1049,7 @@ impl<'p, 'a> Ck<'p, 'a> {
                 }
                 self.set(target, l.ty.clone());
                 let t = self.expr(value)?;
-                self.assignable(&t, &l.ty, value.span)?;
+                self.check_contextual(value, &t, &l.ty)?;
                 self.coerce_match_int(value, &l.ty);
             }
             Stmt::Map { name, head, stages } => self.map(name, head, stages)?,
@@ -963,7 +1060,7 @@ impl<'p, 'a> Ck<'p, 'a> {
                     return Ok(());
                 }
                 let want = self.ret.clone();
-                if let Some(e) = v { self.check_assign(e, &t, &want)?; } else { self.assignable(&t, &want, *span)?; }
+                if let Some(e) = v { self.check_contextual(e, &t, &want)?; } else { self.assignable(&t, &want, *span)?; }
             }
             Stmt::If { cond, then, otherwise } => {
                 let t = self.expr(cond)?;
@@ -1275,6 +1372,35 @@ impl<'p, 'a> Ck<'p, 'a> {
                 Ok(result)
             }
             ExprKind::Ctor { ty, args } => {
+                if let TyExpr::Array(elem_expr, _, _) = ty
+                    && matches!(elem_expr.as_ref(), TyExpr::Name(n) if n.name == BRACKET_ARRAY)
+                {
+                    let ts: Vec<Ty> = args.iter().map(|a| self.expr(&a.value)).collect::<Res<_>>()?;
+                    if (2..=4).contains(&args.len()) && components(&ts, args.len() as u8, e.span).is_ok() {
+                        for arg in args { self.coerce_match_int(&arg.value, &Ty::F32); }
+                        return Ok(Ty::VecN(args.len() as u8));
+                    }
+                    let Some((first, rest)) = ts.split_first() else {
+                        return Err(e003(e.span, "empty array literal", "supply at least one element"));
+                    };
+                    let mut elem_ty = first.clone();
+                    for (arg, actual) in args[1..].iter().zip(rest) {
+                        elem_ty = meet(&elem_ty, actual).ok_or_else(|| {
+                            e003(arg.value.span, format!("array elements have different types `{elem_ty}` and `{actual}`"),
+                                "give all elements in the array literal the same type")
+                        })?;
+                    }
+                    if matches!(elem_ty, Ty::Void | Ty::Map(..) | Ty::Table(_) | Ty::Bsdf | Ty::Verdict) {
+                        return Err(e003(e.span, format!("cannot build an array of `{elem_ty}`"), "use scalar, vector, point, or struct elements"));
+                    }
+                    if matches!(elem_ty, Ty::F32 | Ty::I32 | Ty::U32) {
+                        for (arg, t) in args.iter().zip(&ts) {
+                            if *t == Ty::AbstractInt { self.set(&arg.value, elem_ty.clone()); }
+                            else { self.coerce_match_int(&arg.value, &elem_ty); }
+                        }
+                    }
+                    return Ok(Ty::Array(Box::new(elem_ty), args.len() as u32));
+                }
                 let target = self.resolve(ty, false)?;
                 let ts: Vec<Ty> = args.iter().map(|a| self.expr(&a.value)).collect::<Res<_>>()?;
                 if let Ty::Xform(a, b) = &target {
@@ -1291,6 +1417,16 @@ impl<'p, 'a> Ck<'p, 'a> {
                         Err(e104(e.span, "a frame is built from its origin and three directions in its space",
                             format!("write `Frame[{sp}](origin, tangent, normal, binormal)`")))
                     };
+                }
+                if let Ty::Array(elem_ty, count) = &target {
+                    if args.len() != *count as usize {
+                        return Err(e003(e.span, format!("expected {count} array element(s), got {}", args.len()),
+                            "match the declared array length"));
+                    }
+                    for (arg, actual) in args.iter().zip(&ts) {
+                        self.check_contextual(&arg.value, actual, elem_ty)?;
+                    }
+                    return Ok(target);
                 }
                 let n = match &target {
                     Ty::VecN(n) => *n,
@@ -1414,12 +1550,14 @@ impl<'p, 'a> Ck<'p, 'a> {
                 .note(f.name.span, "shader entry declared here"));
         }
         let label = args.iter().find_map(|a| a.name.as_ref());
-        if let Some(a) = label && !function.is_some_and(|f| (f.comptime || self.comptime) && !f.attrs.iter().any(|a| a.name.name == "lobe")) {
-            if let Some(spread) = args.iter().find(|arg| arg.is_spread()) {
-                return Err(e003(spread.value.span, "record spreads require a user function call in build code",
-                    "move the call into a build block or pass its arguments by position"));
-            }
-            return Err(e405(a.span, "this function takes positional arguments", "pass by position, or use named arguments in a build function call"));
+        if let Some(spread) = args.iter().find(|arg| arg.is_spread())
+            && !function.is_some_and(|f| f.comptime || self.comptime)
+        {
+            return Err(e003(spread.value.span, "record spreads require a user function call in build code",
+                "move the call into a build block or pass its arguments by position"));
+        }
+        if let Some(a) = label && !function.is_some_and(|f| !f.attrs.iter().any(|a| a.name.name == "lobe")) {
+            return Err(e405(a.span, "this function takes positional arguments", "pass by position, or use named arguments in a user function call"));
         }
         let spec = lookup(builtin_name(&callee.name)).filter(|_| function.is_none() || label.is_none());
         if let Some(spec) = spec.filter(|s| s.sig == SigRule::Poly(PolyRule::TextureSample)) && function.is_none() {
@@ -1594,7 +1732,8 @@ impl<'p, 'a> Ck<'p, 'a> {
             return Err(e403(callee.span, format!("GPU code calls the stage-0 fn `{}`", callee.name),
                 "call it from a `build` block, or declare it as a regular `fn`").note(f.name.span, "declared `build fn` here"));
         }
-        let operands: Vec<_> = if f.comptime || has_label {
+        let has_default = f.params.iter().any(|p| p.default.is_some());
+        let operands: Vec<_> = if f.comptime || has_label || (has_default && args.len() < f.params.len()) {
             bind_arguments(ParameterList::Function(f), args, span, |i| struct_fields(self.p, &ts[i], args[i].value.span))?
                 .into_iter().zip(&f.params).map(|(b, prm)| self.operand(b, args, ts, prm.ty.as_ref())).collect::<Res<_>>()?
         } else {
@@ -1698,6 +1837,14 @@ impl<'p, 'a> Ck<'p, 'a> {
                     return Ok(Some(t.clone()));
                 }
                 Err(e003(span, "subgroup_add takes one numeric scalar", "pass an f, i or u value"))
+            }
+            WITH_NORMAL => {
+                let [normal, bsdf] = ts else {
+                    return Err(e003(span, "with_normal takes a normal and a Bsdf", "write with_normal(n2, bsdf)"));
+                };
+                self.assignable(normal, &Ty::VecN(3), sp[0])?;
+                self.assignable(bsdf, &Ty::Bsdf, sp[1])?;
+                Ok(Some(Ty::Bsdf))
             }
             _ => Ok(None),
         }
@@ -1859,17 +2006,22 @@ fn binary(op: BinOp, a: &Ty, b: &Ty, _sa: Span, sb: Span, span: Span) -> Res<Ty>
     }
 }
 
+fn is_bracket_ctor(e: &Expr) -> bool {
+    matches!(&e.kind, ExprKind::Ctor { ty: TyExpr::Array(el, _, _), .. } if matches!(el.as_ref(), TyExpr::Name(n) if n.name == BRACKET_ARRAY))
+}
+
 const EMIT_EVENT: &str = "emit_event";
 const INSCATTER_JOINT: &str = "inscatter_joint";
 const ATOMIC_ADD: &str = "atomic_add";
 const GLOBAL_ID: &str = "global_id";
 const WORKGROUP_BARRIER: &str = "workgroup_barrier";
 const SUBGROUP_ADD: &str = "subgroup_add";
+const WITH_NORMAL: &str = "with_normal";
 pub fn builtin_names() -> impl Iterator<Item = &'static str> {
     loft_builtins::BUILTINS.iter()
         .filter(|spec| spec.sig != SigRule::Poly(PolyRule::Unchecked))
         .map(|spec| spec.name)
-        .chain([EMIT_EVENT, INSCATTER_JOINT, ATOMIC_ADD, GLOBAL_ID, WORKGROUP_BARRIER, SUBGROUP_ADD])
+        .chain([EMIT_EVENT, INSCATTER_JOINT, ATOMIC_ADD, GLOBAL_ID, WORKGROUP_BARRIER, SUBGROUP_ADD, WITH_NORMAL])
         .chain(crate::world::QUERY_ARITIES.iter().map(|&(name, _)| name))
 }
 

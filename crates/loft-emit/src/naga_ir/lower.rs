@@ -354,7 +354,11 @@ impl<'p, 'a> ModuleLowerer<'p, 'a> {
             ExprKind::Binary(op, a, c) => self.binary(b, *op, a, c, ty, at),
             ExprKind::Call { callee, args } => self.call(b, callee, args, ty, at)?.ok_or_else(|| error(at, "void call used as a value")),
             ExprKind::Ctor { args, .. } => {
-                let values = args.iter().enumerate().map(|(i, a)| self.expr(b, &a.value, (matches!(ty, Ty::Xform(..)) && i == 1 || width(ty).is_some()).then_some(&Ty::F32))).collect::<Res<Vec<_>>>()?;
+                let elem_ty = if let Ty::Array(elem, _) = ty { Some(elem.as_ref()) } else { None };
+                let values = args.iter().enumerate().map(|(i, a)| {
+                    let exp = elem_ty.or_else(|| (matches!(ty, Ty::Xform(..)) && i == 1 || width(ty).is_some()).then_some(&Ty::F32));
+                    self.expr(b, &a.value, exp)
+                }).collect::<Res<Vec<_>>>()?;
                 if matches!(ty, Ty::Xform(..)) && let [point, angle] = values.as_slice() { return self.yaw(b, ty, *point, *angle, at); }
                 let value = self.vector_or_record(b, ty, args, values, at)?;
                 Ok(if matches!(ty, Ty::Geo(Geo::Dir | Geo::Norm, _)) { b.math(M::Normalize, value, &[]) } else { value })
@@ -430,7 +434,20 @@ impl<'p, 'a> ModuleLowerer<'p, 'a> {
         Ok(Some(pair))
     }
 
+    fn param_value(&mut self, b: &mut FnBuilder, slot: usize, width: u8, at: Span) -> Res<E> {
+        let row = self.parameter(b, slot as u32, at)?;
+        Ok(match width {
+            1 => b.field(row, 0),
+            2 => b.swizzle(VectorSize::Bi, row, [SwizzleComponent::X, SwizzleComponent::Y, SwizzleComponent::X, SwizzleComponent::X]),
+            3 => b.swizzle_xyz(row),
+            _ => row,
+        })
+    }
+
     fn access(&mut self, b: &mut FnBuilder, e: &Expr, ty: &Ty) -> Res<E> {
+        if let ExprKind::Member(base, m) = &e.kind && let ExprKind::Name(n) = &base.kind
+            && b.lookup(n).is_none() && let Some((slot, width)) = self.p.struct_param_field(n, &m.name)
+        { return self.param_value(b, slot, width, e.span); }
         if let ExprKind::Member(base, m) = &e.kind && m.name == "cell"
             && let ExprKind::Name(n) = &base.kind && let Some(Local::Map(_, stages)) = b.lookup(n)
             && let Some(MapStage::Mirror(cell)) = stages.iter().find(|s| matches!(s, MapStage::Mirror(_)))
@@ -441,7 +458,27 @@ impl<'p, 'a> ModuleLowerer<'p, 'a> {
         }
         match &e.kind {
             ExprKind::Name(n) => self.name(b, n, ty, e.span),
-            ExprKind::Index(base, index) => { let (base, idx) = (self.expr(b, base, None)?, self.expr(b, index, None)?); Ok(b.access(base, idx)) }
+            ExprKind::Index(base, index) => {
+                let bty = self.ty(base)?;
+                let base_val = self.expr(b, base, None)?;
+                if let Ty::Array(_, n) = bty {
+                    if let ExprKind::Num { value, float: false, .. } = index.kind
+                        && value >= 0.0 && value < f64::from(*n) && value.fract() == 0.0
+                    { return Ok(b.field(base_val, value as u32)); }
+                    let arr_h = self.ir_type(bty, base.span)?;
+                    let ptr = b.store_temp(arr_h, base_val);
+                    let idx_ty = if matches!(self.ty(index)?, Ty::U32) { Ty::U32 } else { Ty::I32 };
+                    let raw_idx = self.expr(b, index, Some(&idx_ty))?;
+                    let idx = if idx_ty == Ty::U32 {
+                        let (z, hi) = (b.u32(0), b.u32((*n).saturating_sub(1))); b.math(M::Clamp, raw_idx, &[z, hi])
+                    } else {
+                        let (z, hi) = (b.literal(L::I32(0)), b.literal(L::I32((*n).saturating_sub(1) as i32))); b.math(M::Clamp, raw_idx, &[z, hi])
+                    };
+                    let elem_ptr = b.access(ptr, idx);
+                    return Ok(b.load(elem_ptr));
+                }
+                let idx = self.expr(b, index, None)?; Ok(b.access(base_val, idx))
+            }
             ExprKind::Member(base, member) => {
                 let (v, ty) = (self.expr(b, base, None)?, self.ty(base)?);
                 if width(ty).is_some() {
@@ -489,6 +526,10 @@ impl<'p, 'a> ModuleLowerer<'p, 'a> {
         if let Some(i) = self.p.worlds.keys().position(|&n| n == name) { return Ok(b.u32(i as u32 + 1)); }
         if let Some(c) = self.p.consts.get(name).copied() {
             if let Some(slot) = self.p.param_slot(name) { let row = self.parameter(b, slot as u32, at)?; return Ok(b.field(row, 0)); }
+            if let Some((_, fields)) = self.p.struct_param_slots(name) {
+                let comps = fields.into_iter().map(|(s, w)| self.param_value(b, s, w, at)).collect::<Res<Vec<_>>>()?;
+                return self.compose(b, ty, comps, at);
+            }
             if !self.constants.insert(name.into()) { return Err(error(at, "cyclic shader constant")); }
             let res = self.without_locals(b, |s, b| s.expr(b, &c.value, Some(ty)));
             self.constants.remove(name);

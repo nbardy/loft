@@ -135,7 +135,8 @@ impl Graph {
         schedule(&self.nodes[usize::from(self.entry)].module).is_some_and(|s| {
             let (mut has_compute, mut all_compute) = (false, true);
             visit_schedule_passes(s, &mut |p| {
-                if p.resources.is_some() || p.repeat.is_some() { has_compute = true; }
+                if p.fuse.is_some() { all_compute = false; }
+                else if p.resources.is_some() || p.repeat.is_some() { has_compute = true; }
                 else if p.verb.name != "table" { all_compute = false; }
             });
             has_compute && all_compute

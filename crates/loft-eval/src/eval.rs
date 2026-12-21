@@ -80,7 +80,7 @@ impl Rigid {
 #[derive(Clone, Debug, PartialEq)]
 pub enum RowVal { F(f32), V(Vec<f32>), U(u32), I(i32), B(bool), X(Rigid) }
 #[derive(Clone, Debug)]
-pub enum Layer<S> { Lobe(String, Vec<Val<S>>), Mix(Vec<Layer<S>>, Vec<Layer<S>>, S) }
+pub enum Layer<S> { Lobe(String, Vec<Val<S>>), Mix(Vec<Layer<S>>, Vec<Layer<S>>, S), WithNormal(Vec<Layer<S>>, Vec<S>) }
 
 #[derive(Clone, Debug)]
 pub enum Val<S> {
@@ -146,6 +146,7 @@ enum Flow<S> { Next, Ret(Val<S>) }
 /// Rows emitted at stage 0, per kind (declaration order).
 pub type Tables = Vec<Vec<Vec<RowVal>>>;
 const RECORD_TABLE: usize = usize::MAX;
+const ARRAY_TABLE: usize = usize::MAX - 1;
 
 pub struct Eval<'p, 'a, S> {
     pub p: &'p Prog<'a>, pub types: &'p [Ty], pub tables: Tables, pub overrides: &'p [(String, f64)],
@@ -214,7 +215,7 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
         let early = std::mem::replace(&mut self.forked, forked);
         debug_assert_eq!(self.env.len(), mark);
         let mut v = match out? { Flow::Ret(v) => v, Flow::Next => Val::Void };
-        if let Some(x) = early { v = join_val(x, v, span)?; }
+        if let Some(x) = early { v = join_val(x, v, span, &mut self.records)?; }
         Ok(if let Some(a) = f.attrs.iter().find(|a| a.name.name == "lipschitz") { self.axiom(a, f, &args, v, span) }
             else if let Val::S(s) = v { Val::S(self.tighten_solid(f, &args, s)) } else { v })
     }
@@ -275,6 +276,17 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
                 if let ExprKind::Member(base, field) = &target.kind && let Val::Row(k, r) = self.expr(base)? {
                     let col = self.p.kinds[self.p.kind_order[k]].row.iter().position(|f| f.name.name == field.name).expect("checked column");
                     self.tables[k][r][col] = concrete(&v, target.span)?;
+                } else if let ExprKind::Index(base, idx_expr) = &target.kind && let ExprKind::Name(n) = &base.kind {
+                    let idx = index_val(self.expr(idx_expr)?, idx_expr.span, "array index not a known integer", "index with an integer")?;
+                    let Some(Slot::Val(Val::Row(ARRAY_TABLE, row))) = self.lookup(n).cloned() else {
+                        return Err(err(target.span, "array target is not a mutable array", "declare it with `var`"));
+                    };
+                    let mut elems = self.records[row].clone();
+                    if idx >= elems.len() { return Err(err(idx_expr.span, "array index out of range", "index 0..n")); }
+                    elems[idx] = v;
+                    let new_row = self.records.len();
+                    self.records.push(elems);
+                    self.env.iter_mut().rev().find(|(k, _)| k == n).expect("checked: declared").1 = Slot::Val(Val::Row(ARRAY_TABLE, new_row));
                 } else {
                     let ExprKind::Name(n) = &target.kind else { unreachable!("checked assignment target") };
                     self.env.iter_mut().rev().find(|(k, _)| k == n).expect("checked: declared").1 = Slot::Val(v);
@@ -310,10 +322,10 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
                     let b = match otherwise { Some(o) => self.block(o)?, None => Flow::Next };
                     let after_b = std::mem::take(&mut self.env);
                     match (a, b) {
-                        (Flow::Ret(x), Flow::Ret(y)) => { self.env = after_a; return Ok(Flow::Ret(join_val(x, y, cond.span)?)); }
+                        (Flow::Ret(x), Flow::Ret(y)) => { self.env = after_a; return Ok(Flow::Ret(join_val(x, y, cond.span, &mut self.records)?)); }
                         (Flow::Ret(x), Flow::Next) => { self.env = after_b; self.fork(x, cond.span)?; }
                         (Flow::Next, Flow::Ret(y)) => { self.env = after_a; self.fork(y, cond.span)?; }
-                        (Flow::Next, Flow::Next) => self.env = join_env(after_a, after_b, cond.span)?,
+                        (Flow::Next, Flow::Next) => self.env = join_env(after_a, after_b, cond.span, &mut self.records)?,
                     }
                 }
                 Val::B(Truth::PerPoint) | Val::Void | Val::S(_) | Val::V(..) | Val::U(_) | Val::I(_) | Val::X(_) | Val::Row(..) | Val::MapRef(..) | Val::Bsdf(_) =>
@@ -425,13 +437,13 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
         let (mark, forked) = (self.env.len(), self.forked.take());
         let result = (|| { for stmt in &arm.body.stmts { if let Flow::Ret(value) = self.stmt(stmt)? { return Ok(value); } } self.expr(&arm.value) })();
         self.env.truncate(mark);
-        match (result, std::mem::replace(&mut self.forked, forked)) { (Ok(v), Some(x)) => join_val(x, v, arm.value.span), (result, _) => result }
+        match (result, std::mem::replace(&mut self.forked, forked)) { (Ok(v), Some(x)) => join_val(x, v, arm.value.span, &mut self.records), (result, _) => result }
     }
-    fn fork(&mut self, x: Val<S>, span: Span) -> Res<()> { self.forked = Some(match self.forked.take() { Some(prev) => join_val(prev, x, span)?, None => x }); Ok(()) }
+    fn fork(&mut self, x: Val<S>, span: Span) -> Res<()> { self.forked = Some(match self.forked.take() { Some(prev) => join_val(prev, x, span, &mut self.records)?, None => x }); Ok(()) }
     fn both_arms(&mut self, then: &'a ExprBlock, otherwise: &'a ExprBlock, span: Span) -> Res<Val<S>> {
         let before = self.env.clone(); let a = self.expr_arm(then)?;
         let after_a = std::mem::replace(&mut self.env, before); let b = self.expr_arm(otherwise)?;
-        self.env = join_env(after_a, std::mem::take(&mut self.env), span)?; join_val(a, b, span)
+        self.env = join_env(after_a, std::mem::take(&mut self.env), span, &mut self.records)?; join_val(a, b, span, &mut self.records)
     }
 
     fn match_expr(&mut self, selector: &'a Expr, cases: &'a MatchCases, first: &'a Expr, fallback: &'a Expr) -> Res<Val<S>> {
@@ -456,7 +468,7 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
         let mut after = std::mem::replace(&mut self.env, before.clone());
         for arm in arms {
             let value = self.expr(arm)?; let env = std::mem::replace(&mut self.env, before.clone());
-            result = join_val(result, value, span)?; if !spatial { after = join_env(after, env, span)?; }
+            result = join_val(result, value, span, &mut self.records)?; if !spatial { after = join_env(after, env, span, &mut self.records)?; }
         }
         if spatial {
             result = match result {
@@ -519,7 +531,28 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
                 if n == "time" { return Ok(Val::S(self.time.clone())); }
                 let c = self.p.consts[n.as_str()];
                 if let Some((_, x)) = self.overrides.iter().find(|(k, _)| k == n) { return Ok(num_val(&self.types[c.value.id as usize], *x, *x)); }
-                self.module_expr(&c.value)
+                let val = self.module_expr(&c.value)?;
+                if let Some((sname, _)) = self.p.struct_param_slots(n)
+                    && let Val::Row(RECORD_TABLE, row) = val
+                {
+                    let mut vals = self.records[row].clone();
+                    let mut changed = false;
+                    for (idx, rf) in self.p.structs[sname].1.iter().enumerate() {
+                        let dotted = format!("{n}.{}", rf.name.name);
+                        if matches!(vals[idx], Val::S(_))
+                            && let Some((_, x)) = self.overrides.iter().find(|(k, _)| k == &dotted)
+                        {
+                            vals[idx] = Val::S(S::c(*x));
+                            changed = true;
+                        }
+                    }
+                    if changed {
+                        let new_row = self.records.len();
+                        self.records.push(vals);
+                        return Ok(Val::Row(RECORD_TABLE, new_row));
+                    }
+                }
+                Ok(val)
             }
             ExprKind::Member(base, m) => {
                 if let ExprKind::Name(n) = &base.kind && let Some(Slot::Map { cell, .. }) = self.lookup(n) {
@@ -562,6 +595,7 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
                 let idx = index_val(iv, e.span, "index not a known integer", "index with an integer")?;
                 match b {
                     Val::V(c, l) => c.get(idx).map(|x| Val::S(x.clone().project(l))).ok_or_else(|| err(e.span, "index out of range", "index 0..n")),
+                    Val::Row(ARRAY_TABLE, row) => self.records[row].get(idx).cloned().ok_or_else(|| err(e.span, "array index out of range", "index 0..n")),
                     other @ (Val::Void | Val::S(_) | Val::B(_) | Val::U(_) | Val::I(_) | Val::X(_) | Val::Row(..) | Val::MapRef(..) | Val::Bsdf(_)) => unreachable!("checked index of {other:?}"),
                 }
             }
@@ -584,8 +618,9 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
                     }
                     Ty::Frame(_) => Ok(self.build(vals, 12)), Ty::Geo(Geo::Dir | Geo::Norm, _) => Ok(normalize(self.build(vals, 3))),
                     Ty::Geo(..) => Ok(self.build(vals, 3)), Ty::VecN(n) => Ok(self.build(vals, n as usize)),
+                    Ty::Array(..) => { let row = self.records.len(); self.records.push(vals); Ok(Val::Row(ARRAY_TABLE, row)) }
                     other @ (Ty::Void | Ty::Bool | Ty::U32 | Ty::I32 | Ty::F32 | Ty::AbstractInt | Ty::Map(..) | Ty::Row(_)
-                    | Ty::Table(_) | Ty::Verdict | Ty::Struct(_) | Ty::Array(..) | Ty::Id(_) | Ty::Bsdf) => unreachable!("checked ctor of {other}"),
+                    | Ty::Table(_) | Ty::Verdict | Ty::Struct(_) | Ty::Id(_) | Ty::Bsdf) => unreachable!("checked ctor of {other}"),
                 }
             }
             ExprKind::Call { callee, args } => self.eval_call(callee, args, e),
@@ -628,10 +663,15 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
             if derivative { let Val::S(dt) = self.expr(&args[2].value)? else { unreachable!("checked f32") }; c = c.iter().map(|x| x.mul(&dt)).collect(); }
             return Ok(Val::V(c, 0.0));
         }
+        if name == "with_normal" && function.is_none() {
+            let Val::V(n2, _) = normalize(self.expr(&args[0].value)?) else { unreachable!("checked normal") };
+            let Val::Bsdf(layers) = self.expr(&args[1].value)? else { unreachable!("checked Bsdf") };
+            return Ok(Val::Bsdf(vec![Layer::WithNormal(layers, n2)]));
+        }
         let vals = args.iter().map(|a| self.expr(&a.value)).collect::<Res<Vec<_>>>()?;
         if let Some(f) = function {
             if f.attrs.iter().any(|a| a.name.name == "lobe") { return Ok(Val::Bsdf(vec![Layer::Lobe(callee.name.clone(), vals)])); }
-            let vals = if (f.comptime && args.len() != f.params.len()) || named { self.bound_arguments(ParameterList::Function(f), args, vals, e.span)? } else { vals };
+            let vals = if args.len() != f.params.len() || named { self.bound_arguments(ParameterList::Function(f), args, vals, e.span)? } else { vals };
             return self.call_fn(f, vals, e.span);
         }
         self.builtin(builtin.unwrap_or_else(|| unreachable!("checked builtin {name}")), vals, e)
@@ -781,7 +821,7 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
                     let u = self.arith(BinOp::Sub, Val::S(S::c(1.0)), t.clone());
                     let (left, right) = (self.arith(BinOp::Mul, a, u), self.arith(BinOp::Mul, b, t));
                     let sum = self.arith(BinOp::Add, left, right);
-                    join_val(result, sum, e.span)?
+                    join_val(result, sum, e.span, &mut self.records)?
                 } else { result }
             }
             Select | Conditional => match &v[2] {
@@ -790,7 +830,7 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
                     let [Val::Bsdf(a), Val::Bsdf(b), _] = v.as_slice() else { unreachable!("checked Bsdf select") };
                     Val::Bsdf(vec![Layer::Mix(a.clone(), b.clone(), S::c(0.0).join(&S::c(1.0)))])
                 }
-                Val::B(Truth::PerFrame) => join_val(v[0].clone(), v[1].clone(), e.span)?,
+                Val::B(Truth::PerFrame) => join_val(v[0].clone(), v[1].clone(), e.span, &mut self.records)?,
                 Val::Void | Val::S(_) | Val::V(..) | Val::B(_) | Val::U(_) | Val::I(_) | Val::X(_) | Val::Row(..) | Val::MapRef(..) | Val::Bsdf(_) => match (&v[0], &v[1]) {
                     (Val::S(a), Val::S(b)) => Val::S(a.join(b).with_lip(f64::INFINITY)),
                     (Val::V(a, _), Val::V(b, _)) => Val::V(a.iter().zip(b).map(|(p, q)| p.join(q)).collect(), f64::INFINITY),
@@ -900,6 +940,10 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
                     let blend = |x: &S, y: &S| x.add(&y.sub(x).mul(t));
                     (std::array::from_fn(|i| blend(&ac[i], &bc[i])), blend(&at, &bt), std::array::from_fn(|i| blend(&ae[i], &be[i])))
                 }
+                Layer::WithNormal(inner, n2) => {
+                    let nv = Val::V(n2.clone(), 0.0);
+                    self.eval_layers(inner, [&nv, dirs[1], dirs[2]], span)?
+                }
             };
             color = std::array::from_fn(|i| color[i].mul(&t).add(&own[i])); through = through.mul(&t);
             emission = std::array::from_fn(|i| emission[i].add(&glow[i]));
@@ -957,13 +1001,22 @@ fn to_float<S: Scalar>(v: &Val<S>) -> Val<S> { if let Val::I(i) = v { Val::S(S::
 fn length<S: Scalar>(v: &Val<S>) -> Val<S> { if let Val::S(s) = v { Val::S(s.un(Un::Abs)) } else if let Val::V(c, l) = v { Val::S(sum_sq(c).un(Un::Sqrt).with_lip(*l)) } else { unreachable!("checked length of {v:?}") } }
 fn sum_sq<S: Scalar>(c: &[S]) -> S { c[1..].iter().fold(c[0].mul(&c[0]), |s, x| s.add(&x.mul(x))) }
 
-fn join_val<S: Scalar>(a: Val<S>, b: Val<S>, span: Span) -> Res<Val<S>> {
+fn join_val<S: Scalar>(a: Val<S>, b: Val<S>, span: Span, records: &mut Vec<Vec<Val<S>>>) -> Res<Val<S>> {
     Ok(match (a, b) {
         (Val::S(a), Val::S(b)) => Val::S(a.join(&b)),
         (Val::V(a, la), Val::V(b, lb)) if a.len() == b.len() => Val::V(a.iter().zip(&b).map(|(a, b)| a.join(b)).collect(), la.max(lb)),
         (Val::B(a), Val::B(b)) => Val::B(a.either(b)), (Val::Void, Val::Void) => Val::Void,
         (Val::U(a), Val::U(b)) if a == b => Val::U(a), (Val::I(a), Val::I(b)) if a == b => Val::I(a),
-        (Val::X(a), Val::X(b)) if a == b => Val::X(a), (Val::Row(k, r), Val::Row(k2, r2)) if (k, r) == (k2, r2) => Val::Row(k, r),
+        (Val::X(a), Val::X(b)) if a == b => Val::X(a),
+        (Val::Row(ARRAY_TABLE, r1), Val::Row(ARRAY_TABLE, r2)) if r1 == r2 => Val::Row(ARRAY_TABLE, r1),
+        (Val::Row(ARRAY_TABLE, r1), Val::Row(ARRAY_TABLE, r2)) if records[r1].len() == records[r2].len() => {
+            let (left, right) = (records[r1].clone(), records[r2].clone());
+            let joined: Vec<Val<S>> = left.into_iter().zip(right).map(|(x, y)| join_val(x, y, span, records)).collect::<Res<_>>()?;
+            let row = records.len();
+            records.push(joined);
+            Val::Row(ARRAY_TABLE, row)
+        }
+        (Val::Row(k, r), Val::Row(k2, r2)) if (k, r) == (k2, r2) => Val::Row(k, r),
         (Val::MapRef(n, f), Val::MapRef(n2, f2)) if (&n, f) == (&n2, f2) => Val::MapRef(n, f),
         (a, b) => return Err(err(span, format!("a branch on time leaves two values the bound evaluator cannot join ({} and {})", kind_name(&a), kind_name(&b)),
             "compute integers, transforms and rows outside the branch; branch on floats (select) inside it")),
@@ -977,10 +1030,10 @@ fn kind_name<S>(v: &Val<S>) -> &'static str {
     }
 }
 
-fn join_env<'a, S: Scalar>(a: Vec<(&'a str, Slot<S>)>, b: Vec<(&'a str, Slot<S>)>, span: Span) -> Res<Vec<(&'a str, Slot<S>)>> {
+fn join_env<'a, S: Scalar>(a: Vec<(&'a str, Slot<S>)>, b: Vec<(&'a str, Slot<S>)>, span: Span, records: &mut Vec<Vec<Val<S>>>) -> Res<Vec<(&'a str, Slot<S>)>> {
     debug_assert_eq!(a.len(), b.len());
     a.into_iter().zip(b).map(|((name, x), (_, y))| Ok((name, match (x, y) {
-        (Slot::Val(x), Slot::Val(y)) => Slot::Val(join_val(x, y, span)?), (map @ Slot::Map { .. }, Slot::Map { .. }) => map,
+        (Slot::Val(x), Slot::Val(y)) => Slot::Val(join_val(x, y, span, records)?), (map @ Slot::Map { .. }, Slot::Map { .. }) => map,
         (Slot::Val(_), Slot::Map { .. }) | (Slot::Map { .. }, Slot::Val(_)) => return Err(err(span, format!("a branch on time rebinds `{name}` as a map on one path only"), "bind the map outside the branch")),
     }))).collect()
 }

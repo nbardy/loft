@@ -173,8 +173,8 @@ impl Builder {
 pub fn parameters(program: &Program, compiled: &Compiled) -> Result<Vec<ParamMeta>> {
     use crate::eval::{Eval, Val};
     let prog = compiled.prog();
-    let names: Vec<_> = ["$sun", "$sky_zenith", "$sky_horizon"].into_iter().chain(prog.continuous_params().map(|(n, _)| n)).collect();
-    if program.params.len() != 4 * names.len() { return Err("compiler parameter layout changed".into()); }
+    let slots = prog.param_slots();
+    if program.params.len() != 4 * (3 + slots.len()) { return Err("compiler parameter layout changed".into()); }
     let mut eval = Eval::<f32>::new(&prog, &compiled.types, vec![], &[]);
     eval.luts = &compiled.luts;
     let mut number = |expr| {
@@ -184,10 +184,18 @@ pub fn parameters(program: &Program, compiled: &Compiled) -> Result<Vec<ParamMet
         };
         v.is_finite().then_some(v).ok_or("non-finite parameter range")
     };
-    names.into_iter().zip(program.params.as_chunks::<4>().0.iter().copied()).enumerate().map(|(i, (name, default))| {
-        let range = prog.consts.get(name).and_then(|c| c.range.as_ref()).map(|r| crate::param_range(r, &mut number)).transpose()?.map(|[lo, hi]| ([lo, 0., 0., 0.], [hi, 0., 0., 0.]));
-        Ok(ParamMeta { id: ParamId(i as u32), name: name.into(), ty: if i < 3 { IrTy::Vec4 } else { IrTy::F32 }, offset_bytes: (i * 16) as u32, default, range })
-    }).collect()
+    let mut out = Vec::with_capacity(3 + slots.len());
+    let chunks = program.params.as_chunks::<4>().0;
+    for (i, name) in ["$sun", "$sky_zenith", "$sky_horizon"].into_iter().enumerate() {
+        out.push(ParamMeta { id: ParamId(i as u32), name: name.into(), ty: IrTy::Vec4, offset_bytes: (i * 16) as u32, default: chunks[i], range: None });
+    }
+    for (idx, pf) in slots.iter().enumerate() {
+        let i = 3 + idx;
+        let ty = match pf.width { 1 => IrTy::F32, 2 => IrTy::Vec2, 3 => IrTy::Vec3, _ => IrTy::Vec4 };
+        let range = pf.range.map(|r| crate::param_range(r, &mut number)).transpose()?.map(|[lo, hi]| ([lo, 0., 0., 0.], [hi, 0., 0., 0.]));
+        out.push(ParamMeta { id: ParamId(i as u32), name: pf.full_name.clone().into(), ty, offset_bytes: (i * 16) as u32, default: chunks[i], range });
+    }
+    Ok(out)
 }
 
 pub fn lower(program: &Program, compiled: &Compiled, size: (u32, u32), frame: impl Fn(bool, Option<ShadowBounds>) -> Vec<u8>) -> Result<Bundle> {

@@ -12,7 +12,7 @@ mod lighting;
 #[path = "material_shape.rs"] mod material_shape;
 pub mod paths; pub mod shade_tiles; mod surface; mod thin;
 pub use thin::segment_arguments;
-use material_shape::{Combine, Shape, WORLD_MATERIAL, fn_shape, is_bsdf_mix, is_bsdf_select, is_lobe, shape_of};
+use material_shape::{Combine, Shape, WORLD_MATERIAL, fn_shape, is_bsdf_mix, is_bsdf_select, is_lobe, is_with_normal, shape_of};
 
 const PRELUDE: &str = include_str!("../../../stdlib/core/prelude.wgsl");
 const LUTS: &str = concat!(include_str!("../../../stdlib/core/luts.wgsl"), "\n");
@@ -40,6 +40,9 @@ fn wty(t: &Ty) -> String {
 }
 
 fn member_name(n: &str) -> String { if n == "emit" { "r_emit".into() } else { n.into() } }
+fn param_slot_wgsl(slot: usize, width: u8) -> String {
+    match width { 1 => format!("loft_params[{slot}u].x"), 2 => format!("loft_params[{slot}u].xy"), 3 => format!("loft_params[{slot}u].xyz"), _ => format!("loft_params[{slot}u]") }
+}
 pub fn wgsl_name(n: &str) -> String { match n.strip_prefix('#') { Some(s) => format!("loft_private_{s}"), None => format!("loft_local_{n}") } }
 fn map_symbol(n: &str) -> String { format!("loft_map_{}_{n}", n.len()) }
 fn f32_lit(v: f64) -> String { let s = format!("{:?}", v as f32); if s.contains('.') || s.contains('e') || s.contains("inf") || s.contains("NaN") { s } else { format!("{s}.0") } }
@@ -57,14 +60,14 @@ pub struct Emitter<'p, 'a> {
     kernel_atomics: BTreeMap<(String, String), AtomicScalar>, kernel_sampling: bool,
     pub fixed: &'p BTreeMap<(String, String), String>, pub tables: BTreeMap<String, String>,
     pub foreign_rows: BTreeSet<String>, material: Option<Shape>,
-    bsdf_locals: Vec<(String, Option<Shape>)>, bsdf_structs: BTreeMap<String, String>,
+    bsdf_locals: Vec<(String, Option<Shape>)>, bsdf_structs: BTreeMap<String, String>, emitted_structs: BTreeSet<String>,
 }
 
 static NO_FIXED: BTreeMap<(String, String), String> = BTreeMap::new();
 
 impl<'p, 'a> Emitter<'p, 'a> {
     pub fn new(p: &'p Prog<'a>, types: &'p [Ty]) -> Self {
-        Self { p, types, out: String::new(), maps: vec![], luts: &[], motion: false, motion_tier: Determinism::Det, locals: vec![], temp: 0, prepare_light: None, prepared_args: None, sampled_bakes: BTreeSet::new(), kernel_atomics: BTreeMap::new(), kernel_sampling: false, fixed: &NO_FIXED, tables: BTreeMap::new(), foreign_rows: BTreeSet::new(), material: None, bsdf_locals: vec![], bsdf_structs: BTreeMap::new() }
+        Self { p, types, out: String::new(), maps: vec![], luts: &[], motion: false, motion_tier: Determinism::Det, locals: vec![], temp: 0, prepare_light: None, prepared_args: None, sampled_bakes: BTreeSet::new(), kernel_atomics: BTreeMap::new(), kernel_sampling: false, fixed: &NO_FIXED, tables: BTreeMap::new(), foreign_rows: BTreeSet::new(), material: None, bsdf_locals: vec![], bsdf_structs: BTreeMap::new(), emitted_structs: BTreeSet::new() }
     }
     pub fn for_scene(p: &'p Prog<'a>, types: &'p [Ty], luts: &'p [LutRef], fixed: &'p BTreeMap<(String, String), String>) -> Self { Self { luts, fixed, ..Self::new(p, types) } }
     fn ty_of(&self, e: &Expr) -> &'p Ty { &self.types[e.id as usize] }
@@ -76,11 +79,106 @@ impl<'p, 'a> Emitter<'p, 'a> {
     fn exprs(&mut self, args: &[Arg]) -> Vec<String> { args.iter().map(|a| self.expr(&a.value)).collect() }
     fn line(&mut self, depth: usize, s: &str) { let _ = writeln!(self.out, "{}{s}", "  ".repeat(depth)); }
 
-    fn lobe_fields(&self, lobes: &[(&str, usize)], weights: usize) -> Vec<String> {
+    fn bound_exprs(&mut self, params: loft_check::check::ParameterList<'a>, args: &[Arg], span: loft_ir::Span) -> Vec<String> {
+        let slots = loft_check::check::bind_arguments(params, args, span, |i| loft_check::check::struct_fields(self.p, self.ty_of(&args[i].value), args[i].value.span)).expect("checked arguments");
+        let vals: Vec<String> = args.iter().map(|a| {
+            if self.is_table(&a.value) { return String::new(); }
+            let v = self.expr(&a.value);
+            if a.is_spread() && !matches!(a.value.kind, ExprKind::Name(_)) {
+                let (name, ty) = (self.fresh_temp("loft_spread"), self.wt(self.ty_of(&a.value)));
+                self.line(1, &format!("let {name}: {ty} = {v};")); name
+            } else { v }
+        }).collect();
+        slots.into_iter().map(|slot| match slot {
+            loft_check::check::Argument::Supplied(i) => vals[i].clone(),
+            loft_check::check::Argument::Spread { argument, field } => {
+                let fields = loft_check::check::struct_fields(self.p, self.ty_of(&args[argument].value), args[argument].value.span).expect("checked spread");
+                format!("{}.{}", vals[argument], member_name(&fields[field].name.name))
+            }
+            loft_check::check::Argument::Default(_, def) => {
+                let (saved, saved_bsdf) = (std::mem::take(&mut self.locals), std::mem::take(&mut self.bsdf_locals));
+                let v = self.expr(def);
+                self.locals = saved; self.bsdf_locals = saved_bsdf; v
+            }
+        }).collect()
+    }
+
+    fn collect_structs_ty(&self, ty: &Ty, out: &mut BTreeSet<String>) {
+        match ty {
+            Ty::Struct(n) if n != "World" && self.p.structs.contains_key(n.as_str()) => { out.insert(n.clone()); }
+            Ty::Array(elem, _) => self.collect_structs_ty(elem, out),
+            Ty::Void | Ty::Bool | Ty::U32 | Ty::I32 | Ty::F32 | Ty::AbstractInt | Ty::VecN(_) | Ty::Geo(..)
+            | Ty::Xform(..) | Ty::Map(..) | Ty::Row(_) | Ty::Struct(_) | Ty::Frame(_) | Ty::Bsdf | Ty::Id(_) | Ty::Table(_) | Ty::Verdict => {}
+        }
+    }
+
+    fn collect_structs_expr(&self, e: &Expr, out: &mut BTreeSet<String>) {
+        if let Some(ty) = self.types.get(e.id as usize) { self.collect_structs_ty(ty, out); }
+        match &e.kind {
+            ExprKind::Unproved { step_scale, body } => { self.collect_structs_expr(step_scale, out); self.collect_structs_block(&body.body, out); self.collect_structs_expr(&body.value, out); }
+            ExprKind::FiniteDiff { args, .. } | ExprKind::Ctor { args, .. } | ExprKind::Call { args, .. } => { for a in args { self.collect_structs_expr(&a.value, out); } }
+            ExprKind::If { condition, then, otherwise, cases } => {
+                self.collect_structs_expr(condition, out);
+                self.collect_structs_block(&then.body, out); self.collect_structs_expr(&then.value, out);
+                self.collect_structs_block(&otherwise.body, out); self.collect_structs_expr(&otherwise.value, out);
+                if let Some(c) = cases { for (_, v) in &c.rest { self.collect_structs_expr(v, out); } }
+            }
+            ExprKind::Member(a, _) | ExprKind::Unary(_, a) => self.collect_structs_expr(a, out),
+            ExprKind::Index(a, b) | ExprKind::Binary(_, a, b) => { self.collect_structs_expr(a, out); self.collect_structs_expr(b, out); }
+            ExprKind::Num { .. } | ExprKind::Bool(_) | ExprKind::String(_) | ExprKind::Name(_) => {}
+        }
+    }
+
+    fn collect_structs_block(&self, b: &Block, out: &mut BTreeSet<String>) {
+        for s in &b.stmts {
+            match s {
+                Stmt::Let { ty, value, .. } => { if let Some(t) = ty { self.collect_structs_ty(&self.resolve(t), out); } self.collect_structs_expr(value, out); }
+                Stmt::Assign { target, value, .. } => { self.collect_structs_expr(target, out); self.collect_structs_expr(value, out); }
+                Stmt::Map { head, stages, .. } => { self.collect_structs_expr(head, out); for (_, args) in stages { for a in args { self.collect_structs_expr(a, out); } } }
+                Stmt::Return(v, _) => { if let Some(e) = v { self.collect_structs_expr(e, out); } }
+                Stmt::If { cond, then, otherwise } => { self.collect_structs_expr(cond, out); self.collect_structs_block(then, out); if let Some(o) = otherwise { self.collect_structs_block(o, out); } }
+                Stmt::Each { values, body, .. } => { for v in values { self.collect_structs_expr(v, out); } self.collect_structs_block(body, out); }
+                Stmt::For { lo, hi, body, .. } => { self.collect_structs_expr(lo, out); self.collect_structs_expr(hi, out); self.collect_structs_block(body, out); }
+                Stmt::Emit { fields, .. } => { for (_, e) in fields { self.collect_structs_expr(e, out); } }
+                Stmt::ImportTable { index, .. } | Stmt::Expr(index) => self.collect_structs_expr(index, out),
+            }
+        }
+    }
+
+    fn emit_struct_dfs(&mut self, name: &str, visiting: &mut BTreeSet<String>) {
+        if self.emitted_structs.contains(name) || name == "World" || !self.p.structs.contains_key(name) || !visiting.insert(name.to_owned()) { return; }
+        let fields = self.p.structs[name].1;
+        let mut deps = BTreeSet::new();
+        for f in fields { self.collect_structs_ty(&self.resolve(&f.ty), &mut deps); }
+        for dep in deps { self.emit_struct_dfs(&dep, visiting); }
+        visiting.remove(name);
+        table_struct(self, &format!("loft_type_{name}"), name, None);
+    }
+
+    fn emit_reachable_structs(&mut self, fns: &[&FnDecl], consts: &BTreeSet<String>) {
+        let mut names = BTreeSet::new();
+        for f in fns {
+            for prm in &f.params {
+                if let Some(t) = &prm.ty && !matches!(t, TyExpr::Table(_)) { self.collect_structs_ty(&self.resolve(t), &mut names); }
+                if let Some(d) = &prm.default { self.collect_structs_expr(d, &mut names); }
+            }
+            if let Some(r) = &f.ret { self.collect_structs_ty(&self.resolve(r), &mut names); }
+            self.collect_structs_block(&f.body, &mut names);
+        }
+        for name in consts {
+            let decl = self.p.consts[name.as_str()];
+            if let Some(t) = &decl.ty { self.collect_structs_ty(&self.resolve(t), &mut names); }
+            self.collect_structs_expr(&decl.value, &mut names);
+        }
+        let mut visiting = BTreeSet::new();
+        for name in names { self.emit_struct_dfs(&name, &mut visiting); }
+    }
+
+    fn lobe_fields(&self, lobes: &[(&str, usize)], weights: usize, normals: usize) -> Vec<String> {
         lobes.iter().enumerate().flat_map(|(i, (lobe, arity))| (0..*arity).map(move |j| {
             let ty = if *lobe == WORLD_MATERIAL { "loft_type_Hit".into() } else { wty(&self.resolve(self.p.fns[lobe].params[j].ty.as_ref().expect("typed"))) };
             format!("  l{i}_{j}: {ty},")
-        })).chain((0..weights).map(|k| format!("  mix{k}: f32,"))).collect()
+        })).chain((0..weights).map(|k| format!("  mix{k}: f32,"))).chain((0..normals).map(|k| format!("  n{k}: vec3<f32>,"))).collect()
     }
 
     pub(crate) fn signature(&mut self, f: &FnDecl, name: &str) {
@@ -163,41 +261,48 @@ impl<'p, 'a> Emitter<'p, 'a> {
         if self.material.as_ref().is_some_and(|m| m.key() == shape.key()) { return "Bsdf".into(); }
         let hash = shape.key().bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100000001b3));
         let name = format!("LoftBsdf_{hash:016x}");
-        if !self.bsdf_structs.contains_key(&name) { let lobes: Vec<_> = shape.lobes.iter().map(|(l, a)| (l.as_str(), *a)).collect(); self.bsdf_structs.insert(name.clone(), format!("struct {name} {{\n{}\n}}\n", self.lobe_fields(&lobes, shape.weights).join("\n"))); }
+        if !self.bsdf_structs.contains_key(&name) { let lobes: Vec<_> = shape.lobes.iter().map(|(l, a)| (l.as_str(), *a)).collect(); self.bsdf_structs.insert(name.clone(), format!("struct {name} {{\n{}\n}}\n", self.lobe_fields(&lobes, shape.weights, shape.normals).join("\n"))); }
         name
     }
 
-    fn bsdf_fields(&mut self, e: &Expr) -> (Shape, Vec<String>, Vec<String>) {
+    fn bsdf_fields(&mut self, e: &Expr) -> (Shape, Vec<String>, Vec<String>, Vec<String>) {
         let (a, b, combine, weight) = match &e.kind {
             ExprKind::Binary(BinOp::Add, a, b) => (a.as_ref(), b.as_ref(), Combine::Layer, None),
             ExprKind::Call { callee, args } if is_bsdf_select(self.p, &callee.name) || is_bsdf_mix(&callee.name) => {
                 let [a, b, w] = args.as_slice() else { unreachable!("checked BSDF arity") };
                 (&a.value, &b.value, if is_bsdf_select(self.p, &callee.name) { Combine::Select } else { Combine::Mix }, Some(&w.value))
             }
-            ExprKind::Call { callee, args } if is_lobe(self.p, &callee.name) => return (Shape::lobe(&callee.name, args.len()), self.exprs(args), vec![]),
+            ExprKind::Call { callee, args } if is_with_normal(self.p, &callee.name) => {
+                let [n2, inner] = args.as_slice() else { unreachable!("checked with_normal") };
+                let (shape, lobes, weights, mut normals) = self.bsdf_fields(&inner.value);
+                normals.push(format!("normalize({})", self.expr(&n2.value)));
+                return (Shape::with_normal(shape), lobes, weights, normals);
+            }
+            ExprKind::Call { callee, args } if is_lobe(self.p, &callee.name) => return (Shape::lobe(&callee.name, args.len()), self.exprs(args), vec![], vec![]),
             ExprKind::Unproved { .. } | ExprKind::FiniteDiff { .. } | ExprKind::If { .. } | ExprKind::Num { .. } | ExprKind::Bool(_) | ExprKind::String(_) | ExprKind::Name(_) | ExprKind::Member(..) | ExprKind::Index(..) | ExprKind::Call { .. } | ExprKind::Ctor { .. } | ExprKind::Binary(..) | ExprKind::Unary(..) => {
                 let (shape, mut value) = (self.shape(e), self.expr(e));
                 if !matches!(e.kind, ExprKind::Name(_)) { let (name, ty) = (self.fresh_temp("loft_tmp"), self.bsdf_struct(&shape)); self.line(1, &format!("let {name}: {ty} = {value};")); value = name; }
                 return Self::fields_of(shape, &value);
             }
         };
-        let ((sa, mut la, mut wa), (sb, lb, wb)) = (self.bsdf_fields(a), self.bsdf_fields(b));
+        let ((sa, mut la, mut wa, mut na), (sb, lb, wb, nb)) = (self.bsdf_fields(a), self.bsdf_fields(b));
         let weight = weight.map(|e| self.expr(e));
         if combine == Combine::Select && sa.same_as(&sb) {
-            let (name, ty) = (self.fresh_temp("loft_choice"), self.bsdf_struct(&sa)); la.extend(wa);
-            let b_args = lb.into_iter().chain(wb).collect::<Vec<_>>().join(", ");
+            let (name, ty) = (self.fresh_temp("loft_choice"), self.bsdf_struct(&sa)); la.extend(wa); la.extend(na);
+            let b_args = lb.into_iter().chain(wb).chain(nb).collect::<Vec<_>>().join(", ");
             self.line(1, &format!("var {name} = {ty}({});", la.join(", ")));
             self.line(1, &format!("if ({}) {{ {name} = {ty}({b_args}); }}", weight.expect("checked select arity")));
             return Self::fields_of(sa, &name);
         }
-        la.extend(lb); wa.extend(wb);
+        la.extend(lb); wa.extend(wb); na.extend(nb);
         if let Some(w) = weight { wa.push(if combine == Combine::Select { format!("select(0.0, 1.0, {w})") } else { w }); }
-        (Shape::join(sa, sb, combine), la, wa)
+        (Shape::join(sa, sb, combine), la, wa, na)
     }
 
-    fn fields_of(shape: Shape, value: &str) -> (Shape, Vec<String>, Vec<String>) {
+    fn fields_of(shape: Shape, value: &str) -> (Shape, Vec<String>, Vec<String>, Vec<String>) {
         let lobes = shape.lobes.iter().enumerate().flat_map(|(i, (_, a))| (0..*a).map(move |j| format!("{value}.l{i}_{j}"))).collect();
-        let weights = shape.weights; (shape, lobes, (0..weights).map(|k| format!("{value}.mix{k}")).collect())
+        let (weights, normals) = (shape.weights, shape.normals);
+        (shape, lobes, (0..weights).map(|k| format!("{value}.mix{k}")).collect(), (0..normals).map(|k| format!("{value}.n{k}")).collect())
     }
 
     fn map_apply(&self, name: &str, inverse: bool, mut v: String, point: bool) -> String {
@@ -239,8 +344,8 @@ impl<'p, 'a> Emitter<'p, 'a> {
     }
 
     fn expression(&mut self, e: &Expr) -> String {
-        if *self.ty_of(e) == Ty::Bsdf && (matches!(&e.kind, ExprKind::Binary(BinOp::Add, ..)) || matches!(&e.kind, ExprKind::Call { callee, .. } if is_bsdf_mix(&callee.name) || is_bsdf_select(self.p, &callee.name) || is_lobe(self.p, &callee.name))) {
-            let (shape, mut fields, weights) = self.bsdf_fields(e); fields.extend(weights); return format!("{}({})", self.bsdf_struct(&shape), fields.join(", "));
+        if *self.ty_of(e) == Ty::Bsdf && (matches!(&e.kind, ExprKind::Binary(BinOp::Add, ..)) || matches!(&e.kind, ExprKind::Call { callee, .. } if is_bsdf_mix(&callee.name) || is_bsdf_select(self.p, &callee.name) || is_with_normal(self.p, &callee.name) || is_lobe(self.p, &callee.name))) {
+            let (shape, mut fields, weights, normals) = self.bsdf_fields(e); fields.extend(weights); fields.extend(normals); return format!("{}({})", self.bsdf_struct(&shape), fields.join(", "));
         }
         match &e.kind {
             ExprKind::Unproved { body, .. } if body.body.stmts.is_empty() => self.expr(&body.value),
@@ -264,6 +369,10 @@ impl<'p, 'a> Emitter<'p, 'a> {
             ExprKind::Name(n) if n == "time" && !self.locals.contains(n) => if self.motion { "loft_tick_time" } else { "frame.eye.w" }.into(),
             ExprKind::Name(n) if !self.locals.contains(n) && self.p.consts.contains_key(n.as_str()) => {
                 if let Some(i) = self.p.param_slot(n) { return format!("loft_params[{i}u].x"); }
+                if let Some((sname, fields)) = self.p.struct_param_slots(n) {
+                    let args: Vec<_> = fields.into_iter().map(|(s, w)| param_slot_wgsl(s, w)).collect();
+                    return format!("loft_type_{sname}({})", args.join(", "));
+                }
                 let name = format!("{}_{n}{}", if self.motion { "motion_const" } else { "loft_const" }, if self.p.runtime_constant(n) { "()" } else { "" });
                 let (declared, used) = (wty(self.ty_of(&self.p.consts[n.as_str()].value)), wty(self.ty_of(e)));
                 let scalar = |t: &str| matches!(t, "u32" | "i32" | "f32");
@@ -277,6 +386,7 @@ impl<'p, 'a> Emitter<'p, 'a> {
                     let load = format!("atomicLoad(&{})", self.member(base, m));
                     return match ty { AtomicScalar::U32 | AtomicScalar::I32 | AtomicScalar::Float(FloatAtomics::Native) => load, AtomicScalar::Float(FloatAtomics::Fixed(_)) => format!("loft_fixed_decode({load})") };
                 }
+                if let ExprKind::Name(n) = &base.kind && !self.locals.contains(n) && let Some((slot, width)) = self.p.struct_param_field(n, &m.name) { return param_slot_wgsl(slot, width); }
                 if let ExprKind::Name(n) = &base.kind && m.name == "cell" && self.maps.iter().any(|(k, _)| k == &map_symbol(n)) { return format!("{}_cell", map_symbol(n)); }
                 self.member(base, m)
             }
@@ -332,6 +442,15 @@ impl<'p, 'a> Emitter<'p, 'a> {
             let ((table, index, field), value) = (atomic_target(&args[0].value).expect("checked atomic destination"), self.expr(&args[1].value));
             if matches!(self.kernel_atomics.get(&(table.to_owned(), field.to_owned())), Some(AtomicScalar::Float(FloatAtomics::Fixed(_)))) { return format!("{}(u32({}), {value})", float_atomic_symbol(table, field), self.expr(index)); }
             let ExprKind::Member(base, member) = &args[0].value.kind else { unreachable!("checked atomic destination") }; return format!("atomicAdd(&{}, {value})", self.member(base, member));
+        }
+        if let Some(&(_, fields)) = self.p.structs.get(callee.name.as_str()) {
+            let ordered = self.bound_exprs(loft_check::check::ParameterList::Struct(fields), args, e.span);
+            return format!("loft_type_{}({})", callee.name, ordered.join(", "));
+        }
+        if let Some(&f) = self.p.fns.get(callee.name.as_str()) && (args.iter().any(|x| x.name.is_some()) || args.len() != f.params.len()) {
+            let ordered: Vec<_> = self.bound_exprs(loft_check::check::ParameterList::Function(f), args, e.span)
+                .into_iter().zip(&f.params).filter_map(|(v, prm)| (!matches!(&prm.ty, Some(TyExpr::Table(_)))).then_some(v)).collect();
+            return format!("{}{}({})", if self.motion { "motion_" } else { "" }, fn_symbol(&callee.name), ordered.join(", "));
         }
         let a: Vec<String> = args.iter().filter_map(|x| (!self.is_table(&x.value)).then(|| self.expr(&x.value))).collect();
         match callee.name.as_str() {
@@ -420,14 +539,14 @@ impl<'p, 'a> Emitter<'p, 'a> {
     pub fn constants(&mut self, constants: &BTreeSet<String>) {
         self.locals.clear();
         for name in constants {
-            if self.p.param_slot(name).is_some() { continue; }
+            if self.p.param_slot(name).is_some() || self.p.struct_param_slots(name).is_some() { continue; }
             let decl = self.p.consts[name.as_str()]; let (t, pfx) = (wty(self.ty_of(&decl.value)), if self.motion { "motion_const" } else { "loft_const" });
             if self.p.runtime_constant(name) { let _ = writeln!(self.out, "fn {pfx}_{name}() -> {t} {{"); let v = self.expr(&decl.value); let _ = writeln!(self.out, "  return {v};\n}}"); }
             else { let v = self.expr(&decl.value); let _ = writeln!(self.out, "const {pfx}_{name}: {t} = {v};"); }
         }
     }
 
-    fn library(&mut self, fns: &[&FnDecl], consts: &BTreeSet<String>) { self.constants(consts); for f in fns { self.func(f, &fn_symbol(&f.name.name)); } }
+    fn library(&mut self, fns: &[&FnDecl], consts: &BTreeSet<String>) { self.emit_reachable_structs(fns, consts); self.constants(consts); for f in fns { self.func(f, &fn_symbol(&f.name.name)); } }
 }
 
 fn material_layout(p: &Prog, k: &KindDecl) -> Res<Shape> {
@@ -452,7 +571,7 @@ pub fn bounds_module(mut em: Emitter<'_, '_>, k: &KindDecl, draw: Draw) -> Strin
     let template = if let Some(q) = k.query(QueryKind::Bound).or_else(|| k.query(QueryKind::Surface)) {
         let p = em.p; em.tables.insert(k.name.name.clone(), "load_row".into());
         for (j, read) in kind_reads(p, k).iter().enumerate() { em.foreign_table(p.kinds[read.as_str()], 1, 4 + j as u32); }
-        let (lib, consts) = reachable(p, &[q], &[]); em.library(&lib, &consts); em.func(q, "loft_live_bound"); em.sampled_textures();
+        let (lib, consts) = reachable(p, &[q], &[]); em.library(&lib, &consts); em.emit_reachable_structs(&[q], &BTreeSet::new()); em.func(q, "loft_live_bound"); em.sampled_textures();
         if k.query(QueryKind::Bound).is_some() { include_str!("../../../stdlib/core/bounds_query.wgsl").to_owned() }
         else if let Draw::Surface { nu, nv } = draw { tpl(include_str!("../../../stdlib/core/bounds_grid.wgsl"), &[("NU", &nu.to_string()), ("NV", &nv.to_string())]) } else { unreachable!("surface query draws a grid") }
     } else { em.row_loader(k, "Row", "loft_initial_rows", "loft_initial_row"); include_str!("../../../stdlib/core/bounds_rigid.wgsl").into() };
@@ -479,12 +598,15 @@ pub fn emit_kind_module<'a>(mut em: Emitter<'a, '_>, k: &KindDecl, lighting: sha
     let raster_prefix = std::mem::take(&mut em.out);
     let layout = if mesh { Shape::default() } else { material_layout(p, k)? };
     em.material = Some(mesh_lobe.map_or_else(|| layout.clone(), |lobe| Shape::lobe(lobe, 3)));
-    let mut lobes: Vec<_> = layout.lobes.iter().map(|(n, a)| (n.as_str(), *a)).collect(); if let Some(lobe) = mesh_lobe { lobes.push((lobe, 3)); }
+    let mut lobes: Vec<_> = layout.lobes.iter().map(|(n, a)| (n.as_str(), *a)).collect();
+    let mut lobe_normals = layout.lobe_normals.clone();
+    if let Some(lobe) = mesh_lobe { lobes.push((lobe, 3)); lobe_normals.push(None); }
     let prepare = light.filter(|n| lighting::uses_bsdf_loop(&em, p.fns[*n]));
     let invariants: Vec<_> = lobes.iter().map(|(n, _)| if prepare.is_some() { lighting::invariant_lets(p, p.fns[n]) } else { Vec::new() }).collect();
-    let (bfields, mut evals, mut prepared_evals) = (em.lobe_fields(&lobes, layout.weights), String::new(), String::new());
+    let (bfields, mut evals, mut prepared_evals) = (em.lobe_fields(&lobes, layout.weights, layout.normals), String::new(), String::new());
     for (i, (name, arity)) in lobes.iter().enumerate() {
-        let args = (0..*arity).map(|j| format!("b.l{i}_{j}")).chain(["n".into(), "v".into(), "l".into()]).collect::<Vec<_>>().join(", ");
+        let n_expr = lobe_normals[i].map_or_else(|| "n".into(), |k| format!("b.n{k}"));
+        let args = (0..*arity).map(|j| format!("b.l{i}_{j}")).chain([n_expr, "v".into(), "l".into()]).collect::<Vec<_>>().join(", ");
         let sym = fn_symbol(name); let _ = writeln!(evals, "  let r{i} = {sym}({args});");
         let _ = writeln!(prepared_evals, "  let r{i} = {};", if invariants[i].is_empty() { format!("{sym}({args})") } else { format!("loft_prepared_lobe_{i}({args}, prepared)") });
         if layout.weights == 0 { let line = if *name == "emit_lobe" { format!("  emission += r{i}.xyz;\n") } else { format!("  c = c * r{i}.w + r{i}.xyz;\n") }; evals.push_str(&line); prepared_evals.push_str(&line); }
@@ -493,12 +615,12 @@ pub fn emit_kind_module<'a>(mut em: Emitter<'a, '_>, k: &KindDecl, lighting: sha
         em.out.push_str("struct LoftMaterial { c: vec3<f32>, t: f32, e: vec3<f32> }\n");
         let mut combine = String::new(); let res = layout.eval(&mut combine); evals.push_str(&combine); prepared_evals.push_str(&combine); res
     };
-    let (mut horizon, mut finite_support) = ("0.0".to_owned(), true);
+    let (mut horizon, mut finite_support) = ("0.0".to_owned(), layout.normals == 0);
     for (i, (name, _)) in lobes.iter().enumerate() { match *name { "ggx" | "coat" | "film" | "lambert" | "sheen" | "emit_lobe" | "ggx_bump" | "coat_bump" | "sheen_bump" => {} "sss" => horizon = format!("max({horizon}, clamp(b.l{i}_1 * 4.0, 0.0, 1.0))"), _ => finite_support = false } }
     let support = if finite_support { format!("  if dot(n, l) <= -{horizon} && dot(l, l) > 0.0 {{ return vec3<f32>(0.0); }}\n") } else { String::new() };
     let _ = write!(em.out, "// The material's lobes, bottom first; `l = 0` asks for emitted radiance.\nstruct Bsdf {{\n{}\n}}\nfn eval_bsdf(b: Bsdf, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> vec3<f32> {{\n{support}  var c = vec3<f32>(0.0);\n  var emission = vec3<f32>(0.0);\n{evals}  return {result};\n}}\n\n", bfields.join("\n"));
-    if invariants.iter().any(|idx| !idx.is_empty()) { lighting::emit_prepared(&mut em, &lobes, &invariants, &format!("{support}  var c = vec3f(0.0);\n  var emission = vec3f(0.0);\n{prepared_evals}  return {result};\n")); em.prepare_light = prepare; }
-    em.library(&lib, &consts); for f in &k.fns { em.func(f, "loft_surface_jvp"); }
+    if invariants.iter().any(|idx| !idx.is_empty()) { lighting::emit_prepared(&mut em, &lobes, &lobe_normals, &invariants, &format!("{support}  var c = vec3f(0.0);\n  var emission = vec3f(0.0);\n{prepared_evals}  return {result};\n")); em.prepare_light = prepare; }
+    em.library(&lib, &consts); em.emit_reachable_structs(&roots, &BTreeSet::new()); for f in &k.fns { em.func(f, "loft_surface_jvp"); }
     for (which, f) in &k.queries { em.func(f, match which { QueryKind::Bound => continue, QueryKind::Visible => "q_visible", QueryKind::Trace => "q_trace", QueryKind::Material => "q_material", QueryKind::Surface => "q_surface" }); }
     let (count_steps, uses_world_hit) = (aov == Aov::SdfSteps && draw == Draw::Traced, light.is_none() && aov == Aov::Beauty);
     let surface_cross = |uv: &str| if k.proof == GeometryProof::Required { format!("let cr = cross(loft_surface_jvp(row, {uv}.x, {uv}.y, 1.0, 0.0), loft_surface_jvp(row, {uv}.x, {uv}.y, 0.0, 1.0));") } else {
@@ -573,6 +695,7 @@ fn storage_fields<'a>(p: &Prog<'a>, row: &str) -> &'a [RowField] { p.kinds.get(r
 fn row_field_name(p: &Prog<'_>, row: &str, field: &str) -> String { if p.kinds.contains_key(row) { format!("r_{field}") } else { member_name(field) } }
 
 fn table_struct(em: &mut Emitter<'_, '_>, symbol: &str, row: &str, parameter: Option<&str>) {
+    if parameter.is_none() && symbol.starts_with("loft_type_") && !em.emitted_structs.insert(row.to_owned()) { return; }
     let _ = writeln!(em.out, "struct {symbol} {{");
     for field in storage_fields(em.p, row) {
         let name = &field.name.name;
@@ -611,7 +734,7 @@ pub fn kernel_module(p: &Prog<'_>, types: &[Ty], k: &KernelDecl, arguments: &[St
     let (mut encode, mut decode, mut converted) = (String::new(), String::new(), Vec::new());
     let (helpers, consts) = reachable(p, &[&k.f], &[]);
     nested_table_structs(&mut em, &bindings.iter().map(|(_, r, _, _)| *r).collect::<Vec<_>>());
-    em.library(&helpers, &consts);
+    em.library(&helpers, &consts); em.emit_reachable_structs(&[&k.f], &BTreeSet::new());
     for (param, row, binding, capacity) in bindings {
         let (ty, resource) = (format!("LoftTable_{param}"), wgsl_name(param)); table_struct(&mut em, &ty, row, Some(param));
         let access = if binding.access == loft_ir::BindAccess::ReadStorage { "read" } else { "read_write" };

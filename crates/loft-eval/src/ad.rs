@@ -112,6 +112,7 @@ impl Ad<'_> {
                 let ty = match ty {
                     TyExpr::Geo(Geo::Pt | Geo::Vec, s) => TyExpr::Geo(Geo::Vec, s.clone()),
                     TyExpr::Name(_) => ty.clone(),
+                    TyExpr::Array(el, n, _) if matches!(el.as_ref(), TyExpr::Name(id) if id.name == BRACKET_ARRAY) && (2..=4).contains(n) => ty.clone(),
                     TyExpr::Array(..) | TyExpr::Geo(..) | TyExpr::Xform(..) | TyExpr::Field(_) | TyExpr::Table(_) | TyExpr::Frame(_) => return Err(refuse("this constructor")),
                 };
                 let out = args.iter().zip(ds).map(|(a, d)| Ok(Arg { name: None, value: d.map_or_else(|| self.dz(&a.value), Ok)? })).collect::<Res<_>>()?;

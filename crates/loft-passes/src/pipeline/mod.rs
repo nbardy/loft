@@ -40,6 +40,9 @@ pub(super) fn compile(src: &Graph, opts: &CompileOptions<'_>) -> Res<(Program, R
 
 /// The declaration key of the `param` an author names on the command line (`--set NAME=V`, `--live NAME=V`).
 pub fn param_key(modules: &[Module], name: &str) -> Res<String> {
+    if let Some((base, field)) = name.split_once('.') {
+        return Ok(format!("{}.{field}", param_key(modules, base)?));
+    }
     let params: BTreeMap<&str, &ConstDecl> = modules.iter().flat_map(|m| &m.items).filter_map(|it| if let Item::Const(c) = it && c.comptime { Some((c.name.name.as_str(), c)) } else { None }).collect();
     let keys: BTreeSet<&str> = modules.iter().flat_map(|m| &m.links).filter(|(a, k)| a == name && params.contains_key(k.as_str())).map(|(_, k)| k.as_str()).chain(params.contains_key(name).then_some(name)).collect();
     let mut found = keys.iter().map(|k| params[k]);
@@ -59,8 +62,14 @@ fn apply_overrides(modules: &mut [Module], overrides: &[(String, f64)]) -> Res<(
     let mut seen = BTreeSet::new();
     for (name, _) in overrides {
         if !seen.insert(name.as_str()) {
-            let span = modules.iter().flat_map(|m| &m.items).find_map(|it| if let Item::Const(c) = it && c.comptime && c.name.name == *name { Some(c.name.span) } else { None }).unwrap_or(Span::NONE);
+            let base = name.split_once('.').map_or(name.as_str(), |(b, _)| b);
+            let span = modules.iter().flat_map(|m| &m.items).find_map(|it| if let Item::Const(c) = it && c.comptime && c.name.name == base { Some(c.name.span) } else { None }).unwrap_or(Span::NONE);
             return fail(Code::E602, span, format!("duplicate --set `{name}`"), format!("pass `--set {name}=...` only once"));
+        }
+    }
+    for (name, v) in overrides {
+        if name.contains('.') && !v.is_finite() {
+            return fail(Code::E602, Span::NONE, format!("invalid parameter override `{name}`"), "supply a finite scalar value");
         }
     }
     for c in modules.iter_mut().flat_map(|m| &mut m.items).filter_map(|it| if let Item::Const(c) = it { Some(c) } else { None }) {
@@ -76,7 +85,7 @@ fn apply_overrides(modules: &mut [Module], overrides: &[(String, f64)]) -> Res<(
 
 fn check_scene(p: &Prog<'_>, types: &[Ty], overrides: &[(String, f64)]) -> Res<()> {
     for (name, _) in overrides {
-        if !p.consts.get(name.as_str()).is_some_and(|c| c.comptime) {
+        if !p.consts.get(name.as_str()).is_some_and(|c| c.comptime) && p.param_slot(name).is_none() {
             return fail(Code::E011, Span::NONE, format!("`--set {name}`: no scene parameter with this name"), "override a declared `param`");
         }
     }

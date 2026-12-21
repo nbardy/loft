@@ -18,13 +18,14 @@ pub(super) fn invariant_lets<'a>(p: &Prog<'a>, lobe: &'a FnDecl) -> Vec<usize> {
     invariant
 }
 
-pub(super) fn emit_prepared(em: &mut Emitter<'_, '_>, lobes: &[(&str, usize)], invariants: &[Vec<usize>], eval_body: &str) {
+pub(super) fn emit_prepared(em: &mut Emitter<'_, '_>, lobes: &[(&str, usize)], lobe_normals: &[Option<usize>], invariants: &[Vec<usize>], eval_body: &str) {
     em.out.push_str("struct LoftPreparedBsdf {\n");
     for (i, (name, _)) in lobes.iter().enumerate() { for &j in &invariants[i] { let Stmt::Let { value, .. } = &em.p.fns[name].body.stmts[j] else { unreachable!() }; let _ = writeln!(em.out, "  l{i}_{j}: {},", wty(em.ty_of(value))); } }
     em.out.push_str("}\nfn loft_prepare_bsdf(b: Bsdf, n: vec3f, v: vec3f) -> LoftPreparedBsdf {\n  var c: LoftPreparedBsdf;\n");
     for (i, (name, arity)) in lobes.iter().enumerate().filter(|(i, _)| !invariants[*i].is_empty()) {
         let f = em.p.fns[name]; em.out.push_str("  {\n"); em.locals.clear();
-        for (arg, field) in f.params.iter().zip((0..*arity).map(|j| format!("b.l{i}_{j}")).chain(["n".into(), "v".into()])) { let _ = writeln!(em.out, "    let {} = {field};", wgsl_name(&arg.name.name)); em.locals.push(arg.name.name.clone()); }
+        let n_expr = lobe_normals[i].map_or_else(|| "n".into(), |k| format!("b.n{k}"));
+        for (arg, field) in f.params.iter().zip((0..*arity).map(|j| format!("b.l{i}_{j}")).chain([n_expr, "v".into()])) { let _ = writeln!(em.out, "    let {} = {field};", wgsl_name(&arg.name.name)); em.locals.push(arg.name.name.clone()); }
         for &j in &invariants[i] { em.stmt(&f.body.stmts[j], 2); let Stmt::Let { name, .. } = &f.body.stmts[j] else { unreachable!() }; let _ = writeln!(em.out, "    c.l{i}_{j} = {};", wgsl_name(&name.name)); }
         em.out.push_str("  }\n");
     }

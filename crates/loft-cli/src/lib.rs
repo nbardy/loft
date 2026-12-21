@@ -82,6 +82,12 @@ pub fn flag(args: &mut Vec<String>, name: &str) -> Result<Option<String>, Failur
     args.drain(i..i + 2);
     Ok(Some(v))
 }
+/// Strip a boolean CLI flag (e.g. `--no-fuse`), returning `true` if present.
+pub fn bool_flag(args: &mut Vec<String>, name: &str) -> bool {
+    let found = args.iter().any(|a| a == name);
+    if found { args.retain(|a| a != name); }
+    found
+}
 pub fn shader_hashes(program: &Program) -> Result<Vec<(String, String)>, String> {
     Ok(program.modules.iter().map(|m| (m.name.clone(), format!("{:x}", Sha256::digest(m.wgsl.as_bytes())))).collect())
 }

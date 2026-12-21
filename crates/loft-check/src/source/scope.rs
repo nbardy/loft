@@ -437,6 +437,22 @@ impl Scope<'_> {
             for child in &mut rep.passes { self.schedule_pass(child, &inner)?; }
             return self.schedule_items(&mut rep.items, &inner);
         }
+        if let Some(fuse) = &mut pass.fuse {
+            if let Some(out) = &mut fuse.output && !params.contains(&out.name) { self.ident(out)?; }
+            let mut local_bindings = params.to_vec();
+            for stmt in &mut fuse.stmts {
+                match &mut stmt.input {
+                    FuseInput::Target(id) => if !local_bindings.contains(&id.name) { self.ident(id)?; },
+                    FuseInput::Add(ids) => for id in ids { if !local_bindings.contains(&id.name) { self.ident(id)?; } },
+                }
+                for stage in &mut stmt.stages {
+                    if !local_bindings.contains(&stage.callee.name) { self.ident(&mut stage.callee)?; }
+                    self.args(&mut stage.args, &local_bindings)?;
+                }
+                if let Some(bind) = &stmt.bind { local_bindings.push(bind.name.clone()); }
+            }
+            return Ok(());
+        }
         if pass.resources.is_none() && !params.contains(&pass.verb.name) { self.ident(&mut pass.verb)?; }
         for arg in &mut pass.args {
             if !(pass.verb.name == "table" && arg.name.as_ref().is_some_and(|n| n.name == "lifetime")) { self.expr(&mut arg.value, params)?; }

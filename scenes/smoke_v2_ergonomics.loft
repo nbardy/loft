@@ -1,0 +1,109 @@
+# SPDX-License-Identifier: Apache-2.0
+# Wave 3 token-density & ergonomics smoke scene exercising every frontend multiplier together:
+#   1. `use wgsl` with `override` specialization
+#   2. `super::` relative import (`use super::stdlib::sdf::solid::{sphere}`)
+#   3. Grouped `param` struct with brace literal (`LookCfg { ... }`) & field ranges
+#   4. `[T; N]` const arrays (4-element `rgb` + 5-element `f`) with static & dynamic indexing
+#   5. GPU `struct` brace constructor (`ShadingSpec { ... }`), `struct` return & named GPU fn args
+#   6. `log2`, `exp2`, `round` builtins
+#   7. `p3(...)@World`, `v3(...)@World`, `d3(...)@World`, `n3(...)@World` space-qualified constructors
+#   8. `match` expression on integer mode
+#   9. `with_normal(n2, bsdf)` lobe combinator
+#  10. `if` over `emit` inside `build for`
+#  11. Parameterized `pub schedule` invoked from `Main`
+use wgsl "smoke_use_wgsl_entry.wgsl" as fx override { GAIN: 1.25 }
+use super::stdlib::sdf::solid::{sphere}
+use stdlib::materials::bsdf::{ggx, coat}
+
+struct LookCfg {
+  exposure: f in 0.1..4.0 = 1.0,
+  contrast: f in 0.5..2.0 = 1.18,
+  tint: rgb = rgb(1.0, 0.96, 0.92),
+}
+
+param look: LookCfg = LookCfg {
+  exposure: 1.15,
+  contrast: 1.12,
+  tint: rgb(1.0, 0.95, 0.90),
+}
+
+const PALETTE: [rgb; 4] = [
+  rgb(0.85, 0.32, 0.24),
+  rgb(0.24, 0.68, 0.56),
+  rgb(0.28, 0.48, 0.86),
+  rgb(0.88, 0.76, 0.34),
+]
+
+const WEIGHTS: [f; 5] = [0.20, 0.35, 0.55, 0.80, 1.00]
+
+struct ShadingSpec {
+  albedo: rgb,
+  roughness: f = 0.35,
+  metal: f = 0.15,
+}
+
+fn make_spec(mode: u, height: f, gain: f) -> ShadingSpec {
+  let ev = exp2(clamp(log2(max(height + 1.0, 0.25)), -1.0, 1.5))
+  let q = round(ev * 4.0) * 0.25
+  let col = match mode {
+    0u => PALETTE[0],
+    1u => PALETTE[1],
+    2u => PALETTE[2],
+    _ => PALETTE[3],
+  }
+  let w = WEIGHTS[mode]
+  ShadingSpec {
+    albedo: col * look.tint * clamp(q * gain * w, 0.3, 1.25),
+    roughness: 0.35,
+    metal: 0.15,
+  }
+}
+
+kind Orb @World (at: p3@World, radius: f in 0.05..2.0, mode: u) {
+  trace(p: p3@World) = sphere(p - at, radius)
+  material(p, n) {
+    let spec = make_spec(height: p.y - at.y, mode: mode, gain: look.exposure)
+    let bump = n3(0.0, 1.0, 0.15)@World
+    let sun_dir = d3(0.4, 0.8, 0.3)@World
+    let rim = max(dot(n, sun_dir), 0.0)
+    with_normal(bump, ggx(spec.albedo * (0.85 + 0.15 * rim), spec.roughness, spec.metal))
+      + coat(0.25, 0.12)
+  }
+}
+
+build {
+  build for i in 0..3 {
+    let x = (f32(i) - 1.0) * 1.15
+    let center = p3(0.0, 0.5, 0.0)@World
+    let offset = v3(x, 0.0, 0.0)@World
+    let pos = center + offset
+    if i == 1 {
+      emit Orb(at: pos, radius: look.contrast * 0.42, mode: 1u)
+    } else {
+      emit Orb(at: pos, radius: 0.38, mode: u32(i))
+    }
+  }
+}
+
+struct SmokeRow {
+  rgba: v4,
+}
+
+target PreviewHdr: rgba16f view
+
+pub schedule fx_preview(buf, hdr) {
+  pass fill_palette reads [FrameUniform] writes [buf as DstData] {
+    dispatch(fx::fill_buf, 4)
+  }
+  pass splat_preview reads [FrameUniform, buf as SrcData] writes [hdr as DstImg] {
+    dispatch(fx::splat_img, hdr)
+  }
+  pass present_preview reads [FrameUniform, hdr as SrcImg] writes [Swapchain] {
+    draw(fx::vs_quad, fx::fs_present, vertices: 3, cull: none)
+  }
+}
+
+schedule Main {
+  table(PaletteBuf, row: SmokeRow, capacity: 256)
+  fx_preview(PaletteBuf, PreviewHdr)
+}

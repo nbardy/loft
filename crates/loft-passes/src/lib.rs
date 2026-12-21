@@ -143,7 +143,7 @@ fn param_range<'a, T>(range: &'a RowRange, mut number: impl FnMut(&'a Expr) -> R
 
 fn reflect_params(prog: &Prog<'_>, types: &[Ty]) -> Res<Vec<(String, Option<[f32; 2]>)>> {
     let mut eval: Eval<f32> = Eval::new(prog, types, vec![], &[]);
-    prog.continuous_params().map(|(name, decl)| Ok((name.to_owned(), decl.range.as_ref().map(|r| param_range(r, |e| as_f32(eval::concrete(&eval.module_expr(e)?, e.span)?, e.span))).transpose()?))).collect()
+    prog.param_slots().into_iter().map(|pf| Ok((pf.full_name, pf.range.map(|r| param_range(r, |e| as_f32(eval::concrete(&eval.module_expr(e)?, e.span)?, e.span))).transpose()?))).collect()
 }
 
 impl Compiled {

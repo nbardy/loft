@@ -150,12 +150,15 @@ fn command(mut args: Vec<String>, set: &[(String, f64)]) -> Result<(), Failure> 
 fn exec_sibling(name: &str, subcommand: &str, args: &[String]) -> Result<ExitCode, Failure> {
     let sibling = std::env::current_exe().map_err(|e| Failure::Device(e.to_string()))?.with_file_name(format!("{name}{}", std::env::consts::EXE_SUFFIX));
     let mut child = std::process::Command::new(&sibling); child.arg(subcommand).args(args);
+    if loft_passes::naga_fuse::effective_global_policy(loft_passes::naga_fuse::FusePolicy::Auto) == loft_passes::naga_fuse::FusePolicy::NoFuse {
+        child.env("LOFT_NO_FUSE", "1");
+    }
     let err = |e: std::io::Error| Failure::Device(if e.kind() == std::io::ErrorKind::NotFound { format!("{} is missing. Build it with tools/dev.sh build {name} using the same profile as loft.", sibling.display()) } else { format!("{}: {e}", sibling.display()) });
     #[cfg(unix)] { use std::os::unix::process::CommandExt; Err(err(child.exec())) }
     #[cfg(not(unix))] child.status().map(|s| s.code().map_or(ExitCode::FAILURE, |c| ExitCode::from(c as u8))).map_err(err)
 }
 
-const HELP: &str = "usage: loft spec|build|check|wgsl-check|test-gpu|inspect|show|still|play|bench|clip|gate|load|render|profile|controls|fmt|fork|docs|context|diff|lint\n  loft spec [TOPIC] [--json] [--tokens]  Token-budgeted spec cards (core + 7 lazy topics).\n  loft check SCENE [--json] [--offline]  Compile, L0/L1 static+spatial audit, and scheduled checks.\n  loft wgsl-check [--json] [--forbid-holes] [--features LIST] FILE_OR_DIR ...  Validate standalone WGSL modules.\n  loft test-gpu [--json] [--offline] SCENE_OR_DIR ...  Run GPU tests (alias: `loft test --gpu`).\n  loft build SCENE -o FILE.loftb [--size WxH] [--target portable|native|webgpu-baseline|metal-m4|vulkan-rtx] [--det-only] [--manifest FILE.json]\n  loft render SCENE --out FRAME.webp [--size WxH] [--variant fastest|portable|det-only] [--table NAME=FILE.bin]... [--preroll PASS=COUNT] [--repeat FIRST..LAST=COUNT]\n  loft docs [TOPIC] | loft context       Spec cards and public stdlib signatures.";
+const HELP: &str = "usage: loft spec|build|check|wgsl-check|test-gpu|inspect|show|still|play|bench|clip|gate|load|render|profile|controls|fmt|fork|docs|context|diff|lint\n  loft spec [TOPIC] [--json] [--tokens]  Token-budgeted spec cards (core + 7 lazy topics).\n  loft check SCENE [--json] [--offline] [--no-fuse]  Compile, L0/L1 static+spatial audit, and scheduled checks.\n  loft wgsl-check [--json] [--forbid-holes] [--features LIST] FILE_OR_DIR ...  Validate standalone WGSL modules.\n  loft test-gpu [--json] [--offline] SCENE_OR_DIR ...  Run GPU tests (alias: `loft test --gpu`).\n  loft build SCENE -o FILE.loftb [--size WxH] [--target portable|native|webgpu-baseline|metal-m4|vulkan-rtx] [--det-only] [--no-fuse] [--manifest FILE.json]\n  loft render SCENE --out FRAME.webp [--size WxH] [--variant fastest|portable|det-only] [--no-fuse] [--table NAME=FILE.bin]... [--preroll PASS=COUNT] [--repeat FIRST..LAST=COUNT]\n  loft docs [TOPIC] | loft context       Spec cards and public stdlib signatures.";
 
 fn dispatch(mut args: Vec<String>) -> Result<ExitCode, Failure> {
     match args.first().map(String::as_str) {
@@ -173,6 +176,9 @@ fn dispatch(mut args: Vec<String>) -> Result<ExitCode, Failure> {
         if choice != "f32" { return Err(Failure::Usage("--precision takes f32, the only choice; without it each role gets the width it needs".into())); }
         loft_cli::native::set_precision(loft_ir::precision::Precision::F32);
     }
+    if loft_cli::bool_flag(&mut parsed, "--no-fuse") {
+        loft_passes::naga_fuse::set_no_fuse(true);
+    }
     let trace_req = |tail: &[String]| tail.iter().any(|a| matches!(a.as_str(), "--trace" | "--record" | "--replay" | "--format"));
     let subcommand = match parsed.as_slice() {
         [cmd, ..] if cmd == "diff" => return exec_sibling("loft-verify", cmd, &parsed[1..]),
@@ -183,6 +189,7 @@ fn dispatch(mut args: Vec<String>) -> Result<ExitCode, Failure> {
         _ => return command(parsed, &set).map(|()| ExitCode::SUCCESS),
     };
     args.remove(args.chunks(2).take_while(|pair| pair[0] == "--set").count() * 2);
+    args.retain(|a| a != "--no-fuse");
     exec_sibling("loft-verify", subcommand, &args)
 }
 fn main() -> ExitCode {

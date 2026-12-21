@@ -58,6 +58,18 @@ fn take_items(passes: &mut Vec<PassDecl>, items: &mut Vec<ScheduleItem>) -> Vec<
     if !items.is_empty() { passes.clear(); std::mem::take(items) } else { std::mem::take(passes).into_iter().map(ScheduleItem::Pass).collect() }
 }
 
+fn has_render_bundle(passes: &[PassDecl]) -> bool {
+    passes.iter().any(|p| p.verb.name == "render_bundle" || p.repeat.as_ref().is_some_and(|r| has_render_bundle(&r.passes)))
+}
+
+fn writes_swapchain(passes: &[PassDecl]) -> bool {
+    passes.iter().any(|p| {
+        p.resources.as_ref().is_some_and(|r| r.writes.iter().any(|n| n.name == "Swapchain"))
+            || p.fuse.as_ref().is_some_and(|f| f.output.as_ref().is_none_or(|o| o.name == "Swapchain"))
+            || p.repeat.as_ref().is_some_and(|r| writes_swapchain(&r.passes))
+    })
+}
+
 fn compose(modules: &mut Vec<Module>, next: &mut u32, recipe: Option<ScheduleDecl>, library: &[ScheduleDecl]) -> Res<()> {
     let consts: BTreeMap<_, _> = modules.iter().flat_map(|m| &m.items).filter_map(|i| if let Item::Const(c) = i { Some((c.name.name.clone(), c.value.clone())) } else { None }).collect();
     let mut cameras = modules.iter().flat_map(|m| &m.items).filter_map(|i| if let Item::Camera(c) = i { Some(c) } else { None });
@@ -65,17 +77,17 @@ fn compose(modules: &mut Vec<Module>, next: &mut u32, recipe: Option<ScheduleDec
     if let Some(c) = cameras.next() { return Err(e520(c.name.span, "multiple default cameras", "declare one camera")); }
     let mut authored = modules.iter().flat_map(|m| &m.items).find_map(|i| if let Item::Schedule(s) = i { Some(s.clone()) } else { None });
     let initial = authored.as_mut().map_or_else(Vec::new, |s| take_items(&mut s.passes, &mut s.items));
-    let mut expander = Expander { library, consts: &consts, next };
+    let mut expander = Expander { library, consts: &consts, next, used_labels: BTreeSet::new() };
     let mut before = expander.expand_items(&initial, &[], &[], 0)?;
-    let stock_bundle = before.iter().any(|p| p.verb.name == "render_bundle");
-    let template_present = before.iter().any(|p| p.call_site.is_some() && p.resources.as_ref().is_some_and(|r| r.writes.iter().any(|n| n.name == "Swapchain")));
+    let stock_bundle = has_render_bundle(&before);
+    let authored_present = writes_swapchain(&before);
     let has_camera = |p: &PassDecl| matches!(p.verb.name.as_str(), "orbit" | "use_camera");
     if let Some(camera) = camera.filter(|_| !stock_bundle && !before.iter().any(has_camera)) {
         let name = Ident { name: "use_camera".into(), span: camera.name.span };
         let args = vec![Arg { name: None, value: Expr { id: expander.fresh_id(), span: camera.name.span, kind: ExprKind::Name(camera.name.name.clone()) } }];
-        before.insert(0, PassDecl { label: name.clone(), verb: name, call_site: None, args, body: vec![], resources: None, clock: None, trigger: None, determinism: None, repeat: None });
+        before.insert(0, PassDecl { label: name.clone(), verb: name, call_site: None, args, body: vec![], resources: None, clock: None, trigger: None, determinism: None, repeat: None, fuse: None });
     }
-    let schedule = if stock_bundle || template_present {
+    let schedule = if stock_bundle || authored_present {
         let mut s = authored.expect("expanded authored schedule"); s.passes = before; s.items.clear(); s
     } else {
         let mut s = recipe.ok_or_else(|| e520(Span::NONE, "no render schedule was selected", "import an engine or write a complete schedule"))?;
@@ -85,6 +97,8 @@ fn compose(modules: &mut Vec<Module>, next: &mut u32, recipe: Option<ScheduleDec
         let recipe_items = take_items(&mut s.passes, &mut s.items);
         s.passes = expander.expand_items(&recipe_items, &[], &[], 0)?; s.items.clear();
         if before.iter().any(has_camera) { s.passes.retain(|p| p.verb.name != "orbit"); }
+        let existing: BTreeSet<String> = before.iter().filter(|p| p.resources.is_some()).map(|p| p.label.name.clone()).collect();
+        s.passes.retain(|p| !(p.resources.is_some() && existing.contains(p.label.name.as_str())));
         before.append(&mut s.passes); s.passes = before; s
     };
     if let Some(slot) = modules.iter_mut().flat_map(|m| &mut m.items).find_map(|i| if let Item::Schedule(s) = i { Some(s) } else { None }) { *slot = schedule; }
@@ -99,10 +113,19 @@ const MAX_DEPTH: u32 = 8;
 #[derive(Clone, Copy)]
 enum MetaVal { Int(i64), Float(f64), Bool(bool) }
 
-struct Expander<'a> { library: &'a [ScheduleDecl], consts: &'a BTreeMap<String, Expr>, next: &'a mut u32 }
+struct Expander<'a> { library: &'a [ScheduleDecl], consts: &'a BTreeMap<String, Expr>, next: &'a mut u32, used_labels: BTreeSet<String> }
 
 impl Expander<'_> {
     fn fresh_id(&mut self) -> u32 { let id = *self.next; *self.next += 1; id }
+    fn claim_label(&mut self, base: &str) -> String {
+        if self.used_labels.insert(base.to_owned()) { return base.to_owned(); }
+        let mut k = 2usize;
+        loop {
+            let cand = format!("{base}__{k}");
+            if self.used_labels.insert(cand.clone()) { return cand; }
+            k += 1;
+        }
+    }
     fn int_expr(&mut self, val: i64, span: Span) -> Expr {
         let num = |this: &mut Self, v: i64| Expr { id: this.fresh_id(), span, kind: ExprKind::Num { value: v as f64, suffix: NumSuffix::None, text: v.to_string(), float: false } };
         if val < 0 { let inner = num(self, -val); Expr { id: self.fresh_id(), span, kind: ExprKind::Unary(UnOp::Neg, Box::new(inner)) } } else { num(self, val) }
@@ -144,10 +167,17 @@ impl Expander<'_> {
                         let inner_env: Env = env.iter().filter(|(n, _)| n != &rep.var.name).cloned().collect();
                         rep.passes = self.expand_items(&body_items, &inner_env, suffixes, depth)?;
                         if !suffixes.is_empty() { step.label.name = format!("{}__{}", step.label.name, suffixes.join("__")); }
+                        if depth > 0 { step.label.name = self.claim_label(&step.label.name); }
+                        else { self.used_labels.insert(step.label.name.clone()); }
                         out.push(step); continue;
                     }
-                    let Some(func) = self.library.iter().find(|f| step.resources.is_none() && f.name.name == step.verb.name) else {
-                        if !suffixes.is_empty() && step.resources.is_some() { step.label.name = format!("{}__{}", step.label.name, suffixes.join("__")); }
+                    let Some(func) = self.library.iter().find(|f| step.resources.is_none() && step.fuse.is_none() && f.name.name == step.verb.name) else {
+                        let is_node = step.resources.is_some() || step.fuse.is_some();
+                        if !suffixes.is_empty() && is_node { step.label.name = format!("{}__{}", step.label.name, suffixes.join("__")); }
+                        if is_node {
+                            if depth > 0 { step.label.name = self.claim_label(&step.label.name); }
+                            else { self.used_labels.insert(step.label.name.clone()); }
+                        }
                         out.push(step); continue;
                     };
                     if depth == MAX_DEPTH { return Err(e520(step.verb.span, format!("schedule functions nest more than {MAX_DEPTH} deep at `{}`", step.verb.name), "remove the recursive schedule call")); }
@@ -172,7 +202,7 @@ impl Expander<'_> {
             self.subst_expr(&mut rep.count, env, false)?;
             if let Some(cond) = &mut rep.cond { cond.table = single_store(&cond.table, env, "repeat while condition")?; self.subst_expr(&mut cond.offset, env, false)?; }
         }
-        if step.resources.is_none() && step.repeat.is_none() && lookup(env, &step.verb.name).is_some() { step.verb = single_store(&step.verb, env, "schedule callee")?; }
+        if step.resources.is_none() && step.repeat.is_none() && step.fuse.is_none() && lookup(env, &step.verb.name).is_some() { step.verb = single_store(&step.verb, env, "schedule callee")?; }
         step.args = self.subst_args(&step.args, env, false)?;
         if let Some(BakeClock::Dirty(ns)) = &mut step.clock { *ns = stores(ns, env)?; }
         if let Some(trig) = &mut step.trigger {
@@ -187,6 +217,23 @@ impl Expander<'_> {
             for v in res.read_views.iter_mut().chain(&mut res.write_views) { v.table = single_store(&v.table, env, "view(...)")?; self.subst_expr(&mut v.offset, env, false)?; self.subst_expr(&mut v.size, env, false)?; }
             for stmt in &mut res.body.stmts { self.subst_stmt(stmt, env, false)?; }
             for tier in &mut res.tiers { for stmt in &mut tier.body.stmts { self.subst_stmt(stmt, env, false)?; } }
+        }
+        if let Some(fuse) = &mut step.fuse {
+            if let Some(out) = &mut fuse.output { *out = single_store(out, env, "fuse output")?; }
+            let mut local_env = env.to_vec();
+            for stmt in &mut fuse.stmts {
+                match &mut stmt.input {
+                    FuseInput::Target(id) => *id = single_store(id, &local_env, "fuse input")?,
+                    FuseInput::Add(ids) => *ids = stores(ids, &local_env)?,
+                }
+                for stage in &mut stmt.stages {
+                    if lookup(&local_env, &stage.callee.name).is_some() {
+                        stage.callee = single_store(&stage.callee, &local_env, "fuse stage")?;
+                    }
+                    stage.args = self.subst_args(&stage.args, &local_env, false)?;
+                }
+                if let Some(bind) = &stmt.bind { local_env.retain(|(n, _)| n != &bind.name); }
+            }
         }
         Ok(step)
     }
@@ -336,7 +383,26 @@ fn eval_meta(e: &Expr, env: &[(String, Bound)], consts: &BTreeMap<String, Expr>,
                 _ => Err(e520(e.span, "invalid arguments to meta builtin", "pass scalar numeric constants")),
             }
         }
-        ExprKind::If { cases: Some(_), .. } | ExprKind::Unproved { .. } | ExprKind::FiniteDiff { .. } | ExprKind::String(_) | ExprKind::Member(..) | ExprKind::Index(..) | ExprKind::Call { .. } | ExprKind::Ctor { .. } =>
+        ExprKind::Index(base, index) => {
+            let idx = eval_int(index, env, consts, depth + 1)?;
+            let mut arr: Expr = base.as_ref().clone();
+            let mut d = depth;
+            while let ExprKind::Name(n) = &arr.kind {
+                if d > 32 { return Err(e520(arr.span, "cyclic constant in schedule meta-expression", "remove the cycle")); }
+                d += 1;
+                arr = if let Some(Bound::One(v)) = lookup(env, n) { v.clone() }
+                    else if let Some(v) = consts.get(n) { v.clone() }
+                    else { return Err(e520(arr.span, format!("unknown stage-0 array `{n}` in schedule meta-expression"), "declare a `const` array")); };
+            }
+            let ExprKind::Ctor { args, .. } = &arr.kind else {
+                return Err(e520(base.span, "expected a constant array literal in schedule meta-expression", "index a `const` array literal `[...]`"));
+            };
+            if idx < 0 || idx as usize >= args.len() {
+                return Err(e520(index.span, format!("array index {idx} out of bounds for length {}", args.len()), "use a valid index"));
+            }
+            eval_meta(&args[idx as usize].value, env, consts, d + 1)
+        }
+        ExprKind::If { cases: Some(_), .. } | ExprKind::Unproved { .. } | ExprKind::FiniteDiff { .. } | ExprKind::String(_) | ExprKind::Member(..) | ExprKind::Call { .. } | ExprKind::Ctor { .. } =>
             Err(e520(e.span, "unsupported expression in schedule `build for` / `build if`", "use stage-0 integer or boolean constants")),
     }
 }

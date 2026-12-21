@@ -110,7 +110,32 @@ fn evaluate_rows(p: &Prog<'_>, types: &[Ty], src: &crate::source::Graph, opts: &
             }
         }
     }
-    let authored = p.continuous_params().map(|(_, c)| as_f32(eval::concrete(&ev.module_expr(&c.value)?, c.name.span)?, c.name.span)).collect::<Res<Vec<_>>>()?;
+    let mut authored = Vec::new();
+    for pf in p.param_slots() {
+        let mut words = [0.0f32; 4];
+        match pf.field {
+            None => words[0] = as_f32(eval::concrete(&ev.module_expr(&pf.decl.value)?, pf.decl.name.span)?, pf.decl.name.span)?,
+            Some(rf) => {
+                let val = if let Some((_, x)) = opts.overrides.iter().find(|(k, _)| k == &pf.full_name) {
+                    RowVal::F(*x as f32)
+                } else if let ExprKind::Call { args, .. } = &pf.decl.value.kind {
+                    let field_idx = p.struct_param_slots(pf.const_name).and_then(|(sn, _)| p.structs.get(sn)).and_then(|(_, fs)| fs.iter().position(|f| f.name.name == rf.name.name));
+                    let expr = args.iter().find(|a| a.name.as_ref().is_some_and(|n| n.name == rf.name.name))
+                        .or_else(|| field_idx.and_then(|i| args.get(i)).filter(|a| a.name.is_none())).map(|a| &a.value).or(rf.default.as_ref())
+                        .ok_or_else(|| Diag::new(Code::E003, pf.decl.name.span, format!("missing param struct field `{}`", pf.full_name), "supply the field or give it a default"))?;
+                    eval::concrete(&ev.module_expr(expr)?, expr.span)?
+                } else { return fail(Code::E003, pf.decl.value.span, format!("grouped param `{}` must be constructed with a struct literal", pf.const_name), "write `StructName { field: value, ... }`"); };
+                match val {
+                    RowVal::F(x) => words[0] = x,
+                    RowVal::V(cs) => for (w, c) in words.iter_mut().zip(cs) { *w = c; },
+                    RowVal::I(x) => words[0] = x as f32,
+                    RowVal::U(x) => words[0] = x as f32,
+                    RowVal::B(_) | RowVal::X(_) => return fail(Code::E003, rf.name.span, format!("unsupported param struct field value for `{}`", pf.full_name), "use f, v2, v3/rgb, or v4"),
+                }
+            }
+        }
+        authored.push(words);
+    }
     let mut env_defaults = [[0.; 3]; 3];
     for (color, name) in env_defaults.iter_mut().zip(defaults::ENV_DEFAULTS) {
         let d = p.consts.get(name).ok_or_else(|| Diag::new(Code::E011, Span::NONE, format!("missing environment default {name}"), "load the light prelude"))?;
@@ -129,7 +154,7 @@ fn evaluate_rows(p: &Prog<'_>, types: &[Ty], src: &crate::source::Graph, opts: &
     let (sky_colors, sun_row, [def_sun, def_zenith, def_horizon]) = (env_row("Sky")?, env_row("Sun")?, env_defaults);
     let ([sun, sun_color], [zenith, horizon]) = (sun_row.unwrap_or([schedule.sun, def_sun]), sky_colors.unwrap_or([def_zenith, def_horizon]));
     schedule.sun = sun;
-    let params = [sun_color, zenith, horizon].into_iter().zip([0., f32::from(sky_colors.is_some()), 0.]).flat_map(|([r, g, b], f)| [r, g, b, f]).chain(authored.into_iter().flat_map(|x| [x, 0., 0., 0.])).collect();
+    let params = [sun_color, zenith, horizon].into_iter().zip([0., f32::from(sky_colors.is_some()), 0.]).flat_map(|([r, g, b], f)| [r, g, b, f]).chain(authored.into_iter().flatten()).collect();
     Ok((tables, params))
 }
 

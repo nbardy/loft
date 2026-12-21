@@ -7,24 +7,32 @@ use std::{collections::BTreeSet, fmt::Write};
 pub(super) const WORLD_MATERIAL: &str = "world material";
 
 #[derive(Clone, Debug, PartialEq, Eq)] enum Op { Lobe(usize), Layer, Mix(usize), Select(usize) }
-#[derive(Clone, Debug, Default, PartialEq, Eq)] pub(super) struct Shape { pub lobes: Vec<(String, usize)>, pub weights: usize, ops: Vec<Op> }
+#[derive(Clone, Debug, Default, PartialEq, Eq)] pub(super) struct Shape { pub lobes: Vec<(String, usize)>, pub lobe_normals: Vec<Option<usize>>, pub weights: usize, pub normals: usize, ops: Vec<Op> }
 #[derive(Clone, Copy, PartialEq, Eq)] pub(super) enum Combine { Layer, Mix, Select }
 
 impl Shape {
-    pub fn lobe(name: &str, arity: usize) -> Self { Self { lobes: vec![(name.to_owned(), arity)], weights: 0, ops: vec![Op::Lobe(0)] } }
+    pub fn lobe(name: &str, arity: usize) -> Self { Self { lobes: vec![(name.to_owned(), arity)], lobe_normals: vec![None], weights: 0, normals: 0, ops: vec![Op::Lobe(0)] } }
     pub fn world() -> Self { Self::lobe(WORLD_MATERIAL, 1) }
+
+    pub fn with_normal(mut inner: Shape) -> Shape {
+        let slot = inner.normals;
+        for n in &mut inner.lobe_normals { if n.is_none() { *n = Some(slot); } }
+        inner.normals += 1; inner
+    }
 
     pub fn join(a: Shape, b: Shape, combine: Combine) -> Self {
         if combine == Combine::Select && a.same_as(&b) { return a; }
-        let (lobes, weights, mut ops, mut all) = (a.lobes.len(), a.weights, a.ops, a.lobes);
+        let (lobes, weights, normals, mut ops, mut all, mut all_normals) = (a.lobes.len(), a.weights, a.normals, a.ops, a.lobes, a.lobe_normals);
         ops.extend(b.ops.into_iter().map(|op| match op { Op::Lobe(i) => Op::Lobe(i + lobes), Op::Mix(k) => Op::Mix(k + weights), Op::Select(k) => Op::Select(k + weights), Op::Layer => Op::Layer }));
         let weights = weights + b.weights + usize::from(combine != Combine::Layer);
         ops.push(match combine { Combine::Layer => Op::Layer, Combine::Mix => Op::Mix(weights - 1), Combine::Select => Op::Select(weights - 1) });
-        all.extend(b.lobes); Self { lobes: all, weights, ops }
+        all.extend(b.lobes);
+        all_normals.extend(b.lobe_normals.into_iter().map(|n| n.map(|k| k + normals)));
+        Self { lobes: all, lobe_normals: all_normals, weights, normals: normals + b.normals, ops }
     }
 
-    pub fn same_as(&self, other: &Self) -> bool { self.lobes == other.lobes && (self.weights == 0 && other.weights == 0 || self.ops == other.ops) }
-    pub fn key(&self) -> String { format!("{:?}/{}", self.lobes, self.weights) }
+    pub fn same_as(&self, other: &Self) -> bool { self.lobes == other.lobes && self.lobe_normals == other.lobe_normals && self.normals == other.normals && (self.weights == 0 && other.weights == 0 || self.ops == other.ops) }
+    pub fn key(&self) -> String { format!("{:?}/{:?}/{}/{}", self.lobes, self.lobe_normals, self.weights, self.normals) }
 
     pub fn first_field(&self, field: impl Fn(usize, &str) -> Option<String>, zero: &str) -> Option<String> {
         fn first(ops: &mut std::slice::Iter<'_, Op>, lobes: &[(String, usize)], field: &impl Fn(usize, &str) -> Option<String>, fallback: Option<String>, zero: &str) -> Option<String> {
@@ -65,6 +73,7 @@ impl Shape {
 
 pub(super) fn is_bsdf_select(p: &Prog, name: &str) -> bool { matches!(builtin_name(name), "select" | "loft_conditional") && !p.fns.contains_key(name) }
 pub(super) fn is_bsdf_mix(name: &str) -> bool { builtin_name(name) == "mix_bsdf" }
+pub(super) fn is_with_normal(p: &Prog, name: &str) -> bool { builtin_name(name) == "with_normal" && !p.fns.contains_key(name) }
 pub(super) fn is_lobe(p: &Prog, name: &str) -> bool { p.fns.get(name).is_some_and(|f| f.attrs.iter().any(|a| a.name.name == "lobe")) }
 pub(super) fn returns_bsdf(f: &FnDecl) -> bool { matches!(&f.ret, Some(TyExpr::Name(n)) if n.name == "Bsdf") }
 pub(super) fn lookup_local(env: &[(String, Option<Shape>)], name: &str) -> Option<Shape> { env.iter().rev().find(|(n, _)| n == name).and_then(|(_, s)| s.clone()) }
@@ -77,6 +86,10 @@ pub(super) fn shape_of(p: &Prog, e: &Expr, env: &[(String, Option<Shape>)], stac
         ExprKind::Call { callee, args } if is_bsdf_mix(&callee.name) || is_bsdf_select(p, &callee.name) => {
             let [a, b, _] = args.as_slice() else { return Err(no_layout(e)) };
             Ok(Shape::join(shape_of(p, &a.value, env, stack)?, shape_of(p, &b.value, env, stack)?, if is_bsdf_mix(&callee.name) { Combine::Mix } else { Combine::Select }))
+        }
+        ExprKind::Call { callee, args } if is_with_normal(p, &callee.name) => {
+            let [_, inner] = args.as_slice() else { return Err(no_layout(e)) };
+            Ok(Shape::with_normal(shape_of(p, &inner.value, env, stack)?))
         }
         ExprKind::Call { callee, args } if is_lobe(p, &callee.name) => Ok(Shape::lobe(&callee.name, args.len())),
         ExprKind::Call { callee, .. } if callee.name == "material" && !p.fns.contains_key("material") => Ok(Shape::world()),
@@ -98,7 +111,7 @@ pub(super) fn fn_shape(p: &Prog, f: &FnDecl, stack: &mut BTreeSet<String>) -> Re
 }
 
 fn let_shape(p: &Prog, e: &Expr, env: &[(String, Option<Shape>)], stack: &mut BTreeSet<String>) -> Res<Option<Shape>> {
-    if matches!(&e.kind, ExprKind::Call { callee, .. } if is_bsdf_mix(&callee.name) || is_lobe(p, &callee.name) || p.fns.get(callee.name.as_str()).is_some_and(|f| returns_bsdf(f))) { shape_of(p, e, env, stack).map(Some) } else { Ok(shape_of(p, e, env, stack).ok()) }
+    if matches!(&e.kind, ExprKind::Call { callee, .. } if is_bsdf_mix(&callee.name) || is_with_normal(p, &callee.name) || is_lobe(p, &callee.name) || p.fns.get(callee.name.as_str()).is_some_and(|f| returns_bsdf(f))) { shape_of(p, e, env, stack).map(Some) } else { Ok(shape_of(p, e, env, stack).ok()) }
 }
 
 fn walk(p: &Prog, b: &Block, env: &mut Vec<(String, Option<Shape>)>, stack: &mut BTreeSet<String>, out: &mut Option<Shape>) -> Res<()> {
