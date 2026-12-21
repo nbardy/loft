@@ -1,7 +1,7 @@
 use self::porcelain_sovereign_incense::{incense,hearth}
 use stdlib::lighting::local_lights::{local_lights_apply}
 use self::porcelain_sovereign_portrait::{portrait}
-use stdlib::engines::creature_continuum::{creature_present}
+use stdlib::engines::creature_film::{creature_present}
 use stdlib::lighting::gtao_gi::{gtao_gi}
 
 # Beauty, signed mean curvature, principal line field, signed sculpt residual.

@@ -1,5 +1,9 @@
 use stdlib::sdf::shape_detail::{flexion_joint_join,chisel_plane}
 
+# Keep the archived two-ray portrait by default. Only the camera pass samples it.
+param samples: f = 2.0 in 1.0..4.0
+fn rays() -> f { samples }
+
 pub schedule turnaround(shape,deck,gait,rig_shape,expression,daylight,procession,inspection) {
   pass cast_hide reads [FrameUniform] writes [ShadowMap] {
     draw("colossal_rhino_cast.wgsl","lightScreen","castLight",vertices: 3,cull: none,
@@ -16,7 +20,7 @@ pub schedule turnaround(shape,deck,gait,rig_shape,expression,daylight,procession
       face: "colossal_rhino_head.wgsl",expression: expression,
       rig_shape: rig_shape,gait: gait,joint: flexion_joint_join,plane: chisel_plane,
       pleats: "../../stdlib/sdf/dermal_pleat.wgsl",shape: shape,deck: deck,body: "lib/colossal_rhino.wgsl",rig: "lib/organic_rig.wgsl",
-      inspection: inspection,daylight: daylight,air: "colossal_rhino_air.wgsl",finish: "colossal_rhino_materials.wgsl",noise_src: "../../stdlib/noise/value3.wgsl",
+      rays: rays,inspection: inspection,daylight: daylight,air: "colossal_rhino_air.wgsl",finish: "colossal_rhino_materials.wgsl",noise_src: "../../stdlib/noise/value3.wgsl",
       dermis: "../../stdlib/materials/stretching_dermis.wgsl",
       normals: if aov == normal { 1 } else { 0 },
       shadow_pcf: "../../stdlib/field/vol_shadow_pcf.wgsl",

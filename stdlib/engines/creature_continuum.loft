@@ -1,9 +1,8 @@
-# Companion for creature_continuum.wgsl. Keep normalized world normals linear for picking.
+# A module's live parameter names belong to the entire scene. Import
+# creature_film directly when the scene supplies its own sample count.
+use stdlib::engines::creature_film
 pub schedule creature_present(exposure = 1.0) {
-  pass creature_film reads [FrameUniform, ColorHdr] writes [Swapchain] {
-    draw("creature_film.wgsl","screen","film",vertices: 3,cull: none,
-      sky: sky_color, exposure: exposure, normals: if aov == normal { 1 } else { 0 })
-  }
+  creature_film::creature_present(exposure)
 }
 
 # Optional callback for trace_creature's rayCount. Existing scenes may supply their own.

@@ -1,0 +1,7 @@
+# Companion for creature_continuum.wgsl. Keep normalized world normals linear for picking.
+pub schedule creature_present(exposure = 1.0) {
+  pass creature_film reads [FrameUniform, ColorHdr] writes [Swapchain] {
+    draw("creature_film.wgsl","screen","film",vertices: 3,cull: none,
+      sky: sky_color, exposure: exposure, normals: if aov == normal { 1 } else { 0 })
+  }
+}

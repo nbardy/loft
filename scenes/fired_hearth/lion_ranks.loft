@@ -1,7 +1,7 @@
 use stdlib::lighting::local_lights::{local_lights_apply}
 use self::lion_ranks_materials::{lighting,finish}
 use self::lion_ranks_studio::{rank_portrait,hearth_air}
-use stdlib::engines::creature_continuum::{creature_present}
+use stdlib::engines::creature_film::{creature_present}
 use stdlib::lighting::gtao_gi::{gtao_gi}
 
 param inspect_mode: f = 0.0 in 0.0..3.0

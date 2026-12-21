@@ -32,4 +32,3 @@ fn relax_grid(lane:u32,parity:u32,limit_m:f32){
     }
     workgroupBarrier();
 }
-

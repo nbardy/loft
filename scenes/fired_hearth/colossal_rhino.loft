@@ -4,7 +4,7 @@ use self::colossal_rhino_head::{expression}
 use self::colossal_rhino_body::{proportions,stride}
 use self::colossal_rhino_deck::{mount_origin,rig_shape}
 use self::colossal_rhino_studio::{turnaround}
-use stdlib::engines::creature_continuum::{creature_present}
+use stdlib::engines::creature_film::{creature_present}
 use stdlib::lighting::gtao_gi::{gtao_gi}
 
 param key_angle: f = 0.23 in -0.8..1.6

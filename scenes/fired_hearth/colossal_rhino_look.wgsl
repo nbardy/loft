@@ -19,7 +19,7 @@ fn lightSettings()->vec4f {return {{DAYLIGHT}}();}
 {{AIR}}
 {{FINISH}}
 const normalView = {{NORMALS}}u == 1u;
-fn rayCount()->i32 {return 2;}
+fn rayCount()->i32 {return i32({{RAYS}}());}
 fn worldDir(q:vec3f)->vec3f {return vec3f(q.z,q.y,-q.x);}
 fn localEye()->vec3f {return localPoint(frame.eye.xyz);}
 fn mappedSun(p:vec3f,n:vec3f,soft:f32)->f32 {

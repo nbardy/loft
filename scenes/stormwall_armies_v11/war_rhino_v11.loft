@@ -3,7 +3,7 @@ use self::feet::{foot_settings}
 use self::body::{pose,gait}
 use self::materials::{earth,lighting}
 use self::portrait::{portrait}
-use stdlib::engines::creature_continuum::{creature_present}
+use stdlib::engines::creature_film::{creature_present}
 
 use stdlib::lighting::gtao_gi::{gtao_gi}
 param camera_radius: f = 9.0 in 1.0..16.0

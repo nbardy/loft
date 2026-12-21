@@ -1,5 +1,5 @@
 use self::war_beasts_artillery_studio::{war_studio}
-use stdlib::engines::creature_continuum::{creature_present}
+use stdlib::engines::creature_film::{creature_present}
 use stdlib::lighting::gtao_gi::{gtao_gi}
 
 use stdlib::lighting::local_lights::{local_lights_apply}
