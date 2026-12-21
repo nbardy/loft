@@ -467,3 +467,9 @@ board leapwatch1 447 "The crossing" "Follow the head back under the sand. The bo
 board leapwatch2 448 "A trace on the dune" "In the second strip light falling across the rings travels all the way down into the hole. At the end only the sliding sand tells us where the body went." 13 808 455
 board longbreath 449 "The neck stays in the picture" "A single observer at the near bank. The camera rises as the mouth commits. Follow the gap that opens at the upper edge as the exposed arch overtakes the head." 6 832 468
 board farspring 450 "The slope after the dive" "The view is from the quiet side of the arch. The shorter lens move keeps the crest of the second wave together. Watch the scar in the last six frames." 6 832 468
+board firstfall 451 "When the spray falls" "The first sheet carries the most sand past the tip. The fourth clears the neck before the upper lip falls back." 6 832 468
+board lastfall 452 "Shoulder and wind" "A flatter release makes two low wings. The left wind opens a slit of daylight under the front of the jaw." 6 832 468
+board bore 453 "Air in the throat" "A single pressure pulse travels toward the ring. The free field expands evenly. The tucked jaw sends part of the wave back." 7 576 768
+board transverse 454 "At right angles" "Two cuts through each mouth. The crest opens to one side. A different wall catches the returning wave in each plane." 6 576 768
+board lowfall 455 "The wet neck" "Slide the cling away early. With the same launch the dark stain at the roll clears." 6 832 468
+board clearfall 456 "After the spray" "Watch the colour of the shoulder an instant before the head begins to fall." 6 832 468

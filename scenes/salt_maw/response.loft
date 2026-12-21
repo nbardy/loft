@@ -1,0 +1,6 @@
+use stdlib::audio::core::impulse::{impulse_response}
+
+# Each impulse uses the material volume cut from one actual pose.
+schedule Main {
+  impulse_response(96,128,1152,32)
+}

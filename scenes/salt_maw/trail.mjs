@@ -54,7 +54,7 @@ export function trail(assets){
     return '<section id="step'+(j+1)+'"><div class="line"><b>0'+(j+1)+' &nbsp; / &nbsp; '+kind+'</b><a href="index.html#'+anchor+'">Explore '+kind.toLowerCase()+' ↗</a></div><h2>'+title+'</h2><p>'+essay+'</p><div class="grid n'+frames.length+'">'+pictures+'</div><small>Research §'+section+'</small></section>'
  }).join('\n')
  const title='Salt Maw · A trail through the studies'
- const md='# '+title+'\n\n[Open the visual trail](trail.html) · [All contact sheets](index.html#archive) · [Direction](NORTH_STAR.md) · [Journal](RESEARCH.md)\n\n'+chaptersData.map(({kind,title,essay,frames,section},j)=>
+ const md='# '+title+'\n\n[Open the visual trail](trail.html) · [Turn the sculpture](sculpt/viewer.html) · [Crest model](salt-maw.glb) · [All contact sheets](index.html#archive) · [Direction](NORTH_STAR.md) · [Journal](RESEARCH.md)\n\n'+chaptersData.map(({kind,title,essay,frames,section},j)=>
    '## 0'+(j+1)+' · '+title+'\n\n'+essay+'\n\n'+frames.map(f=>'* ['+f.caption+']('+f.image+') · [Plate '+f.no+']('+f.plate+')').join('\n')+'\n\nResearch §'+section+'\n').join('\n')
  writeFileSync(resolve(root,'TRAIL.md'),md)
  writeFileSync(resolve(root,'trail.json'),JSON.stringify(chaptersData,null,2))

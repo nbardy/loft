@@ -1,0 +1,27 @@
+# Impulse response of an uploaded volume, using the same pressure step
+# as a driven voice. The grid is width x width x depth. Start from rest.
+# Grid mode 2, Grid[2].w = volume flux, Grid[6].x = steps. Upload the
+# face losses in Material and the source cells in PortWeights.
+# The first steps rows are (mic 0, mic 1, mic 2, flux). After that come
+# 16 paired axial sections, then 128 partial energy sums per observation.
+pub struct AcousticWord { v:f }
+pub struct AcousticReading { v:v4 }
+pub schedule impulse_response(width,depth,steps,port_cells) {
+  table(Grid,row: AcousticReading,capacity: 8)
+  table(PortWeights,row: AcousticReading,capacity: port_cells)
+  table(Pressure,row: AcousticWord,capacity: width*width*depth)
+  table(Flow,row: AcousticReading,capacity: width*width*depth)
+  table(Material,row: AcousticReading,capacity: width*width*depth)
+  table(PortState,row: AcousticReading,capacity: 8)
+  table(Probes,row: AcousticReading,capacity: steps + 16*width*depth + 128*(1+steps/24))
+  table(PortMidpoints,row: AcousticReading,capacity: port_cells)
+  pass excite reads [Grid,PortWeights] writes [Pressure,Flow,Material,PortState,Probes,PortMidpoints] {
+    for _ in 0..steps {
+      dispatch("fdtd3d.wgsl","advance_flow",v3((width+7)/8,(width+3)/4,(depth+3)/4))
+      dispatch("fdtd3d.wgsl","predict_pressure",v3((width+7)/8,(width+3)/4,(depth+3)/4))
+      dispatch("impulse.wgsl","source",1)
+      dispatch("fdtd3d.wgsl","correct_pressure",1)
+      dispatch("impulse.wgsl","observe",128)
+    }
+  }
+}
