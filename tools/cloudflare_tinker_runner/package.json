@@ -1,0 +1,24 @@
+{
+  "name": "loft-cloudflare-tinker-runner",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Private Cloudflare Worker + Container + R2 supervisor for detached Loft Tinker SFT, Eval, and RL runs",
+  "scripts": {
+    "stage": "bash scripts/stage_tools.sh",
+    "upload-dataset": "bash scripts/upload_dataset_r2.sh",
+    "dev": "wrangler dev",
+    "deploy": "bash scripts/stage_tools.sh && wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "types": "wrangler types",
+    "test:py": "python3 -m unittest -v tests/test_container_server.py"
+  },
+  "dependencies": {
+    "@cloudflare/containers": "^0.3.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "typescript": "^5.8.3",
+    "wrangler": "^4.176.0"
+  }
+}

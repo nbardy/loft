@@ -1,0 +1,67 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "loft-tinker-runner",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-19",
+  "observability": {
+    "enabled": true
+  },
+
+  // Cloudflare Container backing the TinkerRunnerContainer Durable Object.
+  // standard-2 = 1 vCPU, 6 GiB RAM, 12 GB disk (comfortable headroom for
+  // Python 3.12 + CPU torch + ~1.6 GB decompressed prepared.jsonl cache).
+  "containers": [
+    {
+      "class_name": "TinkerRunnerContainer",
+      "image": "./Dockerfile",
+      "image_build_context": ".",
+      "instance_type": "standard-2",
+      "max_instances": 4
+    }
+  ],
+
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "TINKER_RUNNER",
+        "class_name": "TinkerRunnerContainer"
+      }
+    ]
+  },
+
+  // Declarative SQLite-backed Durable Object export (replaces legacy migrations).
+  "exports": {
+    "TinkerRunnerContainer": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  },
+
+  // 100% PRIVATE R2 bucket (never enable r2.dev or custom public domains).
+  // Stores datasets/loft-traces-v1/prepared.jsonl.gz and runs/<job_id>/* artifacts.
+  "r2_buckets": [
+    {
+      "binding": "LOFT_TRAINING_DATA",
+      "bucket_name": "loft-training-data"
+    }
+  ],
+
+  // Non-secret runtime configuration passed to the Worker and Container.
+  "vars": {
+    "R2_BUCKET": "loft-training-data",
+    "R2_DATASET_KEY": "datasets/loft-traces-v1/prepared.jsonl.gz",
+    "SYNC_INTERVAL_S": "15"
+  },
+
+  // Required encrypted secrets (set via `pnpm exec wrangler secret put <NAME>`).
+  // Never commit secret values into wrangler.jsonc or the Docker image.
+  "secrets": {
+    "required": [
+      "RUNNER_AUTH_TOKEN",
+      "TINKER_API_KEY",
+      "R2_ACCOUNT_ID",
+      "R2_ACCESS_KEY_ID",
+      "R2_SECRET_ACCESS_KEY"
+    ]
+  }
+}

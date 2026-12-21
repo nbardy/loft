@@ -1,0 +1,5 @@
+# Half height of the lid opening in metres and local soft tissue relief.
+param aperture: f = 0.028 in 0.018..0.046
+param muzzle: f = 0.92 in 0.4..1.5
+param lid_relief: f = 0.72 in 0.3..1.2
+pub fn expression() -> rgb { [aperture,muzzle,lid_relief] }

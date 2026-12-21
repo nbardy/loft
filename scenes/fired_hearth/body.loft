@@ -1,0 +1,15 @@
+param stance: f = 0.17 in 0.14..0.23
+param arm_spread: f = 0.414 in 0.36..0.46
+param tail_swing: f = 0.13 in -0.24..0.24
+pub fn pose() -> rgb { [stance,arm_spread,tail_swing] }
+
+param toe_pitch: f = 0.047 in 0.041..0.052
+param instep_reach: f = 0.142 in 0.09..0.155
+param brush_bend: f = 0.031 in 0.0..0.055
+pub fn paw_and_tail() -> rgb { [toe_pitch,instep_reach,brush_bend] }
+
+param finger_curl: f = 0.43 in 0.0..1.0
+pub fn grasp() -> f { finger_curl }
+
+param weight_shift: f = 1.0 in 0.0..1.0
+pub fn loading() -> f { weight_shift }
