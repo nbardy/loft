@@ -156,6 +156,22 @@ export function logbook(assets){
     assets.add(name)
  }
  const covers=wall(entries,proofs,link)
+ // A crop in source pixels only transfers between matching cameras.
+ const matched=tour.split('const portraits=[')[1].split('\n]')[0]
+ const lenses=[...matched.matchAll(/^  \['(\w+)','/gm)].map(m=>m[1])
+ assert(lenses.length>=29&&new Set(lenses).size===lenses.length)
+ let lens
+ for(const set of lenses){
+    const b=entries.find(e=>e.set===set)
+    assert(b,'Missing portrait '+set)
+    const [, ,size,t,p]=b.rows[covers[set][0]],settings={...b.common,...p}
+    assert.equal(size,'967x995',set)
+    assert.equal(t,3.924,set)
+    const frame=['yaw','elevation','camera_roll','focal_mm','eye_m','tripod_m','pan','rise','height','mount','action','closeup'].map(k=>settings[k])
+    assert(frame.every(Number.isFinite),set)
+    lens??=frame
+    assert.deepEqual(frame,lens,'Different portrait framing in '+set)
+ }
  const model={dates,proofs,films,sound,prints,extra,papers,covers}
  for(const name of ['logbook.js','logbook.css']){
    writeFileSync(at(name),text(name));assets.add(name)

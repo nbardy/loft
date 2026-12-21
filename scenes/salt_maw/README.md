@@ -8,6 +8,8 @@
 
 [A minute in the studio](progress.html) follows thirty pictures from the clay model to the current portrait. Press **Play** or use the arrow keys. Switch to **All artboards** for one key frame per plate. **Working tests** covers the smaller experiments. The browser address keeps the selected picture.
 
+[Watch the mouth change](progress.html#portrait=velour&part=face) holds the camera at 3.924 seconds. Pick the hook, the fold of red, all three tongues, the shoulder, the dune or the full picture. **Show previous** puts the preceding print into exactly the same crop. **Compare settings** opens a wipe between the two originals. The camera and clock are fixed, and the pose of the animal can still change with the sculpt.
+
 [Follow the sand](flow.html) from any point on the bank through the sixteen metres measured inside the mouth. The first diagram shows the plan, the second the side view. **Save path CSV** samples the selected trajectory at least 120 times a second. Elevation is available from the entrance onward. The first and last samples of each stage use the actual crossing times. **All sources** shows the entire feeding area. The counters always include the full 780 m³.
 
 [Follow the two showers](spray.html#packet=16911&t=2.25) through the first eruption and the dive. Pick an airborne point or type a number between 1 and 147,456. **See an impact** goes to the moment when the moving shoulder strikes the sand. The dashed line keeps gravity and air drag and removes the deflection from the animal. **Both banks** opens the view. The drawing counts all flights even where the film hides them. **Save CSV** includes both paths and the first recorded strike. **Save print** keeps a 1500 × 900 WebP.
