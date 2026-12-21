@@ -69,7 +69,7 @@ def stats(port, p):
     sand = read(port, "SandPatch").reshape(313,48,64,2)[...,0]
     flights = read(port, "Flights").reshape(-1,12)
     spine = read(port, "BurrowSpine").reshape(-1,12)[:100794].reshape(314,321,12)
-    locked=p["action"]==6
+    locked=p["action"]>=6
     spacing=.65 if locked else .25
     dl = np.linalg.norm(np.diff(spine[:, :, :3], axis=1), axis=2)
     hit = x[-1,16]
@@ -145,7 +145,20 @@ def stats(port, p):
                        body_m=float(links[0,-1,3]-16))
         checks["fixed speed"]=max(abs(step*12-p["jump.mps"]))<.002
         checks["all sections moving"]=np.max(abs(sample_speed-p["jump.mps"]))<.025
-        checks["pitch lock"]=summary["max_error_rpm"]<.01 and np.max(abs(turn-x[:,5,None]))<.0001
+        if p["action"]==7:
+            # Check actual local rates, including peak traction and the held neck.
+            rates=np.diff(turn,axis=0)*360/np.pi
+            peak=float(rates.flat[np.argmax(abs(rates))])
+            neck=float(abs(rates[:,links[0,:,3]>=176]).max())
+            station=x[:,4,None]+links[:,:,3]-192
+            air=(station>6)&(station<x[:,3,None]-6)
+            free=float(abs(turn[air]-p["jump.roll"]).max())
+            summary.update(rpm=peak,max_error_rpm=abs(peak-expected),neck_rpm=neck,free_roll_rad=free)
+            checks["traction peak"]=abs(peak-expected)<.002*abs(expected)+.001
+            checks["held head"]=neck<.001 and abs(rpm).max()<.001
+            checks["unloaded span"]=free<.0001
+        else:
+            checks["pitch lock"]=summary["max_error_rpm"]<.01 and np.max(abs(turn-x[:,5,None]))<.0001
         checks["length"]=abs(summary["body_m"]-192)<.001
         checks["receiver reached"]=3.25<hit<8.55
         checks["aperture"]=np.all((x[:,6]>=0)&(x[:,6]<=1))
@@ -177,9 +190,9 @@ def run(folder, p, quick):
                 "no transfer":{"jump.transfer":0}, "no pockets":{"jump.retain":0},
                 "no pulse":{"jump.percussion":0},
                 "optics":{"swirl":1-p["swirl"],"dust_coat":2.8-p["dust_coat"]}, "replay":{}}
-    if p["action"]==6:
+    if p["action"]>=6:
         variants={"Fossil":{}, "right":variants["right"], "rings":variants["rings"],
-                  "long lead":{"screw.pitch_m":10.5},"replay":{}}
+                  ("alternate lead" if p["action"]==7 else "long lead"):{"screw.pitch_m":42 if p["action"]==7 else 10.5},"replay":{}}
     elif quick:
         variants = {k:variants[k] for k in ["Fossil","brake","reverse","replay"]}
     rows, failures = [], []
@@ -188,7 +201,7 @@ def run(folder, p, quick):
             m, checks, track, state = stats(port,p|overrides)
             if label=="Fossil":
                 ref = state
-                if p["action"]!=6: checks["nominal stroke"] = m["cut_10m"] > 0
+                if p["action"]<6: checks["nominal stroke"] = m["cut_10m"] > 0
                 checks["nonzero spray on both banks"] = min(m["front_m3"],m["back_m3"])>0
             elif label in ("optics","replay"):
                 for a, b, name in zip(ref, state, ["Crossing","Issued","Slide","SandPatch","Flights","Shove","Sling"]):
@@ -202,7 +215,7 @@ def run(folder, p, quick):
             elif label=="no pulse":
                 checks["suppress pressure only"] = (p["jump.percussion"]==0 or m["pulse_m3"] < rows[0]["pulse_m3"])
             elif label=="right":
-                if p["action"]==6: checks["opposite hand"]=m["rpm"]*rows[0]["rpm"]<0
+                if p["action"]>=6: checks["opposite hand"]=m["rpm"]*rows[0]["rpm"]<0
                 else: checks["opposite hand"] = m["turns_10"]*rows[0]["turns_10"]<0 and m["cut_10m"]>0
             name = label.lower().replace(" ","_")
             np.savetxt(folder/(name+".csv"), track, delimiter=",",fmt="%.7f",comments="",

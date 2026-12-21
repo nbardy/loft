@@ -129,7 +129,8 @@ fn sunlight(p:vec3f)->f32 {
     let finite_exposure=optics.x>0. && (i<147456u || flake);
     if finite_exposure {
         let px=depth/(c.focal*f32(frame.size.y));
-        let chips=select(optics.y*smoothstep(.36,2.6,radius/px),0.,flake);
+        let loose=st.x>6.5 && i<147456u;
+        let chips=select(optics.y*select(smoothstep(.36,2.6,radius/px),1.,loose),0.,flake);
         let scale=select(.2*chips,1.-.8*chips,sub==0u);
         if scale<=0. {return hidden();}
         area*=scale;
@@ -159,8 +160,25 @@ fn sunlight(p:vec3f)->f32 {
         }
         if sub>0u {
             let width=radius*(1.53+.726*rnd(i+732531u));
-            first+=chip_offset(i,sub,begin,width);
-            last+=chip_offset(i,sub,end,width);
+            if loose {
+                // Two opposed pairs shed from each packet. The spread starts
+                // and ends at zero, preserving both the centroid and deposit.
+                let flight=Flights[i];
+                let split=chip_offset(i,sub,flight.start.w,width+min(.63,.16*flight.velocity.w));
+                let duration=max(.001,flight.velocity.w);
+                first+=split*sin(3.14159265*saturate((begin-flight.start.w)/duration));
+                last+=split*sin(3.14159265*saturate((end-flight.start.w)/duration));
+            }else{
+                first+=chip_offset(i,sub,begin,width);
+                last+=chip_offset(i,sub,end,width);
+            }
+        }
+        if loose {
+            let half_step=.5*(last-first);
+            let centre=.5*(last+first);
+            let limited=half_step*min(1.,max(.037,.58*px)/max(.00001,length(half_step)));
+            first=centre-limited;
+            last=centre+limited;
         }
         let d0=-dot(first-eye,c.back);
         let d1=-dot(last-eye,c.back);

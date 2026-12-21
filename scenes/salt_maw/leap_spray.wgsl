@@ -83,6 +83,14 @@ fn depart(slot:u32)->vec2u {
     let gain=FlightStamp[40].y*speed_band*(.64+.72*gust);
     let stream=base.xz+fan*base.y;
     var velocity=vec3f(stream.x,max(.18,base.y*(1.+spray*(b.z-.5))),stream.y)*gain;
+    if FlightStamp[3].w>6.5 {
+        // Break the shared grid-cell impulse into individual launch cones.
+        // Scatter before the landing solve so deposits follow the new paths.
+        let az=6.2831853*rnd(h+17u);
+        let kick=sqrt(rnd(h+18u))*length(velocity)*select(.38,.55,fine);
+        velocity+=kick*vec3f(cos(az),.88*rnd(h+19u)-.29,sin(az));
+        velocity.y=max(.18,velocity.y);
+    }
     let pocket=FlightStamp[42];
     if has_face && pocket.x>0. && pocket.y>0. {
         let face=(key&16383u)-1u;

@@ -158,7 +158,9 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
     let blade=.235*ledge-.107*pow(1.-ledge,6.)-.041;
     let annulus=mix(base_steps,plates*blade*density,saturate(plates));
     let land=screw_ridge(a,s);
-    let corrugation=mix(annulus,land.x+.16*annulus,land.w);
+    // Keep the short overlapping plates under the long load-bearing ridges.
+    let plating_gain=select(.16,1.12,stage_settings().x>6.5);
+    let corrugation=mix(annulus,land.x+plating_gain*annulus,land.w);
     let ribs=.16*cos(3.*(a-v.z)+.17*s)+.06*sin(7.*a+.09*s);
     let width=8.*mix(form.x,1.,smoothstep(-29.,-1.,m));
     let trunk=width+.52*cos(.19*m+.65);

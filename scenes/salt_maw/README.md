@@ -1,5 +1,7 @@
 # Salt Maw
 
+[Keel](../../out/sandworm_atlas/keel.html) · [Held head and bank-driven twist](../../out/sandworm_atlas/keel/Keel.mp4) · [Side by side with Slipstream](../../out/sandworm_atlas/keel/both.mp4)
+
 [Slipstream](../../out/sandworm_atlas/slipstream.html) · [One uninterrupted pass](../../out/sandworm_atlas/glide/Slipstream.mp4) · [Matched spiral studies](../../out/sandworm_atlas/glide/paired.mp4)
 
 [Undertow in Oasis](../../out/sandworm_atlas/undertow.html) · [Uncut entry](../../out/sandworm_atlas/undertow/wide.mp4) · [Render notes](../../tools/loft-verify/salt_maw/CROSSING.md#undertow)

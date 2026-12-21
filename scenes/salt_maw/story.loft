@@ -234,7 +234,7 @@ fn mode() -> f { channel }
 
 # 0 is manual, 1 and 2 feed, 3 and 4 dive. Even takes include the camera.
 # Take 6 drives the 192 m body at fixed arc speed. Lead sets rotation.
-param action: f = 1 in 0..6
+param action: f = 1 in 0..7
 # Take 5 leaves an inclined face. Height, release speed, pitch and
 # aperture roll are independent of the second opening's power train.
 struct Jump {
@@ -304,7 +304,7 @@ fn bracing() -> v4 { [drive.close,drive.spread_m,drive.slip,drive.squeeze] }
 # cutter only in the driven studies. A smooth, engaged shaft spins in place.
 struct Screw {
   height_m: f in 0..2.5 = 0,
-  pitch_m: f in 2..12 = 6,
+  pitch_m: f in 2..84 = 6,
   starts: f in -7..7 = 3,
   width: f in 0.22..1 = 0.74,
   rake: f in -1..1 = 0.53,
