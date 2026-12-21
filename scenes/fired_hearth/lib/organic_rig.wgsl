@@ -35,89 +35,8 @@ fn sheave(p:vec3f,h:vec2f,r:f32)->vec2f {
     return addPart(hit,disk(p,.30*r,.116),1.);
 }
 
-// Two staggered courses of swept locks. Restrict the search to nearby roots
-// along the hem so the trace cost stays independent of skirt length.
-fn fringe(q:vec3f,drop:f32,comb:f32,span:f32,h:vec2f)->vec2f {
-    var hit=h;
-    // Work in a sheared chart so gravity pulls the side locks down the
-    // barrel. Clamp root positions, never cut through the ends of the locks.
-    let x=q.x-comb*q.y;
-    for(var row=0;row<3;row++){
-        let tier=f32(row);
-        let pitch=.114+.022*tier;
-        let centre=clamp(round((x-.059*tier)/pitch),-floor(span/pitch),floor(span/pitch));
-        for(var j=-2;j<=2;j++){
-            let index=centre+f32(j);
-            let seed=index*7.73+tier*31.2;
-            let wave=sin(seed*2.71);
-            let u=index*pitch+.059*tier+.026*wave;
-            if abs(u)>span {continue;}
-            let root=vec3f(u,.057*sin(seed)-.091*tier,.045+.061*tier);
-            let len=drop*(.81+.17*wave+.135*cos(seed*1.37)-.073*tier);
-            let v=vec3f(x,q.y,q.z)-root;
-            let f=saturate(v.y/len);
-            let bend=.108*sin(seed*1.74)*f+.082*sin(4.6*f+seed)*f;
-            let lock=vec3f(v.x-bend,v.y,(v.z-.078*sin(3.5*f)+.042*f)*1.54);
-            let radius=.109+.023*cos(seed*1.9);
-            let d=sweep(lock,vec3f(0),vec3f(.039*wave,len,.012),radius,.007);
-            let tint=select(select(9.,11.,wave < -.24),10.,cos(seed*2.)>.28+tier*.19);
-            hit=addPart(hit,.7*d,tint);
-        }
-    }
-    return hit;
-}
 fn saddle(q:vec3f,base:vec2f,skin:f32)->vec2f {
-    let cfg=rigShape();
-    let v=vec2f(q.y+2.42,q.z);
-    let radial=length(v);
-    let arc=2.2*atan2(max(.0001,q.z),v.x);
-    let x=q.x-.086*sin(arc*1.34)+.084;
-    let hem=3.04-.16*x*x+.037*sin(4.5*x);
-    let z=radial-2.16;
-    let edge=abs(x)-.96;
-    let seam=min(abs(fract(x*4.4)-.5),abs(fract(arc*4.4)-.5));
-    let quilt=.011*smoothstep(0.,.28,seam);
-    let skirt=block(vec3f(x,arc-1.37,z-quilt),vec3f(1.01,hem-1.37,.083),.072);
-    var h=addPart(base,skirt,select(5.,6.,edge>-.065 || arc>hem-.138));
-    // Raised ochre scallops follow the flared lower seam.
-    let scroll=arc-hem+.25+.086*sin(11.*x+.63*sin(12.*x));
-    let cord=length(vec2f(abs(scroll)-.038,z-.103))-.017;
-    h=addPart(h,max(cord,abs(x)-.92),6.);
-    let piping=length(vec2f(max(edge,arc-hem+.038),z-.098))-.047;
-    h=addPart(h,piping,7.);
-    // Hair backing connects both edge strips to the pad beneath the deck.
-    let side=abs(x)-1.14+.044*sin(arc*3.);
-    h=addPart(h,block(vec3f(side,arc-1.63,z),vec3f(.296,1.29,.146),.133),11.);
-    if abs(side)<1.58 && arc<4.42 && abs(z)<1.5 {
-        let tuft=vec3f(arc-1.55,side+.016,z-.065);
-        h=fringe(tuft,.4*cfg.x,1.26,1.17,h);
-    }
-    if abs(x)<1.8 && arc>1.95 && abs(z)<1.42 {
-        h=fringe(vec3f(x,arc-hem-.039,z+.036),.495*cfg.x,.12,1.16,h);
-    }
-    let rib=vec2f(abs(x)-.985+.105*sin(arc*2.04),z-cfg.y);
-    let rail=max(length(rib)-.121,arc-2.71);
-    h=addPart(h,rail,4.);
-    h=addPart(h,max(length(rib-vec2f(.029,.098))-.042,arc-2.68),7.);
-    let pin=vec3f(rib.x,arc-round(arc/.283)*.283,rib.y-.111);
-    h=addPart(h,max(length(pin)-.042,arc-2.71),12.);
-    let lash=abs(fract(arc*17.)-.5)/17.;
-    h=addPart(h,max(length(vec2f(length(rib)-.128,lash))-.023,abs(arc-1.58)-.154),12.);
-    // The two girths leave the moving deck but lie against the hide.
-    // Radial rings in the deck frame lifted off the belly on the downbeat
-    // and vanished into the opposite flank. Confine this shell to the
-    // barrel so it cannot also wrap a knee passing underneath.
-    let band=vec2f(abs(q.x-.14+.115*v.x)-.415,skin-.038);
-    let barrel=abs(length(v*vec2f(.952,1.))-2.063)-.493;
-    let leather=block(vec3f(band,0),vec3f(.119,.055,.11),.031);
-    h=addPart(h,max(barrel,leather),7.);
-    let welt=length(vec2f(abs(band.x)-.086,band.y-.053))-.019;
-    h=addPart(h,max(barrel,welt),12.);
-    h=addPart(h,block(q+vec3f(0,.105,0),vec3f(1.17,.105,.927),.069),4.);
-    if carriesRider {return h;}
-    let stirrup=q-vec3f(-.035,.034,.438);
-    h=addPart(h,block(stirrup,vec3f(.327,.046,.21),.037),7.);
-    return addPart(h,wheel(stirrup.zyx-vec3f(0,0,-.095),.185,.037),4.);
+    return {{SADDLE}}(q,base,skin,controls().x,rigShape(),carriesRider);
 }
 
 fn instruments(q:vec3f,base:vec2f)->vec2f {
@@ -175,13 +94,13 @@ fn steering(p:vec3f,base:vec2f,skin:f32,load:f32)->vec2f {
     let guide=vec3f(-1.57,4.648,2.205+offset);
     let grip=tiller();
     var h=base;
-    // The hand lever and the outboard bow share the same pivot.
-    h=addPart(h,bow(p,pivot,vec3f(-.22,6.545,1.34),grip,.145,.092),4.);
-    // The mounted view solves the loaded horn and cable together.
+    // The old tillers belong to the unmounted procession.
     if !carriesRider {
+        h=addPart(h,bow(p,pivot,vec3f(-.22,6.545,1.34),grip,.145,.092),4.);
+        h=addPart(h,binding(p,grip,grip+vec3f(-.288,.078,.033),.113),12.);
+        h=addPart(h,binding(p,grip+vec3f(.125,-.194,.12),grip+vec3f(.244,-.386,.242),.123),12.);
         h=addPart(h,bow(p,grip,tillerBend(),tillerTip(),.114,.019),1.);
     }
-    h=addPart(h,binding(p,grip,grip+vec3f(-.288,.078,.033),.113),12.);
     h=addPart(h,bow(p,pivot,vec3f(-.96,4.71,2.42),guide,.128,.107),4.);
     h=addPart(h,bow(p,guide,vec3f(-2.47,4.28,2.16),vec3f(-2.93,4.83,1.93),.112,.013),1.);
     h=addPart(h,binding(p,guide,guide+vec3f(-.239,-.081,-.029),.111),12.);
@@ -191,7 +110,6 @@ fn steering(p:vec3f,base:vec2f,skin:f32,load:f32)->vec2f {
     h=addPart(h,binding(p,lower+vec3f(.122,0,.052),lower+vec3f(.344,.026,.137),.086),12.);
     h=addPart(h,sweep(p,basePin,pivot,.122,.099),7.);
     h=addPart(h,sweep(p,lower,guide,.039,.045),4.);
-    h=addPart(h,binding(p,grip+vec3f(.125,-.194,.12),grip+vec3f(.244,-.386,.242),.123),12.);
     h=addPart(h,sweep(p,pivot,vec3f(-.28,5.71,1.63),.12,.155),4.);
     h=sheave(p-pivot,h,.262);
     h=sheave(p-lower,h,.188);
@@ -227,7 +145,7 @@ fn steering(p:vec3f,base:vec2f,skin:f32,load:f32)->vec2f {
 }
 const carriesRider = {{RIDDEN}}u == 1u;
 // Inverse rigid frame for the wooden platform. The padded blanket absorbs
-// the small lift below it. Reins remain attached to the animal-side tillers.
+// the small lift below it. The two hooks move in the skull frame.
 fn onDeck(p:vec3f)->vec3f {
     if !carriesRider {return p-mount();}
     let phase=6.2831853*(controls().x+.21);
@@ -235,11 +153,29 @@ fn onDeck(p:vec3f)->vec3f {
     let roll=tilt(q.zyx,.048*sin(phase+.18)).zyx;
     return tilt(roll,.029*sin(2.*phase-.71));
 }
+fn hookEye(side:f32,pull:f32)->vec3f {
+    return headFrame({{ANCHOR}}(side,pull),-headPitch());
+}
 fn harness(world:vec3f,skin:f32)->vec2f {
     let p=vec3f(world.xy,abs(world.z));
     let station=onDeck(world);
     let q=vec3f(station.xy,abs(station.z));
     var h=vec2f(10.,0.);
+    let pitch=headPitch();
+    let skull=headFrame(world,pitch);
+    let muzzle=block(skull-vec3f(-6.66,3.93,0),vec3f(1.36,1.94,1.5),.04);
+    if muzzle<.14 {
+        let band={{HORN_BAND}}(skull,skin,controls().w,pitch,carriesRider);
+        h=addPart(h,band.x,band.y);
+    } else {h.x=min(h.x,muzzle);}
+    if carriesRider {
+        let forehead=block(skull-vec3f(-4.31,5.36,0),vec3f(1.05,1.02,1.04),.06);
+        if forehead<.12 {
+            let pull=headAction().y;
+            let hook={{HOOK}}(skull,select(-1.,1.,world.z>0.),pull,skin);
+            h=addPart(h,hook.x,hook.y);
+        } else {h.x=min(h.x,forehead);}
+    }
     // Include the distance to each bound before skipping its contents.
     let gear=block(q,vec3f(2.81,5.07,3.18),.01);
     if gear<.22 { h=saddle(q,h,skin); }
@@ -255,8 +191,8 @@ fn harness(world:vec3f,skin:f32)->vec2f {
     else { h.x=min(h.x,lines); }
     return h;
 }
-fn rhinoField(q:vec3f)->vec2f {
-    let body=animal(q);
+fn rhinoField(q:vec3f)->vec2f {return dressedField(q,animal(q));}
+fn dressedField(q:vec3f,body:vec2f)->vec2f {
     let gear=harness(q,body.x);
     var h=addPart(body,gear.x,gear.y);
     if controls().y>.5 {h=marcher(q,h);}

@@ -75,7 +75,7 @@ fn rideSurface(p:vec3f,rd:vec3f,n:vec3f,l:vec3f,id:f32,pitch:f32,ao:f32,sun:f32)
     // The deck returns some of the grazing key to the shadowed sleeve.
     let fromDeck=smoothstep(6.05,6.53,p.y)*(1.-smoothstep(6.61,8.55,p.y));
     let reflected=vec3f(.168,.108,.063)*fromDeck*saturate(.52-.49*n.y);
-    let fill=(mix(vec3f(.37,.19,.101),vec3f(.352,.457,.606),.5+.5*n.y)+reflected)*ao;
+    let fill=(mix(vec3f(.37,.178,.086),vec3f(.325,.425,.588),.5+.5*n.y)+reflected)*ao;
     let light=fill+key*nl;
     let edge=pow(1.-nv,2.8);
     let rim=vec3f(1.58,1.13,.664)*ao*cfg.y*saturate(.38+dot(n,l)+.32*n.y);
@@ -118,8 +118,8 @@ fn rideSurface(p:vec3f,rd:vec3f,n:vec3f,l:vec3f,id:f32,pitch:f32,ao:f32,sun:f32)
         if id==13. {col*=.57;}
         // Warm bounce under the belly, and a cooler shoulder above the dust bed.
         let haze=(1.-smoothstep(.12,3.5,p.y))*smoothstep(-2.,3.,-p.z);
-        col=mix(col,col*vec3f(1.04,.972,.875)+vec3f(.015,.007,.003),.77*heat);
-        return mix(col,vec3f(1.25,.55,.217),haze*heat*.247);
+        col=mix(col,col*vec3f(1.06,.954,.81)+vec3f(.019,.006,.002),.77*heat);
+        return mix(col,vec3f(1.25,.55,.217),haze*heat*.36);
     }
     let side=normalize(riderSpace(p+n)-q);
     let view=normalize(riderSpace(p-rd)-q);

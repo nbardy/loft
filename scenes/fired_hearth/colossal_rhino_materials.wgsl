@@ -78,12 +78,18 @@ fn hideFinish(p:vec3f,n:vec3f,fp:f32,ao:f32,rich:f32)->Finish {
     let nose=1.-smoothstep(.24,.828,length(x.xy-vec2f(-6.16,3.036)));
     let dirt=saturate(.081+.382*leg+.223*earthGrain);
     var col=mix(vec3f(.148,.152,.165),vec3f(.268,.219,.17),dirt);
+    // Restore the red undercoat of the dawn shot. The studio and the
+    // material readouts retain the neutral Grassland hide.
+    let clay=mix(vec3f(.178,.132,.111),vec3f(.379,.213,.129),smoothstep(.27,.73,dirt+.38*(earthGrain-.5)));
+    col=mix(col,mix(clay,vec3f(.265,.109,.061),eye*.49),morning());
     col*=.49+.879*earthGrain+.136*layer.w;
     let chalk=vec3f(.371,.323,.269)*(.52+earthGrain);
-    col=mix(col,chalk,layer.z*.731);
+    col=mix(col,mix(chalk,chalk*vec3f(1.,.79,.58),morning()),layer.z*.731);
     var rub=0.;
     if inspectionMode()<3.5 {
-        rub=1.-smoothstep(.008,.129,harness(p,0.).x);
+        let nearest=harness(p,0.);
+        // The banks at the roots of the hooks are part of the skin.
+        rub=select(0.,1.-smoothstep(.008,.129,nearest.x),nearest.y>0.);
     }
     // The nostril and eye rim are polished. Silt on the neighbouring
     // cheek keeps its broad dry lobe under the same light.
@@ -99,18 +105,43 @@ fn hideFinish(p:vec3f,n:vec3f,fp:f32,ao:f32,rich:f32)->Finish {
     return Finish(col,detail,pow(min(1.,rough*rough*rough*rough+variance),.25));
 }
 
-fn earth(local:vec3f)->vec3f {
+// The ray cone cuts an ellipse out of the plain. XZ carries its long
+// extension and Y the perpendicular pitch, in metres per camera sample.
+// The resulting vector length is pitch / abs(ray.y).
+fn soilFootprint(p:vec3f)->vec3f {
+    let v=p-localEye();
+    let t=max(.001,length(v));
+    let pitch=2.*t*length(frame.inv_view_proj[1].xyz)
+             /(f32(frame.size.y)*sqrt(f32(clamp(rayCount(),1,4))));
+    return pitch*vec3f(v.x,max(.006*t,abs(v.y)),v.z)/max(.006*t,abs(v.y));
+}
+fn soilGrain(p:vec3f,hz:f32,fp:vec3f)->f32 {
+    // Two lattice cells per cycle. Four equal strata along the long
+    // axis buy two octaves before the final fade to the mean.
+    let keep={{KEEP}}(.5*hz,length(fp*vec3f(.25,1,.25)));
+    if keep<.0001 {return .5;}
+    let q=p*hz;
+    let axis=fp*vec3f(hz,0,hz);
+    if length(axis)<.349 {return mix(.5,grain3(q),keep);}
+    let sum=grain3(q-.375*axis)+grain3(q-.125*axis)+grain3(q+.125*axis)+grain3(q+.375*axis);
+    return mix(.5,.25*sum,keep);
+}
+fn earth(local:vec3f,fp:vec3f)->vec3f {
     let p=local+travel();
-    // Exposure of iron-rich hardpan between windblown streaks of pale sand.
-    let q=p*vec3f(.68,1.,1.72);
-    let scour=grain3(q*.39+.63*grain3(q*1.41));
-    let fleck=grain3(p*5.7);
+    let stretch=vec3f(.68,1.,1.72);
+    let q=p*stretch;
+    let scour=soilGrain(q+1.6154*soilGrain(q,1.41,fp*stretch),.39,fp*stretch);
+    let fleck=soilGrain(p,5.7,fp);
     let crust=smoothstep(.36,.65,scour+.29*(fleck-.5));
     let soil=mix(vec3f(.186,.101,.056),vec3f(.294,.195,.112),crust);
-    let grit=grain3(p*19.);
+    let rust=mix(vec3f(.172,.068,.028),vec3f(.316,.144,.051),crust);
+    let grit=soilGrain(p,19.,fp);
     let near=1.-smoothstep(14.,38.,length(local-localEye()));
-    return soil*(.81+.38*fleck+near*(grit-.5)*.346)
+    let pale=soil*(.81+.38*fleck+near*(grit-.5)*.346)
         +near*smoothstep(.68,.87,grit)*crust*vec3f(.102,.073,.042);
+    let warm=rust*(.74+.5*fleck+near*(grit-.5)*.48)
+        +near*smoothstep(.68,.87,grit)*crust*vec3f(.17,.092,.033);
+    return mix(pale,warm,morning());
 }
 
 // Height, cavity and albedo variation of the nail. Direction of growth
@@ -136,7 +167,9 @@ fn tackFinish(p:vec3f,n:vec3f,id:u32,fp:f32)->Finish {
         vec3f(.18,.135,.093),vec3f(.073,.023,.011),vec3f(.016,.038,.116),
         vec3f(.613,.283,.064),vec3f(.208,.047,.016),vec3f(.403,.219,.101),
         vec3f(.271,.074,.022),vec3f(.73,.451,.18),vec3f(.103,.032,.011),
-        vec3f(.483,.255,.102),vec3f(.616,.369,.172),vec3f(.026,.018,.015));
+        vec3f(.483,.255,.102),vec3f(.616,.369,.172),vec3f(.026,.018,.015),
+        vec3f(.913,.623,.267),vec3f(.141,.119,.095),vec3f(.038,.388,.325),
+        vec3f(.745,.554,.324),vec3f(.546,.068,.029));
     var col=palette[id];
     let band=1.-smoothstep(.007,.03,fp);
     let grain=grain3(8.*p);
@@ -209,40 +242,55 @@ fn tackFinish(p:vec3f,n:vec3f,id:u32,fp:f32)->Finish {
             col*=.84+.34*grain+.16*weave*band;
             rough=.91;
         }
-        case 8u: {col=earth(p)*.46; rough=.94;}
+        case 8u: {col=earth(p,soilFootprint(p))*.46; rough=.94;}
         case 9u,10u,11u: {
             let locks=grain3(vec3f(p.x*57.+6.*sin(p.y*3.),p.y*4.,p.z*48.));
             col*=.42+.31*grain+mix(.43,.92*locks,band);
             normal=normalize(n+vec3f((locks-.5)*.58,0,(fine-.5)*.28)*band);
             rough=.87;
         }
+        case 15u,16u: {
+            let hammer=grain3(39.*headFrame(p,headPitch()));
+            let dark=id==16u;
+            let oxide=1.-smoothstep(.21,.43,grain+.16*(hammer-.5));
+            col*=.87+.12*grain+.057*fine;
+            col=mix(col,vec3f(.067,.103,.076),oxide*select(.69,.15,dark));
+            normal=normalize(n+band*vec3f(.066*(fine-.5),.038*(grain-.5),.075*(hammer-.5)));
+            rough=select(.246,.416,dark)+.076*oxide+.116*hammer+.054*(1.-band);
+        }
+        case 17u,18u,19u: {
+            col*=.673+.32*grain+.18*fine;
+            rough=select(.291,.497,id==18u)+.094*grain;
+        }
         default: {col*=.69+.37*grain+.23*fine; rough=.72;}
     }
     return Finish(col,normal,rough);
 }
 
-fn gritHeight(x:vec3f)->f32 {
-    let q=x*vec3f(1.,1.,1.42);
-    let stone=grain3(q*13.4);
-    return .028*grain3(q*2.53)+.018*grain3(q*8.7)+.028*stone*stone*stone+
-           .009*grain3(q*28.)+.004*grain3(q*71.22);
+fn gritHeight(x:vec3f,fp:vec3f)->f32 {
+    let stretch=vec3f(1.,1.,1.42);
+    let q=x*stretch;
+    let w=fp*stretch;
+    let stone=soilGrain(q,13.4,w);
+    return .028*soilGrain(q,2.53,w)+.018*soilGrain(q,8.7,w)+.028*stone*stone*stone+
+           .009*soilGrain(q,28.,w)+.004*soilGrain(q,71.22,w);
 }
 
 // Grassland's shallow dirt intersection, anchored to the moving camera's
 // world plane. The five terms in gritHeight sum to at most 87 mm. Search
 // from the eye side, then refine only the first crest that hides the plain.
-fn soilPoint(plane:vec3f,ray:vec3f,amount:f32)->vec3f {
+fn soilPoint(plane:vec3f,ray:vec3f,amount:f32,fp:vec3f)->vec3f {
     let slope=ray.xz/max(.048,-ray.y);
     var top=.056;
     for(var i=1;i<=20;i++){
         let bottom=.056-.087*f32(i)/20.;
         let uv=plane.xz-slope*(amount*bottom);
-        if bottom<gritHeight(vec3f(uv.x,0.,uv.y))-.031 {
+        if bottom<gritHeight(vec3f(uv.x,0.,uv.y),fp)-.031 {
             var lo=bottom;
             for(var j=0;j<4;j++){
                 let h=.5*(lo+top);
                 let mid=plane.xz-slope*(amount*h);
-                if h<gritHeight(vec3f(mid.x,0.,mid.y))-.031 {lo=h;} else {top=h;}
+                if h<gritHeight(vec3f(mid.x,0.,mid.y),fp)-.031 {lo=h;} else {top=h;}
             }
             let p=plane.xz-slope*(amount*lo);
             return vec3f(p.x,0.,p.y);
@@ -277,35 +325,36 @@ fn earthLight(p:vec3f,sun:f32,key:f32)->vec3f {
     var ground=vec3f(p.x,0,p.z);
     let distanceToEye=length(p-localEye());
     let fade=1.-smoothstep(3.2,20.5,distanceToEye);
-    var base=earth(ground);
+    let fp=soilFootprint(ground);
+    var base=earth(ground,fp);
     var turn=1.;
     if fade>0. {
         let ray=normalize(ground-localEye());
         let relief=(1.-smoothstep(4.76,9.67,distanceToEye))*smoothstep(.062,.261,-ray.y);
         var pos=ground+travel();
         if relief>0. {
-            pos=soilPoint(pos,ray,relief);
+            pos=soilPoint(pos,ray,relief,fp);
             ground=pos-travel();
-            base=earth(ground);
+            base=earth(ground,fp);
         }
         let eps=vec3f(.006+.023*(1.-fade)-.0026*relief,0,0);
-        let height=gritHeight(pos);
+        let height=gritHeight(pos,fp);
         let steep=mix(.763,.519,relief);
-        let slope=normalize(vec3f(height-gritHeight(pos+eps),eps.x*steep,height-gritHeight(pos+eps.zyx)));
+        let slope=normalize(vec3f(height-gritHeight(pos+eps,fp),eps.x*steep,height-gritHeight(pos+eps.zyx,fp)));
         let l=localDir(normalize(frame.sun.xyz));
         turn=mix(1.,saturate(dot(l,slope))/max(.3,l.y),fade*.795);
-        let grit=grain3(pos*61.);
+        let grit=soilGrain(pos,61.,fp);
         base*=1.+fade*(.61*(grit-.5)+3.7*(height-.031));
         if relief>0. {
             // Let a clod catch light on its leading face and occlude the
             // next one. The penumbra grows with the distance to the blocker.
-            let a=height+.027*l.y-gritHeight(pos+.027*vec3f(l.x,0.,l.z));
-            let b=height+.062*l.y-gritHeight(pos+.062*vec3f(l.x,0.,l.z));
+            let a=height+.027*l.y-gritHeight(pos+.027*vec3f(l.x,0.,l.z),fp);
+            let b=height+.062*l.y-gritHeight(pos+.062*vec3f(l.x,0.,l.z),fp);
             let shade=smoothstep(-.009,.013,min(a,.65*b));
             turn*=mix(1.,.09+.91*shade,relief);
             let gravel=cells(pos*vec3f(8.87,1.,8.87)+vec3f(0,.47,0));
             let pebbles=smoothstep(.51,.816,gravel.z)*(1.-smoothstep(.156,.372,gravel.y));
-            let dust=.43*grain3(pos*.94)+.31*grain3(pos*5.28)+.26*grain3(pos*27.74);
+            let dust=.43*soilGrain(pos,.94,fp)+.31*soilGrain(pos,5.28,fp)+.26*soilGrain(pos,27.74,fp);
             let hard=mix(vec3f(.147,.094,.054),vec3f(.417,.303,.187),smoothstep(.177,.742,dust));
             let earthTone=mix(hard,vec3f(.158,.105,.066),pebbles);
             base=mix(base,earthTone*(.629+.748*grit)*(.52+.48*slope.y),.817*relief);
@@ -313,7 +362,7 @@ fn earthLight(p:vec3f,sun:f32,key:f32)->vec3f {
         }
     }
     if inspectionMode()>4.5 {
-        let sand=grain3(ground*3.28+travel()*3.28);
+        let sand=soilGrain(ground+travel(),3.28,fp);
         let pale=mix(vec3f(.198,.143,.093),vec3f(.383,.314,.217),sand);
         base=mix(base,pale,.317*fade);
         base=mix(base,vec3f(.321,.265,.172),.841*(1.-fade));
@@ -350,10 +399,24 @@ fn rhinoSurface(p:vec3f,rd:vec3f,baseNormal:vec3f,l:vec3f,id:f32,pitch:f32,ao:f3
     let visibility=.25/max(.002,mix(nv,1.,k)*mix(nl,1.,k));
     let fresnel=.035+.965*pow(1.-saturate(dot(v,h)),5.);
     let spec=min(2.8,d*visibility*fresnel);
-    let key=vec3f(3.476,2.869,2.288)*cfg.x*nl*sun;
-    let ambient=mix(vec3f(.431,.246,.142),vec3f(.331,.485,.746),.5+.5*n.y)*ao;
+    let key=mix(vec3f(3.476,2.869,2.288),vec3f(3.94,2.82,1.88),morning())*cfg.x*nl*sun;
+    let studio=mix(vec3f(.431,.246,.142),vec3f(.331,.485,.746),.5+.5*n.y);
+    let desert=mix(vec3f(.32,.142,.089),vec3f(.212,.412,.818),.5+.5*n.y);
+    let ambient=mix(studio,desert,morning())*ao;
+    if id==15. || id==16. {
+        // Conductors use tinted normal-incidence reflectance. Integrate
+        // a broad sky and soil return so the band catches the horizon
+        // even when the direct key falls on the far side of the horn.
+        let f0=m.pigment;
+        let metal=mix(f0,vec3f(1),pow(1.-saturate(dot(v,h)),5.));
+        let r=reflect(rd,n);
+        let horizon=smoothstep(-m.rough*.78,m.rough*.78,r.y);
+        let dome=mix(vec3f(.152,.066,.022),vec3f(.93,.864,.75),horizon);
+        let reflection=mix(f0,vec3f(1.),pow(1.-nv,5.));
+        return min(vec3f(7.),d*visibility*metal)*key+dome*ao*reflection*(1.-.45*m.rough);
+    }
     let rim=pow(1.-nv,3.)*saturate(dot(n,vec3f(.45,.73,-.31))+.26);
-    let sheen=select(.141,.65,id>=9. && id<=11.);
+    let sheen=select(mix(.141,.19,morning()),.65,id>=9. && id<=11.);
     var color=m.pigment*(ambient+(1.-fresnel)*key)+spec*key;
     color+=cfg.y*rim*ao*(vec3f(1.32,.99,.61)*sheen+1.13*m.pigment);
     if id==2. {

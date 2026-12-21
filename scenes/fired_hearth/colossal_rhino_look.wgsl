@@ -15,6 +15,8 @@ fn processionSettings()->vec3f {return {{PROCESSION}}();}
 {{DERMIS}}
 {{NOISE_SRC}}
 {{SILT}}
+fn sandHaze()->f32 {return select(0.,{{RIDE}}(),carriesRider);}
+fn morning()->f32 {return select(0.,sandHaze(),inspectionMode()<.5);}
 fn lightSettings()->vec4f {return {{DAYLIGHT}}();}
 {{AIR}}
 {{FINISH}}

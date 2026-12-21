@@ -48,6 +48,7 @@ fn dustLight(col:vec3f,ro:vec3f,rd:vec3f,l:vec3f,t:f32,cfg:vec4f)->vec3f {
         let eddy=grain3(drift*1.75)+.41*grain3(drift*5.8);
         tau+=ds*cloud*exp(-p.y*1.66)*smoothstep(.36,.97,eddy);
     }
-    let glow=vec3f(1.123,.51,.187)*(.73+.64*pow(saturate(dot(rd,l)),3.))*cfg.x;
-    return mix(col,glow,1.-exp(-tau*.61*cfg.z));
+    let dust=mix(vec3f(1.123,.51,.187),vec3f(1.26,.425,.108),morning());
+    let glow=dust*(.73+.64*pow(saturate(dot(rd,l)),3.))*cfg.x;
+    return mix(col,glow,1.-exp(-tau*mix(.61,.78,morning())*cfg.z));
 }

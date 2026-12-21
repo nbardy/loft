@@ -35,24 +35,24 @@ fn pinna(p:vec3f,flare:f32)->f32 {
     let a=.82*v.z-.57236*v.y;
     let t=smoothstep(.08,1.36,h);
     let x=v.x-.27*t+.086*sin(3.47*h);
-    let twist=.419+.806*t;
+    let twist=.39+.666*t;
     let u=x*sin(twist)+a*cos(twist);
     let z=-x*cos(twist)+a*sin(twist);
     let crimp=grain3(p*vec3f(9.7,14.61,10.77))-.5;
     let fringe=grain3(p*vec3f(34.,46.,31.))-.5;
-    let span=.179+flare*(.147*t+.095*sin(t*3.14159))+.034*t*crimp;
+    let span=.195+flare*(.235*t+.105*sin(t*3.14159))+.034*t*crimp;
     let hook=smoothstep(.84,1.48,h);
-    let q=vec3f(u,h-.602+(.114*sin(6.*u)+.033*crimp)*hook,z-.172*hook-.071*sin(6.3*u)*t);
-    let radius=length(vec2f(q.x/span,q.y/.737));
+    let q=vec3f(u,h-.65+(.095*sin(6.*u)+.033*crimp)*hook,z-.213*hook-.059*sin(5.*u)*t);
+    let radius=length(vec2f(q.x/span,q.y/.804));
     let depth=.202+.05*sin(3.14*t);
-    let wall=q.z-.237*radius*radius+.155+.018*t*crimp;
+    let wall=q.z-.254*radius*radius+.168+.018*t*crimp;
     let curl=smoothstep(.68,1.,radius);
     let cup=max((radius-1.)*.331,abs(wall)-.052-.024*curl-.017*crimp*t);
-    let lip=length(vec2f((radius-.961)*.377,q.z-.067))-.042-.018*hook-.014*crimp-.012*fringe*t;
+    let lip=length(vec2f((radius-.961)*.377,q.z-.067))-.046-.026*hook-.014*crimp-.012*fringe*t;
     let stalk=sweep(p,root-vec3f(0,.16,.105),root+vec3f(.013,.166,.104),depth+.055,.125);
     // The quadratic wall can approach zero again far out to the side.
     // Keep that distant extension out of the bank that supports the neck.
-    return max(abs(a)-.85,unite(stalk,unite(cup,lip,.038),.165));
+    return max(abs(a)-.985,unite(stalk,unite(cup,lip,.038),.165));
 }
 
 // Keep the pressure high only where there is enough skin to turn back.

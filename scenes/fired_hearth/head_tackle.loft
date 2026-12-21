@@ -1,0 +1,181 @@
+use self::colossal_rhino_body::{conformation,advance,pull_phase}
+use self::colossal_rhino_deck::{nearer}
+# All distances in metres. Head fittings are laid out in the pitched skull
+# chart. The cords hanging from the band return to gravity at their pins.
+use stdlib::sdf::solid::{taper,smin}
+
+space Pendant Bridle
+
+fn hoop(q: v3, radius: f, wire: f) -> f =
+  length([length(q.xy) - radius, q.z]) - wire
+
+fn drop(q: v3, key: u, span: f) -> v2 {
+  let p = p3(q.x, q.y, q.z)@Pendant
+  let shank = taper(p, [0.0, -0.025, 0.0]@Pendant, [0.0, -span, 0.0]@Pendant, 0.015, 0.012)
+  var h = [shank, 16.0]
+  let bead = q + [0.0, span, 0.0]
+  h = nearer(h, length(bead) - 0.054, select(17.0, 19.0, key == 1u))
+  h = nearer(h, hoop(bead.xzy, 0.052, 0.009), 15.0)
+  h = nearer(h, length(bead + [0.0, 0.062, 0.0]) - 0.036, 15.0)
+  if key == 1u {
+    # A copper moon with an eccentric punched hole and a raised lip.
+    let coin = bead + [0.0, 0.166, 0.0]
+    let cut = length(coin.xy - [-0.031, 0.023]) - 0.057
+    let disc = max(max(length(coin.xy) - 0.102, abs(coin.z) - 0.019), -cut)
+    return nearer(h, min(disc, hoop(coin, 0.095, 0.024)), 15.0)
+  }
+  # Two worn, unequal teeth. The long one curves away from the horn.
+  let size = select(0.69, 1.0, key == 0u)
+  let tooth = (bead + [0.0, 0.114, 0.0]) / size
+  let v = clamp(-tooth.y / 0.307, 0.0, 1.0)
+  let tip = p3(tooth.x + 0.107 * v * v, tooth.y, tooth.z * 1.32)@Pendant
+  let bone = taper(tip, [0.0, 0.0, 0.0]@Pendant, [0.0, -0.307, 0.0]@Pendant, 0.079, 0.008)
+  h = nearer(h, 0.63 * size * bone, 18.0)
+  nearer(h, (hoop(tooth.xzy + [0.0, 0.0, 0.024], 0.073, 0.014)) * size, 15.0)
+}
+
+# Steady response of a short pendulum to the horizontal acceleration
+# of its pin. Linearise about the mean skull pitch. The cosine terms
+# below are exactly the two harmonics of head_action at the same rate.
+# Different lengths get different natural frequencies and phase lags.
+fn pendant_angle(pin: v3, lever: f, mounted: bool) -> f {
+  let load = select(0.0, conformation().z, mounted)
+  let head_drop = conformation().y
+  let mean = head_drop * (1.0 - 0.456 * 0.77 * load)
+  let dx = -(pin.x + 2.69) * sin(mean) - (pin.y - 4.13) * cos(mean)
+  let phase = pull_phase()
+  let k = 0.456 * 0.23 * load
+  let in_phase = 0.092 * cos(phase - 0.76) - k * cos(phase)
+  let lag = 0.092 * sin(phase - 0.76) - k * sin(phase)
+  let rate = 12.5663706 * sqrt(1.94 / advance())
+  let gravity = 9.81 / lever
+  let detune = gravity - rate * rate
+  let loss = 2.0 * 0.19 * sqrt(gravity) * rate
+  let drive = dx * head_drop * rate * rate / lever
+  drive * (detune * in_phase + loss * lag) / (detune * detune + loss * loss)
+}
+
+pub fn horn_band(p: v3, skin: f, reach: f, pitch: rad, mounted: bool) -> v2 {
+  # The nostril wears a slightly canted hoop. Its upper arc runs through
+  # the thick rim. Keep the lower arc and crimp clear of the upper lip.
+  let n = p - [-6.306, 2.665, 1.064]
+  let hoop_p = [n.x, 0.944 * n.y - 0.33 * n.z, 0.33 * n.y + 0.944 * n.z]
+  var h = [hoop(hoop_p, 0.189, 0.033), 15.0]
+  h = nearer(h, length(hoop_p + [0.0, 0.189, 0.0]) - 0.049, 17.0)
+
+  # At t = 1/2 the derivative of the quadratic bow term vanishes.
+  # Use the actual shaft field for the band so a change of reach still fits.
+  let bow = 0.282 * 2.221 + 0.184 * reach
+  let c = [-5.91 - 0.5 * reach - 0.25 * bow, 4.9983175, 0.0]
+  let shaft = normalize([-reach, 2.221, 0.0])
+  let across = [shaft.y, -shaft.x, 0.0]
+  let q = p - c
+  let axis = dot(q, shaft)
+  let u = dot(q, across)
+  let radial = length([u, q.z])
+  let belt = max(abs(skin - 0.019) - 0.033, abs(axis) - 0.081)
+  let lip = length([skin - 0.048, abs(axis) - 0.066]) - 0.021
+  let station = 12.0 * atan2(q.z, u + 0.00001) / 6.283185307
+  let rivet = length([(station - round(station)) * 0.181, axis, skin - 0.049]) - 0.032
+  h = nearer(h, max(radial - 0.51, min(belt, lip)), 15.0)
+  h = nearer(h, max(radial - 0.51, rivet), 16.0)
+
+  # The holes are at different azimuths. Each length lags the footfall by
+  # a different amount. The rotation is about its own eye, in world gravity.
+  let stations: [f; 3] = [2.87, 2.086, 1.393]
+  let lengths: [f; 3] = [0.286, 0.181, 0.124]
+  let swing: [f; 3] = [-0.274, -0.098, 0.085]
+  let weights: [f; 3] = [0.19, 0.159, 0.15]
+  for i in 0..3 {
+    let a = stations[i]
+    let pin = 0.352 * (cos(a) * across + [0.0, 0.0, sin(a)])
+    let d = q - pin
+    let eye = hoop([dot(d, across), dot(d, shaft), d.z], 0.051, 0.019)
+    h = nearer(h, eye, 15.0)
+    let root = d + [0.0, 0.048, 0.0]
+    let tilt = swing[i] + pendant_angle(c + pin, lengths[i] + weights[i], mounted) - pitch
+    let x = root.x * cos(tilt) + root.y * sin(tilt)
+    let y = root.y * cos(tilt) - root.x * sin(tilt)
+    let w = [x, 0.924 * y - 0.382 * root.z, 0.382 * y + 0.924 * root.z]
+    let bound = length(w + [0.0, 0.376, 0.0]) - 0.49
+    if bound < 0.06 {
+      let charm = drop(q: w, span: lengths[i], key: i)
+      h = nearer(h, charm.x, charm.y)
+    } else {
+      h = nearer(h, bound, 15.0)
+    }
+  }
+  h
+}
+
+# The two roots sit on the crown on opposite sides of the second horn.
+# The fixed points were measured in the skull chart over the whole stride.
+fn root(side: f) -> v3 =
+  select([-4.73, 4.887, -0.56], [-4.1, 5.304, 0.38], side > 0.0)
+
+# One material point on the top of the eye for the forged shank and the
+# end of the line. Under tension the eye rocks back towards the hands.
+pub fn head_anchor(side: f, pull: f) -> v3 {
+  let arm = select(0.718, 0.700, side > 0.0)
+  let angle = 0.136 + 0.196 * pull
+  root(side) + [arm * sin(angle), arm * cos(angle) + 0.068 * pull, side * 0.066]
+}
+
+pub fn head_hook(p: v3, side: f, pull: f, skin: f) -> v2 {
+  let d = p - root(side)
+  let end = head_anchor(side, pull) - root(side)
+  let centre = end - [0.077, 0.045, 0.0]
+  let eye = d - centre
+  let q = p3(d.x, d.y, d.z)@Bridle
+  let a = p3(-0.088, -0.115, 0.002)@Bridle
+  let b = p3(-0.131, 0.118, 0.011 * side)@Bridle
+  let c = p3(-0.049, 0.251, 0.034 * side)@Bridle
+  let e = p3(centre.x - 0.041, centre.y - 0.078, centre.z)@Bridle
+  let claw = smin(taper(q, a, b, 0.019, 0.054), taper(q, b, c, 0.054, 0.061), 0.052)
+  let shank = smin(claw, taper(q, c, e, 0.061, 0.042), 0.032)
+  var h = [min(shank, hoop(eye, 0.091, 0.028)), 16.0]
+  # Wrap the hammered shank with three turns of bronze wire.
+  let axis = normalize(e - c)
+  let along = dot(q - c, axis)
+  let radial = length((q - c) - axis * along)
+  let middle = 0.47 * length(e - c)
+  let turn = middle + 0.029 * clamp(round((along - middle) / 0.029), -1.0, 1.0)
+  let winding = length([radial - 0.054, along - turn]) - 0.016
+  h = nearer(h, winding, 15.0)
+  h = nearer(h, length(d - end) - 0.043, 15.0)
+
+  # Draw two small banks of hide into the crook. The forward side is
+  # stretched and the trailing bank bunches against the moving tang.
+  let offset = d.x + 0.097 - 0.35 * d.y
+  let v = d.z * side + 0.102 * offset
+  let zone = length([offset * 0.72, v])
+  let bank = 1.0 - smoothstep(0.019, 0.143, abs(v - 0.021) + 0.31 * abs(offset))
+  let lip = (1.0 - smoothstep(0.028, 0.175, zone)) * (0.082 + 0.052 * pull)
+  # Fade the displacement before the support sphere. Otherwise a
+  # grazing light can pick out the edge of the bound on the bare brow.
+  let support = 1.0 - smoothstep(0.256, 0.413, length(d))
+  let raised = skin - (lip + 0.069 * pull * bank) * support
+  nearer(h, max(raised, length(d) - 0.435), 0.0)
+}
+
+# Shallow sag of a line with uniform weight per horizontal metre.
+# Horizontal tension in units of the weight of one metre of line.
+# The cap at the moving surface matters on the very tallest hump.
+pub fn pulling_line(p: v3, eye: v3, fist: v3, pull: f, side: f, skin: f) -> v2 {
+  let chord = fist - eye
+  let d2 = max(0.001, dot(chord.xz, chord.xz))
+  let t = clamp(dot((p - eye).xz, chord.xz) / d2, 0.0, 1.0)
+  let tension = mix(24.0, select(94.0, 169.0, side > 0.0), pull * pull)
+  let sag = 0.5 * d2 * t * (1.0 - t) / tension
+  let gap = p - mix(eye, fist, t)
+  let projected = (gap.y + sag) * sqrt(d2 / dot(chord, chord))
+  let radius = select(0.021, 0.024, side > 0.0)
+  let contact = smin(projected, skin - radius - 0.011, 0.036)
+  let dist = length([gap.x, contact, gap.z])
+  let lengthwise = min(t, 1.0 - t) * sqrt(d2)
+  let braid = 0.002 * sin(113.0 * lengthwise + 2.71 * side)
+  let wrap = max(dist - 0.036, abs(lengthwise - 0.126) - 0.093)
+  let bead = max(dist - 0.042, abs(lengthwise - 0.216) - 0.014)
+  let line = min(dist - radius - braid, wrap)
+  nearer([0.87 * line, 16.0], 0.87 * bead, 15.0)
+}

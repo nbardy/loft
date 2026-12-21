@@ -56,16 +56,8 @@ fn arcHorn(q:vec3f,r:f32,reach:f32,rise:f32)->f32 {
     let shaft=length((a*t+b)*t-q)-(.038+dr*(1.-t)*(1.-.428*t));
     return min(shaft,min(length(q)-r,length(q-end)-.038));
 }
-// The rider and the bridle use the same load curve. The socket trails
-// the change of support. Setting head_drop to zero recovers the fixed pose.
-fn reinTension(sink:f32)->f32 {
-    return select(0.,{{ANATOMY}}().z*(.54+.46*sink),carriesRider);
-}
-fn headPitch()->f32 {
-    let step=12.5663706*(controls().x+.21)-.78;
-    let load=reinTension(.5+.5*cos(step));
-    return {{ANATOMY}}().y*(1.+.092*cos(step-.76)-.456*load);
-}
+fn headAction()->vec2f {return {{HEAD_ACTION}}(carriesRider);}
+fn headPitch()->f32 {return headAction().x;}
 fn headFrame(q:vec3f,a:f32)->vec3f {
     let pivot=vec3f(-2.69,4.13,0);
     return pivot+tilt(q-pivot,a);
@@ -360,26 +352,7 @@ fn legPhase(q:vec3f,fore:bool)->f32 {
     return fract(controls().x+select(.49,.21,fore)+select(.5,0.,q.z>0.));
 }
 fn shoulderLoad(phase:f32)->f32 {return .5+.5*cos(6.2831853*(phase-.051));}
-// Read the base skin through the inverse of a local twist. In each
-// horizontal section the radius is unchanged. The angle depends on
-// radius and height alone, so this motion preserves volume. Both sides
-// stop short of the midline. Use the same map for the field and grain.
-fn restingCheek(p:vec3f)->vec3f {
-    if p.y<=2.12 || p.y>=4.74 || abs(p.x+2.91)>=1.5 {return p;}
-    let offset={{BRAKE}}();
-    if offset==0. {return p;}
-    let centre=vec2f(-2.91,1.17);
-    let scale=vec2f(1.5,1.12);
-    let q=(vec2f(p.x,abs(p.z))-centre)/scale;
-    let rr=dot(q,q);
-    if rr>=1. {return p;}
-    let slack=smoothstep(2.12,2.88,p.y)*(1.-smoothstep(3.64,4.74,p.y));
-    let angle=(offset/(scale.x*.525))*slack*(1.-smoothstep(.36,1.,rr));
-    let c=cos(angle);
-    let s=sin(angle);
-    let uv=centre+scale*vec2f(q.x*c+q.y*s,q.y*c-q.x*s);
-    return vec3f(uv.x,p.y,sign(p.z)*uv.y);
-}
+fn restingCheek(p:vec3f)->vec3f {return {{SKIN_REST}}(p);}
 
 // Preserve the torso inverse warp above the elbow. Use the very same
 // centres and foot rotation as the distance evaluator below it.
