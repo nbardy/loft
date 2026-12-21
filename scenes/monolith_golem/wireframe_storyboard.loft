@@ -16,9 +16,9 @@ struct WireCamera { eye_fov: v4, target_grid: v4, grid_meta: v4 }
 camera Main { eye: [0.0, 2.15, 7.4]@World, at: [0.0, 1.35, 0.0]@World, fov: 0.58 }
 build {}
 
-schedule Main {
+pub schedule storyboard(pose_src) {
   use_camera(Main)
-  motion_tables(current_time)
+  motion_tables(current_time, pose_src)
   table(WirePrims, row: WirePrim, capacity: 128)
   table(WireCams, row: WireCamera, capacity: 12)
   pass pack_wireframe reads [FrameUniform, GolemBlocks, GolemMeta] writes [WirePrims, WireCams] {
@@ -32,3 +32,5 @@ schedule Main {
       grid_hit: wire_grid_hit, sphere_shade: wire_sphere_shade)
   }
 }
+
+schedule Main { storyboard("motion_pose.wgsl") }

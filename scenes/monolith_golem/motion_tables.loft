@@ -29,11 +29,11 @@ struct PosedMeta {
   audit0: v4, lava_sig: v4, volcano_sig: v4
 }
 
-pub schedule motion_tables(clock) {
+pub schedule motion_tables(clock, pose_src = "motion_pose.wgsl") {
   table(GolemBlocks, row: PosedBlock, capacity: 65)
   table(GolemMeta, row: PosedMeta, capacity: 1)
   pass pose_golem reads [FrameUniform] writes [GolemBlocks, GolemMeta] {
-    dispatch("motion_pose.wgsl", "solve_golem_pose", v3(1, 1, 1),
+    dispatch(pose_src, "solve_golem_pose", v3(1, 1, 1),
       soft_ik: ik_soft_world,
       soft_end: ik_end_world,
       hinge_angle: ik_angle_world,

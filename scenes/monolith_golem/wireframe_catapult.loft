@@ -1,0 +1,4 @@
+use self::wireframe_storyboard::{storyboard}
+
+build {}
+schedule Main { storyboard("motion_catapult.wgsl") }
