@@ -116,12 +116,17 @@ fn fringe(q: v3, drop: f, comb: f, span: f, base: v2, plumed: bool, mounted: boo
 fn band_chart(q: v3, mounted: bool) -> v2 {
   let mid = q.x - 0.14 + 0.115 * (q.y + 2.42)
   let arc = 2.2 * atan2(max(0.0001, abs(q.z)), q.y + 2.42)
-  let side = select(-1.0, 1.0, mid > 0.0)
-  let station = arc - select(1.834, 1.625, mid > 0.0)
+  # Switching to the nearest buckle cuts a seam through the loose quilt.
+  # Blend only in the gap, clear of both castings and their punch rows.
+  let across = select(select(0.0, 1.0, mid > 0.0), smoothstep(-0.15, 0.15, mid), mounted)
+  let side = 2.0 * across - 1.0
+  let station = arc - mix(1.834, 1.625, across)
+  let gap = max(0.0, 0.06 - abs(mid))
+  let offset = abs(mid) - 0.415 + select(0.0, gap * gap / 0.12, mounted)
   # A twisted billet beds slightly off square at the fixed buckle.
   let twist = 0.034 * sin(2.22 * arc + side) + 0.012 * sin(5.6 * arc - side)
-  let skew = (abs(mid) - 0.415) * (0.102 * side + 0.037)
-  [abs(mid) - 0.415 + select(0.0, twist, mounted), station + select(0.0, skew, mounted)]
+  let skew = offset * (0.102 * side + 0.037)
+  [offset + select(0.0, twist, mounted), station + select(0.0, skew, mounted)]
 }
 
 pub fn girth(q: v3) -> v2 { band_chart(q, true) }

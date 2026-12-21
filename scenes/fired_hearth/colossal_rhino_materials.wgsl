@@ -413,6 +413,9 @@ fn earthLight(p:vec3f,sun:f32,key:f32,uv:vec2f)->vec3f {
     return contact.y*.25*sum;
 }
 fn rhinoSurface(p:vec3f,rd:vec3f,baseNormal:vec3f,l:vec3f,id:f32,pitch:f32,ao:f32,sun:f32)->vec3f {
+    return litRhino(p,rd,baseNormal,l,id,pitch,ao,sun,vec4f(0.));
+}
+fn litRhino(p:vec3f,rd:vec3f,baseNormal:vec3f,l:vec3f,id:f32,pitch:f32,ao:f32,sun:f32,nearLight:vec4f)->vec3f {
     let mode=inspectionMode();
     if mode>.5 && mode<3.5 {return inspectRelief(p,baseNormal,l,mode);}
     let cfg=lightSettings();
@@ -441,11 +444,14 @@ fn rhinoSurface(p:vec3f,rd:vec3f,baseNormal:vec3f,l:vec3f,id:f32,pitch:f32,ao:f3
     let k=.5*r2;
     let visibility=.25/max(.002,mix(nv,1.,k)*mix(nl,1.,k));
     let fresnel=.035+.965*pow(1.-saturate(dot(v,h)),5.);
-    let spec=min(2.8,d*visibility*fresnel);
+    // Keep the damp muzzle and eye glint. Dry ridges scatter into
+    // the surrounding hide, particularly under the saddle.
+    let scatter=select(0.,nearLight.w*smoothstep(.51,.73,m.rough),id==0.);
+    let spec=min(2.8,d*visibility*fresnel)*(1.-.52*scatter);
     let key=mix(vec3f(3.476,2.869,2.288),vec3f(3.94,2.82,1.88),morning())*cfg.x*nl*sun;
     let studio=mix(vec3f(.431,.246,.142),vec3f(.331,.485,.746),.5+.5*n.y);
     let desert=mix(vec3f(.32,.142,.089),vec3f(.212,.412,.818),.5+.5*n.y);
-    let ambient=mix(studio,desert,morning())*ao;
+    let ambient=mix(mix(studio,desert,morning())*ao,nearLight.rgb,nearLight.w);
     if id==15. || id==16. {
         // Conductors use tinted normal-incidence reflectance. Integrate
         // a broad sky and soil return so the band catches the horizon
@@ -461,7 +467,7 @@ fn rhinoSurface(p:vec3f,rd:vec3f,baseNormal:vec3f,l:vec3f,id:f32,pitch:f32,ao:f3
     let rim=pow(1.-nv,3.)*saturate(dot(n,vec3f(.45,.73,-.31))+.26);
     let sheen=select(mix(.141,.19,morning()),.65,id>=9. && id<=11.);
     var color=m.pigment*(ambient+(1.-fresnel)*key)+spec*key;
-    color+=cfg.y*rim*ao*(vec3f(1.32,.99,.61)*sheen+1.13*m.pigment);
+    color+=cfg.y*rim*ao*(1.-.74*scatter)*(vec3f(1.32,.99,.61)*sheen+1.13*m.pigment);
     if id==2. {
         // A compact high window in the corneal reflection leaves the pupil dark.
         let skyRay=reflect(rd,n);

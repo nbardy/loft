@@ -2,15 +2,15 @@
 <html lang=en>
 <meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
-<title>The saddle · Fired Hearth</title>
+<title>Light on the saddle · Fired Hearth</title>
 <style>
 *{box-sizing:border-box}body{margin:0 auto;width:min(1400px,94%);background:#171513;color:#f4ecde;font:16px/1.45 -apple-system,BlinkMacSystemFont,sans-serif;--line:#4a3c30;--gold:#e4b67e}
 a{color:var(--gold);text-underline-offset:4px}nav,header,.bar,.cap,.row{display:flex;align-items:center;justify-content:space-between;gap:1em;flex-wrap:wrap}
 nav{padding:19px 0;border-bottom:1px solid var(--line);font-size:14px}nav a{text-decoration:none}
 small,.label{font-size:11px;font-weight:650;letter-spacing:.14em;text-transform:uppercase;color:var(--gold)}
 h1,h2{font:normal clamp(32px,4.4vw,70px)/1.08 Georgia,serif;margin:0;letter-spacing:-.035em}
-header{padding:26px 0 20px}header p{width:min(485px,100%);margin:0;color:#d5c6b4}h2{font-size:30px}p{max-width:68ch;color:#cbbdac}
-button{font:inherit;cursor:pointer;border:0;color:#d5c6b4;background:transparent;border-radius:4px;padding:8px 14px}
+header{padding:26px 0 20px}header p{width:min(451px,100%);margin:0;color:#d5c6b4}h2{font-size:30px}p{max-width:68ch;color:#cbbdac}
+button{font:inherit;cursor:pointer;border:0;color:#d5c6b4;background:transparent;border-radius:4px;padding:8px 10px}
 button[aria-pressed=true]{color:#1c1612;background:#efc991}
 button:hover{outline:1px solid #9d7a59}button:focus-visible,input:focus-visible{outline:3px solid #a7d6e0}
 .group{display:flex;flex-wrap:wrap;gap:3px}.bar{padding:12px 0;border-top:1px solid var(--line);font-size:14px}
@@ -26,18 +26,19 @@ button:hover{outline:1px solid #9d7a59}button:focus-visible,input:focus-visible{
 .cap{color:#baaa99;font-size:14px;margin-top:9px}
 #all{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin:16px auto 26px}
 figure{margin:0}figure img{width:100%;display:block}figcaption{padding:10px 0 0}figcaption p{margin:.25em 0;font-size:15px}
+#profile img{width:100%;max-width:1152px;display:block;margin:18px auto}#profile p{margin:auto}#profile h2{text-align:center}
 section{padding:30px 0;border-top:1px solid var(--line)}
 #compare{max-width:min(100%,max(860px,97vh));margin:0 auto 35px}
 .notes{display:grid;grid-template-columns:1fr 1fr;gap:32px}.notes a{font-size:14px}
 @media(max-width:720px){.notes,#all{grid-template-columns:1fr;gap:20px}button{padding:7px 8px}header{padding:18px 0}.bar{gap:6px}.cap{gap:5px}#well span{padding:4px 8px;top:6px;font-size:12px}#marker:after{font-size:16px;padding:4px 8px}}
 </style>
-<nav><a href="../../README.md">← Fired Hearth &nbsp; / &nbsp; The rider</a><a href="#pairs">Side by side ↓</a></nav>
-<header><h1>The saddle</h1><p>A carved base over folded indigo felt. Compare fresh wax with the rubbed edges, dry bends and darkened seams of campaign leather.</p></header>
+<nav><a href="../../README.md">← Fired Hearth &nbsp; / &nbsp; The rider</a><div class=row><a href="#pairs">Side by side ↓</a><a href="#profile">Full scene ↓</a></div></nav>
+<header><h1>Light on the saddle</h1><p>Drag across the round supports on the left to see the change in glare. Choose Local light to see how much sky the buckles reflect.</p></header>
 <main>
 <div id=compare>
 <div class=bar>
 <div class=group id=camera aria-label=Camera><button data-c=seat>Girths</button><button data-c=fit>Shoulder</button><button data-c=cut>Buckle</button></div>
-<div class=group id=mode aria-label=Comparison><button data-m=both>Compare</button><button data-m=before>Before / after</button><button data-m=polished>Polished</button><button data-m=rough>Rough</button></div></div>
+<div class=group id=mode aria-label=Comparison><button data-m=light>Earlier / now</button><button data-m=spill>Local light</button><button data-m=both>Finishes</button><button data-m=before>Fit</button><button data-m=polished>Polished</button><button data-m=rough>Rough</button></div></div>
 <div id=well>
 <img id=left alt="Left view"><img id=right alt="Right view">
 <div id=marker></div><span id=lblL></span><span id=lblR></span>
@@ -46,24 +47,39 @@ section{padding:30px 0;border-top:1px solid var(--line)}
 <div class=cap><span id=instruction></span><div class=row><a id=linkL>Left image ↗</a><a id=linkR>Right image ↗</a></div></div>
 </div>
 <section id=pairs>
-<div class=row><h2>Same hide, different histories</h2><small id=which></small></div>
+<div class=row><h2 id=heading></h2><small id=which></small></div>
 <div id=all>
-<figure><a id=fresh><img id=a alt="Freshly waxed chestnut leather"></a><figcaption>01 &nbsp; Polished<p>Fine edge cuts, waxed grain and clean linen. Wear 0.035 · Scuff 0.018</p></figcaption></figure>
-<figure><a id=used><img id=b alt="Abraded chestnut tack"></a><figcaption>02 &nbsp; Rough<p>Faded high spots, dirt in the stitches and a duller face. Wear 0.96 · Scuff 0.98</p></figcaption></figure>
+<figure><a id=fresh><img id=a alt=""></a><figcaption><strong id=capA></strong><p id=textA></p></figcaption></figure>
+<figure><a id=used><img id=b alt=""></a><figcaption><strong id=capB></strong><p id=textB></p></figcaption></figure>
 </div>
+</section>
+<section id=profile>
+<h2>Against the dust</h2>
+<a href="profile.webp"><img id=wide src="profile.webp" width=1152 height=540 style="height:auto" alt="A lion rider standing above the rhino’s shoulder in the evening light"></a>
+<p>At this distance, look for the dark pad between the two straps and the glints on the horn bands. This is the riding shot at its usual wear setting, with four camera samples per pixel.</p>
 </section>
 <section class=notes><div><small>Fit</small><h2>Room for the withers</h2>
 <p>The fore edge is 18 cm shorter. The underside follows the highest part of the shoulder across the stride. The top stays level in the rider’s frame. Two offset girths press the felt into the moving back and gather it in folds beside each strap.</p>
 <p>Across 17 poses, all 48,620 sampled points on the wooden underside cleared the hide by at least 3.9 cm. The pad filled all 5,814 tested paths beneath the load. The folds are driven by contact and the movement of the platform. Loose cloth is still an approximation.</p></div>
-<div><small>Method</small><h2>Matched light</h2><p>Each pair uses one chestnut grain seed, the same light, pose and lens. Drag over the image or use the arrow keys to compare. The earlier saddle is available in the girth and shoulder views.</p>
-<p>CPU previews of the shaders compiled by Loft. Two camera samples per pixel. Native Metal output remains unverified.</p>
+<div><small>Method</small><h2>Where the light comes from</h2>
+<p>With local light on, six directions around each surface sample the next 34 cm. Wood, wool and hide screen the sky and return some of their colour. The brass reflects the remaining opening. This estimates one diffuse bounce using a colour for each material.</p>
+<p>Each close comparison holds sun, pose, lens and exposure fixed. Each uses two camera samples per pixel. These are CPU previews of the shaders compiled by Loft. Native Metal output remains unverified.</p>
 <a href="../../saddle.json">Render settings ↗</a></div></section>
 </main>
 <script>
-const el=id=>document.getElementById(id),label={original:'Earlier saddle',polished:'Polished',rough:'Rough'}
-let c='seat',m='both'
+const el=id=>document.getElementById(id)
+const pairs={
+ light:['previous','Earlier','Now','Under the same sun','The previous rough finish. Look along the round shoulder supports and the edge of the quilt.','Dry grain and dust break up the leather. Indigo shows through the worn nap. Exposed bronze catches the sun.'],
+ spill:['open','Open sky','Local light','What nearby surfaces change','Sky and ground fill the shadows. The sun, oxidation on the brass and lint on the wool stay fixed.','Nearby surfaces block part of that fill and reflect colour back. Look inside the buckles and under the straps.'],
+ both:['polished','Polished','Rough','Same hide, different histories','Clean linen and a thin coat of wax over open grain. Wear 0.035 · Scuff 0.018','Faded high spots, dirt in the stitches and a duller face. Wear 0.96 · Scuff 0.98'],
+ before:['original','First saddle','Now','How the saddle sits','The earlier base and pad, before the underside was carved to fit the shoulder.','Offset girths press the felt into the moving back. Loose folds gather on either side.']
+}
+let c='seat',m='light'
 function update(){
- const split=['both','before'].includes(m),l=m==='both'?'polished':m==='before'?'original':m,r='rough'
+ const split=m in pairs
+ const [first,la,lb,title,ca,cb]=split?pairs[m]:pairs.both
+ const l=split?first:m,r='rough'
+ const label={[first]:la,rough:lb}
  const url=x=>c+'-'+x+'.webp'
  el('well').classList.toggle('single',!split)
  el('left').src=el('linkL').href=url(l)
@@ -75,9 +91,16 @@ function update(){
  el('linkR').hidden=!split
  el('linkL').textContent=label[l]+' ↗'
  el('linkR').textContent=label[r]+' ↗'
- el('instruction').textContent=split?'Drag to compare · Select a finish to see the whole frame.':'Open the full image or switch cameras.'
- el('a').src=el('fresh').href=url('polished')
- el('b').src=el('used').href=url('rough')
+ el('instruction').textContent=split?'Drag or use the arrow keys to compare.':'Open the full image or switch cameras.'
+ el('a').src=el('fresh').href=url(first)
+ el('b').src=el('used').href=url(r)
+ el('a').alt=la+' · '+c
+ el('b').alt=lb+' · '+c
+ el('heading').textContent=title
+ el('capA').textContent=la
+ el('capB').textContent=lb
+ el('textA').textContent=ca
+ el('textB').textContent=cb
  document.querySelector('[data-m=before]').hidden=c==='cut'
  for(const button of document.querySelectorAll('button')){
  const active=(button.dataset.c===c||button.dataset.m===m)
@@ -87,7 +110,7 @@ function update(){
 }
 for(const button of document.querySelectorAll('button'))button.onclick=()=>{
  c=button.dataset.c||c;m=button.dataset.m||m
- if(c==='cut'&&m==='before')m='both'
+ if(c==='cut'&&m==='before')m='light'
  if(el('wipe').value<3||el('wipe').value>97)el('wipe').value=50
  slide();update()
 }

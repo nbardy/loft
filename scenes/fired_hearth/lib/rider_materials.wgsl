@@ -48,8 +48,19 @@ fn peltTrim(p:vec3f,n:vec3f,v:vec3f,l:vec3f,pitch:f32,id:f32,key:vec3f,fill:vec3
     let flow=vec3f(.11+.75*side*sign(x)+.15*sin(19.*fall.y),-.97,.146*sign(q.z));
     let ng=normalize(onDeck(p+n)-q);
     let view=normalize(onDeck(p+v)-q);
-    let s=continuum_fur_surface(vec2f(comb,uv.y),flow,ng,continuum_fp_from_cone(pitch,ng,view),.22*c,1.55*c,
-        lock,{{FIBRE_INFO}}(),2u);
+    let fp=continuum_fp_from_cone(pitch,ng,view);
+    // Break the cylinder highlight across the comb, including where
+    // only the envelope of a lock survives the pixel footprint.
+    let split=grain3(vec3f(comb*116.,uv.y*9.,q.z*7.))-.5;
+    let ends=grain3(vec3f(comb*294.,uv.y*36.,q.z*18.))-.5;
+    let bunch=split*continuum_band_gain(fp.width_m,45.,111.);
+    let nap=ends*continuum_band_gain(fp.width_m,111.,245.);
+    let crossHair=skin_tangent(ng,cross(ng,flow));
+    let sheet=normalize(ng+crossHair*(bunch*.83+nap*.47));
+    var s=continuum_fur_surface(vec2f(comb,uv.y),flow,sheet,fp,.24*c,1.27*c,
+        saturate(lock+.74*bunch+.48*nap),{{FIBRE_INFO}}(),2u);
+    s.roughness=clamp(.46+.57*s.roughness-.08*bunch,.67,.87);
+    s.albedo*=vec3f(.84,.92,1.)*(.87+.47*bunch+.46*nap);
     return fibreLight(s,view,normalize(onDeck(p+l)-q),key,fill);
 }
 
@@ -87,8 +98,9 @@ fn drawPlume(p:vec3f,n:vec3f,v:vec3f,l:vec3f,pitch:f32,index:f32,key:vec3f,fill:
     let vane=colour*(.476+.314*eyelid+.234*t+.59*streak*(1.-smoothstep(.004,.016,pitch)));
     let ng=normalize(onDeck(p+n)-q);
     let view=normalize(onDeck(p+v)-q);
-    let s=continuum_feather_surface(uv,radial,shaft,ng,continuum_fp_from_cone(pitch,ng,view),
+    var s=continuum_feather_surface(uv,radial,shaft,ng,continuum_fp_from_cone(pitch,ng,view),
         vane,vec3f(.714,.49,.24),quill,{{FIBRE_INFO}}(),2u);
+    s.roughness=clamp(s.roughness+.135,.51,.79);
     // The exposed ends see the sand under the belly. Only the thin
     // vane passes that light. The root and the quill stay opaque.
     let bounce=vec3f(.986,.501,.207)*s.transmission*smoothstep(.17,.8,t)*sandHaze();
@@ -112,38 +124,56 @@ fn harnessFinish(q:vec3f,n:vec3f,v:vec3f,l:vec3f,pitch:f32,part:u32,
     let dye=grain3(q*vec3f(8.,4.9,8.))-.5;
     let nap=grain3(q*vec3f(43.,21.,51.))-.5;
     let wearLine=abs(uv.y+.0031*nap+.0024*dye);
-    let burnish=saturate(wear.y+.29*wear.z*(.51+nap)+.19*(1.-age));
+    let burnish=saturate((.61-.22*age)*wear.y+.21*wear.z*(.51+nap)+.08*(1.-age));
     let stress=saturate(wear.x*(.88+.5*dye+.37*nap));
     let surface=continuum_leather_surface(q,n,fp,ctl,part,
         vec4f(stress,burnish,groove*min(1.,.008/w),saturate(wear.z)),bitcast<f32>(state.gain_bits),bitcast<f32>(state.pitch0_bits));
     var finish=surface;
-    let salt=1.-smoothstep(.005,.019,wearLine);
-    let body=vec3f(.811,.637,.592)*(.906+.34*dye+.216*nap);
-    let reveal=saturate(.67*wear.x+.32*salt+.37*wear.z*nap);
-    // Build the wear map in metres. Edge wax survives in sheltered cuts.
-    // On exposed folds the same lifted fibre both scatters and pales.
-    let sweep=grain3(q*vec3f(13.,7.,11.)+3.4)-.5;
-    let keep=1.-smoothstep(.002,.011,w);
-    let grain=(grain3(q*vec3f(161.,79.,107.))-.5)*keep;
-    let drag=grain3(vec3f(uv.x*15.+.51*nap,uv.y*115.+.77*dye,2.7))-.5;
-    let bite=saturate(.21+.32*wear.z+.23*wear.x+.4*wear.y+.69*sweep+.43*nap+.47*grain+.57*drag*keep);
-    let highSpot=saturate(.25+.71*wear.y+.65*wear.z+.14*wear.x);
-    let raw=age*highSpot*smoothstep(.36,.95,bite)*(.72+.21*drag);
-    let waxed=mix(vec3f(.78,.54,.48),vec3f(1.03,.82,.68),reveal)*(.96+.23*dye);
-    let smoked=vec3f(.59,.52,.47)*body*(1.+.72*sweep+.6*grain+.34*drag*keep);
-    finish.albedo*=mix(waxed,smoked,age);
-    let fibre=vec3f(.256,.142,.07)*(.92+.47*grain+.19*nap+.39*drag*keep);
-    finish.albedo=mix(finish.albedo,fibre,raw*.74);
-    finish.roughness=clamp(mix(.63*surface.roughness+.045,surface.roughness+.115,age)
-        +.054*sweep+.18*raw-.112*age*burnish,.21,.86);
-    finish.sheen*=.45+1.14*raw;
-    let cutEdge=1.-smoothstep(.001,.005+.37*w,abs(uv.y-.038-.002*nap));
+    // Stain penetrates the fibre. Tallow remains in the crease. Only
+    // broken grain at a worked edge exposes the pale flesh underneath.
+    let pool=grain3(q*vec3f(5.7,2.6,4.7)+3.4)-.5;
+    let fine=continuum_band_gain(w,64.,143.);
+    let tuft=continuum_band_gain(w,143.,286.);
+    // Rotate the grain off the frame axes and bend it with the hide.
+    // Parallel supports otherwise read as one continuous stack of rings.
+    let vein=grain3(q*44.+.47*nap)-.5;
+    let pores=vec3f(dot(q,vec3f(.8,.48,.36)),dot(q,vec3f(-.6,.64,.48)),
+        dot(q,vec3f(0.,-.6,.8)))+vec3f(.019*dye,.013*nap+.006*vein,.017*nap);
+    let tooth=(grain3(pores*vec3f(146.,109.,117.))-.5)*fine;
+    let dust=(grain3(pores*267.+3.)-.5)*tuft;
+    let across=skin_tangent(n,vec3f(1.,.115,0.));
+    let along=cross(n,across);
+    let fibre=grain3(pores*vec3f(97.,47.,113.)+vein*.6)-.5;
+    let fold=grain3(pores.zxy*vec3f(56.,107.,61.)-vein*.93)-.5;
+    let grain=fine*(.71*fibre+.5*fold)+.51*tooth+.59*dust;
+    let seam=1.-smoothstep(.003,.018,wearLine);
+    let stressLine=saturate(.47*wear.x+.68*wear.y+.61*wear.z);
+    let raw=age*stressLine*smoothstep(.33,.78,.41+nap*.64+grain+.45*pool);
+    let stain=vec3f(.67,.635,.68)*(.96+.47*pool+.32*dye+.27*nap);
+    let pull=mix(vec3f(1.),vec3f(.65,.67,.65),age);
+    let grease=saturate(.38*seam+.32*wear.z+.19*wear.y+.12*pool);
+    let tanned=surface.albedo*stain*pull*(1.-.65*grease);
+    let dermis=vec3f(.182,.101,.054)*(.92+.38*nap+.38*grain);
+    finish.albedo=mix(tanned,dermis,.69*raw);
+    // A thin layer of ochre lodges in dry valleys and near the awl.
+    // Make it cover the dye and change the lobe in the same places.
+    let chalk=(.1+.9*age)*saturate(.13+seam*.17-.44*nap-.41*grain-.28*pool);
+    finish.albedo=mix(finish.albedo,vec3f(.151,.102,.062),.42*chalk);
+    finish.albedo*=clamp(1.+.51*grain+.39*tooth+.29*dust,.45,1.6);
+    let cutEdge=1.-smoothstep(.001,.005+.37*w,abs(uv.y-.025-.002*nap));
     let edge=select(0.,cutEdge*min(1.,.008/w),part==34u);
     finish.albedo*=1.-.46*edge;
-    let tooth=grain3(q*91.+vec3f(.3,.12,0.))-grain3(q*91.);
-    let across=vec3f(1.,.115,0.);
-    let crossSlope=across-n*dot(across,n);
-    finish.normal=normalize(finish.normal+crossSlope*(tooth*.83+.127*grain)*age*keep);
+    if part==39u {finish.albedo*=vec3f(.63,.78,.94);}
+    // A polished face still has open grain. Retain donor roughness
+    // instead of sharpening the wax lobe a second time on every edge.
+    let r=.47+.27*surface.roughness+.165*age-.076*burnish+.063*nap;
+    finish.roughness=clamp(r+.074*chalk+.075*raw+.072*grain,.47,.86);
+    finish.f0=mix(vec3f(.032),vec3f(.026),saturate(raw+chalk));
+    finish.sheen*=.093+.18*raw;
+    let splay=(.63+.34*age);
+    let slope=across*(.49*tooth+.36*fibre*fine+.29*dust)
+        +along*(.54*fold*fine+.17*vein+.37*dust);
+    finish.normal=normalize(finish.normal+splay*slope);
     if part==34u {
         // Two short, branching fractures where the dry tongue bends
         // over the bar. The broken edge catches more light than the pit.
@@ -152,14 +182,14 @@ fn harnessFinish(q:vec3f,n:vec3f,v:vec3f,l:vec3f,pitch:f32,part:u32,
         let broken=age*(1.-smoothstep(.001,.006+.38*w,branch))*min(1.,.008/w)
             *smoothstep(-.36,.14,nap+.36*grain);
         finish.albedo*=1.-.6*broken;
-        finish.roughness=mix(finish.roughness,.74,broken);
+        finish.roughness=mix(finish.roughness,.84,broken);
     }
     let basis=transpose(continuum_surface_frame(finish.normal));
     let localL=basis*l;
     let direct=3.14159265*continuum_leather_brdf(finish,basis*v,localL)*saturate(localL.z);
     let hide=finish.albedo*fill+key*direct;
-    let linen=vec3f(.607,.342,.136)*(fill+key*saturate(dot(l,n)));
-    let dirt=age*saturate(.48+nap+.44*wear.z+.67*sweep);
+    let linen=vec3f(.401,.248,.117)*(fill+key*saturate(dot(l,n)));
+    let dirt=age*saturate(.48+nap+.44*wear.z+.67*pool);
     return mix(hide*(1.-.76*stitch.y),linen*stitch.z*(1.-.68*dirt),.95*stitch.x);
 }
 
@@ -167,9 +197,9 @@ fn strapped(p:vec3f,n:vec3f,v:vec3f,l:vec3f,pitch:f32,id:f32,key:vec3f,fill:vec3
     if id==39. {
         // The shoulder frame is fixed to the torso, independently of
         // deck roll. Project its hide in that chart on both sides.
-        let rub=smoothstep(.1,.78,abs(n.x));
+        let rub=.34*smoothstep(.1,.78,abs(n.x));
         let crease=grain3(p*vec3f(18.,5.,13.))-.5;
-        return .69*harnessFinish(p,n,v,l,pitch,39u,vec2f(p.y,.18),
+        return .93*harnessFinish(p,n,v,l,pitch,39u,vec2f(p.y,.18),
             vec3f(.141+crease*.13,.24+.49*rub,.19+.27*rub),key,fill);
     }
     if id==35. {
@@ -223,7 +253,7 @@ fn strapped(p:vec3f,n:vec3f,v:vec3f,l:vec3f,pitch:f32,id:f32,key:vec3f,fill:vec3
     let age={{LEATHER_CONTROL}}().z;
     let rubbing=1.-smoothstep(.001,.012,abs(d-.004));
     let shadow=1.-smoothstep(.045,.109,abs({{KEEPER}}(band).y));
-    return col*(1.+.42*lip*min(1.,.006/pitch)+.52*rubbing*age)*(1.-.57*shadow);
+    return col*(1.+.24*lip*min(1.,.006/pitch)+.29*rubbing*age)*(1.-.57*shadow);
 }
 
 // A glove moves on its own frame, not with the breastplate. Pick the
