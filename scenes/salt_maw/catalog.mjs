@@ -16,7 +16,7 @@ export function catalog(boards,assets){
     const common=Object.fromEntries(Object.entries(records[0].args.live||{}).filter(([k,v])=>
        records.every(row=>row.args.live?.[k]===v)))
     if(!Object.keys(common).length)assert(records.length>0)
-    const rows=records.map(({args,label,shutter_s})=>{
+    const rows=records.map(({args,label,shutter_s,path})=>{
         const {out,size,live,t}=args
         assert(/^[\w.-]+\.(png|webp)$/.test(out)&&/^\d+x\d+$/.test(size)&&Number.isFinite(t)&&label)
         const file=set+'/'+out
@@ -26,6 +26,7 @@ export function catalog(boards,assets){
         const controls=live?Object.fromEntries(Object.entries(live).filter(([k])=>!(k in common))):null
         assert.deepEqual(controls?{...common,...controls}:undefined,live)
         const row=[out,label,size,t,controls,shutter_s??null]
+        if(path)row.push(path)
         for(const v of Object.values(live||{}))assert(Number.isFinite(v))
         exposures++
         if(!live)unnamed++
@@ -35,6 +36,8 @@ export function catalog(boards,assets){
  }
  const sets=Object.fromEntries(entries.map(b=>[b.set,b]))
  const pairs=[
+    ['Where the sunlight stops','oldorb',14,'occluded',14],
+    ['Shadow at the foot','lowhaze',21,'lowhaze',2],
     ['A clear face','firstfall',23,'lowfall',17],
     ['One coat of grit','lowfall',5,'lowfall',17],
     ['Umber on the same negative','presshead',40,'presshead',37],

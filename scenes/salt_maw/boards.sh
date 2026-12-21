@@ -483,3 +483,25 @@ board liplight 463 "The thin edge" "Broaden the lit interval down the sheet and 
 board nearfall 464 "Let gravity finish" "Lift the sheet from fifteen to nineteen metres. The last throw leaves enough sand on the near side to cut the neck in two." 6 832 468
 board arcfall 465 "A broader fan" "Turn the trajectories out into the air. The long arc on the last line keeps the same high spray and takes a little more of it off the face." 6 832 468
 board splitfall 466 "What falls first" "Separate grains by their response to the air. A strong early front appears in the heaviest shower. More fines leave an orange pool of light beneath the animal." 6 832 468
+board sight0 467 "Through the stays" "Keep the sliver of sky in front of the traveller’s face on the fourth line. In the second and third the eye begins beneath the dune. The last row brings the rope too close to the goggles." 6 816 459
+board enamelcut0 468 "Inside the second row" "Two stations per strip in three poses. Looking straight into the dark between the plates costs too much light. The last three are close to the bright area at the fold." 6 816 459
+board enamelcut1 469 "Looking down the gum" "Take the wider lens around the same row. There is enough light to read the crease at the beginning and the end of the turn but the plates need another stop." 6 816 459
+board lowhaze 470 "Weight on the belly" "Thin the dust along the path of the light. On the top strip the shadow is almost as dark at the foot as halfway up the body. The far bank is too sharp." 5 967 995
+board hazebank 471 "Dust close to the ground" "Move the same dust down into a shallow layer above the dunes. On the first line the powder hides the distant landscape without taking the weight out of the shoulder." 5 967 995
+board warmturn 472 "An inch of sun" "Turn the sun around the body, then lift it over the course of five strips. Watch for the change in the bright edge around the near tongue." 5 967 995
+board bankedge 473 "A dune across the foot" "Raise the dune in front of the lower bend. Displace the crest to either side and see where the illuminated slope leads the eye." 5 967 995
+board cupedge 474 "The overhang" "In the top line the dark mark inside the hook disappears. Further down the lip turns back so far it shadows its own outer edge." 6 967 995
+board tuckedge 475 "The root of the roll" "The bright point at the right recedes as the flesh turns in. Watch the line of light below it remain visible even on the bottom two strips." 6 967 995
+board turnedge 476 "Turn the saddle" "More air between the tips with every row. A small turn of the head on the third strip hides the dark notch while leaving a thick, load-bearing lip." 6 967 995
+board nicked 477 "Soft damage" "Let fine breaks creep into the edge down the page. The oblique opening in the second column holds the broadest patch of reflected light." 6 967 995
+board swiftfall 478 "A fast return" "Raise the first throw by a little less than half a metre with each strip. The last two rows hang on the shoulder too long." 6 832 468
+board widefall 479 "Air between the grains" "Even with the different grain sizes pulling apart at the foot, the sand still draws a straight line across the dark belly." 6 832 468
+board schism 480 "Two fronts" "On the second line the first fan is large and the last clears the face. The third and fifth break the upper edge. Watch the globes at the ends of the curtains." 6 832 468
+board oldorb 481 "A light through the wall" "Surface mask, sky and sun. Look for pale light through the far shoulder in the last column. The disk has found its way into the foreground air." 3 816 459
+board occluded 482 "Sun beyond the bend" "Repeat the six cameras. The sun disappears behind the shoulder before the neck goes down. The air on the near side still catches the light." 3 816 459
+board aftersail0 483 "The last four seconds" "The second line keeps two different slopes rising in opposite directions. The black wheel of the back goes down. The little sail on the near bank goes up." 6 816 459
+board beforegust0 484 "Before the gust" "Look for a clean patch of light behind the traveller’s head. On the third line the wake comes into view in the lower right corner just before the cut." 6 816 459
+board blackedge 485 "The upward hook" "Watch the point at the left as the near lip catches light. The bottom strip is beginning to uncover the dark inner wall. Try rotating the head a few degrees." 6 967 995
+board redvault 486 "The high vault" "The soft cap curves over a patch of red. Follow the shape of that patch down the second column as the upper edge pushes forward." 6 967 995
+board heatspot 487 "The light inside the fold" "Broaden the return down the page. Give it more exposure from left to right. The creases stay readable in the middle four columns even under the darkest part of the hood." 6 967 995
+board knuckle 488 "What happens to the ring" "On the top line the rings could have come off a lathe. Three lines down, the first scuffs catch light at different heights. On the last two lines they start to compete with the lip." 6 967 995

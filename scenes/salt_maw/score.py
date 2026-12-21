@@ -315,7 +315,82 @@ def friction(contact, X, T, sim, emit):
     return bank,rake,paths
 
 
-def compose(frames, action, table='portproof', contact=None, cuts=(), lead=()):
+def ripple(pad, rng, crossing):
+    # The mouth is metres across. Eleven elastic strips bend successively
+    # along a crease. Their phases lose coherence during the release.
+    output = np.zeros_like(pad)
+    n = 11
+    for j in range(n):
+        start = round(crossing*FS*(j+rng.uniform(.04,.96))/n)
+        step = rng.uniform(.81,1.24)
+        length = min(len(pad)-start,round(len(pad)/step))
+        if length<=0:
+            continue
+        # Pitch is resampled at source. The moving listener contributes
+        # the only Doppler shift, after the segments are summed.
+        age = np.arange(length)*step
+        gain = (1 if rng.uniform()>.5 else -1)*rng.uniform(.64,1.23)
+        output[start:start+length] += gain*np.interp(age,np.arange(len(pad)),pad)
+    return output/np.sqrt(n)
+
+
+def folds(valves, X, T, sim, emit, width=0.):
+    """A crease releases on a material patch, then rings in auditory time."""
+    pitch = valves['pitch']
+    vents = valves['passes']
+    assert len(vents)==3 and .2<pitch<.84 and np.min(np.diff(sim))>0.
+    field = np.zeros((len(T),2))
+    paths = []
+    for i,edge in enumerate(vents):
+        t = np.arange(len(edge['position']))/valves['rate']
+        route = trajectory(t,edge['position'])
+        pressure = np.zeros_like(X)
+        air = np.interp(sim,t,edge['open'])
+        times = []
+        events = edge['events']
+        for k,event in enumerate(events):
+            if event['t']<sim[0] or event['t']>sim[-1]:
+                continue
+            # Seed per event. Removing the pre-roll or starting at the
+            # second bank should not change the timbre of later creases.
+            rng = np.random.default_rng([73290,i,k])
+            speed = event['speed']
+            a = np.interp(event['t'],sim,X)
+            start = np.searchsorted(X,a)
+            stop = np.searchsorted(X,a+.557)
+            age = X[start:stop]-a
+            load = abs(speed)/4.5
+            c = np.clip((46.,42.5,49.2)[i]+2.91*load+rng.normal(0.,2.88),39.,57.)
+            f = c/(2.*pitch)
+            fall = rng.uniform(.054,.126)*(1. if speed>0 else .79)
+            phase = (age+.0041*(-np.expm1(-age/.023)))*2.*np.pi*f
+            # Unequal local thickness spreads the upper modes. A faster
+            # opening excites more of the rough edge of each wrinkle.
+            pad = np.sin(phase)*np.exp(-age/fall)
+            for n,amp,ratio in [(2,.621,.73),(3,.536,.61),(5,.319,.40),(8,.17,.26)]:
+                ring = phase*rng.uniform(n-.34,n+.34)+rng.uniform(-np.pi,np.pi)
+                pad += amp*np.sin(ring)*np.exp(-age/(fall*ratio))
+            grit = rng.standard_normal(age.size)
+            scuff = filtered(grit,[189.,1647.],'bandpass',2)
+            pad += (1.+.648*load)*scuff*np.exp(-age/.022)
+            onset = ramp(0.,rng.uniform(.0018,.0065),age)
+            gain = .22*load**.84*rng.uniform(.72,1.26)
+            pad *= onset*(1.-ramp(.47,.55,age))
+            crossing = width*np.interp(event['t'],t,edge['radius'])/c
+            if crossing>0:
+                pad = ripple(pad,rng,crossing)
+            pressure[start:stop] += np.sign(speed)*gain*pad
+            times.append([k,float(a),float(f),float(gain),float(crossing)])
+        # The rolled edge can go under before the attached sound dies.
+        closed = filtered(pressure,83.,'lowpass',2)
+        output = pressure*air+.195*closed*(1.-air)
+        pair,path = emit(output,route,image=.133,close=True)
+        field += pair
+        paths.append(dict(events=times,path=path,rms=rms(pair)))
+    return field,paths
+
+
+def compose(frames, action, table='portproof', contact=None, cuts=(), lead=(), anatomy=None, width=0.):
     dive = action == 'Spring'
     X,T,advance,listeners = playback(frames,cuts)
     sim = advance(X)
@@ -422,6 +497,10 @@ def compose(frames, action, table='portproof', contact=None, cuts=(), lead=()):
         stems['pressure'] = bank
         if not dive:
             stems['inlet'] = rake
+    if anatomy:
+        measurement=load(OUT/'motion'/(anatomy+'.json'))
+        assert measurement['action']==action
+        stems['folds'],paths['folds'] = folds(measurement['valves'],X,T,sim,emit,width)
     log = dict(action=action,events=profile,paths=paths,acoustic_gain=gain,contact=contact,table=table)
     return stems,states,log
 
@@ -470,6 +549,8 @@ def combine(stems):
         x += .861*stems['pressure']
     if 'inlet' in stems:
         x += .76*stems['inlet']
+    if 'folds' in stems:
+        x += stems['folds']
     return x
 
 
@@ -523,13 +604,46 @@ def record(name,folder,signal_,log):
     audit(folder,name,folder/'master_3d.wav',False)
 
 
-def score(name,folder,action,contact=None):
+def score(name,folder,action,contact=None,anatomy=None,width=0.):
     folder.mkdir(exist_ok=True,parents=True)
     data=load(OUT/name/'bounds.json')
-    stems,fields,log = compose(data,action,contact=contact)
+    stems,fields,log = compose(data,action,contact=contact,anatomy=anatomy,width=width)
     for key,x in {**stems,**fields}.items():
         audition(folder,key,x,log)
     record(name,folder,combine(stems),log)
+
+
+def compare_creases(name,folder):
+    folder.mkdir(exist_ok=True,parents=True)
+    motion = load(OUT/'motion'/(name+'.json'))
+    frames = load(OUT/name/'bounds.json')
+    X,T,advance,listeners = playback(frames,())
+    sim = advance(X)
+    def emit(wave,source,**kwargs):
+        return radiate(wave,source,X,T,advance,listeners,**kwargs)
+    stems = folder.with_name(name+'-folds')
+    data = load(stems/'breakdown.json')
+    def read(key):
+        fs,x = wavfile.read(stems/(key+'.wav'))
+        assert fs==FS and x.shape==(len(T),2)
+        return x.astype(float)/data[key]['gain']
+    without = combine({k:read(k) for k in ('mouth','front','curtain','bank','wind','pressure','inlet') if k in data})
+    body = {}
+    for key,width in [('point',0.),('short',.203),('wide',.61)]:
+        signal_,paths = folds(motion['valves'],X,T,sim,emit,width)
+        if width==0:
+            assert np.max(abs(signal_-read('folds')))<1.e-6
+        # Keep all audition gains identical so the quietest release
+        # cannot win by an increase of gain in the master.
+        level = data['folds']['gain']
+        solo = store(folder/(key+'.wav'),signal_*level)
+        blend = store(folder/(key+'-mix.wav'),.233*(without+signal_))
+        centre = signal_.mean(axis=1)
+        envelope = np.sqrt(np.mean(np.square(centre.reshape(-1,480)),axis=1))
+        rough = rms(np.diff(envelope))/rms(envelope)
+        print(key,tuple(rms(a) for a in signal_.T),rough)
+        body[key] = dict(paths=paths,roughness=rough,rms=rms(signal_),solo=measure(solo),mix=measure(blend))
+    save(folder/'comparison.json',body)
 
 
 def edit(name,folder):
@@ -550,7 +664,8 @@ def edit(name,folder):
         lead = [p for p in previous if frames[0]['t']-1.2<p['t']<frames[0]['t']-1.e-5]
         if lead:
             assert frames[0]['t']<4.56
-        stems,fields,body = compose(frames,action,clock,clock,cuts,lead)
+        anatomy = edit.get('anatomy',{}).get(action)
+        stems,fields,body = compose(frames,action,clock,clock,cuts,lead,anatomy,edit.get('width',0.))
         for key,x in stems.items():
             body[key] = {'rms':rms(x),'peak':float(abs(x).max())}
         parts.append(combine(stems))
@@ -629,8 +744,11 @@ def main():
     for name in names:
         folder=OUT/'sound'/name
         match mode:
-            case 'render': score(name,folder,options[name],'toneproof' if name in ('draught','descent') else None)
+            case 'render' if name in ('draught','descent'): score(name,folder,options[name],'toneproof',name,.61)
+            case 'render': score(name,folder,options[name])
             case 'contact': score(name,folder.with_name(name+'-rough'),options[name],'toneproof')
+            case 'folds': score(name,folder.with_name(name+'-folds'),options[name],'toneproof',name)
+            case 'compare': compare_creases(name,folder.with_name(name+'-creases'))
             case 'edit': edit(name,folder)
             case 'mux': mux(name,folder)
             case 'check': audit(folder,name,folder/'master_3d.wav')
