@@ -17,7 +17,7 @@ struct Reaction { nose:vec4f, back:vec4f, bore:vec4f, geometry:vec4f }
         let load=link.nose.w+link.back.w;
         pressure={{PUSH}}()*.19*min(2.,load/(136000.*9.81));
     }
-    if pressure<=0. || {{STAGE}}().x<=2.5 {Pressure[i]=0u;return;}
+    if pressure<=0. || {{STAGE}}().x<=2.5 || {{STAGE}}().x>4.5 {Pressure[i]=0u;return;}
     let grid={{DOMAIN}}();
     let xz=grid.xy+grid.z*(vec2f(f32(i%64u),f32((i/64u)%48u))-vec2f(31.5,23.5));
     if abs(xz.y-1.1)>19. || abs(xz.x+15.75)>36. {Pressure[i]=0u;return;}

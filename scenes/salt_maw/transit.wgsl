@@ -16,6 +16,36 @@ fn stage_settings()->vec4f{return {{STAGE}}();}
 @group(1) @binding(5) var<storage,read> Flights:array<Ejection>;
 @group(1) @binding(6) var<storage,read> Backwash:array<vec4u>;
 @group(1) @binding(7) var<storage,read> Detour:array<vec4f>;
+@group(1) @binding(8) var<storage,read> SkinTrace:array<vec4f>;
+@group(1) @binding(9) var<storage,read> Sling:array<vec4f>;
+// A parcel still in a pocket contributes to the film on its four
+// material corners. After release only a fading optical stain remains.
+// This is a second observation of Sling, never a second withdrawal.
+struct Stain { attached:atomic<u32>,trace:atomic<u32> }
+@group(1) @binding(10) var<storage,read_write> Brush:array<Stain>;
+fn brush_mark(i:u32,k:u32,loose:bool) {
+    if loose {atomicAdd(&Brush[i].trace,k);}
+    else {atomicAdd(&Brush[i].attached,k);}
+}
+fn rub(latch:vec4f,t:f32,age:f32,mass:f32) {
+    let film={{POWDER}}();
+    if film.x<=0. || latch.w<=0. || t<latch.w || age>5.*film.y {return;}
+    let i=u32(latch.x);
+    let j=i+1u-select(0u,80u,i%80u==79u);
+    let amount=65536.*mass*smoothstep(latch.w,latch.w+.07,t)
+        *exp(-max(0.,age)/film.y);
+    let count=u32(round(amount));
+    let a=u32(round(f32(count)*(1.-latch.z)));
+    let b=count-a;
+    let left=u32(round(f32(a)*(1.-latch.y)));
+    let other=u32(round(f32(b)*(1.-latch.y)));
+    brush_mark(i,left,age>0.);
+    brush_mark(j,a-left,age>0.);
+    brush_mark(i+80u,other,age>0.);
+    brush_mark(j+80u,b-other,age>0.);
+}
+
+{{POCKET}}
 {{DETOUR}}
 {{PATH_SHIFT}}
 fn patch_domain()->vec4f {return {{DOMAIN}}();}
@@ -72,13 +102,32 @@ fn inward(u:f32,a:f32,r:vec4f,h:vec4f,throat:BurrowFrame,t:f32)->vec3f {
         if f.record.y<=0. {return;}
         mass=f.record.y*(1360./393216.);
         let age=t-f.start.w;
-        if age<0. || age>f.velocity.w {return;}
+        if leaping() {rub(Sling[i],t,age,mass);}
+        if age<0. {
+            if leaping() {
+                let latch=Sling[i];
+                if latch.w>0. && t>=latch.w {
+                    let now=along_ridge(latch,t);
+                    let last=along_ridge(latch,max(latch.w,t-{{CURRENT}}().z));
+                    AirGrains[i]=Mote(vec4f(now,scale),vec4f(now-last,.73*pale));
+                }
+            }
+            return;
+        }
+        if age>f.velocity.w {return;}
         let wind=vec3f(climate().x,0,climate().y);
         let release=split_age(i,f.record.z,f.velocity.y);
         p=sand_flight(f.start.xyz,f.velocity.xyz,age,wind,release);
         let previous=max(0.,age-{{CURRENT}}().z);
         q=sand_flight(f.start.xyz,f.velocity.xyz,previous,wind,release);
-        if i<49152u && {{SURGE}}().w>0. {
+        // The first exposure straddling release still contains a
+        // piece of the ride. Clipping it at age zero creates a flash
+        // of stationary grit at every separation.
+        if leaping() && age<{{CURRENT}}().z {
+            let latch=Sling[i];
+            if latch.w>0. {q=along_ridge(latch,max(latch.w,t-{{CURRENT}}().z));}
+        }
+        if !leaping() && i<49152u && {{SURGE}}().w>0. {
             p+=wall_offset(i,f.start.w,age);
             q+=wall_offset(i,f.start.w,previous);
         }
@@ -86,7 +135,7 @@ fn inward(u:f32,a:f32,r:vec4f,h:vec4f,throat:BurrowFrame,t:f32)->vec3f {
             p+=deflection(i-98304u,f.start.w,age);
             q+=deflection(i-98304u,f.start.w,previous);
         }
-        if p.y<bed(p.xz,t) {return;}
+        if !leaping() && p.y<bed(p.xz,t) {return;}
         scale*=select(.78,1.18,f.record.y>1.);
         pale*=.74+.42*r.y;
     }else if {{CURRENT}}().x>.5 {
@@ -112,6 +161,6 @@ fn inward(u:f32,a:f32,r:vec4f,h:vec4f,throat:BurrowFrame,t:f32)->vec3f {
     }
     // An extreme throw can still be falling while the other vent draws
     // in sand. Assign by origin, never by the current exposure time.
-    suspend(p,mass,select(0u,1u,i>=98304u));
+    suspend(p,mass,select(0u,1u,!leaping() && i>=98304u));
     AirGrains[i]=Mote(vec4f(p,scale),vec4f(p-q,pale));
 }

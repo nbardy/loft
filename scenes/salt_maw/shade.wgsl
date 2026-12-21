@@ -165,7 +165,8 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
     let lee=smoothstep(.5,.94,n.y);
     let wind=(1.-smoothstep(.045,.25,fp))*.17*lee*(ripples-.5);
     let local=length(p.xz);
-    let shade=mix(.41,1.,smoothstep(7.,20.,local));
+    // Only the original upright pose has a permanent hole at the origin.
+    let shade=select(mix(.41,1.,smoothstep(7.,20.,local)),1.,leaping());
     // A newly cut face has no old wind ripples. Deeper sand catches
     // less gold and the moving surface exposes thin darker beds.
     let cut=smoothstep(.06,2.4,-change.x);
@@ -326,7 +327,7 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
         let fraction=saturate(lit.ground.w/max(.012,lit.body.w));
         let sun=mix(ground_shadow(p,n)*attenuation,fraction,tracing.x);
         let ground=desert(p,n,view,sun,fp,f.uv.zw);
-        return vec4f(runner_marks(p,fp,dunes(p,n,view,dp,ground,sun)),1);
+        return vec4f(runner_marks(p,fp,dunes(p,n,view,dp,ground,sun,f.uv.zw)),1);
     }
     let vis=visibility(p,n)*attenuation;
     let inner=smoothstep(.25,.95,-f.pos.w);

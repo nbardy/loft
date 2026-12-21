@@ -34,7 +34,7 @@ fn surface_point(a:f32,s:f32,pose:Pose,b:BurrowFrame)->vec2f {
     let i=id.x;
     if i>=10329u || FlightStamp[9].x<.5 {return;}
     let tick=i/33u;
-    if !diving() || tick<156u || (tick>305u && FlightStamp[33].w>=.5) {Sections[i]=vec4f(0);return;}
+    if leaping() || !diving() || tick<156u || (tick>305u && FlightStamp[33].w>=.5) {Sections[i]=vec4f(0);return;}
     let t=f32(tick)/24.;
     let pose=fitted_pose(tick+1u,t);
     let q=f32(i%33u)*{{DIVE}}().y/32.;

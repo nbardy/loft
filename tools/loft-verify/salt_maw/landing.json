@@ -1,0 +1,81 @@
+{
+  "files": [
+    "flight-studies.html",
+    "Fossil-Studies.html"
+  ],
+  "title": "Across the dune",
+  "intro": "Fossil, profile L5, from a single sunlit crest to the last turn in the lee. The first boards compare the lenses and full-scene grades. The earlier studies below show how the shape of each ridge moves the sand.",
+  "cover": [
+    "torque",
+    "prints",
+    "wind",
+    "crown"
+  ],
+  "groups": {
+    "cinema": {
+      "crown": [
+        "B3",
+        "The split in silhouette.",
+        "Watch the gap between the three lobes. D brings us within the spray, while B leaves enough space to see how the mouth opens. These are the first lens tests, before the new sand pass."
+      ],
+      "undertow": [
+        "E4",
+        "The turn under load.",
+        "C looks along the receiving hole. E sees the same rotation from above. G puts the exposed ribs in direct sun. Notice how the direction of travel changes on the far side."
+      ]
+    },
+    "equinox": {
+      "prints": [
+        "B5",
+        "Sienna on the working flank.",
+        "Compare the first two rows at the lip, the rim and the horizon. Sienna keeps the darkest folds red. Salt lifts the blacks. Cinder darkens the sky. Oasis cools the deep shade. The last three rows are Camera, Silver and Azurite."
+      ],
+      "wind": [
+        "B3",
+        "A broken line of light.",
+        "One sun through the full take. Row B gives the rim a copper line as well as light on the front of the plates. The final take lowers the cloud cover to keep a clear horizon."
+      ]
+    },
+    "spillway": {
+      "lens": [
+        "C3",
+        "Low on the lee side.",
+        "The three-quarter view catches the bright inner fold before the jaws close. D exposes the arch in profile. H puts the lens behind a foreground ridge. Keep it as a sightline test."
+      ],
+      "arc": [
+        "B3",
+        "A little more air.",
+        "The high throw keeps the throat clear of the horizon. D opens the longest gap, at the cost of the upper lip leaving frame. C never gets the same daylight."
+      ],
+      "throw": [
+        "D4",
+        "How much spray survives the light?",
+        "Look along the silhouette. In D the individual clumps are starting to read as sparks. E breaks them into a soft veil. H turns off displacement. The first grid misses the rounded lip, so nearly all the early sand comes from the first bank."
+      ]
+    },
+    "corkscrew": {
+      "impact": [
+        "H4",
+        "Where the jaw first lands.",
+        "D lifts a thicker fan. In H the bright line along the lip stays in view as the crust breaks. In A the drive runs against an undisturbed bed. In B the jaw displaces sand without the pressure pulse."
+      ],
+      "roll": [
+        "G5",
+        "What the ridges carry.",
+        "The camera goes around the second opening. E4 catches the notches in silhouette. G5 puts the broken leads in direct sun. Compare C2 and C3 for the turn under load."
+      ],
+      "wake": [
+        "G5",
+        "The visible weight of the spray.",
+        "F shows individual clumps on the shadow side. G follows the same shape through a denser cloud. D covers the red fold and much of the flank. H leaves some air between the ribbons."
+      ]
+    },
+    "resistance": {
+      "torque": [
+        "A5",
+        "Power, grip and the cut.",
+        "Every row sees the same clock. At six seconds the tip strikes. At fifteen seconds compare A with C and D. With the motor locked, the jaw rests on the bank. In reverse it churns the bed and stays near the surface. Row B locks out the travelling twist while leaving the auger powered."
+      ]
+    }
+  }
+}

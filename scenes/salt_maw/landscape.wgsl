@@ -68,5 +68,22 @@ fn scenic_height(p:vec2f,base:f32,settings:vec4f)->f32 {
         let mask=smoothstep(58.,93.,far);
         y+=mask*(settings.z*ergs(p)-.59*base*saturate(settings.z));
     }
+    if leaping() && settings.z>0. {
+        // Stagger two transverse ridges between the toe and the coarse
+        // far field. Never shade over a triangle that the bed can move.
+        let outside=max(-p.y-38.5,p.x-52.);
+        if outside>0. {
+            let drift=p.y+.37*p.x;
+            let head=p.x-.37*p.y;
+            let horn=7.4*sin(.063*drift+.31)+2.7*sin(.14*drift);
+            let first=head-76.-horn;
+            let second=head-126.+12.*cos(.054*drift-.21);
+            let a=8.2+2.95*sin(.073*drift)-max(-.36*first,.592*first);
+            let b=13.6+4.26*cos(.054*drift)-max(-.274*second,.516*second);
+            let weight=smoothstep(0.,18.,outside)*(1.-smoothstep(11.,53.,p.y));
+            let high=max(a,b)*settings.z;
+            y+=weight*max(0.,high-.87*y);
+        }
+    }
     return y;
 }

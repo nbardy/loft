@@ -3,7 +3,7 @@ fn column_at(i:u32,tick:u32,x:f32)->f32 {
     return mix(Tension[j+i],Tension[j+(i+1u)%240u],x);
 }
 fn rest_on_bank(p:Node,t:f32)->Node {
-    if t<=6.75 || t>=10.67 || p.uv.y<= -7. || {{SAG}}()<=0. {return p;}
+    if leaping() || t<=6.75 || t>=10.67 || p.uv.y<= -7. || {{SAG}}()<=0. {return p;}
     let u=240.*fract(p.uv.x/TAU);
     let i=u32(u)%240u;
     let x=fract(u);

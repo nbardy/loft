@@ -5,6 +5,7 @@ struct Node { pos: vec4f, uv: vec4f }
 fn arc_settings()->vec4f {return {{ARC}}();}
 fn form_settings()->vec4f {return {{FORM}}();}
 fn valve_settings()->vec4f {return {{VALVES}}();}
+fn stage_settings()->vec4f {return vec4f(0.);}
 fn rest_valves()->vec4f {return {{VALVES}}();}
 fn neck_wear()->f32 {return 1.;}
 fn features()->vec4f{return vec4f(0,1,0,0);}

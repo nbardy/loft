@@ -15,10 +15,12 @@ fn shoulder_station(s:f32)->f32 {
 }
 fn lower_tip(q:f32)->f32 {return pow(saturate(.5+.5*cos(q+1.91)),13.);}
 fn fold_load(pose:Pose)->f32 {
+    if stage_settings().x>4.5 {return 0.;}
     let released=smoothstep(.17,.75,pose.jaw.x);
     return {{PROPORTIONS}}().z*(1.-released)*(1.-smoothstep(2.31,3.24,pose.time));
 }
 fn brace(t:f32)->f32 {
+    if stage_settings().x>4.5 {return 0.;}
     return {{SPAN}}().w*{{BRACING}}().x*smoothstep(5.14,6.52,t);
 }
 // An axial shortening of more than two thirds of the free length
@@ -280,7 +282,11 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
         let weight=soft_edge*saturate(hood.y)*(.6*brim.shelf+.4*brim.edge);
         radius=max(.01,radius+softness*weight*shift);
     }
-    var p=b.p+radial*radius+b.axis*(cap*edge_thickness+advance)
+    // The taper meets the axis at a round pole. A smoothstep to a
+    // point left a needle silhouetted against the sky for several seconds.
+    let taper_back=saturate(1.-(s+64.)/27.);
+    let tail_mask=select(1.,sqrt(max(0.,1.-taper_back*taper_back)),stage_settings().x>4.5);
+    var p=b.p+radial*(radius*tail_mask)+b.axis*(cap*edge_thickness+advance*tail_mask)
         +follow_tip(a-v.z,s,edge,open,b.axis,time);
     let fan={{SPAN}}();
     if any(fan.xy!=vec2f(0.)) && open>0. && s> -9. {
@@ -321,7 +327,8 @@ fn mantle(turn:f32,y:f32,pose:Pose)->Node {
         // Spend the existing buried approach before extending the chart.
         // Adding all travel after metre 48 stretched the visible rear rings.
         let spare=48.+({{PROPORTIONS}}().y-7.);
-        let q=original-max(0.,pose.arc.x-spare)*(1.-smoothstep(0.,85.,y))-tunnel;
+        let rear=original-max(0.,pose.arc.x-spare)*(1.-smoothstep(0.,85.,y))-tunnel;
+        let q=select(rear,mix(-64.,9.,y/400.),stage_settings().x>4.5);
         let s=q+(edge-9.)*smoothstep(-6.,9.,q);
         return tissue(a,s,edge,1.,0.,pose);
     }

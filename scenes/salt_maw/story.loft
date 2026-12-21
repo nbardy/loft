@@ -1,5 +1,5 @@
 # The high tongue. Render at 3.924 s for the portrait. Time 0 is the
-# unbroken dune. The action lasts 13 s, with the strike after the hold.
+# unbroken dune. Actions 1–4 last 13 s. Action 5 runs for 26 s.
 use stdlib::motion::inertia::{SpringTarget,inertial_follow}
 use stdlib::motion::burrow::{BurrowDrive,fitted_burrow,burrow_swing}
 use stdlib::lighting::panel_exchange::{DiffusePanel,panel_exchange}
@@ -28,6 +28,12 @@ use wgsl "clear_grains.wgsl" as empty_film
 use wgsl "reaction.wgsl" as contact
 use wgsl "berms.wgsl" as spoil
 use wgsl "turn_body.wgsl" as shaft
+use wgsl "free_arc.wgsl" as free_arc
+use wgsl "runout.wgsl" as runout
+use wgsl "leap_spine.wgsl" as leap_spine
+use wgsl "reset_slide.wgsl" as clear_slide
+use wgsl "sand_share.wgsl" as surface_share
+use wgsl "tally.wgsl" as tally
 
 param travel: f = 45.281 in -22..48
 param lean: f = 0.925 in -1.35..1.35
@@ -43,7 +49,7 @@ fn erosion() -> f { neck_wear }
 param relief: f = 0.48 in 0..1.5
 param curl: f = 0.55 in -1..1.5
 param pulse: f = 1 in 0..1.5
-fn character() -> v4 { [weathering,relief,curl,pulse] }
+fn character() -> v4 { [weathering,relief,curl,select(pulse,0.0,action>4.5)] }
 param shoulder: f = 1.018 in 0.55..1.4
 param spacing: f = 2.091 in 1..3
 param bias: f = 0.381 in 0..0.65
@@ -183,6 +189,24 @@ param mount: f = 0 in 0..6
 param mark_x: f = 0 in -480..344063
 param mark_y: f = 0 in -144..576
 param mark_z: f = 0 in -480..480
+# One smooth camera move per exposure sequence. The start frame uses
+# the original world mark. Amounts are total travel over the interval.
+struct Rail {
+  start_s: f in 0..26 = 0,
+  end_s: f in 0..26 = 26,
+  x_m: f in -100..100 = 0,
+  y_m: f in -80..80 = 0,
+  yaw_rad: f in -1.6..1.6 = 0,
+  height_m: f in -60..60 = 0,
+}
+param rail: Rail = Rail {
+  start_s: 0, end_s: 26, x_m: 0, y_m: 0, yaw_rad: 0, height_m: 0,
+}
+fn dolly(t:f) -> v4 {
+  let a=min(1.0,max(0.0,(t-rail.start_s)/max(0.001,rail.end_s-rail.start_s)))
+  let u=a*a*(3.0-2.0*a)
+  [rail.x_m*u,rail.y_m*u,rail.yaw_rad*u,rail.height_m*u]
+}
 fn tracker() -> v4 { [mount,mark_x,mark_y,mark_z] }
 fn glass() -> v4 { [focal_mm,camera_roll,pupil_x,pupil_y] }
 fn focus_plane() -> f { focus_scale }
@@ -208,7 +232,43 @@ fn stops() -> v4 { [pan,rise,sun,altitude] }
 fn mode() -> f { channel }
 
 # 0 is manual, 1 and 2 feed, 3 and 4 dive. Even takes include the camera.
-param action: f = 1 in 0..4
+param action: f = 1 in 0..5
+# Take 5 leaves an inclined face. Height, release speed, pitch and
+# aperture roll are independent of the second opening's power train.
+struct Jump {
+  height_m: f in 22..40 = 31,
+  mps: f in 14.6..19.6 = 17.8,
+  pitch_rad: f in 0.3..0.76 = 0.6,
+  roll: f in -6.3..6.3 = -2.04,
+  air_rpm: f in 0..24 = 6.6,
+  reverse: f in 0..1 = 0,
+  sag_m: f in 0..9 = 5.1,
+  airborne: f in 0..1 = 0.58,
+  launch: f in 0.1..2.5 = 1.12,
+  transfer: f in 0..2 = 0.67,
+  friction: f in 0..1.3 = 0.62,
+  leak: f in 0..1 = 0.071,
+  retain: f in 0..1 = 0.71,
+  pocket_m: f in 0..1.5 = 0.51,
+  percussion: f in 0..0.12 = 0.042,
+  fan: f in 0..1 = 0.79,
+}
+param jump: Jump = Jump {
+  height_m: 31, mps: 17.8, pitch_rad: 0.6, roll: -2.04,
+  air_rpm: 6.6, reverse: 0, sag_m: 5.1,
+  airborne: 0.58, launch: 1.12, transfer: 0.67,
+  friction: 0.62, leak: 0.071,
+  retain: 0.71, pocket_m: 0.51, percussion: 0.042, fan: 0.79,
+}
+fn spill() -> v4 { [jump.retain,jump.pocket_m,jump.percussion,jump.fan] }
+fn contact_grid() -> v4 {
+  let d = domain()
+  [select(d.x,2.0,action>4.5),d.y,d.z,d.w]
+}
+fn cliff() -> v4 { [jump.height_m,jump.mps,jump.pitch_rad,jump.roll] }
+fn spray() -> v4 { [jump.airborne,jump.launch,jump.transfer,jump.sag_m] }
+fn sleeve() -> v4 { [jump.air_rpm,shoulder,jump.friction,jump.leak] }
+
 # Power at the cutting face, relative bed density and the share of
 # the stroke drawn from the visible arch. Archive replays the old drop.
 struct Drive {
@@ -256,7 +316,7 @@ param screw: Screw = Screw {
 }
 fn helix() -> v4 { [screw.height_m,screw.pitch_m,screw.starts,screw.width] }
 fn thread_shape() -> v4 { [screw.rake,screw.cuts,screw.twin,screw.phase] }
-fn clutch() -> v4 { [screw.engage,screw.rpm,screw.grip,0] }
+fn clutch() -> v4 { [screw.engage,screw.rpm,screw.grip,jump.reverse] }
 # Store adjustments to the mechanical test. A legacy three-row Rigging
 # table has a zero-filled fourth row, with the original cutter settings.
 fn cutter() -> v4 {
@@ -275,7 +335,8 @@ param saliva: f = 0.94 in 0..2
 fn lining() -> v4 { [papillae,veins,creases,saliva] }
 param seed: f = 19 in 1..65535
 param amber: f = 1.347 in 0..2
-param stock: f = 12 in 0..13
+# 14 Sienna, 15 Salt, 16 Cinder, 17 Oasis
+param stock: f = 12 in 0..17
 param exposure: f = 0.051 in -4..4
 param strength: f = 1 in 0..1
 param grain: f = 0.518 in 0..2
@@ -433,6 +494,7 @@ fn turning(q:f,sec:f,a:v4,b:v4,route:v4,load:v4) -> v2 = wgsl(q:f,sec:f,a:v4,b:v
 fn bend(q:f,sec:f,a:v4,roll:v4) -> v2 { turning(q,sec,a,rig(),dive(),roll) }
 
 fn strike_load(site:u,sec:f,path:f,base:v2,dose:f,old:f) -> v2 = wgsl(site:u,sec:f,path:f,base:v2,dose:f,old:f) -> v2 {
+    if path>4.5 {return vec2f(0);}
     if path<=2.5 {return base;}
     if old<.5 {return select(base,vec2f(0),site!=0u);}
     let drop=480.*smoothstep(8.02,12.53,sec);
@@ -444,7 +506,7 @@ fn forcing(sec:f,weather:v4) -> v4 {
     let b=loads(sec,weather)
     let withdrawal=select(680.0,0.0,puncture().x>0.0)
     let bank=strike_load(u32(1),sec,action,volumes(u32(1),sec),withdrawal,drive.archive)
-    [force(u32(0),sec).x,b.y,b.z,bank.x]
+    [force(u32(0),sec).x,select(b.y,0.0,action>4.5),select(b.z,0.0,action>4.5),bank.x]
 }
 
 # One eighth of the expelled volume can leave with the moving mantle.
@@ -461,6 +523,8 @@ param drainage: f = 1 in 0..1
 fn coating() -> v4 { [runoff,glide,drainage,domain().w] }
 # A thin film after the first rise. Optical density and time to shed.
 param dust_coat: f = 1.776 in 0..2.8
+param swirl: f = 0 in 0..1
+fn swirl_amount() -> f { swirl }
 param shed_s: f = 0.674 in 0.06..2.7
 fn powder() -> v2 { [select(0.0,dust_coat,min(action,sand)>0.5),shed_s] }
 param flag_stops: f = 0.842 in 0..2
@@ -573,7 +637,9 @@ fn vent_box(sec:f,wind:v4,sheet:f) -> v4 = wgsl(sec:f,wind:v4,sheet:f) -> v4 {
     let dx=1.+open*(.49+.72*smoothstep(1.,1.45,wind.z));
     return vec4f(centre.x-48.*dx,-8.,centre.y-40.*dx,dx);
 }
-fn outer_box(sec:f) -> v4 { vent_box(sec,weather(),curtain) }
+fn outer_box(sec:f) -> v4 {
+    select(vent_box(sec,weather(),curtain),[-60.0,-8.0,-48.0,1.2],action>4.5)
+}
 param exchange: f = 0.418 in 0..1
 param absorption: f = 0.85 in 0.29..2.9
 param return_gain: f = 0.251 in 0..4
@@ -660,6 +726,7 @@ struct Channel { centre:v4, direction:v4, side:v4 }
 struct RingLoad { centre:v4, slice:v4 }
 struct Ejection { start: v4, velocity: v4, record: v4 }
 struct Setting { value: v4 }
+struct LeapState { curve: v4, socket: v4, cut: v4, load: v4, beat: v4, bearing: v4, impact: v4, sleeve: v4 }
 struct Reaction { nose: v4, back: v4, bore: v4, geometry: v4 }
 struct Mote { p: v4, d: v4 }
 struct Beam { source: u, shade: u }
@@ -682,12 +749,12 @@ schedule Main {
       profiles: profiles,structure: structure,hood: hood,arch_support: arch_support,rugae: "rugae.wgsl",helix: helix,thread_shape: thread_shape,dentition: dentition,
       sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl",deposit: "deposit.wgsl")
   }
-  table(Rigging,row: Setting,capacity: 7)
+  table(Rigging,row: Setting,capacity: 10)
   table(BoreLog,row: Reaction,capacity: 313)
   table(Shaft,row: Setting,capacity: 313)
   pass read_controls reads [FrameUniform] writes [Rigging] {
     dispatch("rigging.wgsl","collect",1,motor: motor,cutter: cutter,stage: stage,valves: valves,form: build_form,roll: arch_motion,dive: dive,
-      helix: helix,thread_shape: thread_shape,clutch: clutch)
+      helix: helix,thread_shape: thread_shape,clutch: clutch,cliff: cliff,spray: spray,sleeve: sleeve)
   }
   pass support_load reads [FrameUniform,Rigging] writes [BoreLog,Shaft] {
     dispatch(contact::solve,1)
@@ -703,21 +770,42 @@ schedule Main {
   pass turn_shaft reads [FrameUniform,Shaft] writes [BurrowSpine] {
     dispatch(shaft::rotate,788)
   }
+  table(FlightStamp,row: Setting,capacity: 43)
+  table(LandingGrid,row: PrintRow,capacity: 961849)
+  table(Flights,row: Ejection,capacity: 147456)
+  pass wind_changed reads [FrameUniform,Rigging] writes [FlightStamp] {
+    dispatch("weather_key.wgsl","mark",1,span: tongue_span,bracing: bracing,softness: spread_softness,hook: hook,stroke: stroke,powder: powder,pump: pump,roll: arch_motion,puncture: puncture,capture: capture_layer,intake: intake,stance: planting,sheet: sheet_launch,separation: separation,coating: coating,contact: contact_scale,domain: contact_grid,spill: spill,weather: weather,rest: rest_pose,rig: rig,dive: dive,push: push,proportions: proportions,body: body,bands: bands,contour: contour,flex: flex,replacement: replacement,
+      stage: stage,valves: valves,form: build_form,character: character,wear: erosion,profiles: profiles,structure: structure,hood: hood,arch_support: arch_support,flight: flight,dentition: dentition,mixing: blend_beds,surge: surge,rebound: rebound)
+  }
+  table(Flanks,row: Setting,capacity: 96)
+  table(Crossing,row: LeapState,capacity: 313)
+  pass measure_flanks reads [FrameUniform,FlightStamp] writes [Flanks] {
+    dispatch("flanks.wgsl","measure",96,rugae: "rugae.wgsl",helix: helix,thread_shape: thread_shape,
+      arch_support: arch_support,valves: valves,traction: "../../stdlib/physics/screw_traction.wgsl")
+  }
   table(SpringTargets,row: SpringTarget,capacity: 939)
   table(RimTrace,row: Setting,capacity: 18780)
+  pass fly_free reads [FrameUniform,Rigging,FlightStamp] writes [BurrowSpine] {
+    dispatch(free_arc::sample_free,324)
+  }
+  pass sample_front reads [FrameUniform,BurrowSpine,FlightStamp] writes [SpringTargets,RimTrace] {
+    dispatch("feelers.wgsl","touch",6336,mounts: "mounts.wgsl",scarp: "scarp.wgsl",
+      noise: "../../stdlib/noise/value3.wgsl",deposit: "deposit.wgsl",mode: mode,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,
+      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",fitted: "fitted.wgsl",anatomy: "anatomy.wgsl",sector: "../../stdlib/motion/spread_sector.wgsl",span: tongue_span,bracing: bracing,hook: hook,entry: "entry.wgsl",burrow_entry: "../../stdlib/motion/burrow_entry.wgsl",band: "band.wgsl",peristalsis: "../../stdlib/motion/peristalsis.wgsl",pump: pump,ovalize: "../../stdlib/motion/ovalize.wgsl",proportions: proportions,body: body,bands: bands,replacement: replacement,contour: contour,
+      flex: flex,profiles: profiles,structure: structure,hood: hood,arch_support: arch_support,rugae: "rugae.wgsl",helix: helix,thread_shape: thread_shape,dentition: dentition)
+  }
+  pass traverse_dune reads [FrameUniform,Rigging,FlightStamp,Flanks,RimTrace] writes [Crossing] {
+    dispatch(runout::traverse,1)
+  }
+  pass align_plates reads [FrameUniform,Rigging,Crossing] writes [BurrowSpine] {
+    dispatch(leap_spine::place,314)
+  }
   pass sample_motion reads [FrameUniform,BurrowSpine] writes [SpringTargets,RimTrace] {
     dispatch("mounts.wgsl","tips",15,mode: mode,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",fitted: "fitted.wgsl",anatomy: "anatomy.wgsl",sector: "../../stdlib/motion/spread_sector.wgsl",span: tongue_span,bracing: bracing,hook: hook,entry: "entry.wgsl",burrow_entry: "../../stdlib/motion/burrow_entry.wgsl",band: "band.wgsl",peristalsis: "../../stdlib/motion/peristalsis.wgsl",pump: pump,ovalize: "../../stdlib/motion/ovalize.wgsl",proportions: proportions,body: body,bands: bands,replacement: replacement,contour: contour,
       flex: flex,profiles: profiles,structure: structure,hood: hood,arch_support: arch_support,rugae: "rugae.wgsl",helix: helix,thread_shape: thread_shape,dentition: dentition)
   }
   inertial_follow(3,313,24)
-  table(FlightStamp,row: Setting,capacity: 39)
-  table(LandingGrid,row: PrintRow,capacity: 961849)
-  table(Flights,row: Ejection,capacity: 147456)
-  pass wind_changed reads [FrameUniform,Rigging] writes [FlightStamp] {
-    dispatch("weather_key.wgsl","mark",1,span: tongue_span,bracing: bracing,softness: spread_softness,hook: hook,stroke: stroke,powder: powder,pump: pump,roll: arch_motion,puncture: puncture,capture: capture_layer,intake: intake,stance: planting,sheet: sheet_launch,separation: separation,coating: coating,contact: contact_scale,domain: domain,weather: weather,rest: rest_pose,rig: rig,dive: dive,push: push,proportions: proportions,body: body,bands: bands,contour: contour,flex: flex,replacement: replacement,
-      stage: stage,valves: valves,form: build_form,character: character,wear: erosion,profiles: profiles,structure: structure,hood: hood,arch_support: arch_support,flight: flight,dentition: dentition,mixing: blend_beds,surge: surge,rebound: rebound)
-  }
   pass empty_grid reads [FrameUniform,FlightStamp] writes [LandingGrid] {
     dispatch(empty_bed::clear_landings,7515)
   }
@@ -895,6 +983,48 @@ schedule Main {
     dispatch("../../stdlib/physics/sand_patch.wgsl","settle",1,relax: "../../stdlib/physics/sand_relax.wgsl",domain: domain,controls: weather,loads: forcing,
       library: "deposit.wgsl",source: "sprinkling.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
+  # 101 axial stations by 80 sectors, sampled at 12 Hz for take 5.
+  table(SkinTrace,row: Setting,capacity: 2729360)
+  pass trace_mantle reads [FrameUniform,FlightStamp,BurrowSpine,SpringLag] writes [SkinTrace] {
+    dispatch("skin_trace.wgsl","mark_skin",21324,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,
+      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",fitted: "fitted.wgsl",anatomy: "anatomy.wgsl",sector: "../../stdlib/motion/spread_sector.wgsl",span: tongue_span,bracing: bracing,hook: hook,entry: "entry.wgsl",burrow_entry: "../../stdlib/motion/burrow_entry.wgsl",band: "band.wgsl",peristalsis: "../../stdlib/motion/peristalsis.wgsl",pump: pump,ovalize: "../../stdlib/motion/ovalize.wgsl",proportions: proportions,body: body,bands: bands,replacement: replacement,contour: contour,
+      lag: "../../stdlib/motion/inertia_sample.wgsl",follow: "follow_tip.wgsl",flex: flex,profiles: profiles,
+      structure: structure,hood: hood,arch_support: arch_support,rugae: "rugae.wgsl",helix: helix,thread_shape: thread_shape,dentition: dentition)
+  }
+  table(Driver,row: PrintRow,capacity: 961536)
+  table(Sling,row: Setting,capacity: 147456)
+  table(Shove,row: Trace,capacity: 961536)
+  table(Slide,row: PrintRow,capacity: 961536)
+  table(Landed,row: PrintRow,capacity: 315)
+  table(Chambers,row: PrintRow,capacity: 961536)
+  table(Quota,row: PrintRow,capacity: 313)
+  table(Issued,row: PrintRow,capacity: 313)
+  pass reset_slide reads [FrameUniform,FlightStamp] writes [Shove,Slide,Landed,Driver] {
+    dispatch(clear_slide::clear,7512)
+  }
+  pass move_flanks reads [FrameUniform,FlightStamp,SkinTrace] writes [Shove,Driver] {
+    dispatch("sand_shear.wgsl","sweep_skin",21060,impulse: "grain_impulse.wgsl",swept: "../../stdlib/physics/swept_face.wgsl",
+      scarp: "scarp.wgsl",noise: "../../stdlib/noise/value3.wgsl",deposit: "deposit.wgsl")
+  }
+  pass strike_face reads [FrameUniform,FlightStamp,Crossing] writes [Shove,Driver] {
+    dispatch("shock.wgsl","percussion",7512,impulse: "grain_impulse.wgsl",noise: "../../stdlib/noise/value3.wgsl",
+      percussion: "../../stdlib/physics/impact_energy.wgsl")
+  }
+  pass move_sand reads [FrameUniform,FlightStamp,Shove] writes [Slide,Chambers,Quota] {
+    dispatch(surface_share::share,313)
+  }
+  pass count_clods reads [FrameUniform,FlightStamp,Quota] writes [Issued] {
+    dispatch(tally::sum_air,1)
+  }
+  pass throw_sand reads [FrameUniform,FlightStamp,Shove,Chambers,Issued,SandHistory,Driver,SkinTrace] writes [Flights,Slide,Landed,Sling] {
+    dispatch("leap_spray.wgsl","cast_spray",1152,pocket: "pocket.wgsl",scarp: "scarp.wgsl",noise: "../../stdlib/noise/value3.wgsl",
+      deposit: "deposit.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",disperse: "disperse.wgsl",
+      drag: "../../stdlib/physics/sand_drag.wgsl")
+  }
+  pass settle_slope reads [FrameUniform,FlightStamp,Slide] writes [SandPatch] {
+    dispatch("slope_settle.wgsl","settle",1,scarp: "scarp.wgsl",noise: "../../stdlib/noise/value3.wgsl",
+      deposit: "deposit.wgsl",relax: "../../stdlib/physics/sand_relax.wgsl")
+  }
   table(LateGrid,row: PrintRow,capacity: 983040)
   table(Rain,row: Setting,capacity: 122880)
   table(LateBed,row: SandCell,capacity: 986112)
@@ -932,16 +1062,20 @@ schedule Main {
   table(Pebbles,row: PrintRow,capacity: 983040)
   table(AirGrains,row: Mote,capacity: 221184)
   table(HazeField,row: Beam,capacity: 4259843)
-  pass clear_air reads [FrameUniform] writes [DustDensity,Pebbles] {
+  table(Brush,row: Beam,capacity: 8720)
+  pass clear_air reads [FrameUniform] writes [DustDensity,Pebbles,Brush] {
     dispatch(empty_air::clear_air,3840)
   }
-  pass drift reads [FrameUniform,SandHistory,BurrowSpine,SandPatch,Flights,Backwash,Detour] writes [DustDensity,AirGrains] {
-    dispatch("transit.wgsl","transit",1152,detour: "detour.wgsl",phase: "phase.wgsl",mass: "cloud_mass.wgsl",stage: stage,valves: valves,clouds: fog_settings,feeding: feeding,current: current,
+  pass drift reads [FrameUniform,SandHistory,BurrowSpine,SandPatch,Flights,Backwash,Detour,SkinTrace,Sling] writes [DustDensity,AirGrains,Brush] {
+    dispatch("transit.wgsl","transit",1152,powder: powder,pocket: "pocket.wgsl",detour: "detour.wgsl",phase: "phase.wgsl",mass: "cloud_mass.wgsl",stage: stage,valves: valves,clouds: fog_settings,feeding: feeding,current: current,
       separation: separation,disperse: "disperse.wgsl",drag: "../../stdlib/physics/sand_drag.wgsl",
       surge: surge,path_shift: "path_shift.wgsl",knots: "../../stdlib/physics/sand_knots.wgsl",suspend: "suspend.wgsl",
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",plume: plume,outer: outer_box,grid: "voxel.wgsl",
       domain: domain,weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
       terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
+  }
+  pass coat_sleeve reads [FrameUniform,FlightStamp,Brush,SkinTrace] writes [FilmState] {
+    dispatch("turn_film.wgsl","stain",1178,powder: powder)
   }
   pass scuff reads [FrameUniform,SandHistory,SandPatch,Pressure] writes [DustDensity,AirGrains] {
     dispatch("scuff.wgsl","scuff",576,suspend: "suspend.wgsl",mass: "cloud_mass.wgsl",stage: stage,valves: valves,clouds: fog_settings,current: current,
@@ -982,11 +1116,11 @@ schedule Main {
     dispatch("lut.wgsl","bake_print",562,film: film,stock: "stock.wgsl")
   }
   pass bend reads [FrameUniform,SandHistory,BurrowSpine,SandPatch,SpringLag,Tension,LateBed] writes [Shell] {
-    dispatch("sculpt.wgsl","sculpt",3269,after: "late_sample.wgsl",capture: capture_layer,plant: "spread_lip.wgsl",softness: spread_softness,membrane: "membrane.wgsl",settle: "settle.wgsl",sag: lip_sag,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,feeding: feeding,
+    dispatch("sculpt.wgsl","sculpt",3269,scarp: "scarp.wgsl",cliff: cliff,after: "late_sample.wgsl",capture: capture_layer,plant: "spread_lip.wgsl",softness: spread_softness,membrane: "membrane.wgsl",settle: "settle.wgsl",sag: lip_sag,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,feeding: feeding,
       landscape: "landscape.wgsl",country: country,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",fitted: "fitted.wgsl",anatomy: "anatomy.wgsl",sector: "../../stdlib/motion/spread_sector.wgsl",span: tongue_span,bracing: bracing,hook: hook,entry: "entry.wgsl",burrow_entry: "../../stdlib/motion/burrow_entry.wgsl",band: "band.wgsl",peristalsis: "../../stdlib/motion/peristalsis.wgsl",pump: pump,ovalize: "../../stdlib/motion/ovalize.wgsl",proportions: proportions,body: body,bands: bands,replacement: replacement,contour: contour,
       lag: "../../stdlib/motion/inertia_sample.wgsl",follow: "follow_tip.wgsl",flex: flex,profiles: profiles,structure: structure,hood: hood,arch_support: arch_support,rugae: "rugae.wgsl",helix: helix,thread_shape: thread_shape,dentition: dentition,
-      domain: domain,weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
+      domain: contact_grid,weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
       terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
   table(Meal,row: Setting,capacity: 512)
@@ -1022,7 +1156,7 @@ schedule Main {
   quad_bvh(Shell,"patches.wgsl",1024,trace_options)
   table(ViewFrame,row: Setting,capacity: 6)
   pass compose reads [FrameUniform,Shell,BurrowSpine,AirGrains,CrumbMotes] writes [ViewFrame] {
-    dispatch("compose.wgsl","place",1,lens: lens,stops: stops,stage: stage,valves: valves,
+    dispatch("compose.wgsl","place",1,dolly: dolly,lens: lens,stops: stops,stage: stage,valves: valves,
       integration: integration,aperture: "../../stdlib/post/aperture.wgsl",sensor: sensor_shift,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",orbit: "orbit.wgsl",entry: "entry.wgsl",burrow_entry: "../../stdlib/motion/burrow_entry.wgsl",proportions: proportions,
       chart: "charts.wgsl",mark: tracker,glass: glass,focus: focus_plane,level: level_eye,bed: "ground_height.wgsl")
@@ -1058,10 +1192,10 @@ schedule Main {
   # The first two volumes in HazeField remain available to the surfaces.
   # During diffusion the unwritten fine volume is scratch space. Light it
   # only after reading all the sources into their own world-space grid.
-  table(AirFrame,row: Setting,capacity: 5)
+  table(AirFrame,row: Setting,capacity: 7)
   table(FineDust,row: Concentration,capacity: 3276800)
-  pass align_cloud reads [FrameUniform,DustDensity] writes [AirFrame,HazeField] {
-    dispatch("supply.wgsl","supply",1,stage: stage,flow: dispersion,plume: plume,outer: outer_box,grid: "voxel.wgsl",
+  pass align_cloud reads [FrameUniform,DustDensity,BurrowSpine] writes [AirFrame,HazeField] {
+    dispatch("supply.wgsl","supply",1,swirl: swirl_amount,helix: helix,thread_shape: thread_shape,stage: stage,flow: dispersion,plume: plume,outer: outer_box,grid: "voxel.wgsl",
       weather: weather,clouds: fog_settings,fray: breakup,current: wind_path,noise: "../../stdlib/noise/value3.wgsl",deposit: "deposit.wgsl")
   }
   pass diffuse_x reads [FrameUniform,AirFrame,DustDensity] writes [HazeField] {
@@ -1073,7 +1207,7 @@ schedule Main {
   pass diffuse_z reads [FrameUniform,AirFrame,DustDensity] writes [HazeField] {
     dispatch(smooth_grains::along_z,3840)
   }
-  pass gather_fines reads [FrameUniform,AirFrame,HazeField] writes [FineDust] {
+  pass gather_fines reads [FrameUniform,AirFrame,HazeField,BurrowSpine] writes [FineDust] {
     dispatch(lift_cloud::lift_off,25600)
   }
   pass cast_through_fines reads [FrameUniform,AirFrame,FineDust,SunMap] writes [HazeField] {

@@ -31,7 +31,8 @@ fn ring_settings()->vec2f{return {{BANDS}}();}
     if i>=939u {return;}
     let valve=i/313u;
     let tick=i%313u;
-    let t=f32(tick)/24.;
+    let dilate=select(1.,2.,leaping());
+    let t=dilate*f32(tick)/24.;
     let pose=fitted_pose(tick+1u,t);
     let jaw=pose.jaw;
     if {{MODE}}()==56. {
@@ -47,5 +48,5 @@ fn ring_settings()->vec2f{return {{BANDS}}();}
     let p=tissue(a,edge,edge,0.,0.,pose).pos.xyz;
     let setup={{FLEX}}();
     let hz=setup.y*vec3f(.78,1.37,1.06)[valve];
-    SpringTargets[i]=SpringTarget(vec4f(p,hz),vec4f(0,-9.81,0,setup.z));
+    SpringTargets[i]=SpringTarget(vec4f(p,hz*dilate),vec4f(0,-9.81*dilate*dilate,0,setup.z));
 }

@@ -1,5 +1,7 @@
 # Salt Maw
 
+[The Crossing](../../out/sandworm_atlas/flight.html) · [Film and LUTs in one file](../../out/sandworm_atlas/Fossil-Flight.html) · [Study wall](../../out/sandworm_atlas/flight-studies.html) · [Eight camera moves](crossing.json) · [Render notes](../../tools/loft-verify/salt_maw/CROSSING.md)
+
 [Early and current portraits](../../out/sandworm_atlas/gallery.html) · [Portable HTML](../../out/sandworm_atlas/Salt-Maw.html) · [Art direction](NORTH_STAR.md) · [Study notes](RESEARCH.md) · [Results](../../out/sandworm_atlas/trail.html)
 
 Three tongues around a dark throat. Keep the recessed rows of enamel quiet. Save the brightest light for the sky at the horizon and the wet edge of the high tongue.
