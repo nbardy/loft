@@ -1,0 +1,194 @@
+{
+  "scene": "scenes/salt_maw/cone.loft",
+  "out_dir": "out/sandworm_atlas/tunnel",
+  "steps": [
+    {
+      "id": "broadside",
+      "tool": "render",
+      "gate": true,
+      "args": {
+        "out": "broadside.webp",
+        "size": "960x540",
+        "t": 2.48,
+        "cols": 2,
+        "live": {
+          "yaw": -0.34,
+          "azimuth": 0.79,
+          "zoom": 1
+        },
+        "sheet": [
+          {
+            "label": "Sliding field",
+            "live": {
+              "wake.model": 0
+            }
+          },
+          {
+            "label": "Fibre",
+            "live": {
+              "wake.model": 1
+            }
+          },
+          {
+            "label": "Collar",
+            "live": {
+              "wake.model": 2
+            }
+          },
+          {
+            "label": "Cells",
+            "live": {
+              "wake.model": 3
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "opening",
+      "tool": "render",
+      "gate": true,
+      "after": [
+        "broadside"
+      ],
+      "args": {
+        "out": "opening.webp",
+        "size": "960x540",
+        "t": 2.48,
+        "cols": 2,
+        "live": {
+          "yaw": -1.06,
+          "azimuth": 1.32,
+          "zoom": 1.19
+        },
+        "sheet": [
+          {
+            "label": "Sliding field",
+            "live": {
+              "wake.model": 0
+            }
+          },
+          {
+            "label": "Fibre",
+            "live": {
+              "wake.model": 1
+            }
+          },
+          {
+            "label": "Collar",
+            "live": {
+              "wake.model": 2
+            }
+          },
+          {
+            "label": "Cells",
+            "live": {
+              "wake.model": 3
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "astern",
+      "tool": "render",
+      "gate": true,
+      "after": [
+        "opening"
+      ],
+      "args": {
+        "out": "astern.webp",
+        "size": "960x540",
+        "t": 2.48,
+        "cols": 2,
+        "live": {
+          "yaw": 1.17,
+          "azimuth": 0.46,
+          "zoom": 1.07
+        },
+        "sheet": [
+          {
+            "label": "Sliding field",
+            "live": {
+              "wake.model": 0
+            }
+          },
+          {
+            "label": "Fibre",
+            "live": {
+              "wake.model": 1
+            }
+          },
+          {
+            "label": "Collar",
+            "live": {
+              "wake.model": 2
+            }
+          },
+          {
+            "label": "Cells",
+            "live": {
+              "wake.model": 3
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "rake",
+      "tool": "render",
+      "gate": true,
+      "after": [
+        "astern"
+      ],
+      "args": {
+        "out": "rake.webp",
+        "size": "960x540",
+        "t": 2.48,
+        "cols": 2,
+        "live": {
+          "yaw": -0.54,
+          "azimuth": 1.66,
+          "zoom": 1.54
+        },
+        "sheet": [
+          {
+            "label": "Sliding field",
+            "live": {
+              "wake.model": 0
+            }
+          },
+          {
+            "label": "Fibre",
+            "live": {
+              "wake.model": 1
+            }
+          },
+          {
+            "label": "Collar",
+            "live": {
+              "wake.model": 2
+            }
+          },
+          {
+            "label": "Cells",
+            "live": {
+              "wake.model": 3
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "trail",
+      "tool": "trail",
+      "after": [
+        "rake"
+      ],
+      "args": {
+        "out": "trail.html",
+        "title": "Salt Maw · Breaking the cone"
+      }
+    }
+  ]
+}

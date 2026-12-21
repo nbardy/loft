@@ -1,0 +1,12 @@
+# One contact, motor on/off and a change of bed. Seed Rigging via
+# loft-tools dump --tables, or use story.loft to populate it from live controls.
+use wgsl "reaction.wgsl" as contact
+struct Setting { value: v4 }
+struct Reaction { nose: v4, back: v4, bore: v4, geometry: v4 }
+schedule Main {
+  table(Rigging,row: Setting,capacity: 3)
+  table(BoreLog,row: Reaction,capacity: 313)
+  pass support_load reads [FrameUniform,Rigging] writes [BoreLog] {
+    dispatch(contact::solve,1)
+  }
+}

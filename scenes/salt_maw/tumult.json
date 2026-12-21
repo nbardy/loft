@@ -1,0 +1,334 @@
+{
+  "scene": "scenes/salt_maw/story.loft",
+  "out_dir": "out/sandworm_atlas/tumult",
+  "steps": [
+    {
+      "id": "rise",
+      "tool": "render",
+      "gate": true,
+      "args": {
+        "out": "rise.webp",
+        "t": 1.92,
+        "size": "960x540",
+        "cols": 2,
+        "live": {
+          "mount": 4,
+          "mark_x": 1.5,
+          "mark_y": 12.51,
+          "mark_z": 1.1,
+          "yaw": -0.56,
+          "elevation": 0.017,
+          "pan": 0,
+          "rise": 0,
+          "height": 52.2,
+          "focal_mm": 41.3,
+          "eye_m": 8.98,
+          "tripod_m": 4.07,
+          "ejecta": 1.19,
+          "throw_m": 25.46,
+          "tear": 0.319,
+          "fines": 0.17,
+          "sheet_lead": 0.48,
+          "sheet_lift": 0.177,
+          "sheet_turn": 0.71,
+          "sheet_push_s": 0.506,
+          "sheet_bounce": 0.352,
+          "settle_mps": 9.813,
+          "cling": 0.168,
+          "carry": 0.061,
+          "winnow": 0.091,
+          "opacity": 1.08,
+          "stock": 12,
+          "exposure": 0,
+          "grain": 0.46,
+          "altitude": 0.22,
+          "sun": 0.64,
+          "foredune": 0.37,
+          "dune_shift": -19,
+          "dust": 0.92,
+          "backlight": 1.56,
+          "wake.opacity": 1.44,
+          "wake.width": 0.71,
+          "wake.speed": 0.87
+        },
+        "sheet": [
+          {
+            "label": "Fibre",
+            "live": {
+              "wake.model": 1
+            }
+          },
+          {
+            "label": "Collar",
+            "live": {
+              "wake.model": 2
+            }
+          },
+          {
+            "label": "Cells",
+            "live": {
+              "wake.model": 3
+            }
+          },
+          {
+            "label": "Combined",
+            "live": {
+              "wake.model": 4
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "arc",
+      "tool": "render",
+      "gate": true,
+      "after": [
+        "rise"
+      ],
+      "args": {
+        "out": "arc.webp",
+        "t": 2.35,
+        "size": "960x540",
+        "cols": 2,
+        "live": {
+          "mount": 4,
+          "mark_x": 4.3,
+          "mark_y": 16.5,
+          "mark_z": 1.1,
+          "yaw": -0.56,
+          "elevation": 0.017,
+          "pan": 0,
+          "rise": 0,
+          "height": 59.7,
+          "focal_mm": 41.3,
+          "eye_m": 8.98,
+          "tripod_m": 4.07,
+          "ejecta": 1.19,
+          "throw_m": 25.46,
+          "tear": 0.319,
+          "fines": 0.17,
+          "sheet_lead": 0.48,
+          "sheet_lift": 0.177,
+          "sheet_turn": 0.71,
+          "sheet_push_s": 0.506,
+          "sheet_bounce": 0.352,
+          "settle_mps": 9.813,
+          "cling": 0.168,
+          "carry": 0.061,
+          "winnow": 0.091,
+          "opacity": 1.08,
+          "stock": 13,
+          "exposure": 0,
+          "grain": 0.46,
+          "altitude": 0.22,
+          "sun": 0.64,
+          "foredune": 0.37,
+          "dune_shift": -19,
+          "dust": 0.92,
+          "backlight": 1.56,
+          "wake.opacity": 1.44,
+          "wake.width": 0.71,
+          "wake.speed": 0.87
+        },
+        "sheet": [
+          {
+            "label": "Fibre",
+            "live": {
+              "wake.model": 1
+            }
+          },
+          {
+            "label": "Collar",
+            "live": {
+              "wake.model": 2
+            }
+          },
+          {
+            "label": "Cells",
+            "live": {
+              "wake.model": 3
+            }
+          },
+          {
+            "label": "Combined",
+            "live": {
+              "wake.model": 4
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "close",
+      "tool": "render",
+      "gate": true,
+      "after": [
+        "arc"
+      ],
+      "args": {
+        "out": "close.webp",
+        "t": 2.6,
+        "size": "960x540",
+        "cols": 2,
+        "live": {
+          "mount": 4,
+          "mark_x": -6.5,
+          "mark_y": 10.4,
+          "mark_z": 1.1,
+          "yaw": 0.28,
+          "elevation": 0.127,
+          "pan": 0,
+          "rise": 0,
+          "height": 31.4,
+          "focal_mm": 41.3,
+          "eye_m": 8.98,
+          "tripod_m": 4.07,
+          "ejecta": 1.19,
+          "throw_m": 25.46,
+          "tear": 0.319,
+          "fines": 0.17,
+          "sheet_lead": 0.48,
+          "sheet_lift": 0.177,
+          "sheet_turn": 0.71,
+          "sheet_push_s": 0.506,
+          "sheet_bounce": 0.352,
+          "settle_mps": 9.813,
+          "cling": 0.168,
+          "carry": 0.061,
+          "winnow": 0.091,
+          "opacity": 1.08,
+          "stock": 12,
+          "exposure": 0,
+          "grain": 0.46,
+          "altitude": 0.22,
+          "sun": 0.64,
+          "foredune": 0.37,
+          "dune_shift": -19,
+          "dust": 0.92,
+          "backlight": 1.56,
+          "wake.opacity": 1.44,
+          "wake.width": 0.71,
+          "wake.speed": 0.87
+        },
+        "sheet": [
+          {
+            "label": "Fibre",
+            "live": {
+              "wake.model": 1
+            }
+          },
+          {
+            "label": "Collar",
+            "live": {
+              "wake.model": 2
+            }
+          },
+          {
+            "label": "Cells",
+            "live": {
+              "wake.model": 3
+            }
+          },
+          {
+            "label": "Combined",
+            "live": {
+              "wake.model": 4
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "clear",
+      "tool": "render",
+      "gate": true,
+      "after": [
+        "close"
+      ],
+      "args": {
+        "out": "clear.webp",
+        "t": 2.83,
+        "size": "960x540",
+        "cols": 2,
+        "live": {
+          "mount": 4,
+          "mark_x": 4.72,
+          "mark_y": 22.86,
+          "mark_z": 1.1,
+          "yaw": -0.2,
+          "elevation": -0.05,
+          "pan": 0,
+          "rise": 0,
+          "height": 63.7,
+          "focal_mm": 41.3,
+          "eye_m": 8.98,
+          "tripod_m": 4.07,
+          "ejecta": 1.19,
+          "throw_m": 25.46,
+          "tear": 0.319,
+          "fines": 0.17,
+          "sheet_lead": 0.48,
+          "sheet_lift": 0.177,
+          "sheet_turn": 0.71,
+          "sheet_push_s": 0.506,
+          "sheet_bounce": 0.352,
+          "settle_mps": 9.813,
+          "cling": 0.168,
+          "carry": 0.061,
+          "winnow": 0.091,
+          "opacity": 1.08,
+          "stock": 13,
+          "exposure": 0,
+          "grain": 0.46,
+          "altitude": 0.22,
+          "sun": 0.64,
+          "foredune": 0.37,
+          "dune_shift": -19,
+          "dust": 0.92,
+          "backlight": 1.56,
+          "wake.opacity": 1.44,
+          "wake.width": 0.71,
+          "wake.speed": 0.87
+        },
+        "sheet": [
+          {
+            "label": "Fibre",
+            "live": {
+              "wake.model": 1
+            }
+          },
+          {
+            "label": "Collar",
+            "live": {
+              "wake.model": 2
+            }
+          },
+          {
+            "label": "Cells",
+            "live": {
+              "wake.model": 3
+            }
+          },
+          {
+            "label": "Combined",
+            "live": {
+              "wake.model": 4
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "trail",
+      "tool": "trail",
+      "after": [
+        "clear"
+      ],
+      "args": {
+        "out": "trail.html",
+        "title": "Salt Maw · Dust around the rising head"
+      }
+    }
+  ]
+}

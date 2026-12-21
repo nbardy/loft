@@ -267,7 +267,10 @@ fn mantle(turn:f32,y:f32,pose:Pose)->Node {
         // Row 85 is the lower boundary of the wet grit chart. Moving
         // those samples would let a marked rivulet slide under its grit.
         let tunnel=({{PROPORTIONS}}().y-7.)*(1.-smoothstep(0.,85.,y));
-        let q=original-max(0.,pose.arc.x-48.)*(1.-smoothstep(-55.,-17.,original))-tunnel;
+        // Spend the existing buried approach before extending the chart.
+        // Adding all travel after metre 48 stretched the visible rear rings.
+        let spare=48.+({{PROPORTIONS}}().y-7.);
+        let q=original-max(0.,pose.arc.x-spare)*(1.-smoothstep(0.,85.,y))-tunnel;
         let s=q+(edge-9.)*smoothstep(-6.,9.,q);
         return tissue(a,s,edge,1.,0.,pose);
     }

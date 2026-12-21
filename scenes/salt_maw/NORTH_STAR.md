@@ -20,6 +20,8 @@
 * Grow the rings around a bent spine. Put fine abrasion on exposed steps, rounded compression folds on the wet tongue, thin translucent wear along the edge and enamel under the lip. Hide the repetitive detail in the distance.
 * Anticipate with a lifting dune. Break through with delayed jaw opening. Give the crown time to overtake the body. Let a curtain of sand finish its arc after the head slows. For feeding, pull grains down the bank and let them pass behind the near lip before the throat contracts.
 * Cut a quiet portrait and a wide action shot. Reject a shot if the sand could be mistaken for smoke pasted over the animal or if the teeth dominate the thumbnail.
+* Keep the depth of the earlier three-dimensional dust. Watch one narrow streak leave the rim. A cross-section of noise should travel down a bending fibre, roll over under its own shadow and finally tear into streaks with clear air between them. Use the [moving cone](../../out/sandworm_atlas/wind.html) to compare ideas. On the animal trace the bright curl back to a real source of thrown sand. Keep the brightest rim of the lip legible through that movement.
+* Preserve all [four print options](../../out/sandworm_atlas/looks/trail.html) for the whole image. Camera, Silver, Azurite and Umber share the same sun, exposure, diffusion and grain. The first reference remains the test of warmth against darkness.
 
 ## Study order and predictions
 

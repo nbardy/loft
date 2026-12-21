@@ -11,6 +11,7 @@ use stdlib::materials::scatter_sheet::{SheetPoint,scatter_sheet}
 use stdlib::physics::sand_bed::{sand_bed}
 use stdlib::physics::sand_patch::{receiving_patch,SandCell}
 use self::sediment::{blend_beds,domain,weather,volumes,loads}
+use self::draft::{wake_volume,dispersion}
 use wgsl "rise.wgsl" as outcrop
 use wgsl "arrival.wgsl" as arrival
 use wgsl "snug.wgsl" as snug
@@ -22,6 +23,8 @@ use wgsl "clear_crumbs.wgsl" as empty_lip
 use wgsl "late_clear.wgsl" as empty_return
 use wgsl "clear_air.wgsl" as empty_air
 use wgsl "clear_grains.wgsl" as empty_film
+use wgsl "reaction.wgsl" as contact
+use wgsl "berms.wgsl" as spoil
 
 param travel: f = 45.281 in -22..48
 param lean: f = 0.925 in -1.35..1.35
@@ -199,6 +202,16 @@ fn mode() -> f { channel }
 
 # 0 is manual, 1 and 2 feed, 3 and 4 dive. Even takes include the camera.
 param action: f = 1 in 0..4
+# Power at the cutting face, relative bed density and the share of
+# the stroke drawn from the visible arch. Archive replays the old drop.
+struct Drive {
+  power_mw: f in 0..7000 = 1750,
+  packing: f in 0..1 = 0.69,
+  pull: f in 0..1 = 0.69,
+  archive: f in 0..1 = 0,
+}
+param drive: Drive = Drive { power_mw: 1750, packing: 0.69, pull: 0.69, archive: 0 }
+fn motor() -> v4 { [drive.power_mw,drive.packing,drive.pull,drive.archive] }
 param sand: f = 1 in 0..1
 param dust: f = 0.53 in 0..2
 param ejecta: f = 0.12 in 0..2
@@ -221,6 +234,7 @@ param brush: f = 6 in 1..18
 fn ink() -> f { edition }
 fn emulsion_settings() -> v4 { [edition,grain,diffusion,brush] }
 fn stage() -> v4 { [action,sand,dust,ejecta] }
+fn desert() -> v4 { [0,0,0,0] }
 fn finish() -> v4 { [detail,wet,seed,amber] }
 fn film() -> v4 { [stock,exposure,strength,grain] }
 fn donors() -> ContinuumState { tissue_inputs(u32(floor(seed+0.5))) }
@@ -334,9 +348,10 @@ fn advancing(sec:f,playing:f,rest:v4,route:v4,entry:v2) -> v4 = wgsl(sec:f,playi
 fn rest_pose() -> v4 { [travel,lean,crown,pitch] }
 fn rig() -> v4 { [bow,bank,sway,action] }
 fn arc(sec:f) -> v4 { advancing(sec,action,rest_pose(),dive(),[tunnel_m,reach*(1.0+bias)]) }
-fn support(sec:f,playing:f,route:v4) -> v2 = wgsl(sec:f,playing:f,route:v4) -> v2 {
+fn support(sec:f,playing:f,route:v4,old:f) -> v2 = wgsl(sec:f,playing:f,route:v4,old:f) -> v2 {
     if playing<=2.5 {return vec2f(0);}
-    return vec2f(1.1*smoothstep(4.56,6.56,sec),-(14.4+route.z)*smoothstep(8.02,12.53,sec));
+    let y=select(0.,-(14.4+route.z)*smoothstep(8.02,12.53,sec),old>=.5);
+    return vec2f(1.1*smoothstep(4.56,6.56,sec),y);
 }
 # Fit the rolled lip to the bank during a feeding stroke.
 # Sag of a tensioned rim between supports sixteen metres apart.
@@ -347,7 +362,7 @@ param bite_m: f = 1.12 in 0..4
 param bank_turn: f = 1.06 in -1.6..1.6
 param cushion_s: f = 0 in 0..0.6
 fn planting() -> v4 { [stance,bite_m,bank_turn,cushion_s] }
-fn base(sec:f) -> v2 { support(sec,action,dive()) }
+fn base(sec:f) -> v2 { support(sec,action,dive(),drive.archive) }
 fn turning(q:f,sec:f,a:v4,b:v4,route:v4,load:v4) -> v2 = wgsl(q:f,sec:f,a:v4,b:v4,route:v4,load:v4) -> v2 {
     let t=clamp(sec,0.,13.);
     let action=smoothstep(.25,.75,b.w);
@@ -367,17 +382,18 @@ fn turning(q:f,sec:f,a:v4,b:v4,route:v4,load:v4) -> v2 = wgsl(q:f,sec:f,a:v4,b:v
 }
 fn bend(q:f,sec:f,a:v4,roll:v4) -> v2 { turning(q,sec,a,rig(),dive(),roll) }
 
-fn strike_load(site:u,sec:f,path:f,base:v2,dose:f) -> v2 = wgsl(site:u,sec:f,path:f,base:v2,dose:f) -> v2 {
+fn strike_load(site:u,sec:f,path:f,base:v2,dose:f,old:f) -> v2 = wgsl(site:u,sec:f,path:f,base:v2,dose:f,old:f) -> v2 {
     if path<=2.5 {return base;}
+    if old<.5 {return select(base,vec2f(0),site!=0u);}
     let drop=480.*smoothstep(8.02,12.53,sec);
     if site==0u {return base-vec2f(drop,0);}
     return vec2f(-drop-dose*smoothstep(6.72,8.08,sec),dose*smoothstep(7.95,11.58,sec));
 }
-fn force(site:u,sec:f) -> v2 { strike_load(site,sec,action,volumes(site,sec),680.0) }
+fn force(site:u,sec:f) -> v2 { strike_load(site,sec,action,volumes(site,sec),680.0,drive.archive) }
 fn forcing(sec:f,weather:v4) -> v4 {
     let b=loads(sec,weather)
     let withdrawal=select(680.0,0.0,puncture().x>0.0)
-    let bank=strike_load(u32(1),sec,action,volumes(u32(1),sec),withdrawal)
+    let bank=strike_load(u32(1),sec,action,volumes(u32(1),sec),withdrawal,drive.archive)
     [force(u32(0),sec).x,b.y,b.z,bank.x]
 }
 
@@ -594,6 +610,7 @@ struct Channel { centre:v4, direction:v4, side:v4 }
 struct RingLoad { centre:v4, slice:v4 }
 struct Ejection { start: v4, velocity: v4, record: v4 }
 struct Setting { value: v4 }
+struct Reaction { nose: v4, back: v4, bore: v4, geometry: v4 }
 struct Mote { p: v4, d: v4 }
 struct Beam { source: u, shade: u }
 struct Trace { a: u, b: u, c: u, d: u }
@@ -615,9 +632,17 @@ schedule Main {
       profiles: profiles,structure: structure,hood: hood,arch_support: arch_support,rugae: "rugae.wgsl",dentition: dentition,
       sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl",deposit: "deposit.wgsl")
   }
+  table(Rigging,row: Setting,capacity: 3)
+  table(BoreLog,row: Reaction,capacity: 313)
+  pass read_controls reads [FrameUniform] writes [Rigging] {
+    dispatch("rigging.wgsl","collect",1,motor: motor,stage: stage,valves: valves,form: build_form,roll: arch_motion,dive: dive)
+  }
+  pass support_load reads [FrameUniform,Rigging] writes [BoreLog] {
+    dispatch(contact::solve,1)
+  }
   table(BurrowPlan,row: BurrowDrive,capacity: 314)
-  pass distribute_turn reads [FrameUniform,Footing] writes [BurrowPlan] {
-    dispatch("cushion.wgsl","guide",5,arc: arc,base: base,stance: planting,valves: valves,stage: stage,
+  pass distribute_turn reads [FrameUniform,Footing,BoreLog] writes [BurrowPlan] {
+    dispatch("cushion.wgsl","guide",5,motor: motor,arc: arc,base: base,stance: planting,valves: valves,stage: stage,
       roll: arch_motion,dive: dive,fit: "../../stdlib/motion/chord_bend.wgsl",
       chord: "chord.wgsl",score: "score.wgsl",noise: "../../stdlib/noise/value3.wgsl",deposit: "deposit.wgsl")
   }
@@ -631,10 +656,10 @@ schedule Main {
       flex: flex,profiles: profiles,structure: structure,hood: hood,arch_support: arch_support,rugae: "rugae.wgsl",dentition: dentition)
   }
   inertial_follow(3,313,24)
-  table(FlightStamp,row: Setting,capacity: 33)
+  table(FlightStamp,row: Setting,capacity: 34)
   table(LandingGrid,row: PrintRow,capacity: 961849)
   table(Flights,row: Ejection,capacity: 147456)
-  pass wind_changed reads [FrameUniform] writes [FlightStamp] {
+  pass wind_changed reads [FrameUniform,Rigging] writes [FlightStamp] {
     dispatch("weather_key.wgsl","mark",1,span: tongue_span,softness: spread_softness,hook: hook,stroke: stroke,powder: powder,pump: pump,roll: arch_motion,puncture: puncture,capture: capture_layer,intake: intake,stance: planting,sheet: sheet_launch,separation: separation,coating: coating,contact: contact_scale,domain: domain,weather: weather,rest: rest_pose,rig: rig,dive: dive,push: push,proportions: proportions,body: body,bands: bands,contour: contour,flex: flex,replacement: replacement,
       stage: stage,valves: valves,form: build_form,character: character,wear: erosion,profiles: profiles,structure: structure,hood: hood,arch_support: arch_support,flight: flight,dentition: dentition,mixing: blend_beds,surge: surge,rebound: rebound)
   }
@@ -695,7 +720,7 @@ schedule Main {
       lag: "../../stdlib/motion/inertia_sample.wgsl",follow: "follow_tip.wgsl",flex: flex,profiles: profiles,
       structure: structure,hood: hood,arch_support: arch_support,rugae: "rugae.wgsl",dentition: dentition)
   }
-  pass squeeze reads [FrameUniform,FlightStamp,Sections] writes [Pressure] {
+  pass squeeze reads [FrameUniform,FlightStamp,Sections,BoreLog] writes [Pressure] {
     dispatch("pressure.wgsl","sweep",7512,domain: domain,stage: stage,push: push,deposit: "deposit.wgsl",
       noise: "../../stdlib/noise/value3.wgsl")
   }
@@ -762,6 +787,9 @@ schedule Main {
     }
     pass spread_pressure reads [FrameUniform,FlightStamp,LandingGrid,Pressure] writes [ForcedGrid] {
       dispatch("push.wgsl","push",7512,round_info: "round_info.wgsl",stage: stage,neighbours: "pressure_neighbours.wgsl")
+    }
+    pass spread_cut reads [FrameUniform,FlightStamp,BoreLog] writes [ForcedGrid] {
+      dispatch(spoil::throw_sides,313)
     }
     pass loaded_bed reads [FrameUniform,ForcedGrid,FlightStamp,Scour] writes [SandPatch,SandKey] {
       dispatch("../../stdlib/physics/sand_patch.wgsl","settle",1,relax: "../../stdlib/physics/sand_relax.wgsl",domain: domain,controls: weather,loads: forcing,
@@ -848,7 +876,7 @@ schedule Main {
   table(DustDensity,row: PrintRow,capacity: 983042)
   table(Pebbles,row: PrintRow,capacity: 983040)
   table(AirGrains,row: Mote,capacity: 221184)
-  table(HazeField,row: Beam,capacity: 983041)
+  table(HazeField,row: Beam,capacity: 4259841)
   pass clear_air reads [FrameUniform] writes [DustDensity,Pebbles] {
     dispatch(empty_air::clear_air,3840)
   }
@@ -972,6 +1000,7 @@ schedule Main {
       box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,sunlight: "sun_coverage.wgsl",
       score: "score.wgsl",sun: "sun.wgsl",plume: plume,outer: outer_box,grid: "voxel.wgsl",clouds: fog_settings)
   }
+  wake_volume(desert)
   table(Panels,row: DiffusePanel,capacity: 1920)
   pass expose_lining reads [FrameUniform,Shell,HazeField,LayerLight,SunMap] writes [Panels] {
     dispatch("panels.wgsl","expose",30,stops: stops,stage: stage,valves: valves,
@@ -1059,7 +1088,7 @@ schedule Main {
   }
   pass develop reads [FrameUniform,Grade,ViewFrame,HazeField,ProbeHits,RimTrace,LayerLight,Pressure,ForcedGrid,Plate,Z,GrainLayer,Negative] writes [Negative] {
     draw("air.wgsl","screen","print_plate",vertices: 3,cull: none,capture: capture_layer,intake: intake,mode: mode,current: current,layout: "probe.wgsl",
-      paper: "paper.wgsl",
+      paper: "paper.wgsl",wake_sample: "wake_sample.wgsl",flow: dispersion,
       upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,orb: orb,
       box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,
       rig: softboxes,integration: integration,linear: scene_light,sheet: sheet_launch,

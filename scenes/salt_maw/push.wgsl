@@ -14,7 +14,7 @@ fn change(i:u32)->i32 {return i32(Pressure[i])-i32(Pressure[i-3072u]);}
     let t=i/3072u;
     var net=0;
     let arch={{STAGE}}().x>2.5;
-    if t>=156u && t<=306u && (arch || FlightStamp[12].w>0.) {
+    if t>=156u && (t<=306u || (arch && FlightStamp[33].w<.5)) && (arch || FlightStamp[12].w>0.) {
         let home=change(i);
         let p=vec2i(i32(i%64u),i32((i/64u)%48u));
         for(var j=0u;j<8u;j++){

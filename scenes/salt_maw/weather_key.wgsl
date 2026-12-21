@@ -1,4 +1,5 @@
 @group(1) @binding(0) var<storage,read_write> FlightStamp:array<vec4f>;
+@group(1) @binding(1) var<storage,read> Rigging:array<vec4f>;
 @compute @workgroup_size(1) fn mark(){
     let playing=select(0.,1.,{{STAGE}}().x>.5);
     let values=array({{DOMAIN}}(),{{WEATHER}}(),{{REST}}(),{{RIG}}(),
@@ -19,7 +20,7 @@
         && all(FlightStamp[26]=={{PROPORTIONS}}()) && all(FlightStamp[27]=={{SURGE}}())
         && all(FlightStamp[28]=={{REBOUND}}()) && all(FlightStamp[29]==vec4f(powder,stop,{{HOOK}}()))
         && all(FlightStamp[30]=={{STROKE}}()) && all(FlightStamp[31]=={{ARCH_SUPPORT}}())
-        && all(FlightStamp[32]=={{SPAN}}());
+        && all(FlightStamp[32]=={{SPAN}}()) && all(FlightStamp[33]==Rigging[0]);
     for(var i=0u;i<9u;i++){
         same=same && all(FlightStamp[i]==values[i]);
         FlightStamp[i]=values[i];
@@ -52,4 +53,5 @@
     FlightStamp[30]={{STROKE}}();
     FlightStamp[31]={{ARCH_SUPPORT}}();
     FlightStamp[32]={{SPAN}}();
+    FlightStamp[33]=Rigging[0];
 }
