@@ -177,6 +177,12 @@ param bank: f = 0 in -0.8..0.8
 param sway: f = 0 in 0..1.5
 
 param arch: f = 0.144 in -0.28..0.33
+# Shift the high shoulder toward the plunge, then pass the load
+# through it. Tilt is in radians about the chord between the vents.
+param arch_bias: f = 0 in -1..1
+param arch_wave: f = 0 in -1..1
+param arch_roll: f = 0 in -0.46..0.46
+fn arch_motion() -> v4 { [arch_bias,arch_wave,arch_roll,0] }
 param kick: f = 1 in 0.4..1.45
 param heave: f = 3.8 in 0..7
 # Positive rise in metres launches from measured impacts. The old
@@ -249,22 +255,24 @@ param bank_turn: f = 1.06 in -1.6..1.6
 param cushion_s: f = 0 in 0..0.6
 fn planting() -> v4 { [stance,bite_m,bank_turn,cushion_s] }
 fn base(sec:f) -> v2 { support(sec,action,dive()) }
-fn turning(q:f,sec:f,a:v4,b:v4,route:v4) -> v2 = wgsl(q:f,sec:f,a:v4,b:v4,route:v4) -> v2 {
+fn turning(q:f,sec:f,a:v4,b:v4,route:v4,load:v4) -> v2 = wgsl(q:f,sec:f,a:v4,b:v4,route:v4,load:v4) -> v2 {
     let t=clamp(sec,0.,13.);
     let action=smoothstep(.25,.75,b.w);
     let settle=select(0.,smoothstep(4.56,6.56,t),b.w>2.5);
-    let u=saturate(q/mix(max(18.,a.x),route.y,settle));
+    let change=b.w>2.5 && load.z>0.;
+    let span=select(route.y,load.z,change);
+    let u=saturate(q/mix(max(18.,a.x),span,settle));
     // Release the sideways strain before ground contact. A larger or
     // smaller flourish should still feed through the same patch of sand.
     let floating=mix(1.,smoothstep(.96,2.45,t)-smoothstep(5.14,7.,t)+smoothstep(9.78,12.1,t),action);
     let free=select(floating,smoothstep(.96,2.45,t)-smoothstep(4.56,6.35,t),b.w>2.5);
     let beat=free*action*b.z;
     let lead=1.64*t-2.38*u;
-    let bow=4.*u*(1.-u)*(b.x*free+.088*beat*sin(lead));
+    let bow=4.*u*(1.-u)*(b.x*free+.088*beat*sin(lead)+select(0.,load.y,change));
     let bank=sin(1.57079633*u)*(b.y*free+.238*beat*cos(lead-.81));
     return vec2f((a.z-a.y)*u+bow,bank);
 }
-fn bend(q:f,sec:f,a:v4,roll:v4) -> v2 { turning(q,sec,a,rig(),dive()) }
+fn bend(q:f,sec:f,a:v4,roll:v4) -> v2 { turning(q,sec,a,rig(),dive(),roll) }
 
 fn strike_load(site:u,sec:f,path:f,base:v2,dose:f) -> v2 = wgsl(site:u,sec:f,path:f,base:v2,dose:f) -> v2 {
     if path<=2.5 {return base;}
@@ -438,6 +446,7 @@ schedule Main {
   table(BurrowPlan,row: BurrowDrive,capacity: 314)
   pass distribute_turn reads [FrameUniform,Footing] writes [BurrowPlan] {
     dispatch("cushion.wgsl","guide",5,arc: arc,base: base,stance: planting,valves: valves,stage: stage,
+      roll: arch_motion,dive: dive,fit: "../../stdlib/motion/chord_bend.wgsl",
       chord: "chord.wgsl",score: "score.wgsl",noise: "../../stdlib/noise/value3.wgsl",deposit: "deposit.wgsl")
   }
   fitted_burrow(bend)
@@ -449,11 +458,11 @@ schedule Main {
       flex: flex,profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",dentition: dentition)
   }
   inertial_follow(3,313,24)
-  table(FlightStamp,row: Setting,capacity: 24)
+  table(FlightStamp,row: Setting,capacity: 25)
   table(LandingGrid,row: PrintRow,capacity: 961849)
   table(Flights,row: Ejection,capacity: 147456)
   pass wind_changed reads [FrameUniform] writes [FlightStamp] {
-    dispatch("weather_key.wgsl","mark",1,puncture: puncture,capture: capture_layer,intake: intake,stance: planting,sheet: sheet_launch,separation: separation,coating: coating,contact: contact_scale,domain: domain,weather: weather,rest: rest_pose,rig: rig,dive: dive,push: push,body: body,bands: bands,contour: contour,flex: flex,replacement: replacement,
+    dispatch("weather_key.wgsl","mark",1,roll: arch_motion,puncture: puncture,capture: capture_layer,intake: intake,stance: planting,sheet: sheet_launch,separation: separation,coating: coating,contact: contact_scale,domain: domain,weather: weather,rest: rest_pose,rig: rig,dive: dive,push: push,body: body,bands: bands,contour: contour,flex: flex,replacement: replacement,
       stage: stage,valves: valves,form: build_form,character: character,wear: erosion,profiles: profiles,structure: structure,hood: hood,flight: flight,dentition: dentition,mixing: blend_beds)
   }
   pass empty_grid reads [FrameUniform,FlightStamp] writes [LandingGrid] {

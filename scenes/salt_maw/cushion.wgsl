@@ -7,6 +7,7 @@ fn stage_settings()->vec4f {return {{STAGE}}();}
 {{NOISE}}
 {{DEPOSIT}}
 {{CHORD}}
+{{FIT}}
 // Filter the target in seconds, independently of the shutter interval.
 // Averaging the arcs themselves cuts inside the aim on the tightening bend.
 fn anticipate(t:f32,sigma:f32,local:vec3f)->vec3f {
@@ -33,6 +34,20 @@ fn anticipate(t:f32,sigma:f32,local:vec3f)->vec3f {
     let base={{BASE}}(t);
     let origin=vec4f(0,base.y,base.x,0);
     let jaw=valve_at(t);
+    let load={{ROLL}}();
+    if diving() && t>4.56 && any(load.xyz!=vec3f(0)) {
+        let old={{DIVE}}();
+        let delta=-3.14159265-2.*old.x;
+        let max_bow=min(.391,.25*(.089*old.y+delta));
+        let u=smoothstep(4.56,6.56,t);
+        let pass_weight=2.*smoothstep(6.82,10.36,t)-1.;
+        let bow=max_bow*clamp(load.x+load.y*pass_weight,-1.,1.);
+        let fit=fit_chord(-BITE.x,delta,bow,.25);
+        let angle=fit.y-1.570796327-old.x;
+        let arc2=arc+u*vec4f(fit.x-old.y,angle,angle,load.z);
+        BurrowPlan[id]=BurrowDrive(arc2,origin,vec4f(0,u*bow,fit.x,jaw.y));
+        return;
+    }
     let raw=Footing[id];
     let engagement=raw.w;
     if engagement<=0. {

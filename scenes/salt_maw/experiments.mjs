@@ -1737,3 +1737,30 @@ plan('sheets',peak69.flatMap(t=>[0,10.75].flatMap(plough_m=>[0,22].map(cloud_vie
 plan('facing',[7.371,7.62,7.78,8.042,8.38,8.598].flatMap(t=>[-1.912,-1.486,-.92,.432,.913,2.426].map(yaw=>[
  t+' s    /    '+Math.round(yaw*57.296)+' deg',{...opposite69,yaw,height:23.166,tripod_m:6.97,plough_m:10.75,wind_x:2.65,wind_z:1.83,sun:.84,altitude:.498,stock:8},t])),'742x519')
 logTables('polarprobe',{...release69,...meter64},[['Sweep',{},7.67,'Flank']],'338x220')
+
+const span70={...gate66,ricochet_s:.62,plough_m:10.75,arch:.144,height:41.24,tripod_m:3.51,yaw:.074,mark_x:-15.79,
+ mark_y:11.744,mark_z:1.1,focal_mm:41.51,sun:.916,exposure:.139,dune_shift:4.11}
+const leaning70=[
+ ['Still',{}],['Forward',{arch_bias:1}],['Back',{arch_bias:-1}],['Near',{arch_roll:.38}],['Far',{arch_roll:-.41}],
+ ['Arrive',{arch_wave:1,arch_roll:-.227}],['Depart',{arch_wave:-1,arch_roll:.358}],
+ ['Flat',{arch:-.28,arch_bias:.918,arch_roll:.44}],['Steep',{arch:.329,arch_bias:-.937,arch_roll:-.421}]
+]
+logTables('balanceproof',{...span70,...meter64},[
+ ...leaning70.map(([name,p])=>[name,p,7.9127,'BurrowSpine Flights Impulse']),
+ ['Rewind',{...leaning70[5][1],sun:1.31,stock:8},7.9127,'BurrowSpine Flights'],
+ ['Feed',{action:1},7.9127,'BurrowSpine'],
+ ['FeedAgain',{action:1,arch_wave:.8,arch_roll:-.16},7.9127,'BurrowSpine']
+],'328x206')
+plan('loadshift',leaning70.flatMap(([name,p])=>[6.294,6.754,7.524,8.309,9.376,10.234].map(t=>[
+ name+'    /    '+t+' s',{...span70,...p,yaw:.153,height:46.41,eye_m:12.36,tripod_m:8.656,mark_y:14.23,focal_mm:32.58},t])),'799x481')
+plan('loophole',leaning70.flatMap(([name,p])=>[-1.178,-.553,.171,.615,1.16].map(yaw=>[
+ name+'    /    '+Math.round(yaw*57.296)+' deg',{...span70,...p,yaw,height:42.29,channel:1,tripod_m:8.47,sun:-1.115,altitude:.93,rays:4},7.538])),'764x526')
+const swept70={...span70,arch:.219,arch_wave:.91,arch_bias:.061,arch_roll:-.343,mark_y:11.139,tripod_m:4.04,wind_x:1.383,wind_z:-.773,ricochet_s:.489}
+plan('meanders',[6.062,6.457,6.795,7.454,7.869,8.5,9.622,10.871].flatMap(t=>[-.881,-.444,-.064,.487,.857].map(yaw=>[
+ t+' s   /   '+Math.round(yaw*57.296)+' deg',{...swept70,yaw,height:38.87,sun:1.145,altitude:.223,stock:7},t])),'866x545')
+plan('underpass',[-2.38,-1.859,-1.427,.779,1.441,2.179].flatMap(yaw=>[6.811,7.239,7.632,8.096,8.632,9.977].map(t=>[
+ Math.round(yaw*57.296)+' deg   /   '+t+' s',{...swept70,yaw,mark_y:6.26,height:31.88,sun:.781,stock:8,tripod_m:6.428,arch_roll:.408},t])),'762x537')
+const throat70={...swept70,yaw:-.444,sun:1.145,altitude:.223,stock:7,mark_x:-16.39,mark_y:14.704,eye_m:6.5,
+ height:46.363,focal_mm:40.309,tripod_m:5.62,exposure:.17,grain:.524,diffusion:.673}
+plan('needle',[5.981,6.214,6.464,6.689,7.148,7.613,8.295,9.348].flatMap(t=>[.183,.614,1.145,1.659].map(sun=>[
+ t+' s    /    '+Math.round(sun*57.296)+' deg',{...throat70,sun},t])),'1031x649')
