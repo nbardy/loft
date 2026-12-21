@@ -288,3 +288,188 @@ fn planetSurface(n: vec3f, view: vec3f, light: vec3f, fp: f32, shadow: f32, nigh
     }
     return mix(sea,terrain,land)+lamps;
 }
+
+// ---------------------------------------------------------------------------
+// Helium variant (iss-night-helium): organic clustered cities, curved road
+// filaments, sodium-amber cloud-scatter glow channel, airmass reddening,
+// and deeper midnight ocean with moonlit turquoise shelves.
+// ---------------------------------------------------------------------------
+struct PhSurface {
+    base: vec3f,
+    city: vec3f,
+    cityBlur: f32,
+}
+
+struct PhCity {
+    direct: vec3f,
+    blur: f32,
+}
+
+fn phLamps(p: vec2f, fp: f32, density: f32, radius: f32, salt: u32) -> f32 {
+    let mean = density*.021;
+    if (fp>=.72) { return mean; }
+    let h = geoSite(floor(p),salt);
+    let d = fract(p)-(.14+.72*h.xy);
+    let v = radius*radius+.19*fp*fp;
+    let activeLot = smoothstep(h.z-.06,h.z+.06,density);
+    let peak = activeLot*(.18+2.9*pow(h.w,6.));
+    return mix(peak*(.0092/v)*exp(-dot(d,d)/v),mean,smoothstep(.28,.72,fp));
+}
+
+fn phDistrict(p: vec2f, fp: f32, route: f32, occupied: f32) -> vec4f {
+    let spacing = 104.;
+    let cell = p/spacing;
+    let first = floor(cell);
+    let width = sqrt(1.9+.21*fp*fp);
+    var roads = 0.;
+    var feeders = 0.;
+    var apron = 0.;
+    var metro = 0.;
+    var core = 0.;
+    for (var j=-1; j<=1; j++) {
+        for (var k=-1; k<=1; k++) {
+            let c = first + vec2f(f32(j),f32(k));
+            let h = geoSite(c,0x1c672u);
+            let center = c + .10 + .80*h.xy;
+            let delta = spacing*(cell-center);
+            // Skew city sizes: quiet rural interiors, rich varied clusters, dominant metro hubs.
+            let rawRank = .102/(1.102-h.z);
+            let rank = rawRank*smoothstep(.10,.50,h.z);
+            let r = 6.5+35.*rawRank;
+            // Subtle elliptical footprint so metros read organically, not as sterile circles.
+            let ang = h.w*6.283185;
+            let ca = cos(ang);
+            let sa = sin(ang);
+            let rot = vec2f(ca*delta.x-sa*delta.y, sa*delta.x+ca*delta.y)*vec2f(1.,1.32);
+            let d2 = dot(rot,rot);
+            let vApron = 1.65*r*r+.19*fp*fp;
+            let vMetro = .46*r*r+.17*fp*fp;
+            let vCore  = .046*r*r+.16*fp*fp;
+            apron += rank*(1.65*r*r/vApron)*exp(-d2/vApron);
+            metro += rank*(.46*r*r/vMetro)*exp(-d2/vMetro);
+            core  += rank*(.046*r*r/vCore)*exp(-d2/vCore);
+            // Single natural gently-curved arterial trunk + sparse secondary web.
+            for (var link=0; link<2; link++) {
+                if (link==1 && h.z<.36) { break; }
+                let dir = select(vec2f(1.,floor(3.*h.w)-1.),vec2f(0.,1.),link==1);
+                let next = c+dir;
+                let b = geoSite(next,0x1c672u);
+                let ab = spacing*(next+.10+.80*b.xy-center);
+                let abLen2 = max(1.,dot(ab,ab));
+                let u = clamp(dot(delta,ab)/abLen2,0.,1.);
+                let perp = normalize(vec2f(-ab.y,ab.x));
+                let bend = (b.w-.5)*11.*sin(u*3.14159265);
+                let off = delta - u*ab - perp*bend;
+                let rLink = max(rank,b.z*b.z*smoothstep(.14,.56,b.z));
+                let wRoad = width*(.88+.36*rLink);
+                roads += (.24+.76*rLink)*exp(-dot(off,off)/(wRoad*wRoad))*(1.55/wRoad);
+                if (link==0 && h.z>.52) {
+                    // Sparse diagonal spur only from major junctions (avoids symmetric eye-loops).
+                    let diag = c + vec2f(0.,select(-1.,1.,h.x>.5));
+                    let db = geoSite(diag,0x1c672u);
+                    let ad = spacing*(diag+.10+.80*db.xy-center);
+                    let ud = clamp(dot(delta,ad)/max(1.,dot(ad,ad)),0.,1.);
+                    let offd = delta - ud*ad;
+                    let wFeed = sqrt(1.25+.20*fp*fp);
+                    feeders += (.16+.55*rLink)*exp(-dot(offd,offd)/(wFeed*wFeed))*1.05/wFeed;
+                }
+            }
+        }
+    }
+    let web = (route + 1.15*roads + .62*feeders)*occupied;
+    let fabric = occupied*(.48*apron + .95*metro + 1.45*core);
+    let lots = clamp(.022*occupied + 1.12*web + 2.85*fabric, 0., 1.);
+    // Crisp, tiny area-normalized sparks nested inside warm continuous metro fabric.
+    let points = .34*phLamps(mat2x2f(.6,.8,-.8,.6)*p/21.,fp/21.,lots,.034,0x1481u)
+               + .74*phLamps(p/11.0,fp/11.0,lots,.048,0xda1du)
+               + 1.05*phLamps(mat2x2f(.8,.6,-.6,.8)*p/4.6,fp/4.6,lots,.070,0xe97au)
+               + .82*phLamps(mat2x2f(.28,-.96,.96,.28)*p/1.95,fp/1.95,lots,.086,0xb14eu);
+    let intensity = (.85+2.35*fabric)*points + .068*web + .088*occupied*apron + .26*occupied*metro + .72*occupied*core;
+    // Rich sodium-amber outskirts -> luminous golden-ivory metro hubs.
+    let heat = smoothstep(.03,.52,fabric + .55*points);
+    let hue = mix(vec3f(1.,.65,.27),mix(vec3f(1.,.86,.58),vec3f(1.,.96,.85),smoothstep(.38,1.0,heat)),heat);
+    let blur = occupied*(.26*apron + .58*metro + .92*core) + .11*web;
+    return vec4f(hue*intensity, blur);
+}
+
+fn phSettlements(p: vec3f, n: vec3f, view: vec3f, fp: f32, alt: f32, belt: f32, height: f32) -> PhCity {
+    // Keep vast rural interiors genuinely quiet while letting lowland valleys & basins shine.
+    let reach = geoBands(p/420.+12.,fp/420.,3u);
+    let low = 1.-belt*smoothstep(.34,2.15,height);
+    let popBase = smoothstep(-.92,.62,reach);
+    let population = low*(.075+.925*pow(popBase,1.25));
+    // Non-uniform coastlines: busy harbor arcs glow brilliantly while remote headlands stay dark.
+    let coastCluster = smoothstep(-.36,.52,geoBands(p/310.+vec3f(3.7,9.2,5.1),fp/310.,3u));
+    let coastHarbor = smoothstep(-.05,.76,geoBands(p/145.+vec3f(-4.3,2.8,7.6),fp/145.,2u));
+    let span = .070+.012*fp;
+    let shore = (.070/span)*exp(-(alt-.052)*(alt-.052)/(span*span));
+    let shoreMod = .12 + 2.35*coastCluster*(.32+.68*coastHarbor);
+    // River corridors feed luminous valley webs inland.
+    let channel = geoBands(p/351.+17.,fp/351.,4u);
+    let bank = .048+.009*fp;
+    let river = (.048/bank)*exp(-channel*channel/(bank*bank));
+    let valleyMod = .26 + .74*smoothstep(-.35,.50,reach);
+    let route = shore*shoreMod + 1.15*river*valleyMod + .68*belt*(1.-smoothstep(.45,1.12,height))*coastCluster;
+    // Domain-warp triplanar charts subtly so arterial corridors follow terrain contours.
+    let q = p + 9.*geoField(p/170.).w*vec3f(.7,-.6,.4)
+              + 10.*geoField(p/280.+1.5).w*vec3f(.2,.5,-.9);
+    let a = n*n;
+    let w = a*a*a*a;
+    let weights = w/(w.x+w.y+w.z);
+    var acc = vec4f(0.);
+    if (weights.x>.001) { acc += weights.x*phDistrict(q.yz,fp,route,population); }
+    if (weights.y>.001) { acc += weights.y*phDistrict(q.zx,fp,route,population); }
+    if (weights.z>.001) { acc += weights.z*phDistrict(q.xy,fp,route,population); }
+    // Selective atmospheric reddening toward the grazing limb.
+    let muView = max(dot(n,view),.075);
+    let airmass = clamp(1./muView,1.,12.);
+    let amberShift = mix(vec3f(1.),vec3f(1.,.78,.46),smoothstep(1.8,7.2,airmass));
+    return PhCity(acc.rgb*amberShift, acc.w);
+}
+
+fn phSurface(n: vec3f, view: vec3f, light: vec3f, fp: f32, shadow: f32, night: f32) -> PhSurface {
+    let p = n*6371.;
+    let alt = geoBands(p/2210.+vec3f(109.82,20.14,33.06),fp/2210.,14u)-.12;
+    let edge = .015*pow(max(.05,fp),.76);
+    let land = smoothstep(-edge,edge,alt);
+    let mu = dot(n,light);
+    let day = smoothstep(-.07,.08,mu);
+    // Slightly softer moonlight shadows so alpine relief stays readable without crunch.
+    let softShadow = mix(1.,shadow,mix(1.,.65,night));
+    let key = mix(vec3f(1.,.951,.89),vec3f(.125,.168,.235),night)*softShadow*day;
+    let sky = mix(vec3f(.006,.010,.018),vec3f(.046,.065,.094),day);
+    let fill = mix(sky,vec3f(.017,.028,.056),night);
+    var sea = vec3f(0.);
+    if (land<1.) {
+        let baseSea = geoSea(p,n,view,light,fp,max(0.,-alt),key,fill);
+        // Subtle jade-turquoise shoals under moonlight (like ISS Bahamas/Caribbean passes).
+        let shelf = exp(-10.5*max(0.,-alt))*smoothstep(-.35,.0,alt);
+        sea = baseSea + vec3f(.004,.024,.026)*shelf*(key*.65+fill);
+    }
+    var terrain = sea;
+    var cityDirect = vec3f(0.);
+    var cityBlur = 0.;
+    if (land>0.) {
+        let fold = (p/1300.+vec3f(9.49,2.99,17.29))*vec3f(1.,1.,1.5);
+        let belt = smoothstep(.085,.33,alt)*smoothstep(-.09,1.05,geoBands(fold,fp/1300.,5u));
+        let relief = geoRelief(p,fp);
+        let slope = (.054+.736*belt)*relief.xyz;
+        let m = normalize(n-slope+n*dot(n,slope));
+        let snow = smoothstep(1.20,2.85,belt*relief.w);
+        let horizon = geoHorizon(p,light,mu,fp,belt,relief.w);
+        let stone = mix(vec3f(.050,.058,.052),vec3f(.102,.096,.094),smoothstep(.1,1.8,alt));
+        let litTerrain = mix(stone,vec3f(.75,.83,.92),snow)*(fill+key*horizon*max(0.,dot(m,light)));
+        terrain = mix(sea,litTerrain,land);
+        let power = mix(.47*(1.-day),1.,night);
+        if (alt>-.02 && power>0.) {
+            let city = phSettlements(p,n,view,fp,max(0.,alt),belt,relief.w);
+            cityDirect = city.direct*power*smoothstep(0.,edge,alt);
+            // Smooth skyglow bleeds gently across nearby coastal clouds.
+            cityBlur = city.blur*power*smoothstep(-.02,.015,alt);
+        }
+    } else if (alt>-.02 && night>0.) {
+        let city = phSettlements(p,n,view,fp,0.,0.,0.);
+        cityBlur = city.blur*night*smoothstep(-.02,.005,alt);
+    }
+    return PhSurface(terrain, cityDirect, cityBlur);
+}

@@ -1,0 +1,117 @@
+{{PATH}}
+{{NOISE}}
+fn plume()->vec4f {return {{PLUME}}();}
+fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
+{{GRID}}
+struct Mote { p:vec4f, d:vec4f }
+fn arc_settings()->vec4f{return burrow_drive(0u).curve;}
+fn rest_valves()->vec4f{return {{VALVES}}();}
+fn stage_settings()->vec4f{return {{STAGE}}();}
+{{SCORE}}
+@group(1) @binding(0) var<storage,read_write> DustDensity:array<atomic<u32>>;
+@group(1) @binding(1) var<storage,read_write> AirGrains:array<Mote>;
+@group(1) @binding(2) var<storage,read> SandHistory:array<vec2f>;
+@group(1) @binding(3) var<storage,read> BurrowSpine:array<BurrowStation>;
+@group(1) @binding(4) var<storage,read> SandPatch:array<vec2f>;
+@group(1) @binding(5) var<storage,read> Flights:array<Ejection>;
+@group(1) @binding(6) var<storage,read> Backwash:array<vec4u>;
+@group(1) @binding(7) var<storage,read> Detour:array<vec4f>;
+{{DETOUR}}
+{{PATH_SHIFT}}
+fn patch_domain()->vec4f {return {{DOMAIN}}();}
+fn bed_mix()->f32 {return {{MIXING}}();}
+fn climate()->vec4f {return {{WEATHER}}();}
+{{SAMPLE}}
+{{PATCH}}
+{{DEPOSIT}}
+{{TERRAIN}}
+fn separation()->vec2f{return {{SEPARATION}}();}
+{{DISPERSE}}
+{{DRAG}}
+struct Ejection { start:vec4f, velocity:vec4f, record:vec4f }
+fn inward(u:f32,a:f32,r:vec4f,h:vec4f,throat:BurrowFrame,t:f32)->vec3f {
+    // Let the sheet slide across the bank before detaching. The angular
+    // contraction gathers neighbouring paths into six irregular channels.
+    let angle=a+.14*sin(3.*a+1.2*t)+.064*sin(7.*a-.79*t);
+    let tension={{FEEDING}}().z;
+    let shift=.148*sin(6.*angle+.32*sin(2.*angle)-1.1*t)+.076*sin(3.*angle+.53*t);
+    let phi=a+tension*smoothstep(.02,.56,u)*shift;
+    let d=vec2f(cos(phi),sin(phi));
+    let reach=mix(8.1+5.8*h.z,4.+1.9*h.z,smoothstep(0.,.61,u));
+    let xz=BITE+d*reach;
+    let crawl=vec3f(xz.x,bed(xz,t)+.053+.27*r.y,xz.y);
+    let lift=saturate((u-.14-.092*h.z)/(.86-.092*h.z));
+    let start=vec3f(BITE.x+6.41*d.x,1.47+1.67*h.w,BITE.y+5.96*d.y);
+    let end=throat.p+(throat.front*d.x+throat.across*d.y)*(1.4+2.*h.x);
+    let upper=mix(start,end,lift);
+    let drawn=mix(mix(crawl,start,lift),upper,lift);
+    let old_xz=BITE+vec2f(cos(a),sin(a))*(8.3+5.6*h.z);
+    let src=vec3f(old_xz.x,bed(old_xz,t),old_xz.y);
+    let sink=vec3f(BITE.x+3.1*d.x,1.8+2.8*h.w,BITE.y+4.8*d.y);
+    let spray=mix(mix(src,sink,u),mix(sink,end,u),u);
+    let p=mix(spray,drawn,tension);
+    return p+vec3f(0,.5*sin(u*3.14159)*(r.z-.5),0);
+}
+{{SUSPEND}}
+@compute @workgroup_size(128) fn transit(@builtin(global_invocation_id) id:vec3u){
+    let i=id.x;
+    AirGrains[i]=Mote(vec4f(0),vec4f(0));
+    let st=stage_settings();
+    let t=event_time();
+    if st.x==0. || st.y==0. || t<1. || t>spray_end(0.) {return;}
+    var mass=780./49152.;
+    let k=hash_u(i);
+    let r=vec4f(rnd(k),rnd(k+1u),rnd(k+2u),rnd(k+3u));
+    let h=vec4f(rnd(k+4u),rnd(k+5u),rnd(k+6u),rnd(k+7u));
+    var p=vec3f(0);
+    var q=vec3f(0);
+    var scale=.016+.041*h.x*h.x;
+    var pale=.51+.57*h.w;
+    if i<98304u || diving() {
+        let f=Flights[i];
+        if f.record.y<=0. {return;}
+        mass=f.record.y*(1360./393216.);
+        let age=t-f.start.w;
+        if age<0. || age>f.velocity.w {return;}
+        let wind=vec3f(climate().x,0,climate().y);
+        let release=split_age(i,f.record.z,f.velocity.y);
+        p=sand_flight(f.start.xyz,f.velocity.xyz,age,wind,release);
+        let previous=max(0.,age-{{CURRENT}}().z);
+        q=sand_flight(f.start.xyz,f.velocity.xyz,previous,wind,release);
+        if i<49152u && {{SURGE}}().w>0. {
+            p+=wall_offset(i,f.start.w,age);
+            q+=wall_offset(i,f.start.w,previous);
+        }
+        if f.record.z==8. {
+            p+=deflection(i-98304u,f.start.w,age);
+            q+=deflection(i-98304u,f.start.w,previous);
+        }
+        if p.y<bed(p.xz,t) {return;}
+        scale*=select(.78,1.18,f.record.y>1.);
+        pale*=.74+.42*r.y;
+    }else if {{CURRENT}}().x>.5 {
+        // The receiving slot is owned by the chart-aware feeding pass.
+        return;
+    }else{
+        if t<7.03 || t>10.9 {return;}
+        let bundle=rnd(i/83u)*6.2831853;
+        let a=bundle+.087*(r.x-.5);
+        let d=vec2f(cos(a),sin(a));
+        // A contracting stream begins on the bank. Its endpoint moves
+        // with the jaw so that it actually crosses the near rim in depth.
+        let quantile=(f32((i*5999u)%49152u)+.5)/49152.;
+        let start=7.03+2.68*(.5-sin(asin(1.-2.*quantile)/3.));
+        let u=(t-start)/(.67+.5*r.w);
+        if u<0. || u>1. {return;}
+        let ar=arc_settings();
+        let throat=burrow_frame(ar.x-3.);
+        p=inward(u,a,r,h,throat,t);
+        q=inward(max(0.,u-{{CURRENT}}().z/(.67+.5*r.w)),a,r,h,throat,t-{{CURRENT}}().z);
+        scale*=1.31-.67*u;
+        pale*=.91+.23*d.x;
+    }
+    // An extreme throw can still be falling while the other vent draws
+    // in sand. Assign by origin, never by the current exposure time.
+    suspend(p,mass,select(0u,1u,i>=98304u));
+    AirGrains[i]=Mote(vec4f(p,scale),vec4f(p-q,pale));
+}

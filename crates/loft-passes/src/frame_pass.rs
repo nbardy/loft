@@ -26,7 +26,28 @@ pub(crate) struct FramePass<'a> {
 type ClassifiedBody<'a> = (PathBuf, Form, Vec<(String, &'a Expr)>);
 
 #[derive(Clone, Copy)]
-enum Resource { Target(Target), Table(u32), Bake }
+enum Resource { Target(Target), Table(u32), Input(Input) }
+
+#[derive(Clone, Copy)]
+pub(crate) enum Input { Texture, Sampler { repeat: bool } }
+
+impl Input {
+    pub(crate) fn parse(decl: &PassDecl) -> Res<(&str, Self)> {
+        let bad = || Diag::new(Code::E003, decl.verb.span, "invalid frame input", "write texture(Name) or sampler(Name, address: repeat|clamp)");
+        let [Arg { name: None, value }, rest @ ..] = decl.args.as_slice() else { return Err(bad()) };
+        let name = expr_name(value).ok_or_else(bad)?;
+        if !decl.body.is_empty() { return Err(bad()); }
+        let kind = match (decl.verb.name.as_str(), rest) {
+            ("texture", []) => Self::Texture,
+            ("sampler", [Arg { name: Some(key), value }]) if key.name == "address" => Self::Sampler {
+                repeat: match expr_name(value) { Some("repeat") => true, Some("clamp") => false, _ => return Err(bad()) },
+            },
+            _ => return Err(bad()),
+        };
+        Ok((name, kind))
+    }
+}
+
 #[derive(Clone)]
 enum Form { Compute { entry: String, extent: ExtentSpec, repeat: u32 }, FullScreen { vertex: String, fragment: String, targets: Option<DrawTargets> } }
 #[derive(Clone)]
@@ -40,7 +61,7 @@ fn literal(e: &Expr) -> Res<String> {
     let ExprKind::String(text) = &e.kind else { return fail(Code::E003, e.span, "expected a quoted string", "quote the file or entry name"); };
     serde_json::from_str(text).map_err(|err| Diag::new(Code::E003, e.span, format!("invalid string literal: {err}"), "write a quoted string"))
 }
-fn read(path: &Path, at: &Expr) -> Res<String> { std::fs::read_to_string(path).map_err(|err| Diag::new(Code::E011, at.span, format!("{}: {err}", path.display()), "name a WGSL file next to the schedule")) }
+fn read(src: &Graph, path: &Path, at: &Expr) -> Res<String> { src.read_asset(path).map_err(|err| Diag::new(Code::E011, at.span, format!("{}: {err}", path.display()), "name a WGSL file next to the schedule")) }
 fn expr_name(e: &Expr) -> Option<&str> { if let ExprKind::Name(n) = &e.kind { Some(n.as_str()) } else { None } }
 fn body_draws(body: &Block) -> bool { matches!(body.stmts.as_slice(), [Stmt::Expr(Expr { kind: ExprKind::Call { callee, .. }, .. })] if callee.name == "draw") }
 
@@ -56,7 +77,7 @@ fn collect_expr_holes(src: &Graph, e: &Expr, out: &mut BTreeSet<String>) -> Res<
     match &e.kind {
         ExprKind::String(_) => {
             let t = literal(e)?;
-            if t.ends_with(".wgsl") && let Ok(text) = std::fs::read_to_string(src.source_path(e.span.file).with_file_name(&t)) { scan_holes(&text, out); }
+            if t.ends_with(".wgsl") && let Ok(text) = src.read_asset(&src.source_path(e.span.file).with_file_name(&t)) { scan_holes(&text, out); }
             else { scan_holes(&t, out); }
         }
         ExprKind::If { then, otherwise, cases: None, .. } => { collect_expr_holes(src, &then.value, out)?; collect_expr_holes(src, &otherwise.value, out)?; }
@@ -73,15 +94,16 @@ impl<'a> FramePass<'a> {
 
     pub(crate) fn classify(p: &Prog<'a>, types: &mut Vec<Ty>, src: &Graph, overrides: &[(String, f64)], decl: &'a PassDecl, resources: &'a PassResources, compute: &AuthoredCompute) -> Res<Option<Self>> {
         let (kinds_named, names) = (|n: &str| crate::kinds_named(p, n), || resources.reads.iter().chain(&resources.writes));
-        if !Self::draws(resources) && !names().any(|n| stock_store(&n.name) || kinds_named(&n.name).is_some() || p.targets.contains_key(n.name.as_str())) { return Ok(None); }
+        if !Self::draws(resources) && !names().any(|n| compute.inputs.contains_key(&n.name) || stock_store(&n.name) || kinds_named(&n.name).is_some() || p.targets.contains_key(n.name.as_str())) { return Ok(None); }
         let mut named = BTreeMap::new();
         for n in names() {
             let name = n.name.as_str();
             let resource = if let Some(&target) = p.targets.get(name) { Resource::Target(target) }
                 else if let Some(id) = compute.tables.get(name).filter(|_| !p.bakes.contains_key(name)) { Resource::Table(compute.bundle.tables[id.0 as usize].stride_bytes) }
-                else if p.bakes.contains_key(name) { Resource::Bake }
+                else if let Some(&input) = compute.inputs.get(name) { Resource::Input(input) }
+                else if p.bakes.contains_key(name) { Resource::Input(Input::Texture) }
                 else if stock_store(name) || kinds_named(name).is_some() { continue }
-                else { return fail(Code::E520, n.span, format!("unknown frame resource `{name}`"), "list a declared target, table, bake, kind or stock frame store"); };
+                else { return fail(Code::E520, n.span, format!("unknown frame resource `{name}`"), "list a target, table, texture, sampler, bake, kind or stock frame store"); };
             let written = src.files.get(usize::from(n.span.file)).and_then(|(_, s)| s.get(n.span.lo as usize..n.span.hi as usize)).unwrap_or(name);
             let global = written.rsplit("::").next().unwrap_or(written).trim();
             let global = if !global.is_empty() && global.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') { global } else { name };
@@ -97,6 +119,10 @@ impl<'a> FramePass<'a> {
         }
         let writes: Vec<&str> = resources.writes.iter().map(|n| n.name.as_str()).collect();
         if writes.iter().any(|&w| kinds_named(w).is_some() && !compute.tables.contains_key(w)) { return Err(err("a frame pass cannot write a kind's rows".into(), "write rows with a law")); }
+        // Repeats classify their children directly, so check imported inputs here too.
+        if let Some(n) = resources.writes.iter().find(|n| compute.inputs.contains_key(&n.name)) {
+            return fail(Code::E520, n.span, format!("frame input {} is read-only", n.name), "write a target instead");
+        }
         if writes.iter().any(|&w| p.bakes.contains_key(w)) { return Err(err("a frame pass cannot write a baked image".into(), "write the bake through its initializer")); }
         let views = eval_resource_views(p, types, overrides, resources, &compute.tables, &compute.bundle.tables)?;
         let (trigger, dirty_tables) = decl.effective_trigger().map(|t| lower_trigger(p, types, overrides, &t, &compute.tables)).transpose()?.map_or((None, Vec::new()), |(t, d)| (Some(t), d));
@@ -195,7 +221,7 @@ impl<'a> FramePass<'a> {
         Ok((src.source_path(template.span.file).with_file_name(literal(template)?), form, holes))
     }
 
-    pub(crate) fn sky(&self, p: &Prog<'a>) -> Option<&'a str> {
+    pub(crate) fn sky<'p>(&self, p: &Prog<'p>) -> Option<&'p str> {
         if !matches!(&self.form, Form::FullScreen { targets, .. } if targets.as_ref().is_none_or(|t| t.colors.iter().any(|n| n == "Swapchain"))) { return None; }
         p.fns.get_key_value(expr_name(self.holes.iter().find(|(k, _)| k == "SKY")?.1)?).map(|(&k, _)| k)
     }
@@ -213,7 +239,7 @@ impl<'a> FramePass<'a> {
             let text = match Self::value(p, src, e, facts)? { Fragment::Text(t) => t, Fragment::Function(f) => { if !roots.contains(&f) { roots.push(f); } emit::fn_symbol(f) } };
             values.insert(key.as_str(), text);
         }
-        let template = std::fs::read_to_string(template_path).map_err(|err| self.error(format!("{}: {err}", template_path.display()), "name a WGSL template next to the schedule"))?;
+        let template = src.read_asset(template_path).map_err(|err| self.error(format!("{}: {err}", template_path.display()), "name a WGSL template next to the schedule"))?;
         let mut template_holes = BTreeSet::new();
         scan_holes(&template, &mut template_holes);
         for _ in 0..=MAX_NESTING {
@@ -223,6 +249,11 @@ impl<'a> FramePass<'a> {
         }
         let (mut out, mut used_keys) = (String::with_capacity(template.len()), BTreeSet::new());
         self.fill(&template, &values, 0, &mut out, &mut used_keys)?;
+        // Resolving the presentation schedule consumes its sky callback even
+        // when an earlier atmosphere pass has already shaded the background.
+        if std::ptr::eq(holes, self.holes.as_slice()) && self.sky(p).is_some() {
+            used_keys.insert("SKY".into());
+        }
         let unused_args: Vec<&str> = holes.iter().map(|(k, _)| k.as_str()).filter(|k| !used_keys.contains(*k) && !template_holes.contains(*k) && !values.get(*k).is_some_and(String::is_empty)).collect();
         if !unused_args.is_empty() {
             let known: Vec<&str> = template_holes.iter().map(String::as_str).collect();
@@ -249,7 +280,7 @@ impl<'a> FramePass<'a> {
     fn value<'p>(p: &Prog<'p>, src: &Graph, e: &Expr, facts: &Facts<'p>) -> Res<Fragment<'p>> {
         let bad = |msg: String| Diag::new(Code::E520, e.span, msg, "fill a hole with WGSL text, a `.wgsl` fragment, a number, a library fn, or `if` over drawn, edges, aov and paper");
         match &e.kind {
-            ExprKind::String(_) => { let t = literal(e)?; Ok(Fragment::Text(if t.ends_with(".wgsl") { read(&src.source_path(e.span.file).with_file_name(&t), e)? } else { t })) }
+            ExprKind::String(_) => { let t = literal(e)?; Ok(Fragment::Text(if t.ends_with(".wgsl") { read(src, &src.source_path(e.span.file).with_file_name(&t), e)? } else { t })) }
             ExprKind::Num { value, .. } if value.fract() == 0.0 => Ok(Fragment::Text((*value as i64).to_string())),
             ExprKind::Num { value, .. } => Ok(Fragment::Text(format!("{value:?}"))),
             ExprKind::Unary(UnOp::Neg, inner) if matches!(inner.kind, ExprKind::Num { .. }) => {
@@ -405,7 +436,8 @@ fn resource_access(ir: &naga::Module, binding_name: &str, resource_name: &str, r
             if *stride != row { return Err(format_stride_mismatch(ir, *base, binding_name, resource_name, *stride, row)); }
             Ok(access.intersects(StorageAccess::STORE | StorageAccess::ATOMIC))
         } else if matches!((space, ty), (AddressSpace::Handle, TypeInner::AccelerationStructure { .. })) { Ok(false) } else { Err(wrong()) },
-        Resource::Bake => matches!((space, ty), (AddressSpace::Handle, TypeInner::Image { class: ImageClass::Sampled { kind: ScalarKind::Float, multi: false }, .. })).then_some(false).ok_or_else(wrong),
+        Resource::Input(Input::Sampler { .. }) => matches!((space, ty), (AddressSpace::Handle, TypeInner::Sampler { comparison: false })).then_some(false).ok_or_else(wrong),
+        Resource::Input(Input::Texture) => matches!((space, ty), (AddressSpace::Handle, TypeInner::Image { class: ImageClass::Sampled { kind: ScalarKind::Float, multi: false }, .. })).then_some(false).ok_or_else(wrong),
         Resource::Target(target) => {
             let (AddressSpace::Handle, TypeInner::Image { dim: ImageDimension::D2, arrayed: false, class }) = (space, ty) else { return Err(wrong()); };
             let multi = target.samples > 1;

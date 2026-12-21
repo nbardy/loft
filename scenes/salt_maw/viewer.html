@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Salt Maw · Sculpture table</title>
+<style>
+:root{color-scheme:dark;--ink:#181512;--paper:#f1e1c6;--dim:#bbab95;--rule:#504138;--flame:#f19a5f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ink);color:var(--paper);font:16px/1.48 "Avenir Next",Arial,sans-serif}
+a{color:inherit;text-decoration:none}button,input,select{font:inherit;color:inherit;accent-color:var(--flame)}
+button,select{border:1px solid #66574a;background:transparent;padding:7px 11px;border-radius:3px;cursor:pointer}
+select option{background:var(--ink)}
+button:hover,a:hover{color:var(--flame)}
+button:focus-visible,input:focus-visible,canvas:focus-visible,a:focus-visible,select:focus-visible{outline:2px solid var(--flame);outline-offset:3px}
+button[aria-pressed=true]{background:var(--paper);color:var(--ink);border-color:var(--paper)}
+main,nav{width:min(95vw,1720px);margin:auto}
+nav,footer,.line{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+nav{min-height:74px;padding:15px 0;border-bottom:1px solid var(--rule);gap:26px}
+nav a:first-child{margin-right:auto;color:var(--flame)}nav a:last-child{letter-spacing:.1em}
+nav,.small,dt,legend,h2{font:600 12px/1.4 "Avenir Next",Arial,sans-serif;text-transform:uppercase;letter-spacing:.155em}
+header{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin:26px 0 18px}
+h1,h3{font:normal clamp(38px,4.6vw,80px)/.98 Baskerville,"Times New Roman",serif;letter-spacing:-.03em;margin:0}
+h1{margin-right:auto}h3{font-size:clamp(27px,2.5vw,44px)}
+header .small{color:var(--flame)}
+#readout{font-variant-numeric:tabular-nums;color:var(--dim)}
+#desk{display:grid;grid-template-columns:minmax(0,1fr) clamp(285px,24vw,355px);gap:clamp(20px,3vw,48px)}
+#stage{min-width:0;min-height:500px;position:relative;isolation:isolate;overflow:hidden;background:#292421}
+#stage canvas,#still{position:absolute;width:100%;height:100%;inset:0;touch-action:none;object-fit:contain}
+#stage canvas{cursor:grab}#stage canvas:active{cursor:grabbing}
+#stage:fullscreen{background:#292421;width:100%;height:100%}
+#stage:fullscreen canvas{height:100%}
+#stage button{background:#16120eda;border:1px solid #826952;color:#f2debc;min-width:41px;height:40px;line-height:1;font-size:18px}
+#stage button:hover{background:#3a2720}
+#overlay{position:absolute;bottom:14px;left:16px;right:16px;display:flex;align-items:center;gap:5px;pointer-events:none}
+#overlay button{pointer-events:auto}#overlay #home{font-size:14px;margin-right:auto}
+#state{position:absolute;left:16px;top:14px;color:#fcdfb5;padding:5px 11px;background:#181312c9;pointer-events:none;max-width:70%}
+#state:empty{display:none}
+#scale{position:absolute;right:16px;top:16px;text-shadow:0 1px 3px #20140d;color:#fff1d8;text-align:center;font:12px/1.4 Menlo,monospace;pointer-events:none}
+#scale:after{content:'';display:block;height:6px;border:1px solid currentColor;border-top:0}
+aside{display:flex;flex-direction:column;justify-content:space-between;gap:18px;padding:4px 0}
+fieldset{border:0;padding:0;margin:0;min-width:0}
+legend,h2{color:var(--flame);margin:0 0 9px;padding:0}
+select{width:100%}.tray{display:flex;gap:6px;flex-wrap:wrap}
+.tray button{flex:1 0 auto;font-size:15px}
+label{display:flex;align-items:center;gap:12px;justify-content:space-between;color:var(--dim);font-size:15px}
+input[type=range]{width:100%;margin:8px 0 0;cursor:ew-resize}
+output{color:var(--paper);font:13px Menlo,monospace}
+p{margin:0;color:var(--dim);max-width:63ch}
+#description{min-height:4.45em;font-size:15px}
+#stageNote{padding:14px 0;margin:0;font-size:14px;max-width:none}
+dl{display:grid;grid-template-columns:repeat(3,1fr);gap:15px;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);padding:24px 0;margin:10px 0 37px}
+dd{margin:5px 0 0;font:clamp(27px,2.7vw,43px)/1.25 Baskerville,"Times New Roman",serif}
+dt{color:var(--dim)}
+article{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,4vw,70px);align-items:center}
+article figure{margin:0}article img{display:block;width:100%;height:auto}
+article p{margin:14px 0}article a,footer a{color:var(--flame);text-decoration:underline;text-underline-offset:.26em}
+footer{margin-top:48px;border-top:1px solid var(--rule);padding:23px 0 46px}
+@media(min-width:940px){#stage{height:clamp(548px,69vh,1060px)}}
+@media(max-width:939px){#desk{display:block}#stage{height:58vh;min-height:360px;max-height:740px}aside{display:grid;grid-template-columns:1fr 1fr;margin:18px 0 4px}#description{min-height:0}}
+@media(max-width:620px){main,nav{width:92vw}nav{gap:11px;font-size:10px;letter-spacing:.1em;min-height:58px}nav a:first-child{margin-right:0}
+header{margin:21px 0 14px;gap:4px;align-items:baseline}h1{width:100%;margin-bottom:7px}#readout{font-size:14px;margin-left:auto}#stage{height:50svh;min-height:300px}aside{display:flex;gap:13px}#overlay{left:9px;right:9px;bottom:9px}#stage button{height:38px}
+dl{gap:7px;margin-bottom:28px}dt{font-size:10px;letter-spacing:.065em}dd{font-size:24px}
+article{grid-template-columns:1fr}article figure{order:2}.tray button{padding:8px}}
+</style></head>
+<body>
+<nav><a href="../index.html">Salt Maw</a><a href="../trail.html">Visual trail</a><a href="../salt-maw.glb" download>Download GLB ↓</a></nav>
+<main>
+<header><h1>Inside the saddle</h1><span class="small">Sculpture table</span><span id="readout" aria-live="polite"></span></header>
+<div id="desk">
+<section id="stage" aria-label="Rotatable 3D model">
+<canvas id="view" width="1080" height="760" aria-label="Saddle mouth. Drag or use arrow keys to rotate. Use plus and minus to zoom." tabindex="0"></canvas>
+<img hidden id="still" alt="Loft render of the head at the crest" src="../terra/terra008.webp">
+<span id="state" role="status">Loading sculpture…</span><span id="scale" title="Width at the centre of the view"></span>
+<div id="overlay">
+<button id="home" title="Reset this view">Reset</button>
+<button id="out" aria-label="Zoom out">−</button><button id="in" aria-label="Zoom in">+</button>
+<button id="large" title="Full screen" aria-label="Full screen">⛶</button>
+</div></section>
+<aside aria-label="Model controls">
+<fieldset><legend>Pose</legend><select id="poses" aria-label="Choose an exposure"></select></fieldset>
+<fieldset><legend>View</legend><div class="tray" id="lenses">
+<button data-name="body">Body</button><button data-name="head" aria-pressed="true">Head</button><button data-name="inside">Throat</button><button data-name="section">Section</button><button data-name="teeth">Teeth</button>
+</div></fieldset>
+<fieldset><legend>Surface</legend><div class="tray" id="stock">
+<button data-name="red">Ochre</button><button data-name="clay" aria-pressed="true">Clay</button><button data-name="rows">Tooth rows</button>
+</div></fieldset>
+<div><label for="light">Turn the light <output id="angle"></output></label><input type="range" id="light" min="-180" max="180" value="47"></div>
+<div><label for="slice">Open the section <output id="gap"></output></label><input type="range" id="slice" min="0" max="82" value="0"></div>
+<p id="description"></p>
+</aside>
+</div>
+<p id="stageNote">Drag to turn. Shift-drag to move the centre. Pinch or scroll to zoom. Use the arrow keys for small turns. Double-click to reset.</p>
+<dl>
+<div><dt>Rim span</dt><dd id="span">…</dd></div>
+<div><dt>Open area</dt><dd id="area">…</dd></div>
+<div><dt>Median tooth relief</dt><dd id="relief">…</dd></div>
+</dl>
+<article>
+<figure><a href="../boards/425-cousins.webp"><img src="../cousins/cousins005.webp" alt="Three valves rising against the bright edge of the sky"></a></figure>
+<div><h2>Reading the model</h2><h3>A comb below the roll</h3>
+<p>Look down the throat. The long tongue carries the warmest light. Two shorter valves wrap across it, each with a different weight. Their edges turn back on themselves to make one continuous surface.</p>
+<p>Open the section and switch on the tooth colours. Each of the three ranks has 48 broad plates. The next rank starts half a plate to the side. The relief in the table is the median of the tallest point on each plate above the tissue beneath it.</p>
+<p>Span measures the longest chord inside the roll. Area is the projected area enclosed by that uneven rim. Both describe the whole animal, even with part of the head cut away.</p>
+<p>The eight poses come from the same Loft mesh as the film. This table uses simplified pigment and baked shadows. <a href="../index.html#tissue">See the finished skin</a> or <a href="../salt-maw.glb" download>take the crest model</a> at full precision, in metres. The study ends in an open cut below the dune.</p>
+</div></article>
+<footer><span class="small">Salt Maw &nbsp; / &nbsp; Loft</span><a href="../index.html#form">More form studies ↗</a></footer>
+</main>
+<script src="sculpt_mesh.js"></script>
+<script src="sessions.js"></script>
+<script src="viewer.js"></script>
+</body></html>

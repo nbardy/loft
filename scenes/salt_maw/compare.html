@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two exposures · Salt Maw</title>
+<style>
+:root{color-scheme:dark;--ink:#191513;--wash:#211c18;--ivory:#f3e2c6;--dim:#c2ad94;--rust:#eca367;--rule:#504137;--split:50%;--room:min(60vh,46vw)}
+*{box-sizing:border-box}body{background:var(--ink);color:var(--ivory);margin:0 auto;width:min(94%,1690px);font:16px/1.48 'Avenir Next',Arial,sans-serif}
+nav,header,footer,.row,.trim,.line,.actions{display:flex;align-items:center;gap:12px 20px;flex-wrap:wrap}
+nav,footer{padding:21px 0;border-bottom:1px solid var(--rule)}
+nav a:first-child,.line :first-child,footer a:first-child{margin-right:auto}
+b,small,nav,footer,legend,th{font:600 12px/1.45 'Avenir Next',Arial,sans-serif;letter-spacing:.12em;text-transform:uppercase}
+small,p,.label,summary{color:var(--dim)}a{color:inherit;text-underline-offset:4px}nav a,footer a{text-decoration:none}
+b,nav a:first-child,a:hover,button:hover,summary:hover{color:var(--rust)}
+:focus-visible{outline:2px solid var(--rust);outline-offset:3px}
+header{justify-content:space-between;padding:28px 0 17px}h1,h2{font:normal clamp(45px,5.2vw,101px)/1 Baskerville,Georgia,serif;letter-spacing:-.038em;margin:9px 0}
+h2{font-size:clamp(36px,4vw,73px)}button,select,input{font:inherit;color:inherit;background:transparent}
+button,select{cursor:pointer;border:1px solid var(--rule);padding:9px 13px;min-height:45px;max-width:100%}
+select{background:var(--ink);text-overflow:ellipsis}
+button[aria-pressed=true],button.on{color:var(--ink);background:var(--ivory)}
+button:disabled{cursor:default;opacity:.32}
+input[type=range]{accent-color:var(--rust);width:min(100%,670px);min-width:0;flex:1}
+input[type=checkbox]{accent-color:var(--rust);margin-right:.5em}
+input[type=search]{width:min(100%,275px);border:0;border-bottom:1px solid var(--rule);padding:8px 2px}
+select:disabled{opacity:.5}
+.row{justify-content:space-between}p{margin:.5em 0 1.4em;max-width:72ch}
+.trim{gap:7px}.trim button{font-size:19px}.trim select{flex:1;min-width:24px;width:1px}
+.choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:23px}
+.box{min-width:0}legend{color:var(--rust);padding:0;margin:0 0 7px}
+#tools{align-items:end;gap:8px}
+#tools label{display:flex;flex-direction:column;gap:6px;max-width:100%}
+#screen{height:var(--room);position:relative;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;background:#120e0b;margin:10px 0 15px}
+#screen img{height:100%;width:100%;object-fit:contain;display:block;min-height:0;min-width:0}
+#screen.wipe{display:block;height:min(72vh,64vw);touch-action:pan-y;cursor:ew-resize}
+#screen.wipe img{position:absolute;inset:0;pointer-events:none}
+#screen.wipe img:last-of-type{clip-path:inset(0 0 0 var(--split));background:#120e0b}
+#screen.wipe::after{content:'';position:absolute;left:var(--split);width:1px;height:100%;background:var(--ivory);box-shadow:0 0 6px #130d095f;pointer-events:none}
+#screen span{position:absolute;top:12px;left:12px;background:#201711a6;padding:5px 11px;pointer-events:none}
+#screen .right{left:auto;right:12px}
+.line{font-size:14px;margin-top:10px;gap:6px 16px}.line span{color:var(--dim)}
+#splitbar{display:flex;align-items:center;gap:16px;justify-content:center;margin:4px 0 13px}
+[hidden]{display:none!important}
+#chooser{padding-bottom:22px;border-bottom:1px solid var(--rule)}
+#presets{margin:17px 0 0;gap:10px 23px;display:flex;flex-wrap:wrap}
+#presets button{padding:3px 0;border:0;border-bottom:1px solid var(--rule);min-height:32px;text-align:left}
+#presets .current{border-color:var(--rust);color:var(--rust)}
+#log{padding:36px 0}
+table{border-spacing:0;border-collapse:collapse;width:100%;margin-bottom:18px;table-layout:fixed}
+th,td{text-align:left;overflow-wrap:anywhere;border-bottom:1px solid var(--rule);padding:11px 6px}
+th:first-child,td:first-child{width:32%}
+td{font:15px/1.45 Menlo,monospace;color:var(--dim)}td:nth-child(3){color:var(--ivory)}
+th{color:var(--rust)}tr:nth-child(even){background:var(--wash)}
+#missing{color:var(--rust)}summary{padding:14px 0;cursor:pointer}
+#controls{padding:5px 0 0;margin:10px 0;border-top:1px solid var(--rule)}
+#controls p{font-size:15px;margin-bottom:12px}
+#register{margin:4px 0 13px}
+#notice:not(:empty){display:block;color:var(--rust);margin-bottom:10px}
+footer{border-top:1px solid var(--rule);border-bottom:0;margin-top:32px}
+@media(max-width:940px){:root{--room:min(57vw,53vh)}#tools{width:100%}#tools label{flex:1}.row{gap:9px}#film{gap:10px}}
+@media(max-width:695px){
+ nav,footer{font-size:10px;gap:13px}body{font-size:15px}header{padding:15px 0}h1{font-size:43px}#tools label{flex-basis:100%}
+ #screen:not(.wipe){grid-template-columns:1fr;height:auto}#screen:not(.wipe) img{height:auto;max-height:51vh;max-width:100%}
+ #screen:not(.wipe) .right{inset:auto 12px 12px auto}
+ #screen.wipe{height:min(94vw,57vh)}
+ .choices{grid-template-columns:minmax(0,1fr);gap:20px}
+ .line{font-size:13px}.trim{gap:5px}.trim button{padding:5px 11px}
+ th,td{font-size:12px;padding:9px 4px}#presets{font-size:14px}#log{padding:25px 0}#splitbar{margin-bottom:9px}
+}
+</style>
+<script src="catalog.js"></script>
+</head><body>
+<nav id="top"><a href="index.html">Salt Maw &nbsp; / &nbsp; Loft</a><a href="trail.html">Visual trail</a><a href="sculpt/viewer.html">Sculpture</a><a href="index.html#archive">All plates</a></nav>
+<header><div><b id="total"></b><h1>Two exposures</h1></div>
+<div class="actions" id="tools"><label><small>Starting pair</small><select id="study" aria-label="Select a pair"></select></label>
+<button id="side" aria-pressed="true">Together</button><button id="wipe" aria-pressed="false">Wipe</button><button id="swap" title="Swap the two frames">Swap</button></div></header>
+<main>
+<section id="chooser" aria-label="Images to compare">
+<div id="notice" role="status"></div>
+<div id="screen"><img id="left" alt="First exposure"><img id="right" alt="Second exposure"><span>A</span><span class="right">B</span></div>
+<div id="splitbar" hidden><b>A</b><input type="range" id="slide" min="0" max="100" value="50" aria-label="Position of wipe"><b>B</b></div>
+<div class="choices" id="pickers"></div>
+<div class="row" id="controls"><label><input type="checkbox" id="linked">Step both photographs together</label>
+<div class="actions"><a href="#log" id="count">Settings</a><a id="anchor" href="#top">Link to this pair</a><button id="save">Save settings ↓</button></div></div>
+<p>Pick a plate, then a photograph. Drag the wipe to compare the two. The link keeps the pair and the position of the wipe.</p>
+<div id="presets" aria-label="Selected comparisons"></div>
+</section>
+<section id="log"><div class="row"><div><b>From the Loft capture</b><h2>What changed</h2></div><input type="search" id="search" aria-label="Find a setting" placeholder="Find a setting"></div>
+<p id="missing"></p>
+<div class="choices" id="notes"></div>
+<div id="register" role="status"></div>
+<div id="delta"></div>
+<details id="same"><summary></summary><section></section></details>
+<details id="apart"><summary></summary><section></section></details>
+<p>These are the controls recorded when the pictures were made. Earlier scenes had fewer controls. The small marks in the last table mean a value was absent from that capture. A change to the model or lighting code can also change a print.</p>
+</section></main>
+<footer><a href="NORTH_STAR.md">Direction ↗</a><a href="RESEARCH.md">Journal ↗</a><a href="index.html#archive">Working atlas</a><a href="#top">Back to top ↑</a></footer>
+<script>
+'use strict'
+const $=id=>document.getElementById(id)
+const {entries,studies,exposures}=window.catalog
+const make=(name,text)=>{const el=document.createElement(name);if(text!=null)el.textContent=text;return el}
+const number=n=>String(n).padStart(2,'0')
+const one=(tag,prop)=>{const el=make(tag);Object.assign(el,prop);return el}
+const screenBox=$('screen'),slide=$('slide'),linked=$('linked')
+const defaultPair=studies[0].slice(1)
+let selected=[],wiping=false,images=[],pairLinks=[],report=[]
+const tools=[]
+$('total').textContent=exposures.toLocaleString('en-US')+' exposures · '+entries.length+' plates'
+function build(i){
+ const letter='AB'[i]
+ const frame=make('div')
+ frame.className='box'
+ const title=make('div'),bar=make('div'),details=make('div')
+ title.className='row';bar.className='trim';details.className='line'
+ const plate=one('select',{id:'plate'+letter}),shot=one('select',{id:'shot'+letter})
+ plate.setAttribute('aria-label','Plate '+letter);shot.setAttribute('aria-label','Frame '+letter)
+ const label=make('b',letter),id=make('small')
+ title.append(label,id)
+ const prev=make('button','←'),next=make('button','→')
+ prev.setAttribute('aria-label','Previous frame '+letter);next.setAttribute('aria-label','Next frame '+letter)
+ for(const {number:n,title} of entries)plate.add(new Option(n+'   /   '+title,n))
+ bar.append(prev,plate,next)
+ shot.style.cssText='width:100%;margin-top:6px'
+ frame.append(title,bar,shot,details)
+ $('pickers').append(frame)
+ const print=make('a','Original ↗'),page=make('a','Full plate ↗'),description=make('span')
+ for(const el of [print,page]){el.target='_blank';el.rel='noopener'}
+ details.append(description,print,page)
+ prev.onclick=()=>step(i,-1)
+ next.onclick=()=>step(i,1)
+ plate.onchange=()=>{selected[i]=[+plate.value,1];show()}
+ shot.onchange=()=>{selected[i][1]=+shot.value;show()}
+ const image=$(i?'right':'left')
+ image.onerror=()=>{$('notice').textContent='Missing image for '+letter+'. Check the archive has been fully extracted.'}
+ const text=make('p')
+ $('notes').append(text)
+ return {plate,shot,prev,next,image,id,print,page,description,text}
+}
+function can(i,d){
+ return selected.every(([j,k],l)=>!linked.checked&&i!==l||k+d>=1&&k+d<=entries[j-1].rows.length)
+}
+function step(i,d){
+ if(!can(i,d))return
+ selected.forEach((q,l)=>{if(i===l||linked.checked)q[1]+=d})
+ show()
+}
+function choose(row){
+ const [a,b,c,d]=row
+ selected=[[a,b],[c,d]]
+ show()
+}
+function editHash(){
+ const [a,b]=selected
+ const hash='#a='+a.join('.')+'&b='+b.join('.')+(wiping?'&wipe='+slide.value:'')+(linked.checked?'&linked=1':'')
+ $('anchor').href=hash
+ if(location.hash!==hash)history.replaceState(null,'',hash)
+}
+function readHash(){
+ const q=new URLSearchParams(location.hash.slice(1))
+ const parts=['a','b'].flatMap(key=>(q.get(key)||'').split('.').map(Number))
+ const [a,x,b,y]=parts
+ const valid=parts.length===4&&parts.every(Number.isInteger)&&entries[a-1]?.rows[x-1]&&entries[b-1]?.rows[y-1]
+ wiping=q.has('wipe')
+ linked.checked=q.get('linked')==='1'
+ slide.value=q.has('wipe')?q.get('wipe'):50
+ choose(valid?parts:defaultPair)
+}
+function wipe(){
+ screenBox.style.setProperty('--split',slide.value+'%')
+ editHash()
+}
+function mode(){
+ screenBox.classList.toggle('wipe',wiping)
+ $('side').setAttribute('aria-pressed',String(!wiping))
+ $('wipe').setAttribute('aria-pressed',String(wiping))
+ $('splitbar').hidden=!wiping
+ wipe()
+}
+function rowData(i){
+ const [number,frame]=selected[i],b=entries[number-1]
+ const [out,label,size,t,controls,shutter,path]=b.rows[frame-1]
+ const live=controls===null?null:{...b.common,...controls}
+ return {plate:b.number,frame,image:b.set+'/'+out,label,size,t,live,shutter_s:shutter,path}
+}
+function changeRows(){
+ const [a,b]=images
+ const controls=v=>({size:v.size,t:v.t,...(v.shutter_s===null?{}:{shutter_s:v.shutter_s}),...v.live})
+ const x=controls(a),y=controls(b)
+ report=Array.from(new Set([...Object.keys(x),...Object.keys(y)])).sort().map(k=>
+    [k,x[k],y[k],!(k in x)||!(k in y)?2:x[k]===y[k]?1:0])
+ const missing=images.map(({live},i)=>live===null?'AB'[i]:null).filter(Boolean)
+ $('missing').textContent=missing.length?'No live controls were recorded for '+missing.join(' or ')+'. The size and time are available.':''
+ $('missing').hidden=!missing.length
+ const n=report.filter(r=>r[3]===0).length
+ $('count').textContent=n+' changed '+(n===1?'setting':'settings')+' ↓'
+ list()
+}
+function list(){
+ const q=$('search').value.trim().toLowerCase()
+ const rows=report.filter(row=>row[0].toLowerCase().includes(q))
+ $('register').textContent=q?rows.length+' matching settings':''
+ for(const [j,key] of ['delta','same','apart'].entries()){
+    const section=$(key),subset=rows.filter(row=>row[3]===j)
+    let slot=section
+    if(j){
+       section.hidden=!subset.length
+       section.querySelector('summary').textContent=subset.length+(j===1?' held in common':' recorded on one side only')
+       if(q)section.open=!!subset.length
+       slot=section.querySelector('section')
+    }
+    if(!subset.length){slot.replaceChildren(make('p',q?'No differences for this search.':'The two records agree on their common settings.'));continue}
+    const table=make('table'),head=table.createTHead().insertRow()
+    ;['Setting','A','B'].forEach(t=>head.append(make('th',t)))
+    const body=table.createTBody()
+    for(const row of subset){
+       const tr=body.insertRow()
+       for(const value of row.slice(0,3))tr.insertCell().textContent=value===undefined?'—':String(value)
+    }
+    slot.replaceChildren(table)
+ }
+}
+function show(){
+ const pair=selected.flat()
+ const study=studies.findIndex(row=>pair.every((v,i)=>row[1+i]===v))
+ $('study').value=study
+ pairLinks.forEach((button,i)=>button.classList.toggle('current',i===study))
+ $('notice').textContent=''
+ images=[rowData(0),rowData(1)]
+ for(const [i,view] of tools.entries()){
+    const [no,k]=selected[i],b=entries[no-1],r=images[i]
+    view.plate.value=b.number
+    if(+view.shot.dataset.plate!==no){
+        view.shot.replaceChildren(...b.rows.map(([,label],j)=>new Option(number(j+1)+'   /   '+label,j+1)))
+        view.shot.dataset.plate=no
+    }
+    view.shot.value=k
+    view.id.textContent='Plate '+b.number+' · '+number(k)+' of '+b.rows.length
+    view.image.alt=b.title+'   /   '+r.label
+    if(view.image.getAttribute('src')!==r.image)view.image.src=r.image
+    view.description.textContent=r.size.replace('x',' × ')+'   ·   '+r.t.toFixed(3)+' s'
+    view.print.href=r.image
+    view.page.href='boards/'+b.plate
+    view.text.replaceChildren(make('b','AB'[i]+'   /   '+b.title),make('br'),document.createTextNode(b.caption))
+    view.prev.disabled=!can(i,-1)
+    view.next.disabled=!can(i,1)
+ }
+ changeRows()
+ mode()
+}
+tools.push(build(0),build(1))
+const custom=new Option('Custom pair',-1);custom.disabled=true;$('study').add(custom)
+for(const [i,row] of studies.entries()){
+ $('study').add(new Option(row[0],i))
+ const b=make('button',row[0])
+ b.onclick=()=>choose(row.slice(1))
+ pairLinks.push(b)
+ $('presets').appendChild(b)
+}
+$('study').onchange=()=>choose(studies[+$('study').value].slice(1))
+$('save').onclick=()=>{
+ const url=URL.createObjectURL(new Blob([JSON.stringify(images,null,2)+'\n'],{type:'application/json'}))
+ const link=one('a',{href:url,download:'salt-maw-'+selected.map(pair=>pair.join('-')).join('_')+'.json'})
+ link.click()
+ setTimeout(()=>URL.revokeObjectURL(url),10000)
+}
+$('search').oninput=list
+// Keep the pair's direct address while moving within the page.
+for(const anchor of document.querySelectorAll('a[href="#log"],a[href="#top"]')){
+ if(anchor.id==='anchor')continue
+ anchor.onclick=e=>{e.preventDefault();document.querySelector(anchor.hash).scrollIntoView()}
+}
+$('side').onclick=()=>{wiping=false;mode()}
+$('wipe').onclick=()=>{wiping=true;mode()}
+$('swap').onclick=()=>{slide.value=100-Number(slide.value);selected.reverse();show()}
+linked.onchange=show
+slide.oninput=wipe
+function point(e){
+ const b=screenBox.getBoundingClientRect()
+ slide.value=Math.max(0,Math.min(100,100*(e.clientX-b.left)/b.width))
+ screenBox.style.setProperty('--split',slide.value+'%')
+}
+screenBox.onpointerdown=e=>{
+ if(!wiping||e.button!==0)return
+ screenBox.setPointerCapture(e.pointerId)
+ point(e)
+}
+screenBox.onpointermove=e=>{if(screenBox.hasPointerCapture(e.pointerId))point(e)}
+screenBox.onlostpointercapture=wipe
+window.addEventListener('hashchange',()=>{if(location.hash.includes('a='))readHash()})
+readHash()
+</script></body></html>

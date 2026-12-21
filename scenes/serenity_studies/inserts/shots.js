@@ -63,11 +63,11 @@ module.exports={
       // level to the lamp's own warm white at full; the warm-up shimmers 4%.
       strike:[[0,0],[9,0],[10,.9],[11,.15],[12,0],[18,0],[19,.6],[20,0],[21,.35],[22,0],
         [27,0],[28,1],[29,.2],[30,.15],[44,.55],[50,.9],[54,1],[65,1]]},
-    {name:'cockpit', kind:'cockpit', graph:'extras', seconds:127/24, ends:[1,.6], clock:'film',
+    {name:'cockpit', kind:'cockpit', graph:'extras', seconds:127/24, ends:[1,.72], clock:'film',
       line:'From the pilot\'s seat, looking out past the toys through the windows at the stars: a ghost glow gathers on the toys, the T. rex flickers, a ghost hand reaches for the launch throttle, grips it, and yanks it down; its lamps run and the launch lamp fires.',
       keys:[
         {u:0,eye:[-.052,.557,1.471],target:[.016,.409,2.018],lens:.849,roll:-.016,aperture:0,near:.003,exposure:1.23,sun:'film',world:1},
-        {u:84/126,eye:[.082,.535,1.684],target:[-.006,.45,2.025],lens:.928,roll:.007,aperture:.017,near:.003,exposure:1.23,sun:'film',world:1},
+        {u:84/126,eye:[.078,.533,1.712],target:[-.006,.442,2.026],lens:.912,roll:.005,aperture:.017,near:.003,exposure:1.23,sun:'film',world:1},
         {u:1,eye:[.05,.519,1.828],target:[-.014,.428,2.031],lens:.901,roll:0,aperture:0,near:.003,exposure:1.23,sun:'film',world:1}],
       // The canopy for this shot: clean glass, and optionally the blackened
       // members inside a box hidden (extras-place.wgsl).

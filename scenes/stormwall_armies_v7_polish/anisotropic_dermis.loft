@@ -1,0 +1,214 @@
+use stdlib::textures::bandlimit_lod::{bl_nyquist_keep}
+use stdlib::noise::cellular::{facet_site}
+use stdlib::noise::value::{fbm2,vnoise}
+# p is a rest-space offset in metres about the anatomical landmark. Slopes are
+# local differentials with the supplied frame and strain held fixed at the hit.
+
+fn skin_tangent(n:rgb, axis:rgb)->rgb = wgsl(n:rgb, axis:rgb)->rgb {
+  let tangent = axis - n * dot(n,axis);
+  let ref_axis = select(vec3f(0,1,0),vec3f(1,0,0),abs(n.y)>0.8);
+  return normalize(select(cross(n,ref_axis),tangent,dot(tangent,tangent)>1e-8));
+}
+
+fn dermis_channel(p:rgb,n:rgb,stretch_dir:rgb,stretch_ratio:f,fold_compress:f,base_scale:f,strength:f,want_normal:bool)->v4 {
+  let t=skin_tangent(n,stretch_dir)
+  let b=cross(n,t)
+  return wgsl(p:rgb,n:rgb,t:rgb,b:rgb,stretch_ratio:f,fold_compress:f,base_scale:f,strength:f,want_normal:bool)->v4 {
+    let fold = clamp(fold_compress,0.0,1.0);
+    let inv_t = 1.0/max(stretch_ratio,0.25);
+    let inv_b = 1.0+1.8*fold;
+    // R diag(1/lambda) R^T has the same metric as principal coordinates,
+    // but keeps the resting lattice fixed when the tangent frame rotates.
+    let u = p + t*((inv_t-1.0)*dot(p,t)) + b*((inv_b-1.0)*dot(p,b));
+    // Integrating the density keeps each local frequency in [0.6,1.8].
+    // Multiplying the position by a varying scale can fold the chart back.
+    let k = vec3f(2.3,1.4,1.7);
+    let bias = vec3f(0.3,0.7,-0.9);
+    let density = 1.2+0.6*sin(k*u+bias);
+    let x = max(base_scale,0.1)*(1.2*u+0.6*(cos(bias)-cos(k*u+bias))/k);
+    let warp = 0.18*sin(x.yzx*0.69+vec3f(0.4,1.7,2.2));
+    let chart = x+warp;
+    let cell = floor(chart);
+    var first = 10.0;
+    var second = 10.0;
+    var a = vec3f(0);
+    var b2 = vec3f(0);
+    var tint = 0.0;
+    for (var iz=-1; iz<=1; iz++) {
+      for (var iy=-1; iy<=1; iy++) {
+        for (var ix=-1; ix<=1; ix++) {
+          let off = vec3f(f32(ix),f32(iy),f32(iz));
+          let h = cell+off;
+          let rnd = fract(sin(vec3f(dot(h,vec3f(17.2,37.1,14.8)),
+                                    dot(h,vec3f(61.7,19.2,33.8)),
+                                    dot(h,vec3f(12.2,53.9,92.3))))*4375.71);
+          let d = fract(chart)-off-0.18-0.64*rnd;
+          let r = dot(d,d);
+          if (r<first) {
+            second=first; b2=a;
+            first=r; a=d; tint=rnd.y;
+          } else if (r<second) {
+            second=r; b2=d;
+          }
+        }
+      }
+    }
+    // Signed distance to the bisector of the two candidate sites.
+    let separation = max(length(b2-a),1e-4);
+    let gap = (second-first)/(2.0*separation);
+    let edge = clamp(gap/0.135,0.0,1.0);
+    let weight = mix(1.0,0.58,clamp(stretch_ratio-1.0,0.0,1.0))*(1.0-0.55*fold);
+    let depth = (1.0-smoothstep(0.0,1.0,edge))*weight;
+    let gc = (b2-a)/separation*(6.0*edge*(1.0-edge))*weight;
+    let warp_d = 0.1242*cos(x.yzx*0.69+vec3f(0.4,1.7,2.2));
+    // A smooth pebble height sin(x)sin(y)sin(z) inside each warped plaque.
+    let micro = chart*vec3f(4.1,3.7,4.5);
+    let grain = 0.048*vec3f(1.0,0.9024,1.0976)*cos(micro)*sin(micro.yzx)*sin(micro.zxy);
+    let gchart = gc+grain;
+    let gu = density*(gchart+(gchart*warp_d).zxy);
+    let plaque = gu+t*((inv_t-1.0)*dot(t,gu))+b*((inv_b-1.0)*dot(b,gu));
+    // A narrow, rounded valley and a broad back. Differential is taken before
+    // projection; the phase drift along the fold also contributes a slope.
+    let along = dot(p,t)*base_scale;
+    let across = dot(p,b)*base_scale;
+    let phase = across*5.2+0.64*sin(along*1.7);
+    let skew = phase+0.38*(1.0-cos(phase));
+    let valley = 0.5+0.5*cos(skew);
+    let crease = pow(valley,4.0);
+    let phase_grad = 5.2*b+1.088*cos(along*1.7)*t;
+    let tension = smoothstep(1.0,2.25,stretch_ratio);
+    let lines = 2.0*valley*valley*valley*sin(skew)*(1.0+0.38*sin(phase))*phase_grad;
+    let slope = max(strength,0.0)*(plaque + lines*(0.40*fold+0.045*tension));
+    let tang = slope-n*dot(n,slope);
+    if (want_normal) { return vec4f(normalize(n-tang/max(1.0,length(tang)/0.95)),0.0); }
+    return vec4f(depth,fold*crease,tint,tension*(1.0-depth)*(1.0-crease));
+  }
+}
+
+# context Return crack depth, compressed crease coverage, per-plaque variation and stretched ridge coverage.
+pub fn morph_dermis_eval(p:rgb,n:rgb,stretch_dir:rgb,stretch_ratio:f,fold_compress:f,base_scale:f,strength:f)->v4 {
+  dermis_channel(p,n,stretch_dir,stretch_ratio,fold_compress,base_scale,strength,false)
+}
+
+# context Return the tangent-perturbed unit normal of strain-warped leather at a rest-space point.
+pub fn morph_dermis_normal(p:rgb,n:rgb,stretch_dir:rgb,stretch_ratio:f,fold_compress:f,base_scale:f,strength:f)->rgb {
+  dermis_channel(p,n,stretch_dir,stretch_ratio,fold_compress,base_scale,strength,true).xyz
+}
+
+# context Branch shallow companion fissures off stacked fold valleys. Frequency is cycles per metre.
+pub fn fold_crease_normal(p:rgb,n:rgb,fold_axis:rgb,fold_prox:f,freq:f,strength:f)->rgb {
+  let t=skin_tangent(n,fold_axis)
+  let b=cross(n,t)
+  return wgsl(p:rgb,n:rgb,t:rgb,b:rgb,fold_prox:f,freq:f,strength:f)->rgb {
+    let k = 6.2831853*max(freq,0.01);
+    let u = dot(p,t)*k;
+    let v = dot(p,b)*k;
+    let fork = 0.5+0.5*sin(0.24*u);
+    let phase = v+2.6*fork*fork;
+    let crown = 0.5+0.5*cos(phase);
+    let daughter = 2.0*crown*crown*crown*sin(phase)*(b+0.624*fork*cos(0.24*u)*t);
+    let trunk = 0.5+0.5*cos(v);
+    let slope = 0.6*(2.0*trunk*trunk*trunk*sin(v)*b)+0.4*daughter;
+    return normalize(n-slope*strength*smoothstep(0.0,1.0,fold_prox));
+  }
+}
+
+# context Return primary crack, sub-crack, pebble crown and dry ridge coverage in [0,1].
+# p is in rest metres and base_scale is in cells/metre. The mask and normal
+# accept the same inputs. Normal, fold and relief gain affect the height
+# derivative only, keeping material coverage stationary during flexion.
+pub fn layered_pachyderm_masks(p:rgb,n:rgb,stretch_dir:rgb,stretch_ratio:f,fold_compress:f,pebble_mask:f,base_scale:f,strength:f)->v4 {
+  pachyderm_masks_lod(p,stretch_dir,stretch_ratio,pebble_mask,base_scale,0)
+}
+
+# Odd primitive of the even fissure profile. Differencing its endpoints
+# integrates both banks when the pixel straddles the bisector.
+fn fissure_area(x:f,a:f,b:f)->f {
+  let u=clamp((abs(x)-a)/(b-a),0,1)
+  let u3=u*u*u
+  let area=min(abs(x),a)+(b-a)*(u-u3+0.5*u3*u)
+  select(area,-area,x<0)
+}
+fn mortar(gap:f,a:f,b:f,width:f)->f {
+  if width<0.0001 {return 1-smoothstep(a,b,gap)}
+  (fissure_area(gap+0.5*width,a,b)-fissure_area(gap-0.5*width,a,b))/width
+}
+
+pub fn pachyderm_masks_lod(p:rgb,stretch_dir:rgb,stretch_ratio:f,pebble_mask:f,base_scale:f,fp:f)->v4 {
+  let axis=stretch_dir/max(length(stretch_dir),0.00001)
+  let q=(p-axis*dot(p,axis)*(1-1/max(0.5,stretch_ratio)))*max(base_scale,1)
+  let w=q*0.69
+  let warp=[fbm2(w),fbm2(w+[7,19,3]),fbm2(w+[11,2,13])]
+  let chart=q+1.65*(warp-rgb(0.5))
+  let island=facet_site(chart)
+  let fine=facet_site(q*2.8+0.85*warp+[2.2,0.3,7.8])
+  let primary=mortar(island.w,0.008,0.045+0.10*warp.y,base_scale*fp)*(0.28+0.72*smoothstep(0.26,0.66,warp.z))
+  let hair=mortar(fine.w,0.012,0.16,base_scale*2.8*fp)*(0.35+0.65*warp.x)
+  # Separate bead sites keep knobs from crowning every primary island.
+  let bead=p*52+0.38*warp
+  let seed=facet_site(bead)
+  let radius=0.28+0.32*vnoise(seed.xyz)
+  let cluster=smoothstep(0.25,0.61,fbm2(p*12))
+  let knob=(1-smoothstep(0,radius,length(bead-seed.xyz)))*cluster*clamp(pebble_mask,0,1)
+  let dust=clamp(0.85*knob+(1-primary)*(1-hair)*0.31*vnoise(island.xyz),0,1)
+  [primary,hair,knob,dust]
+}
+
+fn leather_height(p:rgb,n:rgb,axis:rgb,ratio:f,fold:f,pebbles:f,scale:f,strength:f)->f {
+  let m=layered_pachyderm_masks(p,n,axis,ratio,fold,pebbles,scale,strength)
+  let drift=fbm2(p*16)
+  let direction=axis/max(length(axis),0.00001)
+  let phase=dot(p,direction)*205+4.5*drift
+  let line=smoothstep(0.35,1,cos(phase))
+  let fiber_chart=(p-direction*dot(p,direction)*0.90)*235
+  let fiber=fbm2(fiber_chart+rgb(1.8*drift))
+  return -0.00092*m.x-0.00051*m.y+0.0058*m.z-(0.00048+0.0011*fold)*line+0.0028*fiber+0.00095*vnoise(p*440)
+}
+
+# context Perturb the supplied rest-space normal with two tangent height differences, measured in metres.
+pub fn layered_pachyderm_dermis(p:rgb,n:rgb,stretch_dir:rgb,stretch_ratio:f,fold_compress:f,pebble_mask:f,base_scale:f,strength:f)->rgb {
+  let t=skin_tangent(n,stretch_dir)
+  let b=cross(n,t)
+  let e=0.00065
+  let h=leather_height(p,n,stretch_dir,stretch_ratio,fold_compress,pebble_mask,base_scale,strength)
+  let ht=leather_height(p+t*e,n,stretch_dir,stretch_ratio,fold_compress,pebble_mask,base_scale,strength)
+  let hb=leather_height(p+b*e,n,stretch_dir,stretch_ratio,fold_compress,pebble_mask,base_scale,strength)
+  let g=((ht-h)*t+(hb-h)*b)*(strength/e)
+  normalize(n-g/max(1,length(g)/0.95))
+}
+
+# Filter the height before differentiating it. Keep the kernel fixed across
+# the three taps so a change in footprint cannot itself generate relief.
+fn filtered_height(p:rgb,m:v4,axis:rgb,fold:f,k:v4,fp:f)->f {
+  let drift=fbm2(p*16)
+  let line=smoothstep(0.35,1,cos(dot(p,axis)*205+4.5*drift))
+  let fiber_chart=(p-axis*dot(p,axis)*0.90)*62+rgb(1.8*drift)
+  let fiber=0.667*bl_nyquist_keep(62,fp)*vnoise(fiber_chart)+0.333*bl_nyquist_keep(126,fp)*vnoise(fiber_chart*2.03+[1.7,9.2,3.1])
+  # Soften the primary boundaries more than the fine cracks. Apply the
+  # squared amplitude ratios to their rejected slope moments below.
+  return -0.00084*k.x*m.x-0.000536*k.y*m.y+0.0027*k.z*m.z-(0.00048+0.0011*fold)*k.w*line+0.0028*fiber+0.0011*bl_nyquist_keep(72,fp)*vnoise(p*72)
+}
+
+# XYZ is a tangent slope. W is the unresolved mean squared slope.
+pub fn pachyderm_slope_lod(p:rgb,n:rgb,axis:rgb,ratio:f,fold:f,beads:f,scale:f,gain:f,fp:f)->v4 {
+  let t=skin_tangent(n,axis)
+  let b=cross(n,t)
+  let e=0.00065
+  let k=[bl_nyquist_keep(scale,fp),bl_nyquist_keep(2.8*scale,fp),bl_nyquist_keep(52,fp),bl_nyquist_keep(33,fp)]
+  let m=pachyderm_masks_lod(p,axis,ratio,beads,scale,fp)
+  let mt=pachyderm_masks_lod(p+t*e,axis,ratio,beads,scale,fp)
+  let mb=pachyderm_masks_lod(p+b*e,axis,ratio,beads,scale,fp)
+  let unit_axis=axis/max(length(axis),0.00001)
+  let h=filtered_height(p,m,unit_axis,fold,k,fp)
+  let ht=filtered_height(p+t*e,mt,unit_axis,fold,k,fp)
+  let hb=filtered_height(p+b*e,mb,unit_axis,fold,k,fp)
+  let slope=((h-ht)*t+(h-hb)*b)*(gain/e)
+  let g=bl_nyquist_keep(72,fp)
+  let f1=bl_nyquist_keep(62,fp)
+  let f2=bl_nyquist_keep(126,fp)
+  # Rest-space slope moments from 32768 chart samples, at 20 cells/m.
+  # A height derivative scales linearly with chart frequency.
+  let tile_var=(scale/20)*(scale/20)*((1-k.x*k.x)*0.04043*0.36+(1-k.y*k.y)*0.02116*0.64)
+  let variance=tile_var+(1-k.z*k.z)*0.02306*0.5625*beads*beads+(1-k.w*k.w)*0.01496*(0.43636+fold)*(0.43636+fold)
+  v4(slope/max(1,length(slope)/0.95),gain*gain*(variance+0.00138*(1-g*g)+0.00217*(1-f1*f1)+0.00221*(1-f2*f2)))
+}

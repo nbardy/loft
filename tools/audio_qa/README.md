@@ -61,3 +61,16 @@ node tools/audio_qa/bake_driver.cjs dial path/to/scene.loft \
 - `run_all.sh`: entrypoint for `test`, `qa`, and `fit`.
 - `spectral_metrics.py`: WAV/AAC decoding, integrated LUFS, 4x true peak, band shares.
 - `qa_gates.py`, `math_critic.py`, `fit_params.py`: physical-audio QA gates and parameter fitting.
+
+## Roar comparisons
+
+Run `uv run --script tools/audio_qa/roar_compare.py --help`. Supply
+a reference WAV and the same time range for every take. Use `--also` for
+additional candidates. Inspect the longest quiet gap alongside the pitch,
+formant tracks and band energy. A room tail can mask a break in the dry
+excitation, so compare a dry stem as well as a mix.
+
+The alternative source models stay pinned to their performances. Inspect
+`1d3ef9f7` for the silverback, `629f45eb` for the two-valve airway, and
+`55750882` for the coupled folds and dry breath check. Each edits the same
+voice entry point. The current renderer retains its existing voice IDs.

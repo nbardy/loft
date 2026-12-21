@@ -57,9 +57,13 @@ pub fn ragdoll_blade_impulse(p: v3, v: v3, radius: f, blade_a: v3, blade_b: v3, 
 # Tables, then the step. A scene whose own pass fills RagdollColliders calls the
 # two halves itself, with that pass between them, so bodies meet this frame's
 # colliders: ragdoll_tables(...), its pass, ragdoll_advance(...).
-pub schedule ragdoll_sim(bodies, clock, body, colliders = 8, shared_a = "", shared_b = "") {
+# With swept: true the collider table is ordered in pairs of rows, the
+# previous pose followed by the current one, in world space. Pass the
+# number of rows (twice the number of capsules) to both schedules.
+# A closing contact can then wake a posed body at a solver substep.
+pub schedule ragdoll_sim(bodies, clock, body, colliders = 8, shared_a = "", shared_b = "", swept = false) {
   ragdoll_tables(bodies, colliders)
-  ragdoll_advance(bodies, clock, body, colliders, shared_a, shared_b)
+  ragdoll_advance(bodies, clock, body, colliders, shared_a, shared_b, swept)
 }
 
 pub schedule ragdoll_tables(bodies, colliders = 8) {
@@ -70,15 +74,15 @@ pub schedule ragdoll_tables(bodies, colliders = 8) {
   table(RagdollContacts, row: RagdollContactRow, capacity: bodies * 2)
 }
 
-pub schedule ragdoll_advance(bodies, clock, body, colliders = 8, shared_a = "", shared_b = "") {
+pub schedule ragdoll_advance(bodies, clock, body, colliders = 8, shared_a = "", shared_b = "", swept = false) {
   pass ragdoll_step reads [FrameUniform, RagdollColliders] writes [RagdollNodes, RagdollNext, RagdollState, RagdollContacts] {
     dispatch("ragdoll.wgsl", "ragdoll_step", bodies, shared_a: shared_a, shared_b: shared_b, body: body, clock: clock,
-      bodies: bodies, colliders: colliders, distance: xpbd_distance_delta, capsule_hit: xpbd_capsule_hit,
+      bodies: bodies, colliders: colliders, swept: if swept { 1 } else { 0 }, distance: xpbd_distance_delta, capsule_hit: xpbd_capsule_hit,
       push_out: xpbd_push_out, friction: xpbd_friction_prev, bend: ragdoll_bend_range, blade: ragdoll_blade_impulse)
   }
   pass ragdoll_commit reads [FrameUniform, RagdollColliders] writes [RagdollNodes, RagdollNext, RagdollState] {
     dispatch("ragdoll.wgsl", "ragdoll_commit", (bodies * 12 + 63) / 64, shared_a: shared_a, shared_b: shared_b, body: body, clock: clock,
-      bodies: bodies, colliders: colliders, distance: xpbd_distance_delta, capsule_hit: xpbd_capsule_hit,
+      bodies: bodies, colliders: colliders, swept: if swept { 1 } else { 0 }, distance: xpbd_distance_delta, capsule_hit: xpbd_capsule_hit,
       push_out: xpbd_push_out, friction: xpbd_friction_prev, bend: ragdoll_bend_range, blade: ragdoll_blade_impulse)
   }
 }

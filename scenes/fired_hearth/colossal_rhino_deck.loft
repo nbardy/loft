@@ -1,0 +1,8 @@
+# Local metres, top of the standing platform.
+pub fn mount_origin() -> rgb { [0.68,6.32,0.0] }
+
+# Lock length multiplier, outward rib relief in metres, lever sweep multiplier.
+param pelt_length: f = 1.18 in 0.55..1.55
+param rib_relief: f = 0.29 in 0.12..0.32
+param tiller_sweep: f = 1.16 in 0.65..1.4
+pub fn rig_shape() -> rgb { [pelt_length,rib_relief,tiller_sweep] }

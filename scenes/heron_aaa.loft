@@ -1,0 +1,428 @@
+# The Ash-Marsh Heron Sovereign. World +Z is the chest, the mask turns 46° left.
+use stdlib::sdf::solid::{sphere, round_cone, round_box, ellipsoid, smin, smax, ssub}
+use stdlib::field::field::{vol_build_live, vol_cast_shadow, vol_draw_custom_v2, vol_hair_locks_shadow, vol_hair_locks_draw}
+use stdlib::noise::value::{noise2, fbm2}
+
+param head_viz: f = 0.0 in 0.0..6.0
+param beak_length: f = 0.735 in 0.57..0.79
+param orbit_open: f = 1.0 in 0.62..1.22
+param hood_lip: f = 0.085 in 0.03..0.14
+
+# Sun angle drives the actual light camera (a schedule override). The four radiances
+# below are live and shared by the skull, garments and marsh presentation pass.
+param moon_yaw: f = -2.17 in -2.75..-1.45
+param lantern_gain: f = 1.15 in 0.55..1.9
+param moon_gain: f = 1.05 in 0.50..1.65
+param mist_density: f = 0.85 in 0.45..1.5
+param surface_relief: f = 1.0 in 0.35..1.55
+# Zero folds the ceremonial fans down over the cloak. One opens the storm pose.
+param fan_spread: f = 1.0 in 0.0..1.42
+fn plumage_pose(t: f) -> f { fan_spread }
+# Set the four Step 06 controls to zero to replay the Step 05 lighting.
+param bowl_shield: f = 0.86 in 0.0..1.6
+param storm_bank: f = 0.74 in 0.0..1.6
+param ruin_veil: f = 0.46 in 0.0..1.6
+fn ruin_mist(t: f) -> f { ruin_veil }
+param barb_relief: f = 1.0 in 0.0..1.65
+param covert_matte: f = 0.90 in 0.0..1.0
+fn feather_finish(t: f) -> v2 { v2(barb_relief,covert_matte) }
+fn plumage_view(t: f) -> f { head_viz }
+fn look_controls(t: f) -> v4 {
+  v4(lantern_gain*(0.965+0.035*sin(8.3*t)+0.018*sin(13.1*t+0.7)),moon_gain,mist_density,surface_relief)
+}
+fn mask_space(w: rgb) -> rgb {
+  let d = w - [-0.095,2.38,0.18]
+  [0.69466*d.x+0.71934*d.z, d.y, -0.71934*d.x+0.69466*d.z]
+}
+fn egg(p: rgb, r: rgb) -> f {
+  let q = p/r
+  let k = length(q)
+  (k-1.0)*max(k,0.002)/max(length(q/r),0.008)
+}
+fn hood_cut(p: rgb) -> f {
+  let down = 1.0-smoothstep(-0.23,0.13,p.y)
+  let y = (p.y-0.019)/0.091
+  let temple = 0.057*exp(-y*y)*smoothstep(0.09,0.175,abs(p.x))
+  return p.z-hood_lip-0.49*p.y+0.045*down+0.14*p.x+temple
+}
+fn hood(p: rgb) -> f {
+  let down = 1.0-smoothstep(-0.23,0.13,p.y)
+  # The crown seam peaks over the forehead and is pulled back into one long pleat.
+  let rear = 1.0-smoothstep(-0.27,0.07,p.z)
+  let fall = 0.100*rear*rear
+  let q = [p.x+0.06*p.y-0.033*rear, p.y+0.012+fall, p.z+0.076+0.11*p.y]
+  let a = atan2(q.x,q.z)
+  let pleat = (0.005+0.012*down)*cos(8.0*a+3.5*q.y)+0.006*cos(4.0*a-6.0*q.y)
+  let peak = 0.062*exp(-abs(q.x)*18.0)*smoothstep(0.0,0.19,q.y)
+  let bag = egg([q.x,q.y-peak,q.z],[0.211+0.024*down,0.282,0.32])-pleat
+  return smax(abs(bag)-0.019,hood_cut(p),0.012)
+}
+# The jugal plate has one interlocking suture below the orbit. Its distance drives
+# both a shallow incision and the darker mineral caught inside it.
+fn jugal_suture(p: rgb) -> f {
+  let z = p.z-0.065
+  let interlock = 0.0035*sin(108.0*z+0.6*sin(z*63.0))
+  let line = abs(p.y+0.064-0.32*z+interlock)
+  return max(line,max(0.032-p.z,p.z-0.107))
+}
+# The orbit is wider at the near rim and contracts towards the interorbital window.
+# The dorsal margin descends into the nasal bridge; the far rim is visible through it.
+fn orbit(p: rgb) -> f {
+  let side = sqrt(p.x*p.x+0.00003)
+  let flare = smoothstep(0.025,0.145,side)
+  let z = p.z-0.154
+  let axis = p.y-0.021+0.24*z
+  let ry = (0.078-0.022*smoothstep(-0.075,0.111,z))*(0.82+0.18*flare)
+  let rz = 0.108+0.015*flare
+  let q = [(z-0.18*axis)/rz,axis/ry]
+  let outline = (length(q)-orbit_open)*ry
+  let roof = axis-ry*(0.84+0.12*flare)*orbit_open
+  let floor = -axis-ry*(0.89+0.09*flare)*orbit_open
+  let aperture = smax(smax(outline,roof,0.013),floor,0.010)
+  # A narrow central septum survives in the shallow live bracket.
+  return max(aperture,(0.84-orbit_open)*0.26-side)
+}
+fn bone(p: rgb) -> f {
+  let side = sqrt(p.x*p.x+0.00003)
+  let shell = egg([p.x,p.y-0.020+0.18*p.z,p.z-0.046],[0.171,0.157,0.231])
+  let table = egg([p.x,p.y-0.074+0.27*(p.z-0.105),p.z-0.104],[0.163,0.080,0.201])
+  let dorsal_plane = (p.y-0.173+0.27*(p.z-0.074)+0.18*side)*0.94
+  let underside = -p.y-0.137+0.125*smoothstep(-0.008,0.154,p.z)
+  let vault = smax(smax(smin(shell,table,0.051),dorsal_plane,0.024),underside,0.025)
+
+  # The free jugal bows away from the midplane and flares only at its two roots.
+  let u = clamp((p.z-0.025)/0.267,0.0,1.0)
+  let bend = sin(3.141593*u)
+  let jx = 0.126+0.033*bend-0.064*u
+  let jy = -0.054-0.034*bend+0.031*u
+  let root = 1.0-bend
+  let r = 0.017+0.014*root
+  let bar = length([(side-jx)*0.78,p.y-jy,max(max(0.025-p.z,p.z-0.292),0.0)])-r
+
+  let t = clamp((p.z-0.132)/(beak_length-0.132),0.0,1.0)
+  let gauge = 1.0-t
+  let width = 0.111*gauge+0.012+0.019*smoothstep(0.60,0.82,t)*(1.0-smoothstep(0.91,0.99,t))
+  let sy = p.y - (0.020-0.071*t-0.029*t*t-0.121*pow(max(t,0.0001),8.0))
+  let edge = side*0.65 + max(sy*0.86,-sy*0.94) - width*0.71
+  let bill = max(max(edge,side-width),max(p.z-beak_length,0.10-p.z))
+  let cleft = abs(sy+0.023*gauge+0.005)-(0.006+0.003*gauge)
+  let split = max(max(cleft,0.260-p.z),0.045*smoothstep(0.60,0.86,t)-side)
+  let nostril = egg([side-0.072,p.y-0.020+0.20*(p.z-0.285),p.z-0.293],[0.076,0.024,0.070])
+  let rostrum = ssub(smin(vault,bill,0.035),nostril,0.009)
+  # Cutting the joined bill and frontal vault keeps the bill root out of the eye window.
+  let pierced = ssub(rostrum,orbit(p),0.014)
+  # Lacrimal web between the picked underside of the roof and the jugal's rostral foot.
+  # Keep its middle section four voxels across, with both roots buried in their parent plate.
+  let h = clamp((0.070-p.y)/0.112,0.0,1.0)
+  let chord = sin(3.141593*h)
+  let lx = 0.094+0.008*h-0.010*chord
+  let lz = 0.223+0.039*h-0.008*chord
+  let cap = max(max(p.y-0.070,-0.042-p.y),0.0)
+  let web = length([(side-lx)*0.75,cap,(p.z-lz)*1.08])-(0.017+0.012*(1.0-chord))
+  let mask = smin(smin(pierced,bar,0.022),web,0.026)
+  return ssub(mask,split,0.003)+0.005*(1.0-smoothstep(0.002,0.013,jugal_suture(p)))*smoothstep(0.069,0.107,side)
+}
+fn head(w: p3@World) -> f {
+  let p = mask_space((w-[0,0,0]@World).xyz)
+  min(bone(p),hood(p))
+}
+fn lamp_position(t: f) -> rgb {
+  let a = 0.095*sin(1.6*t+0.4)
+  [0.695+0.415*sin(a),2.735-0.415*cos(a),0.35]
+}
+# Integrate the bright foot, middle and tip of the wick above the 82 mm bowl rim.
+# Rotating its down axis with the chain keeps this penumbra attached to the brazier.
+fn lamp_aperture(w: rgb,t: f) -> f {
+  let a = 0.095*sin(1.6*t+0.4)
+  let delta = w-lamp_position(t)
+  let distance = length(delta)
+  let down = max(0.0,dot(delta,[sin(a),-cos(a),0.0]))/max(distance,0.0001)
+  let drop = 0.082*down/max(sqrt(max(0.0,1.0-down*down)),0.06)
+  let lower = 1.0-smoothstep(0.011,0.031,drop)
+  let middle = 1.0-smoothstep(0.032,0.061,drop)
+  let upper = 1.0-smoothstep(0.067,0.100,drop)
+  let open = 0.060+0.94*(0.64*lower+0.26*middle+0.10*upper)
+  mix(1.0,pow(clamp(open,0.06,1.0),bowl_shield),smoothstep(0.08,0.17,distance))
+}
+# Close blockers seen from the finite sanctuary flame. The fitted map supplies the moon.
+fn lantern_visibility(w: rgb,n: rgb,dir: rgb) -> f {
+  let start = w+n*0.012
+  var vis = 1.0
+  var dist = 0.017
+  for i in 0u..8u {
+    let q = mask_space(start+dir*dist)
+    let d = min(hood(q),bone(q))
+    vis = min(vis,smoothstep(-0.020-0.036*dist,0.011+0.093*dist,d))
+    dist = dist*1.45+0.008
+  }
+  return vis
+}
+fn mask_finish(w: rgb,n: rgb,v: rgb,sun: rgb,g: v4,d1: rgb,occ: v4) -> rgb {
+  let key = max(dot(n,sun),0.0)*min(occ.y,occ.z)
+  let form = 0.45+0.5*key+0.16*n.y
+  if head_viz > 5.0 {
+    return mix([0.23,0.24,0.25],select([0.015,0.65,0.91],[0.98,0.39,0.035],occ.w>0.0),smoothstep(0.001,0.021,abs(occ.w)))*form
+  }
+  if head_viz > 3.0 {
+    # Orient short strokes in the head's sagittal chart. Treat d1 and -d1 identically.
+    let fp = mask_space(w)
+    let cell = fract([fp.z,fp.y]/0.024)-[0.5,0.5]
+    let axis = [-0.71934*d1.x+0.69466*d1.z,d1.y]
+    let dir = axis/max(length(axis),0.001)
+    let along = abs(dot(cell,dir))
+    let across = abs(dot(cell,[-dir.y,dir.x]))
+    let ink = (1.0-smoothstep(0.045,0.12,across))*(1.0-smoothstep(0.25,0.44,along))
+    let color = mix([0.13,0.60,0.68],[0.88,0.58,0.24],abs(dir.y))
+    return mix([0.078,0.11,0.15],color,ink*smoothstep(0.15,0.50,length(axis)))*form
+  }
+  if head_viz > 1.0 {
+    return mix([0.25,0.23,0.21],select([0.04,0.32,0.80],[0.89,0.41,0.07],g.x>0.0),smoothstep(0.6,14.0,abs(g.x)))*form
+  }
+  let p = mask_space(w)
+  let grade = look_controls(time/1s)
+  let l = lamp_position(time/1s)-w
+  let ld = normalize(l)
+  let nl = [0.69466*n.x+0.71934*n.z,n.y,-0.71934*n.x+0.69466*n.z]
+  let inner_axis = normalize([0.0001,0.021-p.y,0.154-p.z])
+  let inward = smoothstep(0.17,0.77,dot(nl,inner_axis))
+  let lining = inward*(1.0-smoothstep(0.005,0.050,abs(orbit(p))))*(1.0-smoothstep(0.135,0.19,abs(p.x)))
+  let lip = 1.0-smoothstep(0.056,0.204,p.z-0.18*p.y)
+  let occ_sky = (1.0-0.90*lining)*(1.0-0.58*lip)*mix(0.52,1.0,occ.x)
+  let lambert = max(dot(n,ld),0.0)
+  let lamp_vis = if lambert>0.001 { lantern_visibility(w,n,ld) } else { 0.0 }
+  let open_side = (1.0-lining)*(1.0-0.58*lip)
+  # The brazier lights the nearby cut edge directly. Stole and cloth return a softer bounce.
+  let bounce = open_side*(0.18+0.16*max(nl.x,0.0))
+  let lamp = lamp_aperture(w,time/1s)*grade.x*(lambert*mix(bounce,1.0,lamp_vis)+0.10*bounce)*(1.0-0.94*lining)/(0.26+dot(l,l))
+  let rim = pow(max(1.0-dot(n,v),0.001),2.5)
+  let crest = smoothstep(2.0,39.0,g.x)
+  let sheltered = max(g.z*0.82,lining)
+  let grain = fbm2([p.x*26.0,p.y*69.0,p.z*19.0])
+  let fleck = smoothstep(0.58,0.86,fbm2([p.x*146.0,p.y*153.0,p.z*98.0]))
+  let damp = clamp(0.19+0.57*sheltered+0.22*(1.0-grain)-0.24*crest,0.0,1.0)
+  let bone_color = mix([0.64,0.564,0.423],[0.24,0.154,0.083],damp)
+  let suture = (1.0-smoothstep(0.001,0.009,jugal_suture(p)))*smoothstep(0.07,0.11,abs(p.x))
+  let chalk = 1.0+grade.w*(0.26*(grain-0.5)-0.24*fleck*(0.34+damp)-0.38*suture)
+  let air = ([0.17,0.203,0.249]+[0.071,0.117,0.164]*max(n.y,0.0))*occ_sky+[0.022,0.030,0.041]
+  let moon = [0.38,0.66,1.00]*grade.y*key*(1.0-0.87*lining)
+  let warm = [1.40,0.83,0.41]*lamp
+  let rough = mix(0.73,0.39,crest*(0.55+0.45*grain))
+  let spec = pow(max(dot(n,normalize(v+ld)),0.0001),mix(51.0,10.0,rough))*lamp
+  let thin_edge = crest*(0.55+0.45*g.w)*rim
+  let ivory = bone_color*chalk*(air+moon+warm)+[0.34,0.51,0.68]*grade.y*key*thin_edge*(1.0-lining)+[0.16,0.075,0.021]*spec
+  let radial = normalize([p.x,p.y+0.012,p.z+0.076])
+  let outer = smoothstep(-0.30,0.42,dot(nl,radial))
+  let nap = fbm2([p.x*93.0,p.y*125.0,p.z*71.0])
+  let fiber = fbm2([p.x*52.0,p.y*15.0,p.z*35.0])
+  let wool = mix([0.030,0.035,0.066],[0.072,0.082,0.128],fiber)*(1.0+grade.w*(nap-0.5)*0.30)
+  let cw = wool*([0.115,0.145,0.21]+air+0.88*moon+0.40*warm)*(0.25+0.75*outer)
+  let fuzz = [0.050,0.062,0.079]*rim*(0.12+0.65*key+0.20*lamp)*outer
+  let welt = (1.0-smoothstep(0.003,0.012,abs(hood_cut(p)+0.012)))*outer
+  let binding = mix([0.153,0.094,0.048],[0.34,0.214,0.094],grain)*(air+moon+warm)
+  let hood_weight = smoothstep(-0.006,0.006,bone(p)-hood(p))
+  mix(ivory,mix(cw+fuzz,binding,welt*0.80),hood_weight)
+}
+
+# Each row is a physical piece of the grip, shaft or a tapered leg bone.
+kind Spar @World (a: p3@World,b: p3@World,r: m > 0m,e: m > 0m,pig: rgb) {
+  shape(q,n) {
+    round_cone(q,a,b,r,e) with lambert(pig)
+  }
+}
+kind Flagstone @World (at: p3@World, half: rgb) {
+  shape(q,n) {
+    let p = (q-at).xyz
+    let tier = length([q.x,q.z])
+    let vein = abs(sin(4.3*q.x+2.62*q.z+0.32*sin(q.z*7.5))+0.73*sin(2.7*q.x-3.5*q.z))
+    let grain = fbm2([q.x*12.7,0.72,q.z*12.7])
+    let stone = mix([0.019,0.027,0.031],[0.057,0.068,0.076],smoothstep(0.012,0.086,vein))*(0.78+0.50*grain)
+    let tarnish = smoothstep(0.61,0.82,fbm2([q.x*2.7,0.3,q.z*2.7]))
+    let pigment = mix(stone,[0.061,0.075,0.039],tarnish*max(n.y,0.0))
+    let seal = (1.0-smoothstep(0.003,0.010,min(abs(tier-1.10),abs(tier-1.15))))*smoothstep(0.60,0.91,n.y)
+    let base = mix(pigment,[0.23,0.137,0.049],seal*0.65)
+    let nick = (p.x+p.z-half.x-half.z+0.055+0.035*sin(at.x*14.0+at.z*7.0))*0.7071
+    let bevel = max(round_box(q-at,half,0.013),nick)
+    bevel with lambert(base)
+  }
+}
+kind Monolith @World (at: p3@World,half: rgb,lean: f) {
+  shape(q,n) {
+    let p = (q-at).xyz
+    let top = p.y-half.y*0.75+(p.x*lean+p.z*0.31)*smoothstep(0.28,0.6,half.y)
+    let grooves = min(abs(abs(p.x)-half.x*0.74),abs(abs(p.z)-half.z*0.72))
+    let flute = smoothstep(0.009,0.045,grooves)
+    let salt = fbm2([q.x*4.3,q.y*3.1,q.z*4.3])
+    let course = smoothstep(0.013,0.035,abs(fract((q.y+0.23)*2.26)-0.5))
+    let mineral = mix([0.042,0.057,0.071],[0.083,0.103,0.111],flute)*(0.56+0.55*salt+0.22*course)
+    let d = max(round_box(q-at,half,0.055),top*0.69)
+    d with lambert(mineral)
+  }
+}
+# Twin circular intrados meet in a lancet. The broken crown exposes the open span.
+kind AbbeyArch @World (at: p3@World, width: f > 0.1, height: f > 0.1, break_slope: f) {
+  shape(q,n) {
+    let p = (q-at).xyz
+    let a = width*0.5
+    let spring = height-0.88*width
+    let u = [abs(p.x)+a,max(p.y-spring,0.0)]
+    let vault = length(u)-width
+    let edge = abs(vault)-0.067
+    let crown = p.y-height*0.89+p.x*break_slope
+    let box = round_box(q-(at+[0,height*0.5,0]),[width*0.71,height*0.5,0.16],0.019)
+    let d = max(max(box,edge),0.75*crown)
+    let joints = abs(sin(atan2(max(p.y-spring,0.0),abs(p.x)+a)*18.0))
+    let old = mix([0.052,0.061,0.066],[0.089,0.105,0.115],smoothstep(0.01,0.18,joints))
+    d with lambert(old)
+  }
+}
+kind MarshWater @World (at: p3@World) {
+  shape(q,n) {
+    let s = fbm2([q.x*2.1,q.z*8.0,0.24])
+    let water = mix([0.024,0.039,0.040],[0.043,0.061,0.065],s)
+    round_box(q-at,[26.0,0.15,26.0],0.10) with lambert(water)
+  }
+}
+# Preserve the native SDF's material and multiscale occlusion. The presentation pass
+# lights each analytic hit from its Vis64 distance with the shared 16-tap receiver.
+fn surface_color(b: Bsdf,n: rgb,v: rgb,sun: rgb,sh: f,ao: f) -> rgb {
+  eval_bsdf(b,n,v,n)*3.141593*(0.65+0.35*ao)
+}
+
+fn marsh(d: rgb,sun: rgb) -> rgb {
+  let a = atan2(d.x,d.z)
+  let clouds = fbm2([d.x*3.5+0.8,d.y*10.5+0.37,d.z*3.5])
+  let weather = noise2([a*4.7+d.y*4.0, d.y*21.0])+0.30*noise2([a*12.0,d.y*53.0])
+  let backlight = pow(max(dot(d,normalize([-0.48,0.18,-0.86])),0.0),5.0)
+  let air = mix([0.106,0.155,0.158],[0.021,0.031,0.054],smoothstep(-0.10,0.36,d.y))
+  let break_in_cloud = smoothstep(0.22,0.74,clouds+0.36*weather)
+  let veil = [0.022,0.031,0.037]*backlight*break_in_cloud
+  let ridge = -0.056+0.019*sin(a*12.0)+0.011*sin(a*21.0)+0.010*noise2([a*38.0,0.3])
+  let bank = 1.0-smoothstep(ridge-0.015,ridge+0.008,d.y)
+  let fog = [0.083,0.113,0.125]*(0.79+0.18*mist_density)
+  let sky = mix((air*(0.67+0.34*clouds+0.22*break_in_cloud)+veil)*mix(0.89,1.1,mist_density*0.65),fog,bank*0.90)
+  # A long storm shelf drifts above the low sea mist in the west.
+  let along = dot(d,[0.915,0,-0.404])
+  let west = smoothstep(0.55,0.87,dot(d,[-0.404,0,-0.915]))
+  let extent = west*(1.0-smoothstep(0.29,0.83,abs(along+0.045)))
+  let fray = noise2([along*4.3+0.23,d.y*9.1+0.75])
+  let base = -0.025+0.104*along+0.035*fray+0.013*sin(8.7*along)
+  let top = 0.137-0.112*along+0.035*sin(4.8*along+0.6)+0.051*fray
+  let deck = smoothstep(base-0.062,base+0.043,d.y)*(1.0-smoothstep(top-0.039,top+0.081,d.y))
+  let column = storm_bank*extent*deck*(0.82+0.24*clouds)
+  return sky*[exp(-1.30*column),exp(-1.12*column),exp(-0.89*column)]
+}
+build {
+  # Forward talon carries the weight. The second hock steps into the train.
+  emit Spar(a: [-0.12,1.16,0.23]@World, b: [-0.215,0.52,0.035]@World, r: 0.0690m, e: 0.0440m, pig: [0.105,0.081,0.063])
+  emit Spar(a: [-0.215,0.52,0.035]@World, b: [-0.17,0.12,0.145]@World, r: 0.0460m, e: 0.0340m, pig: [0.245,0.176,0.101])
+  emit Spar(a: [-0.17,0.12,0.145]@World, b: [-0.253,0.066,0.285]@World, r: 0.0320m, e: 0.0230m, pig: [0.245,0.176,0.101])
+  emit Spar(a: [-0.253,0.066,0.285]@World, b: [-0.3,0.032,0.336]@World, r: 0.0240m, e: 0.0050m, pig: [0.105,0.081,0.063])
+  emit Spar(a: [-0.17,0.12,0.145]@World, b: [-0.17,0.066,0.285]@World, r: 0.0320m, e: 0.0230m, pig: [0.245,0.176,0.101])
+  emit Spar(a: [-0.17,0.066,0.285]@World, b: [-0.17,0.032,0.4]@World, r: 0.0240m, e: 0.0050m, pig: [0.105,0.081,0.063])
+  emit Spar(a: [-0.17,0.12,0.145]@World, b: [-0.087,0.066,0.285]@World, r: 0.0320m, e: 0.0230m, pig: [0.245,0.176,0.101])
+  emit Spar(a: [-0.087,0.066,0.285]@World, b: [-0.04,0.032,0.336]@World, r: 0.0240m, e: 0.0050m, pig: [0.105,0.081,0.063])
+  emit Spar(a: [-0.17,0.12,0.145]@World, b: [-0.17,0.028,0.01]@World, r: 0.0300m, e: 0.0080m, pig: [0.105,0.081,0.063])
+  emit Spar(a: [-0.179,0.2,0.123]@World, b: [-0.179,0.212,0.12]@World, r: 0.0410m, e: 0.0410m, pig: [0.45,0.26,0.073])
+  emit Spar(a: [-0.1835,0.24,0.112]@World, b: [-0.1835,0.252,0.109]@World, r: 0.0410m, e: 0.0410m, pig: [0.45,0.26,0.073])
+  emit Spar(a: [-0.188,0.28,0.101]@World, b: [-0.188,0.292,0.098]@World, r: 0.0410m, e: 0.0410m, pig: [0.45,0.26,0.073])
+  emit Spar(a: [0.12,1.16,-0.075]@World, b: [0.215,0.52,-0.27]@World, r: 0.0690m, e: 0.0440m, pig: [0.105,0.081,0.063])
+  emit Spar(a: [0.215,0.52,-0.27]@World, b: [0.17,0.12,-0.16]@World, r: 0.0460m, e: 0.0340m, pig: [0.245,0.176,0.101])
+  emit Spar(a: [0.17,0.12,-0.16]@World, b: [0.087,0.066,-0.02]@World, r: 0.0320m, e: 0.0230m, pig: [0.245,0.176,0.101])
+  emit Spar(a: [0.087,0.066,-0.02]@World, b: [0.04,0.032,0.031]@World, r: 0.0240m, e: 0.0050m, pig: [0.105,0.081,0.063])
+  emit Spar(a: [0.17,0.12,-0.16]@World, b: [0.17,0.066,-0.02]@World, r: 0.0320m, e: 0.0230m, pig: [0.245,0.176,0.101])
+  emit Spar(a: [0.17,0.066,-0.02]@World, b: [0.17,0.032,0.095]@World, r: 0.0240m, e: 0.0050m, pig: [0.105,0.081,0.063])
+  emit Spar(a: [0.17,0.12,-0.16]@World, b: [0.253,0.066,-0.02]@World, r: 0.0320m, e: 0.0230m, pig: [0.245,0.176,0.101])
+  emit Spar(a: [0.253,0.066,-0.02]@World, b: [0.3,0.032,0.031]@World, r: 0.0240m, e: 0.0050m, pig: [0.105,0.081,0.063])
+  emit Spar(a: [0.17,0.12,-0.16]@World, b: [0.17,0.028,-0.295]@World, r: 0.0300m, e: 0.0080m, pig: [0.105,0.081,0.063])
+  emit Spar(a: [0.179,0.2,-0.182]@World, b: [0.179,0.212,-0.185]@World, r: 0.0410m, e: 0.0410m, pig: [0.45,0.26,0.073])
+  emit Spar(a: [0.1835,0.24,-0.193]@World, b: [0.1835,0.252,-0.196]@World, r: 0.0410m, e: 0.0410m, pig: [0.45,0.26,0.073])
+  emit Spar(a: [0.188,0.28,-0.204]@World, b: [0.188,0.292,-0.207]@World, r: 0.0410m, e: 0.0410m, pig: [0.45,0.26,0.073])
+  # Tapered crozier with two bound grips and gilded ferrules.
+  emit Spar(a: [0.6424,0.018,0.3599]@World, b: [0.9717,2.475,0.3501]@World, r: 0.0210m, e: 0.0270m, pig: [0.075,0.089,0.108])
+  emit Spar(a: [0.6428,0.021,0.3599]@World, b: [0.6534,0.1,0.3596]@World, r: 0.0260m, e: 0.0252m, pig: [0.45,0.26,0.073])
+  emit Spar(a: [0.8289,1.41,0.3544]@World, b: [0.8705,1.72,0.3531]@World, r: 0.0330m, e: 0.0320m, pig: [0.103,0.062,0.043])
+  emit Spar(a: [0.8263,1.39,0.3544]@World, b: [0.8303,1.42,0.3543]@World, r: 0.0380m, e: 0.0369m, pig: [0.45,0.26,0.073])
+  emit Spar(a: [0.8678,1.7,0.3532]@World, b: [0.8718,1.73,0.3531]@World, r: 0.0370m, e: 0.0359m, pig: [0.45,0.26,0.073])
+  emit Spar(a: [0.9509,2.32,0.3507]@World, b: [0.9576,2.37,0.3505]@World, r: 0.0320m, e: 0.0310m, pig: [0.45,0.26,0.073])
+  emit Spar(a: [0.9616,2.4,0.3504]@World, b: [0.9723,2.48,0.3501]@World, r: 0.0440m, e: 0.0427m, pig: [0.45,0.26,0.073])
+  # Curled distal phalanges wrap three sides of the grip.
+  emit Spar(a: [0.61,1.57,0.29]@World, b: [0.812,1.64,0.345]@World, r: 0.0450m, e: 0.0570m, pig: [0.105,0.081,0.063])
+  emit Spar(a: [0.7991,1.596,0.352]@World, b: [0.8501,1.598,0.398]@World, r: 0.0220m, e: 0.0170m, pig: [0.245,0.176,0.101])
+  emit Spar(a: [0.8501,1.598,0.398]@World, b: [0.8861,1.582,0.365]@World, r: 0.0170m, e: 0.0060m, pig: [0.245,0.176,0.101])
+  emit Spar(a: [0.8027,1.623,0.352]@World, b: [0.8537,1.625,0.398]@World, r: 0.0220m, e: 0.0170m, pig: [0.245,0.176,0.101])
+  emit Spar(a: [0.8537,1.625,0.398]@World, b: [0.8897,1.609,0.365]@World, r: 0.0170m, e: 0.0060m, pig: [0.245,0.176,0.101])
+  emit Spar(a: [0.8063,1.65,0.352]@World, b: [0.8573,1.652,0.398]@World, r: 0.0220m, e: 0.0170m, pig: [0.245,0.176,0.101])
+  emit Spar(a: [0.8573,1.652,0.398]@World, b: [0.8933,1.636,0.365]@World, r: 0.0170m, e: 0.0060m, pig: [0.245,0.176,0.101])
+  emit Spar(a: [0.8099,1.677,0.352]@World, b: [0.8609,1.679,0.398]@World, r: 0.0220m, e: 0.0170m, pig: [0.245,0.176,0.101])
+  emit Spar(a: [0.8609,1.679,0.398]@World, b: [0.8969,1.663,0.365]@World, r: 0.0170m, e: 0.0060m, pig: [0.245,0.176,0.101])
+  emit Spar(a: [0.795,1.655,0.315]@World, b: [0.853,1.689,0.326]@World, r: 0.0250m, e: 0.0160m, pig: [0.245,0.176,0.101])
+  # Hand below the long sleeve, with talons in a loose benediction.
+  emit Spar(a: [-0.405,1.4,0.183]@World, b: [-0.476,1.2,0.226]@World, r: 0.0440m, e: 0.0440m, pig: [0.105,0.081,0.063])
+  emit Spar(a: [-0.5,1.205,0.225]@World, b: [-0.527,1.128,0.251]@World, r: 0.0160m, e: 0.0110m, pig: [0.245,0.176,0.101])
+  emit Spar(a: [-0.527,1.128,0.251]@World, b: [-0.513,1.108,0.285]@World, r: 0.0120m, e: 0.0030m, pig: [0.105,0.081,0.063])
+  emit Spar(a: [-0.472,1.205,0.225]@World, b: [-0.499,1.137,0.251]@World, r: 0.0160m, e: 0.0110m, pig: [0.245,0.176,0.101])
+  emit Spar(a: [-0.499,1.137,0.251]@World, b: [-0.485,1.117,0.285]@World, r: 0.0120m, e: 0.0030m, pig: [0.105,0.081,0.063])
+  emit Spar(a: [-0.444,1.205,0.225]@World, b: [-0.471,1.146,0.251]@World, r: 0.0160m, e: 0.0110m, pig: [0.245,0.176,0.101])
+  emit Spar(a: [-0.471,1.146,0.251]@World, b: [-0.457,1.126,0.285]@World, r: 0.0120m, e: 0.0030m, pig: [0.105,0.081,0.063])
+  # Staggered temple paving. Each row has a separate broken perimeter.
+  emit Flagstone(at: [-0.71,-0.127,-1.15]@World, half: [0.289,0.105,0.237])
+  emit Flagstone(at: [0.015,-0.131,-1.15]@World, half: [0.424,0.105,0.237])
+  emit Flagstone(at: [0.725,-0.123,-1.15]@World, half: [0.274,0.105,0.237])
+  emit Flagstone(at: [-1.045,-0.109,-0.67]@World, half: [0.434,0.105,0.237])
+  emit Flagstone(at: [-0.3,-0.113,-0.67]@World, half: [0.299,0.105,0.237])
+  emit Flagstone(at: [0.475,-0.105,-0.67]@World, half: [0.464,0.105,0.237])
+  emit Flagstone(at: [1.215,-0.109,-0.67]@World, half: [0.264,0.105,0.237])
+  emit Flagstone(at: [-1.28,-0.109,-0.19]@World, half: [0.314,0.105,0.237])
+  emit Flagstone(at: [-0.44,-0.113,-0.19]@World, half: [0.514,0.105,0.237])
+  emit Flagstone(at: [0.5,-0.105,-0.19]@World, half: [0.414,0.105,0.237])
+  emit Flagstone(at: [1.26,-0.109,-0.19]@World, half: [0.334,0.105,0.237])
+  emit Flagstone(at: [-1.11,-0.109,0.29]@World, half: [0.464,0.105,0.237])
+  emit Flagstone(at: [-0.255,-0.113,0.29]@World, half: [0.379,0.105,0.237])
+  emit Flagstone(at: [0.58,-0.105,0.29]@World, half: [0.444,0.105,0.237])
+  emit Flagstone(at: [1.305,-0.109,0.29]@World, half: [0.269,0.105,0.237])
+  emit Flagstone(at: [-0.775,-0.123,0.77]@World, half: [0.349,0.105,0.237])
+  emit Flagstone(at: [-0.005,-0.127,0.77]@World, half: [0.409,0.105,0.237])
+  emit Flagstone(at: [0.77,-0.119,0.77]@World, half: [0.354,0.105,0.237])
+  emit Flagstone(at: [-0.695,-0.169,1.25]@World, half: [0.254,0.105,0.237])
+  emit Flagstone(at: [-0.035,-0.173,1.25]@World, half: [0.394,0.105,0.237])
+  emit Flagstone(at: [0.66,-0.165,1.25]@World, half: [0.289,0.105,0.237])
+  emit MarshWater(at: [0,-0.321,0]@World)
+  emit AbbeyArch(at: [-3.30,-0.26,-1.59]@World,width: 1.54,height: 2.40,break_slope: -0.71)
+  emit AbbeyArch(at: [2.83,-0.26,-1.77]@World,width: 1.45,height: 1.91,break_slope: 0.55)
+  emit AbbeyArch(at: [-3.82,-0.26,-3.65]@World,width: 1.22,height: 2.18,break_slope: 0.44)
+  # Fragmented gate piers on three sides of the landing.
+  emit Monolith(at: [-2.47,-0.065,-1.52]@World, half: [0.35,0.27,0.322], lean: 0.86)
+  emit Monolith(at: [-2.47,0.23,-1.52]@World, half: [0.29,0.078,0.2668], lean: 0.86)
+  emit Monolith(at: [-2.47,1.445,-1.52]@World, half: [0.225,1.145,0.207], lean: 0.86)
+  emit Monolith(at: [2.07,-0.065,-1.72]@World, half: [0.35,0.27,0.322], lean: -0.99)
+  emit Monolith(at: [2.07,0.23,-1.72]@World, half: [0.29,0.078,0.2668], lean: -0.99)
+  emit Monolith(at: [2.07,1.07,-1.72]@World, half: [0.225,0.77,0.207], lean: -0.99)
+  emit Monolith(at: [-2.62,-0.065,0.85]@World, half: [0.35,0.27,0.322], lean: -0.84)
+  emit Monolith(at: [-2.62,0.23,0.85]@World, half: [0.29,0.078,0.2668], lean: -0.84)
+  emit Monolith(at: [-2.62,0.71,0.85]@World, half: [0.225,0.41,0.207], lean: -0.84)
+  emit Monolith(at: [0.37,-0.065,-3.2]@World, half: [0.35,0.27,0.322], lean: 0.87)
+  emit Monolith(at: [0.37,0.23,-3.2]@World, half: [0.29,0.078,0.2668], lean: 0.87)
+  emit Monolith(at: [0.37,0.675,-3.2]@World, half: [0.225,0.375,0.207], lean: 0.87)
+}
+schedule Main {
+  orbit(at: [0.085,1.47,0.10]@World,radius: 5.68m,height: 0.45m,period: 12s,fov: 36deg)
+  vol_build_live(head,-0.78,1.98,-0.26,0.39,2.78,0.81,0.14,2.1,1,128)
+  cull_indirect(Spar,Flagstone,Monolith,AbbeyArch,MarshWater)
+  render_bundle(Vis64) { draw_indirect(Spar,Flagstone,Monolith,AbbeyArch,MarshWater) }
+  find_shadow_map(Spar,Flagstone,size: 2048)
+  vol_cast_shadow(-0.78,1.98,-0.26,0.39,2.78,0.81,128)
+  pass vestment_shadow reads [FrameUniform] writes [ShadowMap] {
+    draw("heron_aaa_vestments.wgsl","vs_vestments","fs_shadow",vertices: 277056,cull: none,blend: opaque,shadow_pcf: "../stdlib/field/vol_shadow_pcf.wgsl",aov_mode: 0,look: look_controls,spread: plumage_pose,viz: plumage_view,feather: feather_finish,aperture: lamp_aperture)
+  }
+  vol_hair_locks_shadow(-0.095,2.38,0.18,0.0)
+  tile_classify(Vis64,tile: 8)
+  shade_tiles(Vis64,light: surface_color,sun: [0.82*sin(moon_yaw),0.572,0.82*cos(moon_yaw)],contact: true)
+  vol_draw_custom_v2(mask_finish,-0.78,1.98,-0.26,0.39,2.78,0.81,0,128,3.2)
+  pass vestment_draw reads [FrameUniform,ShadowMap] writes [ColorHdr,Vis64,DepthBuf] {
+    draw("heron_aaa_vestments.wgsl","vs_vestments","fs_vestments",vertices: 277056,cull: none,blend: opaque,shadow_pcf: "../stdlib/field/vol_shadow_pcf.wgsl",aov_mode: if aov == normal { 1 } else { 0 },look: look_controls,spread: plumage_pose,viz: plumage_view,feather: feather_finish,aperture: lamp_aperture)
+  }
+  vol_hair_locks_draw(-0.095,2.38,0.18,0.0,0.019,0.025,0.034,0.109,0.148,0.161,3.2)
+  pass marsh_air reads [FrameUniform,ColorHdr,Vis64,ShadowMap] writes [Swapchain] {
+    draw("heron_aaa_marsh.wgsl","vs_marsh","fs_marsh",sky: marsh,look: look_controls,lamp: lamp_position,viz: plumage_view,aperture: lamp_aperture,haze: ruin_mist,shadow_pcf: "../stdlib/field/vol_shadow_pcf.wgsl",aov_mode: if aov != beauty { 1 } else { 0 })
+  }
+}

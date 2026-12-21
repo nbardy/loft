@@ -1,0 +1,119 @@
+# GPU-Baked 33x33x33 3D LUT Film Grading, Dune 35mm Print, and Optical Pigment Presentation (0 LOC in crates/).
+# Drop-in replacements for `tonemap_aces(ColorHdr, sky: sky_color)` in any Loft schedule!
+#
+# Built-in 33^3 LUT stocks (`stock` index):
+#   0: Kiln       1: Saffron     2: Salt       3: Carmine    4: Night
+#   5: Silver     6: Ochre16     7: Oxide      8: Linen      9: Verdigris
+#  10: Ember     11: Cobalt     12: Umber     13: Camera    14: Dune
+#  15: StormAmber
+
+pub struct Lut3dRow { packed: u }
+
+target PigmentPlate: rgba16f view
+
+# Bakes a 35,937-node (33^3) packed RGB10 3D LUT on GPU (<0.05 ms) and presents `ColorHdr` through it.
+pub schedule lut3d_present(
+  sky,
+  stock = 2,
+  strength = 1.0,
+  exposure = 1.0,
+  bloom = 0.22,
+  bloom_thresh = 0.85,
+  grain = 0.15,
+  vignette = 0.14
+) {
+  table(Lut3dGrade, row: Lut3dRow, capacity: 35937)
+  pass lut3d_bake_pass reads [FrameUniform] writes [Lut3dGrade] {
+    dispatch("lut3d_bake.wgsl", "bake_lut3d", 562, stocks: "lut3d_stocks.wgsl", stock: stock)
+  }
+  pass lut3d_present_pass reads [FrameUniform, Lut3dGrade, ColorHdr, Vis64] writes [Swapchain] {
+    draw(
+      "lut3d_present.wgsl",
+      "vs_lut3d",
+      "fs_lut3d",
+      sky: sky,
+      strength: strength,
+      exposure: exposure,
+      bloom: bloom,
+      bloom_thresh: bloom_thresh,
+      grain: grain,
+      vignette: vignette,
+      aov_mode: if aov != beauty { 1 } else { 0 },
+    )
+  }
+}
+
+# Shader holes accept a literal or a function. Read both live multipliers
+# together so a camera can vary strength and exposure without a new pipeline.
+fn fixed_print() -> v2 { [1.0, 1.0] }
+
+# Greig Fraser / DNEG Dune 35mm film-out print LUT + clumped silver-halide grain drop-in.
+pub schedule dune_present(
+  sky,
+  strength = 1.0,
+  toe_lift = 0.85,
+  grain = 0.25,
+  warm_hi = 0.90,
+  exposure = 1.0,
+  bloom = 0.20,
+  bloom_thresh = 0.85,
+  preserve_background = false,
+  controls = fixed_print
+) {
+  pass dune_present_pass reads [FrameUniform, ColorHdr, Vis64] writes [Swapchain] {
+    draw(
+      "dune_present.wgsl",
+      "vs_dune",
+      "fs_dune",
+      dune_film: "dune_film.wgsl",
+      controls: controls,
+      preserve_background: if preserve_background { 1 } else { 0 },
+      sky: sky,
+      strength: strength,
+      toe_lift: toe_lift,
+      grain: grain,
+      warm_hi: warm_hi,
+      exposure: exposure,
+      bloom: bloom,
+      bloom_thresh: bloom_thresh,
+      aov_mode: if aov != beauty { 1 } else { 0 },
+    )
+  }
+}
+
+# Painterly optical pigment spill + contour-following brushstroke presentation (`stdlib/post/pigment.wgsl`).
+pub schedule pigment_present(
+  sky,
+  spill = 0.35,
+  stroke = 0.45,
+  radius = 4.0,
+  exposure = 1.0,
+  grain = 0.12,
+  vignette = 0.10
+) {
+  pass pigment_prep_pass reads [FrameUniform, ColorHdr, Vis64] writes [PigmentPlate] {
+    draw(
+      "pigment_prep.wgsl",
+      "vs_pigment_prep",
+      "fs_pigment_prep",
+      sky: sky,
+      exposure: exposure,
+      aov_mode: if aov != beauty { 1 } else { 0 },
+    )
+  }
+  pass pigment_print_pass reads [FrameUniform, PigmentPlate, Vis64] writes [Swapchain] {
+    draw(
+      "pigment_present.wgsl",
+      "vs_pigment",
+      "fs_pigment_print",
+      pigment: "pigment.wgsl",
+      sky: sky,
+      spill: spill,
+      stroke: stroke,
+      radius: radius,
+      grain: grain,
+      vignette: vignette,
+      aov_mode: if aov != beauty { 1 } else { 0 },
+    )
+  }
+}

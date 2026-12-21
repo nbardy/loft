@@ -1,0 +1,110 @@
+use stdlib::motion::burrow::{burrow}
+
+param travel: f = 38 in -22..48
+param lean: f = 1.08 in -1.35..1.35
+param crown: f = -0.56 in -1.35..1.35
+param pitch: f = 0.46 in -1.4..1.6
+param jaw: f = 0.83 in 0..1.5
+param reach: f = 10 in 3..16
+param roll: f = -1.77 in -4..4
+param notch: f = 0.77 in 0.25..2
+param shoulder: f = 1 in 0.55..1.4
+param spacing: f = 1.44 in 1..3
+param bias: f = 0.22 in 0..0.65
+param teeth: f = 1 in 0..3
+# Start the clay rig with an unscarred, unbiased mouth.
+param tooth_tip: f = 0.14 in 0.12..0.96
+param skew: f = 0 in -1..1.35
+param palate: f = 0 in 0..1.5
+param plating: f = 0 in -1..1.45
+param scars: f = 0 in 0..1.5
+fn profiles() -> v4 { [skew,palate,plating,scars] }
+# A negative setting retains the first continuous enamel study.
+param row_depth: f = -1 in -1..6
+param enamel: f = 0.58 in 0..1
+fn dentition() -> v4 { [row_depth,teeth,tooth_tip,enamel] }
+# Negative cusp selects the old plate that follows the entire socket.
+param cusp: f = -1 in -1..1
+param tooth_sweep: f = 0 in -0.42..0.42
+param renewal: f = 0 in 0..1
+param tooth_cycle: f = 0 in 0..1
+# Use the same phase bit pattern at both ends. A nested fract in a
+# sum let the GPU reassociate the period with the angular offsets.
+fn replacement() -> v4 { [cusp,tooth_sweep,renewal,select(tooth_cycle,0.0,tooth_cycle>=1.0)] }
+param saddle: f = 0 in -1..1
+param lip_roll: f = 0 in 0..1.3
+param vault: f = 0 in 0..1.35
+param lamellae: f = 0 in 0..1.35
+fn structure() -> v4 { [saddle,lip_roll,vault,lamellae] }
+param beak: f = 0 in -0.55..1.38
+param turn_in: f = 0 in -0.65..1.32
+param haunch: f = 0 in -1..1.4
+param collar_rate: f = 0 in -0.38..0.96
+param cant_m: f = 0 in -3..3
+fn bands() -> v2 { [collar_rate,cant_m] }
+fn pump() -> v4 { [0,22,0,0] }
+param annuli: f = 0 in 0..1
+fn contour() -> v4 { [beak,turn_in,haunch,annuli] }
+# Two- and three-lobed equal-area sections, turn over 32 m, collar growth.
+param flatten: f = 0 in -0.54..0.54
+param chine: f = 0 in -0.54..0.54
+param twist: f = 0 in -2..2
+param collar_m: f = 0 in -1.8..2.2
+# Rest distance behind the jaw to the end of the broad shoulder.
+param nape_m: f = 29 in 29..82
+# Minimum length of the approach behind the first opening.
+param tunnel_m: f = 7 in 7..42
+# Fold the valves into a common leading edge during launch.
+param pack: f = 0 in 0..1
+# Positive values broaden and cup the free ends of the valves.
+param paddle: f = 0 in -1..1
+fn proportions() -> v4 { [nape_m,tunnel_m,pack,paddle] }
+fn body() -> v4 { [flatten,chine,twist,collar_m] }
+param brow: f = 0 in -0.64..1
+param visor: f = 0 in 0..1.8
+param brim_m: f = 4.6 in 1.6..7
+param pleats: f = 0 in 0..1.5
+fn hood() -> v4 { [brow,visor,brim_m,pleats] }
+param yaw: f = 0 in -3.2..3.2
+param elevation: f = -0.12 in -1.55..1.55
+param height: f = 55 in 1..100
+param closeup: f = 0 in 0..1
+param pan: f = -0.1 in -1..1
+param rise: f = 0 in -1..1
+param sun: f = 0.8 in -3.2..3.2
+param altitude: f = 0.42 in -0.2..1.5
+param channel: f = 1 in 0..9
+fn arc() -> v4 { [travel,lean,crown,pitch] }
+fn launch(sec:f) -> v4 { [0,0,lean,pitch] }
+fn bend(q:f,sec:f) -> v2 { [(crown-lean)*min(1.0,q/max(travel,18.0)),0] }
+fn valves() -> v4 { [jaw,reach,roll,notch] }
+fn build_form() -> v4 { [shoulder,spacing,bias,teeth] }
+fn lens() -> v4 { [yaw,elevation,height,closeup] }
+fn stops() -> v4 { [pan,rise,sun,altitude] }
+fn mode() -> f { channel }
+
+struct Node { pos: v4, uv: v4 }
+target SunMap: depth32f 1536x1536
+target Z: depth32f view
+target Plate: rgba16f view
+schedule Main {
+  burrow(launch,bend)
+  table(Shell,row: Node,capacity: 150721)
+  pass bend reads [FrameUniform,BurrowSpine] writes [Shell] {
+    dispatch("shell.wgsl","sculpt",2356,arc: arc,form: build_form,valves: valves,
+      path: "../../stdlib/motion/burrow.wgsl",anatomy: "anatomy.wgsl",entry: "entry.wgsl",burrow_entry: "../../stdlib/motion/burrow_entry.wgsl",band: "band.wgsl",peristalsis: "../../stdlib/motion/peristalsis.wgsl",pump: pump,ovalize: "../../stdlib/motion/ovalize.wgsl",proportions: proportions,body: body,bands: bands,replacement: replacement,contour: contour,profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",dentition: dentition)
+  }
+  pass cast reads [FrameUniform,Shell,BurrowSpine] writes [SunMap] {
+    draw("mesh.wgsl","sun_vertex","shadow",vertices: 884736,cull: none,
+      arc: arc,lens: lens,stops: stops,mode: mode,path: "../../stdlib/motion/burrow.wgsl",
+      orbit: "orbit.wgsl",entry: "entry.wgsl",burrow_entry: "../../stdlib/motion/burrow_entry.wgsl",proportions: proportions,sun: "sun.wgsl",projection: "projection.wgsl",surface: "")
+  }
+  pass sculpt reads [FrameUniform,Shell,BurrowSpine,SunMap] writes [Plate,Z] {
+    draw("mesh.wgsl","camera_vertex","shade",vertices: 884736,cull: none,
+      arc: arc,lens: lens,stops: stops,mode: mode,path: "../../stdlib/motion/burrow.wgsl",
+      orbit: "orbit.wgsl",entry: "entry.wgsl",burrow_entry: "../../stdlib/motion/burrow_entry.wgsl",proportions: proportions,sun: "sun.wgsl",projection: "projection.wgsl",surface: "surface.wgsl")
+  }
+  pass print_frame reads [FrameUniform,Plate,Z] writes [Swapchain] {
+    draw("print.wgsl","screen","print_plate",vertices: 3,cull: none)
+  }
+}

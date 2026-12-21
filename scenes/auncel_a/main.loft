@@ -1,0 +1,527 @@
+# The Auncel (worker A, surface first). Render with --set act=0|1|2 view=0|1|2|3 look=0..3 rows=<height>.
+use stdlib::integrators::direct::{sun_sky}
+use stdlib::materials::bsdf::{lambert, ggx}
+use stdlib::noise::cellular::{cellular2}
+use stdlib::noise::value::{hash3, vnoise}
+use stdlib::sky::environment::{sky_dome, sky_color}
+
+space World
+
+# Params live in the entry file: --set only reaches params declared here (a sibling module's param is not
+# overridden, and naming it is refused), so everything that reads a param is in this file.
+param act: u = 0 in 0..2
+param view: u = 0 in 0..3
+param look: u = 0 in 0..3
+param rows: f = 800.0 in 100.0..4000.0
+
+
+# ---- shot: cameras and pixel footprint
+# What is being shown: which act, which camera, which surface treatment, and the pixel size the prefilters use.
+
+
+fn eye() -> p3@World {
+  if view == 1 { return [0.25, 3.55, 1.42]@World }
+  if view == 2 { return [0.0, 12.0, 0.6]@World }
+  if view == 3 { return [0.55, 0.85, 2.3]@World }
+  [0.0, 6.2, 8.6]@World
+}
+
+fn target() -> p3@World {
+  if view == 1 { return [0.0, 3.3, 0.6]@World }
+  if view == 2 { return [0.0, 0.0, 0.0]@World }
+  if view == 3 { return [0.0, 0.55, 0.1]@World }
+  [0.0, 2.05, 0.0]@World
+}
+
+fn fov() -> f = select(38deg, 36deg, view == 1 || view == 3)
+
+# The footprint of one pixel at a point, in metres, before foreshortening.
+fn footprint(p: rgb) -> f {
+  let e = eye()
+  let pix = 2.0 * sin(0.5 * fov()) / cos(0.5 * fov()) / rows
+  # look 2 switches the prefilter off: every pattern is point-sampled.
+  select(length(p - [e.x, e.y, e.z]) * pix, 1e-6, look == 2)
+}
+
+# ---- pose: the timeline
+# Every pose of the Auncel is a closed-form function of time, so the pose two seconds ago is one more call.
+
+const TIP = 0.01            # tip sphere radius; its centre is 1 cm above the ground
+const SLANT = 4.0599        # apex to rim along the surface: sqrt(3.99^2 + 0.75^2)
+const ALPHA0 = 0.185836     # half-angle atan(0.75 / 3.99)
+const ALPHA1 = 1.518436     # 87 deg: fully unfolded, the rim 0.21 m up
+const WALK_LEAN = 0.244346  # 14 deg
+const SWING = 2.094395      # 120 deg of swing per stride
+const ARC_R = 0.701569      # 2.9 m (centre of mass) * sin 14 deg
+const PHI0 = 0.523599       # first lean direction: chosen so the walk heads along +x
+const STRIDE_T = 6.0        # swing 3.6 s, then re-lean 2.4 s
+
+fn dir2(a: f) -> v2 = [cos(a), sin(a)]
+
+# Arc k of the walk: (centre x, centre z, lean angle at its start, swing sign). Worked out once by
+# tools/theory.py from the start tip (-1.8, 0), PHI0 and C(k+1) = 2 T(k+1) - C(k): the tips land on z = 0 at
+# x = -1.800, -0.585, 0.630, 1.845. A table, because the recurrence in a loop made the bound derivation crawl.
+fn arc(k: u) -> v4 = select(select([1.237883, 0.350785, 6.806784, 1.0], [0.022730, -0.350784, 5.759587, -1.0], k == 1),
+  [-1.192424, 0.350785, 0.523599, 1.0], k == 0)
+
+# Fraction of arc k already swept at time t.
+fn swept(k: u, t: f) -> f {
+  let t0 = 2.0 + STRIDE_T * f32(k)
+  smootherstep(t0, t0 + 3.6, t)
+}
+
+fn idle_sway(t: f) -> v2 {
+  # 0.7 deg, built from 10 s and 5 s terms only: the body repeats exactly every 10 s.
+  let a = 0.0122 * sin(0.6283185 * t)
+  let b = 0.0073 * sin(1.2566371 * t + 1.0)
+  [a, b]
+}
+
+fn travel(t: f) -> v4 {
+  var tip = [-1.8, 0.0]
+  var lean = dir2(PHI0) * (WALK_LEAN * smootherstep(0.0, 2.0, t))
+  for k in 0..3 {
+    let a = arc(k)
+    let c = [a.x, a.y]
+    let pe = a.z + a.w * SWING * swept(k, t)
+    let t0 = 2.0 + STRIDE_T * f32(k)
+    let r = smootherstep(t0 + 3.6, t0 + STRIDE_T, t)
+    # The last re-lean only returns to upright.
+    let to = select(1.0 - 2.0 * r, 1.0 - r, k == 2)
+    # Arcs not yet begun leave the tip and lean alone (a select: the bound derivation cannot branch on time).
+    tip = select(tip, c - dir2(pe) * ARC_R, t >= t0)
+    lean = select(lean, dir2(pe) * (WALK_LEAN * to), t >= t0)
+  }
+  [tip.x, tip.y, lean.x, lean.y]
+}
+
+fn travel_spin(t: f) -> f {
+  var spin = 0.0
+  for k in 0..3 { spin = spin + arc(k).w * SWING * swept(k, t) }
+  spin
+}
+
+fn boss(t: f) -> v4 {
+  # Radius: tip over to 78 deg in 3 s, sweep a full turn in 6 s, back up in 3 s.
+  let tilt = 1.361357 * (smootherstep(2.0, 5.0, t) - smootherstep(11.0, 14.0, t))
+  let sweep = 2.4 + 6.2831853 * smootherstep(5.0, 11.0, t)
+  # Spill: lean 25 deg toward +x, then back.
+  let spill = 0.436332 * (smootherstep(28.0, 30.5, t) - smootherstep(35.0, 38.5, t))
+  let lean = dir2(sweep) * tilt + [spill, 0.0] + idle_sway(t)
+  [0.0, 0.0, lean.x, lean.y]
+}
+
+# (tip x, tip z, lean x, lean z): the lean vector is the tilt angle times the horizontal lean direction.
+fn pose(t: f) -> v4 {
+  if act == 1 { return travel(t) }
+  if act == 2 { return boss(t) }
+  let s = idle_sway(t)
+  [0.0, 0.0, s.x, s.y]
+}
+
+# (spin about the axis, half-angle, dish tilt 0..1, flood 0..1).
+fn shape(t: f) -> v4 {
+  if act == 1 { return [travel_spin(t), ALPHA0, 0.0, 0.0] }
+  if act == 2 {
+    let open = smootherstep(14.0, 18.0, t) - smootherstep(23.0, 27.0, t)
+    let spin = 6.2831853 * smootherstep(5.0, 11.0, t) + 15.70796 * smootherstep(14.5, 27.0, t)
+    return [spin, ALPHA0 + (ALPHA1 - ALPHA0) * open, smootherstep(30.0, 31.0, t), smootherstep(30.5, 36.0, t)]
+  }
+  [0.0, ALPHA0, 0.0, 0.0]
+}
+
+# Rotate q by the inverse of the lean (about the horizontal axis perpendicular to it). Pass -lean to apply it.
+# sin(b)/b and (1-cos b)/b^2 as series: exact to 4e-5 up to 78 deg, and no division for the bound derivation.
+fn untilt(q: rgb, lean: v2) -> rgb {
+  let b2 = dot(lean, lean)
+  let sc = 1.0 - b2 / 6.0 + b2 * b2 / 120.0 - b2 * b2 * b2 / 5040.0
+  let cc = 0.5 - b2 / 24.0 + b2 * b2 / 720.0 - b2 * b2 * b2 / 40320.0
+  let cb = 1.0 - b2 * cc
+  let k = [lean.y, 0.0, -lean.x]
+  q * cb - cross(k, q) * sc + k * (dot(k, q) * cc)
+}
+
+fn tip_at(ps: v4) -> rgb = [ps.x, TIP, ps.y]
+fn axis_of(ps: v4) -> rgb = untilt([0.0, 1.0, 0.0], [-ps.z, -ps.w])
+
+# atan2 without the builtin: the bound evaluator has no interval rule for atan2 and panics if a trace reaches it
+# (eval.rs:1119). Only the shading uses it now, but the pleat angle once lived in the trace.
+# Polynomial atan on [0, 1] (error 1e-5 rad, 8 microns at the rim) with the quadrant folded back by select.
+fn ang2(y: f, x: f) -> f {
+  let ax = abs(x)
+  let ay = abs(y)
+  let a = min(ax, ay) / max(max(ax, ay), 1e-9)
+  let s = a * a
+  let r = ((-0.0464964749 * s + 0.15931422) * s - 0.327622764) * s * a + a
+  let r1 = select(r, 1.5707963 - r, ay > ax)
+  let r2 = select(r1, 3.14159265 - r1, x < 0.0)
+  select(r2, -r2, y < 0.0)
+}
+
+# A box around everywhere the body and its threads can be in this act. Fields take max() with it: it changes
+# nothing inside the box, and it lets the bound derivation discard space without evaluating the whole timeline.
+fn reach(w: rgb) -> f {
+  let half = select(select([2.1, 2.75, 2.1], [4.4, 2.75, 3.0], act == 1), [5.6, 2.75, 5.6], act == 2)
+  let q = abs(w - [0.0, 2.6, 0.0]) - half
+  length(max(q, rgb(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0)
+}
+
+# ---- body: shell, pleats, threads
+# The Auncel's body: a pleated cone shell on a 2 cm point, and 36 weighted threads from the rim.
+
+const PLEATS = 471.0        # 1.00 cm pitch at the 0.75 m rim, constant in angle
+const SHELL = 0.01              # half-thickness of the shell; equals the tip radius
+const G_REST = 0.08             # hairline gap, fraction of the pitch, pleats closed
+const G_WAVE = 0.40             # gap at the crest of the wave
+const HS_REST = 0.0025          # shingle edge height at the rim, closed
+const HS_WAVE = 0.007           # at the crest
+
+const CHALK = [0.40, 0.43, 0.37]
+const RUST = [0.105, 0.068, 0.05]
+const SOOT = [0.012, 0.011, 0.01]
+const ORANGE = [0.82, 0.11, 0.025]
+
+fn cap(p: rgb, a: rgb, b: rgb, r: f) -> f {
+  let pa = p - a
+  let ba = b - a
+  let h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-12), 0.0, 1.0)
+  length(pa - ba * h) - r
+}
+
+# The crest climbs tip (s = 0) to rim (s = 1) once every 10 s.
+fn wave(s: f, t: f) -> f = pow(0.5 + 0.5 * cos(6.2831853 * (t * 0.1 - s)), 10.0)
+
+# Gap fraction: the hairline, widened by the wave, and by the unfolding (the chalk faces keep their width).
+fn gap(o: f, alpha: f) -> f = 1.0 - (1.0 - mix(G_REST, G_WAVE, o)) * sin(ALPHA0) / sin(alpha)
+
+# The shell in body-local coordinates q (y along the axis from the tip centre): a smooth cone 2 cm thick whose
+# rounded point is the 2 cm tip. The pleats are not in the field. Attempt 2 had them there and every camera,
+# pixel size and surface variant then cost a fresh 25 s bound derivation; they are in the shading (below).
+fn hull(q: rgb, sh: v4) -> f {
+  let r = length([q.x, q.z])
+  let n = r * cos(sh.y) - q.y * sin(sh.y)
+  let along = r * sin(sh.y) + q.y * cos(sh.y)
+  min(max(abs(n) - SHELL, max(-along, along - SLANT)), length(q) - TIP)
+}
+
+# Thread i: (attachment angle, length, amplitude, phase). Lengths 0.31-1.10 m from a golden-ratio sequence.
+fn thread_of(i: u) -> v4 {
+  let x = f32(i)
+  [(x + 0.5) * 0.17453293 + 0.05 * sin(x * 7.3), 0.30 + 0.80 * fract(x * 0.618034 + 0.31),
+   0.19 + 0.12 * fract(x * 0.381966 + 0.7), 6.2831853 * fract(x * 0.754878)]
+}
+
+# Thread i at time t against point p: (distance to the thread, distance to its weight), world coordinates.
+fn thread_pair(p: rgb, i: u, t: f) -> v2 {
+  let ps = pose(t)
+  let sh = shape(t)
+  let th = thread_of(i)
+  let ang = th.x - sh.x
+  let rr = SLANT * sin(sh.y) + 0.012
+  let hh = SLANT * cos(sh.y) - 0.01
+  let a = tip_at(ps) + untilt([rr * cos(ang), hh, rr * sin(ang)], [-ps.z, -ps.w])
+  let rim = tip_at(ps) + axis_of(ps) * hh
+  let out = [a.x - rim.x, 0.0, a.z - rim.z]
+  let er = out / max(length(out), 1e-3)
+  # A pendulum at its own natural period. The cone wall under the rim stops the inward swing: the motion is
+  # folded there (a hard cusp), and that cusp is the tick.
+  let wall = ALPHA0 - dot([ps.z, ps.w], [er.x, er.z])
+  let om = sqrt(9.81 / th.y)
+  let u = th.z * sin(om * t + th.w)
+  let swing = max(select(u, -2.0 * wall - u, u < -wall), -wall)
+  let side = 0.06 * sin(1.07 * om * t + 2.0 * th.w)
+  let et = [-er.z, 0.0, er.x]
+  let down = er * sin(swing) + et * sin(side) - [0.0, cos(swing) * cos(side), 0.0]
+  let b0 = a + down * th.y
+  # A weight that reaches the ground lies on it.
+  let b = [b0.x, max(b0.y, 0.035), b0.z]
+  let bob = min(length(p - b - [0.0, -0.012, 0.0]) - 0.02, cap(p, b, b - [0.0, 0.05, 0.0], 0.005))
+  # 4 mm cords: about 1 px from game at 1280x800. A width that follows the pixel would put the camera in the
+  # field, and the camera in the field is a new bound derivation per view.
+  [cap(p, a, b, 0.004), bob]
+}
+
+fn local(p: rgb, ps: v4) -> rgb = untilt(p - tip_at(ps), [ps.z, ps.w])
+
+fn body_sdf(p: p3@World, t: f) -> f {
+  let w = coords(p)
+  let ps = pose(t)
+  max(hull(local(w, ps), shape(t)), reach(w))
+}
+
+# Box-filtered coverage of the periodic band [0, g) over a window f wide centred on x (all in pleat units).
+fn band(x: f, f: f, g: f) -> f {
+  let a = x - 0.5 * f
+  let b = x + 0.5 * f
+  let fa = floor(a) * g + clamp(fract(a), 0.0, g)
+  let fb = floor(b) * g + clamp(fract(b), 0.0, g)
+  saturate((fb - fa) / max(f, 1e-4))
+}
+
+# Lambert with the normal tilted by the pleat face under the shading point.
+lobe pleated(albedo: rgb, tilt: rgb, n: rgb, v: rgb, l: rgb) {
+  let m = normalize(n + tilt)
+  v4(albedo * (max(dot(m, l), 0.0) * 0.318309886), 1.0)
+}
+
+# The skin at a body-local point: (albedo, signed slope of the pleat face across the circumference).
+# Every pattern is integrated over the pixel's footprint fu (in pleats), so nothing aliases at any distance.
+fn skin(q: rgb, nl: rgb, vl: rgb, sh: v4, t: f, fp: f) -> v4 {
+  let r = max(length([q.x, q.z]), 1e-4)
+  let sa = sin(sh.y)
+  let s = clamp((r * sa + q.y * cos(sh.y)) / SLANT, 0.0, 1.0)
+  let w = r * 6.2831853 / PLEATS
+  # Pleat stripes foreshorten where the circumference turns away from the eye.
+  let fu = select(fp / (w * max(abs(dot(vl, nl)), 0.15)), 1e-4, look == 2)
+  let fine = saturate(1.0 - fu)
+  let uu = (ang2(q.z, q.x) + sh.x) * PLEATS / 6.2831853
+  let u = fract(uu)
+  let o = wave(s, t)
+  let g = gap(o, sh.y)
+  # Knife pleat: orange gap floor [0, g), a chalk face rising to the free edge, a shadowed cliff before the next gap.
+  let lift = mix(HS_REST, HS_WAVE, o) * sin(ALPHA0) / sa
+  var orange = band(uu, fu, g)
+  var cliff = band(uu - 0.94, fu, 0.06) * (0.7 + 0.3 * o)
+  # Attempt 3 read as flat stripes with orange lines: the tilt alone is too weak to show a fold. Each face is
+  # also darker where it tucks under the previous edge and lighter at its own lifted edge (doubled slope).
+  var slope = select(0.0, 2.0 * lift / (0.01 * (1.0 - g)), u >= g) * fine
+  let relief = mix(0.95, select(0.8, mix(0.78, 1.07, (u - g) / max(1.0 - g, 0.05)), u >= g), fine)
+  if look == 1 {
+    # Accordion: walls only 11 deg off radial, an orange line at each valley, deep shade either side of it.
+    orange = band(uu - 0.5 + 0.5 * G_REST, fu, G_REST)
+    cliff = 0.55 * (1.0 - orange)
+    slope = select(-2.5, 2.5, u < 0.5) * fine
+  }
+  if look == 3 {
+    orange = 0.0
+    cliff = 0.0
+    slope = 0.0
+  }
+  # Chalk varies a little pleat to pleat (fades when filtered).
+  let idx = floor(uu)
+  let jitter = 1.0 + 0.08 * (hash3(i32(idx), 7, 3) - 0.5) * fine
+  let chalk = CHALK * (jitter * select(relief, 1.0, look == 3))
+  # Stain: wicked up to a third of the height, rust going to soot at the tip, with a darker tide line.
+  let qs = [q.x * cos(sh.x) - q.z * sin(sh.x), q.y, q.x * sin(sh.x) + q.z * cos(sh.x)]
+  let line = 0.40 + 0.035 * (vnoise(qs * 2.3) * 2.0 - 1.0) + 0.02 * (hash3(i32(idx), 11, 5) - 0.5) * fine
+  let st = 1.0 - smoothstep(line - 0.045, line + 0.006, s)
+  let tide = exp(-pow((s - line + 0.01) / 0.012, 2.0))
+  var stain = mix(SOOT, RUST, pow(smoothstep(0.0, 1.0, s / line), 2.2))
+  stain = mix(stain, RUST * 0.55, tide * 0.6)
+  if look == 3 { stain = select(RUST, SOOT, s < 0.12) }
+  # The inside of the fold never touched the soil: the orange runs on, unstained, through the black tip.
+  let base = mix(chalk, stain, st) * (1.0 - 0.45 * cliff)
+  let c = mix(base, ORANGE * 0.85, orange)
+  [c.x, c.y, c.z, slope]
+}
+
+fn body_material(p: p3@World, nw: n3@World, t: f) -> Bsdf {
+  let w = coords(p)
+  let ps = pose(t)
+  let sh = shape(t)
+  let lean = [ps.z, ps.w]
+  let e = eye()
+  let q = local(w, ps)
+  let vl = untilt(normalize([e.x, e.y, e.z] - w), lean)
+  let nl = untilt(coords(nw), lean)
+  let k = skin(q, nl, vl, sh, t, footprint(w))
+  let r = max(length([q.x, q.z]), 1e-4)
+  # The face rises toward +circumference, so its normal leans toward -circumference by the slope.
+  let tilt = untilt([q.z / r, 0.0, -q.x / r] * k.w, [-ps.z, -ps.w])
+  pleated([k.x, k.y, k.z], tilt)
+}
+
+# ---- the black and the late mirror
+# The black: level in the dish, poured across the floor in the Spill, and showing the world two seconds late.
+
+const LAG = 2.0
+const SEED_R = 0.22
+const POOL_R = 0.72         # the black's surface sits where the hollow is 0.72 m across: 16 cm down, upright
+const SUN = [-0.5, 0.62, 0.6]
+const FLOOR_Y = 0.10        # ankle height
+const IMPACT = [2.4, 0.0]   # where the pour lands: under the low rim at a 25 deg lean toward +x
+
+# A pale seed head drifting 7 m up along x; it is over the body (x = 0) at t = 2, 14, 26, 38 s.
+fn seed_at(t: f) -> rgb = [-7.2 + 14.4 * fract((t + 4.0) / 12.0), 7.0 + 0.15 * sin(1.3 * t), 0.0]
+
+fn hit_sphere(ro: rgb, rd: rgb, c: rgb, r: f) -> f {
+  let oc = ro - c
+  let b = dot(oc, rd)
+  let h = b * b - (dot(oc, oc) - r * r)
+  select(-1.0, -b - sqrt(max(h, 0.0)), h > 0.0 && -b - sqrt(max(h, 0.0)) > 0.0)
+}
+
+# The body's envelope (no pleats) at a past time: the nearest positive hit, or -1.
+fn hit_body(ro: rgb, rd: rgb, t: f) -> v2 {
+  let ps = pose(t)
+  let sh = shape(t)
+  let lean = [ps.z, ps.w]
+  let o = untilt(ro - tip_at(ps), lean)
+  let d = untilt(rd, lean)
+  let k = pow(sin(sh.y) / cos(sh.y), 2.0)
+  let a = d.x * d.x + d.z * d.z - k * d.y * d.y
+  let b = 2.0 * (o.x * d.x + o.z * d.z - k * o.y * d.y)
+  let c = o.x * o.x + o.z * o.z - k * o.y * o.y
+  let disc = b * b - 4.0 * a * c
+  let sq = sqrt(max(disc, 0.0))
+  let aa = select(a, 1e-6, abs(a) < 1e-6)
+  let t1 = min((-b - sq) / (2.0 * aa), (-b + sq) / (2.0 * aa))
+  let t2 = max((-b - sq) / (2.0 * aa), (-b + sq) / (2.0 * aa))
+  let top = SLANT * cos(sh.y)
+  let y1 = o.y + d.y * t1
+  let y2 = o.y + d.y * t2
+  var hit = -1.0
+  var h = 0.0
+  if disc > 0.0 && t2 > 0.0 && y2 > 0.0 && y2 < top { hit = t2; h = y2 / top }
+  if disc > 0.0 && t1 > 0.0 && y1 > 0.0 && y1 < top { hit = t1; h = y1 / top }
+  [hit, h]
+}
+
+# A mirror that answers with the scene as it was at `past`: the sky, the seed head, and the Auncel's own body.
+lobe late_mirror(at: rgb, past: f, n: rgb, v: rgb, l: rgb) {
+  if dot(l, l) > 0.5 { return v4(rgb(0.0), 1.0) }
+  let r = normalize(n * (2.0 * dot(n, v)) - v)
+  let sun = normalize(SUN)
+  var c = sky_dome(r) * 0.8 + [1.0, 0.85, 0.6] * (pow(max(dot(r, sun), 0.0), 500.0) * 5.0)
+  let ts = hit_sphere(at, r, seed_at(past), SEED_R)
+  if ts > 0.0 { c = [0.80, 0.78, 0.70] * 1.4 }
+  let hb = hit_body(at, r, past)
+  if hb.x > 0.0 && (ts < 0.0 || hb.x < ts) {
+    let chalk = mix(mix([0.025, 0.022, 0.02], [0.24, 0.13, 0.075], saturate(hb.y * 3.0)), [0.50, 0.53, 0.46], smoothstep(0.30, 0.34, hb.y))
+    let lit = 0.45 + 0.9 * max(dot(normalize(at + r * hb.x - tip_at(pose(past)) - axis_of(pose(past)) * (hb.y * 3.99)), sun), 0.0)
+    c = chalk * lit
+  }
+  let fres = 0.08 + 0.55 * pow(1.0 - max(dot(n, v), 0.0), 5.0)
+  v4(c * fres, 1.0)
+}
+
+fn black_sdf(p: p3@World, t: f) -> f {
+  let w = coords(p)
+  let ps = pose(t)
+  let sh = shape(t)
+  let q = untilt(w - tip_at(ps), [ps.z, ps.w])
+  let r = length([q.x, q.z])
+  let n = r * cos(sh.y) - q.y * sin(sh.y)
+  let axis = axis_of(ps)
+  # The level: a horizontal plane through the axis where the hollow is POOL_R across. In the Spill it turns to
+  # the rim plane (the dish finally tilts) and drains.
+  let nrm = normalize(mix([0.0, 1.0, 0.0], axis, sh.z))
+  let at = tip_at(ps) + axis * (POOL_R * cos(sh.y) / sin(sh.y))
+  let level = dot(w - at, nrm) + 4.5 * sh.w
+  var d = max(max(max(n + SHELL + 0.002, level), q.y - SLANT * cos(sh.y)), reach(w))
+  if act == 2 {
+    let spread = 13.0 * sh.w
+    let slab = max(max(w.y - FLOOR_Y, -w.y - 0.02), max(length([w.x, w.z] - IMPACT) - spread, max(abs(w.x), abs(w.z)) - 12.0))
+    let lip = tip_at(ps) + untilt([SLANT * sin(sh.y), SLANT * cos(sh.y), 0.0], [-ps.z, -ps.w])
+    let pour = smoothstep(30.4, 30.9, t) * (1.0 - smoothstep(33.0, 34.0, t))
+    let fall = [IMPACT.x, FLOOR_Y, IMPACT.y]
+    let pa = w - lip
+    let ba = fall - lip
+    let hh = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0)
+    let stream = max(length(pa - ba * hh) - 0.05 * pour + (1.0 - pour), reach(w))
+    d = min(d, min(slab, stream))
+  }
+  d
+}
+
+# ---- ground, kinds, camera, schedule
+const MUD = [0.10, 0.088, 0.072]
+const GROOVE_R = 0.016
+
+kind Auncel @World () {
+  # Unproved: with time an unknown interval, the derived bound on L is 27 in the Radius (rotations by any angle)
+  # and unbounded for the walk (selects on time), though the field is a rotated exact cone, 1-Lipschitz.
+  trace(p) = unproved(step_scale: 0.9) { body_sdf(p, time) }
+  material(p, n) = body_material(p, n, time)
+}
+
+# One row per thread, so each derives its own small bound, on its own CPU thread.
+kind Thread @World (i: u) {
+  # The fold at the wall (a select on time) costs the proof of a Lipschitz bound, though it moves no point faster
+  # than the swing does, so the thread is traced unproved at a 0.9 step.
+  trace(p) = unproved(step_scale: 0.9) {
+    let d = thread_pair(coords(p), i, time)
+    max(min(d.x, d.y), reach(coords(p)))
+  }
+  material(p, n) {
+    let d = thread_pair(coords(p), i, time)
+    ggx(select([0.05, 0.04, 0.035], [0.055, 0.035, 0.028], d.y < d.x), 0.75, 0.0)
+  }
+}
+
+kind Black @World () {
+  trace(p) = unproved(step_scale: 0.9) { black_sdf(p, time) }
+  material(p, n) = late_mirror(coords(p), time - LAG)
+}
+
+kind Seed @World () {
+  trace(p) {
+    let c = seed_at(time)
+    length(coords(p) - c) - SEED_R
+  }
+  material(p, n) = lambert([0.80, 0.78, 0.70])
+}
+
+# Distance from w to the grooves already cut: arc k only as far as it has been swept, and its end pits.
+# Only min, max and smooth functions of time: the field keeps a proven Lipschitz bound of 1. Outside the swept
+# wedge the distance to the circle is raised to the distance to the wedge's edge, a lower bound on the true one.
+fn groove(w: rgb, t: f) -> f {
+  var d = 8.0
+  for k in 0..3 {
+    let a = arc(k)
+    let rel = [w.x, w.z] - [a.x, a.y]
+    # The tip sits opposite the lean: it starts at angle (lean + pi) about the centre and turns by the swing.
+    let s0 = dir2(a.z + 3.14159265)
+    let s1 = dir2(a.z + 3.14159265 + a.w * SWING * swept(k, t))
+    let c0 = (s0.x * rel.y - s0.y * rel.x) * a.w
+    let c1 = (rel.x * s1.y - rel.y * s1.x) * a.w
+    let on = max(abs(length(rel) - ARC_R), -min(c0, c1))
+    let flat = min(on, min(length(rel - s0 * ARC_R), length(rel - s1 * ARC_R)))
+    # An arc not yet begun is pushed 8 m away.
+    let later = 8.0 * (1.0 - smoothstep(1.9 + STRIDE_T * f32(k), 2.0 + STRIDE_T * f32(k), t))
+    d = min(d, length([flat, w.y]) - GROOVE_R + later)
+  }
+  d
+}
+
+# Dry pond bed: drying cracks 2 cm wide, faded where a pixel is wider than a crack; scored grooves go dark.
+fn mud(p: p3@World) -> Bsdf {
+  let w = coords(p)
+  let fp = footprint(w)
+  let cell = cellular2([w.x, w.z] * 1.6)
+  let crack = (1.0 - smoothstep(0.0, 0.035, cell.y - cell.x)) * saturate(0.022 / fp)
+  let tone = 0.82 + 0.36 * vnoise([w.x * 0.7, 0.0, w.z * 0.7]) + 0.08 * vnoise([w.x * 9.0, 1.0, w.z * 9.0]) * saturate(0.05 / fp)
+  let scored = select(0.0, 1.0, w.y < -0.003)
+  ggx(mix(mix(MUD * tone, MUD * 0.4, crack), [0.035, 0.026, 0.02], scored), 0.95, 0.0)
+}
+
+kind Ground @World () {
+  trace(p) {
+    let w = coords(p)
+    let slab = max(max(abs(w.x), abs(w.z)) - 60.0, max(w.y, -w.y - 0.5))
+    select(slab, max(slab, -groove(w, time)), act == 1)
+  }
+  material(p, n) = mud(p)
+}
+
+camera Main { eye: eye(), at: target(), fov: fov() }
+
+build {
+  emit Auncel()
+  build for i in 0..36 { emit Thread(i: i) }
+  emit Black()
+  # A dull overcast: the black must read black, and the chalk must stand off a quiet ground.
+  emit Sky(zenith: [0.30, 0.31, 0.32], horizon: [0.43, 0.42, 0.40])
+  emit Seed()
+  emit Ground()
+}
+
+schedule Auncel {
+  use_camera(Main)
+  cull_indirect(Auncel, Thread, Black, Seed, Ground)
+  render_bundle(Vis64) { draw_indirect(Auncel, Thread, Black, Seed, Ground) }
+  find_shadow_map(Auncel, Thread, Seed, size: 2048)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [-0.5, 0.62, 0.6])
+  tonemap_aces(ColorHdr, sky: sky_color)
+}

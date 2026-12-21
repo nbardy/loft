@@ -1,0 +1,47 @@
+# A centreline and a rotation-minimising frame at 25 cm stations from
+# an exit in the XZ plane. launch(seconds) gives x, z, lean from vertical
+# and forward pitch. bend(metres,seconds) gives accumulated turns in
+# radians toward the carried side and front. Hold it constant for a straight.
+#
+# The difference of consecutive bend samples is the rotation vector for
+# one interval, expressed in the moving frame. Each interval is an arc of
+# exactly 0.25 m. Include burrow.wgsl in consumers to sample between rows.
+pub struct BurrowStation { origin: v4, axis: v4, across: v4 }
+fn surface_level(sec:f) -> f { 0 }
+pub schedule burrow(launch,bend) {
+  table(BurrowSpine,row: BurrowStation,capacity: 321)
+  pass transport_spine reads [FrameUniform] writes [BurrowSpine] {
+    dispatch("burrow_integrate.wgsl","transport",1,step: "burrow_step.wgsl",launch: launch,bend: bend,level: surface_level)
+  }
+}
+
+# Same leading 321 stations, followed by 313 full poses at 24 Hz.
+# Use this when a body launches something whose origin must stay fixed
+# while the animal moves. The history is defined even after a time seek.
+pub schedule burrow_history(launch,bend) {
+  burrow_at(launch,bend,surface_level)
+}
+
+# Keep arc station and the height of its support independent. This allows
+# the entire track to settle while material continues to travel along it.
+pub schedule burrow_at(launch,bend,level) {
+  table(BurrowSpine,row: BurrowStation,capacity: 100794)
+  pass transport_spine reads [FrameUniform] writes [BurrowSpine] {
+    dispatch("burrow_integrate.wgsl","record",10,step: "burrow_step.wgsl",launch: launch,bend: bend,level: level)
+  }
+}
+
+# Provide BurrowPlan with the live approach, then the 313 recorded poses.
+# Curve packs length, initial lean, terminal lean and pitch in radians.
+# Base packs the launch position in metres and yaw about the vertical.
+# Twist.x rolls the material frame from zero at the base to its value in
+# radians at the end of the curve. Twist.yzw are caller data. The bend
+# function takes station, time, curve and twist. The last 314 rows retain
+# the drives so all consumers use the same fit without an extra binding.
+pub struct BurrowDrive { curve: v4, base: v4, twist: v4 }
+pub schedule fitted_burrow(bend) {
+  table(BurrowSpine,row: BurrowStation,capacity: 101108)
+  pass transport_spine reads [FrameUniform,BurrowPlan] writes [BurrowSpine] {
+    dispatch("burrow_fitted.wgsl","transport",10,bend: bend,step: "burrow_step.wgsl")
+  }
+}

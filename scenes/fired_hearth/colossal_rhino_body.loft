@@ -1,0 +1,11 @@
+param pose_t: f = 0.0 in 0.0..1.0
+param show_scale_infantry: f = 1.0 in 0.0..1.0
+param hump_height: f = 6.5 in 6.0..7.0
+param horn_reach: f = 1.52 in 1.1..1.9
+pub fn proportions() -> v4 { v4(pose_t,show_scale_infantry,hump_height,horn_reach) }
+
+# Forward wrist excursion (metres), toe rotation (radians), inner fold gain.
+param wrist_reach: f = 0.84 in 0.55..1.35
+param toe_roll: f = 0.90 in 0.55..1.55
+param fold_gain: f = 0.82 in 0.0..1.6
+pub fn stride() -> rgb { [wrist_reach,toe_roll,fold_gain] }

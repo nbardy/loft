@@ -20,13 +20,13 @@ TICK = HZ // 96
 COLUMNS = ["rumble_signal", "roar_peak_signal", "impact_shock", "padding"]
 
 
-def envelopes(samples):
+def envelopes(samples, stems=None):
     starts = np.arange(0, len(samples), TICK)
     counts = np.diff(np.r_[starts, len(samples)])
 
-    def levels(lo, hi):
+    def levels(source, lo, hi):
         sos = signal.butter(4, [lo, hi], btype="bandpass", fs=HZ, output="sos")
-        trace = signal.sosfilt(sos, samples, axis=0)
+        trace = signal.sosfilt(sos, source, axis=0)
         # Sum squared pressure across ears so anti-phase stereo keeps its measured energy.
         power = np.mean(trace**2, axis=1)
         rms = np.sqrt(np.add.reduceat(power, starts) / counts)
@@ -43,9 +43,16 @@ def envelopes(samples):
             result[i] = held
         return result
 
-    bass, _ = levels(30, 180)
-    vowel, peaks = levels(400, 2800)
-    grit, _ = levels(3200, 9200)
+    # With aligned delivered stems, stone can drive shock without flashing the face.
+    mouth, stone = stems if stems is not None else (samples, samples)
+    bass, _ = levels(mouth, 30, 180)
+    vowel, peaks = levels(mouth, 400, 2800)
+    if stems is None:
+        impact_bass = bass
+        grit, _ = levels(stone, 3200, 9200)
+    else:
+        impact_bass, _ = levels(stone, 30, 180)
+        grit, _ = levels(stone, 180, 1600)
 
     # Remove the preceding eight ticks of steady texture before looking for coincident onsets.
     def novelty(x):
@@ -55,7 +62,7 @@ def envelopes(samples):
     # The high-frequency crack precedes peak ground displacement by roughly one tick.
     edge = novelty(grit)
     edge = np.maximum(edge, np.r_[0, edge[:-1]] * 0.85)
-    shock = np.sqrt(edge * novelty(bass))
+    shock = np.sqrt(edge * novelty(impact_bass))
     raw = np.column_stack(
         [
             follow(bass, 0.040, 0.115),
@@ -67,6 +74,10 @@ def envelopes(samples):
     reference = np.sqrt(np.max(np.add.reduceat(np.mean(samples**2, axis=1), starts) / counts))
     scale = np.maximum(raw.max(axis=0), max(reference * 0.12, 1e-10))
     ticks = np.round(raw / scale, 6)
+    if stems is not None:
+        # Cavern decay below one percent of peak should reach true black on the held challenge.
+        ticks[:, :2] = np.maximum(ticks[:, :2] - 0.01, 0) / 0.99
+        ticks = np.round(ticks, 6)
     starts = np.arange(0, len(ticks), 4)
     counts = np.diff(np.r_[starts, len(ticks)])
     frames = np.column_stack(
@@ -114,12 +125,7 @@ def plot(path, name, ticks, frames):
     plt.close(fig)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("wav", type=Path)
-    parser.add_argument("--out", type=Path, default=Path("."))
-    parser.add_argument("--plot", action="store_true")
-    args = parser.parse_args()
+def read_wav(path):
     stream = json.loads(
         subprocess.check_output(
             [
@@ -132,12 +138,12 @@ def main():
                 "stream=channels,sample_rate:format=format_name",
                 "-of",
                 "json",
-                str(args.wav),
+                str(path),
             ]
         )
     )
     if stream["format"]["format_name"] != "wav":
-        parser.error("expected a WAV container")
+        raise ValueError(f"expected a WAV container: {path}")
     channels = stream["streams"][0]["channels"]
     data = subprocess.check_output(
         [
@@ -145,7 +151,7 @@ def main():
             "-v",
             "error",
             "-i",
-            str(args.wav),
+            str(path),
             "-map",
             "0:a:0",
             "-c:a",
@@ -157,30 +163,71 @@ def main():
     )
     samples = np.frombuffer(data, "<f8").reshape(-1, channels)
     if not len(samples) or not np.isfinite(samples).all():
-        parser.error("expected a nonempty finite waveform")
+        raise ValueError(f"expected a nonempty finite waveform: {path}")
     source_hz = int(stream["streams"][0]["sample_rate"])
     duration = len(samples) / source_hz
     if source_hz != HZ:
         # A streaming resampler can swallow a very short WAV in its filter delay.
         divisor = math.gcd(HZ, source_hz)
-        samples = signal.resample_poly(samples, HZ // divisor, source_hz // divisor, axis=0)
-    ticks, frames, scale = envelopes(samples)
+        samples = signal.resample_poly(
+            samples, HZ // divisor, source_hz // divisor, axis=0
+        )
+    return samples, source_hz, duration
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("wav", type=Path)
+    parser.add_argument("--out", type=Path, default=Path("."))
+    parser.add_argument("--plot", action="store_true")
+    parser.add_argument(
+        "--stems",
+        nargs=2,
+        type=Path,
+        metavar=("MOUTH", "IMPACTS"),
+        help="Aligned WAV stems whose sum reconstructs the master",
+    )
+    parser.add_argument("--output-name", default="audio_signals.json")
+    args = parser.parse_args()
+    samples, source_hz, duration = read_wav(args.wav)
+    stems = None
+    if args.stems:
+        stems = []
+        for path in args.stems:
+            stem, hz, seconds = read_wav(path)
+            if (hz, seconds, stem.shape) != (source_hz, duration, samples.shape):
+                parser.error(
+                    f"stem clock or channel count differs from the master: {path}"
+                )
+            stems.append(stem)
+        if np.max(np.abs(samples - stems[0] - stems[1])) > 3 / 32768:
+            parser.error("stems do not sum to the delivered master")
+    ticks, frames, scale = envelopes(samples, stems)
     rates = {}
     for hz, values in [(96, ticks), (24, frames)]:
         rows = np.column_stack([values, np.zeros(len(values))])
-        rates[str(hz)] = {"table": "AudioSignals", "replace": True, "rows": rows.tolist()}
+        rates[str(hz)] = {
+            "table": "AudioSignals",
+            "replace": True,
+            "rows": rows.tolist(),
+        }
     document = {
         "source_sha256": hashlib.sha256(args.wav.read_bytes()).hexdigest(),
         "source_rate_hz": source_hz,
-        "channels": channels,
+        "channels": samples.shape[1],
         "duration_s": duration,
         "columns": COLUMNS,
         "stride_bytes": 16,
         "normalization_pressure": scale.tolist(),
         "rates": rates,
     }
+    if args.stems:
+        document["stem_sha256"] = {
+            role: hashlib.sha256(path.read_bytes()).hexdigest()
+            for role, path in zip(("mouth", "impacts"), args.stems)
+        }
     args.out.mkdir(parents=True, exist_ok=True)
-    (args.out / "audio_signals.json").write_text(
+    (args.out / args.output_name).write_text(
         json.dumps(document, separators=(",", ":"), allow_nan=False) + "\n"
     )
     if args.plot:

@@ -1,0 +1,73 @@
+# fibre: soft, tapered, springy fibres.
+# A fibre is a few round-cone segments (a kind in the scene's module, since its kicks are the scene's). Its pose at
+# time t is a closed form of `time`, so no state is stored and a still at any t is a single frame:
+#   ring(...)   the response of one damped spring to one velocity kick of its root
+#   bend(s)     the first bending mode, so the root stays planted and the tip whips
+#   quill_point where a point at arc parameter s sits, at rest plus the bend
+use stdlib::integrators::direct::{sun_sky}
+# The `fibre` lobe lights a fibre from its own axis: two shifted highlights, dark roots, light through it.
+
+# Unit response of a damped spring (w rad/s, damping ratio z) to a kick of base velocity 1 at time te.
+# x(t) = -(1/wd) exp(-z w tau) sin(wd tau); multiply by the kick's dv. Zero before the kick.
+pub fn ring(t: s, te: s, w: f, z: f) -> f {
+  let tau = (t - te) / 1s
+  if tau <= 0.0 { return 0.0 }
+  let wd = w * sqrt(1.0 - z * z)
+  0.0 - exp(0.0 - z * w * tau) * sin(wd * tau) / wd
+}
+
+# First cantilever mode, 0 at the root, 1 at the tip, slope 0 at the root.
+pub fn bend(s: f) -> f = s * s * (3.0 - s) * 0.5
+
+# rt = root xyz and length, dr = rest direction xyz and bend frequency (Hz), cv = rest curvature xyz and damping,
+# sg = (s0, s1, root radius, seed). `a` is the tip's displacement from the kicks, a vector.
+# `squash` 0 keeps the quill inextensible (whiskers); above 0 the part of the kick along the fibre shortens it (fur).
+pub fn quill_point(rt: v4, dr: v4, cv: v4, s: f, a: rgb, squash: f) -> rgb {
+  let d = dr.xyz
+  let along = dot(d, a)
+  let lat = a - d * along
+  let cap = 0.35 * rt.w
+  let m = length(lat)
+  let lc = lat * (min(m, cap) / max(m, 0.000001))
+  let sh = clamp(along * squash, 0.0 - 0.3 * rt.w, 0.3 * rt.w)
+  rt.xyz + (d * (s + sh * s / max(rt.w, 0.000001)) + cv.xyz * (0.5 * s * s)) * rt.w + lc * bend(s)
+}
+
+# mat = (flip, sat, kd, core). flip +-1 picks which highlight sits toward the tip. sat mixes the diffuse toward a brightened,
+# more saturated tint (light that bounced between fibres). kd > 0 darkens by exp(-kd * depth below the tip), 0 keeps the
+# smoothstep root shadow. core darkens the middle of the cylinder against its edges. chan >= 0 shows a channel alone:
+# 1 flow direction, 2 depth (root to tip), 3 clump id, 4 wetness (the colour is passed in `show`). gl scales the sun glint.
+pub lobe fibre(root: rgb, tip: rgb, axis: rgb, u: f, thin: f, sun: rgb, mat: v4, chan: f, show: rgb, gl: f, n: rgb, v: rgb, l: rgb) {
+  if dot(l, l) < 0.5 { return v4(show * select(0.0, 1.0, chan > 0.5), 1.0) }
+  if chan > 0.5 { return v4(rgb(0.0), 1.0) }
+  let flip = mat.x
+  let body = mix(root, tip, smoothstep(0.05, 0.95, u))
+  let dark = select(mix(0.14, 1.0, smoothstep(0.0, 0.38, u)), mix(0.10, 1.0, exp(0.0 - mat.z * (1.0 - u))), mat.z > 0.0)
+  let tl = dot(axis, l)
+  let kk = sqrt(max(1.0 - tl * tl, 0.0))
+  let wrap = max(dot(n, l) + 0.45, 0.0) / 1.45
+  let h = normalize(l + v)
+  let t1 = normalize(axis + n * (0.14 * flip))
+  let t2 = normalize(axis - n * (0.22 * flip))
+  let c1 = dot(t1, h)
+  let c2 = dot(t2, h)
+  let s1 = sqrt(max(1.0 - c1 * c1, 0.0))
+  let s2 = sqrt(max(1.0 - c2 * c2, 0.0))
+  let glint = step(0.995, dot(l, normalize(sun)))
+  let lum = dot(body, rgb(0.3, 0.59, 0.11))
+  let rich = max(rgb(lum) + (body - rgb(lum)) * 1.7, rgb(0.0))
+  let spec1 = rgb(0.9, 0.88, 0.8) * (pow(s1, 120.0) * glint * gl + pow(s1, 16.0) * 0.02)
+  let spec2 = rich * (pow(s2, 28.0) * 0.22)
+  let back = pow(max(0.0 - dot(l, v), 0.0), 2.0)
+  let glow = (body * 0.7 + rgb(0.04, 0.02, 0.0)) * (back * kk * (0.20 + 0.5 * thin))
+  let cdark = 1.0 - mat.w * pow(abs(dot(n, v)), 2.0)
+  let diff = mix(body, rich * 1.25, mat.y) * (0.26 * (0.5 * kk + 0.5 * wrap)) * cdark
+  # Soft knee: a lobe never returns more than 1/0.7, so a back-lit bundle cannot clip to white.
+  let c = (diff + spec1 + spec2) * dark + glow * (0.35 + 0.65 * dark)
+  v4(c / (rgb(1.0) + c * 0.7), 1.0)
+}
+
+# Sun with soft, partial shadow: never fully dark under a coat that light leaks through.
+pub fn soft_sun(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
+  sun_sky(b, n, v, sun, 0.3 + 0.7 * shadow, mix(ao, 1.0, 0.4))
+}

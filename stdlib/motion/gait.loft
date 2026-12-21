@@ -363,7 +363,7 @@ pub law step(w: Walker, dt: s) writes w.{x, z, vx, vz, lean, lean_rate, last_bea
       let error = select(wrap(lane(pa, pb, i) - lane(pa, pb, leader) + offset), 0.0, leader == i)
       let past = progress - (1.0 + clamp(error, -0.30, 0.15))
       if past >= 0.0 && past > best {
-        if supports(w, xa, xb, za, zb, out + nibble(i), cop, ahead, capture, i, target + v * w.swing_time,
+        if supports(w, xa, xb, za, zb, out + nibble(i), cop, ahead, capture, i, clamp(target + v * w.swing_time, -w.deck_half, w.deck_half),
                     facing, w.lean, grow, past >= 0.15, axis) {
           best = past
           lifter = i
@@ -423,8 +423,10 @@ pub law step(w: Walker, dt: s) writes w.{x, z, vx, vz, lean, lean_rate, last_bea
       } else { nominal }
       let previous_goal = [lane(ga, gb, i), lane(ha, hb, i)]
       let retarget = if lifting { next } else { previous_goal + (next - previous_goal) * (1.0 - smoothstep(0.5, 0.85, u)) }
-      # A landing is a new pin, admitted inside the reach annulus of the trunk the pose law reads.
-      let aim = floor(touchdown_at(root_at(w, i, centre, heading, tilt), retarget, w.reach_lo, w.reach_hi) * row_scale + v2(0.5)) / row_scale
+      # Check the same deck at lift and at landing. Clamping the final toe
+      # after the reach solve would allow an impossible leg length.
+      let on_deck = clamp(retarget, -w.deck_half, w.deck_half)
+      let aim = floor(touchdown_at(root_at(w, i, centre, heading, tilt), on_deck, w.reach_lo, w.reach_hi) * row_scale + v2(0.5)) / row_scale
       let landing = !lifting && elapsed >= duration
       let lands: u = select(8, i, landing)
       nxa = put(nxa, 0, lands, aim.x)

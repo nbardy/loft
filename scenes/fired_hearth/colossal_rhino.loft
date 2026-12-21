@@ -1,0 +1,14 @@
+use self::colossal_rhino_studio::{rhino_bounds,photograph}
+
+param key_angle: f = 0.23 in -0.8..1.6
+param camera_radius: f = 25.2 in 2.0..30.0
+param camera_height: f = -2.43 in -3.4..10.0
+param aim_y: f = 3.55 in 0.0..8.0
+param aim_z: f = 0.96 in -6.0..7.0
+param lens: rad = 36deg in 15deg..65deg
+
+build { rhino_bounds() }
+schedule Main {
+  orbit(at: [0,aim_y,aim_z]@World,radius: camera_radius,height: 1m*camera_height,period: 12s,fov: lens)
+  photograph(key_angle)
+}

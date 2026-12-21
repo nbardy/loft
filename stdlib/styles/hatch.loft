@@ -1,0 +1,7 @@
+# The ink depends on scene-linear luminance. Only the final presentation needs it.
+pub schedule hatch(sky, spacing = 6) {
+  pass hatch_present reads [FrameUniform, ColorHdr, Vis64] writes [Swapchain] {
+    draw("hatch.wgsl", "screen", "ink", vertices: 3, cull: none, blend: opaque,
+      sky: sky, spacing: spacing, diagnostic: if aov != beauty { 1 } else { 0 })
+  }
+}

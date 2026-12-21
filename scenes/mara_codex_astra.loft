@@ -1,0 +1,271 @@
+# Mara, midnight horologist. Model coordinates are metres; +Z is the face.
+use stdlib::sdf::solid::{sphere, ellipsoid, smin, smax, ssub}
+use stdlib::lighting::pixar_eye::{pixar_eye_bsdf}
+use stdlib::lighting::lookdev::{lookdev_shade}
+use stdlib::field::field::{vol_build_live, vol_draw_custom, vol_cast_shadow}
+use stdlib::post::bloom::{bloom_present}
+
+param head_viz: f = 0.0 in 0.0..6.0
+param lamp: f = 0.94 in 0.5..1.5
+param flush: f = 0.94 in 0.5..1.5
+
+fn head_space(w: rgb) -> rgb {
+  let y = w.y + 0.080
+  [0.99488*w.x + 0.10106*y, -0.10106*w.x + 0.99488*y - 0.080, w.z]
+}
+
+# Near-surface ellipsoid distance, including a finite centre value.
+fn oval(p: rgb, r: rgb) -> f {
+  let q = p / r
+  let k = length(q)
+  (k - 1.0) * max(k, 0.0001) / max(length(q / r), 0.002)
+}
+
+fn eye_space(p: rgb) -> rgb {
+  let dx = abs(p.x) - 0.039
+  let dz = p.z - 0.071
+  [0.930*dx - 0.368*dz, p.y - 0.019, 0.368*dx + 0.930*dz]
+}
+
+# Both the globe and its field socket take their silhouette from these two arcs.
+fn lid_arch(t: f) -> f {
+  let t2 = t*t
+  (1.0-t2)*(1.0+0.19*t2)
+}
+
+fn upper_lid(t: f, side: f) -> f {
+  0.0022*t + (0.0162 + 0.0007*side)*lid_arch(t)*(1.0-0.09*t)
+}
+
+fn lower_lid(t: f) -> f {
+  0.0022*t - 0.0122*lid_arch(t)*(1.0+0.07*t)
+}
+
+fn opening(e: rgb, side: f) -> f {
+  let t = clamp(e.x / 0.0285,-1.45,1.45)
+  max(e.y-upper_lid(t,side), lower_lid(t)-e.y)
+}
+
+fn smile_line(x: f) -> f {
+  let u = clamp(x/0.031,-1.2,1.2)
+  -0.042 + 0.0062*u*u + 0.0038*u + 0.0010*sin(4.0*u)
+}
+
+fn head_field(w: p3@World) -> f {
+  let p = head_space((w - [0,0,0]@World).xyz)
+  let width = 0.073 + 0.020*smoothstep(-0.082,0.025,p.y)
+  let face = oval(p - [0.0,0.019,0.001], [width,0.112,0.088])
+  let a = [abs(p.x),p.y,p.z]
+  let cheek = oval(a - [0.046,-0.005,0.054],[0.031,0.030,0.024])
+  let chin = oval(p - [0.002,-0.065,0.045],[0.033,0.023,0.028])
+  let muzzle = oval(p - [0.001,-0.039,0.054],[0.047,0.029,0.029])
+  let jaw = smin(smin(face,cheek,0.024),smin(chin,muzzle,0.022),0.020)
+  let e = eye_space(p)
+  let side = select(-1.0,1.0,p.x > 0.0)
+  let cushion = oval(e - [0.0,0.003,-0.001],[0.037,0.025,0.023])
+  let orbit = smin(jaw,cushion,0.017)
+  # Roll a continuous lower lid around the globe, retaining flesh at each canthus.
+  let et = e.x / 0.0285
+  let ey = lower_lid(et)-0.0018
+  let ez = 0.0215*sqrt(max(0.045,1.0-(e.x/0.034)*(e.x/0.034)-(ey/0.025)*(ey/0.025)))
+  let rim = length([max(abs(et)-0.99,0.0)*0.0285,e.y-ey,(e.z-ez)*0.84])-0.0030
+  let cut = max(opening(e,side),-e.z + 0.001)
+  let lids = ssub(smin(orbit,rim,0.0025),cut,0.0019)
+  let nose_axis = [p.x, p.y - 0.007, p.z - (0.089 - 0.34*p.y)]
+  let bridge = oval(nose_axis,[0.0080,0.025,0.010])
+  let tip = oval(p - [0.0,-0.0085,0.103],[0.012,0.0082,0.011])
+  let ala = oval(a - [0.010,-0.0125,0.097],[0.007,0.0056,0.0075])
+  let nare = oval(a - [0.009,-0.0170,0.1015],[0.0035,0.0028,0.0038])
+  let nose = ssub(smin(smin(bridge,tip,0.007),ala,0.004),nare,0.0012)
+  let lip_u = p.x / 0.031
+  let lip_y = p.y - smile_line(p.x)
+  let lip_z = 0.082 - 0.008*lip_u*lip_u
+  let upper = oval([p.x,lip_y-0.0023-0.0011*sin(abs(lip_u)*6.0),p.z-lip_z],[0.030,0.0034,0.0048])
+  let lower = oval([p.x,lip_y+0.0041,p.z-lip_z],[0.029,0.0042,0.0054])
+  let lips = smin(upper,lower,0.0015)
+  let jaw_plane = -p.y-0.083-0.36*(p.z-0.045)
+  let front = smin(smin(smax(lids,jaw_plane,0.032),nose,0.008),lips,0.0038)
+  let ear = oval([a.x-0.088-0.48*p.y,p.y+0.0005,p.z-0.007+0.19*p.y],[0.017,0.030,0.017])
+  let bowl = oval(a - [0.102,0.004,0.017],[0.010,0.017,0.011])
+  let neck = oval([p.x-0.085*(p.y+0.09),p.y+0.117,p.z+0.009],[0.035,0.078,0.035])
+  smin(smin(front,ssub(ear,bowl,0.003),0.006),neck,0.013)
+}
+
+fn pigment(cell: v2) -> f {
+  fract(sin(dot(cell,[41.73,93.27]))*2437.134)
+}
+
+fn freckles(uv: v2) -> f {
+  let ij = floor(uv)
+  let h = pigment(ij)
+  let c = [0.24+0.52*h,0.22+0.56*pigment(ij+[7.0,1.0])]
+  let r = length(fract(uv)-c)
+  (1.0-smoothstep(0.070+h*0.11,0.128+h*0.11,r))*smoothstep(0.38,0.72,h)
+}
+
+fn base_sample(cell: rgb) -> f {
+  let b = [-0.154,-0.159,-0.154] + (clamp(cell,rgb(0.0),rgb(127.0))+rgb(0.5))*0.00240625
+  head_field([0,0,0]@World + b)
+}
+
+# Reconstruct the same eight voxel-centre samples as VolBase's trilinear sampler.
+# The live skin callback receives curvature and AO but has no VolBase binding.
+fn base_delta(w: rgb) -> f {
+  let g = (w - [-0.154,-0.159,-0.154])/0.00240625 - rgb(0.5)
+  let i0 = floor(g)
+  let f0 = fract(g)
+  let a = mix(base_sample(i0),base_sample(i0+[1,0,0]),f0.x)
+  let b = mix(base_sample(i0+[0,1,0]),base_sample(i0+[1,1,0]),f0.x)
+  let c = mix(base_sample(i0+[0,0,1]),base_sample(i0+[1,0,1]),f0.x)
+  let d = mix(base_sample(i0+[0,1,1]),base_sample(i0+[1,1,1]),f0.x)
+  mix(mix(a,b,f0.y),mix(c,d,f0.y),f0.z)
+}
+
+fn complexion(w: rgb,n: rgb,v: rgb,sun: rgb,g: v4,d1: rgb,occ: v2) -> rgb {
+  let ndl = dot(n,sun)
+  let form = 0.48 + 0.52*max(ndl,0.0)
+  if head_viz > 5.0 {
+    let delta = base_delta(w)/0.0035
+    let hue = select([0.025,0.68,0.80],[1.0,0.38,0.045],delta>0.0)
+    return mix([0.19,0.20,0.22],hue,smoothstep(0.06,0.90,abs(delta)))*form
+  }
+  if head_viz > 3.0 {
+    # Sign-invariant line segments follow the projected principal direction.
+    let cell = fract(w.xy/0.0054)-[0.5,0.5]
+    let axis = d1.xy/max(length(d1.xy),0.0001)
+    let along = abs(dot(cell,axis))
+    let across = abs(dot(cell,[-axis.y,axis.x]))
+    let ink = (1.0-smoothstep(0.035,0.115,across))*(1.0-smoothstep(0.26,0.40,along))
+    let hue = mix([0.16,0.55,0.66],[0.85,0.56,0.23],abs(d1.y))
+    return mix([0.077,0.12,0.16],hue,ink)*form
+  }
+  if head_viz > 1.0 {
+    return mix([0.19,0.20,0.23],select([0.06,0.43,0.80],[0.93,0.49,0.095],g.x>0.0),smoothstep(2.0,80.0,abs(g.x)))*form
+  }
+  let p = head_space(w)
+  let side = select(-1.0,1.0,p.x>0.0)
+  let e = eye_space(p)
+  let face_side = smoothstep(0.024,0.055,p.z)
+  let blush = exp(-length([(abs(p.x)-0.050)*54.0,(p.y+0.001)*83.0])) + 0.80*exp(-length([p.x*65.0,(p.y+0.010)*85.0]))
+  let ear = smoothstep(0.079,0.098,abs(p.x))
+  let skin = mix([0.70,0.352,0.216],[0.67,0.187,0.138],clamp((blush*0.70*face_side+ear*0.79)*flush,0.0,0.96))
+  let dust = freckles([atan2(p.x,max(0.005,p.z-0.007))*17.0,p.y*198.0+sin(p.x*60.0)*0.5])
+  let band = exp(-abs(p.y + 0.002 - 0.003*cos(p.x*105.0))*94.0)*face_side
+  let stipple = mix(skin,skin*[0.36,0.28,0.35],dust*band)
+  let t = e.x/0.0285
+  let top = upper_lid(t,side)
+  let liner = (1.0-smoothstep(0.0009,0.0024,abs(e.y-top-0.0010)))*(1.0-smoothstep(0.85,1.02,abs(t)))
+  let wing = (1.0-smoothstep(0.0007,0.0021,abs(e.y-0.0028-(e.x-0.028)*0.49)))*smoothstep(0.023,0.028,e.x)*(1.0-smoothstep(0.029,0.038,e.x))
+  let brow_u = (abs(p.x)-0.040)/0.026
+  let brow_y = 0.046 + 0.003*side + 0.004*(1.0-brow_u*brow_u) - 0.0018*brow_u
+  let brow_w = 0.0035*clamp(1.0-brow_u*brow_u,0.0,1.0)*(1.0-0.25*brow_u)
+  let brow = (1.0-smoothstep(brow_w,brow_w+0.0008,abs(p.y-brow_y)))*(1.0-smoothstep(0.96,1.04,abs(brow_u)))
+  let brow_grain = 0.76+0.24*smoothstep(-0.5,0.8,sin(p.x*2800.0+p.y*1030.0))
+  let nick = smoothstep(0.00015,0.00078,abs(p.x-0.055-0.40*(p.y-brow_y)))
+  let eyes = mix(stipple,[0.065,0.025,0.021]*brow_grain,max(max(liner*smoothstep(0.010,0.020,e.z),wing*smoothstep(0.029,0.060,p.z)),brow*face_side*nick))
+  let u = p.x/0.031
+  let h = max(0.0,1.0-u*u)
+  let ly = p.y-smile_line(p.x)
+  let cusp = 0.0039+0.0015*sin(abs(u)*6.0)
+  let lip = (1.0-smoothstep(0.0,0.0015,max(ly-cusp*h,-ly-0.0068*h)))*(1.0-smoothstep(0.90,1.04,abs(u)))*face_side
+  let seam = (1.0-smoothstep(0.00025,0.0014,abs(ly)))*smoothstep(1.03,0.78,abs(u))
+  let nostril = length([(abs(p.x)-0.0092)/0.0042,(p.y+0.0157)/0.0024,(p.z-0.103)/0.0050])
+  let nostril_tint = mix(eyes,[0.225,0.072,0.058],0.82*(1.0-smoothstep(0.49,1.21,nostril)))
+  let red = mix([0.48,0.100,0.105],[0.61,0.176,0.159],smoothstep(0.0004,0.0050,-ly)*h)
+  let albedo = mix(nostril_tint,mix(red,[0.121,0.032,0.039],seam),lip)
+  let key = smoothstep(-0.12,0.84,ndl)*mix(0.27,1.0,occ.y)
+  let wash = 0.995+0.007*sin(w.y*690.0+w.x*242.0+sin(w.z*410.0))
+  let bounce = max(-n.y,0.0)
+  let term = exp(-abs(ndl+0.04)*4.3)*occ.x
+  let broad = smoothstep(-0.86,0.64,dot(n,normalize([0.54,-0.24,0.80])))
+  let bounce_warm = (1.0-key)*broad*[0.093,0.041,0.020]
+  let shade = albedo*([0.255,0.218,0.342]+[1.27,1.00,0.73]*key*lamp+[0.20,0.074,0.043]*bounce+bounce_warm)*mix(0.74,1.0,occ.x)*wash
+  let edge = pow(max(1.0-dot(n,v),0.0001),3.4)
+  shade + [0.102,0.022,0.012]*term + edge*([0.018,0.017,0.026]+[0.11,0.33,0.39]*smoothstep(0.0,0.8,dot(n,[0.65,0.28,-0.70])))
+}
+
+# The compiler tightens the Eyes intersection. These real brass fasteners
+# include the back of the goggle band and the apron in the light-camera fit.
+kind BrassStud @World (at: p3@World, r: m > 0m) {
+  shape(q,n) {
+    sphere(q-at,r) with ggx([0.46,0.25,0.086],0.34,0.72)
+  }
+}
+
+kind Eyes @World (at: p3@World) {
+  shape(q,n) {
+    let w = q-at
+    let p = head_space(w.xyz)
+    let e = eye_space(p)
+    let side = select(-1.0,1.0,p.x>0.0)
+    let globe = (length(e / [0.034,0.025,0.0215])-1.0)*0.0215
+    let aperture = opening(e,clamp(p.x/0.010,-1.0,1.0))-0.0013
+    # One fixation point in head coordinates. Intersect each eye's axis-to-target
+    # ray with its ellipsoid, so turning the two sockets out does not split the gaze.
+    let dx = 0.230*side-0.039
+    let dz = 0.84-0.071
+    let fixation = [0.930*dx-0.368*dz,0.039-0.019,0.368*dx+0.930*dz]
+    let iris_c = fixation / length(fixation/[0.034,0.025,0.0215])
+    let gaze_x = (e.x-iris_c.x)*side/0.0225
+    let gaze_y = (e.y-iris_c.y)/0.0220
+    let ed = [gaze_x,gaze_y,max(e.z/0.0215,0.01)]
+    let eye = pixar_eye_bsdf(ed,[0.032,0.63,0.335],[0.68,0.58,0.15],0.273,0.665,0.48,side,[-0.18,0.26])
+    let canthus = max(max(globe-0.00045,aperture+0.0003),e.x+0.0239+0.5*abs(e.y+0.002))
+    let bound = sphere(w-[0,-0.025,0],0.36)
+    union(0.0003) {
+      max(bound,max(globe,aperture)) with eye
+      max(bound,canthus) with ggx([0.69,0.34,0.28],0.70,0.0)
+    }
+  }
+}
+build {
+  emit BrassStud(at: [0.102648,-0.150277,0.045400]@World,r: 0.0038m)
+  emit BrassStud(at: [-0.0149,0.0662,-0.100]@World,r: 0.0032m)
+  emit Eyes(at: [0,0,0]@World)
+}
+
+fn eye_light(b: Bsdf,n: rgb,v: rgb,s: rgb,sh: f,ao: f) -> rgb {
+  let lit = lookdev_shade(b,n,v,s,0.75+0.25*sh,ao,[1.65,1.38,1.14],[0.65,0.71,0.80],normalize([0.52,0.14,0.84]),[0.55,0.48,0.39],[0.61,0.29,0.20],0.09,0.03)
+  min(lit,[1.45,1.38,1.22])
+}
+
+fn lantern(uv: v2, c: v2, r: f) -> f {
+  let d = length(uv-c)
+  0.17*exp(-d/(r*2.8)) + 0.83*(1.0-smoothstep(r*0.64,r*1.38,d))
+}
+
+fn workshop(d: rgb,sun: rgb) -> rgb {
+  let uv = [atan2(d.x,-d.z), d.y]
+  let window = smoothstep(-0.12,0.19,d.x+0.65*d.z)
+  let light = lantern(uv,[-0.728,0.087],0.014)+0.71*lantern(uv,[-0.696,0.104],0.008)+0.47*lantern(uv,[-0.735,-0.082],0.022)+0.55*lantern(uv,[0.152,-0.065],0.015)
+  let pane = smoothstep(0.018,0.13,abs(sin(uv.x*15.0+uv.y*0.6)))
+  let arch = exp(-length([(uv.x+0.29)*5.5,(uv.y-0.11)*7.8]))
+  let shelf = smoothstep(0.012,0.042,abs(uv.y+0.103+0.036*uv.x))
+  let gear = [(uv.x+0.294)*0.92,uv.y-0.027]
+  let angle = atan2(gear.y,gear.x)
+  let r = length(gear)
+  let rim = 1.0-smoothstep(0.003,0.012,abs(r-0.069-0.004*sin(angle*16.0)))
+  let spoke = (1.0-smoothstep(0.04,0.26,abs(sin(angle*3.0))*max(r,0.001)/0.042))*(1.0-smoothstep(0.054,0.064,r))
+  let shadow = 1.0-0.28*max(rim,spoke)
+  let sparks = lantern(uv,[-0.684,0.074],0.004)+lantern(uv,[-0.712,0.145],0.005)+lantern(uv,[-0.326,-0.098],0.007)
+  [0.021,0.025,0.044]+[0.022,0.089,0.111]*(0.14+arch*(0.42+0.58*pane)*shelf)*shadow+[0.17,0.071,0.025]*light+[0.11,0.057,0.025]*sparks
+}
+
+schedule Main {
+  orbit(at: [0.0,0.009,0.010]@World,radius: 0.696m,height: 0.018m,period: 2.88s,fov: 30deg)
+  vol_build_live(head_field,-0.154,-0.159,-0.154,0.154,0.149,0.154,0.18,2.2,1,128)
+  cull_indirect(BrassStud,Eyes)
+  render_bundle(Vis64) { draw_indirect(BrassStud,Eyes) }
+  find_shadow_map(Eyes,BrassStud,size: 2048)
+  vol_cast_shadow(-0.154,-0.159,-0.154,0.154,0.149,0.154,128)
+  pass atelier_shadow reads [FrameUniform,VolField] writes [ShadowMap] {
+    draw("mara_codex_hair.wgsl","vs_atelier","fs_depth",cull: none,blend: opaque,vertices: 155520,aov_mode: 0)
+  }
+  tile_classify(Vis64,tile: 8)
+  shade_tiles(Vis64,light: eye_light,sun: [-0.73,0.55,0.41],contact: true)
+  vol_draw_custom(complexion,-0.154,-0.159,-0.154,0.154,0.149,0.154,0,128,4.2)
+  pass atelier_colour reads [FrameUniform,VolField] writes [ColorHdr,Vis64,DepthBuf] {
+    draw("mara_codex_hair.wgsl","vs_atelier","fs_atelier",cull: none,blend: opaque,vertices: 155520,aov_mode: if aov == normal { 1 } else { 0 })
+  }
+  bloom_present(workshop,0.052,1.2,0.35,0.033)
+}

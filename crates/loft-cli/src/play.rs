@@ -267,6 +267,9 @@ impl Player {
 
 struct Watch { changes: mpsc::Receiver<Result<(Scene, Instant), Failure>>, _stop: mpsc::Sender<()> }
 
+// WebGPU objects belong to their JS execution context. The native reload
+// thread owns a cloned view and sends compiled scenes back to the player.
+#[cfg(not(target_arch = "wasm32"))]
 impl Watch {
     #[cfg(target_arch = "wasm32")]
     fn start(_: &Player, _: PathBuf, _: Vec<(String, f64)>, _: Files) -> Result<Self, Failure> {
@@ -325,9 +328,14 @@ pub(super) fn run(mut args: Vec<String>, set: &[(String, f64)]) -> Result<(), Fa
     let path = Path::new(path);
     if !model_path(path) && path.extension().is_none_or(|ext| ext != "loft") { return Err(Failure::Usage("play requires a .loft, .glb or .gltf file".into())); }
     if watch && model_path(path) { return Err(Failure::Usage("--watch takes a .loft scene".into())); }
+    #[cfg(target_arch = "wasm32")]
+    let watcher: Option<Watch> = if watch {
+        return Err(Failure::Usage("--watch requires the native file watcher".into()));
+    } else { None };
     let limit = count.or_else(|| (!watch && (headless || !io::stdout().is_terminal())).then_some(240));
     let mut files = Files::new();
     let mut player = Player::load(Arc::new(Gpu::native()?), path, size, set, &mut files)?;
+    #[cfg(not(target_arch = "wasm32"))]
     let watcher = watch.then(|| Watch::start(&player, path.into(), set.to_vec(), files)).transpose()?;
     let (input, commands) = mpsc::sync_channel(8);
     if limit.is_none() || io::stdin().is_terminal() {

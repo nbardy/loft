@@ -1,0 +1,10 @@
+# Two independent 64 m radial beds. The 313 states at 24 Hz can be sampled
+# in either direction. forcing(site, seconds) returns cumulative cubic metres
+# in the inner Gaussian and the wider apron.
+pub struct SandRing { depth: f, transport: f }
+pub schedule sand_bed(forcing) {
+  table(SandHistory,row: SandRing,capacity: 80128)
+  pass avalanches reads [FrameUniform] writes [SandHistory] {
+    dispatch("sand_bed.wgsl","relax",2,forcing: forcing)
+  }
+}

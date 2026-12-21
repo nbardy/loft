@@ -1,0 +1,168 @@
+use self::main::{block_field,slab_layout,head_field,ember_center,eye_field,eye_emission}
+use self::gorilla_rig::{walk_duration,head_pose,rock_pose,pose_point,rest_point}
+use stdlib::geometry::analytic::{ray_sphere}
+use stdlib::sdf::solid::{box_sdf}
+use stdlib::materials::bsdf::{emit_lobe}
+use stdlib::field::field::{VolCell,VolState,vol_cast_shadow,vol_draw_custom_v2}
+
+param profile_view: f = 0.0 in 0.0..1.0
+
+fn gait_time(t: s) -> s = clamp(t,0s,walk_duration)
+
+# A motion law writes the rigid frame once per rock. Trace only needs its inverse.
+kind WalkingBasalt @World (
+  part: u, axis: rgb, rx: f > 0, ry: f > 0, rz: f > 0, tone: f,
+  bx: m, by: m, bz: m,
+  cx: m, cy: m, cz: m,
+  xx: f, xy: f, xz: f, yx: f, yy: f, yz: f, zx: f, zy: f, zz: f
+) {
+  bound(high) {
+    let r = 1.2*max(rx,max(ry,rz))
+    [cx,cy,cz]@World + v3(select(-r,r,high))
+  }
+  trace(q) {
+    let d = (q-[cx,cy,cz]@World).xyz
+    let local = v3(dot(d,[xx,xy,xz]),dot(d,[yx,yy,yz]),dot(d,[zx,zy,zz]))@World
+    block_field(local,axis,rx,ry,rz)
+  }
+  material(q,n) = emit_lobe(mix([0.192,0.163,0.135],[0.345,0.295,0.238],tone))
+}
+
+law move_basalt(b: WalkingBasalt, dt: s) writes b.{cx,cy,cz,xx,xy,xz,yx,yy,yz,zx,zy,zz} {
+  let pose = rock_pose(b.part,gait_time(time))
+  let center = pose_point(pose,[b.bx,b.by,b.bz])
+  b.cx = center.x
+  b.cy = center.y
+  b.cz = center.z
+  b.xx = pose.tangent.x
+  b.xy = pose.tangent.y
+  b.xz = pose.tangent.z
+  b.yx = pose.normal.x
+  b.yy = pose.normal.y
+  b.yz = pose.normal.z
+  b.zx = pose.binormal.x
+  b.zy = pose.binormal.y
+  b.zz = pose.binormal.z
+}
+
+kind WalkingEmber @World (
+  side: u, tilt: f, cx: m, cy: m, cz: m,
+  xx: f, xy: f, xz: f, yx: f, yy: f, yz: f, zx: f, zy: f, zz: f
+) {
+  bound(high) { [cx,cy,cz]@World + v3(select(-0.12,0.12,high)) }
+  trace(q) {
+    let d = (q-[cx,cy,cz]@World).xyz
+    eye_field(v3(dot(d,[xx,xy,xz]),dot(d,[yx,yy,yz]),dot(d,[zx,zy,zz]))@World,tilt)
+  }
+  material(q,n) {
+    let d = (q-[cx,cy,cz]@World).xyz
+    emit_lobe(-eye_emission(v3(dot(d,[xx,xy,xz]),dot(d,[yx,yy,yz]),dot(d,[zx,zy,zz]))@World))
+  }
+}
+
+law move_ember(b: WalkingEmber, dt: s) writes b.{cx,cy,cz,xx,xy,xz,yx,yy,yz,zx,zy,zz} {
+  let pose = head_pose(gait_time(time))
+  let center = pose_point(pose,ember_center(b.side))
+  b.cx = center.x
+  b.cy = center.y
+  b.cz = center.z
+  b.xx = pose.tangent.x
+  b.xy = pose.tangent.y
+  b.xz = pose.tangent.z
+  b.yx = pose.normal.x
+  b.yy = pose.normal.y
+  b.yz = pose.normal.z
+  b.zx = pose.binormal.x
+  b.zy = pose.binormal.y
+  b.zz = pose.binormal.z
+}
+
+kind GaitFloor @World () {
+  trace(q) = box_sdf(q-[0,-0.18,1.1]@World,[6.0,0.18,6.8])
+  material(q,n) {
+    # Metre marks keep stance drift visible in a moving silhouette.
+    let tick = abs(fract(q.z+0.5)-0.5)
+    let rail = abs(abs(q.x)-2.03)
+    let mark = (1.0-smoothstep(0.010,0.026,tick))*(1.0-smoothstep(0.14,0.19,rail))
+    emit_lobe(mix([0.126,0.153,0.156],[0.25,0.28,0.25],0.6*mark))
+  }
+}
+
+fn posed_head(q: p3@World) -> f =
+  head_field([rest_point(head_pose(gait_time(time)),q.xyz)]@World)
+
+fn clay_light(base: rgb,n: rgb,v: rgb,sun: rgb,shadow: f,ao: f) -> rgb {
+  let key = 1.34*max(dot(n,sun),0.0)*shadow
+  let sky = 0.37+0.23*n.y
+  let fill = 0.29*max(dot(n,[0.77,0.35,0.53]),0.0)
+  let bounce = 0.17*max(-n.y,0.0)
+  let rim = 0.22*max(dot(n,[0.55,0.42,-0.72]),0.0)*(1.0-max(dot(n,v),0.0))
+  base*([1.00,0.94,0.84]*key + ao*([0.77,0.88,1.0]*(sky+rim+fill)+[1.0,0.79,0.62]*bounce))
+}
+
+fn clay_surface(b: Bsdf,n: rgb,v: rgb,sun: rgb,shadow: f,ao: f) -> rgb {
+  let base = eval_bsdf(b,n,v,[0.0,0.0,0.0])
+  if base.x < 0.0 { return -base }
+  clay_light(base,n,v,sun,shadow,mix(0.42,1.0,ao))
+}
+
+fn clay_head(p: rgb,n: rgb,v: rgb,sun: rgb,geom: v4,d1: rgb,occ: v4) -> rgb =
+  clay_light([0.29,0.248,0.207],n,v,sun,occ.z,min(1.0,0.40+0.60*occ.x))
+
+fn preview_sky(d: rgb,sun: rgb) -> rgb =
+  mix([0.21,0.255,0.256],[0.071,0.105,0.126],smoothstep(-0.08,0.54,d.y))
+
+camera Main {
+  eye: [if profile_view > 0.5 { -150.0 } else { -8.7 },if profile_view > 0.5 { 1.49 } else { 1.72 },if profile_view > 0.5 { 1.34 } else { 7.42 }]@World,
+  at: [0,1.49,1.34]@World,
+  fov: if profile_view > 0.5 { 1.66deg } else { 26deg }
+}
+
+build {
+  emit GaitFloor()
+  build for side in 0..2 {
+    let pose = head_pose(0s)
+    let center = pose_point(pose,ember_center(u32(side)))
+    emit WalkingEmber(side: u32(side),tilt: if side == 0 { -0.15 } else { 0.15 },
+      cx: center.x,cy: center.y,cz: center.z,
+      xx: pose.tangent.x,xy: pose.tangent.y,xz: pose.tangent.z,
+      yx: pose.normal.x,yy: pose.normal.y,yz: pose.normal.z,
+      zx: pose.binormal.x,zy: pose.binormal.y,zz: pose.binormal.z)
+  }
+  build for i in 0..65 {
+    let p = slab_layout(u32(i),0u)
+    let axis = slab_layout(u32(i),1u)
+    let b = slab_layout(u32(i),2u)
+    let pose = rock_pose(u32(i),0s)
+    let center = pose_point(pose,p.xyz)
+    emit WalkingBasalt(part: u32(i),axis: axis.xyz,rx: b.x,ry: b.y,rz: b.z,tone: b.w,bx: p.x,by: p.y,bz: p.z,
+      cx: center.x,cy: center.y,cz: center.z,
+      xx: pose.tangent.x,xy: pose.tangent.y,xz: pose.tangent.z,
+      yx: pose.normal.x,yy: pose.normal.y,yz: pose.normal.z,
+      zx: pose.binormal.x,zy: pose.binormal.y,zz: pose.binormal.z)
+  }
+}
+
+pub schedule fast_motion_preview(vol_n = 96) {
+  run_laws(move_basalt,move_ember)
+  use_camera(Main)
+  # The swept head takes one field bake, with no sculpt or multi-bounce passes.
+  table(VolBase,row: VolCell,capacity: vol_n*vol_n*vol_n)
+  table(VolField,row: VolCell,capacity: vol_n*vol_n*vol_n)
+  table(VolStateBuf,row: VolState,capacity: 1)
+  pass bake_walking_head reads [FrameUniform] writes [VolBase,VolField,VolStateBuf] {
+    dispatch("../../stdlib/field/vol_bake.wgsl","vol_bake_main",v3(vol_n/4,vol_n/4,vol_n/4),
+      field: posed_head,dynamic: 1,vol_n: vol_n,
+      bmin_x: -1.03,bmin_y: 1.09,bmin_z: 0.15,bmax_x: 0.96,bmax_y: 2.76,bmax_z: 4.24)
+  }
+  cull_indirect(WalkingBasalt,WalkingEmber,GaitFloor)
+  render_bundle(Vis64) { draw_indirect(WalkingBasalt,WalkingEmber,GaitFloor) }
+  find_shadow_map(WalkingBasalt,WalkingEmber,size: 1024)
+  vol_cast_shadow(-1.03,1.09,0.15,0.96,2.76,4.24,vol_n)
+  tile_classify(Vis64,tile: 8)
+  shade_tiles(Vis64,light: clay_surface,sun: [-0.58,0.69,0.43],contact: true)
+  vol_draw_custom_v2(clay_head,-1.03,1.09,0.15,0.96,2.76,4.24,0,vol_n,2.8)
+  tonemap_aces(ColorHdr,sky: preview_sky,aa: true)
+}
+
+schedule Main { fast_motion_preview() }

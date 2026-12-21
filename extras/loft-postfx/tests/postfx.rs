@@ -99,7 +99,7 @@ fn has_fragment(module: &wgpu::naga::Module, name: &str) -> bool {
 #[test]
 fn postfx_validates_with_fxaa_fragment_entry() {
     let module = validate(POSTFX_WGSL);
-    for entry in ["fs_bloom_prefilter", "fs_bloom_down", "fs_bloom_blur", "fs_agx_composite", "fs_fxaa", "fs_rcas"] {
+    for entry in ["fs_integrate", "fs_integrate_group", "fs_resolve_exposure", "fs_bloom_prefilter", "fs_bloom_down", "fs_bloom_blur", "fs_agx_composite", "fs_fxaa", "fs_rcas"] {
         assert!(has_fragment(&module, entry), "missing {entry}");
     }
     assert!(

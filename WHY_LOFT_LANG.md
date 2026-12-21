@@ -52,9 +52,10 @@ None of this is possible on opaque shader text.
 - the training contract;
 - picture, speed and truth gates on every scene.
 
-**5. Fewer tokens, fewer errors.** The hermit crab is 3,021 tokens in E+, against about 6,320 for the same scene in a
-WGSL-style surface (measured in the syntax bake-off). Haiku-class models got the crab, reeds and heron compiling in
-3–4 rounds.
+**5. Fewer tokens.** In the [syntax study](docs/handoff/2026-11-20_syntax/astra_syntax_v1.md#the-bakeoff-programs),
+the proposed Loft syntax used 1,500 tokens for the hermit crab. The two WGSL-style versions averaged 2,862.
+Across the crab, reeds and heron, the counts were 3,530 and 6,320.5 respectively, a 44.1% reduction.
+Haiku-class models got the crab, reeds and heron compiling in 3–4 rounds.
 
 ## What it costs
 

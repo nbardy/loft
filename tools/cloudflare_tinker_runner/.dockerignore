@@ -1,0 +1,16 @@
+node_modules/
+.wrangler/
+.dev.vars
+.dev.vars.*
+.env
+.env.*
+src/
+tests/
+scripts/
+README.md
+package.json
+pnpm-lock.yaml
+tsconfig.json
+wrangler.jsonc
+__pycache__/
+*.pyc

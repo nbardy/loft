@@ -1,0 +1,245 @@
+@group(1) @binding(3) var<storage,read> LayerLight:array<vec4f>;
+struct Ejection { start:vec4f, velocity:vec4f, record:vec4f }
+@group(1) @binding(4) var<storage,read> Flights:array<Ejection>;
+@group(1) @binding(5) var<storage,read> Passage:array<vec4f>;
+fn layer_settings()->vec4f{return {{LAYER}}();}
+{{BOX}}
+{{LOW}}
+{{NOISE}}
+fn plume()->vec4f {return {{PLUME}}();}
+fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
+{{GRID}}
+struct Mote { p:vec4f, d:vec4f }
+@group(1) @binding(6) var<storage,read> CrumbMotes:array<Mote>;
+@group(1) @binding(7) var<storage,read> Turns:array<vec4f>;
+fn rest_valves()->vec4f{return {{VALVES}}();}
+fn stage_settings()->vec4f{return {{STAGE}}();}
+{{SCORE}}
+@group(1) @binding(0) var<storage,read> ViewFrame:array<vec4f>;
+@group(1) @binding(1) var<storage,read> AirGrains:array<Mote>;
+@group(1) @binding(2) var<storage,read> HazeField:array<vec2u>;
+fn stop_settings()->vec4f{return {{STOPS}}();}
+{{PROJECTION}}
+{{CAMERA}}
+{{SUN}}
+{{UPPER}}
+{{VOLUME}}
+@group(3) @binding(0) var SunMap:texture_depth_2d;
+@group(3) @binding(1) var Z:texture_depth_2d;
+{{TRAIL}}
+{{FRAGMENTS}}
+struct Grain { @builtin(position) clip:vec4f,@location(0) dose:vec4f,@location(1) xy:vec2f, @location(2) trail:vec3f }
+fn hidden()->Grain {return Grain(vec4f(2,2,2,1),vec4f(0),vec2f(0),vec3f(-1));}
+fn sunlight(p:vec3f)->f32 {
+    let s=key_clip(p);
+    if max(abs(s.x),abs(s.y))>.99 {return 1.;}
+    let xy=vec2i((s.xy*vec2f(.5,-.5)+.5)*vec2f(textureDimensions(SunMap)));
+    return step(s.z-.0004,textureLoad(SunMap,xy,0));
+}
+@vertex fn scatter(@builtin(vertex_index) idx:u32)->Grain {
+    let st=stage_settings();
+    let optics={{GRIT}}();
+    let particle=idx/6u;
+    var i=particle;
+    var sub=0u;
+    var segment=0u;
+    let runner=particle>=1425408u;
+    let flake=(particle>=811008u && particle<933888u) || runner;
+    if runner {
+        i=344064u+particle-1425408u;
+    }else if particle>=933888u {
+        if {{REBOUND}}().x<=0. || {{SURGE}}().w<=0. || optics.x<=0. || event_time()>=7.+{{CURRENT}}().z {return hidden();}
+        let lane=(particle-933888u)/49152u;
+        i=(particle-933888u)%49152u;
+        sub=lane%5u;
+        segment=1u+lane/5u;
+        if (sub>0u && optics.y<=0.) || Turns[i+49152u*(segment-1u)].w<=0. {return hidden();}
+    } else if flake {
+        if {{CAPTURE}}().y<=0. {return hidden();}
+        // The camera addresses parent grains only. Skip the four
+        // optical fragments between the two physical populations.
+        i=221184u+(particle-811008u);
+    } else if particle>=221184u {
+        if optics.x<=0. || optics.y<=0. {return hidden();}
+        i=(particle-221184u)%147456u;
+        sub=1u+(particle-221184u)/147456u;
+    }
+    let debug={{CLOUDS}}().w;
+    if debug==24. && !runner || runner && debug!=0. && debug!=24. {return hidden();}
+    if (debug==21. || debug==22.) && (i<98304u || i>=147456u || !diving()) {return hidden();}
+    if debug==20. && !flake {return hidden();}
+    if (debug==18. || debug==19.) && (round(optics.w)!=6. || f32(i)!=clamp(round(optics.z),0.,344063.)) {return hidden();}
+    var mote:Mote;
+    if flake {mote=CrumbMotes[i-221184u];}
+    else {mote=AirGrains[i];}
+    if mote.p.w<=0. || (st.w<=0. && !runner) || {{MODE}}()!=0. {return hidden();}
+    var delta=mote.d.xyz;
+    var p=mote.p.xyz-.5*delta;
+    let weight={{CLOUDS}}().x;
+    let c=camera();
+    let eye=camera_origin(c);
+    var relative=p-eye;
+    var depth=-dot(relative,c.back);
+    if depth<c.near {return hidden();}
+    var radius=.64*mote.p.w*mix(1.,.77,weight)*st.w;
+    var area=plume().y*radius*radius;
+    var pale=mote.d.w;
+    if flake {
+        if debug==12. || debug==14. {return hidden();}
+        radius=.013+.005*pale;
+        area=mote.p.w*14.6*{{CLOUDS}}().y*st.z*st.w*(plume().y/1.34)/6.2133854;
+    }
+    if runner {
+        radius=.009;
+        area=mote.p.w*574.*st.z*{{SLED}}().w/6.2133854;
+    }
+    if {{CLOUDS}}().w==14. && i<147456u {return hidden();}
+    if i<147456u && Flights[i].record.z>=4. {
+        let m=Flights[i].record.y*(1360./393216.);
+        // Detached dust contributes its entire weight to the volume.
+        // A second resolved footprint would turn talc back into grit.
+        let fine=select({{SHEET}}().w,1.,Flights[i].record.z==5.);
+        let resolved=m*(1.-weight*fine);
+        if resolved<=0. {return hidden();}
+        radius=select(.046+.057*pale,.031+.036*pale,Flights[i].record.z==6.)*sqrt(st.w);
+        // The elliptical footprint ends at radius three. Its projected
+        // integral must stay fixed as the shutter stretches the grain.
+        area=resolved*{{CLOUDS}}().y*st.z*st.w*(plume().y/1.34)/6.2133854;
+        pale*=.73;
+    }
+    let lanes=debug>=15. && debug<=17.;
+    var route=vec4f(0);
+    if i>=98304u && i<147456u {route=Passage[i-98304u];}
+    if lanes && route.x<=0. {return hidden();}
+    if route.x>0. {
+        let share=mix(1.,{{INTAKE}}().w,weight);
+        let uptake=smoothstep(6.84,7.34,event_time());
+        let extinction={{CLOUDS}}().y*mix(1.,{{CURRENT}}().w,uptake);
+        if share<=0. && !lanes {return hidden();}
+        radius=(.031+.052*pale)*sqrt(st.w);
+        area=(780./49152.)*share*extinction*st.z*st.w*(plume().y/1.34)/6.2133854;
+        if lanes {area=.0037;}
+    }
+    var span=vec3f(-1.);
+    let finite_exposure=optics.x>0. && (i<147456u || flake);
+    if finite_exposure {
+        let px=depth/(c.focal*f32(frame.size.y));
+        let chips=select(optics.y*smoothstep(.36,2.6,radius/px),0.,flake);
+        let scale=select(.2*chips,1.-.8*chips,sub==0u);
+        if scale<=0. {return hidden();}
+        area*=scale;
+        var first=mote.p.xyz-delta;
+        var last=mote.p.xyz;
+        let time=event_time();
+        var begin=time-{{CURRENT}}().z;
+        var end=time;
+        if i<49152u && Turns[i].w>0. {
+            let a=Turns[i];
+            let b=Turns[i+49152u];
+            let opened=max(begin,Flights[i].start.w);
+            var lo=0.;
+            var hi=1.;
+            switch segment {
+                case 0u:{last=a.xyz;hi=a.w;}
+                case 1u:{
+                    first=a.xyz;
+                    lo=a.w;
+                    if b.w>0. {last=b.xyz;hi=b.w;}
+                }
+                default:{first=b.xyz;lo=b.w;}
+            }
+            begin=mix(opened,time,lo);
+            end=mix(opened,time,hi);
+            area*=hi-lo;
+        }
+        if sub>0u {
+            let width=radius*(1.53+.726*rnd(i+732531u));
+            first+=chip_offset(i,sub,begin,width);
+            last+=chip_offset(i,sub,end,width);
+        }
+        let d0=-dot(first-eye,c.back);
+        let d1=-dot(last-eye,c.back);
+        if min(d0,d1)<c.near {return hidden();}
+        // At the harmonic depth the two reprojected endpoints lie
+        // on a common plane without changing either image coordinate.
+        depth=2.*d0*d1/(d0+d1);
+        let a=(first-eye)*(depth/d0);
+        let b=(last-eye)*(depth/d1);
+        relative=.5*(a+b);
+        p=eye+relative;
+        delta=b-a;
+        span=vec3f(0,c.depth*(1.-c.near/d0),c.depth*(1.-c.near/d1));
+        radius=.001*optics.x*(.7+.5*pale);
+    }
+    let pixel=.45*depth/(c.focal*f32(frame.size.y));
+    let offset=array(vec2f(-1,-1),vec2f(1,-1),vec2f(-1,1),vec2f(-1,1),vec2f(1,-1),vec2f(1,1))[idx%6u];
+    // Project the secant through the perspective divide as well. A
+    // grain moving along the optical axis at the margin still streaks.
+    let shift=delta+relative*dot(c.back,delta)/depth;
+    let along=vec2f(dot(c.right,shift),dot(c.up,shift));
+    let unit=select(vec2f(1,0),along*inverseSqrt(max(1e-12,dot(along,along))),dot(along,along)>1e-12);
+    let transverse=vec2f(-unit.y,unit.x);
+    let footprint=sqrt(vec2f(radius*radius+pixel*pixel)+vec2f(dot(along,along)/12.,0));
+    var local=3.*(unit*offset.x*footprint.x+transverse*offset.y*footprint.y);
+    var xy=offset*3.;
+    var tau=area/(footprint.x*footprint.y);
+    if finite_exposure {
+        let width=sqrt(7.*(pixel*pixel+radius*radius));
+        span.x=.5*length(along)/width;
+        xy=offset*vec2f(1.+span.x,1.);
+        local=width*(unit*xy.x+transverse*xy.y);
+        tau=area*6.2133854/(width*width);
+    }
+    let pos=project(p+local.x*c.right+local.y*c.up);
+    let overcast=high_beam(p);
+    let light=sunlight(p)*mix(1.,light_at(p).z,weight)*floor_transmittance(p)*overcast;
+    let current=select(0.,1.,!diving() && {{CURRENT}}().x>.5 && i>=98304u && i<147456u);
+    let gleam=current*plume().z*(.21+.67*pow(saturate(.5-.5*dot(c.back,key())),6.))*pow(saturate(pale-.18),3.)*overcast;
+    let dose=vec4f(pale*(1.-light),pale*light+gleam,length(relative)*.01,1.)*tau;
+    if debug==24. {
+        let hue=mix(vec3f(.18,.68,1.),vec3f(1.,.517,.043),smoothstep(-.003,.003,delta.y));
+        return Grain(pos,vec4f(hue,1.)*tau,xy,span);
+    }
+    if debug==22. {
+        let q=Turns[i].xyz;
+        let side=mix(vec3f(.98,.61,.12),vec3f(.09,.65,.98),smoothstep(.0,.045,length(q.xz)));
+        return Grain(pos,vec4f(mix(side,vec3f(1.,.12,.34),smoothstep(.0,.045,q.y)),1.)*tau,xy,span);
+    }
+    if debug==21. {
+        let t=Flights[i].start.w;
+        let mid=mix(vec3f(.19,.61,1.),vec3f(1.,.75,.12),smoothstep(6.58,7.23,t));
+        let pigment=mix(mid,vec3f(.98,.18,.029),smoothstep(7.32,7.97,t));
+        return Grain(pos,vec4f(pigment,1.)*tau,xy,span);
+    }
+    if debug==20. {
+        let hue=mix(vec3f(1.,.29,.015),vec3f(.24,.74,1.),smoothstep(-1.,1.,delta.y*48.));
+        return Grain(pos,vec4f(hue,1.)*tau,xy,span);
+    }
+    if lanes {
+        var pigment=array(vec3f(1.,.312,.05),vec3f(.41,.83,1.),vec3f(.91,.668,.247))[u32(route.x)-1u];
+        if debug==16. {
+            let inside=mix(vec3f(.23,.73,1.),vec3f(.73,.34,.895),smoothstep(0.,14.,-route.y));
+            pigment=select(inside,vec3f(1.,.58,.14),route.z<1.);
+        }
+        return Grain(pos,vec4f(pigment,1.)*tau,xy,span);
+    }
+    if {{CLOUDS}}().w==12. {
+        if i<49152u || i>=98304u || Flights[i].record.z!=6. {return hidden();}
+        let riding=frame.eye.w<Flights[i].start.w;
+        return Grain(pos,vec4f(select(vec3f(1.,.39,.068),vec3f(.24,.78,1.),riding),1.)*tau,xy,span);
+    }
+    return Grain(pos,dose,xy,span);
+}
+@fragment fn grain_color(g:Grain)->@location(0) vec4f {
+    let r2=dot(g.xy,g.xy);
+    let view={{CLOUDS}}().w;
+    let cutaway=view==15. || view==16. || view>=18.;
+    if g.trail.x>=0. {
+        let u=saturate(.5+.5*g.xy.x/max(.0001,g.trail.x));
+        let depth=mix(g.trail.y,g.trail.z,u);
+        if !cutaway && depth>=textureLoad(Z,vec2i(g.clip.xy),0) {discard;}
+        return g.dose*shutter_weight(g.xy,g.trail.x);
+    }
+    if r2>9. || (!cutaway && g.clip.z>=textureLoad(Z,vec2i(g.clip.xy),0)) {discard;}
+    return g.dose*exp(-.5*r2);
+}

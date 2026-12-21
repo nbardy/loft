@@ -1,0 +1,357 @@
+# The Auncel, worker C (dish first).
+#
+# Every row that the black can reflect is emitted twice: a live row, and a twin
+# with lag = 2 s that lives CELLAR metres below the arena. render.loft traces
+# reflected rays into the cellar. See pose.loft for the timeline.
+
+use stdlib::materials::bsdf::{lambert}
+use stdlib::noise::value::{vnoise, fbm2, hash3}
+use stdlib::noise::cellular::{cellular2}
+use self::pose::*
+use self::render::{auncel_shade, sky_at, auncel_film}
+use stdlib::lighting::world::{World, Hit}
+
+space World
+
+# Camera: 0 game, 1 close, 2 top, 3 dish (over the starting dish), 4 wide (travel and boss), 5 spill low.
+param view: u = 0 in 0..5
+param px_h: f = 800.0
+# 1 = the pleats are geometry (for cameras that resolve them), 0 = a tone.
+# It reaches the trace, so each value is one bound derivation (cached).
+param fold_geometry: f = 0.0
+# 0 hides the threads (used to isolate the pleat wave in the 10 s test).
+param threads: f = 1.0
+# Sketch-stage light variants: 0 overcast evening, 1 hard noon, 2 flat dusk, 3 storm break.
+param look: u = 3 in 0..3
+# Reflectance of the black, the same at every angle.
+param mirror: f = 0.22
+# 0 removes the probe birds (the lag instrument's control render).
+param probe: f = 1.0
+
+const END_X = 4.3392
+const CHALK = [0.43, 0.465, 0.415]
+const RUST = [0.15, 0.095, 0.065]
+const TAR = [0.028, 0.024, 0.02]
+const ORANGE = [0.86, 0.13, 0.035]
+
+fn by_view(a: rgb, b: rgb, c: rgb, d: rgb, e: rgb, g: rgb) -> rgb =
+  select(select(select(select(select(a, b, view == 1), c, view == 2), d, view == 3), e, view == 4), g, view == 5)
+fn cam_eye() -> rgb = by_view([X0 + 3.0, 5.0, 9.05], [X0 + 0.55, 3.30, 1.60], [0.0, 22.0, 3.0],
+  [X0, 9.5, 0.55], [1.2, 7.8, 12.5], [END_X + 3.0, 1.3, 9.5])
+fn cam_at() -> rgb = by_view([X0, 2.05, 0.0], [X0 + 0.22, 3.08, 0.52], [0.0, 0.0, 0.0],
+  [X0, 3.94, 0.0], [0.4, 1.5, 0.0], [END_X - 1.0, 1.6, 0.0])
+fn cam_fov() -> f = by_view([36, 0, 0], [30, 0, 0], [40, 0, 0], [34, 0, 0], [50, 0, 0], [42, 0, 0]).x
+
+# Width of one pixel, in metres, at a point: the level of detail for pleats and threads.
+fn footprint(w: rgb) -> f = length(w - cam_eye()) * 2.0 * sin(cam_fov() * 0.0087266) / cos(cam_fov() * 0.0087266) / px_h
+
+fn hash1(i: f) -> f = hash3(i32(i), 17, 5)
+
+# The region a moving field can reach over the whole timeline: an ellipsoid
+# enclosing the box lo..hi. Each moving field is intersected with it so the
+# proxy search stays finite when it evaluates the field over all time at once.
+# An ellipsoid, not the box: the search refines the uncertain region where it
+# touches each extreme, which for a box is a whole face (minutes of interval
+# evaluations) and for an ellipsoid is a point.
+fn reach(w: rgb, lo: rgb, hi: rgb) -> f {
+  let e = (hi - lo) * 0.875
+  (length((w - (lo + hi) * 0.5) / e) - 1.0) * min(e.x, min(e.y, e.z))
+}
+
+# Outside its box a field is the box distance alone. The select is decided
+# exactly over a region outside the box, so interval NaNs from the moving
+# pose (a normalize over an interval spanning zero) never reach the search.
+fn within(d: f, box: f) -> f = select(box, max(d, box), box < 0.5)
+
+# A capsule on space-less coordinates (the stock one wants points in a space).
+fn cap(p: rgb, a: rgb, b: rgb, r: f) -> f {
+  let pa = p - a
+  let ba = b - a
+  let k = clamp(dot(pa, ba) / max(dot(ba, ba), 0.0000001), 0.0, 1.0)
+  length(pa - ba * k) - r
+}
+
+# ---- The body --------------------------------------------------------------
+
+# The pleats are a closed knife pleat: outer faces on the envelope, and between
+# them a slit whose walls carry the folded material. Material per pleat is
+# TAU*s/PLEATS at every height (the fold ratio 1/sin(a) everywhere), so a slit
+# is (F - 1) * pitch / 2 deep: 2.2 cm at the rim at rest, nothing when unfolded.
+# The slit is the hairline: 1.2 mm wide when closed, 5 mm at the wave's crest.
+# Returns x = signed distance, y = depth fraction inside a slit (0 outside), z = generator fraction
+# (0 tip, 1 rim), w = pitch in metres.
+fn pleat(q: rgb, t: f) -> v4 {
+  let a = half_angle(t)
+  let sa = sin(a)
+  let ca = cos(a)
+  let rho = length([q.x, q.z])
+  let s = rho * sa + q.y * ca
+  let h = clamp(s / SLANT, 0.0, 1.0)
+  let o = wave(h, t)
+  # The wave opens the folds a little: the circumference grows by 12 % at the
+  # crest, which is the same material spread over a wider pitch.
+  let sa_eff = min(sa * (1.0 + 0.12 * o), 1.0)
+  let n = rho * ca - q.y * sa - 0.12 * o * max(s, 0.0) * sa * ca
+  let half_w = rho * 3.14159265 / PLEATS
+  let depth = half_w * (1.0 / sa_eff - 1.0) * fold_geometry
+  # The slit is the same share of the pitch at every height: 12 % closed, 45 % open.
+  let gap = 2.0 * half_w * mix(0.12, 0.45, o)
+  let cell = TAU / PLEATS
+  let phi = polar(q.z, q.x)
+  let u = min(abs(rho * (phi - cell * floor(phi / cell + 0.5))), half_w)
+  let b = [abs(u - half_w) - gap * 0.5, abs(n + depth * 0.5) - depth * 0.5]
+  let slit = length(max(b, [0.0, 0.0])) + min(max(b.x, b.y), 0.0)
+  let sd = max(n, -slit)
+  let inside = select(0.0, saturate(-n / max(depth, 0.00001)), u > half_w - gap * 0.5 - 0.0003)
+  [select(length(q), sd, s > 0.0), inside, h, 2.0 * half_w]
+}
+
+fn auncel_field(w: rgb, t: f) -> f {
+  let q = to_body(w, t)
+  let pl = pleat(q, t)
+  let a = half_angle(t)
+  let s = length([q.x, q.z]) * sin(a) + q.y * cos(a)
+  let opened = unfold(t)
+  var d = max(pl.x, s - SLANT)
+  # Paper-thin once unfolded; effectively solid while a cone.
+  # The shell thins as soon as the cone starts to open; a slow thinning reads
+  # as a thick puck halfway through.
+  d = max(d, -(pl.x + mix(5.0, 0.012, smoothstep(0.0, 0.12, opened))))
+  # The dish: a shallow spherical bowl in the top (radius from rim 0.75, depth 0.10).
+  let bowl = length(q - [0.0, SLANT * cos(a) - DISH_DEPTH + 2.8625, 0.0]) - 2.8625
+  d = select(max(d, -bowl), d, opened > 0.05)
+  # The tip: a 1 cm ball round the apex, which sits 1 cm above the ground.
+  min(d, length(q) - 0.01)
+}
+
+fn body_colour(w: rgb, t: f, fp: f) -> rgb {
+  let q = to_body(w, t)
+  let pl = pleat(q, t)
+  let h = pl.z
+  let rho = length([q.x, q.z])
+  # The wicking front: one third up, wandering by a few centimetres round the body.
+  let front = 0.345 + 0.035 * (vnoise([q.x * 5.0, q.z * 5.0, 0.0]) - 0.5) + 0.015 * (vnoise([q.x * 31.0, q.z * 31.0, 3.0]) - 0.5)
+  let stained = smoothstep(front + 0.01, front - 0.05, h)
+  let deep = pow(saturate(1.0 - h / front), 1.1)
+  let tide = exp(-((h - front + 0.012) / 0.006) * ((h - front + 0.012) / 0.006))
+  let grain = 0.92 + 0.12 * fbm2([q.x * 9.0, q.y * 9.0, q.z * 9.0])
+  var c = mix(CHALK * grain, RUST * (0.8 + 0.4 * grain), stained)
+  c = mix(c, TAR, saturate(deep * 1.25))
+  c = c * (1.0 - 0.35 * tide)
+  # How many pixels a pleat spans here, foreshortened by the view across it.
+  let eye = to_body(cam_eye(), t)
+  let v = normalize(q - eye)
+  let across = [-q.z, 0.0, q.x] / max(rho, 0.000001)
+  let px = pl.w * sqrt(max(1.0 - dot(v, across) * dot(v, across), 0.02)) / fp
+  let fade = smoothstep(2.0, 4.0, px) * fold_geometry
+  # Resolved: the slit walls are the orange-red hairline.
+  # Only the deep part of the slit is orange-red; the stain wicks over it too.
+  let dim = (1.0 - 0.6 * deep) * (1.0 - 0.6 * stained)
+  c = mix(c, ORANGE, smoothstep(0.3, 0.6, pl.y) * fade * dim)
+  # Unresolved: the hairline is a tone, the share of the pitch that is open
+  # and deep enough to show it (a quarter of the slit), larger in the wave.
+  let share = 0.25 * mix(0.12, 0.45, wave(h, t))
+  c = mix(c, ORANGE * 0.6, share * (1.0 - fade) * dim)
+  # The dish surface inside the rim.
+  let a = half_angle(t)
+  let in_dish = select(0.0, 1.0, q.y > SLANT * cos(a) - DISH_DEPTH - 0.01 && rho < RIM - 0.012)
+  c = mix(c, CHALK * 0.62, in_dish * (1.0 - unfold(t)))
+  # Unfolded: the orange side out.
+  # Unfolded: the orange side out, with the stain still wicked into the middle,
+  # so the spin shows in its irregular front.
+  let face = mix(ORANGE * (0.85 + 0.2 * grain), mix(RUST, TAR, saturate(deep * 1.25)), stained * 0.85)
+  mix(c, face, smoothstep(0.2, 0.85, unfold(t)))
+}
+
+# ---- Rim threads -------------------------------------------------------------
+
+fn threads_field(w: rgb, t: f) -> f {
+  let pq = pose(t)
+  let tip = [pq.x, 0.01, pq.y]
+  let tau = [pq.z, pq.w]
+  let sp = spin(t)
+  let a = half_angle(t)
+  let rim_r = SLANT * sin(a)
+  let rim_y = SLANT * cos(a)
+  let centre = tilt_apply([0.0, rim_y, 0.0], tau, 1.0) + tip
+  let far = length(w - centre) - rim_r - 1.75
+  var d = 1000.0
+    let r_t = 0.004
+    let sweep = ease(T_RADIUS + 3.0, T_RADIUS + 4.5, t) - ease(T_UNFOLD - 4.5, T_UNFOLD - 3.0, t)
+    let moving = ease(T_TRAVEL, T_TRAVEL + 2.0, t) - ease(T_SETTLE, T_SETTLE + 2.0, t)
+    for i in 0..36 {
+      let fi = f32(i)
+      let ang = TAU * (fi + 0.35 * hash1(fi + 40.0)) / 36.0
+      let len = 0.42 + 1.15 * hash1(fi)
+      let anchor = tilt_apply(yaw([rim_r * cos(ang), rim_y, rim_r * sin(ang)], sp), tau, 1.0) + tip
+      # A pendulum of its own length, advanced in ticks: eight small jerks a swing.
+      let period = TAU * sqrt(len / 9.81)
+      let tick = period / 8.0
+      let steps = t / tick
+      let tt = tick * (floor(steps) + smoothstep(0.0, 0.28, fract(steps)))
+      let amp = (0.09 + 0.08 * hash1(fi + 3.0)) * (1.0 + 1.6 * moving)
+      let ph = TAU * hash1(fi + 11.0)
+      let ax = amp * sin(TAU * tt / period + ph)
+      let az = 0.6 * amp * cos(TAU * tt / (period * 1.07) + ph * 1.3)
+      # Flung outward while the body sweeps its circle (about 24 degrees at full speed).
+      let out = normalize([anchor.x - tip.x, 0.0, anchor.z - tip.z] + [0.00001, 0.0, 0.0])
+      let fling = 0.45 * sweep
+      let down = normalize([sin(ax) + out.x * fling, -1.0, sin(az) + out.z * fling])
+      var bob = anchor + down * len
+      bob = [bob.x, max(bob.y, 0.03), bob.z]
+      d = min(d, cap(w, anchor, bob, r_t))
+      # A small plumb bob: a ball tapering to a point below it.
+      d = min(d, min(length(w - bob - down * 0.016) - 0.016, cap(w, bob + down * 0.016, bob + down * 0.05, 0.005)))
+    }
+  # Far from the rim the bound stands in for the 36 capsules.
+  select(1000.0, select(far, d, far < 0.5), threads > 0.5)
+}
+
+# The body and its threads are one kind: every kind compiles a shader module
+# that embeds every kind's field for the World query, so kinds are expensive.
+kind Auncel @World (lag: s = 0s, cellar: f = 0.0) {
+  trace(p) {
+    let w = coords(p) - [0.0, cellar, 0.0]
+    let t = time - lag
+    # Unproved: the pose is a select over time, which the Lipschitz analysis
+    # reads as unbounded in space although it does not depend on p. The fold is
+    # a true distance to the zigzag, about 1.1 after unwrapping, so step at 0.7.
+    unproved(step_scale: 0.7) {
+      within(min(auncel_field(w, t), threads_field(w, t)), reach(w, [X0 - 6.5, -0.1, -6.5], [END_X + 6.5, 6.5, 6.5]))
+    }
+  }
+  material(p, n) {
+    let w = coords(p) - [0.0, cellar, 0.0]
+    let t = time - lag
+    let fp = footprint(w)
+    let cord = threads_field(w, t) < auncel_field(w, t)
+    # Cord and lead: dark, a little rust.
+    let lead = mix([0.05, 0.04, 0.035], [0.16, 0.10, 0.07], vnoise(w * 40.0))
+    lambert(select(body_colour(w, t, fp), lead, cord))
+  }
+}
+
+# ---- Overhead: pale birds ------------------------------------------------------------
+
+# An ellipsoid distance (the k0*(k0-1)/k1 estimate). Scaling by the smallest
+# axis instead never overstates, but a reflected ray from the dish then needs
+# more steps than the march allows to reach a 1.8 cm thick wing 2.5 m away.
+fn ellipsoid(v: rgb, r: rgb) -> f {
+  let k0 = length(v / r)
+  let k1 = length(v / (r * r))
+  k0 * (k0 - 1.0) / max(k1, 0.000001)
+}
+
+fn bird_field(w: rgb, id: f, t: f) -> f {
+  let b = bird_at(id, t)
+  let f = bird_heading(id, t)
+  let side = normalize(cross([0.0, 1.0, 0.0], f))
+  let up = cross(f, side)
+  let flap = 0.55 * sin(TAU * 2.1 * t + id * 1.7)
+  let v = w - b
+  var d = ellipsoid([dot(v, side), dot(v, up), dot(v, f)], [0.06, 0.055, 0.24])
+  for k in 0..2 {
+    let s = select(-1.0, 1.0, k == 1)
+    let span = side * (s * cos(flap)) + up * sin(flap)
+    let lift = up * cos(flap) - side * (s * sin(flap))
+    let c = v - span * 0.30 + f * 0.02
+    d = min(d, ellipsoid([dot(c, span), dot(c, lift), dot(c, f)], [0.30, 0.018, 0.12]))
+  }
+  d
+}
+
+kind Bird @World (id: f, lag: s = 0s, cellar: f = 0.0) {
+  trace(p) {
+    let w = coords(p) - [0.0, cellar, 0.0]
+    # Each bird gets the box of its own path (the row's id is exact in the search).
+    let lo = select(select(select([-15.0, 7.0, -15.0], [-12.0, 10.0, -15.0], id > 1.5), [-28.0, 1.4, -7.0], id > 2.5), [X0 - 46.0, 4.7, -0.9], id < 0.5)
+    let hi = select(select(select([8.0, 9.0, 5.0], [11.5, 12.0, 8.5], id > 1.5), [38.0, 2.6, -1.0], id > 2.5), [X0 + 46.0, 5.9, 0.9], id < 0.5)
+    # probe = 0 removes the two probe birds (0 over the dish, 3 over the Spill):
+    # the control render for the lag instrument.
+    let gone = select(0.0, 1000.0, probe < 0.5 && (id < 0.5 || id > 2.5))
+    unproved(step_scale: 0.9) { within(bird_field(w, id, time - lag) + gone, reach(w, lo, hi)) }
+  }
+  material(p, n) = lambert([0.80, 0.80, 0.78])
+}
+
+# ---- Ground, bank, stakes and the black: one kind ---------------------------
+
+fn bank_field(w: rgb) -> f {
+  let r = length([w.x, w.z])
+  (length([(r - ARENA - 2.0) / 3.5, w.y / 1.4]) - 1.0) * 1.4
+}
+# Old stakes along the far side: something still for the black to hold.
+fn stake_field(w: rgb) -> f {
+  var d = 1000.0
+  for i in 0..9 {
+    let fi = f32(i)
+    let at = [-13.0 + 2.1 * fi + 0.6 * sin(fi * 3.1), 0.0, -15.0 + 1.2 * cos(fi * 1.7)]
+    d = min(d, cap(w, at, at + [0.03, 1.1 + 0.6 * fract(sin(fi * 7.3) * 43.7), 0.02], 0.055))
+  }
+  d
+}
+fn ground_field(w: rgb) -> f {
+  let q = abs(w - [0.0, -0.25, 0.0]) - [48.0, 0.25, 48.0]
+  length(max(q, rgb(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0)
+}
+
+fn silt(x: f, z: f) -> rgb {
+  # Drained pond bed: plates of dried silt split by dark cracks.
+  let cells = cellular2([x, z] * 3.2)
+  # Not every crack is open: the darkness of a crack wanders along it.
+  let open = smoothstep(0.35, 0.75, fbm2([x * 0.9, 1.0, z * 0.9]))
+  let crack = (1.0 - smoothstep(0.015, 0.05, cells.y - cells.x)) * open
+  let base = mix([0.055, 0.052, 0.046], [0.088, 0.082, 0.068], fbm2([x * 0.5, 0.0, z * 0.5])) * (0.92 + 0.16 * hash3(i32(floor(cells.z)), i32(floor(cells.w)), 2))
+  var c = mix(base, base * 0.4, crack)
+  # The trail: a dark scored line with pale spoil either side.
+  let g = groove(x, z, time)
+  let old = groove(x - 1.7, z + 6.5, 1000.0)
+  let lip = smoothstep(0.012, 0.02, g) * (1.0 - smoothstep(0.03, 0.055, g))
+  c = mix(c, [0.30, 0.30, 0.27], lip * 0.8)
+  c = mix(c, [0.035, 0.03, 0.025], 1.0 - smoothstep(0.008, 0.013, g))
+  mix(c, c * 0.55, (1.0 - smoothstep(0.006, 0.02, old)) * 0.7)
+}
+
+# The live row holds the ground and the black; the cellar twin holds only what
+# stands up (bank and stakes), so a reflected ray cannot meet a second black.
+kind Arena @World (cellar: f = 0.0) {
+  trace(p) {
+    let w = coords(p) - [0.0, cellar, 0.0]
+    let live = cellar > -1.0
+    let standing = min(bank_field(w), stake_field(w))
+    let flat = min(ground_field(w), within(black_field(w, time), reach(w, [-36.0, -0.1, -36.0], [36.0, 5.0, 36.0])))
+    unproved(step_scale: 0.8) { select(standing, min(standing, flat), live) }
+  }
+  material(p, n) {
+    let w = coords(p) - [0.0, cellar, 0.0]
+    let stake = stake_field(w) < 0.01
+    let bank = bank_field(w) < 0.01 && w.y > 0.004
+    let earth = mix([0.11, 0.10, 0.08], [0.17, 0.16, 0.12], fbm2(w * 1.3))
+    lambert(select(select(silt(w.x, w.z), earth, bank), [0.10, 0.09, 0.08], stake))
+  }
+}
+
+camera Main { eye: [cam_eye()]@World, at: [cam_at()]@World, fov: cam_fov() * 1deg }
+
+build {
+  for twin in 0..2 {
+    let lag = select(0.0s, LAG, twin == 1)
+    let cellar = select(0.0, CELLAR, twin == 1)
+    emit Auncel(lag: lag, cellar: cellar)
+    emit Arena(cellar: cellar)
+    for i in 0..4 { emit Bird(id: f32(i), lag: lag, cellar: cellar) }
+  }
+}
+
+# The look knobs live here because --set reaches only the entry file's params.
+pub fn shade(w: World, hit: Hit, wo: d3@World, ink: bool, px: v2) -> rgb = auncel_shade(w, hit, wo, look, mirror)
+pub fn sky(direction: rgb, sun: rgb) -> rgb = sky_at(direction, time, look)
+
+schedule Main {
+  use_camera(Main)
+  cull_indirect(Auncel, Bird, Arena)
+  render_bundle(Vis64) { draw_indirect(Auncel, Bird, Arena) }
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, shade: shade, edges: taps, sun: [-0.51, 0.46, 0.73])
+  tonemap(ColorHdr, sky: sky, film: auncel_film)
+}

@@ -100,9 +100,16 @@ pub(super) fn resolve<'a>(p: &Prog<'a>, modules: &'a [Module], types: &mut Vec<T
         let verb = pd.verb.name.as_str();
         if GPU_ORDER.contains(&verb) && !emitted_passes.insert(verb) { return fail(Code::E505, pd.verb.span, format!("duplicate render pass {verb}"), "schedule one producer per renderer resource"); }
         match verb {
+            "texture" | "sampler" => {
+                let (name, input) = crate::frame_pass::Input::parse(pd)?;
+                if stock_store(name) || p.targets.contains_key(name) || p.kinds.contains_key(name) || !available.insert(name) {
+                    return fail(Code::E011, pd.label.span, format!("duplicate frame resource {name}"), "choose a distinct input name");
+                }
+                compute.inputs.insert(name.to_owned(), input);
+            }
             "table" => {
                 let (name, row) = compute.declare_table(p, types, src, overrides, pd)?;
-                if p.targets.contains_key(name) { return fail(Code::E011, pd.label.span, format!("`{name}` already names a target"), "choose a distinct table name"); }
+                if p.targets.contains_key(name) || compute.inputs.contains_key(name) { return fail(Code::E011, pd.label.span, format!("`{name}` already names a frame resource"), "choose a distinct table name"); }
                 compute_rows.insert(name, row);
                 available.insert(name);
             }

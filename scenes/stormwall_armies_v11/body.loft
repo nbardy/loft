@@ -1,0 +1,8 @@
+param pose_t: f = 0.0 in 0.0..1.0
+param drape: f = 1.1 in 0.5..1.4
+pub fn pose() -> rgb { [cos(6.2831853*pose_t),sin(6.2831853*pose_t),drape] }
+param clearance: f = 0.228 in 0.08..0.26
+param fold_gain: f = 1.0 in 0.0..1.4
+# Horizontal distance from the wrist to the loaded elbow in metres.
+param elbow_setback: f = 0.12 in 0.03..0.32
+pub fn gait() -> v4 { [pose_t,clearance,fold_gain,elbow_setback] }

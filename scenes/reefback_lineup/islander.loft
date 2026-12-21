@@ -1,0 +1,1186 @@
+# The Center Hermit Islander (Reefback Titan lineup member 2), ported 1-to-1 from the Phase-5 TS design:
+#   examples/bosses/reefback_titan.ts `islander` = claws fiddler, face dandy, back spiral, legs hermit, carapace.rise 2.2
+#   carapace/base.ts, legs/hermit.ts (+ legs/base.ts `banded`), claws/fiddler.ts (+ claws/base.ts `cutterOf`),
+#   face/dandy.ts (+ lib/stalk_eyes.ts, face/base.ts `faceKit` plates and gullet),
+#   back/spiral.ts + back/spiral_shell.ts (Raup coil), back/lighthouse.ts `lightOn` with back/beacon.ts's intact lantern.
+#
+# Coordinates (specs/reefback_lineup_faithful_port.md §2, titan/numbers.ts): crab-local, x forward, y up from the still
+# water (y = 0), z the crab's right flank; 1 unit = 1 titan unit. The body origin rides RIDE = 1.35 above the water and
+# the feet stand on the floor at y = -1.7. Every TS number is in the body frame (body origin at 0).
+#
+# Pose channels (the contract's; dance_rig.loft drives them):
+#   pose_y      body rise above `ride` (units)          lean_z     body sway toward +z (units)
+#   roll        bank, + lowers the left flank (rad)     yaw        turn, + swings the nose toward +z (rad)
+#   claw_lift   great claw's display wave, 0 rest .. 1 waved up and out (fiddler.ts `wave`)
+#   claw_out    great claw carried out to the side, 0 .. 1 (rig.dance.raised's reach)
+#   small_lift  the cutter raised, 0 .. 1
+#   slam_phase  Claw Crush, 0 display .. 0.45 cocked back over the shoulder .. 1 landed flat on the water
+#   click_phase the dactyl's click cycle, 0 rest .. opens wide .. snaps shut at 1
+#
+# Lipschitz: every primitive is a stdlib solid (sphere, ellipsoid, capsule, round_cone, bezier_cone) with constant
+# endpoints inside a `map` whose rotations carry the motion (the compiler proves them rigid), or a capsule/sphere with
+# moving endpoints. Squash for flat parts scales a coordinate by <= 1. `loft check` derives L = 1.1792 (contract <= 2.5).
+use stdlib::materials::chitin::{wet, granules, limb_albedo, limb_tilt}
+use stdlib::textures::chitin_warp::{carapace_dome_warp, spiral_shell_coords, claw_arc_warp, shell_whorl_ribs, barnacle_crust}
+use stdlib::materials::bsdf::{film, sheen, emit_lobe}
+use stdlib::sdf::solid::{sphere, capsule, ellipsoid, round_cone, bezier_cone, smin, smax}
+use stdlib::noise::value::{noise2}
+use stdlib::noise::cellular::{cellular2}
+
+space Isl
+
+# ---- n.ink (titan/numbers.ts). The islander keeps the base inks: its accent is the base brick. ----
+const INK_BLACK = [0.075, 0.07, 0.09]
+const INK_CREAM = [0.93, 0.88, 0.75]
+const INK_BRICK = [0.66, 0.22, 0.13]
+const INK_BRICK_DARK = [0.42, 0.12, 0.09]
+const INK_MOSS = [0.47, 0.56, 0.24]
+const INK_MOSS_DEEP = [0.2, 0.32, 0.17]
+const INK_STONE = [0.7, 0.63, 0.5]
+const INK_BARK = [0.3, 0.2, 0.14]
+const INK_CORAL = [0.86, 0.56, 0.46]
+const INK_PAPER = [0.97, 0.86, 0.6]
+const INK_KELP = [0.43, 0.46, 0.17]
+
+# ---- size and stance ----
+const RIDE = 1.35
+const FLOOR = -1.7
+
+# ---- the Raup coil (spiral_shell.ts planOf; numbers: whorls 3, growth 3, sinistral, mouth 2.7 x 4.6, spire 0.7) ----
+# c = r (no navel), t = a + spire * c. In the coil frame (fore, cross(axis, fore), axis) a sinistral tube's centre is
+# s * (c cos psi, -c sin psi, -t) with s = W^-back, psi = mouthAt + 2 pi back. The axial coordinate is scaled by r / a,
+# which makes the elliptic section a circle of radius r s k: round cones then draw it exactly, and the scale (<= 1)
+# keeps the field 1-Lipschitz.
+const COIL_C = 2.7
+const COIL_R = 2.7
+const COIL_A = 4.6
+const COIL_T = 6.49
+const AXK = 0.586957
+const LNW = 1.098612
+const MOUTH_AT = 0.75
+const WHORLS = 3.0
+# The mouth's plane in the coil frame: out0 = (cos 0.75, -sin 0.75, 0); ahead of it (back < 0) is (sin 0.75, cos 0.75, 0).
+const MOUTH_OUT = [0.731689, -0.681639, 0.0]
+const MOUTH_AHEAD = [0.681639, 0.731689, 0.0]
+# The face's coil strip (spiral_shell.ts `shows`): where the next whorl out covers a turn, and its suture.
+const SHOW_LO = 0.006680
+const SHOW_HI = 1.910641
+# The rim bands' arc-length eccentricity e = (a - r) / (a + r).
+const BAND_E = 0.260274
+# BEGIN GENERATED (scenes/reefback_lineup/islander_plan.py --write; do not edit by hand)
+# The coil frame (planOf): the tip, the axis out of the face, fore and the right-handed cross(axis, fore).
+const SHELL_TIP = [-1.548778, -0.485737, -6.662652]
+const SHELL_AXIS = [0.078077, 0.079915, -0.993739]
+const SHELL_FORE = [0.996947, -0.006259, 0.077825]
+const SHELL_RISE = [-0.000000, -0.996782, -0.080159]
+# rot_y |> rot_x |> rot_z taking the body frame onto the coil frame (rows fore, rise, axis).
+const COIL_AY = -3.063185
+const COIL_AX = -0.080000
+const COIL_AZ = -3.135314
+# The light on the outer whorl's summit (summitOf: back, phi), its foot 0.25 into the shell, leaning 0.12 outward.
+const LIGHT_BACK = 0.097500
+const LIGHT_PHI = 0.139626
+const LIGHT_AT = [-0.964312, 3.796447, -0.983659]
+const LIGHT_FOOT = [-0.978403, 3.546846, -0.984412]
+const LIGHT_DIR = [0.118976, 0.992877, 0.006353]
+const LIGHT_TOP = [-0.788042, 5.135449, -0.974247]
+const LIGHT_GALLERY = [-0.807078, 4.976588, -0.975263]
+# The plinth: a cream cone from 0.35 inside the summit to 0.45 up the tower, girth 1.6 G -> 1.15 G (G = 0.55).
+const PLINTH_A = [-0.998130, 3.197404, -0.985465]
+const PLINTH_B = [-0.924864, 3.993640, -0.981553]
+# Grove 0: 4 trees on turf of radius 1.2 at back 0.1975, phi 0.2965 (the whorl's shoulder).
+const GROVE0_SITE = [-3.601156, 3.063716, -2.370169]
+# Grove 1: 3 trees on turf of radius 0.9 at back 0.2875, phi 0.5930 (the whorl's shoulder).
+const GROVE1_SITE = [-4.764859, 1.287464, -3.897023]
+
+# Barnacles: 28 round the light's seat (12 in a ring at its foot, a crust over the collar), the rest in runs along
+# the rim bands' edges. Each a squat cone 0.3 size wide, 0.3 size tall along the shell's normal.
+fn isl_barnacles(b: p3@Isl) -> f {
+  var d = 1000000.0
+  d = min(d, round_cone(b, [-1.024449, 3.522695, -2.026009]@Isl, [-1.010949, 3.761840, -2.025288]@Isl, 0.239527, 0.135732))
+  d = min(d, round_cone(b, [-1.672754, 3.561706, -1.645373]@Isl, [-1.659854, 3.790206, -1.644684]@Isl, 0.228865, 0.129690))
+  d = min(d, round_cone(b, [-1.863021, 3.581213, -1.426940]@Isl, [-1.851712, 3.781529, -1.426336]@Isl, 0.200636, 0.113694))
+  d = min(d, round_cone(b, [-1.985898, 3.572928, -0.708334]@Isl, [-1.972386, 3.812286, -0.707612]@Isl, 0.239740, 0.135853))
+  d = min(d, round_cone(b, [-1.826076, 3.570665, -0.477414]@Isl, [-1.813822, 3.787729, -0.476759]@Isl, 0.217411, 0.123199))
+  d = min(d, round_cone(b, [-1.389080, 3.534847, -0.028608]@Isl, [-1.375172, 3.781204, -0.027865]@Isl, 0.246751, 0.139825))
+  d = min(d, round_cone(b, [-0.972413, 3.516940, 0.082274]@Isl, [-0.959510, 3.745506, 0.082963]@Isl, 0.228931, 0.129727))
+  d = min(d, round_cone(b, [-0.434455, 3.497742, -0.106330]@Isl, [-0.423342, 3.694602, -0.105737]@Isl, 0.197174, 0.111732))
+  d = min(d, round_cone(b, [-0.000357, 3.470667, -0.572981]@Isl, [0.011427, 3.679415, -0.572351]@Isl, 0.209082, 0.118480))
+  d = min(d, round_cone(b, [-0.010518, 3.456686, -1.097114]@Isl, [0.003990, 3.713684, -1.096339]@Isl, 0.257408, 0.145865))
+  d = min(d, round_cone(b, [-0.235393, 3.492664, -1.689939]@Isl, [-0.224514, 3.685378, -1.689358]@Isl, 0.193021, 0.109379))
+  d = min(d, round_cone(b, [-0.520359, 3.509833, -1.883533]@Isl, [-0.509564, 3.701057, -1.882957]@Isl, 0.191528, 0.108533))
+  d = min(d, round_cone(b, [-1.627138, 3.731500, -1.164781]@Isl, [-1.641094, 3.898736, -1.166141]@Isl, 0.167823, 0.095100))
+  d = min(d, round_cone(b, [-0.335697, 3.579789, -1.771603]@Isl, [-0.284313, 3.817234, -1.803164]@Isl, 0.244983, 0.138824))
+  d = min(d, round_cone(b, [-1.200159, 3.510327, 0.686093]@Isl, [-1.209702, 3.749456, 0.745684]@Isl, 0.246628, 0.139756))
+  d = min(d, round_cone(b, [-1.400638, 3.625278, -2.178023]@Isl, [-1.403275, 3.873362, -2.220871]@Isl, 0.251771, 0.142670))
+  d = min(d, round_cone(b, [-0.074222, 3.596758, -0.465550]@Isl, [-0.040917, 3.755314, -0.457062]@Isl, 0.162239, 0.091935))
+  d = min(d, round_cone(b, [-1.826655, 3.641450, -0.353060]@Isl, [-1.862039, 3.877148, -0.326235]@Isl, 0.239843, 0.135911))
+  d = min(d, round_cone(b, [-0.760205, 3.645744, -1.985941]@Isl, [-0.738606, 3.816572, -2.012542]@Isl, 0.174231, 0.098731))
+  d = min(d, round_cone(b, [-0.723767, 3.606834, 0.179717]@Isl, [-0.704725, 3.837163, 0.216457]@Isl, 0.234016, 0.132609))
+  d = min(d, round_cone(b, [-1.645290, 3.699561, -1.609499]@Isl, [-1.661202, 3.903216, -1.624542]@Isl, 0.204829, 0.116070))
+  d = min(d, round_cone(b, [-0.317613, 3.619304, -1.267350]@Isl, [-0.266217, 3.868557, -1.280758]@Isl, 0.254849, 0.144414))
+  d = min(d, round_cone(b, [-1.326198, 3.650843, -0.042328]@Isl, [-1.336724, 3.885507, -0.008529]@Isl, 0.237319, 0.134481))
+  d = min(d, round_cone(b, [-1.192219, 3.551844, -2.577700]@Isl, [-1.182679, 3.752233, -2.628686]@Isl, 0.206993, 0.117296))
+  d = min(d, round_cone(b, [-0.164368, 3.534451, 0.118889]@Isl, [-0.120155, 3.763429, 0.150205]@Isl, 0.235301, 0.133337))
+  d = min(d, round_cone(b, [-1.964972, 3.680667, -0.894936]@Isl, [-1.994806, 3.859502, -0.888005]@Isl, 0.181439, 0.102815))
+  d = min(d, round_cone(b, [-0.566670, 3.628239, -1.778920]@Isl, [-0.529852, 3.852456, -1.807396]@Isl, 0.228997, 0.129765))
+  d = min(d, round_cone(b, [-0.981597, 3.545083, 0.672694]@Isl, [-0.979838, 3.704576, 0.710720]@Isl, 0.163973, 0.092918))
+  d = min(d, round_cone(b, [0.012915, 3.393093, 0.719340]@Isl, [0.048870, 3.645169, 0.771598]@Isl, 0.259934, 0.147296))
+  d = min(d, round_cone(b, [-0.535247, 3.612042, -0.057690]@Isl, [-0.502219, 3.866071, -0.026704]@Isl, 0.258035, 0.146220))
+  d = min(d, round_cone(b, [-4.869962, 1.715165, -1.106036]@Isl, [-5.076376, 1.833802, -1.081778]@Isl, 0.239311, 0.135610))
+  d = min(d, round_cone(b, [-5.092163, 1.373665, -1.914592]@Isl, [-5.290579, 1.466289, -1.919149]@Isl, 0.219018, 0.124110))
+  d = min(d, round_cone(b, [-0.314727, 0.332765, -3.957953]@Isl, [-0.212963, 0.443819, -3.922299]@Isl, 0.154790, 0.087714))
+  d = min(d, round_cone(b, [-1.978596, -0.779949, -1.786593]@Isl, [-1.806715, -0.900874, -1.794685]@Isl, 0.210312, 0.119177))
+  d = min(d, round_cone(b, [-2.060576, -0.919088, -1.153996]@Isl, [-1.824696, -0.946151, -1.137897]@Isl, 0.237973, 0.134851))
+  d = min(d, round_cone(b, [-1.946333, -0.844480, -2.864205]@Isl, [-1.770742, -0.648603, -2.848561]@Isl, 0.263523, 0.149330))
+  d = min(d, round_cone(b, [-1.746647, -0.794416, -3.712665]@Isl, [-1.879762, -0.661649, -3.721496]@Isl, 0.188214, 0.106655))
+  d = min(d, round_cone(b, [-1.948500, -0.609182, 2.047105]@Isl, [-2.172919, -0.698717, 2.100281]@Isl, 0.247403, 0.140195))
+  d = min(d, round_cone(b, [-1.996601, -0.408284, 2.232580]@Isl, [-2.193629, -0.519841, 2.301583]@Isl, 0.236700, 0.134130))
+  d = min(d, round_cone(b, [-2.495749, -0.893107, -0.439811]@Isl, [-2.380902, -1.060704, -0.377868]@Isl, 0.212404, 0.120362))
+  d = min(d, round_cone(b, [-2.674222, -0.955388, -0.324324]@Isl, [-2.510066, -1.140602, -0.219435]@Isl, 0.268799, 0.152319))
+  d = min(d, round_cone(b, [-2.136246, -1.184469, -1.707938]@Isl, [-1.956823, -1.137400, -1.630964]@Isl, 0.200831, 0.113804))
+  d = min(d, round_cone(b, [-1.682063, -1.040135, -2.654500]@Isl, [-1.680872, -0.873337, -2.587612]@Isl, 0.179715, 0.101838))
+  d = min(d, round_cone(b, [-1.557276, -1.104064, -2.489431]@Isl, [-1.580073, -0.954260, -2.407950]@Isl, 0.172047, 0.097493))
+  d = min(d, round_cone(b, [-1.581393, -0.622481, -3.507784]@Isl, [-1.754067, -0.597171, -3.465059]@Isl, 0.179673, 0.101814))
+  d = min(d, round_cone(b, [-1.548388, -0.535654, -3.389505]@Isl, [-1.696925, -0.535917, -3.336763]@Isl, 0.157623, 0.089320))
+  d = min(d, round_cone(b, [-1.642981, 2.013126, 3.095564]@Isl, [-1.755427, 2.169383, 3.303299]@Isl, 0.283221, 0.160492))
+  d = min(d, round_cone(b, [-2.025797, 2.271260, 2.680472]@Isl, [-2.125494, 2.419041, 2.840741]@Isl, 0.239718, 0.135840))
+  d = min(d, round_cone(b, [-4.593372, -0.625211, 0.310685]@Isl, [-4.739202, -0.716404, 0.451605]@Isl, 0.222354, 0.126000))
+  d = min(d, round_cone(b, [-4.703046, -0.909920, -0.031795]@Isl, [-4.882626, -1.020840, 0.112321]@Isl, 0.255581, 0.144829))
+  d = min(d, round_cone(b, [-0.346565, -1.255187, -2.510682]@Isl, [-0.195642, -1.220714, -2.356570]@Isl, 0.218442, 0.123784))
+  d = min(d, round_cone(b, [-0.759622, -0.150441, -2.901933]@Isl, [-0.730145, -0.021907, -2.731867]@Isl, 0.215203, 0.121948))
+  d
+}
+
+# Trees (spiral.ts `tree`): a trunk cone from 0.25 below the foot to the top, girth 0.13 -> 0.09.
+fn isl_trunks(b: p3@Isl) -> f {
+  var d = 1000000.0
+  d = min(d, round_cone(b, [-3.601156, 2.813716, -2.370169]@Isl, [-3.686356, 4.213716, -2.355550]@Isl, 0.13, 0.09))
+  d = min(d, round_cone(b, [-3.144083, 2.937721, -2.874522]@Isl, [-3.130781, 4.234110, -2.918234]@Isl, 0.13, 0.09))
+  d = min(d, round_cone(b, [-3.797083, 2.753823, -1.089824]@Isl, [-3.840259, 4.037394, -1.078430]@Isl, 0.13, 0.09))
+  d = min(d, round_cone(b, [-3.764212, 2.420468, -3.372715]@Isl, [-3.753029, 3.684930, -3.377975]@Isl, 0.13, 0.09))
+  d = min(d, round_cone(b, [-4.764859, 1.037464, -3.897023]@Isl, [-4.846178, 2.207464, -3.903543]@Isl, 0.13, 0.09))
+  d = min(d, round_cone(b, [-4.588506, 1.546952, -3.556574]@Isl, [-4.593522, 2.504683, -3.624878]@Isl, 0.13, 0.09))
+  d = min(d, round_cone(b, [-5.017542, 0.692326, -3.697603]@Isl, [-5.084209, 1.633096, -3.722508]@Isl, 0.13, 0.09))
+  d
+}
+
+# Crowns: three round blobs per tree (0.42 h over the top, 0.3 h and 0.32 h to either side), blended into one canopy.
+fn isl_crowns(b: p3@Isl) -> f {
+  var d = 1000000.0
+  d = smin(d, length(b - [-3.686356, 4.513716, -2.355550]@Isl) - 0.483000, 0.12)
+  d = smin(d, length(b - [-3.386356, 4.263716, -2.135550]@Isl) - 0.345000, 0.12)
+  d = smin(d, length(b - [-3.966356, 4.313716, -2.605550]@Isl) - 0.368000, 0.12)
+  d = smin(d, length(b - [-3.130781, 4.534110, -2.918234]@Isl) - 0.439484, 0.12)
+  d = smin(d, length(b - [-2.830781, 4.284110, -2.698234]@Isl) - 0.313917, 0.12)
+  d = smin(d, length(b - [-3.410781, 4.334110, -3.168234]@Isl) - 0.334845, 0.12)
+  d = smin(d, length(b - [-3.840259, 4.337394, -1.078430]@Isl) - 0.434100, 0.12)
+  d = smin(d, length(b - [-3.540259, 4.087394, -0.858430]@Isl) - 0.310071, 0.12)
+  d = smin(d, length(b - [-4.120259, 4.137394, -1.328430]@Isl) - 0.330743, 0.12)
+  d = smin(d, length(b - [-3.753029, 3.984930, -3.377975]@Isl) - 0.426074, 0.12)
+  d = smin(d, length(b - [-3.453029, 3.734930, -3.157975]@Isl) - 0.304339, 0.12)
+  d = smin(d, length(b - [-4.033029, 3.784930, -3.627975]@Isl) - 0.324628, 0.12)
+  d = smin(d, length(b - [-4.846178, 2.507464, -3.903543]@Isl) - 0.386400, 0.12)
+  d = smin(d, length(b - [-4.546178, 2.257464, -3.683543]@Isl) - 0.276000, 0.12)
+  d = smin(d, length(b - [-5.126178, 2.307464, -4.153543]@Isl) - 0.294400, 0.12)
+  d = smin(d, length(b - [-4.593522, 2.804683, -3.624878]@Isl) - 0.297247, 0.12)
+  d = smin(d, length(b - [-4.293522, 2.554683, -3.404878]@Isl) - 0.212319, 0.12)
+  d = smin(d, length(b - [-4.873522, 2.604683, -3.874878]@Isl) - 0.226474, 0.12)
+  d = smin(d, length(b - [-5.084209, 1.933096, -3.722508]@Isl) - 0.290123, 0.12)
+  d = smin(d, length(b - [-4.784209, 1.683096, -3.502508]@Isl) - 0.207231, 0.12)
+  d = smin(d, length(b - [-5.364209, 1.733096, -3.972508]@Isl) - 0.221046, 0.12)
+  d
+}
+
+# The right (great claw's side: bigger, higher, lid raised: the smug look) eye.
+# Root [4.450000, 0.850000, 0.500000], tip [1.000000, 2.800000, -0.050000] from it (reach + cock), radius 0.8; upper lid 1.0053 rad, lower 0.4712, slant +0.10.
+fn eye_r_angles(t: f, lift: f) -> v2 = [0.05 * sin(t * 1.1 + 0.0) + 0.03 * sin(t * 2.3 + 0.7), 1.000000 * (0.22 * lift + 0.03 * sin(t * 0.9 + 0.3))]
+
+fn eye_r_local(q: v3, t: f, lift: f) -> v3 {
+  let an = eye_r_angles(t, lift)
+  let d = q - [4.450000, 0.850000, 0.500000]
+  let cz = cos(an.x)
+  let sz = sin(an.x)
+  let r1 = [cz * d.x + sz * d.y, cz * d.y - sz * d.x, d.z]
+  let cx = cos(an.y)
+  let sx = sin(an.y)
+  [r1.x, cx * r1.y + sx * r1.z, cx * r1.z - sx * r1.y]
+}
+
+fn isl_eye_r(b: p3@Isl, t: f, lift: f) -> f {
+  let an = eye_r_angles(t, lift)
+  map e = b |> move(-[4.450000, 0.850000, 0.500000]) |> rot_z(an.x) |> rot_x(an.y)
+  let ep = [coords(e.p)]@Isl
+  let stalk = bezier_cone(ep, [0.0, 0.0, 0.0]@Isl, [0.550000, 1.940000, -0.027500]@Isl, [1.000000, 2.800000, -0.050000]@Isl, 0.320000, 0.216000)
+  let qt = coords(ep) - [1.000000, 2.800000, -0.050000]
+  let ball = length(qt) - 0.800000
+  let upper = lid_d(qt, 0.896000, [0.948605, 0.311419, -0.056271], [0.467321, -0.880837, 0.075740])
+  let lower = lid_d(qt, 0.856000, [0.887128, -0.460969, 0.022622], [0.923752, 0.377896, -0.062263])
+  min(min(stalk, ball), min(upper, lower))
+}
+
+# [albedo, wet glint weight] of the r eye's parts at body point q (stalk, ball, lids), and its distance in w of a v4.
+fn eye_r_ink(q: v3, t: f, lift: f) -> v4 {
+  let e = eye_r_local(q, t, lift)
+  let qt = e - [1.000000, 2.800000, -0.050000]
+  let tl = 2.973634
+  let m = clamp(dot(e, [1.000000, 2.800000, -0.050000]) / (tl * tl), 0.0, 1.0)
+  let d_stalk = length(e - [1.000000, 2.800000, -0.050000] * m) - 0.320000 + m * 0.104000
+  let d_ball = abs(length(qt) - 0.800000)
+  let d_up = lid_d(qt, 0.896000, [0.948605, 0.311419, -0.056271], [0.467321, -0.880837, 0.075740])
+  let d_lo = lid_d(qt, 0.856000, [0.887128, -0.460969, 0.022622], [0.923752, 0.377896, -0.062263])
+  # Stalk: bone white, a black ring at every sixth, a brick collar at the root.
+  var ink = mix(mix(INK_CREAM, INK_BLACK, 1.0 - cut(abs(fract(m * 6.0) - 0.5), 0.07, 0.01)), INK_BRICK, 1.0 - cut(m, 0.1, 0.01))
+  var gloss = 0.0
+  var best = d_stalk
+  if d_ball < best {
+    best = d_ball
+    # The front cap: across (side0) and up, -1..1; moss iris 0.5 with a black ring, pupil 0.3, a glint up-left.
+    let z = dot(qt, [0.996532, -0.081184, -0.018266]) / 0.800000
+    let x = dot(qt, [0.018327, -0.000000, 0.999832]) / 0.800000
+    let y = dot(qt, [0.081170, 0.996699, -0.001488]) / 0.800000
+    let dd = length([x, y])
+    let front = cut(z, 0.0, 0.02)
+    let iris = (1.0 - cut(dd, 0.5, 0.01)) * front
+    let ring = (1.0 - cut(abs(dd - 0.5), 0.045, 0.01)) * front
+    let pupil = (1.0 - cut(dd, 0.300000, 0.01)) * front
+    let glint = (1.0 - cut(length([x + 0.105000, y - 0.135000]), 0.096000, 0.01)) * front
+    let white = mix(mix(mix(mix(INK_CREAM, INK_MOSS, iris), INK_BLACK, ring), INK_BLACK, pupil), INK_CREAM, glint)
+    # Dark behind: the white is a socket's opening (the strand's m < 0.36 is z < -0.28).
+    ink = mix(INK_BRICK_DARK, white, cut(z, -0.28, 0.03))
+    gloss = 1.0
+  }
+  if d_up < best {
+    best = d_up
+    # Coral lid, a heavy black rim within 0.2 rad of its edge.
+    let a = atan2(dot(qt, [0.996532, -0.081184, -0.018266]), dot(qt, [0.078935, 0.991720, -0.101297]))
+    ink = mix(INK_CORAL, INK_BLACK, 1.0 - cut(1.005310 - a, 0.2, 0.03))
+    gloss = 0.3
+  }
+  if d_lo < best {
+    best = d_lo
+    let a = atan2(dot(qt, [0.996532, -0.081184, -0.018266]), dot(qt, [-0.078935, -0.991720, 0.101297]))
+    ink = mix(INK_CORAL, INK_BLACK, 1.0 - cut(0.471239 - a, 0.2, 0.03))
+    gloss = 0.3
+  }
+  [ink.x, ink.y, ink.z, gloss]
+}
+
+
+# The left (smaller, lower, lid heavier; it reads the score 0.14 s late) eye.
+# Root [4.350000, 0.850000, -1.600000], tip [0.900000, 1.950000, -0.500000] from it (reach + cock), radius 0.62; upper lid 1.5394 rad, lower 0.4712, slant -0.10.
+fn eye_l_angles(t: f, lift: f) -> v2 = [0.05 * sin(t * 1.1 + 1.0) + 0.03 * sin(t * 2.3 + 1.7), -1.000000 * (0.22 * lift + 0.03 * sin(t * 0.9 + 1.3))]
+
+fn eye_l_local(q: v3, t: f, lift: f) -> v3 {
+  let an = eye_l_angles(t, lift)
+  let d = q - [4.350000, 0.850000, -1.600000]
+  let cz = cos(an.x)
+  let sz = sin(an.x)
+  let r1 = [cz * d.x + sz * d.y, cz * d.y - sz * d.x, d.z]
+  let cx = cos(an.y)
+  let sx = sin(an.y)
+  [r1.x, cx * r1.y + sx * r1.z, cx * r1.z - sx * r1.y]
+}
+
+fn isl_eye_l(b: p3@Isl, t: f, lift: f) -> f {
+  let an = eye_l_angles(t, lift)
+  map e = b |> move(-[4.350000, 0.850000, -1.600000]) |> rot_z(an.x) |> rot_x(an.y)
+  let ep = [coords(e.p)]@Isl
+  let stalk = bezier_cone(ep, [0.0, 0.0, 0.0]@Isl, [0.495000, 1.472500, -0.275000]@Isl, [0.900000, 1.950000, -0.500000]@Isl, 0.248000, 0.167400)
+  let qt = coords(ep) - [0.900000, 1.950000, -0.500000]
+  let ball = length(qt) - 0.620000
+  let upper = lid_d(qt, 0.694400, [0.931350, 0.344460, 0.118040], [-0.006129, -0.994902, -0.100663])
+  let lower = lid_d(qt, 0.663400, [0.902212, -0.429656, 0.037535], [0.903851, 0.410031, 0.122177])
+  min(min(stalk, ball), min(upper, lower))
+}
+
+# [albedo, wet glint weight] of the l eye's parts at body point q (stalk, ball, lids), and its distance in w of a v4.
+fn eye_l_ink(q: v3, t: f, lift: f) -> v4 {
+  let e = eye_l_local(q, t, lift)
+  let qt = e - [0.900000, 1.950000, -0.500000]
+  let tl = 2.205108
+  let m = clamp(dot(e, [0.900000, 1.950000, -0.500000]) / (tl * tl), 0.0, 1.0)
+  let d_stalk = length(e - [0.900000, 1.950000, -0.500000] * m) - 0.248000 + m * 0.080600
+  let d_ball = abs(length(qt) - 0.620000)
+  let d_up = lid_d(qt, 0.694400, [0.931350, 0.344460, 0.118040], [-0.006129, -0.994902, -0.100663])
+  let d_lo = lid_d(qt, 0.663400, [0.902212, -0.429656, 0.037535], [0.903851, 0.410031, 0.122177])
+  # Stalk: bone white, a black ring at every sixth, a brick collar at the root.
+  var ink = mix(mix(INK_CREAM, INK_BLACK, 1.0 - cut(abs(fract(m * 6.0) - 0.5), 0.07, 0.01)), INK_BRICK, 1.0 - cut(m, 0.1, 0.01))
+  var gloss = 0.0
+  var best = d_stalk
+  if d_ball < best {
+    best = d_ball
+    # The front cap: across (side0) and up, -1..1; moss iris 0.5 with a black ring, pupil 0.3, a glint up-left.
+    let z = dot(qt, [0.995353, -0.046249, 0.084454]) / 0.620000
+    let x = dot(qt, [-0.084545, 0.000000, 0.996420]) / 0.620000
+    let y = dot(qt, [0.046083, 0.998930, 0.003910]) / 0.620000
+    let dd = length([x, y])
+    let front = cut(z, 0.0, 0.02)
+    let iris = (1.0 - cut(dd, 0.5, 0.01)) * front
+    let ring = (1.0 - cut(abs(dd - 0.5), 0.045, 0.01)) * front
+    let pupil = (1.0 - cut(dd, 0.300000, 0.01)) * front
+    let glint = (1.0 - cut(length([x + 0.105000, y - 0.135000]), 0.096000, 0.01)) * front
+    let white = mix(mix(mix(mix(INK_CREAM, INK_MOSS, iris), INK_BLACK, ring), INK_BLACK, pupil), INK_CREAM, glint)
+    # Dark behind: the white is a socket's opening (the strand's m < 0.36 is z < -0.28).
+    ink = mix(INK_BRICK_DARK, white, cut(z, -0.28, 0.03))
+    gloss = 1.0
+  }
+  if d_up < best {
+    best = d_up
+    # Coral lid, a heavy black rim within 0.2 rad of its edge.
+    let a = atan2(dot(qt, [0.995353, -0.046249, 0.084454]), dot(qt, [0.037413, 0.993939, 0.103367]))
+    ink = mix(INK_CORAL, INK_BLACK, 1.0 - cut(1.539380 - a, 0.2, 0.03))
+    gloss = 0.3
+  }
+  if d_lo < best {
+    best = d_lo
+    let a = atan2(dot(qt, [0.995353, -0.046249, 0.084454]), dot(qt, [-0.037413, -0.993939, -0.103367]))
+    ink = mix(INK_CORAL, INK_BLACK, 1.0 - cut(0.471239 - a, 0.2, 0.03))
+    gloss = 0.3
+  }
+  [ink.x, ink.y, ink.z, gloss]
+}
+
+fn eye_ink(q: v3, t: f, lift: f) -> v4 {
+  let r = eye_r_ink(q, t, lift)
+  let l = eye_l_ink(q, t, lift)
+  let dr = isl_eye_r([q]@Isl, t, lift)
+  let dl = isl_eye_l([q]@Isl, t, lift)
+  select(l, r, dr < dl)
+}
+# END GENERATED
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Small helpers
+# ---------------------------------------------------------------------------------------------------------------------
+
+# TS ink.ts `cut`: an edge from 0 to 1 as x crosses `at` (the print's key edges, here a fixed width).
+fn cut(x: f, at: f, w: f) -> f = smoothstep(at - w, at + w, x)
+
+# A unit vector whose denominator is held off zero: E211 rejects `normalize` in the field because the interval of a
+# pose-driven vector may span zero (its value bound is then infinite). Every vector this sees is far from zero.
+fn unit(v: v3) -> v3 = v / max(length(v), 0.0001)
+
+# 2-bone IK (claws/base.ts `chain`, two segments): the knee of a limb rooted at `a` reaching for `e`, bent toward `pole`.
+# The reach is clamped short of straight, so the segments keep their lengths and their bones stay rigid.
+fn ik_knee(a: v3, e: v3, l1: f, l2: f, pole: v3) -> v3 {
+  let d = e - a
+  let dist = max(length(d), 0.0001)
+  let dir = d / dist
+  let len = clamp(dist, abs(l1 - l2) + 0.01, l1 + l2 - 0.01)
+  let ca = clamp((l1 * l1 + len * len - l2 * l2) / (2.0 * l1 * len), -1.0, 1.0)
+  let sa = sqrt(max(1.0 - ca * ca, 0.0))
+  let side = pole - dir * dot(pole, dir)
+  let pp = side / max(length(side), 0.0001)
+  a + dir * (l1 * ca) + pp * (l1 * sa)
+}
+
+# The far end the IK reaches (the clamped reach along the root-to-target line).
+fn ik_end(a: v3, e: v3, l1: f, l2: f) -> v3 {
+  let d = e - a
+  let dist = max(length(d), 0.0001)
+  a + d / dist * clamp(dist, abs(l1 - l2) + 0.01, l1 + l2 - 0.01)
+}
+
+# A tapered bone from a to c of constant length `len`: the round cone is built on +y with constant endpoints and the
+# map turns +y onto (c - a) (memory: moving round cones derive L = inf; a rigid map keeps L = 1).
+fn bone(b: p3@Isl, a: v3, c: v3, len: f, ra: f, rb: f) -> f {
+  let d = c - a
+  let u = d / max(length(d), 0.0001)
+  map m = b |> move(-a) |> rot_z(atan2(-u.x, u.y)) |> rot_x(atan2(u.z, length([u.x, u.y])))
+  round_cone(m.p, m.pt(0.0, 0.0, 0.0), m.pt(0.0, len, 0.0), ra, rb)
+}
+
+# The body frame from the ground frame: ground -> body is rot_y(yaw) then rot_x(roll) after the ride offset
+# (Loft prelude convention). Used for vectors (feet) in the SDF and for the shading point in the material.
+fn to_body(g: v3, pose_y: f, lean_z: f, roll: f, yaw: f) -> v3 {
+  let d = g - [0.0, RIDE + pose_y, lean_z]
+  let cy = cos(yaw)
+  let sy = sin(yaw)
+  let r1 = [cy * d.x + sy * d.z, d.y, cy * d.z - sy * d.x]
+  let cr = cos(roll)
+  let sr = sin(roll)
+  [r1.x, cr * r1.y + sr * r1.z, cr * r1.z - sr * r1.y]
+}
+
+fn dir_to_body(g: v3, roll: f, yaw: f) -> v3 {
+  let cy = cos(yaw)
+  let sy = sin(yaw)
+  let r1 = [cy * g.x + sy * g.z, g.y, cy * g.z - sy * g.x]
+  let cr = cos(roll)
+  let sr = sin(roll)
+  [r1.x, cr * r1.y + sr * r1.z, cr * r1.z - sr * r1.y]
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The spiral shell (back/spiral_shell.ts shellMap.outside, with the lip and throat of `point`)
+# ---------------------------------------------------------------------------------------------------------------------
+
+# The tube's centre in the scaled coil frame at `back` turns from the mouth.
+fn coil_c(back: f) -> v3 {
+  let s = exp(-LNW * back)
+  let psi = MOUTH_AT + 6.2831853 * back
+  [COIL_C * s * cos(psi), -COIL_C * s * sin(psi), -COIL_T * AXK * s]
+}
+
+# The section's radius (scaled frame): r s, flared by lip.flare 0.12 over the last 0.07 turn (lipOf().flareOver), and
+# closed over the tip's last tenth of a turn (`closeTip`).
+fn coil_rad(back: f) -> f {
+  let s = exp(-LNW * back)
+  let flare = 1.0 + 0.12 * (1.0 - smoothstep(0.0, 0.07, back))
+  let close = sqrt(clamp((WHORLS - back) * 10.0, 0.0, 1.0))
+  COIL_R * s * flare * close
+}
+
+# The throat: lip.flare - lip.thick = 0.97 of the section inside, running back lip.throat = 0.22 turn to a point.
+fn throat_rad(back: f) -> f {
+  let s = exp(-LNW * back)
+  let k = clamp(back / 0.22, 0.0, 1.0)
+  COIL_R * s * 0.97 * sqrt(max(1.0 - k * k, 0.0))
+}
+
+fn coil_seg(k: p3@Isl, b0: f, b1: f) -> f = round_cone(k, [coil_c(b0)]@Isl, [coil_c(b1)]@Isl, coil_rad(b0), coil_rad(b1))
+
+# The shell in the body frame. The last half turn carries the mouth: its round cap is cut off at the mouth's plane
+# (only on the lip's side of the axis, where the half turn behind it is not) and the throat is hollowed out of it with a
+# rounded lip. The rest of the coil (back 0.5..3) is left whole, so the turn before shows in the mouth's inner third
+# ("In the mouth's plane the turn before takes the inner 1/W of the mouth").
+fn isl_shell(b: p3@Isl) -> f {
+  map coil = b |> move(-SHELL_TIP) |> rot_y(COIL_AY) |> rot_x(COIL_AX) |> rot_z(COIL_AZ)
+  let cq = coords(coil.p)
+  let k = [cq.x, cq.y, cq.z * AXK]@Isl
+  # Stations: the flare in 4 steps, then 1/24 turn on the last whorl, 1/16 on the next, 1/8 on the curl.
+  var last = 1000000.0
+  for i in 0..4 {
+    last = min(last, coil_seg(k, 0.0175 * f32(i), 0.0175 * f32(i + 1)))
+  }
+  for i in 0..11 {
+    last = min(last, coil_seg(k, 0.07 + 0.0390909 * f32(i), 0.07 + 0.0390909 * f32(i + 1)))
+  }
+  var rest = 1000000.0
+  for i in 0..12 {
+    rest = min(rest, coil_seg(k, 0.5 + 0.0416667 * f32(i), 0.5 + 0.0416667 * f32(i + 1)))
+  }
+  for i in 0..16 {
+    rest = min(rest, coil_seg(k, 1.0 + 0.0625 * f32(i), 1.0 + 0.0625 * f32(i + 1)))
+  }
+  for i in 0..8 {
+    rest = min(rest, coil_seg(k, 2.0 + 0.125 * f32(i), 2.0 + 0.125 * f32(i + 1)))
+  }
+  # The mouth's plane holds the axis, so its normal has no axial part and reads the scaled point unchanged.
+  let kv = coords(k)
+  let ahead = dot(kv, MOUTH_AHEAD)
+  let lipside = dot(kv, MOUTH_OUT)
+  let cut_mouth = smax(last, min(ahead, lipside), 0.3)
+  var throat = 1000000.0
+  for i in 0..6 {
+    let b0 = -0.06 + 0.0466667 * f32(i)
+    let b1 = -0.06 + 0.0466667 * f32(i + 1)
+    throat = min(throat, round_cone(k, [coil_c(b0)]@Isl, [coil_c(b1)]@Isl, throat_rad(b0), throat_rad(b1)))
+  }
+  min(smax(cut_mouth, -throat, 0.12), rest)
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The carapace (carapace/base.ts): a short fat strand, girth 4.1 (half-width), half-height 1.25, spine through
+# (from, -0.1 + rise, 0), (mid, 0.15, 0), (to, 0, 0) with rise 2.2: the hermit's tail climbs into the shell's mouth.
+# ---------------------------------------------------------------------------------------------------------------------
+fn isl_carapace(b: p3@Isl) -> f {
+  # The front two thirds: x -1.0..5.0, the strand's girth and height, rounded tips.
+  let front = ellipsoid(b - [2.0, 0.1, 0.0]@Isl, [3.0, 1.25, 4.1])
+  # The squared-off section (squareness 2.3): a flattened ellipsoid blended in under the dome's shoulders.
+  let shoulder = ellipsoid(b - [2.3, -0.05, 0.0]@Isl, [2.5, 1.0, 4.05])
+  # The tail: the spine from mid (1.7, 0.15) up to the tail end (-1.6, 2.1), 30.6 degrees up, narrowing into the mouth.
+  map tail = b |> move(-[0.0, 1.05, 0.0]) |> rot_z(-0.534)
+  let tl = ellipsoid(tail.p - tail.pt(0.0, 0.0, 0.0), [2.2, 1.05, 3.1])
+  smin(smin(front, shoulder, 0.5), tl, 0.9)
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The hermit legs (legs/hermit.ts): the front three pairs, roots 3.6, 2.8, 2.0 on the flank (0.85 of the half-width),
+# feet fanned forward at (7.2, 7.4), (4.6, 9.4), (1.8, 10.0) on the floor; segments 4.0, 3.8, 1.6, the last pointing
+# straight down into the foot (legs/base.ts `foot: -body.y`), the knee bent up and out (body.y + 0.4 side).
+# Girth keys (0, 1) (0.4, 0.85) (0.8, 0.5) (1, 0.18) x 0.5, pinched at the joints.
+# ---------------------------------------------------------------------------------------------------------------------
+fn leg_root(i: u, s: f) -> v3 = [select(select(2.0, 2.8, i == 1u), 3.6, i == 0u), -0.1, s * 3.485]
+fn leg_foot_g(i: u, s: f) -> v3 = [select(select(1.8, 4.6, i == 1u), 7.2, i == 0u), FLOOR, s * select(select(10.0, 9.4, i == 1u), 7.4, i == 0u)]
+
+fn isl_legs(b: p3@Isl, pose_y: f, lean_z: f, roll: f, yaw: f) -> f {
+  var d = 1000000.0
+  for j in 0..6 {
+    let i = j % 3u
+    let s = select(-1.0, 1.0, j >= 3u)
+    let root = leg_root(i, s)
+    let foot = to_body(leg_foot_g(i, s), pose_y, lean_z, roll, yaw)
+    let ankle = foot + [0.0, 1.6, 0.0]
+    let pole = [0.0, 0.928477, 0.371391 * s]
+    let knee = ik_knee(root, ankle, 4.0, 3.8, pole)
+    let toe = ik_end(root, ankle, 4.0, 3.8)
+    let tip = toe + (foot - toe) / max(length(foot - toe), 0.0001) * 1.6
+    d = min(d, bone(b, root, knee, 4.0, 0.5, 0.40))
+    d = min(d, bone(b, knee, toe, 3.8, 0.40, 0.25))
+    d = min(d, bone(b, toe, tip, 1.6, 0.23, 0.07))
+  }
+  d
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The great claw (claws/fiddler.ts, `fiddler` banner): crusher 2.4, hand 3.6 g long (8.64), FAT 0.95 g (2.28),
+# arm 1.12 g + 1.05 g (2.688 + 2.52) from the shoulder (to - 1.1, -0.1, 0.55 width).
+# ---------------------------------------------------------------------------------------------------------------------
+const CLAW_L = 8.64
+const CLAW_R = 2.28
+const CLAW_SHOULDER = [3.9, -0.1, 2.255]
+
+# Claw Crush's two envelopes from slam_phase: the posture p (cocked by 0.45) and the strike q (landed at 0.92).
+fn slam_p(slam: f) -> f = smoothstep(0.0, 0.45, slam)
+fn slam_q(slam: f) -> f = smoothstep(0.55, 0.92, slam)
+
+# The lane toward the crush disc (ahead-right, level) and the hand's directions at rest, cocked and landed.
+fn claw_along(lift: f, out: f, slam: f) -> v3 {
+  let p = slam_p(slam)
+  let q = slam_q(slam)
+  let toward = [0.912871, 0.0, 0.408248]
+  let rest_a = unit([-0.3, 0.92, 0.15] + [0.1, 0.35, 0.75] * lift + [0.0, 0.0, 0.5] * out)
+  let back_a = unit([0.0, 0.8, 0.0] - toward * 0.6)
+  let hit_a = unit(toward - [0.0, 0.1, 0.0])
+  unit(mix(mix(rest_a, back_a, p), hit_a, q * p))
+}
+
+fn claw_face_raw(slam: f) -> v3 {
+  let p = slam_p(slam)
+  let q = slam_q(slam)
+  let toward = [0.912871, 0.0, 0.408248]
+  let back_n = unit([0.0, 0.6, 0.0] + toward * 0.8)
+  mix(mix([0.7, 0.0, 0.7], back_n, p), [0.0, 1.0, 0.0], q * p)
+}
+
+# The wrist: display (with the wave's lift and a never-still drift), cocked back, landed on the water; then clamped to
+# the arm's reach from the shoulder.
+fn claw_wrist_goal(t: f, lift: f, out: f, slam: f) -> v3 {
+  let p = slam_p(slam)
+  let q = slam_q(slam)
+  let drift = [0.25 * sin(t * 1.07), 0.3 * sin(t * 1.32 + 1.0), 0.2 * sin(t * 1.19 + 2.0)]
+  let rest = [5.6, 1.2, 4.955] + [0.0, 1.1, 0.8] * lift + [0.0, 0.0, 1.6] * out + drift
+  let cocked = rest + [-1.2, 1.4, 0.3]
+  mix(mix(rest, cocked, p), [8.2, -0.9, 4.6], q * p)
+}
+
+fn claw_wrist(t: f, lift: f, out: f, slam: f) -> v3 = ik_end(CLAW_SHOULDER, claw_wrist_goal(t, lift, out, slam), 2.688, 2.52)
+
+# The dactyl's gape (radians): 0.12 at rest, more on the wave, 1.05 cocked, shut on landing; the click opens it to
+# DACTYL_WIDE 1.1 and snaps it shut at click_phase 1.
+fn claw_gape(lift: f, slam: f, click: f) -> f {
+  let p = slam_p(slam)
+  let q = slam_q(slam)
+  let g = mix(0.12 + 0.45 * lift, 1.05, p) * (1.0 - p * smoothstep(0.55, 0.95, q))
+  let opened = smoothstep(0.0, 0.7, click) * (1.0 - smoothstep(0.86, 1.0, click))
+  mix(g, 1.1, opened)
+}
+
+# Hand frame rows (along a, open o, face n) as Loft rot_y |> rot_x |> rot_z angles (islander_plan.euler_for_rows).
+fn claw_euler(a: v3, o: v3, n: v3) -> v3 {
+  let ax = atan2(-n.y, length([n.x, n.z]))
+  let ay = atan2(-n.x, n.z)
+  let r1 = [cos(ay), 0.0, sin(ay)]
+  let r2 = [-sin(ax) * sin(ay), cos(ax), sin(ax) * cos(ay)]
+  [ay, ax, atan2(dot(a, r2), dot(a, r1))]
+}
+
+# The hand: one flat strand from the wrist to the pollex's point. Its girth keys (fiddler.ts GIRTH) are the half-width
+# along `open`; the section's aspect 0.5 is drawn by halving the open coordinate (scale <= 1), so each round cone's
+# circle is the hand's ellipse. The spine's SIDE keys shift it toward the pollex's edge.
+fn hand_seg(h: p3@Isl, m0: f, s0: f, g0: f, m1: f, s1: f, g1: f) -> f {
+  round_cone(h, [CLAW_L * m0, 0.5 * CLAW_R * s0, 0.0]@Isl, [CLAW_L * m1, 0.5 * CLAW_R * s1, 0.0]@Isl, 0.5 * CLAW_R * g0, 0.5 * CLAW_R * g1)
+}
+
+fn hand_d(hl: v3) -> f {
+  let h = [hl.x, hl.y * 0.5, hl.z]@Isl
+  var d = hand_seg(h, 0.0, 0.0, 0.55, 0.12, 0.0, 0.85)
+  d = smin(d, hand_seg(h, 0.12, 0.0, 0.85, 0.3, 0.0, 1.0), 0.2)
+  d = smin(d, hand_seg(h, 0.3, 0.0, 1.0, 0.45, 0.0, 0.95), 0.2)
+  d = smin(d, hand_seg(h, 0.45, 0.0, 0.95, 0.56, -0.27, 0.7), 0.2)
+  d = smin(d, hand_seg(h, 0.56, -0.27, 0.7, 0.66, -0.4, 0.42), 0.15)
+  d = smin(d, hand_seg(h, 0.66, -0.4, 0.42, 0.85, -0.42, 0.28), 0.1)
+  smin(d, hand_seg(h, 0.85, -0.42, 0.28, 1.0, -0.2, 0.1), 0.08)
+}
+
+# The dactyl: hinged at 0.55 of the hand, 0.45 R toward its upper edge; 0.5 of the hand long (4.32), girth 0.36 R
+# tapering to 0.22 of that, curling 0.75 rad down onto the pollex (spiralTube curl 0.75; radius 4.32 / 0.75 = 5.76).
+fn dactyl_d(dq: p3@Isl) -> f {
+  var d = 1000000.0
+  for i in 0..4 {
+    let a0 = 0.1875 * f32(i)
+    let a1 = 0.1875 * f32(i + 1)
+    let p0 = [5.76 * sin(a0), -5.76 * (1.0 - cos(a0)), 0.0]
+    let p1 = [5.76 * sin(a1), -5.76 * (1.0 - cos(a1)), 0.0]
+    d = smin(d, round_cone(dq, [p0]@Isl, [p1]@Isl, 0.8208 * (1.0 - 0.195 * f32(i)), 0.8208 * (1.0 - 0.195 * f32(i + 1))), 0.06)
+  }
+  d
+}
+
+fn isl_claw(b: p3@Isl, t: f, lift: f, out: f, slam: f, click: f) -> f {
+  let w = claw_wrist(t, lift, out, slam)
+  let elbow = ik_knee(CLAW_SHOULDER, w, 2.688, 2.52, [0.0, 0.514496, 0.857493])
+  let arm = smin(bone(b, CLAW_SHOULDER, elbow, 2.688, 0.912, 0.78), bone(b, elbow, w, 2.52, 0.78, 0.64), 0.2)
+  let a = claw_along(lift, out, slam)
+  let o = unit(cross(claw_face_raw(slam), a))
+  let n = cross(a, o)
+  let e = claw_euler(a, o, n)
+  map hand = b |> move(-w) |> rot_y(e.x) |> rot_x(e.y) |> rot_z(e.z)
+  let palm = hand_d(coords(hand.p))
+  map dac = hand.p |> move(-[CLAW_L * 0.55, CLAW_R * 0.45, 0.0]) |> rot_z(claw_gape(lift, slam, click))
+  let dq = [coords(dac.p)]@Isl
+  min(smin(arm, palm, 0.35), dactyl_d(dq))
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The cutter (claws/base.ts `cutterOf` at the fiddler's numbers: cutter 0.75, clawFat 0.6): palm 2.175 x 0.45, arm
+# 2.219 + 2.13, wrist at rest (to + 0.75, 0.4, -(0.55 width + 0.45)), the palm folded in 0.55 toward the face, two horn
+# fingers 2.07 long (girth 0.198, taper 0.16, curl 0.8) opening sideways in the palm's flat plane.
+# ---------------------------------------------------------------------------------------------------------------------
+const CUT_SHOULDER = [3.9, -0.1, -2.255]
+
+fn cutter_wrist(t: f, lift: f) -> v3 {
+  let idle = [0.19 * sin(t * 2.83), 0.27 * sin(t * 2.51 + 0.7), 0.21 * sin(t * 1.57 + 1.9)] * 0.6
+  ik_end(CUT_SHOULDER, [5.75, 0.4, -2.705] + [0.3, 1.4, -0.4] * lift + idle, 2.219, 2.13)
+}
+
+fn cutter_along(w: v3, elbow: v3) -> v3 = unit(unit(w - elbow) + [0.0, 0.0, 0.55])
+
+fn cutter_finger(b: p3@Isl, hinge: v3, along: v3, outv: v3, open: f) -> f {
+  # Out along the palm turned `open` toward its own edge, curling back across the palm's plane by 0.8 rad.
+  let d0 = along * cos(open) + outv * sin(open)
+  let inw = outv * cos(open) - along * sin(open)
+  var d = 1000000.0
+  for i in 0..3 {
+    let a0 = 0.26667 * f32(i)
+    let a1 = 0.26667 * f32(i + 1)
+    let p0 = hinge + d0 * (2.5875 * sin(a0)) - inw * (2.5875 * (1.0 - cos(a0)))
+    let p1 = hinge + d0 * (2.5875 * sin(a1)) - inw * (2.5875 * (1.0 - cos(a1)))
+    d = min(d, capsule(b, [p0]@Isl, [p1]@Isl, 0.198 * (1.0 - 0.28 * f32(i))))
+  }
+  d
+}
+
+fn isl_cutter(b: p3@Isl, t: f, lift: f) -> f {
+  let w = cutter_wrist(t, lift)
+  let elbow = ik_knee(CUT_SHOULDER, w, 2.219, 2.13, [0.0, 0.447214, -0.894427])
+  let arm = min(bone(b, CUT_SHOULDER, elbow, 2.219, 0.189, 0.168), bone(b, elbow, w, 2.13, 0.168, 0.144))
+  let along = cutter_along(w, elbow)
+  let tip = w + along * 2.175
+  let palm = capsule(b, [w + along * 0.25]@Isl, [tip - along * 0.3]@Isl, 0.34)
+  # The palm is flat on the body's up; its edges are across = along x up.
+  let across = unit(cross(along, [0.0, 1.0, 0.0]))
+  let hinge = w + along * (0.88 * 2.175)
+  let gape = 0.3 + 0.12 * max(sin(t * 1.7), 0.0)
+  let fa = cutter_finger(b, hinge + across * 0.11, along, across, gape)
+  let fb = cutter_finger(b, hinge - across * 0.11, along, across * -1.0, gape * 0.35)
+  min(smin(arm, palm, 0.12), min(fa, fb))
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The dandy's face (face/dandy.ts): two uneven eyes on tall ringed stalks facing the audience (the lineup's low front
+# camera), an upper and a lower coral lid each, a handlebar moustache of antennae, the base face's mouth plates and
+# gullet. The eyes' numbers are the cast's rest (posing): upper 0.9, lower 0.3, slant 0.1, pupil 0.3, cock 1.
+# Each eye rides its own map about the stalk's root: the stalk sways (idle) and is flung outward in glee (claw_lift).
+# ---------------------------------------------------------------------------------------------------------------------
+
+# A lid: a spherical lune of radius `rl` round the ball, between the planes through its hinge at the angles whose
+# normals are n0 (keep dot >= 0) and n1 (keep dot <= 0). Drawn 0.04 thick.
+fn lid_d(q: v3, rl: f, n0: v3, n1: v3) -> f = max(abs(length(q) - rl) - 0.04, max(-dot(q, n0), dot(q, n1)))
+
+fn isl_face_static(b: p3@Isl, t: f) -> f {
+  # Moustache: two antennae (spiralTube length 2.3, curl 1.9, taper 0.3, girth 0.12) from under the eyes out to each
+  # side, curling up at the ends; the great claw's side rides higher (cock 1 x 0.14 rad).
+  var d = 1000000.0
+  for j in 0..2 {
+    let s = select(-1.0, 1.0, j == 1u)
+    let root = [4.95, 0.2, -0.5 + s * 0.35]
+    let d0 = unit([0.25, -0.1 + 0.14 * s, s])
+    let upp = unit([0.0, 1.0, 0.0] - d0 * dot([0.0, 1.0, 0.0], d0))
+    for i in 0..5 {
+      let a0 = 0.38 * f32(i)
+      let a1 = 0.38 * f32(i + 1)
+      let p0 = root + d0 * (1.2105 * sin(a0)) + upp * (1.2105 * (1.0 - cos(a0)))
+      let p1 = root + d0 * (1.2105 * sin(a1)) + upp * (1.2105 * (1.0 - cos(a1)))
+      d = min(d, round_cone(b, [p0]@Isl, [p1]@Isl, 0.12 * (1.0 - 0.14 * f32(i)), 0.12 * (1.0 - 0.14 * f32(i + 1))))
+    }
+  }
+  # The gullet: the black behind the plates (face/base.ts), girth 0.6, aspect 0.35 facing forward.
+  d = min(d, ellipsoid(b - [4.775, -0.625, 0.0]@Isl, [0.21, 0.72, 0.6]))
+  # The maxillipeds: two plates hinged at (4.75, -0.3, +-0.48) that close like doors, chewing slowly; flat facing
+  # forward (aspect 0.32 on body.x: the y and z coordinates are scaled by 0.32 so a capsule draws the flat plate).
+  let jaw = 0.08 + 0.12 * max(sin(t * 2.1), 0.0)
+  let sq = coords(b)
+  let fq = [sq.x, sq.y * 0.32, sq.z * 0.32]@Isl
+  for j in 0..2 {
+    let s = select(-1.0, 1.0, j == 1u)
+    let hinge = [4.75, -0.3 * 0.32, s * 0.48 * 0.32]
+    let tipv = [5.3 + 0.25 * jaw, (-1.15 + 0.2 * jaw) * 0.32, s * (0.22 + 0.85 * jaw) * 0.32]
+    d = min(d, capsule(fq, [hinge]@Isl, [tipv]@Isl, 0.11))
+  }
+  d
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Growth on the shell (back/spiral.ts): the light's plinth, collar and barnacles, the groves' turf and trees.
+# ---------------------------------------------------------------------------------------------------------------------
+
+# The light (back/lighthouse.ts `lightOn` at the spiral's numbers: height 1.6, girth 0.55 -> 0.42, size 0.4, lean
+# 0.12 outward): a tapered brick tower, the gallery (a level cream ring at 0.9 of the tower, 0.42 + 0.32 k out, rail
+# girth 0.13 k, aspect 1.6), and on top beacon.ts's intact lantern room (glass drum 0.5 k, roof dome 1.25 x, finial).
+fn isl_tower(b: p3@Isl) -> f {
+  let tower = round_cone(b, [LIGHT_FOOT]@Isl, [LIGHT_TOP]@Isl, 0.55, 0.42)
+  let g = b - [LIGHT_GALLERY]@Isl
+  let gallery = length([length([g.x, g.z]) - 0.548, g.y / 1.6]) - 0.052
+  min(tower, gallery)
+}
+
+fn isl_lantern(b: p3@Isl) -> f {
+  let glass = capsule(b, [LIGHT_TOP]@Isl, [LIGHT_TOP + LIGHT_DIR * 0.3]@Isl, 0.2)
+  let roof = smax(sphere(b - [LIGHT_TOP + LIGHT_DIR * 0.3]@Isl, 0.25), -dot(coords(b) - (LIGHT_TOP + LIGHT_DIR * 0.29), LIGHT_DIR), 0.03)
+  let spire = capsule(b, [LIGHT_TOP + LIGHT_DIR * 0.45]@Isl, [LIGHT_TOP + LIGHT_DIR * 0.62]@Isl, 0.025)
+  let finial = sphere(b - [LIGHT_TOP + LIGHT_DIR * 0.64]@Isl, 0.05)
+  min(min(glass, roof), min(spire, finial))
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The whole islander
+# ---------------------------------------------------------------------------------------------------------------------
+
+pub fn islander_sdf(p: v3, t: f, pose_y: f, lean_z: f, roll: f, yaw: f, claw_lift: f, claw_out: f, small_lift: f, slam_phase: f, click_phase: f) -> f {
+  let pp = [p.x, p.y, p.z]@Isl
+  map body = pp |> move(-[0.0, RIDE + pose_y, lean_z]) |> rot_y(yaw) |> rot_x(roll)
+  let b = [coords(body.p)]@Isl
+  let shell = isl_shell(b)
+  # Turf pads and the light's collar: the shell's own surface raised inside a round patch (conformal by construction).
+  let turf = min(max(shell - 0.12, sphere(b - [GROVE0_SITE]@Isl, 1.2)), max(shell - 0.12, sphere(b - [GROVE1_SITE]@Isl, 0.9)))
+  let collar = max(shell - 0.1, sphere(b - [LIGHT_AT]@Isl, 1.1))
+  let plinth = round_cone(b, [PLINTH_A]@Isl, [PLINTH_B]@Isl, 0.88, 0.6325)
+  let back = min(min(shell, min(turf, collar)), min(plinth, min(isl_tower(b), isl_lantern(b))))
+  let growth = min(isl_barnacles(b), min(isl_trunks(b), isl_crowns(b)))
+  let body_d = smin(isl_carapace(b), isl_face_static(b, t), 0.12)
+  let limbs = min(isl_legs(b, pose_y, lean_z, roll, yaw), min(isl_claw(b, t, claw_lift, claw_out, slam_phase, click_phase), isl_cutter(b, t, small_lift)))
+  let eyes = min(isl_eye_r(b, t, claw_lift), isl_eye_l(b, t, claw_lift))
+  let d = min(min(back, growth), min(smin(body_d, limbs, 0.25), eyes))
+  # Nothing below the sea floor (the shell's lower whorl runs down into the sand).
+  max(d, FLOOR - 0.1 - p.y)
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Materials: the TS print's inks and paint maps, upgraded to Meta Render PBR: wet chitin (stdlib chitin `wet`: Lambert
+# under GGX and a water film on a granule-tilted normal), nacre thin film in the shell's lip and throat, foliage sheen,
+# and the beacon's emissive lantern. One stack for every part: wet + sheen + film + emit.
+# ---------------------------------------------------------------------------------------------------------------------
+
+# The shell's paint (spiral.ts `paint`) from its coil coordinates: `back` turns from the mouth and `phi` round the
+# section. bandAt / coilAt / the boss / growth lines / sutures / key lines, as the TS writes them.
+fn shell_patch(back: f, phi: f, b0: f, p0: f, radius: f, lumps: f) -> f {
+  let size = exp(-LNW * b0)
+  let along = (back - b0) * 6.2831853 * (COIL_C + COIL_R * cos(p0)) * size
+  let across = sin((phi - p0) * 0.5) * 2.0 * COIL_R * size
+  let dd = along * along + across * across
+  let ang = along * 1.7 + across * 2.3
+  radius * radius - dd * (1.0 + sin(ang * 2.1) * lumps)
+}
+
+fn shell_ink(back: f, phi: f) -> rgb {
+  # bandAt: arc length round the ellipse, 6 bands of cream 0.3, the first centred on the tube's outer side.
+  let s = phi + sin(2.0 * phi) * BAND_E * 0.5
+  let g = s * 0.95493 + 0.15
+  let across = (g - floor(g)) / 0.3
+  # coilAt: the face strip between SHOW_LO and SHOW_HI; cream on the suture's side, 0.45 of the strip.
+  let up = phi - floor(phi * 0.15915494) * 6.2831853
+  let ca = (up - SHOW_LO) / (SHOW_HI - SHOW_LO)
+  let in_face = smoothstep(-0.06, -0.05, ca) * (1.0 - smoothstep(1.05, 1.06, ca))
+  let coil_cream = cut(ca, 0.55, 0.01)
+  # Growth lines across the tube, about three a turn, unevenly spaced.
+  let gl = abs(fract(back * 3.1 + sin(back * 4.3) * 0.35) - 0.5)
+  let brick = mix(INK_BRICK, INK_BRICK_DARK, (1.0 - cut(gl, 0.012, 0.006)) * 0.9)
+  let boss = cut(back, WHORLS - 0.45, 0.01)
+  let collar = cut(shell_patch(back, phi, LIGHT_BACK, LIGHT_PHI, 1.1, 0.08), 0.0, 0.03)
+  let plain = max(boss, collar)
+  let rim_cream = 1.0 - cut(across, 1.0, 0.01)
+  let rim_key = max(1.0 - cut(abs(across), 0.06, 0.02), 1.0 - cut(abs(across - 1.0), 0.06, 0.02))
+  let coil_key = 1.0 - cut(abs(ca - 0.55), 0.035, 0.008)
+  let in_band = max(mix(rim_cream, coil_cream, in_face), plain)
+  let band_key = mix(rim_key, coil_key, in_face) * (1.0 - plain)
+  let suture_key = max((1.0 - cut(abs(up - SHOW_HI), 0.045, 0.01)) * (1.0 - cut(back, WHORLS - 1.0, 0.01)), (1.0 - cut(abs(up - SHOW_LO), 0.045, 0.01)) * cut(back, 1.0, 0.01))
+  var ink = mix(mix(brick, INK_CREAM, in_band), INK_BLACK, max(band_key, suture_key))
+  # The collar's rim, inked.
+  ink = mix(ink, INK_BLACK, (1.0 - cut(abs(shell_patch(back, phi, LIGHT_BACK, LIGHT_PHI, 1.1, 0.08)), 0.05, 0.02)) * (1.0 - boss))
+  ink
+}
+
+# The coil coordinates of a body-frame point on the shell: the outermost turn whose (flared) section holds it.
+# Returns [back, phi, e] with e the section's normalised radius (1 on the bare tube, 0.97 in the throat).
+fn shell_coords(q: v3) -> v3 {
+  let d = q - SHELL_TIP
+  let h = dot(d, SHELL_AXIS)
+  let x = dot(d, SHELL_FORE)
+  let y = dot(d, SHELL_RISE)
+  let rho = length([x, y])
+  # The TS angle uses the sinistral `rise` = -cross(axis, fore): psi = atan2(-y, x).
+  let turn = (atan2(-y, x) - MOUTH_AT) * 0.15915494
+  let first = turn - floor(turn)
+  var best = [first, 0.0, 9.0]
+  var found = 0.0
+  for k in 0..5 {
+    let bk = first + f32(k) - 1.0
+    let s = exp(-LNW * bk)
+    let u = (rho / s - COIL_C) / COIL_R
+    let v = (h / s + COIL_T) / COIL_A
+    let e = length([u, v])
+    let flare = 1.0 + 0.12 * (1.0 - smoothstep(0.0, 0.07, bk))
+    if found < 0.5 && bk > -0.08 && bk <= WHORLS && e <= flare + 0.06 {
+      best = [bk, atan2(v, u), e]
+      found = 1.0
+    }
+  }
+  best
+}
+
+fn mortar(m: f, v: f, courses: f, round: f) -> f {
+  let course = 1.0 - cut(abs(fract(m * courses) - 0.5), 0.44, 0.02)
+  let joint = (1.0 - cut(abs(fract(v * round + floor(m * courses) * 0.5) - 0.5), 0.44, 0.02)) * 0.7
+  max(course, joint)
+}
+
+pub fn islander_mat(p: v3, n: rgb, t: f, pose_y: f, lean_z: f, roll: f, yaw: f, claw_lift: f, claw_out: f, small_lift: f, slam_phase: f, click_phase: f) -> Bsdf {
+  let q = to_body(p, pose_y, lean_z, roll, yaw)
+  let nb = dir_to_body(n, roll, yaw)
+  let b = [q]@Isl
+  # Which part is nearest (the same pieces the SDF unions).
+  let d_shell = isl_shell(b)
+  let d_turf0 = max(d_shell - 0.12, sphere(b - [GROVE0_SITE]@Isl, 1.2))
+  let d_turf1 = max(d_shell - 0.12, sphere(b - [GROVE1_SITE]@Isl, 0.9))
+  let d_collar = max(d_shell - 0.1, sphere(b - [LIGHT_AT]@Isl, 1.1))
+  let d_plinth = round_cone(b, [PLINTH_A]@Isl, [PLINTH_B]@Isl, 0.88, 0.6325)
+  let d_tower = isl_tower(b)
+  let d_lantern = isl_lantern(b)
+  let d_barn = isl_barnacles(b)
+  let d_trunk = isl_trunks(b)
+  let d_crown = isl_crowns(b)
+  let d_cara = isl_carapace(b)
+  let d_face = isl_face_static(b, t)
+  let d_legs = isl_legs(b, pose_y, lean_z, roll, yaw)
+  let d_claw = isl_claw(b, t, claw_lift, claw_out, slam_phase, click_phase)
+  let d_cut = isl_cutter(b, t, small_lift)
+  let d_eyes = min(isl_eye_r(b, t, claw_lift), isl_eye_l(b, t, claw_lift))
+  var id = 0.0
+  var best = d_shell
+  if d_turf0 < best {
+    best = d_turf0
+    id = 1.0
+  }
+  if d_turf1 < best {
+    best = d_turf1
+    id = 1.0
+  }
+  if d_collar < best {
+    best = d_collar
+    id = 2.0
+  }
+  if d_plinth < best {
+    best = d_plinth
+    id = 3.0
+  }
+  if d_tower < best {
+    best = d_tower
+    id = 4.0
+  }
+  if d_lantern < best {
+    best = d_lantern
+    id = 5.0
+  }
+  if d_barn < best {
+    best = d_barn
+    id = 6.0
+  }
+  if d_trunk < best {
+    best = d_trunk
+    id = 7.0
+  }
+  if d_crown < best {
+    best = d_crown
+    id = 8.0
+  }
+  if d_cara < best {
+    best = d_cara
+    id = 9.0
+  }
+  if d_face < best {
+    best = d_face
+    id = 10.0
+  }
+  if d_legs < best {
+    best = d_legs
+    id = 11.0
+  }
+  if d_claw < best {
+    best = d_claw
+    id = 12.0
+  }
+  if d_cut < best {
+    best = d_cut
+    id = 13.0
+  }
+  if d_eyes < best {
+    best = d_eyes
+    id = 14.0
+  }
+
+  var albedo = INK_BRICK
+  var rough = 0.45
+  var coatw = 0.6
+  var tilt = granules(q, nb, 0.09, 0.25)
+  var sheen_c = rgb(0.0)
+  var film_w = 0.0
+  var glow = rgb(0.0)
+
+  if id < 0.5 {
+    # The shell: the TS print on the coil, with the lip (cream) and the dark throat; wet nacre.
+    let sc = shell_coords(q)
+    let back = sc.x
+    let phi = sc.y
+    let e = sc.z
+    var ink = shell_ink(back, phi)
+    let throat = (1.0 - smoothstep(0.93, 0.985, e)) * (1.0 - smoothstep(0.2, 0.26, back))
+    let lip = (1.0 - smoothstep(0.02, 0.045, back)) * smoothstep(0.93, 0.985, e)
+    ink = mix(mix(ink, INK_CREAM, lip), mix(INK_BRICK_DARK, INK_BLACK, 0.45), throat)
+    # Growth ridges along the tube (stdlib shell_whorl_ribs on the helical coordinate), as a bump across the tube.
+    let sp = spiral_shell_coords(q - SHELL_TIP, SHELL_AXIS, 2.2)
+    let r0 = shell_whorl_ribs([back * 9.0, phi * 0.159, sp.z], 1.0)
+    let r1 = shell_whorl_ribs([back * 9.0 + 0.05, phi * 0.159, sp.z], 1.0)
+    let tang = normalize(cross(SHELL_AXIS, q - SHELL_TIP) + [0.0, 0.00001, 0.0])
+    albedo = ink * (0.92 + 0.08 * r0)
+    rough = mix(0.34, 0.22, throat + lip)
+    # Wetter toward the waterline (the shell rides 1.35 above the still water at the body).
+    coatw = mix(0.35, 0.85, 1.0 - smoothstep(-1.2, 1.5, q.y))
+    tilt = granules(q, nb, 0.14, 0.15) + tang * ((r1 - r0) * 1.6)
+    film_w = 0.10 + 0.55 * max(throat, lip)
+  }
+  if id > 0.5 && id < 1.5 {
+    # Turf: moss on a cream cut edge (the pad's rim), velvety.
+    # The pad's side wall (within 0.18 of its round's edge) is the cream cut edge, with a black key line at its foot.
+    let sd = min(length(q - GROVE0_SITE) - 1.2, length(q - GROVE1_SITE) - 0.9)
+    let rim = cut(sd, -0.18, 0.03)
+    let tuft = noise2([q.x * 3.1, q.z * 3.1])
+    albedo = mix(mix(INK_MOSS, INK_MOSS_DEEP, 0.35 + 0.35 * tuft), mix(INK_CREAM, INK_BLACK, cut(sd, -0.04, 0.02)), rim)
+    rough = 0.85
+    coatw = 0.05
+    sheen_c = INK_MOSS * 0.35
+    tilt = granules(q, nb, 0.07, 0.5)
+  }
+  if id > 1.5 && id < 2.5 {
+    # The light's collar: cream crusted with barnacle calcite (stdlib barnacle_crust).
+    let crust = barnacle_crust(q, 0.16, 0.75)
+    albedo = mix(INK_CREAM, mix(INK_STONE, INK_BARK, 0.35), crust)
+    rough = mix(0.55, 0.8, crust)
+    coatw = 0.25
+    tilt = granules(q, nb, 0.08, 0.6)
+  }
+  if id > 2.5 && id < 3.5 {
+    # The plinth: cream stone in rough courses.
+    let courses = 1.0 - cut(abs(fract(q.y * 4.5 + sin(q.x * 6.0) * 0.15) - 0.5), 0.42, 0.03)
+    albedo = mix(INK_CREAM, INK_STONE, courses)
+    rough = 0.7
+    coatw = 0.15
+  }
+  if id > 3.5 && id < 4.5 {
+    # The tower: salmon brick (coral to accent) in 16 courses of 10, a cream band under the gallery, three black windows.
+    let rel = q - LIGHT_FOOT
+    let m = clamp(dot(rel, LIGHT_DIR) / 1.6, 0.0, 1.0)
+    let radial = rel - LIGHT_DIR * dot(rel, LIGHT_DIR)
+    let v = atan2(radial.z, radial.x) * 0.15915494 + 0.5
+    let brick = mix(INK_CORAL, INK_BRICK, mortar(m, v, 16.0, 10.0) * 0.75)
+    let band = cut(m, 0.74, 0.01) * (1.0 - cut(m, 0.8, 0.01))
+    let win = (1.0 - cut(abs(v - 0.3), 0.025, 0.006)) * cut(abs(fract(m * 4.0) - 0.5), 0.38, 0.02)
+    albedo = mix(mix(brick, INK_CREAM, band), INK_BLACK, win * (1.0 - cut(m, 0.86, 0.01)))
+    # The gallery's ring: cream with black rails.
+    let g = q - LIGHT_GALLERY
+    let on_gallery = 1.0 - smoothstep(0.08, 0.12, abs(length([g.x, g.z]) - 0.548) + abs(g.y) * 0.5)
+    let rails = cut(abs(fract((atan2(g.z, g.x) * 0.15915494 + 0.5) * 18.0) - 0.5), 0.38, 0.02)
+    albedo = mix(albedo, mix(INK_CREAM, INK_BLACK, rails), on_gallery)
+    rough = 0.62
+    coatw = 0.12
+    tilt = granules(q, nb, 0.05, 0.3)
+  }
+  if id > 4.5 && id < 5.5 {
+    # The lantern room (beacon.ts): glass in 8 black mullions under a black ribbed roof; the glass glows paper-warm.
+    let rel = q - LIGHT_TOP
+    let m = dot(rel, LIGHT_DIR) / 0.6
+    let radial = rel - LIGHT_DIR * dot(rel, LIGHT_DIR)
+    let v = atan2(radial.z, radial.x) * 0.15915494 + 0.5
+    let mull = 1.0 - cut(abs(fract(v * 8.0) - 0.5), 0.41, 0.02)
+    let glass = (1.0 - cut(m, 0.47, 0.01)) * cut(m, 0.04, 0.01) * (1.0 - mull)
+    let ribs = (1.0 - cut(abs(fract(v * 8.0) - 0.5), 0.44, 0.02)) * cut(m, 0.52, 0.01)
+    albedo = mix(mix(INK_BLACK, INK_STONE, ribs * 0.8), INK_PAPER, glass)
+    rough = mix(0.35, 0.08, glass)
+    coatw = 0.5
+    glow = INK_PAPER * (6.0 * glass)
+  }
+  if id > 5.5 && id < 6.5 {
+    # Barnacles (the growth kit's): pale plates with a dark crater at the top.
+    let crust = barnacle_crust(q * 1.6, 0.1, 0.9)
+    albedo = mix(mix(INK_CREAM, INK_STONE, 0.4 + 0.4 * noise2([q.x * 9.0, q.y * 9.0])), INK_BARK, crust * 0.8)
+    rough = 0.72
+    coatw = 0.3
+    tilt = granules(q, nb, 0.04, 0.8)
+  }
+  if id > 6.5 && id < 7.5 {
+    albedo = INK_BARK * (0.85 + 0.3 * noise2([q.y * 7.0, q.x * 2.0]))
+    rough = 0.85
+    coatw = 0.0
+  }
+  if id > 7.5 && id < 8.5 {
+    # Crowns: deep moss with black swirls (spiral.ts crown paint), a waxy leaf sheen.
+    let swirl = sin(q.x * 2.5 + sin(q.y * 3.0) * 1.5) + sin(q.z * 2.5 + sin(q.x * 2.2) * 1.5)
+    let lines = 1.0 - cut(abs(sin(swirl * 2.2)), 0.12, 0.04)
+    albedo = mix(mix(INK_MOSS_DEEP, INK_MOSS, 0.3 * noise2([q.x * 4.0, q.z * 4.0]) + 0.15), INK_BLACK, lines * 0.7)
+    rough = 0.6
+    coatw = 0.1
+    sheen_c = INK_MOSS * 0.5
+    tilt = granules(q, nb, 0.06, 0.9)
+  }
+  if id > 8.5 && id < 9.5 {
+    # The carapace: brick mottled with brick-dark, a cream belly, a pale-then-black rim line just below the equator.
+    let w = carapace_dome_warp(q - [2.0, 0.1, 0.0], [3.0, 1.25, 4.1])
+    let sv = clamp((q.y - 0.1) / 1.25, -1.0, 1.0)
+    let cell = cellular2([w.x * 1.1, w.z * 1.1])
+    let mot = smoothstep(0.2, 0.55, noise2([w.x * 0.9, w.z * 0.9]) * 0.5 + 0.5) * (1.0 - smoothstep(0.15, 0.35, cell.x))
+    let top = mix(INK_BRICK, INK_BRICK_DARK, max(mot, 0.25 * noise2([w.x * 3.0, w.z * 3.0]) + 0.1))
+    let rim = 1.0 - cut(abs(sv + 0.15), 0.035, 0.02)
+    albedo = mix(mix(INK_CREAM, top, cut(sv, -0.2, 0.03)), INK_BLACK, rim)
+    rough = 0.42
+    coatw = 0.7
+    tilt = granules(w, nb, 0.11, 0.55)
+  }
+  if id > 9.5 && id < 10.5 {
+    # Face: black moustache and gullet; the maxilliped plates cream with a black joint and bristles, brick at the hinge.
+    let plate = (1.0 - smoothstep(0.05, 0.15, abs(abs(q.z) - 0.4))) * step(q.y, -0.25) * step(4.6, q.x)
+    let m = clamp((-0.3 - q.y) / 0.85, 0.0, 1.0)
+    let segs = mix(INK_BRICK, INK_CREAM, cut(m, 0.3, 0.02))
+    let joint = 1.0 - cut(abs(m - 0.33), 0.025, 0.01)
+    let bristle = cut(sin(m * 40.0), 0.3, 0.1) * cut(abs(q.z), 0.5, 0.05)
+    albedo = mix(INK_BLACK, mix(segs, INK_BLACK, max(joint, bristle)), plate * step(4.98, q.x))
+    rough = 0.4
+    coatw = 0.6
+  }
+  if id > 10.5 && id < 11.5 {
+    # Legs: brick mottled, a cream underside, a cream band before each joint and a black ring at it, cream dactyl to a
+    # black point. The leg coordinate m runs 0..1 over the leg's 9.4 length (knots at 4.0 and 7.8).
+    var lm = 0.0
+    var ld = 1000000.0
+    var laxis = [0.0, -1.0, 0.0]
+    var lroot = [0.0, 0.0, 0.0]
+    for j in 0..6 {
+      let i = j % 3u
+      let s = select(-1.0, 1.0, j >= 3u)
+      let root = leg_root(i, s)
+      let foot = to_body(leg_foot_g(i, s), pose_y, lean_z, roll, yaw)
+      let ankle = foot + [0.0, 1.6, 0.0]
+      let knee = ik_knee(root, ankle, 4.0, 3.8, [0.0, 0.928477, 0.371391 * s])
+      let toe = ik_end(root, ankle, 4.0, 3.8)
+      let tip = toe + (foot - toe) / max(length(foot - toe), 0.0001) * 1.6
+      let h0 = clamp(dot(q - root, knee - root) / 16.0, 0.0, 1.0)
+      let e0 = length(q - root - (knee - root) * h0)
+      if e0 < ld {
+        ld = e0
+        lm = h0 * 4.0 / 9.4
+        laxis = knee - root
+        lroot = root
+      }
+      let h1 = clamp(dot(q - knee, toe - knee) / 14.44, 0.0, 1.0)
+      let e1 = length(q - knee - (toe - knee) * h1)
+      if e1 < ld {
+        ld = e1
+        lm = (4.0 + h1 * 3.8) / 9.4
+        laxis = toe - knee
+        lroot = knee
+      }
+      let h2 = clamp(dot(q - toe, tip - toe) / 2.56, 0.0, 1.0)
+      let e2 = length(q - toe - (tip - toe) * h2)
+      if e2 < ld {
+        ld = e2
+        lm = (7.8 + h2 * 1.6) / 9.4
+        laxis = tip - toe
+        lroot = toe
+      }
+    }
+    let near_knot = min(abs(lm - 0.4255), abs(lm - 0.8298))
+    let sv = dot(nb, [0.0, 1.0, 0.0])
+    let mott = limb_albedo(q - lroot, laxis, nb, INK_BRICK, INK_BRICK_DARK, [0.45, 0.0], 0.5, INK_CREAM)
+    let shellc = mix(INK_CREAM, mott, cut(sv, -0.2, 0.08))
+    let band = 1.0 - cut(near_knot, 0.028, 0.006)
+    let ring = 1.0 - cut(near_knot, 0.012, 0.004)
+    albedo = mix(mix(mix(shellc, INK_CREAM, max(band, cut(lm, 0.84, 0.01))), INK_BLACK, ring), INK_BLACK, cut(lm, 0.98, 0.005))
+    rough = 0.38
+    coatw = 0.72
+    tilt = limb_tilt(q - lroot, laxis, nb, [0.06, 0.6])
+  }
+  if id > 11.5 && id < 12.5 {
+    # The great claw: accent red to cream fingers along a ragged line; three engraved lines down each face of the palm;
+    # a black point; the dactyl accent -> cream -> black; the arm brick above, cream below, ringed at the elbow.
+    let w = claw_wrist(t, claw_lift, claw_out, slam_phase)
+    let a = claw_along(claw_lift, claw_out, slam_phase)
+    let o = normalize(cross(claw_face_raw(slam_phase), a))
+    let nn = cross(a, o)
+    let rel = q - w
+    let hl = [dot(rel, a), dot(rel, o), dot(rel, nn)]
+    let m = clamp(hl.x / CLAW_L, 0.0, 1.0)
+    let v = atan2(hl.z, hl.y) * 0.15915494
+    let ragged = 0.6 + sin(v * 18.849556) * 0.03
+    let lines = (1.0 - cut(cos((v * 6.0 + m * 1.5) * 3.14159265), -0.93, 0.02)) * (1.0 - cut(m, 0.5, 0.01))
+    var ink = mix(mix(INK_BRICK, INK_CREAM, cut(m, ragged, 0.01)), INK_BLACK, lines)
+    ink = mix(mix(ink, INK_BLACK, cut(m, 0.96, 0.006)), INK_BLACK, 1.0 - cut(m, 0.025, 0.006))
+    # The dactyl: above the hinge line toward `open`, past the hinge.
+    let gape = claw_gape(claw_lift, slam_phase, click_phase)
+    let hx = hl.x - CLAW_L * 0.55
+    let hy = hl.y - CLAW_R * 0.45
+    let dx = cos(gape) * hx + sin(gape) * hy
+    let dy = cos(gape) * hy - sin(gape) * hx
+    let dm = clamp(dx / 4.32, 0.0, 1.0)
+    let on_dactyl = step(0.0, dx) * (1.0 - smoothstep(0.6, 0.9, length([dx - 5.76 * sin(dm * 0.75), dy + 5.76 * (1.0 - cos(dm * 0.75))]) - 0.82 * (1.0 - 0.78 * dm)))
+    let dink = mix(mix(INK_BRICK, INK_CREAM, cut(dm, 0.2, 0.01)), INK_BLACK, cut(dm, 0.93, 0.008))
+    ink = mix(ink, dink, on_dactyl)
+    # The arm, behind the wrist.
+    let arm_up = cut(dot(nb, [0.0, 1.0, 0.0]), -0.3, 0.06)
+    let elbow = ik_knee(CLAW_SHOULDER, w, 2.688, 2.52, [0.0, 0.514496, 0.857493])
+    let ring = 1.0 - cut(length(q - elbow), 0.9, 0.04)
+    let on_hand = 1.0 - smoothstep(-0.3, 0.1, -hl.x)
+    ink = mix(ink, mix(mix(INK_BRICK, INK_CREAM, arm_up), INK_BLACK, ring), 1.0 - on_hand)
+    let aw = claw_arc_warp(q, w, w + a * CLAW_L, 0.4)
+    albedo = ink
+    rough = 0.3
+    coatw = 0.9
+    tilt = granules([aw.x * 6.0, aw.y, aw.z], nb, 0.12, 0.35)
+    film_w = 0.06
+  }
+  if id > 12.5 && id < 13.5 {
+    # The cutter: the fiddler's look, brick palm with one cream band, fingers brick -> cream -> black.
+    let w = cutter_wrist(t, small_lift)
+    let elbow = ik_knee(CUT_SHOULDER, w, 2.219, 2.13, [0.0, 0.447214, -0.894427])
+    let along = cutter_along(w, elbow)
+    let m = dot(q - w, along) / 2.175
+    let up_side = dot(nb, [0.0, 1.0, 0.0])
+    let palm = mix(mix(INK_BRICK, INK_CREAM, cut(-up_side, 0.3, 0.08)), INK_BLACK, 1.0 - cut(m, 0.04, 0.01))
+    let fm = clamp((m - 0.88) / 0.95, 0.0, 1.0)
+    let finger = mix(mix(INK_BRICK, INK_CREAM, cut(fm, 0.56, 0.02)), INK_BLACK, cut(fm, 0.965, 0.01))
+    let arm = mix(INK_CREAM, mix(INK_BRICK, INK_BRICK_DARK, 0.3), cut(up_side, -0.25, 0.08))
+    albedo = select(select(palm, finger, m > 0.88), arm, m < 0.0)
+    rough = 0.35
+    coatw = 0.85
+  }
+  if id > 13.5 {
+    # The eyes: bone-white stalks ringed black every sixth with a brick collar; cream balls with a moss iris, black ring,
+    # pupil and a glint on the front cap, dark brick behind; coral lids with a heavy black rim at the edge.
+    let ev = eye_ink(q, t, claw_lift)
+    albedo = ev.xyz
+    rough = mix(0.45, 0.08, ev.w)
+    coatw = mix(0.5, 1.0, ev.w)
+    tilt = granules(q, nb, 0.05, 0.2) * (1.0 - ev.w)
+  }
+  wet(albedo, rough, coatw, tilt) + sheen(sheen_c, 0.5) + film(film_w, 1.45, 420.0) + emit_lobe(glow)
+}

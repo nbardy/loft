@@ -1,0 +1,24 @@
+use stdlib::sdf::shape_detail::{joint_crease_fold,plate_step_fold,dermal_tubercle_bump}
+pub schedule war_studio(selection,camera_samples,lighting,drape,diagnostic) {
+  pass war_light reads [FrameUniform] writes [ShadowMap] {
+    draw("war_beasts_artillery_shadow.wgsl","lightScreen","castLight",vertices: 3,cull: none,
+      engine: "../../stdlib/engines/creature_shadow.wgsl",
+      howdah: "war_beasts_artillery_howdah.wgsl", drape: drape, apron: "../../stdlib/sdf/dermal_apron.wgsl",
+      selection: selection, joint: joint_crease_fold, step_fold: plate_step_fold, bump: dermal_tubercle_bump,
+      anatomy: "../../stdlib/sdf/animal_relief.wgsl", trim: "../../stdlib/sdf/carved_trim.wgsl", forms: "war_beasts_artillery_forms.wgsl", layout_src: "war_beasts_artillery_layout.wgsl",
+      boar: "lib/war_boar.wgsl", bear: "lib/war_bear.wgsl", cart: "lib/mortar_cart.wgsl",
+      kiln: "lib/kiln_trebuchet.wgsl", elephant: "lib/war_elephant.wgsl")
+  }
+  pass war_sculpt reads [FrameUniform, ShadowMap] writes [ColorHdr, Vis64, DepthBuf] {
+    draw("war_beasts_artillery.wgsl","screen","trace_creature",vertices: 3,cull: none,
+      engine: "../../stdlib/engines/creature_relief.wgsl",
+      diagnostic: diagnostic, lighting: lighting, noise_src: "../../stdlib/noise/value3.wgsl",
+      hair_src: "../../stdlib/materials/hair_marschner.wgsl", rays: camera_samples, normals: if aov == normal { 1 } else { 0 },
+      pcf: "../../stdlib/field/vol_shadow_pcf.wgsl", craft: "../../stdlib/materials/siege_craft.wgsl",
+      howdah: "war_beasts_artillery_howdah.wgsl", drape: drape, apron: "../../stdlib/sdf/dermal_apron.wgsl",
+      selection: selection, joint: joint_crease_fold, step_fold: plate_step_fold, bump: dermal_tubercle_bump,
+      anatomy: "../../stdlib/sdf/animal_relief.wgsl", trim: "../../stdlib/sdf/carved_trim.wgsl", forms: "war_beasts_artillery_forms.wgsl", layout_src: "war_beasts_artillery_layout.wgsl",
+      boar: "lib/war_boar.wgsl", bear: "lib/war_bear.wgsl", cart: "lib/mortar_cart.wgsl",
+      kiln: "lib/kiln_trebuchet.wgsl", elephant: "lib/war_elephant.wgsl")
+  }
+}

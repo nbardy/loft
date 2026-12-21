@@ -2,7 +2,7 @@
 use crate::{budget, budget::Failure, flag, sources};
 use loft_cli::{native::{self, Gpu, Loaded, VariantPolicy}, variant_policy, write_png};
 use loft_passes::emit::Aov;
-use std::{path::{Path, PathBuf}, process::Command, time::Instant};
+use std::{path::{Path, PathBuf}, time::Instant};
 
 pub(crate) fn source_still(scene: &Path, set: &[(String, f64)], t: f32, out: &Path, size: (u32, u32), aov: Aov, max_frame: Option<f64>) -> Result<(), Failure> {
     let src = sources(scene).map_err(Failure::Usage)?;
@@ -169,19 +169,7 @@ fn still(g: &Gpu, loaded: &Loaded, opts: &Options) -> Result<(), Failure> {
     if let Some((ms, limit)) = ms.zip(opts.max_frame) { budget::measured(ms, limit)?; }
     match opts.out.extension().and_then(|x| x.to_str()) {
         Some("png") => write_png(&opts.out, opts.size, &pixels).map_err(Failure::Usage),
-        Some("webp") => {
-            let temp = tempfile::tempdir().map_err(|e| Failure::Usage(e.to_string()))?;
-            let path = temp.path().join("still.png");
-            write_png(&path, opts.size, &pixels).map_err(Failure::Usage)?;
-            if let Some(p) = opts.out.parent().filter(|p| !p.as_os_str().is_empty()) {
-                std::fs::create_dir_all(p).map_err(|e| Failure::Usage(e.to_string()))?;
-            }
-            let out = Command::new("ffmpeg").args(["-y", "-v", "error", "-i"]).arg(path)
-                .args(["-c:v", "libwebp", "-quality", "95"]).arg(&opts.out)
-                .output().map_err(|e| Failure::Device(format!("ffmpeg: {e}")))?;
-            if !out.status.success() { return Err(Failure::Device(format!("ffmpeg: {}", String::from_utf8_lossy(&out.stderr).trim()))); }
-            Ok(())
-        }
+        Some("webp") => loft_cli::write_still(&opts.out, opts.size, &pixels).map_err(Failure::Device),
         _ => Err(Failure::Usage("render --out requires a .png or .webp file".into())),
     }
 }

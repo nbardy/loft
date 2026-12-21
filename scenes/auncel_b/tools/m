@@ -1,0 +1,2 @@
+#!/bin/sh
+exec uv run -q --with pillow --with numpy python "$(dirname "$0")/measure.py" "$@"

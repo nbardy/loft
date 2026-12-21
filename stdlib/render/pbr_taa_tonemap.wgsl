@@ -13,7 +13,7 @@ struct FrameUniform {
 struct FrameRow {
     uniforms: FrameUniform,
     light_view_proj: mat4x4f,
-    limits: vec4u, // End of opaque corners, end of glass corners, history epoch, reserved.
+    limits: vec4u, // End of opaque corners, end of glass corners, history epoch, flags.
 }
 
 @group(1) @binding(0) var<storage, read> PbrFrame: array<FrameRow>;
@@ -53,7 +53,7 @@ fn f16_to_f32(h: u32) -> f32 {
 fn pack_f16x2(v: vec2f) -> u32 { return f32_to_f16(v.x) | (f32_to_f16(v.y) << 16u); }
 fn unpack_f16x2(p: u32) -> vec2f { return vec2f(f16_to_f32(p & 0xffffu), f16_to_f32(p >> 16u)); }
 
-fn previous_color(uv: vec2f, expected_depth: f32, size: vec2u) -> vec4f {
+fn previous_color(uv: vec2f, expected_depth: f32, size: vec2u, still: bool) -> vec4f {
     let p = uv * vec2f(size) - 0.5;
     let base = vec2i(floor(p));
     let fraction = fract(p);
@@ -62,9 +62,13 @@ fn previous_color(uv: vec2f, expected_depth: f32, size: vec2u) -> vec4f {
         for (var x = 0; x < 2; x++) {
             let q = vec2u(clamp(base + vec2i(x, y), vec2i(0), vec2i(size) - 1));
             let packed = PbrHistory[1u + q.y * size.x + q.x];
-            let blue_depth = unpack_f16x2(packed.y);
+            let blue_depth = unpack_f16x2(packed.y & 0x7fffffffu);
             let delta = abs(blue_depth.y - expected_depth);
-            let depth_match = (1.0 - smoothstep(0.013, 0.045, delta)) * select(0.0, 1.0, blue_depth.y > 0.0);
+            // Coverage may alternate between a spoke and the dash. Both
+            // must be still. A fast departure leaves positive depth and
+            // must fail the usual depth test even on a static background.
+            let visible = (1.0 - smoothstep(0.013, 0.045, delta)) * select(0.0, 1.0, blue_depth.y > 0.0);
+            let depth_match = select(visible, 1.0, still && (packed.y & 0x80000000u) != 0u);
             let w = depth_match * select(1.0 - fraction.x, fraction.x, x == 1) *
                 select(1.0 - fraction.y, fraction.y, y == 1);
             color += vec4f(unpack_f16x2(packed.x), blue_depth.x, 1.0) * w;
@@ -128,12 +132,22 @@ fn clip_history(mean: vec3f, extent: vec3f, previous: vec3f) -> vec3f {
     }
 
     let motion = textureLoad(MotionVec, pixel, 0);
-    let prev_uv = uv + motion.xy + jitter_delta_pixels() / vec2f(size);
+    // The motion buffer already removes camera jitter. Keep the accumulated
+    // image on the output grid. Resampling the history every time the
+    // sample moves blurs stationary detail and shakes it at the jitter rate.
+    // Opt in with limits.w bit 17 only for jitter-free motion vectors.
+    let fixed_grid = (PbrFrame[0].limits.w & 0x20000u) != 0u;
+    let prev_uv = uv + motion.xy + select(jitter_delta_pixels() / vec2f(size), vec2f(0.0), fixed_grid);
     if motion.z <= 0.0 || any(prev_uv < vec2f(0.0)) || any(prev_uv >= vec2f(1.0)) {
         return current;
     }
-    let history = previous_color(prev_uv, motion.z, size);
-    if history.a <= 1e-4 { return current; }
+    let speed_px = length(motion.xy * vec2f(size));
+    // On-axis approach has almost no screen motion. Also bound the change
+    // in log2(1 + w) to about 0.2% in (1 + w) per frame.
+    let still = fixed_grid && speed_px < 0.08 && abs(log_depth - motion.z) < 0.003;
+    let depth_tag = select(log_depth, -log_depth, still);
+    let history = previous_color(prev_uv, motion.z, size, still);
+    if history.a <= 1e-4 { return vec4f(now.rgb, depth_tag); }
 
     // Clip history against the current 3x3 neighborhood in luma and chroma.
     var m1 = rgb_to_ycocg(now.rgb);
@@ -149,7 +163,6 @@ fn clip_history(mean: vec3f, extent: vec3f, previous: vec3f) -> vec3f {
     }
     m1 /= 9.0;
     let sigma = sqrt(max(m2 / 9.0 - m1 * m1, vec3f(0.0)));
-    let speed_px = length(motion.xy * vec2f(size));
     let gamma = mix(1.25, 0.75, clamp(speed_px * 0.15, 0.0, 1.0));
     let previous = rgb_to_ycocg(history.rgb / history.a);
     // limits.w bit 11 opts into hue-preserving variance clipping. No new taps.
@@ -162,7 +175,7 @@ fn clip_history(mean: vec3f, extent: vec3f, previous: vec3f) -> vec3f {
     // while suppressing ghosting on heavy exterior reflections.
     let glass_damp = smoothstep(0.28, 0.72, clamp(now.a, 0.0, 1.0));
     let weight = 0.92 * history.a * exp(-0.055 * speed_px) * (1.0 - 0.88 * glass_damp);
-    return vec4f(mix(now.rgb, hist, weight), log_depth);
+    return vec4f(mix(now.rgb, hist, weight), depth_tag);
 }
 
 // After the temporal draw, commit this frame's linear history with a size/epoch tag.
@@ -174,7 +187,10 @@ fn store_history(id: vec3u) {
         PbrHistory[0] = vec2u(dimensions_tag(size), epoch);
     }
     let color = textureLoad(HistoryColor, vec2i(id.xy), 0);
-    PbrHistory[1u + id.y * size.x + id.x] = vec2u(pack_f16x2(color.rg), pack_f16x2(color.ba));
+    // pack_f16x2 stores non-negative magnitudes. The otherwise unused sign
+    // bit of the depth half records whether a sample was stationary.
+    let depth = pack_f16x2(vec2f(color.b, abs(color.a))) | (bitcast<u32>(color.a) & 0x80000000u);
+    PbrHistory[1u + id.y * size.x + id.x] = vec2u(pack_f16x2(color.rg), depth);
 }
 
 fn aces_fit(x: vec3f) -> vec3f {
@@ -186,6 +202,11 @@ fn srgb(x: vec3f) -> vec3f {
 }
 
 @fragment fn fs_tonemap(@builtin(position) p: vec4f) -> @location(0) vec4f {
+    // HDR hosts own exposure, vignette and the display transform. Keep
+    // radiance above the ACES white point for bloom and motion integration.
+    if (PbrFrame[0].limits.w & 0x10000u) != 0u {
+        return vec4f(max(textureLoad(HistoryColor, vec2i(p.xy), 0).rgb, vec3f(0.0)), 1.0);
+    }
     let uv = p.xy / vec2f(textureDimensions(HistoryColor));
     let radius = length((uv - 0.5) * 2.0);
     let vignette = 1.0 - 0.15 * smoothstep(0.45, 1.41, radius);

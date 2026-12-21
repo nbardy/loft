@@ -70,7 +70,7 @@ pub fn run(session: &mut Session, scene: &Path, step: &StepSpec) -> Result<StepO
     let res = step.args.get("res").and_then(Value::as_u64).unwrap_or(256) as usize;
     let overrides = step.args.get("set").map(parse_overrides).unwrap_or_default();
     let out_rel = step.args.get("out").and_then(Value::as_str).map(str::to_owned)
-        .unwrap_or_else(|| format!("{}.png", step.id));
+        .unwrap_or_else(|| format!("{}.webp", step.id));
     let out_path = session.resolve_out(&out_rel);
 
     let (u_ax, v_ax) = match axis {
@@ -298,7 +298,7 @@ pub fn run(session: &mut Session, scene: &Path, step: &StepSpec) -> Result<StepO
         }
     }
 
-    loft_cli::write_png(&out_path, (res as u32, res as u32), &rgba)?;
+    crate::render::write_still(&out_path, (res as u32, res as u32), &rgba)?;
     Ok(StepOutcome {
         id: step.id.clone(),
         tool: step.tool.clone(),

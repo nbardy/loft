@@ -1,0 +1,13 @@
+// Bind SpringLag as an array of SpringSample. Use at least two samples
+// per track. Offsets are vectors in the target's original world space.
+struct SpringSample { offset:vec4f, rate:vec4f }
+fn spring_offset(track:u32,t:f32,hz:f32,count:u32)->vec3f {
+    let clock=clamp(t*hz,0.,f32(count-1u));
+    let j=min(count-2u,u32(clock));
+    let u=clock-f32(j);
+    let i=track*count+j;
+    let a=SpringLag[i];
+    let b=SpringLag[i+1u];
+    return mix(a.offset.xyz,b.offset.xyz,u*u*(3.-2.*u))
+        +(u*(1.-u)/hz)*((1.-u)*a.rate.xyz-u*b.rate.xyz);
+}

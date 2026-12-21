@@ -1,0 +1,26 @@
+# Row-major periodic sheet without a duplicated seam. point.xyz is the
+# deformed position, point.w the positive area belonging to this sample.
+# light.rgb is incident power per unit area. spread() returns the three
+# Gaussian radii in world units and an enable flag. The first direction
+# is cyclic and the second has sealed ends. Each step preserves the
+# area-weighted integral and the range of the incident radiance.
+pub struct SheetPoint { point:v4, light:v4 }
+pub struct SheetKernel { around:v4, along:v4 }
+pub struct SheetColour { rgb:v4 }
+pub schedule scatter_sheet(width,height,spread) {
+  table(SheetSums,row: SheetKernel,capacity: width * height)
+  table(SheetRim,row: SheetColour,capacity: width * height)
+  table(SheetBlur,row: SheetColour,capacity: width * height)
+  pass normalise_sheet reads [FrameUniform,SheetPoints] writes [SheetSums] {
+    dispatch("scatter_measure.wgsl","measure",(width*height+63)/64,
+      width: width,spread: spread,common: "scatter_sheet.wgsl")
+  }
+  pass around_sheet reads [FrameUniform,SheetPoints,SheetSums] writes [SheetRim] {
+    dispatch("scatter_around.wgsl","around",(width*height+63)/64,
+      width: width,spread: spread,common: "scatter_sheet.wgsl",step: "scatter_step.wgsl")
+  }
+  pass along_sheet reads [FrameUniform,SheetPoints,SheetSums,SheetRim] writes [SheetBlur] {
+    dispatch("scatter_along.wgsl","along",(width*height+63)/64,
+      width: width,spread: spread,common: "scatter_sheet.wgsl",step: "scatter_step.wgsl")
+  }
+}

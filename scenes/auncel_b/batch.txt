@@ -1,0 +1,6 @@
+# batch 8: final clips, part 2: spill leaning across the view, travel with the final band, game stills
+fin2_spill_wide 640x400 0 128 8 wide --set act=4
+fin2_spill_game5 1280x800 5 1 1 game --set act=4
+fin2_spill_game75 1280x800 7.5 1 1 game --set act=4
+fin2_travel_wide 640x400 0 208 8 wide --set act=1
+fin2_travel_game 1280x800 6 1 1 game --set act=1

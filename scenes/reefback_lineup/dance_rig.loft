@@ -1,0 +1,469 @@
+# The Reefback lineup's dance rig: the 64-count, 120 BPM routine of examples/bosses/crab_lineup.ts (`DANCE`),
+# its attacks' counts (`ATTACK_COUNTS`), the formations and cameras of examples/bosses/lineup_shots.ts, ported 1-to-1
+# as closed forms of the clock. Every channel is a cyclic track of keys (src/spacetime/routine.ts, recovered from git
+# 33cdcbf7^): the last key's value plus, per key, an eased step arriving on its count; a step whose move starts
+# before the loop also runs a period later, so the loop closes by construction.
+#
+# Members, left to right as the camera sees them: 0 fiddler, 1 mask, 2 islander (the centre), 3 bruiser, 4 stilt.
+# World axes: x toward the camera (each crab faces +x), y up from still water, z the camera's left (= a crab's right).
+#
+# Channel contract for the crab modules (`<name>_sdf(p, t, pose_y, lean_z, roll, yaw, claw_lift, claw_out,
+# small_lift, slam_phase, click_phase)`):
+#   member_pos_xz      world (x, z) of the crab's origin: formation place + the attacks' fore-aft body shift
+#   member_pose_y      units the body rises over its ride (1.35): groove + level + solo rise + slam/grab sink + thud
+#   member_lean_z      units the body sways onto its own right (+z): lean x size.lean 0.8
+#   member_roll        radians about the crab's +x; positive dips the right flank (+z): lean x 0.14 + slam roll
+#   member_yaw         radians the crab has turned to its right from facing +x (the chorus quarter turn)
+#   member_claw_lift   great claw (crusher, +z) wrist offset UP from the crab's own rest wrist, in arm spans (4.9)
+#   member_claw_out    great claw wrist offset OUT from its own side, arm spans
+#   member_small_lift  small claw (cutter, -z) wrist offset up, arm spans (includes the Grab and the Throw)
+#   member_slam_phase  Claw Crush: 0 idle, 0..1 wind-up, 1..2 strike (lands at 2 on count 12), 2..3 settle, then 0
+#   member_click_phase -1 fingers flung wide .. 0 the crab's own gape .. +1 snapped shut: gape = own * (1 - phase)
+
+pub const BPM = 120.0
+# Seconds in a count (beat), a 4/4 bar, the loop (sixteen bars, 64 counts).
+pub const BEAT = 0.5
+pub const BAR = 2.0
+pub const PERIOD = 32.0
+pub const COUNTS = 64.0
+# ATTACK_COUNTS: the slam lands, the grips close, every boat is let go, the boats come down behind the group.
+pub const SLAM_COUNT = 12.0
+pub const GRIP_COUNT = 22.0
+pub const RELEASE_COUNT = 24.0
+pub const LANDS_COUNT = 30.0
+
+# Formation ids for `place_of`: 0 V, 1 line, 2 diagonal, 3 diagonalLeft, 4 + k solo k.
+pub const FORM_V = 0
+pub const FORM_LINE = 1
+pub const FORM_DIAGONAL = 2
+
+# Claw aims (forward, up, out from its own side) in arm spans, from crab_lineup.ts.
+const UP = [0.2, 0.76, 0.12]
+const OUT = [0.2, 0.28, 0.76]
+const LOW = [0.45, 0.05, 0.6]
+const HIGH_OUT = [0.1, 0.55, 0.85]
+const CROWN = [0.15, 0.72, 0.3]
+
+# Routine sizes (`size`): the groove's depth, sway and roll of a lean of 1, rise of a level of 1.
+const BOUNCE = 0.35
+const LEAN_SWAY = 0.8
+const LEAN_ROLL = 0.14
+
+# Seconds into the loop, 0 .. PERIOD.
+pub fn loop_t(t: f) -> f = t - floor(t / PERIOD) * PERIOD
+
+# Seconds since the slam landed on count 12 (negative before it, in this loop).
+pub fn slam_since(t: f) -> f = loop_t(t) - SLAM_COUNT * BEAT
+
+# ---- eases (src/geom/lively.ts) ----
+fn sio2(x: f) -> f {
+  let c = clamp(x, 0.0, 1.0)
+  let a = 2.0 * c
+  let b = 2.0 - 2.0 * c
+  select(1.0 - 0.5 * b * b, 0.5 * a * a, c < 0.5)
+}
+fn sio4(x: f) -> f {
+  let c = clamp(x, 0.0, 1.0)
+  let a = 2.0 * c
+  let b = 2.0 - 2.0 * c
+  select(1.0 - 0.5 * b * b * b * b, 0.5 * a * a * a * a, c < 0.5)
+}
+# Struck: leaves the wrong way (to -0.1 a third of the way), arrives at speed and stops (`anticipated`, back 1.7).
+fn anticipated(x: f) -> f {
+  let c = clamp(x, 0.0, 1.0)
+  c * c * (2.7 * c - 1.7)
+}
+fn slow_in2(x: f) -> f {
+  let c = clamp(x, 0.0, 1.0)
+  c * c
+}
+fn slow_out2(x: f) -> f {
+  let c = 1.0 - clamp(x, 0.0, 1.0)
+  1.0 - c * c
+}
+
+# ---- key progress (0 before its move, 1 from its arrival), each with its copy a period later ----
+# The group's manner: a key arrives over 0.15 s, eased with power 4 (`manner: { arrive: 0.15, snap: 4 }`).
+fn k4(u: f, at: f) -> f {
+  let s = at * BEAT - 0.15
+  sio4((u - s) / 0.15) + sio4((u - PERIOD - s) / 0.15)
+}
+# A key with `over` counts (travels and turns): power 2 over the whole count span.
+fn ko(u: f, at: f, over: f) -> f {
+  let lead = over * BEAT
+  let s = at * BEAT - lead
+  sio2((u - s) / lead) + sio2((u - PERIOD - s) / lead)
+}
+# A struck key (`hit`): anticipated over 0.13 s (four frames at 30 a second).
+fn ks(u: f, at: f) -> f {
+  let s = at * BEAT - 0.13
+  anticipated((u - s) / 0.13) + anticipated((u - PERIOD - s) / 0.13)
+}
+# An aim given from rest jumps at the start of its move (unseen: the claw is at its own rest then).
+fn kj(u: f, at: f, lead: f) -> f = select(0.0, 1.0, u >= at * BEAT - lead)
+
+fn is_m(m: f, k: f) -> f = select(0.0, 1.0, abs(m - k) < 0.5)
+
+# ---- the formations (lineup_shots.ts `PLACES`), world (x, z) ----
+# V:        [-16,30] [-8,15] [0,0] [-8,-12] [-16,-24]   (left wing 3 wider: the samurai's low face clears the claw)
+# line:     [-8,26] [-2,13] [0,0] [-2,-13] [-8,-26]     (a shallow arc 13 apart, its ends 8 back)
+# diagonal: [0,18] [-6,9] [-12,0] [-18,-9] [-24,-18]    (each next member 6 back, 9 to the right)
+# diagonalLeft: the diagonal slid 4 to the camera's left; solo k: the diagonal with member k stepped 8 forward.
+fn place_f(form: f, m: f) -> v2 {
+  let a = abs(m - 2.0)
+  let v = [-8.0 * a, select(12.0, 15.0, m < 2.0) * (2.0 - m)]
+  let ln = [-2.0 * a * a, 13.0 * (2.0 - m)]
+  let dg = [-6.0 * m, 18.0 - 9.0 * m]
+  let solo = select(0.0, 8.0, abs(form - 4.0 - m) < 0.5)
+  var p = dg + [solo, select(0.0, 4.0, abs(form - 3.0) < 0.5)]
+  p = select(p, ln, abs(form - 1.0) < 0.5)
+  select(p, v, form < 0.5)
+}
+pub fn place_of(form: u, member: u) -> v2 = place_f(f32(form), f32(member))
+
+# ---- Claw Crush (onTheBeat: windup 3 counts - 0.3 s, strike 0.3 s, landing on count 12; settle 1.8 s) ----
+const SLAM_WINDUP_START = 4.5
+const SLAM_STRIKE_START = 5.7
+const SLAM_LAND = 6.0
+const SLAM_SETTLE = 1.8
+
+fn slam_phase_u(u: f) -> f {
+  let a = clamp((u - SLAM_WINDUP_START) / 1.2, 0.0, 1.0)
+  let s = clamp((u - SLAM_STRIKE_START) / 0.3, 0.0, 1.0)
+  let st = clamp((u - SLAM_LAND) / SLAM_SETTLE, 0.0, 1.0)
+  let live = select(0.0, 1.0, u >= SLAM_WINDUP_START && u < SLAM_LAND + SLAM_SETTLE)
+  (a + s + st) * live
+}
+# The body's lean into the slam (rig.ts `leanAt`): -0.6 reared back at the end of the wind-up (snap 4), 1 driven
+# into the slam (slow in), eased back to 0 over the settle.
+fn slam_lean_u(u: f) -> f {
+  let a = (u - SLAM_WINDUP_START) / 1.2
+  let s = (u - SLAM_STRIKE_START) / 0.3
+  let st = (u - SLAM_LAND) / SLAM_SETTLE
+  mix(mix(0.0, -0.6, sio4(a)), 1.0, slow_in2(s)) * (1.0 - sio2(st))
+}
+# The thud: drops 0.45 at contact and springs back once and a half (impact at 2 Hz, damping 0.3).
+fn slam_thud_u(u: f) -> f {
+  let a = u - SLAM_LAND
+  let w = 12.566371
+  let spring = exp(-0.3 * w * a) * cos(w * 0.9539392 * a)
+  select(0.0, -0.45 * spring, a >= 0.0 && a < 4.0)
+}
+
+# ---- the Grab and the Throw (onTheBeat: windup 0.35, reach 0.65, close 0.22 -> grip on count 22; hold to the
+# release on count 24 with one squeeze; stroke 0.3, follow 0.25, release 1.0) ----
+const GRAB_START = 9.78
+const GRAB_POSTURE = 10.13
+const GRAB_TOUCH = 10.78
+const GRIP = 11.0
+const STROKE = 11.7
+const RELEASE = 12.0
+const FOLLOW = 12.25
+const GRAB_HOME = 13.0
+
+fn seg(u: f, a: f, b: f) -> f = sio2((u - a) / (b - a))
+
+# The cutter's wrist offset up (arm spans 4.9): rises 3.3 over its shoulder into posture; draws back then down onto
+# the hull (4.2 out, 1.0 down); carried on an arc (lift 2.0) to the wind-back place (2.15 up); whipped over the head
+# (uniform acceleration through the 0.3 s stroke); follows through; home.
+fn grab_lift_u(u: f) -> f {
+  var y = 0.67 * seg(u, GRAB_START, GRAB_POSTURE)
+  y = y - 0.87 * anticipated((u - GRAB_POSTURE) / (GRAB_TOUCH - GRAB_POSTURE))
+  let carry = clamp((u - GRIP) / (STROKE - GRIP), 0.0, 1.0)
+  y = y + 0.43 * sio2(carry) + 0.41 * sin(3.14159265 * carry)
+  y = y + 0.87 * slow_in2((u - STROKE) / (RELEASE - STROKE))
+  y = y + 0.1 * slow_out2((u - RELEASE) / (FOLLOW - RELEASE))
+  y - 1.2 * seg(u, FOLLOW, GRAB_HOME)
+}
+# The body through the Grab (numbers.ts stance.grab / stance.throw): [fore-aft x, rise y] keyed at the beats.
+fn grab_body_u(u: f) -> v2 {
+  var b = [-0.25, -0.2] * seg(u, GRAB_START, GRAB_POSTURE)
+  b = b + [0.75, 0.05] * seg(u, GRAB_POSTURE, GRAB_TOUCH)
+  b = b + [-0.7, -0.15] * seg(u, GRIP, 11.6)
+  b = b + [0.5, 0.2] * seg(u, 11.6, STROKE)
+  b = b + [-1.0, 0.3] * seg(u, STROKE, RELEASE)
+  b + [0.7, -0.2] * seg(u, RELEASE, GRAB_HOME)
+}
+
+# ---- each soloist's own dance (members 0, 1, 3, 4; the islander's solo is scored) ----
+# Window: 0.75 count before its first accent to a count after its last, eased over 0.25 s at each end.
+fn solo_first(m: f) -> f = 48.0 + 2.0 * m
+fn soloing_u(m: f, u: f) -> f {
+  let has = 1.0 - is_m(m, 2.0)
+  let from = (solo_first(m) - 0.75) * BEAT
+  let to = (solo_first(m) + 2.0) * BEAT
+  has * sio2((u - from) / 0.25) * (1.0 - sio2((u - (to - 0.25)) / 0.25))
+}
+# Its own manner (the base temper: arrive 0.25 s, hold 0, leave 0.25 s, snap 2): a wave on each of its two accents.
+fn bump(u: f, a: f) -> f = sio2((u - (a - 0.25)) / 0.25) - sio2((u - a) / 0.25)
+fn solo_wave(m: f, u: f) -> f = bump(u, solo_first(m) * BEAT) + bump(u, (solo_first(m) + 1.0) * BEAT)
+fn solo_swing(m: f, u: f) -> f = bump(u, solo_first(m) * BEAT) - bump(u, (solo_first(m) + 1.0) * BEAT)
+
+# ---- the score's tracks ----
+fn score_level(m: f, u: f) -> f {
+  let odd = is_m(m, 1.0) + is_m(m, 3.0)
+  let l30 = 1.0 - 2.0 * odd
+  let s2 = is_m(m, 2.0)
+  var x = 1.0 - k4(u, 1.0) - 0.6 * k4(u, 8.0) + 0.6 * k4(u, 13.0)
+  # The chorus motif on 16, 18 (and 26, 28): punch up and rise, then drop low.
+  x = x + k4(u, 16.0) - 1.5 * k4(u, 17.0) + 1.5 * k4(u, 18.0) - 1.5 * k4(u, 19.0)
+  x = x + 1.5 * k4(u, 26.0) - 1.5 * k4(u, 27.0) + 1.5 * k4(u, 28.0) - 1.5 * k4(u, 29.0)
+  # 30: its halves on two levels (outer pair and centre up, the other two low); 31 all drop; 32 up.
+  x = x + (l30 + 0.5) * k4(u, 30.0) + (-1.0 - l30) * k4(u, 31.0) + k4(u, 32.0)
+  x = x + k4(u, 38.0) - 1.5 * k4(u, 39.0) + 1.5 * k4(u, 40.0) - 1.5 * k4(u, 41.0) + 0.5 * k4(u, 42.0) - k4(u, 43.0)
+  # 44: a canon down the line, half a count apart.
+  x = x + 2.0 * k4(u, 44.0 + 0.5 * m)
+  x = x - k4(u, 47.0) - 0.3 * k4(u, 48.0) + 0.9 * s2 * k4(u, 52.0) + (0.3 - 0.9 * s2) * k4(u, 58.0)
+  # 62: the button, struck.
+  x + ks(u, 62.0)
+}
+fn score_lean(m: f, u: f) -> f {
+  let s2 = is_m(m, 2.0)
+  # 47 is a mirror about the centre: the left pair lean +1, the centre none, the right pair -1.
+  let mir = select(-1.0, 1.0, m < 1.5) * (1.0 - s2)
+  var x = k4(u, 2.0) - 2.0 * k4(u, 3.0) + k4(u, 4.0)
+  x = x + k4(u, 17.0) - k4(u, 18.0) - k4(u, 19.0) + k4(u, 26.0) + k4(u, 27.0) - k4(u, 28.0) - k4(u, 29.0) + k4(u, 30.0)
+  x = x + k4(u, 39.0) - k4(u, 40.0) - k4(u, 41.0) + k4(u, 42.0)
+  x = x + mir * (k4(u, 47.0) - k4(u, 48.0))
+  x + s2 * (-0.6 * k4(u, 52.0) + 0.6 * ko(u, 54.0, 1.0))
+}
+fn score_face(m: f, u: f) -> f {
+  # 40: the chorus's quarter turn (TURN 0.4 rad to the right); 42 back. The islander turns 0.4 for its solo.
+  0.4 * (ko(u, 40.0, 1.0) - ko(u, 42.0, 1.0)) + is_m(m, 2.0) * 0.4 * (ko(u, 52.0, 1.0) - ko(u, 54.0, 1.0))
+}
+# Great claw: weight 0 at its own rest .. 1 at the aim.
+fn claw_weight(m: f, u: f) -> f {
+  1.0 - k4(u, 1.0) + k4(u, 16.0) - k4(u, 31.0) + k4(u, 38.0) - k4(u, 43.0) + k4(u, 44.0 + 0.5 * m) - k4(u, 58.0) + ks(u, 62.0)
+}
+fn claw_aim(m: f, u: f) -> rgb {
+  let s2 = is_m(m, 2.0)
+  let odd = is_m(m, 1.0) + is_m(m, 3.0)
+  let a62 = UP + (CROWN - UP) * s2
+  let a30 = UP + (LOW - UP) * odd
+  let a48 = LOW + (HIGH_OUT - LOW) * s2
+  var a = a62 + (UP - a62) * kj(u, 16.0, 0.15)
+  a = a + (LOW - UP) * (k4(u, 17.0) - k4(u, 18.0) + k4(u, 19.0) - k4(u, 26.0) + k4(u, 27.0) - k4(u, 28.0) + k4(u, 29.0))
+  a = a + (a30 - LOW) * k4(u, 30.0) + (UP - a30) * kj(u, 38.0, 0.15)
+  a = a + (LOW - UP) * (k4(u, 39.0) - k4(u, 40.0) + k4(u, 41.0)) + (OUT - LOW) * k4(u, 42.0)
+  a = a + (UP - OUT) * kj(u, 44.0 + 0.5 * m, 0.15) + (OUT - UP) * k4(u, 47.0) + (LOW - OUT) * k4(u, 48.0)
+  a = a + (HIGH_OUT - LOW) * s2 * k4(u, 52.0)
+  a + (a62 - a48) * kj(u, 62.0, 0.13)
+}
+# Small claw: every scored aim is OUT (42, 47, the button), rest between.
+fn small_weight(u: f) -> f = 1.0 - k4(u, 1.0) + k4(u, 42.0) - k4(u, 43.0) + k4(u, 47.0) - k4(u, 48.0) + ks(u, 62.0)
+
+# 1 while the struck button holds dead still (counts 62 .. 64.5, across the seam): the groove stops.
+fn still_u(u: f) -> f = select(0.0, 1.0, u >= 62.0 * BEAT || u < 0.25)
+# The groove: the knees go down on every count, a squared cosine, stopped while a struck pose holds.
+fn groove_u(u: f) -> f {
+  let c = 0.5 * (cos(u / BEAT * 6.2831853) + 1.0)
+  -BOUNCE * c * c * (1.0 - still_u(u))
+}
+
+# ---- clicks: each snap opens over a quarter count before it and snaps shut in two frames at 30 a second ----
+const CLICK_SNAP = 0.0666667
+const CLICK_OPEN = 0.125
+fn snap_open(u: f, c: f) -> f {
+  let s = c * BEAT
+  sio2((u - (s - CLICK_SNAP - CLICK_OPEN)) / CLICK_OPEN) - anticipated((u - (s - CLICK_SNAP)) / CLICK_SNAP)
+}
+# A run of snaps (snaps closer than a count merge): the score's from the first opening to 0.1 s after the last snap,
+# let go over the 0.15 s after that.
+fn run_w(u: f, first: f, last: f) -> f {
+  let from = first * BEAT - CLICK_SNAP - CLICK_OPEN
+  let to = last * BEAT + 0.25
+  sio2((u - from) / CLICK_OPEN) - sio2((u - (to - 0.15)) / 0.15)
+}
+fn click_open(m: f, u: f) -> f {
+  let p13 = is_m(m, 1.0) + is_m(m, 3.0)
+  # The verse: a click on every off-beat.
+  var o = snap_open(u, 1.5) + snap_open(u, 2.5) + snap_open(u, 3.5) + snap_open(u, 4.5) + snap_open(u, 5.5) + snap_open(u, 6.5) + snap_open(u, 7.5)
+  # A run of four into the slam.
+  o = o + snap_open(u, 10.0) + snap_open(u, 10.5) + snap_open(u, 11.0) + snap_open(u, 11.5)
+  # The chorus motif's doubles.
+  o = o + snap_open(u, 17.0) + snap_open(u, 17.5) + snap_open(u, 19.0) + snap_open(u, 19.5)
+  o = o + snap_open(u, 27.0) + snap_open(u, 27.5) + snap_open(u, 29.0) + snap_open(u, 29.5)
+  o = o + p13 * (snap_open(u, 30.0) + snap_open(u, 30.5))
+  o = o + snap_open(u, 39.0) + snap_open(u, 39.5) + snap_open(u, 41.0) + snap_open(u, 41.5) + snap_open(u, 42.0) + snap_open(u, 42.5)
+  # Each soloist's own figure.
+  o = o + is_m(m, 0.0) * (snap_open(u, 48.5) + snap_open(u, 49.0) + snap_open(u, 49.5))
+  o = o + is_m(m, 1.0) * (snap_open(u, 50.0) + snap_open(u, 51.0))
+  o = o + is_m(m, 2.0) * (snap_open(u, 52.0) + snap_open(u, 52.5) + snap_open(u, 53.0))
+  o = o + is_m(m, 3.0) * (snap_open(u, 54.0) + snap_open(u, 54.5) + snap_open(u, 55.5))
+  o = o + is_m(m, 4.0) * (snap_open(u, 56.0) + snap_open(u, 56.5) + snap_open(u, 57.0) + snap_open(u, 57.5))
+  # Off-beats back into the V and a run into the button on 62.
+  o + snap_open(u, 58.5) + snap_open(u, 59.5) + snap_open(u, 60.0) + snap_open(u, 60.5) + snap_open(u, 61.0) + snap_open(u, 61.5)
+}
+fn click_weight(m: f, u: f) -> f {
+  let p13 = is_m(m, 1.0) + is_m(m, 3.0)
+  var w = run_w(u, 1.5, 1.5) + run_w(u, 2.5, 2.5) + run_w(u, 3.5, 3.5) + run_w(u, 4.5, 4.5) + run_w(u, 5.5, 5.5) + run_w(u, 6.5, 6.5) + run_w(u, 7.5, 7.5)
+  w = w + run_w(u, 10.0, 11.5) + run_w(u, 17.0, 17.5) + run_w(u, 19.0, 19.5) + run_w(u, 27.0, 27.5)
+  # The pair low on 30 run their 29 doubles straight into their 30 doubles.
+  w = w + mix(run_w(u, 29.0, 29.5), run_w(u, 29.0, 30.5), p13)
+  w = w + run_w(u, 39.0, 39.5) + run_w(u, 41.0, 42.5)
+  w = w + is_m(m, 0.0) * run_w(u, 48.5, 49.5) + is_m(m, 1.0) * (run_w(u, 50.0, 50.0) + run_w(u, 51.0, 51.0))
+  w = w + is_m(m, 2.0) * run_w(u, 52.0, 53.0) + is_m(m, 3.0) * (run_w(u, 54.0, 54.5) + run_w(u, 55.5, 55.5))
+  w = w + is_m(m, 4.0) * run_w(u, 56.0, 57.5)
+  w + run_w(u, 58.5, 58.5) + run_w(u, 59.5, 61.5)
+}
+
+# ---- the channels ----
+pub fn member_pos_xz(member: u, t: f) -> v2 {
+  let m = f32(member)
+  let u = loop_t(t)
+  let v = place_f(0.0, m)
+  let ln = place_f(1.0, m)
+  let dg = place_f(2.0, m)
+  var p = v + (ln - v) * ko(u, 8.0, 4.0) + (dg - ln) * ko(u, 38.0, 4.0)
+  # 42, 43: the travel in step, slid 4 to the camera's left and back.
+  p = p + [0.0, 4.0] * (ko(u, 42.0, 1.0) - ko(u, 43.0, 1.0))
+  # 48 .. 56: each soloist steps 8 forward out of the diagonal (and back as the next steps out).
+  let solo = is_m(m, 0.0) * ko(u, 48.0, 1.0) + (is_m(m, 1.0) - is_m(m, 0.0)) * ko(u, 50.0, 1.0) + (is_m(m, 2.0) - is_m(m, 1.0)) * ko(u, 52.0, 1.0) + (is_m(m, 3.0) - is_m(m, 2.0)) * ko(u, 54.0, 1.0) + (is_m(m, 4.0) - is_m(m, 3.0)) * ko(u, 56.0, 1.0) - is_m(m, 4.0) * ko(u, 62.0, 4.0)
+  p = p + [8.0, 0.0] * solo + (v - dg) * ko(u, 62.0, 4.0)
+  # The attacks move the body fore and aft: Claw Crush coils back 0.45 and drives 0.6 toward its disc; the Grab and
+  # the Throw lean to the ship and drive back over the head. Every member at once (heading 0 in the line).
+  let sl = slam_lean_u(u)
+  let shift = select(0.75 * sl, 0.6 * sl, sl > 0.0) + grab_body_u(u).x
+  p + [shift, 0.0]
+}
+
+pub fn member_pose_y(member: u, t: f) -> f {
+  let m = f32(member)
+  let u = loop_t(t)
+  let solo = soloing_u(m, u) * 0.55 * solo_wave(m, u)
+  # Claw Crush: the wind-up sinks 0.35, the strike rises 0.3 at its middle and lands 0.25 low, then the thud.
+  let a = (u - SLAM_WINDUP_START) / 1.2
+  let s = (u - SLAM_STRIKE_START) / 0.3
+  let sc = clamp(s, 0.0, 1.0)
+  let slam = mix(-0.35 * sio4(a), -0.25, slow_in2(s)) * (1.0 - sio2((u - SLAM_LAND) / SLAM_SETTLE)) + 0.3 * sin(3.14159265 * sc) * select(0.0, 1.0, s < 1.0)
+  groove_u(u) + score_level(m, u) + solo + slam + slam_thud_u(u) + grab_body_u(u).y
+}
+
+fn side_u(m: f, u: f) -> f = score_lean(m, u) + soloing_u(m, u) * 0.6 * solo_swing(m, u)
+
+pub fn member_lean_z(member: u, t: f) -> f {
+  let m = f32(member)
+  LEAN_SWAY * side_u(m, loop_t(t))
+}
+
+pub fn member_roll(member: u, t: f) -> f {
+  let m = f32(member)
+  let u = loop_t(t)
+  # The slam leans the body toward its disc (front-right): 0.14 rad a unit of the slam's lean.
+  LEAN_ROLL * side_u(m, u) + 0.14 * slam_lean_u(u)
+}
+
+pub fn member_yaw(member: u, t: f) -> f {
+  let m = f32(member)
+  let u = loop_t(t)
+  score_face(m, u) + soloing_u(m, u) * 0.06 * solo_swing(m, u)
+}
+
+# The great claw in Claw Crush (offsets from rest, arm spans): the wind-up rises 7.8 (1.59 spans; snap 4), the
+# strike drives down onto the disc 10 ahead and 1.5 right (wrist 0.35 below rest, 0.16 in), held 0.45 s, let go
+# over the rest of the settle.
+fn slam_env_u(u: f) -> f {
+  let live = select(0.0, 1.0, u >= SLAM_WINDUP_START && u < SLAM_LAND + SLAM_SETTLE)
+  live * (1.0 - sio2((u - 6.45) / 1.35))
+}
+fn slam_claw_u(u: f) -> v2 {
+  let up = 1.59 * sio4((u - SLAM_WINDUP_START) / 1.2)
+  let k = slow_in2((u - SLAM_STRIKE_START) / 0.3)
+  [mix(up, -0.35, k), -0.16 * k]
+}
+
+pub fn member_claw_lift(member: u, t: f) -> f {
+  let m = f32(member)
+  let u = loop_t(t)
+  let so = soloing_u(m, u)
+  let scored = claw_weight(m, u) * (1.0 - so) * claw_aim(m, u).y + so * (0.49 * solo_wave(m, u) + 0.163)
+  mix(scored, slam_claw_u(u).x, slam_env_u(u))
+}
+
+pub fn member_claw_out(member: u, t: f) -> f {
+  let m = f32(member)
+  let u = loop_t(t)
+  let so = soloing_u(m, u)
+  let scored = claw_weight(m, u) * (1.0 - so) * claw_aim(m, u).z + so * (0.204 * solo_wave(m, u) + 0.184 * solo_swing(m, u))
+  mix(scored, slam_claw_u(u).y, slam_env_u(u))
+}
+
+pub fn member_small_lift(member: u, t: f) -> f {
+  let m = f32(member)
+  let u = loop_t(t)
+  let so = soloing_u(m, u)
+  # The small claw answers the great one a lag (0.25 s) late in a solo.
+  let answer = solo_wave(m, u - 0.25)
+  small_weight(u) * (1.0 - so) * OUT.y + so * (0.35 * answer + 0.1) + grab_lift_u(u)
+}
+
+pub fn member_slam_phase(member: u, t: f) -> f = slam_phase_u(loop_t(t))
+
+pub fn member_click_phase(member: u, t: f) -> f {
+  let m = f32(member)
+  let u = loop_t(t)
+  clamp(click_weight(m, u), 0.0, 1.0) * (1.0 - 2.0 * clamp(click_open(m, u), 0.0, 1.0))
+}
+
+# ---- the cameras (lineup_shots.ts): GROUP.wide `raised(front, z, height, distance, pitch, fovY)` and SINGLE ----
+# Shot ids: 0 the wide edit at t; 1 V, 2 line, 3 lineLow, 4 lineClose, 5 diagonal, 6 diagonalIn; 7 + k solo k's
+# single; 12 the islander's face on 33.
+fn raised_eye(z: f, height: f, distance: f) -> rgb = [distance, height, z]
+fn raised_aim(z: f, height: f, distance: f, pitch_deg: f) -> v4 {
+  let p = pitch_deg * 0.017453293
+  v4([distance - 10.0 * cos(p), height - 10.0 * sin(p), z], 0.8)
+}
+# SINGLE: distance and aim height per variant (fiddler 26/3.2, mask 31/3.4, islander 30/3.4, bruiser 30/3.4, stilt
+# 40/5.8); eye 1.2 distances in front at height 3, aimed 1.5 above `aim`, fovY 0.4.
+fn single_d(k: f) -> v2 {
+  var d = [30.0, 3.4]
+  d = select(d, [26.0, 3.2], k < 0.5)
+  d = select(d, [31.0, 3.4], abs(k - 1.0) < 0.5)
+  select(d, [40.0, 5.8], k > 3.5)
+}
+fn lens_eye(id: f) -> rgb {
+  var e = raised_eye(3.0, 20.0, 34.0)
+  e = select(e, raised_eye(0.0, 24.0, 40.0), abs(id - 2.0) < 0.5 || abs(id - 3.0) < 0.5)
+  e = select(e, raised_eye(0.0, 22.0, 44.0), abs(id - 4.0) < 0.5)
+  e = select(e, raised_eye(9.0, 20.0, 30.0), abs(id - 5.0) < 0.5)
+  e = select(e, raised_eye(9.0, 20.0, 28.0), abs(id - 6.0) < 0.5)
+  let k = select(id - 7.0, 2.0, id > 11.5)
+  let at = select(place_f(4.0 + k, k), place_f(1.0, 2.0), id > 11.5)
+  let d = single_d(k)
+  select(e, [at.x + 1.2 * d.x, 3.0, at.y], id > 6.5)
+}
+fn lens_aim(id: f) -> v4 {
+  var a = raised_aim(3.0, 20.0, 34.0, 15.0)
+  a = select(a, raised_aim(0.0, 24.0, 40.0, 17.0), abs(id - 2.0) < 0.5 || abs(id - 3.0) < 0.5)
+  a = select(a, raised_aim(0.0, 22.0, 44.0, 13.0), abs(id - 4.0) < 0.5)
+  a = select(a, raised_aim(9.0, 20.0, 30.0, 22.0), abs(id - 5.0) < 0.5)
+  a = select(a, raised_aim(9.0, 20.0, 28.0, 22.0), abs(id - 6.0) < 0.5)
+  let k = select(id - 7.0, 2.0, id > 11.5)
+  let at = select(place_f(4.0 + k, k), place_f(1.0, 2.0), id > 11.5)
+  let d = single_d(k)
+  select(a, v4([at.x, d.y + 1.5, at.y], 0.4), id > 6.5)
+}
+# The edit, in counts: open (V -> line, 4..8), throw (lineLow -> lineClose, 16..26), face (33), chorus (line ->
+# diagonalIn, 34..46), solos (48 + 2k), button (diagonal -> V, 58..62), each move eased in and out (square).
+fn edit_shot(u: f) -> v4 {
+  let c = u / BEAT
+  var s = v4(1.0, 2.0, 4.0, 8.0)
+  s = select(s, v4(3.0, 4.0, 16.0, 26.0), c >= 16.0)
+  s = select(s, v4(12.0, 12.0, 33.0, 34.0), c >= 33.0)
+  s = select(s, v4(2.0, 6.0, 34.0, 46.0), c >= 34.0)
+  let k = floor((c - 48.0) / 2.0)
+  s = select(s, v4(7.0 + k, 7.0 + k, 48.0, 49.0), c >= 48.0)
+  select(s, v4(5.0, 1.0, 58.0, 62.0), c >= 58.0)
+}
+pub fn stage_camera(shot: u, t: f) -> rgb {
+  let u = loop_t(t)
+  let s = edit_shot(u)
+  let e = mix(lens_eye(s.x), lens_eye(s.y), sio2((u / BEAT - s.z) / (s.w - s.z)))
+  select(lens_eye(f32(shot)), e, shot == 0u)
+}
+pub fn stage_camera_aim(shot: u, t: f) -> v4 {
+  let u = loop_t(t)
+  let s = edit_shot(u)
+  let a = mix(lens_aim(s.x), lens_aim(s.y), sio2((u / BEAT - s.z) / (s.w - s.z)))
+  select(lens_aim(f32(shot)), a, shot == 0u)
+}

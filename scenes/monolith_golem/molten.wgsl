@@ -36,5 +36,7 @@ fn socket_ember(p: vec3f,width: f32,side: u32,signals: vec2f) -> vec3f {
   // Closed orbital beds have zero source radiance, including secondary hits.
   let opening = max(.25*signals.x,signals.y);
   if opening<=0. { return vec3f(0); }
-  return (.70*opening)*roar_radiance(molten_eye(p,width,0.,side),signals.y);
+  // Preserve amber in the exposed centre while the colder edge reddens.
+  return opening*(.46*roar_radiance(molten_eye(p,width,0.,side),.34*signals.y)
+       + .58*molten_radiance(1550.)*exp(-dot(p.xy,p.xy)*290.));
 }

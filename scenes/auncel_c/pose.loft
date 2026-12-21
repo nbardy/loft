@@ -1,0 +1,198 @@
+# The Auncel's whole life as pure functions of time.
+#
+# Nothing here keeps state. That is the point: the black reflects the world as
+# it was LAG seconds ago, and a world that is a function of time can be asked
+# for any moment. The reflection twin rows call these same functions at
+# time - LAG (see main.loft and render.loft).
+
+pub const H = 4.0m
+pub const RIM = 0.75m
+pub const SLANT = 4.0697m
+pub const SIN0 = 0.18429
+pub const A0 = 0.18535rad
+pub const PLEATS = 471.0
+pub const HC = 2.667m          # centroid of a hollow cone shell: 2/3 of the height from the tip
+pub const LEAN = 0.41888rad    # 24 degrees during travel
+pub const R_ARC = 1.0848m      # HC * sin(LEAN): radius of each groove arc
+pub const X0 = -4.3392m        # start of travel, so four arcs end at +4.3392
+pub const DISH_DEPTH = 0.10m
+pub const LAG = 2.0s
+pub const CELLAR = -400.0m     # the reflection twins live this far below the arena
+pub const POOL_Y = 0.10m
+pub const ARENA = 30.0m
+pub const PI = 3.14159265
+
+# Timeline (seconds).
+pub const T_TRAVEL = 20.0s
+pub const CYCLE = 7.0s
+pub const RELEAN = 2.5s
+pub const T_SETTLE = 48.0s
+pub const T_RADIUS = 50.0s
+pub const T_UNFOLD = 62.0s
+pub const T_SPILL = 76.0s
+
+pub fn ease(a: f, b: f, t: f) -> f = smootherstep(a, b, t)
+
+# atan2 by a minimax polynomial (error about 1e-5 rad). The builtin atan2
+# passes the checker but panics in the proxy-bound evaluator at this commit.
+pub fn polar(y: f, x: f) -> f {
+  let ax = abs(x)
+  let ay = abs(y)
+  let a = min(ax, ay) / max(max(ax, ay), 0.0000001)
+  let s = a * a
+  let r0 = ((-0.0464964749 * s + 0.15931422) * s - 0.327622764) * s * a + a
+  let r1 = select(r0, 1.5707963 - r0, ay > ax)
+  let r2 = select(r1, 3.14159265 - r1, x < 0.0)
+  select(r2, -r2, y < 0.0)
+}
+pub fn rot2(v: v2, b: f) -> v2 = [v.x * cos(b) - v.y * sin(b), v.x * sin(b) + v.y * cos(b)]
+
+# The slow precession of a lean that never becomes a fall: 0.8 degrees, its
+# direction going round once every 10 s, so the idle repeats every 10 s.
+pub fn precess(t: f) -> v2 = [cos(TAU * t / 10.0), sin(TAU * t / 10.0)] * 0.014
+
+# Tip position (x, z) and tilt vector (x, z) in one v4. Written with select,
+# not if: the proxy search evaluates this over all time at once.
+pub fn pose(t: f) -> v4 {
+  let end_x = X0 + 8.0 * R_ARC
+  let p = precess(t)
+  let idle = [X0, 0.0, p.x, p.y]
+  let k = clamp(floor((t - T_TRAVEL) / CYCLE), 0.0, 3.0)
+  let u = t - T_TRAVEL - CYCLE * k
+  let r = ease(0.0, RELEAN, u)
+  let w = ease(RELEAN, CYCLE, u)
+  let start = X0 + 2.0 * R_ARC * k
+  let lean_x = mix(select(-LEAN, 0.0, k == 0.0), LEAN, r)
+  let tilt = rot2([lean_x, 0.0], PI * w)
+  # The arc is centred on the ground point under the centre of mass, so the
+  # body turns about a vertical line through its own centre of mass and the
+  # tip scores a circle of radius R_ARC round that point.
+  let tip = [start + R_ARC, 0.0] - rot2([R_ARC, 0.0], PI * w)
+  let travel = [tip.x, tip.y, tilt.x, tilt.y]
+  let settle = [end_x, 0.0, mix(-LEAN, 0.0, ease(T_SETTLE, T_RADIUS, t)), 0.0]
+  let theta = 1.309 * (ease(T_RADIUS, T_RADIUS + 3.0, t) - ease(T_UNFOLD - 3.0, T_UNFOLD, t))
+  let swept = rot2([0.0, theta], TAU * ease(T_RADIUS + 3.0, T_UNFOLD - 3.0, t))
+  let radius = [end_x, 0.0, swept.x, swept.y]
+  let late = [end_x, 0.0, p.x * 0.6 * select(0.0, 1.0, t >= T_SPILL), p.y * 0.6 * select(0.0, 1.0, t >= T_SPILL)]
+  select(select(select(select(late, radius, t < T_UNFOLD), settle, t < T_RADIUS), travel, t < T_SETTLE), idle, t < T_TRAVEL)
+}
+
+# Spin about the body's own axis. A rigid turn about a vertical line adds its
+# angle here and rotates the tilt vector by the same angle (conjugation).
+pub fn spin(t: f) -> f {
+  let arcs = clamp(t - T_TRAVEL, 0.0, 4.0 * CYCLE)
+  let k = clamp(floor(arcs / CYCLE), 0.0, 3.0)
+  let travel = PI * (k + ease(RELEAN, CYCLE, arcs - CYCLE * k))
+  let sweep = TAU * ease(T_RADIUS + 3.0, T_UNFOLD - 3.0, t)
+  let unfold = 3.0 * TAU * ease(T_UNFOLD, T_SPILL, t)
+  travel + sweep + unfold + 0.05 * sin(TAU * t / 5.0)
+}
+
+# 0 = cone, 1 = flat disc.
+pub fn unfold(t: f) -> f = ease(T_UNFOLD, T_UNFOLD + 4.0, t) - ease(T_SPILL - 4.0, T_SPILL, t)
+pub fn half_angle(t: f) -> f = mix(A0, 1.5359, unfold(t))
+
+# The climbing wave: a narrow band of opening whose crest climbs tip to rim
+# every 10 s. h is the fraction of the slant from the tip.
+pub fn wave(h: f, t: f) -> f {
+  let c = 0.5 + 0.5 * cos(TAU * (t / 10.0 - h))
+  c * c * c * c * c * c
+}
+
+# Rodrigues rotation by the tilt vector: the axis y leans toward (tx, tz).
+pub fn tilt_apply(v: rgb, tau: v2, sign: f) -> rgb {
+  let theta = length(tau)
+  let k = [tau.y, 0.0, -tau.x] / max(theta, 0.000001)
+  let c = cos(theta)
+  let s = sin(theta) * sign
+  v * c + cross(k, v) * s + k * (dot(k, v) * (1.0 - c))
+}
+pub fn yaw(v: rgb, a: f) -> rgb = [v.x * cos(a) - v.z * sin(a), v.y, v.x * sin(a) + v.z * cos(a)]
+
+# World point -> body frame (apex at the origin, axis +y).
+pub fn to_body(p: rgb, t: f) -> rgb {
+  let q = pose(t)
+  yaw(tilt_apply(p - [q.x, 0.01, q.y], [q.z, q.w], -1.0), -spin(t))
+}
+# Body frame -> world point.
+pub fn from_body(b: rgb, t: f) -> rgb {
+  let q = pose(t)
+  tilt_apply(yaw(b, spin(t)), [q.z, q.w], 1.0) + [q.x, 0.01, q.y]
+}
+
+# The black's centre: where the dish centre would be on the unflattened body.
+# During the Unfolding the body is vertical, so the black simply stays at that
+# height while the cone opens away beneath it.
+pub fn dish_centre(t: f) -> rgb = from_body([0.0, H - 0.06, 0.0], t)
+
+# The dish tilts only in the Spill. Normal of the black, world space.
+pub fn black_normal(t: f) -> rgb {
+  let a = 0.70 * ease(T_SPILL, T_SPILL + 2.0, t)
+  [sin(a) * 0.6, cos(a), sin(a) * 0.8]
+}
+pub fn pour(t: f) -> f = ease(T_SPILL + 1.5, T_SPILL + 4.0, t)
+pub fn pool_radius(t: f) -> f = (ARENA - 1.0) * ease(T_SPILL + 2.0, T_SPILL + 10.0, t)
+
+# The black, as a field. One function serves the Black rows and the shade
+# callback's test for "this hit is the black".
+pub fn black_field(p: rgb, t: f) -> f {
+  let c = dish_centre(t)
+  let n = black_normal(t)
+  let v = p - c
+  let h = dot(v, n)
+  let r = length(v - n * h)
+  let radius = 0.70 * (1.0 - 0.85 * pour(t))
+  let disc = max(abs(h) - 0.008, r - radius)
+  # The pour: a falling sheet from the low lip to the ground, thinning as it runs out.
+  # The normal leans toward (0.6, 0, 0.8), so that side of the disc is the low lip.
+  let lip = c + [0.6, 0.0, 0.8] * (radius * 0.98) + [0.0, -0.02, 0.0]
+  let flow = pour(t) * (1.0 - ease(T_SPILL + 6.0, T_SPILL + 9.0, t))
+  let fall = clamp((lip.y - p.y) / max(lip.y, 0.1), 0.0, 1.0)
+  let path = lip + [0.6, 0.0, 0.8] * (0.9 * sqrt(fall)) - [0.0, lip.y * fall, 0.0]
+  # Halved: the curved path makes the horizontal distance overstate the true one.
+  let stream = 0.5 * (length([p.x - path.x, p.z - path.z]) - 0.07 * flow * (1.0 - 0.5 * fall))
+  let column = select(1000.0, max(stream, max(p.y - lip.y, -p.y)), flow > 0.01)
+  # The level sheet at ankle height.
+  let pr = pool_radius(t)
+  let flat = length([p.x - c.x, p.z - c.z]) - pr
+  let pool = select(1000.0, max(p.y - POOL_Y, max(flat, -p.y - 0.05)), pr > 0.05)
+  min(min(disc, column), pool)
+}
+
+# The trail: four semicircles scored by the tip, all bulging toward -z.
+pub fn groove(x: f, z: f, t: f) -> f {
+  var d = 1000.0
+  for i in 0..4 {
+    let k = f32(i)
+    let start = T_TRAVEL + CYCLE * k
+    let w = ease(start + RELEAN, start + CYCLE, t)
+    let cx = X0 + (2.0 * k + 1.0) * R_ARC
+    let a = polar(z, x - cx)
+    # Angles of the swept part run from -PI (start) toward 0 through -PI/2.
+    let reach = -PI + PI * w
+    let on = a <= reach && a < 0.0
+    let ring = abs(length([x - cx, z]) - R_ARC)
+    let e0 = length([x - (cx - R_ARC), z])
+    let e1 = length([x - (cx - R_ARC * cos(PI * w)), z + R_ARC * sin(PI * w)])
+    let arc = select(min(e0, e1), ring, on)
+    d = min(d, select(1000.0, arc, w > 0.0005))
+  }
+  d
+}
+
+# Birds: 0 crosses straight over the starting dish at t = 6 s (the lag probe);
+# 1 and 2 circle the arena high; 3 crosses low over the Spill.
+pub fn bird_at(i: f, t: f) -> rgb {
+  # Clamped so the field stays bounded over all time (the proxy search needs it).
+  let u0 = clamp(t - 6.0 - 30.0 * floor((t + 9.0) / 30.0), -15.0, 15.0)
+  let probe = [X0 + 3.0 * u0, 5.3, 0.0]
+  let w = TAU * t / select(19.0, 23.0, i > 1.5) + i * 2.1
+  let r = select(7.0, 10.5, i > 1.5)
+  let circling = [r * cos(w), select(8.0, 11.0, i > 1.5), r * sin(w) - 3.0]
+  let u3 = clamp(t - 86.0, -10.0, 10.0)
+  # Behind the body, 2 m up, so from the low Spill camera both the bird and its
+  # mirror image (13 degrees below the horizon) are in frame.
+  let low = [X0 + 8.0 * R_ARC - 3.0 * u3 - 2.0, 2.0, -4.0 - 0.2 * u3]
+  select(select(low, circling, i < 2.5), probe, i < 0.5)
+}
+pub fn bird_heading(i: f, t: f) -> rgb = normalize(bird_at(i, t + 0.05) - bird_at(i, t - 0.05) + [0.00001, 0.0, 0.0])

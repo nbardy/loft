@@ -1,0 +1,127 @@
+# Salt Maw
+
+[Direction](NORTH_STAR.md) · [Studio journal](RESEARCH.md)
+
+## Looking at the work
+
+Start in [the results trail](trail.html) in the finished atlas. The first screen has the films, current portrait and latest decision. **Study trail** contains every mounted sheet. The key frame opens the original images in sequence. Left and right step through the exposures. Add Shift to change sheets. Choose **First to last** to start with the clay. **Working tests** includes unmounted sets with image receipts, including diagnostic masks that carry encoded numbers in their colours. **Turning points** follows a selection of decisions from the open cup through the view of the disappearing animal.
+
+Each published revision has a small stamp beside the trail. The page checks it when you return and once a minute while visible. A notice lets you load new work without interrupting a film. **Mark through** remembers your place in this browser. The count includes numbered plates. The working tests are listed separately. **Copy link** keeps the exact set and frame, along with the search and filter. The HTML works from local disk with its sibling files. The selected cameras are also available as [text](TRAIL.md) and [JSON](trail.json).
+
+The [atlas](index.html) has the interactive sand maps, material and motion controls and the contact sheets. Extract the archive with its folders intact. The 3D viewers use WebGL 2. The films are AV1. If a browser cannot play one, the frame strip beside each film still opens.
+
+On `compare.html` pick any two exposures by plate and frame number. The **Wipe** control slides between them. **Step both photographs together** keeps the same offset through two series. **Save settings** writes a plain JSON pair with both cameras and all recorded live values. The link keeps the pair and the viewing mode. A displayed frame number starts at one. An original file name can start at zero. If a plate predates a control the comparison shows a dash. A few early instruments recorded only the image, size and time.
+
+In `sculpt/viewer.html`, **Head** shows the three tips, **Section** cuts through the rolled lip and **Teeth** takes the eye inside the mouth. Change from colour to clay at the same angle to see how little the enamel stands proud. Drag to turn, shift-drag to pan, and scroll or pinch to move closer. The interactive study uses WebGL 2, simplified pigments and baked occlusion. `salt-maw.glb` has the full-precision crest mesh in metres. It is open below ground. The prints and movies are the Loft lighting reference.
+
+## Run a camera in Loft
+
+Work from the repository root. Use lab binaries for this revision. A compatible `loft-tools` has persistent targets, raw table reads and the option to omit the final print on a subframe.
+
+```sh
+CARGO_BUILD_JOBS=2 tools/dev.sh build loft-tools --fast
+CARGO_BUILD_JOBS=2 tools/dev.sh build loft-cli --fast
+export PATH="$PWD/target/lab:$PATH"
+export OUT="$PWD/out/sandworm_atlas"
+s=scenes/salt_maw
+loft check "$s/story.loft"
+tools/gpu_lock.sh --gpu-burst --gpu-util 40 --cpu-cores 2 loft render "$s/story.loft" --size 1280x1440 --out out/salt-maw.webp
+```
+
+To revisit a pair from the atlas, point OUT to the folder containing `catalog.js`. Plate 455, pictures 6 and 18, shows the change in the wet sand at one instant. Give every new set a fresh name.
+
+```sh
+node "$s/replay.mjs" coat-again 455.06 455.18
+tools/gpu_lock.sh --gpu-burst --gpu-util 40 --cpu-cores 2 --max-minutes 5 "Read the wet neck" node "$s/render.mjs" coat-again
+node "$s/replay.mjs" coat-silver 455.06 455.18 stock=5 size=1280x720
+tools/gpu_lock.sh --gpu-burst --gpu-util 40 --cpu-cores 2 --max-minutes 5 "Check the value structure" node "$s/render.mjs" coat-silver
+```
+
+Each exposure plan records the originating set, dimensions, time and live values. A reprint uses the current sculpt and code. Earlier plates remain the record of their revision. The replay command groups exposures from a common scene and reports unrecorded or retired controls. It refuses to overwrite an existing plan.
+
+## The engine
+
+The animal, cameras and all named effects live in authored Loft modules and WGSL. There is no sandworm dispatch in the Rust runner.
+
+| Place | Role |
+| --- | --- |
+| `story.loft` | Full pose, atmosphere, surface, shadow and film graph. `main.loft` is the earlier lightweight clay rig. `studio.loft` isolates specimens. |
+| `stdlib/motion/burrow.wgsl` and `score.wgsl` | Transport a frame along a bent axial path and cue the 13 s gestures. Inertia drives the delayed free edge. A captured history keeps consecutive observations consistent. |
+| `anatomy.wgsl` and `sledge.wgsl` | Turn one continuous outer surface under the lip, seat three staggered rows of 48 crowns, and place the traveller on a separate mesh. The same vertices drive the camera and shadow. |
+| `stdlib/materials/continuum_tissue.loft` and `shade.wgsl` | Bake the donors and read them in material coordinates. Carry the projected footprint into the finish. Separate dry abrasion, pliant pad, creases, saliva and layered enamel. |
+| `stdlib/lighting` | Trace visibility and model the transfer of warm light across the gap in the throat. The tissue response, turbidity and soft film reflections are art directed. |
+| `stdlib/physics/sand_bed.loft` and `sand_patch.loft` | Combine the axial section and local terrain history, apply packet receipts, redistribute material and drive a continuous sampled bed. |
+| `launch.wgsl`, `break.wgsl`, `swallow.wgsl`, `course.wgsl` | Allocate the shattering sheet, contact with moving skin, runoff and re-entry. Hold the gate assigned at debit, even across shutter samples. |
+| `air.wgsl` and `grains.wgsl` | Integrate light along a ray up to the visible surface. Distinguish resolved grains, suspended particles and low dust. |
+| `dawn.mjs` and `camera_runs.mjs` | Read the chosen body, tissue and daylight settings. Follow the feeding and plunging paths with the actual perspective cameras. |
+| `response.loft`, `stdlib/audio/core/impulse.loft` and `score.py` | Probe the enclosed air on the voxelised body and place the resulting low-frequency pressure, sand, body and sail at a moving listener. |
+
+This is a study of an imagined animal. The path and the intent of the motion are authored. The contact solve, moving rings, sampled deformation and time of flight give them consequences. The sand solver conserves assigned volumes with fixed-point receipts and follows representative clumps. A saturated local height field and a finite number of impact corrections approximate the bank. The body is a deforming surface. The acoustic probe uses a separate volume closed below the active region.
+
+## Live controls
+
+Lengths without another unit are in metres, time in seconds and angles in radians.
+
+| Group | Controls |
+| --- | --- |
+| Spine | `travel`, `lean`, `crown`, `pitch`, `sway`, `inertia`, `wave_m`, `wave_mps` |
+| Valves | `roll`, `reach`, `bias`, `notch`, `jaw`, `saddle`, `brow`, `brim_m`, `turn_in`, `beak` |
+| Teeth | `row_depth`, `teeth`, `tooth_tip`, `cusp`, `tooth_sweep`, `renewal`, `tooth_cycle`, `mineral_depth` |
+| Shell | `shoulder`, `spacing`, `flatten`, `annuli`, `collar_m`, `cant_m`, `neck_wear`, `weathering` |
+| Mouth | `pad_stops`, `pad_width_m`, `pad_depth_m`, `pleat_mm`, `pleat_m`, `pleat_slope`, `branches`, `saliva`, `rim_mm` |
+| Live action | `action=1` feeds. `action=3` dives. `action=2` uses the earlier edited camera. `skiffs` sets the scale witnesses. |
+| Bed | `sand`, `curtain`, `throw_m`, `wind_x`, `wind_z`, `winnow`, `settle_mps`, `cling`, `carry`, `glide`, `siphon`, `throat_mps` |
+| Light | `sun`, `altitude`, `exchange`, `return_gain`, `blush`, `sun_disc`, `stratus_tau`, `dust`, `dust_path_m`, `dust_height_m` |
+| Camera | `yaw`, `elevation`, `height` at focus, `pan` and `rise` in frame heights, `focal_mm`, `eye_m`, `tripod_m`, `closeup`, `aperture_mm` |
+| Mount | 0 orbit, 1 skin chart, 2 tooth chart, 3 terrain chart, 4 world point, 5 inside neck, 6 tracked grain. Use `mark_x`, `mark_y`, `mark_z` as described in `story.loft`. |
+| Print | `stock`, `exposure` in stops, `strength`, `diffusion`, `grain`, `edition` for continuous tone, cut or monochrome |
+| Diagnostic | `channel` for beauty, clay, pigment, normal, roughness, visibility, tissue masks and individual transport passes. `cloud_view` separates aerosol and foreground effects. |
+
+## Colour
+
+Open `grades/paint.html` to look at the fourteen prints in a single light. Touch a swatch for its value. `paint.zip` contains this study, all the cubes and the 135 measured colours in ASE, GIMP, CSS and JSON formats. The first seven and the first run of ten reds are samples from reference I. The other colours come from Loft. The seven colours of a finished view and the underlying control points on a print curve have different purposes. Only the former show how the light lands on the animal. Regenerate them with `agent-build --light --cpu-cores 2 node scenes/salt_maw/palettes.mjs` after the `presshead` renders and the `check_umber.mjs` measurements.
+
+`palette.mjs` builds the 33³ RGB tables and the matching WGSL. Apply a cube to the compressed, display-encoded **Camera** image with diffusion and grain disabled. Use full strength to compare against the same stock in Loft. The local response of a tissue to light precedes that print transformation. Bloom, grain and cut hatching remain separate. These cubes expect full-range values from 0 to 1. Neither a log camera transform nor an HDR transfer curve is built into them.
+
+| Index | Print | Index | Print |
+| --- | --- | --- | --- |
+| 0 | Kiln | 7 | Oxide |
+| 1 | Saffron | 8 | Calcite |
+| 2 | Salt | 9 | Sage |
+| 3 | Carmine | 10 | Eclipse |
+| 4 | Night | 11 | Azurite |
+| 5 | Silver | 12 | Umber |
+| 6 | Sienna | 13 | Camera, the identity |
+
+## Make a fresh sheet
+
+The tools use a recent Node with built-in Zstandard support, ImageMagick, cwebp and FFmpeg with SVT-AV1. The mounted sheets use Avenir, Baskerville and Menlo. Set OUT to a fresh path before generating new experiments. Use `--gpu-burst` only for short jobs. Large prints use the shared or exclusive reservations specified in the repository instructions.
+
+```sh
+export OUT="$PWD/out/salt_maw_study"
+s=scenes/salt_maw
+node "$s/palette.mjs"
+agent-build --light --cpu-cores 2 node "$s/check_luts.mjs"
+node "$s/experiments.mjs"
+tools/gpu_lock.sh --gpu-burst --gpu-util 40 --cpu-cores 2 --max-minutes 5 "Revise the portrait" node "$s/render.mjs" terra
+agent-build --light --cpu-cores 2 bash "$s/boards.sh"
+```
+
+`experiments.mjs` produces the plans. `boards.sh` only mounts complete sets. Use `RESUME=1` for a batch interrupted with unchanged sources and `REPRINT=1` to remount existing plates. Where a plan requests a table, `tables.mjs` reads the headerless captures and the new checksummed Zstandard captures. The latter are also readable with `zstd -dc`.
+
+## Examine the motion
+
+```sh
+tools/gpu_lock.sh --gpu-burst --gpu-util 40 --cpu-cores 2 --max-minutes 5 "Measure the deployed body" node "$s/render.mjs" portproof toneproof
+agent-build --sim --cpu-cores 1 node "$s/sculpt_pack.mjs"
+agent-build --light --cpu-cores 1 node "$s/mass_track.mjs"
+agent-build --light --cpu-cores 1 node "$s/contact_score.mjs"
+tools/gpu_lock.sh --gpu-util 40 --cpu-cores 2 --mem 3 --max-minutes 9 "Probe the bore" node "$s/response.mjs" bake
+RESUME=1 bash "$s/film.sh" draught descent
+agent-build --light --cpu-cores 2 uv run --script "$s/score.py" render draught descent
+agent-build --light --cpu-cores 2 uv run --script "$s/score.py" mux draught descent
+```
+
+`film.sh` requests its own GPU slots. Its AV1 segments are joined without a second video compression. `encode.sh` decodes the joined movie, and the geometry checks reopen the ordered camera measurements. The sound mix uses stereo 48 kHz audio. The recorded pressure responses describe the lower register. The upper breath and abrasive impacts are synthesis, guided by the measured trajectories, pressure and flow.
+
+The edited atlas is a record of multiple revisions. `publish.mjs` expects the retained pictures, manifests, proofs and mounted sheets. A fresh sheet works on its own. It does not require regenerating this entire archive.

@@ -1,0 +1,83 @@
+# The shape that one pose describes: an inverted cone shell of slant 4.0697 m, a level gimballed dish
+# at its mouth, and the black inside the dish. Space-less maths; callers pass coords(p).
+use self::timeline::{angle_of, SLANT, SKIN, PLEATS, PI, DISH_R, DISH_DEPTH, POUR_DIR}
+
+# Body axis from the horizontal lean vector (|lean| = sin tilt).
+pub fn body_axis(lean: v2) -> rgb = [lean.x, sqrt(max(1.0 - dot(lean, lean), 0.0)), lean.y]
+
+# The minimal rotation taking +Y to the axis, applied to +X and +Z. Defined for every tilt short of
+# upside down, unlike a frame built from a fixed reference vector (which fails when the Radius lean
+# points along that vector).
+pub fn body_e1(a: rgb) -> rgb = [1.0 - a.x * a.x / (1.0 + a.y), 0.0 - a.x, 0.0 - a.x * a.z / (1.0 + a.y)]
+pub fn body_e2(a: rgb) -> rgb = [0.0 - a.x * a.z / (1.0 + a.y), 0.0 - a.z, 1.0 - a.z * a.z / (1.0 + a.y)]
+
+pub fn apex(tip: v2) -> rgb = [tip.x, SKIN, tip.y]
+pub fn rim_centre(tip: v2, a: rgb, half: f) -> rgb = apex(tip) + a * (SLANT * cos(half))
+
+# The opening wave: one crest at a time, at fraction v along a generator.
+pub fn wave_open(v: f, phase: f) -> f = pow(0.5 + 0.5 * cos(2.0 * PI * (phase - v)), 6.0)
+
+# Meridian coordinates of q (relative to the apex): (radius, height, fraction along the generator
+# nearest q). No angle here: the trace must have a provable Lipschitz bound, and an angle about the
+# axis has none (so the pleats are drawn by the material, not displaced in the field).
+pub fn meridian(q: rgb, a: rgb, half: f) -> rgb {
+  let h = dot(q, a)
+  let r = length(q - a * h)
+  let t = clamp(r * sin(half) + h * cos(half), 0.0, SLANT)
+  [r, h, t / SLANT]
+}
+
+# Angle of q about the axis, in the body's frame. Material only.
+pub fn axis_angle(q: rgb, a: rgb) -> f {
+  let side = q - a * dot(q, a)
+  angle_of(dot(side, body_e2(a)), dot(side, body_e1(a)))
+}
+
+# Distance to the shell, in the generator's own frame: x across the skin, y along the generator.
+# Written with the radius from the body frame (not length(q - a h)) and rotated coordinates (not a
+# segment projection) because the compiler's derived Lipschitz bound is what sets the tracer's step:
+# the segment form derived L = 12.2 and the far half of the Unfolding disc never converged (attempt 02).
+# This form derives about 3. `bulge` is the wave's swelling as a fraction of the local radius.
+pub fn shell_dist(q: rgb, a: rgb, half: f, bulge: f) -> f {
+  let h = dot(q, a)
+  let r = length([dot(q, body_e1(a)), dot(q, body_e2(a))])
+  let y = r * sin(half) + h * cos(half)
+  let x = r * cos(half) - h * sin(half) - bulge * y * sin(half) * cos(half)
+  length([x, y - clamp(y, 0.0, SLANT)]) - SKIN
+}
+
+# Rib profile: 1 on the rib crown, 0 in the slit at u = 0.
+pub fn rib(u: f) -> f {
+  let x = 2.0 * u - 1.0
+  1.0 - x * x * x * x
+}
+
+# Pixel footprint in pleats at fraction v of a generator.
+pub fn pleat_footprint(pixel: f, v: f, half: f) -> f = pixel / max(v * SLANT * sin(half) * 2.0 * PI / PLEATS, 0.00001)
+
+pub fn dish_normal(tilt: f) -> rgb = [sin(tilt) * cos(POUR_DIR), cos(tilt), sin(tilt) * sin(POUR_DIR)]
+
+# The dish is a spherical cap: radius 0.72 m across, 0.10 m deep, so the sphere has radius 2.642 m.
+const BOWL_SPHERE = 2.6420
+
+pub fn bowl_dist(p: rgb, c: rgb, nb: rgb) -> f {
+  let sc = c + nb * (BOWL_SPHERE - DISH_DEPTH)
+  max(abs(length(p - sc) - BOWL_SPHERE) - 0.006, dot(p - c, nb))
+}
+
+# The black: the bowl's inside cut by a level plane. Its normal is (0, 1, 0) at any tilt of the body.
+pub fn black_dist(p: rgb, c: rgb, nb: rgb, fill: f) -> f {
+  let sc = c + nb * (BOWL_SPHERE - DISH_DEPTH)
+  let level = c.y - 0.014 - 0.2 * (1.0 - fill)
+  max(max(length(p - sc) - BOWL_SPHERE + 0.006, dot(p - c, nb)), p.y - level)
+}
+
+# The lowest point of the lip, where the pour leaves.
+pub fn lip(c: rgb, tilt: f) -> rgb = c + [cos(tilt) * cos(POUR_DIR), 0.0 - sin(tilt), cos(tilt) * sin(POUR_DIR)] * DISH_R
+
+# The whole body (shell, bowl, black) with no pleat detail, for the delayed reflection.
+pub fn plain_body(p: rgb, tip: v2, a: rgb, half: f, tilt: f, fill: f) -> f {
+  let c = rim_centre(tip, a, half)
+  let nb = dish_normal(tilt)
+  min(shell_dist(p - apex(tip), a, half, 0.0), min(bowl_dist(p, c, nb), black_dist(p, c, nb, fill)))
+}

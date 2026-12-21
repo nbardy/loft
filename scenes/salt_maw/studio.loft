@@ -1,0 +1,44 @@
+use stdlib::materials::continuum::{ContinuumState}
+use stdlib::materials::continuum_tissue::{continuum_tissue,tissue_inputs}
+
+param specimen: f = 0 in 0..3
+param width_mm: f = 1800 in 12..12000
+param rig: f = 0 in 0..1
+param seed: f = 19 in 1..65535
+param detail: f = 1 in 0..1
+param channel: f = 0 in 0..8
+param flat: f = 0 in 0..1
+# Negative for the earlier single layer. Otherwise the wet fraction.
+param wet_sand: f = -1 in -1..1
+fn binder() -> f { wet_sand }
+param crust: f = 0 in 0..2
+param carapace: f = 0 in 0..1
+param splits: f = 0 in 0..2
+fn cuticle() -> v2 { [carapace,splits] }
+param glaze: f = 0 in 0..1
+param papillae: f = 0 in 0..2
+param veins: f = 0 in 0..2
+param creases: f = 0 in 0..2
+param saliva: f = 0 in 0..2
+fn lining() -> v4 { [papillae,veins,creases,saliva] }
+param scour: f = 0 in 0..2
+param enamel: f = 0.58 in 0..1
+fn tooth_finish() -> v4 { [glaze,scour,enamel,0] }
+fn amount() -> f { crust }
+fn inputs() -> ContinuumState { tissue_inputs(u32(floor(seed+0.5))) }
+fn setup() -> v4 { [specimen,width_mm,rig,detail] }
+fn controls() -> v2 { [channel,flat] }
+
+schedule Main {
+  continuum_tissue(inputs)
+  pass neutral reads [FrameUniform,ContinuumBank,ContinuumStatus] writes [Swapchain] {
+    draw("studio.wgsl","screen","specimen_shot",vertices: 3,cull: none,
+      core: "../../stdlib/materials/continuum.wgsl",
+      tissue: "../../stdlib/materials/continuum_tissue.wgsl",
+      silt: "../../stdlib/materials/continuum_silt.wgsl",binder: binder,
+      mineral: "../../stdlib/materials/continuum_enamel.wgsl",tooth_finish: tooth_finish,
+      scute: "../../stdlib/materials/continuum_scute.wgsl",cuticle: cuticle,
+      mucosa: "../../stdlib/materials/continuum_mucosa.wgsl",lining: lining,
+      cards: "../continuum_obsidian_sheet/softboxes.wgsl",setup: setup,controls: controls,dust: amount)
+  }
+}

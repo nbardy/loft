@@ -1,0 +1,39 @@
+# The storyboard draws the live slab and camera tables used by the clay preview.
+use self::motion_tables::{motion_tables}
+use stdlib::debug::wireframe::{wire_panel, wire_ray, wire_sphere_hit, wire_segment_hit, wire_ring_hit, wire_grid_hit, wire_sphere_shade}
+
+param sim_time: f = 0.0 in 0.0..10.0
+param cam_yaw: f = 0.35 in -3.14..3.14
+param cam_dist: f = 7.4 in 2.5..18.0
+
+fn current_time() -> f = sim_time
+fn orbit_yaw() -> f = cam_yaw
+fn orbit_dist() -> f = cam_dist
+
+struct WirePrim { kind_r: v4, a: v4, b: v4, color: v4 }
+struct WireCamera { eye_fov: v4, target_grid: v4, grid_meta: v4 }
+
+camera Main { eye: [0.0, 2.15, 7.4]@World, at: [0.0, 1.35, 0.0]@World, fov: 0.58 }
+build {}
+
+# Camera names belong to the entry scene. Each caller selects one before this pass.
+pub schedule storyboard(pose_src) {
+  motion_tables(current_time, pose_src)
+  table(WirePrims, row: WirePrim, capacity: 128)
+  table(WireCams, row: WireCamera, capacity: 12)
+  pass pack_wireframe reads [FrameUniform, GolemBlocks, GolemMeta] writes [WirePrims, WireCams] {
+    dispatch("wireframe_emit.wgsl", "emit_wireframe", v3(1, 1, 1),
+      cam_yaw: orbit_yaw, cam_dist: orbit_dist)
+  }
+  pass draw_wireframe reads [FrameUniform, WirePrims, WireCams] writes [Swapchain] {
+    draw("../../stdlib/debug/wireframe_pass.wgsl", "vs_wire", "fs_wire", vertices: 3, cull: none,
+      panel: wire_panel, ray: wire_ray, sphere_hit: wire_sphere_hit,
+      seg_hit: wire_segment_hit, ring_hit: wire_ring_hit,
+      grid_hit: wire_grid_hit, sphere_shade: wire_sphere_shade)
+  }
+}
+
+schedule Main {
+  use_camera(Main)
+  storyboard("motion_pose.wgsl")
+}

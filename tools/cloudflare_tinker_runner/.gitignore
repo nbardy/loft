@@ -1,0 +1,11 @@
+node_modules/
+.wrangler/
+.dev.vars
+.dev.vars.*
+.env
+.env.*
+dist/
+worker-configuration.d.ts
+container/loft_tools/
+__pycache__/
+*.pyc

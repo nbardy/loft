@@ -1,0 +1,19 @@
+# One walking stride against three stationary, unarmoured practice figures.
+# Start at t=0, then advance consecutive frames. Use --live lateral=-3
+# for the control in which the foreleg passes clear of the entire rank.
+use stdlib::physics::ragdoll::{ragdoll_draw}
+use self::first_rank_sim::{meet_foreleg,clock_time}
+use stdlib::engines::creature_film::{creature_present}
+param lateral: f = 0.0 in -4.0..4.0
+fn lane_shift() -> f { lateral }
+
+schedule Main {
+  orbit(at: [1.73,1.04,3.36]@World,radius: 5.1m,height: 2.34m,period: 3600s,fov: 38deg)
+  meet_foreleg(lane_shift)
+  pass practice_ground reads [FrameUniform,RagdollNodes,RagdollColliders] writes [ColorHdr,DepthBuf] {
+    draw("first_rank_stage.wgsl","screen","stage",vertices: 3,cull: none,
+      view: "first_rank_view.wgsl")
+  }
+  ragdoll_draw(3,clock_time,"first_rank_body.wgsl",ColorHdr,DepthBuf,shared_a: "first_rank_view.wgsl")
+  creature_present(1.0)
+}

@@ -1,0 +1,35 @@
+use self::materials::{wear}
+use self::body::{paw_and_tail,grasp,loading}
+use stdlib::sdf::shape_detail::{plate_step_fold,gravity_drape_fold,contact_seam_mask,growth_flow_pattern}
+use self::armor::{overlap,horn_offset}
+use stdlib::engines::creature_continuum::{creature_samples}
+param first_row: f = 0.0 in 0.0..4096.0
+param end_row: f = 4096.0 in 0.0..4096.0
+param first_col: f = 0.0 in 0.0..4096.0
+param end_col: f = 4096.0 in 0.0..4096.0
+fn region() -> v4 { [first_col,first_row,end_col,end_row] }
+param inspection: f = 0.0 in 0.0..6.0
+fn inspection_mode() -> f { inspection }
+pub schedule portrait(pose,expression,kit,lighting) {
+  pass cast_lion reads [FrameUniform] writes [ShadowMap] {
+    draw("cast.wgsl","lightScreen","castLight",vertices:3,cull:none,
+      loading:loading, grasp:grasp, hands:"lib/lion_hands.wgsl", horn_offset:horn_offset, horn:"lib/signal_horn.wgsl",
+      feet:paw_and_tail, lower:"lib/lion_paws.wgsl", pose:pose, expression:expression, kit:kit, shapes:"shapes.wgsl",
+      step_lame:plate_step_fold, drape:gravity_drape_fold, lift:overlap, cloth:"lib/storm_cloak.wgsl", greaves:"lib/greaves.wgsl",
+      locks:"../../stdlib/sdf/tapered_lock.wgsl", body:"lib/lion_body.wgsl", mane:"lib/lion_mane.wgsl", head:"lib/lion_head.wgsl", armor:"lib/hearth_armor.wgsl",
+      engine:"../../stdlib/engines/creature_shadow.wgsl")
+  }
+  pass sculpt reads [FrameUniform, ShadowMap] writes [ColorHdr, Vis64, DepthBuf] {
+    draw("portrait.wgsl","screen","portraitRegion", region:region, vertices:3,cull:none,blend:opaque,
+      loading:loading, grasp:grasp, hands:"lib/lion_hands.wgsl", horn_offset:horn_offset, horn:"lib/signal_horn.wgsl",
+      feet:paw_and_tail, lower:"lib/lion_paws.wgsl", pose:pose, expression:expression, kit:kit, shapes:"shapes.wgsl",
+      step_lame:plate_step_fold, drape:gravity_drape_fold, lift:overlap, cloth:"lib/storm_cloak.wgsl", greaves:"lib/greaves.wgsl",
+      locks:"../../stdlib/sdf/tapered_lock.wgsl", body:"lib/lion_body.wgsl", mane:"lib/lion_mane.wgsl", head:"lib/lion_head.wgsl", armor:"lib/hearth_armor.wgsl",
+      wear:wear, contact:contact_seam_mask, growth:growth_flow_pattern, finish:"lib/kit_finish.wgsl",
+      lighting:lighting, noise:"../../stdlib/noise/value3.wgsl", groom:"lib/lion_groom.wgsl",
+      inspect:inspection_mode, diagnostic:"lib/inspection.wgsl", rays:creature_samples, normals:if aov == normal { 1 } else { 0 },
+      fur:"../../stdlib/materials/lion_fur.wgsl", gear:"../../stdlib/materials/hearth_kit.wgsl",
+      pcf:"../../stdlib/field/vol_shadow_pcf.wgsl",
+      engine:"../../stdlib/engines/creature_continuum.wgsl")
+  }
+}

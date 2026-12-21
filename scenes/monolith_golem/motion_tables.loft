@@ -1,0 +1,53 @@
+# Clay and wireframe passes consume exactly the same pose and metadata layout.
+use self::main::{slab_layout, block_support, ember_center}
+use stdlib::motion::solve::{ik_soft_end, solve_2bone_ik_soft, ik_hinge_angle}
+use stdlib::motion::springs::{spring_follow, spring_impulse, cubic_bezier_v3}
+use stdlib::motion::act::{act_impact_impulse}
+use stdlib::motion::lie::{q_from_axis_angle, q_mul, q_rot, q_conj}
+
+# Concrete @World wrappers so generic stdlib::motion::solve kernels compile into WGSL passes.
+fn ik_soft_world(root: p3@World, tgt: p3@World, l1: m, l2: m, pole: d3@World, rest_dir: d3@World, soft: f) -> p3@World =
+  solve_2bone_ik_soft(root, tgt, l1, l2, pole, rest_dir, soft)
+
+fn ik_end_world(root: p3@World, tgt: p3@World, l1: m, l2: m, pole: d3@World, soft: f) -> p3@World =
+  ik_soft_end(root, tgt, l1, l2, pole, soft)
+
+fn ik_angle_world(root: p3@World, mid: p3@World, end: p3@World) -> rad =
+  ik_hinge_angle(root, mid, end)
+
+struct PosedBlock {
+  center_radius: v4, info: v4,
+  p0: v4, p1: v4, p2: v4, p3: v4, p4: v4, p5: v4, p6: v4, p7: v4, p8: v4, p9: v4, p10: v4
+}
+
+# PosedMeta carries head pose, strictly gated Beats 4-5 eye/orbital lava signals,
+# 8 hierarchical group bounding spheres, live IK audit telemetry, and Beat 5 volcano blast signals.
+struct PosedMeta {
+  head_pos_jaw: v4, head_q_inv: v4, brow_ember: v4,
+  eye_l: v4, eye_r: v4, com_yaw: v4,
+  g0: v4, g1: v4, g2: v4, g3: v4, g4: v4, g5: v4, g6: v4, g7: v4,
+  audit0: v4, lava_sig: v4, volcano_sig: v4
+}
+
+pub schedule motion_tables(clock, pose_src = "motion_pose.wgsl") {
+  table(GolemBlocks, row: PosedBlock, capacity: 65)
+  table(GolemMeta, row: PosedMeta, capacity: 1)
+  pass pose_golem reads [FrameUniform] writes [GolemBlocks, GolemMeta] {
+    dispatch(pose_src, "solve_golem_pose", v3(1, 1, 1),
+      soft_ik: ik_soft_world,
+      soft_end: ik_end_world,
+      hinge_angle: ik_angle_world,
+      spring_f: spring_follow,
+      spring_imp: spring_impulse,
+      bezier3: cubic_bezier_v3,
+      impact_imp: act_impact_impulse,
+      q_axis: q_from_axis_angle,
+      q_mul: q_mul,
+      q_rot: q_rot,
+      q_conj: q_conj,
+      slab_layout: slab_layout,
+      block_support: block_support,
+      ember_center: ember_center,
+      now_time: clock)
+  }
+}

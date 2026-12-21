@@ -1,0 +1,88 @@
+# Standalone Meta Render harness for the Center Hermit Islander (scenes/reefback_lineup/islander.loft):
+# Vis64 + ShadowMap + sun_sky + tonemap_aces, the crab alone on still indigo water under a warm low sun.
+#
+#   ./target/lab/loft check scenes/reefback_lineup/test_islander.loft
+#   tools/gpu_lock.sh target/lab/loft-tools serve scenes/reefback_lineup/test_islander.loft --port 7742 --size 1280x960
+#
+# `sim_time` pins the dance clock for stills (negative: live time); the camera is the three-quarter hero. The pose channels below are a demo routine at
+# 120 BPM (one beat = 0.5 s); the lineup's dance_rig.loft drives the same channels for real.
+use self::islander::{islander_sdf, islander_mat}
+use stdlib::geometry::analytic::{ray_ground}
+use stdlib::integrators::direct::{sun_sky}
+use stdlib::materials::bsdf::{ggx, coat}
+use stdlib::noise::value::{fbm2}
+use stdlib::sdf::solid::{box_sdf}
+
+space World
+
+param sim_time: f = -1.0 in -1.0..32.0
+
+fn clock() -> f = if sim_time >= 0.0 { sim_time } else { time }
+
+# A demo routine on the contract's channels: a bounce on the beat, the display wave every 4 beats, a click on every
+# off-beat, and a Claw Crush every 16 beats (wind-up over beats 12..14, landing on 15).
+fn beat() -> f = clock() * 2.0
+fn demo_pose_y() -> f = 0.12 * (0.5 + 0.5 * sin(beat() * 6.2831853 - 1.5708))
+fn demo_lean() -> f = 0.25 * sin(beat() * 1.5708)
+fn demo_roll() -> f = 0.03 * sin(beat() * 1.5708)
+fn demo_yaw() -> f = 0.06 * sin(beat() * 0.7854)
+fn demo_lift() -> f = smoothstep(0.0, 1.0, 0.5 + 0.5 * sin(beat() * 1.5708))
+fn demo_small() -> f = 0.5 + 0.5 * sin(beat() * 3.14159 + 1.0)
+fn demo_slam() -> f {
+  let b = beat() - 16.0 * floor(beat() / 16.0)
+  clamp((b - 12.0) / 3.0, 0.0, 1.0) * (1.0 - smoothstep(15.2, 16.0, b))
+}
+fn demo_click() -> f = fract(beat() + 0.5)
+
+kind Islander @World (home_x: f = 0.0) {
+  bound(high) =
+    if high { [home_x + 18.0, 13.5, 12.5]@World }
+    else    { [home_x - 10.5, -1.9, -12.5]@World }
+
+  trace(p) {
+    let d = islander_sdf(p - [home_x, 0.0, 0.0]@World, clock(), demo_pose_y(), demo_lean(), demo_roll(), demo_yaw(), demo_lift(), 0.3, demo_small(), demo_slam(), demo_click())
+    max(d, box_sdf(p - [home_x + 3.75, 5.8, 0.0]@World, [14.25, 7.7, 12.5]))
+  }
+
+  material(p, n) = islander_mat(p - [home_x, 0.0, 0.0]@World, n, clock(), demo_pose_y(), demo_lean(), demo_roll(), demo_yaw(), demo_lift(), 0.3, demo_small(), demo_slam(), demo_click())
+}
+
+# Still water at y = 0: deep indigo (n.ink.indigo) with a slow swell in the albedo, a glassy coat; opaque, as the
+# print's sea is (the crab's legs and the shell's lower whorl stand in it).
+kind Sea @World (radius: f) {
+  visible(ro, rd) = ray_ground(ro, rd, radius)
+  trace(p) = box_sdf(p - [0.0, -0.05, 0.0]@World, [radius, 0.05, radius])
+  material(p, n) {
+    let swell = fbm2([p.x * 0.35, 0.0, p.z * 0.5])
+    let col = mix([0.05, 0.09, 0.19], [0.13, 0.2, 0.37], 0.4 + 0.4 * swell)
+    ggx(col, 0.18, 0.0) + coat(0.9, 0.04)
+  }
+}
+
+fn islander_sky(rd: rgb, sun: rgb) -> rgb {
+  let up = clamp(rd.y, 0.0, 1.0)
+  let sky = mix([0.96, 0.62, 0.36], [0.18, 0.26, 0.52], pow(up, 0.6))
+  let glow = pow(max(0.0, dot(rd, sun)), 18.0) * 0.9
+  sky + [1.0, 0.72, 0.42] * glow
+}
+
+camera Main {
+  eye: [24.0, 9.0, 20.0]@World,
+  at: [1.5, 3.4, 0.0]@World,
+  fov: 34deg
+}
+
+build {
+  emit Islander(home_x: 0.0)
+  emit Sea(radius: 60.0)
+}
+
+schedule Main {
+  use_camera(Main)
+  cull_indirect(Islander, Sea)
+  render_bundle(Vis64) { draw_indirect(Islander, Sea) }
+  find_shadow_map(Islander, size: 2048)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [0.55, 0.42, 0.72])
+  tonemap_aces(ColorHdr, sky: islander_sky)
+}

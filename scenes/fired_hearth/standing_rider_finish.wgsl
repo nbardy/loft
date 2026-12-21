@@ -1,0 +1,158 @@
+{{KIT}}
+{{FUR}}
+fn rigLight()->vec4f {return vec4f(lightSettings().xy,1.09,0.);}
+{{GROOM}}
+
+// Keep the atmosphere in scene-linear light. A broad source scatters behind
+// the braced figure. The three ridges stay registered during an orbit.
+fn dustHorizon(rd:vec3f,l:vec3f,density:f32)->vec3f {
+    let az=vec3f(rd.x,0,rd.z)/max(.001,length(rd.xz));
+    let sun=pow(saturate(dot(l,rd)),5.);
+    let high=vec3f(.45,.341,.256)+vec3f(.145,.197,.22)*smoothstep(.2,.82,rd.y);
+    let low=vec3f(1.68,.823,.344);
+    let turn=vec3f(0,.12*controls().x,0);
+    let cloud=grain3(az*3.2+rd*4.+turn)+.36*grain3(rd*9.2+turn);
+    let air=mix(low,high,smoothstep(.02,.77,rd.y))*(.835+.29*cloud)
+            +vec3f(3.54,2.54,1.43)*sun*(.75+.39*cloud);
+    let y=rd.y;
+    let a=.014+.083*grain3(az*4.5)+.023*grain3(az*17.)+.006*grain3(az*52.);
+    let b=.044*grain3(az*9.+31.)+.017*grain3(az*20.)-.008;
+    let c=.029*grain3(az*11.+17.)-.012;
+    let distant=mix(vec3f(.42,.171,.069),air,.48+.27*cloud);
+    var land=mix(distant,air,smoothstep(a-.003,a+.003,y));
+    land=mix(.69*distant,land,smoothstep(b-.002,b+.002,y));
+    land=mix(vec3f(.536,.236,.084),land,smoothstep(c-.0015,c+.0015,y));
+    let veil=(1.-smoothstep(.0,.142,y))*(.38+.31*cloud);
+    land=mix(land,low+.43*sun,veil);
+    return mix(distantPlain(rd,l,density),land,rideControls().y);
+}
+
+// Sample broad dust banks at the closest point on the ray. Integrate
+// the smooth chord only up to the opaque hit, leaving the forearm and
+// rein crisp against the luminous gap between the banks.
+fn driftingDust(source:vec3f,ro:vec3f,rd:vec3f,l:vec3f,t:f32,cfg:vec4f)->vec3f {
+    let base=dustLight(source,ro,rd,l,t,cfg);
+    let heat=rideControls().y;
+    if heat<.001 || min(ro.z,ro.z+t*rd.z)>-1.1 {return base;}
+    let light=saturate(dot(rd,l));
+    let phase=controls().x;
+    var outCol=base;
+    for(var i=0;i<3;i++){
+        let center=array(vec3f(-6.8,4.16,-10.1),vec3f(9.7,3.77,-8.2),vec3f(3.34,.53,-5.51))[i];
+        let radii=array(vec3f(6.98,6.52,5.87),vec3f(7.32,5.69,4.71),vec3f(7.2,3.41,3.54))[i];
+        let a=(ro+travel()-center)/radii;
+        let b=rd/radii;
+        let inv=1./dot(b,b);
+        let mid=-dot(a,b)*inv;
+        let q=a+mid*b;
+        let d2=dot(q,q);
+        if d2>=1.62 || mid< -8. || mid>t+8. {continue;}
+        let p=(q*radii+center)-phase*vec3f(1.15,.49,-.34);
+        let x=p*.56;
+        let curl=grain3(x*.54)+.42*grain3(x*1.49);
+        let wind=vec3f(.54,.92,.68)*x+vec3f(.54*curl,.16*p.x,.24*curl);
+        let haze=grain3(wind)+.54*grain3(wind*2.78)+.26*grain3(wind*7.21)+.125*grain3(wind*18.07);
+        let depth=max(0.,.846-d2+.83*(haze-.96)+.235*(curl-.55));
+        let span=sqrt(depth*inv);
+        let path=max(0.,min(t,mid+span)-max(0.,mid-span));
+        let tau=.31*cfg.z*path*depth*(1.-smoothstep(1.17,1.62,d2));
+        let sunward=saturate(.44+.31*q.y+.22*dot(q,l)+.36*(curl-.52));
+        let glow=mix(vec3f(.353,.129,.047),vec3f(1.71,.731,.247),sunward);
+        let silver=vec3f(1.68,1.13,.59)*pow(light,4.)*sunward*exp(-.97*tau);
+        outCol=mix(outCol,glow+silver,1.-exp(-tau*heat));
+    }
+    return outCol;
+}
+
+fn rideSurface(p:vec3f,rd:vec3f,n:vec3f,l:vec3f,id:f32,pitch:f32,ao:f32,sun:f32)->vec3f {
+    let heat=rideControls().y;
+    let cfg=lightSettings();
+    let nv=saturate(dot(-rd,n));
+    let fp=pitch/max(.36,nv);
+    let nl=saturate(dot(n,l));
+    let nh=saturate(dot(n,normalize(l-rd)));
+    let key=vec3f(4.06,2.94,1.93)*cfg.x*sun;
+    let fill=mix(vec3f(.37,.178,.086),vec3f(.325,.425,.588),.5+.5*n.y)*ao;
+    let light=fill+key*nl;
+    let edge=pow(1.-nv,2.8);
+    let rim=vec3f(1.58,1.13,.664)*ao*cfg.y*saturate(.38+dot(n,l)+.32*n.y);
+    let k=ridingPose();
+    let q=riderSpace(p);
+    if id<20. {
+        var col=rhinoSurface(p,rd,n,l,id,pitch,ao,sun);
+        let deck=onDeck(p);
+        if id==5. && p.y>2.65 {
+            let arc=2.2*atan2(abs(deck.z),deck.y+2.42);
+            let uv=vec2f(deck.x-.086*sin(arc*1.34)+.084,arc);
+            let twill=fract(vec2f(uv.x+uv.y,uv.x-uv.y)*3.83);
+            let welt=min(abs(twill.x-.5),abs(twill.y-.5))*.26;
+            let wire=saddleStitch(uv.x,welt-.004,.43*fp);
+            let ud=grain3(deck*14.)-.5;
+            let wool=indigoWool(uv,fp,vec4f(.16,1.-ao,ud,0.),nv,light);
+            col=mix(wool,vec3f(.44,.196,.061)*light,.74*wire);
+        }
+        if id==7. || id==4. || id==12. {
+            let fiber=grain3(deck*vec3f(11,2.2,13))-.5;
+            let pores=(grain3(deck*89.)-.5)*(1.-smoothstep(.005,.024,fp));
+            let detail=vec4f(.14+.52*edge+.28*ao,1.-ao,fiber,pores);
+            if id==7. {
+                let line=abs(fract((p.x+p.y)*4.)-.5)*.25;
+                let seam=saddleStitch(p.z,line-.004,fp);
+                col=mix(col,rubbedHide(detail,seam,nh,light,key*nl),.73);
+            } else if id==4. {
+                let run=deck.z+.017*sin(4.*deck.x)+.012*fiber;
+                let ring=sin(112.*length(vec2f(deck.y,abs(run)-.5))+4.*fiber);
+                if abs(deck.y)<.03 && abs(deck.x)<1.17 && abs(deck.z)<.927 {
+                    let distanceToSeam=abs(fract(run*3.79)-.5)/3.79;
+                    col*=mix(.42,1.,smoothstep(.001,.003+fp,distanceToSeam));
+                }
+                col*=.83+.33*fiber+.105*ring*(1.-smoothstep(.009,.032,fp));
+            } else {
+                let turns=sin(163.*(p.x+.24*p.y)+11.*fiber);
+                col*=.79+.14*turns*(1.-smoothstep(.009,.03,fp))+.21*pores;
+            }
+        }
+        if id==13. {col*=.57;}
+        // Warm bounce under the belly, and a cooler shoulder above the dust bed.
+        let haze=(1.-smoothstep(.12,3.5,p.y))*smoothstep(-2.,3.,-p.z);
+        col=mix(col,col*vec3f(1.06,.954,.81)+vec3f(.019,.006,.002),.77*heat);
+        return mix(col,vec3f(1.25,.55,.217),haze*heat*.36);
+    }
+    let side=normalize(riderSpace(p+n)-q);
+    let view=normalize(riderSpace(p-rd)-q);
+    let sunDir=normalize(riderSpace(p+l)-q);
+    if id>=40. {
+        let inv=transpose(k.skull);
+        let face=faceChart(q,k);
+        let bounce=fill+ao*vec3f(.175,.119,.072)*saturate(dot(side,k.skull[2]));
+        return groom(face,inv*side,inv*view,inv*sunDir,id-40.,fp,key,bounce,.77*rim)
+               +edge*rim*.19;
+    }
+    let tag=id-20.;
+    let b=transpose(k.spine)*(q-k.pelvis);
+    let grain=grain3(22.*b)-.5;
+    let fleck=(grain3(129.*b)-.5)*(1.-smoothstep(.006,.019,fp));
+    let rub=saturate(.16+.42*edge+.32*grain);
+    let detail=vec4f(rub,1.-ao,grain,fleck);
+    let uv=vec2f(.191*atan2(b.x,b.z+.00001),b.y);
+    var col=light*vec3f(.46,.266,.084);
+    if tag<=5. {
+        col=lionFur(vec3f(.42,.206,.087),tag,q,side,normalize(view+sunDir),light,nl*sun);
+    } else if tag==6. {
+        col=indigoWool(uv,fp,detail,nv,light);
+    } else if tag==7. || tag==8. {
+        let oxide=select(saturate(.72+.31*grain-.31*rub),.13,tag==8.);
+        let worn=select(detail,vec4f(.77,1.-ao,grain,fleck),tag==8.);
+        col=agedBronze(worn,oxide,nh,light,key*nl);
+    } else if tag==9. {
+        let stitch=saddleStitch(uv.x,abs(b.y-.17+.087*b.x)-.046,fp);
+        col=rubbedHide(detail,stitch,nh,light,key*nl);
+    } else if tag==10. {
+        let patchUV=(transpose(badgeFrame(k,1.))*(q-shoulderOn(k,1.))).xy*.843;
+        col=relicGlaze(patchUV,true,fp,light,key*nl,nh);
+    } else if tag==12. {
+        let twist=sin(243.*q.z+100.*q.x+114.*q.y);
+        col=light*vec3f(.423,.224,.077)*(.84+.16*twist*(1.-smoothstep(.007,.019,fp)));
+    }
+    return col+rim*edge*select(.29,.58,tag==6. || tag==2.);
+}

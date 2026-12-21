@@ -1,0 +1,9 @@
+param cloak_trail: f = 0.24 in 0.15..0.34
+param shoulder_span: f = 0.287 in 0.255..0.3
+param hem: f = 0.562 in 0.47..0.65
+param fold_depth: f = 0.018 in 0.006..0.032
+param lame_lift: f = 0.005 in 0.002..0.009
+pub fn kit() -> v4 { [cloak_trail,shoulder_span,hem,fold_depth] }
+pub fn overlap() -> f { lame_lift }
+param horn_forward: f = 0.012 in -0.06..0.06
+pub fn horn_offset() -> f { horn_forward }

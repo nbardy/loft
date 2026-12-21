@@ -391,7 +391,7 @@ impl AuthoredCompute {
                     let (dispatch, indirect) = parse_dispatch(&extent.value, &mut all_mapped)?;
                     let (file, entry) = (serde_json::from_str::<String>(file).map_err(|e| err(format!("invalid WGSL file literal: {e}")))?, serde_json::from_str::<String>(entry).map_err(|e| err(format!("invalid WGSL entry literal: {e}")))?);
                     let path = src.source_path(decl.label.span.file).with_file_name(file);
-                    let source = std::fs::read_to_string(&path).map_err(|e| err(format!("{}: {e}", path.display())))?;
+                    let source = src.read_asset(&path).map_err(|e| err(format!("{}: {e}", path.display())))?;
                     let tier_feat = tier_caps.map_or(host_features, TierRequirements::gpu_features);
                     let (entry, wgsl, ir, bindings, shmem) = link_raw_compute(&source, &entry, allowed, &self.bundle.tables, !multi && !indirect, tier_caps.map(TierRequirements::gpu_features), host_features).map_err(err)?;
                     let tier_det_cap = tier_caps.is_some_and(|req| !req.gpu_features().requires_nondet());

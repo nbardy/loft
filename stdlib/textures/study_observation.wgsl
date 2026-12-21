@@ -27,7 +27,6 @@ fn study_patch(bank: u32, q: vec2f, period: f32, footprint: f32, state: Continuu
     let neighbor = vec2i(sign(frac));
     let w = .5*smoothstep(vec2f(.39),vec2f(.5),abs(frac));
     let lod = log2(max(1.,footprint/pitch));
-    let detail = 1.-smoothstep(.00082,.00122,footprint);
     let turns = array(vec2f(1,0),vec2f(0,1),vec2f(-1,0),vec2f(0,-1));
     var sum: ContinuumTexel;
     for (var i=0u; i<4u; i++) {
@@ -51,24 +50,6 @@ fn study_patch(bank: u32, q: vec2f, period: f32, footprint: f32, state: Continuu
             let mean = continuum_sample_mip(bank,vec2f(.5),8u,gain);
             tile = continuum_mix(mean,baked,broad_contrast);
         }
-        if bank==1u && detail>0. {
-            // At a hand-lens footprint the fine inset cannot supply the exact
-            // local fibre or crystal phase everywhere on this broad face.
-            // Recover its registered residual from the ORIGINAL evaluator at
-            // this patch's physical position. Use exactly the same phase and
-            // rotation for primary, reflected and compute-space observations.
-            let direct = study_linear(study_native_texel((uv-.5)*span,footprint,u32(bitcast<f32>(state.p1))));
-            // The change of host applies to the broad band only. Preserve
-            // the measured high-frequency colour and derivative on that host.
-            let shift_mu = tile.slope_height_r4.xy-baked.slope_height_r4.xy;
-            let d = direct.slope_height_r4.xy;
-            var resolved = direct;
-            resolved.pigment_phase += vec4f(tile.pigment_phase.rgb-baked.pigment_phase.rgb,0);
-            resolved.slope_height_r4 += tile.slope_height_r4-baked.slope_height_r4;
-            resolved.second_mask += vec4f(d.xxy*shift_mu.xyy+shift_mu.xxy*d.xyy+
-                shift_mu.xxy*shift_mu.xyy,0);
-            tile = continuum_mix(tile,resolved,detail);
-        }
         let t = continuum_pullback(tile,rot);
         sum.pigment_phase += alpha*t.pigment_phase;
         sum.slope_height_r4 += alpha*t.slope_height_r4;
@@ -78,22 +59,36 @@ fn study_patch(bank: u32, q: vec2f, period: f32, footprint: f32, state: Continuu
 }
 
 fn study_chart(q: vec2f, period: f32, footprint: f32, state: ContinuumState, rotate: bool,
-               broad_contrast: f32) -> ContinuumTexel {
+               broad_contrast: f32, hand_lens: bool) -> ContinuumTexel {
     var broad = study_patch(1u,q,period,footprint,state,rotate,broad_contrast);
-    let original = 1.-smoothstep(.00082,.00122,footprint);
-    let fine_weight = 1.-original;
-    if fine_weight>0. {
-        let fine = study_patch(0u,q,period,footprint,state,rotate,1.);
-        let a = broad.slope_height_r4.xy;
-        let b = fine.slope_height_r4.xy*fine_weight;
-        broad.pigment_phase = vec4f(broad.pigment_phase.rgb+fine_weight*fine.pigment_phase.rgb,
-            mix(broad.pigment_phase.a,fine.pigment_phase.a,fine_weight));
-        // E[(a+b)(a+b)^T]. The registered bands carry the low and high
-        // slope observations. Keep their cross term before folding a mip.
-        broad.second_mask += vec4f(fine_weight*fine_weight*fine.second_mask.xyz+
-            a.xxy*b.xyy+b.xxy*a.xyy,0);
-        broad.second_mask.w = mix(broad.second_mask.w,fine.second_mask.w,fine_weight);
-        broad.slope_height_r4 += fine_weight*fine.slope_height_r4;
+    let host = broad;
+    let fine = study_patch(0u,q,period,footprint,state,rotate,1.);
+    let a = broad.slope_height_r4.xy;
+    let b = fine.slope_height_r4.xy;
+    broad.pigment_phase = vec4f(broad.pigment_phase.rgb+fine.pigment_phase.rgb,fine.pigment_phase.a);
+    // E[(a+b)(a+b)^T]. The registered bands carry the low and high
+    // slope observations. Keep their cross term before folding a mip.
+    broad.second_mask += vec4f(fine.second_mask.xyz+a.xxy*b.xyy+b.xxy*a.xyy,0);
+    broad.second_mask.w = fine.second_mask.w;
+    broad.slope_height_r4 += fine.slope_height_r4;
+    if hand_lens && period == 0. && state.seed == 1u {
+        // The centre of the original chart needs only one exact observation.
+        // Fade it before the first overlapping patch introduces another site.
+        let exact_weight = (1.-smoothstep(.00012,.00032,footprint))*
+            (1.-smoothstep(.145,.170,max(abs(q.x),abs(q.y))));
+        if exact_weight > 0. {
+            let pitch = bitcast<f32>(state.pitch1_bits);
+            let gain = bitcast<f32>(state.gain_bits);
+            let baked = continuum_sample_mip(1u,.5+q/(256.*pitch),0u,gain);
+            let exact = study_linear(study_native_texel(q,footprint,u32(bitcast<f32>(state.p1))));
+            let shift = host.slope_height_r4.xy-baked.slope_height_r4.xy;
+            let slope = exact.slope_height_r4.xy;
+            var resolved = exact;
+            resolved.pigment_phase += vec4f(host.pigment_phase.rgb-baked.pigment_phase.rgb,0);
+            resolved.slope_height_r4 += host.slope_height_r4-baked.slope_height_r4;
+            resolved.second_mask += vec4f(slope.xxy*shift.xyy+shift.xxy*slope.xyy+shift.xxy*shift.xyy,0);
+            broad = continuum_mix(broad,resolved,exact_weight);
+        }
     }
     return broad;
 }

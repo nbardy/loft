@@ -1,0 +1,8 @@
+use self::wireframe_storyboard::{storyboard}
+
+camera Main { eye: [0.0, 2.15, 7.4]@World, at: [0.0, 1.35, 0.0]@World, fov: 0.58 }
+build {}
+schedule Main {
+  use_camera(Main)
+  storyboard("motion_catapult.wgsl")
+}

@@ -25,6 +25,8 @@ Loft loads and renders arbitrary glTF 2.0 / `.glb` PBR assets through four compo
 
 The host writes `[pack.opaque_corner_end, pack.glass_corner_end, history_epoch, frame_flags]` into `PbrFrameRow`'s final `vec4u` (`limits`).
 
+An internal color target first used as an opaque attachment alongside depth starts each frame at zero. Its depth starts at 1. This keeps uncovered normals and motion vectors deterministic at silhouettes. Later draws load the same attachments. This rule leaves host targets, targets first written by compute, blending over previous frames and explicit temporal history alone.
+
 ## Loading and Rendering Any `.glb` in a Rust Host
 
 ```rust
@@ -95,3 +97,71 @@ With `PbrScenePack` + `stdlib/engines/raster_pbr.loft` + `loft-runner`, a domain
 
 - **Shared generic Loft stack (0 lines in the tool)**: GLB decoding, mipmap generation, opaque/glass partitioning, GPU targets, pipelines, shadow/G-buffer/resolve/glass/TAA/tonemap passes, and readback.
 - **Thin consumer (~120 lines)**: CLI flags, camera/trace pose evaluation, one call to `PbrScenePack::pack(&[track_scene, subject_scene])`, one call to `pack.set_material_flags(...)`, per-frame `pack.begin_frame()` + `set_scene_transform` / `set_node_transform` for articulated nodes, and `Runner::encode_frame`.
+
+## Supplying filtered material maps
+
+An authored frame pass can read a texture already on the host GPU. This example shares
+one linear sampler across all the layers and mip levels of a periodic material.
+
+```loft
+schedule Display {
+    texture(Materials)
+    sampler(Tile, address: repeat)
+    pass display reads [Materials, Tile] writes [Swapchain] {
+        draw("surface.wgsl", "vs", "fs")
+    }
+}
+```
+
+```wgsl
+@group(3) @binding(0) var Materials: texture_2d_array<f32>;
+@group(3) @binding(1) var Tile: sampler;
+fn band(uv: vec2f, layer: u32, lod: f32) -> vec4f {
+    return textureSampleLevel(Materials, Tile, uv, layer, lod);
+}
+```
+
+Use `bundle::lower_program` and take the texture ID from `prepared.named_tables["Materials"]`.
+Declare the descriptor with `Runner::declare_external_texture` and call
+`Runner::bind_external_texture` with that ID and the uploaded texture before preparing the frame.
+The shader fixes the view dimension. Its image must sample single-sample float values
+and support filtering when paired with the sampler. The runner creates the sampler
+with linear filtering and either `repeat` or `clamp` addressing. Both inputs are read-only
+and retain their IDs across passes in one bundle.
+
+## A banked camera and an open shutter
+
+Build a `loft_postfx::camera::CameraRayBasis` once for the eye and the view direction. Use
+`with_up(up)` for a tilted horizon. It returns `None` when the hint cannot specify roll.
+`projection(near, far, shift)` and `to_mat4()` then use the same axes. The projection puts
+the optical axis at `shift` in NDC, positive to the right and up. To reconstruct a primary
+ray, multiply the ray matrix by `vec4(ndc - shift, 0, 1)`. Keep the world eye separate.
+
+Three bits in `PbrFrame.limits.w` affect the last passes. Leaving them clear preserves the
+standard display path.
+
+| Bit | When to set it |
+| --- | --- |
+| 11 | Clip history in luminance and chroma to preserve hue around saturated highlights. |
+| 16, `loft_postfx::postfx::LINEAR_HDR` | Send scene radiance to an RGBA16F target. Composite overlays in linear light and grade once with `encode_linear`. |
+| 17 | The G-buffer removed the jitter delta from motion. Reproject history on the fixed pixel grid. Trust depth across a stationary silhouette only when both frames mark the surface still. |
+
+For a finite exposure, set bit 16 and disable history reuse between rays. Render each
+sample to `post.scene_view()` in order. The postprocessor integrates equal amounts of
+time, including intervals with zero radiance.
+
+```rust
+for i in 0..count {
+    render_sample(i, post.scene_view(), &mut encoder);
+    if post.accumulate(&device, &mut encoder, i, count) {
+        post.encode_linear(&queue, &mut encoder, &output, is_srgb);
+    }
+}
+```
+
+Choose a count from 1 through `AgxBloomPostFx::MAX_SAMPLES` (256). One sample bypasses
+the sum. Samples 2–16 need one RGBA16F target and longer exposures need two. Each target
+adds 8 bytes per pixel, 63.28 MiB at 3840 × 2160. The first pass accumulates RGB and
+weight scaled by 1/16. The next pass applies the same scale to groups of up to 16 samples.
+Division happens once, so the seventeenth sample contributes exactly one seventeenth
+of the weight. Sample zero starts a new exposure even after a partial capture.

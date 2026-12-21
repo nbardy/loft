@@ -1,0 +1,83 @@
+import {logbook} from './logbook.mjs'
+// A short route through the contact sheets. Every frame carries its
+// actual shot settings, the source board and the decision made there.
+import {readFileSync,writeFileSync} from 'node:fs'
+import {resolve} from 'node:path'
+import {fileURLToPath} from 'node:url'
+const root=resolve(process.env.OUT||'out/sandworm_atlas')
+const source=path=>readFileSync(new URL(path,import.meta.url),'utf8')
+const read=f=>JSON.parse(readFileSync(resolve(root,f)))
+const sets=Object.fromEntries([...source('boards.sh').matchAll(/^board (\w+) (\d+) "([^"]+)"/gm)].map(([,name,no,title])=>[name,{no,title}]))
+const chapters=[
+ ['Form','Give the throat a silhouette',
+  'The first clay has a pale edge all the way round the throat. It reads like a cup. Cutting in at unequal heights gives the long tongue, the short hook and the rolled outer valve three different jobs. Keep one dark hollow behind them.',
+  [['clay',1,'First saddle'],['clay',9,'Short cup'],['clay',17,'Far-reaching keel'],['cousins',5,'The saddle in motion']], 'form',5],
+ ['Shoulder','Let the belly go dark',
+  'Look just below the hook. On the left, each tiny irregularity in the lip runs all the way down the body. On the right, a long stroke of shadow connects the jaw to the bank. That change made the body feel heavy.',
+  [['portrait3',6,'Ribbed to the root'],['finalists',6,'A quieter turn']], 'form',8],
+ ['Enamel','Find the teeth by coming closer',
+  'Three ranks of 48 plates lie back against the gum. The corners wear down, a darker root comes through and a new edge replaces the worn one. In the long shot the rows nearly vanish. Keep the face free of white spokes.',
+  [['cusps',12,'Three overlapping ranks'],['gum',0,'A single worn edge'],['renewlight',11,'Back under the lip']], 'teeth',50],
+ ['Continuum','Make a fold that can end',
+  'The outer shell takes dry abrasion. On the tongue the ridges merge in pairs and end inside a patch of reflected light. The red stays inside the animal, separated from the brighter line at the edge. At a distance, the two surfaces still feel different.',
+  [['cortex',3,'Dry abrasion'],['mottling',28,'Branching creases'],['splitlight',7,'Wet edge in the spray']], 'tissue',93],
+ ['Colour','Keep a little brown in the red',
+  'The first photograph has a kiln-red ceiling, a bone horizon and a deep shadow warm enough to hold a small red tongue. Hold the negative still and watch the three tones change. Umber keeps them together. The bottom of the shadow is still darker than the reference.',
+  [['presshead',40,'Camera'],['presshead',16,'Silver'],['presshead',34,'Azurite'],['presshead',37,'Umber']], 'print',95],
+ ['Eruption','Break the circle of sand',
+  'The early fan rises almost evenly. In the later version the first shoulder to reach the surface throws its sand first. The moving skin hits some of the airborne clumps again. The break in the middle lets the face come through.',
+  [['action3',6,'First timing test'],['landfall',28,'The moving shoulder'],['crosslight',13,'Under a moving sky']], 'sand',102],
+ ['Feeding','Follow the stream behind the lip',
+  'The low tongue cuts a trough in the bank. Three streams enter the throat. The bank gives up 780 cubic metres across 49,152 simulated parcels. The muscle closes on the load. The outside shot needs a little gap between the two lips for the flow to show.',
+  [['mouthful',0,'The reach'],['mouthful',4,'The gap'],['gateway',18,'From the inside']], 'sand',69],
+ ['Descent','Let the ground hide the ending',
+  'The opening rise can end in two ways. In the dive the head passes under a second bank while the last bend keeps moving through the first vent. Blue marks the buried part. Watch the moving space under the arch.',
+  [['tunnelling',5,'On the way up'],['tunnelling',11,'The turn'],['tunnelling',14,'Two banks'],['tunnelling',17,'Below']], 'motion',88],
+ ['Scale','One sail is enough',
+  'A person at the foot of the dune makes the height legible. The strongest still has one sail, clear of the dark belly. Three vessels work better in the traverse. Leave them out of the quiet portrait.',
+  [['raftscale',4,'Open crest'],['raftscale',5,'A traveller'],['raftscale',7,'Three interrupted shapes']], 'archive',105],
+ ['Release','Let the face emerge first',
+  'A band of grit still crosses the throat after the first shower falls. It travelled up on the wet neck. Keep the same throw and let that load slide away early. Follow the shoulder in the last pair. It can carry a bigger shower at the start and still give the mouth back to the light.',
+  [['lowfall',5,'A coat carried too high'],['lowfall',17,'Slipping free'],['clearfall',7,'The first burst'],['clearfall',11,'The same throw at the crest']], 'sand',119],
+ ['Air','Bring the dust down to the dunes',
+  'The dark curve was losing weight where it joined the ground. Thin the dust in front of the body. Then concentrate it low enough to soften the far ridge. The shadow reaches the dune while the distant banks still dissolve in the heat.',
+  [['lowhaze',21,'Dust across the face'],['lowhaze',2,'Clear air at the foot'],['hazebank',3,'Mist back along the horizon']], 'print',137],
+ ['Lip','Find the dark side of the hook',
+  'A sliver of the far wall catches the eye just above the hook. A smaller scoop gets rid of it at the cost of a paper-thin lip. Turning the whole head a few degrees lets the near edge cover it while the lip keeps its thickness.',
+  [['cupedge',2,'A thin paddle'],['turnedge',13,'More of the roll'],['combed',14,'A shallower crease']], 'tissue',139],
+ ['Light','Put the sun behind the bend',
+  'A circle of light came through the animal. At the first intersection with the mantle the ray has already reached a solid surface. It can still gather light from dust along the way. The bright disk belongs only in the unobstructed sky.',
+  [['oldorb',14,'Light on the wrong side'],['occluded',14,'The same moment after correction']], 'archive',142],
+ ['Camera','Stay with the traveller',
+  'See the rope slide past the goggles. A plume of sand has just appeared in the corner of the picture. At the end the last bend vanishes into the haze and the sail is still climbing. Two movements in opposite directions make the scale of the animal visible one last time.',
+  [['beforegust0',17,'First sign of the wake'],['aftersail0',6,'The dark curve and the bright ridge'],['aftersail0',11,'After the dive']], 'motion',145]
+]
+const ordinal=i=>String(i+1).padStart(2,'0')
+function frame(set,i,caption){
+ const {args:{out,live,size,t},label}=read(set+'/manifest.json')[i]
+ const {no,title}=sets[set]
+ return {image:set+'/'+out,caption,plate:'boards/'+no+'-'+set+'.webp',title,no,live,size,t,label}
+}
+export function trail(assets){
+ logbook(assets)
+ const chaptersData=chapters.map(([kind,title,essay,items,anchor,section])=>({
+    kind,title,essay,anchor,section,frames:items.map(row=>frame(...row))
+ }))
+ const selected=chaptersData.flatMap(c=>c.frames)
+ const links=['trail.html','TRAIL.md','trail.json','terra/terra008.webp','traverse/traverse011.webp','eastern/eastern013.webp']
+ for(const f of selected)assets.add(f.image)
+ for(const path of links)assets.add(path)
+ const panels=chaptersData.map(({kind,title,essay,frames,anchor,section},j)=>{
+    const pictures=frames.map(f=>'<figure><a href="'+f.image+'"><img src="'+f.image+'" loading="lazy" alt="'+f.caption+'"></a><figcaption><a href="'+f.plate+'" title="'+f.title+'">Plate '+f.no+' ↗</a> '+f.caption+'</figcaption></figure>').join('')
+    const link='compare.html#a='+frames[0].no+'.'+(chapters[j][3][0][1]+1)+'&amp;b='+frames[1].no+'.'+(chapters[j][3][1][1]+1)
+    const ref=String(section).padStart(2,'0')
+    return '<section id="step'+(j+1)+'"><div class="line"><b>'+ordinal(j)+' &nbsp; / &nbsp; '+kind+'</b><a href="index.html#'+anchor+'">Explore '+kind.toLowerCase()+' ↗</a></div><h2>'+title+'</h2><p>'+essay+'</p><div class="grid n'+frames.length+'">'+pictures+'</div><small><a href="#note'+ref+'">Research §'+ref+'</a> &nbsp; / &nbsp; <a href="'+link+'">Compare the first two ↗</a></small></section>'
+ }).join('\n')
+ const title='Salt Maw · A trail through the studies'
+ const md='# '+title+'\n\n[Open the visual trail](trail.html) · [Turn the sculpture](sculpt/viewer.html) · [Crest model](salt-maw.glb) · [All contact sheets](index.html#archive) · [Direction](NORTH_STAR.md) · [Journal](RESEARCH.md)\n\n'+chaptersData.map(({kind,title,essay,frames,section},j)=>
+   '## '+ordinal(j)+' · '+title+'\n\n'+essay+'\n\n'+frames.map(f=>'* ['+f.caption+']('+f.image+') · [Plate '+f.no+']('+f.plate+')').join('\n')+'\n\nResearch §'+section+'\n').join('\n')
+ writeFileSync(resolve(root,'TRAIL.md'),md)
+ writeFileSync(resolve(root,'trail.json'),JSON.stringify(chaptersData,null,2))
+ writeFileSync(resolve(root,'trail.html'),source('trail.html').replace('<!--PANELS-->',panels))
+}
+if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1]))trail(new Set())

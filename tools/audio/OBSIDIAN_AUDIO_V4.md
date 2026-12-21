@@ -1,0 +1,23 @@
+# Obsidian audio v4 · reference-matched study
+
+## 2026-12-05 07:39 UTC · Ground the design in recordings
+
+The v3 owner scored the audio 2.5/10 for ceramic contacts and a buzzing voice. Its 16-byte signal table and picture clock survived review. The supplied checkout is the previous audio lane. The grounded v3 specification is present in the sibling Study 01 checkout. Start a new branch at the supplied audio revision to retain its score and extractor.
+
+Before designing the excitations, examine all reference files, including the raw audio and video performances. Measure power across ears, including energy outside the four published bands, and locate the active reference gestures. Predict that the roar has several different syllables, that its moving spectral envelope carries more information than a whole-file EQ, and that individual gravel attacks lose treble faster than a plate mode. Reusing v3's ringing bank with a treble cut would preserve its pitched decay. A pasted reference track would lose the picture clock, body placement and independently driven source.
+
+## 2026-12-05 07:41 UTC · Contact and mouth synthesis
+
+Inspected the supplied spectrogram and all three filmstrips. Real calls come in phrases with clear air gaps, changing warm ridges and a broader, lower release. The crumble continues as separately timed broadband fragments. The failed movie holds narrow, parallel bands through the vocal plateau. The chest-beat clip includes considerable ambient activity; its real animal rhythm informs the beat grouping, while the rock recordings set the timbre of a stone chest. The walking references show alternating contacts and forward body travel. Use the existing eight-second acting clock for this isolated audio study.
+
+Independent full-length, per-ear summed FFT power gives the roar 15.23/28.93/50.94/4.88% in sub/chest/bark/all treble. Rock crumble and crash have 73.50/78.38% sub, 3.12/2.34% all treble. The failed v3 master has 4.13% chest and 13.52% all treble. The supplied summary uses a different estimator; its values are retained separately. Use the entire Nyquist band and keep infrasonic power in the denominator for all v4 gates.
+
+Use material grains from the real rock onset and cascade over a compact bipolar ground impulse. Calibrate sub versus crunch energy per event. For voice, transfer only the coarse moving spectral envelope of the 4.1–5.7 s reference phrase to new wet, unequal glottal closures and a turbulent jet. Predict approximately 77% impact sub, 30% voice chest, 44% voice bark and under 3%/6% treble respectively. Broad envelope warping plus an irregular 48→82→48 Hz pulse rate should suppress sustained narrow ridges. A room return from measured world-space paths should lengthen and darken the decay. A dry source clone would give every contact the same surface and distance.
+
+Measure each whole isolated stem, each contact and the active roar in the delivered master. The full mix has an energy-weighted composition: simultaneous whole-file minima of 65% sub + 25% chest + 35% bark are impossible. Report whole-master power and score its source-exclusive poses separately, also check treble across the entire mix. Use aligned stems for control separation; an unconditioned midrange follower would illuminate the face on a knuckle fracture. Expect 768 simulation / 192 picture rows, no vocal light in the walk, and ten contact shock onsets.
+
+## 2026-12-05 07:49 UTC · Register the contact emitters to the grounded stride
+
+While the first render waited for normal system memory pressure, Study 03 produced its 96 Hz pose score (56880a66). It has ten walk landings at ticks 0…216, two braking landings, two pivot placements, and chest strikes at 544/580/612. The inherited five-contact approach would miss half the visible plants and place the sound on the wrong side. Use the new pose table's touchdown times and horizontal joint coordinates, project the plant emitter onto the floor contact, and retain sculpt row identity and authored impulse estimates. Predict 17 separate shock arrivals and unchanged per-source spectral targets. Preserve the v3 source as history; its original extractor still reproduces the archived signal file byte for byte. Aligned the v4 branch to the rollout plan's base 25f1aa22, which contains the same v3 audio sources.
+
+The first design had no rendered result before this clock update. Playback of all four raw WAVs plus the rejected movie WAV completed through macOS Core Audio. This interface has no audio input; direct human timbre judgment remains open. Compare the final sounds with an offline waveform captioner as additional evidence.

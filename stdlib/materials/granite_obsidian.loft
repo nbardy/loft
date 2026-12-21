@@ -20,10 +20,10 @@ pub fn obsidian_glass_albedo(chip: f, wave: f, seam: f) -> rgb {
 }
 
 pub fn obsidian_glass_rough(chip: f, wave: f, seam: f) -> f {
-  # Satin-gloss conchoidal glass (0.138..0.228) on broad cleaved faces, slightly crisper on
+  # Satin-gloss conchoidal glass (0.143..0.228) on broad cleaved faces, slightly crisper on
   # chipped flake ridges, and matte dark volcanic crevice patina (0.36) along fault seams.
-  let glass_r = clamp(0.138 + 0.064 * chip + 0.022 * chip * sin(wave), 0.105, 0.245)
+  let glass_r = clamp(0.143 + 0.067 * chip + 0.018 * chip * sin(wave), 0.105, 0.245)
   mix(glass_r, 0.36, seam)
 }
 
-pub fn obsidian_slope_gain(wave: f) -> f = 0.098 * sin(wave) + 0.024 * sin(2.0 * wave)
+pub fn obsidian_slope_gain(wave: f) -> f = 0.122 * sin(wave) + 0.038 * sin(2.0 * wave)
