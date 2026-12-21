@@ -30,7 +30,7 @@ fn check_err(src: &str) -> Code {
     let modules = vec![loft_parse::parse(0, src, &mut next).expect("parse")];
     let p = Prog::index(&modules).expect("index");
     let mut types = vec![];
-    check(&p, &mut types).expect_err("expected check error").code
+    check(&p, &mut types).err().expect("expected check error").code
 }
 
 #[test]
@@ -115,7 +115,7 @@ schedule Main {
 fn grouped_param_struct_slots_overrides_and_validation() {
     let src = r#"
 struct LookCfg {
-  exposure: f = 0.0,
+  exposure: f in 0.0..2.0 = 0.0,
   contrast: f = 1.0,
   tint: rgb = vec3f(1.0, 1.0, 1.0),
 }
@@ -131,6 +131,8 @@ fn get_exposure() -> f {
     assert_eq!(slots.len(), 3);
     assert_eq!(slots[0].full_name, "look.exposure");
     assert_eq!(slots[0].slot, 3);
+    assert!(slots[0].range.is_some());
+    assert!(slots[1].range.is_none());
     assert_eq!(slots[0].width, 1);
     assert_eq!(slots[2].full_name, "look.tint");
     assert_eq!(slots[2].width, 3);
