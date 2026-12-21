@@ -83,7 +83,10 @@ const chapters=[
   [['parasol',7,'Before the second light'],['bankrim',10,'Over the slope'],['bankrim',35,'Past the point of balance'],['topcoat',17,'With the last grains']], 'print',173],
  ['Movement','Where the weight goes',
   'Hold your eye on the tip. The mouth stays still as the middle of the back swings more than a metre under it. From the back the change is obvious. From the front it is a small adjustment to the shape of the shadow. Let the camera stay low while the head commits to the fall.',
-  [['halfswing',3,'From behind, leaning right'],['halfswing',19,'The weight shifts left'],['halfswing',12,'A small turn under the lip'],['swayline',34,'The head overtakes the bend']], 'motion',175]
+  [['halfswing',3,'From behind, leaning right'],['halfswing',19,'The weight shifts left'],['halfswing',12,'A small turn under the lip'],['swayline',34,'The head overtakes the bend']], 'motion',175],
+ ['Anatomy','Where the three pieces join',
+  'The hooked part of the lip reaches the eye first. Cut through it and the long tongue begins to open at the tip. A little farther in, the red hatching joins on both sides. The rows of teeth go on almost to the very last section.',
+  [['forecut',12,'Under the near hook'],['forecut',24,'Three separate cuts'],['hindcut',13,'Look for the last cleft'],['hindcut',23,'The last pale points']], 'teeth',177]
 ]
 const ordinal=i=>String(i+1).padStart(2,'0')
 function frame(set,i,caption){

@@ -37,6 +37,7 @@ for(const [set,index] of Object.entries({landshot0:18,landshot1:19,landshot2:22,
 for(const [set,index] of Object.entries({intaglio:1,redcut:9,silverpoint:11,underprint:7,breachcut0:25,breachcut1:11,dailies0:20,dailies1:21,dailies2:26}))first.set(set,index)
 for(const [set,index] of Object.entries({edgebook:3,longitudinal:12,suture:1,cutwall:2,platecore:3,parasol:7,bankdust:7,sandcoat:28,lowcard:17,bankrim:10,topcoat:17,windshear:11}))first.set(set,index)
 for(const [set,index] of Object.entries({shoulderturn:14,halfswing:19,swayline:34}))first.set(set,index)
+for(const [set,index] of Object.entries({forecut:24,hindcut:15}))first.set(set,index)
 // Use a separate small exposure for the entire wall. Opening 700
 // original images at once can exhaust a phone before the first tap.
 function wall(entries,proofs,link){
@@ -107,6 +108,14 @@ export function logbook(assets){
  }
  const prints=['portrait','hook','valves','claybank','oxide','indigo','sundial','spindrift','overhang','height','veil'].map(k=>link(k+'.webp'))
  const extra=['grades/paint.html','sculpt/viewer.html'].filter(p=>existsSync(at(p))).map(link)
+ if(existsSync(at('anatomy/sections.js'))&&mounted.has('forecut')&&mounted.has('hindcut')){
+    link('anatomy/sections.js')
+    link('anatomy/profile.webp')
+    writeFileSync(at('anatomy.html'),text('anatomy.html'))
+    writeFileSync(at('anatomy/knife.js'),text('knife.js'))
+    link('anatomy/knife.js')
+    extra.push(link('anatomy.html'))
+ }
  if(existsSync(at('motion/movement.html'))&&['draught','descent'].every(key=>films.some(f=>f.key===key&&f.sound))){
     extra.unshift(link('motion/movement.html'))
     for(const file of ['readings.js','movement.js','movement_gl.js','movement_stream.js','draught.json','draught.js','descent.json','descent.js'])
@@ -130,6 +139,7 @@ export function logbook(assets){
  link('catalog.js')
  const revision=createHash('sha256').update(registered).update(JSON.stringify(model))
  for(const p of ['trail.html','logbook.js','logbook.css','trail.mjs','portable.html','portable.mjs','cutting.html','cutting.mjs'])revision.update(text(p))
+ if(extra.includes('anatomy.html'))for(const p of ['anatomy.html','anatomy/knife.js','anatomy/sections.js'])revision.update(readFileSync(at(p)))
  const version=revision.digest('hex').slice(0,16)
  const stamp='logbook-version.js'
  const prefix='window.logbookEdition='

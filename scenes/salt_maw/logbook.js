@@ -48,6 +48,7 @@ function video(i){
 films.forEach(({name},i)=>$('films').append(button(name,()=>video(i))))
 if(films.length)video(0)
 if(extra.includes('motion/movement.html'))$('jump').prepend(a('Move the anatomy ↗','motion/movement.html'))
+if(extra.includes('anatomy.html'))$('jump').prepend(a('Cut through the mouth ↗','anatomy.html'))
 if(extra.includes('cutting.html'))$('films').after(a('Over the ridge   /   Play the 18 shots and compare the cuts ↗','cutting.html'))
 for(const path of prints){
  const name=path.split('.')[0],el=a('',path)

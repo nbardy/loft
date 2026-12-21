@@ -6,6 +6,8 @@
 
 ## Looking at the work
 
+[Inside the lip](anatomy.html#cut=25) takes half-metre cuts through the quiet pose. Turn on **Find teeth** to see which enamel remains in view. Choose **Isolate cut** for just the tissue the plane has reached. The callipers measure between two points on the cut, including any intervening air. Their positions and the selected plane travel with **Copy view**. Print the page in landscape to keep one plate and the scale.
+
 For a single file to carry away, use [the offline edition](review.html). It holds the films, turning points, print selection, reduced artboards and test sheets, journal and direction. Use the arrow keys to follow a series and Shift with the arrows to move a chapter at a time. The offline edition is a snapshot. The local results trail below also shows the latest verified frame and capture count while a film is being made.
 
 Start in [the results trail](trail.html) in the finished atlas. The first screen has the films, current portrait and latest decision. **Study trail** contains every mounted sheet. The key frame opens the original images in sequence. Left and right step through the exposures. Add Shift to change sheets. Choose **First to last** to start with the clay. **Working tests** includes unmounted sets with image receipts, including diagnostic masks that carry encoded numbers in their colours. **Turning points** follows a selection of decisions from the open cup through the view of the disappearing animal.
