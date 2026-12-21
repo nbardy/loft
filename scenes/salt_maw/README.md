@@ -15,6 +15,21 @@ tools/gpu_lock.sh --gpu-burst --gpu-util 35 --cpu-cores 1 \
   target/lab/loft render "$s/story.loft" --time 3.924 --size 967x995 --out out/maw.webp
 ```
 
+Time zero is the dune before it opens. The frame at 3.924 seconds holds the high tongue against the sky. At 7.42 seconds the lip presses on the bank. At 8.924 seconds the sand runs down the throat.
+
+## Compare the studies
+
+```sh
+tools/gpu_lock.sh --gpu-burst --gpu-util 35 --cpu-cores 1 --max-minutes 5 "Study the rising jaw" \
+  target/lab/loft-tools run scenes/salt_maw/studies.json
+```
+
+Open [the Loft report](../../out/sandworm_atlas/loft/trail.html). The first grid changes width across the row and taper down the column. The second moves the light inside the pad. The last shows twelve moments of the breach on a fixed camera. The entire shot list is in [studies.json](studies.json).
+
+The graph keeps the last live settings between shots of the same size. A new comparison resets every control changed by the previous grid. Otherwise the last wide jaw carries into every lighting comparison.
+
+## Source
+
 | Scene | What to change |
 | --- | --- |
 | [story.loft](story.loft) | The whole performance, including the sand, lighting and print. |

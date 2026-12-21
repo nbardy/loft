@@ -1,0 +1,41 @@
+{
+  "scene": "scenes/salt_maw/story.loft",
+  "out_dir": "out/sandworm_atlas/loft",
+  "steps": [
+    {
+      "id": "portrait", "tool": "render", "gate": true,
+      "args": { "out": "portrait.webp", "t": 3.924, "size": "967x995" }
+    },
+    {
+      "id": "hinge", "tool": "render", "gate": true,
+      "args": {
+        "out": "hinge.webp", "t": 3.924, "size": "483x498",
+        "sweep": { "tongue_fan": [0, 0.3, 0.61, 0.86], "tongue_taper": [0, 0.5, 1] }
+      }
+    },
+    {
+      "id": "inside", "tool": "render", "gate": true,
+      "args": {
+        "out": "inside.webp", "t": 3.924, "size": "483x498",
+        "live": { "tongue_fan": 0.61, "tongue_taper": 1 },
+        "sweep": { "pad_depth_m": [6.69, 7.65, 8.83, 9.68], "pad_shift_m": [-3.56, -2.61, -1.7] }
+      }
+    },
+    {
+      "id": "breach", "tool": "render", "gate": true,
+      "args": {
+        "out": "breach.webp", "size": "483x498", "cols": 4,
+        "live": { "tongue_fan": 0.61, "tongue_taper": 1, "pad_depth_m": 6.69, "pad_shift_m": -2.61 },
+        "sheet": [
+          {"t": 1.01}, {"t": 1.32}, {"t": 1.63}, {"t": 1.94},
+          {"t": 2.25}, {"t": 2.57}, {"t": 2.90}, {"t": 3.21},
+          {"t": 3.52}, {"t": 3.924}, {"t": 4.32}, {"t": 4.72}
+        ]
+      }
+    },
+    {
+      "id": "trail", "tool": "trail", "after": ["portrait", "hinge", "inside", "breach"],
+      "args": { "out": "trail.html", "title": "Salt Maw · The high tongue" }
+    }
+  ]
+}

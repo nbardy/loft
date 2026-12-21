@@ -56,7 +56,7 @@ function preserve(){
       mkdirSync(resolve(temp,'scenes'),{recursive:true})
       // Resolve the library once. The lighting experiments can continue
       // independently while the film spends time in the GPU queue.
-      cpSync(here,resolve(temp,'scenes/salt_maw'),{recursive:true,filter:p=>p===here||['.mjs','.js'].includes(extname(p))})
+      cpSync(here,resolve(temp,'scenes/salt_maw'),{recursive:true,filter:p=>p===here||['.mjs','.js'].includes(extname(p))||p===resolve(here,'original.json')})
       cpSync(src,resolve(temp,'scenes/salt_maw'),{recursive:true,filter:p=>p===src||['.mjs','.wgsl','.loft','.js'].includes(extname(p))})
       cpSync(resolve(src,'../../stdlib'),resolve(temp,'stdlib'),{recursive:true,dereference:true})
       renameSync(temp,pinned)

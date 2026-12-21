@@ -13,5 +13,12 @@ export function stage(name){
 export function settings(scene){
  let source=readFileSync(resolve(sceneDir,scene),'utf8')
  if(source.includes('use self::sediment::'))source+='\n'+readFileSync(resolve(sceneDir,'sediment.loft'),'utf8')
- return Object.fromEntries([...source.matchAll(/^(?:pub )?param (\w+): f = ([\d.-]+)/gm)].map(m=>[m[1],Number(m[2])]))
+ const values=Object.fromEntries([...source.matchAll(/^(?:pub )?param (\w+): f = ([\d.-]+)/gm)].map(m=>[m[1],Number(m[2])]))
+ // Early shots stored changes from the clay and sand defaults. Keep that
+ // base fixed when the author promotes the selected look to the scene.
+ if(scene==='story.loft'||scene==='bed.loft'){
+   const original=JSON.parse(readFileSync(new URL('original.json',import.meta.url)))
+   for(const key of Object.keys(values))if(key in original)values[key]=original[key]
+ }
+ return values
 }
