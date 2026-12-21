@@ -30,6 +30,12 @@ Ancestry records every reviewed tip. The working tree uses a selected implementa
 - `e851151a`, `25eaad56`, `31f7b29d`, `c32b7832`, `b0f73b6f` and `0ce850a3` preserve the Reefback, Salt Maw, hair, volume and print comparisons. `afe0df28` keeps the roar comparisons. `54268c17` and `237af4fd` include later Serenity studies that arrived during integration.
 - `9de500b9` joins equivalent Helium cherry-picks. `51c02131`, `72b97117` and `fbca9e4a` preserve alternatives in history. See the [engine decisions](2026-12-21_engine_history.md) and [text export](2026-12-21_review_snapshot.md). Applying the export verbatim would remove 878 paths. Main keeps those assets and omits a machine-local dependency symlink.
 
+## Two findings from verification
+
+The native suite exposed two order problems on the standalone compute path. An on-load texture and its mip chain ran after the first consumer. A fixed-point conversion also gave its three top-level passes a single wave. In `48f90252`, [standalone lowering](../crates/loft-passes/src/bundle.rs) now uses the same top-level numbering and ID mapping as the frame path. [The readback](../crates/loft-cli/tests/escape_gpu.rs) expects exactly 0.375 from the first frame. [The repeat check](../crates/loft-passes/tests/repeat_and_readback.rs) verifies pass order, children and buffer ranges.
+
+The existing ragdoll solver accepted static contacts after a wake. A moving body could pass a posed figure without triggering the transition. `994d3692` adds optional interpolated colliders and `6ac70f8f` reads the same poses into the [mounted camera](../scenes/fired_hearth/first_rank_camera.loft). The [shot review](../scenes/fired_hearth/SHOT_REVIEW.md) describes the limits of the test.
+
 ## How to verify the history
 
 Run these from the repository root. The first command names any currently outstanding references. The second checks the original inventory even if a branch later moves or disappears. It should print zero. The third checks for files lost from the original main.

@@ -29,6 +29,20 @@ tools/gpu_lock.sh target/lab/loft-tools dump scenes/fired_hearth/contact_study.l
 
 Each group of four floats in `Clearance` holds the minimum field value minus node radius, minimum field value, and the two winning node indices. Phase varies fastest. The field approximates distance, so use the first overlap to stage the shot. Subsequent samples assume the soldier stayed in place. No impulse is applied.
 
+## Watch the handoff
+
+[First rank](first_rank.loft) draws the moving bones and collision surfaces. [First rank camera](first_rank_camera.loft) puts the same three bodies under the mounted rhino. The camera and light trace the soldiers from the solver’s node table. The four marching escorts in the portrait are absent here. One character occupies each lane through the whole fall.
+
+Both views use [the same simulation](first_rank_sim.loft). Start at zero and advance consecutive frames. A first render at a late time starts a fresh pose. A jump back or a gap longer than 0.25 s resets the state. In this study the walk lasts one second and holds at the end so the figures can settle. Use the regular clip path on a device with working GPU timestamps.
+
+```sh
+tools/gpu_lock.sh target/lab/loft clip scenes/fired_hearth/first_rank_camera.loft \
+  --frames 73 --fps 24 --size 832x468 --live samples=1 --out out/fired_hearth/first_rank_camera.mp4
+tools/gpu_lock.sh uv run --script tools/loft-verify/first_rank.py
+```
+
+The [verification script](../../tools/loft-verify/first_rank.py) reads the actual GPU tables at 24, 30 and 60 Hz and shifts the foreleg 3 m away in a control. The head, shoulders and clothing are drawn over the skeleton. The four moving capsules approximate the near leg only. The small shields stay attached to the arms and do not yet block contact.
+
 ## Separate portrait controls
 
 The [unmounted camera](colossal_rhino.loft) has a bare deck and four marching figures for scale. The commander keeps his own detailed portrait rig.
