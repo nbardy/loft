@@ -251,16 +251,27 @@ function play(){
    playing=true
    const start=number===total-1?0:number
    const t=performance.now()
-   const buffer=[]
-   for(const x of flat){
-       if(variant!=='early')buffer.push(img(x.pic))
-       if(variant!=='latest')buffer.push(img(x.prior))
-   }
+   // A wipe can involve 216 full stills. For a short preview prefetch
+   // only the next three pairs, then advance as the playhead moves.
+   const buffer=new Map()
+   let frame=-1
    function tick(now){
        if(!playing)return
        const f=start+Math.floor(Math.max(0,now-t)*.024)
        draw(Math.min(total-1,f))
        if(f>=total){stop();return}
+       const current=6*j+i
+       if(current!==frame){
+          frame=current
+          for(const k of buffer.keys())if(k<=current)buffer.delete(k)
+          for(let k=current+1;k<=current+3&&k<flat.length;k++){
+             if(buffer.has(k))continue
+             const pair=[]
+             if(variant!=='early')pair.push(img(flat[k].pic))
+             if(variant!=='latest')pair.push(img(flat[k].prior))
+             buffer.set(k,pair)
+          }
+       }
        loop=requestAnimationFrame(tick)
    }
    $('play').textContent='Pause boards'

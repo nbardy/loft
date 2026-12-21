@@ -1983,3 +1983,43 @@ The comparison at individual vertices also failed in an instructive way. Moving 
 At the end of the dive the whole creature agrees to the bit. A further 2,653 numbers differ on the bed. The maximum shift there is 1.629 mm. A closing jaw can return to its old position without putting the displaced sand in exactly the old place.
 
 Repeat the width measurements without the swing. Measure the change in the spring targets separately. Expect only the near target to change and only when widening the lip off centre. At the top the fulcrum should move .41 m. In the full rig, all 17 samples on the rolled cap at one angle should translate by the same extra vector. Test the shape of the ellipse after subtracting this translation. Reject any collapse of an incident triangle, or contact between the extra material and the sockets on the unloaded cast.
+
+## 194 · put the colour underneath the enamel
+
+At the chosen pitch on 542.16 the remaining small teeth sit close enough to the gum. Now I want to see a much older colour within a few of them. If it sits close to the root, the change should spread along the three rows as they appear and fall back. It should cost no extra silhouette. Hold the thickness of the tooth, including its history of wear, fixed.
+
+Use the two-flux layer that already carries light through the enamel. For a transparent cover A and an absorbing lower slab B, one more round trip multiplies the light between them by Ra Rb. Sum the returns. From the top we see Ra + Ta² Rb / (1 − Ra Rb). From the gum we see Rb + Tb² Ra / (1 − Ra Rb). The transmission Ta Tb / (1 − Ra Rb) is the same both ways. That difference of the two reflections matters when the gum sends light back through the tooth.
+
+A test point 32 percent up a 76 mm tooth, optical scale .736 and calcium setting .493, over a gum of .27 / .057 / .033, should go from .363 / .191 / .115 to .331 / .128 / .065 at age .71. The lower part takes .783 of the available depth. I expect green transfer to fall from .7692 to .6745. The green return at the back is .01291 less than the front. At 78 percent of the way to the edge I want the newly emerged tooth to keep more of its cool light. At ages .30 and .71 the lower part takes .093 and .459 of the depth. Green transfer should go from .7129 to .6751.
+
+Score the test with another calculation on the recorded height, age and calcium of each visible pixel. Keep a solid control and one complete turn of the three staggered ranks. At a distance I want to see the folds first, as before.
+
+## 195 · the hard turn after seven seconds
+
+At full load, 48 pairs of casts put 123,576 moving triangles through the area test. Every pair retains the original facing over the whole change of weight. The worst part of the dive holds .592 of its area. On the rise the difficult instant comes when the head turns down. At 7.167 seconds the least area is .713. Six film frames later it is only .0855. The hot spot is a single triangle on the inner wall at 140,432. A still comparison made at the top of the arc would miss it completely.
+
+There are two different intervals here. The area test covers every load from zero to full at each recorded instant. It says nothing about the intervening times. We have a quarter second between casts there, plenty of time for a sharp movement in a spring mounted on a changing radius. Retake that stretch at the film rate.
+
+Because load enters linearly, each edge of a triangle moves by the same fraction of the measured displacement. Before the small quadratic term, a weight of .62 would leave .433 of the initial projected area at the worst recorded instant. Try it through the turn, keeping two fifths of a metre at the high point only as an extreme. At .62 the centre should still move .266 m on the portrait.
+
+## 196 · the last six codes of blue
+
+I first read the tooth instruments as linear bytes. That cannot be right. At some points more energy would come out than went in. They have travelled through the display conversion. Undoing sRGB and solving the transfer matrices from the independent measurements leaves an average discrepancy of .0005 to .0022 in linear light. A few of the very darkest fragments are still outside the predicted interval by up to .793 of one displayed code. The worst blue values are 2 and 6. The histogram is peculiar. There are about twice as many returns at 2, 6 and 10 as at the neighbouring values.
+
+Before changing any material, send part of the binary16 number line through the same attachment and read it back through the same display. Take 32 evenly spaced fractions of every interval between adjacent numbers from zero to one. There are 491,520 intervals on the fine chart. Expect a nondecreasing staircase with all 256 codes. The linear intervals for 2, 6 and 10 should be wider than those of their neighbours if the display is the missing step. Save the outer edges of every bin, so the next colour test can state exactly what we know about the light that left the animal.
+
+## 197 · the amount of light to leave in the hook
+
+The first view of 552 is the old tip. Look at the second view in the next row. With the extra flesh on the outside it loses almost half the light in the patch. The rim has less room to turn and the front looks punched out. Put it all on the inside and there is a reflective shelf just under the tip. It reads like a flat end with its own little hollow. There is still a bright spot in the last column of 552, where we can finally look over that shelf from inside the mouth.
+
+I would keep the lighter touch in 551.12. It adds .427 m, with 42 percent on the inside. At the scale of the animal the end still comes to a fine point. In the next two frames it starts to round off. Keep the added material short enough to carry a narrow edge of orange across the sky.
+
+The unloaded .82 m casts put the new fulcrum within .003 mm of the prediction on all three asymmetric changes. The other two fulcrums did not move. On all 17 rows of the cap the extra translation from the spring agreed to within .004 mm at a given angle. Each moving triangle kept its facing. On the unloaded poses, even the boxes enclosing the moving skin kept at least .816 m of clearance from the plate surfaces. The early pose gained .657491 m at column 91. With all the moving parts accounted for I would keep the width of that first treated hook as a control in later shots.
+
+## 198 · how much old ivory shows through
+
+The little ramp reproduced the odd spacing of the darkest blues. On this adapter 2, 6 and 10 take 1.610, 1.612 and 1.609 of the ideal display intervals. The neighbours take about .805. It is possible to miss by .847 of a code even when the colour going into the attachment is right.
+
+Use those measured limits on both sides of the transfer calculation. All five fields agree on 87,464 visible pixels. The plain enamel gives the same return from either direction. Inverting the side of the inner reflection fails on ten samples of the chosen thin plates and a further 4,086 samples of a thicker test. At the standard depth the mean green transfer through the patch above 20 mm of raised enamel drops from .837 to .806. In the thicker example it reaches .374. That is the one to avoid in the film. The geometry is identical with and without the new material. A full turn returns exactly to the starting picture. At .99997 of the turn the average difference from that picture is .0064 of a display code.
+
+I would take 553.18. The warm colour fans from the roots and stops before the translucent corner. A harder stain gives the whole tooth a brown margin. In the wider picture on the right the difference is almost lost. This seems right. Where the first picture gives us a single reddish glow, the little teeth should only become visible if the light actually reaches them. The movement of the colour in 554 is subtle but much easier to see in the second tooth to the left of centre. It has a darker neighbour just below it for comparison.

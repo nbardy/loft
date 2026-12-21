@@ -1,0 +1,11 @@
+# A half-float colour attachment, then a display transfer. Render
+# at 512 x 961 to measure every nonnegative half up to one in order.
+target Plate: rgba16f view
+schedule Main {
+  pass measure_halves reads [FrameUniform] writes [Plate] {
+    draw("half_chart.wgsl","screen","chart",vertices: 3,cull: none)
+  }
+  pass print_halves reads [FrameUniform,Plate] writes [Swapchain] {
+    draw("half_print.wgsl","screen","expose",vertices: 3,cull: none)
+  }
+}

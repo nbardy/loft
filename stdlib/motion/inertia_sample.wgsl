@@ -11,3 +11,14 @@ fn spring_offset(track:u32,t:f32,hz:f32,count:u32)->vec3f {
     return mix(a.offset.xyz,b.offset.xyz,u*u*(3.-2.*u))
         +(u*(1.-u)/hz)*((1.-u)*a.rate.xyz-u*b.rate.xyz);
 }
+
+// A strip with two fixed supports sharing one driving track. Each
+// support transmits the motion at constant speed. The response to
+// steady load is the normalised deflection of a clamped beam.
+fn spring_span(track:u32,t:f32,hz:f32,count:u32,u:f32,travel_s:f32)->vec3f {
+    if u<=0. || u>=1. {return vec3f(0);}
+    let left=spring_offset(track,t-u*travel_s,hz,count);
+    let right=spring_offset(track,t-(1.-u)*travel_s,hz,count);
+    let a=4.*u*(1.-u);
+    return (a*a)*mix(left,right,u);
+}

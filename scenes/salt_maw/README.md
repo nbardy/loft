@@ -175,3 +175,24 @@ With the original study plans for `intaglio`, `redcut`, `underprint` and `clasp`
 ## Reopen the plates for the book
 
 `node "$s/field_camera.mjs"` specifies the twelve film views in `bookfront bookfall` plus `reliefink gumlight satiny umberbank`. Render with the usual GPU wrapper. Run `node "$s/check_field_camera.mjs" bookfront bookfall` against the original dailies and their measured bounds. Nine pupil records in the new exposure are stored with each still. The central record should recover the original gate. The art book uses the original high resolution renders where available. See `folio.py` for the placement of every photograph and the drawing of the movement charts.
+
+## Follow the rolling lip and the new enamel
+
+Open `trail.html#step33` to look over the edge of the mouth. The matched portrait at `progress.html#portrait=upturn&part=face` also shows the change from the earlier roll. The settings in the study drawer can be saved with the source frame.
+
+Starting from the mounted studies, run `node "$s/hanging.mjs"` to specify the returning arch. Render `tiedproof` and the four sets `mooringproof{0,12,24,36}` in separate GPU reservations. Run `node "$s/check_hanging.mjs" sweep`. The shorter interval in the same turn is specified by `node "$s/strain.mjs"`. Its sets are `strainproof{0,13,26,39}` and its check is `node "$s/check_strain.mjs"`. Run `node "$s/hook.mjs"` after the first bridge cast. Render `hookproof` and `pivotproof` before `node "$s/check_hook.mjs"`. The visible sheets are `upturn` and `hookface`.
+
+For the light passing through the enamel, render the chart on the same adapter as the diagnostic views. It measures the conversion from a half-float colour attachment to each of the 256 output values.
+
+```sh
+s=scenes/salt_maw
+export OUT="${OUT:-$PWD/out/sandworm_atlas}"
+mkdir -p "$OUT/checks"
+node "$s/veneer.mjs"
+tools/gpu_lock.sh --gpu-burst --gpu-util 22 --cpu-cores 1 loft render tools/loft-verify/half_chart.loft --size 512x961 --out "$OUT/checks/half-chart.png"
+node tools/loft-verify/half_chart.mjs "$OUT/checks/half-chart.png" "$OUT/checks/half-chart.json"
+tools/gpu_lock.sh --gpu-burst --gpu-util 32 --cpu-cores 1 --max-minutes 5 "Check the enamel" node "$s/render.mjs" veneerproof corecast
+agent-build --light --cpu-cores 1 node "$s/check_veneer.mjs"
+```
+
+In the published study, compare `innerivory` and `succession`. The former holds the same tooth under each of five cameras. The latter advances the ages by a sixth of a cycle along each row.
