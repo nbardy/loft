@@ -6,6 +6,18 @@ The commander stands with staggered feet on the low deck. He leans against one l
 
 Start with the [mounted scene](standing_rider.loft). See the [shot review](SHOT_REVIEW.md) for the current limits, [art bible](ART_BIBLE.md) for the army and [integration notes](../../agent_notes/2026-12-21_branch_consolidation.md) for where the studies came from.
 
+## Compare saddle finishes
+
+Open the [matched saddle views](review/saddlery/index.html) or render [the six frames](saddle.json) from the repository root.
+
+```sh
+tools/gpu_lock.sh target/lab/loft-tools run scenes/fired_hearth/saddle.json
+```
+
+Both finishes use chestnut leather with the same grain, light and lens. Set `wear` to 0.035 and `scuff` to 0.018 for fresh wax. For the dry field finish, use 0.96 and 0.98 respectively. These two live controls leave the donor textures intact. The shot keeps the existing intermediate defaults. Changing `variant` or `seed` rebuilds the material.
+
+The [wooden base](colossal_rhino_deck.loft) has a shorter front and a carved underside. Its flat upper face stays fixed relative to the boots. The pad uses the distance to the moving hide and the clearance under the base. It thins under each strap and gathers at the sides. The keeper, buckle, rivets and punched holes share the same curved coordinates in both lighting passes. The loose edge follows a damped load response. The folds are procedural.
+
 ## Reproduce the shot
 
 Start with the [first-rank check](../../tools/loft-verify/first_rank.py). One GPU slot covers the contact tests, a wide view, the pull and release in profile, and the landing at frame 22 through both the shaded and skeleton cameras.
