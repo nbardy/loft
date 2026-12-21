@@ -3,6 +3,8 @@
 @group(3) @binding(0) var SunMap:texture_depth_2d;
 fn stop_settings()->vec4f{return {{STOPS}}();}
 {{SUN}}
+{{NOISE}}
+{{UPPER}}
 {{BOX}}
 {{SUNLIGHT}}
 fn extinction_at(cell:vec3i)->f32 {return FloorDust[low_index(cell)];}
@@ -15,5 +17,7 @@ fn extinction_at(cell:vec3i)->f32 {return FloorDust[low_index(cell)];}
     let optical=voxel_depth(i,key(),vec3f(LOW_PITCH),LOW_CELLS);
     let beam=exp(-{{STAGE}}().z*optical);
     let fraction=sun_coverage(low_point(i));
-    LayerLight[j]=vec4f(sigma,sigma*beam*fraction,1.-beam,fraction);
+    // Z remains the local opacity. A ray from the spray starts below
+    // this deck and applies its own column once at its own location.
+    LayerLight[j]=vec4f(sigma,sigma*beam*fraction*high_beam(low_point(i)),1.-beam,fraction);
 }

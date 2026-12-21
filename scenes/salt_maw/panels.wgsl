@@ -16,6 +16,8 @@ fn stage_settings()->vec4f{return {{STAGE}}();}
 fn stop_settings()->vec4f{return {{STOPS}}();}
 {{SCORE}}
 {{SUN}}
+{{NOISE}}
+{{UPPER}}
 {{VOLUME}}
 fn point(x:u32,y:u32)->vec3f {return Shell[241u*y+x].pos.xyz;}
 struct Footprint { p:vec3f, n:vec3f, area:f32 }
@@ -41,7 +43,7 @@ fn reached(f:Footprint)->f32 {
             }
         }
     }
-    return vis*facing*mix(1.,light_at(f.p).z,{{CLOUDS}}().x)*floor_transmittance(f.p);
+    return vis*facing*mix(1.,light_at(f.p).z,{{CLOUDS}}().x)*floor_transmittance(f.p)*high_beam(f.p);
 }
 @compute @workgroup_size(64) fn expose(@builtin(global_invocation_id) id:vec3u){
     let i=id.x;

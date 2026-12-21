@@ -14,6 +14,8 @@ fn stop_settings()->vec4f{return {{STOPS}}();}
 fn stage_settings()->vec4f{return {{STAGE}}();}
 {{SCORE}}
 {{SUN}}
+{{NOISE}}
+{{UPPER}}
 fn raw_density(i:vec3i,layer:u32)->f32 {
     if !voxel_in(i) {return 0.;}
     return f32(DustDensity[layer*CLOUD_CELLS+voxel_id(i)])/1048576.;
@@ -65,7 +67,7 @@ fn filtered_density(i:vec3i,layer:u32)->vec2f {
     }
     let beam=exp(-st.z*tau);
     var light=0.;
-    if sigma>0. {light=sigma*sun_coverage(p)*beam*floor_transmittance(p);}
+    if sigma>0. {light=sigma*sun_coverage(p)*beam*floor_transmittance(p)*high_beam(p);}
     // A rational curve gives extra codes to the thin edge of the cloud.
     // It also avoids relying on the optional half-float packing feature.
     let pair=vec2f(sigma,light);

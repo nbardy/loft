@@ -349,8 +349,17 @@ param dust_height_m: f = 2.4 in 0.35..8
 param phase_g: f = 0.48 in -0.55..0.86
 param gusts: f = 0.78 in 0..1.8
 fn low_layer() -> v4 { [dust_path_m*sand,dust_height_m,phase_g,gusts] }
-param cloud_view: f = 0 in 0..22
+param cloud_view: f = 0 in 0..23
 fn fog_settings() -> v4 { [suspension,opacity,backlight,cloud_view] }
+param stratus_tau: f = 0 in 0..1.5
+param stratus_m: f = 173 in 86..1700
+param stratus_width: f = 125 in 24..875
+param stratus_shift: f = 0 in -2400..2400
+fn deck() -> v4 { [stratus_tau,stratus_m,stratus_width,stratus_shift] }
+fn drift(sec:f) -> v2 { weather().xy*(sec*2.4) }
+param aureole: f = 0 in 0..2
+param sun_mrad: f = 14 in 2..90
+fn orb() -> v2 { [aureole,sun_mrad*0.001] }
 param splay: f = 0.8 in 0..0.93
 param jaw_load: f = 0 in 0..1.5
 fn contact_scale() -> f { jaw_load }
@@ -817,16 +826,19 @@ schedule Main {
   table(LayerLight,row: Setting,capacity: 344064)
   pass light_layer reads [FrameUniform,FloorDust,SunMap] writes [LayerLight] {
     dispatch("layer_sun.wgsl","illuminate_air",2688,stops: stops,sun: "sun.wgsl",box: "dust_grid.wgsl",
+      upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,noise: "../../stdlib/noise/value3.wgsl",
       sunlight: "sun_coverage.wgsl",integral: "../../stdlib/lighting/voxel_path.wgsl",layer: low_layer,stage: stage)
   }
   pass light_spray reads [FrameUniform,DustDensity,LayerLight,Pebbles,SunMap] writes [HazeField] {
     dispatch("illuminate.wgsl","illuminate",7680,intake: intake,stops: stops,stage: stage,valves: valves,feeding: feeding,
+      upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,noise: "../../stdlib/noise/value3.wgsl",
       box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,sunlight: "sun_coverage.wgsl",
       score: "score.wgsl",sun: "sun.wgsl",plume: plume,outer: outer_box,grid: "voxel.wgsl",clouds: fog_settings)
   }
   table(Panels,row: DiffusePanel,capacity: 1920)
   pass expose_lining reads [FrameUniform,Shell,HazeField,LayerLight,SunMap] writes [Panels] {
     dispatch("panels.wgsl","expose",30,stops: stops,stage: stage,valves: valves,
+      upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,noise: "../../stdlib/noise/value3.wgsl",
       box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,
       score: "score.wgsl",sun: "sun.wgsl",lighting: lighting,
       plume: plume,outer: outer_box,grid: "voxel.wgsl",clouds: fog_settings,volume: "volume.wgsl")
@@ -836,6 +848,7 @@ schedule Main {
   table(Through,row: Setting,capacity: 200322)
   pass catch_sun reads [FrameUniform,Shell,QuadBvh,HazeField,LayerLight] writes [VertexLamps,Through] {
     dispatch("daylight.wgsl","expose_mesh",3131,dentition: dentition,transport: transfer,lighting: lighting,chart: "charts.wgsl",
+      upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,noise: "../../stdlib/noise/value3.wgsl",
       box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,
       trace: "../../stdlib/render/indexed_bvh.wgsl",basis: "../../stdlib/lighting/mesh_basis.wgsl",
       stops: stops,stage: stage,valves: valves,
@@ -860,6 +873,7 @@ schedule Main {
   }
   pass sculpt reads [FrameUniform,Shell,ViewFrame,FilmState,ContinuumBank,QuadBvh,HazeField,LampRead,SurfaceMap,SunMap] writes [Plate,Z] {
     draw("draw.wgsl","camera_vertex","shade",vertices: 1228800,cull: none,
+      upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,
       gloss: gloss_map,canopy: canopy,dfg: "../../stdlib/materials/dfg_lut.wgsl",brdf: "../../stdlib/materials/openpbr.wgsl",
       reflected: "reflection.wgsl",mirror: "../../stdlib/lighting/reflect_mesh.wgsl",
       silt: "../../stdlib/materials/continuum_silt.wgsl",scute: "../../stdlib/materials/continuum_scute.wgsl",cuticle: cuticle,
@@ -893,6 +907,7 @@ schedule Main {
   }
   pass grains reads [FrameUniform,ViewFrame,AirGrains,HazeField,LayerLight,Flights,Passage,CrumbMotes,Turns,SunMap,Z] writes [GrainLayer] {
     draw("grains.wgsl","scatter","grain_color",vertices: 8552448,cull: none,blend: additive,
+      upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,
       capture: capture_layer,grit: focus_grit,trail: "../../stdlib/render/shutter_trail.wgsl",fragments: "fragments.wgsl",intake: intake,sheet: sheet_launch,
       rebound: rebound,surge: surge,
       box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,
@@ -902,6 +917,7 @@ schedule Main {
   }
   pass develop reads [FrameUniform,Grade,ViewFrame,HazeField,ProbeHits,RimTrace,LayerLight,Pressure,ForcedGrid,Plate,Z,GrainLayer,Negative] writes [Negative] {
     draw("air.wgsl","screen","print_plate",vertices: 3,cull: none,capture: capture_layer,intake: intake,mode: mode,current: current,layout: "probe.wgsl",
+      upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,orb: orb,
       box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,
       rig: softboxes,integration: integration,linear: scene_light,sheet: sheet_launch,
       country: country,wind: sweep,hills: "landscape.wgsl",veil: "crest_dust.wgsl",

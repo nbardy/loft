@@ -9,6 +9,7 @@ struct SurfaceLight { sky:vec4f, body:vec4f, ground:vec4f, second:vec4f, through
 @group(3) @binding(0) var SunMap:texture_depth_2d;
 {{BED}}
 fn continuum_load(i:u32)->ContinuumRow {return ContinuumBank[i];}
+{{UPPER}}
 fn lamp(i:u32)->mat3x4f {
     return mat3x4f(LampRead[i].source,LampRead[i].once,LampRead[i].twice);
 }
@@ -260,7 +261,7 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
         return vec4f(paint*(.82+.18*n.y)+.35*line*amount,1);
     }
     if f.pos.w>3.5 {
-        let vis=visibility(p,n);
+        let vis=visibility(p,n)*high_beam(p);
         let speed=event_time()-.85*f.uv.y;
         let clumps=grain3(vec3f(2.5*cos(f.uv.x),2.5*sin(f.uv.x),19.*speed+11.*f.uv.z));
         let sand_grain=rnd(u32(f.clip.x)*971u+u32(f.clip.y));
@@ -271,7 +272,7 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
         let cover=mix(1.,.08,smoothstep(.35,.84,f.uv.y));
         return vec4f(vec3f(.75,.39,.18)*falling*cover*light,1.);
     }
-    let attenuation=mix(1.,light_at(p).z,cloud_settings().x);
+    let attenuation=mix(1.,light_at(p).z,cloud_settings().x)*high_beam(p);
     let tracing=transport();
     var lit:SurfaceLight;
     if tracing.x>0. {

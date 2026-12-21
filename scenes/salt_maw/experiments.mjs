@@ -2298,3 +2298,28 @@ logTables('kinproof',{...morning,...silhouette47},kin90.flatMap(([label,head],j)
   ['Feed '+t,{...feeding,...head},t,'Shell'],['Dive '+t,{...dive90,...head},t,'Shell']
  ]))
 ]),'289x179')
+
+const yard91={...morning,...feeding,...portrait,ejecta:.12,throw_m:12.383,wind_x:-2.95,wind_z:.67,grain:.589,altitude:.249}
+const heights91=[[91,71],[173,86],[173,151],[273,291],[412,156]]
+plan('ridgeclouds',heights91.flatMap(([stratus_m,stratus_width])=>[0,.087,.187,.364,.594].map(stratus_tau=>[
+ 'Height '+stratus_m+'   /   '+stratus_tau,{...yard91,stratus_m,stratus_width,stratus_tau},3.924])),'876x893')
+const wide91={...morning,...feeding,mount:4,mark_x:0,mark_y:22.31,mark_z:1.1,height:58.733,
+  yaw:-.677,eye_m:5.91,tripod_m:3.6,focal_mm:39,pan:-.132,rise:.06}
+const strata91={stratus_tau:.23,stratus_m:173,stratus_width:116}
+plan('crosslight',[-392,-217,-61,102,283,470].flatMap(stratus_shift=>[.144,.231,.446,.772].map(stratus_tau=>[
+ 'Shift '+stratus_shift+'   /   '+stratus_tau,{...wide91,...strata91,stratus_shift,stratus_tau},2.913])),'1072x561')
+plan('eastern',[-.653,-.795,-.94,-1.113,-1.32,-1.556].flatMap(yaw=>[0,7,18,39,68].map(sun_mrad=>[
+ 'Turn '+Math.round(yaw*180/Math.PI)+'°   /   '+sun_mrad+' mrad',{...wide91,...strata91,yaw,sun_mrad:sun_mrad||7,aureole:+(sun_mrad>0)},3.958])),'917x504')
+plan('sunsteps',[0,.15,.38,.62].flatMap(stratus_tau=>[.086,.158,.241,.352,.449,.533].map(altitude=>[
+  'Sun '+Math.round(altitude*180/Math.PI)+'°   /   '+stratus_tau,
+  {...wide91,...strata91,...dive90,yaw:-.824,height:47.307,mark_x:-16.143,mark_y:15.016,
+     sun_mrad:21,aureole:.91,altitude,stratus_tau,stratus_shift:117},7.042])),'887x496')
+logTables('stratusproof',wide91,[
+ ['Clear',{},3.924,'LayerLight'],
+ ['Grey',strata91,3.924,'LayerLight'],
+ ['Double',{...strata91,stratus_tau:.46},3.924,'LayerLight'],
+ ['Eye',{...strata91,yaw:-1.345,elevation:.461},3.924,'LayerLight'],
+ ['Wind',{...strata91},7.924,'LayerLight'],
+ ['Low',{...strata91,altitude:.032},3.924,'LayerLight'],
+ ['Far',{...strata91,altitude:.471,stratus_m:916,stratus_width:53,stratus_shift:132.1},2.218,'LayerLight']
+],'285x138')

@@ -22,6 +22,7 @@ fn stop_settings()->vec4f{return {{STOPS}}();}
 {{PROJECTION}}
 {{CAMERA}}
 {{SUN}}
+{{UPPER}}
 {{VOLUME}}
 @group(3) @binding(0) var SunMap:texture_depth_2d;
 @group(3) @binding(1) var Z:texture_depth_2d;
@@ -182,9 +183,10 @@ fn sunlight(p:vec3f)->f32 {
         tau=area*6.2133854/(width*width);
     }
     let pos=project(p+local.x*c.right+local.y*c.up);
-    let light=sunlight(p)*mix(1.,light_at(p).z,weight)*floor_transmittance(p);
+    let overcast=high_beam(p);
+    let light=sunlight(p)*mix(1.,light_at(p).z,weight)*floor_transmittance(p)*overcast;
     let current=select(0.,1.,!diving() && {{CURRENT}}().x>.5 && i>=98304u && i<147456u);
-    let gleam=current*plume().z*(.21+.67*pow(saturate(.5-.5*dot(c.back,key())),6.))*pow(saturate(pale-.18),3.);
+    let gleam=current*plume().z*(.21+.67*pow(saturate(.5-.5*dot(c.back,key())),6.))*pow(saturate(pale-.18),3.)*overcast;
     let dose=vec4f(pale*(1.-light),pale*light+gleam,length(relative)*.01,1.)*tau;
     if debug==22. {
         let q=Turns[i].xyz;

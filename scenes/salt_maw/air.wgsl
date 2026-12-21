@@ -26,6 +26,7 @@ fn stage_settings()->vec4f{return {{STAGE}}();}
 {{PROJECTION}}
 {{CAMERA}}
 {{SUN}}
+{{UPPER}}
 @group(3) @binding(0) var Plate:texture_2d<f32>;
 @group(3) @binding(1) var Z:texture_depth_2d;
 @group(3) @binding(2) var GrainLayer:texture_2d<f32>;
@@ -102,6 +103,40 @@ fn air_light(display:vec3f)->vec3f {
     let x=pow(clamp(display,vec3f(0.),vec3f(limit)),vec3f(2.2));
     let slope=2.2*pow(limit,1.2)/pow(1.-pow(limit,2.2),2.);
     return x/(1.-x)+slope*max(vec3f(0.),display-limit);
+}
+fn high_sky(eye:vec3f,ray:vec3f,clear:vec3f,angular_pixel:f32)->vec3f {
+    let layer={{DECK}}();
+    let disc={{ORB}}();
+    let l=key();
+    let chord=length(ray-l);
+    var field=clear;
+    if disc.x>0. {
+        // Keep the apparent disc independent of the broader source
+        // used to soften shadows in the dense air at ground level.
+        let r=disc.y;
+        let core=1.-smoothstep(r-.61*angular_pixel,r+.61*angular_pixel,chord);
+        let glow=exp(-chord/(.021+2.9*r));
+        let wing=exp(-chord*chord/.068);
+        let strength=disc.x*smoothstep(-.06,.07,l.y);
+        field+=strength*(vec3f(.41,.52,.63)*core+vec3f(.186,.183,.113)*glow+vec3f(.056,.068,.039)*wing);
+    }
+    if layer.x<=0. || eye.y>=layer.y || ray.y<=.038 {return field;}
+    let wind={{DRIFT}}(frame.eye.w);
+    let xz=stratus_hit(eye,ray,layer);
+    let amount=stratus_column(xz,layer,wind);
+    let fraction=1.-exp(-amount/ray.y);
+    let slope=smoothstep(.038,.215,ray.y);
+    let near_sun=exp(-7.5*chord*chord);
+    // The lit edge is the first bit to protrude from the band's own
+    // shadow. The underside faces the ground and catches the red return.
+    let along=l.xz*(.082*layer.z/max(.17,l.y));
+    let prev=stratus_column(xz+along,layer,wind);
+    let exposed=exp(-(.41*amount+.59*prev)/max(.053,l.y));
+    let lining=clamp((amount-prev)/layer.x,0.,1.);
+    let shade=vec3f(.435,.191,.123)+vec3f(.238,.16,.091)*(1.-slope);
+    let face=vec3f(.998,.675,.425)+.246*near_sun;
+    let radiance=mix(shade,face,.82*exposed)+vec3f(.297,.185,.098)*lining*(.44+near_sun);
+    return mix(field,radiance,slope*fraction);
 }
 fn accumulate(ix:vec2i,x:vec3f,alpha:f32,s:vec4f)->vec4f {
     // Ping-pong resolves the old and new Negative to distinct textures.
@@ -248,7 +283,14 @@ fn impression(uv:vec2f,t:f32)->vec4f {
     let air=1.-smoothstep(.008,.34,ray.y+.035*(fleck-.5)+.011*(veil-.5));
     let high=mix(vec3f(.642,.362,.264),vec3f(.89,.811,.675),air);
     let sun=pow(max(0.,dot(ray,key())),6.);
-    let sky=air_light(high+.19*sun+.085*(fleck-.5)+.027*(veil-.5));
+    if clouds.w==23. {
+        let deck={{DECK}}();
+        let through=stratus_beam(eye,ray,deck,{{DRIFT}}(frame.eye.w));
+        let base=vec3f(.123,.067,.057);
+        return vec4f(mix(base,vec3f(.97,.795,.45),through)*select(.4,1.,z>=1.),1.);
+    }
+    let clear=high+.19*sun+.085*(fleck-.5)+.027*(veil-.5);
+    let sky=air_light(high_sky(eye,ray,clear,1./(c.focal*resolution.y)));
     var c0=sky;
     if z<1. {
         // Alpha measures exposure to the outdoor atmosphere. A view down

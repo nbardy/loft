@@ -22,6 +22,8 @@ fn stop_settings()->vec4f{return {{STOPS}}();}
 fn stage_settings()->vec4f{return {{STAGE}}();}
 {{SCORE}}
 {{SUN}}
+{{NOISE}}
+{{UPPER}}
 fn sheet_distance(p:Node,n:vec3f,d:vec3f,bias:f32)->f32 {
     let start=p.pos.xyz-bias*n;
     let h=intersectMesh(start,d,.25*bias,10.,false);
@@ -77,7 +79,7 @@ fn mean_colour(p:Node,land:bool)->vec3f {
     let disc=1.-cos(ctl.z);
     let count=select(max(1u,u32(round(ctl.y))),1u,ctl.z<.0001);
     let rotation=phase_shift(i+0x7199u);
-    let attenuation=mix(1.,light_at(p.pos.xyz).z,{{CLOUDS}}().x)*floor_transmittance(p.pos.xyz);
+    let attenuation=mix(1.,light_at(p.pos.xyz).z,{{CLOUDS}}().x)*floor_transmittance(p.pos.xyz)*high_beam(p.pos.xyz);
     let sigma={{LIGHTING}}().y*vec3f(1.,2.39,3.78);
     // A binary depth limit appears as a dark circle in translucent tissue.
     let taper=smoothstep(-11.,-4.,p.uv.y)*(1.-smoothstep(9.5,18.5,p.uv.z));

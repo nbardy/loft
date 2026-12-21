@@ -445,3 +445,7 @@ board cousins 425 "Six heads come up through the same dune" "Watch the shape of 
 board mouthful 426 "A window onto the stream" "Stand at the edge of the trough as the lips surround a sheet of falling sand. Look between the two valves for a moving sliver of gold." 6 918 632
 board plummet 427 "The other end of the leap" "Each of the six heads vanishes into a second bank. The narrow window under the arch fills with grit and the crest holds the light." 6 819 553
 board morninglight 428 "The raking sun stays put" "Turn around each animal at the same moment. Follow the single flare of red on the long tongue. The rows of enamel should almost disappear." 5 849 782
+board ridgeclouds 429 "A few strokes across the furnace" "Vary the height and width of a thin deck of dust. Read across for increasing density. The slant of the bands in the fourth strip carries the eye up into the throat." 5 876 893
+board crosslight 430 "In the path of a shadow" "Slip the high cloud across the sun while holding the pattern of airborne grains. The cast shadow passes across the ruffle of sand and the skin under it." 4 1072 561
+board eastern 431 "When the sun clears the neck" "Begin at the hot edge of the mantle and turn towards the sun. Four apparent radii follow each open sky. The large white disc competes with the head." 5 917 504
+board sunsteps 432 "A sky seen through the arch" "Hold the instant before the second eruption. Lift the sun above the animal while the clouds darken down the sheet. Thin dust is enough to break up the light on the return leg." 6 887 496
