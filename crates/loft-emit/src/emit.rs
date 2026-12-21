@@ -145,13 +145,14 @@ impl<'p, 'a> Emitter<'p, 'a> {
         }
     }
 
-    fn emit_struct_dfs(&mut self, name: &str, visiting: &mut BTreeSet<String>) {
-        if self.emitted_structs.contains(name) || name == "World" || !self.p.structs.contains_key(name) || !visiting.insert(name.to_owned()) { return; }
+    fn emit_struct_dfs(&mut self, name: &str, visited: &mut BTreeSet<String>) {
+        // A template can own the outer type but rely on Loft to declare its fields' types.
+        // Traverse each dependency once. Only table_struct decides whether to write a definition.
+        if name == "World" || !self.p.structs.contains_key(name) || !visited.insert(name.to_owned()) { return; }
         let fields = self.p.structs[name].1;
         let mut deps = BTreeSet::new();
         for f in fields { self.collect_structs_ty(&self.resolve(&f.ty), &mut deps); }
-        for dep in deps { self.emit_struct_dfs(&dep, visiting); }
-        visiting.remove(name);
+        for dep in deps { self.emit_struct_dfs(&dep, visited); }
         table_struct(self, &format!("loft_type_{name}"), name, None);
     }
 
@@ -170,8 +171,8 @@ impl<'p, 'a> Emitter<'p, 'a> {
             if let Some(t) = &decl.ty { self.collect_structs_ty(&self.resolve(t), &mut names); }
             self.collect_structs_expr(&decl.value, &mut names);
         }
-        let mut visiting = BTreeSet::new();
-        for name in names { self.emit_struct_dfs(&name, &mut visiting); }
+        let mut visited = BTreeSet::new();
+        for name in names { self.emit_struct_dfs(&name, &mut visited); }
     }
 
     fn lobe_fields(&self, lobes: &[(&str, usize)], weights: usize, normals: usize) -> Vec<String> {
@@ -675,10 +676,53 @@ pub fn emit_kind_module<'a>(mut em: Emitter<'a, '_>, k: &KindDecl, lighting: sha
     Ok(KindModule { raster_prefix, queries: em.out, raster_bindings, shade, twin, sampled_bakes: em.sampled_bakes })
 }
 
+/// Advance past a `//` line comment (stopping before `\n`) or one step inside nested `/* ... */`.
+pub fn skip_wgsl_comment(b: &[u8], i: &mut usize, depth: &mut usize) -> bool {
+    if *depth > 0 {
+        if b[*i..].starts_with(b"/*") { *depth += 1; *i += 2; } else if b[*i..].starts_with(b"*/") { *depth -= 1; *i += 2; } else { *i += 1; }
+        return true;
+    }
+    if b[*i..].starts_with(b"//") { while *i < b.len() && b[*i] != b'\n' { *i += 1; } return true; }
+    if b[*i..].starts_with(b"/*") { *depth = 1; *i += 2; return true; }
+    false
+}
+
+// An expanded template still has unresolved callback symbols, so its types
+// cannot be read from a validated Naga module yet. Keep the body verbatim.
+fn template_types(body: &str) -> BTreeSet<String> {
+    let (b, mut i, mut depth) = (body.as_bytes(), 0, 0);
+    let mut types = BTreeSet::new();
+    let mut declares = false;
+    // Loft names are ASCII. Keep non-ASCII identifier continuations in the
+    // same token, so a longer WGSL name never hides a Loft declaration.
+    let word = |c: u8| c.is_ascii_alphanumeric() || c == b'_' || !c.is_ascii();
+    while i < b.len() {
+        if skip_wgsl_comment(b, &mut i, &mut depth) { continue; }
+        if !word(b[i]) {
+            if !b[i].is_ascii_whitespace() { declares = false; }
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < b.len() && word(b[i]) { i += 1; }
+        let token = &body[start..i];
+        if declares && let Some(name) = token.strip_prefix("loft_type_") { types.insert(name.to_owned()); }
+        declares = matches!(token, "struct" | "alias");
+    }
+    types
+}
+
 pub fn template_module(p: &Prog, types: &[Ty], functions: &[&str], body: &str) -> String {
     let (mut directives, mut rest) = (String::new(), String::with_capacity(body.len()));
     for line in body.lines() { let t = line.trim_start(); let dst = if (t.starts_with("enable ") || t.starts_with("requires ")) && t.ends_with(';') { &mut directives } else { &mut rest }; let _ = writeln!(dst, "{line}"); }
-    let header = if functions.is_empty() { tpl(PRELUDE, &[("NONCE", abi::NONCE_PLACEHOLDER)]) } else { let mut em = Emitter::new(p, types); em.header(abi::NONCE_PLACEHOLDER); let (lib, consts) = reachable(p, &[], functions); em.library(&lib, &consts); em.out };
+    let header = if functions.is_empty() { tpl(PRELUDE, &[("NONCE", abi::NONCE_PLACEHOLDER)]) } else {
+        let mut em = Emitter::new(p, types);
+        em.header(abi::NONCE_PLACEHOLDER);
+        em.emitted_structs.extend(template_types(&rest));
+        let (lib, consts) = reachable(p, &[], functions);
+        em.library(&lib, &consts);
+        em.out
+    };
     format!("{directives}{header}{rest}")
 }
 

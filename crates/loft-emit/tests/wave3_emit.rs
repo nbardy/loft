@@ -1,12 +1,28 @@
 use loft_check::{Prog, check::check, program::Draw};
 use loft_emit::{emit::{Aov, Emitter, emit_kind_module, shade_tiles::{BsdfLight, Lighting, Visibility}, template_module}, naga_ir::{self, lower_fn_module}};
 use loft_parse::{ast::Ty, parse};
+use loft_emit::provenance::{END, OPEN};
 use naga::valid::{Capabilities, ValidationFlags, Validator};
 
 fn checked<'a>(p: &'a Prog<'a>) -> Vec<Ty> {
     let mut types = Vec::new();
     check(p, &mut types).unwrap();
     types
+}
+
+// These tests call the emitter below the pass that decodes source spans.
+// Check the same shader text the WGSL parser receives in that pass.
+fn shader(marked: &str) -> String {
+    let mut text = String::with_capacity(marked.len());
+    let mut rest = marked;
+    while let Some((prefix, chunk)) = rest.split_once(OPEN) {
+        text.push_str(prefix);
+        let (tag, tail) = chunk.split_once(END).unwrap();
+        if tag == "!" { text.push(OPEN); }
+        rest = tail;
+    }
+    text.push_str(rest);
+    text
 }
 
 fn validate_wgsl(wgsl: &str) {
@@ -23,11 +39,37 @@ fn pick(i: u) -> f = PALETTE[2] + PALETTE[i]
     let modules = [parse(0, source, &mut 0).unwrap()];
     let p = Prog::index(&modules).unwrap();
     let types = checked(&p);
-    let wgsl = template_module(&p, &types, &["pick"], "");
+    let wgsl = shader(&template_module(&p, &types, &["pick"], ""));
     assert!(wgsl.contains("const loft_const_PALETTE: array<f32, 4> = array<f32, 4>"));
     validate_wgsl(&wgsl);
     let ir = lower_fn_module(&p, &types, &[p.fns["pick"]]).unwrap();
     naga_ir::validate(&ir.module).unwrap();
+}
+
+#[test]
+fn template_and_callbacks_share_structs_and_aliases_but_still_emit_dependencies() {
+    let source = r#"
+struct Atom { weight: f }
+struct Pair { left: Atom, right: Atom }
+struct Packet { pair: Pair }
+fn relay(value: Packet) -> Packet = value
+"#;
+    let modules = [parse(0, source, &mut 0).unwrap()];
+    let p = Prog::index(&modules).unwrap();
+    let types = checked(&p);
+    let body = r#"
+// struct loft_type_Atom { weight: u32 }
+/* outer /* nested */ alias loft_type_Atom = u32; */
+struct PairData { left: loft_type_Atom, right: loft_type_Atom }
+alias/* shared */loft_type_Pair = PairData;
+  struct
+    loft_type_Packet { pair: loft_type_Pair }
+"#;
+    let wgsl = shader(&template_module(&p, &types, &["relay"], body));
+    assert!(wgsl.ends_with(body));
+    assert!(!wgsl.contains("struct loft_type_Pair "));
+    assert!(!wgsl.contains("struct loft_type_Packet "));
+    validate_wgsl(&wgsl);
 }
 
 #[test]
@@ -37,7 +79,7 @@ struct Inner { bias: f = 0.25 }
 struct LookCfg { exposure: f = 0.1, contrast: f = 1.1, tint: rgb = rgb(1.0), inner: Inner = Inner { bias: 0.5 } }
 struct Rig { exposure: f = 0.15, contrast: f = 1.18, tint: rgb = rgb(1.0, 0.9, 0.8) }
 param rig: Rig = Rig { exposure: 0.15, contrast: 1.18, tint: [1.0, 0.9, 0.8] }
-fn scale(x: f, factor: f = 2.0) -> f = x * factor
+fn scale(x: f, factor: f) -> f = x * factor
 fn make_cfg(e: f) -> LookCfg = LookCfg { contrast: scale(factor: 1.5, x: e), exposure: e }
 fn read_rig(r: Rig) -> rgb = r.tint * r.contrast + vec3f(rig.exposure)
 fn probe(e: f) -> rgb {
@@ -48,8 +90,8 @@ fn probe(e: f) -> rgb {
     let modules = [parse(0, source, &mut 0).unwrap()];
     let p = Prog::index(&modules).unwrap();
     let types = checked(&p);
-    let params_decl = "@group(0) @binding(2) var<storage, read> loft_params: array<vec4<f32>>;\n";
-    let wgsl = template_module(&p, &types, &["probe"], params_decl);
+    // The prelude already owns the parameter binding.
+    let wgsl = shader(&template_module(&p, &types, &["probe"], ""));
     assert!(wgsl.contains("struct loft_type_Inner"));
     assert!(wgsl.contains("struct loft_type_LookCfg"));
     assert!(wgsl.contains("struct loft_type_Rig"));
@@ -88,7 +130,7 @@ kind Demo @Local (pos: xf@Local>World, r: f) {
     let modules = [m];
     let p = Prog::index(&modules).unwrap();
     let types = checked(&p);
-    let wgsl = template_module(&p, &types, &["make_dir", "make_norm"], "");
+    let wgsl = shader(&template_module(&p, &types, &["make_dir", "make_norm"], ""));
     assert!(wgsl.contains("normalize(vec3<f32>("));
     validate_wgsl(&wgsl);
     let ir = lower_fn_module(&p, &types, &[p.fns["make_dir"], p.fns["make_norm"]]).unwrap();
@@ -103,7 +145,7 @@ kind Demo @Local (pos: xf@Local>World, r: f) {
         None,
         &loft_ir::Sources::default(),
     ).unwrap();
-    let kind_wgsl = km.source(&p);
+    let kind_wgsl = shader(&km.source(&p));
     assert!(kind_wgsl.contains("n0: vec3<f32>"));
     assert!(kind_wgsl.contains("b.n0"));
     validate_wgsl(&kind_wgsl);
