@@ -1,4 +1,4 @@
-use self::colossal_rhino_body::{conformation,advance,pull_phase}
+use self::colossal_rhino_body::{conformation,load_slip,pull_phase}
 use self::colossal_rhino_deck::{nearer}
 # All distances in metres. Head fittings are laid out in the pitched skull
 # chart. The cords hanging from the band return to gravity at their pins.
@@ -47,12 +47,8 @@ fn pendant_angle(pin: v3, lever: f, mounted: bool) -> f {
   let k = 0.456 * 0.23 * load
   let in_phase = 0.092 * cos(phase - 0.76) - k * cos(phase)
   let lag = 0.092 * sin(phase - 0.76) - k * sin(phase)
-  let rate = 12.5663706 * sqrt(1.94 / advance())
-  let gravity = 9.81 / lever
-  let detune = gravity - rate * rate
-  let loss = 2.0 * 0.19 * sqrt(gravity) * rate
-  let drive = dx * head_drop * rate * rate / lever
-  drive * (detune * in_phase + loss * lag) / (detune * detune + loss * loss)
+  let pin_motion = [in_phase, lag] * (dx * head_drop / lever)
+  load_slip(base: pin_motion, stiffness: 9.81 / lever, damping: 0.19)
 }
 
 pub fn horn_band(p: v3, skin: f, reach: f, pitch: rad, mounted: bool) -> v2 {
@@ -121,18 +117,47 @@ pub fn head_anchor(side: f, pull: f) -> v3 {
   root(side) + [arm * sin(angle), arm * cos(angle) + 0.068 * pull, side * 0.066]
 }
 
+# The skin gathers against the inside of the bend. Two short rolls
+# open into a V behind it. Share the chart with the burnished hollow
+# under the iron so it follows the moving shank, including on release.
+fn pressure(d: v3, side: f, pull: f) -> v2 {
+  let u = d.x + 0.179 - 0.082 * d.y
+  let v = d.z * side + 0.008 - 0.062 * d.y + 0.109 * u
+  let radius = length([0.692 * u, v])
+  let collar = 1.0 - smoothstep(0.031, 0.181, radius)
+  let trail = smoothstep(-0.127, 0.056, u) * (1.0 - smoothstep(0.112, 0.502, u))
+  let spread = 0.074 + 0.213 * u + 0.013 * sin(18.0 * u + 7.0 * v)
+  let ridges = 1.0 - smoothstep(0.017, 0.118, abs(abs(v) - spread))
+  let seam = 1.0 - smoothstep(0.019, 0.098, abs(v))
+  let cheek = (0.067 + 0.091 * pull) * collar
+  let bank = (0.038 + 0.103 * pull) * trail * (ridges + 0.25 * seam)
+  let support = 1.0 - smoothstep(0.309, 0.482, length(d))
+  let seat = 1.0 - smoothstep(0.039, 0.134, radius)
+  [(cheek + bank) * support, max(seat, 0.51 * seam * trail) * support]
+}
+
+pub fn brow_wear(p: v3, side: f, pull: f) -> f {
+  let d = p - root(side)
+  if dot(d, d) > 0.25 { return 0.0 }
+  pressure(d, side, pull).y
+}
+
 pub fn head_hook(p: v3, side: f, pull: f, skin: f) -> v2 {
   let d = p - root(side)
   let end = head_anchor(side, pull) - root(side)
   let centre = end - [0.077, 0.045, 0.0]
   let eye = d - centre
   let q = p3(d.x, d.y, d.z)@Bridle
-  let a = p3(-0.088, -0.115, 0.002)@Bridle
-  let b = p3(-0.131, 0.118, 0.011 * side)@Bridle
-  let c = p3(-0.049, 0.251, 0.034 * side)@Bridle
+  # The buried point turns back under the skin. The wide outside of
+  # the bend narrows into the shaft below the wire binding.
+  let a = p3(0.079, -0.147, 0.005 * side)@Bridle
+  let b = p3(-0.148, -0.044, -0.008 * side)@Bridle
+  let heel = p3(-0.215, 0.102, 0.008 * side)@Bridle
+  let c = p3(-0.158 + 0.023 * pull, 0.245, 0.032 * side)@Bridle
   let e = p3(centre.x - 0.041, centre.y - 0.078, centre.z)@Bridle
-  let claw = smin(taper(q, a, b, 0.019, 0.054), taper(q, b, c, 0.054, 0.061), 0.052)
-  let shank = smin(claw, taper(q, c, e, 0.061, 0.042), 0.032)
+  let barb = smin(taper(q, a, b, 0.013, 0.048), taper(q, b, heel, 0.048, 0.074), 0.059)
+  let claw = smin(barb, taper(q, heel, c, 0.074, 0.055), 0.052)
+  let shank = smin(claw, taper(q, c, e, 0.055, 0.042), 0.042)
   var h = [min(shank, hoop(eye, 0.091, 0.028)), 16.0]
   # Wrap the hammered shank with three turns of bronze wire.
   let axis = normalize(e - c)
@@ -144,18 +169,10 @@ pub fn head_hook(p: v3, side: f, pull: f, skin: f) -> v2 {
   h = nearer(h, winding, 15.0)
   h = nearer(h, length(d - end) - 0.043, 15.0)
 
-  # Draw two small banks of hide into the crook. The forward side is
-  # stretched and the trailing bank bunches against the moving tang.
-  let offset = d.x + 0.097 - 0.35 * d.y
-  let v = d.z * side + 0.102 * offset
-  let zone = length([offset * 0.72, v])
-  let bank = 1.0 - smoothstep(0.019, 0.143, abs(v - 0.021) + 0.31 * abs(offset))
-  let lip = (1.0 - smoothstep(0.028, 0.175, zone)) * (0.082 + 0.052 * pull)
-  # Fade the displacement before the support sphere. Otherwise a
-  # grazing light can pick out the edge of the bound on the bare brow.
-  let support = 1.0 - smoothstep(0.256, 0.413, length(d))
-  let raised = skin - (lip + 0.069 * pull * bank) * support
-  nearer(h, max(raised, length(d) - 0.435), 0.0)
+  # Fade displacement before the support ends. Otherwise a grazing
+  # light picks out the boundary on the bare brow.
+  let raised = skin - pressure(d, side, pull).x
+  nearer(h, max(raised, length(d) - 0.493), 0.0)
 }
 
 # Shallow sag of a line with uniform weight per horizontal metre.

@@ -62,3 +62,14 @@ pub fn head_action(mounted: bool) -> v2 {
   let pull = select(0.0, rein_load * (0.54 + 0.46 * sink), mounted)
   [head_drop * (1.0 + 0.092 * cos(phase - 0.76) - 0.456 * pull), pull]
 }
+
+# Both the pin on the horn and the side of the board move twice per
+# stride. For a base A cos(wt), a suspended mass sees A w^2 cos(wt).
+# Return its displacement relative to that base in the periodic state.
+# Input stores the cosine and sine components, with amplitude. Stiffness
+# is k/m, positive in both fittings. Damping is the positive damping ratio.
+pub fn load_slip(base: v2, stiffness: f, damping: f) -> f {
+  let w2 = 157.9136704 * 1.94 / advance()
+  let response = [stiffness - w2, 2.0 * damping * sqrt(stiffness * w2)]
+  w2 * dot(base, response) / dot(response, response)
+}

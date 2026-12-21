@@ -1,10 +1,10 @@
 use self::first_rank_sim::{clock_time}
 use self::colossal_rhino_procession::{procession}
-use self::colossal_rhino_materials::{daylight,inspection}
+use self::colossal_rhino_materials::{daylight,inspection,soil_offset}
 use self::colossal_rhino_head::{expression}
 use self::colossal_rhino_body::{proportions,stride,advance,conformation,resting_cheek,head_action}
 use self::colossal_rhino_deck::{mount_origin,rig_shape,saddle}
-use self::head_tackle::{horn_band,head_anchor,head_hook,pulling_line}
+use self::head_tackle::{horn_band,head_anchor,head_hook,pulling_line,brow_wear}
 use stdlib::textures::bandlimit_lod::{bl_nyquist_keep}
 use stdlib::engines::creature_film::{creature_present}
 use stdlib::lighting::gtao_gi::{gtao_gi}
@@ -59,7 +59,7 @@ pub schedule turnaround(shape,deck,gait,rig_shape,expression,daylight,procession
       saddle: saddle, horn_band: horn_band, anchor: head_anchor, hook: head_hook,
       line: if mounted { pulling_line } else { "" },
       pleats: "../../stdlib/sdf/dermal_pleat.wgsl",shape: shape,deck: deck,body: "lib/colossal_rhino.wgsl",rig: "lib/organic_rig.wgsl",
-      keep: bl_nyquist_keep, rays: rays,inspection: inspection,daylight: daylight,air: "colossal_rhino_air.wgsl",finish: "colossal_rhino_materials.wgsl",
+      wear: brow_wear, keep: bl_nyquist_keep, soil_offset: soil_offset, rays: rays,inspection: inspection,daylight: daylight,air: "colossal_rhino_air.wgsl",finish: "colossal_rhino_materials.wgsl",
       silt: "../../stdlib/materials/dry_dermis.wgsl",noise_src: "../../stdlib/noise/value3.wgsl",
       dermis: "../../stdlib/materials/stretching_dermis.wgsl",
       coat: if mounted { "standing_rider_finish.wgsl" } else { "" },

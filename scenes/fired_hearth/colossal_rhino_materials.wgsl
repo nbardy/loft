@@ -90,6 +90,12 @@ fn hideFinish(p:vec3f,n:vec3f,fp:f32,ao:f32,rich:f32)->Finish {
         let nearest=harness(p,0.);
         // The banks at the roots of the hooks are part of the skin.
         rub=select(0.,1.-smoothstep(.008,.129,nearest.x),nearest.y>0.);
+        if carriesRider && p.x< -3. && p.y>3.8 {
+            let pressure={{WEAR}}(headFrame(p,headPitch()),select(-1.,1.,p.z>0.),headAction().y);
+            let scuff=saturate(pressure*(1.12-.27*earthGrain));
+            col=mix(col,col*vec3f(.63,.316,.227),scuff);
+            rub=max(rub,scuff);
+        }
     }
     // The nostril and eye rim are polished. Silt on the neighbouring
     // cheek keeps its broad dry lobe under the same light.
@@ -118,6 +124,7 @@ fn soilFootprint(p:vec3f)->vec3f {
 fn soilGrain(p:vec3f,hz:f32,fp:vec3f)->f32 {
     // Two lattice cells per cycle. Four equal strata along the long
     // axis buy two octaves before the final fade to the mean.
+    if fp.y==0. {return grain3(p*hz);}
     let keep={{KEEP}}(.5*hz,length(fp*vec3f(.25,1,.25)));
     if keep<.0001 {return .5;}
     let q=p*hz;
@@ -315,17 +322,22 @@ fn grassland(rd:vec3f)->vec3f {
 
 // Marching bounds are conservative step limits, not distances to matter.
 // Sampling them as ground occlusion draws a second ring beyond the berm.
-fn earthLight(p:vec3f,sun:f32,key:f32)->vec3f {
+fn groundContact(p:vec3f)->vec2f {
     let fore=p.x<1.4;
     let j=legPose(fore,legPhase(p,fore));
     let d=vec2f(p.x+.101,abs(p.z))-j.heel.xz;
     let foot=length(d*vec2f(.873,1.))-.545;
     var occ=mix(.42,1.,smoothstep(0.,.79,foot+.78*j.lift));
     occ*=rankGroundLight(p);
+    // Fold the heel lift into the local gap once per camera ray.
+    return vec2f(foot+.73*j.lift,occ);
+}
+
+fn soilRadiance(p:vec3f,sun:f32,key:f32,gap:f32,fp:vec3f)->vec3f {
+    var occ=1.;
     var ground=vec3f(p.x,0,p.z);
     let distanceToEye=length(p-localEye());
     let fade=1.-smoothstep(3.2,20.5,distanceToEye);
-    let fp=soilFootprint(ground);
     var base=earth(ground,fp);
     var turn=1.;
     if fade>0. {
@@ -358,7 +370,7 @@ fn earthLight(p:vec3f,sun:f32,key:f32)->vec3f {
             let hard=mix(vec3f(.147,.094,.054),vec3f(.417,.303,.187),smoothstep(.177,.742,dust));
             let earthTone=mix(hard,vec3f(.158,.105,.066),pebbles);
             base=mix(base,earthTone*(.629+.748*grit)*(.52+.48*slope.y),.817*relief);
-            occ*=mix(1.,.206+.794*smoothstep(-.021,.23,foot+.73*j.lift),.782*relief);
+            occ*=mix(1.,.206+.794*smoothstep(-.021,.23,gap),.782*relief);
         }
     }
     if inspectionMode()>4.5 {
@@ -368,6 +380,38 @@ fn earthLight(p:vec3f,sun:f32,key:f32)->vec3f {
         base=mix(base,vec3f(.321,.265,.172),.841*(1.-fade));
     }
     return base*(vec3f(.21,.265,.39)+vec3f(1.63,1.34,1.04)*sun*key*turn)*occ;
+}
+
+// Average shaded grains, not heights. A slope can face away from the
+// sun while its neighbour catches the light. Filtering the height first
+// loses both the glint and its energy. Keep the close relief march on
+// its own footprint. Beyond it no additional scene traces are needed.
+fn earthLight(p:vec3f,sun:f32,key:f32,uv:vec2f)->vec3f {
+    let contact=groundContact(p);
+    let v=p-localEye();
+    let span=length(v);
+    if span<=9.67 || abs(v.y)>.49*span || abs(v.y)<.001 {
+        return contact.y*soilRadiance(p,sun,key,contact.x,soilFootprint(p));
+    }
+    // uv is in screen heights, positive up. The raster pattern is down.
+    let size=vec2f(frame.size.xy);
+    let raster=uv*vec2f(size.y,-size.y)+.5*size;
+    let phase=fract(raster)-.5;
+    let rays=u32(clamp(rayCount(),1,4));
+    let dx=localDir(frame.inv_view_proj[0].xyz)*(2./size.x);
+    let dy=localDir(frame.inv_view_proj[1].xyz)*(-2./size.y);
+    let depth=abs(dot(v,normalize(cross(dx,dy))));
+    var sum=vec3f(0.);
+    for(var i=0u;i<4u;i++) {
+        let delta={{SOIL_OFFSET}}(phase.y,rays,i)-phase;
+        let shift=depth*(delta.x*dx+delta.y*dy);
+        // Intersect the shifted ray with y=0. The denominator accounts
+        // for perspective across the pixel at the far edge of the plain.
+        let slope=shift.y/v.y;
+        let point=p+(shift-slope*v)/max(.2,1.+slope);
+        sum+=soilRadiance(point,sun,key,contact.x,vec3f(0.));
+    }
+    return contact.y*.25*sum;
 }
 fn rhinoSurface(p:vec3f,rd:vec3f,baseNormal:vec3f,l:vec3f,id:f32,pitch:f32,ao:f32,sun:f32)->vec3f {
     let mode=inspectionMode();
@@ -428,7 +472,9 @@ fn rhinoSurface(p:vec3f,rd:vec3f,baseNormal:vec3f,l:vec3f,id:f32,pitch:f32,ao:f3
     }
     // Blend the thin runout into the same lit soil as the surrounding plain.
     if id==8. {
-        let ground=earthLight(p,mappedSun(vec3f(p.x,0,p.z),vec3f(0,1,0),9.),cfg.x);
+        let shade=mappedSun(vec3f(p.x,0,p.z),vec3f(0,1,0),9.);
+        let contact=groundContact(p);
+        let ground=contact.y*soilRadiance(p,shade,cfg.x,contact.x,soilFootprint(p));
         color=mix(ground,color,smoothstep(.0,.075,p.y));
     }
     return {{AIR_FN}}(color,localEye(),rd,l,length(localEye()-p),cfg);
@@ -454,7 +500,7 @@ fn background(ro:vec3f,rd:vec3f,l:vec3f,uv:vec2f)->vec3f {
         let p=ro+rd*t;
         let sun=mappedSun(p,vec3f(0,1,0),9.);
         let fade=select(smoothstep(28.,80.,t),smoothstep(11.,38.,t),mode>4.5);
-        col=mix(earthLight(p,sun,cfg.x),air,fade);
+        col=mix(earthLight(p,sun,cfg.x,uv),air,fade);
     }
     return {{AIR_FN}}(col,ro,rd,l,t,cfg);
 }
