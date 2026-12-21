@@ -8,7 +8,7 @@
 tools/gpu_lock.sh uv run --script tools/loft-verify/first_rank.py --frames 15 17 22
 tools/gpu_lock.sh --gpu-burst --gpu-util 25 --cpu-cores 1 --mem 1 --max-wait 60 uv run --script tools/loft-verify/first_rank.py --review
 
-Use --stride 4.4 to exercise the longer step with the same three defenders.
+Use --stride 4.4 for the longer step and a second plant 18 cm to one side.
 --record TAKE.zip preserves the streams. --replay TAKE.zip checks them offline.
 Measure actual GPU tables at three cadences. Save paired stills from a
 continuous take so a direct seek doesn't accidentally test the rest pose.
@@ -44,6 +44,10 @@ def take(tools, scene, fps, *controls):
     return data
 
 
+# At this offset a boot can slip under the descending foot. An earlier
+# sole kept it trapped and stretched the shin by 22 cm after the plant.
+HEEL_OFFSET = 0.18
+
 # The same fixed-size, little-endian streams feed the online and offline
 # checks. Keep the camera take independent so a changed schedule is visible.
 RATES = {"camera": 24, "24": 24, "30": 30, "60": 60, "clear": 30}
@@ -51,7 +55,10 @@ RATES = {"camera": 24, "24": 24, "30": 30, "60": 60, "clear": 30}
 
 def record(path, stride, origin, takes):
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("take.json", json.dumps(dict(stride_m=stride, origin=origin)))
+        desc = dict(stride_m=stride, origin=origin)
+        if "heel" in takes:
+            desc["heel_offset_m"] = HEEL_OFFSET
+        z.writestr("take.json", json.dumps(desc))
         for name, tables in takes.items():
             for key, buf in tables.items():
                 z.writestr(f"{name}/{key}.f32", buf)
@@ -69,7 +76,13 @@ def replay(path):
                 and desc["origin"].strip()):
             raise ValueError("invalid take description")
         takes = {}
-        for name, hz in RATES.items():
+        # The original five streams remain independently replayable.
+        rates = RATES.copy()
+        if "heel_offset_m" in desc:
+            if desc["heel_offset_m"] != HEEL_OFFSET:
+                raise ValueError("unexpected heel test offset")
+            rates["heel"] = 24
+        for name, hz in rates.items():
             takes[name] = {}
             for key, size in STRIDE.items():
                 entry = z.getinfo(f"{name}/{key}.f32")
@@ -228,9 +241,26 @@ def check_contacts(runs, clear):
     for rows in runs.values():
         assert rows[0]["wake_s"] < rows[1]["wake_s"] and rows[2]["wake_s"] is None
         assert all(row["chest_y_m"] < 0.5 for row in rows[:2]), "a struck body did not settle"
-        assert all(row["max_bone_error_m"] < 0.04 and row["max_speed_m_s"] < 20 for row in rows)
-        assert all(row["max_burial_m"] < 0.001 for row in rows), "an active node went through the floor"
-        assert all(row["max_overlap_m"] < 0.04 for row in rows), "an active node stuck inside a collider"
+        check_limits(rows)
+
+
+def check_limits(rows):
+    assert all(row["max_bone_error_m"] < 0.04 for row in rows), "a segment stretched or collapsed"
+    assert all(row["max_speed_m_s"] < 20 for row in rows), "a joint moved too fast"
+    assert all(row["max_burial_m"] < 0.001 for row in rows), "an active node went through the floor"
+    assert all(row["max_overlap_m"] < 0.04 for row in rows), "an active node stuck inside a collider"
+
+
+def check_heel(center, shifted):
+    # Replaying the centre twice hides the fault. Compare both ends of every capsule.
+    for a, b in zip(struct.iter_unpack("<4f", center["RagdollColliders"]),
+                    struct.iter_unpack("<4f", shifted["RagdollColliders"])):
+        assert abs(b[0] - a[0] - HEEL_OFFSET) < 1e-6 and a[1:] == b[1:], "heel probe is off its mark"
+    rows = measure(shifted, 24)
+    assert rows[0]["wake_s"] is not None and rows[0]["chest_y_m"] < 0.5, "missing fall in the heel probe"
+    assert rows[0]["final_speed_m_s"] < 3.0, "boot still moving after the foot planted"
+    check_limits(rows)
+    return rows
 
 
 def main():
@@ -261,6 +291,8 @@ def main():
         takes = {name: take(tools, CAMERA if name == "camera" else SCENE, hz, *controls,
                             *(("--live", "lateral=-3") if name == "clear" else ()))
                  for name, hz in RATES.items()}
+        if stride == 4.4:
+            takes["heel"] = take(tools, SCENE, 24, *controls, "--live", f"lateral={HEEL_OFFSET}")
         if args.record:
             record(args.record, stride, origin, takes)
     filmed = takes["camera"]
@@ -268,7 +300,10 @@ def main():
         assert filmed[key] == takes["24"][key], f"the cameras disagree on {key}"
     runs = {str(hz): measure(takes[str(hz)], hz) for hz in (24, 30, 60)}
     clear = measure(takes["clear"], 30)
-    report = json.dumps(dict(origin=origin, stride_m=stride, rates=runs, shifted=clear), indent=2) + "\n"
+    result = dict(origin=origin, stride_m=stride, rates=runs, shifted=clear)
+    if "heel" in takes:
+        result["heel"] = dict(offset_m=HEEL_OFFSET, bodies=check_heel(takes["24"], takes["heel"]))
+    report = json.dumps(result, indent=2) + "\n"
     print(report, end="")
     if args.json:
         args.json.write_text(report)

@@ -54,6 +54,19 @@ pub fn ragdoll_blade_impulse(p: v3, v: v3, radius: f, blade_a: v3, blade_b: v3, 
   v4(n * (closing * (1.0 + clamp(restitution, 0.0, 1.0)) * 0.5), 1.0)
 }
 
+# Resist the rate of bending along a chord between two joints. The
+# opposite impulses lie on the same line, so a rigid spin is unaffected.
+# For a fixed axis, ds/dt = -s |s| / size gives the exact reduction
+# below. A slow change of pose sees little drag, even at low frame rates.
+# Half the sum of the two radii sets the distance scale.
+fn resist_bend(chord: v3, relative: v3, inverse_mass_sum: f, dt: f, size: f) -> v3 {
+  let axis = chord / max(length(chord), 1e-6)
+  let speed = dot(relative, axis)
+  let travel = abs(speed) * dt
+  let reduction = travel / max(1e-6, travel + size)
+  axis * (speed * reduction / inverse_mass_sum)
+}
+
 # Tables, then the step. A scene whose own pass fills RagdollColliders calls the
 # two halves itself, with that pass between them, so bodies meet this frame's
 # colliders: ragdoll_tables(...), its pass, ragdoll_advance(...).
@@ -61,6 +74,7 @@ pub fn ragdoll_blade_impulse(p: v3, v: v3, radius: f, blade_a: v3, blade_b: v3, 
 # previous pose followed by the current one, in world space. Pass the
 # number of rows (twice the number of capsules) to both schedules.
 # A closing contact can then wake a posed body at a solver substep.
+# Swept bodies resist fast folding through their joint limits.
 pub schedule ragdoll_sim(bodies, clock, body, colliders = 8, shared_a = "", shared_b = "", swept = false) {
   ragdoll_tables(bodies, colliders)
   ragdoll_advance(bodies, clock, body, colliders, shared_a, shared_b, swept)
@@ -78,12 +92,12 @@ pub schedule ragdoll_advance(bodies, clock, body, colliders = 8, shared_a = "", 
   pass ragdoll_step reads [FrameUniform, RagdollColliders] writes [RagdollNodes, RagdollNext, RagdollState, RagdollContacts] {
     dispatch("ragdoll.wgsl", "ragdoll_step", bodies, shared_a: shared_a, shared_b: shared_b, body: body, clock: clock,
       bodies: bodies, colliders: colliders, swept: if swept { 1 } else { 0 }, distance: xpbd_distance_delta, capsule_hit: xpbd_capsule_hit,
-      push_out: xpbd_push_out, friction: xpbd_friction_prev, bend: ragdoll_bend_range, blade: ragdoll_blade_impulse)
+      push_out: xpbd_push_out, friction: xpbd_friction_prev, bend: ragdoll_bend_range, resistance: resist_bend, blade: ragdoll_blade_impulse)
   }
   pass ragdoll_commit reads [FrameUniform, RagdollColliders] writes [RagdollNodes, RagdollNext, RagdollState] {
     dispatch("ragdoll.wgsl", "ragdoll_commit", (bodies * 12 + 63) / 64, shared_a: shared_a, shared_b: shared_b, body: body, clock: clock,
       bodies: bodies, colliders: colliders, swept: if swept { 1 } else { 0 }, distance: xpbd_distance_delta, capsule_hit: xpbd_capsule_hit,
-      push_out: xpbd_push_out, friction: xpbd_friction_prev, bend: ragdoll_bend_range, blade: ragdoll_blade_impulse)
+      push_out: xpbd_push_out, friction: xpbd_friction_prev, bend: ragdoll_bend_range, resistance: resist_bend, blade: ragdoll_blade_impulse)
   }
 }
 

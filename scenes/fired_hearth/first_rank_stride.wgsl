@@ -18,15 +18,15 @@ fn endpoint(local:vec3f, r:f32)->vec4f {
     let j=legPose(true,legPhase(vec3f(0,0,1),true));
     RagdollColliders[k]=BodyVolume(endpoint(j.elbow,.666),endpoint(j.wrist,.453));
     RagdollColliders[k+2u]=BodyVolume(endpoint(j.wrist,.451),endpoint(j.heel,.363));
-    // Both contact bands run across the foot. At rest their lowest
-    // points touch the sand. The former offset put 173 mm of the pad
-    // below it, pinning the boot just as the leg straightened.
-    let padR=.397;
-    let toeR=.443;
-    let pad=j.heel+tilt(vec3f(.113,padR-.499,0),-j.roll);
-    let toe=j.heel+tilt(vec3f(-.335,toeR-.499,0),-j.roll);
-    let across=vec3f(0,0,.20-.05*j.lift);
+    // Join heel to toe along the sole. Two bands across it left a
+    // groove between opposing slopes. A boot could enter as the foot
+    // came down and stay trapped between the two surfaces and the floor.
+    // At rest the whole lower edge touches y=0. At the back it extends
+    // .113 + .443 = .556 m from the ankle, in line with the visible heel.
+    let r=.443;
+    let pad=j.heel+tilt(vec3f(.113,r-.499,0),-j.roll);
+    let toe=j.heel+tilt(vec3f(-.335,r-.499,0),-j.roll);
     let nails=vec3f(0,0,.152-.05*j.lift);
-    RagdollColliders[k+4u]=BodyVolume(endpoint(pad-across,padR),endpoint(pad+across,padR));
-    RagdollColliders[k+6u]=BodyVolume(endpoint(toe-nails,toeR),endpoint(toe+nails,toeR));
+    RagdollColliders[k+4u]=BodyVolume(endpoint(pad,r),endpoint(toe,r));
+    RagdollColliders[k+6u]=BodyVolume(endpoint(toe-nails,r),endpoint(toe+nails,r));
 }

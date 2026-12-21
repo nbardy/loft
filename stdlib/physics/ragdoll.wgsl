@@ -292,6 +292,13 @@ fn ragdoll_surface_velocity(c: u32, pose: RagdollCollider, point: vec3f, normal:
             }
             for (var n = 0u; n < RAG_NODES; n++) { v[n] = (x[n] - before[n]) / h * 0.998; }
             if RAG_SWEPT {
+                // Damp relative motion across the joints before
+                // projecting out the remaining motion along each bone.
+                for (var l = 0u; l < RAG_LIMITS; l++) {
+                    let i = limit_a[l]; let j = limit_b[l];
+                    let change = {{RESISTANCE}}(x[j] - x[i], v[j] - v[i], w[i] + w[j], h, 0.5 * (radius[i] + radius[j]));
+                    v[i] += change * w[i]; v[j] -= change * w[j];
+                }
                 // Post-contact displacement can leave a knee moving along a
                 // rigid bone. Cancel that relative velocity with equal and
                 // opposite axial impulses. The second sweep couples neighbours.
