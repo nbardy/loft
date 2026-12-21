@@ -1,0 +1,91 @@
+# plain starter: a 20 cm ball with a lump, no fur yet
+use self::fur::{groom, Strand, undercoat}
+use stdlib::integrators::direct::{sun_sky}
+use stdlib::sky::environment::{sky_color}
+use stdlib::sdf::solid::{smin, box_sdf}
+use stdlib::geometry::analytic::{ray_ground}
+use stdlib::materials::bsdf::{lambert, ggx}
+
+const Fur = [0.10, 0.065, 0.040]
+const Ground = [0.20, 0.20, 0.19]
+
+# The study pelt: a ball of radius 0.10 m at height 0.11 m with a lower lump to +x, so there is a silhouette
+# against the sky, a grazing edge, a concave join and a contact shadow. Fur flows toward -x.
+kind Pelt @World () {
+  trace(p) = field(p)
+  material(p, n) = lambert(undercoat(p.xyz,Flow,Fur,Wetness))
+}
+
+kind Floor @World () {
+  visible(ro, rd) = ray_ground(ro, rd, 40m)
+  trace(p) = box_sdf(p - [0, -0.5, 0]@World, [40, 0.5, 40])
+  material(p, n) = ggx(Ground, 0.8, 0.0)
+}
+
+const Flow = [-1,-0.09,0]
+param Wetness: f = 1 in 0..1
+param Density: f = 12000 in 0..200000
+fn field(p: p3@World) -> f {
+    let d = (p - [0.0, 0.11, 0.0]@World).xyz
+    let e = (p - [0.15, 0.07, 0.0]@World).xyz
+    let ball = length(d) - 0.10
+    let lump = (length(e / [0.11, 0.065, 0.075]) - 1.0) * 0.065
+    smin(ball, lump, 0.04)
+}
+
+fn center_y(x: f) -> f { mix(0.11,0.07,smoothstep(0.055,0.16,x)) }
+fn pigment(p: rgb) -> rgb { [0.14,0.09,0.057] }
+
+# Intersect a radial ray at each station of the long axis. Implicit
+# differentiation of field(root)=0 gives both tangent spans from one gradient.
+fn pelt_cell(i: u) -> frame@World {
+  let u = (f32(i % 32)+0.5)/32.0
+  let phase = (f32(i / 32)+0.5)*0.19634954
+  let x = -0.09995 + 0.359900*(0.5-0.5*cos(3.14159265*u))
+  let cy = center_y(x)
+  let er = [0.0,cos(phase),sin(phase)]
+  let et = [0.0,0.0-er.z,er.y]
+  var lo = 0.0
+  var hi = 0.16
+  for j in 0..10 {
+    let r = (lo+hi)*0.5
+    let d = field([x,cy+r*er.y,r*er.z]@World)
+    if d > 0.0 { hi = r } else { lo = r }
+  }
+  let root = [x,cy+lo*er.y,lo*er.z]@World
+  let zero = [0,0,0]@World
+  if lo < 0.0005 || !(root.y > 0.0002) {
+    return frame_axes(root,zero-zero,zero-zero,zero-zero)
+  }
+  let h = 0.0002
+  let d = field(root)
+  let g = normalize([field(root+[h,0,0])-d,field(root+[0,h,0])-d,field(root+[0,0,h])-d]+rgb(1e-12))
+  let base = [1.0,(center_y(x+h)-cy)/h,0.0]
+  let den = max(dot(g,er),0.10)
+  let dx = (base-er*(dot(g,base)/den))*(0.359900*0.049087385*sin(3.14159265*u))
+  let dv = (et-er*(dot(g,et)/den))*(lo*0.19634954)
+  return frame_axes(root,[dx.x,dx.y,dx.z]@World-zero,[g.x,g.y,g.z]@World-zero,[dv.x,dv.y,dv.z]@World-zero)
+}
+
+build fn pelt(flow: rgb, density: f, wet: f) {
+  build for i in 0..1024 {
+    let cell = pelt_cell(i)
+    groom(cell,flow,density,wet,pigment(cell.origin.xyz))
+  }
+}
+
+camera View { eye: [0.34, 0.21, 0.52]@World, at: [0.06, 0.105, 0.0]@World, fov: 36.0deg }
+build {
+  emit Pelt()
+  pelt(Flow, Density, Wetness)
+  emit Floor()
+}
+schedule Main {
+  use_camera(View)
+  cull_indirect(Pelt, Floor, Strand)
+  render_bundle(Vis64) { draw_indirect(Pelt, Floor, Strand) }
+  find_shadow_map(Pelt, size: 1024)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [0.55, 0.62, 0.56])
+  tonemap_aces(ColorHdr, sky: sky_color)
+}

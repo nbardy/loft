@@ -1,0 +1,33 @@
+
+# Distance to a layer of overlapping tilted blades. Outside the layer, the
+# lower bound of the outer envelope restores long empty-space steps.
+pub fn blades(d: f, q: rgb, wet: f, height: f, pitch: f) -> f {
+  let sweep = q.x * 104.0 + 1.9 * sin(q.y * 77.0 - q.z * 82.0)
+  let arc = sin((q.z + q.y * 0.56) * pitch + 2.0 * sin(q.x * 54.0 + q.y * 64.0))
+  let end = sin(sweep) + 0.45 * sin(2.0 * sweep)
+  let ridge = min(1.0 - abs(arc), 0.58 + 0.38 * end)
+  let skin = (d - height * ridge) * 0.20
+  max(d - height, min(d, skin))
+}
+
+# Swept bundles on interpenetrating oblique lattices. The bare interior
+# fills the roots. The outer distance caps all bundles at the given length.
+pub fn tufts(d: f, q: rgb, wet: f, height: f, pitch: f) -> f {
+  let bend = sin(q.x * 73.0 + q.y * 47.0) + 0.45 * sin(q.x * 111.0 - q.z * 77.0)
+  let a = sin((q.y + q.z * 0.39 + q.x * 0.16) * pitch + bend)
+  let b = sin((q.z - q.y * 0.35 - q.x * 0.11) * pitch - 1.4 * bend)
+  let radius = max(abs(a), abs(b))
+  let crown = max(0.0, 1.0 - radius)
+  max(d - height, min(d, 0.16 * (d - height * crown)))
+}
+
+# Sparse guard locks. Intersections trace filaments along x; the third
+# wave selects short groups from them, leaving broad stretches of underfur.
+pub fn guards(d: f, q: rgb, wet: f, height: f, pitch: f) -> f {
+  let bend = sin(q.x * 59.0 + q.z * 32.0)
+  let u = sin((q.y + q.x * 0.33 + q.z * 0.24) * pitch + bend)
+  let v = sin((q.z - q.x * 0.22 - q.y * 0.51) * pitch - bend)
+  let end = sin(q.x * 189.0 + 1.75 * sin(q.z * 109.0 + q.y * 50.0))
+  let crown = max(0.0, (min(min(u,v),end) - 0.42) * 1.72)
+  max(d - height, min(d, 0.16 * (d - height * crown)))
+}
