@@ -1,5 +1,5 @@
 // Matched variants for Helium Challenger 3 (Hero Ship Cinema Path-Traced Lighting).
-// All 3 variants keep:
+// The three legacy variants keep:
 //   - Original detailed Serenity mesh (scenes/orbital_burn/)
 //   - Original Serenity hull color palette (ZERO Dune LUT desaturation!)
 //   - Enamel Clearcoat (Lens[17].z = 1.0)
@@ -62,6 +62,23 @@ const VARIANTS = [
   },
 ]
 
+// This opt-in study uses a single hull-space sun in every shot. Keep the
+// old comparison set and its default output directory unchanged.
+const ASTRA = {
+  ...VARIANTS[0], name: 'astra', label: 'Low orbital sun',
+  line: 'One solar disc, emissive jets and a planet-sized reflector.',
+  planet: 'iss-night-astra2', sky: 'starlight-v4',
+  // The neck slopes up toward +Z. Rake it from aft so the dorsal pipes
+  // throw a diagonal shadow on the covers and the louvre lips take the key.
+  sun: [.545,.631,-.552],
+  // Keep paint in the directly lit brow. A near-limb cloud reflection
+  // catches the underside of the nacelle without filling the black hatches.
+  lens13: [1.9,0,0,0],
+  lens14: [0,2.55,2.3,1],
+  lens20: [3,.00465,0,1],
+  lens21: [0,0,1,.22],
+}
+
 const CAMERAS = [
   { name: 'Flight',   title: 'Flight (10.25 s)', role: 'Hero orbital framing over iss-night-helium planet & starlight-v4' },
   { name: 'Neck',     title: 'Neck (49° grazing sun)', role: 'Close study of neck ribs, rivets, copper conduits, nameplate & clearcoat' },
@@ -80,4 +97,4 @@ function byName(list, name, kind) {
   return hit
 }
 
-module.exports = { VARIANTS, CAMERAS, DEFAULTS, byName }
+module.exports = { ASTRA, VARIANTS, CAMERAS, DEFAULTS, byName }

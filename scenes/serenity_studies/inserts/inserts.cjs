@@ -13,9 +13,10 @@ const ROOT=path.resolve(__dirname,'../../..')
 process.chdir(ROOT)
 const HOME=path.join(os.homedir(),'git/loft')
 const plan=require('./shots.js')
-const OUT=path.join(HOME,'out/serenity-studies',plan.out)
+const OUT=path.resolve(process.env.INSERTS_OUT||path.join(HOME,'out/serenity-studies',plan.out))
 const CACHE=path.join(OUT,'.cache')
-const TABLES=path.join(ROOT,'out/inserts-tables')
+// Parallel shots share the baked hull but each worker replaces Lens and Gear.
+const TABLES=path.resolve(process.env.INSERTS_TABLES||path.join(ROOT,'out/inserts-tables'))
 const GRAPH='scenes/serenity_studies/inserts/fitted.loft'
 const LOFT=process.env.LOFT||path.join(ROOT,'target/lab/loft')
 const AGENT=path.join(os.homedir(),'.local/bin/agent-build')
@@ -61,7 +62,18 @@ function track(shot,u) {
   const ks=shot.keys.map(k=>({u:k.u,v:flat(camera(k))})), n=ks.length
   if(n<2||ks[0].u!==0||ks[n-1].u!==1)throw Error(shot.name+': keys must start at u=0 and end at u=1')
   const slope=(i,j)=>mul(sub(ks[j].v,ks[i].v),1/(ks[j].u-ks[i].u))
-  const tan=i=>i===0?mul(slope(0,1),shot.ends[0]):i===n-1?mul(slope(n-2,n-1),shot.ends[1]):slope(i-1,i+1)
+  const start=mul(slope(0,1),shot.ends[0]),end=mul(slope(n-2,n-1),shot.ends[1])
+  function tan(i) {
+    if(i===0)return start
+    if(i===n-1)return end
+    if(!shot.clamped)return slope(i-1,i+1)
+    // Equate accelerations on the two sides of the grip. The far chord
+    // alone kept velocity continuous but made the dolly jerk at frame 84.
+    if(n!==3)throw Error('Clamped dolly needs one interior key')
+    const h=ks[1].u
+    return mul(add(mul(sub(mul(slope(0,1),3),start),1-h),
+                   mul(sub(mul(slope(1,2),3),end),h)),.5)
+  }
   let i=0; while(i<n-2&&u>ks[i+1].u)i++
   const h=ks[i+1].u-ks[i].u, t=clamp01((u-ks[i].u)/h)
   const h00=2*t**3-3*t*t+1,h10=t**3-2*t*t+t,h01=-2*t**3+3*t*t,h11=t**3-t*t
@@ -197,7 +209,7 @@ const kinds={
   cockpit(shot,frame,rows){
     const {theta,glow,flicker,latch,lamps,hand}=cockpitState(shot,frame)
     const t=throttleOf(shot)
-    rows.set([2|(shot.canopy?.clean?8:0),1,0,0],44)
+    rows.set([2|(shot.canopy?.clean?8:0)|(shot.set==='watch'?16:0),1,0,0],44)
     rows.set([glow,flicker,frame/plan.fps,Math.max(0,hand.opacity)],48)
     rows.set([...hand.centre,hand.curl],52)
     rows.set([...hand.fingers,hand.size],56)
@@ -329,7 +341,7 @@ function runJobs(jobs,label) {
     const file=path.join(TABLES,`batch-${process.pid}-${i}.json`)
     fs.mkdirSync(TABLES,{recursive:true})
     fs.writeFileSync(file,JSON.stringify(list))
-    const r=spawnSync(AGENT,['--gpu-share','--mem','1','--max-wait','90','node',__filename,'batch',file],{stdio:'inherit'})
+    const r=spawnSync(AGENT,['--gpu-share','--cpu-cores','2','--mem','1','--max-wait','90','node',__filename,'batch',file],{stdio:'inherit'})
     if(r.status!==0)throw Error(`agent-build batch failed with status ${r.status}`)
   }
 }
@@ -459,7 +471,7 @@ if(require.main===module){
     all(){const jobs=plan.shots.flatMap(shotJobs);runJobs(jobs,'shots');decide();require('./page.cjs').build()},
     decide,
     // clip SHOT: render one shot and write OUT/SHOT.mp4 (no cut, no page).
-    clip(){const shot=plan.shots.find(x=>x.name===rest[0]);if(!shot)throw Error('Unknown shot '+rest[0])
+    clip(){const shot=rest[0]==='watch'?plan.watch:plan.shots.find(x=>x.name===rest[0]);if(!shot)throw Error('Unknown shot '+rest[0])
       runJobs(shotJobs(shot),shot.name);require('./page.cjs').clip(shot)},
     render(){runJobs(plan.shots.flatMap(shotJobs),'shots')},
     page(){require('./page.cjs').build()},

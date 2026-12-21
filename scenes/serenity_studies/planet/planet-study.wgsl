@@ -11,6 +11,9 @@
 {{PLANET_ORBIT}}
 
 var<private> planetVariant: u32;
+// Enabled only for the stratified orbital camera. The two film exposures
+// use the column mean for unresolved detail, including on moving shots.
+var<private> psResolveTops: bool;
 // Round 5: > 0 renders a top-down patch of the globe (the chart view) instead of the camera's view.
 var<private> planetChart: f32;
 
@@ -65,6 +68,9 @@ fn studyPlanet(ray: vec3f,pixel: f32) -> vec3f {
         case 37u: { return cassiniRinged(g); }
         case 38u: { return issSunglint(g); }
         case 39u: { return issNightHelium(g); }
+        case 40u: { return issNightAstra2(g); }
+        case 41u: { return issSunglintAstra2(g); }
+        case 42u: { return cassiniOutbreak(g); }
         default: { return vec3f(4.,0.,4.); }
     }
 }
@@ -1392,6 +1398,10 @@ fn psOrbitFrame() -> mat3x3f {
 }
 
 fn psEarth(g:PsGlobe, light:vec3f, night:f32) -> vec3f {
+    return psEarthView(g,light,night,false);
+}
+
+fn psEarthView(g:PsGlobe, light:vec3f, night:f32, marine:bool) -> vec3f {
     // Set the suborbital latitude once for the entire sequence. The bridge,
     // exterior and chart all pass over the same inhabited coast.
     let a = -.054;
@@ -1405,6 +1415,7 @@ fn psEarth(g:PsGlobe, light:vec3f, night:f32) -> vec3f {
         let f = dot(g.ray,forwardAxis);
         let here = .3*vec2f(dot(g.ray,rightAxis),dot(g.ray,upAxis))/(f*extent.x);
         let n = latitude*normalize(vec3f(-here.x,1.,here.y+.16));
+        if marine { return planetMarine(n*6791.,-n,light,g.px*6371./420.,night,vec3f(0.),false); }
         return planetEarth(n*6791.,-n,light,g.px*6371./420.,night,vec3f(0.));
     }
     var space = vec3f(0.);
@@ -1421,6 +1432,10 @@ fn psEarth(g:PsGlobe, light:vec3f, night:f32) -> vec3f {
             space += (1.-adapt)*lsStars(uv,latitude,713.,.104,.062,g.pixel);
         }
     }
+    if marine {
+        let gain = mix(.63,1.,smoothstep(13.2,15.8,instant));
+        return planetMarine(origin,ray,light,1.6*g.pixel,night,space*gain,psResolveTops);
+    }
     return planetEarth(origin,ray,light,1.6*g.pixel,night,space);
 }
 
@@ -1433,13 +1448,25 @@ fn issTerminator(g:PsGlobe) -> vec3f {
 fn issSunglint(g:PsGlobe) -> vec3f {
     return psEarth(g,normalize(vec3f(.18,.55,.816)),0.);
 }
+fn issNightAstra2(g:PsGlobe) -> vec3f {
+    return psEarthView(g,normalize(vec3f(-.54,.62,.57)),1.,true);
+}
+fn issSunglintAstra2(g:PsGlobe) -> vec3f {
+    return psEarthView(g,normalize(vec3f(.18,.55,.816)),0.,true);
+}
+fn cassiniOutbreak(g:PsGlobe) -> vec3f {
+    return psCassini(g,true);
+}
 fn cassiniRinged(g:PsGlobe) -> vec3f {
+    return psCassini(g,false);
+}
+fn psCassini(g:PsGlobe, outbreak:bool) -> vec3f {
     let q = transpose(psOrbitFrame())*g.ray;
     // View just above the equator. Solar elevation deliberately differs
     // from the observer's so the ring shadow is distinct from the rings.
     let pole = normalize(vec3f(0.,.0035,1.));
     let ray = vec3f(-q.x,0.,0.)+pole*q.y+vec3f(0.,pole.z,-pole.y)*q.z;
-    return planetGiant(pole/g.radius,ray,normalize(vec3f(-.93,.17,.17)),1.6*g.pixel,vec3f(0.));
+    return giantDisk(pole/g.radius,ray,normalize(vec3f(-.93,.17,.17)),1.6*g.pixel,vec3f(0.),outbreak);
 }
 
 fn issNightHelium(g:PsGlobe) -> vec3f {

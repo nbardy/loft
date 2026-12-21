@@ -518,3 +518,181 @@ fn phClouds(origin: vec3f, ray: vec3f, light: vec3f, pixel: f32, night: f32) -> 
     }
     return result;
 }
+
+// Broken maritime weather. A column is (area covered, optical depth
+// inside that area). Stretch *across* a fixed jet axis. Projecting the
+// radial position on its local tangent wind gives zero everywhere.
+fn wcMarine(p:vec3f, layer:i32, fp:f32) -> vec2f {
+    let n = normalize(p);
+    let local = WC_RADIUS*n;
+    let pole = normalize(vec3f(.27,.22,.94));
+    if layer==0 {
+        let wet = wcJet(local/395.+13.1).x+.56*wcJet(local/127.-2.27).x;
+        let bank = smoothstep(-.46,1.86,wet);
+        if bank<=0. { return vec2f(0.); }
+        let a = local + .72*cross(n,wcJet(local/115.+9.84).yzw);
+        let street = wcSpectrum((a+.82*pole*dot(a,pole))/84.,fp/56.,.67,4);
+        let billow = wcSpectrum(a/19.6,fp/19.6,.76,4);
+        let ridge = .85*street.x+billow.x;
+        let w = sqrt(.26+2.7*(.72*street.y+billow.y));
+        let fraction = bank*smoothstep(2.59-w,2.59+w,ridge+.91*bank);
+        return vec2f(fraction,.38+2.42*smoothstep(.85,3.7,ridge+bank));
+    }
+    let centre = normalize(vec3f(-.126,1.,.185));
+    let v = wcTwist(n,centre,.043,2.52);
+    let jet = v*WC_RADIUS + 5.*cross(v,wcJet(v*5.7+2.84).yzw);
+    let q = jet+.91*cross(v,wcJet(jet/205.+9.84).yzw);
+    let across = pole*dot(q,pole);
+    if layer==1 {
+        let air = wcSpectrum((q+.56*across)/516.,1.64*fp/516.,.74,6);
+        let lift = exp(-dot(n-centre,n-centre)/.00194);
+        // Fronts set the chance of condensation. Independent entrainment
+        // at their edges breaks even a saturated front into separate towers.
+        let tower = wcSpectrum(local/58.4+2.51,fp/58.4,.74,5);
+        let rag = wcSpectrum(local/15.3+9.18,fp/15.3,.65,3);
+        let wet = air.x+.75*lift;
+        let w = sqrt(.3+2.3*(air.y+.52*tower.y+.21*rag.y));
+        let water = wet+.72*tower.x+.46*rag.x;
+        let mask = smoothstep(.12,1.94,wet);
+        let cover = mask*smoothstep(2.21-w,2.21+w,water);
+        return vec2f(cover,.21+1.26*smoothstep(1.38,4.45,water));
+    }
+    let lee = q+80.*cross(pole,v);
+    let ice = smoothstep(-.40,1.6,wcJet(lee/638.+3.9).x);
+    let silk = wcSpectrum((lee+3.8*across)/202.,fp*4.1/202.,.72,6);
+    let fall = wcSpectrum((local+1.2*across)/43.,fp*2.1/43.,.67,3);
+    let w = sqrt(.76+1.85*(silk.y+.28*fall.y));
+    let plume = smoothstep(.83-w,.83+w,silk.x+.53*fall.x);
+    return vec2f(plume*ice,.058+.16*plume);
+}
+
+// March from each receiver along the light, including the horizon's
+// long offset. Never sharpen the shadow lookup below the sample cone.
+fn wcMarineSun(p:vec3f, light:vec3f, first:i32, fp:f32) -> f32 {
+    let b = dot(p,light);
+    let impact2 = dot(p,p)-b*b;
+    if b<0. && impact2<WC_RADIUS*WC_RADIUS { return 0.; }
+    var tr = 1.;
+    for (var i=first; i<3; i++) {
+        let r = WC_RADIUS+WC_HEIGHT[i];
+        let s = sqrt(max(0.,r*r-impact2));
+        let q = p+(s-b)*light;
+        tr *= 1.-wcOpacity(wcMarine(q,i,fp),r/max(1.,s));
+    }
+    return tr;
+}
+
+fn wcMarineClouds(origin:vec3f, ray:vec3f, light:vec3f, pixel:f32, night:f32, resolveTops:bool) -> PhClouds {
+    var out = PhClouds(vec3f(0.),1.,1.,0.);
+    let centre = -dot(origin,ray);
+    let impact = length(cross(origin,ray));
+    let incident = mix(vec3f(1.,1.,1.045),vec3f(.147,.182,.244),night);
+    let phase = wcPhase(dot(ray,light));
+    for (var i=2; i>=0; i--) {
+        let r = WC_RADIUS+WC_HEIGHT[i];
+        let depth = WC_DEPTH[i];
+        let top = r+.5*depth;
+        let base = r-.5*depth;
+        let outer = sqrt(max(0.,(top-impact)*(top+impact)));
+        let inner = sqrt(max(0.,(base-impact)*(base+impact)));
+        if outer<=inner { continue; }
+        let slant = (outer-inner)/depth;
+        let travel = centre-.5*(outer+inner);
+        let p = origin+travel*ray;
+        let fp = max(.01,travel*pixel*sqrt(max(1.,slant)));
+        let bank = wcMarine(p,i,fp);
+        if bank.x<=.0001 { continue; }
+        let n = normalize(p);
+        let mu = dot(n,light);
+        let sun = wcMarineSun(p,light,i+1,fp);
+        // Trace the thickness of the sunward shoulder in this deck.
+        // A central slope leaves a dark lee, even on a broad opaque top.
+        let tangent = light-n*mu;
+        let dx = max(1.25,fp);
+        let stepSun = tangent*dx/max(.01,length(tangent));
+        let front = wcOpacity(wcMarine(p+stepSun,i,fp),1.);
+        let back = wcOpacity(wcMarine(p-stepSun,i,fp),1.);
+        let slope = .94*depth*(front-back)/dx;
+        var face = saturate((mu-slope*length(tangent))*inverseSqrt(1.+slope*slope));
+        var selfSun = exp(-1.5*max(0.,front-wcOpacity(bank,1.)));
+        if resolveTops && i<2 {
+            // Coverage saturates inside a tower. Its gradient goes to zero
+            // while the top still has a sunward shoulder and a shadowed lee.
+            // Differentiate two scales of condensate height in km. Filter
+            // them by the subray cone so they vanish on the long limb chord.
+            let cap = wcJet(p/14.3+18.3);
+            let tuft = wcJet(p/5.2-4.63);
+            let large = 1.-smoothstep(.12,.42,fp/14.3);
+            let small = 1.-smoothstep(.12,.42,fp/5.2);
+            let h = min(.75,.28*depth)*smoothstep(.24,1.25,bank.y);
+            let g = h*(cap.yzw*large/14.3+.25*tuft.yzw*small/5.2);
+            let grad = g-n*dot(n,g)+slope*tangent/max(.01,length(tangent));
+            face = max(0.,dot(normalize(n-grad),light));
+            let crest = wcJet((p+3.8*tangent)/14.3+18.3).x;
+            selfSun *= exp(-.42*large*max(0.,h*(crest-cap.x)-.38*mu));
+        }
+        let rim = .054*phase*exp(-.65*bank.y);
+        let source = incident*(vec3f(.103,.133,.183)+sun*selfSun*(.99*face+rim));
+        let alpha = wcOpacity(bank,slant);
+        out.radiance += out.transmittance*alpha*source;
+        // Diffuse city light reaches a low, translucent underside most
+        // efficiently. The upgoing beam must escape the cloud as well.
+        out.glowScatter += out.transmittance*alpha*exp(-.52*bank.y)/(1.+.13*WC_HEIGHT[i]);
+        out.transmittance *= 1.-alpha;
+    }
+    if impact<WC_RADIUS {
+        let chord = sqrt((WC_RADIUS-impact)*(WC_RADIUS+impact));
+        let t = centre-chord;
+        out.shadow = wcMarineSun(origin+t*ray,light,0,t*pixel*sqrt(WC_RADIUS/max(1.,chord)));
+    }
+    return out;
+}
+
+// High-altitude ammonia against a deeper, absorbing deck. Advect the
+// plume and its cooler wake together. Vertical wind shear leaves a thin
+// illuminated lip displaced from the base of the storm, not white noise
+// across every latitude.
+fn giantOutbreak(n:vec3f, fp:f32) -> vec3f {
+    let eye = normalize(vec3f(-.338,.379,.864));
+    let east = normalize(cross(vec3f(0.,1.,0.),eye));
+    let north = cross(eye,east);
+    let wide = n+1.05*dot(n,north)*north;
+    let core = wcTwist(wide,eye,.153,4.17);
+    let u = dot(wide-eye,wide-eye)/.023409;
+    let cone = fp*sqrt(1.+.68*pow(8.34*u*exp(-u),2.));
+    var q = normalize(core-(1.05/2.05)*dot(core,north)*north);
+    q = wcTwist(q,normalize(vec3f(-.48,-.34,.818)),.083,-2.28);
+    q = wcTwist(q,normalize(vec3f(.226,.323,.918)),.044,-2.1);
+    let energy = .16+.84*smoothstep(.065,.26,abs(q.y));
+    let shear = energy*(.22+.78*wcFilament(abs(q.y)-.35,100.));
+    var scale = 6.;
+    for (var i=0; i<5; i++) {
+        let speed = shear*.008*(1.-smoothstep(.12,.44,cone*scale))/scale;
+        let drift = cross(q,wcJet(q*scale+3.61).yzw);
+        let mid = normalize(q+speed*drift);
+        q = normalize(q+2.*speed*cross(mid,wcJet(mid*scale+3.61).yzw));
+        scale *= 2.13;
+    }
+    let fringe = wcSpectrum(q*vec3f(10.,83.,10.),cone*77.,.68,4).x;
+    let lat = q.y+.0026*shear*fringe;
+    let stripe = .46*sin(22.*lat-.7)+.26*sin(54.*lat+.42)+.09*sin(148.*lat+fringe*.18);
+    let dye = .53+.39*stripe+.053*fringe*energy;
+    let cloud = mix(vec3f(.172,.036,.009),vec3f(1.,.69,.258),saturate(dye));
+    let cream = vec3f(.68,.84,.851)+.042*stripe+.014*fringe;
+    let equator = 1.-smoothstep(.064,.169,abs(lat+.009));
+    let haze = smoothstep(.54,.95,abs(n.y));
+    let belt = mix(mix(cloud,vec3f(.70,.59,.43),.82*haze),cream,equator);
+    let x = dot(q-eye,east);
+    let y = dot(q-eye,north);
+    let tail = smoothstep(-.17,-.07,x)*(1.-smoothstep(.03,.94,x))*smoothstep(.54,.91,dot(eye,n));
+    let wave = wcSpectrum(q*vec3f(13.,36.,13.),cone*35.,.72,4).x;
+    let d = y+.032+.013*sin(15.*x)+.006*wave;
+    let width = sqrt(.00048+.34*cone*cone);
+    let crest = wcFilament(d/width,.83);
+    let lip = wcFilament((d+.012+.003*fringe)/width,5.);
+    let wake = wcFilament((d-.019)/width,.31);
+    let lift = tail*(2.9*crest+.68*wake);
+    let ammonia = mix(vec3f(1.,.46,.092),vec3f(1.,.979,.734),saturate(.29+.31*crest+.51*lip+.17*wave));
+    let shadow = tail*wcFilament((d+.04)/width,1.2);
+    return mix(belt*(1.-.48*shadow),ammonia,1.-exp(-lift));
+}

@@ -15,6 +15,27 @@ fn pipeSpan(t:f32)->f32 {
     }
     return v;
 }
+fn pipeQuartz(i:u32,rd:vec3f,tScene:f32)->vec3f {
+    let a=PIPE_PTS[i*8u].xyz;
+    let d=normalize(PIPE_PTS[i*8u+4u].xyz-a);
+    let o=eye-a-d*dot(eye-a,d);
+    let v=rd-d*dot(rd,d);
+    let vv=dot(v,v);
+    let h=dot(o,v);
+    let disc=h*h-vv*(dot(o,o)-PIPE_RADIUS*PIPE_RADIUS);
+    if disc<=0. || vv<1.e-6 { return vec3f(0.); }
+    let t=(-h-sqrt(disc))/vv;
+    let axial=-a.z-d.z*dot(eye+rd*t-a,d);
+    if t<0. || t>=tScene || pipeSpan(axial)==0. {return vec3f(0.);}
+    let n=normalize(o+v*t);
+    let r=reflect(rd,n);
+    let f=.035+.965*pow(saturate(1.+dot(rd,n)),5.);
+    let key=pow(saturate(dot(r,sunDir)),150.);
+    let drive=pow(saturate(dot(r,normalize(vec3f(-a.xy,-.56)))),7.);
+    // Earthshine and a reflected line of fire on opposite arcs.
+    return pipeSpan(axial)*f*(vec3f(.19,.38,.66)*smoothstep(-.3,1.,-r.y)
+        +vec3f(5.,1.8,.19)*drive+vec3f(12.,10.,7.)*key);
+}
 @fragment fn embers(@builtin(position) pos:vec4f)->@location(0) vec4f {
     camera();
     if channel!=0 || !PIPES_ON {discard;}
@@ -27,6 +48,7 @@ fn pipeSpan(t:f32)->f32 {
     let clock=instant;
     var colour=vec3f(0.);
     for(var i=0u;i<PIPE_N;i++){
+        if PIPE_GLASS {colour+=pipeQuartz(i,rd,tScene);}
         for(var k=0u;k<PIPE_COUNT;k++){
             let seed=f32(i*PIPE_COUNT+k);
             // Uneven spacing and speed, with a slow surge that bunches them (as the inserts' pass).
@@ -42,7 +64,7 @@ fn pipeSpan(t:f32)->f32 {
             let p1=normalize(cross(dir,vec3f(0.,1.,0.)+vec3f(.3,0.,0.)));
             let p2=cross(dir,p1);
             let ang=6.2832*pipeHash(seed+5.)+clock*(1.5+2.*pipeHash(seed+9.));
-            let r=PIPE_RADIUS*.5*sqrt(pipeHash(seed+7.));
+            let r=PIPE_RADIUS*select(.5,.67,PIPE_GLASS)*sqrt(pipeHash(seed+7.));
             let p=mix(a,b,x-f32(j))+(p1*cos(ang)+p2*sin(ang))*r;
             let flash=pow(max(0.,sin(clock*(3.+2.*pipeHash(seed+17.))+seed*2.3)),24.)*step(.55,pipeHash(seed+11.));
             let glow=(.45+.55*pipeHash(seed+13.)+3.*flash)*vis;
@@ -54,7 +76,12 @@ fn pipeSpan(t:f32)->f32 {
                 let d=length(eye+rd*tt-p);
                 let core=exp(-(d*d)/(rc*rc));
                 let halo=exp(-d/max(.0035,3.*pix));
-                colour+=glow*(vec3f(1.,.78,.42)*3.*core+vec3f(1.,.42,.1)*.35*halo);
+                if PIPE_GLASS {
+                    let tail=length(eye+rd*tt-p+dir*clamp(dot(p-eye-rd*tt,dir),0.,.012));
+                    colour+=glow*(vec3f(1.,.83,.48)*3.6*core+vec3f(1.,.32,.033)*(.58*halo+.52*exp(-tail/(.95*rc))));
+                } else {
+                    colour+=glow*(vec3f(1.,.78,.42)*3.*core+vec3f(1.,.42,.1)*.35*halo);
+                }
             }
             if z<1. {
                 let q=surface-p;

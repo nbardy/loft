@@ -26,6 +26,7 @@ fn rayFootprint(ray:CineRay,t:f32,ng:vec3f,ab:vec3f,ac:vec3f,
     let ny=axis*v*side;
     return AlloyFootprint(point*u,point*v,nx-n*dot(n,nx),ny-n*dot(n,ny),chart*u,chart*v);
 }
+{{ORBITAL_LIGHT}}
 fn environment(ray:CineRay,primary:bool)->vec3f {
     if primary {
         if channel!=0 || (flying && instant<4.) {return vec3f(0.);}
@@ -38,6 +39,7 @@ fn environment(ray:CineRay,primary:bool)->vec3f {
         return rgb;
     }
     if hangar {return bay(ray.o,ray.d,min(.12,ray.spread));}
+    if Lens[20].x==3. {return earthReturn(ray);}
     let sky=orbitRadiance(ray.d,.055,min(.04,ray.spread));
     let nadirDot=dot(ray.d,planetAxis);
     let low=saturate(nadirDot*.62+.38);
@@ -354,6 +356,15 @@ fn cineDirect(hit:CineVertex,v:vec3f,px:vec2u,index:u32,dim:u32,primary:bool)->C
     }
     if hangar {return light;}
     let amber=cineRandom(px,index,dim+4u);
+    // The single-key rig has no studio cards. The bulb is already sampled
+    // through filmGlass on indirect paths, including the side facing away.
+    if solarMode==3. {
+        light.sharp+=exhaustReturn(hit,a,v,amber,coatStrength);
+        // Denoise the broad planet return with other reflected light. Keep
+        // the direct sun and exhaust in the unfiltered detail channel.
+        light.glossy+=cloudReturn(hit,a,v,uv,1.-coatF);
+        return light;
+    }
     // Directional deep oceanic-sapphire earthshine bounce arcs from iss-night-helium below:
     // broad, velvety midnight-sapphire crescents wrap the belly, lower nacelles, and keel.
     if earthshine>0. && !hangar {

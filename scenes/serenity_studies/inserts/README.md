@@ -1,5 +1,32 @@
 # Inserts study
 
+### Night watch
+
+`shots.js` exports `watch` as a separate take. It keeps the existing cockpit keys,
+127-frame beat sheet and lens exposure. The two cubic segments share velocity
+and acceleration at the grip. The aperture follows the actual canopy rake,
+and the switch shadows use the same spacing, cap height and throws as the mesh.
+Mode bit 16 selects the new fixture returns, phosphor sweep, emissive T. rex and
+flexing wrist. The standard cockpit and the cut keep their prior settings.
+
+Run from the worktree root with the fitted assets linked at `out/fitted-loft`.
+The insert worker reserves GPU batches through `agent-build`.
+
+```sh
+export LOFT="$HOME/git/loft/target/lab/loft"
+export INSERTS_OUT="$HOME/git/loft/out/serenity-studies/astra-synthesis/.bridge"
+export INSERTS_TABLES="$PWD/out/bridge-tables"
+insert=scenes/serenity_studies/inserts
+node "$insert/inserts.cjs" probe "$insert/watch.cjs"
+node "$insert/inserts.cjs" clip watch
+```
+
+The proofs are in `$INSERTS_OUT/probe` and the clip is `$INSERTS_OUT/watch.mp4`.
+The wide uses the opening camera at frame 84. The shoulder uses the moving
+camera then, and the grip uses a closer camera on the same action. Only the
+sky changes for `cockpit-wide-planet`. In the three-way comparison the earlier
+sets use the same spline and lens as this take so the framing stays registered.
+
 **Round 3** (current `shots.js`, page `~/git/loft/out/serenity-studies/inserts-round3/index.html`): hinge, feed
 (the riveted strap down to the copper feed line, whose sight glasses show the fireflies streaming aft into the engine),
 sign (a wider skirt of light and distinct paint finishes), cockpit (seated eye with the seat cut, the end scene's sky,

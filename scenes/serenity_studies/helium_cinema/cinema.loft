@@ -52,6 +52,7 @@ schedule sample_mesh(world,batch,depth,radius,focus) {
   }
   pass trace_mesh reads [FrameUniform,Lens,Vessel,Vertices,Gear,Tree,Stock,Exposure,KeyDepth,BulbMean] writes [Paths] {
     dispatch("trace.wgsl","trace",Pixels,repeat: cinema_samples,history: "history.wgsl",world: world,depth: depth,
+      orbital_light: "../astra_cinema/light.wgsl",
       view: "../../orbital_burn/fitted-view.wgsl",geometry: "../../orbital_burn/fitted-mesh.wgsl",bvh: "../../../stdlib/render/indexed_bvh.wgsl",
       sampling: "../../../stdlib/sampling/pmj02.wgsl",adaptive: "../../../stdlib/sampling/adaptive_confidence.wgsl",
       layers: "../../../stdlib/materials/layers.wgsl",pbr_layers: "../../../stdlib/materials/pbr_layers.wgsl",

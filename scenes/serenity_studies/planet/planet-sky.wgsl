@@ -9,7 +9,7 @@
 // all earlier studies and the orthographic chart exactly as authored.
 fn orbitalPortrait() {
     let axes = psOrbitFrame();
-    let giant = planetVariant==37u;
+    let giant = planetVariant==37u || planetVariant==42u;
     let radius = select(6371./6791.,1./4.15,giant);
     planetCos = sqrt(1.-radius*radius);
     var pitch = acos(radius)+.165;
@@ -18,8 +18,8 @@ fn orbitalPortrait() {
     switch planetVariant {
         // A long lens resolves the molecular and aerosol layers at sunset.
         case 36u: { pitch=acos(radius)-.001; bank=.154; halfHeight=.054; }
-        case 37u: { pitch=1.57; bank=-.009; halfHeight=.205; }
-        case 38u: { pitch=acos(radius)+.246; bank=.18; }
+        case 37u,42u: { pitch=1.57; bank=-.009; halfHeight=.205; }
+        case 38u,41u: { pitch=acos(radius)+.246; bank=.18; }
         default: {}
     }
     let side = -axes[0];
@@ -33,11 +33,29 @@ fn orbitalPortrait() {
     camera();
     planetVariant=u32(Planet[0].x);
     planetChart=Planet[0].z;
-    if Planet[0].y>0. && planetVariant>=35u && planetChart==0. { orbitalPortrait(); }
+    let portrait = Planet[0].y>0. && planetChart==0.;
+    if portrait && planetVariant>=35u { orbitalPortrait(); }
     let uv=(pos.xy/dims-.5)*vec2f(2.,-2.);
     let q=(uv - ({{SIGN}})*vec2f(.5,.25)/dims)*extent;
     let ray=normalize(forwardAxis+rightAxis*q.x+upAxis*q.y);
-    let sky=orbitSky(ray,0.);
+    // The derivative of a jittered ray over a quad has a different support
+    // from a single stratum. Compute the pixel cone before splitting the rays.
+    let pixel=.39*length(fwidth(ray));
+    psResolveTops = portrait && planetVariant>=40u && planetVariant<=42u;
+    let count=select(1u,4u,psResolveTops);
+    var sky=vec3f(0.);
+    for (var i=0u; i<count; i++) {
+        var direction=ray;
+        if psResolveTops {
+            // Mirrored by the second exposure. Eight distinct positions on
+            // each axis integrate the near-edge-on ring and foreshortened coast.
+            let offsets=array<vec2f,4>(vec2f(1.,-3.),vec2f(3.,7.),vec2f(5.,1.),vec2f(7.,-5.));
+            let s=(uv+({{SIGN}})*offsets[i]/(8.*dims))*extent;
+            direction=normalize(forwardAxis+rightAxis*s.x+upAxis*s.y);
+        }
+        sky+=studyPlanet(direction,pixel*select(1.,.46,psResolveTops));
+    }
+    sky/=f32(count);
     if channel!=0 || (flying && instant<4.) {return vec4f(0.,0.,0.,1.);}
     if hangar {return vec4f(hangarSky(ray,0.),1.);}
     let jet=Lens[10].x;
