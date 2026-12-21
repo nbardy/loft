@@ -2141,3 +2141,9 @@ The first wide camera cuts too close to the top at the peak. The beginning of th
 ## 216 · a lit flap and a dark root
 
 The [thirty-eight exposures](../../out/sandworm_atlas/membrane/trail.html) start with the original WebP, identical to the native photograph. At full coverage and 100 mm, red in the top flap goes from 96 to 133. Under the ridge it stays at 123. On the pad, throat, ridge and nearby lip it moves by +1, 0, +4 and 0. The high tongue now has a surface catching light above the line. There is too much orange at the top. The reference has more red here. The shadow close under the line needs to extend farther down the cushion.
+
+## 217 · the underside of the ridge
+
+Treat two kinds of tissue as a fraction of the same area. Both receive the sun measured on the far side. Let a part of the thick backing give way to the translucent cover. Keep the full distance to the back for the edge light. If the far surface is one metre away, displacing three quarters of the backing multiplies the wet path by exp(.72 × .75), about 1.72. Try a 158 mm cover to lose green at the same time.
+
+Where the lip folds back, the pad shines through a second layer. Give this layer the same loss as the arch and let it thin out over a few metres. At 3.24 optical depths the transmission is .039 through a full fold. Only the light from within the tissue pays this cost. Expect red at the upper flap to pass 145 with at least three quarters of the backing displaced, red under the ridge to fall by 30 with 3.8 m of overlap and the pad to change by less than 12. Compare at exactly the same marks, and look for an unnatural dark band where the short tongue rejoins the long one.

@@ -1,6 +1,6 @@
 # Salt Maw
 
-[Art direction](NORTH_STAR.md) · [Study notes](RESEARCH.md) · [Results](../../out/sandworm_atlas/trail.html)
+[Early and current portraits](../../out/sandworm_atlas/gallery.html) · [Portable HTML](../../out/sandworm_atlas/Salt-Maw.html) · [Art direction](NORTH_STAR.md) · [Study notes](RESEARCH.md) · [Results](../../out/sandworm_atlas/trail.html)
 
 Three tongues around a dark throat. Keep the recessed rows of enamel quiet. Save the brightest light for the sky at the horizon and the wet edge of the high tongue.
 
@@ -31,6 +31,8 @@ The graph keeps the last live settings between shots of the same size. A new com
 Two more shot lists run with the same command. Substitute [movement.json](movement.json) for [four views of the action](../../out/sandworm_atlas/movement/trail.html), or [membrane.json](membrane.json) for [the light passing through the lip](../../out/sandworm_atlas/membrane/trail.html).
 
 In the movement study the bank camera moves into the throat for the third sheet. Keep the feeding and pressure settings from the second sheet. For the dive the camera returns to the bank and the feeding stops.
+
+[clearance.json](clearance.json) returns to the [wide cameras](../../out/sandworm_atlas/clearance/trail.html). The second sheet frames both halves of the dive. The third keeps the camera so low that the foreground starts to hide the impact.
 
 For the light study, compare the same portrait with the wet cover absent and present. In the large grid, coverage increases to the right and thickness increases down the page. In the detail sheet, read each row as a separate question about coverage, thickness, position of the red pad or width and strength of the ridge. The grouped live controls are `membrane.coverage` and `membrane.thickness_mm`.
 

@@ -49,7 +49,7 @@ for(const [set,index] of Object.entries({rimarc:21,halfarc:26,westward:18,turnho
 for(const [set,index] of Object.entries({upturn:11,hookface:16}))first.set(set,index)
 for(const [set,index] of Object.entries({innerivory:17,succession:9}))first.set(set,index)
 for(const [set,index] of Object.entries({highdust:13,slantarc:17,scarp:18}))first.set(set,index)
-for(const [set,index] of Object.entries({palm:28,skewtip:31}))first.set(set,index)
+for(const [set,index] of Object.entries({palm:28,skewtip:31,roundfan:28,bentfan:32,lowpad:12,edgewidth:7}))first.set(set,index)
 first.set('bookfall',4)
 // Use a separate small exposure for the entire wall. Opening 700
 // original images at once can exhaust a phone before the first tap.
@@ -120,6 +120,7 @@ export function logbook(assets){
     sound.push({name:'How a fold travels',clips:clips.map(k=>[k,link('sound/draught-creases/'+k+'.wav')])})
  }
  const prints=['portrait','hook','valves','claybank','oxide','indigo','sundial','spindrift','overhang','height','veil'].map(k=>link(k+'.webp'))
+ for(const path of text('reports.txt').trim().split(/\s+/))link(path)
  const extra=['grades/paint.html','sculpt/viewer.html'].filter(p=>existsSync(at(p))).map(link)
  if(existsSync(at('softbite0/surface.js'))&&mounted.has('bookfall')){
     link('softbite0/surface.js')

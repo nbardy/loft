@@ -1,0 +1,67 @@
+{
+  "scene": "scenes/salt_maw/story.loft",
+  "out_dir": "out/sandworm_atlas/clearance",
+  "steps": [
+    {
+      "id":"rise", "tool":"render", "gate":true,
+      "args":{
+        "out":"rise.webp", "size":"1024x576", "cols":4,
+        "live":{
+          "mount":4, "pan":0, "rise":0, "mark_x":5.1, "mark_y":29.8, "mark_z":3.1,
+          "height":70.4, "focal_mm":44.19, "yaw":-0.13, "elevation":0,
+          "ejecta":1.19, "throw_m":25.46, "tear":0.319, "fines":0.17,
+          "sheet_lead":0.48, "sheet_lift":0.177, "sheet_turn":0.71,
+          "sheet_push_s":0.506, "sheet_bounce":0.352, "settle_mps":9.813,
+          "cling":0.168, "carry":0.061, "winnow":0.091, "opacity":1.633,
+          "membrane.coverage":1, "membrane.thickness_mm":142,
+          "pad_depth_m":7.81, "rim_gain":0.18, "brow_gain":2.78, "vermilion":0.69
+        },
+        "sheet":[
+          {"t":1.28}, {"t":1.59}, {"t":1.86}, {"t":2.12},
+          {"t":2.34}, {"t":2.58}, {"t":2.82}, {"t":3.08},
+          {"t":3.27}, {"t":3.48}, {"t":3.72}, {"t":3.924},
+          {"t":4.12}, {"t":4.44}, {"t":4.69}, {"t":4.95}
+        ]
+      }
+    },
+    {
+      "id":"turn", "tool":"render", "gate":true, "after":["rise"],
+      "args":{
+        "out":"turn.webp", "size":"1024x576", "cols":4,
+        "live":{
+          "mark_x":-5.1, "mark_y":28.9, "mark_z":1.1, "yaw":-0.355,
+          "height":66.2, "focal_mm":34.26, "eye_m":6.5, "tripod_m":5.62,
+          "action":3, "arch":0.219, "arch_bias":0.061, "arch_wave":0.91,
+          "arch_roll":-0.343, "kick":1.055, "impact_m":13.34, "bed_passes":8,
+          "ricochet_s":0.489, "plough_m":10.75
+        },
+        "sheet":[
+          {"t":3.48}, {"t":3.924}, {"t":4.12}, {"t":4.66},
+          {"t":5.03}, {"t":5.32}, {"t":5.74}, {"t":6.25},
+          {"t":6.62}, {"t":6.90}, {"t":7.16}, {"t":7.54},
+          {"t":8.05}, {"t":8.74}, {"t":9.54}, {"t":11.58}
+        ]
+      }
+    },
+    {
+      "id":"horizon", "tool":"render", "gate":true, "after":["turn"],
+      "args":{
+        "out":"horizon.webp", "size":"1024x576", "cols":4,
+        "live":{
+          "mark_x":-9.3, "mark_y":31.7, "mark_z":-0.25,
+          "height":72, "focal_mm":39.4, "yaw":-0.216, "eye_m":3.9, "tripod_m":2.4
+        },
+        "sheet":[
+          {"t":3.48}, {"t":3.924}, {"t":4.12}, {"t":4.66},
+          {"t":5.03}, {"t":5.32}, {"t":5.74}, {"t":6.25},
+          {"t":6.62}, {"t":6.90}, {"t":7.16}, {"t":7.54},
+          {"t":8.05}, {"t":8.74}, {"t":9.54}, {"t":11.58}
+        ]
+      }
+    },
+    {
+      "id":"trail", "tool":"trail", "after":["horizon"],
+      "args":{"out":"trail.html", "title":"Salt Maw · Headroom at the turn"}
+    }
+  ]
+}
