@@ -8,4 +8,7 @@
     Rigging[4]={{HELIX}}();
     Rigging[5]={{THREAD_SHAPE}}();
     Rigging[6]={{CLUTCH}}();
+    Rigging[7]={{CLIFF}}();
+    Rigging[8]={{SPRAY}}();
+    Rigging[9]={{SLEEVE}}();
 }

@@ -383,7 +383,7 @@ fn impression(uv:vec2f,t:f32)->vec4f {
                     let mist=.056*exp(-.061*loc.y*loc.y-.00113*dot(loc.xz,loc.xz));
                     haze.x=mist*(.61+.75*grain3(.24*loc));
                 }
-                if active_event && !wrap {haze+=powder(loc,t)*mix(vec2f(1.),vec2f(.54,.083),clouds.x);}
+                if active_event && !wrap && !leaping() {haze+=powder(loc,t)*mix(vec2f(1.),vec2f(.54,.083),clouds.x);}
             }
             var low=vec3f(0);
             if have_low && loc.y<28. {low=low_field(loc);}

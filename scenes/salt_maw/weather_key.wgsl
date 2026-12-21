@@ -1,7 +1,8 @@
 @group(1) @binding(0) var<storage,read_write> FlightStamp:array<vec4f>;
 @group(1) @binding(1) var<storage,read> Rigging:array<vec4f>;
 @compute @workgroup_size(1) fn mark(){
-    let playing=select(0.,1.,{{STAGE}}().x>.5);
+    // Take 5 supplies its own motion-driven opening and receiving bed.
+    let playing=select(0.,1.,{{STAGE}}().x>.5 && {{STAGE}}().x<=4.5);
     let values=array({{DOMAIN}}(),{{WEATHER}}(),{{REST}}(),{{RIG}}(),
         {{VALVES}}(),{{FORM}}(),{{CHARACTER}}(),{{PROFILES}}(),{{FLIGHT}}());
     let inside=select(0.,1.,{{INTAKE}}().x>0.);
@@ -22,7 +23,8 @@
         && all(FlightStamp[30]=={{STROKE}}()) && all(FlightStamp[31]=={{ARCH_SUPPORT}}())
         && all(FlightStamp[32]=={{SPAN}}()) && all(FlightStamp[33]==Rigging[0])
         && all(FlightStamp[34]==Rigging[3]) && all(FlightStamp[35]=={{BRACING}}())
-        && all(FlightStamp[36]==Rigging[4]) && all(FlightStamp[37]==Rigging[5]) && all(FlightStamp[38]==Rigging[6]);
+        && all(FlightStamp[36]==Rigging[4]) && all(FlightStamp[37]==Rigging[5]) && all(FlightStamp[38]==Rigging[6])
+        && all(FlightStamp[39]==Rigging[7]) && all(FlightStamp[40]==Rigging[8]) && all(FlightStamp[41]==Rigging[9]);
     for(var i=0u;i<9u;i++){
         same=same && all(FlightStamp[i]==values[i]);
         FlightStamp[i]=values[i];
@@ -61,4 +63,7 @@
     FlightStamp[36]=Rigging[4];
     FlightStamp[37]=Rigging[5];
     FlightStamp[38]=Rigging[6];
+    FlightStamp[39]=Rigging[7];
+    FlightStamp[40]=Rigging[8];
+    FlightStamp[41]=Rigging[9];
 }

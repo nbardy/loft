@@ -78,7 +78,7 @@ fn inward(u:f32,a:f32,r:vec4f,h:vec4f,throat:BurrowFrame,t:f32)->vec3f {
         p=sand_flight(f.start.xyz,f.velocity.xyz,age,wind,release);
         let previous=max(0.,age-{{CURRENT}}().z);
         q=sand_flight(f.start.xyz,f.velocity.xyz,previous,wind,release);
-        if i<49152u && {{SURGE}}().w>0. {
+        if !leaping() && i<49152u && {{SURGE}}().w>0. {
             p+=wall_offset(i,f.start.w,age);
             q+=wall_offset(i,f.start.w,previous);
         }
@@ -86,7 +86,7 @@ fn inward(u:f32,a:f32,r:vec4f,h:vec4f,throat:BurrowFrame,t:f32)->vec3f {
             p+=deflection(i-98304u,f.start.w,age);
             q+=deflection(i-98304u,f.start.w,previous);
         }
-        if p.y<bed(p.xz,t) {return;}
+        if !leaping() && p.y<bed(p.xz,t) {return;}
         scale*=select(.78,1.18,f.record.y>1.);
         pale*=.74+.42*r.y;
     }else if {{CURRENT}}().x>.5 {
@@ -112,6 +112,6 @@ fn inward(u:f32,a:f32,r:vec4f,h:vec4f,throat:BurrowFrame,t:f32)->vec3f {
     }
     // An extreme throw can still be falling while the other vent draws
     // in sand. Assign by origin, never by the current exposure time.
-    suspend(p,mass,select(0u,1u,i>=98304u));
+    suspend(p,mass,select(0u,1u,!leaping() && i>=98304u));
     AirGrains[i]=Mote(vec4f(p,scale),vec4f(p-q,pale));
 }

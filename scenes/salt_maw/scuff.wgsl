@@ -28,6 +28,6 @@ fn jaw_pressure()->f32 {return {{CONTACT}}();}
     AirGrains[i]=Mote(vec4f(0),vec4f(0));
     let st=stage_settings();
     let t=event_time();
-    if st.x==0. || st.y==0. || t<1. || t>spray_end(0.) {return;}
+    if leaping() || st.x==0. || st.y==0. || t<1. || t>spray_end(0.) {return;}
     saltation(i,t);
 }
