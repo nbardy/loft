@@ -94,7 +94,7 @@ pub fn head_sculpt(q: p3@World, brow: f, drop: f, gape: f) -> f {
   smax(lip, -crown_split, 0.009)
 }
 
-fn head_field(q: p3@World) -> f = head_sculpt(q,brow_proj,jaw_drop,0.0)
+pub fn head_field(q: p3@World) -> f = head_sculpt(q,brow_proj,jaw_drop,0.0)
 
 # Signed support planes are reused to bake the ray rows once per scene.
 fn block_axis(a: rgb,b: rgb,c: rgb,i: u) -> rgb {
@@ -128,7 +128,7 @@ fn support_distance(p: rgb, plane: v4) -> f = abs(dot(p,plane.xyz))-plane.w
 pub fn block_combine(flat: f,chamfer: f,flanks: f,corners: f,radial: f,k: f) -> f =
   max(radial,smax(smax(flat,chamfer,k),smax(flanks,corners,k),k))
 
-fn block_field(p: v3@World, axis: rgb, rx: f, ry: f, rz: f) -> f {
+pub fn block_field(p: v3@World, axis: rgb, rx: f, ry: f, rz: f) -> f {
   let uy = normalize(axis)
   let uz = normalize(cross([1,0,0],uy))
   let ux = cross(uy,uz)
