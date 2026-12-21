@@ -63,3 +63,39 @@ git diff --name-status --diff-filter=D 0687425d main
 ```
 
 See the [shot review](../scenes/fired_hearth/SHOT_REVIEW.md) for what the merged work changes on screen.
+
+## 2026-12-21 Final Consolidation Addendum (Unified HEAD `855ca5b2`)
+
+Unified integration commit `855ca5b2` on `feat/loft-v2-integrate` joins the four tips below and is ready to fast-forward local `main`.
+
+### Merged into `855ca5b2`
+
+| Commit | Source | Summary |
+| --- | --- | --- |
+| `f9d0f175` | `main` | Includes `8c754bdd` (base v2.1), `520b17f5` (`--band-rows` and Metal recovery), `3ee08ea1` (template types), and `a502927b` (Fired Hearth / Rhino Anatomy + Salt Maw). |
+| `71a65318` | `feat/loft-v2-integrate` | Fused `stdlib/post/pipeline_fused.loft`; fused `stdlib/engines/{film_readout_fused,forward_film_fused}.loft`; `use wgsl` lighting `{xegtao,froxel_fog,gtao_v2}` + `stdlib/core/frame_uniform.wgsl`; Serenity fused look-dev `cinema_fused.loft`; Metal A/B bench `bench_fuse_ab.py` + `tests/gpu_fuse_parity.wgsl`; `frame_pass.rs`/`naga_fuse.rs` fixes; `loft.lark` `IDENT:`; soft-deprecation lints `W514`/`W515`; updated `AGENT_CARD.md`/spec cards; additive 10-seed `corpus/seeds_v2/`; safe core diet `25,234 / 25,500`. |
+| `96010be4` | `feat/serenity-astra-v3` | Moonlit coast, bridge, sight glass, staged burn, and `stdlib/planet/*`. |
+| `af5a4ac5` | `study/salt-marsh-maw` | Low-ray bank screening, 88 cuts, and five-band light test. |
+
+### Active neighbor worktrees (intentionally left untouched)
+
+Live Codex `agent-build` jobs are still running on these neighbor checkouts, so none were removed or modified:
+
+| Worktree | Branch | Status |
+| --- | --- | --- |
+| `/Users/nicholasbardy/git/_wt/serenity-astra-v3` | `feat/serenity-astra-v3` | Committed tip `96010be4` merged; live `batches.py` running. |
+| `/Users/nicholasbardy/git/_wt/loft-rhino-anatomy` | `fired-hearth/rhino-anatomy` | Base `a502927b` merged; 31 uncommitted WIP files + active sim/heavy jobs. |
+| `/Users/nicholasbardy/git/_wt/salt-maw` | `study/salt-marsh-maw` | Committed tip `af5a4ac5` merged; 8 uncommitted WIP files + active GPU jobs. |
+| `/Users/nicholasbardy/git/_wt/salt-types` | `fix/loft-template-types` | `1c1d4b65` already in `main`; 0 dirty, left untouched. |
+
+### Preserved `main` checkout WIP
+
+Uncommitted changes in `/Users/nicholasbardy/git/loft` were preserved untouched across landing:
+
+- Modified: `crates/loft-passes/src/cache.rs`, `crates/loft-passes/src/lib.rs`, `scripts/clean_out.py`
+- Untracked: `agent_notes/` and `tools/` judge/audit scripts
+
+### Follow-ups and audit
+
+- [Wrap-up insights and follow-ups](2026-12-21_WRAPUP_INSIGHTS_AND_FOLLOWUPS.md) (`agent_notes/2026-12-21_WRAPUP_INSIGHTS_AND_FOLLOWUPS.md`)
+- [Final merge audit](2026-12-21_v2_1_rollout_handoffs/FINAL_MERGE_AUDIT.md) (`agent_notes/2026-12-21_v2_1_rollout_handoffs/FINAL_MERGE_AUDIT.md`)
