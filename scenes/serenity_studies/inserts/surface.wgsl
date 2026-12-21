@@ -238,43 +238,121 @@ fn signRelight(plate:vec3f,a:Alloy,v:vec3f,P:vec3f,ao:f32)->vec3f {
     return Lens[11].y*(plate-lamp)+Lens[12].xyz*lit;
 }
 
-// The freestanding set has no hull light bake. Its window spans both
-// stations, with a cold return from the recessed steps and a warm pool
-// beneath each shade. Positions are the centres of the fixtures in set.js.
+// The freestanding set has no hull light bake. Lit for dramatic chiaroscuro:
+// deep moody bulkhead shadows, crisp cool orbital earthshine rims from the
+// forward windscreen, whisper of warm golden city-light under-bounce, focused
+// tungsten gooseneck pools, CRT/gauge practical spill, and cyan ghost bounce.
 fn bridgeLight(stock:Alloy,v:vec3f,p:vec3f,ao:f32,code:f32)->vec3f {
     var a=stock;
-    // Keep the cloth nap broad, with worn patches on the shoulder rolls.
+    let n0=a.normal;
+    // Material patina and specular hierarchy scoped strictly to the bridge set.
     if code==125. {
-        let rub=lsNoise(p*94.)+.55*lsNoise(p*368.);
-        a.base*=.56+.45*rub;
-        a.rough=max(.53,a.rough);
+        // Worn saddle-leather chairs: richer crevice tone, rubbed shoulder crowns.
+        let rub=lsNoise(p*86.)+.55*lsNoise(p*340.);
+        let crown=smoothstep(.25,.85,n0.y);
+        a.base*=mix(vec3f(.44,.38,.33),vec3f(.86,.80,.74),sat(rub*.55+.20*crown));
+        a.rough=clamp(mix(.64,.40,sat(rub*.45+.35*crown)),.36,.72);
+    } else if code==151. {
+        // Painted Prussian-blue steel: oily sheen on handled flats, dusty matte seams.
+        let patina=lsNoise(p*52.)+.48*lsNoise(p*210.)+.22*lsNoise(p*610.);
+        let topWear=smoothstep(.35,.9,n0.y)*smoothstep(1.88,2.04,p.z);
+        let grime=smoothstep(.15,.78,patina);
+        a.base*=mix(vec3f(.68,.73,.80),vec3f(1.06,1.08,1.12),grime*.72+.28*topWear);
+        a.rough=clamp(mix(.52,.23,grime*.58+.42*topWear),.19,.62);
+        a.metal=mix(a.metal,.58,topWear*.38);
+    } else if code==153. {
+        // Blackened steel housings & plinths: deeper cinema blacks, subtle brushed edge glint.
+        let sheen=lsNoise(p*74.)+.4*lsNoise(p*290.);
+        a.base*=mix(.62,.96,sat(sheen));
+        a.rough=clamp(mix(.46,.22,sat(sheen*.7)),.18,.54);
+    } else if code==126. {
+        // Rubber gaskets, mats, boots: rich matte-satin black anchors.
+        a.base*=.72;
+        a.rough=max(.46,a.rough);
+    } else if code==152. || code==127. {
+        // Chrome grab handles, switch stems, steel trim: crisp specular pinpoints.
+        a.rough=max(.09,a.rough*.72);
+    } else if code==158. || code==159. || code==166. {
+        // Wash's molded vinyl dinosaurs: glossy toy specular kick so they sing.
+        a.rough=clamp(a.rough*.74,.14,.36);
     }
+
     let side=select(-1.,1.,p.x>0.);
-    let sky=smoothstep(.287,.416,p.y);
-    let gate=(.105+.635*sky)*(1.-.62*smoothstep(.17,.30,abs(p.x)));
     let n=a.normal;
-    let fill=mix(vec3f(.069,.079,.096),vec3f(.124,.152,.167),.5+.5*n.y);
-    var c=a.base*fill*(1.-.84*a.metal);
-    // Skylight through the forward panes, a long grazing highlight along
-    // the rolled sill, and light returning from the aft hatch.
-    c+=gate*metalLight(a,v,normalize(vec3f(.32,.53,1.)),vec3f(.96,1.96,3.1),.57);
-    c+=gate*metalStrip(a,v,normalize(vec3f(-.5,.18,.95)),vec3f(.27,.64,1.04),vec3f(1.,0.,0.),.74,.135);
-    c+=metalLight(a,v,normalize(vec3f(.67,.65,-.74)),vec3f(.33,.241,.178),.55);
-    c+=metalLight(a,v,normalize(vec3f(-.7,.42,-.53)),vec3f(.088,.171,.279),.61);
+    let nv=sat(dot(n,v));
+    let sky=smoothstep(.30,.45,p.y);
+    let forward=smoothstep(1.74,2.06,p.z);
+    let gate=(.065+.88*sky)*(.42+.58*forward)*(1.-.68*smoothstep(.185,.315,abs(p.x)));
+
+    // Filmic chiaroscuro ambient bed: rich Prussian-blue shadow toe (never crushed #000).
+    let fill=mix(vec3f(.028,.037,.052),vec3f(.064,.084,.110),.5+.5*n.y);
+    var c=a.base*fill*(1.-.84*a.metal)*(.56+.44*forward);
+
+    // 1. Crisp cool orbital earthshine through the forward windscreen (hero rim/key).
+    c+=gate*metalLight(a,v,normalize(vec3f(.20,.38,1.)),vec3f(.72,1.62,2.85),.36);
+    // Long grazing cyan-blue sill strip catching console bevels, trusses & chair tops.
+    c+=gate*metalStrip(a,v,normalize(vec3f(-.38,.22,.96)),vec3f(.26,.68,1.18),vec3f(1.,0.,0.),.72,.09);
+    // Crisp high-rim slicing the top shoulder rolls of both pilot seats, brow stencils & overhead rails.
+    let seatRim=smoothstep(.36,.49,p.y)*smoothstep(1.70,1.98,p.z);
+    c+=seatRim*metalLight(a,v,normalize(vec3f(-.08,.62,.78)),vec3f(.26,.54,.86),.32);
+    // Subtle earthshine graze along outer curved copper/brass wall conduits & brow arches.
+    let archPipe=smoothstep(.23,.31,abs(p.x))*smoothstep(.30,.50,p.y);
+    c+=archPipe*metalLight(a,v,normalize(vec3f(-side*.35,.48,.82)),vec3f(.34,.52,.78),.44);
+
+    // 2. Whisper of warm golden city-light bounce rising from the night-side continent below.
+    let cityGate=forward*smoothstep(.28,.40,p.y);
+    c+=cityGate*metalLight(a,v,normalize(vec3f(-.14,-.08,1.)),vec3f(.56,.36,.15),.58);
+
+    // 3. Restrained warm aft hatch rim (reveals warm tobacco leather grain without flattening).
+    let backFade=1.-smoothstep(1.72,1.98,p.z);
+    c+=(.38+.62*backFade)*metalLight(a,v,normalize(vec3f(.62,.58,-.78)),vec3f(.22,.152,.102),.52);
+    c+=metalLight(a,v,normalize(vec3f(-.72,.44,-.52)),vec3f(.058,.105,.175),.58);
+
+    // 4. Intimate focused warm tungsten pools from the two gooseneck task lamps.
     let lamp=vec3f(side*.125,.430,1.948)-p;
-    // Offset points from the receiver to the lamp, positive Y under the shade.
-    let pool=smoothstep(.53,.94,lamp.y/max(.001,length(lamp)));
-    c+=pool*cabinDisc(a,v,lamp,.009,vec3f(0.,-1.,0.),vec3f(84.,39.,13.));
-    c+=cabinDisc(a,v,Lens[17].xyz-p,.006,vec3f(0.,-1.,0.),vec3f(1.,.71,.42)*Lens[17].w);
+    let pool=smoothstep(.62,.96,lamp.y/max(.001,length(lamp)));
+    c+=pool*cabinDisc(a,v,lamp,.0085,vec3f(0.,-1.,0.),vec3f(114.,44.,11.5));
+    // Overhead console tungsten dome (Wash's dinosaurs + toggle deck + launch plinth).
+    c+=cabinDisc(a,v,Lens[17].xyz-p,.0065,vec3f(0.,-1.,0.),vec3f(1.,.63,.30)*(Lens[17].w*.94));
+
+    // 5. Recessed cool blue aisle step lights & under-scope service strip glints.
     let below=vec3f(.049*side,.261,1.878)-p;
-    c+=cabinDisc(a,v,below,.036,normalize(vec3f(-side,.24,.2)),vec3f(.49,1.44,2.41));
+    c+=cabinDisc(a,v,below,.034,normalize(vec3f(-side,.24,.2)),vec3f(.52,1.52,2.75));
     let footwell=vec3f(.049*side,.34,1.951)-p;
-    c+=cabinDisc(a,v,footwell,.016,vec3f(0.,-1.,0.),vec3f(1.82,3.96,5.1));
+    c+=cabinDisc(a,v,footwell,.015,vec3f(0.,-1.,0.),vec3f(1.45,3.40,4.85));
+
+    // 6. Local practical bounce from the glowing console CRTs & vertical amber gauges.
+    let crtPos=vec3f(side*.059,.368,1.972)-p;
+    let crtTint=select(vec3f(.10,.46,.76),vec3f(.12,.68,.50),p.x>0.);
+    c+=cabinDisc(a,v,crtPos,.026,vec3f(0.,.86,-.51),crtTint*.88);
+    let gaugePos=vec3f(side*.181,.411,2.005)-p;
+    c+=cabinDisc(a,v,gaugePos,.016,normalize(vec3f(-side*.28,.16,-1.)),vec3f(1.42,.54,.14));
+
+    // 7. Supernatural cyan ghost bounce: from the hand palm & from the gathering toy glow.
     let palm=Lens[13].xyz-p;
-    c+=Lens[12].w*cabinDisc(a,v,palm,.012,Lens[15].xyz,vec3f(.46,1.,1.38));
-    // The overhead lamps fade along the seat backs and under the desks.
-    let bounce=.76+.24*smoothstep(.27,.495,p.y);
-    return c*ao*mix(.48,1.,ao)*mix(.47,1.,a.occlusion)*bounce;
+    let handOn=Lens[12].w;
+    c+=handOn*cabinDisc(a,v,palm,.014,Lens[15].xyz,vec3f(.68,1.46,2.25));
+    // Soft omnidirectional cyan spill radiating off the wrist/hand onto the launch plinth & scope.
+    let palmDist2=dot(palm,palm);
+    let palmSpill=handOn/(1.+palmDist2/(.0024))*smoothstep(-.35,.85,dot(n,normalize(palm+1.e-6)));
+    c+=a.base*vec3f(.22,.56,.90)*palmSpill*.78;
+    // Gathering presence glow kissing the dinosaur shelf and brass quadrant cheeks.
+    let toyCenter=vec3f(.061,.404,2.023);
+    let toToys=toyCenter-p;
+    let toyDist2=dot(toToys,toToys);
+    let toyGlow=Lens[12].x/(1.+toyDist2/(.00095));
+    c+=a.base*vec3f(.24,.58,.92)*toyGlow*(.28+.72*sat(dot(n,normalize(toToys+1.e-6))))*.78;
+
+    // 8. Dramatic sculptural vignette: deep falloff along chair backs, outer walls & deck.
+    if code==125. {
+        // Subtle nubuck/saddle-leather grazing sheen along curved shoulder rolls.
+        let velvet=pow(1.-nv,3.2)*(.25+.75*smoothstep(.28,.48,p.y));
+        c+=a.base*vec3f(.22,.32,.46)*velvet;
+    }
+    let bounce=.56+.44*smoothstep(.245,.52,p.y);
+    let wallFall=1.-.20*smoothstep(.21,.328,abs(p.x));
+    let occ=ao*mix(.38,1.,ao)*mix(.40,1.,a.occlusion);
+    return c*occ*bounce*wallFall;
 }
 
 fn shade(i: Varying) -> vec4f {
@@ -335,10 +413,16 @@ fn shade(i: Varying) -> vec4f {
         return parkedHull(i,a,v,gn,b,glow,key,cabin,chartPixel,code,kind,paintJob.glaze,local);
     }
     let bridge=(u32(Lens[11].x)&2u)!=0u && localMask()==3u;
-    if bridge && code==148. && P.y>.5 {
+    if bridge && code==148. {
         let crt=instrument(chart,chartPixel,P.x>0.);
-        let phosphor=select(vec3f(1.,.52,.14)*dot(crt,vec3f(.42,.84,.12)),crt,P.x>0.);
-        return vec4f(vec3f(.004,.009,.011)+.87*bus*phosphor,1.);
+        let overhead=P.y>.5;
+        let q=chart*vec2f(1.1,1.);
+        let vig=1.-.42*sat(dot(q,q));
+        let fresnel=.035+.24*pow(1.-sat(dot(gn,v)),4.);
+        let glassTint=vec3f(.025,.055,.085)+.12*vec3f(.12,.22,.32)*sat(dot(reflect(-v,gn),normalize(vec3f(.2,.3,1.))));
+        let phosphor=select(crt,select(vec3f(1.,.50,.13)*dot(crt,vec3f(.42,.84,.12)),crt,P.x>0.),overhead);
+        let gain=select(.82,.60,overhead);
+        return vec4f(vec3f(.003,.007,.010)+fresnel*glassTint+gain*vig*bus*phosphor,1.);
     }
     if(code==148.){
         let r = reflect(-v,gn);
@@ -352,7 +436,34 @@ fn shade(i: Varying) -> vec4f {
         if kind==2. || pod {return vec4f(signDark(exhaustLight(P,v,paint,pod)),1.);}
         // The name lamp's own tube follows the strike in markerLight.
         let badge=code==0. && abs(P.z-1.049)<.052 && abs(P.x)<.41;
-        return vec4f(select(signDark(markerLight(P,paint,u32(code))),markerLight(P,paint,u32(code)),badge),1.);
+        var m=markerLight(P,paint,u32(code));
+        if bridge {
+            let hood=mix(.45,1.,pow(sat(dot(gn,v)),.72));
+            let isLaunch=P.x>-.062 && P.x<-.020 && P.y>.398 && P.y<.423 && P.z>1.988 && P.z<2.018;
+            let isBulb=abs(P.x)>.105 && abs(P.x)<.145 && P.y>.42 && P.y<.437 && P.z>1.93 && P.z<1.97;
+            let isAnnunc=code==0. && abs(P.x)>.115 && P.y>.385 && P.y<.436 && P.z>1.965 && !isBulb;
+            let isChase=code>=200.;
+            if isLaunch {
+                // Hero LAUNCH plinth lettering: rich warm incandescent amber glow.
+                m*=vec3f(1.22,1.02,.84);
+            } else if isBulb {
+                // Exposed filament underside of gooseneck shades.
+                m*=vec3f(1.18,.92,.64);
+            } else if isAnnunc {
+                // Lived-in recessed analog annunciators: rich incandescent amber/sage/ruby, hooded obliquely.
+                let lum=dot(m,vec3f(.2126,.7152,.0722));
+                m=mix(vec3f(lum),m,.88)*vec3f(1.06,.90,.66)*.38*hood;
+            } else if isChase {
+                // Throttle chase lamps: vivid amber/emerald/crimson without flat white clipping.
+                let lum=dot(m,vec3f(.2126,.7152,.0722));
+                let compress=1./(1.+.34*lum);
+                m=mix(vec3f(lum),m,.92)*compress*1.05;
+            } else {
+                // Subtle bezel & aisle strips.
+                m*=.76*mix(.7,1.,hood);
+            }
+        }
+        return vec4f(select(signDark(m),m,badge),1.);
     }
 
     let ao = contact(P,i.clip.xy,gn);
@@ -415,11 +526,21 @@ fn shade(i: Varying) -> vec4f {
         var transmit = (1.-F)*volume.a;
         var seen=F*glass+(1.-F)*radiance;
         // Inserts, cockpit (Lens[11].x bit 8): a clean canopy, so the end
-        // scene's stars come through crisp: a quarter of the reflection, no
-        // road film and no tint in the pane.
+        // scene's stars come through crisp. On the freestanding bridge set,
+        // add a continuous, whisper-subtle inner grazing reflection near the
+        // lower sill (world-space only — zero pane-seam discontinuities).
         if (u32(Lens[11].x)&8u)!=0u && !bulb {
             seen=.25*F*glass;
             transmit=(1.-.25*F);
+            if bridge {
+                let sill=pow(1.-smoothstep(.385,.49,P.y),2.4);
+                let warmRefl=vec3f(.24,.11,.035)*sill*smoothstep(.10,.26,abs(P.x));
+                let crtRefl=mix(vec3f(.04,.16,.24),vec3f(.04,.22,.16),smoothstep(-.05,.05,P.x))*sill;
+                let graze=pow(1.-nv,3.6);
+                let inner=(warmRefl+crtRefl)*(.14+.86*graze)*.26;
+                seen+=inner;
+                transmit=max(.90,transmit-dot(inner,vec3f(.33))*.22);
+            }
         }
         return vec4f(signDark(seen),1.-transmit);
     }

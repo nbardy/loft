@@ -5,8 +5,8 @@ const steel=[103,113,121,152], chrome=[176,170,154,127], dark=[33,43,52,153]
 const navy=[46,64,86,151], blue=[65,86,111,151], ink=[27,42,59,151]
 const rubber=[25,28,30,126], brass=[176,128,71,119], copper=[171,91,52,154]
 const bone=[218,207,178,0], oxide=[154,51,29,151], loom=[177,124,40,126]
-const red=[188,39,21,0,3], amber=[189,98,27,0,3], green=[43,151,103,0,3]
-const bulb=[254,183,96,0,3], quartz=[28,34,38,146]
+const red=[162,36,24,0,3], amber=[172,94,30,0,3], green=[40,124,84,0,3]
+const bulb=[255,176,84,0,3], quartz=[28,34,38,146]
 
 // The fitted flight deck gets station()'s Y/Z offset, the toys do not.
 // Keep whole assemblies, not the roof, cut ends of the lamp stalks, or
@@ -194,17 +194,19 @@ function annunciators(h,s) {
     h.socket((u,v,d)=>at(54*f+u,-15+v,2+d),1.4)
   }
   h.plate((u,v,d)=>at(-32+21*u,15*v,2+d),dark,1.4)
+  // Glare hood brow overhanging the annunciator matrix like real analog avionics.
+  h.plate((u,v,d)=>at(-32+21*u,15.6+1.1*v,2+d),ink,6.5)
   for(let i=0;i<6;i++)for(let j=0;j<5;j++) {
     const x=-48+6.5*i,y=10-j*5
     const m=[red,rubber,green,amber,rubber,red,green,rubber,rubber][(j*13+i*i+4*i+3+s)%9]
-    h.grid(6,1,(u,v)=>at(x+1.39*cos(tau*u)*(1-.98*v*v),y+1.39*sin(tau*u)*(1-.98*v*v),3.4+.88*v),m,true)
+    h.grid(6,1,(u,v)=>at(x+1.32*cos(tau*u)*(1-.98*v*v),y+1.32*sin(tau*u)*(1-.98*v*v),3.2+.82*v),m,true)
   }
   h.plate((u,v,d)=>at(10+18*u,20*v,2+d),rubber,3)
   for(const f of sides) {
     const x=10+f*8
     h.plate((u,v,d)=>at(x+6.5*u,15*v,5+d),brass,1)
     h.plate((u,v,d)=>at(x+5.7*u,14*v,6+d),dark,1.2)
-    h.grid(5,1,(u,v)=>at(x+7.7*(u-.5),23*(v-.5),7.3+1.4*sin(u*PI)),s===f?[165,86,29,0,3]:[148,54,20,0,3])
+    h.grid(5,1,(u,v)=>at(x+7.7*(u-.5),23*(v-.5),7.3+1.4*sin(u*PI)),s===f?[136,68,24,0,3]:[118,44,18,0,3])
     for(let i=-4;i<=4;i++)h.grid(1,1,(u,v)=>at(x-3.6+(i%2?2:4)*u,2.4*i+.54*v,8.8),rubber)
     h.grid(1,1,(u,v)=>at(x+7*(u-.5),-2+f*5+1.5*v,9),bulb)
     h.plate((u,v,d)=>at(41+9*u,f*8+6*v,2+d),dark,1.6)
