@@ -111,6 +111,7 @@ fn hidden(a:Address)->bool{
 {{MINERAL}}
 {{FLUX}}
 {{MUCOSA}}
+{{PLEATS}}
 {{SCUTE}}
 {{RUGAE}}
 fn plume()->vec4f {return {{PLUME}}();}

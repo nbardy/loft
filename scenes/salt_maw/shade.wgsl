@@ -463,6 +463,32 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
     }
     if ch==45. {return vec4f(glands,1.);}
     if ch==46. {return vec4f(liquid,1.);}
+    let pleat={{PLEAT}}();
+    // The flexing valve roll changes at every step. Anchor only the
+    // phase of the small creases to its original material azimuth.
+    if ch==78. || ch==79. {
+        if f.row<416. || f.row>=576. {return vec4f(0.,0.,0.,1.);}
+        let cell=floor(f.local-vec2f(0.,416.));
+        let label=(cell+1.)/255.;
+        let code=select(pow((label+.055)/1.055,vec2f(2.4)),label/12.92,label<=vec2f(.04045));
+        let uv=material_address(cell+vec2f(.5,416.5),true).xy;
+        let unit_map=mat2x2f(1.,0.,0.,1.);
+        let tap=pleat_field(uv,0.,unit_map,rest_valves().z,pleat,seed);
+        if ch==78. {return vec4f(code,.5*tap.trench,1.);}
+        let fall=pleat_field(uv,.48,unit_map,rest_valves().z,pleat,seed);
+        let spread=continuum_fold_residual_variance(.23,fall.lost)-.23;
+        return vec4f(.5+.42*tap.slope,spread,1.);
+    }
+    let pleat_gate=control.x*sleeve*smoothstep(1.3,2.45,depth)*(1.-smoothstep(10.,15.,depth));
+    let folded=saturate(pleat.x/.028)*pleat_gate;
+    var hollow=0.;
+    if folded>0. {
+        let relief=pleat_field(chart,foot,inv,rest_valves().z,pleat,seed);
+        skin=continuum_pleats(skin,n,f.tangent,inv,relief,pleat_gate);
+        hollow=relief.trench;
+        if ch==77. {return vec4f(pleat_gate*vec3f(.67*hollow,5.*relief.lost,.35+.91*relief.slope.y),1.);}
+    }
+    if ch==77. {return vec4f(0.,0.,0.,1.);}
     if ch==70. {return vec4f(f.grit.yzw,1.);}
     var coating=0.;
     var mat=skin;
@@ -530,7 +556,8 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
     let radiance=lighting();
     let field=returned(a,f.row);
     let received=field[1].xyz*saturate(radiance.w)+field[2].xyz*saturate(radiance.w-1.);
-    let texture_response=(.56+.43*flute+.22*wrinkle)*(1.-.51*folds.sulcus)*(1.-saturate(.76*trough));
+    let smooth_red=.87+.19*flute+.08*wrinkle;
+    let texture_response=mix((.56+.43*flute+.22*wrinkle)*(1.-.51*folds.sulcus)*(1.-saturate(.76*trough)),smooth_red,folded);
     let through=vec3f(2.51,.146,.031)*field[0].w*texture_response;
     let transferred=through+mat.base*vec3f(5.26,3.4,2.43)*received*radiance.z;
     let lining_light=transferred*(1.-.91*tooth)+.23*vec3f(1.,.19,.041)*edge_light;
@@ -538,7 +565,10 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
     let red_return=mix(painted,lining_light,radiance.x*saturate(inner+.33*lip))+vec3f(1.32,.096,.017)*lit_enamel;
     // The extra layer must filter outgoing light as well. Diffusion
     // would otherwise fill the visor from the neighbouring cushion.
-    let path_loss=exp(-3.24*covered-.98*scratched-1.15*hood.y*brim.seam*sleeve);
+    // Once the small relief is visible the large folds should describe
+    // volume. Absorbing on all three fields turns the pad into stripes.
+    let path_loss=exp(-3.24*covered-.98*scratched*(1.-.87*folded)-1.15*hood.y*brim.seam*sleeve
+        -folded*min(3.,pleat.x*53.)*hollow);
     let trans=control.w*red_return*(1.-.91*coating)*path_loss;
     let glow=vec3f(1.47,.42,.076)*grazing*max(0.,dot(n,l)+.37)*vis;
     let indirect=sky+bounce+inner*vec3f(.23,.046,.022)*max(0.,N.y+.26);
@@ -570,7 +600,7 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
                 soft=soft_light(f);
             }
             let cuts=(1.-.76*folds.sulcus)*(1.-.79*flap.cuts);
-            let cushion=(.53+.44*flute+.33*folds.ridge)*cuts*(1.-saturate(.58*trough));
+            let cushion=mix((.53+.44*flute+.33*folds.ridge)*cuts*(1.-saturate(.58*trough)),smooth_red,folded);
             let contour=smoothstep(.16,1.97,depth)*(1.-smoothstep(9.,15.,depth));
             let veneer=mix(.217,cushion*(1.-.72*calcium),embedded);
             let exitant=inner*contour*select(mix(cushion,veneer,tooth),cushion,covered_gum)*(1.-.92*coating);

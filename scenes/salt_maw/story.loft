@@ -142,7 +142,7 @@ fn glass() -> v4 { [focal_mm,camera_roll,pupil_x,pupil_y] }
 fn focus_plane() -> f { focus_scale }
 param sun: f = 0.25 in -3.2..3.2
 param altitude: f = 0.52 in -0.2..1.5
-param channel: f = 0 in 0..76
+param channel: f = 0 in 0..79
 fn valves() -> v4 { [jaw,reach,roll,notch] }
 fn build_form() -> v4 { [shoulder,spacing,bias,teeth] }
 fn lens() -> v4 { [yaw,elevation,height,closeup] }
@@ -410,6 +410,12 @@ param pad_width_m: f = 3 in 0.75..9
 param pad_shift_m: f = 0 in -8..8
 param pad_depth_m: f = 5.7 in 0..15
 fn pad() -> v4 { [pad_stops,pad_width_m,pad_shift_m,pad_depth_m] }
+# Small, broken transverse folds and the short branches between them.
+param pleat_mm: f = 0 in 0..74
+param pleat_m: f = 0.62 in 0.29..1.5
+param pleat_slope: f = 0 in -0.68..0.68
+param branches: f = 0.7 in 0..1.6
+fn pleat() -> v4 { [pleat_mm*0.001,pleat_m,pleat_slope,branches] }
 param rim_gain: f = 0 in 0..4
 param brow_gain: f = 0 in 0..4
 param rim_mm: f = 140 in 20..610
@@ -752,7 +758,7 @@ schedule Main {
   pass cast reads [FrameUniform,Shell,ViewFrame,FilmState] writes [SunMap] {
     draw("draw.wgsl","sun_vertex","shadow",vertices: 1228800,cull: none,
       gloss: gloss_map,canopy: canopy,dfg: "",brdf: "",reflected: "",mirror: "",
-      silt: "",scute: "",cuticle: cuticle,mucosa: "",lining: lining,
+      silt: "",scute: "",cuticle: cuticle,mucosa: "",lining: lining,pleats: "",
       mineral: "",flux: "",socket: "",tooth_finish: tooth_finish,
       rig: softboxes,rest: "",trace: "",area: "",cards: "",
       country: country,wind: sweep,hills: "",dunes: "",transport: transfer,stain: sheet_settings,dentition: dentition,
@@ -815,6 +821,7 @@ schedule Main {
       reflected: "reflection.wgsl",mirror: "../../stdlib/lighting/reflect_mesh.wgsl",
       silt: "../../stdlib/materials/continuum_silt.wgsl",scute: "../../stdlib/materials/continuum_scute.wgsl",cuticle: cuticle,
       mucosa: "../../stdlib/materials/continuum_mucosa.wgsl",lining: lining,pad: pad,
+      pleats: "../../stdlib/materials/continuum_pleats.wgsl",pleat: pleat,
       mineral: "../../stdlib/materials/continuum_enamel.wgsl",tooth_finish: tooth_finish,
       flux: "../../stdlib/materials/two_flux.wgsl",socket: "socket.wgsl",
       rig: softboxes,rest: "rest.wgsl",trace: "../../stdlib/render/indexed_bvh.wgsl",area: "../../stdlib/lighting/rectangular_area.wgsl",cards: "rectangles.wgsl",

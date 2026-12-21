@@ -2059,3 +2059,26 @@ const positive79=[
 writeFileSync(resolve(root,'poolproof.json'),JSON.stringify(positive79.map(([label,p],i)=>({
  label,live:{...close79,grain:0,diffusion:0,...p},t:3.751,size:'796x681',id:'pad'+i,ext:'.png'
 })),null,2))
+
+const pleat80={pleat_m:.617,pleat_slope:.21,pleat_mm:34,branches:.76}
+const wells80={...pads79[15][1],...pleat80,blush:2.83}
+const light80={...close79,...pleat80,pad_shift_m:-1.86,pad_width_m:3.482,pad_depth_m:6.431,blush:3.019}
+const card80={...wells80,mount:1,mark_x:151.8,mark_y:452.7,mark_z:0,tripod_m:-1,eye_m:-1,yaw:.051,elevation:.063,
+ pan:0,rise:0,closeup:0,focal_mm:31,grain:0,diffusion:0,strength:0,cards:1,lamp_grid:2,lamp_power:1.23,exposure:0,
+ transport:0,sand:0,exchange:0,dust:0,reflection:0,exit_dye:0,blush:0,mineral_depth:0,rim_gain:0,brow_gain:0,
+ vermilion:0,pad_stops:0,dust_path_m:0,grain_mm:0}
+const fold80=[.371,.488,.617,.751,.943]
+const spine80=[-.497,-.26,-.124,.052,.218,.34,.558]
+plan('incised',fold80.flatMap(pleat_m=>spine80.map(pleat_slope=>[pleat_m+' m   /   '+pleat_slope,
+ {...light80,pleat_m,pleat_slope},3.751])),'894x769')
+plan('porphyry',[0,17,28,36,49,61].flatMap(pleat_mm=>[0,.35,.71,1.08,1.46].map(branches=>[
+ pleat_mm+' mm   /   '+branches,{...wells80,pleat_mm,branches},3.924])),'931x948')
+const lamps80=[['Broad',1,-.33],['Left',2,-.41],['Right',3,-.41],['Upright',4,.716],['Across',4,-1.18]]
+plan('finelines',[8.87,4.33,2.46,1.13,.357,.045].flatMap(height=>lamps80.map(([label,cards,lamp_turn])=>[
+ label+'   /   '+height+' m',{...card80,height,cards,lamp_turn},3.924])),'808x562')
+plan('pollen',[2.64,2.98,3.431,3.847,4.83,5.72].flatMap(t=>[0,2,3,4,77].map(channel=>[
+ t+' s   /   '+(['Exposure','','Pigment','Normal','Roughness'][channel]||'Relief'),{...card80,channel,height:4.307,lamp_turn:-.36},t])),'682x491')
+const cells80=[['Lift',{},2.953],['Apex',{},3.924],['Fall',{},5.36],['Joint',{mark_x:.36,mark_y:434.51},3.924]]
+writeFileSync(resolve(root,'pleatproof.json'),JSON.stringify(cells80.flatMap(([label,p,t],i)=>[78,79].map((channel,k)=>({
+ label,live:{...card80,...p,channel,height:5.317,seed:9873},t,size:'417x337',id:'cell'+i+'_'+k,ext:'.png'
+}))),null,2))
