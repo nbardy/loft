@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paint &amp; light • Salt Maw</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#181411;color:#eedfc8;font:16px/1.45 system-ui,sans-serif;--muted:#baa994;--glow:#f4b67d;--line:#58483b}
+main{margin:auto;max-width:1440px;padding:clamp(16px,4vw,65px)}
+header,.preview,.pairs,nav,.tools{display:flex;gap:1rem;align-items:center;justify-content:space-between;flex-wrap:wrap}
+header{padding-bottom:1rem;border-bottom:1px solid var(--line)}
+a{color:inherit;text-decoration-thickness:1px;text-underline-offset:.22rem}nav{gap:18px}
+small,b{font-size:.73rem;letter-spacing:.17em;text-transform:uppercase;color:var(--glow);font-weight:520}
+p{max-width:48ch;font-size:1rem;color:var(--muted);margin:.75em 0 1.25em}
+h1,h2{font:normal clamp(44px,5.6vw,90px)/1.08 Georgia,serif;margin:0;letter-spacing:-.035em}
+h2{font-size:clamp(28px,3vw,54px);margin:.4em 0}
+.preview{margin:2rem 0 3rem;gap:clamp(20px,3vw,52px);display:grid;grid-template-columns:1fr 1.04fr}
+img{width:100%;display:block;aspect-ratio:818/877;object-fit:contain;background:#271e19}
+button,select{border:1px solid var(--line);background:#201b16;color:inherit;padding:10px 13px;cursor:pointer;font:inherit;border-radius:3px}
+button:hover,button:focus-visible,select:focus{outline:solid 1px var(--glow);outline-offset:2px}
+.tools{margin:1.5rem 0 .8rem;gap:.45rem;flex-wrap:nowrap}
+select{min-width:0;flex:auto}
+.row{text-align:left;margin:.45rem 0 1rem;break-inside:avoid}
+.stripe{display:flex;overflow:visible}
+.stripe button{border:0;border-radius:0;min-width:0;padding:0;flex:1;height:clamp(55px,6vw,85px);transition:transform .15s}
+.stripe button:hover,.stripe button:focus-visible{position:relative;z-index:1;transform:translateY(-4px)}
+.stripe button span{font:11px ui-monospace,monospace;display:block;letter-spacing:0}
+.stamp{display:block;color:var(--muted);font-size:12px;letter-spacing:.08em;text-transform:uppercase;margin:.7rem 0}
+#proof{position:relative;margin:0;overflow:hidden}
+#proof img:last-child{position:absolute;inset:0;clip-path:inset(0 0 0 var(--edge,0%))}
+input{width:100%;margin:.7rem 0 0;accent-color:#e4a46d}
+#reading{position:sticky;display:flex;align-items:center;gap:.7rem;bottom:1rem;z-index:3;min-height:54px;background:#29211bea;border:1px solid var(--line);color:#ffeece;padding:.5rem .8rem;box-shadow:0 1rem 2rem #09050360;max-width:660px;margin:1rem auto 0}
+#chip{display:block;width:40px;flex-shrink:0;align-self:stretch;border:1px solid #ffffff38}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:2rem 1rem;margin:2rem 0}
+.cards button{padding:0;border:0;width:100%}
+.cards .stripe{margin:.4em 0}.cards .stripe button{height:36px}
+.cards span{display:none!important}
+#all .stripe button{height:54px}
+#folds .stamp{margin-top:1.25rem}
+section{padding-top:2.5rem;margin-top:2.5rem;border-top:1px solid var(--line)}
+#folds p{max-width:72ch}
+@media(max-width:1150px){#chosen span,#aim span{display:none}.cards{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:790px){.preview{grid-template-columns:1fr;margin:1rem 0}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}#folds .stripe span,.stripe button span{display:none}.tools{margin-top:1rem}.row{margin-bottom:12px}#reading{font-size:13px}.stripe button{height:46px}#cover{max-width:480px;width:100%;margin:auto}nav{gap:12px;font-size:14px}}
+@media print{body{background:white;color:#24160b;--line:#ad977f;--muted:#655548;--glow:#652f21;print-color-adjust:exact;-webkit-print-color-adjust:exact}header nav,.tools,#reading,.wipe{display:none}main{padding:0}.preview{display:grid;grid-template-columns:1fr 1fr;gap:1.2rem}#proof img:last-child{clip-path:none}#folds{padding-top:.5rem;margin-top:.5rem}h1{font-size:38px}p{font-size:13px}.stripe button{height:36px}.stripe button span{font-size:8px}.cards{grid-template-columns:repeat(4,1fr);gap:1rem}.cards article{break-inside:avoid}.cards .stripe button{height:22px}#all{break-before:page;margin:0;padding-top:1rem}#all .stripe{background:white;display:grid;grid-template-columns:repeat(7,1fr)}#all .stripe button{height:36px}button{background:transparent}}
+</style>
+<main>
+<header><b>Salt Maw &nbsp; / &nbsp; Paint &amp; light</b><nav aria-label="Download palettes"><a download href="Salt-Maw.ase">ASE</a><a download href="Salt-Maw.gpl">GIMP</a><a download href="Salt-Maw.css">CSS</a><a download href="Salt-Maw.json">JSON</a><a href="Read me.txt">LUT guide</a></nav></header>
+<div class="preview" id="first">
+<div id="cover"><figure id="proof"><img src="../presshead/presshead040.webp" alt="Camera image before the print"><img id="after" alt=""></figure>
+<div class="wipe"><input type="range" id="split" min="0" max="100" value="0" aria-label="Reveal the original camera image from the left"><div class="pairs"><small>Camera</small><small id="caption"></small></div></div></div>
+<div><h1>Heat in the fold</h1>
+<p>Look for a clay sky above a pale bank, a nearly black shoulder and one warm patch inside the mouth. Try a print, then touch any swatch to copy its colour.</p>
+<div class="tools"><button id="prev" aria-label="Previous print">←</button><select id="stock" aria-label="Print stock"></select><button id="next" aria-label="Next print">→</button><a id="download" download>33³ LUT</a></div>
+<div id="chosen"></div><div id="aim"></div>
+<p>Each strip moves through four bands of air, two shades on the body, then rust. These are average colours in the finished picture. The reference supplies the target.</p></div>
+</div>
+<section id="folds"><small>01 &nbsp; / &nbsp; Inside the mouth</small>
+<h2>The colour underneath</h2>
+<p>Ten equal groups of pixels from the crease, ordered by redness. Watch what happens in the last three. Oxide burns nearly orange. Umber brings the red back towards the softer clay of the reference.</p></section>
+<section id="all"><small>02 &nbsp; / &nbsp; Light tests</small><h2>One exposure, fourteen prints</h2>
+<p>Same camera, same instant, same light. Choose a picture to inspect it above. Camera keeps the original colours.</p><div class="cards"></div></section>
+<output aria-live="polite" id="reading"><i id="chip"></i><span id="value">Select a colour to read its sRGB value.</span></output>
+</main>
+<script>
+const colors=/*PAINT*/null
+const el=id=>document.getElementById(id)
+const elements=(tag,text)=>{const node=document.createElement(tag);if(text)node.textContent=text;return node}
+const stocks=colors.filter(x=>x.source.startsWith('presshead/'))
+let active=0,pick=0
+async function read(label,color){
+  const id=++pick
+  const message=label+'   /   '+color
+  el('chip').style.backgroundColor=color
+  el('value').textContent=message
+  try{
+    await navigator.clipboard.writeText(color)
+    if(id===pick)el('value').textContent=message+'   /   Copied'
+  }catch{
+    if(id===pick)el('value').textContent=message+'   /   Select the code to copy'
+  }
+}
+function row(entry,show=true){
+  const r=elements('div'),strip=elements('div')
+  r.className='row'
+  if(show){const title=elements('span',entry.source==='Reference I'?entry.name+'   /   Reference I':entry.name);title.className='stamp';r.append(title)}
+  strip.className='stripe'
+  entry.swatches.forEach(({label,color})=>{
+    const a=entry.name+' · '+label,b=elements('button')
+    b.style.backgroundColor=color
+    const [red,green,blue]=color.match(/[A-F0-9]{2}/g).map(c=>parseInt(c,16))
+    const L=[red,green,blue].map(x=>x/255).map(x=>x<.04045?x/12.92:Math.pow((x+.055)/1.055,2.4)).reduce((s,x,i)=>s+[.2126,.7152,.0722][i]*x,0)
+    b.style.color=L>.179?'#000':'#fff'
+    b.title=a+'   '+color
+    b.setAttribute('aria-label','Copy '+b.title)
+    b.append(elements('span',color))
+    b.onclick=()=>read(a,color)
+    strip.append(b)
+  })
+  r.append(strip)
+  return r
+}
+function display(index){
+  active=(index+stocks.length)%stocks.length
+  el('stock').selectedIndex=active
+  const entry=stocks[active]
+  el('chosen').replaceChildren(row(entry))
+  el('after').src='../'+entry.source
+  el('after').alt='The rising animal on '+entry.name
+  el('caption').textContent=entry.name
+  el('download').href=entry.name+'.cube'
+  const hash='#'+entry.name
+  if(location.hash!==hash)history.replaceState(null,'',hash)
+}
+function initial(){
+  const i=stocks.findIndex(s=>s.name===location.hash.slice(1))
+  display(i<0?stocks.findIndex(s=>s.name==='Umber'):i)
+}
+for(const [i,s] of stocks.entries()){
+  el('stock').add(new Option(s.name,s.name))
+  const card=elements('article'),a=elements('button'),image=elements('img')
+  image.alt='Inspect '+s.name
+  image.src='../'+s.source
+  image.loading='lazy'
+  a.append(image)
+  a.onclick=()=>{display(i);el('split').value=0;el('split').oninput();el('first').scrollIntoView();el('stock').focus({preventScroll:true})}
+  card.append(a,row(s))
+  document.querySelector('.cards').append(card)
+}
+el('aim').append(row(colors[0]))
+colors.slice(-3).forEach(s=>el('folds').append(row(s)))
+el('prev').onclick=()=>display(active-1)
+el('next').onclick=()=>display(active+1)
+el('split').oninput=()=>el('proof').style.setProperty('--edge',el('split').value+'%')
+el('stock').onchange=()=>display(el('stock').selectedIndex)
+window.onhashchange=initial
+initial()
+</script>
+</html>

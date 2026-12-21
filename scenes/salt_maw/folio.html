@@ -132,7 +132,7 @@ body:has(dialog[open]){overflow:hidden}
 <p>At a distance, one dark bend. Closer, three muscular valves. Only at the lip do you see the teeth.</p>
 <div class="choices" id="heroChoices"></div>
 <p><a id="heroDetail" href="wall/oxide-detail.webp">See the three rows</a> &nbsp; / &nbsp; <a href="boards/261-wall.webp">Open the triptych</a></p>
-<a href="trail.html">Follow nine decisions</a> &nbsp; / &nbsp; <a href="NORTH_STAR.md">Art direction</a>
+<a href="trail.html">Follow the visual trail</a> &nbsp; / &nbsp; <a href="NORTH_STAR.md">Art direction</a>
 <p><a href="sculpt/viewer.html">Turn the sculpture in 3D ↗</a></p><div class="row"><span class="stamp" id="count"></span></div></div>
 <figure><a id="heroPlate" href="wall/oxide.webp"><img id="heroImage" src="oxide.webp" alt="The burrower, its inner lip lit against dusty orange air"></a></figure></header>
 <section id="motion"><b>01 &nbsp; / &nbsp; Behaviour</b><h2>The breach and the bite</h2>
@@ -184,6 +184,7 @@ body:has(dialog[open]){overflow:hidden}
 <div class="sub"><h3>Sky and shadow</h3>
 <p>Four bands of sky, then three tones of shadow and rust. The first strip holds measured colours from the first reference.</p>
 <div id="sampleTones" class="chips"></div>
+<p><a href="grades/paint.html">Paint with all 135 colours</a> &nbsp; / &nbsp; <a href="paint.zip" download>Download palettes &amp; LUTs</a></p>
 <h3>Inside the fold</h3>
 <p>From the same area on the tongue, group the pixels into tenths from brown to red. Restoring a little green and blue to the brightest red makes it feel like part of the desert.</p>
 <div id="foldTones" class="chips"></div><output id="chipValue" class="stamp">Touch a colour for its hex value.</output>
@@ -230,7 +231,7 @@ body:has(dialog[open]){overflow:hidden}
 <div class="grid sub"><figure><a href="bite.webp"><img loading="lazy" src="bite.webp" alt="A curtain of sand inside the jaw"></a><figcaption>The sand disappears behind the leading edge.</figcaption></figure>
 <figure><a href="cut.webp"><img loading="lazy" src="cut.webp" alt="Cut print of the crest"></a><figcaption>Two directions of hatching hold the dark side of the arc together.</figcaption></figure></div></section>
 <section id="archive"><b>06 &nbsp; / &nbsp; Plates</b><h2>The working atlas</h2>
-<p>Open a sheet to zoom in. The arrow keys move through the selection. The studies include rejected shapes, calibration views and the final choices.</p>
+<p>Open a sheet to zoom in. The arrow keys move through the selection. The studies include rejected shapes, calibration views and the final choices. <a href="compare.html">Compare two exposures and inspect their settings ↗</a></p>
 <div id="filter"><div id="groups" class="group-select"></div><input type="search" id="find" aria-label="Find plates by number or keyword" placeholder="Plate number or keyword"></div>
 <output class="stamp" id="tally" aria-live="polite"></output>
 <div class="grid" id="boards"></div></section>
@@ -242,7 +243,7 @@ body:has(dialog[open]){overflow:hidden}
 <div class="row" id="mountControls"><div>
   <button id="prev" aria-label="Previous plate">←</button><button id="next" aria-label="Next plate">→</button>
 </div><div><button id="minus" aria-label="Zoom out">−</button><button id="fit" aria-label="Fit whole plate">Fit</button><button id="plus" aria-label="Zoom in">+</button><output id="magnification" class="stamp"></output></div>
-<a id="fullSheet" target="_blank" rel="noopener">Original size ↗</a></div>
+<a id="compareSheet">Compare frames ↗</a><a id="fullSheet" target="_blank" rel="noopener">Original size ↗</a></div>
 </dialog>
 <script>
 const data=/*DATA*/null
@@ -526,6 +527,8 @@ function showSheet(n){
  if(!lightbox.open)lightbox.showModal()
  $('sheetIndex').textContent='Plate '+src.split('-')[0]+'   /   '+(index+1)+' of '+visible.length
  $('sheetTitle').textContent=title
+ const plate=parseInt(src,10)
+ $('compareSheet').href='compare.html#a='+plate+'.1&b='+plate+'.2'
  $('prev').disabled=$('next').disabled=visible.length===1
  sheet.alt=caption
  sheet.style.visibility='hidden'

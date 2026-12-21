@@ -11,5 +11,5 @@ take('feed',fps,6.75,4.5,'1440x810',t=>{
   const u=(t-6.75)/4.5
   return {height:30,closeup:1,pan:0,rise:0,yaw:-1.5-.67*u,elevation:.123+.042*Math.cos(u*Math.PI),sun:-.4,dust:.65}
 })
-take('draught',fps,0,13,'1920x1080',draw,{bounds:true})
-take('descent',fps,0,13,'1920x1080',spring,{bounds:true})
+take('draught',fps,0,13,'1920x1080',draw,{bounds:true,movement:true})
+take('descent',fps,0,13,'1920x1080',spring,{bounds:true,movement:true})

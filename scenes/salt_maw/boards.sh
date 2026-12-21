@@ -473,3 +473,13 @@ board bore 453 "Air in the throat" "A single pressure pulse travels toward the r
 board transverse 454 "At right angles" "Two cuts through each mouth. The crest opens to one side. A different wall catches the returning wave in each plane." 6 576 768
 board lowfall 455 "The wet neck" "Slide the cling away early. With the same launch the dark stain at the roll clears." 6 832 468
 board clearfall 456 "After the spray" "Watch the colour of the shoulder an instant before the head begins to fall." 6 832 468
+board firstcut0 457 "The first six shots" "The sail sets the scale. Follow the shoulder into the light, then the glowing fold into the throat. Look for a cleaner line across the goggles and a deeper row of enamel." 6 816 459
+board firstcut1 458 "A sheet of sand" "Start outside the bend. Keep the weight on the lower valve through the cut to the bank. In the fourth strip three streams arrive at different times around the wall." 6 816 459
+board firstcut2 459 "The other course" "Look for the sail beyond the second opening. A piece of it slips in at the right of the third strip. Lower down, the disk of the sun appears through the far bend. Both need attention." 6 816 459
+board combed 460 "The direction of the crease" "Turn the crease through the light. The third study on the third line has enough room between the grooves and the shallow rake of a soft, loaded pad." 6 967 995
+board closeweave 461 "The ends of the crease" "Come close enough to see individual forks. Too many small cross cuts in the fourth line. Let some of the long lines die into the unbroken surface." 6 854 738
+board corners 462 "How the lip turns over" "Read the near scoop across the rows. Turn the other horn down the columns. The gold on the third line catches the tip just before it rounds the corner." 6 967 995
+board liplight 463 "The thin edge" "Broaden the lit interval down the sheet and increase its strength across it. The reflected red inside the bend carries more of the picture than the line around it." 6 967 995
+board nearfall 464 "Let gravity finish" "Lift the sheet from fifteen to nineteen metres. The last throw leaves enough sand on the near side to cut the neck in two." 6 832 468
+board arcfall 465 "A broader fan" "Turn the trajectories out into the air. The long arc on the last line keeps the same high spray and takes a little more of it off the face." 6 832 468
+board splitfall 466 "What falls first" "Separate grains by their response to the air. A strong early front appears in the heaviest shower. More fines leave an orange pool of light beneath the animal." 6 832 468

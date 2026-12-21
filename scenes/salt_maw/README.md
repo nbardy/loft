@@ -1,53 +1,123 @@
 # Salt Maw
 
-[Art direction](NORTH_STAR.md) · [Observations](RESEARCH.md)
+[Direction](NORTH_STAR.md) · [Studio journal](RESEARCH.md)
 
-From the repository root, use the lab binaries for this revision. The exposure stack needs persistent targets and the render server’s raw table endpoint. An old server can reject a graph accepted by a newer CLI.
+## Looking at the work
+
+Start in `trail.html` in the finished atlas. The page follows the decisions in order, from an unlit cup to the lit shoulder beside a single sail. `index.html` holds the films, prints, material and motion controls and the full archive of mounted sheets. Everything opens from disk. Extract the archive with its folders intact.
+
+On `compare.html` pick any two exposures by plate and frame number. The **Wipe** control slides between them. **Step both photographs together** keeps the same offset through two series. **Save settings** writes a plain JSON pair with both cameras and all recorded live values. The link keeps the pair and the viewing mode. A displayed frame number starts at one. An original file name can start at zero. If a plate predates a control the comparison shows a dash. A few early instruments recorded only the image, size and time.
+
+In `sculpt/viewer.html`, **Head** shows the three tips, **Section** cuts through the rolled lip and **Teeth** takes the eye inside the mouth. Change from colour to clay at the same angle to see how little the enamel stands proud. Drag to turn, shift-drag to pan, and scroll or pinch to move closer. The interactive study uses WebGL 2, simplified pigments and baked occlusion. `salt-maw.glb` has the full-precision crest mesh in metres. It is open below ground. The prints and movies are the Loft lighting reference.
+
+## Run a camera in Loft
+
+Work from the repository root. Use lab binaries for this revision. A compatible `loft-tools` has persistent targets, raw table reads and the option to omit the final print on a subframe.
 
 ```sh
 CARGO_BUILD_JOBS=2 tools/dev.sh build loft-tools --fast
 CARGO_BUILD_JOBS=2 tools/dev.sh build loft-cli --fast
-target/lab/loft check scenes/salt_maw/story.loft
-tools/gpu_lock.sh --gpu-burst --gpu-util 40 --cpu-cores 2 target/lab/loft render scenes/salt_maw/story.loft --size 1280x1440 --out out/salt-maw.webp
-tools/gpu_lock.sh --gpu-burst --gpu-util 40 --cpu-cores 2 target/lab/loft render scenes/salt_maw/story.loft --live action=1 --t 2.6 --size 1600x900 --out out/vent.webp
-```
-
-## Where to look
-
-* `story.loft` is the complete render graph. `main.loft` preserves the lighter clay rig for rapid sculpting. `studio.loft` isolates the materials under neutral cards.
-* `stdlib/motion/burrow.wgsl` transports the spine frame. `score.wgsl` scores this animal's 13-second take. `anatomy.wgsl` sweeps a turned-back shell and 144 low enamel plates. The same mesh drives shadow and camera.
-* `stdlib/materials/continuum_tissue.loft` bakes the two physical donors. The shader takes a rest chart, footprint and tangent. `shade.wgsl` decides which tissue is exposed. `studio.wgsl` traces the slab and sphere. The shot uses rasterized shadows, GGX and an art-directed approximation to warm return and transmission.
-* `stdlib/physics/sand_bed.loft` schedules a pair of independently forced beds. `sand_sample.wgsl` samples the history and evaluates gravity. `terrain.wgsl` and `grains.wgsl` share the surface. `air.wgsl` integrates a wind-blown veil up to the current depth.
-* `palette.mjs` defines six colour transforms. Each maps display RGB to display RGB. The scene samples the 33³ table after exposure and compression. The exported cubes reproduce that stage at full strength. The shot also applies local red retention, grain and optional hatching separately.
-
-## Controls
-
-| Group | Live parameters |
-| --- | --- |
-| Spine | `travel` in metres, `lean` and `crown` as tangent angles from vertical, `pitch` into camera space |
-| Mouth | `roll` around the axis, `reach` in metres, `bias` between valves, `notch` for the cleft, `jaw` for aperture, `teeth` for lift |
-| Mantle | `shoulder`, `spacing` in metres, `weathering`, `curl`, `relief`, `pulse` |
-| Camera | `yaw` and `elevation` in radians, `height` at focus in metres, `pan` and `rise` in frame heights, `closeup=1` tracks the jaw |
-| Stage | `action=1` follows time, `sand=0` removes the bed, `dust` scales density, `ejecta` scales the grain splats |
-| Light | `sun` and `altitude` in radians, `amber` for transmitted red, `wet` and `detail` for the finish |
-| Plate | `stock=0..5` Kiln, Saffron, Salt, Carmine, Night, Silver. `strength`, `exposure` in stops, `grain`, `edition=0..2` continuous, cut, monochrome |
-| Channels | 0 beauty, 1 clay, 2 pigment, 3 normal, 4 roughness, 5 sun visibility, 6 lining/lip/teeth, 7 cavity |
-
-## Rebuild the studies
-
-The runner uses Node built-ins, Loft's local render server, ImageMagick, cwebp and FFmpeg with SVT-AV1. The board typography uses the Mac's Avenir, Baskerville and Menlo faces. Set OUT to a fresh output path to keep previous experiments. All GPU batches below are shared, with no timing comparison.
-
-```sh
 export PATH="$PWD/target/lab:$PATH"
 export OUT="$PWD/out/sandworm_atlas"
 s=scenes/salt_maw
+loft check "$s/story.loft"
+tools/gpu_lock.sh --gpu-burst --gpu-util 40 --cpu-cores 2 loft render "$s/story.loft" --size 1280x1440 --out out/salt-maw.webp
+```
+
+To revisit a pair from the atlas, point OUT to the folder containing `catalog.js`. Plate 455, pictures 6 and 18, shows the change in the wet sand at one instant. Give every new set a fresh name.
+
+```sh
+node "$s/replay.mjs" coat-again 455.06 455.18
+tools/gpu_lock.sh --gpu-burst --gpu-util 40 --cpu-cores 2 --max-minutes 5 "Read the wet neck" node "$s/render.mjs" coat-again
+node "$s/replay.mjs" coat-silver 455.06 455.18 stock=5 size=1280x720
+tools/gpu_lock.sh --gpu-burst --gpu-util 40 --cpu-cores 2 --max-minutes 5 "Check the value structure" node "$s/render.mjs" coat-silver
+```
+
+Each exposure plan records the originating set, dimensions, time and live values. A reprint uses the current sculpt and code. Earlier plates remain the record of their revision. The replay command groups exposures from a common scene and reports unrecorded or retired controls. It refuses to overwrite an existing plan.
+
+## The engine
+
+The animal, cameras and all named effects live in authored Loft modules and WGSL. There is no sandworm dispatch in the Rust runner.
+
+| Place | Role |
+| --- | --- |
+| `story.loft` | Full pose, atmosphere, surface, shadow and film graph. `main.loft` is the earlier lightweight clay rig. `studio.loft` isolates specimens. |
+| `stdlib/motion/burrow.wgsl` and `score.wgsl` | Transport a frame along a bent axial path and cue the 13 s gestures. Inertia drives the delayed free edge. A captured history keeps consecutive observations consistent. |
+| `anatomy.wgsl` and `sledge.wgsl` | Turn one continuous outer surface under the lip, seat three staggered rows of 48 crowns, and place the traveller on a separate mesh. The same vertices drive the camera and shadow. |
+| `stdlib/materials/continuum_tissue.loft` and `shade.wgsl` | Bake the donors and read them in material coordinates. Carry the projected footprint into the finish. Separate dry abrasion, pliant pad, creases, saliva and layered enamel. |
+| `stdlib/lighting` | Trace visibility and model the transfer of warm light across the gap in the throat. The tissue response, turbidity and soft film reflections are art directed. |
+| `stdlib/physics/sand_bed.loft` and `sand_patch.loft` | Combine the axial section and local terrain history, apply packet receipts, redistribute material and drive a continuous sampled bed. |
+| `launch.wgsl`, `break.wgsl`, `swallow.wgsl`, `course.wgsl` | Allocate the shattering sheet, contact with moving skin, runoff and re-entry. Hold the gate assigned at debit, even across shutter samples. |
+| `air.wgsl` and `grains.wgsl` | Integrate light along a ray up to the visible surface. Distinguish resolved grains, suspended particles and low dust. |
+| `dawn.mjs` and `camera_runs.mjs` | Read the chosen body, tissue and daylight settings. Follow the feeding and plunging paths with the actual perspective cameras. |
+| `response.loft`, `stdlib/audio/core/impulse.loft` and `score.py` | Probe the enclosed air on the voxelised body and place the resulting low-frequency pressure, sand, body and sail at a moving listener. |
+
+This is a study of an imagined animal. The path and the intent of the motion are authored. The contact solve, moving rings, sampled deformation and time of flight give them consequences. The sand solver conserves assigned volumes with fixed-point receipts and follows representative clumps. A saturated local height field and a finite number of impact corrections approximate the bank. The body is a deforming surface. The acoustic probe uses a separate volume closed below the active region.
+
+## Live controls
+
+Lengths without another unit are in metres, time in seconds and angles in radians.
+
+| Group | Controls |
+| --- | --- |
+| Spine | `travel`, `lean`, `crown`, `pitch`, `sway`, `inertia`, `wave_m`, `wave_mps` |
+| Valves | `roll`, `reach`, `bias`, `notch`, `jaw`, `saddle`, `brow`, `brim_m`, `turn_in`, `beak` |
+| Teeth | `row_depth`, `teeth`, `tooth_tip`, `cusp`, `tooth_sweep`, `renewal`, `tooth_cycle`, `mineral_depth` |
+| Shell | `shoulder`, `spacing`, `flatten`, `annuli`, `collar_m`, `cant_m`, `neck_wear`, `weathering` |
+| Mouth | `pad_stops`, `pad_width_m`, `pad_depth_m`, `pleat_mm`, `pleat_m`, `pleat_slope`, `branches`, `saliva`, `rim_mm` |
+| Live action | `action=1` feeds. `action=3` dives. `action=2` uses the earlier edited camera. `skiffs` sets the scale witnesses. |
+| Bed | `sand`, `curtain`, `throw_m`, `wind_x`, `wind_z`, `winnow`, `settle_mps`, `cling`, `carry`, `glide`, `siphon`, `throat_mps` |
+| Light | `sun`, `altitude`, `exchange`, `return_gain`, `blush`, `sun_disc`, `stratus_tau`, `dust`, `dust_path_m`, `dust_height_m` |
+| Camera | `yaw`, `elevation`, `height` at focus, `pan` and `rise` in frame heights, `focal_mm`, `eye_m`, `tripod_m`, `closeup`, `aperture_mm` |
+| Mount | 0 orbit, 1 skin chart, 2 tooth chart, 3 terrain chart, 4 world point, 5 inside neck, 6 tracked grain. Use `mark_x`, `mark_y`, `mark_z` as described in `story.loft`. |
+| Print | `stock`, `exposure` in stops, `strength`, `diffusion`, `grain`, `edition` for continuous tone, cut or monochrome |
+| Diagnostic | `channel` for beauty, clay, pigment, normal, roughness, visibility, tissue masks and individual transport passes. `cloud_view` separates aerosol and foreground effects. |
+
+## Colour
+
+Open `grades/paint.html` to look at the fourteen prints in a single light. Touch a swatch for its value. `paint.zip` contains this study, all the cubes and the 135 measured colours in ASE, GIMP, CSS and JSON formats. The first seven and the first run of ten reds are samples from reference I. The other colours come from Loft. The seven colours of a finished view and the underlying control points on a print curve have different purposes. Only the former show how the light lands on the animal. Regenerate them with `agent-build --light --cpu-cores 2 node scenes/salt_maw/palettes.mjs` after the `presshead` renders and the `check_umber.mjs` measurements.
+
+`palette.mjs` builds the 33³ RGB tables and the matching WGSL. Apply a cube to the compressed, display-encoded **Camera** image with diffusion and grain disabled. Use full strength to compare against the same stock in Loft. The local response of a tissue to light precedes that print transformation. Bloom, grain and cut hatching remain separate. These cubes expect full-range values from 0 to 1. Neither a log camera transform nor an HDR transfer curve is built into them.
+
+| Index | Print | Index | Print |
+| --- | --- | --- | --- |
+| 0 | Kiln | 7 | Oxide |
+| 1 | Saffron | 8 | Calcite |
+| 2 | Salt | 9 | Sage |
+| 3 | Carmine | 10 | Eclipse |
+| 4 | Night | 11 | Azurite |
+| 5 | Silver | 12 | Umber |
+| 6 | Sienna | 13 | Camera, the identity |
+
+## Make a fresh sheet
+
+The tools use a recent Node with built-in Zstandard support, ImageMagick, cwebp and FFmpeg with SVT-AV1. The mounted sheets use Avenir, Baskerville and Menlo. Set OUT to a fresh path before generating new experiments. Use `--gpu-burst` only for short jobs. Large prints use the shared or exclusive reservations specified in the repository instructions.
+
+```sh
+export OUT="$PWD/out/salt_maw_study"
+s=scenes/salt_maw
 node "$s/palette.mjs"
-node "$s/check_luts.mjs"
+agent-build --light --cpu-cores 2 node "$s/check_luts.mjs"
 node "$s/experiments.mjs"
-tools/gpu_lock.sh --gpu-burst --gpu-util 40 --cpu-cores 2 --max-minutes 5 "Mouth and material sheets" node "$s/render.mjs" clay
-tools/gpu_lock.sh --gpu-burst --gpu-util 40 --cpu-cores 2 --max-minutes 5 "Pose and light studies" node "$s/render.mjs" poses second relight motion2 cuts swallow
-node "$s/audit.mjs"
+tools/gpu_lock.sh --gpu-burst --gpu-util 40 --cpu-cores 2 --max-minutes 5 "Revise the portrait" node "$s/render.mjs" terra
 agent-build --light --cpu-cores 2 bash "$s/boards.sh"
 ```
 
-The manifest in each folder records time, all live values and pixel dimensions. Set RESUME=1 only for an interrupted batch with identical sources. Set REPRINT=1 to remount existing plates. Historical studies describe their own revision. Replaying older poses through the latest sculpt shows the changes at matched settings.
+`experiments.mjs` produces the plans. `boards.sh` only mounts complete sets. Use `RESUME=1` for a batch interrupted with unchanged sources and `REPRINT=1` to remount existing plates. Where a plan requests a table, `tables.mjs` reads the headerless captures and the new checksummed Zstandard captures. The latter are also readable with `zstd -dc`.
+
+## Examine the motion
+
+```sh
+tools/gpu_lock.sh --gpu-burst --gpu-util 40 --cpu-cores 2 --max-minutes 5 "Measure the deployed body" node "$s/render.mjs" portproof toneproof
+agent-build --sim --cpu-cores 1 node "$s/sculpt_pack.mjs"
+agent-build --light --cpu-cores 1 node "$s/mass_track.mjs"
+agent-build --light --cpu-cores 1 node "$s/contact_score.mjs"
+tools/gpu_lock.sh --gpu-util 40 --cpu-cores 2 --mem 3 --max-minutes 9 "Probe the bore" node "$s/response.mjs" bake
+RESUME=1 bash "$s/film.sh" draught descent
+agent-build --light --cpu-cores 2 uv run --script "$s/score.py" render draught descent
+agent-build --light --cpu-cores 2 uv run --script "$s/score.py" mux draught descent
+```
+
+`film.sh` requests its own GPU slots. Its AV1 segments are joined without a second video compression. `encode.sh` decodes the joined movie, and the geometry checks reopen the ordered camera measurements. The sound mix uses stereo 48 kHz audio. The recorded pressure responses describe the lower register. The upper breath and abrasive impacts are synthesis, guided by the measured trajectories, pressure and flow.
+
+The edited atlas is a record of multiple revisions. `publish.mjs` expects the retained pictures, manifests, proofs and mounted sheets. A fresh sheet works on its own. It does not require regenerating this entire archive.
