@@ -14,9 +14,10 @@ fn stage_settings()->vec4f{return {{STAGE}}();}
 @group(1) @binding(3) var<storage,read> BurrowSpine:array<BurrowStation>;
 @group(1) @binding(4) var<storage,read> SandPatch:array<vec2f>;
 @group(1) @binding(5) var<storage,read> Flights:array<Ejection>;
-@group(1) @binding(6) var<storage,read> Pressure:array<u32>;
+@group(1) @binding(6) var<storage,read> Backwash:array<vec2u>;
 @group(1) @binding(7) var<storage,read> Detour:array<vec4f>;
 {{DETOUR}}
+{{PATH_SHIFT}}
 fn patch_domain()->vec4f {return {{DOMAIN}}();}
 fn bed_mix()->f32 {return {{MIXING}}();}
 fn climate()->vec4f {return {{WEATHER}}();}
@@ -51,25 +52,13 @@ fn inward(u:f32,a:f32,r:vec4f,h:vec4f,throat:BurrowFrame,t:f32)->vec3f {
     let p=mix(spray,drawn,tension);
     return p+vec3f(0,.5*sin(u*3.14159)*(r.z-.5),0);
 }
-// This is an instantaneous optical field. It never writes into the bed.
-fn add_cloud(cell:u32,units:u32){atomicAdd(&DustDensity[cell],units);}
-{{MASS}}
-fn suspend(p:vec3f,mass:f32,layer:u32){
-    if {{CLOUDS}}().x<=0. {return;}
-    let flag=2u*CLOUD_CELLS+layer;
-    if atomicLoad(&DustDensity[flag])==0u {atomicStore(&DustDensity[flag],1u);}
-    deposit_cloud(p,mass,layer);
-}
-fn jaw_pressure()->f32 {return {{CONTACT}}();}
-{{NEIGHBOURS}}
-{{HOPS}}
+{{SUSPEND}}
 @compute @workgroup_size(128) fn transit(@builtin(global_invocation_id) id:vec3u){
     let i=id.x;
     AirGrains[i]=Mote(vec4f(0),vec4f(0));
     let st=stage_settings();
     let t=event_time();
     if st.x==0. || st.y==0. || t<1. || t>spray_end(0.) {return;}
-    if i>=147456u {saltation(i,t);return;}
     var mass=780./49152.;
     let k=hash_u(i);
     let r=vec4f(rnd(k),rnd(k+1u),rnd(k+2u),rnd(k+3u));
@@ -89,6 +78,10 @@ fn jaw_pressure()->f32 {return {{CONTACT}}();}
         p=sand_flight(f.start.xyz,f.velocity.xyz,age,wind,release);
         let previous=max(0.,age-{{CURRENT}}().z);
         q=sand_flight(f.start.xyz,f.velocity.xyz,previous,wind,release);
+        if i<49152u && {{SURGE}}().w>0. {
+            p+=wall_offset(i,f.start.w,age);
+            q+=wall_offset(i,f.start.w,previous);
+        }
         if f.record.z==8. {
             p+=deflection(i-98304u,f.start.w,age);
             q+=deflection(i-98304u,f.start.w,previous);

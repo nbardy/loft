@@ -52,3 +52,6 @@ writeFileSync(resolve(path,'manifest.json'),JSON.stringify(images,null,2))
 const unique=meet.filter(x=>x!==0).length
 report({total,skin,swallowed,odd,unique,worst,fraction:(skin+swallowed)/total,stats})
 assert(total>100000&&odd<total*.0001)
+if(name==='caughtproof')assert(worst>.5&&unique>30000)
+if(name==='clearproof')assert((skin+swallowed)/total<.01)
+if(name==='betweenproof')assert((skin+swallowed)/total<.02)

@@ -2188,3 +2188,25 @@ function screen85(name,changes,time=instants85){
  ],'275x172')
 }
 screen85('caughtproof',{})
+
+const drive86={sheet_push_s:.54}
+const carried86={...moved84,...drive86}
+screen85('clearproof',drive86)
+screen85('betweenproof',drive86,instants85.map(x=>x+.5))
+const shadow86={...carried86,...silhouette47}
+logTables('wallproof',shadow86,[
+ ['Free',{sheet_push_s:0},1.99,'Flights'],
+ ['Ledger',{},2.091,'Flights Enclosure SandHistory Backwash Blow LandingGrid AirGrains'],
+ ['Sun',{sun:-2.131},2.091,'Flights AirGrains'],
+ ['Loose',{curtain:.41,drainage:0,sheet_lead:0,sheet_lift:0,sheet_turn:0},2.66,'Flights Blow LandingGrid'],
+ ['Late',{},4.146,'Flights AirGrains LandingGrid']
+],'274x178')
+const slip86=[0,.094,.294,.54,.891,1.372]
+const air86=[1.746,1.911,2.058,2.228,2.457,2.712,3.15,3.742]
+plan('glance',air86.flatMap(t=>slip86.map(sheet_push_s=>[t+' s   /   '+sheet_push_s+' s',
+ {...moved84,...arc84(t),sheet_push_s},t])),'810x502')
+plan('lateral',air86.flatMap(t=>[0,.54,1.372].map(sheet_push_s=>[t+' s   /   '+sheet_push_s+' s',
+ {...moved84,...arc84(t),sheet_push_s,yaw:1.995,sun:2.58,altitude:.215,stock:8,eye_m:6.36,tripod_m:4.37},t])),'948x587')
+plan('glare',[-2.613,-1.852,-1.167,-.291,.324,1.369,1.764,2.682].flatMap(yaw=>[1.867,2.114,2.347,2.634,3.074].map(t=>[
+ t+' s   /   '+Math.round(yaw*57.296)+' deg',{...carried86,...arc84(t),yaw,altitude:.204,eye_m:8.36,tripod_m:4.37,
+ sun:Math.atan2(Math.sin(yaw+.469),Math.cos(yaw+.469))},t])),'882x522')

@@ -2,7 +2,7 @@
 // the forecast and compare the grid debit with the returned parcels.
 import {tables} from './tables.mjs'
 import {offset,split} from './ballistic.mjs'
-import {dune} from './bank.mjs'
+import {forecast} from './bank.mjs'
 import assert from 'node:assert/strict'
 const {read,same,shot,report}=tables('impulseproof')
 const {min,max,abs,sqrt,floor,ceil,sin,cos,hypot,atan2,PI,fround}=Math
@@ -11,16 +11,6 @@ const old=read('Base','Flights'),rise=read('Rise','Flights'),turn=read('Slide','
 const still=read('Plain','Flights'),air=read('Both','AirGrains')
 for(const key of ['Flights','LandingGrid'])same('Both','Return',key)
 for(const key of ['Both','Plain'])same('Base',key,'FirstRise')
-function top(t,x,z){
- function rot(k,r){
-   const u=max(0,min(127,2*r-.5)),v=min(312,24*t)
-   const i=min(126,floor(u)),j=min(311,floor(v))
-   const base=2*(128*(k*313+j)+i)
-   const y=n=>history[n]+(u-i)*(history[n+2]-history[n])
-   return y(base)+(v-j)*(y(base+256)-y(base))
- }
- return dune(x,z)+rot(0,hypot(x,z))+rot(1,hypot(x+31.5,z-1.1))
-}
 function check(name,base){
  const f=read(name,'Flights'),grid=read(name,'LandingGrid',Uint32Array)
  const {live:p,t}=shot(name,'Flights')
@@ -34,7 +24,7 @@ function check(name,base){
     const [a,tau]=type===5?split(i,f[j+5],p):[Infinity,0]
     const place=(d,seconds)=>f[j+d]+offset(seconds,a,tau,f[j+d+4],wind[d],d)
     const pos=[0,1,2].map(d=>place(d,age))
-    const residual=pos[1]-top(at,pos[0],pos[2])
+    const residual=pos[1]-forecast(history,at,pos[0],pos[2])
     contact=max(contact,abs(residual))
     miss=max(miss,abs(f[j+11]-residual))
     if(name==='Both'&&air[i*8+3]!==0){

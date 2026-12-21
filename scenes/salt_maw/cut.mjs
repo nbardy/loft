@@ -1,4 +1,4 @@
-// Plot the true intersection at two parallel sets of sections. The grains occupy
+// Plot the true intersection at two perpendicular sections. The grains occupy
 // a two metre slab centred on the drawing plane. Their colours use
 // their full 3D locations, regardless of the drawn contour beneath them.
 import {execFileSync} from 'node:child_process'

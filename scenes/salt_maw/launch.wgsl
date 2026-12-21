@@ -183,6 +183,13 @@ fn from_impact(i:u32,t:f32)->Launch {
         }
     }
     else {packet=from_vent(i,depart,0.);}
+    // The moving wall owns the receipt. Depositing the free path
+    // here as well would return the same grain to two dunes.
+    if !little && FlightStamp[27].w>0. {
+        Flights[i]=Ejection(vec4f(packet.p,packet.time),vec4f(packet.v,0),
+            vec4f(depart,f32(mass),packet.kind,0.));
+        return;
+    }
     let release=split_age(i,packet.kind,packet.v.y);
     let hit=impact(packet.p,packet.v,drift,packet.time,release);
     let end=sand_flight(packet.p,packet.v,hit,drift,release);

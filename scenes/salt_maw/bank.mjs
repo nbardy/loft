@@ -28,3 +28,15 @@ export function bed(data,t,x,z){
  const row=b=>mix(val(i,b),val(i+1,b),u-i)
  return dune(x,z)+mix(row(j),row(j+1),v-j)
 }
+// Before the first directional landings, the two axisymmetric beds
+// give the forecast. The later patch is a separate correction.
+export function forecast(history,t,x,z){
+ function height(site,r){
+    const u=Math.max(0,Math.min(127,2*r-.5)),v=Math.min(312,24*t)
+    const i=Math.min(126,Math.floor(u)),j=Math.min(311,Math.floor(v))
+    const b=2*(128*(site*313+j)+i)
+    const row=n=>history[n]+(u-i)*(history[n+2]-history[n])
+    return row(b)+(v-j)*(row(b+256)-row(b))
+ }
+ return dune(x,z)+height(0,Math.hypot(x,z))+height(1,Math.hypot(x+31.5,z-1.1))
+}
