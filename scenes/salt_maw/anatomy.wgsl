@@ -189,7 +189,11 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
     let inside=shape.z*smoothstep(.0,.95,-side)*open;
     let round=.135*cos(4.6*s+.9*sin(3.*a)+2.6*c.x*seam+.41*sin(12.*a+.34*s))+.056*cos(23.*a+s*.24)+c.x*.1*band-grip;
     let flesh=.07-.152*folds.ridge+.039*folds.sulcus-.39*folds.pad-.76*folds.hood-.09*grip;
-    let lining=mix(round,flesh,saturate(style.y))-.27*max(0.,style.y-1.)*folds.hood;
+    var lining=mix(round,flesh,saturate(style.y))-.27*clamp(style.y-1.,0.,.5)*folds.hood;
+    if style.y>1.5 && side<0. {
+        let fan=palatal_fan(a-v.z,s,depth);
+        lining-=(style.y-1.5)*soft_edge*dot(fan,vec3f(.71,.47,-.12));
+    }
     let seam_in=inside*(-1.1*flap.ridge+.22*flap.groove+.063*flap.cuts);
     let underside=.33*brim.back+.718*brim.shelf+.37*brim.edge-.12*brim.shade-.105*brim.seam;
     let ribs_in=hood.w*(.192*brim.cut-.319*brim.pad);

@@ -3,10 +3,10 @@
 //@import "../../stdlib/physics/screw_traction.wgsl" as contact
 //@import "scarp.wgsl" as face
 // The animal is already loaded behind the dune. Release speed is the
-// launch condition. Only the second opening is cut by the motor.
+// launch condition. Passive travel and motor work have separate ledgers.
 struct LeapState {
     curve:vec4f,    // incoming slope, curvature coefficient, span, arc
-    socket:vec4f,   // head station, spin rad, aperture, resilient seat m
+    socket:vec4f,   // head station, spin rad, aperture, passive travel m
     cut:vec4f,      // cut m, driven angle rad, feed m/s, angular rate rad/s
     load:vec4f,     // thrust MN, torque MN m, motor MJ, cutting MJ
     beat:vec4f,     // contact time, settlement fraction, x and y at release
@@ -149,8 +149,17 @@ fn engagement(angle:f32,shaft:f32,drop:f32,rest:f32,curve:vec4f,origin:vec2f,h:f
         // The short elastic dent is independent of paid excavation.
         let rate=mix(5.2,9.6,packing);
         let decay=exp(-age*rate);
-        let seat=hit_speed*age*decay+mix(.49,.16,packing)*(1.-(1.+rate*age)*decay);
-        let spin_before=profile.w+initial*(min(t,strike)-apex+.125*(1.-exp(-age*8.)))+state.y;
+        var seat=hit_speed*age*decay+mix(.49,.16,packing)*(1.-(1.+rate*age)*decay);
+        // Integrate dv/dt = -v/tau exactly. The former spring reversed
+        // the nose at 1/rate. The incoming velocity now survives contact
+        // and decays independently of the traction-limited screw feed.
+        let tau=Rigging[10].x;
+        var coast=.125*(1.-exp(-age*8.));
+        if tau>0. {
+            seat=hit_speed*tau*(1.-exp(-age/tau));
+            coast=.42*(1.-exp(-age/.42));
+        }
+        let spin_before=profile.w+initial*(min(t,strike)-apex+coast)+state.y;
         let bearing=bearing_height(spin_before,packing);
         // Do not let the whole mass orbit the crest at the spin rate.
         // Average load over adjacent plates while resolving each contact.
@@ -177,7 +186,7 @@ fn engagement(angle:f32,shaft:f32,drop:f32,rest:f32,curve:vec4f,origin:vec2f,h:f
                 let contact_s=age-f32(9u-j)*dt-limits.x;
                 if contact_s<=0. {continue;}
                 let dt_step=min(dt,contact_s);
-                let ramp=smoothstep(0.,.86,contact_s);
+                let ramp=smoothstep(0.,select(.86,.46,tau>0.),contact_s);
                 let bed=area*(116000.+105000.*packing+19000.*1.27*min(13.,state.x));
                 let resistance=vec2f(bed,.5*density*area);
                 let cap=limits.y/max(1.e-5,abs(gear.lead));
@@ -194,7 +203,7 @@ fn engagement(angle:f32,shaft:f32,drop:f32,rest:f32,curve:vec4f,origin:vec2f,h:f
         if age>0. {s=initial_end+seat+state.x;}
         // Bin the small increments before adding to a 40 GJ ledger.
         logbook=vec4f(logbook.xy,logbook.zw+energy_tick);
-        let spin=profile.w+initial*(min(t,strike)-apex+.125*(1.-exp(-age*8.)))+state.y;
+        let spin=profile.w+initial*(min(t,strike)-apex+coast)+state.y;
         let breath=face::gape(s,extent);
         Crossing[tick]=LeapState(vec4f(b,k,span,extent),vec4f(s,spin,breath,seat),state,logbook,
                              vec4f(strike,fall,x0,y0),vec4f(support,length_m,bearing,peak),

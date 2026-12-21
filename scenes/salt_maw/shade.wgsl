@@ -786,6 +786,18 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
         let throat_mask=1.-.965*inner*smoothstep(6.,16.,depth);
         beauty=mix(beauty,measured*(1.-.22*soot)*throat_mask,tracing.x);
     }
+    if style.y>1.5 && inner>0. {
+        let fan=palatal_fan(bearing,s,depth);
+        let amount=(style.y-1.5)*inner*(1.-coating);
+        let rim=pow(1.-vn,3.);
+        let gold=vec3f(1.,.47,.16);
+        let blood=vec3f(.68,.036,.017);
+        let tissue=blood*(.14*fan.x+.59*fan.y)*(.72+.4*folds.ridge);
+        let glisten=gold*(.16*fan.y*fan.y+.45*rim*fan.x);
+        let ivory=vec3f(.49,.29,.133)*(.58+.42*wrap);
+        let bounce=(1.-smoothstep(6.,15.,depth))*(.46+.54*wrap);
+        beauty=beauty*(1.-amount*.74*fan.z)+amount*bounce*mix(tissue+glisten,ivory,tooth);
+    }
     switch u32(ch) {
         case 5u:{return vec4f(vec3f(vis),1);}
         case 6u:{return vec4f(inner,lip,tooth,1);}

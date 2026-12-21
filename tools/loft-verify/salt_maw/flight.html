@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>The Crossing — Salt Maw</title>
+<title>%%TITLE%% — Salt Maw</title>
 <style>
 *{box-sizing:border-box}html{color-scheme:dark;scroll-behavior:smooth}
 body{--ivory:#f9e7cc;--dust:#cbb79e;--rust:#ffad74;--ink:#130f0c;--line:#554033;background:var(--ink);color:var(--ivory);font:17px/1.52 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;margin:0 auto;padding:0 clamp(16px,4vw,84px);max-width:1730px}
@@ -42,23 +42,23 @@ figcaption{display:flex;justify-content:space-between;gap:1.1em;padding:10px 0 0
 </head>
 <body id="top">
 <nav><b>Salt Maw &nbsp; / &nbsp; Loft</b><div class="actions"><a href="#film">Film</a><a href="#motion">Motion</a><a href="#colour">Colour</a>%%NAV%%</div></nav>
-<header><h1>The Crossing</h1><p>Fossil × Sunward<br>Eight shots in Sienna &nbsp; · &nbsp; 19.25 s</p></header>
+<header><h1>%%TITLE%%</h1><p>Fossil × Sunward<br>Eight shots in %%GRADE%% &nbsp; · &nbsp; %%SECONDS%% s</p></header>
 <main>
 <figure id="film">
-<video id="movie" playsinline preload="metadata" controls poster="%%POSTER%%" src="%%VIDEO%%" aria-label="The Crossing, a sandworm breaches the dune and turns into the sand"></video>
-<div class="line"><span class="cap">1920 × 960 &nbsp; · &nbsp; 24 fps &nbsp; · &nbsp; Stereo</span><div class="actions"><a href="%%CLIP%%" id="save" class="primary" download="The-Crossing.mp4">Save film ↓</a><a href="%%PLAN%%" download="crossing.json">Shot settings ↓</a>%%SOURCE%%</div></div>
+<video id="movie" playsinline preload="metadata" controls poster="%%POSTER%%" src="%%VIDEO%%" aria-label="%%TITLE%%, a sandworm breaches the dune and turns into the sand"></video>
+<div class="line"><span class="cap">%%RES%% &nbsp; · &nbsp; 24 fps &nbsp; · &nbsp; Stereo</span><div class="actions"><a href="%%CLIP%%" id="save" class="primary" download="%%FILENAME%%">Save film ↓</a><a href="%%PLAN%%" download="crossing.json">Shot settings ↓</a>%%SOURCE%%</div></div>
 </figure>
 <div class="rail" aria-label="Jump to a shot">%%SHOTS%%</div>
 <section id="motion"><div class="kicker">01 &nbsp; / &nbsp; Contact</div>
-<div class="ends"><h2>When the screw catches</h2><p>The jaw lands first. A second passes before the ridges find enough purchase to pull the body through. Play or scrub the film to follow the drive.</p></div>
-<div class="stat"><div><small>Scene time</small><output id="clock"></output></div><div><small>Drive speed</small><output id="rpm"></output></div><div><small>Advance</small><output id="feed"></output></div><div><small>Distance drilled</small><output id="cut"></output></div></div>
-<div class="pair"><div><p>Three left-handed ridges wrap around the body. With perfect grip, one turn would carry it 14.4 metres. At 24 rpm, the sand slips and the worm advances about 3.6 metres per second at scene second ten.</p><div class="actions"><a href="%%DATA%%" download="fossil.csv">Drive readings ↓</a><a href="%%CASES%%" download="controls.csv">14 test runs ↓</a></div></div>
-<p>Every reading comes from the Loft simulation. The edit holds the open mouth in slow motion and skips ahead twice during the burrow. Sand moves in packets over a shifting bed. Local plates carry clumps until they break free.</p></div>
+<div class="ends"><h2>%%HEADING%%</h2><p>%%INTRO%%</p></div>
+<div class="stat"><div><small>Scene time</small><output id="clock"></output></div><div><small>%%RPM%%</small><output id="rpm"></output></div><div><small>Advance</small><output id="feed"></output></div><div><small>%%DISTANCE%%</small><output id="cut"></output></div></div>
+<div class="pair"><div><p>%%DESCRIPTION%%</p><div class="actions"><a href="%%DATA%%" download="fossil.csv">Drive readings ↓</a><a href="%%CASES%%" download="controls.csv">14 test runs ↓</a></div></div>
+<p>Every reading comes from the Loft simulation. %%TIMING%% Sand moves in packets over a shifting bed. Local plates carry clumps until they break free.</p></div>
 %%TORQUE%%
 %%WIDE%%
 </section>
 <section id="colour"><div class="kicker">02 &nbsp; / &nbsp; Print room</div>
-<div class="ends"><h2>One light, eight prints</h2><p>Switch the shot to compare full-scene grades. Each print changes the sky, the suspended dust and the folds inside the jaw together.</p></div>
+<div class="ends"><h2>One light, eight prints</h2><p>Switch the shot to compare full-scene grades from the original lighting study. Each print changes the sky, the suspended dust and the folds inside the jaw together.</p></div>
 <div class="actions chooser">%%CHOOSE%%</div>
 <div class="papers" style="--wall:url('%%WALL%%');--column:80%">%%PAPERS%%</div>
 <div class="line"><span class="cap">33 × 33 × 33 &nbsp; · &nbsp; display RGB &nbsp; · &nbsp; .cube</span><div class="actions"><a download="Salt-Maw-LUTs.zip" href="%%LUTS%%">All eight LUTs ↓</a></div></div>
