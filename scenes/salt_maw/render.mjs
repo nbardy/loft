@@ -123,7 +123,12 @@ try {
       for(let k=1;k<taps;k++){
         const values=await post('/dump',{...sample(k),table:'ViewFrame',format:'raw',omit_pass:'print_frame'})
         const camera=Buffer.from(await values.arrayBuffer())
-        if(camera.length!==96||camera.readFloatLE(88)!==k)throw Error('Subframe was not executed')
+        // A stale readback on a moving lens invalidates every sample in
+        // the exposure. Keep the failed sample identifiable on a long reel.
+        if(camera.length!==96||camera.readFloatLE(88)!==k){
+          const seen=camera.length===96?'sample '+camera.readFloatLE(88):camera.length+' bytes'
+          throw Error('Expected '+name+' '+j.id+' sample '+k+' at '+sample(k).t+' s, received '+seen)
+        }
         if(j.path&&camera.readFloatLE(76)!==0)throw Error('The moving lens left its mount at '+j.id+' sample '+k)
         if(j.dump==='ViewFrame')frames.push(camera)
       }

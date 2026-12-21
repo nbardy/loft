@@ -30,7 +30,9 @@ fn ring_settings()->vec2f{return {{BANDS}}();}
 @compute @workgroup_size(64) fn survey(@builtin(global_invocation_id) id:vec3u){
     let mobility={{COATING}}();
     let contact=FlightStamp[27].w>0.;
-    let dry=mobility.x*mobility.z<=0. && !contact;
+    // A change in the film switch must refresh the full survey, even
+    // when there are no slipping packets to carry over the mantle.
+    let dry=mobility.x*mobility.z<=0. && !contact && FlightStamp[29].x==0.;
     if FlightStamp[9].x<.5 || FlightStamp[9].y<.5 || (dry && all(FlightStamp[27].xyz<=vec3f(0.))) {return;}
     let i=id.x;
     if i>=890880u {

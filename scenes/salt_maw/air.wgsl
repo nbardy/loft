@@ -189,7 +189,7 @@ fn impression(uv:vec2f,t:f32)->vec4f {
     let src=textureLoad(Plate,ix,0);
     let resolution=vec2f(frame.size.xy);
     let uv=p.xy/resolution;
-    if {{MODE}}()>=81. {return pull_print(ix,p.xy,u32(round({{MODE}}())));}
+    if {{MODE}}()>=81. && {{MODE}}()<=86. {return pull_print(ix,p.xy,u32(round({{MODE}}())));}
     if {{MODE}}()==56. {return rim_trace(uv);}
     if {{MODE}}()>=20. && {{MODE}}()<23. {
         let sample=ProbeHits[probe_index(vec2u(ix))];

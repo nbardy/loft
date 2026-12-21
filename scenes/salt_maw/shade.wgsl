@@ -211,7 +211,7 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
     let dh=fwidth(f.uv.z);
     let drow=fwidth(f.row);
     let da=fwidth(f.uv.x);
-    if channel_id()>=81. {return engrave(f,c,n,view,front);}
+    if channel_id()>=81. && channel_id()<=86. {return engrave(f,c,n,view,front);}
     if f.start>=209162u {return shade_skiff(f,p,n,view,fp);}
     if channel_id()==80. {
         let colour=select(vec3f(.28,.187,.143),vec3f(.116,.121,.156),f.start==150721u);
@@ -681,6 +681,22 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
             if ch==63. {return vec4f(returned_light,1.);}
             if ch==65. {return vec4f(stain_light*2.,1.);}
             measured+=returned_light;
+        }
+        let flags={{FLANK}}();
+        if any(flags>vec2f(0.)) || ch==87. {
+            // The left reflector is the lit part of the bank. Weight its
+            // measured colour by a broad, low virtual bounce card. Keep the
+            // back of the tongue and the gloss on the wet edge independent.
+            let envelope=band_area*(1.-lip)*(1.-inner);
+            let low=exp(-max(0.,p.y-triangle_height(p.xz))/9.8);
+            let facing=saturate(dot(n,normalize(vec3f(-l.x,-.31,l.z)))+.31);
+            let reflector=(.21+.79*facing)*(.13+.87*low);
+            let reflected=lit.ground.rgb*vec3f(1.27,.91,.63)*mat.base*reflector;
+            let side=1.-smoothstep(.09,.63,area);
+            let block=envelope*(.53+.47*side);
+            let scaled=measured*exp2(-flags.x*block);
+            measured=scaled+reflected*flags.y*envelope;
+            if ch==87. {return vec4f(envelope*lit.ground.r,block,4.*reflected.r*envelope,1.);}
         }
         let throat_mask=1.-.965*inner*smoothstep(6.,16.,depth);
         beauty=mix(beauty,measured*(1.-.22*soot)*throat_mask,tracing.x);

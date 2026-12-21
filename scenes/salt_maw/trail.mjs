@@ -74,7 +74,10 @@ const chapters=[
   [['dailies0',5,'First spray'],['dailies0',20,'Up through the bank'],['dailies1',20,'Inside with the sand'],['dailies2',26,'Under the arch']], 'motion',164],
  ['Section','Leave the red unbroken',
   'The black line across the near cut is the underside of the teeth. Hide the edges that tuck into the gum. Then look from the cut into the throat. If the first thing we see is the back of a fold, the eye has to be inside solid tissue. We can see the same ranks clear across the far side.',
-  [['intaglio',2,'The teeth showed through'],['platecore',2,'A solid cut'],['platecore',3,'The tissue in blue'],['suture',1,'Recessed edges, up close']], 'teeth',169]
+  [['intaglio',2,'The teeth showed through'],['platecore',2,'A solid cut'],['platecore',3,'The tissue in blue'],['suture',1,'Recessed edges, up close']], 'teeth',169],
+ ['Dust','Catch the first light on the back',
+  'At the first rise the skin brings up a film of dust. A second later the long shoulder is almost clean. The last study holds the dust much longer to see how it changes the weight of the animal. With too much the rings turn to chalk. Keep the hand of shadow on the belly.',
+  [['bankdust',7,'The loaded shoulder'],['bankdust',15,'Almost clean'],['sandcoat',29,'Too much dust'],['lowcard',17,'Screen the belly']], 'sand',171]
 ]
 const ordinal=i=>String(i+1).padStart(2,'0')
 function frame(set,i,caption){

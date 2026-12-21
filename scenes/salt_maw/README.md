@@ -10,6 +10,8 @@ For a single file to carry away, use [the offline edition](review.html). It hold
 
 Start in [the results trail](trail.html) in the finished atlas. The first screen has the films, current portrait and latest decision. **Study trail** contains every mounted sheet. The key frame opens the original images in sequence. Left and right step through the exposures. Add Shift to change sheets. Choose **First to last** to start with the clay. **Working tests** includes unmounted sets with image receipts, including diagnostic masks that carry encoded numbers in their colours. **Turning points** follows a selection of decisions from the open cup through the view of the disappearing animal.
 
+Use [the study wall](trail.html#wall) to see the whole sequence from the first sheet. Slide **Picture size** to change its scale. Point or use the arrow keys to read the caption. Open a picture to see its full series. Closing the study returns you to its place in the wall. All the usual filters work, including **Working tests**.
+
 Each published revision has a small stamp beside the trail. The page checks it when you return and once a minute while visible. A notice lets you load new work without interrupting a film. **Mark through** remembers your place in this browser. The count includes numbered plates. The working tests are listed separately. **Copy link** keeps the exact set and frame, along with the search and filter. The HTML works from local disk with its sibling files. The selected cameras are also available as [text](TRAIL.md) and [JSON](trail.json).
 
 The [atlas](index.html) has the interactive sand maps, material and motion controls and the contact sheets. Extract the archive with its folders intact. The 3D viewers use WebGL 2. The films are AV1. If a browser cannot play one, the frame strip beside each film still opens.
@@ -76,6 +78,7 @@ Lengths without another unit are in metres, time in seconds and angles in radian
 | Live action | `action=1` feeds. `action=3` dives. `action=2` uses the earlier edited camera. `skiffs` sets the scale witnesses. |
 | Bed | `sand`, `curtain`, `throw_m`, `wind_x`, `wind_z`, `winnow`, `settle_mps`, `cling`, `carry`, `glide`, `siphon`, `throat_mps` |
 | Light | `sun`, `altitude`, `exchange`, `return_gain`, `blush`, `sun_disc`, `stratus_tau`, `dust`, `dust_path_m`, `dust_height_m` |
+| Dry film | `dust_coat` sets optical density after a rise. `shed_s` sets the decay time. `flag_stops` and `sand_return` control the light across the exposed mantle. |
 | Camera | `yaw`, `elevation`, `height` at focus, `pan` and `rise` in frame heights, `focal_mm`, `eye_m`, `tripod_m`, `closeup`, `aperture_mm` |
 | Mount | 0 orbit, 1 skin chart, 2 tooth chart, 3 terrain chart, 4 world point, 5 inside neck, 6 tracked grain. Use `mark_x`, `mark_y`, `mark_z` as described in `story.loft`. |
 | Print | `stock`, `exposure` in stops, `strength`, `diffusion`, `grain`, `edition` for continuous tone, cut or monochrome |

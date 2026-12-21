@@ -1,6 +1,8 @@
 // One offline page for the mounted work and the camera tests between
 // sheets. Use completed receipts, never a count from a proposed plan.
 import {readFileSync,writeFileSync,readdirSync,existsSync,statSync,renameSync} from 'node:fs'
+import {execFileSync} from 'node:child_process'
+import {mkdirSync} from 'node:fs'
 import {createHash} from 'node:crypto'
 import {resolve} from 'node:path'
 import assert from 'node:assert/strict'
@@ -28,6 +30,31 @@ function tags({number,group,set,title,caption}){
 function journal(){
  const raw=text('RESEARCH.md')
  return [...raw.matchAll(/^## (\d+) · (.+)$/gm)].map((m,i,a)=>[m[1],m[2],raw.slice(m.index+m[0].length,a[i+1]?.index).trim()])
+}
+const first=new Map(Object.entries({clay:1,combed:14,turnedge:13,hazebank:3,terra:8,aftersail0:6,beforegust0:17,oldorb:14,occluded:14,schism:8,presshead:37,lowfall:17,firstcut0:22,firstcut1:22,firstcut2:11,uneven:8,brighttooth0:24,brighttooth1:7,rush0:24,rush1:19,rush2:28,heatspot:20,knuckle:22,redvault:19}))
+for(const [set,index] of Object.entries({updraft:20,midflight:15,vaultfall:14,lamina0:18,lamina1:4}))first.set(set,index)
+for(const [set,index] of Object.entries({landshot0:18,landshot1:19,landshot2:22,clasp:11,bellylift:18,ripplefold:15,headarc:17}))first.set(set,index)
+for(const [set,index] of Object.entries({intaglio:1,redcut:9,silverpoint:11,underprint:7,breachcut0:25,breachcut1:11,dailies0:20,dailies1:21,dailies2:26}))first.set(set,index)
+for(const [set,index] of Object.entries({edgebook:3,longitudinal:12,suture:1,cutwall:2,platecore:3,parasol:7,bankdust:7,sandcoat:28,lowcard:17}))first.set(set,index)
+// Use a separate small exposure for the entire wall. Opening 700
+// original images at once can exhaust a phone before the first tap.
+function wall(entries,proofs,link){
+ const covers={}
+ mkdirSync(at('vignettes'),{recursive:true})
+ for(const {set,rows,proof} of [...entries,...proofs]){
+   const i=proof?0:first.get(set)??Math.floor((rows.length-1)/2)
+   assert(i>=0&&i<rows.length,set)
+   const file=at(set+'/'+rows[i][0])
+   const target='vignettes/'+set+'.'+i+'.webp'
+   const out=at(target)
+   if(!existsSync(out)||statSync(out).mtimeMs<statSync(file).mtimeMs){
+      const temp=out+'.'+process.pid+'.webp'
+      execFileSync('magick',['-limit','thread','1',file,'-thumbnail','254x222>','-quality','95',temp])
+      renameSync(temp,out)
+   }
+   covers[set]=[i,link(target)]
+ }
+ return covers
 }
 export function logbook(assets){
  const registered=readFileSync(at('catalog.js'),'utf8')
@@ -94,7 +121,8 @@ export function logbook(assets){
     if(!existsSync(at(name)))writeFileSync(at(name),'// No finished footage yet.\n')
     assets.add(name)
  }
- const model={dates,proofs,films,sound,prints,extra,papers}
+ const covers=wall(entries,proofs,link)
+ const model={dates,proofs,films,sound,prints,extra,papers,covers}
  for(const name of ['logbook.js','logbook.css']){
    writeFileSync(at(name),text(name));assets.add(name)
  }

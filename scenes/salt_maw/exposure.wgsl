@@ -1,7 +1,24 @@
 @group(1) @binding(0) var<storage,read_write> FilmState:array<vec4f>;
 @group(1) @binding(1) var<storage,read> ContactLog:array<vec4u>;
 @group(1) @binding(2) var<storage,read> Touch:array<vec4u>;
+@group(1) @binding(3) var<storage,read> BedFilm:array<vec4f>;
 {{RESIDENCE}}
+fn edge_film(x:u32,y:u32,h:f32)->f32 {
+    let a=96u*y;
+    return mix(BedFilm[a+x].x,BedFilm[a+(x+1u)%96u].x,h);
+}
+fn lift_film(i:u32)->f32 {
+    let row=f32(i/241u);
+    if row<=85. || row>=400. {return 0.;}
+    // Wrap at the duplicated meridian before interpolating. The two
+    // vertices at the join must get the exact same optical density.
+    let u=f32((i%241u)%240u)*.4;
+    let v=(row-85.)*.2;
+    let lo=edge_film(u32(u),u32(v),fract(u));
+    let hi=edge_film(u32(u),u32(v)+1u,fract(u));
+    let fade=smoothstep(85.,105.,row)*(1.-smoothstep(380.,400.,row));
+    return fade*mix(lo,hi,fract(v));
+}
 fn impression(v:vec4u,i:u32)->f32 {
     return f32((v[i/4u]>>(8u*(i%4u)))&255u)/255.;
 }
@@ -35,6 +52,14 @@ fn deposited(i:u32,t:f32,duration:f32)->vec4f {
     if i>=150721u {return;}
     let t=clamp(frame.eye.w,0.,53.);
     let drying={{DRYING}}();
-    if drying>0. {FilmState[i]=deposited(i,t,drying);}
-    else {FilmState[i]=trace_at(i,min(t,13.));}
+    var load:vec4f;
+    if drying>0. {load=deposited(i,t,drying);}
+    else {load=trace_at(i,min(t,13.));}
+    let coat={{POWDER}}().x;
+    if coat>0. {
+        let dry=coat*lift_film(i);
+        load.x+=dry;
+        load.z+=dry;
+    }
+    FilmState[i]=load;
 }

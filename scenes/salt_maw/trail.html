@@ -38,14 +38,22 @@ figcaption a{display:inline-block;margin-right:7px}small{display:block;color:#b6
  <div class="line"><b>Quiet portrait</b><a href="boards/471-hazebank.webp">Plate 471 ↗</a></div>
  <p>Burnt clay above, bone at the horizon. Keep one dark shape from the belly into the mouth and a thumbprint of red inside it.</p></div>
 </div>
-<div id="desk"><div><b>Latest decision</b><p>Compare the seam in <a href="#set=intaglio&amp;frame=3">511</a> with the red cut in <a href="#set=platecore&amp;frame=3">524</a>. The near side is solid. The three ranks still line the far wall.</p></div><div><b>On the bench</b><p>Watch the dive from <a href="motion/movement.html#take=descent&amp;frame=158&amp;plot=2">below the dune</a>. In the <a href="cutting.html#shot=16&amp;pass=both">cutting room</a> the camera now arrives just before the point of the jaw touches the sand.</p></div></div>
+<div id="desk"><div><b>Latest decision</b><p>Look at the shadow in <a href="#set=parasol&amp;frame=8">525</a>. Half a stop off the belly joins the rings. In <a href="#set=sandcoat&amp;frame=30">527</a> the dust stays too long and the silhouette loses its weight.</p></div><div><b>On the bench</b><p>Watch the dive from <a href="motion/movement.html#take=descent&amp;frame=158&amp;plot=2">below the dune</a>. In the <a href="cutting.html#shot=16&amp;pass=both">cutting room</a> the camera now arrives just before the point of the jaw touches the sand.</p></div></div>
 <div id="work" aria-live="polite" hidden></div>
-<div id="jump"><a href="#sheets">Browse every study ↓</a><a href="#step1">Follow the decisions ↓</a><a href="sculpt/viewer.html">Rotate the sculpture ↗</a><a href="grades/paint.html">Colours &amp; LUTs ↗</a><a href="#editions">Prints &amp; sound ↓</a><a href="review.html" download="Salt Maw.html">Save single-file edition ↓</a></div>
+<div id="jump"><a href="#sheets">Browse every study ↓</a><a href="#wall">See the whole wall ↓</a><a href="#step1">Follow the decisions ↓</a><a href="sculpt/viewer.html">Rotate the sculpture ↗</a><a href="grades/paint.html">Colours &amp; LUTs ↗</a><a href="#editions">Prints &amp; sound ↓</a><a href="review.html" download="Salt Maw.html">Save single-file edition ↓</a></div>
 <section id="sheets">
  <div class="line"><h2>Study trail</h2><div class="switch"><button id="remember">Mark through today</button><button id="unread" hidden></button><button id="fresh">Refresh</button></div></div>
  <div id="filter" class="switch" aria-label="Filter the results"></div>
- <div class="find"><input id="search" type="search" placeholder="Search titles, notes or plate number" aria-label="Search studies"><select id="order" aria-label="Sort studies"><option value="new">Latest first</option><option value="old">First to last</option></select><select id="layout" aria-label="Preview type"><option value="frame">Key frames</option><option value="sheet">Artboards</option></select><button id="clear">Reset</button></div>
+ <div class="find"><input id="search" type="search" placeholder="Search titles, notes or plate number" aria-label="Search studies"><select id="order" aria-label="Sort studies"><option value="new">Latest first</option><option value="old">First to last</option></select><select id="layout" aria-label="Preview type"><option value="frame">Key frames</option><option value="sheet">Artboards</option><option value="wall">Study wall</option></select><button id="clear">Reset</button></div>
  <div class="line"><span role="status" id="total"></span><a href="#notes">Read the research ↓</a></div>
+ <div id="wall" hidden>
+   <aside>
+     <label for="tileSize">Picture size <input id="tileSize" type="range" min="44" max="158" step="2" value="78"></label>
+     <a id="wallStudy"><img id="wallImage" alt=""><div><b id="wallLabel"></b><h3 id="wallTitle"></h3>
+     <p id="wallNote"></p><span id="wallCount"></span></div></a>
+   </aside>
+   <div id="tiles" aria-label="All matching studies"></div>
+ </div>
  <div id="results"></div>
  <div class="pager"><button id="prev">← Previous</button><select id="pages" aria-label="Page of studies"></select><button id="next">Next →</button></div>
  <noscript>Enable JavaScript for the full index. The selected studies below open directly.</noscript>

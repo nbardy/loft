@@ -5,6 +5,7 @@
         {{VALVES}}(),{{FORM}}(),{{CHARACTER}}(),{{PROFILES}}(),{{FLIGHT}}());
     let inside=select(0.,1.,{{INTAKE}}().x>0.);
     let marks=vec2f({{DENTITION}}().z,{{MIXING}}());
+    let powder=select(0.,1.,{{POWDER}}().x>0.);
     var same=FlightStamp[9].y==playing && all(FlightStamp[9].zw==marks) && all(FlightStamp[10]=={{STRUCTURE}}())
         && all(FlightStamp[11]=={{DIVE}}()) && all(FlightStamp[12]==vec4f({{PUSH}}(),{{WEAR}}(),{{DENTITION}}().x,{{CONTACT}}()))
         && all(FlightStamp[13]=={{CONTOUR}}()) && all(FlightStamp[14]=={{FLEX}}())
@@ -14,7 +15,7 @@
         && all(FlightStamp[22]=={{CAPTURE}}()) && all(FlightStamp[23]=={{PUNCTURE}}())
         && all(FlightStamp[24]=={{ROLL}}()) && all(FlightStamp[25]=={{PUMP}}())
         && all(FlightStamp[26]=={{PROPORTIONS}}()) && all(FlightStamp[27]=={{SURGE}}())
-        && all(FlightStamp[28]=={{REBOUND}}());
+        && all(FlightStamp[28]=={{REBOUND}}()) && FlightStamp[29].x==powder;
     for(var i=0u;i<9u;i++){
         same=same && all(FlightStamp[i]==values[i]);
         FlightStamp[i]=values[i];
@@ -43,4 +44,5 @@
     FlightStamp[26]={{PROPORTIONS}}();
     FlightStamp[27]={{SURGE}}();
     FlightStamp[28]={{REBOUND}}();
+    FlightStamp[29]=vec4f(powder,0,0,0);
 }

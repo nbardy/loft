@@ -1,7 +1,7 @@
 'use strict'
 ;(()=>{
 const $=id=>document.getElementById(id)
-const {dates,proofs,films,sound,prints,extra,papers,updated,version}=window.trailData
+const {dates,proofs,films,sound,prints,extra,papers,covers,updated,version}=window.trailData
 const {entries,exposures}=window.catalog
 const pretty=n=>n.toLocaleString('en-US')
 function element(tag,text,cls){
@@ -25,18 +25,13 @@ function date(ms,day=true){
 const file=(b,i)=>b.set+'/'+b.rows[i][0]
 const unit=b=>b.proof?'Test · '+b.set:'Plate '+b.number
 const count=a=>a.reduce((s,x)=>s+x.rows.length,0)
-const first=new Map(Object.entries({clay:1,combed:14,turnedge:13,hazebank:3,terra:8,aftersail0:6,beforegust0:17,oldorb:14,occluded:14,schism:8,presshead:37,lowfall:17,firstcut0:22,firstcut1:22,firstcut2:11,uneven:8,brighttooth0:24,brighttooth1:7,rush0:24,rush1:19,rush2:28,heatspot:20,knuckle:22,redvault:19}))
-for(const [set,index] of Object.entries({updraft:20,midflight:15,vaultfall:14,lamina0:18,lamina1:4}))first.set(set,index)
-for(const [set,index] of Object.entries({landshot0:18,landshot1:19,landshot2:22,clasp:11,bellylift:18,ripplefold:15,headarc:17}))first.set(set,index)
-for(const [set,index] of Object.entries({intaglio:1,redcut:9,silverpoint:11,underprint:7,breachcut0:25,breachcut1:11,dailies0:20,dailies1:21,dailies2:26}))first.set(set,index)
-for(const [set,index] of Object.entries({edgebook:3,longitudinal:12,suture:1,cutwall:2,platecore:3}))first.set(set,index)
 for(const b of entries){
  ;[b.stamp,b.tags]=dates[b.set]
- b.cover=first.get(b.set)??Math.floor((b.rows.length-1)/2)
+ ;[b.cover,b.thumb]=covers[b.set]
 }
 for(const b of proofs){
  b.tags=['Working tests'];b.title=b.set.replace(/proof$/,' proof').replaceAll('-',' ')
- b.caption=b.rows[0][1];b.cover=0
+ b.caption=b.rows[0][1];[b.cover,b.thumb]=covers[b.set]
 }
 const all=[...entries,...proofs]
 const bySet=new Map(all.map(b=>[b.set,b]))
@@ -152,7 +147,7 @@ function route(b,i=0){
  if(b){q.set('set',b.set);q.set('frame',i+1)}
  if(kind!=='All')q.set('topic',kind)
  for(const id of controls)if($(id).value&&$(id).value!==$(id).options?.[0].value)q.set(id,$(id).value)
- if(page)q.set('page',page)
+ if(page&&$('layout').value!=='wall')q.set('page',page)
  return '#'+(q.toString()||'sheets')
 }
 function record(){history.replaceState(null,'',route(active,frame))}
@@ -170,6 +165,48 @@ function card(b){
  block.append(open,element('p',b.caption),links)
  return block
 }
+function wallView(){
+ const field=$('tiles')
+ let selected=null
+ function focus(cell,b){
+    if(selected===cell)return
+    selected?.removeAttribute('aria-current')
+    if(selected)selected.tabIndex=-1
+    cell.tabIndex=0;cell.setAttribute('aria-current','true')
+    selected=cell
+    $('wallLabel').textContent=unit(b)+' · '+date(b.stamp)
+    $('wallTitle').textContent=b.title
+    $('wallCount').textContent=b.rows.length+' frames   ↗'
+    $('wallNote').textContent=b.caption
+    $('wallImage').src=b.thumb;$('wallImage').alt=b.title
+    $('wallStudy').href=cell.href
+    $('wallStudy').onclick=cell.onclick
+ }
+ field.replaceChildren(...subset.map((b,k)=>{
+    const cell=a('',route(b,b.cover))
+    cell.tabIndex=-1;cell.dataset.set=b.set
+    cell.setAttribute('aria-label',unit(b)+' / '+b.title)
+    const thumbnail=img(b.thumb,'')
+    cell.append(thumbnail)
+    cell.onfocus=()=>focus(cell,b)
+    cell.onpointerenter=e=>{if(e.pointerType==='mouse')focus(cell,b)}
+    cell.onclick=e=>{
+       if(e.metaKey||e.ctrlKey||e.shiftKey)return
+       e.preventDefault();focus(cell,b);study(b,b.cover)
+    }
+    cell.onkeydown=e=>{
+       const columns=getComputedStyle(field).gridTemplateColumns.split(' ').length
+       const delta={ArrowLeft:-1,ArrowRight:1,ArrowDown:columns,ArrowUp:-columns,Home:-k,End:subset.length-k-1}[e.key]
+       if(delta===undefined)return
+       e.preventDefault()
+       const next=field.children[k+delta]
+       if(next){next.focus({preventScroll:true});next.scrollIntoView({block:'nearest'})}
+    }
+    return cell
+ }))
+ if(field.children.length)focus(field.firstElementChild,subset[0])
+}
+$('tileSize').oninput=()=>$('tiles').style.setProperty('--tile',$('tileSize').value+'px')
 function show(update=true){
  markers()
  const q=$('search').value.trim().toLowerCase(),id=q.match(/^#?0*(\d+)$/)
@@ -177,15 +214,25 @@ function show(update=true){
  subset=list.filter(b=>(kind==='All'||b.tags.includes(kind))&&(!onlyNew||+b.number>pin)&&
    (!q||(id?+b.number===+id[1]:[b.title,b.set,b.caption,...b.rows.map(r=>r[1])].join(' ').toLowerCase().includes(q))))
  if(($('order').value==='new')===(list===entries))subset.reverse()
- const pages=Math.max(1,Math.ceil(subset.length/N))
+ const wall=$('layout').value==='wall'
+ const pages=wall?1:Math.max(1,Math.ceil(subset.length/N))
  page=Math.max(0,Math.min(Math.round(page),pages-1))
  buttons('filter',filters.indexOf(kind))
  $('pages').replaceChildren(...Array.from({length:pages},(_,i)=>new Option((i+1)+' / '+pages,i)))
  $('pages').value=String(page)
  $('prev').disabled=page===0;$('next').disabled=page+1===pages
- const start=page*N,rows=subset.slice(start,start+N)
+ const start=page*N,rows=wall?subset:subset.slice(start,start+N)
  $('total').textContent=rows.length?(start+1)+'–'+(start+rows.length)+' of '+pretty(subset.length)+(kind==='Working tests'?' tests':' artboards')+' · '+pretty(count(subset))+' frames':'No matches. Try another term or reset the filters.'
- $('results').replaceChildren(...rows.map(card))
+ $('wall').hidden=!wall||!rows.length
+ $('results').hidden=wall
+ $('prev').parentElement.hidden=wall
+ if(wall){
+    $('results').replaceChildren()
+    wallView()
+ }else{
+    $('tiles').replaceChildren()
+    $('results').replaceChildren(...rows.map(card))
+ }
  if(update)record()
 }
 function move(p){page=p;show();$('sheets').scrollIntoView()}
@@ -232,7 +279,8 @@ dialog.onclose=()=>{
  if(!active||dialog.open)return
  const p=active
  active=null;show()
- const target=[...$('results').querySelectorAll('article>a')].find(x=>x.hash.includes('set='+p.set+'&'))
+ const target=$('layout').value==='wall'?[...$('tiles').children].find(x=>x.dataset.set===p.set):
+   [...$('results').querySelectorAll('article>a')].find(x=>x.hash.includes('set='+p.set+'&'))
  target?.focus({preventScroll:true});target?.scrollIntoView({block:'nearest'})
 }
 dialog.onkeydown=e=>{
@@ -257,6 +305,7 @@ function address(){
  // Opening another bookmarked plate in this tab only changes the
  // fragment. Browsers keep the original script and dialog alive.
  const hash=new URLSearchParams(location.hash.slice(1))
+ if(location.hash==='#wall'){hash.set('layout','wall');hash.set('order','old')}
  const b=bySet.get(hash.get('set'))
  if(b||hash.has('topic')||hash.has('page')||controls.some(k=>hash.has(k))){
     kind=filters.includes(hash.get('topic'))?hash.get('topic'):'All'
