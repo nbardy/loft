@@ -12,7 +12,8 @@ fn contained(lower:f32,upper:f32)->f32 {
     let a=max(0.,lower)*4.;
     let b=max(0.,upper)*4.;
     var sum=0.;
-    for(var j=u32(a);j<u32(ceil(b));j++){
+    // The tail can extend beyond the 128 m feeding chart.
+    for(var j=u32(a);j<min(arrayLength(&Meal),u32(ceil(b)));j++){
         let x=f32(j);
         sum+=Meal[j].w*(min(b,x+1.)-max(a,x));
     }

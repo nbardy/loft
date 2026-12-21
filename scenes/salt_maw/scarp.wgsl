@@ -42,3 +42,11 @@ fn gape(s:f32,extent:f32)->f32 {
     return smoothstep(-8.,13.,s)*(1.-smoothstep(17.,max(19.,extent-14.5),s));
 }
 fn feel_time(tick:u32)->f32{return 3.25+f32(tick)/24.;}
+
+// For a multi-start screw the signed advance per turn is starts*pitch.
+// Evaluate from unwrapped distance so an arbitrary seek has the same phase.
+fn thread_roll(shell:vec4f,delta_m:f32)->f32 {
+    let lead=round(shell.z)*shell.y;
+    if abs(lead)<.0001 || shell.x<=0. {return 0.;}
+    return 6.28318530718*delta_m/lead;
+}

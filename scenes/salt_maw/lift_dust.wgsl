@@ -33,8 +33,9 @@ fn on_shaft(pos:vec3f,t:f32,flow:vec4f,fray:f32,style:vec4f)->f32 {
         if d<best {chosen=i;best=d;}
     }
     let b=BurrowSpine[chosen];
-    let u=clamp(b.origin.w+dot(pos-b.origin.xyz,b.axis.xyz),0.,79.995);
-    let slot=4.*u;
+    let spacing=BurrowSpine[1].origin.w;
+    let u=clamp(b.origin.w+dot(pos-b.origin.xyz,b.axis.xyz),0.,320.*spacing-.005);
+    let slot=u/spacing;
     let m=u32(slot);
     let a=BurrowSpine[m];
     let c=BurrowSpine[m+1u];
@@ -47,7 +48,7 @@ fn on_shaft(pos:vec3f,t:f32,flow:vec4f,fray:f32,style:vec4f)->f32 {
     let dt=min(1.47,.069*rise);
     let history=AirFrame[6].xy;
     let spin=history.y*dt*(.49+.31*fray);
-    let s=u-64.+history.x*dt*.68;
+    let s=u-BurrowSpine[100794u].origin.x+history.x*dt*.68;
     let phi=atan2(radial.y,radial.x+1.e-7)+spin;
     let phase=6.2831853*(s/style.y+style.w)-style.z*phi;
     let twist=phi+.168*sin(phase)+.16*sin(.217*s)+.076*sin(3.*phi+.38*rise);

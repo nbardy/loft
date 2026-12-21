@@ -786,6 +786,15 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
         let throat_mask=1.-.965*inner*smoothstep(6.,16.,depth);
         beauty=mix(beauty,measured*(1.-.22*soot)*throat_mask,tracing.x);
     }
+    if stage_settings().x>5.5 {
+        // A thin veneer of the launch face tears along the moving
+        // surface. Gravity exposes the top first and leaves low pockets.
+        let t=frame.eye.w;
+        let edge=.46*(rub-.5)+.13*(fleck-.5)+.12*cos(6.*a+.71*s);
+        let strip=1.-smoothstep(2.17,3.11,t+edge+.014*(p.y-31.));
+        let cover=strip*(1.-.65*inner)*(1.-smoothstep(3.,8.,depth)*inner);
+        beauty=mix(beauty,vec3f(.71,.319,.136)*(.49+.43*wrap+.37*rub+.16*fleck),cover);
+    }
     if style.y>1.5 && inner>0. {
         let fan=palatal_fan(bearing,s,depth);
         let amount=(style.y-1.5)*inner*(1.-coating);
@@ -794,7 +803,7 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
         let blood=vec3f(.68,.036,.017);
         let tissue=blood*(.14*fan.x+.59*fan.y)*(.72+.4*folds.ridge);
         let glisten=gold*(.16*fan.y*fan.y+.45*rim*fan.x);
-        let ivory=vec3f(.49,.29,.133)*(.58+.42*wrap);
+        let ivory=vec3f(.49,.29,.133)*(.58+.42*wrap)*select(1.,1.72,stage_settings().x>5.5);
         let bounce=(1.-smoothstep(6.,15.,depth))*(.46+.54*wrap);
         beauty=beauty*(1.-amount*.74*fan.z)+amount*bounce*mix(tissue+glisten,ivory,tooth);
     }

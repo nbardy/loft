@@ -141,7 +141,7 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
     let bloom=open*smoothstep(-1.,6.3,s);
     let bevel=-.145*carve.x*blade_tip*sin(2.81*(a-v.z+1.91));
     let arc_turn=carve.y*tongue.y*(.064+.148*sin(3.*(a-v.z-1.88)));
-    let angle=a+.13*sin(.09*s)+.12*u+drift+turn+bloom*(bevel+arc_turn);
+    let angle=a+select(.13*sin(.09*s),0.,stage_settings().x>5.5)+.12*u+drift+turn+bloom*(bevel+arc_turn);
     var radial=b.across*cos(angle)+b.front*sin(angle);
     let flex=smoothstep(-3.,max(5.,edge),s);
     let shield=pow(.5+.5*cos(5.*a+.21*sin(s*.3)-.1),4.);
@@ -288,7 +288,7 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
     }
     // The taper meets the axis at a round pole. A smoothstep to a
     // point left a needle silhouetted against the sky for several seconds.
-    let taper_back=saturate(1.-(s+64.)/27.);
+    let taper_back=saturate(1.-(s+settings.x)/27.);
     let tail_mask=select(1.,sqrt(max(0.,1.-taper_back*taper_back)),stage_settings().x>4.5);
     var p=b.p+radial*(radius*tail_mask)+b.axis*(cap*edge_thickness+advance*tail_mask)
         +follow_tip(a-v.z,s,edge,open,b.axis,time);
@@ -332,7 +332,7 @@ fn mantle(turn:f32,y:f32,pose:Pose)->Node {
         // Adding all travel after metre 48 stretched the visible rear rings.
         let spare=48.+({{PROPORTIONS}}().y-7.);
         let rear=original-max(0.,pose.arc.x-spare)*(1.-smoothstep(0.,85.,y))-tunnel;
-        let q=select(rear,mix(-64.,9.,y/400.),stage_settings().x>4.5);
+        let q=select(rear,mix(-pose.arc.x,9.,y/400.),stage_settings().x>4.5);
         let s=q+(edge-9.)*smoothstep(-6.,9.,q);
         return tissue(a,s,edge,1.,0.,pose);
     }
@@ -399,8 +399,9 @@ fn cut_plate(i:u32,x:f32,y:f32,pose:Pose,row:f32,number:f32,chip:f32,lean:f32)->
     let edge=mix(cleft(angle-half_pitch,pose),cleft(angle+half_pitch,pose),u+.5);
     let drift=.069*sin(5.*angle+.173)+.034*chip;
     let socket=.61*edge-1.12-profile.x*(1.+.048*edge)+drift;
-    let bite=.896+.045*cos(f32(i)*1.73)+.082*lean;
-    return seat_plate((centre+u)/48.,socket-.655*row-bite*v,pose);
+    let deep=select(0.,1.,stage_settings().x>5.5);
+    let bite=.896+.045*cos(f32(i)*1.73)+.082*lean+deep*(.34+.16*chip);
+    return seat_plate((centre+u)/48.,socket-(.655+.49*deep)*row-bite*v,pose);
 }
 fn bent_plate(i:u32,x:f32,y:f32,pose:Pose,row:f32,number:f32,chip:f32,lean:f32)->Node {
     let profile=dentition();
@@ -435,7 +436,8 @@ fn flat_plate(i:u32,x:f32,y:f32,pose:Pose)->Node {
     // crown folds sharply back, leaving no upright, paper-thin free end.
     let rim=smoothstep(0.,.17,min(x,1.-x))*smoothstep(0.,.32,y)*(1.-smoothstep(.89,1.,y));
     let scale=(1.-.08*row)*(1.+.096*chip);
-    let height=(.058+.111*y)*scale*profile.y;
+    let swept=select(0.,.45*y*y*(.85+.15*chip),stage_settings().x>5.5);
+    let height=(.058+.111*y+swept)*scale*profile.y;
     let deployed=tooth_phase(row,number,form.w).y;
     let relief=mix(-.054,height,rim*mix(1.,deployed,form.z))-.17*(1.-smoothstep(0.,.22,profile.y));
     return Node(vec4f(seat.pos.xyz-radial*relief,-2.),vec4f(seat.uv.xyz,y));

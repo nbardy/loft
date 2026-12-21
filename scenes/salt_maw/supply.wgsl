@@ -33,6 +33,7 @@ fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
         // in the same coarse voxel field throughout the exposure.
         let leave=smoothstep(5.4,8.3,t);
         box=vec4f(mix(-14.,17.,leave),-3.5,0.,select(0.,.746,enabled));
+        if stage.x>5.5 {box=vec4f(17.,-3.5,0.,select(0.,1.11,enabled));}
     }
     AirFrame[0]=flow*vec4f(1.,{{CLOUDS}}().x,1.,1.);
     AirFrame[1]=cloud_box(layer);

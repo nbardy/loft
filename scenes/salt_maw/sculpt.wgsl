@@ -60,6 +60,19 @@ fn ring_settings()->vec2f{return {{BANDS}}();}
         if leaping() {
             change=sand_patch_sample(ground,event_time()*.5,patch_domain())*bed_mix();
             plane=face_level(ground,{{CLIFF}}().x,plane);
+            if stage_settings().x>5.5 {
+                // Lift a plug before the lip breaks free. The rim slumps
+                // down both flanks while the centre opens for the jaw.
+                let m=arc_settings().w;
+                let delta=ground-vec2f(-24.+.49*clamp(m,-11.,8.),0.);
+                let r=length(delta*vec2f(.83,1.));
+                let rise=smoothstep(-25.,-4.,m);
+                let release=smoothstep(-6.,9.,m);
+                let skirt=exp(-.041*sqr(r-8.-.19*max(0.,m)));
+                let rough=.75+.35*grain3(vec3f(.24*ground,.035*m));
+                plane+=rise*rough*(10.6*exp(-.007*r*r)*(1.-release)
+                    +4.2*skirt*(1.-smoothstep(1.,20.,m)));
+            }
         }
         let y=scenic_height(ground,plane,country)+change.x;
         Shell[i]=Node(vec4f(ground.x,y,ground.y,3),vec4f(ground,change));
