@@ -1691,3 +1691,12 @@ plan('resettle',pressure66.flatMap(t=>[1,8].flatMap(bed_passes=>[0,21].map(cloud
 plan('secondhole',[6.78,6.99,7.23,7.47,7.67,8.13].flatMap(t=>[-1.21,-.744,-.26,.17,.572,.884].map(yaw=>[
  t+' s   /   '+Math.round(yaw*57.296)+' deg',{...apron66,tripod_m:8.31,height:12.68,focal_mm:37.71,mark_x:-31.67,mark_y:2.047,
  mark_z:1.419,yaw,sun:.778,grain_mm:13.73,crumble:.39},t])),'724x508')
+
+const moments67=[166,170,174,178,182,186,190,194,198,204,212,224]
+function cutProof(name,base,extra=''){
+ logTables(name,{...base,...meter64},[
+  ['Ledger',{},7.5,'Flights'+extra],
+  ...moments67.map(tick=>['Slice'+tick,{},tick/24,'Shell'])
+ ],'344x220')
+}
+cutProof('throughproof',sink66)
