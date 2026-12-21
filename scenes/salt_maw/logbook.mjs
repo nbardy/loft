@@ -7,6 +7,7 @@ import {createHash} from 'node:crypto'
 import {resolve} from 'node:path'
 import assert from 'node:assert/strict'
 import {cutting} from './cutting.mjs'
+import {book} from './book.mjs'
 const root=resolve(process.env.OUT||'out/sandworm_atlas')
 const at=p=>resolve(root,p)
 const read=p=>JSON.parse(readFileSync(at(p),'utf8'))
@@ -38,6 +39,8 @@ for(const [set,index] of Object.entries({intaglio:1,redcut:9,silverpoint:11,unde
 for(const [set,index] of Object.entries({edgebook:3,longitudinal:12,suture:1,cutwall:2,platecore:3,parasol:7,bankdust:7,sandcoat:28,lowcard:17,bankrim:10,topcoat:17,windshear:11}))first.set(set,index)
 for(const [set,index] of Object.entries({shoulderturn:14,halfswing:19,swayline:34}))first.set(set,index)
 for(const [set,index] of Object.entries({forecut:24,hindcut:15}))first.set(set,index)
+for(const [set,index] of Object.entries({turnpad:12,saddlecrease:27}))first.set(set,index)
+for(const [set,index] of Object.entries({uppercut:25,bookfront:2}))first.set(set,index)
 // Use a separate small exposure for the entire wall. Opening 700
 // original images at once can exhaust a phone before the first tap.
 function wall(entries,proofs,link){
@@ -126,7 +129,15 @@ export function logbook(assets){
     cutting(assets,films,extra)
     extra.push('cutting.html')
  }
- for(const key of ['draught','descent','overbank']){
+ const reader=book(assets)
+ if(reader)extra.push(reader)
+ const tour=text('progress.html')
+ const stops=[...tour.matchAll(/^ \['(\w+)','/gm)].map(m=>m[1])
+ assert.equal(new Set(stops).size,30)
+ for(const set of stops)assert(mounted.has(set),'Missing picture in the tour '+set)
+ writeFileSync(at('progress.html'),tour)
+ extra.push(link('progress.html'))
+ for(const key of ['draught','descent','overbank','stills']){
     const name='work-'+key+'.js'
     if(!existsSync(at(name)))writeFileSync(at(name),'// No finished footage yet.\n')
     assets.add(name)
@@ -137,9 +148,10 @@ export function logbook(assets){
    writeFileSync(at(name),text(name));assets.add(name)
  }
  link('catalog.js')
- const revision=createHash('sha256').update(registered).update(JSON.stringify(model))
+ const revision=createHash('sha256').update(registered).update(JSON.stringify(model)).update(tour)
  for(const p of ['trail.html','logbook.js','logbook.css','trail.mjs','portable.html','portable.mjs','cutting.html','cutting.mjs'])revision.update(text(p))
  if(extra.includes('anatomy.html'))for(const p of ['anatomy.html','anatomy/knife.js','anatomy/sections.js'])revision.update(readFileSync(at(p)))
+ if(reader)revision.update(readFileSync(at(reader)))
  const version=revision.digest('hex').slice(0,16)
  const stamp='logbook-version.js'
  const prefix='window.logbookEdition='

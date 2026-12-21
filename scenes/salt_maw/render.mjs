@@ -75,6 +75,21 @@ const receipt=resolve(out,'manifest.json')
 const serialized=JSON.stringify(results,null,2)
 if(existsSync(receipt)&&!isDeepStrictEqual(JSON.parse(readFileSync(receipt)),JSON.parse(serialized)))
    throw Error('Different capture already owns '+name+'. Use a fresh set name.')
+// Leave the gallery on the last complete still while a batch is running.
+// A film has its own packet receipts. Masks and tables go through review
+// before appearing in the separate collection of working tests.
+const album=!streaming&&!existsSync(receipt)&&jobs.every(j=>(!j.dump||j.dump==='ViewFrame')&&(!j.ext||j.ext==='.webp'))
+function expose(i){
+  const {args,label}=results[i]
+  const bytes=readFileSync(resolve(out,args.out))
+  if(bytes.toString('ascii',0,4)!=='RIFF'||bytes.toString('ascii',8,12)!=='WEBP'||bytes.readUInt32LE(4)+8!==bytes.length)
+     throw Error('Incomplete still '+args.out)
+  const progress={at:Date.now(),set:name,title:process.env.STUDY_HEADING||jobs[0].heading||name,
+    count:i+1,frames:results.length,label,still:name+'/'+args.out,first:name+'/'+results[0].args.out}
+  const path=resolve(root,'work-stills.js'),temp=path+'.'+process.pid
+  writeFileSync(temp,'window.lastPrint='+JSON.stringify(progress)+';\n')
+  renameSync(temp,path)
+}
 // /dump resolves the loaded instance by scene. Even single-sample shots
 // can read the previous camera's tables after a viewport change. Keep
 // one instance at a time, including for comparison sheets with inserts.
@@ -159,6 +174,7 @@ try {
         }
       }
       if(["motion","seam8"].includes(name))measurements.push(measure(await (await post('/dump',{table:'Shell',format:'raw'})).arrayBuffer(),args))
+      if(album)expose(i)
     }
   } finally {
     if(server.exitCode===null)await post('/quit',{}).catch(()=>server.kill())

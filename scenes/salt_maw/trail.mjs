@@ -86,7 +86,10 @@ const chapters=[
   [['halfswing',3,'From behind, leaning right'],['halfswing',19,'The weight shifts left'],['halfswing',12,'A small turn under the lip'],['swayline',34,'The head overtakes the bend']], 'motion',175],
  ['Anatomy','Where the three pieces join',
   'The hooked part of the lip reaches the eye first. Cut through it and the long tongue begins to open at the tip. A little farther in, the red hatching joins on both sides. The rows of teeth go on almost to the very last section.',
-  [['forecut',12,'Under the near hook'],['forecut',24,'Three separate cuts'],['hindcut',13,'Look for the last cleft'],['hindcut',23,'The last pale points']], 'teeth',177]
+  [['forecut',12,'Under the near hook'],['forecut',24,'Three separate cuts'],['hindcut',13,'Look for the last cleft'],['hindcut',23,'The last pale points']], 'teeth',177],
+ ['Skin','Let the folds disappear into the dark',
+  'Look where the red disappears at the right. The first creases each have a twin just below. The next version lets short strokes break up the repetition. Go further and they begin to look like stitches. The last picture gives a few of the deep strokes back their length.',
+  [['topcoat',17,'The earlier print'],['turnpad',12,'Turn under the light'],['turnpad',14,'Too many stitches'],['saddlecrease',27,'A few short cuts']], 'tissue',181]
 ]
 const ordinal=i=>String(i+1).padStart(2,'0')
 function frame(set,i,caption){

@@ -1803,3 +1803,87 @@ The first eight impressions are the uncut control. The near hook appears at +11.
 The shape of a wound follows its own rule. Intersect each triangle with a plane, cut the resulting segments at row centres and fill between alternate crossings. Every scanline in all 60 cuts has an even number of crossings. Against 8,753,269 confirmed pixels there are 928 disagreements, most often a speck thrown by a grazing edge in the rendering. Only points in common are available to the callipers. The surface reaches the bottom of the paper at impression 44. From that point the area graph refers only to the part on the page. The last enamel leaves after impression 56.
 
 The coloured woodcut takes the eye back to the three separate shapes. The blue engraving has much more air, and the hatching can stay continuous all the way into the hollow. I like it best on the open spread. Use the second colour more sparingly for the actual knife edge. Set the three red close-ups of the top surfaces of the teeth underneath.
+
+## 178 · shorter strokes in the turn
+
+The diagonal strokes should read as one soft pool from across the room and break into little islands near the right and lower margins. On the latest print the whole pad is at −25.9° against −24.2° in the first picture. Within the patch the story is very different.
+
+| Place | Reference direction | Current direction | Reference coherence | Current coherence |
+| --- | ---: | ---: | ---: | ---: |
+| Left edge | −26.9 | −42.4 | .75 | .79 |
+| High | −27.4 | −15.3 | .67 | .64 |
+| Right edge | −20.8 | −2.8 | .54 | .76 |
+| Low right | −40.1 | −30.1 | .37 | .69 |
+| Low left | −30.7 | −32.0 | .46 | .68 |
+
+Keep the instrument of §117 and give it five more much smaller apertures. Measure the mismatch of the two components of the second angular moment divided by energy, plus one tenth of the squared log contrast ratio. Weight the original central aperture 2.3 times one of the upper three, the lower two 1.2 and 1.1 times respectively. Weight the fine measurements .64 relative to the broad ones. The square root of the weighted mean of these errors for the current portrait is .29833. I want to get below .22 and retain the warm print. I also want to see the failures where the new crossing strokes become a net.
+
+On the actual transported surface the five stops run from .01 to .50 radians around the pad and from 14.89 to 16.87 metres along the rest chart. The original scalar projection predicts the large angle in the centre within .1°, at the outer edges within 4.1°, and is pessimistic at the top by 7.7°. Compare changes in the projected height to the lit baseline, using differences in angular moments and ratios of contrasts. Use only six small statistics per scale. All the original surface noise, the positions and the relief are made on the animal.
+
+Open up the angular curve at the turn and let it relax into short crossing marks about four to six metres inside the lip. Use the broad periodic turn D = 1 − cos(3a) with the existing phase offset. Relax by the product of an amount, a smooth step from 15 to 17.1 m and D / (1 + 2D). This confines the correction to 40% of the setting and keeps its derivative with respect to D at one along the centre. At the largest setting of 1.85 m its added slope along the chart is bounded by .529. The left-to-right slope can change by up to .71. The crossing layer can change independently with the same depth function. Check both derivatives in Loft including the derivative of the crossing envelope. Expect the disabled profile to restore the old exposures, the same height function across the meridian to 1e−10 and overlapping bins from three poses to keep the same codes.
+
+The first search used 720 nearby arcs, pitches, amounts of release and crossing densities, followed by 135 slight changes around the five best. Including the old portrait this makes 856 projections before lighting. The lowest estimated error is .2075 at a .46 m spacing, 1.53 m of broad curvature and .39 of additional crossing marks. This version leaves the curvature alone at depth. The best one with some relaxation is at .433 m and .82 m of release, scoring .2165. Test both under the same light. Also try going all the way to 1.38 extra marks. The numerical score should be quite bad there. The point of that picture is to find the limit of what the eye will accept.
+
+## 179 · a book on the work table
+
+There are now enough changes of mind to warrant a short path through the whole thing. Twelve frame enlargements will take the eye from the foot of the sail to the thrown sand, into the throat and back out to the second bank. Return to the film cameras, this time at 2,448 by 1,377. Divide each old interval into nine equal exposures. The centres are spaced by one ninth of that time and each grain sees a ninth of the original interval. The outer edges therefore reach the same two instants as the original study. Use the film sequence for the wider story and one drawing at a time for the exact shape of the lip.
+
+The 12 enlargements cost 364 million shaded samples after the change in scale. The lens and the centre of the exposure must remain fixed. Check the 12 camera records against their source studies. In a 96 by 54 miniature expect the average absolute change in any colour to stay below 9 values out of 255. Expect the largest change where the camera looks out through the sand. Two first openings, the trough of the shoulder and the first mark in the second bank need to survive the change of format. The book has to work at two sizes, open across a table and at the width of a screen. The paper should travel from dark iron to the pale blue of the anatomical drawing, into the red, then back to bone.
+
+## 180 · the last turn from rust to gold
+
+The right side of the animal reads almost white against brown. On the first reference the colour comes around a long way through rust before it gets to that little strip of gold. Measuring the eye of the fold alone has missed this. Take five horizontal bites, each nineteen pixels high. Read one quarter red, .65 green and one tenth blue. Work across the animal from its quiet face to the outer 3.5 percent. The centres of these intervals are at .41, .64, .74, .84 and .9275 of the local width. Keep the first interval away from the far silhouette.
+
+| Height down the page | First image | Plate 530.18 |
+| --- | --- | --- |
+| .41 | 37, 47, 64, 72, 99 | 42, 40, 43, 57, 100 |
+| .51 | 36, 49, 51, 58, 78 | 39, 39, 41, 54, 80 |
+| .62 | 36, 38, 38, 52, 54 | 40, 38, 40, 47, 68 |
+| .72 | 38, 39, 40, 41, 49 | 41, 38, 38, 42, 54 |
+| .81 | 41, 40, 42, 43, 51 | 47, 43, 43, 43, 47 |
+
+The brightest interval is already bright enough and too yellow. The biggest miss is at .74 on the high shoulder. Rise by about 17 to 22 values there, by 8 to 13 in the next row, and by fewer than five in the third. Leave the light inside the mouth alone. A wide arc of illuminated air on the sun side of the shoulder seems a reasonable thing to try. Give it a burnt orange colour and flag it off where the ring already faces the sun directly.
+
+An arc on a great circle gives a useful small analytic light. Take its centre direction and the direction of travel on the circle. Resolve the surface normal along the two axes to get A and B. With u in [−h, h], exposure is the positive part of A cos u + B sin u. In an unobstructed interval the integral is the difference of F(u) = A sin u − B cos u at the ends. Keep the arc shorter than a half circle. At most one zero cuts the interval. With both ends bright use A sin(h)/h for the mean. If the whole interval faces away, stop. In between, one limit on F is at plus or minus the length of (A,B). Form the difference using a difference of squares close to grazing.
+
+The same primitive gives the sample directions for shadow rays. Divide the surviving interval in F into equal parts. At the centre of each, F divided by the length of (A,B) is the sine of the angle from that projected normal. Take the positive cosine and rotate back. With a clear path even one ray recovers the integral. A partly occluded arc gets one equal share of its projected light per visible ray. The familiar idea is sampling in proportion to flux. The useful trick here is that both the clipping and the sample positions use the end values of one function. No inverse trigonometric operations.
+
+Limit the light to the first 400 rows of the outer chart. Compare the exposure at each ring with the exposure of the broad surface across it. The first has to feel like a fold, the second should keep the light from marching too far across the belly on every crest. When the arc turns .465 radians toward the side and has a half angle of .31, the measured broad normals at .76 of the five widths give unoccluded means of .345, .277, .182, .079 and .021. Use those numbers as a guide to where the light belongs, then use the local mesh and trace shadows for the actual response. The gain is a lighting choice. The light represents a reflected source on the animal, with the same dust attenuation as the sun. It does not relight the desert.
+
+At five divisions allow at most 482,000 additional mesh rays per sample and about 1.54 MB for the record. Check the raw exposure against direct numerical integration at the grazing and lit parts, to .00001. Check that the lit and blocked portions sum to the available light. Move the camera and return to the same pose. At zero intensity expect the bytes of the old print to return. At full power look for spill across the dark side of the turn.
+
+## 181 · enough to break the stroke
+
+Put plate 537.13 next to 538.28 and look inside the right wall of the tongue. On the first, several fine marks cross the long ones almost at right angles. With a little less, the brightest red still holds together. It is the change in the long strokes that matters. They used to end in almost horizontal shelves. Now they disappear obliquely into the shadow.
+
+The projected minimum of .2075 becomes .2140 in the actual light. The closest picture of the sixty is .2117, with .61 of extra crossing marks. Both beat the .22 target. With the old profile the measurement was .2983. The right shoulder of the pad goes from −2.8 degrees to −20.3, very close to −20.8 on the first picture. The left margin is still too steep. The direction there changes by less than three degrees. The low right becomes a little less orderly but still has coherence .62 against .37. Adding more regular marks along a second direction creates a net and starts to undo the improvement.
+
+Keep 538.28. The exposure has the same hot colour in the reddest tenth as the old pad, #CC3F1B. The same 533 points were visible on the living tissue in all three registration views. None changed its relief code. The old profile, with both new controls at zero, restored the original portrait byte for byte. The small change is earned in the moving close view. On a postcard it should almost disappear.
+
+The more interesting shape to chase now is the high arch of the lip over that red. It throws a large shadow in the first picture. In the new portrait it still follows the point of the tongue too closely. Try hanging it across the opening with its own weight.
+
+## 182 · the little white scratches
+
+In 539.26 about a third of the way from the left there is a broken white line through a gap in the teeth. It has survived six changes to the finish of the living tissue. We have been taking care to keep the bases of the plates inside the gum. What happens at the **tips** of the replacement teeth?
+
+On the nine by nine plate, the last free line before the return sits seven eighths of the way down. At the middle of that line the rise in mm measured along the local radius is
+
+    h = (54 + 155.125 S T) (1 − R + R D) − 54
+
+S is (1 − .08 row) times (1 + .096 chip), T is the amount of tooth, R is the amount of motion in a replacement and D is the rise of this plate at this phase. The expression is inherited from the existing tooth. Measure how often that last free line skims the gum. At .741, .637, phase .19 the third row has a low of −1.2 mm, the second 1.1 mm. Nineteen plates end within 10 mm of the wall, one ends below. A chord on the undulating surface can easily spend part of its course that close to the wall.
+
+Keep the stagger. Shorten the tallest tooth by just over a quarter, T = .56. Limit how much of the whole crown returns into the lip as its successor comes in. With R = .31 the 144 tips at this phase should have minima of 45.2, 33.7 and 30.9 mm by row. For arbitrary phase S ≥ .75936 and D ≥ 0 give a floor of 28.7 mm. This says nothing about the apparent area of the tooth in a photograph. It could get louder.
+
+Check the formula against 144 middle vertices in each of six cuts with a maximum error of .3 mm. Keep the margins 54 mm under the gum. Photograph the three rows in separate solid colours through five lenses. Count unconnected scraps of 3 to 47 pixels in the same row on a 1,212 × 843 gate using all eight neighbours. Watch for diagonal flashes through gaps and lines where two teeth cover each other. A lone pixel is worth recording but a poor reason to change a tooth. Want half the scraps and at most 10 percent extra mineral over the full 8.87 m view. Try the narrower point as insurance against a heavy row. Go back to the actual light before picking. The six small shell captures cost 38.5 MB before packing. The two sheets at these gates cost 85 million camera samples with four per pixel on the beauty.
+
+## 183 · a bridge under the top lip
+
+In the first picture there are two different curves at the top of the mouth. A worn, angular outline catches little patches of local light. Under it, a long clean arch bridges the throat. In 538.28 the first pushes the second out of the way. The short nicks of the outside are repeated on the inside. They make the one good red dark boundary look as though it is tearing.
+
+Keep the edge of the mouth where it is. Shape the returning shelf by its station along the spine. Use a low section of a cosine centred on the long tongue. Its height is the nominal extension times 1 − 1.81 (1 − cos q), with an extra drop in metres times sin q. Recess the arch by the chosen brim depth. The combination fits through the old plate at the high point. It has a deliberately different curvature at the shoulder. Use a smooth travel stop to leave 1.32 m of room for the return and keep the overhang in the free 56 percent of the tongue. At short tips take the smaller allowance. Use the same height for the skin colour and the mesh. Substituting the reach during a bite would give two different answers there because the material pass does not know how far the valve was pushed into the bank.
+
+At the angle of the last portrait the original outer edge visits (498,93), (543,97), (589,144), (614,177) in the 967 × 995 gate. A 3.05 m cut with little slope should put the new seam near (522,137), (574,149), (621,189), (637,212), before any adjustment for the lip rolling over. Look for a continuous run to x = 620. Expect more than 100 contiguous columns of green on the inner-line matte. There is a chance of losing the far end behind the rim itself. Measure its screen position and separate an occlusion from a light turning off.
+
+For the motion, use the same measured acceleration and gravity response as the high valve. Test a strip attached at both ends that can swell inward and release. In steady load the classic clamped beam under uniform load has a normalised shape 16 u² (1 − u)², found by integrating a constant fourth derivative with zero height and slope at the supports. Use that shape as a weight. Send the response from both ends, delayed by distance along the arch at a constant speed. Interpolate the two arrivals, favouring the nearer one. This is an approximation to a short damped pulse travelling through the lip. It omits repeated reflections and bending wave dispersion. Both endpoints must remain stationary. A constant response should give the clamped shape exactly. At the centre the delay is half the crossing time, here 1/(8 f) = .14881 s for f = .84 Hz. The existing cubic interpolation preserves velocity through a sample boundary.
+
+Project the extra response onto the radius and smoothly limit its absolute value to .58 m. It must die at the turned edge and out on the throat, including when the jaw shuts. The motion adds four lag records to a vertex on the shelf and no new track. A four-float settings record is sufficient for invalidation. Test the signed motion against independent reconstruction at the moving vertices. Allow .2 mm error. Demand exact restoration when the load is released, the same shoulders and tip positions, positive triangle areas and a motionless closed mouth under the added load. Keep the first tests in separate light, colour and geometry passes.

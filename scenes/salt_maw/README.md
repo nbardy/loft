@@ -6,6 +6,8 @@
 
 ## Looking at the work
 
+[A minute in the studio](progress.html) follows thirty pictures from the clay model to the current portrait. Press **Play** or use the arrow keys. Switch to **All artboards** for one key frame per plate. **Working tests** covers the smaller experiments. The browser address keeps the selected picture.
+
 [Inside the lip](anatomy.html#cut=25) takes half-metre cuts through the quiet pose. Turn on **Find teeth** to see which enamel remains in view. Choose **Isolate cut** for just the tissue the plane has reached. The callipers measure between two points on the cut, including any intervening air. Their positions and the selected plane travel with **Copy view**. Print the page in landscape to keep one plate and the scale.
 
 For a single file to carry away, use [the offline edition](review.html). It holds the films, turning points, print selection, reduced artboards and test sheets, journal and direction. Use the arrow keys to follow a series and Shift with the arrows to move a chapter at a time. The offline edition is a snapshot. The local results trail below also shows the latest verified frame and capture count while a film is being made.
@@ -13,6 +15,10 @@ For a single file to carry away, use [the offline edition](review.html). It hold
 Start in [the results trail](trail.html) in the finished atlas. The first screen has the films, current portrait and latest decision. **Study trail** contains every mounted sheet. The key frame opens the original images in sequence. Left and right step through the exposures. Add Shift to change sheets. Choose **First to last** to start with the clay. **Working tests** includes unmounted sets with image receipts, including diagnostic masks that carry encoded numbers in their colours. **Turning points** follows a selection of decisions from the open cup through the view of the disappearing animal.
 
 Use [the study wall](trail.html#wall) to see the whole sequence from the first sheet. Slide **Picture size** to change its scale. Point or use the arrow keys to read the caption. Open a picture to see its full series. Closing the study returns you to its place in the wall. All the usual filters work, including **Working tests**.
+
+[By the hour](trail.html#hours) groups sets by the file time of the last picture on the sheet in Seoul. Reprinted pictures can move an early plate into a later hour. The date stays on the link when you select a time and then open a frame. The strip responds to subject and search filters. During a new colour or form study the first picture and latest complete WebP can appear together above the trail. Captures become part of the permanent index after the whole study has a receipt.
+
+Choose **Keep frame** in any study, then **My picks**. The browser remembers the original files, so a working test can become a numbered plate without losing its place. Compare two numbered frames, print the selection, or copy a list of frame references. **Save settings** downloads a JSON file with the selected exposures. The picks belong to this browser. Moving the folder can change which local settings are available.
 
 Each published revision has a small stamp beside the trail. The page checks it when you return and once a minute while visible. A notice lets you load new work without interrupting a film. **Mark through** remembers your place in this browser. The count includes numbered plates. The working tests are listed separately. **Copy link** keeps the exact set and frame, along with the search and filter. The HTML works from local disk with its sibling files. The selected cameras are also available as [text](TRAIL.md) and [JSON](trail.json).
 
@@ -159,3 +165,7 @@ The capture requests a slot per batch. Continue an interrupted capture with the 
 ## Read a cut through the jaw
 
 With the original study plans for `intaglio`, `redcut`, `underprint` and `clasp` in the output directory, run `node "$s/sections_ink.mjs"`. Render `platecore` for the paired ochre and blue drawings. Render `sectionstable` for the lossless comparison and run `node "$s/check_sections.mjs"` to compare the wall with the teeth in place and removed. Pass `sectionstable sectionray` to compare counts against the archived intermediate edition as well. The first 21 views are shared. The final eleven test different angles.
+
+## Reopen the plates for the book
+
+`node "$s/field_camera.mjs"` specifies the twelve film views in `bookfront bookfall` plus `reliefink gumlight satiny umberbank`. Render with the usual GPU wrapper. Run `node "$s/check_field_camera.mjs" bookfront bookfall` against the original dailies and their measured bounds. Nine pupil records in the new exposure are stored with each still. The central record should recover the original gate. The art book uses the original high resolution renders where available. See `folio.py` for the placement of every photograph and the drawing of the movement charts.

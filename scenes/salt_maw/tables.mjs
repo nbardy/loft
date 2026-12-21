@@ -34,7 +34,9 @@ export function tables(name){
  assert.equal(jobs.length,plan.length)
  const entries=new Map()
  for(const [i,{label,args}] of jobs.entries()){
-   const {id,dump,ext,live,t}=plan[i]
+   // Still cameras may retain their ViewFrame beside a regular WebP.
+   // Use the same implicit extension as the renderer for that receipt.
+   const {id,dump,ext='.webp',live,t}=plan[i]
    assert(label===plan[i].label&&args.out===id+ext&&t===args.t)
    for(const key of Object.keys(live))assert.equal(args.live[key],live[key],'Stale '+label+' '+key)
    const key=label+'/'+dump
