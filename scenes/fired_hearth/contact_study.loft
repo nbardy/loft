@@ -17,7 +17,7 @@ schedule Main {
   table(Clearance, row: ClearanceRow, capacity: 257 * 121)
   pass measure_rank reads [FrameUniform, RagdollNodes] writes [Clearance] {
     dispatch("contact_study.wgsl", "measure", (257 * 121 + 63) / 64,
-      rank: facing_rank, shape: proportions, gait: stride, procession: procession,
+      rank: facing_rank, field: "lib/contact_field.wgsl", shape: proportions, gait: stride, procession: procession,
       expression: expression, face: "colossal_rhino_head.wgsl", body: "lib/colossal_rhino.wgsl",
       joint: flexion_joint_join, plane: chisel_plane, pleats: "../../stdlib/sdf/dermal_pleat.wgsl",
       noise_src: "../../stdlib/noise/value3.wgsl", dermis: "../../stdlib/materials/stretching_dermis.wgsl")

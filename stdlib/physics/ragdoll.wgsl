@@ -56,6 +56,9 @@ fn ragdoll_stand(spawn: RagdollSpawn, node: u32) -> vec3f {
 
 const BODIES: u32 = {{BODIES}}u;
 const COLLIDERS: u32 = {{COLLIDERS}}u;
+const RAG_SWEPT = {{SWEPT}}u == 1u;
+const RAG_STRIDE = select(1u, 2u, RAG_SWEPT);
+const_assert COLLIDERS % RAG_STRIDE == 0u;
 // Position and inverse mass, velocity and radius.
 struct RagdollNode { pos_w: vec4f, vel_r: vec4f }
 struct RagdollCollider { a: vec4f, b: vec4f }
@@ -67,6 +70,26 @@ struct RagdollContact { pos_time: vec4f, vel_imp: vec4f, aux: vec4f, tag: vec4f 
 @group(1) @binding(3) var<storage, read> RagdollColliders: array<RagdollCollider>;
 // Additive per-body audio contact capture (2 slots/body: [0]=blade blow, [1]=hardest bone impact).
 @group(1) @binding(4) var<storage, read_write> RagdollContacts: array<RagdollContact>;
+
+// At the start of the substep the limb is still moving. Projecting
+// against the end-of-frame pose eight times would turn a frame's motion
+// into one substep's velocity. Sample the same path for waking and solving.
+fn ragdoll_collider(c: u32, u: f32) -> RagdollCollider {
+    let a = RagdollColliders[c];
+    if !RAG_SWEPT { return a; }
+    let b = RagdollColliders[c + 1u];
+    return RagdollCollider(mix(a.a, b.a, u), mix(a.b, b.b, u));
+}
+
+fn ragdoll_surface_velocity(c: u32, pose: RagdollCollider, point: vec3f, normal: vec3f, dt: f32) -> vec3f {
+    if !RAG_SWEPT { return vec3f(0); }
+    let ab = pose.b.xyz - pose.a.xyz;
+    let along = saturate(dot(point - pose.a.xyz, ab) / max(dot(ab, ab), 1e-12));
+    let a = RagdollColliders[c];
+    let b = RagdollColliders[c + 1u];
+    let travel = mix(b.a - a.a, b.b - a.b, along);
+    return (travel.xyz + normal * travel.w) / dt;
+}
 
 @compute @workgroup_size(1) fn ragdoll_step(@builtin(global_invocation_id) gid: vec3u) {
     let r = gid.x;
@@ -158,9 +181,38 @@ struct RagdollContact { pos_time: vec4f, vel_imp: vec4f, aux: vec4f, tag: vec4f 
         }
     }
 
-    if awake && frame_dt > 0.0 {
+    if (awake || RAG_SWEPT) && frame_dt > 0.0 {
         let h = frame_dt / 8.0;
         for (var sub = 0; sub < 8; sub++) {
+            let u = (f32(sub) + 1.0) / 8.0;
+            let sub_t = max(t - frame_dt + (f32(sub) + 1.0) * h, 0.0);
+            if !awake {
+                // Until first contact x is the posed end of the frame.
+                // Rewind only the part of the frame physics will replace.
+                let back = (1.0 - u) * frame_dt;
+                var strike = vec4f(0);
+                var node = 0u;
+                for (var c = 0u; c < COLLIDERS; c += RAG_STRIDE) {
+                    let k = ragdoll_collider(c, u);
+                    if k.a.w <= 0.0 && k.b.w <= 0.0 { continue; }
+                    for (var n = 0u; n < RAG_NODES - 1u; n++) {
+                        let p = x[n] - back * v[n];
+                        let hit = {{CAPSULE_HIT}}(p, k.a.xyz, k.a.w, k.b.xyz, k.b.w);
+                        if hit.w >= radius[n] { continue; }
+                        let speed = ragdoll_surface_velocity(c, k, p, hit.xyz, frame_dt);
+                        let closing = dot(speed - v[n], hit.xyz);
+                        if closing > strike.w { strike = vec4f(hit.xyz, closing); node = n; }
+                    }
+                }
+                if strike.w <= 0.0 { continue; }
+                awake = true;
+                let contact = x[node] - back * v[node];
+                for (var n = 0u; n < RAG_NODES; n++) { x[n] -= (back + h) * v[n]; }
+                let change = strike.xyz * strike.w;
+                v[node] += change;
+                bone_best = RagdollContact(vec4f(contact, sub_t), vec4f(change, mass[node] * strike.w),
+                    vec4f(radius[node], 0.0, mass[node], f32(node)), vec4f(6.0, 5.0, f32(r), f32(node)));
+            }
             var before: array<vec3f, 12>;
             for (var n = 0u; n < RAG_NODES; n++) {
                 before[n] = x[n];
@@ -182,7 +234,6 @@ struct RagdollContact { pos_time: vec4f, vel_imp: vec4f, aux: vec4f, tag: vec4f 
                         x[i] += d * w[i]; x[j] -= d * w[j];
                     }
                 }
-                let sub_t = max(t - frame_dt + (f32(sub) + 1.0) * h, 0.0);
                 for (var n = 0u; n < RAG_NODES; n++) {
                     if x[n].y < radius[n] {
                         if pass_i == 0 && -v[n].y > 0.8 {
@@ -197,17 +248,18 @@ struct RagdollContact { pos_time: vec4f, vel_imp: vec4f, aux: vec4f, tag: vec4f 
                         x[n].y = radius[n];
                         before[n] = {{FRICTION}}(x[n], before[n], vec3f(0, 1, 0), 0.6);
                     }
-                    for (var c = 0u; c < COLLIDERS; c++) {
-                        let collider = RagdollColliders[c];
+                    for (var c = 0u; c < COLLIDERS; c += RAG_STRIDE) {
+                        let collider = ragdoll_collider(c, u);
                         if collider.a.w <= 0.0 && collider.b.w <= 0.0 { continue; }
                         let hit = {{CAPSULE_HIT}}(x[n], collider.a.xyz, collider.a.w, collider.b.xyz, collider.b.w);
                         if hit.w < radius[n] {
+                            let velocity = ragdoll_surface_velocity(c, collider, x[n], hit.xyz, frame_dt);
                             if pass_i == 0 {
-                                let vn = -dot(v[n], hit.xyz);
+                                let vn = -dot(v[n] - velocity, hit.xyz);
                                 if vn > 0.8 {
                                     let imp_ns = mass[n] * vn;
                                     if imp_ns > bone_best.vel_imp.w {
-                                        let slip = length(v[n] + hit.xyz * vn);
+                                        let slip = length(v[n] - velocity + hit.xyz * vn);
                                         let mat_f = select(5.0, 4.0, n == 11u);
                                         bone_best = RagdollContact(vec4f(x[n], sub_t), vec4f(v[n], imp_ns),
                                             vec4f(radius[n], slip, mass[n], f32(n)), vec4f(6.0, mat_f, f32(r), f32(n)));
@@ -215,7 +267,9 @@ struct RagdollContact { pos_time: vec4f, vel_imp: vec4f, aux: vec4f, tag: vec4f 
                                 }
                             }
                             x[n] = {{PUSH_OUT}}(x[n], hit, radius[n]);
-                            before[n] = {{FRICTION}}(x[n], before[n], hit.xyz, 0.5);
+                            // Friction acts on slip relative to the translating surface.
+                            let shift = h * velocity;
+                            before[n] = {{FRICTION}}(x[n], before[n] + shift, hit.xyz, 0.5) - shift;
                         }
                     }
                 }
