@@ -77,3 +77,19 @@ fn training_command_writes_sixteen_pngs_and_measured_metadata() {
     assert_eq!(meta["identity_hash"].as_str().unwrap().len(), 64);
     assert!(meta["verdicts"].as_array().unwrap().is_empty());
 }
+
+#[test]
+fn exact_budget_and_timestamp_contracts() {
+    loft_cli::budget::measured(2000., 2000.).unwrap();
+    assert_eq!(loft_cli::budget::measured(2000.01, 2000.).unwrap_err().exit().0, 7);
+    assert_eq!(loft_cli::budget::timestamps(false).unwrap_err().exit().0, 6);
+    for n in [1u32, 16, 19, 20, 21, 100] {
+        let samples: Vec<f64> = (1..=n).map(f64::from).collect();
+        let allowed_over = n / 20;
+        assert_eq!(loft_cli::percentile_nearest_rank(&samples, 0.95), f64::from(n - allowed_over));
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("bad_clip");
+    loft(&["clip", SCENE, "--size", "16x16", "--frames", "0", "--fps", "16", "--out", out.to_str().unwrap()], 5);
+    assert!(!out.exists());
+}

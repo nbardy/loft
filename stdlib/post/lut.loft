@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Unified Look Table Primitive — Mode 0 (Measured .cube 3D LUT with 4-tap Sakamoto
 # tetrahedral lookup) and Mode 1 (Continuous OKLab GLUT, CVC-Color/glut).
-# Upload table rows via POST /table. Pass `SrcTex` (rgba16f/rgba32f) as `src_tgt`.
+# Upload table rows via POST /table. `src_tgt` (rgba16f/rgba32f) is aliased to `SrcTex`.
+use wgsl "lut.wgsl" as lut
 
 # 64-byte header matching WGSL `Lut3dHeader`.
 # shaper_kind: 0=linear, 1=ACEScct, 2=DaVinci Intermediate, 3=Cineon Log, 4=AgX Log2.
@@ -47,15 +48,15 @@ pub struct GlutPrimRow {
 pub schedule lut3d_pass(src_tgt, dst_tgt, size_n = 33) {
   table(Lut3dHeaderBuf, row: Lut3dHeaderRow, capacity: 1)
   table(Lut3dNodes, row: Lut3dNodeRow, capacity: size_n * size_n * size_n)
-  pass lut3d_apply reads [src_tgt, Lut3dHeaderBuf, Lut3dNodes] writes [dst_tgt] {
-    draw("lut.wgsl", "vs_lut", "fs_lut3d", vertices: 3, cull: none)
+  pass lut3d_apply reads [src_tgt as SrcTex, Lut3dHeaderBuf, Lut3dNodes] writes [dst_tgt] {
+    draw(lut::vs_lut, lut::fs_lut3d, vertices: 3, cull: none)
   }
 }
 
 pub schedule glut_pass(src_tgt, dst_tgt, max_prims = 64) {
   table(GlutMetaBuf, row: GlutMetaRow, capacity: 1)
   table(GlutPrims, row: GlutPrimRow, capacity: max_prims)
-  pass glut_apply reads [src_tgt, GlutMetaBuf, GlutPrims] writes [dst_tgt] {
-    draw("lut.wgsl", "vs_lut", "fs_glut", vertices: 3, cull: none)
+  pass glut_apply reads [src_tgt as SrcTex, GlutMetaBuf, GlutPrims] writes [dst_tgt] {
+    draw(lut::vs_lut, lut::fs_glut, vertices: 3, cull: none)
   }
 }

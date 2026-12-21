@@ -10,8 +10,9 @@ description = "Layer 2: parse, check, stage 0 (comptime rows), derived bounds an
 loft-check = { path = "../loft-check" }
 loft-eval = { path = "../loft-eval" }
 loft-emit = { path = "../loft-emit" }
-loft-gltf = { path = "../../extras/loft-gltf" }
+loft-gltf = { path = "../../extras/loft-gltf", optional = true }
 loft-abi = { path = "../loft-abi" }
+loft-format = { path = "../loft-format" }
 loft-parse = { path = "../loft-parse" }
 blake3 = "1"
 serde = { version = "1", features = ["derive"] }
@@ -21,7 +22,8 @@ loft-ir = { path = "../loft-ir" }
 naga = { workspace = true, features = ["serialize", "wgsl-out"] }
 
 [features]
-gltf = []
+default = ["gltf"]
+gltf = ["dep:loft-gltf"]
 
 [lints]
 workspace = true

@@ -274,6 +274,15 @@ impl AuthoredCompute {
         let err = |msg: String| Diag::new(Code::E520, decl.label.span, msg, "match the pass body, tables and declared resource effects");
         if self.truth.contains_key(&decl.label.name) { return Err(err(format!("duplicate compute pass {}", decl.label.name))); }
         let allowed = self.allowed_resources(p, resources, err)?;
+        let mut alias_map: BTreeMap<&str, &str> = BTreeMap::new();
+        for (list, aliases) in [(&resources.reads, &resources.read_aliases), (&resources.writes, &resources.write_aliases)] {
+            for a in aliases {
+                let res = list.get(a.index).ok_or_else(|| err(format!("resource alias `{}` index out of range", a.global.name)))?;
+                if alias_map.insert(a.global.name.as_str(), res.name.as_str()).is_some_and(|old| old != res.name.as_str()) {
+                    return Err(err(format!("two resources use WGSL name `{}`", a.global.name)));
+                }
+            }
+        }
         let views = eval_resource_views(p, types, overrides, resources, &self.tables, &self.bundle.tables)?;
         let trigger_info = decl.effective_trigger().map(|t| lower_trigger(p, types, overrides, &t, &self.tables)).transpose()?;
         let cached = matches!(&trigger_info, Some((PassTrigger::Load | PassTrigger::Dirty { .. }, _)));
@@ -283,7 +292,7 @@ impl AuthoredCompute {
             let (mut choices, mut combined) = (Vec::with_capacity(resources.tiers.len()), Determinism::Det);
             for tier in &resources.tiers {
                 let tier_det_cap = !tier.requires.gpu_features().requires_nondet();
-                let (tp, td) = self.lower_stmts(p, types, src, overrides, decl, &tier.body.stmts, rows, &allowed, features, Some(&tier.requires), tier_det_cap && cached)?;
+                let (tp, td) = self.lower_stmts(p, types, src, overrides, decl, &tier.body.stmts, rows, &allowed, &alias_map, features, Some(&tier.requires), tier_det_cap && cached)?;
                 let this_det = tier_det_cap && td.is_det();
                 if !this_det { combined = Determinism::NonDet; }
                 choices.push((tier.requires.clone(), tp, this_det));
@@ -297,7 +306,7 @@ impl AuthoredCompute {
             self.execution.variant_groups.push(VariantGroup { group_id, choices: ir_choices });
             (all_ids, combined)
         } else {
-            let (bp, td) = self.lower_stmts(p, types, src, overrides, decl, &resources.body.stmts, rows, &allowed, features, None, pass_det && cached)?;
+            let (bp, td) = self.lower_stmts(p, types, src, overrides, decl, &resources.body.stmts, rows, &allowed, &alias_map, features, None, pass_det && cached)?;
             let combined = if !pass_det { Determinism::NonDet } else { td };
             let ids = self.emit_passes(bp, &mut next, wave, &decl.label.name, &views, decl.determinism.is_some() || !combined.is_det(), pass_det && combined.is_det(), pass_tol);
             (ids, combined)
@@ -352,7 +361,7 @@ impl AuthoredCompute {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn lower_stmts(&mut self, p: &Prog<'_>, types: &mut Vec<Ty>, src: &Graph, overrides: &[(String, f64)], decl: &PassDecl, body_stmts: &[Stmt], rows: &BTreeMap<&str, &str>, allowed: &BTreeMap<&str, AllowedEntry>, host_features: GpuFeatures, tier_caps: Option<&TierRequirements>, forbid_clock: bool) -> Res<(Vec<IrPassDecl>, Determinism)> {
+    fn lower_stmts(&mut self, p: &Prog<'_>, types: &mut Vec<Ty>, src: &Graph, overrides: &[(String, f64)], decl: &PassDecl, body_stmts: &[Stmt], rows: &BTreeMap<&str, &str>, allowed: &BTreeMap<&str, AllowedEntry>, alias_map: &BTreeMap<&str, &str>, host_features: GpuFeatures, tier_caps: Option<&TierRequirements>, forbid_clock: bool) -> Res<(Vec<IrPassDecl>, Determinism)> {
         let err = |msg: String| Diag::new(Code::E520, decl.label.span, msg, "match the pass body, tables and declared resource effects");
         let clock_err = |what: &str| fail(Code::E504, decl.label.span, format!("Det pass `{}` with `on load`/`on dirty` reads `time`/`frame_idx`{what}", decl.label.name), "remove `time`/`frame_idx` read, mark the pass `nondet`, or run it every frame");
         let (outer_repeat, stmts): (u32, &[Stmt]) = match body_stmts {
@@ -387,13 +396,61 @@ impl AuthoredCompute {
                 })
             };
             let (entry, dispatch, wgsl, ir, mut bindings, converted, tier, shmem, eff_feat) = match (callee.name.as_str(), call_args.as_slice()) {
+                ("dispatch", [Arg { name: None, value: Expr { kind: ExprKind::Name(qualified), span: qspan, .. } }, extent, extra @ ..])
+                    if qualified.contains("::") =>
+                {
+                    let (alias_key, entry_name) = qualified.split_once("::").expect("checked ::");
+                    let wgsl_use = p.wgsl_uses.get(alias_key).copied()
+                        .ok_or_else(|| Diag::new(Code::E011, *qspan, format!("unknown WGSL module alias `{alias_key}`"), "import the WGSL file with `use wgsl \"file.wgsl\" as alias`"))?;
+                    let (dispatch, indirect) = parse_dispatch(&extent.value, &mut all_mapped)?;
+                    let mut ov_map = BTreeMap::new();
+                    for (k, v) in &wgsl_use.overrides {
+                        ov_map.insert(k.name.clone(), crate::naga_link::eval_override_f64(p, types, overrides, v)?);
+                    }
+                    for arg in extra {
+                        let Some(k) = &arg.name else { return Err(err("unexpected positional argument in `use wgsl` dispatch".into())); };
+                        ov_map.insert(k.name.clone(), crate::naga_link::eval_override_f64(p, types, overrides, &arg.value)?);
+                    }
+                    let mut substitutions = BTreeMap::new();
+                    for (sub_alias, sub_path, sub_span) in &wgsl_use.with {
+                        substitutions.insert(sub_alias.name.clone(), src.source_path(sub_span.file).with_file_name(sub_path));
+                    }
+                    let tier_feat = tier_caps.map_or(host_features, TierRequirements::gpu_features);
+                    let link_opts = crate::naga_link::LinkOptions {
+                        substitutions, overrides: ov_map, retain_entries: vec![entry_name.to_owned()],
+                        features: tier_feat, compact: true, rebind_loft_groups: false,
+                    };
+                    let entry_path = src.source_path(wgsl_use.path_span.file).with_file_name(&wgsl_use.path);
+                    let linked = crate::naga_link::link_wgsl_from_graph(&entry_path, src, &link_opts)?;
+                    if !linked.module.entry_points.iter().any(|ep| ep.stage == naga::ShaderStage::Compute && ep.name == entry_name) {
+                        return Err(err(format!("WGSL entry `{entry_name}` is not a @compute entry point")));
+                    }
+                    let ep_profile = linked.reflected.entry_points.first().map(|e| e.profile);
+                    let tier_det_cap = tier_caps.is_none_or(|req| !req.gpu_features().requires_nondet());
+                    if decl.is_det() && tier_det_cap && ep_profile.is_some_and(|pr| !pr.det) {
+                        return Err(Diag::new(Code::E504, decl.label.span, format!("Det dispatch `{}` invokes non-deterministic WGSL entry `{entry_name}`", decl.label.name), "mark the pass `nondet` or avoid f16 / float32_atomics / ray_query / subgroups"));
+                    }
+                    let shmem = entry_workgroup_bytes(&linked.module, &linked.info, 0);
+                    let bindings = reflect_compute(&linked.module, linked.info.get_entry_point(0), allowed, &self.bundle.tables,
+                        |_, name| Some(alias_map.get(name).copied().unwrap_or(name).to_owned()), !multi && !indirect).map_err(err)?;
+                    let consumes_nondet = bindings.iter()
+                        .filter(|b| matches!(b.access, BindAccess::ReadStorage | BindAccess::SampledTex))
+                        .find_map(|b| self.producers.get(&b.resource).copied())
+                        .or_else(|| dispatch.indirect_source().and_then(|(buf, _)| self.producers.get(&buf).copied()));
+                    if tier_det_cap && decl.is_det() && let Some(prod) = consumes_nondet {
+                        return Err(Diag::new(Code::E504, decl.label.span, format!("Det dispatch `{}` consumes a NonDet table", decl.label.name), "use a Det producer or tag the consumer nondet").note(prod, "NonDet producer"));
+                    }
+                    let (_, exported) = crate::shader::wgsl_entries(&linked.module).next().expect("selected compute entry");
+                    let tier = if tier_det_cap && ep_profile.is_none_or(|pr| pr.det) && consumes_nondet.is_none() { Determinism::Det } else { Determinism::NonDet };
+                    (exported, dispatch, linked.wgsl, linked.module, bindings, Vec::new(), tier, shmem, tier_feat)
+                }
                 ("dispatch", [Arg { value: Expr { kind: ExprKind::String(file), .. }, .. }, Arg { value: Expr { kind: ExprKind::String(entry), .. }, .. }, extent]) => {
                     let (dispatch, indirect) = parse_dispatch(&extent.value, &mut all_mapped)?;
                     let (file, entry) = (serde_json::from_str::<String>(file).map_err(|e| err(format!("invalid WGSL file literal: {e}")))?, serde_json::from_str::<String>(entry).map_err(|e| err(format!("invalid WGSL entry literal: {e}")))?);
                     let path = src.source_path(decl.label.span.file).with_file_name(file);
                     let source = src.read_asset(&path).map_err(|e| err(format!("{}: {e}", path.display())))?;
                     let tier_feat = tier_caps.map_or(host_features, TierRequirements::gpu_features);
-                    let (entry, wgsl, ir, bindings, shmem) = link_raw_compute(&source, &entry, allowed, &self.bundle.tables, !multi && !indirect, tier_caps.map(TierRequirements::gpu_features), host_features).map_err(err)?;
+                    let (entry, wgsl, ir, bindings, shmem) = link_raw_compute(&source, &entry, allowed, alias_map, &self.bundle.tables, !multi && !indirect, tier_caps.map(TierRequirements::gpu_features), host_features).map_err(err)?;
                     let tier_det_cap = tier_caps.is_some_and(|req| !req.gpu_features().requires_nondet());
                     let consumes_nondet = bindings.iter()
                         .filter(|b| matches!(b.access, BindAccess::ReadStorage | BindAccess::SampledTex))
@@ -478,7 +535,7 @@ impl AuthoredCompute {
                         lowered.module.entry_points[0].name = "main".into();
                         let (module, info) = naga_module_from_ir(entry, lowered, f.name.span, Some(src))?;
                         let shmem = entry_workgroup_bytes(&module.naga, &info, 0);
-                        let bindings = reflect_compute(&module.naga, info.get_entry_point(0), allowed, &self.bundle.tables, |sp, n| if sp == naga::AddressSpace::Handle { n.strip_prefix(SAMPLE_TEXTURE_PREFIX) } else { tables.get(n).copied() }, !multi && !indirect).map_err(err)?;
+                        let bindings = reflect_compute(&module.naga, info.get_entry_point(0), allowed, &self.bundle.tables, |sp, n| (if sp == naga::AddressSpace::Handle { n.strip_prefix(SAMPLE_TEXTURE_PREFIX) } else { tables.get(n).copied() }).map(str::to_owned), !multi && !indirect).map_err(err)?;
                         for b in &bindings { if let Some(prod) = self.producers.get(&b.resource) { return Err(Diag::new(Code::E504, decl.label.span, format!("Det compute entry {entry} consumes a NonDet table"), "use a Det producer").note(*prod, "NonDet producer")); } }
                         ("main".into(), dispatch, module.wgsl, module.naga, bindings, Vec::new(), Determinism::Det, shmem, tier_caps.map_or(GpuFeatures::empty(), TierRequirements::gpu_features))
                     }
@@ -558,21 +615,23 @@ fn compute_argument(p: &Prog<'_>, types: &mut Vec<Ty>, overrides: &[(String, f64
     })
 }
 
-fn link_raw_compute(source: &str, entry: &str, allowed: &BTreeMap<&str, AllowedEntry>, tables: &[TableDecl], require_all: bool, tier_features: Option<GpuFeatures>, host_features: GpuFeatures) -> Result<(String, String, naga::Module, Vec<PassBinding>, u32), String> {
+#[allow(clippy::too_many_arguments)]
+fn link_raw_compute(source: &str, entry: &str, allowed: &BTreeMap<&str, AllowedEntry>, alias_map: &BTreeMap<&str, &str>, tables: &[TableDecl], require_all: bool, tier_features: Option<GpuFeatures>, host_features: GpuFeatures) -> Result<(String, String, naga::Module, Vec<PassBinding>, u32), String> {
     use naga::{ShaderStage, valid};
     let caps = tier_features.map_or_else(|| naga_capabilities(host_features) | valid::Capabilities::SUBGROUP | valid::Capabilities::SHADER_FLOAT32_ATOMIC, naga_capabilities);
     let mut ir = parse_wgsl(source, caps).map_err(|e| e.emit_to_string(source))?;
     let validate = |ir: &naga::Module| valid::Validator::new(valid::ValidationFlags::all(), caps).validate(ir).map_err(|e| e.emit_to_string(source));
     let entry_index = ir.entry_points.iter().position(|ep| ep.stage == ShaderStage::Compute && ep.name == entry).ok_or_else(|| format!("WGSL has no compute entry {entry}"))?;
     let info = validate(&ir)?;
-    let (shmem, bindings) = (entry_workgroup_bytes(&ir, &info, entry_index), reflect_compute(&ir, info.get_entry_point(entry_index), allowed, tables, |_, name| Some(name), require_all)?);
+    let (shmem, bindings) = (entry_workgroup_bytes(&ir, &info, entry_index), reflect_compute(&ir, info.get_entry_point(entry_index), allowed, tables, |_, name| Some(alias_map.get(name).copied().unwrap_or(name).to_owned()), require_all)?);
     ir.entry_points.retain(|ep| ep.stage == ShaderStage::Compute && ep.name == entry);
+    naga::compact::compact(&mut ir, naga::compact::KeepUnused::No);
     let (_, exported) = crate::shader::wgsl_entries(&ir).next().expect("selected compute entry");
     let wgsl = naga_ir::to_wgsl(&ir, &validate(&ir)?).map_err(|e| e.to_string())?;
     Ok((exported, wgsl, ir, bindings, shmem))
 }
 
-fn reflect_compute<'a>(ir: &'a naga::Module, usage: &naga::valid::FunctionInfo, allowed: &BTreeMap<&str, AllowedEntry>, tables: &[TableDecl], resource_name: impl Fn(naga::AddressSpace, &'a str) -> Option<&'a str>, require_all: bool) -> Result<Vec<PassBinding>, String> {
+fn reflect_compute(ir: &naga::Module, usage: &naga::valid::FunctionInfo, allowed: &BTreeMap<&str, AllowedEntry>, tables: &[TableDecl], resource_name: impl Fn(naga::AddressSpace, &str) -> Option<String>, require_all: bool) -> Result<Vec<PassBinding>, String> {
     use naga::{AddressSpace, StorageAccess, TypeInner};
     let (mut mapped, mut bindings) = (HashSet::new(), Vec::new());
     for (handle, global) in ir.global_variables.iter() {
@@ -580,12 +639,12 @@ fn reflect_compute<'a>(ir: &'a naga::Module, usage: &naga::valid::FunctionInfo, 
         if usage[handle].is_empty() || binding.group == 0 { continue; }
         let name = global.name.as_deref().ok_or("shader global has no resource name")?;
         let key = resource_name(global.space, name).ok_or_else(|| format!("shader binding {name} is absent from reads and writes"))?;
-        let ea = allowed.get(key).ok_or_else(|| format!("shader binding {key} is absent from reads and writes"))?;
+        let ea = allowed.get(key.as_str()).ok_or_else(|| format!("shader binding {key} is absent from reads and writes"))?;
         let (resource, ty) = (ea.id, &ir.types[global.ty].inner);
         let actual = match (global.space, ty) {
             (AddressSpace::Storage { access }, TypeInner::Array { base, stride, .. }) => {
                 let row = tables[resource.0 as usize].stride_bytes;
-                if *stride != row { return Err(format_stride_mismatch(ir, *base, name, key, *stride, row)); }
+                if *stride != row { return Err(format_stride_mismatch(ir, *base, name, &key, *stride, row)); }
                 if access == StorageAccess::LOAD { BindAccess::ReadStorage } else { BindAccess::ReadWriteStorage }
             }
             (AddressSpace::Handle, TypeInner::Image { class: naga::ImageClass::Sampled { kind: naga::ScalarKind::Float, multi: false }, .. }) => BindAccess::SampledTex,

@@ -1,4 +1,4 @@
-use crate::{AuthoredCompute, CompileOptions, GPU_ORDER, Prog, arg, as_v3, authored_compute::{compute_repeat, eval_u64_stage0, lower_trigger}, check, emit, eval::Tables, fail, frame_pass::{FramePass, stock_store}, kind_args, named_arg, program::{Orbit, RepeatGroupInfo, StepClock, abi}, schedule_params, shade_schedule, source::Graph};
+use crate::{AuthoredCompute, CompileOptions, GPU_ORDER, Prog, arg, as_v3, authored_compute::{compute_repeat, eval_u64_stage0, lower_trigger}, check, emit, eval::Tables, fail, frame_pass::{FramePass, FusePass, stock_store}, kind_args, named_arg, program::{Orbit, RepeatGroupInfo, StepClock, abi}, schedule_params, shade_schedule, source::Graph};
 use emit::{paths::{PathTrace, WorldResources}, shade_tiles::{Lighting, Visibility}};
 use loft_eval::{as_f32, stage0};
 use loft_ir::{Code, Diag, Res, Span, execution::PassTrigger};
@@ -15,7 +15,7 @@ pub(super) struct Schedule<'a> {
     pub(super) path_entry: Option<&'a str>, pub(super) paper: Option<&'a str>, pub(super) compute: AuthoredCompute, pub(super) ids: Vec<u32>,
 }
 
-pub(super) enum Step<'a> { Vis, Shadow, Shade, Frame(Box<FramePass<'a>>) }
+pub(super) enum Step<'a> { Vis, Shadow, Shade, Frame(Box<FramePass<'a>>), Fuse(Box<FusePass<'a>>) }
 
 #[derive(Default)]
 struct Draft<'a> {
@@ -31,7 +31,8 @@ pub(super) fn resolve<'a>(p: &Prog<'a>, modules: &'a [Module], types: &mut Vec<T
     let (mut draft, mut compute) = (Draft::default(), AuthoredCompute { standalone: src.compute_only(), ..AuthoredCompute::default() });
     let entry_passes = || sched.passes.iter().filter(|pass| pass.scheduled_from().file == src.entry());
     let has_graph_res = |pass: &PassDecl| {
-        let single = |pd: &PassDecl| pd.resources.as_ref().is_some_and(|r| FramePass::draws(r) || r.reads.iter().chain(&r.writes).any(|n| p.targets.contains_key(n.name.as_str())));
+        let single = |pd: &PassDecl| pd.fuse.is_some()
+            || pd.resources.as_ref().is_some_and(|r| FramePass::draws(r) || r.reads.iter().chain(&r.writes).any(|n| p.targets.contains_key(n.name.as_str())));
         single(pass) || pass.repeat.as_ref().is_some_and(|rep| rep.passes.iter().any(single))
     };
     let explicit_graph = entry_passes().any(has_graph_res) && !entry_passes().any(|pass| pass.resources.is_none() && pass.repeat.is_none() && matches!(pass.verb.name.as_str(), "render_bundle" | "shade_tiles" | "screen_pass" | "woodblock" | "realtime"));
@@ -83,6 +84,20 @@ pub(super) fn resolve<'a>(p: &Prog<'a>, modules: &'a [Module], types: &mut Vec<T
             }
             continue;
         }
+        if let Some(fuse) = &pd.fuse {
+            if opts.det_only && !pd.is_det() { return fail(Code::E504, pd.label.span, format!("fuse pass `{}` is marked nondet, which is disallowed under --det-only", pd.label.name), "remove `nondet` or build without --det-only"); }
+            let fp = FusePass::classify(p, types, src, overrides, pd, fuse, &compute, features)?;
+            check_reads(&available, fp.external_reads.iter().map(|r| (r.as_str(), pd.label.span)))?;
+            if !labels.insert(pd.label.name.as_str()) || compute.truth.contains_key(&pd.label.name) || p.kinds.contains_key(pd.label.name.as_str()) {
+                return fail(Code::E505, pd.label.span, format!("duplicate render pass {}", pd.label.name), "give each frame pass its own label and schedule one producer per renderer resource");
+            }
+            for w in &fp.external_writes {
+                let key: &'a str = if let Some((&k, _)) = p.targets.get_key_value(w.as_str()) { k } else if w == "Swapchain" { "Swapchain" } else if w == "ColorHdr" { "ColorHdr" } else { continue };
+                available.insert(key);
+            }
+            draft.steps.push(Step::Fuse(Box::new(fp)));
+            continue;
+        }
         if let Some(resources) = &pd.resources {
             if opts.det_only && !pd.is_det() && resources.tiers.is_empty() { return fail(Code::E504, pd.label.span, format!("pass `{}` is marked nondet, which is disallowed under --det-only", pd.label.name), "remove `nondet` or build without --det-only"); }
             let custom = resources.reads.iter().chain(&resources.writes).all(|r| compute_rows.contains_key(r.name.as_str()) || p.bakes.contains_key(r.name.as_str()));
@@ -125,7 +140,7 @@ pub(super) fn resolve<'a>(p: &Prog<'a>, modules: &'a [Module], types: &mut Vec<T
         available.extend(writes);
     }
     let Draft { camera, sun, light, steps, drawn, casters, shadow_size, shadow_clock, shadow_trigger, path, path_entry, paper } = draft;
-    let generic_frame = !steps.is_empty() && steps.iter().all(|s| matches!(s, Step::Frame(_)));
+    let generic_frame = !steps.is_empty() && steps.iter().all(|s| matches!(s, Step::Frame(_) | Step::Fuse(_)));
     if let Some(pos) = path_position { compute.positions[..pos].fill(0); }
     let camera = match camera {
         Some(c) => c,

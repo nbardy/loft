@@ -15,10 +15,10 @@ pub(crate) fn wgsl_entries(ir: &naga::Module) -> impl Iterator<Item = (&naga::En
 /// Push a WGSL module blob, deduplicating identical shader bytes by BLAKE3 hash.
 pub(crate) fn push_module(bundle: &mut Bundle, bytes: Box<[u8]>) -> usize {
     let hash = *blake3::hash(&bytes).as_bytes();
-    if let Some(existing) = bundle.modules.iter().position(|m| m.target == ShaderTarget::Wgsl && m.hash == hash && m.bytes == bytes) { return existing; }
-    let index = bundle.modules.len();
-    bundle.modules.push(ModuleBlob { id: ModuleId(index as u32), hash, target: ShaderTarget::Wgsl, bytes });
-    index
+    if let Some(i) = bundle.modules.iter().position(|m| m.target == ShaderTarget::Wgsl && m.hash == hash && m.bytes == bytes) { return i; }
+    let id = bundle.modules.len();
+    bundle.modules.push(ModuleBlob { id: ModuleId(id as u32), hash, target: ShaderTarget::Wgsl, bytes });
+    id
 }
 
 pub(crate) fn push_table(bundle: &mut Bundle, mut table: TableDecl) -> TableId {
@@ -29,22 +29,11 @@ pub(crate) fn push_table(bundle: &mut Bundle, mut table: TableDecl) -> TableId {
 }
 
 pub(crate) fn naga_capabilities(features: GpuFeatures) -> naga::valid::Capabilities {
-    use naga::valid::Capabilities as C;
-    const MAP: &[(GpuFeatures, C)] = &[
-        (GpuFeatures::F16, C::SHADER_FLOAT16),
-        (GpuFeatures::SUBGROUPS, C::SUBGROUP.union(C::SUBGROUP_BARRIER)),
-        (GpuFeatures::FLOAT32_ATOMICS, C::SHADER_FLOAT32_ATOMIC),
-        (GpuFeatures::COOP_MATRIX, C::COOPERATIVE_MATRIX),
-        (GpuFeatures::RAY_QUERY, C::RAY_QUERY),
-        (GpuFeatures::BINDLESS_TEXTURES, C::TEXTURE_AND_SAMPLER_BINDING_ARRAY.union(C::TEXTURE_AND_SAMPLER_BINDING_ARRAY_NON_UNIFORM_INDEXING)),
-    ];
-    MAP.iter().fold(C::default(), |acc, &(f, c)| if features.contains(f) { acc | c } else { acc })
+    loft_format::bundle::naga_capabilities(features) | naga::valid::Capabilities::SHADER_FLOAT16_IN_FLOAT32
 }
 
 pub(crate) fn parse_wgsl(source: &str, caps: naga::valid::Capabilities) -> Result<naga::Module, naga::front::wgsl::ParseError> {
-    let mut opts = naga::front::wgsl::Options::new();
-    opts.capabilities = caps;
-    naga::front::wgsl::Frontend::new_with_options(opts).parse(source)
+    loft_format::wgsl::parse(source, caps)
 }
 
 pub(crate) fn format_stride_mismatch(ir: &naga::Module, elem_ty: naga::Handle<naga::Type>, binding_name: &str, resource_name: &str, wgsl_stride_bytes: u32, loft_stride_bytes: u32) -> String {
@@ -53,9 +42,7 @@ pub(crate) fn format_stride_mismatch(ir: &naga::Module, elem_ty: naga::Handle<na
         let name = ir.types[elem_ty].name.as_deref().unwrap_or("<anonymous>");
         let fields: Vec<_> = members.iter().enumerate().map(|(i, m)| format!("#{i} {}@{}(+{}B)", m.name.as_deref().unwrap_or("_"), m.offset, ir.types[m.ty].inner.size(ctx))).collect();
         format!("; wgsl_struct={name} (span={span}B): [{}]", fields.join(", "))
-    } else {
-        format!("; wgsl_elem_size={}B", ir.types[elem_ty].inner.size(ctx))
-    };
+    } else { format!("; wgsl_elem_size={}B", ir.types[elem_ty].inner.size(ctx)) };
     format!("E520_STRIDE_MISMATCH: WGSL binding `{binding_name}` for table `{resource_name}` has wgsl_stride_bytes={wgsl_stride_bytes}, loft_stride_bytes={loft_stride_bytes}, delta_bytes={delta_bytes:+}{detail}")
 }
 
@@ -64,11 +51,9 @@ pub(crate) fn entry_workgroup_bytes(ir: &naga::Module, info: &naga::valid::Modul
     ir.global_variables.iter().filter(|(h, v)| v.space == naga::AddressSpace::WorkGroup && !usage[*h].is_empty()).map(|(_, v)| ir.types[v.ty].inner.size(ctx)).sum()
 }
 
-/// Inspect Naga IR reachable from `entry_indices` (or all entries if empty) for reads of the frame clock (`@group(0) @binding(0)` `eye.w` / `time` / `frame_idx`, or globals `loft_tick_time` / `frame_idx`).
+/// Inspect Naga IR reachable from `entry_indices` (or all entries if empty) for frame clock reads.
 pub(crate) fn naga_reads_frame_clock(ir: &naga::Module, entry_indices: &[usize]) -> bool {
     use naga::{Expression as E, Statement as S, SwizzleComponent, TypeInner, VectorSize};
-    let is_frame = |g: &naga::GlobalVariable| g.binding.as_ref().is_some_and(|b| b.group == 0 && b.binding == 0);
-    let is_clock = |g: &naga::GlobalVariable| matches!(g.name.as_deref(), Some("loft_tick_time" | "frame_idx"));
     fn collect_calls(block: &naga::Block, visited: &mut [bool], queue: &mut Vec<naga::Handle<naga::Function>>) {
         for stmt in block {
             match stmt {
@@ -77,11 +62,9 @@ pub(crate) fn naga_reads_frame_clock(ir: &naga::Module, entry_indices: &[usize])
                 S::Switch { cases, .. } => for c in cases { collect_calls(&c.body, visited, queue); },
                 S::Loop { body, continuing, .. } => { collect_calls(body, visited, queue); collect_calls(continuing, visited, queue); }
                 S::Call { function, .. } => if !std::mem::replace(&mut visited[function.index()], true) { queue.push(*function); }
-                S::Emit(_) | S::Break | S::Continue | S::Return { .. } | S::Kill | S::Store { .. }
-                | S::ControlBarrier(_) | S::MemoryBarrier(_) | S::ImageStore { .. } | S::Atomic { .. }
-                | S::ImageAtomic { .. } | S::WorkGroupUniformLoad { .. } | S::RayQuery { .. }
-                | S::RayPipelineFunction(_) | S::SubgroupBallot { .. } | S::SubgroupGather { .. }
-                | S::SubgroupCollectiveOperation { .. } | S::CooperativeStore { .. } => {}
+                S::Emit(_) | S::Break | S::Continue | S::Return { .. } | S::Kill | S::Store { .. } | S::ControlBarrier(_) | S::MemoryBarrier(_)
+                | S::ImageStore { .. } | S::Atomic { .. } | S::ImageAtomic { .. } | S::WorkGroupUniformLoad { .. } | S::RayQuery { .. }
+                | S::RayPipelineFunction(_) | S::SubgroupBallot { .. } | S::SubgroupGather { .. } | S::SubgroupCollectiveOperation { .. } | S::CooperativeStore { .. } => {}
             }
         }
     }
@@ -91,27 +74,19 @@ pub(crate) fn naga_reads_frame_clock(ir: &naga::Module, entry_indices: &[usize])
             let idx = h.index();
             if let E::GlobalVariable(g) = expr {
                 let gv = &ir.global_variables[*g];
-                if is_clock(gv) { return true; }
-                if is_frame(gv) { tag[idx] = 1; ty_of[idx] = Some(gv.ty); }
-            } else if let E::Load { pointer } = expr {
-                tag[idx] = tag[pointer.index()];
-                ty_of[idx] = ty_of[pointer.index()];
-            } else if let E::AccessIndex { base, index } = expr {
-                let bt = tag[base.index()];
-                if bt == 1 && let Some(th) = ty_of[base.index()] {
+                if matches!(gv.name.as_deref(), Some("loft_tick_time" | "frame_idx")) { return true; }
+                if gv.binding.as_ref().is_some_and(|b| b.group == 0 && b.binding == 0) { (tag[idx], ty_of[idx]) = (1, Some(gv.ty)); }
+            } else if let E::Load { pointer } = expr { (tag[idx], ty_of[idx]) = (tag[pointer.index()], ty_of[pointer.index()]); }
+            else if let E::AccessIndex { base, index } = expr {
+                if tag[base.index()] == 1 && let Some(th) = ty_of[base.index()] {
                     let st = if let TypeInner::Pointer { base: inner, .. } = &ir.types[th].inner { *inner } else { th };
                     if let TypeInner::Struct { members, .. } = &ir.types[st].inner && let Some(m) = members.get(*index as usize) {
                         if matches!(m.name.as_deref(), Some("time" | "frame_idx")) { return true; }
-                        if (m.offset == 128 && matches!(ir.types[m.ty].inner, TypeInner::Vector { size: VectorSize::Quad, .. })) || m.name.as_deref() == Some("eye") {
-                            tag[idx] = 2;
-                        }
+                        if (m.offset == 128 && matches!(ir.types[m.ty].inner, TypeInner::Vector { size: VectorSize::Quad, .. })) || m.name.as_deref() == Some("eye") { tag[idx] = 2; }
                     }
-                } else if bt == 2 && *index == 3 {
-                    return true;
-                }
-            } else if let E::Access { base, .. } = expr {
-                if tag[base.index()] == 2 { return true; }
-            } else if let E::Swizzle { vector, pattern, size } = expr {
+                } else if tag[base.index()] == 2 && *index == 3 { return true; }
+            } else if let E::Access { base, .. } = expr { if tag[base.index()] == 2 { return true; } }
+            else if let E::Swizzle { vector, pattern, size } = expr {
                 let len = match size { VectorSize::Bi => 2, VectorSize::Tri => 3, VectorSize::Quad => 4 };
                 if tag[vector.index()] == 2 && pattern[..len].contains(&SwizzleComponent::W) { return true; }
             }
@@ -120,24 +95,13 @@ pub(crate) fn naga_reads_frame_clock(ir: &naga::Module, entry_indices: &[usize])
     };
     let (mut visited, mut queue) = (vec![false; ir.functions.len()], Vec::new());
     let entries: Vec<usize> = if entry_indices.is_empty() { (0..ir.entry_points.len()).collect() } else { entry_indices.to_vec() };
-    for &ei in &entries {
-        if let Some(ep) = ir.entry_points.get(ei) {
-            if check_fn(&ep.function) { return true; }
-            collect_calls(&ep.function.body, &mut visited, &mut queue);
-        }
-    }
-    while let Some(fh) = queue.pop() {
-        let f = &ir.functions[fh];
-        if check_fn(f) { return true; }
-        collect_calls(&f.body, &mut visited, &mut queue);
-    }
+    for &ei in &entries { if let Some(ep) = ir.entry_points.get(ei) { if check_fn(&ep.function) { return true; } collect_calls(&ep.function.body, &mut visited, &mut queue); } }
+    while let Some(fh) = queue.pop() { let f = &ir.functions[fh]; if check_fn(f) { return true; } collect_calls(&f.body, &mut visited, &mut queue); }
     false
 }
 
 pub(crate) fn pass_determinism(pass: PassId, det: bool, tol: Option<ToleranceSpec>) -> PassDeterminism {
-    if det { PassDeterminism::exact(pass) }
-    else if let Some(t) = tol { PassDeterminism::nondet(pass, t.max_abs, t.max_rel, t.psnr_min) }
-    else { PassDeterminism::nondet(pass, f32::INFINITY, f32::INFINITY, 0.0) }
+    if det { PassDeterminism::exact(pass) } else if let Some(t) = tol { PassDeterminism::nondet(pass, t.max_abs, t.max_rel, t.psnr_min) } else { PassDeterminism::nondet(pass, f32::INFINITY, f32::INFINITY, 0.0) }
 }
 
 pub(crate) fn record_views(pass: &PassDecl, views: &[ViewSpec], mut lookup: impl FnMut(&str) -> Option<TableId>, out: &mut BTreeMap<(PassId, TableId, bool), (u64, u64)>) {
@@ -154,9 +118,7 @@ pub(crate) fn record_views(pass: &PassDecl, views: &[ViewSpec], mut lookup: impl
 
 pub(crate) fn attach_dirty_tables(triggers: &mut [TriggerSpec], base: usize, names: &[(usize, String)], lookup: &BTreeMap<String, TableId>) {
     for (idx, name) in names {
-        if let Some(&tid) = lookup.get(name) && let Some(spec) = triggers.get_mut(base + *idx) && let PassTrigger::Dirty { tables, .. } = &mut spec.trigger && !tables.contains(&tid) {
-            tables.push(tid);
-        }
+        if let Some(&tid) = lookup.get(name) && let Some(spec) = triggers.get_mut(base + *idx) && let PassTrigger::Dirty { tables, .. } = &mut spec.trigger && !tables.contains(&tid) { tables.push(tid); }
     }
 }
 

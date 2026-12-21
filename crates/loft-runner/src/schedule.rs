@@ -12,9 +12,9 @@ pub struct Draw {
     pub decl: IndirectDraw, pub index: Option<(TableId, wgpu::IndexFormat)>,
     pub vertex_layout: Option<(u64, Vec<wgpu::VertexAttribute>)>, pub state: Option<RasterState>,
 }
-pub struct Raster { pub draws: Vec<Draw>, pub targets: Attachments, pub cull_front: bool }
+pub struct Raster { pub draws: Vec<Draw>, pub targets: Attachments, pub cull_front: bool, pub immediate_size: u32 }
 pub enum Pass {
-    Kernel { module: ModuleId, entry: String, slots: Slots, work: Work },
+    Kernel { module: ModuleId, entry: String, slots: Slots, work: Work, immediate_size: u32 },
     Draw(Raster, Slots, bool),
     Mips(TableId),
 }
@@ -38,6 +38,10 @@ impl Order {
 pub struct Schedule { pub passes: BTreeMap<PassId, Pass>, pub order: Vec<Order>, pub outbox: Option<TableId>, pub step_ring_bytes: Vec<u8> }
 
 pub fn device_gpu_features(device: &wgpu::Device) -> GpuFeatures { wgpu_features_to_gpu_features(device.features()) }
+
+pub fn supports_inside_pass_timestamps(device: &wgpu::Device) -> bool {
+    device.features().contains(wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_PASSES)
+}
 
 pub fn wgpu_features_to_gpu_features(has: wgpu::Features) -> GpuFeatures {
     use wgpu::Features as W;
@@ -216,27 +220,30 @@ impl Linker<'_> {
         let shader = self.shader(module)?;
         let (used, _) = shader.entry(ShaderStage::Compute, entry)?;
         let entries = bindings::reflect(&shader.ir, used, p)?;
+        let immediate_size = bindings::immediate_size(&shader.ir, used)?;
         let outbox_addr = shader.ir.global_variables.iter().find(|(h, v)| !used[*h].is_empty() && v.name.as_deref() == Some("loft_outbox")).map(|(_, v)| v.binding);
         if let Some(addr) = outbox_addr {
             let addr = addr.ok_or(RunnerError::AbiMismatch)?;
             let slot = p.bindings.iter().find(|b| u32::from(b.group) == addr.group && b.slot == addr.binding && b.access == BindAccess::ReadWriteStorage).ok_or(RunnerError::AbiMismatch)?;
             if self.outbox.replace(slot.resource).is_some_and(|old| old != slot.resource) { return Err(RunnerError::AbiMismatch); }
         }
-        Ok(Pass::Kernel { module, entry: entry.into(), slots: groups(p, entries, S::COMPUTE)?, work })
+        Ok(Pass::Kernel { module, entry: entry.into(), slots: groups(p, entries, S::COMPUTE)?, work, immediate_size })
     }
 
     fn draw(&mut self, p: &PassDecl, draws: &[IndirectDraw], colors: &[TargetDesc], depth: &Option<DepthDesc>, samples: u8) -> Result<Pass> {
         if (colors.is_empty() && depth.is_none()) || !matches!(samples, 1 | 4) { return Err(RunnerError::AbiMismatch); }
-        let (mut reflected, state) = (BTreeMap::new(), self.raster.remove(&p.id));
+        let (mut reflected, mut immediate_size, state) = (BTreeMap::new(), 0u32, self.raster.remove(&p.id));
         let draws = draws.iter().map(|draw| {
             if !self.tables.contains_key(&draw.args) { return Err(RunnerError::UnknownResource); }
             if !draw.offset_bytes.is_multiple_of(4) { return Err(RunnerError::AbiMismatch); }
             let index = draw.index.map(|id| self.index_format(id).map(|f| (id, f))).transpose()?;
             let shader = self.shader(draw.module)?;
             let (used, vertex) = shader.entry(ShaderStage::Vertex, &draw.vertex_entry)?;
+            immediate_size = immediate_size.max(bindings::immediate_size(&shader.ir, used)?);
             merge_bindings(&mut reflected, bindings::reflect(&shader.ir, used, p)?, S::VERTEX)?;
             if !colors.is_empty() || !draw.fragment_entry.is_empty() {
                 let (used, _) = shader.entry(ShaderStage::Fragment, &draw.fragment_entry)?;
+                immediate_size = immediate_size.max(bindings::immediate_size(&shader.ir, used)?);
                 merge_bindings(&mut reflected, bindings::reflect(&shader.ir, used, p)?, S::FRAGMENT)?;
             }
             let table = draw.vertex.map(|id| self.tables.get(&id).copied().ok_or(RunnerError::UnknownResource)).transpose()?;
@@ -244,7 +251,7 @@ impl Linker<'_> {
         }).collect::<Result<_>>()?;
         let uses_step = reflected.contains_key(&(0, STEP_UNIFORM_BINDING));
         let targets = Attachments { colors: colors.into(), depth: depth.clone(), samples };
-        Ok(Pass::Draw(Raster { draws, targets, cull_front: self.culling.contains(&p.id) }, groups(p, reflected, S::FRAGMENT)?, uses_step))
+        Ok(Pass::Draw(Raster { draws, targets, cull_front: self.culling.contains(&p.id), immediate_size }, groups(p, reflected, S::FRAGMENT)?, uses_step))
     }
 
     fn index_format(&self, id: TableId) -> Result<wgpu::IndexFormat> {

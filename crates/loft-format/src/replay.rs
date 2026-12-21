@@ -5,11 +5,8 @@ use std::fmt;
 const MAGIC: &[u8; 8] = b"LOFTLOG1";
 
 sum!(pub enum #[derive(Clone, Debug, PartialEq)] Input {
-    0 => Level { name: String, value: [f32; 4] },
-    1 => Event { name: String, payload: [f32; 4] },
-    2 => PosePacket { name: String, bytes: Vec<u8> },
-    3 => Param { name: String, value: [f32; 4] },
-    4 => End,
+    0 => Level { name: String, value: [f32; 4] }, 1 => Event { name: String, payload: [f32; 4] },
+    2 => PosePacket { name: String, bytes: Vec<u8> }, 3 => Param { name: String, value: [f32; 4] }, 4 => End,
 });
 
 #[derive(Clone, Debug, PartialEq)]
@@ -17,15 +14,8 @@ pub struct LoggedInput { pub tick: u32, pub seq: u32, pub input: Input }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct LoftLog {
-    pub format_version: u32,
-    pub bundle_hash: [u8; 32],
-    pub device_signature: String,
-    pub dt_s: f32,
-    pub initial_seed: u64,
-    pub params: Vec<(String, [f32; 4])>,
-    pub checkpoints_every: u32,
-    pub inputs: Vec<LoggedInput>,
-    pub expected_final_identity: Option<[u8; 32]>,
+    pub format_version: u32, pub bundle_hash: [u8; 32], pub device_signature: String, pub dt_s: f32, pub initial_seed: u64,
+    pub params: Vec<(String, [f32; 4])>, pub checkpoints_every: u32, pub inputs: Vec<LoggedInput>, pub expected_final_identity: Option<[u8; 32]>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -52,8 +42,7 @@ impl LoftLog {
             Some(prev) if prev.tick == tick => prev.seq.checked_add(1).ok_or(ReplayError::InputOrder)?,
             _ => 0,
         };
-        self.inputs.push(LoggedInput { tick, seq, input });
-        Ok(())
+        self.inputs.push(LoggedInput { tick, seq, input }); Ok(())
     }
 
     pub fn validate(&self) -> Result<u32, ReplayError> {
@@ -61,15 +50,11 @@ impl LoftLog {
         let mut names = std::collections::BTreeSet::new();
         if !self.dt_s.is_finite() || self.dt_s <= 0. || self.device_signature.is_empty()
             || self.params.iter().any(|(name, value)| name.is_empty() || !names.insert(name) || !finite(value))
-        {
-            return Err(ReplayError::Metadata);
-        }
+        { return Err(ReplayError::Metadata); }
         let (end, inputs) = self.inputs.split_last().ok_or(ReplayError::InputOrder)?;
         if end.input != Input::End || inputs.iter().any(|i| i.input == Input::End)
             || self.inputs.windows(2).any(|w| (w[0].tick, w[0].seq) >= (w[1].tick, w[1].seq))
-        {
-            return Err(ReplayError::InputOrder);
-        }
+        { return Err(ReplayError::InputOrder); }
         for item in inputs {
             let valid = match &item.input {
                 Input::Level { name, value } | Input::Param { name, value } => !name.is_empty() && finite(value),
@@ -82,37 +67,22 @@ impl LoftLog {
         Ok(end.tick)
     }
 
-    pub fn encode(&self) -> Result<Vec<u8>, ReplayError> {
-        self.validate()?;
-        let mut out = MAGIC.to_vec();
-        self.put(&mut out);
-        Ok(out)
-    }
+    pub fn encode(&self) -> Result<Vec<u8>, ReplayError> { self.validate()?; let mut out = MAGIC.to_vec(); self.put(&mut out); Ok(out) }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, ReplayError> {
         let mut reader = Reader::new(bytes);
         if reader.take(8).map_err(ReplayError::Encoding)? != MAGIC { return Err(ReplayError::Version); }
-        let log = Self::get(&mut reader).map_err(ReplayError::Encoding)?;
-        reader.finish().map_err(ReplayError::Encoding)?;
-        log.validate()?;
-        Ok(log)
+        let log = Self::get(&mut reader).map_err(ReplayError::Encoding)?; reader.finish().map_err(ReplayError::Encoding)?; log.validate()?; Ok(log)
     }
 
     pub fn ticks(&self, bundle_hash: [u8; 32]) -> Result<impl Iterator<Item = (u32, &[LoggedInput])>, ReplayError> {
         if self.bundle_hash != bundle_hash { return Err(ReplayError::Bundle); }
-        let end = self.validate()?;
-        let mut remaining = &self.inputs[..self.inputs.len() - 1];
-        Ok((0..=end).map(move |tick| {
-            let split = remaining.partition_point(|entry| entry.tick == tick);
-            let (current, tail) = remaining.split_at(split);
-            remaining = tail;
-            (tick, current)
-        }))
+        let end = self.validate()?; let mut remaining = &self.inputs[..self.inputs.len() - 1];
+        Ok((0..=end).map(move |tick| { let (current, tail) = remaining.split_at(remaining.partition_point(|e| e.tick == tick)); remaining = tail; (tick, current) }))
     }
 
     pub fn verify_identity(&self, state: &[u8]) -> Result<(), ReplayError> {
-        if self.expected_final_identity.is_some_and(|hash| hash != identity(state)) { return Err(ReplayError::Identity); }
-        Ok(())
+        if self.expected_final_identity.is_some_and(|hash| hash != identity(state)) { return Err(ReplayError::Identity); } Ok(())
     }
 }
 

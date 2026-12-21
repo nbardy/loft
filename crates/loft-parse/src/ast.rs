@@ -36,6 +36,9 @@ pub struct Module {
     pub file: Option<u16>,
     /// `diff(f, x)` sites, as written: the AD pass generates `f__d_x` (the parser already called it).
     pub diffs: Vec<(Ident, Ident)>,
+    /// Pre-reflected ABI summaries for `use wgsl` imports, keyed by linked alias key.
+    #[serde(skip)]
+    pub wgsl_abis: BTreeMap<String, loft_ir::wgsl_abi::WgslModuleAbi>,
 }
 
 pub type Dimension = [f64; 4];
@@ -64,10 +67,26 @@ pub enum Item {
 }
 
 #[derive(serde::Serialize, Clone, Debug)]
+pub struct WgslUse {
+    pub path: String,
+    pub path_span: Span,
+    pub alias: Ident,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub with: Vec<(Ident, String, Span)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overrides: Vec<(Ident, Expr)>,
+}
+
+#[derive(serde::Serialize, Clone, Debug)]
 pub struct Import { pub path: Vec<Ident>, pub binding: ImportBinding, pub span: Span }
 
 #[derive(serde::Serialize, Clone, Debug)]
-pub enum ImportBinding { Module(Option<Ident>), Selected(Vec<Ident>), Wildcard }
+pub enum ImportBinding {
+    Module(Option<Ident>),
+    Selected(Vec<Ident>),
+    Wildcard,
+    Wgsl(Box<WgslUse>),
+}
 
 impl Item {
     pub fn declarations(&self) -> &[Ident] {
@@ -278,6 +297,7 @@ pub const SHAPE_TRACE: &str = "#shape_trace";
 pub const SHAPE_NORMAL_PREFIX: &str = "#shape_normal_";
 pub const CSG_SMIN_PREFIX: &str = "#csg_smin_";
 pub const CSG_BUILTIN_PREFIX: &str = "#csg_builtin_";
+pub const BRACKET_ARRAY: &str = "#bracket";
 
 pub fn builtin_name(name: &str) -> &str { name.strip_prefix(CSG_BUILTIN_PREFIX).unwrap_or(name) }
 
@@ -340,6 +360,66 @@ pub struct RepeatDecl {
     pub span: Span,
 }
 
+/// Execution policy hint authored on a `fuse` block or an individual `|>` stage.
+/// Maps 1-to-1 to `loft_passes::naga_fuse::FusePolicy`.
+#[derive(serde::Serialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FusePolicyHint {
+    #[default]
+    Auto,
+    Tile,
+    Compute,
+    NoFuse,
+}
+
+/// Source operand feeding a `|>` pipeline statement inside a `fuse` block.
+/// - `Target(id)`: a single target, frame texture, or earlier `let` binding in this `fuse` block.
+/// - `Add(ids)`: additive skip-connection combine (`base + halo`, len >= 2), mapping 1-to-1
+///   to left-folded `naga_fuse::FuseStageKind::CombineAdd` nodes.
+#[derive(serde::Serialize, Clone, Debug)]
+pub enum FuseInput {
+    Target(Ident),
+    Add(Vec<Ident>),
+}
+
+/// One `|> [@tile|@compute|@no_fuse] callee[(args)]` stage in a `FuseStmt`.
+/// `callee` is already resolved by `loft_check::source::scope` (either a `loft_m_*::fn` WGSL
+/// import key or a linked `.loft` function key). `args` are the extra arguments after the
+/// implicit piped pixel value (may include another target/binding `Ident` for 2-pixel stages,
+/// or scalar/struct/param expressions).
+#[derive(serde::Serialize, Clone, Debug)]
+pub struct FuseStage {
+    pub callee: Ident,
+    pub args: Vec<Arg>,
+    pub policy: FusePolicyHint,
+    pub span: Span,
+}
+
+/// One DAG statement inside `fuse [policy] [-> Output] { ... }`:
+/// - `let base = Beauty |> grade::apply(look.exposure)`  -> `bind: Some("base")`
+/// - `base + halo |> opt::opendrt(100.0, look.contrast)` -> `bind: None` (final sink statement)
+/// - `Swapchain = base + halo |> opt::opendrt(...)`      -> sets `FuseBlock.output = Some("Swapchain")`, `bind: None`
+#[derive(serde::Serialize, Clone, Debug)]
+pub struct FuseStmt {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bind: Option<Ident>,
+    pub input: FuseInput,
+    pub stages: Vec<FuseStage>,
+    pub span: Span,
+}
+
+/// A `|>` DAG fusion block inside a schedule, stored in `PassDecl.fuse: Option<Box<FuseBlock>>`.
+/// `PassDecl.clock`, `PassDecl.trigger`, `PassDecl.determinism`, and `PassDecl.call_site` carry
+/// the block's `on load|dirty|every`, `nondet(...)`, and schedule-function call-site metadata.
+/// When `output` is `None`, W3-4 lowers the sink to `"Swapchain"`.
+#[derive(serde::Serialize, Clone, Debug)]
+pub struct FuseBlock {
+    pub policy: FusePolicyHint,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output: Option<Ident>,
+    pub stmts: Vec<FuseStmt>,
+    pub span: Span,
+}
+
 /// `pass label: verb(args) { body calls };`
 #[derive(serde::Serialize, Clone, Debug)]
 pub struct PassDecl {
@@ -350,6 +430,7 @@ pub struct PassDecl {
     #[serde(skip_serializing_if = "Option::is_none")] pub trigger: Option<ScheduleTrigger>,
     #[serde(skip_serializing_if = "Option::is_none")] pub determinism: Option<DeterminismSpec>,
     #[serde(skip_serializing_if = "Option::is_none")] pub repeat: Option<Box<RepeatDecl>>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub fuse: Option<Box<FuseBlock>>,
 }
 
 impl PassDecl {
@@ -387,10 +468,15 @@ impl TierRequirements {
 pub struct PassTier { pub is_default: bool, pub requires: TierRequirements, pub body: Block, pub span: Span }
 
 #[derive(serde::Serialize, Clone, Debug)]
+pub struct ResourceAlias { pub index: usize, pub global: Ident }
+
+#[derive(serde::Serialize, Clone, Debug)]
 pub struct PassResources {
     pub reads: Vec<Ident>, pub writes: Vec<Ident>,
     #[serde(skip_serializing_if = "Vec::is_empty")] pub read_views: Vec<ResourceView>,
     #[serde(skip_serializing_if = "Vec::is_empty")] pub write_views: Vec<ResourceView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub read_aliases: Vec<ResourceAlias>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub write_aliases: Vec<ResourceAlias>,
     pub body: Block,
     #[serde(skip_serializing_if = "Vec::is_empty")] pub tiers: Vec<PassTier>,
 }

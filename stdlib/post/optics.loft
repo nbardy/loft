@@ -1,23 +1,57 @@
 # SPDX-License-Identifier: Apache-2.0
 # Photochemical film optics parameters and scene-linear DRTs (OpenDRT v1.1, AgX Punchy).
 # Companion WGSL include: stdlib/post/optics.wgsl ({{OPTICS}}).
+# Note: `opendrt_display` and `agx_punchy_display` are canonical thin wrappers aligned
+# constant-for-constant and formula-for-formula with `optics.wgsl::{optics_opendrt,
+# optics_agx_punchy}` (and verified by `tests/gpu_post_parity.wgsl`), until Wave 2
+# `use wgsl` replaces the inline bodies directly.
 
 pub struct OpticalFilmRow { halation: v4, lens_optics: v4, emulsion: v4, misc: v4 }
+
+# Pure-Loft optical film preset builders returning `OpticalFilmRow`.
+pub fn optical_film_neutral() -> OpticalFilmRow {
+  OpticalFilmRow(
+    v4(0.0, 1.0, 16.0, 18.0),
+    v4(0.0, 0.0, 0.0, 0.0),
+    v4(0.0, 1.4, 0.18, 1.0),
+    v4(0.0, 1.12, 100.0, 0.0),
+  )
+}
+
+pub fn optical_film_vision3_500t() -> OpticalFilmRow {
+  OpticalFilmRow(
+    v4(0.22, 0.90, 16.0, 18.0),
+    v4(0.08, 0.15, 0.0012, 0.0008),
+    v4(0.022, 1.4, 0.18, 1.0),
+    v4(0.0, 1.15, 100.0, 0.0),
+  )
+}
+
+pub fn optical_film_imax_65mm() -> OpticalFilmRow {
+  OpticalFilmRow(
+    v4(0.10, 1.10, 16.0, 14.0),
+    v4(0.04, 0.08, 0.0006, 0.0003),
+    v4(0.012, 1.2, 0.14, 1.0),
+    v4(0.0, 1.10, 100.0, 0.0),
+  )
+}
 
 pub fn opendrt_display(c: rgb) -> rgb =
   wgsl(c: rgb) -> rgb {
     let v = max(c, vec3<f32>(0.0));
     let m = max(v.r, max(v.g, v.b));
     if m <= 0.0 { return vec3<f32>(0.0); }
-    let p = 1.15;
-    let s_scale = 0.18 * (pow(0.18, -1.0 / p) - 1.0);
+    let p = clamp(1.15, 0.5, 2.5);
+    let grey_disp = clamp(0.18 * pow(max(1.0, 1e-6), 0.13) / 1.0, 0.005, 0.5);
+    let s_scale = 0.18 * (pow(max(grey_disp, 1e-6), -1.0 / p) - 1.0);
     let ts_in = (m * m) / max(m + 0.003, 1e-6);
     let ts = pow(max(ts_in / max(ts_in + s_scale, 1e-6), 1e-6), p);
     let chroma = v / m;
     let pt_str = clamp(0.32 + 0.58 * ts * ts, 0.0, 1.0);
     let desat = mix(chroma, vec3<f32>(1.0), pt_str * pow(max(ts, 1e-6), 1.6));
     let luma = dot(desat, vec3<f32>(0.2126, 0.7152, 0.0722));
-    let final_c = mix(vec3<f32>(luma), desat, mix(0.82, 1.0, smoothstep(0.0, 0.04, ts)));
+    let shadow_guard = smoothstep(0.0, 0.04, ts);
+    let final_c = mix(vec3<f32>(luma), desat, mix(0.82, 1.0, shadow_guard));
     return clamp(final_c * ts, vec3<f32>(0.0), vec3<f32>(1.0));
   }
 
@@ -36,8 +70,10 @@ pub fn agx_punchy_display(c: rgb) -> rgb =
     let x4 = x2 * x2;
     let y = 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;
     let base = clamp(outset * y, vec3<f32>(0.0), vec3<f32>(1.0));
-    let punched = pow(max(base, vec3<f32>(1e-6)), vec3<f32>(1.25));
+    let p = max(1.25, 0.1);
+    let punched = pow(max(base, vec3<f32>(1e-6)), vec3<f32>(p));
+    let sat = mix(1.0, 1.22, saturate((p - 1.0) / 0.35));
     let lum = dot(punched, vec3<f32>(0.2126, 0.7152, 0.0722));
-    let vivid = clamp(vec3<f32>(lum) + 1.1571429 * (punched - vec3<f32>(lum)), vec3<f32>(0.0), vec3<f32>(1.0));
+    let vivid = clamp(vec3<f32>(lum) + sat * (punched - vec3<f32>(lum)), vec3<f32>(0.0), vec3<f32>(1.0));
     return pow(max(vivid, vec3<f32>(1e-6)), vec3<f32>(2.2));
   }

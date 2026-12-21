@@ -73,6 +73,7 @@ pub fn reflect(ir: &naga::Module, usage: &naga::valid::FunctionInfo, pass: &Pass
             Binding::Buffer { ty: Storage { read_only: false }, .. } => Some(ReadWriteStorage),
             Binding::Texture { .. } if entry.count.is_some() => Some(BindlessTexArray),
             Binding::Texture { .. } => Some(SampledTex),
+            Binding::StorageTexture { .. } if entry.count.is_some() => Some(BindlessTexArray),
             Binding::StorageTexture { .. } => Some(StorageTex),
             Binding::Sampler(_) => Some(Sampler),
             Binding::AccelerationStructure { .. } => Some(AccelerationStructure),
@@ -125,4 +126,17 @@ pub(crate) fn group_resources(device: &wgpu::Device, layout: &wgpu::BindGroupLay
 
 pub(crate) fn validator(features: wgpu::Features, downlevel: wgpu::DownlevelFlags) -> naga::valid::Validator {
     wgpu_naga_bridge::create_validator(features, downlevel, naga::valid::ValidationFlags::all())
+}
+
+pub fn immediate_size(ir: &naga::Module, usage: &naga::valid::FunctionInfo) -> Result<u32> {
+    let ctx = ir.to_ctx();
+    let mut max_bytes = 0u32;
+    for (handle, var) in ir.global_variables.iter() {
+        if var.space == AddressSpace::Immediate && !usage[handle].is_empty() {
+            if var.binding.is_some() { return Err(RunnerError::AbiMismatch); }
+            let aligned = ir.types[var.ty].inner.size(ctx).checked_next_multiple_of(4).ok_or(RunnerError::Capacity)?;
+            max_bytes = max_bytes.max(aligned);
+        }
+    }
+    Ok(max_bytes)
 }

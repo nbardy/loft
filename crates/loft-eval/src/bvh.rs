@@ -16,28 +16,22 @@ pub struct Ray { origin: [f32; 3], direction: [f32; 3], near: f32, far: f32 }
 
 impl Ray {
     pub fn new(origin: [f32; 3], direction: [f32; 3], near: f32, far: f32) -> Result<Self, BvhError> {
-        let length = direction.into_iter().map(|x| x * x).sum::<f32>().sqrt();
-        if !origin.into_iter().all(f32::is_finite) || !length.is_finite() || (length - 1.0).abs() > 1e-5
-            || !near.is_finite() || near < 0.0 || far.is_nan() || far < near
-        {
-            return Err(BvhError::InvalidRay);
-        }
+        let len = direction.into_iter().map(|x| x * x).sum::<f32>().sqrt();
+        if !origin.into_iter().all(f32::is_finite) || !len.is_finite() || (len - 1.0).abs() > 1e-5
+            || !near.is_finite() || near < 0.0 || far.is_nan() || far < near { return Err(BvhError::InvalidRay); }
         Ok(Self { origin, direction, near, far })
     }
-
     pub fn direction(self) -> [f32; 3] { self.direction }
     pub fn interval(self) -> std::ops::RangeInclusive<f32> { self.near..=self.far }
     pub fn at(self, t: f32) -> [f32; 3] { std::array::from_fn(|i| self.origin[i] + t * self.direction[i]) }
     pub fn accepts(self, t: f32) -> bool { t.is_finite() && (self.near..=self.far).contains(&t) }
-
     pub fn clip(self, lo: [f32; 3], hi: [f32; 3]) -> Option<Self> {
         let (mut near, mut far) = (self.near, self.far);
         for i in 0..3 {
             let (o, d) = (self.origin[i], self.direction[i]);
             if d == 0.0 { if o < lo[i] || o > hi[i] { return None; } continue; }
             let (a, b) = ((lo[i] - o) / d, (hi[i] - o) / d);
-            near = near.max(a.min(b));
-            far = far.min(a.max(b));
+            near = near.max(a.min(b)); far = far.min(a.max(b));
             if near > far { return None; }
         }
         Some(Self { near, far, ..self })
@@ -52,16 +46,11 @@ impl Bvh2 {
         if instances.len() > u32::MAX as usize { return Err(BvhError::TooManyInstances); }
         index_instances(instances)?;
         let mut tree = Self::default();
-        if !instances.is_empty() {
-            tree.nodes.push(BvhNode::default());
-            tree.split(0, &mut instances.to_vec());
-        }
+        if !instances.is_empty() { tree.nodes.push(BvhNode::default()); tree.split(0, &mut instances.to_vec()); }
         Ok(tree)
     }
-
     pub fn nodes(&self) -> &[BvhNode] { &self.nodes }
     pub fn leaves(&self) -> &[LeafRef] { &self.leaves }
-
     fn split(&mut self, i: usize, instances: &mut [Instance]) {
         let (lo, hi) = bounds(instances);
         if instances.len() <= 4 {
@@ -81,96 +70,63 @@ impl Bvh2 {
         let child = self.nodes.len();
         self.nodes.resize(child + 2, BvhNode::default());
         self.nodes[i] = BvhNode { lo, hi, left_or_first: child as u32, count: 0 };
-        self.split(child, left);
-        self.split(child + 1, right);
+        self.split(child, left); self.split(child + 1, right);
     }
-
     pub fn refit(&mut self, instances: &[Instance]) -> Result<(), BvhError> {
         let index = index_instances(instances)?;
         if index.len() != self.leaves.len() || self.leaves.iter().any(|r| !index.contains_key(&(r.kind_id, r.row_id))) {
             return Err(BvhError::ChangedMembership);
         }
         for i in (0..self.nodes.len()).rev() {
-            let node = self.nodes[i];
-            let first = node.left_or_first as usize;
+            let (node, first) = (self.nodes[i], self.nodes[i].left_or_first as usize);
             let (lo, hi) = if node.count == 0 {
-                let [a, b] = [self.nodes[first], self.nodes[first + 1]];
-                union((a.lo, a.hi), (b.lo, b.hi))
+                let [a, b] = [self.nodes[first], self.nodes[first + 1]]; union((a.lo, a.hi), (b.lo, b.hi))
             } else {
-                self.leaves[first..first + node.count as usize].iter().fold(EMPTY, |acc, r| {
-                    let item = index[&(r.kind_id, r.row_id)];
-                    union(acc, (item.lo, item.hi))
-                })
+                self.leaves[first..first + node.count as usize].iter().fold(EMPTY, |acc, r| { let item = index[&(r.kind_id, r.row_id)]; union(acc, (item.lo, item.hi)) })
             };
             (self.nodes[i].lo, self.nodes[i].hi) = (lo, hi);
         }
         Ok(())
     }
-
     fn intersect<E>(&self, mut ray: Ray, any_hit: bool, mut intersect: impl FnMut(LeafRef, Ray) -> Result<Option<f32>, E>) -> Result<Option<(LeafRef, f32)>, E> {
         let Some(root) = self.nodes.first() else { return Ok(None); };
         let Some(span) = ray.clip(root.lo, root.hi) else { return Ok(None); };
-        let mut stack = [(0, 0.); 32];
+        let (mut stack, mut depth) = ([(0, 0.); 32], 1);
         stack[0] = (0, span.near);
-        let (mut depth, mut best) = (1, None);
+        let mut best: Option<(LeafRef, f32)> = None;
         while depth > 0 {
-            depth -= 1;
-            let (i, enter) = stack[depth];
-            if enter > ray.far { continue; }
-            let node = self.nodes[i];
-            let first = node.left_or_first as usize;
+            depth -= 1; let (i, enter) = stack[depth]; if enter > ray.far { continue; }
+            let (node, first) = (self.nodes[i], self.nodes[i].left_or_first as usize);
             if node.count == 0 {
                 match [first, first + 1].map(|j| ray.clip(self.nodes[j].lo, self.nodes[j].hi).map(|s| (j, s.near))) {
-                    [Some(a), Some(b)] => {
-                        let (near, far) = if a.1 <= b.1 { (a, b) } else { (b, a) };
-                        (stack[depth], stack[depth + 1]) = (far, near);
-                        depth += 2;
-                    }
-                    [Some(child), None] | [None, Some(child)] => { stack[depth] = child; depth += 1; }
-                    [None, None] => {}
+                    [Some(a), Some(b)] => { let (near, far) = if a.1 <= b.1 { (a, b) } else { (b, a) }; (stack[depth], stack[depth + 1]) = (far, near); depth += 2; }
+                    [Some(child), None] | [None, Some(child)] => { stack[depth] = child; depth += 1; } [None, None] => {}
                 }
                 continue;
             }
             for &leaf in &self.leaves[first..first + node.count as usize] {
                 if let Some(t) = intersect(leaf, ray)? && ray.accepts(t) {
                     if any_hit { return Ok(Some((leaf, t))); }
-                    let id = |r: LeafRef| (r.kind_id, r.row_id);
-                    if best.is_none_or(|(prev, at)| t < at || t == at && id(leaf) < id(prev)) {
-                        best = Some((leaf, t));
-                        ray.far = t;
-                    }
+                    if best.is_none_or(|(prev, at)| t < at || t == at && (leaf.kind_id, leaf.row_id) < (prev.kind_id, prev.row_id)) { best = Some((leaf, t)); ray.far = t; }
                 }
             }
         }
         Ok(best)
     }
-
-    pub fn trace<E>(&self, ray: Ray, intersect: impl FnMut(LeafRef, Ray) -> Result<Option<f32>, E>) -> Result<Option<(LeafRef, f32)>, E> {
-        self.intersect(ray, false, intersect)
-    }
-    pub fn occluded<E>(&self, ray: Ray, intersect: impl FnMut(LeafRef, Ray) -> Result<Option<f32>, E>) -> Result<bool, E> {
-        self.intersect(ray, true, intersect).map(|hit| hit.is_some())
-    }
+    pub fn trace<E>(&self, ray: Ray, intersect: impl FnMut(LeafRef, Ray) -> Result<Option<f32>, E>) -> Result<Option<(LeafRef, f32)>, E> { self.intersect(ray, false, intersect) }
+    pub fn occluded<E>(&self, ray: Ray, intersect: impl FnMut(LeafRef, Ray) -> Result<Option<f32>, E>) -> Result<bool, E> { self.intersect(ray, true, intersect).map(|h| h.is_some()) }
 }
 
 fn leaf_ref(item: &Instance) -> LeafRef { LeafRef { kind_id: item.kind, row_id: item.row } }
-
 fn index_instances(instances: &[Instance]) -> Result<HashMap<(u32, u32), &Instance>, BvhError> {
     let mut index = HashMap::with_capacity(instances.len());
     for item in instances {
-        if (0..3).any(|i| !item.lo[i].is_finite() || !item.hi[i].is_finite() || item.lo[i] > item.hi[i]) {
-            return Err(BvhError::InvalidBounds(leaf_ref(item)));
-        }
+        if (0..3).any(|i| !item.lo[i].is_finite() || !item.hi[i].is_finite() || item.lo[i] > item.hi[i]) { return Err(BvhError::InvalidBounds(leaf_ref(item))); }
         if index.insert((item.kind, item.row), item).is_some() { return Err(BvhError::DuplicateInstance(leaf_ref(item))); }
     }
     Ok(index)
 }
-
 type Bounds = ([f32; 3], [f32; 3]);
 const EMPTY: Bounds = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
-
-fn union((lo, hi): Bounds, (other_lo, other_hi): Bounds) -> Bounds {
-    (std::array::from_fn(|i| lo[i].min(other_lo[i])), std::array::from_fn(|i| hi[i].max(other_hi[i])))
-}
-
+fn union((lo, hi): Bounds, (olo, ohi): Bounds) -> Bounds { (std::array::from_fn(|i| lo[i].min(olo[i])), std::array::from_fn(|i| hi[i].max(ohi[i]))) }
 fn bounds(instances: &[Instance]) -> Bounds { instances.iter().fold(EMPTY, |acc, item| union(acc, (item.lo, item.hi))) }

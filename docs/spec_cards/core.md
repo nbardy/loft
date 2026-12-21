@@ -1,4 +1,4 @@
-# Loft Core Spec (v1.5 + Execution v4)
+# Loft Core Spec (v2.1 + Execution v4)
 
 Compiler + generic `wgpu` runner (`unsafe_code = "deny"`). Renderers, GI, materials, audio, and neural passes live in `stdlib/`.
 

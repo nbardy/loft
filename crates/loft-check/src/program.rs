@@ -28,23 +28,16 @@ pub mod abi {
 /// One kind's storage table and how it is drawn.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct KindTable {
-    pub name: String,
-    pub module: usize,
+    pub name: String, pub module: usize,
     /// f32 words per row, hidden columns included.
-    pub stride: u32,
-    #[serde(with = "words")]
-    pub rows: Vec<f32>,
-    pub n_rows: u32,
+    pub stride: u32, #[serde(with = "words")] pub rows: Vec<f32>, pub n_rows: u32,
     /// The derived Lipschitz bound per row (also in the hidden column), for reports.
-    pub lipschitz: Vec<f32>,
-    pub draw: Draw,
+    pub lipschitz: Vec<f32>, pub draw: Draw,
     /// Kinds (indices into the program's kinds) whose rows this kind's queries read, bound at group 1, slot 4 + j.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub reads: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub reads: Vec<u32>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Draw {
     /// `query visible`: closed-form ray hit in the proxy's fragment.
     Analytic,
@@ -58,45 +51,27 @@ pub enum Draw {
 impl Draw {
     /// Vertices of one row's draw: the proxy box, or two triangles per grid cell.
     pub fn vertices(self) -> u32 {
-        match self {
-            Draw::Analytic | Draw::Traced => 36,
-            Draw::Surface { nu, nv } => 6 * nu * nv,
-            Draw::Mesh { vertices } => vertices,
-        }
+        match self { Draw::Analytic | Draw::Traced => 36, Draw::Surface { nu, nv } => 6 * nu * nv, Draw::Mesh { vertices } => vertices }
     }
 }
 
 /// One row's derived world AABB, for the shared cull.
-#[derive(Clone, Copy, Debug)]
-#[derive(serde::Serialize, serde::Deserialize)]
-pub struct Instance {
-    pub lo: [f32; 3],
-    pub hi: [f32; 3],
-    pub kind: u32,
-    pub row: u32,
-}
-
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Instance { pub lo: [f32; 3], pub hi: [f32; 3], pub kind: u32, pub row: u32 }
 
 /// A fixed-step dispatch and its packed row and verdict layouts.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Dispatch {
-    #[serde(default, skip_serializing_if = "loft_parse::ast::Determinism::is_det")]
-    pub tier: loft_parse::ast::Determinism,
-    pub module: usize,
-    pub entry: String,
-    pub workgroup_x: u32,
-    pub input: DispatchRows,
+    #[serde(default, skip_serializing_if = "loft_parse::ast::Determinism::is_det")] pub tier: loft_parse::ast::Determinism,
+    pub module: usize, pub entry: String, pub workgroup_x: u32, pub input: DispatchRows,
     pub bindings: Vec<DispatchBinding>,
     /// Written columns as (name, word offset, word width) in the packed row.
     pub fields: Vec<(String, u32, u32)>,
-    pub layout_hash: [u8; 32],
-    pub checks: Vec<String>,
+    pub layout_hash: [u8; 32], pub checks: Vec<String>,
     /// Tables the laws and checks read (`[K]` parameters), in binding order (`DispatchResource::Read(j)`).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub reads: Vec<DispatchRead>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub reads: Vec<DispatchRead>,
     /// Runs one tick per dispatch, in program order with the other lockstep dispatches (a cross-kind read).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub lockstep: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")] pub lockstep: bool,
 }
 
 impl Dispatch {
@@ -122,22 +97,12 @@ pub struct DispatchRead {
 pub enum DispatchResource { Rows, Arguments, Results, Outbox, Luts, Read(u32), Previous }
 
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
-pub struct DispatchBinding {
-    pub group: u32,
-    pub slot: u32,
-    pub resource: DispatchResource,
-}
+pub struct DispatchBinding { pub group: u32, pub slot: u32, pub resource: DispatchResource }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub enum DispatchRows {
     Drawable(usize),
-    Table {
-        name: String,
-        n_rows: u32,
-        stride: u32,
-        #[serde(with = "words")]
-        words: Vec<f32>,
-    },
+    Table { name: String, n_rows: u32, stride: u32, #[serde(with = "words")] words: Vec<f32> },
 }
 
 impl DispatchRows {
@@ -153,16 +118,6 @@ impl DispatchRows {
 /// payload. Decimal float serialization would lose that row's identity.
 pub mod words {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
-    pub fn serialize<S: Serializer>(v: &[f32], s: S) -> Result<S::Ok, S::Error> {
-        v.iter()
-            .map(|x| x.to_bits())
-            .collect::<Vec<_>>()
-            .serialize(s)
-    }
-    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<f32>, D::Error> {
-        Ok(Vec::<u32>::deserialize(d)?
-            .into_iter()
-            .map(f32::from_bits)
-            .collect())
-    }
+    pub fn serialize<S: Serializer>(v: &[f32], s: S) -> Result<S::Ok, S::Error> { v.iter().map(|x| x.to_bits()).collect::<Vec<_>>().serialize(s) }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<f32>, D::Error> { Ok(Vec::<u32>::deserialize(d)?.into_iter().map(f32::from_bits).collect()) }
 }

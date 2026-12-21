@@ -13,21 +13,14 @@ pub fn fn_symbol(n: &str) -> String {
 
 #[derive(Default)]
 pub struct References<'a> {
-    proof_only: bool,
-    row_reads: Option<BTreeSet<&'a str>>,
-    pub names: Vec<(&'a str, Span)>,
-    pub calls: Vec<&'a Ident>,
-    pub scans: BTreeSet<&'a str>,
-    pub step_scales: Vec<&'a Expr>,
-    pub texture_names: BTreeSet<&'a str>,
-    pub atomic_targets: Vec<&'a Expr>,
-    pub has_match: bool,
-    pub assigns: bool,
+    proof_only: bool, row_reads: Option<BTreeSet<&'a str>>,
+    pub names: Vec<(&'a str, Span)>, pub calls: Vec<&'a Ident>, pub scans: BTreeSet<&'a str>,
+    pub step_scales: Vec<&'a Expr>, pub texture_names: BTreeSet<&'a str>,
+    pub atomic_targets: Vec<&'a Expr>, pub has_match: bool, pub assigns: bool,
 }
 
 impl<'a> References<'a> {
     pub fn function(f: &'a FnDecl) -> Self { Self::from_body(f, false) }
-
     fn from_body(f: &'a FnDecl, proof_only: bool) -> Self {
         let mut refs = Self { proof_only, ..Self::default() };
         for default in f.params.iter().filter_map(|p| p.default.as_ref()) { refs.expr(default, &[]); }
@@ -36,52 +29,36 @@ impl<'a> References<'a> {
         if let Some(raw) = &f.raw { refs.calls.extend(&raw.references); }
         refs
     }
-
     fn arm(&mut self, arm: &'a ExprBlock, locals: &[&'a str]) {
         let mut inner = locals.to_vec();
         self.statements(&arm.body, &mut inner);
         self.expr(&arm.value, &inner);
     }
-
     fn scoped(&mut self, var: &'a str, body: &'a Block, locals: &mut Vec<&'a str>) {
-        locals.push(var);
-        self.block(body, locals);
-        locals.pop();
+        locals.push(var); self.block(body, locals); locals.pop();
     }
-
     pub fn expr(&mut self, e: &'a Expr, locals: &[&'a str]) {
         match &e.kind {
             ExprKind::Unproved { step_scale, body } => {
-                self.step_scales.push(step_scale);
-                self.expr(step_scale, locals);
+                self.step_scales.push(step_scale); self.expr(step_scale, locals);
                 if !self.proof_only { self.arm(body, locals); }
             }
             ExprKind::FiniteDiff { function, args, .. } => { self.calls.push(function); self.args(args, locals); }
             ExprKind::If { condition, then, otherwise, cases } => {
                 self.expr(condition, locals);
-                if let Some(cases) = cases {
-                    self.has_match = true;
-                    for (_, value) in &cases.rest { self.expr(value, locals); }
-                }
-                self.arm(then, locals);
-                self.arm(otherwise, locals);
+                if let Some(cases) = cases { self.has_match = true; for (_, v) in &cases.rest { self.expr(v, locals); } }
+                self.arm(then, locals); self.arm(otherwise, locals);
             }
             ExprKind::Call { callee, args } => {
                 self.calls.push(callee);
                 if callee.name == "atomic_add" && let Some(a) = args.first() { self.atomic_targets.push(&a.value); }
                 if let Some(Arg { value: Expr { kind: ExprKind::Name(n), .. }, .. }) = args.first() {
-                    match callee.name.as_str() {
-                        "sample_c2" | "loft_dsample" => { self.scans.insert(n); }
-                        "sample" | "sample_lod" => { self.texture_names.insert(n); }
-                        _ => {}
-                    }
+                    match callee.name.as_str() { "sample_c2" | "loft_dsample" => { self.scans.insert(n); } "sample" | "sample_lod" => { self.texture_names.insert(n); } _ => {} }
                 }
                 self.args(args, locals);
             }
             ExprKind::Ctor { args, .. } => self.args(args, locals),
-            ExprKind::Member(base, member) if self.row_reads.is_some() && matches!(&base.kind, ExprKind::Name(n) if n == "self") => {
-                self.row_reads.as_mut().unwrap().insert(&member.name);
-            }
+            ExprKind::Member(base, member) if self.row_reads.is_some() && matches!(&base.kind, ExprKind::Name(n) if n == "self") => { self.row_reads.as_mut().unwrap().insert(&member.name); }
             ExprKind::Name(n) if n == "self" && self.row_reads.is_some() => { self.row_reads.as_mut().unwrap().insert("self"); }
             ExprKind::Name(n) if !locals.contains(&n.as_str()) => self.names.push((n, e.span)),
             ExprKind::Name(_) | ExprKind::Num { .. } | ExprKind::Bool(_) | ExprKind::String(_) => {}
@@ -89,55 +66,24 @@ impl<'a> References<'a> {
             ExprKind::Index(a, b) | ExprKind::Binary(_, a, b) => { self.expr(a, locals); self.expr(b, locals); }
         }
     }
-
     fn args(&mut self, args: &'a [Arg], locals: &[&'a str]) { for arg in args { self.expr(&arg.value, locals); } }
-
     /// The emitter leaves the row parameter out of locals to detect row-dependent surfaces.
     pub fn block(&mut self, b: &'a Block, locals: &mut Vec<&'a str>) {
-        let mark = locals.len();
-        self.statements(b, locals);
-        locals.truncate(mark);
+        let mark = locals.len(); self.statements(b, locals); locals.truncate(mark);
     }
-
-    fn statements(&mut self, b: &'a Block, locals: &mut Vec<&'a str>) {
-        for s in &b.stmts { self.statement(s, locals); }
-    }
-
+    fn statements(&mut self, b: &'a Block, locals: &mut Vec<&'a str>) { for s in &b.stmts { self.statement(s, locals); } }
     pub(super) fn statement(&mut self, s: &'a Stmt, locals: &mut Vec<&'a str>) {
         match s {
             Stmt::Let { name, value, .. } => { self.expr(value, locals); locals.push(&name.name); }
-            Stmt::Assign { target, value, .. } => {
-                self.assigns = true;
-                if self.row_reads.is_none() { self.expr(target, locals); }
-                self.expr(value, locals);
-            }
-            Stmt::Map { name, head, stages, .. } => {
-                self.expr(head, locals);
-                for e in stages.iter().flat_map(|(_, args)| args) { self.expr(e, locals); }
-                locals.push(&name.name);
-            }
+            Stmt::Assign { target, value, .. } => { self.assigns = true; if self.row_reads.is_none() { self.expr(target, locals); } self.expr(value, locals); }
+            Stmt::Map { name, head, stages, .. } => { self.expr(head, locals); for e in stages.iter().flat_map(|(_, args)| args) { self.expr(e, locals); } locals.push(&name.name); }
             Stmt::Return(v, _) => v.iter().for_each(|e| self.expr(e, locals)),
-            Stmt::If { cond, then, otherwise } => {
-                self.expr(cond, locals);
-                self.block(then, locals);
-                otherwise.iter().for_each(|o| self.block(o, locals));
-            }
-            Stmt::Each { var, values, body, .. } => {
-                for e in values { self.expr(e, locals); }
-                self.scoped(&var.name, body, locals);
-            }
-            Stmt::For { var, lo, hi, body, .. } => {
-                self.expr(lo, locals);
-                self.expr(hi, locals);
-                self.scoped(&var.name, body, locals);
-            }
+            Stmt::If { cond, then, otherwise } => { self.expr(cond, locals); self.block(then, locals); otherwise.iter().for_each(|o| self.block(o, locals)); }
+            Stmt::Each { var, values, body, .. } => { for e in values { self.expr(e, locals); } self.scoped(&var.name, body, locals); }
+            Stmt::For { var, lo, hi, body, .. } => { self.expr(lo, locals); self.expr(hi, locals); self.scoped(&var.name, body, locals); }
             Stmt::Emit { .. } if self.row_reads.is_some() => {}
-            Stmt::Emit { fields, bind, .. } => {
-                for (_, e) in fields { self.expr(e, locals); }
-                if let Some(n) = bind { locals.push(&n.name); }
-            }
-            Stmt::ImportTable { index, .. } => self.expr(index, locals),
-            Stmt::Expr(e) => self.expr(e, locals),
+            Stmt::Emit { fields, bind, .. } => { for (_, e) in fields { self.expr(e, locals); } if let Some(n) = bind { locals.push(&n.name); } }
+            Stmt::ImportTable { index, .. } | Stmt::Expr(index) => self.expr(index, locals),
         }
     }
 }
@@ -150,25 +96,18 @@ pub fn geometry_fields(kind: &KindDecl) -> Vec<usize> {
     }
     let reads = refs.row_reads.unwrap();
     kind.row.iter().enumerate()
-        .filter_map(|(i, field)| (reads.contains("self") || reads.contains(field.name.name.as_str())).then_some(i))
-        .collect()
+        .filter_map(|(i, f)| (reads.contains("self") || reads.contains(f.name.name.as_str())).then_some(i)).collect()
 }
 
 /// The fns, user and library, reachable from a kind's queries and the shade glue's light fn.
 pub fn reachable<'a>(p: &Prog<'a>, roots: &[&'a FnDecl], extra: &[&str]) -> (Vec<&'a FnDecl>, BTreeSet<String>) {
     reachable_impl(p, roots, extra, false)
 }
-
-pub fn proof_dependencies<'a>(p: &Prog<'a>, root: &'a FnDecl) -> Vec<&'a FnDecl> {
-    reachable_impl(p, &[root], &[], true).0
-}
+pub fn proof_dependencies<'a>(p: &Prog<'a>, root: &'a FnDecl) -> Vec<&'a FnDecl> { reachable_impl(p, &[root], &[], true).0 }
 
 fn reachable_impl<'a>(p: &Prog<'a>, roots: &[&'a FnDecl], extra: &[&str], proof_only: bool) -> (Vec<&'a FnDecl>, BTreeSet<String>) {
     let (mut seen, mut consts, mut todo): (Vec<&FnDecl>, _, Vec<&FnDecl>) = (vec![], BTreeSet::new(), roots.to_vec());
-    for f in extra.iter().filter_map(|n| p.fns.get(n).copied()) {
-        seen.push(f);
-        todo.push(f);
-    }
+    for f in extra.iter().filter_map(|n| p.fns.get(n).copied()) { seen.push(f); todo.push(f); }
     while let Some(f) = todo.pop() {
         let mut refs = References::from_body(f, proof_only);
         while let Some((n, _)) = refs.names.pop() {
@@ -178,10 +117,7 @@ fn reachable_impl<'a>(p: &Prog<'a>, roots: &[&'a FnDecl], extra: &[&str], proof_
             let resolved = p.fns.get(c.name.as_str()).or_else(|| {
                 (c.name == "sky").then(|| p.linked(c.span, "sky_dome").ok().and_then(|k| p.fns.get(k))).flatten()
             });
-            if let Some(g) = resolved && !seen.iter().chain(roots).any(|s| std::ptr::eq(*s, *g)) {
-                seen.push(g);
-                todo.push(g);
-            }
+            if let Some(g) = resolved && !seen.iter().chain(roots).any(|s| std::ptr::eq(*s, *g)) { seen.push(g); todo.push(g); }
         }
     }
     // Callees before callers: WGSL allows any order, but readers expect it.

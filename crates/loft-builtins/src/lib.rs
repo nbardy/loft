@@ -223,13 +223,13 @@ catalog! {
     Tan "tan" 1..=1;
         Poly(Componentwise); Direct("tan"); Unavailable; false, true;
 
-    // Names encountered by motion/AD without a checker signature at this revision.
+    // Componentwise math promoted for GPU shaders (exp2, log2, round).
     Exp2 "exp2" 1..=1;
-        Poly(Unchecked); Direct("exp2"); Unavailable; false, false;
+        Poly(Componentwise); Direct("exp2"); Unavailable; false, false;
     Log2 "log2" 1..=1;
-        Poly(Unchecked); Direct("log2"); Unavailable; false, false;
+        Poly(Componentwise); Direct("log2"); Unavailable; false, false;
     Round "round" 1..=1;
-        Poly(Unchecked); Direct("round"); Native; false, false;
+        Poly(Componentwise); Direct("round"); Native; false, false;
 
     Mix "mix" 3..=3;
         Poly(Mix); Direct("mix"); Native; true, true;

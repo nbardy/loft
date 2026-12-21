@@ -4,9 +4,7 @@ use loft_ir::{*, execution::{self, DynamicDispatch, Execution, Image, Initialize
 use naga::{AddressSpace, ShaderStage, StorageAccess, TypeInner, valid};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[path = "bundle/segment_tiles.rs"]
-mod segment_tiles;
-pub use segment_tiles::SIDE as SEGMENT_TILE_SIDE;
+pub const SEGMENT_TILE_SIDE: u32 = 32;
 
 type Result<T> = std::result::Result<T, String>;
 type Address = (u32, u32);
@@ -175,8 +173,8 @@ impl Builder {
 pub fn parameters(program: &Program, compiled: &Compiled) -> Result<Vec<ParamMeta>> {
     use crate::eval::{Eval, Val};
     let prog = compiled.prog();
-    let names: Vec<_> = ["$sun", "$sky_zenith", "$sky_horizon"].into_iter().chain(prog.continuous_params().map(|(n, _)| n)).collect();
-    if program.params.len() != 4 * names.len() { return Err("compiler parameter layout changed".into()); }
+    let slots = prog.param_slots();
+    if program.params.len() != 4 * (3 + slots.len()) { return Err("compiler parameter layout changed".into()); }
     let mut eval = Eval::<f32>::new(&prog, &compiled.types, vec![], &[]);
     eval.luts = &compiled.luts;
     let mut number = |expr| {
@@ -186,10 +184,18 @@ pub fn parameters(program: &Program, compiled: &Compiled) -> Result<Vec<ParamMet
         };
         v.is_finite().then_some(v).ok_or("non-finite parameter range")
     };
-    names.into_iter().zip(program.params.as_chunks::<4>().0.iter().copied()).enumerate().map(|(i, (name, default))| {
-        let range = prog.consts.get(name).and_then(|c| c.range.as_ref()).map(|r| crate::param_range(r, &mut number)).transpose()?.map(|[lo, hi]| ([lo, 0., 0., 0.], [hi, 0., 0., 0.]));
-        Ok(ParamMeta { id: ParamId(i as u32), name: name.into(), ty: if i < 3 { IrTy::Vec4 } else { IrTy::F32 }, offset_bytes: (i * 16) as u32, default, range })
-    }).collect()
+    let mut out = Vec::with_capacity(3 + slots.len());
+    let chunks = program.params.as_chunks::<4>().0;
+    for (i, name) in ["$sun", "$sky_zenith", "$sky_horizon"].into_iter().enumerate() {
+        out.push(ParamMeta { id: ParamId(i as u32), name: name.into(), ty: IrTy::Vec4, offset_bytes: (i * 16) as u32, default: chunks[i], range: None });
+    }
+    for (idx, pf) in slots.iter().enumerate() {
+        let i = 3 + idx;
+        let ty = match pf.width { 1 => IrTy::F32, 2 => IrTy::Vec2, 3 => IrTy::Vec3, _ => IrTy::Vec4 };
+        let range = pf.range.map(|r| crate::param_range(r, &mut number)).transpose()?.map(|[lo, hi]| ([lo, 0., 0., 0.], [hi, 0., 0., 0.]));
+        out.push(ParamMeta { id: ParamId(i as u32), name: pf.full_name.clone().into(), ty, offset_bytes: (i * 16) as u32, default: chunks[i], range });
+    }
+    Ok(out)
 }
 
 pub fn lower(program: &Program, compiled: &Compiled, size: (u32, u32), frame: impl Fn(bool, Option<ShadowBounds>) -> Vec<u8>) -> Result<Bundle> {
@@ -360,16 +366,15 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
     let mut named_tables: BTreeMap<String, TableId> = named.iter().map(|(k, v)| ((*k).to_owned(), *v)).collect();
     if !opts.picture_only {
         for (i, k) in program.kinds.iter().enumerate() {
-            let Some(module) = program.module_named(&format!("{}.bounds", k.name)) else { continue };
-            let (rows, kp) = kinds[i];
-            let mut res = Resources::from([((2, 0), rows), ((2, 1), instances), ((1, 2), kp), ((1, 3), luts)]);
-            for (j, &r) in k.reads.iter().enumerate() { res.insert((1, 4 + j as u32), kinds[r as usize].0); }
-            let entry = &program.modules[module].naga.entry_points[0].name;
-            if entry == "refresh_rigid" { res.insert((1, 0), read_table(&mut b, &DispatchRows::Drawable(i))); }
-            let n = if entry == "refresh_grid" { k.n_rows } else { k.n_rows.div_ceil(64) };
-            let pid = b.compute(b.mapped(module), entry, DispatchExtent::Fixed([n.min(65535), n.div_ceil(65535), 1]), &res)?;
-            b.pass_labels.push((pid, format!("{}.bounds", k.name)));
-            b.next_wave()?;
+            if let Some(m) = program.module_named(&format!("{}.bounds", k.name)) {
+                let (rows, kp) = kinds[i]; let mut res = Resources::from([((2, 0), rows), ((2, 1), instances), ((1, 2), kp), ((1, 3), luts)]);
+                for (j, &r) in k.reads.iter().enumerate() { res.insert((1, 4 + j as u32), kinds[r as usize].0); }
+                let entry = &program.modules[m].naga.entry_points[0].name;
+                if entry == "refresh_rigid" { res.insert((1, 0), read_table(&mut b, &DispatchRows::Drawable(i))); }
+                let n = if entry == "refresh_grid" { k.n_rows } else { k.n_rows.div_ceil(64) };
+                let pid = b.compute(b.mapped(m), entry, DispatchExtent::Fixed([n.min(65535), n.div_ceil(65535), 1]), &res)?;
+                b.pass_labels.push((pid, format!("{}.bounds", k.name))); b.next_wave()?;
+            }
         }
     }
     let fitted = if let (false, Some(module), Some(_)) = (opts.picture_only, program.module_named("loft.frame_bounds"), alternate) {
@@ -397,7 +402,7 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
     b.bundle.resources.resets.extend([draw_args, shade_args]);
 
     let sv = StockViews { instances, bases, draw_args, visible, vis, hdr, shade_args, tiles, shadow, sampler, depth, target, present_args, size, side, hdr_format, precision };
-    let (mut tile_lists, mut pass_waves, mut position) = (BTreeMap::<usize, segment_tiles::TileList>::new(), Vec::new(), 0usize);
+    let (mut pass_waves, mut position) = (Vec::new(), 0usize);
     while position <= program.passes.len() {
         while authored.peek().is_some_and(|(slot, _, _)| *slot == position) {
             let (_, label, pass) = authored.next().expect("peeked authored pass");
@@ -485,8 +490,7 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
                                 variants.push((b.next_pass_id(), alternate.ok_or("missing alternate frame")?));
                                 (all_rows, shadow_args, offset, shadow_vis, shadow, format!("Shadow::{}", program.kinds[k].name))
                             } else {
-                                let (list, args, offset) = tile_lists.get(&k).map_or((visible, draw_args, offset), |t| (t.rows, t.args, 0));
-                                (list, args, offset, vis, depth, format!("Vis::{}", program.kinds[k].name))
+                                (visible, draw_args, offset, vis, depth, format!("Vis::{}", program.kinds[k].name))
                             };
                             res.insert((1, 1), list);
                             let pid = b.draw(bundle_mod, (vs, "fs"), (args, offset, index), (&[color], Some(depth_t), 1), &res)?;
@@ -521,7 +525,6 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
                 b.pass_labels.push((pid, "Path".into()));
             }
         }
-        if opts.segment_tiles && b.wave == 0 { tile_lists = segment_tiles::prepare(&mut b, program, size, &kinds, visible, draw_args, arg_words)?; }
         b.next_wave()?;
         position += 1;
     }
@@ -536,8 +539,7 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
     execution.ranges = buffer_ranges(&b.bundle, &view_overrides);
     prune_bundle_for_target(&mut b.bundle, &mut execution, &mut b.pass_labels, opts.target, opts.det_only, effective_features)?;
     b.bundle.tables.extend(execution.table());
-    let tiled_modules = tile_lists.keys().map(|&k| ModuleId(b.mapped(program.kinds[k].module) as u32)).collect();
-    Ok(Prepared { bundle: b.bundle, planes: Some([vis, depth]), shadow: shadow_bounds, shadow_wave, tiled_modules, precision, named_tables, pass_waves, pass_labels: b.pass_labels })
+    Ok(Prepared { bundle: b.bundle, planes: Some([vis, depth]), shadow: shadow_bounds, shadow_wave, tiled_modules: BTreeSet::new(), precision, named_tables, pass_waves, pass_labels: b.pass_labels })
 }
 
 struct StockViews {

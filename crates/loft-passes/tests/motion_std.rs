@@ -388,3 +388,19 @@ fn boss_slips_then_takes_the_second_hit() {
         stopped.unwrap()
     );
 }
+
+#[test]
+fn dispatch_tier_keeps_nondet_in_either_order() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
+    let (fixture, entry) = (include_str!("../../../stdlib/engines/capsules.loft"), root.join("stdlib/engines/capsules.loft"));
+    for laws in ["loose, exact", "exact, loose"] {
+        let scene = fixture
+            .replace("space World\n", "space World\nkind Agent @World () {}\nlaw loose(a: Agent, dt) nondet writes a.{} {}\nlaw exact(a: Agent, dt) writes a.{} {}\n")
+            .replace("build {\n", "build {\n  emit Agent()\n")
+            .replace("schedule Main {\n", &format!("schedule Main {{\n  run_laws({laws})\n"));
+        let src = loft_passes::source::Graph::text(&root, &entry, &scene);
+        let (program, _, _) = compile(&src, &[("count".into(), 1.0)]).unwrap_or_else(|e| panic!("{}", e.render(&src)));
+        assert_eq!(program.dispatches[0].tier, loft_parse::ast::Determinism::NonDet);
+        assert!(!program.modules[program.dispatches[0].module].wgsl.contains("fn det_sin"));
+    }
+}

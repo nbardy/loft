@@ -9,7 +9,12 @@ top_item: use_decl
                  | law_decl | check_decl
                  | world_decl | build_fn | build_blk | sched_decl )
 
-use_decl: "use" mod_path ("::" ("*" | "{" import_names "}") | "as" LIDENT)?
+use_decl: "use" "wgsl" STRING (wgsl_with "as" LIDENT | "as" LIDENT wgsl_with?) wgsl_override?
+        | "use" mod_path ("::" ("*" | "{" import_names "}") | "as" LIDENT)?
+wgsl_with: "with" wgsl_sub ("," wgsl_sub)* ","?
+wgsl_sub: LIDENT "=" STRING
+wgsl_override: "override" "{" (_NL? wgsl_ov_init (("," | _sep) wgsl_ov_init)* ("," | _sep)?)? "}"
+wgsl_ov_init: IDENT ":" expr
 import_names: IDENT ("," IDENT)* ","?
 qualified: LIDENT "::" IDENT
 name_ref: IDENT | qualified
@@ -20,7 +25,7 @@ space_decl:  "space" UIDENT+
 struct_decl: "struct" UIDENT "{" (_NL? col (("," | _sep) col)* ("," | _sep)?)? "}"
 type_alias:  "type" UIDENT "=" type_expr
 const_decl:  "const" IDENT (":" type_expr)? "=" expr
-param_decl:  "param" LIDENT ":" type_expr "=" expr ("in" expr ".." expr)?
+param_decl:  "param" IDENT ":" type_expr "=" expr ("in" expr ".." expr)?
 kernel_decl: "kernel" LIDENT "(" params? ")" det_clause? ("allow" "(" capability ("," capability)* ","? ")")? block
 det_clause:  "nondet" ("(" tol_arg ("," tol_arg)* ","? ")")?
 tol_arg:     LIDENT ":" expr
@@ -77,11 +82,16 @@ sched_block: "{" _NL* (sched_stmt (_sep sched_stmt)* _sep?)? "}"
 sched_params: sched_param ("," sched_param)* ","?
 sched_param: ".." LIDENT | build_param
 sched_stmt:  sched_pass
+           | sched_fuse
            | sched_build_for
            | sched_build_if
            | sched_repeat
            | "type" "Radiance" "=" type_expr
            | expr block? step_clock?
+sched_fuse: "fuse" ("@"? ("tile" | "compute" | "no_fuse"))? ("->" name_ref)? (_NL? det_clause)? (_NL? step_clock)? (_NL? det_clause)? _NL? "{" _NL* (fuse_stmt (_sep fuse_stmt)* _sep?)? "}" step_clock?
+fuse_stmt: ("let" LIDENT "=" | IDENT "=")? fuse_input ("|>" fuse_stage)*
+fuse_input: "(" name_ref ("+" name_ref)* ")" | name_ref ("+" name_ref)*
+fuse_stage: ("@" ("tile" | "compute" | "no_fuse"))? name_ref ("(" call_args? ")")?
 sched_pass:  "pass" IDENT (_NL? det_clause)? (_NL? step_clock)? (_NL? "reads" "[" resource_list "]")? (_NL? "writes" "[" resource_list "]")? (_NL? det_clause)? (_NL? step_clock)? _NL? pass_body step_clock?
 pass_body:   block | "{" _NL* pass_tier (_sep pass_tier)* _sep? "}"
 pass_tier:   "tier" ("default" ("requires" tier_reqs)? | "requires" tier_reqs) block
@@ -95,7 +105,7 @@ sched_repeat: "repeat" expr ("while" name_ref "[" expr "]" "!=" expr)? ("as" LID
 step_clock:  "on" ("load" | "dirty" "(" dirty_list ")" | "every" "(" expr ("," ("phase" ":")? expr)? ")")
 dirty_list:  name_ref ("," name_ref)* ","?
 resource_list: resource_item ("," resource_item)* ","?
-resource_item: "view" "(" name_ref "," expr "," expr ")" | name_ref
+resource_item: ("view" "(" name_ref "," expr "," expr ")" | name_ref) ("as" IDENT)?
 
 // --- Types (only after ':' or '->') ---
 type_expr:   unit_expr
@@ -103,6 +113,7 @@ type_expr:   unit_expr
            | "xf" "@" name_ref ">" name_ref
            | ("attach" | "target" | "frame") "@" name_ref
            | "[" kind_ref "]"
+           | "[" type_expr ";" INT "]"
            | "Table" "<" kind_ref ">"
            | "array" "[" type_expr "," INT "]"
            | kind_ref
@@ -112,6 +123,7 @@ params:      param ("," param)* ","?
 param:       LIDENT (":" type_expr)?
 ident_list:  LIDENT ("," LIDENT)* ","?
 field_inits: (_NL? field_init (("," | _sep) field_init)* ("," | _sep)?)?
+field_inits_spread: (_NL? (field_init | record_spread) (("," | _sep) (field_init | record_spread))* ("," | _sep)?)?
 field_init:  LIDENT ":" expr
 
 // --- Statements & Blocks ---
@@ -137,7 +149,7 @@ lhs:         LIDENT ("." LIDENT | "[" expr "]")*
 // --- Expressions (Pratt precedence encoded cleanly) ---
 expr:        pipe_expr
 pipe_expr:   or_expr ("|>" pipe_rhs)*
-pipe_rhs:    LIDENT ("(" call_args? ")")?
+pipe_rhs:    name_ref ("(" call_args? ")")?
 or_expr:     and_expr ("||" and_expr)*
 and_expr:    cmp_expr ("&&" cmp_expr)*
 cmp_expr:    bit_or_expr (("==" | "!=" | "<" | "<=" | ">" | ">=") bit_or_expr)*
@@ -155,7 +167,8 @@ primary:     unit_number | NUMBER | STRING | "true" | "false" | name_ref
            | csg_head "{" _NL* expr _sep expr (_sep expr)* _sep? "}"
            | "(" expr ")"
            | "[" expr_list? "]" ("@" name_ref)?
-           | ("v3" | "p3") "(" expr_list ")" "@" name_ref
+           | ("v3" | "p3" | "d3" | "n3") "(" expr_list ")" "@" name_ref
+           | kind_ref "{" field_inits_spread? "}"
            | "if" expr block ("else" "if" expr block)* "else" block
            | "match" expr "{" _NL* match_case ("," match_case)* "," "_" "=>" _NL? expr ","? _NL? "}"
            | "emit" kind_ref ("[" expr_list "]")? "(" named_args? ")"

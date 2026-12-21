@@ -92,7 +92,14 @@ pub fn storage_access(features: wgpu::Features, adapter: Option<&wgpu::Adapter>,
 
 pub fn check_texture<'a>(bindings: impl Iterator<Item = &'a wgpu::BindGroupLayoutEntry>, shape: TextureShape, usage: T, features: wgpu::Features) -> Result<()> {
     for binding in bindings {
-        if binding.count.is_some() { return Err(RunnerError::Unsupported("texture binding arrays")); }
+        if binding.count.is_some() {
+            let ok = match binding.ty {
+                BindingType::Texture { .. } => features.contains(wgpu::Features::TEXTURE_BINDING_ARRAY),
+                BindingType::StorageTexture { .. } => features.contains(wgpu::Features::TEXTURE_BINDING_ARRAY | wgpu::Features::STORAGE_RESOURCE_BINDING_ARRAY),
+                BindingType::Buffer { .. } | BindingType::Sampler(_) | BindingType::AccelerationStructure { .. } | BindingType::ExternalTexture => false,
+            };
+            if !ok { return Err(RunnerError::Unsupported("texture binding arrays")); }
+        }
         shape.check(binding.ty, usage, features)?;
     }
     Ok(())
@@ -143,13 +150,19 @@ pub enum Resource {
     VacantAccelerationStructure,
     HostAttachment,
 }
-pub enum TextureBinding { Vacant, Declared(TextureContract), Bound(TextureContract, Arc<wgpu::Texture>) }
+pub enum TextureBinding {
+    Vacant,
+    Declared(TextureContract),
+    Bound(TextureContract, Arc<wgpu::Texture>),
+    BoundArray(TextureContract, Vec<Arc<wgpu::Texture>>),
+}
 
 impl Resource {
     pub fn texture(&self) -> Option<Arc<wgpu::Texture>> { self.texture_slot(0) }
     pub fn texture_slot(&self, slot: usize) -> Option<Arc<wgpu::Texture>> {
         match self {
             Self::Texture(TextureBinding::Bound(_, t)) => Some(Arc::clone(t)),
+            Self::Texture(TextureBinding::BoundArray(_, ts)) => ts.get(slot).map(Arc::clone),
             Self::Attachment(v, _) => Some(Arc::new(v.texture().clone())),
             Self::PingPongAttachment(v, _) => Some(Arc::new(v[slot & 1].texture().clone())),
             Self::Buffer(_) | Self::PingPongBuffer(_) | Self::SlabBuffer { .. } | Self::Sampler(_) | Self::AccelerationStructure(_)
@@ -178,7 +191,7 @@ impl Resource {
     }
     pub fn extent(&self) -> Option<[u32; 3]> {
         match self {
-            Self::Texture(TextureBinding::Bound(c, _)) => Some([c.0.size.width, c.0.size.height, c.0.size.depth_or_array_layers]),
+            Self::Texture(TextureBinding::Bound(c, _) | TextureBinding::BoundArray(c, _)) => Some([c.0.size.width, c.0.size.height, c.0.size.depth_or_array_layers]),
             Self::Attachment(_, d) | Self::PingPongAttachment(_, d) => Some(d.extent),
             Self::Buffer(_) | Self::PingPongBuffer(_) | Self::SlabBuffer { .. } | Self::Texture(TextureBinding::Vacant | TextureBinding::Declared(_))
             | Self::Sampler(_) | Self::AccelerationStructure(_) | Self::VacantAccelerationStructure | Self::HostAttachment => None,
@@ -200,23 +213,40 @@ impl Resource {
         let expected = TextureContract::from(desc);
         match binding {
             TextureBinding::Vacant => *binding = TextureBinding::Declared(expected),
-            TextureBinding::Declared(old) | TextureBinding::Bound(old, _) if *old != expected => return Err(RunnerError::AbiMismatch),
-            TextureBinding::Declared(_) | TextureBinding::Bound(..) => {}
+            TextureBinding::Declared(old) | TextureBinding::Bound(old, _) | TextureBinding::BoundArray(old, _) if *old != expected => return Err(RunnerError::AbiMismatch),
+            TextureBinding::Declared(_) | TextureBinding::Bound(..) | TextureBinding::BoundArray(..) => {}
         }
         Ok(())
     }
     pub fn swap_texture(&mut self, tex: Arc<wgpu::Texture>) -> Result<Option<Arc<wgpu::Texture>>> {
         let Self::Texture(binding) = self else { return Err(RunnerError::AbiMismatch); };
-        let contract = match *binding { TextureBinding::Declared(c) | TextureBinding::Bound(c, _) => c, TextureBinding::Vacant => return Err(RunnerError::AbiMismatch) };
+        let contract = match *binding {
+            TextureBinding::Declared(c) | TextureBinding::Bound(c, _) => c,
+            TextureBinding::Vacant | TextureBinding::BoundArray(..) => return Err(RunnerError::AbiMismatch),
+        };
         if TextureShape::from_handle(&tex) != contract.0 || !tex.usage().contains(contract.1) { return Err(RunnerError::AbiMismatch); }
         Ok(match std::mem::replace(binding, TextureBinding::Bound(contract, tex)) {
             TextureBinding::Bound(_, old) => Some(old),
-            TextureBinding::Vacant | TextureBinding::Declared(_) => None,
+            TextureBinding::Vacant | TextureBinding::Declared(_) | TextureBinding::BoundArray(..) => None,
         })
     }
 
     pub fn bind_slot(&self, slot: &wgpu::BindGroupLayoutEntry, logical: u64, range: (u64, u64), limits: &wgpu::Limits, parity_slot: usize) -> Result<Bound<'_>> {
-        if slot.count.is_some() { return Err(RunnerError::Unsupported("texture binding arrays")); }
+        if let Some(count) = slot.count {
+            if !matches!(slot.ty, BindingType::Texture { .. } | BindingType::StorageTexture { .. }) {
+                return Err(RunnerError::Unsupported("non-texture binding arrays"));
+            }
+            let n = count.get() as usize;
+            return match self {
+                Self::Texture(TextureBinding::BoundArray(_, textures)) if textures.len() == n => {
+                    Ok(Bound::ImageArray(textures.iter().map(|t| texture_view(t, slot.ty)).collect::<Result<_>>()?))
+                }
+                Self::Texture(TextureBinding::Bound(_, tex)) if n == 1 => Ok(Bound::ImageArray(vec![texture_view(tex, slot.ty)?])),
+                Self::Texture(TextureBinding::BoundArray(..) | TextureBinding::Bound(..) | TextureBinding::Vacant | TextureBinding::Declared(_))
+                | Self::Buffer(_) | Self::PingPongBuffer(_) | Self::SlabBuffer { .. } | Self::Attachment(..) | Self::PingPongAttachment(..)
+                | Self::Sampler(_) | Self::AccelerationStructure(_) | Self::VacantAccelerationStructure | Self::HostAttachment => Err(RunnerError::AbiMismatch),
+            };
+        }
         match (self, slot.ty) {
             (Self::Buffer(Some(buf)), BindingType::Buffer { .. }) => {
                 let sz = buffer_range(buf.size(), buf.usage(), logical, range.0, range.1, slot, limits)?;
@@ -237,21 +267,30 @@ impl Resource {
                 Ok(Bound::Buffer(wgpu::BufferBinding { buffer: slab, offset: local_off, size: Some(sz) }))
             }
             (Self::Texture(TextureBinding::Bound(_, tex)), BindingType::Texture { .. } | BindingType::StorageTexture { .. }) => Ok(Bound::Image(texture_view(tex, slot.ty)?)),
+            (Self::Texture(TextureBinding::BoundArray(..)), BindingType::Texture { .. } | BindingType::StorageTexture { .. }) => Err(RunnerError::AbiMismatch),
             (Self::Attachment(view, _), BindingType::Texture { .. } | BindingType::StorageTexture { .. }) => Ok(Bound::Image(view.clone())),
             (Self::PingPongAttachment(views, _), BindingType::Texture { .. } | BindingType::StorageTexture { .. }) => Ok(Bound::Image(views[parity_slot & 1].clone())),
             (Self::Sampler(s), BindingType::Sampler(_)) => Ok(Bound::Sampler(s)),
-            (Self::AccelerationStructure(tlas), BindingType::AccelerationStructure { vertex_return: false }) => Ok(Bound::AccelerationStructure(tlas)),
+            (Self::AccelerationStructure(tlas), BindingType::AccelerationStructure { .. }) => Ok(Bound::AccelerationStructure(tlas)),
             _ => Err(RunnerError::UnknownResource),
         }
     }
 }
 
-pub enum Bound<'a> { Buffer(wgpu::BufferBinding<'a>), Image(wgpu::TextureView), Sampler(&'a wgpu::Sampler), AccelerationStructure(&'a wgpu::Tlas) }
+pub enum Bound<'a> {
+    Buffer(wgpu::BufferBinding<'a>),
+    Image(wgpu::TextureView),
+    ImageArray(Vec<wgpu::TextureView>),
+    Sampler(&'a wgpu::Sampler),
+    AccelerationStructure(&'a wgpu::Tlas),
+}
 impl<'a> Bound<'a> {
-    pub fn binding(&self) -> wgpu::BindingResource<'_> {
+    pub fn binding(&self) -> wgpu::BindingResource<'_> { self.binding_with_array(&[]) }
+    pub fn binding_with_array<'b>(&'b self, view_refs: &'b [&'b wgpu::TextureView]) -> wgpu::BindingResource<'b> {
         match self {
             Self::Buffer(b) => wgpu::BindingResource::Buffer(b.clone()),
             Self::Image(v) => wgpu::BindingResource::TextureView(v),
+            Self::ImageArray(_) => wgpu::BindingResource::TextureViewArray(view_refs),
             Self::Sampler(s) => wgpu::BindingResource::Sampler(s),
             Self::AccelerationStructure(t) => t.as_binding(),
         }
@@ -340,6 +379,27 @@ impl Runner {
     pub fn swap_external_texture(&mut self, inst: InstanceId, table: TableId, tex: Arc<wgpu::Texture>) -> Result<Option<Arc<wgpu::Texture>>> {
         let i = self.instance(inst)?;
         i.tables.get_mut(&table).ok_or(RunnerError::UnknownResource)?.replace(&mut i.resource_epoch, |r| r.swap_texture(tex))
+    }
+    pub fn bind_external_texture_array(&mut self, inst: InstanceId, table: TableId, textures: Vec<Arc<wgpu::Texture>>) -> Result<()> {
+        if textures.is_empty() { return Err(RunnerError::AbiMismatch); }
+        let i = self.instance(inst)?;
+        let t = i.tables.get(&table).ok_or(RunnerError::UnknownResource)?;
+        if t.decl.lifetime != TableLifetime::External { return Err(RunnerError::AbiMismatch); }
+        let contract = match &t.resource {
+            Resource::Texture(TextureBinding::Declared(c) | TextureBinding::BoundArray(c, _)) => *c,
+            Resource::Texture(TextureBinding::Vacant | TextureBinding::Bound(..))
+            | Resource::Buffer(_) | Resource::PingPongBuffer(_) | Resource::SlabBuffer { .. }
+            | Resource::Attachment(..) | Resource::PingPongAttachment(..) | Resource::Sampler(_)
+            | Resource::AccelerationStructure(_) | Resource::VacantAccelerationStructure | Resource::HostAttachment => return Err(RunnerError::AbiMismatch),
+        };
+        if textures.iter().any(|tex| TextureShape::from_handle(tex) != contract.0 || !tex.usage().contains(contract.1)) {
+            return Err(RunnerError::AbiMismatch);
+        }
+        if i.compute.resource_bindings(table).any(|b| b.count.is_none_or(|c| c.get() as usize != textures.len())) {
+            return Err(RunnerError::AbiMismatch);
+        }
+        let t = i.tables.get_mut(&table).ok_or(RunnerError::UnknownResource)?;
+        t.replace(&mut i.resource_epoch, |r| { *r = Resource::Texture(TextureBinding::BoundArray(contract, textures)); Ok(()) })
     }
     pub fn export_buffer(&self, inst: InstanceId, table: TableId) -> Option<Arc<wgpu::Buffer>> {
         let t = self.instances.get(inst.0 as usize)?.tables.get(&table)?;

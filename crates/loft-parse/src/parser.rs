@@ -165,9 +165,19 @@ impl<'src> Parser<'src, '_> {
             return Ok(TyExpr::Array(Box::new(element), count, span));
         }
         if self.eat("[") {
-            let t = self.reference()?;
+            let inner = self.ty()?;
+            if self.eat(";") {
+                let count = self.integer()?;
+                let end = self.cur().span;
+                self.expect("]")?;
+                return Ok(TyExpr::Array(Box::new(inner), count, span.to(end)));
+            }
             self.expect("]")?;
-            return Ok(TyExpr::Table(t));
+            return match inner {
+                TyExpr::Name(t) => Ok(TyExpr::Table(t)),
+                TyExpr::Array(..) | TyExpr::Geo(..) | TyExpr::Xform(..) | TyExpr::Field(_) | TyExpr::Frame(_) | TyExpr::Table(_) =>
+                    Err(diag(Code::E001, span, "expected a kind/struct name for table type `[K]` or `; N]` for array type", "write `[Kind]` or `[f; 4]`")),
+            };
         }
         if self.is("Table") && self.peek_is(1, "<") {
             self.pop();
@@ -225,11 +235,30 @@ impl<'src> Parser<'src, '_> {
         let default = if self.eat("=") { Some(self.expr(0)?) } else { None };
         Ok(RowField { name, ty, range, default })
     }
-    fn resources(&mut self, keyword: &str) -> Res<(Vec<Ident>, Vec<ResourceView>)> {
-        if !self.eat(keyword) { return Ok((vec![], vec![])); }
+    fn unquote_string(&mut self, what: &str) -> Res<(String, Span)> {
+        let tok = self.cur();
+        if tok.kind != Kind::String { return self.err(what); }
+        self.pop();
+        let inner = &tok.text[1..tok.text.len() - 1];
+        let (mut out, mut chars) = (String::with_capacity(inner.len()), inner.chars());
+        while let Some(c) = chars.next() {
+            if c == '\\' {
+                match chars.next() {
+                    Some('\\') => out.push('\\'), Some('"') => out.push('"'),
+                    Some('n') => out.push('\n'), Some('t') => out.push('\t'), Some('r') => out.push('\r'),
+                    Some(_) | None => return Err(diag(Code::E001, tok.span, "invalid escape in string literal", "use valid string escapes")),
+                }
+            } else { out.push(c); }
+        }
+        if out.is_empty() { return Err(diag(Code::E001, tok.span, format!("{what} cannot be empty"), "supply a relative .wgsl path")); }
+        Ok((out, tok.span))
+    }
+    fn resources(&mut self, keyword: &str) -> Res<(Vec<Ident>, Vec<ResourceView>, Vec<ResourceAlias>)> {
+        if !self.eat(keyword) { return Ok((vec![], vec![], vec![])); }
         self.expect("[")?;
-        let (mut names, mut views) = (vec![], vec![]);
+        let (mut names, mut views, mut aliases) = (vec![], vec![], vec![]);
         while !self.eat("]") {
+            let index = names.len();
             let start = self.cur().span;
             if self.is("view") && self.peek_is(1, "(") {
                 self.pop(); self.expect("(")?;
@@ -237,12 +266,13 @@ impl<'src> Parser<'src, '_> {
                 let offset = self.expr(0)?; self.expect(",")?;
                 let size = self.expr(0)?;
                 let end = self.cur().span; self.expect(")")?;
-                views.push(ResourceView { index: names.len(), table: table.clone(), offset, size, span: start.to(end) });
+                views.push(ResourceView { index, table: table.clone(), offset, size, span: start.to(end) });
                 names.push(table);
             } else { names.push(self.reference()?); }
+            if self.eat("as") { aliases.push(ResourceAlias { index, global: self.ident()? }); }
             if !self.eat(",") { self.expect("]")?; break; }
         }
-        Ok((names, views))
+        Ok((names, views, aliases))
     }
     fn integer(&mut self) -> Res<u32> {
         let t = self.cur();
@@ -328,6 +358,9 @@ impl<'src> Parser<'src, '_> {
             return Ok(Item::Check(fn_decl(name, params, ret, body)));
         }
         if self.eat("use") {
+            if self.is("wgsl") && self.tokens.get(self.at + 1).is_some_and(|t| t.kind == Kind::String) {
+                return self.parse_use_wgsl(start);
+            }
             let mut path = vec![self.ident()?];
             let binding = loop {
                 if !self.eat("::") { break ImportBinding::Module(self.eat("as").then(|| self.ident()).transpose()?); }
@@ -343,6 +376,33 @@ impl<'src> Parser<'src, '_> {
         }
         Err(diag(Code::E404, start, format!("unsupported module item `{}`", self.cur().text),
             "declare a v1 item or put row generation inside build { ... }"))
+    }
+
+    fn parse_wgsl_with(&mut self) -> Res<Vec<(Ident, String, Span)>> {
+        let mut out = Vec::new();
+        loop {
+            let sub = self.ident()?;
+            self.expect("=")?;
+            let (path, span) = self.unquote_string("a WGSL substitution path")?;
+            out.push((sub, path, span));
+            if !self.eat(",") || self.is("as") || self.is("override") || self.is(";") || self.is("") { break; }
+        }
+        Ok(out)
+    }
+
+    fn parse_use_wgsl(&mut self, start: Span) -> Res<Item> {
+        self.expect("wgsl")?;
+        let (path, path_span) = self.unquote_string("a WGSL file path")?;
+        let mut with = if self.eat("with") { self.parse_wgsl_with()? } else { vec![] };
+        self.expect("as")?;
+        let alias = self.ident()?;
+        if with.is_empty() && self.eat("with") { with = self.parse_wgsl_with()?; }
+        let overrides = if self.eat("override") {
+            self.expect("{")?;
+            self.fields("}")?
+        } else { vec![] };
+        let span = start.to(self.tokens[self.at - 1].span);
+        Ok(Item::Use(Import { path: vec![], binding: ImportBinding::Wgsl(Box::new(WgslUse { path, path_span, alias, with, overrides })), span }))
     }
 
     fn skip_header_newlines(&mut self) { while self.cur().kind == Kind::Newline { self.pop(); } }
@@ -477,6 +537,80 @@ impl<'src> Parser<'src, '_> {
         Ok(ScheduleItem::BuildIf { cond, then, otherwise, span: start.to(self.tokens[self.at - 1].span) })
     }
 
+    fn parse_fuse_policy(&mut self, allow_bare: bool) -> Res<FusePolicyHint> {
+        let has_at = self.eat("@");
+        if !has_at && !allow_bare { return Ok(FusePolicyHint::Auto); }
+        let policy = match self.cur().text {
+            "tile" => { self.pop(); FusePolicyHint::Tile }
+            "compute" => { self.pop(); FusePolicyHint::Compute }
+            "no_fuse" => { self.pop(); FusePolicyHint::NoFuse }
+            _ if has_at => return self.err("`tile`, `compute`, or `no_fuse` after `@`"),
+            _ => FusePolicyHint::Auto,
+        };
+        Ok(policy)
+    }
+
+    fn parse_fuse(&mut self, start: Span) -> Res<ScheduleItem> {
+        let policy = self.parse_fuse_policy(true)?;
+        let mut output = if self.eat("->") { Some(self.reference()?) } else { None };
+        self.skip_header_newlines();
+        let mut determinism = if self.is("nondet") { Some(self.parse_determinism()?) } else { None };
+        self.skip_header_newlines();
+        let mut trig = None;
+        self.eat_trigger(&mut trig)?; self.skip_header_newlines();
+        if determinism.is_none() && self.is("nondet") { determinism = Some(self.parse_determinism()?); self.skip_header_newlines(); }
+        self.expect("{")?; self.seps();
+        let mut stmts = vec![];
+        while !self.eat("}") {
+            let stmt_start = self.cur().span;
+            let bind = if self.eat("let") {
+                let b = self.ident()?;
+                self.expect("=")?;
+                Some(b)
+            } else if self.cur().kind == Kind::Word && self.peek_is(1, "=") {
+                let sink = self.ident()?;
+                self.expect("=")?;
+                if output.replace(sink.clone()).is_some() {
+                    return Err(diag(Code::E011, sink.span, "duplicate output target in fuse block", "specify the sink target once via `-> Target` or final assignment"));
+                }
+                None
+            } else {
+                None
+            };
+            let paren = self.eat("(");
+            let first = self.reference()?;
+            let input = if self.eat("+") {
+                let mut ids = vec![first, self.reference()?];
+                while self.eat("+") { ids.push(self.reference()?); }
+                FuseInput::Add(ids)
+            } else {
+                FuseInput::Target(first)
+            };
+            if paren { self.expect(")")?; }
+            let mut stages = vec![];
+            while self.eat("|>") {
+                let st_start = self.cur().span;
+                let st_policy = self.parse_fuse_policy(false)?;
+                let callee = self.reference()?;
+                let args = if self.is("(") { self.expect("(")?; self.list(")", true)? } else { vec![] };
+                let st_end = self.tokens[self.at - 1].span;
+                stages.push(FuseStage { callee, args, policy: st_policy, span: st_start.to(st_end) });
+            }
+            stmts.push(FuseStmt { bind, input, stages, span: stmt_start.to(self.tokens[self.at - 1].span) });
+            self.end()?;
+        }
+        self.eat_trigger(&mut trig)?;
+        let (clock, trigger) = Self::split_trigger(trig);
+        let span = start.to(self.tokens[self.at - 1].span);
+        Ok(ScheduleItem::Pass(PassDecl {
+            label: named(&format!("fuse_{}_{}", start.file, start.lo), start),
+            verb: named("fuse", start),
+            call_site: None, args: vec![], body: vec![], resources: None,
+            clock, trigger, determinism, repeat: None,
+            fuse: Some(Box::new(FuseBlock { policy, output, stmts, span })),
+        }))
+    }
+
     fn schedule_item(&mut self) -> Res<ScheduleItem> {
         let start = self.cur().span;
         if self.is("for") {
@@ -521,9 +655,10 @@ impl<'src> Parser<'src, '_> {
             return Ok(ScheduleItem::Pass(PassDecl {
                 label: named(&format!("repeat_{}_{}", start.file, start.lo), start), verb: named("repeat", start),
                 call_site: None, args: vec![], body: vec![], resources: None, clock, trigger, determinism: None,
-                repeat: Some(Box::new(RepeatDecl { count, cond, var, passes, items, span })),
+                repeat: Some(Box::new(RepeatDecl { count, cond, var, passes, items, span })), fuse: None,
             }));
         }
+        if self.is("fuse") && !self.peek_is(1, "(") { self.pop(); return self.parse_fuse(start); }
         let explicit = self.eat("pass");
         let verb = self.reference()?;
         let (mut args, mut body, mut resources, mut determinism, mut trig) = (vec![], vec![], None, None, None);
@@ -531,12 +666,12 @@ impl<'src> Parser<'src, '_> {
             self.skip_header_newlines();
             if self.is("nondet") { determinism = Some(self.parse_determinism()?); self.skip_header_newlines(); }
             self.eat_trigger(&mut trig)?; self.skip_header_newlines();
-            let (reads, read_views) = self.resources("reads")?; self.skip_header_newlines();
-            let (writes, write_views) = self.resources("writes")?; self.skip_header_newlines();
+            let (reads, read_views, read_aliases) = self.resources("reads")?; self.skip_header_newlines();
+            let (writes, write_views, write_aliases) = self.resources("writes")?; self.skip_header_newlines();
             if determinism.is_none() && self.is("nondet") { determinism = Some(self.parse_determinism()?); self.skip_header_newlines(); }
             self.eat_trigger(&mut trig)?; self.skip_header_newlines();
             let (pass_block, tiers) = self.pass_body()?;
-            resources = Some(PassResources { reads, writes, read_views, write_views, body: pass_block, tiers });
+            resources = Some(PassResources { reads, writes, read_views, write_views, read_aliases, write_aliases, body: pass_block, tiers });
         } else {
             args = self.args()?;
             if self.eat("{") {
@@ -546,7 +681,7 @@ impl<'src> Parser<'src, '_> {
         }
         self.eat_trigger(&mut trig)?;
         let (clock, trigger) = Self::split_trigger(trig);
-        Ok(ScheduleItem::Pass(PassDecl { label: verb.clone(), verb, call_site: None, args, body, resources, clock, trigger, determinism, repeat: None }))
+        Ok(ScheduleItem::Pass(PassDecl { label: verb.clone(), verb, call_site: None, args, body, resources, clock, trigger, determinism, repeat: None, fuse: None }))
     }
 
     fn schedule(&mut self) -> Res<ScheduleDecl> {
@@ -1294,10 +1429,14 @@ impl<'src> Parser<'src, '_> {
     }
 
     fn fields(&mut self, end: &str) -> Res<Vec<(Ident, Expr)>> {
+        self.fields_with_spread(end, end == ")")
+    }
+
+    fn fields_with_spread(&mut self, end: &str, allow_spread: bool) -> Res<Vec<(Ident, Expr)>> {
         self.seps();
         let (mut fs, mut spreading) = (vec![], false);
         while !self.eat(end) {
-            let n = if end == ")" && self.is("..") {
+            let n = if allow_spread && self.is("..") {
                 spreading = true;
                 named("..", self.pop().span)
             } else {
@@ -1311,6 +1450,17 @@ impl<'src> Parser<'src, '_> {
             self.seps();
         }
         Ok(fs)
+    }
+
+    fn looks_like_struct_lit(&self) -> bool {
+        if !self.is("{") || self.before_block.is_some() { return false; }
+        let mut i = self.at + 1;
+        while self.tokens.get(i).is_some_and(|t| t.text == ";") { i += 1; }
+        match self.tokens.get(i) {
+            Some(t) if t.text == "}" || t.text == ".." => true,
+            Some(t) if t.kind == Kind::Word => self.tokens.get(i + 1).is_some_and(|n| n.text == ":"),
+            Some(_) | None => false,
+        }
     }
 
     fn emit(&mut self, bind: Option<Ident>, span: Span) -> Res<Stmt> {
@@ -1391,7 +1541,7 @@ impl<'src> Parser<'src, '_> {
     }
 
     fn map(&mut self, name: Ident) -> Res<Stmt> {
-        let head = self.expr(0)?;
+        let head = self.expr(1)?;
         let mut stages = vec![];
         while self.eat("|>") {
             let mut op = self.ident()?;
@@ -1477,6 +1627,14 @@ impl<'src> Parser<'src, '_> {
             self.pop();
             let b = self.expr(bp)?;
             a = self.node(sp.to(b.span), ExprKind::Binary(op, Box::new(a), Box::new(b)));
+        }
+        while min == 0 && self.eat("|>") {
+            let mut callee = self.reference()?;
+            let mut args = if self.is("(") { self.args()? } else { vec![] };
+            let end = self.tokens[self.at - 1].span;
+            args.insert(0, Arg { name: None, value: a });
+            if let Some(resolved) = self.kind_helpers.get(&callee.name) { callee.name = resolved.clone(); }
+            a = self.node(sp.to(end), ExprKind::Call { callee, args });
         }
         Ok(a)
     }
@@ -1585,15 +1743,18 @@ impl<'src> Parser<'src, '_> {
         if self.eat("(") { let e = self.expr(0)?; self.expect(")")?; return Ok(e); }
         if self.eat("[") {
             let args = self.list("]", false)?;
-            let ty = if self.eat("@") {
-                TyExpr::Geo(Geo::Pt, self.space()?)
-            } else {
-                match args.len() {
-                    2 => ty("vec2f", span), 3 => ty("vec3f", span), 4 => ty("vec4f", span),
-                    _ => return self.err("two to four vector components"),
-                }
-            };
-            return Ok(self.node(span, ExprKind::Ctor { ty, args }));
+            let end = self.tokens[self.at - 1].span;
+            if self.eat("@") {
+                let space = self.space()?;
+                return Ok(self.node(span.to(space.span), ExprKind::Ctor { ty: TyExpr::Geo(Geo::Pt, space), args }));
+            }
+            if args.is_empty() { return self.err("at least one array or vector element"); }
+            if let Some(arg) = args.iter().find(|a| a.name.is_some()) {
+                return Err(diag(Code::E001, arg.value.span, "bracket literal elements must be positional", "remove the label"));
+            }
+            let count = u32::try_from(args.len()).map_err(|_| diag(Code::E001, span, "array literal too large", "use fewer elements"))?;
+            let arr_ty = TyExpr::Array(Box::new(ty(BRACKET_ARRAY, span)), count, span.to(end));
+            return Ok(self.node(span.to(end), ExprKind::Ctor { ty: arr_ty, args }));
         }
         if self.cur().kind == Kind::Number {
             let s = self.pop().text.to_owned();
@@ -1616,13 +1777,15 @@ impl<'src> Parser<'src, '_> {
         if self.is("(") {
             self.expect("(")?;
             let mut args = self.list(")", true)?;
-            if matches!(n.name.as_str(), "p3" | "v3") && self.eat("@") {
+            if matches!(n.name.as_str(), "p3" | "v3" | "d3" | "n3") && self.eat("@") {
                 if args.is_empty() || args.iter().any(|arg| arg.name.is_some()) {
                     return self.err("positional point or vector components");
                 }
                 let mut space = self.space()?;
                 space.var |= self.maps.contains(&space.name);
-                let geo = if n.name == "p3" { Geo::Pt } else { Geo::Vec };
+                let geo = match n.name.as_str() {
+                    "p3" => Geo::Pt, "v3" => Geo::Vec, "d3" => Geo::Dir, _ => Geo::Norm,
+                };
                 return Ok(self.node(span.to(space.span), ExprKind::Ctor { ty: TyExpr::Geo(geo, space), args }));
             }
             if self.module.items.iter().any(|i| matches!(i, Item::Scan(sc) if sc.name.name == n.name)) {
@@ -1646,6 +1809,15 @@ impl<'src> Parser<'src, '_> {
                 return Ok(self.node(span, ExprKind::Binary(op, Box::new(lhs), Box::new(rhs))));
             }
             return Ok(self.node(span, ExprKind::Call { callee: n, args }));
+        }
+        if n.name.rsplit("::").next().is_some_and(|s| s.as_bytes().first().is_some_and(u8::is_ascii_uppercase))
+            && self.looks_like_struct_lit()
+        {
+            self.expect("{")?;
+            let fields = self.fields_with_spread("}", true)?;
+            let end = self.tokens[self.at - 1].span;
+            let args = fields.into_iter().map(|(label, value)| Arg { name: Some(label), value }).collect();
+            return Ok(self.node(span.to(end), ExprKind::Call { callee: n, args }));
         }
         if self.maps.contains(&n.name) && !self.is(".") {
             return Err(diag(Code::E106, n.span, "a map is not a point", "use its .p, .pt(...), .in(...) or .out(...) member"));

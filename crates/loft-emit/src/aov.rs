@@ -6,8 +6,7 @@ impl std::str::FromStr for Aov {
     type Err = &'static str;
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         Ok(match value {
-            "beauty" => Self::Beauty, "albedo" => Self::Albedo, "normal" => Self::Normal, "depth" => Self::Depth,
-            "id" => Self::Id, "sdf_steps" => Self::SdfSteps, "lipschitz_ratio" => Self::LipschitzRatio, "overdraw" => Self::Overdraw,
+            "beauty" => Self::Beauty, "albedo" => Self::Albedo, "normal" => Self::Normal, "depth" => Self::Depth, "id" => Self::Id, "sdf_steps" => Self::SdfSteps, "lipschitz_ratio" => Self::LipschitzRatio, "overdraw" => Self::Overdraw,
             _ => return Err("expected beauty, albedo, normal, depth, id, sdf_steps, lipschitz_ratio or overdraw"),
         })
     }

@@ -5,11 +5,6 @@ pub(super) fn indexed_grid<'a>(p: &Prog<'a>, query: &'a FnDecl, nu: u32, nv: u32
     refs.block(&query.body, &mut local);
     if refs.names.iter().any(|(n, _)| *n == query.params[0].name.name) { return String::new(); }
     let (functions, constants) = reachable(p, &[query], &[]);
-    if constants.iter().any(|n| p.runtime_constant(n)) || std::iter::once(query).chain(functions).any(|f| {
-        let refs = References::function(f);
-        f.raw.is_some() || refs.names.iter().any(|(n, _)| *n == "time")
-            || refs.calls.iter().any(|c| matches!(c.name.as_str(), "sun_color" | "sky_zenith" | "sky_horizon" | "has_sky"))
-    }) { return String::new(); }
-    let cols = nu + 1;
-    format!("\n@vertex fn vs_grid(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VsOut {{\nlet r = visible[kp.base + ii];\nif r == LOFT_EMPTY {{ return VsOut(vec4f(2.0, 2.0, 2.0, 1.0), vec2f(0.0), r); }}\nlet uv = vec2(f32(vi % {cols}u) / {nu}.0, f32(vi / {cols}u) / {nv}.0);\nlet row = load_row(r);\nlet wp = loft_xf_pt(loft_pose(row), q_surface(row, uv.x, uv.y));\nreturn VsOut(frame.view_proj * vec4<f32>(wp, 1.0), uv, r);\n}}\n")
+    if constants.iter().any(|n| p.runtime_constant(n)) || std::iter::once(query).chain(functions).any(|f| { let r = References::function(f); f.raw.is_some() || r.names.iter().any(|(n, _)| *n == "time") || r.calls.iter().any(|c| matches!(c.name.as_str(), "sun_color" | "sky_zenith" | "sky_horizon" | "has_sky")) }) { return String::new(); }
+    format!("\n@vertex fn vs_grid(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VsOut {{\nlet r = visible[kp.base + ii];\nif r == LOFT_EMPTY {{ return VsOut(vec4f(2.0, 2.0, 2.0, 1.0), vec2f(0.0), r); }}\nlet uv = vec2(f32(vi % {}u) / {nu}.0, f32(vi / {}u) / {nv}.0);\nlet row = load_row(r);\nlet wp = loft_xf_pt(loft_pose(row), q_surface(row, uv.x, uv.y));\nreturn VsOut(frame.view_proj * vec4<f32>(wp, 1.0), uv, r);\n}}\n", nu + 1, nu + 1)
 }

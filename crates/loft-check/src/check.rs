@@ -3,8 +3,6 @@
 //! E401/E402 on kind parameters, E403 stage-0 statements outside `comptime fn`, E404 kind code reading stage 0.
 //! Output: the type of every expression, by id.
 
-#[path = "kernel_units.rs"]
-mod kernel_units;
 use crate::Prog;
 use loft_builtins::{ArgShape, Builtin, BuiltinSpec, MotionClass, PolyRule, RetShape, SigRule, lookup};
 use loft_ir::{Code, Diag, ImageFormat, Res, Span};
@@ -24,8 +22,6 @@ pub struct Ck<'p, 'a> {
     pub(crate) hints: Option<&'p mut crate::infer::Hints>,
     kernel: Option<&'a KernelDecl>,
     atomic_writes: BTreeMap<String, Determinism>,
-    local_units: HashMap<Span, Dimension>,
-    expr_units: HashMap<u32, Dimension>,
     ownership: Option<(String, Vec<String>)>,
     /// A kind query is being checked: `K[i]` reads kind K's rows (laws declare `[K]` parameters instead).
     query: bool,
@@ -125,7 +121,41 @@ pub fn check(p: &Prog, types: &mut Vec<Ty>) -> Res<CheckedEffects> {
         if let Some(r) = &c.range { ck.range(r)?; }
         if let Some(ty) = &c.ty {
             let want = ck.resolve(ty, true)?;
-            ck.check_assign(&c.value, &t, &want)?;
+            if c.comptime && let Ty::Struct(sname) = &want && let Some(&(_, fields)) = p.structs.get(sname.as_str()) {
+                if c.range.is_some() {
+                    return Err(e003(c.name.span, "grouped `param` struct cannot carry a scalar range",
+                        "put `in lo..hi` ranges on the struct's fields instead of the whole param"));
+                }
+                for field in fields {
+                    let ft = ck.resolve(&field.ty, true)?;
+                    if !matches!(ft, Ty::F32 | Ty::VecN(2..=4)) {
+                        return Err(e003(field.ty.span(), format!("grouped `param` struct field `{}` has unsupported type `{ft}`", field.name.name),
+                            "use f, v2, v3/rgb, or v4 fields in a param struct"));
+                    }
+                }
+            }
+            ck.check_contextual(&c.value, &t, &want)?;
+        }
+    }
+    for w in p.wgsl_uses.values() {
+        ck.comptime = true;
+        ck.scopes = vec![HashMap::new()];
+        let mut seen = HashSet::new();
+        for (key, val) in &w.overrides {
+            if !seen.insert(&key.name) {
+                return Err(e011(key.span, format!("duplicate WGSL override `{}`", key.name), "specify each override once"));
+            }
+            let t = ck.expr(val)?;
+            if !matches!(t, Ty::F32 | Ty::U32 | Ty::I32 | Ty::Bool | Ty::AbstractInt) {
+                return Err(e003(val.span, format!("WGSL override `{}` must be a scalar f, u, i or bool, found {t}", key.name),
+                    "pass a scalar stage-0 expression"));
+            }
+            if let Some(abi) = p.wgsl_abis.get(w.alias.name.as_str())
+                && !abi.overrides.iter().any(|o| o == &key.name)
+            {
+                return Err(e011(key.span, format!("unknown WGSL override `{}` in `{}`", key.name, w.path),
+                    "name an `override` constant declared in the imported WGSL module"));
+            }
         }
     }
     for sc in p.scans.values() { ck.scan(sc)?; }
@@ -159,6 +189,19 @@ pub fn check(p: &Prog, types: &mut Vec<Ty>) -> Res<CheckedEffects> {
             }
             calls.calls.extend(crate::references::References::function(f).calls);
         }
+        if let Some(call) = calls.calls.iter().find(|c| {
+            let Some((alias, member)) = c.name.split_once("::") else { return false };
+            if !p.wgsl_uses.contains_key(alias) { return false; }
+            let det_ok = p.wgsl_abis.get(alias)
+                .and_then(|abi| abi.functions.iter().find(|f| f.name == member))
+                .is_some_and(|f| f.profile.det
+                    && f.profile.purity != loft_ir::wgsl_abi::WgslPurity::SideEffecting
+                    && !f.profile.reads_frame_clock);
+            !det_ok
+        }) {
+            return Err(e504(call.span, format!("deterministic operation reaches non-deterministic or impure WGSL function `{}`", call.name),
+                "mark the law or kernel `nondet`, or call a pure deterministic WGSL helper"));
+        }
         if let Some(call) = calls.calls.into_iter().find(|c| !p.fns.contains_key(c.name.as_str())
             && lookup(builtin_name(&c.name)).is_some_and(|spec| spec.motion_math == MotionClass::Unavailable))
         {
@@ -166,11 +209,18 @@ pub fn check(p: &Prog, types: &mut Vec<Ty>) -> Res<CheckedEffects> {
         }
     }
     for k in p.kinds.values() {
-        if let Some(trace) = k.query(QueryKind::Trace)
-            && let Some(f) = crate::references::proof_dependencies(p, trace).into_iter().find(|f| f.raw.is_some())
-        {
-            return Err(diag(Code::E211, f.name.span, "raw WGSL has no proven spatial Lipschitz bound",
-                "write the trace term in Loft or move it to the material"));
+        if let Some(trace) = k.query(QueryKind::Trace) {
+            let deps = crate::references::proof_dependencies(p, trace);
+            if let Some(f) = deps.iter().find(|f| f.raw.is_some()) {
+                return Err(diag(Code::E211, f.name.span, "raw WGSL has no proven spatial Lipschitz bound",
+                    "write the trace term in Loft or move it to the material"));
+            }
+            if let Some(call) = std::iter::once(trace).chain(deps).flat_map(|f| crate::references::References::function(f).calls)
+                .find(|c| c.name.split_once("::").is_some_and(|(a, _)| p.wgsl_uses.contains_key(a)))
+            {
+                return Err(diag(Code::E211, call.span, "imported WGSL function has no proven spatial Lipschitz bound",
+                    "write the trace term in Loft or move it to the material"));
+            }
         }
     }
     let mut effects = BTreeMap::new();
@@ -193,10 +243,43 @@ fn check_trigger(trigger: &ScheduleTrigger) -> Res<()> {
     Ok(())
 }
 
-fn check_pass_list(passes: &[PassDecl]) -> Res<()> {
+fn check_pass_list(p: &Prog<'_>, passes: &[PassDecl]) -> Res<()> {
     for pass in passes {
         if let Some(trig) = &pass.trigger { check_trigger(trig)?; }
-        if let Some(rep) = &pass.repeat { check_pass_list(&rep.passes)?; }
+        if let Some(rep) = &pass.repeat { check_pass_list(p, &rep.passes)?; }
+        if let Some(fuse) = &pass.fuse {
+            if fuse.stmts.is_empty() {
+                return Err(diag(Code::E520, fuse.span, "empty `fuse` block", "add at least one `|>` stage statement"));
+            }
+            let mut seen_binds = HashSet::new();
+            for (idx, stmt) in fuse.stmts.iter().enumerate() {
+                if let Some(bind) = &stmt.bind {
+                    if !seen_binds.insert(bind.name.as_str()) {
+                        return Err(e011(bind.span, format!("duplicate fuse binding `{}`", bind.name),
+                            "give each `let` binding in a fuse block a distinct name"));
+                    }
+                } else if idx + 1 < fuse.stmts.len() {
+                    return Err(diag(Code::E520, stmt.span, "intermediate fuse statement must bind a name",
+                        "write `let name = ...` for every statement before the final sink"));
+                }
+                if let FuseInput::Add(ids) = &stmt.input && ids.len() < 2 {
+                    return Err(diag(Code::E520, stmt.span, "additive fuse input needs at least two operands", "write `a + b`"));
+                }
+                for stage in &stmt.stages {
+                    if pass.is_det()
+                        && let Some((alias, member)) = stage.callee.name.split_once("::")
+                        && p.wgsl_uses.contains_key(alias)
+                        && p.wgsl_abis.get(alias)
+                            .and_then(|abi| abi.functions.iter().find(|f| f.name == member))
+                            .is_some_and(|f| !f.profile.det || f.profile.purity == loft_ir::wgsl_abi::WgslPurity::SideEffecting)
+                    {
+                        return Err(e504(stage.callee.span,
+                            format!("deterministic fuse block invokes non-deterministic or impure WGSL stage `{member}`"),
+                            "mark the fuse block `nondet(...)` or call a pure deterministic stage"));
+                    }
+                }
+            }
+        }
         let Some(resources) = &pass.resources else { continue };
         let Some((last, head)) = resources.tiers.split_last() else { continue };
         if !last.is_default {
@@ -223,7 +306,7 @@ fn check_pass_list(passes: &[PassDecl]) -> Res<()> {
 
 fn check_schedule_passes(p: &Prog<'_>) -> Res<()> {
     for bake in p.bakes.values() { if let Some(trig) = &bake.trigger { check_trigger(trig)?; } }
-    if let Some(sched) = p.schedule { check_pass_list(&sched.passes)?; }
+    if let Some(sched) = p.schedule { check_pass_list(p, &sched.passes)?; }
     Ok(())
 }
 
@@ -414,7 +497,6 @@ impl<'p, 'a> Ck<'p, 'a> {
         Self {
             p, types, scopes: vec![], comptime: false, stage: None, ret: Ty::Void, fresh: 0, sig_vars: vec![],
             hints: None, ownership: None, query: false, kernel: None, atomic_writes: BTreeMap::new(),
-            local_units: HashMap::new(), expr_units: HashMap::new(),
         }
     }
 
@@ -561,10 +643,50 @@ impl<'p, 'a> Ck<'p, 'a> {
         self.check_assign(e, actual, want)
     }
 
+    fn fits_contextual(&self, e: &Expr, from: &Ty, to: &Ty) -> bool {
+        if self.assignable(from, to, e.span).is_ok() { return true; }
+        if matches!(from, Ty::VecN(3)) && matches!(to, Ty::Geo(_, s) if !matches!(s, Space::Var(_)))
+            && (matches!(&e.kind, ExprKind::Ctor { ty: TyExpr::Name(n), .. } if n.name == "vec3f") || is_bracket_ctor(e))
+        {
+            return true;
+        }
+        if let Ty::Array(elem_ty, count) = to
+            && let ExprKind::Ctor { ty: TyExpr::Array(el, _, _), args } = &e.kind
+            && matches!(el.as_ref(), TyExpr::Name(n) if n.name == BRACKET_ARRAY)
+            && args.len() == *count as usize
+        {
+            return args.iter().all(|a| {
+                let a_ty = self.types.get(a.value.id as usize).unwrap_or(&Ty::Void);
+                self.fits_contextual(&a.value, a_ty, elem_ty)
+            });
+        }
+        false
+    }
+
     fn contextual(&mut self, e: &Expr, from: &Ty, to: &Ty) -> bool {
         if matches!(from, Ty::VecN(3)) && matches!(to, Ty::Geo(_, s) if !matches!(s, Space::Var(_)))
-            && matches!(&e.kind, ExprKind::Ctor { ty: TyExpr::Name(n), .. } if n.name == "vec3f")
+            && (matches!(&e.kind, ExprKind::Ctor { ty: TyExpr::Name(n), .. } if n.name == "vec3f") || is_bracket_ctor(e))
         {
+            self.set(e, to.clone());
+            return true;
+        }
+        if let Ty::Array(elem_ty, count) = to
+            && let ExprKind::Ctor { ty: TyExpr::Array(el, _, _), args } = &e.kind
+            && matches!(el.as_ref(), TyExpr::Name(n) if n.name == BRACKET_ARRAY)
+            && args.len() == *count as usize
+            && self.fits_contextual(e, from, to)
+        {
+            for a in args {
+                let a_ty = self.types.get(a.value.id as usize).cloned().unwrap_or(Ty::Void);
+                if matches!(elem_ty.as_ref(), Ty::F32 | Ty::I32 | Ty::U32) {
+                    self.coerce_match_int(&a.value, elem_ty);
+                }
+                if a_ty == Ty::AbstractInt && matches!(elem_ty.as_ref(), Ty::F32 | Ty::I32 | Ty::U32) {
+                    self.set(&a.value, (**elem_ty).clone());
+                } else {
+                    let _ = self.contextual(&a.value, &a_ty, elem_ty);
+                }
+            }
             self.set(e, to.clone());
             return true;
         }
@@ -660,12 +782,9 @@ impl<'p, 'a> Ck<'p, 'a> {
     }
 
     pub(crate) fn kernel(&mut self, k: &'a KernelDecl) -> Res<BTreeMap<String, Determinism>> {
-        self.local_units.clear();
-        self.expr_units.clear();
         for p in &k.f.params {
             if let Some(t) = &p.ty {
                 self.resolve(t, true)?;
-                self.local_units.insert(p.name.span, self.declared_unit(t));
             }
         }
         self.kernel = Some(k);
@@ -880,17 +999,21 @@ impl<'p, 'a> Ck<'p, 'a> {
                 let mut t = self.expr(value)?;
                 if let Some(ty) = ty {
                     let want = self.resolve(ty, false)?;
-                    self.check_assign(value, &t, &want)?;
+                    self.check_contextual(value, &t, &want)?;
                     t = want;
                 }
-                if self.kernel.is_some() {
-                    let dim = match ty {
-                        Some(t) => { let d = self.declared_unit(t); self.expect_unit(value, d)?; d }
-                        None => self.expr_units[&value.id],
-                    };
-                    self.local_units.insert(name.span, dim);
-                }
                 if t == Ty::AbstractInt { t = Ty::I32; }
+                if matches!(&t, Ty::Array(elem, _) if **elem == Ty::AbstractInt) {
+                    let Ty::Array(_, n) = t else { unreachable!() };
+                    t = Ty::Array(Box::new(Ty::I32), n);
+                    self.set(value, t.clone());
+                    if let ExprKind::Ctor { args, .. } = &value.kind {
+                        for a in args {
+                            self.coerce_match_int(&a.value, &Ty::I32);
+                            if self.types.get(a.value.id as usize) == Some(&Ty::AbstractInt) { self.set(&a.value, Ty::I32); }
+                        }
+                    }
+                }
                 self.bind(&name.name, Local { ty: t, mutable: *mutable, map: None, span: name.span });
             }
             Stmt::Assign { target, value, .. } => {
@@ -913,7 +1036,7 @@ impl<'p, 'a> Ck<'p, 'a> {
                 };
                 if indexed {
                     let (want, actual) = (self.expr(target)?, self.expr(value)?);
-                    return self.check_assign(value, &actual, &want);
+                    return self.check_contextual(value, &actual, &want);
                 }
                 let ExprKind::Name(n) = &target.kind else {
                     return Err(e003(target.span, "assignment needs a mutable local", "assign the whole variable or a mutable array element"));
@@ -926,8 +1049,7 @@ impl<'p, 'a> Ck<'p, 'a> {
                 }
                 self.set(target, l.ty.clone());
                 let t = self.expr(value)?;
-                self.assignable(&t, &l.ty, value.span)?;
-                if self.kernel.is_some() { self.expect_unit(value, self.local_units[&l.span])?; }
+                self.check_contextual(value, &t, &l.ty)?;
                 self.coerce_match_int(value, &l.ty);
             }
             Stmt::Map { name, head, stages } => self.map(name, head, stages)?,
@@ -938,7 +1060,7 @@ impl<'p, 'a> Ck<'p, 'a> {
                     return Ok(());
                 }
                 let want = self.ret.clone();
-                if let Some(e) = v { self.check_assign(e, &t, &want)?; } else { self.assignable(&t, &want, *span)?; }
+                if let Some(e) = v { self.check_contextual(e, &t, &want)?; } else { self.assignable(&t, &want, *span)?; }
             }
             Stmt::If { cond, then, otherwise } => {
                 let t = self.expr(cond)?;
@@ -1099,10 +1221,6 @@ impl<'p, 'a> Ck<'p, 'a> {
 
     fn expr(&mut self, e: &Expr) -> Res<Ty> {
         let t = self.expr_inner(e)?;
-        if self.kernel.is_some() {
-            let dim = self.kernel_unit(e)?;
-            self.expr_units.insert(e.id, dim);
-        }
         Ok(self.set(e, t))
     }
 
@@ -1115,6 +1233,10 @@ impl<'p, 'a> Ck<'p, 'a> {
                 self.expr_arm(body)
             }
             ExprKind::FiniteDiff { function, parameter, args } => {
+                if let Some((alias, member)) = function.name.split_once("::") && self.p.wgsl_uses.contains_key(alias) {
+                    return Err(diag(Code::E307, function.span, format!("cannot differentiate imported WGSL function `{member}`"),
+                        "differentiate a smooth Loft function or supply an explicit analytical derivative"));
+                }
                 let f = self.p.fns.get(function.name.as_str())
                     .ok_or_else(|| e011(function.span, "unknown differentiated function", "name a declared function"))?;
                 let param = if parameter.name.is_empty() { f.params.first() } else { f.params.iter().find(|p| p.name.name == parameter.name) }
@@ -1250,6 +1372,35 @@ impl<'p, 'a> Ck<'p, 'a> {
                 Ok(result)
             }
             ExprKind::Ctor { ty, args } => {
+                if let TyExpr::Array(elem_expr, _, _) = ty
+                    && matches!(elem_expr.as_ref(), TyExpr::Name(n) if n.name == BRACKET_ARRAY)
+                {
+                    let ts: Vec<Ty> = args.iter().map(|a| self.expr(&a.value)).collect::<Res<_>>()?;
+                    if (2..=4).contains(&args.len()) && components(&ts, args.len() as u8, e.span).is_ok() {
+                        for arg in args { self.coerce_match_int(&arg.value, &Ty::F32); }
+                        return Ok(Ty::VecN(args.len() as u8));
+                    }
+                    let Some((first, rest)) = ts.split_first() else {
+                        return Err(e003(e.span, "empty array literal", "supply at least one element"));
+                    };
+                    let mut elem_ty = first.clone();
+                    for (arg, actual) in args[1..].iter().zip(rest) {
+                        elem_ty = meet(&elem_ty, actual).ok_or_else(|| {
+                            e003(arg.value.span, format!("array elements have different types `{elem_ty}` and `{actual}`"),
+                                "give all elements in the array literal the same type")
+                        })?;
+                    }
+                    if matches!(elem_ty, Ty::Void | Ty::Map(..) | Ty::Table(_) | Ty::Bsdf | Ty::Verdict) {
+                        return Err(e003(e.span, format!("cannot build an array of `{elem_ty}`"), "use scalar, vector, point, or struct elements"));
+                    }
+                    if matches!(elem_ty, Ty::F32 | Ty::I32 | Ty::U32) {
+                        for (arg, t) in args.iter().zip(&ts) {
+                            if *t == Ty::AbstractInt { self.set(&arg.value, elem_ty.clone()); }
+                            else { self.coerce_match_int(&arg.value, &elem_ty); }
+                        }
+                    }
+                    return Ok(Ty::Array(Box::new(elem_ty), args.len() as u32));
+                }
                 let target = self.resolve(ty, false)?;
                 let ts: Vec<Ty> = args.iter().map(|a| self.expr(&a.value)).collect::<Res<_>>()?;
                 if let Ty::Xform(a, b) = &target {
@@ -1266,6 +1417,16 @@ impl<'p, 'a> Ck<'p, 'a> {
                         Err(e104(e.span, "a frame is built from its origin and three directions in its space",
                             format!("write `Frame[{sp}](origin, tangent, normal, binormal)`")))
                     };
+                }
+                if let Ty::Array(elem_ty, count) = &target {
+                    if args.len() != *count as usize {
+                        return Err(e003(e.span, format!("expected {count} array element(s), got {}", args.len()),
+                            "match the declared array length"));
+                    }
+                    for (arg, actual) in args.iter().zip(&ts) {
+                        self.check_contextual(&arg.value, actual, elem_ty)?;
+                    }
+                    return Ok(target);
                 }
                 let n = match &target {
                     Ty::VecN(n) => *n,
@@ -1373,9 +1534,6 @@ impl<'p, 'a> Ck<'p, 'a> {
 
     fn call(&mut self, callee: &Ident, args: &[Arg], span: Span) -> Res<Ty> {
         if let Some((_, fields)) = self.p.structs.get(callee.name.as_str()).copied() {
-            if !self.comptime {
-                return Err(e404(span, "record construction runs at build time", "construct the record in build code"));
-            }
             let types = args.iter().map(|arg| self.expr(&arg.value)).collect::<Res<Vec<_>>>()?;
             let bindings = bind_arguments(ParameterList::Struct(fields), args, span, |i| struct_fields(self.p, &types[i], args[i].value.span))?;
             for (field, binding) in fields.iter().zip(bindings) {
@@ -1392,12 +1550,14 @@ impl<'p, 'a> Ck<'p, 'a> {
                 .note(f.name.span, "shader entry declared here"));
         }
         let label = args.iter().find_map(|a| a.name.as_ref());
-        if let Some(a) = label && !function.is_some_and(|f| (f.comptime || self.comptime) && !f.attrs.iter().any(|a| a.name.name == "lobe")) {
-            if let Some(spread) = args.iter().find(|arg| arg.is_spread()) {
-                return Err(e003(spread.value.span, "record spreads require a user function call in build code",
-                    "move the call into a build block or pass its arguments by position"));
-            }
-            return Err(e405(a.span, "this function takes positional arguments", "pass by position, or use named arguments in a build function call"));
+        if let Some(spread) = args.iter().find(|arg| arg.is_spread())
+            && !function.is_some_and(|f| f.comptime || self.comptime)
+        {
+            return Err(e003(spread.value.span, "record spreads require a user function call in build code",
+                "move the call into a build block or pass its arguments by position"));
+        }
+        if let Some(a) = label && !function.is_some_and(|f| !f.attrs.iter().any(|a| a.name.name == "lobe")) {
+            return Err(e405(a.span, "this function takes positional arguments", "pass by position, or use named arguments in a user function call"));
         }
         let spec = lookup(builtin_name(&callee.name)).filter(|_| function.is_none() || label.is_none());
         if let Some(spec) = spec.filter(|s| s.sig == SigRule::Poly(PolyRule::TextureSample)) && function.is_none() {
@@ -1464,7 +1624,6 @@ impl<'p, 'a> Ck<'p, 'a> {
         if callee.name.starts_with(CSG_BUILTIN_PREFIX) && matches!(builtin_name(&callee.name), "min" | "max") {
             for (arg, actual) in args.iter().zip(&ts) {
                 self.check_assign(&arg.value, actual, &Ty::F32)?;
-                if self.kernel.is_some() { self.expect_unit(&arg.value, [0.0; 4])?; }
             }
             return Ok(Ty::F32);
         }
@@ -1481,6 +1640,31 @@ impl<'p, 'a> Ck<'p, 'a> {
         }
         if let Some(f) = function {
             return self.call_user(f, callee, args, &ts, label.is_some(), span);
+        }
+        if let Some((alias, member)) = callee.name.split_once("::") && self.p.wgsl_uses.contains_key(alias) {
+            if self.comptime {
+                return Err(e403(callee.span, format!("WGSL function `{member}` is GPU-only and cannot run in build / CPU evaluation"),
+                    "call it from a GPU fn, material, or pass instead"));
+            }
+            let Some(abi) = self.p.wgsl_abis.get(alias) else {
+                return Err(diag(Code::E701, callee.span, format!("WGSL module for `{member}` has no reflected ABI for direct Loft calls"),
+                    "invoke WGSL entry points via `dispatch`/`draw` or supply reflected WGSL ABIs"));
+            };
+            if let Some(sig) = abi.functions.iter().find(|f| f.name == member) {
+                if ts.len() != sig.params.len() {
+                    return Err(e003(span, format!("WGSL function `{member}` takes {} argument(s), got {}", sig.params.len(), ts.len()), "match the WGSL signature"));
+                }
+                for ((arg, actual), (_, want_w)) in args.iter().zip(&ts).zip(&sig.params) {
+                    let want = wgsl_scalar_to_ty(want_w);
+                    self.check_assign(&arg.value, actual, &want)?;
+                }
+                return Ok(sig.ret.as_ref().map_or(Ty::Void, wgsl_scalar_to_ty));
+            }
+            if let Some((_, reason)) = abi.skipped_functions.iter().find(|(n, _)| n == member) {
+                return Err(diag(Code::E701, callee.span, format!("WGSL function `{member}` cannot be called from Loft: {reason}"),
+                    "wrap it in a WGSL helper using Tier-1 types (f32, u32, i32, bool, vec2f, vec3f, vec4f)"));
+            }
+            return Err(e011(callee.span, format!("unknown WGSL function `{member}`"), "check the function name exported by the `.wgsl` file"));
         }
         if let Some(world) = crate::world::WorldCall::resolve(&callee.name, &ts, span)? {
             if matches!(world.query, crate::world::WorldQuery::Sky { .. }) { self.p.linked(callee.span, "sky_dome")?; }
@@ -1548,7 +1732,8 @@ impl<'p, 'a> Ck<'p, 'a> {
             return Err(e403(callee.span, format!("GPU code calls the stage-0 fn `{}`", callee.name),
                 "call it from a `build` block, or declare it as a regular `fn`").note(f.name.span, "declared `build fn` here"));
         }
-        let operands: Vec<_> = if f.comptime || has_label {
+        let has_default = f.params.iter().any(|p| p.default.is_some());
+        let operands: Vec<_> = if f.comptime || has_label || (has_default && args.len() < f.params.len()) {
             bind_arguments(ParameterList::Function(f), args, span, |i| struct_fields(self.p, &ts[i], args[i].value.span))?
                 .into_iter().zip(&f.params).map(|(b, prm)| self.operand(b, args, ts, prm.ty.as_ref())).collect::<Res<_>>()?
         } else {
@@ -1653,6 +1838,14 @@ impl<'p, 'a> Ck<'p, 'a> {
                 }
                 Err(e003(span, "subgroup_add takes one numeric scalar", "pass an f, i or u value"))
             }
+            WITH_NORMAL => {
+                let [normal, bsdf] = ts else {
+                    return Err(e003(span, "with_normal takes a normal and a Bsdf", "write with_normal(n2, bsdf)"));
+                };
+                self.assignable(normal, &Ty::VecN(3), sp[0])?;
+                self.assignable(bsdf, &Ty::Bsdf, sp[1])?;
+                Ok(Some(Ty::Bsdf))
+            }
             _ => Ok(None),
         }
     }
@@ -1745,6 +1938,16 @@ fn components(ts: &[Ty], n: u8, span: Span) -> Res<()> {
     else { Err(e003(span, format!("{total} components for a {n}-vector"), format!("pass {n} components or one scalar"))) }
 }
 
+fn wgsl_scalar_to_ty(t: &loft_ir::wgsl_abi::WgslScalarTy) -> Ty {
+    use loft_ir::wgsl_abi::WgslScalarTy as W;
+    match t {
+        W::Bool => Ty::Bool, W::F32 => Ty::F32, W::U32 => Ty::U32, W::I32 => Ty::I32,
+        W::Vec2F => Ty::VecN(2), W::Vec3F => Ty::VecN(3), W::Vec4F => Ty::VecN(4),
+        W::Array(elem, len) => Ty::Array(Box::new(wgsl_scalar_to_ty(elem)), *len),
+        W::Struct(name) => Ty::Struct(name.clone()),
+    }
+}
+
 fn num(t: &Ty) -> bool { matches!(t, Ty::F32 | Ty::U32 | Ty::I32 | Ty::AbstractInt) }
 
 /// The numeric type two operands meet at: an integer literal takes the other side's type.
@@ -1803,17 +2006,22 @@ fn binary(op: BinOp, a: &Ty, b: &Ty, _sa: Span, sb: Span, span: Span) -> Res<Ty>
     }
 }
 
+fn is_bracket_ctor(e: &Expr) -> bool {
+    matches!(&e.kind, ExprKind::Ctor { ty: TyExpr::Array(el, _, _), .. } if matches!(el.as_ref(), TyExpr::Name(n) if n.name == BRACKET_ARRAY))
+}
+
 const EMIT_EVENT: &str = "emit_event";
 const INSCATTER_JOINT: &str = "inscatter_joint";
 const ATOMIC_ADD: &str = "atomic_add";
 const GLOBAL_ID: &str = "global_id";
 const WORKGROUP_BARRIER: &str = "workgroup_barrier";
 const SUBGROUP_ADD: &str = "subgroup_add";
+const WITH_NORMAL: &str = "with_normal";
 pub fn builtin_names() -> impl Iterator<Item = &'static str> {
     loft_builtins::BUILTINS.iter()
         .filter(|spec| spec.sig != SigRule::Poly(PolyRule::Unchecked))
         .map(|spec| spec.name)
-        .chain([EMIT_EVENT, INSCATTER_JOINT, ATOMIC_ADD, GLOBAL_ID, WORKGROUP_BARRIER, SUBGROUP_ADD])
+        .chain([EMIT_EVENT, INSCATTER_JOINT, ATOMIC_ADD, GLOBAL_ID, WORKGROUP_BARRIER, SUBGROUP_ADD, WITH_NORMAL])
         .chain(crate::world::QUERY_ARITIES.iter().map(|&(name, _)| name))
 }
 
@@ -1932,7 +2140,6 @@ pub fn check_kernel_argument<'a>(p: &Prog<'a>, types: &mut Vec<Ty>, kernel: &'a 
     ck.scopes.push(HashMap::new());
     let (expected, actual) = (ck.resolve(ty, true)?, ck.expr(value)?);
     ck.assignable(&actual, &expected, value.span)?;
-    ck.expect_unit(value, ck.declared_unit(ty))?;
     ck.set(value, expected);
     Ok(())
 }

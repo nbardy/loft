@@ -3,11 +3,7 @@ use crate::error::*;
 use loft_ir::*;
 use std::collections::BTreeMap;
 
-pub enum Templates {
-    Clock,
-    Tables { offset: usize, main: TableId, variants: BTreeMap<PassId, TableId>, bytes: BTreeMap<TableId, Box<[u8]>> },
-}
-
+pub enum Templates { Clock, Tables { offset: usize, main: TableId, variants: BTreeMap<PassId, TableId>, bytes: BTreeMap<TableId, Box<[u8]>> } }
 impl Templates {
     pub fn new(b: &Bundle, size: usize) -> Result<Self> {
         let Some(f) = &b.resources.frame else { return Ok(Self::Clock) };
@@ -20,7 +16,6 @@ impl Templates {
         }).collect::<Result<_>>()?;
         Ok(Self::Tables { offset, main: f.main, variants: f.variants.iter().copied().collect(), bytes })
     }
-
     pub fn change(&self, id: PassId, previous: &mut Option<TableId>, time: f32) -> Option<Vec<u8>> {
         let Self::Tables { offset, main, variants, bytes } = self else { return None };
         let table = variants.get(&id).unwrap_or(main);

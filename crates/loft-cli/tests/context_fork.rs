@@ -23,7 +23,7 @@ fn context_is_compact_and_every_loft_fence_checks() {
     assert_eq!(context, stdout(run(root, &["context", "--section", "core"])));
     let words = context.split_whitespace().count();
     assert!(words <= 1800, "default core context has {words} words");
-    assert!(context.starts_with("# Loft Core Spec (v1.5 + Execution v4)\n"));
+    assert!(context.starts_with("# Loft Core Spec (v2.1 + Execution v4)\n"));
     assert!(context.contains("loft spec [core|schedule|lighting|sdf|materials|audio|neural|cli]"));
     assert!(context.contains("loft context --section bandlimit|pbr|engines|styles|passes|geometry|sculpt|cull|motion|all"));
     assert!(context.contains("field_cinema"));
@@ -55,7 +55,7 @@ fn context_is_compact_and_every_loft_fence_checks() {
     assert!(context.contains("Types: f32 u32 i32"));
 
     let all = stdout(run(root, &["context", "--section", "all"]));
-    assert!(all.starts_with("# Loft Core Spec (v1.5 + Execution v4)\n"));
+    assert!(all.starts_with("# Loft Core Spec (v2.1 + Execution v4)\n"));
     assert!(all.contains("pub fn sphere[S](v:v3@S,r:f)->f\n"));
     assert!(all.contains("pub kind Sun@World(dir:d3@World,color:rgb)"));
     assert!(all.contains("pub schedule Realtime"));
@@ -147,4 +147,17 @@ build {{ emit Ball() }}
     assert_eq!(fs::read_to_string(&fork).unwrap(), edited);
     stdout(run(root, &["fork", "stdlib::engines::realtime", dest, "--force"]));
     assert_eq!(fs::read_to_string(&fork).unwrap(), stock);
+}
+
+#[test]
+fn sibling_imports_keep_their_bindings_after_relocation() {
+    let root = Path::new(ROOT);
+    let scratch = tempfile::tempdir().unwrap();
+    let dest = scratch.path().join("my_pipeline.loft");
+    stdout(run(root, &["fork", "post/pipeline", dest.to_str().unwrap()]));
+    let forked = fs::read_to_string(&dest).unwrap();
+    assert!(!forked.contains("\nuse self::"), "expected all sibling imports rebased:\n{forked}");
+    assert!(forked.contains("use stdlib::post::looks::{PostPipelineRow}"));
+    assert!(forked.contains("use stdlib::post::lut3d::{Lut3dRow}"));
+    assert!(forked.contains("use stdlib::post::lut::{lut3d_pass}"));
 }

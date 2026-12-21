@@ -134,7 +134,7 @@ pub fn scan<'a>(file: u16, source: &'a str, mut push: impl FnMut(Lex<'a>)) -> Re
             kind = Kind::Raw;
             island = false;
         } else if lexer.slice() == "wgsl" {
-            island = true;
+            island = next_is_lparen(lexer.remainder());
         }
         let text = lexer.slice();
         match text {
@@ -157,6 +157,17 @@ pub fn scan<'a>(file: u16, source: &'a str, mut push: impl FnMut(Lex<'a>)) -> Re
     }
     push(Lex { kind: Kind::End, text: "", span: span(source.len(), source.len()) });
     Ok(())
+}
+
+fn next_is_lparen(mut s: &str) -> bool {
+    loop {
+        s = s.trim_start_matches(|c: char| matches!(c, ' ' | '\t' | '\r' | '\n'));
+        if let Some(rest) = s.strip_prefix('#') {
+            s = rest.split_once('\n').map_or("", |(_, tail)| tail);
+        } else {
+            return s.starts_with('(');
+        }
+    }
 }
 
 fn raw_end(text: &str) -> Option<usize> {

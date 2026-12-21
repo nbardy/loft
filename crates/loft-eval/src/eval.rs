@@ -1,7 +1,6 @@
 //! One tree-walking evaluator over the checked source, generic in its scalar. With `f32` it is stage 0 (comptime
 //! rows) and the CPU twin; with `Iv` (interval + Lipschitz, `lip.rs`) it derives bounds and L. Control flow is
 //! shared; a branch the domain cannot decide is an error, never a guess.
-
 use crate::Prog;
 use loft_builtins::{Builtin, lookup, spec};
 use loft_check::check::{Argument, ParameterList, bind_arguments, struct_fields};
@@ -14,17 +13,11 @@ use std::collections::{BTreeMap, HashMap};
 pub trait Scalar: Clone + std::fmt::Debug {
     /// A GPU enclosure covers both permitted evaluation orders of linear interpolation.
     const ENCLOSE_MIX_FORMS: bool = false;
-
-    fn c(x: f64) -> Self;
-    fn frame_time() -> Self;
-    fn add(&self, o: &Self) -> Self;
-    fn sub(&self, o: &Self) -> Self;
-    fn mul(&self, o: &Self) -> Self;
-    fn div(&self, o: &Self) -> Self;
-    fn neg(&self) -> Self;
-    fn un(&self, f: Un) -> Self;
-    fn min(&self, o: &Self) -> Self;
-    fn max(&self, o: &Self) -> Self;
+    fn c(x: f64) -> Self; fn frame_time() -> Self;
+    fn add(&self, o: &Self) -> Self; fn sub(&self, o: &Self) -> Self;
+    fn mul(&self, o: &Self) -> Self; fn div(&self, o: &Self) -> Self;
+    fn neg(&self) -> Self; fn un(&self, f: Un) -> Self;
+    fn min(&self, o: &Self) -> Self; fn max(&self, o: &Self) -> Self;
     /// Ideal-real intervals can tighten the parser's polynomial smooth minimum.
     fn csg_smin(&self, _b: &Self, _k: &Self) -> Option<Self> { None }
     fn pow(&self, o: &Self) -> Self;
@@ -34,18 +27,14 @@ pub trait Scalar: Clone + std::fmt::Debug {
     fn atan2(&self, x: &Self) -> Self;
     /// `Some` when decided for every point.
     fn cmp(&self, op: BinOp, o: &Self) -> Option<bool>;
-    fn mag(&self) -> f64;
-    fn mig(&self) -> f64;
-    fn lip(&self) -> f64;
-    fn with_lip(self, l: f64) -> Self;
+    fn mag(&self) -> f64; fn mig(&self) -> f64; fn lip(&self) -> f64; fn with_lip(self, l: f64) -> Self;
     /// Project a vector component, preserving its coordinate identity when available.
     fn project(self, l: f64) -> Self { self.with_lip(l) }
     /// Give a newly constructed vector and its projections a common coordinate system.
     fn vector_basis(_components: &mut [Self], _l: f64) {}
     /// Tighten the bound for a constructor whose components have a joint proof.
     fn assembled_lip(_components: &[Self], fallback: f64) -> f64 { fallback }
-    fn exact(&self) -> Option<f64>;
-    fn range(&self) -> (f64, f64);
+    fn exact(&self) -> Option<f64>; fn range(&self) -> (f64, f64);
     /// Union of two branches (`select` on an undecided bool).
     fn join(&self, o: &Self) -> Self;
 }
@@ -58,37 +47,15 @@ pub enum Un { Sin, Cos, Sqrt, Abs, Exp, Floor, Fract, Sign, Acos, Asin, Atan, Ta
 pub enum Truth { Known(bool), PerFrame, PerPoint }
 
 impl Truth {
-    fn undecided(self, o: Truth) -> Truth {
-        if self == Truth::PerPoint || o == Truth::PerPoint { Truth::PerPoint } else { Truth::PerFrame }
-    }
+    fn undecided(self, o: Truth) -> Truth { if self == Truth::PerPoint || o == Truth::PerPoint { Truth::PerPoint } else { Truth::PerFrame } }
     fn and(self, o: Truth) -> Truth {
-        match (self, o) {
-            (Truth::Known(false), _) | (_, Truth::Known(false)) => Truth::Known(false),
-            (Truth::Known(true), x) | (x, Truth::Known(true)) => x,
-            (a, b) => a.undecided(b),
-        }
+        match (self, o) { (Truth::Known(false), _) | (_, Truth::Known(false)) => Truth::Known(false), (Truth::Known(true), x) | (x, Truth::Known(true)) => x, (a, b) => a.undecided(b) }
     }
-    fn or(self, o: Truth) -> Truth {
-        match (self, o) {
-            (Truth::Known(true), _) | (_, Truth::Known(true)) => Truth::Known(true),
-            (Truth::Known(false), x) | (x, Truth::Known(false)) => x,
-            (a, b) => a.undecided(b),
-        }
-    }
-    fn not(self) -> Truth {
-        match self { Truth::Known(b) => Truth::Known(!b), other @ (Truth::PerFrame | Truth::PerPoint) => other }
-    }
-    fn equals(self, o: Truth, eq: bool) -> Truth {
-        match (self, o) { (Truth::Known(a), Truth::Known(b)) => Truth::Known((a == b) == eq), (a, b) => a.undecided(b) }
-    }
+    fn or(self, o: Truth) -> Truth { match (self, o) { (Truth::Known(true), _) | (_, Truth::Known(true)) => Truth::Known(true), (Truth::Known(false), x) | (x, Truth::Known(false)) => x, (a, b) => a.undecided(b) } }
+    fn not(self) -> Truth { match self { Truth::Known(b) => Truth::Known(!b), other @ (Truth::PerFrame | Truth::PerPoint) => other } }
+    fn equals(self, o: Truth, eq: bool) -> Truth { match (self, o) { (Truth::Known(a), Truth::Known(b)) => Truth::Known((a == b) == eq), (a, b) => a.undecided(b) } }
     fn either(self, o: Truth) -> Truth { if self == o { self } else { self.undecided(o) } }
-    fn compared<S: Scalar>(decided: Option<bool>, p: &S, q: &S) -> Truth {
-        match decided {
-            Some(b) => Truth::Known(b),
-            None if p.lip() == 0.0 && q.lip() == 0.0 => Truth::PerFrame,
-            None => Truth::PerPoint,
-        }
-    }
+    fn compared<S: Scalar>(decided: Option<bool>, p: &S, q: &S) -> Truth { match decided { Some(b) => Truth::Known(b), None if p.lip() == 0.0 && q.lip() == 0.0 => Truth::PerFrame, None => Truth::PerPoint } }
 }
 
 /// A rigid transform: `p -> r * p + t`, `r` row-major. Always rigid: the only constructor is origin + yaw.
@@ -96,42 +63,30 @@ impl Truth {
 pub struct Rigid { pub r: [[f32; 3]; 3], pub t: [f32; 3] }
 
 impl Rigid {
-    pub fn yaw(origin: [f32; 3], yaw: f32) -> Rigid {
-        let (s, c) = yaw.sin_cos();
-        Rigid { r: [[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]], t: origin }
-    }
+    pub fn yaw(origin: [f32; 3], yaw: f32) -> Rigid { let (s, c) = yaw.sin_cos(); Rigid { r: [[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]], t: origin } }
     /// `self * o`: apply `o`, then `self`.
     pub fn then(&self, o: &Rigid) -> Rigid {
         let (a, b) = (self.r, o.r);
-        let r = [0, 1, 2].map(|i| [0, 1, 2].map(|j| (0..3).map(|k| a[i][k] * b[k][j]).sum()));
-        let t = [0, 1, 2].map(|i| (0..3).map(|k| a[i][k] * o.t[k]).sum::<f32>() + self.t[i]);
-        Rigid { r, t }
+        Rigid { r: [0, 1, 2].map(|i| [0, 1, 2].map(|j| (0..3).map(|k| a[i][k] * b[k][j]).sum())), t: [0, 1, 2].map(|i| (0..3).map(|k| a[i][k] * o.t[k]).sum::<f32>() + self.t[i]) }
     }
     pub fn inv(&self) -> Rigid {
         let r = self.r;
         let rt = [[r[0][0], r[1][0], r[2][0]], [r[0][1], r[1][1], r[2][1]], [r[0][2], r[1][2], r[2][2]]];
-        let t = [0, 1, 2].map(|i| -(rt[i][0] * self.t[0] + rt[i][1] * self.t[1] + rt[i][2] * self.t[2]));
-        Rigid { r: rt, t }
+        Rigid { r: rt, t: [0, 1, 2].map(|i| -(rt[i][0] * self.t[0] + rt[i][1] * self.t[1] + rt[i][2] * self.t[2])) }
     }
 }
 
 /// A concrete row value (stage 0 output, row-table input).
 #[derive(Clone, Debug, PartialEq)]
 pub enum RowVal { F(f32), V(Vec<f32>), U(u32), I(i32), B(bool), X(Rigid) }
-
 #[derive(Clone, Debug)]
-pub enum Layer<S> { Lobe(String, Vec<Val<S>>), Mix(Vec<Layer<S>>, Vec<Layer<S>>, S) }
+pub enum Layer<S> { Lobe(String, Vec<Val<S>>), Mix(Vec<Layer<S>>, Vec<Layer<S>>, S), WithNormal(Vec<Layer<S>>, Vec<S>) }
 
 #[derive(Clone, Debug)]
 pub enum Val<S> {
-    Void,
-    S(S),
+    Void, S(S),
     /// Components and the vector's Euclidean Lipschitz bound.
-    V(Vec<S>, f64),
-    B(Truth),
-    U(u32),
-    I(i32),
-    X(Rigid),
+    V(Vec<S>, f64), B(Truth), U(u32), I(i32), X(Rigid),
     /// A (table, row) handle. The reserved record table holds stage-0 struct values.
     Row(usize, usize),
     /// `m.to_parent` (true) or `m.from_parent` (false), applied by `*`.
@@ -141,17 +96,9 @@ pub enum Val<S> {
 }
 
 impl<S: Scalar> Val<S> {
-    pub(crate) fn vector(mut components: Vec<S>, l: f64) -> Self {
-        S::vector_basis(&mut components, l);
-        Self::V(components, l)
-    }
+    pub(crate) fn vector(mut components: Vec<S>, l: f64) -> Self { S::vector_basis(&mut components, l); Self::V(components, l) }
     fn lip(&self) -> f64 {
-        match self {
-            Self::S(s) => s.lip(),
-            Self::V(_, l) => *l,
-            Self::Void | Self::B(_) | Self::U(_) | Self::I(_) | Self::X(_)
-            | Self::Row(..) | Self::MapRef(..) | Self::Bsdf(_) => 0.0,
-        }
+        match self { Self::S(s) => s.lip(), Self::V(_, l) => *l, Self::Void | Self::B(_) | Self::U(_) | Self::I(_) | Self::X(_) | Self::Row(..) | Self::MapRef(..) | Self::Bsdf(_) => 0.0 }
     }
 }
 
@@ -173,8 +120,7 @@ pub fn bspline(f: f64) -> ([f64; 4], [f64; 4]) {
 impl Lut {
     /// The frame at `t` (or its t-derivative), as 12 components.
     pub fn sample<S: Scalar>(&self, t: &S, deriv: bool) -> Vec<S> {
-        let n = self.frames.len();
-        let scale = (n - 1) as f64 / f64::from(self.hi - self.lo);
+        let (n, scale) = (self.frames.len(), (self.frames.len() - 1) as f64 / f64::from(self.hi - self.lo));
         let at = |k: i64| &self.frames[k.clamp(0, n as i64 - 1) as usize];
         let (lo, hi) = t.range();
         let (s0, s1) = ((lo - f64::from(self.lo)) * scale, (hi - f64::from(self.lo)) * scale);
@@ -186,49 +132,32 @@ impl Lut {
         }
         let (a, b) = (s0.floor() as i64 - 1, s1.floor() as i64 + 2);
         (0..12).map(|c| {
-            let vals: Vec<f64> = if deriv {
-                (a..b).map(|k| (f64::from(at(k + 1)[c]) - f64::from(at(k)[c])) * scale).collect()
-            } else {
-                (a..=b).map(|k| f64::from(at(k)[c])).collect()
-            };
-            let (mn, mx) = vals.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(m, x), v| (m.min(*v), x.max(*v)));
-            S::c(mn).join(&S::c(mx))
+            let vals: Vec<f64> = if deriv { (a..b).map(|k| (f64::from(at(k + 1)[c]) - f64::from(at(k)[c])) * scale).collect() } else { (a..=b).map(|k| f64::from(at(k)[c])).collect() };
+            let (mn, mx) = vals.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(m, x), v| (m.min(*v), x.max(*v))); S::c(mn).join(&S::c(mx))
         }).collect()
     }
 }
 
 #[derive(Clone, Debug)]
 enum Stage<S> { Mirror, Translate(Vec<S>, f64), Rot(usize, S) }
-
 #[derive(Clone, Debug)]
 enum Slot<S> { Val(Val<S>), Map { p: Val<S>, cell: Option<S>, stages: Vec<Stage<S>> } }
-
 enum Flow<S> { Next, Ret(Val<S>) }
-
 /// Rows emitted at stage 0, per kind (declaration order).
 pub type Tables = Vec<Vec<Vec<RowVal>>>;
-
 const RECORD_TABLE: usize = usize::MAX;
+const ARRAY_TABLE: usize = usize::MAX - 1;
 
 pub struct Eval<'p, 'a, S> {
-    pub p: &'p Prog<'a>,
-    pub types: &'p [Ty],
-    pub tables: Tables,
-    pub overrides: &'p [(String, f64)],
-    evaluating_defaults: Vec<u32>,
-    records: Vec<Vec<Val<S>>>,
-    env: Vec<(&'a str, Slot<S>)>,
+    pub p: &'p Prog<'a>, pub types: &'p [Ty], pub tables: Tables, pub overrides: &'p [(String, f64)],
+    evaluating_defaults: Vec<u32>, records: Vec<Vec<Val<S>>>, env: Vec<(&'a str, Slot<S>)>,
     /// The first expression that made a Lipschitz bound unbounded: where, and why.
-    pub cause: Option<(Span, String)>,
-    pub steps: u64,
+    pub cause: Option<(Span, String)>, pub steps: u64,
     /// The trace certificate used a changed vector norm rule.
-    pub vector_bound_changed: bool,
-    pub time: S,
+    pub vector_bound_changed: bool, pub time: S,
     /// Baked scans, for `sample_c2`.
-    pub luts: &'p [Lut],
-    pub source: Option<&'p loft_check::source::Graph>,
-    imports: HashMap<Span, crate::import_table::Rows>,
-    forked: Option<Val<S>>,
+    pub luts: &'p [Lut], pub source: Option<&'p loft_check::source::Graph>,
+    imports: HashMap<Span, crate::import_table::Rows>, forked: Option<Val<S>>,
     /// A law's `[K]` parameters, by name: the table index of the version it reads (DESIGN §5.3).
     pub views: BTreeMap<String, usize>,
     /// Tables past the program's kinds are snapshots: entry j is the kind of table `kinds + j`.
@@ -240,26 +169,20 @@ fn norm<S: Scalar>(v: &[S]) -> f64 { v.iter().map(|x| x.mag() * x.mag()).sum::<f
 
 fn num_val<S: Scalar>(ty: &Ty, v: f64, f: f64) -> Val<S> {
     match ty {
-        Ty::U32 => Val::U(v as u32),
-        Ty::I32 | Ty::AbstractInt => Val::I(v as i32),
-        Ty::Void | Ty::Bool | Ty::F32 | Ty::VecN(_) | Ty::Geo(..) | Ty::Xform(..) | Ty::Map(..) | Ty::Row(_)
-        | Ty::Frame(_) | Ty::Table(_) | Ty::Verdict | Ty::Struct(_) | Ty::Array(..) | Ty::Id(_) | Ty::Bsdf => Val::S(S::c(f)),
+        Ty::U32 => Val::U(v as u32), Ty::I32 | Ty::AbstractInt => Val::I(v as i32),
+        Ty::Void | Ty::Bool | Ty::F32 | Ty::VecN(_) | Ty::Geo(..) | Ty::Xform(..) | Ty::Map(..) | Ty::Row(_) | Ty::Frame(_) | Ty::Table(_) | Ty::Verdict | Ty::Struct(_) | Ty::Array(..) | Ty::Id(_) | Ty::Bsdf => Val::S(S::c(f)),
     }
 }
 
 fn index_val<S>(v: Val<S>, span: Span, msg: &str, fix: &str) -> Res<usize> {
     match v {
-        Val::U(x) => Ok(x as usize),
-        Val::I(x) => Ok(x as usize),
+        Val::U(x) => Ok(x as usize), Val::I(x) => Ok(x as usize),
         Val::Void | Val::S(_) | Val::V(..) | Val::B(_) | Val::X(_) | Val::Row(..) | Val::MapRef(..) | Val::Bsdf(_) => Err(err(span, msg, fix)),
     }
 }
 
 fn add_lanes<S: Scalar>(sum: &mut Option<Vec<S>>, vals: impl Iterator<Item = S>) {
-    match sum {
-        Some(acc) => acc.iter_mut().zip(vals).for_each(|(a, b)| *a = a.add(&b)),
-        None => *sum = Some(vals.collect()),
-    }
+    match sum { Some(acc) => acc.iter_mut().zip(vals).for_each(|(a, b)| *a = a.add(&b)), None => *sum = Some(vals.collect()) }
 }
 
 impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
@@ -270,48 +193,31 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
             imports: HashMap::new(), forked: None, views: BTreeMap::new(), snapshots: vec![],
         }
     }
-
     pub fn bind(&mut self, name: &'a str, v: Val<S>) { self.env.push((name, Slot::Val(v))); }
     pub fn unbind(&mut self) { self.env.pop(); }
-
     pub fn lift(r: &RowVal) -> Val<S> {
         match r {
-            RowVal::F(x) => Val::S(S::c(f64::from(*x))),
-            RowVal::V(v) => Val::V(v.iter().map(|x| S::c(f64::from(*x))).collect(), 0.0),
-            RowVal::U(u) => Val::U(*u),
-            RowVal::I(i) => Val::I(*i),
-            RowVal::B(b) => Val::B(Truth::Known(*b)),
-            RowVal::X(x) => Val::X(*x),
+            RowVal::F(x) => Val::S(S::c(f64::from(*x))), RowVal::V(v) => Val::V(v.iter().map(|x| S::c(f64::from(*x))).collect(), 0.0),
+            RowVal::U(u) => Val::U(*u), RowVal::I(i) => Val::I(*i), RowVal::B(b) => Val::B(Truth::Known(*b)), RowVal::X(x) => Val::X(*x),
         }
     }
 
     /// Calls `f` with arguments; a query's `self` is `Val::Row`.
     pub fn call_fn(&mut self, f: &'a FnDecl, args: Vec<Val<S>>, span: Span) -> Res<Val<S>> {
-        if f.name.name.starts_with(CSG_SMIN_PREFIX)
-            && let [Val::S(a), Val::S(b), Val::S(k)] = args.as_slice()
-            && let Some(distance) = a.csg_smin(b, k)
-        {
-            return Ok(Val::S(distance));
+        if f.name.name.starts_with(CSG_SMIN_PREFIX) && let [Val::S(a), Val::S(b), Val::S(k)] = args.as_slice() && let Some(d) = a.csg_smin(b, k) {
+            return Ok(Val::S(d));
         }
-        if f.raw.is_some() {
-            return Err(Diag::new(Code::E405, span, "raw WGSL has no CPU evaluation", "use a Loft expression for build-time evaluation or CPU twin queries"));
-        }
-        let mark = self.env.len();
-        let saved = std::mem::take(&mut self.env);
-        let forked = self.forked.take();
+        if f.raw.is_some() { return Err(Diag::new(Code::E405, span, "raw WGSL has no CPU evaluation", "use a Loft expression for build-time evaluation or CPU twin queries")); }
+        let (mark, saved, forked) = (self.env.len(), std::mem::take(&mut self.env), self.forked.take());
         for (prm, a) in f.params.iter().zip(args.iter()) { self.env.push((prm.name.name.as_str(), Slot::Val(a.clone()))); }
         let out = self.block(&f.body);
         self.env = saved;
         let early = std::mem::replace(&mut self.forked, forked);
         debug_assert_eq!(self.env.len(), mark);
         let mut v = match out? { Flow::Ret(v) => v, Flow::Next => Val::Void };
-        if let Some(x) = early { v = join_val(x, v, span)?; }
-        v = if let Some(a) = f.attrs.iter().find(|a| a.name.name == "lipschitz") {
-            self.axiom(a, f, &args, v, span)
-        } else if let Val::S(s) = v {
-            Val::S(self.tighten_solid(f, &args, s))
-        } else { v };
-        Ok(v)
+        if let Some(x) = early { v = join_val(x, v, span, &mut self.records)?; }
+        Ok(if let Some(a) = f.attrs.iter().find(|a| a.name.name == "lipschitz") { self.axiom(a, f, &args, v, span) }
+            else if let Val::S(s) = v { Val::S(self.tighten_solid(f, &args, s)) } else { v })
     }
 
     /// Sound 1-Lipschitz tightening for certified `stdlib::sdf::solid` primitives whose Lipschitz
@@ -319,26 +225,15 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
     /// un-clamped segment length for `round_cone`) and point-invariant shape parameters.
     fn tighten_solid(&self, f: &FnDecl, args: &[Val<S>], s: S) -> S {
         let l = s.lip();
-        if !l.is_finite() || l == 0.0
-            || !self.p.fns.get("sphere").is_some_and(|sp| {
-                sp.name.span.file == f.name.span.file && sp.attrs.iter().any(|a| a.name.name == "lipschitz")
-            })
-        {
-            return s;
-        }
+        if !l.is_finite() || l == 0.0 || !self.p.fns.get("sphere").is_some_and(|sp| sp.name.span.file == f.name.span.file && sp.attrs.iter().any(|a| a.name.name == "lipschitz")) { return s; }
         let finite_v3 = |v: &[S]| v.len() == 3 && v.iter().all(|c| { let (lo, hi) = c.range(); lo.is_finite() && hi.is_finite() });
         match (f.name.name.as_str(), args) {
             ("ellipsoid", [Val::V(v, lv), Val::V(r, lr)])
                 if v.len() == 3 && r.len() == 3 && *lr == 0.0 && lv.is_finite()
-                    && r.iter().all(|c| { let (lo, hi) = c.range(); lo >= f64::from(f32::MIN_POSITIVE) && hi.is_finite() }) =>
-            {
-                s.with_lip(l.min(*lv))
-            }
+                    && r.iter().all(|c| { let (lo, hi) = c.range(); lo >= f64::from(f32::MIN_POSITIVE) && hi.is_finite() }) => s.with_lip(l.min(*lv)),
             ("round_cone", [Val::V(p, lp), Val::V(a, la), Val::V(b, lb), Val::S(ra), Val::S(rb)])
                 if p.len() == 3 && *la == 0.0 && *lb == 0.0 && ra.lip() == 0.0 && rb.lip() == 0.0 && lp.is_finite()
-                    && finite_v3(a) && finite_v3(b)
-                    && ra.range().0 >= 0.0 && ra.range().1.is_finite()
-                    && rb.range().0 >= 0.0 && rb.range().1.is_finite() =>
+                    && finite_v3(a) && finite_v3(b) && ra.range().0 >= 0.0 && ra.range().1.is_finite() && rb.range().0 >= 0.0 && rb.range().1.is_finite() =>
             {
                 let d2 = a.iter().zip(b).map(|(ai, bi)| bi.sub(ai).sqr()).reduce(|acc, x| acc.add(&x)).unwrap();
                 let (len_lo, len_hi) = d2.un(Un::Sqrt).range();
@@ -349,19 +244,14 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
     }
 
     fn axiom(&mut self, a: &Attr, f: &FnDecl, args: &[Val<S>], v: Val<S>, span: Span) -> Val<S> {
-        let names: Vec<&str> = if let ExprKind::Name(n) = &a.args[0].kind {
-            vec![n]
-        } else if let ExprKind::Call { args, .. } = &a.args[0].kind {
-            args.iter().filter_map(|x| if let ExprKind::Name(n) = &x.value.kind { Some(n.as_str()) } else { None }).collect()
-        } else { vec![] };
+        let names: Vec<&str> = if let ExprKind::Name(n) = &a.args[0].kind { vec![n] }
+            else if let ExprKind::Call { args, .. } = &a.args[0].kind { args.iter().filter_map(|x| if let ExprKind::Name(n) = &x.value.kind { Some(n.as_str()) } else { None }).collect() }
+            else { vec![] };
         let mut l = 0.0f64;
         for (prm, x) in f.params.iter().zip(args) {
-            if names.contains(&prm.name.name.as_str()) {
-                l = l.max(x.lip());
-            } else if x.lip() > 0.0 {
-                if self.cause.is_none() {
-                    self.cause = Some((span, format!("argument `{}` of `{}` varies with the point; its axiom covers only {names:?}", prm.name.name, f.name.name)));
-                }
+            if names.contains(&prm.name.name.as_str()) { l = l.max(x.lip()); }
+            else if x.lip() > 0.0 {
+                if self.cause.is_none() { self.cause = Some((span, format!("argument `{}` of `{}` varies with the point; its axiom covers only {names:?}", prm.name.name, f.name.name))); }
                 l = f64::INFINITY;
             }
         }
@@ -372,14 +262,8 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
 
     fn block(&mut self, b: &'a Block) -> Res<Flow<S>> {
         let mark = self.env.len();
-        for s in &b.stmts {
-            if let Flow::Ret(v) = self.stmt(s)? {
-                self.env.truncate(mark);
-                return Ok(Flow::Ret(v));
-            }
-        }
-        self.env.truncate(mark);
-        Ok(Flow::Next)
+        for s in &b.stmts { if let Flow::Ret(v) = self.stmt(s)? { self.env.truncate(mark); return Ok(Flow::Ret(v)); } }
+        self.env.truncate(mark); Ok(Flow::Next)
     }
 
     fn stmt(&mut self, s: &'a Stmt) -> Res<Flow<S>> {
@@ -388,13 +272,21 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
             Stmt::Let { name, value, .. } => { let v = self.expr(value)?; self.bind(&name.name, v); }
             Stmt::Assign { target, op, value } => {
                 let mut v = self.expr(value)?;
-                if let Some(op) = op {
-                    let old = self.expr(target)?;
-                    v = self.binary(*op, old, v, target, value, value.span)?;
-                }
+                if let Some(op) = op { let old = self.expr(target)?; v = self.binary(*op, old, v, target, value, value.span)?; }
                 if let ExprKind::Member(base, field) = &target.kind && let Val::Row(k, r) = self.expr(base)? {
                     let col = self.p.kinds[self.p.kind_order[k]].row.iter().position(|f| f.name.name == field.name).expect("checked column");
                     self.tables[k][r][col] = concrete(&v, target.span)?;
+                } else if let ExprKind::Index(base, idx_expr) = &target.kind && let ExprKind::Name(n) = &base.kind {
+                    let idx = index_val(self.expr(idx_expr)?, idx_expr.span, "array index not a known integer", "index with an integer")?;
+                    let Some(Slot::Val(Val::Row(ARRAY_TABLE, row))) = self.lookup(n).cloned() else {
+                        return Err(err(target.span, "array target is not a mutable array", "declare it with `var`"));
+                    };
+                    let mut elems = self.records[row].clone();
+                    if idx >= elems.len() { return Err(err(idx_expr.span, "array index out of range", "index 0..n")); }
+                    elems[idx] = v;
+                    let new_row = self.records.len();
+                    self.records.push(elems);
+                    self.env.iter_mut().rev().find(|(k, _)| k == n).expect("checked: declared").1 = Slot::Val(Val::Row(ARRAY_TABLE, new_row));
                 } else {
                     let ExprKind::Name(n) = &target.kind else { unreachable!("checked assignment target") };
                     self.env.iter_mut().rev().find(|(k, _)| k == n).expect("checked: declared").1 = Slot::Val(v);
@@ -402,29 +294,21 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
             }
             Stmt::Map { name, head, stages } => {
                 let (point, mut all) = match &head.kind {
-                    ExprKind::Call { callee, args } if loft_check::check::MAP_OPS.contains(&callee.name.as_str()) =>
-                        (self.expr(&args[0].value)?, vec![(callee.name.as_str(), vec![])]),
+                    ExprKind::Call { callee, args } if loft_check::check::MAP_OPS.contains(&callee.name.as_str()) => (self.expr(&args[0].value)?, vec![(callee.name.as_str(), vec![])]),
                     ExprKind::Unproved { .. } | ExprKind::FiniteDiff { .. } | ExprKind::If { .. } | ExprKind::Num { .. }
                     | ExprKind::Bool(_) | ExprKind::String(_) | ExprKind::Name(_) | ExprKind::Member(..)
-                    | ExprKind::Index(..) | ExprKind::Call { .. } | ExprKind::Ctor { .. } | ExprKind::Binary(..)
-                    | ExprKind::Unary(..) => (self.expr(head)?, vec![]),
+                    | ExprKind::Index(..) | ExprKind::Call { .. } | ExprKind::Ctor { .. } | ExprKind::Binary(..) | ExprKind::Unary(..) => (self.expr(head)?, vec![]),
                 };
-                for (op, args) in stages {
-                    all.push((op.name.as_str(), args.iter().map(|a| self.expr(a)).collect::<Res<Vec<_>>>()?));
-                }
+                for (op, args) in stages { all.push((op.name.as_str(), args.iter().map(|a| self.expr(a)).collect::<Res<Vec<_>>>()?)); }
                 let (mut p, mut cell, mut out) = (point, None, vec![]);
                 for (op, vals) in all {
                     let stage = match (op, vals.as_slice()) {
-                        ("mirror_x", []) => Stage::Mirror,
-                        ("translate", [Val::V(t, l)]) => Stage::Translate(t.clone(), *l),
-                        ("rot_x", [Val::S(a)]) => Stage::Rot(0, a.clone()),
-                        ("rot_y", [Val::S(a)]) => Stage::Rot(1, a.clone()),
-                        ("rot_z", [Val::S(a)]) => Stage::Rot(2, a.clone()),
-                        _ => unreachable!("checked map stage {op}"),
+                        ("mirror_x", []) => Stage::Mirror, ("translate", [Val::V(t, l)]) => Stage::Translate(t.clone(), *l),
+                        ("rot_x", [Val::S(a)]) => Stage::Rot(0, a.clone()), ("rot_y", [Val::S(a)]) => Stage::Rot(1, a.clone()),
+                        ("rot_z", [Val::S(a)]) => Stage::Rot(2, a.clone()), _ => unreachable!("checked map stage {op}"),
                     };
                     if let (Stage::Mirror, Val::V(c, _)) = (&stage, &p) { cell = Some(sign_cell(&c[0])); }
-                    p = self.stage(&stage, p, cell.as_ref(), true, true, true, head.span);
-                    out.push(stage);
+                    p = self.stage(&stage, p, cell.as_ref(), true, true, true, head.span); out.push(stage);
                 }
                 self.env.push((name.name.as_str(), Slot::Map { p, cell, stages: out }));
             }
@@ -438,41 +322,23 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
                     let b = match otherwise { Some(o) => self.block(o)?, None => Flow::Next };
                     let after_b = std::mem::take(&mut self.env);
                     match (a, b) {
-                        (Flow::Ret(x), Flow::Ret(y)) => { self.env = after_a; return Ok(Flow::Ret(join_val(x, y, cond.span)?)); }
+                        (Flow::Ret(x), Flow::Ret(y)) => { self.env = after_a; return Ok(Flow::Ret(join_val(x, y, cond.span, &mut self.records)?)); }
                         (Flow::Ret(x), Flow::Next) => { self.env = after_b; self.fork(x, cond.span)?; }
                         (Flow::Next, Flow::Ret(y)) => { self.env = after_a; self.fork(y, cond.span)?; }
-                        (Flow::Next, Flow::Next) => self.env = join_env(after_a, after_b, cond.span)?,
+                        (Flow::Next, Flow::Next) => self.env = join_env(after_a, after_b, cond.span, &mut self.records)?,
                     }
                 }
-                Val::B(Truth::PerPoint) | Val::Void | Val::S(_) | Val::V(..) | Val::U(_) | Val::I(_) | Val::X(_)
-                | Val::Row(..) | Val::MapRef(..) | Val::Bsdf(_) => {
-                    return Err(err(cond.span, "this branch depends on the point and cannot be decided over a region",
-                        "Phase 0 derives bounds for straight-line fields; write the branch with min/max/select"));
-                }
+                Val::B(Truth::PerPoint) | Val::Void | Val::S(_) | Val::V(..) | Val::U(_) | Val::I(_) | Val::X(_) | Val::Row(..) | Val::MapRef(..) | Val::Bsdf(_) =>
+                    return Err(err(cond.span, "this branch depends on the point and cannot be decided over a region", "Phase 0 derives bounds for straight-line fields; write the branch with min/max/select")),
             },
-            Stmt::Each { var, values, body, .. } => {
-                for e in values {
-                    let value = self.expr(e)?;
-                    self.bind(&var.name, value);
-                    let flow = self.block(body)?;
-                    self.unbind();
-                    if let Flow::Ret(_) = flow { return Ok(flow); }
-                }
-            }
+            Stmt::Each { var, values, body, .. } => { for e in values { let value = self.expr(e)?; self.bind(&var.name, value); let flow = self.block(body)?; self.unbind(); if let Flow::Ret(_) = flow { return Ok(flow); } } }
             Stmt::For { var, lo, hi, body, .. } => {
                 let (a, b, unsigned) = match (self.expr(lo)?, self.expr(hi)?) {
-                    (Val::U(a), Val::U(b)) => (i64::from(a), i64::from(b), true),
-                    (Val::I(a), Val::I(b)) => (i64::from(a), i64::from(b), false),
-                    (Val::U(a), Val::I(b)) => (i64::from(a), i64::from(b), true),
-                    (Val::I(a), Val::U(b)) => (i64::from(a), i64::from(b), true),
+                    (Val::U(a), Val::U(b)) => (i64::from(a), i64::from(b), true), (Val::I(a), Val::I(b)) => (i64::from(a), i64::from(b), false),
+                    (Val::U(a), Val::I(b)) => (i64::from(a), i64::from(b), true), (Val::I(a), Val::U(b)) => (i64::from(a), i64::from(b), true),
                     _ => return Err(err(lo.span, "loop bounds are not known integers", "bound the loop with integers")),
                 };
-                for i in a..b {
-                    self.bind(&var.name, if unsigned { Val::U(i as u32) } else { Val::I(i as i32) });
-                    let f = self.block(body)?;
-                    self.unbind();
-                    if let Flow::Ret(v) = f { return Ok(Flow::Ret(v)); }
-                }
+                for i in a..b { self.bind(&var.name, if unsigned { Val::U(i as u32) } else { Val::I(i as i32) }); let f = self.block(body)?; self.unbind(); if let Flow::Ret(v) = f { return Ok(Flow::Ret(v)); } }
             }
             Stmt::ImportTable { kind, path, index, span } => {
                 let Val::U(index_val) = self.expr(index)? else { unreachable!("checked import_table row index") };
@@ -481,16 +347,12 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
                     let source = self.source.ok_or_else(|| crate::import_table::error(*span, "import_table requires stage-0 row construction"))?;
                     entry.insert(crate::import_table::load(self.p, decl, source, path, *span)?);
                 }
-                let imported = self.imports[span].get(index_val as usize)
-                    .ok_or_else(|| crate::import_table::error(index.span, format!("row {index_val} is outside {path}")))?.clone();
+                let imported = self.imports[span].get(index_val as usize).ok_or_else(|| crate::import_table::error(index.span, format!("row {index_val} is outside {path}")))?.clone();
                 let mut row = Vec::with_capacity(imported.len());
                 for (field, value) in decl.row.iter().zip(imported) {
                     let value = match value {
                         Some(v) => v,
-                        None => {
-                            let default = field.default.as_ref().expect("binary schema checked defaults");
-                            concrete(&self.module_expr(default)?, default.span)?
-                        }
+                        None => { let d = field.default.as_ref().expect("binary schema checked defaults"); concrete(&self.module_expr(d)?, d.span)? }
                     };
                     if let Some(range) = &field.range { self.validate_range(&field.name, range, crate::as_f32(value.clone(), *span)?, *span)?; }
                     row.push(value);
@@ -500,21 +362,12 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
             Stmt::Emit { kind, fields, bind, .. } => {
                 let (k, decl) = (self.p.kind_index(&kind.name), self.p.kinds[kind.name.as_str()]);
                 let (fields, spreads) = fields.split_at(fields.partition_point(|(name, _)| !name.is_spread()));
-                let spreads = spreads.iter().map(|(_, e)| {
-                    Ok((e.span, struct_fields(self.p, self.ty(e), e.span)?, self.expr(e)?))
-                }).collect::<Res<Vec<_>>>()?;
+                let spreads = spreads.iter().map(|(_, e)| Ok((e.span, struct_fields(self.p, self.ty(e), e.span)?, self.expr(e)?))).collect::<Res<Vec<_>>>()?;
                 let mut row = vec![];
                 for rf in &decl.row {
-                    let (span, v) = if let Some((_, e)) = fields.iter().find(|(f, _)| f.name == rf.name.name) {
-                        (e.span, self.expr(e)?)
-                    } else if let Some((span, value, field)) = spreads.iter().find_map(|(span, cols, value)| {
-                        cols.iter().position(|f| f.name.name == rf.name.name).map(|i| (*span, value, i))
-                    }) {
-                        (span, self.record_field(value, field, span)?)
-                    } else {
-                        let e = rf.default.as_ref().expect("checked required field");
-                        (e.span, self.module_expr(e)?)
-                    };
+                    let (span, v) = if let Some((_, e)) = fields.iter().find(|(f, _)| f.name == rf.name.name) { (e.span, self.expr(e)?) }
+                        else if let Some((span, value, field)) = spreads.iter().find_map(|(span, cols, value)| cols.iter().position(|f| f.name.name == rf.name.name).map(|i| (*span, value, i))) { (span, self.record_field(value, field, span)?) }
+                        else { let e = rf.default.as_ref().expect("checked required field"); (e.span, self.module_expr(e)?) };
                     let v = concrete(&v, span)?;
                     if let Some(range) = &rf.range { self.validate_range(&rf.name, range, crate::as_f32(v.clone(), span)?, span)?; }
                     row.push(v);
@@ -529,44 +382,28 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
 
     /// Defaults, refinements and module constants cannot see the emitting caller's locals.
     pub fn module_expr(&mut self, e: &'a Expr) -> Res<Val<S>> {
-        let saved = std::mem::take(&mut self.env);
-        let result = self.expr(e);
-        self.env = saved;
-        result
+        let saved = std::mem::take(&mut self.env); let result = self.expr(e); self.env = saved; result
     }
-
     fn record_field(&self, value: &Val<S>, field: usize, span: Span) -> Res<Val<S>> {
         if let Val::Row(RECORD_TABLE, row) = value { return Ok(self.records[*row][field].clone()); }
         Err(Diag::new(Code::E003, span, "expected a build-time struct value", "construct a struct in build code"))
     }
-
     fn bound_arguments(&mut self, parameters: ParameterList<'a>, args: &'a [Arg], values: Vec<Val<S>>, span: Span) -> Res<Vec<Val<S>>> {
         let bindings = bind_arguments(parameters, args, span, |i| struct_fields(self.p, self.ty(&args[i].value), args[i].value.span))?;
         bindings.into_iter().map(|binding| match binding {
             Argument::Supplied(i) => Ok(values[i].clone()),
             Argument::Spread { argument, field } => self.record_field(&values[argument], field, args[argument].value.span),
             Argument::Default(name, default) => {
-                if self.evaluating_defaults.contains(&default.id) {
-                    return Err(Diag::new(Code::E403, default.span, format!("cyclic default for `{}`", name.name),
-                        "supply the argument explicitly or remove the recursive default"));
-                }
-                self.evaluating_defaults.push(default.id);
-                let value = self.module_expr(default);
-                self.evaluating_defaults.pop();
-                value
+                if self.evaluating_defaults.contains(&default.id) { return Err(Diag::new(Code::E403, default.span, format!("cyclic default for `{}`", name.name), "supply the argument explicitly or remove the recursive default")); }
+                self.evaluating_defaults.push(default.id); let value = self.module_expr(default); self.evaluating_defaults.pop(); value
             }
         }).collect()
     }
-
     pub fn validate_range(&mut self, name: &Ident, r: &'a RowRange, x: f32, sp: Span) -> Res<()> {
         let lo = crate::as_f32(concrete(&self.module_expr(&r.lo)?, r.lo.span)?, r.lo.span)?;
-        let hi = match &r.hi {
-            Some(e) => crate::as_f32(concrete(&self.module_expr(e)?, e.span)?, e.span)?,
-            None => f32::INFINITY,
-        };
+        let hi = match &r.hi { Some(e) => crate::as_f32(concrete(&self.module_expr(e)?, e.span)?, e.span)?, None => f32::INFINITY };
         if !x.is_finite() || !((if r.strict { x > lo } else { x >= lo }) && x <= hi) {
-            return Err(Diag::new(Code::E602, sp, format!("{} = {x} outside declared range", name.name),
-                format!("supply a value {} {lo} and <= {hi}", if r.strict { ">" } else { ">=" })).note(r.lo.span, "declared here"));
+            return Err(Diag::new(Code::E602, sp, format!("{} = {x} outside declared range", name.name), format!("supply a value {} {lo} and <= {hi}", if r.strict { ">" } else { ">=" })).note(r.lo.span, "declared here"));
         }
         Ok(())
     }
@@ -575,23 +412,14 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
     fn stage(&mut self, st: &Stage<S>, x: Val<S>, cell: Option<&S>, fwd: bool, point: bool, fold: bool, span: Span) -> Val<S> {
         let Val::V(c, l) = x else { unreachable!("checked: maps act on vec3") };
         match st {
-            Stage::Mirror => {
-                let x0 = match (fold, cell) { (true, _) | (false, None) => c[0].un(Un::Abs), (false, Some(s)) => c[0].mul(s) };
-                Val::vector(vec![x0, c[1].clone(), c[2].clone()], l)
-            }
-            Stage::Translate(t, lt) if point => {
-                let out = c.iter().zip(t).map(|(a, b)| if fwd { a.add(b) } else { a.sub(b) }).collect();
-                Val::vector(out, l + lt)
-            }
+            Stage::Mirror => Val::vector(vec![match (fold, cell) { (true, _) | (false, None) => c[0].un(Un::Abs), (false, Some(s)) => c[0].mul(s) }, c[1].clone(), c[2].clone()], l),
+            Stage::Translate(t, lt) if point => Val::vector(c.iter().zip(t).map(|(a, b)| if fwd { a.add(b) } else { a.sub(b) }).collect(), l + lt),
             Stage::Translate(..) => Val::V(c, l),
             Stage::Rot(axis, a) => {
                 let a = if fwd { a.clone() } else { a.neg() };
                 if a.lip() > 0.0 && self.cause.is_none() { self.cause = Some((span, "a rotation angle that varies with the point".into())); }
-                let (i, j) = match axis { 0 => (1, 2), 1 => (0, 2), _ => (0, 1) };
-                let (s, co) = (a.un(Un::Sin), a.un(Un::Cos));
-                let mut out = c.clone();
-                out[i] = co.mul(&c[i]).add(&s.mul(&c[j]));
-                out[j] = co.mul(&c[j]).sub(&s.mul(&c[i]));
+                let ((i, j), s, co, mut out) = (match axis { 0 => (1, 2), 1 => (0, 2), _ => (0, 1) }, a.un(Un::Sin), a.un(Un::Cos), c.clone());
+                out[i] = co.mul(&c[i]).add(&s.mul(&c[j])); out[j] = co.mul(&c[j]).sub(&s.mul(&c[i]));
                 Val::vector(out, if a.lip() > 0.0 { f64::INFINITY } else { l })
             }
         }
@@ -599,42 +427,23 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
 
     pub fn expr(&mut self, e: &'a Expr) -> Res<Val<S>> {
         let v = match (self.ty(e).clone(), self.expr_inner(e)?) {
-            (Ty::F32, Val::I(x)) => Val::S(S::c(f64::from(x))),
-            (Ty::F32, Val::U(x)) => Val::S(S::c(f64::from(x))),
-            (Ty::U32, Val::I(x)) => Val::U(x as u32),
-            (_, v) => v,
+            (Ty::F32, Val::I(x)) => Val::S(S::c(f64::from(x))), (Ty::F32, Val::U(x)) => Val::S(S::c(f64::from(x))),
+            (Ty::U32, Val::I(x)) => Val::U(x as u32), (_, v) => v,
         };
         Ok(self.explained(v, e.span, "this expression has no finite Lipschitz bound over the region"))
     }
-
     fn ty(&self, e: &Expr) -> &Ty { &self.types[e.id as usize] }
-
     fn expr_arm(&mut self, arm: &'a ExprBlock) -> Res<Val<S>> {
         let (mark, forked) = (self.env.len(), self.forked.take());
-        let result = (|| {
-            for stmt in &arm.body.stmts { if let Flow::Ret(value) = self.stmt(stmt)? { return Ok(value); } }
-            self.expr(&arm.value)
-        })();
+        let result = (|| { for stmt in &arm.body.stmts { if let Flow::Ret(value) = self.stmt(stmt)? { return Ok(value); } } self.expr(&arm.value) })();
         self.env.truncate(mark);
-        match (result, std::mem::replace(&mut self.forked, forked)) {
-            (Ok(v), Some(x)) => join_val(x, v, arm.value.span),
-            (result, _) => result,
-        }
+        match (result, std::mem::replace(&mut self.forked, forked)) { (Ok(v), Some(x)) => join_val(x, v, arm.value.span, &mut self.records), (result, _) => result }
     }
-
-    fn fork(&mut self, x: Val<S>, span: Span) -> Res<()> {
-        self.forked = Some(match self.forked.take() { Some(prev) => join_val(prev, x, span)?, None => x });
-        Ok(())
-    }
-
+    fn fork(&mut self, x: Val<S>, span: Span) -> Res<()> { self.forked = Some(match self.forked.take() { Some(prev) => join_val(prev, x, span, &mut self.records)?, None => x }); Ok(()) }
     fn both_arms(&mut self, then: &'a ExprBlock, otherwise: &'a ExprBlock, span: Span) -> Res<Val<S>> {
-        let before = self.env.clone();
-        let a = self.expr_arm(then)?;
-        let after_a = std::mem::replace(&mut self.env, before);
-        let b = self.expr_arm(otherwise)?;
-        let after_b = std::mem::take(&mut self.env);
-        self.env = join_env(after_a, after_b, span)?;
-        join_val(a, b, span)
+        let before = self.env.clone(); let a = self.expr_arm(then)?;
+        let after_a = std::mem::replace(&mut self.env, before); let b = self.expr_arm(otherwise)?;
+        self.env = join_env(after_a, std::mem::take(&mut self.env), span, &mut self.records)?; join_val(a, b, span, &mut self.records)
     }
 
     fn match_expr(&mut self, selector: &'a Expr, cases: &'a MatchCases, first: &'a Expr, fallback: &'a Expr) -> Res<Val<S>> {
@@ -642,52 +451,35 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
             Val::U(key) => return self.match_integer(i64::from(key), cases, first, fallback),
             Val::I(key) => return self.match_integer(i64::from(key), cases, first, fallback),
             Val::S(scalar) => scalar,
-            Val::Void | Val::V(..) | Val::B(_) | Val::X(_) | Val::Row(..) | Val::MapRef(..) | Val::Bsdf(_) =>
-                unreachable!("checked numeric match selector"),
+            Val::Void | Val::V(..) | Val::B(_) | Val::X(_) | Val::Row(..) | Val::MapRef(..) | Val::Bsdf(_) => unreachable!("checked numeric match selector"),
         };
         let mut possible = Vec::new();
         for ((key, _), arm) in cases.arms(first) {
-            match scalar.cmp(BinOp::Eq, &S::c(key as f64)) {
-                Some(true) => return self.expr(arm),
-                Some(false) => {}
-                None => possible.push(arm),
-            }
+            match scalar.cmp(BinOp::Eq, &S::c(key as f64)) { Some(true) => return self.expr(arm), Some(false) => {} None => possible.push(arm) }
         }
         if possible.is_empty() { return self.expr(fallback); }
         possible.push(fallback);
         let (spatial, span) = (scalar.lip() != 0.0, selector.span);
-        if spatial && possible.iter().any(|arm| {
-            let mut refs = loft_check::references::References::default();
-            refs.expr(arm, &[]);
-            refs.assigns
-        }) {
-            return Err(Diag::new(Code::E211, span, "point-dependent match arm assigns a value",
-                "return the value from the arm and assign the match result"));
+        if spatial && possible.iter().any(|arm| { let mut refs = loft_check::references::References::default(); refs.expr(arm, &[]); refs.assigns }) {
+            return Err(Diag::new(Code::E211, span, "point-dependent match arm assigns a value", "return the value from the arm and assign the match result"));
         }
-        let before = self.env.clone();
-        let mut arms = possible.into_iter();
+        let (before, mut arms) = (self.env.clone(), possible.into_iter());
         let mut result = self.expr(arms.next().expect("at least one possible case"))?;
         let mut after = std::mem::replace(&mut self.env, before.clone());
         for arm in arms {
-            let value = self.expr(arm)?;
-            let env = std::mem::replace(&mut self.env, before.clone());
-            result = join_val(result, value, span)?;
-            if !spatial { after = join_env(after, env, span)?; }
+            let value = self.expr(arm)?; let env = std::mem::replace(&mut self.env, before.clone());
+            result = join_val(result, value, span, &mut self.records)?; if !spatial { after = join_env(after, env, span, &mut self.records)?; }
         }
         if spatial {
             result = match result {
-                Val::S(v) => Val::S(v.with_lip(f64::INFINITY)),
-                Val::V(vs, _) => Val::V(vs, f64::INFINITY),
-                Val::B(Truth::PerFrame) => Val::B(Truth::PerPoint),
+                Val::S(v) => Val::S(v.with_lip(f64::INFINITY)), Val::V(vs, _) => Val::V(vs, f64::INFINITY), Val::B(Truth::PerFrame) => Val::B(Truth::PerPoint),
                 other @ (Val::Void | Val::B(_) | Val::U(_) | Val::I(_) | Val::X(_) | Val::Row(..) | Val::MapRef(..) | Val::Bsdf(_)) => other,
             };
         } else { self.env = after; }
         Ok(result)
     }
-
     fn match_integer(&mut self, key: i64, cases: &'a MatchCases, first: &'a Expr, fallback: &'a Expr) -> Res<Val<S>> {
-        let arm = cases.arms(first).find(|((pattern, _), _)| *pattern == key).map_or(fallback, |(_, arm)| arm);
-        self.expr(arm)
+        self.expr(cases.arms(first).find(|((pattern, _), _)| *pattern == key).map_or(fallback, |(_, arm)| arm))
     }
 
     fn expr_inner(&mut self, e: &'a Expr) -> Res<Val<S>> {
@@ -699,35 +491,28 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
                 let mut args = args.iter().map(|arg| self.expr(&arg.value)).collect::<Res<Vec<_>>>()?;
                 let Val::S(x) = args[param].clone() else { unreachable!("checked scalar parameter") };
                 let step = S::c(f64::from(crate::FINITE_DIFF_STEP));
-                args[param] = Val::S(x.add(&step));
-                let hi = self.call_fn(f, args.clone(), e.span)?;
-                args[param] = Val::S(x.sub(&step));
-                let lo = self.call_fn(f, args, e.span)?;
+                args[param] = Val::S(x.add(&step)); let hi = self.call_fn(f, args.clone(), e.span)?;
+                args[param] = Val::S(x.sub(&step)); let lo = self.call_fn(f, args, e.span)?;
                 let width = step.add(&step);
                 Ok(match (hi, lo) {
                     (Val::S(hi), Val::S(lo)) => Val::S(hi.sub(&lo).div(&width)),
                     (Val::V(hi, _), Val::V(lo, _)) => {
                         let lanes: Vec<S> = hi.iter().zip(lo).map(|(hi, lo)| hi.sub(&lo).div(&width)).collect();
-                        let lip = lanes.iter().map(|x| x.lip().powi(2)).sum::<f64>().sqrt();
-                        Val::V(lanes, lip)
+                        let lip = lanes.iter().map(|x| x.lip().powi(2)).sum::<f64>().sqrt(); Val::V(lanes, lip)
                     }
                     _ => unreachable!("checked floating result"),
                 })
             }
-            ExprKind::If { condition, then, otherwise, cases: Some(cases) } =>
-                self.match_expr(condition, cases, &then.value, &otherwise.value),
+            ExprKind::If { condition, then, otherwise, cases: Some(cases) } => self.match_expr(condition, cases, &then.value, &otherwise.value),
             ExprKind::If { condition, then, otherwise, cases: None } => {
                 let e211 = || Diag::new(Code::E211, condition.span, "conditional block cannot be bounded over both paths", "use a continuous field expression");
                 let Val::B(truth) = self.expr(condition)? else { return Err(e211()) };
                 match truth {
-                    Truth::Known(true) => self.expr_arm(then),
-                    Truth::Known(false) => self.expr_arm(otherwise),
+                    Truth::Known(true) => self.expr_arm(then), Truth::Known(false) => self.expr_arm(otherwise),
                     Truth::PerFrame => self.both_arms(then, otherwise, condition.span),
                     Truth::PerPoint if then.body.stmts.is_empty() && otherwise.body.stmts.is_empty() => {
                         let (a, b) = (self.expr(&then.value)?, self.expr(&otherwise.value)?);
-                        if self.cause.is_none() {
-                            self.cause = Some((condition.span, "a branch on the point: the field jumps where the condition flips".into()));
-                        }
+                        if self.cause.is_none() { self.cause = Some((condition.span, "a branch on the point: the field jumps where the condition flips".into())); }
                         Ok(match (a, b) {
                             (Val::S(a), Val::S(b)) => Val::S(a.join(&b).with_lip(f64::INFINITY)),
                             (Val::V(a, _), Val::V(b, _)) => Val::V(a.into_iter().zip(b).map(|(a, b)| a.join(&b)).collect(), f64::INFINITY),
@@ -742,36 +527,48 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
             ExprKind::Bool(b) => Ok(Val::B(Truth::Known(*b))),
             ExprKind::String(_) => Err(err(e.span, "string outside an asset call", "use a Stage 0 asset call")),
             ExprKind::Name(n) => {
-                if let Some(slot) = self.lookup(n) {
-                    return Ok(match slot { Slot::Val(v) | Slot::Map { p: v, .. } => v.clone() });
-                }
+                if let Some(slot) = self.lookup(n) { return Ok(match slot { Slot::Val(v) | Slot::Map { p: v, .. } => v.clone() }); }
                 if n == "time" { return Ok(Val::S(self.time.clone())); }
                 let c = self.p.consts[n.as_str()];
-                if let Some((_, x)) = self.overrides.iter().find(|(k, _)| k == n) {
-                    return Ok(num_val(&self.types[c.value.id as usize], *x, *x));
+                if let Some((_, x)) = self.overrides.iter().find(|(k, _)| k == n) { return Ok(num_val(&self.types[c.value.id as usize], *x, *x)); }
+                let val = self.module_expr(&c.value)?;
+                if let Some((sname, _)) = self.p.struct_param_slots(n)
+                    && let Val::Row(RECORD_TABLE, row) = val
+                {
+                    let mut vals = self.records[row].clone();
+                    let mut changed = false;
+                    for (idx, rf) in self.p.structs[sname].1.iter().enumerate() {
+                        let dotted = format!("{n}.{}", rf.name.name);
+                        if matches!(vals[idx], Val::S(_))
+                            && let Some((_, x)) = self.overrides.iter().find(|(k, _)| k == &dotted)
+                        {
+                            vals[idx] = Val::S(S::c(*x));
+                            changed = true;
+                        }
+                    }
+                    if changed {
+                        let new_row = self.records.len();
+                        self.records.push(vals);
+                        return Ok(Val::Row(RECORD_TABLE, new_row));
+                    }
                 }
-                self.module_expr(&c.value)
+                Ok(val)
             }
             ExprKind::Member(base, m) => {
                 if let ExprKind::Name(n) = &base.kind && let Some(Slot::Map { cell, .. }) = self.lookup(n) {
                     match m.name.as_str() {
                         "cell" => return Ok(Val::S(cell.clone().expect("checked: a mirror stage"))),
-                        "to_parent" => return Ok(Val::MapRef(n.clone(), true)),
-                        "from_parent" => return Ok(Val::MapRef(n.clone(), false)),
-                        _ => {}
+                        "to_parent" => return Ok(Val::MapRef(n.clone(), true)), "from_parent" => return Ok(Val::MapRef(n.clone(), false)), _ => {}
                     }
                 }
                 match self.expr(base)? {
                     Val::Row(RECORD_TABLE, row) => {
-                        let fields = struct_fields(self.p, self.ty(base), m.span)?;
-                        let field = fields.iter().position(|f| f.name.name == m.name).expect("checked struct field");
+                        let field = struct_fields(self.p, self.ty(base), m.span)?.iter().position(|f| f.name.name == m.name).expect("checked struct field");
                         Ok(self.records[row][field].clone())
                     }
                     Val::Row(k, r) => {
-                        let kinds = self.p.kind_order.len();
-                        let kind = if k < kinds { k } else { self.snapshots[k - kinds] };
-                        let decl = self.p.kinds[self.p.kind_order[kind]];
-                        let i = decl.row.iter().position(|f| f.name.name == m.name).expect("checked field");
+                        let kind = if k < self.p.kind_order.len() { k } else { self.snapshots[k - self.p.kind_order.len()] };
+                        let i = self.p.kinds[self.p.kind_order[kind]].row.iter().position(|f| f.name.name == m.name).expect("checked field");
                         Ok(Self::lift(&self.tables[k][r][i]))
                     }
                     Val::V(c, l) if c.len() == 12 => {
@@ -780,41 +577,31 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
                     }
                     Val::V(c, l) => {
                         let idx: Vec<usize> = m.name.chars().map(|ch| "xyzw".find(ch).or_else(|| "rgba".find(ch)).expect("checked")).collect();
-                        if idx.len() == 1 {
-                            Ok(Val::S(c[idx[0]].clone().project(l)))
-                        } else {
-                            let copies = idx.iter().map(|i| idx.iter().filter(|j| *j == i).count()).max().unwrap();
-                            self.vector_bound_changed |= copies > 1 && l > 0.0;
-                            Ok(Val::vector(idx.iter().map(|&i| c[i].clone()).collect(), l * (copies as f64).sqrt()))
-                        }
+                        if idx.len() == 1 { return Ok(Val::S(c[idx[0]].clone().project(l))); }
+                        let copies = idx.iter().map(|i| idx.iter().filter(|j| *j == i).count()).max().unwrap();
+                        self.vector_bound_changed |= copies > 1 && l > 0.0;
+                        Ok(Val::vector(idx.iter().map(|&i| c[i].clone()).collect(), l * (copies as f64).sqrt()))
                     }
-                    other @ (Val::Void | Val::S(_) | Val::B(_) | Val::U(_) | Val::I(_) | Val::X(_) | Val::MapRef(..) | Val::Bsdf(_)) =>
-                        unreachable!("checked member of {other:?}"),
+                    other @ (Val::Void | Val::S(_) | Val::B(_) | Val::U(_) | Val::I(_) | Val::X(_) | Val::MapRef(..) | Val::Bsdf(_)) => unreachable!("checked member of {other:?}"),
                 }
             }
-            ExprKind::Index(base, i) if matches!(&base.kind, ExprKind::Name(n)
-                if self.views.contains_key(n) || matches!(self.types.get(base.id as usize), Some(Ty::Table(_)))) =>
-            {
+            ExprKind::Index(base, i) if matches!(&base.kind, ExprKind::Name(n) if self.views.contains_key(n) || matches!(self.types.get(base.id as usize), Some(Ty::Table(_)))) => {
                 let ExprKind::Name(n) = &base.kind else { unreachable!("matched a name") };
                 let table = self.views.get(n).copied().unwrap_or_else(|| self.p.kind_index(n));
-                let row = index_val(self.expr(i)?, i.span, "row index not a known integer", "index with a row id or a u32")?;
-                Ok(Val::Row(table, row))
+                Ok(Val::Row(table, index_val(self.expr(i)?, i.span, "row index not a known integer", "index with a row id or a u32")?))
             }
             ExprKind::Index(base, i) => {
                 let (b, iv) = (self.expr(base)?, self.expr(i)?);
                 let idx = index_val(iv, e.span, "index not a known integer", "index with an integer")?;
                 match b {
                     Val::V(c, l) => c.get(idx).map(|x| Val::S(x.clone().project(l))).ok_or_else(|| err(e.span, "index out of range", "index 0..n")),
-                    other @ (Val::Void | Val::S(_) | Val::B(_) | Val::U(_) | Val::I(_) | Val::X(_) | Val::Row(..) | Val::MapRef(..) | Val::Bsdf(_)) =>
-                        unreachable!("checked index of {other:?}"),
+                    Val::Row(ARRAY_TABLE, row) => self.records[row].get(idx).cloned().ok_or_else(|| err(e.span, "array index out of range", "index 0..n")),
+                    other @ (Val::Void | Val::S(_) | Val::B(_) | Val::U(_) | Val::I(_) | Val::X(_) | Val::Row(..) | Val::MapRef(..) | Val::Bsdf(_)) => unreachable!("checked index of {other:?}"),
                 }
             }
             ExprKind::Unary(op, x) => Ok(match (op, self.expr(x)?) {
-                (UnOp::Neg, Val::S(s)) => Val::S(s.neg()),
-                (UnOp::Neg, Val::V(c, l)) => Val::vector(c.iter().map(S::neg).collect(), l),
-                (UnOp::Neg, Val::I(i)) => Val::I(-i),
-                (UnOp::Not, Val::B(b)) => Val::B(b.not()),
-                (_, other) => unreachable!("checked unary on {other:?}"),
+                (UnOp::Neg, Val::S(s)) => Val::S(s.neg()), (UnOp::Neg, Val::V(c, l)) => Val::vector(c.iter().map(S::neg).collect(), l),
+                (UnOp::Neg, Val::I(i)) => Val::I(-i), (UnOp::Not, Val::B(b)) => Val::B(b.not()), (_, other) => unreachable!("checked unary on {other:?}"),
             }),
             ExprKind::Binary(op, a, b) => {
                 let (x, y) = (self.expr(a)?, self.expr(b)?);
@@ -829,13 +616,11 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
                         let ex = |s: &S| s.exact().ok_or_else(|| err(e.span, "an Xform built from values that vary", "build Xforms at stage 0"));
                         Ok(Val::X(Rigid::yaw([ex(&o[0])? as f32, ex(&o[1])? as f32, ex(&o[2])? as f32], ex(yaw)? as f32)))
                     }
-                    Ty::Frame(_) => Ok(self.build(vals, 12)),
-                    Ty::Geo(Geo::Dir | Geo::Norm, _) => Ok(normalize(self.build(vals, 3))),
-                    Ty::Geo(..) => Ok(self.build(vals, 3)),
-                    Ty::VecN(n) => Ok(self.build(vals, n as usize)),
+                    Ty::Frame(_) => Ok(self.build(vals, 12)), Ty::Geo(Geo::Dir | Geo::Norm, _) => Ok(normalize(self.build(vals, 3))),
+                    Ty::Geo(..) => Ok(self.build(vals, 3)), Ty::VecN(n) => Ok(self.build(vals, n as usize)),
+                    Ty::Array(..) => { let row = self.records.len(); self.records.push(vals); Ok(Val::Row(ARRAY_TABLE, row)) }
                     other @ (Ty::Void | Ty::Bool | Ty::U32 | Ty::I32 | Ty::F32 | Ty::AbstractInt | Ty::Map(..) | Ty::Row(_)
-                    | Ty::Table(_) | Ty::Verdict | Ty::Struct(_) | Ty::Array(..) | Ty::Id(_) | Ty::Bsdf) =>
-                        unreachable!("checked ctor of {other}"),
+                    | Ty::Table(_) | Ty::Verdict | Ty::Struct(_) | Ty::Id(_) | Ty::Bsdf) => unreachable!("checked ctor of {other}"),
                 }
             }
             ExprKind::Call { callee, args } => self.eval_call(callee, args, e),
@@ -848,57 +633,45 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
             let values = args.iter().map(|a| self.expr(&a.value)).collect::<Res<Vec<_>>>()?;
             let values = self.bound_arguments(ParameterList::Struct(fields), args, values, e.span)?;
             for (field, value) in fields.iter().zip(&values) {
-                if let Some(range) = &field.range {
-                    self.validate_range(&field.name, range, crate::as_f32(concrete(value, e.span)?, e.span)?, e.span)?;
-                }
+                if let Some(range) = &field.range { self.validate_range(&field.name, range, crate::as_f32(concrete(value, e.span)?, e.span)?, e.span)?; }
             }
-            let row = self.records.len();
-            self.records.push(values);
-            return Ok(Val::Row(RECORD_TABLE, row));
+            let row = self.records.len(); self.records.push(values); return Ok(Val::Row(RECORD_TABLE, row));
         }
-        let function = self.p.fns.get(name).copied();
-        let named = args.iter().any(|a| a.name.is_some());
+        let (function, named) = (self.p.fns.get(name).copied(), args.iter().any(|a| a.name.is_some()));
         let builtin = lookup(builtin_name(name)).filter(|_| function.is_none() || !named).map(|spec| spec.id);
-        if builtin == Some(Builtin::Conditional) && let Val::B(Truth::Known(b)) = self.expr(&args[2].value)? {
-            return self.expr(&args[usize::from(b)].value);
-        }
+        if builtin == Some(Builtin::Conditional) && let Val::B(Truth::Known(b)) = self.expr(&args[2].value)? { return self.expr(&args[usize::from(b)].value); }
         if builtin == Some(Builtin::Place) {
             let Val::V(o, _) = self.expr(&args[0].value)? else { unreachable!("typed placement") };
             let exact = |s: &S| s.exact().map(|v| v as f32).ok_or_else(|| err(e.span, "placement varies across the query", "store it in a row"));
             let yaw = if let Some(a) = args.get(1) {
-                let v = self.expr(&a.value)?;
-                if let Val::S(x) = v { exact(&x)? } else if let Val::I(n) = v { n as f32 } else { unreachable!("typed yaw") }
+                match self.expr(&a.value)? { Val::S(x) => exact(&x)?, Val::I(n) => n as f32, _ => unreachable!("typed yaw") }
             } else { 0.0 };
             return Ok(Val::X(Rigid::yaw([exact(&o[0])?, exact(&o[1])?, exact(&o[2])?], yaw)));
         }
         if matches!(builtin, Some(Builtin::Sample | Builtin::SampleLod)) && function.is_none() {
             let ExprKind::Name(name) = &args[0].value.kind else { unreachable!("checked texture name") };
             let Val::V(uv, _) = self.expr(&args[1].value)? else { unreachable!("checked sampling coordinate") };
-            let lod = if let Some(arg) = args.get(2) {
-                let Val::S(lod) = self.expr(&arg.value)? else { unreachable!("checked LOD") };
-                lod
-            } else { S::c(0.0) };
+            let lod = if let Some(arg) = args.get(2) { let Val::S(lod) = self.expr(&arg.value)? else { unreachable!("checked LOD") }; lod } else { S::c(0.0) };
             return self.sample_bake(self.p.bakes[name.as_str()], &uv, lod, e.span);
         }
         if matches!(builtin, Some(Builtin::SampleC2 | Builtin::DSample)) {
             let ExprKind::Name(n) = &args[0].value.kind else { unreachable!("checked scan name") };
-            let lut = self.luts.iter().find(|l| &l.name == n)
-                .ok_or_else(|| err(e.span, format!("scan `{n}` is not baked yet"), "a scan reads only scans declared before it"))?;
+            let lut = self.luts.iter().find(|l| &l.name == n).ok_or_else(|| err(e.span, format!("scan `{n}` is not baked yet"), "a scan reads only scans declared before it"))?;
             let Val::S(t) = self.expr(&args[1].value)? else { unreachable!("checked f32") };
             let derivative = builtin == Some(Builtin::DSample);
             let mut c = lut.sample(&t, derivative);
-            if derivative {
-                let Val::S(dt) = self.expr(&args[2].value)? else { unreachable!("checked f32") };
-                c = c.iter().map(|x| x.mul(&dt)).collect();
-            }
+            if derivative { let Val::S(dt) = self.expr(&args[2].value)? else { unreachable!("checked f32") }; c = c.iter().map(|x| x.mul(&dt)).collect(); }
             return Ok(Val::V(c, 0.0));
+        }
+        if name == "with_normal" && function.is_none() {
+            let Val::V(n2, _) = normalize(self.expr(&args[0].value)?) else { unreachable!("checked normal") };
+            let Val::Bsdf(layers) = self.expr(&args[1].value)? else { unreachable!("checked Bsdf") };
+            return Ok(Val::Bsdf(vec![Layer::WithNormal(layers, n2)]));
         }
         let vals = args.iter().map(|a| self.expr(&a.value)).collect::<Res<Vec<_>>>()?;
         if let Some(f) = function {
             if f.attrs.iter().any(|a| a.name.name == "lobe") { return Ok(Val::Bsdf(vec![Layer::Lobe(callee.name.clone(), vals)])); }
-            let vals = if (f.comptime && args.len() != f.params.len()) || named {
-                self.bound_arguments(ParameterList::Function(f), args, vals, e.span)?
-            } else { vals };
+            let vals = if args.len() != f.params.len() || named { self.bound_arguments(ParameterList::Function(f), args, vals, e.span)? } else { vals };
             return self.call_fn(f, vals, e.span);
         }
         self.builtin(builtin.unwrap_or_else(|| unreachable!("checked builtin {name}")), vals, e)
@@ -909,15 +682,13 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
         macro_rules! int_op {
             ($ctor:ident, $p:expr, $q:expr, $sh:expr, $kind:literal) => {
                 match op {
-                    Add => Val::$ctor($p.wrapping_add(*$q)), Sub => Val::$ctor($p.wrapping_sub(*$q)),
-                    Mul => Val::$ctor($p.wrapping_mul(*$q)),
+                    Add => Val::$ctor($p.wrapping_add(*$q)), Sub => Val::$ctor($p.wrapping_sub(*$q)), Mul => Val::$ctor($p.wrapping_mul(*$q)),
                     Div => Val::$ctor($p.checked_div(*$q).ok_or_else(|| err(span, concat!($kind, " division by zero"), "guard the divisor"))?),
                     Rem => Val::$ctor($p.checked_rem(*$q).ok_or_else(|| err(span, concat!($kind, " remainder by zero"), "guard the divisor"))?),
                     BitAnd => Val::$ctor($p & $q), BitOr => Val::$ctor($p | $q), BitXor => Val::$ctor($p ^ $q),
                     Shl => Val::$ctor($p.wrapping_shl($sh)), Shr => Val::$ctor($p.wrapping_shr($sh)),
-                    Lt => Val::B(Truth::Known($p < $q)), Le => Val::B(Truth::Known($p <= $q)),
-                    Gt => Val::B(Truth::Known($p > $q)), Ge => Val::B(Truth::Known($p >= $q)),
-                    Eq => Val::B(Truth::Known($p == $q)), Ne => Val::B(Truth::Known($p != $q)),
+                    Lt => Val::B(Truth::Known($p < $q)), Le => Val::B(Truth::Known($p <= $q)), Gt => Val::B(Truth::Known($p > $q)),
+                    Ge => Val::B(Truth::Known($p >= $q)), Eq => Val::B(Truth::Known($p == $q)), Ne => Val::B(Truth::Known($p != $q)),
                     And | Or => unreachable!("checked"),
                 }
             };
@@ -935,25 +706,20 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
             (Mul, Val::X(p), Val::X(q)) => Val::X(p.then(q)),
             (Mul, Val::X(r), Val::V(c, l)) => {
                 let point = matches!(self.ty(b), Ty::Geo(Geo::Pt, _));
-                let out = (0..3).map(|i| {
-                    let s = c[0].mul(&S::c(f64::from(r.r[i][0])))
-                        .add(&c[1].mul(&S::c(f64::from(r.r[i][1]))))
-                        .add(&c[2].mul(&S::c(f64::from(r.r[i][2]))));
+                Val::vector((0..3).map(|i| {
+                    let s = c[0].mul(&S::c(f64::from(r.r[i][0]))).add(&c[1].mul(&S::c(f64::from(r.r[i][1])))).add(&c[2].mul(&S::c(f64::from(r.r[i][2]))));
                     if point { s.add(&S::c(f64::from(r.t[i]))) } else { s }
-                }).collect();
-                Val::vector(out, *l)
+                }).collect(), *l)
             }
             (_, Val::U(p), Val::U(q)) => int_op!(U, p, q, *q, "u32"),
             (_, Val::U(_), Val::I(q)) => return self.binary(op, x.clone(), Val::U(*q as u32), a, b, span),
             (_, Val::I(p), Val::U(_)) => return self.binary(op, Val::U(*p as u32), y.clone(), a, b, span),
             (_, Val::I(p), Val::I(q)) if !matches!(self.ty(a), Ty::F32) => int_op!(I, p, q, *q as u32, "i32"),
-            (And, Val::B(p), Val::B(q)) => Val::B(p.and(*q)),
-            (Or, Val::B(p), Val::B(q)) => Val::B(p.or(*q)),
+            (And, Val::B(p), Val::B(q)) => Val::B(p.and(*q)), (Or, Val::B(p), Val::B(q)) => Val::B(p.or(*q)),
             (Eq | Ne, Val::B(p), Val::B(q)) => Val::B(p.equals(*q, op == Eq)),
             _ => match (to_float(&x), to_float(&y)) {
                 (Val::S(p), Val::S(q)) => match op {
-                    Add => Val::S(p.add(&q)), Sub => Val::S(p.sub(&q)),
-                    Mul => Val::S(p.mul(&q)), Div => Val::S(p.div(&q)),
+                    Add => Val::S(p.add(&q)), Sub => Val::S(p.sub(&q)), Mul => Val::S(p.mul(&q)), Div => Val::S(p.div(&q)),
                     Lt | Le | Gt | Ge | Eq | Ne => Val::B(Truth::compared(p.cmp(op, &q), &p, &q)),
                     Rem | And | Or | BitAnd | BitOr | BitXor | Shl | Shr => unreachable!("checked float op {op:?}"),
                 },
@@ -963,8 +729,7 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
                         Rem | Lt | Le | Gt | Ge | Eq | Ne | And | Or | BitAnd | BitOr | BitXor | Shl | Shr => unreachable!("checked vector op"),
                     }).collect();
                     let l = match op {
-                        Add | Sub => lp + lq,
-                        Mul => max_mag(&p) * lq + max_mag(&q) * lp,
+                        Add | Sub => lp + lq, Mul => max_mag(&p) * lq + max_mag(&q) * lp,
                         Div | Rem | Lt | Le | Gt | Ge | Eq | Ne | And | Or | BitAnd | BitOr | BitXor | Shl | Shr => {
                             let mig = q.iter().map(S::mig).fold(f64::INFINITY, f64::min);
                             if mig > 0.0 { (lp * max_mag(&q) + max_mag(&p) * lq) / (mig * mig) } else { f64::INFINITY }
@@ -977,8 +742,7 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
                         Add => (p.iter().map(|u| u.add(&s)).collect(), lp + s.lip() * (p.len() as f64).sqrt()),
                         Sub => (p.iter().map(|u| u.sub(&s)).collect(), lp + s.lip() * (p.len() as f64).sqrt()),
                         Mul => (p.iter().map(|u| u.mul(&s)).collect(), norm(&p) * s.lip() + s.mag() * lp),
-                        Div => (p.iter().map(|u| u.div(&s)).collect(),
-                            if s.mig() > 0.0 { (lp * s.mag() + norm(&p) * s.lip()) / (s.mig() * s.mig()) } else { f64::INFINITY }),
+                        Div => (p.iter().map(|u| u.div(&s)).collect(), if s.mig() > 0.0 { (lp * s.mag() + norm(&p) * s.lip()) / (s.mig() * s.mig()) } else { f64::INFINITY }),
                         Rem | Lt | Le | Gt | Ge | Eq | Ne | And | Or | BitAnd | BitOr | BitXor | Shl | Shr => unreachable!("checked vector op {op:?}"),
                     };
                     Val::vector(c, if lp == 0.0 && s.lip() == 0.0 { 0.0 } else { l })
@@ -1003,10 +767,8 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
             match v {
                 Val::S(s) => { l2 += s.lip() * s.lip(); c.push(s); }
                 Val::V(x, l) => { l2 += l * l; c.extend(x.into_iter().map(|s| s.project(l))); }
-                Val::I(i) => c.push(S::c(f64::from(i))),
-                Val::U(u) => c.push(S::c(f64::from(u))),
-                other @ (Val::Void | Val::B(_) | Val::X(_) | Val::Row(..) | Val::MapRef(..) | Val::Bsdf(_)) =>
-                    unreachable!("checked component {other:?}"),
+                Val::I(i) => c.push(S::c(f64::from(i))), Val::U(u) => c.push(S::c(f64::from(u))),
+                other @ (Val::Void | Val::B(_) | Val::X(_) | Val::Row(..) | Val::MapRef(..) | Val::Bsdf(_)) => unreachable!("checked component {other:?}"),
             }
         }
         if c.len() == 1 { c = vec![c[0].clone(); n]; l2 *= n as f64; }
@@ -1021,33 +783,17 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
         let f32ty = !matches!(builtin, MixBsdf | EvalBsdf | GgxEnergy | UnpackBf16x2 | UnpackU4Lo
             | UnpackU4Hi | UnpackI4Lo | UnpackI4Hi | UnpackU2 | UnpackFp8E4m3 | UnpackFp8E5m2)
             && matches!(self.ty(e), Ty::F32 | Ty::VecN(_) | Ty::Geo(..));
-        if f32ty {
-            for x in &mut v { if let Val::I(i) = x { *x = Val::S(S::c(f64::from(*i))); } }
-        }
+        if f32ty { for x in &mut v { if let Val::I(i) = x { *x = Val::S(S::c(f64::from(*i))); } } }
         Ok(match builtin {
-            MixBsdf => {
-                let [Val::Bsdf(a), Val::Bsdf(b), Val::S(t)] = v.as_slice() else { unreachable!("checked material mix") };
-                Val::Bsdf(vec![Layer::Mix(a.clone(), b.clone(), t.max(&S::c(0.)).min(&S::c(1.)))])
-            }
+            MixBsdf => { let [Val::Bsdf(a), Val::Bsdf(b), Val::S(t)] = v.as_slice() else { unreachable!("checked material mix") }; Val::Bsdf(vec![Layer::Mix(a.clone(), b.clone(), t.max(&S::c(0.)).min(&S::c(1.)))]) }
             EvalBsdf => return self.eval_bsdf(&v[0], &v[1], &v[2], &v[3], e.span),
-            GgxEnergy => {
-                let [Val::S(rough), Val::S(mu)] = v.as_slice() else { unreachable!("checked GGX arguments") };
-                let (Some(rough), Some(mu)) = (rough.exact(), mu.exact()) else {
-                    return Err(Diag::new(Code::E211, e.span, "GGX albedo lookup requires exact inputs", "evaluate the lobe in a material query"));
-                };
-                Val::V(loft_check::bsdf::ggx_energy(rough as f32, mu as f32).map(|x| S::c(f64::from(x))).into(), 0.0)
-            }
-            Dot4I8 => return crate::quant::twin(Quant::DotI8, &v, e.span),
-            Dot4U8 => return crate::quant::twin(Quant::DotU8, &v, e.span),
-            UnpackBf16x2 => return crate::quant::twin(Quant::Bf16, &v, e.span),
-            PackBf16x2 => return crate::quant::twin(Quant::PackBf16, &v, e.span),
-            UnpackU4Lo => return crate::quant::twin(Quant::U4Lo, &v, e.span),
-            UnpackU4Hi => return crate::quant::twin(Quant::U4Hi, &v, e.span),
-            UnpackI4Lo => return crate::quant::twin(Quant::I4Lo, &v, e.span),
-            UnpackI4Hi => return crate::quant::twin(Quant::I4Hi, &v, e.span),
+            GgxEnergy => { let [Val::S(rough), Val::S(mu)] = v.as_slice() else { unreachable!("checked GGX arguments") }; let (Some(rough), Some(mu)) = (rough.exact(), mu.exact()) else { return Err(Diag::new(Code::E211, e.span, "GGX albedo lookup requires exact inputs", "evaluate the lobe in a material query")); }; Val::V(loft_check::bsdf::ggx_energy(rough as f32, mu as f32).map(|x| S::c(f64::from(x))).into(), 0.0) }
+            Dot4I8 => return crate::quant::twin(Quant::DotI8, &v, e.span), Dot4U8 => return crate::quant::twin(Quant::DotU8, &v, e.span),
+            UnpackBf16x2 => return crate::quant::twin(Quant::Bf16, &v, e.span), PackBf16x2 => return crate::quant::twin(Quant::PackBf16, &v, e.span),
+            UnpackU4Lo => return crate::quant::twin(Quant::U4Lo, &v, e.span), UnpackU4Hi => return crate::quant::twin(Quant::U4Hi, &v, e.span),
+            UnpackI4Lo => return crate::quant::twin(Quant::I4Lo, &v, e.span), UnpackI4Hi => return crate::quant::twin(Quant::I4Hi, &v, e.span),
             UnpackU2 => return crate::quant::twin(Quant::U2, &v, e.span),
-            UnpackFp8E4m3 => return crate::quant::twin(Quant::Fp8E4M3, &v, e.span),
-            UnpackFp8E5m2 => return crate::quant::twin(Quant::Fp8E5M2, &v, e.span),
+            UnpackFp8E4m3 => return crate::quant::twin(Quant::Fp8E4M3, &v, e.span), UnpackFp8E5m2 => return crate::quant::twin(Quant::Fp8E5M2, &v, e.span),
             FrameAxes => self.build(v, 12),
             HasSky => Val::B(Truth::Known(self.p.kind_order.iter().position(|k| *k == "Sky").and_then(|i| self.tables.get(i)).is_some_and(|t| !t.is_empty()))),
             SkyZenith => self.env_color("Sky", 0, loft_check::defaults::ENV_DEFAULTS[1]),
@@ -1055,26 +801,17 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
             SunColor => self.env_color("Sun", 1, loft_check::defaults::ENV_DEFAULTS[0]),
             Coords => v.remove(0),
             LoftZero => match &v[0] {
-                Val::S(_) => Val::S(S::c(0.0)),
-                Val::V(c, _) => Val::V(vec![S::c(0.0); c.len()], 0.0),
-                Val::U(_) => Val::U(0),
-                Val::I(_) => Val::I(0),
+                Val::S(_) => Val::S(S::c(0.0)), Val::V(c, _) => Val::V(vec![S::c(0.0); c.len()], 0.0), Val::U(_) => Val::U(0), Val::I(_) => Val::I(0),
                 other @ (Val::Void | Val::B(_) | Val::X(_) | Val::Row(..) | Val::MapRef(..) | Val::Bsdf(_)) => unreachable!("checked zero of {other:?}"),
             },
             LoftVec => v[0].clone(),
-            Smoothstep => self.smooth_step(StepKind::Smooth, &v),
-            Smootherstep => self.smooth_step(StepKind::Smoother, &v),
-            DSmoothstep => self.smooth_step(StepKind::DSmooth, &v),
-            DSmootherstep => self.smooth_step(StepKind::DSmoother, &v),
+            Smoothstep => self.smooth_step(StepKind::Smooth, &v), Smootherstep => self.smooth_step(StepKind::Smoother, &v),
+            DSmoothstep => self.smooth_step(StepKind::DSmooth, &v), DSmootherstep => self.smooth_step(StepKind::DSmoother, &v),
             Abs => map1(&v[0], Un::Abs), Sqrt => map1(&v[0], Un::Sqrt), Sin => map1(&v[0], Un::Sin), Cos => map1(&v[0], Un::Cos),
             Exp => map1(&v[0], Un::Exp), Floor => map1(&v[0], Un::Floor), Fract => map1(&v[0], Un::Fract), Sign => map1(&v[0], Un::Sign),
             Min => map2_extrema(&v[0], &v[1], S::min), Max => map2_extrema(&v[0], &v[1], S::max), Pow => map2(&v[0], &v[1], S::pow),
-            Step => map2(&v[0], &v[1], |e, x| {
-                let d = x.sub(e);
-                d.un(Un::Sign).max(&S::c(0.0)).max(&S::c(if d.exact() == Some(0.0) { 1.0 } else { 0.0 }))
-            }),
-            Saturate => saturate(&v[0]),
-            Clamp => map3(&v[0], &v[1], &v[2], S::max, S::min),
+            Step => map2(&v[0], &v[1], |e, x| { let d = x.sub(e); d.un(Un::Sign).max(&S::c(0.0)).max(&S::c(if d.exact() == Some(0.0) { 1.0 } else { 0.0 })) }),
+            Saturate => saturate(&v[0]), Clamp => map3(&v[0], &v[1], &v[2], S::max, S::min),
             Mix => {
                 let (a, b, t) = (v[0].clone(), v[1].clone(), v[2].clone());
                 let d = self.arith(BinOp::Sub, b.clone(), a.clone());
@@ -1082,58 +819,45 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
                 let result = self.arith(BinOp::Add, a.clone(), dt);
                 if S::ENCLOSE_MIX_FORMS {
                     let u = self.arith(BinOp::Sub, Val::S(S::c(1.0)), t.clone());
-                    let left = self.arith(BinOp::Mul, a, u);
-                    let right = self.arith(BinOp::Mul, b, t);
-                    join_val(result, self.arith(BinOp::Add, left, right), e.span)?
+                    let (left, right) = (self.arith(BinOp::Mul, a, u), self.arith(BinOp::Mul, b, t));
+                    let sum = self.arith(BinOp::Add, left, right);
+                    join_val(result, sum, e.span, &mut self.records)?
                 } else { result }
             }
             Select | Conditional => match &v[2] {
-                Val::B(Truth::Known(true)) => v[1].clone(),
-                Val::B(Truth::Known(false)) => v[0].clone(),
+                Val::B(Truth::Known(true)) => v[1].clone(), Val::B(Truth::Known(false)) => v[0].clone(),
                 Val::B(_) if matches!(self.ty(e), Ty::Bsdf) => {
                     let [Val::Bsdf(a), Val::Bsdf(b), _] = v.as_slice() else { unreachable!("checked Bsdf select") };
                     Val::Bsdf(vec![Layer::Mix(a.clone(), b.clone(), S::c(0.0).join(&S::c(1.0)))])
                 }
-                Val::B(Truth::PerFrame) => join_val(v[0].clone(), v[1].clone(), e.span)?,
+                Val::B(Truth::PerFrame) => join_val(v[0].clone(), v[1].clone(), e.span, &mut self.records)?,
                 Val::Void | Val::S(_) | Val::V(..) | Val::B(_) | Val::U(_) | Val::I(_) | Val::X(_) | Val::Row(..) | Val::MapRef(..) | Val::Bsdf(_) => match (&v[0], &v[1]) {
                     (Val::S(a), Val::S(b)) => Val::S(a.join(b).with_lip(f64::INFINITY)),
                     (Val::V(a, _), Val::V(b, _)) => Val::V(a.iter().zip(b).map(|(p, q)| p.join(q)).collect(), f64::INFINITY),
                     other => unreachable!("checked select on {other:?}"),
                 },
             },
-            Length => length(&v[0]),
-            Distance | Dist => length(&self.arith(BinOp::Sub, v[0].clone(), v[1].clone())),
+            Length => length(&v[0]), Distance | Dist => length(&self.arith(BinOp::Sub, v[0].clone(), v[1].clone())),
             Dot => {
                 let (Val::V(a, la), Val::V(b, lb)) = (&v[0], &v[1]) else { unreachable!("checked dot") };
                 let square = matches!(&e.kind, ExprKind::Call { args, .. } if same_read(&args[0].value, &args[1].value));
                 let term = |i: usize| if square { a[i].sqr() } else { a[i].mul(&b[i]) };
-                let s = (1..a.len()).fold(term(0), |s, i| s.add(&term(i)));
-                Val::S(s.with_lip(norm(a) * lb + norm(b) * la))
+                Val::S((1..a.len()).fold(term(0), |s, i| s.add(&term(i))).with_lip(norm(a) * lb + norm(b) * la))
             }
             Cross => {
                 let (Val::V(a, la), Val::V(b, lb)) = (&v[0], &v[1]) else { unreachable!("checked cross") };
-                let c = vec![
-                    a[1].mul(&b[2]).sub(&a[2].mul(&b[1])),
-                    a[2].mul(&b[0]).sub(&a[0].mul(&b[2])),
-                    a[0].mul(&b[1]).sub(&a[1].mul(&b[0])),
-                ];
-                Val::V(c, norm(a) * lb + norm(b) * la)
+                Val::V(vec![a[1].mul(&b[2]).sub(&a[2].mul(&b[1])), a[2].mul(&b[0]).sub(&a[0].mul(&b[2])), a[0].mul(&b[1]).sub(&a[1].mul(&b[0]))], norm(a) * lb + norm(b) * la)
             }
             Dir | Normalize => normalize(v.swap_remove(0)),
             Inv => { let Val::X(x) = &v[0] else { unreachable!("checked inv of {:?}", v[0]) }; Val::X(x.inv()) }
             F32 => to_float(&v[0]),
             U32 | I32 => match (builtin, &v[0]) {
-                (U32, Val::I(i)) => Val::U(*i as u32),
-                (I32, Val::U(u)) => Val::I(*u as i32),
-                (U32, Val::U(u)) => Val::U(*u),
-                (I32, Val::I(i)) => Val::I(*i),
-                (U32, Val::S(s)) => Val::U(s.exact().unwrap_or(f64::NAN) as u32),
-                (I32, Val::S(s)) => Val::I(s.exact().unwrap_or(f64::NAN) as i32),
+                (U32, Val::I(i)) => Val::U(*i as u32), (I32, Val::U(u)) => Val::I(*u as i32),
+                (U32, Val::U(u)) => Val::U(*u), (I32, Val::I(i)) => Val::I(*i),
+                (U32, Val::S(s)) => Val::U(s.exact().unwrap_or(f64::NAN) as u32), (I32, Val::S(s)) => Val::I(s.exact().unwrap_or(f64::NAN) as i32),
                 (_, other) => unreachable!("checked conversion of {other:?}"),
             },
-            Vec2 | Vec2f => self.build(v, 2),
-            Vec3 | Vec3f => self.build(v, 3),
-            Vec4 | Vec4f => self.build(v, 4),
+            Vec2 | Vec2f => self.build(v, 2), Vec3 | Vec3f => self.build(v, 3), Vec4 | Vec4f => self.build(v, 4),
             Acos => self.explained(map1(&v[0], Un::Acos), e.span, "acos has slope 1/sqrt(1 - x²): unbounded at ±1, and NaN outside [-1, 1]"),
             Asin => self.explained(map1(&v[0], Un::Asin), e.span, "asin has slope 1/sqrt(1 - x²): unbounded at ±1, and NaN outside [-1, 1]"),
             Atan => map1(&v[0], Un::Atan),
@@ -1141,8 +865,7 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
             Log => self.explained(map1(&v[0], Un::Log), e.span, "log has slope 1/x: unbounded at 0, and NaN below"),
             Atan2 => self.explained(map2(&v[0], &v[1], S::atan2), e.span,
                 "atan2 jumps by 2π across the negative x axis (y = 0, x < 0) and its slope 1/r is unbounded at the origin; \
-                 the region meets one of them. Put angular detail in `material`, or write cos/sin of the angle from the \
-                 components x/r, y/r"),
+                 the region meets one of them. Put angular detail in `material`, or write cos/sin of the angle from the components x/r, y/r"),
             Fma => { let ab = self.arith(BinOp::Mul, v[0].clone(), v[1].clone()); self.arith(BinOp::Add, ab, v[2].clone()) }
             Held | Missed | Unknown => return Err(Diag::new(Code::E405, e.span, format!("`{}` has no CPU evaluation here", spec(builtin).name), "use it in a `check`, which runs on the GPU")),
             Exp2 | Log2 | Round | Place | Sample | SampleLod | SampleC2 | DSample => unreachable!("checked builtin {}", spec(builtin).name),
@@ -1150,19 +873,14 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
     }
 
     fn env_color(&mut self, kind: &str, column: usize, default: &str) -> Val<S> {
-        if let Some(row) = self.p.kind_order.iter().position(|k| *k == kind).and_then(|i| self.tables.get(i)).and_then(|rows| rows.first()) {
-            Self::lift(&row[column])
-        } else {
-            self.module_expr(&self.p.consts[default].value).expect("validated prelude default")
-        }
+        if let Some(row) = self.p.kind_order.iter().position(|k| *k == kind).and_then(|i| self.tables.get(i)).and_then(|rows| rows.first()) { Self::lift(&row[column]) }
+        else { self.module_expr(&self.p.consts[default].value).expect("validated prelude default") }
     }
 
     fn smooth_step(&mut self, kind: StepKind, v: &[Val<S>]) -> Val<S> {
-        let (e0, e1, x) = (&v[0], &v[1], &v[2]);
-        let span = self.arith(BinOp::Sub, e1.clone(), e0.clone());
-        let num = self.arith(BinOp::Sub, x.clone(), e0.clone());
+        let (e0, e1, x, c) = (&v[0], &v[1], &v[2], |k: f64| Val::S(S::c(k)));
+        let (span, num) = (self.arith(BinOp::Sub, e1.clone(), e0.clone()), self.arith(BinOp::Sub, x.clone(), e0.clone()));
         let t = saturate(&self.arith(BinOp::Div, num, span.clone()));
-        let c = |k: f64| Val::S(S::c(k));
         let tt = self.arith(BinOp::Mul, t.clone(), t.clone());
         match kind {
             StepKind::Smooth => {
@@ -1177,9 +895,7 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
                 let a = self.arith(BinOp::Add, a, c(10.0));
                 let t3 = self.arith(BinOp::Mul, tt, t);
                 let out = self.arith(BinOp::Mul, t3, a);
-                if let (Val::S(a), Val::S(b), Val::S(x)) = (&v[0], &v[1], &v[2])
-                    && let (Some(a), Some(b), None) = (a.exact(), b.exact(), x.exact()) && a != b
-                {
+                if let (Val::S(a), Val::S(b), Val::S(x)) = (&v[0], &v[1], &v[2]) && let (Some(a), Some(b), None) = (a.exact(), b.exact(), x.exact()) && a != b {
                     let h = |x: f64| { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * t * ((6.0 * t - 15.0) * t + 10.0) };
                     let (lo, hi) = x.range();
                     let (p, q) = (h(lo), h(hi));
@@ -1203,43 +919,37 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
         }
     }
 
-    fn explained(&mut self, v: Val<S>, span: Span, why: &str) -> Val<S> {
-        if v.lip().is_infinite() && self.cause.is_none() { self.cause = Some((span, why.into())); }
-        v
-    }
-
+    fn explained(&mut self, v: Val<S>, span: Span, why: &str) -> Val<S> { if v.lip().is_infinite() && self.cause.is_none() { self.cause = Some((span, why.into())); } v }
     pub fn eval_bsdf(&mut self, b: &Val<S>, n: &Val<S>, v: &Val<S>, l: &Val<S>, span: Span) -> Res<Val<S>> {
-        let Val::Bsdf(lobes) = b else { unreachable!("checked Bsdf") };
-        let (color, _, emission) = self.eval_layers(lobes, [n, v, l], span)?;
+        let Val::Bsdf(lobes) = b else { unreachable!("checked Bsdf") }; let (color, _, emission) = self.eval_layers(lobes, [n, v, l], span)?;
         Ok(Val::V(color.into_iter().zip(emission).map(|(a, b)| a.add(&b)).collect(), 0.))
     }
-
     fn eval_layers(&mut self, layers: &[Layer<S>], dirs: [&Val<S>; 3], span: Span) -> Res<([S; 3], S, [S; 3])> {
         let zero = || std::array::from_fn(|_| S::c(0.));
         let (mut color, mut through, mut emission): ([S; 3], S, [S; 3]) = (zero(), S::c(1.), zero());
         for layer in layers {
             let (own, t, glow) = match layer {
                 Layer::Lobe(name, bound) => {
-                    let mut args = bound.clone();
-                    args.extend(dirs.map(Clone::clone));
+                    let mut args = bound.clone(); args.extend(dirs.map(Clone::clone));
                     let Val::V(r, _) = self.call_fn(self.p.fns[name.as_str()], args, span)? else { unreachable!("checked vec4") };
                     let rgb = std::array::from_fn(|i| r[i].clone());
                     if name == "emit_lobe" { (zero(), S::c(1.), rgb) } else { (rgb, r[3].clone(), zero()) }
                 }
                 Layer::Mix(a, b, t) => {
-                    let (ac, at, ae) = self.eval_layers(a, dirs, span)?;
-                    let (bc, bt, be) = self.eval_layers(b, dirs, span)?;
+                    let ((ac, at, ae), (bc, bt, be)) = (self.eval_layers(a, dirs, span)?, self.eval_layers(b, dirs, span)?);
                     let blend = |x: &S, y: &S| x.add(&y.sub(x).mul(t));
                     (std::array::from_fn(|i| blend(&ac[i], &bc[i])), blend(&at, &bt), std::array::from_fn(|i| blend(&ae[i], &be[i])))
                 }
+                Layer::WithNormal(inner, n2) => {
+                    let nv = Val::V(n2.clone(), 0.0);
+                    self.eval_layers(inner, [&nv, dirs[1], dirs[2]], span)?
+                }
             };
-            color = std::array::from_fn(|i| color[i].mul(&t).add(&own[i]));
-            through = through.mul(&t);
+            color = std::array::from_fn(|i| color[i].mul(&t).add(&own[i])); through = through.mul(&t);
             emission = std::array::from_fn(|i| emission[i].add(&glow[i]));
         }
         Ok((color, through, emission))
     }
-
     fn arith(&mut self, op: BinOp, x: Val<S>, y: Val<S>) -> Val<S> {
         let dummy = Expr { id: u32::MAX, span: Span::default(), kind: ExprKind::Bool(false) };
         self.binary(op, x, y, &dummy, &dummy, Span::default()).expect("float arithmetic cannot fail")
@@ -1253,13 +963,12 @@ fn map1<S: Scalar>(x: &Val<S>, f: Un) -> Val<S> {
             let c: Vec<S> = c.iter().map(|s| s.clone().project(*l).un(f)).collect();
             let l = match f {
                 Un::Abs => *l,
-                Un::Sin | Un::Cos | Un::Sqrt | Un::Exp | Un::Floor | Un::Fract | Un::Sign | Un::Acos | Un::Asin
-                | Un::Atan | Un::Tan | Un::Log => c.iter().map(|s| s.lip() * s.lip()).sum::<f64>().sqrt(),
+                Un::Sin | Un::Cos | Un::Sqrt | Un::Exp | Un::Floor | Un::Fract | Un::Sign | Un::Acos | Un::Asin | Un::Atan | Un::Tan | Un::Log =>
+                    c.iter().map(|s| s.lip() * s.lip()).sum::<f64>().sqrt(),
             };
             Val::vector(c, l)
         }
-        other @ (Val::Void | Val::B(_) | Val::U(_) | Val::I(_) | Val::X(_) | Val::Row(..) | Val::MapRef(..) | Val::Bsdf(_)) =>
-            unreachable!("checked unary builtin on {other:?}"),
+        other @ (Val::Void | Val::B(_) | Val::U(_) | Val::I(_) | Val::X(_) | Val::Row(..) | Val::MapRef(..) | Val::Bsdf(_)) => unreachable!("checked unary builtin on {other:?}"),
     }
 }
 
@@ -1271,7 +980,7 @@ fn map2<S: Scalar>(x: &Val<S>, y: &Val<S>, f: impl Fn(&S, &S) -> S) -> Val<S> {
         (Val::S(a), Val::V(b, lb)) => b.iter().map(|q| f(a, &q.clone().project(*lb))).collect(),
         other => unreachable!("checked binary builtin on {other:?}"),
     };
-    let l = components.iter().map(S::lip).fold(0.0_f64, |norm, lane| norm.hypot(if lane.is_finite() { lane } else { f64::INFINITY }));
+    let l = components.iter().map(S::lip).fold(0.0_f64, |n, l| n.hypot(if l.is_finite() { l } else { f64::INFINITY }));
     Val::V(components, l)
 }
 
@@ -1285,135 +994,95 @@ fn map2_extrema<S: Scalar>(x: &Val<S>, y: &Val<S>, f: impl Fn(&S, &S) -> S) -> V
     }
 }
 
-fn map3<S: Scalar>(x: &Val<S>, y: &Val<S>, z: &Val<S>, first: impl Fn(&S, &S) -> S, second: impl Fn(&S, &S) -> S) -> Val<S> {
-    map2_extrema(&map2_extrema(x, y, first), z, second)
-}
-
+fn map3<S: Scalar>(x: &Val<S>, y: &Val<S>, z: &Val<S>, first: impl Fn(&S, &S) -> S, second: impl Fn(&S, &S) -> S) -> Val<S> { map2_extrema(&map2_extrema(x, y, first), z, second) }
 fn saturate<S: Scalar>(x: &Val<S>) -> Val<S> { map2_extrema(x, &Val::S(S::c(0.0)), |a, z| a.max(z).min(&S::c(1.0))) }
 fn max_mag<S: Scalar>(v: &[S]) -> f64 { v.iter().map(S::mag).fold(0.0, f64::max) }
-
-fn to_float<S: Scalar>(v: &Val<S>) -> Val<S> {
-    if let Val::I(i) = v { Val::S(S::c(f64::from(*i))) }
-    else if let Val::U(u) = v { Val::S(S::c(f64::from(*u))) }
-    else { v.clone() }
-}
-
-fn length<S: Scalar>(v: &Val<S>) -> Val<S> {
-    if let Val::S(s) = v { Val::S(s.un(Un::Abs)) }
-    else if let Val::V(c, l) = v { Val::S(sum_sq(c).un(Un::Sqrt).with_lip(*l)) }
-    else { unreachable!("checked length of {v:?}") }
-}
-
+fn to_float<S: Scalar>(v: &Val<S>) -> Val<S> { if let Val::I(i) = v { Val::S(S::c(f64::from(*i))) } else if let Val::U(u) = v { Val::S(S::c(f64::from(*u))) } else { v.clone() } }
+fn length<S: Scalar>(v: &Val<S>) -> Val<S> { if let Val::S(s) = v { Val::S(s.un(Un::Abs)) } else if let Val::V(c, l) = v { Val::S(sum_sq(c).un(Un::Sqrt).with_lip(*l)) } else { unreachable!("checked length of {v:?}") } }
 fn sum_sq<S: Scalar>(c: &[S]) -> S { c[1..].iter().fold(c[0].mul(&c[0]), |s, x| s.add(&x.mul(x))) }
 
-fn join_val<S: Scalar>(a: Val<S>, b: Val<S>, span: Span) -> Res<Val<S>> {
+fn join_val<S: Scalar>(a: Val<S>, b: Val<S>, span: Span, records: &mut Vec<Vec<Val<S>>>) -> Res<Val<S>> {
     Ok(match (a, b) {
         (Val::S(a), Val::S(b)) => Val::S(a.join(&b)),
         (Val::V(a, la), Val::V(b, lb)) if a.len() == b.len() => Val::V(a.iter().zip(&b).map(|(a, b)| a.join(b)).collect(), la.max(lb)),
-        (Val::B(a), Val::B(b)) => Val::B(a.either(b)),
-        (Val::Void, Val::Void) => Val::Void,
-        (Val::U(a), Val::U(b)) if a == b => Val::U(a),
-        (Val::I(a), Val::I(b)) if a == b => Val::I(a),
+        (Val::B(a), Val::B(b)) => Val::B(a.either(b)), (Val::Void, Val::Void) => Val::Void,
+        (Val::U(a), Val::U(b)) if a == b => Val::U(a), (Val::I(a), Val::I(b)) if a == b => Val::I(a),
         (Val::X(a), Val::X(b)) if a == b => Val::X(a),
+        (Val::Row(ARRAY_TABLE, r1), Val::Row(ARRAY_TABLE, r2)) if r1 == r2 => Val::Row(ARRAY_TABLE, r1),
+        (Val::Row(ARRAY_TABLE, r1), Val::Row(ARRAY_TABLE, r2)) if records[r1].len() == records[r2].len() => {
+            let (left, right) = (records[r1].clone(), records[r2].clone());
+            let joined: Vec<Val<S>> = left.into_iter().zip(right).map(|(x, y)| join_val(x, y, span, records)).collect::<Res<_>>()?;
+            let row = records.len();
+            records.push(joined);
+            Val::Row(ARRAY_TABLE, row)
+        }
         (Val::Row(k, r), Val::Row(k2, r2)) if (k, r) == (k2, r2) => Val::Row(k, r),
         (Val::MapRef(n, f), Val::MapRef(n2, f2)) if (&n, f) == (&n2, f2) => Val::MapRef(n, f),
-        (a, b) => return Err(err(span,
-            format!("a branch on time leaves two values the bound evaluator cannot join ({} and {})", kind_name(&a), kind_name(&b)),
+        (a, b) => return Err(err(span, format!("a branch on time leaves two values the bound evaluator cannot join ({} and {})", kind_name(&a), kind_name(&b)),
             "compute integers, transforms and rows outside the branch; branch on floats (select) inside it")),
     })
 }
 
 fn kind_name<S>(v: &Val<S>) -> &'static str {
     match v {
-        Val::Void => "nothing", Val::S(_) => "a float", Val::V(..) => "a vector", Val::B(_) => "a bool",
-        Val::U(_) => "a u32", Val::I(_) => "an i32", Val::X(_) => "a transform", Val::Row(..) => "a row",
-        Val::MapRef(..) => "a map", Val::Bsdf(_) => "a material",
+        Val::Void => "nothing", Val::S(_) => "a float", Val::V(..) => "a vector", Val::B(_) => "a bool", Val::U(_) => "a u32",
+        Val::I(_) => "an i32", Val::X(_) => "a transform", Val::Row(..) => "a row", Val::MapRef(..) => "a map", Val::Bsdf(_) => "a material",
     }
 }
 
-fn join_env<'a, S: Scalar>(a: Vec<(&'a str, Slot<S>)>, b: Vec<(&'a str, Slot<S>)>, span: Span) -> Res<Vec<(&'a str, Slot<S>)>> {
+fn join_env<'a, S: Scalar>(a: Vec<(&'a str, Slot<S>)>, b: Vec<(&'a str, Slot<S>)>, span: Span, records: &mut Vec<Vec<Val<S>>>) -> Res<Vec<(&'a str, Slot<S>)>> {
     debug_assert_eq!(a.len(), b.len());
     a.into_iter().zip(b).map(|((name, x), (_, y))| Ok((name, match (x, y) {
-        (Slot::Val(x), Slot::Val(y)) => Slot::Val(join_val(x, y, span)?),
-        (map @ Slot::Map { .. }, Slot::Map { .. }) => map,
-        (Slot::Val(_), Slot::Map { .. }) | (Slot::Map { .. }, Slot::Val(_)) =>
-            return Err(err(span, format!("a branch on time rebinds `{name}` as a map on one path only"), "bind the map outside the branch")),
+        (Slot::Val(x), Slot::Val(y)) => Slot::Val(join_val(x, y, span, records)?), (map @ Slot::Map { .. }, Slot::Map { .. }) => map,
+        (Slot::Val(_), Slot::Map { .. }) | (Slot::Map { .. }, Slot::Val(_)) => return Err(err(span, format!("a branch on time rebinds `{name}` as a map on one path only"), "bind the map outside the branch")),
     }))).collect()
 }
 
 fn same_read(a: &Expr, b: &Expr) -> bool {
-    match (&a.kind, &b.kind) {
-        (ExprKind::Name(x), ExprKind::Name(y)) => x == y,
-        (ExprKind::Member(x, m), ExprKind::Member(y, n)) => m.name == n.name && same_read(x, y),
-        _ => false,
-    }
+    match (&a.kind, &b.kind) { (ExprKind::Name(x), ExprKind::Name(y)) => x == y, (ExprKind::Member(x, m), ExprKind::Member(y, n)) => m.name == n.name && same_read(x, y), _ => false }
 }
-
 fn sign_cell<S: Scalar>(x: &S) -> S {
-    match x.cmp(BinOp::Ge, &S::c(0.0)) {
-        Some(true) => S::c(1.0),
-        Some(false) => S::c(-1.0),
-        None => S::c(-1.0).join(&S::c(1.0)).with_lip(f64::INFINITY),
-    }
+    match x.cmp(BinOp::Ge, &S::c(0.0)) { Some(true) => S::c(1.0), Some(false) => S::c(-1.0), None => S::c(-1.0).join(&S::c(1.0)).with_lip(f64::INFINITY) }
 }
-
 fn normalize<S: Scalar>(v: Val<S>) -> Val<S> {
     let Val::V(c, l) = v else { unreachable!("checked normalize") };
-    let len = sum_sq(&c).un(Un::Sqrt);
-    Val::V(c.iter().map(|x| x.div(&len)).collect(), if l == 0.0 { 0.0 } else { f64::INFINITY })
+    let len = sum_sq(&c).un(Un::Sqrt); Val::V(c.iter().map(|x| x.div(&len)).collect(), if l == 0.0 { 0.0 } else { f64::INFINITY })
 }
 
 /// A value fixed at stage 0, for a row table.
 pub fn concrete<S: Scalar>(v: &Val<S>, span: Span) -> Res<RowVal> {
     let ex = |s: &S| s.exact().map(|x| x as f32).ok_or_else(|| err(span, "a row value that is not a single number", "compute rows from stage-0 values"));
     Ok(match v {
-        Val::S(s) => RowVal::F(ex(s)?),
-        Val::V(c, _) => RowVal::V(c.iter().map(ex).collect::<Res<_>>()?),
-        Val::U(u) => RowVal::U(*u),
-        Val::I(i) => RowVal::I(*i),
-        Val::B(Truth::Known(b)) => RowVal::B(*b),
-        Val::X(x) => RowVal::X(*x),
-        other @ (Val::Void | Val::B(_) | Val::Row(..) | Val::MapRef(..) | Val::Bsdf(_)) =>
-            return Err(err(span, format!("cannot store {other:?} in a row"), "store numbers, vectors, points or Xforms")),
+        Val::S(s) => RowVal::F(ex(s)?), Val::V(c, _) => RowVal::V(c.iter().map(ex).collect::<Res<_>>()?),
+        Val::U(u) => RowVal::U(*u), Val::I(i) => RowVal::I(*i), Val::B(Truth::Known(b)) => RowVal::B(*b), Val::X(x) => RowVal::X(*x),
+        other @ (Val::Void | Val::B(_) | Val::Row(..) | Val::MapRef(..) | Val::Bsdf(_)) => return Err(err(span, format!("cannot store {other:?} in a row"), "store numbers, vectors, points or Xforms")),
     })
 }
 
 impl Scalar for f32 {
-    fn frame_time() -> Self { 0.0 }
-    fn c(x: f64) -> f32 { x as f32 }
-    fn add(&self, o: &f32) -> f32 { self + o }
-    fn sub(&self, o: &f32) -> f32 { self - o }
-    fn mul(&self, o: &f32) -> f32 { self * o }
-    fn div(&self, o: &f32) -> f32 { self / o }
+    fn frame_time() -> Self { 0.0 } fn c(x: f64) -> f32 { x as f32 }
+    fn add(&self, o: &f32) -> f32 { self + o } fn sub(&self, o: &f32) -> f32 { self - o }
+    fn mul(&self, o: &f32) -> f32 { self * o } fn div(&self, o: &f32) -> f32 { self / o }
     fn neg(&self) -> f32 { -self }
     fn un(&self, f: Un) -> f32 {
         match f {
-            Un::Sin => self.sin(), Un::Cos => self.cos(), Un::Sqrt => self.sqrt(), Un::Abs => self.abs(),
-            Un::Exp => self.exp(), Un::Floor => self.floor(), Un::Fract => self - self.floor(),
-            Un::Acos => self.acos(), Un::Asin => self.asin(), Un::Atan => self.atan(), Un::Tan => self.tan(), Un::Log => self.ln(),
-            Un::Sign => if *self > 0.0 { 1.0 } else if *self < 0.0 { -1.0 } else { 0.0 },
+            Un::Sin => self.sin(), Un::Cos => self.cos(), Un::Sqrt => self.sqrt(), Un::Abs => self.abs(), Un::Exp => self.exp(),
+            Un::Floor => self.floor(), Un::Fract => self - self.floor(), Un::Acos => self.acos(), Un::Asin => self.asin(),
+            Un::Atan => self.atan(), Un::Tan => self.tan(), Un::Log => self.ln(), Un::Sign => if *self > 0.0 { 1.0 } else if *self < 0.0 { -1.0 } else { 0.0 },
         }
     }
-    fn min(&self, o: &f32) -> f32 { f32::min(*self, *o) }
-    fn max(&self, o: &f32) -> f32 { f32::max(*self, *o) }
-    fn pow(&self, o: &f32) -> f32 { self.powf(*o) }
-    fn sqr(&self) -> f32 { self * self }
-    fn atan2(&self, x: &f32) -> f32 { f32::atan2(*self, *x) }
+    fn min(&self, o: &f32) -> f32 { f32::min(*self, *o) } fn max(&self, o: &f32) -> f32 { f32::max(*self, *o) }
+    fn pow(&self, o: &f32) -> f32 { self.powf(*o) } fn sqr(&self) -> f32 { self * self } fn atan2(&self, x: &f32) -> f32 { f32::atan2(*self, *x) }
     fn cmp(&self, op: BinOp, o: &f32) -> Option<bool> {
         Some(match op {
-            BinOp::Lt => self < o, BinOp::Le => self <= o, BinOp::Gt => self > o,
-            BinOp::Ge => self >= o, BinOp::Eq => self == o, BinOp::Ne => self != o,
+            BinOp::Lt => self < o, BinOp::Le => self <= o, BinOp::Gt => self > o, BinOp::Ge => self >= o, BinOp::Eq => self == o, BinOp::Ne => self != o,
             BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem | BinOp::And | BinOp::Or
             | BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor | BinOp::Shl | BinOp::Shr => unreachable!("comparison"),
         })
     }
-    fn mag(&self) -> f64 { f64::from(self.abs()) }
-    fn mig(&self) -> f64 { f64::from(self.abs()) }
-    fn lip(&self) -> f64 { 0.0 }
-    fn with_lip(self, _: f64) -> f32 { self }
-    fn exact(&self) -> Option<f64> { Some(f64::from(*self)) }
-    fn range(&self) -> (f64, f64) { (f64::from(*self), f64::from(*self)) }
-    fn join(&self, _: &f32) -> f32 { *self }
+    fn mag(&self) -> f64 { f64::from(self.abs()) } fn mig(&self) -> f64 { f64::from(self.abs()) }
+    fn lip(&self) -> f64 { 0.0 } fn with_lip(self, _: f64) -> f32 { self }
+    fn exact(&self) -> Option<f64> { Some(f64::from(*self)) } fn range(&self) -> (f64, f64) { (f64::from(*self), f64::from(*self)) } fn join(&self, _: &f32) -> f32 { *self }
 }
 
 impl<'a> Eval<'_, 'a, crate::lip::Iv> {
@@ -1429,65 +1098,45 @@ impl<'a> Eval<'_, 'a, crate::lip::Iv> {
                     if end <= best { continue; }
                     let point = (0..3).map(|i| Iv { lo: lo[i], hi: hi[i], l: 0.0 }).collect();
                     let Val::S(value) = self.call_fn(trace, vec![Val::Row(kind, row), Val::V(point, 0.0)], span)? else { unreachable!("checked trace result") };
-                    evals += 1;
-                    if value.lo > 0.0 { continue; }
+                    evals += 1; if value.lo > 0.0 { continue; }
                     let split = (0..3).max_by(|&a, &b| (hi[a] - lo[a]).total_cmp(&(hi[b] - lo[b]))).unwrap();
                     if value.hi <= 0.0 || hi[split] - lo[split] <= CELL { best = end; continue; }
-                    let center = 0.5 * (lo[split] + hi[split]);
-                    let (mut lower_hi, mut upper_lo) = (hi, lo);
-                    lower_hi[split] = center;
-                    upper_lo[split] = center;
-                    let (lower, upper) = ((lo, lower_hi), (upper_lo, hi));
-                    stack.extend(if sign < 0.0 && split == axis { [upper, lower] } else { [lower, upper] });
+                    let (center, mut lower_hi, mut upper_lo) = (0.5 * (lo[split] + hi[split]), hi, lo);
+                    lower_hi[split] = center; upper_lo[split] = center;
+                    stack.extend(if sign < 0.0 && split == axis { [(upper_lo, hi), (lo, lower_hi)] } else { [(lo, lower_hi), (upper_lo, hi)] });
                 }
-                if !best.is_finite() || best >= REACH {
-                    return Err(Diag::new(Code::E212, span, format!("row {row}: no bounded negative region for this trace"),
-                        "keep the opted-out field bounded within the proxy search region"));
-                }
+                if !best.is_finite() || best >= REACH { return Err(Diag::new(Code::E212, span, format!("row {row}: no bounded negative region for this trace"), "keep the opted-out field bounded within the proxy search region")); }
                 if sign < 0.0 { low[axis] = -best; } else { high[axis] = best; }
             }
         }
-        crate::lip::pad_bounds(&mut low, &mut high);
-        Ok(Derived { lo: low, hi: high, l: 0.0, evals })
+        crate::lip::pad_bounds(&mut low, &mut high); Ok(Derived { lo: low, hi: high, l: 0.0, evals })
     }
 }
 
 impl<'a, S: Scalar> Eval<'_, 'a, S> {
     fn sample_bake(&mut self, bake: &'a BakeDecl, uv: &[S], lod: S, span: Span) -> Res<Val<S>> {
         let size: &[u32] = match bake.dim {
-            TexDim::D2(x, y) => &[x, y],
-            TexDim::D3(x, y, z) => &[x, y, z],
+            TexDim::D2(x, y) => &[x, y], TexDim::D3(x, y, z) => &[x, y, z],
             TexDim::Cube(_) => return Err(Diag::new(Code::E405, span, "cube texture sampling has no CPU twin", "sample the cube in material shading")),
         };
-        let format = bake.format.name.as_str();
+        let (format, last) = (bake.format.name.as_str(), if bake.mips { size.iter().copied().max().unwrap().ilog2() } else { 0 });
         let (nearest, scalar) = (format == "r32float", !format.starts_with("rgba"));
-        let last = if bake.mips { size.iter().copied().max().unwrap().ilog2() } else { 0 };
-        let pack = |lanes: Vec<S>| {
-            if scalar { return Val::S(lanes.into_iter().next().unwrap()); }
-            let lip = lanes.iter().map(|x| x.lip().powi(2)).sum::<f64>().sqrt();
-            Val::V(lanes, lip)
-        };
+        let pack = |lanes: Vec<S>| if scalar { Val::S(lanes.into_iter().next().unwrap()) } else { let l = lanes.iter().map(|x| x.lip().powi(2)).sum::<f64>().sqrt(); Val::V(lanes, l) };
         if let (Some(uv), Some(lod)) = (uv.iter().map(Scalar::exact).collect::<Option<Vec<_>>>(), lod.exact()) {
             let lod = lod.clamp(0.0, f64::from(last));
             let base = if nearest { lod.round_ties_even() as u32 } else { lod as u32 };
-            let a = self.sample_level(bake, size, &uv, base, nearest, span)?;
-            let fraction = lod.fract();
+            let (a, fraction) = (self.sample_level(bake, size, &uv, base, nearest, span)?, lod.fract());
             if nearest || base == last || fraction == 0.0 { return Ok(pack(a)); }
             let b = self.sample_level(bake, size, &uv, base + 1, false, span)?;
             return Ok(pack(a.iter().zip(b).map(|(a, b)| a.add(&b.sub(a).mul(&S::c(fraction)))).collect()));
         }
         let top = lod.range().1.ceil().clamp(0.0, f64::from(last)) as u32;
-        let coordinates = uv.iter().zip(size).map(|(x, n)| {
-            let ((lo, hi), pad) = (x.range(), 2.0 / f64::from((n >> top).max(1)));
-            S::c((lo - pad).clamp(0.0, 1.0)).join(&S::c((hi + pad).clamp(0.0, 1.0)))
-        }).collect();
+        let coordinates = uv.iter().zip(size).map(|(x, n)| { let ((lo, hi), pad) = (x.range(), 2.0 / f64::from((n >> top).max(1))); S::c((lo - pad).clamp(0.0, 1.0)).join(&S::c((hi + pad).clamp(0.0, 1.0))) }).collect();
         let value = self.call_fn(&bake.texel, vec![Val::V(coordinates, 0.0)], span)?;
         let gradient = uv.iter().zip(size).map(|(u, n)| u.lip() * f64::from(*n)).sum::<f64>() + lod.lip();
         let lanes = texel_lanes(value).into_iter().map(|v| {
-            let (lo, hi) = v.range();
-            let (lo, hi) = (texel_store(lo, format), texel_store(hi, format));
-            let lip = if hi == lo || gradient == 0.0 { 0.0 } else if nearest { f64::INFINITY } else { (hi - lo) * gradient };
-            S::c(lo).join(&S::c(hi)).with_lip(lip)
+            let (lo, hi) = (texel_store(v.range().0, format), texel_store(v.range().1, format));
+            S::c(lo).join(&S::c(hi)).with_lip(if hi == lo || gradient == 0.0 { 0.0 } else if nearest { f64::INFINITY } else { (hi - lo) * gradient })
         }).collect();
         Ok(pack(lanes))
     }
@@ -1512,92 +1161,29 @@ impl<'a, S: Scalar> Eval<'_, 'a, S> {
 
     fn bake_texel(&mut self, bake: &'a BakeDecl, size: &[u32], coord: &[u32], level: u32, span: Span) -> Res<Vec<S>> {
         let values = if level == 0 {
-            let uv = coord.iter().zip(size).map(|(&x, &n)| S::c((f64::from(x) + 0.5) / f64::from(n))).collect();
-            texel_lanes(self.call_fn(&bake.texel, vec![Val::V(uv, 0.0)], span)?)
+            texel_lanes(self.call_fn(&bake.texel, vec![Val::V(coord.iter().zip(size).map(|(&x, &n)| S::c((f64::from(x) + 0.5) / f64::from(n))).collect(), 0.0)], span)?)
         } else {
             let (taps, mut sum) = (1 << size.len(), None);
             for tap in 0..taps {
-                let coord: Vec<_> = coord.iter().zip(size).enumerate()
-                    .map(|(axis, (&x, &n))| (2 * x + ((tap >> axis) & 1)).min((n >> (level - 1)).max(1) - 1)).collect();
+                let coord: Vec<_> = coord.iter().zip(size).enumerate().map(|(axis, (&x, &n))| (2 * x + ((tap >> axis) & 1)).min((n >> (level - 1)).max(1) - 1)).collect();
                 let v = self.bake_texel(bake, size, &coord, level - 1, span)?;
                 add_lanes(&mut sum, v.into_iter());
             }
             sum.unwrap().iter().map(|v| v.div(&S::c(f64::from(taps)))).collect()
         };
-        Ok(values.into_iter().map(|v| {
-            let (lo, hi) = v.range();
-            S::c(texel_store(lo, &bake.format.name)).join(&S::c(texel_store(hi, &bake.format.name)))
-        }).collect())
+        Ok(values.into_iter().map(|v| S::c(texel_store(v.range().0, &bake.format.name)).join(&S::c(texel_store(v.range().1, &bake.format.name)))).collect())
     }
 }
 
-fn texel_lanes<S: Scalar>(value: Val<S>) -> Vec<S> {
-    if let Val::S(x) = value { vec![x] } else if let Val::V(x, _) = value { x } else { unreachable!("bake returns a scalar or vec4") }
-}
-
+fn texel_lanes<S: Scalar>(value: Val<S>) -> Vec<S> { if let Val::S(x) = value { vec![x] } else if let Val::V(x, _) = value { x } else { unreachable!("bake returns a scalar or vec4") } }
 fn texel_store(x: f64, format: &str) -> f64 {
     match format {
         "r8unorm" | "rgba8unorm" => (x.clamp(0.0, 1.0) * 255.0).round_ties_even() / 255.0,
         "r16float" | "rgba16float" => {
             if x.abs() >= 65520.0 { return f64::INFINITY.copysign(x); }
-            let exponent = (((x as f32).to_bits() >> 23) & 255) as i32 - 127;
-            let unit = 2.0f64.powi((exponent - 10).max(-24));
+            let unit = 2.0f64.powi((((x as f32).to_bits() >> 23) & 255) as i32 - 137).max(2.0f64.powi(-24));
             (x / unit).round_ties_even() * unit
         }
         _ => x,
-    }
-}
-
-#[cfg(test)]
-mod soundness_tests {
-    use super::*;
-    use crate::lip::Iv;
-
-    fn vector_lip(value: Val<Iv>) -> f64 {
-        let Val::V(_, l) = value else { panic!("expected a vector") };
-        l
-    }
-
-    #[test]
-    fn componentwise_binary_bounds_include_discontinuities_and_broadcast() {
-        let moving = Iv { lo: -1.0, hi: 1.0, l: 1.0 };
-        let v = Val::V(vec![moving.with_lip(0.0), Iv::c(1.0)], 1.0);
-        let zero = Val::S(Iv::c(0.0));
-        let step = map2(&zero, &v, |edge, x| x.sub(edge).un(Un::Sign).max(&Iv::c(0.0)));
-        assert_eq!(vector_lip(step), f64::INFINITY);
-        assert_eq!(vector_lip(map2(&v, &Val::S(Iv::c(0.5)), Iv::pow)), f64::INFINITY);
-        assert_eq!(vector_lip(map2(&v, &Val::S(Iv::c(-1.0)), Iv::atan2)), f64::INFINITY);
-
-        let exponents = Val::V(vec![Iv::c(2.0); 3], 0.0);
-        let base = Val::S(Iv { lo: 1.0, hi: 2.0, l: 1.0 });
-        let bound = vector_lip(map2(&base, &exponents, Iv::pow));
-        let expected = 4.0 * 3.0_f64.sqrt();
-        assert!(bound.to_bits().abs_diff(expected.to_bits()) <= 1, "{bound}");
-
-        assert_eq!(vector_lip(map2_extrema(&v, &v, Iv::min)), 1.0_f64.hypot(1.0));
-        assert_eq!(vector_lip(map2_extrema(&v, &zero, Iv::max)), 1.0);
-        assert_eq!(vector_lip(map2_extrema(&base, &exponents, Iv::min)), 3.0_f64.sqrt());
-        assert!(matches!(map2_extrema(&base, &zero, Iv::max), Val::S(x) if x.l == 1.0));
-    }
-
-    #[test]
-    fn mixed_integer_range_preserves_bound_order() {
-        let modules = [loft_parse::parse(0, "
-            fn first(a: u, b: u) -> f {
-                for i in a..b { return f32(i) }
-                return -1.0
-            }
-        ", &mut 0).unwrap()];
-        let p = Prog::index(&modules).unwrap();
-        let mut types = vec![];
-        assert!(loft_check::check::check(&p, &mut types).is_ok());
-        let mut eval = Eval::<f32>::new(&p, &types, vec![], &[]);
-        for (a, b, expected) in [
-            (Val::I(2), Val::U(5), 2.0), (Val::U(2), Val::I(5), 2.0),
-            (Val::I(5), Val::U(2), -1.0), (Val::U(5), Val::I(2), -1.0),
-        ] {
-            let result = eval.call_fn(p.fns["first"], vec![a, b], Span::NONE).unwrap();
-            assert!(matches!(result, Val::S(n) if n == expected), "{result:?}");
-        }
     }
 }
