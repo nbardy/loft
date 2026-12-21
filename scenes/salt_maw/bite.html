@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The buried fold · Salt Maw</title>
+<style>
+:root{color-scheme:dark;--mat:#211a16;--paper:#f7e7cd;--ink:#161310;--line:#54433a;--dust:#cbb59e;--brick:#ff965f;--sea:#91cadd}
+*{box-sizing:border-box}
+body{margin:auto;background:var(--ink);color:var(--paper);width:min(93vw,1530px);font:17px/1.55 'Avenir Next',Arial,sans-serif}
+a{color:inherit;text-underline-offset:.27em}a:hover,button:hover{color:#ffac7e}
+button{padding:.47em .78em;background:var(--mat);border:1px solid var(--line);color:var(--paper);cursor:pointer;font:inherit;font-size:15px}
+button[aria-pressed=true],button#play{background:var(--paper);color:var(--ink)}
+button:disabled{opacity:.44;cursor:default}
+:focus-visible{outline:2px solid var(--sea);outline-offset:3px}
+nav,.row,footer,.toggle,.key{display:flex;align-items:center;gap:10px 20px;flex-wrap:wrap}
+nav,footer{padding:22px 0;border-bottom:1px solid var(--line)}
+footer{border-top:1px solid var(--line);border-bottom:none;margin-top:25px}
+nav a,footer a{text-decoration:none}
+nav,footer,b,small{font:600 12px/1.5 'Avenir Next',Arial,sans-serif;letter-spacing:.115em;text-transform:uppercase}
+a:first-child,b,#hard,#red{color:var(--brick)}
+#soft,#blue{color:var(--sea)}
+.space{margin-right:auto}
+header{display:grid;grid-template-columns:minmax(0,1fr) minmax(210px,27%);align-items:center;gap:5%;padding:clamp(24px,3.2vw,52px) 0}
+h1,h2,h3{font:normal clamp(48px,6vw,104px)/1.02 Baskerville,Georgia,serif;letter-spacing:-.027em;margin:0 0 .18em}
+h2{font-size:clamp(29px,3vw,58px)}h3{font-size:clamp(26px,2.25vw,49px)}
+p{margin:.6em 0 0;color:var(--dust);max-width:68ch}
+header p{font-size:clamp(17px,1.37vw,23px);max-width:63ch}
+header img{width:100%;aspect-ratio:2.32;object-fit:cover;object-position:50% 82%;display:block}
+header a{display:block;line-height:1.34}
+header small{display:block;margin-top:9px}
+header small,article span,#help,footer,.label{color:var(--dust)}
+.toggle{gap:5px}
+.controls{border-top:1px solid var(--line);padding:14px 0}
+#clock{font-variant-numeric:tabular-nums;font-size:18px}
+input{accent-color:var(--brick);cursor:pointer;min-width:40px;margin:0;height:24px}
+#slide{flex:1}
+#step{gap:6px;flex-wrap:nowrap}
+#step button{min-width:41px}
+#play{min-width:74px}
+#info{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2%}
+article{background:var(--mat);padding:clamp(11px,1.42vw,28px);min-width:0}
+article .row{gap:5px 15px;justify-content:space-between}
+article .number{font:normal clamp(34px,3.25vw,68px)/1 Baskerville,Georgia,serif;letter-spacing:-.025em;font-variant-numeric:tabular-nums}
+article span{font-size:14px}
+canvas{display:block;width:100%;min-width:0}
+.mesh{aspect-ratio:1.95;touch-action:none;margin:10px 0;cursor:grab}
+.mesh:active{cursor:grabbing}
+body[data-mode=map] .mesh,#graph{cursor:crosshair}
+#help{min-height:1.6em;margin-top:12px;font-size:15px}
+#graph{height:151px;touch-action:pan-y}
+.trace{padding:20px 0 8px;border-bottom:1px solid var(--line)}
+.trace .key{margin-left:auto}
+.trace h3{margin:0}
+.key{gap:12px}
+.key small:before{content:'';display:inline-block;width:19px;height:3px;vertical-align:middle;margin-right:8px;background:currentColor}
+.foot{display:grid;grid-template-columns:1fr 1fr;gap:4%;margin:32px 0}
+.foot div{max-width:62ch}
+#explain{margin-bottom:5px}
+#summary{color:var(--paper);margin-bottom:18px}
+.link{color:var(--brick)}
+#cue{padding:10px 0 0}
+.row.wrap{align-items:baseline}
+#save{margin-left:auto}
+@media(max-width:880px){
+ body{width:94vw;font-size:16px}nav,footer{gap:11px 18px}
+ header{gap:18px}header p{font-size:16px}
+ h1{font-size:clamp(39px,6.25vw,58px)}
+ .mesh{aspect-ratio:1.35}
+ .foot{gap:3%}#clock{font-size:16px}
+}
+@media(max-width:650px){
+ header{display:block;padding:24px 0 16px}header a{display:none}
+ nav a:first-child,footer a:first-child{width:100%}
+ nav,footer,small,b{font-size:10.5px}
+ nav,footer{padding:14px 0}
+ button{font-size:14px;padding:7px 9px}
+ #clock{width:100%;font-size:15px}
+ #step{gap:4px}#step button{min-width:31px}#step #play{min-width:60px}
+ #info{gap:7px}
+ .controls{padding:10px 0}#where{font-size:14px}
+ article{padding:9px}article .number{font-size:33px}
+ article .row{gap:5px 11px}article span{font-size:12px}
+ .mesh{aspect-ratio:.91}
+ #help{font-size:14px}
+ #graph{height:150px}
+ .foot{display:block;margin-top:20px}.foot div+div{margin-top:22px}
+ .trace .key{margin:0}
+ #save{margin:0}.key small:before{width:10px}
+}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style></head>
+<body>
+<nav><a class="space" href="trail.html">Salt Maw &nbsp; / &nbsp; Studio trail</a>
+ <a href="motion/movement.html#take=draught&amp;frame=178">The whole movement ↗</a>
+ <a href="flow.html">Follow a swallow ↗</a><a href="anatomy.html">Mouth sections ↗</a></nav>
+<header><div>
+ <h1>The buried fold</h1>
+ <p>Just as the jaw meets the sand, one crease under the lip turns past a right angle. It happens between film frames. Watch the same patch with two ways of letting the sand push back.</p>
+</div>
+<a id="still" href="cutting.html#shot=9"><img src="bookfall/bookfall000.webp" alt="The lip touching the sand"><small>The film take &nbsp; / &nbsp; At the bank ↗</small></a>
+</header>
+<main>
+<div id="step" class="row controls">
+ <button id="play" aria-pressed="false">Play</button>
+ <button id="prev" aria-label="Earlier sample">←</button>
+ <input id="slide" type="range" aria-label="Recorded instant" min="0" max="60" step="1">
+ <button id="next" aria-label="Later sample">→</button>
+ <button id="reset" title="Return to the deepest turn">Peak turn</button>
+</div>
+<div class="row controls">
+ <output id="clock" class="space"></output>
+ <div class="toggle" aria-label="View">
+  <button data-view="face">One face</button>
+  <button data-view="mesh">In 3D</button>
+  <button data-view="map">Flat map</button>
+ </div>
+ <button id="pick">Find sharpest turn</button>
+</div>
+<div id="info">
+ <article><div class="row"><b>Hard stop</b><span id="hard" class="number"></span></div>
+  <canvas id="old" class="mesh" aria-label="Motion with the original hard stop"></canvas>
+  <div class="row"><span id="oldRatio"></span><span id="oldArea"></span></div>
+ </article>
+ <article><div class="row"><b id="blue">Soft stop</b><span id="soft" class="number"></span></div>
+  <canvas id="now" class="mesh" aria-label="Motion with the rounded stop"></canvas>
+  <div class="row"><span id="nowRatio"></span><span id="nowArea"></span></div>
+ </article>
+</div>
+<div class="row wrap" id="cue"><span class="space" id="where"></span>
+ <div class="toggle" id="orbit"><button id="out" aria-label="Zoom out">−</button><button id="home">Centre</button><button id="in" aria-label="Zoom in">+</button></div>
+</div>
+<div id="help"></div>
+<section class="trace">
+ <div class="row"><h3 id="traceTitle">The angle of this face</h3>
+  <div class="key"><small id="red">Hard stop</small><small id="softKey" style="color:var(--sea)">Soft stop</small></div>
+  <div class="toggle"><button data-line="angle">Selected</button><button data-line="all">All folds</button></div>
+ </div>
+ <canvas id="graph" aria-label="Scrub two seconds of motion with extra samples around the first contact"></canvas>
+ <div class="row"><small class="space">Two seconds &nbsp; / &nbsp; 61 samples</small><button id="first">Frame 177¾</button><button id="second">Frame 178¼</button><button id="save">Save readings ↓</button></div>
+</section>
+<div class="foot">
+ <div><h2>Reading the fold</h2>
+ <p>The pale line is the surface with the upper fold held still. The coloured line is the same piece of tissue after it flexes. In both cases the animal is already pressing into the sand.</p>
+ <p>A surface turned by 90° shows only its edge when seen from its old position. Turn it further and its projected area goes negative. That is a warning about a tight fold. Proving a collision would require a separate test.</p>
+ <p>Use <em>Flat map</em> to pick another triangle along the lip. <em>All folds</em> plots the smallest projected area across the entire moving lining, including intermediate positions along a straight blend of the two surfaces.</p>
+ </div><div><h2>Giving way</h2>
+ <p id="summary"></p>
+ <p>Originally all the sideways movement stopped at three metres of lift. The second profile lets the bed stiffen gradually from 1.48 to 4.52 metres. The hard stop remains outside that range.</p>
+ <p>This is a stress test with the full spring motion. The <a href="motion/movement.html#take=draught&amp;frame=178">film take</a> plants the jaw on measured supports and puts much less pressure on this fold.</p>
+ </div>
+</div>
+</main>
+<footer><a href="trail.html#notes" class="space">Research journal ↗</a><a href="softbite0/report.json">Full measurements ↗</a>
+ <a id="permalink" href="#">This view ↗</a><a href="index.html">Atlas ↗</a></footer>
+<script src="softbite0/surface.js"></script><script src="bite.js"></script>
+</body></html>

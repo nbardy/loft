@@ -49,6 +49,8 @@ for(const [set,index] of Object.entries({rimarc:21,halfarc:26,westward:18,turnho
 for(const [set,index] of Object.entries({upturn:11,hookface:16}))first.set(set,index)
 for(const [set,index] of Object.entries({innerivory:17,succession:9}))first.set(set,index)
 for(const [set,index] of Object.entries({highdust:13,slantarc:17,scarp:18}))first.set(set,index)
+for(const [set,index] of Object.entries({palm:28,skewtip:31}))first.set(set,index)
+first.set('bookfall',4)
 // Use a separate small exposure for the entire wall. Opening 700
 // original images at once can exhaust a phone before the first tap.
 function wall(entries,proofs,link){
@@ -119,6 +121,14 @@ export function logbook(assets){
  }
  const prints=['portrait','hook','valves','claybank','oxide','indigo','sundial','spindrift','overhang','height','veil'].map(k=>link(k+'.webp'))
  const extra=['grades/paint.html','sculpt/viewer.html'].filter(p=>existsSync(at(p))).map(link)
+ if(existsSync(at('softbite0/surface.js'))&&mounted.has('bookfall')){
+    link('softbite0/surface.js')
+    link('softbite0/report.json')
+    writeFileSync(at('bite.html'),text('bite.html'))
+    writeFileSync(at('bite.js'),text('bite.js'))
+    link('bite.js')
+    extra.push(link('bite.html'))
+ }
  if(existsSync(at('anatomy/sections.js'))&&mounted.has('forecut')&&mounted.has('hindcut')){
     link('anatomy/sections.js')
     link('anatomy/profile.webp')
@@ -186,6 +196,7 @@ export function logbook(assets){
  if(extra.includes('anatomy.html'))for(const p of ['anatomy.html','anatomy/knife.js','anatomy/sections.js'])revision.update(readFileSync(at(p)))
  if(reader)revision.update(readFileSync(at(reader)))
  if(extra.includes('flow.html'))revision.update(readFileSync(at('flow.html')))
+ if(extra.includes('bite.html'))for(const p of ['bite.html','bite.js','softbite0/surface.js'])revision.update(readFileSync(at(p)))
  if(extra.includes('spray.html'))revision.update(readFileSync(at('spray.html'))).update(readFileSync(at('sprayproof/field.js')))
  const version=revision.digest('hex').slice(0,16)
  const stamp='logbook-version.js'

@@ -51,6 +51,7 @@ if(extra.includes('motion/movement.html'))$('jump').prepend(a('Move the anatomy 
 if(extra.includes('anatomy.html'))$('jump').prepend(a('Cut through the mouth ↗','anatomy.html'))
 if(extra.includes('flow.html'))$('jump').prepend(a('Follow a swallow ↗','flow.html'))
 if(extra.includes('spray.html'))$('jump').prepend(a('Trace the spray ↗','spray.html'))
+if(extra.includes('bite.html'))$('jump').prepend(a('See the buried fold ↗','bite.html'))
 if(extra.includes('cutting.html'))$('films').after(a('Over the ridge   /   Play the 18 shots and compare the cuts ↗','cutting.html'))
 if(extra.includes('book.html'))$('jump').prepend(a('Read the book ↗','book.html'))
 for(const path of prints){
