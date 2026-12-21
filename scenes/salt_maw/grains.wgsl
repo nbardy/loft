@@ -43,8 +43,11 @@ fn sunlight(p:vec3f)->f32 {
     var i=particle;
     var sub=0u;
     var segment=0u;
-    let flake=particle>=811008u && particle<933888u;
-    if particle>=933888u {
+    let runner=particle>=1425408u;
+    let flake=(particle>=811008u && particle<933888u) || runner;
+    if runner {
+        i=344064u+particle-1425408u;
+    }else if particle>=933888u {
         if {{REBOUND}}().x<=0. || {{SURGE}}().w<=0. || optics.x<=0. || event_time()>=7.+{{CURRENT}}().z {return hidden();}
         let lane=(particle-933888u)/49152u;
         i=(particle-933888u)%49152u;
@@ -62,13 +65,14 @@ fn sunlight(p:vec3f)->f32 {
         sub=1u+(particle-221184u)/147456u;
     }
     let debug={{CLOUDS}}().w;
+    if debug==24. && !runner || runner && debug!=0. && debug!=24. {return hidden();}
     if (debug==21. || debug==22.) && (i<98304u || i>=147456u || !diving()) {return hidden();}
     if debug==20. && !flake {return hidden();}
     if (debug==18. || debug==19.) && (round(optics.w)!=6. || f32(i)!=clamp(round(optics.z),0.,344063.)) {return hidden();}
     var mote:Mote;
-    if flake {mote=CrumbMotes[particle-811008u];}
+    if flake {mote=CrumbMotes[i-221184u];}
     else {mote=AirGrains[i];}
-    if mote.p.w<=0. || st.w<=0. || {{MODE}}()!=0. {return hidden();}
+    if mote.p.w<=0. || (st.w<=0. && !runner) || {{MODE}}()!=0. {return hidden();}
     var delta=mote.d.xyz;
     var p=mote.p.xyz-.5*delta;
     let weight={{CLOUDS}}().x;
@@ -84,6 +88,10 @@ fn sunlight(p:vec3f)->f32 {
         if debug==12. || debug==14. {return hidden();}
         radius=.013+.005*pale;
         area=mote.p.w*14.6*{{CLOUDS}}().y*st.z*st.w*(plume().y/1.34)/6.2133854;
+    }
+    if runner {
+        radius=.009;
+        area=mote.p.w*574.*st.z*{{SLED}}().w/6.2133854;
     }
     if {{CLOUDS}}().w==14. && i<147456u {return hidden();}
     if i<147456u && Flights[i].record.z>=4. {
@@ -188,6 +196,10 @@ fn sunlight(p:vec3f)->f32 {
     let current=select(0.,1.,!diving() && {{CURRENT}}().x>.5 && i>=98304u && i<147456u);
     let gleam=current*plume().z*(.21+.67*pow(saturate(.5-.5*dot(c.back,key())),6.))*pow(saturate(pale-.18),3.)*overcast;
     let dose=vec4f(pale*(1.-light),pale*light+gleam,length(relative)*.01,1.)*tau;
+    if debug==24. {
+        let hue=mix(vec3f(.18,.68,1.),vec3f(1.,.517,.043),smoothstep(-.003,.003,delta.y));
+        return Grain(pos,vec4f(hue,1.)*tau,xy,span);
+    }
     if debug==22. {
         let q=Turns[i].xyz;
         let side=mix(vec3f(.98,.61,.12),vec3f(.09,.65,.98),smoothstep(.0,.045,length(q.xz)));

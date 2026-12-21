@@ -23,10 +23,11 @@ for shot in "$@"; do
     dir="$OUT/$shot"
     mkdir -p "$dir"
     frames=$(node -p 'require(process.argv[1]).length' "$OUT/$shot.json")
+    step=$(node -p 'const [j]=require(process.argv[1]); j.live.samples>1 ? Math.max(6,Math.floor(60/j.live.samples)) : j.bounds ? 52 : 108' "$OUT/$shot.json")
     : > "$dir/concat.txt"
-    for (( start=0; start<frames; start+=108 )); do
+    for (( start=0; start<frames; start+=step )); do
         n=$((frames-start))
-        if (( n>108 )); then n=108; fi
+        if (( n>step )); then n=$step; fi
         if [[ "${RESUME:-0}" != 1 || ! -f "$dir/part-$start.mp4" ]]; then
             tools/gpu_lock.sh --gpu-burst --gpu-util 45 --cpu-cores 3 --max-wait 180 \
               --max-minutes 5 "Salt Maw $shot from frame $start, streamed AV1 capture" \
