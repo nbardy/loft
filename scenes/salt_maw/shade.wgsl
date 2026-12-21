@@ -497,9 +497,9 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
         let code=select(pow((label+.055)/1.055,vec2f(2.4)),label/12.92,label<=vec2f(.04045));
         let uv=material_address(cell+vec2f(.5,416.5),true).xy;
         let unit_map=mat2x2f(1.,0.,0.,1.);
-        let tap=pleat_field(uv,0.,unit_map,rest_valves().z,pleat,{{BREAKS}}(),seed);
+        let tap=pleat_profile(uv,0.,unit_map,rest_valves().z,pleat,{{BREAKS}}(),{{FOLD_PROFILE}}(),seed);
         if ch==78. {return vec4f(code,.5*tap.trench,1.);}
-        let fall=pleat_field(uv,.48,unit_map,rest_valves().z,pleat,{{BREAKS}}(),seed);
+        let fall=pleat_profile(uv,.48,unit_map,rest_valves().z,pleat,{{BREAKS}}(),{{FOLD_PROFILE}}(),seed);
         let spread=continuum_fold_residual_variance(.23,fall.lost)-.23;
         return vec4f(.5+.42*tap.slope,spread,1.);
     }
@@ -507,7 +507,7 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
     let folded=saturate(pleat.x/.028)*pleat_gate;
     var hollow=0.;
     if folded>0. {
-        let relief=pleat_field(chart,foot,inv,rest_valves().z,pleat,{{BREAKS}}(),seed);
+        let relief=pleat_profile(chart,foot,inv,rest_valves().z,pleat,{{BREAKS}}(),{{FOLD_PROFILE}}(),seed);
         skin=continuum_pleats(skin,n,f.tangent,inv,relief,pleat_gate);
         hollow=relief.trench;
         if ch==77. {return vec4f(pleat_gate*vec3f(.67*hollow,5.*relief.lost,.35+.91*relief.slope.y),1.);}

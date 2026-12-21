@@ -488,6 +488,11 @@ fn pleat() -> v4 { [pleat_mm*0.001,pleat_m,pleat_slope,branches] }
 param forks: f = 0 in 0..1
 param slack_m: f = 0 in -5..6
 fn breaks() -> v2 { [forks,slack_m] }
+# The crease can bend as it enters the return. The interval is in
+# material metres, so the profile stays on the tongue during a bite.
+param fold_ease_m: f = 0 in 0..1.85
+param deep_branches: f = 0 in 0..1.45
+fn fold_profile() -> v4 { [15.0,17.1,fold_ease_m,deep_branches] }
 param rim_gain: f = 0 in 0..4
 param brow_gain: f = 0 in 0..4
 param rim_mm: f = 140 in 20..610
@@ -949,7 +954,7 @@ schedule Main {
       reflected: "reflection.wgsl",mirror: "../../stdlib/lighting/reflect_mesh.wgsl",
       silt: "../../stdlib/materials/continuum_silt.wgsl",scute: "../../stdlib/materials/continuum_scute.wgsl",cuticle: cuticle,
       mucosa: "../../stdlib/materials/continuum_mucosa.wgsl",lining: lining,pad: pad,
-      pleats: "../../stdlib/materials/continuum_pleats.wgsl",pleat: pleat,breaks: breaks,
+      pleats: "../../stdlib/materials/continuum_pleats.wgsl",pleat: pleat,breaks: breaks,fold_profile: fold_profile,
       mineral: "../../stdlib/materials/continuum_enamel.wgsl",tooth_finish: tooth_finish,
       flux: "../../stdlib/materials/two_flux.wgsl",socket: "socket.wgsl",
       rig: softboxes,rest: "rest.wgsl",trace: "../../stdlib/render/indexed_bvh.wgsl",area: "../../stdlib/lighting/rectangular_area.wgsl",cards: "rectangles.wgsl",

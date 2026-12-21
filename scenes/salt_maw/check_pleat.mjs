@@ -11,7 +11,7 @@ const {floor,round,max,min,cos,sin,abs,PI}=Math
 const code=v=>round(255*(v<=.0031308?12.92*max(0,v):1.055*min(1,v)**(1/2.4)-.055))
 import {C,wave,level} from './pleat_height.mjs'
 function tips(settings){
- const l={...settings,branches:0},sites=new Set()
+ const l={...settings,branches:0,deep_branches:0},sites=new Set()
  let positive=0,negative=0,residual=0,limit=0
  const mod=x=>x-floor(x)
  for(const p of [0,PI])for(let i=0;i<41;i++){
