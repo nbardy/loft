@@ -6,6 +6,7 @@ struct Node { pos:vec4f, uv:vec4f }
 @group(1) @binding(2) var<storage,read> BurrowSpine:array<BurrowStation>;
 struct Mote { p:vec4f,d:vec4f }
 @group(1) @binding(3) var<storage,read> AirGrains:array<Mote>;
+@group(1) @binding(4) var<storage,read> CrumbMotes:array<Mote>;
 fn arc_settings()->vec4f {return burrow_drive(0u).curve;}
 fn stop_settings()->vec4f {return {{STOPS}}();}
 fn lens_settings()->vec4f {return {{LENS}}();}
@@ -14,6 +15,7 @@ fn rest_valves()->vec4f {return {{VALVES}}();}
 {{SCORE}}
 {{ORBIT}}
 {{APERTURE}}
+{{BED}}
 
 struct Mark { p:vec3f, x:vec3f, y:vec3f, n:vec3f, status:f32 }
 fn world(p:vec3f,status:f32)->Mark {
@@ -76,13 +78,34 @@ fn registration(q:vec4f)->Mark {
         case 3u:{return attached(150721u,vec2u(256,192),q.yz);}
         case 5u:{return along_neck(q.yzw);}
         case 6u:{
-            let i=clamp(round(q.y),0.,221183.);
-            let mote=AirGrains[u32(i)];
+            let i=clamp(round(q.y),0.,344063.);
+            var mote:Mote;
+            if i<221184. {mote=AirGrains[u32(i)];}
+            else {mote=CrumbMotes[u32(i)-221184u];}
             if mote.p.w<=0. {return world(vec3f(0),4.);}
             return world(mote.p.xyz,select(0.,1.,i!=round(q.y)));
         }
         default:{return world(q.yzw,0.);}
     }
+}
+fn tripod_height(xz:vec2f,levels:vec2f)->f32 {
+    let h=triangle_height(xz)+levels.y;
+    return select(h,max(h,levels.x),levels.x>=0.);
+}
+fn elevation_sine(aim:vec3f,d:f32,b:vec2f,levels:vec2f)->f32 {
+    if levels.y<0. {return (levels.x-aim.y)/d;}
+    // Both poles have the same ground coordinates. A signed bracket
+    // survives even where a folded dune gives more than one solution.
+    let pole=(tripod_height(aim.xz,levels)-aim.y)/d;
+    if abs(pole)>=1. {return pole;}
+    var lo=-1.;
+    var hi=1.;
+    for(var i=0;i<26;i++){
+        let s=.5*(lo+hi);
+        let p=aim.xz+d*sqrt(max(0.,1.-s*s))*b;
+        if aim.y+s*d<tripod_height(p,levels) {lo=s;}else{hi=s;}
+    }
+    return .5*(lo+hi);
 }
 @compute @workgroup_size(1) fn place(){
     let glass={{GLASS}}();
@@ -107,19 +130,23 @@ fn registration(q:vec4f)->Mark {
         status=m.status;
     }
     let distance_m=view.h*focal;
-    let height_m={{LEVEL}}();
-    if height_m>=0. {
+    let levels={{LEVEL}}();
+    if any(levels>=vec2f(0)) {
         // Solve after shifting the target. A fixed elevation relative
         // to the rising jaw put the first exposures underneath the bed.
-        let required=(height_m-view.aim.y)/distance_m;
-        if abs(required)>1. {status=3.;}
-        let y=clamp(required,-1.,1.);
         var bearing=view.back.xz;
         if dot(bearing,bearing)<1.e-10 {bearing=vec2f(-view.right.z,view.right.x);}
         let h=normalize(bearing);
+        let required=elevation_sine(view.aim,distance_m,h,levels);
+        if abs(required)>1. {status=3.;}
+        let y=clamp(required,-1.,1.);
         let right=vec3f(h.y,0,-h.x);
         let span=sqrt(max(0.,1.-y*y));
         let back=vec3f(span*h.x,y,span*h.y);
+        if levels.y>=0. {
+            let p=view.aim.xz+distance_m*back.xz;
+            if any(p<terrain_point(0u,0u).xz) || any(p>terrain_point(256u,192u).xz) {status=5.;}
+        }
         view=Orbit(view.aim,right,cross(back,right),back,view.h);
     }
     let near=min(.25,.1*distance_m);

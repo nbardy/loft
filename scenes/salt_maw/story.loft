@@ -98,7 +98,10 @@ param focus_scale: f = 1 in 0.05..10
 # A nonnegative eye height above datum keeps a moving aim on a
 # horizontal camera rail. The original free orbit uses a negative value.
 param eye_m: f = -1 in -1..160
-fn level_eye() -> f { eye_m }
+# Place the eye above the terrain triangle under the lens. If both
+# heights are enabled, the datum is a minimum for the tripod.
+param tripod_m: f = -1 in -1..90
+fn level_eye() -> v2 { [eye_m,tripod_m] }
 # One exposure spans successive subframes. Start at 1 on every cut.
 param subframe: f = 1 in 1..256
 param samples: f = 1 in 1..256
@@ -111,11 +114,12 @@ fn integration() -> v4 {
 }
 fn scene_light() -> f { select(max(linear_air,samples-1.0),1.0,dust_path_m>0.0) }
 # 0 orbit, 1 mantle, 2 tooth, 3 terrain, 4 world, 5 eye in the neck,
-# 6 grain by AirGrains index in mark_x. Status 4 is an inactive grain.
+# 6 grain by mark_x (AirGrains followed by CrumbMotes at 221184).
+# Status 4 marks an inactive grain, 5 an eye beyond the terrain.
 # On a chart use column, row and plate index. In the neck use offsets
 # in metres across, along from the throat and forward in the moving frame.
 param mount: f = 0 in 0..6
-param mark_x: f = 0 in -480..221183
+param mark_x: f = 0 in -480..344063
 param mark_y: f = 0 in -144..576
 param mark_z: f = 0 in -480..480
 fn tracker() -> v4 { [mount,mark_x,mark_y,mark_z] }
@@ -645,11 +649,11 @@ schedule Main {
   }
   quad_bvh(Shell,"patches.wgsl",1024,trace_options)
   table(ViewFrame,row: Setting,capacity: 6)
-  pass compose reads [FrameUniform,Shell,BurrowSpine,AirGrains] writes [ViewFrame] {
+  pass compose reads [FrameUniform,Shell,BurrowSpine,AirGrains,CrumbMotes] writes [ViewFrame] {
     dispatch("compose.wgsl","place",1,lens: lens,stops: stops,stage: stage,valves: valves,
       integration: integration,aperture: "../../stdlib/post/aperture.wgsl",
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",orbit: "orbit.wgsl",
-      chart: "charts.wgsl",mark: tracker,glass: glass,focus: focus_plane,level: level_eye)
+      chart: "charts.wgsl",mark: tracker,glass: glass,focus: focus_plane,level: level_eye,bed: "ground_height.wgsl")
   }
   pass cast reads [FrameUniform,Shell,ViewFrame,FilmState] writes [SunMap] {
     draw("draw.wgsl","sun_vertex","shadow",vertices: 1228800,cull: none,

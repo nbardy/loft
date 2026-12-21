@@ -43,6 +43,9 @@ fn sunlight(p:vec3f)->f32 {
     let flake=particle>=811008u;
     if flake {
         if {{CAPTURE}}().y<=0. {return hidden();}
+        // The camera addresses parent grains only. Skip the four
+        // optical fragments between the two physical populations.
+        i=221184u+(particle-811008u);
     } else if particle>=221184u {
         if optics.x<=0. || optics.y<=0. {return hidden();}
         i=(particle-221184u)%147456u;
@@ -50,7 +53,7 @@ fn sunlight(p:vec3f)->f32 {
     }
     let debug={{CLOUDS}}().w;
     if debug==20. && !flake {return hidden();}
-    if (debug==18. || debug==19.) && (round(optics.w)!=6. || f32(i)!=clamp(round(optics.z),0.,221183.)) {return hidden();}
+    if (debug==18. || debug==19.) && (round(optics.w)!=6. || f32(i)!=clamp(round(optics.z),0.,344063.)) {return hidden();}
     var mote:Mote;
     if flake {mote=CrumbMotes[particle-811008u];}
     else {mote=AirGrains[i];}

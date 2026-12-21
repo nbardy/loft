@@ -1598,3 +1598,47 @@ plan('drifting',drops63.flatMap(t=>[[-3.9,-1.37],[-.4,.31],[2.99,1.194],[6.37,2.
 plan('remains',[[13,.33],[13.34,.33],[13.96,.33],[14.587,.33],[16.78,.33],[18.35,.33],[23.77,.33],[25.56,2.58]].flatMap(([t,dry_s])=>
  [0,11,22,40].map(cake_mm=>[t+' s   /   '+(cake_mm?cake_mm+' mm':'Bare'),{...sand63,yaw:-1.28,eye_m:1.68,height:18.4,
  focal_mm:38,rise:.14,cake_mm,stock:8,dry_s,sun:.82,grain_mm:14,shutter:.026,glint:1.49},t])),'871x506')
+
+const ridges64=[-2.24,-1.783,-1.212,-.723]
+const pocket64={...sand63,tripod_m:1.72,eye_m:-1}
+const course64={...pocket64,mount:4,mark_x:-30,mark_z:21,mark_y:14,yaw:-1.893,rise:0,pan:0,height:36.8,focal_mm:27,grain_mm:9,opacity:1.69}
+const passage64={...gust51,action:3,tripod_m:2.27,eye_m:-1,grain_mm:9,crumble:.22,shutter:.0146,
+ camera_roll:0,sun:.415,altitude:.304,closeup:2,height:29.73,focal_mm:42.75,pan:.164,rise:.223,foredune:0}
+const track64=[44206,50090,66378]
+const pin64={...sand63,mount:6,tripod_m:-1,eye_m:-1,mark_y:0,mark_z:0,height:1.41,focal_mm:42,yaw:0,elevation:0,pan:0,rise:0,shutter:.019}
+const meter64={rays:2,reflection_rays:2,diffusion:0,grain:0}
+const tripod64=[1.72,.42,4.83,17.44]
+const marks64=[3.42,6.65,7.45,8.64,10.49,11.13]
+logTables('tripodproof',{...pocket64,...meter64},[
+ ['Source',{tripod_m:-1,eye_m:1.72},13,'Shell'],
+ ...ridges64.flatMap((yaw,j)=>[
+    ['Datum'+j,{yaw,tripod_m:-1,eye_m:1.72},13,'ViewFrame'],
+    ...tripod64.map((tripod_m,k)=>['Leg'+j+'-'+k,{yaw,tripod_m,camera_roll:.17*k},13,'ViewFrame']),
+    ['Rail'+j,{yaw,eye_m:18.74},13,'ViewFrame']]),
+ ...marks64.map((t,j)=>['Pass'+j,{...passage64,...meter64,yaw:-.861},t,'Shell ViewFrame']),
+ ['Poles',{height:1,tripod_m:84},13,'ViewFrame'],
+ ['Outside',{height:131,focal_mm:210,yaw:.54},13,'ViewFrame'],
+ ['Packet',{...pin64,...meter64,mark_x:221184+track64[0],cloud_view:19},13,'ViewFrame CrumbMotes'],
+ ['Grounded',{...pin64,...meter64,mark_x:221184+track64[0],cloud_view:19},18.3,'ViewFrame'],
+ ['Repeat',{yaw:ridges64[0]},13,'ViewFrame']
+],'382x236')
+plan('tripod',ridges64.flatMap(yaw=>[.26,.85,1.72,4.68,11.3].map(tripod_m=>[
+ Math.round(57.296*yaw)+' deg   /   '+tripod_m+' m',{...pocket64,tripod_m,yaw},13])),'842x513')
+const turns64=[-2.866,-2.078,-1.364,-.64,.121]
+plan('deluge',drops63.slice(0,6).flatMap(t=>turns64.map(yaw=>[
+ t+' s   /   '+Math.round(57.296*yaw)+' deg',{...course64,yaw},t])),'979x586')
+const descent64=[11.974,12.977,13.91,14.994,15.95]
+plan('drizzle',descent64.flatMap(t=>track64.flatMap(i=>[0,19].map(cloud_view=>[
+ i+'   /   '+t+' s',{...pin64,mark_x:221184+i,yaw:-1.218,elevation:.237,height:5.12,grain_mm:16,shutter:.023,
+ opacity:2.62,cloud_view,stock:7,sun:.341},t]))),'640x480')
+const under64=[6.47,6.78,7.06,7.497,7.894,8.416,9.184,10.254,11.103]
+plan('vanish',under64.flatMap(t=>[-1.124,-.581,.041,.62].map(yaw=>[
+ t+' s   /   '+Math.round(57.296*yaw)+' deg',{...passage64,yaw},t])),'952x554')
+
+const back64={...course64,mark_y:17.89,mark_z:15.68,mark_x:-24.6,pan:-.063,height:42.43,yaw:-1.965,tripod_m:3.91,shutter:.023,glint:1.36,
+ focal_mm:36.24,dust_path_m:115.66,dust:.699,stock:7,sun:1.155,altitude:.257}
+plan('shower',[-2.331,-2.046,-1.733,-1.545,-1.388,-1.224].flatMap(yaw=>[.34,1.183,1.76,2.39,-2.962].map(sun=>[
+ Math.round(yaw*57.296)+' deg   /   '+Math.round(sun*57.296)+' deg',{...back64,sun,yaw},13.164])),'878x613')
+plan('pursuit',[11.914,12.3,12.95,13.662,14.449,15.61].flatMap(t=>track64.flatMap(i=>[0,19].map(cloud_view=>[
+ i+'   /   '+t+' s',{...pin64,mark_x:221184+i,yaw:-1.218,elevation:.237,height:cloud_view===19?.735:4.14,grain_mm:12.7,shutter:.0314,
+ opacity:2.9,cloud_view,stock:7,sun:.341},t]))),'621x481')
