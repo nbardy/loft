@@ -1,0 +1,28 @@
+# A stationary rank faces the advancing animal. One posed ragdoll supplies the
+# same node centres and radii to every lane. No impulse or animation is faked.
+use stdlib::physics::ragdoll::{ragdoll_sim}
+use stdlib::sdf::shape_detail::{flexion_joint_join,chisel_plane}
+use self::colossal_rhino_body::{proportions,stride}
+use self::colossal_rhino_head::{expression}
+use self::colossal_rhino_procession::{procession}
+
+param rank_z: f = 2.85 in -6.0..10.0
+fn facing_rank() -> f { rank_z }
+fn frozen() -> f { 0.0 }
+struct ClearanceRow { distances_and_nodes: v4 }
+
+schedule Main {
+  ragdoll_sim(1, frozen, "contact_pose.wgsl")
+  # Horizontal stride samples 0..256, vertical lane centres X = 0..3 m.
+  table(Clearance, row: ClearanceRow, capacity: 257 * 121)
+  pass measure_rank reads [FrameUniform, RagdollNodes] writes [Clearance] {
+    dispatch("contact_study.wgsl", "measure", (257 * 121 + 63) / 64,
+      rank: facing_rank, shape: proportions, gait: stride, procession: procession,
+      expression: expression, face: "colossal_rhino_head.wgsl", body: "lib/colossal_rhino.wgsl",
+      joint: flexion_joint_join, plane: chisel_plane, pleats: "../../stdlib/sdf/dermal_pleat.wgsl",
+      noise_src: "../../stdlib/noise/value3.wgsl", dermis: "../../stdlib/materials/stretching_dermis.wgsl")
+  }
+  pass contact_map reads [FrameUniform, Clearance] writes [Swapchain] {
+    draw("contact_map.wgsl", "screen", "show", vertices: 3, cull: none)
+  }
+}
