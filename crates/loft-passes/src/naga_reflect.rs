@@ -308,8 +308,15 @@ pub fn reflect_module(module: &Module, info: &naga::valid::ModuleInfo) -> Reflec
     abi.update(b"loft-wgsl-abi-v1\0"); abi.update(&serde_json::to_vec(&(&structs, &functions, &overrides, &entry_points, required_features.bits())).unwrap_or_default());
     let abi_hash = *abi.finalize().as_bytes();
     body.update(b"loft-wgsl-body-v1\0"); body.update(&abi_hash);
-    if let Ok(wgsl) = naga::back::wgsl::write_string(module, info, naga::back::wgsl::WriterFlags::empty()) { body.update(wgsl.as_bytes()); }
-    else { body.update(&serde_json::to_vec(&(module.functions.len(), module.entry_points.len(), module.global_variables.len(), module.constants.len())).unwrap_or_default()); }
+    // Naga's WGSL writer panics on RayQuery statements. Keep the full body
+    // in the fingerprint even when that backend cannot express the module.
+    if !required_features.contains(GpuFeatures::RAY_QUERY)
+        && let Ok(wgsl) = naga::back::wgsl::write_string(module, info, naga::back::wgsl::WriterFlags::empty()) {
+        body.update(wgsl.as_bytes());
+    } else {
+        body.update(b"naga-ir\0");
+        serde_json::to_writer(&mut body, module).expect("serializable Naga module");
+    }
     ReflectedWgsl { abi_hash, body_hash: *body.finalize().as_bytes(), structs, functions, skipped_functions, overrides, entry_points, required_features }
 }
 
