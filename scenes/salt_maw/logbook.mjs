@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import {cutting} from './cutting.mjs'
 import {book} from './book.mjs'
 import {packets} from './packets.mjs'
+import {spray} from './spray.mjs'
 const root=resolve(process.env.OUT||'out/sandworm_atlas')
 const at=p=>resolve(root,p)
 const read=p=>JSON.parse(readFileSync(at(p),'utf8'))
@@ -42,6 +43,8 @@ for(const [set,index] of Object.entries({shoulderturn:14,halfswing:19,swayline:3
 for(const [set,index] of Object.entries({forecut:24,hindcut:15}))first.set(set,index)
 for(const [set,index] of Object.entries({turnpad:12,saddlecrease:27}))first.set(set,index)
 for(const [set,index] of Object.entries({uppercut:25,bookfront:2}))first.set(set,index)
+for(const [set,index] of Object.entries({pinholes:17,shingle:17}))first.set(set,index)
+for(const [set,index] of Object.entries({archivolt:14,intrados:17,lipshade:36,swayhood:20}))first.set(set,index)
 // Use a separate small exposure for the entire wall. Opening 700
 // original images at once can exhaust a phone before the first tap.
 function wall(entries,proofs,link){
@@ -136,6 +139,11 @@ export function logbook(assets){
     packets(films)
     extra.push(link('flow.html'))
  }
+ if(existsSync(at('sprayproof/field.js'))&&films.some(f=>f.key==='descent')){
+    spray(films)
+    link('sprayproof/field.js')
+    extra.push(link('spray.html'))
+ }
  const tour=text('progress.html')
  const stops=[...tour.matchAll(/^ \['(\w+)','/gm)].map(m=>m[1])
  assert.equal(new Set(stops).size,30)
@@ -158,6 +166,7 @@ export function logbook(assets){
  if(extra.includes('anatomy.html'))for(const p of ['anatomy.html','anatomy/knife.js','anatomy/sections.js'])revision.update(readFileSync(at(p)))
  if(reader)revision.update(readFileSync(at(reader)))
  if(extra.includes('flow.html'))revision.update(readFileSync(at('flow.html')))
+ if(extra.includes('spray.html'))revision.update(readFileSync(at('spray.html'))).update(readFileSync(at('sprayproof/field.js')))
  const version=revision.digest('hex').slice(0,16)
  const stamp='logbook-version.js'
  const prefix='window.logbookEdition='

@@ -92,7 +92,16 @@ const chapters=[
   [['topcoat',17,'The earlier print'],['turnpad',12,'Turn under the light'],['turnpad',14,'Too many stitches'],['saddlecrease',27,'A few short cuts']], 'tissue',181],
  ['Feeding','A thin third stream',
   'Look out from inside the throat. Two broad wings of sand fill the picture, then a thin strip appears between them. Each of the three gaps in the mouth feeds a separate stream. The smallest carries about one tenth of the swallow.',
-  [['dailies1',15,'At the leading edge'],['dailies1',19,'Two wings of sand'],['dailies1',22,'A narrow strip at the foot'],['dailies1',29,'Above the bank again']], 'sand',185]
+  [['dailies1',15,'At the leading edge'],['dailies1',19,'Two wings of sand'],['dailies1',22,'A narrow strip at the foot'],['dailies1',29,'Above the bank again']], 'sand',185],
+ ['Enamel','Where the scratches came from',
+  'The small white scratches below the fold are the last corners of a tooth disappearing behind the gum. Shorten the high teeth and leave more of the youngest ones exposed. Now the lip has three close ranks that merge into the shadow as soon as the camera pulls away.',
+  [['shingle',0,'A broken outline'],['shingle',15,'The point comes clear'],['shingle',17,'Under a cool light'],['shingle',18,'In the film light']], 'teeth',188],
+ ['Lip','One arch under a worn edge',
+  'The outer edge keeps its scuffs. Underneath, one curved ridge above the pad joins the two sides of the lip. It hangs from its own points of support. The red is easier to see with a long unbroken sweep of shadow above it.',
+  [['archivolt',15,'Two worn edges'],['archivolt',19,'A second curve'],['intrados',17,'A slant to the right'],['swayhood',20,'Under load']], 'tissue',189],
+ ['Spray','Two showers with different weights',
+  'The animal pushes sand ahead of it, then brings up a finer sheet on the wet neck. Blue marks the sand that came off the skin in the drawing of the paths. At the far bank a new wave spreads away from the back, almost hidden by the curve of the animal.',
+  [['dailies0',12,'First sheet'],['dailies0',16,'Loose grains'],['dailies2',20,'Second spray'],['dailies2',27,'The last of the arch']], 'sand',190]
 ]
 const ordinal=i=>String(i+1).padStart(2,'0')
 function frame(set,i,caption){

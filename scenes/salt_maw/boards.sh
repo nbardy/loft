@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 board() {
-  if [[ -f "${OUT:-out/sandworm_atlas}/boards/$2-$1.webp" && "${REPRINT:-0}" != 1 ]]; then return 0; fi
+  if [[ -s "${OUT:-out/sandworm_atlas}/boards/$2-$1.webp" && "${REPRINT:-0}" != 1 ]]; then return 0; fi
   if [[ "$1" == wall && -f "${OUT:-out/sandworm_atlas}/insets/manifest.json" ]]; then
     node scenes/salt_maw/wall.mjs "$@"
     return
@@ -557,3 +557,9 @@ board turnpad 537 "Short strokes on the living pad" "Change the sweep of the cre
 board saddlecrease 538 "How much texture survives the shadow" "Each row deepens the relief from 29 to 61 mm. Compare the third frame in the first and last rows. The pad turns back into shadow a little sooner and one dark stroke breaks into three." 5 967 995
 board uppercut 539 "At the roots of the small teeth" "Six profiles of the red pad. Follow the first column down to the last row. The long strokes change, but two little flecks of enamel keep appearing beside a tooth. Watch the gap just above the lowest row." 5 808 562
 board bookfront 540 "From the sail to the red fold" "Six exposures for the printed book. The burst behind the sail is already high enough to see as the traveller clears the dune. In the fifth frame the last teeth are about to disappear under the pad." 3 1860 1046
+board pinholes 541 "A broken row of enamel" "Each ink follows one rank. In the first row a few small islands of colour are all that remain of the youngest teeth. In the fourth, the corners of the teeth stay clear of the gum." 5 1042 725
+board shingle 542 "A shallower bite" "Look just below the middle of the first image. A tiny ring of white marks a tip returning through the wall. Keep the lower profile in the fourth row. In the light of the film the three ranks turn the colour of the lip." 5 808 562
+board archivolt 543 "A second curve above the red" "The edge of the tongue stays put across each row. Follow the narrow rim above the red pad. In the first column it catches all the nicks of the outer edge. In the last it makes a long, continuous arch." 5 967 995
+board intrados 544 "How the arch tilts" "Look under the dark corner where the tongue meets the sky. Tilt the fold left and the red almost touches that corner. Tilt right and a narrow band of brown opens between them. Keep the middle of row four." 5 967 995
+board lipshade 545 "Inside the shadow of the lip" "The second column draws the returning edge in green. In the third, check how much of it sees the light. In the last two rows the same strip hangs loose and takes the weight of the lip." 5 735 756
+board swayhood 546 "The first moving arch" "Six moments in the turn. The arch carries a delayed motion under the long tip. In the last three rows the centre still moves after the tip slows down. The ends need more support before this can be used in a close view." 6 954 537

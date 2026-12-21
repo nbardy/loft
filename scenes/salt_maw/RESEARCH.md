@@ -1905,3 +1905,59 @@ The total counts for the three gaps are 21,058, 5,282 and 22,812. The second str
 The 8.924 s counts match all four predictions. There is no disagreement on slot, presence or absence across the live passage records. In the paired instrument the maximum horizontal discrepancy in four times was .0191 mm. Once inside, the maximum three-dimensional error was .0134 mm. The largest error in the local station in the edited film test was .0044 mm.
 
 In the working viewer the packet numbers run from one. A sample crosses the plane two metres in front of the reference section and leaves at station −14. A chart in front of the camera shows how much room remains in the paths, including the changing bore during the bite. The guides show the smallest free radius over the three channels at each station. They sit inside the folded tissue. Look behind them in the engraving for the actual form of the wall.
+
+## 186 · rays at the shoulder
+
+One pass through the independent shadow instrument finds 77 places where only part of the light is visible. Of the 13,640 rays none change sides. The largest discrepancy from direct integration on the seven plates is .000000302. The largest error in the broad exposure is .000000273. For the five-ray lamp, 1,408 points see part of the source and 33,028 have some reflected light after the flag. In the dive the folds at the bend leave a much larger number of points, 8,387, in partial shade.
+
+The numerical result is encouraging. The less predictable question is where the warm and the cold sides of the neck meet in the picture.
+
+## 187 · throw a small stone
+
+The first fan in the edited sequence breaks away twice. A thick sheet breaks up in the air while a second load goes by on the skin. The two loads come to 1,190 and 170 cubic metres. Dropping the second load more quickly made the hanging jaw clear in the portrait. It did not remove the load. The spring into the far bank raises another 680 cubic metres.
+
+Trace the three loads on one drawing. Use the diving course alone to keep the receipts on the same clock. A mark belongs to the bank until the ground gives it up. It can then ride the body. Mark the free flight, and last the return, each on its own recorded date. Draw every free packet including ones behind the animal or the terrain. Treat the time on the ground as a volume, not a fixed resting position. An old patch can slip while the head is above it.
+
+The course gives 147,456 packet addresses and 589,824 units of volume. The volume of a unit is 1360 / 393216 cubic metres. At 2.25 s expect 49,312 addresses still to come, 20,689 on the skin, 77,402 flying and 53 back down. The flying mass occupies 1,286.047 m³. At four seconds 951.705 m³ remain in flight. At 7.5 s the bank has taken back the first 1,360 m³ and the first 19,659 packets of the second fan should be in the air. At 8.924 s that number becomes 31,800. The end of the first rain falls before 5.857 s and the second before 11.367 s. There are 18,114 first impacts against the moving shoulder. See one with and without the change of direction.
+
+Keep it possible to reconstruct any path on the drawing. The first 49,152 flights carry a compressed change of direction in addition to the displacement at the end of a tick. Each address has a long zero prefix and falls silent after landing. The last 49,152 have a floating point displacement that can stay constant for the rest of the diagram. Keep the exact words from the first to last necessary tick. Use a prefix sum to find the new start of each run. Store the launch and arrival dates as given. A straight interpolation of absolute times across a very short first tick is ill conditioned. Use the phase within an eight hertz block for this one.
+
+Compare every unpacked word through landing and the reconstructed positions against the photographed grains at eight moments. Allow 1 mm at the original exposures. Use the recorded moving body from the wide take as a guide if the outer surface agrees within 5 mm on the six contributing cuts. Budget about 360 MB of raw camera tables and a 32 MB download. The last two parts of the shoot changed the air, dust and trajectory settings. Keep the exact relationship to the wide film and to the final edit visible.
+
+## 188 · closing up the scratches
+
+In 542.01 a tooth almost disappears behind the wall, leaving a bright crescent over the next row. See the same shape in green on 541.01. Only small patches of the free end are coming through the wet surface. One tooth lies 1.18 mm below the nominal wall. Eighteen others are less than ten millimetres from it on either side. The worst departure from the analytic prediction was .006 mm. The edges of every plate in all six casts are still hidden.
+
+Making the teeth shorter and letting them stay out longer gives the three rows minimum clearances of 45.22, 33.66 and 30.86 mm. That stops the scratches, but the 8.87 m view gains a fifth more pale area. Look at the two overlapping points in 542.13. The whole row has got a little heavy. Take away some of the width of the free end while keeping the roots where they grew.
+
+The new point in the fourth row leaves only one five-pixel fleck on the wall view, down from five flecks covering 98 pixels. Across all five views the number falls from 22 to three, the area from 398 to 33 pixels. The main wall gains 9.55 percent mineral. The film loses 5.83 percent. From outside the lip the difference is 2.29 percent more mineral. Even with their palest highlights restored the rows sit almost flat against the wall. Use the combination in 542.16 for the next cut. Make the age change visible in the colour of the plate, especially at the gingival margin.
+
+## 189 · where the moving fold pinches
+
+The new arch stays visible for 187 columns when loaded. The first three marker heights at x = 522, 574 and 621 are 137, 150 and 196 pixels in the 967 wide gate. The last point drops more than expected. The crest above the red now looks continuous in 543–545. The tip still catches a nick of light. Looking only at the colour I would keep that separation and move on.
+
+The unrestricted strip moves .429 m at the centre and comes back to the old surface exactly. A mesh test says that is only part of the story. At the portrait exposure seven triangles turn through more than a right angle. At the early and late positions one and three do the same. They cluster where the edge turns into a short cleft, about .6 radians from the tip. One change in the instrument is also needed. The first bridge exposure reads the mesh, then the lag, then the stamp. By the third read the graph has already paid for this setting. Expect zero there and one on the very first read after changing the load. The repeated camera should still read zero.
+
+Take the measured displacements on the first four casts and add a smooth attachment, full movement out to .25 radians from the centre and none after .61. Let the original wave keep the journey between its two ends. The fall of the cosine alone was a very poor estimate of where the bone ends. A tighter restriction still leaves the same centre motion and keeps the taper clear of that sharp turn.
+
+At each vertex apply a fraction u of the movement. A normal before normalisation is a cross product of two edges linear in u. Its projection onto the old normal divided by the old squared length is 1 + b u + c u². Test both ends and any interior minimum. A negative value anywhere in this test means a turn of at least ninety degrees. A very short positive projected length is a warning as well. The four measured predicted minima under the new attachment are .680, .656, .666 and .948. Test both triangles beside every changed vertex, including vertices where the movement just becomes zero. Allow .015 error against the four predictions. Look at more of the motion once those pass.
+
+## 190 · a picture of two showers
+
+Follow packet 16,911. It breaks away at 1.533 s and meets the shoulder at 1.772 s. First it travels just ahead of the moving shoulder. On the other side of the blue mark the white and pink lines begin to part. The grain turns twice. Use the plan view to see how much of the second motion goes sideways. Now take packet 101,640 at the second bank. The far side of the body moves between the eye and a substantial part of the spray. Look through the arch to catch the last few grains.
+
+The archive keeps 33,326,146 values from the displacement and turn records through the individual landings. The compressed drawing fits into 30.07 MB, including a moving grid on the body. At six positions on the shot the largest disagreement with a measured point on the body was 4.07 mm. The grid uses coordinates recorded in steps of 5 mm.
+
+The four predicted counts at 2.25 seconds held exactly. The camera table has 77,354 free packets at that instant. A further 48 still on their recorded flight have already slipped below the local surface. The most severe masking in the eight observations is at 4 s with 389 missing. The picture of the paths includes every one. At frame 159 the far bank has just started throwing its first 106 packets. Overall 319,731 visible points entered the position comparison. The greatest error was .0108 mm. A separate check evaluated every landing and every first bounce to .001 mm.
+
+The diagram uses the diving course. The film opens on the feeding course before it switches to the dive. Of the first 98,304 launches all have identical positions, velocities, masses and start dates between the two. One arrival differs, by .01437 s. Use the film for the movement and the diagram for the address. Do not use a dot on the diagram as a claim that the camera would have seen that same point through the body.
+
+## 191 · why is the tip so light
+
+The hook reads like a translucent leaf. The dark line round the lower edge nearly lets it float away from the body. Measure a short section across the two skins as they enter the round end. At column 91 it is 1.161 m thick. Eight columns further round it measures only 1.034 m. The much shorter, darker part further down the valve exceeds 1.5 m.
+
+Test a more substantial hook. Move each skin along its own radius and connect the ends with an ellipse. Hold the axial height of the cap. Keep the 17 rows across it and the rest chart. Match the derivative of the extra thickness to zero at the two new joints. Take the increment over a 3.8 m fall into the old tissue. Leave the body and inner teeth where they were. If all the growth goes inward the dry skin should not change position. If it all goes outward the wet skin should keep its position. In either case the middle of the cap at the tip moves half the increment. In a balanced expansion it stays put.
+
+For .82 m of extra depth expect 1.981 and 1.966 m at columns 91 and 95. Allow 1 mm on the rounded starting measurements and .05 mm on the unrounded difference. An axial or angular offset to either skin would show up in a vector comparison at the cap. Apply the same projected area test as for the hanging shelf, this time including both outer joins. At 0.85 inverse metres of red absorption the normal ray through two parallel faces would deliver 49.8 percent of its former light. Neither the lighting nor the actual thickness is uniform. Look for a reduction of at least a quarter over the bright patch below the tip, with a small hot line left on top.
+
+Keep all three cases, including the one with the original silhouette, against identical sun and air. Then turn to a lower angle and a cut across the gum. I want a line that would support the weight of the head.

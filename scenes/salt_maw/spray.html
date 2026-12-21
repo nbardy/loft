@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Salt Maw · Two showers of sand</title>
+<style>
+:root{color-scheme:dark;--ink:#191510;--paper:#fae9cc;--faint:#d0baa2;--rust:#fb9965;--rule:#564537;--gold:#facc7f;--blue:#7ed8e4}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0 auto;width:min(93%,1620px);background:var(--ink);color:var(--paper);font:16px/1.44 'Avenir Next',Arial,sans-serif}
+a{color:inherit;text-underline-offset:.22em}
+button,select,input{font:inherit;color:inherit;min-width:0;min-height:40px;border-radius:2px}
+button,select,input[type=number]{background:#271f18;font-size:15px;border:1px solid #75604b;padding:7px 12px;max-width:100%}
+button,input,select,summary{cursor:pointer}
+button:hover,button[aria-pressed=true]{border-color:var(--gold);color:var(--gold)}
+:focus-visible{outline:2px solid var(--rust);outline-offset:3px}
+h1,h2,output{font:normal clamp(43px,5vw,90px)/1.02 Baskerville,Georgia,serif;letter-spacing:-.035em;margin:0}
+h2{font-size:clamp(28px,3vw,55px)}
+p{margin:.4em 0;color:var(--faint);max-width:78ch}
+header,footer,article,.bar,#clockwork,.actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+header,footer,article,.bar{justify-content:space-between}
+header,footer,b,small{font-size:12px;font-weight:600;letter-spacing:.12em;text-transform:uppercase}
+header,footer{padding:18px 0;color:var(--rust)}
+article{padding:12px 0 21px;border-top:1px solid var(--rule)}
+article p{max-width:54ch}
+#clockwork{padding:10px 0;border-block:1px solid var(--rule);position:sticky;top:0;background:var(--ink);z-index:1}
+#time{flex:1 1 100px;min-height:28px}
+#play{min-width:91px;background:var(--paper);color:var(--ink)}
+#clock{font:20px ui-monospace,monospace;letter-spacing:-.05em;width:9ch;text-align:center;white-space:nowrap}
+input{accent-color:var(--rust)}
+#view{display:grid;grid-template-columns:minmax(0,1.79fr) minmax(0,1fr);gap:20px 3%}
+figure,aside{margin:0;min-width:0}
+.bar{padding:11px 0;min-height:63px}
+.bar b{color:var(--rust)}
+#map{background:#0c1116;display:block;width:100%;aspect-ratio:5/3;cursor:crosshair;scroll-margin-top:80px}
+figcaption,#caption,#position,#report{font-size:15px;line-height:1.45;color:var(--faint);padding:7px 0}
+#projection select{font-size:14px;padding:5px 9px}
+#projection{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+#movie,#still{width:100%;aspect-ratio:16/9;background:#100c09;display:block;object-fit:contain}
+#layers,.stages{display:grid;gap:8px}
+#layers{grid-template-columns:1fr 1fr}
+#layers button{border:0;border-top:2px solid var(--key);text-align:left;background:#241e18;display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap;font-size:14px;line-height:1.22;padding:9px 8px}
+#layers span{color:var(--key);font-variant-numeric:tabular-nums}
+#layers button:hover,#layers button[aria-pressed=true]{background:#392d22}
+.actions{gap:7px}
+.actions button{padding:6px 10px}
+#measure{display:flex;height:8px;margin:15px 0 13px;background:#42372e}
+#measure span:nth-child(2){background:var(--blue)}
+#measure span:nth-child(3){background:var(--gold)}
+#measure span:nth-child(4){background:#c26740}
+#counts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:15px;padding-bottom:18px}
+#counts small,#counts span,#counts output{display:block}
+#counts output{font-size:clamp(28px,3vw,48px);line-height:1.31;white-space:nowrap}
+#counts small,#counts span{color:var(--faint)}
+#counts>div:nth-child(3) small{color:var(--gold)}
+section{border-top:1px solid var(--rule);padding:19px 0;gap:18px 3%;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)}
+#packet label{font-size:14px}
+#address{width:8em;cursor:text}
+.stages{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:8px}
+.stages button{padding:7px 10px;text-align:left}
+.stages span{display:block;color:var(--rust);font-variant-numeric:tabular-nums}
+#report{overflow-wrap:anywhere}
+#report:empty{display:none}
+details{border-block:1px solid var(--rule);padding:18px 0}
+summary,details a{color:var(--rust)}
+details p{margin:.86em 0}
+#loading{padding:19vh 0}
+@media(max-width:1020px){
+ #view{grid-template-columns:minmax(0,1fr);gap:3px}
+ aside{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 18px;align-items:start}
+ aside .bar{grid-column:1/-1}
+ #layers{grid-template-columns:1fr;margin-bottom:6px}
+ #layers button{padding:7px 9px}
+ article p{max-width:70ch}
+}
+@media(max-width:710px){
+ section{grid-template-columns:minmax(0,1fr)}
+ #counts{grid-template-columns:repeat(2,minmax(0,1fr))}
+ aside{display:block}
+ #layers{grid-template-columns:1fr 1fr}
+ #layers span{display:block}
+ #clockwork{gap:6px}
+ #play{min-width:69px}
+ #time{order:4;flex:1 0 95%;margin:0}
+ #rate{margin-left:auto;padding-inline:4px;font-size:14px}
+ #map{scroll-margin-top:135px}
+ #projection{width:100%}
+ #projection>*{flex-grow:1}
+ button,.actions button,.stages button{font-size:14px}
+ .stages button{padding-inline:6px}
+ small,header,b,footer{font-size:11px}
+}
+@media print{
+ @page{size:landscape;margin:11mm}
+ :root{color-scheme:light;background:white}
+ body{width:100%;margin:0;color:#20180e;background:white;font-size:11px;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+ header,footer,aside,#clockwork>*:not(output),#projection,details,.actions,#report,form{display:none!important}
+ article,section{padding:7px 0}
+ h1{font-size:32px}h2{font-size:20px}
+ #view{display:block}
+ #clockwork{position:static;background:none;padding:5px 0}
+ #map{width:auto;height:96mm;max-width:100%;margin:auto}
+ #clock{font-size:16px}
+ .bar{min-height:0;padding:6px 0}
+ #measure{height:5px;margin:6px 0}
+ #counts{padding:5px 0;grid-template-columns:repeat(4,1fr)}
+ #counts output{font-size:22px}
+ #counts>div:nth-child(3) small{color:#873719}
+ #counts small,#counts span,.bar b,figcaption,#position,p{font-size:11px;color:#312318}
+ section{grid-template-columns:1fr 1fr}
+ .stages button{font-size:12px;background:white;border:1px solid #b59366}
+ .stages span{color:#70321e}
+}
+</style>
+<header><a href="trail.html">← Salt Maw &nbsp; / &nbsp; Studio trail</a><a href="flow.html">The swallow ↗</a></header>
+<article><h1>Two showers of sand</h1><p>The shoulder strikes the first fan on the way up. A second fan rises as the head goes under. Pick a point of light to follow its flight.</p></article>
+<p id="loading" role="status">Opening 147,456 flight records…</p>
+<main hidden>
+<div id="clockwork">
+ <button id="play">Play</button><output id="clock" aria-label="Time in the scene"></output>
+ <input id="time" type="range" aria-label="Scene time" min=".85" max="11.8" step=".001">
+ <select id="rate" aria-label="Speed"><option value=".25">Quarter speed</option><option value=".5" selected>Half speed</option><option value="1">Real time</option></select>
+</div>
+<div id="view">
+ <figure>
+  <div class="bar"><b id="read">Side view</b>
+   <div id="projection">
+   <select id="rotate" aria-label="View direction"><option value="0">Side</option><option value="35">35°</option><option value="90">End</option><option value="135">135°</option><option value="top">Top</option></select>
+   <button id="wide" aria-pressed="false">Both banks</button>
+   <button id="free" aria-pressed="true">Free path</button>
+   </div>
+  </div>
+  <canvas width="1500" height="900" tabindex="0" id="map" aria-label="Projection of both banks. Press the left and right arrow keys to follow a different packet."></canvas>
+  <figcaption id="key">Pale rings follow the body. A solid line traces one packet from release to landing.</figcaption>
+ </figure>
+ <aside>
+   <div class="bar"><b>In the picture</b><select id="lens" aria-label="Film source"></select></div>
+   <div><video muted playsinline id="movie" preload="auto" aria-label="Shot at the nearest exposure"></video><img id="still" alt="Still from the closest camera test" hidden><div id="caption"></div></div>
+   <div><div id="layers">
+     <button style="--key:#ffbd69">First sheet<span></span></button>
+     <button style="--key:#f9754c">Loose grains<span></span></button>
+     <button style="--key:#85e6ef">Off the skin<span></span></button>
+     <button style="--key:#ff9b74">Far bank<span></span></button>
+    </div>
+    <figcaption>Counts in flight. Choose a colour for an example, then choose it again for another.</figcaption>
+    <div class="actions"><button id="strike">See an impact</button><a id="body" href="motion/movement.html">Follow the body ↗</a></div>
+   </div>
+ </aside>
+</div>
+<div id="measure" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+<div id="counts">
+ <div><small>Still banked</small><output></output><span></span></div>
+ <div><small>On the skin</small><output></output><span></span></div>
+ <div><small>In flight</small><output></output><span></span></div>
+ <div><small>Returned</small><output></output><span></span></div>
+</div>
+<section id="packet">
+ <div><h2 id="id">One packet</h2><div id="position"></div>
+ <form class="actions"><label for="address">Packet number</label><input type="number" min="1" max="147456" id="address" required><button>Find</button></form></div>
+ <div>
+  <div class="stages"><button id="begin">Release<span></span></button><button id="turn"><strong></strong><span></span></button><button id="end">Landing<span></span></button></div>
+  <div class="actions"><button id="ride">Play path</button><button id="copy">Copy link</button><button id="trace">Save CSV</button><button id="save">Save print</button><button id="print">Print view</button></div>
+  <output id="report"></output>
+ </div>
+</section>
+<details>
+ <summary>What the lines measure</summary>
+ <p>Loft launches 98,304 packets as the animal emerges. The first sheet carries 1,190 m³, including the grains that break loose and slow down in the wind. The mantle carries 170 m³ for a little longer. At the far bank the dive throws another 680 m³. A point stands for 24.21, 3.46 or 13.83 litres according to its source. The four volumes above use the weight of each packet. Rounding is separate for each column.</p>
+ <p>All free flights are drawn through the body and the bank. The film hides the grains behind the surface. Every light follows the launch, wind, gravity and contact history recorded for the diving take of the edit. Rings are a sparse tracing of the moving body every 1/24 second. See the lit skin in the film. Airborne dust, spray from smaller slides and the final drift on the ground are outside these records.</p>
+ <p>The white line joins the actual release point and the place where the packet returned. If a pink dashed line appears, that is where it would have gone over the same time without the wall pushing it. Keep wind drag and gravity on both paths. The blue cross marks the first recorded collision against the rising shoulder. The highest point on a path is estimated at intervals of at most 1/240 second. The far bank carries a continuous displacement instead of a single collision.</p>
+ <p>The camera uses the closest frame on the same scene clock. The storyboard and edit show the first rise from the feeding take until 3.894 s, when the second movement begins. The earlier wide shot has the same pose and a different spray. Playback runs in scene time. If a movie is unavailable, use the storyboard.</p>
+ <a href="trail.html#note187">Read the measurement notes ↗</a>
+</details>
+</main>
+<footer><a href="cutting.html">Compare the cuts ↗</a><a href="trail.html#sheets">Every study ↗</a></footer>
+<script>/* EQUATIONS */</script>
+<script src="sprayproof/field.js"></script>
+<script>/* DRAW */</script>
+<script>openSpray(/* LENSES */)</script>
+</html>
