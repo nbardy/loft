@@ -33,13 +33,20 @@ fn tip_displacement(a:f32,s:f32,edge:f32,pose:Pose)->f32 {
     let free=smoothstep(.086,.443,(edge-.35)/reach);
     return load*free*restrained*smoothstep(-3.,edge,s);
 }
-fn cleft(a:f32,pose:Pose)->f32 {
+fn cleft_track(a:f32,roll:f32,skew:f32)->f32 {
+    let q=a-roll;
+    return q+.084*sin(a+.61)+.042*sin(2.*a-.23)+skew*(.061*sin(2.*q)+.082*sin(q-.83));
+}
+fn cleft(angle:f32,pose:Pose)->f32 {
     let v=pose.jaw;
     let style=profiles();
+    // Carry the nicks, short valve and bevel along with the peak.
+    // Changing only the smooth arch lets the cuts grow a second tip.
+    let a=angle-.21*{{PROPORTIONS}}().w*sin(3.*cleft_track(angle,v.z,style.x));
     let q=a-v.z;
     let shape=structure();
     let weights=tongues(q);
-    let track=q+.084*sin(a+.61)+.042*sin(2.*a-.23)+style.x*(.061*sin(2.*q)+.082*sin(q-.83));
+    let track=cleft_track(a,v.z,style.x);
     let phase=track-.116*shape.x*sin(3.*track);
     let arc=pow(saturate(.5+.5*cos(3.*phase)),v.w);
     // Widen the high tongue without raising the tip or moving the
@@ -139,7 +146,10 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
     let haunch=carve.z*swell;
     let tips=bloom*(carve.x*blade_tip*(.26-1.36*exp(-sqr(depth/1.77)))
         +carve.y*(.49*tongue.x-1.32*tongue.y)*exp(-sqr(depth/2.64)));
-    let r=trunk+ribs+bones+swallow+flex*(mix(-6.55,2.7,v.x)+lag)+flare+.48*u*cos(3.*(a-v.z))+muscle+pull+haunch+tips;
+    let paddle={{PROPORTIONS}}().w*bloom;
+    let basin=cos(3.*(a-v.z)+.116);
+    let cup=paddle*(1.26*basin-.984*exp(-sqr(depth/1.951))*(.76+.24*basin));
+    let r=trunk+ribs+bones+swallow+flex*(mix(-6.55,2.7,v.x)+lag)+flare+.48*u*cos(3.*(a-v.z))+muscle+pull+haunch+tips+cup;
     let thick=mix(1.24,.39,smoothstep(-3.,edge,s))+c.x*axial*(.078*sin(a*14.+s)+.058*cos(28.*a)+.11*stress);
     // The recess just behind the rim terminates at a second gripping fold.
     let inset=edge-s-1.69-.23*sin(5.*a)-.06*cos(17.*a);
@@ -167,7 +177,7 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
     // Thin both sides of the rolled edge together. A bevel applied to
     // the outer chart alone makes a slit where the return turns under.
     let taper=bloom*(.67*carve.x*blade_tip+.39*carve.y*tongue.y)*exp(-sqr(depth/2.38));
-    let edge_thickness=max(.155,max(.21,thick+lip+roll_flesh)*(1.-taper));
+    let edge_thickness=max(.155,max(.21,thick+lip+roll_flesh)*(1.-taper)*(1.+.343*paddle*exp(-sqr(depth/1.27))));
     let tucked=wattle*open*dot(tongue,vec3f(-1.31,-1.44,.41));
     var radius=max(.01,(r+tucked+side*edge_thickness+dent+keel)*root);
     let body=body_settings();

@@ -1997,3 +1997,42 @@ logTables('packbankproof',{},[0,1].flatMap(pack=>[
  ['Free '+pack,{...feed76,...silhouette47,pack,sag_m:0,splay:0},8.27,'Shell'],
  ['Taut '+pack,{...feed76,...silhouette47,pack,splay:0},8.27,'Shell Tension']
 ]),'320x208')
+
+const body78={...lead76,pack:.932,lean:.925,bow:.287,height:64.816,pan:-.0291,rise:.138,
+ yaw:-.068,sun:.513,eye_m:8.98,bank:.213,crown:-.574,foredune:.92,dune_shift:-3.68,grain:.589}
+const leaves78=[-1,-.632,-.31,0,.427,.744,1]
+const stem78={...body78,closeup:1,mount:0,tripod_m:-1,eye_m:-1,height:37.671,pan:.03,rise:-.037,
+  elevation:.125,grain:.673,diffusion:.458,focal_mm:41.74}
+const turns78=[-.917,-.437,-.04,.33,.704,1.067]
+const candle78=turns78.flatMap(yaw=>leaves78.map(paddle=>[Math.round(yaw*57.296)+' deg   /   '+paddle,
+ {...stem78,yaw,paddle,sun:yaw+.38,channel:1,pan:.029},3.822]))
+plan('spades',candle78,'722x693')
+const pivots78=[-2.471,-2.256,-2.073,-1.926,-1.734]
+const petals78=pivots78.flatMap(roll=>leaves78.map(paddle=>[Math.round(roll*57.296)+' deg   /   '+paddle,
+ {...body78,roll,paddle},3.924]))
+plan('petals',petals78,'759x782')
+gates('petalmask',petals78,'759x782')
+const curls78=[
+ ['Catch',{paddle:.915,beak:1.264,brow:.597,turn_in:.563,bias:.343,notch:1.152,reach:12.164,jaw:.893,roll:-2.291}],
+ ['Feather',{paddle:-.798,turn_in:.821,beak:.932,notch:.881,jaw:1.044,reach:12.979,bias:.279,brow:.272,roll:-2.122}],
+ ['Basin',{paddle:.675,brow:.156,turn_in:1.129,beak:1.186,notch:.712,reach:10.544,jaw:1.059,lip_roll:.562,roll:-2.194}],
+ ['Spindle',{paddle:-.992,curl:1.145,turn_in:-.227,beak:.11,notch:.521,brow:.832,reach:14.769,bias:.313,roll:-1.959}],
+ ['Awl',{paddle:-.269,saddle:-.624,bias:.237,turn_in:.631,beak:1.221,notch:1.136,jaw:.853,reach:12.142,roll:-1.834}],
+ ['Knuckle',{paddle:.844,bias:.139,saddle:-.52,lip_roll:.713,beak:.443,turn_in:.839,brow:.311,notch:1.626,reach:10.81,roll:-2.001}],
+ ['Trowel',{paddle:.494,skew:.401,roll:-2.064,notch:1.175,beak:1.227,turn_in:1.016,bias:.381,brow:.314,reach:11.694}],
+ ['Pear',{paddle:.521,curl:.967,turn_in:1.12,beak:.457,bias:.201,saddle:-.31,brow:.65,reach:12.047,roll:-2.274,notch:1.247}]
+]
+const hands78=curls78.flatMap(([name,p])=>[-.579,-.295,-.031,.279,.573].map(yaw=>[
+ name+'   /   '+Math.round(yaw*57.296)+' deg',{...stem78,...p,yaw,sun:.474+.89*yaw,grain:.628,pan:-.024,
+   stock:7,altitude:.199,dust_path_m:31.6,dust_height_m:2.21,elevation:.168,focal_mm:53.716,height:43.11,rise:.041},3.751]))
+plan('hands',hands78,'856x732')
+const lance78=curls78.flatMap(([name,p])=>[1.846,2.384,2.733,3.279,3.973,4.54].map(t=>[
+ name+'    /   '+t+' s',{...body78,...p,pan:-.051,rise:.158,eye_m:10.492,yaw:-.012,height:70.659,throw_m:17.18,
+  ejecta:.416,tear:.913,fines:.274,shutter:.0178},t]))
+plan('lances',lance78,'693x744')
+logTables('paddleproof',{},[
+ ...leaves78.map((paddle,i)=>['Paddle '+i,{...body78,paddle},3.77]),
+ ...curls78.map(([name,p])=>[name,{...body78,...p},3.751]),
+ ['Loading',{...feed76,paddle:.833,pack:.931},8.28],
+ ['Closed',{...feed76,paddle:-.819,pack:.939},1.42]
+].map(([label,p,t])=>[label,{...p,...silhouette47},t,'Shell']),'325x205')
