@@ -41,6 +41,16 @@ There is one surprise in the colour. A broad warm sky has muted chroma, the sand
 
 ## How the animal works
 
+**Sand holds weight.** Preserve the failed descent around 10 seconds as a comparison. Both openings drifted down on a clock. Now require a visible check when the face hits packed ground. An idle head can dent the bank and come to rest. It can't make a passage. The worm has to work the valves against a cutting face, clear the spoil and pull its following rings into the space it has made. A cross section of the wake should show where that sand went.
+
+Usually keep half the animal in the ground. On firmer sand it can haul itself along the top, purchasing each stroke on the underside, piling sand along the sides and leaving a shallow trough. Let the far side of a dune hide the approach. For the outward dive, rupture the **inclined face**, carry the head into clean air past the ridge and let gravity bring it down ahead of the body. Show the point of release, the gap of sky and the landing together. A bend can travel. A ring cannot stretch to fill the shot.
+
+### Four prints to keep
+
+The four pictures in *From burnt clay to bone* stay available as whole-frame prints on every shot. Camera (13), Silver (5), Azurite (11) and Umber (12) share the same lighting and exposure in [looks.json](looks.json). Keep their original transforms intact. They affect the sky, creature, dust and sand together. Preserve the neutral response when judging the underlying Continuum materials. For new desert studies, test the roll into pale mineral light, the density of the warm shadows and the red held inside the mouth independently. Judge the grain at the intended viewing size.
+
+### Surfaces
+
 A long annular body pushes compressed sand ahead of a travelling bend. The near tongue scoops. Two side valves guide the flow and close out of step. A raised wet fold turns the grains into a shallow moving sheet. Three ranks of broad teeth lie along its path. A newly grown plate is darker at the root. Sand polishes the exposed end, wears down the fine ribs and eventually cuts a split up from the free edge. Let a raking view discover the stagger. In the portrait, insist on a common dark floor behind the valves.
 
 The dry back has widely spaced, overlapping rings. At a bend, open the spacing in tension and let the steps press together on the inside. A few large planar scars set the scale. Deeper scuffs appear only on the lit face. Reserve conspicuous surface colour changes for a specific cause, like a newly wet fold or mineral dust trapped by saliva. Continue the same skin coordinates from the outside over the roll and down into the throat.
@@ -52,7 +62,9 @@ The dry back has widely spaced, overlapping rings. At a bend, open the spacing i
 3. **Hang.** Keep a long enough interval to see the three ends move separately. Restrict the brightest detail to the warm patch and the worn right edge. Drop the level of the rushing sand enough to hear the moving body.
 4. **Weight.** As the shoulder commits, the long tongue carries past its rest position and checks. The camera should stay close enough to the ground to feel its own size. Sand enters the shadow before the mouth reaches the bank.
 5. **Feeding.** Find a stream on the outside, follow it to the lip, lose it behind the lip and see it emerge inside. Pull small slides from the bank as material disappears. Leave a trace on the moving skin. Let one contraction travel away down the neck.
-6. **Descent.** Give the animal a second behaviour. It crosses a clear interval of sky, noses back under a second bank, and pulls its last exposed rings down through the opening. Let the wake outlive the animal. Finish on the terrain long enough to see and hear it settle.
+6. **Descent.** It crosses a clear interval of sky, checks at a second bank, drills and pulls its exposed rings through the opening. Lose height only as the head makes room. Hold on the loaded back as it settles against the sand.
+7. **Traverse.** See the body pushing along the crest. Let a travelling change in pressure and a quiet pair of sand shoulders tell us how much is buried.
+8. **Outward dive.** A dune splits partway up its face. Get low and look across the slope. Leave room ahead for a trajectory big enough to land well beyond the initial fall of sand.
 
 ## What earns a place in the final selection
 

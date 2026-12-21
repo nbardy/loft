@@ -147,6 +147,8 @@ groups[2].push(553,554)
 groups[3].push(555,556,557)
 groups[0].push(558,559)
 groups[1].push(560)
+groups[0].push(561,562)
+groups[3].push(563,564)
 let count=0
 // Old links may still refer to earlier names of the same mounted print.
 const boards=Object.keys(titles).sort((a,b)=>parseInt(a,10)-parseInt(b,10)).map(x=>{
