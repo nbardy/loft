@@ -29,6 +29,7 @@ fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
     AirFrame[1]=cloud_box(layer);
     AirFrame[2]=box;
     AirFrame[3]=vec4f(age,weather.z,f32(layer),{{FRAY}}());
+    AirFrame[4]={{CURRENT}}();
     // Zero pitch is explicit. The volume may still hold last frame's
     // samples after a seek to an empty instant or a stopped impact.
     HazeField[4259841]=bitcast<vec2u>(box.xy);

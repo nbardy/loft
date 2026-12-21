@@ -51,7 +51,13 @@ fn anticipate(t:f32,sigma:f32,local:vec3f)->vec3f {
         let fit=fit_chord(-BITE.x,turn,bow,.25);
         let departure=fit.y-1.570796327;
         let driven=vec4f(fit.x-g.x,departure,departure+turn,.051+load.z);
-        BurrowPlan[id]=BurrowDrive(driven,origin,vec4f(0,bow,fit.x,jaw.y));
+        let length_m=mix(BoreLog[k].bore.x,BoreLog[k+1u].bore.x,tick-f32(k));
+        // One cutting stroke winds the neck, the return unwinds most
+        // of it. A stalled head cannot turn just because time advances.
+        // The coupled drive turns the whole shaft after transporting
+        // the curve. Do not wind the head a second time in that pass.
+        let turn_m=select((1.+{{CUTTER}}().w)*(.043*length_m+.241*sin(.79*length_m)),0.,{{CLUTCH}}().x>.5);
+        BurrowPlan[id]=BurrowDrive(driven,origin,vec4f(turn_m,bow,fit.x,jaw.y));
         return;
     }
     if diving() && t>4.56 && any(load.xyz!=vec3f(0)) {

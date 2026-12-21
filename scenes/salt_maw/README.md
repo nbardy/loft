@@ -19,6 +19,31 @@ Time zero is the dune before it opens. The frame at 3.924 seconds holds the high
 
 ## Compare the studies
 
+Open [Twelve bodies](../../out/sandworm_atlas/screw.html) to change the relief across the entire cast. [The earlier 768 frames](../../out/sandworm_atlas/sheets.html) keep the silhouette, flesh, camera and spray comparisons. Each frame saves a native `loft-tools run` graph. Rendering stays in [story.loft](story.loft) and its WGSL modules. The offline editions need no server.
+
+Make a new row in [screwwide.json](screwwide.json) under `axes.body`. The first line lists the live Loft keys. Each following line is a name and the values in that order. A column can vary a different group of settings. The tool rejects a shared axis key or a missing reset value. [bodywide.json](bodywide.json) and [flowwide.json](flowwide.json) use the same layout. Expand a sheet to its native graph with `--plan-only`, or run one warm local server for a batch.
+
+```sh
+export PATH="$PWD/target/lab:$PATH"
+v=tools/loft-verify/salt_maw
+s=scenes/salt_maw
+d=out/sandworm_atlas
+mkdir -p "$d/screwwide"
+cp "$s/screwwide.json" "$d/screwwide/"
+for group in profile finish bite
+do
+  tools/gpu_lock.sh --gpu-burst --gpu-util 27 --cpu-cores 1 --max-minutes 5 "Compare the twelve bodies" \
+    uv run --no-project "$v/sweep.py" "$s/screwwide.json" "$group"
+done
+tools/gpu_lock.sh --gpu-burst --gpu-util 12 --cpu-cores 1 \
+  uv run --no-project "$v/turns.py" "$d/screwwide"
+uv run --no-project "$v/sheets.py" "$d" "$v/twelve.json"
+```
+
+To keep both portrait boards warm, pass `profile finish` as two names in a single invocation. The server takes one POST per sheet, retains the compiled scene at each size and closes after the batch. `screw.pitch_m` is the distance between lands. `screw.starts` is a signed integer. Their product is ideal feed in metres per turn. `screw.height_m` controls the relief, `screw.rake` the front slope, `screw.cuts` the interruptions and `screw.twin` the second raised edge. Set `screw.engage=1` on the dive to couple spin and digging. With this clutch engaged a smooth shaft cannot advance. `screw.rpm` is a speed limit. `screw.grip` sets the fraction available before wear and packing losses. See [the contact model](reaction.wgsl) and [power transfer](../../stdlib/physics/screw_feed.wgsl).
+
+### Early views
+
 ```sh
 tools/gpu_lock.sh --gpu-burst --gpu-util 35 --cpu-cores 1 --max-minutes 5 "Study the rising jaw" \
   target/lab/loft-tools run scenes/salt_maw/studies.json
@@ -48,7 +73,7 @@ Open [Dust in motion](../../out/sandworm_atlas/wind.html). Run [spindrift.json](
 | --- | --- |
 | [story.loft](story.loft) | The whole performance, including the sand, lighting and print. |
 | [cone.loft](cone.loft) | The volume around a bronze test body. |
-| [contact.loft](contact.loft) | Independent 120 Hz contact and excavation study. Seed the three live vectors through `loft-tools dump --tables`. |
+| [contact.loft](contact.loft) | Independent 120 Hz contact and excavation study. [turns.py](../../tools/loft-verify/salt_maw/turns.py) supplies seven live vectors for the coupled dive. A three-row input still runs the unthreaded cutter. |
 | [main.loft](main.loft) | The clay study. Adjust reach, jaw and roll to compare three-quarter silhouettes. |
 | [studio.loft](studio.loft) | Isolate Continuum tissue on a curved sample under studio light. |
 | [bed.loft](bed.loft) | Study the two openings, wind and returning grains on their own. |

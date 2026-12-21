@@ -38,7 +38,7 @@ fn lift(u:vec3f)->f32 {
     let r0=lifted+.51*tanh(radial/5.4)+fray*(.035*radial);
     let point=vec3f(d*r0/max(.01,r),z);
     let t=clock::frame.eye.w*flow.z;
-    let pulse=cloud::fog(point,t,vec4f(flow.x,1.,flow.z,1.),fray);
+    let pulse=cloud::fog(point,t,vec4f(flow.x,1.,flow.z,1.),fray,AirFrame[4]);
     let edge=min(min(80.-abs(u.x),80.-abs(u.z)),min(u.y,128.-u.y));
     let wisp=smoothstep(0.,5.,edge)*smoothstep(-1.86,.17,pos.y);
     let falloff=1.-exp(-28.*mass);

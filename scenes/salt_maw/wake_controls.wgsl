@@ -3,4 +3,5 @@
     WindTunnel[0]={{FLOW}}();
     WindTunnel[1]={{VIEW}}();
     WindTunnel[2]=vec4f({{FRAY}}(),0,0,0);
+    WindTunnel[3]={{CURRENT}}();
 }

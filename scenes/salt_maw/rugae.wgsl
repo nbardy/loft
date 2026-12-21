@@ -109,6 +109,35 @@ fn hood_at(a:f32,s:f32,d:f32,roll:f32,settings:vec4f)->Hood {
 
 // One coordinate for the surface profile, overhang and optical finish.
 // Settings are weather, spacing, smoothing and lamella strength.
+// Metres of relief, exposed crown, phase in turns and blend into the
+// neck. Geometry, Continuum and the grip forecast use the same lands.
+fn screw_ridge(a:f32,s:f32)->vec4f {
+    let shell={{HELIX}}();
+    if shell.x<=0. || s>=-1.6 {return vec4f(0);}
+    let shape={{THREAD_SHAPE}}();
+    let n=round(shell.z);
+    let turns=s/shell.y-n*a*.1591549431+shape.w;
+    // Warp the inlet very slightly in the material chart. Never blend
+    // angles or multiply the start count by the neck taper. Either
+    // would leave a vertical step at the back of the animal.
+    let ridge=turns+.015*sin(3.*a+.18*s)+.006*cos(7.*a-.42*s);
+    let d=fract(ridge+.5)-.5;
+    let asym=shape.x*select(1.,-1.,d>0.);
+    let flank=clamp(shell.w*(.5+.223*asym),.097,.499);
+    let top=1.-smoothstep(.055,1.,abs(d)/flank);
+    let groove=fract(ridge+.5+.32)-.5;
+    let lip=1.-smoothstep(.01,.105+.086*shell.w,abs(groove));
+    let rib=mix(top,max(.81*top,.89*lip),shape.z);
+    let scar=sin(11.*a+.11*s+.52*sin(4.*a-.52*s));
+    let slots=smoothstep(.12,.82,scar+.13*cos(21.*a+.46*s));
+    let blade=rib*(1.-shape.y*(.87*slots+.085*(1.+cos(31.*a-.37*s))));
+    let weight=(1.-smoothstep(-10.6,-1.6,s))*smoothstep(0.,.16,shell.x);
+    let worn=clamp(blade,0.,1.);
+    // Seat the root in the carapace so the dark valley has material
+    // on both sides. Relief is in metres at the crest before wear.
+    let radial=shell.x*(worn-.34*shell.w*(1.-.32*shape.y));
+    return vec4f(radial,worn,ridge,weight);
+}
 fn growth_front(a:f32,s:f32,settings:vec4f,plating:f32,bands:vec2f)->vec3f {
     let seam=.057*sin(2.7*s+.82*sin(7.*a))+.085*cos(.77*s+4.*a)+.027*sin(13.*a-1.8*s);
     let armour=max(0.,plating);
