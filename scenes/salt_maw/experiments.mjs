@@ -1562,3 +1562,21 @@ writeFileSync(resolve(root,'blendproof.json'),JSON.stringify([19,147,28597].flat
  label:'Combined '+channel+'   /   '+seed,id:'overlay'+seed+'-'+channel,
  live:{flat:1,seed,channel,width_mm:12,wet_sand:0,crust:2,specimen:2,...velvet33},
  t:0,size:'960x960',ext:'.png'}))),null,2))
+const scatter62={...stain60,cake_mm:20,dry_s:.33,shutter:.0162,grain_mm:11,glint:1.28}
+const face62={...scatter62,eye_m:3.25,height:25.7,rise:.264,yaw:-1.948,pan:.029,sun:.918,focal_mm:29.76}
+logTables('cakeproof',{...scatter62,rays:2,reflection_rays:2,diffusion:0,grain:0},[
+ ['None',{cake_mm:0},11.235,'SandPatch Touch Flakes CrumbGrid CrumbMotes'],
+ ['Main',{},11.235,'Harvest Flakes CrumbGrid SandPatch CrumbMotes Touch DustDensity Pebbles'],
+ ['Rise',{},10.915,'CrumbMotes'],['Dusk',{},12.495,'CrumbMotes'],['Lens',{yaw:-.39,stock:8,aperture_mm:12},11.235,'Flakes CrumbMotes'],
+ ['Close',{shutter:0,grain_mm:0},11.235,'Flakes DustDensity Pebbles'],
+ ['Slow',{dry_s:1.42},11.235,'Flakes'],['Disabled',{dry_s:0},11.235,'Flakes'],
+ ['Dive',{action:3},11.235,'Flakes'],
+ ['Again',{},11.235,'CrumbGrid Flakes SandPatch CrumbMotes']
+],'354x228')
+const lift62=[9.77,10.182,10.493,10.72,10.946,11.203,11.501,12.418]
+plan('shed',lift62.flatMap(t=>[0,6,20,40].map(cake_mm=>[
+ t+' s   /   '+(cake_mm?cake_mm+' mm':'No lift'),{...face62,cake_mm},t])),'967x561')
+plan('skyfall',lift62.flatMap(t=>[.116,.278,.64,1.25].map(dry_s=>[
+ t+' s   /   '+dry_s+' s',{...face62,cloud_view:20,grain:0,diffusion:0,dry_s},t])),'846x519')
+plan('trawl',[10.363,10.635,10.942,11.261,11.644,12.103].flatMap(t=>[-2.38,-2.038,-1.712,-1.34,-.857].map(yaw=>[
+ t+' s   /   '+Math.round(57.296*yaw)+' deg',{...face62,stock:8,eye_m:3.49,yaw,sun:1.275,height:32.31,focal_mm:38.86,rise:.312},t])),'860x534')

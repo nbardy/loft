@@ -10,6 +10,7 @@ fn plume()->vec4f {return {{PLUME}}();}
 fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
 {{GRID}}
 struct Mote { p:vec4f, d:vec4f }
+@group(1) @binding(6) var<storage,read> CrumbMotes:array<Mote>;
 fn rest_valves()->vec4f{return {{VALVES}}();}
 fn stage_settings()->vec4f{return {{STAGE}}();}
 {{SCORE}}
@@ -39,14 +40,20 @@ fn sunlight(p:vec3f)->f32 {
     let particle=idx/6u;
     var i=particle;
     var sub=0u;
-    if particle>=221184u {
+    let flake=particle>=811008u;
+    if flake {
+        if {{CAPTURE}}().y<=0. {return hidden();}
+    } else if particle>=221184u {
         if optics.x<=0. || optics.y<=0. {return hidden();}
         i=(particle-221184u)%147456u;
         sub=1u+(particle-221184u)/147456u;
     }
     let debug={{CLOUDS}}().w;
-    if debug>=18. && (round(optics.w)!=6. || f32(i)!=clamp(round(optics.z),0.,221183.)) {return hidden();}
-    let mote=AirGrains[i];
+    if debug==20. && !flake {return hidden();}
+    if (debug==18. || debug==19.) && (round(optics.w)!=6. || f32(i)!=clamp(round(optics.z),0.,221183.)) {return hidden();}
+    var mote:Mote;
+    if flake {mote=CrumbMotes[particle-811008u];}
+    else {mote=AirGrains[i];}
     if mote.p.w<=0. || st.w<=0. || {{MODE}}()!=0. {return hidden();}
     var delta=mote.d.xyz;
     var p=mote.p.xyz-.5*delta;
@@ -59,6 +66,11 @@ fn sunlight(p:vec3f)->f32 {
     var radius=.64*mote.p.w*mix(1.,.77,weight)*st.w;
     var area=plume().y*radius*radius;
     var pale=mote.d.w;
+    if flake {
+        if debug==12. || debug==14. {return hidden();}
+        radius=.013+.005*pale;
+        area=mote.p.w*14.6*{{CLOUDS}}().y*st.z*st.w*(plume().y/1.34)/6.2133854;
+    }
     if {{CLOUDS}}().w==14. && i<147456u {return hidden();}
     if i<98304u && Flights[i].record.z>=4. {
         let m=Flights[i].record.y*(1360./393216.);
@@ -87,10 +99,10 @@ fn sunlight(p:vec3f)->f32 {
         if lanes {area=.0037;}
     }
     var span=vec3f(-1.);
-    let finite_exposure=optics.x>0. && i<147456u;
+    let finite_exposure=optics.x>0. && (i<147456u || flake);
     if finite_exposure {
         let px=depth/(c.focal*f32(frame.size.y));
-        let chips=optics.y*smoothstep(.36,2.6,radius/px);
+        let chips=select(optics.y*smoothstep(.36,2.6,radius/px),0.,flake);
         let scale=select(.2*chips,1.-.8*chips,sub==0u);
         if scale<=0. {return hidden();}
         area*=scale;
@@ -140,6 +152,10 @@ fn sunlight(p:vec3f)->f32 {
     let current=select(0.,1.,!diving() && {{CURRENT}}().x>.5 && i>=98304u && i<147456u);
     let gleam=current*plume().z*(.21+.67*pow(saturate(.5-.5*dot(c.back,key())),6.))*pow(saturate(pale-.18),3.);
     let dose=vec4f(pale*(1.-light),pale*light+gleam,length(relative)*.01,1.)*tau;
+    if debug==20. {
+        let hue=mix(vec3f(1.,.29,.015),vec3f(.24,.74,1.),smoothstep(-1.,1.,delta.y*48.));
+        return Grain(pos,vec4f(hue,1.)*tau,xy,span);
+    }
     if lanes {
         var pigment=array(vec3f(1.,.312,.05),vec3f(.41,.83,1.),vec3f(.91,.668,.247))[u32(route.x)-1u];
         if debug==16. {
