@@ -51,16 +51,31 @@ param stockiness: f = 0.48 in 0.0..1.0
 # Relaxed downward head angle in radians. A loaded line lifts the nose.
 param head_drop: f = 0.147 in 0.0..0.26
 param rein_load: f = 1.0 in 0.0..1.0
+# One steering step. Positive puts the weight on the near wire.
+# A balanced pull or two slack lines keep the straight walk.
+param rein_bias: f = 0.0 in -1.0..1.0
 pub fn conformation() -> rgb { [stockiness,head_drop,rein_load] }
 
 # Use the same phase as the legs. Only the portrait takes it from
 # pose_t. The ground camera and the light pass read the contact clock.
 pub fn pull_phase(cycle: f) -> f = 12.5663706 * (cycle + 0.21) - 0.78
-pub fn head_action(mounted: bool, cycle: f) -> v2 {
+# Pitch, tension in the selected wire (side 0 gives the centre load),
+# yaw in radians and the offset of the next near forefoot in metres.
+pub fn head_action(mounted: bool, cycle: f, side: f) -> v4 {
   let phase = pull_phase(cycle)
   let sink = 0.5 + 0.5 * cos(phase)
   let pull = select(0.0, rein_load * (0.54 + 0.46 * sink), mounted)
-  [head_drop * (1.0 + 0.092 * cos(phase - 0.76) - 0.456 * pull), pull]
+  let pitch = head_drop * (1.0 + 0.092 * cos(phase - 0.76) - 0.456 * pull)
+  let bias = select(0.0, rein_bias * rein_load, mounted)
+  if bias == 0.0 { return [pitch, pull, 0.0, 0.0] }
+  let hand = side * bias * smoothstep(0.17, 0.34, cycle)
+  let line = pull + max(0.0, hand) * (1.0 - pull) + min(0.0, hand) * 0.86 * pull
+  let angle = 0.08 * bias
+  let yaw = angle * smoothstep(0.27, 0.51, cycle)
+  # The near foot lifts at 0.62 - 0.21. Set the lateral aim in
+  # the air and hold it through touchdown at 1 - 0.21 and beyond.
+  let step = advance() * sin(angle) * smoothstep(0.41, 0.70, cycle)
+  [pitch, line, yaw, step]
 }
 
 # Both the pin on the horn and the side of the board move twice per

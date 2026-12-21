@@ -82,7 +82,7 @@ fn jawLine(p:vec3f,skin:f32,a:vec3f,b:vec3f,ySag:f32,bowOut:f32,r:f32)->f32 {
     return length(vec3f(p.xy-q.xy,outside))-r;
 }
 
-fn steering(p:vec3f,base:vec2f,skin:f32,load:f32)->vec2f {
+fn steering(p:vec3f,base:vec2f,skin:f32,load:f32,side:f32)->vec2f {
     let cheek=vec3f(-4.76,3.04,1.134);
     let collar=vec3f(-5.48,4.09,.749);
     // The thick outer head of the shoulder passes under the struts
@@ -118,8 +118,9 @@ fn steering(p:vec3f,base:vec2f,skin:f32,load:f32)->vec2f {
     // Invert the skin transform for the ring in the body frame.
     // The far ends of the two jaw lines stay on their shoulder sheaves.
     let pitch=headPitch();
-    let muzzle=headFrame(p,pitch);
-    let anchor=headFrame(cheek+vec3f(.112,0,.029),-pitch);
+    let muzzle=pairedHead(vec3f(p.xy,p.z*side),pitch);
+    let pin=fromHead(vec3f(cheek.xy+vec2f(.112,0),side*(cheek.z+.029)));
+    let anchor=vec3f(pin.xy,side*pin.z);
     let height=neckDepth(strideSettings().z);
     let top=.028+.541*height*smoothstep(.338,1.,load);
     let belly=.071+.821*height*smoothstep(.474,.986,load);
@@ -154,7 +155,7 @@ fn onDeck(p:vec3f)->vec3f {
     return tilt(roll,.029*sin(2.*phase-.71));
 }
 fn hookEye(side:f32,pull:f32)->vec3f {
-    return headFrame({{ANCHOR}}(side,pull),-headPitch());
+    return fromHead({{ANCHOR}}(side,pull));
 }
 fn harness(world:vec3f,skin:f32)->vec2f {
     let p=vec3f(world.xy,abs(world.z));
@@ -171,8 +172,8 @@ fn harness(world:vec3f,skin:f32)->vec2f {
     if carriesRider {
         let forehead=block(skull-vec3f(-4.31,5.36,0),vec3f(1.05,1.02,1.04),.06);
         if forehead<.12 {
-            let pull=headAction().y;
-            let hook={{HOOK}}(skull,select(-1.,1.,world.z>0.),pull,skin);
+            let side=select(-1.,1.,skull.z>0.);
+            let hook={{HOOK}}(skull,side,wirePull(side),skin);
             h=addPart(h,hook.x,hook.y);
         } else {h.x=min(h.x,forehead);}
     }
@@ -187,7 +188,7 @@ fn harness(world:vec3f,skin:f32)->vec2f {
     let lines=block(p-vec3f(-2.79,4.91,1.418),vec3f(3.17,3.12,1.76),.01);
     // The left and right cable spans meet different shoulders. Read
     // the phase before reflecting the hardware across the sagittal plane.
-    if lines<.18 { h=steering(p,h,skin,shoulderLoad(legPhase(world,true)+.046)); }
+    if lines<.18 { h=steering(p,h,skin,shoulderLoad(legPhase(world,true)+.046),select(-1.,1.,world.z>0.)); }
     else { h.x=min(h.x,lines); }
     return h;
 }

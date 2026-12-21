@@ -56,11 +56,23 @@ fn arcHorn(q:vec3f,r:f32,reach:f32,rise:f32)->f32 {
     let shaft=length((a*t+b)*t-q)-(.038+dr*(1.-t)*(1.-.428*t));
     return min(shaft,min(length(q)-r,length(q-end)-.038));
 }
-fn headAction()->vec2f {return {{HEAD_ACTION}}(carriesRider,controls().x);}
+fn headAction()->vec4f {return {{HEAD_ACTION}}(carriesRider,controls().x,0.);}
 fn headPitch()->f32 {return headAction().x;}
+fn wirePull(side:f32)->f32 {return {{HEAD_ACTION}}(carriesRider,controls().x,side).y;}
+const neckPivot=vec3f(-2.69,4.13,0);
 fn headFrame(q:vec3f,a:f32)->vec3f {
-    let pivot=vec3f(-2.69,4.13,0);
-    return pivot+tilt(q-pivot,a);
+    let v=tilt((q-neckPivot).xzy,-headAction().z).xzy;
+    return neckPivot+tilt(v,a);
+}
+// Undo the rotations in reverse order. The two irons must occupy
+// the same point in the skull field and at the end of each wire.
+fn fromHead(q:vec3f)->vec3f {
+    let v=tilt(q-neckPivot,-headPitch());
+    return neckPivot+tilt(v.xzy,headAction().z).xzy;
+}
+fn pairedHead(q:vec3f,a:f32)->vec3f {
+    let v=headFrame(q,a);
+    return vec3f(v.xy,abs(v.z));
 }
 fn head(p:vec3f,body:vec2f)->vec2f {
     var d=egg(tilt(p-vec3f(-4.07,3.94,0),.46),vec3f(1.86,1.32,1.13));
@@ -152,7 +164,7 @@ fn foot(f:vec3f,shank:f32,load:f32)->vec2f {
 struct LegPose {
     hip:vec3f, elbow:vec3f, wrist:vec3f, heel:vec3f, lift:f32, roll:f32,
 }
-fn legPose(fore:bool,phase:f32)->LegPose {
+fn legPose(fore:bool,phase:f32,near:bool)->LegPose {
     let settings=strideSettings();
     let x=select(4.09,-1.34,fore);
     // Stance lasts 62% of a cycle. The heel advances in body coordinates
@@ -188,10 +200,28 @@ fn legPose(fore:bool,phase:f32)->LegPose {
     let arc=sqrt(max(.0064,upper*upper-along*along));
     let wrist=vec3f(elbow.xy+axis*along+pole*arc*select(1.,settings.x/.84,fore),1.24);
     let roll=select(.29+.147*reach,settings.y,fore)*lift*(1.03-.58*u);
-    return LegPose(hip,elbow,wrist,heel,lift,roll);
+    let straight=LegPose(hip,elbow,wrist,heel,lift,roll);
+    if !fore || !near {return straight;}
+    let offset=headAction().w;
+    if offset==0. {return straight;}
+
+    // Rotate both segments about the forward axis through the heel.
+    // Fix the elbow's lateral position and let it lower to keep the
+    // foot flat. One rotation preserves both lengths and the bend.
+    let a=elbow.yz-heel.yz;
+    let height2=dot(a,a);
+    let lateral=a.y-offset;
+    let b=vec2f(sqrt(max(0.,height2-lateral*lateral)),lateral);
+    let c=dot(a,b)/height2;
+    let s=(a.x*b.y-a.y*b.x)/height2;
+    let v=wrist.yz-heel.yz;
+    let pad=heel+vec3f(0,0,offset);
+    let hand=vec3f(wrist.x,pad.yz+c*v+s*vec2f(-v.y,v.x));
+    let upperJoint=vec3f(elbow.x,heel.y+b.x,elbow.z);
+    return LegPose(hip,upperJoint,hand,pad,lift,roll);
 }
-fn leg(p:vec3f,fore:bool,phase:f32,relief:f32)->vec2f {
-    let joints=legPose(fore,phase);
+fn leg(p:vec3f,fore:bool,phase:f32,relief:f32,near:bool)->vec2f {
+    let joints=legPose(fore,phase,near);
     let settings=strideSettings();
     let hip=joints.hip;
     let elbow=joints.elbow;
@@ -380,8 +410,8 @@ fn hideChart(pos:vec3f)->vec3f {
     }
     if p.y>3.83 || blend==0. {return mix(face,trunk,blend);}
     let fore=p.x<1.4;
-    let j=legPose(fore,legPhase(p,fore));
-    let r=legPose(fore,.31);
+    let j=legPose(fore,legPhase(p,fore),p.z>0.);
+    let r=legPose(fore,.31,false);
     let a=restSegment(p.xy,j.hip.xy,j.elbow.xy,r.hip.xy,r.elbow.xy);
     let b=restSegment(p.xy,j.elbow.xy,j.wrist.xy,r.elbow.xy,r.wrist.xy);
     let c=restSegment(p.xy,j.wrist.xy,j.heel.xy,r.wrist.xy,r.heel.xy);
@@ -392,7 +422,10 @@ fn hideChart(pos:vec3f)->vec3f {
     let legUV=mix(footUV.xy+r.heel.xy,mix(c,upper,wrist),smoothstep(.015,.43,footUV.y));
     let near=1.-smoothstep(.84,1.52,abs(p.x-j.elbow.x));
     let limbWeight=mix(1.,near,smoothstep(1.48,2.53,p.y))*(1.-smoothstep(2.53,3.83,p.y));
-    return mix(face,mix(trunk,vec3f(legUV,p.z),limbWeight),blend);
+    // Carry the deposited sand with the changing foot placement.
+    let dz=mix(j.heel.z-r.heel.z,j.wrist.z-r.wrist.z,smoothstep(j.heel.y,j.wrist.y,p.y));
+    let chartZ=p.z-dz*(1.-smoothstep(j.wrist.y,j.elbow.y,p.y));
+    return mix(face,mix(trunk,vec3f(legUV,chartZ),limbWeight),blend);
 }
 
 // Both the traced shell and its pigment use the same attached deposit.
@@ -446,12 +479,14 @@ fn bodyField(pos:vec3f,relief:f32)->vec2f {
     let pitch=headPitch();
     d=unite(d,egg(tilt(p-vec3f(-2.74,4.16,0),.49+.49*pitch),vec3f(1.79,1.6,1.32)),.52);
     let hind=legPhase(q,false);
-    let limb=leg(vec3f(q.xy,p.z),p.x<1.4,select(hind,phase,p.x<1.4),relief);
+    // Keep the side signed until both the phase and the foot are known.
+    let fore=p.x<1.4;
+    let limb=leg(vec3f(q.xy,p.z),fore,select(hind,phase,fore),relief,q.z>0.);
     d=unite(d,limb.x,.61);
     // Carry the long plane of the thigh into the rump *after* the leg
     // joins the trunk. The old hamstring swelled past the pelvic planes
     // on every push-off. Only the upper part follows the point of hip.
-    let backLeg=legPose(false,hind);
+    let backLeg=legPose(false,hind,false);
     if p.x>2.07 && p.y>1.82 {
         let slide=backLeg.hip.x-4.09;
         let y=p.y-4.06;
@@ -475,7 +510,7 @@ fn bodyField(pos:vec3f,relief:f32)->vec2f {
         d=mix(d,plane,smoothstep(.133,.841,p.z)*smoothstep(2.24,3.07,p.y));
     }
     var h=vec2f(d,limb.y);
-    if p.x < -2.04 { h=head(headFrame(p,pitch),h); }
+    if p.x < -2.04 { h=head(pairedHead(rest,pitch),h); }
     let gain=relief*strideSettings().z;
     // The throat and cheek sit one on the other. A fixed 1.12 m
     // evaluation band let a ray jump past both at high compression.
@@ -484,7 +519,7 @@ fn bodyField(pos:vec3f,relief:f32)->vec2f {
     if h.y==0. && gain>0. && h.x<max(1.15,band) && q.y>1.79 {
         let compression=shoulderLoad(phase);
         if h.x<band {
-            h.x=neckSkin(headFrame(p,.56*pitch),compression,depth,h.x);
+            h.x=neckSkin(pairedHead(rest,.56*pitch),compression,depth,h.x);
         }
         let rise=p.y-3.72;
         // The leading stifle crowds the flank. Use the solved excursion

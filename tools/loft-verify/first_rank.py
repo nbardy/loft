@@ -8,7 +8,7 @@
 tools/gpu_lock.sh uv run --script tools/loft-verify/first_rank.py --frames 15 17 22
 tools/gpu_lock.sh --gpu-burst --gpu-util 25 --cpu-cores 1 --mem 1 --max-wait 60 uv run --script tools/loft-verify/first_rank.py --review
 
-Use --stride 4.4 for the longer step and a second plant 18 cm to one side.
+Use --stride 4.4 for the longer step, the offset heel and a pull on the far wire.
 --record TAKE.zip preserves the streams. --replay TAKE.zip checks them offline.
 Measure actual GPU tables at three cadences. Save paired stills from a
 continuous take so a direct seek doesn't accidentally test the rest pose.
@@ -51,6 +51,7 @@ HEEL_OFFSET = 0.18
 # The same fixed-size, little-endian streams feed the online and offline
 # checks. Keep the camera take independent so a changed schedule is visible.
 RATES = {"camera": 24, "24": 24, "30": 30, "60": 60, "clear": 30}
+PULL_RATES = {"pull24": 24, "pull30": 30, "pull60": 60, "slack": 24}
 
 
 def record(path, stride, origin, takes):
@@ -58,6 +59,8 @@ def record(path, stride, origin, takes):
         desc = dict(stride_m=stride, origin=origin)
         if "heel" in takes:
             desc["heel_offset_m"] = HEEL_OFFSET
+        if "pull24" in takes:
+            desc["rein_bias"] = -1
         z.writestr("take.json", json.dumps(desc))
         for name, tables in takes.items():
             for key, buf in tables.items():
@@ -82,6 +85,10 @@ def replay(path):
             if desc["heel_offset_m"] != HEEL_OFFSET:
                 raise ValueError("unexpected heel test offset")
             rates["heel"] = 24
+        if "rein_bias" in desc:
+            if desc["rein_bias"] != -1 or desc["stride_m"] != 4.4:
+                raise ValueError("unexpected steering control")
+            rates.update(PULL_RATES)
         for name, hz in rates.items():
             takes[name] = {}
             for key, size in STRIDE.items():
@@ -188,7 +195,7 @@ def still(cli, scene, frame, size, clock, *options):
         raise ValueError(f"flat image returned for {frame.name}")
 
 
-def render_pair(cli, data, n, out, *, stride=1.94, size="832x468", shadow=768):
+def render_pair(cli, data, n, out, *, stride=1.94, size="832x468", shadow=768, bias=0):
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         tables = []
@@ -204,7 +211,7 @@ def render_pair(cli, data, n, out, *, stride=1.94, size="832x468", shadow=768):
         for scene, options in [(SCENE, []), (CAMERA, camera)]:
             frame = Path(tmp) / f"{Path(scene).stem}_{n:02}.webp"
             still(cli, scene, frame, size, clock, "--live", f"sim_time={clock}",
-                  "--live", f"stride_length={stride}", *tables, *options)
+                  "--live", f"stride_length={stride}", "--live", f"rein_bias={bias}", *tables, *options)
         for frame in Path(tmp).glob("*.webp"):
             frame.replace(out / frame.name)
 
@@ -263,6 +270,34 @@ def check_heel(center, shifted):
     return rows
 
 
+def check_pull(takes):
+    # The bias is still set in the slack take. Tension has to cause the step.
+    assert takes["slack"] == takes["24"], "slack wires changed the path"
+    period = math.sqrt(4.4 / 1.94)
+    landing = -4.4 * math.sin(0.08)
+    results = {}
+    for hz in (24, 30, 60):
+        trial = takes[f"pull{hz}"]
+        rows = measure(trial, hz)
+        check_limits(rows)
+        assert rows[0]["chest_y_m"] < 0.5 and rows[0]["final_speed_m_s"] < 3, "first guard did not fall"
+        assert all(r["wake_s"] is None for r in rows[1:]), "far pull failed to clear the other guards"
+        # Row 5 is the current heel-to-toe span. A fixed lateral shift or
+        # moving a planted foot can both fake the right number of falls.
+        ref = takes[str(hz)]["RagdollColliders"]
+        for n, frame in enumerate(struct.iter_unpack("<64f", trial["RagdollColliders"])):
+            base = struct.unpack_from("<64f", ref, n * STRIDE["RagdollColliders"])
+            phase = n / (hz * period)
+            for i in (40, 44):
+                dx = frame[i] - base[i]
+                if phase <= 0.41:
+                    assert abs(dx) < 1e-5, "foot steered before lift"
+                if phase >= 0.79:
+                    assert abs(dx - landing) < 1e-5, "foot missed its target or slid after planting"
+        results[str(hz)] = rows
+    return results
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tools", type=Path, default=ROOT / "target/lab/loft-tools")
@@ -293,6 +328,11 @@ def main():
                  for name, hz in RATES.items()}
         if stride == 4.4:
             takes["heel"] = take(tools, SCENE, 24, *controls, "--live", f"lateral={HEEL_OFFSET}")
+            for name, hz in PULL_RATES.items():
+                scene = CAMERA if name == "pull24" else SCENE
+                load = 0 if name == "slack" else 1
+                takes[name] = take(tools, scene, hz, *controls, "--live", "rein_bias=-1",
+                                   "--live", f"rein_load={load}")
         if args.record:
             record(args.record, stride, origin, takes)
     filmed = takes["camera"]
@@ -303,6 +343,8 @@ def main():
     result = dict(origin=origin, stride_m=stride, rates=runs, shifted=clear)
     if "heel" in takes:
         result["heel"] = dict(offset_m=HEEL_OFFSET, bodies=check_heel(takes["24"], takes["heel"]))
+    if "pull24" in takes:
+        result["far_pull"] = dict(rein_bias=-1, rates=check_pull(takes))
     report = json.dumps(result, indent=2) + "\n"
     print(report, end="")
     if args.json:
@@ -313,6 +355,8 @@ def main():
         review(cli, filmed, args.out.resolve() / "review", stride)
     for n in args.frames:
         render_pair(cli, filmed, n, args.out.resolve(), stride=stride)
+        if "pull24" in takes:
+            render_pair(cli, takes["pull24"], n, args.out.resolve() / "far_pull", stride=stride, bias=-1)
     print("first rank passed")
 
 

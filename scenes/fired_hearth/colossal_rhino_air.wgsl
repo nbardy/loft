@@ -34,7 +34,7 @@ fn dustLight(col:vec3f,ro:vec3f,rd:vec3f,l:vec3f,t:f32,cfg:vec4f)->vec3f {
         let p=ro+rd*(a+(f32(i)+.5)*ds);
         if p.y>2.2 || abs(p.z)>7. || abs(p.x)>9. {continue;}
         let fore=p.x<1.4;
-        let j=legPose(fore,legPhase(p,fore));
+        let j=legPose(fore,legPhase(p,fore),p.z>0.);
         let off=vec2f(p.x,abs(p.z))-j.heel.xz;
         let q=(off-vec2f(.35+p.y,0))*vec2f(.51,.83);
         var cloud=exp(-dot(q,q))*(1.-.44*j.lift);

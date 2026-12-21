@@ -15,7 +15,7 @@ fn billowingDust(source:vec3f,ro:vec3f,rd:vec3f,l:vec3f,t:f32,cfg:vec4f)->vec3f 
     // Replace the heavy bank on the downwind side. Leave air behind
     // the ring, the hands and the two wires.
     let distant=sandBanks(source,ro,rd,l,t,cfg,1.-.24*saturate(depth));
-    let heel=legPose(false,0.).heel;
+    let heel=legPose(false,0.,false).heel;
     let origin=windSpace(ro-vec3f(heel.x,.103,0.));
     let dir=windSpace(rd);
     let inv=select(vec3f(-1.),vec3f(1.),dir>=vec3f(0.))/max(abs(dir),vec3f(.000001));

@@ -88,7 +88,9 @@ fn hideFinish(p:vec3f,n:vec3f,fp:f32,ao:f32,rich:f32)->Finish {
         // The banks at the roots of the hooks are part of the skin.
         rub=select(0.,1.-smoothstep(.008,.129,nearest.x),nearest.y>0.);
         if carriesRider && p.x< -3. && p.y>3.8 {
-            let pressure={{WEAR}}(headFrame(p,headPitch()),select(-1.,1.,p.z>0.),headAction().y);
+            let skull=headFrame(p,headPitch());
+            let side=select(-1.,1.,skull.z>0.);
+            let pressure={{WEAR}}(skull,side,wirePull(side));
             let scuff=saturate(pressure*(1.12-.27*earthGrain));
             col=mix(col,col*vec3f(.63,.316,.227),scuff);
             rub=max(rub,scuff);
@@ -321,7 +323,7 @@ fn grassland(rd:vec3f)->vec3f {
 // Sampling them as ground occlusion draws a second ring beyond the berm.
 fn groundContact(p:vec3f)->vec2f {
     let fore=p.x<1.4;
-    let j=legPose(fore,legPhase(p,fore));
+    let j=legPose(fore,legPhase(p,fore),p.z>0.);
     let d=vec2f(p.x+.101,abs(p.z))-j.heel.xz;
     let foot=length(d*vec2f(.873,1.))-.545;
     var occ=mix(.42,1.,smoothstep(0.,.79,foot+.78*j.lift));

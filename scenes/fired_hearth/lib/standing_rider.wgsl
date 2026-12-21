@@ -136,8 +136,11 @@ struct Grip {
 fn gripPose(k:Ride,side:f32)->Grip {
     let near=side>0.;
     let shoulder=shoulderOn(k,side);
-    let handDir=select(vec3f(-.946,-.561+.092*k.load,1.),vec3f(.123,-.124+.86*k.load,1.),near);
-    let reach=select(.441+.072*k.load,.482+.099*k.load,near);
+    let force=wirePull(side);
+    let draw=force-k.load;
+    let handDir=select(vec3f(-.946,-.561+.092*force,1.),vec3f(.123,-.124+.86*force,1.),near)
+        +vec3f(.19*side,.39,-.36)*draw;
+    let reach=select(.441+.072*force,.482+.099*force,near)-.084*draw;
     let wrist=shoulder+reach*normalize(handDir);
     let elbow={{BEND}}(shoulder,wrist,.321,.292,normalize(vec3f(.605*side,-1.,-.14)));
     let fore=normalize(wrist-elbow);
@@ -230,8 +233,9 @@ fn mountedField(q:vec3f)->vec2f {
         let side=2.*f32(i)-1.;
         let arm=gripPose(k,side);
         if wires<.052 {
-            let eye=riderSpace(hookEye(side,k.load));
-            let cable={{LINE}}(p,eye,arm.knot,k.load,side,body.x/commanderScale);
+            let pull=wirePull(side);
+            let eye=riderSpace(hookEye(side,pull));
+            let cable={{LINE}}(p,eye,arm.knot,pull,side,body.x/commanderScale);
             h=addPart(h,cable.x*commanderScale,cable.y);
         }
         if bound<.052 {

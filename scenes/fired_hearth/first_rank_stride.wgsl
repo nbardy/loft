@@ -15,7 +15,7 @@ fn endpoint(local:vec3f, r:f32)->vec4f {
     // A restart starts at the new pose. Never sweep across a seek.
     let reset=last<0. || t<last || t-last>.25;
     stridePhase=strideAt(select(last,t,k==1u || reset));
-    let j=legPose(true,legPhase(vec3f(0,0,1),true));
+    let j=legPose(true,legPhase(vec3f(0,0,1),true),true);
     RagdollColliders[k]=BodyVolume(endpoint(j.elbow,.666),endpoint(j.wrist,.453));
     RagdollColliders[k+2u]=BodyVolume(endpoint(j.wrist,.451),endpoint(j.heel,.363));
     // Join heel to toe along the sole. Two bands across it left a
