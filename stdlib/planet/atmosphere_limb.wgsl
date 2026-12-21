@@ -246,3 +246,131 @@ fn planetRings(origin:vec3f, ray:vec3f, light:vec3f, pixel:f32, behind:vec3f) ->
     let scattered = .88*ring.y*(.53*ice+dust*.46);
     return color*(1.-ring.x)+scattered*(.055+.945*sun);
 }
+
+// ---------------------------------------------------------------------------
+// Helium variant (iss-night-helium): crisp luminous sapphire Rayleigh horizon,
+// stronger moonlit aerial veil toward the limb, dark stratospheric gap, and a
+// razor-thin asymmetric multi-species airglow ribbon (Na/OH gold underside +
+// O(1S) 557.7 nm emerald peak + gravity-wave breathing + O(1D) ruby veil).
+// ---------------------------------------------------------------------------
+fn phAirShellAsym(b: f32, altitude: f32, widthLo: f32, widthHi: f32, fp: f32) -> f32 {
+    let r = AIR_R + altitude;
+    let wLo = sqrt(widthLo*widthLo + .9*fp*fp);
+    let wHi = sqrt(widthHi*widthHi + 1.2*fp*fp);
+    let lo = r - wLo;
+    let hi = r + wHi;
+    let start = sqrt(max(0.,(lo-b)*(lo+b)));
+    let end = sqrt(max(0.,(hi-b)*(hi+b)));
+    if (end<=start) { return 0.; }
+    let d = end - start;
+    // 5-point midpoint quadrature along the tangent chord.
+    var sum = 0.;
+    for (var i=0; i<5; i++) {
+        let s = start + d*((f32(i)+.5)*.2);
+        let alt = sqrt(b*b + s*s) - AIR_R;
+        let below = alt < altitude;
+        var p = 0.;
+        if (below) {
+            let u = clamp((alt-(altitude-wLo))/max(1.e-4,wLo),0.,1.);
+            // Steep lower quenching boundary.
+            p = u*u*(3.-2.*u);
+        } else {
+            let u = clamp((alt-altitude)/max(1.e-4,wHi),0.,1.);
+            // Soft exponential-like upper fading skirt.
+            let t = 1.-u;
+            p = t*t*exp(-1.15*u);
+        }
+        sum += p;
+    }
+    let conserve = (widthLo+widthHi)/max(1.e-4,wLo+wHi);
+    return (d*.2)*sum*conserve;
+}
+
+fn phAir(origin: vec3f, ray: vec3f, light: vec3f, pixel: f32, night: f32, behind: vec3f,
+         cloudTransmission: f32) -> vec3f {
+    let t = -dot(origin,ray);
+    let closest = origin+t*ray;
+    let b = length(closest);
+    let fp = t*pixel;
+    if t<=0. || b>AIR_R+340.+fp { return behind; }
+    let h = max(0.,b-AIR_R);
+    let r = AIR_R+h;
+    let nearEnd = sqrt(max(0.,(r-b)*(r+b)));
+    let far = select(0.,1.,b>AIR_R);
+    let c = airColumn(h,nearEnd/r);
+    // Slightly richer nocturnal aerial optical path so distant oceans and cities
+    // melt into curved blue-slate haze approaching the limb.
+    let tauScale = mix(1.,1.38,night);
+    let total = airTau(c)*tauScale*(1.+far);
+    let transmit = exp(-total);
+    let cosTheta = dot(ray,light);
+    let phaseR = .1875*(1.+cosTheta*cosTheta);
+    let phaseM = .9*airPhase(cosTheta,.76);
+    let upper = vec3f(.52,.82,1.)*mix(vec3f(phaseR),vec3f(airPhase(cosTheta,.84)),vec3f(.012,.038,.068));
+    var scatter = vec3f(0.);
+    if h<82. {
+        var column = c;
+        var s = nearEnd;
+        var tr = exp(-airTau(c)*tauScale);
+        for (var i=1; i<=8; i++) {
+            let alt = h+.875*f32(i*i);
+            let radius = AIR_R+alt;
+            let edge = sqrt(max(0.,(radius-b)*(radius+b)));
+            let next = airColumn(alt,edge/radius);
+            let interval = max(column-next,vec2f(0.));
+            let phase = mix(vec3f(phaseR),upper,smoothstep(16.,29.,alt));
+            let albedo = (AIR_RAY*interval.x*phase+AIR_MIE*interval.y*phaseM)
+                /max(airTau(interval),vec3f(1.e-10));
+            let trNext = exp(-airTau(next)*tauScale);
+            let offset = (.5*(s+edge))*ray;
+            var incident = airSource(closest-offset,light);
+            if far>0. {
+                incident += cloudTransmission*exp(airTau(column+next)*tauScale-total)*airSource(closest+offset,light);
+            }
+            scatter += albedo*incident*max(vec3f(0.),trNext-tr);
+            tr = trNext;
+            column = next;
+            s = edge;
+        }
+    }
+    // Crisp cerulean-sapphire moonlight scattering at the horizon.
+    let illumination = mix(vec3f(1.,.973,.92),vec3f(.074,.140,.252),night);
+    var color = transmit*behind + illumination*scatter;
+
+    // Delicate luminous cyan-blue stratospheric rim haze right at ~16.5 km,
+    // leaving a crisp dark stratospheric gap (30-78 km) beneath the airglow.
+    let ice = airShell(b,16.5,2.7,fp);
+    if ice>0. {
+        let s = sqrt(max(0.,(AIR_R+16.5-b)*(AIR_R+16.5+b)));
+        let p = closest-s*ray;
+        let incident = airSource(p,light);
+        let chord = max(0.,-dot(p,light));
+        let tangent = p+chord*light;
+        let wave = .58*sin(dot(tangent,vec3f(.013,.004,.007)))
+                  +.23*sin(dot(tangent,vec3f(.037,-.012,.024)));
+        let cone = sqrt(fp*fp+chord*chord*.0093*.0093);
+        let frost = airShell(length(tangent),12.+wave,1.6,cone);
+        let extinction = .026+.008*sin(dot(tangent,vec3f(.009,.002,.011)))+.032*(1.-cloudTransmission);
+        let direct = exp(-2.*extinction*frost);
+        let source = mix(incident*airPhase(cosTheta,.855)*direct,incident*vec3f(.12,.38,.78),night);
+        let iceTr = exp(-.0048*ice);
+        color = mix(source,color+far*cloudTransmission*transmit*(1.-iceTr)*(source-behind),iceTr);
+    }
+
+    // Unified, razor-thin asymmetric emerald-gold airglow ribbon with gravity waves
+    // and a whisper-thin velvety O(1D) crimson veil hovering far above.
+    if night>0. {
+        let nTan = normalize(closest);
+        let gw = 1. + .16*sin(dot(nTan,vec3f(19.,7.,13.)))
+                    + .09*sin(dot(nTan,vec3f(-11.,23.,17.)))
+                    + .05*sin(dot(nTan,vec3f(37.,-29.,19.)));
+        let naGold = phAirShellAsym(b, 91.2, 2.5, 6.2, fp);    // Tightly coupled Na/OH warm underside
+        let greenPeak = phAirShellAsym(b, 94.0, 2.3, 11.2, fp); // O(1S) 557.7 nm seamless emerald peak
+        let ruby = airShell(b, 236., 98., fp);                  // O(1D) 630 nm delicate crimson veil
+        let glow = vec3f(.026,.023,.0042)*(naGold/390.)*gw
+                 + vec3f(.021,.056,.0125)*(greenPeak/430.)*gw
+                 + vec3f(.0076,.00095,.00068)*(ruby/1390.);
+        color += night*(1.+far*transmit)*glow;
+    }
+    return color;
+}
