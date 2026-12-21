@@ -29,6 +29,7 @@ const first=new Map(Object.entries({clay:1,combed:14,turnedge:13,hazebank:3,terr
 for(const [set,index] of Object.entries({updraft:20,midflight:15,vaultfall:14,lamina0:18,lamina1:4}))first.set(set,index)
 for(const [set,index] of Object.entries({landshot0:18,landshot1:19,landshot2:22,clasp:11,bellylift:18,ripplefold:15,headarc:17}))first.set(set,index)
 for(const [set,index] of Object.entries({intaglio:1,redcut:9,silverpoint:11,underprint:7,breachcut0:25,breachcut1:11,dailies0:20,dailies1:21,dailies2:26}))first.set(set,index)
+for(const [set,index] of Object.entries({edgebook:3,longitudinal:12,suture:1,cutwall:2,platecore:3}))first.set(set,index)
 for(const b of entries){
  ;[b.stamp,b.tags]=dates[b.set]
  b.cover=first.get(b.set)??Math.floor((b.rows.length-1)/2)
@@ -52,6 +53,7 @@ function video(i){
 films.forEach(({name},i)=>$('films').append(button(name,()=>video(i))))
 if(films.length)video(0)
 if(extra.includes('motion/movement.html'))$('jump').prepend(a('Move the anatomy ↗','motion/movement.html'))
+if(extra.includes('cutting.html'))$('films').after(a('Over the ridge   /   Play the 18 shots and compare the cuts ↗','cutting.html'))
 for(const path of prints){
  const name=path.split('.')[0],el=a('',path)
  el.append(img(path,name),element('span',name+' ↗'));$('prints').append(el)
@@ -111,6 +113,7 @@ function footage(){
       element('span',pretty(f.count)+' of '+pretty(f.frames)+' frames captured'),bar,
       element('span',note+'Frame '+(f.index+1)+'   ·   '+date(f.at)))
      panel.id='work-'+key
+     if(f.preview&&extra.includes('cutting.html'))info.append(a('Play '+(f.prefix/24).toFixed(1)+' seconds and see the storyboard ↗','cutting.html'))
      panel.append(img(f.still,'Latest decoded frame from '+f.title),info)
      if($(panel.id))$(panel.id).replaceWith(panel)
      else $('work').append(panel)
@@ -121,8 +124,9 @@ function footage(){
 }
 footage()
 function edition(){
- if(checking||document.hidden||!$('notice').hidden)return
+ if(checking||document.hidden)return
  footage()
+ if(!$('notice').hidden)return
  const el=document.createElement('script')
  checking=true
  el.src='logbook-version.js?at='+Date.now()

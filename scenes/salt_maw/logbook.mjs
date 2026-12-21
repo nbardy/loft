@@ -4,12 +4,13 @@ import {readFileSync,writeFileSync,readdirSync,existsSync,statSync,renameSync} f
 import {createHash} from 'node:crypto'
 import {resolve} from 'node:path'
 import assert from 'node:assert/strict'
+import {cutting} from './cutting.mjs'
 const root=resolve(process.env.OUT||'out/sandworm_atlas')
 const at=p=>resolve(root,p)
 const read=p=>JSON.parse(readFileSync(at(p),'utf8'))
 const text=name=>readFileSync(new URL(name,import.meta.url),'utf8')
 const movies=[
- ['overbank','Over the ridge','Two courses, cut together. Catch the red fold in the first rise and look for the sail climbing away from the last turn.','aftersail0/aftersail0006.webp'],
+ ['overbank','Over the ridge','Two courses, cut together. Catch the red fold in the first rise and look for the sail climbing away from the last turn.','dailies0/dailies0020.webp'],
  ['descent','The dive','The head enters the far bank. The last rings are still pulling through the first one.','aftersail0/aftersail0006.webp'],
  ['draught','Feeding at the bank','Follow the opening between the two low tips. Sand starts moving before the lip reaches the slope.','firstcut0/firstcut0022.webp'],
  ['performance','First performance','The original timing of the breach, turn and contraction.','action3/action3006.webp'],
@@ -84,6 +85,10 @@ export function logbook(assets){
       link('motion/'+file)
  }
  const papers=journal()
+ if(['overbank-cuts.json','overbank.json','dailies2/bounds.json'].every(f=>existsSync(at(f)))){
+    cutting(assets,films,extra)
+    extra.push('cutting.html')
+ }
  for(const key of ['draught','descent','overbank']){
     const name='work-'+key+'.js'
     if(!existsSync(at(name)))writeFileSync(at(name),'// No finished footage yet.\n')
@@ -95,7 +100,7 @@ export function logbook(assets){
  }
  link('catalog.js')
  const revision=createHash('sha256').update(registered).update(JSON.stringify(model))
- for(const p of ['trail.html','logbook.js','logbook.css','trail.mjs','portable.html','portable.mjs'])revision.update(text(p))
+ for(const p of ['trail.html','logbook.js','logbook.css','trail.mjs','portable.html','portable.mjs','cutting.html','cutting.mjs'])revision.update(text(p))
  const version=revision.digest('hex').slice(0,16)
  const stamp='logbook-version.js'
  const prefix='window.logbookEdition='

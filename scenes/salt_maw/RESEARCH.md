@@ -1711,3 +1711,31 @@ Check the tissue on its own in red and green. With all the plates enabled, blue 
 All eighteen movements have six pictures each on the last three sheets. The close views intentionally exclude the rest of the animal. The open view on the casting side keeps at least seven percent of the frame above the animal and nine percent around the sail. There is still daylight beneath the tip on the first image at the bank. When the bridge is low, a pair of little jets break against it from below. After the last ring, hold on the sail.
 
 At this height the first flight carries 1,360 m³. In the feeding take 780 m³ cross the mouth. The centre of that arrival is 8.370 s and the centre of the later passage is 10.055 s. In the diving take a second displacement of 680 m³ takes the place of the meal. The sound of the two takes should separate here. The feeding sequence needs the delay of the load going in. The dive needs the second blow at the bank and the long grinding descent.
+
+## 165 · looking down the ray
+
+Twelve pairs of impressions put the first correction under strain. Suppressing the buried margins by the height of a crown above its support got rid of the black line. But 38 enamel pixels still replaced tissue in the middle of a cut. Seventeen of those specks came from the bent valve alone. The thickest cut through the closed jaw showed eleven blue pixels, all of them wrong. A height in one chart is a poor way to tell whether there is a second wrinkle in the way.
+
+The eye needs the orientation of the first intersection with tissue after passing the plane. The triangle tree is already available. Build it with the soft wall alone for the drawings. Only a pixel belonging to a tooth needs a walk through the tree, from the cut to the first triangle. A ray that exits on that triangle must have been in the wall to begin with. Suppress the plate and let the section show. Repeat all twelve comparisons and nine more looking along the body. Expect zero replacements in the interior and examine each boundary mismatch.
+
+## 166 · how wide is the shoulder
+
+The measured change in width at a station thirty metres behind the mouth was 39.46 pixels. The prediction was 39. The mean movement of an individual point was 1.268 m. At the base of the jaw the largest movement was below a millimetre. This is the shoulder alone. Bringing up the haunch at the same time took 10.48 pixels out of the jaw and added 43.43 at the shoulder. In a small print this leaves too much weight low down. Take a middle value of 1.018 for the shoulder and .674 for the haunch. That adds 31.56 pixels at the shoulder and takes 5.77 out of the jaw. Give the lower mass a warm reflected edge and compare the shadow to 471.
+
+## 167 · the body below the sand
+
+The two uninterrupted takes have 312 positions each. The first 110 are identical on the reduced motion grid. At 4.583 s the first difference appears on the body. For the feeding take the largest error in the storage of a point was 4.318 mm. For the dive it was 4.322 mm. At this coarser spacing the highest exposed point can be off by 16.22 cm on the dive. The plotted height and cross section therefore come directly from the original mesh. A person can turn the model while watching the film, trace the three tips, read the passing volume, and flip from one action to the other at the same frame.
+
+All 312 frames of the continuous dive decoded, with no clipped silhouette on any of the 236 frames in which a point was exposed. The second issue of both takes uses stereo mixes at −19.7 LUFS. The dive has an encoded peak of −6.92 dBTP. The camera stays outside. At the cut to the mouth in the longer assembly the listener has to move inside as well.
+
+There are 108 stills for each of two camera passes. Compare these on a 38-second clock with a separate readout of actual scene time. Each held picture belongs to the closest of the six sampled moments within its own shot. An independently verified half-second segment of picture can join the running preview only once everything leading up to it is in place. The full film is reviewed and mixed separately.
+
+## 168 · two flecks
+
+With the first wall test all of the original twelve sections passed. Among the nine oblique sections the rays disagreed with the raster on two pixels, both well inside the section. There were 1,171,379 cut pixels in all. Inspect the two exceptions in the stored views. A buried root and a foreground wall can each independently hide a tooth. Apply both tests and study the same 21 angles beside eleven new ones. The count of wrong pixels has to go to zero. Preserve the hundreds of visible enamel fragments where the plates are open to the light.
+
+## 169 · the thickness of the gum
+
+At the two specks the tooth precedes the exit from the gum by 104 mm and 16 mm. In both cases the ray is within 0.021 percent of an edge of the triangle it hits on the way out. At that scale a sliver missed by the ray can still catch the raster. Use the buried margin of the tooth as well as the ray into the wall.
+
+In 32 pairs there are 2,055,684 points on the section. All of them stay in the cut colour with the teeth in place. Of the 21 earlier views, twenty show more than a hundred points of enamel each. In every one of those views more than 99.5 percent of the earlier count remains. The whole closed jaw still hides all three ranks. Keep the ochre print for the portrait of the throat. In the blue one the vermilion reads as material one can cut with a knife.

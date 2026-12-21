@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Over the ridge · Salt Maw</title>
+<style>
+:root{color-scheme:dark;--ink:#171311;--paper:#f6e3c6;--warm:#eda16d;--smoke:#c7b4a0;--line:#534237;--cut:50%}
+*{box-sizing:border-box}
+body{background:var(--ink);color:var(--paper);width:min(93vw,1590px);margin:auto;font:16px/1.48 'Avenir Next','Segoe UI',sans-serif}
+a{color:inherit;text-decoration-thickness:1px;text-underline-offset:.24em}
+a:hover{color:var(--warm)}
+:focus-visible{outline:2px solid #ffce91;outline-offset:3px}
+[hidden]{display:none!important}
+nav,.line,footer,.buttons,header{display:flex;align-items:center;gap:12px 21px;flex-wrap:wrap}
+nav,footer{padding:19px 0;border-bottom:1px solid var(--line)}
+nav a,footer a{font-weight:600;text-decoration:none}
+nav a:first-child,footer a:first-child{margin-right:auto;color:var(--warm)}
+header{padding:20px 0;justify-content:space-between}
+nav,footer,.caps,small{font-size:12px;text-transform:uppercase;letter-spacing:.12em;font-weight:600}
+small,.caps{color:var(--warm)}
+h1,h2,h3{font:normal clamp(45px,5vw,80px)/1.08 Baskerville,Georgia,serif;letter-spacing:-.035em;margin:0}
+h2{font-size:clamp(32px,3.3vw,59px);margin:.2em 0}
+p{color:var(--smoke);max-width:58ch}
+button,select{font:inherit;cursor:pointer;border-radius:2px;border:1px solid #735441;background:#221b16;color:var(--paper);padding:8px 14px;min-height:42px}
+button:hover,button[aria-pressed=true],.primary{background:#f0c799;border-color:#f0c799;color:#241711}
+.primary:hover{background:#ffd4af}
+button:disabled{opacity:.45;pointer-events:none}
+input{cursor:pointer;accent-color:var(--warm);margin:0}
+#stage{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(316px,1fr);gap:clamp(24px,3vw,50px)}
+#panel{min-width:0}
+#projector{background:#0e0b0a;position:relative;aspect-ratio:16/9;isolation:isolate}
+#projector img,video,#divide{display:block;position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#prior{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
+#divide{cursor:ew-resize;touch-action:pan-y}
+#divide:before{content:'';position:absolute;top:0;bottom:0;left:var(--cut);width:1px;background:#fff0d7;box-shadow:0 0 3px #33200d}
+#divide:after{content:'‹  ›';position:absolute;bottom:8%;left:clamp(24px,var(--cut),calc(100% - 24px));transform:translateX(-50%);font-size:22px;line-height:30px;background:#2a170da6;border:1px solid #ffe1b3;border-radius:50%;width:36px;height:36px;text-align:center;color:#ffedcf}
+.line{justify-content:space-between;font-size:14px;color:var(--smoke)}
+#under{padding:10px 0}
+#story{font-variant-numeric:tabular-nums}
+#frames{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+#frames button,.card,#track button{background:transparent;padding:0;border:none;color:inherit;text-align:left;min-height:0;overflow:hidden;position:relative}
+#frames img,.card img{width:100%;display:block;aspect-ratio:16/9;object-fit:cover}
+#frames button{opacity:.6}
+#frames button:hover,#frames button[aria-current=true]{opacity:1}
+#frames button[aria-current=true]:after,.card[aria-current=true] .thumb:after{content:'';position:absolute;inset:0;box-shadow:inset 0 0 0 2px #ffa967}
+#side{align-self:start}
+#side p{min-height:4.8em;margin:.6em 0 1em;font-size:clamp(16px,1.18vw,19px)}
+#side .buttons{gap:7px}
+#side button{padding:8px 11px;flex:auto;font-size:15px}
+#side .versions{padding:12px 0 14px;border-bottom:1px solid var(--line)}
+dl{font-size:15px;display:grid;grid-template-columns:1fr max-content;gap:5px;margin:13px 0 15px}
+dt{color:var(--smoke)}
+dd{font-variant-numeric:tabular-nums;margin:0;text-align:right}
+#jump{display:flex;gap:11px 19px;flex-wrap:wrap;font-size:14px;padding-top:10px;border-top:1px solid var(--line)}
+#scrub{margin:17px 0 28px;padding:18px 0;border-block:1px solid var(--line)}
+#scrub .buttons{gap:9px;font-size:15px}
+#counter{margin-left:auto;font-variant-numeric:tabular-nums;font-size:18px}
+#track{display:flex;gap:2px;height:36px;margin-top:16px}
+#track button{border-radius:0;background:#553624;color:#edd6be;font-size:12px;text-align:center;min-width:0;padding:0}
+#track button:nth-child(n+13){background:#455a58}
+#track button:hover,#track button[aria-current=true]{background:#fac38f;color:#1b130e}
+#range{display:block;width:100%;height:28px}
+#status{font-size:14px;color:var(--smoke)}
+#list{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:26px 15px;margin:22px 0 38px}
+.card{display:block;align-self:start}
+.thumb{position:relative;display:block;margin-bottom:7px}
+.card small{display:block;font-size:11px;font-weight:500;letter-spacing:.08em}
+.name{font:normal clamp(20px,1.62vw,26px)/1.15 Baskerville,Georgia,serif;display:block;margin-top:5px}
+.card:hover .name,.card[aria-current=true] .name{color:#f8b582}
+#help{max-width:92ch;font-size:15px}
+footer{border-top:1px solid var(--line);border-bottom:0;margin-top:32px;padding-bottom:35px}
+@media(max-width:1090px){
+ #stage{grid-template-columns:minmax(0,1.83fr) minmax(286px,1fr);gap:20px}
+ dl{font-size:14px}#side p{font-size:16px;min-height:0}#side button{font-size:14px;padding:7px 9px}#list{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:830px){
+ #stage{display:contents}main{display:flex;flex-direction:column}
+ #side{order:3;width:100%}#panel{order:1}#scrub{order:2;margin:13px 0 16px;padding:14px 0}#catalogue{order:4;margin-top:32px}
+ #side p{margin:.28em 0 1em}#counter{font-size:15px}
+ nav{font-size:11px;gap:11px 14px}header{padding:18px 0 13px;gap:7px}#track{gap:1px;margin-top:13px}
+ #track button{font-size:11px}#frames{gap:3px}#scrub .buttons{font-size:14px}
+ #under{gap:4px 12px;font-size:12px}#status{font-size:13px}
+}
+@media(max-width:545px){
+ nav a:nth-child(2){display:none}nav,footer{padding:14px 0}#list{grid-template-columns:repeat(2,minmax(0,1fr))}
+ h1{font-size:43px}#scrub .buttons>button{padding:7px 10px}#scrub .buttons{gap:7px}#counter{width:100%}
+ #track{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:2px;height:auto}
+ #track button{height:35px;font-size:13px}
+ .caps{font-size:11px}#list{gap:20px 11px}.card small{font-size:10px}
+}
+</style>
+<nav><a href="trail.html">← Salt Maw &nbsp; / &nbsp; Results</a><a href="index.html">Atlas</a><a href="#catalogue">All 18 shots ↓</a></nav>
+<header><h1>Over the ridge</h1><span class="caps">Cutting room &nbsp; · &nbsp; 38 s &nbsp; / &nbsp; 24 fps</span></header>
+<main>
+<div id="stage">
+ <section id="panel" aria-label="Shot monitor">
+  <div id="projector">
+    <img id="current" alt="">
+    <img id="prior" alt="" hidden>
+    <div id="divide" hidden tabindex="0" role="slider" aria-label="Wipe between the first and current pass" aria-valuemin="0" aria-valuemax="100"></div>
+    <video controls playsinline hidden preload="none" id="player" aria-label="Film playback"></video>
+  </div>
+  <div class="line" id="under"><span id="label"></span><span id="story"></span></div>
+  <div id="frames" aria-label="Six views along the shot"></div>
+ </section>
+ <aside id="side">
+  <div class="line"><b class="caps" id="part"></b><span id="length"></span></div>
+  <h2 id="name"></h2><p id="caption"></p>
+  <div class="buttons versions" aria-label="Change the view">
+    <button data-v="early">First pass</button><button data-v="both">Wipe</button><button data-v="latest">Chosen</button>
+  </div>
+  <dl>
+    <dt>Lens</dt><dd id="lens"></dd>
+    <dt>Shutter</dt><dd id="shutter"></dd>
+    <dt>Distance to the lip</dt><dd id="rangeM"></dd>
+    <dt>Opening at the rim</dt><dd id="area"></dd>
+    <dt>Rim above sand</dt><dd id="clear"></dd>
+  </dl>
+  <div id="jump">
+    <a id="frameLink">Open still ↗</a><a id="compare">Compare settings ↗</a>
+    <a id="anatomy" hidden>3D pose ↗</a><a id="bookmark">Link to this view</a>
+  </div>
+ </aside>
+</div>
+<section id="scrub" aria-label="Playback">
+  <div class="buttons"><button id="play" class="primary">Play storyboard</button><button id="movie" hidden>Play film</button>
+   <button id="back" aria-label="Previous still">←</button><button id="next" aria-label="Next still">→</button>
+   <span id="counter"></span>
+  </div>
+  <div id="track" aria-label="Jump by shot"></div>
+  <input id="range" type="range" min="0" max="911" value="0" aria-label="Film frame">
+  <div class="line"><span id="status"></span><a id="openFilm" hidden>Open footage ↗</a></div>
+</section>
+<section id="catalogue">
+ <b class="caps">Shot list</b><h2>The feeding and the dive</h2>
+ <div id="list"></div>
+ <p id="help">The storyboard holds six stills per shot for the duration of the edit. The clock at the bottom is film time. The time below the picture follows the animal, which moves at a different rate in each shot. The second pass through the rise begins at shot 13. The first and chosen views are paired by position within the shot. The timing changes in shots 15 and 16. The measurements belong to the chosen still.</p>
+ <p>Use the arrow keys to step between stills. Press Space to play or pause the storyboard. In Wipe, drag the line or focus it and use the arrow keys.</p>
+</section>
+</main>
+<footer><a href="trail.html#sheets">Study trail ↗</a><a href="trail.html#note164">Studio notes ↗</a><a href="NORTH_STAR.md">Direction ↗</a><a href="#">Top ↑</a></footer>
+<script>
+'use strict'
+const {shots,total,master,stereo,motion}=/*EDIT*/null
+const $=id=>document.getElementById(id)
+const nodes=selector=>Array.from(document.querySelectorAll(selector))
+const el=(tag,text,cls)=>{
+  const x=document.createElement(tag)
+  if(text)x.textContent=text
+  if(cls)x.className=cls
+  return x
+}
+const img=(p,alt='')=>{const x=new Image();x.src=p;x.alt=alt;return x}
+const pad=x=>String(x).padStart(2,'0')
+const time=f=>Math.floor(f/24)+'.'+pad(Math.floor((f%24)*100/24))+' s'
+const safe=(x,max)=>Math.min(max,Math.max(0,Math.round(Number(x)||0)))
+const movie=$('player'),range=$('range'),layer=$('prior')
+const modes=nodes('[data-v]')
+const q=new URLSearchParams(location.hash.slice(1))
+const currentFrame=q.has('frame')?safe(q.get('frame'),total-1):
+   q.has('shot')?shots[safe(+q.get('shot')-1,shots.length-1)].begin:0
+let j=-1,i=-1,number=currentFrame,playing=false,live=false,loop=null,last=-1
+let variant=modes.some(b=>b.dataset.v===q.get('pass'))?q.get('pass'):'latest'
+let split=safe(q.get('cut')??50,100),footage=null,loaded=null,videoRequest=0
+const flat=shots.flatMap(s=>s.stills)
+function record(){
+   const hash='#frame='+number+'&pass='+variant+(variant==='both'?'&cut='+split:'')
+   $('bookmark').href=hash
+   if(!playing&&(!live||movie.paused)&&location.hash!==hash)history.replaceState(null,'',hash)
+}
+const active=(root,idx)=>Array.from($(root).children).forEach((x,k)=>x.setAttribute('aria-current',String(k===idx)))
+function moveDivider(x){
+   split=safe(x,100)
+   $('projector').style.setProperty('--cut',split+'%')
+   $('divide').setAttribute('aria-valuenow',split)
+   record()
+}
+function mark(){
+   range.value=number
+   $('counter').textContent=pad(Math.floor(number/24))+' s   '+pad(number%24)+' f   /   38 s'
+   range.setAttribute('aria-valuetext',time(number)+' of 38 seconds')
+}
+function draw(n,force=false){
+   number=safe(n,total-1)
+   const k=shots.findIndex(s=>number<s.begin+s.n)
+   const shot=shots[k],group=Math.floor(k/6)
+   const p=shot.stills.reduce((best,s,m)=>Math.abs(s.f-number)<Math.abs(shot.stills[best].f-number)?m:best,0)
+   mark()
+   if(k===j&&p===i&&!force)return
+   if(k!==j||force){
+      j=k
+      active('track',j);active('list',j)
+      $('part').textContent=(k<12?'Feeding':'Dive')+'   /   Shot '+pad(k+1)
+      $('name').textContent=shot.name
+      $('length').textContent=shot.n+' frames'
+      $('caption').textContent=shot.note
+      $('shutter').textContent=shot.angle+'°  ·  '+shot.count+' samples'
+      $('frames').replaceChildren(...shot.stills.map((x,index)=>{
+         const e=el('button')
+         e.setAttribute('aria-label',shot.name+', still '+(index+1))
+         e.append(img(!live&&variant==='early'?x.prior:x.pic))
+         e.onclick=()=>choose(x.f)
+         return e
+      }))
+   }
+   i=p
+   const still=shot.stills[i]
+   active('frames',p)
+   const old=variant==='early'&&!live,both=variant==='both'&&!live
+   const a=6*(j%6)+p+1
+   $('current').hidden=live
+   $('current').src=old?still.prior:still.pic
+   $('current').alt=shot.name+' · '+(old?'first pass':'chosen')+' · '+(p+1)
+   layer.hidden=$('divide').hidden=!both
+   if(both){layer.src=still.prior;layer.alt=shot.name+', first pass'}
+   modes.forEach(b=>b.setAttribute('aria-pressed',String(!live&&b.dataset.v===variant)))
+   $('frameLink').href='trail.html#set='+(old?'rush':'dailies')+group+'&frame='+a
+   $('compare').href='compare.html#a='+(496+group)+'.'+a+'&b='+(517+group)+'.'+a+'&wipe='+split+'&linked=1'
+   $('anatomy').hidden=!motion
+   $('anatomy').href='motion/movement.html#take='+(k<12?'draught':'descent')+'&frame='+Math.min(311,Math.round(still.t*24))
+   const names={early:'First pass',latest:'Chosen stills',both:'First  /  Chosen'}
+   $('label').textContent=live?(loaded.stereo?'Film  ·  Stereo':'Picture  ·  Silent')+'   /   Nearest still '+(p+1):names[variant]+'   ·   '+(p+1)+' of 6'
+   $('story').textContent=(both?still.earlier.toFixed(3)+' s  /  ':'')+(old?still.earlier:still.t).toFixed(3)+' s'
+   $('rangeM').textContent=still.range.toFixed(2)+' m'
+   $('lens').textContent=still.lens.toFixed(1)+' mm'
+   $('area').textContent=still.mouth.toFixed(1)+' m²'
+   $('clear').textContent=Math.round(still.open*100)+'%'
+   $('back').disabled=j===0&&i===0
+   $('next').disabled=j===shots.length-1&&i===5
+   record()
+}
+function stop(){
+   playing=false
+   cancelAnimationFrame(loop)
+   $('play').textContent=number===total-1?'Replay boards':'Play storyboard'
+   if(live){
+       videoRequest++;movie.pause();movie.hidden=true;live=false
+       draw(number,true)
+   }
+   record()
+}
+function choose(n,version=variant){
+   stop()
+   variant=version
+   draw(n,true)
+   $('play').textContent=number===total-1?'Replay boards':'Play storyboard'
+}
+function play(){
+   if(playing){stop();return}
+   stop()
+   playing=true
+   const start=number===total-1?0:number
+   const t=performance.now()
+   const buffer=[]
+   for(const x of flat){
+       if(variant!=='early')buffer.push(img(x.pic))
+       if(variant!=='latest')buffer.push(img(x.prior))
+   }
+   function tick(now){
+       if(!playing)return
+       const f=start+Math.floor(Math.max(0,now-t)*.024)
+       draw(Math.min(total-1,f))
+       if(f>=total){stop();return}
+       loop=requestAnimationFrame(tick)
+   }
+   $('play').textContent='Pause boards'
+   loop=requestAnimationFrame(tick)
+}
+function updateProgress(f){
+   if(!f?.prefix||footage&&f.prefix<=footage.prefix)return
+   footage=f
+   $('movie').hidden=$('openFilm').hidden=false
+   $('openFilm').href=f.url
+   $('movie').textContent=f.prefix===total?'Play film':'Play first '+(f.prefix/24).toFixed(1)+' s'
+   $('status').textContent=f.prefix===total?(f.stereo?'Complete film with stereo sound':'Complete picture · Silent'):
+      'Silent preview   ·   '+f.prefix+' of '+total+' frames verified   ·   The storyboard covers all 38 seconds.'
+}
+function refresh(){
+   if(document.hidden)return
+   const tag=document.createElement('script')
+   tag.src='work-overbank.js?t='+Date.now()
+   tag.onload=()=>{
+      const f=window.inTheCut.overbank
+      if(f?.preview)updateProgress({url:f.preview+'?t='+f.at,prefix:f.prefix,stereo:false})
+      tag.remove()
+   }
+   tag.onerror=()=>tag.remove()
+   document.head.append(tag)
+}
+function follow(){
+   if(!live)return
+   draw(Math.min(loaded.prefix-1,Math.floor(movie.currentTime*24+.0001)))
+   if(!movie.paused&&!movie.ended)loop=requestAnimationFrame(follow)
+}
+function showVideo(start,autoplay){
+   stop()
+   const token=++videoRequest
+   loaded=footage;live=true
+   const f=start<loaded.prefix?start:0
+   movie.hidden=false
+   movie.onloadedmetadata=()=>{
+     if(!live||token!==videoRequest)return
+     movie.currentTime=(f+.25)/24
+   }
+   movie.src=loaded.url
+   draw(f,true)
+   function fallback(){
+       if(token!==videoRequest)return
+       stop()
+       $('status').textContent='AV1 playback is unavailable here. The storyboard and original footage links are still available.'
+   }
+   movie.onerror=fallback
+   if(autoplay)movie.play().catch(fallback)
+}
+movie.onplay=()=>{cancelAnimationFrame(loop);loop=requestAnimationFrame(follow)}
+movie.onpause=movie.onseeked=()=>{if(live){cancelAnimationFrame(loop);follow();record()}}
+movie.onended=()=>{if(live){draw(loaded.prefix-1);record()}}
+$('play').onclick=play
+$('movie').onclick=()=>{
+   const n=live||number>=footage.prefix-1||footage.prefix<total?0:number
+   showVideo(n,true)
+}
+range.oninput=()=>{
+   const f=+range.value
+   if(live&&f<loaded.prefix){
+     movie.currentTime=(f+.25)/24
+     draw(f)
+   }else if(live||playing)choose(f)
+   else draw(f)
+   record()
+}
+function step(by){
+   const x=flat[safe(6*j+i+by,flat.length-1)]
+   choose(x.f)
+}
+$('back').onclick=()=>step(-1)
+$('next').onclick=()=>step(1)
+for(const b of modes)b.onclick=()=>choose(number,b.dataset.v)
+const divider=$('divide')
+function handle(event){
+   const rect=divider.getBoundingClientRect()
+   moveDivider(100*(event.clientX-rect.left)/rect.width)
+}
+divider.onpointerdown=e=>{divider.setPointerCapture(e.pointerId);handle(e)}
+divider.onpointermove=e=>{if(divider.hasPointerCapture(e.pointerId))handle(e)}
+divider.onkeydown=e=>{
+  if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return
+  e.preventDefault();e.stopPropagation()
+  moveDivider(e.key==='Home'?0:e.key==='End'?100:split+(e.key==='ArrowLeft'?-2:2))
+}
+addEventListener('keydown',event=>{
+ if(event.altKey||event.ctrlKey||event.metaKey||event.target.closest('input,video,select'))return
+ if(event.code==='Space'&&!event.target.closest('button,a')){event.preventDefault();play()}
+ if(event.key==='ArrowLeft'||event.key==='ArrowRight'){
+    event.preventDefault()
+    step(event.key==='ArrowRight'?1:-1)
+ }
+})
+for(const [k,s] of shots.entries()){
+   const b=el('button',String(k+1))
+   b.style.flex=s.n+' 1 0'
+   b.setAttribute('aria-label','Shot '+(k+1)+', '+s.name)
+   b.title=s.name
+   b.onclick=()=>choose(s.begin)
+   $('track').append(b)
+   const card=el('button','','card')
+   const pic=el('span','','thumb'),x=img(s.stills[k===17?4:2].pic)
+   x.loading='lazy';pic.append(x)
+   card.append(pic,el('small',pad(k+1)+'  /  '+time(s.begin)),el('span',s.name,'name'))
+   card.onclick=()=>{
+       choose(s.begin)
+       $('stage').parentElement.scrollIntoView({block:'start'})
+       $('play').focus({preventScroll:true})
+   }
+   $('list').append(card)
+}
+$('status').textContent='Storyboard   ·   108 stills over 38 seconds'
+if(master)updateProgress({url:master,stereo,prefix:total})
+else{
+   window.inTheCut={}
+   document.addEventListener('visibilitychange',refresh)
+   refresh();setInterval(refresh,60000)
+}
+moveDivider(split)
+draw(number,true)
+</script>
+</html>

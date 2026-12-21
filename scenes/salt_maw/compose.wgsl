@@ -160,5 +160,5 @@ fn elevation_sine(aim:vec3f,d:f32,b:vec2f,levels:vec2f)->f32 {
     let settings={{INTEGRATION}}();
     let tap=aperture_sample(u32(settings.x)-1u,u32(settings.y),settings.z,settings.w);
     ViewFrame[4]=vec4f(glass.zw+tap.xy,distance_m*{{FOCUS}}(),status);
-    ViewFrame[5]=vec4f(tap.zw/f32(frame.size.y),settings.xy);
+    ViewFrame[5]=vec4f((tap.zw+{{SENSOR}}())/f32(frame.size.y),settings.xy);
 }

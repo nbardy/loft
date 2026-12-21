@@ -122,6 +122,10 @@ param subframe: f = 1 in 1..256
 param samples: f = 1 in 1..256
 param aperture_mm: f = 0 in 0..278
 param subpixel: f = 0 in 0..1
+# An explicit sensor position is independent of the pupil and of time.
+param sensor_x_px: f = 0 in -0.5..0.5
+param sensor_y_px: f = 0 in -0.5..0.5
+fn sensor_shift() -> v2 { [sensor_x_px,sensor_y_px] }
 param linear_air: f = 0 in 0..1
 fn integration() -> v4 {
     let n=floor(samples+0.5)
@@ -142,7 +146,15 @@ fn glass() -> v4 { [focal_mm,camera_roll,pupil_x,pupil_y] }
 fn focus_plane() -> f { focus_scale }
 param sun: f = 0.25 in -3.2..3.2
 param altitude: f = 0.52 in -0.2..1.5
-param channel: f = 0 in 0..80
+param channel: f = 0 in 0..86
+# 81..84 print the same bent chart in different inks. Keep a section
+# parallel to the sensor, positive towards the eye from the aim point.
+# 85 marks the cut, skin and enamel in RGB. 86 hides just the enamel.
+param ruling_m: f = 0.29 in 0.012..1.6
+param hatch_tilt: f = 0.074 in -0.8..0.8
+param section_m: f = 100 in -60..100
+param datum_m: f = -90 in -90..50
+fn drawing() -> v4 { [ruling_m,hatch_tilt,section_m,datum_m] }
 fn valves() -> v4 { [jaw,reach,roll,notch] }
 fn build_form() -> v4 { [shoulder,spacing,bias,teeth] }
 fn lens() -> v4 { [yaw,elevation,height,closeup] }
@@ -466,7 +478,7 @@ param lamp_power: f = 1 in 0..4
 param lamp_grid: f = 3 in 0..5
 fn softboxes() -> v4 { [floor(cards+0.5),lamp_turn,lamp_power,lamp_grid] }
 fn diffuse_transport() -> f { select(transport,1.0,reflection+exit_dye+mineral_depth+rim_gain+brow_gain+vermilion+dust_path_m+pad_stops+skiffs>0.0) }
-fn trace_options() -> v2 { [max(max(diffuse_transport(),trace_channel()-19.0),floor(cards+0.5)),sand] }
+fn trace_options() -> v2 { [max(max(diffuse_transport(),trace_channel()-19.0),floor(cards+0.5)),select(sand,-1.0,channel>=81.0)] }
 fn transfer() -> v4 { [min(1.0,max(diffuse_transport(),trace_channel()-22.0)),rays,sun_disc,bounces] }
 param blush: f = 0 in 0..4
 param scatter_m: f = 1.35 in 0..3.4
@@ -827,7 +839,7 @@ schedule Main {
   table(ViewFrame,row: Setting,capacity: 6)
   pass compose reads [FrameUniform,Shell,BurrowSpine,AirGrains,CrumbMotes] writes [ViewFrame] {
     dispatch("compose.wgsl","place",1,lens: lens,stops: stops,stage: stage,valves: valves,
-      integration: integration,aperture: "../../stdlib/post/aperture.wgsl",
+      integration: integration,aperture: "../../stdlib/post/aperture.wgsl",sensor: sensor_shift,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",orbit: "orbit.wgsl",entry: "entry.wgsl",burrow_entry: "../../stdlib/motion/burrow_entry.wgsl",proportions: proportions,
       chart: "charts.wgsl",mark: tracker,glass: glass,focus: focus_plane,level: level_eye,bed: "ground_height.wgsl")
   }
@@ -898,6 +910,7 @@ schedule Main {
   }
   pass sculpt reads [FrameUniform,Shell,ViewFrame,FilmState,ContinuumBank,QuadBvh,HazeField,LampRead,SurfaceMap,SunMap] writes [Plate,Z] {
     draw("draw.wgsl","camera_vertex","shade",vertices: 1284096,cull: none,
+      drawing: drawing,ruling: "../../stdlib/post/line_screen.wgsl",engrave: "engrave.wgsl",
       sailcloth: "sailcloth.wgsl",rig_light: "rig_light.wgsl",marks: "runner_marks.wgsl",sled: sled,fleet: fleet,
       upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,
       gloss: gloss_map,canopy: canopy,dfg: "../../stdlib/materials/dfg_lut.wgsl",brdf: "../../stdlib/materials/openpbr.wgsl",
@@ -943,6 +956,7 @@ schedule Main {
   }
   pass develop reads [FrameUniform,Grade,ViewFrame,HazeField,ProbeHits,RimTrace,LayerLight,Pressure,ForcedGrid,Plate,Z,GrainLayer,Negative] writes [Negative] {
     draw("air.wgsl","screen","print_plate",vertices: 3,cull: none,capture: capture_layer,intake: intake,mode: mode,current: current,layout: "probe.wgsl",
+      paper: "paper.wgsl",
       upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,orb: orb,
       box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,
       rig: softboxes,integration: integration,linear: scene_light,sheet: sheet_launch,

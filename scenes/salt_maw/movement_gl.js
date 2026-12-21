@@ -14,6 +14,7 @@ globalThis.motionStage=(canvas)=>{
  precision highp float;
  precision highp int;
  precision highp isampler2D;
+ precision highp sampler2D;
  uniform isampler2D A;
  uniform isampler2D B;
  uniform sampler2D positions;
@@ -46,8 +47,8 @@ globalThis.motionStage=(canvas)=>{
     vec4 point=at(cell);
     vec3 u=at(cell+ivec2(1,0)).xyz-at(cell-ivec2(1,0)).xyz;
     vec3 v=at(cell+ivec2(0,1)).xyz-at(cell-ivec2(0,1)).xyz;
-    vec3 q=cross(v,u);
-    n=q*inversesqrt(max(1.e-9,dot(q,q)));
+    vec3 normal=cross(v,u);
+    n=normal*inversesqrt(max(1.e-9,dot(normal,normal)));
     p=point.xyz;
     status=point.w;
     chart=floorPass?point.xz/8.:vec2(float(cell.x)/4.,float(cell.y)/3.);
@@ -85,7 +86,8 @@ globalThis.motionStage=(canvas)=>{
  }
  void main(){
     vec3 v=basis[2];
-    vec3 N=normalize(n);
+    // The inside ring contracts to a point at the end of the throat.
+    vec3 N=n*inversesqrt(max(1.e-9,dot(n,n)));
     vec3 key=normalize(vec3(.73,.55,-.43));
     vec3 paper=vec3(.099,.082,.071);
     float grid=wire(chart);

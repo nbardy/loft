@@ -71,7 +71,10 @@ const chapters=[
   [['intaglio',1,'The exposed lip'],['intaglio',13,'The same folds in blue'],['intaglio',2,'The roots show through'],['redcut',9,'Through the shoulder']], 'archive',163],
  ['Film','Eighteen cameras, two turns',
   'The same shower rises behind the sail in the first two shots. Stay with the opening until the red fold and the little ranks of teeth fill the frame. Go inside with the sand. For the second movement the camera stays outside, where you can watch the two openings become one and the sail climb out into the clear.',
-  [['dailies0',5,'First spray'],['dailies0',20,'Up through the bank'],['dailies1',20,'Inside with the sand'],['dailies2',26,'Under the arch']], 'motion',164]
+  [['dailies0',5,'First spray'],['dailies0',20,'Up through the bank'],['dailies1',20,'Inside with the sand'],['dailies2',26,'Under the arch']], 'motion',164],
+ ['Section','Leave the red unbroken',
+  'The black line across the near cut is the underside of the teeth. Hide the edges that tuck into the gum. Then look from the cut into the throat. If the first thing we see is the back of a fold, the eye has to be inside solid tissue. We can see the same ranks clear across the far side.',
+  [['intaglio',2,'The teeth showed through'],['platecore',2,'A solid cut'],['platecore',3,'The tissue in blue'],['suture',1,'Recessed edges, up close']], 'teeth',169]
 ]
 const ordinal=i=>String(i+1).padStart(2,'0')
 function frame(set,i,caption){

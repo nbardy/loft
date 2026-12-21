@@ -1,5 +1,7 @@
 # Salt Maw
 
+[Over the ridge](cutting.html) is the 38-second edit. Six stills per shot let you follow the entire storyboard, compare the earlier camera pass and open the nearest 3D pose. The film button plays the contiguous verified footage. The measurements refer to the chosen camera at the indicated sample. The two sequence clocks part company when time cuts back to the rise at shot 13.
+
 [Direction](NORTH_STAR.md) · [Studio journal](RESEARCH.md)
 
 ## Looking at the work
@@ -127,3 +129,26 @@ agent-build --light --cpu-cores 2 uv run --script "$s/score.py" mux draught desc
 `film.sh` requests its own GPU slots. Its AV1 segments are joined without a second video compression. `encode.sh` decodes the joined movie, and the geometry checks reopen the ordered camera measurements. The sound mix uses stereo 48 kHz audio. The recorded pressure responses describe the lower register. The upper breath and abrasive impacts are synthesis, guided by the measured trajectories, pressure and flow.
 
 The edited atlas is a record of multiple revisions. `publish.mjs` expects the retained pictures, manifests, proofs and mounted sheets. A fresh sheet works on its own. It does not require regenerating this entire archive.
+
+## Make the edited film
+
+The two complete movement studies and the measured impulse responses above supply the body and sound of the edited film. Capture the action tables at the new throw height. Use a separate output directory for a new edition. The saved negative in an existing edition is pinned to the camera path, scene and library it started with.
+
+```sh
+agent-build --sim --cpu-cores 2 node "$s/movement_pack.mjs" draught descent
+node "$s/ridge.mjs" clock
+tools/gpu_lock.sh --gpu-burst --gpu-util 40 --cpu-cores 2 --max-minutes 5 "Measure both actions" node "$s/render.mjs" cinemaproof
+agent-build --light --cpu-cores 1 node "$s/mass_track.mjs" cinemaproof
+agent-build --light --cpu-cores 1 node "$s/contact_score.mjs" cinemaproof
+node "$s/ridge.mjs" film
+node "$s/reels.mjs" overbank plan
+node "$s/reels.mjs" overbank capture
+agent-build --sim --cpu-cores 2 uv run --script "$s/score.py" edit overbank
+agent-build --light --cpu-cores 2 uv run --script "$s/score.py" mux overbank
+```
+
+The capture requests a slot per batch. Continue an interrupted capture with the same capture command. It starts with the first missing half-second of film.
+
+## Read a cut through the jaw
+
+With the original study plans for `intaglio`, `redcut`, `underprint` and `clasp` in the output directory, run `node "$s/sections_ink.mjs"`. Render `platecore` for the paired ochre and blue drawings. Render `sectionstable` for the lossless comparison and run `node "$s/check_sections.mjs"` to compare the wall with the teeth in place and removed. Pass `sectionstable sectionray` to compare counts against the archived intermediate edition as well. The first 21 views are shared. The final eleven test different angles.

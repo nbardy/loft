@@ -197,7 +197,8 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
 {{SAILCLOTH}}
 {{RIG_LIGHT}}
 {{MARKS}}
-@fragment fn shade(f:Fragment)->@location(0) vec4f {
+{{ENGRAVE}}
+@fragment fn shade(f:Fragment,@builtin(front_facing) front:bool)->@location(0) vec4f {
     let c=camera();
     let p=f.pos.xyz;
     let view=normalize(camera_origin(c)-p);
@@ -210,6 +211,7 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
     let dh=fwidth(f.uv.z);
     let drow=fwidth(f.row);
     let da=fwidth(f.uv.x);
+    if channel_id()>=81. {return engrave(f,c,n,view,front);}
     if f.start>=209162u {return shade_skiff(f,p,n,view,fp);}
     if channel_id()==80. {
         let colour=select(vec3f(.28,.187,.143),vec3f(.116,.121,.156),f.start==150721u);

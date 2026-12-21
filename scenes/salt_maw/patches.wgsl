@@ -21,6 +21,9 @@ fn quad_tile(i:u32,landscape:f32)->vec2u {
         if x>=120u {return vec2u(0);}
         return vec2u(2u*(x+241u*y),241u);
     }
+    // In a transverse drawing query just the continuous wall. The
+    // open borders of the crowns must not decide the solid interval.
+    if landscape<0. {return vec2u(0);}
     if i<39168u {
         let k=i-36864u;
         let j=k%16u;
