@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+// --v3 renders the three matched plates and the staged/tamed pair under astra-v3.
+// Add --probe for seven small staged checks or --tamed-manifest FILE to reuse
+// the original uncompressed 60-frame control from the previous run.
 // Render the animated Boost Jet A/B comparison (12.8–15.3 s, 24 fps, 60 frames)
 // comparing jet=final (untamed) vs jet=final-tamed over iss-night + starlight-v4,
 // plus the 15.0–17.0 s end-sky transition (starlight-v4, 48 frames).
@@ -13,11 +16,14 @@ const { execFileSync } = require('node:child_process')
 
 const here = __dirname
 process.env.LOFT = process.env.LOFT || path.join(os.homedir(), 'git/loft/target/lab/loft')
-process.env.BASELINE_BATCH = process.env.BASELINE_BATCH || '64'
-
+const v3Mode = process.argv.includes('--v3')
+process.env.BASELINE_BATCH ||= v3Mode ? '18' : '64'
+const v3Root = path.resolve(process.env.JET_AB_OUT || process.env.ASTRA_OUT ||
+  path.join(os.homedir(), 'git/loft/out/serenity-studies/astra-v3'))
+if (v3Mode) process.env.BASELINE_OUT = path.join(v3Root, 'work/jet')
 const b = require('./render.cjs')
 const OUT_DIR = process.env.JET_AB_OUT || path.join(os.homedir(), 'git/loft/out/serenity-studies/helium-swarm/jet-end-sky')
-fs.mkdirSync(OUT_DIR, { recursive: true })
+if (!v3Mode) fs.mkdirSync(OUT_DIR, { recursive: true })
 
 const FPS = 24
 const JET_T0 = 12.8
@@ -98,4 +104,47 @@ function main() {
   )
 }
 
-main()
+function staged() {
+  const work = process.env.BASELINE_OUT
+  const probe = process.argv.includes('--probe')
+  const times = [13.2, 13.6, 13.8, 14.2, 14.6, 14.7]
+  const stills = {}
+  const v3 = b.resolve({ jet: 'final-staged' })
+  const tamed = b.resolve({ jet: 'final-tamed' })
+  const original = b.resolve({ jet: 'final' })
+  for (const [name, pick] of Object.entries(probe ? {v3} : {v3, 'final-tamed': tamed, final: original})) {
+    for (const t of probe ? [...times, 15.3] : times) {
+      stills[`jet-${t}s-${name}.png`] = b.frame(pick, t, probe ? SIZE : '2400x1040')
+    }
+  }
+  const frames = []
+  const reuse = process.argv.indexOf('--tamed-manifest')
+  if (!probe && reuse >= 0) {
+    const m = JSON.parse(fs.readFileSync(process.argv[reuse + 1], 'utf8'))
+    if (m.size !== SIZE || m.fps !== FPS || m.picksTamed.jet !== 'final-tamed' ||
+        m.planetId !== tamed.planetId || m.starsIdx !== tamed.starsIdx ||
+        m.tamedFrames.length !== JET_FRAMES || m.jetTimes.length !== JET_FRAMES ||
+        m.jetTimes.some((t,i) => Math.abs(t-JET_T0-i/FPS) > 1e-6) ||
+        m.tamedFrames.some(f => !fs.existsSync(f))) throw Error('Mismatched tamed control')
+    for (const [i,t] of m.jetTimes.entries()) {
+      // Before ignition both dispatchers evaluate gasOriginal.
+      const control = m.tamedFrames[i]
+      frames.push({t, staged: t < 13 ? control : b.frame(v3, t, SIZE), tamed: control})
+    }
+  } else if (!probe) {
+    for (let i = 0; i < JET_FRAMES; i++) {
+      const t = Number((JET_T0 + i / FPS).toFixed(6))
+      frames.push({t, staged: b.frame(v3, t, SIZE), tamed: b.frame(tamed, t, SIZE)})
+    }
+  }
+  const manifest = path.join(work, probe ? 'probe.json' : 'staged.json')
+  fs.mkdirSync(work, {recursive: true})
+  fs.writeFileSync(manifest, JSON.stringify({outDir:v3Root, stills, frames, fps: FPS}, null, 2))
+  b.flush(probe ? 'jet-probe' : 'jet-v3')
+  execFileSync(path.join(os.homedir(),'.local/bin/agent-build'), ['--light', '--cpu-cores', '2',
+    'uv', 'run', '-q', '--with', 'pillow', '--with', 'numpy', 'python', '-I',
+    path.join(here, 'compose_jet_ab.py'), manifest], {stdio: 'inherit'})
+}
+
+if (v3Mode) staged()
+else main()

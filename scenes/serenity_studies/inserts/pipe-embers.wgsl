@@ -1,36 +1,47 @@
-// Sight glass. The two exposures each trace air -> quartz -> gas with the
-// same bore and radii as parts.js. Only the volume radiance is added here.
-// The opaque iron has already written depth. The pane pass follows this one.
+// Sight glass. Trace each exposure through quartz, accumulate projected
+// fragments at their depth, then integrate the gas and soot front to back.
+// Pipe radii and span agree with parts.js. The pane pass follows this one.
 {{VIEW}}
 @group(3) @binding(0) var {{Z}}:texture_depth_multisampled_2d;
-
 fn hash1(n:f32)->f32 {return fract(sin(n*127.1+311.7)*43758.5453);}
-fn hash3(p:vec3f)->f32 {return fract(sin(dot(p,vec3f(127.1,311.7,74.7)))*43758.5453);}
-fn n2(p:vec2f)->f32 {
-    let i=floor(p); let f=fract(p);
+
+// The engine and macro lens use the same gas, in bore radii. Interpolate
+// eight lattice nodes with two four-wide hashes. No screen-space noise.
+fn boreNoise(p:vec3f)->f32 {
+    let i=floor(p);
+    let f=fract(p);
     let u=f*f*(3.-2.*f);
-    let a=hash1(i.x+i.y*57.);
-    let b=hash1(i.x+1.+i.y*57.);
-    let c=hash1(i.x+(i.y+1.)*57.);
-    let d=hash1(i.x+1.+(i.y+1.)*57.);
-    return mix(mix(a,b,u.x),mix(c,d,u.x),u.y);
+    let a=dot(i,vec3f(1.,157.,113.))+vec4f(0.,1.,157.,158.);
+    let n=mix(fract(sin(a)*43758.5453),fract(sin(a+113.)*43758.5453),u.z);
+    let b=mix(n.xz,n.yw,u.x);
+    return mix(b.x,b.y,u.y);
 }
-fn n3(p:vec3f)->f32 {
-    let i=floor(p); let f=fract(p);
-    let u=f*f*(3.-2.*f);
-    let n000=hash3(i+vec3f(0.,0.,0.)); let n100=hash3(i+vec3f(1.,0.,0.));
-    let n010=hash3(i+vec3f(0.,1.,0.)); let n110=hash3(i+vec3f(1.,1.,0.));
-    let n001=hash3(i+vec3f(0.,0.,1.)); let n101=hash3(i+vec3f(1.,0.,1.));
-    let n011=hash3(i+vec3f(0.,1.,1.)); let n111=hash3(i+vec3f(1.,1.,1.));
-    let nx00=mix(n000,n100,u.x); let nx10=mix(n010,n110,u.x);
-    let nx01=mix(n001,n101,u.x); let nx11=mix(n011,n111,u.x);
-    return mix(mix(nx00,nx10,u.y),mix(nx01,nx11,u.y),u.z);
-}
-// Incandescence ramp matching the engine's smolder-comet blackbody palette
-// (deep cherry -> molten amber -> white-gold).
-fn fireCol(x:f32)->vec3f {
-    let k=max(0.,x);
-    return vec3f(1.20*k,.50*k*k,.13*k*k*k);
+
+// Emission coefficient and extinction per radius. Roll about the bore,
+// slow the flow at the wall, then fold hot sheets through the cooler gas.
+// Each component of the smaller eddy depends only on the other two axes,
+// giving a divergence-free perturbation before the wall projection.
+fn combustion(p:vec3f,t:f32)->vec4f {
+    let r2=dot(p.xy,p.xy);
+    let shear=smoothstep(.45,.95,r2);
+    let z=p.z+.23*shear;
+    let angle=.93*z-.94*t+.87*sin(1.72*z+.49*t)+.85*shear;
+    let cs=cos(angle);
+    let sn=sin(angle);
+    var q=vec3f(mat2x2f(cs,sn,-sn,cs)*p.xy,z);
+    let eddy=sin(3.6*q.yzx+1.1*t)+cos(4.3*q.zxy-.74*t);
+    let wall=vec3f(q.xy,0.);
+    q+=.158*(eddy-shear*wall*dot(eddy,wall)/max(.01,r2));
+    q*=vec3f(2.34,2.34,1.14);
+    q+=.66*(boreNoise(q.zxy*1.57+vec3f(.4,.3,t*.43))-.5);
+    let fuel=.55*boreNoise(q)+.26*boreNoise(q.yzx*2.14+31.)
+        +.13*boreNoise(q.zxy*4.36)+.06*boreNoise(q*8.45);
+    let sheet=1.-smoothstep(.005,.059,abs(fuel-.658+.045*shear));
+    let burn=smoothstep(.447,.736,fuel);
+    let heat=burn*burn;
+    let fire=vec3f(.33,.049,.005)*heat+vec3f(1.87,.62,.074)*sheet*sheet*(.51+.94*shear);
+    let soot=1.-smoothstep(.28,.48,fuel);
+    return vec4f(vec3f(.007,.001,.0003)+fire,.31+.71*heat+2.13*soot);
 }
 fn spanWindow(s:f32,e:f32)->f32 {
     let a=smoothstep(Lens[27].x,Lens[27].x+e,s)*(1.-smoothstep(Lens[27].y-e,Lens[27].y,s));
@@ -70,75 +81,185 @@ fn rayCyl(ro:vec3f,rd:vec3f,a:vec3f,dir:vec3f,R:f32)->vec2f {
     return vec2f((-B-sq)/A,(-B+sq)/A);
 }
 
+// Local +z points aft. Equal-angle chords preserve both tangential
+// velocity components and reverse the normal component on every impact.
 struct Flight {
-    axial:f32, start:f32, rate:f32, angle:f32, turn:f32, corner:f32,
+    axial:f32, start:f32, rate:f32, angle:f32, turn:f32,
     radial:f32, size:f32, wake:f32, seed:f32
 }
-fn flight(k:u32, count:u32, bore:f32, speed:f32)->Flight {
-    // Stagger launches in five streams. Two are fast fragments, two are
-    // smaller coals and one carries enough mass to keep a long red wake.
+fn flight(k:u32,count:u32,bore:f32,speed:f32)->Flight {
     let seed=f32(k);
     let stream=k%5u;
     let tier=select(select(0u,1u,stream>=2u),2u,stream==4u);
-    let speedScale=array<f32,5>(1.39,1.57,1.07,.97,.76)[stream];
-    let size=vec3f(.00052,.00143,.00265)[tier]*(.86+.28*hash1(seed+2.));
-    let duration=vec3f(.083,.197,.290)[tier]*(.84+.28*hash1(seed+23.));
+    let size=vec3f(.00031,.00105,.00186)[tier]*(.82+.34*hash1(seed+2.));
+    let duration=vec3f(.113,.328,.486)[tier]*(.8+.29*hash1(seed+23.));
     let start=(f32(k/5u)+.43*hash1(seed+32.)+.62*f32(stream))/f32((count+4u-stream)/5u);
     let turn=select(-1.,1.,hash1(seed+7.)>.5)*mix(1.3,2.66,hash1(seed+5.));
-    let c=mix(.135,.23,hash1(seed+17.));
-    let reach=bore-1.17*size;
-    // The rounded apex falls short of its control vertex. Solve back for
-    // the vertex radius so the hot crust actually brushes the inner wall.
-    let r=reach/(1.-.5*c*(1.-cos(turn)));
-    let v=speed*speedScale;
-    let rate=v*(.67+.65*hash1(seed+18.))/max(.002,2.*r*abs(sin(.5*turn)));
-    return Flight(v,start,rate,6.283185*hash1(seed+9.),turn,c,r,size,duration,seed);
+    let r=bore-.78*size;
+    let v=speed*array<f32,5>(1.39,1.57,1.07,.97,.76)[stream];
+    let rate=v*(.67+.65*hash1(seed+18.))/(2.*r*abs(sin(.5*turn)));
+    return Flight(v,start,rate,6.283185*hash1(seed+9.),turn,r,size,duration,seed);
 }
 fn phase(f:Flight,t:f32)->f32 {return t*f.rate+hash1(f.seed+21.)*17.;}
 fn along(f:Flight,t:f32,span:f32)->f32 {
     return fract(f.start+(t*f.axial+.0026*sin(t*2.7+f.seed*1.9))/span);
 }
-fn ember(f:Flight,t:f32,a:vec3f,axis:vec3f,x:vec3f,y:vec3f,span:f32)->vec4f {
+fn direction(angle:f32)->vec2f {return vec2f(cos(angle),sin(angle));}
+fn ember(f:Flight,t:f32,span:f32)->vec3f {
     let s=along(f,t,span);
     let p=phase(f,t);
-    let i=floor(p+.5);
-    let u=p-i;
-    let angle=f.angle+i*f.turn;
-    let outward=x*cos(angle)+y*sin(angle);
-    // Symmetric quadratic Bezier through the two chord tangents, expressed
-    // in the local normal frame. Only the normal velocity changes at impact.
-    let q=max(f.corner-abs(u),0.);
-    let eased=abs(u)+.5*q*q/f.corner;
-    let pos=outward*(1.-eased*(1.-cos(f.turn)))+cross(axis,outward)*(u*sin(f.turn));
-    // The iron ferrules close down to .42 R. Keep hot particles in the
-    // orifice as the stream narrows at the inlet and outlet.
-    // Ease over .017 hull units, not the much shorter optical edge fade.
-    // Using the latter makes a fragment dart across the bore in one frame.
+    let a=f.angle+floor(p)*f.turn;
+    let chord=mix(direction(a),direction(a+f.turn),fract(p));
+    // The iron ferrules close down to .42 R. Guide coals through each
+    // orifice over .017 units, much longer than the optical edge fade.
     let open=mix(.30,1.,spanWindow(s,.063));
-    return vec4f(a+axis*(s*span)+pos*(f.radial*open),s);
+    return vec3f(chord*(f.radial*open),s*span);
 }
 
-fn coal(f:Flight,t:f32,q:vec2f,foot:f32,temp:f32)->vec3f {
-    // Tumbling faceted crust. Work in the coal's own frame, independent of
-    // the flight tangent, so the mineral pattern survives a ricochet.
-    let spin=t*(2.5+hash1(f.seed+41.)*2.6)+f.seed*2.7;
-    let uv=mat2x2f(cos(spin),sin(spin),-sin(spin),cos(spin))*q;
-    let az=atan2(uv.y,uv.x+.000001);
-    let shape=1.+.13*cos(3.*az+f.seed)+.10*sin(5.*az)+.055*cos(7.*az+f.seed*2.);
-    let u=length(uv)/shape;
-    let cover=saturate(.5+(1.-u)*f.size/foot);
-    if cover<=0. {return vec3f(0.);}
-    let z=sqrt(max(0.,1.-u*u));
-    let cs=cos(spin*.53);
-    let sn=sin(spin*.53);
-    let p=vec3f(uv.x*cs-z*sn,uv.y,uv.x*sn+z*cs)*1.63+f.seed*4.5;
-    let fuel=.74*n3(p)+.26*n3(p*2.48);
-    let crack=1.-smoothstep(.009,.079,abs(fuel-.49));
-    let core=smoothstep(.49,.68,fuel);
-    let rim=pow(saturate(u),5.)*saturate(.54+.48*q.x);
-    let fire=.085+.14*z+.94*crack+.69*core+.61*rim;
-    let white=vec3f(1.,.84,.42)*crack*crack*.88;
-    return (fireCol(fire*1.46)+white)*temp*cover;
+// In the fragment's moving tangent frame the ablation front is pale and
+// razor-thin. Broken, tumbling slag can occult the hot gas behind it.
+fn slag(f:Flight,t:f32,q:vec2f,foot:f32)->vec4f {
+    let spin=t*(4.+hash1(f.seed+41.)*5.)+f.seed*2.7;
+    let p=vec3f(q.x*.64,q.y*cos(spin),q.y*sin(spin))+f.seed*2.71;
+    let grain=.68*boreNoise(p*1.71)+.32*boreNoise(p*4.17);
+    let cut=abs(q.y+.17*q.x+.14*sin(spin));
+    let edge=max(cut*(1.48+.39*sin(spin))+.30*q.x,abs(q.x+.41*q.y)*.68)
+        +1.26*(grain-.5);
+    let cover=saturate(.5+(1.-edge)*f.size/foot);
+    let molten=smoothstep(.38,.74,grain+.18*q.x);
+    let lip=smoothstep(.72,.97,edge);
+    let fire=vec3f(2.,.46,.028)*molten+vec3f(1.55,1.13,.47)*lip;
+    return cover*vec4f(fire+.023,2.3);
+}
+
+// Sample a cross-section perpendicular to the historical trajectory.
+// Positive/negative offsets are physically different. Roll the expanding
+// shear layer first, then let it tear into multiple hot strands and soot.
+fn wake(f:Flight,t:f32,u:f32,d:f32,foot:f32)->vec4f {
+    let a=u*12.+f.seed*5.;
+    let bend=sin(a*1.81-t*3.)+.62*sin(a*3.47+t*2.5);
+    let q=d-.41*u*bend;
+    let uv=vec3f(a*.87-t*2.1,q*1.6,t*1.48+f.seed);
+    let flake=.82*boreNoise(uv)+.48*boreNoise(uv.zxy*2.41)+.19*boreNoise(uv.yzx*4.91);
+    let w=max(.66*foot/f.size,(.85-.52*u)*(.18+.66*flake));
+    let v=q+.62*(flake-.72)+.19*bend;
+    let tear=v-(.45+.49*bend)*(.62+u);
+    let fire=exp(-2.1*v*v/(w*w))+.86*exp(-5.*tear*tear/(w*w));
+    let hot=fire*smoothstep(.17,1.03,flake)*(1.-smoothstep(.065,.69,u));
+    let gold=mix(vec3f(3.82,2.51,.96),vec3f(1.91,.25,.019),smoothstep(.055,.37,u));
+    let width=.45+2.85*u;
+    let billow=boreNoise(vec3f(a*.48+q*.25,d*.81,t*1.3));
+    let dist=abs(v+.44*width*sin(a+t*1.58+q*.67))/width+.77*(billow-.53);
+    let life=smoothstep(.03,.32,u)*(1.-smoothstep(.58,1.,u));
+    let soot=life*(1.-smoothstep(.36,1.,dist))*smoothstep(.24,1.,flake);
+    let rim=exp(-32.*(dist-.78)*(dist-.78))*life;
+    let smoke=vec3f(.51,.109,.012)*rim*(.18+.82*billow)+vec3f(.018,.004,.001)*soot;
+    return vec4f(gold*hot+smoke,soot*3.2+.12*hot);
+}
+
+// A segment test catches filaments much thinner than a gas step. Bin
+// their projected radiance and optical depth before marching so smoke
+// absorbs the *far* side of a crossing, never the nearer streak.
+const BINS=12u;
+var<private> events:array<vec4f,BINS>;
+fn deposit(d:f32,limit:f32,event:vec4f) {
+    let z=clamp(d/limit*f32(BINS)-.5,0.,f32(BINS-1u));
+    let i=u32(z);
+    events[i]+=event*(1.-fract(z));
+    events[min(i+1u,BINS-1u)]+=event*fract(z);
+}
+
+fn impact(f:Flight,t:f32,ro:vec3f,rd:vec3f,bore:f32,span:f32,foot:f32,limit:f32) {
+    let p=phase(f,t);
+    let age=fract(p)/f.rate;
+    if age>.174 {return;}
+    let s=along(f,t-age,span);
+    let flash=inSpan(s-.063)*inSpan(s+.063)*(1.-age/.174);
+    if flash<=0. {return;}
+    let n=vec3f(direction(f.angle+floor(p)*f.turn),0.);
+    let tangent=vec3f(-n.y,n.x,0.)*sign(f.turn);
+    let origin=n*bore+vec3f(0.,0.,s*span);
+    let base=tangent*(.5*f.axial)+vec3f(0.,0.,f.axial);
+    let glint=raySeg(ro,rd,origin-.053*base,origin+.079*base);
+    let q=glint.x/f.size;
+    let glow=vec3f(3.8,2.6,1.16)*exp(-q*q*2.6)+vec3f(.66,.19,.025)*exp(-q*q*.16);
+    if glint.z>0. && glint.z<limit {
+        deposit(glint.z,limit,vec4f(glow*(flash*flash*flash),0.));
+    }
+    for(var i=0;i<7;i++){
+        let id=f.seed*14.1+floor(p)*8.2+f32(i)*2.6;
+        let h=hash1(id);
+        let v=base*(.42+1.7*h)-n*(.018+.059*hash1(id+4.))+tangent*(.12*hash1(id+2.)-.071);
+        let p0=origin+v*((1.-exp(-age*6.))/6.);
+        let p1=origin+v*((1.-exp(-max(0.,age-.026)*6.))/6.);
+        let seg=raySeg(ro,rd,p0,p1);
+        if seg.z>0. && seg.z<limit {
+            let width=max(foot*.77,.000078+.00011*h);
+            let bright=flash*flash*exp(-seg.x*seg.x/(width*width));
+            deposit(seg.z,limit,vec4f(vec3f(3.,1.88,.61)*bright,0.));
+        }
+    }
+}
+
+fn fragment(f:Flight,t:f32,ro:vec3f,rd:vec3f,bore:f32,span:f32,foot:f32,limit:f32) {
+    let head=ember(f,t,span);
+    let vis=inSpan(head.z/span);
+    let mass=saturate(f.size/.00172);
+    let cinder=f.size<.0006;
+    if !cinder {impact(f,t,ro,rd,bore,span,foot,limit);}
+    let offset=head-ro;
+    let depth=dot(offset,rd);
+    let miss=rd*depth-offset;
+    let r=length(miss);
+    let stoke=exp(-fract(phase(f,t))/(.052*f.rate));
+    let hot=.97+.19*sin(t*(11.+hash1(f.seed+1.)*6.)+f.seed)+.83*stoke;
+    if r<3.*f.size && depth>0. && depth<limit && vis>0. {
+        let prior=ember(f,t-.005,span);
+        let side=cross(rd,head-prior);
+        let up=side/max(1.e-8,length(side));
+        let q=vec2f(dot(miss,cross(up,rd)),dot(miss,up))/f.size;
+        var c=slag(f,t,q,foot);
+        if cinder {
+            c=vec4f(vec3f(1.65,.89,.26)*exp(-dot(q*vec2f(.13,3.),q)),0.);
+        }
+        deposit(depth,limit,vis*c*vec4f(vec3f(hot),1.));
+    }
+
+    if r>f.wake*f.axial*2.4+6.*f.size {return;}
+    var prev=head;
+    let steps=select(18,5,cinder);
+    for(var j=1;j<=steps;j++){
+        let u=f32(j)/f32(steps);
+        var next=ember(f,t-f.wake*u,span);
+        if next.z>prev.z {break;}
+        // Crosswind grows only after shedding. The hottest end remains
+        // attached to the exact velocity even on the frame of a bounce.
+        let angle=13.*u+f.seed*7.-t*3.;
+        next+=vec3f(direction(angle),0.)*(f.size*u*u*1.92);
+        // A nearest-segment lookup cuts a triangular seam through smoke
+        // where the wake doubles back. Integrate each projected segment
+        // with a feathered longitudinal window. Collinear windows sum to
+        // one, while the two sides of a ricochet can overlap at depth.
+        let leg=next-prev;
+        let projected=leg-rd*dot(rd,leg);
+        let len=max(1.e-8,length(projected));
+        let dir=projected/len;
+        let alongLeg=dot(ro-prev,dir);
+        let blur=max(foot,f.size*(.62+u*1.36));
+        let weight=smoothstep(-blur,blur,alongLeg)-smoothstep(-blur,blur,alongLeg-len);
+        let d=dot(cross(dir,rd),ro-prev)/f.size;
+        if weight>0. && abs(d)<5. {
+            let part=saturate(alongLeg/len);
+            let center=prev+leg*part;
+            let z=dot(center-ro,rd);
+            let inside=smoothstep(-blur,blur,min(z,limit-z));
+            let age=(f32(j-1)+part)/f32(steps);
+            let mask=weight*inside*inSpan(center.z/span)*smoothstep(.0,.039,age);
+            let e=wake(f,t,age,d,foot);
+            deposit(z,limit,mask*e*vec4f(vec3f(hot*(.42+.81*mass)),mass));
+        }
+        prev=next;
+    }
 }
 
 @fragment fn embers(@builtin(position) pos:vec4f)->@location(0) vec4f {
@@ -151,8 +272,9 @@ fn coal(f:Flight,t:f32,q:vec2f,foot:f32,temp:f32)->vec3f {
     let span=length(Lens[26].xyz-a);
     let axis=(Lens[26].xyz-a)/span;
     let x=normalize(cross(axis,vec3f(0.,1.,0.)));
-    let y=cross(axis,x);
+    let local=transpose(mat3x3f(x,cross(axis,x),axis));
     let t=Lens[26].w;
+    let speed=Lens[28].w;
     let ray=normalize(boreRay(pos.xy,{{SIGN}}));
     let z=textureLoad({{Z}},vec2i(pos.xy),0);
     let tScene=depthAB.y/max(1.e-7,depthAB.x-z)/max(.001,dot(ray,forwardAxis));
@@ -167,111 +289,47 @@ fn coal(f:Flight,t:f32,q:vec2f,foot:f32,temp:f32)->vec3f {
     let bore=radius*.82;
     let wall=rayCyl(pane,glass,a,axis,bore).x;
     if wall<=0. {discard;}
-    let ro=pane+glass*wall;
-    let nearN=normalize(ro-a-axis*dot(ro-a,axis));
-    let rd=refract(glass,nearN,1.46);
-    // At the shoulder the quartz can return the ray to the pane. No
-    // volume is then visible along this path.
-    if dot(rd,rd)<.5 {discard;}
-    let exitDist=-2.*bore*dot(nearN,rd)/max(.0001,1.-dot(rd,axis)*dot(rd,axis));
-    let farP=ro+rd*exitDist;
-    let farS=dot(farP-a,axis)/span;
-    let farN=normalize(farP-a-axis*(farS*span));
-    let reflected=reflect(rd,farN);
-    let farVis=inSpan(farS);
-    let limit=min(exitDist,max(0.,tScene-hit.x-wall));
+    let ro=local*(pane+glass*wall-a);
+    let nearN=normalize(vec3f(ro.xy,0.));
+    let transmitted=refract(local*glass,nearN,1.46);
+    if dot(transmitted,transmitted)<.5 {discard;}
+    let flow=.81*t*speed;
+    let wave=boreNoise(vec3f(ro.xy,ro.z-flow)*416.)-.5;
+    let rd=normalize(transmitted+.012*wave*nearN);
+    let exitDist=-2.*bore*dot(nearN,rd)/max(.0001,1.-rd.z*rd.z);
+    let limit=min(exitDist,tScene-hit.x-wall);
+    if limit<=0. {discard;}
     let foot=max(.000065,2.*extent.y*(hit.x+wall+.5*limit)/dims.y);
-    var light=vec3f(0.);
-    var reflections=vec3f(0.);
     for(var k=0u;k<count;k++){
-        let f=flight(k,count,bore,Lens[28].w);
-        let head=ember(f,t,a,axis,x,y,span);
-        // The tail stays alive as its source passes behind a ferrule.
-        // Abort on a wrap instead of connecting the two ends of the pipe.
-        let vis=inSpan(head.w);
-        if vis<=0. && inSpan(head.w-f.axial*f.wake/span)<=0. {continue;}
-        let offset=head.xyz-ro;
-        let d=dot(offset,rd);
-        let miss=rd*d-offset;
-        let r=length(miss);
-        let size=f.size;
-        let p=phase(f,t);
-        let age=fract(p)/f.rate;
-        let spark=size<.0009;
-        let life=1.-smoothstep(.0,.096,age);
-        let hot=.79+.20*sin(t*(11.+hash1(f.seed+1.)*6.)+f.seed)+.47*life;
-        let mass=saturate(size/.0025);
-        let tint=vec3f(1.,.35,.045);
-
-        // A displaced, attenuated copy on the *far* curved wall. A diffuse
-        // contact patch lights the near face only at a real grazing pass.
-        let toHead=head.xyz-farP;
-        let miss2=toHead-reflected*max(0.,dot(toHead,reflected));
-        let spot=dot(miss2,miss2)/(size*size+.00000065);
-        let near2=dot(offset,offset);
-        reflections+=vis*hot*mass*tint*(farVis*.158*exp(-spot*.76)
-            +.025*size*size/(near2*.12+size*size));
-        if d>0. && d<limit && vis>0. && r<4.*size {
-            let halo=tint*(.17+.12*life)*exp(-r/(1.48*size))*(1.-smoothstep(2.,4.,r/size));
-            var c=vec3f(0.);
-            if spark {
-                let prior=ember(f,t-.002,a,axis,x,y,span);
-                let side=cross(rd,head.xyz-prior.xyz);
-                let up=normalize(select(upAxis,side,dot(side,side)>1.e-12));
-                let q=vec2f(dot(miss,cross(up,rd)),dot(miss,up))/size;
-                c=vec3f(1.,.77,.31)*1.48*exp(-dot(q*vec2f(.23,1.4),q));
-            } else {
-                let up=normalize(cross(rightAxis,rd));
-                c=coal(f,t,vec2f(dot(miss,cross(rd,up)),dot(miss,up))/size,foot,hot);
-            }
-            light+=vis*(c+halo*hot);
-        }
-
-        // A brief, directional shower from the fixed impact point. The
-        // grains inherit axial velocity and decelerate with gas drag.
-        if !spark && age<.16 {
-            let s=along(f,t-age,span);
-            let contact=inSpan(s-.063)*inSpan(s+.063);
-            let theta=f.angle+floor(p)*f.turn;
-            let n=x*cos(theta)+y*sin(theta);
-            let impact=a+axis*(s*span)+n*bore;
-            for(var i=0;i<3;i++){
-                let j=f32(i);
-                let h=hash1(f.seed*14.1+floor(p)*8.2+j*2.6);
-                let v=axis*f.axial*(.57+h)-n*(.018+.030*h)+cross(axis,n)*(.031*(j-1.));
-                let p0=impact+v*((1.-exp(-age*7.))/7.);
-                let p1=impact+v*((1.-exp(-max(0.,age-.014)*7.))/7.);
-                let seg=raySeg(ro,rd,p0,p1);
-                if seg.z>0. && seg.z<limit {
-                    let width=max(foot*.70,.00020+.00011*h);
-                    let bright=contact*mass*pow(1.-age/.16,2.)*exp(-seg.x*seg.x/(width*width));
-                    light+=mix(vec3f(1.6,1.15,.54),tint,age/.16)*bright;
-                }
-            }
-        }
-        let lengthMax=f.wake*f.axial*2.+size*4.;
-        if r>lengthMax {continue;}
-        var prev=head;
-        var best=vec4f(1.e6,0.,0.,0.);
-        for(var j=1;j<=12;j++){
-            let next=ember(f,t-f.wake*f32(j)/12.,a,axis,x,y,span);
-            if next.w>prev.w {break;}
-            let seg=raySeg(ro,rd,prev.xyz,next.xyz);
-            if seg.x<best.x && seg.z>0. && seg.z<limit {
-                best=vec4f(seg.x,(f32(j-1)+seg.y)/12.,seg.z,mix(prev.w,next.w,seg.y));
-            }
-            prev=next;
-        }
-        if best.x>3.*size {continue;}
-        let u=best.y;
-        let w=max(foot*.67,size*(.61-.48*u));
-        let q=best.x/w;
-        let grain=n2(vec2f(f.seed*8.2+u*8.-t*4.,q*.39));
-        let core=exp(-q*q*1.48)*pow(1.-u,1.8);
-        let mist=exp(-q*q*.186)*pow(1.-u,1.36)*(.16+.74*grain);
-        let cool=mix(vec3f(1.,.74,.30),vec3f(.78,.103,.009),smoothstep(.06,.74,u));
-        let mask=smoothstep(.0,.062,u)*smoothstep(.46,1.2,r/size);
-        light+=inSpan(best.w)*mask*hot*(cool*core*1.8+tint*mist*.73);
+        let f=flight(k,count,bore,speed);
+        let s=along(f,t,span);
+        if inSpan(s)<=0. && inSpan(s-f.axial*f.wake/span)<=0. {continue;}
+        fragment(f,t,ro,rd,bore,span,foot,limit);
     }
-    return vec4f(window*(light+reflections),1.);
+
+    let ds=limit/f32(BINS*4u);
+    var light=vec3f(0.);
+    var trans=1.;
+    for(var i=0u;i<BINS;i++){
+        for(var j=0u;j<4u;j++){
+            let p=ro+rd*((f32(i*4u+j)+.5)*ds);
+            let open=spanWindow(p.z/span,.052);
+            let gas=combustion((p-vec3f(0.,0.,flow))/bore,t);
+            let opacity=1.-exp(-gas.w*ds/bore);
+            light+=trans*open*gas.xyz*(opacity/gas.w);
+            trans*=1.-opacity;
+            if j==1u {
+                let e=events[i];
+                light+=trans*e.xyz;
+                trans*=exp(-e.w);
+            }
+        }
+    }
+    // Fresnel horizon and the narrow secondary caustic of the curved bore.
+    let mu=saturate(-dot(ray,normal));
+    let f=.035+.965*pow(1.-mu,5.);
+    let rim=pow(saturate(dot(reflect(ray,normal),-upAxis)),35.);
+    let line=exp(-1550.*pow(abs(dot(rd,nearN)+.34+.016*wave),2.));
+    let sheen=f*vec3f(.57,.81,1.2)*rim+vec3f(.085,.032,.005)*line*(.93+wave);
+    return vec4f(window*(light*(1.-f)+sheen),1.);
 }

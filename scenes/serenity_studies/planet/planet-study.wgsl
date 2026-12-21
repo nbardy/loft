@@ -71,6 +71,8 @@ fn studyPlanet(ray: vec3f,pixel: f32) -> vec3f {
         case 40u: { return issNightAstra2(g); }
         case 41u: { return issSunglintAstra2(g); }
         case 42u: { return cassiniOutbreak(g); }
+        case 43u: { return issNightSunglint(g); }
+        case 44u: { return cassiniRingedV3(g); }
         default: { return vec3f(4.,0.,4.); }
     }
 }
@@ -1453,6 +1455,42 @@ fn issNightAstra2(g:PsGlobe) -> vec3f {
 }
 fn issSunglintAstra2(g:PsGlobe) -> vec3f {
     return psEarthView(g,normalize(vec3f(.18,.55,.816)),0.,true);
+}
+fn issNightSunglint(g:PsGlobe) -> vec3f {
+    // Match the Sunglint meridian and incidence, including in the chart
+    // and the moving cockpit, without changing the earlier sky handlers.
+    let light = normalize(vec3f(.18,.55,.816));
+    let a = -.054;
+    let latitude = mat3x3f(1.,0.,0., 0.,cos(a),sin(a), 0.,-sin(a),cos(a));
+    if planetChart>0. {
+        let f = dot(g.ray,forwardAxis);
+        let here = .3*vec2f(dot(g.ray,rightAxis),dot(g.ray,upAxis))/(f*extent.x);
+        let n = latitude*normalize(vec3f(-here.x,1.,here.y+.16));
+        return planetMoonCoast(n*6791.,-n,light,g.px*6371./420.,vec3f(0.),false);
+    }
+    var space = vec3f(0.);
+    if g.limb<g.pixel*1.6 {
+        let adapt = smoothstep(13.2,15.8,instant);
+        space = lsDeep(g.ray,g.pixel)*mix(.32,1.,adapt);
+        let lat = length(g.ray.xz);
+        if lat>.025 && adapt<1. {
+            let uv = vec2f(atan2(g.ray.x,g.ray.z),asin(clamp(g.ray.y,-1.,1.)))*.159155+.5;
+            space += (1.-adapt)*lsStars(uv,lat,713.,.104,.062,g.pixel);
+        }
+        space *= mix(.63,1.,adapt);
+    }
+    let ray = latitude*transpose(psOrbitFrame())*g.ray;
+    return planetMoonCoast(latitude[1]*(6371./g.radius),ray,light,1.6*g.pixel,space,psResolveTops);
+}
+fn cassiniRingedV3(g:PsGlobe) -> vec3f {
+    let q = transpose(psOrbitFrame())*g.ray;
+    let pole = normalize(vec3f(0.,.0035,1.));
+    let ray = vec3f(-q.x,0.,0.)+pole*q.y+vec3f(0.,pole.z,-pole.y)*q.z;
+    // The footprint steers the storm's shear advection. Keep a .90 pixel
+    // cone on its eight strata. Changing the multiply in the shared sky
+    // loop can move a channel in the approved plates by one code value.
+    let cone = g.pixel*select(1.,.90/.46,psResolveTops);
+    return planetMarbled(pole/g.radius,ray,normalize(vec3f(-.93,.17,.17)),1.6*cone);
 }
 fn cassiniOutbreak(g:PsGlobe) -> vec3f {
     return psCassini(g,true);

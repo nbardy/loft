@@ -933,3 +933,53 @@ fn gasNone(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32) -> vec
 }
 
 {{GAS_CHOICE}}
+
+// The launch clock drives the engine, but each parcel keeps its own heat
+// after shutdown. A finite drift distance keeps old eddies off the lens.
+fn gasFinalStaged(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32) -> vec3f {
+    if(age<=0.) { return gasOriginal(p,nozzle,age,focal,gate,intensity); }
+    if(age>=3.) { return vec3f(0.); }
+    flashShoulder = .055*smoothstep(0.,.015,age)*(1.-smoothstep(.58,.78,age));
+    let j = jetFrame(p,nozzle,focal,gate);
+    if(!j.inside) { return vec3f(0.); }
+    let u = travel-j.d;
+    let te = jetBirthW(u,.56);
+    let dt = max(0.,instant-te);
+    let disperse = smoothstep(.9,5.,j.d)*smoothstep(.16,.72,dt);
+    let ignition = smoothstep(.02,.19,age);
+    var gas = vec3f(0.);
+    if(disperse<1. && intensity>.001) {
+        let collimated = p+j.normal*j.across*(.48*ignition);
+        gas = (1.-disperse)*gasOriginal(collimated,nozzle,age,focal,gate,intensity);
+    }
+    if(disperse>0. && te<14.32) {
+        // Fixed hot radius, even after the live engine's fire signal dies.
+        let R = .38*mix(1.,2.85,disperse);
+        let radius = max(.86/gate,focal*R/j.z);
+        let l = j.across/radius;
+        if(abs(l)<2.8) {
+            let s = u+jetDrifted(dt,.56);
+            let w = jetCurl(s,l,.38,1.12,.38*dt+11.,.55*disperse*jetAA(.38,j.foot));
+            let v = jetCurl(s+w.x,l+w.y,1.07,2.1,.63*dt+29.,.16*disperse*jetAA(1.07,j.foot));
+            // Keep a luminous spine through the folds. Use a less distorted
+            // second field so the fine vapor does not stretch with each curl.
+            let q = l+(.51+.36*smoothstep(.15,.92,abs(l)))*(w.y+v.y);
+            let mist = jetBands(s+.16*w.x,(l+.13*v.y)*R,dt,.42*R,max(j.foot,R/(radius*gate)));
+            let b = jetBands(s+w.x+v.x,q*R,dt,.85*R,max(j.foot,R/(radius*gate)));
+            let r = abs(q+.18*b.w+.1*b.x)/max(.45,.95+.21*b.x+.09*b.z);
+            let warm = (1.-smoothstep(.34,1.65,dt))*(1.-smoothstep(1.25,2.18,age));
+            let hot = exp(-7.*r*r)*warm*warm*(.92+.31*b.y);
+            let flame = exp(-1.95*r*r)*max(.06,1.+.54*b.x+.32*b.y+.17*b.z);
+            let veil = exp(-16.*jumpSq(r-.87-.12*b.y))*(.52+.21*b.z);
+            let ember = mix(vec3f(.82,.155,.055),vec3f(2.1,.68,.17),warm);
+            let light = vec3f(4.,2.6,1.35)*hot+ember*flame+vec3f(.49,.145,.19)*veil;
+            let density = clamp(.96+.36*mist.x+.23*mist.y+.14*mist.z,.09,1.85);
+            let life = (1.-smoothstep(.76,1.,j.fraction))*smoothstep(-3.9,2.4,u+.42*mist.w)*(1.-smoothstep(13.78,14.32,te))
+                *(1.-smoothstep(1.23,2.68,dt))*(1.-smoothstep(2.15,3.,age));
+            gas += max(vec3f(0.),light)*density*life*disperse*(1.-smoothstep(1.9,2.8,abs(l)));
+        }
+    }
+    // Soft shoulder in optical depth before jump's 1-exp(-gas) screen.
+    let excess = max(vec3f(0.),gas-2.4);
+    return mix(gas,gas-excess+2.*(1.-exp(-.5*excess)),ignition);
+}
