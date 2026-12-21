@@ -2,9 +2,50 @@ use self::colossal_rhino_body::{conformation,load_slip,pull_phase}
 use self::colossal_rhino_deck::{nearer}
 # All distances in metres. Head fittings are laid out in the pitched skull
 # chart. The cords hanging from the band return to gravity at their pins.
-use stdlib::sdf::solid::{taper,smin}
+use stdlib::sdf::solid::{taper,smin,round_box}
 
 space Pendant Bridle
+
+# The bit sits below and in front of the orbit. The two ends of the
+# leather pass under the horn roots. Measure both seams in this same
+# chart in the moving skull, with positive distance toward the brow.
+pub fn noseband_chart(p: v3) -> v3 {
+  let a = atan2(p.y - 3.04, abs(p.z) + 0.00001)
+  let turn = smoothstep(-0.176, 0.176, a)
+  let brow = clamp(a, -0.24, 1.211) * 1.297
+  let centre = -4.76 - mix(0.389 * sin(a), 0.765 * sin(brow), turn)
+  let slope = mix(0.389 * cos(a), 0.992 * cos(brow), turn)
+  let u = (p.x - centre) / sqrt(1.0 + slope * slope)
+  let v = a * mix(1.0, 1.316, turn)
+  let width = 0.099 + 0.018 * (1.0 - smoothstep(0.122, 0.38, abs(v)))
+  [u, v, width]
+}
+
+# Follow the deformed skin at every point of the band. Capping the bed
+# at the brow keeps a shell from running up either horn. Round the cut
+# edges over the grain and let the two raised lips catch the side light.
+pub fn noseband(p: v3, skin: f) -> v2 {
+  let chart = noseband_chart(p)
+  let u = abs(chart.x)
+  let arch = 4.503 - 0.867 * p.z * p.z - 0.445 * (p.x + 5.54)
+  let top = mix(5.38, arch, smoothstep(1.38, 1.84, chart.y))
+  let bed = max(skin, max(p.y - top, 2.01 - p.y))
+  let seam = u - chart.z
+  let worn = 1.0 - smoothstep(0.0, 0.009, abs(seam + 0.026))
+  let d = round_box(v3(chart.x, bed - 0.017 + worn * 0.002, 0.0)@Bridle,
+                    [chart.z, 0.028, 0.044], 0.011)
+  let lip = length([seam + 0.011,bed - 0.043]) - 0.009
+  let ring = length(p.xy - [-4.76,3.04])
+  let pad = round_box(v3(ring,bed - 0.029,0.0)@Bridle,[0.159,0.036,0.052],0.014)
+  var hit = [0.62 * min(pad,min(d,lip)),35.0]
+  # The cord eyes sit in a bronze loop. The pin crosses the backing pad.
+  let eye = length([ring - 0.127, bed - 0.087]) - 0.031
+  let cap = length([ring,bed - 0.051]) - 0.051
+  hit = nearer(hit, 0.7 * min(eye,cap), 15.0)
+  let keeper = abs(abs(chart.y) - 0.253)
+  let stud = length([u - 0.041, keeper, bed - 0.042]) - 0.018
+  nearer(hit, 0.63 * stud, 15.0)
+}
 
 fn hoop(q: v3, radius: f, wire: f) -> f =
   length([length(q.xy) - radius, q.z]) - wire

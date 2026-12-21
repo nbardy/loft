@@ -130,11 +130,18 @@ fn steering(p:vec3f,base:vec2f,skin:f32,load:f32,side:f32)->vec2f {
         let delta=vec3f(0,-.067*f32(i),.018*f32(i));
         h=addPart(h,jawLine(p,skin,anchor+delta,lower+delta,sag,belly,.031),12.);
     }
-    h=addPart(h,bow(muzzle,cheek,vec3f(-5.13,3.808,1.152),collar,.092,.079),7.);
-    h=addPart(h,sweep(muzzle,collar,vec3f(-5.48,4.33,0),.079,.085),7.);
-    h=addPart(h,bow(muzzle,cheek,vec3f(-4.48,2.183,1.086),vec3f(-4.37,2.19,0),.089,.066),7.);
-    h=addPart(h,wheel(muzzle-cheek,.149,.041),12.);
-    h=addPart(h,disk(muzzle-cheek,.069,.077),4.);
+    if carriesRider {
+        // The contact patch moves with both cheeks. Keep the old
+        // procession's silhouette and its material numbers independent.
+        let wrap={{NOSEBAND}}(muzzle,skin);
+        h=addPart(h,wrap.x,wrap.y);
+    } else {
+        h=addPart(h,bow(muzzle,cheek,vec3f(-5.13,3.808,1.152),collar,.092,.079),7.);
+        h=addPart(h,sweep(muzzle,collar,vec3f(-5.48,4.33,0),.079,.085),7.);
+        h=addPart(h,bow(muzzle,cheek,vec3f(-4.48,2.183,1.086),vec3f(-4.37,2.19,0),.089,.066),7.);
+        h=addPart(h,wheel(muzzle-cheek,.149,.041),12.);
+        h=addPart(h,disk(muzzle-cheek,.069,.077),4.);
+    }
     let joint=vec3f(-.248,4.398,2.551+offset);
     h=addPart(h,sweep(p,joint,pivot,.058,.079),7.);
     h=addPart(h,sweep(p,joint,basePin,.076,.089),4.);

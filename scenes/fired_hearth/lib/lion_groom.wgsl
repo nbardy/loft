@@ -54,5 +54,5 @@ fn groom(p:vec3f,n:vec3f,v:vec3f,l:vec3f,id:f32,pitch:f32,key:vec3f,fill:vec3f,b
         let nh=saturate(dot(n,normalize(l+v)));
         return vec3f(.035,.021,.018)*(fill+key*saturate(dot(n,l)))*(.92+detail*.4)+key*.18*pow(nh,52.);
     }
-    return groomedFur(coat,filaments,flow,n,v,l,key,fill,back);
+    return finishGroom(coat,filaments,flow,uvw,pitch,n,v,l,key,fill,back);
 }

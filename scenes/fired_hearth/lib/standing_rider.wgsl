@@ -26,7 +26,9 @@ fn ridingPose()->Ride {
     let sink=.5+.5*cos(2.*wave-.78);
     let pull=headAction().y;
     let weight=vec3f(.047+.117*pull+.021*sin(wave-.77),.936-.078*sink,-.012-.036*pull);
-    let up=normalize(vec3f(.099+.403*pull,1.,-.127-.776*pull));
+    // Keep the hips over planted feet. Full load tips the spine 37 degrees
+    // from vertical. The slack pose and the independent line draws stay put.
+    let up=normalize(vec3f(.099+.34*pull,1.,-.127-.485*pull));
     let across=normalize(cross(up,vec3f(.19+.09*pull,0,1)));
     let front=cross(across,up);
     let gaze=normalize(vec3f(.38+.092*sin(wave-.51),-.175+.038*cos(2.*wave-1.),1.));
@@ -162,12 +164,14 @@ fn reinArm(p:vec3f,k:Ride,side:f32,arm:Grip,base:vec2f)->vec2f {
     let rod=hand[2];
     let grip=arm.centre;
     let end=arm.knot;
-    var h=addPart(base,sweep(p,grip-.113*rod,grip+.113*rod,.022,.022),9.);
+    var h=addPart(base,sweep(p,grip-.113*rod,grip+.113*rod,.022,.022),17.);
     h=addPart(h,length(p-end)-.038,8.);
     let handBox=length(p-wrist)-.238;
     if handBox<.04 {
         let paw=lionHand(transpose(hand)*(p-wrist),.99);
-        h=addPart(h,paw.x,paw.y);
+        // Keep the comb in wrist space while the fingers close. The
+        // black claws still get their own keratin response.
+        h=addPart(h,paw.x,select(paw.y,13.,paw.y==1.));
     } else {h.x=min(h.x,handBox);}
     let crease=segmentCoordinates(p,shoulder,elbow).y;
     let sleeve=sweep(p,shoulder,elbow,.109,.083)-.010*sin(22.*crease+9.*p.z);
@@ -175,7 +179,7 @@ fn reinArm(p:vec3f,k:Ride,side:f32,arm:Grip,base:vec2f)->vec2f {
     let sleeveEnd=segmentCoordinates(p,elbow,wrist);
     let v=sleeveEnd.y;
     let cuff=sleeveEnd.x-mix(.087,.056,saturate(v));
-    h=addPart(h,sweep(p,elbow,wrist,.083,.054),9.);
+    h=addPart(h,sweep(p,elbow,wrist,.083,.054),17.);
     h=addPart(h,max(cuff-.005,abs(v-.516)*.292-.109),7.);
     h=addPart(h,max(cuff-.012,abs(abs(v-.54)-.36)*.292-.007),8.);
     let cap=transpose(badgeFrame(k,side))*(p-shoulder);

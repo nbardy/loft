@@ -3,8 +3,11 @@ use self::colossal_rhino_procession::{procession}
 use self::colossal_rhino_materials::{daylight,inspection,soil_offset,hide_colour}
 use self::colossal_rhino_head::{expression}
 use self::colossal_rhino_body::{proportions,stride,advance,conformation,resting_cheek,head_action}
-use self::colossal_rhino_deck::{mount_origin,rig_shape,saddle}
-use self::head_tackle::{horn_band,head_anchor,head_hook,pulling_line,brow_wear}
+use self::colossal_rhino_deck::{mount_origin,rig_shape,saddle,girth,plume_chart,punch}
+use stdlib::sdf::feather::{feather_barb}
+use stdlib::materials::continuum_leather::{bake_continuum_leather,saddle_stitch,leather_controls,continuum_leather_inputs}
+use stdlib::materials::continuum_fibre::{bake_continuum_fibre,fibre_inputs}
+use self::head_tackle::{noseband,noseband_chart,horn_band,head_anchor,head_hook,pulling_line,brow_wear}
 use stdlib::textures::bandlimit_lod::{bl_nyquist_keep}
 use stdlib::engines::creature_film::{creature_present}
 use stdlib::lighting::gtao_gi::{gtao_gi}
@@ -41,7 +44,7 @@ schedule expose(shape,deck,gait,rig_shape,expression,daylight,procession,inspect
       clock: if engaged { clock_time } else { "" },
       face: "colossal_rhino_head.wgsl",expression: expression,
       rig_shape: rig_shape,gait: gait,anatomy: conformation, advance: advance, skin_rest: resting_cheek, head_action: head_action,joint: flexion_joint_join,plane: chisel_plane, fold: overlap_fold,
-      saddle: saddle, horn_band: horn_band, anchor: head_anchor, hook: head_hook,
+      saddle: saddle, noseband: noseband, horn_band: horn_band, anchor: head_anchor, hook: head_hook,
       line: if mounted { pulling_line } else { "" },
       pleats: "../../stdlib/sdf/dermal_pleat.wgsl",shape: shape,deck: deck,body: "lib/colossal_rhino.wgsl",rig: "lib/organic_rig.wgsl",
       noise_src: "../../stdlib/noise/value3.wgsl",dermis: "../../stdlib/materials/stretching_dermis.wgsl",
@@ -49,8 +52,16 @@ schedule expose(shape,deck,gait,rig_shape,expression,daylight,procession,inspect
   }
   # The wake is an optional camera resource. It never enters the light
   # field or the recorded collision schedule.
+  # Only the camera sees the two pairs. The light pass already has
+  # the split feather field. Its working set stays independent of dye.
+  build if mounted {
+    bake_continuum_leather()
+    bake_continuum_fibre()
+  }
   build if wind {
-    develop(shape,deck,gait,rig_shape,expression,daylight,procession,inspection,mounted,engaged,true,HazeField,WindTunnel)
+    develop(shape,deck,gait,rig_shape,expression,daylight,procession,inspection,mounted,engaged,true,HazeField,WindTunnel,ContinuumBank,FibreBank)
+  } else if mounted {
+    develop(shape,deck,gait,rig_shape,expression,daylight,procession,inspection,true,engaged,false,actors,ContinuumBank,FibreBank)
   } else {
     develop(shape,deck,gait,rig_shape,expression,daylight,procession,inspection,mounted,engaged,false,actors)
   }
@@ -70,13 +81,28 @@ schedule develop(shape,deck,gait,rig_shape,expression,daylight,procession,inspec
       clock: if engaged { clock_time } else { "" },
       face: "colossal_rhino_head.wgsl",expression: expression,
       rig_shape: rig_shape,gait: gait,anatomy: conformation, advance: advance, skin_rest: resting_cheek, head_action: head_action,joint: flexion_joint_join,plane: chisel_plane, fold: overlap_fold,
-      saddle: saddle, horn_band: horn_band, anchor: head_anchor, hook: head_hook,
+      saddle: saddle, noseband: noseband, horn_band: horn_band, anchor: head_anchor, hook: head_hook,
       line: if mounted { pulling_line } else { "" },
       pleats: "../../stdlib/sdf/dermal_pleat.wgsl",shape: shape,deck: deck,body: "lib/colossal_rhino.wgsl",rig: "lib/organic_rig.wgsl",
       wear: brow_wear, keep: bl_nyquist_keep, soil_offset: soil_offset, hide_colour: hide_colour, rays: rays,inspection: inspection,daylight: daylight,air: "colossal_rhino_air.wgsl",finish: "colossal_rhino_materials.wgsl",
       silt: "../../stdlib/materials/dry_dermis.wgsl",noise_src: "../../stdlib/noise/value3.wgsl",
       dermis: "../../stdlib/materials/stretching_dermis.wgsl",
       coat: if mounted { "standing_rider_finish.wgsl" } else { "" },
+      continuum: if mounted { "../../stdlib/materials/continuum.wgsl" } else { "" },
+      leather: if mounted { "../../stdlib/materials/continuum_leather.wgsl" } else { "" },
+      fibre: if mounted { "../../stdlib/materials/continuum_fibre.wgsl" } else { "" },
+      tack: if mounted { "lib/rider_materials.wgsl" } else { "" },
+      leather_slot: if wind { 2 } else if engaged { 1 } else if mounted { 0 } else { "" },
+      fibre_slot: if wind { 3 } else if engaged { 2 } else if mounted { 1 } else { "" },
+      leather_info: if mounted { continuum_leather_inputs } else { "" },
+      seam: if mounted { saddle_stitch } else { "" },
+      leather_control: if mounted { leather_controls } else { "" },
+      fibre_info: if mounted { fibre_inputs } else { "" },
+      bridle_chart: if mounted { noseband_chart } else { "" },
+      girth: if mounted { girth } else { "" },
+      punch: if mounted { punch } else { "" },
+      plume: if mounted { plume_chart } else { "" },
+      barb: if mounted { feather_barb } else { "" },
       kit: if mounted { "../../stdlib/materials/hearth_kit.wgsl" } else { "" },
       fur: if mounted { "../../stdlib/materials/lion_fur.wgsl" } else { "" },
       groom: if mounted { "lib/lion_groom.wgsl" } else { "" },

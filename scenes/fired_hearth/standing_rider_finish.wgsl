@@ -1,5 +1,6 @@
 {{KIT}}
 {{FUR}}
+{{TACK}}
 fn rigLight()->vec4f {return vec4f(lightSettings().xy,1.09,0.);}
 {{GROOM}}
 
@@ -82,10 +83,15 @@ fn rideSurface(p:vec3f,rd:vec3f,n:vec3f,l:vec3f,id:f32,pitch:f32,ao:f32,sun:f32)
     let light=fill+key*nl;
     let edge=pow(1.-nv,2.8);
     let rim=vec3f(1.58,1.13,.664)*ao*cfg.y*saturate(.38+dot(n,l)+.32*n.y);
-    let k=ridingPose();
-    let q=riderSpace(p);
-    if id<20. {
-        var col=rhinoSurface(p,rd,n,l,id,pitch,ao,sun);
+    if id<20. || (id>=34. && id<=36.) || id>=60. {
+        var col=vec3f(0.);
+        if id>=60. {
+            col=drawPlume(p,n,-rd,l,pitch,id-60.,key,fill);
+        } else if (id>=34. && id<=36.) {
+            col=strapped(p,n,-rd,l,pitch,id,key,fill);
+        } else if id>=9. && id<=11. && p.y>2.55 {
+            col=peltTrim(p,n,-rd,l,pitch,id,key,fill);
+        } else {col=rhinoSurface(p,rd,n,l,id,pitch,ao,sun);}
         let deck=onDeck(p);
         if id==5. && p.y>2.65 {
             let arc=2.2*atan2(abs(deck.z),deck.y+2.42);
@@ -124,14 +130,21 @@ fn rideSurface(p:vec3f,rd:vec3f,n:vec3f,l:vec3f,id:f32,pitch:f32,ao:f32,sun:f32)
         col=mix(col,col*vec3f(1.06,.954,.81)+vec3f(.019,.006,.002),.77*heat);
         return mix(col,vec3f(1.25,.55,.217),haze*heat*.36);
     }
+    let k=ridingPose();
+    let q=riderSpace(p);
     let side=normalize(riderSpace(p+n)-q);
     let view=normalize(riderSpace(p-rd)-q);
     let sunDir=normalize(riderSpace(p+l)-q);
     if id>=40. {
         let inv=transpose(k.skull);
         let face=faceChart(q,k);
+        // The brow band and braid clips share the metal on the cuirass.
+        if id==48. {
+            let d=grain3(135.*face)-.5;
+            return agedBronze(vec4f(.74,1.-ao,d,.37*d),.08,nh,light,key*nl);
+        }
         let bounce=fill+ao*vec3f(.175,.119,.072)*saturate(dot(side,k.skull[2]));
-        return groom(face,inv*side,inv*view,inv*sunDir,id-40.,fp,key,bounce,.77*rim)
+        return groom(face,inv*side,inv*view,inv*sunDir,id-40.,pitch/(commanderScale*1.122),key,bounce,.77*rim)
                +edge*rim*.19;
     }
     let tag=id-20.;
@@ -142,7 +155,9 @@ fn rideSurface(p:vec3f,rd:vec3f,n:vec3f,l:vec3f,id:f32,pitch:f32,ao:f32,sun:f32)
     let detail=vec4f(rub,1.-ao,grain,fleck);
     let uv=vec2f(.191*atan2(b.x,b.z+.00001),b.y);
     var col=light*vec3f(.46,.266,.084);
-    if tag<=5. {
+    if tag<=3. || tag==13. {
+        col=pawCoat(q,k,side,view,sunDir,pitch/commanderScale,tag,key,fill);
+    } else if tag<=5. {
         col=lionFur(vec3f(.42,.206,.087),tag,q,side,normalize(view+sunDir),light,nl*sun);
     } else if tag==6. {
         col=indigoWool(uv,fp,detail,nv,light);
@@ -150,9 +165,17 @@ fn rideSurface(p:vec3f,rd:vec3f,n:vec3f,l:vec3f,id:f32,pitch:f32,ao:f32,sun:f32)
         let oxide=select(saturate(.72+.31*grain-.31*rub),.13,tag==8.);
         let worn=select(detail,vec4f(.77,1.-ao,grain,fleck),tag==8.);
         col=agedBronze(worn,oxide,nh,light,key*nl);
+    } else if tag==17. {
+        let grip=closestGrip(q,k);
+        let inv=transpose(grip.hand);
+        let palm=inv*(q-grip.wrist);
+        col=harnessFinish(palm,inv*side,inv*view,inv*sunDir,pitch/commanderScale,37u,
+            vec2f(palm.z,palm.y+.029),vec3f(.42,.46,.77),key,fill);
     } else if tag==9. {
-        let stitch=saddleStitch(uv.x,abs(b.y-.17+.087*b.x)-.046,fp);
-        col=rubbedHide(detail,stitch,nh,light,key*nl);
+        let inv=transpose(k.spine);
+        let seam=abs(b.y-.171+.087*b.x)-.046;
+        col=harnessFinish(b,inv*side,inv*view,inv*sunDir,pitch/commanderScale,29u,
+            vec2f(uv.x,seam),vec3f(.24,.47*smoothstep(.002,.036,seam),.32),key,fill);
     } else if tag==10. {
         let patchUV=(transpose(badgeFrame(k,1.))*(q-shoulderOn(k,1.))).xy*.843;
         col=relicGlaze(patchUV,true,fp,light,key*nl,nh);

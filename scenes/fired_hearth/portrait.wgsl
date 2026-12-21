@@ -24,6 +24,10 @@ fn lameLift()->f32{return {{LIFT}}();}
 fn rigLight()->vec4f{return {{LIGHTING}}();}
 {{FUR}}
 {{GEAR}}
+fn finishGroom(coat:Pelt,fiber:vec3f,flow:vec3f,chart:vec3f,pitch:f32,n:vec3f,v:vec3f,l:vec3f,
+               key:vec3f,fill:vec3f,back:vec3f)->vec3f {
+    return groomedFur(coat,fiber,flow,n,v,l,key,fill,back);
+}
 {{GROOM}}
 fn wearAmount()->f32{return {{WEAR}}();}
 fn seamMask(d:f32,w:f32,warp:f32)->f32{return {{CONTACT}}(d,w,warp);}
