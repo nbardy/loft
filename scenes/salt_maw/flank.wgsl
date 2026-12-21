@@ -6,6 +6,8 @@ struct SpanZ { near_z:atomic<u32>, far_z:atomic<u32> }
 @group(1) @binding(2) var<storage,read> BurrowSpine:array<BurrowStation>;
 @group(1) @binding(3) var<storage,read> SpringLag:array<SpringSample>;
 {{TONGUE}}
+{{DEPOSIT}}
+{{POLAR}}
 @compute @workgroup_size(128) fn measure(@builtin(global_invocation_id) id:vec3u) {
     if FlightStamp[9].x<.5 || FlightStamp[23].z<=0. {return;}
     let i=id.x;
@@ -21,5 +23,16 @@ struct SpanZ { near_z:atomic<u32>, far_z:atomic<u32> }
         let a=9216u*j+u32(c.x+128*c.y);
         atomicMax(&Flank[a].near_z,bitcast<u32>(max(0.,32.-p.z)));
         atomicMax(&Flank[a].far_z,bitcast<u32>(max(0.,32.+p.z)));
+    }
+    let extent=FlightStamp[23].w;
+    let r=length(p.xz-BITE);
+    if extent<=0. || r>14.5 || p.y>extent+.75 {return;}
+    let cell=vec2i(floor(polar(p)));
+    for(var k=0u;k<4u;k++){
+        let c=cell+vec2i(i32(k%2u),i32(k/2u));
+        if c.y<0 || c.y>=44 {continue;}
+        let a=radius_slot(c,j);
+        if (c.x&1)==0 {atomicMax(&Flank[a].near_z,bitcast<u32>(r));}
+        else {atomicMax(&Flank[a].far_z,bitcast<u32>(r));}
     }
 }

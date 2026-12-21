@@ -24,11 +24,33 @@ fn column_depth(i:u32)->vec2f {
     return vec2f(31.939-q.x,q.y-31.939);
 }
 {{OBSTACLE}}
+{{POLAR}}
+fn radius(cell:vec2i,j:u32)->f32 {
+    return bitcast<f32>(Flank[radius_slot(cell,j)][u32(cell.x&1)]);
+}
 fn clear_at(p:vec3f,tick:u32)->vec2f {
     if tick<144u || tick>295u {return vec2f(0);}
     let y=i32(floor(2.*(p.y+8.)));
     if y<0 || y>=72 {return vec2f(0);}
-    return clear_slice(p.xz,-48.,.5,128u,9216u*(tick-144u)+128u*u32(y));
+    let j=tick-144u;
+    let side=clear_slice(p.xz,-48.,.5,128u,9216u*j+128u*u32(y));
+    let extent=FlightStamp[23].w;
+    let toward=p.xz-BITE;
+    let r=length(toward);
+    if extent<=0. || p.y>extent || p.y< -7.75 || r>14.5 || r<.08 {return side;}
+    let uv=polar(p);
+    let c=vec2i(floor(uv));
+    let weight=fract(uv);
+    let values=vec4f(radius(c,j),radius(c+vec2i(1,0),j),
+                     radius(c+vec2i(0,1),j),radius(c+vec2i(1),j));
+    if min(min(values.x,values.y),min(values.z,values.w))<=0. {return side;}
+    let at_y=mix(values.xy,values.zw,weight.y);
+    let gap=mix(at_y.x,at_y.y,weight.x)+.087-r;
+    // In a folded section the radial view alone could fill the arch.
+    // Require the depth map to corroborate a large displacement.
+    let near=length(side);
+    if gap>near+1.1 || near>gap+1. {return side;}
+    return toward*(max(0.,gap)/r);
 }
 fn free_edge(p:vec3f,t:f32,tick:u32)->vec3f {
     var edge=p;

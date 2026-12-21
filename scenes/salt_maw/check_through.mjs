@@ -11,6 +11,7 @@ const folder=process.argv[3]||'incisions'
 const src=JSON.parse(readFileSync(resolve(base,name+'.json')))
 const {read:surface,report}=tables(name)
 const course=process.argv[4]||name
+// A second, offset cut can share the original trajectory record.
 const {shot,read}=tables(course)
 const {wind_x,wind_z}=shot('Ledger','Flights').live
 const flights=read('Ledger','Flights')
@@ -53,7 +54,9 @@ for(const {label,t} of src.filter(x=>x.dump==='Shell')){
  }
 }
 writeFileSync(resolve(dir,'manifest.json'),JSON.stringify(exposures,null,2))
-report({checks,disagreement,air,skin,chamber,worst,worstSkin,stats})
+const results={checks,disagreement,air,skin,chamber,worst,worstSkin,stats}
+writeFileSync(resolve(base,name,"cuts.json"),JSON.stringify(results,null,2))
+report(results)
 assert(disagreement<.0001*checks)
 assert.equal(stats.length,12)
 if(path)assert(worstSkin<.03&&skin<air*.01)

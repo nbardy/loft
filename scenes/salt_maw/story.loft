@@ -185,9 +185,11 @@ param impact_m: f = 0 in 0..24
 param bed_passes: f = 1 in 1..8
 # Time in seconds to shed sideways momentum acquired from the shoulder.
 param ricochet_s: f = 0 in 0..2.4
+# Height above datum of the radial flow around the driving shoulder.
+param plough_m: f = 0 in 0..13
 fn puncture() -> v4 {
     let h=select(0.0,impact_m,min(action-2.5,blend_beds())>0.0)
-    [h,select(1.0,floor(bed_passes+0.5),h>0.0),select(0.0,ricochet_s,h>0.0),0]
+    [h,select(1.0,floor(bed_passes+0.5),h>0.0),select(0.0,ricochet_s,h>0.0),select(0.0,plough_m,min(h,ricochet_s)>0.0)]
 }
 fn push() -> f { heave }
 param saltation: f = 1 in 0..3
@@ -515,14 +517,14 @@ schedule Main {
   pass lip_load reads [FrameUniform,FlightStamp,Levers,Tension] writes [Pressure,JawPrint] {
     dispatch("press.wgsl","press",4905,domain: domain)
   }
-  table(Flank,row: Beam,capacity: 1400832)
+  table(Flank,row: Beam,capacity: 1828864)
   table(Detour,row: Setting,capacity: 6291456)
   table(Impulse,row: Setting,capacity: 49152)
   pass clear_obstacle reads [FrameUniform,FlightStamp] writes [Flank] {
-    dispatch("clear_flank.wgsl","clear",10944)
+    dispatch("clear_flank.wgsl","clear",14288)
   }
   pass follow_shoulder reads [FrameUniform,FlightStamp,BurrowSpine,SpringLag] writes [Flank] {
-    dispatch("flank.wgsl","measure",38760,tongue: "tongue.wgsl",membrane: "",settle: "",character: character,wear: erosion,form: build_form,valves: valves,stage: stage,
+    dispatch("flank.wgsl","measure",38760,deposit: "deposit.wgsl",polar: "polar.wgsl",tongue: "tongue.wgsl",membrane: "",settle: "",character: character,wear: erosion,form: build_form,valves: valves,stage: stage,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",fitted: "fitted.wgsl",anatomy: "anatomy.wgsl",ovalize: "../../stdlib/motion/ovalize.wgsl",body: body,bands: bands,replacement: replacement,contour: contour,
       lag: "../../stdlib/motion/inertia_sample.wgsl",follow: "follow_tip.wgsl",flex: flex,profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",dentition: dentition,
       noise: "../../stdlib/noise/value3.wgsl")
@@ -548,7 +550,7 @@ schedule Main {
         landing: "landing.wgsl",transfer: "transfer.wgsl")
     }
     pass throw_clear reads [FrameUniform,FlightStamp,SandHistory,SandPatch,Flank] writes [Flights,LandingGrid,Detour,Impulse] {
-      dispatch("deflect.wgsl","push_out",384,round_info: "round_info.wgsl",domain: domain,mixing: blend_beds,weather: weather,
+      dispatch("deflect.wgsl","push_out",384,polar: "polar.wgsl",round_info: "round_info.wgsl",domain: domain,mixing: blend_beds,weather: weather,
         sample: "../../stdlib/physics/sand_sample.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
         terrain: "terrain.wgsl",deposit: "deposit.wgsl",noise: "../../stdlib/noise/value3.wgsl",
         drag: "../../stdlib/physics/sand_drag.wgsl",landing: "landing.wgsl",obstacle: "../../stdlib/physics/sand_obstacle.wgsl",phase: "phase.wgsl")

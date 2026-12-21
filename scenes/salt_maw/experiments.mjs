@@ -1724,3 +1724,16 @@ plan('hem',[7.213,7.421,7.663,7.886,8.257,8.852].flatMap(t=>[-1.382,-.837,-.371,
  ricochet_s:.384,shutter:.019,grain_mm:12.61,yaw},t])),'849x542')
 plan('shunted',splash68.flatMap(t=>[.14,.62].flatMap(ricochet_s=>[21,22].map(cloud_view=>[
  t+' s    /    '+ricochet_s+' s    /    '+(cloud_view===21?'Age':'Contact'),{...floor68,ricochet_s,cloud_view},t]))),'903x548')
+
+const release69={...obstacle68,plough_m:10.75}
+cutProof('partingproof',release69,' Detour Impulse LandingGrid Scour')
+logTables('intervalproof',{...release69,...meter64},moments67.map(tick=>['Inter'+tick,{},(tick+.5)/24,'Shell']),'341x221')
+const opposite69={...floor68,yaw:-1.381,tripod_m:4.431,focal_mm:47,mark_x:-33.678,mark_z:1.15,height:26.498,sun:1.14,stock:7,grain_mm:13.18,crumble:.37}
+const peak69=[7.09,7.342,7.573,7.875,8.144,8.395,8.684,9.128]
+plan('parting',peak69.flatMap(t=>[0,1.2,5.47,10.75].map(plough_m=>[
+ t+' s   /   '+(plough_m?plough_m+' m':'Closest'),{...opposite69,plough_m},t])),'865x555')
+plan('sheets',peak69.flatMap(t=>[0,10.75].flatMap(plough_m=>[0,22].map(cloud_view=>[
+ t+' s   /   '+(plough_m?'Curved':'Flat')+(cloud_view?'   /   Force':''),{...floor68,plough_m,cloud_view,yaw:-.045,height:27.68,tripod_m:7.32},t]))),'946x581')
+plan('facing',[7.371,7.62,7.78,8.042,8.38,8.598].flatMap(t=>[-1.912,-1.486,-.92,.432,.913,2.426].map(yaw=>[
+ t+' s    /    '+Math.round(yaw*57.296)+' deg',{...opposite69,yaw,height:23.166,tripod_m:6.97,plough_m:10.75,wind_x:2.65,wind_z:1.83,sun:.84,altitude:.498,stock:8},t])),'742x519')
+logTables('polarprobe',{...release69,...meter64},[['Sweep',{},7.67,'Flank']],'338x220')
