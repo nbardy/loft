@@ -19,6 +19,11 @@ button,select,input,.switch,.pager,#jump,#tally,#total,#label{font-size:15px}
 #latest .line{margin-top:15px}
 #filmTitle{margin-right:auto}#focus img{aspect-ratio:967/995;object-fit:contain}
 #desk{grid-template-columns:1fr 1fr;border-top:1px solid var(--line);padding-top:23px;margin:16px 0 0}
+#work{display:flex;gap:20px 4%;flex-wrap:wrap;padding:10px 0 20px}
+#work article{display:grid;align-items:center;grid-template-columns:minmax(108px,30%) 1fr;gap:16px;flex:1 1 410px}
+#work img{width:100%;max-width:380px}
+#work span{display:block;font-size:15px;color:var(--faded)}
+#work progress{display:block;width:100%;max-width:540px;height:8px;margin:12px 0 8px;accent-color:var(--rust)}
 .switch,.find,.pager,#jump{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 #jump,.pager{justify-content:space-between;padding:12px 0;gap:14px}
 #jump a{text-decoration:none;color:var(--rust)}

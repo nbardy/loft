@@ -25,7 +25,7 @@ function date(ms,day=true){
 const file=(b,i)=>b.set+'/'+b.rows[i][0]
 const unit=b=>b.proof?'Test · '+b.set:'Plate '+b.number
 const count=a=>a.reduce((s,x)=>s+x.rows.length,0)
-const first=new Map(Object.entries({clay:1,combed:14,turnedge:13,hazebank:3,terra:8,aftersail0:6,beforegust0:17,oldorb:14,occluded:14,schism:8,presshead:37,lowfall:17,firstcut0:22,firstcut1:22,firstcut2:11}))
+const first=new Map(Object.entries({clay:1,combed:14,turnedge:13,hazebank:3,terra:8,aftersail0:6,beforegust0:17,oldorb:14,occluded:14,schism:8,presshead:37,lowfall:17,firstcut0:22,firstcut1:22,firstcut2:11,uneven:8,brighttooth0:24,brighttooth1:7,rush0:24,rush1:19,rush2:28,heatspot:20,knuckle:22,redvault:19}))
 for(const b of entries){
  ;[b.stamp,b.tags]=dates[b.set]
  b.cover=first.get(b.set)??Math.floor((b.rows.length-1)/2)
@@ -54,6 +54,7 @@ for(const path of prints){
  el.append(img(path,name),element('span',name+' ↗'));$('prints').append(el)
 }
 const names={master_3d:'Stereo mix',mono:'Mono',folds:'Three tips',mouth:'Breath',pressure:'Bed pressure',inlet:'At the lip',front:'The break',curtain:'Falling sand',bank:'At the bank',wind:'Wind'}
+Object.assign(names,{dry:'Before resonance',driven:'Inside the throat',transfer:'Impulse response',point:'Point of release',short:'Short crease',wide:'Broad crease','point-mix':'Point · mix','short-mix':'Short · mix','wide-mix':'Broad · mix'})
 sound.forEach(({name},i)=>$('mixes').add(new Option(name,i)))
 function listen(){ $('listen').src=$('stems').value }
 function mix(){
@@ -85,8 +86,40 @@ $('fresh').onclick=()=>location.reload()
 // Read a tiny sibling file while the page is visible. Do not replace
 // the reader's frame, video time or selection when a new plate arrives.
 let checking=false
+window.inTheCut={}
+const pending=['draught','descent','ridge'].filter(id=>!films.some(f=>f.key===id))
+const observed=new Map()
+function footage(){
+ if(document.hidden)return
+ for(const key of pending){
+   const el=element('script')
+   el.src='work-'+key+'.js?at='+Date.now()
+   el.onerror=()=>el.remove()
+   el.onload=()=>{
+     el.remove()
+     const f=window.inTheCut[key]
+     if(!f||observed.get(key)===f.at)return
+     observed.set(key,f.at)
+     const bar=element('progress'),panel=element('article')
+     bar.max=f.frames;bar.value=f.count;bar.setAttribute('aria-label',f.title+' captured')
+     const info=element('div')
+     const note=f.label.includes(' / ')?f.label.split(' / ')[0]+'   ·   ':''
+     info.append(element('b',f.title+'   /   '+(f.count===f.frames?'Awaiting review':'In progress')),
+      element('span',pretty(f.count)+' of '+pretty(f.frames)+' frames captured'),bar,
+      element('span',note+'Frame '+(f.index+1)+'   ·   '+date(f.at)))
+     panel.id='work-'+key
+     panel.append(img(f.still,'Latest decoded frame from '+f.title),info)
+     if($(panel.id))$(panel.id).replaceWith(panel)
+     else $('work').append(panel)
+     $('work').hidden=false
+   }
+   document.head.append(el)
+ }
+}
+footage()
 function edition(){
  if(checking||document.hidden||!$('notice').hidden)return
+ footage()
  const el=document.createElement('script')
  checking=true
  el.src='logbook-version.js?at='+Date.now()

@@ -1611,3 +1611,53 @@ Consider one straight step edge moving over a pixel. Its correct exposure is the
 Average over uniformly distributed directions. In three dimensions the mean absolute projection is half the length. In two dimensions it is 2/π of the length. This turns a problem of finding good locations across moving edges into a small, smooth mean-distance problem. Weight still, slow, medium and fast edges separately at shutter depths 0, 1, 2.5 and 6 pixels. Fix the time coordinates, keep antipodal sample pairs and the final centre. Spread only the sensor coordinates. The integration over time is elementary and the two remaining integrals are over one square.
 
 With two opposite pairs and a centre, five samples fill only a plane. There must be one direction in which every sample coincides. Three pairs should solve this at seven. Expect a reduction of at least twenty percent in mean squared coverage error with five or seven over the original sequence, as measured with independent edge directions and positions. Check the static edges separately. The benefit has to survive a real exposure of the sail before going into the film.
+
+## 151 · match the speeds in the test
+
+The five-sample pattern cut the static error by 34.8 percent. Seven cut it by 34.3 percent. The predicted twenty percent improvement across the whole range did not arrive. Five saved 6.7 percent on average, seven saved 11.1. The five-sample pattern actually cost 25 percent at 2.5 pixels per exposure. The trouble with the spherical average is that it includes very many near-static directions and a few almost entirely along time. At a fixed shutter travel the distribution of edge normals is a circle.
+
+Fix the travel in pixels before integrating over angle. Project the unit box onto that direction. The one-dimensional distribution is the sum of three uniforms whose widths are the absolute horizontal cosine, the absolute vertical cosine and the shutter travel. The integral of its CDF to the projected position of a sample is a sum of eight fourth powers, one for each box corner, divided by 24 times the product of the three widths. For the moving samples the cost of the second, discrete part is simpler still. Sort the projections, multiply by their signed ranks and add.
+
+Fit on an angular grid and test on a different one. Pay most attention to the half-pixel range in a tracked subject and keep the misses over 1.5 pixels small. A candidate needs at least ten percent overall improvement on the same test, with less than ten percent added error at each of the two fastest motions. A loose scatter of samples at the fastest speed hurts because the temporal midpoint rule alone gives exactly uniform spacing along that axis. Measure the static edge and the clearest moving contours in the actual image afterward.
+
+## 152 · trial on the sail
+
+At seven the circular fit cuts the average error by 10.9 percent and improves on the original at every one of the eight validation speeds. Static falls 18.6 percent and half a pixel falls 37 percent. At five it cuts the average by 15.2 percent but the stationary contour is fifty percent worse. Keep the spherical five as a control. Keep the original equal-area aperture and the lens in motion. Change only the position at which the sensor receives each subframe. Recover the old linear light path for the comparison, before putting the corrected sky in the film.
+
+Use the same six images, each at thirty-three temporal midpoints as a finer independent estimate. Score all pairs against this single target on the pixels that moved between one and thirty-three. The actual exposure includes defocus, incident light that can change with time, and colour conversion. A decrease in the integrated error of a plane in a cube is only an indication. The same direction of change on the bright contour, which includes the arc and the ropes, is the decision.
+
+## 153 · a fan and a lining
+
+The upper edge of the spray lost its straight line at .177 shared lift. Its range only reaches 26 pixels of the hoped-for 30. Eight adjacent intervals share one level across the neck. The price is a drop in early visible load to .204 with .019 in front of the face later. Raising the shared lift to .817 gives .534 and .035 but brings back the line. A single multiplier is doing two jobs. Leave the grouping of the jets alone and give them more upward reach.
+
+For a particle to cross a fixed height at a fixed moment in a ballistic arc, the upward speed is height divided by time plus half the acceleration times time. An additional four metres at 1.3 seconds costs about 3.08 m/s. At the present launch speed of 17.30 m/s the new free rise is 21.16 metres. Try 18 to 29 metres with little and medium exchange and 16 to 21 metres with strong exchange. Score the same six moments in each run.
+
+No tooth in the bright groups has direct sun in the seven poses tested. Plate 20 has staggered ranks, 22 a line of deep scallops and 31 a bright fold above the roots. The darker edges in the first test lie around 45 display levels. An extra stop and a half should put them near 72 where the darker roots still separate. Keep the indirect light fixed and move out a little. Compare at three instants. Look for at least 20 levels of separation between the lower and upper decile in the central half of the shadow and a 90th percentile between 60 and 100. A bright corner outside that rectangle should give the shot a direction.
+
+## 154 · finding the collision
+
+The early view across the ridge holds the face in the top third through the initial twist. The camera eventually gets near the bank but it arrives late. At 6.357 seconds the centre of the lip is still 9.09 metres up. By 7.151 it is 70 cm below datum. The close shot begins at 7.434 seconds. A low ridge in front covers the place where the head disappears.
+
+Use a cut at 6.407 seconds. Keep the duration of the pair of shots fixed at 81 frames, 15 looking over the bend and 66 looking at the bank. Raising the eye by 10 metres at 37 m should expose about 2.7 m more of the ground behind a ridge 10 m in front of the collision. Check the benefit against silhouettes from both sides at each of three heights. The contact must have a visible approach, a light burst and a clear direction of flight.
+
+## 155 · carry the trail
+
+A small print of every mounted sheet takes up far less room than a collection of all the originals. Group the remaining test exposures in fresh contact sheets. Package those two sets, four films, the selected images at the turning points, the direction and the journal inside a single file. Open only the images needed to read the current page. A printed frame strip can stand in for an AV1 decoder.
+
+The first edition has 498 plates and 169 additional test sheets. It holds 737 media items in 75,549,115 bytes. It opened without network access at widths of 390, 810 and 1440 pixels. All four films reached the middle of their runs in the desktop test. The larger trail keeps the original size, shot data and comparison tools. The desktop count at this point is 17,073 distinct images across both groups, with 75 individual sound tracks and comparisons.
+
+The film plan contains hundreds of future exposures. It is a poor way to count finished work. Show a small decoded frame from the latest verified part instead. A part qualifies once the encoder has finished, the frame count has passed and the position of the camera at each moment matches the receipt. A separate count in the live trail can then show the closing stages of a long shot without adding any of those frames to the stills collection.
+
+## 156 · keeping a negative together
+
+The second assembly has 912 frames at 24 Hz. The moving lens uses seven instants in 163 frames and five in the remaining 749, a total of 4,886 distinct camera and scene evaluations. Reassigning the time of the collision moves frames between a five-sample and a seven-sample shot. The final count must come from the chosen edit. Each exposure ends on the pose at the exact frame time. That pose carries the dimensions and orientation for the sound mix.
+
+A half-second segment has twelve frames. Its duration is an integral number of milliseconds and it can be joined without accumulating the rounding error of the container clock. Allow two or three segments in a shared GPU reservation of 192 sample evaluations. If a later segment will not fit in the time left, release the slot with all the earlier ones intact. Every finished part must decode independently. Recheck the camera record against the cut after concatenation. A frame should be counted once whether or not a shot boundary falls in the middle of a segment.
+
+The camera study for the rope almost reused the name of a tooth study. Stopping it in the queue preserved the original 25 exposures. A scan across the prior plans and the 656 corresponding sets of exposures found no disagreement in output file, label, size or time. Eleven plans reflect later choices in the early camera coordinates, framing or print controls. The values in the original receipts are the ones the trail displays. Check new requests for a difference in any saved value before rendering anything. A second check at the renderer covers every plan writer.
+
+## 157 · the weight below the head
+
+On the high portrait the little black triangle at the left has receded to a fleck. The lower half of the body has a different problem. It narrows just where it meets the bank and the even repetition of the lit rings makes a line almost all the way to the ground. The weight should come from the width of the mass that has yet to emerge. At a rest station 30 m behind the mouth, a 57.5 m nape maps to −18 m on the original chart. Raising the shoulder factor from .837 to 1.08 should add 1.28 m to the radius there, or roughly 39 pixels to the full width. At the base of the jaw the predicted change is zero.
+
+Overlap the hook in projection without making its free end so thin that it reads as a point. Give the lower bend some of the extra load. Let the rhythm change at the collar, from a 1.13 m pitch at .85 compression to 1.82 m at .15, while the distant rings keep their full 2.09 m pitch. The most useful image will still have a broad uninterrupted shadow beneath the red. Check the value on the quiet side and look for a short bright interval on the upper flank, where the skin turns abruptly into the light.

@@ -50,7 +50,13 @@ const chapters=[
   [['oldorb',14,'Light on the wrong side'],['occluded',14,'The same moment after correction']], 'archive',142],
  ['Camera','Stay with the traveller',
   'See the rope slide past the goggles. A plume of sand has just appeared in the corner of the picture. At the end the last bend vanishes into the haze and the sail is still climbing. Two movements in opposite directions make the scale of the animal visible one last time.',
-  [['beforegust0',17,'First sign of the wake'],['aftersail0',6,'The dark curve and the bright ridge'],['aftersail0',11,'After the dive']], 'motion',145]
+  [['beforegust0',17,'First sign of the wake'],['aftersail0',6,'The dark curve and the bright ridge'],['aftersail0',11,'After the dive']], 'motion',145],
+ ['Sand','Give the spray a broken edge',
+  'Where the two sides rise together the falling sand draws a line across the belly. Let the first shoulder throw its own load. The spray breaks into separate fans, with daylight between them. The first fan also loses height. That part still needs work.',
+  [['schism',8,'A level front'],['uneven',8,'The first fan falls away'],['uneven',9,'Separate streams']], 'sand',153],
+ ['Dive','Arrive before the animal',
+  'The edge of the bank hides the impact. By the time the camera moves in, the jaw has already gone below the surface. Watch the cut between the first two pictures. Can the nearer shot show the last instant of the fall as well as the first throw of sand?',
+  [['rush2',17,'The last of the fall'],['rush2',18,'Behind the bank'],['rush2',22,'Past the first throw']], 'motion',154]
 ]
 const ordinal=i=>String(i+1).padStart(2,'0')
 function frame(set,i,caption){

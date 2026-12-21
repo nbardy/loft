@@ -66,22 +66,31 @@ export function logbook(assets){
     films.push({key,name,src,sound,strip,poster:link(poster),width,height,seconds:+duration,frames:+nb_read_frames,caption})
  }
  const sound=[]
- for(const [key,name] of [['draught-folds','First voice of the lips'],['draught','Feeding'],['descent','Diving'],['ridge','Over the ridge'],['longbreath','First breath'],['farspring','Far bank']]){
+ for(const [key,name] of [['ridge','Over the ridge'],['descent','Diving'],['draught','Feeding'],['draught-folds','First voice of the lips'],['longbreath','First breath'],['farspring','Far bank'],['longbreath-rough','First breath · draft'],['farspring-rough','Far bank · draft']]){
     const base='sound/'+key+'/'
     if(!existsSync(at(base+'breakdown.json')))continue
-    const clips=['master_3d','folds','inlet','pressure','mouth','front','curtain','bank','wind','mono'].filter(k=>existsSync(at(base+k+'.wav')))
+    const clips=['master_3d','folds','inlet','pressure','mouth','front','curtain','bank','wind','mono','dry','driven','transfer'].filter(k=>existsSync(at(base+k+'.wav')))
     sound.push({name,clips:clips.map(k=>[k,link(base+k+'.wav')])})
+ }
+ if(existsSync(at('sound/draught-creases/comparison.json'))){
+    const clips=['point','short','wide','point-mix','short-mix','wide-mix']
+    sound.push({name:'How a fold travels',clips:clips.map(k=>[k,link('sound/draught-creases/'+k+'.wav')])})
  }
  const prints=['portrait','hook','valves','claybank','oxide','indigo','sundial','spindrift','overhang','height','veil'].map(k=>link(k+'.webp'))
  const extra=['motion/movement.html','grades/paint.html','sculpt/viewer.html'].filter(p=>existsSync(at(p)))
  const papers=journal()
+ for(const key of ['draught','descent','ridge']){
+    const name='work-'+key+'.js'
+    if(!existsSync(at(name)))writeFileSync(at(name),'// No finished footage yet.\n')
+    assets.add(name)
+ }
  const model={dates,proofs,films,sound,prints,extra,papers}
  for(const name of ['logbook.js','logbook.css']){
    writeFileSync(at(name),text(name));assets.add(name)
  }
  link('catalog.js')
  const revision=createHash('sha256').update(registered).update(JSON.stringify(model))
- for(const p of ['trail.html','logbook.js','logbook.css','trail.mjs'])revision.update(text(p))
+ for(const p of ['trail.html','logbook.js','logbook.css','trail.mjs','portable.html','portable.mjs'])revision.update(text(p))
  const version=revision.digest('hex').slice(0,16)
  const stamp='logbook-version.js'
  const prefix='window.logbookEdition='
