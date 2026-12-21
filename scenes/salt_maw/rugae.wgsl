@@ -51,14 +51,36 @@ fn crescent(a:f32,s:f32,d:f32,roll:f32)->Crescent {
 struct Hood {
     back:f32, shelf:f32, edge:f32, shade:f32, pad:f32, cut:f32, seam:f32, line:f32, fall:f32
 }
+// Smoothly seat a continuous arch inside a worn rim. At a short
+// cleft the exposed length takes precedence over the return width.
+fn bridge_depth(a:f32,edge:f32,recess:f32,tilt:f32,bias:f32)->f32 {
+    let span=rest_valves().y*(1.+bias);
+    let station=1.2+span*(1.-1.81*(1.-cos(a)))-recess-tilt*sin(a);
+    let d=edge-station;
+    let low=min(1.32,.42*edge);
+    let high=.56*edge;
+    let r=min(.28,.08*edge);
+    // A rounded corner with linear tails avoids transferring tiny
+    // edge defects to the middle of the bridge.
+    let bottom=max(d,low)+.25*pow(max(0.,r-abs(d-low)),2.)/r;
+    return min(bottom,high)-.25*pow(max(0.,r-abs(bottom-high)),2.)/r;
+}
 fn hood_at(a:f32,s:f32,d:f32,roll:f32,settings:vec4f)->Hood {
     let q=a-roll;
-    let gate=smoothstep(.49,.89,cos(q+.046));
-    let wing=pow(saturate(.5+.5*cos(q+.064)),4.7);
-    let fall=gate*wing*smoothstep(.2,1.32,d);
+    var gate=smoothstep(.49,.89,cos(q+.046));
+    var wing=pow(saturate(.5+.5*cos(q+.064)),4.7);
     let length_m=max(.44,s+d);
     let arc=min(.52*length_m,settings.z*(.86+.14*cos(3.*q+.24))+.41*sin(3.*q+.37));
-    let line=d-arc-.069*sin(11.*a+.6)-.15*sin(5.*a-.12*s);
+    var line=d-arc-.069*sin(11.*a+.6)-.15*sin(5.*a-.12*s);
+    let support={{ARCH_SUPPORT}}();
+    if support.x>0. {
+        let spread=cos(q-.097);
+        gate=mix(gate,smoothstep(.54,.83,spread),support.x);
+        wing=mix(wing,pow(saturate(.5+.5*spread),1.49),support.x);
+        let drop=bridge_depth(q,length_m,settings.z,support.y,support.w);
+        line=mix(line,d-drop,support.x);
+    }
+    let fall=gate*wing*smoothstep(.2,1.32,d);
     let crest=fall*exp(-3.96*line*line);
     let shelf=fall*exp(-.87*(line+.42)*(line+.42));
     let roof=fall*(1.-smoothstep(-.48,.85,line));

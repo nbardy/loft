@@ -1983,3 +1983,21 @@ The comparison at individual vertices also failed in an instructive way. Moving 
 At the end of the dive the whole creature agrees to the bit. A further 2,653 numbers differ on the bed. The maximum shift there is 1.629 mm. A closing jaw can return to its old position without putting the displaced sand in exactly the old place.
 
 Repeat the width measurements without the swing. Measure the change in the spring targets separately. Expect only the near target to change and only when widening the lip off centre. At the top the fulcrum should move .41 m. In the full rig, all 17 samples on the rolled cap at one angle should translate by the same extra vector. Test the shape of the ellipse after subtracting this translation. Reject any collapse of an incident triangle, or contact between the extra material and the sockets on the unloaded cast.
+
+## 194 · put the colour underneath the enamel
+
+At the chosen pitch on 542.16 the remaining small teeth sit close enough to the gum. Now I want to see a much older colour within a few of them. If it sits close to the root, the change should spread along the three rows as they appear and fall back. It should cost no extra silhouette. Hold the thickness of the tooth, including its history of wear, fixed.
+
+Use the two-flux layer that already carries light through the enamel. For a transparent cover A and an absorbing lower slab B, one more round trip multiplies the light between them by Ra Rb. Sum the returns. From the top we see Ra + Ta² Rb / (1 − Ra Rb). From the gum we see Rb + Tb² Ra / (1 − Ra Rb). The transmission Ta Tb / (1 − Ra Rb) is the same both ways. That difference of the two reflections matters when the gum sends light back through the tooth.
+
+A test point 32 percent up a 76 mm tooth, optical scale .736 and calcium setting .493, over a gum of .27 / .057 / .033, should go from .363 / .191 / .115 to .331 / .128 / .065 at age .71. The lower part takes .783 of the available depth. I expect green transfer to fall from .7692 to .6745. The green return at the back is .01291 less than the front. At 78 percent of the way to the edge I want the newly emerged tooth to keep more of its cool light. At ages .30 and .71 the lower part takes .093 and .459 of the depth. Green transfer should go from .7129 to .6751.
+
+Score the test with another calculation on the recorded height, age and calcium of each visible pixel. Keep a solid control and one complete turn of the three staggered ranks. At a distance I want to see the folds first, as before.
+
+## 195 · the hard turn after seven seconds
+
+At full load, 48 pairs of casts put 123,576 moving triangles through the area test. Every pair retains the original facing over the whole change of weight. The worst part of the dive holds .592 of its area. On the rise the difficult instant comes when the head turns down. At 7.167 seconds the least area is .713. Six film frames later it is only .0855. The hot spot is a single triangle on the inner wall at 140,432. A still comparison made at the top of the arc would miss it completely.
+
+There are two different intervals here. The area test covers every load from zero to full at each recorded instant. It says nothing about the intervening times. We have a quarter second between casts there, plenty of time for a sharp movement in a spring mounted on a changing radius. Retake that stretch at the film rate.
+
+Because load enters linearly, each edge of a triangle moves by the same fraction of the measured displacement. Before the small quadratic term, a weight of .62 would leave .433 of the initial projected area at the worst recorded instant. Try it through the turn, keeping two fifths of a metre at the high point only as an extreme. At .62 the centre should still move .266 m on the portrait.

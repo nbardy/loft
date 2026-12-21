@@ -212,6 +212,14 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
         overlap_shift=.066*min(rings.z,1.78)*sin(w)*saturate(plates)*density*room;
     }
     let advance=.48*inside*flap.ridge*(1.-overlap_hood)+overlap_shift*smoothstep(.12,1.,side);
+    let softness={{ARCH_SUPPORT}}().z;
+    if softness>0. && soft_edge>0. && brim.shelf>0. {
+        // Apply the extra bend after scaling. A thin free edge never
+        // inherits the motion of the heavier recessed fold below it.
+        let shift=shelf_lag(a-v.z,radial,time);
+        let weight=soft_edge*saturate(hood.y)*(.6*brim.shelf+.4*brim.edge);
+        radius=max(.01,radius+softness*weight*shift);
+    }
     let p=b.p+radial*radius+b.axis*(cap*edge_thickness+advance)
         +follow_tip(a-v.z,s,edge,open,b.axis,time);
     return Node(vec4f(p,side),vec4f(a,s,depth,mix(crest,ledge,saturate(plates))));
