@@ -1,3 +1,4 @@
+{{ROUND_INFO}}
 struct Ejection { start:vec4f, velocity:vec4f, record:vec4f }
 @group(1) @binding(0) var<storage,read_write> Flights:array<Ejection>;
 @group(1) @binding(1) var<storage,read_write> LandingGrid:array<atomic<u32>>;
@@ -48,8 +49,9 @@ fn outgoing(point:Ejection,d:vec2f,r:f32,phase:f32,k:u32,limit:f32)->vec3f {
     return vec3f(flat.x,y,flat.y);
 }
 @compute @workgroup_size(64) fn throw_sand(@builtin(global_invocation_id) id:vec3u){
-    if FlightStamp[9].x<.5 || FlightStamp[23].x<=0. {return;}
+    if !update_bank() || FlightStamp[23].x<=0. {return;}
     let i=id.x;
+    Flights[98304u+i]=Ejection();
     let idx=(i*15u+7u)/32u;
     let point=Pierce[idx];
     if point.record.x<0. {return;}

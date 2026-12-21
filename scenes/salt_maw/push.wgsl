@@ -1,3 +1,4 @@
+{{ROUND_INFO}}
 // Preserve the particle ledger and collect signed work before relaxing
 // the surface. The equilibrium stencil uses the same undirected edge at
 // both ends. Missing directions at a free boundary transfer no volume.
@@ -8,7 +9,7 @@
 fn change(i:u32)->i32 {return i32(Pressure[i])-i32(Pressure[i-3072u]);}
 {{NEIGHBOURS}}
 @compute @workgroup_size(128) fn push(@builtin(global_invocation_id) id:vec3u) {
-    if FlightStamp[9].x<.5 {return;}
+    if !update_bank() {return;}
     let i=id.x;
     let t=i/3072u;
     var net=0;

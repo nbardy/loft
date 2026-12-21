@@ -1667,3 +1667,27 @@ plan('punctures',down65.flatMap(t=>[-1.497,-.934,-.402,.139,.654].map(yaw=>[
  t+' s   /   '+Math.round(yaw*57.296)+' deg',{...foot65,yaw},t])),'831x493')
 plan('sheetlight',[6.92,7.273,7.817,8.241,8.757,9.428].flatMap(t=>[-.484,.191,.549,.931,1.419].map(sun=>[
  t+' s   /   '+Math.round(sun*57.296)+' deg',{...entry65,yaw:-.274,sun,tripod_m:3.68,stock:8,fines:.096},t])),'895x526')
+
+const sink66={...entry65,bed_passes:8}
+const apron66={...sink66,tripod_m:5.618,mount:4,mark_x:-34.2,mark_y:3.971,mark_z:4.611,pan:0,rise:0,
+ yaw:-.476,height:21.71,focal_mm:37.6,stock:7,grain_mm:13.26,crumble:.244}
+const gate66={...apron66,mark_x:-19.3,mark_y:9.87,mark_z:1.1,height:36.87,tripod_m:7.83,yaw:.219,focal_mm:38.7}
+logTables('bankproof',{...sink66,...meter64},[
+ ['First',{bed_passes:1},7.86,'FirstFall Scour Flights BankError LandingGrid SandPatch'],
+ ['Second',{bed_passes:2},7.86,'Scour BankError LandingGrid'],
+ ['Fourth',{bed_passes:4},7.86,'Scour BankError LandingGrid'],
+ ['Eighth',{},7.86,'FirstFall Scour Pierce Flights BankError LandingGrid SandPatch'],
+ ['Lens',{yaw:1.473,tripod_m:13.6,sun:1.26,fines:.48},6.17,'BankError'],
+ ['Flat',{arch:-.26,reach:12.36},8.3,'BankError'],
+ ['Steep',{arch:.315,reach:8.75,impact_m:24,kick:1.45},7.86,'BankError'],
+ ['Disabled',{action:1},7.86,'BankError'],
+ ['Repeat',{},11.2,'BankError LandingGrid SandPatch']
+],'344x216')
+const pressure66=[6.775,6.987,7.223,7.467,7.674,7.896,8.241,8.652]
+plan('excavate',pressure66.flatMap(t=>[1,2,4,8].map(bed_passes=>[
+ t+' s   /   '+bed_passes+(bed_passes===1?' pass':' passes'),{...apron66,bed_passes},t])),'902x546')
+plan('resettle',pressure66.flatMap(t=>[1,8].flatMap(bed_passes=>[0,21].map(cloud_view=>[
+ t+' s   /   '+(bed_passes===1?'First':'Eighth')+(cloud_view?'   /   Age':''),{...gate66,cloud_view,bed_passes},t]))),'896x548')
+plan('secondhole',[6.78,6.99,7.23,7.47,7.67,8.13].flatMap(t=>[-1.21,-.744,-.26,.17,.572,.884].map(yaw=>[
+ t+' s   /   '+Math.round(yaw*57.296)+' deg',{...apron66,tripod_m:8.31,height:12.68,focal_mm:37.71,mark_x:-31.67,mark_y:2.047,
+ mark_z:1.419,yaw,sun:.778,grain_mm:13.73,crumble:.39},t])),'724x508')

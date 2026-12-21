@@ -1,3 +1,4 @@
+{{ROUND_INFO}}
 // Each address belongs to a real vertex between the roll and the first
 // few rings of the mantle. Find its first passage through the settled
 // bank left by the initial shower, before scoring any new excavation.
@@ -29,7 +30,7 @@ fn locate(a:vec3f,b:vec3f,tick:u32)->vec4f {
 }
 @compute @workgroup_size(64) fn crossing(@builtin(global_invocation_id) id:vec3u) {
     let i=id.x;
-    if FlightStamp[9].x<.5 {return;}
+    if !update_bank() {return;}
     Pierce[i]=Ejection();
     if FlightStamp[23].x<=0. {return;}
     let angle=f32(i%240u)/240.;
