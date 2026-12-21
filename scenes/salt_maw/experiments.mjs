@@ -1917,3 +1917,50 @@ const uprights75=[41,44,46,48].flatMap(travel=>[.698,.809,.925,1.041,1.179,1.288
   wave_phase:.617,stock:7,sun:.467,grain:.613,focal_mm:48.83,dune_shift:-5.51,foredune:.793},3.907]))
 plan('uprights',uprights75,'832x863')
 gates('uprightsmask',uprights75,'832x863')
+
+const entry76={...helms75[23][1],tunnel_m:36}
+const limit76={...entry76,lean:1.34,pitch:.55,travel:48,shoulder:1.14,haunch:.6,nape_m:61,shorten:.108}
+const lead76={...helms75[9][1],tunnel_m:36}
+const feed76={...scatter62,nape_m:53,tunnel_m:36,shorten:.066,wave_m:25,wave_mps:10.4,wave_phase:-.34}
+const sink76={...swept70,nape_m:52,tunnel_m:36}
+const drills76=[
+ ['Short',{...entry76,tunnel_m:7},3.978],
+ ['Long',entry76,3.978],
+ ['Below',limit76,.125],
+ ['Break',limit76,2.589],
+ ['Top',limit76,3.495],
+ ['Check',limit76,4.706],
+ ['Load',feed76,9.176],
+ ['Plunge',sink76,6.963],
+ ['Arch',sink76,8.08],
+ ['Gone',sink76,12.951],
+ ['Other',{...limit76,lean:-1.22,crown:.46,bow:-.143},3.4],
+ ['Again',{...entry76,stock:8,yaw:.252},3.978]
+]
+logTables('tunnelproof',{},drills76.map(([label,p,t])=>[label,{...p,...silhouette47},t,'Shell BurrowSpine Girth']),'313x195')
+const drill76=[7,14.5,21,28,36]
+const ends76=[.893,1.028,1.104,1.255,1.335].flatMap(lean=>drill76.map(tunnel_m=>[
+ Math.round(lean*57.296)+' deg   /   '+tunnel_m+' m',{...entry76,tunnel_m,lean,height:65.31,pan:.065,rise:.112,
+   travel:47.459,dune_shift:-6.217,foredune:.781},3.878]))
+plan('tails',ends76,'951x727')
+plan('approaches',[.793,1.07,1.298].flatMap(lean=>[7,20,30,36].map(tunnel_m=>[
+ Math.round(lean*57.296)+' deg   /   '+tunnel_m+' m',{...entry76,lean,tunnel_m,channel:74,yaw:.14,
+     height:107.31,pan:-.036,rise:-.087,eye_m:-1,tripod_m:-1,elevation:.1,travel:47.4},3.962])),'1052x834')
+plan('divebase',[5.125,5.62,6.02,6.475,6.91,7.13,7.496,7.962].flatMap(t=>[7,23,36].map(tunnel_m=>[
+ t+' s   /   '+tunnel_m+' m',{...sink76,tunnel_m,channel:74,mark_x:-11.917,mark_y:3.731,height:93.568},t])),'938x608')
+plan('longreach',[.804,.884,.967,1.042,1.109,1.221].flatMap(lean=>[.173,.243,.319,.387].map(bow=>[
+ Math.round(lean*57.296)+' deg   /   '+Math.round(bow*57.296)+' deg',{...lead76,lean,bow,travel:45.6,
+ pan:-.086+.254*(bow-.182)+.25*(lean-.85),height:66.273-11*(lean-.97)-10*(bow-.16),rise:.141-.057*(lean-.97)-.123*(bow-.164),
+ foredune:1.02,dune_shift:-3.3,stock:7,grain:.605},3.972])),'851x892')
+const level76={...sink76,channel:74,mark_x:-3.1,mark_y:4.1,mark_z:.76,yaw:-.189,
+ height:120.27,eye_m:13,tripod_m:5.51,focal_mm:55}
+const crossings76=[0,1.24,1.56,1.877,2.69,3.2,3.96,4.49,5.28,5.87,6.56,7.16,7.82,8.36,9.26,10.33,11.52,12.96]
+plan('tunnelling',crossings76.map(t=>[t+' s',level76,t]),'853x935')
+plan('swimming',crossings76.map(t=>[t+' s',{...level76,...feed76,channel:74,mount:4,mark_x:-2.761,mark_y:6.25,mark_z:0,eye_m:10.28,
+ yaw:-.302,pan:0,rise:0,tripod_m:3.286,height:118.56,focal_mm:57.295},t]),'853x935')
+const test76={...feed76,reach:16,bias:.65,beak:1.28,saddle:1,notch:.76}
+logTables('coverproof',{},[
+ ['Old',{...feed76,tunnel_m:7},0],['Long',feed76,0],['Delayed',feed76,1],['Emerged',feed76,1.86],
+ ['Dive',sink76,0],['Submerged',sink76,12.96],['Large',test76,0],['Large delay',test76,1],
+ ['Portrait',lead76,1],['Portrait above',lead76,1.89]
+].map(([label,p,t])=>[label,{...p,...silhouette47},t,'Shell']),'348x246')

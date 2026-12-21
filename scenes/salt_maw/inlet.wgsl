@@ -45,7 +45,7 @@ var<workgroup> needed:u32;
     let edge=cleft(a,pose);
     let s=min(station,edge);
     let tissue_point=rest_on_bank(tissue(a,s,edge,-1.,0.,pose),pose.time);
-    let b=burrow_pose(pose.arc.x+station,pose.index);
+    let b=approach_frame(pose.arc.x+station,pose.index);
     let delta=tissue_point.pos.xyz-b.p;
     let spoke=vec2f(dot(delta,b.across),dot(delta,b.front));
     let r=length(spoke);

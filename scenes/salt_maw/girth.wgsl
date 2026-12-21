@@ -1,4 +1,5 @@
 {{PATH}}
+{{ENTRY}}
 {{BAND}}
 struct Node { pos:vec4f, uv:vec4f }
 struct RingLoad { centre:vec4f, slice:vec4f }
@@ -22,7 +23,7 @@ fn contained(lower:f32,upper:f32)->f32 {
     let k=241u*row;
     let t=select(-12.,clamp(frame.eye.w,0.,13.),{{STAGE}}().x>.5);
     let s=band_station(Shell[k].uv.y,t).x;
-    let b=burrow_frame(burrow_drive(0u).curve.x+s);
+    let b=approach_frame(burrow_drive(0u).curve.x+s,0u);
     var value=0.;
     for(var i=lane;i<240u;i+=128u){
         let a=Shell[k+i].pos.xyz-b.p;

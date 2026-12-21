@@ -73,7 +73,7 @@ fn intake(index:u32)->Node {
     let age=saturate((time_in-7.03)/2.68);
     let flux=780.*6.*age*(1.-age)/2.68;
     let ar=arc_settings();
-    let throat=burrow_frame(ar.x-1.7);
+    let throat=approach_frame(ar.x-1.7,0u);
     let turn=f32(branch)*.78539816+.25*sin(f32(branch)*7.)+.093*sin(2.*time_in+f32(branch));
     let axis=vec2f(cos(turn),sin(turn));
     let root=BITE+axis*(9.+2.1*sin(f32(branch)*1.6));

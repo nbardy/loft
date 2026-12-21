@@ -1,3 +1,4 @@
+{{ENTRY}}
 struct Orbit { aim:vec3f,right:vec3f,up:vec3f,back:vec3f,h:f32 }
 fn orbit()->Orbit {
     let a=arc_settings();
@@ -22,7 +23,7 @@ fn orbit()->Orbit {
         c=vec4f(-.19+.43*dip,-.028-.038*top+.267*dip+.114*settle,55.+13.*top-16.*dip-10.*settle,0.);
         offset=vec2f(-.08-.322*dip-.057*settle,-.086+.184*top-.208*dip-.287*settle);
     }
-    let head=burrow_frame(a.x);
+    let head=approach_frame(a.x,0u);
     let right=vec3f(cos(c.x),0,-sin(c.x));
     let back=vec3f(sin(c.x)*cos(c.y),sin(c.y),cos(c.x)*cos(c.y));
     let up=cross(back,right);

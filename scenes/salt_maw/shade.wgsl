@@ -7,6 +7,7 @@ struct SurfaceLight { sky:vec4f, body:vec4f, ground:vec4f, second:vec4f, through
 @group(1) @binding(6) var<storage,read> LampRead:array<Lamp>;
 @group(1) @binding(7) var<storage,read> SurfaceMap:array<SurfaceLight>;
 @group(3) @binding(0) var SunMap:texture_depth_2d;
+{{BED}}
 fn continuum_load(i:u32)->ContinuumRow {return ContinuumBank[i];}
 fn lamp(i:u32)->mat3x4f {
     return mat3x4f(LampRead[i].source,LampRead[i].once,LampRead[i].twice);
@@ -207,6 +208,23 @@ fn rim_line(f:Fragment,drow:f32,width:f32,offset:f32)->f32 {
         if f.start==150721u {return vec4f(1,1,0,1);}
         if f.start>=139057u {return vec4f(0,0,1,1);}
         return select(vec4f(1,0,0,1),vec4f(0,1,0,1),f.pos.w<0.);
+    }
+    if channel_id()==74. {
+        // Each eye ray ends at the skin. Read the bank vertically
+        // above that point, even when the dune hides a second bend.
+        let lift=p.y-triangle_height(p.xz);
+        let light=normalize(vec3f(.456,.74,.482));
+        let rim=pow(1.-saturate(abs(dot(view,n))),3.);
+        let tone=.18+.64*saturate(dot(n,light))+.16*rim;
+        let exposed=vec3f(1.,.58,.309);
+        let buried=vec3f(.297,.533,.702);
+        let smooth_m=clamp(fp,.035,.42);
+        let contour=5.*abs(fract(lift*.2+.5)-.5);
+        let hatch=1.-smoothstep(.014,.039+smooth_m,contour);
+        let zero=1.-smoothstep(.072,.18+smooth_m,abs(lift));
+        let pigment=select(buried,exposed,lift>0.);
+        let edge=select(.096,.024,lift>0.);
+        return vec4f(mix(pigment*(tone+edge*hatch),vec3f(1.,.863,.524),zero),1.);
     }
     if channel_id()>=61. && f.start!=0u {return vec4f(0.,0.,0.,1.);}
     if channel_id()==73. {

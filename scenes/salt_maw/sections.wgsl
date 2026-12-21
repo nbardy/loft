@@ -38,7 +38,7 @@ fn surface_point(a:f32,s:f32,pose:Pose,b:BurrowFrame)->vec2f {
     let t=f32(tick)/24.;
     let pose=fitted_pose(tick+1u,t);
     let q=f32(i%33u)*{{DIVE}}().y/32.;
-    let b=burrow_pose(q,tick+1u);
+    let b=approach_frame(q,tick+1u);
     let s=q-pose.arc.x;
     var prev=surface_point(0.,s,pose,b);
     var twice=0.;

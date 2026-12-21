@@ -55,11 +55,11 @@ fn attached(start:u32,extent:vec2u,requested:vec2f)->Mark {
 }
 fn along_neck(q:vec3f)->Mark {
     let end=arc_settings().x;
-    let base=burrow_frame(end+q.y);
+    let base=approach_frame(end+q.y,0u);
     let p=base.p+base.across*q.x+base.front*q.z;
     // Sight along the chord of the remaining bend. A tangent at the
     // camera alone can point straight into the far wall of the throat.
-    let target_p=burrow_frame(end+max(0.,q.y+.25)).p;
+    let target_p=approach_frame(end+max(0.,q.y+.25),0u).p;
     let back=normalize(base.p-target_p);
     let side=cross(base.front,back);
     if dot(side,side)<1.e-9 {return Mark(p,base.across,base.front,-base.axis,2.);}

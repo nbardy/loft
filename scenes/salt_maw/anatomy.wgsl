@@ -1,5 +1,6 @@
 const TAU=6.28318530718;
 {{BAND}}
+{{ENTRY}}
 struct Pose { arc:vec4f, jaw:vec4f, time:f32, index:u32 }
 fn sqr(x:f32)->f32 {return x*x;}
 // Change the length of the large muscle behind the head without
@@ -55,7 +56,7 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
     let stroke=band_station(s,pose.time);
     let section_scale=inverseSqrt(stroke.y);
     let station=stroke.x+settings.x;
-    let b=burrow_pose(station,pose.index);
+    let b=approach_frame(station,pose.index);
     let c=features();
     let style=profiles();
     let shape=structure();
@@ -151,8 +152,8 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
     var radius=max(.01,(r+tucked+side*edge_thickness+dent+keel)*root);
     let body=body_settings();
     if s<0. && any(body.xyw!=vec3f(0.)) {
-        let inlet=burrow_pose(station-2.5,pose.index).axis;
-        let outlet=burrow_pose(station+2.5,pose.index).axis;
+        let inlet=approach_frame(station-2.5,pose.index).axis;
+        let outlet=approach_frame(station+2.5,pose.index).axis;
         let bend=length(outlet-inlet)*.2;
         let flare_m=body.w*exp(-sqr((m+13.)/8.35));
         // Use one factor around the whole ring. Limiting each spoke
@@ -173,8 +174,8 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
     // turn on this side, including the bank and the travelling bend.
     var overlap_shift=0.;
     if plates>0. && side>.12 {
-        let tangent_before=burrow_pose(station-.69,pose.index).axis;
-        let tangent_after=burrow_pose(station+.69,pose.index).axis;
+        let tangent_before=approach_frame(station-.69,pose.index).axis;
+        let tangent_after=approach_frame(station+.69,pose.index).axis;
         let curvature=dot(tangent_after-tangent_before,radial)/1.38;
         let extent=select((r+edge_thickness)*section_scale,radius,any(body.xyw!=vec3f(0.)) && s<0.);
         let room=saturate(1.-max(7.,extent)*curvature)*min(1.,stroke.y);
@@ -195,7 +196,10 @@ fn mantle(turn:f32,y:f32,pose:Pose)->Node {
         // Keep a buried tail when the head passes the second opening.
         // Only redistribute samples on the uncut part of the chart.
         let original=mix(-55.,9.,y/400.);
-        let q=original-max(0.,pose.arc.x-48.)*(1.-smoothstep(-55.,-17.,original));
+        // Row 85 is the lower boundary of the wet grit chart. Moving
+        // those samples would let a marked rivulet slide under its grit.
+        let tunnel=({{PROPORTIONS}}().y-7.)*(1.-smoothstep(0.,85.,y));
+        let q=original-max(0.,pose.arc.x-48.)*(1.-smoothstep(-55.,-17.,original))-tunnel;
         let s=q+(edge-9.)*smoothstep(-6.,9.,q);
         return tissue(a,s,edge,1.,0.,pose);
     }
@@ -291,7 +295,7 @@ fn flat_plate(i:u32,x:f32,y:f32,pose:Pose)->Node {
     }else{
         seat=bent_plate(i,x,y,pose,row,number,chip,lean);
     }
-    let b=burrow_pose(seat.uv.y+pose.arc.x,pose.index);
+    let b=approach_frame(seat.uv.y+pose.arc.x,pose.index);
     let radial=normalize(seat.pos.xyz-b.p);
     // Close every edge under the gum. At the last interval the swept
     // crown folds sharply back, leaving no upright, paper-thin free end.
@@ -314,7 +318,7 @@ fn comb(i:u32,x:f32,y:f32,pose:Pose)->Node {
     let arc=.14*dentition().z*(1.-sqr(2.*x-1.));
     let s=edge*.61-1.12-row*.91-y*(.96+.091*cos(f32(i)*3.7)+arc);
     let panel=tissue(a,s,edge,-1.,0.,pose);
-    let b=burrow_pose(s+pose.arc.x,pose.index);
+    let b=approach_frame(s+pose.arc.x,pose.index);
     let n=normalize(panel.pos.xyz-b.p);
     let shoulder=smoothstep(.0,.20,x)*(1.-smoothstep(.80,1.,x));
     let h=form_settings().w*(.084+.182*y)*(.21+.79*shoulder)*smoothstep(0.,.36,y)*(1.+.14*drift);
