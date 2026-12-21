@@ -1,6 +1,7 @@
 {
   "picture": "/Users/nicholasbardy/git/loft/out/serenity-studies/baseline/clips/baseline-v2.mp4",
   "fps": 24,
+  "dogs": false,
   "chamber": "chamber-crystal.wav32f",
   "launch_film_s": 13.0,
   "interior_gain_db": -13.96,
