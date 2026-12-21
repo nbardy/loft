@@ -24,7 +24,7 @@ fn shell_rings()->vec4f{return {{RINGS}}();}
 fn ring_settings()->vec2f{return {{BANDS}}();}
 fn cuticle_settings()->vec2f{return {{CUTICLE}}();}
 fn margin_settings()->vec4f{return {{MARGINS}}().edges;}
-fn membrane_settings()->vec2f{return {{MARGINS}}().cover;}
+fn membrane_settings()->vec4f{return {{MARGINS}}().cover;}
 fn reflected_sky(d:vec3f)->vec3f{return {{CANOPY}}(d);}
 {{PROJECTION}}
 {{CAMERA}}
