@@ -1212,7 +1212,7 @@ function logTables(name,base,cases,size){
  // A readback can otherwise replace the shell of a still in another study.
  reserve(name)
  const jobs=cases.flatMap(([label,p,t,fields])=>fields.split(' ').map(dump=>({
-    label,live:{...base,...p},t,size,dump,ext:'.png'
+    label,live:{...base,...p},t,size,dump,storage:'zstd',ext:'.png'
  })))
  writeFileSync(resolve(root,name+'.json'),JSON.stringify(jobs.map((j,i)=>({...j,id:name+String(i).padStart(3,'0')})),null,2))
 }
@@ -2426,3 +2426,87 @@ logTables('portproof',{},[
  ['Draw',draw(8.924),8.924,'Flights Knock Sources'],
  ['Spring',spring(8.924),8.924,'Flights Knock Impulse']
 ],'280x160')
+
+const throws97=[
+ ['High',{}],
+ ['Lower',{throw_m:16.65}],
+ ['Low',{throw_m:11.2}],
+ ['Fallen',{throw_m:8.18}],
+ ['Carry',{throw_m:14.12,sheet_push_s:.481,sheet_bounce:.312}],
+ ['Dull',{throw_m:11.74,sheet_push_s:.274,sheet_bounce:.126}],
+ ['Flat',{throw_m:9.83,sheet_lift:.32,sheet_push_s:.452,sheet_bounce:.136}],
+ ['Left',{throw_m:11.86,wind_x:-6.148,sheet_push_s:.691,sheet_bounce:.278}],
+ ['Breeze',{throw_m:12.12,wind_x:-5.911,winnow:.578,settle_mps:4.837,sheet_push_s:.55,sheet_bounce:.325}],
+ ['Falling',{throw_m:9.94,sheet_lift:1,sheet_lead:1,tear:1.023,sheet_push_s:.449,sheet_bounce:.373}]
+]
+const poses97=[2.241,2.485,2.796,3.314,3.754,3.924]
+function frames97(name,variants){
+ const list=variants.flatMap(([title,p])=>poses97.map(t=>[title+'   /   '+t+' s',
+    {...draw(t),...(t<3.3?rise(t):portrait),...p},t]))
+ plan(name,list,'832x468')
+ const proof=name+'proof'
+ // The print otherwise adds a few blue counts even on a vacant pixel.
+ plan(proof,list.map(([title,p,t])=>[title,{...p,cloud_view:6,grain:0,diffusion:0,edition:0},t]),'832x468')
+ const path=resolve(root,proof+'.json')
+ const entries=JSON.parse(readFileSync(path))
+ for(const job of entries)job.ext='.png'
+ writeFileSync(path,JSON.stringify(entries,null,2))
+}
+frames97('firstfall',throws97.slice(0,5))
+frames97('lastfall',throws97.slice(5))
+
+// The neck can carry its own ropes across the opening long after
+// the wave leaves. Separate that source from the ballistic sheet.
+const ebb98={throw_m:12.512,sheet_lift:.93,sheet_push_s:.506,sheet_bounce:.352}
+const shed98={...ebb98,cling:.168,carry:.061,glide:1}
+frames97('lowfall',[
+ ['Control',ebb98],
+ ['Dry',{...ebb98,coat:0}],
+ ['Slip',shed98],
+ ['Hitch',{...shed98,cling:.895}],
+ ['Sling',{...shed98,carry:.679}]
+])
+frames97('clearfall',[
+ ['Sheet',{...shed98,throw_m:14.78,tear:1.33,fines:.17}],
+ ['Fingers',{...shed98,throw_m:14.78,tear:.27,fines:.17}],
+ ['Windward',{...shed98,throw_m:13.281,wind_x:-6.355,wind_z:-2.211}],
+ ['Leeward',{...shed98,throw_m:13.281,wind_x:2.232,wind_z:-3.182}],
+ ['Swing',{...shed98,throw_m:13.281,sheet_turn:.17,tear:1.09,sheet_lift:1}]
+])
+
+const slants99=[-.281,-.239,-.208,-.179,-.134,.114]
+const fields99=[
+ [.382,.286,1.08],[.408,.286,1.08],[.488,.286,1.08],[.488,.804,1.08],[.542,.511,1.48]
+]
+const brush99=fields99.flatMap(([pleat_m,branches,slack_m])=>slants99.map(pleat_slope=>[
+ pleat_m+'   /   '+pleat_slope+'   /   '+branches,{pleat_m,branches,pleat_slope,slack_m}
+]))
+plan('combed',brush99.map(([label,p])=>[label,{...print82,...p},3.924]),'967x995')
+const spot99={mount:0,closeup:1,height:17.17,focal_mm:53.716,eye_m:-1,tripod_m:-1,
+   yaw:-.295,elevation:.168,pan:-.19,rise:.48}
+plan('closeweave',brush99.map(([label,p])=>[label,{...print82,...p,...spot99},3.924]),'854x738')
+const wide99={...print82,pleat_m:.439,pleat_slope:-.208,branches:.467,slack_m:1.08}
+const val99=[.933,.719,.47,.232,.08,-.235]
+plan('corners',[.782,.556,.172,-.11,-.381].flatMap(turn_in=>val99.map(beak=>[
+  beak+'   /   '+turn_in,{...wide99,beak,turn_in},3.924])),'967x995')
+plan('liplight',[92,131,162,226,309].flatMap(rim_mm=>[.67,1.081,1.441,1.918,2.518,3.341].map(rim_gain=>[
+  rim_mm+' mm   /   '+rim_gain,{...wide99,rim_mm,rim_gain},3.924])),'967x995')
+logTables('toneproof',{},[
+ ['Draw',draw(8.924),8.924,'Channels Sources Passage Pressure'],
+ ['Spring',spring(8.924),8.924,'Pressure']
+],'288x162')
+
+const high100={...shed98,tear:.637,fines:.17}
+frames97('nearfall',[15.25,15.962,16.574,17.317,18.681].map(throw_m=>
+ ['Rise'+throw_m,{...high100,throw_m}]))
+const swing100={...high100,throw_m:17.317}
+frames97('arcfall',[.78,1.149,1.251,1.352,1.443].map(spread=>
+ ['Arc'+spread,{...swing100,spread}]))
+const west100={...swing100,spread:1.348}
+frames97('splitfall',[
+ ['Hard',{...west100,winnow:.091,settle_mps:9.813}],
+ ['Crush',{...west100,winnow:.803,settle_mps:8.99}],
+ ['Light',{...west100,throw_m:18.681,winnow:.91,settle_mps:5.28}],
+ ['Corner',{...west100,wind_x:-5.093,wind_z:-3.871}],
+ ['Side',{...west100,sheet_turn:.16,sheet_lift:1,sheet_push_s:.151,sheet_bounce:.192}]
+])

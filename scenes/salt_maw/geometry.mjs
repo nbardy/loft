@@ -80,7 +80,7 @@ export function solid(a,girth){
 // Score the full posed animal with the camera that actually rendered it.
 // A free vertex may be hidden by the next dune. It must still fit the
 // frame, since a small change of camera could make it visible again.
-export function frameBounds(viewBuffer,shellBuffer,args){
+export function frameBounds(viewBuffer,shellBuffer,args,marks=false){
  const view=new Float32Array(viewBuffer),shell=new Float32Array(shellBuffer)
  if(view.length!==24||shell.length<200322*8)throw Error('Incomplete camera probe')
  const [width,height]=args.size.split('x').map(Number)
@@ -154,6 +154,29 @@ export function frameBounds(viewBuffer,shellBuffer,args){
  if(dot(throat,tube[0].axis)<0)for(const s of tube)s.axis=s.axis.map(x=>-x)
  const vents=[[0,ground(0,0),0],[-31.5,ground(-31.5,1.1),1.1]]
  const runners=Array.from({length:args.live.skiffs},(_,i)=>point(209162+i*3888+40))
+ function projected(start,count){
+    const lo=[Infinity,Infinity],hi=[-Infinity,-Infinity]
+    let inFront=0
+    for(let i=start;i<start+count;i++){
+       const p=sub(point(i),camera)
+       const f=-dot(p,back)
+       // Behind-camera points can fold back into the frame. Record
+       // how many survived instead of reporting that false silhouette.
+       if(f<view[11])continue
+       const u=(dot(p,right)/f+view[16]/view[18])*view[7]-view[20]
+       const v=(dot(p,up)/f+view[17]/view[18])*view[7]-view[21]
+       const x=.5+u*height/width,y=.5-v
+       lo[0]=Math.min(lo[0],x);lo[1]=Math.min(lo[1],y)
+       hi[0]=Math.max(hi[0],x);hi[1]=Math.max(hi[1],y)
+       inFront++
+    }
+    return {lo,hi,inFront,count}
+ }
+ const screen=marks?{
+   lip:projected(400*241,17*241),ranks:projected(139057,144*81),
+   craft:runners.map((_,k)=>projected(209162+k*3888,3888)),
+   face:runners.map((_,k)=>projected(209162+k*3888+34*81,3*81))
+ }:undefined
  return {t:args.t,status,camera,aim,back,panAxis:right,ground:floor,clearance:floor===null?null:camera[1]-floor,
-    above,highest,nearest,top,left,right:rightMin,bottom,tube,runners,vents}
+    above,highest,nearest,top,left,right:rightMin,bottom,tube,runners,vents,screen}
 }

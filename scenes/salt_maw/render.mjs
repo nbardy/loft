@@ -1,4 +1,5 @@
 import {measure,frameBounds} from './geometry.mjs'
+import {saveTable} from './tables.mjs'
 // Run inside the GPU reservation. Each entry sets an independent pose.
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
@@ -108,11 +109,11 @@ try {
       }
       if(j.dump){
         const last=Buffer.from(await (await post('/dump',{table:j.dump,format:'raw'})).arrayBuffer())
-        writeFileSync(resolve(out,j.id+'.bin'),Buffer.concat([...frames,last]))
+        saveTable(resolve(out,j.id+'.bin'),Buffer.concat([...frames,last]),j.storage)
       }
       if(j.bounds){
         const probe=async table=>(await post('/dump',{table,format:'raw'})).arrayBuffer()
-        bounds.push(frameBounds(await probe('ViewFrame'),await probe('Shell'),args))
+        bounds.push(frameBounds(await probe('ViewFrame'),await probe('Shell'),args,j.bounds==='screen'))
       }
       if(["motion","seam8"].includes(name))measurements.push(measure(await (await post('/dump',{table:'Shell',format:'raw'})).arrayBuffer(),args))
     }

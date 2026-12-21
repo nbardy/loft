@@ -95,6 +95,8 @@ groups[0].push(438)
 groups[1].push(437,439)
 groups[1].push(440,441,442,443,444,445,446,447,448)
 groups[1].push(449,450)
+groups[1].push(451,452,453,454)
+groups[1].push(455,456)
 let count=0
 // Old links may still refer to earlier names of the same mounted print.
 const boards=Object.keys(titles).sort((a,b)=>parseInt(a,10)-parseInt(b,10)).map(x=>{
@@ -174,6 +176,8 @@ for(const path of ['wall/manifest.json','oxide.webp','claybank.webp','indigo.web
 for(const j of read('wall/manifest.json'))assets.add('wall/'+j.args.out)
 for(const [name] of stocks)assets.add('grades/'+name+'.cube')
 trail(assets)
+for(const name of ['sculpt_mesh','viewer','sessions','release','crown','crest','incline','open','shut','lift','dive'])assets.add('sculpt/'+name+'.js')
+assets.add('cousins/cousins005.webp')
 for(const name of assets)if(!existsSync(resolve(root,name)))throw Error('Missing '+name)
 writeFileSync(resolve(root,'index.html'),html)
 writeFileSync(resolve(root,'assets.txt'),['index.html',...assets].join('\n')+'\n')
