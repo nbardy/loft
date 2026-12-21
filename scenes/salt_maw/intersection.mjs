@@ -3,9 +3,9 @@
 // Bit 1 is solid tissue. Bit 2 is the closed outer envelope.
 import assert from 'node:assert/strict'
 const {min,max,floor,abs}=Math
-export function section(shell,along=0){
+export function section(shell,along=0,lower=along===0?-39:-72){
  const vx=along,vz=2-along
- const lower=along===0?-39:-72,side=160,n=96,pitch=.5,y0=-10
+ const side=160,n=96,pitch=.5,y0=-10
  const bins=Array.from({length:side*n},()=>[])
  const points=new Float64Array((139057+3)*8)
  points.set(shell.subarray(0,139057*8))

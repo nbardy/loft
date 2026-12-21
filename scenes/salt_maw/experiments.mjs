@@ -2179,3 +2179,12 @@ logTables('impulseproof',{...ascent83,...silhouette47},[
  ['Mixed',{curtain:.636},1.884,'Flights'],
  ['Return',{sheet_lift:1,sheet_turn:1,yaw:2.442},1.541,'Flights LandingGrid']
 ],'276x158')
+
+const instants85=[36,39,42,45,48,51,54,57,60,66,72,78,84,92,104,118]
+function screen85(name,changes,time=instants85){
+ logTables(name,{...moved84,...silhouette47,...changes},[
+   ['Ledger',{},2.317,'Flights LandingGrid'],
+   ...time.map(tick=>['Slice '+tick,{},tick/24,'Shell AirGrains'])
+ ],'275x172')
+}
+screen85('caughtproof',{})
