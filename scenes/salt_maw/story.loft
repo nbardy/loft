@@ -84,7 +84,9 @@ param collar_m: f = 0 in -1.8..2.2
 param nape_m: f = 29 in 29..82
 # Minimum length of the approach behind the first opening.
 param tunnel_m: f = 7 in 7..42
-fn proportions() -> v4 { [nape_m,tunnel_m,0,0] }
+# Fold the valves into a common leading edge during launch.
+param pack: f = 0 in 0..1
+fn proportions() -> v4 { [nape_m,tunnel_m,pack,0] }
 fn body() -> v4 { [flatten,chine,twist,collar_m] }
 param brow: f = 0 in -0.64..1
 param visor: f = 0 in 0..1.8

@@ -44,7 +44,9 @@ fn ride_pin(i:u32,depart:f32,tick:u32)->Rider {
     let c=coat_vertex(origin+vec2f(0,sign_uv),pose);
     let p=a.pos.xyz+(b.pos.xyz-a.pos.xyz)*d.x+(c.pos.xyz-a.pos.xyz)*d.y;
     let s=a.uv.y+(b.uv.y-a.uv.y)*d.x+(c.uv.y-a.uv.y)*d.y;
-    let axis=approach_frame(s+pose.arc.x,pose.index);
+    let trace=a.uv+(b.uv-a.uv)*d.x+(c.uv-a.uv)*d.y;
+    let slide=tip_displacement(trace.x,s,s+trace.z,pose);
+    let axis=approach_frame(s+pose.arc.x+slide,pose.index);
     let radial=normalize(p-axis.p);
     return Rider(p+uv.z*radial,radial);
 }

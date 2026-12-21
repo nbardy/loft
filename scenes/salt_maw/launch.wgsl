@@ -104,7 +104,8 @@ fn from_mantle(i:u32,start:f32)->Launch {
     let last=mantle(turn,y,pose_at(tick-1u));
     let next=mantle(turn,y,pose_at(tick+1u));
     let velocity=12.*(next.pos.xyz-last.pos.xyz);
-    let axis=approach_frame(pose.arc.x+pin.uv.y,pose.index);
+    let slide=tip_displacement(pin.uv.x,pin.uv.y,pin.uv.y+pin.uv.z,pose);
+    let axis=approach_frame(pose.arc.x+pin.uv.y+slide,pose.index);
     let n=normalize(p-axis.p);
     let offset=.08+.25*rnd(k+6u);
     let retained=ride.w*(.77+.32*rnd(k+4u));

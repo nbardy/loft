@@ -1964,3 +1964,36 @@ logTables('coverproof',{},[
  ['Dive',sink76,0],['Submerged',sink76,12.96],['Large',test76,0],['Large delay',test76,1],
  ['Portrait',lead76,1],['Portrait above',lead76,1.89]
 ].map(([label,p,t])=>[label,{...p,...silhouette47},t,'Shell']),'348x246')
+
+const jab77={...feed76,mount:0,eye_m:-1,tripod_m:-1,closeup:1,height:41.58,rise:.124,pan:.013,
+ yaw:-.453,elevation:.013,focal_mm:56.417,pack:1}
+const fold77=[0,.344,.674,1]
+const folds77=fold77.map((pack,j)=>[pack,['Relaxed','Drawn','Half latch','Closed'][j]])
+const packed77=[1.26,1.586,1.911,2.235,2.516,2.892,3.281].flatMap(t=>folds77.map(([pack,name])=>[
+ name+'   /   '+t+' s',{...jab77,pack,channel:1},t]))
+plan('packed',packed77,'824x768')
+const escape77={...feed76,closeup:0,pan:0,rise:0,mount:4,mark_x:4.181,mark_y:8.236,mark_z:3.04,
+ eye_m:6.173,tripod_m:3.61,height:39.517,yaw:-.214,stock:7,sun:.142,altitude:.261,focal_mm:40.26,ejecta:.58,
+ grain:.579,saliva:.83,shutter:.016,pack:1}
+const early77=[1.29,1.458,1.632,1.823,2.024,2.287,2.449,2.702]
+const cameras77=t=>({mark_x:3.57+7.63*(t-1.16),mark_y:5.67+23.52*Math.max(0,t-1.481),height:34.21+10.437*(t-1.377)})
+plan('unfurl',early77.flatMap(t=>folds77.map(([pack,name])=>[
+ name+'   /   '+t+' s',{...escape77,...cameras77(t),mark_y:cameras77(t).mark_y+7.1*Math.max(0,t-2.05),pack},t])),'833x569')
+const cone77=[.92,.63,.29].flatMap(bias=>[.1,.36,.653,.916,1.183].flatMap(notch=>[0,1].map(pack=>[
+ Math.round(100*bias*.62)+'% bias   /   '+notch+'   /   '+(pack?'Closed':'Free'),
+ {...jab77,notch:.25+.95*notch,bias:bias*.62,pack,channel:1,yaw:-.948,elevation:.69,height:47.2,rise:.125},1.446])))
+plan('cone',cone77,'669x595')
+const opening77={...lead76,pack:.932,mount:4,closeup:0,mark_x:5.61,mark_y:14.58,mark_z:1.39,eye_m:8.72,pan:0,rise:0,
+ yaw:-.169,height:51,focal_mm:45.57,throw_m:22.556,tear:.881,fines:.267,ejecta:.564,carry:.212,wind_x:-3.191,wind_z:.671,
+ winnow:.451,grain_mm:12.6,crumble:.38,shutter:.0187,sun:.445,altitude:.232}
+plan('canopy',[1.525,1.761,1.962,2.17,2.391,2.71].flatMap(t=>[-.792,-.452,-.121,.174,.561].map(yaw=>[
+ t+' s   /   '+Math.round(57.296*yaw)+' deg',{...opening77,...cameras77(t),yaw,sun:.461+.8*yaw,
+  height:40.77+17.51*(t-1.46)},t])),'942x652')
+const trials77=[['Long',feed76,1.246],['Leading',lead76,1.26],['Full',test76,1.29],['Part',feed76,2.013],
+ ['Jaw',feed76,2.51],['Rise',feed76,3.45],['Hold',feed76,4.38],['Feed',feed76,8.27],['Plunge',sink76,6.128]]
+logTables('packproof',{},trials77.flatMap(([label,p,t])=>[1,0].map(pack=>[
+ label+(pack?'':' free'),{...p,...silhouette47,pack},t,'Shell'+(pack?' BurrowSpine':'')])),'320x208')
+logTables('packbankproof',{},[0,1].flatMap(pack=>[
+ ['Free '+pack,{...feed76,...silhouette47,pack,sag_m:0,splay:0},8.27,'Shell'],
+ ['Taut '+pack,{...feed76,...silhouette47,pack,splay:0},8.27,'Shell Tension']
+]),'320x208')

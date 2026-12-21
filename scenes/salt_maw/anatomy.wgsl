@@ -13,6 +13,26 @@ fn shoulder_station(s:f32)->f32 {
     return s+(1.-19./({{PROPORTIONS}}().x-10.))*integral;
 }
 fn lower_tip(q:f32)->f32 {return pow(saturate(.5+.5*cos(q+1.91)),13.);}
+fn fold_load(pose:Pose)->f32 {
+    let released=smoothstep(.17,.75,pose.jaw.x);
+    return {{PROPORTIONS}}().z*(1.-released)*(1.-smoothstep(2.31,3.24,pose.time));
+}
+// An axial shortening of more than two thirds of the free length
+// would turn the middle of a cubic ramp inside out. Keep the chart
+// itself in rest metres so scars and crowns stay on their sockets.
+fn tip_displacement(a:f32,s:f32,edge:f32,pose:Pose)->f32 {
+    let load=fold_load(pose);
+    if load==0. || s<= -3. {return 0.;}
+    let length_m=edge+3.;
+    let reach=pose.jaw.y;
+    let front=1.08+reach*(.794+.061*cos(3.*(a-pose.jaw.z)));
+    let delta=front-edge;
+    let bound=length_m*select(.43,.86,delta>0.);
+    let ratio2=sqr(delta/bound);
+    let restrained=delta*inverseSqrt(sqrt(sqrt(1.+sqr(sqr(ratio2)))));
+    let free=smoothstep(.086,.443,(edge-.35)/reach);
+    return load*free*restrained*smoothstep(-3.,edge,s);
+}
 fn cleft(a:f32,pose:Pose)->f32 {
     let v=pose.jaw;
     let style=profiles();
@@ -55,7 +75,7 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
     // with the tissue, particles and crown seats and must stay attached.
     let stroke=band_station(s,pose.time);
     let section_scale=inverseSqrt(stroke.y);
-    let station=stroke.x+settings.x;
+    let station=stroke.x+settings.x+tip_displacement(a,s,edge,pose);
     let b=approach_frame(station,pose.index);
     let c=features();
     let style=profiles();
@@ -167,7 +187,7 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
         radial=b.across*cos(pair.x)+b.front*sin(pair.x);
         radius=max(.01,(radius+root*blend*flare_m)*pair.y);
     }
-    radius*=section_scale;
+    radius*=section_scale*(1.-.30*fold_load(pose)*smoothstep(.57,1.,flex));
     // An offset tube has only 1 - radius * curvature metres of axial
     // room per metre on the centreline. A fixed overhang reverses the
     // order of the rings on the inside of the strike. Measure the actual
@@ -295,7 +315,8 @@ fn flat_plate(i:u32,x:f32,y:f32,pose:Pose)->Node {
     }else{
         seat=bent_plate(i,x,y,pose,row,number,chip,lean);
     }
-    let b=approach_frame(seat.uv.y+pose.arc.x,pose.index);
+    let slide=tip_displacement(seat.uv.x,seat.uv.y,seat.uv.y+seat.uv.z,pose);
+    let b=approach_frame(seat.uv.y+pose.arc.x+slide,pose.index);
     let radial=normalize(seat.pos.xyz-b.p);
     // Close every edge under the gum. At the last interval the swept
     // crown folds sharply back, leaving no upright, paper-thin free end.
@@ -318,7 +339,7 @@ fn comb(i:u32,x:f32,y:f32,pose:Pose)->Node {
     let arc=.14*dentition().z*(1.-sqr(2.*x-1.));
     let s=edge*.61-1.12-row*.91-y*(.96+.091*cos(f32(i)*3.7)+arc);
     let panel=tissue(a,s,edge,-1.,0.,pose);
-    let b=approach_frame(s+pose.arc.x,pose.index);
+    let b=approach_frame(s+pose.arc.x+tip_displacement(a,s,edge,pose),pose.index);
     let n=normalize(panel.pos.xyz-b.p);
     let shoulder=smoothstep(.0,.20,x)*(1.-smoothstep(.80,1.,x));
     let h=form_settings().w*(.084+.182*y)*(.21+.79*shoulder)*smoothstep(0.,.36,y)*(1.+.14*drift);
