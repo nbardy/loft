@@ -2001,3 +2001,17 @@ At full load, 48 pairs of casts put 123,576 moving triangles through the area te
 There are two different intervals here. The area test covers every load from zero to full at each recorded instant. It says nothing about the intervening times. We have a quarter second between casts there, plenty of time for a sharp movement in a spring mounted on a changing radius. Retake that stretch at the film rate.
 
 Because load enters linearly, each edge of a triangle moves by the same fraction of the measured displacement. Before the small quadratic term, a weight of .62 would leave .433 of the initial projected area at the worst recorded instant. Try it through the turn, keeping two fifths of a metre at the high point only as an extreme. At .62 the centre should still move .266 m on the portrait.
+
+## 196 · the last six codes of blue
+
+I first read the tooth instruments as linear bytes. That cannot be right. At some points more energy would come out than went in. They have travelled through the display conversion. Undoing sRGB and solving the transfer matrices from the independent measurements leaves an average discrepancy of .0005 to .0022 in linear light. A few of the very darkest fragments are still outside the predicted interval by up to .793 of one displayed code. The worst blue values are 2 and 6. The histogram is peculiar. There are about twice as many returns at 2, 6 and 10 as at the neighbouring values.
+
+Before changing any material, send part of the binary16 number line through the same attachment and read it back through the same display. Take 32 evenly spaced fractions of every interval between adjacent numbers from zero to one. There are 491,520 intervals on the fine chart. Expect a nondecreasing staircase with all 256 codes. The linear intervals for 2, 6 and 10 should be wider than those of their neighbours if the display is the missing step. Save the outer edges of every bin, so the next colour test can state exactly what we know about the light that left the animal.
+
+## 197 · the amount of light to leave in the hook
+
+The first view of 552 is the old tip. Look at the second view in the next row. With the extra flesh on the outside it loses almost half the light in the patch. The rim has less room to turn and the front looks punched out. Put it all on the inside and there is a reflective shelf just under the tip. It reads like a flat end with its own little hollow. There is still a bright spot in the last column of 552, where we can finally look over that shelf from inside the mouth.
+
+I would keep the lighter touch in 551.12. It adds .427 m, with 42 percent on the inside. At the scale of the animal the end still comes to a fine point. In the next two frames it starts to round off. Keep the added material short enough to carry a narrow edge of orange across the sky.
+
+The unloaded .82 m casts put the new fulcrum within .003 mm of the prediction on all three asymmetric changes. The other two fulcrums did not move. On all 17 rows of the cap the extra translation from the spring agreed to within .004 mm at a given angle. Each moving triangle kept its facing. On the unloaded poses, even the boxes enclosing the moving skin kept at least .816 m of clearance from the plate surfaces. The early pose gained .657491 m at column 91. With all the moving parts accounted for I would keep the width of that first treated hook as a control in later shots.

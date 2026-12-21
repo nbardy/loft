@@ -104,7 +104,10 @@ const chapters=[
   [['dailies0',12,'First sheet'],['dailies0',16,'Loose grains'],['dailies2',20,'Second spray'],['dailies2',27,'The last of the arch']], 'sand',190],
  ['Shoulder','How far the red comes round',
   'A narrow band of warm sky turns towards the shoulder. The bright edge barely changes, but one more fold comes into the light. Too much and the dark mass breaks into stripes.',
-  [['rimarc',0,'The first light'],['rimarc',21,'A second fold'],['rimarc',29,'Too far'],['westward',18,'Across the shoulder']], 'print',192]
+  [['rimarc',0,'The first light'],['rimarc',21,'A second fold'],['rimarc',29,'Too far'],['westward',18,'Across the shoulder']], 'print',192],
+ ['Hook','Look back from the wet side',
+  'Three views across the rolled end of the short tongue. The light almost goes through the first one. Give all the weight to the outside and the skin darkens. Look over the edge from inside the mouth. The little white line has opened into a patch of wet creases.',
+  [['hookface',1,'The old tip'],['hookface',6,'Heavier outside'],['hookface',16,'Shared thickness'],['hookface',24,'Inside the mouth']], 'tissue',197]
 ]
 const ordinal=i=>String(i+1).padStart(2,'0')
 function frame(set,i,caption){

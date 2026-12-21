@@ -15,7 +15,7 @@
         && all(FlightStamp[22]=={{CAPTURE}}()) && all(FlightStamp[23]=={{PUNCTURE}}())
         && all(FlightStamp[24]=={{ROLL}}()) && all(FlightStamp[25]=={{PUMP}}())
         && all(FlightStamp[26]=={{PROPORTIONS}}()) && all(FlightStamp[27]=={{SURGE}}())
-        && all(FlightStamp[28]=={{REBOUND}}()) && FlightStamp[29].x==powder
+        && all(FlightStamp[28]=={{REBOUND}}()) && all(FlightStamp[29]==vec4f(powder,0.,{{HOOK}}()))
         && all(FlightStamp[30]=={{STROKE}}()) && all(FlightStamp[31]=={{ARCH_SUPPORT}}());
     for(var i=0u;i<9u;i++){
         same=same && all(FlightStamp[i]==values[i]);
@@ -45,7 +45,7 @@
     FlightStamp[26]={{PROPORTIONS}}();
     FlightStamp[27]={{SURGE}}();
     FlightStamp[28]={{REBOUND}}();
-    FlightStamp[29]=vec4f(powder,0,0,0);
+    FlightStamp[29]=vec4f(powder,0.,{{HOOK}}());
     FlightStamp[30]={{STROKE}}();
     FlightStamp[31]={{ARCH_SUPPORT}}();
 }

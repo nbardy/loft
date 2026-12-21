@@ -180,6 +180,15 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
     let edge_thickness=max(.155,max(.21,thick+lip+roll_flesh)*(1.-taper)*(1.+.343*paddle*exp(-sqr(depth/1.27))));
     let tucked=wattle*open*dot(tongue,vec3f(-1.31,-1.44,.41));
     var radius=max(.01,(r+tucked+side*edge_thickness+dent+keel)*root);
+    let hook={{HOOK}}();
+    if (hook.x>0. || hook.y>0.) && depth<3.8 && bloom>0. {
+        // A broader roll should not also make the tip longer. Grow the
+        // two radii separately and keep the old axial semi-axis below.
+        // Interpolating in cos(t) keeps a tangent at either join.
+        let tip=smoothstep(cos(.692),cos(.12),cos(a-v.z+1.91));
+        let growth=tip*bloom*(1.-smoothstep(0.,3.8,depth));
+        radius+=growth*mix(-hook.y,hook.x,.5+.5*side);
+    }
     let body=body_settings();
     if s<0. && any(body.xyw!=vec3f(0.)) {
         let inlet=approach_frame(station-2.5,pose.index).axis;
