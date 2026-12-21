@@ -28,8 +28,12 @@ fn ring_settings()->vec2f{return {{BANDS}}();}
 {{FITTED}}
 @compute @workgroup_size(64) fn survey(@builtin(global_invocation_id) id:vec3u){
     let mobility={{COATING}}();
-    if FlightStamp[9].x<.5 || FlightStamp[9].y<.5 || mobility.x*mobility.z<=0. {return;}
+    let dry=mobility.x*mobility.z<=0.;
+    if FlightStamp[9].x<.5 || FlightStamp[9].y<.5 || (dry && FlightStamp[27].x<=0.) {return;}
     let i=id.x;
+    // A dry hide still pushes the bank. Only the upper twelve rings
+    // and the first two seconds of the survey enter that measurement.
+    if dry && (i/6144u>48u || i/96u%64u<52u) {return;}
     let tick=24u+i/6144u;
     let t=f32(tick)/24.;
     let pose=fitted_pose(tick+1u,t);

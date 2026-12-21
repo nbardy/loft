@@ -4,6 +4,20 @@ fn sheet_rank(i:u32)->u32 {
     let j=i/384u;
     return 384u*j+(197u*(i%384u)+151u*j)%384u;
 }
+fn early_rank(i:u32,amount:f32)->u32 {
+    let sector_id=i%192u;
+    let a=FirstRise[sector_id].w;
+    let b=FirstRise[sector_id+192u].w;
+    if min(a,b)<=0. || a==b {return sheet_rank(i);}
+    let bias=.95*amount*tanh((b-a)/.296);
+    let rank=paired_departure(i/384u,128u,bias,i%384u>=192u);
+    // The old permutation can swap the early and late halves of a
+    // ring. If the same side owns both events that reverses two
+    // strata. Keep the permutation of pairs and order within each.
+    let ring=384u*(rank/2u);
+    let offset=(197u*sector_id+151u*(rank/2u))%192u;
+    return ring+offset+192u*(rank%2u);
+}
 fn from_sheet(i:u32,start:f32,phase:f32,front:vec4f)->Launch {
     let k=hash_u(i+187881u);
     let theta=TAU*(f32(i%384u)+.5+.72*(rnd(k)-.5))/384.;

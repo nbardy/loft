@@ -16,7 +16,7 @@ function noise(x,y,z){
  const row=(b,c)=>mix(lattice(i,b,c),lattice(i+1,b,c),u)
  return mix(mix(row(j,k),row(j+1,k),v),mix(row(j,k+1),row(j+1,k+1),v),w)
 }
-function dune(x,z){
+export function dune(x,z){
  const lee=z+.22*x+5.5*Math.sin(.064*x)+5*noise(x*.045,z*.045,2.8)
  const far=smooth((Math.hypot(x,z)-16)/56)
  const swell=Math.sin(.148*lee)+.34*Math.sin(.296*lee-.65)+.12*Math.sin(.444*lee-1.2)

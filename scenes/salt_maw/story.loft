@@ -325,6 +325,9 @@ param throw_m: f = 23.5 in 2..30
 param tear: f = 0.78 in 0..1.5
 param fines: f = 0.126 in 0..1
 fn sheet_launch() -> v4 { [curtain,throw_m,tear,fines] }
+# Couple release around the rim to its first crossing of the moving bed.
+param sheet_lead: f = 0 in 0..1
+fn surge() -> v4 { [sheet_lead,0,0,0] }
 # Portion of the curtain that breaks free and its terminal fall speed.
 param winnow: f = 0 in 0..1
 param settle_mps: f = 6.7 in 4..12
@@ -492,12 +495,12 @@ schedule Main {
       flex: flex,profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",dentition: dentition)
   }
   inertial_follow(3,313,24)
-  table(FlightStamp,row: Setting,capacity: 27)
+  table(FlightStamp,row: Setting,capacity: 28)
   table(LandingGrid,row: PrintRow,capacity: 961849)
   table(Flights,row: Ejection,capacity: 147456)
   pass wind_changed reads [FrameUniform] writes [FlightStamp] {
     dispatch("weather_key.wgsl","mark",1,pump: pump,roll: arch_motion,puncture: puncture,capture: capture_layer,intake: intake,stance: planting,sheet: sheet_launch,separation: separation,coating: coating,contact: contact_scale,domain: domain,weather: weather,rest: rest_pose,rig: rig,dive: dive,push: push,proportions: proportions,body: body,bands: bands,contour: contour,flex: flex,replacement: replacement,
-      stage: stage,valves: valves,form: build_form,character: character,wear: erosion,profiles: profiles,structure: structure,hood: hood,flight: flight,dentition: dentition,mixing: blend_beds)
+      stage: stage,valves: valves,form: build_form,character: character,wear: erosion,profiles: profiles,structure: structure,hood: hood,flight: flight,dentition: dentition,mixing: blend_beds,surge: surge)
   }
   pass empty_grid reads [FrameUniform,FlightStamp] writes [LandingGrid] {
     dispatch("clear_landings.wgsl","clear_landings",7515)
@@ -514,8 +517,16 @@ schedule Main {
     dispatch("runnels.wgsl","drain",768,coating: coating,seed: "runnel_seed.wgsl",runoff: "../../stdlib/physics/sand_runoff.wgsl",
       noise: "../../stdlib/noise/value3.wgsl")
   }
-  pass launch_sand reads [FrameUniform,FlightStamp,BurrowSpine,SandHistory,SpringLag,Runnels] writes [Flights,LandingGrid] {
-    dispatch("launch.wgsl","eject",2304,landing: "landing.wgsl",sheet: sheet_launch,fan: "fan.wgsl",
+  table(Outcrop,row: Mote,capacity: 1152)
+  table(FirstRise,row: Setting,capacity: 384)
+  pass first_contact reads [FrameUniform,FlightStamp,RunoffSurface,SandHistory] writes [Outcrop] {
+    dispatch("rise.wgsl","observe",18,sample: "../../stdlib/physics/sand_sample.wgsl",deposit: "deposit.wgsl",noise: "../../stdlib/noise/value3.wgsl")
+  }
+  pass front_speed reads [FrameUniform,FlightStamp,Outcrop] writes [FirstRise] {
+    dispatch("arrival.wgsl","average",6)
+  }
+  pass launch_sand reads [FrameUniform,FlightStamp,BurrowSpine,SandHistory,SpringLag,Runnels,FirstRise] writes [Flights,LandingGrid] {
+    dispatch("launch.wgsl","eject",2304,landing: "landing.wgsl",sheet: sheet_launch,fan: "fan.wgsl",release: "../../stdlib/physics/sand_release.wgsl",
       coating: coating,seed: "runnel_seed.wgsl",ride: "ride.wgsl",runoff: "../../stdlib/physics/sand_runoff.wgsl",
       separation: separation,disperse: "disperse.wgsl",drag: "../../stdlib/physics/sand_drag.wgsl",
       ballistic: "../../stdlib/physics/sand_curtain.wgsl",character: character,wear: erosion,form: build_form,valves: valves,stage: stage,dive: dive,

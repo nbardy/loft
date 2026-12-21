@@ -23,6 +23,7 @@ fn dentition()->vec4f{return {{DENTITION}}();}
 {{SCORE}}
 @group(1) @binding(5) var<storage,read> SpringLag:array<SpringSample>;
 @group(1) @binding(6) var<storage,read> Runnels:array<u32>;
+@group(1) @binding(7) var<storage,read> FirstRise:array<vec4f>;
 fn flex_settings()->vec4f{return {{FLEX}}();}
 {{LAG}}
 {{RUGAE}}
@@ -43,6 +44,7 @@ fn separation()->vec2f{return {{SEPARATION}}();}
 
 struct Launch { p:vec3f, v:vec3f, time:f32, kind:f32 }
 {{BALLISTIC}}
+{{RELEASE}}
 {{FAN}}
 fn from_vent(i:u32,start:f32,kind:f32)->Launch {
     let k=hash_u(i+191u);
@@ -157,7 +159,13 @@ fn from_impact(i:u32,t:f32)->Launch {
     let rank=select((i*5999u)%49152u,sheet_rank(i),!little && front.x>0.);
     let u=(f32(rank)+.5)/49152.;
     let q=.5-sin(asin(1.-2.*u)/3.);
-    let depart=select(1.+1.28*q,6.72+1.36*q,impact_slot);
+    var depart=select(1.+1.28*q,6.72+1.36*q,impact_slot);
+    if !little && front.x>0. && FlightStamp[27].x>0. {
+        // Retain q for the original stratum's position and velocity.
+        // Redating part of a mixed vent alone would duplicate ranks.
+        let u2=(f32(early_rank(i,FlightStamp[27].x))+.5)/49152.;
+        depart=1.+1.28*(.5-sin(asin(1.-2.*u2)/3.));
+    }
     let wind={{WEATHER}}().xy;
     let drift=vec3f(wind.x,0,wind.y);
     var packet:Launch;

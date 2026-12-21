@@ -2127,3 +2127,28 @@ const lamp82=[['presshead',print82,3.924],['pressrise',crest82,2.391],['presslip
 for(const [dir,p,t] of lamp82)plan(dir,plates82.flatMap((name,stock)=>[-.65,0,.65].map(exposure=>[
  name+'  /  '+exposure+' EV',{...p,stock,exposure,strength:1},t])),'818x877')
 plan('terra',embers82.map(([label,p,t])=>[label,{...p,stock:12},t]),'967x995')
+
+const ascent83={...crest82,...ink81,pleat_m:.488,slack_m:1.135,branches:.9,sheet_lead:1,paddle:.427,pad_stops:4,
+ pad_width_m:2.684,pad_shift_m:-2.61,pad_depth_m:6.69,blush:3.339}
+const tempo83=[1.257,1.399,1.538,1.729,1.981,2.267,2.622,3.051]
+const swings83=[0,.27,.51,.79,1]
+const aerial83={...ascent83,mount:4,mark_x:1.23,mark_z:1.1,mark_y:3.8,eye_m:-1,tripod_m:-1,pan:0,rise:0,
+ yaw:.114,elevation:1.481,height:49.553,focal_mm:58.2,dust_path_m:4.81,stock:8,sun:.749,altitude:.42,ejecta:.856}
+const hollow83={...ascent83,yaw:-1.052,mark_x:.718,mark_y:9.718,mark_z:.41,eye_m:3.86,tripod_m:2.147,
+ height:25.372,focal_mm:36,foredune:.286,altitude:.254,sun:.889,stock:12}
+plan('azimuth',tempo83.slice(0,6).flatMap(t=>swings83.map(sheet_lead=>[
+ t+' s   /   '+sheet_lead,{...aerial83,sheet_lead},t])),'704x695')
+plan('retime',tempo83.flatMap(t=>[0,.55,1].map(sheet_lead=>[
+ t+' s   /   '+sheet_lead,{...hollow83,sheet_lead},t])),'1062x604')
+plan('leeway',[-2.751,-2.141,-1.529,-.814,-.147,.941].flatMap(yaw=>[0,1].flatMap(sheet_lead=>
+ [1.549,1.83,2.215].map(t=>[Math.round(57.296*yaw)+' deg   /   '+t+' s   /   '+sheet_lead,
+ {...hollow83,yaw,sun:yaw+.654,sheet_lead,height:28.08,mark_y:10.184,eye_m:7.33},t]))),'845x545')
+logTables('leadproof',{...ascent83,...silhouette47},[
+ ['First',{sheet_lead:0},1.712,'Flights FirstRise'],
+ ['Main',{},1.712,'RunoffSurface SandHistory Outcrop FirstRise Flights LandingGrid'],
+ ['Eye',{yaw:-1.711,stock:3},2.973,'FirstRise Flights'],
+ ['Dry',{drainage:0},2.036,'Outcrop FirstRise'],
+ ['Twist',{pack:.227,roll:-1.09},1.871,'FirstRise Flights'],
+ ['Again',{},1.815,'FirstRise Flights LandingGrid'],
+ ['Partial',{curtain:.61,sheet_lead:.77},2.976,'FirstRise Flights LandingGrid']
+],'264x164')
