@@ -19,10 +19,15 @@ function level(x,y,l){
  }
  const a=w*x-l.roll,b=noise(24,31,3),t=noise(85,66,7),e=noise(49,94,13)
  const {q,shift,r}=wave(x,y,l)
- const traverse=y+l.pleat_slope*sin(a)/w+.22*sin(3*a+.21*y)+.23*b+.047*t+l.slack_m*(1-cos(3*(a-.176)))
+ const d=1-cos(3*(a-.176))
+ const p=Math.min(1,Math.max(0,(y-15)/2.1)),blend=p*p*(3-2*p)
+ // The original sweeps predate the longitudinal profile.
+ const ease=blend*(l.fold_ease_m??0)*d/(1+2*d)
+ const add=blend*(l.deep_branches??0)
+ const traverse=y+l.pleat_slope*sin(a)/w+.22*sin(3*a+.21*y)+.23*b+.047*t+l.slack_m*d-ease
  const branch=128*w*x-2.18*y+2.97*b+1.67*e
  const twig=1-l.forks+l.forks*(.13+1.1*(.5+.5*cos(q+.81))**2)
  return r*(.78+.52*e+.19*t)*cos(PI*traverse/l.pleat_m+.5*shift)**6+
-    twig*l.branches*(.39+.52*t-.24*e)*cos(branch/2)**6
+    twig*(l.branches+add)*(.39+.52*t-.24*e)*cos(branch/2)**6
 }
 export {C,wave,level}

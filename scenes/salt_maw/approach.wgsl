@@ -19,6 +19,7 @@ fn hood_settings()->vec4f{return {{HOOD}}();}
 fn structure()->vec4f{return {{STRUCTURE}}();}
 fn generation()->vec4f{return {{REPLACEMENT}}();}
 fn dentition()->vec4f{return {{DENTITION}}();}
+fn shelf_lag(q:f32,n:vec3f,t:f32)->f32{return 0.;}
 fn follow_tip(q:f32,s:f32,edge:f32,open:f32,axis:vec3f,t:f32)->vec3f{return vec3f(0);}
 fn body_settings()->vec4f{return {{BODY}}();}
 fn ring_settings()->vec2f{return {{BANDS}}();}

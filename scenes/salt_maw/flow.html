@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Salt Maw · A mouthful of sand</title>
+<style>
+:root{color-scheme:dark;--ink:#191510;--paper:#f7e6c8;--soft:#d7bfa6;--rust:#ff995f;--rule:#544337;--a:#ff8859;--b:#77d0cd;--c:#e6c899}
+*{box-sizing:border-box}
+body{margin:auto;background:var(--ink);color:var(--paper);font:17px/1.44 'Avenir Next',Arial,sans-serif;width:min(94%,1720px)}
+a{color:inherit;text-underline-offset:.22em}a:hover{color:var(--rust)}
+button,select,input{font:inherit;min-width:0}button,select{padding:8px 13px;color:inherit;background:#241e18;border:1px solid #79604a;min-height:42px;border-radius:2px;font-size:15px;max-width:100%}
+button,input,select,#bank{cursor:pointer}
+button:hover,#wide[aria-pressed=true]{border-color:var(--paper)}
+button:focus-visible,input:focus-visible,a:focus-visible,select:focus-visible,#bank:focus-visible{outline:2px solid var(--rust);outline-offset:2px}
+[hidden]{display:none!important}
+b,small,header,footer a{font-size:12px;letter-spacing:.13em;text-transform:uppercase;font-weight:600}
+header,footer,.line,#controls,.actions,#branches{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,footer,.line{justify-content:space-between}
+header,footer{padding:18px 0}
+header{border-bottom:1px solid var(--rule)}
+header a{text-decoration:none}
+header a:first-child,b{color:var(--rust)}
+header a:first-child{margin-right:auto}
+h1,h2{font:normal clamp(43px,5.3vw,90px)/1.06 Baskerville,Georgia,serif;margin:0}
+h2{font-size:clamp(32px,2.9vw,48px)}
+#head{padding:24px 0;align-items:flex-end}
+#head p{max-width:52ch;margin:0 0 5px;flex:1 1 330px}
+p,small{color:var(--soft)}
+#controls{border-block:1px solid var(--rule);padding:12px 0;gap:10px}
+#play{background:#efd3a9;color:#1d150f;min-width:88px}
+#time{height:39px;accent-color:var(--rust);min-width:90px;flex:1}
+#clock{font:21px ui-monospace,Menlo,monospace;white-space:nowrap}
+#windows{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(300px,.81fr);gap:24px;margin-top:16px}
+figure{margin:0;min-width:0}
+figure>.line{min-height:45px;gap:6px;padding:3px 0}
+#wide{min-height:32px;padding:3px 9px;font-size:13px}
+canvas,video,#still{display:block;width:100%;max-width:100%}
+canvas{aspect-ratio:4/3;background:#ebd7b8;touch-action:manipulation}
+figcaption,#cut{font-size:14px;color:var(--soft);margin-top:8px}
+video,#still{aspect-ratio:16/9;background:#0f0d0a;object-fit:contain}
+#branches{gap:6px;justify-content:space-between;margin:10px 0}
+#branches button{flex:1;padding:7px 5px;background:none;min-width:69px;font-weight:600}
+#branches button[aria-pressed=true]{border-color:currentColor;background:#30251b}
+#branches button:nth-child(1){color:var(--a)}#branches button:nth-child(2){color:var(--b)}#branches button:nth-child(3){color:var(--c)}
+#branches span{display:block;font-size:12px;color:var(--soft);font-weight:400}
+#readout{border-block:1px solid var(--rule);padding:19px 0;margin:22px 0}
+#measure{display:flex;gap:0;height:10px;margin-bottom:13px;background:var(--rule)}
+#measure span:nth-child(1){background:#957b62}#measure span:nth-child(2){background:#e99a4f}#measure span:nth-child(3){background:#da5635}#measure span:nth-child(4){background:#ebd4b2}
+#counts{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+#counts div{font-size:14px;color:var(--soft)}
+#counts div:nth-child(2) small{color:#e99a4f}#counts div:nth-child(3) small{color:#fd815c}
+#counts output{display:block;color:var(--paper);font:normal clamp(30px,3vw,45px)/1.15 Georgia,serif;font-variant-numeric:tabular-nums;margin:4px 0}
+#packet{display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.6fr);align-items:center;gap:20px;margin:19px 0}
+#packet p{margin:8px 0 0;font-size:16px}
+#packet h2{overflow-wrap:anywhere}
+.actions{gap:8px;margin:8px 0}
+.actions:first-child button{flex:1;min-width:105px;text-align:left}
+.actions button span{display:block;font-size:14px;margin-top:2px;color:var(--rust)}
+#share{font-size:14px;color:var(--soft);overflow-wrap:anywhere}
+details{border-block:1px solid var(--rule);padding:16px 0}
+summary{cursor:pointer;color:var(--rust)}
+details p{max-width:92ch;font-size:16px}
+footer{font-size:14px;color:var(--soft)}
+@media(max-width:1150px){#windows{grid-template-columns:repeat(2,minmax(0,1fr))}#film{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 24px;align-items:center}#film>.line{grid-column:1/-1;min-height:26px}#head{padding:17px 0}#head p{font-size:16px}}
+@media(max-width:740px){
+ body{width:92%}header,footer{gap:12px;padding:14px 0}header a,small,b,footer a{font-size:11px}
+ #windows{grid-template-columns:minmax(0,1fr);gap:14px;margin-top:10px}
+ #head{display:block}#head p{margin:10px 0 0}
+ #film{display:block}
+ #controls{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:6px}
+ #time{grid-row:1;grid-column:1/-1;width:100%;min-width:0;margin:0}#clock{font-size:17px}
+ #play{min-width:80px}#camera{grid-column:1/-1}
+ #counts{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+ #counts output{font-size:24px}
+ #packet{display:block}
+ #packet p{font-size:15px}#controls select,button{padding:7px 9px;font-size:14px}
+ header a:last-child{display:none}#readout{padding:14px 0;margin-top:16px}
+ .actions:first-child button{min-width:84px}
+}
+@media print{
+ :root{color-scheme:light;--ink:white;--paper:#2e2118;--soft:#614935;--rust:#872d17;--rule:#ad8c6b}
+ @page{size:landscape;margin:12mm}
+ header,footer,#controls button,#controls select,#time,.actions:last-of-type,details,#film,#wide,#share{display:none}
+ #head{padding:8px 0}#head h1{font-size:33px}#head p{font-size:13px}
+ #windows{grid-template-columns:1fr 1fr;margin-top:0}canvas{max-height:40vh;object-fit:contain}
+ #counts{grid-template-columns:repeat(4,1fr)}#counts output{font-size:23px}
+ #counts div:nth-child(2) small{color:#954a0e}#counts div:nth-child(3) small{color:#9c3017}
+ #controls{padding:4px 0}#readout{padding:8px 0;margin:10px 0}#packet{margin:8px 0}
+ .actions button{background:transparent;color:var(--paper)}#packet p,figcaption{font-size:12px}
+}
+@media screen and (max-width:740px) and (min-height:600px){
+ #controls{position:sticky;top:0;background:var(--ink);z-index:2;padding:6px 0}
+ #time{height:30px}
+}
+</style>
+<header><a href="trail.html">← Salt Maw &nbsp; / &nbsp; Studio trail</a><a href="cutting.html#shot=10">Through the jaw ↗</a><a href="index.html#sand">The moving bank ↗</a></header>
+<main>
+<div id="head" class="line"><h1>A mouthful of sand</h1><p>The three gaps in the jaw divide the flow. Pick a starting point on the bank to follow a packet, or play the whole swallow.</p></div>
+<div id="controls">
+ <button id="play" type="button">Play</button>
+ <output id="clock" for="time">8.924 s</output>
+ <input type="range" id="time" aria-label="Time in the feeding study" min="7" max="12" step=".001" value="8.924">
+ <select id="rate" aria-label="Speed of playback"><option value=".25">Quarter speed</option><option value=".5" selected>Half speed</option><option value="1">Full speed</option></select>
+ <select id="camera" aria-label="Camera take"></select>
+</div>
+<div id="windows">
+<figure>
+ <div class="line"><b>01 &nbsp; / &nbsp; On the bank</b><button id="wide" aria-pressed="false">All sources</button></div>
+ <canvas width="960" height="720" id="bank" tabindex="0" aria-label="Plan of the bank. Press the arrows to step between nearby starting points."></canvas>
+ <figcaption>From above. Pale marks are the starting points. The colours show which gap each packet is heading for.</figcaption>
+</figure>
+<figure>
+ <div class="line"><b>02 &nbsp; / &nbsp; Through the throat</b><small>16 m</small></div>
+ <canvas width="960" height="720" id="throat" aria-label="Side projection of three streams and the measured gates"></canvas>
+ <figcaption>From the side. The rings show the available space around the three paths. The white line follows the selected packet in time.</figcaption>
+</figure>
+<figure id="film">
+ <div class="line"><b>03 &nbsp; / &nbsp; In the picture</b><a id="open" href="cutting.html#shot=10">Open ↗</a></div>
+ <div><video muted playsinline preload="auto" id="movie" aria-label="Feeding performance at the selected instant"></video><img id="still" alt="Matching film study" hidden></div>
+ <div><div id="cut"></div>
+ <div id="branches"><button>First<span></span></button><button>Second<span></span></button><button>Third<span></span></button></div>
+ <figcaption>Choose a gap to follow a different packet. The numbers count moving packets. Each represents 15.87 litres.</figcaption></div>
+</figure>
+</div>
+<section id="readout" aria-label="Volume by stage">
+ <div id="measure" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+ <div id="counts">
+ <div><small>On the bank</small><output></output><span></span></div>
+ <div><small>Approaching</small><output></output><span></span></div>
+ <div><small>In the throat</small><output></output><span></span></div>
+ <div><small>Passed through</small><output></output><span></span></div>
+ </div>
+</section>
+<section id="packet">
+ <div><h2 id="id">One packet</h2><p id="position"></p></div>
+ <div><div class="actions">
+   <button id="begin">Lift<span></span></button><button id="entry">Entrance<span></span></button><button id="exit">Last ring<span></span></button>
+ </div>
+ <div class="actions">
+   <button id="ride">Play this path</button><button id="copy">Copy link</button><button id="trace">Save path CSV</button><button id="print">Print view</button>
+ </div><output id="share"></output></div>
+</section>
+<details>
+ <summary>How to read the two views</summary>
+ <p>Loft took 780 m³ of sand from the bank in 49,152 equal packets. The first view follows horizontal motion until a packet crosses the entrance. The other view looks at the final sixteen metres of its measured travel. At 19.2 metres per second along the channel that takes five sixths of a second. Height on the bank is omitted because the moving bed is outside these two records.</p>
+ <p>The gates come from measurements of the three paths every half metre and every 1/24 second. Their rings show available travel around the centre of the moving passage. They leave clearance for teeth, bending tissue and motion between samples. They do not outline the skin.</p>
+ <p>The diagrams use the feeding simulation from the edited film. The wide shot uses the same release addresses and times, with an earlier response of the ground and spray. The clock above measures time in the scene. The film frame lands on the nearest recorded exposure.</p>
+ <p>The dots stand for packets. The volume readouts count all of them, including those outside the crop. Each stage is rounded separately. Use the arrow keys on the bank to select a nearby source. The three time buttons jump to the important points along its path.</p>
+ <a href="trail.html#note184">Read the measurement notes ↗</a>
+</details>
+</main>
+<footer><span>Loft &nbsp; / &nbsp; Sand motion study</span><a href="motion/movement.html#take=draught&amp;frame=215">Follow the body ↗</a></footer>
+<script>/* SAMPLES */</script>
+<script>/* VIEW */</script>
+<script>mount(/* DATA */)</script>
+</html>

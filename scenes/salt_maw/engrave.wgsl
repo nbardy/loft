@@ -2,9 +2,25 @@
 fn chart_line(p:f32,w:f32)->f32 {
     return line_screen(p,vec2f(dpdx(p),dpdy(p)),w);
 }
+// A seating height in the tooth's own chart cannot tell which side
+// of a nearby crease the eye sees. Query the first wall on this ray
+// beyond the cut. Only fragments on a crown need this second query.
+fn cut_wall(f:Fragment,c:Camera,section:f32,datum:f32)->bool {
+    let res=vec2f(frame.size.xy);
+    let uv=(f.clip.xy-.5*res)*vec2f(1.,-1.)/res.y;
+    let ray=camera_ray(c,uv);
+    let eye=camera_origin(c);
+    let near=max(c.near,c.h*c.focal-section)/dot(-c.back,ray);
+    let hit=intersectMesh(eye,ray,near,2048.,false);
+    if hit.tri==0u || eye.y+hit.t*ray.y<datum {return false;}
+    let p=bitcast<vec3f>(bvhRow(hit.tri).xyz);
+    let u=bitcast<vec3f>(bvhRow(hit.tri+1u).xyz)-p;
+    let v=bitcast<vec3f>(bvhRow(hit.tri+2u).xyz)-p;
+    return dot(ray,cross(v,u))>0.;
+}
 // First two channels are ink coverage and the tissue number. The third
 // holds wash density. Store metric distance so a rim can end at the cut.
-fn engrave(f:Fragment,c:Camera,n:vec3f,view:vec3f)->vec4f {
+fn engrave(f:Fragment,c:Camera,n:vec3f,view:vec3f,front:bool)->vec4f {
     let settings={{DRAWING}}();
     let pitch_m=settings.x;
     let pos=f.pos.xyz;
@@ -50,7 +66,17 @@ fn engrave(f:Fragment,c:Camera,n:vec3f,view:vec3f)->vec4f {
     let cut_line=chart_line(dot(plane,vec2f(.738,.675))/(.76*pitch_m),.38);
     let cut_cross=chart_line(dot(plane,vec2f(-.49,.871))/(2.77*pitch_m),.17);
     if pos.y<settings.w || offset>settings.z {discard;}
-    let cut=settings.z<99. && dot(n,view)<0. && !crown;
+    // An open crown extends under the gum at all four margins. Even
+    // its outward side can precede the cut wall when seen from below.
+    if crown && channel_id()==86. {discard;}
+    if crown && settings.z<99. {
+        // A folded plate can embed its free edge as well as its root.
+        // Check the immediate socket before testing a farther fold.
+        if tooth_support(f).thickness<=.0001 || cut_wall(f,c,settings.z,settings.w) {discard;}
+    }
+    // The chart uses cross(dy,dx) as its outward normal, the opposite
+    // of the raster winding. A front-facing triangle is an exit.
+    let cut=settings.z<99. && front && !crown;
     let family=select(.28*inside+.13*lip,.63,crown);
     if cut {
        return vec4f(cut_line+.74*cut_cross*(1.-cut_line),1.,.34,c.h*c.focal-settings.z);

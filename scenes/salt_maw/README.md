@@ -1,12 +1,30 @@
 # Salt Maw
 
+[Over the ridge](cutting.html) is the 38-second edit. Six stills per shot let you follow the entire storyboard, compare the earlier camera pass and open the nearest 3D pose. The film button plays the contiguous verified footage. The measurements refer to the chosen camera at the indicated sample. The two sequence clocks part company when time cuts back to the rise at shot 13.
+
 [Direction](NORTH_STAR.md) · [Studio journal](RESEARCH.md)
 
 ## Looking at the work
 
+[A minute in the studio](progress.html) follows thirty pictures from the clay model to the current portrait. Press **Play** or use the arrow keys. Switch to **All artboards** for one key frame per plate. **Working tests** covers the smaller experiments. The browser address keeps the selected picture.
+
+[Watch the mouth change](progress.html#portrait=velour&part=face) holds the camera at 3.924 seconds. Pick the hook, the fold of red, all three tongues, the shoulder, the dune or the full picture. **Show previous** puts the preceding print into exactly the same crop. **Compare settings** opens a wipe between the two originals. The camera and clock are fixed, and the pose of the animal can still change with the sculpt.
+
+[Follow the sand](flow.html) from any point on the bank through the sixteen metres measured inside the mouth. The first diagram shows the plan, the second the side view. **Save path CSV** samples the selected trajectory at least 120 times a second. Elevation is available from the entrance onward. The first and last samples of each stage use the actual crossing times. **All sources** shows the entire feeding area. The counters always include the full 780 m³.
+
+[Follow the two showers](spray.html#packet=16911&t=2.25) through the first eruption and the dive. Pick an airborne point or type a number between 1 and 147,456. **See an impact** goes to the moment when the moving shoulder strikes the sand. The dashed line keeps gravity and air drag and removes the deflection from the animal. **Both banks** opens the view. The drawing counts all flights even where the film hides them. **Save CSV** includes both paths and the first recorded strike. **Save print** keeps a 1500 × 900 WebP.
+
+[Inside the lip](anatomy.html#cut=25) takes half-metre cuts through the quiet pose. Turn on **Find teeth** to see which enamel remains in view. Choose **Isolate cut** for just the tissue the plane has reached. The callipers measure between two points on the cut, including any intervening air. Their positions and the selected plane travel with **Copy view**. Print the page in landscape to keep one plate and the scale.
+
 For a single file to carry away, use [the offline edition](review.html). It holds the films, turning points, print selection, reduced artboards and test sheets, journal and direction. Use the arrow keys to follow a series and Shift with the arrows to move a chapter at a time. The offline edition is a snapshot. The local results trail below also shows the latest verified frame and capture count while a film is being made.
 
 Start in [the results trail](trail.html) in the finished atlas. The first screen has the films, current portrait and latest decision. **Study trail** contains every mounted sheet. The key frame opens the original images in sequence. Left and right step through the exposures. Add Shift to change sheets. Choose **First to last** to start with the clay. **Working tests** includes unmounted sets with image receipts, including diagnostic masks that carry encoded numbers in their colours. **Turning points** follows a selection of decisions from the open cup through the view of the disappearing animal.
+
+Use [the study wall](trail.html#wall) to see the whole sequence from the first sheet. Slide **Picture size** to change its scale. Point or use the arrow keys to read the caption. Open a picture to see its full series. Closing the study returns you to its place in the wall. All the usual filters work, including **Working tests**.
+
+[By the hour](trail.html#hours) groups sets by the file time of the last picture on the sheet in Seoul. Reprinted pictures can move an early plate into a later hour. The date stays on the link when you select a time and then open a frame. The strip responds to subject and search filters. During a new colour or form study the first picture and latest complete WebP can appear together above the trail. Captures become part of the permanent index after the whole study has a receipt.
+
+Choose **Keep frame** in any study, then **My picks**. The browser remembers the original files, so a working test can become a numbered plate without losing its place. Compare two numbered frames, print the selection, or copy a list of frame references. **Save settings** downloads a JSON file with the selected exposures. The picks belong to this browser. Moving the folder can change which local settings are available.
 
 Each published revision has a small stamp beside the trail. The page checks it when you return and once a minute while visible. A notice lets you load new work without interrupting a film. **Mark through** remembers your place in this browser. The count includes numbered plates. The working tests are listed separately. **Copy link** keeps the exact set and frame, along with the search and filter. The HTML works from local disk with its sibling files. The selected cameras are also available as [text](TRAIL.md) and [JSON](trail.json).
 
@@ -43,6 +61,8 @@ Each exposure plan records the originating set, dimensions, time and live values
 
 ## The engine
 
+The arc under the jaw is a separate movement. In the fitted burrow schedule, call `burrow_swing` after transport. Provide the start and end stations in metres and a signed angle in radians as a function of time, leading length and the local window. Both ends stay fixed. See `swing_profile.mjs` for the independent construction, `shoulder.mjs` for the cameras and `check_swing.mjs` for the measurements.
+
 The animal, cameras and all named effects live in authored Loft modules and WGSL. There is no sandworm dispatch in the Rust runner.
 
 | Place | Role |
@@ -74,6 +94,7 @@ Lengths without another unit are in metres, time in seconds and angles in radian
 | Live action | `action=1` feeds. `action=3` dives. `action=2` uses the earlier edited camera. `skiffs` sets the scale witnesses. |
 | Bed | `sand`, `curtain`, `throw_m`, `wind_x`, `wind_z`, `winnow`, `settle_mps`, `cling`, `carry`, `glide`, `siphon`, `throat_mps` |
 | Light | `sun`, `altitude`, `exchange`, `return_gain`, `blush`, `sun_disc`, `stratus_tau`, `dust`, `dust_path_m`, `dust_height_m` |
+| Dry film | `dust_coat` sets optical density after a rise. `shed_s` sets the decay time. `flag_stops` and `sand_return` control the light across the exposed mantle. Use `bank_gain` and `bank_height_m` for reflected light on the whole slope. |
 | Camera | `yaw`, `elevation`, `height` at focus, `pan` and `rise` in frame heights, `focal_mm`, `eye_m`, `tripod_m`, `closeup`, `aperture_mm` |
 | Mount | 0 orbit, 1 skin chart, 2 tooth chart, 3 terrain chart, 4 world point, 5 inside neck, 6 tracked grain. Use `mark_x`, `mark_y`, `mark_z` as described in `story.loft`. |
 | Print | `stock`, `exposure` in stops, `strength`, `diffusion`, `grain`, `edition` for continuous tone, cut or monochrome |
@@ -127,3 +148,51 @@ agent-build --light --cpu-cores 2 uv run --script "$s/score.py" mux draught desc
 `film.sh` requests its own GPU slots. Its AV1 segments are joined without a second video compression. `encode.sh` decodes the joined movie, and the geometry checks reopen the ordered camera measurements. The sound mix uses stereo 48 kHz audio. The recorded pressure responses describe the lower register. The upper breath and abrasive impacts are synthesis, guided by the measured trajectories, pressure and flow.
 
 The edited atlas is a record of multiple revisions. `publish.mjs` expects the retained pictures, manifests, proofs and mounted sheets. A fresh sheet works on its own. It does not require regenerating this entire archive.
+
+## Make the edited film
+
+The two complete movement studies and the measured impulse responses above supply the body and sound of the edited film. Capture the action tables at the new throw height. Use a separate output directory for a new edition. The saved negative in an existing edition is pinned to the camera path, scene and library it started with.
+
+```sh
+agent-build --sim --cpu-cores 2 node "$s/movement_pack.mjs" draught descent
+node "$s/ridge.mjs" clock
+tools/gpu_lock.sh --gpu-burst --gpu-util 40 --cpu-cores 2 --max-minutes 5 "Measure both actions" node "$s/render.mjs" cinemaproof
+agent-build --light --cpu-cores 1 node "$s/mass_track.mjs" cinemaproof
+agent-build --light --cpu-cores 1 node "$s/contact_score.mjs" cinemaproof
+node "$s/ridge.mjs" film
+node "$s/reels.mjs" overbank plan
+node "$s/reels.mjs" overbank capture
+agent-build --sim --cpu-cores 2 uv run --script "$s/score.py" edit overbank
+agent-build --light --cpu-cores 2 uv run --script "$s/score.py" mux overbank
+```
+
+The capture requests a slot per batch. Continue an interrupted capture with the same capture command. It starts with the first missing half-second of film.
+
+## Read a cut through the jaw
+
+With the original study plans for `intaglio`, `redcut`, `underprint` and `clasp` in the output directory, run `node "$s/sections_ink.mjs"`. Render `platecore` for the paired ochre and blue drawings. Render `sectionstable` for the lossless comparison and run `node "$s/check_sections.mjs"` to compare the wall with the teeth in place and removed. Pass `sectionstable sectionray` to compare counts against the archived intermediate edition as well. The first 21 views are shared. The final eleven test different angles.
+
+## Reopen the plates for the book
+
+`node "$s/field_camera.mjs"` specifies the twelve film views in `bookfront bookfall` plus `reliefink gumlight satiny umberbank`. Render with the usual GPU wrapper. Run `node "$s/check_field_camera.mjs" bookfront bookfall` against the original dailies and their measured bounds. Nine pupil records in the new exposure are stored with each still. The central record should recover the original gate. The art book uses the original high resolution renders where available. See `folio.py` for the placement of every photograph and the drawing of the movement charts.
+
+## Follow the rolling lip and the new enamel
+
+Open `trail.html#step33` to look over the edge of the mouth. The matched portrait at `progress.html#portrait=upturn&part=face` also shows the change from the earlier roll. The settings in the study drawer can be saved with the source frame.
+
+Starting from the mounted studies, run `node "$s/hanging.mjs"` to specify the returning arch. Render `tiedproof` and the four sets `mooringproof{0,12,24,36}` in separate GPU reservations. Run `node "$s/check_hanging.mjs" sweep`. The shorter interval in the same turn is specified by `node "$s/strain.mjs"`. Its sets are `strainproof{0,13,26,39}` and its check is `node "$s/check_strain.mjs"`. Run `node "$s/hook.mjs"` after the first bridge cast. Render `hookproof` and `pivotproof` before `node "$s/check_hook.mjs"`. The visible sheets are `upturn` and `hookface`.
+
+For the light passing through the enamel, render the chart on the same adapter as the diagnostic views. It measures the conversion from a half-float colour attachment to each of the 256 output values.
+
+```sh
+s=scenes/salt_maw
+export OUT="${OUT:-$PWD/out/sandworm_atlas}"
+mkdir -p "$OUT/checks"
+node "$s/veneer.mjs"
+tools/gpu_lock.sh --gpu-burst --gpu-util 22 --cpu-cores 1 loft render tools/loft-verify/half_chart.loft --size 512x961 --out "$OUT/checks/half-chart.png"
+node tools/loft-verify/half_chart.mjs "$OUT/checks/half-chart.png" "$OUT/checks/half-chart.json"
+tools/gpu_lock.sh --gpu-burst --gpu-util 32 --cpu-cores 1 --max-minutes 5 "Check the enamel" node "$s/render.mjs" veneerproof corecast
+agent-build --light --cpu-cores 1 node "$s/check_veneer.mjs"
+```
+
+In the published study, compare `innerivory` and `succession`. The former holds the same tooth under each of five cameras. The latter advances the ages by a sixth of a cycle along each row.

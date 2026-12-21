@@ -1,7 +1,7 @@
 'use strict'
 ;(()=>{
 const $=id=>document.getElementById(id)
-const {dates,proofs,films,sound,prints,extra,papers,updated,version}=window.trailData
+const {dates,proofs,films,sound,prints,extra,papers,covers,updated,version}=window.trailData
 const {entries,exposures}=window.catalog
 const pretty=n=>n.toLocaleString('en-US')
 function element(tag,text,cls){
@@ -25,17 +25,13 @@ function date(ms,day=true){
 const file=(b,i)=>b.set+'/'+b.rows[i][0]
 const unit=b=>b.proof?'Test · '+b.set:'Plate '+b.number
 const count=a=>a.reduce((s,x)=>s+x.rows.length,0)
-const first=new Map(Object.entries({clay:1,combed:14,turnedge:13,hazebank:3,terra:8,aftersail0:6,beforegust0:17,oldorb:14,occluded:14,schism:8,presshead:37,lowfall:17,firstcut0:22,firstcut1:22,firstcut2:11,uneven:8,brighttooth0:24,brighttooth1:7,rush0:24,rush1:19,rush2:28,heatspot:20,knuckle:22,redvault:19}))
-for(const [set,index] of Object.entries({updraft:20,midflight:15,vaultfall:14,lamina0:18,lamina1:4}))first.set(set,index)
-for(const [set,index] of Object.entries({landshot0:18,landshot1:19,landshot2:22,clasp:11,bellylift:18,ripplefold:15,headarc:17}))first.set(set,index)
-for(const [set,index] of Object.entries({intaglio:1,redcut:9,silverpoint:11,underprint:7,breachcut0:25,breachcut1:11,dailies0:20,dailies1:21,dailies2:26}))first.set(set,index)
 for(const b of entries){
  ;[b.stamp,b.tags]=dates[b.set]
- b.cover=first.get(b.set)??Math.floor((b.rows.length-1)/2)
+ ;[b.cover,b.thumb]=covers[b.set]
 }
 for(const b of proofs){
  b.tags=['Working tests'];b.title=b.set.replace(/proof$/,' proof').replaceAll('-',' ')
- b.caption=b.rows[0][1];b.cover=0
+ b.caption=b.rows[0][1];[b.cover,b.thumb]=covers[b.set]
 }
 const all=[...entries,...proofs]
 const bySet=new Map(all.map(b=>[b.set,b]))
@@ -52,6 +48,11 @@ function video(i){
 films.forEach(({name},i)=>$('films').append(button(name,()=>video(i))))
 if(films.length)video(0)
 if(extra.includes('motion/movement.html'))$('jump').prepend(a('Move the anatomy ↗','motion/movement.html'))
+if(extra.includes('anatomy.html'))$('jump').prepend(a('Cut through the mouth ↗','anatomy.html'))
+if(extra.includes('flow.html'))$('jump').prepend(a('Follow a swallow ↗','flow.html'))
+if(extra.includes('spray.html'))$('jump').prepend(a('Trace the spray ↗','spray.html'))
+if(extra.includes('cutting.html'))$('films').after(a('Over the ridge   /   Play the 18 shots and compare the cuts ↗','cutting.html'))
+if(extra.includes('book.html'))$('jump').prepend(a('Read the book ↗','book.html'))
 for(const path of prints){
  const name=path.split('.')[0],el=a('',path)
  el.append(img(path,name),element('span',name+' ↗'));$('prints').append(el)
@@ -84,7 +85,7 @@ $('remember').onclick=()=>{
  try{localStorage.setItem(key,String(pin))}catch{$('remember').textContent='Saved for this visit'}
  onlyNew=false;markers();show()
 }
-$('unread').onclick=()=>{onlyNew=!onlyNew;kind='All';page=0;show()}
+$('unread').onclick=()=>{onlyNew=!onlyNew;hour='';kind='All';page=0;show()}
 $('fresh').onclick=()=>location.reload()
 // Read a tiny sibling file while the page is visible. Do not replace
 // the reader's frame, video time or selection when a new plate arrives.
@@ -92,8 +93,39 @@ let checking=false
 window.inTheCut={}
 const pending=['draught','descent','overbank'].filter(id=>!films.some(f=>f.key===id))
 const observed=new Map()
+// Show a complete WebP while the next study is being made. Its formal
+// place in the numbered series waits for the full receipt and review.
+const published=new Set([...entries,...proofs].map(b=>b.set))
+let lastSeen=0
+function printsInProgress(){
+ const el=element('script')
+ el.src='work-stills.js?at='+Date.now()
+ el.onerror=()=>el.remove()
+ el.onload=()=>{
+   el.remove()
+   const s=window.lastPrint
+   if(!s||s.at<=lastSeen||published.has(s.set))return
+   lastSeen=s.at
+   const bar=element('progress'),panel=element('article'),info=element('div')
+   bar.max=s.frames;bar.value=s.count;bar.setAttribute('aria-label',s.title+' photographed')
+   const image=a('',s.still)
+   image.append(img(s.still,s.title+' · '+(s.label||s.count)))
+   const status=s.count===s.frames?'Awaiting review':'Last still'
+   info.append(element('b',status+'   /   '+s.title),
+     element('span',s.count+' of '+s.frames+' exposures   ·   '+date(s.at)),bar)
+   if(s.label)info.append(element('span',s.label))
+   if(s.first!==s.still)info.append(a('First ↗',s.first),'   ·   ')
+   info.append(a('Latest original ↗',s.still))
+   panel.id='work-stills';panel.append(image,info)
+   if($(panel.id))$(panel.id).replaceWith(panel)
+   else $('work').append(panel)
+   $('work').hidden=false
+ }
+ document.head.append(el)
+}
 function footage(){
  if(document.hidden)return
+ printsInProgress()
  for(const key of pending){
    const el=element('script')
    el.src='work-'+key+'.js?at='+Date.now()
@@ -111,6 +143,7 @@ function footage(){
       element('span',pretty(f.count)+' of '+pretty(f.frames)+' frames captured'),bar,
       element('span',note+'Frame '+(f.index+1)+'   ·   '+date(f.at)))
      panel.id='work-'+key
+     if(f.preview&&extra.includes('cutting.html'))info.append(a('Play '+(f.prefix/24).toFixed(1)+' seconds and see the storyboard ↗','cutting.html'))
      panel.append(img(f.still,'Latest decoded frame from '+f.title),info)
      if($(panel.id))$(panel.id).replaceWith(panel)
      else $('work').append(panel)
@@ -121,8 +154,9 @@ function footage(){
 }
 footage()
 function edition(){
- if(checking||document.hidden||!$('notice').hidden)return
+ if(checking||document.hidden)return
  footage()
+ if(!$('notice').hidden)return
  const el=document.createElement('script')
  checking=true
  el.src='logbook-version.js?at='+Date.now()
@@ -141,14 +175,81 @@ function edition(){
 $('notice').onclick=()=>location.reload()
 document.addEventListener('visibilitychange',edition)
 setInterval(edition,60000)
+setInterval(()=>{if(!document.hidden)printsInProgress()},15000)
 markers()
 const controls=['order','layout','search']
+// Plate numbers are the order of the edit. Reprints sometimes place a
+// much earlier plate in a later hour. Group by the actual image time.
+const byHour=ms=>new Date(ms+9*3600000).toISOString().slice(0,13)
+for(const b of all)b.hour=byHour(b.stamp)
+const highlights=new Set([...document.querySelectorAll('section[id^="step"] figure a')].map(a=>a.getAttribute('href').split('/')[0]))
+const keys=[...new Set(all.map(b=>b.hour))].sort()
+let hour=''
+const cells=new Map()
+const dateLabel=k=>date(Date.parse(k+':00:00+09:00'))
+function chooseHour(k){
+ hour=k;page=0
+ show()
+ const node=cells.get(k)
+ if(node){node.focus({preventScroll:true});node.scrollIntoView({block:'nearest',inline:'center'})}
+}
+for(const k of keys){
+ const tile=button('',()=>chooseHour(k===hour?'':k))
+ tile.dataset.hour=k
+ const picture=new Image()
+ picture.loading='lazy';picture.alt=''
+ tile.append(picture,element('span',dateLabel(k)),element('span'))
+ tile.onkeydown=e=>{
+    if(!['ArrowLeft','ArrowRight'].includes(e.key))return
+    e.preventDefault()
+    const d=e.key==='ArrowLeft'?-1:1
+    for(let i=keys.indexOf(k)+d;i>=0&&i<keys.length;i+=d){
+       const target=cells.get(keys[i])
+       if(target.disabled)continue
+       target.focus({preventScroll:true});target.scrollIntoView({block:'nearest',inline:'nearest'});break
+    }
+ }
+ cells.set(k,tile);$('clock').append(tile)
+}
+function hours(list){
+ const buckets=new Map(keys.map(k=>[k,[]]))
+ for(const b of list)buckets.get(b.hour).push(b)
+ const noun=kind==='Working tests'?'test':'plate'
+ for(const [k,items] of buckets){
+    const cell=cells.get(k)
+    cell.disabled=!items.length&&k!==hour
+    cell.setAttribute('aria-pressed',String(k===hour))
+    const image=cell.firstElementChild
+    const best=items.find(b=>highlights.has(b.set))||items[Math.floor(items.length/2)]
+    if(best){
+       if(image.getAttribute('src')!==best.thumb)image.src=best.thumb
+    }else image.removeAttribute('src')
+    cell.lastElementChild.textContent=items.length+' '+noun+(items.length===1?'':'s')
+    cell.title=dateLabel(k)+' KST · '+pretty(count(items))+' frames'+(best?' · '+best.title:'')
+ }
+ $('summary').textContent=hour?dateLabel(hour)+' KST  ·  Change hour':'Browse by hour  ·  Seoul time'
+ $('anyHour').setAttribute('aria-pressed',String(!hour))
+ const active=keys.filter(k=>buckets.get(k).length)
+ for(const [id,k] of [['firstHour',active[0]],['lastHour',active.at(-1)]]){
+    $(id).disabled=!k
+    $(id).onclick=()=>chooseHour(k)
+ }
+}
+function alignHours(){
+ const tile=cells.get(hour)||[...cells.values()].findLast(c=>!c.disabled)
+ if(!tile)return
+ const strip=$('clock')
+ strip.scrollLeft=tile.offsetLeft-.5*(strip.clientWidth-tile.offsetWidth)
+}
+$('anyHour').onclick=()=>chooseHour('')
+$('hours').ontoggle=()=>{if($('hours').open)alignHours()}
 function route(b,i=0){
  const q=new URLSearchParams()
  if(b){q.set('set',b.set);q.set('frame',i+1)}
  if(kind!=='All')q.set('topic',kind)
+ if(hour)q.set('hour',hour)
  for(const id of controls)if($(id).value&&$(id).value!==$(id).options?.[0].value)q.set(id,$(id).value)
- if(page)q.set('page',page)
+ if(page&&$('layout').value!=='wall')q.set('page',page)
  return '#'+(q.toString()||'sheets')
 }
 function record(){history.replaceState(null,'',route(active,frame))}
@@ -166,33 +267,196 @@ function card(b){
  block.append(open,element('p',b.caption),links)
  return block
 }
+function wallView(){
+ const field=$('tiles')
+ let selected=null
+ function focus(cell,b){
+    if(selected===cell)return
+    selected?.removeAttribute('aria-current')
+    if(selected)selected.tabIndex=-1
+    cell.tabIndex=0;cell.setAttribute('aria-current','true')
+    selected=cell
+    $('wallLabel').textContent=unit(b)+' · '+date(b.stamp)
+    $('wallTitle').textContent=b.title
+    $('wallCount').textContent=b.rows.length+' frames   ↗'
+    $('wallNote').textContent=b.caption
+    $('wallImage').src=b.thumb;$('wallImage').alt=b.title
+    $('wallStudy').href=cell.href
+    $('wallStudy').onclick=cell.onclick
+ }
+ field.replaceChildren(...subset.map((b,k)=>{
+    const cell=a('',route(b,b.cover))
+    cell.tabIndex=-1;cell.dataset.set=b.set
+    cell.setAttribute('aria-label',unit(b)+' / '+b.title)
+    const thumbnail=img(b.thumb,'')
+    cell.append(thumbnail)
+    cell.onfocus=()=>focus(cell,b)
+    cell.onpointerenter=e=>{if(e.pointerType==='mouse')focus(cell,b)}
+    cell.onclick=e=>{
+       if(e.metaKey||e.ctrlKey||e.shiftKey)return
+       e.preventDefault();focus(cell,b);study(b,b.cover)
+    }
+    cell.onkeydown=e=>{
+       const columns=getComputedStyle(field).gridTemplateColumns.split(' ').length
+       const delta={ArrowLeft:-1,ArrowRight:1,ArrowDown:columns,ArrowUp:-columns,Home:-k,End:subset.length-k-1}[e.key]
+       if(delta===undefined)return
+       e.preventDefault()
+       const next=field.children[k+delta]
+       if(next){next.focus({preventScroll:true});next.scrollIntoView({block:'nearest'})}
+    }
+    return cell
+ }))
+ if(field.children.length)focus(field.firstElementChild,subset[0])
+}
+$('tileSize').oninput=()=>$('tiles').style.setProperty('--tile',$('tileSize').value+'px')
 function show(update=true){
  markers()
  const q=$('search').value.trim().toLowerCase(),id=q.match(/^#?0*(\d+)$/)
  const list=kind==='Working tests'?proofs:entries
  subset=list.filter(b=>(kind==='All'||b.tags.includes(kind))&&(!onlyNew||+b.number>pin)&&
    (!q||(id?+b.number===+id[1]:[b.title,b.set,b.caption,...b.rows.map(r=>r[1])].join(' ').toLowerCase().includes(q))))
+ hours(subset)
+ if(hour)subset=subset.filter(b=>b.hour===hour)
  if(($('order').value==='new')===(list===entries))subset.reverse()
- const pages=Math.max(1,Math.ceil(subset.length/N))
+ const wall=$('layout').value==='wall'
+ const pages=wall?1:Math.max(1,Math.ceil(subset.length/N))
  page=Math.max(0,Math.min(Math.round(page),pages-1))
  buttons('filter',filters.indexOf(kind))
  $('pages').replaceChildren(...Array.from({length:pages},(_,i)=>new Option((i+1)+' / '+pages,i)))
  $('pages').value=String(page)
  $('prev').disabled=page===0;$('next').disabled=page+1===pages
- const start=page*N,rows=subset.slice(start,start+N)
+ const start=page*N,rows=wall?subset:subset.slice(start,start+N)
  $('total').textContent=rows.length?(start+1)+'–'+(start+rows.length)+' of '+pretty(subset.length)+(kind==='Working tests'?' tests':' artboards')+' · '+pretty(count(subset))+' frames':'No matches. Try another term or reset the filters.'
- $('results').replaceChildren(...rows.map(card))
+ $('wall').hidden=!wall||!rows.length
+ $('results').hidden=wall
+ $('prev').parentElement.hidden=wall
+ if(wall){
+    $('results').replaceChildren()
+    wallView()
+ }else{
+    $('tiles').replaceChildren()
+    $('results').replaceChildren(...rows.map(card))
+ }
  if(update)record()
 }
 function move(p){page=p;show();$('sheets').scrollIntoView()}
 filters.forEach(title=>$('filter').append(button(title,()=>{kind=title;onlyNew=false;page=0;show()})))
 for(const id of controls)$(id).oninput=()=>{page=0;show()}
-$('clear').onclick=()=>{kind='All';onlyNew=false;markers();$('search').value='';$('order').selectedIndex=$('layout').selectedIndex=0;move(0)}
+$('clear').onclick=()=>{kind='All';hour='';onlyNew=false;markers();$('search').value='';$('order').selectedIndex=$('layout').selectedIndex=0;move(0)}
 $('pages').onchange=()=>move(+$('pages').value)
 $('next').onclick=()=>move(page+1);$('prev').onclick=()=>move(page-1)
 const dialog=$('study')
+// A set can start in the working tests and later acquire its own
+// plate number. The original filename survives that change.
+const saved='loft.salt-maw.picks'
+const choices=new Map()
+let stored=true
+function loadPicks(value){
+   let records
+   try{records=JSON.parse(value||'[]')}catch{return}
+   if(!Array.isArray(records))return
+   choices.clear()
+   for(const path of records){
+      if(typeof path!=='string')continue
+      const [set,name]=path.split('/')
+      const b=bySet.get(set),i=b?.rows.findIndex(row=>row[0]===name)
+      if(i>=0&&file(b,i)===path)choices.set(path,{b,i})
+   }
+}
+function pickState(){
+   $('picks').hidden=choices.size===0
+   $('openPicks').hidden=choices.size===0
+   $('openPicks').textContent='My picks ('+choices.size+')'
+   $('picked').textContent='My picks    /    '+choices.size+(choices.size===1?' frame':' frames')
+   if(!active)return
+   const selected=choices.has(file(active,frame))
+   $('keep').textContent=selected?'Kept ✓':'Keep frame'
+   $('keep').title=selected?'Remove this frame from your picks':'Keep this frame in your picks'
+   $('keep').setAttribute('aria-pressed',String(selected))
+}
+function comparePicks(){
+   const a=$('leftPick').value,b=$('rightPick').value
+   $('pairLink').href='compare.html#a='+a+'&b='+b+'&wipe=50'
+}
+const description=({b,i})=>unit(b)+' · '+(i+1)
+function drawPicks(){
+   pickState()
+   const list=[...choices.values()],mounted=list.filter(c=>!c.b.proof)
+   $('receipt').textContent=stored?'Saved in this browser. Select a frame to open its study.':'Available in this tab. Save the settings before closing it.'
+   $('pair').hidden=mounted.length<2
+   for(const [side,id] of ['leftPick','rightPick'].entries()){
+       const select=$(id)
+       select.replaceChildren(...mounted.map(c=>new Option(description(c),Number(c.b.number)+'.'+(c.i+1))))
+       select.selectedIndex=mounted.length-2+side
+       select.onchange=comparePicks
+   }
+   if(mounted.length>=2)comparePicks()
+   $('pickedFrames').replaceChildren()
+   if(!$('picks').open)return
+   $('pickedFrames').append(...list.map(c=>{
+       const {b,i}=c,path=file(b,i)
+       const item=element('figure'),name=description(c)
+       const frame=a('','#set='+b.set+'&frame='+(i+1))
+       frame.append(img(path,b.title))
+       item.append(frame)
+       const label=element('figcaption')
+       const remove=button('Remove',()=>{choices.delete(path);savePicks()})
+       remove.setAttribute('aria-label','Remove '+name)
+       label.append(element('b',name),remove,element('span',b.rows[i][1]||b.title))
+       item.append(label)
+       return item
+   }))
+}
+function savePicks(){
+   try{localStorage.setItem(saved,JSON.stringify([...choices.keys()]));stored=true}catch{stored=false}
+   drawPicks()
+}
+try{loadPicks(localStorage.getItem(saved))}catch{stored=false}
+addEventListener('storage',e=>{if(e.key===saved){loadPicks(e.newValue);drawPicks()}})
+$('picks').ontoggle=drawPicks
+$('keep').onclick=()=>{
+   const key=file(active,frame)
+   if(choices.has(key))choices.delete(key)
+   else choices.set(key,{b:active,i:frame})
+   savePicks()
+}
+$('openPicks').onclick=()=>{
+   active=null;dialog.close()
+   $('picks').open=true
+   location.hash='picks'
+   $('picks').scrollIntoView()
+}
+$('listLink').onclick=async()=>{
+   const list=[...choices.values()].map(c=>description(c)+'   /   '+file(c.b,c.i))
+   try{await navigator.clipboard.writeText('Salt Maw\n'+list.join('\n'));$('receipt').textContent='Copied '+list.length+' frame references.'}
+   catch{$('receipt').textContent=list.join('\n')}
+}
+$('listSave').onclick=()=>{
+   const frames=[...choices.values()].map(({b,i})=>{
+      const [,label,size,t,live,shutter,path]=b.rows[i]
+      return {file:file(b,i),plate:b.number,frame:i+1,set:b.set,label,size,t,
+        href:'trail.html#set='+b.set+'&frame='+(i+1),receipt:b.proof,
+        live:live?{...b.common,...live}:undefined,shutter,path}
+   })
+   const href=URL.createObjectURL(new Blob([JSON.stringify({version,frames},null,2)],{type:'application/json'}))
+   const download=a('',href);download.download='Salt-Maw-picks.json';download.click()
+   setTimeout(()=>URL.revokeObjectURL(href),30000)
+}
+$('printPicks').onclick=async()=>{
+   const photos=Array.from($('pickedFrames').querySelectorAll('img'))
+   $('receipt').textContent='Loading the originals for print…'
+   try{
+      for(const img of photos){img.loading='eager';await img.decode()}
+      $('receipt').textContent='Ready to print.'
+      document.body.classList.add('selection')
+      window.print()
+   }catch{$('receipt').textContent='One original could not be loaded. Reopen the frame and check its file.'}
+}
+addEventListener('afterprint',()=>document.body.classList.remove('selection'))
+pickState()
 function study(b,i){
  active=b;frame=Math.max(0,Math.min(b.rows.length-1,Math.round(i)||0))
+ pickState()
  const [fileName,label,size,t,live,shutter,path]=b.rows[frame]
  $('sheetNumber').textContent=unit(b)+'   /   '+date(b.stamp)+' KST'
  $('studyTitle').textContent=b.title
@@ -228,7 +492,8 @@ dialog.onclose=()=>{
  if(!active||dialog.open)return
  const p=active
  active=null;show()
- const target=[...$('results').querySelectorAll('article>a')].find(x=>x.hash.includes('set='+p.set+'&'))
+ const target=$('layout').value==='wall'?[...$('tiles').children].find(x=>x.dataset.set===p.set):
+   [...$('results').querySelectorAll('article>a')].find(x=>x.hash.includes('set='+p.set+'&'))
  target?.focus({preventScroll:true});target?.scrollIntoView({block:'nearest'})
 }
 dialog.onkeydown=e=>{
@@ -253,8 +518,17 @@ function address(){
  // Opening another bookmarked plate in this tab only changes the
  // fragment. Browsers keep the original script and dialog alive.
  const hash=new URLSearchParams(location.hash.slice(1))
+ if(location.hash==='#picks'&&choices.size){$('picks').open=true;$('picks').scrollIntoView()}
+ if(location.hash==='#hours'){
+    $('hours').open=true
+    alignHours()
+    $('sheets').scrollIntoView()
+ }
+ if(location.hash==='#wall'){hash.set('layout','wall');hash.set('order','old')}
  const b=bySet.get(hash.get('set'))
- if(b||hash.has('topic')||hash.has('page')||controls.some(k=>hash.has(k))){
+ if(b||hash.has('topic')||hash.has('page')||hash.has('hour')||controls.some(k=>hash.has(k))){
+    hour=cells.has(hash.get('hour'))?hash.get('hour'):''
+    if(hour)$('hours').open=true
     kind=filters.includes(hash.get('topic'))?hash.get('topic'):'All'
     page=Number(hash.get('page'))||0;onlyNew=false
     for(const id of controls){
@@ -264,7 +538,7 @@ function address(){
     }
     show(false)
     if(b){
-       if(!subset.includes(b)){kind=b.proof?'Working tests':'All';$('search').value='';show(false)}
+       if(!subset.includes(b)){kind=b.proof?'Working tests':'All';hour='';$('search').value='';show(false)}
        page=Math.floor(subset.indexOf(b)/N)
        show(false);$('sheets').scrollIntoView();study(b,Number(hash.get('frame'))-1)
        return

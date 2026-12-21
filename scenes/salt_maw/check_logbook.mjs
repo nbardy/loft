@@ -12,7 +12,7 @@ function table(file,key){
  return JSON.parse(src.slice(start.length,-2))
 }
 const {entries,exposures}=table('catalog.js','catalog')
-const {version,papers,dates,films,proofs,sound,prints,extra}=table('logbook-data.js','trailData')
+const {version,papers,dates,films,proofs,sound,prints,extra,covers}=table('logbook-data.js','trailData')
 const stamp=table('logbook-version.js','logbookEdition')
 assert.equal(version,stamp.version)
 assert.equal(stamp.plates,entries.length)
@@ -50,6 +50,7 @@ for(const m of html.matchAll(/(?:href|src|poster)="([^"]+)"/g)){
  }
 }
 for(const file of ['logbook-version.js',...extra,...prints])visit(file)
+if(extra.includes('spray.html'))visit('sprayproof/field.js')
 for(const f of films){
  for(const p of [f.src,f.poster,f.strip])visit(p)
  assert.equal(f.frames,24*f.seconds)
@@ -60,6 +61,9 @@ for(const sheet of [...entries,...proofs]){
  const {set,rows}=sheet
  assert(!unique.has(set),'Duplicate study '+set)
  unique.add(set)
+ const [i,small]=covers[set]
+ assert(i>=0&&i<rows.length&&small==='vignettes/'+set+'.'+i+'.webp')
+ visit(small)
  if(sheet.proof){
     visit(sheet.proof)
     const shots=load(sheet.proof)

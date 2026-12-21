@@ -26,7 +26,7 @@ figcaption a{display:inline-block;margin-right:7px}small{display:block;color:#b6
 @media(max-width:800px){nav{gap:11px 20px}.n4{grid-template-columns:repeat(2,1fr)}.n3{grid-template-columns:1fr}header{grid-template-columns:1fr;gap:28px}.line a{font-size:10px}h2{font-size:clamp(30px,7.2vw,58px)}p{font-size:16px}nav a:first-child{width:100%}figcaption a{display:block}.grid{gap:21px 14px}.n3 img{aspect-ratio:auto!important;max-height:79vh;object-fit:contain}}
 </style>
 <link rel="stylesheet" href="logbook.css">
-<nav id="top"><a href="index.html">Loft &nbsp; / &nbsp; Sandworm studies</a><a href="#sheets">All results</a><a href="#step1">Turning points</a><a href="#notes">Journal</a><a href="NORTH_STAR.md">Direction</a><a href="compare.html">Compare ↗</a></nav>
+<nav id="top"><a href="index.html">Loft &nbsp; / &nbsp; Sandworm studies</a><a href="progress.html">One-minute tour ↗</a><a href="#sheets">All results</a><a href="#step1">Turning points</a><a href="#notes">Journal</a><a href="NORTH_STAR.md">Direction</a><a href="compare.html">Compare ↗</a></nav>
 <header id="mast"><h1>Salt Maw</h1><div><b id="when">Studio log</b><div id="tally"></div></div></header>
 <main><button id="notice" aria-live="polite" hidden></button>
 <div id="latest">
@@ -34,18 +34,39 @@ figcaption a{display:inline-block;margin-right:7px}small{display:block;color:#b6
  <div class="line" id="filmInfo"><b id="filmTitle"></b><a id="filmOpen">Open film ↗</a><a id="strip">Frame strip ↗</a></div>
  <p id="filmNote"></p><div id="films" class="switch" aria-label="Film library"></div>
  </div>
- <div id="focus"><a href="hazebank/hazebank003.webp"><img src="hazebank/hazebank003.webp" alt="The three tongues, shadowed shoulder and glowing inner pad at dawn"></a>
- <div class="line"><b>Quiet portrait</b><a href="boards/471-hazebank.webp">Plate 471 ↗</a></div>
+ <div id="focus"><a href="saddlecrease/saddlecrease027.webp"><img src="saddlecrease/saddlecrease027.webp" alt="The three tongues, shadowed shoulder and glowing inner pad at dawn"></a>
+ <div class="line"><b><a href="progress.html#portrait=intrados&amp;part=face">Watch the mouth change ↗</a></b><a href="#set=saddlecrease&amp;frame=28">Plate 538 · 28 ↗</a></div>
  <p>Burnt clay above, bone at the horizon. Keep one dark shape from the belly into the mouth and a thumbprint of red inside it.</p></div>
 </div>
-<div id="desk"><div><b>Latest decision</b><p>The 18 shots of <i>Over the ridge</i> are on <a href="#set=dailies0&amp;frame=21">517</a>, <a href="#set=dailies1&amp;frame=21">518</a> and <a href="#set=dailies2&amp;frame=19">519</a>. Read each row as one camera move. The low eye catches the tip just before it hits.</p></div><div><b>On the bench</b><p>Look at the cut below the lip in <a href="#set=intaglio&amp;frame=3">511</a>. A few buried teeth show through the tissue. The next print has to keep the cut clear without losing the three rows inside.</p></div></div>
+<div id="desk"><div><b>Latest decision</b><p>The <a href="compare.html?a=553.3&amp;b=553.18&amp;wipe=52&amp;linked=1">roots of the teeth</a> are a little warmer. From the bank, the three flat rows still disappear under the lip.</p></div><div><b>On the bench</b><p>Watch <a href="progress.html#portrait=upturn&amp;part=face">one pose through thirty studies</a>. The next pass opens the red pad and keeps the long shadow down the body.</p></div></div>
 <div id="work" aria-live="polite" hidden></div>
-<div id="jump"><a href="#sheets">Browse every study ↓</a><a href="#step1">Follow the decisions ↓</a><a href="sculpt/viewer.html">Rotate the sculpture ↗</a><a href="grades/paint.html">Colours &amp; LUTs ↗</a><a href="#editions">Prints &amp; sound ↓</a><a href="review.html" download="Salt Maw.html">Save single-file edition ↓</a></div>
+<div id="jump"><a href="progress.html#portrait=velour">One pose, same camera ↗</a><a href="#sheets">Browse every study ↓</a><a href="#hours">By the hour ↓</a><a href="#wall">See the whole wall ↓</a><a href="#step1">Follow the decisions ↓</a><a href="sculpt/viewer.html">Rotate the sculpture ↗</a><a href="grades/paint.html">Colours &amp; LUTs ↗</a><a href="#editions">Prints &amp; sound ↓</a><a href="review.html" download="Salt Maw.html">Save single-file edition ↓</a></div>
 <section id="sheets">
  <div class="line"><h2>Study trail</h2><div class="switch"><button id="remember">Mark through today</button><button id="unread" hidden></button><button id="fresh">Refresh</button></div></div>
+ <details id="picks" hidden>
+   <summary id="picked"></summary>
+   <div id="pinTools" class="line">
+     <div class="switch" id="pair"><select id="leftPick" aria-label="Left picture"></select><select id="rightPick" aria-label="Right picture"></select><a id="pairLink">Compare ↗</a></div>
+     <div class="switch"><button id="listLink">Copy list</button><button id="listSave">Save settings</button><button id="printPicks">Print picks</button></div>
+   </div>
+   <div id="receipt" role="status"></div>
+   <div id="pickedFrames"></div>
+ </details>
  <div id="filter" class="switch" aria-label="Filter the results"></div>
- <div class="find"><input id="search" type="search" placeholder="Search titles, notes or plate number" aria-label="Search studies"><select id="order" aria-label="Sort studies"><option value="new">Latest first</option><option value="old">First to last</option></select><select id="layout" aria-label="Preview type"><option value="frame">Key frames</option><option value="sheet">Artboards</option></select><button id="clear">Reset</button></div>
+ <div class="find"><input id="search" type="search" placeholder="Search titles, notes or plate number" aria-label="Search studies"><select id="order" aria-label="Sort studies"><option value="new">Latest first</option><option value="old">First to last</option></select><select id="layout" aria-label="Preview type"><option value="frame">Key frames</option><option value="sheet">Artboards</option><option value="wall">Study wall</option></select><button id="clear">Reset</button></div>
+ <details id="hours"><summary id="summary">Browse by hour</summary>
+  <div class="line"><span id="period">Each study follows the time of its last picture in Seoul.</span><div class="switch"><button id="firstHour">Earliest</button><button id="lastHour">Latest</button><button id="anyHour">All hours</button></div></div>
+  <div id="clock" aria-label="Study groups in time order"></div>
+ </details>
  <div class="line"><span role="status" id="total"></span><a href="#notes">Read the research ↓</a></div>
+ <div id="wall" hidden>
+   <aside>
+     <label for="tileSize">Picture size <input id="tileSize" type="range" min="44" max="158" step="2" value="78"></label>
+     <a id="wallStudy"><img id="wallImage" alt=""><div><b id="wallLabel"></b><h3 id="wallTitle"></h3>
+     <p id="wallNote"></p><span id="wallCount"></span></div></a>
+   </aside>
+   <div id="tiles" aria-label="All matching studies"></div>
+ </div>
  <div id="results"></div>
  <div class="pager"><button id="prev">← Previous</button><select id="pages" aria-label="Page of studies"></select><button id="next">Next →</button></div>
  <noscript>Enable JavaScript for the full index. The selected studies below open directly.</noscript>
@@ -60,7 +81,7 @@ figcaption a{display:inline-block;margin-right:7px}small{display:block;color:#b6
 <section id="notes"><div class="line"><h2>Studio journal</h2><a href="RESEARCH.md">Markdown ↗</a></div><input type="search" id="findNote" placeholder="Find a question or section number" aria-label="Find a journal entry"><div id="papers"></div></section>
 </main><footer><a href="index.html">Open the atlas ↗</a><a href="trail.json" download>Selected shot settings</a><a href="TRAIL.md">Short text trail</a><a href="#top">Back to the top ↑</a></footer>
 <dialog id="study" aria-labelledby="studyTitle">
- <div class="line"><b id="sheetNumber"></b><button id="dismiss">Close ×</button></div>
+ <div class="line"><b id="sheetNumber"></b><div class="switch"><button id="keep" aria-pressed="false" title="Keep this frame in your picks">Keep frame</button><button id="openPicks" hidden>My picks</button><button id="dismiss">Close ×</button></div></div>
  <h3 id="studyTitle"></h3><p id="essay"></p>
  <div id="mount"><a id="original"><img id="large" alt=""></a></div>
  <div class="find"><button id="back" aria-label="Previous exposure">←</button><input type="range" id="at" min="1" step="1" aria-label="Frame number"><button id="forward" aria-label="Next exposure">→</button><output id="counter"></output></div>

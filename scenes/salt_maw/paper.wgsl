@@ -2,6 +2,12 @@
 // the previous photograph may still be present on the colour target.
 fn pull_print(ix:vec2i,p:vec2f,mode:u32)->vec4f {
     let size=vec2i(textureDimensions(Plate));
+    if mode>=85u {
+        if textureLoad(Z,ix,0)>=1. {return vec4f(0,0,0,1);}
+        let family=textureLoad(Plate,ix,0).y;
+        let tissue=select(vec3f(0,1,0),vec3f(0,0,1),family>.57);
+        return vec4f(select(tissue,vec3f(1,0,0),family>.89),1.);
+    }
     let uv=p/f32(size.y);
     let exposure=rnd(u32(ix.x)+u32(size.x)*u32(ix.y))-.5;
     let fibres=grain3(vec3f(uv*vec2f(226.,480.),3.))-.5;

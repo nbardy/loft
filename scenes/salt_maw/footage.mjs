@@ -35,6 +35,32 @@ assert(pixel.length>0)
 const preview=execFileSync('magick',['-limit','thread','1','png:-','-quality','95','webp:-'],{input:pixel})
 const idx=last.first+last.n-1
 const data={key,title:titles[key],count,frames:list.length,at:last.date,index:idx,label:list[idx].label,still:'data:image/webp;base64,'+preview.toString('base64')}
+if(key==='overbank'){
+   // Join a contiguous prefix only. The screen can follow the growing
+   // piece without treating a missing part as an intentional cut.
+   let n=0
+   const paths=[]
+   for(const part of parts){
+       if(part.first!==n)break
+       n+=part.n
+       paths.push("file '"+part.name+"'")
+   }
+   if(n){
+       const plan=file('rough.txt')
+       const next=file('rough-'+process.pid+'.mp4')
+       writeFileSync(plan,paths.join('\n')+'\n')
+       execFileSync('ffmpeg',['-nostdin','-y','-loglevel','error','-threads','1','-f','concat','-safe','1','-i',plan,
+         '-map','0:v:0','-c:v','copy','-movflags','+faststart',next])
+       const stream=JSON.parse(execFileSync('ffprobe',['-v','error','-count_packets','-select_streams','v:0',
+         '-show_entries','stream=nb_read_packets,duration,width,height,codec_name','-of','json',next])).streams[0]
+       assert.equal(stream.codec_name,'av1')
+       assert(+stream.nb_read_packets===n&&Math.abs(+stream.duration-n/24)<.001)
+       assert(stream.width===1920&&stream.height===1080)
+       data.preview=key+'-rough.mp4'
+       data.prefix=n
+       renameSync(next,resolve(root,data.preview))
+   }
+}
 const target=resolve(root,'work-'+key+'.js')
 const temp=target+'.'+process.pid
 writeFileSync(temp,'window.inTheCut.'+key+'='+JSON.stringify(data)+';\n')

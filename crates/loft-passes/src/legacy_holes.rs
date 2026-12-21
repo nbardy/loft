@@ -5,16 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAX_NESTING: u32 = 8;
 
-/// Advance past a `//` line comment (stopping before `\n`) or one step inside nested `/* ... */`.
-pub(crate) fn skip_comment(b: &[u8], i: &mut usize, depth: &mut usize) -> bool {
-    if *depth > 0 {
-        if b[*i..].starts_with(b"/*") { *depth += 1; *i += 2; } else if b[*i..].starts_with(b"*/") { *depth -= 1; *i += 2; } else { *i += 1; }
-        return true;
-    }
-    if b[*i..].starts_with(b"//") { while *i < b.len() && b[*i] != b'\n' { *i += 1; } return true; }
-    if b[*i..].starts_with(b"/*") { *depth = 1; *i += 2; return true; }
-    false
-}
+pub(crate) use loft_emit::emit::skip_wgsl_comment as skip_comment;
 
 /// Collect all `{{KEY}}` hole names outside `//` and nested `/* ... */` comments.
 pub fn scan_holes(source: &str, out: &mut BTreeSet<String>) {

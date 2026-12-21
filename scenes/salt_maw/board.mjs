@@ -1,7 +1,7 @@
 // Contact prints from Loft stills. Only mounting, typography and resizing
 // happen here. All lighting and colour decisions happen in the scene.
 import {execFileSync} from 'node:child_process'
-import {readFileSync,mkdirSync} from 'node:fs'
+import {readFileSync,mkdirSync,renameSync} from 'node:fs'
 import {resolve} from 'node:path'
 const root=resolve(process.env.OUT||'out/sandworm_atlas')
 const [folder,number,title,caption,cols,width,height]=process.argv.slice(2)
@@ -24,5 +24,8 @@ jobs.forEach(({args:{out},label},i)=>{
 })
 mkdirSync(resolve(root,'boards'),{recursive:true})
 const file=resolve(root,'boards',number+'-'+folder+'.webp')
-execFileSync('magick',[...args,'-quality','95',file])
+// A large print can span a reservation. Only a completed WebP may
+// be picked up by the preview pass or count as an existing board.
+execFileSync('magick',[...args,'-quality','95','webp:'+file+'.next'])
+renameSync(file+'.next',file)
 console.log(file,W,H)

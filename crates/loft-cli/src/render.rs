@@ -208,6 +208,7 @@ fn frame(g: &Gpu, loaded: &Loaded, opts: &Options, t: f32) -> Result<(Vec<u8>, O
     }
     Ok((loaded.pixels(g).map_err(Failure::Device)?, opts.max_frame.map(|_| ms)))
 }
+
 fn save(opts: &Options, pixels: &[u8]) -> Result<(), Failure> {
     match opts.out.extension().and_then(|x| x.to_str()) {
         Some("png") => write_png(&opts.out, opts.size, pixels).map_err(Failure::Usage),
