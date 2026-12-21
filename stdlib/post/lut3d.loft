@@ -52,7 +52,8 @@ pub schedule dune_present(
   warm_hi = 0.90,
   exposure = 1.0,
   bloom = 0.20,
-  bloom_thresh = 0.85
+  bloom_thresh = 0.85,
+  preserve_background = false
 ) {
   pass dune_present_pass reads [FrameUniform, ColorHdr, Vis64] writes [Swapchain] {
     draw(
@@ -60,6 +61,7 @@ pub schedule dune_present(
       "vs_dune",
       "fs_dune",
       dune_film: "dune_film.wgsl",
+      preserve_background: if preserve_background { 1 } else { 0 },
       sky: sky,
       strength: strength,
       toe_lift: toe_lift,

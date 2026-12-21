@@ -1,4 +1,12 @@
 use self::colossal_rhino_studio::{rhino_bounds,rider_bounds,photograph}
+use stdlib::post::lut3d::{dune_present}
+
+param print_strength: f = 0.86 in 0.0..1.0
+param print_exposure: f = 0.63 in 0.1..2.0
+schedule release_print(exposure) {
+  dune_present(sky_color, strength: print_strength, toe_lift: 0.74, grain: 0.21, warm_hi: 0.68,
+    exposure: exposure * print_exposure, bloom: 0.095, bloom_thresh: 1.05, preserve_background: true)
+}
 
 # A 1024 map is useful for motion review. Keep the full map for stills.
 param shadow_size: u = 2048 in 512..4096
@@ -16,5 +24,5 @@ build {
 }
 schedule Main {
   orbit(at: [aim_x,aim_y,aim_z]@World,radius: camera_radius,height: 1m*camera_height,period: 12s,fov: lens)
-  photograph(key_angle,true,shadow_size)
+  photograph(key_angle,true,shadow_size,release_print)
 }

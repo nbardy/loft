@@ -52,7 +52,9 @@ fn fs_dune(in: DuneVert) -> @location(0) vec4<f32> {
     }
 
     var hdr = max(dune_sample_hdr(px, dims), vec3f(0.0));
-    if vis == 0xffffffffu {
+    // An analytic scene can write its ground and atmosphere to HDR while
+    // keeping the miss ID for picking. Respect that color when requested.
+    if vis == 0xffffffffu && {{PRESERVE_BACKGROUND}}u == 0u {
         let ndc = vec2f(in.uv.x * 2.0 - 1.0, 1.0 - in.uv.y * 2.0);
         let world_h = frame.inv_view_proj * vec4f(ndc, 1.0, 1.0);
         let rd = normalize(world_h.xyz / max(abs(world_h.w), 1e-5) - frame.eye.xyz);
