@@ -267,3 +267,120 @@ fn giantWeather(n: vec3f, fp: f32) -> vec3f {
     let pale = mix(vec3f(.87,.27,.058),vec3f(1.,.93,.66),saturate(frost));
     return mix(belts,pale,foam);
 }
+
+// ---------------------------------------------------------------------------
+// Helium variant (iss-night-helium): gossamer moonlit clouds with forward
+// scattering and a smooth cloud-scatter weight for upward sodium city glow.
+// ---------------------------------------------------------------------------
+struct PhClouds {
+    radiance: vec3f,
+    transmittance: f32,
+    shadow: f32,
+    glowScatter: f32,
+}
+
+fn phColumn(p: vec3f, layer: i32, fp: f32) -> vec2f {
+    let pole = normalize(vec3f(.27,.22,.94));
+    let n = normalize(p);
+    let local = WC_RADIUS*n;
+    if layer==0 {
+        let humidity = wcJet(local/435. + 13.1).x + .62*wcJet(local/118. - 2.27).x;
+        let wet = smoothstep(-.56,1.62,humidity);
+        if wet<=0. { return vec2f(0.); }
+        let drift = .52*cross(n,wcJet(local/110.+9.84).yzw);
+        let rolls = wcSpectrum((local+drift)/21., fp/21., .78, 5);
+        // Mesoscale breakup keeps distant marine stratus lacy instead of flat grey sheets.
+        let breakup = .35 + .65*smoothstep(-.45,.75,wcJet(local/180. + vec3f(5.2,-3.8,1.9)).x);
+        let w = sqrt(.24 + 2.4*rolls.y);
+        let tops = smoothstep(2.54-w,2.54+w,rolls.x+.90*wet);
+        return vec2f(wet*tops*breakup,.38+1.18*wet*breakup);
+    }
+    let cyclone = normalize(vec3f(-.126,1.,.185));
+    let v = wcTwist(n,cyclone,.043,2.25);
+    let flow = cross(v,wcJet(v*5.7 + 2.84).yzw);
+    let a = v*WC_RADIUS + 4.6*flow;
+    let b = a + .73*cross(v,wcJet(a/218. + 9.84).yzw);
+    let across = pole*dot(b,pole);
+    if layer==1 {
+        let d = length(n-cyclone)*WC_RADIUS;
+        let ascent = exp(-d*d/76000.)*smoothstep(21.,58.,d);
+        let air = wcSpectrum((b+.56*across)/516., fp*1.68/516., .74, 7);
+        let rag = wcSpectrum(local/22.7,fp/22.7,.68,4);
+        let w = sqrt(.78 + 2.4*(air.y+.24*rag.y));
+        let water = air.x+.85*ascent+.46*rag.x;
+        let cover = smoothstep(1.96-w,1.96+w,water);
+        return vec2f(cover,.105+.46*smoothstep(1.35,4.1,water));
+    }
+    let lee = b + 82.*cross(pole,v);
+    let ice = .16+.84*smoothstep(-.62,1.35,wcJet(lee/638. + 3.9).x);
+    let s = wcSpectrum((lee+3.1*across)/191., fp*4.2/191., .76, 6);
+    let fall = wcSpectrum((local+1.72*across)/44.,fp*2.76/44.,.70,3);
+    let w = sqrt(1.30 + 2.4*(s.y+.30*fall.y));
+    let cover = smoothstep(.66-w,.66+w,s.x+.55*fall.x);
+    return vec2f(ice*cover,.095+.034*clamp(fall.x,-1.5,1.5));
+}
+
+fn phSun(p: vec3f, light: vec3f, first: i32, fp: f32) -> f32 {
+    let b = dot(p,light);
+    let impact2 = dot(p,p)-b*b;
+    if b<0. && impact2<WC_RADIUS*WC_RADIUS { return 0.; }
+    var visibility = 1.;
+    for (var i=first; i<3; i++) {
+        let r = WC_RADIUS + WC_HEIGHT[i];
+        let exitD = sqrt(max(0.,r*r-impact2));
+        let q = p + (exitD-b)*light;
+        visibility *= 1.-wcOpacity(phColumn(q,i,fp),r/max(exitD,1.));
+    }
+    return visibility;
+}
+
+fn phClouds(origin: vec3f, ray: vec3f, light: vec3f, pixel: f32, night: f32) -> PhClouds {
+    var result = PhClouds(vec3f(0.),1.,1.,0.);
+    let centre = -dot(origin,ray);
+    let impact = length(cross(origin,ray));
+    if centre<=0. || impact>=WC_RADIUS+13. { return result; }
+    let inv = inverseSqrt(max(.0784,1.5184-1.44*dot(ray,light)));
+    let phase = .4816*inv*inv*inv;
+    // Luminous cool silver-blue moonlight instead of muddy slate-grey.
+    let tint = mix(vec3f(.98,1.,1.06),vec3f(.128,.172,.242),night);
+    for (var i=2; i>=0; i--) {
+        let r = WC_RADIUS + WC_HEIGHT[i];
+        let depth = WC_DEPTH[i];
+        let top = r+.5*depth;
+        let base = r-.5*depth;
+        let outer = sqrt(max(0.,(top-impact)*(top+impact)));
+        let inner = sqrt(max(0.,(base-impact)*(base+impact)));
+        if outer<=inner { continue; }
+        let travel = centre-.5*(outer+inner);
+        let p = origin + travel*ray;
+        let n = normalize(p);
+        let slant = (outer-inner)/depth;
+        let fp = travel*pixel*sqrt(max(1.,slant));
+        let cloud = phColumn(p,i,fp);
+        if cloud.x<=0. { continue; }
+        let opacity = wcOpacity(cloud,slant);
+        let mu = dot(n,light);
+        let sun = phSun(p,light,i+1,fp);
+        let tangent = light-mu*n;
+        let dx = max(.95,fp);
+        let sunward = p+tangent*(dx/max(.001,length(tangent)));
+        let slope = depth*.48*(wcOpacity(phColumn(sunward,i,fp),1.)-wcOpacity(cloud,1.))/dx;
+        let cosine = (mu-slope*length(tangent))*inverseSqrt(1.+slope*slope);
+        let rise = smoothstep(-.085,.16,mu);
+        let diffuse = (.060+.13*rise) + .54*sun*max(0.,cosine);
+        let silver = .098*sun*phase*exp(-.60*cloud.y);
+        let source = tint*(diffuse+silver)*mix(vec3f(1.,.61,.35),vec3f(1.),max(rise,night));
+        // Weight upward sodium skyglow scatter highest in thin/medium low-to-mid decks.
+        let layerWeight = select(select(1.,.85,i==1),.38,i==2);
+        result.glowScatter += result.transmittance*opacity*exp(-.42*cloud.y)*layerWeight;
+        result.radiance += result.transmittance*opacity*source;
+        result.transmittance *= 1.-opacity;
+    }
+    if impact<WC_RADIUS {
+        let chord = sqrt((WC_RADIUS-impact)*(WC_RADIUS+impact));
+        let t = centre-chord;
+        let fp = t*pixel*sqrt(WC_RADIUS/max(1.,chord));
+        result.shadow = phSun(origin+t*ray,light,0,fp);
+    }
+    return result;
+}

@@ -62,3 +62,35 @@ fn planetGiant(origin:vec3f, ray:vec3f, light:vec3f, pixel:f32, space:vec3f)->ve
     }
     return planetRings(origin,ray,light,pixel,body);
 }
+
+// Helium variant (iss-night-helium): separates direct city emission from smooth
+// metropolitan skyglow so translucent clouds scatter warm sodium-amber light
+// upward instead of punching black cutouts over cities.
+fn phEarth(origin:vec3f, ray:vec3f, light:vec3f, pixel:f32, night:f32, space:vec3f)->vec3f {
+    let radius = 6371.;
+    let along = -dot(origin,ray);
+    if along<=0. { return space; }
+    let impact = length(cross(origin,ray));
+    let edge = max(.001,.5*pixel*along);
+    var behind = space;
+    var cloudTransmission = 1.;
+    if impact<radius+13.+edge {
+        let clouds = phClouds(origin,ray,light,pixel,night);
+        if impact<radius+edge {
+            let chord = sqrt(max(0.,(radius-impact)*(radius+impact)));
+            let t = along-chord;
+            let n = normalize(origin+t*ray);
+            let fp = t*pixel*inverseSqrt(max(chord/radius,.015));
+            let surface = phSurface(n,-ray,light,fp,clouds.shadow,night);
+            let surfMask = 1.-smoothstep(radius-edge,radius+edge,impact);
+            let surfCol = clouds.radiance
+                        + clouds.transmittance*(surface.base+surface.city)
+                        + vec3f(1.,.55,.19)*surface.cityBlur*clouds.glowScatter*.78;
+            behind = mix(clouds.radiance+clouds.transmittance*space,surfCol,surfMask);
+        } else {
+            behind = clouds.radiance+clouds.transmittance*space;
+        }
+        cloudTransmission = clouds.transmittance;
+    }
+    return phAir(origin,ray,light,pixel,night,behind,cloudTransmission);
+}
