@@ -75,6 +75,9 @@ param tongue_fan: f = 0 in -0.3..0.96
 param tongue_turn: f = 0 in -0.24..0.24
 param tongue_taper: f = 0 in 0..1
 fn tongue_span() -> v4 { [tongue_fan,tongue_turn,tongue_taper,0] }
+fn bracing() -> v4 { [0,0,0,0] }
+fn helix() -> v4 { [0,6,3,0.74] }
+fn thread_shape() -> v4 { [0,0,0,0] }
 param brow_bridge: f = 0 in 0..1
 param brow_slope_m: f = 0 in -4..4
 fn arch_support() -> v4 { [brow_bridge,brow_slope_m,0,bias] }
@@ -105,7 +108,7 @@ schedule Main {
   table(Shell,row: Node,capacity: 150721)
   pass bend reads [FrameUniform,BurrowSpine] writes [Shell] {
     dispatch("shell.wgsl","sculpt",2356,arc: arc,form: build_form,valves: valves,
-      path: "../../stdlib/motion/burrow.wgsl",anatomy: "anatomy.wgsl",sector: "../../stdlib/motion/spread_sector.wgsl",span: tongue_span,hook: hook,entry: "entry.wgsl",burrow_entry: "../../stdlib/motion/burrow_entry.wgsl",band: "band.wgsl",peristalsis: "../../stdlib/motion/peristalsis.wgsl",pump: pump,ovalize: "../../stdlib/motion/ovalize.wgsl",proportions: proportions,body: body,bands: bands,replacement: replacement,contour: contour,profiles: profiles,structure: structure,hood: hood,arch_support: arch_support,rugae: "rugae.wgsl",dentition: dentition)
+      path: "../../stdlib/motion/burrow.wgsl",anatomy: "anatomy.wgsl",sector: "../../stdlib/motion/spread_sector.wgsl",span: tongue_span,bracing: bracing,hook: hook,entry: "entry.wgsl",burrow_entry: "../../stdlib/motion/burrow_entry.wgsl",band: "band.wgsl",peristalsis: "../../stdlib/motion/peristalsis.wgsl",pump: pump,ovalize: "../../stdlib/motion/ovalize.wgsl",proportions: proportions,body: body,bands: bands,replacement: replacement,contour: contour,profiles: profiles,structure: structure,hood: hood,arch_support: arch_support,rugae: "rugae.wgsl",helix: helix,thread_shape: thread_shape,dentition: dentition)
   }
   pass cast reads [FrameUniform,Shell,BurrowSpine] writes [SunMap] {
     draw("mesh.wgsl","sun_vertex","shadow",vertices: 884736,cull: none,

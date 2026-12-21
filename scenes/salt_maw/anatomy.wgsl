@@ -18,10 +18,31 @@ fn fold_load(pose:Pose)->f32 {
     let released=smoothstep(.17,.75,pose.jaw.x);
     return {{PROPORTIONS}}().z*(1.-released)*(1.-smoothstep(2.31,3.24,pose.time));
 }
+fn brace(t:f32)->f32 {
+    return {{SPAN}}().w*{{BRACING}}().x*smoothstep(5.14,6.52,t);
+}
 // An axial shortening of more than two thirds of the free length
 // would turn the middle of a cubic ramp inside out. Keep the chart
 // itself in rest metres so scars and crowns stay on their sockets.
 fn tip_displacement(a:f32,s:f32,edge:f32,pose:Pose)->f32 {
+    // Close toward the same contact plane from three directions. Carry
+    // the transverse slope of the rolled head into the target distance,
+    // otherwise the downhill lip bears the entire load even at rest.
+    let hold=brace(pose.time);
+    if hold>0. && s> -5. {
+        let reach=1.2+pose.jaw.y;
+        let forward=approach_frame(pose.arc.x+reach,pose.index);
+        let angle=a+.13*sin(.09*edge)+.093;
+        let tilt=forward.across.y*cos(angle)+forward.front.y*sin(angle);
+        let contact=reach+clamp(3.48*tilt/max(.68,-forward.axis.y),-1.6,1.6);
+        let weight=smoothstep(.86,3.54,edge);
+        let delta=clamp(contact-edge,-.48*(edge+5.),.68*(edge+5.));
+        // The short valves reach forward by opening their own pleats.
+        // Pulling from the last trunk ring left a stripe of stretched
+        // plates 3–4 m behind the jaw even when the motor had stopped.
+        let start=select(-5.,-2.33,delta>0.);
+        return hold*weight*delta*smoothstep(start,edge,s);
+    }
     let load=fold_load(pose);
     if load==0. || s<= -3. {return 0.;}
     let length_m=edge+3.;
@@ -133,7 +154,9 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
     let density=mix(.71+.164*sin(2.7*phase+1.75*sin(3.*a))+.125*sin(.8*phase+5.*a),.888,carve.w);
     let ledge=.5+.5*cos(w+.54*sin(w+.51));
     let blade=.235*ledge-.107*pow(1.-ledge,6.)-.041;
-    let corrugation=mix(base_steps,plates*blade*density,saturate(plates));
+    let annulus=mix(base_steps,plates*blade*density,saturate(plates));
+    let land=screw_ridge(a,s);
+    let corrugation=mix(annulus,land.x+.16*annulus,land.w);
     let ribs=.16*cos(3.*(a-v.z)+.17*s)+.06*sin(7.*a+.09*s);
     let width=8.*mix(form.x,1.,smoothstep(-29.,-1.,m));
     let trunk=width+.52*cos(.19*m+.65);
@@ -207,6 +230,7 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
         radial=b.across*cos(pair.x)+b.front*sin(pair.x);
         radius=max(.01,(radius+root*blend*flare_m)*pair.y);
     }
+    radius+=brace(time)*{{BRACING}}().y*smoothstep(-3.6,2.6,s)*root;
     radius*=section_scale*(1.-.30*fold_load(pose)*smoothstep(.57,1.,flex));
     // An offset tube has only 1 - radius * curvature metres of axial
     // room per metre on the centreline. A fixed overhang reverses the
@@ -216,12 +240,38 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
     if plates>0. && side>.12 {
         let tangent_before=approach_frame(station-.69,pose.index).axis;
         let tangent_after=approach_frame(station+.69,pose.index).axis;
-        let curvature=dot(tangent_after-tangent_before,radial)/1.38;
+        let k=(tangent_after-tangent_before)/1.38;
+        let curvature=dot(k,radial);
         let extent=select((r+edge_thickness)*section_scale,radius,any(body.xyw!=vec3f(0.)) && s<0.);
         let room=saturate(1.-max(7.,extent)*curvature)*min(1.,stroke.y);
         overlap_shift=.066*min(rings.z,1.78)*sin(w)*saturate(plates)*density*room;
+        let rigidity={{SPAN}}().w*saturate(1.6*plates)*(1.-smoothstep(-3.5,.25,s));
+        if rigidity>0. {
+            // A single pair of reciprocal scales for the entire section
+            // keeps the enclosed area. Fitting each crest independently
+            // would also squeeze the relief into the neutral plane.
+            let normal=k-b.axis*dot(k,b.axis);
+            let k2=dot(normal,normal);
+            let bend_axis=normal*inverseSqrt(max(1.e-10,k2));
+            let eta2=k2*sqr((width+1.45)*section_scale);
+            let sx=mix(1.,sqrt(sqrt(1.+.23*eta2+sqr(eta2/.68))),rigidity*{{BRACING}}().w);
+            let dir=radial*sx+bend_axis*dot(radial,bend_axis)*(1./sx-sx);
+            radius*=length(dir);
+            radial=normalize(dir);
+            // On the outer bend spend the extra length in the recess
+            // between plates. On the inside leave enough room for that
+            // joint to close. The seam slope is at most 1.5 times the
+            // crest slope for this two-term profile.
+            let jac=max(.12,1.-dot(k,radial)*radius)*stroke.y;
+            let balance={{BRACING}}().z;
+            let amp=clamp(.86*balance*(1.-jac),-.72*jac,max(0.,.525*(jac-.15)));
+            let crest_wave=1.25*(sin(w+.16)-.10*sin(2.*w+.32));
+            overlap_shift=mix(overlap_shift,amp*rings.z*crest_wave/TAU,rigidity*min(balance*4.,1.));
+        }
     }
-    let advance=.48*inside*flap.ridge*(1.-overlap_hood)+overlap_shift*smoothstep(.12,1.,side);
+    // Circumferential sockets can slide against one another. A continuous
+    // thread cannot, so taper out the annular joint displacement under it.
+    let advance=.48*inside*flap.ridge*(1.-overlap_hood)+overlap_shift*(1.-land.w)*smoothstep(.12,1.,side);
     let softness={{ARCH_SUPPORT}}().z;
     if softness>0. && soft_edge>0. && brim.shelf>0. {
         // Apply the extra bend after scaling. A thin free edge never
@@ -252,7 +302,8 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
             p+=base.across*delta.x+base.front*delta.y;
         }
     }
-    return Node(vec4f(p,side),vec4f(a,s,depth,mix(crest,ledge,saturate(plates))));
+    let crown=mix(mix(crest,ledge,saturate(plates)),land.y,land.w);
+    return Node(vec4f(p,side),vec4f(a,s,depth,crown));
 }
 fn mantle(turn:f32,y:f32,pose:Pose)->Node {
     let a=TAU*turn;

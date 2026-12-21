@@ -4,9 +4,10 @@ use wgsl "reaction.wgsl" as contact
 struct Setting { value: v4 }
 struct Reaction { nose: v4, back: v4, bore: v4, geometry: v4 }
 schedule Main {
-  table(Rigging,row: Setting,capacity: 3)
+  table(Rigging,row: Setting,capacity: 7)
   table(BoreLog,row: Reaction,capacity: 313)
-  pass support_load reads [FrameUniform,Rigging] writes [BoreLog] {
+  table(Shaft,row: Setting,capacity: 313)
+  pass support_load reads [FrameUniform,Rigging] writes [BoreLog,Shaft] {
     dispatch(contact::solve,1)
   }
 }

@@ -1,0 +1,85 @@
+{
+  "files": [
+    "screw.html",
+    "Twelve-Bodies.html"
+  ],
+  "title": "Twelve bodies",
+  "intro": "One throat, twelve ways to cut through a dune. Slide from bare skin to a deep helix, then watch the ground resist. The first four settings hold the camera, shape and sun still.",
+  "cover": [],
+  "groups": {
+    "screwwide": {
+      "profile": [
+        "H3",
+        "A continuous narrow rib.",
+        "Each row keeps its silhouette through four heights of relief. In C3 the lip throws one clean shadow. In H3 the tighter pitch blends into the old rings. D4 looks too heavy to flex."
+      ],
+      "finish": [
+        "L1",
+        "A broken, weathered edge.",
+        "The first four columns keep the same light and change the whole-scene grade. In column 7 a low side light picks out the lead of the thread. Compare L1 with L7 for the interrupted edge."
+      ],
+      "bite": [
+        "C4",
+        "The longer lead feeds deeper.",
+        "Match the motor-off hold to the fourth column at 10 seconds. In C4 the broad ribbon travels 11.94 m. In J4 the narrower lead covers 5.05 m. Column 7 runs to 12.7 seconds. Column 8 disconnects the shaft and uses the earlier power-limited cut."
+      ]
+    }
+  },
+  "cast": {
+    "group": "screwwide",
+    "measure": "turns.csv",
+    "start": 2,
+    "views": [
+      [
+        "profile",
+        1,
+        "Bare"
+      ],
+      [
+        "profile",
+        2,
+        "Low"
+      ],
+      [
+        "profile",
+        3,
+        "Grown"
+      ],
+      [
+        "profile",
+        4,
+        "High"
+      ],
+      [
+        "finish",
+        7,
+        "Side light"
+      ],
+      [
+        "finish",
+        2,
+        "Umber"
+      ],
+      [
+        "finish",
+        3,
+        "Silver"
+      ],
+      [
+        "finish",
+        4,
+        "Azurite"
+      ],
+      [
+        "bite",
+        1,
+        "Stopped"
+      ],
+      [
+        "bite",
+        4,
+        "Drilling"
+      ]
+    ]
+  }
+}

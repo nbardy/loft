@@ -25,7 +25,7 @@ fn encode(v:vec2f)->u32 {return pack2x16unorm(.25*sqrt(max(v,vec2f(0))));}
         let p=vec3f((f32(x)-79.5)/16.,y,z);
         let r=length(p.xy);
         let solid=r<core;
-        let d=cloud::fog(p,t,flow,WindTunnel[2].x)*smoothstep(core-.02,core+.153,r);
+        let d=cloud::fog(p,t,flow,WindTunnel[2].x,WindTunnel[3])*smoothstep(core-.02,core+.153,r);
         let a=d*.158;
         let beam=exp(-tau-.5*a);
         // Part of the light is returned after more than one scattering.

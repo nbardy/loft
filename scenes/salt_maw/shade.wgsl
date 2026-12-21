@@ -437,9 +437,21 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
     let band_area=(1.-smoothstep(-2.6,.02,s))*select(0.,1.,f.row<400.);
     if shell.x*band_area>0. {
         let rings=growth_front(a,s,shell_rings(),style.z,ring_settings());
-        let plate=continuum_scute(skin,chart,vec2f(rings.y/6.28318530718,rings.z),
+        let land=screw_ridge(a,s);
+        // The helix is periodic but the two phases have different
+        // winding numbers. Choose the dominant chart for the fine scales.
+        let bands=select(vec2f(rings.y/6.28318530718,rings.z),vec2f(land.z,{{HELIX}}().y),land.w>.5);
+        let plate=continuum_scute(skin,chart,bands,
               foot,n,f.tangent,inv,shell.x*band_area*control.x,shell.y,seed);
         skin=plate.finish;
+        // Sand polishes the high land and collects against its root.
+        if land.w>0. {
+            let high=smoothstep(.22,.91,land.y);
+            let polish=land.w*band_area*control.x;
+            let wear_tint=mix(vec3f(.706,.676,.645),vec3f(1.49,1.46,1.35),high);
+            skin.base=clamp(skin.base*mix(vec3f(1.),wear_tint,polish),vec3f(0.),vec3f(1.));
+            skin.rough=clamp(skin.rough+polish*(.052-.215*high),.11,1.);
+        }
         marks=plate.marks;
     }
     if ch==66. {return vec4f(marks,1.);}

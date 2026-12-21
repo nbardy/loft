@@ -1,12 +1,15 @@
 //@import "../../stdlib/physics/granular_bearing.wgsl" as bed
 //@import "../../stdlib/physics/boring.wgsl" as bit
+//@import "../../stdlib/physics/screw_feed.wgsl" as thread
 // nose/back = centre y, vertical speed, residual indentation, support N/m
 // bore = length cleared, total swept m³, m³ to the banks, work in MJ.
 // geometry = head offset behind the exit, departure angle, arch height,
 // and cumulative volume retained in the gullet and below ground.
 struct Reaction { nose:vec4f, back:vec4f, bore:vec4f, geometry:vec4f }
 @group(1) @binding(0) var<storage,read_write> BoreLog:array<Reaction>;
-@group(1) @binding(1) var<storage,read> Rigging:array<vec4f>;
+// Shaft = signed angle, ideal travel, input MJ, retained advance fraction.
+@group(1) @binding(1) var<storage,read_write> Shaft:array<vec4f>;
+@group(1) @binding(2) var<storage,read> Rigging:array<vec4f>;
 const half_chord=15.75;
 const radius=7.5;
 const mass=136000.;
@@ -39,12 +42,26 @@ fn log_frame(nose:vec4f,back:vec4f,path:vec4f,reach:f32,tilt:f32)->Reaction {
     let packing=controls.y;
     let tilt=.051+jaw.w;
     let height=route.z*cos(tilt)/cos(.051);
-    let reach=min(10.98,1.72+.47*jaw.y*(1.+jaw.z));
+    // The converged ends meet at 1.2 m plus the closed reach. Using
+    // the longest free valve would suspend its two neighbours in air.
+    let adjust=Rigging[3];
+    let reach=1.2+.47*jaw.y+adjust.x;
     let soil=mix(vec4f(1500,0,.35,0),vec4f(1950,1,.65,80000),packing);
     let response=mix(vec4f(1.5e6,.53,1.5,0),vec4f(2.5e7,.72,2,0),packing);
     let cutting=vec4f(soil.x,9.81,mix(48000.,240000.,packing),.81+1.75*packing);
     let expense=vec4f(.25,.12,1.13,.38);
     let driven=jaw.x>2.5 && jaw.x<4.5 && controls.w<.5;
+    let ridge=Rigging[4];
+    let edge=Rigging[5];
+    let clutch=Rigging[6];
+    let lead=round(ridge.z)*ridge.y;
+    // An empirical engagement law, separate from the inclined-plane
+    // work bound. The worn slots subtract load-bearing flank area.
+    let land=ridge.x*sqrt(max(0.,ridge.w))*(1.-.38*edge.y);
+    let grip=clutch.z*land/(land+.21-.13*packing);
+    let mu=.14+.12*packing;
+    let seal_nm=6.283185307*radius*radius*cutting.z*mu*(.24+.39*land);
+    var shaft=vec4f(0.,0.,0.,select(0.,grip,clutch.x>.5 && lead!=0.));
     var nose=vec4f(radius+11.-reach,-12.,0,0);
     var back=vec4f(height,0,0,0);
     var path=vec4f(0);
@@ -52,6 +69,7 @@ fn log_frame(nose:vec4f,back:vec4f,path:vec4f,reach:f32,tilt:f32)->Reaction {
     var loose=0.;
     for(var i=0u;i<=312u;i++){
         let t=f32(i)/24.;
+        Shaft[i]=shaft;
         if !driven || t<=6.56 {
             let incoming=vec4f(radius+11.-reach+12.*(6.56-t),-12.,0,0);
             BoreLog[i]=log_frame(incoming,back,path,reach,tilt);
@@ -63,10 +81,20 @@ fn log_frame(nose:vec4f,back:vec4f,path:vec4f,reach:f32,tilt:f32)->Reaction {
         for(var j=0u;j<5u;j++){
             nose=bed::cylinder_support(nose,radius,mass,0.,soil,response,0.,9.81,dt);
             if nose.w>0. {contact+=dt;}
-            let engage=smoothstep(.22,.86,contact);
+            let engage=smoothstep(.22+adjust.y,.86+adjust.y,contact);
             let bite=.87+.13*sin(12.4*contact);
-            let tool=vec4f(radius,10.4*engage*bite,.94,.71);
-            let cut=bit::bore_step(path.x,dt,controls.x*1.e6*engage*bite,0.,tool,cutting,expense);
+            let load=engage*bite;
+            let supply=controls.x*1.e6*load;
+            let gear=thread::transmission(lead,radius,mu,grip,clutch.y*load,supply,seal_nm);
+            let cap=(10.4+adjust.z)*load;
+            let speed=select(cap,min(cap,thread::speed(gear)),clutch.x>.5);
+            let tool=vec4f(radius,speed,.94,.71);
+            let power=select(supply,gear.power,clutch.x>.5);
+            let cut=bit::bore_step(path.x,dt,power,0.,tool,cutting,expense);
+            if clutch.x>.5 {
+                let spin=thread::stroke(gear,dt,cut.x,cut.w);
+                shaft+=vec4f(spin.xy,spin.z*1.e-6,0.);
+            }
             loose+=cut.z;
             // At depth the cork of sand can no longer reach the daylight.
             // The share still reaching the rim falls as the passage lengthens.
@@ -82,5 +110,6 @@ fn log_frame(nose:vec4f,back:vec4f,path:vec4f,reach:f32,tilt:f32)->Reaction {
             }else{ back=free; }
         }
         BoreLog[i]=log_frame(nose,back,path,reach,tilt);
+        Shaft[i]=shaft;
     }
 }
