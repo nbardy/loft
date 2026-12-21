@@ -82,10 +82,11 @@ fn fs_dune(in: DuneVert) -> @location(0) vec4<f32> {
         hdr += (acc / max(w_acc, 1.0)) * b_str;
     }
 
-    let srgb = dune_lin_to_srgb(dune_aces(hdr * max(f32({{EXPOSURE}}), 0.01)));
+    let trim = {{CONTROLS}}();
+    let srgb = dune_lin_to_srgb(dune_aces(hdr * max(f32({{EXPOSURE}}) * trim.y, 0.01)));
     let seed = u32(max(frame.eye.w * 24.0, 0.0)) + 31u;
     let ctrl = vec4f(
-        saturate(f32({{STRENGTH}})),
+        saturate(f32({{STRENGTH}}) * trim.x),
         max(f32({{TOE_LIFT}}), 0.0),
         max(f32({{GRAIN}}), 0.0),
         max(f32({{WARM_HI}}), 0.0),

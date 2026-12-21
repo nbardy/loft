@@ -43,6 +43,10 @@ pub schedule lut3d_present(
   }
 }
 
+# Shader holes accept a literal or a function. Read both live multipliers
+# together so a camera can vary strength and exposure without a new pipeline.
+fn fixed_print() -> v2 { [1.0, 1.0] }
+
 # Greig Fraser / DNEG Dune 35mm film-out print LUT + clumped silver-halide grain drop-in.
 pub schedule dune_present(
   sky,
@@ -53,7 +57,8 @@ pub schedule dune_present(
   exposure = 1.0,
   bloom = 0.20,
   bloom_thresh = 0.85,
-  preserve_background = false
+  preserve_background = false,
+  controls = fixed_print
 ) {
   pass dune_present_pass reads [FrameUniform, ColorHdr, Vis64] writes [Swapchain] {
     draw(
@@ -61,6 +66,7 @@ pub schedule dune_present(
       "vs_dune",
       "fs_dune",
       dune_film: "dune_film.wgsl",
+      controls: controls,
       preserve_background: if preserve_background { 1 } else { 0 },
       sky: sky,
       strength: strength,

@@ -3,9 +3,10 @@ use stdlib::post::lut3d::{dune_present}
 
 param print_strength: f = 0.86 in 0.0..1.0
 param print_exposure: f = 0.63 in 0.1..2.0
+fn print_controls() -> v2 { [print_strength,print_exposure] }
 schedule release_print(exposure) {
-  dune_present(sky_color, strength: print_strength, toe_lift: 0.74, grain: 0.21, warm_hi: 0.68,
-    exposure: exposure * print_exposure, bloom: 0.095, bloom_thresh: 1.05, preserve_background: true)
+  dune_present(sky_color, controls: print_controls, toe_lift: 0.74, grain: 0.21, warm_hi: 0.68,
+    exposure: exposure, bloom: 0.095, bloom_thresh: 1.05, preserve_background: true)
 }
 
 # A 1024 map is useful for motion review. Keep the full map for stills.
