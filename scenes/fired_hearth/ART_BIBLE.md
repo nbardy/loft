@@ -4,7 +4,7 @@
 
 The commander stands with staggered feet on the low deck. He leans against one loaded rein as the rhino takes weight. Keep the pulling hand and the line visible against the dust. [Plate 07](refs/07_standing_rider_tension.jpg) sets the gesture and light.
 
-Locked concept plates (6K/5.4K originals in `out/siege_battle/lion_compact_roster_v2/`, tracked 2K references in `scenes/fired_hearth/refs/`):
+The first six concept plates have 6K or 5.4K originals in `out/siege_battle/lion_compact_roster_v2/`. The tracked references live in `scenes/fired_hearth/refs/`.
 
 1. `refs/01_lion_race_choose_your_character_21x9_preview.jpg` — **All-Ranks Standing Lineup** (Levy Scout → Lioness Arbalest/Drummer → Heavy Pavise Legionaire → Conical-Hat Halberdier → Squad Leader → Silver-Maned Priest → Banner Herald → Porcelain Lion King → Relic Bearer → Hooded Black-Furred Spellcaster → Field General → Colossal 4-Armed Porcelain Lion-Deity)
 2. `refs/02_lion_war_beasts_and_artillery_21x9_preview.jpg` — **War-Beasts, Colossal Rhino Cavalry & Artillery Scale Lineup**
@@ -12,6 +12,7 @@ Locked concept plates (6K/5.4K originals in `out/siege_battle/lion_compact_roste
 4. `refs/04_lion_rhino_commander_turnaround_16x9_preview.jpg` — **Standing Living Lion-Folk War-Rhino Commander (4-View Turnaround)**
 5. `refs/05_colossal_rhino_and_lion_commander_16x9_preview.jpg` — **Colossal ~7 m Southern White War-Rhino + 20 Marching Lion Infantry + Lone Standing Lion Commander**
 6. `refs/06_organic_rig_lion_commander_closeup_16x9_preview.jpg` — **Zero-Gear Organic Wood / Bone / Horn / Sinew / Yak-Pelt Control Rig Close-Up**
+7. [Standing rider under tension](refs/07_standing_rider_tension.jpg) — supplied 2048 × 854 stance and backlight reference. Keep the lion, animal and gear from plates 04–06.
 
 ---
 
@@ -31,7 +32,7 @@ Locked concept plates (6K/5.4K originals in `out/siege_battle/lion_compact_roste
 
 ## Composable Loft Library Architecture (`0 LOC` in `crates/`)
 
-All scenes in `scenes/fired_hearth/` share reusable `stdlib/` material/engine modules and `scenes/fired_hearth/lib/` parametric body/gear/mount parts:
+The studies share reusable `stdlib/` materials and `scenes/fired_hearth/lib/` body, gear and mount parts.
 
 | Module | Scope | Reusable Contents |
 |---|---|---|
@@ -43,9 +44,14 @@ All scenes in `scenes/fired_hearth/` share reusable `stdlib/` material/engine mo
 | `scenes/fired_hearth/lib/lion_body.wgsl` | Faction | Parametric upright Lion-Folk torso, arms, clawed hands, legs, clawed feet, tufted tail, standing/riding/combat pose hooks |
 | `scenes/fired_hearth/lib/hearth_armor.wgsl` | Faction | Parametric verdigris lamellar cuirass/tassets, quilted gambeson, cracked porcelain relic pauldron/vambrace, brow-circlet, tattered storm cloak, kiln-glaive, bone horn |
 | `scenes/fired_hearth/lib/organic_rig.wgsl` | Faction | Parametric zero-gear organic control deck (bent cedar ribs, yak pelts, tusk/bone cam-levers, ring-cam pulleys, yew torsion bows, braided sinew lines, signal drum) |
+| [Standing rider](lib/standing_rider.wgsl) | Faction | Staggered paw anchors, limb solves, grip, moving bow, two lines and cloth |
+| [Mounted finish](standing_rider_finish.wgsl) | Faction | Rider materials, illuminated dust and atmosphere |
+| [Stretching dermis](../../stdlib/materials/stretching_dermis.wgsl) | Stdlib | Skin transport and crease normals used by the white rhino |
 | `scenes/fired_hearth/lib/colossal_rhino.wgsl` | Faction | Colossal `6.5 m` Southern White War-Rhino SDF + 4D walking stride & strain-coupled folds |
 
-## Build Sequence
-1. **Hero 1 (`scenes/fired_hearth/lion_commander/`):** Dial in the **Standing Living Lion-Folk Rhino Commander** + build `lion_fur.wgsl`, `hearth_kit.wgsl`, `lion_head.wgsl`, `lion_body.wgsl`, `hearth_armor.wgsl` + upgrade `creature_continuum` with `4× SSAA`.
-2. **Hero 2 (`scenes/fired_hearth/colossal_rhino_cavalry/`):** Build **Colossal Southern White War-Rhino + Zero-Gear Organic Control Rig + Mounted Lion Commander + Scale Legionaires**, restoring `v7`/`v8` stretching folds & crisp stacked knee creases, and bake full-res `1080p` PNGs + AAA HD walking motion movie.
-3. **Full Roster Expansion (`scenes/fired_hearth/roster/`):** Assemble all 12 Lion-Folk ranks (`Levy`, `Arbalest`, `Legionaire`, `Halberdier`, `Squad Leader`, `Priest`, `Spellcaster`, `General`, `Porcelain Lion King`, `Colossal Lion-Deity`) & remaining beasts/engines (`War-Boar`, `War-Bear`, `War-Elephant`, `Kiln-Trebuchet`) directly from the shared library!
+## Build sequence
+
+1. Compare the [commander portrait](lion_commander.loft) with the [unmounted rhino](colossal_rhino.loft). Keep the same face, badge, proportions and material hierarchy.
+2. Review [the standing pair](standing_rider.loft) at soldier height, in profile and in motion. Use the [camera graph](rider.json) to inspect the two paws, the pull and the recovery. Check the [shot notes](SHOT_REVIEW.md) before increasing detail.
+3. Stage a shield, a glancing impact and a miss with the [first rank](contact_study.loft). The next production target is one continuous run through three ranks, followed by an HD shot of the aftermath.
+4. Expand the [twelve ranks](lion_ranks.loft) and [war beasts and artillery](war_beasts_artillery.loft) into a full formation once the close action reads.

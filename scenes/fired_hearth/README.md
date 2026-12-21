@@ -4,7 +4,34 @@
 
 The commander stands with staggered feet on the low deck. He leans against one loaded rein as the rhino takes weight. Keep the pulling hand and the line visible against the dust. [Plate 07](refs/07_standing_rider_tension.jpg) sets the gesture and light.
 
-The [art bible](ART_BIBLE.md) describes the intended army. The five study cameras below render separate subjects. The rhino has a bare standing platform, a harness and four figures for scale. The commander still has his own portrait rig.
+Start with the [mounted scene](standing_rider.loft). See the [shot review](SHOT_REVIEW.md) for the current limits, [art bible](ART_BIBLE.md) for the army and [integration notes](../../agent_notes/2026-12-21_branch_consolidation.md) for where the studies came from.
+
+## Reproduce the shot
+
+Run the [camera graph](rider.json) from the repository root. It saves a wide frame, a broadside view, a three-quarter portrait, six beats of one stride and three light directions in `out/fired_hearth/standing_rider/`.
+
+```sh
+tools/gpu_lock.sh target/lab/loft-tools run scenes/fired_hearth/rider.json
+```
+
+Hold camera time fixed while changing `pose_t`. The near forefoot plants at 0.79. The rider takes weight at 0.852. Use `--live rein_load=0` to relax his shoulders and `--live rein_load=1` to take up the line. `sand_haze` blends the warm background and moving banks of dust. `print_strength=0` removes the print blend at the same exposure. The light sheet also disables the rim. The rider and the animal share the same camera and shadow geometry.
+
+## See where a rank would meet the animal
+
+[Contact study](contact_study.loft) holds a stock ragdoll standing and queries the animal at 257 stride phases and 121 lateral offsets. The horizontal axis runs from phase 0 to 1. From bottom to top the distance to the right of centre runs from 0 to 3 m. Grid lines mark a quarter stride and 0.5 m. A red cell means a sampled joint centre has entered the surface. Amber marks a possible graze within the joint radius. The blue region is clear at the sampled joints. Feet and sword tip are excluded.
+
+```sh
+tools/gpu_lock.sh target/lab/loft render scenes/fired_hearth/contact_study.loft \
+  --size 1028x484 --live rank_z=2.85 --out out/fired_hearth/contact.webp
+tools/gpu_lock.sh target/lab/loft-tools dump scenes/fired_hearth/contact_study.loft \
+  --size 514x242 --live rank_z=2.85 --table Clearance=out/fired_hearth/contact.json
+```
+
+Each group of four floats in `Clearance` holds the minimum field value minus node radius, minimum field value, and the two winning node indices. Phase varies fastest. The field approximates distance, so use the first overlap to stage the shot. Subsequent samples assume the soldier stayed in place. No impulse is applied.
+
+## Separate portrait controls
+
+The [unmounted camera](colossal_rhino.loft) has a bare deck and four marching figures for scale. The commander keeps his own detailed portrait rig.
 
 | Entry | What to inspect |
 | --- | --- |
@@ -25,4 +52,4 @@ tools/gpu_lock.sh target/lab/loft render scenes/fired_hearth/colossal_rhino.loft
 
 Hold time fixed when changing the stride. Time drives the orbit. `pose_t` from 0 to 1 traverses one 1.94 m step cycle and repeats the leg pose at a new location. A continuous walk needs accumulated root travel. Set `show_scale_infantry=0` to isolate the animal. Set `inspect_mode` to 1 for curvature, 2 for principal direction or 3 for the relief delta. For a material check move `key_angle` to 1.38, then disable the rim with `rim_gain=0`.
 
-The [clash study](../stormwall_clash/main.loft) is the separate crowd and ragdoll example. None of the five portraits simulates infantry contact.
+The [clash study](../stormwall_clash/main.loft) is the separate crowd and ragdoll example. The five portraits and the mounted camera have no live infantry collisions.
