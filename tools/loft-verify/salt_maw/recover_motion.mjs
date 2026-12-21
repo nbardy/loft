@@ -1,17 +1,16 @@
 // Fill only missing samples from the uncut take. Use /dump with all
 // raster passes disabled. Compare overlapping full-resolution frames.
 import {movement} from './movement.mjs'
-import {stage,settings} from './stages.mjs'
+import {stage,settings,sceneDir} from './stages.mjs'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
 import {createInterface} from 'node:readline'
 import {readFileSync} from 'node:fs'
 import {resolve} from 'node:path'
-import {fileURLToPath} from 'node:url'
 import assert from 'node:assert/strict'
 const root=resolve(process.env.OUT||'out/sandworm_atlas')
 const [name,begin='0',count='312',mode='fill']=process.argv.slice(2)
-const scene=stage(name),path=fileURLToPath(new URL(scene,import.meta.url))
+const scene=stage(name),path=resolve(sceneDir,scene)
 assert(['fill','check'].includes(mode)&&scene==='story.loft')
 const film=JSON.parse(readFileSync(resolve(root,name+'.json')))
 const base=settings(scene)

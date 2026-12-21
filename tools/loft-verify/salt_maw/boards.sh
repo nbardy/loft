@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/../../.."
 board() {
   if [[ -s "${OUT:-out/sandworm_atlas}/boards/$2-$1.webp" && "${REPRINT:-0}" != 1 ]]; then return 0; fi
   if [[ "$1" == wall && -f "${OUT:-out/sandworm_atlas}/insets/manifest.json" ]]; then
-    node scenes/salt_maw/wall.mjs "$@"
+    node tools/loft-verify/salt_maw/wall.mjs "$@"
     return
   fi
   if [[ -f "${OUT:-out/sandworm_atlas}/$1/manifest.json" ]]; then
     if [[ "$1" == sectionproof ]]; then
-      node scenes/salt_maw/sections.mjs "$@"
+      node tools/loft-verify/salt_maw/sections.mjs "$@"
     elif [[ $# == 4 ]]; then
-      node scenes/salt_maw/spread.mjs "$@"
+      node tools/loft-verify/salt_maw/spread.mjs "$@"
     else
-      node scenes/salt_maw/board.mjs "$@"
+      node tools/loft-verify/salt_maw/board.mjs "$@"
     fi
   fi
 }
@@ -574,3 +574,6 @@ board succession 554 "A turn of the three rows" "Follow the triangular tooth on 
 board highdust 555 "A shoulder above the dust" "Raise the dust bank from 25 to 36.8 metres. The third row catches an upper fold in the light while the next few disappear into the dark mass below." 5 967 995
 board slantarc 556 "How soft to make the horizon" "At the left the sky opens up almost all at once. At the right the light falls across a larger part of the animal. Look just under the bright tip of the short tongue." 5 967 995
 board scarp 557 "Watch the light turn away" "In each row the old lamp gives way to an open strip of sky. Compare the two right pictures. Halfway up the back the sharp cut leaves a small step in the red." 4 770 793
+board palm 558 "A broad red palm" "Read to the right to spread the tall tongue. Pull the tip back into a point as you go down. The fifth picture in the last row has the weight I want. The lip still needs work where the two surfaces turn into one another." 6 967 995
+board skewtip 559 "How much sky to leave" "At the left, the high valve lifts off the short one. At the right, their edges begin to touch. Look for the last V of warm sky between them. It carries across the room even when the small teeth disappear." 6 967 995
+board bookfall 560 "The two openings in the sand" "The lower lip meets an intact bank. Inside the jaw a sheet of grains turns a corner. Read the second course from the tall tip against the sun to the small broken ridge behind the sail." 3 1860 1046

@@ -1,4 +1,4 @@
-import {stage,settings} from './stages.mjs'
+import {stage,settings,sceneDir} from './stages.mjs'
 import {checkPath} from './shutter.mjs'
 import {movement} from './movement.mjs'
 import {measure,frameBounds} from './geometry.mjs'
@@ -11,9 +11,7 @@ import {isDeepStrictEqual} from 'node:util'
 import {createInterface} from 'node:readline'
 import {readFileSync,mkdirSync,mkdtempSync,writeFileSync,renameSync,existsSync,unlinkSync,rmdirSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {resolve,dirname} from 'node:path'
-import {fileURLToPath} from 'node:url'
-const dir=dirname(fileURLToPath(import.meta.url))
+import {resolve} from 'node:path'
 const root=resolve(process.env.OUT||'out/sandworm_atlas')
 const streaming=process.env.STREAM_START!==undefined
 const studies=process.argv.slice(2)
@@ -37,7 +35,7 @@ const clay=study.flatMap(({label,...p},row)=>views.map((cam,col)=>({id:'c'+row+c
 const jobs=name==='clay'?clay:JSON.parse(readFileSync(resolve(root,name+'.json')))
 const origin=jobs[0].sourceSet||name
 if(jobs.some(j=>stage(j.sourceSet||name)!==stage(origin)))throw Error('Use one Loft scene per plan')
-const scene=resolve(dir,stage(origin))
+const scene=resolve(sceneDir,stage(origin))
 const defaults=settings(stage(origin))
 const record=jobs.some(j=>j.movement)?movement(name):null
 const start=streaming?Number(process.env.STREAM_START):0

@@ -13,7 +13,7 @@ import numpy as np
 from scipy import interpolate, signal, ndimage
 from scipy.io import wavfile
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/audio_qa'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tools/audio_qa'))
 from spectral_metrics import Audio, band_shares, true_peak, integrated_lufs
 from math_critic import evaluate_math_signals
 

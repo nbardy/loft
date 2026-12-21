@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/../../.."
 out="${OUT:-out/sandworm_atlas}"
 export MAGICK_THREAD_LIMIT=2
 mkdir -p "$out/previews"

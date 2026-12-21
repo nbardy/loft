@@ -23,10 +23,10 @@ stride=$((n/8))
 ffmpeg -nostdin -loglevel error -threads 2 -i "$out/$name.mp4" \
     -filter_threads 2 -vf "select='eq(mod(n,$stride),$((stride/2)))',scale=480:-2,tile=4x2:padding=4:color=0x191513" \
     -frames:v 1 -threads 2 -c:v png -f image2pipe - | magick -limit thread 2 png:- -quality 95 "$out/$name-strip.webp"
-node scenes/salt_maw/check_clip.mjs "$name"
+node tools/loft-verify/salt_maw/check_clip.mjs "$name"
 if [[ -f "$out/$name/bounds-0.json" ]]; then
-    node scenes/salt_maw/check_path.mjs "$name"
+    node tools/loft-verify/salt_maw/check_path.mjs "$name"
     case "$name" in
-      draught|descent) UNCROPPED=1 node scenes/salt_maw/check_framing.mjs "$name";;
+      draught|descent) UNCROPPED=1 node tools/loft-verify/salt_maw/check_framing.mjs "$name";;
     esac
 fi
