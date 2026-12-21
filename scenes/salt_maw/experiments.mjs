@@ -1795,3 +1795,27 @@ plan('fathoms',[3.071,3.413,3.773,4.116,4.505,4.967].flatMap(t=>[0,.087,.169,.25
 plan('propulsion',[6.54,6.742,7.054,7.766,8.039,8.485,8.862].flatMap(t=>[0,.122,.245].map(shorten=>[
  t+' s   /   '+Math.round(shorten*100)+'%',{...ripples71,shorten,eye_m:9.184,yaw:-.559,mark_y:12.93,height:41.831,stock:7,
    sun:.431,altitude:.197,arch_roll:.112,arch_wave:-.67},t])),'1080x644')
+
+const curl72={...gust51,shorten:.144,wave_m:26.8,wave_mps:10.31,wave_phase:-.73,stock:7,eye_m:9.416,tripod_m:4.07,pan:-.144,
+ rise:.163,height:61.96,yaw:-.114,closeup:0,foredune:.884,dune_shift:1.38,exposure:.026,focal_mm:47.42,
+ grain:.681,grain_mm:9.8,shutter:.0172,crumble:.314,carry:.211,tear:.758,vermilion:1.38,altitude:.234}
+const rests72=[
+ ['First',3.214,{height:65.22,pan:-.077,yaw:-.191}],
+ ['Bow',3.588,{height:63.18,pan:-.09,yaw:-.138}],
+ ['Crest',3.803,{}],
+ ['Weight',4.137,{pan:-.147,yaw:-.067}],
+ ['Check',4.467,{pan:-.186,yaw:-.019}],
+ ['Settle',4.896,{pan:-.162,yaw:-.124}]
+]
+const lamps72=[.126,.334,.513,.674,.818,1.031]
+const blade72=rests72.flatMap(([name,t,p])=>lamps72.map(sun=>[name+'   /   '+Math.round(sun*57.296)+' deg',{...curl72,...p,sun},t]))
+plan('rightlight',blade72,'773x773')
+gates('rightmask',rests72.map(([name,t,p])=>[name,{...curl72,...p},t]),'773x773')
+const walk72=[-.321,-.185,-.037,.146,.256,.37]
+const angled72=walk72.flatMap(yaw=>lamps72.map(sun=>[Math.round(yaw*57.296)+' deg   /   '+Math.round(sun*57.296)+' deg',{...curl72,
+ yaw,pan:-.137-.159*yaw,sun,shutter:.012,grain:.702,foredune:1.17,dune_shift:-4.24,altitude:.269,shorten:.129,carry:.17},3.917]))
+plan('glabella',angled72,'741x806')
+gates('glabellamask',angled72.filter((_,i)=>i%6===0),'741x806')
+plan('backbone',[-.803,-.47,-.062,.451,.91,1.182].flatMap(yaw=>[.097,.461,.892,1.332].map(sun=>[
+ Math.round(yaw*57.296)+' deg   /   '+Math.round(sun*57.296)+' deg',{...curl72,yaw,pan:-.11-.127*yaw,height:67,sun,
+ altitude:.147,stock:5,grain:.447,foredune:1.01},3.787])),'741x808')

@@ -7,7 +7,7 @@ import {fileURLToPath} from 'node:url'
 const root=resolve(process.env.OUT||'out/sandworm_atlas')
 const n=300
 const hex=c=>'#'+c.map(x=>Math.round(x).toString(16).padStart(2,'0')).join('')
-function lab(rgb){
+export function lab(rgb){
   const [r,g,b]=rgb.map(x=>x<=10.31475?x/3294.6:Math.pow((x/255+.055)/1.055,2.4))
   const L=Math.cbrt(.41222147*r+.53633254*g+.05144599*b)
   const M=Math.cbrt(.2119035*r+.68069955*g+.10739696*b)
