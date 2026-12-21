@@ -1,4 +1,5 @@
 {{PATH}}
+{{BAND}}
 struct Node { pos:vec4f, uv:vec4f }
 struct RingLoad { centre:vec4f, slice:vec4f }
 @group(1) @binding(0) var<storage,read_write> Girth:array<RingLoad>;
@@ -19,7 +20,8 @@ fn contained(lower:f32,upper:f32)->f32 {
 @compute @workgroup_size(128) fn gauge(@builtin(local_invocation_index) lane:u32,@builtin(workgroup_id) id:vec3u){
     let row=id.x;
     let k=241u*row;
-    let s=Shell[k].uv.y;
+    let t=select(-12.,clamp(frame.eye.w,0.,13.),{{STAGE}}().x>.5);
+    let s=band_station(Shell[k].uv.y,t).x;
     let b=burrow_frame(burrow_drive(0u).curve.x+s);
     var value=0.;
     for(var i=lane;i<240u;i+=128u){
@@ -36,8 +38,8 @@ fn contained(lower:f32,upper:f32)->f32 {
     if lane==0u {
         // The tail grid stretches during the deep bend. Measure the
         // material boundaries after remeshing rather than assuming a pitch.
-        let lower=-14.-.5*(s+Shell[k+241u].uv.y);
-        let upper=-14.-.5*(s+Shell[241u*(max(1u,row)-1u)].uv.y);
+        let lower=-14.-.5*(s+band_station(Shell[k+241u].uv.y,t).x);
+        let upper=-14.-.5*(s+band_station(Shell[241u*(max(1u,row)-1u)].uv.y,t).x);
         let volume=contained(lower,upper);
         let shape=volume/((upper-lower)*max(.001,area[0]));
         let scale=sqrt(max(.25,1.+shape))-1.;

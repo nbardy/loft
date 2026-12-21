@@ -181,6 +181,7 @@ fn rim_line(f:Fragment,drow:f32,width:f32,offset:f32)->f32 {
     let pitch=.09817477*distance(a,b);
     return bright_seam((f.row-408.)*pitch+offset,width,drow*pitch);
 }
+{{BAND}}
 @fragment fn shade(f:Fragment)->@location(0) vec4f {
     let c=camera();
     let p=f.pos.xyz;
@@ -208,6 +209,14 @@ fn rim_line(f:Fragment,drow:f32,width:f32,offset:f32)->f32 {
         return select(vec4f(1,0,0,1),vec4f(0,1,0,1),f.pos.w<0.);
     }
     if channel_id()>=61. && f.start!=0u {return vec4f(0.,0.,0.,1.);}
+    if channel_id()==73. {
+        let station=band_station(f.uv.y,select(-12.,event_time(),stage_settings().x>.5));
+        let amount=1.-station.y;
+        let tone=select(vec3f(.18,.68,1.),vec3f(1.,.295,.061),amount>0.);
+        let level=.28+.72*abs(dot(n,normalize(vec3f(.39,.76,.51))));
+        let tissue=mix(vec3f(.209,.174,.137),tone,saturate(4.*abs(amount)));
+        return vec4f(level*tissue*mix(.292,1.,smoothstep(-.5,.38,p.y)),1.);
+    }
     if channel_id()==34. {
         if f.start<139057u || f.start>=150721u {return vec4f(vec3f(.026+.019*n.y),1.);}
         let row=(f.start-139057u)/3888u;

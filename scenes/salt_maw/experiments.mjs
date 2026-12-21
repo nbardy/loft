@@ -1764,3 +1764,34 @@ const throat70={...swept70,yaw:-.444,sun:1.145,altitude:.223,stock:7,mark_x:-16.
  height:46.363,focal_mm:40.309,tripod_m:5.62,exposure:.17,grain:.524,diffusion:.673}
 plan('needle',[5.981,6.214,6.464,6.689,7.148,7.613,8.295,9.348].flatMap(t=>[.183,.614,1.145,1.659].map(sun=>[
  t+' s    /    '+Math.round(sun*57.296)+' deg',{...throat70,sun},t])),'1031x649')
+
+const ripples71={...throat70,shorten:.22,wave_m:24.5,wave_mps:10.3,wave_phase:1.04}
+const test71=[
+ ['Tall',{...gust51},3.612],
+ ['Reverse',{...gust51,wave_mps:-12,wave_m:30},4.39],
+ ['Short',{wave_m:12,shorten:.25},6.56],
+ ['Passing',{},7.95],
+ ['Peak',{arch_bias:1,arch_wave:0,wave_m:30,shorten:.25},8.738],
+ ['Falling',{wave_m:16,wave_mps:-8.7},9.42],
+ ['Meal',{...seat59,jaw_load:0},10.4]
+]
+logTables('pulseproof',ripples71,[
+ ...test71.flatMap(([name,p,t])=>[
+   [name+' free',{...p,...meter64,fill:0,shorten:0},t,'Shell Girth'],
+   [name,{...p,...meter64,fill:0},t,'Shell BurrowSpine Girth']
+ ]),
+ ['Heavy',{...seat59,jaw_load:0,...meter64},10.4,'Shell Girth Correction Meal'],
+ ['Return',{...meter64,stock:9,yaw:.66,fill:0},7.95,'Shell Girth']
+],'347x219')
+const pulses71=[6.297,6.847,7.282,7.75,8.176,8.514,8.926,9.262]
+const motor71={...ripples71,eye_m:12.2,mark_y:12.69,height:48.45,mark_z:.21,yaw:.246,sun:.39}
+plan('peristalsis',pulses71.flatMap(t=>[0,.22].flatMap(shorten=>[1,73].map(channel=>[
+ t+' s   /   '+(shorten?'Shorten':'Hold')+(channel===73?'   /   Strain':''),{...motor71,shorten,channel},t]))),'918x572')
+plan('rhythm',[[-11.47,24.5],[0,24.5],[10.3,24.5],[15,24.5],[10.3,12],[10.3,30]].flatMap(([wave_mps,wave_m])=>[6.666,7.05,7.442,7.849,8.196,8.677].map(t=>[
+ wave_mps+' m/s   /   '+wave_m+' m   /   '+t+' s',{...motor71,channel:73,shorten:.245,wave_m,wave_mps},t])),'746x458')
+plan('fathoms',[3.071,3.413,3.773,4.116,4.505,4.967].flatMap(t=>[0,.087,.169,.25].map(shorten=>[
+ t+' s   /   '+Math.round(100*shorten)+'%',{...gust51,shorten,wave_m:26.8,wave_mps:10.31,wave_phase:-.73,stock:7,sun:1.038,
+    eye_m:10.09,tripod_m:4.07,pan:-.096,rise:.151,height:66.923,yaw:-.146,closeup:0},t])),'747x713')
+plan('propulsion',[6.54,6.742,7.054,7.766,8.039,8.485,8.862].flatMap(t=>[0,.122,.245].map(shorten=>[
+ t+' s   /   '+Math.round(shorten*100)+'%',{...ripples71,shorten,eye_m:9.184,yaw:-.559,mark_y:12.93,height:41.831,stock:7,
+   sun:.431,altitude:.197,arch_roll:.112,arch_wave:-.67},t])),'1080x644')

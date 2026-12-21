@@ -1,4 +1,5 @@
 const TAU=6.28318530718;
+{{BAND}}
 struct Pose { arc:vec4f, jaw:vec4f, time:f32, index:u32 }
 fn sqr(x:f32)->f32 {return x*x;}
 fn lower_tip(q:f32)->f32 {return pow(saturate(.5+.5*cos(q+1.91)),13.);}
@@ -40,7 +41,12 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
     let settings=pose.arc;
     let form=form_settings();
     let v=pose.jaw;
-    let b=burrow_pose(s+settings.x,pose.index);
+    // Only the deployed station moves. The rest chart below is shared
+    // with the tissue, particles and crown seats and must stay attached.
+    let stroke=band_station(s,pose.time);
+    let section_scale=inverseSqrt(stroke.y);
+    let station=stroke.x+settings.x;
+    let b=burrow_pose(station,pose.index);
     let c=features();
     let style=profiles();
     let shape=structure();
@@ -134,7 +140,6 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
     var radius=max(.01,(r+tucked+side*edge_thickness+dent+keel)*root);
     let body=body_settings();
     if s<0. && any(body.xyw!=vec3f(0.)) {
-        let station=s+settings.x;
         let inlet=burrow_pose(station-2.5,pose.index).axis;
         let outlet=burrow_pose(station+2.5,pose.index).axis;
         let bend=length(outlet-inlet)*.2;
@@ -142,7 +147,7 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
         // Use one factor around the whole ring. Limiting each spoke
         // separately would change the enclosed area in a tight bend.
         let outer=8.*mix(form.x,1.,smoothstep(-29.,-1.,s))+3.24+max(0.,flare_m);
-        let room=1.-smoothstep(.55,.858,bend*outer);
+        let room=1.-smoothstep(.55,.858,bend*outer*section_scale);
         let blend=room*(1.-smoothstep(-8.4,0.,s));
         let wind=body.z*smoothstep(0.,32.,-s);
         let axes=vec2f(.12+wind,rest_valves().z+wind);
@@ -150,18 +155,18 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
         radial=b.across*cos(pair.x)+b.front*sin(pair.x);
         radius=max(.01,(radius+root*blend*flare_m)*pair.y);
     }
+    radius*=section_scale;
     // An offset tube has only 1 - radius * curvature metres of axial
     // room per metre on the centreline. A fixed overhang reverses the
     // order of the rings on the inside of the strike. Measure the actual
     // turn on this side, including the bank and the travelling bend.
     var overlap_shift=0.;
     if plates>0. && side>.12 {
-        let station=s+settings.x;
         let tangent_before=burrow_pose(station-.69,pose.index).axis;
         let tangent_after=burrow_pose(station+.69,pose.index).axis;
         let curvature=dot(tangent_after-tangent_before,radial)/1.38;
-        let extent=select(r+edge_thickness,radius,any(body.xyw!=vec3f(0.)) && s<0.);
-        let room=saturate(1.-max(7.,extent)*curvature);
+        let extent=select((r+edge_thickness)*section_scale,radius,any(body.xyw!=vec3f(0.)) && s<0.);
+        let room=saturate(1.-max(7.,extent)*curvature)*min(1.,stroke.y);
         overlap_shift=.066*min(rings.z,1.78)*sin(w)*saturate(plates)*density*room;
     }
     let advance=.48*inside*flap.ridge*(1.-overlap_hood)+overlap_shift*smoothstep(.12,1.,side);

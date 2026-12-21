@@ -49,3 +49,30 @@ export function* crownSamples(d){
   yield {v,ix,iy,tooth,margin,h,dist}
  }
 }
+
+// Integrate oriented tetrahedra about the origin. Sum both end caps.
+// This does not evaluate any of the moving-face polynomials in the solve.
+export function solid(a,girth){
+ const face=(i,j,k)=>{
+    const x=a[j+1]*a[k+2]-a[j+2]*a[k+1]
+    const y=a[j+2]*a[k]-a[j]*a[k+2]
+    const z=a[j]*a[k+1]-a[j+1]*a[k]
+    return a[i]*x+a[i+1]*y+a[i+2]*z
+ }
+ let total=0
+ for(let row=0;row<257;row++){
+   for(let x=0;x<240;x++){
+     const i=8*(241*row+x),j=i+8,k=i+241*8,l=k+8
+     total+=face(i,k,j)+face(l,j,k)
+   }
+ }
+ let top=0
+ for(let x=0;x<240;x++){
+   const i=x*8,j=i+8
+   const [a0,a1,a2]=girth
+   total+=a0*(a[i+1]*a[j+2]-a[i+2]*a[j+1])+a1*(a[i+2]*a[j]-a[i]*a[j+2])+a2*(a[i]*a[j+1]-a[i+1]*a[j])
+   const k=i+257*241*8
+   top+=face(257*241*8,k+8,k)
+ }
+ return (total+top)/6
+}
