@@ -99,8 +99,10 @@ let delta=0
 function survey(label){
  const v=read(label,'CrumbMotes')
  const {t,live}=shot(label,'CrumbMotes')
+ assert.equal(v.length,(live.skiffs===undefined?122880:141312)*8)
+ assert(v.subarray(122880*8).every(x=>x===0),'Uncrewed exposure has a wake')
  let held=0,flying=0,bank=0,external=0,up=0
- for(let i=0;i<v.length;i+=8){
+ for(let i=0;i<122880*8;i+=8){
     const j=3*i/2,k=i/2,age=t-original[j+3],units=original[j+9]
     const old=original[j+11]>-2
     const receipt=old?original[j+11]:rain[k+2]

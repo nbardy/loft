@@ -196,6 +196,7 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
 }
 {{SAILCLOTH}}
 {{RIG_LIGHT}}
+{{MARKS}}
 @fragment fn shade(f:Fragment)->@location(0) vec4f {
     let c=camera();
     let p=f.pos.xyz;
@@ -309,7 +310,7 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
         let fraction=saturate(lit.ground.w/max(.012,lit.body.w));
         let sun=mix(ground_shadow(p,n)*attenuation,fraction,tracing.x);
         let ground=desert(p,n,view,sun,fp,f.uv.zw);
-        return vec4f(dunes(p,n,view,dp,ground,sun),1);
+        return vec4f(runner_marks(p,fp,dunes(p,n,view,dp,ground,sun)),1);
     }
     let vis=visibility(p,n)*attenuation;
     let inner=smoothstep(.25,.95,-f.pos.w);

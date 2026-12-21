@@ -76,3 +76,52 @@ export function solid(a,girth){
  }
  return (total+top)/6
 }
+
+// Score the full posed animal with the camera that actually rendered it.
+// A free vertex may be hidden by the next dune. It must still fit the
+// frame, since a small change of camera could make it visible again.
+export function frameBounds(viewBuffer,shellBuffer,args){
+ const view=new Float32Array(viewBuffer),shell=new Float32Array(shellBuffer)
+ if(view.length!==24||shell.length<200322*8)throw Error('Incomplete camera probe')
+ const [width,height]=args.size.split('x').map(Number)
+ const basis=k=>Array.from(view.subarray(4*k,4*k+3))
+ const aim=basis(0),right=basis(1),up=basis(2),back=basis(3)
+ const span=view[3]*view[7],camera=aim.map((x,i)=>x+span*back[i]+view[16]*right[i]+view[17]*up[i])
+ const corner=(i,j)=>8*(150721+i+257*j)
+ const last=corner(256,192),first=corner(0,0)
+ function ground(x,z){
+   if(x<shell[first]||z<shell[first+2]||x>shell[last]||z>shell[last+2])return null
+   let i=0,j=0
+   for(let k=128;k;k>>=1){
+     if(i+k<256&&shell[corner(i+k,0)]<x)i+=k
+     if(j+k<192&&shell[corner(0,j+k)+2]<z)j+=k
+   }
+   const a=corner(i,j),b=a+8,c=a+8*257,d=c+8
+   const u=(x-shell[a])/(shell[b]-shell[a]),v=(z-shell[a+2])/(shell[c+2]-shell[a+2])
+   return u+v<=1?shell[a+1]*(1-u-v)+shell[b+1]*u+shell[c+1]*v:
+      shell[d+1]*(u+v-1)+shell[c+1]*(1-u)+shell[b+1]*(1-v)
+ }
+ const floor=ground(camera[0],camera[2])
+ const status=view[19]
+ let highest=-Infinity,nearest=Infinity,above=0,left=Infinity,top=Infinity,rightMin=Infinity,bottom=Infinity
+ for(let k=0;k<8*150721;k+=8){
+    const x=shell[k],y=shell[k+1],z=shell[k+2]
+    if(y< -21)continue
+    const terrain=ground(x,z)
+    if(terrain===null||!Number.isFinite(y))throw Error('Animal outside measured terrain')
+    const h=y-terrain
+    highest=Math.max(highest,h)
+    if(h<0)continue
+    above++
+    const dx=x-camera[0],dy=y-camera[1],dz=z-camera[2]
+    const f=-(dx*back[0]+dy*back[1]+dz*back[2])
+    nearest=Math.min(nearest,f)
+    const u=(dx*right[0]+dy*right[1]+dz*right[2])/f+view[16]/view[18]
+    const v=(dx*up[0]+dy*up[1]+dz*up[2])/f+view[17]/view[18]
+    const sx=.5+(u*view[7]-view[20])*height/width,sy=.5-(v*view[7]-view[21])
+    left=Math.min(left,sx);top=Math.min(top,sy);rightMin=Math.min(rightMin,1-sx);bottom=Math.min(bottom,1-sy)
+ }
+ if(status>0)throw Error('Camera status '+status+' at '+args.t+' s')
+ return {t:args.t,status,camera,aim,back,ground:floor,clearance:floor===null?null:camera[1]-floor,
+    above,highest,nearest,top,left,right:rightMin,bottom}
+}

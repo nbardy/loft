@@ -194,8 +194,9 @@ param skiff_heading: f = 3.14 in -3.2..3.2
 param skiff_mps: f = 0 in 0..9
 param skiff_spacing: f = 8.7 in 6..28
 param reef: f = 1 in 0.31..1.16
+param skiff_wake: f = 1 in 0..2
 fn fleet() -> v4 { [skiffs,skiff_x,skiff_z,skiff_heading] }
-fn sled() -> v4 { [skiff_mps,skiff_spacing,reef,0] }
+fn sled() -> v4 { [skiff_mps,skiff_spacing,reef,skiff_wake] }
 
 # The phase of the head and the path through the vent can be edited
 # separately. Bow redistributes the turn. Bank tips it toward the lens.
@@ -361,7 +362,7 @@ param dust_height_m: f = 2.4 in 0.35..8
 param phase_g: f = 0.48 in -0.55..0.86
 param gusts: f = 0.78 in 0..1.8
 fn low_layer() -> v4 { [dust_path_m*sand,dust_height_m,phase_g,gusts] }
-param cloud_view: f = 0 in 0..23
+param cloud_view: f = 0 in 0..24
 fn fog_settings() -> v4 { [suspension,opacity,backlight,cloud_view] }
 param stratus_tau: f = 0 in 0..1.5
 param stratus_m: f = 173 in 86..1700
@@ -773,7 +774,7 @@ schedule Main {
     dispatch("coarse.wgsl","classify",1152,intake: intake,plume: plume,outer: outer_box,grid: "voxel.wgsl",sheet: sheet_launch,
       mass: "cloud_mass.wgsl",clouds: fog_settings)
   }
-  table(CrumbMotes,row: Mote,capacity: 122880)
+  table(CrumbMotes,row: Mote,capacity: 141312)
   pass falling_grit reads [FrameUniform,Flakes,SandHistory,Rain] writes [DustDensity,Pebbles,CrumbMotes] {
     dispatch("cascade.wgsl","spray",960,plume: plume,outer: outer_box,grid: "voxel.wgsl",clouds: fog_settings,
       mass: "cloud_mass.wgsl",current: current,sample: "../../stdlib/physics/sand_sample.wgsl",drag: "../../stdlib/physics/sand_drag.wgsl",
@@ -817,6 +818,10 @@ schedule Main {
   }
   pass rigging reads [FrameUniform,Rigs] writes [Shell] {
     dispatch("sledge.wgsl","rig",183,bed: "ground_height.wgsl",sled: sled)
+  }
+  pass skate reads [FrameUniform,Shell,Rigs,SandHistory] writes [CrumbMotes] {
+    dispatch("runner_spray.wgsl","whisk",288,bed: "ground_height.wgsl",sled: sled,weather: weather,current: current,
+      noise: "../../stdlib/noise/value3.wgsl",deposit: "deposit.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",drag: "../../stdlib/physics/sand_drag.wgsl")
   }
   quad_bvh(Shell,"patches.wgsl",1024,trace_options)
   table(ViewFrame,row: Setting,capacity: 6)
@@ -893,7 +898,7 @@ schedule Main {
   }
   pass sculpt reads [FrameUniform,Shell,ViewFrame,FilmState,ContinuumBank,QuadBvh,HazeField,LampRead,SurfaceMap,SunMap] writes [Plate,Z] {
     draw("draw.wgsl","camera_vertex","shade",vertices: 1284096,cull: none,
-      sailcloth: "sailcloth.wgsl",rig_light: "rig_light.wgsl",
+      sailcloth: "sailcloth.wgsl",rig_light: "rig_light.wgsl",marks: "runner_marks.wgsl",sled: sled,fleet: fleet,
       upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,
       gloss: gloss_map,canopy: canopy,dfg: "../../stdlib/materials/dfg_lut.wgsl",brdf: "../../stdlib/materials/openpbr.wgsl",
       reflected: "reflection.wgsl",mirror: "../../stdlib/lighting/reflect_mesh.wgsl",
@@ -927,7 +932,7 @@ schedule Main {
     draw("clear_grains.wgsl","screen","empty",vertices: 3,cull: none)
   }
   pass grains reads [FrameUniform,ViewFrame,AirGrains,HazeField,LayerLight,Flights,Passage,CrumbMotes,Turns,SunMap,Z] writes [GrainLayer] {
-    draw("grains.wgsl","scatter","grain_color",vertices: 8552448,cull: none,blend: additive,
+    draw("grains.wgsl","scatter","grain_color",vertices: 8663040,cull: none,blend: additive,sled: sled,
       upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,
       capture: capture_layer,grit: focus_grit,trail: "../../stdlib/render/shutter_trail.wgsl",fragments: "fragments.wgsl",intake: intake,sheet: sheet_launch,
       rebound: rebound,surge: surge,

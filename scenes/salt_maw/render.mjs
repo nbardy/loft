@@ -1,4 +1,4 @@
-import {measure} from './geometry.mjs'
+import {measure,frameBounds} from './geometry.mjs'
 // Run inside the GPU reservation. Each entry sets an independent pose.
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
@@ -46,6 +46,7 @@ async function post(path,args){
   return r
 }
 const measurements=[]
+const bounds=[]
 const results=jobs.map((j,i)=>{
   const live={...defaults,...(['clay','column','comb','clay8'].includes(name)?{channel:1}:{}),...j.live}
   for(const key of Object.keys(live)) if(!(key in defaults)) throw Error('Unknown live control '+key)
@@ -78,7 +79,7 @@ try {
     for(let i=first;i<last;i++){
       const j=jobs[i], saved=results[i].args
       const args=streaming?{out:'frame.png',size:saved.size,live:saved.live,t:saved.t}:saved
-      if(!streaming&&process.env.RESUME==='1'&&!j.dump&&!["motion","seam8"].includes(name)&&existsSync(resolve(out,args.out))) {
+      if(!streaming&&process.env.RESUME==='1'&&!j.dump&&!j.bounds&&!["motion","seam8"].includes(name)&&existsSync(resolve(out,args.out))) {
         const file=readFileSync(resolve(out,args.out))
         if(j.ext==='.png'?file.subarray(-8).toString('hex')==='49454e44ae426082':file.readUInt32LE(4)+8===file.length)continue
       }
@@ -109,6 +110,10 @@ try {
         const last=Buffer.from(await (await post('/dump',{table:j.dump,format:'raw'})).arrayBuffer())
         writeFileSync(resolve(out,j.id+'.bin'),Buffer.concat([...frames,last]))
       }
+      if(j.bounds){
+        const probe=async table=>(await post('/dump',{table,format:'raw'})).arrayBuffer()
+        bounds.push(frameBounds(await probe('ViewFrame'),await probe('Shell'),args))
+      }
       if(["motion","seam8"].includes(name))measurements.push(measure(await (await post('/dump',{table:'Shell',format:'raw'})).arrayBuffer(),args))
     }
   } finally {
@@ -117,6 +122,7 @@ try {
   }
  }
   if(measurements.length)writeFileSync(resolve(out,'geometry.json'),JSON.stringify(measurements))
+  if(bounds.length)writeFileSync(resolve(out,'bounds.json'),JSON.stringify(bounds,null,2))
   writeFileSync(resolve(out,'manifest.json'),JSON.stringify(results,null,2))
 } finally {
   if(streaming){

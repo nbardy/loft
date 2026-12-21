@@ -2372,3 +2372,37 @@ logTables('flyproof',course93,[
  ...beats93.map(t=>['Look '+t,{},t,'Rigs Shell']),
  ['Still',{skiff_heading:0,wind_x:1.538,wind_z:0,skiff_mps:1.538},.67,'Rigs Shell']
 ],'269x185')
+
+const dust94={...tack93,skiff_mps:3,yaw:.363,elevation:.127,pan:-.102,rise:-.173,
+ mark_x:-15.874,mark_y:7.128,mark_z:48.942,height:5.058}
+const shoes94=[.11,1.71,3,4.369,6.488]
+plan('runners',shoes94.flatMap(skiff_mps=>[['Dry',{skiff_wake:0}],['Flight',{cloud_view:24}],['Light',{skiff_wake:.618}],['Nominal',{}],['Deep',{skiff_wake:1.689}]].map(([name,m])=>[
+ skiff_mps+' m/s   /   '+name,{...dust94,skiff_mps,...m},4])),'951x506')
+plan('flagline',[-.314,.028,.389,.916,2.349].flatMap(yaw=>[0,.51,1,1.65].map(skiff_wake=>[
+ Math.round(57.296*yaw)+'°   /   '+skiff_wake,{...course93,...arch,skiff_x:-28,skiff_z:18.211,skiff_mps:2.67,skiff_heading:2.524,yaw,skiff_wake,
+ height:63.1,focal_mm:42.06,mark_x:-7.,mark_y:21.33},8.063])),'1041x575')
+plan('lookout',[.021,.318,.54,.787].flatMap(yaw=>[.628,1.268,1.778,2.267,2.674,3.073].map(t=>[
+ Math.round(57.296*yaw)+'°   /   '+t+' s',{...chase93(t),yaw,pan:.072,skiffs:1,mark_y:7.015,height:7.218,skiff_wake:1.38},t])),'1006x529')
+logTables('whiskproof',dust94,[
+ ['Main',{skiffs:3},4,'Shell Rigs CrumbMotes'],
+ ['Close',{skiffs:3,shutter:0},4,'CrumbMotes'],
+ ['Across',{skiffs:3,yaw:-2.3},4,'CrumbMotes'],
+ ['Slower',{skiffs:1,skiff_mps:1.7},2.53,'Shell Rigs CrumbMotes'],
+ ['Faster',{skiffs:2,skiff_mps:6.387},4.218,'Shell Rigs CrumbMotes'],
+ ['Rest',{skiffs:3,skiff_mps:0},4,'CrumbMotes'],
+ ['Absent',{skiffs:0},4,'CrumbMotes']
+],'304x171')
+import {cameraSets} from './camera_runs.mjs'
+const cuts95=[.116,.953,1.522,1.797,2.157,2.492,2.946,3.164,3.492,3.874,4.52,5.084,5.741,
+ 6.138,6.623,6.913,7.282,7.83,8.356,8.921,9.536,10.19,10.721,11.398,12.14,12.91]
+for(const [set,dive] of [['bitewatch',false],['leapwatch',true]]){
+ const entries=cameraSets(dive).flatMap(([tag,camera])=>cuts95.map(t=>[tag+'   /   '+t+' s',camera(t),t]))
+ for(let j=0;j<3;j++){
+   const name=set+j
+   plan(name,entries.slice(cuts95.length*j,cuts95.length*(1+j)),'808x455')
+   const path=resolve(root,name+'.json')
+   const jobs=JSON.parse(readFileSync(path))
+   for(const job of jobs)job.bounds=true
+   writeFileSync(path,JSON.stringify(jobs,null,2))
+ }
+}
