@@ -1,5 +1,7 @@
 # Salt Maw
 
+[Undertow in Oasis](../../out/sandworm_atlas/undertow.html) · [Uncut entry](../../out/sandworm_atlas/undertow/wide.mp4) · [Render notes](../../tools/loft-verify/salt_maw/CROSSING.md#undertow)
+
 [The Crossing](../../out/sandworm_atlas/flight.html) · [Film and LUTs in one file](../../out/sandworm_atlas/Fossil-Flight.html) · [Study wall](../../out/sandworm_atlas/flight-studies.html) · [Eight camera moves](crossing.json) · [Render notes](../../tools/loft-verify/salt_maw/CROSSING.md)
 
 [Early and current portraits](../../out/sandworm_atlas/gallery.html) · [Portable HTML](../../out/sandworm_atlas/Salt-Maw.html) · [Art direction](NORTH_STAR.md) · [Study notes](RESEARCH.md) · [Results](../../out/sandworm_atlas/trail.html)

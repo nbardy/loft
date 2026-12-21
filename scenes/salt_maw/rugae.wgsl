@@ -154,3 +154,16 @@ fn growth_front(a:f32,s:f32,settings:vec4f,plating:f32,bands:vec2f)->vec3f {
     let pitch=settings.y/(1.+bands.x*(1.-u*u));
     return vec3f(phase,6.28318530718*phase+settings.x*.52,pitch);
 }
+
+// Paired muscle banks sweep inward from each of the three valves.
+// x is the buttress, y the shingled fringe, z the channel between them.
+fn palatal_fan(q:f32,s:f32,d:f32)->vec3f {
+    let u=3.*q+.25*sin(.31*s)+.061*s;
+    let flank=1.-cos(u);
+    let reach=smoothstep(.65,2.7,d)*(1.-smoothstep(11.,18.,d));
+    let bank=exp(-4.8*(flank-.53)*(flank-.53));
+    let groove=exp(-12.*flank);
+    let wave=.5+.5*cos(2.37*s+2.9*flank+.31*sin(8.*q+.52*s));
+    let vane=wave*wave*(.31+.69*bank);
+    return reach*vec3f(bank,vane,groove);
+}

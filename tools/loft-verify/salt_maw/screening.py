@@ -53,7 +53,7 @@ def encode(folder, out):
     (out/"cuts.json").write_text(json.dumps(cuts,indent=2)+"\n")
     (out/"crossing.json").write_text(json.dumps(plan,indent=2)+"\n")
     audio=out/"crossing.wav"
-    movie=out/"The-Crossing.mp4"
+    movie=out/(plan["title"].split(" · ")[-1].replace(" ","-")+".mp4")
     n=len(frames)
     common=["ffmpeg","-hide_banner","-loglevel","error","-y","-threads","1","-filter_threads","1"]
     # Break prediction at edits. Otherwise the last frames of the close-up
@@ -64,7 +64,7 @@ def encode(folder, out):
         "-svtav1-params","lp=2:tune=0:enable-variance-boost=1:variance-boost-strength=3:variance-octile=4","-pix_fmt","yuv420p10le","-color_primaries","bt709",
         "-vf","scale=out_color_matrix=bt709:flags=accurate_rnd+full_chroma_int",
         "-color_trc","bt709","-colorspace","bt709","-g","120","-force_key_frames",boundaries,"-c:a","aac","-b:a","256k",
-        "-ar","48000","-metadata","title=Salt Maw | The Crossing","-movflags","+faststart",movie)
+        "-ar","48000","-metadata","title="+plan["title"],"-movflags","+faststart",movie)
     probe=json.loads(subprocess.check_output(["ffprobe","-v","error","-show_streams","-show_format","-of","json",movie]))
     v,a=probe["streams"]
     assert v["codec_name"]=="av1" and int(v["nb_frames"])==n

@@ -56,7 +56,8 @@ param bias: f = 0.381 in 0..0.65
 param teeth: f = 0.56 in 0..3
 param tooth_tip: f = 0.274 in 0.12..0.96
 param skew: f = 0.493 in -1..1.35
-param palate: f = 0.91 in 0..1.5
+# Above 1.5 the three valves develop raised internal fans.
+param palate: f = 0.91 in 0..2.5
 param plating: f = 0.077 in -1..1.45
 param scars: f = 0.62 in 0..1.5
 fn profiles() -> v4 { [skew,palate,plating,scars] }
@@ -236,6 +237,8 @@ param action: f = 1 in 0..5
 # Take 5 leaves an inclined face. Height, release speed, pitch and
 # aperture roll are independent of the second opening's power train.
 struct Jump {
+  # Time constant of passive entry under drag. Zero restores the braced take.
+  drag_s: f in 0..1.6 = 0,
   height_m: f in 22..40 = 31,
   mps: f in 14.6..19.6 = 17.8,
   pitch_rad: f in 0.3..0.76 = 0.6,
@@ -254,6 +257,7 @@ struct Jump {
   fan: f in 0..1 = 0.79,
 }
 param jump: Jump = Jump {
+  drag_s: 0,
   height_m: 31, mps: 17.8, pitch_rad: 0.6, roll: -2.04,
   air_rpm: 6.6, reverse: 0, sag_m: 5.1,
   airborne: 0.58, launch: 1.12, transfer: 0.67,
@@ -265,6 +269,7 @@ fn contact_grid() -> v4 {
   let d = domain()
   [select(d.x,2.0,action>4.5),d.y,d.z,d.w]
 }
+fn entry_drag() -> f { jump.drag_s }
 fn cliff() -> v4 { [jump.height_m,jump.mps,jump.pitch_rad,jump.roll] }
 fn spray() -> v4 { [jump.airborne,jump.launch,jump.transfer,jump.sag_m] }
 fn sleeve() -> v4 { [jump.air_rpm,shoulder,jump.friction,jump.leak] }
@@ -749,12 +754,12 @@ schedule Main {
       profiles: profiles,structure: structure,hood: hood,arch_support: arch_support,rugae: "rugae.wgsl",helix: helix,thread_shape: thread_shape,dentition: dentition,
       sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl",deposit: "deposit.wgsl")
   }
-  table(Rigging,row: Setting,capacity: 10)
+  table(Rigging,row: Setting,capacity: 11)
   table(BoreLog,row: Reaction,capacity: 313)
   table(Shaft,row: Setting,capacity: 313)
   pass read_controls reads [FrameUniform] writes [Rigging] {
     dispatch("rigging.wgsl","collect",1,motor: motor,cutter: cutter,stage: stage,valves: valves,form: build_form,roll: arch_motion,dive: dive,
-      helix: helix,thread_shape: thread_shape,clutch: clutch,cliff: cliff,spray: spray,sleeve: sleeve)
+      helix: helix,thread_shape: thread_shape,clutch: clutch,cliff: cliff,spray: spray,sleeve: sleeve,entry_drag: entry_drag)
   }
   pass support_load reads [FrameUniform,Rigging] writes [BoreLog,Shaft] {
     dispatch(contact::solve,1)
@@ -770,7 +775,7 @@ schedule Main {
   pass turn_shaft reads [FrameUniform,Shaft] writes [BurrowSpine] {
     dispatch(shaft::rotate,788)
   }
-  table(FlightStamp,row: Setting,capacity: 43)
+  table(FlightStamp,row: Setting,capacity: 44)
   table(LandingGrid,row: PrintRow,capacity: 961849)
   table(Flights,row: Ejection,capacity: 147456)
   pass wind_changed reads [FrameUniform,Rigging] writes [FlightStamp] {

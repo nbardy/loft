@@ -127,6 +127,15 @@ def stats(port, p):
         "no unpaid entry": np.all(feed[q<=hit]==0) and np.all((cut>=0)&(cut<=paid+.01)),
         "no super-feed": np.all(feed<=np.maximum(0.,lead*x[:,9])+.002),
     }
+    if p.get("jump.drag_s",0)>0:
+        # A spring can retreat even if the powered ledger is monotone.
+        # Measure the actual leading station across the first two seconds.
+        window=(q[1:]>hit)&(q[1:]<=hit+2)
+        speed=12*np.diff(x[:,4])[window]
+        summary["min_entry_mps"]=float(speed.min())
+        summary["carry_1s_m"]=float(np.interp(hit+1,q,x[:,7]))
+        checks["no recoil at entry"]=np.all(speed>0)
+        checks["passive carry retained"]=np.all(np.diff(x[:,7])>=0)
     track = np.column_stack([q, x[:,4:16], x[:,17], throw[:,0], throw[:,1:]/16,
         issue/4096, landed[:313].cumsum()/4096, inventory/4096, volume, sand.min((1,2)),sand.max((1,2)),x[:,20:24]])
     return summary, checks, track, (x, issue, slide, sand, flights, flux, carried)
@@ -193,4 +202,4 @@ if __name__ == "__main__":
     parser.add_argument("--quick", action="store_true")
     args = parser.parse_args()
     obj = json.loads(args.plan.read_text())
-    run(args.folder, obj["steps"][0]["args"]["live"], args.quick)
+    run(args.folder, obj["live"] if "shots" in obj else obj["steps"][0]["args"]["live"], args.quick)
