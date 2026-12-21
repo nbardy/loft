@@ -881,13 +881,20 @@ schedule Main {
       score: "score.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",sun: "sun.wgsl",
       layout: "probe.wgsl",trace: "../../stdlib/render/indexed_bvh.wgsl")
   }
+  table(Turns,row: Setting,capacity: 147456)
+  pass expose_spray reads [FrameUniform,Flights,AirGrains,SandHistory,Backwash,Detour] writes [Turns] {
+    dispatch("corners.wgsl","expose",384,stage: stage,valves: valves,score: "score.wgsl",current: current,grit: focus_grit,
+      clouds: fog_settings,surge: surge,rebound: rebound,weather: weather,phase: "phase.wgsl",detour: "detour.wgsl",
+      separation: separation,disperse: "disperse.wgsl",drag: "../../stdlib/physics/sand_drag.wgsl",knots: "../../stdlib/physics/sand_knots.wgsl",
+      sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl",deposit: "deposit.wgsl")
+  }
   pass clear_grains reads [FrameUniform] writes [GrainLayer] {
     draw("clear_grains.wgsl","screen","empty",vertices: 3,cull: none)
   }
-  pass grains reads [FrameUniform,ViewFrame,AirGrains,HazeField,LayerLight,Flights,Passage,CrumbMotes,Detour,SunMap,Z] writes [GrainLayer] {
-    draw("grains.wgsl","scatter","grain_color",vertices: 5603328,cull: none,blend: additive,
+  pass grains reads [FrameUniform,ViewFrame,AirGrains,HazeField,LayerLight,Flights,Passage,CrumbMotes,Turns,SunMap,Z] writes [GrainLayer] {
+    draw("grains.wgsl","scatter","grain_color",vertices: 8552448,cull: none,blend: additive,
       capture: capture_layer,grit: focus_grit,trail: "../../stdlib/render/shutter_trail.wgsl",fragments: "fragments.wgsl",intake: intake,sheet: sheet_launch,
-      detour: "detour.wgsl",phase: "phase.wgsl",
+      rebound: rebound,surge: surge,
       box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,
       stops: stops,mode: mode,stage: stage,valves: valves,
       score: "score.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",sun: "sun.wgsl",

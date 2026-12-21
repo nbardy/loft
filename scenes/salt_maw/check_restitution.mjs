@@ -8,6 +8,9 @@ const source=tables('wallproof')
 const f=source.read('Ledger','Flights'),H=source.read('Ledger','Enclosure')
 const p=source.shot('Ledger','Flights').live,v=[p.wind_x,0,p.wind_z]
 const inspect=process.argv[2]==='--score',bounce=.816
+// Later optics count an inward approach within half a position code
+// as a contact at the endpoint. Retain the strict historical controls.
+const guard=inspect&&process.argv[3]==='kinkproof'?1/65536:0
 const scored=inspect?tables(process.argv[3]||'strikeproof'):null
 const hits=scored?.read('Ledger','Knock')
 const F=49152
@@ -37,11 +40,11 @@ function predict(i){
     for(let r=0;r<128;r++){
        const id=4096*(tick-24)+4*r
        const closing=-plane(x,y,z,id)
-       if(closing<=0){index=-1;outside=true;break}
+       if(closing<=-guard){index=-1;outside=true;break}
        const prior=plane(px,py,pz,id-4096),last=plane(px,py,pz,id)
        const old=last+min(1,d*24)*(prior-last)
-       if(old<=0)continue
-       const w=old/(old+closing)
+       if(old<=0||old+closing<=0)continue
+       const w=min(1,old/(old+closing))
        if(w<best)continue
        const h=id+512*min(6,max(0,floor(y/8)))
        const slope=y>0&&y<56?(H[h+515]-H[h+3])/8:0

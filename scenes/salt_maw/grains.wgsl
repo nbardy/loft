@@ -11,8 +11,7 @@ fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
 {{GRID}}
 struct Mote { p:vec4f, d:vec4f }
 @group(1) @binding(6) var<storage,read> CrumbMotes:array<Mote>;
-@group(1) @binding(7) var<storage,read> Detour:array<vec4f>;
-{{DETOUR}}
+@group(1) @binding(7) var<storage,read> Turns:array<vec4f>;
 fn rest_valves()->vec4f{return {{VALVES}}();}
 fn stage_settings()->vec4f{return {{STAGE}}();}
 {{SCORE}}
@@ -42,8 +41,16 @@ fn sunlight(p:vec3f)->f32 {
     let particle=idx/6u;
     var i=particle;
     var sub=0u;
-    let flake=particle>=811008u;
-    if flake {
+    var segment=0u;
+    let flake=particle>=811008u && particle<933888u;
+    if particle>=933888u {
+        if {{REBOUND}}().x<=0. || {{SURGE}}().w<=0. || optics.x<=0. || event_time()>=7.+{{CURRENT}}().z {return hidden();}
+        let lane=(particle-933888u)/49152u;
+        i=(particle-933888u)%49152u;
+        sub=lane%5u;
+        segment=1u+lane/5u;
+        if (sub>0u && optics.y<=0.) || Turns[i+49152u*(segment-1u)].w<=0. {return hidden();}
+    } else if flake {
         if {{CAPTURE}}().y<=0. {return hidden();}
         // The camera addresses parent grains only. Skip the four
         // optical fragments between the two physical populations.
@@ -114,11 +121,32 @@ fn sunlight(p:vec3f)->f32 {
         area*=scale;
         var first=mote.p.xyz-delta;
         var last=mote.p.xyz;
+        let time=event_time();
+        var begin=time-{{CURRENT}}().z;
+        var end=time;
+        if i<49152u && Turns[i].w>0. {
+            let a=Turns[i];
+            let b=Turns[i+49152u];
+            let opened=max(begin,Flights[i].start.w);
+            var lo=0.;
+            var hi=1.;
+            switch segment {
+                case 0u:{last=a.xyz;hi=a.w;}
+                case 1u:{
+                    first=a.xyz;
+                    lo=a.w;
+                    if b.w>0. {last=b.xyz;hi=b.w;}
+                }
+                default:{first=b.xyz;lo=b.w;}
+            }
+            begin=mix(opened,time,lo);
+            end=mix(opened,time,hi);
+            area*=hi-lo;
+        }
         if sub>0u {
-            let time=event_time();
             let width=radius*(1.53+.726*rnd(i+732531u));
-            first+=chip_offset(i,sub,time-{{CURRENT}}().z,width);
-            last+=chip_offset(i,sub,time,width);
+            first+=chip_offset(i,sub,begin,width);
+            last+=chip_offset(i,sub,end,width);
         }
         let d0=-dot(first-eye,c.back);
         let d1=-dot(last-eye,c.back);
@@ -159,8 +187,7 @@ fn sunlight(p:vec3f)->f32 {
     let gleam=current*plume().z*(.21+.67*pow(saturate(.5-.5*dot(c.back,key())),6.))*pow(saturate(pale-.18),3.);
     let dose=vec4f(pale*(1.-light),pale*light+gleam,length(relative)*.01,1.)*tau;
     if debug==22. {
-        let t=Flights[i].start.w;
-        let q=deflection(i-98304u,t,event_time()-t);
+        let q=Turns[i].xyz;
         let side=mix(vec3f(.98,.61,.12),vec3f(.09,.65,.98),smoothstep(.0,.045,length(q.xz)));
         return Grain(pos,vec4f(mix(side,vec3f(1.,.12,.34),smoothstep(.0,.045,q.y)),1.)*tau,xy,span);
     }

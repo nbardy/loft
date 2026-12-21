@@ -2251,3 +2251,24 @@ logTables('hingeproof',fixed88,[
  ['Repeat',{},2.538,'Flights LandingGrid Knock']
 ],'274x178')
 screen85('arcproof',kick87,[40.713,42.555119,45.654,47.499,50.319,52.736,54.657,56.372,59.49,63.239,68.631,73.428])
+
+const turns89=[[34963,1.940127],[14221,1.729165],[405,1.81469532],[794,1.7933278]]
+const marked89={...crest87,rays:1,reflection_rays:1,diffusion:0,grain:0,transport:0,reflection:0,
+ mount:6,mark_y:0,mark_z:0,eye_m:-1,tripod_m:-1,closeup:0,height:3.63,focal_mm:93.6,yaw:0,elevation:0,
+ pan:0,rise:0,camera_roll:0,cloud_view:18,grain_mm:14,suspension:0,ejecta:.521,dust:.73,opacity:.857}
+const gates89=[.0,.015,.027,.0404]
+const turns89a=turns89.flatMap(([mark_x,t],j)=>gates89.flatMap((shutter,k)=>[0,1].map(crumble=>[
+ 'Jet'+j+'-'+k+'-'+crumble,{mark_x,shutter,crumble},t,crumble?'ViewFrame':'ViewFrame AirGrains Turns'])))
+logTables('kinkproof',marked89,[
+ ['Ledger',{mark_x:794},1.7933278,'Flights Knock LandingGrid'],
+ ...turns89a,
+ ['Reset',{mark_x:794,sheet_bounce:0},1.7933278,'Knock'],
+ ['Repeat',{mark_x:794},1.7933278,'Flights Knock LandingGrid']
+],'736x544')
+plan('foldedlight',turns89.flatMap(([mark_x,t])=>[0,1].flatMap(crumble=>[.008,.019,.027,.034,.0404].map(shutter=>[
+ mark_x+'   /   '+(crumble?'Five':'One')+'   /   '+Math.round(1000*shutter)+' ms',
+ {...marked89,crumble,mark_x,height:2.61,grain_mm:11.61,shutter,cloud_view:19,dust:1.63,ejecta:1.987,opacity:3.73},t]))),'796x535')
+const oblique89={...incidence87(2.272,-1.245),...impact87,stock:12,height:22.71,focal_mm:61.3,
+ mark_x:16.32,mark_y:14.34,mark_z:6.16,eye_m:10.7,tripod_m:5.1,grain:.29,grain_mm:7.13,sheet_push_s:.945}
+plan('splitlight',[1.89,2.104,2.237,2.354,2.487,2.626].flatMap(t=>[.002,.012,.022,.031,.041].map(shutter=>[
+ t+' s   /   '+Math.round(1000*shutter)+' ms',{...oblique89,shutter,mark_x:13.2+14*(t-2.),mark_y:12.1+18.72*(t-2.)},t])),'936x613')

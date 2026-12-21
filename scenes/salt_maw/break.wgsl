@@ -80,13 +80,17 @@ fn restitution(i:u32)->f32 {
         var hinge=vec2u(0);
         let base=1024u*(tick-24u);
         for(var b=0;b<3;b++){
-            let delta=escape_vector(pos,base,128u,8.,8u,.19,false);
+            let test=b==0 && e>0. && dt>1.e-6;
+            // Half the finest displacement code. This guard applies
+            // to a closing event only. Do not enlarge the solid.
+            let pad=.19+select(0.,1./65536.,test);
+            var delta=escape_vector(pos,base,128u,8.,8u,pad,false);
             // At the first contact a sub-micrometre push can still
             // reverse a large speed. The position tolerance only
             // belongs to subsequent iterations of the projection.
             if all(delta==vec3f(0)) {break;}
             if (b>0 || e<=0.) && dot(delta,delta)<1.e-10 {break;}
-            if b==0 && e>0. && dt>1.e-6 {
+            if test {
                 let contact=wall_entry(last,pos,base,128u,8.,8u,.19,dt,24.);
                 if contact.speed>0. {
                     let impulse=contact.normal*((1.+e)*contact.speed);
@@ -101,6 +105,8 @@ fn restitution(i:u32)->f32 {
                     }
                     continue;
                 }
+                delta=escape_vector(pos,base,128u,8.,8u,.19,false);
+                if dot(delta,delta)<1.e-10 {break;}
             }
             pos+=delta*1.002;
         }

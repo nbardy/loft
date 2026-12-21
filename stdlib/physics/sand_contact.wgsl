@@ -52,9 +52,11 @@ fn wall_entry(a:vec3f,b:vec3f,base:u32,count:u32,dh:f32,levels:u32,pad:f32,dt:f3
         let stop=support_gap(b,base+i,count,dh,levels,pad);
         let total=outside-stop.w;
         let norm2=dot(stop.xyz,stop.xyz);
-        if stop.w>=0. || norm2<=.001 || outside<result.fraction*total {continue;}
+        // The caller has already tested the outer tolerance. A
+        // positive residual there is a hit at the end only if closing.
+        if total<=0. || norm2<=.001 || outside<result.fraction*total {continue;}
         let inv=inverseSqrt(norm2);
-        result=Entry(stop.xyz*inv,total*inv/dt,outside/total,i);
+        result=Entry(stop.xyz*inv,total*inv/dt,min(1.,outside/total),i);
     }
     return result;
 }
