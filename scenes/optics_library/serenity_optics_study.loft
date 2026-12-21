@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: Apache-2.0
+# Opt-in Proof Scene 4: Non-Destructive Serenity Optical Showcase
+# Applies 100% upstream geometry-agnostic `edge_optics.wgsl` + `glass.wgsl` + `light_wrap.loft`
+# to Serenity's bridge windscreen/mullion/chrome grab bar AND metallic collar/copper tubes/quartz feed tube.
+use wgsl "serenity_optics_study.wgsl" as ser
+use stdlib::post::light_wrap::{light_wrap_linear}
+
+target Beauty: rgba16f view
+target Guide: rgba16f view
+target Wrapped: rgba16f view
+
+schedule Main {
+  pass render_serenity reads [FrameUniform] writes [Beauty as BeautyOut, Guide as GuideOut] {
+    dispatch(ser::render_serenity_optics, Beauty)
+  }
+  light_wrap_linear(
+    Beauty,
+    Guide,
+    Wrapped,
+    gain: 0.22,
+    depth_thresh: 0.12,
+    inner_px: 2.0,
+    outer_px: 6.5,
+    thresh: 0.20,
+    cap: 8.0,
+    chroma_spread: 0.20,
+    tint_r: 0.90,
+    tint_g: 0.97,
+    tint_b: 1.00
+  )
+  pass present reads [Wrapped as SrcImg] writes [Swapchain] {
+    draw(ser::vs_quad, ser::fs_present, vertices: 3, cull: none)
+  }
+}

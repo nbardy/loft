@@ -589,7 +589,14 @@ function nose(h,top) {
       return [s*(35+dx),y,z-dz]
     }
     h.pipe([rail(0,0,15),rail(1,0,15)],3.4,rubber,across)
-    h.pipe([rail(0,4,16),rail(1,4,16)],1.3,chrome,across)
+    // At x=38..48 the pane is 17..22 back from the keel. Fold a
+    // ten-wide neoprene lip into that recess behind the conduit clamp.
+    const seal=[[37,20],[39,22],[42,21],[46,23.5],[48,23],[48,20]]
+    h.grid(seal.length-1,1,(u,v)=>{
+      const [x,z]=seal[round(u*(seal.length-1))]
+      return rail(v,x-35,z)
+    },rubber)
+    h.pipe([rail(0,3.5,21),rail(1,3.5,21)],1.1,dark,across)
     for(const t of [.16,.46,.86])h.beam(rail(t,-4,19),rail(t,6,19),3,5,steel)
     const base=[keel,[s*266,353,2175],[s*sideWall,459,1862]]
     const roof=[head,[s*402,576,1910],[s*sideWall,555,1785]]
@@ -600,6 +607,13 @@ function nose(h,top) {
       h.grid(1,1,(u,v)=>{const [x,y,z]=sill(u);return [x,231+(y-231)*v,z]},ink)
       h.grid(1,1,(u,v)=>{const [x,y,z]=crown(u);return [x,y+(top+26-y)*v,z]},navy)
       h.beam(sill(0),sill(1),37,26,blue)
+      if(j===0){
+        // The rubber bed returns up the inside face of the raked pane.
+        h.grid(1,1,(u,v)=>{
+          const [x,y,z]=sill(u), lift=12+10*v
+          return [x,y+lift,z-.90*lift-2]
+        },rubber)
+      }
       h.beam(crown(0),crown(1),33,29,navy)
       for(const [y,z,r,m] of [[13,-9,3,rubber],[12,-16,1.8,steel],[-9,-17,3,dark]])
         h.pipe([sill(0),sill(1)].map(([x,b,c])=>[x,b+y,c+z]),r,m,up)

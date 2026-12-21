@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// --v4 renders final-volumetric beside final-staged. Optional --staged-manifest
+// FILE reuses v3's lossless work/ignition/merged.json at the same clock.
 // --v3 renders the three matched plates and the staged/tamed pair under astra-v3.
 // Add --probe for seven small staged checks or --tamed-manifest FILE to reuse
 // the original uncompressed 60-frame control from the previous run.
@@ -16,14 +18,14 @@ const { execFileSync } = require('node:child_process')
 
 const here = __dirname
 process.env.LOFT = process.env.LOFT || path.join(os.homedir(), 'git/loft/target/lab/loft')
-const v3Mode = process.argv.includes('--v3')
-process.env.BASELINE_BATCH ||= v3Mode ? '18' : '64'
-const v3Root = path.resolve(process.env.JET_AB_OUT || process.env.ASTRA_OUT ||
-  path.join(os.homedir(), 'git/loft/out/serenity-studies/astra-v3'))
-if (v3Mode) process.env.BASELINE_OUT = path.join(v3Root, 'work/jet')
+const review = ['v3','v4'].find(v => process.argv.includes('--'+v))
+process.env.BASELINE_BATCH ||= review ? '18' : '64'
+const reviewRoot = path.resolve(process.env.JET_AB_OUT || process.env.ASTRA_OUT ||
+  path.join(os.homedir(), 'git/loft/out/serenity-studies/astra-'+review))
+if (review) process.env.BASELINE_OUT = path.join(reviewRoot, 'work/jet')
 const b = require('./render.cjs')
 const OUT_DIR = process.env.JET_AB_OUT || path.join(os.homedir(), 'git/loft/out/serenity-studies/helium-swarm/jet-end-sky')
-if (!v3Mode) fs.mkdirSync(OUT_DIR, { recursive: true })
+if (!review) fs.mkdirSync(OUT_DIR, { recursive: true })
 
 const FPS = 24
 const JET_T0 = 12.8
@@ -104,8 +106,27 @@ function main() {
   )
 }
 
+function volumetric() {
+  const v4 = b.resolve({ jet: 'final-volumetric' })
+  const v3 = b.resolve({ jet: 'final-staged' })
+  const reuse = process.argv.indexOf('--staged-manifest')
+  const control = reuse < 0 ? null : JSON.parse(fs.readFileSync(process.argv[reuse + 1], 'utf8'))
+  if (control && (control.fps !== FPS || control.frames.length !== JET_FRAMES ||
+      control.frames.some(({t, staged}, i) => Math.abs(t-JET_T0-i/FPS) > 1e-6 || !fs.existsSync(staged)))) {
+    throw Error('Mismatched staged control')
+  }
+  const stills = {}
+  for (const t of [13.2, 13.8, 14.2, 14.7]) stills[`jet-${t}s-v4.png`] = b.frame(v4, t, '2400x1040')
+  const frames = Array.from({length:JET_FRAMES}, (_,i) => {
+    const t = Number((JET_T0 + i / FPS).toFixed(6))
+    const staged = control ? control.frames[i].staged : b.frame(v3, t, SIZE)
+    // Both handlers dispatch the same pilot flame up to ignition.
+    return {t, staged, volumetric: t <= 12.96 ? staged : b.frame(v4, t, SIZE)}
+  })
+  compose('volumetric', stills, frames)
+}
+
 function staged() {
-  const work = process.env.BASELINE_OUT
   const probe = process.argv.includes('--probe')
   const times = [13.2, 13.6, 13.8, 14.2, 14.6, 14.7]
   const stills = {}
@@ -137,14 +158,20 @@ function staged() {
       frames.push({t, staged: b.frame(v3, t, SIZE), tamed: b.frame(tamed, t, SIZE)})
     }
   }
-  const manifest = path.join(work, probe ? 'probe.json' : 'staged.json')
+  compose(probe ? 'probe' : 'staged', stills, frames)
+}
+
+function compose(name, stills, frames) {
+  const work = process.env.BASELINE_OUT
+  const manifest = path.join(work, name+'.json')
   fs.mkdirSync(work, {recursive: true})
-  fs.writeFileSync(manifest, JSON.stringify({outDir:v3Root, stills, frames, fps: FPS}, null, 2))
-  b.flush(probe ? 'jet-probe' : 'jet-v3')
+  fs.writeFileSync(manifest, JSON.stringify({outDir:reviewRoot, review, stills, frames, fps: FPS}, null, 2))
+  b.flush('jet-'+name)
   execFileSync(path.join(os.homedir(),'.local/bin/agent-build'), ['--light', '--cpu-cores', '2',
     'uv', 'run', '-q', '--with', 'pillow', '--with', 'numpy', 'python', '-I',
     path.join(here, 'compose_jet_ab.py'), manifest], {stdio: 'inherit'})
 }
 
-if (v3Mode) staged()
+if (review === 'v4') volumetric()
+else if (review === 'v3') staged()
 else main()

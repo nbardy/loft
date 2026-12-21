@@ -21,7 +21,7 @@ module.exports.push({name:'cockpit-wide-planet',frame:84,camera:planet,shot:'coc
 if(require.main===module){
   const fs=require('node:fs'),path=require('node:path'),home=require('node:os').homedir()
   const {execFileSync}=require('node:child_process')
-  const out=path.resolve(process.env.ASTRA_OUT||path.join(home,'git/loft/out/serenity-studies/astra-v3'))
+  const out=path.resolve(process.env.ASTRA_OUT||path.join(home,'git/loft/out/serenity-studies/astra-v4'))
   const work=path.join(out,'work/bridge')
   const run=(...args)=>execFileSync(path.join(home,'.local/bin/agent-build'),args,{stdio:'inherit'})
   process.env.LOFT=path.join(home,'git/loft/target/lab/loft')
@@ -41,16 +41,25 @@ if(require.main===module){
     for(let i=0;i<pending.length;i+=42){
       const manifest=path.join(work,'batch-'+process.pid+'.json')
       fs.writeFileSync(manifest,JSON.stringify(pending.slice(i,i+42)))
-      run('--gpu-share','--cpu-cores','2','--mem','1','--max-wait','90',
+      run('--gpu-burst','--gpu-util','35','--cpu-cores','1','--mem','1','--max-wait','90',
+          '--max-minutes','5','Serenity bridge plates and dolly',
           process.execPath,require.resolve('./inserts.cjs'),'batch',manifest)
     }
   }
   render(plates.map(p=>p.job))
-  for(const {name,job} of plates)fs.copyFileSync(job.png,path.join(out,'stills',name+'-v3.png'))
+  for(const {name,job} of plates)fs.copyFileSync(job.png,path.join(out,'stills',name+'-v4.png'))
+  // Hold the same rectangular field across sets. The earlier aisle has
+  // no centre stem, so re-centring on its nearest post would mislead.
+  for(const [label,src] of [
+    ['previous','../astra-v3/controls/6cec2803/bridge-wide.png'],
+    ['v3','../astra-v3/stills/bridge-wide-v3.png'],
+    ['v4','stills/bridge-wide-v4.png']
+  ])execFileSync('magick',[path.join(out,src),'-crop','216x216+476+64','+repage','-resize','300%',
+    path.join(out,'stills','bridge-column-crop-'+label+'.png')])
   render(movie)
   const list=path.join(work,'frames.ffconcat')
   fs.writeFileSync(list,movie.map(j=>'file .cache/'+path.basename(j.png)).join('\n')+'\n')
   run('--light','--cpu-cores','2','--max-wait','90','ffmpeg','-v','error','-y','-r',String(m.plan.fps),
     '-f','concat','-safe','0','-i',list,'-c:v','libx264','-threads','2','-crf','15',
-    '-pix_fmt','yuv420p','-movflags','+faststart',path.join(out,'cockpit-v3.mp4'))
+    '-pix_fmt','yuv420p','-movflags','+faststart',path.join(out,'cockpit-v4.mp4'))
 }

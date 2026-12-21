@@ -49,6 +49,11 @@ schedule Main {
     draw("../../orbital_burn/fitted-bore.wgsl","screen","port",vertices: 3,cull: none,blend: alpha,
       view: "../baseline/view.wgsl", bore: "../../orbital_burn/bore.wgsl", ember: "../../orbital_burn/ember.wgsl", sign: "-1.")
   }
+  # Lens[16].y enables only the chamber study. 25 particles × 27 strips × 6 vertices.
+  pass ricochet_a reads [Lens,Vessel] writes [PlateA] {
+    draw("../engine/shaders/chamber-sparks.wgsl","throws","burn",vertices: 4050,cull: none,blend: additive,
+      view: "../baseline/view.wgsl", ricochet: "../inserts/ricochet.wgsl", sign: "-1.")
+  }
   pass resident_a reads [Lens,Vessel,Sprites,Dials,DepthA] writes [PlateA] {
     draw("../camera/motes.wgsl","insideMotes","spark",vertices: 36864,cull: none,blend: additive,
       view: "../baseline/view.wgsl", ember: "../../orbital_burn/ember.wgsl", looks: "../embers/looks.wgsl", z: "DepthA", sign: "-1.")
@@ -84,6 +89,11 @@ schedule Main {
   pass intake_b reads [Lens,Vessel,Chamber] writes [PlateB] {
     draw("../../orbital_burn/fitted-bore.wgsl","screen","port",vertices: 3,cull: none,blend: alpha,
       view: "../baseline/view.wgsl", bore: "../../orbital_burn/bore.wgsl", ember: "../../orbital_burn/ember.wgsl", sign: "1.")
+  }
+  # Lens[16].y enables only the chamber study. 25 particles × 27 strips × 6 vertices.
+  pass ricochet_b reads [Lens,Vessel] writes [PlateB] {
+    draw("../engine/shaders/chamber-sparks.wgsl","throws","burn",vertices: 4050,cull: none,blend: additive,
+      view: "../baseline/view.wgsl", ricochet: "../inserts/ricochet.wgsl", sign: "1.")
   }
   pass resident_b reads [Lens,Vessel,Sprites,Dials,DepthB] writes [PlateB] {
     draw("../camera/motes.wgsl","insideMotes","spark",vertices: 36864,cull: none,blend: additive,

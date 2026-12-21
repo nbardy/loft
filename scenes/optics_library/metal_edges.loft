@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: Apache-2.0
+# Opt-in Proof Scene 2: Arbitrary Machined Metal Tubes (4.5..36 mm), 45-deg Chamfered Bracket,
+# Sloped Perspective Floor, Backlit HDR Strip & Isolated Foreground Occluder.
+# Exercises `stdlib/materials/edge_optics.wgsl` + `stdlib/post/light_wrap.loft`.
+use wgsl "metal_edges.wgsl" as me
+use stdlib::post::light_wrap::{light_wrap_linear}
+
+target Beauty: rgba16f view
+target Guide: rgba16f view
+target Wrapped: rgba16f view
+
+schedule Main {
+  pass trace_metal reads [FrameUniform] writes [Beauty as BeautyOut, Guide as GuideOut] {
+    dispatch(me::render_metal_edges, Beauty, AA_STRENGTH: 1.0, CAM_SHIFT_PX: 0.0, SHOW_OCCLUDER: 1u)
+  }
+  light_wrap_linear(
+    Beauty,
+    Guide,
+    Wrapped,
+    gain: 0.42,
+    depth_thresh: 0.12,
+    inner_px: 2.0,
+    outer_px: 6.0,
+    thresh: 0.12,
+    cap: 8.0
+  )
+  pass present reads [Wrapped as SrcImg] writes [Swapchain] {
+    draw(me::vs_quad, me::fs_present, vertices: 3, cull: none)
+  }
+}

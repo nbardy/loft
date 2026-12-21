@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: Apache-2.0
+# Verification fixture for `stdlib::post::light_wrap::{light_wrap_linear, post_pipeline_fused_wrap_linear}`.
+# Exercises all 6 Astra Gate-1 §8.2 geometric/radiometric test zones + fused vs --no-fuse pass counts.
+use wgsl "light_wrap_oracle_gen.wgsl" as gen
+use stdlib::post::light_wrap::{light_wrap_linear, post_pipeline_fused_wrap_linear}
+
+struct OracleStatRow {
+  zone_max_delta: v4,
+  zone_misc: v4,
+}
+
+target Beauty: rgba16f view
+target Guide: rgba16f view
+target Wrapped: rgba16f view
+
+schedule Main {
+  table(OracleStats, row: OracleStatRow, capacity: 1)
+  pass gen_plate reads [FrameUniform] writes [Beauty as BeautyOut, Guide as GuideOut] {
+    dispatch(gen::gen_oracle_plate, Beauty)
+  }
+  light_wrap_linear(
+    Beauty,
+    Guide,
+    Wrapped,
+    gain: 0.25,
+    depth_thresh: 0.12,
+    inner_px: 2.0,
+    outer_px: 6.0,
+    thresh: 0.0,
+    cap: 8.0
+  )
+  pass measure reads [Beauty as SrcA, Wrapped as SrcB] writes [OracleStats] {
+    dispatch(gen::measure_oracle, 1)
+  }
+  post_pipeline_fused_wrap_linear(
+    Beauty,
+    Guide,
+    exposure_ev: 0.0,
+    grade_gamma: 1.14,
+    halo_gain: 0.18,
+    light_wrap_gain: 0.25,
+    wrap_depth_thresh: 0.12,
+    wrap_thresh: 0.15,
+    contrast: 1.15,
+    lut_mix: 0.65,
+    vignette: 0.08
+  )
+}

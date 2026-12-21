@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: Apache-2.0
+# Loft bindings for stdlib/materials/edge_optics.wgsl (0 LOC in crates/).
+# Compute- and fragment-safe: keeps dpdx/dpdy strictly inside edge_optics_frag.wgsl.
+# Quarantines legacy pbr_layers.wgsl::pbr_ggx_albedo and bsdf.loft::energy.in.
+
+pub struct EdgeFilterResult {
+  alpha_xy: v2, trace_added: f, clamped: f,
+  major_tangent: v3, _pad0: f,
+  bitangent: v3, _pad1: f
+}
+
+pub struct EdgeConductorNk {
+  n: rgb, _pad0: f,
+  k: rgb, _pad1: f
+}
+
+pub struct EdgeShapeOp {
+  s: v4,
+  valid: u, _pad0: u, _pad1: u, _pad2: u
+}
+
+pub struct EdgeCurvature {
+  mean_h: f, gauss_k: f, k1: f, k2: f,
+  k_valid: u, valid: u, _pad0: u, _pad1: u
+}
+
+pub struct EdgeBevelResult {
+  alpha_eff: v2, wear_weight: f, crevice_vis: f
+}
+
+# Pure-Loft helper exposing exact singularity-free conductor Fresnel.
+pub fn edge_conductor_fresnel(mu: f, n: f, k: f) -> f =
+  wgsl(mu: f, n: f, k: f) -> f {
+    let nc = max(n, 1e-5);
+    let kc = max(k, 0.0);
+    if nc == 1.0 && kc == 0.0 { return 0.0; }
+    let m = clamp(mu, 0.0, 1.0);
+    let m2 = m * m;
+    let s2 = max(0.0, 1.0 - m2);
+    let n2 = nc * nc;
+    let k2 = kc * kc;
+    let u = n2 - k2 - s2;
+    let c = 2.0 * nc * kc;
+    let r = sqrt(u * u + c * c);
+    let a2 = select(0.5 * (r + u), (2.0 * n2 * k2) / max(r - u, 1e-30), u < 0.0);
+    let a = sqrt(max(a2, 0.0));
+    let b2 = select(0.5 * (r - u), 2.0 * n2 * k2 / max(r + u, 1e-30), u > 0.0);
+    let rs = ((a - m) * (a - m) + b2) / max((a + m) * (a + m) + b2, 1e-30);
+    let am = a * m;
+    let bm2 = b2 * m * m;
+    let rp = rs * (((am - s2) * (am - s2) + bm2) / max((am + s2) * (am + s2) + bm2, 1e-30));
+    return clamp(0.5 * (rs + rp), 0.0, 1.0);
+  }
+
+# Pure-Loft reciprocal Kulla-Conty helper taking explicitly matched (e_o, e_i, e_avg).
+pub fn edge_ggx_kulla_conty_raw(e_o: f, e_i: f, e_avg: f, f_avg: rgb) -> rgb =
+  wgsl(e_o: f, e_i: f, e_avg: f, f_avg: rgb) -> rgb {
+    let ea = clamp(e_avg, 0.0, 1.0);
+    let lost = 1.0 - ea;
+    if lost < 1e-7 { return vec3f(0.0); }
+    let fa = clamp(f_avg, vec3f(0.0), vec3f(1.0));
+    let eo = clamp(e_o, 0.0, 1.0);
+    let ei = clamp(e_i, 0.0, 1.0);
+    let f_ms = (fa * fa * ea) / max(vec3f(1.0) - fa * lost, vec3f(1e-6));
+    return f_ms * (((1.0 - eo) * (1.0 - ei) * 0.31830988618) / lost);
+  }
