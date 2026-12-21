@@ -69,3 +69,13 @@ fn step(d:FrictionDrive,load:vec2f,command:f32,power_w:f32,inertia:f32,
     }
     return best;
 }
+
+// Equivalent fully engaged length of a circular arc of a sleeve.
+// A dry or grazing crest cannot do axial work. A station halfway
+// into a bank contributes half its width. A fully buried one pays once.
+fn buried_arc(height_m:f32,radius_m:f32)->f32 {
+    return acos(clamp(height_m/max(.0001,radius_m),-1.,1.))*.31830988618;
+}
+fn loaded(d:FrictionDrive,f:f32)->FrictionDrive {
+    return FrictionDrive(d.lead,d.drag*f,d.loss*f,d.bearing,d.seal);
+}

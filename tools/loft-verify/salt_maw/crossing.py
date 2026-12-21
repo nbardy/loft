@@ -60,7 +60,7 @@ def contact(port, times):
 
 
 def stats(port, p):
-    x = read(port, "Crossing", live=p, t=7.4).reshape(313,24).astype('d')
+    x = read(port, "Crossing", live=p, t=7.4).reshape(313,32).astype('d')
     key = read(port, "FlightStamp").reshape(-1,4)
     issue = read(port, "Issued", "<u4").astype("i8")
     landed = read(port, "Landed", "<u4").astype("i8")
@@ -81,18 +81,24 @@ def stats(port, p):
     feed = x[:,8]
     paid = x[:,14]
     cut = x[:,15]
-    lead = x[0,23]
+    lead = x[0,31]
     q = np.arange(313)/12
     second = q > hit+2
     front = flights[:,0] > -2
     grains = flights[:,9] > 0
     landing = (flights[:,3]+flights[:,7])[grains]
+    carried = read(port,"Sling").reshape(-1,4)[:,3]
+    pulse = (flights[:,0]>-2) & (flights[:,3]>=hit) & (flights[:,3]<hit+.45)
     after = (flights[:,3] > hit+2) & grains
     mass = flights[:,9].astype('d')*1360/393216
-    summary = dict(hit_s=hit, lead=lead, A=x[0,20], B=x[0,21], C=x[0,22],
+    summary = dict(hit_s=hit, lead=lead, A=x[0,28], B=x[0,29], C=x[0,30],
+        supported_m=x[120,20], engaged_m=x[120,21], first_feed_s=q[feed>0].min(initial=26.),
         cut_10m=feed[120], cut_15m=feed[180], cut_26m=feed[-1], turns_10=x[120,9]/np.pi/2,
         rpm_peak=np.max(abs(x[:,11]))*30/np.pi,
-        peak_mw=12*np.max(np.diff(paid)), input_mj=paid[-1], useful_mj=cut[-1],
+        peak_mw=x[:,23].max(), ledger_mw=12*np.max(np.diff(paid)),
+        hit_x=x[0,24], hit_z=x[0,25], hit_mps=x[0,26], incident_t=x[0,27]/1000,
+        pulse_m3=mass[pulse].sum(), latched_m3=mass[carried>0].sum(),
+        rides_s=(flights[carried>0,3]-carried[carried>0]).max(initial=0.), input_mj=paid[-1], useful_mj=cut[-1],
         seat_m=x[120,7], feed_mps=x[120,10], stall_mps=x[120,11]*lead-x[120,10],
         swept_m3=throw[:,0].sum(), drill_m3=throw[second,0].sum(),
         front_m3=mass[front].sum(), lift_m3=issue[-1]/4096,
@@ -112,15 +118,18 @@ def stats(port, p):
         "mass represented by packets": summary["packet_error_m3"]<.001,
         "mass retained through repose": deposit_error < .1,
         "curve sampling": summary["chord_mm"]<.5,
+        "no unloaded thrust": np.all(np.diff(feed)[x[1:,21]==0]==0),
         "monotone distance": (np.diff(feed)>=0).all(),
-        "motor power": summary["peak_mw"]<=p["drive.power_mw"]+.12,
+        "motor power": summary["peak_mw"]<=p["drive.power_mw"]+.003,
+        "frame ledger": summary["ledger_mw"]<=p["drive.power_mw"]+.12,
+        "capture before release": np.all(carried<=flights[:,3]),
         "screw speed": summary["rpm_peak"]<=p["screw.rpm"]+.001,
         "no unpaid entry": np.all(feed[q<=hit]==0) and np.all((cut>=0)&(cut<=paid+.01)),
         "no super-feed": np.all(feed<=np.maximum(0.,lead*x[:,9])+.002),
     }
     track = np.column_stack([q, x[:,4:16], x[:,17], throw[:,0], throw[:,1:]/16,
-        issue/4096, landed[:313].cumsum()/4096, inventory/4096, volume, sand.min((1,2)),sand.max((1,2))])
-    return summary, checks, track, (x, issue, slide, sand, flights, flux)
+        issue/4096, landed[:313].cumsum()/4096, inventory/4096, volume, sand.min((1,2)),sand.max((1,2)),x[:,20:24]])
+    return summary, checks, track, (x, issue, slide, sand, flights, flux, carried)
 
 
 def run(folder, p, quick):
@@ -129,7 +138,8 @@ def run(folder, p, quick):
                 "smooth":{"screw.height_m":0}, "rings":{"screw.starts":0},
                 "no grip":{"screw.grip":0}, "stopped":{"screw.rpm":0},
                 "intact":{"screw.cuts":0, "screw.twin":0}, "right":{"screw.starts":-p["screw.starts"]},
-                "no transfer":{"jump.transfer":0}, "replay":{}}
+                "no transfer":{"jump.transfer":0}, "no pockets":{"jump.retain":0},
+                "no pulse":{"jump.percussion":0}, "replay":{}}
     if quick:
         variants = {k:variants[k] for k in ["Fossil","brake","reverse","replay"]}
     rows, failures = [], []
@@ -141,17 +151,21 @@ def run(folder, p, quick):
                 checks["nominal stroke"] = m["cut_10m"] > 0
                 checks["nonzero spray on both banks"] = min(m["front_m3"],m["back_m3"])>0
             elif label=="replay":
-                for a, b, name in zip(ref, state, ["Crossing","Issued","Slide","SandPatch","Flights","Shove"]):
+                for a, b, name in zip(ref, state, ["Crossing","Issued","Slide","SandPatch","Flights","Shove","Sling"]):
                     checks["replay "+name] = np.array_equal(a,b)
             elif label in ("brake","reverse","smooth","rings","no grip","stopped"):
                 checks["only a working thread can advance"] = m["cut_26m"]==0
             elif label=="no transfer":
                 checks["no transfer control"] = m["lift_m3"]==m["swept_m3"]==0
+            elif label=="no pockets":
+                checks["no carry with pockets off"] = m["latched_m3"]==0
+            elif label=="no pulse":
+                checks["suppress pressure only"] = m["pulse_m3"] < rows[0]["pulse_m3"]
             elif label=="right":
                 checks["opposite hand"] = m["turns_10"]*rows[0]["turns_10"]<0 and m["cut_10m"]>0
             name = label.lower().replace(" ","_")
             np.savetxt(folder/(name+".csv"), track, delimiter=",",fmt="%.7f",comments="",
-                header="t,station,roll,aperture,seat,cut,angle,mps,omega,thrust_MN,torque_MNm,motor_MJ,work_MJ,sag,swept_m3,east,lateral,lift,issued_m3,landed_m3,inventory_m3,bed_m3,min_m,max_m")
+                header="t,station,roll,aperture,seat,cut,angle,mps,omega,thrust_MN,torque_MNm,motor_MJ,work_MJ,fall_fraction,swept_m3,east,lateral,lift,issued_m3,landed_m3,inventory_m3,bed_m3,min_m,max_m,normal_m,load_m,profile_m,max_MW")
             if label in ("Fossil","brake"):
                 times = np.r_[np.arange(-5,12)/24 + m["hit_s"], 7.55,8.5,9.,10.,11.,12.,13.,14.,15.,16.,17.,18.,19.,21.]
                 np.savetxt(folder/(name+"_contact.csv"), contact(port,times), delimiter=",",

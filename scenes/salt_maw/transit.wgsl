@@ -16,6 +16,9 @@ fn stage_settings()->vec4f{return {{STAGE}}();}
 @group(1) @binding(5) var<storage,read> Flights:array<Ejection>;
 @group(1) @binding(6) var<storage,read> Backwash:array<vec4u>;
 @group(1) @binding(7) var<storage,read> Detour:array<vec4f>;
+@group(1) @binding(8) var<storage,read> SkinTrace:array<vec4f>;
+@group(1) @binding(9) var<storage,read> Sling:array<vec4f>;
+{{POCKET}}
 {{DETOUR}}
 {{PATH_SHIFT}}
 fn patch_domain()->vec4f {return {{DOMAIN}}();}
@@ -72,7 +75,18 @@ fn inward(u:f32,a:f32,r:vec4f,h:vec4f,throat:BurrowFrame,t:f32)->vec3f {
         if f.record.y<=0. {return;}
         mass=f.record.y*(1360./393216.);
         let age=t-f.start.w;
-        if age<0. || age>f.velocity.w {return;}
+        if age<0. {
+            if leaping() {
+                let latch=Sling[i];
+                if latch.w>0. && t>=latch.w {
+                    let now=along_ridge(latch,t);
+                    let last=along_ridge(latch,max(latch.w,t-{{CURRENT}}().z));
+                    AirGrains[i]=Mote(vec4f(now,scale),vec4f(now-last,.73*pale));
+                }
+            }
+            return;
+        }
+        if age>f.velocity.w {return;}
         let wind=vec3f(climate().x,0,climate().y);
         let release=split_age(i,f.record.z,f.velocity.y);
         p=sand_flight(f.start.xyz,f.velocity.xyz,age,wind,release);

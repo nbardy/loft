@@ -11,6 +11,10 @@ struct Push { units:u32,east:u32,south:u32,lift:u32 }
 @group(1) @binding(5) var<storage,read> Chambers:array<u32>;
 @group(1) @binding(6) var<storage,read> Issued:array<u32>;
 @group(1) @binding(7) var<storage,read> SandHistory:array<vec2f>;
+@group(1) @binding(8) var<storage,read> Driver:array<u32>;
+@group(1) @binding(9) var<storage,read> SkinTrace:array<vec4f>;
+@group(1) @binding(10) var<storage,read_write> Sling:array<vec4f>;
+{{POCKET}}
 {{NOISE}}
 {{DEPOSIT}}
 {{SCARP}}
@@ -41,6 +45,7 @@ fn depart(slot:u32)->vec2u {
 @compute @workgroup_size(128) fn cast_spray(@builtin(global_invocation_id) id:vec3u){
     if FlightStamp[9].x<.5 || FlightStamp[3].w<4.5 {return;}
     let i=id.x;
+    Sling[i]=vec4f(0.);
     let volume=Issued[312];
     let units=volume/147456u;
     let extra=volume%147456u;
@@ -53,9 +58,9 @@ fn depart(slot:u32)->vec2u {
     let h=hash_u(i+9733u);
     let a=vec4f(rnd(h),rnd(h+1u),rnd(h+2u),rnd(h+3u));
     let b=vec4f(rnd(h+4u),rnd(h+5u),rnd(h+6u),rnd(h+7u));
-    let age=(f32(address.x)-a.x)/12.;
+    var age=(f32(address.x)-a.x)/12.;
     let origin=grid.xy+grid.z*(vec2f(f32(cell%64u),f32((cell/64u)%48u))+a.yz-vec2f(32.,24.));
-    let xyz=vec3f(origin.x,height_here(origin)+.085,origin.y);
+    var xyz=vec3f(origin.x,height_here(origin)+.085,origin.y);
     let impulse_m=vec3f(bitcast<vec3i>(vec3u(impulse.east,impulse.lift,impulse.south)));
     let base=impulse_m/(16.*max(1.,f32(impulse.units)));
     let gust=grain3(vec3f(.29*origin,.93*age));
@@ -64,9 +69,43 @@ fn depart(slot:u32)->vec2u {
     // Give the fastest fraction of a clod a high trajectory. The
     // broad base stays heavy and falls through the upper torn sheet.
     let gain=FlightStamp[40].y*min(1.32,(.26+.89*a.w*a.w)*(.68+.77*gust));
-    let velocity=vec3f(base.x+.38*fan.x*base.y,max(.18,base.y*(.87+.28*b.z)),
+    var velocity=vec3f(base.x+.38*fan.x*base.y,max(.18,base.y*(.87+.28*b.z)),
                        base.z+.49*fan.y*base.y)*gain;
     let kind=select(4.,5.,b.w<separation().x);
+    let key=Driver[cell];
+    let pocket=FlightStamp[42];
+    if key>0u && pocket.x>0. && pocket.y>0. {
+        let face=(key&16383u)-1u;
+        let crest=SkinTrace[address.x*8720u+face].w;
+        let select_clod=rnd(h+8u);
+        if select_clod<pocket.x*smoothstep(.036,.61,crest) {
+            let latch=vec4f(f32(face),a.yz,age);
+            var prior=carried_at(latch,address.x-1u);
+            for(var j=address.x;j<min(312u,address.x+17u);j++) {
+                let point=carried_at(latch,j);
+                let v=12.*(point-prior);
+                let ground=height_here(point.xz);
+                if point.y>=ground+.075 && point.y>prior.y {
+                    // A pocket of this depth can retain a clod over a
+                    // finite arc against gravity and centrifugal loading.
+                    let acceleration=9.81+dot(v,v)/8.6;
+                    let held=sqrt(2.*pocket.y*crest/acceleration)*(.35+.65*rnd(h+9u));
+                    let when=min(25.96,f32(j)/12.+held);
+                    let p=along_ridge(latch,when);
+                    let u=(along_ridge(latch,when+.036)-along_ridge(latch,when-.036))/.072;
+                    if p.y>height_here(p.xz)+.05 && when>age && u.y>0. {
+                        Sling[i]=latch;
+                        xyz=p;
+                        age=when;
+                        let bite=clamp(.42+.24*crest+.23*FlightStamp[41].z,0.,.96);
+                        velocity=bite*u+(1.-bite)*velocity;
+                    }
+                    break;
+                }
+                prior=point;
+            }
+        }
+    }
     let wind=vec3f(FlightStamp[1].x,0.,FlightStamp[1].y);
     let release=split_age(i,kind,velocity.y);
     // Find the first downward crossing, including flight over the toe.

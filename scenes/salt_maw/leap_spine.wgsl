@@ -1,7 +1,7 @@
 //@import "../../stdlib/core/frame_uniform.wgsl" as clock
 //@import "../../stdlib/motion/parabolic_path.wgsl" as path
 //@import "../../stdlib/motion/settling_span.wgsl" as settle
-struct LeapState { curve:vec4f,socket:vec4f,cut:vec4f,load:vec4f,beat:vec4f,sleeve:vec4f }
+struct LeapState { curve:vec4f,socket:vec4f,cut:vec4f,load:vec4f,beat:vec4f,bearing:vec4f,impact:vec4f,sleeve:vec4f }
 struct Station { origin:vec4f, axis:vec4f, across:vec4f }
 @group(1) @binding(0) var<storage,read_write> BurrowSpine:array<Station>;
 @group(1) @binding(1) var<storage,read> Rigging:array<vec4f>;
@@ -17,7 +17,7 @@ fn point(s:f32,curve:vec4f)->vec4f {
     return path::sample_arc(s,curve.x,curve.y);
 }
 
-fn heading(axis:vec2f,s:f32,q:f32,curve:vec4f,fall:f32,bed:f32)->vec2f {
+fn heading(axis:vec2f,s:f32,q:f32,curve:vec4f,fall:f32,bed:f32,depth:f32)->vec2f {
     let u=curve.w-s;
     if u<=0. || fall<=0. {return axis;}
     let back=normalize(vec2f(-1.,.615));
@@ -27,11 +27,11 @@ fn heading(axis:vec2f,s:f32,q:f32,curve:vec4f,fall:f32,bed:f32)->vec2f {
     let x=curve.z-24.;
     let y=Crossing[0].beat.w+curve.z*(curve.x-.5*curve.y*curve.z);
     let plane=n.y*(bed+.35-.615*(x+32.)-y);
-    let depth=7.12+2.3*(Rigging[9].y-.93);
+    let shrink=depth-1.12;
     let thin=saturate(1.-q/29.);
-    let dh=settle::slope(u,34.,entry,plane+depth,depth*thin*thin,
-                         2.*depth*thin/29.,21.);
-    return settle::tangent(axis,back,dh,fall);
+    let dh=settle::slope(u,34.,entry,plane+depth,shrink*thin*thin,
+                         2.*shrink*thin/29.,6.9);
+    return settle::tangent(axis,back,dh,fall*smoothstep(-4.,6.,s));
 }
 
 var<workgroup> offsets:array<vec2f,128>;
@@ -55,18 +55,19 @@ var<workgroup> active_pose:u32;
     let curve=a.curve;
     let state=mix(a.socket,b.socket,w);
     let fall=mix(a.beat.y,b.beat.y,w);
+    let depth=mix(a.bearing.x,b.bearing.x,w);
     let s0=state.x-64.;
     let bed=Rigging[7].x;
     let q0=96.-.75*f32(lane);
     var pos:array<vec2f,3>;
     var angles:array<vec2f,3>;
     let root=point(q0+s0,curve);
-    var prior=heading(root.zw,q0+s0,q0,curve,fall,bed)-root.zw;
+    var prior=heading(root.zw,q0+s0,q0,curve,fall,bed,depth)-root.zw;
     var total=vec2f(0.);
     for(var k=0u;k<3u;k++){
         let q=q0-.25*f32(k+1u);
         let raw=point(q+s0,curve);
-        let axis=heading(raw.zw,q+s0,q,curve,fall,bed);
+        let axis=heading(raw.zw,q+s0,q,curve,fall,bed,depth);
         let delta=axis-raw.zw;
         total-=.125*(prior+delta);
         pos[k]=raw.xy+total;
@@ -96,7 +97,7 @@ var<workgroup> active_pose:u32;
         if m==0u {
             let reach=Rigging[1].y*(.47+.53*state.z);
             BurrowSpine[100794u+pose]=Station(vec4f(64.,state.z,state.w,state.x),
-                                           vec4f(centre,0.),vec4f(0.,0.,0.,reach));
+                                           vec4f(centre,curve.w-state.x),vec4f(0.,0.,0.,reach));
         }
     }
 }

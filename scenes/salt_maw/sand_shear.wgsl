@@ -2,28 +2,30 @@
 {{NOISE}}
 {{DEPOSIT}}
 {{SCARP}}
-struct Impulse { units:atomic<u32>,east:atomic<u32>,south:atomic<u32>,lift:atomic<u32> }
-@group(1) @binding(0) var<storage,read_write> Shove:array<Impulse>;
-@group(1) @binding(1) var<storage,read> FlightStamp:array<vec4f>;
+{{IMPULSE}}
 @group(1) @binding(2) var<storage,read> SkinTrace:array<vec4f>;
-fn paint(i:u32,amount:u32,v:vec3f){
-    if amount==0u {return;}
-    let impulse=bitcast<vec3u>(vec3i(round(v*f32(amount)*16.)));
-    atomicAdd(&Shove[i].units,amount);
-    atomicAdd(&Shove[i].east,impulse.x);
-    atomicAdd(&Shove[i].south,impulse.z);
-    atomicAdd(&Shove[i].lift,impulse.y);
+@group(1) @binding(3) var<storage,read_write> Driver:array<atomic<u32>>;
+fn wet(depth:f32)->f32 {
+    return smoothstep(-.09,.47,depth)*(1.-smoothstep(2.55,5.6,depth));
+}
+fn stamp(i:u32,units:u32,velocity:vec3f,face_id:u32,grip:f32){
+    if units==0u {return;}
+    paint(i,units,velocity);
+    // A deterministic tie break selects one actual driving face in a
+    // mixed cell. Every contributing face still pays its full volume.
+    let rank=u32(min(262143.,round(grip*f32(units))));
+    atomicMax(&Driver[i],(rank<<14u)|(face_id+1u));
 }
 fn panel(i:u32,j:u32)->mat4x3f {
     return mat4x3f(SkinTrace[i].xyz,SkinTrace[i+80u].xyz,SkinTrace[j+80u].xyz,SkinTrace[j].xyz);
 }
 @compute @workgroup_size(128) fn sweep_skin(@builtin(global_invocation_id) id:vec3u){
     let i=id.x;
-    if i>=2496000u || FlightStamp[9].x<.5 || FlightStamp[3].w<4.5 {return;}
-    let tick=i/8000u;
-    let idx=tick*8080u+i%8000u;
+    if i>=2695680u || FlightStamp[9].x<.5 || FlightStamp[3].w<4.5 {return;}
+    let tick=i/8640u;
+    let idx=tick*8720u+i%8640u;
     let next=idx+1u-select(0u,80u,i%80u==79u);
-    let f=swept_face(panel(idx,next),panel(idx+8080u,next+8080u),12.);
+    let f=swept_face(panel(idx,next),panel(idx+8720u,next+8720u),12.);
     if f.volume<.0001 {return;}
     let centre=f.centre.xz;
     let p=FlightStamp[0];
@@ -32,26 +34,42 @@ fn panel(i:u32,j:u32)->mat4x3f {
     let depth=face_level(centre,FlightStamp[39].x,sand_base(centre))-f.centre.y;
     // Shallow, mobile skin above the compacted tunnel. A deep section
     // still pays for cutting but its sand cannot reach the surface.
-    let contact=smoothstep(-.09,.47,depth)*(1.-smoothstep(2.55,5.6,depth));
+    // A fast bevel can cross the entire shallow layer during a tick.
+    // Integrate contact over the two endpoints and the mid-exposure.
+    let dz=f.velocity.y/24.;
+    let contact=(wet(depth+dz)+4.*wet(depth)+wet(depth-dz))/6.;
     if contact<=0. {return;}
     let crown=.25*(SkinTrace[idx].w+SkinTrace[next].w+SkinTrace[idx+80u].w+SkinTrace[next+80u].w);
     let settings=FlightStamp[40];
     let v=contact_velocity(f,FlightStamp[41].z*(.58+.79*crown));
     let speed=min(35.,length(v));
-    // Redirect the part that cannot penetrate the solid bed towards
-    // the nearest free flank. The sign of the tangential throw is kept.
-    let lateral=tanh(.38*centre.y+1.33*f.normal.z);
+    let side=tanh(.38*centre.y+1.33*f.normal.z);
     let rise=max(0.,v.y)+.61*max(0.,-v.y);
-    let pulse=vec3f(v.x*.68,.76*rise+.42*speed,v.z*.65+.32*lateral*speed);
-    let units=u32(round(4096.*f.volume*contact*settings.z*(.96+.34*crown)));
+    let upright=vec3f(v.x*.68,.76*rise+.42*speed,v.z*.65+.32*side*speed);
+    // Transmit a converging pressure wave along the nearest face.
+    // Keep tangential velocity signed, including on a reversed thread.
+    let slope=slip_face(centre-vec2f(.5,0.),FlightStamp[39].x)
+             -slip_face(centre+vec2f(.5,0.),FlightStamp[39].x);
+    let n=normalize(vec3f(slope,1.,0.));
+    let closing=dot(v,n);
+    let tangent=v-closing*n;
+    let radial=f.normal.xz+vec2f(0.,.53*side);
+    let flank=radial/max(.12,length(radial));
+    let outflow=.73*tangent.xz+flank*(.34*speed+.28*abs(closing));
+    let bank=vec3f(outflow.x,max(.18,.43*speed+.46*abs(closing)+.28*tangent.y),outflow.y);
+    let pulse=mix(upright,bank,FlightStamp[42].w);
+    let gross=4096.*f.volume*contact*settings.z*(.96+.34*crown);
+    let units=u32(round(gross));
     let cell=3072u*(tick+1u)+u32(g.x)+64u*u32(g.y);
     let h=fract(g);
     let a=u32(round(f32(units)*(1.-h.y)));
     let b=units-a;
     let left=u32(round(f32(a)*(1.-h.x)));
     let lower=u32(round(f32(b)*(1.-h.x)));
-    paint(cell,left,pulse);
-    paint(cell+1u,a-left,pulse);
-    paint(cell+64u,lower,pulse);
-    paint(cell+65u,b-lower,pulse);
+    let face_id=idx%8720u;
+    let grip=1.+.89*crown;
+    stamp(cell,left,pulse,face_id,grip);
+    stamp(cell+1u,a-left,pulse,face_id,grip);
+    stamp(cell+64u,lower,pulse,face_id,grip);
+    stamp(cell+65u,b-lower,pulse,face_id,grip);
 }

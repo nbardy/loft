@@ -8,7 +8,15 @@ struct Station { origin:vec4f, axis:vec4f, across:vec4f }
 @group(1) @binding(2) var<storage,read> FlightStamp:array<vec4f>;
 @compute @workgroup_size(128) fn sample_free(@builtin(global_invocation_id) id:vec3u){
     let i=id.x;
-    if i>=41088u || Rigging[1].x<=4.5 || FlightStamp[9].x<.5 {return;}
+    if i>=41409u || Rigging[1].x<=4.5 || FlightStamp[9].x<.5 {return;}
+    if i>=41088u {
+        let q=.25*f32(i-41088u);
+        BurrowSpine[321u+i]=Station(vec4f(q,0.,0.,q),vec4f(1.,0.,0.,0.),vec4f(0.,0.,1.,0.));
+        if i==41088u {
+            BurrowSpine[100923u]=Station(vec4f(64.,0.,0.,0.),vec4f(0.),vec4f(0.,0.,0.,.47*Rigging[1].y));
+        }
+        return;
+    }
     let profile=Rigging[7];
     let vx=profile.y*cos(profile.z);
     let vy=profile.y*sin(profile.z);

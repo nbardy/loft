@@ -230,12 +230,22 @@ struct Jump {
   transfer: f in 0..2 = 0.67,
   friction: f in 0..1.3 = 0.62,
   leak: f in 0..1 = 0.071,
+  retain: f in 0..1 = 0.71,
+  pocket_m: f in 0..1.5 = 0.51,
+  percussion: f in 0..0.12 = 0.042,
+  fan: f in 0..1 = 0.79,
 }
 param jump: Jump = Jump {
   height_m: 31, mps: 17.8, pitch_rad: 0.6, roll: -2.04,
   air_rpm: 6.6, reverse: 0, sag_m: 5.1,
   airborne: 0.58, launch: 1.12, transfer: 0.67,
   friction: 0.62, leak: 0.071,
+  retain: 0.71, pocket_m: 0.51, percussion: 0.042, fan: 0.79,
+}
+fn spill() -> v4 { [jump.retain,jump.pocket_m,jump.percussion,jump.fan] }
+fn contact_grid() -> v4 {
+  let d = domain()
+  [select(d.x,2.0,action>4.5),d.y,d.z,d.w]
 }
 fn cliff() -> v4 { [jump.height_m,jump.mps,jump.pitch_rad,jump.roll] }
 fn spray() -> v4 { [jump.airborne,jump.launch,jump.transfer,jump.sag_m] }
@@ -695,7 +705,7 @@ struct Channel { centre:v4, direction:v4, side:v4 }
 struct RingLoad { centre:v4, slice:v4 }
 struct Ejection { start: v4, velocity: v4, record: v4 }
 struct Setting { value: v4 }
-struct LeapState { curve: v4, socket: v4, cut: v4, load: v4, beat: v4, sleeve: v4 }
+struct LeapState { curve: v4, socket: v4, cut: v4, load: v4, beat: v4, bearing: v4, impact: v4, sleeve: v4 }
 struct Reaction { nose: v4, back: v4, bore: v4, geometry: v4 }
 struct Mote { p: v4, d: v4 }
 struct Beam { source: u, shade: u }
@@ -739,11 +749,11 @@ schedule Main {
   pass turn_shaft reads [FrameUniform,Shaft] writes [BurrowSpine] {
     dispatch(shaft::rotate,788)
   }
-  table(FlightStamp,row: Setting,capacity: 42)
+  table(FlightStamp,row: Setting,capacity: 43)
   table(LandingGrid,row: PrintRow,capacity: 961849)
   table(Flights,row: Ejection,capacity: 147456)
   pass wind_changed reads [FrameUniform,Rigging] writes [FlightStamp] {
-    dispatch("weather_key.wgsl","mark",1,span: tongue_span,bracing: bracing,softness: spread_softness,hook: hook,stroke: stroke,powder: powder,pump: pump,roll: arch_motion,puncture: puncture,capture: capture_layer,intake: intake,stance: planting,sheet: sheet_launch,separation: separation,coating: coating,contact: contact_scale,domain: domain,weather: weather,rest: rest_pose,rig: rig,dive: dive,push: push,proportions: proportions,body: body,bands: bands,contour: contour,flex: flex,replacement: replacement,
+    dispatch("weather_key.wgsl","mark",1,span: tongue_span,bracing: bracing,softness: spread_softness,hook: hook,stroke: stroke,powder: powder,pump: pump,roll: arch_motion,puncture: puncture,capture: capture_layer,intake: intake,stance: planting,sheet: sheet_launch,separation: separation,coating: coating,contact: contact_scale,domain: contact_grid,spill: spill,weather: weather,rest: rest_pose,rig: rig,dive: dive,push: push,proportions: proportions,body: body,bands: bands,contour: contour,flex: flex,replacement: replacement,
       stage: stage,valves: valves,form: build_form,character: character,wear: erosion,profiles: profiles,structure: structure,hood: hood,arch_support: arch_support,flight: flight,dentition: dentition,mixing: blend_beds,surge: surge,rebound: rebound)
   }
   table(Flanks,row: Setting,capacity: 96)
@@ -755,10 +765,10 @@ schedule Main {
   table(SpringTargets,row: SpringTarget,capacity: 939)
   table(RimTrace,row: Setting,capacity: 18780)
   pass fly_free reads [FrameUniform,Rigging,FlightStamp] writes [BurrowSpine] {
-    dispatch(free_arc::sample_free,321)
+    dispatch(free_arc::sample_free,324)
   }
   pass sample_front reads [FrameUniform,BurrowSpine,FlightStamp] writes [SpringTargets,RimTrace] {
-    dispatch("feelers.wgsl","touch",6272,mounts: "mounts.wgsl",scarp: "scarp.wgsl",
+    dispatch("feelers.wgsl","touch",6336,mounts: "mounts.wgsl",scarp: "scarp.wgsl",
       noise: "../../stdlib/noise/value3.wgsl",deposit: "deposit.wgsl",mode: mode,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",fitted: "fitted.wgsl",anatomy: "anatomy.wgsl",sector: "../../stdlib/motion/spread_sector.wgsl",span: tongue_span,bracing: bracing,hook: hook,entry: "entry.wgsl",burrow_entry: "../../stdlib/motion/burrow_entry.wgsl",band: "band.wgsl",peristalsis: "../../stdlib/motion/peristalsis.wgsl",pump: pump,ovalize: "../../stdlib/motion/ovalize.wgsl",proportions: proportions,body: body,bands: bands,replacement: replacement,contour: contour,
       flex: flex,profiles: profiles,structure: structure,hood: hood,arch_support: arch_support,rugae: "rugae.wgsl",helix: helix,thread_shape: thread_shape,dentition: dentition)
@@ -953,25 +963,31 @@ schedule Main {
       library: "deposit.wgsl",source: "sprinkling.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
   # 101 axial stations by 80 sectors, sampled at 12 Hz for take 5.
-  table(SkinTrace,row: Setting,capacity: 2529040)
+  table(SkinTrace,row: Setting,capacity: 2729360)
   pass trace_mantle reads [FrameUniform,FlightStamp,BurrowSpine,SpringLag] writes [SkinTrace] {
-    dispatch("skin_trace.wgsl","mark_skin",19759,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,
+    dispatch("skin_trace.wgsl","mark_skin",21324,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",fitted: "fitted.wgsl",anatomy: "anatomy.wgsl",sector: "../../stdlib/motion/spread_sector.wgsl",span: tongue_span,bracing: bracing,hook: hook,entry: "entry.wgsl",burrow_entry: "../../stdlib/motion/burrow_entry.wgsl",band: "band.wgsl",peristalsis: "../../stdlib/motion/peristalsis.wgsl",pump: pump,ovalize: "../../stdlib/motion/ovalize.wgsl",proportions: proportions,body: body,bands: bands,replacement: replacement,contour: contour,
       lag: "../../stdlib/motion/inertia_sample.wgsl",follow: "follow_tip.wgsl",flex: flex,profiles: profiles,
       structure: structure,hood: hood,arch_support: arch_support,rugae: "rugae.wgsl",helix: helix,thread_shape: thread_shape,dentition: dentition)
   }
+  table(Driver,row: PrintRow,capacity: 961536)
+  table(Sling,row: Setting,capacity: 147456)
   table(Shove,row: Trace,capacity: 961536)
   table(Slide,row: PrintRow,capacity: 961536)
   table(Landed,row: PrintRow,capacity: 315)
   table(Chambers,row: PrintRow,capacity: 961536)
   table(Quota,row: PrintRow,capacity: 313)
   table(Issued,row: PrintRow,capacity: 313)
-  pass reset_slide reads [FrameUniform,FlightStamp] writes [Shove,Slide,Landed] {
+  pass reset_slide reads [FrameUniform,FlightStamp] writes [Shove,Slide,Landed,Driver] {
     dispatch(clear_slide::clear,7512)
   }
-  pass move_flanks reads [FrameUniform,FlightStamp,SkinTrace] writes [Shove] {
-    dispatch("sand_shear.wgsl","sweep_skin",19500,swept: "../../stdlib/physics/swept_face.wgsl",
+  pass move_flanks reads [FrameUniform,FlightStamp,SkinTrace] writes [Shove,Driver] {
+    dispatch("sand_shear.wgsl","sweep_skin",21060,impulse: "grain_impulse.wgsl",swept: "../../stdlib/physics/swept_face.wgsl",
       scarp: "scarp.wgsl",noise: "../../stdlib/noise/value3.wgsl",deposit: "deposit.wgsl")
+  }
+  pass strike_face reads [FrameUniform,FlightStamp,Crossing] writes [Shove] {
+    dispatch("shock.wgsl","percussion",7512,impulse: "grain_impulse.wgsl",noise: "../../stdlib/noise/value3.wgsl",
+      percussion: "../../stdlib/physics/impact_energy.wgsl")
   }
   pass move_sand reads [FrameUniform,FlightStamp,Shove] writes [Slide,Chambers,Quota] {
     dispatch(surface_share::share,313)
@@ -979,8 +995,8 @@ schedule Main {
   pass count_clods reads [FrameUniform,FlightStamp,Quota] writes [Issued] {
     dispatch(tally::sum_air,1)
   }
-  pass throw_sand reads [FrameUniform,FlightStamp,Shove,Chambers,Issued,SandHistory] writes [Flights,Slide,Landed] {
-    dispatch("leap_spray.wgsl","cast_spray",1152,scarp: "scarp.wgsl",noise: "../../stdlib/noise/value3.wgsl",
+  pass throw_sand reads [FrameUniform,FlightStamp,Shove,Chambers,Issued,SandHistory,Driver,SkinTrace] writes [Flights,Slide,Landed,Sling] {
+    dispatch("leap_spray.wgsl","cast_spray",1152,pocket: "pocket.wgsl",scarp: "scarp.wgsl",noise: "../../stdlib/noise/value3.wgsl",
       deposit: "deposit.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",disperse: "disperse.wgsl",
       drag: "../../stdlib/physics/sand_drag.wgsl")
   }
@@ -1028,8 +1044,8 @@ schedule Main {
   pass clear_air reads [FrameUniform] writes [DustDensity,Pebbles] {
     dispatch(empty_air::clear_air,3840)
   }
-  pass drift reads [FrameUniform,SandHistory,BurrowSpine,SandPatch,Flights,Backwash,Detour] writes [DustDensity,AirGrains] {
-    dispatch("transit.wgsl","transit",1152,detour: "detour.wgsl",phase: "phase.wgsl",mass: "cloud_mass.wgsl",stage: stage,valves: valves,clouds: fog_settings,feeding: feeding,current: current,
+  pass drift reads [FrameUniform,SandHistory,BurrowSpine,SandPatch,Flights,Backwash,Detour,SkinTrace,Sling] writes [DustDensity,AirGrains] {
+    dispatch("transit.wgsl","transit",1152,pocket: "pocket.wgsl",detour: "detour.wgsl",phase: "phase.wgsl",mass: "cloud_mass.wgsl",stage: stage,valves: valves,clouds: fog_settings,feeding: feeding,current: current,
       separation: separation,disperse: "disperse.wgsl",drag: "../../stdlib/physics/sand_drag.wgsl",
       surge: surge,path_shift: "path_shift.wgsl",knots: "../../stdlib/physics/sand_knots.wgsl",suspend: "suspend.wgsl",
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",plume: plume,outer: outer_box,grid: "voxel.wgsl",
@@ -1079,7 +1095,7 @@ schedule Main {
       landscape: "landscape.wgsl",country: country,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",fitted: "fitted.wgsl",anatomy: "anatomy.wgsl",sector: "../../stdlib/motion/spread_sector.wgsl",span: tongue_span,bracing: bracing,hook: hook,entry: "entry.wgsl",burrow_entry: "../../stdlib/motion/burrow_entry.wgsl",band: "band.wgsl",peristalsis: "../../stdlib/motion/peristalsis.wgsl",pump: pump,ovalize: "../../stdlib/motion/ovalize.wgsl",proportions: proportions,body: body,bands: bands,replacement: replacement,contour: contour,
       lag: "../../stdlib/motion/inertia_sample.wgsl",follow: "follow_tip.wgsl",flex: flex,profiles: profiles,structure: structure,hood: hood,arch_support: arch_support,rugae: "rugae.wgsl",helix: helix,thread_shape: thread_shape,dentition: dentition,
-      domain: domain,weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
+      domain: contact_grid,weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
       terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
   table(Meal,row: Setting,capacity: 512)
