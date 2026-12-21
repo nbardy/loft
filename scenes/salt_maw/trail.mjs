@@ -110,7 +110,10 @@ const chapters=[
   [['hookface',1,'The old tip'],['hookface',6,'Heavier outside'],['hookface',16,'Shared thickness'],['hookface',24,'Inside the mouth']], 'tissue',197],
  ['Enamel','Warmth under a cool edge',
   'The height and spacing of the teeth are fixed in the first pair. The light passes through a warmer layer close to the gum. See how little of the ivory survives at a distance. Only a little colour should escape from that dark part of the mouth.',
-  [['innerivory',2,'Solid enamel'],['innerivory',17,'A warm root'],['innerivory',18,'Along the seam'],['innerivory',19,'Under the arch']], 'teeth',198]
+  [['innerivory',2,'Solid enamel'],['innerivory',17,'A warm root'],['innerivory',18,'Along the seam'],['innerivory',19,'Under the arch']], 'teeth',198],
+ ['Light','When the shoulder clears the dust',
+  'Follow the right edge down to the sand. The small folds just below the mouth catch more light from above the dust bank. A few rings lower and the belly is already in shadow. From the side the hard edge leaves a step in the red.',
+  [['rimarc',21,'Old light'],['highdust',13,'Above the dust'],['scarp',19,'Sharp drop'],['scarp',18,'Long fall']], 'print',202]
 ]
 const ordinal=i=>String(i+1).padStart(2,'0')
 function frame(set,i,caption){

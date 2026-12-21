@@ -155,7 +155,9 @@ function editHash(){
  if(location.hash!==hash)history.replaceState(null,'',hash)
 }
 function readHash(){
- const q=new URLSearchParams(location.hash.slice(1))
+ // Some links sent from outside the book use a query string. The
+ // fragment records every subsequent edit, including the wipe.
+ const q=new URLSearchParams(location.hash.slice(1)||location.search)
  const parts=['a','b'].flatMap(key=>(q.get(key)||'').split('.').map(Number))
  const [a,x,b,y]=parts
  const valid=parts.length===4&&parts.every(Number.isInteger)&&entries[a-1]?.rows[x-1]&&entries[b-1]?.rows[y-1]

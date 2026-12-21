@@ -17,11 +17,22 @@ fn warm_arc(i:u32,p:Node,n:vec3f,eps:f32,beam:f32,direct:f32,ctl:vec4f)->vec4f {
         return vec4f(amount.mean,0.,envelope,0.);
     }
     var open=0.;
+    let haze={{ARC_SCREEN}}();
     for(var k=0u;k<count;k++){
         let ray=arc_sample(amount,(f32(k)+.5)/f32(count));
         let d=axis*ray.x+tangent*ray.y;
+        var visible=1.;
+        if haze.x>0. {
+            // Work in horizontal distance times height, so a ray at
+            // the zenith has a finite, unambiguous answer.
+            let flat=length(d.xz);
+            let gap=(p.pos.y-haze.y)*flat+haze.x*d.y;
+            let width=max(.000001,haze.z*flat);
+            visible=smoothstep(-width,width,gap);
+            if visible<=0. {continue;}
+        }
         let blocked=intersectMesh(p.pos.xyz+eps*n,d,.25*eps,900.,true);
-        if blocked.tri==0u {open+=1.;}
+        if blocked.tri==0u {open+=visible;}
     }
     let exposure=amount.mean*open/f32(count);
     let shade=1.-.948*smoothstep(.005,.265,direct);
