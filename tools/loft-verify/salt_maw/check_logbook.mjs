@@ -51,6 +51,7 @@ for(const m of html.matchAll(/(?:href|src|poster)="([^"]+)"/g)){
 }
 for(const file of ['logbook-version.js',...extra,...prints])visit(file)
 if(extra.includes('spray.html'))visit('sprayproof/field.js')
+if(extra.includes('bite.html'))for(const name of ['bite.js','softbite0/surface.js','softbite0/report.json'])visit(name)
 for(const f of films){
  for(const p of [f.src,f.poster,f.strip])visit(p)
  assert.equal(f.frames,24*f.seconds)

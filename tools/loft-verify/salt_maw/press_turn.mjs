@@ -14,3 +14,12 @@ save('yieldproof',[177.75,178.25].flatMap(frame=>[
    ...pair(frame,frame+' planted',timed),
    ...pair(frame,frame+' free',{...timed,splay:0})
 ]),'208x214')
+save('roundproof',[177.75,178.25].flatMap(frame=>
+   [0,.26,.48,.93,1.52,2.41,3].flatMap(spread_soft_m=>
+      pair(frame,frame+' at '+spread_soft_m,{...bench,splay:.8,spread_soft_m}))),
+   '208x214')
+save('printproof',[['Clean',bench,0],['Change',bench,1.52],['Coated',timed,0],
+   ['Spread',timed,1.52],['Twice',timed,1.52],['Again',timed,0]].map(([label,p,spread_soft_m])=>({
+    label,t:178.25/24,ext:'.png',dump:'FlightStamp',
+    live:{...p,spread_soft_m,channel:62,samples:1,subframe:1}
+   })), '208x214')

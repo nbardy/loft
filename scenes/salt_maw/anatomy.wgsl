@@ -1,5 +1,6 @@
 const TAU=6.28318530718;
 {{BAND}}
+{{SECTOR}}
 {{ENTRY}}
 struct Pose { arc:vec4f, jaw:vec4f, time:f32, index:u32 }
 fn sqr(x:f32)->f32 {return x*x;}
@@ -229,8 +230,25 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
         let weight=soft_edge*saturate(hood.y)*(.6*brim.shelf+.4*brim.edge);
         radius=max(.01,radius+softness*weight*shift);
     }
-    let p=b.p+radial*radius+b.axis*(cap*edge_thickness+advance)
+    var p=b.p+radial*radius+b.axis*(cap*edge_thickness+advance)
         +follow_tip(a-v.z,s,edge,open,b.axis,time);
+    let fan={{SPAN}}();
+    if any(fan.xy!=vec2f(0.)) && open>0. && s> -9. {
+        // A rolled edge doubles back through the same chart station.
+        // Spread the finished tissue at its physical height. Using s
+        // for this shift folded small faces at the return of the lip.
+        let base=approach_frame(settings.x,pose.index);
+        let rel=p-base.p;
+        let h=dot(rel,base.axis);
+        if h>.54 {
+            let share=open*smoothstep(-9.,-3.,s)*smoothstep(.54,6.3,h)
+                *(1.-fan.z*smoothstep(9.,15.4,h));
+            let axis=v.z+.13*sin(.09*h)+.12*smoothstep(-3.,12.,h);
+            let r=vec2f(dot(rel,base.across),dot(rel,base.front));
+            let delta=spread_sector(r,axis,share*fan.x,share*fan.y)-r;
+            p+=base.across*delta.x+base.front*delta.y;
+        }
+    }
     return Node(vec4f(p,side),vec4f(a,s,depth,mix(crest,ledge,saturate(plates))));
 }
 fn mantle(turn:f32,y:f32,pose:Pose)->Node {

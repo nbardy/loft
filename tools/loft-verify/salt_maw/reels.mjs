@@ -11,7 +11,7 @@ const root=resolve(process.env.OUT||'out/sandworm_atlas')
 const [name,mode='plan',start]=process.argv.slice(2)
 assert(/^[a-z]+[0-9]*$/.test(name))
 const dir=resolve(root,name)
-const src=resolve(process.env.SALT_SCENE||here)
+const src=resolve(process.env.SALT_SCENE||resolve(here,'../../../scenes/salt_maw'))
 const pinned=resolve(dir,'negative')
 const lens=resolve(pinned,'scenes/salt_maw')
 const read=f=>JSON.parse(readFileSync(f))
@@ -56,6 +56,7 @@ function preserve(){
       mkdirSync(resolve(temp,'scenes'),{recursive:true})
       // Resolve the library once. The lighting experiments can continue
       // independently while the film spends time in the GPU queue.
+      cpSync(here,resolve(temp,'scenes/salt_maw'),{recursive:true,filter:p=>p===here||['.mjs','.js'].includes(extname(p))||p===resolve(here,'original.json')})
       cpSync(src,resolve(temp,'scenes/salt_maw'),{recursive:true,filter:p=>p===src||['.mjs','.wgsl','.loft','.js'].includes(extname(p))})
       cpSync(resolve(src,'../../stdlib'),resolve(temp,'stdlib'),{recursive:true,dereference:true})
       renameSync(temp,pinned)

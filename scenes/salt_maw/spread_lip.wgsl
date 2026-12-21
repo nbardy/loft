@@ -5,7 +5,13 @@ fn plant(d:Node,t:f32)->Node {
     let gap=bed(p.xz,t)-p.y;
     let lift=.5*(gap+sqrt(gap*gap+.36))*response;
     let dist=p.xz-BITE;
-    let spread=.49*dist*inverseSqrt(.21+dot(dist,dist))*min(3.,lift);
+    // Average the hard stop over a range of strengths. Keep the zero
+    // case on the same arithmetic path as lift. An intervening branch
+    // changed the last digits of unchanged vertical displacements.
+    let knee={{SOFTNESS}}();
+    let slack=max(0.,knee-abs(3.-lift));
+    let loss=.25*slack*slack/select(1.,knee,knee>0.);
+    let spread=.49*dist*inverseSqrt(.21+dot(dist,dist))*(min(3.,lift)-loss);
     let centre=p.xz+spread;
     let adjust=bed(centre,t)-bed(p.xz,t);
     // Ease the whole rolled sheet, including its inset enamel, against

@@ -2,10 +2,10 @@
 # A bounded take streams directly from Loft to the encoder. Only complete,
 # independently decodable segments count when resuming a capture.
 set -euo pipefail
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/../../.."
 export OUT="${OUT:-$PWD/out/sandworm_atlas}"
 export PATH="$PWD/target/lab:$PATH"
-s=scenes/salt_maw
+s=tools/loft-verify/salt_maw
 if [[ "${1:-}" == --capture ]]; then
     file="$OUT/$2/part-$3"
     STREAM_START="$3" STREAM_N="$4" node "${SALT_SCENE:-$s}/render.mjs" "$2" |

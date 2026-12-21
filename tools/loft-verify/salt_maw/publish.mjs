@@ -145,6 +145,10 @@ groups[3].push(547,548,549)
 groups[0].push(551,552)
 groups[2].push(553,554)
 groups[3].push(555,556,557)
+groups[0].push(558,559)
+groups[1].push(560)
+groups[0].push(561,562)
+groups[3].push(563,564)
 let count=0
 // Old links may still refer to earlier names of the same mounted print.
 const boards=Object.keys(titles).sort((a,b)=>parseInt(a,10)-parseInt(b,10)).map(x=>{
@@ -212,7 +216,8 @@ const tips=read('renew/projections.json')
 const html=readFileSync(resolve(src,'folio.html'),'utf8').replace('/*DATA*/null',()=>JSON.stringify({boards,stocks,rows,fields,beats,count,tones,pad,tips}))
 const script=html.split('<script>')[1].split('</script>')[0]
 new Function(script)
-for(const file of ['NORTH_STAR.md','RESEARCH.md','README.md'])copyFileSync(resolve(src,file),resolve(root,file))
+for(const file of ['NORTH_STAR.md','RESEARCH.md'])copyFileSync(resolve(src,'../../../scenes/salt_maw',file),resolve(root,file))
+copyFileSync(resolve(src,'README.md'),resolve(root,'README.md'))
 const assets=new Set(['README.md','height.webp','veil.webp','grades/swatches.json','grades/agreement.json','grades/reprint.json','grades/checks45.json','grades/reading2.json','selected/manifest.json','spine/frames.json'])
 for(const m of html.split('<script>')[0].matchAll(/(?:src|href|poster)="([^"#]+)"/g))assets.add(m[1])
 for(const [src] of boards)for(const folder of ['boards','previews'])assets.add(folder+'/'+src)

@@ -2,7 +2,7 @@
 # Run through agent-build after the selected take. Downsample in linear
 # light. Save the full order of the colour and exposure decisions.
 set -euo pipefail
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/../../.."
 export OUT="${OUT:-$PWD/out/sandworm_atlas}"
 setname=${1:-selected}
 export MAGICK_THREAD_LIMIT=2

@@ -2,7 +2,7 @@
 # Run under the CPU simulation reservation after checking the small
 # proofs. Only a complete set can replace the public edition.
 set -euo pipefail
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/../../.."
 export OUT="${OUT:-$PWD/out/sandworm_atlas}" MAGICK_THREAD_LIMIT=1
 src="$OUT/tmp/pdfs"
 pdf="$src/Salt-Maw.pdf"

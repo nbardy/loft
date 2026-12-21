@@ -691,11 +691,12 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
             measured=mix(measured,layered,saturate(film.x)*coated);
         }
         let margins=margin_settings();
+        let cover=membrane_settings();
         if ch==64. {
             if f.row<400. || f.row>416. {return vec4f(0.,0.,0.,1.);}
             return vec4f((1.+240.*fract(a/6.2831853))/255.,(f.row-400.)/16.,lit.sky.w,1.);
         }
-        if ch>=61. || any(margins.xyw>vec3f(0.)) {
+        if ch>=61. || any(margins.xyw>vec3f(0.)) || cover.x>0. {
             let width=margins.z;
             let scratch=.078*(rub-.5)+.052*(flute-.5);
             let outer_line=rim_line(f,drow,width,scratch)*(1.-tooth);
@@ -703,7 +704,21 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
             let hair=saturate(.52+.56*rub+.32*fleck-.33*wound-.31*brim.seam);
             let bleed=.136*saturate(covered)*(.31+.73*flute);
             let warm_edge=vec3f(2.61,.486,.131)*outer_line*margins.x;
-            let warm_brow=(vec3f(3.51,.723,.248)*inner_line+vec3f(2.85,.379,.085)*bleed)*margins.y;
+            var warm_brow=(vec3f(3.51,.723,.248)*inner_line+vec3f(2.85,.379,.085)*bleed)*margins.y;
+            if cover.x>0. && sleeve>0. && brim.line<0. {
+                // Distance from the moving arch is measured on the return
+                // of the lip. Leave the strip below the ridge in shadow.
+                let band=smoothstep(.04,.63,depth)*(1.-smoothstep(-.98,-.05,brim.line));
+                let woven=smoothstep(.54,.86,cos(bearing-.097))*saturate(hood.y);
+                let fraction=cover.x*band*woven*sleeve;
+                let path_m=cover.y*(.78+.45*flute+.84*brim.seam+.37*brim.shelf);
+                let layer=two_flux(vec3f(.63,15.,37.),vec3f(1.9,3.4,4.1),path_m);
+                // Replace the covered fraction of the old backing. Both
+                // paths receive the same measured flux across the wall.
+                let transmission=vec3f(2.97,2.23,1.51)*layer.transmittance;
+                let backing=vec3f(2.85,.379,.085)*bleed*margins.y;
+                warm_brow+=fraction*(transmission-backing);
+            }
             // The low tongue sees almost no sun at the portrait angle.
             // Its upper surface sees the sky even at the bottom of the cleft.
             let wet_width=width*clamp(.42+1.12*flute,.68,1.32);
