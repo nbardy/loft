@@ -2272,3 +2272,29 @@ const oblique89={...incidence87(2.272,-1.245),...impact87,stock:12,height:22.71,
  mark_x:16.32,mark_y:14.34,mark_z:6.16,eye_m:10.7,tripod_m:5.1,grain:.29,grain_mm:7.13,sheet_push_s:.945}
 plan('splitlight',[1.89,2.104,2.237,2.354,2.487,2.626].flatMap(t=>[.002,.012,.022,.031,.041].map(shutter=>[
  t+' s   /   '+Math.round(1000*shutter)+' ms',{...oblique89,shutter,mark_x:13.2+14*(t-2.),mark_y:12.1+18.72*(t-2.)},t])),'936x613')
+
+import {morning,feeding,plunge as dive90,portrait,rise,bank,arch} from './dawn.mjs'
+const kin90=[
+ ['Saddle',{}],
+ ['Trowel',{paddle:.494,skew:.401,roll:-2.064,notch:1.175,beak:1.227,turn_in:1.016,brow:.314,reach:11.694}],
+ ['Long',{reach:14.73,bias:.494,row_depth:2.74}],
+ ['Barb',{reach:12.74,bias:.414,paddle:.317,beak:1.017,brow:.351,turn_in:.838,lip_roll:.46,notch:1.112}],
+ ['Basin',{paddle:.675,brow:.156,turn_in:1.129,beak:1.186,notch:.712,reach:10.544,jaw:1.059,lip_roll:.562,roll:-2.194}],
+ ['Keel',{reach:12.37,bias:.341,notch:1.281,paddle:.658,shoulder:.739,haunch:.218,visor:.951,
+    vault:.872,skew:.462,turn_in:.961,beak:1.184,roll:-2.267}]
+]
+const layouts90=(name,action,views,size)=>plan(name,kin90.flatMap(([id,head])=>views.map(([t,cam,label])=>[
+ id+'   /   '+(label??t+' s'),{...morning,...action,...head,...cam},t])),size)
+layouts90('cousins',feeding,[1.759,2.145,2.631,2.914,3.411,3.924].map(t=>[t,t>3.26?portrait:rise(t)]),'851x740')
+layouts90('mouthful',feeding,[6.671,7.488,7.852,8.307,9.178,10.446].map(t=>[t,{...bank,yaw:-1.68,
+ height:t<7.5?33.53:23.51,eye_m:3.51,mark_y:t<7.5?10.24:4.834}]),'918x632')
+layouts90('plummet',dive90,[5.923,6.751,7.152,7.619,8.178,10.643].map(t=>[t,arch]),'819x553')
+layouts90('morninglight',feeding,[-.849,-.432,-.052,.319,.684].map(yaw=>[3.811,
+ {...portrait,yaw,height:56.835,pan:-.053-.094*yaw,rise:.186},Math.round(yaw*180/Math.PI)+'°']),'849x782')
+logTables('kinproof',{...morning,...silhouette47},kin90.flatMap(([label,head],j)=>[
+ ['Feed '+label,{...feeding,...head},13,'BurrowPlan Tension Meal Correction Girth LandingGrid'],
+ ['Dive '+label,{...dive90,...head},13,'BurrowPlan BankError Meal LandingGrid'],
+ ...(j===0?['Saddle']:[]).flatMap(()=>[1.623,2.438,3.924,4.49].flatMap(t=>[
+  ['Feed '+t,{...feeding,...head},t,'Shell'],['Dive '+t,{...dive90,...head},t,'Shell']
+ ]))
+]),'289x179')
