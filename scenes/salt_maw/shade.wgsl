@@ -260,7 +260,8 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
         let edge=select(.096,.024,lift>0.);
         return vec4f(mix(pigment*(tone+edge*hatch),vec3f(1.,.863,.524),zero),1.);
     }
-    if channel_id()>=61. && f.start!=0u {return vec4f(0.,0.,0.,1.);}
+    if channel_id()>=61. && channel_id()<89. && f.start!=0u {return vec4f(0.,0.,0.,1.);}
+    if channel_id()>=89. && (f.start<139057u || f.start>=150721u) {return vec4f(0.,0.,0.,1.);}
     if channel_id()==73. {
         let station=band_station(f.uv.y,select(-12.,event_time(),stage_settings().x>.5));
         let amount=1.-station.y;
@@ -459,12 +460,34 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
         seat=tooth_support(f);
         let k=vec3f(.385,1.49,5.68);
         let g=vec3f(5.7,5.1,3.9)*(.62+.81*calcium);
-        let slab=two_flux(k,g,seat.thickness*hardness.z);
+        let thickness=seat.thickness*hardness.z;
+        var slab:DiffuseLayer;
+        var reverse_r:vec3f;
+        if hardness.w>0. || ch==89. {
+            let id=(f.start-139057u)/81u;
+            let phase=tooth_phase(f32(id/48u),f32(id%48u),{{REPLACEMENT}}().w);
+            // A tooth can still be partly exposed as age wraps. Fade to
+            // the same colour from both sides while it is withdrawing.
+            let old=mix(.5,smoothstep(.28,.86,phase.x),phase.y);
+            let root=1.-smoothstep(.235,.78,f.uv.w);
+            let part=hardness.w*(.075+.52*root+.46*(1.-.45*root)*old);
+            if ch==89. {return vec4f(phase.x,part,f32(id)/143.,1.);}
+            let coat=two_flux(k,g,thickness*(1.-part));
+            let core=two_flux(vec3f(.974,5.7,16.8),vec3f(4.19,2.97,2.21)*(.62+.81*calcium),thickness*part);
+            slab=two_flux_over(coat,core);
+            reverse_r=two_flux_over(core,coat).reflectance;
+        }else{
+            slab=two_flux(k,g,thickness);
+            reverse_r=slab.reflectance;
+        }
         let floor_color=clamp(gum*rake*(1.-saturate(trough)),vec3f(0.),vec3f(.94));
         // The upward field includes repeated returns between the gum
         // and the bottom of the mineral. Count the first crossing once.
-        transfer=slab.transmittance/max(vec3f(.0001),1.-floor_color*slab.reflectance);
+        transfer=slab.transmittance/max(vec3f(.0001),1.-floor_color*reverse_r);
         let both=slab.reflectance+floor_color*slab.transmittance*transfer;
+        if ch==90. {return vec4f(reverse_r,1.);}
+        if ch==91. {return vec4f(floor_color,1.);}
+        if ch==92. {return vec4f(both,1.);}
         if ch==57. {return vec4f(seat.thickness*4.,calcium,1.,1.);}
         if ch==58. {return vec4f(slab.reflectance,1.);}
         if ch==59. {return vec4f(slab.transmittance,1.);}
@@ -475,7 +498,7 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
         let finish=smoothstep(.002,.069,seat.thickness);
         skin.base=saturate(both*mix(vec3f(1.),structure_tint,.38*finish));
     }
-    if ch>=57. && ch<=60. {return vec4f(0.,0.,0.,1.);}
+    if (ch>=57. && ch<=60.) || ch>=89. {return vec4f(0.,0.,0.,1.);}
     let treatment=lining_finish()*control.x;
     var glands=vec3f(0.);
     var liquid=vec3f(0.);

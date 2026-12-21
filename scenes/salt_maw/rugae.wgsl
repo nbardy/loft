@@ -1,3 +1,11 @@
+// Shared by the moving support and the material it carries. One turn
+// moves each succession through the three rows at the same azimuth.
+fn tooth_phase(row:f32,number:f32,cycle:f32)->vec2f {
+    let age=fract(cycle+.618033989*number+.311*sin(number*.734)+row/3.);
+    let deployed=smoothstep(.041,.35,age)*(1.-smoothstep(.71,.987,age));
+    return vec2f(age,deployed);
+}
+
 // A returning hood inside the high valve. Both shaders sample the same
 // periodic rest coordinates so the blush stays on the moving fold.
 struct Rugae { hood:f32, pad:f32, ridge:f32, sulcus:f32 }

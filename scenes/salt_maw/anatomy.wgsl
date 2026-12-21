@@ -350,8 +350,7 @@ fn flat_plate(i:u32,x:f32,y:f32,pose:Pose)->Node {
     let rim=smoothstep(0.,.17,min(x,1.-x))*smoothstep(0.,.32,y)*(1.-smoothstep(.89,1.,y));
     let scale=(1.-.08*row)*(1.+.096*chip);
     let height=(.058+.111*y)*scale*profile.y;
-    let age=fract(form.w+.618033989*number+.311*sin(number*.734)+row/3.);
-    let deployed=smoothstep(.041,.35,age)*(1.-smoothstep(.71,.987,age));
+    let deployed=tooth_phase(row,number,form.w).y;
     let relief=mix(-.054,height,rim*mix(1.,deployed,form.z))-.17*(1.-smoothstep(0.,.22,profile.y));
     return Node(vec4f(seat.pos.xyz-radial*relief,-2.),vec4f(seat.uv.xyz,y));
 }

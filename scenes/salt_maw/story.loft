@@ -55,7 +55,9 @@ param scour: f = 0 in 0..2
 # Optical thickness relative to the height above the supporting triangle.
 # Zero retains the solid version of the same plate.
 param mineral_depth: f = 0 in 0..4
-fn tooth_finish() -> v4 { [glaze,scour,mineral_depth,0] }
+# Occupy part of the existing plate with a more absorbing core.
+param dentine: f = 0 in 0..1
+fn tooth_finish() -> v4 { [glaze,scour,mineral_depth,dentine] }
 param saddle: f = 0 in -1..1
 param lip_roll: f = 0 in 0..1.3
 param vault: f = 0 in 0..1.35
@@ -156,7 +158,9 @@ fn glass() -> v4 { [focal_mm,camera_roll,pupil_x,pupil_y] }
 fn focus_plane() -> f { focus_scale }
 param sun: f = 0.25 in -3.2..3.2
 param altitude: f = 0.52 in -0.2..1.5
-param channel: f = 0 in 0..88
+param channel: f = 0 in 0..92
+# 89 carries age, core fraction and plate number. 90 gives reflection
+# at the back, 91 the backing alone and 92 both layers over the gum.
 # 88 shows the broad light on the slope, the dry film and its height falloff.
 # 87 separates the lit sand, screen and low reflected light on the mantle.
 # 81..84 print the same bent chart in different inks. Keep a section
@@ -972,7 +976,7 @@ schedule Main {
       silt: "../../stdlib/materials/continuum_silt.wgsl",scute: "../../stdlib/materials/continuum_scute.wgsl",cuticle: cuticle,
       mucosa: "../../stdlib/materials/continuum_mucosa.wgsl",lining: lining,pad: pad,
       pleats: "../../stdlib/materials/continuum_pleats.wgsl",pleat: pleat,breaks: breaks,fold_profile: fold_profile,
-      mineral: "../../stdlib/materials/continuum_enamel.wgsl",tooth_finish: tooth_finish,
+      mineral: "../../stdlib/materials/continuum_enamel.wgsl",tooth_finish: tooth_finish,replacement: replacement,
       flux: "../../stdlib/materials/two_flux.wgsl",socket: "socket.wgsl",
       rig: softboxes,rest: "rest.wgsl",trace: "../../stdlib/render/indexed_bvh.wgsl",area: "../../stdlib/lighting/rectangular_area.wgsl",cards: "rectangles.wgsl",
       country: country,wind: sweep,hills: "landscape.wgsl",dunes: "dunes.wgsl",transport: transfer,stain: sheet_settings,dentition: dentition,
