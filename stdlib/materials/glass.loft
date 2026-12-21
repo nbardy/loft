@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: Apache-2.0
+# Loft bindings for stdlib/materials/glass.wgsl (0 LOC in crates/).
+# Compute- and fragment-safe, zero bindings, zero template holes, NO `meta` keyword.
+
+pub struct GlassSnellResult {
+  wt: v3, fresnel: f, cos_t: f,
+  valid_refract: u, is_tir: u, equal_ior: u, _pad0: u
+}
+
+pub struct GlassBsdfSample {
+  wi: v3, weight: f,
+  event: u, prob: f, is_tir: u, _pad0: u
+}
+
+pub struct GlassSellmeierCoeffs {
+  b: rgb, _pad0: f,
+  c: rgb, _pad1: f
+}
+
+pub struct GlassSellmeierResult {
+  ior: f, valid: u, _pad0: u, _pad1: u
+}
+
+pub struct GlassSlabRt {
+  reflectance: rgb, _pad0: f,
+  transmittance: rgb, _pad1: f
+}
+
+pub struct GlassDustMix {
+  transmittance: rgb, _pad0: f,
+  scatter_weight: rgb, _pad1: f
+}
+
+pub struct GlassScreenResult {
+  color: rgb, hit_frac: f,
+  fresnel: rgb, fallback_frac: f
+}
+
+# Two-term Cauchy dispersion from (n_d, V_d) at lambda_nm. V_d <= 0 disables dispersion.
+pub fn glass_cauchy_ior(nd: f, abbe_vd: f, lambda_nm: f) -> f =
+  wgsl(nd: f, abbe_vd: f, lambda_nm: f) -> f {
+    let base_n = max(nd, 1.0);
+    if !(abbe_vd > 0.0) { return base_n; }
+    let vd = max(abbe_vd, 5.0);
+    let b_c = (base_n - 1.0) / (vd * 1.909624625);
+    let a_c = base_n - 2.896629136 * b_c;
+    let lam_um = clamp(lambda_nm, 200.0, 2000.0) * 0.001;
+    return max(a_c + b_c / (lam_um * lam_um), 1.0);
+  }
+
+# Beer-Lambert transmittance exp(-sigma_a * d) for non-negative inputs.
+pub fn glass_beer_lambert(sigma_a: rgb, dist_m: f) -> rgb =
+  wgsl(sigma_a: rgb, dist_m: f) -> rgb {
+    return exp(-max(sigma_a, vec3f(0.0)) * max(dist_m, 0.0));
+  }
+
+# Linear transmission color at ref_m -> absorption sigma_a (1/m), floored at 1e-5.
+pub fn glass_sigma_from_color(c_t: rgb, ref_m: f) -> rgb =
+  wgsl(c_t: rgb, ref_m: f) -> rgb {
+    if !(ref_m > 0.0) { return vec3f(0.0); }
+    return -log(clamp(c_t, vec3f(1e-5), vec3f(1.0))) / ref_m;
+  }

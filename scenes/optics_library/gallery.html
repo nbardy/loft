@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Light under glass · Loft optical studies</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0c1012;color:#eeeae1;font:15px/1.5 system-ui}main,header{width:min(1480px,94%);margin:auto}
+header,.row,nav,.tools{display:flex;align-items:center;justify-content:space-between;gap:12px}header{padding:20px 0;border-bottom:1px solid #384044}
+small,.mono,button,nav,a,th{font:11px/1.4 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.11em}a{color:#ddbb80;text-decoration:none}small{color:#98a6ad}
+i{display:inline-block;width:24px;height:20px;border-radius:50%;border:1px solid #dfb477;box-shadow:inset 6px 0 #dfb477;vertical-align:middle;margin-right:12px}
+h1,h2{font:normal clamp(30px,4vw,62px)/1.02 Georgia,serif;letter-spacing:-.04em;margin:0}h2{font-size:34px}
+.row{padding:24px 0 18px;flex-wrap:wrap}button{color:#b9c3c7;background:none;border:1px solid #394348;padding:9px 14px;cursor:pointer;border-radius:4px}button:hover{color:white;border-color:#d6b681}button[aria-pressed=true]{color:#191917;background:#edcd96;border-color:transparent}
+#stage{position:relative;isolation:isolate;background:black;overflow:hidden;cursor:crosshair;touch-action:pan-y;user-select:none}
+#stage img{width:100%;display:block;pointer-events:none}#front{position:absolute;inset:0}#line{position:absolute;width:1px;top:0;bottom:0;background:white;box-shadow:0 0 4px #111}
+#line:after{content:'‹  ›';position:absolute;top:50%;transform:translate(-50%,-50%);background:#12191ae0;border:1px solid #fff;border-radius:50%;width:38px;text-align:center;font:23px/38px Georgia}
+#lens{position:absolute;width:min(260px,46vw);aspect-ratio:1;border-radius:50%;border:2px solid ivory;box-shadow:0 3px 30px #000b;pointer-events:none;overflow:hidden}#lens img{position:absolute}
+#fields:not([hidden]){position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:repeat(3,1fr);pointer-events:none}
+#fields span{align-self:end;justify-self:start;margin:2%;padding:.25em .6em;font-size:clamp(8px,1vw,12px);color:#edcd96;background:#10161be8;border-radius:2px}
+.tag{position:absolute;top:14px;padding:6px 11px;color:#fff;background:#0c1012ce;border-radius:3px;pointer-events:none}#tb{right:14px}#ta{left:14px}
+#foot{display:grid;grid-template-columns:1fr 1.6fr auto;gap:30px;align-items:center;padding:18px 0 26px}p{margin:0;color:#abb9be;max-width:75ch}
+nav{display:grid;grid-template-columns:repeat(7,1fr);align-items:start}nav button{text-align:left;border:0;border-radius:0;border-top:2px solid #303739;padding:9px 0}nav button[aria-pressed=true]{background:none;border-color:#edcd96;color:#edcd96}
+nav img{display:block;width:100%;aspect-ratio:2.12;object-fit:cover;margin-bottom:10px}nav button:not([aria-pressed=true]) img{opacity:.6}
+article{margin:48px 0 100px;border-top:1px solid #384044;padding:24px 0}table{width:100%;border-collapse:collapse;margin:24px 0}td,th{text-align:left;padding:13px 6px;border-bottom:1px solid #293236}th{color:#98a6ad}td:nth-child(2){color:#ebcb97;font:14px monospace}td:last-child{color:#b2bfc4}#title{font:normal 25px Georgia}#count{color:#edcd96}
+@media(max-width:760px){nav{grid-template-columns:repeat(3,1fr)}#foot{grid-template-columns:1fr;gap:9px}.tools{gap:4px;flex-wrap:wrap}button{font-size:10px;padding:9px 6px;letter-spacing:.05em}td{font-size:12px;overflow-wrap:anywhere}.tag{font-size:9px;top:6px}#ta{left:6px}#tb{right:6px}header small{display:none}article{margin-top:18px}}
+</style>
+<header><span class="mono"><i></i>Loft &nbsp; / &nbsp; Optical studies</span><small>Volume 02 &nbsp; · &nbsp; Metal &nbsp; / &nbsp; Glass</small><a href="#measure">Measurements ↓</a></header>
+<main>
+<div class="row"><h1>Light under glass</h1><div class="tools"><button id="a">A · Before</button><button id="split">Curtain</button><button id="b">B · After</button><button id="delta" title="Absolute display difference ×8">Δ ×8</button><button id="loupe">2.5× Loupe</button></div></div>
+<div id="stage" tabindex="0" role="slider" aria-label="Before and after divider" aria-valuemin="0" aria-valuemax="100">
+<img id="back" alt="After"><img id="front" alt="Before"><span id="ta" class="tag mono">A · Before</span><span id="tb" class="tag mono">B · After</span>
+<div id="fields" class="mono" hidden><span>01 · Uniform</span><span>02 · Step</span><span>03 · Slope</span><span>04 · Blocker</span><span>05 · Pinhole</span><span>06 · Rod</span></div>
+<div id="line"></div>
+<div id="lens" hidden><img id="zoomB" alt=""><img id="zoomA" alt=""></div></div>
+<div id="foot"><div><small id="count"></small><div id="title"></div></div><p id="caption"></p><small>← → Plates &nbsp; A / B &nbsp; C &nbsp; D &nbsp; L</small></div>
+<nav aria-label="Plates"></nav>
+<article id="measure"><h2>At the detector</h2>
+<table><thead><tr><th>Measurement</th><th>Observed</th><th>Conditions</th></tr></thead><tbody></tbody></table>
+<p id="note"></p></article>
+</main>
+<script>
+const {plates,rows,note}=GALLERY_DATA
+const $=s=>document.querySelector(s)
+const stage=$('#stage'),front=$('#front'),lens=$('#lens')
+let index=0,cut=.46,mode='split',zoom=false
+function divide(x){
+  cut=Math.max(0,Math.min(x,1))
+  const mask='inset(0 '+(100-100*cut)+'% 0 0)'
+  front.style.clipPath=$('#zoomA').style.clipPath=mask
+  $('#line').style.left=cut*100+'%'
+  $('#line').hidden=mode!=='split'
+  $('#ta').hidden=cut<.18
+  $('#tb').hidden=cut>.82
+  stage.setAttribute('aria-valuenow',Math.round(cut*100))
+}
+function select(m){
+  mode=m
+  for(const key of ['a','b','split','delta'])$('#'+key).setAttribute('aria-pressed',m===key)
+  const diff=m==='delta'
+  $('#back').src=$('#zoomB').src=diff?plates[index].delta:plates[index].b
+  $('#back').alt=$('#tb').textContent=diff?'Δ · |B − A| ×8':'B · After'
+  divide(m==='a'?1:m==='split'?.46:0)
+}
+function show(k){
+  index=(k+plates.length)%plates.length
+  const p=plates[index]
+  $('#fields').hidden=p.short!=='Oracle'
+  front.src=$('#zoomA').src=p.a
+  const x=cut
+  select(mode)
+  if(mode==='split')divide(x)
+  $('#title').textContent=p.title
+  $('#caption').textContent=p.caption
+  $('#count').textContent='0'+(index+1)+' / 07   ·   '+p.label
+  document.querySelectorAll('nav button').forEach((btn,j)=>btn.setAttribute('aria-pressed',j===index))
+  lens.hidden=true
+}
+plates.forEach((p,j)=>{
+  const btn=document.createElement('button')
+  const thumb=new Image()
+  thumb.src=p.b
+  thumb.alt=''
+  btn.append(thumb,'0'+(j+1)+'  '+p.short)
+  btn.onclick=()=>show(j)
+  $('nav').append(btn)
+})
+function pointer(e){
+  const rect=stage.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top
+  if(!zoom){
+    if(e.buttons||e.type==='pointerdown'){if(mode!=='split')select('split'); divide(x/rect.width)}
+    return
+  }
+  lens.hidden=false
+  const r=lens.offsetWidth/2
+  lens.style.left=(x-r)+'px'
+  lens.style.top=(y-r)+'px'
+  for(const im of lens.children){
+    im.style.width=rect.width*2.5+'px'
+    im.style.left=(r-2-2.5*x)+'px'
+    im.style.top=(r-2-2.5*y)+'px'
+  }
+}
+stage.onpointerdown=e=>{stage.setPointerCapture(e.pointerId);pointer(e)}
+stage.onpointermove=pointer
+stage.onpointerleave=()=>lens.hidden=true
+for(const m of ['a','b','split','delta'])$('#'+m).onclick=()=>select(m)
+$('#loupe').onclick=()=>{zoom=!zoom;$('#loupe').setAttribute('aria-pressed',zoom);lens.hidden=true;if(zoom){const r=stage.getBoundingClientRect();pointer({clientX:r.x+r.width/2,clientY:r.y+r.height/2})}}
+document.onkeydown=e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey)return
+  const k=e.key.toLowerCase()
+  if(['a','b','c','d','l'].includes(k))$('#'+({c:'split',d:'delta',l:'loupe'}[k]||k)).click()
+  if(k==='arrowright'||k==='arrowleft'){
+    e.preventDefault()
+    const d=k==='arrowright'?1:-1
+    if(e.target===stage&&mode==='split')divide(cut+.025*d)
+    else show(index+d)
+  }
+}
+for(const row of rows){
+  const tr=$('tbody').insertRow()
+  row.forEach(v=>tr.insertCell().textContent=v)
+}
+$('#note').textContent=note
+show(0)
+</script>
+</html>

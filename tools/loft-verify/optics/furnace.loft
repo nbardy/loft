@@ -1,0 +1,8 @@
+use stdlib::materials::edge_dfg::{EdgeDfg}
+use wgsl "furnace.wgsl" as probe
+
+schedule Main {
+  pass read_furnace reads [EdgeDfg] writes [Swapchain] {
+    draw(probe::screen, probe::integrate, vertices: 3, cull: none)
+  }
+}

@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: Apache-2.0
+# Opt-in Proof Scene 3: Fast Hardware-Rasterized Dispersive Laminated Glass Pane
+# with Foreground Crimson Occluder Anti-Leak Guard, Fragment Specular AA,
+# 32 mm Perimeter Frost, and Hardware Depth32f Light-Wrap.
+use wgsl "glass_pane_raster.wgsl" as gpr
+use stdlib::post::light_wrap::{light_wrap_depth}
+
+target OpaqueColor: rgba16f view
+target SceneDepth: depth32f view
+target HdrColor: rgba16f view
+target WrappedColor: rgba16f view
+
+schedule Main {
+  pass opaque_scene reads [FrameUniform] writes [OpaqueColor, SceneDepth] {
+    draw(gpr::vs_opaque, gpr::fs_opaque, vertices: 48, cull: none, blend: opaque)
+  }
+  pass copy_opaque reads [OpaqueColor] writes [HdrColor] {
+    draw(gpr::vs_quad, gpr::fs_copy_opaque, vertices: 3, cull: none, blend: opaque)
+  }
+  pass glass_pane reads [OpaqueColor, SceneDepth] writes [HdrColor] {
+    draw(
+      gpr::vs_glass_pane,
+      gpr::fs_glass_pane,
+      vertices: 768,
+      cull: none,
+      blend: opaque,
+      REFRACT_ON: 1u,
+      FROST_DENSITY: 2.5,
+      PANE_THICKNESS_M: 0.135,
+      GLASS_ND: 1.7847,
+      GLASS_VD: 25.76
+    )
+  }
+  light_wrap_depth(
+    HdrColor,
+    SceneDepth,
+    WrappedColor,
+    gain: 0.18,
+    depth_thresh: 0.12,
+    inner_px: 2.0,
+    outer_px: 6.0,
+    thresh: 0.35,
+    cap: 8.0,
+    proj_a: 1.00250627,
+    proj_b: -0.10025063,
+    clear_z: 1.0,
+    depth_mode: 0
+  )
+  pass present reads [WrappedColor as SrcImg] writes [Swapchain] {
+    draw(gpr::vs_quad, gpr::fs_present, vertices: 3, cull: none)
+  }
+}

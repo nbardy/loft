@@ -1,0 +1,176 @@
+# SPDX-License-Identifier: Apache-2.0
+# Opt-in Loft v2.1 Depth-Gated Artistic HDR Edge Light-Wrap Schedules (0 LOC in crates/, 0 template holes).
+# Leaves `stdlib/post/pipeline_fused.loft`, `looks.loft`, `pipeline.wgsl`, `core.loft`, and all existing hashes frozen.
+use wgsl "stages_light_wrap.wgsl" as lw
+use wgsl "stages_grade.wgsl" as grade
+use wgsl "stages_halation.wgsl" as hal
+use wgsl "stages_lut3d.wgsl" as lut
+use wgsl "stages_drt.wgsl" as drt
+
+# Standalone linear-depth guide pass: `guide_tex.w` stores positive linear distance in metres
+# (`0.0` or `>= far_sky` when `far_sky > 0.0` denotes sky). Runs in scene-linear HDR before tone mapping.
+# When `gain <= 0.0`, copies `src_hdr` verbatim into `dst_hdr`.
+pub schedule light_wrap_linear(
+  src_hdr,
+  guide_tex,
+  dst_hdr,
+  gain = 0.0,
+  depth_thresh = 0.12,
+  inner_px = 2.0,
+  outer_px = 6.0,
+  beta = 0.55,
+  thresh = 0.25,
+  cap = 8.0,
+  chroma_spread = 0.0,
+  tint_r = 1.0,
+  tint_g = 1.0,
+  tint_b = 1.0,
+  far_sky = 0.0
+) {
+  pass light_wrap_linear reads [src_hdr as Src, guide_tex as GuideTex] writes [dst_hdr as Dst] {
+    dispatch(
+      lw::apply_light_wrap_linear,
+      dst_hdr,
+      WRAP_GAIN: gain,
+      WRAP_DEPTH_THRESH: depth_thresh,
+      WRAP_INNER_PX: inner_px,
+      WRAP_OUTER_PX: outer_px,
+      WRAP_BETA: beta,
+      WRAP_THRESH: thresh,
+      WRAP_CAP: cap,
+      WRAP_CHROMA_SPREAD: chroma_spread,
+      WRAP_TINT_R: tint_r,
+      WRAP_TINT_G: tint_g,
+      WRAP_TINT_B: tint_b,
+      WRAP_FAR_SKY: far_sky
+    )
+  }
+}
+
+# Standalone hardware depth32f pass with explicit camera-supplied depth decoding:
+#   depth_mode = 0: standard perspective `d = proj_a + proj_b / z`, sky when `d >= clear_z - 1e-6`
+#   depth_mode = 1: reversed/infinite perspective `d = proj_a + proj_b / z`, sky when `d <= clear_z + 1e-6`
+#   depth_mode = 2: orthographic `z = proj_a + proj_b * d`, sky when `d >= clear_z - 1e-6`
+pub schedule light_wrap_depth(
+  src_hdr,
+  depth_tex,
+  dst_hdr,
+  gain = 0.0,
+  depth_thresh = 0.12,
+  inner_px = 2.0,
+  outer_px = 6.0,
+  beta = 0.55,
+  thresh = 0.25,
+  cap = 8.0,
+  chroma_spread = 0.0,
+  tint_r = 1.0,
+  tint_g = 1.0,
+  tint_b = 1.0,
+  proj_a = 1.001001,
+  proj_b = -0.1001001,
+  clear_z = 1.0,
+  depth_mode = 0
+) {
+  pass light_wrap_depth reads [src_hdr as Src, depth_tex as DepthTex] writes [dst_hdr as Dst] {
+    dispatch(
+      lw::apply_light_wrap_depth,
+      dst_hdr,
+      WRAP_GAIN: gain,
+      WRAP_DEPTH_THRESH: depth_thresh,
+      WRAP_INNER_PX: inner_px,
+      WRAP_OUTER_PX: outer_px,
+      WRAP_BETA: beta,
+      WRAP_THRESH: thresh,
+      WRAP_CAP: cap,
+      WRAP_CHROMA_SPREAD: chroma_spread,
+      WRAP_TINT_R: tint_r,
+      WRAP_TINT_G: tint_g,
+      WRAP_TINT_B: tint_b,
+      WRAP_PROJ_A: proj_a,
+      WRAP_PROJ_B: proj_b,
+      WRAP_CLEAR_Z: clear_z,
+      WRAP_DEPTH_MODE: depth_mode
+    )
+  }
+}
+
+# Standalone stock Vis64 + ColorHdr pass (requires materialized sky radiance in ColorHdr before calling).
+pub schedule light_wrap_vis64(
+  dst_hdr,
+  gain = 0.0,
+  depth_thresh = 0.12,
+  inner_px = 2.0,
+  outer_px = 6.0,
+  beta = 0.55,
+  thresh = 0.25,
+  cap = 8.0,
+  chroma_spread = 0.0,
+  tint_r = 1.0,
+  tint_g = 1.0,
+  tint_b = 1.0
+) {
+  pass light_wrap_vis64 reads [ColorHdr as Src, Vis64 as VisTex] writes [dst_hdr as Dst] {
+    dispatch(
+      lw::apply_light_wrap_vis64,
+      dst_hdr,
+      WRAP_GAIN: gain,
+      WRAP_DEPTH_THRESH: depth_thresh,
+      WRAP_INNER_PX: inner_px,
+      WRAP_OUTER_PX: outer_px,
+      WRAP_BETA: beta,
+      WRAP_THRESH: thresh,
+      WRAP_CAP: cap,
+      WRAP_CHROMA_SPREAD: chroma_spread,
+      WRAP_TINT_R: tint_r,
+      WRAP_TINT_G: tint_g,
+      WRAP_TINT_B: tint_b
+    )
+  }
+}
+
+# Opt-in fused sibling to `stdlib::post::pipeline_fused::post_pipeline_fused`:
+# Two independent opaque @compute barriers (`stage_halation` + `stage_light_wrap_linear`) over shared
+# post-exposure, post-grade `base` linear radiance (`wrap_thresh` is in graded `base` units).
+# Fused: 4 post passes (head compute + halation barrier + wrap barrier + fused Swapchain fragment)
+# vs 9 post passes --no-fuse (5/10 including a single scene producer).
+# For pre-grade scene-linear wrap, call `light_wrap_linear` into a target and pass that to `post_pipeline_fused`.
+pub schedule post_pipeline_fused_wrap_linear(
+  src_hdr,
+  guide_tex,
+  exposure_ev = 0.0,
+  grade_gamma = 1.14,
+  halo_gain = 0.22,
+  light_wrap_gain = 0.0,
+  wrap_depth_thresh = 0.12,
+  wrap_inner_px = 2.0,
+  wrap_outer_px = 6.0,
+  wrap_thresh = 0.25,
+  wrap_cap = 8.0,
+  wrap_chroma_spread = 0.0,
+  wrap_far_sky = 0.0,
+  contrast = 1.15,
+  lut_mix = 0.65,
+  vignette = 0.10
+) {
+  fuse {
+    let base = src_hdr
+      |> grade::stage_exposure(EXPOSURE_EV: exposure_ev)
+      |> grade::stage_grade_linear(GRADE_GAMMA: grade_gamma)
+    let halo = base |> hal::stage_halation(HALO_GAIN: halo_gain)
+    let wrap = base |> lw::stage_light_wrap_linear(
+      guide_tex,
+      WRAP_GAIN: light_wrap_gain,
+      WRAP_DEPTH_THRESH: wrap_depth_thresh,
+      WRAP_INNER_PX: wrap_inner_px,
+      WRAP_OUTER_PX: wrap_outer_px,
+      WRAP_THRESH: wrap_thresh,
+      WRAP_CAP: wrap_cap,
+      WRAP_CHROMA_SPREAD: wrap_chroma_spread,
+      WRAP_FAR_SKY: wrap_far_sky
+    )
+    Swapchain = (base + halo + wrap)
+      |> drt::stage_opendrt(DRT_CONTRAST: contrast)
+      |> lut::stage_print_2383(LUT_MIX: lut_mix)
+      |> drt::stage_finish_swapchain(VIGNETTE_AMT: vignette)
+  }
+}
