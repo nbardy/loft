@@ -1543,3 +1543,22 @@ plan('whetstone',[[152.36,407.37],[69.16,403.539],[29.36,409.64],[55.38,352.772]
 plan('mica',spans60.flatMap(height=>[0,2,3,4,71,72].map((channel,j)=>[
  (height*1000).toFixed(1)+' mm   /   '+['Rake','Colour','Normal','Rough','Binder','Relief'][j],
  {...grains60,height,cards:3,channel,mark_x:69.162,mark_y:403.539,dry_s:.427},11.31])),'691x504')
+
+const bands61=[6,7].flatMap(channel=>[19,147,28597].map(seed=>[channel,seed]))
+writeFileSync(resolve(root,'fieldproof.json'),JSON.stringify([...bands61,bands61[0]].map(([channel,seed],i)=>({
+ label:'Period '+channel+'   /   '+seed,id:'pitch'+i,live:{flat:1,seed,channel,width_mm:channel===6?384:48},
+ t:0,size:'960x960',ext:'.png'})),null,2))
+plan('abrasive',[1496,480,155,48,24,12].flatMap(width_mm=>[-1,1,.53,.18,0].map(wet_sand=>[
+ width_mm+' mm   /   '+(wet_sand<0?'Control':Math.round(100*wet_sand)+' wet'),
+ {...velvet33,specimen:2,flat:1,width_mm,crust:1,wet_sand,rig:1}])),'767x543')
+plan('emery',[77,24,12].flatMap(width_mm=>[1,0].flatMap(wet_sand=>[0,1,2,3,4].map(channel=>[
+ width_mm+' mm   /   '+(wet_sand?'Wet':'Dry')+'   /   '+['Rake','Colour','Normal','Rough','Film'][channel],
+ {specimen:2,flat:1,width_mm,crust:1.24,wet_sand,rig:1,channel,...velvet33}]))),'761x516')
+plan('crumb',spans60.flatMap(height=>decays60.map(([label,p])=>[
+ (height*1000).toFixed(1)+' mm   /   '+label,{...grains60,...p,height},11.31])),'865x571')
+plan('glazegrit',[[152.36,407.37],[69.16,403.539],[29.36,409.64],[55.38,352.772],[148.33,413.87]].flatMap(([mark_x,mark_y])=>[1,2,3,4].map(cards=>[
+ mark_x+'   /   '+names30[cards-1],{...grains60,mark_x,mark_y,height:.064,cards,lamp_turn:-.713,dry_s:.515},11.237])),'922x618')
+writeFileSync(resolve(root,'blendproof.json'),JSON.stringify([19,147,28597].flatMap(seed=>[8,2].map(channel=>({
+ label:'Combined '+channel+'   /   '+seed,id:'overlay'+seed+'-'+channel,
+ live:{flat:1,seed,channel,width_mm:12,wet_sand:0,crust:2,specimen:2,...velvet33},
+ t:0,size:'960x960',ext:'.png'}))),null,2))

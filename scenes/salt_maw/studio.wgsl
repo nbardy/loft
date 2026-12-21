@@ -1,5 +1,6 @@
 {{CORE}}
 {{TISSUE}}
+{{SILT}}
 {{MINERAL}}
 {{MUCOSA}}
 {{SCUTE}}
@@ -58,6 +59,16 @@ fn swatch(p:vec3f,n:vec3f,fp:f32)->Tissue {
         let membrane=continuum_mucosa(skin,chart,fp,n,tangent,unit,f32(id==1u),f32(id==2u),treatment,seed);
         skin=membrane.finish;
     }
+    let wet_sand={{BINDER}}();
+    if wet_sand>=0. {
+        let layer=continuum_silt(skin,chart,fp,n,tangent,unit,{{DUST}}(),wet_sand,seed);
+        if {{CONTROLS}}().x==8. {
+            let rgb=round(255.*layer.grains/(layer.grains+.5))/255.;
+            skin.base=select(rgb/12.92,pow((rgb+.055)/1.055,vec3f(2.4)),rgb>vec3f(.04045));
+            return skin;
+        }
+        return layer.finish;
+    }
     let mask=crust_mask(chart,fp,{{DUST}}(),seed);
     return tissue_crust(skin,chart,fp,n,tangent,unit,mask,seed);
 }
@@ -87,6 +98,26 @@ fn direct(p:vec3f,v:vec3f,mat:Tissue,rake:bool,solid:bool)->vec3f {
     let scale=setting.y*.001;
     let fp=scale/size.x;
     let rake=setting.z>.5;
+    if options.x==6. || options.x==7. {
+        let fine=options.x>6.5;
+        let chart=uv*scale/49.152;
+        // Keep the lattice arguments constant at every call. A
+        // dynamically selected period here also applied to the other
+        // three calls in the finished material on the tested adapter.
+        let unit=mat2x2f(1.,0.,0.,1.);
+        let seed=ContinuumStatus[0].seed;
+        var grain=vec4f(0);
+        if fine {
+            grain=silt_grain(chart,fp,unit,12288,mat2x2f(4.,3.,-3.,4.),.148,seed);
+        } else {
+            grain=silt_grain(chart,fp,unit,1536,mat2x2f(3.,4.,-4.,3.),.091,seed);
+        }
+        let code=vec3f(vec2f(128.)+54.*grain.xy,255.*grain.z/(grain.z+.5));
+        // The studio writes the sRGB attachment directly. A zero
+        // slope must read back as byte 128, never as luminance 0.502.
+        let rgb=saturate(round(code)/255.);
+        return vec4f(select(rgb/12.92,pow((rgb+.055)/1.055,vec3f(2.4)),rgb>vec3f(.04045)),1.);
+    }
     var p=vec3f(uv,0);
     var v=vec3f(0,0,1);
     var n=v;
@@ -102,7 +133,7 @@ fn direct(p:vec3f,v:vec3f,mat:Tissue,rake:bool,solid:bool)->vec3f {
     for(var bounce=0;bounce<3;bounce++){
         let m=swatch(p*scale,n,width/max(.18,dot(n,v)));
         switch u32(options.x){
-            case 1u:{return vec4f(m.base,1);}
+            case 1u,8u:{return vec4f(m.base,1);}
             case 2u:{return vec4f(.5+.5*m.n,1);}
             case 3u:{return vec4f(vec3f(m.rough),1);}
             case 4u:{return vec4f(vec3f(m.moisture),1);}

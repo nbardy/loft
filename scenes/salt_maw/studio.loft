@@ -6,8 +6,11 @@ param width_mm: f = 1800 in 12..12000
 param rig: f = 0 in 0..1
 param seed: f = 19 in 1..65535
 param detail: f = 1 in 0..1
-param channel: f = 0 in 0..5
+param channel: f = 0 in 0..8
 param flat: f = 0 in 0..1
+# Negative for the earlier single layer. Otherwise the wet fraction.
+param wet_sand: f = -1 in -1..1
+fn binder() -> f { wet_sand }
 param crust: f = 0 in 0..2
 param carapace: f = 0 in 0..1
 param splits: f = 0 in 0..2
@@ -32,6 +35,7 @@ schedule Main {
     draw("studio.wgsl","screen","specimen_shot",vertices: 3,cull: none,
       core: "../../stdlib/materials/continuum.wgsl",
       tissue: "../../stdlib/materials/continuum_tissue.wgsl",
+      silt: "../../stdlib/materials/continuum_silt.wgsl",binder: binder,
       mineral: "../../stdlib/materials/continuum_enamel.wgsl",tooth_finish: tooth_finish,
       scute: "../../stdlib/materials/continuum_scute.wgsl",cuticle: cuticle,
       mucosa: "../../stdlib/materials/continuum_mucosa.wgsl",lining: lining,
