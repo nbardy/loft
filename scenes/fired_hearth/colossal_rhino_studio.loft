@@ -10,7 +10,7 @@ use stdlib::engines::creature_film::{creature_present}
 use stdlib::lighting::gtao_gi::{gtao_gi}
 
 use stdlib::motion::solve::{solve_2bone_ik}
-use stdlib::sdf::shape_detail::{flexion_joint_join,chisel_plane}
+use stdlib::sdf::shape_detail::{flexion_joint_join,chisel_plane,overlap_fold}
 
 # Keep the archived two-ray portrait by default. Only the camera pass samples it.
 param samples: f = 2.0 in 1.0..4.0
@@ -36,7 +36,7 @@ pub schedule turnaround(shape,deck,gait,rig_shape,expression,daylight,procession
       rank: if engaged { "first_rank_visible.wgsl" } else { "colossal_rhino_procession.wgsl" },
       clock: if engaged { clock_time } else { "" },
       face: "colossal_rhino_head.wgsl",expression: expression,
-      rig_shape: rig_shape,gait: gait,anatomy: conformation, advance: advance, skin_rest: resting_cheek, head_action: head_action,joint: flexion_joint_join,plane: chisel_plane,
+      rig_shape: rig_shape,gait: gait,anatomy: conformation, advance: advance, skin_rest: resting_cheek, head_action: head_action,joint: flexion_joint_join,plane: chisel_plane, fold: overlap_fold,
       saddle: saddle, horn_band: horn_band, anchor: head_anchor, hook: head_hook,
       line: if mounted { pulling_line } else { "" },
       pleats: "../../stdlib/sdf/dermal_pleat.wgsl",shape: shape,deck: deck,body: "lib/colossal_rhino.wgsl",rig: "lib/organic_rig.wgsl",
@@ -55,7 +55,7 @@ pub schedule turnaround(shape,deck,gait,rig_shape,expression,daylight,procession
       rank: if engaged { "first_rank_visible.wgsl" } else { "colossal_rhino_procession.wgsl" },
       clock: if engaged { clock_time } else { "" },
       face: "colossal_rhino_head.wgsl",expression: expression,
-      rig_shape: rig_shape,gait: gait,anatomy: conformation, advance: advance, skin_rest: resting_cheek, head_action: head_action,joint: flexion_joint_join,plane: chisel_plane,
+      rig_shape: rig_shape,gait: gait,anatomy: conformation, advance: advance, skin_rest: resting_cheek, head_action: head_action,joint: flexion_joint_join,plane: chisel_plane, fold: overlap_fold,
       saddle: saddle, horn_band: horn_band, anchor: head_anchor, hook: head_hook,
       line: if mounted { pulling_line } else { "" },
       pleats: "../../stdlib/sdf/dermal_pleat.wgsl",shape: shape,deck: deck,body: "lib/colossal_rhino.wgsl",rig: "lib/organic_rig.wgsl",

@@ -55,21 +55,6 @@ fn pinna(p:vec3f,flare:f32)->f32 {
     return max(abs(a)-.985,unite(stalk,unite(cup,lip,.038),.165));
 }
 
-// Keep the pressure high only where there is enough skin to turn back.
-// Pinching the radius alone left knife edges at the ends of the seam.
-// A broad pillow shares the load past the point of the free lip.
-fn drape(d:f32,u:f32,radius:f32,extent:f32,load:f32)->f32 {
-    if radius<=0. || extent<=0. || d>4.*radius || d< -radius || abs(u)>4.5*radius {return d;}
-    let t=saturate(extent);
-    let pressure=load*smoothstep(.04,.942,t);
-    let cushion=1.-smoothstep(.05,3.16,abs(u/radius-.438));
-    let support=d-.391*radius*t*cushion*(.61+.39*pressure);
-    let folded=overlapFold(support,u,radius*t,pressure);
-    // The broad cushion outlives the lip at the end of a seam. Fade it
-    // into the bed before the early return, too.
-    return mix(folded,d,smoothstep(2.21*radius,4.*radius,max(d,-4.*d)));
-}
-
 // The pair of rolls shares a finite span of loose skin. Let the last
 // part of the travel tighten the fold before the two roots coincide.
 // The same response carries the material coordinates with the skin.
@@ -101,12 +86,12 @@ fn neckSkin(p:vec3f,close:f32,gain:f32,d:f32)->f32 {
     // convex bank instead of coming to a point under the jaw.
     let bulge=length(vec2f(1.27*(throat-.061),y+.696-.135*drift));
     let under=d-gain*side*swell*(.065+.107*close)*(1.-smoothstep(.11,.988,bulge));
-    var h=drape(under,throat,gain*(.219+.061*drift+swell*(.054*drift+.019*sin(5.54*y))),
+    var h={{FOLD}}(under,throat,gain*(.219+.061*drift+swell*(.054*drift+.019*sin(5.54*y))),
         side*low,.522+.336*close);
-    h=drape(h,seam,roll,side,pressure);
+    h={{FOLD}}(h,seam,roll,side,pressure);
     let upper=smoothstep(-.704,.43,y)*(1.-smoothstep(.539,1.662,y));
     let fork=seam-.619+.141*y-.046*cos(4.2*y-.34)+.074*drift+.031*nub;
-    let shortRoll=drape(d,fork,gain*(.184+.061*drift),side*upper,.282+.272*close);
+    let shortRoll={{FOLD}}(d,fork,gain*(.184+.061*drift),side*upper,.282+.272*close);
     // Ease the junction where the smaller roll tucks behind the larger
     // one. Fade the blend with height to avoid inflating the base plane.
     let joinWidth=min(.137,max(.00001,1.38*(d-max(h,shortRoll))));

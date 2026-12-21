@@ -234,6 +234,43 @@ build fn error() -> v4 {
     assert!(error[3] <= 2e-4, "area drift {error:?}");
 }
 
+#[test]
+fn compressed_fold_exposes_a_lining_and_meets_the_next_fold_continuously() {
+    let src = Graph::text(
+        &root(),
+        Path::new("overlap_fold.loft"),
+        r#"
+use stdlib::sdf::shape_detail::{overlap_fold}
+
+build fn error() -> v4 {
+  # Four samples along one outward normal must alternate solid and air.
+  let bank = overlap_fold(0.45m, 0m, 1m, 1.0, 1.0)
+  let air = overlap_fold(0.58m, 0m, 1m, 1.0, 1.0)
+  let lip = overlap_fold(1.03m, 0m, 1m, 1.0, 1.0)
+  let sky = overlap_fold(1.6m, 0m, 1m, 1.0, 1.0)
+  let free = overlap_fold(1.03m, 0m, 1m, 1.0, 0.0)
+  let flat = overlap_fold(0.45m, 0m, 0m, 1.0, 1.0)
+  let end = overlap_fold(0.45m, 0m, 1m, 0.0, 1.0)
+  let far = overlap_fold(3.9999m, 0m, 1m, 1.0, 1.0)
+  let deep = overlap_fold(-0.9999m, 0m, 1m, 1.0, 1.0)
+  [max(max(bank, lip), max(-air, -sky)), -free,
+   max(abs(flat - 0.45), abs(end - 0.45)),
+   max(abs(far - 3.9999), abs(deep + 0.9999))]
+}
+"#,
+    );
+    let (modules, types) =
+        loft_passes::front(&src).unwrap_or_else(|d| panic!("{}", d.render(&src)));
+    let prog = loft_passes::Prog::index(&modules).unwrap();
+    let check = prog.fns["error"];
+    let mut ev = Eval::<f32>::new(&prog, &types, vec![], &[]);
+    let Val::V(error, _) = ev.call_fn(check, vec![], check.name.span).unwrap() else {
+        panic!("expected fold samples")
+    };
+    assert!(error[0] < -0.02 && error[1] < -0.4, "{error:?}");
+    assert!(error[2] == 0.0 && error[3] <= 1e-6, "{error:?}");
+}
+
 fn translating_scene() -> Graph {
     Graph::text(
         &root(),

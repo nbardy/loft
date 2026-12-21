@@ -7,7 +7,7 @@ The three images to keep together are Grassland arm1-028 (foot), Grassland arm1-
 The owner liked the leg timing, the clay and the skin animation on 21 December. Preserve the planted interval and limb angles. The [local four-leg walk](../scenes/fired_hearth/lib/colossal_rhino.wgsl) is authored here. [Loft's adaptive walker](../stdlib/motion/gait.loft) is still available for choosing where a foot lands. Its replanning is unnecessary for this straight step. The rider already uses the [two-link solve](../stdlib/motion/solve.loft).
 
 - The loaded cheek has a bank, an overhanging lip and a return. A cut along Z at X = −2.710, Y = 3.910 m through the short step has one crossing at phase 0.340 and three at 0.855. The gap at the second pose is about 59 mm. Check the lining from below as well as in profile.
-- [overlapFold](../stdlib/sdf/dermal_pleat.wgsl) is the shared part of the shape. A support used by the next fold has to be continuous even outside its own visible surface. Two samples 0.125 mm apart under the ear used to differ by more than 25 mm in field value. Tapering the support at its limits removed that jump. At gain 1.25, none of 55,763 clay hits in the 560 × 420 quarter-density check landed more than 1 mm inside by field value. Eleven had previously been more than 10 mm inside. This is a sampled check.
+- [overlap_fold](../stdlib/sdf/shape_detail.loft) is the shared part of the shape. A support used by the next fold has to be continuous even outside its own visible surface. Two samples 0.125 mm apart under the ear used to differ by more than 25 mm in field value. Tapering the support at its limits removed that jump. At gain 1.25, none of 55,763 clay hits in the 560 × 420 quarter-density check landed more than 1 mm inside by field value. Eleven had previously been more than 10 mm inside. This is a sampled check.
 - The diagonal from the hip to the tail has a flatter turn. With the long step at phase 0.72 and Y = 4.06 m, the measured 45° radius changed from 1.7325 to 1.5325 m. The added calf changes the point of the hock in silhouette. The joint centres and the three nails follow their old paths.
 
 ## Isolate inertia from the walk
@@ -39,3 +39,11 @@ let uv = untwist_disc(q, 0.6, (state.x / (1.5 * 0.525)) * slack)
 ```
 
 The regression in [queue8_motion](../tests/queue8_motion.rs) catches lost velocity at release, the zero-frequency limit, an unpinned border, an inverted rotation and changes in area through the shear. The shared layer has no dependency on a head, a gait, a material or a renderer.
+
+The [cross section](../stdlib/sdf/shape_detail.loft) is now Loft too. Use the distance to the parent surface and a signed distance across the seam in metres. Taper the length along its path with `extent`. The root lies on the positive side of the seam. Increasing `load` allows the lip to turn back over its support.
+
+```loft
+let cheek = overlap_fold(d: skin, u: seam, radius: 0.22m, extent: side, load: pressure)
+```
+
+A scene still has to supply the path, available tissue and load. A second fold can sit on the result. Take the nearer field for branches sharing one bed. Account for the slopes of the path, radius and masks when choosing the march bound. The four recordings used to check this move were the profile, the hook from above, the face in daylight and the peak of the braking test. With camera, materials and gear held at `0bf0d526`, the four CPU display buffers matched byte for byte. Across both strides, the camera and diagnostic contact streams also retained all four table hashes.

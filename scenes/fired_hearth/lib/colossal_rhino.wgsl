@@ -84,7 +84,7 @@ fn head(p:vec3f,body:vec2f)->vec2f {
     let skinDrift=grain3(p*7.61)-.5;
     let bridge=sn.y-.462-.247*sn.x+.104*sin(3.37*sn.z+1.38*sn.x)+.036*skinDrift;
     let nasal=1.-smoothstep(.171,.898,abs(sn.x+.366));
-    d=drape(d,bridge,.071,nasal,.488);
+    d={{FOLD}}(d,bridge,.071,nasal,.488);
     d+=nasal*rolledPleat(bridge-.154+.046*sin(7.42*sn.z),.088,.022);
     let hook=(1.-smoothstep(.04,.665,sn.z))*smoothstep(.056,.723,-sn.x);
     let lip=sn.y+.341+.153*hook-.086*sn.x+.041*sin(sn.x*6.39)+.016*sin(11.*sn.z+2.81*sn.x)+.019*skinDrift;
@@ -92,10 +92,10 @@ fn head(p:vec3f,body:vec2f)->vec2f {
     let front=1.-smoothstep(.163,.643,sn.x);
     d-=front*(.118*(1.-smoothstep(.006,.281,abs(lip-.121)))
         +.047*(1.-smoothstep(0.,.152,abs(lip+.123))));
-    d=drape(d,-lip-.143,.074,corner,.62);
+    d={{FOLD}}(d,-lip-.143,.074,corner,.62);
     // The cheek bunches above the corner and rolls into the nostril.
     let pad=sn.y+.039-.262*sn.x+.03*sin(7.41*sn.x+1.65*sn.z)+.037*skinDrift;
-    d=drape(d,pad,.095,(1.-smoothstep(.04,.54,abs(sn.x-.134)))*smoothstep(.55,.89,sn.z),.618);
+    d={{FOLD}}(d,pad,.095,(1.-smoothstep(.04,.54,abs(sn.x-.134)))*smoothstep(.55,.89,sn.z),.618);
     let slit=length(vec2f(lip,max(sn.x-.481,0.)))-.019-.018*corner;
     // Bound the cut from the outside so the mouth cannot open into
     // the far cheek, even when the nose is lowered.
@@ -237,9 +237,9 @@ fn leg(p:vec3f,fore:bool,phase:f32,relief:f32)->vec2f {
         let radius=(.185+.056*variegation+.018*sin(5.3*bend.x))*gain;
         let branch=seam+.167+.161*bend.x+.068*sin(4.84*bend.x+.93)+.041*variegation;
         // A shared bank keeps the crossing from growing a pendant tip.
-        let top=drape(d,seam,radius,cuff,.543+.408*slack);
+        let top={{FOLD}}(d,seam,radius,cuff,.543+.408*slack);
         let gather=cuff*smoothstep(-.723,.097,bend.x)*(1.-smoothstep(.106,.883,bend.x));
-        let bottom=drape(d,branch,.509*radius,gather,.305+.336*slack);
+        let bottom={{FOLD}}(d,branch,.509*radius,gather,.305+.336*slack);
         d=min(top,bottom);
     } else {
         // Stifle in front, point of hock behind. Narrowing the transverse
@@ -287,9 +287,9 @@ fn leg(p:vec3f,fore:bool,phase:f32,relief:f32)->vec2f {
     let crease=v.y-.191*v.x*flex*lift+.203*v.z*v.z+.047*sin(6.*v.x+3.*v.z)+.056*wrinkle;
     let squeeze=(.057+.943*inside)*nearJoint;
     let swelling=(.074+.023*wrinkle+.019*sin(6.71*v.z+.4))*gain;
-    d=drape(d,crease,swelling,squeeze,.196+.761*bendLoad);
+    d={{FOLD}}(d,crease,swelling,squeeze,.196+.761*bendLoad);
     let offshoot=crease+.157+.195*flex*v.x+.047*sin(5.3*v.z)+.024*wrinkle;
-    d=drape(d,offshoot,.677*swelling,squeeze*inside,.279+.61*bendLoad);
+    d={{FOLD}}(d,offshoot,.677*swelling,squeeze*inside,.279+.61*bendLoad);
     let f=tilt(p-heel,joints.roll);
     var hit=foot(f,d,1.-lift);
     // Fold the joined pad and the shank together. Folding only the
@@ -308,13 +308,13 @@ fn leg(p:vec3f,fore:bool,phase:f32,relief:f32)->vec2f {
         // made a flared cuff where the oblique paths crossed.
         let lowerLip=ankle+.11-.063*f.z+.032*sin(6.63*f.x+1.4)+.029*ripple+.015*grain;
         let upperLip=ankle-.129-.072*f.z-.041*sin(7.33*f.z-3.18*f.x)+.028*knot-.01*grain;
-        let mid=drape(hit.x,ankle+.013*grain+.032*knot,radius,wrap*gathered,.214+.387*aLoad);
+        let mid={{FOLD}}(hit.x,ankle+.013*grain+.032*knot,radius,wrap*gathered,.214+.387*aLoad);
         let side=wrap*(1.-smoothstep(.137,.593,f.z+.117*knot));
-        let bottom=drape(hit.x,lowerLip,.991*radius,side*(1.406-.489*gathered),.262+.321*aLoad);
-        let high=drape(hit.x,upperLip,.708*radius,wrap*(1.-smoothstep(.092,.591,abs(f.z+.221))),.253+.32*aLoad);
+        let bottom={{FOLD}}(hit.x,lowerLip,.991*radius,side*(1.406-.489*gathered),.262+.321*aLoad);
+        let high={{FOLD}}(hit.x,upperLip,.708*radius,wrap*(1.-smoothstep(.092,.591,abs(f.z+.221))),.253+.32*aLoad);
         let fork=lowerLip+.078-.23*f.z+.032*knot-.017*grain;
         let toeEdge=wrap*smoothstep(-.153,.234,f.z)*(1.-smoothstep(.36,.566,f.z));
-        let tip=drape(hit.x,fork,.689*radius,toeEdge,.198+.316*aLoad);
+        let tip={{FOLD}}(hit.x,fork,.689*radius,toeEdge,.198+.316*aLoad);
         hit.x=min(min(tip,mid),min(bottom,high));
     }
     // Keep a continuous compressed skirt under the irregular crest. Vary
@@ -499,16 +499,16 @@ fn bodyField(pos:vec3f,relief:f32)->vec2f {
         let flank=smoothstep(.865,1.659,p.z)*smoothstep(1.869,3.134,p.y)*(1.-smoothstep(3.449,5.393,p.y));
         let skirt=(.254+.07*drift+.029*sin(4.38*rise+1.93))*gain;
         let fold=seam-.108*sin(1.831*rise+.092)-.042*sin(3.262*rise+2.41*push);
-        let frontThigh=drape(h.x,fold,skirt,flank,.371+.584*push);
+        let frontThigh={{FOLD}}(h.x,fold,skirt,flank,.371+.584*push);
         let split=seam+.332-.221*rise+.091*cos(4.*rise)+.03*bump;
-        h.x=min(frontThigh,drape(h.x,split,skirt*.489,flank*smoothstep(-.493,.736,rise),.184+.367*push));
+        h.x=min(frontThigh,{{FOLD}}(h.x,split,skirt*.489,flank*smoothstep(-.493,.736,rise),.184+.367*push));
         let axilla=p.x+.383-.419*rise+.088*sin(4.31*rise-.43)+.192*compression+.094*drift+.029*bump;
         let arm=smoothstep(-1.032,-.26,rise)*(1.-smoothstep(.317,1.556,rise))
             *smoothstep(1.121,1.894,p.z);
         let apron=gain*(.261+.088*drift+.046*sin(3.29*rise+.52));
-        let side=drape(h.x,-axilla,apron,arm,.797-.29*compression);
+        let side={{FOLD}}(h.x,-axilla,apron,arm,.797-.29*compression);
         let returnLip=-axilla-.387+.305*rise+.076*sin(5.*rise+.37)+.037*bump;
-        let inner=drape(h.x,returnLip,.544*apron,arm*(1.-smoothstep(-.213,.436,rise)),.482-.243*compression);
+        let inner={{FOLD}}(h.x,returnLip,.544*apron,arm*(1.-smoothstep(-.213,.436,rise)),.482-.243*compression);
         h.x=min(side,inner);
     }
     // Keep the attached residue thin enough to preserve the muscle planes.

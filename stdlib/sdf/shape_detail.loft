@@ -152,6 +152,47 @@ pub fn gravity_drape_fold(d_body: m, u_seam: m, height: m, lip_w: m) -> m {
   d_body - h * apron + (0.65 * h) * trench
 }
 
+# An inclined ellipse turns the lip back over a softer bank. Only the
+# root has a broad fillet. On extension the lip sinks into the bank.
+fn fold_lip(d: m, u: m, radius: m, pressure: f) -> m {
+  if radius < 1e-5 || d > 3.6 * radius || d < -radius || abs(u) > 4.4 * radius { return d }
+  let c = clamp(pressure, 0.0, 1.0)
+  let v = [u, d] - radius * [1.04, mix(-0.816, 0.216, c)]
+  let across = dot(v, [0.8660254, -0.5])
+  let above = dot(v, [0.5, 0.8660254])
+  let lip = length([0.443 * across, above]) - 0.625 * radius
+  let bank = 1.0 - smoothstep(0.0, 1.71 * radius, abs(u + 0.98 * radius))
+  let under = d - 0.32 * radius * c * bank
+  let root = smoothstep(0.37 * radius, 1.84 * radius, u)
+  # Widen the fillet on release to avoid a groove on the taut side.
+  let k = radius * mix(0.118 + 0.483 * (1.0 - c) * (1.0 - c), 1.058, root)
+  let h = max(k - abs(lip - under), 0.0) / k
+  let folded = min(under, lip) - 0.25 * k * h * h
+  # A second fold can use this field as its bed. Match d at the limits
+  # or the end of one lip cuts a step through the next.
+  let edge = max(max(d, -3.6 * d), 1.3 * abs(u) - 2.12 * radius)
+  mix(folded, d, smoothstep(1.52 * radius, 3.6 * radius, edge))
+}
+
+# Across the seam u increases from the free edge to the root. Along it
+# taper extent from 1 to 0. Load runs from 0 (relaxed) to 1 (bunched).
+# A normal through the compressed fold can exit, enter and exit again.
+# As with a displacement, account for the slopes of the chart and masks
+# in the march bound. The result is a signed field, not a unit distance.
+# context Raise a soft fold with an exposed lining that rolls under as load increases.
+pub fn overlap_fold(d: m, u: m, radius: m, extent: f, load: f) -> m {
+  if radius <= 0.0 || extent <= 0.0 || d > 4.0 * radius || d < -radius || abs(u) > 4.5 * radius {
+    return d
+  }
+  let t = clamp(extent, 0.0, 1.0)
+  # Taper pressure before thickness, leaving a soft end to the seam.
+  let pressure = load * smoothstep(0.04, 0.942, t)
+  let cushion = 1.0 - smoothstep(0.05, 3.16, abs(u / radius - 0.438))
+  let support = d - 0.391 * radius * t * cushion * (0.61 + 0.39 * pressure)
+  let folded = fold_lip(support, u, radius * t, pressure)
+  mix(folded, d, smoothstep(2.21 * radius, 4.0 * radius, max(d, -4.0 * d)))
+}
+
 # Physics of a strap, belt, collar, or chain biting into soft flesh/cloth: indents d_body right under
 # d_strap <= 0 and pushes displaced flesh outward into tight pinched bulges flanking both sides of the strap.
 # context Physically indent soft tissue under a strap/collar and raise pinched bulges on both edges.
