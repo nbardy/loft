@@ -1,0 +1,36 @@
+// One metre in the coarse cloud need not be one metre in the fine grid.
+// Keep the metric transform with the optical field for the camera pass.
+@group(1) @binding(0) var<storage,read_write> AirFrame:array<vec4f>;
+@group(1) @binding(1) var<storage,read_write> HazeField:array<vec2u>;
+@group(1) @binding(2) var<storage,read> DustDensity:array<u32>;
+{{NOISE}}
+{{DEPOSIT}}
+fn plume()->vec4f {return {{PLUME}}();}
+fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
+{{GRID}}
+@compute @workgroup_size(1) fn supply(){
+    let stage={{STAGE}}();
+    let t=clamp(frame.eye.w,0.,13.);
+    let second=stage.x>2.5 && t>6.60;
+    let layer=select(0u,1u,second);
+    let moving=stage.x>.5 && stage.y>0. && stage.z>0. && t>=1. && (t<6.68 || second);
+    let source=DustDensity[2u*CLOUD_CELLS+layer];
+    let flow={{FLOW}}();
+    let enabled=moving && source>0u && flow.x>=.5 && flow.y>0.;
+    let weather={{WEATHER}}();
+    let age=max(0.,t-select(1.26,7.05,second));
+    let time=max(0.,t-select(1.52,7.21,second));
+    let drift=weather.xy*wind_time(time);
+    let vent=select(vec2f(0),BITE,second);
+    let centre=vent+drift;
+    let dx=.3275+.299*smoothstep(.68,3.89,age);
+    let box=vec4f(centre.x,-3.5,centre.y,select(0.,dx,enabled));
+    AirFrame[0]=flow;
+    AirFrame[1]=cloud_box(layer);
+    AirFrame[2]=box;
+    AirFrame[3]=vec4f(age,weather.z,f32(layer),{{CLOUDS}}().x);
+    // Zero pitch is explicit. The volume may still hold last frame's
+    // samples after a seek to an empty instant or a stopped impact.
+    HazeField[4259841]=bitcast<vec2u>(box.xy);
+    HazeField[4259842]=bitcast<vec2u>(box.zw);
+}
