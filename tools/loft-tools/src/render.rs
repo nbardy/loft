@@ -9,7 +9,7 @@ use loft_passes::emit::Aov;
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::{ErrorKind, Read},
+    io::Read,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -39,59 +39,7 @@ pub(crate) fn preview_size((w, h): (u32, u32)) -> (u32, u32) {
     }
 }
 
-pub(crate) fn write_still(path: &Path, size: (u32, u32), rgba: &[u8]) -> Result<(), String> {
-    if !is_webp(path) {
-        return loft_cli::write_png(path, size, rgba);
-    }
-    let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let source = tempfile::NamedTempFile::new().map_err(|e| e.to_string())?;
-    loft_cli::write_png(source.path(), size, rgba)?;
-    // Stage beside the destination so a failed encode preserves the previous plate.
-    let encoded = tempfile::NamedTempFile::new_in(dir).map_err(|e| e.to_string())?;
-    match Command::new("cwebp")
-        .args(["-quiet", "-q", "95", "-m", "6"])
-        .arg(source.path())
-        .arg("-o")
-        .arg(encoded.path())
-        .output()
-    {
-        Ok(output) if output.status.success() => {}
-        Ok(output) => {
-            return Err(format!(
-                "{}: cwebp {}: {}",
-                path.display(),
-                output.status,
-                String::from_utf8_lossy(&output.stderr).trim()
-            ));
-        }
-        Err(e) if e.kind() == ErrorKind::NotFound => {
-            let ff = Command::new("ffmpeg")
-                .args(["-y", "-nostdin", "-v", "error", "-i"])
-                .arg(source.path())
-                .args(["-c:v", "libwebp", "-quality", "92", "-f", "webp"])
-                .arg(encoded.path())
-                .output()
-                .map_err(|fe| {
-                    format!(
-                        "{}: WebP output requires cwebp or ffmpeg on PATH: {fe}",
-                        path.display()
-                    )
-                })?;
-            if !ff.status.success() {
-                return Err(format!(
-                    "{}: ffmpeg libwebp {}: {}",
-                    path.display(),
-                    ff.status,
-                    String::from_utf8_lossy(&ff.stderr).trim()
-                ));
-            }
-        }
-        Err(e) => return Err(format!("{}: cwebp: {e}", path.display())),
-    }
-    encoded.persist(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    Ok(())
-}
+pub(crate) use loft_cli::write_still;
 
 fn parse_size(v: Option<&Value>, default: (u32, u32)) -> Result<(u32, u32), String> {
     let Some(s) = v.and_then(Value::as_str) else { return Ok(default); };
@@ -1588,10 +1536,10 @@ pub fn run_clip(session: &mut Session, scene: &Path, step: &StepSpec) -> Result<
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let strip_path = out_path.with_file_name(format!(
-        "{}_filmstrip.png",
+        "{}_filmstrip.webp",
         out_path.file_stem().and_then(|s| s.to_str()).unwrap_or("clip")
     ));
-    loft_cli::write_png(&strip_path, (sw, sh), &filmstrip)?;
+    write_still(&strip_path, (sw, sh), &filmstrip)?;
 
     let mux_wav = explicit_wav_path.as_ref().or(streamed_wav_path.as_ref());
     let mut cmd = Command::new("ffmpeg");

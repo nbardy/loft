@@ -9,6 +9,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 import numpy as np
@@ -88,6 +89,8 @@ def main():
     p.add_argument("--batch", type=int, default=2)
     p.add_argument("--size", default="2560x1440")
     p.add_argument("--crop", action="store_true")
+    p.add_argument("--png", action="store_true", help="Save denoised.png instead of default denoised.webp (q95)")
+    p.add_argument("--keep-intermediates", action="store_true", help="Keep raw plane_*.png and *.pfm OIDN buffers")
     args = p.parse_args()
     if not 1 <= args.batch <= 32 or not 1 <= args.spp <= 256:
         p.error("batch must be 1..32 and spp 1..256 (Sobol sequence length)")
@@ -103,14 +106,22 @@ def main():
     except ValueError:
         p.error("size must be WxH with at most 8,294,400 film pixels")
     start = time.monotonic()
-    capture(work, args.loft_tools, size, args.spp, args.batch, args.crop)
-    captured = time.monotonic()
-    extract(work)
-    subprocess.run([sys.executable, SCENE.parents[1] / "tools/loft-verify/oidn_denoise.py",
-                    *(work / f"{n}.pfm" for n in ("beauty","albedo","normal","denoised"))], check=True)
-    final = display(read_pfm(work / "denoised.pfm"))
+    # Keep raw planes in a private directory so older captures in the output folder survive.
+    output = work
+    with tempfile.TemporaryDirectory(prefix="oidn_") as tmp:
+        work = output if args.keep_intermediates else Path(tmp)
+        capture(work, args.loft_tools, size, args.spp, args.batch, args.crop)
+        captured = time.monotonic()
+        extract(work)
+        subprocess.run([sys.executable, SCENE.parents[1] / "tools/loft-verify/oidn_denoise.py",
+                        *(work / f"{n}.pfm" for n in ("beauty","albedo","normal","denoised"))], check=True)
+        final = display(read_pfm(work / "denoised.pfm"))
+    work = output
     icc = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
-    final.save(work / "denoised.png", icc_profile=icc)
+    if args.png:
+        final.save(work / "denoised.png", icc_profile=icc)
+    else:
+        final.save(work / "denoised.webp", quality=95, icc_profile=icc)
     print(f"{size}, {args.spp} spp; capture {captured-start:.2f}s, total {time.monotonic()-start:.2f}s")
 
 

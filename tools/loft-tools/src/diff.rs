@@ -23,7 +23,7 @@ pub fn run(session: &mut Session, _scene: &Path, step: &StepSpec) -> Result<Step
     let a_str = step.args.get("a").and_then(Value::as_str).ok_or("diff requires args.a")?;
     let b_str = step.args.get("b").and_then(Value::as_str).ok_or("diff requires args.b")?;
     let out_rel = step.args.get("out").and_then(Value::as_str).map(str::to_owned)
-        .unwrap_or_else(|| format!("{}.png", step.id));
+        .unwrap_or_else(|| format!("{}.webp", step.id));
     let gain = step.args.get("gain").and_then(Value::as_f64).unwrap_or(4.0) as f32;
     let max_mae = step.args.get("max_mae").and_then(Value::as_f64);
 
@@ -76,7 +76,7 @@ pub fn run(session: &mut Session, _scene: &Path, step: &StepSpec) -> Result<Step
     };
     let changed_pct = (changed as f64 * 100.0 / n.max(1) as f64 * 100.0).round() / 100.0;
 
-    loft_cli::write_png(&out_path, (cw, ha), &canvas)?;
+    crate::render::write_still(&out_path, (cw, ha), &canvas)?;
     let fail = max_mae.is_some_and(|cap| mae > cap);
     Ok(StepOutcome {
         id: step.id.clone(),

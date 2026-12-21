@@ -65,6 +65,35 @@ pub fn write_png(path: &Path, size: (u32, u32), rgba: &[u8]) -> Result<(), Strin
     e.write_header().and_then(|mut w| w.write_image_data(rgba)).map_err(|e| e.to_string())
 }
 
+/// Save a lossless measurement frame or a WebP review plate.
+pub fn write_still(path: &Path, size: (u32, u32), rgba: &[u8]) -> Result<(), String> {
+    use std::process::Command;
+    if !path.extension().is_some_and(|x| x.eq_ignore_ascii_case("webp")) {
+        return write_png(path, size, rgba);
+    }
+    let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    // Stage beside the destination. A failed encoder must leave the previous plate intact.
+    let temp = |e: std::io::Error| format!("{}: {e}", path.display());
+    let source = tempfile::NamedTempFile::new().map_err(temp)?;
+    write_png(source.path(), size, rgba)?;
+    let encoded = tempfile::NamedTempFile::new_in(dir).map_err(temp)?;
+    let encode = Command::new("cwebp").args(["-quiet", "-q", "95", "-m", "6"])
+        .arg(source.path()).arg("-o").arg(encoded.path()).output();
+    let (tool, out) = match encode {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => ("ffmpeg", Command::new("ffmpeg")
+            .args(["-y", "-nostdin", "-v", "error", "-i"]).arg(source.path())
+            .args(["-c:v", "libwebp", "-quality", "95", "-f", "webp"]).arg(encoded.path()).output()),
+        result => ("cwebp", result),
+    };
+    let out = out.map_err(|e| format!("{}: WebP requires cwebp or ffmpeg ({tool}: {e})", path.display()))?;
+    if !out.status.success() {
+        return Err(format!("{}: {tool} {}: {}", path.display(), out.status, String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    encoded.persist(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(())
+}
+
 pub fn read_png(path: &Path) -> Result<((u32, u32), Vec<u8>), String> {
     let f = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut dec = png::Decoder::new(std::io::BufReader::new(f));
