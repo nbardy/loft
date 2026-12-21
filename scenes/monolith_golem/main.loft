@@ -396,9 +396,9 @@ pub schedule render_monolith(material_src,part_src,wrapped_src,study_src,observa
     draw("transport.wgsl","vs_transport","fs_transport",vertices: 3,cull: none,
       ray_bounds: "ray_bounds.wgsl",ray_storage: "ray_storage.wgsl",combine: block_combine,dais: ray_dais,eye: eye_shape,
       ember_center: eye_center,eye_emission: eye_emission,cuts: dais_cuts,
-      cut: "../../stdlib/materials/volume_fissures.wgsl",carved_material: "../../stdlib/materials/continuum_carved_obsidian.wgsl",
-      shell: "shell_finish.wgsl",orbital: "orbital_fissures.wgsl",signals: signals,composite: if blend_obsidian { "../../stdlib/materials/granite_obsidian.wgsl" } else { "" },
-      obs_seam: if blend_obsidian { obsidian_seam_weight } else { "" },obs_albedo: obsidian_glass_albedo,obs_rough: obsidian_glass_rough,obs_slope: obsidian_slope_gain,
+      cut: "../../stdlib/materials/volume_fissures.wgsl",carved_material: if !wrapped_recipe { "../../stdlib/materials/continuum_carved_obsidian.wgsl" } else { "" },
+      shell: if !wrapped_recipe { "shell_finish.wgsl" } else { "" },orbital: if !wrapped_recipe { "orbital_fissures.wgsl" } else { "" },signals: signals,composite: if blend_obsidian { "../../stdlib/materials/granite_obsidian.wgsl" } else { "" },
+      obs_seam: if blend_obsidian { obsidian_seam_weight } else { "" },obs_albedo: if !wrapped_recipe || blend_obsidian { obsidian_glass_albedo } else { "" },obs_rough: if !wrapped_recipe || blend_obsidian { obsidian_glass_rough } else { "" },obs_slope: if !wrapped_recipe || blend_obsidian { obsidian_slope_gain } else { "" },
       volume_controls: volume_controls,molten: "molten.wgsl",socket_cut: "socket_cut.wgsl",lava_fill: lava_fill,lava_audit: lava_audit,
       stone_pbr: "stone_pbr.wgsl",glass: "obsidian.wgsl",glints: "../../stdlib/materials/glint_ggx.wgsl",
       pack: "../../stdlib/materials/pbr_pack.wgsl",untile_src: "../../stdlib/noise/tile_untile.wgsl",
@@ -409,7 +409,7 @@ pub schedule render_monolith(material_src,part_src,wrapped_src,study_src,observa
       grad: if wrapped_recipe { "../../stdlib/noise/grad_deriv.wgsl" } else { "" },spectra: if wrapped_recipe { "../../stdlib/noise/ridged_spectra.wgsl" } else { "" },
       filter: if wrapped_recipe { "../../stdlib/textures/micro_filter.wgsl" } else { "" },atoms: if wrapped_recipe { "../../stdlib/textures/micro_atoms.wgsl" } else { "" },
       study: study_src,observation_type: if wrapped_recipe { "../../stdlib/textures/study_observation.wgsl" } else { "" },observation: observation_src,
-      wrapped: wrapped_src,inputs: if wrapped_recipe { recipe_inputs } else { "" },controls: obsidian_controls,bsdf: "bsdf.wgsl",
+      wrapped: wrapped_src,inputs: if wrapped_recipe && !blend_obsidian { recipe_inputs } else { "" },controls: obsidian_controls,bsdf: "bsdf.wgsl",
       preset: preset,variant: glass_variant,samples: glass_samples,path_sample: path_sample,
       aov_mode: if aov != beauty { 1 } else { 0 })
   }
