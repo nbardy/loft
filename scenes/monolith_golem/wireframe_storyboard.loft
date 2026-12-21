@@ -16,8 +16,8 @@ struct WireCamera { eye_fov: v4, target_grid: v4, grid_meta: v4 }
 camera Main { eye: [0.0, 2.15, 7.4]@World, at: [0.0, 1.35, 0.0]@World, fov: 0.58 }
 build {}
 
+# Camera names belong to the entry scene. Each caller selects one before this pass.
 pub schedule storyboard(pose_src) {
-  use_camera(Main)
   motion_tables(current_time, pose_src)
   table(WirePrims, row: WirePrim, capacity: 128)
   table(WireCams, row: WireCamera, capacity: 12)
@@ -33,4 +33,7 @@ pub schedule storyboard(pose_src) {
   }
 }
 
-schedule Main { storyboard("motion_pose.wgsl") }
+schedule Main {
+  use_camera(Main)
+  storyboard("motion_pose.wgsl")
+}
