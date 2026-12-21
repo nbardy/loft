@@ -2,11 +2,15 @@
 
 The [standing shot](standing_rider.loft) is ready for a camera and gesture review. The animal can carry a close-up. The [three-soldier test](first_rank_camera.loft) isolates contact at walking pace. A charge still needs acceleration, sustained travel and a readable aftermath. Judge the [direction](NORTH_STAR.md) against a wide frame, a close view of the strain and a fixed-camera stride.
 
+![The standing commander, broadside animal and four escorts in the wide study.](review/wide.webp)
+
 ## What changed on screen
 
 The white rhino has a high shoulder, two clean horn arcs and a small eye under a heavy lid. The neck compresses, the hide moves with the joints, and a crest of displaced earth forms near the planted foot. The [earlier Stormwall study](../stormwall_armies_v10/war_rhino_v10.loft) still gives the feet better scale cues through vegetation and has more convincing wear at the straps. The low side view makes the deck and both feet legible. From the front the horn and eye read strongly, but the two feet overlap. Cut to the broadside view before the pull. The far hand can still disappear behind the rib cage.
 
 The [rider](lib/standing_rider.wgsl) shares the animal's shadow and camera field. Both feet ride the sprung deck. The two hands grip separate spindles. One timber tip bends and the return line sags. The portrait supplied the face, mane, hands, paws and material language. The new torso, garment and pose fit this platform. A fixed-length two-bone solve sets each knee and elbow. Cloth, tail, deck and line tension follow authored phase functions. The animal does not respond to the pull yet.
+
+![At peak load, the leading paw bears down and the back leg extends. The nearer hand overlaps the pulling line.](review/profile.webp)
 
 | What to inspect | Measurable expectation |
 | --- | --- |
@@ -34,7 +38,7 @@ The [display scopes](../../tools/loft_scopes.py) that came in with the cinema wo
 | --- | ---: | ---: | ---: | ---: |
 | [Stance reference](refs/07_standing_rider_tension.jpg) | 24.7 | 50.8 | 88.4 | 55.2% |
 | [Profile](rider.json) at the pull, 1152 × 480 | 7.2 | 74.9 | 88.2 | 9.3% |
-| Mounted wide, 1920 × 900 | 11.3 | 70.6 | 87.7 | 19.2% |
+| Mounted wide, 1152 × 540 | 11.5 | 70.6 | 87.7 | 19.5% |
 
 These are whole-frame Rec. 709 display luma measurements in IRE after the print. The reference contains much more ground. Matching its histogram would sacrifice the sky. Hold the camera and exposure, turn the key, and look for the near cuff, cheek and loaded knee. If a side key loses the outline, try warm light reflected from the deck. Check that the rein stays readable.
 
@@ -68,6 +72,10 @@ The [diagnostic](first_rank.loft) and the [shot](first_rank_camera.loft) both us
 The distinction between the field and the collider matters. The detailed hide reaches a joint radius at 2.05 m off centre. A separate calculation using the four collision capsules predicts a 26 mm miss there. Moving the second soldier 5 cm inward gives about 24 mm of overlap against the upright pose. Keep the two measurements separate when staging contacts.
 
 ### What happened in the take
+
+![The planted foreleg at frame 22. The first soldier has fallen and the other two are still on their feet.](review/landing.webp)
+
+At 0.917 s, the first soldier is already down. The second has started to turn. The soldier on the right is still standing clear. This is [frame 22 of the recorded take](../../tools/loft-verify/first_rank.py), counted from zero at 24 frames per second.
 
 The [GPU check](../../tools/loft-verify/first_rank.py) records the first frame in which each soldier leaves the standing pose. Times are seconds from the start of the walk. The last two columns are the worst readings at frame boundaries, including the sword tip. A peak between samples can be higher.
 

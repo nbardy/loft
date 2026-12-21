@@ -8,6 +8,10 @@
 
 [Mounted scene](standing_rider.loft) · [Camera and motion study](rider.json) · [Current assessment](SHOT_REVIEW.md) · [Clearance](contact_study.loft) · [First rank](first_rank_camera.loft)
 
+![Current Loft profile with two planted feet, one taut rein and one hanging slack.](review/profile.webp)
+
+**Current frame, 21 December.** The legs and pulling arm now read as one gesture. The reference carries the tension all the way to the ground. In our frame it stops at the deck. On the next pass, let the pull change the animal's head and next step. Keep enough warm reflected light on the dark sleeve to see the elbow bend.
+
 ## What the audience should see
 
 From the height of a soldier, the horn clears the first rank. The nearer shoulder rises like a wall. Against the last patch of pale sky a lion stands with one foot forward, back leg long and the front knee bent. A braid of sinew runs from a fairlead to a closed fist. When the foot below lands, the line straightens and the rider catches the load. Let the cloak and tail settle a fraction later. A second line can hang slack until the direction changes.

@@ -48,7 +48,7 @@ The existing ragdoll solver accepted static contacts after a wake. A moving body
 
 ## What arrived while the review was running
 
-- `b7ed4b4e` arrived through two cinema branches. The [display scopes](../tools/loft_scopes.py) now compare the full-size mounted wide, the profile and the supplied photograph in the [shot review](../scenes/fired_hearth/SHOT_REVIEW.md#what-the-new-scopes-tell-us). The separate light channels in [grade_aov](../stdlib/post/grade_aov.loft) still need a producer in the analytic camera.
+- `b7ed4b4e` arrived through two cinema branches. The [display scopes](../tools/loft_scopes.py) now compare the mounted wide, the profile and the supplied photograph in the [shot review](../scenes/fired_hearth/SHOT_REVIEW.md#what-the-new-scopes-tell-us). The separate light channels in [grade_aov](../stdlib/post/grade_aov.loft) still need a producer in the analytic camera.
 - `fe5e11bf` corrected the two fur examples whose capitalized controls failed the author grammar. `29ac0f19` connected Salt Maw’s two explicit sensor offsets. Both archived 15-shot plans now regenerate, including the centred final sample. All six earlier exposure error tables compare equal.
 - The first `--band-rows` implementation in `fd98b410` produced a damaged control during system-wide GPU resets. Main picked up `520b17f5` concurrently. It drains each band and rejects a still on a detected recovery. The [incident notes](2026-12-21-metal-recoveries.md) distinguish the small scissor test from a production render.
 
