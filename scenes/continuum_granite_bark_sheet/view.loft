@@ -18,12 +18,14 @@ fn view_frame() -> v4 { [width_m,center_x,center_y,circumference_m] }
 fn view_mode() -> v4 { [shape,rig,channel,samples] }
 fn provenance() -> v3 { [original,audit_hdr,seam_gain] }
 
-pub schedule showcase(adapter,material,controls,bank,study = "",observation = "") {
+# Obsidian reads its own bank. The other two materials provide study_native_texel.
+pub schedule showcase(adapter,material,controls,bank,study = "",observation = "",
+                      observation_type = "../../stdlib/textures/study_observation.wgsl") {
   pass photograph reads [FrameUniform,ContinuumBank,ContinuumStatus] writes [Swapchain] {
     draw("view.wgsl","screen","photograph",vertices: 3,cull: none,
       core: "../../stdlib/materials/continuum.wgsl",adapter: adapter,material: material,
       frame_window: view_frame,mode: view_mode,controls: controls,provenance: provenance,
-      bank: bank,study: study,observation: observation,observation_type: "../../stdlib/textures/study_observation.wgsl",
+      bank: bank,study: study,observation: observation,observation_type: observation_type,
       lattice_src: "../../stdlib/noise/value3.wgsl",grad: "../../stdlib/noise/grad_deriv.wgsl",
       spectra: "../../stdlib/noise/ridged_spectra.wgsl",filter: "../../stdlib/textures/micro_filter.wgsl",
       atoms: "../../stdlib/textures/micro_atoms.wgsl",dfg: "../../stdlib/materials/dfg_lut.wgsl",
