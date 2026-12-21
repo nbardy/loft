@@ -1,6 +1,8 @@
 fn controls()->vec4f {return {{SHAPE}}();}
 const rankCount=4u;
 fn rankDust(p:vec3f)->bool {return p.z<0.;}
+// The distant escort has no joint table. Its feet use the shared shadow map.
+fn rankGroundLight(p:vec3f)->f32 {return 1.;}
 fn shieldCentre(walk:f32)->vec3f {
     return vec3f(-.229+.067*walk,1.014+.06*walk,.397);
 }

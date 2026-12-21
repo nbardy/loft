@@ -137,8 +137,7 @@ fn earthLight(p:vec3f,sun:f32,key:f32)->vec3f {
     let d=vec2f(p.x+.101,abs(p.z))-j.heel.xz;
     let foot=length(d*vec2f(.873,1.))-.545;
     var occ=mix(.42,1.,smoothstep(0.,.79,foot+.78*j.lift));
-    // The shared shadow map already sees the boots. The rank query
-    // also returns culling boxes, so it cannot supply ambient occlusion.
+    occ*=rankGroundLight(p);
     return earth(vec3f(p.x,0,p.z))*(vec3f(.21,.265,.39)+vec3f(1.63,1.34,1.04)*sun*key)*occ;
 }
 fn rhinoSurface(p:vec3f,rd:vec3f,baseNormal:vec3f,l:vec3f,id:f32,pitch:f32,ao:f32,sun:f32)->vec3f {

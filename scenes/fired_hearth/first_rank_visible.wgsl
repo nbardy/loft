@@ -7,9 +7,33 @@ fn controls()->vec4f {
     let t={{CLOCK}}();
     return vec4f(saturate(select(frame.eye.w,t,t>=0.)),1.,{{SHAPE}}().zw);
 }
-fn rankDust(p:vec3f)->bool {return p.z>0.;}
+// Stationary guards never kick up the escort's marching plume. The
+// animal's foot still displaces sand in front of and behind them.
+fn rankDust(p:vec3f)->bool {return false;}
 fn guardNode(i:u32,n:u32)->vec3f {return RagdollNodes[i*12u+n].pos_w.xyz;}
 fn rankOrigin(i:u32)->vec3f {return localPoint(guardNode(i,0u));}
+
+// A boot is narrower than the shadow filter. Use the projected solid
+// angle of each physical sphere on the sand for the missing near contact.
+// Distances returned by footGuard can instead be empty bounding volumes.
+fn rankGroundLight(p:vec3f)->f32 {
+    let q=p+travel();
+    let floorPoint=vec3f(q.z,0,-q.x);
+    var unblocked=1.;
+    for(var i=0u;i<rankCount;i++){
+        let offset=floorPoint.xz-guardNode(i,0u).xz;
+        if dot(offset,offset)>4. {continue;}
+        for(var j=0u;j<11u;j++){
+            let node=RagdollNodes[i*12u+j];
+            let d=node.pos_w.xyz-floorPoint;
+            let r=node.vel_r.w;
+            let d2=max(r*r,dot(d,d));
+            let weight=r*r/d2*saturate(d.y*inverseSqrt(d2));
+            unblocked*=1.-weight*(1.-smoothstep(.08,.48,d.y-r));
+        }
+    }
+    return mix(.16,1.,unblocked);
+}
 
 fn footGuard(w:vec3f,i:u32,base:vec2f)->vec2f {
     let hip=guardNode(i,0u);
