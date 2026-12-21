@@ -221,7 +221,7 @@ impl<'a> FramePass<'a> {
         Ok((src.source_path(template.span.file).with_file_name(literal(template)?), form, holes))
     }
 
-    pub(crate) fn sky(&self, p: &Prog<'a>) -> Option<&'a str> {
+    pub(crate) fn sky<'p>(&self, p: &Prog<'p>) -> Option<&'p str> {
         if !matches!(&self.form, Form::FullScreen { targets, .. } if targets.as_ref().is_none_or(|t| t.colors.iter().any(|n| n == "Swapchain"))) { return None; }
         p.fns.get_key_value(expr_name(self.holes.iter().find(|(k, _)| k == "SKY")?.1)?).map(|(&k, _)| k)
     }
@@ -249,6 +249,11 @@ impl<'a> FramePass<'a> {
         }
         let (mut out, mut used_keys) = (String::with_capacity(template.len()), BTreeSet::new());
         self.fill(&template, &values, 0, &mut out, &mut used_keys)?;
+        // Resolving the presentation schedule consumes its sky callback even
+        // when an earlier atmosphere pass has already shaded the background.
+        if std::ptr::eq(holes, self.holes.as_slice()) && self.sky(p).is_some() {
+            used_keys.insert("SKY".into());
+        }
         let unused_args: Vec<&str> = holes.iter().map(|(k, _)| k.as_str()).filter(|k| !used_keys.contains(*k) && !template_holes.contains(*k) && !values.get(*k).is_some_and(String::is_empty)).collect();
         if !unused_args.is_empty() {
             let known: Vec<&str> = template_holes.iter().map(String::as_str).collect();

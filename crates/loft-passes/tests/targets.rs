@@ -216,3 +216,16 @@ schedule Main {
         assert!(wgsl.entry_points.iter().any(|ep| ep.stage == stage && &ep.name == name));
     }
 }
+
+#[test]
+fn presentation_consumes_the_sky_callback_even_when_the_image_already_contains_sky() {
+    let shader = format!("{TRIANGLE} @fragment fn fs() -> @location(0) vec4f {{ return vec4f(0.5); }}");
+    let schedule = r#"
+schedule Main {
+    pass display reads [FrameUniform] writes [Swapchain] {
+        draw("frame.wgsl", "vs", "fs", sky: sky_color)
+    }
+}
+"#;
+    lower(schedule, &[("frame.wgsl", &shader)]);
+}

@@ -140,6 +140,6 @@ schedule Main {
   }
   pass highland_present reads [FrameUniform,VolFogHdr,Vis64] writes [Swapchain] {
     draw("highland_present.wgsl","vs_present","fs_highland",vertices: 3,cull: none,blend: opaque,
-      studio: "../../stdlib/render/studio_lut_present.wgsl",contrast: 1.045,vignette: 0.24,enabled: grade_enabled,aov_mode: if aov != beauty {1} else {0})
+      sky: battle_sky,studio: "../../stdlib/render/studio_lut_present.wgsl",contrast: 1.045,vignette: 0.24,enabled: grade_enabled,aov_mode: if aov != beauty {1} else {0})
   }
 }
