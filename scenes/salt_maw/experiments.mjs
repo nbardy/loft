@@ -2036,3 +2036,26 @@ logTables('paddleproof',{},[
  ['Loading',{...feed76,paddle:.833,pack:.931},8.28],
  ['Closed',{...feed76,paddle:-.819,pack:.939},1.42]
 ].map(([label,p,t])=>[label,{...p,...silhouette47},t,'Shell']),'325x205')
+
+const amber79={...petals78[18][1],brow_gain:1.596,vermilion:1.628,rim_gain:1.081,rim_mm:162,amber:1.347,blush:1.826,
+ pad_stops:4,pad_width_m:3.02,pad_depth_m:6.16}
+const trowel79={...hands78[31][1],pad_stops:4,pad_width_m:3.02,pad_depth_m:6.16,brow_gain:1.73,rim_gain:1.2,vermilion:1.792,rim_mm:166}
+const offsets79=[-4,-2.48,-1.24,0,1.24,2.48,4]
+const tap79=[1.21,2.36,3.42,4.43,5.818]
+const pads79=tap79.flatMap(pad_width_m=>offsets79.map(pad_shift_m=>[
+ pad_width_m+' m   /   '+pad_shift_m+' m',{...amber79,pad_width_m,pad_shift_m},3.924]))
+plan('pools',pads79,'811x836')
+gates('poolmask',[pads79[0]],'811x836')
+plan('pivot',[2.07,3.76,5.621,7.157,9.241].flatMap(pad_depth_m=>offsets79.map(pad_shift_m=>[
+ pad_depth_m+' m   /   '+pad_shift_m+' m',{...trowel79,pad_depth_m,pad_shift_m},3.751])),'756x716')
+const close79={...trowel79,height:23.31,rise:.233,pan:-.039,grain:.414,dust_path_m:6.51,scatter_m:1.297}
+plan('sidelight',[0,1.26,2.553,3.866,5.27].flatMap(pad_stops=>[0,.731,1.53,2.73,3.87].map(brow_gain=>[
+ pad_stops+' stops   /   '+brow_gain+' brow',{...close79,brow_gain,pad_stops,pad_shift_m:1.33,pad_width_m:3.11},3.751])),'883x763')
+const positive79=[
+ ['Base',{channel:53,pad_stops:0}],
+ ['Coordinate',{channel:76}],
+ ...[-4,-2,0,2,4].flatMap((pad_shift_m,j)=>[75,53].map(channel=>[(channel===75?'Tissue':'Field')+' '+j,{pad_shift_m,channel}]))
+]
+writeFileSync(resolve(root,'poolproof.json'),JSON.stringify(positive79.map(([label,p],i)=>({
+ label,live:{...close79,grain:0,diffusion:0,...p},t:3.751,size:'796x681',id:'pad'+i,ext:'.png'
+})),null,2))

@@ -142,7 +142,7 @@ fn glass() -> v4 { [focal_mm,camera_roll,pupil_x,pupil_y] }
 fn focus_plane() -> f { focus_scale }
 param sun: f = 0.25 in -3.2..3.2
 param altitude: f = 0.52 in -0.2..1.5
-param channel: f = 0 in 0..74
+param channel: f = 0 in 0..76
 fn valves() -> v4 { [jaw,reach,roll,notch] }
 fn build_form() -> v4 { [shoulder,spacing,bias,teeth] }
 fn lens() -> v4 { [yaw,elevation,height,closeup] }
@@ -403,6 +403,13 @@ param reflection_rays: f = 8 in 1..64
 param exit_dye: f = 0 in 0..2
 param ray_turn: f = 0 in 0..1
 fn gloss_map() -> v4 { [reflection,reflection_rays,exit_dye,ray_turn] }
+# Additional absorption on the far side of a translucent pad, in stops.
+# Lateral shift and depth of the centre are in metres on the rest chart.
+param pad_stops: f = 0 in 0..7
+param pad_width_m: f = 3 in 0.75..9
+param pad_shift_m: f = 0 in -8..8
+param pad_depth_m: f = 5.7 in 0..15
+fn pad() -> v4 { [pad_stops,pad_width_m,pad_shift_m,pad_depth_m] }
 param rim_gain: f = 0 in 0..4
 param brow_gain: f = 0 in 0..4
 param rim_mm: f = 140 in 20..610
@@ -417,7 +424,7 @@ param lamp_turn: f = 0 in -3.2..3.2
 param lamp_power: f = 1 in 0..4
 param lamp_grid: f = 3 in 0..5
 fn softboxes() -> v4 { [floor(cards+0.5),lamp_turn,lamp_power,lamp_grid] }
-fn diffuse_transport() -> f { select(transport,1.0,reflection+exit_dye+mineral_depth+rim_gain+brow_gain+vermilion+dust_path_m>0.0) }
+fn diffuse_transport() -> f { select(transport,1.0,reflection+exit_dye+mineral_depth+rim_gain+brow_gain+vermilion+dust_path_m+pad_stops>0.0) }
 fn trace_options() -> v2 { [max(max(diffuse_transport(),trace_channel()-19.0),floor(cards+0.5)),sand] }
 fn transfer() -> v4 { [min(1.0,max(diffuse_transport(),trace_channel()-22.0)),rays,sun_disc,bounces] }
 param blush: f = 0 in 0..4
@@ -807,7 +814,7 @@ schedule Main {
       gloss: gloss_map,canopy: canopy,dfg: "../../stdlib/materials/dfg_lut.wgsl",brdf: "../../stdlib/materials/openpbr.wgsl",
       reflected: "reflection.wgsl",mirror: "../../stdlib/lighting/reflect_mesh.wgsl",
       silt: "../../stdlib/materials/continuum_silt.wgsl",scute: "../../stdlib/materials/continuum_scute.wgsl",cuticle: cuticle,
-      mucosa: "../../stdlib/materials/continuum_mucosa.wgsl",lining: lining,
+      mucosa: "../../stdlib/materials/continuum_mucosa.wgsl",lining: lining,pad: pad,
       mineral: "../../stdlib/materials/continuum_enamel.wgsl",tooth_finish: tooth_finish,
       flux: "../../stdlib/materials/two_flux.wgsl",socket: "socket.wgsl",
       rig: softboxes,rest: "rest.wgsl",trace: "../../stdlib/render/indexed_bvh.wgsl",area: "../../stdlib/lighting/rectangular_area.wgsl",cards: "rectangles.wgsl",

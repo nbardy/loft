@@ -183,6 +183,16 @@ fn rim_line(f:Fragment,drow:f32,width:f32,offset:f32)->f32 {
     return bright_seam((f.row-408.)*pitch+offset,width,drow*pitch);
 }
 {{BAND}}
+// The dark side of the pad absorbs the outgoing volume path. A glint
+// on its wet surface has not travelled through this layer.
+fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
+    let h=depth-settings.w;
+    let x=16.*sin(.5*(q-(settings.z+.28*h)/8.));
+    let ellipse=vec2f(x/settings.y,h/3.2);
+    let gate=smoothstep(.01,.44,cos(q))*smoothstep(.19,1.69,depth);
+    let stops=gate*min(settings.x,dot(ellipse,ellipse));
+    return exp2(-stops*vec3f(1.,1.21,1.46));
+}
 @fragment fn shade(f:Fragment)->@location(0) vec4f {
     let c=camera();
     let p=f.pos.xyz;
@@ -311,6 +321,13 @@ fn rim_line(f:Fragment,drow:f32,width:f32,offset:f32)->f32 {
     let shape=structure();
     let a=f.uv.x;
     let s=f.uv.y;
+    let bearing=a-valve_settings().z;
+    let pad_filter=pad_transmission(bearing,depth,{{PAD}}());
+    if ch==75. {return vec4f(inner*pad_filter,1.);}
+    if ch==76. {
+        let uv=vec2f(cos(bearing),sin(bearing));
+        return vec4f(inner*vec3f(.5+.5*uv,depth/24.),1.);
+    }
     let rest=vec3f(cos(a)*8.,sin(a)*8.,s);
     let folds=rugae(a,s,depth,valve_settings().z);
     let flap=crescent(a,s,depth,valve_settings().z);
@@ -567,7 +584,7 @@ fn rim_line(f:Fragment,drow:f32,width:f32,offset:f32)->f32 {
         let film=gloss_map();
         let coated=saturate(inner+lip+tooth);
         let outward_path=exit_layer(mat.base,pigment,glands.y+.41*glands.z,film.z*coated*(1.-tooth));
-        let emerging=(subsurface+cheek)*outward_path*path_loss*transfer;
+        let emerging=(subsurface+cheek)*outward_path*path_loss*transfer*mix(vec3f(1.),pad_filter,inner);
         let substrate_light=mat.base*(broad+direct)+emerging;
         var measured=substrate_light+spec*direct*1.8+rim+(sheen+sheen_wet)*sqrt(max(0.,lit.sky.w));
         if ch==52. {return vec4f(.47*outward_path,1.);}
