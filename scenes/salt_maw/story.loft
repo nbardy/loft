@@ -549,14 +549,18 @@ param vermilion: f = 1.628 in 0..4
 struct Membrane {
   coverage: f in 0..1 = 0.0,
   thickness_mm: f in 35..450 = 100.0,
+  clear_fraction: f in 0..1 = 0.0,
+  underlap_m: f in 0..7 = 0.0,
 }
-param membrane: Membrane = Membrane { coverage: 0.0, thickness_mm: 100.0 }
-struct LipLight { edges: v4, cover: v2 }
+param membrane: Membrane = Membrane {
+  coverage: 0.0, thickness_mm: 100.0, clear_fraction: 0.0, underlap_m: 0.0,
+}
+struct LipLight { edges: v4, cover: v4 }
 fn shell_rings() -> v4 { [weathering,spacing,annuli,lamellae] }
 fn margins() -> LipLight {
   LipLight {
     edges: [rim_gain,brow_gain,rim_mm*0.001,vermilion],
-    cover: [membrane.coverage,membrane.thickness_mm*0.001],
+    cover: [membrane.coverage,membrane.thickness_mm*0.001,membrane.clear_fraction,membrane.underlap_m],
   }
 }
 fn trace_channel() -> f { select(select(channel,0.0,channel>=34.0),23.0,channel>=47.0) }

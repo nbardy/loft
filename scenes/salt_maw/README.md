@@ -36,6 +36,8 @@ In the movement study the bank camera moves into the throat for the third sheet.
 
 For the light study, compare the same portrait with the wet cover absent and present. In the large grid, coverage increases to the right and thickness increases down the page. In the detail sheet, read each row as a separate question about coverage, thickness, position of the red pad or width and strength of the ridge. The grouped live controls are `membrane.coverage` and `membrane.thickness_mm`.
 
+For the four approved prints run [looks.json](looks.json). These settings affect the whole exposed image. Keep exposure at zero and strength at one. Camera uses stock 13, Silver 5, Azurite 11 and Umber 12. [Four prints](../../out/sandworm_atlas/Four-Prints.zip) includes the original portraits and the four cubes for another editor. [Under the arch](underlap.json) compares two paths through the material. [The hinge](stance.json) checks the little hook as all three tongues open.
+
 ## Source
 
 | Scene | What to change |

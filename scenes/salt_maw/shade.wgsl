@@ -614,7 +614,16 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
     // would otherwise fill the visor from the neighbouring cushion.
     // Once the small relief is visible the large folds should describe
     // volume. Absorbing on all three fields turns the pad into stripes.
-    let path_loss=exp(-3.24*covered-.98*scratched*(1.-.87*folded)-1.15*hood.y*brim.seam*sleeve
+    let cover=membrane_settings();
+    var doubled=0.;
+    if cover.w>0. && brim.line>0. && sleeve>0. {
+        // The heavy fold doubles back under the translucent arch.
+        // Only the light travelling through the pad crosses this
+        // strip. Wet highlights and the outer rim stay unobstructed.
+        let lap=smoothstep(.02,.46,brim.line)*(1.-smoothstep(.33*cover.w,cover.w,brim.line));
+        doubled=cover.x*sleeve*brim.fall*lap;
+    }
+    let path_loss=exp(-3.24*(covered+doubled)-.98*scratched*(1.-.87*folded)-1.15*hood.y*brim.seam*sleeve
         -folded*min(3.,pleat.x*53.)*hollow);
     let trans=control.w*red_return*(1.-.91*coating)*path_loss;
     let glow=vec3f(1.47,.42,.076)*grazing*max(0.,dot(n,l)+.37)*vis;
@@ -691,7 +700,6 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
             measured=mix(measured,layered,saturate(film.x)*coated);
         }
         let margins=margin_settings();
-        let cover=membrane_settings();
         if ch==64. {
             if f.row<400. || f.row>416. {return vec4f(0.,0.,0.,1.);}
             return vec4f((1.+240.*fract(a/6.2831853))/255.,(f.row-400.)/16.,lit.sky.w,1.);
@@ -705,6 +713,7 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
             let bleed=.136*saturate(covered)*(.31+.73*flute);
             let warm_edge=vec3f(2.61,.486,.131)*outer_line*margins.x;
             var warm_brow=(vec3f(3.51,.723,.248)*inner_line+vec3f(2.85,.379,.085)*bleed)*margins.y;
+            var direct_cover=vec3f(0.);
             if cover.x>0. && sleeve>0. && brim.line<0. {
                 // Distance from the moving arch is measured on the return
                 // of the lip. Leave the strip below the ridge in shadow.
@@ -713,11 +722,11 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
                 let fraction=cover.x*band*woven*sleeve;
                 let path_m=cover.y*(.78+.45*flute+.84*brim.seam+.37*brim.shelf);
                 let layer=two_flux(vec3f(.63,15.,37.),vec3f(1.9,3.4,4.1),path_m);
-                // Replace the covered fraction of the old backing. Both
-                // paths receive the same measured flux across the wall.
+                // Split the two paths at the lit face of the fold.
                 let transmission=vec3f(2.97,2.23,1.51)*layer.transmittance;
                 let backing=vec3f(2.85,.379,.085)*bleed*margins.y;
                 warm_brow+=fraction*(transmission-backing);
+                direct_cover=fraction*transmission*(lit.second.w-lit.outgoing.w);
             }
             // The low tongue sees almost no sun at the portrait angle.
             // Its upper surface sees the sky even at the bottom of the cleft.
@@ -726,7 +735,7 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
             let polish=saturate(.56+1.16*(rub-.42)+.71*(fleck-.45)-.49*wound);
             let sky_edge=1.52*lit.sky.r*lit.sky.w*lit.sky.w;
             let stain_light=vec3f(1.35,.206,.062)*sky_edge*band*polish*margins.w*(1.-.96*coating);
-            let returned_light=(warm_edge+warm_brow)*lit.outgoing.w*hair*(1.-.89*coating)+stain_light;
+            let returned_light=((warm_edge+warm_brow)*lit.outgoing.w+direct_cover)*hair*(1.-.89*coating)+stain_light;
             if ch==61. {return vec4f(vec3f(lit.outgoing.w),1.);}
             if ch==62. {return vec4f(outer_line,inner_line,bleed*5.,1.);}
             if ch==63. {return vec4f(returned_light,1.);}

@@ -240,10 +240,13 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
         let base=approach_frame(settings.x,pose.index);
         let rel=p-base.p;
         let h=dot(rel,base.axis);
-        if h>.54 {
-            let share=open*smoothstep(-9.,-3.,s)*smoothstep(.54,6.3,h)
-                *(1.-fan.z*smoothstep(9.,15.4,h));
-            let axis=v.z+.13*sin(.09*h)+.12*smoothstep(-3.,12.,h);
+        if h> -8. {
+            // A triangle at a cleft can span a metre on one side and
+            // only 12 cm on the other. Finish opening below the cleft
+            // and let the tip return over twice the original distance.
+            let share=open*smoothstep(-9.,-3.,s)*smoothstep(-8.,-1.,h)
+                *(1.-fan.z*smoothstep(9.,21.,h));
+            let axis=v.z+.096+.36*(.13*sin(.09*h)+.12*smoothstep(-3.,12.,h));
             let r=vec2f(dot(rel,base.across),dot(rel,base.front));
             let delta=spread_sector(r,axis,share*fan.x,share*fan.y)-r;
             p+=base.across*delta.x+base.front*delta.y;
