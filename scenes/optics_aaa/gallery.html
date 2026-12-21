@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Light in glass · Loft</title>
+<style>
+:root{color-scheme:dark;--paper:#ecebe3;--ink:#101110;--line:#383936;--grey:#b1b2aa;--gold:#efc67e;--mono:11px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ink);color:var(--paper);font:15px/1.55 -apple-system,BlinkMacSystemFont,Arial,sans-serif}
+main{margin:auto;max-width:1740px;padding:0 clamp(16px,4vw,72px) 60px}
+header,footer,.row,#tools,nav,.mark,.buttons{display:flex;align-items:center}
+header,footer,.row,#tools{justify-content:space-between}
+header{padding:24px 0 20px;border-bottom:1px solid var(--line);margin-bottom:26px}
+.mark{gap:14px;font:23px Georgia,serif;letter-spacing:-.5px}
+.mark b,.tag,header a,small,.stamp,footer{font:var(--mono);text-transform:uppercase;letter-spacing:1.55px}
+.mark b{border-right:1px solid #60615e;padding-right:15px;font-weight:700;font-size:13px;letter-spacing:3px}
+a,button{color:inherit}
+header a{text-decoration:none;color:var(--grey)}
+button{border:0;background:none;cursor:pointer;padding:8px 11px;font:inherit;font-size:13px;white-space:nowrap}
+button:hover,header a:hover{color:var(--gold)}
+button:focus-visible,#plate:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+button[aria-pressed=true]{color:var(--ink);background:var(--paper)}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) clamp(280px,23vw,378px);gap:clamp(25px,3.3vw,68px)}
+#plate{position:relative;touch-action:none;cursor:ew-resize;overflow:hidden;isolation:isolate;user-select:none;background:#060606;width:100%;aspect-ratio:4/3;--cut:54%}
+#plate img,#lens img{pointer-events:none;width:100%;position:absolute;inset:0;display:block}
+#top,#zoomtop{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
+#line{position:absolute;left:var(--cut);top:0;height:100%;width:1px;background:#fffc;box-shadow:0 0 4px #0005}
+#line:after{content:'‹  ›';white-space:pre;position:absolute;top:50%;left:0;transform:translate(-50%,-50%);border:1px solid #fffa;border-radius:50%;background:#111b;color:white;font:22px/38px Georgia;text-align:center;width:38px;backdrop-filter:blur(7px)}
+.stamp{position:absolute;left:14px;top:14px;color:#faf8f2;background:#101110c9;padding:5px 9px;letter-spacing:1px}
+#fastTag{right:14px;left:auto}
+#lens{pointer-events:none;position:absolute;border:1px solid #fff;overflow:hidden;border-radius:50%;box-shadow:0 8px 35px #000b}
+#lens div{position:absolute}
+[hidden]{display:none!important}
+#tools{margin-top:12px;gap:12px;flex-wrap:wrap}
+.buttons,#loupe{border:1px solid var(--line);border-radius:5px;overflow:hidden}
+#loupe{display:flex;align-items:center;gap:8px}
+#tools small{color:var(--grey);letter-spacing:.5px;margin:auto}
+aside{display:flex;flex-direction:column;min-width:0}
+.tag,small,footer{color:var(--grey)}
+#number,.accent{color:var(--gold)}
+h1,h2{font:normal clamp(38px,3.8vw,67px)/1.02 Georgia,serif;letter-spacing:-.04em;margin:17px 0}
+p{margin:0 0 20px;color:#c1c2b9}
+.specs{padding:14px 0;border-block:1px solid var(--line);margin:0 0 17px;font-size:13px}
+.specs div{display:grid;grid-template-columns:48px 1fr;gap:6px}
+.specs div+div{margin-top:8px}
+.specs b{font:var(--mono);text-transform:uppercase;color:var(--gold);padding-top:2px}
+#passes{margin:7px 0 12px;display:flex;gap:6px;flex-wrap:wrap}
+#passes button{border:1px solid var(--line);border-radius:5px;padding:6px 10px}
+#note{font-size:13px;min-height:42px;margin-bottom:18px}
+#next{display:block;text-align:left;margin-top:auto;padding:0}
+#next img{display:block;width:100%;height:clamp(95px,10vw,175px);object-fit:cover;margin-top:8px}
+nav{margin:30px 0 48px;gap:12px;display:grid;grid-template-columns:repeat(5,1fr)}
+nav button{min-width:0;display:flex;flex-direction:column;align-items:start;padding:0 0 10px;text-align:left;gap:8px;color:var(--grey);border-bottom:1px solid var(--line)}
+nav button[aria-current=true]{color:var(--gold);border-color:var(--gold)}
+nav img{width:100%;height:clamp(74px,9vw,158px);object-fit:cover;opacity:.68}
+nav button[aria-current=true] img,nav button:hover img{opacity:1}
+nav b{font:var(--mono);margin-right:.6em}
+#proof{display:grid;grid-template-columns:1fr 1.5fr;gap:6vw;border-top:1px solid var(--line);padding:36px 0}
+h2{font-size:36px}
+table{border-collapse:collapse;width:100%;text-align:right;font:13px/1.4 ui-monospace,monospace}
+td,th{border-bottom:1px solid var(--line);padding:12px 0}
+th{font:var(--mono);color:var(--grey)}
+td:first-child,th:first-child{text-align:left}
+td i{display:inline-block;border-radius:50%;width:8px;height:8px;margin-right:10px}
+#numbers p{font-size:13px;margin-top:15px}
+footer{border-top:1px solid var(--line);padding-top:15px;gap:10px;flex-wrap:wrap}
+@media(min-width:1080px){main{max-width:min(1740px,calc(113vh + 438px))}}
+@media(max-width:980px){.layout,#proof{grid-template-columns:1fr}aside{display:block}#next{display:none}#tools small{display:none}#proof{gap:0}h1{font-size:42px}#note{min-height:0}nav{margin:20px 0}nav b{display:none}nav img{height:60px}}
+@media(max-width:610px){.mark{font-size:18px;gap:9px}.mark b{font-size:11px;padding-right:8px}header a{font-size:10px;letter-spacing:.6px}header{padding:16px 0;margin-bottom:15px}.stamp{font-size:9px;top:6px;left:6px}#fastTag{right:6px}#tools button{font-size:12px;padding:7px 9px}nav{gap:5px}nav button{font-size:11px}nav img{height:44px}h1{font-size:34px;margin:10px 0}th{font-size:10px}td{font-size:11px}td i{margin-right:4px}#proof{padding:20px 0}}
+</style>
+<main>
+<header><div class="mark"><b>LOFT</b> Light in glass</div><a href="#proof">Measurements ↓</a></header>
+<div class="layout">
+<div>
+<div id="plate" role="slider" aria-label="Share of image in AAA" tabindex="0" aria-valuemin="0" aria-valuemax="100">
+<img id="under" alt=""><img id="top" alt=""><div id="line"></div>
+<span id="aaaTag" class="stamp">AAA</span><span id="fastTag" class="stamp">Fast</span>
+<div id="lens" hidden><div id="zoom"><img id="zoomunder" alt=""><img id="zoomtop" alt=""></div></div>
+</div>
+<div id="tools">
+<div class="buttons" id="views"><button data-key="aaa">AAA</button><button data-key="split">Compare</button><button data-key="fast">Fast</button></div>
+<small>Drag the divider</small>
+<button id="loupe" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="6.5" cy="6.5" r="5"/><path d="M10 10L15 15"/></svg>2.5× loupe</button>
+</div>
+</div>
+<aside>
+<div class="row"><span class="tag" id="number"></span><small id="size"></small></div>
+<h1 id="title"></h1><p id="caption"></p>
+<div class="specs"><div><b>AAA</b><span id="high"></span></div><div><b>Fast</b><span id="low"></span></div></div>
+<small>Light paths</small><div id="passes"></div><p id="note"></p>
+<button id="next"><div class="row"><small>Next plate</small><span id="nextName"></span></div><img id="peek" alt=""></button>
+</aside>
+</div>
+<nav aria-label="Plates"></nav>
+<section id="proof">
+<div><small class="accent">A / Receiver measurements</small><h2>Where the light lands</h2>
+<p>A 1 × 12 mm slit sends collimated light into the prism 210 mm above the slate. The engraved scale measures distance from the point below the slit. Blue bends more than red, so it lands closer to the stand.</p>
+<p>The ball lens focuses a 1 mm white pencil beam 42.96 mm from contact. Opening the stop to 48 mm spreads the focus into a small pool of light.</p></div>
+<div id="numbers">
+<table><thead><tr><th>Wavelength</th><th>Snell</th><th>Measured</th><th>Δ flux</th></tr></thead><tbody></tbody></table>
+<p id="result"></p>
+<p>Each 512² chart receives 2,097,152 launches. The flux comparison integrates deposited radiant power before film and compares it with an independent Fresnel and Beer–Lambert calculation. The eye pass applies the receiver’s diffuse response once.</p>
+<p id="legacy"></p>
+<table><thead><tr><th>Fast · p95</th><th>960 × 540</th><th>1280 × 720</th></tr></thead><tbody id="timing"></tbody></table>
+<p id="device"></p>
+</div></section>
+<footer><span>Loft / Optical studies</span><span>← → plates &nbsp; · &nbsp; A / C / F views &nbsp; · &nbsp; L loupe</span><a href="#">Back to top ↑</a></footer>
+</main>
+<script>
+const data = /*PACK*/null;
+const $ = id => document.getElementById(id);
+const plates = [
+ ['prism','Prism','The split beam','A 60° N-SF11 flint prism separates a white slit into a fan on the porcelain scale. Follow the cool edge of the glass to the reflection of its steel post.','96 spectral samples · up to 12 events','RGB refraction · 2–4 subpixel samples'],
+ ['ball','Ball','Fire, inverted','Look for the burner lip near the top of the flame inside the 80 mm N-BK7 sphere. A second, faint orange reflection follows the left rim.','128 samples · 44 steps through the gas','Two RGB samples · 16 steps through the gas'],
+ ['bench','Bench','Emerald & steel','The facets split the reflected tubes into bands. Light passing through the block loses red and blue on its way to the brushed steel bracket.','96 samples · glossy path tracing','Four samples · analytic glass and metals'],
+ ['tube','Quartz','Inside the feed tube','Look through two curved walls of fused quartz. Between them, sparks cross a volume of burning gas. The copper rings pick up light from the bore.','64 samples · 48 steps through the bore','Two samples · 12 steps through the bore'],
+ ['bridge','Bridge','The night watch','Serenity, frame 84. The amber dial and green scope below the glass reappear above Earth. Follow the warm light up the lower ribs of the centre post.','Raster primary · up to four traced bounces on glazing and ribs','Raster primary · single cabin reflection']
+];
+const labels={caustic:'Caustic only',reflection:'Reflection',transmission:'Transmission',indirect:'Indirect',fixed:'Fixed index'};
+const notes={caustic:'Only light projected through glass onto the receiver.',reflection:'Reflected light from the studio or cabin.',transmission:'Follow the light that passes through the glass.',indirect:'Light returned by surfaces after a bounce.',fixed:'With one index for every wavelength, the fan collapses to a white line.'};
+let index=0, mode='split', split=.54, point=[.5,.5];
+const plate=$('plate');
+const src=(i,k)=>data.images[plates[i][0]][k];
+const image=(i,k)=>src(i,k).uri;
+function magnify(){
+ if($('lens').hidden)return;
+ const w=plate.clientWidth,h=plate.clientHeight,d=Math.min(246,w*.43,h*.8);
+ const x=point[0]*w,y=point[1]*h;
+ const left=Math.min(Math.max(0,x-d/2),w-d),up=Math.min(Math.max(0,y-d/2),h-d);
+ Object.assign($('lens').style,{width:d+'px',height:d+'px',left:left+'px',top:up+'px'});
+ Object.assign($('zoom').style,{width:w*2.5+'px',height:h*2.5+'px',left:-left-1.5*x+'px',top:-up-1.5*y+'px'});
+}
+function move(v){
+ split=Math.min(1,Math.max(0,v));
+ plate.style.setProperty('--cut',split*100+'%');
+ plate.setAttribute('aria-valuenow',Math.round(split*100));
+ $('line').hidden=mode!=='split';
+ $('aaaTag').hidden=mode==='fast'||(mode==='split'&&split<.12);
+ $('fastTag').hidden=mode!=='fast'&&(mode!=='split'||split>.88);
+ magnify();
+}
+function view(k){
+ mode=k;
+ const both=k==='split', a=image(index,both?'aaa':k),b=image(index,both?'fast':k);
+ $('top').alt=plates[index][2]+' · '+(labels[k]||k);
+ $('top').src=$('zoomtop').src=a;
+ $('under').src=$('zoomunder').src=b;
+ $('aaaTag').textContent=labels[k]||'AAA';
+ for(const el of document.querySelectorAll('[data-key]'))el.setAttribute('aria-pressed',el.dataset.key===k);
+ $('note').textContent=notes[k]||'Camera, exposure and film stay fixed across both views.';
+ if(index===4 && labels[k])$('note').textContent+=' Only the windscreen changes.';
+ move(split);
+}
+function show(i){
+ index=(i+plates.length)%plates.length;
+ const [id,short,title,caption,high,low]=plates[index],next=(index+1)%plates.length;
+ const {w,h}=src(index,'aaa');
+ plate.style.aspectRatio=w+'/'+h;
+ $('number').textContent='Plate 0'+(index+1)+' / 05';
+ $('size').textContent=w+' × '+h;
+ for(const [k,v] of Object.entries({title,caption,high,low}))$(k).textContent=v;
+ $('nextName').textContent=plates[next][2]+'  →';
+ $('peek').src=image(next,'aaa');
+ $('passes').replaceChildren();
+ for(const k in labels)if(src(index,k)){
+   const b=document.createElement('button');b.textContent=labels[k];b.dataset.key=k;
+   b.onclick=()=>view(mode===k?'split':k);$('passes').append(b);
+ }
+ document.querySelectorAll('nav button').forEach((el,j)=>el.setAttribute('aria-current',index===j));
+ point=[.5,.5];view(labels[mode]?'split':mode);
+}
+plates.forEach(([id,name],i)=>{
+ const el=document.createElement('button');
+ el.innerHTML='<img alt=""><span><b>0'+(i+1)+'</b>'+name+'</span>';
+ el.querySelector('img').src=image(i,'aaa');
+ el.onclick=()=>{show(i);window.scrollTo(0,0)};
+ document.querySelector('nav').append(el);
+});
+$('next').onclick=()=>{show(index+1);window.scrollTo(0,0)};
+$('views').onclick=e=>{if(e.target.dataset.key)view(e.target.dataset.key)};
+$('loupe').onclick=()=>{$('lens').hidden=!$('lens').hidden;$('loupe').setAttribute('aria-pressed',!$('lens').hidden);magnify()};
+function pointer(e){
+ const r=plate.getBoundingClientRect();
+ point=[(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height].map(x=>Math.min(1,Math.max(0,x)));
+ if(plate.hasPointerCapture(e.pointerId)&&mode==='split')move(point[0]);
+ magnify();
+}
+plate.onpointerdown=e=>{plate.setPointerCapture(e.pointerId);pointer(e)};
+plate.onpointermove=pointer;
+window.onresize=magnify;
+window.onkeydown=e=>{
+ const k=e.key.toLowerCase();
+ if(['arrowleft','arrowright'].includes(k)){
+   e.preventDefault();const d=k==='arrowright'?1:-1;
+   if(e.target===plate && mode==='split')move(split+.025*d);else show(index+d);
+ }
+ if(k==='l')$('loupe').click();
+ if(['a','c','f'].includes(k))view(({a:'aaa',c:'split',f:'fast'})[k]);
+};
+data.rows.forEach(({nm,expected,center,error},i)=>{
+ const color=['#739bff','#7ed99a','#fe8268'][i];
+ document.querySelector('tbody').insertAdjacentHTML('beforeend',`<tr><td><i style="background:${color}"></i>${nm} nm</td><td>${expected.toFixed(1)} mm</td><td>${center.toFixed(3)} mm</td><td>${(error*100).toFixed(3)}%</td></tr>`);
+});
+$('result').textContent='Blue to red spans '+(data.rows[2].center-data.rows[0].center).toFixed(2)+' mm. With dispersion disabled, the standard deviation is '+data.fixed_sigma.toFixed(2)+' mm. Closing the slit leaves zero deposited flux.';
+$('legacy').textContent=data.hashes+' legacy RGBA hashes match, including both locked Serenity views. Fast identifies the reduced-cost renderer. Frame time depends on resolution and GPU load.';
+for(const [key,name] of plates.slice(0,4)){
+ const cells=['960x540','1280x720'].map(size=>{
+   const v=data.timing[size][key];
+   return '<td>'+v.p95.toFixed(2)+' ms'+(v.contended?' *':'')+'</td>';
+ });
+ $('timing').insertAdjacentHTML('beforeend','<tr><td>'+name+'</td>'+cells.join('')+'</tr>');
+}
+$('device').textContent=data.timing['1280x720'].prism.adapter+' · 300 GPU frames after 30 warm-up frames. All runs used shared GPU slots. An asterisk marks contention detected by Loft. The bridge requires external frame tables and was excluded from profiling.';
+show(0);
+</script></html>

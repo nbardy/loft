@@ -67,7 +67,7 @@ schedule Main {
   }
   pass pipe_a reads [Lens,Vessel,Sprites,DepthA] writes [PlateA] {
     draw("pipe-embers.wgsl","screen","embers",vertices: 3,cull: none,blend: additive,
-      view: "../../orbital_burn/fitted-view.wgsl", z: "DepthA", sign: "-1.")
+      ricochet: "ricochet.wgsl", view: "../../orbital_burn/fitted-view.wgsl", z: "DepthA", sign: "-1.")
   }
   pass intake_a reads [Lens,Vessel,Chamber] writes [PlateA] {
     draw("../../orbital_burn/fitted-bore.wgsl","screen","port",vertices: 3,cull: none,blend: alpha,
@@ -126,7 +126,7 @@ schedule Main {
   }
   pass pipe_b reads [Lens,Vessel,Sprites,DepthB] writes [PlateB] {
     draw("pipe-embers.wgsl","screen","embers",vertices: 3,cull: none,blend: additive,
-      view: "../../orbital_burn/fitted-view.wgsl", z: "DepthB", sign: "1.")
+      ricochet: "ricochet.wgsl", view: "../../orbital_burn/fitted-view.wgsl", z: "DepthB", sign: "1.")
   }
   pass intake_b reads [Lens,Vessel,Chamber] writes [PlateB] {
     draw("../../orbital_burn/fitted-bore.wgsl","screen","port",vertices: 3,cull: none,blend: alpha,

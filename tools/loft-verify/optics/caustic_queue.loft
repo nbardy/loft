@@ -1,0 +1,13 @@
+use stdlib::render::caustic_splat::{PhotonHit,caustic_chart,caustic_splat}
+use wgsl "caustic_queue.wgsl" as q
+schedule Main {
+  caustic_chart(CausticBins)
+  table(Hits, row: PhotonHit, capacity: 64)
+  pass source on load writes [Hits] {
+    dispatch(q::launch,1)
+  }
+  caustic_splat(Hits,CausticBins,1)
+  pass score reads [CausticBins as CausticRead] writes [Swapchain] {
+    draw(q::vs,q::fs,vertices: 3,cull: none)
+  }
+}

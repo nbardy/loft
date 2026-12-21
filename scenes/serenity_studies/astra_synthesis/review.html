@@ -31,7 +31,7 @@ h1{font-size:clamp(24px,3.1vw,36px)}h2{font-size:26px}
 .modes button,.tools>button{padding:5px 11px;border-radius:5px}
 .modes [aria-pressed=true],.tools>[aria-pressed=true]{background:#363a42;color:white}
 #zoom{display:flex;gap:6px;align-items:center}
-#stage{aspect-ratio:1200/520;position:relative;isolation:isolate;overflow:hidden;background:#000;user-select:none;touch-action:pan-y}
+#stage{margin:auto;aspect-ratio:1200/520;position:relative;isolation:isolate;overflow:hidden;background:#000;user-select:none;touch-action:pan-y}
 #stage img,.glass img{position:absolute;display:block;width:100%;height:100%;inset:0;pointer-events:none}
 .divider{position:absolute;top:0;bottom:0;width:34px;transform:translateX(-50%);cursor:ew-resize;touch-action:none;display:grid;place-items:center}
 .divider:before{content:"";height:100%;width:1px;background:#fff9;box-shadow:0 0 4px #000}
@@ -52,7 +52,7 @@ kbd{font:11px ui-monospace,monospace;color:inherit;padding:1px 4px;border:1px so
 #files{display:flex;gap:11px;flex-shrink:0}
 #strip{display:grid;grid-template-columns:repeat(var(--takes,5),minmax(0,1fr));gap:12px}
 #strip button{display:grid;gap:7px;text-align:left;color:var(--dim);font-size:13px;align-content:start}
-#strip img{width:100%;opacity:.68;aspect-ratio:1200/520;display:block}
+#strip img{object-fit:contain;background:black;width:100%;opacity:.68;aspect-ratio:1200/520;display:block}
 #strip button:hover img,#strip [aria-current=true] img{opacity:1}
 #strip [aria-current=true] img{outline:2px solid var(--gold);outline-offset:2px}
 #strip button[aria-current=true]{color:var(--gold)}
@@ -60,6 +60,10 @@ aside{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:20px auto 0
 section{margin-top:40px;padding-top:25px;border-top:1px solid var(--line)}
 #reels,.refs,#masters{display:grid;gap:18px;margin-top:20px}
 #reels{grid-template-columns:1fr 1fr}
+#reels:has(>:nth-child(5):last-child)>figure:first-child{grid-row:span 2}
+#reels:has(>:nth-child(5):last-child)>figure:first-child video{aspect-ratio:auto 1200/1108;max-height:none}
+.refs:has(>:nth-child(5):last-child){grid-template-columns:repeat(5,1fr)}
+@media(max-width:850px){.refs:has(>:nth-child(5):last-child){grid-template-columns:repeat(2,1fr)}}
 video{display:block;width:100%;max-height:64vh;background:#050505;aspect-ratio:auto 1200/520}
 figure{margin:0}figcaption{margin-top:7px;display:flex;justify-content:space-between;align-items:baseline;gap:4px;flex-wrap:wrap}
 #masters{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -80,6 +84,13 @@ audio{width:100%;height:38px}
 @media(max-width:850px){#compare .frames{grid-template-columns:1fr}#compare img{height:min(30vh,48vw)}#files{flex-wrap:wrap}.tools{flex-wrap:wrap}#strip:has(>:last-child:nth-child(4)){grid-template-columns:repeat(2,1fr)}}
 footer{margin-top:25px;flex-wrap:wrap;gap:15px;color:var(--dim);font-size:13px}
 @media(max-width:850px){main{padding:0 14px 42px}header{flex-wrap:wrap;gap:12px}nav{width:100%;gap:14px;overflow:auto;white-space:nowrap}.mono{font-size:10px}.tools{gap:5px}.tools>button,.modes button{padding:5px 7px}.versions{gap:4px}.versions button{font-size:12px;padding:5px 1px 10px}kbd{display:none}#note{display:grid;gap:10px}#strip{grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}#masters,#reels{grid-template-columns:1fr}.refs{grid-template-columns:repeat(3,1fr)}.divider:after{font-size:14px;width:22px;height:22px}.glass{aspect-ratio:1.5}}
+@media(max-width:520px){
+  .tools{width:100%;display:grid;grid-template-columns:1fr auto auto}
+  .modes{grid-column:1/-1}
+  .modes button{flex:1}
+  #zoom{justify-self:start}
+  #prev,#next{width:42px;height:36px;font-size:19px}
+}
 </style>
 <main>
 <header>
@@ -89,7 +100,7 @@ footer{margin-top:25px;flex-wrap:wrap;gap:15px;color:var(--dim);font-size:13px}
 <div class="row">
 <div id="title"><span class="mono count"></span><h1></h1></div>
 <div class="tools">
-<div class="modes"><button id="curtain">Curtain</button><button id="pair">A / C</button><button id="solo">Single</button></div>
+<div class="modes"><button id="curtain">Curtain</button><button id="pair">A / C</button><button id="recent" hidden>B / C</button><button id="solo">Single</button></div>
 <button id="zoom" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 20 20" stroke="currentColor" stroke-width="1.7" fill="none"><circle cx="8" cy="8" r="6"/><path d="m12 12 6 6M8 5v6M5 8h6"/></svg>2.5× loupe</button>
 <button aria-label="Previous shot" id="prev">←</button><button aria-label="Next shot" id="next">→</button>
 </div></div>
@@ -125,6 +136,7 @@ if (title) {
     photos[i].alt=name
   })
 }
+$('#recent').hidden=!plates.some(p=>p.versions)
 if (!audio.length) {
   $('#masters').closest('section').hidden=true
   $('#motion h2').textContent='Motion'
@@ -142,7 +154,7 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(v,b))
 const pct=x=>(100*x).toFixed(3)+'%'
 function crop(){
   if ($('#detail').hidden) return
-  const w=stage.clientWidth*2.5, h=w*520/1200
+  const w=stage.clientWidth*2.5, h=stage.clientHeight*2.5
   for (const img of all('.glass img')) {
     const box=img.parentElement
     img.style.width=w+'px'
@@ -152,15 +164,16 @@ function crop(){
 }
 function draw(){
   for (const b of all('.modes button')) b.setAttribute('aria-pressed',b.id===mode)
-  choices.forEach((b,i)=>b.setAttribute('aria-pressed',mode==='solo'?selected===i:mode==='curtain'||i!==1))
+  choices.forEach((b,i)=>b.setAttribute('aria-pressed',mode==='solo'?selected===i:mode==='curtain'||i!==(mode==='recent'?0:1)))
   photos.forEach((img,i)=>{
-    img.hidden=mode==='solo'?selected!==i:mode==='pair'&&i===1
-    const left=i===0?0:i===1||mode==='pair'?cuts[0]:cuts[1]
-    const right=i===2?1:cuts[i]
+    const pair=mode==='pair'||mode==='recent'
+    img.hidden=mode==='solo'?selected!==i:pair&&i===(mode==='recent'?0:1)
+    const left=pair?(i===2?cuts[0]:0):i===0?0:cuts[i-1]
+    const right=i===2?1:pair?cuts[0]:cuts[i]
     img.style.clipPath=mode==='solo'?'none':'inset(0 '+pct(1-right)+' 0 '+pct(left)+')'
   })
   lines.forEach((line,i)=>{
-    line.hidden=mode==='solo'||(i===1&&mode==='pair')
+    line.hidden=mode==='solo'||(i===1&&mode!=='curtain')
     line.style.left=pct(cuts[i])
     line.setAttribute('aria-valuenow',Math.round(100*cuts[i]))
     line.setAttribute('aria-valuemin',0)
@@ -169,13 +182,26 @@ function draw(){
 }
 function setMode(m,n=selected){
   mode=m; selected=n
-  if (mode==='curtain') cuts=[.32,.64]
-  if (mode==='pair') cuts=[.5,1]
+  if (mode==='curtain') cuts=plates[index].cuts?.slice()||[.32,.64]
+  if (mode==='pair'||mode==='recent') cuts=[.5,1]
   draw()
 }
 function load(i,keepHash=false){
+  const previous=plates[index]
   index=(i+plates.length)%plates.length
   const p=plates[index]
+  // Keep the core on the new side of the curtain when entering the jet study.
+  if (p.aspect && mode==='curtain' && (!stage.style.aspectRatio || previous.group!==p.group))
+    cuts=p.cuts?.slice()||[.32,.64]
+  if (p.aspect) {
+    stage.style.aspectRatio=p.aspect
+    stage.style.maxWidth=p.aspect<1.5?'min(100%, 65vh)':''
+    const labels=p.versions||versions
+    choices.forEach((b,j)=>{
+      b.lastChild.textContent=labels[j]
+      photos[j].alt=labels[j]
+    })
+  }
   if (!keepHash && location.hash!=='#'+p.id) location.replace('#'+p.id)
   buttons.forEach(b=>b.setAttribute('aria-pressed',b.textContent===p.group))
   $('.count').textContent=String(index+1).padStart(2,'0')+' / '+plates.length
@@ -204,7 +230,7 @@ function load(i,keepHash=false){
 function move(i,x){
   const gap=Math.min(.16,36/stage.clientWidth)
   const lo=i ? cuts[0]+gap : .025
-  const hi=i || mode==='pair' ? .975 : cuts[1]-gap
+  const hi=i || mode!=='curtain' ? .975 : cuts[1]-gap
   cuts[i]=clamp(x,lo,hi)
   draw()
 }
@@ -217,7 +243,7 @@ function inspect(e){
 stage.onpointerdown=e=>{
   inspect(e)
   if (mode==='solo') return
-  drag=mode==='pair'||point[0]<(cuts[0]+cuts[1])/2?0:1
+  drag=mode!=='curtain'||point[0]<(cuts[0]+cuts[1])/2?0:1
   stage.setPointerCapture(e.pointerId)
   inspect(e)
 }
@@ -255,17 +281,18 @@ function media(rows,kind,target){
 }
 media(movies,'video','#reels')
 media(audio,'audio','#masters')
-let playing
+const activePlayers = {}
 for (const player of all('audio,video')) player.onplay=()=>{
+  const playing=activePlayers[player.tagName]
   if (playing && playing!==player) {
     if (playing.tagName==='AUDIO' && player.tagName==='AUDIO' && !playing.ended) player.currentTime=playing.currentTime
     playing.pause()
   }
-  playing=player
+  activePlayers[player.tagName]=player
 }
 function compare([name,url,id],p=plates.find(s=>s.id===id)){
   $('#comparisonTitle').textContent=p.label
-  $('#compare .frames').innerHTML=[[name,url],[versions[2],p.paths[2]]].map(([label,src])=>
+  $('#compare .frames').innerHTML=[[name,url],[(p.versions||versions)[2],p.paths[2]]].map(([label,src])=>
     '<figure><img src="'+src+'" alt="'+label+'"><figcaption>'+link([label,src])+'</figcaption></figure>').join('')
   $('#compare').showModal()
 }
@@ -280,6 +307,6 @@ for (const item of refs) {
 $('footer').innerHTML=alternates.map(link).join('')
 const fromHash=()=>plates.findIndex(p=>p.id===location.hash.slice(1))
 window.onhashchange=()=>{if(fromHash()>=0 && fromHash()!==index) load(fromHash())}
-load(Math.max(0,fromHash()),location.hash==='#motion')
+load(fromHash()>=0?fromHash():leads?plates.findIndex(p=>p.id===leads[groups[0]]):0,location.hash==='#motion')
 </script>
 </html>

@@ -49,7 +49,8 @@ fn combustion(p:vec3f,t:f32)->vec4f {
     let heat=burn*burn;
     let fire=vec3f(.33,.049,.005)*heat+vec3f(1.87,.62,.074)*sheet*sheet*(.51+.94*shear);
     let soot=1.-smoothstep(.28,.48,fuel);
-    return vec4f(vec3f(.007,.001,.0003)+fire,.31+.71*heat+2.13*soot);
+    // Thin emission and extinction together so the gas source colour stays fixed.
+    return .65*vec4f(vec3f(.007,.001,.0003)+fire,.31+.71*heat+2.13*soot);
 }
 
 fn chord(a:f32,turn:f32,p:f32)->vec2f {
@@ -89,7 +90,7 @@ fn pipeQuartz(i:u32,rd:vec3f,tScene:f32)->vec3f {
     let local=transpose(mat3x3f(x,y,d));
     let steps=16;
     let ds=(back-front)/f32(steps);
-    let clock=instant+f32(i)*1.536;
+    let clock=.70*instant+f32(i)*1.536;
     var light=vec3f(0.);
     var trans=1.;
     for(var s=0;s<steps;s++){
@@ -130,7 +131,7 @@ fn pipeQuartz(i:u32,rd:vec3f,tScene:f32)->vec3f {
         let flare=exp(-fract(phase)*9.);
         let fire=mix(vec3f(2.52,1.51,.61),vec3f(.63,.103,.013),u);
         let visibility=pow(trans,saturate((along-front)/(back-front)));
-        light+=fire*(.67+flare)*exp(-dist*dist)*visibility;
+        light+=1.15*fire*(.67+flare)*exp(-dist*dist)*visibility;
     }
     return window*(sheen+(1.-f)*light);
 }

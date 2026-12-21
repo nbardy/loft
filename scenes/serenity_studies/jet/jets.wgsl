@@ -983,3 +983,137 @@ fn gasFinalStaged(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32)
     let excess = max(vec3f(0.),gas-2.4);
     return mix(gas,gas-excess+2.*(1.-exp(-.5*excess)),ignition);
 }
+
+// Curl of a three-component potential, in the coasting frame. Independent
+// gradients avoid the preferred diagonal of a single repeated potential.
+fn jetVorticity(q:vec3f) -> vec3f {
+    let x = jetNoiseD(q).yzw;
+    let y = jetNoiseD(q+vec3f(6.3,-7.8,4.2)).yzw;
+    let z = jetNoiseD(q+vec3f(-3.1,5.5,9.7)).yzw;
+    return vec3f(z.y-y.z,x.z-z.x,y.x-x.y);
+}
+
+fn gasFinalVolumetric(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32) -> vec3f {
+    if(instant<=12.96) { return gasOriginal(p,nozzle,age,focal,gate,intensity); }
+    if(age>=3.) { return vec3f(0.); }
+    flashShoulder = .055*smoothstep(-.04,.01,age)*(1.-smoothstep(2.15,3.,age));
+
+    // Translate both ray and cylinder to the ignition frame. Here P.z is
+    // travel - d, without cancellation once the ship is thousands of hulls away.
+    let E = vec3f(eye.xy,jetEyeZ()+2.252);
+    let v = normalize(forwardAxis+(p.x*rightAxis-p.y*upAxis)/focal);
+    let fire = smoothstep(.14,1.,thrust);
+    let tail = .025+.142*heat+1.38*jumpSq(min(1.,thrust/.14))*(1.-fire)+4.08*fire;
+    let end = max(tail,jetDrifted(age+.04,.56)+2.5*smoothstep(.14,.65,age));
+    let bound = 2.25*.38*mix(1.,2.85,smoothstep(.16,.72,age+.04));
+    let a = dot(v.xy,v.xy);
+    let b = dot(E.xy,v.xy);
+    let c = dot(E.xy,E.xy)-bound*bound;
+    let disc = b*b-a*c;
+    if(disc<0. || (a<1e-10 && c>0.)) { return vec3f(0.); }
+    var lo = .001;
+    var hi = 1e5;
+    if(a>=1e-10) {
+        lo = max(lo,(-b-sqrt(disc))/a);
+        hi = (-b+sqrt(disc))/a;
+    }
+    if(abs(v.z)>1e-6) {
+        let ends = (vec2f(-end,min(travel,jetTravel(1.36)))-E.z)/v.z;
+        lo = max(lo,min(ends.x,ends.y));
+        hi = min(hi,max(ends.x,ends.y));
+    } else if(E.z < -end || E.z>travel) { return vec3f(0.); }
+    if(hi<=lo) { return vec3f(0.); }
+    // SceneDepth stores projected forward depth, not distance down a unit ray.
+    let z = textureLoad(SceneDepth,vec2i(.5*dims+p*gate),0);
+    if(z<1.) { hi = min(hi,depthAB.y/((depthAB.x-z)*dot(v,forwardAxis))); }
+    if(hi<=lo) { return vec3f(0.); }
+
+    // Space samples uniformly in asinh about the closest approach. This
+    // resolves the narrow core even inside the much wider old smoke bound.
+    let center = clamp(-b/max(1e-10,a),lo,hi);
+    let axisZ = E.z+center*v.z;
+    let axisAge = instant-jetBirthW(axisZ,.56);
+    let width = mix(.18,.52,smoothstep(.16,.72,axisAge))/sqrt(max(.0001,a));
+    let span = asinh((vec2f(lo,hi)-center)/width);
+    let du = (span.y-span.x)/28.;
+    // A narrow, decorrelated stratum keeps jitter from turning into diagonal
+    // hatching when viewing the narrow, distant core almost end on.
+    let offset = .5+.055*jetHash(vec3i(vec2i(p*gate+dims*.5),38));
+    var light = vec3f(0.);
+    var trans = 1.;
+    for(var i=0; i<28; i++){
+        let x = span.x+(f32(i)+offset)*du;
+        let t = center+width*sinh(x);
+        let ds = width*cosh(x)*du;
+        let P = E+t*v;
+        let d = max(0.,travel-P.z);
+        let te = jetBirthW(P.z,.56);
+        let dt = max(0.,instant-te);
+        let disperse = smoothstep(.9,5.,d)*smoothstep(.16,.72,dt);
+        let spread = 1.-exp(-2.35*d);
+        let R = mix(.09+.29*spread,.38*2.85,disperse);
+        let r3 = length(P.xy)/R;
+        if(r3>=2.25) { continue; }
+        let cap = smoothstep(-end,.45,P.z)*mix(1.,smoothstep(-2.8,3.5,P.z),disperse);
+        let decay = (1.-smoothstep(13.78,14.32,te))*(1.-smoothstep(1.23,2.68,dt));
+        let life = mix(intensity,decay,disperse)*cap*(1.-smoothstep(1.85,2.25,r3))*(1.-smoothstep(2.15,3.,age));
+        if(life<=.0001) { continue; }
+
+        // Advect each fold with its own parcel. The small eddies turn in a
+        // rotated lattice so no advancing front exposes a row of cells.
+        // Parcel spacing stretches as the nozzle accelerates. Compress
+        // the axial coordinate accordingly, before differentiating the field.
+        let u = P.z+jetDrifted(dt,.56);
+        // A ray one degree off axis traverses tens of hulls. Linear
+        // axial frequencies would alias into rings around the vanishing point.
+        let s = 2.7*asinh(.54*u);
+        let q = vec3f(P.xy,s*.65);
+        let curl = jetVorticity(q+.38*dt*vec3f(.64,-.91,1.3));
+        let turn = .57*s+.83*dt;
+        let spin = vec2f(cos(turn),sin(turn));
+        let eddy = vec2f(dot(P.xy,spin),dot(P.xy,vec2f(-spin.y,spin.x)));
+        let flow = vec3f(eddy,.49*s)+.24*disperse*curl;
+        let px = max(t/(gate*focal),ds*.16*length(vec2f(length(v.xy),.92*v.z/sqrt(1.+jumpSq(.54*u)))));
+        let roll = jetNoise(jetRot*flow*2.8+vec3f(7.8,1.7,dt))*jetAA(2.8,px);
+        let grain = jetNoise(7.3*flow+roll*.58)*jetAA(7.3,px);
+        let fine = jetNoise(18.*jetRot*q+grain*.57)*jetAA(18.,px);
+        let strand = jetNoise(vec3f(eddy*vec2f(7.5,16.),s*1.4)+.67*roll)*jetAA(10.,px);
+        let folds = .85*roll+.57*grain+.32*fine+.23*strand;
+        let cell = cos(16.2*log(1.+1.73*d)-5.3*age)*exp(-.35*d);
+        let neck = .86+.1*cell+.13*folds*spread;
+        let radial = P.xy/R+(.041*spread+.36*disperse)*curl.xy;
+        let r = length(radial)/max(.52,neck);
+        let warm = (1.-smoothstep(.34,1.65,dt))*(1.-smoothstep(1.25,2.18,age));
+        let spine = length(P.xy/R+.14*disperse*curl.xy);
+        let core = (.74*exp(-11.*r*r)+.40*exp(-16.*spine*spine))*
+            (1.+.86*jumpSq(jumpSq(.5-.5*cell)))*max(.45,1.+.41*strand+.26*grain);
+        // Compressible flame tongues break into bright, thin fronts with
+        // low-density voids. The outer cold soot wraps those fronts in 3D.
+        let front = r-.42*folds*spread;
+        let rim = exp(-80.*jumpSq(front-.71))*(1.-disperse);
+        let flame = .52*rim+exp(-2.95*r*r)*mix(.44,1.88,smoothstep(-.32,.57,folds))
+            *mix(1.,(1.-smoothstep(.23,1.15,front)),disperse);
+        let smoke = exp(-19.*jumpSq(front-.82))*smoothstep(-.51,.52,folds+.16*curl.z);
+        // Inner faces see the core. The cold outer lobes attenuate light
+        // from behind and scatter a smaller forward component toward the eye.
+        let inward = dot(-v.xy,radial)/max(.01,length(radial));
+        let scatter = exp(-3.8*max(0.,r-.38))*(1.+.48*inward);
+        let shell = smoke*(.25+2.08*disperse);
+        let gas = .39*core+.33*flame;
+        let emissive = vec3f(6.5,3.86,2.05)*core*warm*warm
+                     + mix(vec3f(.95,.22,.065),vec3f(2.2,.69,.15),warm)*flame;
+        let copper = mix(vec3f(.75,.14,.07),vec3f(1.78,.52,.17),warm);
+        let source = emissive+shell*scatter*copper;
+        let sigma = gas+shell;
+        // Declining deposited mass per unit length offsets the longer paths
+        // through the vanishing point while keeping the young nozzle bright.
+        let column = 1./sqrt(1.+.096*max(0.,u));
+        let stepT = exp(-sigma*life*ds*column/R);
+        light += trans*(1.-stepT)*source/max(.00001,sigma);
+        trans *= stepT;
+        if(trans<.006) { break; }
+    }
+    jetTransmission = trans;
+    let excess = max(vec3f(0.),light-2.4);
+    return light-excess+2.*(1.-exp(-.5*excess));
+}

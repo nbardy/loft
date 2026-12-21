@@ -1,0 +1,11 @@
+use stdlib::render::caustic_splat::{caustic_chart}
+use wgsl "spectrometer.wgsl" as rig
+schedule Main {
+  caustic_chart(CausticBins)
+  pass illuminate on load writes [CausticBins] {
+    dispatch(rig::photons, 32768, MONO: 450u)
+  }
+  pass readback reads [CausticBins as CausticRead] writes [Swapchain] {
+    draw(rig::screen, rig::measure, vertices: 3, cull: none)
+  }
+}

@@ -163,7 +163,25 @@ def check_staged_video(path: Path, count: int, size: tuple[int, int]) -> None:
     print(f"{path.name} peak decoded clipping {peak:.4f}%")
 
 
+def video_highlights(rgb: np.ndarray) -> Image.Image:
+    # In 4:2:0 the flame shares chroma with the white core. Reserve
+    # 16 codes for overshoot on decode. The quadratic joins with unit
+    # slope at 207 and preserves hue. Leave the lossless plates alone.
+    maximum = rgb.max(axis=-1)
+    bright = maximum > 207
+    value = maximum[bright].astype(np.float32)
+    scale = 1. - (value - 207.)**2 / (144. * value)
+    rgb[bright] = np.rint(rgb[bright] * scale[:, None]).astype(np.uint8)
+    return Image.fromarray(rgb)
+
+
 def compose_staged(manifest: dict) -> None:
+    # Original v3 manifests predate the review field.
+    review = manifest.get("review", "v3")
+    control, variant, label_a, label_b = {
+        "v3": ("tamed", "staged", "FINAL-TAMED", "FINAL-STAGED   /   V3"),
+        "v4": ("staged", "volumetric", "FINAL-STAGED   /   V3", "FINAL-VOLUMETRIC   /   V4"),
+    }[review]
     out = Path(manifest["outDir"])
     work = out / "work/jet"
     frames = manifest["frames"]
@@ -172,7 +190,7 @@ def compose_staged(manifest: dict) -> None:
     for name, src in manifest["stills"].items():
         stats = frame_stats(np.asarray(Image.open(src).convert("RGB")))
         print(name, stats)
-        if name.endswith("-v3.png") and stats["clippedPct"] >= .15:
+        if name.endswith(f"-{review}.png") and stats["clippedPct"] >= .15:
             raise ValueError(f'{name} clips {stats["clippedPct"]}%')
         shutil.copyfile(src, dest / name)
     if not frames:
@@ -180,8 +198,8 @@ def compose_staged(manifest: dict) -> None:
     peak = 0.
     with tempfile.TemporaryDirectory(dir=work) as tmp:
         for i, frame in enumerate(frames):
-            top = Image.open(frame["tamed"]).convert("RGB")
-            bottom = Image.open(frame["staged"]).convert("RGB")
+            top = Image.open(frame[control]).convert("RGB")
+            bottom = Image.open(frame[variant]).convert("RGB")
             w, h = top.size
             if bottom.size != top.size:
                 raise ValueError(f"Mismatched frame sizes at {i}")
@@ -192,24 +210,19 @@ def compose_staged(manifest: dict) -> None:
             if clipped >= .15:
                 raise ValueError(f"Frame {i} clips {clipped:.4f}%")
             peak = max(peak, clipped)
-            # In 4:2:0 the flame shares chroma with the white core. Reserve
-            # 16 codes for overshoot on decode. The quadratic joins with unit
-            # slope at 207 and preserves hue. Leave the lossless plates alone.
-            bright = maximum > 207
-            value = maximum[bright].astype(np.float32)
-            scale = 1. - (value - 207.)**2 / (144. * value)
-            rgb[bright] = np.rint(rgb[bright] * scale[:, None]).astype(np.uint8)
-            bottom = Image.fromarray(rgb)
+            bottom = video_highlights(rgb)
+            if review == "v4":
+                top = video_highlights(np.array(top))
             bottom.save(Path(tmp) / f"solo-{i:04d}.png", compress_level=1)
             split = Image.new("RGB", (w, 2*h+68))
             stamp = f'{frame["t"]:.2f} s'
-            split.paste(make_header_bar(w, 34, "FINAL-TAMED", stamp, (92, 184, 255)))
+            split.paste(make_header_bar(w, 34, label_a, stamp, (92, 184, 255)))
             split.paste(top, (0, 34))
-            split.paste(make_header_bar(w, 34, "FINAL-STAGED   /   V3", stamp, (255, 162, 75)), (0, h+34))
+            split.paste(make_header_bar(w, 34, label_b, stamp, (255, 162, 75)), (0, h+34))
             split.paste(bottom, (0, h+68))
             split.save(Path(tmp) / f"{i:04d}.png", compress_level=1)
-        print(f"Maximum staged clip across {len(frames)} frames {peak:.4f}%")
-        for prefix, name in [("", "jet-v3-split.mp4"), ("solo-", "jet-final-staged.mp4")]:
+        print(f"Maximum {variant} clip across {len(frames)} frames {peak:.4f}%")
+        for prefix, name in [("", f"jet-{review}-split.mp4"), ("solo-", f"jet-final-{variant}.mp4")]:
             movie = Path(tmp) / name
             encode_h264_from_pattern(str(Path(tmp) / (prefix + "%04d.png")), manifest["fps"], movie, crf=13)
             check_staged_video(movie, len(frames), (w, h))

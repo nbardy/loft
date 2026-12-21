@@ -284,3 +284,33 @@ fn paintFitting(rest:vec3f,restNormal:vec3f,hinge:vec2f,chart:vec2f,paint:vec3f,
     }
     return Finish(a,finish==GLAZE,shell || exterior || formed);
 }
+
+// Use the same heading, pitch and tangent triangle as sky-cockpit.wgsl.
+// In the orbital frame nadir is -Y. x is the fraction of a broad lobe
+// below the horizon, y the narrow airglow just above the tangent.
+fn watchHorizon(ray:vec3f)->vec2f {
+    let sky=Lens[29];
+    let downrange=cos(sky.x)*ray.z-sin(sky.x)*ray.x;
+    let radius=6371./(6371.+sky.w);
+    let h=sin(sky.z)*downrange-cos(sky.z)*ray.y-sqrt(max(0.,1.-radius*radius));
+    return vec2f(smoothstep(-.057,.068,h),1.-smoothstep(.004,.048,abs(h+.014)));
+}
+
+// Low energy tail of the lens PSF. Only uncovered directions can supply
+// planetary light. Accumulate into the opaque frame in linear HDR, before
+// the film shoulder, without filtering its normals, paint or lettering.
+fn watchVeil(pixel:vec2f)->vec3f {
+    var dir=vec2f(1.,0.);
+    var energy=vec2f(0.);
+    let centre=floor(pixel)+.5;
+    for(var j=0;j<20;j++){
+        let offset=round(dir*(1.5+4.5*f32(j%5)*.25));
+        dir=mat2x2f(.309017,.951057,-.951057,.309017)*dir;
+        if j%5==4 {dir=vec2f(-dir.y,dir.x);}
+        let tap=clamp(centre+offset,vec2f(.5),dims-.5);
+        if textureLoad(SceneDepth,vec2i(tap),0)>=1. {
+            energy+=watchHorizon(normalize(boreRay(tap,0.)));
+        }
+    }
+    return (vec3f(.006,.017,.034)*energy.x+vec3f(.006,.023,.014)*energy.y)/20.;
+}

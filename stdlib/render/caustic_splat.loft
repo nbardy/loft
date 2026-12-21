@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+use wgsl "caustic_splat.wgsl" as splat
+pub struct CausticWord { bits: u }
+pub struct PhotonHit { uv: v2, lambda_nm: f, power: f }
+
+# Bake once. Follow with an on-load photon dispatch writing CausticBins,
+# then read [CausticBins as CausticRead] in any number of eye passes.
+pub schedule caustic_chart(bins) {
+  table(bins, row: CausticWord, capacity: 1048576)
+  pass clear_caustics on load writes [bins as CausticBins] {
+    dispatch(splat::clear_chart, 16384)
+  }
+}
+
+# For wavefront renderers supply up to 2^21 PhotonHit rows (zero power on miss).
+pub schedule caustic_splat(hits,bins,groups) {
+  pass trace_splats on load reads [hits as CausticHits] writes [bins as CausticBins] {
+    dispatch(splat::splat_photons, groups)
+  }
+}

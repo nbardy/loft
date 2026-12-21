@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+use stdlib::materials::edge_dfg::{EdgeDfg}
+use stdlib::render::caustic_splat::{caustic_chart}
+use stdlib::post::light_wrap::{light_wrap_linear}
+use wgsl "bench.wgsl" as bench
+
+target Beauty: rgba16f view
+target Guide: rgba16f view
+target Wrapped: rgba16f view
+target Mean: rgba16f 128x1
+
+schedule Main {
+  caustic_chart(CausticBins)
+  pass project_key on load writes [CausticBins] {
+    dispatch(bench::photons, 32768)
+  }
+  pass dfg_means on load reads [EdgeDfg] writes [Mean as MeanOut] {
+    dispatch(bench::means, Mean)
+  }
+  pass expose reads [EdgeDfg, Mean as Means, CausticBins as CausticRead] writes [Beauty as BeautyOut, Guide as GuideOut] {
+    dispatch(bench::camera, Beauty, SPP: 96u, ONLY_CAUSTIC: 0u)
+  }
+  light_wrap_linear(Beauty, Guide, Wrapped, gain: 0.19, depth_thresh: 0.016,
+    inner_px: 1.4, outer_px: 4.8, thresh: 0.48, cap: 4.0)
+  pass develop reads [Wrapped as Image, Guide as GuideIn] writes [Swapchain] {
+    draw(bench::screen, bench::print_film, vertices: 3, cull: none)
+  }
+}

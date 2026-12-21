@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: Apache-2.0
+# Opt-in Proof Scene 1: Traced Dispersive SDF Crystal Lens (SCHOTT N-BK7 Sellmeier),
+# 60-deg N-SF11 Flint Prism (Cauchy + stratified single-wavelength dispersion + TIR),
+# and Chamfered Emerald Block (Beer-Lambert volumetric absorption + TIR bevel).
+use wgsl "prism_lens.wgsl" as pl
+use stdlib::post::light_wrap::{light_wrap_linear}
+
+target Beauty: rgba16f view
+target Guide: rgba16f view
+target Wrapped: rgba16f view
+
+schedule Main {
+  pass trace_glass reads [FrameUniform] writes [Beauty as BeautyOut, Guide as GuideOut] {
+    dispatch(pl::render_prism_lens, Beauty, SAMPLES: 16u, DISPERSION_ON: 1u)
+  }
+  light_wrap_linear(
+    Beauty,
+    Guide,
+    Wrapped,
+    gain: 0.14,
+    depth_thresh: 0.12,
+    inner_px: 2.0,
+    outer_px: 6.0,
+    thresh: 0.35,
+    cap: 8.0
+  )
+  pass present reads [Wrapped as SrcImg] writes [Swapchain] {
+    draw(pl::vs_quad, pl::fs_present, vertices: 3, cull: none)
+  }
+}

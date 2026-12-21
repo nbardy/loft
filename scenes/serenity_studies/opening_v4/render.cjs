@@ -6,6 +6,7 @@
 // scenes/serenity_studies/baseline/.
 //
 // Usage:
+//   node scenes/serenity_studies/opening_v4/render.cjs sparks [stills|clip]
 //   node scenes/serenity_studies/opening_v4/render.cjs validate
 //   node scenes/serenity_studies/opening_v4/render.cjs stills [v3|v4|both] [0.9 2.0 3.2 4.2] [--size 1200x520] [--tag v4]
 //   node scenes/serenity_studies/opening_v4/render.cjs clips [v3|v4|both] [--size 1200x520] [--fps 24]
@@ -70,6 +71,8 @@ function validate(r) {
   const motesSrc=read('../camera/motes.wgsl')
 
   const expanded={
+    'chamber-sparks.wgsl': frameHeader+read('../engine/shaders/chamber-sparks.wgsl')
+      .replace('{{VIEW}}',viewSrc).replace('{{RICOCHET}}',read('../inserts/ricochet.wgsl')).replaceAll('{{SIGN}}','-1.'),
     'bore-light-v4.wgsl': frameHeader+boreLightV4.replace('{{VIEW}}',viewSrc),
     'intake-v4.wgsl': frameHeader+fittedBore
       .replace('{{VIEW}}',viewSrc)
@@ -87,7 +90,7 @@ function validate(r) {
     fs.writeFileSync(f,src)
     execFileSync(NAGA,[f],{stdio:'inherit'})
   }
-  console.log('Validated fitted.loft, fitted_v3.loft (loft check) + 3 expanded WGSL modules (naga): 0 errors.')
+  console.log('Validated fitted.loft, fitted_v3.loft (loft check) + 4 expanded WGSL modules (naga): 0 errors.')
 }
 
 function sourceHashFor(mode) {
@@ -105,7 +108,8 @@ function sourceHashFor(mode) {
     'scenes/orbital_burn/bore.wgsl',
     'scenes/orbital_burn/fitted-bore.wgsl',
   ]
-  if(mode==='v3') {
+  if(mode!=='v4') {
+    files.push('scenes/serenity_studies/engine/shaders/chamber-sparks.wgsl','scenes/serenity_studies/inserts/ricochet.wgsl')
     files.push(
       'scenes/serenity_studies/camera/bore-light.wgsl',
       'scenes/orbital_burn/ember.wgsl',
@@ -144,6 +148,7 @@ function queueFrame(mode,r,t,size='1200x520') {
   lens.set([set.gas,set.local,set.haze,0,set.size,set.gain,set.cue,set.strike],48)
   lens.set(set.arms?[...set.arms,0]:[-1,0,0,0],56)
   lens[60]=r.starsIdx; lens[64]=r.planetId
+  lens[65]=Number(mode==='sparks')
   const gear=rig.gearRows(pose.fold)
   const dials=dials272(r)
   const trace=baseline.embStudy().traceFor(r.timing)
@@ -151,7 +156,7 @@ function queueFrame(mode,r,t,size='1200x520') {
   const out=path.join(mkdir(path.join(CACHE,'frames')),`${mode}-${key}.png`)
   if(!fs.existsSync(out)) {
     pending.push({
-      mode, graph: mode==='v3'?'fitted_v3.loft':'fitted.loft',
+      mode, graph: mode==='v4'?'fitted.loft':'fitted_v3.loft',
       t, size, out,
       lens:writeBin('lens',lens), gear:writeBin('gear',gear), dials:writeBin('dials',dials),
       trace, gas:r.gas, plume:r.plume,
@@ -194,7 +199,8 @@ function flush(r,label='batch') {
     const file=path.join(CACHE,'batches',label+'-'+sha(JSON.stringify(jobs))+'.json')
     fs.writeFileSync(file,JSON.stringify(jobs))
     console.log(`${label}: ${jobs.length} GPU renders via agent-build --gpu-burst`)
-    execFileSync(AGENT_BUILD,['--gpu-burst','--mem','1','--max-wait','20','--max-minutes','5',`opening_v4 ${label}`,'node',__filename,'--batch',file],{stdio:'inherit'})
+    const minutes=jobs.length<=4?'3':'5'
+    execFileSync(AGENT_BUILD,['--gpu-burst','--gpu-util','40','--cpu-cores','1','--mem','1','--max-wait','90','--max-minutes',minutes,`opening_v4 ${label}`,'node',__filename,'--batch',file],{stdio:'inherit'})
   }
 }
 
@@ -226,6 +232,33 @@ function main(argv) {
   const tag=opt(rest,'--tag',null)
   const r=baseline.resolve({})
 
+  if(cmd==='sparks') {
+    const dest=mkdir(process.env.ASTRA_OUT||path.resolve(OUT,'../astra-v4'))
+    if(rest[0]==='clip') {
+      const frames=Array.from({length:60},(_,i)=>queueFrame('sparks',r,(i+18)/24))
+      flush(r,'sparks')
+      // The concat image demuxer defaults to 25 Hz. Stream the PNGs at
+      // exactly 24 Hz so each shutter sample yields one decoded frame.
+      const file=path.join(dest,'engine-sparks-v4.mp4')
+      execFileSync('ffmpeg',['-v','error','-y','-f','image2pipe','-framerate','24','-i','-',
+        '-c:v','libx264','-threads','2','-crf','16','-pix_fmt','yuv420p','-movflags','+faststart',file],
+        {input:Buffer.concat(frames.map(f=>fs.readFileSync(f)))})
+      return
+    }
+    if(rest.length && rest[0]!=='stills') throw Error('Expected sparks [stills|clip]')
+    const dir=mkdir(path.join(dest,'stills'))
+    // Submit both matched pairs together so a busy GPU queue cannot split the review.
+    const pairs=[['early',.9],['peak',2]].map(([id,t])=>({
+      prefix:path.join(dir,'engine-sparks-'+id),
+      before:queueFrame('v3',r,t), after:queueFrame('sparks',r,t),
+    }))
+    flush(r,'sparks-stills')
+    for(const {prefix,before,after} of pairs) {
+      fs.copyFileSync(before,prefix+'-before.png')
+      fs.copyFileSync(after,prefix+'-v4.png')
+    }
+    return
+  }
   if(cmd==='validate') {
     validate(r)
     return
@@ -267,7 +300,7 @@ function main(argv) {
     }
     return
   }
-  throw Error('Usage: render.cjs validate | stills [v3|v4|both] [times...] | clips [v3|v4|both]')
+  throw Error('Usage: render.cjs validate | sparks [stills|clip] | stills [v3|v4|both] [times...] | clips [v3|v4|both]')
 }
 
 if(require.main===module)main(process.argv.slice(2))

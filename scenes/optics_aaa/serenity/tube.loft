@@ -1,0 +1,17 @@
+use wgsl "tube.wgsl" as tube
+use stdlib::post::light_wrap::{light_wrap_linear}
+struct SampleRow { value: v4 }
+target Fire: rgba16f view
+target Guide: rgba16f view
+target Wrapped: rgba16f view
+schedule Main {
+  table(Accum, row: SampleRow, capacity: 1440000)
+  pass bore reads [FrameUniform] writes [Accum, Fire as Hdr, Guide as DepthNormal] {
+    dispatch(tube::trace, Fire, SAMPLES: 4u, STEPS: 48u, PASS_ID: 0u)
+  }
+  light_wrap_linear(Fire, Guide, Wrapped, gain: 0.24, depth_thresh: 0.16,
+    inner_px: 2.0, outer_px: 7.5, thresh: 0.65, cap: 10.0)
+  pass print reads [Wrapped as Src, Guide as Surface] writes [Swapchain] {
+    draw(tube::screen, tube::develop, vertices: 3, cull: none, STEPS: 48u)
+  }
+}

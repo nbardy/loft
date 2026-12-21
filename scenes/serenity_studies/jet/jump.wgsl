@@ -64,6 +64,7 @@ fn jumpWave(ray:vec3f,age:f32,focal:f32,gate:f32) -> vec4f {
 // A hot flash and an individually well-exposed jet can still saturate
 // when screened together. Only the staged burn requests headroom here.
 var<private> flashShoulder: f32;
+var<private> jetTransmission: f32 = 1.;
 
 {{JETS}}
 
@@ -169,7 +170,8 @@ fn jump(uv:vec2f,color:vec3f) -> vec3f {
         plate = jumpForward(jumpPlate(shifted),(shifted-.5)*dims/gate,nozzle,focal,gate);
     }
     let gas = wave.rgb+jumpGas(p,nozzle,age,focal,gate,intensity);
-    var trans = 1.-plate;
+    // The volume also extinguishes starlight. Legacy screen jets leave T at one.
+    var trans = 1.-plate*jetTransmission;
     if(gas.x+gas.z>.0004) { trans *= exp(-gas); }
     let limit = jumpProject(10000.,focal).xy;
     trans *= jumpStreaks(p-limit,age,gate);

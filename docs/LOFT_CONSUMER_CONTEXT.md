@@ -110,6 +110,18 @@ One scene graph drives kinematics/physics → 3D spatial audio → reactive visu
 
 ---
 
+### E. Edge filtering, glass and light wrap
+
+Use these opt-in WGSL libraries from linked passes. The Loft modules expose only the scalar helpers and records declared there. See the [audit and measured limits](../design_docs/ASTRA_GATE2_CODE_AUDIT.md).
+
+- For a [machined tube](../scenes/optics_library/metal_edges.loft), import `//@import "../../stdlib/materials/edge_optics.wgsl" as eo`. Pass GGX **alpha** axes, a full footprint width in metres and a shape operator in the supplied tangent frame to `eo::edge_ray_cone_footprint`. Use its rotated frame and both widths together. In raster code call `edge_spec_aa_frag` from `edge_optics_frag.wgsl` before divergent exits. Fold unresolved slope variance once.
+- For isotropic multiple scattering bind `stdlib::materials::edge_dfg::{EdgeDfg}`. Cache `edge_dfg_mean(EdgeDfg, rough)` outside the light loop, then add `edge_ggx_kulla_conty_dfg(EdgeDfg, mu_o, mu_i, rough, mean, f_avg)` to the BRDF. Here `rough` is perceptual roughness. The legacy DfgLut has a different layout. See the [furnace](../tools/loft-verify/optics/furnace.wgsl).
+- For [traced glass](../scenes/optics_library/prism_lens.wgsl), import `glass.wgsl`. In a unit frame with `wo.z > 0`, use `sample_glass_bsdf(wo, eta_o, eta_i, alpha_xy, GLASS_TRANSPORT_RADIANCE, xi3)`. Multiply throughput by `weight` directly. Terminate nulls. Only transmission changes the medium. Keep the wavelength fixed across events and apply Beer before each hit. `prob` is a mass for delta events and a solid-angle density for rough events.
+- The [raster pane](../scenes/optics_library/glass_pane_raster.loft) validates every reconstruction tap and its fallback against exit depth. Use `glass_incoherent_slab` once and replace the covered pixel with opaque blending.
+- For scene-linear wrap import `stdlib::post::light_wrap::{light_wrap_linear}`, then call `light_wrap_linear(Beauty, Guide, Wrapped, gain: 0.18)`. Supply positive axial metres in Guide.w, zero for sky and negative for invalid. Hardware depth needs camera coefficients. Vis64 range gives approximate slope rejection. In `post_pipeline_fused_wrap_linear` the threshold is in graded units. The [oracle](../scenes/optics_library/light_wrap_oracle.loft) exercises both paths.
+
+---
+
 ## 2. Visual Reflection Loop & Dataset Trace Workflow
 
 Never trust blind zero-iteration drafts alone — run **`tools/aaa_sculpt_loop.py`** against a live `loft-tools serve` session (supports both **Codex `gpt-6.2-sol`/`gpt-6.2-astra`** and **Claude `claude-opus-5-5`** via `--backend auto|codex|claude`):
