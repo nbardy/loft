@@ -17,6 +17,17 @@ With `loft` on `PATH`, run `loft render scenes/smoke_micro_studio.loft --live sp
 
 Build a specimen in roughly 60 lines of WGSL with `micro_filter`, `micro_atoms` and the `MicroSurface` contract. The studio supplies lighting and capture. For a 3D scene, `micro_atlas_baker` bakes the same evaluator once for filtered lookups in raster or path shading. [Seven runnable specimens and the atlas recipe](TEXTURE_CRAFT_GUIDE.md#seven-specimens-in-five-material-classes) · [Wave 2 scene](../scenes/smoke_micro_studio_wave2.loft)
 
+## Large stills on a shared GPU
+
+For expensive full-screen fragment shaders, use `loft render SCENE --band-rows 32 --size 1920x800 --out frame.webp`.
+Each selected raster pass covers at most 32 rows per submission, including offscreen targets such as shadow maps.
+The viewport, sampling and camera stay fixed. A 2048-square map takes 64 strips and an 800-row image takes 25.
+Smaller strips reduce the work per submission and increase attachment traffic. Full textures still need to fit in memory.
+
+Use this for single untimed stills with independent pixels and side-effect-free vertex shaders.
+Compute passes run as usual. Keep timing gates, preroll and repeated ranges on the ordinary path.
+Stop a batch on a GPU reset or unexpected black frame and inspect the log before resuming.
+
 ## One-Shot Hero Recipe
 
 Save this starter as `scenes/hero/main.loft`. Shape the main mass in `body`, shade it in `resin`, and emit at least one analytic caster for the shared shadow frustum.

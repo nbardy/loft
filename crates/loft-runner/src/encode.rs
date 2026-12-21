@@ -332,6 +332,33 @@ impl FrameWalk<'_, '_> {
         }
     }
 
+    fn record_bands(&mut self, wave: u16, pass: Pass, bands: &frame::Bands<'_>) -> Result<()> {
+        let Pass::Render { mut colors, mut depth, rasters } = pass else { return Err(RunnerError::AbiMismatch); };
+        let view = colors.first().map(|c| &c.view).or_else(|| depth.as_ref().map(|d| &d.view)).ok_or(RunnerError::UnknownResource)?;
+        let (width, height) = (view.texture().width(), view.texture().height());
+        self.batch.flush();
+        let mut previous = None;
+        let rows = bands.rows.get();
+        for y in (0..height).step_by(rows as usize) {
+            let rect = [width, y, rows.min(height - y)];
+            self.batch.report.commands += command::record_render(self.batch.encoder, &colors, depth.as_ref(), &rasters, None, Some(rect));
+            // Clear only the first strip. Later passes must load every earlier pixel,
+            // including the depth attachment. Scissors leave global coordinates intact.
+            for color in &mut colors { color.ops.load = wgpu::LoadOp::Load; }
+            if let Some(ops) = depth.as_mut().and_then(|d| d.ops.as_mut()) { ops.load = wgpu::LoadOp::Load; }
+            self.uploads.finish_and_recall_on_submit(self.batch.encoder);
+            let enc = std::mem::replace(self.batch.encoder, self.d.create_command_encoder(&Default::default()));
+            let index = bands.queue.submit([enc.finish()]);
+            // One strip executing and one queued. Avoid an unbounded backlog on Metal.
+            if let Some(old) = previous.replace(index) {
+                self.d.poll(wgpu::PollType::Wait { submission_index: Some(old), timeout: None }).map_err(|_| RunnerError::Readback)?;
+            }
+        }
+        self.batch.report.stages.push(wave.to_string());
+        self.batch.report.timestamp_required.push(true);
+        Ok(())
+    }
+
     fn record_pass(&mut self, id: PassId, lockstep: Option<(u32, bool, bool)>, step_offset: u32) {
         let wave = self.c.waves[&id];
         if self.raster_error.is_some() || self.options.omit_wave == Some(wave) || self.options.omit_waves.contains(&wave) { return; }
@@ -340,6 +367,7 @@ impl FrameWalk<'_, '_> {
             self.trigger_ran[ti] = true;
         }
         self.sync_frame_template(id);
+        let bands = self.options.bands.as_ref().filter(|b| b.waves.contains(&wave));
         let cmd = &self.c.passes[&id];
         match &cmd.op {
             Operation::Kernel(k, schedule::Work::Dispatch(extent)) => {
@@ -356,11 +384,13 @@ impl FrameWalk<'_, '_> {
             }
             Operation::Draw(draw) => match draw.pass(
                 self.target.expect("validated targets"), self.tables, &mut self.written, self.persistent,
-                self.force_clear, &self.c.fixed, &cmd.groups, step_offset,
+                self.force_clear, &self.c.fixed, &cmd.groups, step_offset, bands.is_some(),
                 |module| self.options.scissors.and_then(|f| f(wave, module)),
             ) {
                 Ok(pass) => {
-                    self.batch.push(wave, pass);
+                    if let Some(bands) = bands {
+                        if let Err(e) = self.record_bands(wave, pass, bands) { self.raster_error = Some(e); return; }
+                    } else { self.batch.push(wave, pass); }
                     for &pp in &cmd.ping_pong_writes { self.tables.get_mut(&pp).expect("ping-pong table").parity ^= 1; }
                 }
                 Err(error) => self.raster_error = Some(error),
@@ -486,6 +516,9 @@ impl Instance {
     }
 
     pub fn record_frame(&mut self, d: &wgpu::Device, enc: &mut wgpu::CommandEncoder, clock: Clock<'_>, target: Option<&attachments::Target<'_>>, options: FrameOptions<'_>) -> Result<FrameRecord> {
+        if options.bands.is_some() && (options.timestamps.is_some() || options.scissors.is_some()) {
+            return Err(RunnerError::Unsupported("banded rendering requires untimed, unscissored passes"));
+        }
         let result = self.record_uploaded_frame(d, enc, clock, target, options);
         self.uploads.finish_and_recall_on_submit(enc);
         result
