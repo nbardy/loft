@@ -1,5 +1,5 @@
 //! Convert the existing lowered schedule to the pass-derived bundle ABI (Execution v4).
-use crate::{AuthoredCompute, BuildTarget, Compiled, motion, program::{AuthoredPass, AuthoredRun, DispatchRows, Draw, Extent, FrameView, Pass, Program, ViewSpec, abi}, shader::{attach_dirty_tables, naga_capabilities, pass_determinism, push_module, push_table, record_views}, telemetry::{BundleBudget, audit_bundle}};
+use crate::{AuthoredCompute, BuildTarget, Compiled, motion, program::{AuthoredPass, AuthoredRun, DispatchRows, Draw, Extent, FrameView, Pass, Program, ViewSpec, abi}, shader::{naga_capabilities, pass_determinism, push_module, push_table, record_views}, telemetry::{BundleBudget, audit_bundle}};
 use loft_ir::{*, execution::{self, DynamicDispatch, Execution, Image, Initializer, ModuleCaps, PassTrigger, TriggerSpec, VariantChoice, VariantGroup, VariantPolicy, ViewTarget}, precision::{Precision, Resolved, Role}};
 use naga::{AddressSpace, ShaderStage, StorageAccess, TypeInner, valid};
 use std::collections::{BTreeMap, BTreeSet};
@@ -227,8 +227,7 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
     if compute.standalone && program.passes.is_empty() && program.dispatches.is_empty() {
         let mut bundle = compute.bundle.clone();
         bundle.params = params;
-        let pass_labels: Vec<_> = compute.bundle.passes.iter().zip(&compute.labels).map(|(p, n)| (p.id, n.clone())).collect();
-        let (bundle, pass_labels) = compute_bakes(program, compute, bundle, pass_labels, opts.target, opts.det_only, effective_features)?;
+        let (bundle, pass_labels) = compute_bakes(program, compute, bundle, opts.target, opts.det_only, effective_features)?;
         let pass_waves = bundle.passes.iter().map(|p| (pass_labels.iter().find(|(id, _)| *id == p.id).map_or_else(|| format!("pass_{}", p.id.0), |(_, s)| s.clone()), p.wave, false)).collect();
         return Ok(Prepared { bundle, planes: None, shadow: None, shadow_wave: None, tiled_modules: BTreeSet::new(), precision, named_tables: compute.tables.clone(), pass_waves, pass_labels });
     }
@@ -744,10 +743,11 @@ fn append_bake(b: &mut Builder, bake: &crate::bake_tex::Bake, texture: TableId, 
     Ok(Initializer { name: bake.name.clone(), passes: ids, clock, image: Some(Image { table: texture, dimension, extent: bake.size(), levels: bake.mip_count(), format: bake.storage()? }) })
 }
 
-fn compute_bakes(program: &Program, compute: &AuthoredCompute, bundle: Bundle, pass_labels: Vec<(PassId, String)>, target: BuildTarget, det_only: bool, host_features: GpuFeatures) -> Result<(Bundle, Vec<(PassId, String)>)> {
-    let (next_pass, wave) = (bundle.passes.last().map_or(0, after_pass), bundle.passes.last().map_or(Ok(0), |p| p.wave.checked_add(1).ok_or("too many pass waves"))?);
-    let (mut b, mut execution) = (Builder { bundle, pass_labels, wave, next_pass, ..Builder::default() }, compute.execution.clone());
-    attach_dirty_tables(&mut execution.triggers, 0, &compute.dirty_table_names, &compute.tables);
+fn compute_bakes(program: &Program, compute: &AuthoredCompute, mut bundle: Bundle, target: BuildTarget, det_only: bool, host_features: GpuFeatures) -> Result<(Bundle, Vec<(PassId, String)>)> {
+    // A standalone bundle can run its first frame without a separate load call.
+    // Schedule the bake and mip chain before every consumer, as in a frame graph.
+    let passes = std::mem::take(&mut bundle.passes);
+    let (mut b, mut execution) = (Builder { bundle, ..Builder::default() }, Execution::default());
     for bake in &program.bakes {
         let Some(&texture) = compute.tables.get(&bake.name) else { continue };
         b.bundle.tables.iter_mut().find(|t| t.id == texture).ok_or("unknown compute bake image")?.lifetime = TableLifetime::Transient;
@@ -758,7 +758,15 @@ fn compute_bakes(program: &Program, compute: &AuthoredCompute, bundle: Bundle, p
         let init = append_bake(&mut b, &bake, texture, None, &mut execution)?;
         execution.initializers.push(init);
     }
-    execution.ranges = buffer_ranges(&b.bundle, &compute.view_overrides);
+    // Number top-level passes in execution order. Only the children of a
+    // repeat share a wave. Rebase triggers and buffer views with their passes.
+    let (mut ids, mut views) = (BTreeMap::new(), ViewOverrides::new());
+    for (i, pass) in passes.into_iter().enumerate() {
+        b.push_pass(pass, compute.labels.get(i).cloned(), Some(&mut ids));
+        b.next_wave()?;
+    }
+    compute.merge_execution_into(&mut execution, &mut views, &ids, &[], &BTreeMap::new(), &compute.tables);
+    execution.ranges = buffer_ranges(&b.bundle, &views);
     prune_bundle_for_target(&mut b.bundle, &mut execution, &mut b.pass_labels, target, det_only, host_features)?;
     b.bundle.tables.extend(execution.table());
     Ok((b.bundle, b.pass_labels))
