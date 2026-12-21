@@ -2152,3 +2152,30 @@ logTables('leadproof',{...ascent83,...silhouette47},[
  ['Again',{},1.815,'FirstRise Flights LandingGrid'],
  ['Partial',{curtain:.61,sheet_lead:.77},2.976,'FirstRise Flights LandingGrid']
 ],'264x164')
+
+const energies84=[['Timing',0,0],['Lift',1,0],['Turn',0,1],['Together',1,1],['Half',.5,.5]]
+const springs84=[1.416,1.635,1.884,2.154,2.652,3.058]
+const thrown84={...ascent83,mark_x:3.85,mark_y:9.852,yaw:-.68,sun:.65,height:32.28,eye_m:5.32,tripod_m:3.62,
+ altitude:.282,grain:.501,dust_path_m:41,focal_mm:41.72,foredune:.75,dune_shift:-5.41}
+const moved84={...thrown84,sheet_lift:.91,sheet_turn:.71}
+const arc84=t=>({height:37.1+16.53*(t-1.38),mark_x:5+4.75*(t-1.45),mark_y:12.57+14.7*Math.max(0,t-1.75)})
+plan('twinned',springs84.flatMap(t=>energies84.map(([label,sheet_lift,sheet_turn])=>[
+ t+' s   /   '+label,{...aerial83,height:39.124+17*(t-1.416),sheet_lift,sheet_turn},t])),'672x658')
+plan('frontage',springs84.flatMap(t=>energies84.map(([label,sheet_lift,sheet_turn])=>[
+ t+' s   /   '+label,{...thrown84,...arc84(t),sheet_lift,sheet_turn},t])),'857x537')
+plan('skate',swings83.flatMap(sheet_lift=>swings83.map(sheet_turn=>[
+ sheet_lift+' lift   /   '+sheet_turn+' turn',{...thrown84,...arc84(2.036),yaw:2.079,sun:1.58,altitude:.198,
+ sheet_lift,sheet_turn,stock:8},2.036])),'887x646')
+plan('yawing',[-2.41,-1.681,-.912,-.198,.57,1.355,2.021,2.785].flatMap(yaw=>[1.624,1.806,2.087,2.284,2.635].map(t=>[
+ t+' s   /   '+Math.round(57.296*yaw)+' deg',{...moved84,...arc84(t),yaw,sun:Math.atan2(Math.sin(yaw+.624),Math.cos(yaw+.624)),
+ altitude:.24,eye_m:6.36,tripod_m:4.37},t])),'827x493')
+logTables('impulseproof',{...ascent83,...silhouette47},[
+ ['Base',{},1.843,'FirstRise SandHistory Flights'],
+ ['Rise',{sheet_lift:1},1.794,'Flights'],
+ ['Slide',{sheet_turn:1},1.851,'Flights'],
+ ['Both',{sheet_lift:1,sheet_turn:1},2.336,'FirstRise Flights AirGrains LandingGrid'],
+ ['Plain',{sheet_lead:0,sheet_lift:1,sheet_turn:1},1.724,'FirstRise Flights'],
+ ['Partial',{sheet_turn:.91,sheet_lift:.73,curtain:.636},2.144,'Flights LandingGrid'],
+ ['Mixed',{curtain:.636},1.884,'Flights'],
+ ['Return',{sheet_lift:1,sheet_turn:1,yaw:2.442},1.541,'Flights LandingGrid']
+],'276x158')

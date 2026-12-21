@@ -29,7 +29,7 @@ fn ring_settings()->vec2f{return {{BANDS}}();}
 @compute @workgroup_size(64) fn survey(@builtin(global_invocation_id) id:vec3u){
     let mobility={{COATING}}();
     let dry=mobility.x*mobility.z<=0.;
-    if FlightStamp[9].x<.5 || FlightStamp[9].y<.5 || (dry && FlightStamp[27].x<=0.) {return;}
+    if FlightStamp[9].x<.5 || FlightStamp[9].y<.5 || (dry && all(FlightStamp[27].xyz<=vec3f(0.))) {return;}
     let i=id.x;
     // A dry hide still pushes the bank. Only the upper twelve rings
     // and the first two seconds of the survey enter that measurement.

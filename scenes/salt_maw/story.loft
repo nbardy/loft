@@ -327,7 +327,9 @@ param fines: f = 0.126 in 0..1
 fn sheet_launch() -> v4 { [curtain,throw_m,tear,fines] }
 # Couple release around the rim to its first crossing of the moving bed.
 param sheet_lead: f = 0 in 0..1
-fn surge() -> v4 { [sheet_lead,0,0,0] }
+param sheet_lift: f = 0 in 0..1
+param sheet_turn: f = 0 in 0..1
+fn surge() -> v4 { [sheet_lead,sheet_lift,sheet_turn,0] }
 # Portion of the curtain that breaks free and its terminal fall speed.
 param winnow: f = 0 in 0..1
 param settle_mps: f = 6.7 in 4..12
@@ -527,6 +529,7 @@ schedule Main {
   }
   pass launch_sand reads [FrameUniform,FlightStamp,BurrowSpine,SandHistory,SpringLag,Runnels,FirstRise] writes [Flights,LandingGrid] {
     dispatch("launch.wgsl","eject",2304,landing: "landing.wgsl",sheet: sheet_launch,fan: "fan.wgsl",release: "../../stdlib/physics/sand_release.wgsl",
+      impulse: "../../stdlib/physics/sand_impulse.wgsl",
       coating: coating,seed: "runnel_seed.wgsl",ride: "ride.wgsl",runoff: "../../stdlib/physics/sand_runoff.wgsl",
       separation: separation,disperse: "disperse.wgsl",drag: "../../stdlib/physics/sand_drag.wgsl",
       ballistic: "../../stdlib/physics/sand_curtain.wgsl",character: character,wear: erosion,form: build_form,valves: valves,stage: stage,dive: dive,

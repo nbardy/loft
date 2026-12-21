@@ -45,6 +45,7 @@ fn separation()->vec2f{return {{SEPARATION}}();}
 struct Launch { p:vec3f, v:vec3f, time:f32, kind:f32 }
 {{BALLISTIC}}
 {{RELEASE}}
+{{IMPULSE}}
 {{FAN}}
 fn from_vent(i:u32,start:f32,kind:f32)->Launch {
     let k=hash_u(i+191u);
@@ -175,7 +176,12 @@ fn from_impact(i:u32,t:f32)->Launch {
         if chosen<u32(round(coating().x*49152.)) {packet=from_skin(i,depart);}
         else {packet=from_mantle(i,depart);}
     }
-    else if !little && rnd(i+255103u)<front.x {packet=from_sheet(i,depart,q,front);}
+    else if !little && rnd(i+255103u)<front.x {
+        packet=from_sheet(i,depart,q,front);
+        if any(FlightStamp[27].yz>vec2f(0.)) {
+            packet.v=project_sheet(i,packet,front,FlightStamp[27].yz);
+        }
+    }
     else {packet=from_vent(i,depart,0.);}
     let release=split_age(i,packet.kind,packet.v.y);
     let hit=impact(packet.p,packet.v,drift,packet.time,release);

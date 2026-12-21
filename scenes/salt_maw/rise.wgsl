@@ -15,7 +15,7 @@ fn signed_gap(p:vec3f,t:f32)->f32 {
     if FlightStamp[9].x<.5 {return;}
     let i=id.x;
     Outcrop[i]=Crossing();
-    if FlightStamp[9].y<.5 || FlightStamp[27].x<=0. {return;}
+    if FlightStamp[9].y<.5 || all(FlightStamp[27].xyz<=vec3f(0.)) {return;}
     let first=52u*96u+i;
     var a=RunoffSurface[first].xyz;
     var low=signed_gap(a,1.);

@@ -6,7 +6,7 @@ struct Crossing { p:vec4f, d:vec4f }
     if FlightStamp[9].x<.5 {return;}
     let i=id.x;
     FirstRise[i]=vec4f(0.);
-    if FlightStamp[9].y<.5 || FlightStamp[27].x<=0. {return;}
+    if FlightStamp[9].y<.5 || all(FlightStamp[27].xyz<=vec3f(0.)) {return;}
     let a=6.28318530718*(f32(i)+.5)/384.;
     let axis=vec2f(cos(a),sin(a));
     var sum=vec4f(0.);

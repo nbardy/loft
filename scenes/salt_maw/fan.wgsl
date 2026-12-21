@@ -53,3 +53,30 @@ fn from_sheet(i:u32,start:f32,phase:f32,front:vec4f)->Launch {
     let limit=u32(round(separation().x*49152.));
     return Launch(p,vec3f(horizontal.x,v.y,horizontal.y),start,select(4.,5.,release_rank(i)<limit));
 }
+fn project_sheet(i:u32,source:Launch,front:vec4f,response:vec2f)->vec3f {
+    let j=i%384u;
+    let partner=(j+192u)%384u;
+    let local=FirstRise[j];
+    let far_side=FirstRise[partner];
+    if local.w<=0. {return source.v;}
+    // Evaluate both sides against one direction. Recomputing the
+    // antipode by adding pi would perturb the pressure ratio.
+    let theta=TAU*(f32(j%192u)+.5)/384.;
+    let n=select(1.,-1.,j>=192u)*vec2f(cos(theta),sin(theta));
+    let other=384u*(i/384u)+partner;
+    var velocity=source.v;
+    if response.x>0. && far_side.w>0. && rnd(other+255103u)<front.x {
+        let u=(f32(sheet_rank(other))+.5)/49152.;
+        let phase=.5-sin(asin(1.-2.*u)/3.);
+        let opposing=from_sheet(other,source.time,phase,front).v.y;
+        let closing=vec2f(dot(local.xz,n),-dot(far_side.xz,n))+.48*vec2f(local.y,far_side.y);
+        velocity.y=shared_rise(vec2f(source.v.y,opposing),closing,4.,response.x);
+    }
+    if response.y>0. {
+        let speed=dot(local.xz,vec2f(-n.y,n.x));
+        let arc=response.y*atan2(speed,max(3.,.46*local.y));
+        let planar=deflected_throw(source.v.xz,n,arc,1.29);
+        velocity=vec3f(planar.x,velocity.y,planar.y);
+    }
+    return velocity;
+}
