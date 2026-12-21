@@ -13,7 +13,7 @@ struct Node { pos:vec4f, uv:vec4f }
     let h=settings.y;
     let edge=min(vec2f(column.xz)+.5,vec2f(LOW_CELLS.xz-column.xz)-.5);
     let taper=smoothstep(0.,6.,min(edge.x,edge.y));
-    let t=select(6.,clamp(frame.eye.w,0.,13.),{{STAGE}}().x>.5);
+    let t=select(6.,clamp(frame.eye.w,0.,53.),{{STAGE}}().x>.5);
     let wind={{WEATHER}}().xy;
     let along=select(vec2f(1.,0.),wind/max(.001,length(wind)),length(wind)>.001);
     let forward=dot(centre.xz-wind*t,along);

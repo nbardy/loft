@@ -5,6 +5,7 @@ struct Ejection { start:vec4f, velocity:vec4f, record:vec4f }
 @group(1) @binding(2) var<storage,read_write> CrumbMotes:array<Mote>;
 @group(1) @binding(3) var<storage,read> Flakes:array<Ejection>;
 @group(1) @binding(4) var<storage,read> SandHistory:array<vec2f>;
+@group(1) @binding(5) var<storage,read> Rain:array<vec4f>;
 fn plume()->vec4f {return {{PLUME}}();}
 fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
 {{GRID}}
@@ -22,11 +23,13 @@ fn add_cloud(cell:u32,units:u32){
 @compute @workgroup_size(128) fn spray(@builtin(global_invocation_id) id:vec3u){
     let i=id.x;
     CrumbMotes[i]=Mote(vec4f(0),vec4f(0));
-    let t=frame.eye.w;
-    if t<=7.25 || t>13. || {{LAYER}}().y<=0. || {{STAGE}}().y<=0. {return;}
+    let t=min(frame.eye.w,53.);
+    if t<=7.25 || {{LAYER}}().y<=0. || {{STAGE}}().y<=0. {return;}
     let f=Flakes[i];
     let age=t-f.start.w;
-    if f.record.y<=0. || age<0. || (f.velocity.w>=0. && age>=f.velocity.w) {return;}
+    if f.record.y<=0. || age<0. {return;}
+    let duration=select(f.velocity.w,Rain[i].y,f.record.w<= -2.);
+    if duration>=0. && age>=duration {return;}
     let climate={{WEATHER}}();
     let wind=vec3f(climate.x,0,climate.y);
     let relax=vec2f(0,f.record.z);

@@ -40,6 +40,8 @@ fn ring_settings()->vec2f{return {{BANDS}}();}
 @group(1) @binding(5) var<storage,read> Tension:array<f32>;
 {{MEMBRANE}}
 {{SETTLE}}
+@group(1) @binding(6) var<storage,read> LateBed:array<vec2f>;
+{{AFTER}}
 {{PLANT}}
 @compute @workgroup_size(64) fn sculpt(@builtin(global_invocation_id) id:vec3u) {
     let i=id.x;
@@ -52,7 +54,7 @@ fn ring_settings()->vec2f{return {{BANDS}}();}
         let grid=vec2f(f32(j%257u)-128.,f32(j/257u)-96.);
         let country={{COUNTRY}}();
         let ground=desert_position(grid,country);
-        let change=displacement(ground,event_time());
+        let change=displacement(ground,event_time())+overburden(ground);
         let y=scenic_height(ground,sand_base(ground),country)+change.x;
         Shell[i]=Node(vec4f(ground.x,y,ground.y,3),vec4f(ground,change));
     } else {

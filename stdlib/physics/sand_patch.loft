@@ -10,7 +10,7 @@ pub schedule sand_patch(domain,controls,loads,library) {
   table(SandPatch,row: SandCell,capacity: 961536)
   table(SandKey,row: PatchStamp,capacity: 1)
   pass settle_patch reads [FrameUniform] writes [SandPatch,SandKey] {
-    dispatch("sand_patch.wgsl","settle",1,domain: domain,controls: controls,loads: loads,
+    dispatch("sand_patch.wgsl","settle",1,relax: "sand_relax.wgsl",domain: domain,controls: controls,loads: loads,
       library: library,source: "sand_fixed.wgsl",noise: "../noise/value3.wgsl")
   }
 }
@@ -22,7 +22,7 @@ pub schedule receiving_patch(domain,controls,loads,library,source,grid = Landing
   table(SandPatch,row: SandCell,capacity: 961536)
   table(SandKey,row: PatchStamp,capacity: 1)
   pass settle_patch reads [FrameUniform,grid,stamp] writes [SandPatch,SandKey] {
-    dispatch("sand_patch.wgsl","settle",1,domain: domain,controls: controls,loads: loads,
+    dispatch("sand_patch.wgsl","settle",1,relax: "sand_relax.wgsl",domain: domain,controls: controls,loads: loads,
       library: library,source: source,noise: "../noise/value3.wgsl")
   }
 }

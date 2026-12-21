@@ -1580,3 +1580,21 @@ plan('skyfall',lift62.flatMap(t=>[.116,.278,.64,1.25].map(dry_s=>[
  t+' s   /   '+dry_s+' s',{...face62,cloud_view:20,grain:0,diffusion:0,dry_s},t])),'846x519')
 plan('trawl',[10.363,10.635,10.942,11.261,11.644,12.103].flatMap(t=>[-2.38,-2.038,-1.712,-1.34,-.857].map(yaw=>[
  t+' s   /   '+Math.round(57.296*yaw)+' deg',{...face62,stock:8,eye_m:3.49,yaw,sun:1.275,height:32.31,focal_mm:38.86,rise:.312},t])),'860x534')
+
+logTables('rainproof',{...face62,rays:2,reflection_rays:2,grain:0,diffusion:0},[
+ ['Main',{},13,'Flakes SandPatch Rain LateGrid LateBed CrumbMotes Shell FilmState'],
+ ['Later',{},15.17,'CrumbMotes'],['Falling',{},18.881,'CrumbMotes'],['Long',{},23.77,'CrumbMotes'],
+ ['End',{},53,'CrumbMotes Shell FilmState'],
+ ['Slow',{dry_s:6},53,'Rain Flakes'],
+ ['Dive',{action:3},53,'Rain LateGrid LateBed'],
+ ['Again',{},17.4,'LateGrid LateBed Rain']
+],'361x217')
+const drops63=[13,13.74,14.54,15.59,16.89,18.73,21.138,26.14]
+const sand63={...face62,stock:7,closeup:2,pan:-.083,rise:.296,sun:1.374,height:31.83,focal_mm:32.51,eye_m:1.72,shutter:.033,grain:.376}
+plan('return',drops63.flatMap(t=>[-2.24,-1.783,-1.212,-.723].map(yaw=>[
+ t+' s   /   '+Math.round(57.296*yaw)+' deg',{...sand63,yaw},t])),'956x553')
+plan('drifting',drops63.flatMap(t=>[[-3.9,-1.37],[-.4,.31],[2.99,1.194],[6.37,2.24]].map(([wind_x,wind_z])=>[
+ t+' s   /   '+wind_x+' m/s',{...sand63,yaw:-.785,wind_x,wind_z,cloud_view:20,diffusion:0,grain:0},t])),'792x513')
+plan('remains',[[13,.33],[13.34,.33],[13.96,.33],[14.587,.33],[16.78,.33],[18.35,.33],[23.77,.33],[25.56,2.58]].flatMap(([t,dry_s])=>
+ [0,11,22,40].map(cake_mm=>[t+' s   /   '+(cake_mm?cake_mm+' mm':'Bare'),{...sand63,yaw:-1.28,eye_m:1.68,height:18.4,
+ focal_mm:38,rise:.14,cake_mm,stock:8,dry_s,sun:.82,grain_mm:14,shutter:.026,glint:1.49},t])),'871x506')

@@ -80,10 +80,16 @@ fn contact_time(p:vec3f,v:vec3f,t:f32,wind:vec3f,tau:f32)->f32 {
     let t=knot+release_time(receipt.z,r,{{LAYER}}().z);
     let tau=.232+.891*rnd(k+3u);
     var flight=Ejection(vec4f(0,0,0,t),vec4f(0),vec4f(receipt.x,f32(units),tau,-3));
-    if t>=13. {Flakes[i]=flight;return;}
     let origin=vec2f(f32(address%240u),320.+f32(address/240u));
     let uv=origin+.94*(vec2f(rnd(k+1u),rnd(k+2u))-.5);
     let chart=vec2f(240.*fract(uv.x/240.),uv.y);
+    if t>=13. {
+        // The ring has stopped. Use its final position even for grains
+        // with a residence time longer than the camera performance.
+        flight.start=vec4f(origin_at(chart,312u),t);
+        Flakes[i]=flight;
+        return;
+    }
     let tick=u32(t*24.);
     let a=origin_at(chart,tick);
     let b=origin_at(chart,tick+1u);

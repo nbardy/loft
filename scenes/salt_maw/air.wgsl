@@ -211,7 +211,7 @@ fn impression(uv:vec2f,t:f32)->vec4f {
     }
     let load={{WIND}}().y*st.y*st.z;
     var drift=0.;
-    if load>0. {drift=load*crest_dust(eye,ray,distance_m,t,{{COUNTRY}}(),{{WEATHER}}().xy);}
+    if load>0. {drift=load*crest_dust(eye,ray,distance_m,select(t,min(53.,frame.eye.w),frame.eye.w>13. && st.x>.5),{{COUNTRY}}(),{{WEATHER}}().xy);}
     let deposit=textureLoad(GrainLayer,ix,0);
     let denom=max(1e-7,deposit.w);
     let grain_alpha=1.-exp(-deposit.w);
@@ -272,7 +272,8 @@ fn impression(uv:vec2f,t:f32)->vec4f {
             end=min(distance_m,min(hi.x,min(hi.y,hi.z)));
         }
         let active_event=st.x>.5 && t>.94 && t<spray_end({{INTAKE}}().x)+.5;
-        let has_grains=active_event && clouds.x>0. && t<spray_end({{INTAKE}}().x);
+        let shedding={{CAPTURE}}().y>0. && !diving() && st.x>.5 && frame.eye.w>10.9;
+        let has_grains=clouds.x>0. && (shedding || (active_event && t<spray_end({{INTAKE}}().x)));
         let local=!diving() && has_grains && t>=7.03 && t<=select(10.84,12.44,{{INTAKE}}().x>0.);
         var steps=select(select(40u,72u,has_grains),116u,local);
         if have_low && !local {

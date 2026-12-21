@@ -342,3 +342,4 @@ board glazegrit 322 "Turning the card" "The high tongue, a smaller valve and a s
 board shed 323 "What comes off the lip" "Move from a clean withdrawal through three thicknesses of sand retained in the fold. Look under the tip where clumps that travelled up with the flesh turn and hang in the air." 4 967 561
 board skyfall 324 "The split at the apex" "Blue is travelling upwards and amber is falling. A slow drying time carries more of the material higher up the arch before letting it go." 4 846 519
 board trawl 325 "Looking up into a shower" "Walk from the sunward edge around the hanging lip until the shower is visible against the body. At the end of the pull see where the wind takes the lighter grains." 5 860 534
+board drifting 326 "Crosswind after the pull" "After thirteen seconds the body stays still. The wind keeps blowing and grains continue coming off the jaw. Compare four crosswinds through the end of this shower." 4 792 513

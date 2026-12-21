@@ -33,8 +33,8 @@ fn deposited(i:u32,t:f32,duration:f32)->vec4f {
 @compute @workgroup_size(128) fn expose(@builtin(global_invocation_id) id:vec3u){
     let i=id.x;
     if i>=150721u {return;}
-    let t=clamp(frame.eye.w,0.,13.);
+    let t=clamp(frame.eye.w,0.,53.);
     let drying={{DRYING}}();
     if drying>0. {FilmState[i]=deposited(i,t,drying);}
-    else {FilmState[i]=trace_at(i,t);}
+    else {FilmState[i]=trace_at(i,min(t,13.));}
 }
