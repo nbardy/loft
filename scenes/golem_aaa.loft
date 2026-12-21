@@ -1,0 +1,562 @@
+# The Moss-Shaggy Bog Golem. +Z faces the viewer. The dais top is y = 0.
+use stdlib::sdf::solid::{sphere, ellipsoid, round_box, capsule, smin, smax, ssub}
+use stdlib::materials::bsdf::{ggx, ggx_bump, lambert, coat, emit_lobe}
+use stdlib::lighting::lookdev::{lookdev_shade}
+use stdlib::noise::value::{vnoise, fbm2}
+use stdlib::field::field::{vol_build_live, vol_cast_shadow, vol_draw_custom_v2, VolHairLockRow}
+
+# The sun direction is resolved with the shadow camera. The other controls are live shading uniforms.
+param sun_x: f = -0.85 in -1.0..0.0
+param sun_y: f = 0.43 in 0.05..1.0
+param sun_z: f = 0.32 in -1.0..1.0
+param key_gain: f = 1.06 in 0.3..1.8
+param moss_tips: f = 0.80 in 0.0..1.5
+param root_wet: f = 0.84 in 0.0..1.0
+param sky_rim: f = 0.95 in 0.1..1.8
+param mist: f = 0.64 in 0.1..1.0
+fn mantle_look() -> v4 = v4(root_wet,moss_tips,key_gain,sky_rim)
+
+# Live art-direction controls preserve a matched reference at zero.
+param shoulder_soak: f = 0.76 in 0.0..1.0
+param limb_wear: f = 0.65 in 0.0..1.0
+param ember_gaze: f = 1.0 in 0.0..1.0
+fn shoulder_saturation() -> f = shoulder_soak
+
+# Orbit height also permits a low inspection of the underside of the jaw.
+param orbit_lift: f = 1.16 in -2.0..2.0
+param head_viz: f = 0.0 in 0.0..6.0
+param studio_defaults: f = 1.0 in 0.0..1.0
+fn saved_tables() -> f = studio_defaults
+struct SessionFlag { done: u, }
+
+param brow_proj: f = 0.015 in -0.05..0.10
+param jaw_drop: f = 0.0 in -0.06..0.12
+
+# A split lintel, wide nasal keel and sorrowfully falling outer corners.
+# The right temple sits lower and further back than the left.
+fn head_field(q: p3@World) -> f {
+  let v = q - [-0.06, 2.08, 0.73]@World
+  let x = v.x + 0.067 * v.y
+  let y = v.y - 0.067 * v.x
+  let z = v.z - 0.085 * v.x
+  let a = sqrt(x*x + 0.0003)
+  let cr = ellipsoid(v3(x, y-0.10, z+0.02)@World, [0.55,0.55,0.44])
+  let forehead = smax(cr, y*0.66+z*0.75-0.49, 0.04)
+  let skull = smax(forehead, a*0.88+z*0.47-0.506, 0.045)
+  let jaw = ellipsoid(v3(x, y+0.24+jaw_drop, z-0.105)@World, [0.425,0.30,0.35])
+  let chin = smax(jaw, 0.86*z-0.49*y-0.52,0.036)
+  let brow_p = v3(a-0.235, y-0.255+0.26*a, z-0.333+0.32*a-brow_proj)@World
+  let brow0 = round_box(brow_p,[0.253,0.116,0.178],0.074)
+  let brow = smax(brow0,0.54*y+0.82*z+0.23*a-0.516-brow_proj,0.025)
+  let cheek_p = v3(a-0.336-0.25*y, y+0.062-0.29*(a-0.32), z-0.290+0.55*(a-0.32))@World
+  let cheek0 = round_box(cheek_p,[0.140,0.158,0.132],0.061)
+  let cheek = smax(cheek0,0.52*a+0.79*z-0.28*y-0.496,0.025)
+  let bridge_p = v3(x, y+0.007, z-0.387+0.18*y)@World
+  let keel = smax(round_box(bridge_p,[0.107,0.220,0.149],0.071),0.65*a+0.75*z-0.417,0.017)
+  let foot = ellipsoid(v3(a-0.091,y+0.116,z-0.408)@World,[0.070,0.063,0.092])
+  let cleft = ellipsoid(v3(a-0.113,y+0.144,z-0.47)@World,[0.037,0.028,0.036])
+  let bridge = ssub(smin(keel,foot,0.020),cleft,0.008)
+  let temple = smin(smin(skull,chin,0.075),cheek,0.038)
+  let pocket = ellipsoid(v3(a-0.237, y-0.065+0.15*(a-0.237), z-0.401)@World,[0.174,0.101,0.180])
+  let face = smin(smin(ssub(temple,pocket,0.035),brow,0.036),bridge,0.045)
+  let mouth = ellipsoid(v3(x,y+0.279+0.32*x*x,z-0.442)@World,[0.307,0.023,0.085])
+  let lip = smax(face,-mouth,0.012)
+  let crown_split = max(abs(x+0.19*y-0.076)-0.012, max(0.33-y,0.17-z))
+  # The cheek hinge is picked onto the finished planes in VolSculptOps.
+  smax(lip,-crown_split,0.009)
+}
+
+# Chlorite bedding and mineral grain continue in world space from the face onto the limb slabs.
+fn basalt_color(p: rgb,n: rgb,base: rgb,lichen: f) -> rgb {
+  let fold = fbm2(p*2.7+[2.0,4.1,7.8])
+  let grain = vnoise(p*87.0)
+  let beds = p.y*5.8+p.x*1.47+p.z*0.79+fold*0.63
+  let lamina = 1.0-smoothstep(0.014,0.11,abs(fract(beds)-0.51))
+  let fine = vnoise([p.x*38.0+p.z*10.0,p.y*67.0,p.z*33.0])
+  let stone = base*(0.67+0.57*fold+0.25*grain)*(1.0-0.38*lamina*smoothstep(0.30,0.68,fold))
+  let mica = smoothstep(0.72,0.90,grain)*smoothstep(0.53,0.76,fine)
+  let patch = fbm2(p*7.1+16.0*rgb(0.68))
+  let island = smoothstep(0.51,0.68,0.70*patch+0.30*fine+0.11*n.y)*smoothstep(-0.2,0.61,n.y)*lichen
+  mix(stone+[0.076,0.090,0.087]*mica,mix([0.051,0.073,0.044],[0.153,0.165,0.091],grain),island)
+}
+
+fn stone_tilt(p: rgb,n: rgb) -> rgb {
+  let g = v3(vnoise(p*35.0+[8.3,4.7,2.1])-0.5,vnoise(p*52.0)-0.5,vnoise(p*41.0+[3.9,8.1,15.0])-0.5)
+  (g-n*dot(n,g))*0.24
+}
+
+fn head_color(p: rgb,n: rgb,v: rgb,sun: rgb,geom: v4,d1: rgb,sh: v4) -> rgb {
+  let m = normalize(n+stone_tilt(p,n)*0.77)
+  let light = max(dot(m,sun),0.0)*sh.z
+  let fill = (0.55+0.45*m.y)*sh.x
+  let oxide = fbm2(p*8.1)
+  let cavity = smoothstep(0.04,0.54,geom.z)
+  let lip = smoothstep(3.0,21.0,geom.x)*smoothstep(0.36,0.75,oxide)
+  let thin = smoothstep(0.10,0.60,geom.w)
+  let wet = clamp(0.22+0.64*cavity+0.32*(1.0-oxide),0.0,1.0)*root_wet
+  let slate = basalt_color(p,n,mix([0.100,0.136,0.150],[0.174,0.175,0.150],oxide),0.34)
+  let orbit = abs(abs(p.x+0.06)-0.235)
+  let socket = exp(-40.0*orbit*orbit-185.0*(p.y-2.15)*(p.y-2.15))*smoothstep(0.92,1.11,p.z)
+  let chin_edge = 1.570+0.232*exp(-170.0*(p.x+0.401)*(p.x+0.401))+0.151*exp(-140.0*(p.x-0.235)*(p.x-0.235))
+  let peat = (1.0-smoothstep(chin_edge-0.035,chin_edge+0.046+0.067*(oxide-0.5),p.y))*smoothstep(0.72,0.89,p.z)
+  let stone = mix(slate,[0.037,0.045,0.035],peat*0.80)*(1.0-0.57*cavity)*(1.0-0.31*socket)*(1.0-0.33*wet)+[0.057,0.066,0.058]*lip
+  let hv = normalize(v+sun)
+  let spec = pow(max(dot(m,hv),0.0001),mix(13.0,82.0,wet))*(0.012+0.087*wet)*sh.z*smoothstep(0.0,0.23,dot(n,sun))
+  let back = max(dot(m,normalize([0.46,0.45,-0.78])),0.0)
+  let eye_heat = exp(-150.0*orbit*orbit-360.0*(p.y-2.15)*(p.y-2.15))*smoothstep(0.86,1.04,p.z)
+  let beauty = stone*([2.35,1.54,0.89]*key_gain*light+[0.24,0.41,0.65]*fill+[0.125,0.115,0.10]+[0.15,0.28,0.43]*back*sky_rim)+[0.92,0.76,0.54]*spec+[0.086,0.024,0.002]*eye_heat*(0.38+0.62*thin)
+  # The ember illuminates nearby inward-facing stone, strongest on the lower socket rim.
+  let eye_x = mix(-0.296,0.179,smoothstep(-0.08,0.05,p.x))
+  let eye_center = v3(eye_x,mix(2.128,2.162,smoothstep(-0.08,0.05,p.x)),mix(1.093,1.133,smoothstep(-0.08,0.05,p.x)))
+  let to_ember = eye_center-p
+  let separation = length(to_ember)
+  let incident = max(dot(n,to_ember/max(separation,0.001)),0.0)
+  let return_light = exp(-115.0*separation*separation)*incident*(0.52+0.48*(1.0-smoothstep(-0.015,0.055,p.y-eye_center.y)))
+  let cap = smoothstep(2.16,2.41,p.y)*smoothstep(0.80,1.04,p.z)
+  let lit_face = beauty*mix([1.0,1.0,1.0],[0.69,0.77,0.85],cap)*(1.0-0.18*socket)+[0.087,0.031,0.006]*return_light
+  if head_viz < 1.5 { return mix(beauty,lit_face,ember_gaze) }
+  let lit = 0.47+0.53*light
+  if head_viz < 3.0 {
+    let h = clamp(geom.x*0.072,-1.0,1.0)
+    return mix(mix([0.14,0.17,0.19],[0.06,0.43,0.71],max(-h,0.0)),[0.91,0.54,0.12],max(h,0.0))*lit
+  }
+  if head_viz < 5.0 {
+    let streak = 0.5+0.5*cos(dot(p,d1)*98.0)
+    return mix([0.045,0.15,0.20],mix([0.15,0.55,0.58],[0.85,0.52,0.15],abs(d1.y)),streak)*lit
+  }
+  let delta = clamp(sh.w/0.038,-1.0,1.0)
+  mix(mix([0.24,0.25,0.25],[0.02,0.61,0.86],max(-delta,0.0)),[0.97,0.46,0.055],max(delta,0.0))*lit
+}
+
+# Support planes bevel the basalt. Each plane has a unit normal in world space,
+# including those on very flat finger and shoulder fragments.
+fn slab(p: rgb, axis: rgb, k: f) -> f {
+  let l = max(length(axis),0.00001)
+  abs(dot(p,axis/l))-k/l
+}
+
+# Distance between the two leading support planes on a slab. Abrasion follows their intersection.
+fn edge_exposure(local: rgb,radii: rgb) -> f = wgsl(local: rgb,radii: rgb) -> f {
+  let planes = array<vec4f,11>(vec4f(1.,0.,0.,.94),vec4f(0.,1.,0.,.92),vec4f(0.,0.,1.,.94),
+    vec4f(1.,.63,0.,1.15),vec4f(1.,-.94,0.,1.33),vec4f(0.,1.,.78,1.18),vec4f(0.,1.,-.88,1.27),
+    vec4f(1.,0.,.85,1.25),vec4f(1.,0.,-.75,1.19),vec4f(.86,1.,1.,1.55),vec4f(1.,-.82,.89,1.54));
+  let rel = local / radii;
+  var first = -1.e4;
+  var second = -1.e4;
+  for (var i=0u;i<11u;i++) {
+    let a=planes[i];
+    let d=(abs(dot(a.xyz,rel))-a.w)/length(a.xyz/radii);
+    second=max(second,min(first,d));
+    first=max(first,d);
+  }
+  let width=clamp(min(min(radii.x,radii.y),radii.z)*.105,.008,.032);
+  return 1.-smoothstep(width*.30,width*2.1,first-second);
+}
+
+kind Basalt @World (at: p3@World, axis: rgb, rx: f > 0, ry: f > 0, rz: f > 0, tone: f) {
+  trace(q) {
+    let p = q-at
+    let uy = normalize(axis)
+    let uz = normalize(cross([1,0,0],uy))
+    let ux = cross(uy,uz)
+    let a = ux/rx
+    let b = uy/ry
+    let c = uz/rz
+    let k = min(rx,min(ry,rz))*0.13
+    let flat = max(slab(p.xyz,a,0.94),max(slab(p.xyz,b,0.92),slab(p.xyz,c,0.94)))
+    let chamfer = max(max(slab(p.xyz,a+0.63*b,1.15),slab(p.xyz,a-0.94*b,1.33)),max(slab(p.xyz,b+0.78*c,1.18),slab(p.xyz,b-0.88*c,1.27)))
+    let flanks = max(slab(p.xyz,a+0.85*c,1.25),slab(p.xyz,a-0.75*c,1.19))
+    let corners = max(slab(p.xyz,0.86*a+b+c,1.55),slab(p.xyz,a-0.82*b+0.89*c,1.54))
+    let radial = sphere(p,1.20*max(rx,max(ry,rz)))
+    max(radial,smax(smax(flat,chamfer,k),smax(flanks,corners,k),k))
+  }
+  material(q,n) {
+    let c = mix([0.046,0.068,0.074],[0.233,0.242,0.217],tone)
+    let moss = smoothstep(0.49,0.9,n.y)*(0.25+0.40*tone)
+    let damp = root_wet*smoothstep(0.26,0.79,fbm2(q.xyz*4.6)+0.12*(1.0-n.y))
+    let basalt = basalt_color(q.xyz,n.xyz,mix(c,[0.119,0.139,0.080],moss),0.72)
+    let limb = smoothstep(0.86,1.12,abs(at.x))*(1.0-smoothstep(1.60,2.12,at.y))*limb_wear
+    let uy = normalize(axis)
+    let uz = normalize(cross([1,0,0],uy))
+    let ux = cross(uy,uz)
+    let site = q-at
+    let rel = v3(dot(site.xyz,ux),dot(site.xyz,uy),dot(site.xyz,uz))
+    let edge = edge_exposure(rel,v3(rx,ry,rz))
+    let bedding = fbm2(q.xyz*5.8+[2.71,7.53,4.82])
+    let exposed = edge*smoothstep(0.32,0.72,bedding+0.15*n.y)*smoothstep(-0.36,0.65,n.y)
+    let oldstone = basalt*(1.0-0.35*damp)
+    let rind = oldstone*mix([0.25,0.32,0.41],[0.48,0.54,0.56],bedding)
+    let pigment = mix(rind,oldstone*[0.84,0.88,0.89]+[0.018,0.022,0.021],exposed)
+    let rough = mix(0.88-0.43*damp,0.82-0.22*exposed,limb)
+    ggx_bump(mix(oldstone,pigment,limb),rough,0.01,stone_tilt(q.xyz,n.xyz))
+  }
+}
+
+# Signed clearance to the crooked lid. The same rim occludes light where it meets the bulb.
+fn ember_lid(p: rgb,tilt: f) -> f {
+  let side = clamp(abs(p.x)/0.110,0.0,1.0)
+  let opening = mix(0.033,0.050-0.004*smoothstep(-0.07,0.07,tilt)-0.031*side*side,ember_gaze)
+  let lid = 0.983*p.y+tilt*p.x+(0.003+0.004*side*side)*ember_gaze
+  abs(lid)-opening
+}
+
+kind Ember @World (at: p3@World, tilt: f) {
+  trace(q) {
+    let p = q-at
+    let bulb = ellipsoid(p,[0.111,0.065,0.081])
+    let cut = ember_lid(p.xyz,tilt)
+    # Keep the analytic bulb as the enclosing bound when the live lid blends two intersections.
+    max(bulb,mix(cut,smax(bulb,cut,0.009),ember_gaze))
+  }
+  material(q,n) {
+    let p = q-at
+    let u = p.x/0.056
+    let v = p.y/0.048
+    let r = sqrt(u*u+v*v)
+    let fire = 1.0-smoothstep(0.42,1.24,r)
+    let pupil = 1.0-smoothstep(0.68,1.0,length([(u+0.09)*3.7,(v+0.03)*1.65]))
+    let spark = 1.0-smoothstep(0.04,0.24,length([u+0.32,v-0.29]))
+    let spoke = 0.86+0.14*sin(atan2(v,u)*13.0+4.0*r+2.8*vnoise(p.xyz*45.0))
+    let bell = smoothstep(0.04,0.53,r)*(1.0-smoothstep(0.69,1.31,r))
+    let lit = (0.63*fire+0.66*spoke*bell)*(1.0-0.94*pupil)
+    let old_fire = [0.026,0.008,0.002]+[1.26,0.423,0.040]*lit+[0.91,0.69,0.31]*spark
+    # Both eyes turn toward the windward hand. A quiet, near-black pupil is seated in translucent amber.
+    let ex = (p.x+0.023)/0.073
+    let ey = (p.y+0.010)/0.061
+    let rr = sqrt(ex*ex+ey*ey)
+    let iris = 1.0-smoothstep(0.79,1.10,rr)
+    let pupil_mask = 1.0-smoothstep(0.28,0.37,sqrt(ex*ex+ey*ey*0.78))
+    let fiber = 0.87+0.13*sin(atan2(ey,ex)*17.0+3.6*rr+2.7*vnoise(p.xyz*46.0))
+    let lower = 1.0-smoothstep(-0.47,0.47,ey)
+    let collar = exp(-24.0*(rr-0.57)*(rr-0.57))
+    let crescent = collar*smoothstep(-0.10,0.65,-ey+0.36*ex)
+    let honey = mix([0.34,0.097,0.014],[1.04,0.44,0.069],lower)*fiber+[0.54,0.38,0.105]*crescent
+    let limbus = mix([0.020,0.010,0.005],[0.135,0.044,0.009],exp(-3.2*rr*rr))
+    let iris_col = mix(mix(limbus,honey,iris),[0.007,0.005,0.004],pupil_mask)
+    let glint = exp(-88.0*((ex+0.26)*(ex+0.26)+(ey-0.22)*(ey-0.22)))
+    let visibility = 1.0-0.18*smoothstep(-0.07,0.07,tilt)
+    let rim = smoothstep(0.0,0.013,-ember_lid(p.xyz,tilt))
+    let amber = mix(limbus*0.54,iris_col+[0.76,0.77,0.66]*glint,rim)*visibility
+    ggx([0.036,0.022,0.014],0.31,0.0)+emit_lobe(mix(old_fire,amber,ember_gaze))
+  }
+}
+
+fn fork_mark(p: p3@World, x: f, z: f, y: f) -> f {
+  let base = [x,y,z]@World
+  let stem = capsule(p,base+[0,-0.067,0],base+[0.008,0.078,0],0.017)
+  let left = capsule(p,base+[0,0.008,0],base+[-0.065,0.061,0],0.015)
+  let right = capsule(p,base+[0.004,0.038,0],base+[0.062,0.095,0],0.015)
+  min(stem,min(left,right))
+}
+
+kind Dais @World (at: p3@World) {
+  trace(q) {
+    let v = q-at
+    let x = v.x
+    let z = v.z
+    let rim = max(abs(x)-2.23,max(abs(z)-1.46,max(abs(0.49*x+0.87*z)-1.72,max(abs(-0.53*x+0.84*z)-1.70,abs(0.87*x-0.49*z)-2.09))))
+    let top = smax(rim,abs(v.y+0.142)-0.14,0.095)
+    let lower = smax(rim+0.115,abs(v.y+0.354)-0.078,0.07)
+    let course = min(top,lower)
+    let crack = abs(0.91*x-0.29*z+0.32+0.067*abs(z-0.87))-0.020
+    let fracture = max(crack,-v.y-0.30)
+    let cracks = min(fracture,max(abs(0.52*x+0.78*z-0.63)-0.012,0.08-x))
+    let rune = min(fork_mark(q,-0.77,1.461,-0.149),min(fork_mark(q,0.01,1.461,-0.149),fork_mark(q,0.72,1.461,-0.149)))
+    max(round_box(v-[0,-0.215,0],[2.235,0.22,1.465],0.002),max(course,-min(cracks,rune)))
+  }
+  material(q,n) {
+    let bed = mix([0.085,0.092,0.091],[0.17,0.187,0.099],smoothstep(0.45,0.84,n.y))
+    let stone = basalt_color(q.xyz,n.xyz,bed*0.85,1.0)
+    let ring = length([q.x*0.86,q.z])
+    let line = min(abs(ring-1.12),abs(ring-1.19))
+    let lost = smoothstep(0.28,0.60,fbm2(q.xyz*8.0))
+    let incise = (1.0-smoothstep(0.012,0.028,line))*lost*smoothstep(0.5,0.82,n.y)
+    let damp = smoothstep(0.38,0.78,fbm2(q.xyz*4.4)+0.11*n.y)*root_wet
+    lambert(stone*(1.0-0.27*damp)*(1.0-0.68*incise))+coat(0.09+0.15*damp,0.81-0.12*damp)
+  }
+}
+
+# The low bank is evaluated at the world-space waterline; the shadow stays under the stone through the orbit.
+fn camera_origin() -> rgb = wgsl() -> rgb { return frame.eye.xyz; }
+fn highlands(d: rgb,sun: rgb) -> rgb {
+  let h = d.y
+  let horizon = atan2(d.x,d.z)
+  let far = 0.040+0.040*sin(5.0*horizon+0.71)+0.034*sin(10.0*horizon-0.40)+0.009*sin(horizon*28.0)+0.007*vnoise(d*48.0)
+  let near = -0.098+0.037*sin(6.0*horizon-1.72)+0.020*sin(15.0*horizon+0.41)
+  let crown = pow(max(1.0-abs(fract(horizon*113.0)*2.0-1.0),0.0001),1.85)*(0.002+0.006*vnoise(d*130.0))
+  let last_light = smoothstep(-0.52,0.82,dot(d,normalize([-0.64,0.06,-0.72])))
+  let band = exp(-6.7*abs(h-0.037))*last_light
+  let haze = mix([0.081,0.155,0.208],[0.210,0.243,0.283],last_light)+[0.163,0.060,0.017]*band
+  let sky = mix(haze,[0.032,0.064,0.116],smoothstep(0.02,0.48,h))
+  let veil = fbm2(d*7.0+[9.0,5.1,6.0])
+  let distant = mix([0.052,0.095,0.137],haze,0.31+0.31*mist+0.07*veil)
+  let back = mix(distant,sky,smoothstep(far-0.011,far+0.011,h))
+  let mid = mix([0.049,0.092,0.119]+0.075*haze,back,smoothstep(near+crown-0.006,near+crown+0.006,h))
+  let fog = exp(-18.0*abs(h+0.136+0.030*(veil-0.5)))*(0.12+0.55*mist)
+  let atmosphere = mix(mid,haze,fog)
+  let eye = camera_origin()
+  let distance = (eye.y+0.425)/max(-h,0.001)
+  let w = eye+d*distance
+  let bank = sqrt(w.x*w.x*0.56+w.z*w.z)
+  let sand = fbm2([w.x*2.5,w.z*3.2,0.70])
+  let wet = smoothstep(0.28,0.68,sand)
+  let water = mix([0.045,0.071,0.073],haze*0.55,0.41+0.20*wet)
+  let foot = 0.19+0.81*smoothstep(1.05,2.21,bank)
+  let dirt = mix([0.077,0.086,0.052],water,smoothstep(1.35,2.72,bank+0.62*sand))*foot
+  let ground = mix(dirt,atmosphere,smoothstep(4.0,14.0,distance))*(0.77+0.23*smoothstep(1.38,2.40,bank))
+  mix(atmosphere,ground,1.0-smoothstep(-0.16,-0.085,h))
+}
+
+# Compressed peat beneath the hanging locks. The beard narrows and curls back under its own weight.
+kind Undercoat @World (at: p3@World,rx: f > 0,ry: f > 0,rz: f > 0,hang: f) {
+  trace(q) {
+    let p = q-at
+    let pad = ellipsoid(p,[rx,ry,rz])
+    let left = dot(p.xyz,normalize([-1.0,-0.78*hang,0.12*hang]))-rx
+    let right = dot(p.xyz,normalize([1.0,-0.92*hang,0.0]))-rx*0.87
+    max(pad,max(left,right))
+  }
+  material(q,n) {
+    let p = q-at
+    let nap = fbm2([p.x*31.0,p.y*7.5,p.z*27.0])
+    let mottled = fbm2(q.xyz*5.0)
+    let olive = smoothstep(0.19,0.93,n.y+0.65*(mottled-0.5))
+    ggx(mix([0.036,0.035,0.025],[0.126,0.134,0.064],olive)*(0.62+0.76*nap),0.98,0.01)
+  }
+}
+
+kind Bolster @World (at: p3@World,r: f > 0) {
+  trace(q) {
+    let p = q-at
+    let c = ellipsoid(p,[r,0.28*r,0.76*r])
+    let knobs = smin(ellipsoid(p-[r*0.42,0.031,0.03],[0.58*r,0.24*r,0.48*r]),ellipsoid(p+[r*0.37,0.012,0.044],[0.55*r,0.25*r,0.64*r]),0.017)
+    min(c,knobs)
+  }
+  material(q,n) {
+    let nap = fbm2(q.xyz*26.0)
+    let grain = vnoise(q.xyz*84.0)
+    let crowns = smoothstep(0.40,0.67,nap*0.70+grain*0.30+0.08*n.y)
+    ggx_bump(mix([0.035,0.062,0.032],[0.170,0.194,0.073],crowns)*(0.65+0.35*max(n.y,0.0)),0.94,0.0,stone_tilt(q.xyz,n.xyz)*1.7)
+  }
+}
+
+kind Spore @World (at: p3@World,r: f > 0) {
+  trace(q) = sphere(q-at,r)
+  material(q,n) = emit_lobe([0.51,0.265,0.059])
+}
+
+# Traced hits store the ray length in Vis64.y. The light callback supplies the original unit view vector.
+# Recover its pixel before any shading-normal adjustment. Group 2 owns the analytic shadow bindings.
+fn traced_shadow(n: rgb,v: rgb) -> f = wgsl(n: rgb,v: rgb) -> f {
+  let ray_clip = frame.view_proj * vec4f(frame.eye.xyz-v,1.);
+  let ray_uv = ray_clip.xy / ray_clip.w * vec2f(.5,-.5) + .5;
+  let ip = clamp(vec2i(ray_uv * vec2f(frame.size.xy)),vec2i(0),vec2i(frame.size.xy)-1);
+  let p = frame.eye.xyz - v * bitcast<f32>(textureLoad(vis_tex,ip,0).y);
+  let px = vec2f(ip)+.5;
+  let sun = normalize(frame.sun.xyz);
+  let vox = 0.001;
+  let soft_r = 5.0;
+  if frame.cold.z == 0u || soft_r <= 0.001 {
+    return 1.0;
+  }
+  let nl = clamp(dot(n, sun), 0.0, 1.0);
+  let bias_n = max(frame.sun.w * mix(0.8, 1.8, 1.0 - nl), vox * 0.45);
+  let sun_off = vox * 0.20;
+  let q = frame.light_vp * vec4<f32>(p + n * bias_n + sun * sun_off, 1.0);
+  let uv = vec2<f32>(q.x * 0.5 + 0.5, 0.5 - q.y * 0.5);
+  if any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || q.z > 1.0 || q.z < 0.0 {
+    return 1.0;
+  }
+
+  // WGSL indexes columns first. Row 2 is the light's NDC-depth gradient in m^-1.
+  let dz_dm = length(vec3<f32>(frame.light_vp[0].z, frame.light_vp[1].z, frame.light_vp[2].z));
+  let bias_z_m = max(vox * 0.18, 0.0005);
+  let depth = q.z - bias_z_m * dz_dm;
+  let radius = soft_r / vec2<f32>(textureDimensions(shadow_tex));
+  let ign = fract(52.9829189 * fract(dot(px, vec2<f32>(0.06711056, 0.00583715))));
+  let ang0 = ign * 6.28318530718;
+  var s = 0.0;
+  for (var i = 0u; i < 16u; i++) {
+    let r = sqrt((f32(i) + 0.5) * 0.0625);
+    let th = f32(i) * 2.39996323 + ang0;
+    s += textureSampleCompareLevel(shadow_tex, shadow_smp, uv + vec2<f32>(cos(th), sin(th)) * r * radius, depth);
+  }
+  return s * 0.0625;
+}
+fn bog_light(b: Bsdf,n: rgb,v: rgb,sun: rgb,shadow: f,ao: f) -> rgb {
+  let direct = traced_shadow(n,v)
+  let main = lookdev_shade(b,n,v,sun,direct,ao,[4.65,3.02,1.74]*key_gain,[0.69,1.06,1.52],normalize([0.21,-0.17,0.96]),[0.41,0.37,0.31],[0.0,0.0,0.0],0.0,0.0)
+  let lift = eval_bsdf(b,n,normalize(v+n*max(0.08-dot(n,v),0.0)),normalize([0.46,0.45,-0.78]))
+  main+lift*[0.43,0.75,1.18]*sky_rim*ao
+}
+
+build {
+  emit Dais(at: [0,0,0]@World)
+  emit Ember(at: [-0.296,2.131,1.044]@World,tilt: -0.15)
+  emit Ember(at: [0.179,2.165,1.084]@World,tilt: 0.15)
+
+  # Pelvis, pitched spine, rib vault and the deep rear haunch.
+  emit Basalt(at: [0,0.92,-0.45]@World, axis: [0,1,0.12], rx: 0.66, ry: 0.65, rz: 0.7, tone: 0.27)
+  emit Basalt(at: [-0.04,1.8,-0.27]@World, axis: [-0.06,1,0.35], rx: 0.91, ry: 1.04, rz: 0.68, tone: 0.29)
+  emit Basalt(at: [-0.08,2.27,-0.33]@World, axis: [-0.13,1,0.15], rx: 1.09, ry: 0.63, rz: 0.79, tone: 0.4)
+  emit Basalt(at: [0.02,1.56,0.21]@World, axis: [0.12,1,-0.3], rx: 0.6, ry: 0.55, rz: 0.34, tone: 0.25)
+
+  # Broken standing stones along the withers. The tallest leans into the loaded shoulder.
+  emit Basalt(at: [-0.63,2.75,-0.39]@World, axis: [-0.33,1,-0.19], rx: 0.3, ry: 0.61, rz: 0.29, tone: 0.67)
+  emit Basalt(at: [-0.98,2.58,-0.44]@World, axis: [-0.47,1,-0.28], rx: 0.265, ry: 0.5, rz: 0.3, tone: 0.47)
+  emit Basalt(at: [-0.32,2.72,-0.53]@World, axis: [-0.14,1,-0.16], rx: 0.25, ry: 0.37, rz: 0.24, tone: 0.48)
+  emit Basalt(at: [0.5,2.55,-0.49]@World, axis: [0.17,1,-0.15], rx: 0.37, ry: 0.38, rz: 0.38, tone: 0.38)
+  emit Basalt(at: [0.88,2.47,-0.38]@World, axis: [0.29,1,0.18], rx: 0.3, ry: 0.32, rz: 0.39, tone: 0.56)
+
+  # Paired rib plates angle under the forward head and overlap at the sternum.
+  emit Basalt(at: [-0.44,1.89,0.36]@World, axis: [-0.43,1,0.12], rx: 0.42, ry: 0.16, rz: 0.215, tone: 0.46)
+  emit Basalt(at: [-0.38,1.62,0.29]@World, axis: [-0.43,1,0.12], rx: 0.375, ry: 0.16, rz: 0.215, tone: 0.375)
+  emit Basalt(at: [-0.32,1.35,0.22]@World, axis: [-0.43,1,0.12], rx: 0.33, ry: 0.16, rz: 0.215, tone: 0.29)
+  emit Basalt(at: [0.44,1.89,0.36]@World, axis: [0.43,1,0.12], rx: 0.42, ry: 0.16, rz: 0.215, tone: 0.46)
+  emit Basalt(at: [0.38,1.62,0.29]@World, axis: [0.43,1,0.12], rx: 0.375, ry: 0.16, rz: 0.215, tone: 0.375)
+  emit Basalt(at: [0.32,1.35,0.22]@World, axis: [0.43,1,0.12], rx: 0.33, ry: 0.16, rz: 0.215, tone: 0.29)
+
+  # Left scapula, deltoid, two upper-arm masses, braced forearm and wrist.
+  emit Basalt(at: [-1.01,2.38,-0.04]@World, axis: [-0.46,1,0.15], rx: 0.61, ry: 0.53, rz: 0.58, tone: 0.54)
+  emit Basalt(at: [-1.19,2.52,-0.02]@World, axis: [-0.56,1,0.21], rx: 0.53, ry: 0.29, rz: 0.52, tone: 0.69)
+  emit Basalt(at: [-1.275,1.96,-0.035]@World, axis: [-0.25,-1.04,0.17], rx: 0.36, ry: 0.6119, rz: 0.38, tone: 0.32)
+  emit Basalt(at: [-1.43,1.49,0.09]@World, axis: [-0.07,1,-0.35], rx: 0.405, ry: 0.46, rz: 0.37, tone: 0.4)
+  emit Basalt(at: [-1.465,0.972,0.39]@World, axis: [-0.05,-1.096,0.62], rx: 0.386, ry: 0.7057, rz: 0.335, tone: 0.4)
+  emit Basalt(at: [-1.62,1.035,0.465]@World, axis: [0.06,-0.91,0.59], rx: 0.212, ry: 0.5974, rz: 0.2, tone: 0.62)
+  emit Basalt(at: [-1.49,0.45,0.72]@World, axis: [-0.05,1,-0.46], rx: 0.306, ry: 0.22, rz: 0.285, tone: 0.43)
+  emit Basalt(at: [-1.46,0.267,0.84]@World, axis: [-0.09,1,0.16], rx: 0.371, ry: 0.192, rz: 0.335, tone: 0.5)
+
+  # Four bent fingers. Each contact has a proximal stone and a separate hooked terminal. The thumb opposes them.
+  emit Basalt(at: [-1.1861,0.25,1.039]@World, axis: [0.0498,-0.07,0.25], rx: 0.096, ry: 0.1731, rz: 0.101, tone: 0.56)
+  emit Basalt(at: [-1.15,0.1285,1.174]@World, axis: [0.0224,-0.173,0.02], rx: 0.082, ry: 0.1273, rz: 0.091, tone: 0.43)
+  emit Basalt(at: [-1.3687,0.25,1.104]@World, axis: [0.0166,-0.07,0.25], rx: 0.096, ry: 0.1704, rz: 0.101, tone: 0.62)
+  emit Basalt(at: [-1.3567,0.1285,1.239]@World, axis: [0.0075,-0.173,0.02], rx: 0.082, ry: 0.1264, rz: 0.091, tone: 0.43)
+  emit Basalt(at: [-1.5513,0.25,1.091]@World, axis: [-0.0166,-0.07,0.25], rx: 0.096, ry: 0.1704, rz: 0.101, tone: 0.56)
+  emit Basalt(at: [-1.5633,0.1285,1.226]@World, axis: [-0.0075,-0.173,0.02], rx: 0.082, ry: 0.1264, rz: 0.091, tone: 0.43)
+  emit Basalt(at: [-1.7339,0.25,1.026]@World, axis: [-0.0498,-0.07,0.25], rx: 0.096, ry: 0.1731, rz: 0.101, tone: 0.62)
+  emit Basalt(at: [-1.77,0.1285,1.161]@World, axis: [-0.0224,-0.173,0.02], rx: 0.082, ry: 0.1273, rz: 0.091, tone: 0.43)
+  emit Basalt(at: [-1.115,0.2095,0.985]@World, axis: [0.17,-0.131,0.23], rx: 0.12, ry: 0.2076, rz: 0.12, tone: 0.45)
+  emit Basalt(at: [-1.04,0.101,1.16]@World, axis: [-0.02,-0.094,0.12], rx: 0.087, ry: 0.0999, rz: 0.089, tone: 0.53)
+
+  # Flexed hind leg, projecting kneecap, compressed shin, heel and split toes.
+  emit Basalt(at: [-0.69,0.93,-0.52]@World, axis: [-0.23,1,0.37], rx: 0.5, ry: 0.64, rz: 0.55, tone: 0.36)
+  emit Basalt(at: [-0.83,0.73,-0.1]@World, axis: [-0.16,1,-0.22], rx: 0.36, ry: 0.405, rz: 0.38, tone: 0.55)
+  emit Basalt(at: [-0.815,0.505,-0.52]@World, axis: [0.13,-0.45,-0.54], rx: 0.286, ry: 0.4754, rz: 0.27, tone: 0.26)
+  emit Basalt(at: [-0.77,0.225,-0.63]@World, axis: [0,1,-0.05], rx: 0.332, ry: 0.218, rz: 0.52, tone: 0.44)
+  emit Basalt(at: [-0.57,0.118,-0.23]@World, axis: [-0.1,1,0.08], rx: 0.105, ry: 0.114, rz: 0.29, tone: 0.36)
+  emit Basalt(at: [-0.75,0.118,-0.16]@World, axis: [-0.1,1,0.08], rx: 0.105, ry: 0.114, rz: 0.29, tone: 0.41)
+  emit Basalt(at: [-0.93,0.118,-0.23]@World, axis: [-0.1,1,0.08], rx: 0.105, ry: 0.114, rz: 0.29, tone: 0.46)
+
+  # Right scapula, deltoid, two upper-arm masses, braced forearm and wrist.
+  emit Basalt(at: [1.01,2.225,-0.04]@World, axis: [0.46,1,0.15], rx: 0.61, ry: 0.53, rz: 0.58, tone: 0.54)
+  emit Basalt(at: [1.19,2.365,-0.02]@World, axis: [0.56,1,0.21], rx: 0.53, ry: 0.29, rz: 0.52, tone: 0.69)
+  emit Basalt(at: [1.275,1.8825,0.095]@World, axis: [0.25,-0.885,0.43], rx: 0.36, ry: 0.5736, rz: 0.38, tone: 0.32)
+  emit Basalt(at: [1.43,1.49,0.35]@World, axis: [0.07,1,-0.35], rx: 0.405, ry: 0.46, rz: 0.37, tone: 0.4)
+  emit Basalt(at: [1.465,0.972,0.65]@World, axis: [0.05,-1.096,0.62], rx: 0.386, ry: 0.7057, rz: 0.335, tone: 0.4)
+  emit Basalt(at: [1.62,1.035,0.725]@World, axis: [-0.06,-0.91,0.59], rx: 0.212, ry: 0.5974, rz: 0.2, tone: 0.62)
+  emit Basalt(at: [1.49,0.45,0.98]@World, axis: [0.05,1,-0.46], rx: 0.306, ry: 0.22, rz: 0.285, tone: 0.43)
+  emit Basalt(at: [1.46,0.267,1.1]@World, axis: [0.09,1,0.16], rx: 0.371, ry: 0.192, rz: 0.335, tone: 0.5)
+
+  # Four bent fingers. Each contact has a proximal stone and a separate hooked terminal. The thumb opposes them.
+  emit Basalt(at: [1.1861,0.25,1.299]@World, axis: [-0.0498,-0.07,0.25], rx: 0.096, ry: 0.1731, rz: 0.101, tone: 0.56)
+  emit Basalt(at: [1.15,0.1285,1.449]@World, axis: [-0.0224,-0.173,0.05], rx: 0.082, ry: 0.1316, rz: 0.091, tone: 0.43)
+  emit Basalt(at: [1.3687,0.25,1.364]@World, axis: [-0.0166,-0.07,0.25], rx: 0.096, ry: 0.1704, rz: 0.101, tone: 0.62)
+  emit Basalt(at: [1.3567,0.1285,1.514]@World, axis: [-0.0075,-0.173,0.05], rx: 0.082, ry: 0.1307, rz: 0.091, tone: 0.43)
+  emit Basalt(at: [1.5513,0.25,1.351]@World, axis: [0.0166,-0.07,0.25], rx: 0.096, ry: 0.1704, rz: 0.101, tone: 0.56)
+  emit Basalt(at: [1.5633,0.1285,1.501]@World, axis: [0.0075,-0.173,0.05], rx: 0.082, ry: 0.1307, rz: 0.091, tone: 0.43)
+  emit Basalt(at: [1.7339,0.25,1.286]@World, axis: [0.0498,-0.07,0.25], rx: 0.096, ry: 0.1731, rz: 0.101, tone: 0.62)
+  emit Basalt(at: [1.77,0.1285,1.436]@World, axis: [0.0224,-0.173,0.05], rx: 0.082, ry: 0.1316, rz: 0.091, tone: 0.43)
+  emit Basalt(at: [1.115,0.2095,1.245]@World, axis: [-0.17,-0.131,0.23], rx: 0.12, ry: 0.2076, rz: 0.12, tone: 0.45)
+  emit Basalt(at: [1.04,0.101,1.42]@World, axis: [0.02,-0.094,0.12], rx: 0.087, ry: 0.0999, rz: 0.089, tone: 0.53)
+
+  # Flexed hind leg, projecting kneecap, compressed shin, heel and split toes.
+  emit Basalt(at: [0.69,0.93,-0.52]@World, axis: [0.23,1,0.37], rx: 0.5, ry: 0.64, rz: 0.55, tone: 0.36)
+  emit Basalt(at: [0.83,0.73,-0.1]@World, axis: [0.16,1,-0.22], rx: 0.36, ry: 0.405, rz: 0.38, tone: 0.55)
+  emit Basalt(at: [0.815,0.505,-0.52]@World, axis: [-0.13,-0.45,-0.54], rx: 0.286, ry: 0.4754, rz: 0.27, tone: 0.26)
+  emit Basalt(at: [0.77,0.225,-0.63]@World, axis: [0,1,-0.05], rx: 0.332, ry: 0.218, rz: 0.52, tone: 0.44)
+  emit Basalt(at: [0.57,0.118,-0.23]@World, axis: [0.1,1,0.08], rx: 0.105, ry: 0.114, rz: 0.29, tone: 0.36)
+  emit Basalt(at: [0.75,0.118,-0.16]@World, axis: [0.1,1,0.08], rx: 0.105, ry: 0.114, rz: 0.29, tone: 0.41)
+  emit Basalt(at: [0.93,0.118,-0.23]@World, axis: [0.1,1,0.08], rx: 0.105, ry: 0.114, rz: 0.29, tone: 0.46)
+
+  emit Undercoat(at: [-1.03,2.51,-0.071]@World,rx: 0.694,ry: 0.456,rz: 0.638,hang: 0)
+  emit Undercoat(at: [1.03,2.36,-0.071]@World,rx: 0.683,ry: 0.46,rz: 0.634,hang: 0)
+  emit Undercoat(at: [-0.10,2.46,0.61]@World,rx: 0.498,ry: 0.210,rz: 0.355,hang: 0)
+  emit Undercoat(at: [-0.077,1.463,0.933]@World,rx: 0.237,ry: 0.254,rz: 0.098,hang: 0.87)
+  emit Undercoat(at: [-1.55,1.43,0.08]@World,rx: 0.320,ry: 0.291,rz: 0.320,hang: 0)
+  emit Undercoat(at: [1.54,1.43,0.31]@World,rx: 0.307,ry: 0.278,rz: 0.306,hang: 0)
+  emit Undercoat(at: [0,2.27,-0.52]@World,rx: 1.034,ry: 0.563,rz: 0.547,hang: 0)
+  # A compressed bed of peat carries the turned upper shelf down onto the nape.
+  emit Undercoat(at: [-0.16,2.57,-0.74]@World,rx: 0.83,ry: 0.34,rz: 0.39,hang: 0)
+  # Bog cushions have grown into the joints of the dais.
+  emit Bolster(at: [-1.8,0.008,0.55]@World,r: 0.26)
+  emit Bolster(at: [-1.97,0.008,0.35]@World,r: 0.22)
+  emit Bolster(at: [-1.88,0.008,0.74]@World,r: 0.18)
+  emit Bolster(at: [-1.82,0.008,0.91]@World,r: 0.15)
+  emit Bolster(at: [-1.91,0.008,-0.56]@World,r: 0.3)
+  emit Bolster(at: [-1.69,0.008,-0.67]@World,r: 0.25)
+  emit Bolster(at: [-0.65,0.008,1.27]@World,r: 0.19)
+  emit Bolster(at: [-0.53,0.008,1.3]@World,r: 0.14)
+  emit Bolster(at: [-0.32,0.008,1.2]@World,r: 0.095)
+  emit Bolster(at: [0.51,0.008,0.63]@World,r: 0.19)
+  emit Bolster(at: [0.67,0.008,0.72]@World,r: 0.17)
+  emit Bolster(at: [1.86,0.008,0.6]@World,r: 0.25)
+  emit Bolster(at: [1.99,0.008,0.41]@World,r: 0.22)
+  emit Bolster(at: [1.71,0.008,0.74]@World,r: 0.16)
+  emit Bolster(at: [1.5,0.008,-0.7]@World,r: 0.32)
+  emit Bolster(at: [1.24,0.008,-0.82]@World,r: 0.22)
+  emit Bolster(at: [-0.67,0.008,-0.97]@World,r: 0.27)
+  # Small warm spores trace two rising currents around the feet.
+  emit Spore(at: [1.713,0.221,0.482]@World,r: 0.0082)
+  emit Spore(at: [-1.935,0.271,0.658]@World,r: 0.0085)
+  emit Spore(at: [-1.707,0.267,0.612]@World,r: 0.0110)
+  emit Spore(at: [1.891,0.355,0.647]@World,r: 0.0062)
+  emit Spore(at: [-1.998,0.414,0.614]@World,r: 0.0057)
+  emit Spore(at: [-1.879,0.372,0.840]@World,r: 0.0092)
+  emit Spore(at: [1.877,0.429,0.615]@World,r: 0.0053)
+  emit Spore(at: [-1.721,0.599,0.878]@World,r: 0.0071)
+  emit Spore(at: [-2.011,0.479,0.459]@World,r: 0.0110)
+  emit Spore(at: [1.905,0.699,0.787]@World,r: 0.0057)
+  emit Spore(at: [-1.918,0.678,0.912]@World,r: 0.0073)
+  emit Spore(at: [-1.885,0.676,0.495]@World,r: 0.0109)
+  emit Spore(at: [1.973,0.332,0.737]@World,r: 0.0076)
+  emit Spore(at: [-1.765,0.697,0.952]@World,r: 0.0089)
+  emit Spore(at: [-1.740,0.659,0.844]@World,r: 0.0117)
+  emit Spore(at: [1.950,0.360,0.951]@World,r: 0.0092)
+}
+
+schedule Main {
+  orbit(at: [0,1.32,0.10]@World, radius: 9.15m, height: orbit_lift*1m, period: 8s, fov: 32deg)
+  table(BogSession,row: SessionFlag,capacity: 1)
+  table(VolHairLocks,row: VolHairLockRow,capacity: 128)
+  vol_build_live(head_field,-0.76,1.39,0.12,0.66,2.84,1.43,0.14,2.1,1,128)
+  # vol_build_live declares the stroke table. A fresh empty viewport sees its seeded strokes on frame two.
+  pass guardian_init reads [FrameUniform] writes [VolSculptOps,VolHairLocks,BogSession] {
+    dispatch("golem_aaa_studio.wgsl","init_guardian",v3(1,1,1),defaults: saved_tables)
+  }
+  cull_indirect(Basalt,Ember,Dais,Bolster,Spore,Undercoat)
+  render_bundle(Vis64) { draw_indirect(Basalt); draw_indirect(Ember); draw_indirect(Dais); draw_indirect(Bolster); draw_indirect(Spore); draw_indirect(Undercoat) }
+  find_shadow_map(Basalt,Ember,Dais,Bolster,Undercoat,Spore,size: 2048)
+  vol_cast_shadow(-0.76,1.39,0.12,0.66,2.84,1.43,128)
+  pass mantle_shadow reads [FrameUniform,VolHairLocks,VolField] writes [ShadowMap] {
+    draw("golem_aaa_groom.wgsl","vs_mantle_shadow", "fs_vol_hair_locks_shadow",cull: none,blend: opaque,vertices: 1261008,
+      stock_locks: "../stdlib/field/vol_clump_hair.wgsl",shadow_pcf: "../stdlib/field/vol_shadow_pcf.wgsl",
+      look: mantle_look, soak: shoulder_saturation, noise: vnoise,
+      hair_config: "VhlConfig(vec3f(0.,2.16,-.10),0.,vec3f(0.),vec3f(0.),5.0,{{AOV_MODE}}u)",
+      aov_mode: if aov == normal { 1 } else { 0 })
+  }
+  tile_classify(Vis64,tile: 8)
+  shade_tiles(Vis64,light: bog_light,sun: [sun_x,sun_y,sun_z],contact: true)
+  vol_draw_custom_v2(head_color,-0.76,1.39,0.12,0.66,2.84,1.43,0,128,5.0)
+  pass mantle_beauty reads [FrameUniform,VolHairLocks,VolField,ShadowMap] writes [ColorHdr,Vis64,DepthBuf] {
+    draw("golem_aaa_groom.wgsl","vs_mantle", "fs_mantle",cull: none,blend: opaque,vertices: 1261008,
+      stock_locks: "../stdlib/field/vol_clump_hair.wgsl",shadow_pcf: "../stdlib/field/vol_shadow_pcf.wgsl",
+      look: mantle_look, soak: shoulder_saturation, noise: vnoise,
+      hair_config: "VhlConfig(vec3f(0.,2.16,-.10),0.,vec3f(0.),vec3f(0.),5.0,{{AOV_MODE}}u)",
+      aov_mode: if aov == normal { 1 } else { 0 })
+  }
+  pass bog_film reads [FrameUniform,ColorHdr,Vis64] writes [Swapchain] {
+    draw("golem_aaa_film.wgsl","vs_bloom","fs_twilight",stock_film: "../stdlib/post/bloom.wgsl",
+      sky: highlands,bloom_strength: 0.085,bloom_thresh: 0.83,warmth: 0.25,vignette: 0.045,
+      aov_mode: if aov != beauty { 1 } else { 0 })
+  }
+}
