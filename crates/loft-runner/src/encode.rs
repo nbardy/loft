@@ -284,7 +284,10 @@ impl<'a> Batch<'a> {
             // Dispatches are ordered within a compute pass. Without a timer we
             // can share the encoder across waves, retaining the logical stages.
             // A separate Metal encoder per wave loses the device on long chains.
-            if *w != wave && self.timer.is_none() && matches!((&*current, &pass), (Pass::Compute(_), Pass::Compute(_))) {
+            // The v4 path carries a dynamic step offset on each dispatch.
+            // Append like variants only, so those offsets survive the join.
+            if *w != wave && self.timer.is_none() && matches!((&*current, &pass),
+                (Pass::ComputeStep(_), Pass::ComputeStep(_)) | (Pass::Compute(_), Pass::Compute(_))) {
                 self.report.stages.push(w.to_string());
                 self.report.timestamp_required.push(*live);
                 *w = wave;
