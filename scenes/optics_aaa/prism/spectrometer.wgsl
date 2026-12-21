@@ -6,6 +6,8 @@ override SPP: u32 = 96u;
 override MODE: u32 = 0u;
 @group(3) @binding(0) var Film: texture_storage_2d<rgba16float,write>;
 @group(3) @binding(1) var Negative: texture_2d<f32>;
+@group(3) @binding(2) var Spectrum: texture_storage_2d<rgba16float,write>;
+@group(3) @binding(3) var Sharp: texture_2d<f32>;
 const EX = vec3f(1,0,0);
 const EY = vec3f(0,1,0);
 const EZ = vec3f(0,0,1);
@@ -34,7 +36,10 @@ fn spd(nm:f32) -> f32 {
 @compute @workgroup_size(64)
 fn photons(@builtin(global_invocation_id) id:vec3u) {
     if MONO==2u {return;}
-    let l=select(cs::wavelength(id.x),f32(MONO),MONO>2u);
+    // Subdivide the 256 bands across aperture strata. Single bin centres
+    // would resolve as parallel lines at the highly dispersed violet end.
+    let sub=(f32(((id.x>>8u)*4051u)&8191u)+.5)/8192.-.5;
+    let l=select(cs::wavelength(id.x)+sub*(400./256.),f32(MONO),MONO>2u);
     let n=select(ior(l),1.7847,MONO==1u);
     // 32 x 256 strata per band. Zero angular divergence. The slit lies
     // perpendicular to +X; its surface footprint is twice the height.
@@ -283,7 +288,7 @@ fn patch_return(p:vec3f,n:vec3f,s:u32)->vec3f {
 }
 // Split the smooth dielectric at every interface, continuing the internal
 // branch. The radiance eta factors telescope for each air/glass/air segment.
-fn trace(origin:vec3f,dir:vec3f,lambda:f32,s:u32)->vec3f {
+fn trace(origin:vec3f,dir:vec3f,lambda:f32,s:u32,primary:ptr<function,vec3f>)->vec3f {
     var o=origin;
     var d=dir;
     var beta=vec3f(1);
@@ -304,7 +309,10 @@ fn trace(origin:vec3f,dir:vec3f,lambda:f32,s:u32)->vec3f {
                 let p=o+h.t*d;
                 let f=shade(p,h.n,d,h.mat,seed);
                 if MODE==0u || (MODE==4u && bounced) {
-                    result+=beta*(f.main+select(f.caustic,vec3f(0),bounced));
+                    result+=beta*f.main;
+                    // Separate the unscattered primary deposit before filtering.
+                    // Secondary diffuse paths already sample it via patch_return.
+                    if !bounced { *primary=f.caustic; }
                 }
                 if SPP>4u && h.mat!=6 && (MODE==0u || MODE==4u) {
                     result+=beta*.13*patch_return(p,h.n,seed+5u);
@@ -367,6 +375,7 @@ fn camera(@builtin(global_invocation_id) id:vec3u) {
     let pixel=id.x+id.y*size.x;
     let rot=vec2f(rand(pixel),rand(pixel+N));
     var sum=vec3f(0);
+    var chart_sum=vec3f(0);
     let fast=SPP<=4u;
     let center=(vec2f(id.xy)+.5-.5*vec2f(size))*vec2f(1,-1)*188./f32(size.x);
     let plane=mat2x2f(cos(.14),-sin(.14),sin(.14),cos(.14));
@@ -383,7 +392,7 @@ fn camera(@builtin(global_invocation_id) id:vec3u) {
         guide=select(1.,2.,stone(p).r>.2);
         if abs(p.z)<14. && p.x>45. && p.x<145. {
             guide=3.;
-            if abs(p.z)>6.3 || any(abs(bench_flux(p))>vec3f(.00001)) {guide=0.;}
+            if abs(p.z)>6.3 {guide=0.;}
         }
     }
     // Wavelength changes only the glass. Share each opaque primary across
@@ -406,8 +415,11 @@ fn camera(@builtin(global_invocation_id) id:vec3u) {
             rgb=array<vec3f,3>(EX,EY,EZ)[j%3u]*3.;
         }
         if !clear {rgb=vec3f(1);}
-        sum+=rgb*trace(eye,ray,nm,pixel+i*78191u);
+        var primary=vec3f(0);
+        sum+=rgb*trace(eye,ray,nm,pixel+i*78191u,&primary);
+        chart_sum+=rgb*primary;
     }
+    textureStore(Spectrum,vec2i(id.xy),vec4f(chart_sum/f32(count),1));
     textureStore(Film,vec2i(id.xy),vec4f(sum/f32(count),guide));
 }
 @fragment fn print_film(@builtin(position) p:vec4f)->@location(0) vec4f {
@@ -428,7 +440,7 @@ fn camera(@builtin(global_invocation_id) id:vec3u) {
             }
         }
     }
-    let c=max(l/norm,vec3f(0))*1.55*(1.-.8*dot(uv,uv));
+    let c=max(l/norm+textureLoad(Sharp,px,0).rgb,vec3f(0))*1.55*(1.-.8*dot(uv,uv));
     let m=(c*(2.51*c+.03))/(c*(2.43*c+.59)+.14);
     return vec4f(m,1.);
 }
