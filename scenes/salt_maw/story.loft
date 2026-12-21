@@ -546,8 +546,19 @@ param rim_gain: f = 1.441 in 0..4
 param brow_gain: f = 1.596 in 0..4
 param rim_mm: f = 131 in 20..610
 param vermilion: f = 1.628 in 0..4
+struct Membrane {
+  coverage: f in 0..1 = 0.0,
+  thickness_mm: f in 35..450 = 100.0,
+}
+param membrane: Membrane = Membrane { coverage: 0.0, thickness_mm: 100.0 }
+struct LipLight { edges: v4, cover: v2 }
 fn shell_rings() -> v4 { [weathering,spacing,annuli,lamellae] }
-fn margins() -> v4 { [rim_gain,brow_gain,rim_mm*0.001,vermilion] }
+fn margins() -> LipLight {
+  LipLight {
+    edges: [rim_gain,brow_gain,rim_mm*0.001,vermilion],
+    cover: [membrane.coverage,membrane.thickness_mm*0.001],
+  }
+}
 fn trace_channel() -> f { select(select(channel,0.0,channel>=34.0),23.0,channel>=47.0) }
 # Broad, left and right rakes, narrow strip. Grid levels select
 # 0, 1, 2, 3, 4 or 6 visibility cells along each side of each card.
@@ -556,7 +567,7 @@ param lamp_turn: f = 0 in -3.2..3.2
 param lamp_power: f = 1 in 0..4
 param lamp_grid: f = 3 in 0..5
 fn softboxes() -> v4 { [floor(cards+0.5),lamp_turn,lamp_power,lamp_grid] }
-fn diffuse_transport() -> f { select(transport,1.0,reflection+exit_dye+mineral_depth+rim_gain+brow_gain+vermilion+dust_path_m+pad_stops+skiffs+flag_stops+sand_return+bank_gain+arc_gain>0.0) }
+fn diffuse_transport() -> f { select(transport,1.0,reflection+exit_dye+mineral_depth+rim_gain+brow_gain+vermilion+membrane.coverage+dust_path_m+pad_stops+skiffs+flag_stops+sand_return+bank_gain+arc_gain>0.0) }
 fn trace_options() -> v2 { [max(max(diffuse_transport(),trace_channel()-19.0),floor(cards+0.5)),select(sand,-1.0,min(channel-81.0,86.0-channel)>=0.0)] }
 fn transfer() -> v4 { [min(1.0,max(diffuse_transport(),trace_channel()-22.0)),rays,sun_disc,bounces] }
 param blush: f = 3.339 in 0..4

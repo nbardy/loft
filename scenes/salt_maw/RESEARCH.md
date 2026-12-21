@@ -2103,3 +2103,41 @@ The colour passes through a denser pad as we move away from the thin spot. A dow
 The point positions agree with an independent calculation to 6.6 micrometres with the lag switched off. The picture looks almost exactly like the earlier version. But the movement of three of the 51,722 faces above the jaw at .61 spread disagrees with the direction predicted at their centres. With the lag on, fourteen. This is a useful miss. Even a smooth rotation with positive derivative can bend a long triangle too far.
 
 Near column 142 on the return, a step along the row falls 1.055 m in height while the step along the column rises .121 m. The two sides almost line up. Rotating one end near the crown of a three metre ease introduces a bend of about a tenth of a metre in that long side. It only takes a few millimetres to tip the little face over. Move the crown below both ends of that triangle. Spread out the crests of both shoulders of the curve. Predict that an ease reaching its maximum under 4 m will rescue column 142 and the next loss will come from the taper around 9 m or from a lower row. Try the change in double precision on the original captured shells before changing the shader. Measure both the first and the last triangles around the tip. Keep the earlier stills for judging the shape.
+
+## 210 · keep a little dust in the gap
+
+The upper tongue has room to turn. At the two extremes of 562 the short one either drifts away or gets swallowed by its neighbour. I want its silhouette clear, with the smallest wedge of burnt sky still cutting into the side of the animal. Keep 561 / 29 for the next light comparison.
+
+In 563 / 13 the centre of the light has dropped 2.14 m. Red under the arch drops from 123 to 90, and on the cushion from 161 to 146. The throat is close to the colour in the painting. The best loss at the crescent costs a little too much at the pad. In 564 / 8 the line now measures 191 where the painting is 197. The top flap reaches only 104 where the painting is 161. Even at the widest and strongest setting in the last row the flap reaches only 110. The line and the flesh above it need different paths through the material.
+
+## 211 · a frame straight out of Loft
+
+The shape, its movement, the sand, lighting, tissue and print all run in Loft and WGSL. Too many of the decisions that made a particular frame worth keeping were hidden in earlier camera lists. The portrait alone had 151 values away from the defaults of the original stage. A person opening the scene should be able to see that picture with a time and a size.
+
+The earlier measurements and the offline publisher now live in the verification area. The test is to render the exact same portrait from the existing capture, a native graph carrying those settings and the Loft scene alone. Compare the actual pixels. Hold the render at 967 by 995 and 3.924 seconds, then change one thing on a grid in the native Loft report.
+
+## 212 · put the camera back
+
+The camera list ran entirely in a Loft graph. Its four pictures include one portrait and three sheets of twelve. The original portrait, the native graph and the direct render in the new scene all returned the same bytes. The first grid matched too. The second grid and the time series changed. The lighting study had inherited the widest jaw at the bottom right of the first sheet.
+
+The renderer remembers live settings between shots. Set both tongue controls at the start of the second sheet. Restore the position of the thin spot as well before changing time. These are the four numbers that must be put back before the gesture starts.
+
+## 213 · the first native print
+
+The three sources of the portrait now agree byte for byte. Putting the two controls back at the start of the light sheet and the four controls at the start of the moving study gives the same result on all three twelve-image WebPs. The five graph steps produce one portrait, the width study, the pad study, the rise and an HTML report. The report itself contains no image calculations. The scene calls twelve shaders by their v2.1 entry points, including first contact at the sand surface, the filter on the loaded ring and both sweeps that close the volume. The remaining legacy bindings still handle live material functions and existing library schedules.
+
+## 214 · the lit part of the flap
+
+A thin line all the way around the mouth makes the wrong shape. I want colour in the broad surface of the arch, with the ridge visible against it. Use the actual light passing through from the opposite wall. The incoming quantity already carries visibility, area and the thickness of that wall. Split a fraction of this light between the old dark backing and a thinner wet cover. At the fold use the same finite scattering layer as the enamel. Follow the distance above the ridge on the actual motion of the tongue. Let the deep seam and any adhering sand interrupt it.
+
+At 100 mm and 1.9 inverse metres of scatter the predicted red transmission is about .79. With green absorption of 15 per metre the green transmission is about .17. Under the old backing the coefficient of red was at most .62 before multiplying by that light. The wet cover should give about 2.34. At full coverage I expect at least 25 more levels of red on the upper flap and a change under five just below the arch. Check the controls with the cover absent. The bare portrait and all the old live settings must still work.
+
+## 215 · three falls of sand
+
+The first forty-eight frames in [movement](../../out/sandworm_atlas/movement/trail.html) are four views of the action. The best is the third. Looking back out through the mouth the red pad sits on the lower left, the light turns orange and fades, then three falls of sand pass around the eye. The two unequal bursts on the left and the thin one on the right make the anatomy clear. Keep the cut back outside late enough to catch the triangle of sky opening again.
+
+The first wide camera cuts too close to the top at the peak. The beginning of the second wide shot loses the highest tongue. Add about three metres over the head on the first shot and about eight metres on the dive. Preserve camera distance on the first pair by widening the lens in proportion to the new field. Compare a lower, more distant tripod for the dive.
+
+## 216 · a lit flap and a dark root
+
+The [thirty-eight exposures](../../out/sandworm_atlas/membrane/trail.html) start with the original WebP, identical to the native photograph. At full coverage and 100 mm, red in the top flap goes from 96 to 133. Under the ridge it stays at 123. On the pad, throat, ridge and nearby lip it moves by +1, 0, +4 and 0. The high tongue now has a surface catching light above the line. There is too much orange at the top. The reference has more red here. The shadow close under the line needs to extend farther down the cushion.

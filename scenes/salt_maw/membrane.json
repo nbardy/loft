@@ -1,0 +1,61 @@
+{
+  "scene": "scenes/salt_maw/story.loft",
+  "out_dir": "out/sandworm_atlas/membrane",
+  "steps": [
+    {
+      "id": "control", "tool": "render", "gate": true,
+      "args": { "t": 3.924, "size": "967x995", "out": "control.webp" }
+    },
+    {
+      "id": "wet", "tool": "render", "gate": true, "after": ["control"],
+      "args": {
+        "t": 3.924, "size": "967x995", "out": "wet.webp",
+        "live": { "membrane.coverage": 1, "membrane.thickness_mm": 100 }
+      }
+    },
+    {
+      "id": "transmission", "tool": "render", "gate": true, "after": ["wet"],
+      "args": {
+        "t": 3.924, "size": "967x995", "out": "transmission.webp",
+        "sweep": {
+          "membrane.coverage": [0, 0.25, 0.5, 0.75, 1],
+          "membrane.thickness_mm": [56, 100, 174, 280]
+        }
+      }
+    },
+    {
+      "id": "ridge", "tool": "render", "gate": true, "after": ["transmission"],
+      "args": {
+        "t": 3.924, "size": "648x535", "out": "ridge.webp", "cols": 4,
+        "crop": [0.375, 0.035, 0.825, 0.395],
+        "live": {
+          "membrane.coverage": 1, "membrane.thickness_mm": 100,
+          "brow_gain": 2.78, "rim_gain": 0, "rim_mm": 131, "vermilion": 0.52,
+          "pad_depth_m": 7.65, "pad_shift_m": -2.61
+        },
+        "sheet": [
+          { "live": { "membrane.coverage": 0 } },
+          { "live": { "membrane.coverage": 0.5 } },
+          { "live": { "membrane.coverage": 0.75 } },
+          { "live": { "membrane.coverage": 1 } },
+          { "live": { "membrane.thickness_mm": 56 } },
+          { "live": { "membrane.thickness_mm": 136 } },
+          { "live": { "membrane.thickness_mm": 174 } },
+          { "live": { "membrane.thickness_mm": 280 } },
+          { "live": { "pad_depth_m": 6.69 } },
+          { "live": { "pad_depth_m": 8.83 } },
+          { "live": { "pad_depth_m": 6.69, "pad_shift_m": -3.56 } },
+          { "live": { "pad_depth_m": 8.83, "pad_shift_m": -3.56 } },
+          { "live": { "brow_gain": 1.596, "rim_mm": 69 } },
+          { "live": { "brow_gain": 1.596, "rim_mm": 210 } },
+          { "live": { "brow_gain": 3.42, "rim_mm": 69 } },
+          { "live": { "brow_gain": 3.42, "rim_mm": 210 } }
+        ]
+      }
+    },
+    {
+      "id": "trail", "tool": "trail", "after": ["ridge"],
+      "args": { "out": "trail.html", "title": "Salt Maw · Where light passes through the lip" }
+    }
+  ]
+}

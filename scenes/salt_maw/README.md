@@ -28,6 +28,12 @@ Open [the Loft report](../../out/sandworm_atlas/loft/trail.html). The first grid
 
 The graph keeps the last live settings between shots of the same size. A new comparison resets every control changed by the previous grid. Otherwise the last wide jaw carries into every lighting comparison.
 
+Two more shot lists run with the same command. Substitute [movement.json](movement.json) for [four views of the action](../../out/sandworm_atlas/movement/trail.html), or [membrane.json](membrane.json) for [the light passing through the lip](../../out/sandworm_atlas/membrane/trail.html).
+
+In the movement study the bank camera moves into the throat for the third sheet. Keep the feeding and pressure settings from the second sheet. For the dive the camera returns to the bank and the feeding stops.
+
+For the light study, compare the same portrait with the wet cover absent and present. In the large grid, coverage increases to the right and thickness increases down the page. In the detail sheet, read each row as a separate question about coverage, thickness, position of the red pad or width and strength of the ridge. The grouped live controls are `membrane.coverage` and `membrane.thickness_mm`.
+
 ## Source
 
 | Scene | What to change |
