@@ -197,7 +197,7 @@ fn sheet_path(first: SheetHit,first_surface: StudioSurface,view: vec3f,pitch: f3
         other.p.x+=window.w;
         let t = sheet_surface(other,fp,shape,window.w,false);
         let err = max(length(s.color-t.color),max(length(s.normal-t.normal),abs(s.roughness-t.roughness)));
-        return vec4f(data_channel(vec3f(saturate(16.*err))),1);
+        return vec4f(data_channel(vec3f(saturate({{PROVENANCE}}().z*err))),1);
     }
     var color = vec3f(0);
     var secondary = 0u;

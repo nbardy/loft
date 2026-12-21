@@ -9,12 +9,14 @@ param rig: f = 0 in 0..1
 # Beauty, albedo, normal, roughness, clay, donor phase, chart closure, secondary-hit fraction.
 param channel: f = 0 in 0..7
 param audit_hdr: f = 0 in 0..1
+# Increase the encoded seam error for stricter tolerance measurements.
+param seam_gain: f = 16 in 16..4096
 param original: f = 0 in 0..1
 param samples: f = 16 in 1..128
 
 fn view_frame() -> v4 { [width_m,center_x,center_y,circumference_m] }
 fn view_mode() -> v4 { [shape,rig,channel,samples] }
-fn provenance() -> v2 { [original,audit_hdr] }
+fn provenance() -> v3 { [original,audit_hdr,seam_gain] }
 
 pub schedule showcase(adapter,material,controls,bank,study = "",observation = "") {
   pass photograph reads [FrameUniform,ContinuumBank,ContinuumStatus] writes [Swapchain] {
