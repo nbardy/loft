@@ -25,6 +25,6 @@ fn add_cloud(cell:u32,units:u32){atomicAdd(&Pebbles[cell],units);}
     if front.w>=1. {return;}
     let p=AirGrains[i].p;
     let record=Flights[i].record;
-    if p.w==0. || (record.z!=4. && record.z!=6. && record.z!=7.) {return;}
+    if p.w==0. || (record.z!=4. && record.z!=6. && record.z!=7. && record.z!=8.) {return;}
     deposit_cloud(p.xyz,record.y*(1360./393216.)*(1.-front.w),select(0u,1u,i>=98304u));
 }

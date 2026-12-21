@@ -76,6 +76,12 @@ fn outgoing(point:Ejection,d:vec2f,r:f32,phase:f32,k:u32,limit:f32)->vec3f {
     let remaining=12.98-t;
     let limit=4.905*remaining-(p.y+20.)/remaining;
     let v=outgoing(point,d,r,phase,k,limit);
+    if FlightStamp[23].z>0. {
+        // The moving obstacle owns the return. Only the excavation is
+        // posted here, so no free and corrected landings can coexist.
+        Flights[98304u+i]=Ejection(vec4f(p,t),vec4f(v,0),vec4f(t,4,8,0));
+        return;
+    }
     let wind=vec3f({{WEATHER}}().x,0,{{WEATHER}}().y);
     let age=impact(p,v,wind,t,vec2f(0));
     let end=sand_flight(p,v,age,wind,vec2f(0));

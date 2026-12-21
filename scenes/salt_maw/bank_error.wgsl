@@ -6,6 +6,8 @@ struct Ejection { start:vec4f, velocity:vec4f, record:vec4f }
 @group(1) @binding(3) var<storage,read> Flights:array<Ejection>;
 @group(1) @binding(4) var<storage,read> SandHistory:array<vec2f>;
 @group(1) @binding(5) var<storage,read> SandPatch:array<vec2f>;
+@group(1) @binding(6) var<storage,read> Detour:array<vec4f>;
+{{DETOUR}}
 fn bed_mix()->f32 {return {{MIXING}}();}
 fn patch_domain()->vec4f {return {{DOMAIN}}();}
 {{NOISE}}
@@ -30,7 +32,8 @@ fn patch_domain()->vec4f {return {{DOMAIN}}();}
     let age=f.velocity.w;
     let p=f.start;
     let w={{WEATHER}}().xy;
-    let hit=ballistic_grain(p.xyz,f.velocity.xyz,age)+vec3f(w.x,0,w.y)*wind_time(age);
+    var hit=ballistic_grain(p.xyz,f.velocity.xyz,age)+vec3f(w.x,0,w.y)*wind_time(age);
+    if f.record.z==8. {hit+=deflection(i,p.w,age);}
     let takeoff=p.y-bed(p.xz,p.w)-.041;
     let landing=hit.y-bed(hit.xz,p.w+age);
     BankError[j]=vec4f(mismatch,takeoff,landing,sec);

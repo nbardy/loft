@@ -9,18 +9,21 @@ const base=resolve(process.env.OUT||'out/sandworm_atlas')
 const name=process.argv[2]||'throughproof'
 const folder=process.argv[3]||'incisions'
 const src=JSON.parse(readFileSync(resolve(base,name+'.json')))
-const {shot,read,report}=tables(name)
+const {read:surface,report}=tables(name)
+const course=process.argv[4]||name
+const {shot,read}=tables(course)
 const {wind_x,wind_z}=shot('Ledger','Flights').live
 const flights=read('Ledger','Flights')
+const path=course!==name||src.some(x=>x.dump==='Detour')?read('Ledger','Detour'):null
 const stats=[],exposures=[]
 const dir=resolve(base,folder)
 const {max}=Math
 let worst=0,worstSkin=0,checks=0,disagreement=0,skin=0,chamber=0,air=0
 mkdirSync(dir,{recursive:true})
 for(const {label,t} of src.filter(x=>x.dump==='Shell')){
- const mesh=read(label,'Shell')
+ const mesh=surface(label,'Shell')
  const side=section(mesh,0),across=section(mesh,2)
- const points=locate(flights,t,[wind_x,wind_z])
+ const points=locate(flights,t,[wind_x,wind_z],path)
  let inside=0,mouth=0,low=0,both=0,miss=0
  for(const p of points){
     const {x,y,z}=p
@@ -52,4 +55,6 @@ for(const {label,t} of src.filter(x=>x.dump==='Shell')){
 writeFileSync(resolve(dir,'manifest.json'),JSON.stringify(exposures,null,2))
 report({checks,disagreement,air,skin,chamber,worst,worstSkin,stats})
 assert(disagreement<.0001*checks)
-assert(worst>.1&&stats.length===12)
+assert.equal(stats.length,12)
+if(path)assert(worstSkin<.03&&skin<air*.01)
+else assert(worst>.1)

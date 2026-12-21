@@ -183,9 +183,11 @@ param heave: f = 3.8 in 0..7
 # fixed discharge remains available on every preset at zero.
 param impact_m: f = 0 in 0..24
 param bed_passes: f = 1 in 1..8
+# Time in seconds to shed sideways momentum acquired from the shoulder.
+param ricochet_s: f = 0 in 0..2.4
 fn puncture() -> v4 {
     let h=select(0.0,impact_m,min(action-2.5,blend_beds())>0.0)
-    [h,select(1.0,floor(bed_passes+0.5),h>0.0),0,0]
+    [h,select(1.0,floor(bed_passes+0.5),h>0.0),select(0.0,ricochet_s,h>0.0),0]
 }
 fn push() -> f { heave }
 param saltation: f = 1 in 0..3
@@ -309,7 +311,7 @@ param dust_height_m: f = 2.4 in 0.35..8
 param phase_g: f = 0.48 in -0.55..0.86
 param gusts: f = 0.78 in 0..1.8
 fn low_layer() -> v4 { [dust_path_m*sand,dust_height_m,phase_g,gusts] }
-param cloud_view: f = 0 in 0..21
+param cloud_view: f = 0 in 0..22
 fn fog_settings() -> v4 { [suspension,opacity,backlight,cloud_view] }
 param splay: f = 0.8 in 0..0.93
 param jaw_load: f = 0 in 0..1.5
@@ -513,6 +515,18 @@ schedule Main {
   pass lip_load reads [FrameUniform,FlightStamp,Levers,Tension] writes [Pressure,JawPrint] {
     dispatch("press.wgsl","press",4905,domain: domain)
   }
+  table(Flank,row: Beam,capacity: 1400832)
+  table(Detour,row: Setting,capacity: 6291456)
+  table(Impulse,row: Setting,capacity: 49152)
+  pass clear_obstacle reads [FrameUniform,FlightStamp] writes [Flank] {
+    dispatch("clear_flank.wgsl","clear",10944)
+  }
+  pass follow_shoulder reads [FrameUniform,FlightStamp,BurrowSpine,SpringLag] writes [Flank] {
+    dispatch("flank.wgsl","measure",38760,tongue: "tongue.wgsl",membrane: "",settle: "",character: character,wear: erosion,form: build_form,valves: valves,stage: stage,
+      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",fitted: "fitted.wgsl",anatomy: "anatomy.wgsl",ovalize: "../../stdlib/motion/ovalize.wgsl",body: body,bands: bands,replacement: replacement,contour: contour,
+      lag: "../../stdlib/motion/inertia_sample.wgsl",follow: "follow_tip.wgsl",flex: flex,profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",dentition: dentition,
+      noise: "../../stdlib/noise/value3.wgsl")
+  }
   table(FirstFall,row: PrintRow,capacity: 961849)
   table(BankError,row: Setting,capacity: 393216)
   repeat 8 as step {
@@ -533,6 +547,12 @@ schedule Main {
         drag: "../../stdlib/physics/sand_drag.wgsl",ballistic: "../../stdlib/physics/sand_curtain.wgsl",
         landing: "landing.wgsl",transfer: "transfer.wgsl")
     }
+    pass throw_clear reads [FrameUniform,FlightStamp,SandHistory,SandPatch,Flank] writes [Flights,LandingGrid,Detour,Impulse] {
+      dispatch("deflect.wgsl","push_out",384,round_info: "round_info.wgsl",domain: domain,mixing: blend_beds,weather: weather,
+        sample: "../../stdlib/physics/sand_sample.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
+        terrain: "terrain.wgsl",deposit: "deposit.wgsl",noise: "../../stdlib/noise/value3.wgsl",
+        drag: "../../stdlib/physics/sand_drag.wgsl",landing: "landing.wgsl",obstacle: "../../stdlib/physics/sand_obstacle.wgsl",phase: "phase.wgsl")
+    }
     pass spread_pressure reads [FrameUniform,FlightStamp,LandingGrid,Pressure] writes [ForcedGrid] {
       dispatch("push.wgsl","push",7512,round_info: "round_info.wgsl",stage: stage,neighbours: "pressure_neighbours.wgsl")
     }
@@ -540,8 +560,8 @@ schedule Main {
       dispatch("../../stdlib/physics/sand_patch.wgsl","settle",1,relax: "../../stdlib/physics/sand_relax.wgsl",domain: domain,controls: weather,loads: forcing,
         library: "deposit.wgsl",source: "returns.wgsl",round_info: "round_info.wgsl",noise: "../../stdlib/noise/value3.wgsl")
     }
-    pass measure_fit reads [FrameUniform,FlightStamp,Pierce,Flights,SandHistory,SandPatch] writes [BankError] {
-      dispatch("bank_error.wgsl","compare",384,round_info: "round_info.wgsl",domain: domain,mixing: blend_beds,weather: weather,
+    pass measure_fit reads [FrameUniform,FlightStamp,Pierce,Flights,SandHistory,SandPatch,Detour] writes [BankError] {
+      dispatch("bank_error.wgsl","compare",384,detour: "detour.wgsl",phase: "phase.wgsl",round_info: "round_info.wgsl",domain: domain,mixing: blend_beds,weather: weather,
         sample: "../../stdlib/physics/sand_sample.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
         terrain: "terrain.wgsl",deposit: "deposit.wgsl",noise: "../../stdlib/noise/value3.wgsl")
     }
@@ -619,8 +639,8 @@ schedule Main {
   pass clear_air reads [FrameUniform] writes [DustDensity,Pebbles] {
     dispatch("clear_air.wgsl","clear_air",3840)
   }
-  pass drift reads [FrameUniform,SandHistory,BurrowSpine,SandPatch,Flights,Pressure] writes [DustDensity,AirGrains] {
-    dispatch("transit.wgsl","transit",1728,mass: "cloud_mass.wgsl",stage: stage,valves: valves,clouds: fog_settings,feeding: feeding,current: current,
+  pass drift reads [FrameUniform,SandHistory,BurrowSpine,SandPatch,Flights,Pressure,Detour] writes [DustDensity,AirGrains] {
+    dispatch("transit.wgsl","transit",1728,detour: "detour.wgsl",phase: "phase.wgsl",mass: "cloud_mass.wgsl",stage: stage,valves: valves,clouds: fog_settings,feeding: feeding,current: current,
       separation: separation,disperse: "disperse.wgsl",drag: "../../stdlib/physics/sand_drag.wgsl",
       saltation: loose_grains,contact: contact_scale,hops: "saltation.wgsl",neighbours: "pressure_neighbours.wgsl",
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",plume: plume,outer: outer_box,grid: "voxel.wgsl",
@@ -778,9 +798,10 @@ schedule Main {
   pass clear_grains reads [FrameUniform] writes [GrainLayer] {
     draw("clear_grains.wgsl","screen","empty",vertices: 3,cull: none)
   }
-  pass grains reads [FrameUniform,ViewFrame,AirGrains,HazeField,LayerLight,Flights,Passage,CrumbMotes,SunMap,Z] writes [GrainLayer] {
+  pass grains reads [FrameUniform,ViewFrame,AirGrains,HazeField,LayerLight,Flights,Passage,CrumbMotes,Detour,SunMap,Z] writes [GrainLayer] {
     draw("grains.wgsl","scatter","grain_color",vertices: 5603328,cull: none,blend: additive,
       capture: capture_layer,grit: focus_grit,trail: "../../stdlib/render/shutter_trail.wgsl",fragments: "fragments.wgsl",intake: intake,sheet: sheet_launch,
+      detour: "detour.wgsl",phase: "phase.wgsl",
       box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,
       stops: stops,mode: mode,stage: stage,valves: valves,
       score: "score.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",sun: "sun.wgsl",

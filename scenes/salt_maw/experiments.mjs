@@ -1700,3 +1700,27 @@ function cutProof(name,base,extra=''){
  ],'344x220')
 }
 cutProof('throughproof',sink66)
+
+const obstacle68={...sink66,ricochet_s:.62}
+const side68={...gate66,ricochet_s:.62,tripod_m:8.311,yaw:.184,focal_mm:37.318,altitude:.294,grain:.47,shutter:.0164,tear:.72}
+const floor68={...apron66,mark_x:-31.9,mark_z:2.9,mark_y:6.21,ricochet_s:.62,tripod_m:6.316,yaw:.551,height:28.19,focal_mm:37.152}
+cutProof('deflectproof',obstacle68,' Detour BankError LandingGrid Scour Impulse')
+logTables('midpointproof',{...obstacle68,...meter64},moments67.map(tick=>['Mid'+tick,{},(tick+.5)/24,'Shell']),'337x219')
+logTables('reboundproof',{...obstacle68,...meter64},[
+ ['Track',{},7.8579,'AirGrains ViewFrame Impulse'],
+ ['Next',{},8.2471,'AirGrains'],
+ ['Fast',{ricochet_s:.081},7.8579,'Flights Impulse'],
+ ['Slow',{ricochet_s:1.84},7.8579,'Flights Impulse'],
+ ['Dry',{action:1},7.8579,'Impulse'],
+ ['Again',{fines:.638,sun:.561,stock:8},7.8579,'AirGrains Impulse']
+],'332x214')
+const splash68=[6.96,7.173,7.394,7.69,7.965,8.378,8.873,9.456]
+plan('sidelong',splash68.flatMap(t=>[0,.127,.62,1.42].map(ricochet_s=>[
+ t+' s   /   '+(ricochet_s?ricochet_s+' s':'Free'),{...side68,ricochet_s},t])),'929x584')
+plan('weir',splash68.flatMap(t=>[0,.62].flatMap(ricochet_s=>[0,21].map(cloud_view=>[
+ t+' s   /   '+(ricochet_s?'Deflected':'Free')+(cloud_view?'   /   Age':''),{...floor68,ricochet_s,cloud_view},t]))),'859x523')
+plan('hem',[7.213,7.421,7.663,7.886,8.257,8.852].flatMap(t=>[-1.382,-.837,-.371,.172,.586].map(yaw=>[
+ t+' s   /   '+Math.round(yaw*57.296)+' deg',{...floor68,tripod_m:4.428,sun:1.158,height:24.52,stock:7,tear:.322,
+ ricochet_s:.384,shutter:.019,grain_mm:12.61,yaw},t])),'849x542')
+plan('shunted',splash68.flatMap(t=>[.14,.62].flatMap(ricochet_s=>[21,22].map(cloud_view=>[
+ t+' s    /    '+ricochet_s+' s    /    '+(cloud_view===21?'Age':'Contact'),{...floor68,ricochet_s,cloud_view},t]))),'903x548')

@@ -11,6 +11,8 @@ fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
 {{GRID}}
 struct Mote { p:vec4f, d:vec4f }
 @group(1) @binding(6) var<storage,read> CrumbMotes:array<Mote>;
+@group(1) @binding(7) var<storage,read> Detour:array<vec4f>;
+{{DETOUR}}
 fn rest_valves()->vec4f{return {{VALVES}}();}
 fn stage_settings()->vec4f{return {{STAGE}}();}
 {{SCORE}}
@@ -52,7 +54,7 @@ fn sunlight(p:vec3f)->f32 {
         sub=1u+(particle-221184u)/147456u;
     }
     let debug={{CLOUDS}}().w;
-    if debug==21. && (i<98304u || i>=147456u || !diving()) {return hidden();}
+    if (debug==21. || debug==22.) && (i<98304u || i>=147456u || !diving()) {return hidden();}
     if debug==20. && !flake {return hidden();}
     if (debug==18. || debug==19.) && (round(optics.w)!=6. || f32(i)!=clamp(round(optics.z),0.,344063.)) {return hidden();}
     var mote:Mote;
@@ -156,6 +158,12 @@ fn sunlight(p:vec3f)->f32 {
     let current=select(0.,1.,!diving() && {{CURRENT}}().x>.5 && i>=98304u && i<147456u);
     let gleam=current*plume().z*(.21+.67*pow(saturate(.5-.5*dot(c.back,key())),6.))*pow(saturate(pale-.18),3.);
     let dose=vec4f(pale*(1.-light),pale*light+gleam,length(relative)*.01,1.)*tau;
+    if debug==22. {
+        let t=Flights[i].start.w;
+        let q=deflection(i-98304u,t,event_time()-t);
+        let side=mix(vec3f(.98,.61,.12),vec3f(.09,.65,.98),smoothstep(.0,.045,length(q.xz)));
+        return Grain(pos,vec4f(mix(side,vec3f(1.,.12,.34),smoothstep(.0,.045,q.y)),1.)*tau,xy,span);
+    }
     if debug==21. {
         let t=Flights[i].start.w;
         let mid=mix(vec3f(.19,.61,1.),vec3f(1.,.75,.12),smoothstep(6.58,7.23,t));

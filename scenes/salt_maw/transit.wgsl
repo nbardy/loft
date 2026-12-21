@@ -15,6 +15,8 @@ fn stage_settings()->vec4f{return {{STAGE}}();}
 @group(1) @binding(4) var<storage,read> SandPatch:array<vec2f>;
 @group(1) @binding(5) var<storage,read> Flights:array<Ejection>;
 @group(1) @binding(6) var<storage,read> Pressure:array<u32>;
+@group(1) @binding(7) var<storage,read> Detour:array<vec4f>;
+{{DETOUR}}
 fn patch_domain()->vec4f {return {{DOMAIN}}();}
 fn bed_mix()->f32 {return {{MIXING}}();}
 fn climate()->vec4f {return {{WEATHER}}();}
@@ -87,6 +89,10 @@ fn jaw_pressure()->f32 {return {{CONTACT}}();}
         p=sand_flight(f.start.xyz,f.velocity.xyz,age,wind,release);
         let previous=max(0.,age-{{CURRENT}}().z);
         q=sand_flight(f.start.xyz,f.velocity.xyz,previous,wind,release);
+        if f.record.z==8. {
+            p+=deflection(i-98304u,f.start.w,age);
+            q+=deflection(i-98304u,f.start.w,previous);
+        }
         if p.y<bed(p.xz,t) {return;}
         scale*=select(.78,1.18,f.record.y>1.);
         pale*=.74+.42*r.y;

@@ -60,16 +60,26 @@ export function section(shell,along=0){
     }
  }
 }
-export function locate(f,t,wind){
+export function trail(path,i,t,age){
+ if(age<=0)return [0,0,0]
+ const b=Math.floor(t*24)
+ const u=Math.min(128,(t+age)*24-b)
+ const j=Math.max(0,Math.ceil(u)-1)
+ const w=j?u-j:Math.min(1,age/((b+1)/24-t))
+ const n=4*49152,k=n*j+4*i
+ return [0,1,2].map(a=>path[k+a]*w+(j?path[k+a-n]*(1-w):0))
+}
+export function locate(f,t,wind,path){
  const packets=[]
  for(let i=98304;i<147456;i++){
     const j=i*12,age=t-f[j+3]
     if(age<0||age>=f[j+7]||f[j+9]===0)continue
-    assert.equal(f[j+10],7)
+    assert.equal(f[j+10],path?8:7)
+    const [dx,dy,dz]=path?trail(path,i-98304,f[j+3],age):[0,0,0]
     const w=age-1.6*(1-Math.exp(-age/1.6))
-    const x=f[j]+age*f[j+4]+w*wind[0]
-    const y=f[j+1]+age*(f[j+5]-4.905*age)
-    const z=f[j+2]+age*f[j+6]+w*wind[1]
+    const x=f[j]+age*f[j+4]+w*wind[0]+dx
+    const y=f[j+1]+age*(f[j+5]-4.905*age)+dy
+    const z=f[j+2]+age*f[j+6]+w*wind[1]+dz
     packets.push({x,y,z,id:i})
  }
  return packets
