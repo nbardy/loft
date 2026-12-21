@@ -131,7 +131,7 @@ fn engagement(angle:f32,shaft:f32,drop:f32,rest:f32,curve:vec4f,origin:vec2f,h:f
         for(var tick=0u;tick<313u;tick++){
             let t=f32(tick)/12.;
             let distance_m=v*(t-exit_s);
-            let phase=profile.w+face::thread_roll(shell,distance_m-apex_m);
+            let phase=profile.w+select(face::thread_roll(shell,distance_m-apex_m),0.,Rigging[1].x>6.5);
             let pose=vec4f(distance_m,phase,face::gape(distance_m,extent),max(0.,v*(t-strike)));
             Crossing[tick]=LeapState(vec4f(b,k,span,extent),pose,vec4f(0.),vec4f(0.),
                 vec4f(strike,0.,x0,y0),vec4f(0.),vec4f(impact.yz,min(v,impact.w),950.*cross_section*.615*7.8),sleeve);

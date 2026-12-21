@@ -95,18 +95,29 @@ var<workgroup> active_pose:u32;
     let b=Crossing[j+1u];
     let curve=a.curve;
     let state=mix(a.socket,b.socket,w);
-    if action==6u {
+    if action>=6u {
         // Material metres stay fixed from tail through nose. The 16 m
         // beyond the collar remain available for the open valves.
         let body=192.;
-        let side_sin=sin(state.y);
-        let side_cos=cos(state.y);
+        let shell=Rigging[4];
+        let lead=round(shell.z)*shell.y;
         for(var m=lane;m<=320u;m+=128u){
             let q=f32(m)*((body+16.)/320.);
             let p=point(state.x-body+q,curve);
             let centre=vec3f(p.xy+a.beat.zw,0.);
+            var roll=state.y;
+            if action==7u && abs(lead)>.0001 && shell.x>0. {
+                // The integral of each contact window is 28 m. Its maximum
+                // slope is one, so v/lead bounds the turn even at the bank.
+                // Centre the free span at zero torque and spare the jaw.
+                let station=state.x-body+q;
+                let push=smoothstep(-36.,6.,station)-1.+smoothstep(-6.,36.,station-curve.w);
+                roll+=smoothstep(16.,62.,body-q)*push*(28.*6.28318530718/lead);
+            }
+            let side_sin=sin(roll);
+            let side_cos=cos(roll);
             let side=vec3f(-p.w*side_sin,p.z*side_sin,side_cos);
-            BurrowSpine[321u*pose+m]=Station(vec4f(centre,q),vec4f(p.zw,0.,0.),vec4f(side,state.y));
+            BurrowSpine[321u*pose+m]=Station(vec4f(centre,q),vec4f(p.zw,0.,0.),vec4f(side,roll));
             if m==0u {
                 let reach=Rigging[1].y*(.47+.53*state.z);
                 BurrowSpine[100794u+pose]=Station(vec4f(body,state.z,state.w,state.x),

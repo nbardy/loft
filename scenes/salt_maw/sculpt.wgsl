@@ -60,7 +60,13 @@ fn ring_settings()->vec2f{return {{BANDS}}();}
         if leaping() {
             change=sand_patch_sample(ground,event_time()*.5,patch_domain())*bed_mix();
             plane=face_level(ground,{{CLIFF}}().x,plane);
-            if stage_settings().x>5.5 {
+            if stage_settings().x>6.5 {
+                // Keep the mesh at the bed. Detached sand belongs to Flights.
+                let m=arc_settings().w;
+                let r=length((ground-vec2f(-24.,0.))*vec2f(.82,1.));
+                plane+=1.15*smoothstep(-22.,-13.,m)*(1.-smoothstep(-13.,-3.,m))*exp(-.012*r*r);
+                change.x=2.2*tanh(change.x/2.2);
+            }else if stage_settings().x>5.5 {
                 // Lift a plug before the lip breaks free. The rim slumps
                 // down both flanks while the centre opens for the jaw.
                 let m=arc_settings().w;

@@ -124,3 +124,33 @@ magick montage tmp/glide2/cross-0{028,048,089,119,133,183,252,302}.png -tile 4x2
 ```
 
 The three-camera contact sheet at glide/mouth.webp is an archived study.
+
+## Keel
+
+Take 7 uses the Slipstream camera and timing. The jaw holds a fixed bank angle of 0.35 rad. Each station follows its own local turn through the two banks. A cubic ramp over 42 m, scaled to 28 m, has a peak derivative of one. At 25.2 m/s with three starts and 63 m pitch, the peak is 8 rpm and the change is 53.33° per bank. The collar attenuates the roll between 62 and 16 m behind the jaw. In checks.json, rpm is the signed peak measured from the sampled spine for this take. The CSV roll column still tracks the head.
+
+The material chart drives launch impulses. Flight packets carry the integer mass through drag, gravity and deposition. Lateral scatter happens before solving the landing. Four optical fragments travel in balanced pairs around each resolved clod. They do not add mass or solve mutual collisions. The 1.15 m pre-lift and soft limit on bed height are display choices. The body follows the supplied path, with no feedback from the bed into the spine.
+
+Start with the raw Slipstream frames in tmp/glide2 for the matched cut.
+
+```sh
+export PATH="$PWD/target/lab:$PATH" OUT="$PWD/out/sandworm_atlas"
+s=scenes/salt_maw
+v=tools/loft-verify/salt_maw
+d="$OUT/keel"
+tools/gpu_lock.sh --gpu-util 48 --cpu-cores 1 uv run --offline --script "$v/crossing.py" "$s/keel.json" "$d/meter"
+tools/gpu_lock.sh --gpu-util 48 --cpu-cores 1 uv run --offline --no-project python "$v/negative.py" "$s/keel.json" "$OUT/tmp/keel"
+agent-build --light --cpu-cores 2 uv run --offline --script "$v/crossing_sound.py" "$s/keel.json" "$d/meter" "$d"
+agent-build --light --cpu-cores 2 uv run --offline --no-project python "$v/screening.py" "$OUT/tmp/keel" "$d"
+cp "$v/keel.html" "$OUT/"
+agent-build --light --cpu-cores 2 bash -ec 'cd "$OUT"
+export MAGICK_THREAD_LIMIT=1
+magick tmp/keel/cross-0062.png -quality 95 keel/breach.webp
+magick montage tmp/{glide2,keel}/cross-0054.png -tile 2x1 -geometry 960x+0+0 -quality 95 keel/both.webp
+magick montage tmp/keel/cross-0{032,044,054,075,119,135,151,173}.png -tile 4x2 -geometry 570x+1+1 -background "#110f15" -quality 95 keel/sand.webp
+ffmpeg -v error -y -threads 1 -framerate 24 -i tmp/glide2/cross-%04d.png -threads 1 -framerate 24 -i tmp/keel/cross-%04d.png -filter_complex_threads 1 -filter_complex "[0:v][1:v]hstack=inputs=2,scale=1920:480:out_color_matrix=bt709[film]" -map "[film]" -frames:v 336 -pix_fmt yuv420p10le -colorspace bt709 -color_primaries bt709 -color_trc bt709 -c:v libsvtav1 -g 1 -preset 10 -crf 42 -svtav1-params lp=2:tune=0:enable-variance-boost=1:variance-boost-strength=3:variance-octile=4 -movflags +faststart keel/both.mp4 >checks/keel-pair.log 2>&1
+ffmpeg -v error -threads 1 -xerror -i keel/both.mp4 -f null -
+ffprobe -v error -show_entries stream=duration,nb_frames keel/both.mp4'
+```
+
+Local render record for story.loft with keel.json and its cross lens on Apple M4, shared GPU allocation 48%, one CPU core. The 336 frame requests at 1280 × 640 reported p95 520.09 ms under shared load. No timing comparison was made.
