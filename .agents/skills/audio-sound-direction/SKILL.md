@@ -35,3 +35,16 @@ Record the playback path, file, time and concrete observation. If the available 
 A planted basalt knuckle or a strike on solid obsidian couples a short rock fracture and inharmonic mineral clacks to a broadband seismic pulse. Keep hollow drum and Helmholtz cavity resonances out of solid-stone contacts. A stable chest pitch around 142 Hz was audible as a bongo in the owner review. Audition successive isolated strikes and check the decay under the room return.
 
 Encode every MP4 with `-c:v libx264 -pix_fmt yuv420p -movflags +faststart`. Mux stereo `-c:a aac -ar 48000 -ac 2` for picture with sound. AV1 in MP4 is prohibited for Loft delivery. Transcode incoming AV1 footage before handoff and probe the actual output for H.264, pixel format, AAC, presentation length and start time.
+
+## Reference-matched obsidian and gorilla voice
+
+Use the actual rock crumble, ground crash and gorilla call WAVs in the gorilla study pack. Audition the raw recordings and the delivered stems side by side. Compare time-resolved spectrograms with identical frequency and color scales. Measure each channel's squared pressure and sum power across ears before division by full-band power, including frequencies below 20 Hz and above 8 kHz. Record the estimator and time windows.
+
+| Delivered sound | Required energy shares |
+|---|---|
+| Stone plants and chest strikes | 65–85% at 20–120 Hz and strictly below 3% above 1.8 kHz |
+| Gorilla roar | 25–38% at 120–400 Hz, 35–50% at 400–1800 Hz and strictly below 6% above 1.8 kHz |
+
+Replace pitched mineral clacks with a rapidly damped ground displacement, a low-passed fracture front and an irregular cascade of short broadband grains. High-Q plate sinusoids above 300 Hz fail this study. For the voice, excite a moving tract envelope with jittered 40–95 Hz asymmetric glottal closures, unequal subharmonic pulses and turbulent breath. Check rising and falling pulse rate and formant motion on the exported voice. Sustained narrow horizontal buzz lines or a ringing pitched impact require a new audition even when aggregate shares pass.
+
+Score the full-length isolated stems, individual received contacts and voiced interval in the master, and report the entire master's band shares and treble ceiling. Use the same linked gain and clock so stems sum to the master. For roar-only light, pass the two aligned stems to the extractor and verify darkness during the walk and shock at each contact.
