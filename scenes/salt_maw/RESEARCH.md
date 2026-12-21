@@ -2057,3 +2057,49 @@ On plate 555 look at frame 14. The measured row is 43 / 52 / 61 / 74 / 104. The 
 At 30.8 m, 16,142 of the 18,121 points that see light through this gap receive less than the clear sky. Replaying the five angular cases with a ray cast in double precision tested 164,594 directions. The largest discrepancy in the fraction of light was .000000504. Moving the camera and repeating gave the same table. All of this concerns the secondary warm strip. The main sun, shadows, and drifting plumes still have their own paths. The high screen is an artistic way of modelling the edge of a distant dust bank.
 
 Keep 555 / 14. The sky and the dark barrel now feel joined. The mouth above them still has a thin lit triangle. Look again at the large red pad, the little shadow at its top and the bright curve on the underside of the reference lip.
+
+## 203 · which stop to keep
+
+In the first trial five of the six rounded stops recovered a positive projection at both instants. With .26 m it still read −.0027 at 178.25. At .48 m the projection was .055, then .093 at .93 m and .110 at 1.52 m. Doubling that last width only recovered another .016 and doubled the possible loss of spread. The largest difference between predicted and measured horizontal travel over the tested points was .0000053 m. Keep 1.52 m for a longer test.
+
+The first rounded stop had a small fault even when disabled. The compiler left x, z and all the chart coordinates alone, but changed the last digits of y by up to .00000191 m at four thousand vertices. Branching between the lift and its use changed the rounding of the vertical sum. Keep the operation on the same path and place the correction directly in the horizontal calculation. Require the old zero setting to reproduce all four prior casts exactly. Check the retired and active grain cache with a clean and coated jaw.
+
+## 204 · a loaded fold seen from underneath
+
+The common expression reproduces all four previous hard stops exactly. Dry skin keeps its flight cache. Repeating the wet take reuses it too. On skin carrying twenty millimetres of damp silt the new pressure profile correctly reopens the launch calculation.
+
+Revisit all 61 sampled times from 172 to 220, keeping both the held and the flexed state. Compare the earlier result with a 1.52 m window. At 177.75 I expect .154, at 178.25 .110. Expect the effect to die away with the change in depth and the minimum to be close to .10. Check every moving triangle, then pull out a smaller patch underneath the high tongue. Its edges should be stiffest at the centre of the bite, with a disagreement between the two versions below 19 cm on the horizontal plane.
+
+## 205 · give the high tongue a palm
+
+The first portrait has a broad red area under a dark crescent. Seen beside it the latest bright area narrows very quickly. Raising the middle of the tongue makes that effect stronger. Try letting a section of the tube open like a hand while the tip stays narrow. Work on the angle of the flesh after the small creases and hooked ends have taken their share of the turn. Copy the same shift to every layer. The seated teeth and the falling grains must feel it too.
+
+Write q for the angle around the high valve, including twist, and p for (1 + cos q) / 2. Add (a sin q + b) p⁴ radians. The derivative of sin q p⁴ is p⁴(10p − 9), bounded below by −1.8 × .72⁴. The magnitude of the derivative of p⁴ is at most 4 × (7/8)³·⁵ sqrt(1/8) = .886. With −.3 ≤ a ≤ .96 and |b| ≤ .24 the new angular derivative is over .32 everywhere. Scale both controls from zero in a shut mouth up to their full weight on the open pad. Compare a fully spread tip with one that comes back to centre above the pad.
+
+Half a radian either side of centre, a = .54 alone adds .201 radians or about 2 m on either side of a 10 m jaw. That gives 40 percent more angular span there. At the centre of either other valve the change is under .002 radians. Expect a broader top to the red, and a brighter right slope if we can turn part of the dark tissue toward the key. Retain the old angle at negative stations. Try this in the existing scene, with the three inset rows, thickened near hook, the tilting arch and the soft break in the shoulder light.
+
+## 206 · carry the whole roll
+
+The opening in 558 / 29 is better. The red has more weight and the final taper leaves the tip high. The trial meets the predicted angular width to .000007 radians. A section at the same chart height is well behaved. The sloped turns between sections are another matter. The top and bottom of the edge have the same material station even as the rolled surface travels forward and back in space. Forcing them both to turn by that one angle kinks some small triangles on the outside of the right cleft. The weakest is near column 201, row 416. A change in pressure alone cannot correct this.
+
+Keep the new angle but change where it is measured. Take each complete point including its thickness, roll and late motion, and ask for its height and azimuth in the same jaw frame. Leave height and radius fixed and turn the finished point. Every cross section now has one rule in space. Measure forward position to .0001 m using an independent double precision rotation of the unspread skin. Compare normals with the tangent plane of that map so an intentional turn of the surface can be distinguished from a folded chord. Compare the two versions on both the motionless and the swinging jaw.
+
+## 207 · half a frame later
+
+Across the same 61 times the least projected area moves from −.300 to +.085. The worst point now comes at frame 179.5. Across the 165,404 moving faces checked in the second pass there were no negative projections. The largest sideways difference was 18.61 cm. The largest vertical difference was 10.14 cm on the new sand under the lip. The two copies of the high fold with the spring held and released, together with the two stops, now supply a small moving model of the test.
+
+Look at the little triangle just before column 141 and row 433. Its normal used to turn through 103.06° at frame 178.25. The revised one turns through 80.02°. The filmed bite has a distributed support and is a separate case. To see why, put the still at the start of 560 next to the pressure study. Nearly a whole tongue sits on the bank by then. The test went down much deeper to make the problem visible.
+
+## 208 · two reds with a shadow between them
+
+Read the first reference again, a step back from the creature. A little red on the top flap, a warm thin arc, a dark crescent below the arc, the warm patch lower on the left. At full spread in the Loft study the pad runs too high and the dark crescent disappears. The top flap is still a wedge of dark leather. The line on the nearest edge also disappears too soon, about halfway along its run.
+
+Compare six groups of marks on each picture. Use three small averages inside the high flap, three just under the arch, four across the warmer cushion and three inside the dark throat. Across each narrow line take local maxima in the red channel in eight short vertical strips and average their three colours. Place both sets of marks by hand in their own coordinates. The goal is the relationship between the marks, not an identical curve.
+
+The colour passes through a denser pad as we move away from the thin spot. A downward shift of 2.2 m is about .69 of the 3.2 m vertical scale. At the former centre it adds .47 stops and a point another two metres up loses over two more thirds of a stop. I expect the change to show just below the arch as a drop of at least 20 red levels. Try moving the thin spot to the left as well. On a separate sheet try opening the wet edge from 90 to 390 mm. Expect the width to put much more colour into the first lip than into the surface above the inner arc. Keep sharp points of light at the tips.
+
+## 209 · the length of a chord
+
+The point positions agree with an independent calculation to 6.6 micrometres with the lag switched off. The picture looks almost exactly like the earlier version. But the movement of three of the 51,722 faces above the jaw at .61 spread disagrees with the direction predicted at their centres. With the lag on, fourteen. This is a useful miss. Even a smooth rotation with positive derivative can bend a long triangle too far.
+
+Near column 142 on the return, a step along the row falls 1.055 m in height while the step along the column rises .121 m. The two sides almost line up. Rotating one end near the crown of a three metre ease introduces a bend of about a tenth of a metre in that long side. It only takes a few millimetres to tip the little face over. Move the crown below both ends of that triangle. Spread out the crests of both shoulders of the curve. Predict that an ease reaching its maximum under 4 m will rescue column 142 and the next loss will come from the taper around 9 m or from a lower row. Try the change in double precision on the original captured shells before changing the shader. Measure both the first and the last triangles around the tip. Keep the earlier stills for judging the shape.

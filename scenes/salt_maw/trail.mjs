@@ -113,7 +113,10 @@ const chapters=[
   [['innerivory',2,'Solid enamel'],['innerivory',17,'A warm root'],['innerivory',18,'Along the seam'],['innerivory',19,'Under the arch']], 'teeth',198],
  ['Light','When the shoulder clears the dust',
   'Follow the right edge down to the sand. The small folds just below the mouth catch more light from above the dust bank. A few rings lower and the belly is already in shadow. From the side the hard edge leaves a step in the red.',
-  [['rimarc',21,'Old light'],['highdust',13,'Above the dust'],['scarp',19,'Sharp drop'],['scarp',18,'Long fall']], 'print',202]
+  [['rimarc',21,'Old light'],['highdust',13,'Above the dust'],['scarp',19,'Sharp drop'],['scarp',18,'Long fall']], 'print',202],
+ ['Mouth','A palm under the point',
+  'The high tongue broadens under the arch. The point stays narrow and the red spreads over the cushion. Tilt it toward the short tongue and the gap closes. At full size a few tiny folds on the underside still turn too sharply.',
+  [['palm',1,'The narrow tongue'],['palm',28,'A broad base'],['skewtip',31,'Air between the tips'],['skewtip',29,'Nearly touching']], 'tissue',206]
 ]
 const ordinal=i=>String(i+1).padStart(2,'0')
 function frame(set,i,caption){
