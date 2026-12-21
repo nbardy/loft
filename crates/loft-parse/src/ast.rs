@@ -36,6 +36,9 @@ pub struct Module {
     pub file: Option<u16>,
     /// `diff(f, x)` sites, as written: the AD pass generates `f__d_x` (the parser already called it).
     pub diffs: Vec<(Ident, Ident)>,
+    /// Pre-reflected ABI summaries for `use wgsl` imports, keyed by linked alias key.
+    #[serde(skip)]
+    pub wgsl_abis: BTreeMap<String, loft_ir::wgsl_abi::WgslModuleAbi>,
 }
 
 pub type Dimension = [f64; 4];
@@ -64,10 +67,26 @@ pub enum Item {
 }
 
 #[derive(serde::Serialize, Clone, Debug)]
+pub struct WgslUse {
+    pub path: String,
+    pub path_span: Span,
+    pub alias: Ident,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub with: Vec<(Ident, String, Span)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overrides: Vec<(Ident, Expr)>,
+}
+
+#[derive(serde::Serialize, Clone, Debug)]
 pub struct Import { pub path: Vec<Ident>, pub binding: ImportBinding, pub span: Span }
 
 #[derive(serde::Serialize, Clone, Debug)]
-pub enum ImportBinding { Module(Option<Ident>), Selected(Vec<Ident>), Wildcard }
+pub enum ImportBinding {
+    Module(Option<Ident>),
+    Selected(Vec<Ident>),
+    Wildcard,
+    Wgsl(Box<WgslUse>),
+}
 
 impl Item {
     pub fn declarations(&self) -> &[Ident] {
@@ -387,10 +406,15 @@ impl TierRequirements {
 pub struct PassTier { pub is_default: bool, pub requires: TierRequirements, pub body: Block, pub span: Span }
 
 #[derive(serde::Serialize, Clone, Debug)]
+pub struct ResourceAlias { pub index: usize, pub global: Ident }
+
+#[derive(serde::Serialize, Clone, Debug)]
 pub struct PassResources {
     pub reads: Vec<Ident>, pub writes: Vec<Ident>,
     #[serde(skip_serializing_if = "Vec::is_empty")] pub read_views: Vec<ResourceView>,
     #[serde(skip_serializing_if = "Vec::is_empty")] pub write_views: Vec<ResourceView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub read_aliases: Vec<ResourceAlias>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub write_aliases: Vec<ResourceAlias>,
     pub body: Block,
     #[serde(skip_serializing_if = "Vec::is_empty")] pub tiers: Vec<PassTier>,
 }

@@ -124,6 +124,27 @@ pub fn check(p: &Prog, types: &mut Vec<Ty>) -> Res<CheckedEffects> {
             ck.check_assign(&c.value, &t, &want)?;
         }
     }
+    for w in p.wgsl_uses.values() {
+        ck.comptime = true;
+        ck.scopes = vec![HashMap::new()];
+        let mut seen = HashSet::new();
+        for (key, val) in &w.overrides {
+            if !seen.insert(&key.name) {
+                return Err(e011(key.span, format!("duplicate WGSL override `{}`", key.name), "specify each override once"));
+            }
+            let t = ck.expr(val)?;
+            if !matches!(t, Ty::F32 | Ty::U32 | Ty::I32 | Ty::Bool | Ty::AbstractInt) {
+                return Err(e003(val.span, format!("WGSL override `{}` must be a scalar f, u, i or bool, found {t}", key.name),
+                    "pass a scalar stage-0 expression"));
+            }
+            if let Some(abi) = p.wgsl_abis.get(w.alias.name.as_str())
+                && !abi.overrides.iter().any(|o| o == &key.name)
+            {
+                return Err(e011(key.span, format!("unknown WGSL override `{}` in `{}`", key.name, w.path),
+                    "name an `override` constant declared in the imported WGSL module"));
+            }
+        }
+    }
     for sc in p.scans.values() { ck.scan(sc)?; }
     for k in p.kinds.values() { ck.kind_params(k)?; }
     for f in p.fns.values() { ck.func(f, None)?; }
@@ -155,6 +176,19 @@ pub fn check(p: &Prog, types: &mut Vec<Ty>) -> Res<CheckedEffects> {
             }
             calls.calls.extend(crate::references::References::function(f).calls);
         }
+        if let Some(call) = calls.calls.iter().find(|c| {
+            let Some((alias, member)) = c.name.split_once("::") else { return false };
+            if !p.wgsl_uses.contains_key(alias) { return false; }
+            let det_ok = p.wgsl_abis.get(alias)
+                .and_then(|abi| abi.functions.iter().find(|f| f.name == member))
+                .is_some_and(|f| f.profile.det
+                    && f.profile.purity != loft_ir::wgsl_abi::WgslPurity::SideEffecting
+                    && !f.profile.reads_frame_clock);
+            !det_ok
+        }) {
+            return Err(e504(call.span, format!("deterministic operation reaches non-deterministic or impure WGSL function `{}`", call.name),
+                "mark the law or kernel `nondet`, or call a pure deterministic WGSL helper"));
+        }
         if let Some(call) = calls.calls.into_iter().find(|c| !p.fns.contains_key(c.name.as_str())
             && lookup(builtin_name(&c.name)).is_some_and(|spec| spec.motion_math == MotionClass::Unavailable))
         {
@@ -162,11 +196,18 @@ pub fn check(p: &Prog, types: &mut Vec<Ty>) -> Res<CheckedEffects> {
         }
     }
     for k in p.kinds.values() {
-        if let Some(trace) = k.query(QueryKind::Trace)
-            && let Some(f) = crate::references::proof_dependencies(p, trace).into_iter().find(|f| f.raw.is_some())
-        {
-            return Err(diag(Code::E211, f.name.span, "raw WGSL has no proven spatial Lipschitz bound",
-                "write the trace term in Loft or move it to the material"));
+        if let Some(trace) = k.query(QueryKind::Trace) {
+            let deps = crate::references::proof_dependencies(p, trace);
+            if let Some(f) = deps.iter().find(|f| f.raw.is_some()) {
+                return Err(diag(Code::E211, f.name.span, "raw WGSL has no proven spatial Lipschitz bound",
+                    "write the trace term in Loft or move it to the material"));
+            }
+            if let Some(call) = std::iter::once(trace).chain(deps).flat_map(|f| crate::references::References::function(f).calls)
+                .find(|c| c.name.split_once("::").is_some_and(|(a, _)| p.wgsl_uses.contains_key(a)))
+            {
+                return Err(diag(Code::E211, call.span, "imported WGSL function has no proven spatial Lipschitz bound",
+                    "write the trace term in Loft or move it to the material"));
+            }
         }
     }
     let mut effects = BTreeMap::new();
@@ -1095,6 +1136,10 @@ impl<'p, 'a> Ck<'p, 'a> {
                 self.expr_arm(body)
             }
             ExprKind::FiniteDiff { function, parameter, args } => {
+                if let Some((alias, member)) = function.name.split_once("::") && self.p.wgsl_uses.contains_key(alias) {
+                    return Err(diag(Code::E307, function.span, format!("cannot differentiate imported WGSL function `{member}`"),
+                        "differentiate a smooth Loft function or supply an explicit analytical derivative"));
+                }
                 let f = self.p.fns.get(function.name.as_str())
                     .ok_or_else(|| e011(function.span, "unknown differentiated function", "name a declared function"))?;
                 let param = if parameter.name.is_empty() { f.params.first() } else { f.params.iter().find(|p| p.name.name == parameter.name) }
@@ -1458,6 +1503,31 @@ impl<'p, 'a> Ck<'p, 'a> {
         if let Some(f) = function {
             return self.call_user(f, callee, args, &ts, label.is_some(), span);
         }
+        if let Some((alias, member)) = callee.name.split_once("::") && self.p.wgsl_uses.contains_key(alias) {
+            if self.comptime {
+                return Err(e403(callee.span, format!("WGSL function `{member}` is GPU-only and cannot run in build / CPU evaluation"),
+                    "call it from a GPU fn, material, or pass instead"));
+            }
+            let Some(abi) = self.p.wgsl_abis.get(alias) else {
+                return Err(diag(Code::E701, callee.span, format!("WGSL module for `{member}` has no reflected ABI for direct Loft calls"),
+                    "invoke WGSL entry points via `dispatch`/`draw` or supply reflected WGSL ABIs"));
+            };
+            if let Some(sig) = abi.functions.iter().find(|f| f.name == member) {
+                if ts.len() != sig.params.len() {
+                    return Err(e003(span, format!("WGSL function `{member}` takes {} argument(s), got {}", sig.params.len(), ts.len()), "match the WGSL signature"));
+                }
+                for ((arg, actual), (_, want_w)) in args.iter().zip(&ts).zip(&sig.params) {
+                    let want = wgsl_scalar_to_ty(want_w);
+                    self.check_assign(&arg.value, actual, &want)?;
+                }
+                return Ok(sig.ret.as_ref().map_or(Ty::Void, wgsl_scalar_to_ty));
+            }
+            if let Some((_, reason)) = abi.skipped_functions.iter().find(|(n, _)| n == member) {
+                return Err(diag(Code::E701, callee.span, format!("WGSL function `{member}` cannot be called from Loft: {reason}"),
+                    "wrap it in a WGSL helper using Tier-1 types (f32, u32, i32, bool, vec2f, vec3f, vec4f)"));
+            }
+            return Err(e011(callee.span, format!("unknown WGSL function `{member}`"), "check the function name exported by the `.wgsl` file"));
+        }
         if let Some(world) = crate::world::WorldCall::resolve(&callee.name, &ts, span)? {
             if matches!(world.query, crate::world::WorldQuery::Sky { .. }) { self.p.linked(callee.span, "sky_dome")?; }
             return self.world_query(world, span);
@@ -1719,6 +1789,16 @@ fn components(ts: &[Ty], n: u8, span: Span) -> Res<()> {
     }
     if total == n || (ts.len() == 1 && total == 1) { Ok(()) }
     else { Err(e003(span, format!("{total} components for a {n}-vector"), format!("pass {n} components or one scalar"))) }
+}
+
+fn wgsl_scalar_to_ty(t: &loft_ir::wgsl_abi::WgslScalarTy) -> Ty {
+    use loft_ir::wgsl_abi::WgslScalarTy as W;
+    match t {
+        W::Bool => Ty::Bool, W::F32 => Ty::F32, W::U32 => Ty::U32, W::I32 => Ty::I32,
+        W::Vec2F => Ty::VecN(2), W::Vec3F => Ty::VecN(3), W::Vec4F => Ty::VecN(4),
+        W::Array(elem, len) => Ty::Array(Box::new(wgsl_scalar_to_ty(elem)), *len),
+        W::Struct(name) => Ty::Struct(name.clone()),
+    }
 }
 
 fn num(t: &Ty) -> bool { matches!(t, Ty::F32 | Ty::U32 | Ty::I32 | Ty::AbstractInt) }

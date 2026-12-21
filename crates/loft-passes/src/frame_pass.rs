@@ -1,5 +1,5 @@
 //! Frame passes a schedule writes: a WGSL template whose holes the schedule fills, bound to the frame's stores by name.
-use crate::{AuthoredCompute, Prog, authored_compute::{compute_extent, compute_repeat, eval_resource_views, lower_trigger, parse_indirect_extent}, emit, fail, legacy_holes, program::{AuthoredPass, AuthoredRun, AuthoredTier, DrawTargets, Extent, FrameView, RepeatGroupInfo, ShaderModule, ViewSpec, ViewStore, abi}, shader::{entry_workgroup_bytes, format_stride_mismatch, naga_capabilities, naga_reads_frame_clock}, source::Graph};
+use crate::{AuthoredCompute, Prog, authored_compute::{compute_extent, compute_repeat, eval_resource_views, lower_trigger, parse_indirect_extent}, emit, fail, legacy_holes, naga_link::{self, LinkInput, LinkOptions}, program::{AuthoredPass, AuthoredRun, AuthoredTier, DrawTargets, Extent, FrameView, RepeatGroupInfo, ShaderModule, ViewSpec, ViewStore, abi}, shader::{entry_workgroup_bytes, format_stride_mismatch, naga_capabilities, naga_reads_frame_clock}, source::Graph};
 use emit::{Aov, shade_tiles::Visibility};
 use loft_check::check::Target;
 use loft_ir::{Code, Diag, GpuFeatures, ImageFormat, Res, execution::{BlendMode, CullMode, PassTrigger}};
@@ -12,17 +12,27 @@ pub(crate) fn stock_store(name: &str) -> bool {
 const EDGES: [&str; 3] = ["none", "taps", "coverage"];
 const AOVS: [&str; 8] = ["beauty", "albedo", "normal", "depth", "id", "sdf_steps", "lipschitz_ratio", "overdraw"];
 
-pub(crate) struct FrameTier<'a> { pub(crate) is_default: bool, pub(crate) requires: TierRequirements, template: PathBuf, form: Form, holes: Vec<(String, &'a Expr)> }
+#[derive(Clone)]
+enum PassSource<'a> {
+    Template(PathBuf),
+    WgslUse {
+        primary: &'a WgslUse,
+        secondary: Option<&'a WgslUse>,
+        overrides: BTreeMap<String, f64>,
+    },
+}
+
+pub(crate) struct FrameTier<'a> { pub(crate) is_default: bool, pub(crate) requires: TierRequirements, source: PassSource<'a>, form: Form, holes: Vec<(String, &'a Expr)> }
 
 pub(crate) struct FramePass<'a> {
-    pub(crate) decl: &'a PassDecl, template: PathBuf, form: Form, holes: Vec<(String, &'a Expr)>,
+    pub(crate) decl: &'a PassDecl, source: PassSource<'a>, form: Form, holes: Vec<(String, &'a Expr)>,
     pub(crate) tiers: Vec<FrameTier<'a>>, pub(crate) reads: Vec<&'a str>, pub(crate) writes: Vec<&'a str>,
-    named: BTreeMap<String, (&'a str, Resource)>, pub(crate) kinds: Vec<&'a str>, pub(crate) reads_kinds: bool,
+    named: BTreeMap<String, (&'a str, Resource)>, stock_aliases: BTreeMap<String, &'a str>, pub(crate) kinds: Vec<&'a str>, pub(crate) reads_kinds: bool,
     pub(crate) views: Vec<ViewSpec>, pub(crate) trigger: Option<PassTrigger>,
     pub(crate) dirty_tables: Vec<String>, pub(crate) repeat_group: Option<RepeatGroupInfo>,
 }
 
-type ClassifiedBody<'a> = (PathBuf, Form, Vec<(String, &'a Expr)>);
+type ClassifiedBody<'a> = (PassSource<'a>, Form, Vec<(String, &'a Expr)>);
 
 #[derive(Clone, Copy)]
 enum Resource { Target(Target), Table(u32), Input(Input) }
@@ -86,19 +96,44 @@ impl<'a> FramePass<'a> {
     pub(crate) fn classify(p: &Prog<'a>, types: &mut Vec<Ty>, src: &Graph, overrides: &[(String, f64)], decl: &'a PassDecl, resources: &'a PassResources, compute: &AuthoredCompute) -> Res<Option<Self>> {
         let (kinds_named, names) = (|n: &str| crate::kinds_named(p, n), || resources.reads.iter().chain(&resources.writes));
         if !Self::draws(resources) && !names().any(|n| compute.inputs.contains_key(&n.name) || stock_store(&n.name) || kinds_named(&n.name).is_some() || p.targets.contains_key(n.name.as_str())) { return Ok(None); }
-        let mut named = BTreeMap::new();
-        for n in names() {
+        for (list, aliases) in [(&resources.reads, &resources.read_aliases), (&resources.writes, &resources.write_aliases)] {
+            for a in aliases {
+                if a.index >= list.len() {
+                    return fail(Code::E520, a.global.span, format!("resource alias `{}` index out of range", a.global.name), "alias a listed resource");
+                }
+            }
+        }
+        let (mut named, mut stock_aliases) = (BTreeMap::new(), BTreeMap::<String, &'a str>::new());
+        for (is_write, (idx, n)) in resources.reads.iter().enumerate().map(|x| (false, x))
+            .chain(resources.writes.iter().enumerate().map(|x| (true, x)))
+        {
             let name = n.name.as_str();
+            let explicit = (if is_write { &resources.write_aliases } else { &resources.read_aliases })
+                .iter().find(|a| a.index == idx).map(|a| a.global.name.as_str());
             let resource = if let Some(&target) = p.targets.get(name) { Resource::Target(target) }
                 else if let Some(id) = compute.tables.get(name).filter(|_| !p.bakes.contains_key(name)) { Resource::Table(compute.bundle.tables[id.0 as usize].stride_bytes) }
                 else if let Some(&input) = compute.inputs.get(name) { Resource::Input(input) }
                 else if p.bakes.contains_key(name) { Resource::Input(Input::Texture) }
-                else if stock_store(name) || kinds_named(name).is_some() { continue }
+                else if stock_store(name) {
+                    if let Some(global) = explicit
+                        && (named.contains_key(global) || stock_aliases.insert(global.to_owned(), name).is_some_and(|old| old != name))
+                    {
+                        return fail(Code::E520, n.span, format!("two resources use WGSL name `{global}`"), "list resources with distinct binding names");
+                    }
+                    continue;
+                }
+                else if kinds_named(name).is_some() { continue }
                 else { return fail(Code::E520, n.span, format!("unknown frame resource `{name}`"), "list a target, table, texture, sampler, bake, kind or stock frame store"); };
-            let written = src.files.get(usize::from(n.span.file)).and_then(|(_, s)| s.get(n.span.lo as usize..n.span.hi as usize)).unwrap_or(name);
-            let global = written.rsplit("::").next().unwrap_or(written).trim();
-            let global = if !global.is_empty() && global.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') { global } else { name };
-            if named.insert(global.to_owned(), (name, resource)).is_some_and(|(old, _)| old != name) { return fail(Code::E520, n.span, format!("two resources use WGSL name `{global}`"), "list resources with distinct binding names"); }
+            let global = if let Some(alias) = explicit {
+                alias
+            } else {
+                let written = src.files.get(usize::from(n.span.file)).and_then(|(_, s)| s.get(n.span.lo as usize..n.span.hi as usize)).unwrap_or(name);
+                let g = written.rsplit("::").next().unwrap_or(written).trim();
+                if !g.is_empty() && g.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') { g } else { name }
+            };
+            if stock_aliases.contains_key(global) || named.insert(global.to_owned(), (name, resource)).is_some_and(|(old, _)| old != name) {
+                return fail(Code::E520, n.span, format!("two resources use WGSL name `{global}`"), "list resources with distinct binding names");
+            }
         }
         let err = |msg: String, fix: &str| Diag::new(Code::E520, decl.label.span, msg, fix);
         let (mut reads, mut kinds, mut reads_kinds) = (vec![], vec![], false);
@@ -118,26 +153,26 @@ impl<'a> FramePass<'a> {
         let views = eval_resource_views(p, types, overrides, resources, &compute.tables, &compute.bundle.tables)?;
         let (trigger, dirty_tables) = decl.effective_trigger().map(|t| lower_trigger(p, types, overrides, &t, &compute.tables)).transpose()?.map_or((None, Vec::new()), |(t, d)| (Some(t), d));
         let mut tiers = Vec::new();
-        let (template, form, holes) = if !resources.tiers.is_empty() {
+        let (source, form, holes) = if !resources.tiers.is_empty() {
             for tier in &resources.tiers {
-                let (template, form, holes) = Self::classify_body(p, types, src, overrides, decl, &tier.body, &reads, &writes, compute)?;
-                tiers.push(FrameTier { is_default: tier.is_default, requires: tier.requires.clone(), template, form, holes });
+                let (source, form, holes) = Self::classify_body(p, types, src, overrides, decl, &tier.body, &reads, &writes, compute)?;
+                tiers.push(FrameTier { is_default: tier.is_default, requires: tier.requires.clone(), source, form, holes });
             }
             let def = tiers.iter().find(|t| t.is_default).unwrap_or(&tiers[0]);
-            (def.template.clone(), def.form.clone(), def.holes.clone())
+            (def.source.clone(), def.form.clone(), def.holes.clone())
         } else {
             Self::classify_body(p, types, src, overrides, decl, &resources.body, &reads, &writes, compute)?
         };
-        Ok(Some(Self { decl, template, form, holes, tiers, reads, writes, named, kinds, reads_kinds, views, trigger, dirty_tables, repeat_group: None }))
+        Ok(Some(Self { decl, source, form, holes, tiers, reads, writes, named, stock_aliases, kinds, reads_kinds, views, trigger, dirty_tables, repeat_group: None }))
     }
 
     #[allow(clippy::too_many_arguments)]
     fn classify_body(p: &Prog<'a>, types: &mut Vec<Ty>, src: &Graph, overrides: &[(String, f64)], decl: &'a PassDecl, body: &'a Block, reads: &[&'a str], writes: &[&'a str], compute: &AuthoredCompute) -> Res<ClassifiedBody<'a>> {
         let err = |msg: String, fix: &str| Diag::new(Code::E520, decl.label.span, msg, fix);
         let [Stmt::Expr(Expr { kind: ExprKind::Call { callee, args }, .. })] = body.stmts.as_slice() else {
-            return Err(err("a frame pass body is one dispatch(...) or draw(...) call".into(), "write dispatch(\"t.wgsl\", \"entry\", Pixels, hole: value) or draw(\"t.wgsl\", \"vs\", \"fs\", hole: value)"));
+            return Err(err("a frame pass body is one dispatch(...) or draw(...) call".into(), "write dispatch(alias::entry, extent) or draw(alias::vs, alias::fs, ...)"));
         };
-        let (positional, mut holes, mut cull, mut blend, mut vertices, mut repeat) = (args.iter().filter(|a| a.name.is_none()).map(|a| &a.value).collect::<Vec<_>>(), Vec::<(String, &'a Expr)>::new(), None, None, None, None);
+        let (positional, mut holes, mut raw_named, mut cull, mut blend, mut vertices, mut repeat) = (args.iter().filter(|a| a.name.is_none()).map(|a| &a.value).collect::<Vec<_>>(), Vec::<(String, &'a Expr)>::new(), Vec::<(&'a str, &'a Expr)>::new(), None, None, None, None);
         for arg in args {
             let Some(name) = &arg.name else { continue };
             if callee.name == "dispatch" && name.name == "repeat" {
@@ -168,48 +203,75 @@ impl<'a> FramePass<'a> {
             let key = name.name.to_ascii_uppercase();
             if holes.iter().any(|(k, _)| *k == key) { return fail(Code::E520, name.span, format!("hole `{}` is filled twice", name.name), "fill each hole once"); }
             holes.push((key, &arg.value));
+            raw_named.push((name.name.as_str(), &arg.value));
         }
-        let (template, form) = match (callee.name.as_str(), positional.as_slice()) {
-            ("dispatch", [file, entry, extent]) => {
-                let extent = if let Some((table, _, offset_bytes)) = parse_indirect_extent(p, types, overrides, extent, &compute.tables, &compute.bundle.tables)? {
-                    ExtentSpec::Indirect { table, offset_bytes }
-                } else {
-                    match expr_name(extent).unwrap_or("") {
-                        "Instances" => ExtentSpec::Instances, "Pixels" => ExtentSpec::Pixels,
-                        name if p.targets.contains_key(name) => {
-                            if !reads.contains(&name) && !writes.contains(&name) { return Err(err(format!("dispatch extent target {name} is absent from the pass"), "list the target in reads or writes")); }
-                            ExtentSpec::Target(name.to_owned())
-                        }
-                        _ => ExtentSpec::Groups(compute_extent(p, types, overrides, extent)?),
+        let parse_extent = |types: &mut Vec<Ty>, extent: &Expr| -> Res<ExtentSpec> {
+            if let Some((table, _, offset_bytes)) = parse_indirect_extent(p, types, overrides, extent, &compute.tables, &compute.bundle.tables)? {
+                Ok(ExtentSpec::Indirect { table, offset_bytes })
+            } else {
+                Ok(match expr_name(extent).unwrap_or("") {
+                    "Instances" => ExtentSpec::Instances, "Pixels" => ExtentSpec::Pixels,
+                    name if p.targets.contains_key(name) => {
+                        if !reads.contains(&name) && !writes.contains(&name) { return Err(err(format!("dispatch extent target {name} is absent from the pass"), "list the target in reads or writes")); }
+                        ExtentSpec::Target(name.to_owned())
                     }
-                };
-                (*file, Form::Compute { entry: literal(entry)?, extent, repeat: repeat.unwrap_or(1) })
+                    _ => ExtentSpec::Groups(compute_extent(p, types, overrides, extent)?),
+                })
             }
-            ("draw", [file, vertex, fragment]) => {
-                let (mut colors, mut depth) = (vec![], None);
-                for &name in writes {
-                    if let Some(t) = p.targets.get(name) {
-                        if matches!(t.format, ImageFormat::Depth32Float) {
-                            if depth.replace(name.to_owned()).is_some() { return Err(err("a draw has at most one depth target".into(), "list one depth target in writes")); }
-                        } else {
-                            if colors.iter().any(|c| c == name) { return Err(err(format!("draw lists target `{name}` twice"), "list each attachment once")); }
-                            colors.push(name.to_owned());
-                        }
-                    } else if matches!(name, "Swapchain" | "ColorHdr" | "Vis64") {
+        };
+        let parse_draw_targets = || -> Res<Option<DrawTargets>> {
+            let (mut colors, mut depth) = (vec![], None);
+            for &name in writes {
+                if let Some(t) = p.targets.get(name) {
+                    if matches!(t.format, ImageFormat::Depth32Float) {
+                        if depth.replace(name.to_owned()).is_some() { return Err(err("a draw has at most one depth target".into(), "list one depth target in writes")); }
+                    } else {
                         if colors.iter().any(|c| c == name) { return Err(err(format!("draw lists target `{name}` twice"), "list each attachment once")); }
                         colors.push(name.to_owned());
-                    } else if matches!(name, "DepthBuf" | "ShadowMap") && depth.replace(name.to_owned()).is_some() {
-                        return Err(err("a draw has at most one depth target".into(), "list one depth target in writes"));
                     }
+                } else if matches!(name, "Swapchain" | "ColorHdr" | "Vis64") {
+                    if colors.iter().any(|c| c == name) { return Err(err(format!("draw lists target `{name}` twice"), "list each attachment once")); }
+                    colors.push(name.to_owned());
+                } else if matches!(name, "DepthBuf" | "ShadowMap") && depth.replace(name.to_owned()).is_some() {
+                    return Err(err("a draw has at most one depth target".into(), "list one depth target in writes"));
                 }
-                if colors.is_empty() && depth.is_none() { return Err(err("draw needs a render target".into(), "list color or depth targets in writes")); }
-                let raster = (cull.is_some() || blend.is_some()).then(|| (cull.unwrap_or_default(), blend.unwrap_or_default()));
-                let targets = (!matches!(colors.as_slice(), [c] if c == "Swapchain") || depth.is_some() || raster.is_some() || vertices.is_some()).then_some(DrawTargets { colors, depth, raster, vertices });
-                (*file, Form::FullScreen { vertex: literal(vertex)?, fragment: literal(fragment)?, targets })
             }
-            _ => return Err(err(format!("`{}` with {} positional arguments in a frame pass", callee.name, positional.len()), "write dispatch(template, entry, extent, ...) or draw(template, vertex, fragment, ...)")),
+            if colors.is_empty() && depth.is_none() { return Err(err("draw needs a render target".into(), "list color or depth targets in writes")); }
+            let raster = (cull.is_some() || blend.is_some()).then(|| (cull.unwrap_or_default(), blend.unwrap_or_default()));
+            Ok((!matches!(colors.as_slice(), [c] if c == "Swapchain") || depth.is_some() || raster.is_some() || vertices.is_some()).then_some(DrawTargets { colors, depth, raster, vertices }))
         };
-        Ok((src.source_path(template.span.file).with_file_name(literal(template)?), form, holes))
+        match (callee.name.as_str(), positional.as_slice()) {
+            ("dispatch", [entry_ref, extent]) => {
+                let (primary, entry) = resolve_wgsl_entry(p, entry_ref)?;
+                let mut ov_map = BTreeMap::new();
+                for (k, v) in &primary.overrides { ov_map.insert(k.name.clone(), naga_link::eval_override_f64(p, types, overrides, v)?); }
+                for (k, v) in raw_named { ov_map.insert(k.to_owned(), naga_link::eval_override_f64(p, types, overrides, v)?); }
+                let extent = parse_extent(types, extent)?;
+                Ok((PassSource::WgslUse { primary, secondary: None, overrides: ov_map }, Form::Compute { entry, extent, repeat: repeat.unwrap_or(1) }, vec![]))
+            }
+            ("draw", [vs_ref, fs_ref]) => {
+                let (primary, vertex) = resolve_wgsl_entry(p, vs_ref)?;
+                let (fs_use, fragment) = resolve_wgsl_entry(p, fs_ref)?;
+                let secondary = (primary.alias.name != fs_use.alias.name).then_some(fs_use);
+                let mut ov_map = BTreeMap::new();
+                for (k, v) in &primary.overrides { ov_map.insert(k.name.clone(), naga_link::eval_override_f64(p, types, overrides, v)?); }
+                if let Some(sec) = secondary {
+                    for (k, v) in &sec.overrides { ov_map.insert(k.name.clone(), naga_link::eval_override_f64(p, types, overrides, v)?); }
+                }
+                for (k, v) in raw_named { ov_map.insert(k.to_owned(), naga_link::eval_override_f64(p, types, overrides, v)?); }
+                let targets = parse_draw_targets()?;
+                Ok((PassSource::WgslUse { primary, secondary, overrides: ov_map }, Form::FullScreen { vertex, fragment, targets }, vec![]))
+            }
+            ("dispatch", [file, entry, extent]) => {
+                let extent = parse_extent(types, extent)?;
+                Ok((PassSource::Template(src.source_path(file.span.file).with_file_name(literal(file)?)), Form::Compute { entry: literal(entry)?, extent, repeat: repeat.unwrap_or(1) }, holes))
+            }
+            ("draw", [file, vertex, fragment]) => {
+                let targets = parse_draw_targets()?;
+                Ok((PassSource::Template(src.source_path(file.span.file).with_file_name(literal(file)?)), Form::FullScreen { vertex: literal(vertex)?, fragment: literal(fragment)?, targets }, holes))
+            }
+            _ => Err(err(format!("`{}` with {} positional arguments in a frame pass", callee.name, positional.len()), "write dispatch(alias::entry, extent) or draw(alias::vs, alias::fs, ...)")),
+        }
     }
 
     pub(crate) fn sky<'p>(&self, p: &Prog<'p>) -> Option<&'p str> {
@@ -218,10 +280,43 @@ impl<'a> FramePass<'a> {
     }
 
     fn error(&self, msg: String, fix: impl Into<String>) -> Diag { Diag::new(Code::E520, self.decl.label.span, msg, fix) }
-    pub(crate) fn module<'p>(&self, p: &Prog<'p>, types: &[Ty], src: &Graph, facts: &Facts<'p>) -> Res<String> { self.expand_template(&self.template, &self.holes, p, types, src, facts) }
+    pub(crate) fn module<'p>(&self, p: &Prog<'p>, types: &[Ty], src: &Graph, facts: &Facts<'p>) -> Res<String> {
+        self.expand_source(&self.source, &self.form, &self.holes, GpuFeatures::empty(), p, types, src, facts)
+    }
 
     pub(crate) fn tier_modules<'p>(&self, p: &Prog<'p>, types: &[Ty], src: &Graph, facts: &Facts<'p>) -> Res<Vec<(String, GpuFeatures, String)>> {
-        self.tiers.iter().enumerate().map(|(i, t)| Ok((format!("{}__tier{i}", self.decl.label.name), t.requires.gpu_features(), self.expand_template(&t.template, &t.holes, p, types, src, facts)?))).collect()
+        self.tiers.iter().enumerate().map(|(i, t)| Ok((format!("{}__tier{i}", self.decl.label.name), t.requires.gpu_features(), self.expand_source(&t.source, &t.form, &t.holes, t.requires.gpu_features(), p, types, src, facts)?))).collect()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn expand_source<'p>(&self, source: &PassSource<'a>, form: &Form, holes: &[(String, &Expr)], tier_features: GpuFeatures, p: &Prog<'p>, types: &[Ty], src: &Graph, facts: &Facts<'p>) -> Res<String> {
+        match source {
+            PassSource::Template(path) => self.expand_template(path, holes, p, types, src, facts),
+            PassSource::WgslUse { primary, secondary, overrides } => {
+                let subs_for = |u: &WgslUse| -> BTreeMap<String, PathBuf> {
+                    u.with.iter().map(|(sub, sp, sspan)| (sub.name.clone(), src.source_path(sspan.file).with_file_name(sp))).collect()
+                };
+                let path_for = |u: &WgslUse| src.source_path(u.path_span.file).with_file_name(&u.path);
+                let linked = match (secondary, form) {
+                    (Some(sec), Form::FullScreen { vertex, fragment, .. }) => {
+                        let a = naga_link::link_wgsl_from_graph(&path_for(primary), src, &LinkOptions { substitutions: subs_for(primary), retain_entries: vec![vertex.clone()], features: tier_features, compact: false, ..Default::default() })?;
+                        let b = naga_link::link_wgsl_from_graph(&path_for(sec), src, &LinkOptions { substitutions: subs_for(sec), retain_entries: vec![fragment.clone()], features: tier_features, compact: false, ..Default::default() })?;
+                        let inputs = [
+                            LinkInput { prefix: "vs", module: &a.module, file_id: None, span_table: None, call_site: None, pinned_structs: Vec::new() },
+                            LinkInput { prefix: "fs", module: &b.module, file_id: None, span_table: None, call_site: None, pinned_structs: Vec::new() },
+                        ];
+                        naga_link::link_modules(&inputs, src, &LinkOptions { overrides: overrides.clone(), features: tier_features, compact: true, ..Default::default() })?
+                    }
+                    (None, Form::FullScreen { vertex, fragment, .. }) => {
+                        naga_link::link_wgsl_from_graph(&path_for(primary), src, &LinkOptions { substitutions: subs_for(primary), overrides: overrides.clone(), retain_entries: vec![vertex.clone(), fragment.clone()], features: tier_features, compact: true, rebind_loft_groups: false })?
+                    }
+                    (Some(_) | None, Form::Compute { entry, .. }) => {
+                        naga_link::link_wgsl_from_graph(&path_for(primary), src, &LinkOptions { substitutions: subs_for(primary), overrides: overrides.clone(), retain_entries: vec![entry.clone()], features: tier_features, compact: true, rebind_loft_groups: false })?
+                    }
+                };
+                Ok(linked.wgsl)
+            }
+        }
     }
 
     fn expand_template<'p>(&self, template_path: &Path, holes: &[(String, &Expr)], p: &Prog<'p>, types: &[Ty], src: &Graph, facts: &Facts<'p>) -> Res<String> {
@@ -363,7 +458,7 @@ impl<'a> FramePass<'a> {
         let tier_is_det = tier_features.map_or_else(|| self.decl.is_det(), |tf| !tf.requires_nondet());
         self.check_det_cached_clock(ir, &entries, tier_is_det)?;
         let caps = tier_features.map_or_else(|| if self.decl.is_det() { det_caps } else { naga::valid::Capabilities::all() }, naga_capabilities);
-        let usage = if self.named.is_empty() && !matches!(&run, AuthoredRun::FullScreen { targets: Some(_), .. }) && tier_features.is_none() && !self.decl.is_det() { None }
+        let usage = if self.named.is_empty() && self.stock_aliases.is_empty() && !matches!(&run, AuthoredRun::FullScreen { targets: Some(_), .. }) && tier_features.is_none() && !self.decl.is_det() { None }
             else {
                 Some(naga::valid::Validator::new(naga::valid::ValidationFlags::all(), caps).validate(ir).map_err(|e| {
                     if self.decl.is_det() && tier_features.is_none()
@@ -393,6 +488,27 @@ impl<'a> FramePass<'a> {
                 named_bindings.push((binding.group, binding.binding, resource.to_owned()));
                 continue;
             }
+            if let Some(&store_name) = self.stock_aliases.get(name) {
+                use naga::{AddressSpace, ImageClass, StorageAccess, TypeInner};
+                let (view, writes) = if store_name == "ColorHdr" && matches!((global.space, &ir.types[global.ty].inner), (AddressSpace::Handle, TypeInner::Image { class: ImageClass::Sampled { .. }, .. })) {
+                    (FrameView::HdrSample, false)
+                } else if store_name == "ColorHdr" && let (AddressSpace::Handle, TypeInner::Image { class: ImageClass::Storage { access, .. }, .. }) = (global.space, &ir.types[global.ty].inner) {
+                    (FrameView::HdrStore, access.intersects(StorageAccess::STORE | StorageAccess::ATOMIC))
+                } else if store_name == "Vis64" && matches!((global.space, &ir.types[global.ty].inner), (AddressSpace::Handle, TypeInner::Image { class: ImageClass::Sampled { .. }, .. })) {
+                    (FrameView::Visibility, false)
+                } else if store_name == "ShadowMap" && matches!((global.space, &ir.types[global.ty].inner), (AddressSpace::Handle, TypeInner::Image { class: ImageClass::Depth { .. }, .. })) {
+                    (FrameView::ShadowMap, false)
+                } else if store_name == "ShadowMap" && matches!((global.space, &ir.types[global.ty].inner), (AddressSpace::Handle, TypeInner::Sampler { .. })) {
+                    (FrameView::ShadowSampler, false)
+                } else {
+                    return Err(self.error(format!("WGSL binding `{name}` has incompatible type for aliased stock store `{store_name}`"), "match the stock store's texture or sampler type"));
+                };
+                if !if writes { self.writes.contains(&store_name) } else { self.reads.contains(&store_name) } {
+                    return Err(self.error(format!("WGSL binding `{name}` requires `{store_name}` in {}", if writes { "writes" } else { "reads" }), "declare the resource access on the pass"));
+                }
+                bindings.push((binding.group, binding.binding, view));
+                continue;
+            }
             let (view, store, writes) = FrameView::stock(name).ok_or_else(|| self.error(format!("`{label}` binds `{name}`, which is not a frame resource"), "name a resource listed in the pass or use a stock frame binding"))?;
             let (listed, list, store) = match store {
                 ViewStore::Kinds => (self.reads_kinds, "reads", "the drawn kinds"),
@@ -406,6 +522,15 @@ impl<'a> FramePass<'a> {
         }
         Ok((run, repeat, bindings, named_bindings, shmem, actual_det))
     }
+}
+
+fn resolve_wgsl_entry<'a>(p: &Prog<'a>, expr: &Expr) -> Res<(&'a WgslUse, String)> {
+    if let ExprKind::Name(q) = &expr.kind && let Some((alias, entry)) = q.split_once("::") {
+        let u = p.wgsl_uses.get(alias).copied()
+            .ok_or_else(|| Diag::new(Code::E011, expr.span, format!("unknown WGSL module alias `{alias}`"), "import the WGSL file with `use wgsl \"file.wgsl\" as alias`"))?;
+        return Ok((u, entry.to_owned()));
+    }
+    fail(Code::E003, expr.span, "expected `alias::entry`", "reference an entry from a `use wgsl` import")
 }
 
 fn resource_access(ir: &naga::Module, binding_name: &str, resource_name: &str, resource: Resource, space: naga::AddressSpace, ty: &naga::TypeInner) -> Result<bool, String> {

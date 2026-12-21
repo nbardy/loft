@@ -2,8 +2,9 @@
 # Online-Trained Neural Radiance Cache (NRC) — Loft Execution v4 showcase module.
 # Pure .loft/.wgsl (0 LOC in crates/): persistent multi-res hash grid + tiny MLP + AdamW,
 # `on load` Xavier init, `repeat` multi-step online training with `StepUniform` and `indirect(...)`,
-# pass-scoped capability tiers (f16 + subgroups + float32_atomics + 32 KiB shmem vs portable default),
-# and persistent ping-pong temporal accumulation surviving `Runner::resize` and camera cuts.
+# pass-scoped capability tiers via `use wgsl ... with ops = ...`, binding aliasing, and per-entry DCE.
+use wgsl "online_nrc.wgsl" as nrc_port
+use wgsl "online_nrc.wgsl" as nrc_fast with ops = "online_nrc_ops_fast.wgsl"
 
 pub struct NrcF32 { v: f }
 pub struct NrcU32 { v: u }
@@ -27,21 +28,10 @@ pub schedule online_nrc(sources, history_tgt, out_tgt, steps = 4) {
   table(NrcQueue, row: NrcSample, capacity: 1024)
   table(NrcArgs, row: NrcU32, capacity: 16)
   table(NrcStats, row: NrcF32, capacity: 64)
-  pass nrc_init on load reads [FrameUniform] writes [NrcHash, NrcMlp, NrcAdamM, NrcAdamV, NrcGrad, NrcArgs, NrcStats] {
-    dispatch("online_nrc.wgsl", "nrc_init", 64,
-      fast_enable: "", grad_scalar: "i32", wg_words: 2048,
-      acc_grad: "atomicAdd(&{{GRAD_WR}}[idx], i32(clamp(val, -2.0, 2.0) * 65536.0));",
-      acc_loss: "atomicAdd(&{{GRAD_WR}}[NRC_LOSS_SLOT], i32(clamp(val, 0.0, 16.0) * 4096.0));",
-      take_grad: "let v = atomicLoad(&{{GRAD_WR}}[idx]); atomicStore(&{{GRAD_WR}}[idx], 0); return f32(v) * (1.0 / 65536.0);",
-      take_loss: "let v = atomicLoad(&{{GRAD_WR}}[NRC_LOSS_SLOT]); atomicStore(&{{GRAD_WR}}[NRC_LOSS_SLOT], 0); return f32(v) * (1.0 / 4096.0);",
-      zero_grad: "atomicStore(&{{GRAD_WR}}[idx], 0);",
-      act_quant: "return x;", sg_param: "", sg_arg: "0u",
-      loss_reduce: "nrc_wg_scratch[lid_x] = local_loss; workgroupBarrier(); var stride = 128u; loop { if (stride == 0u) { break; } if (lid_x < stride) { nrc_wg_scratch[lid_x] += nrc_wg_scratch[lid_x + stride]; } workgroupBarrier(); stride = stride >> 1u; } return nrc_wg_scratch[0];",
-      hash_rd: "UnusedHashRd", mlp_rd: "UnusedMlpRd", queue_rd: "UnusedQueueRd",
-      args_rd: "UnusedArgsRd", stats_rd: "UnusedStatsRd", hist_rd: "UnusedHistRd", out_rd: "UnusedOutRd",
-      hash_wr: "NrcHash", mlp_wr: "NrcMlp", m_wr: "NrcAdamM", v_wr: "NrcAdamV",
-      grad_wr: "NrcGrad", args_wr: "NrcArgs", stats_wr: "NrcStats",
-      hist_wr: "UnusedHistWr", out_wr: "UnusedOutWr")
+  pass nrc_init on load
+    reads [FrameUniform]
+    writes [NrcHash as HashWr, NrcMlp as MlpWr, NrcAdamM as MWr, NrcAdamV as VWr, NrcGrad as GradWr, NrcArgs as ArgsWr, NrcStats as StatsWr] {
+    dispatch(nrc_port::nrc_init, 64)
   }
   sources(NrcQueue, NrcArgs)
   online_nrc_train(history_tgt, out_tgt, steps)
@@ -51,105 +41,35 @@ pub schedule online_nrc(sources, history_tgt, out_tgt, steps = 4) {
 # followed by ping-pong temporal accumulation into `history_tgt`.
 pub schedule online_nrc_train(history_tgt, out_tgt, steps = 4) {
   repeat steps as step {
-    pass nrc_grad nondet(max_rel: 2e-2, psnr_min: 38.0) reads [FrameUniform, NrcHash, NrcMlp, NrcQueue, NrcArgs] writes [NrcGrad] {
+    pass nrc_grad nondet(max_rel: 2e-2, psnr_min: 38.0)
+      reads [FrameUniform, NrcHash as HashRd, NrcMlp as MlpRd, NrcQueue as QueueRd, NrcArgs as ArgsRd]
+      writes [NrcGrad as GradWr] {
       tier requires(f16, subgroups, float32_atomics, shmem: 32 KiB) {
-        dispatch("online_nrc.wgsl", "nrc_grad", indirect(NrcArgs, offset: 0u),
-          fast_enable: "enable f16;\n", grad_scalar: "f32", wg_words: 8192,
-          acc_grad: "atomicAdd(&{{GRAD_WR}}[idx], clamp(val, -2.0, 2.0));",
-          acc_loss: "atomicAdd(&{{GRAD_WR}}[NRC_LOSS_SLOT], clamp(val, 0.0, 16.0));",
-          take_grad: "let v = atomicLoad(&{{GRAD_WR}}[idx]); atomicStore(&{{GRAD_WR}}[idx], 0.0); return v;",
-          take_loss: "let v = atomicLoad(&{{GRAD_WR}}[NRC_LOSS_SLOT]); atomicStore(&{{GRAD_WR}}[NRC_LOSS_SLOT], 0.0); return v;",
-          zero_grad: "atomicStore(&{{GRAD_WR}}[idx], 0.0);",
-          act_quant: "return f32(f16(clamp(x, -65000.0, 65000.0)));", sg_param: ", @builtin(subgroup_invocation_id) sg_id: u32", sg_arg: "sg_id",
-          loss_reduce: "let sg = f32(subgroupAdd(f16(clamp(local_loss, 0.0, 65000.0)))); nrc_wg_scratch[lid_x] = select(0.0, sg, sg_id == 0u); workgroupBarrier(); var stride = 128u; loop { if (stride == 0u) { break; } if (lid_x < stride) { nrc_wg_scratch[lid_x] += nrc_wg_scratch[lid_x + stride]; } workgroupBarrier(); stride = stride >> 1u; } return nrc_wg_scratch[0];",
-          hash_rd: "NrcHash", mlp_rd: "NrcMlp", queue_rd: "NrcQueue",
-          args_rd: "NrcArgs", stats_rd: "UnusedStatsRd", hist_rd: "UnusedHistRd", out_rd: "UnusedOutRd",
-          hash_wr: "UnusedHashWr", mlp_wr: "UnusedMlpWr", m_wr: "UnusedMWr", v_wr: "UnusedVWr",
-          grad_wr: "NrcGrad", args_wr: "UnusedArgsWr", stats_wr: "UnusedStatsWr",
-          hist_wr: "UnusedHistWr", out_wr: "UnusedOutWr")
+        dispatch(nrc_fast::nrc_grad, indirect(NrcArgs, offset: 0u))
       }
       tier default {
-        dispatch("online_nrc.wgsl", "nrc_grad", indirect(NrcArgs, offset: 0u),
-          fast_enable: "", grad_scalar: "i32", wg_words: 2048,
-          acc_grad: "atomicAdd(&{{GRAD_WR}}[idx], i32(clamp(val, -2.0, 2.0) * 65536.0));",
-          acc_loss: "atomicAdd(&{{GRAD_WR}}[NRC_LOSS_SLOT], i32(clamp(val, 0.0, 16.0) * 4096.0));",
-          take_grad: "let v = atomicLoad(&{{GRAD_WR}}[idx]); atomicStore(&{{GRAD_WR}}[idx], 0); return f32(v) * (1.0 / 65536.0);",
-          take_loss: "let v = atomicLoad(&{{GRAD_WR}}[NRC_LOSS_SLOT]); atomicStore(&{{GRAD_WR}}[NRC_LOSS_SLOT], 0); return f32(v) * (1.0 / 4096.0);",
-          zero_grad: "atomicStore(&{{GRAD_WR}}[idx], 0);",
-          act_quant: "return x;", sg_param: "", sg_arg: "0u",
-          loss_reduce: "nrc_wg_scratch[lid_x] = local_loss; workgroupBarrier(); var stride = 128u; loop { if (stride == 0u) { break; } if (lid_x < stride) { nrc_wg_scratch[lid_x] += nrc_wg_scratch[lid_x + stride]; } workgroupBarrier(); stride = stride >> 1u; } return nrc_wg_scratch[0];",
-          hash_rd: "NrcHash", mlp_rd: "NrcMlp", queue_rd: "NrcQueue",
-          args_rd: "NrcArgs", stats_rd: "UnusedStatsRd", hist_rd: "UnusedHistRd", out_rd: "UnusedOutRd",
-          hash_wr: "UnusedHashWr", mlp_wr: "UnusedMlpWr", m_wr: "UnusedMWr", v_wr: "UnusedVWr",
-          grad_wr: "NrcGrad", args_wr: "UnusedArgsWr", stats_wr: "UnusedStatsWr",
-          hist_wr: "UnusedHistWr", out_wr: "UnusedOutWr")
+        dispatch(nrc_port::nrc_grad, indirect(NrcArgs, offset: 0u))
       }
     }
-    pass nrc_adam nondet(max_rel: 2e-2, psnr_min: 38.0) reads [FrameUniform, NrcArgs] writes [NrcHash, NrcMlp, NrcAdamM, NrcAdamV, NrcGrad, NrcStats] {
+    pass nrc_adam nondet(max_rel: 2e-2, psnr_min: 38.0)
+      reads [FrameUniform, NrcArgs as ArgsRd]
+      writes [NrcHash as HashWr, NrcMlp as MlpWr, NrcAdamM as MWr, NrcAdamV as VWr, NrcGrad as GradWr, NrcStats as StatsWr] {
       tier requires(f16, subgroups, float32_atomics, shmem: 32 KiB) {
-        dispatch("online_nrc.wgsl", "nrc_adam", indirect(NrcArgs, offset: 16u),
-          fast_enable: "enable f16;\n", grad_scalar: "f32", wg_words: 8192,
-          acc_grad: "atomicAdd(&{{GRAD_WR}}[idx], clamp(val, -2.0, 2.0));",
-          acc_loss: "atomicAdd(&{{GRAD_WR}}[NRC_LOSS_SLOT], clamp(val, 0.0, 16.0));",
-          take_grad: "let v = atomicLoad(&{{GRAD_WR}}[idx]); atomicStore(&{{GRAD_WR}}[idx], 0.0); return v;",
-          take_loss: "let v = atomicLoad(&{{GRAD_WR}}[NRC_LOSS_SLOT]); atomicStore(&{{GRAD_WR}}[NRC_LOSS_SLOT], 0.0); return v;",
-          zero_grad: "atomicStore(&{{GRAD_WR}}[idx], 0.0);",
-          act_quant: "return f32(f16(clamp(x, -65000.0, 65000.0)));", sg_param: ", @builtin(subgroup_invocation_id) sg_id: u32", sg_arg: "sg_id",
-          loss_reduce: "let sg = f32(subgroupAdd(f16(clamp(local_loss, 0.0, 65000.0)))); nrc_wg_scratch[lid_x] = select(0.0, sg, sg_id == 0u); workgroupBarrier(); var stride = 128u; loop { if (stride == 0u) { break; } if (lid_x < stride) { nrc_wg_scratch[lid_x] += nrc_wg_scratch[lid_x + stride]; } workgroupBarrier(); stride = stride >> 1u; } return nrc_wg_scratch[0];",
-          hash_rd: "UnusedHashRd", mlp_rd: "UnusedMlpRd", queue_rd: "UnusedQueueRd",
-          args_rd: "NrcArgs", stats_rd: "UnusedStatsRd", hist_rd: "UnusedHistRd", out_rd: "UnusedOutRd",
-          hash_wr: "NrcHash", mlp_wr: "NrcMlp", m_wr: "NrcAdamM", v_wr: "NrcAdamV",
-          grad_wr: "NrcGrad", args_wr: "UnusedArgsWr", stats_wr: "NrcStats",
-          hist_wr: "UnusedHistWr", out_wr: "UnusedOutWr")
+        dispatch(nrc_fast::nrc_adam, indirect(NrcArgs, offset: 16u))
       }
       tier default {
-        dispatch("online_nrc.wgsl", "nrc_adam", indirect(NrcArgs, offset: 16u),
-          fast_enable: "", grad_scalar: "i32", wg_words: 2048,
-          acc_grad: "atomicAdd(&{{GRAD_WR}}[idx], i32(clamp(val, -2.0, 2.0) * 65536.0));",
-          acc_loss: "atomicAdd(&{{GRAD_WR}}[NRC_LOSS_SLOT], i32(clamp(val, 0.0, 16.0) * 4096.0));",
-          take_grad: "let v = atomicLoad(&{{GRAD_WR}}[idx]); atomicStore(&{{GRAD_WR}}[idx], 0); return f32(v) * (1.0 / 65536.0);",
-          take_loss: "let v = atomicLoad(&{{GRAD_WR}}[NRC_LOSS_SLOT]); atomicStore(&{{GRAD_WR}}[NRC_LOSS_SLOT], 0); return f32(v) * (1.0 / 4096.0);",
-          zero_grad: "atomicStore(&{{GRAD_WR}}[idx], 0);",
-          act_quant: "return x;", sg_param: "", sg_arg: "0u",
-          loss_reduce: "nrc_wg_scratch[lid_x] = local_loss; workgroupBarrier(); var stride = 128u; loop { if (stride == 0u) { break; } if (lid_x < stride) { nrc_wg_scratch[lid_x] += nrc_wg_scratch[lid_x + stride]; } workgroupBarrier(); stride = stride >> 1u; } return nrc_wg_scratch[0];",
-          hash_rd: "UnusedHashRd", mlp_rd: "UnusedMlpRd", queue_rd: "UnusedQueueRd",
-          args_rd: "NrcArgs", stats_rd: "UnusedStatsRd", hist_rd: "UnusedHistRd", out_rd: "UnusedOutRd",
-          hash_wr: "NrcHash", mlp_wr: "NrcMlp", m_wr: "NrcAdamM", v_wr: "NrcAdamV",
-          grad_wr: "NrcGrad", args_wr: "UnusedArgsWr", stats_wr: "NrcStats",
-          hist_wr: "UnusedHistWr", out_wr: "UnusedOutWr")
+        dispatch(nrc_port::nrc_adam, indirect(NrcArgs, offset: 16u))
       }
     }
   }
-  pass nrc_blend reads [FrameUniform, NrcHash, NrcMlp, history_tgt, NrcStats] writes [out_tgt] {
-    dispatch("online_nrc.wgsl", "nrc_blend", out_tgt,
-      fast_enable: "", grad_scalar: "i32", wg_words: 2048,
-      acc_grad: "atomicAdd(&{{GRAD_WR}}[idx], i32(clamp(val, -2.0, 2.0) * 65536.0));",
-      acc_loss: "atomicAdd(&{{GRAD_WR}}[NRC_LOSS_SLOT], i32(clamp(val, 0.0, 16.0) * 4096.0));",
-      take_grad: "let v = atomicLoad(&{{GRAD_WR}}[idx]); atomicStore(&{{GRAD_WR}}[idx], 0); return f32(v) * (1.0 / 65536.0);",
-      take_loss: "let v = atomicLoad(&{{GRAD_WR}}[NRC_LOSS_SLOT]); atomicStore(&{{GRAD_WR}}[NRC_LOSS_SLOT], 0); return f32(v) * (1.0 / 4096.0);",
-      zero_grad: "atomicStore(&{{GRAD_WR}}[idx], 0);",
-      act_quant: "return x;", sg_param: "", sg_arg: "0u",
-      loss_reduce: "nrc_wg_scratch[lid_x] = local_loss; workgroupBarrier(); var stride = 128u; loop { if (stride == 0u) { break; } if (lid_x < stride) { nrc_wg_scratch[lid_x] += nrc_wg_scratch[lid_x + stride]; } workgroupBarrier(); stride = stride >> 1u; } return nrc_wg_scratch[0];",
-      hash_rd: "NrcHash", mlp_rd: "NrcMlp", queue_rd: "UnusedQueueRd",
-      args_rd: "UnusedArgsRd", stats_rd: "NrcStats", hist_rd: "NrcHistory", out_rd: "UnusedOutRd",
-      hash_wr: "UnusedHashWr", mlp_wr: "UnusedMlpWr", m_wr: "UnusedMWr", v_wr: "UnusedVWr",
-      grad_wr: "UnusedGradWr", args_wr: "UnusedArgsWr", stats_wr: "UnusedStatsWr",
-      hist_wr: "UnusedHistWr", out_wr: "NrcOut")
+  pass nrc_blend
+    reads [FrameUniform, NrcHash as HashRd, NrcMlp as MlpRd, history_tgt as HistRd, NrcStats as StatsRd]
+    writes [out_tgt as OutWr] {
+    dispatch(nrc_port::nrc_blend, out_tgt)
   }
-  pass nrc_store reads [FrameUniform, out_tgt] writes [history_tgt] {
-    dispatch("online_nrc.wgsl", "nrc_store", history_tgt,
-      fast_enable: "", grad_scalar: "i32", wg_words: 2048,
-      acc_grad: "atomicAdd(&{{GRAD_WR}}[idx], i32(clamp(val, -2.0, 2.0) * 65536.0));",
-      acc_loss: "atomicAdd(&{{GRAD_WR}}[NRC_LOSS_SLOT], i32(clamp(val, 0.0, 16.0) * 4096.0));",
-      take_grad: "let v = atomicLoad(&{{GRAD_WR}}[idx]); atomicStore(&{{GRAD_WR}}[idx], 0); return f32(v) * (1.0 / 65536.0);",
-      take_loss: "let v = atomicLoad(&{{GRAD_WR}}[NRC_LOSS_SLOT]); atomicStore(&{{GRAD_WR}}[NRC_LOSS_SLOT], 0); return f32(v) * (1.0 / 4096.0);",
-      zero_grad: "atomicStore(&{{GRAD_WR}}[idx], 0);",
-      act_quant: "return x;", sg_param: "", sg_arg: "0u",
-      loss_reduce: "nrc_wg_scratch[lid_x] = local_loss; workgroupBarrier(); var stride = 128u; loop { if (stride == 0u) { break; } if (lid_x < stride) { nrc_wg_scratch[lid_x] += nrc_wg_scratch[lid_x + stride]; } workgroupBarrier(); stride = stride >> 1u; } return nrc_wg_scratch[0];",
-      hash_rd: "UnusedHashRd", mlp_rd: "UnusedMlpRd", queue_rd: "UnusedQueueRd",
-      args_rd: "UnusedArgsRd", stats_rd: "UnusedStatsRd", hist_rd: "UnusedHistRd", out_rd: "NrcOut",
-      hash_wr: "UnusedHashWr", mlp_wr: "UnusedMlpWr", m_wr: "UnusedMWr", v_wr: "UnusedVWr",
-      grad_wr: "UnusedGradWr", args_wr: "UnusedArgsWr", stats_wr: "UnusedStatsWr",
-      hist_wr: "NrcHistory", out_wr: "UnusedOutWr")
+  pass nrc_store
+    reads [FrameUniform, out_tgt as OutRd]
+    writes [history_tgt as HistWr] {
+    dispatch(nrc_port::nrc_store, history_tgt)
   }
 }

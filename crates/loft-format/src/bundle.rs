@@ -30,56 +30,30 @@ impl std::error::Error for BundleError {}
 
 pub fn encode(bundle: &Bundle) -> Vec<u8> {
     let mut manifest = Vec::new();
-    put_metadata(&bundle.modules, &mut manifest);
-    put_metadata(&bundle.tables, &mut manifest);
-    bundle.struct_layouts.put(&mut manifest);
+    put_metadata(&bundle.modules, &mut manifest); put_metadata(&bundle.tables, &mut manifest); bundle.struct_layouts.put(&mut manifest);
     (bundle.rows.len() as u64).put(&mut manifest);
     for (&kind, &table) in &bundle.rows { (kind, table).put(&mut manifest); }
-    bundle.state.put(&mut manifest);
-    bundle.params.put(&mut manifest);
-    bundle.passes.put(&mut manifest);
-
-    let mut sections = vec![
-        (1, manifest),
-        (2, bulk(bundle.tables.iter().map(|t| t.initial.as_ref()))),
-        (3, bulk(bundle.modules.iter().map(|m| m.bytes.as_ref()))),
-    ];
-    if !bundle.resources.is_empty() {
-        let mut assets = Vec::new();
-        bundle.resources.put(&mut assets);
-        sections.push((ASSETS, assets));
-    }
+    bundle.state.put(&mut manifest); bundle.params.put(&mut manifest); bundle.passes.put(&mut manifest);
+    let mut sections = vec![(1, manifest), (2, bulk(bundle.tables.iter().map(|t| t.initial.as_ref()))), (3, bulk(bundle.modules.iter().map(|m| m.bytes.as_ref())))];
+    if !bundle.resources.is_empty() { let mut assets = Vec::new(); bundle.resources.put(&mut assets); sections.push((ASSETS, assets)); }
     let mut bytes = vec![0; HEADER + ENTRY * sections.len()];
-    bytes[..8].copy_from_slice(MAGIC);
-    bytes[8..12].copy_from_slice(&1_u32.to_le_bytes());
+    bytes[..8].copy_from_slice(MAGIC); bytes[8..12].copy_from_slice(&1_u32.to_le_bytes());
     bytes[12..16].copy_from_slice(&shader_flags(&bundle.modules).to_le_bytes());
-    bytes[48..52].copy_from_slice(&COMPILER_ABI.to_le_bytes());
-    bytes[52..56].copy_from_slice(&(sections.len() as u32).to_le_bytes());
+    bytes[48..52].copy_from_slice(&COMPILER_ABI.to_le_bytes()); bytes[52..56].copy_from_slice(&(sections.len() as u32).to_le_bytes());
     let mut digest = blake3::Hasher::new();
     for (i, (tag, data)) in sections.into_iter().enumerate() {
-        let start = bytes.len().next_multiple_of(16);
-        bytes.resize(start, 0);
+        let start = bytes.len().next_multiple_of(16); bytes.resize(start, 0);
         let entry = &mut bytes[HEADER + i * ENTRY..][..ENTRY];
-        entry[..4].copy_from_slice(&tag.to_le_bytes());
-        entry[8..16].copy_from_slice(&(start as u64).to_le_bytes());
-        entry[16..24].copy_from_slice(&(data.len() as u64).to_le_bytes());
-        entry[24..].copy_from_slice(blake3::hash(&data).as_bytes());
-        digest.update(&data);
-        bytes.extend_from_slice(&data);
+        entry[..4].copy_from_slice(&tag.to_le_bytes()); entry[8..16].copy_from_slice(&(start as u64).to_le_bytes());
+        entry[16..24].copy_from_slice(&(data.len() as u64).to_le_bytes()); entry[24..].copy_from_slice(blake3::hash(&data).as_bytes());
+        digest.update(&data); bytes.extend_from_slice(&data);
     }
-    bytes[16..48].copy_from_slice(digest.finalize().as_bytes());
-    bytes
+    bytes[16..48].copy_from_slice(digest.finalize().as_bytes()); bytes
 }
 
-fn shader_flags(modules: &[ModuleBlob]) -> u32 {
-    if modules.iter().any(|m| m.target == ShaderTarget::Wgsl) { HAS_WGSL } else { 0 }
-}
-
+fn shader_flags(modules: &[ModuleBlob]) -> u32 { if modules.iter().any(|m| m.target == ShaderTarget::Wgsl) { HAS_WGSL } else { 0 } }
 fn bulk<'a>(data: impl ExactSizeIterator<Item = &'a [u8]>) -> Vec<u8> {
-    let mut out = Vec::new();
-    (data.len() as u64).put(&mut out);
-    for bytes in data { put_bytes(bytes, &mut out); }
-    out
+    let mut out = Vec::new(); (data.len() as u64).put(&mut out); for bytes in data { put_bytes(bytes, &mut out); } out
 }
 
 pub fn decode(bytes: &[u8]) -> Result<Bundle, BundleError> {
@@ -95,9 +69,7 @@ pub fn decode(bytes: &[u8]) -> Result<Bundle, BundleError> {
         let offset = usize::try_from(u64::get(&mut header)?).map_err(|_| BundleError::Truncated)?;
         let len = usize::try_from(u64::get(&mut header)?).map_err(|_| BundleError::Truncated)?;
         let hash = <[u8; 32]>::get(&mut header)?;
-        if offset != end.next_multiple_of(16) || bytes.get(end..offset).ok_or(BundleError::Truncated)?.iter().any(|&b| b != 0) {
-            return Err(BundleError::Encoding);
-        }
+        if offset != end.next_multiple_of(16) || bytes.get(end..offset).ok_or(BundleError::Truncated)?.iter().any(|&b| b != 0) { return Err(BundleError::Encoding); }
         end = offset.checked_add(len).ok_or(BundleError::Truncated)?;
         *slot = bytes.get(offset..end).ok_or(BundleError::Truncated)?;
         if blake3::hash(slot).as_bytes() != &hash { return Err(BundleError::Hash); }
@@ -105,22 +77,17 @@ pub fn decode(bytes: &[u8]) -> Result<Bundle, BundleError> {
     }
     if end != bytes.len() { return Err(BundleError::Encoding); }
     if digest.finalize().as_bytes() != &expected { return Err(BundleError::Hash); }
-
     let [meta, packed_rows, packed_modules, assets] = sections;
     let resources = if count == 4 {
-        let mut reader = Reader::new(assets);
-        let resources = Resources::get(&mut reader)?;
-        reader.finish()?;
-        if resources.is_empty() { return Err(BundleError::Encoding); }
-        resources
+        let mut r = Reader::new(assets); let resources = Resources::get(&mut r)?; r.finish()?;
+        if resources.is_empty() { return Err(BundleError::Encoding); } resources
     } else { Resources::default() };
     let mut reader = Reader::new(meta);
     let (modules, tables) = (get_metadata::<ModuleBlob>(&mut reader)?, get_metadata::<TableDecl>(&mut reader)?);
     let (struct_layouts, row_entries) = (Vec::get(&mut reader)?, Vec::get(&mut reader)?);
     let (state, params, passes) = (Option::get(&mut reader)?, Vec::get(&mut reader)?, Vec::get(&mut reader)?);
     reader.finish()?;
-    let tables = read_bulk::<TableDecl>(tables, packed_rows)?;
-    let modules = read_bulk::<ModuleBlob>(modules, packed_modules)?;
+    let (tables, modules) = (read_bulk::<TableDecl>(tables, packed_rows)?, read_bulk::<ModuleBlob>(modules, packed_modules)?);
     if shader_flags(&modules) != flags { return Err(BundleError::Encoding); }
     let rows: BTreeMap<_, _> = row_entries.iter().copied().collect();
     if !rows.iter().eq(row_entries.iter().map(|(kind, table)| (kind, table))) { return Err(BundleError::Encoding); }
@@ -131,20 +98,16 @@ fn read_bulk<T: SplitRecord>(entries: Vec<T::Fields>, bytes: &[u8]) -> Result<Ve
     let mut reader = Reader::new(bytes);
     if length(&mut reader)? != entries.len() { return Err(BundleError::Encoding); }
     let out = entries.into_iter().map(|fields| Ok(T::join(fields, get_bytes(&mut reader)?.into()))).collect::<Result<_, _>>()?;
-    reader.finish()?;
-    Ok(out)
+    reader.finish()?; Ok(out)
 }
 
 /// Map Loft `GpuFeatures` to Naga `Capabilities` for offline WGSL parsing and validation.
 pub fn naga_capabilities(features: GpuFeatures) -> naga::valid::Capabilities {
     use naga::valid::Capabilities as C;
     const MAP: &[(GpuFeatures, C)] = &[
-        (GpuFeatures::F16, C::SHADER_FLOAT16),
-        (GpuFeatures::SUBGROUPS, C::SUBGROUP.union(C::SUBGROUP_BARRIER)),
-        (GpuFeatures::FLOAT32_ATOMICS, C::SHADER_FLOAT32_ATOMIC),
-        (GpuFeatures::COOP_MATRIX, C::COOPERATIVE_MATRIX),
-        (GpuFeatures::RAY_QUERY, C::RAY_QUERY),
-        (GpuFeatures::BINDLESS_TEXTURES, C::TEXTURE_AND_SAMPLER_BINDING_ARRAY.union(C::TEXTURE_AND_SAMPLER_BINDING_ARRAY_NON_UNIFORM_INDEXING)),
+        (GpuFeatures::F16, C::SHADER_FLOAT16), (GpuFeatures::SUBGROUPS, C::SUBGROUP.union(C::SUBGROUP_BARRIER)),
+        (GpuFeatures::FLOAT32_ATOMICS, C::SHADER_FLOAT32_ATOMIC), (GpuFeatures::COOP_MATRIX, C::COOPERATIVE_MATRIX),
+        (GpuFeatures::RAY_QUERY, C::RAY_QUERY), (GpuFeatures::BINDLESS_TEXTURES, C::TEXTURE_AND_SAMPLER_BINDING_ARRAY.union(C::TEXTURE_AND_SAMPLER_BINDING_ARRAY_NON_UNIFORM_INDEXING)),
     ];
     // `PACKED_INT8_DOT` (`dot4I8Packed` / `dot4U8Packed`) needs no extra Naga `Capabilities` bit.
     MAP.iter().fold(C::default(), |acc, &(f, c)| if features.contains(f) { acc | c } else { acc })
@@ -168,36 +131,11 @@ pub fn validate_wgsl(bundle: &Bundle) -> Result<(), BundleError> {
     Ok(())
 }
 
-macro_rules! ids {
-    ($($ty:ident),+) => {$(
-        impl Wire for $ty {
-            fn put(&self, out: &mut Vec<u8>) { self.0.put(out); }
-            fn get(input: &mut Reader<'_>) -> wire::Result<Self> { Ok(Self(Wire::get(input)?)) }
-        }
-    )+};
-}
-
-trait SplitRecord: Sized {
-    type Fields;
-    fn put_metadata(&self, out: &mut Vec<u8>);
-    fn get_metadata(input: &mut Reader<'_>) -> wire::Result<Self::Fields>;
-    fn join(fields: Self::Fields, bytes: Box<[u8]>) -> Self;
-}
-
-fn put_metadata(records: &[impl SplitRecord], out: &mut Vec<u8>) {
-    (records.len() as u64).put(out);
-    for record in records { record.put_metadata(out); }
-}
-
-fn get_metadata<T: SplitRecord>(input: &mut Reader<'_>) -> wire::Result<Vec<T::Fields>> {
-    (0..length(input)?).map(|_| T::get_metadata(input)).collect()
-}
-
-macro_rules! decode_record {
-    ($input:ident nested, $record:expr) => { $input.nested(|$input| $record) };
-    ($input:ident, $record:expr) => { $record };
-}
-
+macro_rules! ids { ($($ty:ident),+) => {$( impl Wire for $ty { fn put(&self, out: &mut Vec<u8>) { self.0.put(out); } fn get(input: &mut Reader<'_>) -> wire::Result<Self> { Ok(Self(Wire::get(input)?)) } })+}; }
+trait SplitRecord: Sized { type Fields; fn put_metadata(&self, out: &mut Vec<u8>); fn get_metadata(input: &mut Reader<'_>) -> wire::Result<Self::Fields>; fn join(fields: Self::Fields, bytes: Box<[u8]>) -> Self; }
+fn put_metadata(records: &[impl SplitRecord], out: &mut Vec<u8>) { (records.len() as u64).put(out); for record in records { record.put_metadata(out); } }
+fn get_metadata<T: SplitRecord>(input: &mut Reader<'_>) -> wire::Result<Vec<T::Fields>> { (0..length(input)?).map(|_| T::get_metadata(input)).collect() }
+macro_rules! decode_record { ($input:ident nested, $record:expr) => { $input.nested(|$input| $record) }; ($input:ident, $record:expr) => { $record }; }
 macro_rules! record {
     ($(#[$attr:meta])* $ty:ident { $($(#[$doc:meta])* $field:ident: $field_ty:ty),+ $(,)? } / $bulk:ident: $blob:ty) => {
         impl SplitRecord for $ty {
@@ -214,5 +152,4 @@ macro_rules! record {
         }
     };
 }
-
 loft_ir::bundle_schema!(ids, record, sum);

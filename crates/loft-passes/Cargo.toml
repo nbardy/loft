@@ -12,6 +12,7 @@ loft-eval = { path = "../loft-eval" }
 loft-emit = { path = "../loft-emit" }
 loft-gltf = { path = "../../extras/loft-gltf", optional = true }
 loft-abi = { path = "../loft-abi" }
+loft-format = { path = "../loft-format" }
 loft-parse = { path = "../loft-parse" }
 blake3 = "1"
 serde = { version = "1", features = ["derive"] }

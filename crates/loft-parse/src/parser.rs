@@ -225,11 +225,30 @@ impl<'src> Parser<'src, '_> {
         let default = if self.eat("=") { Some(self.expr(0)?) } else { None };
         Ok(RowField { name, ty, range, default })
     }
-    fn resources(&mut self, keyword: &str) -> Res<(Vec<Ident>, Vec<ResourceView>)> {
-        if !self.eat(keyword) { return Ok((vec![], vec![])); }
+    fn unquote_string(&mut self, what: &str) -> Res<(String, Span)> {
+        let tok = self.cur();
+        if tok.kind != Kind::String { return self.err(what); }
+        self.pop();
+        let inner = &tok.text[1..tok.text.len() - 1];
+        let (mut out, mut chars) = (String::with_capacity(inner.len()), inner.chars());
+        while let Some(c) = chars.next() {
+            if c == '\\' {
+                match chars.next() {
+                    Some('\\') => out.push('\\'), Some('"') => out.push('"'),
+                    Some('n') => out.push('\n'), Some('t') => out.push('\t'), Some('r') => out.push('\r'),
+                    Some(_) | None => return Err(diag(Code::E001, tok.span, "invalid escape in string literal", "use valid string escapes")),
+                }
+            } else { out.push(c); }
+        }
+        if out.is_empty() { return Err(diag(Code::E001, tok.span, format!("{what} cannot be empty"), "supply a relative .wgsl path")); }
+        Ok((out, tok.span))
+    }
+    fn resources(&mut self, keyword: &str) -> Res<(Vec<Ident>, Vec<ResourceView>, Vec<ResourceAlias>)> {
+        if !self.eat(keyword) { return Ok((vec![], vec![], vec![])); }
         self.expect("[")?;
-        let (mut names, mut views) = (vec![], vec![]);
+        let (mut names, mut views, mut aliases) = (vec![], vec![], vec![]);
         while !self.eat("]") {
+            let index = names.len();
             let start = self.cur().span;
             if self.is("view") && self.peek_is(1, "(") {
                 self.pop(); self.expect("(")?;
@@ -237,12 +256,13 @@ impl<'src> Parser<'src, '_> {
                 let offset = self.expr(0)?; self.expect(",")?;
                 let size = self.expr(0)?;
                 let end = self.cur().span; self.expect(")")?;
-                views.push(ResourceView { index: names.len(), table: table.clone(), offset, size, span: start.to(end) });
+                views.push(ResourceView { index, table: table.clone(), offset, size, span: start.to(end) });
                 names.push(table);
             } else { names.push(self.reference()?); }
+            if self.eat("as") { aliases.push(ResourceAlias { index, global: self.ident()? }); }
             if !self.eat(",") { self.expect("]")?; break; }
         }
-        Ok((names, views))
+        Ok((names, views, aliases))
     }
     fn integer(&mut self) -> Res<u32> {
         let t = self.cur();
@@ -328,6 +348,9 @@ impl<'src> Parser<'src, '_> {
             return Ok(Item::Check(fn_decl(name, params, ret, body)));
         }
         if self.eat("use") {
+            if self.is("wgsl") && self.tokens.get(self.at + 1).is_some_and(|t| t.kind == Kind::String) {
+                return self.parse_use_wgsl(start);
+            }
             let mut path = vec![self.ident()?];
             let binding = loop {
                 if !self.eat("::") { break ImportBinding::Module(self.eat("as").then(|| self.ident()).transpose()?); }
@@ -343,6 +366,33 @@ impl<'src> Parser<'src, '_> {
         }
         Err(diag(Code::E404, start, format!("unsupported module item `{}`", self.cur().text),
             "declare a v1 item or put row generation inside build { ... }"))
+    }
+
+    fn parse_wgsl_with(&mut self) -> Res<Vec<(Ident, String, Span)>> {
+        let mut out = Vec::new();
+        loop {
+            let sub = self.ident()?;
+            self.expect("=")?;
+            let (path, span) = self.unquote_string("a WGSL substitution path")?;
+            out.push((sub, path, span));
+            if !self.eat(",") || self.is("as") || self.is("override") || self.is(";") || self.is("") { break; }
+        }
+        Ok(out)
+    }
+
+    fn parse_use_wgsl(&mut self, start: Span) -> Res<Item> {
+        self.expect("wgsl")?;
+        let (path, path_span) = self.unquote_string("a WGSL file path")?;
+        let mut with = if self.eat("with") { self.parse_wgsl_with()? } else { vec![] };
+        self.expect("as")?;
+        let alias = self.ident()?;
+        if with.is_empty() && self.eat("with") { with = self.parse_wgsl_with()?; }
+        let overrides = if self.eat("override") {
+            self.expect("{")?;
+            self.fields("}")?
+        } else { vec![] };
+        let span = start.to(self.tokens[self.at - 1].span);
+        Ok(Item::Use(Import { path: vec![], binding: ImportBinding::Wgsl(Box::new(WgslUse { path, path_span, alias, with, overrides })), span }))
     }
 
     fn skip_header_newlines(&mut self) { while self.cur().kind == Kind::Newline { self.pop(); } }
@@ -531,12 +581,12 @@ impl<'src> Parser<'src, '_> {
             self.skip_header_newlines();
             if self.is("nondet") { determinism = Some(self.parse_determinism()?); self.skip_header_newlines(); }
             self.eat_trigger(&mut trig)?; self.skip_header_newlines();
-            let (reads, read_views) = self.resources("reads")?; self.skip_header_newlines();
-            let (writes, write_views) = self.resources("writes")?; self.skip_header_newlines();
+            let (reads, read_views, read_aliases) = self.resources("reads")?; self.skip_header_newlines();
+            let (writes, write_views, write_aliases) = self.resources("writes")?; self.skip_header_newlines();
             if determinism.is_none() && self.is("nondet") { determinism = Some(self.parse_determinism()?); self.skip_header_newlines(); }
             self.eat_trigger(&mut trig)?; self.skip_header_newlines();
             let (pass_block, tiers) = self.pass_body()?;
-            resources = Some(PassResources { reads, writes, read_views, write_views, body: pass_block, tiers });
+            resources = Some(PassResources { reads, writes, read_views, write_views, read_aliases, write_aliases, body: pass_block, tiers });
         } else {
             args = self.args()?;
             if self.eat("{") {

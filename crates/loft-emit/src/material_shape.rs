@@ -6,14 +6,9 @@ use std::{collections::BTreeSet, fmt::Write};
 
 pub(super) const WORLD_MATERIAL: &str = "world material";
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Op { Lobe(usize), Layer, Mix(usize), Select(usize) }
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct Shape { pub lobes: Vec<(String, usize)>, pub weights: usize, ops: Vec<Op> }
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Combine { Layer, Mix, Select }
+#[derive(Clone, Debug, PartialEq, Eq)] enum Op { Lobe(usize), Layer, Mix(usize), Select(usize) }
+#[derive(Clone, Debug, Default, PartialEq, Eq)] pub(super) struct Shape { pub lobes: Vec<(String, usize)>, pub weights: usize, ops: Vec<Op> }
+#[derive(Clone, Copy, PartialEq, Eq)] pub(super) enum Combine { Layer, Mix, Select }
 
 impl Shape {
     pub fn lobe(name: &str, arity: usize) -> Self { Self { lobes: vec![(name.to_owned(), arity)], weights: 0, ops: vec![Op::Lobe(0)] } }
@@ -22,14 +17,10 @@ impl Shape {
     pub fn join(a: Shape, b: Shape, combine: Combine) -> Self {
         if combine == Combine::Select && a.same_as(&b) { return a; }
         let (lobes, weights, mut ops, mut all) = (a.lobes.len(), a.weights, a.ops, a.lobes);
-        ops.extend(b.ops.into_iter().map(|op| match op {
-            Op::Lobe(i) => Op::Lobe(i + lobes), Op::Mix(k) => Op::Mix(k + weights),
-            Op::Select(k) => Op::Select(k + weights), Op::Layer => Op::Layer,
-        }));
+        ops.extend(b.ops.into_iter().map(|op| match op { Op::Lobe(i) => Op::Lobe(i + lobes), Op::Mix(k) => Op::Mix(k + weights), Op::Select(k) => Op::Select(k + weights), Op::Layer => Op::Layer }));
         let weights = weights + b.weights + usize::from(combine != Combine::Layer);
         ops.push(match combine { Combine::Layer => Op::Layer, Combine::Mix => Op::Mix(weights - 1), Combine::Select => Op::Select(weights - 1) });
-        all.extend(b.lobes);
-        Self { lobes: all, weights, ops }
+        all.extend(b.lobes); Self { lobes: all, weights, ops }
     }
 
     pub fn same_as(&self, other: &Self) -> bool { self.lobes == other.lobes && (self.weights == 0 && other.weights == 0 || self.ops == other.ops) }
@@ -38,8 +29,7 @@ impl Shape {
     pub fn first_field(&self, field: impl Fn(usize, &str) -> Option<String>, zero: &str) -> Option<String> {
         fn first(ops: &mut std::slice::Iter<'_, Op>, lobes: &[(String, usize)], field: &impl Fn(usize, &str) -> Option<String>, fallback: Option<String>, zero: &str) -> Option<String> {
             match ops.next_back() {
-                None => fallback,
-                Some(Op::Lobe(i)) => field(*i, &lobes[*i].0).or(fallback),
+                None => fallback, Some(Op::Lobe(i)) => field(*i, &lobes[*i].0).or(fallback),
                 Some(Op::Layer | Op::Mix(_)) => { let u = first(ops, lobes, field, fallback, zero); first(ops, lobes, field, u, zero) }
                 Some(Op::Select(slot)) => {
                     let (yes, no) = (first(ops, lobes, field, fallback.clone(), zero), first(ops, lobes, field, fallback, zero));
@@ -67,11 +57,9 @@ impl Shape {
                     }
                 }
             };
-            let _ = writeln!(shader, "  let m{i} = {value};");
-            stack.push(format!("m{i}"));
+            let _ = writeln!(shader, "  let m{i} = {value};"); stack.push(format!("m{i}"));
         }
-        let m = stack.pop().expect("static material");
-        format!("{m}.c+{m}.e")
+        let m = stack.pop().expect("static material"); format!("{m}.c+{m}.e")
     }
 }
 
@@ -96,28 +84,21 @@ pub(super) fn shape_of(p: &Prog, e: &Expr, env: &[(String, Option<Shape>)], stac
         ExprKind::Name(n) => lookup_local(env, n).ok_or_else(|| no_layout(e)),
         ExprKind::If { then, otherwise, cases: Some(cases), .. } => {
             let shape = shape_of(p, &otherwise.value, env, stack)?;
-            for (_, arm) in cases.arms(&then.value) {
-                if !shape.same_as(&shape_of(p, arm, env, stack)?) { return Err(e405(arm.span, "match arms use different lobe layouts", "use the same lobes in each arm and vary their arguments")); }
-            }
+            for (_, arm) in cases.arms(&then.value) { if !shape.same_as(&shape_of(p, arm, env, stack)?) { return Err(e405(arm.span, "match arms use different lobe layouts", "use the same lobes in each arm and vary their arguments")); } }
             Ok(shape)
         }
-        ExprKind::Unproved { .. } | ExprKind::FiniteDiff { .. } | ExprKind::If { .. } | ExprKind::Num { .. }
-        | ExprKind::Bool(_) | ExprKind::Member(..) | ExprKind::Index(..) | ExprKind::Ctor { .. }
-        | ExprKind::Binary(..) | ExprKind::Unary(..) | ExprKind::String(_) => Err(no_layout(e)),
+        ExprKind::Unproved { .. } | ExprKind::FiniteDiff { .. } | ExprKind::If { .. } | ExprKind::Num { .. } | ExprKind::Bool(_) | ExprKind::Member(..) | ExprKind::Index(..) | ExprKind::Ctor { .. } | ExprKind::Binary(..) | ExprKind::Unary(..) | ExprKind::String(_) => Err(no_layout(e)),
     }
 }
 
 pub(super) fn fn_shape(p: &Prog, f: &FnDecl, stack: &mut BTreeSet<String>) -> Res<Shape> {
     if !stack.insert(f.name.name.clone()) { return Err(e405(f.name.span, "recursive material helper", "return a finite lobe stack")); }
-    let mut shape = None;
-    walk(p, &f.body, &mut Vec::new(), stack, &mut shape)?;
-    stack.remove(&f.name.name);
+    let mut shape = None; walk(p, &f.body, &mut Vec::new(), stack, &mut shape)?; stack.remove(&f.name.name);
     shape.ok_or_else(|| Diag::new(Code::E003, f.name.span, "the material returns nothing", "return a sum of lobes"))
 }
 
 fn let_shape(p: &Prog, e: &Expr, env: &[(String, Option<Shape>)], stack: &mut BTreeSet<String>) -> Res<Option<Shape>> {
-    let bsdf = matches!(&e.kind, ExprKind::Call { callee, .. } if is_bsdf_mix(&callee.name) || is_lobe(p, &callee.name) || p.fns.get(callee.name.as_str()).is_some_and(|f| returns_bsdf(f)));
-    if bsdf { shape_of(p, e, env, stack).map(Some) } else { Ok(shape_of(p, e, env, stack).ok()) }
+    if matches!(&e.kind, ExprKind::Call { callee, .. } if is_bsdf_mix(&callee.name) || is_lobe(p, &callee.name) || p.fns.get(callee.name.as_str()).is_some_and(|f| returns_bsdf(f))) { shape_of(p, e, env, stack).map(Some) } else { Ok(shape_of(p, e, env, stack).ok()) }
 }
 
 fn walk(p: &Prog, b: &Block, env: &mut Vec<(String, Option<Shape>)>, stack: &mut BTreeSet<String>, out: &mut Option<Shape>) -> Res<()> {
@@ -125,19 +106,15 @@ fn walk(p: &Prog, b: &Block, env: &mut Vec<(String, Option<Shape>)>, stack: &mut
     for s in &b.stmts {
         match s {
             Stmt::Let { name, value, .. } => { let sh = let_shape(p, value, env, stack)?; env.push((name.name.clone(), sh)); }
-            Stmt::Assign { target, value, .. } => if let ExprKind::Name(n) = &target.kind && let Some(was) = lookup_local(env, n) && !let_shape(p, value, env, stack)?.is_some_and(|now| now.same_as(&was)) {
-                return Err(e405(value.span, "a Bsdf var keeps the lobes it was declared with", "bind the new stack with its own `let`"));
-            },
+            Stmt::Assign { target, value, .. } => if let ExprKind::Name(n) = &target.kind && let Some(was) = lookup_local(env, n) && !let_shape(p, value, env, stack)?.is_some_and(|now| now.same_as(&was)) { return Err(e405(value.span, "a Bsdf var keeps the lobes it was declared with", "bind the new stack with its own `let`")); },
             Stmt::Return(Some(e), _) => {
                 let shape = shape_of(p, e, env, stack)?;
-                if !out.as_ref().is_none_or(|s| s.same_as(&shape)) { return Err(e405(e.span, "material paths use different lobes", "keep the same lobes on every path and vary their weights")); }
-                *out = Some(shape);
+                if !out.as_ref().is_none_or(|s| s.same_as(&shape)) { return Err(e405(e.span, "material paths use different lobes", "keep the same lobes on every path and vary their weights")); } *out = Some(shape);
             }
             Stmt::If { then, otherwise, .. } => { walk(p, then, env, stack, out)?; if let Some(o) = otherwise { walk(p, o, env, stack, out)?; } }
             Stmt::Each { body, .. } | Stmt::For { body, .. } => walk(p, body, env, stack, out)?,
             Stmt::Return(None, _) | Stmt::Map { .. } | Stmt::Emit { .. } | Stmt::ImportTable { .. } | Stmt::Expr(_) => {}
         }
     }
-    env.truncate(mark);
-    Ok(())
+    env.truncate(mark); Ok(())
 }

@@ -148,3 +148,16 @@ build {{ emit Ball() }}
     stdout(run(root, &["fork", "stdlib::engines::realtime", dest, "--force"]));
     assert_eq!(fs::read_to_string(&fork).unwrap(), stock);
 }
+
+#[test]
+fn sibling_imports_keep_their_bindings_after_relocation() {
+    let root = Path::new(ROOT);
+    let scratch = tempfile::tempdir().unwrap();
+    let dest = scratch.path().join("my_pipeline.loft");
+    stdout(run(root, &["fork", "post/pipeline", dest.to_str().unwrap()]));
+    let forked = fs::read_to_string(&dest).unwrap();
+    assert!(!forked.contains("\nuse self::"), "expected all sibling imports rebased:\n{forked}");
+    assert!(forked.contains("use stdlib::post::looks::{PostPipelineRow}"));
+    assert!(forked.contains("use stdlib::post::lut3d::{Lut3dRow}"));
+    assert!(forked.contains("use stdlib::post::lut::{lut3d_pass}"));
+}

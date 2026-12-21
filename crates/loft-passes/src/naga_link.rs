@@ -481,7 +481,17 @@ pub fn link_modules(inputs: &[LinkInput<'_>], sources: &Sources, opts: &LinkOpti
 }
 
 fn finalize_linked(mut dst: naga::Module, spans: LinkedSpanTable, files: Vec<PathBuf>, sources: &Sources, opts: &LinkOptions) -> Res<LinkedModule> {
-    if !opts.retain_entries.is_empty() { dst.entry_points.retain(|ep| opts.retain_entries.iter().any(|n| n == &ep.name)); }
+    if !opts.retain_entries.is_empty() {
+        for wanted in &opts.retain_entries {
+            if !dst.entry_points.iter().any(|ep| &ep.name == wanted) {
+                let known: Vec<&str> = dst.entry_points.iter().map(|ep| ep.name.as_str()).collect();
+                return Err(Diag::new(Code::E520, Span::NONE,
+                    format!("WGSL module has no entry point `{wanted}` (available: {})", known.join(", ")),
+                    "name an entry point declared in the imported WGSL file"));
+            }
+        }
+        dst.entry_points.retain(|ep| opts.retain_entries.iter().any(|n| n == &ep.name));
+    }
     if !opts.overrides.is_empty() { apply_overrides(&mut dst, &opts.overrides).map_err(|m| Diag::new(Code::E520, Span::NONE, m, "check pipeline override names and values"))?; }
     if opts.rebind_loft_groups { rebind_loft_groups(&mut dst)?; }
     let caps = naga_capabilities(opts.features | infer_required_features(&dst));
@@ -520,9 +530,19 @@ struct LoadedWgsl { path: PathBuf, file_id: u16, source: String, imports: Vec<Wg
 
 /// Loads a WGSL file and its transitive `//@import` graph with diamond deduplication.
 pub fn link_wgsl_file(entry_path: &Path, sources: &mut Sources, opts: &LinkOptions) -> Res<LinkedModule> {
-    let entry_canon = canonical_clean(entry_path).map_err(|e| Diag::new(Code::E011, Span::NONE, format!("cannot read WGSL file `{}`: {e}", entry_path.display()), "check that the WGSL file path exists"))?;
+    link_wgsl_with_reader(entry_path, sources, opts, &|p| std::fs::read_to_string(p))
+}
+
+/// Links a WGSL file using `Graph::read_asset` (supports both disk files and in-memory test providers).
+pub fn link_wgsl_from_graph(entry_path: &Path, src: &crate::source::Graph, opts: &LinkOptions) -> Res<LinkedModule> {
+    let mut sources = Sources::default();
+    link_wgsl_with_reader(entry_path, &mut sources, opts, &|p| src.read_asset(p))
+}
+
+fn link_wgsl_with_reader(entry_path: &Path, sources: &mut Sources, opts: &LinkOptions, read: &dyn Fn(&Path) -> std::io::Result<String>) -> Res<LinkedModule> {
+    let entry_canon = resolve_with_reader(entry_path, read).map_err(|e| Diag::new(Code::E011, Span::NONE, format!("cannot read WGSL file `{}`: {e}", entry_path.display()), "check that the WGSL file path exists"))?;
     let (mut visiting, mut visited, mut order) = (BTreeSet::new(), BTreeSet::new(), Vec::new());
-    visit_wgsl_dfs(&entry_canon, Span::NONE, sources, &opts.substitutions, &mut visiting, &mut visited, &mut order)?;
+    visit_wgsl_dfs_with_reader(&entry_canon, Span::NONE, sources, &opts.substitutions, read, &mut visiting, &mut visited, &mut order)?;
     let files: Vec<PathBuf> = order.iter().map(|u| u.path.clone()).collect();
     let mut merger = ModuleMerger::default();
     if order.len() == 1 && order[0].imports.is_empty() {
@@ -554,6 +574,30 @@ fn canonical_clean(path: &Path) -> std::io::Result<PathBuf> {
     Ok(p)
 }
 
+fn normalize_virtual(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => { out.pop(); }
+            std::path::Component::Prefix(p) => out.push(p.as_os_str()),
+            std::path::Component::RootDir => out.push(comp.as_os_str()),
+            std::path::Component::Normal(s) => out.push(s),
+        }
+    }
+    out
+}
+
+fn resolve_with_reader(path: &Path, read: &dyn Fn(&Path) -> std::io::Result<String>) -> std::io::Result<PathBuf> {
+    match canonical_clean(path) {
+        Ok(c) => Ok(c),
+        Err(e) => {
+            let norm = normalize_virtual(path);
+            if read(&norm).is_ok() { Ok(norm) } else if read(path).is_ok() { Ok(path.to_path_buf()) } else { Err(e) }
+        }
+    }
+}
+
 fn line_span(source: &str, file: u16, line_1based: usize) -> Span {
     let mut off = 0usize;
     for (idx, line) in source.split_inclusive('\n').enumerate() {
@@ -563,18 +607,22 @@ fn line_span(source: &str, file: u16, line_1based: usize) -> Span {
     Span::NONE
 }
 
-fn visit_wgsl_dfs(canon: &Path, site: Span, sources: &mut Sources, subs: &BTreeMap<String, PathBuf>, visiting: &mut BTreeSet<PathBuf>, visited: &mut BTreeSet<PathBuf>, order: &mut Vec<LoadedWgsl>) -> Res<()> {
+#[allow(clippy::too_many_arguments)]
+fn visit_wgsl_dfs_with_reader(canon: &Path, site: Span, sources: &mut Sources, subs: &BTreeMap<String, PathBuf>, read: &dyn Fn(&Path) -> std::io::Result<String>, visiting: &mut BTreeSet<PathBuf>, visited: &mut BTreeSet<PathBuf>, order: &mut Vec<LoadedWgsl>) -> Res<()> {
     if visited.contains(canon) { return Ok(()); }
     if !visiting.insert(canon.to_path_buf()) { return Err(Diag::new(Code::E011, site, format!("cyclic WGSL //@import involving `{}`", canon.display()), "break the circular //@import dependency")); }
-    let source = std::fs::read_to_string(canon).map_err(|e| Diag::new(Code::E011, site, format!("cannot read WGSL file `{}`: {e}", canon.display()), "check the //@import path"))?;
+    let source = read(canon).map_err(|e| Diag::new(Code::E011, site, format!("cannot read WGSL file `{}`: {e}", canon.display()), "check the //@import path"))?;
     let (file_id, imports, dir) = (sources.add(canon.display().to_string(), source.clone()), parse_wgsl_imports(&source), canon.parent().unwrap_or_else(|| Path::new(".")));
     for imp in &imports {
         let target = if let Some(alias) = &imp.alias && let Some(sub) = subs.get(alias) {
-            if sub.is_relative() && dir.join(sub).exists() { dir.join(sub) } else { sub.clone() }
+            if sub.is_relative() {
+                let joined = dir.join(sub);
+                if read(&joined).is_ok() || read(&normalize_virtual(&joined)).is_ok() || joined.exists() { joined } else { sub.clone() }
+            } else { sub.clone() }
         } else { dir.join(&imp.path) };
         let imp_site = line_span(&source, file_id, imp.line);
-        let child = canonical_clean(&target).map_err(|e| Diag::new(Code::E011, imp_site, format!("cannot resolve WGSL import `{}`: {e}", target.display()), "check the relative path in //@import"))?;
-        visit_wgsl_dfs(&child, imp_site, sources, subs, visiting, visited, order)?;
+        let child = resolve_with_reader(&target, read).map_err(|e| Diag::new(Code::E011, imp_site, format!("cannot resolve WGSL import `{}`: {e}", target.display()), "check the relative path in //@import"))?;
+        visit_wgsl_dfs_with_reader(&child, imp_site, sources, subs, read, visiting, visited, order)?;
     }
     visiting.remove(canon); visited.insert(canon.to_path_buf());
     order.push(LoadedWgsl { path: canon.to_path_buf(), file_id, source, imports });
@@ -603,7 +651,14 @@ fn is_ident(b: u8) -> bool { b.is_ascii_alphanumeric() || b == b'_' }
 fn blank_keep_newlines(buf: &mut [u8], start: usize, end: usize) { for b in &mut buf[start..end] { if *b != b'\n' && *b != b'\r' { *b = b' '; } } }
 
 fn detect_wgsl_features(source: &str) -> GpuFeatures {
-    let mut f = if source.contains("ray_query") || source.contains("acceleration_structure") { GpuFeatures::RAY_QUERY } else { GpuFeatures::empty() };
+    let mut f = GpuFeatures::empty();
+    if source.contains("ray_query") || source.contains("acceleration_structure") { f |= GpuFeatures::RAY_QUERY; }
+    if source.contains("atomic<f32>") { f |= GpuFeatures::FLOAT32_ATOMICS; }
+    if source.contains("subgroupAdd") || source.contains("subgroupBallot") || source.contains("subgroupBroadcast")
+        || source.contains("subgroupElect") || source.contains("subgroup_invocation_id")
+    {
+        f |= GpuFeatures::SUBGROUPS;
+    }
     let (b, mut i, mut depth) = (source.as_bytes(), 0usize, 0usize);
     while i < b.len() {
         if skip_comment(b, &mut i, &mut depth) { continue; }
@@ -657,6 +712,49 @@ fn preprocess_unit(source: &str, aliases: &BTreeSet<String>, seen_enables: &mut 
         i += 1;
     }
     String::from_utf8(out).expect("equal-byte ASCII blanking preserves valid UTF-8")
+}
+
+fn map_reflected_ty(t: &crate::naga_reflect::ReflectedType) -> loft_ir::wgsl_abi::WgslScalarTy {
+    use crate::naga_reflect::ReflectedType as R;
+    use loft_ir::wgsl_abi::WgslScalarTy as W;
+    match t {
+        R::Bool => W::Bool, R::F32 => W::F32, R::U32 => W::U32, R::I32 => W::I32,
+        R::Vec2F => W::Vec2F, R::Vec3F => W::Vec3F, R::Vec4F => W::Vec4F,
+        R::Array { elem, len } => W::Array(Box::new(map_reflected_ty(elem)), *len),
+        R::Struct(n) => W::Struct(n.clone()),
+    }
+}
+
+pub fn to_wgsl_module_abi(r: &ReflectedWgsl) -> loft_ir::wgsl_abi::WgslModuleAbi {
+    use crate::naga_reflect::{AdClass, WgslPurity as RP};
+    use loft_ir::wgsl_abi::{WgslAdClass, WgslFnSig, WgslFnSummaryProfile, WgslModuleAbi, WgslPurity};
+    WgslModuleAbi {
+        functions: r.functions.iter().map(|f| WgslFnSig {
+            name: f.name.clone(),
+            params: f.params.iter().map(|(n, t)| (n.clone(), map_reflected_ty(t))).collect(),
+            ret: f.ret.as_ref().map(map_reflected_ty),
+            profile: WgslFnSummaryProfile {
+                purity: match f.profile.purity { RP::Pure => WgslPurity::Pure, RP::ReadsBindings => WgslPurity::ReadsBindings, RP::SideEffecting => WgslPurity::SideEffecting },
+                det: f.profile.det,
+                ad: match f.profile.ad { AdClass::SmoothC1 => WgslAdClass::SmoothC1, AdClass::PiecewiseC0 => WgslAdClass::PiecewiseC0, AdClass::NonDiff => WgslAdClass::NonDiff },
+                reads_frame_clock: f.profile.reads_frame_clock,
+                features: f.profile.features,
+            },
+        }).collect(),
+        skipped_functions: r.skipped_functions.iter().map(|s| (s.name.clone(), s.reason.clone())).collect(),
+        entry_points: r.entry_points.iter().map(|e| e.name.clone()).collect(),
+        overrides: r.overrides.iter().map(|o| o.name.clone()).collect(),
+    }
+}
+
+pub(crate) fn eval_override_f64(p: &crate::Prog<'_>, types: &mut Vec<loft_parse::ast::Ty>, cli_overrides: &[(String, f64)], expr: &loft_parse::ast::Expr) -> Res<f64> {
+    use loft_eval::eval::RowVal;
+    let v = match loft_eval::stage0(p, types, expr, cli_overrides)? {
+        RowVal::F(x) => f64::from(x), RowVal::U(x) => f64::from(x), RowVal::I(x) => f64::from(x), RowVal::B(b) => if b { 1.0 } else { 0.0 },
+        RowVal::V(_) | RowVal::X(_) => return Err(Diag::new(Code::E602, expr.span, "WGSL override must be a scalar value", "use a finite f, u, i or bool expression")),
+    };
+    if !v.is_finite() { return Err(Diag::new(Code::E602, expr.span, "WGSL override value must be finite", "use a finite scalar")); }
+    Ok(v)
 }
 
 /// Validates a standalone or `//@import`-composed WGSL file and returns a structured report.

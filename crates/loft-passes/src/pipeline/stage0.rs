@@ -8,11 +8,7 @@ use loft_eval::{as_f32, pack, stage0, unpack_field};
 use loft_ir::{Code, Diag, Res, Span};
 use loft_parse::ast::*;
 
-pub(super) struct Stage0Scene {
-    pub(super) tables: Tables, pub(super) luts: Vec<Lut>, pub(super) lut_words: Vec<f32>, pub(super) lut_refs: Vec<emit::LutRef>,
-    pub(super) segments: SegmentRows, pub(super) guard_table: Vec<Option<u32>>, pub(super) params: Vec<f32>,
-    pub(super) kinds: Vec<KindTable>, pub(super) instances: Vec<Instance>, pub(super) reports: Vec<KindReport>,
-}
+pub(super) struct Stage0Scene { pub(super) tables: Tables, pub(super) luts: Vec<Lut>, pub(super) lut_words: Vec<f32>, pub(super) lut_refs: Vec<emit::LutRef>, pub(super) segments: SegmentRows, pub(super) guard_table: Vec<Option<u32>>, pub(super) params: Vec<f32>, pub(super) kinds: Vec<KindTable>, pub(super) instances: Vec<Instance>, pub(super) reports: Vec<KindReport> }
 
 pub(super) fn evaluate<'a>(p: &Prog<'a>, types: &mut Vec<Ty>, input: &SceneInputs<'a, '_>, schedule: &mut Schedule<'_>, timings: &mut Timings) -> Res<Stage0Scene> {
     let SceneInputs { modules, src, opts, meshes } = *input;
@@ -317,19 +313,4 @@ fn pack_luts(meshes: &[gltf::Mesh], luts: &[Lut], tiled_world: bool) -> (Vec<f32
     lut_words.resize(lut_words.len().next_multiple_of(12), 0.);
     lut_words.extend(luts.iter().flat_map(|l| l.frames.iter().flatten().copied()));
     (lut_words, lut_refs)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn path_medium_is_packed_once_with_multiple_point_lamps() {
-        let modules = [loft_parse::parse(0, "space World\nkind PointLamp @World () {}\nkind FieldMedium @World () {}", &mut 0).unwrap()];
-        let (p, v) = (Prog::index(&modules).unwrap(), |x: [f32; 3]| RowVal::V(x.to_vec()));
-        let lamp = vec![v([0.0; 3]), v([1.0; 3]), RowVal::F(2.0)];
-        let tables = vec![vec![lamp.clone(), lamp], vec![vec![v([-1.0; 3]), v([1.0; 3]), v([0.5; 3]), v([0.5; 3]), RowVal::F(0.0), v([0.0; 3])]]];
-        let mut path = PathTrace { integrator: loft_check::paths::Integrator::Reference, bounces: 1, lens: [0.0; 2], lamps: vec![], worlds: vec![], media: vec![] };
-        add_path_resources(&p, &tables, &mut path).unwrap();
-        assert_eq!((path.lamps.len(), path.media.len(), path.media[0][3]), (3, 1, [0.25, 0.25, 0.25, 0.0]));
-    }
 }

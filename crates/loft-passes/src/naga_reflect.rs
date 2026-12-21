@@ -1,12 +1,7 @@
 //! Naga-IR reflection: Tier-1 values, Tier-2 ports, Tier-3 profiles, hardware features, ABI/body BLAKE3 hashes.
-
 use crate::shader::{entry_workgroup_bytes, naga_capabilities, naga_reads_frame_clock, parse_wgsl};
 use loft_ir::{BindAccess, GpuFeatures};
-use naga::{
-    AddressSpace, ArraySize, Binding, BuiltIn, Expression as E, Function, GlobalVariable, Handle,
-    ImageClass, ImageDimension, Literal, MathFunction as MF, Module, Scalar, ScalarKind,
-    Statement as S, StorageAccess, SwizzleComponent, TypeInner as TI, VectorSize,
-};
+use naga::{AddressSpace, ArraySize, Binding, BuiltIn, Expression as E, Function, GlobalVariable, Handle, ImageClass, ImageDimension, Literal, MathFunction as MF, Module, Scalar, ScalarKind, Statement as S, StorageAccess, SwizzleComponent, TypeInner as TI, VectorSize};
 use serde::Serialize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
@@ -19,34 +14,21 @@ pub enum WgslPurity { Pure, ReadsBindings, SideEffecting }
 pub enum AdClass { SmoothC1, PiecewiseC0, NonDiff }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
-pub struct WgslFnProfile {
-    pub stage: StageClass, pub purity: WgslPurity, pub det: bool, pub ad: AdClass,
-    #[serde(skip)] pub features: GpuFeatures, pub reads_frame_clock: bool,
-}
+pub struct WgslFnProfile { pub stage: StageClass, pub purity: WgslPurity, pub det: bool, pub ad: AdClass, #[serde(skip)] pub features: GpuFeatures, pub reads_frame_clock: bool }
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
 pub enum ReflectedType { Bool, F32, U32, I32, Vec2F, Vec3F, Vec4F, Array { elem: Box<ReflectedType>, len: u32 }, Struct(String) }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ReflectedField { pub name: String, pub ty: ReflectedType, pub offset: u32, pub size: u32 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct ReflectedStruct {
-    pub name: String, pub span_bytes: u32, pub host_shareable: bool, pub fields: Vec<ReflectedField>,
-    #[serde(skip)] pub naga_handle: Option<Handle<naga::Type>>, #[serde(skip)] pub naga_type: Option<naga::Type>,
-}
+pub struct ReflectedStruct { pub name: String, pub span_bytes: u32, pub host_shareable: bool, pub fields: Vec<ReflectedField>, #[serde(skip)] pub naga_handle: Option<Handle<naga::Type>>, #[serde(skip)] pub naga_type: Option<naga::Type> }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum ReflectedPortKind {
-    StorageArray { elem_name: Option<String>, stride_bytes: u32, read_write: bool },
-    StorageOpaque { min_bytes: u32, read_write: bool },
-    UniformBuffer { min_bytes: u32 },
-    SampledImage { dim: String, arrayed: bool, multi: bool, kind: String },
-    DepthImage { dim: String, arrayed: bool, multi: bool },
-    StorageImage { dim: String, arrayed: bool, format: String, access: String },
-    Sampler { comparison: bool }, AccelerationStructure { vertex_return: bool }, BindingArrayUnsupported,
+    StorageArray { elem_name: Option<String>, stride_bytes: u32, read_write: bool }, StorageOpaque { min_bytes: u32, read_write: bool }, UniformBuffer { min_bytes: u32 },
+    SampledImage { dim: String, arrayed: bool, multi: bool, kind: String }, DepthImage { dim: String, arrayed: bool, multi: bool },
+    StorageImage { dim: String, arrayed: bool, format: String, access: String }, Sampler { comparison: bool }, AccelerationStructure { vertex_return: bool }, BindingArrayUnsupported,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct ReflectedPort {
-    pub name: String, pub group: u32, pub binding: u32, pub loft_group: u8,
-    #[serde(skip)] pub access: Option<BindAccess>, pub kind: ReflectedPortKind,
-}
+pub struct ReflectedPort { pub name: String, pub group: u32, pub binding: u32, pub loft_group: u8, #[serde(skip)] pub access: Option<BindAccess>, pub kind: ReflectedPortKind }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ReflectedOverride { pub name: String, pub id: Option<u16>, pub ty: ReflectedType, pub has_default: bool }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -54,16 +36,11 @@ pub struct ReflectedFn { pub name: String, pub params: Vec<(String, ReflectedTyp
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct UnreflectableFn { pub name: String, pub reason: String }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct ReflectedEntryPoint {
-    pub name: String, pub stage: String, pub workgroup_size: [u32; 3],
-    pub ports: Vec<ReflectedPort>, pub workgroup_bytes: u32, pub profile: WgslFnProfile,
-}
+pub struct ReflectedEntryPoint { pub name: String, pub stage: String, pub workgroup_size: [u32; 3], pub ports: Vec<ReflectedPort>, pub workgroup_bytes: u32, pub profile: WgslFnProfile }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ReflectedWgsl {
-    pub abi_hash: [u8; 32], pub body_hash: [u8; 32], pub structs: Vec<ReflectedStruct>,
-    pub functions: Vec<ReflectedFn>, pub skipped_functions: Vec<UnreflectableFn>,
-    pub overrides: Vec<ReflectedOverride>, pub entry_points: Vec<ReflectedEntryPoint>,
-    #[serde(skip)] pub required_features: GpuFeatures,
+    pub abi_hash: [u8; 32], pub body_hash: [u8; 32], pub structs: Vec<ReflectedStruct>, pub functions: Vec<ReflectedFn>,
+    pub skipped_functions: Vec<UnreflectableFn>, pub overrides: Vec<ReflectedOverride>, pub entry_points: Vec<ReflectedEntryPoint>, #[serde(skip)] pub required_features: GpuFeatures,
 }
 
 /// Classify a module global variable into Loft's pass binding access model (Groups 1-3).
@@ -79,12 +56,9 @@ pub fn classify_global_access(module: &Module, gv: &GlobalVariable) -> Result<Op
             TI::Image { class: ImageClass::External, .. } => Err("external video textures are unsupported".into()),
             TI::AccelerationStructure { .. } => Ok(Some(BindAccess::AccelerationStructure)),
             TI::BindingArray { .. } => Ok(Some(BindAccess::BindlessTexArray)),
-            TI::Scalar(_) | TI::Vector { .. } | TI::Matrix { .. } | TI::CooperativeMatrix { .. } | TI::Atomic(_)
-            | TI::Pointer { .. } | TI::ValuePointer { .. } | TI::Array { .. } | TI::Struct { .. } | TI::RayQuery { .. } =>
-                Err(format!("unsupported handle resource type for `{}`", gv.name.as_deref().unwrap_or("<unnamed>"))),
+            TI::Scalar(_) | TI::Vector { .. } | TI::Matrix { .. } | TI::CooperativeMatrix { .. } | TI::Atomic(_) | TI::Pointer { .. } | TI::ValuePointer { .. } | TI::Array { .. } | TI::Struct { .. } | TI::RayQuery { .. } => Err(format!("unsupported handle resource type for `{}`", gv.name.as_deref().unwrap_or("<unnamed>"))),
         },
-        AddressSpace::Uniform | AddressSpace::Function | AddressSpace::Private | AddressSpace::WorkGroup
-        | AddressSpace::Immediate | AddressSpace::TaskPayload | AddressSpace::RayPayload | AddressSpace::IncomingRayPayload => Ok(None),
+        AddressSpace::Uniform | AddressSpace::Function | AddressSpace::Private | AddressSpace::WorkGroup | AddressSpace::Immediate | AddressSpace::TaskPayload | AddressSpace::RayPayload | AddressSpace::IncomingRayPayload => Ok(None),
     }
 }
 
@@ -109,9 +83,7 @@ fn reflect_value_type(module: &Module, th: Handle<naga::Type>) -> Result<(Reflec
             for m in members { share &= reflect_value_type(module, m.ty)?.1; }
             Ok((ReflectedType::Struct(name.to_owned()), share))
         }
-        TI::Matrix { .. } | TI::CooperativeMatrix { .. } | TI::Atomic(_) | TI::Pointer { .. } | TI::ValuePointer { .. }
-        | TI::Image { .. } | TI::Sampler { .. } | TI::AccelerationStructure { .. } | TI::RayQuery { .. } | TI::BindingArray { .. } =>
-            Err("non-value type is not a Tier-1 value type".into()),
+        TI::Matrix { .. } | TI::CooperativeMatrix { .. } | TI::Atomic(_) | TI::Pointer { .. } | TI::ValuePointer { .. } | TI::Image { .. } | TI::Sampler { .. } | TI::AccelerationStructure { .. } | TI::RayQuery { .. } | TI::BindingArray { .. } => Err("non-value type is not a Tier-1 value type".into()),
     }
 }
 
@@ -130,19 +102,9 @@ fn scan_type_features(module: &Module, th: Handle<naga::Type>, visited: &mut [bo
         TI::Image { .. } | TI::Sampler { .. } => GpuFeatures::empty(),
     }
 }
-
 fn type_features(module: &Module, th: Handle<naga::Type>) -> GpuFeatures { scan_type_features(module, th, &mut vec![false; module.types.len()]) }
-
-fn binding_features(b: &Option<Binding>) -> GpuFeatures {
-    if matches!(b, Some(Binding::BuiltIn(BuiltIn::NumSubgroups | BuiltIn::SubgroupId | BuiltIn::SubgroupSize | BuiltIn::SubgroupInvocationId))) { GpuFeatures::SUBGROUPS } else { GpuFeatures::empty() }
-}
-
-fn root_ptr(func: &Function, mut ptr: Handle<E>) -> Handle<E> {
-    for _ in 0..func.expressions.len() {
-        if let E::Access { base, .. } | E::AccessIndex { base, .. } = func.expressions[ptr] { ptr = base; } else { break; }
-    }
-    ptr
-}
+fn binding_features(b: &Option<Binding>) -> GpuFeatures { if matches!(b, Some(Binding::BuiltIn(BuiltIn::NumSubgroups | BuiltIn::SubgroupId | BuiltIn::SubgroupSize | BuiltIn::SubgroupInvocationId))) { GpuFeatures::SUBGROUPS } else { GpuFeatures::empty() } }
+fn root_ptr(func: &Function, mut ptr: Handle<E>) -> Handle<E> { for _ in 0..func.expressions.len() { if let E::Access { base, .. } | E::AccessIndex { base, .. } = func.expressions[ptr] { ptr = base; } else { break; } } ptr }
 
 fn func_reads_frame_clock_local(module: &Module, func: &Function) -> bool {
     let (mut tag, mut ty_of) = (vec![0u8; func.expressions.len()], vec![None; func.expressions.len()]);
@@ -151,7 +113,7 @@ fn func_reads_frame_clock_local(module: &Module, func: &Function) -> bool {
         if let E::GlobalVariable(g) = expr {
             let gv = &module.global_variables[*g];
             if matches!(gv.name.as_deref(), Some("loft_tick_time" | "frame_idx")) { return true; }
-            if gv.binding.as_ref().is_some_and(|b| b.group == 0 && b.binding == 0) { tag[i] = 1; ty_of[i] = Some(gv.ty); }
+            if gv.binding.as_ref().is_some_and(|b| b.group == 0 && b.binding == 0) { (tag[i], ty_of[i]) = (1, Some(gv.ty)); }
         } else if let E::Load { pointer } = expr { (tag[i], ty_of[i]) = (tag[pointer.index()], ty_of[pointer.index()]); }
         else if let E::AccessIndex { base, index } = expr {
             if tag[base.index()] == 1 && let Some(th) = ty_of[base.index()] {
@@ -174,8 +136,8 @@ fn func_reads_frame_clock_local(module: &Module, func: &Function) -> bool {
 struct FnFacts { purity: WgslPurity, ad: AdClass, features: GpuFeatures, uses_deriv: bool, uses_f32_sg: bool, stores_f_atomic: bool, reads_clock: bool }
 impl FnFacts {
     fn merge(&mut self, o: Self) {
-        self.purity = max_purity(self.purity, o.purity); self.ad = max_ad(self.ad, o.ad); self.features |= o.features;
-        self.uses_deriv |= o.uses_deriv; self.uses_f32_sg |= o.uses_f32_sg; self.stores_f_atomic |= o.stores_f_atomic; self.reads_clock |= o.reads_clock;
+        (self.purity, self.ad, self.features) = (max_purity(self.purity, o.purity), max_ad(self.ad, o.ad), self.features | o.features);
+        (self.uses_deriv, self.uses_f32_sg, self.stores_f_atomic, self.reads_clock) = (self.uses_deriv | o.uses_deriv, self.uses_f32_sg | o.uses_f32_sg, self.stores_f_atomic | o.stores_f_atomic, self.reads_clock | o.reads_clock);
     }
     fn into_profile(self) -> WgslFnProfile {
         let ad = if self.purity == WgslPurity::SideEffecting || self.features.contains(GpuFeatures::F16) { AdClass::NonDiff } else { self.ad };
@@ -183,31 +145,16 @@ impl FnFacts {
         WgslFnProfile { stage: StageClass::GpuOnly, purity: self.purity, det, ad, features: self.features, reads_frame_clock: self.reads_clock }
     }
 }
-
-fn max_purity(a: WgslPurity, b: WgslPurity) -> WgslPurity {
-    let r = |p| match p { WgslPurity::Pure => 0u8, WgslPurity::ReadsBindings => 1, WgslPurity::SideEffecting => 2 };
-    if r(a) >= r(b) { a } else { b }
-}
-fn max_ad(a: AdClass, b: AdClass) -> AdClass {
-    let r = |c| match c { AdClass::SmoothC1 => 0u8, AdClass::PiecewiseC0 => 1, AdClass::NonDiff => 2 };
-    if r(a) >= r(b) { a } else { b }
-}
+fn max_purity(a: WgslPurity, b: WgslPurity) -> WgslPurity { let r = |p| match p { WgslPurity::Pure => 0u8, WgslPurity::ReadsBindings => 1, WgslPurity::SideEffecting => 2 }; if r(a) >= r(b) { a } else { b } }
+fn max_ad(a: AdClass, b: AdClass) -> AdClass { let r = |c| match c { AdClass::SmoothC1 => 0u8, AdClass::PiecewiseC0 => 1, AdClass::NonDiff => 2 }; if r(a) >= r(b) { a } else { b } }
 fn is_smooth_math(fun: MF) -> bool {
-    matches!(fun, MF::Sin | MF::Cos | MF::Tan | MF::Asin | MF::Acos | MF::Atan | MF::Atan2 | MF::Sinh | MF::Cosh | MF::Tanh
-        | MF::Asinh | MF::Acosh | MF::Atanh | MF::Exp | MF::Exp2 | MF::Log | MF::Log2 | MF::Pow | MF::Sqrt | MF::InverseSqrt
-        | MF::Fma | MF::Mix | MF::SmoothStep | MF::Dot | MF::Cross | MF::Distance | MF::Length | MF::Normalize
-        | MF::FaceForward | MF::Reflect | MF::Refract | MF::Transpose | MF::Determinant | MF::Degrees | MF::Radians | MF::Outer)
+    matches!(fun, MF::Sin | MF::Cos | MF::Tan | MF::Asin | MF::Acos | MF::Atan | MF::Atan2 | MF::Sinh | MF::Cosh | MF::Tanh | MF::Asinh | MF::Acosh | MF::Atanh | MF::Exp | MF::Exp2 | MF::Log | MF::Log2 | MF::Pow | MF::Sqrt | MF::InverseSqrt | MF::Fma | MF::Mix | MF::SmoothStep | MF::Dot | MF::Cross | MF::Distance | MF::Length | MF::Normalize | MF::FaceForward | MF::Reflect | MF::Refract | MF::Transpose | MF::Determinant | MF::Degrees | MF::Radians | MF::Outer)
 }
-
 fn ptr_is_float_atomic(module: &Module, func: &Function, info: Option<&naga::valid::FunctionInfo>, ptr: Handle<E>) -> bool {
-    if let Some(fi) = info.filter(|fi| ptr.index() < fi.expression_count())
-        && let TI::Pointer { base, .. } = fi[ptr].ty.inner_with(&module.types)
-    { return type_features(module, *base).contains(GpuFeatures::FLOAT32_ATOMICS); }
-    if let E::GlobalVariable(g) = func.expressions[root_ptr(func, ptr)] {
-        type_features(module, module.global_variables[g].ty).contains(GpuFeatures::FLOAT32_ATOMICS)
-    } else if let E::FunctionArgument(i) = func.expressions[root_ptr(func, ptr)] {
-        func.arguments.get(i as usize).is_some_and(|a| type_features(module, a.ty).contains(GpuFeatures::FLOAT32_ATOMICS))
-    } else { false }
+    if let Some(fi) = info.filter(|fi| ptr.index() < fi.expression_count()) && let TI::Pointer { base, .. } = fi[ptr].ty.inner_with(&module.types) { return type_features(module, *base).contains(GpuFeatures::FLOAT32_ATOMICS); }
+    if let E::GlobalVariable(g) = func.expressions[root_ptr(func, ptr)] { type_features(module, module.global_variables[g].ty).contains(GpuFeatures::FLOAT32_ATOMICS) }
+    else if let E::FunctionArgument(i) = func.expressions[root_ptr(func, ptr)] { func.arguments.get(i as usize).is_some_and(|a| type_features(module, a.ty).contains(GpuFeatures::FLOAT32_ATOMICS)) }
+    else { false }
 }
 
 fn scan_block(module: &Module, func: &Function, info: Option<&naga::valid::FunctionInfo>, block: &naga::Block, facts: &mut FnFacts, callees: &mut Vec<Handle<Function>>) {
@@ -224,25 +171,17 @@ fn scan_block(module: &Module, func: &Function, info: Option<&naga::valid::Funct
                 if let E::GlobalVariable(g) = func.expressions[root] {
                     facts.purity = WgslPurity::SideEffecting;
                     let gv = &module.global_variables[g];
-                    if matches!(gv.space, AddressSpace::Private | AddressSpace::WorkGroup | AddressSpace::Storage { .. })
-                        && type_features(module, gv.ty).contains(GpuFeatures::FLOAT32_ATOMICS) { facts.stores_f_atomic = true; }
-                } else if let E::FunctionArgument(i) = func.expressions[root]
-                    && func.arguments.get(i as usize).is_some_and(|a| matches!(&module.types[a.ty].inner, TI::Pointer { space, .. } | TI::ValuePointer { space, .. } if *space != AddressSpace::Function))
-                { facts.purity = WgslPurity::SideEffecting; }
+                    if matches!(gv.space, AddressSpace::Private | AddressSpace::WorkGroup | AddressSpace::Storage { .. }) && type_features(module, gv.ty).contains(GpuFeatures::FLOAT32_ATOMICS) { facts.stores_f_atomic = true; }
+                } else if let E::FunctionArgument(i) = func.expressions[root] && func.arguments.get(i as usize).is_some_and(|a| matches!(&module.types[a.ty].inner, TI::Pointer { space, .. } | TI::ValuePointer { space, .. } if *space != AddressSpace::Function)) { facts.purity = WgslPurity::SideEffecting; }
             }
-            S::Atomic { pointer, .. } => {
-                facts.purity = WgslPurity::SideEffecting; facts.ad = AdClass::NonDiff;
-                if ptr_is_float_atomic(module, func, info, *pointer) { facts.features |= GpuFeatures::FLOAT32_ATOMICS; facts.stores_f_atomic = true; }
-            }
+            S::Atomic { pointer, .. } => { facts.purity = WgslPurity::SideEffecting; facts.ad = AdClass::NonDiff; if ptr_is_float_atomic(module, func, info, *pointer) { facts.features |= GpuFeatures::FLOAT32_ATOMICS; facts.stores_f_atomic = true; } }
             S::ImageAtomic { .. } => { facts.purity = WgslPurity::SideEffecting; facts.ad = AdClass::NonDiff; }
             S::Call { function, .. } => callees.push(*function),
             S::RayQuery { .. } | S::RayPipelineFunction(_) => { facts.purity = WgslPurity::SideEffecting; facts.features |= GpuFeatures::RAY_QUERY; facts.ad = AdClass::NonDiff; }
             S::SubgroupBallot { .. } => { facts.purity = WgslPurity::SideEffecting; facts.features |= GpuFeatures::SUBGROUPS; facts.ad = AdClass::NonDiff; }
             S::SubgroupGather { argument, .. } | S::SubgroupCollectiveOperation { argument, .. } => {
                 facts.purity = WgslPurity::SideEffecting; facts.features |= GpuFeatures::SUBGROUPS; facts.ad = AdClass::NonDiff;
-                if info.filter(|fi| argument.index() < fi.expression_count()).is_some_and(|fi| matches!(fi[*argument].ty.inner_with(&module.types), TI::Scalar(s) | TI::Vector { scalar: s, .. } if s.kind == ScalarKind::Float)) {
-                    facts.uses_f32_sg = true;
-                }
+                if info.filter(|fi| argument.index() < fi.expression_count()).is_some_and(|fi| matches!(fi[*argument].ty.inner_with(&module.types), TI::Scalar(s) | TI::Vector { scalar: s, .. } if s.kind == ScalarKind::Float)) { facts.uses_f32_sg = true; }
             }
             S::CooperativeStore { .. } => { facts.purity = WgslPurity::SideEffecting; facts.features |= GpuFeatures::COOP_MATRIX; facts.ad = AdClass::NonDiff; }
         }
@@ -266,16 +205,12 @@ fn analyze_fn(module: &Module, func: &Function, info: Option<&naga::valid::Funct
             E::Derivative { .. } => facts.uses_deriv = true,
             E::Math { fun, .. } => if !is_smooth_math(*fun) { facts.ad = max_ad(facts.ad, AdClass::PiecewiseC0); },
             E::As { kind, convert, .. } => if convert.is_none() { facts.ad = AdClass::NonDiff; } else if *kind == ScalarKind::Float && *convert == Some(2) { facts.features |= GpuFeatures::F16; },
-            E::AtomicResult { ty, .. } => {
-                facts.ad = AdClass::NonDiff; facts.features |= type_features(module, *ty);
-                if matches!(&module.types[*ty].inner, TI::Scalar(s) if s.kind == ScalarKind::Float && s.width == 4) { facts.features |= GpuFeatures::FLOAT32_ATOMICS; }
-            }
+            E::AtomicResult { ty, .. } => { facts.ad = AdClass::NonDiff; facts.features |= type_features(module, *ty); if matches!(&module.types[*ty].inner, TI::Scalar(s) if s.kind == ScalarKind::Float && s.width == 4) { facts.features |= GpuFeatures::FLOAT32_ATOMICS; } }
             E::RayQueryVertexPositions { .. } | E::RayQueryProceedResult | E::RayQueryGetIntersection { .. } => { facts.features |= GpuFeatures::RAY_QUERY; facts.ad = AdClass::NonDiff; }
             E::SubgroupBallotResult => { facts.features |= GpuFeatures::SUBGROUPS; facts.ad = AdClass::NonDiff; }
             E::SubgroupOperationResult { ty } => { facts.features |= GpuFeatures::SUBGROUPS | type_features(module, *ty); facts.ad = AdClass::NonDiff; }
             E::CooperativeLoad { .. } | E::CooperativeMultiplyAdd { .. } => { facts.features |= GpuFeatures::COOP_MATRIX; facts.ad = AdClass::NonDiff; }
-            E::Access { .. } | E::AccessIndex { .. } | E::Splat { .. } | E::Swizzle { .. } | E::FunctionArgument(_)
-            | E::LocalVariable(_) | E::Load { .. } | E::ImageQuery { .. } | E::Unary { .. } | E::Binary { .. } | E::Relational { .. } | E::CallResult(_) | E::ArrayLength(_) => {}
+            E::Access { .. } | E::AccessIndex { .. } | E::Splat { .. } | E::Swizzle { .. } | E::FunctionArgument(_) | E::LocalVariable(_) | E::Load { .. } | E::ImageQuery { .. } | E::Unary { .. } | E::Binary { .. } | E::Relational { .. } | E::CallResult(_) | E::ArrayLength(_) => {}
         }
     }
     let mut callees = Vec::new();
@@ -305,9 +240,8 @@ fn reflect_entry_ports(module: &Module, info: &naga::valid::ModuleInfo, ep_idx: 
         let kind = match gv.space {
             AddressSpace::Storage { access: sa } => {
                 let read_write = sa.intersects(StorageAccess::STORE | StorageAccess::ATOMIC);
-                if let TI::Array { base, size: ArraySize::Dynamic, stride } = &module.types[gv.ty].inner {
-                    ReflectedPortKind::StorageArray { elem_name: module.types[*base].name.clone(), stride_bytes: *stride, read_write }
-                } else { ReflectedPortKind::StorageOpaque { min_bytes: module.types[gv.ty].inner.size(ctx), read_write } }
+                if let TI::Array { base, size: ArraySize::Dynamic, stride } = &module.types[gv.ty].inner { ReflectedPortKind::StorageArray { elem_name: module.types[*base].name.clone(), stride_bytes: *stride, read_write } }
+                else { ReflectedPortKind::StorageOpaque { min_bytes: module.types[gv.ty].inner.size(ctx), read_write } }
             }
             AddressSpace::Uniform => ReflectedPortKind::UniformBuffer { min_bytes: module.types[gv.ty].inner.size(ctx) },
             AddressSpace::Handle => match &module.types[gv.ty].inner {
@@ -339,21 +273,15 @@ pub fn reflect_module(module: &Module, info: &naga::valid::ModuleInfo) -> Reflec
     let mut structs: Vec<_> = module.types.iter().filter_map(|(handle, ty)| {
         let (TI::Struct { members, span }, Some(name)) = (&ty.inner, ty.name.as_deref()) else { return None };
         let (mut fields, mut share) = (Vec::with_capacity(members.len()), true);
-        for (i, m) in members.iter().enumerate() {
-            let (ft, s) = reflect_value_type(module, m.ty).ok()?;
-            share &= s;
-            fields.push(ReflectedField { name: m.name.clone().unwrap_or_else(|| format!("field_{i}")), ty: ft, offset: m.offset, size: module.types[m.ty].inner.size(ctx) });
-        }
+        for (i, m) in members.iter().enumerate() { let (ft, s) = reflect_value_type(module, m.ty).ok()?; share &= s; fields.push(ReflectedField { name: m.name.clone().unwrap_or_else(|| format!("field_{i}")), ty: ft, offset: m.offset, size: module.types[m.ty].inner.size(ctx) }); }
         Some(ReflectedStruct { name: name.to_owned(), span_bytes: *span, host_shareable: share, fields, naga_handle: Some(handle), naga_type: Some(ty.clone()) })
     }).collect();
     structs.sort_by(|a, b| a.name.cmp(&b.name));
     let mut overrides: Vec<_> = module.overrides.iter().enumerate().filter_map(|(i, (_, ov))| {
         let (ty, _) = reflect_value_type(module, ov.ty).ok()?;
-        let name = ov.name.clone().unwrap_or_else(|| ov.id.map_or_else(|| format!("override_{i}"), |id| id.to_string()));
-        Some(ReflectedOverride { name, id: ov.id, ty, has_default: ov.init.is_some() })
+        Some(ReflectedOverride { name: ov.name.clone().unwrap_or_else(|| ov.id.map_or_else(|| format!("override_{i}"), |id| id.to_string())), id: ov.id, ty, has_default: ov.init.is_some() })
     }).collect();
     overrides.sort_by(|a, b| (&a.name, a.id).cmp(&(&b.name, b.id)));
-
     let (mut fn_facts, mut functions, mut skipped_functions) = (Vec::with_capacity(module.functions.len()), Vec::new(), Vec::new());
     for (fh, func) in module.functions.iter() {
         let (mut facts, callees) = analyze_fn(module, func, Some(&info[fh]));
@@ -361,17 +289,13 @@ pub fn reflect_module(module: &Module, info: &naga::valid::ModuleInfo) -> Reflec
         fn_facts.push(facts);
         let name = func.name.clone().unwrap_or_else(|| format!("fn_{}", fh.index()));
         let sig = (|| -> Result<_, String> {
-            let params = func.arguments.iter().enumerate().map(|(i, a)| reflect_value_type(module, a.ty)
-                .map(|(ty, _)| (a.name.clone().unwrap_or_else(|| format!("arg_{i}")), ty))
-                .map_err(|r| format!("param `{}`: {r}", a.name.as_deref().unwrap_or("arg")))).collect::<Result<Vec<_>, _>>()?;
+            let params = func.arguments.iter().enumerate().map(|(i, a)| reflect_value_type(module, a.ty).map(|(ty, _)| (a.name.clone().unwrap_or_else(|| format!("arg_{i}")), ty)).map_err(|r| format!("param `{}`: {r}", a.name.as_deref().unwrap_or("arg")))).collect::<Result<Vec<_>, _>>()?;
             let ret = func.result.as_ref().map(|r| reflect_value_type(module, r.ty).map(|(t, _)| t).map_err(|e| format!("return type: {e}"))).transpose()?;
             Ok((params, ret))
         })();
         match sig { Ok((params, ret)) => functions.push(ReflectedFn { name, params, ret, profile: facts.into_profile() }), Err(reason) => skipped_functions.push(UnreflectableFn { name, reason }) }
     }
-    functions.sort_by(|a, b| a.name.cmp(&b.name));
-    skipped_functions.sort_by(|a, b| a.name.cmp(&b.name));
-
+    functions.sort_by(|a, b| a.name.cmp(&b.name)); skipped_functions.sort_by(|a, b| a.name.cmp(&b.name));
     let mut entry_points: Vec<_> = module.entry_points.iter().enumerate().map(|(i, ep)| {
         let (mut facts, callees) = analyze_fn(module, &ep.function, Some(info.get_entry_point(i)));
         for c in callees { if let Some(&cf) = fn_facts.get(c.index()) { facts.merge(cf); } }
@@ -379,11 +303,9 @@ pub fn reflect_module(module: &Module, info: &naga::valid::ModuleInfo) -> Reflec
         ReflectedEntryPoint { name: ep.name.clone(), stage: format!("{:?}", ep.stage).to_ascii_lowercase(), workgroup_size: ep.workgroup_size, ports: reflect_entry_ports(module, info, i), workgroup_bytes: entry_workgroup_bytes(module, info, i), profile: facts.into_profile() }
     }).collect();
     entry_points.sort_by(|a, b| (&a.stage, &a.name).cmp(&(&b.stage, &b.name)));
-
     let required_features = functions.iter().map(|f| f.profile.features).chain(entry_points.iter().map(|e| e.profile.features)).fold(infer_required_features(module), |a, b| a | b);
     let (mut abi, mut body) = (blake3::Hasher::new(), blake3::Hasher::new());
-    abi.update(b"loft-wgsl-abi-v1\0");
-    abi.update(&serde_json::to_vec(&(&structs, &functions, &overrides, &entry_points, required_features.bits())).unwrap_or_default());
+    abi.update(b"loft-wgsl-abi-v1\0"); abi.update(&serde_json::to_vec(&(&structs, &functions, &overrides, &entry_points, required_features.bits())).unwrap_or_default());
     let abi_hash = *abi.finalize().as_bytes();
     body.update(b"loft-wgsl-body-v1\0"); body.update(&abi_hash);
     if let Ok(wgsl) = naga::back::wgsl::write_string(module, info, naga::back::wgsl::WriterFlags::empty()) { body.update(wgsl.as_bytes()); }
@@ -400,8 +322,6 @@ pub fn reflect_wgsl_str(source: &str, features: GpuFeatures) -> Result<(Module, 
     let reflected = reflect_module(&module, &info);
     Ok((module, info, reflected))
 }
-
-/// Parse, validate, and summarize a WGSL source string without returning the Naga IR.
 pub fn reflect_wgsl_summary(source: &str, features: GpuFeatures) -> Result<ReflectedWgsl, String> { reflect_wgsl_str(source, features).map(|(_, _, r)| r) }
 
 /// Return sorted lowercase hardware feature names for every flag set in `features`.
@@ -414,7 +334,6 @@ pub fn feature_names(features: GpuFeatures) -> Vec<String> {
     ];
     T.iter().filter_map(|&(flag, name)| features.contains(flag).then(|| (*name).to_owned())).collect()
 }
-
 fn fmt_ty(ty: &ReflectedType) -> String {
     match ty {
         ReflectedType::Bool => "bool".into(), ReflectedType::F32 => "f32".into(), ReflectedType::U32 => "u32".into(), ReflectedType::I32 => "i32".into(),
@@ -422,7 +341,6 @@ fn fmt_ty(ty: &ReflectedType) -> String {
         ReflectedType::Array { elem, len } => format!("array<{}, {len}>", fmt_ty(elem)), ReflectedType::Struct(n) => n.clone(),
     }
 }
-
 /// Format compact, human-readable signature summary lines for `loft context`.
 pub fn format_summary_lines(r: &ReflectedWgsl) -> Vec<String> {
     let mut out = Vec::new();

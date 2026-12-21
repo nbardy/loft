@@ -4,6 +4,7 @@ mod cache;
 mod frame_pass;
 pub mod legacy_holes;
 pub mod motion;
+pub mod naga_fuse;
 pub mod naga_link;
 pub mod naga_reflect;
 mod pipeline;

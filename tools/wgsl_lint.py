@@ -472,6 +472,8 @@ def lint(
                     "holes": holes,
                     "message": f"template placeholder(s) forbidden under --forbid-holes: {', '.join(holes)}",
                 })
+        elif "//@import" in raw:
+            include_fragments += 1
         elif entry_count > 0:
             if TOPLEVEL_DECL_RE.match(clean):
                 standalone_shaders.append(wp)

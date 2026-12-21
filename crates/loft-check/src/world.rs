@@ -3,38 +3,25 @@
 use loft_ir::{Code, Diag, Res, Span};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum LightSelection<V> {
-    Indexed(V),
-    Pick,
-}
+pub enum LightSelection<V> { Indexed(V), Pick }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WorldQuery<V> {
-    Trace { ray: V },
-    Visible { a: V, b: V },
-    Material { hit: V },
-    Light { selection: LightSelection<V>, point: V, rng: V },
-    Sky { direction: V },
-    Medium { point: V },
+    Trace { ray: V }, Visible { a: V, b: V }, Material { hit: V },
+    Light { selection: LightSelection<V>, point: V, rng: V }, Sky { direction: V }, Medium { point: V },
 }
 
+/// None selects the scene world in a single-world program.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WorldCall<V> {
-    /// None selects the scene world in a single-world program.
-    pub world: Option<V>,
-    pub query: WorldQuery<V>,
-}
+pub struct WorldCall<V> { pub world: Option<V>, pub query: WorldQuery<V> }
 
 pub(crate) const QUERY_ARITIES: &[(&str, usize)] = &[
-    ("trace", 1), ("material", 1), ("sky", 1), ("medium", 1),
-    ("visible", 2), ("pick_light", 2), ("light", 3),
+    ("trace", 1), ("material", 1), ("sky", 1), ("medium", 1), ("visible", 2), ("pick_light", 2), ("light", 3),
 ];
 
 impl<V: Clone> WorldCall<V> {
     pub fn resolve(name: &str, operands: &[V], span: Span) -> Res<Option<Self>> {
-        let Some(arity) = QUERY_ARITIES.iter().find_map(|&(n, arity)| (name == n).then_some(arity)) else {
-            return Ok(None);
-        };
+        let Some(arity) = QUERY_ARITIES.iter().find_map(|&(n, a)| (name == n).then_some(a)) else { return Ok(None); };
         let (world, args) = match operands.len() {
             n if n == arity => (None, operands),
             n if n == arity + 1 => (Some(operands[0].clone()), &operands[1..]),

@@ -4,29 +4,18 @@ use loft_ir::{Code, Diag, Res};
 use loft_parse::ast::{BakeClock, BakeDecl, TexDim};
 use std::{collections::BTreeSet, fmt::Write};
 
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-pub enum Clock { Load, Dirty(Vec<usize>) }
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)] pub enum Clock { Load, Dirty(Vec<usize>) }
 
 pub(crate) fn clock(p: &Prog<'_>, clock: &BakeClock) -> Res<Clock> {
-    match clock {
-        BakeClock::Load => Ok(Clock::Load),
-        BakeClock::Dirty(names) => {
-            let (mut words, mut has_v4_dep) = (BTreeSet::new(), false);
-            for name in names {
-                let s = name.name.as_str();
-                if let Some(w) = p.param_word(s) {
-                    if !words.insert(w) { return Err(Diag::new(Code::E011, name.span, "duplicate dirty parameter", "watch each parameter once")); }
-                } else if matches!(s, "viewport" | "camera" | "Casters" | "cut" | "first_frame")
-                    || p.targets.contains_key(s) || p.bakes.contains_key(s) || p.kinds.contains_key(s)
-                {
-                    has_v4_dep = true;
-                } else {
-                    return Err(Diag::new(Code::E011, name.span, "dirty bake watches an unknown live parameter", "name a live scalar param"));
-                }
-            }
-            if words.is_empty() && has_v4_dep { Ok(Clock::Load) } else { Ok(Clock::Dirty(words.into_iter().collect())) }
-        }
+    let BakeClock::Dirty(names) = clock else { return Ok(Clock::Load); };
+    let (mut words, mut has_v4_dep) = (BTreeSet::new(), false);
+    for name in names {
+        let s = name.name.as_str();
+        if let Some(w) = p.param_word(s) { if !words.insert(w) { return Err(Diag::new(Code::E011, name.span, "duplicate dirty parameter", "watch each parameter once")); } }
+        else if matches!(s, "viewport" | "camera" | "Casters" | "cut" | "first_frame") || p.targets.contains_key(s) || p.bakes.contains_key(s) || p.kinds.contains_key(s) { has_v4_dep = true; }
+        else { return Err(Diag::new(Code::E011, name.span, "dirty bake watches an unknown live parameter", "name a live scalar param")); }
     }
+    if words.is_empty() && has_v4_dep { Ok(Clock::Load) } else { Ok(Clock::Dirty(words.into_iter().collect())) }
 }
 
 pub const SAMPLE_TEXTURE_PREFIX: &str = "loft_bake_texture_";
@@ -37,10 +26,8 @@ pub fn workgroup(dim: TexDim) -> [u32; 3] { match dim { TexDim::D2(..) => [8, 8,
 fn filterable(bake: &BakeDecl) -> bool { bake.format.name != "r32float" }
 
 pub(crate) fn sample_expression(bake: &BakeDecl, coord: &str, lod: &str, kernel: bool) -> String {
-    let name = &bake.texel.name.name;
-    let swizzle = if matches!(bake.format.name.as_str(), "r8unorm" | "r16float" | "r32float") { ".x" } else { "" };
-    if filterable(bake) && !kernel { format!("textureSampleLevel({SAMPLE_TEXTURE_PREFIX}{name}, {SAMPLE_SAMPLER}, {coord}, {lod}){swizzle}") }
-    else { format!("loft_bake_load_{name}({coord}, {lod}){swizzle}") }
+    let (name, swizzle) = (&bake.texel.name.name, if matches!(bake.format.name.as_str(), "r8unorm" | "r16float" | "r32float") { ".x" } else { "" });
+    if filterable(bake) && !kernel { format!("textureSampleLevel({SAMPLE_TEXTURE_PREFIX}{name}, {SAMPLE_SAMPLER}, {coord}, {lod}){swizzle}") } else { format!("loft_bake_load_{name}({coord}, {lod}){swizzle}") }
 }
 
 pub(crate) fn sampled_declarations(p: &Prog<'_>, used: &BTreeSet<String>, kernel: bool) -> String {
@@ -48,8 +35,7 @@ pub(crate) fn sampled_declarations(p: &Prog<'_>, used: &BTreeSet<String>, kernel
     if !kernel && used.iter().any(|name| filterable(p.bakes[name.as_str()])) { let _ = writeln!(out, "@group(3) @binding(2) var {SAMPLE_SAMPLER}: sampler;"); }
     for (index, (&name, bake)) in p.bakes.iter().enumerate() {
         if !used.contains(name) { continue; }
-        let dim = match bake.dim { TexDim::D2(..) => "2d", TexDim::D3(..) => "3d", TexDim::Cube(_) => "cube" };
-        let (texture, lanes) = (format!("{SAMPLE_TEXTURE_PREFIX}{name}"), if matches!(bake.dim, TexDim::D3(..)) { 3 } else { 2 });
+        let (dim, texture, lanes) = (match bake.dim { TexDim::D2(..) => "2d", TexDim::D3(..) => "3d", TexDim::Cube(_) => "cube" }, format!("{SAMPLE_TEXTURE_PREFIX}{name}"), if matches!(bake.dim, TexDim::D3(..)) { 3 } else { 2 });
         let _ = writeln!(out, "@group(3) @binding({}) var {texture}: texture_{dim}<f32>;", index + 3);
         if !filterable(bake) {
             let _ = writeln!(out, "\nfn loft_bake_load_{name}(uv: vec{lanes}f, lod: f32) -> vec4f {{\nlet level = i32(clamp(round(lod), 0.0, f32(textureNumLevels({texture}) - 1u)));\nlet size = vec{lanes}i(textureDimensions({texture}, level));\nlet pixel = clamp(vec{lanes}i(floor(uv * vec{lanes}f(size))), vec{lanes}i(0), size - 1);\nreturn textureLoad({texture}, pixel, level);\n}}");

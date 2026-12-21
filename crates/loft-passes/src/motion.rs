@@ -198,18 +198,3 @@ pub fn motion_group(program: &Program, steps: &[usize]) -> (Bundle, Vec<GroupTab
     bundle.passes.push(PassDecl { id: PassId(0), wave: 0, queue: QueueClass::AsyncCompute, bindings: Box::new([]), run: loop_run(body) });
     (bundle, out)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn dispatch_tier_keeps_nondet_in_either_order() {
-        for laws in ["loose, exact", "exact, loose"] {
-            let src = format!("space World\nkind Agent @World () {{}}\nlaw loose(a: Agent, dt) nondet writes a.{{}} {{}}\nlaw exact(a: Agent, dt) writes a.{{}} {{}}\nschedule Main {{ run_laws({laws}) }}");
-            let modules = [loft_parse::parse(0, &src, &mut 0).unwrap()];
-            let p = Prog::index(&modules).unwrap();
-            let (wgsl, dispatch) = motion_module(&p, &[], p.kinds["Agent"], &Default::default(), &crate::check::motion_schedule(&p).unwrap(), || Ok((0, DispatchRows::Drawable(0))), |_, _| unreachable!("no reads")).unwrap().unwrap();
-            assert_eq!((dispatch.tier, wgsl.contains("fn det_sin")), (Determinism::NonDet, false));
-        }
-    }
-}

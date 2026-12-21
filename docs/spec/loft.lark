@@ -9,7 +9,12 @@ top_item: use_decl
                  | law_decl | check_decl
                  | world_decl | build_fn | build_blk | sched_decl )
 
-use_decl: "use" mod_path ("::" ("*" | "{" import_names "}") | "as" LIDENT)?
+use_decl: "use" "wgsl" STRING (wgsl_with "as" LIDENT | "as" LIDENT wgsl_with?) wgsl_override?
+        | "use" mod_path ("::" ("*" | "{" import_names "}") | "as" LIDENT)?
+wgsl_with: "with" wgsl_sub ("," wgsl_sub)* ","?
+wgsl_sub: LIDENT "=" STRING
+wgsl_override: "override" "{" (_NL? wgsl_ov_init (("," | _sep) wgsl_ov_init)* ("," | _sep)?)? "}"
+wgsl_ov_init: IDENT ":" expr
 import_names: IDENT ("," IDENT)* ","?
 qualified: LIDENT "::" IDENT
 name_ref: IDENT | qualified
@@ -95,7 +100,7 @@ sched_repeat: "repeat" expr ("while" name_ref "[" expr "]" "!=" expr)? ("as" LID
 step_clock:  "on" ("load" | "dirty" "(" dirty_list ")" | "every" "(" expr ("," ("phase" ":")? expr)? ")")
 dirty_list:  name_ref ("," name_ref)* ","?
 resource_list: resource_item ("," resource_item)* ","?
-resource_item: "view" "(" name_ref "," expr "," expr ")" | name_ref
+resource_item: ("view" "(" name_ref "," expr "," expr ")" | name_ref) ("as" IDENT)?
 
 // --- Types (only after ':' or '->') ---
 type_expr:   unit_expr

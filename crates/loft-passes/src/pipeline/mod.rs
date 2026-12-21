@@ -10,12 +10,7 @@ use std::{collections::{BTreeMap, BTreeSet}, time::Instant};
 
 struct SceneInputs<'a, 's> { modules: &'a [Module], meshes: &'s [gltf::Mesh], src: &'s Graph, opts: CompileOptions<'s> }
 struct Timings { clock: Instant, ms: Vec<(&'static str, f64)> }
-impl Timings {
-    fn lap(&mut self, name: &'static str) {
-        self.ms.push((name, self.clock.elapsed().as_secs_f64() * 1e3));
-        self.clock = Instant::now();
-    }
-}
+impl Timings { fn lap(&mut self, name: &'static str) { self.ms.push((name, self.clock.elapsed().as_secs_f64() * 1e3)); self.clock = Instant::now(); } }
 
 pub(super) fn compile(src: &Graph, opts: &CompileOptions<'_>) -> Res<(Program, Report, Compiled)> {
     let (mut timings, mut modules) = (Timings { clock: Instant::now(), ms: vec![] }, parse_all(src)?);
@@ -38,22 +33,15 @@ pub(super) fn compile(src: &Graph, opts: &CompileOptions<'_>) -> Res<(Program, R
         lower_passes::lower(&p, &types, &input, &mut schedule, &mut scene, &mut timings)?;
     let schedule::Schedule { drawn, compute, path, camera, sun, shadow_size, shadow_clock, shadow_trigger, .. } = schedule;
     let stage0::Stage0Scene { tables, luts, params, segments, lut_words, kinds, instances, reports, .. } = scene;
-    let program = Program {
-        segments, param_ranges: reflect_params(&p, &types)?, bakes, path, dispatches, modules: shader_modules,
-        kinds, instances, camera, sun, params, shadow_size, luts: lut_words, passes, shadow_clock, shadow_trigger,
-        module_caps, compute: compute.clone(),
-    };
+    let program = Program { segments, param_ranges: reflect_params(&p, &types)?, bakes, path, dispatches, modules: shader_modules, kinds, instances, camera, sun, params, shadow_size, luts: lut_words, passes, shadow_clock, shadow_trigger, module_caps, compute: compute.clone() };
     let drawn = drawn.iter().map(|d| (p.kind_index(d), d.to_string())).collect();
     Ok((program, Report { kinds: reports, ms: timings.ms }, Compiled { modules, types, tables, luts, drawn, meshes, compute }))
 }
 
 /// The declaration key of the `param` an author names on the command line (`--set NAME=V`, `--live NAME=V`).
 pub fn param_key(modules: &[Module], name: &str) -> Res<String> {
-    let params: BTreeMap<&str, &ConstDecl> = modules.iter().flat_map(|m| &m.items)
-        .filter_map(|it| if let Item::Const(c) = it && c.comptime { Some((c.name.name.as_str(), c)) } else { None }).collect();
-    let keys: BTreeSet<&str> = modules.iter().flat_map(|m| &m.links)
-        .filter(|(a, k)| a == name && params.contains_key(k.as_str())).map(|(_, k)| k.as_str())
-        .chain(params.contains_key(name).then_some(name)).collect();
+    let params: BTreeMap<&str, &ConstDecl> = modules.iter().flat_map(|m| &m.items).filter_map(|it| if let Item::Const(c) = it && c.comptime { Some((c.name.name.as_str(), c)) } else { None }).collect();
+    let keys: BTreeSet<&str> = modules.iter().flat_map(|m| &m.links).filter(|(a, k)| a == name && params.contains_key(k.as_str())).map(|(_, k)| k.as_str()).chain(params.contains_key(name).then_some(name)).collect();
     let mut found = keys.iter().map(|k| params[k]);
     match (found.next(), found.next()) {
         (Some(c), None) => Ok(c.name.name.clone()),
@@ -78,9 +66,7 @@ fn apply_overrides(modules: &mut [Module], overrides: &[(String, f64)]) -> Res<(
     for c in modules.iter_mut().flat_map(|m| &mut m.items).filter_map(|it| if let Item::Const(c) = it { Some(c) } else { None }) {
         if c.comptime && let Some((_, v)) = overrides.iter().find(|(n, _)| n == &c.name.name) {
             let ty_name = if let Some(TyExpr::Name(n)) = &c.ty { n.name.as_str() } else { "" };
-            let bad = !v.is_finite() || matches!(ty_name, "u32" | "i32") && (v.fract() != 0.
-                || ty_name == "u32" && !(0.0..=u32::MAX as f64).contains(v)
-                || ty_name == "i32" && !(i32::MIN as f64..=i32::MAX as f64).contains(v));
+            let bad = !v.is_finite() || matches!(ty_name, "u32" | "i32") && (v.fract() != 0. || ty_name == "u32" && !(0.0..=u32::MAX as f64).contains(v) || ty_name == "i32" && !(i32::MIN as f64..=i32::MAX as f64).contains(v));
             if bad { return fail(Code::E602, c.name.span, "invalid parameter override", "supply a finite value in the parameter type's domain"); }
             c.value.kind = ExprKind::Num { value: *v, float: !matches!(ty_name, "u32" | "i32"), text: v.to_string(), suffix: NumSuffix::None };
         }

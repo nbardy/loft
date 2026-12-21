@@ -89,7 +89,7 @@ impl<'a> Linker<'a> {
         let mut scope = Scope {
             own, module_path: &self.graph.sources.files[usize::from(id)].0,
             bare: &self.bare, bare_spaces: &self.bare_spaces, stock_public: &self.stock_public,
-            imported: Names::default(), modules: HashMap::new(), selected_from: Vec::new(),
+            imported: Names::default(), modules: HashMap::new(), wgsl_modules: HashMap::new(), selected_from: Vec::new(),
             intrinsic_modules: HashMap::new(), derivatives: HashMap::new(),
         };
         if id != self.graph.core {
@@ -160,6 +160,21 @@ impl<'a> Linker<'a> {
                         }
                     }
                 }
+                ImportBinding::Wgsl(_) => {}
+            }
+        }
+        for item in &node.module.items {
+            if let Item::Use(Import { binding: ImportBinding::Wgsl(w), .. }) = item {
+                let alias = w.alias.name.as_str();
+                if let Some((_, first)) = scope.modules.get(alias) {
+                    return Err(e011(w.alias.span, format!("module alias `{alias}` is bound twice"), "choose distinct module aliases")
+                        .note(*first, "first import here"));
+                }
+                let mangled = key(scope.module_path, alias);
+                if let Some((_, first)) = scope.wgsl_modules.insert(alias, (mangled, w.alias.span)) {
+                    return Err(e011(w.alias.span, format!("module alias `{alias}` is bound twice"), "choose distinct module aliases")
+                        .note(first, "first import here"));
+                }
             }
         }
         for space in [false, true] {
@@ -191,6 +206,7 @@ struct Scope<'a> {
     stock_public: &'a HashMap<String, Decl>,
     imported: Names,
     modules: HashMap<&'a str, (Vec<&'a Names>, Span)>,
+    wgsl_modules: HashMap<&'a str, (String, Span)>,
     /// Modules the file imports a selected list from.
     selected_from: Vec<&'a Names>,
     intrinsic_modules: HashMap<&'a str, &'a Import>,
@@ -201,6 +217,9 @@ impl Scope<'_> {
     fn resolve(&self, name: &str, span: Span, space: bool) -> Res<Option<String>> {
         if let Some(derived) = self.derivatives.get(name) { return Ok(Some(derived.clone())); }
         if let Some((alias, member)) = name.split_once("::") {
+            if !space && let Some((wgsl_key, _)) = self.wgsl_modules.get(alias) {
+                return Ok(Some(format!("{wgsl_key}::{member}")));
+            }
             let (modules, _) = self.modules.get(alias).ok_or_else(|| error(span, alias))?;
             for module in modules {
                 if let Some(decl) = module.table(space).get(member) {
@@ -461,6 +480,12 @@ impl Scope<'_> {
 
     fn item(&self, item: &mut Item) -> Res<()> {
         match item {
+            Item::Use(Import { binding: ImportBinding::Wgsl(w), .. }) => {
+                for (_, expr) in &mut w.overrides { self.expr(expr, &[])?; }
+                if let Some((wgsl_key, _)) = self.wgsl_modules.get(w.alias.name.as_str()) {
+                    w.alias.name.clone_from(wgsl_key);
+                }
+            }
             Item::Use(_) | Item::Space(_) | Item::Target(_) => {}
             Item::Fn(f) | Item::Check(f) | Item::Build(f) => self.function(f)?,
             Item::Law(l) => self.function(&mut l.f)?,

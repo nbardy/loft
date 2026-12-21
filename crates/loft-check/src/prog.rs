@@ -1,4 +1,4 @@
-use loft_ir::{Code, Diag, Res, Span};
+use loft_ir::{Code, Diag, Res, Span, wgsl_abi::WgslModuleAbi};
 use loft_parse::ast::*;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -23,6 +23,8 @@ pub struct Prog<'a> {
     pub targets: BTreeMap<&'a str, crate::check::Target>,
     pub laws: BTreeMap<&'a str, &'a LawDecl>,
     pub checks: BTreeMap<&'a str, &'a FnDecl>,
+    pub wgsl_uses: BTreeMap<&'a str, &'a WgslUse>,
+    pub wgsl_abis: BTreeMap<&'a str, &'a WgslModuleAbi>,
 }
 
 impl<'a> Prog<'a> {
@@ -36,6 +38,8 @@ impl<'a> Prog<'a> {
             worlds: BTreeMap::new(), spaces: HashSet::new(), structs: BTreeMap::new(), aliases: BTreeMap::new(),
             scans: BTreeMap::new(), kernels: BTreeMap::new(), bakes: BTreeMap::new(), targets: BTreeMap::new(),
             schedule: None, laws: BTreeMap::new(), checks: BTreeMap::new(),
+            wgsl_uses: BTreeMap::new(),
+            wgsl_abis: modules.iter().flat_map(|m| m.wgsl_abis.iter().map(|(k, v)| (k.as_str(), v))).collect(),
         };
         let mut seen: BTreeMap<&str, Span> = BTreeMap::new();
         let mut name = |n: &'a Ident| -> Res<()> {
@@ -51,6 +55,9 @@ impl<'a> Prog<'a> {
                         return Err(Diag::new(Code::E011, n.span, format!("space `{}` is declared twice", n.name), "declare it once"));
                     }
                 },
+                Item::Use(Import { binding: ImportBinding::Wgsl(w), .. }) => {
+                    p.wgsl_uses.insert(&w.alias.name, w);
+                }
                 Item::Use(_) | Item::Camera(_) => {}
                 Item::Target(t) => { name(&t.name)?; p.targets.insert(&t.name.name, crate::check::target(t)?); }
                 Item::World(n, kinds) => {
