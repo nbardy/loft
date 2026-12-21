@@ -1,0 +1,122 @@
+{
+  "scene": "scenes/salt_maw/cone.loft",
+  "out_dir": "out/sandworm_atlas/threads",
+  "steps": [
+    {
+      "id": "filaments",
+      "tool": "render",
+      "gate": true,
+      "args": {
+        "out": "filaments.webp",
+        "size": "832x468",
+        "t": 2.48,
+        "cols": 4,
+        "live": {
+          "yaw": -0.36,
+          "azimuth": 0.81,
+          "zoom": 1.041,
+          "wake.opacity": 0.79,
+          "wake.width": 0.65,
+          "wake.speed": 0.84
+        },
+        "sheet": [
+          {
+            "label": "Fibre / 0",
+            "live": {
+              "wake.model": 1,
+              "wake.fray": 0
+            }
+          },
+          {
+            "label": "Collar / 0",
+            "live": {
+              "wake.model": 2,
+              "wake.fray": 0
+            }
+          },
+          {
+            "label": "Cells / 0",
+            "live": {
+              "wake.model": 3,
+              "wake.fray": 0
+            }
+          },
+          {
+            "label": "Combined / 0",
+            "live": {
+              "wake.model": 4,
+              "wake.fray": 0
+            }
+          },
+          {
+            "label": "Fibre / 0.5",
+            "live": {
+              "wake.model": 1,
+              "wake.fray": 0.5
+            }
+          },
+          {
+            "label": "Collar / 0.5",
+            "live": {
+              "wake.model": 2,
+              "wake.fray": 0.5
+            }
+          },
+          {
+            "label": "Cells / 0.5",
+            "live": {
+              "wake.model": 3,
+              "wake.fray": 0.5
+            }
+          },
+          {
+            "label": "Combined / 0.5",
+            "live": {
+              "wake.model": 4,
+              "wake.fray": 0.5
+            }
+          },
+          {
+            "label": "Fibre / 1",
+            "live": {
+              "wake.model": 1,
+              "wake.fray": 1
+            }
+          },
+          {
+            "label": "Collar / 1",
+            "live": {
+              "wake.model": 2,
+              "wake.fray": 1
+            }
+          },
+          {
+            "label": "Cells / 1",
+            "live": {
+              "wake.model": 3,
+              "wake.fray": 1
+            }
+          },
+          {
+            "label": "Combined / 1",
+            "live": {
+              "wake.model": 4,
+              "wake.fray": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "trail",
+      "tool": "trail",
+      "after": [
+        "filaments"
+      ],
+      "args": {
+        "out": "trail.html",
+        "title": "Salt Maw · Tearing the sheet"
+      }
+    }
+  ]
+}

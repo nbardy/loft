@@ -339,7 +339,8 @@ fn impression(uv:vec2f,t:f32)->vec4f {
         if have_low && !local {
             steps=max(steps,min(134u,u32(ceil(max(0.,end-begin)/1.7))));
         }
-        if wrap {steps=max(steps,min(232u,u32(ceil(max(0.,end-begin)/.86))));}
+        let fray={{FRAY}}();
+        if wrap {steps=max(steps,min(328u,u32(ceil(max(0.,end-begin)/mix(.86,.57,fray)))));}
         let wide=max(0.,end-begin)/f32(steps);
         let centre=dot(vec3f(-31.5,6.11,1.1)-eye,ray);
         let near=clamp(centre-14.,begin,max(begin,end));
@@ -408,7 +409,8 @@ fn impression(uv:vec2f,t:f32)->vec4f {
                 inscatter=albedo*(ambient+direct*lit/extinction);
                 if wrap {
                     let fill=vec3f(.217,.109,.052)*fine.z+vec3f(.113,.046,.016)*fine.w;
-                    inscatter+=(fill+albedo*(direct*(1.32*fine.y)*beam-ambient*fine.x))/extinction;
+                    let spark=vec3f(1.32)+fray*vec3f(1.31,.861,.55);
+                    inscatter+=(fill+albedo*(direct*spark*fine.y*beam-ambient*fine.x))/extinction;
                 }
                 integrated+=tr*amount*vec3f(low.x,low.y*beam,low.x-low.y*beam)/extinction;
             }
