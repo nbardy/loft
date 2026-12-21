@@ -16,12 +16,15 @@ struct LightVertex {
     let eye=localPoint(ro);
     let span=2.*length(frame.inv_view_proj[0].xyz);
     var t=0.;
+    var hit=false;
     for(var i=0;i<240;i++){
         let q=eye+ray*t;
         if t>span || q.y<0. {break;}
         let d=scene(q).x;
-        if d<.00055 {return (frame.view_proj*vec4f(ro+rd*t,1)).z;}
+        if d<.00055 { hit=true; break; }
         t+=.49*d;
     }
-    discard;
+    // WebGPU still requires a depth return after discard for helper lanes.
+    if !hit {discard;}
+    return (frame.view_proj*vec4f(ro+rd*t,1)).z;
 }

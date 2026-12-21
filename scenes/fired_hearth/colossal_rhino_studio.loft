@@ -2,7 +2,7 @@ use self::first_rank_sim::{clock_time}
 use self::colossal_rhino_procession::{procession}
 use self::colossal_rhino_materials::{daylight,inspection}
 use self::colossal_rhino_head::{expression}
-use self::colossal_rhino_body::{proportions,stride}
+use self::colossal_rhino_body::{proportions,stride,advance,conformation}
 use self::colossal_rhino_deck::{mount_origin,rig_shape}
 use stdlib::engines::creature_film::{creature_present}
 use stdlib::lighting::gtao_gi::{gtao_gi}
@@ -17,16 +17,16 @@ fn rays() -> f { samples }
 # The same fixed-length bend solver drives the limb in the light and camera passes.
 fn bend_joint(start: p3@World, end: p3@World, a: m, b: m, pole: d3@World) -> p3@World =
   solve_2bone_ik(start,end,a,b,pole)
-param rein_load: f = 1.0 in 0.0..1.0
 param sand_haze: f = 0.88 in 0.0..1.0
-fn ride_controls() -> v2 { [rein_load,sand_haze] }
+fn atmosphere() -> f { sand_haze }
 
 pub schedule turnaround(shape,deck,gait,rig_shape,expression,daylight,procession,inspection,mounted=false,engaged=false,..actors) {
   pass cast_hide reads [FrameUniform,actors] writes [ShadowMap] {
     draw("colossal_rhino_cast.wgsl","lightScreen","castLight",vertices: 3,cull: none,
+      inspection: inspection,
       ridden: if mounted { 1 } else { 0 },field: if mounted { "mountedField" } else { "rhinoField" },
       rider: if mounted { "lib/standing_rider.wgsl" } else { "" },
-      ride: if mounted { ride_controls } else { "" },bend: if mounted { bend_joint } else { "" },
+      ride: if mounted { atmosphere } else { "" },bend: if mounted { bend_joint } else { "" },
       locks: if mounted { "../../stdlib/sdf/tapered_lock.wgsl" } else { "" },
       paws: if mounted { "lib/lion_paws.wgsl" } else { "" },hands: if mounted { "lib/lion_hands.wgsl" } else { "" },
       mane: if mounted { "lib/lion_mane.wgsl" } else { "" },skull: if mounted { "lib/lion_head.wgsl" } else { "" },
@@ -34,16 +34,16 @@ pub schedule turnaround(shape,deck,gait,rig_shape,expression,daylight,procession
       rank: if engaged { "first_rank_visible.wgsl" } else { "colossal_rhino_procession.wgsl" },
       clock: if engaged { clock_time } else { "" },
       face: "colossal_rhino_head.wgsl",expression: expression,
-      rig_shape: rig_shape,gait: gait,joint: flexion_joint_join,plane: chisel_plane,
+      rig_shape: rig_shape,gait: gait,anatomy: conformation, advance: advance,joint: flexion_joint_join,plane: chisel_plane,
       pleats: "../../stdlib/sdf/dermal_pleat.wgsl",shape: shape,deck: deck,body: "lib/colossal_rhino.wgsl",rig: "lib/organic_rig.wgsl",
       noise_src: "../../stdlib/noise/value3.wgsl",dermis: "../../stdlib/materials/stretching_dermis.wgsl",
       engine: "../../stdlib/engines/creature_shadow.wgsl")
   }
   pass sculpt reads [FrameUniform,ShadowMap,actors] writes [ColorHdr, Vis64, DepthBuf] {
-    draw("colossal_rhino_look.wgsl","screen","trace_creature",vertices: 3,cull: none,blend: opaque,
+    draw("colossal_rhino_look.wgsl","screen","trace_hide",vertices: 3,cull: none,blend: opaque,
       ridden: if mounted { 1 } else { 0 },field: if mounted { "mountedField" } else { "rhinoField" },
       rider: if mounted { "lib/standing_rider.wgsl" } else { "" },
-      ride: if mounted { ride_controls } else { "" },bend: if mounted { bend_joint } else { "" },
+      ride: if mounted { atmosphere } else { "" },bend: if mounted { bend_joint } else { "" },
       locks: if mounted { "../../stdlib/sdf/tapered_lock.wgsl" } else { "" },
       paws: if mounted { "lib/lion_paws.wgsl" } else { "" },hands: if mounted { "lib/lion_hands.wgsl" } else { "" },
       mane: if mounted { "lib/lion_mane.wgsl" } else { "" },skull: if mounted { "lib/lion_head.wgsl" } else { "" },
@@ -51,9 +51,10 @@ pub schedule turnaround(shape,deck,gait,rig_shape,expression,daylight,procession
       rank: if engaged { "first_rank_visible.wgsl" } else { "colossal_rhino_procession.wgsl" },
       clock: if engaged { clock_time } else { "" },
       face: "colossal_rhino_head.wgsl",expression: expression,
-      rig_shape: rig_shape,gait: gait,joint: flexion_joint_join,plane: chisel_plane,
+      rig_shape: rig_shape,gait: gait,anatomy: conformation, advance: advance,joint: flexion_joint_join,plane: chisel_plane,
       pleats: "../../stdlib/sdf/dermal_pleat.wgsl",shape: shape,deck: deck,body: "lib/colossal_rhino.wgsl",rig: "lib/organic_rig.wgsl",
-      rays: rays,inspection: inspection,daylight: daylight,air: "colossal_rhino_air.wgsl",finish: "colossal_rhino_materials.wgsl",noise_src: "../../stdlib/noise/value3.wgsl",
+      rays: rays,inspection: inspection,daylight: daylight,air: "colossal_rhino_air.wgsl",finish: "colossal_rhino_materials.wgsl",
+      silt: "../../stdlib/materials/dry_dermis.wgsl",noise_src: "../../stdlib/noise/value3.wgsl",
       dermis: "../../stdlib/materials/stretching_dermis.wgsl",
       coat: if mounted { "standing_rider_finish.wgsl" } else { "" },
       kit: if mounted { "../../stdlib/materials/hearth_kit.wgsl" } else { "" },
@@ -81,24 +82,24 @@ kind Extent @World (at:p3@World) {
 }
 pub build fn rhino_bounds() {
   # Pin the swept horn tips, ground contacts, flank tackle and trumpet in light space.
-  emit Extent(at:[0,6.20,8.78]@World)
-  emit Extent(at:[0,2.05,-6.87]@World)
+  emit Extent(at:[0,6.20,11.19]@World)
+  emit Extent(at:[0,2.05,-7.88]@World)
   emit Extent(at:[-0.48,7.77,-2.35]@World)
   emit Extent(at:[2.62,3.94,0.28]@World)
   emit Extent(at:[-2.62,3.94,0.28]@World)
-  emit Extent(at:[1.24,0.15,2.10]@World)
-  emit Extent(at:[-1.24,0.15,-4.90]@World)
+  emit Extent(at:[1.24,0.15,5.69]@World)
+  emit Extent(at:[-1.24,0.15,-6.93]@World)
   emit Extent(at:[-5.93,0.0,7.98]@World)
   emit Extent(at:[-4.45,1.90,6.40]@World)
   emit Extent(at:[1.92,0.0,-5.12]@World)
-  # Only the central barrel remains inside the hide for the entire 1.94 m stride.
+  # Only the central barrel remains inside the hide for the entire 4.50 m stride.
   emit Core(at:[0,4,0]@World,r:0.52)
 }
 
 pub build fn rider_bounds() {
   # The head and trailing cloak must stay inside the light volume at both ends of the stride.
-  emit Extent(at:[1.51,8.97,-3.88]@World)
-  emit Extent(at:[-1.51,8.97,1.67]@World)
+  emit Extent(at:[1.51,8.97,-4.92]@World)
+  emit Extent(at:[-1.51,8.97,3.52]@World)
 }
 pub schedule photograph(angle,mounted=false,shadow_size=2048,present=creature_present,engaged=false) {
   cull_indirect(Core)

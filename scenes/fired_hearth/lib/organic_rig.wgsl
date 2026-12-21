@@ -66,7 +66,7 @@ fn fringe(q:vec3f,drop:f32,comb:f32,span:f32,h:vec2f)->vec2f {
     }
     return hit;
 }
-fn saddle(q:vec3f,base:vec2f)->vec2f {
+fn saddle(q:vec3f,base:vec2f,skin:f32)->vec2f {
     let cfg=rigShape();
     let v=vec2f(q.y+2.42,q.z);
     let radial=length(v);
@@ -103,9 +103,16 @@ fn saddle(q:vec3f,base:vec2f)->vec2f {
     h=addPart(h,max(length(pin)-.042,arc-2.71),12.);
     let lash=abs(fract(arc*17.)-.5)/17.;
     h=addPart(h,max(length(vec2f(length(rib)-.128,lash))-.023,abs(arc-1.58)-.154),12.);
-    let band=vec2f(abs(q.x-.14+.115*v.x)-.415,length(v*vec2f(.952,1.))-2.063);
-    h=addPart(h,block(vec3f(band,0),vec3f(.119,.059,.11),.031),7.);
-    h=addPart(h,length(vec2f(abs(band.x)-.086,band.y-.052))-.018,12.);
+    // The two girths leave the moving deck but lie against the hide.
+    // Radial rings in the deck frame lifted off the belly on the downbeat
+    // and vanished into the opposite flank. Confine this shell to the
+    // barrel so it cannot also wrap a knee passing underneath.
+    let band=vec2f(abs(q.x-.14+.115*v.x)-.415,skin-.038);
+    let barrel=abs(length(v*vec2f(.952,1.))-2.063)-.493;
+    let leather=block(vec3f(band,0),vec3f(.119,.055,.11),.031);
+    h=addPart(h,max(barrel,leather),7.);
+    let welt=length(vec2f(abs(band.x)-.086,band.y-.053))-.019;
+    h=addPart(h,max(barrel,welt),12.);
     h=addPart(h,block(q+vec3f(0,.105,0),vec3f(1.17,.105,.927),.069),4.);
     if carriesRider {return h;}
     let stirrup=q-vec3f(-.035,.034,.438);
@@ -146,12 +153,26 @@ fn instruments(q:vec3f,base:vec2f)->vec2f {
 fn tiller() -> vec3f {return vec3f(-.901,6.93,.769);}
 fn tillerBend()->vec3f {return tiller()+vec3f(-.829*rigShape().z,.136,.141);}
 fn tillerTip()->vec3f {return tiller()+vec3f(-1.05*rigShape().z,.647,.12);}
-fn steering(p:vec3f,base:vec2f)->vec2f {
+// Hold the cord clear of the long fold. Use the local surface distance
+// as a stop where a lip projects past the smooth span. A straight chord
+// disappeared into the cheek as soon as the stretched side compressed.
+fn jawLine(p:vec3f,skin:f32,a:vec3f,b:vec3f,ySag:f32,bowOut:f32,r:f32)->f32 {
+    let t=saturate((p.x-a.x)/(b.x-a.x));
+    let q=mix(a,b,t)+4.*t*(1.-t)*vec3f(0,ySag,bowOut);
+    let outside=unite(p.z-q.z,skin-r-.009,.049);
+    return length(vec3f(p.xy-q.xy,outside))-r;
+}
+
+fn steering(p:vec3f,base:vec2f,skin:f32,load:f32)->vec2f {
     let cheek=vec3f(-4.76,3.04,1.134);
     let collar=vec3f(-5.48,4.09,.749);
-    let lower=vec3f(-1.48,3.39,2.245);
-    let pivot=vec3f(-.81,5.53,2.004);
-    let guide=vec3f(-1.57,4.648,2.205);
+    // The thick outer head of the shoulder passes under the struts
+    // during recovery. Widen the frame with the animal, keeping the
+    // pulleys, bindings and the line endpoints on the same frame.
+    let offset=.248*{{ANATOMY}}().x;
+    let lower=vec3f(-1.48,3.39,2.245+offset);
+    let pivot=vec3f(-.81,5.53,2.041+offset);
+    let guide=vec3f(-1.57,4.648,2.205+offset);
     let grip=tiller();
     var h=base;
     // The hand lever and the outboard bow share the same pivot.
@@ -164,9 +185,9 @@ fn steering(p:vec3f,base:vec2f)->vec2f {
     h=addPart(h,bow(p,pivot,vec3f(-.96,4.71,2.42),guide,.128,.107),4.);
     h=addPart(h,bow(p,guide,vec3f(-2.47,4.28,2.16),vec3f(-2.93,4.83,1.93),.112,.013),1.);
     h=addPart(h,binding(p,guide,guide+vec3f(-.239,-.081,-.029),.111),12.);
-    h=addPart(h,bow(p,lower,vec3f(-.29,3.51,2.345),pivot,.088,.136),7.);
-    let basePin=vec3f(-.23,4.152,2.417);
-    h=addPart(h,bow(p,lower,vec3f(-.95,3.32,2.54),basePin,.074,.106),4.);
+    h=addPart(h,bow(p,lower,vec3f(-.29,3.51,2.706+offset),pivot,.088,.136),7.);
+    let basePin=vec3f(-.23,4.152,2.446+offset);
+    h=addPart(h,bow(p,lower,vec3f(-.95,3.32,2.54+offset),basePin,.074,.106),4.);
     h=addPart(h,binding(p,lower+vec3f(.122,0,.052),lower+vec3f(.344,.026,.137),.086),12.);
     h=addPart(h,sweep(p,basePin,pivot,.122,.099),7.);
     h=addPart(h,sweep(p,lower,guide,.039,.045),4.);
@@ -176,18 +197,26 @@ fn steering(p:vec3f,base:vec2f)->vec2f {
     h=sheave(p-lower,h,.188);
     h=sheave(p-guide,h,.162);
     // Two tensioned jaw lines and a split return over the shoulder.
-    let anchor=cheek+vec3f(.112,0,.029);
-    h=addPart(h,sweep(p,anchor,guide,.033,.039),12.);
+    // Invert the skin transform for the ring in the body frame.
+    // The far ends of the two jaw lines stay on their shoulder sheaves.
+    let pitch=headPitch();
+    let muzzle=headFrame(p,pitch);
+    let anchor=headFrame(cheek+vec3f(.112,0,.029),-pitch);
+    let height=strideSettings().z*expressionSettings().z;
+    let top=.028+.541*height*smoothstep(.338,1.,load);
+    let belly=.071+.821*height*smoothstep(.474,.986,load);
+    h=addPart(h,jawLine(p,skin,anchor,guide,0.,top,.036),12.);
+    let sag=.5*(2.814-.93*pitch)-.25*(anchor.y+lower.y);
     for(var i=0;i<2;i++){
-        let delta=vec3f(0,-.064*f32(i),.02*f32(i));
-        h=addPart(h,bow(p,anchor+delta,vec3f(-3.13,2.814,1.88)+delta,lower+delta,.029,.032),12.);
+        let delta=vec3f(0,-.067*f32(i),.018*f32(i));
+        h=addPart(h,jawLine(p,skin,anchor+delta,lower+delta,sag,belly,.031),12.);
     }
-    h=addPart(h,bow(p,cheek,vec3f(-5.13,3.808,1.152),collar,.092,.079),7.);
-    h=addPart(h,sweep(p,collar,vec3f(-5.48,4.33,0),.079,.085),7.);
-    h=addPart(h,bow(p,cheek,vec3f(-4.48,2.183,1.086),vec3f(-4.37,2.19,0),.089,.066),7.);
-    h=addPart(h,wheel(p-cheek,.149,.041),12.);
-    h=addPart(h,disk(p-cheek,.069,.077),4.);
-    let joint=vec3f(-.248,4.398,2.522);
+    h=addPart(h,bow(muzzle,cheek,vec3f(-5.13,3.808,1.152),collar,.092,.079),7.);
+    h=addPart(h,sweep(muzzle,collar,vec3f(-5.48,4.33,0),.079,.085),7.);
+    h=addPart(h,bow(muzzle,cheek,vec3f(-4.48,2.183,1.086),vec3f(-4.37,2.19,0),.089,.066),7.);
+    h=addPart(h,wheel(muzzle-cheek,.149,.041),12.);
+    h=addPart(h,disk(muzzle-cheek,.069,.077),4.);
+    let joint=vec3f(-.248,4.398,2.551+offset);
     h=addPart(h,sweep(p,joint,pivot,.058,.079),7.);
     h=addPart(h,sweep(p,joint,basePin,.076,.089),4.);
     h=sheave(p-joint,h,.144);
@@ -206,29 +235,38 @@ fn onDeck(p:vec3f)->vec3f {
     let roll=tilt(q.zyx,.048*sin(phase+.18)).zyx;
     return tilt(roll,.029*sin(2.*phase-.71));
 }
-fn harness(world:vec3f,base:vec2f)->vec2f {
+fn harness(world:vec3f,skin:f32)->vec2f {
     let p=vec3f(world.xy,abs(world.z));
     let station=onDeck(world);
     let q=vec3f(station.xy,abs(station.z));
-    var h=base;
+    var h=vec2f(10.,0.);
     // Include the distance to each bound before skipping its contents.
     let gear=block(q,vec3f(2.81,5.07,3.18),.01);
-    if gear<.22 { h=saddle(q,h); }
+    if gear<.22 { h=saddle(q,h,skin); }
     else { h.x=min(h.x,gear); }
     let reach=select(1.11,1.85,carriesRider);
     let music=block(station-vec3f(.95,.42,0),vec3f(reach,1.32,2.12),.01);
     if music<.2 { h=instruments(station,h); }
     else { h.x=min(h.x,music); }
-    let lines=block(p-vec3f(-2.79,4.91,1.26),vec3f(3.17,3.12,1.59),.01);
-    if lines<.18 { h=steering(p,h); }
+    let lines=block(p-vec3f(-2.79,4.91,1.418),vec3f(3.17,3.12,1.76),.01);
+    // The left and right cable spans meet different shoulders. Read
+    // the phase before reflecting the hardware across the sagittal plane.
+    if lines<.18 { h=steering(p,h,skin,shoulderLoad(legPhase(world,true)+.046)); }
     else { h.x=min(h.x,lines); }
     return h;
 }
 fn rhinoField(q:vec3f)->vec2f {
-    var h=harness(q,animal(q));
+    let body=animal(q);
+    let gear=harness(q,body.x);
+    var h=addPart(body,gear.x,gear.y);
     if controls().y>.5 {h=marcher(q,h);}
     return h;
 }
 
 {{RIDER}}
-fn scene(q:vec3f)->vec2f {return {{FIELD}}(q);}
+fn inspectionMode()->f32 {return {{INSPECTION}}();}
+fn scene(q:vec3f)->vec2f {
+    // Exclude the saddle in both passes. Its shadow can look like a crease.
+    if inspectionMode()>3.5 {return animal(q);}
+    return {{FIELD}}(q);
+}

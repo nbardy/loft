@@ -1,61 +1,102 @@
 struct Finish { pigment:vec3f, normal:vec3f, rough:f32, }
+// Grassland's large clay plates and the finer leather beneath them.
+// All noise is evaluated on the moving rest chart, in giant-scale metres.
+// Return height, cavity visibility, surviving silt and dermis tint together.
+fn hideLayer(x:vec3f,fp:f32,response:vec2f)->vec4f {
+    let fold=response.x;
+    let g=grain3(x*3.09);
+    let medium=1.-smoothstep(.012,.039,fp);
+    let fine=1.-smoothstep(.0033,.013,fp);
+    let grit=mix(.5,grain3(x*59.7),fine);
+    let pore=mix(.5,grain3(x*129.3),1.-smoothstep(.0016,.007,fp));
+    let drift=vec3f(g,grain3(x*3.73+3.1),grain3(x*4.49-4.6))-.5;
+    let bend=grain3(x*15.8)-.5;
+    let q=x+.067*drift+.0127*bend+.0047*(grit-.5);
+    // Stretch the plates across the ankle. Scaling absolute position
+    // would shear the pattern around the leg as the gait changes.
+    let nearPad=1.-smoothstep(1.16,1.932,x.y);
+    var s=vec3f(0.);
+    if nearPad<1. {s=cells((q+.023*drift+.0036*pore)*vec3f(21.4,31.6,23.1));}
+    if nearPad>0. {
+        let ankleSkin=cells((q+.008*drift+.0029*pore)*vec3f(26.5,42.1,23.1));
+        s=mix(s,ankleSkin,nearPad);
+    }
+    let c=cells((q+.006*grit)*vec3f(7.64,8.82,7.16));
+    let leg=1.-smoothstep(1.211,2.53,x.y);
+    let ankleMask=1.-smoothstep(.24,.596,abs(x.y-.732));
+    let face=1.-smoothstep(-4.83,-3.72,x.x);
+    let eye=x.xy-vec2f(-4.74,3.75);
+    let orbit=length(eye*vec2f(.78,1.));
+    let cheek=(1.-smoothstep(.165,.946,orbit))*smoothstep(.37,.86,abs(x.z));
+    let split=mix(.242,1.-smoothstep(.012,.175,s.x),1.-smoothstep(.006,.023,fp));
+    let deposit=mudBank(x);
+    let dry=.407*grain3(x*1.32)+.238*g+.139*grain3(x*8.6)+.084*grit+.132*c.z;
+    let bridge=1.-smoothstep(.27,.911,length(x.xy-vec2f(-5.916,3.79)));
+    let high=smoothstep(3.49,4.88,x.y);
+    let bias=.074*deposit.y+.039*deposit.x+.093*(grain3(x*.667)-.52)-.059*leg
+        +.096*bridge+.043*face*high+.057*face*deposit.y;
+    let mud=smoothstep(.622,.706,dry+bias)*(1.-.905*cheek);
+    let flake=mud*mudCoverage(1.,c.x,grit,fp/3.);
+    let radial=orbit+.07*drift.x+.021*bend+.031*sin(8.1*eye.x+5.4*eye.y);
+    let ankle=x.y+.066*sin(5.14*x.x+3.72*x.z)+.069*drift.y;
+    let shin=1.-smoothstep(.012,.443,abs(sin(31.*ankle+2.4*g+.73*bend)));
+    let orbital=1.-smoothstep(0.,.455,abs(sin(44.7*radial+4.*g)));
+    let wrinkle=leg*shin*(.547+.364*fold+.309*grit+.287*ankleMask)+cheek*orbital*(.31+.69*smoothstep(.23,.78,g));
+    let grain=grain3(q*vec3f(3.48,18.7,8.66));
+    let furrow=(1.-smoothstep(0.,.106,abs(grain-.49)))*(.205+.62*leg+.46*face+.46*fold);
+    let fissure=1.-smoothstep(.0,.134,abs(grain3(q*vec3f(12.7,2.34,7.31))-.49));
+    let pattern=smoothstep(.229,.737,g+.287*(grit-.5)+.136*bend);
+    let crack=split*mix(.227+.709*pattern,.402+.44*pattern+.074*grit,ankleMask)*(1.-.619*cheek);
+    let leather=.0091*g+.0098*bend+.0045*grit+.0024*pore-.00413*crack
+        -.00462*s.y*medium-.00522*wrinkle-.00426*furrow-.0026*fissure*(leg+.414*face);
+
+    let height=leather*response.y*(1.-.49*cheek)+flake*(.0068+.0058*c.z-.004*c.y);
+    let light=1.-.395*crack-.289*medium*wrinkle-.203*medium*furrow-.337*mud*(1.-flake);
+    return vec4f(height,clamp(light,.24,1.),flake,mix(.5,s.z,medium));
+}
+
 fn hideFinish(p:vec3f,n:vec3f,fp:f32,ao:f32,rich:f32)->Finish {
     let t=skin_tangent(n,vec3f(1,0,0));
     let b=cross(n,t);
+    let e=clamp(.71*fp,.00196,.047);
     let x=hideChart(p);
-    let xt=hideChart(p+.008*t);
-    let xb=hideChart(p+.008*b);
-    let jt=(xt-x)*125.;
-    let jb=(xb-x)*125.;
-    let strain=skin_deformation_strain(x,xt,xb,.008);
-    let fold=saturate(1.-strain.y);
-    let keep=1.-smoothstep(.006,.049,fp);
-    let resolved=1.-smoothstep(.003,.019,fp);
-    let warp=transported_dermis_normal(x,n,t,b,jt,jb,strain,10.,.106*keep*rich);
-    // Deformation is already in x. Rescaling absolute coordinates by
-    // instantaneous strain a second time makes the cells slide at the joints.
-    let chart=x*vec3f(1.13,1.48,1.19)+.032*sin(6.*x.zxy)+.009*sin(22.*x.yzx);
-    let axis=vec3f(1,0,0);
-    let cell=morph_dermis(chart,n,axis,1.,0.,8.6,1.,false);
-    let lay=grain3(x*1.27);
-    let broken=grain3(x*4.63);
-    let grit=grain3(x*13.6);
-    let chips=grain3(x*33.1);
-    let deposit=mudBank(x);
-    let crust=deposit.x;
-    let dust=deposit.y*smoothstep(.26,.76,lay+.24*broken);
-    // A continuous low-contrast leather substrate survives between ragged
-    // fissures. Only the edges in failing crust open into dark cracks.
-    let fracture=smoothstep(.42,.68,.51*broken+.34*grit+.15*chips);
-    let secondary=morph_dermis(chart+vec3f(.14,.51,.33),n,axis,1.,0.,19.7,1.,false);
-    let split=.135+.58*fracture+.34*crust;
-    let crack=cell.x*split*(.14+.86*keep)+secondary.x*.23*resolved*(1.-fracture);
-    // Tangent-plane second differences separate ridge wear from troughs.
-    let e=.064;
-    let bend=(animal(p+e*t).x+animal(p-e*t).x+animal(p+e*b).x+animal(p-e*b).x-4.*animal(p).x)/e;
-    let hollow=saturate(-bend*.89);
-    let wear=saturate(bend*.85)*(.25+.75*saturate(n.y+.45));
-    let tack=harness(p,vec2f(10.,0.)).x;
-    let chafe=1.-smoothstep(.008,.12,tack);
-    let cool=vec3f(.178,.132,.111);
-    let warm=vec3f(.379,.213,.129);
-    var col=mix(cool,warm,smoothstep(.27,.73,lay+.22*(broken-.5)));
-    let flush=1.-smoothstep(.18,.92,length((x-vec3f(-4.74,3.75,0)).xy));
-    col=mix(col,vec3f(.265,.109,.061),.52*flush);
-    col*=.88+.21*wear+.15*broken;
-    col=mix(col,vec3f(.209,.089,.041),chafe*.56);
-    col*=1.-.42*hollow;
-    col=mix(col,vec3f(.39,.23,.125),.32*dust);
-    let dried=mix(vec3f(.205,.109,.048),vec3f(.49,.341,.187),smoothstep(.25,.86,grit+.18*n.y));
-    col=mix(col,dried*(.84+.21*chips+.09*cell.z),crust);
-    col*=1.-.29*crust*(1.-crust);
-    let crease=saturate(.84*hollow+.25*fold);
-    col*=clamp(1.-rich*(crack*(.49+.25*crust)+.56*warp.w+.53*crease),.23,1.);
-    col*=1.+rich*((cell.z-.5)*.13*keep+.18*(grit-.5)+.22*(chips-.5)*resolved);
-    let relief=(.048+.067*crust+.077*fracture)*rich*keep;
-    let plaque=morph_dermis(chart,warp.xyz,axis,1.,0.,8.6,relief,true).xyz;
-    let wrinkled=fold_crease_normal(x,plaque,vec3f(.12,1,.19),fold*3.+crease,6.,.21*keep);
-    return Finish(col,wrinkled,clamp(.78+.14*crust+.12*(broken-.5)-.145*wear,.53,.97));
+    let xt=hideChart(p+e*t);
+    let xb=hideChart(p+e*b);
+    let strain=skin_deformation_strain(x,xt,xb,e);
+    let leg=1.-smoothstep(.984,2.089,x.y);
+    let natural=dermalResponse(strain,.343*leg);
+    let response=vec2f(natural.x,mix(natural.y,1.04,.61*leg));
+    let layer=hideLayer(x,fp,response);
+    let dx=hideLayer(xt,fp,response).x-layer.x;
+    let dy=hideLayer(xb,fp,response).x-layer.x;
+    let resolve=1.-smoothstep(.017,.071,fp);
+    let slope=.605*rich*resolve*(t*dx+b*dy)/e;
+    let detail=normalize(n-slope/max(1.,length(slope)/1.29));
+    let earthGrain=.481*grain3(1.39*x)+.316*grain3(6.11*x)
+        +.203*mix(.5,grain3(22.7*x),1.-smoothstep(.009,.035,fp));
+    let eye=1.-smoothstep(.123,.707,length(x.xy-vec2f(-4.74,3.75)));
+    let nose=1.-smoothstep(.24,.828,length(x.xy-vec2f(-6.16,3.036)));
+    let dirt=saturate(.081+.382*leg+.223*earthGrain);
+    var col=mix(vec3f(.148,.152,.165),vec3f(.268,.219,.17),dirt);
+    col*=.49+.879*earthGrain+.136*layer.w;
+    let chalk=vec3f(.371,.323,.269)*(.52+earthGrain);
+    col=mix(col,chalk,layer.z*.731);
+    var rub=0.;
+    if inspectionMode()<3.5 {
+        rub=1.-smoothstep(.008,.129,harness(p,0.).x);
+    }
+    // The nostril and eye rim are polished. Silt on the neighbouring
+    // cheek keeps its broad dry lobe under the same light.
+    let ear=smoothstep(4.934,5.496,x.y)*smoothstep(.962,1.375,abs(x.z))
+        *(1.-smoothstep(.154,.756,abs(x.x+3.253)));
+    col=mix(col,vec3f(.074,.043,.032)*(.77+.463*earthGrain),ear*.74);
+    let wet=saturate(.404*eye+.612*nose+.32*rub);
+    let damp=(1.-smoothstep(.061,.47,x.y+.155*(earthGrain-.5)))*leg;
+    col*=1.-.594*wet-.209*damp;
+    col*=clamp(1.-.847*rich*(1.-layer.y),.231,1.);
+    let rough=clamp(.708+.119*layer.z+.066*(.5-earthGrain)-.253*wet-.17*damp,.404,.944);
+    let variance=.057*(1.-resolve*resolve)+.024*smoothstep(.003,.017,fp);
+    return Finish(col,detail,pow(min(1.,rough*rough*rough*rough+variance),.25));
 }
 
 fn earth(local:vec3f)->vec3f {
@@ -65,19 +106,37 @@ fn earth(local:vec3f)->vec3f {
     let scour=grain3(q*.39+.63*grain3(q*1.41));
     let fleck=grain3(p*5.7);
     let crust=smoothstep(.36,.65,scour+.29*(fleck-.5));
-    let soil=mix(vec3f(.172,.068,.028),vec3f(.316,.144,.051),crust);
+    let soil=mix(vec3f(.186,.101,.056),vec3f(.294,.195,.112),crust);
     let grit=grain3(p*19.);
     let near=1.-smoothstep(14.,38.,length(local-localEye()));
-    return soil*(.74+.5*fleck+near*(grit-.5)*.48)
-        +near*smoothstep(.68,.87,grit)*crust*vec3f(.17,.092,.033);
+    return soil*(.81+.38*fleck+near*(grit-.5)*.346)
+        +near*smoothstep(.68,.87,grit)*crust*vec3f(.102,.073,.042);
+}
+
+// Height, cavity and albedo variation of the nail. Direction of growth
+// comes from the tilted front wall in Grassland. Do not use world Y here.
+fn nailLayer(x:vec3f,fp:f32)->vec3f {
+    let g=grain3(x*3.09);
+    let grit=grain3(x*61.38);
+    let fg=grain3(x*137.13)*(1.-smoothstep(.0017,.008,fp));
+    let q=vec3f(x.x+.286*x.y,.077*x.y,x.z);
+    let base=grain3(q*34.71);
+    let fibre=grain3(q*112.67);
+    let axis=x.z+.552*x.x+.0074*(grit-.5)+.02*(g-.5);
+    let rib=grain3(vec3f(axis*46.31,1.286*x.y,1.2));
+    let split=smoothstep(.707,.834,rib)*smoothstep(.282,.511,grain3(q*7.9));
+    let line=grain3(vec3f(axis*137.26,x.y*5.429,11.));
+    let bands=keratinBands(x.y,x.z,grit-.5,fp);
+    let height=.00462*base+.00446*line-.00841*split+.00296*grit+.00139*fg+bands.x;
+    return vec3f(height,1.-.873*split,.235*base+.153*fibre+.376*line+.207*grit+.08*bands.y);
 }
 
 fn tackFinish(p:vec3f,n:vec3f,id:u32,fp:f32)->Finish {
-    let palette=array(vec3f(.25),vec3f(.77,.56,.31),vec3f(.056,.014,.003),
-        vec3f(.121,.077,.047),vec3f(.073,.023,.011),vec3f(.016,.038,.116),
+    let palette=array(vec3f(.25),vec3f(.611,.488,.323),vec3f(.056,.014,.003),
+        vec3f(.18,.135,.093),vec3f(.073,.023,.011),vec3f(.016,.038,.116),
         vec3f(.613,.283,.064),vec3f(.208,.047,.016),vec3f(.403,.219,.101),
         vec3f(.271,.074,.022),vec3f(.73,.451,.18),vec3f(.103,.032,.011),
-        vec3f(.483,.255,.102),vec3f(.616,.369,.172));
+        vec3f(.483,.255,.102),vec3f(.616,.369,.172),vec3f(.026,.018,.015));
     var col=palette[id];
     let band=1.-smoothstep(.007,.03,fp);
     let grain=grain3(8.*p);
@@ -86,27 +145,60 @@ fn tackFinish(p:vec3f,n:vec3f,id:u32,fp:f32)->Finish {
     var normal=n;
     switch id {
         case 1u: {
-            // The same centreline as arcHorn, inverted through its monotone height.
-            let front=p.x < -5.56;
+            // Project the grain down the shaft. A varying boundary lets
+            // the rough horn boss grow out of the skin without a hard band.
+            let horn=headFrame(p,headPitch());
+            let front=horn.x < -5.61;
             let root=select(vec3f(-5.04,4.34,0),vec3f(-5.91,3.96,0),front);
-            let q=p-root;
-            let h=saturate(q.y/select(1.01,2.25,front));
-            let t=(sqrt(.4225+1.4*h)-.65)/.7;
-            let dx=q.x+select(.56,controls().w,front)*t*(1.73-.73*t);
-            let fibre=grain3(vec3f(dx*24.,q.y*2.9,q.z*24.));
-            let rootWear=select(.19,1.-smoothstep(.01,.77,t),p.x < -4.3);
-            let patina=smoothstep(.29,.74,.45*fibre+.37*grain+.18*fine);
-            let rings=.5+.5*sin(118.*t+6.*grain+fibre);
-            col=mix(col,vec3f(.126,.045,.012),rootWear*(.25+.69*patina));
-            col*=.83+.27*fibre+.14*band*rings;
-            rough=.47+.18*(1.-fibre);
+            let q=horn-root;
+            let h=saturate(q.y/select(1.114,2.221,front));
+            let t=(sqrt(.7569+.52*h)-.87)/.26;
+            let reach=select(secondHorn(),controls().w,front);
+            let dx=q.x+t*(reach+hornBend(reach,select(1.114,2.221,front)).x*(1.-t));
+            // Wrap the fibres without an atan discontinuity on the front.
+            let around=normalize(vec2f(dx+.000001,q.z))*(1.+.013*(grain-.5));
+            let fibre=grain3(vec3f(around*14.16,q.y*2.163));
+            let stripe=grain3(vec3f(around*24.71,q.y*1.22));
+            let split=smoothstep(.764,.883,stripe)*smoothstep(.313,.623,grain3(q*7.1));
+            let stria=grain3(vec3f(around*54.1,q.y*5.02));
+            let rootWear=1.-smoothstep(.081,.293,t+.158*(grain-.5)+.045*(fine-.5));
+            let tint=mix(vec3f(.241,.196,.153),vec3f(.595,.487,.34),smoothstep(.05,.81,t));
+            col=mix(tint,vec3f(.162,.151,.136),rootWear);
+            let cut=grain3(q*vec3f(86.,6.03,86.));
+            col*=.625+.313*fibre+.229*grain+band*(.372*(stria-.5)+.191*(cut-.5)-.649*split);
+            let crossGrain=vec3f(-around.y,0,around.x);
+            normal=normalize(n+band*(.316*(stria-.5)+.219*(cut-.5))*crossGrain);
+            rough=.448+.189*(1.-fibre)+.113*rootWear;
         }
         case 2u: {
-            let ring=length(p.xy-vec2f(-4.74,3.75));
-            col*=.18+1.65*smoothstep(.05,.108,ring);
+            let ring=length(headFrame(p,headPitch()).xy-vec2f(-4.74,3.75));
+            col*=.084+.78*smoothstep(.056,.134,ring);
             rough=.17;
         }
-        case 3u: {col*=.65+.72*grain3(hideChart(p)*vec3f(31,3,31)); rough=.56;}
+        case 3u: {
+            let x=hideChart(p);
+            let t=skin_tangent(n,vec3f(0,0,1));
+            let b=cross(n,t);
+            let e=clamp(.623*fp,.0021,.037);
+            let m=nailLayer(x,fp);
+            let dx=nailLayer(hideChart(p+e*t),fp).x-m.x;
+            let dy=nailLayer(hideChart(p+e*b),fp).x-m.x;
+            let earthGrain=.427*grain3(1.39*x)+.284*grain3(6.*x)+.289*grain3(26.*x);
+            // The toe rubs against the ground. Only the raised fibres polish.
+            // Use the planted chart so the shine stays on the tip in flight.
+            let edge=1.-smoothstep(.036,.238,x.y+.094*(earthGrain-.5));
+            let polish=(.39+.61*edge)*m.y*m.y*(.768+.318*m.z);
+            normal=normalize(n-(.493-.119*polish)*band*(t*dx+b*dy)/e);
+            col=vec3f(.086,.073,.062)*(.164+1.061*m.z+.423*earthGrain+.231*grain3(52.*x));
+            col*=m.y*(.549+.451*smoothstep(.024,.145,x.y));
+            rough=.667+.134*(1.-m.y)+.069*(1.-m.z)-.192*polish;
+        }
+        case 14u: {
+            let tuft=grain3(p*vec3f(63.,4.2,47.)+.71*grain);
+            col*=.538+.821*tuft+.331*fine;
+            normal=normalize(n+band*.191*vec3f(tuft-.5,0,fine-.5));
+            rough=.798;
+        }
         case 4u,7u: {
             let fibres=grain3(vec3f(p.x*19.,p.y*3.,p.z*15.));
             col*=.52+.63*fibres+.33*grain;
@@ -129,6 +221,50 @@ fn tackFinish(p:vec3f,n:vec3f,id:u32,fp:f32)->Finish {
     return Finish(col,normal,rough);
 }
 
+fn gritHeight(x:vec3f)->f32 {
+    let q=x*vec3f(1.,1.,1.42);
+    let stone=grain3(q*13.4);
+    return .028*grain3(q*2.53)+.018*grain3(q*8.7)+.028*stone*stone*stone+
+           .009*grain3(q*28.)+.004*grain3(q*71.22);
+}
+
+// Grassland's shallow dirt intersection, anchored to the moving camera's
+// world plane. The five terms in gritHeight sum to at most 87 mm. Search
+// from the eye side, then refine only the first crest that hides the plain.
+fn soilPoint(plane:vec3f,ray:vec3f,amount:f32)->vec3f {
+    let slope=ray.xz/max(.048,-ray.y);
+    var top=.056;
+    for(var i=1;i<=20;i++){
+        let bottom=.056-.087*f32(i)/20.;
+        let uv=plane.xz-slope*(amount*bottom);
+        if bottom<gritHeight(vec3f(uv.x,0.,uv.y))-.031 {
+            var lo=bottom;
+            for(var j=0;j<4;j++){
+                let h=.5*(lo+top);
+                let mid=plane.xz-slope*(amount*h);
+                if h<gritHeight(vec3f(mid.x,0.,mid.y))-.031 {lo=h;} else {top=h;}
+            }
+            let p=plane.xz-slope*(amount*lo);
+            return vec3f(p.x,0.,p.y);
+        }
+        top=bottom;
+    }
+    return plane;
+}
+
+fn grassland(rd:vec3f)->vec3f {
+    // The soft, low-frequency background stays put during the orbit.
+    let q=rd*10.51+vec3f(.3,3.12,.87);
+    let shrub=.58*grain3(q)+.293*grain3(q*3.1)+.127*grain3(q*8.77);
+    let green=mix(vec3f(.031,.046,.021),vec3f(.277,.252,.128),smoothstep(.265,.721,shrub));
+    let bank=mix(vec3f(.224,.158,.082),vec3f(.578,.428,.219),grain3(q*vec3f(2.,5.,1.)));
+    let haze=vec3f(.711,.649,.527);
+    let sky=mix(haze,vec3f(.398,.576,.789),smoothstep(.061,.337,rd.y));
+    let edge=rd.y-.213*(grain3(q*.39)-.5)-.109*(shrub-.5);
+    let far=mix(.956*green+.051*haze,sky,smoothstep(.073,.197,edge));
+    return mix(bank,far,smoothstep(-.14,-.054,rd.y+.041*(shrub-.5)));
+}
+
 // Marching bounds are conservative step limits, not distances to matter.
 // Sampling them as ground occlusion draws a second ring beyond the berm.
 fn earthLight(p:vec3f,sun:f32,key:f32)->vec3f {
@@ -138,19 +274,69 @@ fn earthLight(p:vec3f,sun:f32,key:f32)->vec3f {
     let foot=length(d*vec2f(.873,1.))-.545;
     var occ=mix(.42,1.,smoothstep(0.,.79,foot+.78*j.lift));
     occ*=rankGroundLight(p);
-    return earth(vec3f(p.x,0,p.z))*(vec3f(.21,.265,.39)+vec3f(1.63,1.34,1.04)*sun*key)*occ;
+    var ground=vec3f(p.x,0,p.z);
+    let distanceToEye=length(p-localEye());
+    let fade=1.-smoothstep(3.2,20.5,distanceToEye);
+    var base=earth(ground);
+    var turn=1.;
+    if fade>0. {
+        let ray=normalize(ground-localEye());
+        let relief=(1.-smoothstep(4.76,9.67,distanceToEye))*smoothstep(.062,.261,-ray.y);
+        var pos=ground+travel();
+        if relief>0. {
+            pos=soilPoint(pos,ray,relief);
+            ground=pos-travel();
+            base=earth(ground);
+        }
+        let eps=vec3f(.006+.023*(1.-fade)-.0026*relief,0,0);
+        let height=gritHeight(pos);
+        let steep=mix(.763,.519,relief);
+        let slope=normalize(vec3f(height-gritHeight(pos+eps),eps.x*steep,height-gritHeight(pos+eps.zyx)));
+        let l=localDir(normalize(frame.sun.xyz));
+        turn=mix(1.,saturate(dot(l,slope))/max(.3,l.y),fade*.795);
+        let grit=grain3(pos*61.);
+        base*=1.+fade*(.61*(grit-.5)+3.7*(height-.031));
+        if relief>0. {
+            // Let a clod catch light on its leading face and occlude the
+            // next one. The penumbra grows with the distance to the blocker.
+            let a=height+.027*l.y-gritHeight(pos+.027*vec3f(l.x,0.,l.z));
+            let b=height+.062*l.y-gritHeight(pos+.062*vec3f(l.x,0.,l.z));
+            let shade=smoothstep(-.009,.013,min(a,.65*b));
+            turn*=mix(1.,.09+.91*shade,relief);
+            let gravel=cells(pos*vec3f(8.87,1.,8.87)+vec3f(0,.47,0));
+            let pebbles=smoothstep(.51,.816,gravel.z)*(1.-smoothstep(.156,.372,gravel.y));
+            let dust=.43*grain3(pos*.94)+.31*grain3(pos*5.28)+.26*grain3(pos*27.74);
+            let hard=mix(vec3f(.147,.094,.054),vec3f(.417,.303,.187),smoothstep(.177,.742,dust));
+            let earthTone=mix(hard,vec3f(.158,.105,.066),pebbles);
+            base=mix(base,earthTone*(.629+.748*grit)*(.52+.48*slope.y),.817*relief);
+            occ*=mix(1.,.206+.794*smoothstep(-.021,.23,foot+.73*j.lift),.782*relief);
+        }
+    }
+    if inspectionMode()>4.5 {
+        let sand=grain3(ground*3.28+travel()*3.28);
+        let pale=mix(vec3f(.198,.143,.093),vec3f(.383,.314,.217),sand);
+        base=mix(base,pale,.317*fade);
+        base=mix(base,vec3f(.321,.265,.172),.841*(1.-fade));
+    }
+    return base*(vec3f(.21,.265,.39)+vec3f(1.63,1.34,1.04)*sun*key*turn)*occ;
 }
 fn rhinoSurface(p:vec3f,rd:vec3f,baseNormal:vec3f,l:vec3f,id:f32,pitch:f32,ao:f32,sun:f32)->vec3f {
     let mode=inspectionMode();
-    if mode>.5 {return inspectRelief(p,baseNormal,l,mode);}
+    if mode>.5 && mode<3.5 {return inspectRelief(p,baseNormal,l,mode);}
     let cfg=lightSettings();
     let fp=pitch/max(.37,abs(dot(baseNormal,rd)));
     var m:Finish;
     if id==0. {m=hideFinish(p,baseNormal,fp,ao,cfg.w);}
     else {m=tackFinish(p,baseNormal,u32(id),fp);}
+    if mode>8.5 {
+        return vec3f(select(0.,hideLayer(hideChart(p),fp,vec2f(0,1)).z,id==0.));
+    }
+    if mode>7.5 {return vec3f(m.rough);}
+    if mode>6.5 {return m.normal*.5+.5;}
+    if mode>5.5 {return m.pigment;}
     let n=m.normal;
     let v=-rd;
-    let h=normalize(v+l);
+    let h=normalize(v+l+vec3f(0,.000001,0));
     let nl=saturate(dot(n,l));
     let nv=saturate(dot(n,v));
     let nh=saturate(dot(n,h));
@@ -164,11 +350,11 @@ fn rhinoSurface(p:vec3f,rd:vec3f,baseNormal:vec3f,l:vec3f,id:f32,pitch:f32,ao:f3
     let visibility=.25/max(.002,mix(nv,1.,k)*mix(nl,1.,k));
     let fresnel=.035+.965*pow(1.-saturate(dot(v,h)),5.);
     let spec=min(2.8,d*visibility*fresnel);
-    let key=vec3f(3.94,2.82,1.88)*cfg.x*nl*sun;
-    let ambient=mix(vec3f(.32,.142,.089),vec3f(.212,.412,.818),.5+.5*n.y)*ao;
+    let key=vec3f(3.476,2.869,2.288)*cfg.x*nl*sun;
+    let ambient=mix(vec3f(.431,.246,.142),vec3f(.331,.485,.746),.5+.5*n.y)*ao;
     let rim=pow(1.-nv,3.)*saturate(dot(n,vec3f(.45,.73,-.31))+.26);
-    let sheen=select(.19,.65,id>=9. && id<=11.);
-    var color=m.pigment*(ambient+.965*key)+spec*key;
+    let sheen=select(.141,.65,id>=9. && id<=11.);
+    var color=m.pigment*(ambient+(1.-fresnel)*key)+spec*key;
     color+=cfg.y*rim*ao*(vec3f(1.32,.99,.61)*sheen+1.13*m.pigment);
     if id==2. {
         // A compact high window in the corneal reflection leaves the pupil dark.
@@ -186,14 +372,26 @@ fn rhinoSurface(p:vec3f,rd:vec3f,baseNormal:vec3f,l:vec3f,id:f32,pitch:f32,ao:f3
 }
 fn background(ro:vec3f,rd:vec3f,l:vec3f,uv:vec2f)->vec3f {
     let cfg=lightSettings();
-    if inspectionMode()>.5 {return vec3f(.018,.025,.041);}
-    let air={{SKY_FN}}(rd,l,cfg.z);
+    let mode=inspectionMode();
+    if (mode>.5 && mode<3.5) || mode>5.5 {return vec3f(.018,.025,.041);}
+    if mode>3.5 && mode<4.5 {
+        let t=ro.y/max(.0001,-rd.y);
+        let floor=1.-smoothstep(16.,31.,t);
+        let horizon=vec3f(.103,.127,.163)+.048*rd.y;
+        if floor==0. {return horizon;}
+        let q=ro+rd*t;
+        let shade=mappedSun(q,vec3f(0,1,0),4.);
+        return mix(horizon,vec3f(.126,.147,.178)*(.47+.53*shade),floor);
+    }
+    var air={{SKY_FN}}(rd,l,cfg.z);
+    if mode>4.5 {air=grassland(rd);}
     let t=select(80.,min(80.,ro.y/max(.00001,-rd.y)),rd.y<0.);
     var col=air;
     if t<80. {
         let p=ro+rd*t;
         let sun=mappedSun(p,vec3f(0,1,0),9.);
-        col=mix(earthLight(p,sun,cfg.x),air,smoothstep(28.,80.,t));
+        let fade=select(smoothstep(28.,80.,t),smoothstep(11.,38.,t),mode>4.5);
+        col=mix(earthLight(p,sun,cfg.x),air,fade);
     }
     return {{AIR_FN}}(col,ro,rd,l,t,cfg);
 }
@@ -205,7 +403,9 @@ fn inspectRelief(p:vec3f,n:vec3f,l:vec3f,mode:f32)->vec3f {
     let slate=vec3f(.18,.20,.24);
     let center=dist(p);
     if mode>2.5 {
-        var base=harness(p,bodyField(p,0.));
+        let simpleBody=bodyField(p,0.);
+        let gear=harness(p,simpleBody.x);
+        var base=addPart(simpleBody,gear.x,gear.y);
         if controls().y>.5 {base=marcher(p,base);}
         let delta=(base.x-center)/.045;
         return light*mix(slate,select(vec3f(.024,.64,1.),vec3f(1.4,.49,.036),delta>0.),saturate(abs(delta)));
@@ -233,5 +433,12 @@ fn inspectRelief(p:vec3f,n:vec3f,l:vec3f,mode:f32)->vec3f {
 
 {{COAT}}
 fn surface(p:vec3f,rd:vec3f,n:vec3f,l:vec3f,id:f32,pitch:f32,ao:f32,sun:f32)->vec3f {
+    if inspectionMode()>4.5 {return rhinoSurface(p,rd,n,l,id,pitch,ao,sun);}
+    if inspectionMode()>3.5 {
+        let fill=mix(vec3f(.091,.075,.069),vec3f(.231,.272,.337),.5+.5*n.y);
+        let key=vec3f(.71,.662,.598)*saturate(dot(l,n))*sun;
+        let edge=pow(1.-saturate(dot(n,-rd)),3.)*smoothstep(-.24,.64,n.y);
+        return (fill*ao+key+.17*edge)*select(1.,.29,id==8.);
+    }
     return {{FINISH_FN}}(p,rd,n,l,id,pitch,ao,sun);
 }

@@ -1,5 +1,5 @@
-# Stream from zero to retain the contacts. The first second is one measured
-# stride. The animal then holds while the figures settle. The camera is fixed.
+# Stream from zero. The animal takes one step and holds while the bodies
+# settle. The 1.94 m control lasts 1 second and 4.4 m takes 1.506 seconds.
 use self::first_rank_sim::{meet_foreleg}
 use self::colossal_rhino_studio::{rhino_bounds,rider_bounds,photograph}
 use self::standing_rider_print::{release_print}

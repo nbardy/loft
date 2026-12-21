@@ -223,7 +223,10 @@ fn ragdoll_surface_velocity(c: u32, pose: RagdollCollider, point: vec3f, normal:
                 v[n].y -= 9.81 * h;
                 x[n] += v[n] * h;
             }
-            for (var pass_i = 0; pass_i < 4; pass_i++) {
+            // Opposing contacts in a sweep have to propagate back along
+            // the bones before the next substep. Keep posed falls unchanged.
+            let iterations = select(4, 8, RAG_SWEPT);
+            for (var pass_i = 0; pass_i < iterations; pass_i++) {
                 for (var b = 0u; b < RAG_BONES; b++) {
                     let i = bone_a[b]; let j = bone_b[b];
                     let d = {{DISTANCE}}(x[i], x[j], w[i], w[j], distance(stand[i], stand[j]), 0.0);
@@ -270,7 +273,16 @@ fn ragdoll_surface_velocity(c: u32, pose: RagdollCollider, point: vec3f, normal:
                                     }
                                 }
                             }
-                            x[n] = {{PUSH_OUT}}(x[n], hit, radius[n]);
+                            var pushed = {{PUSH_OUT}}(x[n], hit, radius[n]);
+                            if RAG_SWEPT && pushed.y < radius[n] && hit.y < 0.0 {
+                                // Restore floor height along the capsule tangent.
+                                // For horizontal normal t, slide * dot(t,t) + dy * normal.y = 0.
+                                // Bound the correction when the two planes are nearly parallel.
+                                let lateral = hit.xz;
+                                let slide = (radius[n] - pushed.y) * (-hit.y) / max(dot(lateral, lateral), 0.25);
+                                pushed = vec3f(pushed.x + slide * lateral.x, radius[n], pushed.z + slide * lateral.y);
+                            }
+                            x[n] = pushed;
                             // Friction acts on slip relative to the translating surface.
                             let shift = h * velocity;
                             before[n] = {{FRICTION}}(x[n], before[n] + shift, hit.xyz, 0.5) - shift;

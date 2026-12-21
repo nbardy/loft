@@ -1,11 +1,26 @@
 param pose_t: f = 0.0 in 0.0..1.0
 param show_scale_infantry: f = 1.0 in 0.0..1.0
 param hump_height: f = 6.5 in 6.0..7.0
-param horn_reach: f = 1.52 in 1.1..1.9
+# Forward reach from base to tip, in head space. At 0.22 m the tip
+# turns back over the boss as in the upright Grassland study.
+param horn_reach: f = 1.335 in 0.15..1.9
 pub fn proportions() -> v4 { v4(pose_t,show_scale_infantry,hump_height,horn_reach) }
 
-# Forward wrist excursion (metres), toe rotation (radians), inner fold gain.
+# Distance in metres from one plant of a foot to its next plant.
+# The contact take uses 1.94. A travelling walk opens out to about 4.4.
+param stride_length: f = 1.94 in 1.94..4.5
+pub fn advance() -> f { stride_length }
+
+# Forward wrist excursion (metres), toe rotation (radians), hide fold gain.
 param wrist_reach: f = 0.84 in 0.55..1.35
 param toe_roll: f = 0.90 in 0.55..1.55
 param fold_gain: f = 0.82 in 0.0..1.6
 pub fn stride() -> rgb { [wrist_reach,toe_roll,fold_gain] }
+
+# Thickness of the muscle above the knee and fullness of the pelvis.
+# The feet, leg lengths and deck anchors stay fixed across builds.
+param stockiness: f = 0.48 in 0.0..1.0
+# Relaxed downward head angle in radians. A loaded line lifts the nose.
+param head_drop: f = 0.147 in 0.0..0.26
+param rein_load: f = 1.0 in 0.0..1.0
+pub fn conformation() -> rgb { [stockiness,head_drop,rein_load] }

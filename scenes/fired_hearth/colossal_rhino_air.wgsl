@@ -5,7 +5,7 @@ fn distantPlain(rd:vec3f,l:vec3f,density:f32)->vec3f {
     let y=rd.y;
     let glint=pow(saturate(dot(rd,l)),6.);
     let haze=vec3f(1.58,1.23,.79)+glint*vec3f(1.8,1.14,.47);
-    let sky=mix(haze,vec3f(.035,.59,.966),smoothstep(-.024,.277,y));
+    let sky=mix(haze,vec3f(.185,.381,.622),smoothstep(-.024,.277,y));
     if y>.16 {return sky;}
     let grit=grain3(az*137.)-.5;
     let peak=.046+.079*grain3(az*7.)+.022*grain3(az*29.)+.009*grit;
@@ -48,6 +48,6 @@ fn dustLight(col:vec3f,ro:vec3f,rd:vec3f,l:vec3f,t:f32,cfg:vec4f)->vec3f {
         let eddy=grain3(drift*1.75)+.41*grain3(drift*5.8);
         tau+=ds*cloud*exp(-p.y*1.66)*smoothstep(.36,.97,eddy);
     }
-    let glow=vec3f(1.26,.425,.108)*(.73+.64*pow(saturate(dot(rd,l)),3.))*cfg.x;
-    return mix(col,glow,1.-exp(-tau*.78*cfg.z));
+    let glow=vec3f(1.123,.51,.187)*(.73+.64*pow(saturate(dot(rd,l)),3.))*cfg.x;
+    return mix(col,glow,1.-exp(-tau*.61*cfg.z));
 }

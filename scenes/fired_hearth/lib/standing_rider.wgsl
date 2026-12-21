@@ -5,7 +5,7 @@ fn riderSpace(p:vec3f)->vec3f {
     let q=onDeck(p);
     return vec3f(q.z,q.y,-q.x)/commanderScale;
 }
-fn rideControls()->vec2f {return {{RIDE}}();}
+fn sandHaze()->f32 {return {{RIDE}}();}
 fn expression()->vec4f {return vec4f(1.08,-.041,-.009,.034);}
 fn pickNear(a:vec2f,d:f32,id:f32)->vec2f {return addPart(a,d,id);}
 fn oval(p:vec3f,r:vec3f)->f32 {return egg(p,r);}
@@ -25,7 +25,7 @@ fn ridingPose()->Ride {
     // just after support changes. The head looks through the turn.
     let wave=6.2831853*(controls().x+.21);
     let sink=.5+.5*cos(2.*wave-.78);
-    let pull=rideControls().x*(.54+.46*sink);
+    let pull=reinTension(sink);
     let weight=vec3f(.047+.117*pull+.021*sin(wave-.77),.936-.078*sink,-.012-.036*pull);
     let up=normalize(vec3f(.099+.403*pull,1.,-.127-.776*pull));
     let across=normalize(cross(up,vec3f(.19+.09*pull,0,1)));
