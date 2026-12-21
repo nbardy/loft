@@ -1,4 +1,4 @@
-@group(1) @binding(5) var<storage,read> LayerLight:array<vec4f>;
+@group(1) @binding(6) var<storage,read> LayerLight:array<vec4f>;
 fn layer_settings()->vec4f{return {{LAYER}}();}
 {{BOX}}
 {{LOW}}
@@ -8,9 +8,10 @@ struct VertexLamp { position:vec4f, axis:vec4f, albedo:vec4f, source:vec4f }
 struct Node { pos:vec4f, uv:vec4f }
 @group(1) @binding(0) var<storage,read_write> VertexLamps:array<VertexLamp>;
 @group(1) @binding(1) var<storage,read_write> Through:array<vec4f>;
-@group(1) @binding(2) var<storage,read> Shell:array<Node>;
-@group(1) @binding(3) var<storage,read> QuadBvh:array<vec4u>;
-@group(1) @binding(4) var<storage,read> HazeField:array<vec2u>;
+@group(1) @binding(2) var<storage,read_write> ArcExposure:array<vec4f>;
+@group(1) @binding(3) var<storage,read> Shell:array<Node>;
+@group(1) @binding(4) var<storage,read> QuadBvh:array<vec4u>;
+@group(1) @binding(5) var<storage,read> HazeField:array<vec2u>;
 fn bvhRow(i:u32)->vec4u {return QuadBvh[i];}
 {{TRACE}}
 fn plume()->vec4f {return {{PLUME}}();}
@@ -22,6 +23,8 @@ fn stop_settings()->vec4f{return {{STOPS}}();}
 fn stage_settings()->vec4f{return {{STAGE}}();}
 {{SCORE}}
 {{SUN}}
+{{ARC}}
+{{SEAMLIGHT}}
 {{NOISE}}
 {{UPPER}}
 {{SAILCLOTH}}
@@ -58,6 +61,7 @@ fn mean_colour(p:Node,land:bool)->vec3f {
 @compute @workgroup_size(64) fn expose_mesh(@builtin(global_invocation_id) id:vec3u){
     let ctl={{TRANSPORT}}();
     let i=id.x;
+    if i<96400u {ArcExposure[i]=vec4f(0.);}
     if ctl.x<=0. || i>=220826u {return;}
     if i>=200322u && (i<209162u || Shell[i].pos.w==0.) {
         VertexLamps[i]=VertexLamp(vec4f(0.),vec4f(0.),vec4f(0.),vec4f(0.));
@@ -115,6 +119,10 @@ fn mean_colour(p:Node,land:bool)->vec3f {
     }
     let inv=1./f32(count);
     let direct=lit*inv*attenuation;
+    let arc={{ARC_LAMP}}();
+    if arc.x>0. && i<96400u {
+        ArcExposure[i]=warm_arc(i,p,n,eps,attenuation,direct,arc);
+    }
     let trans=transmitted*inv*attenuation*taper;
     let source=vec3f(2.97,2.23,1.51)*(direct*colour+vec3f(.73,.44,.32)*trans);
     VertexLamps[i]=VertexLamp(loc,vec4f(n,eps),vec4f(colour,direct),vec4f(source,potential*inv));

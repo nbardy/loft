@@ -1,5 +1,5 @@
 use stdlib::motion::inertia::{SpringTarget,inertial_follow}
-use stdlib::motion::burrow::{BurrowDrive,fitted_burrow}
+use stdlib::motion::burrow::{BurrowDrive,fitted_burrow,burrow_swing}
 use stdlib::lighting::panel_exchange::{DiffusePanel,panel_exchange}
 use stdlib::lighting::mesh_exchange::{VertexLamp,mesh_exchange}
 use stdlib::render::quad_bvh::{quad_bvh}
@@ -122,6 +122,12 @@ param subframe: f = 1 in 1..256
 param samples: f = 1 in 1..256
 param aperture_mm: f = 0 in 0..278
 param subpixel: f = 0 in 0..1
+# check_sensor pairs equal and opposite pixel offsets around the centre ray.
+# Keep the normal aperture sequence unless a shot supplies its own taps.
+# An explicit sensor position is independent of the pupil and of time.
+param sensor_x_px: f = 0 in -0.5..0.5
+param sensor_y_px: f = 0 in -0.5..0.5
+fn sensor_shift() -> v2 { [sensor_x_px,sensor_y_px] }
 param linear_air: f = 0 in 0..1
 fn integration() -> v4 {
     let n=floor(samples+0.5)
@@ -142,7 +148,17 @@ fn glass() -> v4 { [focal_mm,camera_roll,pupil_x,pupil_y] }
 fn focus_plane() -> f { focus_scale }
 param sun: f = 0.25 in -3.2..3.2
 param altitude: f = 0.52 in -0.2..1.5
-param channel: f = 0 in 0..80
+param channel: f = 0 in 0..88
+# 88 shows the broad light on the slope, the dry film and its height falloff.
+# 87 separates the lit sand, screen and low reflected light on the mantle.
+# 81..84 print the same bent chart in different inks. Keep a section
+# parallel to the sensor, positive towards the eye from the aim point.
+# 85 marks the cut, skin and enamel in RGB. 86 hides just the enamel.
+param ruling_m: f = 0.29 in 0.012..1.6
+param hatch_tilt: f = 0.074 in -0.8..0.8
+param section_m: f = 100 in -60..100
+param datum_m: f = -90 in -90..50
+fn drawing() -> v4 { [ruling_m,hatch_tilt,section_m,datum_m] }
 fn valves() -> v4 { [jaw,reach,roll,notch] }
 fn build_form() -> v4 { [shoulder,spacing,bias,teeth] }
 fn lens() -> v4 { [yaw,elevation,height,closeup] }
@@ -203,6 +219,20 @@ fn sled() -> v4 { [skiff_mps,skiff_spacing,reef,skiff_wake] }
 param bow: f = 0 in -0.54..0.54
 param bank: f = 0 in -0.8..0.8
 param sway: f = 0 in 0..1.5
+# Rotate opposing steps of the shoulder while leaving both supports in place.
+param swing_start_m: f = 1 in 0..60
+param swing_end_m: f = 40 in 0..80
+param swing_rad: f = 0 in -1.05..1.05
+param swing_hz: f = 0.426 in 0..1.2
+fn stations() -> v2 { [swing_start_m,swing_end_m] }
+fn stroke() -> v4 { [swing_start_m,swing_end_m,swing_rad,swing_hz] }
+fn turn_slope(t:f,lead:f,h:f,control:v4) -> f = wgsl(t:f,lead:f,h:f,control:v4) -> f {
+    let free=smoothstep(2.28,3.56,t)*(1.-smoothstep(4.56,5.66,t));
+    let beyond=lead-.25*round(4.*control.y);
+    let gate=free*smoothstep(1.,4.,beyond);
+    return control.z*gate*cos(6.283185307*(t-3.924)*control.w+1.41*(h-.5));
+}
+fn swing_angle(t:f,lead:f,h:f) -> f { turn_slope(t,lead,h,stroke()) }
 
 param arch: f = 0.144 in -0.28..0.33
 # Shift the high shoulder toward the plunge, then pass the load
@@ -331,6 +361,20 @@ param runoff: f = 0 in 0..1
 param glide: f = 0.81 in 0..1
 param drainage: f = 0 in 0..1
 fn coating() -> v4 { [runoff,glide,drainage,domain().w] }
+# A thin film after the first rise. Optical density and time to shed.
+param dust_coat: f = 0 in 0..2.8
+param shed_s: f = 0.45 in 0.06..2.7
+fn powder() -> v2 { [select(0.0,dust_coat,min(action,sand)>0.5),shed_s] }
+param flag_stops: f = 0 in 0..2
+param sand_return: f = 0 in 0..3.5
+param bank_gain: f = 0 in 0..6.5
+param bank_height_m: f = 8.25 in 1.2..42
+fn flank() -> v4 { [flag_stops,sand_return,bank_gain,bank_height_m] }
+param arc_gain: f = 0 in 0..4
+param arc_turn: f = 0.465 in -1.34..1.34
+param arc_half: f = 0.31 in 0.012..1.32
+param arc_rays: f = 5 in 1..31
+fn arc_lamp() -> v4 { [arc_gain,arc_turn,arc_half,arc_rays] }
 # Fraction of the vent that lifts as a sheet, reference rise at
 # impulse 1.12, transverse convergence and unresolved optical share.
 param curtain: f = 0 in 0..1
@@ -451,6 +495,11 @@ fn pleat() -> v4 { [pleat_mm*0.001,pleat_m,pleat_slope,branches] }
 param forks: f = 0 in 0..1
 param slack_m: f = 0 in -5..6
 fn breaks() -> v2 { [forks,slack_m] }
+# The crease can bend as it enters the return. The interval is in
+# material metres, so the profile stays on the tongue during a bite.
+param fold_ease_m: f = 0 in 0..1.85
+param deep_branches: f = 0 in 0..1.45
+fn fold_profile() -> v4 { [15.0,17.1,fold_ease_m,deep_branches] }
 param rim_gain: f = 0 in 0..4
 param brow_gain: f = 0 in 0..4
 param rim_mm: f = 140 in 20..610
@@ -465,16 +514,11 @@ param lamp_turn: f = 0 in -3.2..3.2
 param lamp_power: f = 1 in 0..4
 param lamp_grid: f = 3 in 0..5
 fn softboxes() -> v4 { [floor(cards+0.5),lamp_turn,lamp_power,lamp_grid] }
-fn diffuse_transport() -> f { select(transport,1.0,reflection+exit_dye+mineral_depth+rim_gain+brow_gain+vermilion+dust_path_m+pad_stops+skiffs>0.0) }
-fn trace_options() -> v2 { [max(max(diffuse_transport(),trace_channel()-19.0),floor(cards+0.5)),sand] }
+fn diffuse_transport() -> f { select(transport,1.0,reflection+exit_dye+mineral_depth+rim_gain+brow_gain+vermilion+dust_path_m+pad_stops+skiffs+flag_stops+sand_return+bank_gain+arc_gain>0.0) }
+fn trace_options() -> v2 { [max(max(diffuse_transport(),trace_channel()-19.0),floor(cards+0.5)),select(sand,-1.0,min(channel-81.0,86.0-channel)>=0.0)] }
 fn transfer() -> v4 { [min(1.0,max(diffuse_transport(),trace_channel()-22.0)),rays,sun_disc,bounces] }
 param blush: f = 0 in 0..4
 param scatter_m: f = 1.35 in 0..3.4
-# check_sensor pairs equal and opposite pixel offsets around the centre ray.
-# Keep the normal aperture sequence unless a shot supplies its own taps.
-param sensor_x_px: f = 0 in -0.5..0.5
-param sensor_y_px: f = 0 in -0.5..0.5
-fn sensor_shift() -> v2 { [sensor_x_px,sensor_y_px] }
 fn sheet_settings() -> v4 {
     let gain=select(0.0,max(blush,min(1.0,channel-30.0)),transfer().x>0.0)
     [scatter_m,0.51*scatter_m,0.27*scatter_m,gain]
@@ -521,6 +565,7 @@ schedule Main {
       chord: "chord.wgsl",score: "score.wgsl",noise: "../../stdlib/noise/value3.wgsl",deposit: "deposit.wgsl")
   }
   fitted_burrow(bend)
+  burrow_swing(stations,swing_angle)
   table(SpringTargets,row: SpringTarget,capacity: 939)
   table(RimTrace,row: Setting,capacity: 18780)
   pass sample_motion reads [FrameUniform,BurrowSpine] writes [SpringTargets,RimTrace] {
@@ -529,11 +574,11 @@ schedule Main {
       flex: flex,profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",dentition: dentition)
   }
   inertial_follow(3,313,24)
-  table(FlightStamp,row: Setting,capacity: 29)
+  table(FlightStamp,row: Setting,capacity: 31)
   table(LandingGrid,row: PrintRow,capacity: 961849)
   table(Flights,row: Ejection,capacity: 147456)
   pass wind_changed reads [FrameUniform] writes [FlightStamp] {
-    dispatch("weather_key.wgsl","mark",1,pump: pump,roll: arch_motion,puncture: puncture,capture: capture_layer,intake: intake,stance: planting,sheet: sheet_launch,separation: separation,coating: coating,contact: contact_scale,domain: domain,weather: weather,rest: rest_pose,rig: rig,dive: dive,push: push,proportions: proportions,body: body,bands: bands,contour: contour,flex: flex,replacement: replacement,
+    dispatch("weather_key.wgsl","mark",1,stroke: stroke,powder: powder,pump: pump,roll: arch_motion,puncture: puncture,capture: capture_layer,intake: intake,stance: planting,sheet: sheet_launch,separation: separation,coating: coating,contact: contact_scale,domain: domain,weather: weather,rest: rest_pose,rig: rig,dive: dive,push: push,proportions: proportions,body: body,bands: bands,contour: contour,flex: flex,replacement: replacement,
       stage: stage,valves: valves,form: build_form,character: character,wear: erosion,profiles: profiles,structure: structure,hood: hood,flight: flight,dentition: dentition,mixing: blend_beds,surge: surge,rebound: rebound)
   }
   pass empty_grid reads [FrameUniform,FlightStamp] writes [LandingGrid] {
@@ -726,9 +771,15 @@ schedule Main {
     dispatch("late_bed.wgsl","settle",1,domain: domain,relax: "../../stdlib/physics/sand_relax.wgsl",
       deposit: "deposit.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
+  table(BedFilm,row: Setting,capacity: 7776)
+  pass crossing reads [FrameUniform,RunoffSurface,SandHistory,SandPatch,Ends] writes [BedFilm] {
+    dispatch("pickup.wgsl","pickup",122,powder: powder,residence: "../../stdlib/materials/film_residence.wgsl",
+      domain: domain,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
+      terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
+  }
   table(FilmState,row: Setting,capacity: 150721)
-  pass lip_history reads [FrameUniform,ContactLog,Touch] writes [FilmState] {
-    dispatch("exposure.wgsl","expose",1178,drying: drying_time,feeding: feeding,residence: "../../stdlib/materials/film_residence.wgsl")
+  pass lip_history reads [FrameUniform,ContactLog,Touch,BedFilm] writes [FilmState] {
+    dispatch("exposure.wgsl","expose",1178,powder: powder,drying: drying_time,feeding: feeding,residence: "../../stdlib/materials/film_residence.wgsl")
   }
   table(Channels,row: Channel,capacity: 17835)
   pass measure_gullet reads [FrameUniform,FlightStamp,BurrowSpine,SpringLag,Tension] writes [Channels] {
@@ -832,7 +883,7 @@ schedule Main {
   table(ViewFrame,row: Setting,capacity: 6)
   pass compose reads [FrameUniform,Shell,BurrowSpine,AirGrains,CrumbMotes] writes [ViewFrame] {
     dispatch("compose.wgsl","place",1,lens: lens,stops: stops,stage: stage,valves: valves,
-      integration: integration,sensor: sensor_shift,aperture: "../../stdlib/post/aperture.wgsl",
+      integration: integration,aperture: "../../stdlib/post/aperture.wgsl",sensor: sensor_shift,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",orbit: "orbit.wgsl",entry: "entry.wgsl",burrow_entry: "../../stdlib/motion/burrow_entry.wgsl",proportions: proportions,
       chart: "charts.wgsl",mark: tracker,glass: glass,focus: focus_plane,level: level_eye,bed: "ground_height.wgsl")
   }
@@ -875,8 +926,10 @@ schedule Main {
   panel_exchange(1920)
   table(VertexLamps,row: VertexLamp,capacity: 220826)
   table(Through,row: Setting,capacity: 220826)
-  pass catch_sun reads [FrameUniform,Shell,QuadBvh,HazeField,LayerLight] writes [VertexLamps,Through] {
+  table(ArcExposure,row: Setting,capacity: 96400)
+  pass catch_sun reads [FrameUniform,Shell,QuadBvh,HazeField,LayerLight] writes [VertexLamps,Through,ArcExposure] {
     dispatch("daylight.wgsl","expose_mesh",3451,dentition: dentition,transport: transfer,lighting: lighting,chart: "charts.wgsl",
+      arc: "../../stdlib/lighting/arc_light.wgsl",arc_lamp: arc_lamp,seamlight: "seamlight.wgsl",
       sailcloth: "sailcloth.wgsl",
       upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,noise: "../../stdlib/noise/value3.wgsl",
       box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,
@@ -897,19 +950,20 @@ schedule Main {
     dispatch("publish_light.wgsl","publish",570,stain: sheet_settings)
   }
   table(SurfaceMap,row: SurfaceLight,capacity: 220826)
-  pass collect_light reads [FrameUniform,VertexLamps,Through,MeshFirst,MeshSecond,SheetBlur] writes [SurfaceMap] {
+  pass collect_light reads [FrameUniform,VertexLamps,Through,MeshFirst,MeshSecond,SheetBlur,ArcExposure] writes [SurfaceMap] {
     dispatch("gather.wgsl","gather",3451,transport: transfer,chart: "charts.wgsl",
-      lighting: lighting,stain: sheet_settings,finish: finish,margins: margins)
+      lighting: lighting,stain: sheet_settings,finish: finish,margins: margins,arc_lamp: arc_lamp)
   }
   pass sculpt reads [FrameUniform,Shell,ViewFrame,FilmState,ContinuumBank,QuadBvh,HazeField,LampRead,SurfaceMap,SunMap] writes [Plate,Z] {
     draw("draw.wgsl","camera_vertex","shade",vertices: 1284096,cull: none,
+      drawing: drawing,ruling: "../../stdlib/post/line_screen.wgsl",engrave: "engrave.wgsl",
       sailcloth: "sailcloth.wgsl",rig_light: "rig_light.wgsl",marks: "runner_marks.wgsl",sled: sled,fleet: fleet,
       upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,
       gloss: gloss_map,canopy: canopy,dfg: "../../stdlib/materials/dfg_lut.wgsl",brdf: "../../stdlib/materials/openpbr.wgsl",
       reflected: "reflection.wgsl",mirror: "../../stdlib/lighting/reflect_mesh.wgsl",
       silt: "../../stdlib/materials/continuum_silt.wgsl",scute: "../../stdlib/materials/continuum_scute.wgsl",cuticle: cuticle,
       mucosa: "../../stdlib/materials/continuum_mucosa.wgsl",lining: lining,pad: pad,
-      pleats: "../../stdlib/materials/continuum_pleats.wgsl",pleat: pleat,breaks: breaks,
+      pleats: "../../stdlib/materials/continuum_pleats.wgsl",pleat: pleat,breaks: breaks,fold_profile: fold_profile,
       mineral: "../../stdlib/materials/continuum_enamel.wgsl",tooth_finish: tooth_finish,
       flux: "../../stdlib/materials/two_flux.wgsl",socket: "socket.wgsl",
       rig: softboxes,rest: "rest.wgsl",trace: "../../stdlib/render/indexed_bvh.wgsl",area: "../../stdlib/lighting/rectangular_area.wgsl",cards: "rectangles.wgsl",
@@ -917,7 +971,7 @@ schedule Main {
       stops: stops,mode: mode,stage: stage,valves: valves,finish: finish,margins: margins,rings: shell_rings,bands: bands,
       score: "score.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",sun: "sun.wgsl",
       core: "../../stdlib/materials/continuum.wgsl",tissue: "../../stdlib/materials/continuum_tissue.wgsl",
-      noise: "../../stdlib/noise/value3.wgsl",surface: "shade.wgsl",bed: "ground_height.wgsl",band: "band.wgsl",peristalsis: "../../stdlib/motion/peristalsis.wgsl",pump: pump,profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",
+      noise: "../../stdlib/noise/value3.wgsl",surface: "shade.wgsl",flank: flank,bed: "ground_height.wgsl",band: "band.wgsl",peristalsis: "../../stdlib/motion/peristalsis.wgsl",pump: pump,profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",
       clouds: fog_settings,plume: plume,outer: outer_box,grid: "voxel.wgsl",volume: "volume.wgsl",feeding: feeding,current: current,lighting: lighting)
   }
   table(ProbeHits,row: ProbeSample,capacity: 147456)
@@ -948,6 +1002,7 @@ schedule Main {
   }
   pass develop reads [FrameUniform,Grade,ViewFrame,HazeField,ProbeHits,RimTrace,LayerLight,Pressure,ForcedGrid,Plate,Z,GrainLayer,Negative] writes [Negative] {
     draw("air.wgsl","screen","print_plate",vertices: 3,cull: none,capture: capture_layer,intake: intake,mode: mode,current: current,layout: "probe.wgsl",
+      paper: "paper.wgsl",
       upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,orb: orb,
       box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,
       rig: softboxes,integration: integration,linear: scene_light,sheet: sheet_launch,

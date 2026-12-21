@@ -45,3 +45,16 @@ pub schedule fitted_burrow(bend) {
     dispatch("burrow_fitted.wgsl","transport",10,bend: bend,step: "burrow_step.wgsl")
   }
 }
+
+# Turn paired links of a fitted_burrow between two fixed stations.
+# span() gives the interval in metres, snapped to quarter metres. Intervals
+# shorter than two links and reversed spans do nothing. angle(seconds,
+# leading_metres, weight) gives a rotation in radians. A squared sine
+# weight from 0 at the ends to 1 in the middle multiplies that rotation.
+# The positions and frame vectors move. The w lanes retain the original
+# material station and driving curvatures from transport_spine.
+pub schedule burrow_swing(span,angle) {
+  pass swing_between_stations reads [FrameUniform] writes [BurrowSpine] {
+    dispatch("burrow_swing.wgsl","swing",314,span: span,angle: angle)
+  }
+}

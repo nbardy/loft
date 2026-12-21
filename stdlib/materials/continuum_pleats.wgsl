@@ -20,7 +20,9 @@ fn pleat_band(p:vec3f,env:vec3f,foot:f32,inv:mat2x2f)->PleatField {
     let spread=.5*dot(k,k)*dot(e*e,1.-resolved*resolved);
     return PleatField(slope,env.z*level,spread);
 }
-fn pleat_field(chart:vec2f,foot:f32,inv:mat2x2f,anchor:f32,settings:vec4f,warp:vec2f,seed:u32)->PleatField {
+// profile.xy is the interval along the chart. Its last two components
+// give the amount of longitudinal release and added cross hatching.
+fn pleat_profile(chart:vec2f,foot:f32,inv:mat2x2f,anchor:f32,settings:vec4f,warp:vec2f,profile:vec4f,seed:u32)->PleatField {
     let cycle=6.28318530718/49.152;
     let uv=chart/49.152;
     let key=continuum_hash(seed+8137u);
@@ -33,8 +35,20 @@ fn pleat_field(chart:vec2f,foot:f32,inv:mat2x2f,anchor:f32,settings:vec4f,warp:v
     let breakage=pleat_noise(uv,vec2i(49,94),key+13u);
     let centre=3.*(angle-.176);
     let slack=warp.y*vec3f(3.*cycle*sin(centre),0.,1.-cos(centre));
-    let muscle=vec3f(0.,1.,chart.y)+settings.z*lean+.22*arc+.23*broad+.047*tip+slack;
+    var muscle=vec3f(0.,1.,chart.y)+settings.z*lean+.22*arc+.23*broad+.047*tip+slack;
     let fine=vec3f(128.*cycle,-2.18,128.*cycle*chart.x-2.18*chart.y);
+    var cross_weight=vec2f(settings.w,0.);
+    if any(profile.zw!=vec2f(0.)) && profile.y>profile.x {
+        let t=saturate((chart.y-profile.x)/(profile.y-profile.x));
+        let blend=t*t*(3.-2.*t);
+        let change=6.*t*(1.-t)/(profile.y-profile.x);
+        let d=1.-cos(centre);
+        let k=1./(1.+2.*d);
+        let release=d*k;
+        let side=3.*cycle*sin(centre)*k*k;
+        muscle-=profile.z*vec3f(blend*side,change*release,blend*release);
+        cross_weight+=profile.w*vec2f(blend,change);
+    }
     var phase=(6.28318530718/settings.y)*muscle;
     var main_fold=vec3f(0.,0.,.78)+.52*breakage+.19*tip;
     var twig=vec3f(0.,0.,.39)+.52*tip-.24*breakage;
@@ -68,8 +82,14 @@ fn pleat_field(chart:vec2f,foot:f32,inv:mat2x2f,anchor:f32,settings:vec4f,warp:v
         twig=vec3f(dw*twig.z,0.)+weight*twig;
     }
     let a=pleat_band(phase,main_fold,foot,inv);
-    let b=pleat_band(fine+2.97*broad+1.67*breakage,settings.w*twig,foot,inv);
+    // The envelope has a derivative even when the relief under it
+    // is locally flat. Omitting it makes a visible line at the bend.
+    let branches=cross_weight.x*twig+vec3f(0.,cross_weight.y*twig.z,0.);
+    let b=pleat_band(fine+2.97*broad+1.67*breakage,branches,foot,inv);
     return PleatField(-settings.x*(a.slope+b.slope),a.trench+b.trench,settings.x*settings.x*(a.lost+b.lost));
+}
+fn pleat_field(chart:vec2f,foot:f32,inv:mat2x2f,anchor:f32,settings:vec4f,warp:vec2f,seed:u32)->PleatField {
+    return pleat_profile(chart,foot,inv,anchor,settings,warp,vec4f(0.,1.,0.,0.),seed);
 }
 fn continuum_pleats(skin:Tissue,n:vec3f,along:vec3f,inv:mat2x2f,field:PleatField,amount:f32)->Tissue {
     let t=normalize(along-n*dot(along,n));

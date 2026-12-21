@@ -80,7 +80,7 @@ fn hidden(a:Address)->bool{
     if channel_id()==18. {return a.start!=150721u;}
     // Include the bed in the print mask. A specimen on black includes
     // the hidden tail, giving a false silhouette at the bottom edge.
-    if (channel_id()>=20. && channel_id()<23.) || channel_id()==68. {
+    if (channel_id()>=20. && channel_id()<23.) || channel_id()==68. || channel_id()==88. {
         return stage_settings().y==0. || a.start!=150721u;
     }
     if stage_settings().y==0. || channel_id()!=0. {return true;}

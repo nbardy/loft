@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 board() {
-  if [[ -f "${OUT:-out/sandworm_atlas}/boards/$2-$1.webp" && "${REPRINT:-0}" != 1 ]]; then return 0; fi
+  if [[ -s "${OUT:-out/sandworm_atlas}/boards/$2-$1.webp" && "${REPRINT:-0}" != 1 ]]; then return 0; fi
   if [[ "$1" == wall && -f "${OUT:-out/sandworm_atlas}/insets/manifest.json" ]]; then
     node scenes/salt_maw/wall.mjs "$@"
     return
@@ -536,3 +536,34 @@ board breachcut1 516 "Hold on the dark crescent" "A higher throw, a front with m
 board dailies0 517 "Over the ridge   /   The first six shots" "Watch for the streak of grit above the sail. Carry it over the cut, through the throw and into the red. The last camera looks across the flat teeth." 6 816 459
 board dailies1 518 "Over the ridge   /   The mouthful" "Follow the neck towards the near bank. Slip under it to see the sand feeding into the mouth and through the throat. Pull back for the last contraction." 6 816 459
 board dailies2 519 "Over the ridge   /   The second opening" "Light around the curve. The tip enters first. From the far bank you can see the two plumes under the arch, then watch the little sail come clear." 6 816 459
+board edgebook 520 "The buried margin" "Only the teeth above the gum get ink. In each pair the pen changes from ochre to blue. The broad seam in 511 has disappeared. Look closely for flecks in the red." 6 832 868
+board longitudinal 521 "Looking down a length of throat" "From the side of the long tongue to the back of the shorter one. Advance the cut inwards along each row. In the fourth the crescent widens from within." 5 816 873
+board suture 522 "A crown at six distances" "Follow the three ranks to the far side of the mouth. In the last two views the eye has passed through the wall. The marks now belong to the outside." 6 914 645
+board cutwall 523 "The cut stops at the skin" "Now the first wall on the line of sight decides. Even in the last closed jaw the solid section is uninterrupted. Look into the open mouth for the small ivory teeth." 6 832 868
+board platecore 524 "The unbroken wall" "The ivory sits within the gum where the eye can look through the jaw. See how little of each plate shows beside the three deep clefts. The red area is solid." 6 832 868
+board parasol 525 "The eye turns back to the dune" "Look across each row for the change in the third ring above the sand. Cutting half a stop helps the belly, but the low reflected light is breaking it into stripes. The last two shapes carry too much weight." 6 967 995
+board bankdust 526 "How much comes up on the skin" "Green shows the dust that survives each crossing. Red shows the part covering the mantle. The third view separates low light from the screened side. In the portrait much of the brightest deposit is already underground." 4 834 858
+board sandcoat 527 "Dust that will stay" "Give the film .192, .337, .45, .624, .908 and 1.367 seconds to shed. It takes a great deal of dust to lighten the haunch. The last row loses the shape of the shadow." 5 967 995
+board lowcard 528 "From the illuminated bank" "Remove up to 1.37 stops of light from the mantle. Across each row, return more from the ground. The shoulder comes alive. The reflection is strongest on the wrong side of each ring." 5 967 995
+board bankrim 529 "Turn the whole slope to the light" "Light from the air beyond the dune touches the far shoulder. Change its height down the sheet and its strength along each row. At the bottom it starts to take over the body." 6 967 995
+board topcoat 530 "The low light and the last grains" "A dry film stays on the emerging rings. The fourth row gives the light a little more breadth before the layer starts to lift the dark centre too." 5 967 995
+board windshear 531 "The shoulder passes through" "First read the whole film in green. In the second picture the bank hides the wettest part. The third shows the clean body and the fourth the body carrying sand." 4 862 887
+board shoulderturn 532 "Two still ends" "Five turns of the same stretch, from left through centre to right. From behind, follow the last high ring before the shadow. The blue is below the moving surface." 5 693 728
+board halfswing 533 "The arc under the jaw" "The same four cameras at five different turns. In the first column the near curve pulls away from the lip. The far right gives the clearest read on the shift in weight." 4 967 995
+board swayline 534 "A late lean" "Read two lines at a time. The back rolls away, holds, then rolls toward us. Watch where the slit of sky over the bank disappears under the belly as the head tips forward." 6 782 718
+board forecut 535 "From the hook to the saddle" "The knife advances half a metre at a time. The first pictures hold until it meets the tip. Keep going until the three edges of the cup can be seen at once." 5 928 969
+board hindcut 536 "Where the three sides meet" "The red joins across the far wall, then the last white teeth slip out of sight. The triangular hollow outlives both of them. The shoulder fills the lower edge of the paper." 5 928 969
+board turnpad 537 "Short strokes on the living pad" "Change the sweep of the crease down the page. Each row adds more little cuts on the right side. Look at the third row. By the fifth picture the folds have started to look sewn together." 5 967 995
+board saddlecrease 538 "How much texture survives the shadow" "Each row deepens the relief from 29 to 61 mm. Compare the third frame in the first and last rows. The pad turns back into shadow a little sooner and one dark stroke breaks into three." 5 967 995
+board uppercut 539 "At the roots of the small teeth" "Six profiles of the red pad. Follow the first column down to the last row. The long strokes change, but two little flecks of enamel keep appearing beside a tooth. Watch the gap just above the lowest row." 5 808 562
+board bookfront 540 "From the sail to the red fold" "Six exposures for the printed book. The burst behind the sail is already high enough to see as the traveller clears the dune. In the fifth frame the last teeth are about to disappear under the pad." 3 1860 1046
+board pinholes 541 "A broken row of enamel" "Each ink follows one rank. In the first row a few small islands of colour are all that remain of the youngest teeth. In the fourth, the corners of the teeth stay clear of the gum." 5 1042 725
+board shingle 542 "A shallower bite" "Look just below the middle of the first image. A tiny ring of white marks a tip returning through the wall. Keep the lower profile in the fourth row. In the light of the film the three ranks turn the colour of the lip." 5 808 562
+board archivolt 543 "A second curve above the red" "The edge of the tongue stays put across each row. Follow the narrow rim above the red pad. In the first column it catches all the nicks of the outer edge. In the last it makes a long, continuous arch." 5 967 995
+board intrados 544 "How the arch tilts" "Look under the dark corner where the tongue meets the sky. Tilt the fold left and the red almost touches that corner. Tilt right and a narrow band of brown opens between them. Keep the middle of row four." 5 967 995
+board lipshade 545 "Inside the shadow of the lip" "The second column draws the returning edge in green. In the third, check how much of it sees the light. In the last two rows the same strip hangs loose and takes the weight of the lip." 5 735 756
+board swayhood 546 "The first moving arch" "Six moments in the turn. The arch carries a delayed motion under the long tip. In the last three rows the centre still moves after the tip slows down. The ends need more support before this can be used in a close view." 6 954 537
+board rimarc 547 "Rust across the shoulder" "The first column shows the old light. Bring the arc around the shoulder as you go down. Compare the thin streak in the fifth row with the much wider spread on the last." 5 967 995
+board halfarc 548 "Light from a longer strip of sky" "Widen the source from just under five degrees to seventy two. A broad strip on a low setting leaves the high points pale and lets the red spread into the grooves." 5 967 995
+board westward 549 "The same fold at seven angles" "Follow the shadow down the first column. The far shoulder disappears at the back of the animal. In the right column the rings start to look like stripes." 4 770 793
+board turnhood 550 "A fold held at both ends" "The high arch stays attached while its centre lags. Watch how much red disappears under the left end of the arch as the head turns. The last two rows change the pace." 6 954 537

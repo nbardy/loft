@@ -23,9 +23,11 @@ function blurred(a,sigma){
  }
  return pass(pass(a))
 }
-function gradient(a,x,y,rx,ry,step){
+export function filtered(a,step){
  const left=blurred(a,1.2*step),right=blurred(a,4.8*step)
- const b=left.map((z,i)=>z-right[i])
+ return left.map((z,i)=>z-right[i])
+}
+export function gradient(b,x,y,rx,ry){
  let u=0,v=0,power=0,weight=0,contrast=0
  for(let i=1;i<n-1;i++)for(let j=1;j<n-1;j++){
     const radius=((j-x)/rx)**2+((i-y)/ry)**2
@@ -49,8 +51,9 @@ function measure(file,reference){
  return brush(a,rx,ry)
 }
 export function brush(a,rx=40,ry=45){
- const read=(step,dx=0,dy=0)=>gradient(a,n/2+dx*rx,n/2+dy*ry,rx,ry,step)
- return {wide:read(1),fine:read(.5),upper:read(1,0,-.41),foot:read(1,.11,.45)}
+ const wide=filtered(a,1),fine=filtered(a,.5)
+ const read=(b,dx=0,dy=0)=>gradient(b,n/2+dx*rx,n/2+dy*ry,rx,ry)
+ return {wide:read(wide),fine:read(fine),upper:read(wide,0,-.41),foot:read(wide,.11,.45)}
 }
 function print(label,q){
  const line=[q.wide.angle,q.wide.coherence,q.wide.contrast,q.fine.angle,q.fine.coherence,q.fine.contrast,q.upper.angle,q.foot.angle]
