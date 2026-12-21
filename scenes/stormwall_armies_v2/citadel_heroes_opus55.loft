@@ -521,20 +521,20 @@ build fn arm(sh: v3, el: v3, grip: v3, hd0: v3, g0: v3, k: f, m_sleeve: f, m_bra
 build fn hero_body(o: v3, k: f, wide: f, deep: f, st: f, hem: f, m_tunic: f, m_leg: f, m_armor: f, m_belt: f, m_greave: f, m_boot: f) {
   leg(o, k, -1.0, st, m_leg, m_greave, m_boot)
   leg(o, k, 1.0, st, m_leg, m_greave, m_boot)
-  let Y = [0.0, 1.0, 0.0]
-  let Z = [0.0, 0.0, 1.0]
+  let axis_y = [0.0, 1.0, 0.0]
+  let axis_z = [0.0, 0.0, 1.0]
   # torso core
-  blob(o + [0.0, 0.84 * k, 0.0], Y, Z, 0.0, 0.30 * k, 0.02 * k, 0.33 * k, 0.78 * k, 0.72 * k, wide, 0.64 * deep, m_tunic)
+  blob(o + [0.0, 0.84 * k, 0.0], axis_y, axis_z, 0.0, 0.30 * k, 0.02 * k, 0.33 * k, 0.78 * k, 0.72 * k, wide, 0.64 * deep, m_tunic)
   # skirt from the hem up under the belt
   let flare = 0.56 - hem
-  shell(o, Y, Z, (0.25 + 0.12 * flare) * k, hem * k, (0.24 + 0.06 * flare) * k, (hem + (1.02 - hem) * 0.35) * k,
+  shell(o, axis_y, axis_z, (0.25 + 0.12 * flare) * k, hem * k, (0.24 + 0.06 * flare) * k, (hem + (1.02 - hem) * 0.35) * k,
     0.21 * k, 0.92 * k, 0.20 * k, 1.02 * k, wide, 0.70 * deep, m_tunic)
   # cuirass from the waist to the collar
-  shell(o, Y, Z, 0.215 * k, 1.0 * k, 0.29 * k, 1.18 * k, 0.29 * k, 1.44 * k, 0.12 * k, 1.54 * k, wide, 0.66 * deep, m_armor)
-  ring(o + [0.0, 1.0 * k, 0.0], Y, Z, 0.215 * k, 0.04 * k, 0.10 * k, wide, 0.66 * deep, m_belt)
-  ring(o + [0.0, 1.50 * k, 0.0], Y, Z, 0.10 * k, 0.08 * k, 0.14 * k, 1.0, 1.0, m_armor)
+  shell(o, axis_y, axis_z, 0.215 * k, 1.0 * k, 0.29 * k, 1.18 * k, 0.29 * k, 1.44 * k, 0.12 * k, 1.54 * k, wide, 0.66 * deep, m_armor)
+  ring(o + [0.0, 1.0 * k, 0.0], axis_y, axis_z, 0.215 * k, 0.04 * k, 0.10 * k, wide, 0.66 * deep, m_belt)
+  ring(o + [0.0, 1.50 * k, 0.0], axis_y, axis_z, 0.10 * k, 0.08 * k, 0.14 * k, 1.0, 1.0, m_armor)
   tube3(o + [0.0, 1.46 * k, 0.0], o + [0.0, 1.54 * k, 0.0], o + [0.0, 1.62 * k, 0.0], 0.06 * k, 0.058 * k, 0.056 * k, M_HIDE)
-  blob(o + [0.0, 1.55 * k, 0.0], Y, Z, 0.0, 0.115 * k, -0.01 * k, 0.13 * k, 0.27 * k, 0.25 * k, 1.0, 1.12, M_HIDE)
+  blob(o + [0.0, 1.55 * k, 0.0], axis_y, axis_z, 0.0, 0.115 * k, -0.01 * k, 0.13 * k, 0.27 * k, 0.25 * k, 1.0, 1.12, M_HIDE)
 }
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -543,8 +543,8 @@ build fn hero_body(o: v3, k: f, wide: f, deep: f, st: f, hem: f, m_tunic: f, m_l
 # ---------------------------------------------------------------------------------------------------------------
 build fn captain(o: v3) {
   let k = 2.08 / 1.8
-  let Y = [0.0, 1.0, 0.0]
-  let Z = [0.0, 0.0, 1.0]
+  let axis_y = [0.0, 1.0, 0.0]
+  let axis_z = [0.0, 0.0, 1.0]
   hero_body(o, k, 1.18, 1.1, 0.07, 0.52, M_LINEN, M_LINEN, M_SCALE, M_HIDE, M_BRONZE, M_HIDE)
 
   # --- sword arm (his right, -x): heavy curved bronze war-sabre lowered, point resting forward ---
@@ -562,7 +562,7 @@ build fn captain(o: v3) {
     w0: 0.026, wm: 0.036, w1: 0.012, th: 0.007, cup: 0.0, expo: 0.5, t0: 0.03, t1: 0.16, notch: 0.0, mat: M_BLADE)
 
   # --- shield arm (his left, +x) gripping the pavise from behind ---
-  arm(o + [0.235 * k, 1.44 * k, 0.0], o + [0.33 * k, 1.12 * k, 0.10 * k], o + [0.37 * k, 0.99 * k, 0.22 * k] + nrm3([0.25, 0.0, 1.0]) * (0.062 * k), [0.25, 0.0, 1.0], Y, k, M_LINEN, M_BRONZE, M_LEATHER)
+  arm(o + [0.235 * k, 1.44 * k, 0.0], o + [0.33 * k, 1.12 * k, 0.10 * k], o + [0.37 * k, 0.99 * k, 0.22 * k] + nrm3([0.25, 0.0, 1.0]) * (0.062 * k), [0.25, 0.0, 1.0], axis_y, k, M_LINEN, M_BRONZE, M_LEATHER)
 
   # --- the oversized pavise: 1.62 m x 0.68 m, curved, leaning back, notched on its outer edge ---
   let pa = o + [0.60, 0.07, 0.52]
@@ -606,11 +606,11 @@ build fn captain(o: v3) {
   }
 
   # --- domed bronze helm, brass rim, cheek guards, riveted brass war-mask ---
-  shell(o + [0.0, 1.66 * k, 0.0], Y, Z, 0.128 * k, 0.0, 0.14 * k, 0.08 * k, 0.115 * k, 0.165 * k, 0.0, 0.17 * k, 1.0, 1.12, M_BRONZE)
-  ring(o + [0.0, 1.665 * k, 0.0], Y, Z, 0.127 * k, 0.022 * k, 0.05 * k, 1.0, 1.12, M_BRASS)
+  shell(o + [0.0, 1.66 * k, 0.0], axis_y, axis_z, 0.128 * k, 0.0, 0.14 * k, 0.08 * k, 0.115 * k, 0.165 * k, 0.0, 0.17 * k, 1.0, 1.12, M_BRONZE)
+  ring(o + [0.0, 1.665 * k, 0.0], axis_y, axis_z, 0.127 * k, 0.022 * k, 0.05 * k, 1.0, 1.12, M_BRASS)
   slab(o + [-0.128 * k, 1.67 * k, 0.03 * k], o + [-0.135 * k, 1.60 * k, 0.05 * k], o + [-0.118 * k, 1.53 * k, 0.065 * k], nrm3([-1.0, 0.0, 0.25]), 0.045 * k, 0.05 * k, 0.035 * k, 0.008 * k, -0.02 * k, M_BRASS)
   slab(o + [0.128 * k, 1.67 * k, 0.03 * k], o + [0.135 * k, 1.60 * k, 0.05 * k], o + [0.118 * k, 1.53 * k, 0.065 * k], nrm3([1.0, 0.0, 0.25]), 0.045 * k, 0.05 * k, 0.035 * k, 0.008 * k, -0.02 * k, M_BRASS)
-  slab(o + [0.0, 1.55 * k, 0.118 * k], o + [0.0, 1.645 * k, 0.145 * k], o + [0.0, 1.74 * k, 0.13 * k], Z, 0.075 * k, 0.105 * k, 0.11 * k, 0.012 * k, -0.085 * k, M_MASK)
+  slab(o + [0.0, 1.55 * k, 0.118 * k], o + [0.0, 1.645 * k, 0.145 * k], o + [0.0, 1.74 * k, 0.13 * k], axis_z, 0.075 * k, 0.105 * k, 0.11 * k, 0.012 * k, -0.085 * k, M_MASK)
   # nose ridge
   tube3(o + [0.0, 1.62 * k, 0.152 * k], o + [0.0, 1.66 * k, 0.158 * k], o + [0.0, 1.71 * k, 0.15 * k], 0.006 * k, 0.012 * k, 0.008 * k, M_BRASS)
 
@@ -650,8 +650,8 @@ build fn captain(o: v3) {
   tube3(o + [0.17 * k, 1.33 * k, 0.17 * k], o + [0.19 * k, 1.15 * k, 0.19 * k], o + [0.17 * k, 0.98 * k, 0.18 * k], 0.035 * k, 0.03 * k, 0.02 * k, M_PELT)
 
   # --- cobalt wave tabard and the belt buckle ---
-  slab(o + [0.0, 0.99 * k, 0.19 * k], o + [0.0, 0.78 * k, 0.21 * k], o + [0.0, 0.56 * k, 0.22 * k], Z, 0.085 * k, 0.09 * k, 0.10 * k, 0.008 * k, -0.03 * k, M_TABARD)
-  blob(o + [0.0, 1.0 * k, 0.17 * k], Z, Y, 0.0, 0.05 * k, 0.0, 0.045 * k, 0.03 * k, 0.03 * k, 1.3, 1.0, M_BRASS)
+  slab(o + [0.0, 0.99 * k, 0.19 * k], o + [0.0, 0.78 * k, 0.21 * k], o + [0.0, 0.56 * k, 0.22 * k], axis_z, 0.085 * k, 0.09 * k, 0.10 * k, 0.008 * k, -0.03 * k, M_TABARD)
+  blob(o + [0.0, 1.0 * k, 0.17 * k], axis_z, axis_y, 0.0, 0.05 * k, 0.0, 0.045 * k, 0.03 * k, 0.03 * k, 1.3, 1.0, M_BRASS)
 }
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -660,17 +660,17 @@ build fn captain(o: v3) {
 # ---------------------------------------------------------------------------------------------------------------
 build fn marshal(o: v3) {
   let k = 2.14 / 1.8
-  let Y = [0.0, 1.0, 0.0]
-  let Z = [0.0, 0.0, 1.0]
+  let axis_y = [0.0, 1.0, 0.0]
+  let axis_z = [0.0, 0.0, 1.0]
   hero_body(o, k, 1.0, 0.95, 0.07, 0.40, M_INDIGO, M_INDIGO, M_SCALE, M_LEATHER, M_BRONZE, M_LEATHER)
 
   # --- the double-tiered lacquered bronze war-hat ---
-  shell(o, Y, Z, 0.125 * k, 1.66 * k, 0.13 * k, 1.74 * k, 0.10 * k, 1.82 * k, 0.075 * k, 1.86 * k, 1.0, 1.05, M_LACQUER)
+  shell(o, axis_y, axis_z, 0.125 * k, 1.66 * k, 0.13 * k, 1.74 * k, 0.10 * k, 1.82 * k, 0.075 * k, 1.86 * k, 1.0, 1.05, M_LACQUER)
   brim(o + [0.0, 1.70 * k, 0.0], 0.11 * k, 0.40 * k, 0.085 * k, 0.018 * k, M_LACQUER)
-  shell(o, Y, Z, 0.08 * k, 1.84 * k, 0.085 * k, 1.90 * k, 0.06 * k, 1.96 * k, 0.0, 1.97 * k, 1.0, 1.0, M_LACQUER)
+  shell(o, axis_y, axis_z, 0.08 * k, 1.84 * k, 0.085 * k, 1.90 * k, 0.06 * k, 1.96 * k, 0.0, 1.97 * k, 1.0, 1.0, M_LACQUER)
   brim(o + [0.0, 1.875 * k, 0.0], 0.07 * k, 0.26 * k, 0.05 * k, 0.014 * k, M_LACQUER)
-  blob(o + [0.0, 1.962 * k, 0.0], Y, Z, 0.0, 0.04 * k, 0.0, 0.03 * k, 0.06 * k, 0.07 * k, 1.0, 1.0, M_GOLD)
-  emit Tube(a: o + [0.0, 2.02 * k, 0.0], m: o + [0.0, 2.06 * k, 0.0], b: o + [0.0, 2.11 * k, 0.0], up: Z, r0: 0.012 * k, rm: 0.009 * k, r1: 0.004 * k,
+  blob(o + [0.0, 1.962 * k, 0.0], axis_y, axis_z, 0.0, 0.04 * k, 0.0, 0.03 * k, 0.06 * k, 0.07 * k, 1.0, 1.0, M_GOLD)
+  emit Tube(a: o + [0.0, 2.02 * k, 0.0], m: o + [0.0, 2.06 * k, 0.0], b: o + [0.0, 2.11 * k, 0.0], up: axis_z, r0: 0.012 * k, rm: 0.009 * k, r1: 0.004 * k,
     asp: 1.0, expo: 0.0, t0: 0.05, t1: 0.4, mat: M_GOLD)
   # twin trailing cobalt silk ribbons
   build for i in 0..2 {
@@ -680,7 +680,7 @@ build fn marshal(o: v3) {
       t0: 0.02, t1: 0.02, notch: 0.0, mat: M_SILK)
   }
   # bronze half-mask under the brim
-  slab(o + [0.0, 1.56 * k, 0.115 * k], o + [0.0, 1.635 * k, 0.14 * k], o + [0.0, 1.71 * k, 0.128 * k], Z, 0.07 * k, 0.10 * k, 0.105 * k, 0.011 * k, -0.08 * k, M_MASK)
+  slab(o + [0.0, 1.56 * k, 0.115 * k], o + [0.0, 1.635 * k, 0.14 * k], o + [0.0, 1.71 * k, 0.128 * k], axis_z, 0.07 * k, 0.10 * k, 0.105 * k, 0.011 * k, -0.08 * k, M_MASK)
 
   # --- sculpted winged bronze pauldrons: three lames a side sweeping up and out to feathered tips ---
   build for i in 0..2 {
@@ -707,38 +707,38 @@ build fn marshal(o: v3) {
 
   # --- arms: right hand grips the halberd at chest height, left fist on the hip ---
   # the halberd shaft (x = -0.62, z = 0.16, vertical) runs straight through the finger roll
-  arm(o + [-0.20 * k, 1.44 * k, 0.0], o + [-0.40, 1.28, 0.0], o + [-0.62, 1.33, 0.16], [-1.0, 0.0, 0.15], Y, k, M_INDIGO, M_BRONZE, M_LEATHER)
+  arm(o + [-0.20 * k, 1.44 * k, 0.0], o + [-0.40, 1.28, 0.0], o + [-0.62, 1.33, 0.16], [-1.0, 0.0, 0.15], axis_y, k, M_INDIGO, M_BRONZE, M_LEATHER)
   # left fist planted on the hip, knuckles against the belt
-  arm(o + [0.20 * k, 1.44 * k, 0.0], o + [0.40 * k, 1.17 * k, -0.07 * k], o + [0.24 * k, 0.99 * k, 0.07 * k] + nrm3([-0.6, -0.4, 0.3]) * (0.062 * k), [-0.6, -0.4, 0.3], Y, k, M_INDIGO, M_BRONZE, M_LEATHER)
+  arm(o + [0.20 * k, 1.44 * k, 0.0], o + [0.40 * k, 1.17 * k, -0.07 * k], o + [0.24 * k, 0.99 * k, 0.07 * k] + nrm3([-0.6, -0.4, 0.3]) * (0.062 * k), [-0.6, -0.4, 0.3], axis_y, k, M_INDIGO, M_BRONZE, M_LEATHER)
 
   # --- the 3.45 m ornate twin-crescent kiln-halberd, planted beside the right foot ---
   let hx = o + [-0.62, 0.0, 0.16]
   tube3(hx, hx + [0.0, 1.60, 0.0], hx + [0.0, 3.08, 0.0], 0.024, 0.023, 0.022, M_WOOD)
   tube3(hx, hx + [0.0, 0.08, 0.0], hx + [0.0, 0.16, 0.0], 0.016, 0.024, 0.027, M_BRONZE)
-  ring(hx + [0.0, 1.05, 0.0], Y, Z, 0.022, 0.014, 0.035, 1.0, 1.0, M_BRASS)
-  ring(hx + [0.0, 2.35, 0.0], Y, Z, 0.022, 0.014, 0.035, 1.0, 1.0, M_BRASS)
+  ring(hx + [0.0, 1.05, 0.0], axis_y, axis_z, 0.022, 0.014, 0.035, 1.0, 1.0, M_BRASS)
+  ring(hx + [0.0, 2.35, 0.0], axis_y, axis_z, 0.022, 0.014, 0.035, 1.0, 1.0, M_BRASS)
   tube3(hx + [0.0, 2.86, 0.0], hx + [0.0, 2.99, 0.0], hx + [0.0, 3.12, 0.0], 0.032, 0.029, 0.026, M_BRIGHT)
-  ring(hx + [0.0, 2.86, 0.0], Y, Z, 0.03, 0.018, 0.04, 1.0, 1.0, M_GOLD)
-  ring(hx + [0.0, 3.115, 0.0], Y, Z, 0.025, 0.016, 0.035, 1.0, 1.0, M_GOLD)
+  ring(hx + [0.0, 2.86, 0.0], axis_y, axis_z, 0.03, 0.018, 0.04, 1.0, 1.0, M_GOLD)
+  ring(hx + [0.0, 3.115, 0.0], axis_y, axis_z, 0.025, 0.016, 0.035, 1.0, 1.0, M_GOLD)
   # top spear spike
-  emit Slab(a: hx + [0.0, 3.10, 0.0], m: hx + [0.0, 3.28, 0.0], b: hx + [0.0, 3.45, 0.0], nrm: Z,
+  emit Slab(a: hx + [0.0, 3.10, 0.0], m: hx + [0.0, 3.28, 0.0], b: hx + [0.0, 3.45, 0.0], nrm: axis_z,
     w0: 0.036, wm: 0.03, w1: 0.004, th: 0.012, cup: 0.0, expo: 0.3, t0: 0.05, t1: 0.35, notch: 0.0, mat: M_BLADE)
   # twin crescent blades, each on a neck from the socket
   build for i in 0..2 {
     let s = f32(i) * 2.0 - 1.0
-    emit Slab(a: hx + [s * 0.02, 2.975, 0.0], m: hx + [s * 0.135, 2.98, 0.0], b: hx + [s * 0.25, 2.98, 0.0], nrm: Z,
+    emit Slab(a: hx + [s * 0.02, 2.975, 0.0], m: hx + [s * 0.135, 2.98, 0.0], b: hx + [s * 0.25, 2.98, 0.0], nrm: axis_z,
       w0: 0.045, wm: 0.032, w1: 0.03, th: 0.014, cup: 0.0, expo: 0.0, t0: 0.05, t1: 0.05, notch: 0.0, mat: M_BRIGHT)
-    emit Slab(a: hx + [s * 0.14, 3.22, 0.0], m: hx + [s * 0.33, 2.98, 0.0], b: hx + [s * 0.14, 2.76, 0.0], nrm: Z,
+    emit Slab(a: hx + [s * 0.14, 3.22, 0.0], m: hx + [s * 0.33, 2.98, 0.0], b: hx + [s * 0.14, 2.76, 0.0], nrm: axis_z,
       w0: 0.006, wm: 0.085, w1: 0.006, th: 0.010, cup: 0.0, expo: 0.6, t0: 0.12, t1: 0.12, notch: 0.0, mat: M_BLADE)
   }
   # hanging cobalt horsehair tassel under the socket
-  ring(hx + [0.0, 2.80, 0.0], Y, Z, 0.024, 0.04, 0.08, 1.0, 1.0, M_GOLD)
+  ring(hx + [0.0, 2.80, 0.0], axis_y, axis_z, 0.024, 0.04, 0.08, 1.0, 1.0, M_GOLD)
   build for i in 0..8 {
     let ta = TAU * f32(i) / 8.0
     let dx = cos(ta)
     let dz = sin(ta)
     emit Tube(a: hx + [dx * 0.04, 2.78, dz * 0.04], m: hx + [dx * 0.065, 2.55, dz * 0.065 + 0.02], b: hx + [dx * 0.08, 2.30, dz * 0.08 + 0.05],
-      up: Z, r0: 0.016, rm: 0.013, r1: 0.005, asp: 1.0, expo: 0.0, t0: 0.04, t1: 0.2, mat: M_HAIR)
+      up: axis_z, r0: 0.016, rm: 0.013, r1: 0.005, asp: 1.0, expo: 0.0, t0: 0.04, t1: 0.2, mat: M_HAIR)
   }
 }
 
@@ -748,58 +748,58 @@ build fn marshal(o: v3) {
 # ---------------------------------------------------------------------------------------------------------------
 build fn pyromancer(o: v3) {
   let k = 1.92 / 1.8
-  let Y = [0.0, 1.0, 0.0]
-  let Z = [0.0, 0.0, 1.0]
+  let axis_y = [0.0, 1.0, 0.0]
+  let axis_z = [0.0, 0.0, 1.0]
   hero_body(o, k, 1.3, 1.25, 0.10, 0.58, M_LINEN, M_HIDE, M_RIBS, M_LEATHER, M_BRONZE, M_LEATHER)
 
   # --- flared armoured potter's kiln-hood over head and shoulders ---
   # Bell profile at hood_bell = 1: (0.36,1.34) (0.30,1.58) (0.26,2.02) (0,2.04) -> r = 0.33 at h 1.473, 0.282 at the
   # face (h 1.67), 0.255 at h 1.774 (Bezier evaluated by hand; the rings and face below track those radii).
   let hb = hood_bell
-  shell(o, Y, Z, mix(0.34, 0.36, hb) * k, mix(1.36, 1.34, hb) * k, mix(0.17, 0.30, hb) * k, mix(1.50, 1.58, hb) * k,
+  shell(o, axis_y, axis_z, mix(0.34, 0.36, hb) * k, mix(1.36, 1.34, hb) * k, mix(0.17, 0.30, hb) * k, mix(1.50, 1.58, hb) * k,
     mix(0.165, 0.26, hb) * k, mix(1.93, 2.02, hb) * k, 0.0, mix(1.95, 2.04, hb) * k, 1.08, 1.05, M_KILN)
-  ring(o + [0.0, 1.473 * k, 0.0], Y, Z, mix(0.255, 0.325, hb) * k, 0.02 * k, 0.05 * k, 1.08, 1.05, M_BRONZE)
-  ring(o + [0.0, 1.774 * k, 0.0], Y, Z, mix(0.142, 0.25, hb) * k, 0.02 * k, 0.05 * k, 1.08, 1.05, M_BRONZE)
+  ring(o + [0.0, 1.473 * k, 0.0], axis_y, axis_z, mix(0.255, 0.325, hb) * k, 0.02 * k, 0.05 * k, 1.08, 1.05, M_BRONZE)
+  ring(o + [0.0, 1.774 * k, 0.0], axis_y, axis_z, mix(0.142, 0.25, hb) * k, 0.02 * k, 0.05 * k, 1.08, 1.05, M_BRONZE)
   let vb = mix(1.90, 1.99, hb)
   tube3(o + [0.0, vb * k, 0.0], o + [0.0, (vb + 0.07) * k, 0.0], o + [0.0, (vb + 0.14) * k, 0.0], 0.05 * k, 0.044 * k, 0.04 * k, M_TERRA)
   brim(o + [0.0, (vb + 0.14) * k, 0.0], 0.03 * k, 0.09 * k, 0.02 * k, 0.012 * k, M_BRONZE)
-  blob(o + [0.0, (vb + 0.12) * k, 0.0], Y, Z, 0.0, 0.038 * k, 0.0, 0.033 * k, 0.03 * k, 0.035 * k, 1.0, 1.0, M_EMBER)
+  blob(o + [0.0, (vb + 0.12) * k, 0.0], axis_y, axis_z, 0.0, 0.038 * k, 0.0, 0.033 * k, 0.03 * k, 0.035 * k, 1.0, 1.0, M_EMBER)
   # arched stoke-hole face in the bell: soot plate on the surface, a heavy bronze lintel brow, small deep-set lenses
   # bell radius 0.282k at the face x sz 1.05 = 0.296k; the plate sits 1.4 cm proud of that (0.292 buried it in r1)
   let fz = mix(0.212, 0.31, hb)
-  slab(o + [0.0, 1.56 * k, fz * k], o + [0.0, 1.66 * k, (fz + 0.004) * k], o + [0.0, 1.76 * k, (fz - 0.012) * k], Z, 0.065 * k, 0.09 * k, 0.05 * k, 0.01 * k, -0.07 * k, M_SOOT)
+  slab(o + [0.0, 1.56 * k, fz * k], o + [0.0, 1.66 * k, (fz + 0.004) * k], o + [0.0, 1.76 * k, (fz - 0.012) * k], axis_z, 0.065 * k, 0.09 * k, 0.05 * k, 0.01 * k, -0.07 * k, M_SOOT)
   slab(o + [-0.10 * k, 1.715 * k, (fz - 0.01) * k], o + [0.0, 1.735 * k, (fz + 0.03) * k], o + [0.10 * k, 1.715 * k, (fz - 0.01) * k],
     nrm3([0.0, 0.35, 1.0]), 0.022 * k, 0.03 * k, 0.022 * k, 0.012 * k, -0.01 * k, M_BRONZE)
   build for i in 0..2 {
     let s = f32(i) * 2.0 - 1.0
     let gp = o + [s * 0.045 * k, 1.675 * k, (fz + 0.004) * k]
-    blob(gp, Z, Y, -0.012 * k, 0.024 * k, -0.012 * k, 0.021 * k, 0.008 * k, 0.010 * k, 1.0, 1.0, M_LENS)
-    ring(gp, Z, Y, 0.02 * k, 0.012 * k, 0.034 * k, 1.0, 1.0, M_BRASS)
+    blob(gp, axis_z, axis_y, -0.012 * k, 0.024 * k, -0.012 * k, 0.021 * k, 0.008 * k, 0.010 * k, 1.0, 1.0, M_LENS)
+    ring(gp, axis_z, axis_y, 0.02 * k, 0.012 * k, 0.034 * k, 1.0, 1.0, M_BRASS)
   }
 
   # --- bronze-ribbed stove brazier pack on the back, its chimney and glowing grill ---
-  blob(o + [0.0, 0.92 * k, -0.45 * k], Y, Z, 0.0, 0.30 * k, -0.01 * k, 0.30 * k, 0.64 * k, 0.63 * k, 1.0, 0.85, M_STOVE)
-  ring(o + [0.0, (0.92 + 0.134) * k, -0.45 * k], Y, Z, 0.189 * k, 0.022 * k, 0.05 * k, 1.0, 0.85, M_BRONZE)
-  ring(o + [0.0, (0.92 + 0.315) * k, -0.45 * k], Y, Z, 0.225 * k, 0.022 * k, 0.05 * k, 1.0, 0.85, M_BRONZE)
-  ring(o + [0.0, (0.92 + 0.494) * k, -0.45 * k], Y, Z, 0.189 * k, 0.022 * k, 0.05 * k, 1.0, 0.85, M_BRONZE)
+  blob(o + [0.0, 0.92 * k, -0.45 * k], axis_y, axis_z, 0.0, 0.30 * k, -0.01 * k, 0.30 * k, 0.64 * k, 0.63 * k, 1.0, 0.85, M_STOVE)
+  ring(o + [0.0, (0.92 + 0.134) * k, -0.45 * k], axis_y, axis_z, 0.189 * k, 0.022 * k, 0.05 * k, 1.0, 0.85, M_BRONZE)
+  ring(o + [0.0, (0.92 + 0.315) * k, -0.45 * k], axis_y, axis_z, 0.225 * k, 0.022 * k, 0.05 * k, 1.0, 0.85, M_BRONZE)
+  ring(o + [0.0, (0.92 + 0.494) * k, -0.45 * k], axis_y, axis_z, 0.189 * k, 0.022 * k, 0.05 * k, 1.0, 0.85, M_BRONZE)
   tube3(o + [0.06 * k, 1.50 * k, -0.47 * k], o + [0.08 * k, 1.75 * k, -0.49 * k], o + [0.10 * k, 1.98 * k, -0.46 * k], 0.045 * k, 0.04 * k, 0.042 * k, M_BRONZE)
-  ring(o + [0.10 * k, 1.97 * k, -0.46 * k], Y, Z, 0.04 * k, 0.02 * k, 0.04 * k, 1.0, 1.0, M_BRONZE)
-  blob(o + [0.10 * k, 1.975 * k, -0.46 * k], Y, Z, 0.0, 0.05 * k, 0.0, 0.04 * k, 0.03 * k, 0.035 * k, 1.0, 1.0, M_EMBER)
+  ring(o + [0.10 * k, 1.97 * k, -0.46 * k], axis_y, axis_z, 0.04 * k, 0.02 * k, 0.04 * k, 1.0, 1.0, M_BRONZE)
+  blob(o + [0.10 * k, 1.975 * k, -0.46 * k], axis_y, axis_z, 0.0, 0.05 * k, 0.0, 0.04 * k, 0.03 * k, 0.035 * k, 1.0, 1.0, M_EMBER)
   # harness straps down the chest
   build for i in 0..2 {
     let s = f32(i) * 2.0 - 1.0
     emit Tube(a: o + [s * 0.16 * k, 1.34 * k, 0.20 * k], m: o + [s * 0.15 * k, 1.18 * k, 0.215 * k], b: o + [s * 0.13 * k, 1.02 * k, 0.20 * k],
-      up: Z, r0: 0.02 * k, rm: 0.02 * k, r1: 0.02 * k, asp: 0.4, expo: -0.3, t0: 0.05, t1: 0.05, mat: M_LEATHER)
+      up: axis_z, r0: 0.02 * k, rm: 0.02 * k, r1: 0.02 * k, asp: 0.4, expo: -0.3, t0: 0.05, t1: 0.05, mat: M_LEATHER)
   }
   # ribbed chest stove plate with ember slits
-  slab(o + [0.0, 1.04 * k, 0.225 * k], o + [0.0, 1.20 * k, 0.245 * k], o + [0.0, 1.34 * k, 0.225 * k], Z, 0.10 * k, 0.12 * k, 0.10 * k, 0.015 * k, -0.06 * k, M_RIBS)
+  slab(o + [0.0, 1.04 * k, 0.225 * k], o + [0.0, 1.20 * k, 0.245 * k], o + [0.0, 1.34 * k, 0.225 * k], axis_z, 0.10 * k, 0.12 * k, 0.10 * k, 0.015 * k, -0.06 * k, M_RIBS)
   # sooted leather apron and three clay fire-pots on the belt
-  slab(o + [0.0, 0.97 * k, 0.22 * k], o + [0.0, 0.74 * k, 0.25 * k], o + [0.0, 0.50 * k, 0.25 * k], Z, 0.13 * k, 0.15 * k, 0.16 * k, 0.01 * k, -0.06 * k, M_HIDE)
+  slab(o + [0.0, 0.97 * k, 0.22 * k], o + [0.0, 0.74 * k, 0.25 * k], o + [0.0, 0.50 * k, 0.25 * k], axis_z, 0.13 * k, 0.15 * k, 0.16 * k, 0.01 * k, -0.06 * k, M_HIDE)
   build for i in 0..3 {
     let pang = 0.85 + 0.4 * f32(i)
     let pp = o + [sin(pang) * 0.33 * k, 0.86 * k, cos(pang) * 0.25 * k]
-    blob(pp, Y, Z, 0.0, 0.075 * k, -0.01 * k, 0.07 * k, 0.10 * k, 0.085 * k, 1.0, 1.0, M_TERRA)
-    ring(pp + [0.0, 0.08 * k, 0.0], Y, Z, 0.022 * k, 0.012 * k, 0.03 * k, 1.0, 1.0, M_LEATHER)
+    blob(pp, axis_y, axis_z, 0.0, 0.075 * k, -0.01 * k, 0.07 * k, 0.10 * k, 0.085 * k, 1.0, 1.0, M_TERRA)
+    ring(pp + [0.0, 0.08 * k, 0.0], axis_y, axis_z, 0.022 * k, 0.012 * k, 0.03 * k, 1.0, 1.0, M_LEATHER)
   }
 
   # --- the massive twin-barrel bronze hand-mortar, braced at the hip ---
@@ -807,7 +807,7 @@ build fn pyromancer(o: v3) {
   # The hero stands ~20 deg off the front camera axis, so aim_x 0.36..0.45 points the bores straight at the lens
   # (step03 bracket); 0.7 reads side-on from both cameras.
   let d = nrm3([0.0 - aim_x, 0.28, 1.0])
-  let sd = nrm3(cross(d, Y))
+  let sd = nrm3(cross(d, axis_y))
   let up2 = nrm3(cross(sd, d))
   # breech nudged forward / left so the right-hand stub (sd points back-right at aim 0.7) clears the torso
   let bc = o + [0.05, 1.0, 0.42]
@@ -837,7 +837,7 @@ build fn pyromancer(o: v3) {
 
   # --- coiled slow-match on the right hip, its tether to the touch-hole, the lit end glowing ---
   let co = o + [-0.44 * k, 0.70 * k, 0.08 * k]
-  emit Coil(o: co, ax: Y, fw: Z, rad: 0.08, len: 0.14, turns: 5.0, girth: 0.013, mat: M_ROPE)
+  emit Coil(o: co, ax: axis_y, fw: axis_z, rad: 0.08, len: 0.14, turns: 5.0, girth: 0.013, mat: M_ROPE)
   tube3(o + [-0.36 * k, 0.98 * k, 0.06 * k], o + [-0.42 * k, 0.92 * k, 0.07 * k], co + [0.0, 0.16, 0.0], 0.01, 0.01, 0.01, M_LEATHER)
   let ta = co + [-0.08, 0.14, 0.0]
   let tb = bc + up2 * 0.10 - d * 0.06
@@ -845,7 +845,7 @@ build fn pyromancer(o: v3) {
   let ma = bc + up2 * 0.13 - d * 0.07
   let mb = bc + up2 * 0.24 - d * 0.08 + sd * 0.06
   emit Tube(a: ma, m: bc + up2 * 0.19 - d * 0.10 + sd * 0.03, b: mb, up: up_for(mb - ma), r0: 0.011, rm: 0.010, r1: 0.009, asp: 1.0, expo: 0.0, t0: 0.05, t1: 0.08, mat: M_MATCH)
-  blob(mb - [0.0, 0.006, 0.0], Y, Z, 0.0, 0.016, 0.0, 0.014, 0.014, 0.016, 1.0, 1.0, M_EMBER)
+  blob(mb - [0.0, 0.006, 0.0], axis_y, axis_z, 0.0, 0.016, 0.0, 0.014, 0.014, 0.016, 1.0, 1.0, M_EMBER)
 }
 
 # ---------------------------------------------------------------------------------------------------------------

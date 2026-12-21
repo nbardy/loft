@@ -317,7 +317,16 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
         for (name, decl) in &pass.targets {
             if images.contains_key(name.as_str()) { continue; }
             let [x, y] = target_size(name, decl.extent, size)?;
-            let clear = if decl.persistent { None } else { matches!(decl.format, ImageFormat::Depth32Float).then_some([1., 0., 0., 0.]) };
+            // Untouched pixels of an opaque depth-tested draw need matching clear
+            // values. Persistent views retain their history until the declared reset.
+            let clear = match (decl.format, &pass.run) {
+                _ if decl.persistent => None,
+                (ImageFormat::Depth32Float, _) => Some([1., 0., 0., 0.]),
+                (_, AuthoredRun::FullScreen { targets: Some(t), .. }) if t.depth.is_some()
+                    && t.colors.contains(name) && t.raster.is_none_or(|(_, b)| b == execution::BlendMode::Opaque)
+                    => Some([0.; 4]),
+                _ => None,
+            };
             let id = b.tex(decl.format, (x, y), decl.samples, clear, if decl.ping_pong { TableLifetime::PingPong } else { TableLifetime::External });
             if let loft_parse::ast::TargetExtent::View(scale) = decl.extent {
                 execution.view_targets.push(ViewTarget { table: id, scale: scale as f32, persistent: decl.persistent, reset_on_cut: decl.reset_on_cut });
@@ -336,6 +345,14 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
     }).collect();
     for name in needed_tables {
         if named.contains_key(name) { continue; }
+        if let Some(input) = compute.inputs.get(name) {
+            let table = b.external();
+            if let crate::frame_pass::Input::Sampler { repeat } = input {
+                execution.samplers.push(execution::SamplerSpec { table, nearest: false, repeat: *repeat });
+            }
+            named.insert(name, table);
+            continue;
+        }
         let src = compute.tables.get(name).ok_or_else(|| format!("missing authored table `{name}`"))?;
         let mut table = compute.bundle.tables.iter().find(|t| t.id == *src).cloned().ok_or_else(|| format!("missing allocation for table `{name}`"))?;
         if let ElemFormat::Struct(index) = &mut table.format { *index += layout_base; }

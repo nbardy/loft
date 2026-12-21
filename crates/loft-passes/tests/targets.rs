@@ -58,6 +58,8 @@ schedule Main {
     assert!(matches!(texture(depth.table).format, ImageFormat::Depth32Float));
     assert_eq!(texture(gbuffer.table).extent, [61, 39, 1]);
     assert_eq!(texture(depth.table).extent, [61, 39, 1]);
+    assert_eq!(texture(gbuffer.table).clear, Some([0.; 4]));
+    assert_eq!(texture(depth.table).clear, Some([1., 0., 0., 0.]));
     assert!(first.bindings.is_empty());
     let [sample] = second.bindings.as_ref() else { panic!("expected one sampled binding") };
     assert_eq!(sample.resource, gbuffer.table);
@@ -113,7 +115,9 @@ schedule Main {
     let [cells, flow] = solve.bindings.as_ref() else { panic!("expected a buffer and storage texture") };
     assert_eq!((cells.resource, cells.access), (table, BindAccess::ReadStorage));
     assert_eq!(flow.access, BindAccess::StorageTex);
-    assert_eq!(bundle.resources.textures.iter().find(|t| t.table == flow.resource).unwrap().extent, [31, 20, 1]);
+    let image = bundle.resources.textures.iter().find(|t| t.table == flow.resource).unwrap();
+    assert_eq!(image.extent, [31, 20, 1]);
+    assert_eq!(image.clear, None);
     let [cells, sampled] = display.bindings.as_ref() else { panic!("expected a buffer and sampled texture") };
     assert_eq!(cells.resource, table);
     assert_eq!((sampled.resource, sampled.access), (flow.resource, BindAccess::SampledTex));
@@ -142,10 +146,73 @@ schedule Main {
         else { panic!("expected a multisampled draw") };
     let [color, vector] = color_targets.as_ref() else { panic!("expected two color targets") };
     let texture = |id| bundle.resources.textures.iter().find(|t| t.table == id).unwrap();
+    assert_eq!(texture(color.table).clear, Some([0.; 4]));
+    assert_eq!(texture(vector.table).clear, Some([0.; 4]));
     assert!(matches!(texture(color.table).format, ImageFormat::Rgba16Float));
     assert!(matches!(texture(vector.table).format, ImageFormat::Rgba32Float));
     for id in [color.table, vector.table, depth.table] {
         assert_eq!(texture(id).extent, [16, 8, 1]);
         assert_eq!(texture(id).samples, 4);
+    }
+}
+
+#[test]
+fn external_array_keeps_one_sampler_and_one_texture_across_passes() {
+    let shader = format!("{TRIANGLE}{}", r"
+@group(3) @binding(0) var Layers: texture_2d_array<f32>;
+@group(3) @binding(1) var Tiling: sampler;
+@fragment fn fs() -> @location(0) vec4f {
+    return textureSampleLevel(Layers, Tiling, vec2f(-0.25, 1.125), 2, 1.5);
+}");
+    let schedule = r#"
+target Scratch: rgba16f view
+schedule Main {
+    texture(Layers)
+    sampler(Tiling, address: repeat)
+    pass first reads [Layers, Tiling] writes [Scratch] { draw("input.wgsl", "vs", "fs") }
+    pass second reads [Layers, Tiling] writes [Swapchain] { draw("input.wgsl", "vs", "fs") }
+}
+"#;
+    let (program, bundle) = lower(schedule, &[("input.wgsl", &shader)]);
+    let [a, b] = bundle.passes.as_slice() else { panic!("expected two passes") };
+    let binding = |pass: &loft_ir::PassDecl, access| pass.bindings.iter().find(|x| x.access == access).unwrap().resource;
+    for kind in [BindAccess::SampledTex, BindAccess::Sampler] {
+        let id = binding(a, kind);
+        assert_eq!(id, binding(b, kind));
+        assert_eq!(bundle.tables[id.0 as usize].lifetime, loft_ir::TableLifetime::External);
+    }
+    let prepared = bundle::lower_program(&program, vec![], (61, 39), Default::default(), |_, _| vec![0; 256]).unwrap();
+    assert_eq!(prepared.named_tables["Layers"], binding(a, BindAccess::SampledTex));
+    let execution = Execution::read(bundle.tables.iter().find(|t| t.id == DESCRIPTOR).unwrap()).unwrap();
+    assert_eq!(execution.samplers, [loft_ir::execution::SamplerSpec {
+        table: binding(b, BindAccess::Sampler), nearest: false, repeat: true,
+    }]);
+
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for invalid in [schedule.replace("address: repeat", "address: periodic"),
+                    schedule.replace("sampler(Tiling, address: repeat)", "texture(Tiling)"),
+                    schedule.replace("writes [Scratch]", "writes [Scratch, Layers]")] {
+        let src = Graph::text(&root, Path::new("typed.loft"), &invalid).with_assets(&[("input.wgsl", &shader)]);
+        assert!(loft_passes::compile(&src, &[]).is_err(), "accepted {invalid}");
+    }
+}
+
+#[test]
+fn pass_entry_names_survive_the_wgsl_writer() {
+    let source = r"
+@vertex fn vs2() -> @builtin(position) vec4f { return vec4f(0.0); }
+@fragment fn step() -> @location(0) vec4f { return vec4f(0.5); }
+";
+    let (_, bundle) = lower(r#"
+schedule Main {
+    pass display writes [Swapchain] { draw("frame.wgsl", "vs2", "step") }
+}
+"#, &[("frame.wgsl", source)]);
+    let PassRun::RenderBundle { draws, .. } = &bundle.passes[0].run else { panic!("missing draw") };
+    let draw = &draws[0];
+    let bytes = &bundle.modules[draw.module.0 as usize].bytes;
+    let wgsl = naga::front::wgsl::parse_str(std::str::from_utf8(bytes).unwrap()).unwrap();
+    for (stage, name) in [(naga::ShaderStage::Vertex, &draw.vertex_entry), (naga::ShaderStage::Fragment, &draw.fragment_entry)] {
+        assert!(wgsl.entry_points.iter().any(|ep| ep.stage == stage && &ep.name == name));
     }
 }
