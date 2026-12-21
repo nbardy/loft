@@ -1,0 +1,227 @@
+{
+  "scene": "scenes/salt_maw/story.loft",
+  "out_dir": "out/sandworm_atlas/drafts",
+  "steps": [
+    {
+      "id": "shoulder",
+      "tool": "render",
+      "gate": true,
+      "args": {
+        "out": "shoulder.webp",
+        "t": 2.1,
+        "size": "960x540",
+        "cols": 2,
+        "live": {
+          "mount": 4,
+          "mark_x": 5.1,
+          "mark_y": 11.5,
+          "mark_z": 3.1,
+          "yaw": -0.13,
+          "elevation": 0,
+          "pan": 0,
+          "rise": 0,
+          "height": 41.4,
+          "focal_mm": 47.42,
+          "eye_m": 8.98,
+          "tripod_m": 4.07,
+          "ejecta": 1.19,
+          "throw_m": 25.46,
+          "tear": 0.319,
+          "fines": 0.17,
+          "sheet_lead": 0.48,
+          "sheet_lift": 0.177,
+          "sheet_turn": 0.71,
+          "sheet_push_s": 0.506,
+          "sheet_bounce": 0.352,
+          "settle_mps": 9.813,
+          "cling": 0.168,
+          "carry": 0.061,
+          "winnow": 0.091,
+          "opacity": 1.633,
+          "stock": 13,
+          "exposure": 0,
+          "wake.opacity": 1.41
+        },
+        "sheet": [
+          {
+            "label": "Earlier",
+            "live": {
+              "wake.model": 0
+            }
+          },
+          {
+            "label": "Fibre",
+            "live": {
+              "wake.model": 1
+            }
+          },
+          {
+            "label": "Collar",
+            "live": {
+              "wake.model": 2
+            }
+          },
+          {
+            "label": "Cells",
+            "live": {
+              "wake.model": 3
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "ascent",
+      "tool": "render",
+      "gate": true,
+      "after": [
+        "shoulder"
+      ],
+      "args": {
+        "out": "ascent.webp",
+        "t": 2.57,
+        "size": "960x540",
+        "cols": 2,
+        "live": {
+          "mount": 4,
+          "mark_x": 5.1,
+          "mark_y": 17.4,
+          "mark_z": 3.1,
+          "yaw": -0.13,
+          "elevation": 0,
+          "pan": 0,
+          "rise": 0,
+          "height": 53.8,
+          "focal_mm": 47.42,
+          "eye_m": 8.98,
+          "tripod_m": 4.07,
+          "ejecta": 1.19,
+          "throw_m": 25.46,
+          "tear": 0.319,
+          "fines": 0.17,
+          "sheet_lead": 0.48,
+          "sheet_lift": 0.177,
+          "sheet_turn": 0.71,
+          "sheet_push_s": 0.506,
+          "sheet_bounce": 0.352,
+          "settle_mps": 9.813,
+          "cling": 0.168,
+          "carry": 0.061,
+          "winnow": 0.091,
+          "opacity": 1.633,
+          "stock": 13,
+          "exposure": 0,
+          "wake.opacity": 1.41
+        },
+        "sheet": [
+          {
+            "label": "Earlier",
+            "live": {
+              "wake.model": 0
+            }
+          },
+          {
+            "label": "Fibre",
+            "live": {
+              "wake.model": 1
+            }
+          },
+          {
+            "label": "Collar",
+            "live": {
+              "wake.model": 2
+            }
+          },
+          {
+            "label": "Cells",
+            "live": {
+              "wake.model": 3
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "stand",
+      "tool": "render",
+      "gate": true,
+      "after": [
+        "ascent"
+      ],
+      "args": {
+        "out": "stand.webp",
+        "t": 3.924,
+        "size": "960x540",
+        "cols": 2,
+        "live": {
+          "mount": 4,
+          "mark_x": 5.1,
+          "mark_y": 26.25,
+          "mark_z": 3.1,
+          "yaw": -0.13,
+          "elevation": 0,
+          "pan": 0,
+          "rise": 0,
+          "height": 65.6,
+          "focal_mm": 47.42,
+          "eye_m": 8.98,
+          "tripod_m": 4.07,
+          "ejecta": 1.19,
+          "throw_m": 25.46,
+          "tear": 0.319,
+          "fines": 0.17,
+          "sheet_lead": 0.48,
+          "sheet_lift": 0.177,
+          "sheet_turn": 0.71,
+          "sheet_push_s": 0.506,
+          "sheet_bounce": 0.352,
+          "settle_mps": 9.813,
+          "cling": 0.168,
+          "carry": 0.061,
+          "winnow": 0.091,
+          "opacity": 1.633,
+          "stock": 13,
+          "exposure": 0,
+          "wake.opacity": 1.41
+        },
+        "sheet": [
+          {
+            "label": "Earlier",
+            "live": {
+              "wake.model": 0
+            }
+          },
+          {
+            "label": "Fibre",
+            "live": {
+              "wake.model": 1
+            }
+          },
+          {
+            "label": "Collar",
+            "live": {
+              "wake.model": 2
+            }
+          },
+          {
+            "label": "Cells",
+            "live": {
+              "wake.model": 3
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "trail",
+      "tool": "trail",
+      "after": [
+        "stand"
+      ],
+      "args": {
+        "out": "trail.html",
+        "title": "Salt Maw · The three wakes in the desert"
+      }
+    }
+  ]
+}

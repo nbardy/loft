@@ -1,0 +1,17 @@
+# Original wind-tunnel study. Zero uses the earlier translating isotropic
+# field. One follows fibres, two rolls the rim, three mixes fluid parcels.
+use self::draft::{wake_volume}
+use wgsl "tunnel.wgsl" as camera
+param yaw: f = -0.34 in -1.51..1.51
+param azimuth: f = 0.79 in -6.29..6.29
+param zoom: f = 1 in 0.5..2.5
+param spin_rad_s: f = 0 in 0..2.5
+fn lens() -> v4 { [yaw,azimuth,zoom,1+spin_rad_s] }
+struct Beam { source: u, shade: u }
+schedule Main {
+  table(HazeField,row: Beam,capacity: 4259841)
+  wake_volume(lens)
+  pass expose reads [FrameUniform,HazeField,WindTunnel] writes [Swapchain] {
+    draw(camera::screen,camera::expose,vertices: 3,cull: none)
+  }
+}

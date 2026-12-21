@@ -38,11 +38,17 @@ For the light study, compare the same portrait with the wet cover absent and pre
 
 For the four approved prints run [looks.json](looks.json). These settings affect the whole exposed image. Keep exposure at zero and strength at one. Camera uses stock 13, Silver 5, Azurite 11 and Umber 12. [Four prints](../../out/sandworm_atlas/Four-Prints.zip) includes the original portraits and the four cubes for another editor. [Under the arch](underlap.json) compares two paths through the material. [The hinge](stance.json) checks the little hook as all three tongues open.
 
+Run [resistance.json](resistance.json) to see the original timed descent, a stopped jaw and a working bore on the same clock. Set `drive.power_mw` to zero to test the support, change `drive.packing` for the bearing strength, or set `drive.archive` to one to recover the timed descent. At 10 seconds the first two cases should disagree visibly.
+
+Open [Dust in motion](../../out/sandworm_atlas/wind.html). Run [spindrift.json](spindrift.json) for the four views of the test cone. [tumult.json](tumult.json) holds the desert camera still for a comparison on the body. In both scenes set `wake.model` to 1 for strands, 2 for rolling sheets, 3 for staggered pockets or 4 for their combination. Zero preserves the earlier drifting noise. In the tunnel set `wake.speed` to zero and vary `spin_rad_s` to see a frozen plume from different sides.
+
 ## Source
 
 | Scene | What to change |
 | --- | --- |
 | [story.loft](story.loft) | The whole performance, including the sand, lighting and print. |
+| [cone.loft](cone.loft) | The volume around a bronze test body. |
+| [contact.loft](contact.loft) | Independent 120 Hz contact and excavation study. Seed the three live vectors through `loft-tools dump --tables`. |
 | [main.loft](main.loft) | The clay study. Adjust reach, jaw and roll to compare three-quarter silhouettes. |
 | [studio.loft](studio.loft) | Isolate Continuum tissue on a curved sample under studio light. |
 | [bed.loft](bed.loft) | Study the two openings, wind and returning grains on their own. |

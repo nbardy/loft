@@ -151,7 +151,7 @@ fn from_impact(i:u32,t:f32)->Launch {
     if FlightStamp[9].x<.5 {return;}
     let i=id.x;
     let impact_slot=i>=98304u;
-    if FlightStamp[9].y<.5 || (impact_slot && (!diving() || FlightStamp[23].x>0.)) {Flights[i]=Ejection();return;}
+    if FlightStamp[9].y<.5 || (impact_slot && (!diving() || FlightStamp[23].x>0. || FlightStamp[33].w<.5)) {Flights[i]=Ejection();return;}
     let little=i>=49152u;
     let mass=select(select(7u,1u,little),4u,impact_slot);
     // 5999 and 49152 are coprime. Stratification removes visible and

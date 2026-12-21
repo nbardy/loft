@@ -1,0 +1,24 @@
+# One local fog volume, lit across the opening. Directions rotate with
+# the local frame in the shot. The bench and the desert use identical voxels.
+use wgsl "aerosol.wgsl" as powder
+pub struct Wake {
+  model: f in 0..4 = 0,
+  opacity: f in 0..4 = 1,
+  speed: f in 0..3 = 1,
+  width: f in 0.5..1.8 = 1,
+}
+pub param wake: Wake = Wake { model: 0, opacity: 1, speed: 1, width: 1 }
+pub fn dispersion() -> v4 { [wake.model,wake.opacity,wake.speed,wake.width] }
+pub struct Setting { value: v4 }
+pub schedule wake_volume(view) {
+  table(WindTunnel,row: Setting,capacity: 2)
+  pass wake_controls reads [FrameUniform] writes [WindTunnel] {
+    dispatch("wake_controls.wgsl","set_inlet",1,flow: dispersion,view: view)
+  }
+  pass across_cone reads [FrameUniform,WindTunnel] writes [HazeField] {
+    dispatch(powder::crosslight,320)
+  }
+  pass top_cone reads [FrameUniform,WindTunnel] writes [HazeField] {
+    dispatch(powder::skylight,320)
+  }
+}

@@ -1,6 +1,8 @@
 struct BurrowDrive { curve:vec4f, base:vec4f, twist:vec4f }
 @group(1) @binding(0) var<storage,read_write> BurrowPlan:array<BurrowDrive>;
 @group(1) @binding(1) var<storage,read> Footing:array<vec4f>;
+struct Reaction { nose:vec4f, back:vec4f, bore:vec4f, geometry:vec4f }
+@group(1) @binding(2) var<storage,read> BoreLog:array<Reaction>;
 fn rest_valves()->vec4f {return {{VALVES}}();}
 fn stage_settings()->vec4f {return {{STAGE}}();}
 {{SCORE}}
@@ -35,6 +37,23 @@ fn anticipate(t:f32,sigma:f32,local:vec3f)->vec3f {
     let origin=vec4f(0,base.y,base.x,0);
     let jaw=valve_at(t);
     let load={{ROLL}}();
+    if diving() && t>=6.56 && {{MOTOR}}().w<.5 {
+        let tick=clamp(24.*t,0.,312.);
+        let k=min(311u,u32(tick));
+        let g=mix(BoreLog[k].geometry,BoreLog[k+1u].geometry,tick-f32(k));
+        let turn=-3.14159265-2.*g.y;
+        let old={{DIVE}}();
+        let max_bow=min(.391,.25*(.089*old.y-3.14159265-2.*old.x));
+        // Unwind only as length leaves the arch. Otherwise a stalled
+        // cutter could still lower a shoulder by changing the bend.
+        let takeup=1.-smoothstep(0.,11.,old.z-g.z*cos(.051));
+        let bow=max_bow*takeup*clamp(load.x-load.y,-1.,1.);
+        let fit=fit_chord(-BITE.x,turn,bow,.25);
+        let departure=fit.y-1.570796327;
+        let driven=vec4f(fit.x-g.x,departure,departure+turn,.051+load.z);
+        BurrowPlan[id]=BurrowDrive(driven,origin,vec4f(0,bow,fit.x,jaw.y));
+        return;
+    }
     if diving() && t>4.56 && any(load.xyz!=vec3f(0)) {
         let old={{DIVE}}();
         let delta=-3.14159265-2.*old.x;

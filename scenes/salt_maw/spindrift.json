@@ -1,0 +1,202 @@
+{
+  "scene": "scenes/salt_maw/cone.loft",
+  "out_dir": "out/sandworm_atlas/spindrift",
+  "steps": [
+    {
+      "id": "open",
+      "tool": "render",
+      "gate": true,
+      "args": {
+        "out": "open.webp",
+        "size": "960x540",
+        "t": 2.48,
+        "cols": 2,
+        "live": {
+          "yaw": -0.67,
+          "azimuth": 1.12,
+          "zoom": 1.05,
+          "wake.opacity": 0.77,
+          "wake.width": 0.67
+        },
+        "sheet": [
+          {
+            "label": "Fibre",
+            "live": {
+              "wake.model": 1
+            }
+          },
+          {
+            "label": "Collar",
+            "live": {
+              "wake.model": 2
+            }
+          },
+          {
+            "label": "Cells",
+            "live": {
+              "wake.model": 3
+            }
+          },
+          {
+            "label": "Combined",
+            "live": {
+              "wake.model": 4
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "side",
+      "tool": "render",
+      "gate": true,
+      "after": [
+        "open"
+      ],
+      "args": {
+        "out": "side.webp",
+        "size": "960x540",
+        "t": 2.48,
+        "cols": 2,
+        "live": {
+          "yaw": -0.19,
+          "azimuth": 0.81,
+          "zoom": 1.05,
+          "wake.opacity": 0.68,
+          "wake.width": 0.57
+        },
+        "sheet": [
+          {
+            "label": "Fibre",
+            "live": {
+              "wake.model": 1
+            }
+          },
+          {
+            "label": "Collar",
+            "live": {
+              "wake.model": 2
+            }
+          },
+          {
+            "label": "Cells",
+            "live": {
+              "wake.model": 3
+            }
+          },
+          {
+            "label": "Combined",
+            "live": {
+              "wake.model": 4
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "rear",
+      "tool": "render",
+      "gate": true,
+      "after": [
+        "side"
+      ],
+      "args": {
+        "out": "rear.webp",
+        "size": "960x540",
+        "t": 2.48,
+        "cols": 2,
+        "live": {
+          "yaw": 0.73,
+          "azimuth": 1.76,
+          "zoom": 1.17,
+          "wake.opacity": 1.24,
+          "wake.width": 0.73
+        },
+        "sheet": [
+          {
+            "label": "Fibre",
+            "live": {
+              "wake.model": 1
+            }
+          },
+          {
+            "label": "Collar",
+            "live": {
+              "wake.model": 2
+            }
+          },
+          {
+            "label": "Cells",
+            "live": {
+              "wake.model": 3
+            }
+          },
+          {
+            "label": "Combined",
+            "live": {
+              "wake.model": 4
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "rim",
+      "tool": "render",
+      "gate": true,
+      "after": [
+        "rear"
+      ],
+      "args": {
+        "out": "rim.webp",
+        "size": "960x540",
+        "t": 2.48,
+        "cols": 2,
+        "live": {
+          "yaw": -0.36,
+          "azimuth": 2.37,
+          "zoom": 1.34,
+          "wake.opacity": 0.71,
+          "wake.width": 0.63
+        },
+        "sheet": [
+          {
+            "label": "Fibre",
+            "live": {
+              "wake.model": 1
+            }
+          },
+          {
+            "label": "Collar",
+            "live": {
+              "wake.model": 2
+            }
+          },
+          {
+            "label": "Cells",
+            "live": {
+              "wake.model": 3
+            }
+          },
+          {
+            "label": "Combined",
+            "live": {
+              "wake.model": 4
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "trail",
+      "tool": "trail",
+      "after": [
+        "rim"
+      ],
+      "args": {
+        "out": "trail.html",
+        "title": "Salt Maw · Turning the dust"
+      }
+    }
+  ]
+}

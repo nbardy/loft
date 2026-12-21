@@ -13,6 +13,7 @@ fn plume()->vec4f {return {{PLUME}}();}
 fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
 {{GRID}}
 {{VOLUME}}
+{{WAKE_SAMPLE}}
 {{NOISE}}
 {{DEPOSIT}}
 {{HILLS}}
@@ -35,6 +36,33 @@ fn stage_settings()->vec4f{return {{STAGE}}();}
 
 @vertex fn screen(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
     return vec4f(array(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3))[i],0,1);
+}
+// The aperture and ballistic front set the base and top of this fine
+// sheet. Its centreline bends downwind. Rotate the field into the sun
+// in the transverse plane, keeping the sky fill across its top.
+fn entrained(p:vec3f,t:f32,sun_dir:vec3f)->vec4f {
+    let second=diving() && t>6.4;
+    let age=t-select(1.08,6.71,second);
+    if age<=0. || age>=5.6 || p.y< -2. {return vec4f(0);}
+    let launch=select(21.4,15.1,second);
+    let cap=max(0.,age*(launch-4.905*age))+3.1;
+    if p.y>cap+4. {return vec4f(0);}
+    let origin=select(vec2f(0),BITE,second);
+    let drift={{WEATHER}}().xy*wind_time(age)*(.46+.041*p.y);
+    let rel=p.xz-origin-drift;
+    let r=6.48*(1.+.107*age);
+    if dot(rel,rel)>25.*r*r {return vec4f(0);}
+    let dir=sun_dir.xz/max(.01,length(sun_dir.xz));
+    let crosswind=vec2f(-dir.y,dir.x);
+    let z=(p.y+.84)/6.12;
+    let a=vec2f(-dot(dir,rel),dot(crosswind,rel))/r;
+    let stripe=sector(atan2(rel.y,rel.x+.00001));
+    let crest=cap*(.64+.36*stripe);
+    let gate=smoothstep(0.,.32,age)*(1.-smoothstep(2.77,5.51,age))
+        *(1.-smoothstep(.59*crest,crest+2.96,p.y));
+    let f=read_wake(vec3f(a,z));
+    let depth=mix(.122,.063,smoothstep(.65,3.26,age));
+    return gate*depth*f;
 }
 fn powder(p:vec3f,t:f32)->vec2f {
     let rise=smoothstep(.95,2.6,t);
@@ -321,11 +349,14 @@ fn impression(uv:vec2f,t:f32)->vec4f {
         let active_event=st.x>.5 && t>.94 && t<spray_end({{INTAKE}}().x)+.5;
         let shedding={{CAPTURE}}().y>0. && !diving() && st.x>.5 && frame.eye.w>10.9;
         let has_grains=clouds.x>0. && (shedding || (active_event && t<spray_end({{INTAKE}}().x)));
+        let flow={{FLOW}}();
+        let wrap=active_event && flow.x>=.5 && flow.y>0. && (t<6.68 || diving());
         let local=!diving() && has_grains && t>=7.03 && t<=select(10.84,12.44,{{INTAKE}}().x>0.);
         var steps=select(select(40u,72u,has_grains),116u,local);
         if have_low && !local {
             steps=max(steps,min(134u,u32(ceil(max(0.,end-begin)/1.7))));
         }
+        if wrap {steps=max(steps,min(232u,u32(ceil(max(0.,end-begin)/.86))));}
         let wide=max(0.,end-begin)/f32(steps);
         let centre=dot(vec3f(-31.5,6.11,1.1)-eye,ray);
         let near=clamp(centre-14.,begin,max(begin,end));
@@ -368,7 +399,7 @@ fn impression(uv:vec2f,t:f32)->vec4f {
                     let mist=.056*exp(-.061*loc.y*loc.y-.00113*dot(loc.xz,loc.xz));
                     haze.x=mist*(.61+.75*grain3(.24*loc));
                 }
-                if active_event {haze+=powder(loc,t)*mix(vec2f(1.),vec2f(.54,.083),clouds.x);}
+                if active_event && !wrap {haze+=powder(loc,t)*mix(vec2f(1.),vec2f(.54,.083),clouds.x);}
             }
             var low=vec3f(0);
             if have_low && loc.y<28. {low=low_field(loc);}
@@ -379,16 +410,23 @@ fn impression(uv:vec2f,t:f32)->vec4f {
                 suspended=clouds.x*airborne.xy;
                 beam=mix(1.,airborne.z,clouds.x);
             }
-            let extinction=haze.x+haze.y+suspended.x+low.x;
+            var fine=vec4f(0.);
+            if wrap {fine=entrained(loc,t,key());}
+            let extinction=haze.x+haze.y+suspended.x+low.x+fine.x;
             if extinction<.00001 {continue;}
             let amount=1.-exp(-extinction*step_m*st.z);
             let bright=vec3f(.94,.71,.46)+.08*sun;
             let umber=mix(vec3f(.52,.284,.145),vec3f(.93,.66,.36),saturate(.32+.046*loc.y+.026*loc.x));
-            let source=occluded*suspended.x+(illumination-occluded)*suspended.y;
+            let source=occluded*suspended.x+(illumination-occluded)*suspended.y
+                +fine.y*illumination+.44*fine.z*occluded+.54*fine.w*occluded;
             var inscatter=air_light((haze.x*bright+haze.y*umber+source)/extinction);
             if have_low {
                 let lit=low.y*beam+suspended.y+.59*(haze.x+haze.y);
                 inscatter=albedo*(ambient+direct*lit/extinction);
+                if wrap {
+                    let fill=vec3f(.164,.142,.126)*fine.z+vec3f(.085,.046,.021)*fine.w;
+                    inscatter+=(fill+albedo*(direct*fine.y*beam-ambient*fine.x))/extinction;
+                }
                 integrated+=tr*amount*vec3f(low.x,low.y*beam,low.x-low.y*beam)/extinction;
             }
             // Save the integral only as far as the transparent grains.
