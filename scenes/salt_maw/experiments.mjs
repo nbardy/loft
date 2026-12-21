@@ -1855,3 +1855,18 @@ prints([
  ['spindrift','Spray breaks through the saddle',{...rising73,...press73},'2736x2628',3.485,.0145],
  ['overhang','A single tip above the bank',{...throat70,sun:1.145,...press73},'3072x1932',5.981,.0052]
 ])
+
+const round74={flatten:0,chine:0,collar_m:0}
+const plain74={relief:0,plating:0,lamellae:0,weathering:0,neck_wear:0}
+const tests74=[
+ ['Portrait',{}],['Rest',{shorten:0}],['Round',round74],['Still',{sway:0}],['Plain',plain74],
+ ['Two axes',{chine:0}],['Three axes',{flatten:0}],['Flat collar',{collar_m:0}],['Straight seam',{twist:0}],['Light hip',{haunch:0}],
+ ['Soft section',{flatten:.024,chine:-.085}],['Other side',{twist:-.599}],['Forward roll',{twist:1.32}],['Other keel',{chine:.227}],['Wide bend',{shoulder:1.125}],
+ ['Soft impulse',{shorten:.061}],['Late impulse',{wave_phase:1}],['Early impulse',{wave_phase:-2.4}],['Slow beat',{wave_mps:6.42}],['Hard impulse',{shorten:.246}],
+ ['Resting round',{...round74,shorten:0}],['Resting plain',{...plain74,shorten:0}],['Slack round',{...round74,sway:0}],['Resting still',{sway:0,shorten:0}],
+ ['Unloaded',{...round74,...plain74,shorten:0,sway:0,haunch:0}]
+]
+const roots74=tests74.map(([name,p])=>[name,{...still73,...p},3.971])
+gates('rootmask',roots74,'840x865')
+logTables('rootproof',{...silhouette47},roots74.filter((_,i)=>[0,1,2,3,4,24].includes(i)).map(a=>[...a,'Shell ViewFrame BurrowSpine']),'840x865')
+plan('rootstock',roots74.map(([name,p,t])=>[name,{...p,channel:1},t]),'840x865')

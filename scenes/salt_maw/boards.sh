@@ -383,3 +383,4 @@ board sift 363 "How much should we see" "Keep the weight of the throw. From left
 board chaff 364 "How high the powder rises" "From top to bottom lift the curtain from seven metres to almost thirty. Each row gives a larger share to suspended dust. The right column softens the base of the animal." 4 812 835
 board stillair 365 "A still portrait in the moving air" "One instant from six angles. The pad keeps its deep red. The narrow strip on the right turns yellow under the key. The low spray falls behind the pale bank." 5 887 916
 board flurries 366 "The same light on a high throw" "Set the animal against a bright widening sheet. Cross the opening in five steps. The high curtain and the hook part ways in the fourth row." 5 842 808
+board rootstock 367 "What makes the sharp turn" "Change one influence at a time. Take away the contraction, the oval, the sideways sway and the plates. The inside corner softens but it survives all four changes." 5 840 865
