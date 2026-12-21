@@ -42,5 +42,10 @@ fn overlapFold(d:f32,u:f32,radius:f32,pressure:f32)->f32 {
     // fold leaves a hard groove across the stretched side of a joint.
     let k=radius*mix(.118+.483*(1.-c)*(1.-c),1.058,root);
     let h=max(k-abs(lip-under),0.)/k;
-    return min(under,lip)-.25*k*h*h;
+    let folded=min(under,lip)-.25*k*h*h;
+    // Another lip may use this field as its bed. Even far above this lip
+    // a hard cutoff used to put a step in the surface of the next one.
+    // Leave the crown and root intact and match d at all four limits.
+    let edge=max(max(d,-3.6*d),1.3*abs(u)-2.12*radius);
+    return mix(folded,d,smoothstep(1.52*radius,3.6*radius,edge));
 }

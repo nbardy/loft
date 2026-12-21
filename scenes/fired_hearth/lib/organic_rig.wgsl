@@ -202,7 +202,7 @@ fn steering(p:vec3f,base:vec2f,skin:f32,load:f32)->vec2f {
     let pitch=headPitch();
     let muzzle=headFrame(p,pitch);
     let anchor=headFrame(cheek+vec3f(.112,0,.029),-pitch);
-    let height=strideSettings().z*expressionSettings().z;
+    let height=neckDepth(strideSettings().z);
     let top=.028+.541*height*smoothstep(.338,1.,load);
     let belly=.071+.821*height*smoothstep(.474,.986,load);
     h=addPart(h,jawLine(p,skin,anchor,guide,0.,top,.036),12.);

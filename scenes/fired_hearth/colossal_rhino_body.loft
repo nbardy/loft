@@ -1,3 +1,5 @@
+use stdlib::motion::solve::{step_spring_exact}
+
 param pose_t: f = 0.0 in 0.0..1.0
 param show_scale_infantry: f = 1.0 in 0.0..1.0
 param hump_height: f = 6.5 in 6.0..7.0
@@ -10,6 +12,24 @@ pub fn proportions() -> v4 { v4(pose_t,show_scale_infantry,hump_height,horn_reac
 # The contact take uses 1.94. A travelling walk opens out to about 4.4.
 param stride_length: f = 1.94 in 1.94..4.5
 pub fn advance() -> f { stride_length }
+
+# Seconds since the start of a braking test, in the frame of the skull.
+# Hold the gait pose to isolate the loose skin. Zero bypasses the test.
+param brake_time: f = 0.0 in 0.0..2.0
+pub fn cheek_offset() -> f {
+  if brake_time <= 0.0 { return 0.0 }
+  # One underdamped mode. The roots are -4 ± 9i per second.
+  # Decelerate from walking speed over five frames at 24 Hz. Carry
+  # both position and velocity across the release, even on a seek.
+  let speed = sqrt(1.94 * stride_length)
+  let stop = 5.0 / 24.0
+  let w = sqrt(97.0)
+  let hz = w / 6.283185307
+  let ratio = 4.0 / w
+  let pushed = step_spring_exact(0.0,0.0,speed/stop,hz,ratio,min(stop,brake_time)*1s)
+  let free = step_spring_exact(pushed.x,pushed.y,0.0,hz,ratio,max(0.0,brake_time-stop)*1s)
+  free.x
+}
 
 # Forward wrist excursion (metres), toe rotation (radians), hide fold gain.
 param wrist_reach: f = 0.84 in 0.55..1.35

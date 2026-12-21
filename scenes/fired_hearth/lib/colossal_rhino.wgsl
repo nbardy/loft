@@ -212,7 +212,7 @@ fn leg(p:vec3f,fore:bool,phase:f32,relief:f32)->vec2f {
     let nearJoint=1.-smoothstep(.48,.87,length(v.xy));
     let bulk={{ANATOMY}}().x;
     let forearm=sweep(p,elbow,wrist,.666,.453);
-    let lower=sweep(p,wrist,heel,.464,.409);
+    var lower=sweep(p,wrist,heel,.464,.409);
     let up=normalize(elbow-wrist);
     let down=normalize(wrist-heel);
     // Measure closure in the solved pose. The inside of a folded knee
@@ -220,6 +220,13 @@ fn leg(p:vec3f,fore:bool,phase:f32,relief:f32)->vec2f {
     let bendLoad=smoothstep(.036,.789,1.-dot(up,down));
     let release=1.-bendLoad;
     let gain=relief*settings.z;
+    if !fore {
+        // The lower leg narrows below the hock, then meets the broad pad.
+        // Restrict the change to the span between the two joint centres.
+        let shaft=heel-wrist;
+        let at=saturate(dot(v,shaft)/dot(shaft,shaft));
+        lower+=(.047-.013*bulk)*16.*at*at*(1.-at)*(1.-at);
+    }
     var d=wristJoin(forearm,lower,inside*lift);
     if fore {
         // Sling the shoulder over the front of the planted column. The
@@ -268,7 +275,12 @@ fn leg(p:vec3f,fore:bool,phase:f32,relief:f32)->vec2f {
         let cap=egg(tilt(p-knee-vec3f(-.369,-.041,.443),.354),vec3f(.459,.432,.365));
         d=unite(d,cap,.262);
         // A sloping point of hock and a long Achilles share one heel.
-        let calcaneus=wrist+vec3f(.34,.194,-.043);
+        // Let the calf fill out above the hock as the knee closes.
+        let head=elbow+vec3f(.18,.363,.327);
+        let insertion=wrist+vec3f(-.153,.41,.237);
+        let calf=sweep(p,head,insertion,.336+.048*bulk,.209+.033*bendLoad);
+        d=unite(d,calf,.31);
+        let calcaneus=wrist+vec3f(.411,.234,-.043);
         let tendon=sweep(p,calcaneus,heel+vec3f(.146,.199,0),.214,.129);
         d=unite(d,tendon,.151);
     }
@@ -347,10 +359,32 @@ fn restPoint(q:vec3f)->vec3f {
 fn legPhase(q:vec3f,fore:bool)->f32 {
     return fract(controls().x+select(.49,.21,fore)+select(.5,0.,q.z>0.));
 }
+fn shoulderLoad(phase:f32)->f32 {return .5+.5*cos(6.2831853*(phase-.051));}
+// Read the base skin through the inverse of a local twist. In each
+// horizontal section the radius is unchanged. The angle depends on
+// radius and height alone, so this motion preserves volume. Both sides
+// stop short of the midline. Use the same map for the field and grain.
+fn restingCheek(p:vec3f)->vec3f {
+    if p.y<=2.12 || p.y>=4.74 || abs(p.x+2.91)>=1.5 {return p;}
+    let offset={{BRAKE}}();
+    if offset==0. {return p;}
+    let centre=vec2f(-2.91,1.17);
+    let scale=vec2f(1.5,1.12);
+    let q=(vec2f(p.x,abs(p.z))-centre)/scale;
+    let rr=dot(q,q);
+    if rr>=1. {return p;}
+    let slack=smoothstep(2.12,2.88,p.y)*(1.-smoothstep(3.64,4.74,p.y));
+    let angle=(offset/(scale.x*.525))*slack*(1.-smoothstep(.36,1.,rr));
+    let c=cos(angle);
+    let s=sin(angle);
+    let uv=centre+scale*vec2f(q.x*c+q.y*s,q.y*c-q.x*s);
+    return vec3f(uv.x,p.y,sign(p.z)*uv.y);
+}
+
 // Preserve the torso inverse warp above the elbow. Use the very same
 // centres and foot rotation as the distance evaluator below it.
-fn shoulderLoad(phase:f32)->f32 {return .5+.5*cos(6.2831853*(phase-.051));}
-fn hideChart(p:vec3f)->vec3f {
+fn hideChart(pos:vec3f)->vec3f {
+    let p=restingCheek(pos);
     var trunk=restPoint(p);
     // At full reach a toe crosses the old head cutoff. Finish the
     // limb chart first, then blend toward the jaw ahead of the toes.
@@ -407,7 +441,8 @@ fn mudBank(x:vec3f)->vec2f {
     return vec2f(coverage,exposure);
 }
 fn animal(q:vec3f)->vec2f {return bodyField(q,1.);}
-fn bodyField(q:vec3f,relief:f32)->vec2f {
+fn bodyField(pos:vec3f,relief:f32)->vec2f {
+    let q=restingCheek(pos);
     let rest=restPoint(q);
     let p=vec3f(rest.xy,abs(q.z));
     let phase=legPhase(q,true);
@@ -440,6 +475,32 @@ fn bodyField(q:vec3f,relief:f32)->vec2f {
     let hind=legPhase(q,false);
     let limb=leg(vec3f(q.xy,p.z),p.x<1.4,select(hind,phase,p.x<1.4),relief);
     d=unite(d,limb.x,.61);
+    // Carry the long plane of the thigh into the rump *after* the leg
+    // joins the trunk. The old hamstring swelled past the pelvic planes
+    // on every push-off. Only the upper part follows the point of hip.
+    let backLeg=legPose(false,hind);
+    if p.x>2.07 && p.y>1.82 {
+        let slide=backLeg.hip.x-4.09;
+        let y=p.y-4.06;
+        let rear=p.x-4.78-.239*bulk-.712*slide;
+        let taper=.141*y+.126*max(y,0.)*max(y,0.)-.793*min(y+.421,0.)*min(y+.421,0.);
+        let flat=.622*rear+.783*(p.z-1.574-.204*bulk)+taper;
+        let turn=.926*rear+.378*(p.z-2.133-.198*bulk)+.067*y-.58*min(y,0.)*min(y,0.);
+        let flankCut=-unite(-flat,-turn,.349);
+        // The muscle sweeps forward to the knee. Follow its solved angle
+        // for the break of light. Terminate above the exposed lower limb.
+        let run=backLeg.hip.xy-backLeg.elbow.xy;
+        let along=saturate(dot(p.xy-backLeg.elbow.xy,run)/dot(run,run));
+        let track=mix(backLeg.elbow.x,backLeg.hip.x,along)+.141+.138*along;
+        let curve=p.x-track+.168*sin(2.74*along-.186)+.063*(p.z-1.63);
+        let span=smoothstep(2.27,2.993,p.y)*(1.-smoothstep(4.038,4.887,p.y));
+        let belly=span*smoothstep(1.229,1.851,p.z);
+        let mark=(.068+.049*backLeg.lift)*exp(-3.766*curve*curve)
+            -.083*exp(-7.127*(curve-.524)*(curve-.524));
+        let plane=-unite(-d,-flankCut,.356)-belly*mark;
+        // The centre line has one sacrum and two different hip phases.
+        d=mix(d,plane,smoothstep(.133,.841,p.z)*smoothstep(2.24,3.07,p.y));
+    }
     var h=vec2f(d,limb.y);
     if p.x < -2.04 { h=head(headFrame(p,pitch),h); }
     let gain=relief*strideSettings().z;
@@ -455,7 +516,7 @@ fn bodyField(q:vec3f,relief:f32)->vec2f {
         let rise=p.y-3.72;
         // The leading stifle crowds the flank. Use the solved excursion
         // rather than making the far and near seams open together.
-        let knee=legPose(false,hind).elbow;
+        let knee=backLeg.elbow;
         let push=1.-smoothstep(3.365,3.947,knee.x);
         let drift=grain3(rest*vec3f(2.29,3.792,2.413))-.5;
         let bump=grain3(rest*8.31)-.5;
@@ -463,8 +524,9 @@ fn bodyField(q:vec3f,relief:f32)->vec2f {
             -.24*(knee.x-3.672)*(1.-smoothstep(-.39,1.08,rise))
             +.074*drift+.029*bump;
         let flank=smoothstep(.865,1.659,p.z)*smoothstep(1.869,3.134,p.y)*(1.-smoothstep(3.449,5.393,p.y));
-        let skirt=(.231+.07*drift+.029*sin(4.38*rise+1.93))*gain;
-        let frontThigh=drape(h.x,seam,skirt,flank,.342+.554*push);
+        let skirt=(.254+.07*drift+.029*sin(4.38*rise+1.93))*gain;
+        let fold=seam-.108*sin(1.831*rise+.092)-.042*sin(3.262*rise+2.41*push);
+        let frontThigh=drape(h.x,fold,skirt,flank,.371+.584*push);
         let split=seam+.332-.221*rise+.091*cos(4.*rise)+.03*bump;
         h.x=min(frontThigh,drape(h.x,split,skirt*.489,flank*smoothstep(-.493,.736,rise),.184+.367*push));
         let axilla=p.x+.383-.419*rise+.088*sin(4.31*rise-.43)+.192*compression+.094*drift+.029*bump;
@@ -478,29 +540,38 @@ fn bodyField(q:vec3f,relief:f32)->vec2f {
     }
     // Keep the attached residue thin enough to preserve the muscle planes.
     if h.y==0. && abs(h.x)<.12 && (q.y<1.61 || q.y>2.48) {
-        let x=hideChart(q);
+        let x=hideChart(pos);
         let deposit=mudBank(x);
         h.x-=relief*deposit.x*(.004+.006*grain3(x*14.7))*(1.-smoothstep(.06,.12,abs(h.x)));
     }
     // Sample the tail once on the centreline. Using the half-body
     // phase here would switch the tail pose as a ray crossed the spine.
-    let swing=sin(6.2831853*controls().x+.394);
+    let cycle=6.2831853*controls().x;
+    let swing=sin(cycle+.394);
+    let follow=sin(cycle-.417);
     let root=vec3f(4.692+.093*bulk,4.772,0);
     let dock=vec3f(5.389+.183*bulk,4.192,-.071*swing);
     let bend=vec3f(5.646+.19*bulk,3.244,-.221*swing);
-    let tip=vec3f(5.663+.181*bulk,2.446,-.436*swing);
+    let tip=vec3f(5.69+.181*bulk+.102*cos(cycle+.116),2.432+.084*follow*follow,-.474*follow);
     let tail=unite(sweep(q,root,dock,.214,.151),sweep(q,dock,bend,.147,.091),.168);
     h.x=unite(h.x,unite(tail,sweep(q,bend,tip,.093,.062),.09),.097);
-    let brush=tip+vec3f(-.047,-.283,-.112*swing);
-    let envelope=length(q-brush)-.55;
+    // A narrow hanging switch splits late into unequal, wind-bent hairs.
+    // They share a root. The outer ends travel past the shaft on reversal.
+    let brush=tip+vec3f(.046*cos(cycle-.186)-.022,-.159,-.066*follow);
+    let envelope=length(q-brush)-.629;
     if envelope>=h.x {return h;}
-    var tuft=sweep(q,tip,brush,.074,.106);
-    for(var i=-2;i<=2;i++){
-        let t=f32(i)*.5;
-        let part=brush+vec3f(.106*t,.036*t,.061*sin(t*7.3));
-        let lock=part+vec3f(.048*t-.066,-.318+.064*t*t+.037*sin(t*4.8),-.128*swing+.022*t);
-        let strand=min(sweep(q,tip,part,.038,.054),sweep(q,part,lock,.056,.009));
-        tuft=unite(tuft,strand,.031);
+    let trail=sin(cycle-.856);
+    let stem=brush+vec3f(.041*cos(cycle-.617)-.021,-.14,-.074*trail);
+    var tuft=sweep(q,tip,stem,.057,.082);
+    for(var i=-3;i<=3;i++){
+        let t=f32(i)/3.;
+        let seed=sin(18.82*t+3.73*t*t);
+        let part=stem+vec3f(.057*t,.046*seed,.052*sin(14.1*t+.56));
+        let end=part+vec3f(.051*t+.032*seed-.061+.061*cos(cycle-1.021),
+                           -.276+.083*t*t+.048*sin(19.*t+.74),
+                           -.107*trail+.056*seed);
+        let strand=min(sweep(q,brush,part,.039,.046),sweep(q,part,end,.044,.006));
+        tuft=unite(tuft,strand,.028);
     }
     // Slot four belongs to the timber deck and receives its grain.
     return addPart(h,tuft,14.);

@@ -2,7 +2,7 @@ use self::first_rank_sim::{clock_time}
 use self::colossal_rhino_procession::{procession}
 use self::colossal_rhino_materials::{daylight,inspection}
 use self::colossal_rhino_head::{expression}
-use self::colossal_rhino_body::{proportions,stride,advance,conformation}
+use self::colossal_rhino_body::{proportions,stride,advance,conformation,cheek_offset}
 use self::colossal_rhino_deck::{mount_origin,rig_shape}
 use stdlib::engines::creature_film::{creature_present}
 use stdlib::lighting::gtao_gi::{gtao_gi}
@@ -34,7 +34,7 @@ pub schedule turnaround(shape,deck,gait,rig_shape,expression,daylight,procession
       rank: if engaged { "first_rank_visible.wgsl" } else { "colossal_rhino_procession.wgsl" },
       clock: if engaged { clock_time } else { "" },
       face: "colossal_rhino_head.wgsl",expression: expression,
-      rig_shape: rig_shape,gait: gait,anatomy: conformation, advance: advance,joint: flexion_joint_join,plane: chisel_plane,
+      rig_shape: rig_shape,gait: gait,anatomy: conformation, advance: advance, brake: cheek_offset,joint: flexion_joint_join,plane: chisel_plane,
       pleats: "../../stdlib/sdf/dermal_pleat.wgsl",shape: shape,deck: deck,body: "lib/colossal_rhino.wgsl",rig: "lib/organic_rig.wgsl",
       noise_src: "../../stdlib/noise/value3.wgsl",dermis: "../../stdlib/materials/stretching_dermis.wgsl",
       engine: "../../stdlib/engines/creature_shadow.wgsl")
@@ -51,7 +51,7 @@ pub schedule turnaround(shape,deck,gait,rig_shape,expression,daylight,procession
       rank: if engaged { "first_rank_visible.wgsl" } else { "colossal_rhino_procession.wgsl" },
       clock: if engaged { clock_time } else { "" },
       face: "colossal_rhino_head.wgsl",expression: expression,
-      rig_shape: rig_shape,gait: gait,anatomy: conformation, advance: advance,joint: flexion_joint_join,plane: chisel_plane,
+      rig_shape: rig_shape,gait: gait,anatomy: conformation, advance: advance, brake: cheek_offset,joint: flexion_joint_join,plane: chisel_plane,
       pleats: "../../stdlib/sdf/dermal_pleat.wgsl",shape: shape,deck: deck,body: "lib/colossal_rhino.wgsl",rig: "lib/organic_rig.wgsl",
       rays: rays,inspection: inspection,daylight: daylight,air: "colossal_rhino_air.wgsl",finish: "colossal_rhino_materials.wgsl",
       silt: "../../stdlib/materials/dry_dermis.wgsl",noise_src: "../../stdlib/noise/value3.wgsl",

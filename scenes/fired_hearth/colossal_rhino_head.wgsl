@@ -64,7 +64,10 @@ fn drape(d:f32,u:f32,radius:f32,extent:f32,load:f32)->f32 {
     let pressure=load*smoothstep(.04,.942,t);
     let cushion=1.-smoothstep(.05,3.16,abs(u/radius-.438));
     let support=d-.391*radius*t*cushion*(.61+.39*pressure);
-    return overlapFold(support,u,radius*t,pressure);
+    let folded=overlapFold(support,u,radius*t,pressure);
+    // The broad cushion outlives the lip at the end of a seam. Fade it
+    // into the bed before the early return, too.
+    return mix(folded,d,smoothstep(2.21*radius,4.*radius,max(d,-4.*d)));
 }
 
 // The pair of rolls shares a finite span of loose skin. Let the last
