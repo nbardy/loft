@@ -146,13 +146,6 @@ fn instruments(q:vec3f,base:vec2f)->vec2f {
 fn tiller() -> vec3f {return vec3f(-.901,6.93,.769);}
 fn tillerBend()->vec3f {return tiller()+vec3f(-.829*rigShape().z,.136,.141);}
 fn tillerTip()->vec3f {return tiller()+vec3f(-1.05*rigShape().z,.647,.12);}
-fn reinRing()->vec3f {
-    // The fifth joint of the six-segment horn is a point on the actual sweep.
-    let t=5./6.;
-    let a=mix(tiller(),tillerBend(),t);
-    let b=mix(tillerBend(),tillerTip(),t);
-    return mix(a,b,t);
-}
 fn steering(p:vec3f,base:vec2f)->vec2f {
     let cheek=vec3f(-4.76,3.04,1.134);
     let collar=vec3f(-5.48,4.09,.749);
@@ -163,13 +156,9 @@ fn steering(p:vec3f,base:vec2f)->vec2f {
     var h=base;
     // The hand lever and the outboard bow share the same pivot.
     h=addPart(h,bow(p,pivot,vec3f(-.22,6.545,1.34),grip,.145,.092),4.);
-    let tip=tillerTip();
-    h=addPart(h,bow(p,grip,tillerBend(),tip,.114,.019),1.);
-    if carriesRider {
-        let ring=reinRing();
-        let wrap=normalize(tip-ring)*.071;
-        h=addPart(h,binding(p,ring-wrap,ring+wrap,.052),12.);
-        h=addPart(h,sweep(p,ring-.24*wrap,ring+.24*wrap,.072,.072),7.);
+    // The mounted view solves the loaded horn and cable together.
+    if !carriesRider {
+        h=addPart(h,bow(p,grip,tillerBend(),tillerTip(),.114,.019),1.);
     }
     h=addPart(h,binding(p,grip,grip+vec3f(-.288,.078,.033),.113),12.);
     h=addPart(h,bow(p,pivot,vec3f(-.96,4.71,2.42),guide,.128,.107),4.);

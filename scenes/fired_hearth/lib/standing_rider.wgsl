@@ -131,7 +131,50 @@ fn badgeFrame(k:Ride,side:f32)->mat3x3f {
     return mat3x3f(u,cross(axis,u),axis);
 }
 
-fn reinArm(p:vec3f,k:Ride,side:f32,base:vec2f)->vec2f {
+fn reinRing(tip:vec3f)->vec3f {
+    // The fifth joint of the six-segment horn is a point on the actual sweep.
+    let t=5./6.;
+    let a=mix(tiller(),tillerBend(),t);
+    let b=mix(tillerBend(),tip,t);
+    return mix(a,b,t);
+}
+
+// A spring tip takes up tension. Move it aft until the ring is within
+// one paid-out line length of the fist. The quadratic gives the ring
+// (5/6)^2 of the tip travel. Working in metres keeps the deck roll exact.
+fn loadedTip(knot:vec3f,paid:f32)->vec3f {
+    let tip=tillerTip();
+    let ring=reinRing(tip);
+    let rest=riderSpace(ring);
+    let aft=normalize(riderSpace(ring+vec3f(1,0,0))-rest);
+    let chord=(knot-rest)*commanderScale;
+    let along=dot(chord,aft);
+    let across=chord-along*aft;
+    let gap=along-sqrt(max(0.,paid*paid-dot(across,across)));
+    let flex=.5*(gap+sqrt(gap*gap+.0015*.0015));
+    return tip+vec3f(1.44*flex,0,0);
+}
+// Match the six actual straight spans of bow(). A perpendicular sag h
+// puts 5h/9, 3h/9 and h/9 of drop on the first three spans. Solve their
+// arc length for y=(2h/3d)^2, then double h for the Bezier control point.
+fn ropeMiddle(a:vec3f,b:vec3f,paid:f32)->vec3f {
+    let d=distance(a,b);
+    let axis=(b-a)/d;
+    let down=normalize(axis*axis.y-vec3f(0,1,0));
+    let goal=3.*paid/(commanderScale*d);
+    let slopes=vec3f(1,9,25);
+    var y=max(0.,2.*(goal-3.)/35.);
+    for(var i=0;i<2;i++){
+        let spans=sqrt(1.+slopes*y);
+        y=max(0.,y+2.*(goal-dot(spans,vec3f(1)))/dot(slopes,1./spans));
+    }
+    return .5*(a+b)+3.*d*sqrt(y)*down;
+}
+
+struct Grip {
+    shoulder:vec3f, elbow:vec3f, wrist:vec3f, hand:mat3x3f, centre:vec3f, knot:vec3f,
+}
+fn gripPose(k:Ride,side:f32)->Grip {
     let near=side>0.;
     let shoulder=shoulderOn(k,side);
     let handDir=select(vec3f(-.515,-1.354,.89),vec3f(.123,-.124+.467*k.load,1.),near);
@@ -146,15 +189,22 @@ fn reinArm(p:vec3f,k:Ride,side:f32,base:vec2f)->vec2f {
     // Flexed digits close over a short spindle. The bit end, ferrule and
     // sinew all use its endpoint, including when the platform rolls.
     let grip=wrist+hand*vec3f(-.046,-.087,0);
-    let end=grip+rod*.091*side;
-    // The near rope uses the raised horn. The return line runs low to
-    // the far pivot so the two grips read separately from the flank.
-    let anchor=riderSpace(select(tiller(),reinRing(),near)*vec3f(1,1,side));
-    let middle=.5*(end+anchor)-vec3f(0,select(.419,.116-.114*k.load,near),0);
+    return Grip(shoulder,elbow,wrist,hand,grip,grip+rod*.091*side);
+}
+fn reinArm(p:vec3f,k:Ride,side:f32,arm:Grip,anchor:vec3f,paid:f32,base:vec2f)->vec2f {
+    let near=side>0.;
+    let shoulder=arm.shoulder;
+    let elbow=arm.elbow;
+    let wrist=arm.wrist;
+    let hand=arm.hand;
+    let rod=hand[2];
+    let grip=arm.centre;
+    let end=arm.knot;
+    let middle=ropeMiddle(end,anchor,paid);
     var h=addPart(base,bow(p,end,middle,anchor,.0125,.0175),12.);
     h=addPart(h,sweep(p,grip-.113*rod,grip+.113*rod,.022,.022),9.);
     h=addPart(h,length(p-end)-.038,8.);
-    h=addPart(h,sweep(p,end,mix(end,anchor,.083),.025,.022),12.);
+    h=addPart(h,sweep(p,end,mix(end,mix(middle,anchor,1./11.),.15),.025,.022),12.);
     let handBox=length(p-wrist)-.238;
     if handBox<.04 {
         let paw=lionHand(transpose(hand)*(p-wrist),.99);
@@ -220,7 +270,21 @@ fn mountedField(q:vec3f)->vec2f {
     for(var i=0;i<2;i++){
         let side=2.*f32(i)-1.;
         a=plantedLeg(p,k,side,a);
-        a=reinArm(p,k,side,a);
+        let arm=gripPose(k,side);
+        // Rigging is cut to the configured lever size, never to the stride.
+        let near=side>0.;
+        let paid=select(2.075,2.49+.94*(rigShape().z-1.16),near);
+        let tip=select(tillerTip(),loadedTip(arm.knot,paid),near);
+        let ring=reinRing(tip);
+        let mirror=vec3f(1,1,side);
+        let wood=q*mirror;
+        let wrap=normalize(tip-ring)*.071;
+        h=addPart(h,bow(wood,tiller(),tillerBend(),tip,.114,.019),1.);
+        h=addPart(h,binding(wood,ring-wrap,ring+wrap,.052),12.);
+        h=addPart(h,sweep(wood,ring-.24*wrap,ring+.24*wrap,.072,.072),7.);
+        // The return line stays low on the opposite pivot.
+        let anchor=riderSpace(select(tiller(),ring,near)*mirror);
+        a=reinArm(p,k,side,arm,anchor,paid,a);
     }
     a=wakeCloth(p,k,a);
     let box=block(transpose(k.skull)*(p-k.crown)+vec3f(0,.141,.061),vec3f(.351,.536,.41),.033);
