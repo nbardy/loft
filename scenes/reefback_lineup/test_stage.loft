@@ -1,0 +1,203 @@
+# Standalone Meta Render Engine harness for the lineup's dance rig and stage (stage_ocean_dance_rig study).
+#
+# Five stand-in dancers (a Reefback-proportioned carapace, a crusher on +z, a cutter on -z, eight planted legs, eyes on
+# stalks) read every channel of dance_rig.loft, so the choreography, formations and attacks can be checked before
+# the five crab modules land; the sea, its slam rings and crowns, the five thrown sloops and the sunset are the
+# real stage of ocean_stage.loft. Swap `StageCrab` for the crab kinds in main.loft; nothing else changes.
+#
+#   loft check scenes/reefback_lineup/test_stage.loft
+#   param sim_time pins the clock (seconds into the 32 s loop) for stills.
+use self::dance_rig::{member_pos_xz, member_pose_y, member_lean_z, member_roll, member_yaw, member_claw_lift, member_claw_out, member_small_lift, member_click_phase, slam_since}
+use self::ocean_stage::{ocean_sdf, ocean_mat, sailboat_sdf, sailboat_mat, boat_at, stage_sun_sky}
+use stdlib::sdf::solid::{sphere, capsule, ellipsoid, box_sdf}
+use stdlib::materials::chitin::{wet}
+use stdlib::materials::bsdf::{lambert, ggx}
+
+space World
+
+param sim_time: f = -1.0 in -1.0..32.0
+fn stage_t() -> f = if sim_time >= 0.0 { sim_time } else { time }
+
+# ---- the stand-in dancer, in crab axes (x forward, y up from still water, z its right) ----
+# Into the crab's ground frame: its place and its turn to the right.
+fn ground_q(p: p3@World, at: v2, yaw: f) -> p3@World {
+  let r = [p.x - at.x, p.y, p.z - at.y]
+  [r.x * cos(yaw) + r.z * sin(yaw), r.y, r.z * cos(yaw) - r.x * sin(yaw)]@World
+}
+# Into the body frame: riding 1.35 + pose_y, swayed lean_z onto its right, rolled `roll` (right flank down).
+fn body_q(g: p3@World, pose_y: f, lean_z: f, roll: f) -> p3@World {
+  let d = [g.x, g.y - 1.35 - pose_y, g.z - lean_z]
+  [d.x, d.y * cos(roll) + d.z * sin(roll), d.z * cos(roll) - d.y * sin(roll)]@World
+}
+# A body point back into the ground frame.
+fn body_to_ground(b: rgb, pose_y: f, lean_z: f, roll: f) -> p3@World {
+  [b.x, b.y * cos(roll) - b.z * sin(roll) + 1.35 + pose_y, b.y * sin(roll) + b.z * cos(roll) + lean_z]@World
+}
+# Planted feet (numbers.ts legFeet at floor -1.7) and roots (legRoots x, at the carapace rim).
+fn foot_g(j: u, s: f) -> p3@World {
+  var f = [-2.6, 9.0]
+  f = select(f, [0.8, 9.9], j == 2u)
+  f = select(f, [4.0, 9.6], j == 1u)
+  f = select(f, [6.8, 8.2], j == 0u)
+  [f.x, -1.7, s * f.y]@World
+}
+
+fn dancer_sdf(g: p3@World, b: p3@World, pose_y: f, lean_z: f, roll: f, claw_lift: f, claw_out: f, small_lift: f, click: f) -> f {
+  # Carapace: tail -1.6 to nose 5.0, half-width 4.1, half-height 1.25 (numbers.ts carapace).
+  var d = ellipsoid(b - [1.7, 0.0, 0.0]@World, [3.3, 1.25, 4.1])
+  # Eyes on stalks (stalk 2.4, eye 0.3 scaled up to read from the group's distance).
+  for e in 0..2 {
+    let s = select(-1.0, 1.0, e == 1u)
+    let base = [4.4, 0.7, s * 0.9]@World
+    let eye = [4.9, 2.9, s * 1.25]@World
+    d = min(d, min(capsule(b, base, eye, 0.16), sphere(b - eye, 0.45)))
+  }
+  # Claws: shoulders at (carapace.to - 1.1, -0.1, +-0.55 width); rest wrists ahead and out; the channels add
+  # their offsets in arm spans (4.9). The crusher is 1.4 the cutter.
+  let span = 4.9
+  let sh = [3.9, -0.1, 2.255]@World
+  let wr = sh + [2.6, -0.4, 1.4] + [0.0, claw_lift, claw_out] * span
+  let el = mix(sh, wr, 0.5) + [-0.4, 0.9, 1.1]
+  d = min(d, min(capsule(b, sh, el, 0.55), capsule(b, el, wr, 0.5)))
+  d = min(d, ellipsoid(b - (wr + [1.1, 0.0, 0.0]), [1.5, 0.95, 0.8]))
+  let gape = 0.8 * clamp(1.0 - click, 0.0, 2.0)
+  d = min(d, capsule(b, wr + [2.3, 0.35, 0.0], wr + [4.0, 0.35 + gape, 0.0], 0.32))
+  d = min(d, capsule(b, wr + [2.3, -0.35, 0.0], wr + [3.7, -0.4 - 0.3 * gape, 0.0], 0.28))
+  let shl = [3.9, -0.1, -2.255]@World
+  let wl = shl + [2.4, -0.5, -1.0] + [0.0, small_lift, 0.0] * span
+  let ell = mix(shl, wl, 0.5) + [-0.3, 0.7, -0.8]
+  d = min(d, min(capsule(b, shl, ell, 0.4), capsule(b, ell, wl, 0.36)))
+  d = min(d, ellipsoid(b - (wl + [0.8, 0.0, 0.0]), [1.05, 0.65, 0.55]))
+  d = min(d, capsule(b, wl + [1.6, 0.2, 0.0], wl + [2.8, 0.25, 0.0], 0.22))
+  # Eight legs: roots on the rim ride with the body; feet stay planted in the ground frame.
+  for i in 0..8 {
+    let s = select(-1.0, 1.0, i >= 4u)
+    let j = i % 4u
+    let root = body_to_ground([3.2 - 1.2 * f32(j), -0.3, s * 3.3], pose_y, lean_z, roll)
+    let foot = foot_g(j, s)
+    let knee = mix(root, foot, 0.45) + [0.0, 2.6, 0.0]
+    d = min(d, min(capsule(g, root, knee, 0.42), capsule(g, knee, foot, 0.3)))
+  }
+  d
+}
+
+kind StageCrab @World (member: f, cx: f, cz: f, hx: f, hz: f) {
+  bound(high) =
+    if high { [cx + hx, 15.0, cz + hz]@World }
+    else    { [cx - hx, -2.2, cz - hz]@World }
+
+  trace(p) {
+    let t = stage_t()
+    let m = u32(member + 0.5)
+    let at = member_pos_xz(m, t)
+    let pose_y = member_pose_y(m, t)
+    let lean_z = member_lean_z(m, t)
+    let roll = member_roll(m, t)
+    # ground_q and body_q as map stages (loft_rot_y / loft_rot_x are the same rotations), which the prover knows
+    # are isometries; written out, it bounded them at 9.
+    map ground = p |> move([-at.x, 0.0, -at.y]) |> rot_y(member_yaw(m, t))
+    map body = ground.p |> move([0.0, -1.35 - pose_y, -lean_z]) |> rot_x(roll)
+    let gq = coords(ground.p)
+    let bq = coords(body.p)
+    let d = dancer_sdf([gq.x, gq.y, gq.z]@World, [bq.x, bq.y, bq.z]@World, pose_y, lean_z, roll, member_claw_lift(m, t), member_claw_out(m, t), member_small_lift(m, t), member_click_phase(m, t))
+    max(d, box_sdf(p - [cx, 6.4, cz]@World, [hx, 8.6, hz]))
+  }
+
+  material(p, n) {
+    let t = stage_t()
+    let m = u32(member + 0.5)
+    let g = ground_q(p, member_pos_xz(m, t), member_yaw(m, t))
+    let b = body_q(g, member_pose_y(m, t), member_lean_z(m, t), member_roll(m, t))
+    # n.ink per member: fiddler.brick, lacquer (mask), coral (islander), brick (bruiser), thorn (stilt); the
+    # great claw in each crab's accent (fiddler.accent, shrine, coralDeep, brickDark, straw).
+    var body = [0.34, 0.14, 0.14]
+    var claw = [0.78, 0.22, 0.12]
+    body = select(body, [0.14, 0.10, 0.12], member > 0.5)
+    claw = select(claw, [0.80, 0.16, 0.10], member > 0.5)
+    body = select(body, [0.86, 0.56, 0.46], member > 1.5)
+    claw = select(claw, [0.80, 0.33, 0.27], member > 1.5)
+    body = select(body, [0.66, 0.22, 0.13], member > 2.5)
+    claw = select(claw, [0.42, 0.12, 0.09], member > 2.5)
+    body = select(body, [0.34, 0.31, 0.20], member > 3.5)
+    claw = select(claw, [0.86, 0.79, 0.58], member > 3.5)
+    let is_claw = select(0.0, 1.0, b.x > 5.2 && abs(b.z) > 2.0)
+    let is_eye = select(0.0, 1.0, b.y > 2.4 && b.x > 4.3)
+    let col = mix(mix(body, claw, is_claw), [0.93, 0.88, 0.75], is_eye)
+    wet(col, 0.35, 0.8, rgb(0.0))
+  }
+}
+
+kind StageSea @World (radius: f) {
+  trace(p) {
+    let t = stage_t()
+    max(ocean_sdf(p, t, slam_since(t)), box_sdf(p - [0.0, 1.9, 0.0]@World, [radius, 3.6, radius]))
+  }
+  material(p, n) {
+    let t = stage_t()
+    ocean_mat(p, n, t, slam_since(t))
+  }
+}
+
+# Into the boat's own axes: its origin, its keel bearing (-0.26), its tumble about its beam.
+fn boat_q(p: p3@World, b: v4) -> rgb {
+  let r = [p.x - b.x, p.y - b.y, p.z - b.z]
+  let x = r.x * 0.9664 - r.z * 0.2571
+  let z = r.x * 0.2571 + r.z * 0.9664
+  [x * cos(b.w) + r.y * sin(b.w), r.y * cos(b.w) - x * sin(b.w), z]
+}
+
+kind StageBoat @World (member: f, cx: f, cz: f) {
+  bound(high) =
+    if high { [cx + 22.0, 34.0, cz + 11.0]@World }
+    else    { [cx - 26.0, -1.6, cz - 11.0]@World }
+
+  trace(p) {
+    let t = stage_t()
+    let b = boat_at(u32(member + 0.5), t)
+    # boat_q as map stages: to its origin, its keel bearing, its tumble.
+    map boat = p |> move([-b.x, -b.y, -b.z]) |> rot_y(-0.26) |> rot_z(b.w)
+    let q = coords(boat.p)
+    max(sailboat_sdf(q, t), box_sdf(p - [cx - 2.0, 16.2, cz]@World, [24.0, 17.8, 11.0]))
+  }
+  material(p, n) {
+    let t = stage_t()
+    sailboat_mat(boat_q(p, boat_at(u32(member + 0.5), t)), n)
+  }
+}
+
+world StageWorld { things: [StageSea, StageCrab, StageBoat] }
+world StageCasters { things: [StageCrab, StageBoat] }
+
+# One camera per program: GROUP.wide.V (raised(0, 3, 20, 34, 15, 0.8)). The other verification views are
+# dance_rig.loft's `stage_camera(shot, t)`: 2 GROUP.wide.line (the slam), 4 lineClose (the throw), 0 the edit; the
+# CPU twin (preview_stage.py) renders all four panels from the same functions.
+camera StageV {
+  eye: [34.0, 20.0, 3.0]@World,
+  at:  [24.341, 17.412, 3.0]@World,
+  fov: 0.8rad
+}
+
+build {
+  # The low sun behind the group (engravingSunset) and the sunset sky's ends as the quadrature's sky.
+  emit Sun(dir: dir([-0.95, 0.3, 0.05]@World), color: [2.9, 1.75, 0.95])
+  emit Sky(zenith: [0.16, 0.18, 0.40], horizon: [0.95, 0.66, 0.34])
+  emit StageSea(radius: 420.0)
+  # Each dancer's box covers every place its member stands in the loop (V, line, diagonal, diagonalLeft, its solo)
+  # plus its reach: 7 behind, 15 ahead (the slam's claw), 13 to each side.
+  emit StageCrab(member: 0.0, cx: 0.0, cz: 24.0, hx: 23.0, hz: 19.0)
+  emit StageCrab(member: 1.0, cx: 1.0, cz: 12.0, hx: 16.0, hz: 16.0)
+  emit StageCrab(member: 2.0, cx: -2.0, cz: 2.0, hx: 17.0, hz: 15.0)
+  emit StageCrab(member: 3.0, cx: -6.0, cz: -9.0, hx: 23.0, hz: 17.0)
+  emit StageCrab(member: 4.0, cx: -12.0, cz: -20.0, hx: 23.0, hz: 19.0)
+  # Each thrown sloop's box covers its lane in the line: home 12.6 ahead, the arc over the back, FAN[k] behind.
+  emit StageBoat(member: 0.0, cx: -8.0, cz: 26.0)
+  emit StageBoat(member: 1.0, cx: -2.0, cz: 13.0)
+  emit StageBoat(member: 2.0, cx: 0.0, cz: 0.0)
+  emit StageBoat(member: 3.0, cx: -2.0, cz: -13.0)
+  emit StageBoat(member: 4.0, cx: -8.0, cz: -26.0)
+}
+
+schedule Main {
+  use_camera(StageV)
+  stage_sun_sky(StageWorld, StageCasters, shadow_size: 2048)
+}
