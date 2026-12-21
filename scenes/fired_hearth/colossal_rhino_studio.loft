@@ -1,3 +1,4 @@
+use self::first_rank_sim::{clock_time}
 use self::colossal_rhino_procession::{procession}
 use self::colossal_rhino_materials::{daylight,inspection}
 use self::colossal_rhino_head::{expression}
@@ -20,8 +21,8 @@ param rein_load: f = 1.0 in 0.0..1.0
 param sand_haze: f = 0.88 in 0.0..1.0
 fn ride_controls() -> v2 { [rein_load,sand_haze] }
 
-pub schedule turnaround(shape,deck,gait,rig_shape,expression,daylight,procession,inspection,mounted=false) {
-  pass cast_hide reads [FrameUniform] writes [ShadowMap] {
+pub schedule turnaround(shape,deck,gait,rig_shape,expression,daylight,procession,inspection,mounted=false,engaged=false,..actors) {
+  pass cast_hide reads [FrameUniform,actors] writes [ShadowMap] {
     draw("colossal_rhino_cast.wgsl","lightScreen","castLight",vertices: 3,cull: none,
       ridden: if mounted { 1 } else { 0 },field: if mounted { "mountedField" } else { "rhinoField" },
       rider: if mounted { "lib/standing_rider.wgsl" } else { "" },
@@ -29,14 +30,16 @@ pub schedule turnaround(shape,deck,gait,rig_shape,expression,daylight,procession
       locks: if mounted { "../../stdlib/sdf/tapered_lock.wgsl" } else { "" },
       paws: if mounted { "lib/lion_paws.wgsl" } else { "" },hands: if mounted { "lib/lion_hands.wgsl" } else { "" },
       mane: if mounted { "lib/lion_mane.wgsl" } else { "" },skull: if mounted { "lib/lion_head.wgsl" } else { "" },
-      procession: procession,rank: "colossal_rhino_procession.wgsl",
+      procession: procession,rank_head: "lib/rank_face.wgsl",
+      rank: if engaged { "first_rank_visible.wgsl" } else { "colossal_rhino_procession.wgsl" },
+      clock: if engaged { clock_time } else { "" },
       face: "colossal_rhino_head.wgsl",expression: expression,
       rig_shape: rig_shape,gait: gait,joint: flexion_joint_join,plane: chisel_plane,
       pleats: "../../stdlib/sdf/dermal_pleat.wgsl",shape: shape,deck: deck,body: "lib/colossal_rhino.wgsl",rig: "lib/organic_rig.wgsl",
       noise_src: "../../stdlib/noise/value3.wgsl",dermis: "../../stdlib/materials/stretching_dermis.wgsl",
       engine: "../../stdlib/engines/creature_shadow.wgsl")
   }
-  pass sculpt reads [FrameUniform, ShadowMap] writes [ColorHdr, Vis64, DepthBuf] {
+  pass sculpt reads [FrameUniform,ShadowMap,actors] writes [ColorHdr, Vis64, DepthBuf] {
     draw("colossal_rhino_look.wgsl","screen","trace_creature",vertices: 3,cull: none,blend: opaque,
       ridden: if mounted { 1 } else { 0 },field: if mounted { "mountedField" } else { "rhinoField" },
       rider: if mounted { "lib/standing_rider.wgsl" } else { "" },
@@ -44,7 +47,9 @@ pub schedule turnaround(shape,deck,gait,rig_shape,expression,daylight,procession
       locks: if mounted { "../../stdlib/sdf/tapered_lock.wgsl" } else { "" },
       paws: if mounted { "lib/lion_paws.wgsl" } else { "" },hands: if mounted { "lib/lion_hands.wgsl" } else { "" },
       mane: if mounted { "lib/lion_mane.wgsl" } else { "" },skull: if mounted { "lib/lion_head.wgsl" } else { "" },
-      procession: procession,rank: "colossal_rhino_procession.wgsl",
+      procession: procession,rank_head: "lib/rank_face.wgsl",
+      rank: if engaged { "first_rank_visible.wgsl" } else { "colossal_rhino_procession.wgsl" },
+      clock: if engaged { clock_time } else { "" },
       face: "colossal_rhino_head.wgsl",expression: expression,
       rig_shape: rig_shape,gait: gait,joint: flexion_joint_join,plane: chisel_plane,
       pleats: "../../stdlib/sdf/dermal_pleat.wgsl",shape: shape,deck: deck,body: "lib/colossal_rhino.wgsl",rig: "lib/organic_rig.wgsl",
@@ -95,13 +100,18 @@ pub build fn rider_bounds() {
   emit Extent(at:[1.51,8.97,-3.88]@World)
   emit Extent(at:[-1.51,8.97,1.67]@World)
 }
-pub schedule photograph(angle,mounted=false,shadow_size=2048,present=creature_present) {
+pub schedule photograph(angle,mounted=false,shadow_size=2048,present=creature_present,engaged=false) {
   cull_indirect(Core)
   render_bundle(Vis64) { draw_indirect(Core) }
   find_shadow_map(Core,Extent,size: shadow_size)
   tile_classify(Vis64,tile: 8)
   shade_tiles(Vis64,light: sun_sky,sun: [0.78*sin(angle),0.57,0.78*cos(angle)])
-  turnaround(proportions,mount_origin,stride,rig_shape,expression,daylight,procession,inspection,mounted)
+  # Only the contact shot binds the live pose to the two tracing passes.
+  build if engaged {
+    turnaround(proportions,mount_origin,stride,rig_shape,expression,daylight,procession,inspection,mounted,true,RagdollNodes)
+  } else {
+    turnaround(proportions,mount_origin,stride,rig_shape,expression,daylight,procession,inspection,mounted)
+  }
   gtao_gi(0.72,0.69,0.25,neighbor_weight: 0.23)
   present(1.0)
 }

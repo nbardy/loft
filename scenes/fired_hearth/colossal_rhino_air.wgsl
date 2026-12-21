@@ -38,8 +38,8 @@ fn dustLight(col:vec3f,ro:vec3f,rd:vec3f,l:vec3f,t:f32,cfg:vec4f)->vec3f {
         let off=vec2f(p.x,abs(p.z))-j.heel.xz;
         let q=(off-vec2f(.35+p.y,0))*vec2f(.51,.83);
         var cloud=exp(-dot(q,q))*(1.-.44*j.lift);
-        if controls().y>.5 && p.z<0. {
-            for(var k=0u;k<4u;k++){
+        if controls().y>.5 && rankDust(p) {
+            for(var k=0u;k<rankCount;k++){
                 let w=(p.xz-rankOrigin(k).xz-vec2f(.43+p.y,0))*vec2f(.85,1.32);
                 cloud+=1.09*exp(-dot(w,w)-.94*p.y);
             }

@@ -1,3 +1,6 @@
+fn controls()->vec4f {return {{SHAPE}}();}
+const rankCount=4u;
+fn rankDust(p:vec3f)->bool {return p.z<0.;}
 fn shieldCentre(walk:f32)->vec3f {
     return vec3f(-.229+.067*walk,1.014+.06*walk,.397);
 }
@@ -40,21 +43,7 @@ fn legionary(p:vec3f,i:u32,h:vec2f)->vec2f {
     let head=tilt(q-vec3f(-.058,1.623,0),-.082+.096*walk);
     let sash=tilt(q-vec3f(.008,1.252,0),-.49);
     hit=addPart(hit,block(sash,vec3f(.058,.278,.229),.044),7.);
-    let r=vec3f(head.xy,abs(head.z));
-    let mane=egg(head-vec3f(.069,-.014,0),vec3f(.184,.232,.182));
-    for(var k=0;k<4;k++){
-        let u=f32(k);
-        let lock=sweep(r,vec3f(-.031+.062*u,.095-.022*u,.125),
-            vec3f(.062+.079*u,-.193+.033*u,.181-.023*u),.081,.011);
-        hit=addPart(hit,lock,select(11.,9.,k==2));
-    }
-    let beard=sweep(r,vec3f(-.022,.016,.108),vec3f(.055,-.223,.162),.092,.021);
-    hit=addPart(hit,min(mane,beard),select(11.,9.,i==2u));
-    hit=addPart(hit,egg(head-vec3f(-.076,.013,0),vec3f(.137,.147,.141)),9.);
-    hit=addPart(hit,egg(head-vec3f(-.194,-.028,0),vec3f(.089,.065,.102)),10.);
-    hit=addPart(hit,length(head-vec3f(-.268,.006,0))-.037,4.);
-    hit=addPart(hit,length(r-vec3f(-.045,.153,.124))-.057,9.);
-    hit=addPart(hit,length(r-vec3f(-.181,.05,.082))-.022,4.);
+    hit=rankFace(head,i,hit);
     for(var side=-1;side<=1;side+=2){
         let s=f32(side);
         let step=s*walk;
@@ -89,7 +78,7 @@ fn rankOrigin(i:u32)->vec3f {
 }
 fn marcher(p:vec3f,h:vec2f)->vec2f {
     var hit=h;
-    for(var i=0u;i<4u;i++){
+    for(var i=0u;i<rankCount;i++){
         let q=p-rankOrigin(i);
         let bound=block(q-vec3f(0,.932,0),vec3f(.74,.969,.736),.036);
         if bound<.075 { hit=legionary(q,i,hit); }
