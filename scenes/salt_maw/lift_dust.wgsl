@@ -32,17 +32,20 @@ fn lift(u:vec3f)->f32 {
     // and curl of the flow. Only the measured spray supplies extinction.
     let travelled=force.x*mix(6.97,5.36,force.z)*force.y;
     let radial=r-6.68-travelled-.093*pos.y;
-    let z=max(.016,(pos.y+1.83+.31*radial)/5.91);
+    let fray=force.w;
+    let z=max(.016,(pos.y+1.83+(.31+.14*fray)*radial)/5.91);
     let lifted=1.+.43*z;
-    let r0=lifted+.51*tanh(radial/5.4);
+    let r0=lifted+.51*tanh(radial/5.4)+fray*(.035*radial);
     let point=vec3f(d*r0/max(.01,r),z);
     let t=clock::frame.eye.w*flow.z;
-    let pulse=cloud::fog(point,t,vec4f(flow.x,1.,flow.z,1.));
+    let pulse=cloud::fog(point,t,vec4f(flow.x,1.,flow.z,1.),fray);
     let edge=min(min(80.-abs(u.x),80.-abs(u.z)),min(u.y,128.-u.y));
     let wisp=smoothstep(0.,5.,edge)*smoothstep(-1.86,.17,pos.y);
     let falloff=1.-exp(-28.*mass);
-    let content=.011+.092*pulse/(.63+.38*pulse);
-    return flow.y*force.w*wisp*falloff*content;
+    let veil=.011+.092*pulse/(.63+.38*pulse);
+    let cord=.0009+.362*pulse*pulse/(3.36+pulse*pulse);
+    let content=mix(veil,cord,fray);
+    return flow.y*wisp*falloff*content;
 }
 @compute @workgroup_size(128) fn lift_off(@builtin(global_invocation_id) id:vec3u){
     if AirFrame[2].w<=0. {return;}

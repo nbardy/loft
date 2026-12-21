@@ -11,7 +11,7 @@ use stdlib::materials::scatter_sheet::{SheetPoint,scatter_sheet}
 use stdlib::physics::sand_bed::{sand_bed}
 use stdlib::physics::sand_patch::{receiving_patch,SandCell}
 use self::sediment::{blend_beds,domain,weather,volumes,loads}
-use self::draft::{dispersion}
+use self::draft::{dispersion,breakup}
 use wgsl "diffuse_grains.wgsl" as smooth_grains
 use wgsl "lift_dust.wgsl" as lift_cloud
 use wgsl "rise.wgsl" as outcrop
@@ -1008,7 +1008,7 @@ schedule Main {
   table(FineDust,row: Concentration,capacity: 3276800)
   pass align_cloud reads [FrameUniform,DustDensity] writes [AirFrame,HazeField] {
     dispatch("supply.wgsl","supply",1,stage: stage,flow: dispersion,plume: plume,outer: outer_box,grid: "voxel.wgsl",
-      weather: weather,clouds: fog_settings,noise: "../../stdlib/noise/value3.wgsl",deposit: "deposit.wgsl")
+      weather: weather,clouds: fog_settings,fray: breakup,noise: "../../stdlib/noise/value3.wgsl",deposit: "deposit.wgsl")
   }
   pass diffuse_x reads [FrameUniform,AirFrame,DustDensity] writes [HazeField] {
     dispatch(smooth_grains::along_x,3840)
@@ -1112,7 +1112,7 @@ schedule Main {
   }
   pass develop reads [FrameUniform,Grade,ViewFrame,HazeField,ProbeHits,RimTrace,LayerLight,Pressure,ForcedGrid,Plate,Z,GrainLayer,Negative] writes [Negative] {
     draw("air.wgsl","screen","print_plate",vertices: 3,cull: none,capture: capture_layer,intake: intake,mode: mode,current: current,layout: "probe.wgsl",
-      paper: "paper.wgsl",wake_sample: "wake_sample.wgsl",flow: dispersion,
+      paper: "paper.wgsl",wake_sample: "wake_sample.wgsl",flow: dispersion,fray: breakup,
       upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,orb: orb,
       box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,
       rig: softboxes,integration: integration,linear: scene_light,sheet: sheet_launch,

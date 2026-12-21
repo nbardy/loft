@@ -1,0 +1,672 @@
+{
+  "scene": "scenes/salt_maw/story.loft",
+  "out_dir": "out/sandworm_atlas/bedrock",
+  "steps": [
+    {
+      "id": "clock",
+      "tool": "render",
+      "gate": true,
+      "args": {
+        "out": "clock.webp",
+        "size": "800x450",
+        "cols": 4,
+        "live": {
+          "mount": 4,
+          "mark_x": -15.75,
+          "mark_y": 11.6,
+          "mark_z": 1.1,
+          "yaw": -0.012,
+          "elevation": 0,
+          "height": 42.4,
+          "focal_mm": 54,
+          "eye_m": 8.7,
+          "tripod_m": 3.1,
+          "action": 3,
+          "arch": 0.219,
+          "arch_bias": 0.06,
+          "arch_wave": 0.86,
+          "arch_roll": -0.343,
+          "kick": 1.055,
+          "impact_m": 13.34,
+          "bed_passes": 2,
+          "ricochet_s": 0.489,
+          "plough_m": 10.75,
+          "stance": 0,
+          "sag_m": 0,
+          "siphon": 0,
+          "fill": 0,
+          "jaw_load": 0,
+          "cake_mm": 0,
+          "dry_s": 0,
+          "bite_m": 1.12,
+          "bank_turn": 1.06,
+          "cushion_s": 0,
+          "spread_soft_m": 0,
+          "grit": 0.56,
+          "gut_mps": 11.4,
+          "muscle": 0.44,
+          "foredune": 0,
+          "pan": 0,
+          "rise": 0,
+          "dust": 0.42,
+          "stock": 13,
+          "sun": 0.534,
+          "altitude": 0.259,
+          "grain": 0.394,
+          "exposure": 0,
+          "drive.pull": 0.69,
+          "drive.archive": 1,
+          "drive.power_mw": 1750,
+          "drive.packing": 0.69
+        },
+        "sheet": [
+          { "t": 6.56 },
+          { "t": 6.75 },
+          { "t": 7.04 },
+          { "t": 7.3 },
+          { "t": 7.55 },
+          { "t": 8 },
+          { "t": 8.5 },
+          { "t": 9 },
+          { "t": 9.5 },
+          { "t": 10 },
+          { "t": 10.5 },
+          { "t": 11 },
+          { "t": 11.5 },
+          { "t": 12 },
+          { "t": 12.5 },
+          { "t": 13 }
+        ]
+      }
+    },
+    {
+      "id": "halt",
+      "tool": "render",
+      "gate": true,
+      "after": [
+        "clock"
+      ],
+      "args": {
+        "out": "halt.webp",
+        "size": "800x450",
+        "cols": 4,
+        "live": {
+          "mount": 4,
+          "mark_x": -15.75,
+          "mark_y": 11.6,
+          "mark_z": 1.1,
+          "yaw": -0.012,
+          "elevation": 0,
+          "height": 42.4,
+          "focal_mm": 54,
+          "eye_m": 8.7,
+          "tripod_m": 3.1,
+          "action": 3,
+          "arch": 0.219,
+          "arch_bias": 0.06,
+          "arch_wave": 0.86,
+          "arch_roll": -0.343,
+          "kick": 1.055,
+          "impact_m": 13.34,
+          "bed_passes": 2,
+          "ricochet_s": 0.489,
+          "plough_m": 10.75,
+          "stance": 0,
+          "sag_m": 0,
+          "siphon": 0,
+          "fill": 0,
+          "jaw_load": 0,
+          "cake_mm": 0,
+          "dry_s": 0,
+          "bite_m": 1.12,
+          "bank_turn": 1.06,
+          "cushion_s": 0,
+          "spread_soft_m": 0,
+          "grit": 0.56,
+          "gut_mps": 11.4,
+          "muscle": 0.44,
+          "foredune": 0,
+          "pan": 0,
+          "rise": 0,
+          "dust": 0.42,
+          "stock": 13,
+          "sun": 0.534,
+          "altitude": 0.259,
+          "grain": 0.394,
+          "exposure": 0,
+          "drive.pull": 0.69,
+          "drive.archive": 0,
+          "drive.power_mw": 0,
+          "drive.packing": 0.69
+        },
+        "sheet": [
+          { "t": 6.56 },
+          { "t": 6.75 },
+          { "t": 7.04 },
+          { "t": 7.3 },
+          { "t": 7.55 },
+          { "t": 8 },
+          { "t": 8.5 },
+          { "t": 9 },
+          { "t": 9.5 },
+          { "t": 10 },
+          { "t": 10.5 },
+          { "t": 11 },
+          { "t": 11.5 },
+          { "t": 12 },
+          { "t": 12.5 },
+          { "t": 13 }
+        ]
+      }
+    },
+    {
+      "id": "slow",
+      "tool": "render",
+      "gate": true,
+      "after": [
+        "halt"
+      ],
+      "args": {
+        "out": "slow.webp",
+        "size": "800x450",
+        "cols": 4,
+        "live": {
+          "mount": 4,
+          "mark_x": -15.75,
+          "mark_y": 11.6,
+          "mark_z": 1.1,
+          "yaw": -0.012,
+          "elevation": 0,
+          "height": 42.4,
+          "focal_mm": 54,
+          "eye_m": 8.7,
+          "tripod_m": 3.1,
+          "action": 3,
+          "arch": 0.219,
+          "arch_bias": 0.06,
+          "arch_wave": 0.86,
+          "arch_roll": -0.343,
+          "kick": 1.055,
+          "impact_m": 13.34,
+          "bed_passes": 2,
+          "ricochet_s": 0.489,
+          "plough_m": 10.75,
+          "stance": 0,
+          "sag_m": 0,
+          "siphon": 0,
+          "fill": 0,
+          "jaw_load": 0,
+          "cake_mm": 0,
+          "dry_s": 0,
+          "bite_m": 1.12,
+          "bank_turn": 1.06,
+          "cushion_s": 0,
+          "spread_soft_m": 0,
+          "grit": 0.56,
+          "gut_mps": 11.4,
+          "muscle": 0.44,
+          "foredune": 0,
+          "pan": 0,
+          "rise": 0,
+          "dust": 0.42,
+          "stock": 13,
+          "sun": 0.534,
+          "altitude": 0.259,
+          "grain": 0.394,
+          "exposure": 0,
+          "drive.pull": 0.69,
+          "drive.archive": 0,
+          "drive.power_mw": 180,
+          "drive.packing": 0.69
+        },
+        "sheet": [
+          { "t": 6.56 },
+          { "t": 6.75 },
+          { "t": 7.04 },
+          { "t": 7.3 },
+          { "t": 7.55 },
+          { "t": 8 },
+          { "t": 8.5 },
+          { "t": 9 },
+          { "t": 9.5 },
+          { "t": 10 },
+          { "t": 10.5 },
+          { "t": 11 },
+          { "t": 11.5 },
+          { "t": 12 },
+          { "t": 12.5 },
+          { "t": 13 }
+        ]
+      }
+    },
+    {
+      "id": "bore",
+      "tool": "render",
+      "gate": true,
+      "after": [
+        "slow"
+      ],
+      "args": {
+        "out": "bore.webp",
+        "size": "800x450",
+        "cols": 4,
+        "live": {
+          "mount": 4,
+          "mark_x": -15.75,
+          "mark_y": 11.6,
+          "mark_z": 1.1,
+          "yaw": -0.012,
+          "elevation": 0,
+          "height": 42.4,
+          "focal_mm": 54,
+          "eye_m": 8.7,
+          "tripod_m": 3.1,
+          "action": 3,
+          "arch": 0.219,
+          "arch_bias": 0.06,
+          "arch_wave": 0.86,
+          "arch_roll": -0.343,
+          "kick": 1.055,
+          "impact_m": 13.34,
+          "bed_passes": 2,
+          "ricochet_s": 0.489,
+          "plough_m": 10.75,
+          "stance": 0,
+          "sag_m": 0,
+          "siphon": 0,
+          "fill": 0,
+          "jaw_load": 0,
+          "cake_mm": 0,
+          "dry_s": 0,
+          "bite_m": 1.12,
+          "bank_turn": 1.06,
+          "cushion_s": 0,
+          "spread_soft_m": 0,
+          "grit": 0.56,
+          "gut_mps": 11.4,
+          "muscle": 0.44,
+          "foredune": 0,
+          "pan": 0,
+          "rise": 0,
+          "dust": 0.42,
+          "stock": 13,
+          "sun": 0.534,
+          "altitude": 0.259,
+          "grain": 0.394,
+          "exposure": 0,
+          "drive.pull": 0.69,
+          "drive.archive": 0,
+          "drive.power_mw": 1750,
+          "drive.packing": 0.69
+        },
+        "sheet": [
+          { "t": 6.56 },
+          { "t": 6.75 },
+          { "t": 7.04 },
+          { "t": 7.3 },
+          { "t": 7.55 },
+          { "t": 8 },
+          { "t": 8.5 },
+          { "t": 9 },
+          { "t": 9.5 },
+          { "t": 10 },
+          { "t": 10.5 },
+          { "t": 11 },
+          { "t": 11.5 },
+          { "t": 12 },
+          { "t": 12.5 },
+          { "t": 13 }
+        ]
+      }
+    },
+    {
+      "id": "ridge",
+      "tool": "render",
+      "gate": true,
+      "after": [
+        "bore"
+      ],
+      "args": {
+        "out": "ridge.webp",
+        "size": "800x450",
+        "cols": 4,
+        "live": {
+          "mount": 4,
+          "mark_x": -15.75,
+          "mark_y": 10,
+          "mark_z": 1.1,
+          "yaw": -0.836,
+          "elevation": 0.46,
+          "height": 48,
+          "focal_mm": 54,
+          "eye_m": -1,
+          "tripod_m": -1,
+          "action": 3,
+          "arch": 0.219,
+          "arch_bias": 0.06,
+          "arch_wave": 0.86,
+          "arch_roll": -0.343,
+          "kick": 1.055,
+          "impact_m": 13.34,
+          "bed_passes": 2,
+          "ricochet_s": 0.489,
+          "plough_m": 10.75,
+          "stance": 0,
+          "sag_m": 0,
+          "siphon": 0,
+          "fill": 0,
+          "jaw_load": 0,
+          "cake_mm": 0,
+          "dry_s": 0,
+          "bite_m": 1.12,
+          "bank_turn": 1.06,
+          "cushion_s": 0,
+          "spread_soft_m": 0,
+          "grit": 0.56,
+          "gut_mps": 11.4,
+          "muscle": 0.44,
+          "foredune": 0,
+          "pan": 0,
+          "rise": 0,
+          "dust": 0.42,
+          "stock": 13,
+          "sun": 0.534,
+          "altitude": 0.259,
+          "grain": 0.394,
+          "exposure": 0,
+          "drive.pull": 0.69
+        },
+        "sheet": [
+          {
+            "label": "clock",
+            "t": 7.36,
+            "live": {
+              "drive.archive": 1,
+              "drive.power_mw": 1750,
+              "drive.packing": 0.69
+            }
+          },
+          {
+            "label": "halt",
+            "t": 7.36,
+            "live": {
+              "drive.archive": 0,
+              "drive.power_mw": 0,
+              "drive.packing": 0.69
+            }
+          },
+          {
+            "label": "slow",
+            "t": 7.36,
+            "live": {
+              "drive.archive": 0,
+              "drive.power_mw": 180,
+              "drive.packing": 0.69
+            }
+          },
+          {
+            "label": "bore",
+            "t": 7.36,
+            "live": {
+              "drive.archive": 0,
+              "drive.power_mw": 1750,
+              "drive.packing": 0.69
+            }
+          },
+          {
+            "label": "clock",
+            "t": 10,
+            "live": {
+              "drive.archive": 1,
+              "drive.power_mw": 1750,
+              "drive.packing": 0.69
+            }
+          },
+          {
+            "label": "halt",
+            "t": 10,
+            "live": {
+              "drive.archive": 0,
+              "drive.power_mw": 0,
+              "drive.packing": 0.69
+            }
+          },
+          {
+            "label": "slow",
+            "t": 10,
+            "live": {
+              "drive.archive": 0,
+              "drive.power_mw": 180,
+              "drive.packing": 0.69
+            }
+          },
+          {
+            "label": "bore",
+            "t": 10,
+            "live": {
+              "drive.archive": 0,
+              "drive.power_mw": 1750,
+              "drive.packing": 0.69
+            }
+          },
+          {
+            "label": "clock",
+            "t": 12.36,
+            "live": {
+              "drive.archive": 1,
+              "drive.power_mw": 1750,
+              "drive.packing": 0.69
+            }
+          },
+          {
+            "label": "halt",
+            "t": 12.36,
+            "live": {
+              "drive.archive": 0,
+              "drive.power_mw": 0,
+              "drive.packing": 0.69
+            }
+          },
+          {
+            "label": "slow",
+            "t": 12.36,
+            "live": {
+              "drive.archive": 0,
+              "drive.power_mw": 180,
+              "drive.packing": 0.69
+            }
+          },
+          {
+            "label": "bore",
+            "t": 12.36,
+            "live": {
+              "drive.archive": 0,
+              "drive.power_mw": 1750,
+              "drive.packing": 0.69
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "strike",
+      "tool": "render",
+      "gate": true,
+      "after": [
+        "ridge"
+      ],
+      "args": {
+        "out": "strike.webp",
+        "size": "880x496",
+        "cols": 4,
+        "live": {
+          "mount": 4,
+          "mark_x": -30.2,
+          "mark_y": 7,
+          "mark_z": 1.1,
+          "yaw": -0.718,
+          "elevation": 0.02,
+          "height": 23,
+          "focal_mm": 54,
+          "eye_m": 5.7,
+          "tripod_m": 3,
+          "action": 3,
+          "arch": 0.219,
+          "arch_bias": 0.06,
+          "arch_wave": 0.86,
+          "arch_roll": -0.343,
+          "kick": 1.055,
+          "impact_m": 13.34,
+          "bed_passes": 2,
+          "ricochet_s": 0.489,
+          "plough_m": 10.75,
+          "stance": 0,
+          "sag_m": 0,
+          "siphon": 0,
+          "fill": 0,
+          "jaw_load": 0,
+          "cake_mm": 0,
+          "dry_s": 0,
+          "bite_m": 1.12,
+          "bank_turn": 1.06,
+          "cushion_s": 0,
+          "spread_soft_m": 0,
+          "grit": 0.56,
+          "gut_mps": 11.4,
+          "muscle": 0.44,
+          "foredune": 0,
+          "pan": 0,
+          "rise": 0,
+          "dust": 0.42,
+          "stock": 13,
+          "sun": 0.534,
+          "altitude": 0.259,
+          "grain": 0.394,
+          "exposure": 0,
+          "drive.pull": 0.69
+        },
+        "sheet": [
+          {
+            "label": "clock",
+            "t": 7.36,
+            "live": {
+              "drive.archive": 1,
+              "drive.power_mw": 1750,
+              "drive.packing": 0.69
+            }
+          },
+          {
+            "label": "halt",
+            "t": 7.36,
+            "live": {
+              "drive.archive": 0,
+              "drive.power_mw": 0,
+              "drive.packing": 0.69
+            }
+          },
+          {
+            "label": "slow",
+            "t": 7.36,
+            "live": {
+              "drive.archive": 0,
+              "drive.power_mw": 180,
+              "drive.packing": 0.69
+            }
+          },
+          {
+            "label": "bore",
+            "t": 7.36,
+            "live": {
+              "drive.archive": 0,
+              "drive.power_mw": 1750,
+              "drive.packing": 0.69
+            }
+          },
+          {
+            "label": "clock",
+            "t": 10,
+            "live": {
+              "drive.archive": 1,
+              "drive.power_mw": 1750,
+              "drive.packing": 0.69
+            }
+          },
+          {
+            "label": "halt",
+            "t": 10,
+            "live": {
+              "drive.archive": 0,
+              "drive.power_mw": 0,
+              "drive.packing": 0.69
+            }
+          },
+          {
+            "label": "slow",
+            "t": 10,
+            "live": {
+              "drive.archive": 0,
+              "drive.power_mw": 180,
+              "drive.packing": 0.69
+            }
+          },
+          {
+            "label": "bore",
+            "t": 10,
+            "live": {
+              "drive.archive": 0,
+              "drive.power_mw": 1750,
+              "drive.packing": 0.69
+            }
+          },
+          {
+            "label": "clock",
+            "t": 12.36,
+            "live": {
+              "drive.archive": 1,
+              "drive.power_mw": 1750,
+              "drive.packing": 0.69
+            }
+          },
+          {
+            "label": "halt",
+            "t": 12.36,
+            "live": {
+              "drive.archive": 0,
+              "drive.power_mw": 0,
+              "drive.packing": 0.69
+            }
+          },
+          {
+            "label": "slow",
+            "t": 12.36,
+            "live": {
+              "drive.archive": 0,
+              "drive.power_mw": 180,
+              "drive.packing": 0.69
+            }
+          },
+          {
+            "label": "bore",
+            "t": 12.36,
+            "live": {
+              "drive.archive": 0,
+              "drive.power_mw": 1750,
+              "drive.packing": 0.69
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "trail",
+      "tool": "trail",
+      "after": [
+        "strike"
+      ],
+      "args": {
+        "out": "trail.html",
+        "title": "Salt Maw · Two mouths and a fixed horizon"
+      }
+    }
+  ]
+}
