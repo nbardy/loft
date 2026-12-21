@@ -1,6 +1,6 @@
 // Genuine Continuum Obsidian v1.2 + OpenPBR VNDF GGX Multi-Bounce Path Tracer
 // for Emerge 01 Obsidian Monolith Golem + Volcanic Caldera & Pyroclastic Eruption.
-// ZERO roughness clamp (true 0.042..0.075 mirror volcanic glass!), ZERO broken raymarch slivers!
+// Default tumbled glass uses the same satin finish as the studio.
 
 {{STORAGE}}
 {{CORE}}
@@ -17,6 +17,7 @@ fn continuum_load(i: u32) -> ContinuumRow { return ContinuumBank[i]; }
 {{MOLTEN}}
 {{GEOMETRY}}
 {{ORBITAL}}
+{{SHELL}}
 {{CALDERA}}
 
 @vertex fn vs_epic(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
@@ -32,8 +33,10 @@ fn camera_ray(pixel: vec2f) -> Lens {
   let tx = sm.z;
   let ty = sm.w;
   let o = {{C_CAM_EYE}}(t, shot_mode, tx, ty);
-  let look = {{C_CAM_AT}}(t, shot_mode, tx, ty);
-  let half_h = {{C_CAM_FOV}}(t, shot_mode);
+  let zoom = {{PORTRAIT}}();
+  let look = mix({{C_CAM_AT}}(t, shot_mode, tx, ty),ActingParts[HEAD].center_radius.xyz,
+                 smoothstep(1.,1.8,zoom));
+  let half_h = {{C_CAM_FOV}}(t, shot_mode)/zoom;
   let f = normalize(look - o);
   let right = normalize(cross(f, vec3f(0.0, 1.0, 0.0)));
   let up = cross(right, f);
@@ -67,13 +70,7 @@ fn finish(p: vec3f, n: vec3f, v: vec3f, id: u32, cone_w: f32) -> Finish {
   if id >= EYES {
     let q = local(p, id);
     let vd = vocal_drive();
-    // In Rest Studio mode show subtle warm amber dormant eyes like our gold Continuum monolith portrait!
-    var emit = vec3f(0.0);
-    if sim_meta().y > 0.5 {
-      emit = 1.65 * molten_eye(q, cone_w, 0.0, id - EYES) * 0.65;
-    } else {
-      emit = socket_ember(q, cone_w, id - EYES, vd);
-    }
+    let emit = socket_ember(q, cone_w, id - EYES, vd);
     return Finish(vec3f(0.006, 0.003, 0.001), n, 0.18, 0.04, emit);
   }
 
@@ -109,14 +106,28 @@ fn finish(p: vec3f, n: vec3f, v: vec3f, id: u32, cone_w: f32) -> Finish {
   let rest = p_local + offset;
 
   var m = glass_macro(rest, ln, fp, ctl, rock_seed);
+  if ctl.y == 0. { shell_finish(rest,ln,fp,rock_seed,&m); }
   var emit = vec3f(0.0);
+  // Reopen existing faults under pressure. Keep fingers and small stones cold.
+  if id < SLABS && ActingParts[id].center_radius.w > .44 {
+    let pressure = vocal_drive().x;
+    let bank = abs(m.d_seam_m);
+    if pressure > .01 && bank < .065 {
+      let stress = glass_grit(rest*4.1,rock_seed+172u);
+      let hot = smoothstep(.33,.67,stress)*pressure;
+      let width = hot*(.002+.005*grain3(rest*55.));
+      let aa = max(.00015,.5*fp.width_m);
+      let core = clamp((min(bank+aa,width)-max(bank-aa,-width))/(2.*aa),0.,1.);
+      emit = hot*(core*molten_radiance(1370.+320.*hot) + vec3f(.33,.035,.003)*exp(-bank/.012));
+    }
+  }
   if id == HEAD {
     let vd = vocal_drive();
     let progress = max(vd.x, vd.y);
     if p_local.z > 0.145 {
       let fiss = heat_fracture(p_local, ln, fp, orbital_fissures(p_local), progress, &m);
       if progress > 0.01 {
-        emit += roar_radiance(fiss, vd.y) * 1.45;
+        emit += roar_radiance(fiss, .45*vd.y) * 1.35;
       }
     }
     // Deep volcanic furnace jaw throat glow strictly on Beat 4-5 roar!
@@ -126,9 +137,18 @@ fn finish(p: vec3f, n: vec3f, v: vec3f, id: u32, cone_w: f32) -> Finish {
       let xh = qh.x + 0.067 * qh.y;
       let yh = qh.y - 0.067 * qh.x;
       let zh = qh.z - 0.085 * qh.x;
-      let dj = length(vec3f(xh * 0.72, (yh + 0.30) * 1.45, zh - 0.28));
-      let jfire = exp(-pow(dj / 0.155, 2.0)) * smoothstep(0.05, 0.20, gape) * vd.y;
-      emit += molten_radiance(1520.0 + 180.0 * vd.y) * jfire * 1.65;
+      // Only the recessed back wall is incandescent. A skin of floating
+      // clinker interrupts the hot core, leaving both stone sills in shadow.
+      let back = 1. - smoothstep(.25,.405,zh);
+      let axis = vec2f(xh, yh + .26 + .34*gape);
+      let heat = exp(-dot(axis*vec2f(6.,10.),axis*vec2f(6.,10.)));
+      let flow = qh*14. - vec3f(0.,sim_time_now()*1.8,0.);
+      let crust = fbm3(flow*.52 + 1.25*grain3(flow*.85));
+      let open = smoothstep(.29,.69,crust);
+      let inside = (1.-smoothstep(.25,.30,abs(xh))) *
+        (1.-smoothstep(.48*gape,.48*gape+.035,abs(yh+.248+.12*abs(xh)+.34*gape)));
+      let jfire = inside * back * smoothstep(.05,.19,gape) * vd.y;
+      emit += molten_radiance(1200. + 305.*heat + 195.*open) * jfire * (.18 + .68*open);
     }
   }
 
@@ -225,7 +245,7 @@ fn direct_lighting(p: vec3f, s: Finish, wo: vec3f, id: u32, ng: vec3f, xi: vec2f
       spec_m = eval_multiscatter_ggx(v, ml, m_alpha, f0, vec3f(1.0));
     }
     let m_rad = vec3f(5.2, 1.05, 0.12) * (1.35 + 4.8 * erup) / (1.0 + 0.11 * mr2);
-    sum += m_ndl * (diff * 1.4 + spec_m * 0.95) * m_rad;
+    sum += shadow_vis(p,ng,normalize(to_m),id) * m_ndl * (diff * 1.4 + spec_m * 0.95) * m_rad;
   }
 
   // Beat-3b foreground ground-slam magma crack under-light on knuckles, chest & belly!
@@ -310,6 +330,12 @@ fn integrate_path(first_p: vec3f, first_n: vec3f, first_id: u32, first_s: Finish
       } else {
         if sc.specular {
           env_col = environment(sc.d);
+          // Reflections that hit the landing shelf cannot see through to the vent.
+          if sc.d.y < -.001 && p.y > 0. && p.z > -1.4 {
+            let deck = p - sc.d*(p.y/sc.d.y);
+            let cover = smoothstep(-1.65,-.8,deck.z)*(1.-smoothstep(2.,4.,length(deck.xz)));
+            env_col = mix(env_col, vec3f(.056,.045,.042), cover);
+          }
         } else {
           env_col = mix(vec3f(0.032, 0.038, 0.052), vec3f(0.115, 0.135, 0.175), smoothstep(-0.2, 0.85, sc.d.y));
         }
@@ -375,7 +401,7 @@ fn expose(pixel: vec2f, count: u32, tap_idx: u32, key: u32) -> vec4f {
       light = mix(light, sky, fade);
     }
     if !is_studio {
-      let fog = 1.0 - exp(-max(0.0, h.t - 2.8) * 0.014);
+      let fog = 1.0 - exp(-max(0.0, h.t - 3.6) * 0.006);
       light = mix(light, sky, fog);
     }
   }

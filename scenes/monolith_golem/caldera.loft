@@ -26,7 +26,11 @@ pub fn caldera_relief(x: f, z: f, f_n: f, hills: f, ridge: f, crag: f, slam_crac
   let strat_step = floor((ridge * 2.4 + f_n * 1.4) * 3.0) / 3.0
   let jag = 0.42 * ridge + 0.55 * crag * crag + 0.28 * strat_step
   let rim_base = mix(0.85 + flank_wall + side_spire + jag * (0.85 + 0.65 * flank_wall), 0.85, grab_mask * 0.92)
-  let rim_h = rim_base * rim_ring
+  # Eroded flanks open the skyline behind the raised arms. Keep the grab shelf intact.
+  let notch = smoothstep(1.4, 2.7, abs(x)) * smoothstep(-2.25, -3.8, z)
+  let rear = smoothstep(-3.4, -6.5, z)
+  let breach = 1.0 - rear * (0.74 - 0.14 * crag)
+  let rim_h = rim_base * rim_ring * breach * (1.0 - notch * (0.62 - 0.24 * ridge))
 
   # Deep recessed volcanic magma throat inside crater pit (r < 2.55)
   let inner_pit = -1.35 * (1.0 - smoothstep(1.85, 2.75, r))
@@ -47,7 +51,7 @@ pub fn caldera_relief(x: f, z: f, f_n: f, hills: f, ridge: f, crag: f, slam_crac
   let flank_arc = smoothstep(4.5, 11.5, abs(x)) * smoothstep(5.5, -1.5, z)
   let back_bias = clamp(rear_arc + 0.55 * flank_arc, 0.0, 1.0)
   let mid_cliff = smoothstep(7.2, 16.5, outer_r) * (1.8 + 4.6 * ridge * hills + 2.4 * crag * crag) * back_bias
-  let far_peak = smoothstep(16.0, 36.0, outer_r) * (3.6 + 11.5 * ridge * ridge + 5.8 * hills * crag) * rear_arc
+  let far_peak = smoothstep(16.0, 36.0, outer_r) * (3.6 + 7.5 * ridge * ridge + 5.8 * hills * crag) * rear_arc
 
   inner_pit + rim_h + rock_shelf + crack_trench + mid_cliff + far_peak
 }
@@ -76,9 +80,13 @@ pub fn caldera_storm_sky(d: rgb, cloud: f, smoke: f, erup: f) -> rgb {
     + [0.42, 0.58, 0.84] * rift_rim * smoothstep(0.32, 0.80, 1.0 - smoke * 0.6)
   # Volcanic furnace under-lighting of the low ash cloud deck behind the crater
   let volc_dir = exp(-2.6 * (d.x * d.x * 1.35 + (d.y - 0.14) * (d.y - 0.14) * 3.8))
-  let cloud_under = smoothstep(0.28, 0.82, smoke) * (0.28 + 1.85 * erup)
+  let cloud_under = smoothstep(0.28, 0.82, smoke) * (0.09 + 0.45 * erup)
   let fire_glow = [1.05, 0.25, 0.042] * volc_dir * cloud_under
-  base_sky * (0.35 + 0.78 * cloud_dens) + silver_rift + fire_glow
+  # A high ash deck occludes the skylight except in narrow wind-sheared breaks.
+  let gap = smoothstep(0.38, 0.72, cloud - 0.34 * smoke)
+  let storm = base_sky * (0.22 + 0.58 * cloud_dens) + silver_rift * (0.06 + 0.56 * gap) + fire_glow * (0.25 + 0.75 * gap)
+  let dust = 1.0 - smoothstep(0.12, 0.50, d.y + 0.09 * (smoke - 0.5))
+  mix(storm, [0.176, 0.242, 0.315] + 0.24 * fire_glow, 0.82 * dust)
 }
 
 # High-contrast mirror environment probe for Continuum Obsidian reflections (caldera mode):
@@ -90,18 +98,18 @@ pub fn caldera_env(d: rgb, erup: f) -> rgb {
   let lava_dir = normalize([0.0, -0.34, -0.92])
   let front_lava = normalize([0.0, -0.78, 0.45])
 
-  # Crisp angular cloud-break light cards so 0.045-roughness obsidian mirrors clean graphic ribbons!
-  let k_card = smoothstep(0.76, 0.94, dot(d, k_dir))
-  let top_card = smoothstep(0.80, 0.96, dot(d, top_dir))
-  let r_card = smoothstep(0.84, 0.97, dot(d, r_dir))
+  # Crisp angular cloud-break light cards so satin obsidian mirrors clean graphic ribbons!
+  let k_card = smoothstep(0.87, 0.975, dot(d, k_dir))
+  let top_card = smoothstep(0.91, 0.985, dot(d, top_dir))
+  let r_card = smoothstep(0.78, 0.96, dot(d, r_dir))
   let lava_card = smoothstep(0.42, 0.92, dot(d, lava_dir))
   let floor_bounce = smoothstep(0.45, 0.94, dot(d, front_lava))
 
   let sky_fill = mix([0.028, 0.034, 0.048], [0.105, 0.125, 0.165], smoothstep(-0.25, 0.85, d.y))
-  let cards = [6.2, 6.8, 8.2] * k_card
-    + [4.6, 5.1, 6.2] * top_card
-    + [3.2, 4.4, 6.8] * r_card
-    + [4.4, 0.92, 0.11] * (0.95 + 2.8 * erup) * lava_card
+  let cards = [3.4, 4.6, 6.7] * k_card
+    + [2.8, 3.6, 4.6] * top_card
+    + [3.2, 5.4, 8.4] * r_card
+    + [4.4, 0.92, 0.11] * (0.54 + 1.45 * erup) * lava_card
     + [1.15, 0.24, 0.03] * (0.35 + 0.85 * erup) * floor_bounce
   sky_fill + cards
 }

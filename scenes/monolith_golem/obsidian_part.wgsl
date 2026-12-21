@@ -1,5 +1,6 @@
 {{CARVED_MATERIAL}}
 {{ORBITAL}}
+{{SHELL}}
 fn part_surface(p: vec3f,n: vec3f,gravity: vec3f,fp: MaterialFootprint,
                 ctl: vec4f,seed: u32,radius: f32,head: bool,depth: f32) -> StoneSurface {
   if depth >= 0. {
@@ -14,6 +15,7 @@ fn part_surface(p: vec3f,n: vec3f,gravity: vec3f,fp: MaterialFootprint,
   }
   let rest = p+offset;
   var m = glass_macro(rest,n,fp,ctl,seed);
+  if ctl.y == 0. { shell_finish(rest,n,fp,seed,&m); }
   var emission = vec3f(0);
   if head && p.z>.145 {
     emission = heat_fracture(p,n,fp,orbital_fissures(p),{{LAVA_FILL}}(),&m);

@@ -1,5 +1,5 @@
 // Real 3D fractured volcanic basalt terrain + cracked pahoehoe magma pool +
-// 44-step jittered 3D domain-warped pyroclastic volcano eruption + ballistic lava bombs.
+// 56-step jittered 3D domain-warped pyroclastic volcano eruption + ballistic lava bombs.
 // ZERO Voronoi floor, ZERO knee-high doughnut, ZERO horizontal orange bar!
 
 const KEY = vec3f(-0.48, 0.72, 0.46);
@@ -38,8 +38,8 @@ fn ash_sky(o: vec3f, d: vec3f) -> vec3f {
   let t = sim_time_now();
   let erup = volcano_sig().x;
   let q = d / max(0.14, d.y + 0.24);
-  let cloud = fbm3(vec3f(q.xz * 1.45, 2.1 + 0.016 * t));
-  let smoke = fbm3(vec3f(q.xz * 2.85 + 0.85 * cloud, 4.4 - 0.022 * t));
+  let cloud = fbm3(vec3f(q.xz * 3.7, 2.1 + 0.016 * t));
+  let smoke = fbm3(vec3f(q.xz * 8.6 + 0.85 * cloud, 4.4 - 0.022 * t));
   return {{C_SKY}}(d, cloud, smoke, erup);
 }
 
@@ -94,7 +94,7 @@ fn studio_floor_color(p: vec3f, fp: f32) -> vec3f {
 }
 
 // Physically shaded fractured volcanic basalt + ash + recessed magma veins (NO Voronoi grid!).
-fn shade_volcanic_rock(p: vec3f, n_geom: vec3f, v: vec3f, dist: f32, sky: vec3f) -> vec3f {
+fn shade_volcanic_rock(p: vec3f, n_geom: vec3f, v: vec3f, dist: f32) -> vec3f {
   let vs = volcano_sig();
   let erup = vs.x;
   let slam = vs.w;
@@ -111,9 +111,9 @@ fn shade_volcanic_rock(p: vec3f, n_geom: vec3f, v: vec3f, dist: f32, sky: vec3f)
   let h0 = ridged3(pw * 2.2);
   let hx = ridged3((pw + vec3f(e, 0.0, 0.0)) * 2.2) - h0;
   let hz = ridged3((pw + vec3f(0.0, 0.0, e)) * 2.2) - h0;
-  let rock_n = normalize(n_geom + vec3f(-hx, 0.0, -hz) * (0.48 / max(e, 0.02)) * (1.0 - smoothstep(14.0, 42.0, dist)));
+  let rock_n = normalize(n_geom + vec3f(-hx, 0.0, -hz) * (0.114 / max(e, 0.02)) * (1.0 - smoothstep(14.0, 42.0, dist)));
 
-  // Dry rough porous volcanic basalt & ash (matte 0.74..0.94 so our 0.045 mirror obsidian golem POPS!)
+  // Dry rough porous volcanic basalt & ash (matte 0.74..0.94 so our satin obsidian golem POPS!)
   let ash_mask = smoothstep(0.45, 0.90, rock_n.y) * smoothstep(0.28, 0.72, 1.0 - chip);
   let dark_basalt = vec3f(0.024, 0.024, 0.028) * (0.55 + 0.85 * strata + 0.28 * micro);
   let ash_col = vec3f(0.056, 0.054, 0.058) * (0.65 + 0.55 * micro);
@@ -141,7 +141,7 @@ fn shade_volcanic_rock(p: vec3f, n_geom: vec3f, v: vec3f, dist: f32, sky: vec3f)
   // Contact occlusion under the golem on the foreground deck
   let g_pos = ActingParts[0].center_radius.xyz;
   let d_golem = length(p.xz - g_pos.xz);
-  let g_ao = mix(0.34, 1.0, smoothstep(0.35, 2.45, d_golem) + smoothstep(0.4, 2.2, g_pos.y));
+  let g_ao = mix(0.34, 1.0, max(smoothstep(0.35, 2.45, d_golem), smoothstep(0.4, 2.2, g_pos.y)));
 
   // Crater magma up-light & eruption glow illuminating inner cliffs and rocky ridges
   let m_pos = vec3f(0.0, 0.85 + 3.6 * erup, -4.60);
@@ -149,7 +149,7 @@ fn shade_volcanic_rock(p: vec3f, n_geom: vec3f, v: vec3f, dist: f32, sky: vec3f)
   let md2 = dot(to_m, to_m) + 0.85;
   let m_dir = to_m * inverseSqrt(md2);
   let m_nl = max(0.0, dot(rock_n, m_dir));
-  let m_att = (3.4 + 11.5 * erup) / (1.0 + 0.11 * md2);
+  let m_att = (1.5 + 7.5 * erup) / (1.0 + 0.11 * md2);
   let ml = normalize(ft * m_dir);
   var spec_m = vec3f(0.0);
   if ml.z > 0.0 && vl.z > 0.0 {
@@ -160,7 +160,7 @@ fn shade_volcanic_rock(p: vec3f, n_geom: vec3f, v: vec3f, dist: f32, sky: vec3f)
   var lit = (sky_amb
     + (albedo * max(0.0, dot(rock_n, KEY)) * 1.35 + spec_k * 0.28) * vec3f(1.45, 1.55, 1.82)
     + (albedo * max(0.0, dot(rock_n, RIM)) * 0.68 + spec_r * 0.18) * vec3f(0.72, 1.02, 1.52)) * g_ao
-    + (albedo * m_nl * 2.8 + spec_m * 0.35) * m_att * vec3f(1.55, 0.36, 0.048);
+    + (albedo * m_nl * 1.75 + spec_m * 0.35) * m_att * vec3f(1.55, 0.36, 0.048);
 
   // Recessed inner crater magma veins (only inside steep crater crevices r in 2.1..4.2 m!)
   let d_cr = p.xz - CRATER_XZ;
@@ -178,15 +178,30 @@ fn shade_volcanic_rock(p: vec3f, n_geom: vec3f, v: vec3f, dist: f32, sky: vec3f)
     slam_glow = molten_radiance(1220.0 + 380.0 * hot_core) * hot_core * (0.75 + 0.55 * slam);
   }
 
-  let surf = lit + vein_glow + slam_glow;
-  let haze = 1.0 - exp(-max(0.0, dist - 4.5) * 0.017);
-  return mix(surf, mix(vec3f(0.036, 0.042, 0.056), sky, 0.58), haze);
+  // Fine ash settles on the horizontal deck. Backlit cliffs dissolve into
+  // the airborne fraction first, so the nearer shoulders retain contrast.
+  // Use the posed support planes instead of assuming the feet stay planted.
+  var contact = 1.;
+  if p.y < .42 && d_golem < 2.8 {
+    for (var i = 0u; i < 4u; i++) {
+      contact = min(contact,min(base_field(p,36u+i),base_field(p,61u+i)));
+    }
+  }
+  let occlusion = .045 + .955*smoothstep(.0,.36,contact);
+  let surf = occlusion * lit * (.38 + .25*strata) + vein_glow + slam_glow;
+  let haze = 1.0 - exp(-max(0.0, dist - 5.5) * 0.060);
+  // Air in front of the foothills scatters skylight over a hemisphere.
+  let air = mix(vec3f(.054,.086,.133),vec3f(.082,.115,.162),smoothstep(6.,36.,dist));
+  return mix(surf, air*(.81+.19*rock_n.y), haze*occlusion);
 }
 
 fn landscape(o: vec3f, d: vec3f, limit: f32, sky: vec3f) -> vec4f {
   let t_now = sim_time_now();
   let erup = volcano_sig().x;
-  var t = 0.22;
+  // Equal horizontal ranges up a vertical fan of rays keep a summit
+  // connected to its slope. Clearance-based strides skipped the lower hit.
+  let horizontal = max(length(d.xz),.001);
+  var t = .22 / horizontal;
   var last = 0.0;
   for (var i = 0u; i < 132u && last < limit; i++) {
     t = min(t, limit);
@@ -217,10 +232,11 @@ fn landscape(o: vec3f, d: vec3f, limit: f32, sky: vec3f) -> vec4f {
         2.0 * e,
         relief(x.xz - vec2f(0.0, e)) - relief(x.xz + vec2f(0.0, e))
       ));
-      return vec4f(shade_volcanic_rock(x, n, -d, hi, sky), hi);
+      return vec4f(shade_volcanic_rock(x, n, -d, hi), hi);
     }
     last = t;
-    t += clamp(err * 0.36, 0.055, 0.65) + 0.010 * t;
+    // After 132 intervals, (.22 + .06/.027)*1.027^132 - .06/.027 > 66 m.
+    t += .06 / horizontal + .027 * t;
   }
   return vec4f(sky, 100.0);
 }
@@ -240,7 +256,7 @@ fn pyro_sample(p: vec3f, t_now: f32, erup: f32, plume_h: f32) -> vec2f {
 
   // Rising turbulent advection + outward mushroom curl at top of column
   let rise = t_now * 3.2;
-  let swirl_a = 0.22 * rel.y - t_now * 0.85;
+  let swirl_a = 0.085 * rel.y - t_now * 0.85;
   let ca = cos(swirl_a);
   let sa = sin(swirl_a);
   let r_p = vec3f(ca * rel.x - sa * rel.z, rel.y - rise, sa * rel.x + ca * rel.z);
@@ -250,30 +266,37 @@ fn pyro_sample(p: vec3f, t_now: f32, erup: f32, plume_h: f32) -> vec2f {
     fbm3(r_p * 0.26 + vec3f(-3.4, 2.2, 1.7)) - 0.5,
     fbm3(r_p * 0.26 + vec3f(2.1, -1.9, 3.8)) - 0.5
   );
-  let billow_p = r_p * 0.42 + warp * (1.25 + 1.15 * h);
+  let billow_p = r_p * 0.76 + warp * (2.05 + 1.65 * h);
   let fbm_ash = fbm3(billow_p);
   let cauli = ridged3(billow_p * 1.45);
   let cloud_shape = 0.58 * fbm_ash + 0.42 * cauli;
 
   // Expanding turbulent pyroclastic column + wide billowing anvil/cauliflower cap (ZERO horizontal torus!)
   let cap_flare = smoothstep(0.45, 0.96, h);
-  let ash_rad = 1.65 + 2.4 * pow(h, 0.78) + 3.8 * cap_flare * cap_flare + (cloud_shape - 0.45) * (1.9 + 2.6 * h);
-  let radial_d = 1.0 - smoothstep(ash_rad * 0.32, ash_rad, r_xz);
+  // Buoyant curls displace the outside boundary, while the low-density
+  // axial channel keeps the molten fountain visible through the near wall.
+  let ash_rad = max(.6,1.65 + 2.4*pow(h,.78) + 3.8*cap_flare*cap_flare
+    + (cloud_shape-.48)*(4.6+3.7*h) + 1.6*warp.x);
+  let radial_d = 1.0 - smoothstep(ash_rad * 0.54, ash_rad, r_xz);
   let vert_d = smoothstep(0.0, 0.14, h) * (1.0 - smoothstep(0.86, 1.18, h));
-  let ash_dens = smoothstep(0.18, 0.62, radial_d * (0.45 + 1.05 * cloud_shape)) * vert_d * erup;
+  let hollow = smoothstep(.55,1.95,r_xz+warp.z) * smoothstep(.10,.62,h);
+  let ash_dens = smoothstep(.21,.82,radial_d*(.12+1.26*cloud_shape))*vert_d*erup*(.17+1.28*hollow);
 
   // Ragged, twisted incandescent molten lava fountain core shooting asymmetrically from crater throat
   let jet_p = vec3f(rel.x * 1.15, rel.y * 0.68 - t_now * 5.6, rel.z * 1.15) + warp * 1.45;
   let jet_turb = ridged3(jet_p * 0.88);
-  let jet_rad = (1.15 - 0.42 * h) * (0.55 + 0.95 * jet_turb);
-  let jet_core = (1.0 - smoothstep(jet_rad * 0.15, max(0.25, jet_rad), r_xz))
-    * smoothstep(0.0, 0.08, h) * (1.0 - smoothstep(0.32, 0.72, h))
-    * smoothstep(0.34, 0.78, jet_turb) * erup;
-
-  // Glowing hot inner fissures deep inside the lower billowing ash lobes
-  let throat_glow = exp(-r_xz * 0.62) * exp(-h * 2.15) * smoothstep(0.35, 0.80, fbm_ash) * erup;
-  let heat = clamp(jet_core * 1.35 + throat_glow * 0.85, 0.0, 1.6);
-
+  // Stretch advected filaments vertically. Crosswind splits the jet into
+  // intermittent incandescent strands, each cooling as it rises.
+  let strand = fbm3(jet_p * vec3f(4.8,1.65,4.8));
+  let jet_r = length(rel.xz + warp.xz*(1.+2.*h));
+  let jet_rad = max(.28,1.52 - .83*h + 1.32*(jet_turb-.5));
+  let jet_core = (1.-smoothstep(.12,jet_rad,jet_r)) * smoothstep(0.,.08,h)
+    * (1.-smoothstep(.42,.86,h)) * smoothstep(.32,.78,strand+.22*jet_turb) * erup;
+  let throat_glow = exp(-r_xz*.69-h*1.56)*smoothstep(.28,.76,fbm_ash)*erup;
+  let spray_p = rel.xz - vec2f(2.08*h+.38,-.48) + .87*warp.xz;
+  let spray = (1.-smoothstep(.12,.79,length(spray_p))) * smoothstep(.16,.64,jet_turb)
+    * smoothstep(.08,.25,h) * (1.-smoothstep(.34,.70,h)) * erup;
+  let heat = clamp(jet_core*(.58+.94*strand) + spray*1.46 + throat_glow*.65,0.,1.5);
   return vec2f(ash_dens, heat);
 }
 
@@ -282,18 +305,18 @@ fn ballistic_bombs(o: vec3f, d: vec3f, t_scene: f32, t_now: f32, erup: f32) -> v
   if erup < 0.05 { return vec3f(0.0); }
   let age = max(0.0, t_now - 6.74);
   var glow = vec3f(0.0);
-  for (var i = 0u; i < 24u; i++) {
+  for (var i = 0u; i < 104u; i++) {
     let k = continuum_hash(i * 9137u + 419u);
     let r = unpack4x8unorm(k);
     let r2 = unpack4x8unorm(continuum_hash(k ^ 0x51a7u));
-    let launch_delay = r.x * 0.95;
+    let launch_delay = r.x * 0.44;
     let dt = age - launch_delay;
     if dt <= 0.0 { continue; }
     // Recycle bombs over ~1.45 s so the eruption rains continuously across Beat 5
     let tau = dt - floor(dt / 1.45) * 1.45;
     let ang = r.y * 6.283185;
-    let speed_xz = 2.2 + 4.8 * r.z;
-    let speed_y = 7.8 + 7.2 * r.w;
+    let speed_xz = 3.2 + 9.8 * r.z;
+    let speed_y = 11.8 + 16.2 * r.w;
     let p0 = vec3f(cos(ang) * (0.4 + 1.2 * r2.x), 0.75, -4.60 + sin(ang) * (0.4 + 1.2 * r2.x));
     let v0 = vec3f(cos(ang) * speed_xz, speed_y, sin(ang) * speed_xz);
     let pos = p0 + v0 * tau - vec3f(0.0, 4.9 * tau * tau, 0.0);
@@ -306,7 +329,7 @@ fn ballistic_bombs(o: vec3f, d: vec3f, t_scene: f32, t_now: f32, erup: f32) -> v
     // Slight motion-streak stretch along ballistic velocity
     let stretch = dot(perp, vel);
     let ortho = perp - stretch * vel;
-    let rad = 0.045 + 0.065 * r2.y;
+    let rad = 0.009 + 0.023 * r2.y;
     let d2 = dot(ortho, ortho) / (rad * rad) + (stretch * stretch) / ((rad * 3.8) * (rad * 3.8));
     if d2 < 14.0 {
       let cool = clamp(1.0 - tau * 0.42, 0.35, 1.0);
@@ -327,12 +350,12 @@ fn pyro_density_fast(p: vec3f, t_now: f32, erup: f32, plume_h: f32) -> f32 {
   let n = 0.65 * grain3(q) + 0.35 * grain3(q * 2.05 + vec3f(3.7, -5.1, 2.3));
   let cap_flare = smoothstep(0.45, 0.96, h);
   let ash_rad = 1.65 + 2.4 * pow(h, 0.78) + 3.8 * cap_flare * cap_flare + (n - 0.45) * (1.8 + 2.4 * h);
-  let radial_d = 1.0 - smoothstep(ash_rad * 0.32, ash_rad, r_xz);
+  let radial_d = 1.0 - smoothstep(ash_rad * 0.54, ash_rad, r_xz);
   let vert_d = smoothstep(0.0, 0.14, h) * (1.0 - smoothstep(0.86, 1.18, h));
   return smoothstep(0.18, 0.62, radial_d * (0.45 + 1.05 * n)) * vert_d * erup;
 }
 
-// 44-step jittered volumetric raymarch of the Beat-5 pyroclastic eruption column (depth-occluded!).
+// 56-step jittered volumetric raymarch of the Beat-5 pyroclastic eruption column (depth-occluded!).
 fn volcano_eruption_volumetric(o: vec3f, d: vec3f, t_scene: f32, base_rgb: vec3f, pixel: vec2f) -> vec3f {
   let vs = volcano_sig();
   let erup = vs.x;
@@ -350,7 +373,7 @@ fn volcano_eruption_volumetric(o: vec3f, d: vec3f, t_scene: f32, base_rgb: vec3f
   let t_hi = min(t_scene, min(max(t0v.x, t1v.x), min(max(t0v.y, t1v.y), max(t0v.z, t1v.z))));
   if t_hi <= t_lo { return base_rgb + ballistic_bombs(o, d, t_scene, t_now, erup); }
 
-  let steps = 40u;
+  let steps = 56u;
   let dt = (t_hi - t_lo) / f32(steps);
   // Interleaved gradient noise jitter per pixel eliminates slice banding completely
   let jitter = fract(52.9829189 * fract(dot(pixel, vec2f(0.06711056, 0.00583715))));
@@ -376,17 +399,17 @@ fn volcano_eruption_volumetric(o: vec3f, d: vec3f, t_scene: f32, base_rgb: vec3f
 
     // Thick dark charcoal-black outer ash billows lit fiercely orange from the molten vent underneath!
     let sky_scatter = vec3f(0.068, 0.078, 0.104) * exp(-sh_sky * 2.2) * (0.45 + 0.55 * smoothstep(1.0, 9.0, p.y));
-    let throat_scatter = vec3f(4.8, 0.92, 0.085) * exp(-sh_throat * 2.6) * erup / (0.65 + 0.085 * td * td);
+    let throat_scatter = vec3f(4.1, 0.62, 0.048) * exp(-sh_throat * 3.7) * erup / (0.65 + 0.085 * td * td);
     let ash_col = vec3f(0.020, 0.019, 0.022) + sky_scatter + throat_scatter;
 
     // Incandescent superheated magma jets & fiery core emission (Planck blackbody!)
     var emit = vec3f(0.0);
     if heat > 0.02 {
-      let kelvin = 1160.0 + 620.0 * clamp(heat, 0.0, 1.3);
+      let kelvin = 1190.0 + 580.0 * clamp(heat, 0.0, 1.3);
       emit = molten_radiance(kelvin) * (0.68 * heat);
     }
 
-    let sigma = dens * 0.95 + heat * 0.25;
+    let sigma = dens * 1.35 + heat * 0.25;
     let step_t = exp(-sigma * dt);
     let weight = trans * (1.0 - step_t);
     acc_rgb += weight * ash_col + trans * emit * dt * 0.58;

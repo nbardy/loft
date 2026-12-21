@@ -1,10 +1,11 @@
 # Unified Multi-Bounce HDR Emerge 01 Movie Pipeline:
 # Motion-to-Audio Event Bus -> Emerge 01 120 Hz Kinematics -> Real Caldera SDF Spatializer ->
 # Frame-Locked 120 Hz AudioSignals -> Genuine Continuum Obsidian v1.2 (OpenPBR VNDF Path Tracer) ->
-# Real 3D Fractured Volcanic Caldera & 40-Step Turbulent Pyroclastic Eruption!
+# Real 3D Fractured Volcanic Caldera & 56-Step Turbulent Pyroclastic Eruption!
 use stdlib::audio::bus::{audio_bus_tables,audio_bus_begin_pass,audio_bus_commit}
 use stdlib::audio::signal::{sample_audio_track}
 use stdlib::audio::spatial::spatial_pipeline::{spatial_caldera_audio}
+use stdlib::materials::granite_obsidian::{obsidian_glass_albedo,obsidian_glass_rough,obsidian_slope_gain}
 use self::main::{head_sculpt,block_combine,block_support,slab_layout,eye_field,ember_center,hdr_audit}
 use self::caldera::{caldera_relief,caldera_lava_height,caldera_storm_sky,caldera_env,caldera_lava_radiance,caldera_cam_eye,caldera_cam_at,caldera_cam_fov_tan}
 use stdlib::motion::solve::{ik_soft_end,solve_2bone_ik_soft,ik_hinge_angle}
@@ -14,6 +15,9 @@ use stdlib::motion::act::{act_beat_envelope,act_impact_impulse}
 use stdlib::motion::lie::{q_from_axis_angle,q_mul,q_rot,q_conj}
 use stdlib::materials::continuum_obsidian::{bake_continuum_obsidian,obsidian_controls}
 
+# At unity retain the director’s camera. Longer lenses track the moving face.
+param portrait_zoom: f = 1 in 1..3
+fn portrait() -> f = portrait_zoom
 param path_count: f = 16 in 8..32
 param hero_readback: f = 0 in 0..3
 # Optional explicit simulation time override (seconds); negative uses Loft live frame time.
@@ -104,6 +108,8 @@ schedule Main {
       obsidian: "../../stdlib/materials/continuum_obsidian_core.wgsl",
       molten: "molten.wgsl",
       geometry: "epic_geometry.wgsl",
+      shell: "shell_finish.wgsl",
+      obs_albedo: obsidian_glass_albedo,obs_rough: obsidian_glass_rough,obs_slope: obsidian_slope_gain,
       orbital: "orbital_fissures.wgsl",
       caldera: "caldera.wgsl",
       head: head_sculpt,
@@ -123,6 +129,7 @@ schedule Main {
       c_cam_eye: caldera_cam_eye,
       c_cam_at: caldera_cam_at,
       c_cam_fov: caldera_cam_fov_tan,
+      portrait: portrait,
       samples: samples,
       diagnostic: diagnostic)
   }

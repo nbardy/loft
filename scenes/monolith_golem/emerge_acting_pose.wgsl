@@ -430,8 +430,9 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
 
     // Head acting: focused on rim during haul -> eyes locked on landing -> violent roar -> skyward wizard gaze!
     let hy_tgt = -0.18 * b2_grab;
+    // The spine already throws the head back. Counter-rotate to keep the sockets visible.
     let hp_tgt = 0.14 * b2_grab + 0.22 * b3_air + 0.18 * b3_slam
-      - (0.28 + 0.03 * roar_vib) * b4_roar + 0.16 * b5_dip - 0.36 * b5_wizard;
+      + (0.10 - 0.03 * roar_vib) * b4_roar + 0.16 * b5_dip + 0.06 * b5_wizard;
     let hr_tgt = -0.12 * b2_grab + 0.14 * b4_roar + 0.06 * wiz_pulse * b5_wizard;
     var imp_hp = 0.0;
     if step_dt > 0.0 {
