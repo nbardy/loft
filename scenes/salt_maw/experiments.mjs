@@ -219,7 +219,8 @@ writeFileSync(resolve(root,'ungraded.json'),JSON.stringify(negativeViews.map(([l
 })),null,2))
 const stockNames=['Kiln','Saffron','Salt','Carmine','Night','Silver','Sienna']
 const galleryStocks=[...stockNames,...papers.map(p=>p.name)]
-reads('cubeproof',galleryStocks.map((label,stock)=>[label,{stock,strength:1}]),'Grade','192x192')
+const plates82=[...galleryStocks,'Umber','Camera']
+reads('cubeproof',plates82.map((label,stock)=>[label,{stock,strength:1}]),'Grade','192x192')
 plan('bracket',stockNames.flatMap((name,stock)=>[-.65,0,.65].map(exposure=>[name+'   /   '+exposure+' EV',{...mould,stock,strength:1,exposure}])),'768x832')
 plan('fitted',negativeViews.flatMap(([key,p,t])=>[['Neutral',0,0],['Kiln',0,1],['Sienna',6,1],['Light stain',6,.72]].map(([name,stock,strength])=>[key+'   /   '+name,{...mould,...p,grain:0,diffusion:0,stock,strength},t])),'832x888')
 plan('pigment',[-.37,.09,.24,.52,1.13].flatMap(sun=>[.47,.93,1.39,1.88].map(amber=>[Math.round(sun*57)+' deg   /   Return '+amber,{...mould,skew:.64,roll:-1.998,notch:.793,sun,stock:6,strength:1,amber}])),'784x816')
@@ -2101,3 +2102,28 @@ plan('branching',[6.282,2.634,1.979].flatMap(height=>[0,1].flatMap(col=>graft81.
 writeFileSync(resolve(root,'forkproof.json'),JSON.stringify(cells80.flatMap(([label,p,t],i)=>[78,79].map((channel,k)=>({
  label,live:{...card80,...p,...ink81,pleat_mm:34,channel,height:5.317,seed:9873},t,size:'417x337',id:'cell'+i+'_'+k,ext:'.png'
 }))),null,2))
+
+const etching82={...brush81,pleat_m:.488,slack_m:1.135}
+const range82=[2.155,2.684,3.169,3.647,4.184]
+const inside82=[1.936,2.307,2.784,3.339,3.978]
+const embers82=range82.flatMap(pad_width_m=>inside82.map(blush=>[
+ pad_width_m+' m   /   '+blush,{...etching82,pad_width_m,blush},3.924]))
+plan('pottery',embers82,'967x995')
+const paper82=entries=>entries.map(([label,live,t],i)=>({id:'slip'+String(i).padStart(2,'0'),label,
+ live:{...live,strength:0,diffusion:0,grain:0},t,size:'967x995',ext:'.png'}))
+const clay82=paper82([...embers82,
+ ['Deeper',{...etching82,exposure:-.097,pad_width_m:2.864,pad_shift_m:-2.91,blush:3.5},3.924],
+ ['Paler',{...etching82,exposure:.176,pad_width_m:2.595,pad_shift_m:-2.524,blush:2.82},3.924]])
+writeFileSync(resolve(root,'clayproof.json'),JSON.stringify(clay82,null,2))
+const cinders82=[clay82[8],...clay82.slice(-2)]
+writeFileSync(resolve(root,'umberproof.json'),JSON.stringify(cinders82.flatMap((job,j)=>[6,7,12,13].map(stock=>({
+ ...job,id:'u'+j+'s'+stock,live:{...job.live,stock,strength:stock===6?0:1}
+}))),null,2))
+const print82={...embers82[8][1],stock:12}
+const crest82={...opening77,...cameras77(2.391),yaw:-.452,sun:.0994,height:57.075,stock:12}
+const face82={...streak81,height:17.17,rise:.48,pan:-.19,pleat_m:.488,slack_m:1.135}
+const lamp82=[['presshead',print82,3.924],['pressrise',crest82,2.391],['presslip',face82,3.751],
+ ['presswet',{...stain60,yaw:-1.646,pan:-.071,height:24.86},8.731]]
+for(const [dir,p,t] of lamp82)plan(dir,plates82.flatMap((name,stock)=>[-.65,0,.65].map(exposure=>[
+ name+'  /  '+exposure+' EV',{...p,stock,exposure,strength:1},t])),'818x877')
+plan('terra',embers82.map(([label,p,t])=>[label,{...p,stock:12},t]),'967x995')

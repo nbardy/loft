@@ -7,9 +7,10 @@ import assert from 'node:assert/strict'
 const root=resolve(process.env.OUT||'out/sandworm_atlas')
 const file=p=>readFileSync(resolve(root,p),'utf8')
 const stock=JSON.parse(file('grades/swatches.json'))
-const jobs=JSON.parse(file('reproof/manifest.json'))
+const folder=process.argv[2]||'reproof'
+const jobs=JSON.parse(file(folder+'/manifest.json'))
 const cubes=stock.map(([name])=>Float64Array.from(file('grades/'+name+'.cube').trim().split('\n').slice(4).join(' ').split(' '),Number))
-const raster=i=>execFileSync('magick',['-limit','thread','1',resolve(root,'reproof',jobs[i].args.out),'-depth','8','rgb:-'])
+const raster=i=>execFileSync('magick',['-limit','thread','1',resolve(root,folder,jobs[i].args.out),'-depth','8','rgb:-'],{maxBuffer:6e6})
 const report=[]
 let negative
 for(let i=0;i<jobs.length;i++){
@@ -39,5 +40,6 @@ for(let i=0;i<jobs.length;i++){
  report.push({label,paper:stock[p.stock][0],samples:image.length,mean:total/image.length,peak,tail:tail/image.length})
 }
 console.table(report)
-assert(report.length===15&&report.every(x=>x.mean<1&&x.tail<.005))
-writeFileSync(resolve(root,'grades/reprint.json'),JSON.stringify(report,null,2))
+const target={reproof:15,umberproof:9}[folder]
+assert(report.length===target&&report.every(x=>x.mean<1&&x.tail<.005))
+writeFileSync(resolve(root,'grades',folder==='reproof'?'reprint.json':folder+'.json'),JSON.stringify(report,null,2))

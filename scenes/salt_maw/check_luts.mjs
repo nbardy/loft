@@ -15,6 +15,7 @@ for(const [i,[name]] of swatches.entries()){
   last=l
  }
  if(name==='Silver'&&colors.some(c=>c[0]!==c[1]||c[1]!==c[2]))throw Error('Tinted silver')
+ if(name==='Camera'&&colors.some((c,j)=>c.some((x,k)=>x!==Math.floor(j/33**k)%33/32)))throw Error('Camera plate is not neutral')
  let worst=null
  if(process.argv.includes('--gpu')){
    const file=resolve(p,'../cubeproof/cubeproof'+String(i).padStart(3,'0')+'.bin')

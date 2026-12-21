@@ -55,8 +55,10 @@ input{accent-color:var(--rust);width:100%;margin:0;min-height:36px}output{font-v
 #macro,#sample{object-fit:contain;background:#211c19}
 #sample{aspect-ratio:784/448}#macro{aspect-ratio:656/528}#proof{aspect-ratio:818/877}
 #codes{line-height:1.7;max-width:56ch}
-#sampleTones{display:grid;grid-template-columns:auto 1fr;gap:6px 13px;align-items:center;margin:16px 0}
-#sampleTones div{display:flex;height:23px}
+.chips{display:grid;grid-template-columns:auto 1fr;gap:6px 13px;align-items:center;margin:16px 0}
+.chips div{display:flex;height:23px}
+.chips i{cursor:crosshair}
+#chipValue{display:block;min-height:1.8em;margin:8px 0}
 #editionPreview{aspect-ratio:640/680}
 #positive p{max-width:46ch}
 #boards img{aspect-ratio:1.125}
@@ -75,7 +77,12 @@ footer{margin:3em 0 5em}#bed{background:#211c19}
 #parcel{margin:.95em 0;background:#211c19}
 #massPlot[hidden]{display:none}
 .gradeGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:4%;grid-template-rows:auto auto 1fr}
-.gradeGrid #proof{grid-area:1/2/4/3;align-self:start;position:sticky;top:1em;max-height:89vh;object-fit:contain}
+.gradeGrid #proofBlock{grid-area:1/2/4/3;align-self:start;position:sticky;top:1em}
+#proofWindow{position:relative;aspect-ratio:818/877;width:min(100%,70vh);margin:auto;touch-action:pan-y;cursor:ew-resize;user-select:none}
+#proofWindow img{pointer-events:none;position:absolute;inset:0}
+#pressBar{position:absolute;inset:0 auto 0 0;width:1px;background:#f1dfc1}
+#pressRange{width:min(100%,70vh);margin:.65em auto 0}
+#pressRange label{display:flex;justify-content:space-between}
 .gradeGrid .sub{margin-top:1.8em}
 #grades{margin-top:16px;grid-template-columns:repeat(2,minmax(0,1fr))}
 #grades div{flex-basis:49%}
@@ -104,7 +111,8 @@ body:has(dialog[open]){overflow:hidden}
 #fullSheet{font-size:14px}
 @media(max-width:760px){
  .gradeGrid{grid-template-columns:100%;display:grid;grid-template-rows:auto auto auto auto}
- .gradeGrid #proof{grid-area:2/1/3/2;position:static;max-height:53svh;margin:0 auto 16px}
+ .gradeGrid #proofBlock{grid-area:2/1/3/2;position:static;margin-bottom:1em}
+ #proofWindow,#pressRange{width:min(100%,48svh)}
  #grades{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
  #grades button{padding:8px;gap:6px}
  #grades div{height:24px;flex-basis:46%}
@@ -162,16 +170,22 @@ body:has(dialog[open]){overflow:hidden}
 </div></div>
 </section>
 <section id="print"><div class="gradeGrid"><div><b>03 &nbsp; / &nbsp; Light</b><h2>The colour of dust</h2>
-<p>Compare twelve print stocks on three negatives. Oxide separates red tissue from golden sand at the same brightness. Switch to Calcite for chalky light or to Azurite for dusk.</p>
+<p>Try thirteen prints on four scenes. Drag across the picture to reveal the camera image beneath the colour. Umber keeps the dark red folds warm. Calcite opens up the dust and Azurite turns the air blue.</p>
 <div class="choices" id="gradeScene"></div>
-</div><img id="proof" alt="Print proof">
+</div><div id="proofBlock"><div id="proofWindow">
+<img id="originalPlate" alt="Camera image before grading"><img id="proof" alt="Print proof"><span id="pressBar"></span></div>
+<div id="pressRange"><label for="printSplit"><small>Camera</small><small id="stockName">Umber</small></label>
+<input type="range" id="printSplit" min="0" max="100" value="0" aria-label="Reveal camera image from the left"></div></div>
 <div><div id="grades"></div><div class="row"><a id="cube" download>Download this LUT</a><select id="ev" aria-label="Exposure"><option value="0">−0.65 EV</option><option value="1" selected>0 EV</option><option value="2">+0.65 EV</option></select></div>
 <small>33³ &nbsp; / &nbsp; display RGB</small><div id="codes" class="stamp"></div>
 </div>
-<div class="sub"><h3>Seven readings</h3>
-<p>Four bands of sky, then three tones of shadow and rust. Compare the original direction with ungrained studies in Sienna and Oxide.</p>
-<div id="sampleTones"></div>
-<a href="grades/reading2.json" download>Sienna readings</a> &nbsp; / &nbsp; <a href="grades/checks45.json" download>Oxide readings</a> &nbsp; / &nbsp; <a href="grades/reprint.json" download>Cube checks</a></div></div>
+<div class="sub"><h3>Sky and shadow</h3>
+<p>Four bands of sky, then three tones of shadow and rust. The first strip holds measured colours from the first reference.</p>
+<div id="sampleTones" class="chips"></div>
+<h3>Inside the fold</h3>
+<p>From the same area on the tongue, group the pixels into tenths from brown to red. Restoring a little green and blue to the brightest red makes it feel like part of the desert.</p>
+<div id="foldTones" class="chips"></div><output id="chipValue" class="stamp">Touch a colour for its hex value.</output>
+<a href="grades/umber.json" download>Colour readings</a> &nbsp; / &nbsp; <a href="grades/umberproof.json" download>Print checks</a> &nbsp; / &nbsp; <a href="grades/response.json" download>Exposure checks</a></div></div>
 <div id="positive" class="pair sub"><img id="editionPreview" alt="Printed study" loading="lazy"><div>
 <h3>Five ways to print the same frame</h3>
 <p>Follow the outline of the cheek. The wet brush follows its curve. In chalk, the grain of the paper breaks the curve into short marks.</p>
@@ -313,20 +327,44 @@ choices('forms',['Saddle','Wedge','Cup','Bell','Keel','Scallop'],s=>s,i=>{
  document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()})
 }
 {
-let scene='printsun'
+const photos=['presshead','pressrise','presslip','presswet']
+let scene=photos[0]
+const camera=data.stocks.findIndex(x=>x[0]==='Camera')
+const slider=$('printSplit'),surface=$('proofWindow')
+slider.oninput=()=>{
+ const pct=slider.value+'%'
+ $('proof').style.clipPath='inset(0 0 0 '+pct+')'
+ $('pressBar').style.left=pct
+ $('pressBar').hidden=slider.value==='0'||slider.value==='100'
+ slider.setAttribute('aria-valuetext',pct+' camera image')
+}
+slider.oninput()
+const reveal=e=>{
+ const b=surface.getBoundingClientRect()
+ slider.value=Math.round(100*(e.clientX-b.left)/b.width)
+ slider.oninput()
+}
+surface.onpointerdown=e=>{surface.setPointerCapture(e.pointerId);reveal(e)}
+surface.onpointermove=e=>{if(surface.hasPointerCapture(e.pointerId))reveal(e)}
 choices('grades',data.stocks,a=>a[0]+'<div>'+a.slice(2).map(h=>'<i style="background:#'+h+'"></i>').join('')+'</div>',i=>{
  $('codes').textContent=data.stocks[i].slice(2).map(h=>'#'+h.toUpperCase()).join('  ')
+ $('stockName').textContent=data.stocks[i][0]
+ if(+slider.value===100){slider.value=0;slider.oninput()}
  $('ev').onchange=()=>{
     const level=Number($('ev').value)
+    $('originalPlate').src=still(scene,camera*3+level)
     $('proof').src=still(scene,i*3+level)
     $('proof').alt=$('ev').options[level].text+' print on '+data.stocks[i][0]
  }
  $('ev').onchange();$('cube').href='grades/'+data.stocks[i][0]+'.cube'
 })
-$('grades').children[data.stocks.findIndex(x=>x[0]==='Oxide')].click()
-choices('gradeScene',['Portrait','Breach','Lip'],x=>x,i=>{scene=['printsun','printrise','printlip'][i];$('ev').onchange()})
+$('grades').children[data.stocks.findIndex(x=>x[0]==='Umber')].click()
+choices('gradeScene',['Portrait','Breach','Lip','Bite'],x=>x,i=>{scene=photos[i];$('ev').onchange()})
+for(const [id,groups] of [['sampleTones',data.tones],['foldTones',data.pad]]){
+ $(id).innerHTML=groups.map(([label,row])=>'<small>'+label+'</small><div>'+row.map(h=>'<i title="'+label+' '+h.toUpperCase()+'" style="background:'+h+'"></i>').join('')+'</div>').join('')
+ $(id).onpointerdown=$(id).onpointerover=e=>{if(e.target.title)$('chipValue').textContent=e.target.title}
 }
-$('sampleTones').innerHTML=data.tones.map(([label,row])=>'<small>'+label+'</small><div>'+row.map(h=>'<i title="'+h+'" style="background:'+h+'"></i>').join('')+'</div>').join('')
+}
 choices('media',['Scan','Engraving','Graphite','Gouache','Chalk'],s=>s,i=>{
  $('subject').onchange=()=>$('editionPreview').src=still('editions',5*Number($('subject').value)+i)
  $('subject').onchange()

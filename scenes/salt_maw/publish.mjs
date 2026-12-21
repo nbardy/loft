@@ -78,6 +78,7 @@ groups[1].push(386)
 groups[3].push(387,388,389)
 groups[2].push(390,391,392,393)
 groups[2].push(394,395,396,397)
+groups[3].push(398,399,400,401,402,403)
 let count=0
 // Old links may still refer to earlier names of the same mounted print.
 const boards=Object.keys(titles).sort((a,b)=>parseInt(a,10)-parseInt(b,10)).map(x=>{
@@ -95,6 +96,10 @@ const {target,results}=read('grades/reading2.json')
 const tones=[['Reference',target.colors],['Sienna',results.find(x=>x.key==='fitted/fitted002.webp').colors]]
 const oxide=read('grades/checks45.json').results.find(x=>x.key==='reproof/dye01.png')
 tones.push(['Oxide',oxide.colors])
+const umber=read('grades/umber.json')
+const chips=col=>col.map(h=>'#'+h)
+tones.push(['Umber',chips(umber.records[1].outside)])
+const pad=[['Reference',chips(umber.goal)],...umber.records.slice(0,2).map(v=>[v.paper,chips(v.colors)])]
 const {rows}=read('sand.json')
 const ledger=read('patchproof/ledger.json')
 const flights=read('delivery/mass.json')
@@ -138,14 +143,14 @@ const fields=flights.results.map(({rows:r},i)=>({
 fields.push({mm:pack('patchproof/patchproof000.bin'),net:ledger.rows.map(r=>r.sum),slip:ledger.rows.map(r=>r.exchange),poses:capture('action3')})
 const beats=read('whip/manifest.json').filter((_,i)=>i%3===0).map(j=>j.args.t)
 const tips=read('renew/projections.json')
-const html=readFileSync(resolve(src,'folio.html'),'utf8').replace('/*DATA*/null',()=>JSON.stringify({boards,stocks,rows,fields,beats,count,tones,tips}))
+const html=readFileSync(resolve(src,'folio.html'),'utf8').replace('/*DATA*/null',()=>JSON.stringify({boards,stocks,rows,fields,beats,count,tones,pad,tips}))
 const script=html.split('<script>')[1].split('</script>')[0]
 new Function(script)
 for(const file of ['NORTH_STAR.md','RESEARCH.md','README.md'])copyFileSync(resolve(src,file),resolve(root,file))
-const assets=new Set(['README.md','height.webp','veil.webp','grades/swatches.json','grades/agreement.json','grades/reprint.json','grades/checks45.json','selected/manifest.json','spine/frames.json'])
+const assets=new Set(['README.md','height.webp','veil.webp','grades/swatches.json','grades/agreement.json','grades/reprint.json','grades/checks45.json','grades/reading2.json','selected/manifest.json','spine/frames.json'])
 for(const m of html.split('<script>')[0].matchAll(/(?:src|href|poster)="([^"#]+)"/g))assets.add(m[1])
 for(const [src] of boards)for(const folder of ['boards','previews'])assets.add(folder+'/'+src)
-for(const name of ['clay','whip','cards','cortex','printsun','printlip','printrise','action3','editions','tracked','renew','renewlight']){
+for(const name of ['clay','whip','cards','cortex','presshead','presslip','pressrise','presswet','action3','editions','tracked','renew','renewlight']){
   for(const {args} of read(name+'/manifest.json'))assets.add(name+'/'+args.out)
 }
 for(const path of ['wall/manifest.json','oxide.webp','claybank.webp','indigo.webp','portrait.webp','hook.webp','valves.webp',

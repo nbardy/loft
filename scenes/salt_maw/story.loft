@@ -163,7 +163,7 @@ param saliva: f = 0 in 0..2
 fn lining() -> v4 { [papillae,veins,creases,saliva] }
 param seed: f = 19 in 1..65535
 param amber: f = 1 in 0..2
-param stock: f = 0 in 0..11
+param stock: f = 0 in 0..13
 param exposure: f = 0 in -4..4
 param strength: f = 0.86 in 0..1
 param grain: f = 1 in 0..2
