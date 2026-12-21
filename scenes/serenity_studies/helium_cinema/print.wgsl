@@ -36,5 +36,14 @@
     let mask=u32(Lens[10].w);
     let diffuse=select(d,vec3f(0.),(mask&2u)!=0u);
     let glossy=select(s,vec3f(0.),(mask&1u)!=0u);
-    return vec4f(direct+diffuse+glossy,1.);
+    let rgb=direct+diffuse+glossy;
+    if Lens[20].x==3. {
+        // Guard the shared film's saturation before its glare pyramid. One
+        // common gain leaves RGB ratios intact. Unit slope up to 1.8 scene
+        // linear, asymptote at 5.0 (film maps 5 to .985 before sRGB).
+        let peak=max(rgb.x,max(rgb.y,rgb.z));
+        let excess=max(0.,peak-1.8);
+        return vec4f(rgb*((1.8+excess/(1.+excess/3.2))/(1.8+excess)),1.);
+    }
+    return vec4f(rgb,1.);
 }

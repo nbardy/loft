@@ -33,6 +33,10 @@ fn planetEarth(origin:vec3f, ray:vec3f, light:vec3f, pixel:f32, night:f32, space
 // Oblate gas giant. The equatorial radius is the ring unit. The storm field
 // uses planetocentric latitude, the illumination uses the ellipsoid normal.
 fn planetGiant(origin:vec3f, ray:vec3f, light:vec3f, pixel:f32, space:vec3f)->vec3f {
+    return giantDisk(origin,ray,light,pixel,space,false);
+}
+
+fn giantDisk(origin:vec3f, ray:vec3f, light:vec3f, pixel:f32, space:vec3f, outbreak:bool)->vec3f {
     let scale = RING_SCALE;
     let o = scale*origin;
     let d = scale*ray;
@@ -54,10 +58,19 @@ fn planetGiant(origin:vec3f, ray:vec3f, light:vec3f, pixel:f32, space:vec3f)->ve
         let day = smoothstep(-.14,.24,mu);
         let key = pow(max(0.,mu),.72);
         let shade = ringShadow(p,light,fp);
-        let weather = giantWeather(normalize(p),fp);
+        var weather: vec3f;
+        if outbreak { weather = giantOutbreak(normalize(p),fp); }
+        else { weather = giantWeather(normalize(p),fp); }
         let haze = pow(1.-view,3.)*day;
         let diffuse = weather*(.002+.031*day+shade*(.82*key+.11*day));
-        let color = diffuse+vec3f(.30,.45,.62)*haze*(.16+.84*shade);
+        var color = diffuse+vec3f(.30,.45,.62)*haze*(.16+.84*shade);
+        if outbreak {
+            // Less diffuse return in the umbra. The illuminated limb
+            // sees the incident beam through a longer, warmer path.
+            let path = vec3f(1.,.96,.89)-vec3f(.025,.087,.18)*haze;
+            color = weather*path*(.001+.014*day+shade*(1.10*key+.090*day))
+                    +vec3f(.40,.48,.52)*haze*(.035+.61*shade);
+        }
         body = mix(color,space,smoothstep(1.-edge,1.+edge,impact));
     }
     return planetRings(origin,ray,light,pixel,body);
@@ -93,4 +106,33 @@ fn phEarth(origin:vec3f, ray:vec3f, light:vec3f, pixel:f32, night:f32, space:vec
         cloudTransmission = clouds.transmittance;
     }
     return phAir(origin,ray,light,pixel,night,behind,cloudTransmission);
+}
+
+// Earth viewed through three broken cloud decks. Apply the direct
+// transmission once and return part of the scattered city flux in the
+// upgoing field before the atmospheric solve.
+fn planetMarine(origin:vec3f, ray:vec3f, light:vec3f, pixel:f32, night:f32, space:vec3f, resolveTops:bool)->vec3f {
+    let along = -dot(origin,ray);
+    if along<=0. { return space; }
+    let impact = length(cross(origin,ray));
+    let edge = max(.001,.5*pixel*along);
+    var behind = space;
+    var tr = 1.;
+    if impact<AIR_R+13.+edge {
+        let clouds = wcMarineClouds(origin,ray,light,pixel,night,resolveTops);
+        tr = clouds.transmittance;
+        var glow = vec3f(0.);
+        if impact<AIR_R+edge {
+            let chord = sqrt(max(0.,(AIR_R-impact)*(AIR_R+impact)));
+            let t = along-chord;
+            let n = normalize(origin+t*ray);
+            let fp = t*pixel*inverseSqrt(max(chord/AIR_R,.015));
+            let ground = geoBasin(n,-ray,light,fp,clouds.shadow,night);
+            let cover = 1.-smoothstep(AIR_R-edge,AIR_R+edge,impact);
+            behind = mix(space,ground.base+ground.city,cover);
+            glow = vec3f(1.,.53,.16)*clouds.glowScatter*ground.cityBlur*cover;
+        }
+        behind = clouds.radiance+glow+tr*behind;
+    }
+    return airLayers(origin,ray,light,pixel,night,behind,tr,true);
 }

@@ -75,4 +75,10 @@ module.exports=[
     what:'Low sunlight reflected from wind-roughened water beneath broken cumulus.'},
   {id:39,name:'iss-night-helium',handler:'issNightHelium',
     what:'Helium challenge: razor-thin emerald-gold asymmetric airglow, stronger sapphire Rayleigh limb + aerial veil, clustered metro cores with curved filaments and sodium cloud-scatter glow.'},
+  {id:40,name:'iss-night-astra2',handler:'issNightAstra2',
+    what:'Moonlit port districts, broken marine cloud and oxygen above a low sodium layer.'},
+  {id:41,name:'iss-sunglint-astra2',handler:'issSunglintAstra2',
+    what:'Three marine decks with offset shadows over wind-roughened ocean and shallow reefs.'},
+  {id:42,name:'cassini-ringed-astra2',handler:'cassiniOutbreak',
+    what:'Laminar belts with an ammonia outbreak, sheared wake and ring umbra.'},
 ]

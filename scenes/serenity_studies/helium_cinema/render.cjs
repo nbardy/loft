@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 // Helium Cinema Hero look-dev study driver.
+// Orbital single-key proof (writes cinema-*.png under astra-synthesis/stills)
+//   node scenes/serenity_studies/helium_cinema/render.cjs render --variant astra --camera Flight,Neck,Cover
 //   node scenes/serenity_studies/helium_cinema/render.cjs lint
 //   node scenes/serenity_studies/helium_cinema/render.cjs list
 //   node scenes/serenity_studies/helium_cinema/render.cjs render [--variant ...] [--camera ...] [--size WxH]
@@ -24,8 +26,6 @@ const rig = require('../../orbital_burn/fitted-lens.js')()
 const assets = require('../../orbital_burn/fitted-assets.cjs')
 const fittedTree = require('../../orbital_burn/fitted-tree.js')
 
-const OUT = process.env.HELIUM_CINEMA_OUT || '/Users/nicholasbardy/git/loft/out/serenity-studies/helium-swarm/cinema-ship'
-const CACHE = path.join(OUT, '.cache')
 const GRAPH = 'scenes/serenity_studies/helium_cinema/cinema.loft'
 const LOFT = path.resolve(process.env.LOFT || '/Users/nicholasbardy/git/loft/target/lab/loft')
 const AGENT_BUILD = path.join(os.homedir(), '.local/bin/agent-build')
@@ -62,7 +62,7 @@ function parseArgs(argv) {
     else if (a === '--file') opts.batchFile = argv[++i]
     else throw Error(`Unknown option: ${a}`)
   }
-  const variants = opts.variants.map(n => V.byName(V.VARIANTS, n, 'variant'))
+  const variants = opts.variants.map(n => V.byName([...V.VARIANTS, V.ASTRA], n, 'variant'))
   const cameras = opts.cameras.map(n => V.byName(V.CAMERAS, n, 'camera'))
   return { cmd, opts, variants, cameras }
 }
@@ -82,6 +82,7 @@ function sourceHash() {
   walk('scenes/orbital_burn', false)
   walk('scenes/serenity_studies/ship_look', false)
   walk('scenes/serenity_studies/helium_cinema', false)
+  walk('scenes/serenity_studies/astra_cinema', false)
   files.push('scenes/serenity_studies/baseline/limb.wgsl', 'scenes/serenity_studies/planet/planet-study.wgsl',
     'scenes/serenity_studies/jet/plumes.wgsl')
   files.sort()
@@ -142,15 +143,22 @@ function packCinemaLens(cameraName, variant, time, size) {
   lens[2] = lens[3] = 0
   lens[47] = 1
   lens[48] = pose.aperture * 0.026
+  if (variant.sun) {
+    const length = Math.hypot(...variant.sun)
+    lens.set(variant.sun.map(x => x / length), 24)
+    // Keep the original focus plane. A finite entrance pupil softens distant
+    // city lights while preserving sharp silhouettes on the focused hull.
+    lens[48] = Math.max(lens[48], pose.range * .00106)
+  }
   lens[50] = variant.depth
   lens.set(variant.lens13, 52)
   lens.set(variant.lens14, 56)
   lens.set(variant.lens15, 60)
   lens.set(variant.lens16, 64)
   lens.set(variant.lens17, 68)
-  // Lens[18..19] reserved for shared starlight-v4 sky + iss-night-helium planet (id 39).
-  lens[72] = stars.indexOf(sky)
-  lens[76] = planet.id
+  // Pin both catalogs for the proof even if the baseline picks move.
+  lens[72] = stars.indexOf(variant.sky ? V.byName(stars, variant.sky, 'sky') : sky)
+  lens[76] = variant.planet ? V.byName(planets, variant.planet, 'planet').id : planet.id
   // Lens[20..22] carry Helium Cinema look-dev controls (no collision!).
   lens.set(variant.lens20, 80)
   lens.set(variant.lens21, 84)
@@ -165,7 +173,7 @@ function makeJob(variant, camera, opts) {
   const st = staticTables()
   const key = sha(sourceHash(), st.hashStr, lens, gear, dials, String(opts.time), opts.size, String(variant.samples))
   const png = path.join(mkdir(path.join(CACHE, 'frames')), `${variant.name}_${camera.name}_${opts.size}_${variant.samples}spp_${key}.png`)
-  const outLink = path.join(mkdir(OUT), `${variant.name}_${camera.name}.png`)
+  const outLink = path.join(mkdir(OUT), variant === V.ASTRA ? `cinema-${camera.name}.png` : `${variant.name}_${camera.name}.png`)
   return {
     variant: variant.name,
     camera: camera.name,
@@ -192,7 +200,7 @@ function makeJob(variant, camera, opts) {
 }
 
 function cmdLint() {
-  console.log(`Checking graph: ${GRAPH} (sky=${sky.name}, planet=${planet.name} id=${planet.id})`)
+  console.log(`Checking graph: ${GRAPH} (sky=${sky.name})`)
   execFileSync(LOFT, ['check', GRAPH], { stdio: 'inherit' })
   if (!fs.existsSync(NAGA)) {
     console.warn(`naga not found at ${NAGA}; skipping WGSL expansion check`)
@@ -288,11 +296,14 @@ function cmdRender(variants, cameras, opts) {
     const args = ['--gpu-burst', '--gpu-util', '50', '--cpu-cores', '2', '--mem', '1', '--max-wait', '45', '--max-minutes', '5',
       'Helium Cinema Hero batch', 'node', path.relative(ROOT, __filename), '_batch', '--file', bf]
     if (opts.dryRun) console.log('DRY RUN:', AGENT_BUILD, args.join(' '))
-    else execFileSync(AGENT_BUILD, args, { stdio: 'inherit' })
+    else execFileSync(AGENT_BUILD, args, { stdio: 'inherit', env: { ...process.env, HELIUM_CINEMA_OUT: OUT } })
   }
 }
 
 const { cmd, opts, variants, cameras } = parseArgs(process.argv.slice(2))
+const OUT = process.env.HELIUM_CINEMA_OUT || path.join('/Users/nicholasbardy/git/loft/out/serenity-studies',
+  variants.includes(V.ASTRA) ? 'astra-synthesis/stills' : 'helium-swarm/cinema-ship')
+const CACHE = path.join(OUT, '.cache')
 if (cmd === 'lint') cmdLint()
 else if (cmd === 'list') cmdList(variants, cameras, opts)
 else if (cmd === 'render') cmdRender(variants, cameras, opts)

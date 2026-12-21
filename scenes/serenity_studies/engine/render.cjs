@@ -181,11 +181,12 @@ function frame(variant,view,{t=null,size='1200x520',clay=false}={}) {
   const time=typeof view==='number'?view:(t??VIEWS[view].t)
   const g=gen(variant.shape,variant.tubes,variant.vent,r)
   const {lens,gear}=lensFor(r,time,size,clay)
-  const dials=dials269(r), trace=B.embStudy().traceFor(r.timing)
-  const key=sha(sourceHash(),JSON.stringify(g.files),g.tableHash,lens,gear,dials,fs.readFileSync(trace),String(time),size)
+  // A queued engine batch can outlive the shared probe cache. Keep its exact trace alongside the other tables.
+  const dials=dials269(r), trace=fs.readFileSync(B.embStudy().traceFor(r.timing))
+  const key=sha(sourceHash(),JSON.stringify(g.files),g.tableHash,lens,gear,dials,trace,String(time),size)
   const out=path.join(mkdir(path.join(CACHE,'frames')),key+'.png')
   if(!fs.existsSync(out)&&!pending.some(j=>j.out===out))pending.push({t:time,size,out,files:g.files,tables:g.tables,lens:writeBin('lens',lens),
-    gear:writeBin('gear',gear),dials:writeBin('dials',dials),trace,preroll:'collect='+(r.timing.lead+Math.round(96*time)-1)})
+    gear:writeBin('gear',gear),dials:writeBin('dials',dials),trace:writeBin('trace',trace),preroll:'collect='+(r.timing.lead+Math.round(96*time)-1)})
   return out
 }
 function runBatch(file) {
@@ -218,7 +219,7 @@ function flush(label='batch') {
     fs.writeFileSync(file,JSON.stringify(jobs))
     console.log(`${label}: ${jobs.length} renders`)
     const gpuArgs=process.env.ENGINE_GPU_BURST==='1'
-      ?['--gpu-burst','--mem','1','--max-wait','120','--max-minutes','5','engine thick-ring renders','--','node',__filename,'--batch',file]
+      ?['--gpu-burst','--gpu-util','30','--cpu-cores','1','--mem','1','--max-wait','120','--max-minutes','5','engine thick-ring renders','--','node',__filename,'--batch',file]
       :['--gpu-share','--mem','1','--max-wait','120','node',__filename,'--batch',file]
     execFileSync(AGENT_BUILD,gpuArgs,{stdio:'inherit'})
   }

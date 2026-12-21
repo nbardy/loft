@@ -22,6 +22,13 @@ lever. The flight frames are the original path at 10.25, 12 and 16 seconds.
 | 36 | `iss-terminator` | Low sun through the curved atmosphere above the same coast |
 | 37 | `cassini-ringed` | Oblate giant from 4.15 equatorial radii, with a shallow view of its rings |
 | 38 | `iss-sunglint` | Wind-roughened sea with the sun high enough to see the specular return |
+| 39 | `iss-night-helium` | Helium's layered airglow and brighter atmospheric veil |
+| 40 | `iss-night-astra2` | Port districts and rail corridors under broken cloud, with a warm lower airglow layer |
+| 41 | `iss-sunglint-astra2` | The same coast and marine weather in daylight, with offset cloud shadows |
+| 42 | `cassini-ringed-astra2` | A sheared ammonia plume over smoother belts with the original ring profile |
+
+The [Astra synthesis gallery](../astra_synthesis/README.md) covers the last four
+presets. The original `gallery.cjs` continues to render 35–38.
 
 The standalone Earth camera sits 420 km above a 6,371 km sphere. The bridge uses the same
 altitude, with an independent attitude for the entire dolly. The flight camera retains the
