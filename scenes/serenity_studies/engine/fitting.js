@@ -12,7 +12,39 @@ const tipGlow=[235,120,35,0,3] // markerLight: constant warm emission (paint^2.2
 const brass=[177,140,93,119]
 const sub=(a,b)=>a.map((x,i)=>x-b[i]), add=(a,b)=>a.map((x,i)=>x+b[i]), mul=(a,k)=>a.map(x=>x*k)
 const unit=a=>mul(a,1/Math.hypot(...a))
-module.exports=(tube)=>function engineFitting({pipe,lathe,band,carbon,steel,gold,copper}) {
+// The clear wall is traced analytically in pipe-embers.wgsl. Turn sleeves,
+// gaskets and rolled trim about exactly the axis that carries the embers.
+function cartridges(pg,{grid,pipe,copper,steel,gold,carbon}) {
+  const [[a,b]]=pg.spans
+  const nickel=[164,166,158,152], bronze=[164,91,42,154]
+  for(const {az,run,entry} of pg.pipes) {
+    const d=unit(sub(run[4],run[0])), y=[-Math.sin(az),Math.cos(az),0]
+    const x=[-d[2]*y[1],d[2]*y[0],d[0]*y[1]-d[1]*y[0]]
+    const at=t=>add(run[0],mul(d,(1-t)/d[2]))
+    function turn(t,sign,profile,material,n=24) {
+      grid(n,profile.length-1,(u,v)=>{
+        const [h,r]=profile[Math.round(v*(profile.length-1))]
+        const p=add(at(t),mul(d,sign*h)), th=u*2*Math.PI*sign
+        return add(p,add(mul(x,r*Math.cos(th)),mul(y,r*Math.sin(th))))
+      },material,true)
+    }
+    for(const [t,s] of [[a,-1],[b,1]]) {
+      turn(t,s,[[-.002,.012],[-.002,.021],[-.001,.024],[.001,.026],[.010,.026],[.012,.024],[.012,.019]],steel)
+      turn(t,s,[[.002,.0256],[.003,.027],[.006,.027],[.007,.0256]],bronze)
+      turn(t,s,[[.011,.019],[.012,.022],[.019,.022],[.020,.018]],nickel,8)
+      turn(t,s,[[-.003,.020],[-.003,.022],[-.001,.022]],carbon)
+    }
+    const mid=(a+b)/2
+    turn(mid,1,[[-.005,.021],[-.004,.024],[.004,.024],[.005,.021]],steel)
+    turn(mid,1,[[-.0018,.023],[-.001,.025],[.001,.025],[.0018,.023]],gold)
+    pipe([at(.985),at(a-.012)],.019,copper,y,20)
+    pipe([at(b+.012),at(1.151),run[4],...run.slice(5),...entry.slice(1)],.019,copper,y,20)
+    pipe(entry.slice(1),.026,bronze,y,12)
+  }
+}
+module.exports=(tube,shape=REST)=>function engineFitting(h) {
+  if(shape.cartridge)return cartridges(S.pipeGeometry(shape,tube),h)
+  const {pipe,lathe,band,steel,gold,copper}=h
   if(tube.kind==='ports') {
     const pg=S.pipeGeometry(REST,tube), r=pg.radius, [t0,t1]=pg.rest.t
     for(const p of pg.pipes) {

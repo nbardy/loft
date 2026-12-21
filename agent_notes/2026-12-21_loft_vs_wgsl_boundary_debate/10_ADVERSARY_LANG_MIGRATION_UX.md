@@ -1,8 +1,8 @@
 # Adversarial Audit #3: Language Ergonomics, Soundness, Provenance & Migration UX
 
-**Auditor:** Adversary #3 (Language Ergonomics, Soundness & Migration Architect)  
-**Target:** [`07_LOFT_V2_IR_AND_ERGONOMICS_SPEC.md`](./07_LOFT_V2_IR_AND_ERGONOMICS_SPEC.md)  
-**Date:** 2026-12-21  
+**Auditor:** Adversary #3 (Language Ergonomics, Soundness & Migration Architect)\
+**Target:** [`07_LOFT_V2_IR_AND_ERGONOMICS_SPEC.md`](./07_LOFT_V2_IR_AND_ERGONOMICS_SPEC.md)\
+**Date:** 2026-12-21\
 **Verdict:** **BLOCK MERGE UNTIL PATCHED.** The `naga::Module` IR core is the right direction, but the spec currently has **7 concrete architectural holes**: (1) a fatal `naga::Span` collision & missing `entry_points` provenance bug across `naga_link` + `naga_fuse`, (2) an unguarded `.loft ↔ .wgsl` soundness boundary that silently breaks `@Space`, Lipschitz, `det`, CPU-eval, and conflates C¹ vs C⁰ auto-diff, (3) an internal contradiction between Gate #3 (100% standalone-valid `.wgsl`) and multi-file WGSL dependencies (`online_nrc.wgsl` tiers + Serenity's 22-file `trace.wgsl` + diamond color helpers), (4) a linear-only `|>` syntax that breaks on Serenity's skip-connection halation, Swapchain `@fragment` sinks, and non-existent `cfg.optics` param structs, (5) `loft spec`/`context` auto-docs still blind to 74.2% of `stdlib/` (`.wgsl`), (6) missing hybrid-sculpting & ABI-vs-body hot-reload contracts (`PHILOSOPHY.md` §3.5), and (7) phantom `−18.2k` LOC deletion accounting in §5 that risks either Era-4 pipeline rot or pressure to weaken Rule 5 soundness gates.
 
 ---

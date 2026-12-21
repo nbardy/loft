@@ -1,7 +1,7 @@
 # Adversary #4 Audit: Core-Budget Math, External Interop & Execution Risk
 
-**Auditor:** Adversary #4 (Gemini Helium High — Core-Budget Enforcer, Interop & Execution-Risk Critic)  
-**Target:** [07_LOFT_V2_IR_AND_ERGONOMICS_SPEC.md](file:///Users/nicholasbardy/git/_wt/serenity-cinema-looks/agent_notes/2026-12-21_loft_vs_wgsl_boundary_debate/07_LOFT_V2_IR_AND_ERGONOMICS_SPEC.md)  
+**Auditor:** Adversary #4 (Gemini Helium High — Core-Budget Enforcer, Interop & Execution-Risk Critic)\
+**Target:** [07_LOFT_V2_IR_AND_ERGONOMICS_SPEC.md](file:///Users/nicholasbardy/git/_wt/serenity-cinema-looks/agent_notes/2026-12-21_loft_vs_wgsl_boundary_debate/07_LOFT_V2_IR_AND_ERGONOMICS_SPEC.md)\
 **Verdict:** **REJECT AS-WRITTEN (NO-GO).** The core architectural direction (`naga::Module` IR linking + `use wgsl` reflection + standalone-valid `.wgsl`) is sound — **but the spec's LOC ledger is ~15,000 lines of phantom deletions, its interop story ignores ~37.7k LOC of existing `extras/` and `tools/` code plus a hard `LOFTB001`/`BrowserWebGpu` serialization blocker, and its wave order puts the IR rewrite ahead of the test harness meant to gate it.**
 
 *0 LOC modified in `crates/`.* All measurements taken directly on disk in `/Users/nicholasbardy/git/_wt/serenity-cinema-looks/` at HEAD `0687425d`.

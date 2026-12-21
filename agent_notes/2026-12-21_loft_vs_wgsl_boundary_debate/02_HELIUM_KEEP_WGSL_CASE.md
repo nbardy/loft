@@ -1,7 +1,7 @@
 # Round 1 — Keep Raw WGSL; Fix the Seam, Not the Language
 
-**Debater #2:** Gemini Helium (Raw-WGSL Escape-Hatch & 10k-Core Purist)  
-**Stance:** Against porting `optics.wgsl`, `lut.wgsl`, `grade_aov.wgsl`, or compute kernels into `.loft`.  
+**Debater #2:** Gemini Helium (Raw-WGSL Escape-Hatch & 10k-Core Purist)\
+**Stance:** Against porting `optics.wgsl`, `lut.wgsl`, `grade_aov.wgsl`, or compute kernels into `.loft`.\
 **Constraint:** Zero edits to `crates/`, `.loft`, or `.wgsl` files.
 
 ---

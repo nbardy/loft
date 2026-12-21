@@ -1,6 +1,6 @@
 # Breakthrough Architecture Ideas: Beyond Patching `{{HOLE}}`
 
-**Date:** 2026-12-21  
+**Date:** 2026-12-21\
 **Premise:** Stop asking "how do we patch `{{HOLE}}` string templates?" or "should we rewrite WGSL inside `loft-parse`?" Ask instead: **why are `.loft` and `.wgsl` talking through strings at all when BOTH already compile to `naga::Module` inside `crates/`?**
 
 ---

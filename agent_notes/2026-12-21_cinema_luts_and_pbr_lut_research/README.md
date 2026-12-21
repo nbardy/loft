@@ -1,8 +1,8 @@
 # Cinema LUTs, Headless DI Scopes & Frontier PBR-LUT Research
 
-**Date:** 2026-12-21  
-**Workspace:** `/Users/nicholasbardy/git/_wt/serenity-cinema-looks` (branch `feat/serenity-cinema-looks`)  
-**Architectural Constraint:** **Strictly 0 LOC in `crates/`** — all runtime shaders/schedules belong in `stdlib/` (`.loft`/`.wgsl`), and all importers, scope analyzers, fitters, and trainers belong in `tools/` (`uv` Python).  
+**Date:** 2026-12-21\
+**Workspace:** `/Users/nicholasbardy/git/_wt/serenity-cinema-looks` (branch `feat/serenity-cinema-looks`)\
+**Architectural Constraint:** **Strictly 0 LOC in `crates/`** — all runtime shaders/schedules belong in `stdlib/` (`.loft`/`.wgsl`), and all importers, scope analyzers, fitters, and trainers belong in `tools/` (`uv` Python).\
 **Research Team:** 12 parallel Gemini Helium (High) specialist subagents (6 SOTA DI/LUT tracks + 5 Frontier Past-SOTA research tracks + 1 Loft Architecture Integrator).
 
 ---

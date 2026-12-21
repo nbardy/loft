@@ -64,6 +64,11 @@ fn airShell(b:f32, altitude:f32, width:f32, fp:f32) -> f32 {
 // separately because the decks also occult light scattered on the far arc.
 fn planetAir(origin:vec3f, ray:vec3f, light:vec3f, pixel:f32, night:f32, behind:vec3f,
              cloudTransmission:f32) -> vec3f {
+    return airLayers(origin,ray,light,pixel,night,behind,cloudTransmission,false);
+}
+
+fn airLayers(origin:vec3f, ray:vec3f, light:vec3f, pixel:f32, night:f32, behind:vec3f,
+             cloudTransmission:f32, resolved:bool) -> vec3f {
     let t = -dot(origin,ray);
     let closest = origin+t*ray;
     let b = length(closest);
@@ -114,7 +119,7 @@ fn planetAir(origin:vec3f, ray:vec3f, light:vec3f, pixel:f32, night:f32, behind:
             s = edge;
         }
     }
-    let illumination = mix(vec3f(1.,.973,.92),vec3f(.045,.075,.110),night);
+    let illumination = mix(vec3f(1.,.973,.92),select(vec3f(.045,.075,.110),vec3f(.049,.089,.163),resolved),night);
     var color = transmit*behind+illumination*scatter;
 
     // Detached stratospheric haze. The forward lobe turns warm at sunset
@@ -137,10 +142,24 @@ fn planetAir(origin:vec3f, ray:vec3f, light:vec3f, pixel:f32, night:f32, behind:
         let frost = airShell(length(tangent),12.+wave,1.6,cone);
         let extinction = .026+.008*sin(dot(tangent,vec3f(.009,.002,.011)))+.032*(1.-cloudTransmission);
         let direct = exp(-2.*extinction*frost);
-        let source = mix(incident*airPhase(cosTheta,.855)*direct,incident*vec3f(.068,.235,.54),night);
+        let source = mix(incident*airPhase(cosTheta,.855)*direct,incident*select(vec3f(.068,.235,.54),vec3f(.093,.34,.79),resolved),night);
         let iceTr = exp(-.0034*ice);
         // Keep the hidden half behind the lower air column on grazing rays.
         color = mix(source,color+far*cloudTransmission*transmit*(1.-iceTr)*(source-behind),iceTr);
+    }
+
+    // The lower vibrational emission is quenched below the oxygen
+    // maximum. Split the peaks by 6 km (about two pixels at 420 km)
+    // and vary the emissivity along the tangent, never in film space.
+    if resolved && night>0. {
+        let tangent = closest/max(b,1.);
+        let wave = sin(dot(tangent,vec3f(19.,7.,13.)))+.55*sin(dot(tangent,vec3f(-11.,23.,17.)));
+        let gold = phAirShellAsym(b,88.+wave,3.1,7.2,fp);
+        let green = phAirShellAsym(b,94.+wave,1.9,7.3,fp);
+        let red = airShell(b,232.,107.,fp);
+        let glow = (vec3f(.032,.021,.0024)*(gold/390.)+vec3f(.012,.061,.014)*(green/370.))*(1.+.19*wave)
+                  +vec3f(.006,.00066,.00046)*(red/1450.);
+        return color+night*(1.+far*transmit*cloudTransmission)*glow;
     }
 
     // Atomic oxygen nightglow. The two lines emit all along their chords,

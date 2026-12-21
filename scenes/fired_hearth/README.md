@@ -8,7 +8,16 @@ Start with the [mounted scene](standing_rider.loft). See the [shot review](SHOT_
 
 ## Reproduce the shot
 
-Run the [camera graph](rider.json) from the repository root. It saves a wide frame, a broadside view, a three-quarter portrait, six beats of one stride and three light directions in `out/fired_hearth/standing_rider/`.
+Start with the [first-rank check](../../tools/loft-verify/first_rank.py). One GPU slot covers the contact tests, a wide view, the pull and release in profile, and the landing at frame 22 through both the shaded and skeleton cameras.
+
+```sh
+tools/gpu_lock.sh --gpu-burst --gpu-util 25 --cpu-cores 1 --mem 1 --max-wait 60 \
+  uv run --script tools/loft-verify/first_rank.py --review
+```
+
+Open `out/fired_hearth/first_rank/review/`. The two profile images differ only in `rein_load`. The landing restores the exact simulation clock and joints from a continuous take. The five WebP files are staged until every render succeeds. This uses the untimed renderer, one sample and 512-pixel shadows. On Apple silicon the current CLI checks the system GPU recovery count before it saves a still. Stop on a recovery and see the [render notes](../../agent_notes/2026-12-21-metal-recoveries.md).
+
+The larger [camera graph](rider.json) uses hardware timing. It saves a wide frame, a broadside view, a three-quarter portrait, six beats of one stride and three light directions in `out/fired_hearth/standing_rider/`.
 
 ```sh
 tools/gpu_lock.sh target/lab/loft-tools run scenes/fired_hearth/rider.json
@@ -41,7 +50,9 @@ tools/gpu_lock.sh target/lab/loft clip scenes/fired_hearth/first_rank_camera.lof
 tools/gpu_lock.sh uv run --script tools/loft-verify/first_rank.py --frames 15 17 22
 ```
 
-The [verification script](../../tools/loft-verify/first_rank.py) reads the GPU tables at 24, 30 and 60 Hz and shifts the foreleg 3 m away in a control. It compares all 73 frames of both views at 24 Hz. With `--frames` it restores the recorded node positions, velocities and body state at the requested zero-based frames. Look in `out/fired_hearth/first_rank/` for paired WebP stills. This path uses ImageMagick to reject blank frames and needs no GPU timing. Omit `--frames` for the data checks alone.
+The [verification script](../../tools/loft-verify/first_rank.py) reads the GPU tables at 24, 30 and 60 Hz and shifts the foreleg 3 m away in a control. It compares all 73 frames of both views at 24 Hz. With `--frames` it restores the recorded node positions, velocities and body state at the requested zero-based frames. Look in `out/fired_hearth/first_rank/` for paired WebP stills. This path uses ImageMagick to reject blank frames and needs no GPU timing. Omit both `--frames` and `--review` for data checks alone.
+
+Read `reconstructed_first_touch` to see which joint triggered the fall. The script samples the exported capsule motion against the stationary pose at 240 Hz. The GPU keeps only the largest impulse in the frame, reported under `strongest_at_wake`. The end time of that frame is `wake_s`. These events can be separated by several physics steps.
 
 The head, shoulders and clothing are drawn over the skeleton. The four moving capsules approximate the near leg only. The small shields stay attached to the arms and do not yet block contact. See the [take measurements](SHOT_REVIEW.md#what-happened-in-the-take) for what changed on impact.
 

@@ -1,8 +1,8 @@
 # Adversary #1 Audit: Naga-IR & Compiler Soundness Red-Team of Loft v2 Spec (`07`)
 
-**Auditor:** Adversary #1 (Naga-IR & Compiler Soundness Red-Teamer)  
-**Target Spec:** `agent_notes/2026-12-21_loft_vs_wgsl_boundary_debate/07_LOFT_V2_IR_AND_ERGONOMICS_SPEC.md`  
-**Verified Against:** Workspace `naga = "=30.0.1"`, `wgpu = "=30.0.1"`, `wgpu-naga-bridge = "=30.0.1"` (`Cargo.toml:13-14`, `crates/loft-runner/Cargo.toml:17`), `#![deny(clippy::wildcard_enum_match_arm)]` (`Cargo.toml:25`), and live source in `crates/loft-{emit,passes,runner,ir,format,parse,eval}/`.  
+**Auditor:** Adversary #1 (Naga-IR & Compiler Soundness Red-Teamer)\
+**Target Spec:** `agent_notes/2026-12-21_loft_vs_wgsl_boundary_debate/07_LOFT_V2_IR_AND_ERGONOMICS_SPEC.md`\
+**Verified Against:** Workspace `naga = "=30.0.1"`, `wgpu = "=30.0.1"`, `wgpu-naga-bridge = "=30.0.1"` (`Cargo.toml:13-14`, `crates/loft-runner/Cargo.toml:17`), `#![deny(clippy::wildcard_enum_match_arm)]` (`Cargo.toml:25`), and live source in `crates/loft-{emit,passes,runner,ir,format,parse,eval}/`.\
 **Scope:** 0 LOC touched in `crates/`.
 
 ---
@@ -27,7 +27,7 @@ However, Spec `07` as written has **four concrete compiler-soundness & ABI bugs*
 
 ### 1.1 Hard ABI Crash: Spec `07`'s `@group(1)` Rebinding Contradicts `loft-runner`
 Spec `07` §3A & §3B state:
-> *every `@group(1) @binding(N)` global referenced by an entrypoint (`hdr`, `out`, `lut_buf`, `params`) with its exact `TypeInner` & `AddressSpace` (read-only vs read-write storage, 2D/3D texture, uniform)*  
+> *every `@group(1) @binding(N)` global referenced by an entrypoint (`hdr`, `out`, `lut_buf`, `params`) with its exact `TypeInner` & `AddressSpace` (read-only vs read-write storage, 2D/3D texture, uniform)*\
 > *`naga_link` rewrites each entrypoint's `@group(1) @binding(N)` indices directly on `naga::GlobalVariable.binding`*
 
 **Verified failure in `crates/`:**

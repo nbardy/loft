@@ -1,7 +1,7 @@
 //! Exit statuses shared by the CLI operations and their instruments.
 use crate::native::{Gpu, Loaded};
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Failure { Compile(String), Truth(String), Parity(String), Load(String), Usage(String), Device(String), Budget(String) }
 impl Failure {
     pub fn exit(self) -> (u8, String) {

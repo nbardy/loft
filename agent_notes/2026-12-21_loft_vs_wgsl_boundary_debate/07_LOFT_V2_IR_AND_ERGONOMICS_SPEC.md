@@ -1,7 +1,7 @@
 # Loft v2.1 IR, Hardware & Token-Density Architecture Spec (Adversarially Hardened)
 
-**Date:** 2026-12-21  
-**Status:** v2.1 Final Specification — Hardened after 4-agent adversarial audit ([`08`](./08_ADVERSARY_NAGA_IR_SOUNDNESS.md), [`09`](./09_ADVERSARY_GPU_PERF_HARDWARE.md), [`10`](./10_ADVERSARY_LANG_MIGRATION_UX.md), [`11`](./11_ADVERSARY_SCOPE_INTEROP_RISK.md)); `0` LOC modified in `crates/` in this worktree.  
+**Date:** 2026-12-21\
+**Status:** v2.1 Final Specification — Hardened after 4-agent adversarial audit ([`08`](./08_ADVERSARY_NAGA_IR_SOUNDNESS.md), [`09`](./09_ADVERSARY_GPU_PERF_HARDWARE.md), [`10`](./10_ADVERSARY_LANG_MIGRATION_UX.md), [`11`](./11_ADVERSARY_SCOPE_INTEROP_RISK.md)); `0` LOC modified in `crates/` in this worktree.\
 **Scope:** Replace the Era-1/Era-2 text-emitter & `{{HOLE}}` middle layer with a sound, hardware-first **`naga::Module` IR Core**, unlock real GPU performance primitives in `loft-runner`, ship strictly-additive `.loft` token-density multipliers, and enforce an **honest, forensically audited LOC ratchet** with zero blackout to the 168k LOC of existing `stdlib/` and `scenes/`.
 
 ---

@@ -1,6 +1,39 @@
 # Engine study: a tightened ring between body and bulb, outside feed pipes, a ring leak
 
-**Round 2 (current).** The owner: "It was supposed to be the ring round the edge between the body and the bulb that we
+## Astra synthesis
+
+`thick-ring-astra` keeps the `thick-ring-hero` cut. The radius at the .562 land is
+.46674 throughout stations .776–1.014 and the taper stops at 1.22. The .472
+hinge and .006 minimum arm clearance are unchanged. On the `ring-ports` fitting
+the pressure glass, centre strap and ferrules share a straight 28.31° bore.
+Only the copper return changes direction. The `ring-whole` view shows the seats
+most clearly. Use `side` and `10.25` to judge the silhouette in context.
+
+Run from the checkout root with the existing lab binary. The engine and insert
+render commands take their own GPU slots. The output paths below are separate
+from the archived studies.
+
+```sh
+export LOFT="$HOME/git/loft/target/lab/loft"
+export ENGINE_OUT="$PWD/out/ring-proof"
+export INSERTS_OUT="$PWD/out/feed-proof" INSERTS_TABLES="$PWD/out/feed-tables"
+study=scenes/serenity_studies
+for shape in thick-ring-mid thick-ring-hero thick-ring-astra
+do
+  ~/.local/bin/agent-build --light --cpu-cores 1 --mem 2 -- node "$study/engine/bake.cjs" "$shape" ring-ports ring-leak
+  node "$study/engine/render.cjs" still "$shape" ring-ports ring-leak side 10.25 ring-whole
+done
+node "$study/inserts/inserts.cjs" clip feed
+```
+
+The 96-frame feed insert keeps the same camera and timing as the original.
+Compare `frames/feed/0074.png` and `0082.png` against the same numbered frames
+in `inserts-round3` and Helium's `feed-comets/f74.png` and `f82.png`. The archived
+Helium montage used previous frames 72 and 80 in those two rows.
+
+## Earlier designs
+
+**Round 2.** The owner: "It was supposed to be the ring round the edge between the body and the bulb that we
 tighten, and the fireflies would vent out of there a bit" and "the 'feed tubes' were supposed to be on the outside of
 the ship, the pipes by the rivet close up". So: `waist-modest` / `waist-bold` pull the whole coupling ring in
 (t 1.00 to 1.40: bands, ribs, return lines, drum and the arms' hinge circle) and swell the bulb behind it;

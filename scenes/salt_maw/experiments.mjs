@@ -2574,3 +2574,21 @@ frames97('shearfall',[
  ['Knock',{...lobes105,sheet_turn:.873,sheet_push_s:.763,sheet_bounce:.48}],
  ['Gust',{...lobes105,sheet_turn:.617,wind_x:-6.5,wind_z:-4.13}]
 ])
+
+// Separate the height of the ejection from how much adjacent jets share.
+for(const [set,sheet_lift,heights] of [
+ ['updraft',.177,[18.36,20.56,22.88,25.46,28.941]],
+ ['midflight',.473,[18.36,20.56,22.88,25.46,28.941]],
+ ['vaultfall',.77,[15.75,16.64,17.69,18.83,20.56]]
+])frames97(set,heights.map(throw_m=>['Rise'+throw_m,{...broken105,sheet_lift,throw_m}]))
+
+const high106={...red104,pad_width_m:3.19,pad_stops:4.04,brow:.572,neck_wear:.428,
+   beak:.568,paddle:.146,roll:-2.15,turn_in:.337,relief:.48,grain:.518}
+for(const [set,rows,cols,first,second] of [
+ ['clasp',[-.016,.072,.146,.284,.389],[-2.267,-2.206,-2.15,-2.107,-2.045],'paddle','roll'],
+ ['bellylift',[.814,.926,1.018,1.08,1.163],[.062,.39,.674,.942,1.225],'shoulder','haunch'],
+ ['ripplefold',[.15,.352,.565,.712,.85],[-2.586,-1.81,-1.142,-.376,.32],'collar_rate','cant_m'],
+ ['headarc',[-.497,-.572,-.615,-.672,-.739],[.036,.154,.274,.387,.48],'crown','bow']
+]){
+  plan(set,rows.flatMap(x=>cols.map(y=>[x+'   /   '+y,{...high106,[first]:x,[second]:y},3.924])),'967x995')
+}

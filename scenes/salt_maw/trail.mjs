@@ -50,7 +50,28 @@ const chapters=[
   [['oldorb',14,'Light on the wrong side'],['occluded',14,'The same moment after correction']], 'archive',142],
  ['Camera','Stay with the traveller',
   'See the rope slide past the goggles. A plume of sand has just appeared in the corner of the picture. At the end the last bend vanishes into the haze and the sail is still climbing. Two movements in opposite directions make the scale of the animal visible one last time.',
-  [['beforegust0',17,'First sign of the wake'],['aftersail0',6,'The dark curve and the bright ridge'],['aftersail0',11,'After the dive']], 'motion',145]
+  [['beforegust0',17,'First sign of the wake'],['aftersail0',6,'The dark curve and the bright ridge'],['aftersail0',11,'After the dive']], 'motion',145],
+ ['Sand','Give the spray a broken edge',
+  'Where the two sides rise together the falling sand draws a line across the belly. Let the first shoulder throw its own load. The spray breaks into separate fans, with daylight between them. The first fan also loses height. That part still needs work.',
+  [['schism',8,'A level front'],['uneven',8,'The first fan falls away'],['uneven',9,'Separate streams']], 'sand',153],
+ ['Dive','Arrive before the animal',
+  'The edge of the bank hides the impact. By the time the camera moves in, the jaw has already gone below the surface. Watch the cut between the first two pictures. Can the nearer shot show the last instant of the fall as well as the first throw of sand?',
+  [['rush2',17,'The last of the fall'],['rush2',18,'Behind the bank'],['rush2',22,'Past the first throw']], 'motion',154],
+ ['Spray','Give the first shoulder more height',
+  'Compare the two fans just as the mouth clears the horizon. The first has a ledge. The next one tears apart but does very little to the dune. With more height and less exchange across the front, the right side pours away from the animal and the left one frames the little sail.',
+  [['vaultfall',14,'A straight edge'],['uneven',8,'A weak throw'],['updraft',20,'The rising side'],['updraft',21,'A moment later']], 'sand',159],
+ ['Lining','A line of amber under the red',
+  'In the deep shadow the whole row once read as a dark patch. Move a little farther away, angle the camera across the roots and open the lens. The three ranks overlap, with just enough light on each exposed edge to separate them. Step out again and let them disappear.',
+  [['brighttooth1',7,'Early exposure'],['lamina1',4,'Across the roots'],['lamina1',10,'Two teeth farther along'],['rush0',21,'At a distance']], 'teeth',160],
+ ['Cut','The instant before the fall',
+  'The first picture is where the old close shot started. Cut 32 frames earlier and come around to the lit shoulder. For an instant there is a stripe of gold between the tip and the bank. The point touches first, the neck follows and the sand rises on both sides.',
+  [['rush2',18,'Too late to see the tip'],['landshot0',18,'Clear of the ground'],['landshot0',19,'The tip touches'],['landshot0',23,'Two fans of sand']], 'motion',161],
+ ['Drawing','A line travels with the skin',
+  'Look at the turn of the lip where the outside becomes the inside. The lines follow it continuously. A second family crosses the first as the wall turns away from the light. Cut through it and the strokes switch direction. In the third picture you can see a mistake in that cut. The buried roots show through the solid red.',
+  [['intaglio',1,'The exposed lip'],['intaglio',13,'The same folds in blue'],['intaglio',2,'The roots show through'],['redcut',9,'Through the shoulder']], 'archive',163],
+ ['Film','Eighteen cameras, two turns',
+  'The same shower rises behind the sail in the first two shots. Stay with the opening until the red fold and the little ranks of teeth fill the frame. Go inside with the sand. For the second movement the camera stays outside, where you can watch the two openings become one and the sail climb out into the clear.',
+  [['dailies0',5,'First spray'],['dailies0',20,'Up through the bank'],['dailies1',20,'Inside with the sand'],['dailies2',26,'Under the arch']], 'motion',164]
 ]
 const ordinal=i=>String(i+1).padStart(2,'0')
 function frame(set,i,caption){

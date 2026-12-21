@@ -57,3 +57,25 @@ export const enamel=(id,i)=>{
     height:height*(1.038-.132*u),focal_mm,camera_roll,eye_m:-1,tripod_m:-1,
     yaw:yaw-.092+.137*u,elevation:elevation+.062-.087*u,exposure:[1.77,2.18,2.455][i]})
 }
+export function roots(plate,exposure,[scale,dYaw,dPitch,rise]){
+   const lens=enamel(plate,2)
+   return (t,u)=>{
+       const p=lens(t,u)
+       return {...p,height:scale*p.height,rise:p.rise+rise,yaw:p.yaw+dYaw,elevation:p.elevation+dPitch,exposure}
+   }
+}
+export function shore(yaw,eye_m,height=22.83,focal_mm=38.63){
+ return (t,u)=>({
+    mount:4,mark_x:-31.11+1.39*u,mark_y:7.6-3.54*u,mark_z:1.021+2.24*u,
+    height:height+2.24*u,yaw:yaw+.065*u,pan:0,rise:0,eye_m,tripod_m:2.98,elevation:0,focal_mm
+ })
+}
+export function change(list,lens,lead=6.407,hold=15){
+  const [,n,a]=list[14],[,m,,b]=list[15]
+  // The short view of the entire arch retains the original camera rate.
+  const capture=list[14][4],travel=(lead-a)/(list[14][3]-a)
+  return [...list.slice(0,14),
+   [list[14][0],hold,a,lead,(t,u)=>capture(t,u*travel)],
+   [list[15][0],n+m-hold,lead,b,lens],
+   ...list.slice(16)]
+}

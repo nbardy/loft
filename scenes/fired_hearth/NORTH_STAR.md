@@ -8,6 +8,10 @@
 
 [Mounted scene](standing_rider.loft) · [Camera and motion study](rider.json) · [Current assessment](SHOT_REVIEW.md) · [Clearance](contact_study.loft) · [First rank](first_rank_camera.loft)
 
+![Current Loft profile with two planted feet, one taut rein and one hanging slack.](review/profile.webp)
+
+**Current frame, 21 December.** The legs and pulling arm now read as one gesture. The reference carries the tension all the way to the ground. In our frame it stops at the deck. On the next pass, let the pull change the animal's head and next step. Keep enough warm reflected light on the dark sleeve to see the elbow bend.
+
 ## What the audience should see
 
 From the height of a soldier, the horn clears the first rank. The nearer shoulder rises like a wall. Against the last patch of pale sky a lion stands with one foot forward, back leg long and the front knee bent. A braid of sinew runs from a fairlead to a closed fist. When the foot below lands, the line straightens and the rider catches the load. Let the cloak and tail settle a fraction later. A second line can hang slack until the direction changes.
@@ -23,12 +27,12 @@ Cut close enough to see **both paws, the line and its anchor**. The deck moves u
 
 ## Working rule
 
-Review a wide frame, a rider close-up and a motion strip together. Spend the next pass on the weakest visible link between animal, rider and ground. Keep the existing unmounted study available as a control. Use the [commander portrait](lion_commander.loft) as the detail reference. Compare the [practice figures](first_rank.loft) with the [same three soldiers under the animal](first_rank_camera.loft). Reserve the [larger clash](../stormwall_clash/main.loft) for studying how to distribute simulation across an army.
+Start with the [five small review frames](README.md#reproduce-the-shot). Review a wide frame, a rider close-up and a motion strip together. Spend the next pass on the weakest visible link between animal, rider and ground. Keep the existing unmounted study available as a control. Use the [commander portrait](lion_commander.loft) as the detail reference. Compare the [practice figures](first_rank.loft) with the [same three soldiers under the animal](first_rank_camera.loft). Reserve the [larger clash](../stormwall_clash/main.loft) for studying how to distribute simulation across an army.
 
 ## The next review
 
 Open on a soldier looking up. Let the horn pass overhead. Cut to the rider in profile at full reach, with the loaded hand isolated against the brightest sand. Return to the same soldier as the near leg plants. Keep the camera still long enough to see who stayed upright and where the shield came to rest.
 
-The [first take](SHOT_REVIEW.md#what-happened-in-the-take) gives us a direct chest hit, a glancing hand contact and a clean miss. In the next take the first man falls, the second fights to recover his footing and the third chooses where to run. Show three decisions before adding more people.
+In the [first take](SHOT_REVIEW.md#what-happened-in-the-take), the foreleg catches one soldier at the head and chest, brushes the second soldier's sword hand and misses the third. In the next take the first man falls, the second fights to recover his footing and the third chooses where to run. Show three decisions before adding more people.
 
 The decisive change will be visible in the animal. If the commander lets the line out, the head and next footfall should land somewhere different. Check the two paths together before spending another pass on fine scratches or distant extras.

@@ -1,0 +1,7 @@
+# Each row takes 257 evenly spaced samples including a repeated seam.
+schedule Main {
+  pass sample_lines reads [FrameUniform] writes [Swapchain] {
+    draw("ruling_chart.wgsl","screen","chart",vertices: 3,cull: none,
+      ruling: "../../stdlib/post/line_screen.wgsl")
+  }
+}

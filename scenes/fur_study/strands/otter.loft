@@ -119,7 +119,7 @@ kind Otter @World () {
     c = mix(c, Face * (0.8 + 0.4 * clump), face)
     c = mix(c, Bib * 0.72 * (0.9 + 0.2 * clump), bib)
     c = c * (1.0 * (1.0 - 0.6 * low * (1.0 - 0.4 * bib)))
-    c = mix(undercoat(p.xyz,Flow,c,Wetness), Black, nose)
+    c = mix(undercoat(p.xyz,Flow,c,wetness), Black, nose)
     let e = 0.003
     let gy = streak(q + [0.0, e, 0.0], 7.0, 190.0) - streak(q - [0.0, e, 0.0], 7.0, 190.0)
     let gz = streak(q + [0.0, 0.0, e], 7.0, 190.0) - streak(q - [0.0, 0.0, e], 7.0, 190.0)
@@ -186,8 +186,8 @@ kind Bead @World (c: p3@World, r: m) {
 }
 
 const Flow = [-1,-0.09,0]
-param Wetness: f = 1 in 0..1
-param Density: f = 12000 in 0..200000
+param wetness: f = 1 in 0..1
+param strand_density: f = 12000 in 0..200000
 fn field(p: p3@World) -> f {
     let dh = (p - [0.52, 0.0633, 0.0]@World).xyz
     let q = [0.9962 * dh.x + 0.0872 * dh.y, -0.0872 * dh.x + 0.9962 * dh.y, 1.0 * dh.z]
@@ -260,7 +260,7 @@ build fn pelt(flow: rgb, density: f, wet: f) {
 camera View { eye: [0.8901, 0.1523, 0.6929]@World, at: [0.5217, 0.028, 0.0]@World, fov: 38.0deg }
 build {
   emit Otter()
-  pelt(Flow, Density, Wetness)
+  pelt(Flow, strand_density, wetness)
   emit Water()
   whiskers([0.52, 0.0633, 0.0]@World, [0.9962, 0.0872, 0.0], [-0.0872, 0.9962, 0.0], [0.0, 0.0, 1.0], [0.127, -0.0201, 0.0374], [0.036, 0.0203, 0.0264], [1.3, -0.06, 0.8], 0.1581, 0.0007, 0.25)
   emit Bead(c: [0.6034, 0.0717, 0.0469]@World, r: 0.0095)

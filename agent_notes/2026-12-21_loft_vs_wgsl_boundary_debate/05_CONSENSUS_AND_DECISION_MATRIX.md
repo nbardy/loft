@@ -1,7 +1,7 @@
 # Loft vs. Raw WGSL Boundary Debate — Consensus & Decision Matrix
 
-**Date:** 2026-12-21  
-**Panel:** 2× Gemini Neon High (`01`, `03`) + 2× Gemini Helium High (`02`, `04`), 2 rounds (Independent Positions → Adversarial Cross-Rebuttal)  
+**Date:** 2026-12-21\
+**Panel:** 2× Gemini Neon High (`01`, `03`) + 2× Gemini Helium High (`02`, `04`), 2 rounds (Independent Positions → Adversarial Cross-Rebuttal)\
 **Rule:** Zero glazing, zero edits to `crates/` (audit & architecture decision only).
 
 ---

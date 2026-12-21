@@ -7,6 +7,7 @@ import {saveTable} from './tables.mjs'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
 import {createHash} from 'node:crypto'
+import {isDeepStrictEqual} from 'node:util'
 import {createInterface} from 'node:readline'
 import {readFileSync,mkdirSync,mkdtempSync,writeFileSync,renameSync,existsSync,unlinkSync,rmdirSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -66,6 +67,14 @@ const results=jobs.map((j,i)=>{
   const target=streaming?{frame:i}:{out:j.id+(j.ext||'.webp')}
   return {args:{...target,size:j.size||'512x512',live,t:j.t||0},label:j.label,shutter_s:j.shutter_s,path:j.path}
 })
+// Plans can also come from camera, material and sound studies. A set
+// with the same name but a different extension used to displace the
+// earlier manifest even when its images survived. Compare the full
+// receipt, including old defaults, before opening any output file.
+const receipt=resolve(out,'manifest.json')
+const serialized=JSON.stringify(results,null,2)
+if(existsSync(receipt)&&!isDeepStrictEqual(JSON.parse(readFileSync(receipt)),JSON.parse(serialized)))
+   throw Error('Different capture already owns '+name+'. Use a fresh set name.')
 // /dump resolves the loaded instance by scene. Even single-sample shots
 // can read the previous camera's tables after a viewport change. Keep
 // one instance at a time, including for comparison sheets with inserts.
@@ -153,7 +162,10 @@ try {
  }
   if(measurements.length)writeFileSync(resolve(out,'geometry.json'),JSON.stringify(measurements))
   if(bounds.length)writeFileSync(resolve(out,streaming?'bounds-'+start+'.json':'bounds.json'),JSON.stringify(bounds,null,2))
-  writeFileSync(resolve(out,'manifest.json'),JSON.stringify(results,null,2))
+  if(!existsSync(receipt)){
+     writeFileSync(receipt+'.next',serialized)
+     renameSync(receipt+'.next',receipt)
+  }
 } finally {
   if(streaming){
     const path=resolve(capture,'frame.png')

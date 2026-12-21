@@ -42,10 +42,20 @@ function warpVertex(shape,v,j,aft) {
 }
 
 function assetTables(shape,tube) {
-  const extra=tube.kind==='none'?[]:[require('./fitting.js')(tube)]
-  const charts=[], mesh=require(OB+'/mesh.js')(charts,...fittings.map(k=>require(OB+'/'+k+'.js')),...extra)
+  const charts=[]
+  let first=0,last=0
+  const extra=tube.kind==='none'?[]:[h=>{
+    // The cartridge is turned in its final frame. Applying the hull shear
+    // a second time would distort both the circular seats and their normals.
+    const fitted=shape.cartridge&&tube.kind==='ports'
+    first=charts.length/2
+    require('./fitting.js')(tube,fitted?shape:undefined)(h)
+    last=fitted?charts.length/2:first
+  }]
+  const mesh=require(OB+'/mesh.js')(charts,...fittings.map(k=>require(OB+'/'+k+'.js')),...extra)
   const {vertex:v,faces,ranges}=mesh
-  if(shape.neck!=='none'||shape.bulb)for(const r of ranges)for(let i=r.start;i<r.end;i++)warpVertex(shape,v,i*11,r.hinge)
+  if(shape.neck!=='none'||shape.bulb)for(const r of ranges)for(let i=r.start;i<r.end;i++)
+    if(i<first||i>=last)warpVertex(shape,v,i*11,r.hinge)
   pose.hinge=S.hinge(shape)
   // ---- from here as fitted-assets.cjs, with the counts reported instead of asserted ----
   const fixtures=[]

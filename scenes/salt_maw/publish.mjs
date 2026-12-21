@@ -111,6 +111,16 @@ groups[3].push(481,482)
 groups[0].push(485,486)
 groups[2].push(488)
 groups[3].push(487)
+groups[3].push(489,490)
+groups[1].push(491,492,493)
+groups[2].push(494,495)
+groups[1].push(496,497,498)
+groups[1].push(499,500,501)
+groups[2].push(502,503)
+groups[0].push(507,508,509,510)
+groups[1].push(504,505,506)
+groups[0].push(511,512,513,514)
+groups[1].push(515,516,517,518,519)
 let count=0
 // Old links may still refer to earlier names of the same mounted print.
 const boards=Object.keys(titles).sort((a,b)=>parseInt(a,10)-parseInt(b,10)).map(x=>{
@@ -193,6 +203,8 @@ for(const name of ['Read me.txt','Salt-Maw.gpl','Salt-Maw.ase','Salt-Maw.css','S
 // The trail reads the completed register.
 catalog(boards,assets)
 trail(assets)
+await import('./portable.mjs')
+assets.add('review.html')
 for(const name of ['sculpt_mesh','viewer','sessions','release','crown','crest','incline','open','shut','lift','dive'])assets.add('sculpt/'+name+'.js')
 assets.add('cousins/cousins005.webp')
 for(const name of assets)if(!existsSync(resolve(root,name)))throw Error('Missing '+name)

@@ -21,6 +21,17 @@ export function expose(j,k,list,sky,count,angle,pupil){
     })
     return {...shot,live,shutter_s,path}
 }
+export function locate(j,points){
+    assert.equal(points.length*2+1,j.path.length)
+    j.live.subpixel=0
+    // Pairs are ordered far to near in time. Reversing that order
+    // preserves the still image but changes every moving contour.
+    for(const [k,p] of j.path.slice(0,-1).entries()){
+       const [x,y]=points[k>>1],side=k&1?-1:1
+       assert(Math.max(Math.abs(x),Math.abs(y))<=.5)
+       Object.assign(p.live,{sensor_x_px:side*x,sensor_y_px:side*y})
+    }
+}
 export function checkPath({live,t,shutter_s,path},defaults){
     const n=live.samples
     assert(n>1&&n%2===1&&n===path.length)
@@ -37,6 +48,11 @@ export function checkPath({live,t,shutter_s,path},defaults){
        }
     }
     const variance=d.reduce((s,v)=>s+v*v,0)/n
+    for(const axis of ['sensor_x_px','sensor_y_px']){
+       const shifts=path.map(p=>p.live[axis]??live[axis]??0)
+       for(let i=0;i<n-1;i+=2)assert.equal(shifts[i]+shifts[i+1],0)
+       assert.equal(shifts[n-1],0)
+    }
     assert(Math.abs(variance-(1-1/n**2)*shutter_s**2/12)<1.e-12)
     assert(Math.abs(d.reduce((s,v)=>s+v,0))<1.e-10)
 }

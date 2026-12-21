@@ -40,7 +40,14 @@ for(const m of html.matchAll(/(?:href|src|poster)="([^"]+)"/g)){
  const [path,fragment]=m[1].split('#')
  if(path)visit(path)
  if(path==='index.html'&&fragment)assert(read(path).includes('id="'+fragment+'"'),m[1])
- if(!path&&fragment)assert(html.includes('id="'+fragment+'"')||papers.some(([id])=>'note'+id===fragment),fragment)
+ if(!path&&fragment){
+   const q=new URLSearchParams(fragment.replaceAll('&amp;','&'))
+   if(q.has('set')){
+       const item=[...entries,...proofs].find(a=>a.set===q.get('set'))
+       const i=Number(q.get('frame'))
+       assert(item&&Number.isInteger(i)&&1<=i&&i<=item.rows.length,fragment)
+   }else assert(html.includes('id="'+fragment+'"')||papers.some(([id])=>'note'+id===fragment),fragment)
+ }
 }
 for(const file of ['logbook-version.js',...extra,...prints])visit(file)
 for(const f of films){

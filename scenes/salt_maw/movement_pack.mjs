@@ -4,7 +4,6 @@ import assert from 'node:assert/strict'
 import {deflateSync,inflateSync} from 'node:zlib'
 import {movement,stride,rows,around,grid,unit} from './movement.mjs'
 import {measureValves,releaseSeries} from './valve_span.mjs'
-import {stage,settings} from './stages.mjs'
 import './movement_stream.js'
 const {encode,decode}=globalThis.MotionStream
 const root=resolve(process.env.OUT||'out/sandworm_atlas')
@@ -63,13 +62,18 @@ function series(name){
     const film=json(name),poses=json(name+'/bounds')
     assert.equal(poses.length,frames)
     assert.equal(film.length,frames)
-    const {open}=movement(name),live=settings(stage(name))
+    // The capture stores the exact defaults of its own scene revision.
+    // A later optional control must not alter an earlier mesh's digest.
+    const {open}=movement(name),receipts=json(name+'/manifest')
+    assert.equal(receipts.length,frames)
     const empty=new Int16Array(stride*frames)
     const readings=[],areas=[],above=[],errors=[],height=[],contact=[],edges=[]
     const {roll,pleat_m}=film[0].live
     let first
     for(const [i,frame] of film.entries()){
-        const args={t:frame.t,live:{...live,...frame.live}}
+        const {args}=receipts[i]
+        assert(args.frame===i&&args.t===frame.t)
+        for(const [key,value] of Object.entries(frame.live))assert.equal(args.live[key],value,key)
         const record=open(i,args)
         assert(record,'Missing motion at '+i)
         const {u,v,values}=record

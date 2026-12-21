@@ -4,6 +4,8 @@
 
 ## Looking at the work
 
+For a single file to carry away, use [the offline edition](review.html). It holds the films, turning points, print selection, reduced artboards and test sheets, journal and direction. Use the arrow keys to follow a series and Shift with the arrows to move a chapter at a time. The offline edition is a snapshot. The local results trail below also shows the latest verified frame and capture count while a film is being made.
+
 Start in [the results trail](trail.html) in the finished atlas. The first screen has the films, current portrait and latest decision. **Study trail** contains every mounted sheet. The key frame opens the original images in sequence. Left and right step through the exposures. Add Shift to change sheets. Choose **First to last** to start with the clay. **Working tests** includes unmounted sets with image receipts, including diagnostic masks that carry encoded numbers in their colours. **Turning points** follows a selection of decisions from the open cup through the view of the disappearing animal.
 
 Each published revision has a small stamp beside the trail. The page checks it when you return and once a minute while visible. A notice lets you load new work without interrupting a film. **Mark through** remembers your place in this browser. The count includes numbered plates. The working tests are listed separately. **Copy link** keeps the exact set and frame, along with the search and filter. The HTML works from local disk with its sibling files. The selected cameras are also available as [text](TRAIL.md) and [JSON](trail.json).

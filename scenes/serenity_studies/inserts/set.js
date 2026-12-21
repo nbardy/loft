@@ -18,7 +18,7 @@ const keep=[
   [[-.09401,.342,1.9399],[-.02399,.3895,2.0071]]
 ]
 const seats={boxes:[keep[0]],codes:[126]} // The old rubber shelf coincides with the new pad.
-const proportions={wide:{top:617,throat:64},tall:{top:657,throat:68}}
+const proportions={wide:{top:617,throat:64},tall:{top:657,throat:68},watch:{top:617,throat:64}}
 
 // Stations, sheet profiles and turned parts below are in thousandths of
 // a hull unit. Convert at the mesh boundary, including socket stand-offs.
@@ -215,11 +215,22 @@ function annunciators(h,s) {
   h.beam(at(0,-18,-5),[s*171,375,1997],24,18,navy)
 }
 
-function lamp(h,s) {
+function lamp(h,s,watch) {
   const neck=t=>[s*(112+13*t*t),424+15*t+27*sin(PI*t),2017-69*t]
   h.pipe(path(14,neck),1.65,dark,forward,8)
   for(const t of [0,.12,.77,.86])h.pipe([neck(t),neck(t+.05)],1.96,chrome,forward)
   h.beam([116*s,417,2021],neck(0),8,8,dark)
+  if(watch){
+    // Rolled enamel cap, brass lip and a recessed opal lens. Tip the
+    // lamps toward the crew so a sliver of the diffuser shows at the rail.
+    const shade=[[1,7],[5,7],[5,5],[9,4],[11,1],[11,-1],[10,-1.6],
+      [9,-1.6],[8,-.8],[7,-2.1],[4,-3],[.1,-3.25]]
+    const at=(r,y,a)=>[125*s+r*cos(a),432+.91*y-.415*r*sin(a),1948+.415*y+.91*r*sin(a)]
+    for(const [a,b,m] of [[0,2,steel],[2,5,navy],[5,8,brass],[8,11,bulb]])
+      h.grid(20,b-a,(u,v)=>at(...shade[a+round(v*(b-a))],tau*u),m,true)
+    for(let i=0;i<12;i++)h.grid(1,1,(u,v)=>at(9.16+.46*v,3.99-.65*v,tau*(i+.6*u)/12),amber)
+    return
+  }
   const shade=[[1,7],[4,7],[4,5],[8,4],[10,1],[10,-1],[8,-1],[7,-2.4],[.1,-2.4]]
   for(const [a,b,m] of [[0,5,ink],[5,6,chrome],[6,8,bulb]])
     h.grid(12,b-a,(u,v)=>{
@@ -230,7 +241,7 @@ function lamp(h,s) {
 
 // A real break between the piloting shelf and the long outboard return.
 // The two support webs flank the footwell under each inclined desk.
-function station(h,s) {
+function station(h,s,watch) {
   const top=(x,z,d)=>[s*x,361+.27*(z-1940)+.085*(x-94)+d,z]
   const outline=[[91,1940],[112,1918],[194,1918],[228,1942],[228,2009],[207,2035],[101,2035],[91,2024]]
   const rim=(inset,d)=>outline.map(([x,z])=>top(x+inset*(160-x),z+inset*(1970-z),d))
@@ -295,7 +306,7 @@ function station(h,s) {
   }
   h.pipe([wing(-27,-70,-5),wing(-27,-70,11),wing(-27,-65,15),wing(-27,-28,15),wing(-27,-23,11),wing(-27,-23,-5)],2,chrome,across)
   annunciators(h,s)
-  lamp(h,s)
+  lamp(h,s,watch)
 
   // The loom turns into an elbow below the quarter light.
   h.beam([s*234,409,1992],[s*242,409,1978],16,11,navy)
@@ -531,7 +542,7 @@ function cockpitSet(mesh,name='wide') {
   deck(h)
   instruments(h)
   for(const s of sides){
-    station(h,s)
+    station(h,s,name==='watch')
     pilotChair(h,s*148,s>0?1826:1808)
   }
 }

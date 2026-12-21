@@ -1,9 +1,9 @@
 # Adversary #2 Audit: GPU Performance, Memory Bandwidth & Hardware-Access Red-Team
 
-**Date:** 2026-12-21  
-**Auditor:** Adversary #2 (Gemini Helium High — GPU Performance, Memory Bandwidth & Hardware Access)  
-**Target:** [07_LOFT_V2_IR_AND_ERGONOMICS_SPEC.md](07_LOFT_V2_IR_AND_ERGONOMICS_SPEC.md)  
-**Scope:** Brutal, zero-glazing hardware/bandwidth/latency audit grounded directly in `crates/loft-runner/src/`, `crates/loft-passes/src/`, `crates/loft-emit/src/naga_ir/`, `crates/loft-ir/src/`, `crates/loft-native/src/`, `tools/loft-tools/src/serve.rs`, `stdlib/lighting/online_nrc.{loft,wgsl}`, and `stdlib/post/{lut,optics,grade_aov}.wgsl`.  
+**Date:** 2026-12-21\
+**Auditor:** Adversary #2 (Gemini Helium High — GPU Performance, Memory Bandwidth & Hardware Access)\
+**Target:** [07_LOFT_V2_IR_AND_ERGONOMICS_SPEC.md](07_LOFT_V2_IR_AND_ERGONOMICS_SPEC.md)\
+**Scope:** Brutal, zero-glazing hardware/bandwidth/latency audit grounded directly in `crates/loft-runner/src/`, `crates/loft-passes/src/`, `crates/loft-emit/src/naga_ir/`, `crates/loft-ir/src/`, `crates/loft-native/src/`, `tools/loft-tools/src/serve.rs`, `stdlib/lighting/online_nrc.{loft,wgsl}`, and `stdlib/post/{lut,optics,grade_aov}.wgsl`.\
 **Edits to `crates/`:** **0 LOC** (audit only).
 
 ---

@@ -48,6 +48,8 @@ const SHAPES=[
    line:'Big thick butt-collar ring (t .776-1.014) tightened 21% (r .562 -> .445) into a bold tight waist; ribbed neck and classic bulb untouched.'},
   {name:'thick-ring-hero', neck:'hull', span:THICK_RING_HERO, pull:.22, bulb:0, peak:.42,
    line:'Big thick butt-collar ring (t .776-1.014) tightened 17% (r .562 -> .467) with smooth taper to the 1.22 rib hoop so the 8 copper sight-glass pipes stay clean and unkinked; classic Firefly bulb untouched.'},
+  {name:'thick-ring-astra', neck:'hull', span:THICK_RING_HERO, pull:.22, bulb:0, peak:.42, cartridge:true,
+   line:'The same .467 waist and stock bulb with a rigid sight glass and swaged copper return in each bay.'},
   {name:'ring-cinch-soft', neck:'hull', span:RING_ONLY, pull:.07, bulb:0, peak:.42,
    line:'Classic Firefly bulb untouched (bulb 0%); ONLY the ribbed coupling ring pulled inward 7% cleanly.'},
   {name:'ring-cinch-mid', neck:'hull', span:RING_ONLY, pull:.11, bulb:0, peak:.42,
@@ -202,8 +204,17 @@ function pipeGeometry(shape,tube) {
   const W=(p)=>warpPoint(shape,p,-p[2]), L=FEEDLINE, len=L.t[1]-L.t[0]
   const pipes=Array.from({length:tube.pipes},(_,i)=>{
     const az=L.az+i*PITCH
+    if(shape.cartridge){
+      // One straight pressure vessel from the drum into a formed return.
+      // Stations 0..4 are collinear, so even the brass seats stand normal
+      // to the bore. Leave the last three for the transition into the hoop.
+      const start=warpRadius(shape,L.r,1)+.006
+      const run=PIPE_T.map((t,j)=>polar(az,j<=4?start+(L.r-start)*j/4:L.r,t))
+      return {az,run,entry:[run[7],polar(az,.492,1.305),polar(az,.47,1.316)]}
+    }
     return {az,run:PIPE_T.map(t=>W(polar(az,L.r,t))),entry:[[L.r,1.29],[.492,1.305],[.47,1.316]].map(([r,t])=>W(polar(az,r,t)))}
   })
+  if(shape.cartridge)return {pipes,spans:[[1.0416,1.1361],[0,0],[0,0]],radius:.0215}
   return {pipes,spans:L.spans.map(([a,b])=>[L.t[0]+a*len,L.t[0]+b*len]),radius:L.pipe,rest:{r:L.r,t:L.t}}
 }
 
@@ -276,7 +287,7 @@ fn engineDelta(t:f32)->vec2f {
     `const VENT_AFT=0.;`,`const VENT_SPEED=vec2f(0.);`,`const VENT_DRAG=vec2f(1.);`,`const VENT_LIFE=vec2f(1.);`)
   // The outside pipes' embers (shaders/pipe-embers.wgsl).
   const pg=pipeGeometry(shape,tube)
-  L.push(`const PIPES_ON=${!!pg};`)
+  L.push(`const PIPES_ON=${!!pg};`,`const PIPE_GLASS=${!!shape.cartridge};`)
   if(pg) {
     L.push(`const PIPE_N=${pg.pipes.length}u;`, `const PIPE_COUNT=${tube.count}u;`, `const PIPE_SPEED=${f(tube.speed)};`, `const PIPE_RADIUS=${f(pg.radius)};`,
       `var<private> PIPE_PTS:array<vec4f,${8*pg.pipes.length}>=array<vec4f,${8*pg.pipes.length}>(${pg.pipes.flatMap(p=>p.run).map(m=>`vec4f(${m.map(f)},0.)`).join(',')});`,

@@ -473,3 +473,130 @@ fn phSurface(n: vec3f, view: vec3f, light: vec3f, fp: f32, shadow: f32, night: f
     }
     return PhSurface(terrain, cityDirect, cityBlur);
 }
+
+// A town supports a compact station, a wider residential catchment and
+// light along the line to a larger neighbour. Choose at most one uphill
+// link per town by population rank. Strict ascent precludes cycles, and
+// no zero contour of sea level or noise is used as a luminous road.
+fn geoRail(p:vec2f, fp:f32) -> vec4f {
+    let cell = p/82.;
+    let first = floor(cell);
+    var sum = vec4f(0.);
+    let blur = .17*fp*fp;
+    for (var y=-1; y<=1; y++) {
+        for (var x=-1; x<=1; x++) {
+            let c = first+vec2f(f32(x),f32(y));
+            let seed = geoSite(c,0x1c672u);
+            let centre = c+.095+.81*seed.xy;
+            let d = 82.*(cell-centre);
+            let rank = .16/(1.16-seed.z);
+            let r = 7.+34.*rank;
+            let d2 = dot(d,d);
+            let v = r*r*vec3f(.035,.59,1.52);
+            let towns = rank*(v/(v+blur))*exp(-d2/(v+blur));
+            // Rotate the search about each station. Intermittent,
+            // short commuter spurs break up the long traffic lanes.
+            let stepDir = select(-1.,1.,seed.w>.5);
+            let dir = select(vec2f(1.,stepDir),vec2f(0.,stepDir),seed.x>.43);
+            var link = 0.;
+            for (var i=0; i<3; i++) {
+                let adj = c+select(dir,vec2f(stepDir,f32(i-1)),i>0);
+                let h = geoSite(adj,0x1c672u);
+                if h.z<=seed.z { continue; }
+                let ab = 82.*(adj+.095+.81*h.xy-centre);
+                let t = saturate(dot(d,ab)/dot(ab,ab));
+                let lateral = d-t*ab;
+                let dRoad = dot(lateral,lateral);
+                let widths = vec2f(.37,12.)+blur;
+                let lanes = sqrt(vec2f(.37,12.)/widths)*exp(-dRoad/widths);
+                link = (.25+.75*h.z)*dot(lanes,vec2f(1.,.27));
+                break;
+            }
+            sum += vec4f(towns,link);
+        }
+    }
+    return sum;
+}
+
+fn geoNetwork(p:vec3f, n:vec3f, fp:f32, alt:f32, belt:f32, height:f32) -> PhCity {
+    let reach = geoBands(p/440.+12.,fp/440.,3u);
+    let low = 1.-belt*smoothstep(.45,2.34,height);
+    let hub = smoothstep(-.82,.61,reach);
+    let parcels = geoBands(p/59.+7.16,fp/59.,4u);
+    let yards = smoothstep(-.76,1.12,parcels);
+    let district = smoothstep(-.84,1.32,geoBands(p/156.+3.85,fp/156.,3u));
+    // Ports occupy selected lowland *areas* behind the shore. Even a
+    // populous coastal region leaves stretches of dark water frontage.
+    let port = (1.-smoothstep(.016,.29,alt))*district*district;
+    let valley = belt*(1.-smoothstep(.45,1.43,height));
+    let q = p + 6.*geoField(p/129.).w*vec3f(.7,-.6,.4)
+              + 2.3*geoBands(p/48.+1.5,fp/48.,3u)*vec3f(.24,.52,-.9);
+    let a = n*n;
+    let w = a*a*a*a;
+    let weights = w/(w.x+w.y+w.z);
+    var rail = vec4f(0.);
+    var points = 0.;
+    for (var i=0; i<3; i++) {
+        if weights[i]<=.001 { continue; }
+        let chart = vec2f(q[(i+1)%3],q[(i+2)%3]);
+        let town = geoRail(chart,fp);
+        let density = low*(.10+.90*hub)*(.018+.35*district*yards+1.6*port+.98*valley+
+                       3.2*town.y+.62*town.z+1.24*town.w);
+        // Lamps stay in the undeformed chart. Warping the lot lattice
+        // along with the railways stretches individual lamps into dashes.
+        let s = vec2f(p[(i+1)%3],p[(i+2)%3]);
+        let lots = saturate(density*(.17+1.38*yards)+.42*town.x*low);
+        let lights = .29*geoLamps(mat2x2f(.6,.8,-.8,.6)*s/17.,fp/17.,lots,.041,0x1481u)
+                    +.66*geoLamps(s/8.7,fp/8.7,lots,.055,0xda1du)
+                    +.98*geoLamps(mat2x2f(.8,.6,-.6,.8)*s/4.3,fp/4.3,lots,.078,0xe97au)
+                    +.92*geoLamps(mat2x2f(.28,-.96,.96,.28)*s/1.75,fp/1.75,lots,.094,0xb14eu);
+        points += weights[i]*lights;
+        rail += weights[i]*town;
+    }
+    let built = low*(.12+.88*hub);
+    let nucleus = built*rail.x;
+    let suburb = built*(rail.y+.24*rail.z+.27*port);
+    let fabric = (.22+1.36*yards)*(.74+.26*district);
+    let line = built*rail.w*(.22+.78*yards);
+    let heat = smoothstep(.045,.67,.62*points+suburb+1.3*nucleus);
+    let hue = mix(vec3f(1.,.64,.29),vec3f(1.,.975,.84),heat);
+    let energy = points*(1.94+2.85*suburb)+.12*line+fabric*(.102*suburb+.83*nucleus);
+    return PhCity(hue*energy, .66*nucleus+.36*suburb+.044*line);
+}
+
+// Return cloud-free direct light and the lower-frequency upward flux
+// separately. The latter is integrated over blocks, never individual lamps.
+fn geoBasin(n:vec3f, view:vec3f, light:vec3f, fp:f32, shadow:f32, night:f32) -> PhSurface {
+    let p = n*6371.;
+    let alt = geoBands(p/2210.+vec3f(109.82,20.14,33.06),fp/2210.,14u)-.12;
+    let edge = .015*pow(max(.05,fp),.76);
+    let land = smoothstep(-edge,edge,alt);
+    let key = mix(vec3f(1.,.967,.936),vec3f(.149,.187,.248),night)*shadow;
+    let fill = mix(vec3f(.053,.079,.14),vec3f(.012,.023,.045),night);
+    var out = PhSurface(vec3f(0.),vec3f(0.),0.);
+    if land<1. {
+        let depth = max(0.,-alt);
+        let reef = smoothstep(-.5,1.52,geoBands(p/114.+2.38,fp/114.,3u));
+        let bottom = exp(-7.2*depth)*reef*vec3f(.008,.142,.103);
+        out.base = geoSea(p,n,view,light,fp,depth,key,fill) + bottom*(fill+key*max(0.,dot(n,light)));
+    }
+    if land<=0. { return out; }
+    let fold = (p/1300.+vec3f(9.49,2.99,17.29))*vec3f(1.,1.,1.5);
+    let belt = smoothstep(.085,.33,alt)*smoothstep(-.09,1.05,geoBands(fold,fp/1300.,5u));
+    let relief = geoRelief(p,.81*fp);
+    let slope = (.078+1.45*belt)*relief.xyz;
+    let m = normalize(n-slope+n*dot(n,slope));
+    // Exposed faces retain rock. Collect snow on the shoulders above
+    // the incision network and keep the valley bottoms dark.
+    let drift = .24*geoBands(p/18.4,fp/18.4,4u);
+    let snow = smoothstep(1.43,3.14,belt*(relief.w+drift)-.36*length(slope));
+    let stone = mix(vec3f(.041,.050,.053),vec3f(.136,.120,.099),smoothstep(.06,1.6,alt));
+    let terrain = mix(stone,vec3f(.82,.88,.96),snow)*(fill+key*max(0.,dot(m,light)));
+    out.base = mix(out.base,terrain,land);
+    if night>0. && alt>0. {
+        let city = geoNetwork(p,n,fp,alt,belt,relief.w);
+        out.city = city.direct*smoothstep(0.,edge,alt);
+        out.cityBlur = city.blur*land;
+    }
+    return out;
+}

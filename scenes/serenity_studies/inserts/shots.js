@@ -133,3 +133,9 @@ module.exports={
         {caption:'new, roughness channel',shot:'sign',frame:60,patch:{channel:3}}]}
   ]
 }
+
+// Keep the cut and its original 34-row cockpit available. This take uses
+// the same keys and beat sheet with continuous acceleration into the grip.
+const cockpit=module.exports.shots.find(s=>s.name==='cockpit')
+module.exports.watch={...cockpit,name:'watch',set:'watch',clamped:true,
+  sky:{...cockpit.sky,planet:'iss-night-astra2'}}

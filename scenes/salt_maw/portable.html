@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob: data:; media-src blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; object-src 'none'">
+<title>Salt Maw · Studies in sand and light</title>
+<style>
+:root{--ink:#19130f;--pale:#f6e3c5;--soft:#d2b69a;--quiet:#be9c80;--rule:#4f3d30;--burnt:#f2985f;--black:#110e0b;--face:Baskerville,'Times New Roman',serif;color-scheme:dark;accent-color:#f2985f}
+*{box-sizing:border-box}
+body{background:var(--ink);color:var(--pale);font:16px/1.52 'Avenir Next','Helvetica Neue',Arial,sans-serif;margin:0 auto;width:min(92%,1520px);padding-bottom:40px}
+[hidden]{display:none!important}
+header,nav,footer,.row,.pair,.pick{display:flex;flex-wrap:wrap;align-items:center}
+header{justify-content:space-between;gap:18px;padding:clamp(24px,3vw,58px) 0 25px}
+b,small,.meta,footer,#status{font:600 12px/1.5 'Avenir Next',Arial,sans-serif;text-transform:uppercase;letter-spacing:.135em}
+b{color:var(--burnt)}
+#tally,.hint,#desc,p{color:var(--soft)}
+#tally{margin:.35em 0 0}
+#log{text-align:right}
+h1,h2,h3{font-family:var(--face);font-weight:normal;letter-spacing:-.028em;line-height:1.04;text-wrap:balance;margin:0}
+h1{font-size:clamp(65px,7.1vw,112px)}
+h2{font-size:clamp(34px,3.2vw,56px);margin:.25em 0}
+h3{font-size:32px}
+button,select,input{color:var(--pale);font:inherit;background:transparent;border:1px solid #775d49;border-radius:2px;cursor:pointer;min-height:43px;max-width:100%;padding:8px 13px}
+input[type=search]{cursor:text;min-width:0}
+input::placeholder{color:var(--quiet)}
+button:hover,button[aria-pressed=true],select:hover{background:#eec89d;color:#29190e}
+button:disabled{opacity:.35;pointer-events:none}
+:focus-visible{outline:2px solid var(--burnt);outline-offset:3px}
+nav{gap:6px 22px;padding:5px 0;border:solid var(--rule);border-width:1px 0}
+nav button{border:0;border-radius:0;border-bottom:2px solid transparent;padding:7px 0 5px;color:var(--soft)}
+nav button[aria-pressed=true],nav button:hover{border-color:var(--burnt);color:var(--pale);background:transparent}
+nav span{color:var(--quiet);margin-left:auto}
+main{margin-top:clamp(22px,2.5vw,40px)}
+#spread{display:grid;grid-template-columns:minmax(0,2.38fr) minmax(290px,1fr);align-items:start;gap:clamp(20px,3vw,56px)}
+#stage{min-width:0}
+#window{position:relative;background:var(--black);display:grid;align-items:center;justify-items:center}
+#window>*{grid-area:1/1}
+video,#large{width:100%;max-height:65vh;background:var(--black);display:block}
+video{aspect-ratio:16/9}
+#large{height:clamp(380px,55vh,720px);object-fit:contain;cursor:zoom-in}
+#legend{font-size:15px;color:var(--soft);min-height:38px;padding:12px 0 0;display:flex;gap:12px;align-items:baseline;justify-content:space-between;flex-wrap:wrap}
+.text{padding:0;min-height:0;color:var(--burnt);border:0;border-bottom:1px solid var(--rule);font-size:14px;white-space:nowrap}
+.text:hover{background:transparent;color:var(--pale);border-color:var(--pale)}
+#side{min-width:0}
+#desc{font-size:clamp(16px,1.19vw,19px);line-height:1.56;margin:1em 0 1.25em;max-width:48ch;overflow-wrap:anywhere}
+#selector{width:100%;text-overflow:ellipsis}
+select{background-color:var(--ink)}
+.row{gap:10px}
+#seek{padding:6px 0;justify-content:space-between}
+#counter{font-variant-numeric:tabular-nums;letter-spacing:.07em;color:var(--soft)}
+#track{width:100%;margin:5px 0;padding:0;min-height:24px}
+#panel{display:grid;gap:10px;margin-top:18px}
+#panel button{display:flex;gap:14px;padding:6px 0;text-align:left;align-items:center;border:0;border-top:1px solid var(--rule);color:var(--soft);width:100%}
+#panel button:hover,#panel button[aria-pressed=true]{background:transparent;color:var(--burnt)}
+#panel img{width:28%;height:62px;object-fit:cover;display:block}
+#panel span{display:block}
+#panel span small{display:block;color:var(--quiet);font-size:10px;margin-bottom:3px}
+.pair{gap:16px}
+#images{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:10px;margin-top:16px}
+#images button,#printgrid button{min-height:0;padding:0;border:1px solid transparent;background:transparent;display:block}
+#images img{display:block;width:100%;aspect-ratio:1.45;object-fit:contain;background:#150f0c}
+#images button:hover,#images button[aria-pressed=true],#printgrid button:hover{border-color:var(--burnt)}
+#controls{display:grid;grid-template-columns:minmax(0,1fr) max-content max-content max-content;gap:10px;margin-bottom:24px}
+#status{margin:10px 0 0;color:var(--quiet)}
+#bench{border-top:1px solid var(--rule);display:grid;grid-template-columns:.74fr 1fr 1fr;gap:4%;margin-top:36px;padding-top:30px}
+#bench img{width:100%;max-height:245px;object-fit:contain;cursor:zoom-in;display:block}
+#bench p{font-size:clamp(16px,1.35vw,23px);max-width:34ch;text-wrap:pretty;margin-top:10px}
+#direction{max-width:76ch;color:var(--soft);font-size:18px}
+#direction h2,#direction h3{color:var(--pale);margin:32px 0 10px}
+#direction p{margin:14px 0}
+#notes{max-width:84ch;margin:28px 0;overflow-wrap:anywhere}
+details{border-top:1px solid var(--rule)}
+summary{cursor:pointer;padding:15px 0;font-size:19px}
+details p{white-space:pre-wrap}
+#notesSearch{width:min(100%,520px)}
+#reading .pair{justify-content:space-between}
+#platehelp{font-size:14px;color:var(--quiet)}
+#more{margin-top:25px}
+#more button{margin-right:16px}
+#filmHelp{background:var(--ink);width:min(80%,420px);padding:25px;align-self:center;z-index:2;text-align:center}
+footer{border-top:1px solid var(--rule);margin-top:40px;padding-top:20px;gap:8px 32px;justify-content:space-between;color:var(--quiet)}
+dialog{background:#110e0b;color:var(--pale);border:0;padding:14px;width:97vw;max-width:97vw;max-height:97dvh}
+dialog::backdrop{background:rgba(9,6,3,.93)}
+dialog .row{justify-content:space-between;flex-wrap:nowrap;gap:8px}
+dialog .row span{overflow-wrap:anywhere}
+#zoom{display:block;margin-top:12px;width:100%;height:calc(94dvh - 88px);object-fit:contain}
+noscript{font-size:20px;color:var(--burnt)}
+@media(min-width:1800px){#panel img{height:80px}}
+@media(max-width:980px){#spread{grid-template-columns:minmax(0,1fr) minmax(250px,.68fr)}nav span{display:none}#controls{grid-template-columns:1fr 1fr}#panel img{height:44px}#bench{grid-template-columns:.8fr 1fr 1fr}#large{height:42vh}}
+@media(max-width:760px){body{width:92vw}#spread{grid-template-columns:1fr;gap:15px}#log{text-align:left}header{display:block;padding:20px 0}#log{margin-top:13px}#tally{font-size:14px}nav{gap:0 19px}nav button{font-size:15px;min-height:40px}#large{height:clamp(264px,62vw,460px)}#legend{font-size:14px}#panel{margin-top:10px}#panel button{width:100%}#panel img{height:54px}#desc{margin:.55em 0 .9em}#bench{grid-template-columns:.8fr 1.2fr;gap:15px}#bench div:last-child{grid-column:1/-1}#bench p{margin-bottom:0}#controls{display:flex;flex-wrap:wrap;gap:8px}#controls>input{width:100%}#controls select,#controls button{font-size:14px;flex:1 1 auto;padding:7px}#reading h2{margin-top:0}#images{gap:5px}small,b,footer{font-size:11px}dialog{padding:8px}#zoom{height:calc(89dvh - 90px)}#direction{font-size:16px}summary{font-size:17px}}
+</style>
+<header><h1>Salt Maw</h1><div id="log"><b id="edition">Loft &nbsp; / &nbsp; Sandworm studies</b><div id="tally">Opening the collection…</div></div></header>
+<nav aria-label="Collection">
+<button data-view="film">Films</button><button data-view="story">Turning points</button><button data-view="plates">Artboards</button><button data-view="prints">Prints</button><button data-view="notes">Journal</button><button data-view="brief">Direction</button>
+<span id="offline">Offline edition</span>
+</nav>
+<noscript>Enable JavaScript to open the collection. All images and films are inside this file.</noscript>
+<main>
+<div id="controls" hidden><input id="query" type="search" aria-label="Find an artboard" placeholder="Plate, subject or phrase"><select id="topic" aria-label="Subject"></select><select id="order" aria-label="Order"><option value="old">First to last</option><option value="new">Latest first</option></select><button id="reset">Reset</button></div>
+<p id="none" hidden>No matches. Try a shorter search or reset the filters.</p>
+<div id="spread" hidden>
+ <div id="stage">
+  <div id="window"><video id="reel" controls preload="none" playsinline hidden></video><img id="large" tabindex="0" role="button" alt="" hidden>
+    <div id="filmHelp" hidden>This browser could not play the AV1 film. Open the frame strip below to see the sequence.</div>
+  </div>
+  <div id="legend"><span id="label"></span><button class="text" id="action">Expand</button></div>
+  <div id="images" hidden></div>
+ </div>
+ <div id="side">
+  <b id="tag"></b><h2 id="title"></h2><p id="desc"></p>
+  <select id="selector" aria-label="Jump to a study" hidden></select>
+  <div id="panel" hidden></div>
+  <div id="transport">
+    <div id="seek" class="row"><button id="back" aria-label="Previous">←</button><span id="counter"></span><button id="forth" aria-label="Next">→</button></div>
+    <input id="track" type="range" min="0" max="1" value="0" aria-label="Move through results">
+  </div>
+  <div id="status" aria-live="polite"></div>
+  <div id="more" class="row"></div>
+  <p id="platehelp" hidden>The small prints include every picture on each board. Open the main trail in the project folder for individual full-size frames, settings and comparisons.</p>
+ </div>
+</div>
+<div id="bench" hidden></div>
+<div id="reading" hidden><div class="pair"><h2>Studio journal</h2><input type="search" id="notesSearch" aria-label="Search the journal" placeholder="Search the studio journal"></div><div id="notes"></div></div>
+<div id="direction" hidden></div>
+</main>
+<footer><span>Loft &nbsp; / &nbsp; Form, motion and light</span><span id="time"></span></footer>
+<dialog id="big"><div class="row"><span id="cap"></span><button id="close">Close ×</button></div><img id="zoom" alt=""></dialog>
+<!--MEDIA-->
+<script>
+'use strict'
+;(()=>{
+const $=id=>document.getElementById(id)
+const {plates,exposures,tests,updated,selection,cuts,editions,papers,portrait,desk,direction}=JSON.parse($('index').textContent)
+const num=n=>n.toLocaleString('en-US')
+const date=t=>new Date(t).toLocaleString('en-GB',{timeZone:'Asia/Seoul',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+' KST'
+const set=(id,text)=>$(id).textContent=text
+const show=(id,on)=>$(id).hidden=!on
+const click=(id,fn)=>$(id).onclick=fn
+const blank=(id,...children)=>$(id).replaceChildren(...children)
+const make=(tag,text='')=>Object.assign(document.createElement(tag),{textContent:text})
+const button=(text,fn,active=false)=>{
+ const b=make('button',text);b.onclick=fn
+ if(active)b.setAttribute('aria-pressed','true')
+ return b
+}
+const extra=(text,fn)=>{const b=button(text,fn);b.className='text';$('more').append(b)}
+// The rest of the collection stays as text until a plate is opened.
+// Never decode every embedded film or retain hundreds of object URLs.
+const pending=new Map()
+function url(id){
+ if(pending.has(id)){
+   const u=pending.get(id)
+   pending.delete(id);pending.set(id,u)
+   return u
+ }
+ const source=$('m'+id)
+ const binary=atob(source.textContent)
+ const bytes=new Uint8Array(binary.length)
+ for(let i=0;i<bytes.length;i++)bytes[i]=binary.charCodeAt(i)
+ const u=URL.createObjectURL(new Blob([bytes],{type:source.dataset.format}))
+ pending.set(id,u)
+ if(pending.size>40){
+   const [old,value]=pending.entries().next().value
+   URL.revokeObjectURL(value);pending.delete(old)
+ }
+ return u
+}
+const image=(id,alt='')=>Object.assign(new Image(),{src:url(id),alt})
+const v=$('reel')
+const doc=(id,label)=>{
+ $('zoom').src=url(id);$('zoom').alt=label;set('cap',label);v.pause()
+ if(!$('big').open)$('big').showModal()
+}
+click('close',()=>$('big').close())
+const views=[...document.querySelectorAll('[data-view]')]
+let view='',at=0,step=0,rows=[],img=null
+let lastPlate=0,lastStory=0,lastPhoto=0
+const caption=t=>set('label',t)
+const board=(n)=>{reset();go('plates',Number(n)-1)}
+function note(n){
+ $('notesSearch').value=''
+ findNotes();go('notes')
+ const q=$('p'+Number(n))
+ q.open=true;q.scrollIntoView()
+}
+function filters(){
+ const category=$('topic').value,needle=$('query').value.trim().toLowerCase()
+ const source=category==='Working tests'?[...tests].reverse():plates
+ const digits=/^\d+$/.test(needle)
+ const group=source.filter(q=>(category==='All'||q.tags.includes(category))&&(digits?+q.number===+needle:[q.title,q.caption,q.set,q.number].join(' ').toLowerCase().includes(needle)))
+ return $('order').value==='new'?group.reverse():group
+}
+function reset(){
+ $('topic').value='All';$('order').value='old';$('query').value='';lastPlate=0
+}
+function still(id,name){
+ img=id
+ $('large').src=url(id);$('large').alt=name
+ caption(name)
+}
+function seek(i,frame=0){
+ at=Math.max(0,Math.min(rows.length-1,i))
+ step=frame
+ if(!rows.length)return
+ const r=rows[at],isFilm=view==='film',scroll=view==='plates'||view==='story'
+ if(view==='plates')lastPlate=at
+ if(view==='story'){lastStory=at;lastPhoto=step}
+ blank('more')
+ blank('images')
+ show('reel',isFilm);show('large',!isFilm);show('filmHelp',false)
+ show('images',view==='story'||view==='prints')
+ show('transport',view!=='film')
+ show('selector',scroll)
+ show('panel',isFilm)
+ set('status','')
+ set('desc','')
+ set('action',isFilm?'Frame strip ↗':'Expand ↗')
+ const key=view==='plates'?r.set:String(at+1)
+ history.replaceState(null,'','#'+view+'/'+encodeURIComponent(key)+(view==='story'?'/'+(step+1):''))
+ $('track').max=Math.max(1,rows.length-1)
+ $('track').value=at
+ $('track').disabled=rows.length===1
+ $('selector').selectedIndex=at
+ $('back').disabled=at===0
+ $('forth').disabled=at===rows.length-1
+ set('counter',num(at+1)+' / '+num(rows.length))
+ if(isFilm){
+   v.pause();v.poster=url(r.poster);v.src=url(r.video);v.setAttribute('aria-label',r.name)
+   caption(r.seconds+' seconds  ·  '+(r.sound?'Stereo':'Silent')+'  ·  AV1')
+   set('tag','Film '+(at+1)+' of '+rows.length)
+   set('title',r.name);set('desc',r.caption)
+   ;[...$('panel').children].forEach((item,i)=>item.setAttribute('aria-pressed',String(i===at)))
+   click('action',()=>doc(r.strip,r.name))
+   return
+ }
+ if(view==='story'){
+    const f=r.frames[step]||r.frames[0]
+    set('tag',String(at+1).padStart(2,'0')+'   /   '+r.kind)
+    set('title',r.title);set('desc',r.essay)
+    r.frames.forEach(({img,caption},j)=>{
+       const b=button('',()=>seek(at,j),step===j);b.append(image(img,caption));b.title=caption;$('images').append(b)
+    })
+    still(f.img,'Plate '+f.no+'  ·  '+f.caption)
+    extra('Open plate '+f.no,()=>board(f.no))
+    extra('Read §'+r.section,()=>note(r.section))
+ }else if(view==='prints'){
+    set('tag','Print '+(at+1));set('title',r.title[0].toUpperCase()+r.title.slice(1))
+    set('desc','Watch the dark line of the belly, the light on the outer curve and the single red patch inside the lip.')
+    const start=Math.max(0,Math.min(at-2,rows.length-5))
+    rows.slice(start,start+5).forEach(({img,title},j)=>{
+      const b=button('',()=>seek(j+start),j+start===at);b.title=title;b.append(image(img,title));$('images').append(b)
+    })
+    still(r.img,'Still edition  ·  '+r.title)
+ }else{
+    const test=r.tags[0]==='Working tests'
+    set('tag',test?'Working test':'Plate '+r.number+'   /   '+r.tags[0])
+    set('title',r.title);set('desc',r.caption)
+    still(r.img,(test?r.set:'Plate '+r.number)+'  ·  '+r.frames+' frames  ·  '+date(r.stamp))
+    set('status',num(rows.length)+(test?' tests':' artboards')+'  ·  '+num(rows.reduce((n,g)=>n+g.frames,0))+' frames')
+    extra('First',()=>seek(0));extra('Last',()=>seek(rows.length-1))
+    const chapter=selection.findIndex(c=>c.frames.some(f=>f.no===r.number))
+    if(chapter>=0)extra('Turning point',()=>go('story',chapter,selection[chapter].frames.findIndex(f=>f.no===r.number)))
+ }
+ click('action',()=>doc(img,$('label').textContent))
+}
+function go(mode,i=0,frame=0){
+ if(!views.some(b=>b.dataset.view===mode))mode='film'
+ v.pause()
+ if(view==='film'&&mode!=='film'){v.removeAttribute('src');v.load()}
+ view=mode
+ const isReading=mode==='notes'||mode==='brief'
+ views.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===mode)))
+ show('controls',mode==='plates')
+ show('platehelp',mode==='plates')
+ show('reading',mode==='notes')
+ show('direction',mode==='brief')
+ show('bench',mode==='film')
+ rows=mode==='story'?selection:mode==='film'?cuts:mode==='plates'?filters():mode==='prints'?editions:[]
+ show('spread',!!rows.length);show('none',!isReading&&!rows.length)
+ if(!rows.length){history.replaceState(null,'','#'+mode);return}
+ blank('selector',...rows.map((q,k)=>new Option((q.number||k+1)+'  ·  '+(q.title||q.name),k)))
+ seek(i,frame)
+}
+function findNotes(){
+ const q=$('notesSearch').value.trim().toLowerCase()
+ const list=papers.filter(row=>row.join(' ').toLowerCase().includes(q))
+ blank('notes',...list.map(([id,title,body])=>{
+    const e=make('details');e.id='p'+Number(id)
+    e.append(make('summary',id+'   ·   '+title),make('p',body))
+    return e
+ }))
+ if(!list.length)$('notes').append(make('p','No journal entries match this search.'))
+}
+function init(){
+ set('edition','Loft   /   Sandworm studies    ·    '+date(updated))
+ set('tally',num(plates.length)+' artboards   ·   '+num(exposures)+' frames   ·   '+cuts.length+' films')
+ set('time',num(tests.length)+' working tests   ·   '+papers.length+' journal entries')
+ const portraitView=image(portrait,'Quiet portrait at dawn')
+ portraitView.onclick=()=>doc(portrait,portraitView.alt)
+ portraitView.tabIndex=0;portraitView.setAttribute('role','button')
+ portraitView.onkeydown=e=>{if(e.key==='Enter')portraitView.click()}
+ $('bench').append(portraitView)
+ for(const [head,copy] of desk){
+   const box=make('div');box.append(make('b',head),make('p',copy));$('bench').append(box)
+ }
+ for(const [i,row] of cuts.entries()){
+    const b=button('',()=>seek(i)),span=make('span')
+    span.append(make('small',row.seconds+' s'),row.name)
+    b.append(image(row.poster),span);$('panel').append(b)
+ }
+ const topics=['All','Form','Movement','Sand','Teeth','Materials','Light & colour','Camera','Working tests']
+ for(const value of topics)$('topic').add(new Option(value))
+ for(const line of direction.split('\n').filter(Boolean)){
+   const text=line.replace(/^#+ /,'').replace(/^\* /,'•  ').replaceAll('**','').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1')
+   $('direction').append(make(line.startsWith('# ')?'h2':line.startsWith('## ')?'h3':'p',text))
+ }
+ findNotes()
+ $('notesSearch').oninput=findNotes
+ views.forEach(b=>b.onclick=()=>{
+    const mode=b.dataset.view
+    go(mode,mode==='story'?lastStory:mode==='plates'?lastPlate:0,mode==='story'?lastPhoto:0)
+ })
+ for(const id of ['order','topic'])$(id).onchange=()=>go('plates')
+ $('query').oninput=()=>go('plates')
+ click('reset',()=>{reset();go('plates')})
+ $('selector').onchange=()=>seek(+$('selector').value)
+ $('track').oninput=()=>seek(+$('track').value)
+ click('back',()=>seek(at-1));click('forth',()=>seek(at+1))
+ click('large',()=>$('action').click())
+ $('large').onkeydown=e=>{if(e.key==='Enter')$('large').click()}
+ v.onerror=()=>{if(view==='film'&&v.getAttribute('src'))show('filmHelp',true)}
+ document.onkeydown=e=>{
+    if($('big').open||['SELECT','INPUT','VIDEO'].includes(e.target.tagName)||e.altKey||e.metaKey||e.ctrlKey||!rows.length)return
+    const d=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0
+    if(!d)return
+    e.preventDefault()
+    if(view==='story'&&!e.shiftKey&&rows[at].frames[step+d])seek(at,step+d)
+    else if(rows[at+d])seek(at+d,view==='story'&&d<0&&!e.shiftKey?rows[at-1].frames.length-1:0)
+ }
+ const [mode,n,f]=location.hash.slice(1).split('/')
+ if(mode==='plates'){
+    const key=decodeURIComponent(n||'')
+    if(tests.some(q=>q.set===key))$('topic').value='Working tests'
+    go('plates',Math.max(0,filters().findIndex(q=>q.set===key)))
+ }else go(mode,Math.max(0,(+n||1)-1),mode==='story'&&selection[+n-1]?.frames[+f-1]?+f-1:0)
+}
+init()
+})()
+</script>
+</html>

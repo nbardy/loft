@@ -1,7 +1,7 @@
 # Round 1 — Empirical Compiler & Token-Economics Audit (`03_NEON_COMPILER_AND_TOKEN_AUDIT.md`)
 
-**Debater #3:** Gemini Neon (Empirical Compiler & Token-Economics Auditor)  
-**Worktree audited:** `/Users/nicholasbardy/git/_wt/serenity-cinema-looks`  
+**Debater #3:** Gemini Neon (Empirical Compiler & Token-Economics Auditor)\
+**Worktree audited:** `/Users/nicholasbardy/git/_wt/serenity-cinema-looks`\
 **Rule compliance:** 0 LOC modified in `crates/`, `stdlib/`, or `scenes/`. Every claim below is verified directly against source files, line numbers, and reproducible byte/token measurements.
 
 ---
