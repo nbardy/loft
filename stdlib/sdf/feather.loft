@@ -1,0 +1,60 @@
+# A flight feather in root space, +Y toward the tip. All distances in metres.
+# size = [half width, length, signed sweep at the tip]. For the field estimate
+# use 0.10..0.23 length for width and at most 0.20 length for sweep.
+# The two vanes meet at the rachis. A barb leaves the shaft diagonally and
+# curves toward the tip. Use this same intercept and slope for splits and dye.
+# context Distance up the shaft, outward slope and local quill radius. t is the fraction of length from the root
+pub fn feather_barb(x: f, t: f, half_width: f) -> v3 {
+  let a = abs(x) / half_width
+  [abs(x) * (0.68 + 0.33 * a), sign(x) * (0.68 + 0.66 * a), half_width * (0.067 - 0.056 * t)]
+}
+
+# context Signed width from the shaft, distance along, depth off the cupped sheet and local half width
+pub fn feather_chart(p: v3, size: v3, seed: f) -> v4 {
+  let t = clamp(p.y / size.y, 0.0, 1.0)
+  let sweep = size.z * t * t + 0.072 * size.x * sin(6.2831853 * t + seed) * t
+  let x = p.x - sweep
+  let a = clamp(x / size.x, -1.3, 1.3)
+  let twist = 0.19 * sin(4.1 * t + seed) + 0.16 * t
+  let cup = size.x * (0.185 * a * a + twist * a)
+  let bare = smoothstep(0.083, 0.29, t)
+  let taper = (1.0 - t) * (0.94 + 1.47 * t)
+  let bias = select(0.85, 1.05, x > 0.0)
+  let width = size.x * bias * bare * taper * (1.0 + 0.037 * sin(27.0 * t + seed))
+  [x, p.y, p.z - cup, width]
+}
+
+# Lateral rips widen to daylight at the trailing edge. Keep each slit
+# parallel to the local barbs and stop it short of the shaft.
+fn rip(u: f, x: f, w: f, at: f, reach: f, opening: f) -> f {
+  let start = (x - reach * w) * 0.78
+  min(start, (opening * x - abs(u - at)) * 0.62)
+}
+
+# context Signed field for a tapered rachis and two asymmetric split vanes. Includes the bare pin at the root
+pub fn feather(p: v3, size: v3, seed: f) -> f {
+  let c = feather_chart(p, size, seed)
+  let t = clamp(c.y / size.y, 0.0, 1.0)
+  let x = abs(c.x)
+  # Past the widest possible vane, stop bending the cut. Otherwise the
+  # quadratic barb's derivative keeps growing with distance from the pin.
+  let barb = feather_barb(min(x,1.2 * size.x), t, size.x)
+  let shaft = length([c.x, c.z, c.y - t * size.y]) - barb.z
+  let u = c.y - barb.x
+  let side = select(-1.0, 1.0, c.x > 0.0)
+  let phase = seed + 1.47 * side
+  let tear = rip(u, x, size.x, size.y * (0.34 + 0.095 * sin(phase)), 0.36, 0.077)
+  let fork = rip(u, x, size.x, size.y * (0.59 + 0.092 * cos(2.7 * phase)), 0.21, 0.058)
+  # The two vanes have different widths and frays. Divide out the side
+  # bias and die away to a single field where the edges meet at the tip.
+  let fray = size.x * (0.016 * sin(93.0 * t + phase) + 0.011 * sin(161.0 * t + seed))
+  let bias = select(0.85, 1.05, c.x > 0.0)
+  let edge = (x - c.w + fray * smoothstep(0.0,0.36 * size.x,x)) / bias
+  let along = max(size.y * 0.092 - c.y, c.y - size.y)
+  let sheet = abs(c.z) - size.x * (0.034 - 0.019 * t)
+  # For the proportions above, |dx/dy| <= .521 and |d(cup)/dx| <= .831.
+  # The fast opening at the root bounds the edge gradient by 3.87. Keep
+  # the longer step on the faces and the cuts, where thin detail matters.
+  let vane = max(0.25 * edge, 0.66 * max(along, max(sheet, max(tear, fork))))
+  min(0.525 * shaft, vane)
+}

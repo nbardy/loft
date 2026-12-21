@@ -1,0 +1,108 @@
+# A combed pelt, a punched strap and two overlapping flight feathers.
+# The camera moves along its optical axis. All four donors remain live.
+use stdlib::noise::value::{vnoise}
+use stdlib::sdf::solid::{round_box}
+use stdlib::sdf::sculpt::{fur_lock}
+use stdlib::sdf::feather::{feather,feather_chart,feather_barb}
+use stdlib::materials::continuum_fibre::{bake_continuum_fibre,fibre_inputs}
+use stdlib::materials::continuum_leather::{bake_continuum_leather,saddle_stitch,continuum_leather_inputs,leather_controls}
+
+space Bench
+param window_mm: f = 480 in 6..20000
+# 0 group, 1 fur, 2 feather, 3 leather
+param specimen: f = 0 in 0..3
+# 0 lit, 1 pigment, 2 shading normal, 3 perceptual roughness
+param channel: f = 0 in 0..3
+param samples: f = 8 in 1..64
+param rake: f = 0 in -1..1
+fn camera() -> v4 {
+  let at = if specimen < 0.5 { 0.0 } else if specimen < 1.5 { -0.164 }
+           else if specimen < 2.5 { 0.114 } else { -0.007 }
+  [at, window_mm * 0.001, floor(channel+0.5), floor(samples+0.5)]
+}
+fn light() -> f = rake
+
+# Right- and left-handed examples use the same quill chart.
+fn size(second: bool) -> v3 =
+  select([0.039,0.224,-0.02], [0.03,0.164,0.012], second)
+fn local(p: v3, second: bool) -> v3 {
+  let q = p - select([0.077,-0.106,-0.048], [0.091,-0.107,-0.049], second)
+  let theta = select(0.28,0.72,second)
+  let a = [cos(theta),-sin(theta)]
+  let along = dot([0.0-a.y,a.x],q.xy)
+  let lift = select(0.018,0.008,second) * smoothstep(0.0,0.091,along)
+  [dot(a,q.xy),along,q.z-lift]
+}
+fn flight(p: v3, second: bool) -> f {
+  feather(local(p,second),size(second),select(4.1,7.2,second))
+}
+fn chart(p: v3, second: bool) -> v4 {
+  let dim = size(second)
+  let c = feather_chart(local(p,second),dim,select(4.1,7.2,second))
+  [c.x,c.y,dim.x,dim.y]
+}
+fn leather_space(p: v3) -> v3 {
+  let x = p.x + 0.04 - 0.022 * p.y
+  [x,p.y,p.z + 0.021 - 0.017 * cos(17.0 * p.y) + 1.625 * x * x]
+}
+fn holes(q: v3) -> f {
+  let k = clamp(round(q.y / 0.029),-3.0,3.0)
+  length([q.x,(q.y - k * 0.029)*0.78]) - 0.0042
+}
+# The comb leaves the cut lower edge of the pelt. Use the same round
+# guide and five split ends as on the saddle at one twentieth the size.
+fn fringe(p: v3) -> f {
+  let bound = max(abs(p.y - 0.011) - 0.021, abs(p.z) - 0.01)
+  if bound > 0.003 { return bound }
+  let index = round(p.x / 0.00625)
+  var hit = 1.0
+  for k in 0..3 {
+    let i = index + f32(k) - 1.0
+    let seed = i * 13.8
+    let w = p - [i * 0.00625,0.0,0.0]
+    let tip = p3(0.002 * cos(seed),0.02 + 0.005 * sin(seed),0.0024 + 0.0013 * sin(2.3 * seed))@Bench
+    hit = min(hit, fur_lock(p3(w)@Bench, [0.0,0.0,0.0]@Bench, tip, v3(0.0,0.0,1.0)@Bench, 0.0044m, seed))
+  }
+  hit
+}
+fn field(p: v3) -> v2 {
+  var hit = [p.z+0.052,0.0]
+  let r = p.xz - [-0.164,-0.048]
+  let a = 0.066 * atan2(r.x,r.y)
+  let comb = a + 0.012 * sin(8.2 * p.y) + 0.002 * sin(47.0 * p.y + 32.0 * a)
+  let ridge = vnoise([comb * 135.0,p.y * 25.0,4.9]) - 0.5
+  let end = vnoise([comb * 217.0,0.0,3.7]) - 0.5
+  let hem = max(p.y - 0.115 + 0.0037 * sin(a * 117.0) - 0.009 * end, -p.y - 0.103)
+  let bed = max(length(r) - 0.066 - 0.0016 * ridge, hem)
+  let locks = fringe([comb,-0.096 - p.y,length(r) - 0.066])
+  let hair = 0.57 * min(bed,locks)
+  if hair < hit.x { hit = [hair,1.0] }
+  let q = leather_space(p)
+  let band = round_box(v3(q.x,q.y,q.z)@Bench,[0.045,0.122,0.006],0.0035)
+  let leather = 0.83 * max(band,-holes(q))
+  if leather < hit.x { hit = [leather,3.0] }
+  let border = max(abs(p.x - 0.131) - 0.102, max(abs(p.y) - 0.13, abs(p.z + 0.034) - 0.044))
+  if border > 0.016 {
+    if border < hit.x { hit = [border,2.0] }
+    return hit
+  }
+  let left = flight(p,false)
+  let right = flight(p,true)
+  if left < hit.x { hit = [left,2.0] }
+  if right < hit.x { hit = [right,4.0] }
+  hit
+}
+
+schedule Main {
+  bake_continuum_leather()
+  bake_continuum_fibre()
+  pass study reads [FrameUniform,ContinuumBank,FibreBank] writes [Swapchain] {
+    draw("study.wgsl","screen","photograph",vertices: 3,cull: none,
+      core: "../../stdlib/materials/continuum.wgsl",
+      leather: "../../stdlib/materials/continuum_leather.wgsl",
+      fibres: "../../stdlib/materials/continuum_fibre.wgsl",
+      controls: leather_controls,hide: continuum_leather_inputs,lay: fibre_inputs,
+      camera: camera,light: light,field: field,chart: chart,barb: feather_barb,
+      band: leather_space,holes: holes,seam: saddle_stitch)
+  }
+}

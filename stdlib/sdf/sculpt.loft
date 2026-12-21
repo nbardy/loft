@@ -114,6 +114,34 @@ pub fn uneven_capsule_3d[S](p: p3@S, a: p3@S, b: p3@S, ra: m, rb: m) -> m {
   round_cone(p, a, b, max(ra, 0.0), max(rb, 0.0))
 }
 
+# A guide and five finer tapered locks. The guide is the dense core.
+# The smaller roots sit within a radius of it and only the ends part.
+# All six axes depend on the guide alone. Taking the union of the six
+# round cones keeps the distance bound for a straight guide in S.
+# context Comb five splitting tips over a guard lock facing the outside of a pelt
+pub fn fur_lock[S](p: p3@S, root: p3@S, tip: p3@S, facing: v3@S, radius: m, seed: f) -> m {
+  let r = max(0.0, radius)
+  let guide = tip - root
+  let span = length(guide)
+  if span <= 1e-6 { return length(p - root) - r }
+  let axis = guide / span
+  let outward = transport_u(facing, axis)
+  let across = cross(axis, outward)
+  var d = round_cone(p, root, tip, 0.786 * r, 0.062 * r)
+  for i in 0..5 {
+    let f0 = f32(i)
+    let a = 0.623 * (f0 - 2.0) + 0.094 * sin(seed + 4.48 * f0)
+    let v = seed * 1.39 + 8.67 * f0
+    let tuft = (0.229 + 0.067 * cos(v)) * r
+    let start = root + (0.743 * r) * (sin(a) * across + cos(a) * outward)
+    let lift = (0.228 + 0.161 * sin(3.6 * v)) * r
+    let drift = (0.27 * sin(a) + 0.27 * cos(v)) * r
+    let end = tip + lift * outward + drift * across + (0.36 * r * sin(v)) * axis
+    d = min(d, round_cone(p, start, end, tuft, 0.032 * r))
+  }
+  d
+}
+
 # Anisotropic flattened/oval tapered segment oriented along `a -> b`.
 # Semi-axes `(rx, ry)` at `a` (lateral `u` vs vertical `v`), tapering cleanly to tip radius `r_tip` at `b`.
 # context Anisotropic oval tapered cone from a to b with base semi-axes (rx, ry) and tip radius r_tip.

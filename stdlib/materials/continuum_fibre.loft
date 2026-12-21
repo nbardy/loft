@@ -1,0 +1,75 @@
+use stdlib::noise::value::{hash3}
+use stdlib::materials::continuum::{ContinuumState,continuum_inputs,continuum_bank_tables,continuum_reduce_and_publish}
+
+# context The seed changes the lay of hairs and barbs. Pigment and comb direction stay live at the hit
+pub param fibre_seed: f = 31 in 0..65535
+pub fn fibre_inputs() -> ContinuumState {
+  # 16 mm of fur, 12.8 mm of pennaceous vane. Each is 256 texels across.
+  # The lowest seam residual is -0.5242. At 0.50 the black end clips.
+  continuum_inputs([0,0,0,0], u32(floor(fibre_seed + 0.5)), 3, 0.55, [0.0000625,0.00005])
+}
+
+# One longitudinal chart for each substrate. x crosses the fibres, y
+# follows growth. Return crest fraction, two signed slopes and roughness.
+# Two overlaid populations. A soft undercoat carries 192 tapered guard
+# hairs per tile. Only the nearest 3 x 3 roots can reach the sample.
+# Wrap the integer addresses, never the vector from a root to a sample.
+fn fur_lay(uv: v2, seed: f) -> v4 {
+  let drive = uv * 6.2831853
+  let phase = fract(seed * 0.618034) * 6.2831853
+  let bend = 0.27 * sin(6.0 * drive.x + drive.y + phase) + 0.31 * sin(2.0 * drive.y + phase)
+  let cells = [48.0,4.0]
+  let grid = uv * cells + [bend,0.0]
+  let knot = floor(grid)
+  let down = drive.x * 57.0 - drive.y + 2.7 * bend + 0.21 * sin(3.0 * drive.y)
+  var lay = [0.5 + 0.138 * cos(down), -0.24 * sin(down), 0.012 * sin(down + phase)]
+  for row in 0..3 {
+    for col in 0..3 {
+      let root = knot + [f32(col) - 1.0, f32(row) - 1.0]
+      let address = root - cells * floor(root / cells)
+      let x = i32(address.x)
+      let y = i32(address.y)
+      let a = hash3(x,y,i32(seed))
+      let b = hash3(x,y,i32(seed) + 17)
+      let c = hash3(x,y,i32(seed) + 37)
+      let d = hash3(x,y,i32(seed) + 59)
+      let v = grid - root - [0.24 + 0.52 * b, 0.19 + 0.62 * c]
+      let t = 0.5 + v.y / (1.04 + 0.56 * d)
+      if t > 0.0 && t < 1.0 {
+        let turn = (b - 0.5) * 0.93 * (t - 0.5) + (c - 0.5) * 0.55 * sin(3.1415927 * t)
+        let radius = (0.38 + 0.16 * d) * (1.0 - 0.77 * t * t)
+        let u = (v.x - turn) / radius
+        let cover = (1.0 - smoothstep(0.43,1.0,abs(u))) * smoothstep(0.0,0.17,t) * (1.0 - smoothstep(0.85,1.0,t))
+        let crest = clamp(0.5 + 0.83 * (a - 0.5) + 0.31 * (t - 0.42),0.0,1.0)
+        let slope = -0.72 * clamp(u,-1.0,1.0)
+        lay = mix(lay, [crest, slope, 0.047 * slope * (0.5 - b)], cover)
+      }
+    }
+  }
+  v4(lay,0.579 - 0.17 * lay.x)
+}
+
+# Parallel barbs zip together. Their sheltered seam is darker and rougher.
+# Unlike a fur clump, a barb only wanders slightly along its length.
+fn vane_lay(uv: v2, seed: f) -> v4 {
+  let a = uv * 6.2831853
+  let phase = fract(seed * 0.381966) * 6.2831853
+  let drift = 0.28 * sin(a.y + 2.0 * a.x + phase)
+  let lane = 32.0 * a.x + drift + 0.47 * sin(7.0 * a.x + phase)
+  let grooves = 0.5 + 0.5 * cos(lane)
+  let ridge = 1.0 - (1.0 - grooves) * (1.0 - grooves)
+  let hooks = 2.0 * lane - 12.0 * a.y + 0.91 * cos(3.0 * a.x)
+  let crest = 0.82 * ridge + 0.09 * (1.0 + cos(hooks))
+  let cross_slope = -0.43 * sin(lane) * (1.0 - grooves) - 0.093 * sin(hooks)
+  [crest, cross_slope, 0.0174 * sin(hooks), 0.474 - 0.184 * crest]
+}
+
+# context Two independent Continuum donors in FibreBank, usable alongside a leather or stone bank
+pub schedule bake_continuum_fibre(inputs = fibre_inputs) {
+  continuum_bank_tables(FibreBank,FibreStatus,inputs,state_name: "FibreStatus")
+  pass fibre_deposit reads [FrameUniform,FibreStatus] writes [FibreBank] {
+    dispatch("continuum_fibre_deposit.wgsl","deposit",64,core: "continuum.wgsl",
+      coat: fur_lay, vane: vane_lay, inputs: inputs)
+  }
+  continuum_reduce_and_publish(FibreBank,FibreStatus,inputs,bank_name: "FibreBank",state_name: "FibreStatus")
+}

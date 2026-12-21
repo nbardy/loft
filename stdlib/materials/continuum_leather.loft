@@ -1,3 +1,4 @@
+use stdlib::noise::value::{hash3}
 use stdlib::materials::continuum::{ContinuumState,continuum_inputs,continuum_bank_tables,continuum_reduce_and_publish}
 
 # context Leather finish ID: 0 chestnut saddle, 1 russet pull-up, 2 oxblood bridle, 3 oiled walnut
@@ -18,6 +19,35 @@ pub fn continuum_leather_inputs() -> ContinuumState {
   # 25.6 mm periodic donor span gives 0.1 mm texels for crisp 0.4-1.4 mm pebbled follicles
   let span = if id==0 { 0.0256 } else if id==1 { 0.02304 } else if id==2 { 0.02048 } else { 0.02816 }
   continuum_inputs([id,0,0,0],u32(floor(seed+0.5)),1,0.40,[span/256.0,span/256.0])
+}
+
+# context Thread coverage, awl depression and strand brightness. The chart runs along and across the seam in metres
+pub fn saddle_stitch(uv: v2, spacing: f, footprint: f) -> v3 {
+  # Two adjacent loops share an awl hole. Offset each hole once so the
+  # thread cannot slip at a cell boundary, including for negative lengths.
+  let p = uv / max(spacing, 0.000001)
+  let pixel = max(0.002, footprint / max(spacing, 0.000001))
+  if abs(p.y) > 0.19 + 0.5 * pixel { return [0,0,1] }
+  let k = i32(floor(p.x))
+  let a = 0.101 * (hash3(k,7,41) - 0.5)
+  let b = 0.101 * (hash3(k + 1,7,41) - 0.5)
+  let t = fract(p.x)
+  let bow = 4.0 * t * (1.0 - t)
+  let offset = p.y - mix(a, b, t)
+  let y = offset - (t - 0.31) * 0.069 * bow
+  let awl = length([min(t,1.0-t) * 0.714, offset])
+  let distance = length([max(0.0,abs(t - 0.5) - 0.352), y])
+  let width = 0.5 * pixel
+  let hole = 1.0 - smoothstep(0.048 - width, 0.106 + width, awl)
+  let line_coverage = 1.0 - smoothstep(0.048 - width, 0.07 + width, distance)
+  # Integrate the cross section over the pixel after the spacing is lost.
+  # A distant stitch retains its mean flux without becoming a solid stripe.
+  let band = max(0.0,min(y + width,0.059) - max(y - width,-0.059)) / pixel
+  let blur = smoothstep(0.08,0.46,pixel)
+  let thread = mix(line_coverage,0.8 * band,blur)
+  let rope = sin(37.6991 * t + 57.0 * y)
+  let roll = 0.97 - 0.24 * clamp(abs(y)/0.059,0.0,1.0) + 0.147 * rope
+  [thread, hole * (1.0 - blur), mix(roll,0.853,blur)]
 }
 
 # context Allocate ContinuumBank and bake intact + compressed vegetable-tanned leather linear-moment pyramids
