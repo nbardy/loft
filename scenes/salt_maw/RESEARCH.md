@@ -1961,3 +1961,25 @@ Test a more substantial hook. Move each skin along its own radius and connect th
 For .82 m of extra depth expect 1.981 and 1.966 m at columns 91 and 95. Allow 1 mm on the rounded starting measurements and .05 mm on the unrounded difference. An axial or angular offset to either skin would show up in a vector comparison at the cap. Apply the same projected area test as for the hanging shelf, this time including both outer joins. At 0.85 inverse metres of red absorption the normal ray through two parallel faces would deliver 49.8 percent of its former light. Neither the lighting nor the actual thickness is uniform. Look for a reduction of at least a quarter over the bright patch below the tip, with a small hot line left on top.
 
 Keep all three cases, including the one with the original silhouette, against identical sun and air. Then turn to a lower angle and a cut across the gum. I want a line that would support the weight of the head.
+
+## 192 · light in the second fold
+
+The left column of 547 recovers the old picture exactly. In 547.22 a band of warm sky reaches around the edge of the animal. The exposed surface at the bend deepens from #382819 to #4D2D1A. The middle of the body moves from 40.4 to 40.5 and the measured patch on the soft tongue does not change. The colour error across the 25 intervals drops from 9.58 to 7.98. The alternative in the last row is almost tied at 8.00. It carries the red surface lower, where the dark shape begins to turn a little too soon towards the light.
+
+The high shoulder in the new picture reads 42, 45, 51, 65, 102. In the first reference those five areas read 37, 47, 64, 72, 99. We are still short thirteen at the third mark. By the second belt the last two sections are already too bright. Look at the last frame on 547. The whole flank is carrying visible ridges now. A much wider strip in 548.27 gives a softer finish but lands almost on the same figures. I would keep 547.22 as a starting point and make a different change.
+
+The side angles are excellent evidence. Near the top on 549 the shoulder light creeps over the surface against the lower edge of the jaw. By the fifth line the head is in profile and the light runs along the entire burden of the neck. Below the third line an intense fill undoes the effect of the first sun.
+
+Try shading the lowest part of this strip of sky with the airborne sediment. Think of the open land beyond the lit dune. Where the suspended dust is thickest, very little of the hillside can see the source. At the top, much more of the sky is open. Keep the opening a function of world height. Move the eye around the result to make sure the colour stays with the body.
+
+On 550 the new fold is attached to the two ends. On the earlier four casts the least projected areas for a continuous change of load are .680, .656, .666 and .948 times their unloaded values, as predicted. The high patch still moves .429 m with the jaw. The shortest motion of the same patch is the dive, .040 m. A longer series is needed to confirm the attachment through the turn.
+
+## 193 · a moving hook changes its own drive
+
+The first trial at the tip reproduced both predicted widths. Of the red light passing through the wet patch, 53.12 percent survives after putting the full .82 m on the outside. 72.11 percent survives after putting it on the inside. Share the same thickness equally and the figure is 63.07 percent. In all three the upper edge still transmits light. The two positions where we measured 1.161 and 1.146 m now measure 1.981 and 1.966 m.
+
+The comparison at individual vertices also failed in an instructive way. Moving the centre of the rolled edge changes the point driving the swing. At the same clock some of the unmoved surface is up to 5.14 mm from its first position. In a symmetric expansion the change vanishes. And while the mouth is opening the stored fold still contracts the radius. At 2.686 seconds the free width of .670257 m becomes .657489 m when the contraction left in that fold is included. That accounts for the missing 6.38 mm on either side.
+
+At the end of the dive the whole creature agrees to the bit. A further 2,653 numbers differ on the bed. The maximum shift there is 1.629 mm. A closing jaw can return to its old position without putting the displaced sand in exactly the old place.
+
+Repeat the width measurements without the swing. Measure the change in the spring targets separately. Expect only the near target to change and only when widening the lip off centre. At the top the fulcrum should move .41 m. In the full rig, all 17 samples on the rolled cap at one angle should translate by the same extra vector. Test the shape of the ellipse after subtracting this translation. Reject any collapse of an incident triangle, or contact between the extra material and the sockets on the unloaded cast.

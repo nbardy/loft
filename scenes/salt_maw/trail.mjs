@@ -101,7 +101,10 @@ const chapters=[
   [['archivolt',15,'Two worn edges'],['archivolt',19,'A second curve'],['intrados',17,'A slant to the right'],['swayhood',20,'Under load']], 'tissue',189],
  ['Spray','Two showers with different weights',
   'The animal pushes sand ahead of it, then brings up a finer sheet on the wet neck. Blue marks the sand that came off the skin in the drawing of the paths. At the far bank a new wave spreads away from the back, almost hidden by the curve of the animal.',
-  [['dailies0',12,'First sheet'],['dailies0',16,'Loose grains'],['dailies2',20,'Second spray'],['dailies2',27,'The last of the arch']], 'sand',190]
+  [['dailies0',12,'First sheet'],['dailies0',16,'Loose grains'],['dailies2',20,'Second spray'],['dailies2',27,'The last of the arch']], 'sand',190],
+ ['Shoulder','How far the red comes round',
+  'A narrow band of warm sky turns towards the shoulder. The bright edge barely changes, but one more fold comes into the light. Too much and the dark mass breaks into stripes.',
+  [['rimarc',0,'The first light'],['rimarc',21,'A second fold'],['rimarc',29,'Too far'],['westward',18,'Across the shoulder']], 'print',192]
 ]
 const ordinal=i=>String(i+1).padStart(2,'0')
 function frame(set,i,caption){

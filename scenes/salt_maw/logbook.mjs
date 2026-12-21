@@ -45,6 +45,7 @@ for(const [set,index] of Object.entries({turnpad:12,saddlecrease:27}))first.set(
 for(const [set,index] of Object.entries({uppercut:25,bookfront:2}))first.set(set,index)
 for(const [set,index] of Object.entries({pinholes:17,shingle:17}))first.set(set,index)
 for(const [set,index] of Object.entries({archivolt:14,intrados:17,lipshade:36,swayhood:20}))first.set(set,index)
+for(const [set,index] of Object.entries({rimarc:21,halfarc:26,westward:18,turnhood:20}))first.set(set,index)
 // Use a separate small exposure for the entire wall. Opening 700
 // original images at once can exhaust a phone before the first tap.
 function wall(entries,proofs,link){
