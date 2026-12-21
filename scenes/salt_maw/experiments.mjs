@@ -2350,3 +2350,25 @@ logTables('fleetproof',base92,[
  ['Home',{skiffs:3},4,'Rigs Shell'],
  ['Single',{skiffs:1},4,'Rigs Shell']
 ],'264x186')
+
+const tack93={...base92,skiff_mps:0,sun:.584,altitude:.285}
+const beats93=[.77,1.456,2.078,2.71,3.862,5.729,7.338,8.61,11.124]
+const portrait93={...tack93,mark_x:-14.656,mark_y:6.77,mark_z:48.842,
+  yaw:.214,height:2.82,focal_mm:51.7,pan:-.1,elevation:.056}
+plan('searching',[.002,.436,1.973,2.518,-2.718].flatMap(yaw=>beats93.slice(0,6).map(t=>[
+  Math.round(yaw*180/Math.PI)+'°   /   '+t+' s',{...portrait93,yaw},t])),'871x581')
+plan('wakewind',[.73,.911,1.073].flatMap(reef=>[.072,.92,1.873,2.751,-.71,-1.92].map(yaw=>[
+ 'Trim '+reef+'   /   '+Math.round(57.3*yaw)+'°',{...tack93,yaw,reef,elevation:.068},3.762])),'871x724')
+const course93={...tack93,...dive90,skiff_mps:1.538,skiff_heading:3.033,skiffs:3}
+function chase93(t){
+ const d=course93.skiff_mps*(t-4)
+ return {...course93,mark_x:course93.skiff_x+Math.cos(course93.skiff_heading)*d,
+ mark_z:course93.skiff_z+Math.sin(course93.skiff_heading)*d,height:12.48,yaw:-.226,
+ mark_y:7.8,eye_m:7.415,tripod_m:1.56,pan:.128,focal_mm:48.127}
+}
+plan('windshift',[0,.82,-.782].flatMap(yaw=>beats93.slice(1).map(t=>[
+ Math.round(57.3*yaw)+'°   /   '+t+' s',{...chase93(t),yaw},t])),'841x489')
+logTables('flyproof',course93,[
+ ...beats93.map(t=>['Look '+t,{},t,'Rigs Shell']),
+ ['Still',{skiff_heading:0,wind_x:1.538,wind_z:0,skiff_mps:1.538},.67,'Rigs Shell']
+],'269x185')

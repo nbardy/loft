@@ -39,28 +39,45 @@ fn tackle(a:vec3f,b:vec3f,q:vec2f,r:f32,sag:f32)->vec3f {
     return tube(a,b,q,vec2f(r))-vec3f(0,4.*q.y*(1.-q.y)*sag,0);
 }
 fn fly(tip:vec3f,q:vec2f,wind:vec4f,phase:f32,length_m:f32)->vec3f {
-    let u=q.x;
-    let w=.22*(q.y-.5);
-    let across=vec3f(-wind.z,0,wind.x);
     let speed=wind.w;
-    let lift=.168*sin(phase-6.*u)+.053*cos(2.41*phase-11.*u+2.4*w);
-    let loose=u*(.17*sin(1.24*phase-8.4*u)-.32/(.31+speed));
-    return tip+wind.xyz*(length_m*u-.19*abs(w)*u)+vec3f(0,w*(1.-.58*u)+loose,0)+across*u*lift;
+    let across=normalize(vec3f(-wind.z,0,wind.x));
+    let up=vec3f(0,1,0);
+    var centre=tip;
+    var tangent=wind.xyz;
+    // Work in length, from the knot to the hem. Integrating the unit
+    // tangent prevents the vane growing under a gust at the vent.
+    for(var k=0u;k<16u;k++){
+        if k>=u32(round(16.*q.x)) {break;}
+        let s=(f32(k)+.5)/16.;
+        let curl=s*(.59*sin(phase-7.83*s)+.124*cos(2.17*phase-13.*s));
+        let wave=s*(.38*cos(1.235*phase-8.62*s)-.074);
+        let flow=wind.xyz+.63*across*curl+up*wave;
+        tangent=normalize(flow*speed-up*(.247+.528*s));
+        centre+=tangent*(length_m/16.);
+    }
+    let lift=normalize(cross(across,tangent));
+    let width=.236*(q.y-.5)*(1.-.61*q.x);
+    let twist=.31*q.x*sin(phase-4.*q.x);
+    return centre+width*(lift*cos(twist)+across*sin(twist));
 }
-fn local_part(j:u32,q:vec2f,phase:f32,wind:vec4f,trim:f32)->Node {
+fn local_part(j:u32,q:vec2f,phase:f32,wind:vec4f,trim:f32,gaze:vec2f)->Node {
     let x=q.x;
     let y=q.y;
     let a=6.2831853*fract(x);
     let ankle=vec3f(.32,.526,-.092);
     let head=vec3f(.853,4.517,-.196);
-    let throat=mix(ankle,head,.136);
-    let reach=trim*(.97+.029*sin(phase-.27));
-    let boom=throat+vec3f(-2.37,.918,-.61)*reach;
+    let throat=mix(ankle,head,.28);
+    let reach=trim;
+    let boom=throat+vec3f(-2.371,1.059,-.617)*reach;
     let foot=vec3f(2.693,.867,.018);
     let peak=mix(ankle,head,.937);
+    let inside=vec3f(.659,1.327,.066);
     let aft=vec3f(-1.569,.603,0);
     let hoop=vec3f(-.401,1.116,.047);
     let shoulder=vec3f(-.852,1.363,.069);
+    let front=vec3f(cos(gaze.x),0,sin(gaze.x));
+    let up=vec3f(0,1,0);
+    let neck=mat3x3f(front*cos(gaze.y)+up*sin(gaze.y),up*cos(gaze.y)-front*sin(gaze.y),cross(front,up));
     var p=vec3f(0);
     var dye=WOOD;
     var field=q;
@@ -105,7 +122,7 @@ fn local_part(j:u32,q:vec2f,phase:f32,wind:vec4f,trim:f32)->Node {
             let v=.5*(y+f32(j-19u));
             field=vec2f(u,v);
             let luff=mix(foot,peak,v);
-            let clew=mix(vec3f(.567,1.111,.075),peak,v);
+            let clew=mix(inside,peak,v);
             p=mix(luff,clew,u);
             let ripple=.244+.043*sin(phase-3.*v+2.*u);
             p.z-=4.*u*(1.-u)*sin(3.14159*v)*ripple;
@@ -115,7 +132,7 @@ fn local_part(j:u32,q:vec2f,phase:f32,wind:vec4f,trim:f32)->Node {
         case 22u:{p=tackle(foot,peak,q,.017,0.);dye=CORD;}
         case 23u:{p=tackle(boom,aft,q,.018,.143);dye=CORD;}
         case 24u,25u:{
-            p=tackle(head,vec3f(-1.01,.36,sign_side*.87),q,.011,.018);dye=CORD;
+            p=tackle(head,vec3f(.331,.612,sign_side*.514),q,.012,.012);dye=CORD;
         }
         case 26u:{p=tackle(boom,hoop,q,.015,.103);dye=CORD;}
         case 27u,28u:{
@@ -131,9 +148,9 @@ fn local_part(j:u32,q:vec2f,phase:f32,wind:vec4f,trim:f32)->Node {
             p.x+=.074*cos(a)*(.66-y);p.z+=.041*sin(a);
             dye=ROBE;
         }
-        case 34u:{p=roll(shoulder+vec3f(.016,.166,.007),vec3f(.157,.191,.154),q);dye=WRAP;}
-        case 35u:{p=roll(shoulder+vec3f(.057,.104,.013),vec3f(.174,.093,.167),q);dye=ROBE;}
-        case 36u:{p=roll(shoulder+vec3f(.122,.195,.023),vec3f(.066,.048,.131),q);dye=GOGGLE;}
+        case 34u:{p=shoulder+neck*roll(vec3f(.016,.166,.007),vec3f(.157,.191,.154),q);dye=WRAP;}
+        case 35u:{p=shoulder+neck*roll(vec3f(.057,.104,.013),vec3f(.174,.093,.167),q);dye=ROBE;}
+        case 36u:{p=shoulder+neck*roll(vec3f(.122,.195,.023),vec3f(.066,.048,.131),q);dye=GOGGLE;}
         case 37u,38u:{
             let to=shoulder+vec3f(.157,-.208,.206*sign_side);
             p=tube(shoulder+vec3f(0,-.047,.123*sign_side),to,q,vec2f(.103,.072));dye=ROBE;
@@ -144,13 +161,12 @@ fn local_part(j:u32,q:vec2f,phase:f32,wind:vec4f,trim:f32)->Node {
         case 41u,42u:{
             p=tube(vec3f(-1.045,.761,.151*sign_side),vec3f(-.377,.717,.184*sign_side),q,vec2f(.162,.092));dye=ROBE;
         }
-        case 43u:{p=fly(shoulder+vec3f(-.116,.107,0),q,wind,phase+1.7,.893);dye=WRAP;}
+        case 43u:{p=fly(shoulder+neck*vec3f(-.116,.107,0),q,wind,phase-.87,.893);dye=WRAP;}
         case 44u,45u:{
             p=roll(vec3f(-1.312,.821,.27*sign_side),vec3f(.198,.172,.14),q);dye=BAG;
         }
-        case 46u,47u:{
-            p=tube(vec3f(-1.401,.641,.275*sign_side),vec3f(-1.401,.948,.275*sign_side),q,vec2f(.153,.106));dye=WOOD;
-        }
+        case 46u:{p=tube(vec3f(.331,.612,-.514),vec3f(.331,.612,.514),q,vec2f(.042));dye=WOOD;}
+        case 47u:{p=tackle(inside,hoop,q,.013,.063);dye=CORD;}
         default:{}
     }
     return Node(vec4f(p,dye),vec4f(field,0.,0.));
@@ -180,7 +196,8 @@ fn local_part(j:u32,q:vec2f,phase:f32,wind:vec4f,trim:f32)->Node {
         let b=home.xyz+basis*array(vec3f(-1.01,.313,-.87),vec3f(-1.01,.313,.87),vec3f(1.41,.319,0))[j-3u];
         shape=Node(vec4f(tube(a,b,q,vec2f(.068,.047)),BRASS),vec4f(q,0,0));
     }else{
-        shape=local_part(j,q,phase,Rigs[s+7u],{{SLED}}().z);
+        let gaze=vec2f(Rigs[s+4u].w,Rigs[s+5u].w);
+        shape=local_part(j,q,phase,Rigs[s+7u],{{SLED}}().z,gaze);
         shape.pos=vec4f(home.xyz+basis*shape.pos.xyz,shape.pos.w);
     }
     shape.uv.z=f32(j);

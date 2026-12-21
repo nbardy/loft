@@ -1,6 +1,7 @@
 import {readFileSync,writeFileSync,copyFileSync,existsSync} from 'node:fs'
 import {resolve,dirname} from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {trail} from './trail.mjs'
 const src=dirname(fileURLToPath(import.meta.url))
 const root=resolve(process.env.OUT||'out/sandworm_atlas')
 const read=p=>JSON.parse(readFileSync(resolve(root,p),'utf8'))
@@ -90,6 +91,8 @@ groups[1].push(426,427)
 groups[3].push(429,430,431,432)
 groups[0].push(433,434)
 groups[1].push(435,436)
+groups[0].push(438)
+groups[1].push(437,439)
 let count=0
 // Old links may still refer to earlier names of the same mounted print.
 const boards=Object.keys(titles).sort((a,b)=>parseInt(a,10)-parseInt(b,10)).map(x=>{
@@ -168,6 +171,7 @@ for(const path of ['wall/manifest.json','oxide.webp','claybank.webp','indigo.web
                    'sundial.webp','spindrift.webp','overhang.webp'])assets.add(path)
 for(const j of read('wall/manifest.json'))assets.add('wall/'+j.args.out)
 for(const [name] of stocks)assets.add('grades/'+name+'.cube')
+trail(assets)
 for(const name of assets)if(!existsSync(resolve(root,name)))throw Error('Missing '+name)
 writeFileSync(resolve(root,'index.html'),html)
 writeFileSync(resolve(root,'assets.txt'),['index.html',...assets].join('\n')+'\n')

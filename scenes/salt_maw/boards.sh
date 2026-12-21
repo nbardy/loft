@@ -453,3 +453,6 @@ board dockside 433 "A traveller at the vent" "Look from six directions at the li
 board raftscale 434 "The measure of a neck" "Count up from an empty ridge to a fleet of three. Follow the first sail on the second row, close enough for the traveller to register as a figure." 4 842 881
 board crests 435 "Sails on the skyline" "Six paths along the front ridge. The first stays close to the mouth. In the fourth the traveller can see daylight between the moving neck and the mast." 5 937 538
 board traverse 436 "Passing the far end of the leap" "Stand beside the wind and follow the masts under the arch. In the second strip they lift out of the trough at the same time as the jets of sand." 6 931 507
+board searching 437 "The traveller looks up" "The head turns to face the rising column. The scarf gives the movement away before the plume reaches the line of the sail." 6 871 581
+board wakewind 438 "The gap under the boom" "Raise the low edge until there is clear air above the hood. Pull the main sheet out in three stages. The vessel stays on the same ridge." 6 871 724
+board windshift 439 "A wind arriving late" "Follow one boat across the crest. Its pennants see the wind of the crossing first and the air pushed out of the vent after the blast has travelled to the ridge." 8 841 489

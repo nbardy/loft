@@ -33,8 +33,8 @@ fn shade_skiff(f:Fragment,p:vec3f,n:vec3f,view:vec3f,foot:f32)->vec4f {
             let weave=(.146*grain+.047*warp)*(1.-smoothstep(.012,.056,foot));
             let seam=1.-smoothstep(.004,.029,abs(fract(4.*span.y+.5)-.5));
             let patina=1.-.34*seam+.132*sin(10.81*span.x+1.17*grain)+weave;
-            let through=mix(.414,.085,saturate(1.24*paint.r));
-            let tint=vec3f(.98,.563,.267)*(.31+1.26*paint)*through;
+            let through=mix(.136,.637,saturate(1.19*paint.g));
+            let tint=vec3f(.98,.638,.32)*(.14+1.31*paint)*through;
             let cloth=max(cosine,0.)*paint+transmitted*tint;
             rgb=(paint*max(sky,vec3f(.043,.022,.017))+sun_colour*visibility_here*cloth)*patina;
             rgb+=.061*edge*paint;
