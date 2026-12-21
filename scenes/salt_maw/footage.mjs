@@ -4,7 +4,7 @@ import {readdirSync,readFileSync,statSync,writeFileSync,renameSync} from 'node:f
 import {execFileSync} from 'node:child_process'
 import {resolve} from 'node:path'
 import assert from 'node:assert/strict'
-const titles={descent:'The dive',ridge:'Over the ridge',draught:'Feeding at the bank'}
+const titles={descent:'The dive',overbank:'Over the ridge',draught:'Feeding at the bank'}
 const root=resolve(process.env.OUT||'out/sandworm_atlas')
 const key=process.argv[2]
 assert(Object.hasOwn(titles,key))

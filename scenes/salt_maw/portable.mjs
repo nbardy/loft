@@ -70,7 +70,10 @@ const editions=prints.map(p=>({img:cache('print-'+p.split('.')[0],[p],[file(p),'
 const active=read('trail.html')
 const [portrait]=[...active.matchAll(/id="focus"><a href="([^"]+)"/g)].map(m=>register(m[1]))
 assert(Number.isInteger(portrait))
-const desk=[...active.matchAll(/<b>(Latest decision|On the bench)<\/b><p>([^<]+)<\/p>/g)].map(m=>[m[1],m[2]])
+// The edition embeds whole sheets. Keep the frame captions readable
+// when their links point into the larger collection of loose pictures.
+const desk=[...active.matchAll(/<b>(Latest decision|On the bench)<\/b><p>(.*?)<\/p>/gs)]
+ .map(m=>[m[1],m[2].replace(/<[^>]+>/g,'').replaceAll('&amp;','&')])
 assert.equal(desk.length,2)
 const data={updated,version,plates,tests,exposures,selection,cuts,editions,papers,portrait,desk,direction:read('NORTH_STAR.md')}
 const encoded=JSON.stringify(data).replaceAll('<','\\u003c')

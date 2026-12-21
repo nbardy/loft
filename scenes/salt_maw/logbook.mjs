@@ -9,7 +9,7 @@ const at=p=>resolve(root,p)
 const read=p=>JSON.parse(readFileSync(at(p),'utf8'))
 const text=name=>readFileSync(new URL(name,import.meta.url),'utf8')
 const movies=[
- ['ridge','Over the ridge','Two courses, cut together. Catch the red fold in the first rise and look for the sail climbing away from the last turn.','aftersail0/aftersail0006.webp'],
+ ['overbank','Over the ridge','Two courses, cut together. Catch the red fold in the first rise and look for the sail climbing away from the last turn.','aftersail0/aftersail0006.webp'],
  ['descent','The dive','The head enters the far bank. The last rings are still pulling through the first one.','aftersail0/aftersail0006.webp'],
  ['draught','Feeding at the bank','Follow the opening between the two low tips. Sand starts moving before the lip reaches the slope.','firstcut0/firstcut0022.webp'],
  ['performance','First performance','The original timing of the breach, turn and contraction.','action3/action3006.webp'],
@@ -66,7 +66,7 @@ export function logbook(assets){
     films.push({key,name,src,sound,strip,poster:link(poster),width,height,seconds:+duration,frames:+nb_read_frames,caption})
  }
  const sound=[]
- for(const [key,name] of [['ridge','Over the ridge'],['descent','Diving'],['draught','Feeding'],['draught-folds','First voice of the lips'],['longbreath','First breath'],['farspring','Far bank'],['longbreath-rough','First breath · draft'],['farspring-rough','Far bank · draft']]){
+ for(const [key,name] of [['overbank','Over the ridge'],['descent','Diving'],['draught','Feeding'],['draught-folds','First voice of the lips'],['longbreath','First breath'],['farspring','Far bank'],['longbreath-rough','First breath · draft'],['farspring-rough','Far bank · draft']]){
     const base='sound/'+key+'/'
     if(!existsSync(at(base+'breakdown.json')))continue
     const clips=['master_3d','folds','inlet','pressure','mouth','front','curtain','bank','wind','mono','dry','driven','transfer'].filter(k=>existsSync(at(base+k+'.wav')))
@@ -77,9 +77,14 @@ export function logbook(assets){
     sound.push({name:'How a fold travels',clips:clips.map(k=>[k,link('sound/draught-creases/'+k+'.wav')])})
  }
  const prints=['portrait','hook','valves','claybank','oxide','indigo','sundial','spindrift','overhang','height','veil'].map(k=>link(k+'.webp'))
- const extra=['motion/movement.html','grades/paint.html','sculpt/viewer.html'].filter(p=>existsSync(at(p)))
+ const extra=['grades/paint.html','sculpt/viewer.html'].filter(p=>existsSync(at(p))).map(link)
+ if(existsSync(at('motion/movement.html'))&&['draught','descent'].every(key=>films.some(f=>f.key===key&&f.sound))){
+    extra.unshift(link('motion/movement.html'))
+    for(const file of ['readings.js','movement.js','movement_gl.js','movement_stream.js','draught.json','draught.js','descent.json','descent.js'])
+      link('motion/'+file)
+ }
  const papers=journal()
- for(const key of ['draught','descent','ridge']){
+ for(const key of ['draught','descent','overbank']){
     const name='work-'+key+'.js'
     if(!existsSync(at(name)))writeFileSync(at(name),'// No finished footage yet.\n')
     assets.add(name)

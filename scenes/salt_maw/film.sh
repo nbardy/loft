@@ -17,7 +17,7 @@ if [[ "${1:-}" == --capture ]]; then
     [[ "$n" == "$4" ]]
     mv "$file.busy.mp4" "$file.mp4"
     case "$2" in
-      draught|descent|ridge) node "$s/footage.mjs" "$2";;
+      draught|descent|overbank) node "$s/footage.mjs" "$2";;
     esac
     exit 0
 fi

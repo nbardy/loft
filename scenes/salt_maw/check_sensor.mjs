@@ -10,7 +10,7 @@ const read=file=>JSON.parse(readFileSync(resolve(root,file+'.json')))
 const orders=[['sensor',5],['circle',5],['sensor',7],['circle',7],['original',33]]
 const source={taplight:'speedglass',tracing:'slowglass'}
 async function plan(key){
-  const {expose,checkPath}=await import('./shutter.mjs')
+  const {expose,checkPath,locate}=await import('./shutter.mjs')
   const {sequence,weather}=await import('./edit.mjs')
   const {settings}=await import('./stages.mjs')
   const old=read(source[key])
@@ -31,14 +31,6 @@ async function plan(key){
     })
   })
   writeFileSync(resolve(root,key+'.json'),JSON.stringify(result,null,2))
-}
-function locate(j,points){
-  j.live.subpixel=0
-  assert.equal(points.length*2+1,j.path.length)
-  for(const [k,p] of j.path.slice(0,-1).entries()){
-     const [x,y]=points[k>>1],side=k&1?-1:1
-     Object.assign(p.live,{sensor_x_px:side*x,sensor_y_px:side*y})
-  }
 }
 function measure(key){
   const base=source[key]
