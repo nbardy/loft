@@ -40,7 +40,9 @@ The [display scopes](../../tools/loft_scopes.py) that came in with the cinema wo
 | [Profile](rider.json) at the pull, 1152 × 480 | 7.2 | 74.9 | 88.2 | 9.3% |
 | Mounted wide, 1152 × 540 | 11.5 | 70.6 | 87.7 | 19.5% |
 
-These are whole-frame Rec. 709 display luma measurements in IRE after the print. The reference contains much more ground. Matching its histogram would sacrifice the sky. Hold the camera and exposure, turn the key, and look for the near cuff, cheek and loaded knee. If a side key loses the outline, try warm light reflected from the deck. Check that the rein stays readable.
+These are whole-frame Rec. 709 display luma measurements in IRE after the print. The reference contains much more ground. Matching its histogram would sacrifice the sky.
+
+I turned the key while holding the profile, exposure and print fixed. At 576 × 240 with 512-pixel shadows, moving `key_angle` from −1.76 to −0.35 raised the median of a small patch on the cheek from 18.3 to 36.6 IRE. The near sleeve went from 11.0 to 7.5. The intermediate angle, −0.93, also darkened the sleeve. Keep the backlit outline and test light reflected from the deck. Check the cuff, elbow and knee against the bright rein. The three-quarter portrait can carry the face.
 
 The [new grading module](../../stdlib/post/grade_aov.loft) takes separate direct, diffuse and glossy light, albedo, reflectance and geometry. The [rhino camera](colossal_rhino_studio.loft) currently writes combined HDR colour, visibility and depth. For a useful PBR test, expose the three light contributions before the print and verify their sum against the ordinary image. This would let us tell a hot bronze reflection from a painted rim. Adopting another print curve alone cannot make that distinction.
 
@@ -106,6 +108,6 @@ Through 07:05 UTC, the integration checkout had finished 16 GPU jobs in the shar
 
 I split the image questions into too many submissions. The expensive mistake was learning about the silhouette late. The useful engineering was making the measurements and the camera agree. One of the first geometry checks exposed a line stretching by about 13 cm. The three-person test then revealed that the sword tip, the hand and the chest all deserve different responses.
 
-Next time, start one matched wide, profile and landing as soon as the animal and commander are available. Use the wait to check anchors, the motion of the foot and reach. Keep wider integration and release verification in a separate batch. Spend the next image on a visible decision, such as whether someone actually leans farther when the line takes the load. The [camera graph](rider.json) fixes the starting views for that comparison.
+Next time, use [the small review command](README.md#reproduce-the-shot) as soon as the animal and commander are available. It groups the wide, pull, release and both views of the landing into one request. Use the wait to check anchors, the motion of the foot and reach. Keep wider integration and release verification in a separate batch. The most valuable next image is a second footprint that moves when the rider steers.
 
 The [Metal recovery log](../../agent_notes/2026-12-21-metal-recoveries.md) explains why a nonblack frame can still contain a missing strip. A timed sheet also stopped on invalid timestamps. Keep the timing failure visible. Use the small untimed preview in the [scene guide](README.md) to inspect the composition, and stop on any device recovery. A full-resolution banded render still needs a controlled test on an isolated machine.

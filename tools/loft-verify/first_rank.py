@@ -6,6 +6,7 @@
 """Catch a moving collider crossing a posed body without waking it.
 
 tools/gpu_lock.sh uv run --script tools/loft-verify/first_rank.py --frames 15 17 22
+tools/gpu_lock.sh --gpu-burst --gpu-util 25 --cpu-cores 1 --mem 1 --max-wait 60 uv run --script tools/loft-verify/first_rank.py --review
 
 Measure actual GPU tables at three cadences. Save paired stills from a
 continuous take so a direct seek doesn't accidentally test the rest pose.
@@ -70,7 +71,15 @@ def measure(data, fps):
     return rows
 
 
-def render_pair(cli, data, n, out):
+def still(cli, scene, frame, size, clock, *options):
+    subprocess.run([cli, "render", scene, "--size", size, "--time", str(clock), *options,
+                    "--out", frame], check=True, cwd=ROOT)
+    deviation = subprocess.check_output(["magick", frame, "-format", "%[fx:standard_deviation]", "info:"])
+    if not float(deviation) > 0.01:
+        raise ValueError(f"flat image returned for {frame.name}")
+
+
+def render_pair(cli, data, n, out, *, size="832x468", shadow=768):
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         tables = []
@@ -81,17 +90,36 @@ def render_pair(cli, data, n, out):
         # Decode the exact f32 stamp. Rounding n / fps again can advance
         # the restored body a second time on a very small step.
         clock = struct.unpack_from("<f", data["RagdollState"], n * STRIDE["RagdollState"])[0] - 1
-        for scene, options in [(SCENE, []), (CAMERA, ["--set", "shadow_size=768", "--live", "samples=1",
-                                                      "--live", "print_exposure=.693", "--live", "air_density=1.42",
-                                                      "--live", "sand_haze=.94"])]:
+        camera = ["--set", f"shadow_size={shadow}", "--live", "samples=1", "--live", "print_exposure=.693",
+                  "--live", "air_density=1.42", "--live", "sand_haze=.94"]
+        for scene, options in [(SCENE, []), (CAMERA, camera)]:
             frame = Path(tmp) / f"{Path(scene).stem}_{n:02}.webp"
-            subprocess.run([cli, "render", scene, "--size", "832x468", "--time", str(clock),
-                            "--live", f"sim_time={clock}", *tables, *options, "--out", frame], check=True, cwd=ROOT)
-            deviation = subprocess.check_output(["magick", frame, "-format", "%[fx:standard_deviation]", "info:"])
-            if not float(deviation) > 0.01:
-                raise ValueError(f"flat image returned for {frame.name}")
+            still(cli, scene, frame, size, clock, "--live", f"sim_time={clock}", *tables, *options)
         for frame in Path(tmp).glob("*.webp"):
             frame.replace(out / frame.name)
+
+
+def review(cli, data, out):
+    recipe = json.loads((ROOT / SCENE).with_name("rider.json").read_text())
+    views = {step["id"]: step["args"] for step in recipe["steps"]}
+    out.mkdir(parents=True, exist_ok=True)
+    # A failed camera must not mix a new pose with a previous landing.
+    with tempfile.TemporaryDirectory(dir=out) as tmp:
+        stage = Path(tmp)
+        profile = views["profile"]
+        for name, q, change in [("wide", views["wide"], {}), ("profile", profile, {}),
+                                ("release", profile, {"rein_load": 0})]:
+            width, height = map(int, q["size"].split("x"))
+            settings = dict(q["set"], shadow_size=512)
+            live = dict(q["live"], samples=1) | change
+            options = [arg for flag, values in (("--set", settings), ("--live", live))
+                       for key, value in values.items() for arg in (flag, f"{key}={value}")]
+            still(cli, recipe["scene"], stage / f"{name}.webp",
+                  f"{width // 2}x{height // 2}", q["t"], *options)
+        render_pair(cli, data, 22, stage, size="512x288", shadow=512)
+        for frame in stage.glob("*.webp"):
+            frame.replace(out / frame.name)
+    print(f"Review stills in {out}")
 
 
 def main():
@@ -99,6 +127,7 @@ def main():
     ap.add_argument("--tools", type=Path, default=ROOT / "target/lab/loft-tools")
     ap.add_argument("--json", type=Path)
     ap.add_argument("--frames", type=int, nargs="+", default=[], help="paired stills, zero-based at 24 fps (0..72)")
+    ap.add_argument("--review", action="store_true", help="wide, pull, release and paired landing in OUT/review")
     ap.add_argument("--out", type=Path, default=ROOT / "out/fired_hearth/first_rank")
     args = ap.parse_args()
     if any(not 0 <= n <= 72 for n in args.frames):
@@ -124,8 +153,11 @@ def main():
         assert rows[0]["wake_s"] < rows[1]["wake_s"] and rows[2]["wake_s"] is None
         assert all(row["chest_y_m"] < 0.5 for row in rows[:2]), "a struck body did not settle"
         assert all(row["max_bone_error_m"] < 0.04 and row["max_speed_m_s"] < 20 for row in rows)
+    cli = tools.with_name("loft")
+    if args.review:
+        review(cli, filmed, args.out.resolve() / "review")
     for n in args.frames:
-        render_pair(tools.with_name("loft"), filmed, n, args.out.resolve())
+        render_pair(cli, filmed, n, args.out.resolve())
     print("first rank passed")
 
 

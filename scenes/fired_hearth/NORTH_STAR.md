@@ -27,7 +27,7 @@ Cut close enough to see **both paws, the line and its anchor**. The deck moves u
 
 ## Working rule
 
-Review a wide frame, a rider close-up and a motion strip together. Spend the next pass on the weakest visible link between animal, rider and ground. Keep the existing unmounted study available as a control. Use the [commander portrait](lion_commander.loft) as the detail reference. Compare the [practice figures](first_rank.loft) with the [same three soldiers under the animal](first_rank_camera.loft). Reserve the [larger clash](../stormwall_clash/main.loft) for studying how to distribute simulation across an army.
+Start with the [five small review frames](README.md#reproduce-the-shot). Review a wide frame, a rider close-up and a motion strip together. Spend the next pass on the weakest visible link between animal, rider and ground. Keep the existing unmounted study available as a control. Use the [commander portrait](lion_commander.loft) as the detail reference. Compare the [practice figures](first_rank.loft) with the [same three soldiers under the animal](first_rank_camera.loft). Reserve the [larger clash](../stormwall_clash/main.loft) for studying how to distribute simulation across an army.
 
 ## The next review
 

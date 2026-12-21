@@ -8,20 +8,14 @@ Start with the [mounted scene](standing_rider.loft). See the [shot review](SHOT_
 
 ## Reproduce the shot
 
-For a first look, use the same gesture and light as the profile, with a 512-pixel shadow map. This single-frame command uses the untimed renderer. On Apple silicon the current CLI checks the system GPU recovery count before it saves a still. Stop on a recovery and see the [render notes](../../agent_notes/2026-12-21-metal-recoveries.md).
+Start with the [first-rank check](../../tools/loft-verify/first_rank.py). One GPU slot covers the contact tests, a wide view, the pull and release in profile, and the landing at frame 22 through both the shaded and skeleton cameras.
 
 ```sh
-mkdir -p out/fired_hearth/standing_rider
-tools/gpu_lock.sh --gpu-burst --gpu-util 35 --cpu-cores 1 --mem 1 \
-  target/lab/loft render scenes/fired_hearth/standing_rider.loft \
-  --size 576x240 --time 2.92 --set shadow_size=512 \
-  --set camera_radius=4.84 --set aim_y=7.416 --set aim_z=0.62 \
-  --set camera_height=-0.37 --set aim_x=0.09 --set key_angle=-1.76 \
-  --live pose_t=0.855 --live show_scale_infantry=0 --live samples=1 \
-  --live rein_load=1 --live sand_haze=1 --live air_density=1.69 \
-  --live print_strength=0.86 --live print_exposure=0.56 \
-  --out out/fired_hearth/standing_rider/profile_preview.webp
+tools/gpu_lock.sh --gpu-burst --gpu-util 25 --cpu-cores 1 --mem 1 --max-wait 60 \
+  uv run --script tools/loft-verify/first_rank.py --review
 ```
+
+Open `out/fired_hearth/first_rank/review/`. The two profile images differ only in `rein_load`. The landing restores the exact simulation clock and joints from a continuous take. The five WebP files are staged until every render succeeds. This uses the untimed renderer, one sample and 512-pixel shadows. On Apple silicon the current CLI checks the system GPU recovery count before it saves a still. Stop on a recovery and see the [render notes](../../agent_notes/2026-12-21-metal-recoveries.md).
 
 The larger [camera graph](rider.json) uses hardware timing. It saves a wide frame, a broadside view, a three-quarter portrait, six beats of one stride and three light directions in `out/fired_hearth/standing_rider/`.
 
