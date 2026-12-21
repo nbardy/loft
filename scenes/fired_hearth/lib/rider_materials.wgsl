@@ -107,27 +107,71 @@ fn harnessFinish(q:vec3f,n:vec3f,v:vec3f,l:vec3f,pitch:f32,part:u32,
     // A hand-width wash of sweat and grease goes dark between the
     // raised pull-up bends. Work the edge wax into that same stain.
     let state={{LEATHER_INFO}}();
+    let ctl={{LEATHER_CONTROL}}();
+    let age=smoothstep(.06,.96,ctl.z);
     let dye=grain3(q*vec3f(8.,4.9,8.))-.5;
     let nap=grain3(q*vec3f(43.,21.,51.))-.5;
     let wearLine=abs(uv.y+.0031*nap+.0024*dye);
-    let burnish=saturate(wear.y+.29*wear.z*(.51+nap));
+    let burnish=saturate(wear.y+.29*wear.z*(.51+nap)+.19*(1.-age));
     let stress=saturate(wear.x*(.88+.5*dye+.37*nap));
-    let surface=continuum_leather_surface(q,n,fp,{{LEATHER_CONTROL}}(),part,
+    let surface=continuum_leather_surface(q,n,fp,ctl,part,
         vec4f(stress,burnish,groove*min(1.,.008/w),saturate(wear.z)),bitcast<f32>(state.gain_bits),bitcast<f32>(state.pitch0_bits));
     var finish=surface;
     let salt=1.-smoothstep(.005,.019,wearLine);
     let body=vec3f(.811,.637,.592)*(.906+.34*dye+.216*nap);
     let reveal=saturate(.67*wear.x+.32*salt+.37*wear.z*nap);
-    finish.albedo*=mix(body,vec3f(1.08,.91,.74),reveal);
+    // Build the wear map in metres. Edge wax survives in sheltered cuts.
+    // On exposed folds the same lifted fibre both scatters and pales.
+    let sweep=grain3(q*vec3f(13.,7.,11.)+3.4)-.5;
+    let keep=1.-smoothstep(.002,.011,w);
+    let grain=(grain3(q*vec3f(161.,79.,107.))-.5)*keep;
+    let drag=grain3(vec3f(uv.x*15.+.51*nap,uv.y*115.+.77*dye,2.7))-.5;
+    let bite=saturate(.21+.32*wear.z+.23*wear.x+.4*wear.y+.69*sweep+.43*nap+.47*grain+.57*drag*keep);
+    let highSpot=saturate(.25+.71*wear.y+.65*wear.z+.14*wear.x);
+    let raw=age*highSpot*smoothstep(.36,.95,bite)*(.72+.21*drag);
+    let waxed=mix(vec3f(.78,.54,.48),vec3f(1.03,.82,.68),reveal)*(.96+.23*dye);
+    let smoked=vec3f(.59,.52,.47)*body*(1.+.72*sweep+.6*grain+.34*drag*keep);
+    finish.albedo*=mix(waxed,smoked,age);
+    let fibre=vec3f(.256,.142,.07)*(.92+.47*grain+.19*nap+.39*drag*keep);
+    finish.albedo=mix(finish.albedo,fibre,raw*.74);
+    finish.roughness=clamp(mix(.63*surface.roughness+.045,surface.roughness+.115,age)
+        +.054*sweep+.18*raw-.112*age*burnish,.21,.86);
+    finish.sheen*=.45+1.14*raw;
+    let cutEdge=1.-smoothstep(.001,.005+.37*w,abs(uv.y-.038-.002*nap));
+    let edge=select(0.,cutEdge*min(1.,.008/w),part==34u);
+    finish.albedo*=1.-.46*edge;
+    let tooth=grain3(q*91.+vec3f(.3,.12,0.))-grain3(q*91.);
+    let across=vec3f(1.,.115,0.);
+    let crossSlope=across-n*dot(across,n);
+    finish.normal=normalize(finish.normal+crossSlope*(tooth*.83+.127*grain)*age*keep);
+    if part==34u {
+        // Two short, branching fractures where the dry tongue bends
+        // over the bar. The broken edge catches more light than the pit.
+        let d=uv.x-.206-.32*uv.y+.011*nap+.003*grain;
+        let branch=min(abs(d),abs(d-.024+.24*uv.y)+.0017);
+        let broken=age*(1.-smoothstep(.001,.006+.38*w,branch))*min(1.,.008/w)
+            *smoothstep(-.36,.14,nap+.36*grain);
+        finish.albedo*=1.-.6*broken;
+        finish.roughness=mix(finish.roughness,.74,broken);
+    }
     let basis=transpose(continuum_surface_frame(finish.normal));
     let localL=basis*l;
     let direct=3.14159265*continuum_leather_brdf(finish,basis*v,localL)*saturate(localL.z);
     let hide=finish.albedo*fill+key*direct;
     let linen=vec3f(.607,.342,.136)*(fill+key*saturate(dot(l,n)));
-    return mix(hide*(1.-.76*stitch.y),linen*stitch.z,.95*stitch.x);
+    let dirt=age*saturate(.48+nap+.44*wear.z+.67*sweep);
+    return mix(hide*(1.-.76*stitch.y),linen*stitch.z*(1.-.68*dirt),.95*stitch.x);
 }
 
 fn strapped(p:vec3f,n:vec3f,v:vec3f,l:vec3f,pitch:f32,id:f32,key:vec3f,fill:vec3f)->vec3f {
+    if id==39. {
+        // The shoulder frame is fixed to the torso, independently of
+        // deck roll. Project its hide in that chart on both sides.
+        let rub=smoothstep(.1,.78,abs(n.x));
+        let crease=grain3(p*vec3f(18.,5.,13.))-.5;
+        return .69*harnessFinish(p,n,v,l,pitch,39u,vec2f(p.y,.18),
+            vec3f(.141+crease*.13,.24+.49*rub,.19+.27*rub),key,fill);
+    }
     if id==35. {
         let angle=headPitch();
         let q=headFrame(p,angle);
@@ -145,6 +189,15 @@ fn strapped(p:vec3f,n:vec3f,v:vec3f,l:vec3f,pitch:f32,id:f32,key:vec3f,fill:vec3
         return leather*(.76+.19*oil-.17*bend-.14*wax);
     }
     let q=onDeck(p);
+    if id==7. {
+        let drum=turn(tilt(q-vec3f(1.09,-.26,1.32),-.32),1.376);
+        let rim=abs(drum.z)-.389;
+        let ink=1.-smoothstep(.015,.086,abs(rim));
+        let barrel=abs(length(drum.xy)-.488+.33*drum.z*drum.z)<.054;
+        let uv=vec2f(.448*atan2(drum.y,drum.x+.000001),select(.18,rim,barrel));
+        return .81*harnessFinish(q,onDeck(p+n)-q,onDeck(p+v)-q,onDeck(p+l)-q,pitch,7u,uv,
+            vec3f(.13+.31*ink,.35,.19+.32*ink),key,fill);
+    }
     if id==36. {
         let c={{PLUME}}(vec3f(q.xy,abs(q.z)),animal(p).x,controls().x,rigShape().x,0.);
         let curve=abs(c.y);
@@ -152,17 +205,25 @@ fn strapped(p:vec3f,n:vec3f,v:vec3f,l:vec3f,pitch:f32,id:f32,key:vec3f,fill:vec3
             vec2f(q.x,curve-.044),vec3f(.194,.61*smoothstep(.032,.063,curve),.22),key,fill);
     }
     let band={{GIRTH}}(q);
+    if id==38. {
+        let loopUV={{KEEPER}}(band);
+        return harnessFinish(q,onDeck(p+n)-q,onDeck(p+v)-q,onDeck(p+l)-q,pitch,38u,
+          vec2f(loopUV.x,abs(loopUV.y)-.037),vec3f(.28,.29,.45),key,fill);
+    }
     let edge=abs(band.x);
     let contact=1.-smoothstep(.102,.255,abs(band.y));
     let tongue=1.-smoothstep(.012,.038,abs(band.x+.13*band.y));
     let wax=smoothstep(.058,.093,edge);
     let worn=vec3f(.16+.39*contact,.62*wax+.16*contact,contact+.18*tongue);
-    let chart=vec2f(band.y,edge-.053);
+    let chart=vec2f(band.y,edge-.078);
     let col=harnessFinish(q,onDeck(p+n)-q,onDeck(p+v)-q,onDeck(p+l)-q,pitch,34u,chart,worn,key,fill);
     // The compressed lip catches light just outside each actual cut.
     let d={{PUNCH}}(band);
     let lip=1.-smoothstep(.001,.004+.47*pitch,abs(d-.001));
-    return col*(1.+.42*lip*min(1.,.006/pitch));
+    let age={{LEATHER_CONTROL}}().z;
+    let rubbing=1.-smoothstep(.001,.012,abs(d-.004));
+    let shadow=1.-smoothstep(.045,.109,abs({{KEEPER}}(band).y));
+    return col*(1.+.42*lip*min(1.,.006/pitch)+.52*rubbing*age)*(1.-.57*shadow);
 }
 
 // A glove moves on its own frame, not with the breastplate. Pick the

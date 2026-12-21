@@ -1,0 +1,48 @@
+{
+  "scene": "scenes/fired_hearth/standing_rider.loft",
+  "out_dir": "out/fired_hearth/saddle",
+  "steps": [
+    { "id": "seat_polished", "tool": "render", "args": {
+      "size": "1000x646",
+      "t": 2.907,
+      "set": {"camera_radius": 4.42, "aim_y": 5.287, "aim_z": 0.255, "camera_height": 0.034, "aim_x": 2.11, "key_angle": 0.581, "shadow_size": 928, "lens": 0.502},
+      "live": {"pose_t": 0.855, "show_scale_infantry": 0, "samples": 2, "sand_haze": 0.72, "air_density": 1.02, "print_strength": 0.56, "print_exposure": 0.573, "key_gain": 1.06, "rim_gain": 0.895, "stride_length": 1.94, "wear": 0.035, "scuff": 0.018},
+      "out": "seat-polished.webp"
+    }},
+    { "id": "fit_polished", "tool": "render", "args": {
+      "size": "1000x646",
+      "t": 2.239,
+      "set": {"camera_radius": 6.85, "aim_y": 5.14, "aim_z": 0.872, "camera_height": 1.74, "aim_x": 1.024, "key_angle": 0.21, "shadow_size": 928, "lens": 0.6},
+      "live": {"pose_t": 0.855, "show_scale_infantry": 0, "samples": 2, "sand_haze": 0.72, "air_density": 1.02, "print_strength": 0.56, "print_exposure": 0.573, "key_gain": 1.06, "rim_gain": 0.895, "stride_length": 1.94, "wear": 0.035, "scuff": 0.018},
+      "out": "fit-polished.webp"
+    }},
+    { "id": "cut_polished", "tool": "render", "args": {
+      "size": "896x578",
+      "t": 2.784,
+      "set": {"camera_radius": 2.382, "aim_y": 5.39, "aim_z": 0.903, "camera_height": 0.13, "aim_x": 2.073, "key_angle": 0.632, "shadow_size": 896, "lens": 0.34},
+      "live": {"pose_t": 0.855, "show_scale_infantry": 0, "samples": 2, "sand_haze": 0.08, "air_density": 0.41, "print_strength": 0.56, "print_exposure": 0.57, "key_gain": 1.06, "rim_gain": 0.895, "stride_length": 1.94, "wear": 0.035, "scuff": 0.018},
+      "out": "cut-polished.webp"
+    }},
+    { "id": "seat_rough", "tool": "render", "args": {
+      "size": "1000x646",
+      "t": 2.907,
+      "set": {"camera_radius": 4.42, "aim_y": 5.287, "aim_z": 0.255, "camera_height": 0.034, "aim_x": 2.11, "key_angle": 0.581, "shadow_size": 928, "lens": 0.502},
+      "live": {"pose_t": 0.855, "show_scale_infantry": 0, "samples": 2, "sand_haze": 0.72, "air_density": 1.02, "print_strength": 0.56, "print_exposure": 0.573, "key_gain": 1.06, "rim_gain": 0.895, "stride_length": 1.94, "wear": 0.96, "scuff": 0.98},
+      "out": "seat-rough.webp"
+    }},
+    { "id": "fit_rough", "tool": "render", "args": {
+      "size": "1000x646",
+      "t": 2.239,
+      "set": {"camera_radius": 6.85, "aim_y": 5.14, "aim_z": 0.872, "camera_height": 1.74, "aim_x": 1.024, "key_angle": 0.21, "shadow_size": 928, "lens": 0.6},
+      "live": {"pose_t": 0.855, "show_scale_infantry": 0, "samples": 2, "sand_haze": 0.72, "air_density": 1.02, "print_strength": 0.56, "print_exposure": 0.573, "key_gain": 1.06, "rim_gain": 0.895, "stride_length": 1.94, "wear": 0.96, "scuff": 0.98},
+      "out": "fit-rough.webp"
+    }},
+    { "id": "cut_rough", "tool": "render", "args": {
+      "size": "896x578",
+      "t": 2.784,
+      "set": {"camera_radius": 2.382, "aim_y": 5.39, "aim_z": 0.903, "camera_height": 0.13, "aim_x": 2.073, "key_angle": 0.632, "shadow_size": 896, "lens": 0.34},
+      "live": {"pose_t": 0.855, "show_scale_infantry": 0, "samples": 2, "sand_haze": 0.08, "air_density": 0.41, "print_strength": 0.56, "print_exposure": 0.57, "key_gain": 1.06, "rim_gain": 0.895, "stride_length": 1.94, "wear": 0.96, "scuff": 0.98},
+      "out": "cut-rough.webp"
+    }}
+  ]
+}

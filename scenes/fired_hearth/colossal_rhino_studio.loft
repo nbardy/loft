@@ -3,7 +3,7 @@ use self::colossal_rhino_procession::{procession}
 use self::colossal_rhino_materials::{daylight,inspection,soil_offset,hide_colour}
 use self::colossal_rhino_head::{expression}
 use self::colossal_rhino_body::{proportions,stride,advance,conformation,resting_cheek,head_action}
-use self::colossal_rhino_deck::{mount_origin,rig_shape,saddle,girth,plume_chart,punch}
+use self::colossal_rhino_deck::{mount_origin,rig_shape,saddle,girth,keeper,plume_chart,punch}
 use stdlib::sdf::feather::{feather_barb}
 use stdlib::materials::continuum_leather::{bake_continuum_leather,saddle_stitch,leather_controls,continuum_leather_inputs}
 use stdlib::materials::continuum_fibre::{bake_continuum_fibre,fibre_inputs}
@@ -100,6 +100,7 @@ schedule develop(shape,deck,gait,rig_shape,expression,daylight,procession,inspec
       fibre_info: if mounted { fibre_inputs } else { "" },
       bridle_chart: if mounted { noseband_chart } else { "" },
       girth: if mounted { girth } else { "" },
+      keeper: if mounted { keeper } else { "" },
       punch: if mounted { punch } else { "" },
       plume: if mounted { plume_chart } else { "" },
       barb: if mounted { feather_barb } else { "" },

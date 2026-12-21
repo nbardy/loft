@@ -15,30 +15,52 @@ param rib_relief: f = 0.29 in 0.12..0.32
 param tiller_sweep: f = 1.16 in 0.65..1.4
 pub fn rig_shape() -> rgb { [pelt_length,rib_relief,tiller_sweep] }
 
+# The withers rise fastest under the leading end. Cut the tree from the
+# tightest pose in the stride. Its upper face stays flat under both boots.
+fn tree_depth(x: f, z: f) -> f {
+  0.063 + 0.144 * smoothstep(-1.1, -0.456, x) + 0.046 * min(1.0, z * z)
+}
+
 # Compressed thickness, hem arc and top of the cloth. x runs lengthwise.
 # skin is the distance to the moving hide. y is height above the deck.
 # Use the gap along each rib to compress the felt under the boards.
 # The two straps pinch it down, forcing fullness out on either side.
-fn blanket(x: f, arc: f, strap: f, skin: f, y: f, weight: f, slip: f) -> v3 {
+fn blanket(x: f, arc: f, cut: v2, skin: f, q: v3, weight: f, slip: f, mounted: bool) -> v3 {
+  let strap = cut.x
   let hem = 3.072 - 0.157 * x * x + 0.051 * sin(4.5 * x) + 0.016 * sin(15.4 * x + weight) - slip
-  let deck = 1.0 - smoothstep(0.91, 1.38, arc)
-  let gap = skin - (y + 0.2) * max(0.3, cos(arc / 2.2))
+  let deck = 1.0 - select(smoothstep(0.91, 1.38, arc), smoothstep(0.927, 1.57, max(q.z, arc - 0.54)), mounted)
+  let depth = select(0.2, tree_depth(q.x, q.z) - 0.007, mounted)
+  let gap = skin - (q.y + depth) * max(0.3, cos(arc / 2.2))
   let press = clamp((0.225 - gap) * 4.0, 0.0, 1.0)
   let seam = min(abs(fract((x + arc) * 3.83) - 0.5), abs(fract((x - arc) * 3.83) - 0.5))
   let welt = 0.016 * smoothstep(0.0, 0.29, seam)
   let crease = strap + 0.051 * sin(4.9 * arc + 3.1 * x + weight)
   let tuck = 1.0 - smoothstep(0.023, 0.147, abs(abs(crease) - 0.211))
   let roll = 1.0 - smoothstep(0.006, 0.114, abs(hem - arc - 0.051))
-  let tension = 1.0 - smoothstep(0.09, 0.179, abs(strap))
+  # The frame extends 134 + 23 mm either side of its centre. Support
+  # the full casting, or a corner rides up the adjacent roll of felt.
+  let closure = 1.0 - smoothstep(0.192, 0.356, abs(cut.y))
+  let seat = select(0.09, 0.119 + 0.045 * closure, mounted)
+  let tension = 1.0 - smoothstep(seat, seat + 0.089, abs(strap))
   let fullness = (0.039 + 0.025 * weight + 0.016 * press) * tuck
   let diagonal = arc + 0.71 * slip + 0.32 * x + 0.128 * sin(4.78 * x + weight) - 1.36
   let buckle = 1.0 - smoothstep(0.025, 0.27, abs(diagonal))
-  let rest = 0.123 + welt + fullness + 0.039 * roll + 0.052 * buckle
+  # Free felt piles up in unequal lips at the trapped edge. The short
+  # return crease dies before the long one meets the next girth.
+  let flank = arc + slip - 2.13 - 0.29 * x
+  let fan = strap + 0.047 * sin(5.1 * flank + 2.7 * x) + 0.036 * flank
+  let ridge = abs(fan) - 0.234 - 0.041 * sin(2.5 * arc + x)
+  let lip = 1.0 - smoothstep(0.006, 0.128, abs(ridge))
+  let under = 1.0 - smoothstep(0.0, 0.07, abs(ridge - 0.093))
+  let bunch = (0.046 * lip - 0.022 * under) * (1.0 - smoothstep(0.09, 0.73, abs(flank)))
+  let rest = 0.123 + welt + fullness + 0.039 * roll + 0.052 * buckle + select(0.0, bunch, mounted)
   # Spread the displaced felt to either side of each strap.
   let pressed = strap_pinch_join(d_body: -rest, d_strap: abs(strap) - 0.099,
     indent: 0.043m, bulge: 0.024m, band_w: 0.145m)
   let thickness = mix(-pressed, 0.078, tension)
-  let fitted = mix(thickness, clamp(gap, 0.016, 0.72), deck)
+  # Transition out of the tree profile before reaching either closure.
+  let load = select(deck, deck * (1.0 - closure * smoothstep(0.93, 1.23, q.z)), mounted)
+  let fitted = mix(thickness, clamp(gap, 0.016, 0.72), load)
   [fitted, hem, skin - fitted]
 }
 
@@ -91,10 +113,22 @@ fn fringe(q: v3, drop: f, comb: f, span: f, base: v2, plumed: bool, mounted: boo
 
 # A pair of leather straps measured across the band and along its length
 # from the buckle. The seam, waxed edges and holes share this with the field.
-pub fn girth(q: v3) -> v2 {
+fn band_chart(q: v3, mounted: bool) -> v2 {
   let mid = q.x - 0.14 + 0.115 * (q.y + 2.42)
   let arc = 2.2 * atan2(max(0.0001, abs(q.z)), q.y + 2.42)
-  [abs(mid) - 0.415, arc - select(1.834, 1.625, mid > 0.0)]
+  let side = select(-1.0, 1.0, mid > 0.0)
+  let station = arc - select(1.834, 1.625, mid > 0.0)
+  # A twisted billet beds slightly off square at the fixed buckle.
+  let twist = 0.034 * sin(2.22 * arc + side) + 0.012 * sin(5.6 * arc - side)
+  let skew = (abs(mid) - 0.415) * (0.102 * side + 0.037)
+  [abs(mid) - 0.415 + select(0.0, twist, mounted), station + select(0.0, skew, mounted)]
+}
+
+pub fn girth(q: v3) -> v2 { band_chart(q, true) }
+
+# Fold a short retaining loop across each billet above the roller.
+pub fn keeper(band: v2) -> v2 {
+  [band.x, band.y + 0.303 + 0.088 * band.x + 0.006 * sin(18.0 * band.x)]
 }
 
 pub fn punch(band: v2) -> f {
@@ -107,7 +141,7 @@ fn lining(q: v3, skin: f, phase: f, mounted: bool) -> v4 {
   let v = [q.y + 2.42, q.z]
   let arc = 2.2 * atan2(max(0.0001, q.z), v.x)
   let x = q.x - 0.086 * sin(arc * 1.34) + 0.084
-  let strap = girth(q).x
+  let cut = band_chart(q, mounted)
   let weight = 0.5 + 0.5 * cos(12.5663706 * (phase + 0.21) - 0.78)
   # Vertical travel of the board in onDeck, including the first-order
   # pitch at this x. Invert the clockwise chart rotation for heave.
@@ -116,10 +150,10 @@ fn lining(q: v3, skin: f, phase: f, mounted: bool) -> v4 {
   let angle = 12.5663706 * (phase + 0.21)
   let heave = [cos(angle - 0.57), sin(angle - 0.57)] * 0.031
   let rock = [sin(angle - 0.71), -cos(angle - 0.71)] * (0.029 * q.x)
-  let loose = smoothstep(0.114, 0.302, abs(strap))
+  let loose = smoothstep(0.114, 0.302, abs(cut.x))
   let swing = load_slip(base: heave + rock, stiffness: 199.86, damping: 0.41)
   let slip = select(0.0, loose * swing, mounted)
-  let cloth = blanket(x, arc, strap, skin, q.y, weight, slip)
+  let cloth = blanket(x, arc, cut, skin, q, weight, slip, mounted)
   [x, arc, cloth.x, cloth.y]
 }
 
@@ -182,7 +216,8 @@ pub fn saddle(q: v3, base: v2, skin: f, phase: f, cfg: v3, mounted: bool) -> v2 
   let arc = cloth.y
   let hem = cloth.w
   let z = skin - cloth.z
-  let strap = girth(q).x
+  let cut = band_chart(q, mounted)
+  let strap = cut.x
   let edge = abs(x) - 1.02
   let border = max(edge, arc - hem)
   let support = abs(length(v) - 2.16) - 0.78
@@ -219,11 +254,26 @@ pub fn saddle(q: v3, base: v2, skin: f, phase: f, cfg: v3, mounted: bool) -> v2 
   # The girths lift over the felt and come down onto the moving belly.
   # Limit the shell to the barrel or it also wraps a passing knee.
   let lift = cloth.z * (1.0 - smoothstep(hem - 0.015, hem + 0.26, arc))
-  let band = [strap, skin - 0.038 - lift]
+  # Flatten the two cut edges. Bend around the roller and let a second,
+  # smaller fold run out across the tongue. All hardware shares this lift.
+  let station = cut.y
+  let fold = station + 0.036 * sin(14.0 * strap + 1.3) - 0.185
+  let curl = 0.013 * (1.0 - smoothstep(0.01, 0.097, abs(fold)))
+  let dent = 0.009 * (1.0 - smoothstep(0.002, 0.029, abs(fold - 0.072)))
+  let pressed = 0.014 * (1.0 - smoothstep(0.069, 0.158, abs(station)))
+  let face = 0.066 + curl - dent - pressed - 0.008 * smoothstep(0.069, 0.12, abs(strap))
+  let band = [strap, skin - lift - select(0.038, face - 0.055, mounted)]
   let barrel = abs(length(v * [0.952, 1.0]) - 2.063) - 0.493
   var leather = round_box(v3(band.x, band.y, 0.0)@Seat, [0.119, 0.055, 0.11], 0.031)
-  let station = girth(q).y
   if mounted {
+    let width = 0.119 + 0.0023 * sin(18.0 * station + q.x) + 0.0016 * sin(41.0 * station)
+    leather = round_box(v3(band.x, band.y - 0.018, 0.0)@Seat, [width, 0.037, 0.11], 0.012)
+    let tab_uv = keeper(cut)
+    let turn = 0.073 - 0.032 * smoothstep(0.081, 0.133, abs(tab_uv.x))
+    let tab = round_box(v3(tab_uv.x, tab_uv.y, band.y - turn)@Seat, [0.139, 0.059, 0.024], 0.013)
+    h = nearer(h, max(barrel, tab), 38.0)
+    let rivets = length([abs(tab_uv.x) - 0.097, tab_uv.y, band.y - turn - 0.022]) - 0.014
+    h = nearer(h, max(barrel, rivets), 15.0)
     # Punch right through the band. The light pass sees the backing cloth
     # through the same six stretched openings as the main camera.
     let holes = punch([strap, station])
@@ -231,20 +281,27 @@ pub fn saddle(q: v3, base: v2, skin: f, phase: f, cfg: v3, mounted: bool) -> v2 
   }
   h = nearer(h, max(barrel, leather), select(7.0, 34.0, mounted))
   let welt = length([abs(band.x) - 0.086, band.y - 0.053]) - 0.019
-  h = nearer(h, max(barrel, welt), 12.0)
+  if !mounted { h = nearer(h, max(barrel, welt), 12.0) }
 
   # The two closures sit at different heights. Draw each in the strap
   # chart so its tongue stays seated when the soft backing compresses.
   let rim = abs([strap, station]) - [0.089, 0.123]
   let frame = length(max(rim, [0.0, 0.0])) + min(max(rim.x, rim.y), 0.0) - 0.045
-  let metal = length([frame, band.y - 0.073]) - 0.023
-  let bar = max(length([station + 0.043, band.y - 0.086]) - 0.02, abs(strap) - 0.137)
-  let tongue = max(length([strap + 0.13 * station, band.y - 0.092]) - 0.015, abs(station - 0.063) - 0.119)
+  # Keep the roller and pin on the same bed. Only the hide acquires
+  # the local curl, dent and rolled edges above.
+  let bed = select(band.y, skin - lift, mounted)
+  let metal = length([frame, bed - 0.073]) - 0.023
+  let bar = max(length([station + 0.043, bed - 0.086]) - 0.02, abs(strap) - 0.137)
+  let tongue = max(length([strap + 0.13 * station, bed - 0.092]) - 0.015, abs(station - 0.063) - 0.119)
   h = nearer(h, min(metal, min(bar, tongue)), 15.0)
 
   let board = round_box(v3(q.x, q.y + 0.105, q.z)@Seat, [1.17, 0.105, 0.927], 0.069)
+  if mounted {
+    let half_depth = 0.5 * tree_depth(q.x, q.z)
+    let tree = round_box(v3(q.x - 0.09, q.y + half_depth, q.z)@Seat, [1.08, half_depth, 0.927], 0.029)
+    return nearer(h, 0.94 * tree, 4.0)
+  }
   h = nearer(h, board, 4.0)
-  if mounted { return h }
   let stirrup = q - [-0.035, 0.034, 0.438]
   let leather_step = round_box(v3(stirrup.x, stirrup.y, stirrup.z)@Seat, [0.327, 0.046, 0.21], 0.037)
   h = nearer(h, leather_step, 7.0)

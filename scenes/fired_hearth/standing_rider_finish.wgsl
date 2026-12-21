@@ -83,11 +83,12 @@ fn rideSurface(p:vec3f,rd:vec3f,n:vec3f,l:vec3f,id:f32,pitch:f32,ao:f32,sun:f32)
     let light=fill+key*nl;
     let edge=pow(1.-nv,2.8);
     let rim=vec3f(1.58,1.13,.664)*ao*cfg.y*saturate(.38+dot(n,l)+.32*n.y);
-    if id<20. || (id>=34. && id<=36.) || id>=60. {
+    let leather=id==7. || (id>=34. && id<=36.) || id==38. || id==39.;
+    if id<20. || leather || id>=60. {
         var col=vec3f(0.);
         if id>=60. {
             col=drawPlume(p,n,-rd,l,pitch,id-60.,key,fill);
-        } else if (id>=34. && id<=36.) {
+        } else if leather {
             col=strapped(p,n,-rd,l,pitch,id,key,fill);
         } else if id>=9. && id<=11. && p.y>2.55 {
             col=peltTrim(p,n,-rd,l,pitch,id,key,fill);
@@ -100,18 +101,21 @@ fn rideSurface(p:vec3f,rd:vec3f,n:vec3f,l:vec3f,id:f32,pitch:f32,ao:f32,sun:f32)
             let welt=min(abs(twill.x-.5),abs(twill.y-.5))*.26;
             let wire=saddleStitch(uv.x,welt-.004,.43*fp);
             let ud=grain3(deck*14.)-.5;
+            let age={{LEATHER_CONTROL}}().z;
+            let fromStrap=abs({{GIRTH}}(deck).x);
+            let sweat=1.-smoothstep(.09,.265,fromStrap+.034*ud);
+            let fuzz=(grain3(deck*127.)-.5)*(1.-smoothstep(.003,.013,fp));
+            let dust=smoothstep(2.11,3.15,arc+.37*ud)*(.47+ud+.43*fuzz);
             let wool=indigoWool(uv,fp,vec4f(.16,1.-ao,ud,0.),nv,light);
-            col=mix(wool,vec3f(.44,.196,.061)*light,.74*wire);
+            col=mix(wool,vec3f(.38,.173,.071)*light,.74*wire);
+            col*=1.+.35*fuzz-.45*sweat-.16*age;
+            col+=vec3f(.06,.026,.011)*light*max(0.,dust)*age;
         }
-        if id==7. || id==4. || id==12. {
+        if id==4. || id==12. {
             let fiber=grain3(deck*vec3f(11,2.2,13))-.5;
             let pores=(grain3(deck*89.)-.5)*(1.-smoothstep(.005,.024,fp));
             let detail=vec4f(.14+.52*edge+.28*ao,1.-ao,fiber,pores);
-            if id==7. {
-                let line=abs(fract((p.x+p.y)*4.)-.5)*.25;
-                let seam=saddleStitch(p.z,line-.004,fp);
-                col=mix(col,rubbedHide(detail,seam,nh,light,key*nl),.73);
-            } else if id==4. {
+            if id==4. {
                 let run=deck.z+.017*sin(4.*deck.x)+.012*fiber;
                 let ring=sin(112.*length(vec2f(deck.y,abs(run)-.5))+4.*fiber);
                 if abs(deck.y)<.03 && abs(deck.x)<1.17 && abs(deck.z)<.927 {
@@ -124,7 +128,18 @@ fn rideSurface(p:vec3f,rd:vec3f,n:vec3f,l:vec3f,id:f32,pitch:f32,ao:f32,sun:f32)
                 col*=.79+.14*turns*(1.-smoothstep(.009,.03,fp))+.21*pores;
             }
         }
-        if id==13. {col*=.57;}
+        if id==15. && p.x> -2.2 && p.y<6.5 {
+            let metalChart=select(deck,p,p.x<-.08);
+            let mottling=grain3(metalChart*55.)-.5;
+            let copper=smoothstep(.21,.77,grain3(metalChart*17.)+.56*mottling);
+            let patina=mix(vec3f(.92,.77,.62),vec3f(.245,.362,.308),copper);
+            col*=mix(vec3f(.97,.92,.84),patina,{{LEATHER_CONTROL}}().z);
+        }
+        if id==13. {
+            let dry=grain3(deck*22.)-.5;
+            let scrape=(grain3(deck*122.)-.5)*(1.-smoothstep(.003,.015,fp));
+            col*=.54+.147*dry+.106*scrape;
+        }
         // Warm bounce under the belly, and a cooler shoulder above the dust bed.
         let haze=(1.-smoothstep(.12,3.5,p.y))*smoothstep(-2.,3.,-p.z);
         col=mix(col,col*vec3f(1.06,.954,.81)+vec3f(.019,.006,.002),.77*heat);

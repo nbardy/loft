@@ -29,6 +29,19 @@ fn binding(p:vec3f,a:vec3f,b:vec3f,r:f32)->f32 {
     return length(vec2f(length(p-a-axis*t)-r,t-ring))-.64*step;
 }
 fn sheave(p:vec3f,h:vec2f,r:f32)->vec2f {
+    if carriesRider {
+        // Bound rawhide rim over a timber cheek. Keep the metal cap
+        // proud of the returning line, with the lacing tucked inside.
+        var flange=addPart(h,wheel(p,r,.041),39.);
+        flange=addPart(flange,disk(p,.914*r,.046),4.);
+        flange=addPart(flange,wheel(p-vec3f(0,0,.047),.81*r,.009),15.);
+        flange=addPart(flange,disk(p,.43*r,.083),15.);
+        flange=addPart(flange,disk(p,.22*r,.101),4.);
+        let angle=atan2(p.y,p.x+.000001);
+        let spoke=round(1.27323954*angle)*.78539816;
+        let tack=vec3f(.664*r*vec2f(cos(spoke),sin(spoke)),.046);
+        return addPart(flange,length(p-tack)-.014,15.);
+    }
     var hit=addPart(h,wheel(p,r,.066),7.);
     hit=addPart(hit,disk(p,.81*r,.055),4.);
     hit=addPart(hit,wheel(p-vec3f(0,0,.064),.67*r,.024),12.);
@@ -104,11 +117,15 @@ fn steering(p:vec3f,base:vec2f,skin:f32,load:f32,side:f32)->vec2f {
     h=addPart(h,bow(p,pivot,vec3f(-.96,4.71,2.42),guide,.128,.107),4.);
     h=addPart(h,bow(p,guide,vec3f(-2.47,4.28,2.16),vec3f(-2.93,4.83,1.93),.112,.013),1.);
     h=addPart(h,binding(p,guide,guide+vec3f(-.239,-.081,-.029),.111),12.);
-    h=addPart(h,bow(p,lower,vec3f(-.29,3.51,2.706+offset),pivot,.088,.136),7.);
+    let casing=select(7.,39.,carriesRider);
+    h=addPart(h,bow(p,lower,vec3f(-.29,3.51,2.706+offset),pivot,.088,.136),casing);
     let basePin=vec3f(-.23,4.152,2.446+offset);
     h=addPart(h,bow(p,lower,vec3f(-.95,3.32,2.54+offset),basePin,.074,.106),4.);
     h=addPart(h,binding(p,lower+vec3f(.122,0,.052),lower+vec3f(.344,.026,.137),.086),12.);
-    h=addPart(h,sweep(p,basePin,pivot,.122,.099),7.);
+    h=addPart(h,sweep(p,basePin,pivot,.122,.099),casing);
+    if carriesRider {
+        h=addPart(h,binding(p,mix(basePin,pivot,.57),mix(basePin,pivot,.676),.113),12.);
+    }
     h=addPart(h,sweep(p,lower,guide,.039,.045),4.);
     h=addPart(h,sweep(p,pivot,vec3f(-.28,5.71,1.63),.12,.155),4.);
     h=sheave(p-pivot,h,.262);
@@ -143,7 +160,7 @@ fn steering(p:vec3f,base:vec2f,skin:f32,load:f32,side:f32)->vec2f {
         h=addPart(h,disk(muzzle-cheek,.069,.077),4.);
     }
     let joint=vec3f(-.248,4.398,2.551+offset);
-    h=addPart(h,sweep(p,joint,pivot,.058,.079),7.);
+    h=addPart(h,sweep(p,joint,pivot,.058,.079),casing);
     h=addPart(h,sweep(p,joint,basePin,.076,.089),4.);
     h=sheave(p-joint,h,.144);
     h=addPart(h,sweep(p,joint,joint-vec3f(.066,.746,0),.035,.04),12.);
