@@ -21,3 +21,17 @@ In each horizontal section, convert an ellipse into a unit disc. Rotate by a fun
 ## Next comparison
 
 The original warm print and larger ear stay beside the current legs. Keep the bare animal and the backlit head as controls. Restore the V9 horn band and let the two lines run from the hands to separate points of tension on the head. Check the blanket, its edge binding and the drum against the deck through a full stride. Test the ground at the same camera and output size before changing exposure.
+
+## Reuse the motion in Loft 2.1
+
+The isolated test in `6d810512` measured 148.865 mm at 0.2475 seconds, then −36.847 mm at 0.5967 seconds. A surface mark near (−2.89, 3.501, 1.952) moved 176.9 mm forward at frame 6 and 43.5 mm back at frame 14. The field residual was below 0.57 µm and the pigment coordinate error below 0.80 µm at 6,084 moving surface samples. Across 61,180 probes the maximum numerical volume error was 0.000291. The values describe this pose and test load.
+
+[The spring](../stdlib/motion/springs.loft) and [the inverse twist](../stdlib/motion/skin.loft) can now be used separately. A new creature supplies the sign of acceleration, the spring frequency, damping ratio and the extent of mobile tissue. Give each surface point to the same inverse in the distance query and in the material lookup. Keep a conservative step bound wherever the chart stretches. Here is the use in the [rhino](../scenes/fired_hearth/colossal_rhino_body.loft), with one unit disc per horizontal slice.
+
+```loft
+let state = spring_pulse(drive: speed / stop, duration: stop * 1s,
+  hz: w / 6.283185307, damping: 4.0 / w, elapsed: brake_time * 1s)
+let uv = untwist_disc(q, 0.6, (state.x / (1.5 * 0.525)) * slack)
+```
+
+The regression in [queue8_motion](../tests/queue8_motion.rs) catches lost velocity at release, the zero-frequency limit, an unpinned border, an inverted rotation and changes in area through the shear. The shared layer has no dependency on a head, a gait, a material or a renderer.

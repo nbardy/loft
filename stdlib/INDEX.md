@@ -178,7 +178,8 @@ Include the first three WGSL fragments before `orbit.wgsl` as in the [orbital st
 | [motion/dcm.loft](motion/dcm.loft) | Divergent component of motion and two-step foot placement. `dcm_point`, `dcm_state_step`, `dcm_foot_target`. |
 | [motion/dcm_walker.loft](motion/dcm_walker.loft) | Walker reversal braking and landing placement. `brake_velocity`, `capture_landing`. |
 | [motion/cosserat.loft](motion/cosserat.loft) | Bending and twisting rods. `cosserat_darboux`, `cosserat_relax`, `cosserat_step_frame`, `cosserat_edge`. |
-| [motion/skin.loft](motion/skin.loft) | Dual-quaternion pullback and two-bone skinning. `dq_inv_apply`, `dq_skin2_point`, `dq_skin2_normal`, `dq_capsule_weight`. |
+| [motion/skin.loft](motion/skin.loft) | `untwist_disc` carries geometry and pigment through a local, area-preserving twist. Two-bone skinning uses `dq_inv_apply`, `dq_skin2_point`, `dq_skin2_normal` and `dq_capsule_weight`. |
+| [motion/springs.loft](motion/springs.loft) | `spring_pulse` gives displacement and velocity at any time during a constant acceleration and after release. Use `spring_follow` for a moving target. |
 | [motion/pipeline.loft](motion/pipeline.loft) | Composed foot, body and style controls. `motion_foot_plan`, `motion_body_twist`, `motion_accent`, `motion_swing_lift`. |
 | [migration/](migration/) | Legacy Phase 5 observation harness only (`bead_observation.loft`, `trace_coverage.loft`). Do not use in new scenes. |
 
