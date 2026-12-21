@@ -11,7 +11,9 @@ use stdlib::materials::scatter_sheet::{SheetPoint,scatter_sheet}
 use stdlib::physics::sand_bed::{sand_bed}
 use stdlib::physics::sand_patch::{receiving_patch,SandCell}
 use self::sediment::{blend_beds,domain,weather,volumes,loads}
-use self::draft::{wake_volume,dispersion}
+use self::draft::{dispersion}
+use wgsl "diffuse_grains.wgsl" as smooth_grains
+use wgsl "lift_dust.wgsl" as lift_cloud
 use wgsl "rise.wgsl" as outcrop
 use wgsl "arrival.wgsl" as arrival
 use wgsl "snug.wgsl" as snug
@@ -234,7 +236,6 @@ param brush: f = 6 in 1..18
 fn ink() -> f { edition }
 fn emulsion_settings() -> v4 { [edition,grain,diffusion,brush] }
 fn stage() -> v4 { [action,sand,dust,ejecta] }
-fn desert() -> v4 { [0,0,0,0] }
 fn finish() -> v4 { [detail,wet,seed,amber] }
 fn film() -> v4 { [stock,exposure,strength,grain] }
 fn donors() -> ContinuumState { tissue_inputs(u32(floor(seed+0.5))) }
@@ -876,7 +877,7 @@ schedule Main {
   table(DustDensity,row: PrintRow,capacity: 983042)
   table(Pebbles,row: PrintRow,capacity: 983040)
   table(AirGrains,row: Mote,capacity: 221184)
-  table(HazeField,row: Beam,capacity: 4259841)
+  table(HazeField,row: Beam,capacity: 4259843)
   pass clear_air reads [FrameUniform] writes [DustDensity,Pebbles] {
     dispatch(empty_air::clear_air,3840)
   }
@@ -1000,7 +1001,30 @@ schedule Main {
       box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,sunlight: "sun_coverage.wgsl",
       score: "score.wgsl",sun: "sun.wgsl",plume: plume,outer: outer_box,grid: "voxel.wgsl",clouds: fog_settings)
   }
-  wake_volume(desert)
+  # The first two volumes in HazeField remain available to the surfaces.
+  # During diffusion the unwritten fine volume is scratch space. Light it
+  # only after reading all the sources into their own world-space grid.
+  table(AirFrame,row: Setting,capacity: 4)
+  table(FineDust,row: Concentration,capacity: 3276800)
+  pass align_cloud reads [FrameUniform,DustDensity] writes [AirFrame,HazeField] {
+    dispatch("supply.wgsl","supply",1,stage: stage,flow: dispersion,plume: plume,outer: outer_box,grid: "voxel.wgsl",
+      weather: weather,clouds: fog_settings,noise: "../../stdlib/noise/value3.wgsl",deposit: "deposit.wgsl")
+  }
+  pass diffuse_x reads [FrameUniform,AirFrame,DustDensity] writes [HazeField] {
+    dispatch(smooth_grains::along_x,3840)
+  }
+  pass diffuse_y reads [FrameUniform,AirFrame,DustDensity] writes [HazeField] {
+    dispatch(smooth_grains::along_y,3840)
+  }
+  pass diffuse_z reads [FrameUniform,AirFrame,DustDensity] writes [HazeField] {
+    dispatch(smooth_grains::along_z,3840)
+  }
+  pass gather_fines reads [FrameUniform,AirFrame,HazeField] writes [FineDust] {
+    dispatch(lift_cloud::lift_off,25600)
+  }
+  pass cast_through_fines reads [FrameUniform,AirFrame,FineDust,SunMap] writes [HazeField] {
+    dispatch("light_dust.wgsl","light_dust",25600,stage: stage,stops: stops,sun: "sun.wgsl",sunlight: "sun_coverage.wgsl")
+  }
   table(Panels,row: DiffusePanel,capacity: 1920)
   pass expose_lining reads [FrameUniform,Shell,HazeField,LayerLight,SunMap] writes [Panels] {
     dispatch("panels.wgsl","expose",30,stops: stops,stage: stage,valves: valves,

@@ -1,0 +1,38 @@
+@group(1) @binding(0) var<storage,read_write> HazeField:array<vec2u>;
+@group(1) @binding(1) var<storage,read> AirFrame:array<vec4f>;
+@group(1) @binding(2) var<storage,read> FineDust:array<f32>;
+@group(3) @binding(0) var SunMap:texture_depth_2d;
+fn stop_settings()->vec4f {return {{STOPS}}();}
+{{SUN}}
+{{SUNLIGHT}}
+fn encode(v:vec2f)->u32 {return pack2x16unorm(.25*sqrt(max(v,vec2f(0))));}
+@compute @workgroup_size(128) fn light_dust(@builtin(global_invocation_id) id:vec3u){
+    let box=AirFrame[2];
+    if box.w<=0. {return;}
+    let j=id.x;
+    let i=983041u+j;
+    let d=FineDust[j];
+    if d<.000001 {
+        HazeField[i]=vec2u(0);
+        return;
+    }
+    let cell=vec3u(j%160u,j/25600u,(j/160u)%160u);
+    let p=vec3f(cell)+.5;
+    let world=box.xyz+box.w*(p-vec3f(80,0,80));
+    let dir=key();
+    let s={{STAGE}}().z*box.w;
+    var depth=.5*d;
+    for(var k=0u;k<30u;k++){
+        let q=p+dir*(1.+1.67*f32(k));
+        if any(q<vec3f(0)) || any(q>=vec3f(160,128,160)) || depth*s>6. {break;}
+        depth+=1.67*FineDust[dot(vec3u(q),vec3u(1,25600,160))];
+    }
+    var over=.5*d;
+    for(var n=1u;n<16u;n++){
+        if cell.y+2u*n>=128u {break;}
+        over+=2.*FineDust[j+51200u*n];
+    }
+    let beam=exp(-s*depth)*sun_coverage(world);
+    let sky=exp(-s*over);
+    HazeField[i]=vec2u(encode(vec2f(d,d*beam)),encode(vec2f(d*sky,d*exp(-.28*s*over))));
+}

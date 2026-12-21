@@ -40,7 +40,7 @@ details img{margin-top:1rem}
 @media(max-width:860px){.notes{grid-template-columns:repeat(2,1fr);gap:1.5em}nav{gap:.8rem}header p,.lead p{max-width:62ch}}
 @media(max-width:575px){.notes,.pair{grid-template-columns:1fr}.notes{gap:1em}.labels{font-size:.54rem;letter-spacing:.035em}nav b{width:100%}nav a:first-of-type{margin-left:0}nav,footer{font-size:.66rem}section{margin:1.2rem 0 0;padding:1.3rem 0}body{width:93%}}
 </style></head><body>
-<nav><b>Salt Maw &nbsp; / &nbsp; Loft studies</b><a href="#cone">The cone</a><a href="#breach">Eruption</a><a href="#tests">First pass</a><a data-local href="gallery.html">Gallery ↗</a></nav>
+<nav><b>Salt Maw &nbsp; / &nbsp; Loft studies</b><a href="#cone">The cone</a><a href="#turn">Orbit</a><a href="#breach">Eruption</a><a href="#tests">First pass</a><a data-local href="gallery.html">Gallery ↗</a></nav>
 <header id="cone"><h1>Dust in motion</h1><p>Follow a streak from the bronze rim. Where does it hold together, where does it curl, and where can you see through to the far side?</p></header>
 <main>
 <figure class="hero">
@@ -54,15 +54,28 @@ details img{margin-top:1rem}
 <article><b>03 &nbsp; / &nbsp; Bottom left</b><h3>Pockets</h3><p>Two overlapping sets of small vortices scatter the flow. Dark openings linger between heavy clumps. Sometimes the trail breaks away from the rim.</p></article>
 <article><b>04 &nbsp; / &nbsp; Bottom right</b><h3>Combined</h3><p>Pass the fine strands through the rolls and let the pockets tear them apart. The hollow centre is still visible when the lit edge folds over.</p></article>
 </div>
+<figure class="hero" id="turn">
+<div class="lead"><h2>Freeze the air</h2><p>Only the camera moves. Watch the far edge of each sheet appear through the gaps, then slip behind the nearer folds.</p></div>
+<div class="stage"><video controls muted loop playsinline preload="metadata" src="flow-lab/frozen.mp4" aria-label="A full orbit around each frozen plume"></video>
+<div class="labels"><span>01 &nbsp; Fibre</span><span>02 &nbsp; Roll</span><span>03 &nbsp; Pockets</span><span>04 &nbsp; Combined</span></div></div>
+<figcaption class="foot"><span>One turn &nbsp; · &nbsp; 4½ seconds</span><a data-local href="flow-lab/frozen.mp4">Open the orbit ↗</a></figcaption>
+</figure>
 <details><summary>Walk around the cone &nbsp; / &nbsp; Three more angles</summary>
 <div class="pair"><figure><img loading="lazy" src="spindrift/open.webp" alt="Looking back from the point of the cone"><figcaption>From the tip</figcaption></figure><figure><img loading="lazy" src="spindrift/rear.webp" alt="Looking through the cloud towards the back of the cone"><figcaption>Through the cloud</figcaption></figure></div>
 <img loading="lazy" src="spindrift/rim.webp" alt="The edge of each wake in raking light">
 </details>
 <section id="breach">
 <b>02 &nbsp; / &nbsp; Full scale</b>
-<div class="lead"><h2>At the mouth of the dune</h2><p>The grains take their own ballistic paths. Only the fine dust follows the cone. A low camera puts both kinds of motion against the sky.</p></div>
-<div class="stage"><img src="tumult/arc.webp" loading="lazy" alt="Four dust studies at the instant the animal rises">
+<div class="lead"><h2>At the mouth of the dune</h2><p>The grains now tell the dust where to form. Between six and twelve metres up, their median distance from the vent at 3.37 seconds is 22.2 metres. The dust moved from 13.6 to 23.7 metres.</p></div>
+<div class="stage"><img src="lift/arc.webp" loading="lazy" alt="Four dust studies at the instant the animal rises">
 <div class="labels"><span>01 &nbsp; Fibre</span><span>02 &nbsp; Roll</span><span>03 &nbsp; Pockets</span><span>04 &nbsp; Combined</span></div></div>
+<details><summary>Before &amp; after &nbsp; / &nbsp; 2.35 seconds</summary>
+<div class="pair">
+<figure><img loading="lazy" src="tumult/arc.webp" alt="Loose ring of dust above the left of the spray"><figcaption>Before. In the top right panel a curl breaks free of the left edge of the spray. The near side leaves a grey streak on the neck.</figcaption></figure>
+<figure><img loading="lazy" src="lift/arc.webp" alt="Grains and dust rise together in each view"><figcaption>After. All four use the measured spray as their source. The detached curl disappears, but the rolls get harder to read against the sky.</figcaption></figure>
+</div></details>
+<details><summary>Behind the rising curtain</summary><img src="airstream/back.webp" loading="lazy" alt="The far side of the head bending through a bright curtain"></details>
+<details><summary>From high above</summary><img src="airstream/aerial.webp" loading="lazy" alt="The open mouth surrounded by a ring of dust"></details>
 <details><summary>At the shoulder &nbsp; / &nbsp; The earliest spray</summary><img src="tumult/rise.webp" loading="lazy" alt="The face first breaks through the sand in four variations"></details>
 <details><summary>Closer to the bank</summary><img src="tumult/close.webp" loading="lazy" alt="Low view of the rolling sand curtain"></details>
 </section>
@@ -75,9 +88,9 @@ details img{margin-top:1rem}
 </div>
 <details><summary>How the illusion works</summary>
 <p>Each method maps a point in the cloud back to a moving sheet. Loft samples that sheet in a 160 × 160 × 128 grid. One pass measures the light that gets through from the side, another measures the fill from above. The camera integrates both through the volume until it reaches a surface.</p>
-<p>The dust is an art-directed volume. It can show parallax and cast shadows through itself. It has no pressure solve or mass conservation. It stays separate from the measured sand in the bed.</p>
+<p>The dust is an art-directed volume. It can show parallax and cast shadows through itself. It has no pressure solve or mass conservation. The desert version spreads the measured airborne mass over neighbouring cells. A local warp breaks that envelope into streamers. Sending light through it again keeps their shadows in place as the camera moves.</p>
 </details>
-<div class="links"><a data-local href="spindrift/trail.html">Cone exposures</a><a data-local href="tumult/trail.html">Desert exposures</a><a data-local href="resistance/trail.html">Weight on sand</a><a data-local href="Four-Prints.zip">Four prints</a></div>
+<div class="links"><a data-local href="spindrift/trail.html">Cone exposures</a><a data-local href="tumult/trail.html">First desert pass</a><a data-local href="lift/trail.html">Matched to grains</a><a data-local href="airstream/trail.html">Low sun</a><a data-local href="flow-lab/advected/support.csv">Dust measurements</a><a data-local href="resistance/trail.html">Weight on sand</a><a data-local href="Four-Prints.zip">Four prints</a></div>
 </section>
 </main>
 <footer><a href="#cone">Back to the film ↑</a><a data-local href="trail.html">Complete trail ↗</a></footer>
