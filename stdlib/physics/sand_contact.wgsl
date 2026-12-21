@@ -26,3 +26,33 @@ fn escape_vector(p:vec3f,base:u32,count:u32,dh:f32,levels:u32,pad:f32,flat:bool)
     }
     return push;
 }
+
+// The supplied endpoint has entered every plane. The last crossing
+// of the frame-linearized gaps fixes both the time and the reaction.
+struct Entry { normal:vec3f, speed:f32, fraction:f32, face:u32 }
+fn support_gap(p:vec3f,start:u32,count:u32,dh:f32,levels:u32,pad:f32)->vec4f {
+    let h=clamp(p.y/dh,0.,f32(levels-1u));
+    let band=min(levels-2u,u32(h));
+    let a=contact_plane(start+band*count);
+    let b=contact_plane(start+(band+1u)*count);
+    let delta=b.w-a.w;
+    let slope=select(0.,delta/dh,p.y>0. && p.y<dh*f32(levels-1u));
+    let g=dot(a.xyz,p)-a.w-(h-f32(band))*delta-pad;
+    return vec4f(a.x,a.y-slope,a.z,g);
+}
+fn wall_entry(a:vec3f,b:vec3f,base:u32,count:u32,dh:f32,levels:u32,pad:f32,dt:f32,hz:f32)->Entry {
+    var result=Entry();
+    for(var i=0u;i<count;i++){
+        let prior=support_gap(a,base+i-count*levels,count,dh,levels,pad).w;
+        let last=support_gap(a,base+i,count,dh,levels,pad).w;
+        let outside=mix(last,prior,min(1.,dt*hz));
+        if outside<=0. {continue;}
+        let stop=support_gap(b,base+i,count,dh,levels,pad);
+        let total=outside-stop.w;
+        let norm2=dot(stop.xyz,stop.xyz);
+        if stop.w>=0. || norm2<=.001 || outside<result.fraction*total {continue;}
+        let inv=inverseSqrt(norm2);
+        result=Entry(stop.xyz*inv,total*inv/dt,outside/total,i);
+    }
+    return result;
+}

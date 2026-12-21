@@ -332,6 +332,9 @@ param sheet_turn: f = 0 in 0..1
 # How long a sheet carries the velocity of a blow from the shoulder.
 param sheet_push_s: f = 0 in 0..1.8
 fn surge() -> v4 { [sheet_lead,sheet_lift,sheet_turn,sheet_push_s] }
+# Peak normal restitution of the cracked crust on the moving wall.
+param sheet_bounce: f = 0 in 0..1
+fn rebound() -> v4 { [sheet_bounce,0,0,0] }
 # Portion of the curtain that breaks free and its terminal fall speed.
 param winnow: f = 0 in 0..1
 param settle_mps: f = 6.7 in 4..12
@@ -499,12 +502,12 @@ schedule Main {
       flex: flex,profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",dentition: dentition)
   }
   inertial_follow(3,313,24)
-  table(FlightStamp,row: Setting,capacity: 28)
+  table(FlightStamp,row: Setting,capacity: 29)
   table(LandingGrid,row: PrintRow,capacity: 961849)
   table(Flights,row: Ejection,capacity: 147456)
   pass wind_changed reads [FrameUniform] writes [FlightStamp] {
     dispatch("weather_key.wgsl","mark",1,pump: pump,roll: arch_motion,puncture: puncture,capture: capture_layer,intake: intake,stance: planting,sheet: sheet_launch,separation: separation,coating: coating,contact: contact_scale,domain: domain,weather: weather,rest: rest_pose,rig: rig,dive: dive,push: push,proportions: proportions,body: body,bands: bands,contour: contour,flex: flex,replacement: replacement,
-      stage: stage,valves: valves,form: build_form,character: character,wear: erosion,profiles: profiles,structure: structure,hood: hood,flight: flight,dentition: dentition,mixing: blend_beds,surge: surge)
+      stage: stage,valves: valves,form: build_form,character: character,wear: erosion,profiles: profiles,structure: structure,hood: hood,flight: flight,dentition: dentition,mixing: blend_beds,surge: surge,rebound: rebound)
   }
   pass empty_grid reads [FrameUniform,FlightStamp] writes [LandingGrid] {
     dispatch("clear_landings.wgsl","clear_landings",7515)
@@ -544,10 +547,11 @@ schedule Main {
   table(Enclosure,row: Setting,capacity: 148480)
   table(Backwash,row: Beam,capacity: 7077888)
   table(Blow,row: Setting,capacity: 49152)
+  table(Knock,row: Setting,capacity: 49152)
   pass rising_wall reads [FrameUniform,FlightStamp,RunoffSurface,Ends] writes [Enclosure] {
     dispatch("bound.wgsl","support",1160,directions: "../../stdlib/physics/sand_support.wgsl")
   }
-  pass catch_sheet reads [FrameUniform,FlightStamp,SandHistory,Enclosure] writes [Flights,LandingGrid,Backwash,Blow] {
+  pass catch_sheet reads [FrameUniform,FlightStamp,SandHistory,Enclosure] writes [Flights,LandingGrid,Backwash,Blow,Knock] {
     dispatch("break.wgsl","ricochet",384,phase: "phase.wgsl",planes: "../../stdlib/physics/sand_contact.wgsl",knots: "../../stdlib/physics/sand_knots.wgsl",
       noise: "../../stdlib/noise/value3.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",deposit: "deposit.wgsl",
       landing: "landing.wgsl",domain: domain,weather: weather,separation: separation,

@@ -4,9 +4,10 @@ struct Ejection { start:vec4f, velocity:vec4f, record:vec4f }
 @group(1) @binding(1) var<storage,read_write> LandingGrid:array<atomic<u32>>;
 @group(1) @binding(2) var<storage,read_write> Backwash:array<vec2u>;
 @group(1) @binding(3) var<storage,read_write> Blow:array<vec4f>;
-@group(1) @binding(4) var<storage,read> FlightStamp:array<vec4f>;
-@group(1) @binding(5) var<storage,read> SandHistory:array<vec2f>;
-@group(1) @binding(6) var<storage,read> Enclosure:array<vec4f>;
+@group(1) @binding(4) var<storage,read_write> Knock:array<vec4f>;
+@group(1) @binding(5) var<storage,read> FlightStamp:array<vec4f>;
+@group(1) @binding(6) var<storage,read> SandHistory:array<vec2f>;
+@group(1) @binding(7) var<storage,read> Enclosure:array<vec4f>;
 {{PHASE}}
 {{KNOTS}}
 {{NOISE}}
@@ -34,11 +35,18 @@ fn free_start(p:vec3f,tick:u32,t:f32)->vec3f {
 fn position(f:Ejection,wind:vec3f,split:vec2f,age:f32,q:vec3f)->vec3f {
     return sand_flight(f.start.xyz,f.velocity.xyz,age,wind,split)+q;
 }
+fn restitution(i:u32)->f32 {
+    let a=6.28318530718*(f32(i%384u)+.5)/384.;
+    let band=.51+.458*sin(a*13.+2.1*sin(3.*a)-4.9*f32(i/384u)/128.);
+    let hard=clamp(band+.192*(rnd(i+67271u)-.5),.18,1.);
+    return FlightStamp[28].x*mix(1.,hard,saturate(FlightStamp[19].z));
+}
 @compute @workgroup_size(128) fn ricochet(@builtin(global_invocation_id) id:vec3u){
     if FlightStamp[9].x<.5 {return;}
     let i=id.x;
     let delay=FlightStamp[27].w;
     Blow[i]=vec4f(0);
+    Knock[i]=vec4f(0);
     if delay<=0. || FlightStamp[9].y<.5 {return;}
     var f=Flights[i];
     let wind=vec3f({{WEATHER}}().x,0,{{WEATHER}}().y);
@@ -53,6 +61,8 @@ fn position(f:Ejection,wind:vec3f,split:vec2f,age:f32,q:vec3f)->vec3f {
     var q=vec3f(0);
     var slip=vec3f(0);
     var peak=0.;
+    var last=launch;
+    let e=restitution(i);
     var length_m=0.;
     var hits=0.;
     var landed=false;
@@ -66,9 +76,26 @@ fn position(f:Ejection,wind:vec3f,split:vec2f,age:f32,q:vec3f)->vec3f {
         let guess=q+slip*(delay*(1.-decay));
         let raw=position(f,wind,split,next,guess);
         var pos=raw;
+        var resolved=vec3f(0);
+        let base=1024u*(tick-24u);
         for(var b=0;b<3;b++){
-            let delta=escape_vector(pos,1024u*(tick-24u),128u,8.,8u,.19,false);
+            let delta=escape_vector(pos,base,128u,8.,8u,.19,false);
             if dot(delta,delta)<1.e-10 {break;}
+            if b==0 && e>0. && dt>1.e-6 {
+                let contact=wall_entry(last,pos,base,128u,8.,8u,.19,dt,24.);
+                if contact.speed>0. {
+                    let impulse=contact.normal*((1.+e)*contact.speed);
+                    let advance=impulse*((1.-contact.fraction)*dt);
+                    pos+=advance;
+                    // The fallback projects over an entire frame. Remove
+                    // its share where a time of impact was actually found.
+                    resolved=impulse-24.*advance;
+                    if hits==0. {
+                        Knock[i]=vec4f(t+age+dt*contact.fraction,contact.speed,e,f32(contact.face));
+                    }
+                    continue;
+                }
+            }
             pos+=delta*1.002;
         }
         let correction=pos-raw;
@@ -82,7 +109,7 @@ fn position(f:Ejection,wind:vec3f,split:vec2f,age:f32,q:vec3f)->vec3f {
         let p=position(f,wind,split,next,offset);
         // A birth just before the tick is still a single constraint.
         // Dividing its projection by the tiny remaining time is unstable.
-        let kicked=decay*slip+correction*24.;
+        let kicked=decay*slip+correction*24.+resolved;
         slip=kicked*min(1.,27./max(.001,length(kicked)));
         peak=max(peak,length(slip));
         length_m+=dist;
@@ -104,6 +131,7 @@ fn position(f:Ejection,wind:vec3f,split:vec2f,age:f32,q:vec3f)->vec3f {
             f.record.w=end.y-forecast(end.xz,t+hit);
             landed=true;
         }
+        last=p;
         q=offset;
         age=next;
     }

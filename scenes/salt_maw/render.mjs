@@ -49,6 +49,7 @@ const measurements=[]
 const results=jobs.map((j,i)=>{
   const live={...defaults,...(['clay','column','comb','clay8'].includes(name)?{channel:1}:{}),...j.live}
   for(const key of Object.keys(live)) if(!(key in defaults)) throw Error('Unknown live control '+key)
+  if(live.sheet_bounce>0&&live.sheet_push_s<=0)throw Error('A rebounding crust needs a positive sheet_push_s in '+name)
   if(live.mineral_depth>0&&live.row_depth<0)throw Error('Transmitted enamel needs seated plates. Set row_depth to a nonnegative distance in '+name)
   if((live.cusp>=0||live.renewal>0)&&live.row_depth<0)throw Error('A cut or renewing crown needs a seated plate in '+name)
   if(live.tooth_sweep&&live.cusp<0)throw Error('A swept tooth needs a nonnegative cusp in '+name)

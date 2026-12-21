@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import {tables} from './tables.mjs'
 import {forecast} from './bank.mjs'
 import {split,offset} from './ballistic.mjs'
-const {read,report,same,shot}=tables('wallproof')
+const {read,report,same,shot}=tables(process.argv[2]||'wallproof')
 const {floor,min,max,hypot,abs,ceil,fround}=Math
 const F=49152
 const f=read('Ledger','Flights'),old=read('Free','Flights'),blow=read('Ledger','Blow')

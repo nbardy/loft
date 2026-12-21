@@ -2210,3 +2210,31 @@ plan('lateral',air86.flatMap(t=>[0,.54,1.372].map(sheet_push_s=>[t+' s   /   '+s
 plan('glare',[-2.613,-1.852,-1.167,-.291,.324,1.369,1.764,2.682].flatMap(yaw=>[1.867,2.114,2.347,2.634,3.074].map(t=>[
  t+' s   /   '+Math.round(yaw*57.296)+' deg',{...carried86,...arc84(t),yaw,altitude:.204,eye_m:8.36,tripod_m:4.37,
  sun:Math.atan2(Math.sin(yaw+.469),Math.cos(yaw+.469))},t])),'882x522')
+
+const kick87={...drive86,sheet_bounce:.816}
+const crest87={...carried86,...kick87}
+logTables('strikeproof',{...shadow86,...kick87},[
+ ['Free',{sheet_push_s:0,sheet_bounce:0},1.99,'Flights'],
+ ['Ledger',{},2.091,'Flights Enclosure SandHistory Backwash Blow Knock LandingGrid AirGrains'],
+ ['Sun',{sun:-2.131},2.091,'Flights AirGrains'],
+ ['Loose',{curtain:.41,drainage:0,sheet_lead:0,sheet_lift:0,sheet_turn:0},2.66,'Flights Blow LandingGrid'],
+ ['Late',{},4.146,'Flights AirGrains LandingGrid'],
+ ['Damped',{sheet_bounce:0},2.08,'Flights Knock'],
+ ['Repeat',{},2.538,'Flights LandingGrid Knock']
+],'274x178')
+screen85('freeproof',kick87,[40.5,42,45.5,48,50.5,52,54.5,56,59.5,63,68.5,73,79.5,85,97.5,111.5])
+const flare87=[0,.15,.4,.63,.816,1]
+const incidence87=(t,yaw)=>({...crest87,...arc84(t),yaw,altitude:.204,eye_m:8.36,tripod_m:4.37,
+ sun:Math.atan2(Math.sin(yaw+.469),Math.cos(yaw+.469))})
+plan('springback',air86.flatMap(t=>flare87.map(sheet_bounce=>[
+ t+' s   /   '+sheet_bounce,{...incidence87(t,-1.167),sheet_bounce},t])),'847x502')
+plan('sail',air86.flatMap(t=>[0,.4,.816].map(sheet_bounce=>[
+ t+' s   /   '+sheet_bounce,{...incidence87(t,.324),sheet_bounce},t])),'1094x664')
+const impact87={dust_path_m:94,dust_height_m:1.93,ejecta:1.26,grain_depth:1.431,grain_mm:9.81,
+ shutter:.0154,opacity:1.741,carry:.252,stock:8}
+const beat87=[1.843,1.976,2.173,2.375,2.628,2.926]
+plan('unfurling',beat87.flatMap(t=>[.11,.337,.565,.816,1.026,1.39].map(sheet_push_s=>[
+ t+' s   /   '+sheet_push_s+' s',{...incidence87(t,1.986),...impact87,sheet_push_s},t])),'796x532')
+plan('landfall',[-2.473,-1.84,-1.25,-.643,.022,.473,1.625,2.143].flatMap(yaw=>beat87.map(t=>[
+ t+' s   /   '+Math.round(57.296*yaw)+' deg',{...incidence87(t,yaw),...impact87,
+ stock:12,sheet_push_s:.945,exposure:.036,grain:.481,ejecta:1.27},t])),'825x516')

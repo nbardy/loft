@@ -3,7 +3,7 @@ function hash(i){
  x=Math.imul(x^(x>>>15),0x846ca68b)
  return (x^(x>>>16))>>>0
 }
-const rand=i=>(hash(i)>>>8)/16777216
+export const rand=i=>(hash(i)>>>8)/16777216
 export function split(i,v,p){
  const key=hash(i+11723),tau=(.881+.238*rand(key))*p.settle_mps/9.81
  return [tau*(.057+.837*rand(key+1))*(.55+.45*Math.min(1,16/Math.max(.1,v))),tau]
