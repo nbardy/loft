@@ -93,7 +93,14 @@ def compose(plan, ledger, hit):
     loose=(.68*air(51,115)+.22*air(196,722))*pulse(crack,.023,.49)
     body=pan(loose,p)
     impacts=((crack,.64,.51),(onset,1.46,.75),(onset+.39,.53,.38),(beat(7.92),.51,.59))
-    if plan["live"].get("jump.drag_s",0)>0:
+    if plan["live"]["action"]==6:
+        # The already turning ridge sweeps both banks. Air and grains
+        # carry the motion through the entry without a motor start.
+        angle=read(ledger["roll"],.008)
+        impacts=((crack,.46,.42),(onset,.53,.24))
+        rush=gate(crack-.39,crack+.15,beat(hit+6.5),beat(hit+8.))
+        body+=pan(rush*(.18*air(51,188)+.084*air(260,1180)),p)
+    elif plan["live"].get("jump.drag_s",0)>0:
         # Carry the incoming hiss through the cut. No second ignition.
         speed=read(np.gradient(ledger["station"],ledger["t"]),.075)
         rush=np.clip(speed/27.,0.,1.)*gate(onset-.83,onset-.017,onset+.39,onset+2.)
@@ -112,6 +119,8 @@ def compose(plan, ledger, hit):
     th=abs(round(plan["live"]["screw.starts"]))*angle
     rib=(.5+.5*np.cos(th+.24*np.sin(angle)))**3
     weight=np.sqrt(np.maximum(0.,torque)/690.)*(1-mix.ramp(43.,71.,cut))
+    if plan["live"]["action"]==6:
+        weight=.52*np.minimum(1.3,flow)
     loaded=weight*(.71+.55*rib+.087*air(2,12))
     grind=(.34*air(26,64)+.192*air(65,176)+.073*air(139,391))*loaded
     shaft=pan(grind,.18*np.sin(angle)+.055)

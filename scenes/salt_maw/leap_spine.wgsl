@@ -84,9 +84,10 @@ var<workgroup> active_pose:u32;
     @builtin(workgroup_id) group:vec3u,@builtin(local_invocation_index) lane:u32) {
     let pose=group.x;
     if lane==0u {
-        active_pose=select(0u,1u,Rigging[1].x>4.5);
+        active_pose=u32(round(Rigging[1].x));
     }
-    if workgroupUniformLoad(&active_pose)==0u {return;}
+    let action=workgroupUniformLoad(&active_pose);
+    if action<5u {return;}
     let index=select(f32(pose)-1.,clamp(12.*clock::frame.eye.w,0.,312.),pose==0u);
     let j=min(311u,u32(index));
     let w=index-f32(j);
@@ -94,6 +95,26 @@ var<workgroup> active_pose:u32;
     let b=Crossing[j+1u];
     let curve=a.curve;
     let state=mix(a.socket,b.socket,w);
+    if action==6u {
+        // Material metres stay fixed from tail through nose. The 16 m
+        // beyond the collar remain available for the open valves.
+        let body=192.;
+        let side_sin=sin(state.y);
+        let side_cos=cos(state.y);
+        for(var m=lane;m<=320u;m+=128u){
+            let q=f32(m)*((body+16.)/320.);
+            let p=point(state.x-body+q,curve);
+            let centre=vec3f(p.xy+a.beat.zw,0.);
+            let side=vec3f(-p.w*side_sin,p.z*side_sin,side_cos);
+            BurrowSpine[321u*pose+m]=Station(vec4f(centre,q),vec4f(p.zw,0.,0.),vec4f(side,state.y));
+            if m==0u {
+                let reach=Rigging[1].y*(.47+.53*state.z);
+                BurrowSpine[100794u+pose]=Station(vec4f(body,state.z,state.w,state.x),
+                    vec4f(centre,curve.w-state.x),vec4f(0.,0.,0.,reach));
+            }
+        }
+        return;
+    }
     let fall=mix(a.beat.y,b.beat.y,w);
     let depth=mix(a.bearing.x,b.bearing.x,w);
     let s0=state.x-64.;

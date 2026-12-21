@@ -1,5 +1,5 @@
 # The high tongue. Render at 3.924 s for the portrait. Time 0 is the
-# unbroken dune. Actions 1–4 last 13 s. Action 5 runs for 26 s.
+# unbroken dune. Actions 1–4 last 13 s. Actions 5 and 6 run for 26 s.
 use stdlib::motion::inertia::{SpringTarget,inertial_follow}
 use stdlib::motion::burrow::{BurrowDrive,fitted_burrow,burrow_swing}
 use stdlib::lighting::panel_exchange::{DiffusePanel,panel_exchange}
@@ -233,14 +233,15 @@ fn stops() -> v4 { [pan,rise,sun,altitude] }
 fn mode() -> f { channel }
 
 # 0 is manual, 1 and 2 feed, 3 and 4 dive. Even takes include the camera.
-param action: f = 1 in 0..5
+# Take 6 drives the 192 m body at fixed arc speed. Lead sets rotation.
+param action: f = 1 in 0..6
 # Take 5 leaves an inclined face. Height, release speed, pitch and
 # aperture roll are independent of the second opening's power train.
 struct Jump {
   # Time constant of passive entry under drag. Zero restores the braced take.
   drag_s: f in 0..1.6 = 0,
   height_m: f in 22..40 = 31,
-  mps: f in 14.6..19.6 = 17.8,
+  mps: f in 14.6..25.2 = 17.8,
   pitch_rad: f in 0.3..0.76 = 0.6,
   roll: f in -6.3..6.3 = -2.04,
   air_rpm: f in 0..24 = 6.6,
@@ -267,7 +268,7 @@ param jump: Jump = Jump {
 fn spill() -> v4 { [jump.retain,jump.pocket_m,jump.percussion,jump.fan] }
 fn contact_grid() -> v4 {
   let d = domain()
-  [select(d.x,2.0,action>4.5),d.y,d.z,d.w]
+  select([select(d.x,2.0,action>4.5),d.y,d.z,d.w],[18.0,d.y,2.4,d.w],action>5.5)
 }
 fn entry_drag() -> f { jump.drag_s }
 fn cliff() -> v4 { [jump.height_m,jump.mps,jump.pitch_rad,jump.roll] }
@@ -643,7 +644,7 @@ fn vent_box(sec:f,wind:v4,sheet:f) -> v4 = wgsl(sec:f,wind:v4,sheet:f) -> v4 {
     return vec4f(centre.x-48.*dx,-8.,centre.y-40.*dx,dx);
 }
 fn outer_box(sec:f) -> v4 {
-    select(vent_box(sec,weather(),curtain),[-60.0,-8.0,-48.0,1.2],action>4.5)
+    select(select(vent_box(sec,weather(),curtain),[-60.0,-8.0,-48.0,1.2],action>4.5),[-58.0,-8.0,-66.0,1.65],action>5.5)
 }
 param exchange: f = 0.418 in 0..1
 param absorption: f = 0.85 in 0.29..2.9

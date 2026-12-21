@@ -58,12 +58,15 @@ def encode(folder, out):
     common=["ffmpeg","-hide_banner","-loglevel","error","-y","-threads","1","-filter_threads","1"]
     # Break prediction at edits. Otherwise the last frames of the close-up
     # borrow bright blocks of sky from the incoming wide view.
+    # Fast spinning silhouettes against sky can leave floating blocks in
+    # predicted frames. Keep single-shot motion studies frame-independent.
+    gop = "1" if len(cuts) == 1 else "120"
     boundaries=",".join(str(q["at"]) for q in cuts)
     run(*common,"-framerate",str(fps),"-i",seq/"%04d.png","-i",audio,
         "-map","0:v:0","-map","1:a:0","-c:v","libsvtav1","-crf","42","-preset","10",
         "-svtav1-params","lp=2:tune=0:enable-variance-boost=1:variance-boost-strength=3:variance-octile=4","-pix_fmt","yuv420p10le","-color_primaries","bt709",
         "-vf","scale=out_color_matrix=bt709:flags=accurate_rnd+full_chroma_int",
-        "-color_trc","bt709","-colorspace","bt709","-g","120","-force_key_frames",boundaries,"-c:a","aac","-b:a","256k",
+        "-color_trc","bt709","-colorspace","bt709","-g",gop,"-force_key_frames",boundaries,"-c:a","aac","-b:a","256k",
         "-ar","48000","-metadata","title="+plan["title"],"-movflags","+faststart",movie)
     probe=json.loads(subprocess.check_output(["ffprobe","-v","error","-show_streams","-show_format","-of","json",movie]))
     v,a=probe["streams"]

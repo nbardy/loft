@@ -69,6 +69,8 @@ def stats(port, p):
     sand = read(port, "SandPatch").reshape(313,48,64,2)[...,0]
     flights = read(port, "Flights").reshape(-1,12)
     spine = read(port, "BurrowSpine").reshape(-1,12)[:100794].reshape(314,321,12)
+    locked=p["action"]==6
+    spacing=.65 if locked else .25
     dl = np.linalg.norm(np.diff(spine[:, :, :3], axis=1), axis=2)
     hit = x[-1,16]
     # Count bank losses in the very same integer units that are
@@ -108,7 +110,7 @@ def stats(port, p):
         end_s=landing.max(initial=0.), peak_up_m3=np.max(-inventory)/4096,
         min_bed_m=sand.min(),max_bed_m=sand.max(), lost_units=np.abs(exact).max(),
         packet_error_m3=abs(mass.sum()-issue[-1]/4096), grid_error_m3=deposit_error,
-        chord_mm=1000*np.max(abs(dl-.25)),
+        chord_mm=1000*np.max(abs(dl-spacing)),
         z_push_m4s=throw[second,2].sum()/16)
     summary = {k:float(v) for k,v in summary.items()}
     # Test all samples, including the first partial substep. Negative
@@ -127,6 +129,28 @@ def stats(port, p):
         "no unpaid entry": np.all(feed[q<=hit]==0) and np.all((cut>=0)&(cut<=paid+.01)),
         "no super-feed": np.all(feed<=np.maximum(0.,lead*x[:,9])+.002),
     }
+    if locked:
+        # These are measured poses, including both buried ends. A
+        # monotone motor ledger alone cannot detect a stalled head.
+        step=x[1:,4]-x[:-1,4]
+        rpm=np.diff(x[:,5])*360/np.pi
+        lead_m=round(p["screw.starts"])*p["screw.pitch_m"]
+        expected=60*p["jump.mps"]/lead_m if lead_m and p["screw.height_m"] else 0.
+        links=spine[1:].astype("d")
+        sample_speed=12*np.linalg.norm(np.diff(links[:,:,:3],axis=0),axis=2)
+        turn=links[:,:,11]
+        summary.update(min_mps=float(12*min(step)),max_mps=float(12*max(step)),
+                       min_chord_mps=float(sample_speed.min()),max_chord_mps=float(sample_speed.max()),
+                       rpm=float(rpm.mean()),max_error_rpm=float(abs(rpm-expected).max()),
+                       body_m=float(links[0,-1,3]-16))
+        checks["fixed speed"]=max(abs(step*12-p["jump.mps"]))<.002
+        checks["all sections moving"]=np.max(abs(sample_speed-p["jump.mps"]))<.025
+        checks["pitch lock"]=summary["max_error_rpm"]<.01 and np.max(abs(turn-x[:,5,None]))<.0001
+        checks["length"]=abs(summary["body_m"]-192)<.001
+        checks["receiver reached"]=3.25<hit<8.55
+        checks["aperture"]=np.all((x[:,6]>=0)&(x[:,6]<=1))
+        if np.max(np.abs(read(port,"Shell",t=5.).reshape(-1,8)[:150721,:3]))>280:
+            raise ValueError("unbounded jaw deformation")
     if p.get("jump.drag_s",0)>0:
         # A spring can retreat even if the powered ledger is monotone.
         # Measure the actual leading station across the first two seconds.
@@ -153,7 +177,10 @@ def run(folder, p, quick):
                 "no transfer":{"jump.transfer":0}, "no pockets":{"jump.retain":0},
                 "no pulse":{"jump.percussion":0},
                 "optics":{"swirl":1-p["swirl"],"dust_coat":2.8-p["dust_coat"]}, "replay":{}}
-    if quick:
+    if p["action"]==6:
+        variants={"Fossil":{}, "right":variants["right"], "rings":variants["rings"],
+                  "long lead":{"screw.pitch_m":10.5},"replay":{}}
+    elif quick:
         variants = {k:variants[k] for k in ["Fossil","brake","reverse","replay"]}
     rows, failures = [], []
     with warm(folder, SCENE, "256x144") as port:
@@ -161,7 +188,7 @@ def run(folder, p, quick):
             m, checks, track, state = stats(port,p|overrides)
             if label=="Fossil":
                 ref = state
-                checks["nominal stroke"] = m["cut_10m"] > 0
+                if p["action"]!=6: checks["nominal stroke"] = m["cut_10m"] > 0
                 checks["nonzero spray on both banks"] = min(m["front_m3"],m["back_m3"])>0
             elif label in ("optics","replay"):
                 for a, b, name in zip(ref, state, ["Crossing","Issued","Slide","SandPatch","Flights","Shove","Sling"]):
@@ -175,7 +202,8 @@ def run(folder, p, quick):
             elif label=="no pulse":
                 checks["suppress pressure only"] = (p["jump.percussion"]==0 or m["pulse_m3"] < rows[0]["pulse_m3"])
             elif label=="right":
-                checks["opposite hand"] = m["turns_10"]*rows[0]["turns_10"]<0 and m["cut_10m"]>0
+                if p["action"]==6: checks["opposite hand"]=m["rpm"]*rows[0]["rpm"]<0
+                else: checks["opposite hand"] = m["turns_10"]*rows[0]["turns_10"]<0 and m["cut_10m"]>0
             name = label.lower().replace(" ","_")
             np.savetxt(folder/(name+".csv"), track, delimiter=",",fmt="%.7f",comments="",
                 header="t,station,roll,aperture,seat,cut,angle,mps,omega,thrust_MN,torque_MNm,motor_MJ,work_MJ,fall_fraction,swept_m3,east,lateral,lift,issued_m3,landed_m3,inventory_m3,bed_m3,min_m,max_m,normal_m,load_m,profile_m,max_MW")

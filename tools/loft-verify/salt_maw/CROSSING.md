@@ -92,3 +92,35 @@ The pages expect the existing atlas, including the archive boards, the earlier L
 uv run --offline --no-project python "$v/sheets.py" "$OUT" "$v/landing.json"
 agent-build --light --cpu-cores 1 uv run --offline --no-project python "$v/flight.py" "$OUT"
 ```
+
+## Slipstream
+
+[Screening room](../../../out/sandworm_atlas/slipstream.html) · [Wide camera](../../../scenes/salt_maw/slipstream.json) · [Two leads](../../../scenes/salt_maw/valves.json)
+
+Take 6 prescribes constant arc speed. The centre travels 2.10 m per simulation step and 1.05 m per film frame. The original left-handed lead is −14.4 m per turn, so the shaft rotates −26.25 degrees per film frame. The 10.5 m pitch comparison at the same speed gives −12 degrees per frame. Start count and pitch set the angle directly. The motor limits in the previous takes have no role here. Each point along the 192 m trunk follows the same path with a delay given by its distance behind the head divided by speed. Its spine spans 208 m including the extra 16 m for the open jaw.
+
+The trajectory has a parabolic shape and constant speed along it. It is an authored motion with one-way sand response. The head station and roll columns in fossil.csv describe the pose. The motor columns remain zero. Use the values under min_mps, max_mps and rpm in checks.json to check speed. The verification also measures chord speeds across all 321 spine nodes and rejects any reversal, drift from the lead or excessive jaw displacement.
+
+```sh
+export PATH="$PWD/target/lab:$PATH" OUT="$PWD/out/sandworm_atlas"
+s=scenes/salt_maw
+v=tools/loft-verify/salt_maw
+d="$OUT/glide"
+tools/gpu_lock.sh --gpu-util 48 --cpu-cores 1 uv run --offline --script "$v/crossing.py" "$s/slipstream.json" "$d/meter"
+tools/gpu_lock.sh --gpu-util 48 --cpu-cores 1 uv run --offline --no-project python "$v/negative.py" "$s/slipstream.json" "$OUT/tmp/glide2"
+tools/gpu_lock.sh --gpu-util 48 --cpu-cores 1 uv run --offline --no-project python "$v/negative.py" "$s/valves.json" "$OUT/tmp/glide4"
+agent-build --light --cpu-cores 2 uv run --offline --script "$v/crossing_sound.py" "$s/slipstream.json" "$d/meter" "$d"
+agent-build --light --cpu-cores 2 uv run --offline --no-project python "$v/screening.py" "$OUT/tmp/glide2" "$d"
+cp "$v/slipstream.html" "$OUT/"
+agent-build --light --cpu-cores 2 bash -ec '
+cd "$OUT"
+export MAGICK_THREAD_LIMIT=1
+magick montage tmp/glide4/{fossil,ribbon}-0052.png -tile 2x1 -geometry +0+0 -quality 95 glide/paired.webp
+ffmpeg -v error -y -threads 1 -framerate 24 -i tmp/glide4/fossil-%04d.png -threads 1 -framerate 24 -i tmp/glide4/ribbon-%04d.png -filter_complex_threads 1 -filter_complex "[0:v][1:v]hstack=inputs=2[film]" -map "[film]" -pix_fmt yuv420p10le -c:v libsvtav1 -preset 10 -crf 42 -svtav1-params lp=2:tune=0:enable-variance-boost=1:variance-boost-strength=3:variance-octile=4 -g 1 -movflags +faststart glide/paired.mp4 >checks/glide-pair.log 2>&1
+ffmpeg -v error -threads 1 -xerror -i glide/paired.mp4 -f null -
+ffprobe -v error -show_entries stream=duration,nb_frames glide/paired.mp4
+magick tmp/glide2/cross-0054.png -quality 95 glide/breach.webp
+magick montage tmp/glide2/cross-0{028,048,089,119,133,183,252,302}.png -tile 4x2 -geometry 590x+1+1 -background "#110f15" -quality 95 glide/flow.webp'
+```
+
+The three-camera contact sheet at glide/mouth.webp is an archived study.

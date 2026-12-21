@@ -27,10 +27,12 @@ struct Station { origin:vec4f, axis:vec4f, across:vec4f }
     let tick=i/321u;
     let t=dune::feel_time(tick);
     let elapsed=t-2.4;
-    let s=path::arc(vx*elapsed,b,k);
+    let locked=Rigging[1].x>5.5;
+    let s=select(path::arc(vx*elapsed,b,k),profile.y*elapsed,locked);
     let q=.25*f32(i%321u);
     let omega=dune::coast(Rigging[4].z,Rigging[6],Rigging[9].x);
-    let roll=profile.w+omega*(elapsed-vy/9.81);
+    let roll=profile.w+select(omega*(elapsed-vy/9.81),
+        dune::thread_roll(Rigging[4],s-path::arc(b/k,b,k)),locked);
     let p=path::sample_arc(max(0.,s+q-64.),b,k);
     let up=vec3f(-p.w,p.z,0.);
     let side=sin(roll)*up+vec3f(0.,0.,cos(roll));

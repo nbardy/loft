@@ -123,6 +123,21 @@ fn engagement(angle:f32,shaft:f32,drop:f32,rest:f32,curve:vec4f,origin:vec2f,h:f
     let exit_s=2.4;
     let impact=first_touch();
     let strike=impact.x;
+    if Rigging[1].x>5.5 {
+        // Prescribed motion: the sand reacts to the moving hull, never
+        // changes its clock. Leave powered work and settlement at zero.
+        let apex_m=path::arc(b/k,b,k);
+        let cross_section=3.14159265*7.8*7.8;
+        for(var tick=0u;tick<313u;tick++){
+            let t=f32(tick)/12.;
+            let distance_m=v*(t-exit_s);
+            let phase=profile.w+face::thread_roll(shell,distance_m-apex_m);
+            let pose=vec4f(distance_m,phase,face::gape(distance_m,extent),max(0.,v*(t-strike)));
+            Crossing[tick]=LeapState(vec4f(b,k,span,extent),pose,vec4f(0.),vec4f(0.),
+                vec4f(strike,0.,x0,y0),vec4f(0.),vec4f(impact.yz,min(v,impact.w),950.*cross_section*.615*7.8),sleeve);
+        }
+        return;
+    }
     let initial_end=path::arc(vx*(strike-exit_s),b,k);
     let pin=max(0.,64.-initial_end);
     var release=27.;
