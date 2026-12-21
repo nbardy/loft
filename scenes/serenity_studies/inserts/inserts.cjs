@@ -150,16 +150,21 @@ function lamps(shot,f,theta) {
 function cockpitState(shot,f) {
   const t=throttleOf(shot), b=shot.beats, size=shot.hand.size
   const theta=lever(shot,f)
-  const axis=[0,Math.cos(theta),Math.sin(theta)], ahead=[0,-Math.sin(theta),Math.cos(theta)]
+  const axis=[0,Math.cos(theta),Math.sin(theta)]
+  // The knurled bar turns in the fingers. Only the grip *position* follows
+  // the full 95° throw. The palm rolls 20° about the same crossbar instead.
+  const watch=shot.set==='watch'
+  const roll=watch ? .21*theta-.13 : theta
+  const up=[0,Math.cos(roll),Math.sin(roll)], ahead=[0,-Math.sin(roll),Math.cos(roll)]
   const hold=add(add(parts.pivot,mul(axis,t.length)),[-.45*t.grip,0,0])
-  let centre=add(add(hold,mul(axis,.0045+.05*size)),mul(ahead,-.13*size))
-  let normal=mul(axis,-1), fingers=ahead
+  let centre=add(add(hold,mul(up,.0045+.05*size)),mul(ahead,-.13*size))
+  let normal=mul(up,-1), fingers=ahead
   const [r0,r1]=b.reach, x=clamp01((f-r0)/(r1-r0)), e=1-(1-x)**3
   centre=add(centre,mul(shot.hand.from,size*(1-e)))
   normal=unit(add(mul(normal,e),mul(unit([.3,-.5,.8]),1-e)))
   fingers=unit(add(mul(fingers,e),mul(unit([0,.55,.85]),1-e)))
   const past=clamp01((f-b.yank[1])/3)
-  centre=add(centre,mul([0,-1,-.4],.14*size*(1-(1-past)**2)))
+  centre=add(centre,mul([0,-1,-.4],(watch ? .012 : .14)*size*(1-(1-past)**2)))
   const curl=.25+.55*e+.45*smooth((f-b.grip[0])/(b.grip[1]-b.grip[0]))+.1*smooth((f-b.wind[0])/(b.wind[1]-b.wind[0]))
   const opacity=smooth((f-r0)/(.45*(r1-r0)))*(1+.8*Math.exp(-Math.max(0,f-b.yank[0])/3)*(f>=b.yank[0]))
   const [g0,g1,g2,g3]=b.glow
@@ -240,7 +245,7 @@ const kinds={
 const graphs={
   fitted:{file:'scenes/serenity_studies/inserts/fitted.loft',rows:18,sources:[]},
   extras:{file:'scenes/serenity_studies/inserts/extras.loft',rows:34,
-    sources:['extras.loft','extras_scene.loft','cabin-mesh.wgsl','extras-surface.wgsl','extras-place.wgsl','extras-depth.wgsl','pipe-embers.wgsl','sky-cockpit.wgsl',
+    sources:['extras.loft','extras_scene.loft','cabin-mesh.wgsl','extras-surface.wgsl','extras-place.wgsl','extras-depth.wgsl','pipe-embers.wgsl','ricochet.wgsl','sky-cockpit.wgsl',
       'no-plume.wgsl','parts.js','extras.cjs','../baseline/limb.wgsl','../planet/planet-study.wgsl','../stars/variants.js',
       '../../../stdlib/planet/continuum_surface.wgsl',
       '../../../stdlib/planet/clouds_volumetric.wgsl',
@@ -346,7 +351,11 @@ function runJobs(jobs,label) {
   }
 }
 function batch(file) {
-  const list=JSON.parse(fs.readFileSync(file)), t0=Date.now()
+  // A parallel shot may have published cache keys while this batch
+  // waited for the GPU. Time only the frames we actually render.
+  const list=JSON.parse(fs.readFileSync(file)).filter(j=>!fs.existsSync(j.png))
+  if(!list.length)return
+  const t0=Date.now()
   for(const [i,j] of list.entries()){
     const t=Date.now(); renderJob(j)
     console.log(`frame ${i+1}/${list.length} ${((Date.now()-t)/1000).toFixed(2)} s`)

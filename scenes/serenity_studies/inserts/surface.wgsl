@@ -271,7 +271,22 @@ fn switchShadow(p:vec3f,bulb:vec3f,side:f32)->f32 {
     return .18+.82*smoothstep(1.65-blur,1.65+blur,d);
 }
 
-fn watchLight(a:Alloy,v:vec3f,p:vec3f,ao:f32,code:f32)->vec3f {
+// Distances to the folded channel in nose() and stanchion(). A vertical
+// conduit shadows its seat, the three cleats shadow the conduit, and the
+// corrugation creases stay dark even at subpixel projected widths.
+fn watchCrevice(x:f32,y:f32)->f32 {
+    let height=y-.383;
+    let t=height/.227;
+    let cleat=.227*min(abs(t-.16),min(abs(t-.46),abs(t-.86)));
+    let rail=1.-smoothstep(.0028,.007,abs(x-.035));
+    let bracket=(1.-smoothstep(.0015,.006,cleat))*(1.-smoothstep(.004,.011,abs(x-.036)));
+    let lip=1.-smoothstep(.0005,.0045,abs(x-.020));
+    let pitch=abs(fract(38.*t)-.5);
+    let groove=(1.-smoothstep(.04,.31,pitch))*(1.-smoothstep(.018,.021,x));
+    return (1.-.53*rail)*(1.-.68*bracket)*(1.-.59*lip)*(1.-.48*groove);
+}
+
+fn watchLight(a:Alloy,v:vec3f,p:vec3f,ao:f32,code:f32,pixel:vec2f)->vec3f {
     let n=a.normal;
     // Local cabin and switch-bank origins mirror shop() in set.js.
     let cabin=p-vec3f(.172,0.,0.);
@@ -337,6 +352,35 @@ fn watchLight(a:Alloy,v:vec3f,p:vec3f,ao:f32,code:f32)->vec3f {
     c+=stem*metalStrip(a,v,normalize(vec3f(.42,-.74,-.52)),vec3f(1.27,1.69,2.01),
         vec3f(1.,0.,0.),.54,.12);
     c+=stem*a.base*vec3f(.31,.43,.54)*(.36+.64*sat(-n.y));
+    // Limit the angular window solution to the actual raked windscreen.
+    // Use the fixed aisle perspective for diffuse fill and the camera ray
+    // for the narrow grazing response, so a dolly never moves the fill.
+    let x=abs(cabin.x);
+    let sillY=p.y-.383+.113*x;
+    let rake=p.z-2.268+.899*(p.y-.383)+.451*x;
+    let frame=1.-smoothstep(.034,.057,abs(rake));
+    let foot=1.-smoothstep(.019,.036,abs(sillY));
+    let post=1.-smoothstep(.044,.055,x);
+    let mask=frame*max(post,foot)*(1.-smoothstep(.26,.29,x))*smoothstep(.348,.37,p.y);
+    var veil=vec3f(0.);
+    if mask>0. {
+        let fill=watchHorizon(normalize(cabin-vec3f(0.,.488,1.451)));
+        let rim=watchHorizon(-v);
+        let corner=mix(1.,.15+.85*smoothstep(.035,.098,x),foot);
+        let cavity=mix(1.,watchCrevice(x,p.y),post)*corner;
+        // The sill sees the planet through the lip of the weatherstrip.
+        // Its old mirror finish reflected the whole orbital strip at once.
+        let sillTop=foot*smoothstep(.18,.8,n.y);
+        let pane=normalize(vec3f(side*.62,-.39,.68));
+        let exposed=.42+.58*sat(dot(n,pane));
+        let body=.085+fill.x*(.43+.54*exposed)+.12*fill.y;
+        let roll=pow(1.-sat(dot(n,v)),3.);
+        let tint=vec3f(.011,.035,.069)*rim.x+vec3f(.009,.046,.029)*rim.y;
+        let edge=(.08+.92*roll)*select(1.,.14,code==126.);
+        let diffuse=c*body*(1.-.83*sillTop);
+        c=mix(c,(diffuse+edge*tint)*cavity,mask);
+        veil=mask*watchVeil(pixel);
+    }
     // Treat the flash as emission from the actual rex material. A depth
     // box also lit the rubber under its feet and erased the silhouette.
     let toy=code==158. || code==159. || code==166.;
@@ -361,14 +405,14 @@ fn watchLight(a:Alloy,v:vec3f,p:vec3f,ao:f32,code:f32)->vec3f {
     c+=flash*cabinDisc(a,v,vec3f(-.041,.409,2.003)-p,.012,vec3f(0.,0.,-1.),vec3f(6.8,2.0,.22));
     c+=flash*cabinDisc(a,v,start+vec3f(0.,0.,.0566)-p,.006,vec3f(0.,1.,0.),vec3f(30.,3.2,.55));
     let emission=select(0.,spark*(.77+1.48*pow(1.-sat(dot(n,v)),2.)),rex);
-    return c*occlusion+ghost*emission;
+    return c*occlusion+ghost*emission+veil;
 }
 
 // The freestanding set has no hull light bake. Lit for dramatic chiaroscuro:
 // deep moody bulkhead shadows, crisp cool orbital earthshine rims from the
 // forward windscreen, whisper of warm golden city-light under-bounce, focused
 // tungsten gooseneck pools, CRT/gauge practical spill, and cyan ghost bounce.
-fn bridgeLight(stock:Alloy,v:vec3f,p:vec3f,ao:f32,code:f32)->vec3f {
+fn bridgeLight(stock:Alloy,v:vec3f,p:vec3f,ao:f32,code:f32,pixel:vec2f)->vec3f {
     var a=stock;
     let n0=a.normal;
     // Material patina and specular hierarchy scoped strictly to the bridge set.
@@ -406,7 +450,13 @@ fn bridgeLight(stock:Alloy,v:vec3f,p:vec3f,ao:f32,code:f32)->vec3f {
         a.rough=clamp(a.rough*.68,.12,.32);
     }
 
-    if (u32(Lens[11].x)&16u)!=0u {return watchLight(a,v,p,ao,code);}
+    if (u32(Lens[11].x)&16u)!=0u {
+        let x=abs(p.x-.172);
+        if p.z>2.10 && abs(p.y-.383+.113*x)<.035 {
+            a.rough=max(a.rough,.48+.14*lsNoise(p*158.));
+        }
+        return watchLight(a,v,p,ao,code,pixel);
+    }
     let side=select(-1.,1.,p.x>0.);
     let n=a.normal;
     let nv=sat(dot(n,v));
@@ -663,7 +713,7 @@ fn shade(i: Varying) -> vec4f {
     }
 
     let ao = contact(P,i.clip.xy,gn);
-    if bridge && !pane {return vec4f(bridgeLight(a,v,P,ao,code),1.);}
+    if bridge && !pane {return vec4f(bridgeLight(a,v,P,ao,code,i.clip.xy),1.);}
     let ambientAccess = a.occlusion*ao;
     let n = a.normal;
     let nv = sat(dot(n,v));
@@ -735,11 +785,24 @@ fn shade(i: Varying) -> vec4f {
                 let graze=pow(1.-nv,3.6);
                 let inner=(warmRefl+crtRefl)*(.14+.86*graze)*.26;
                 if watch {
-                    // A little silicate dust collects near the lower seal.
-                    let seal=smoothstep(.77,1.,max(abs(chart.x),abs(chart.y)));
-                    let dust=(.12+.88*seal*seal)*lsNoise(P*793.);
-                    seen+=vec3f(.026,.039,.049)*dust;
-                    transmit*=1.-.048*dust;
+                    // Distance in pane units, not normalized UVs. Dust
+                    // blooms over 32 mm from the gasket into clear glass.
+                    let x=abs(P.x-.172);
+                    let sillGap=P.y-.405+.113*x;
+                    let topGap=.591-.085*x-P.y;
+                    let outer=.251+.61*(P.y-.353)-x;
+                    let gap=min(min(sillGap,topGap),min(x-.048,outer));
+                    let band=(1.-smoothstep(.001,.033,gap))*smoothstep(-.025,.004,outer);
+                    let grit=.38+.39*lsNoise(P*183.)+.23*lsNoise(P*865.);
+                    let dust=band*grit;
+                    let limb=watchHorizon(-v);
+                    let earth=vec3f(.016,.044,.079)*limb.x+vec3f(.013,.049,.028)*limb.y;
+                    let lamp=Lens[17].xyz-P;
+                    let warm=vec3f(.016,.007,.002)/(1.+dot(lamp,lamp)/.039);
+                    // Longer paths through the ground laminate at grazing incidence.
+                    let scatter=dust*(.45+.55*(1.-nv));
+                    seen+=scatter*(earth+warm)+vec3f(.002,.003,.004)*grit;
+                    transmit*=1.-.135*scatter;
                 }
                 seen+=inner;
                 transmit=max(.90,transmit-dot(inner,vec3f(.33))*.22);

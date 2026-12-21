@@ -74,8 +74,11 @@ fn handLocal(q:vec3f,curl:f32,wrist:vec3f)->f32 {
     // Wrist and a forearm that the shading fades out.
     if watch {
         let joint=vec3f(0.,-.24,.005);
-        d=smin(d,capsule(q,vec3f(0.,-.10,.007),joint,.074,.079),.05);
-        d=smin(d,capsule(q,joint,joint+wrist,.079,.141),.04);
+        // The carpus flares into the heel. Share its tangent with the
+        // distal forearm so there is no hinge in the luminous silhouette.
+        let carpus=joint+.115*wrist;
+        d=smin(d,capsule(q,vec3f(0.,-.105,.007),carpus,.093,.089),.054);
+        d=smin(d,capsule(q,carpus,joint+wrist,.089,.143),.052);
     } else {
         d=smin(d,capsule(q,vec3f(0.,-.16,-.01),vec3f(0.,-1.25,-.06),.085,.12),.05);
     }
@@ -89,10 +92,15 @@ fn handFrame()->HandFrame {
     let n=normalize(n0-f*dot(n0,f));
     // x points to the thumb: a right hand, palm down, fingers ahead.
     let s=cross(f,n);
-    // The wrist flexes as the grip turns. A rigid extension of the hand
-    // used to point above the throttle during the hold, then straight down.
-    let arm=normalize(vec3f(-.134,.388,1.89)-Lens[13].xyz);
-    return HandFrame(Lens[13].xyz,s,f,n,Lens[14].w,Lens[13].w,arm*mat3x3f(s,f,n));
+    // Aim toward the seated elbow in the moving palm frame. The old
+    // world-space tether bent almost square at wind-up. Saturate the
+    // lateral slope smoothly at tan(20°), including during the reach.
+    let elbow=vec3f(-.134,.388,1.89)-Lens[13].xyz;
+    let lateral=vec2f(dot(elbow,s),dot(elbow,n));
+    let reach=max(.015,-dot(elbow,f));
+    let lean=lateral*inverseSqrt(reach*reach+7.55*dot(lateral,lateral));
+    let arm=normalize(vec3f(lean.x,-1.,lean.y));
+    return HandFrame(Lens[13].xyz,s,f,n,Lens[14].w,Lens[13].w,arm);
 }
 fn toHand(h:HandFrame,p:vec3f)->vec3f {
     let d=(p-h.c)/h.size;
