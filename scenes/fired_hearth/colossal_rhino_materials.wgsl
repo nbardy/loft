@@ -183,7 +183,7 @@ fn rhinoSurface(p:vec3f,rd:vec3f,baseNormal:vec3f,l:vec3f,id:f32,pitch:f32,ao:f3
         let ground=earthLight(p,mappedSun(vec3f(p.x,0,p.z),vec3f(0,1,0),9.),cfg.x);
         color=mix(ground,color,smoothstep(.0,.075,p.y));
     }
-    return dustLight(color,localEye(),rd,l,length(localEye()-p),cfg);
+    return {{AIR_FN}}(color,localEye(),rd,l,length(localEye()-p),cfg);
 }
 fn background(ro:vec3f,rd:vec3f,l:vec3f,uv:vec2f)->vec3f {
     let cfg=lightSettings();
@@ -196,7 +196,7 @@ fn background(ro:vec3f,rd:vec3f,l:vec3f,uv:vec2f)->vec3f {
         let sun=mappedSun(p,vec3f(0,1,0),9.);
         col=mix(earthLight(p,sun,cfg.x),air,smoothstep(28.,80.,t));
     }
-    return dustLight(col,ro,rd,l,t,cfg);
+    return {{AIR_FN}}(col,ro,rd,l,t,cfg);
 }
 
 // Sample the same posed field twice so the hit tolerance cancels. Keep

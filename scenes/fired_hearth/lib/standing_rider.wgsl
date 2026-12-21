@@ -27,7 +27,7 @@ fn ridingPose()->Ride {
     let sink=.5+.5*cos(2.*wave-.78);
     let pull=rideControls().x*(.54+.46*sink);
     let weight=vec3f(.047+.117*pull+.021*sin(wave-.77),.936-.078*sink,-.012-.036*pull);
-    let up=normalize(vec3f(.092+.382*pull,1.,-.063-.603*pull));
+    let up=normalize(vec3f(.099+.403*pull,1.,-.127-.776*pull));
     let across=normalize(cross(up,vec3f(.19+.09*pull,0,1)));
     let front=cross(across,up);
     let gaze=normalize(vec3f(.38+.092*sin(wave-.51),-.175+.038*cos(2.*wave-1.),1.));
@@ -42,7 +42,7 @@ fn faceChart(q:vec3f,k:Ride)->vec3f {
 fn foothold(side:f32)->vec3f {
     return vec3f(.335*side,.072,select(-.475,.414,side>0.));
 }
-fn justInside(p:vec3f,a:vec3f,b:vec3f)->vec2f {
+fn segmentCoordinates(p:vec3f,a:vec3f,b:vec3f)->vec2f {
     let chord=b-a;
     let u=dot(p-a,chord)/dot(chord,chord);
     return vec2f(length(p-a-u*chord),u);
@@ -64,7 +64,7 @@ fn plantedLeg(p:vec3f,k:Ride,side:f32,base:vec2f)->vec2f {
         let paw=plantedPaw(boot,.047);
         h=addPart(h,paw.x,paw.y);
     } else {h.x=min(h.x,footBound);}
-    let leg=justInside(p,ankle,knee);
+    let leg=segmentCoordinates(p,ankle,knee);
     let u=leg.y;
     let striation=sin(49.*u+15.*p.z+1.2*sin(17.*p.x+15.*u));
     let r=mix(.073,.101,smoothstep(.08,.77,u));
@@ -110,8 +110,8 @@ fn rideTorso(p:vec3f,k:Ride,base:vec2f)->vec2f {
     // Split the tassets above each hip so neither thigh fights a rigid skirt.
     let hip=p-k.pelvis;
     let skirt=length(hip.xz*vec2f(.772,1.))-.204+.19*hip.y;
-    let split=max(.078-abs(hip.x),-hip.z);
-    let hem=max(abs(hip.y+.049)-.193,split);
+    let split=max(.099-abs(hip.x),-hip.z-.016);
+    let hem=max(abs(hip.y+.023)-.157,split);
     let fold=fract((hip.y+.25+.087*hip.x)/.065);
     h=addPart(h,max(skirt,hem),6.);
     h=addPart(h,max(skirt-.012+.009*fold,max(hem+.018,abs(hip.x)-.304)),7.);
@@ -134,7 +134,7 @@ fn badgeFrame(k:Ride,side:f32)->mat3x3f {
 fn reinArm(p:vec3f,k:Ride,side:f32,base:vec2f)->vec2f {
     let near=side>0.;
     let shoulder=shoulderOn(k,side);
-    let handDir=select(vec3f(-.29,-.67,1.),vec3f(.23,-.25+.408*k.load,1.),near);
+    let handDir=select(vec3f(-.515,-1.354,.89),vec3f(.123,-.124+.467*k.load,1.),near);
     let reach=select(.39+.05*k.load,.482+.099*k.load,near);
     let wrist=shoulder+reach*normalize(handDir);
     let elbow={{BEND}}(shoulder,wrist,.321,.292,normalize(vec3f(.605*side,-1.,-.14)));
@@ -147,9 +147,11 @@ fn reinArm(p:vec3f,k:Ride,side:f32,base:vec2f)->vec2f {
     // sinew all use its endpoint, including when the platform rolls.
     let grip=wrist+hand*vec3f(-.046,-.087,0);
     let end=grip+rod*.091*side;
-    let anchor=riderSpace(tiller()*vec3f(1,1,side));
-    let middle=.5*(end+anchor)-vec3f(0,select(.337,.078-.076*k.load,near),0);
-    var h=addPart(base,bow(p,end,middle,anchor,.0155,.023),12.);
+    // The near rope uses the raised horn. The return line runs low to
+    // the far pivot so the two grips read separately from the flank.
+    let anchor=riderSpace(select(tiller(),reinRing(),near)*vec3f(1,1,side));
+    let middle=.5*(end+anchor)-vec3f(0,select(.419,.116-.114*k.load,near),0);
+    var h=addPart(base,bow(p,end,middle,anchor,.0125,.0175),12.);
     h=addPart(h,sweep(p,grip-.113*rod,grip+.113*rod,.022,.022),9.);
     h=addPart(h,length(p-end)-.038,8.);
     h=addPart(h,sweep(p,end,mix(end,anchor,.083),.025,.022),12.);
@@ -158,10 +160,10 @@ fn reinArm(p:vec3f,k:Ride,side:f32,base:vec2f)->vec2f {
         let paw=lionHand(transpose(hand)*(p-wrist),.99);
         h=addPart(h,paw.x,paw.y);
     } else {h.x=min(h.x,handBox);}
-    let crease=justInside(p,shoulder,elbow).y;
+    let crease=segmentCoordinates(p,shoulder,elbow).y;
     let sleeve=sweep(p,shoulder,elbow,.109,.083)-.010*sin(22.*crease+9.*p.z);
     h=addPart(h,sleeve,6.);
-    let sleeveEnd=justInside(p,elbow,wrist);
+    let sleeveEnd=segmentCoordinates(p,elbow,wrist);
     let v=sleeveEnd.y;
     let cuff=sleeveEnd.x-mix(.087,.056,saturate(v));
     h=addPart(h,sweep(p,elbow,wrist,.083,.054),9.);
@@ -196,14 +198,22 @@ fn wakeCloth(p:vec3f,k:Ride,base:vec2f)->vec2f {
     let root=k.pelvis+vec3f(-.12,-.03,-.08);
     let end=root+vec3f(-.47-.18*sin(k.wave-.83),-.433+.09*cos(2.*k.wave-1.18),-1.12);
     h=addPart(h,bow(p,root,root+vec3f(-.57,-.58,-.39),end,.045,.028),1.);
-    return addPart(h,sweep(p,end,end+vec3f(-.095,.083,-.206),.065,.009),2.);
+    let tuft=length(p-end)-.255;
+    if tuft<.037 {
+        let along=normalize(end-root-vec3f(-.57,-.58,-.39));
+        let across=normalize(cross(along,vec3f(0,1,0)));
+        let brush=vec3f(dot(p-end,across),dot(p-end,-along),dot(p-end,cross(along,across)));
+        h=addPart(h,tailBrush(brush,.08*sin(k.wave-.4)),2.);
+    } else {h.x=min(h.x,tuft);}
+    return h;
 }
 fn mountedField(q:vec3f)->vec2f {
     var h=rhinoField(q);
     let p=riderSpace(q);
     // The enclosing boxes only cap the next step. Giving their faces a
     // material would produce false hits and shadows at grazing angles.
-    let bound=block(p-vec3f(0,.97,-.38),vec3f(1.25,1.38,2.175),.02);
+    // Cover the outer ring even at the longest tiller setting and full roll.
+    let bound=block(p-vec3f(0,.97,.13),vec3f(1.29,1.38,2.68),.02);
     if bound>.043 {h.x=min(h.x,bound);return h;}
     let k=ridingPose();
     var a=rideTorso(p,k,vec2f(100.,6.));

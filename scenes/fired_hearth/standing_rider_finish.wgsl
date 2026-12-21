@@ -9,22 +9,59 @@ fn dustHorizon(rd:vec3f,l:vec3f,density:f32)->vec3f {
     let az=vec3f(rd.x,0,rd.z)/max(.001,length(rd.xz));
     let sun=pow(saturate(dot(l,rd)),5.);
     let high=vec3f(.45,.341,.256)+vec3f(.145,.197,.22)*smoothstep(.2,.82,rd.y);
-    let low=vec3f(1.63,.923,.432);
+    let low=vec3f(1.68,.823,.344);
     let turn=vec3f(0,.12*controls().x,0);
     let cloud=grain3(az*3.2+rd*4.+turn)+.36*grain3(rd*9.2+turn);
     let air=mix(low,high,smoothstep(.02,.77,rd.y))*(.835+.29*cloud)
-            +vec3f(3.63,2.93,1.93)*sun*(.8+.27*cloud);
+            +vec3f(3.54,2.54,1.43)*sun*(.75+.39*cloud);
     let y=rd.y;
     let a=.014+.083*grain3(az*4.5)+.023*grain3(az*17.)+.006*grain3(az*52.);
     let b=.044*grain3(az*9.+31.)+.017*grain3(az*20.)-.008;
     let c=.029*grain3(az*11.+17.)-.012;
-    let distant=mix(vec3f(.57,.267,.119),air,.58+.23*cloud);
+    let distant=mix(vec3f(.42,.171,.069),air,.48+.27*cloud);
     var land=mix(distant,air,smoothstep(a-.003,a+.003,y));
     land=mix(.69*distant,land,smoothstep(b-.002,b+.002,y));
     land=mix(vec3f(.536,.236,.084),land,smoothstep(c-.0015,c+.0015,y));
     let veil=(1.-smoothstep(.0,.142,y))*(.38+.31*cloud);
     land=mix(land,low+.43*sun,veil);
     return mix(distantPlain(rd,l,density),land,rideControls().y);
+}
+
+// Sample broad dust banks at the closest point on the ray. Integrate
+// the smooth chord only up to the opaque hit, leaving the forearm and
+// rein crisp against the luminous gap between the banks.
+fn driftingDust(source:vec3f,ro:vec3f,rd:vec3f,l:vec3f,t:f32,cfg:vec4f)->vec3f {
+    let base=dustLight(source,ro,rd,l,t,cfg);
+    let heat=rideControls().y;
+    if heat<.001 || min(ro.z,ro.z+t*rd.z)>-1.1 {return base;}
+    let light=saturate(dot(rd,l));
+    let phase=controls().x;
+    var outCol=base;
+    for(var i=0;i<3;i++){
+        let center=array(vec3f(-6.8,4.16,-10.1),vec3f(9.7,3.77,-8.2),vec3f(3.34,.53,-5.51))[i];
+        let radii=array(vec3f(6.98,6.52,5.87),vec3f(7.32,5.69,4.71),vec3f(7.2,3.41,3.54))[i];
+        let a=(ro+travel()-center)/radii;
+        let b=rd/radii;
+        let inv=1./dot(b,b);
+        let mid=-dot(a,b)*inv;
+        let q=a+mid*b;
+        let d2=dot(q,q);
+        if d2>=1.62 || mid< -8. || mid>t+8. {continue;}
+        let p=(q*radii+center)-phase*vec3f(1.15,.49,-.34);
+        let x=p*.56;
+        let curl=grain3(x*.54)+.42*grain3(x*1.49);
+        let wind=vec3f(.54,.92,.68)*x+vec3f(.54*curl,.16*p.x,.24*curl);
+        let haze=grain3(wind)+.54*grain3(wind*2.78)+.26*grain3(wind*7.21)+.125*grain3(wind*18.07);
+        let depth=max(0.,.846-d2+.83*(haze-.96)+.235*(curl-.55));
+        let span=sqrt(depth*inv);
+        let path=max(0.,min(t,mid+span)-max(0.,mid-span));
+        let tau=.31*cfg.z*path*depth*(1.-smoothstep(1.17,1.62,d2));
+        let sunward=saturate(.44+.31*q.y+.22*dot(q,l)+.36*(curl-.52));
+        let glow=mix(vec3f(.353,.129,.047),vec3f(1.71,.731,.247),sunward);
+        let silver=vec3f(1.68,1.13,.59)*pow(light,4.)*sunward*exp(-.97*tau);
+        outCol=mix(outCol,glow+silver,1.-exp(-tau*heat));
+    }
+    return outCol;
 }
 
 fn rideSurface(p:vec3f,rd:vec3f,n:vec3f,l:vec3f,id:f32,pitch:f32,ao:f32,sun:f32)->vec3f {
@@ -55,15 +92,20 @@ fn rideSurface(p:vec3f,rd:vec3f,n:vec3f,l:vec3f,id:f32,pitch:f32,ao:f32,sun:f32)
             col=mix(wool,vec3f(.44,.196,.061)*light,.74*wire);
         }
         if id==7. || id==4. || id==12. {
-            let fiber=grain3(p*vec3f(11,2.2,13))-.5;
-            let pores=grain3(p*89.)-.5;
+            let fiber=grain3(deck*vec3f(11,2.2,13))-.5;
+            let pores=(grain3(deck*89.)-.5)*(1.-smoothstep(.005,.024,fp));
             let detail=vec4f(.14+.52*edge+.28*ao,1.-ao,fiber,pores);
             if id==7. {
                 let line=abs(fract((p.x+p.y)*4.)-.5)*.25;
                 let seam=saddleStitch(p.z,line-.004,fp);
                 col=mix(col,rubbedHide(detail,seam,nh,light,key*nl),.73);
             } else if id==4. {
-                let ring=sin(115.*length(vec2f(deck.y,abs(deck.z)-.5))+4.*fiber);
+                let run=deck.z+.017*sin(4.*deck.x)+.012*fiber;
+                let ring=sin(112.*length(vec2f(deck.y,abs(run)-.5))+4.*fiber);
+                if abs(deck.y)<.03 && abs(deck.x)<1.17 && abs(deck.z)<.927 {
+                    let distanceToSeam=abs(fract(run*3.79)-.5)/3.79;
+                    col*=mix(.42,1.,smoothstep(.001,.003+fp,distanceToSeam));
+                }
                 col*=.83+.33*fiber+.105*ring*(1.-smoothstep(.009,.032,fp));
             } else {
                 let turns=sin(163.*(p.x+.24*p.y)+11.*fiber);

@@ -54,6 +54,7 @@ pub schedule turnaround(shape,deck,gait,rig_shape,expression,daylight,procession
       kit: if mounted { "../../stdlib/materials/hearth_kit.wgsl" } else { "" },
       fur: if mounted { "../../stdlib/materials/lion_fur.wgsl" } else { "" },
       groom: if mounted { "lib/lion_groom.wgsl" } else { "" },
+      air_fn: if mounted { "driftingDust" } else { "dustLight" },
       sky_fn: if mounted { "dustHorizon" } else { "distantPlain" },
       finish_fn: if mounted { "rideSurface" } else { "rhinoSurface" },
       normals: if aov == normal { 1 } else { 0 },
@@ -94,10 +95,10 @@ pub build fn rider_bounds() {
   emit Extent(at:[1.51,8.97,-3.88]@World)
   emit Extent(at:[-1.51,8.97,1.67]@World)
 }
-pub schedule photograph(angle,mounted=false) {
+pub schedule photograph(angle,mounted=false,shadow_size=2048) {
   cull_indirect(Core)
   render_bundle(Vis64) { draw_indirect(Core) }
-  find_shadow_map(Core,Extent,size: 2048)
+  find_shadow_map(Core,Extent,size: shadow_size)
   tile_classify(Vis64,tile: 8)
   shade_tiles(Vis64,light: sun_sky,sun: [0.78*sin(angle),0.57,0.78*cos(angle)])
   turnaround(proportions,mount_origin,stride,rig_shape,expression,daylight,procession,inspection,mounted)
