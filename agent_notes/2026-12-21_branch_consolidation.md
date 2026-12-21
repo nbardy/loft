@@ -13,6 +13,16 @@ Seven origin names had no local namesake. The 179 outside references led to **12
 
 The animal and its commander were on different branches. The initial main already had other Stormwall rhinos and some of the shared material kit. Neither rendered the mounted pair. The Fired Hearth animal split from `6dc4c67f`. Another 253 commits reached main between that common ancestor and the starting inventory.
 
+### Which work was new to the animal
+
+| Already available at the split | Reached main during the separation | Brought together during this review |
+| --- | --- | --- |
+| Stormwall's crowd and blade reactions, the twelve-node solver and contact audio (`d4a55c33`, `d969c9fa`, `95ff590d`) | Shared material and creature libraries (`1ac2cc52`, `d9bcb028`), browser depth (`0286e433`) and posed triangle tracing (`843561df`) | The preserved pair, the finite landing surface (`cd853a99`), gorilla gait checks (`398f11db`), world-pinned motion (`ea9edbf9`) and the film schedules (`a1ea1504`) |
+
+The [shot review](../scenes/fired_hearth/SHOT_REVIEW.md#what-the-other-work-buys-this-shot) distinguishes the parts the mounted view already uses from the ones worth porting next.
+
+### Where the work landed
+
 | Source | Where to look now |
 | --- | --- |
 | `fired-hearth/colossal-rhino` at `ca1a54c5` → `f435c69d` | [Unmounted animal](../scenes/fired_hearth/colossal_rhino.loft), moving hide and cedar rig |
@@ -34,7 +44,7 @@ Ancestry records every reviewed tip. The working tree uses a selected implementa
 
 The native suite exposed two order problems on the standalone compute path. An on-load texture and its mip chain ran after the first consumer. A fixed-point conversion also gave its three top-level passes a single wave. In `48f90252`, [standalone lowering](../crates/loft-passes/src/bundle.rs) now uses the same top-level numbering and ID mapping as the frame path. [The readback](../crates/loft-cli/tests/escape_gpu.rs) expects exactly 0.375 from the first frame. [The repeat check](../crates/loft-passes/tests/repeat_and_readback.rs) verifies pass order, children and buffer ranges.
 
-The existing ragdoll solver accepted static contacts after a wake. A moving body could pass a posed figure without triggering the transition. `994d3692` adds optional interpolated colliders and `6ac70f8f` reads the same poses into the [mounted camera](../scenes/fired_hearth/first_rank_camera.loft). The [shot review](../scenes/fired_hearth/SHOT_REVIEW.md) describes the limits of the test.
+The existing ragdoll solver accepted static contacts after a wake. A moving body could pass a posed figure without triggering the transition. `994d3692` adds optional interpolated colliders and `6ac70f8f` reads the same poses into the [mounted camera](../scenes/fired_hearth/first_rank_camera.loft). The first test exposed a delayed reaction at the weapon tip. `1f3ff5cd` fixed it. `3f549263` compares the two sets of tables and restores the same pose into both cameras. The [shot review](../scenes/fired_hearth/SHOT_REVIEW.md#what-happened-in-the-take) describes the limits of the test.
 
 ## How to verify the history
 

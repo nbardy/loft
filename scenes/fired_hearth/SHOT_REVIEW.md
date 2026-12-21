@@ -28,12 +28,14 @@ The hide uses a view-dependent Fresnel term and roughness-dependent highlights. 
 
 ## What the other work buys this shot
 
+The [branch review](../../agent_notes/2026-12-21_branch_consolidation.md) separates three periods. At the split on 14 December, Stormwall already had a crowd and a ragdoll solver. The shared creature materials, directional finishes and browser depth support reached main while the animal was on its own branch. This integration brought the animal and commander together with the landing tests, gait studies and print controls. The mounted pose, two-rein solve, contact map and moving-leg handoff were built during the review.
+
 | Evidence | Action |
 | --- | --- |
 | The shared creature kit landed on main in `1ac2cc52`. The mounted study now uses it. | Keep the portrait as a face and surface control. Resolve contact and gaze on the moving animal. |
 | [Finite landing surface](../../stdlib/motion/body.loft) and [gait audit](../../tools/loft-verify/gorilla_gait.py) | Use the same tests for planted feet, folded knees, deck boundaries and clearance. The lion's two fixed pads need no walking planner yet. |
 | [35 mm print](../../stdlib/post/lut3d.loft) from `a1ea1504` | The new camera opts into preserving the HDR sky and dust at visibility misses. Change exposure and print strength together through one live function. Compare the two prints on one frame. |
-| [Bronze](../../stdlib/materials/continuum_bronze.loft), [ceramic](../../stdlib/materials/continuum_ceramic.loft) and directional roughness from `d81474f0` | Test rubbed metal at one rope guide and glaze on the badge. Follow the wear direction. Keep large cloth and skin areas matte. |
+| [Bronze](../../stdlib/materials/continuum_bronze.loft) and [ceramic](../../stdlib/materials/continuum_ceramic.loft) in `d9bcb028`, with directional roughness in `d81474f0` | Test rubbed metal at one rope guide and glaze on the badge. Follow the wear direction. Keep large cloth and skin areas matte. |
 | [Salt Maw](../salt_maw/main.loft) and [wireframe performances](../monolith_golem/STUDIES.md) | Give each forefoot a persistent dust wake. Verify the timing with simple geometry first. Salt Maw's particles belong to a different surface and scale. |
 | Browser depth sharing in `0286e433` and refitted mesh acceleration in `843561df` | Use synchronized cameras and depth to inspect overlaps. The cinema path follows posed triangle geometry. The rhino is an analytic field, so switching renderers would first require a geometry and material bridge. |
 
