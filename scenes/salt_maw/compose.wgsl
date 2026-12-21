@@ -109,13 +109,19 @@ fn elevation_sine(aim:vec3f,d:f32,b:vec2f,levels:vec2f)->f32 {
 }
 @compute @workgroup_size(1) fn place(){
     let glass={{GLASS}}();
-    let mark={{MARK}}();
+    var mark={{MARK}}();
+    let travel={{DOLLY}}(frame.eye.w);
+    if round(mark.x)==4. {mark+=vec4f(0.,travel.xy,0.);}
     let focal=1.95*(glass.x/46.8);
     var view=orbit();
     var status=0.;
     if mark.x>=.5 {
         let m=registration(mark);
-        let look=lens_settings();
+        var look=lens_settings();
+        if round(mark.x)==4. {
+            look.x+=travel.z;
+            look.z=max(.025,look.z+travel.w);
+        }
         let offset=stop_settings().xy;
         let ca=cos(look.x);
         let sa=sin(look.x);

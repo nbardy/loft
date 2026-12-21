@@ -106,6 +106,11 @@ fn sunlight(p:vec3f)->f32 {
         // integral must stay fixed as the shutter stretches the grain.
         area=resolved*{{CLOUDS}}().y*st.z*st.w*(plume().y/1.34)/6.2133854;
         pale*=.73;
+        if leaping() {
+            // Dark cores and weathered faces. The whole sampled clod
+            // shares one draw throughout its trajectory.
+            pale=mix(.24,.55,saturate(pale));
+        }
     }
     let lanes=debug>=15. && debug<=17.;
     var route=vec4f(0);
@@ -170,6 +175,14 @@ fn sunlight(p:vec3f)->f32 {
         delta=b-a;
         span=vec3f(0,c.depth*(1.-c.near/d0),c.depth*(1.-c.near/d1));
         radius=.001*optics.x*(.7+.5*pale);
+        if leaping() && i<147456u {
+            // A sparse packet represents a cluster, not one specular
+            // point. Broaden it in proportion to the cube root of
+            // represented volume, keeping integrated opacity fixed.
+            let parcel=Flights[i].record.y*(1360./393216.);
+            let sigma=pow(max(0.,parcel),.33333333)*select(.18,.094,sub>0u);
+            radius=sqrt(radius*radius+sigma*sigma);
+        }
     }
     let pixel=.45*depth/(c.focal*f32(frame.size.y));
     let offset=array(vec2f(-1,-1),vec2f(1,-1),vec2f(-1,1),vec2f(-1,1),vec2f(1,-1),vec2f(1,1))[idx%6u];

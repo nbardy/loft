@@ -58,23 +58,33 @@ fn depart(slot:u32)->vec2u {
     let h=hash_u(i+9733u);
     let a=vec4f(rnd(h),rnd(h+1u),rnd(h+2u),rnd(h+3u));
     let b=vec4f(rnd(h+4u),rnd(h+5u),rnd(h+6u),rnd(h+7u));
-    var age=(f32(address.x)-a.x)/12.;
+    let key=Driver[cell];
+    let has_face=(key&16383u)!=0u;
+    // A uniform draw across an entire tick can predate the first
+    // touch. A pressure pulse can eject only after its front arrives.
+    let start=select(f32(key>>14u)/262143.,0.,has_face);
+    var age=(f32(address.x)-a.x*(1.-start))/12.;
     let origin=grid.xy+grid.z*(vec2f(f32(cell%64u),f32((cell/64u)%48u))+a.yz-vec2f(32.,24.));
     var xyz=vec3f(origin.x,height_here(origin)+.085,origin.y);
     let impulse_m=vec3f(bitcast<vec3i>(vec3u(impulse.east,impulse.lift,impulse.south)));
     let base=impulse_m/(16.*max(1.,f32(impulse.units)));
-    let gust=grain3(vec3f(.29*origin,.93*age));
-    let whirl=grain3(vec3f(.76*origin,2.64*age))-.5;
-    let fan=vec2f(b.x-.5+whirl,b.y-.5+gust-.5);
-    // Give the fastest fraction of a clod a high trajectory. The
-    // broad base stays heavy and falls through the upper torn sheet.
-    let gain=FlightStamp[40].y*min(1.32,(.26+.89*a.w*a.w)*(.68+.77*gust));
-    var velocity=vec3f(base.x+.38*fan.x*base.y,max(.18,base.y*(.87+.28*b.z)),
-                       base.z+.49*fan.y*base.y)*gain;
-    let kind=select(4.,5.,b.w<separation().x);
-    let key=Driver[cell];
+    // Work in the local discharge plane. Neighbouring clods leave
+    // in the same curved sheet. Detached fines occupy its torn edge.
+    let drift=base.xz/max(.25,length(base.xz));
+    let side=vec2f(-drift.y,drift.x);
+    let source=origin-.14*base.xz;
+    let gust=grain3(vec3f(.29*source,.93*age));
+    let whirl=grain3(vec3f(.76*source,2.64*age))-.5;
+    let fine=b.w<separation().x;
+    let kind=select(4.,5.,fine);
+    let spray=select(.12,.39,fine);
+    let fan=side*(.46*whirl+spray*(b.x-.5))+drift*(.25*(gust-.5)+.13*(b.y-.5));
+    let speed_band=select(.39+.27*a.w,.61+.49*a.w*a.w,fine);
+    let gain=FlightStamp[40].y*speed_band*(.64+.72*gust);
+    let stream=base.xz+fan*base.y;
+    var velocity=vec3f(stream.x,max(.18,base.y*(1.+spray*(b.z-.5))),stream.y)*gain;
     let pocket=FlightStamp[42];
-    if key>0u && pocket.x>0. && pocket.y>0. {
+    if has_face && pocket.x>0. && pocket.y>0. {
         let face=(key&16383u)-1u;
         let crest=SkinTrace[address.x*8720u+face].w;
         let select_clod=rnd(h+8u);
@@ -89,7 +99,8 @@ fn depart(slot:u32)->vec2u {
                     // A pocket of this depth can retain a clod over a
                     // finite arc against gravity and centrifugal loading.
                     let acceleration=9.81+dot(v,v)/8.6;
-                    let held=sqrt(2.*pocket.y*crest/acceleration)*(.35+.65*rnd(h+9u));
+                    let retention=clamp(.33+.59*gust+.25*whirl+.16*(rnd(h+9u)-.5),.2,1.);
+                    let held=sqrt(2.*pocket.y*crest/acceleration)*retention;
                     let when=min(25.96,f32(j)/12.+held);
                     let p=along_ridge(latch,when);
                     let u=(along_ridge(latch,when+.036)-along_ridge(latch,when-.036))/.072;
@@ -106,6 +117,13 @@ fn depart(slot:u32)->vec2u {
             }
         }
     }
+    // Dissipate high-speed outliers from the fast moving lip in the
+    // compacted sheet. The specific kinetic head approaches one shaft
+    // diameter for clods, 1.3 diameters for liberated fines. Apply
+    // before computing both drag release and the final landing cell.
+    let head=select(17.2,22.36,fine);
+    let ratio=dot(velocity,velocity)/(19.62*head);
+    velocity*=inverseSqrt(sqrt(1.+ratio*ratio));
     let wind=vec3f(FlightStamp[1].x,0.,FlightStamp[1].y);
     let release=split_age(i,kind,velocity.y);
     // Find the first downward crossing, including flight over the toe.

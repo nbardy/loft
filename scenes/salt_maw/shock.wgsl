@@ -2,7 +2,8 @@
 {{NOISE}}
 {{PERCUSSION}}
 struct LeapState { curve:vec4f,socket:vec4f,cut:vec4f,load:vec4f,beat:vec4f,bearing:vec4f,impact:vec4f,sleeve:vec4f }
-@group(1) @binding(2) var<storage,read> Crossing:array<LeapState>;
+@group(1) @binding(2) var<storage,read_write> Driver:array<u32>;
+@group(1) @binding(3) var<storage,read> Crossing:array<LeapState>;
 // A shallow compressive wave reaches ground outside the actual print.
 // Budget it from the incident mass and speed, and issue it through the
 // same packed cells, landing ledger and slope solve as the swept flanks.
@@ -32,5 +33,11 @@ struct LeapState { curve:vec4f,socket:vec4f,cut:vec4f,load:vec4f,beat:vec4f,bear
     let lobe=grain3(vec3f(radial*2.89,r*.11))-.5;
     let dir=radial*(.83+.32*lobe)+side*(.21*lobe)+vec2f(.14,0.);
     let v=normalize(vec3f(dir.x,.88-.52*lobe,dir.y))*speed;
+    // A pressure-only cell has no face number. The high bits can
+    // then carry its sub-tick arrival. The swept face pass is over.
+    if Driver[id.x]==0u {
+        let arrival=saturate(1.-12.*lag);
+        Driver[id.x]=u32(ceil(262143.*arrival))<<14u;
+    }
     paint(id.x,u32(round(4096.*weight)),v);
 }

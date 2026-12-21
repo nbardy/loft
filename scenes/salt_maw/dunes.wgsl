@@ -1,6 +1,6 @@
 // Ridges are painted by the leeward slope. Resolve the coarse ribs on
 // the face and remove the narrow marks as their projected pitch shrinks.
-fn dunes(p:vec3f,n:vec3f,v:vec3f,dp:mat2x3f,shade:vec3f,sun:f32)->vec3f {
+fn dunes(p:vec3f,n:vec3f,v:vec3f,dp:mat2x3f,shade:vec3f,sun:f32,change:vec2f)->vec3f {
     let field=country_settings();
     let strength=wind_detail().x;
     if strength<=0. {return shade;}
@@ -28,6 +28,36 @@ fn dunes(p:vec3f,n:vec3f,v:vec3f,dp:mat2x3f,shade:vec3f,sun:f32)->vec3f {
     let key_fill=vec3f(1.62,.712,.237)*(.54+.85*strata);
     let red=(ambient+key_fill*sunlit)*(.94+stroke+.17*furrow);
     var colour=shade*(1.+.27*strength*stroke*surface);
+    if leaping() {
+        // A transversely buckled ripple train. Filter each harmonic in
+        // the projected travel direction, even at a grazing camera.
+        let axis=vec3f(.88,-.39,.37);
+        let width=max(abs(dot(dp[0],axis)),abs(dot(dp[1],axis)));
+        let field_m=dot(p,axis)+1.18*shift+.38*sin(.48*p.z+.22*p.x+.69*shift);
+        let phase=9.28*field_m+.72*furrow;
+        let coarse=(1.-smoothstep(.14,.33,width))*sin(phase);
+        let sharp=(1.-smoothstep(.072,.165,width))*sin(2.*phase-.65);
+        let ridges=(1.-smoothstep(.039,.095,width))*sin(32.*field_m+1.9*shift+2.6*furrow);
+        let dry=1.-smoothstep(.016,.31,abs(change.x)+2.*abs(change.y));
+        let slip=smoothstep(.22,.53,n.x);
+        let pattern=dry*(.176*coarse+.079*sharp+.108*ridges)*(1.-.51*slip);
+        // On the lee face gravity combs the wind marks downhill. The
+        // banding disappears from the freshly disturbed footprint.
+        let channel=p.z+.21*p.x+1.49*shift;
+        let rake=grain3(vec3f(.067*p.x,.71*channel,.137*p.y));
+        let wash=grain3(vec3f(.174*p.x,2.69*channel,.076*p.y));
+        let cross_m=max(abs(dp[0].z),abs(dp[1].z));
+        let streak=slip*dry*((.5-rake)*.43*(1.-smoothstep(.39,.81,cross_m))
+                          +(.5-wash)*.21*(1.-smoothstep(.086,.24,cross_m)));
+        let rim=pow(1.-saturate(dot(n,v)),5.);
+        let skyward=smoothstep(.11,.79,n.y);
+        let scatter=skyward*(.26+.74*sun)*(.52+.77*rake)*rim;
+        let ridge_glow=vec3f(.84,.46,.17)*scatter;
+        let daylight=max(0.,dot(normalize(n+pattern*axis),key()));
+        let lift=max(0.,daylight-max(0.,dot(n,key())))*sun;
+        colour=colour*(1.+strength*(pattern+streak))
+            +strength*(ridge_glow+.88*vec3f(1.,.51,.236)*lift);
+    }
     if mask>0. {
         let shape=ridge_line(p.xz,field.y);
         let fall=abs(p.z-shape.x);

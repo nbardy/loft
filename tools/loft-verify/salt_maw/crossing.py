@@ -134,12 +134,16 @@ def stats(port, p):
 
 def run(folder, p, quick):
     folder.mkdir(parents=True, exist_ok=True)
+    # The warm runner retains overrides. Restore omitted controls on
+    # every case, especially on the replay following "no pulse".
+    p = {"jump.retain":.71,"jump.percussion":.042,"swirl":0.,"dust_coat":0.} | p
     variants = {"Fossil":{}, "brake":{"drive.power_mw":0}, "reverse":{"jump.reverse":1},
                 "smooth":{"screw.height_m":0}, "rings":{"screw.starts":0},
                 "no grip":{"screw.grip":0}, "stopped":{"screw.rpm":0},
                 "intact":{"screw.cuts":0, "screw.twin":0}, "right":{"screw.starts":-p["screw.starts"]},
                 "no transfer":{"jump.transfer":0}, "no pockets":{"jump.retain":0},
-                "no pulse":{"jump.percussion":0}, "replay":{}}
+                "no pulse":{"jump.percussion":0},
+                "optics":{"swirl":1-p["swirl"],"dust_coat":2.8-p["dust_coat"]}, "replay":{}}
     if quick:
         variants = {k:variants[k] for k in ["Fossil","brake","reverse","replay"]}
     rows, failures = [], []
@@ -150,9 +154,9 @@ def run(folder, p, quick):
                 ref = state
                 checks["nominal stroke"] = m["cut_10m"] > 0
                 checks["nonzero spray on both banks"] = min(m["front_m3"],m["back_m3"])>0
-            elif label=="replay":
+            elif label in ("optics","replay"):
                 for a, b, name in zip(ref, state, ["Crossing","Issued","Slide","SandPatch","Flights","Shove","Sling"]):
-                    checks["replay "+name] = np.array_equal(a,b)
+                    checks[label+" "+name] = np.array_equal(a,b)
             elif label in ("brake","reverse","smooth","rings","no grip","stopped"):
                 checks["only a working thread can advance"] = m["cut_26m"]==0
             elif label=="no transfer":
@@ -160,7 +164,7 @@ def run(folder, p, quick):
             elif label=="no pockets":
                 checks["no carry with pockets off"] = m["latched_m3"]==0
             elif label=="no pulse":
-                checks["suppress pressure only"] = m["pulse_m3"] < rows[0]["pulse_m3"]
+                checks["suppress pressure only"] = (p["jump.percussion"]==0 or m["pulse_m3"] < rows[0]["pulse_m3"])
             elif label=="right":
                 checks["opposite hand"] = m["turns_10"]*rows[0]["turns_10"]<0 and m["cut_10m"]>0
             name = label.lower().replace(" ","_")

@@ -36,7 +36,14 @@ fn panel(i:u32,j:u32)->mat4x3f {
     // still pays for cutting but its sand cannot reach the surface.
     // A fast bevel can cross the entire shallow layer during a tick.
     // Integrate contact over the two endpoints and the mid-exposure.
-    let dz=f.velocity.y/24.;
+    // A flank cutting into an incline can enter the active layer
+    // even at fixed world height. Use the relative height derivative
+    // for the shutter interval and the same normal for the throw.
+    let h=FlightStamp[39].x;
+    let along=slip_face(centre-vec2f(.5,0.),h)-slip_face(centre+vec2f(.5,0.),h);
+    let across=slip_face(centre-vec2f(0.,.5),h)-slip_face(centre+vec2f(0.,.5),h);
+    let gradient=vec3f(along,1.,across);
+    let dz=dot(gradient,f.velocity)/24.;
     let contact=(wet(depth+dz)+4.*wet(depth)+wet(depth-dz))/6.;
     if contact<=0. {return;}
     let crown=.25*(SkinTrace[idx].w+SkinTrace[next].w+SkinTrace[idx+80u].w+SkinTrace[next+80u].w);
@@ -48,9 +55,7 @@ fn panel(i:u32,j:u32)->mat4x3f {
     let upright=vec3f(v.x*.68,.76*rise+.42*speed,v.z*.65+.32*side*speed);
     // Transmit a converging pressure wave along the nearest face.
     // Keep tangential velocity signed, including on a reversed thread.
-    let slope=slip_face(centre-vec2f(.5,0.),FlightStamp[39].x)
-             -slip_face(centre+vec2f(.5,0.),FlightStamp[39].x);
-    let n=normalize(vec3f(slope,1.,0.));
+    let n=normalize(gradient);
     let closing=dot(v,n);
     let tangent=v-closing*n;
     let radial=f.normal.xz+vec2f(0.,.53*side);
@@ -61,11 +66,11 @@ fn panel(i:u32,j:u32)->mat4x3f {
     let gross=4096.*f.volume*contact*settings.z*(.96+.34*crown);
     let units=u32(round(gross));
     let cell=3072u*(tick+1u)+u32(g.x)+64u*u32(g.y);
-    let h=fract(g);
-    let a=u32(round(f32(units)*(1.-h.y)));
+    let fraction=fract(g);
+    let a=u32(round(f32(units)*(1.-fraction.y)));
     let b=units-a;
-    let left=u32(round(f32(a)*(1.-h.x)));
-    let lower=u32(round(f32(b)*(1.-h.x)));
+    let left=u32(round(f32(a)*(1.-fraction.x)));
+    let lower=u32(round(f32(b)*(1.-fraction.x)));
     let face_id=idx%8720u;
     let grip=1.+.89*crown;
     stamp(cell,left,pulse,face_id,grip);

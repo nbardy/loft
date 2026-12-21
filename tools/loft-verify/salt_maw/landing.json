@@ -3,15 +3,39 @@
     "flight-studies.html",
     "Fossil-Studies.html"
   ],
-  "title": "A turn in the sand",
-  "intro": "Fossil, profile L5, leaves a dune in Sunward light. Read across for time. Read down for a different throw, lens or response in the sand.",
+  "title": "Across the dune",
+  "intro": "Fossil, profile L5, from a single sunlit crest to the last turn in the lee. The first boards compare the lenses and full-scene grades. The earlier studies below show how the shape of each ridge moves the sand.",
   "cover": [
-    "arc",
-    "impact",
-    "roll",
-    "wake"
+    "torque",
+    "prints",
+    "wind",
+    "crown"
   ],
   "groups": {
+    "cinema": {
+      "crown": [
+        "B3",
+        "The split in silhouette.",
+        "Watch the gap between the three lobes. D brings us within the spray, while B leaves enough space to see how the mouth opens. These are the first lens tests, before the new sand pass."
+      ],
+      "undertow": [
+        "E4",
+        "The turn under load.",
+        "C looks along the receiving hole. E sees the same rotation from above. G puts the exposed ribs in direct sun. Notice how the direction of travel changes on the far side."
+      ]
+    },
+    "equinox": {
+      "prints": [
+        "B5",
+        "Sienna on the working flank.",
+        "Compare the first two rows at the lip, the rim and the horizon. Sienna keeps the darkest folds red. Salt lifts the blacks. Cinder darkens the sky. Oasis cools the deep shade. The last three rows are Camera, Silver and Azurite."
+      ],
+      "wind": [
+        "B3",
+        "A broken line of light.",
+        "One sun through the full take. Row B gives the rim a copper line as well as light on the front of the plates. The final take lowers the cloud cover to keep a clear horizon."
+      ]
+    },
     "spillway": {
       "lens": [
         "C3",
@@ -44,6 +68,13 @@
         "G5",
         "The visible weight of the spray.",
         "F shows individual clumps on the shadow side. G follows the same shape through a denser cloud. D covers the red fold and much of the flank. H leaves some air between the ribbons."
+      ]
+    },
+    "resistance": {
+      "torque": [
+        "A5",
+        "Power, grip and the cut.",
+        "Every row sees the same clock. At six seconds the tip strikes. At fifteen seconds compare A with C and D. With the motor locked, the jaw rests on the bank. In reverse it churns the bed and stays near the surface. Row B locks out the travelling twist while leaving the auger powered."
       ]
     }
   }

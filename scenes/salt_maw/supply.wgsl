@@ -3,6 +3,8 @@
 @group(1) @binding(0) var<storage,read_write> AirFrame:array<vec4f>;
 @group(1) @binding(1) var<storage,read_write> HazeField:array<vec2u>;
 @group(1) @binding(2) var<storage,read> DustDensity:array<u32>;
+struct CloudStation { origin:vec4f,axis:vec4f,across:vec4f }
+@group(1) @binding(3) var<storage,read> BurrowSpine:array<CloudStation>;
 {{NOISE}}
 {{DEPOSIT}}
 fn plume()->vec4f {return {{PLUME}}();}
@@ -37,6 +39,19 @@ fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
     AirFrame[2]=box;
     AirFrame[3]=vec4f(age,weather.z,f32(layer),{{FRAY}}());
     AirFrame[4]={{CURRENT}}();
+    let helix={{HELIX}}();
+    let blend=select(0.,{{SWIRL}}(),breach);
+    AirFrame[5]=vec4f(blend,helix.y,round(helix.z),{{THREAD_SHAPE}}().w);
+    if breach {
+        let k=min(311u,u32(t*12.));
+        let before=100795u+k;
+        let after=before+1u;
+        let velocity=12.*vec2f(BurrowSpine[after].origin.w-BurrowSpine[before].origin.w,
+            BurrowSpine[321u*(k+2u)+256u].across.w-BurrowSpine[321u*(k+1u)+256u].across.w);
+        AirFrame[6]=vec4f(velocity,0.,0.);
+    }else{
+        AirFrame[6]=vec4f(0.);
+    }
     // Zero pitch is explicit. The volume may still hold last frame's
     // samples after a seek to an empty instant or a stopped impact.
     HazeField[4259841]=bitcast<vec2u>(box.xy);

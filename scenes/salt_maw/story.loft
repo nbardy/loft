@@ -1,5 +1,5 @@
 # The high tongue. Render at 3.924 s for the portrait. Time 0 is the
-# unbroken dune. The action lasts 13 s, with the strike after the hold.
+# unbroken dune. Actions 1–4 last 13 s. Action 5 runs for 26 s.
 use stdlib::motion::inertia::{SpringTarget,inertial_follow}
 use stdlib::motion::burrow::{BurrowDrive,fitted_burrow,burrow_swing}
 use stdlib::lighting::panel_exchange::{DiffusePanel,panel_exchange}
@@ -189,6 +189,24 @@ param mount: f = 0 in 0..6
 param mark_x: f = 0 in -480..344063
 param mark_y: f = 0 in -144..576
 param mark_z: f = 0 in -480..480
+# One smooth camera move per exposure sequence. The start frame uses
+# the original world mark. Amounts are total travel over the interval.
+struct Rail {
+  start_s: f in 0..26 = 0,
+  end_s: f in 0..26 = 26,
+  x_m: f in -100..100 = 0,
+  y_m: f in -80..80 = 0,
+  yaw_rad: f in -1.6..1.6 = 0,
+  height_m: f in -60..60 = 0,
+}
+param rail: Rail = Rail {
+  start_s: 0, end_s: 26, x_m: 0, y_m: 0, yaw_rad: 0, height_m: 0,
+}
+fn dolly(t:f) -> v4 {
+  let a=min(1.0,max(0.0,(t-rail.start_s)/max(0.001,rail.end_s-rail.start_s)))
+  let u=a*a*(3.0-2.0*a)
+  [rail.x_m*u,rail.y_m*u,rail.yaw_rad*u,rail.height_m*u]
+}
 fn tracker() -> v4 { [mount,mark_x,mark_y,mark_z] }
 fn glass() -> v4 { [focal_mm,camera_roll,pupil_x,pupil_y] }
 fn focus_plane() -> f { focus_scale }
@@ -317,7 +335,8 @@ param saliva: f = 0.94 in 0..2
 fn lining() -> v4 { [papillae,veins,creases,saliva] }
 param seed: f = 19 in 1..65535
 param amber: f = 1.347 in 0..2
-param stock: f = 12 in 0..13
+# 14 Sienna, 15 Salt, 16 Cinder, 17 Oasis
+param stock: f = 12 in 0..17
 param exposure: f = 0.051 in -4..4
 param strength: f = 1 in 0..1
 param grain: f = 0.518 in 0..2
@@ -504,6 +523,8 @@ param drainage: f = 1 in 0..1
 fn coating() -> v4 { [runoff,glide,drainage,domain().w] }
 # A thin film after the first rise. Optical density and time to shed.
 param dust_coat: f = 1.776 in 0..2.8
+param swirl: f = 0 in 0..1
+fn swirl_amount() -> f { swirl }
 param shed_s: f = 0.674 in 0.06..2.7
 fn powder() -> v2 { [select(0.0,dust_coat,min(action,sand)>0.5),shed_s] }
 param flag_stops: f = 0.842 in 0..2
@@ -985,7 +1006,7 @@ schedule Main {
     dispatch("sand_shear.wgsl","sweep_skin",21060,impulse: "grain_impulse.wgsl",swept: "../../stdlib/physics/swept_face.wgsl",
       scarp: "scarp.wgsl",noise: "../../stdlib/noise/value3.wgsl",deposit: "deposit.wgsl")
   }
-  pass strike_face reads [FrameUniform,FlightStamp,Crossing] writes [Shove] {
+  pass strike_face reads [FrameUniform,FlightStamp,Crossing] writes [Shove,Driver] {
     dispatch("shock.wgsl","percussion",7512,impulse: "grain_impulse.wgsl",noise: "../../stdlib/noise/value3.wgsl",
       percussion: "../../stdlib/physics/impact_energy.wgsl")
   }
@@ -1041,16 +1062,20 @@ schedule Main {
   table(Pebbles,row: PrintRow,capacity: 983040)
   table(AirGrains,row: Mote,capacity: 221184)
   table(HazeField,row: Beam,capacity: 4259843)
-  pass clear_air reads [FrameUniform] writes [DustDensity,Pebbles] {
+  table(Brush,row: Beam,capacity: 8720)
+  pass clear_air reads [FrameUniform] writes [DustDensity,Pebbles,Brush] {
     dispatch(empty_air::clear_air,3840)
   }
-  pass drift reads [FrameUniform,SandHistory,BurrowSpine,SandPatch,Flights,Backwash,Detour,SkinTrace,Sling] writes [DustDensity,AirGrains] {
-    dispatch("transit.wgsl","transit",1152,pocket: "pocket.wgsl",detour: "detour.wgsl",phase: "phase.wgsl",mass: "cloud_mass.wgsl",stage: stage,valves: valves,clouds: fog_settings,feeding: feeding,current: current,
+  pass drift reads [FrameUniform,SandHistory,BurrowSpine,SandPatch,Flights,Backwash,Detour,SkinTrace,Sling] writes [DustDensity,AirGrains,Brush] {
+    dispatch("transit.wgsl","transit",1152,powder: powder,pocket: "pocket.wgsl",detour: "detour.wgsl",phase: "phase.wgsl",mass: "cloud_mass.wgsl",stage: stage,valves: valves,clouds: fog_settings,feeding: feeding,current: current,
       separation: separation,disperse: "disperse.wgsl",drag: "../../stdlib/physics/sand_drag.wgsl",
       surge: surge,path_shift: "path_shift.wgsl",knots: "../../stdlib/physics/sand_knots.wgsl",suspend: "suspend.wgsl",
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",plume: plume,outer: outer_box,grid: "voxel.wgsl",
       domain: domain,weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
       terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
+  }
+  pass coat_sleeve reads [FrameUniform,FlightStamp,Brush,SkinTrace] writes [FilmState] {
+    dispatch("turn_film.wgsl","stain",1178,powder: powder)
   }
   pass scuff reads [FrameUniform,SandHistory,SandPatch,Pressure] writes [DustDensity,AirGrains] {
     dispatch("scuff.wgsl","scuff",576,suspend: "suspend.wgsl",mass: "cloud_mass.wgsl",stage: stage,valves: valves,clouds: fog_settings,current: current,
@@ -1131,7 +1156,7 @@ schedule Main {
   quad_bvh(Shell,"patches.wgsl",1024,trace_options)
   table(ViewFrame,row: Setting,capacity: 6)
   pass compose reads [FrameUniform,Shell,BurrowSpine,AirGrains,CrumbMotes] writes [ViewFrame] {
-    dispatch("compose.wgsl","place",1,lens: lens,stops: stops,stage: stage,valves: valves,
+    dispatch("compose.wgsl","place",1,dolly: dolly,lens: lens,stops: stops,stage: stage,valves: valves,
       integration: integration,aperture: "../../stdlib/post/aperture.wgsl",sensor: sensor_shift,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",orbit: "orbit.wgsl",entry: "entry.wgsl",burrow_entry: "../../stdlib/motion/burrow_entry.wgsl",proportions: proportions,
       chart: "charts.wgsl",mark: tracker,glass: glass,focus: focus_plane,level: level_eye,bed: "ground_height.wgsl")
@@ -1167,10 +1192,10 @@ schedule Main {
   # The first two volumes in HazeField remain available to the surfaces.
   # During diffusion the unwritten fine volume is scratch space. Light it
   # only after reading all the sources into their own world-space grid.
-  table(AirFrame,row: Setting,capacity: 5)
+  table(AirFrame,row: Setting,capacity: 7)
   table(FineDust,row: Concentration,capacity: 3276800)
-  pass align_cloud reads [FrameUniform,DustDensity] writes [AirFrame,HazeField] {
-    dispatch("supply.wgsl","supply",1,stage: stage,flow: dispersion,plume: plume,outer: outer_box,grid: "voxel.wgsl",
+  pass align_cloud reads [FrameUniform,DustDensity,BurrowSpine] writes [AirFrame,HazeField] {
+    dispatch("supply.wgsl","supply",1,swirl: swirl_amount,helix: helix,thread_shape: thread_shape,stage: stage,flow: dispersion,plume: plume,outer: outer_box,grid: "voxel.wgsl",
       weather: weather,clouds: fog_settings,fray: breakup,current: wind_path,noise: "../../stdlib/noise/value3.wgsl",deposit: "deposit.wgsl")
   }
   pass diffuse_x reads [FrameUniform,AirFrame,DustDensity] writes [HazeField] {
@@ -1182,7 +1207,7 @@ schedule Main {
   pass diffuse_z reads [FrameUniform,AirFrame,DustDensity] writes [HazeField] {
     dispatch(smooth_grains::along_z,3840)
   }
-  pass gather_fines reads [FrameUniform,AirFrame,HazeField] writes [FineDust] {
+  pass gather_fines reads [FrameUniform,AirFrame,HazeField,BurrowSpine] writes [FineDust] {
     dispatch(lift_cloud::lift_off,25600)
   }
   pass cast_through_fines reads [FrameUniform,AirFrame,FineDust,SunMap] writes [HazeField] {
