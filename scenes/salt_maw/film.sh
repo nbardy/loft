@@ -8,7 +8,7 @@ export PATH="$PWD/target/lab:$PATH"
 s=scenes/salt_maw
 if [[ "${1:-}" == --capture ]]; then
     file="$OUT/$2/part-$3"
-    STREAM_START="$3" STREAM_N="$4" node "$s/render.mjs" "$2" |
+    STREAM_START="$3" STREAM_N="$4" node "${SALT_SCENE:-$s}/render.mjs" "$2" |
         ffmpeg -nostdin -y -hide_banner -loglevel error -threads 2 -framerate 24 -f image2pipe -c:v png -i - \
             -filter_threads 2 -vf 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p' \
             -color_primaries bt709 -color_trc bt709 -colorspace bt709 \
@@ -16,6 +16,9 @@ if [[ "${1:-}" == --capture ]]; then
     n=$(ffprobe -v error -threads 2 -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of csv=p=0 "$file.busy.mp4")
     [[ "$n" == "$4" ]]
     mv "$file.busy.mp4" "$file.mp4"
+    case "$2" in
+      draught|descent|ridge) node "$s/footage.mjs" "$2";;
+    esac
     exit 0
 fi
 node "$s/takes.mjs"
