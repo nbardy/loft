@@ -1,0 +1,625 @@
+# The Auncel, worker D: boss first. One pose (timeline.loft) carries the body from idle through the
+# travel arcs, the Radius, the Unfolding and the Spill on one 75 s timeline in a threshing floor.
+use stdlib::materials::bsdf::{lambert, ggx, emit_lobe}
+use stdlib::noise::value::{vnoise, fbm2}
+use stdlib::sdf::solid::{capsule, sphere, box_sdf}
+use self::timeline::{SLANT, HALF0, PLEATS, PI, POUR_DIR, body_lean, body_form, body_spin, wave_phase, pool_level, pour, bird_at, groove_arc, GROOVE_R, angle_of}
+use self::body::{body_axis, body_e1, body_e2, apex, rim_centre, wave_open, meridian, axis_angle, shell_dist, rib, pleat_footprint, dish_normal, bowl_dist, black_dist, lip}
+use self::late::{black_surface}
+
+space World
+
+# Cameras are params so one scene renders every view (render.sh sets them). Defaults: `game`.
+param cam_ex: f = 0.0
+param cam_ey: f = 6.0
+param cam_ez: f = 8.0
+param cam_ax: f = 0.0
+param cam_ay: f = 1.7
+param cam_az: f = 0.0
+param cam_fov: f = 0.6400
+# Output height in pixels, for the pleat footprint.
+param cam_h: f = 800.0
+# 0 draws the Stage 1 blockout: flat colours, no pleats, no reflection.
+param detail: f = 1.0
+# 0 threshing floor with a stone kerb, 1 drained pond bed with an earth bank.
+param arena: f = 0.0
+
+const SUN = [0.4507, 0.6210, 0.6410]
+const CHALK = [0.44, 0.48, 0.42]
+const HAIRLINE = [0.85, 0.16, 0.05]
+const INSIDE = [0.62, 0.12, 0.045]
+const RUST = [0.15, 0.085, 0.055]
+const TAR = [0.04, 0.03, 0.025]
+
+fn eye() -> rgb = [cam_ex, cam_ey, cam_ez]
+fn pixel_at(w: rgb) -> f = length(w - eye()) * 2.0 * sin(0.5 * cam_fov) / cos(0.5 * cam_fov) / cam_h
+
+# Box-filtered pulse train of duty `share` centred on integer x, over a window `width` wide.
+fn pulse_area(x: f, share: f) -> f = floor(x) * share + clamp(fract(x), 0.0, share)
+fn filtered_slit(x: f, share: f, width: f) -> f {
+  let y = x + 0.5 * share
+  (pulse_area(y + 0.5 * width, share) - pulse_area(y - 0.5 * width, share)) / max(width, 0.0001)
+}
+
+# The ledger on the inside: groups of tally strokes near the rim, read only when the cone is tipped
+# or opened. Returns ink coverage 0..1.
+fn tally(ang: f, v: f, r: f) -> f {
+  let span = 2.0 * PI / 9.0
+  let x = (ang + PI) / span
+  let g = floor(x)
+  let local = (x - g) * span
+  let count = 1.0 + (g * 3.0) % 5.0
+  var ink = 0.0
+  let band = step(0.56, v) * step(v, 0.80)
+  for j in 0..4 {
+    let at = span * (0.30 + 0.06 * f32(j))
+    let on = select(0.0, 1.0, f32(j) < count)
+    ink = max(ink, on * band * (1.0 - smoothstep(0.010, 0.016, abs(local - at) * r)))
+  }
+  let along = (v - 0.58) / 0.20
+  let slash = abs(local - span * (0.27 + 0.24 * along)) * r
+  let five = select(0.0, 1.0, count > 4.5) * step(0.58, v) * step(v, 0.78)
+  max(ink, five * (1.0 - smoothstep(0.010, 0.016, slash)))
+}
+
+# The pour: black falling from the low lip of the tipped dish to the floor, a time function like the body.
+fn stream(w: rgb, l: v4, f: v4, t: f) -> f {
+  let top = lip(rim_centre(l.xy, body_axis(l.zw), f.x), f.y)
+  let out = [cos(POUR_DIR), 0.0, sin(POUR_DIR)]
+  let mid = top + out * 0.22 + [0.0, -0.45, 0.0]
+  let foot = [top.x + out.x * 0.42, 0.0, top.z + out.z * 0.42]
+  let r = 0.045 * pour(t)
+  let fall = min(capsule([w.x, w.y, w.z]@World, [top.x, top.y, top.z]@World, [mid.x, mid.y, mid.z]@World, r),
+                 capsule([w.x, w.y, w.z]@World, [mid.x, mid.y, mid.z]@World, [foot.x, foot.y, foot.z]@World, r * 0.8))
+  select(1000.0, fall, pour(t) > 0.01)
+}
+
+# The body has no row fields. Its trace reads the pose from `time`, so the compiler derives its bound once
+# and caches it; the earlier law-written pose fields made every clip frame a fresh 193k-step interval
+# search (an idle clip took 291 s for 24 frames). The interval maths cannot bound a function of time,
+# so the field is clipped to the arena box it can never leave, which is what the bound search finds.
+kind Auncel @World () {
+  # The shell is an exact distance (a 2D segment distance in the generator's frame, carried by a pure
+  # rotation), 1-Lipschitz in every pose, and the box is too, so the step is declared, not derived
+  # (the derivation gave L = 3.4 upright and 21 tipped; at d/L the Radius body never converged).
+  trace(p) = unproved(0.85) {
+    let w = coords(p)
+    let l = body_lean(time)
+    let f = body_form(time)
+    let a = body_axis(l.zw)
+    let q = w - apex(l.xy)
+    let shell = shell_dist(q, a, f.x, 0.02 * wave_open(meridian(q, a, f.x).z, wave_phase(time)))
+    let c = rim_centre(l.xy, a, f.x)
+    let nb = dish_normal(f.y)
+    let body = min(min(shell, stream(w, l, f, time)), min(bowl_dist(w, c, nb), black_dist(w, c, nb, f.z)))
+    max(body, box_sdf(p - [0.0, 2.15, 0.0]@World, [9.7, 2.2, 9.7]))
+  }
+  material(p, n) {
+    let w = coords(p)
+    let nn = coords(n)
+    let l = body_lean(time)
+    let form = body_form(time)
+    let half = form.x
+    let tilt = form.y
+    let fill = form.z
+    let flare = form.w
+    let spin = body_spin(time)
+    let wave = wave_phase(time)
+    let tip = l.xy
+    let a = body_axis(l.zw)
+    let q = w - apex(tip)
+    let c = rim_centre(tip, a, half)
+    let nb = dish_normal(tilt)
+    let ds = shell_dist(q, a, half, 0.0)
+    let db = bowl_dist(w, c, nb)
+    let dl = black_dist(w, c, nb, fill)
+    let m = meridian(q, a, half)
+    let v = m.z
+    let ang = axis_angle(q, a) - spin
+    let full = detail > 0.5
+    # Outside or inside of the skin: the cone's outward normal is radial * cos(a) - axis * sin(a).
+    let radial = (q - a * m.y) / max(m.x, 0.0001)
+    let outside = dot(nn, radial * cos(half) - a * sin(half)) > 0.0
+    # Chalk, and the rust that wicks up from the soil to about a third of the way.
+    let grain = vnoise([cos(ang) * 2.0, sin(ang) * 2.0, v * 14.0])
+    let chalk = CHALK * select(1.0, 0.90 + 0.18 * grain, full)
+    let front = 0.333 + select(0.0, 0.10 * (vnoise([cos(ang) * 3.0, sin(ang) * 3.0, v * 5.0]) - 0.5), full)
+    let wicked = 1.0 - smoothstep(front - 0.025, front + 0.025, v)
+    # Rust at the front, darkening to tar at the tip, with a darker tide line where the wicking stopped.
+    let tide = 1.0 - 0.35 * exp(0.0 - pow((v - front) / 0.012, 2.0)) * select(0.0, 1.0, full)
+    let base = mix(chalk, mix(TAR, RUST, smoothstep(0.04, front, v)), wicked) * tide
+    # Pleats: drawn only where a pixel covers less than 0.2 of one; beyond 0.35 the exact mean.
+    let fp = pleat_footprint(pixel_at(w), v, half)
+    # Drawn only at 3 px per pleat or more: a 0.35-0.6 band left moire at about 2 px per pleat (attempt 10).
+    let detail_on = (1.0 - smoothstep(0.2, 0.35, fp)) * select(0.0, 1.0, full)
+    let x = ang * PLEATS / (2.0 * PI)
+    let opened = (sin(half) - sin(HALF0)) / (1.0 - sin(HALF0))
+    let share = clamp(0.05 + (0.20 + 0.5 * flare) * wave_open(v, wave) + 0.45 * sin(PI * opened), 0.0, 0.9)
+    # The stain soaks the hairline too, so the tip stays black when the wave crest passes it.
+    let slit = mix(share, filtered_slit(x, share, fp), detail_on) * select(0.0, 1.0, full) * (1.0 - 0.8 * wicked)
+    # A rib's surface turns across the pleat by up to 42 deg, lit side to shadow side; shade that turn against the sun (the
+    # field cannot carry it, see body.loft), relative to the smooth cone it replaces.
+    let across = cross(a, radial)
+    let slope = 0.0 - 0.9 * (2.0 * fract(x) - 1.0)
+    let turned = normalize(nn + across * slope)
+    let lit = (0.25 + max(dot(turned, SUN), 0.0)) / (0.25 + max(dot(nn, SUN), 0.0))
+    # Each slit is a shadowed cavity 0.3 of the pitch wide, with the hairline at its floor.
+    let cavity = mix(0.3, filtered_slit(x, 0.3, fp), detail_on)
+    let ribbed = base * mix(0.92, (0.65 + 0.35 * rib(fract(x))) * lit, detail_on) * (1.0 - 0.7 * cavity)
+    let skin_out = mix(ribbed, HAIRLINE, slit)
+    let skin_in = mix(INSIDE, INSIDE * 0.42, select(0.0, tally(ang, v, v * SLANT * sin(half)), full))
+    let skin = select(skin_in, skin_out, outside)
+    let bowl = select([0.09, 0.06, 0.045], [0.47, 0.49, 0.45], dot(nn, nb) < 0.0)
+    let dp = stream(w, l, form, time)
+    let is_pour = dp <= min(min(ds, db), dl) + 0.002
+    let is_black = dl <= min(ds, db) + 0.002 || is_pour
+    var glow = [0.0, 0.0, 0.0]
+    if is_black && full { glow = black_surface(w, eye(), select([0.0, 1.0, 0.0], nn, is_pour), time, SUN, false) }
+    let albedo = select(select(skin, bowl, db < ds), [0.006, 0.006, 0.006], is_black)
+    lambert(albedo) + emit_lobe(glow)
+  }
+}
+
+# Catches the Radius over-tilt: past 90 deg - half-angle the low rim goes into the floor.
+check tip_only(h: Auncel) -> m {
+  let l = body_lean(time)
+  let half = body_form(time).x
+  let c = rim_centre(l.xy, body_axis(l.zw), half)
+  let low = c.y - SLANT * sin(half) * length(l.zw)
+  let margin = select(low - 0.05, 1.0, half > 0.3)
+  return if margin < 0.0 { missed(-margin) } else { held(margin) }
+}
+
+fn rim_point(t: f, ang: f) -> rgb {
+  let l = body_lean(t)
+  let f = body_form(t)
+  let a = body_axis(l.zw)
+  let th = ang + body_spin(t)
+  rim_centre(l.xy, a, f.x) + (body_e1(a) * cos(th) + body_e2(a) * sin(th)) * (SLANT * sin(f.x))
+}
+
+# Strings with heavy beads (attempts 08 on). The string is told only its anchor, the rim point of its
+# thread on the timeline; the rest is its own motion: 7 free Verlet nodes (the last is the bead) under
+# gravity, distance passes that resist stretching only (so a string can go slack), then contact with
+# the cone and the floor. Positions are scalar fields because `clip` refuses a law that writes a point.
+# After the lead's probe, out/auncel/probe/string.loft. Seven nodes, not five: a limp string of five
+# shows straight 30 cm segments.
+const CORD_R = 0.003
+const BEAD_R = 0.022
+# The bead's inverse mass: it carries the momentum and the cord follows it.
+const BEAD_W = 0.05
+# Speed kept per 120 Hz tick: the cord loses it to the air far faster than the bead, so it bows.
+const CORD_DRAG = 0.90
+const BEAD_DRAG = 0.999
+# Share of the speed into a surface kept on contact: the knock that stands in for the ticking.
+const KNOCK = 0.15
+# Test only (attempt 10): bob of every anchor, metres, at 1.6 Hz (vertical peak 12 m/s^2 at 0.12).
+param bob: f = 0.0
+
+# The shift that closes a stretched gap between a and b to `rest`: a moves by wa * c, b by -wb * c.
+# One-sided: a string resists stretching, never compression, so it can go slack.
+fn pull(a: rgb, b: rgb, wa: f, wb: f, rest: f) -> rgb {
+  let d = length(b - a)
+  (b - a) * (max(d - rest, 0.0) / (max(d, 0.0001) * (wa + wb)))
+}
+# Follow-the-leader scale for a segment of length d: shortens one that is too long, leaves a short one.
+fn shorten(d: f, rest: f) -> f = min(rest / max(d, 0.0001), 1.0)
+
+# The outward normal of the solid cone at p (radial * cos a - axis * sin a).
+fn cone_out(p: rgb, tip: v2, axis: rgb, half: f) -> rgb {
+  let q = p - apex(tip)
+  let h = dot(q, axis)
+  let side = q - axis * h
+  let r = length(side)
+  let radial = select(body_e1(axis), side / max(r, 0.000001), r > 0.000001)
+  radial * cos(half) - axis * sin(half)
+}
+# p in the generator's frame: (across the skin, positive outside; along the generator).
+fn cone_gap(p: rgb, tip: v2, axis: rgb, half: f) -> v2 {
+  let q = p - apex(tip)
+  let h = dot(q, axis)
+  let r = length(q - axis * h)
+  [r * cos(half) - h * sin(half), r * sin(half) + h * cos(half)]
+}
+# How far a ball of radius `rad` at p is inside the solid cone (0 if clear; the mouth is open above).
+fn inside(p: rgb, tip: v2, axis: rgb, half: f, rad: f) -> f {
+  let g = cone_gap(p, tip, axis, half)
+  select(0.0, max(rad - g.x, 0.0), g.y > 0.0 && g.y < SLANT)
+}
+
+# Push a node out of the cone and above the floor.
+fn settle(p: rgb, tip: v2, axis: rgb, half: f, rad: f) -> rgb {
+  let out = p + cone_out(p, tip, axis, half) * inside(p, tip, axis, half, rad)
+  [out.x, max(out.y, rad), out.z]
+}
+
+# The previous position after contact: of the speed into the surface that pushed it, keep KNOCK.
+fn knock(settled: rgb, moved: rgb, before: rgb) -> rgb {
+  let push = settled - moved
+  let size = length(push)
+  let normal = push / max(size, 0.000001)
+  let into = min(dot(settled - before, normal), 0.0)
+  select(before, before + normal * (into * (1.0 - KNOCK)), size > 0.000001)
+}
+
+kind Thread @World (ang: f, len: f > 0, ax: f = 0.0, ay: f = 0.0, az: f = 0.0, x1: f = 0.0, y1: f = 0.0, z1: f = 0.0, u1: f = 0.0, v1: f = 0.0, w1: f = 0.0, x2: f = 0.0, y2: f = 0.0, z2: f = 0.0, u2: f = 0.0, v2: f = 0.0, w2: f = 0.0, x3: f = 0.0, y3: f = 0.0, z3: f = 0.0, u3: f = 0.0, v3: f = 0.0, w3: f = 0.0, x4: f = 0.0, y4: f = 0.0, z4: f = 0.0, u4: f = 0.0, v4: f = 0.0, w4: f = 0.0, x5: f = 0.0, y5: f = 0.0, z5: f = 0.0, u5: f = 0.0, v5: f = 0.0, w5: f = 0.0, x6: f = 0.0, y6: f = 0.0, z6: f = 0.0, u6: f = 0.0, v6: f = 0.0, w6: f = 0.0, x7: f = 0.0, y7: f = 0.0, z7: f = 0.0, u7: f = 0.0, v7: f = 0.0, w7: f = 0.0) {
+  trace(p) {
+    min(min(min(min(min(min(min(capsule(p, [ax, ay, az]@World, [x1, y1, z1]@World, CORD_R),
+      capsule(p, [x1, y1, z1]@World, [x2, y2, z2]@World, CORD_R)),
+      capsule(p, [x2, y2, z2]@World, [x3, y3, z3]@World, CORD_R)),
+      capsule(p, [x3, y3, z3]@World, [x4, y4, z4]@World, CORD_R)),
+      capsule(p, [x4, y4, z4]@World, [x5, y5, z5]@World, CORD_R)),
+      capsule(p, [x5, y5, z5]@World, [x6, y6, z6]@World, CORD_R)),
+      capsule(p, [x6, y6, z6]@World, [x7, y7, z7]@World, CORD_R)),
+      sphere(p - [x7, y7, z7]@World, BEAD_R))
+  }
+  material(p, n) {
+    let bead = dist(p, [x7, y7, z7]@World) < BEAD_R + 0.004
+    ggx(select([0.07, 0.06, 0.05], [0.12, 0.11, 0.10], bead), select(0.9, 0.4, bead), select(0.0, 0.6, bead))
+  }
+}
+
+law string(th: Thread, dt) writes th.{ax, ay, az, x1, y1, z1, u1, v1, w1, x2, y2, z2, u2, v2, w2, x3, y3, z3, u3, v3, w3, x4, y4, z4, u4, v4, w4, x5, y5, z5, u5, v5, w5, x6, y6, z6, u6, v6, w6, x7, y7, z7, u7, v7, w7} {
+  let fall = [0.0, -9.81 * dt * dt, 0.0]
+  let seg = th.len / 7.0
+  # The test bob has a small sideways part: a perfectly vertical bob leaves the slack nodes collinear,
+  # folded on themselves and invisible (attempt 10).
+  let a = rim_point(time, th.ang) + [0.2 * bob * cos(2.0 * PI * 1.6 * time), bob * sin(2.0 * PI * 1.6 * time), 0.0]
+  let l = body_lean(time)
+  let tip = l.xy
+  let axis = body_axis(l.zw)
+  let half = body_form(time).x
+  # The first tick (rows start at the origin): hang straight down at rest.
+  let fresh = length([th.x7, th.y7, th.z7] - a) > 2.0 * th.len
+  let n1 = [th.x1, th.y1, th.z1]
+  var p1 = select(n1 + (n1 - [th.u1, th.v1, th.w1]) * CORD_DRAG + fall, a - [0.0, seg * 1.0, 0.0], fresh)
+  let n2 = [th.x2, th.y2, th.z2]
+  var p2 = select(n2 + (n2 - [th.u2, th.v2, th.w2]) * CORD_DRAG + fall, a - [0.0, seg * 2.0, 0.0], fresh)
+  let n3 = [th.x3, th.y3, th.z3]
+  var p3 = select(n3 + (n3 - [th.u3, th.v3, th.w3]) * CORD_DRAG + fall, a - [0.0, seg * 3.0, 0.0], fresh)
+  let n4 = [th.x4, th.y4, th.z4]
+  var p4 = select(n4 + (n4 - [th.u4, th.v4, th.w4]) * CORD_DRAG + fall, a - [0.0, seg * 4.0, 0.0], fresh)
+  let n5 = [th.x5, th.y5, th.z5]
+  var p5 = select(n5 + (n5 - [th.u5, th.v5, th.w5]) * CORD_DRAG + fall, a - [0.0, seg * 5.0, 0.0], fresh)
+  let n6 = [th.x6, th.y6, th.z6]
+  var p6 = select(n6 + (n6 - [th.u6, th.v6, th.w6]) * CORD_DRAG + fall, a - [0.0, seg * 6.0, 0.0], fresh)
+  let n7 = [th.x7, th.y7, th.z7]
+  var p7 = select(n7 + (n7 - [th.u7, th.v7, th.w7]) * BEAD_DRAG + fall, a - [0.0, seg * 7.0, 0.0], fresh)
+  # Weighted passes first: these carry the dynamics (the heavy bead drags the cord).
+  for k in 0..10 {
+    p1 = p1 - pull(a, p1, 0.0, 1.0, seg)
+    let c1 = pull(p1, p2, 1.0, 1.0, seg)
+    p1 = p1 + c1
+    p2 = p2 - c1 * 1.0
+    let c2 = pull(p2, p3, 1.0, 1.0, seg)
+    p2 = p2 + c2
+    p3 = p3 - c2 * 1.0
+    let c3 = pull(p3, p4, 1.0, 1.0, seg)
+    p3 = p3 + c3
+    p4 = p4 - c3 * 1.0
+    let c4 = pull(p4, p5, 1.0, 1.0, seg)
+    p4 = p4 + c4
+    p5 = p5 - c4 * 1.0
+    let c5 = pull(p5, p6, 1.0, 1.0, seg)
+    p5 = p5 + c5
+    p6 = p6 - c5 * 1.0
+    let c6 = pull(p6, p7, 1.0, BEAD_W, seg)
+    p6 = p6 + c6
+    p7 = p7 - c6 * BEAD_W
+    let e6 = pull(p6, p7, 1.0, BEAD_W, seg)
+    p6 = p6 + e6
+    p7 = p7 - e6 * BEAD_W
+    let e5 = pull(p5, p6, 1.0, 1.0, seg)
+    p5 = p5 + e5
+    p6 = p6 - e5 * 1.0
+    let e4 = pull(p4, p5, 1.0, 1.0, seg)
+    p4 = p4 + e4
+    p5 = p5 - e4 * 1.0
+    let e3 = pull(p3, p4, 1.0, 1.0, seg)
+    p3 = p3 + e3
+    p4 = p4 - e3 * 1.0
+    let e2 = pull(p2, p3, 1.0, 1.0, seg)
+    p2 = p2 + e2
+    p3 = p3 - e2 * 1.0
+    let e1 = pull(p1, p2, 1.0, 1.0, seg)
+    p1 = p1 + e1
+    p2 = p2 - e1 * 1.0
+    p1 = p1 - pull(a, p1, 0.0, 1.0, seg)
+  }
+  let m1 = p1
+  let m2 = p2
+  let m3 = p3
+  let m4 = p4
+  let m5 = p5
+  let m6 = p6
+  let m7 = p7
+  # Contact inside the solve, so the passes and the wall agree at the end.
+  for k in 0..6 {
+    p1 = settle(p1, tip, axis, half, CORD_R)
+    p2 = settle(p2, tip, axis, half, CORD_R)
+    p3 = settle(p3, tip, axis, half, CORD_R)
+    p4 = settle(p4, tip, axis, half, CORD_R)
+    p5 = settle(p5, tip, axis, half, CORD_R)
+    p6 = settle(p6, tip, axis, half, CORD_R)
+    p7 = settle(p7, tip, axis, half, BEAD_R)
+    p1 = p1 - pull(a, p1, 0.0, 1.0, seg)
+    let c1 = pull(p1, p2, 1.0, 1.0, seg)
+    p1 = p1 + c1
+    p2 = p2 - c1 * 1.0
+    let c2 = pull(p2, p3, 1.0, 1.0, seg)
+    p2 = p2 + c2
+    p3 = p3 - c2 * 1.0
+    let c3 = pull(p3, p4, 1.0, 1.0, seg)
+    p3 = p3 + c3
+    p4 = p4 - c3 * 1.0
+    let c4 = pull(p4, p5, 1.0, 1.0, seg)
+    p4 = p4 + c4
+    p5 = p5 - c4 * 1.0
+    let c5 = pull(p5, p6, 1.0, 1.0, seg)
+    p5 = p5 + c5
+    p6 = p6 - c5 * 1.0
+    let c6 = pull(p6, p7, 1.0, BEAD_W, seg)
+    p6 = p6 + c6
+    p7 = p7 - c6 * BEAD_W
+    let e6 = pull(p6, p7, 1.0, BEAD_W, seg)
+    p6 = p6 + e6
+    p7 = p7 - e6 * BEAD_W
+    let e5 = pull(p5, p6, 1.0, 1.0, seg)
+    p5 = p5 + e5
+    p6 = p6 - e5 * 1.0
+    let e4 = pull(p4, p5, 1.0, 1.0, seg)
+    p4 = p4 + e4
+    p5 = p5 - e4 * 1.0
+    let e3 = pull(p3, p4, 1.0, 1.0, seg)
+    p3 = p3 + e3
+    p4 = p4 - e3 * 1.0
+    let e2 = pull(p2, p3, 1.0, 1.0, seg)
+    p2 = p2 + e2
+    p3 = p3 - e2 * 1.0
+    let e1 = pull(p1, p2, 1.0, 1.0, seg)
+    p1 = p1 + e1
+    p2 = p2 - e1 * 1.0
+    p1 = p1 - pull(a, p1, 0.0, 1.0, seg)
+  }
+  # Follow-the-leader fix-up: under the Radius and the spin the weighted passes alone left 2-10%
+  # stretch (attempt 08). It only shortens, so slack survives. Six rounds, not two: in the Radius the
+  # strings drape over the lying cone, and two rounds left them 7-23% long (attempt 11).
+  for k in 0..6 {
+    p1 = a + (p1 - a) * shorten(length(p1 - a), seg)
+    p2 = p1 + (p2 - p1) * shorten(length(p2 - p1), seg)
+    p3 = p2 + (p3 - p2) * shorten(length(p3 - p2), seg)
+    p4 = p3 + (p4 - p3) * shorten(length(p4 - p3), seg)
+    p5 = p4 + (p5 - p4) * shorten(length(p5 - p4), seg)
+    p6 = p5 + (p6 - p5) * shorten(length(p6 - p5), seg)
+    p7 = p6 + (p7 - p6) * shorten(length(p7 - p6), seg)
+    p1 = settle(p1, tip, axis, half, CORD_R)
+    p2 = settle(p2, tip, axis, half, CORD_R)
+    p3 = settle(p3, tip, axis, half, CORD_R)
+    p4 = settle(p4, tip, axis, half, CORD_R)
+    p5 = settle(p5, tip, axis, half, CORD_R)
+    p6 = settle(p6, tip, axis, half, CORD_R)
+    p7 = settle(p7, tip, axis, half, BEAD_R)
+  }
+  let r1 = knock(p1, m1, select(n1, p1, fresh))
+  let r2 = knock(p2, m2, select(n2, p2, fresh))
+  let r3 = knock(p3, m3, select(n3, p3, fresh))
+  let r4 = knock(p4, m4, select(n4, p4, fresh))
+  let r5 = knock(p5, m5, select(n5, p5, fresh))
+  let r6 = knock(p6, m6, select(n6, p6, fresh))
+  let r7 = knock(p7, m7, select(n7, p7, fresh))
+  th.ax = a.x
+  th.ay = a.y
+  th.az = a.z
+  th.u1 = r1.x
+  th.v1 = r1.y
+  th.w1 = r1.z
+  th.x1 = p1.x
+  th.y1 = p1.y
+  th.z1 = p1.z
+  th.u2 = r2.x
+  th.v2 = r2.y
+  th.w2 = r2.z
+  th.x2 = p2.x
+  th.y2 = p2.y
+  th.z2 = p2.z
+  th.u3 = r3.x
+  th.v3 = r3.y
+  th.w3 = r3.z
+  th.x3 = p3.x
+  th.y3 = p3.y
+  th.z3 = p3.z
+  th.u4 = r4.x
+  th.v4 = r4.y
+  th.w4 = r4.z
+  th.x4 = p4.x
+  th.y4 = p4.y
+  th.z4 = p4.z
+  th.u5 = r5.x
+  th.v5 = r5.y
+  th.w5 = r5.z
+  th.x5 = p5.x
+  th.y5 = p5.y
+  th.z5 = p5.z
+  th.u6 = r6.x
+  th.v6 = r6.y
+  th.w6 = r6.z
+  th.x6 = p6.x
+  th.y6 = p6.y
+  th.z6 = p6.z
+  th.u7 = r7.x
+  th.v7 = r7.y
+  th.w7 = r7.z
+  th.x7 = p7.x
+  th.y7 = p7.y
+  th.z7 = p7.z
+}
+
+fn th_node(th: Thread, k: u) -> rgb {
+  if k == 0 { return [th.ax, th.ay, th.az] }
+  if k == 1 { return [th.x1, th.y1, th.z1] }
+  if k == 2 { return [th.x2, th.y2, th.z2] }
+  if k == 3 { return [th.x3, th.y3, th.z3] }
+  if k == 4 { return [th.x4, th.y4, th.z4] }
+  if k == 5 { return [th.x5, th.y5, th.z5] }
+  if k == 6 { return [th.x6, th.y6, th.z6] }
+  [th.x7, th.y7, th.z7]
+}
+
+# Worst depth of any node or bead inside the cone this frame (held under 2 mm).
+check string_clear(th: Thread) -> m {
+  let l = body_lean(time)
+  let tip = l.xy
+  let axis = body_axis(l.zw)
+  let half = body_form(time).x
+  var worst = 0.0
+  worst = max(worst, inside(th_node(th, 1), tip, axis, half, CORD_R))
+  worst = max(worst, inside(th_node(th, 2), tip, axis, half, CORD_R))
+  worst = max(worst, inside(th_node(th, 3), tip, axis, half, CORD_R))
+  worst = max(worst, inside(th_node(th, 4), tip, axis, half, CORD_R))
+  worst = max(worst, inside(th_node(th, 5), tip, axis, half, CORD_R))
+  worst = max(worst, inside(th_node(th, 6), tip, axis, half, CORD_R))
+  worst = max(worst, inside(th_node(th, 7), tip, axis, half, BEAD_R))
+  return if worst > 0.002 { missed(worst) } else { held(0.002 - worst) }
+}
+
+# A measurement, not a limit: the bead's distance from its anchor over the string's length, recorded
+# per row per frame in the clip's verdicts (below 1 is slack). It always holds.
+check string_span(th: Thread) -> f {
+  let span = length(th_node(th, 7) - th_node(th, 0)) / th.len
+  return held(span)
+}
+
+# Worst stretch of any segment over its rest length (held under 2%). Slack is allowed.
+check string_length(th: Thread) -> f {
+  let seg = th.len / 7.0
+  var worst = max(length(th_node(th, 1) - th_node(th, 0)) / seg - 1.0, 0.0)
+  worst = max(worst, length(th_node(th, 2) - th_node(th, 1)) / seg - 1.0)
+  worst = max(worst, length(th_node(th, 3) - th_node(th, 2)) / seg - 1.0)
+  worst = max(worst, length(th_node(th, 4) - th_node(th, 3)) / seg - 1.0)
+  worst = max(worst, length(th_node(th, 5) - th_node(th, 4)) / seg - 1.0)
+  worst = max(worst, length(th_node(th, 6) - th_node(th, 5)) / seg - 1.0)
+  worst = max(worst, length(th_node(th, 7) - th_node(th, 6)) / seg - 1.0)
+  # A row the law has not yet hung (before the first tick) has every node at the origin.
+  let hung = th.ax != 0.0 || th.ay != 0.0 || th.az != 0.0
+  let err = select(0.0, worst, hung)
+  return if err > 0.02 { missed(err) } else { held(0.02 - err) }
+}
+
+# The black over the floor: a level sheet inside the kerb, rising with time. No row fields.
+kind Pool @World () {
+  trace(p) {
+    let w = coords(p)
+    max(length([w.x, w.z]) - 9.0, abs(w.y - pool_level(time) + 0.03) - 0.03)
+  }
+  material(p, n) {
+    var glow = [0.0, 0.0, 0.0]
+    # A fixed sub-quantum dither: the dark Fresnel gradient banded into rings at 8 bits.
+    let dither = 0.94 + 0.12 * vnoise(coords(p) * 37.0)
+    if detail > 0.5 { glow = black_surface(coords(p), eye(), [0.0, 1.0, 0.0], time, SUN, true) * dither }
+    lambert([0.006, 0.006, 0.006]) + emit_lobe(glow)
+  }
+}
+
+# A dark bird, 1.2 m across, circling 8.5 m up: the thing whose crossing the black shows late.
+kind Bird @World () {
+  trace(p) {
+    let b = bird_at(time)
+    let a = 2.0 * PI * (time - 2.5) / 18.0
+    let fwd = [0.0 - sin(a), 0.0, cos(a)]
+    let side = [0.0 - fwd.z, 0.0, fwd.x]
+    let flap = 0.14 * sin(2.0 * PI * 2.3 * time)
+    let at = [b.x, b.y, b.z]@World
+    let body = capsule(p, at - fwd * 0.22, at + fwd * 0.2, 0.07)
+    let wing_l = capsule(p, at, at + side * 0.6 + [0.0, flap, 0.0] - fwd * 0.12, 0.035)
+    let wing_r = capsule(p, at, at - side * 0.6 + [0.0, flap, 0.0] - fwd * 0.12, 0.035)
+    min(body, min(wing_l, wing_r))
+  }
+  material(p, n) = lambert([0.035, 0.034, 0.036])
+}
+
+# A person for scale, 1.75 m.
+kind Marker @World (at: p3@World) {
+  trace(p) {
+    let hips = at + [0.0, 0.92, 0.0]
+    let body = capsule(p, hips, at + [0.0, 1.42, 0.0], 0.17)
+    let head = sphere(p - (at + [0.0, 1.645, 0.0]), 0.105)
+    let legs = min(capsule(p, hips + [0.1, 0.0, 0.0], at + [0.12, 0.06, 0.0], 0.07),
+                   capsule(p, hips - [0.1, 0.0, 0.0], at + [-0.12, 0.06, 0.0], 0.07))
+    let arms = min(capsule(p, at + [0.22, 1.38, 0.0], at + [0.27, 0.85, 0.05], 0.05),
+                   capsule(p, at + [-0.22, 1.38, 0.0], at + [-0.27, 0.85, 0.05], 0.05))
+    min(min(body, head), min(legs, arms))
+  }
+  material(p, n) = lambert([0.17, 0.18, 0.21])
+}
+
+fn ring(r: f, y: f, centre: f, half: v2, round: f) -> f {
+  let d = [abs(r - centre) - half.x + round, abs(y - half.y) - half.y + round]
+  length([max(d.x, 0.0), max(d.y, 0.0)]) + min(max(d.x, d.y), 0.0) - round
+}
+
+# Distance to the travel groove (the arcs swept so far), metres.
+fn groove(x: f, z: f, t: f) -> f {
+  var best = 1000.0
+  for k in 0..4 {
+    let g = groove_arc(f32(k), t)
+    let rel = [x - g.x, z - g.y]
+    let raw = angle_of(rel.y, rel.x) - g.z
+    let wrapped = raw - 2.0 * PI * floor((raw + PI) / (2.0 * PI))
+    let along = wrapped * sign(g.w)
+    let inside = along >= 0.0 && along <= abs(g.w) && abs(g.w) > 0.0001
+    best = min(best, select(1000.0, abs(length(rel) - GROOVE_R), inside))
+  }
+  best
+}
+
+kind Floor @World () {
+  trace(p) {
+    let w = coords(p)
+    let r = length([w.x, w.z])
+    let ground = box_sdf(p - [0.0, -0.25, 0.0]@World, [40.0, 0.25, 40.0])
+    let kerb = select(ring(r, w.y, 9.22, [0.22, 0.11], 0.04), ring(r, w.y, 10.5, [1.4, 0.15], 0.14), arena > 0.5)
+    min(ground, kerb)
+  }
+  material(p, n) {
+    let w = coords(p)
+    let r = length([w.x, w.z])
+    let full = detail > 0.5
+    let mottle = select(1.0, 0.82 + 0.36 * fbm2(w * 1.7), full)
+    let crack = select(0.0, 1.0 - smoothstep(0.0, 0.03, abs(fbm2(w * 0.8 + [3.0, 0.0, 1.0]) - 0.5)), full)
+    let clay = [0.17, 0.15, 0.125] * mottle
+    let mud = [0.15, 0.14, 0.12] * mottle * (1.0 - 0.5 * crack)
+    let stone = [0.30, 0.29, 0.27] * mottle
+    let floor_col = select(select(clay, mud, r > 9.45), select(clay * 0.92, mud, r > 9.05), arena > 0.5)
+    let kerb_col = select(stone, mud * 1.08, arena > 0.5)
+    let raised = w.y > 0.012
+    let ground = select(floor_col, kerb_col, raised)
+    let d = groove(w.x, w.z, time)
+    let core = 1.0 - smoothstep(0.008, 0.016, d)
+    let spoil = smoothstep(0.012, 0.022, d) * (1.0 - smoothstep(0.035, 0.06, d))
+    let scored = mix(mix(ground, ground * 1.4, spoil), [0.06, 0.05, 0.045], core)
+    lambert(select(ground, scored, !raised))
+  }
+}
+
+camera Main { eye: [cam_ex, cam_ey, cam_ez]@World, at: [cam_ax, cam_ay, cam_az]@World, fov: cam_fov }
+
+build {
+  emit Sun(dir: dir([0.45, 0.62, 0.64]@World), color: [2.1, 1.98, 1.78])
+  emit Sky(zenith: [0.30, 0.34, 0.38], horizon: [0.56, 0.56, 0.54])
+  emit Floor()
+  emit Auncel()
+  emit Pool()
+  emit Bird()
+  emit Marker(at: [-4.4, 0.0, -4.0]@World)
+  # 34 threads: golden-ratio spreads give every one a different length and place.
+  build for i in 0..34 {
+    let k = f32(i)
+    let len = 0.35 + 1.15 * fract(k * 0.618034 + 0.13)
+    emit Thread(ang: 2.0 * PI * (k + 0.35 * fract(k * 0.7548)) / 34.0, len: len)
+  }
+}
+
+schedule Main {
+  run_laws(string)
+  check(tip_only, string_clear, string_length, string_span)
+}
