@@ -102,7 +102,10 @@ Include the first three WGSL fragments before `orbit.wgsl` as in the [orbital st
 | [integrators/restir.loft](integrators/restir.loft) | ReSTIR reservoir combinators: `reservoir_add`, `reservoir_reuse`, `reservoir_scale` |
 | [post/bloom.loft](post/bloom.loft) | HDR dual-ring bloom + ACES + grade + vignette drop-in for `tonemap_aces`: `bloom_present` (+ `bloom.wgsl`) |
 | [post/display.loft](post/display.loft) | Display transforms & grain: `paper_grain`, `agx_display` |
-| [post/dune_film.wgsl](post/dune_film.wgsl) | Greig Fraser / DNEG Dune 35mm film-out print LUT & spatially clumped silver-halide grain (`dune_film_print`, `dune_film_grain`): restrained desaturation preserving warm amber, cool-slate lifted shadow toe, warm sand-amber highlight rolloff, and luminance-weighted grain. [Dune neck study](../scenes/serenity_studies/dune_neck/cinema.loft) |
+| [post/lut3d.loft](post/lut3d.loft) | Drop-in 33³ GPU-baked RGB10 3D LUT + film print & painterly presentation schedules (`0 LOC in crates/`): `lut3d_present` (16 calibrated stocks in `lut3d_stocks.wgsl`: Kiln, Saffron, Salt, Carmine, Night, Silver, Ochre16, Oxide, Linen, Verdigris, Ember, Cobalt, Umber, Camera, Dune, StormAmber), `dune_present` (35mm film-out + grain), `pigment_present` (optical spill + contour brushstrokes). |
+| [post/dune_film.wgsl](post/dune_film.wgsl) | Greig Fraser / DNEG Dune 35mm film-out print LUT & spatially clumped silver-halide grain (`dune_film_print`, `dune_film_grain`); drop-in schedule in `post/lut3d.loft` (`dune_present`). |
+| [post/pigment.wgsl](post/pigment.wgsl) | Display-space optical pigment spill (`pigment_spill`) and variance-weighted contour brushstroke filter (`pigment_stroke`); drop-in schedule in `post/lut3d.loft` (`pigment_present`). |
+| [post/aperture.wgsl](post/aperture.wgsl) | Physical camera aperture / bokeh kernel helper for multi-sample exposure studies. |
 
 ### Physics, Geometry, Frames, Foliage & Culling
 | Module | Purpose & Key Public Exports |
