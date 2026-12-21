@@ -18,6 +18,8 @@ The [rider](lib/standing_rider.wgsl) shares the animal's shadow and camera field
 
 The reach and length figures come from a separate geometric calculation in metres. They establish that the anchors and limb lengths are consistent. They do not measure traction, force, balance or image quality.
 
+At phase 0.855, releasing the line changes torso lean from 45.9° to 9.1°. The midpoint of the lead rein drops from 2 mm to 312 mm below its chord. Both boots stay on the same pads. The path of the rhino is identical. This is the clearest test of what the shot still lacks. The rider needs to influence where the next foot lands.
+
 ## Materials and physically based rendering
 
 The eye, horn, hide and indigo have different highlight widths. The [hide shader](colossal_rhino_materials.wgsl) uses an authored microfacet response, roughness around 0.53–0.97 on skin and 0.17 at the eye. The eye also gets a placed glint. [Stretching dermis](../../stdlib/materials/stretching_dermis.wgsl) follows the rest pose and [the shared kit](../../stdlib/materials/hearth_kit.wgsl) handles the rider's wool, leather, metal and cracked ceramic. Shadow maps, screen-space occlusion and bounce, a rim and a film finish contribute to the result.
@@ -49,17 +51,33 @@ The [diagnostic](first_rank.loft) and the [shot](first_rank_camera.loft) both us
 
 The distinction between the field and the collider matters. The detailed hide reaches a joint radius at 2.05 m off centre. A separate calculation using the four collision capsules predicts a 26 mm miss there. Moving the second soldier 5 cm inward gives about 24 mm of overlap against the upright pose. Keep the two measurements separate when staging contacts.
 
+### What happened in the take
+
+The [GPU check](../../tools/loft-verify/first_rank.py) records the first frame in which each soldier leaves the standing pose. Times are seconds from the start of the walk. The last two columns are the worst readings at frame boundaries, including the sword tip. A peak between samples can be higher.
+
+| Frames per second | At 1.25 m | At 2.00 m | At 2.90 m | Peak speed | Largest bone length error |
+| ---: | ---: | ---: | --- | ---: | ---: |
+| 24 | 0.625 | 0.708 | Clear | 15.37 m/s | 5.2 mm |
+| 30 | 0.600 | 0.733 | Clear | 13.66 m/s | 21.9 mm |
+| 60 | 0.600 | 0.717 | Clear | 16.05 m/s | 22.5 mm |
+
+Both struck soldiers end with their chests 0.15 m above ground. The third stays at 1.45 m. Shifting the leg 3 m away leaves all three standing. Over 73 frames at 24 fps, the two scenes produced identical bytes for nodes, state, colliders and contact records. The existing static-collider smoke scene retained its node, state and contact bytes for 85 frames.
+
+At 24 fps, the largest recorded impulse in the first soldier's handoff frame was 68.8 N·s at the chest. The second soldier's was only 1.05 N·s at the right hand. Both lost all muscular control. The second fall is a useful warning. Watch the difference between a man who loses his footing and one who could take a step to save himself.
+
+In an earlier take the weapon could be about 65 mm inside the moving leg before its owner woke. Projecting that overlap out in a single substep produced a 30.9 m/s tip speed at 60 fps. The weapon now participates in the first contact and rests behind its owner's hand. After position correction the solver removes relative motion along each rigid bone. The limits stayed at 20 m/s and 40 mm.
+
 ## What the engine still needs for this scene
 
 1. **The rider must affect the path.** Feed the difference in line tension into a bounded head turn and the next planted foot. Track accumulated root travel through a second stride. Compare slack and loaded paths under the same camera.
 2. **The two contact surfaces must agree.** Expose the first hit, joint, signed clearance and contact normal on the shaded image. Flag a visible overlap before the simulated wake. Repeat at the shoulder and chest before adding speed.
-3. **Keep a short interval replayable.** Save body state, node data, the driving pose, actor IDs and camera at a checkpoint. Seek by restoring the checkpoint and replaying intervening ticks. Today a direct seek starts a new pose. A review needs ordinary image capture even when a hardware timer cannot return a valid score.
+3. **Keep a short interval replayable.** Loft already has checkpoints for motion state and a clip resume path. This custom schedule keeps the joints and activation flags in two separate tables. The verifier restores both and the exact recorded clock for stills. A general review tool should bind those tables, driving pose, actor IDs and camera to one saved take. Let artists inspect images when hardware timing is unavailable. Keep performance gates strict.
 4. **Earn the crowd.** Let one fighter raise a shield, another turn clear and a third fall. Give the shield a real release, carry dust forward in world space and keep the fallen character and shield visible. Then use three staggered ranks of 8–12 actors. Spend active simulation on bodies close to the camera.
 
 ## Time spent
 
 The first 53 minutes went mostly to identifying the split work, resolving overlapping histories, checking compatibility and recovering an interrupted checkout. The revised direction arrived at 04:28 UTC. The first mounted version was committed at 04:40. Its render waited 16 minutes 52 seconds for a slot. Seeing the hands, tail and trumpet together exposed problems that the separate portraits had hidden.
 
-The longest completed wait for one of the early comparison renders was 29 minutes 25 seconds. Jobs overlapped, so adding their wait times would overstate the elapsed time. The expensive mistake was learning about the silhouette after so much unrelated work. The useful engineering was making the ruler and the camera agree. One of the first geometry checks exposed a line stretching by about 13 cm.
+One early comparison render waited 29 minutes 25 seconds. Jobs overlapped, so adding their wait times would overstate the elapsed time. The expensive mistake was learning about the silhouette late. The useful engineering was making the measurements and the camera agree. One of the first geometry checks exposed a line stretching by about 13 cm. The three-person test then revealed that the sword tip, the hand and the chest all deserve different responses.
 
 Next time, start one matched wide, profile and landing as soon as the animal and commander are available. Use the wait to check anchors, the motion of the foot and reach. Keep wider integration and release verification in a separate batch. Spend the next image on a visible decision, such as whether someone actually leans farther when the line takes the load. The [camera graph](rider.json) fixes the starting views for that comparison.
