@@ -73,4 +73,6 @@ module.exports=[
     what:'Oblate giant with a sheared storm, translucent rings and solar shadows through the gaps.'},
   {id:38,name:'iss-sunglint',handler:'issSunglint',
     what:'Low sunlight reflected from wind-roughened water beneath broken cumulus.'},
+  {id:39,name:'iss-night-helium',handler:'issNightHelium',
+    what:'Helium challenge: razor-thin emerald-gold asymmetric airglow, stronger sapphire Rayleigh limb + aerial veil, clustered metro cores with curved filaments and sodium cloud-scatter glow.'},
 ]
