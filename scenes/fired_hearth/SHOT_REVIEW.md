@@ -79,7 +79,9 @@ The distinction between the field and the collider matters. The detailed hide re
 
 At 0.917 s, the first soldier is already down. The second has started to turn. The soldier on the right is still standing clear. This is [frame 22 of the recorded take](../../tools/loft-verify/first_rank.py), counted from zero at 24 frames per second.
 
-The [GPU check](../../tools/loft-verify/first_rank.py) records the first frame in which each soldier leaves the standing pose. Times are seconds from the start of the walk. The last two columns are the worst readings at frame boundaries, including the sword tip. A peak between samples can be higher.
+**First touch.** At all three frame rates, reconstructing the 240 Hz substeps from the exported capsules puts the first contact on the first man's head at 0.5917 s. The next soldier's sword hand catches at 0.7083 s. The third soldier stays upright. At 24 fps the closest of his twelve joint spheres stays 0.76 m clear of the four capsules. The shield and outer clothing extend beyond these spheres.
+
+**What the camera captures.** The [GPU check](../../tools/loft-verify/first_rank.py) records the first frame in which each soldier leaves the standing pose. The three distances below are offsets from the centre line. Times are the ends of those frames in seconds from the start of the walk. The last two columns are the worst readings at frame boundaries, including the sword tip. A peak between samples can be higher.
 
 | Frames per second | At 1.25 m | At 2.00 m | At 2.90 m | Peak speed | Largest bone length error |
 | ---: | ---: | ---: | --- | ---: | ---: |
@@ -89,7 +91,9 @@ The [GPU check](../../tools/loft-verify/first_rank.py) records the first frame i
 
 Both struck soldiers end with their chests 0.15 m above ground. The third stays at 1.45 m. Shifting the leg 3 m away leaves all three standing. Over 73 frames at 24 fps, the two scenes produced identical bytes for nodes, state, colliders and contact records. The existing static-collider smoke scene retained its node, state and contact bytes for 85 frames.
 
-At 24 fps, the largest recorded impulse in the first soldier's handoff frame was 68.8 N·s at the chest. The second soldier's was only 1.05 N·s at the right hand. Both lost all muscular control. The second fall is a useful warning. Watch the difference between a man who loses his footing and one who could take a step to save himself.
+The GPU keeps only the strongest body contact in each frame. At 24 fps, the initial head contact transfers an estimated 26.8 N·s. A larger 68.8 N·s chest impact 33 ms later replaces it in the record. At 30 and 60 fps the first frame ends at 0.600 s, with the head contact still the strongest on record. Keep contact onset, point, normal and peak impulse separate when triggering animation or sound.
+
+The second soldier received only 1.05 N·s at the right hand in the 24 fps take. Both soldiers lost all muscular control. The second fall is a useful warning. A hand brushing a moving animal should allow a step to recover balance. The untouched soldier also needs a decision. At present he watches motionless while the other two fall.
 
 In an earlier take the weapon could be about 65 mm inside the moving leg before its owner woke. Projecting that overlap out in a single substep produced a 30.9 m/s tip speed at 60 fps. The weapon now participates in the first contact and rests behind its owner's hand. After position correction the solver removes relative motion along each rigid bone. The limits stayed at 20 m/s and 40 mm.
 

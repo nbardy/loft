@@ -44,10 +44,47 @@ def take(tools, scene, fps, *controls):
     return data
 
 
+def reconstruct_touch(pose, sweep, frame, fps):
+    # The contact buffer keeps the largest impulse. A second joint can
+    # replace the one that woke this stationary pose in the same frame.
+    assert all(p[4:7] == (0, 0, 0) for p in pose), "this reconstruction requires a stationary rank"
+    steps = 240 // fps
+    assert steps * fps == 240
+    for tick in range(1, steps + 1):
+        best = 0
+        for i in range(0, len(sweep), 2):
+            before, after = sweep[i:i + 2]
+            delta = [y - x for x, y in zip(before, after)]
+            c = [x + dx * tick / steps for x, dx in zip(before, delta)]
+            axis = [c[k + 4] - c[k] for k in range(3)]
+            length2 = max(1e-12, sum(a * a for a in axis))
+            for j, point in enumerate(pose):
+                offset = [point[k] - c[k] for k in range(3)]
+                t = max(0, min(1, sum(a * x for a, x in zip(axis, offset)) / length2))
+                radial = [x - a * t for x, a in zip(offset, axis)]
+                distance = math.hypot(*radial)
+                overlap = point[7] + (1 - t) * c[3] + t * c[7] - distance
+                if overlap <= 0:
+                    continue
+                assert distance > 1e-6, "undefined contact normal on the leg axis"
+                normal = [x / distance for x in radial]
+                velocity = [fps * ((1 - t) * delta[k] + t * delta[k + 4]) for k in range(4)]
+                closing = sum(v * a for v, a in zip(velocity, normal)) + velocity[3]
+                if closing > best:
+                    best = closing
+                    contact = dict(node=j, capsule=i // 2, time_s=round((frame - 1 + tick / steps) / fps, 6),
+                                   normal=[round(x, 5) for x in normal], overlap_mm=round(overlap * 1000, 2),
+                                   impulse_Ns=round(closing / point[3], 3))
+        if best > 0:
+            return contact
+    raise AssertionError(f"no closing overlap in wake frame {frame} at {fps} Hz")
+
+
 def measure(data, fps):
     stamps = list(struct.iter_unpack("<4f", data["RagdollState"]))
     points = list(struct.iter_unpack("<8f", data["RagdollNodes"]))
     contacts = list(struct.iter_unpack("<16f", data["RagdollContacts"]))
+    colliders = list(struct.iter_unpack("<8f", data["RagdollColliders"]))
     rows = []
     for body in range(3):
         assert all(abs(s[0] - 1 - n / fps) < 2e-6 for n, s in enumerate(stamps[body::3])), "wrong clock"
@@ -59,12 +96,15 @@ def measure(data, fps):
         errors = [abs(math.dist(p[i][:3], p[j][:3]) - d) for p in poses for (i, j), d in zip(BONES, lengths)]
         speeds = [math.hypot(*v[4:7]) for p in poses for v in p]
         assert all(p == poses[0] for p in poses[:start]), "unstruck pose drifted"
-        event = None
+        event = touch = None
         if start is not None:
             blade, hit = contacts[6 * start + 2 * body:][:2]
             assert blade[7] == 0 and hit[7] > 0, "handoff was not caused by the moving surface"
-            event = dict(node=int(hit[15]), impulse_Ns=round(hit[7], 3))
-        rows.append(dict(wake_s=round(start / fps, 5) if start is not None else None, strongest_at_wake=event,
+            touch = reconstruct_touch(poses[0], colliders[8 * start:8 * start + 8], start, fps)
+            event = dict(node=int(hit[15]), time_s=round(hit[3], 6), impulse_Ns=round(hit[7], 3))
+            assert touch["time_s"] <= event["time_s"] + 2e-6, "peak preceded the onset of contact"
+        rows.append(dict(wake_s=round(start / fps, 5) if start is not None else None,
+                         reconstructed_first_touch=touch, strongest_at_wake=event,
                          max_bone_error_m=round(max(errors), 5), max_speed_m_s=round(max(speeds), 3),
                          chest_y_m=round(poses[-1][1][1], 3),
                          final_speed_m_s=round(max(speeds[-12:]), 3)))

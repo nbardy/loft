@@ -33,6 +33,6 @@ Start with the [five small review frames](README.md#reproduce-the-shot). Review 
 
 Open on a soldier looking up. Let the horn pass overhead. Cut to the rider in profile at full reach, with the loaded hand isolated against the brightest sand. Return to the same soldier as the near leg plants. Keep the camera still long enough to see who stayed upright and where the shield came to rest.
 
-The [first take](SHOT_REVIEW.md#what-happened-in-the-take) gives us a direct chest hit, a glancing hand contact and a clean miss. In the next take the first man falls, the second fights to recover his footing and the third chooses where to run. Show three decisions before adding more people.
+In the [first take](SHOT_REVIEW.md#what-happened-in-the-take), the foreleg catches one soldier at the head and chest, brushes the second soldier's sword hand and misses the third. In the next take the first man falls, the second fights to recover his footing and the third chooses where to run. Show three decisions before adding more people.
 
 The decisive change will be visible in the animal. If the commander lets the line out, the head and next footfall should land somewhere different. Check the two paths together before spending another pass on fine scratches or distant extras.

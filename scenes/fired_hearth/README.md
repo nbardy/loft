@@ -50,7 +50,9 @@ tools/gpu_lock.sh target/lab/loft clip scenes/fired_hearth/first_rank_camera.lof
 tools/gpu_lock.sh uv run --script tools/loft-verify/first_rank.py --frames 15 17 22
 ```
 
-The [verification script](../../tools/loft-verify/first_rank.py) reads the GPU tables at 24, 30 and 60 Hz and shifts the foreleg 3 m away in a control. It compares all 73 frames of both views at 24 Hz. With `--frames` it restores the recorded node positions, velocities and body state at the requested zero-based frames. Look in `out/fired_hearth/first_rank/` for paired WebP stills. This path uses ImageMagick to reject blank frames and needs no GPU timing. Omit `--frames` for the data checks alone.
+The [verification script](../../tools/loft-verify/first_rank.py) reads the GPU tables at 24, 30 and 60 Hz and shifts the foreleg 3 m away in a control. It compares all 73 frames of both views at 24 Hz. With `--frames` it restores the recorded node positions, velocities and body state at the requested zero-based frames. Look in `out/fired_hearth/first_rank/` for paired WebP stills. This path uses ImageMagick to reject blank frames and needs no GPU timing. Omit both `--frames` and `--review` for data checks alone.
+
+Read `reconstructed_first_touch` to see which joint triggered the fall. The script samples the exported capsule motion against the stationary pose at 240 Hz. The GPU keeps only the largest impulse in the frame, reported under `strongest_at_wake`. The end time of that frame is `wake_s`. These events can be separated by several physics steps.
 
 The head, shoulders and clothing are drawn over the skeleton. The four moving capsules approximate the near leg only. The small shields stay attached to the arms and do not yet block contact. See the [take measurements](SHOT_REVIEW.md#what-happened-in-the-take) for what changed on impact.
 
