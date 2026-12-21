@@ -80,8 +80,75 @@ impl Options {
     }
 }
 
+// Metal recovery can leave a perfectly readable texture with missing strips.
+// Compare the system counter around the whole still, before publishing any bytes.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+fn recovery_count() -> Result<u64, Failure> {
+    let output = std::process::Command::new("/usr/sbin/ioreg")
+        .args(["-r", "-c", "IOAccelerator", "-d", "1", "-l", "-w", "0"])
+        .output().map_err(|e| Failure::Device(format!("GPU recovery check: {e}")))?;
+    if !output.status.success() { return Err(Failure::Device("could not query GPU recovery count".into())); }
+    let text = String::from_utf8_lossy(&output.stdout);
+    text.lines().filter(|l| l.contains("PerformanceStatistics"))
+        .find_map(|l| l.split_once(r#""recoveryCount"="#)?.1.split([',', '}']).next()?.trim().parse().ok())
+        .ok_or_else(|| Failure::Device("IOAccelerator did not report recoveryCount".into()))
+}
+
 pub(crate) fn run(args: &[String], set: &[(String, f64)]) -> Result<(), Failure> {
-    let (opts, began) = (Options::read(args)?, Instant::now());
+    let opts = Options::read(args)?;
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    return logged(&opts, set);
+    #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+    save(&opts, &render_pixels(&opts, set, &|_, _| true)?)
+}
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+fn logged(opts: &Options, set: &[(String, f64)]) -> Result<(), Failure> {
+    use std::{cell::Cell, env, fs, io::Write, os::unix::fs::OpenOptionsExt, time::SystemTime};
+    use serde_json::json;
+    let began = Instant::now();
+    let started = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis();
+    let before = recovery_count();
+    let record = |event: &str, count: Option<u64>, code: Option<u8>| -> std::io::Result<()> {
+        let dir = env::home_dir().ok_or_else(|| std::io::Error::other("missing home"))?.join("Library/Logs/Loft");
+        fs::create_dir_all(&dir)?;
+        let mut file = fs::OpenOptions::new().create(true).append(true).mode(0o600).open(dir.join("renders.jsonl"))?;
+        let line = json!({"event":event,"start_ms":started,"pid":std::process::id(),
+            "scene":opts.scene,"out":opts.out,"size":opts.size,"band_rows":opts.band_rows,
+            "cwd":env::current_dir()?,"argv":env::args().collect::<Vec<_>>(),
+            "elapsed_ms":began.elapsed().as_millis(),"exit":code,"gpu_recoveries":count});
+        file.write_all(format!("{line}\n").as_bytes())
+    };
+    if let Err(e) = record("start", before.as_ref().ok().copied(), None) { eprintln!("render log: {e}"); }
+    let last = Cell::new(Instant::now());
+    let healthy = |wave, y| {
+        // Bound polling overhead even for tiny bands. The final check is unconditional.
+        if last.get().elapsed().as_millis() < 200 { return true; }
+        last.set(Instant::now());
+        if let Ok(n) = before && recovery_count().ok() != Some(n) {
+            eprintln!("GPU recovery check failed in wave {wave} near row {y}");
+            return false;
+        }
+        true
+    };
+    let pixels = match &before {
+        Err(e) if opts.band_rows.is_some() => Err(e.clone()),
+        Err(e) => { eprintln!("GPU recovery monitoring unavailable: {e:?}"); render_pixels(opts, set, &healthy) }
+        Ok(_) => render_pixels(opts, set, &healthy),
+    };
+    let after = recovery_count();
+    let result = match (&before, &after) {
+        (Ok(a), Ok(b)) if a != b => Err(Failure::Device(format!("GPU recovery during render ({a} -> {b}), refusing partial frame"))),
+        (Ok(_), Err(e)) => Err(e.clone()),
+        _ => pixels.and_then(|bytes| save(opts, &bytes)),
+    };
+    let code = result.as_ref().err().map_or(0, |e| e.clone().exit().0);
+    if let Err(e) = record("finish", after.ok(), Some(code)) { eprintln!("render log: {e}"); }
+    result
+}
+
+fn render_pixels(opts: &Options, set: &[(String, f64)], healthy: &dyn Fn(u16, u32) -> bool) -> Result<Vec<u8>, Failure> {
+    let began = Instant::now();
     let src = match &opts.engine {
         Some(engine) => {
             if engine.is_empty() || !engine.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
@@ -135,7 +202,7 @@ pub(crate) fn run(args: &[String], set: &[(String, f64)]) -> Result<(), Failure>
     if let Some(ms) = loaded.stats.load_bake_gpu_ms {
         println!("load bake and mips {ms:.3} ms GPU, {} dispatches", loaded.stats.load_bake_commands);
     }
-    if let Some(rows) = opts.band_rows {
+    let pixels = if let Some(rows) = opts.band_rows {
         use loft_passes::program::{AuthoredRun, Pass};
         let mut waves = Vec::new();
         for pass in &program.passes {
@@ -144,11 +211,14 @@ pub(crate) fn run(args: &[String], set: &[(String, f64)]) -> Result<(), Failure>
             }
         }
         if waves.is_empty() { return Err(Failure::Usage("--band-rows needs a full-screen pass".into())); }
-        loaded.try_frame_banded(&g, opts.start, opts.samples, rows, &waves).map_err(Failure::Device)?;
-        let pixels = loaded.pixels(&g).map_err(Failure::Device)?;
-        return save(&opts, &pixels);
-    }
-    still(&g, &loaded, &opts)
+        loaded.try_frame_banded(&g, opts.start, opts.samples, rows, &waves, healthy).map_err(Failure::Device)?;
+        loaded.pixels(&g).map_err(Failure::Device)?
+    } else {
+        let (pixels, ms) = frame(&g, &loaded, opts, opts.start)?;
+        if let Some((ms, limit)) = ms.zip(opts.max_frame) { budget::measured(ms, limit)?; }
+        pixels
+    };
+    Ok(pixels)
 }
 
 fn wave(loaded: &Loaded, option: &str, name: &str) -> Result<u16, Failure> {
@@ -180,12 +250,6 @@ fn frame(g: &Gpu, loaded: &Loaded, opts: &Options, t: f32) -> Result<(Vec<u8>, O
         }
     }
     Ok((loaded.pixels(g).map_err(Failure::Device)?, opts.max_frame.map(|_| ms)))
-}
-
-fn still(g: &Gpu, loaded: &Loaded, opts: &Options) -> Result<(), Failure> {
-    let (pixels, ms) = frame(g, loaded, opts, opts.start)?;
-    if let Some((ms, limit)) = ms.zip(opts.max_frame) { budget::measured(ms, limit)?; }
-    save(opts, &pixels)
 }
 
 fn save(opts: &Options, pixels: &[u8]) -> Result<(), Failure> {
