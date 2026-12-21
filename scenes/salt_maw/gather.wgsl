@@ -97,7 +97,8 @@ fn margin_source(i:u32)->f32 {
     }
     let radiance=p.albedo.xyz*arrival+scatter*{{FINISH}}().w;
     var across=0.;
-    if any({{MARGINS}}().xy>vec2f(0.)){across=margin_source(i);}
+    let edge_light={{MARGINS}}();
+    if any(edge_light.edges.xy>vec2f(0.)) || edge_light.cover.x>0. {across=margin_source(i);}
     SurfaceMap[i]=SurfaceLight(sky*inv,vec4f(wall.rgb*inv,wall.w),vec4f(sand.rgb*inv,sand.w),
         extra*inv,passed,vec4f(radiance,across));
 }
