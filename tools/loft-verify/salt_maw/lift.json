@@ -1,0 +1,38 @@
+{
+  "files": [
+    "wake-sheets.html",
+    "Wake-Sheets.html"
+  ],
+  "title": "The first lift",
+  "intro": "The fall of the sand drew a second silhouette around the worm. These sheets follow it from the first crack to the last grains.",
+  "cover": [
+    "spill",
+    "turn",
+    "glare",
+    "dust"
+  ],
+  "groups": {
+    "flowwide": {
+      "spill": [
+        "G6",
+        "A sheet of sand tears open behind the neck.",
+        "Column 1 shows the thrown grains alone. In G6 the gaps in the second curtain let the sky in. The soft ring in column 4 bleeds across the face."
+      ],
+      "turn": [
+        "F2",
+        "The upper tongue finds the light.",
+        "At the top of the lift the plume should let go of the head. Compare D4 with F2. The camera follows the rising animal in each row."
+      ],
+      "glare": [
+        "E6",
+        "The red split seen from directly overhead.",
+        "From above the mouth cuts an unmistakable dark triangle in the pale sand. The sixth light catches just the near lip. H2 brings the same dark mass back to the horizon."
+      ],
+      "dust": [
+        "G2",
+        "A thin slice of sky between skin and spray.",
+        "The low side view tests how deep the spray feels. In G2 a second curtain is visible behind the first. The grains at the top still look oversized."
+      ]
+    }
+  }
+}

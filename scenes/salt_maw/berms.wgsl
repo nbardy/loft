@@ -3,6 +3,7 @@ struct Reaction { nose:vec4f, back:vec4f, bore:vec4f, geometry:vec4f }
 @group(1) @binding(0) var<storage,read_write> ForcedGrid:array<vec2u>;
 @group(1) @binding(1) var<storage,read> FlightStamp:array<vec4f>;
 @group(1) @binding(2) var<storage,read> BoreLog:array<Reaction>;
+@group(1) @binding(3) var<storage,read> Shaft:array<vec4f>;
 var<workgroup> cumulative:array<f32,128>;
 // One workgroup per time slice. Each centre owns one cut and one landing,
 // six cells out on the same side. Neither set overlaps the other. Integer
@@ -17,7 +18,12 @@ var<workgroup> cumulative:array<f32,128>;
     let p=region.xy+region.z*(vec2f(f32(x),f32(z))-vec2f(31.5,23.5));
     let d=(p-vec2f(-31.5,1.1))/7.5;
     let w=max(0.,1.-dot(d,d));
-    cumulative[lane]=select(0.,w*w,lane<121u);
+    // Bias the paired rim transfer to the sectors where the advancing
+    // lands are clearing sand. The same prefix sum preserves volume.
+    let n=abs(round(FlightStamp[36].z));
+    let turn=atan2(d.y,d.x+1.e-5)-Shaft[t].x;
+    let rake=1.+.84*Shaft[t].w*cos(n*turn);
+    cumulative[lane]=select(0.,w*w*rake,lane<121u);
     workgroupBarrier();
     for(var k=1u;k<128u;k*=2u){
         let a=cumulative[lane-min(k,lane)];

@@ -4,4 +4,8 @@
     Rigging[0]={{MOTOR}}();
     Rigging[1]=vec4f({{STAGE}}().x,{{VALVES}}().y,{{FORM}}().z,{{ROLL}}().z);
     Rigging[2]={{DIVE}}();
+    Rigging[3]={{CUTTER}}();
+    Rigging[4]={{HELIX}}();
+    Rigging[5]={{THREAD_SHAPE}}();
+    Rigging[6]={{CLUTCH}}();
 }

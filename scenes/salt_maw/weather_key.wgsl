@@ -20,7 +20,9 @@
         && all(FlightStamp[26]=={{PROPORTIONS}}()) && all(FlightStamp[27]=={{SURGE}}())
         && all(FlightStamp[28]=={{REBOUND}}()) && all(FlightStamp[29]==vec4f(powder,stop,{{HOOK}}()))
         && all(FlightStamp[30]=={{STROKE}}()) && all(FlightStamp[31]=={{ARCH_SUPPORT}}())
-        && all(FlightStamp[32]=={{SPAN}}()) && all(FlightStamp[33]==Rigging[0]);
+        && all(FlightStamp[32]=={{SPAN}}()) && all(FlightStamp[33]==Rigging[0])
+        && all(FlightStamp[34]==Rigging[3]) && all(FlightStamp[35]=={{BRACING}}())
+        && all(FlightStamp[36]==Rigging[4]) && all(FlightStamp[37]==Rigging[5]) && all(FlightStamp[38]==Rigging[6]);
     for(var i=0u;i<9u;i++){
         same=same && all(FlightStamp[i]==values[i]);
         FlightStamp[i]=values[i];
@@ -54,4 +56,9 @@
     FlightStamp[31]={{ARCH_SUPPORT}}();
     FlightStamp[32]={{SPAN}}();
     FlightStamp[33]=Rigging[0];
+    FlightStamp[34]=Rigging[3];
+    FlightStamp[35]={{BRACING}}();
+    FlightStamp[36]=Rigging[4];
+    FlightStamp[37]=Rigging[5];
+    FlightStamp[38]=Rigging[6];
 }

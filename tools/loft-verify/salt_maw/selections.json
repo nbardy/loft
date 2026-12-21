@@ -1,0 +1,81 @@
+{
+  "files": [
+    "sheets.html",
+    "Salt-Maw-Sheets.html"
+  ],
+  "title": "Salt Maw",
+  "subtitle": "Form and movement",
+  "intro": "Twelve sheets follow the shape of the animal, the light inside the mouth and the wake it throws into the sun.",
+  "cover": [
+    "silhouette",
+    "lining",
+    "turn",
+    "glare"
+  ],
+  "groups": {
+    "bodywide": {
+      "silhouette": [
+        "F7",
+        "Three tongues above a broad, smooth belly.",
+        "Column 7 has the clearest break between all three valves. A7 has a stronger throat, F7 the longer unbroken shadow. The knife tips in column 2 look fragile under load."
+      ],
+      "beak": [
+        "H2",
+        "What happens to the inside edge when the lip goes flat?",
+        "The wedge and the short, flat cut give a broad surface for red light. The tallest mouth runs out of frame in row B. Rows C and D hide the upper split."
+      ],
+      "hide": [
+        "E6",
+        "A cross section that catches the sun on only one side.",
+        "Row E twists the plates into a bright ladder. It reads at a distance but costs too much quiet shadow. A and F let the silhouette do more work."
+      ],
+      "lining": [
+        "A5",
+        "Three staggered rows, seen only inside the fold.",
+        "In A5 the plates lie low on the inner surface. A2 removes them. A6 recesses them so far into the shade that the third row disappears."
+      ],
+      "ember": [
+        "C5",
+        "A thin gold edge, one dark band and a living red pad.",
+        "At this crop C5 comes closest to the six target colours on the original portrait. The centre of the red pad is still a little dull. Compare the whole C row against opaque A."
+      ],
+      "fold": [
+        "F6",
+        "A vein disappears below the fold.",
+        "A narrow band of transmitted light brings the inner skin forward. F6 alternates shallow and deep marks. The evenly spaced stripes in column 2 look manufactured."
+      ],
+      "portrait": [
+        "G2",
+        "The high tongue still catches light from a distance.",
+        "The low, open near lip lets one look deep into the red fold. Column 2 gives just a thin lit edge. Small shifts in the pad light make less difference than moving the jaw."
+      ],
+      "interior": [
+        "D4",
+        "A registration miss worth keeping.",
+        "The camera is tied to the inside of a changing valve. Several tips cross its sight line. D4 exposes the pad, but the teeth are hidden almost everywhere. Use Lining for the tooth comparison."
+      ]
+    },
+    "flowwide": {
+      "spill": [
+        "G6",
+        "A sheet of sand tears open behind the neck.",
+        "Column 1 shows the thrown grains alone. In G6 the gaps in the second curtain let the sky in. The soft ring in column 4 bleeds across the face."
+      ],
+      "turn": [
+        "F2",
+        "The upper tongue finds the light.",
+        "At the top of the lift the plume should let go of the head. Compare D4 with F2. The camera follows the rising animal in each row."
+      ],
+      "glare": [
+        "E6",
+        "The red split seen from directly overhead.",
+        "From above the mouth cuts an unmistakable dark triangle in the pale sand. The sixth light catches just the near lip. H2 brings the same dark mass back to the horizon."
+      ],
+      "dust": [
+        "G2",
+        "A thin slice of sky between skin and spray.",
+        "The low side view tests how deep the spray feels. In G2 a second curtain is visible behind the first. The grains at the top still look oversized."
+      ]
+    }
+  }
+}

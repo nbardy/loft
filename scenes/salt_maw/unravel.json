@@ -1,0 +1,565 @@
+{
+  "scene": "scenes/salt_maw/story.loft",
+  "out_dir": "out/sandworm_atlas/unravel",
+  "steps": [
+    {
+      "id": "wind",
+      "tool": "render",
+      "gate": true,
+      "args": {
+        "out": "wind.webp",
+        "size": "560x315",
+        "cols": 8,
+        "live": {
+          "yaw": -0.34,
+          "azimuth": 0.79,
+          "zoom": 1
+        },
+        "sheet": [
+          {
+            "t": 1.76,
+            "label": "Slide",
+            "live": {
+              "wake.model": 0,
+              "wake.fray": 0,
+              "wake.stretch": 1,
+              "wake.curl": 1,
+              "wake.shear": 1,
+              "wake.strands": 13
+            }
+          },
+          {
+            "t": 1.76,
+            "label": "Fibre",
+            "live": {
+              "wake.model": 1,
+              "wake.fray": 0,
+              "wake.stretch": 1,
+              "wake.curl": 1,
+              "wake.shear": 1,
+              "wake.strands": 13
+            }
+          },
+          {
+            "t": 1.76,
+            "label": "Collar",
+            "live": {
+              "wake.model": 2,
+              "wake.fray": 0,
+              "wake.stretch": 1,
+              "wake.curl": 1,
+              "wake.shear": 1,
+              "wake.strands": 13
+            }
+          },
+          {
+            "t": 1.76,
+            "label": "Cells",
+            "live": {
+              "wake.model": 3,
+              "wake.fray": 0,
+              "wake.stretch": 1,
+              "wake.curl": 1,
+              "wake.shear": 1,
+              "wake.strands": 13
+            }
+          },
+          {
+            "t": 1.76,
+            "label": "Fold",
+            "live": {
+              "wake.model": 4,
+              "wake.fray": 0,
+              "wake.stretch": 1,
+              "wake.curl": 1,
+              "wake.shear": 1,
+              "wake.strands": 13
+            }
+          },
+          {
+            "t": 1.76,
+            "label": "Shear",
+            "live": {
+              "wake.model": 5,
+              "wake.fray": 0,
+              "wake.stretch": 1,
+              "wake.curl": 1,
+              "wake.shear": 1,
+              "wake.strands": 13
+            }
+          },
+          {
+            "t": 1.76,
+            "label": "Eddy",
+            "live": {
+              "wake.model": 6,
+              "wake.fray": 0,
+              "wake.stretch": 1,
+              "wake.curl": 1,
+              "wake.shear": 1,
+              "wake.strands": 13
+            }
+          },
+          {
+            "t": 1.76,
+            "label": "Braid",
+            "live": {
+              "wake.model": 7,
+              "wake.fray": 0,
+              "wake.stretch": 1,
+              "wake.curl": 1,
+              "wake.shear": 1,
+              "wake.strands": 13
+            }
+          },
+          {
+            "t": 2.27,
+            "label": "Slide",
+            "live": {
+              "wake.model": 0,
+              "wake.fray": 0.44,
+              "wake.stretch": 2.16,
+              "wake.curl": 1.67,
+              "wake.shear": 1.46,
+              "wake.strands": 8
+            }
+          },
+          {
+            "t": 2.27,
+            "label": "Fibre",
+            "live": {
+              "wake.model": 1,
+              "wake.fray": 0.44,
+              "wake.stretch": 2.16,
+              "wake.curl": 1.67,
+              "wake.shear": 1.46,
+              "wake.strands": 8
+            }
+          },
+          {
+            "t": 2.27,
+            "label": "Collar",
+            "live": {
+              "wake.model": 2,
+              "wake.fray": 0.44,
+              "wake.stretch": 2.16,
+              "wake.curl": 1.67,
+              "wake.shear": 1.46,
+              "wake.strands": 8
+            }
+          },
+          {
+            "t": 2.27,
+            "label": "Cells",
+            "live": {
+              "wake.model": 3,
+              "wake.fray": 0.44,
+              "wake.stretch": 2.16,
+              "wake.curl": 1.67,
+              "wake.shear": 1.46,
+              "wake.strands": 8
+            }
+          },
+          {
+            "t": 2.27,
+            "label": "Fold",
+            "live": {
+              "wake.model": 4,
+              "wake.fray": 0.44,
+              "wake.stretch": 2.16,
+              "wake.curl": 1.67,
+              "wake.shear": 1.46,
+              "wake.strands": 8
+            }
+          },
+          {
+            "t": 2.27,
+            "label": "Shear",
+            "live": {
+              "wake.model": 5,
+              "wake.fray": 0.44,
+              "wake.stretch": 2.16,
+              "wake.curl": 1.67,
+              "wake.shear": 1.46,
+              "wake.strands": 8
+            }
+          },
+          {
+            "t": 2.27,
+            "label": "Eddy",
+            "live": {
+              "wake.model": 6,
+              "wake.fray": 0.44,
+              "wake.stretch": 2.16,
+              "wake.curl": 1.67,
+              "wake.shear": 1.46,
+              "wake.strands": 8
+            }
+          },
+          {
+            "t": 2.27,
+            "label": "Braid",
+            "live": {
+              "wake.model": 7,
+              "wake.fray": 0.44,
+              "wake.stretch": 2.16,
+              "wake.curl": 1.67,
+              "wake.shear": 1.46,
+              "wake.strands": 8
+            }
+          },
+          {
+            "t": 2.93,
+            "label": "Slide",
+            "live": {
+              "wake.model": 0,
+              "wake.fray": 0.91,
+              "wake.stretch": 0.68,
+              "wake.curl": -1.52,
+              "wake.shear": 1.26,
+              "wake.strands": 21
+            }
+          },
+          {
+            "t": 2.93,
+            "label": "Fibre",
+            "live": {
+              "wake.model": 1,
+              "wake.fray": 0.91,
+              "wake.stretch": 0.68,
+              "wake.curl": -1.52,
+              "wake.shear": 1.26,
+              "wake.strands": 21
+            }
+          },
+          {
+            "t": 2.93,
+            "label": "Collar",
+            "live": {
+              "wake.model": 2,
+              "wake.fray": 0.91,
+              "wake.stretch": 0.68,
+              "wake.curl": -1.52,
+              "wake.shear": 1.26,
+              "wake.strands": 21
+            }
+          },
+          {
+            "t": 2.93,
+            "label": "Cells",
+            "live": {
+              "wake.model": 3,
+              "wake.fray": 0.91,
+              "wake.stretch": 0.68,
+              "wake.curl": -1.52,
+              "wake.shear": 1.26,
+              "wake.strands": 21
+            }
+          },
+          {
+            "t": 2.93,
+            "label": "Fold",
+            "live": {
+              "wake.model": 4,
+              "wake.fray": 0.91,
+              "wake.stretch": 0.68,
+              "wake.curl": -1.52,
+              "wake.shear": 1.26,
+              "wake.strands": 21
+            }
+          },
+          {
+            "t": 2.93,
+            "label": "Shear",
+            "live": {
+              "wake.model": 5,
+              "wake.fray": 0.91,
+              "wake.stretch": 0.68,
+              "wake.curl": -1.52,
+              "wake.shear": 1.26,
+              "wake.strands": 21
+            }
+          },
+          {
+            "t": 2.93,
+            "label": "Eddy",
+            "live": {
+              "wake.model": 6,
+              "wake.fray": 0.91,
+              "wake.stretch": 0.68,
+              "wake.curl": -1.52,
+              "wake.shear": 1.26,
+              "wake.strands": 21
+            }
+          },
+          {
+            "t": 2.93,
+            "label": "Braid",
+            "live": {
+              "wake.model": 7,
+              "wake.fray": 0.91,
+              "wake.stretch": 0.68,
+              "wake.curl": -1.52,
+              "wake.shear": 1.26,
+              "wake.strands": 21
+            }
+          }
+        ]
+      },
+      "scene": "scenes/salt_maw/cone.loft"
+    },
+    {
+      "id": "body",
+      "tool": "render",
+      "gate": true,
+      "after": [
+        "wind"
+      ],
+      "args": {
+        "out": "body.webp",
+        "size": "640x360",
+        "cols": 4,
+        "t": 2.57,
+        "live": {
+          "mount": 4,
+          "mark_x": 1.34,
+          "mark_y": 20.2,
+          "mark_z": 1.1,
+          "yaw": -0.64,
+          "elevation": 0.016,
+          "pan": 0,
+          "rise": 0,
+          "height": 56.2,
+          "focal_mm": 41.3,
+          "eye_m": 8,
+          "tripod_m": 2.65,
+          "ejecta": 1.81,
+          "throw_m": 28.1,
+          "tear": 0.032,
+          "fines": 0.23,
+          "sheet_lead": 0.59,
+          "sheet_lift": 0.66,
+          "sheet_turn": 0.33,
+          "sheet_push_s": 0.37,
+          "sheet_bounce": 0.41,
+          "settle_mps": 7.03,
+          "cling": 0.17,
+          "carry": 0.061,
+          "winnow": 0.04,
+          "opacity": 1.28,
+          "stock": 13,
+          "exposure": 0.045,
+          "grain": 0.32,
+          "altitude": 0.269,
+          "sun": 0.21,
+          "foredune": 0,
+          "dune_shift": -19,
+          "dust": 0.81,
+          "backlight": 1.41,
+          "wake.opacity": 2.61,
+          "wake.width": 1.17,
+          "wake.speed": 0.82,
+          "grain_depth": 1.21,
+          "phase_g": 0.56,
+          "glint": 0.63,
+          "shutter": 0.016,
+          "wake.fray": 0.991
+        },
+        "sheet": [
+          {
+            "label": "Slide",
+            "live": {
+              "wake.model": 0
+            }
+          },
+          {
+            "label": "Fibre",
+            "live": {
+              "wake.model": 1
+            }
+          },
+          {
+            "label": "Collar",
+            "live": {
+              "wake.model": 2
+            }
+          },
+          {
+            "label": "Cells",
+            "live": {
+              "wake.model": 3
+            }
+          },
+          {
+            "label": "Fold",
+            "live": {
+              "wake.model": 4
+            }
+          },
+          {
+            "label": "Shear",
+            "live": {
+              "wake.model": 5
+            }
+          },
+          {
+            "label": "Eddy",
+            "live": {
+              "wake.model": 6
+            }
+          },
+          {
+            "label": "Braid",
+            "live": {
+              "wake.model": 7
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "strike",
+      "tool": "render",
+      "gate": true,
+      "after": [
+        "body"
+      ],
+      "args": {
+        "out": "strike.webp",
+        "size": "640x360",
+        "cols": 4,
+        "live": {
+          "mount": 4,
+          "mark_x": -15.75,
+          "mark_y": 11.6,
+          "mark_z": 1.1,
+          "yaw": -0.012,
+          "elevation": 0,
+          "height": 42.4,
+          "focal_mm": 54,
+          "eye_m": 8.7,
+          "tripod_m": 3.1,
+          "action": 3,
+          "arch": 0.219,
+          "arch_bias": 0.06,
+          "arch_wave": 0.86,
+          "arch_roll": -0.343,
+          "kick": 1.055,
+          "impact_m": 13.34,
+          "bed_passes": 2,
+          "ricochet_s": 0.489,
+          "plough_m": 10.75,
+          "stance": 0,
+          "sag_m": 0,
+          "siphon": 0,
+          "fill": 0,
+          "jaw_load": 0,
+          "cake_mm": 0,
+          "dry_s": 0,
+          "bite_m": 1.12,
+          "bank_turn": 1.06,
+          "cushion_s": 0,
+          "spread_soft_m": 0,
+          "grit": 0.56,
+          "gut_mps": 11.4,
+          "muscle": 0.44,
+          "foredune": 0,
+          "pan": 0,
+          "rise": 0,
+          "dust": 0.42,
+          "stock": 13,
+          "sun": 0.534,
+          "altitude": 0.259,
+          "grain": 0.394,
+          "exposure": 0,
+          "drive.pull": 0.69
+        },
+        "sheet": [
+          {
+            "t": 6.79,
+            "live": {
+              "drive.power_mw": 0
+            }
+          },
+          {
+            "t": 7.24,
+            "live": {
+              "drive.power_mw": 0
+            }
+          },
+          {
+            "t": 8.65,
+            "live": {
+              "drive.power_mw": 0
+            }
+          },
+          {
+            "t": 10,
+            "live": {
+              "drive.power_mw": 0
+            }
+          },
+          {
+            "t": 6.79,
+            "live": {
+              "drive.power_mw": 180
+            }
+          },
+          {
+            "t": 7.24,
+            "live": {
+              "drive.power_mw": 180
+            }
+          },
+          {
+            "t": 8.65,
+            "live": {
+              "drive.power_mw": 180
+            }
+          },
+          {
+            "t": 10,
+            "live": {
+              "drive.power_mw": 180
+            }
+          },
+          {
+            "t": 6.79,
+            "live": {
+              "drive.power_mw": 1750
+            }
+          },
+          {
+            "t": 7.24,
+            "live": {
+              "drive.power_mw": 1750
+            }
+          },
+          {
+            "t": 8.65,
+            "live": {
+              "drive.power_mw": 1750
+            }
+          },
+          {
+            "t": 10,
+            "live": {
+              "drive.power_mw": 1750
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "trail",
+      "tool": "trail",
+      "after": [
+        "strike"
+      ],
+      "args": {
+        "out": "trail.html",
+        "title": "Salt Maw · Flow and contact"
+      }
+    }
+  ]
+}

@@ -47,6 +47,14 @@ There is one surprise in the colour. A broad warm sky has muted chroma, the sand
 
 Usually keep half the animal in the ground. On firmer sand it can haul itself along the top, purchasing each stroke on the underside, piling sand along the sides and leaving a shallow trough. Let the far side of a dune hide the approach. For the outward dive, rupture the **inclined face**, carry the head into clean air past the ridge and let gravity bring it down ahead of the body. Show the point of release, the gap of sky and the landing together. A bend can travel. A ring cannot stretch to fill the shot.
 
+### A thread grown in the hide
+
+Keep the first animal recognisable with the thread turned off. With it turned on, let the small folds under the lips run into larger slanting lands as the load rises. A groove should hold dark, fine sand. A high shoulder can show a thin stripe of polished horn. Preserve the soft unlit side and the uninterrupted hot fold. Let the sand, light and silhouette describe the thread before colour does.
+
+[Twelve body plans](../../out/sandworm_atlas/screw.html) keep the jaw still as the trunk changes. Follow Ribbon for a strong diagonal in silhouette, Whalebone for the dense run of small ribs, Fossil for a broken bank of scutes. Keep the large lead and reversed windings as motion tests. These are working selections.
+
+At impact take weight first. When the flanks catch, rotation should carry the head forward. When they slip, let the surface churn and the arch hold. A powerless animal rests on the bed. Compare at the same instant and camera. A well-lit stationary coil proves little about the motion.
+
 ### Four prints to keep
 
 The four pictures in *From burnt clay to bone* stay available as whole-frame prints on every shot. Camera (13), Silver (5), Azurite (11) and Umber (12) share the same lighting and exposure in [looks.json](looks.json). Keep their original transforms intact. They affect the sky, creature, dust and sand together. Preserve the neutral response when judging the underlying Continuum materials. For new desert studies, test the roll into pale mineral light, the density of the warm shadows and the red held inside the mouth independently. Judge the grain at the intended viewing size.
