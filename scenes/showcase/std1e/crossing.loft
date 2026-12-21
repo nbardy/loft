@@ -40,7 +40,8 @@ kind Water @World () {
 
 camera Main { at: [0.52, 0.23, 0.0]@World, radius: 3.85m, height: 1.84m, period: 35s, fov: 39deg }
 build {
-  walker([0.0, 0.0, 0.0]@World, deck_speed, 0.38, 1.0, [0.81, 0.27, 0.088], 0.45m, 0.58m, 0.62m)
+  # Allow 50 mm inside the ferry edge for the 47 mm toe.
+  walker([0.0, 0.0, 0.0]@World, deck_speed, 0.38, 1.0, [0.81, 0.27, 0.088], 0.45m, 0.58m, 0.62m, deck_half: [1.50, 0.97])
   emit Ferry()
   emit Signal()
   emit Water()
