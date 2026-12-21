@@ -6,13 +6,13 @@
 #   Beat 4 (3.9-5.9s): Glowing-eye amber->crimson roar & rapid 4-beat chest pound
 #   Beat 5 (5.9-8.5s): Wide skyward gorilla-wizard summon & towering vertical volcano blast behind him
 # 0 LOC in crates/: pure stdlib/motion + scenes/monolith_golem.
-use self::main::{slab_layout, block_support, block_combine, dais_field, dais_cuts, eye_field, eye_emission, ember_center, head_sculpt, hdr_audit}
-use stdlib::sdf::solid::{ellipsoid, round_box, smin, smax, ssub}
-use stdlib::motion::solve::{soft_clamp_reach, ik_soft_end, solve_2bone_ik_soft, ik_hinge_angle}
+use self::motion_tables::{motion_tables}
+use self::main::{block_combine, eye_field, ember_center, head_sculpt, hdr_audit}
+use stdlib::motion::solve::{ik_soft_end, solve_2bone_ik_soft, ik_hinge_angle}
 use stdlib::motion::dcm::{dcm_time_constant, dcm_quadruped_cop, dcm_guided_step}
-use stdlib::motion::springs::{spring_follow, spring_impulse, cubic_bezier_v3, curved_swing_arc, arm_vault_hoist}
-use stdlib::motion::act::{act_beat_envelope, act_impact_impulse, act_camera_tremor, act_ballistic}
-use stdlib::motion::lie::{q_from_axis_angle, q_mul, q_rot, q_conj, q_norm}
+use stdlib::motion::springs::{spring_follow, spring_impulse}
+use stdlib::motion::act::{act_impact_impulse, act_camera_tremor, act_ballistic}
+use stdlib::motion::lie::{q_rot}
 
 # 0: Full 8.5s Director's Cut Volcano-Emergence Camera, 1: Side-Elevation Vault & Slam Audit,
 # 2: Wide Caldera + Plume Establishing View, 3: Head-Tracked Dual-Signal Lava Face Close-Up.
@@ -22,18 +22,6 @@ fn cam_mode() -> f = camera_mode
 # Optional explicit time override; negative uses Loft's built-in `time`.
 param sim_time: f = -1.0 in -1.0..10.0
 fn current_time() -> f = if sim_time >= 0.0 { sim_time } else { time }
-
-# Concrete @World wrappers so generic stdlib::motion::solve kernels compile into WGSL passes.
-fn ik_soft_world(root: p3@World, tgt: p3@World, l1: m, l2: m, pole: d3@World, rest_dir: d3@World, soft: f) -> p3@World =
-  solve_2bone_ik_soft(root, tgt, l1, l2, pole, rest_dir, soft)
-
-fn ik_end_world(root: p3@World, tgt: p3@World, l1: m, l2: m, pole: d3@World, soft: f) -> p3@World =
-  ik_soft_end(root, tgt, l1, l2, pole, soft)
-
-fn ik_angle_world(root: p3@World, mid: p3@World, end: p3@World) -> rad =
-  ik_hinge_angle(root, mid, end)
-
-fn ray_dais(p: p3@World) -> f = dais_field(p, p - [0, 0, 0]@World)
 
 # Locked Hewed Moai Obsidian Monolith head (delegates to main.loft single source of truth).
 fn head_field_expr(v: rgb, jaw_drop: f, brow_proj: f, brow_furrow: f, brow_asym: f) -> f {
@@ -74,20 +62,6 @@ pub law step_rig(g: GolemRig, dt: s) writes g.{com_x, com_z, vx, vz, bob_y, bob_
   g.elbow_r = ang
 }
 
-struct PosedBlock {
-  center_radius: v4, info: v4,
-  p0: v4, p1: v4, p2: v4, p3: v4, p4: v4, p5: v4, p6: v4, p7: v4, p8: v4, p9: v4, p10: v4
-}
-
-# PosedMeta carries head pose, strictly gated Beats 4-5 eye/orbital lava signals,
-# 8 hierarchical group bounding spheres, live IK audit telemetry, and Beat 5 volcano blast signals.
-struct PosedMeta {
-  head_pos_jaw: v4, head_q_inv: v4, brow_ember: v4,
-  eye_l: v4, eye_r: v4, com_yaw: v4,
-  g0: v4, g1: v4, g2: v4, g3: v4, g4: v4, g5: v4, g6: v4, g7: v4,
-  audit0: v4, lava_sig: v4, volcano_sig: v4
-}
-
 camera Main { eye: [0.0, 1.48, 8.20]@World, at: [0.0, 1.80, -1.20]@World, fov: 0.66 }
 
 build {
@@ -97,40 +71,12 @@ build {
 schedule Main {
   run_laws(step_rig)
   use_camera(Main)
-  table(GolemBlocks, row: PosedBlock, capacity: 65)
-  table(GolemMeta, row: PosedMeta, capacity: 1)
-  pass pose_golem reads [FrameUniform] writes [GolemBlocks, GolemMeta] {
-    dispatch("motion_pose.wgsl", "solve_golem_pose", v3(1, 1, 1),
-      soft_ik: ik_soft_world,
-      soft_end: ik_end_world,
-      hinge_angle: ik_angle_world,
-      dcm_tau: dcm_time_constant,
-      dcm_cop: dcm_quadruped_cop,
-      dcm_step: dcm_guided_step,
-      spring_f: spring_follow,
-      spring_imp: spring_impulse,
-      bezier3: cubic_bezier_v3,
-      swing_arc: curved_swing_arc,
-      vault_hoist: arm_vault_hoist,
-      beat_env: act_beat_envelope,
-      impact_imp: act_impact_impulse,
-      q_axis: q_from_axis_angle,
-      q_mul: q_mul,
-      q_rot: q_rot,
-      q_conj: q_conj,
-      slab_layout: slab_layout,
-      block_support: block_support,
-      ember_center: ember_center,
-      now_time: current_time)
-  }
+  motion_tables(current_time)
   pass clay_golem reads [FrameUniform, GolemBlocks, GolemMeta] writes [Swapchain] {
     draw("motion_clay.wgsl", "vs_clay", "fs_clay", vertices: 3, cull: none,
       combine: block_combine,
       head_sdf: head_field_expr,
-      dais: ray_dais,
-      cuts: dais_cuts,
       eye_sdf: eye_field,
-      eye_emit: eye_emission,
       ember_center: ember_center,
       cam_tremor: act_camera_tremor,
       q_rot: q_rot,

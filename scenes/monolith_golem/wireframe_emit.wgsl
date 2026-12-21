@@ -18,6 +18,7 @@ struct PosedMeta {
   groups: array<vec4f, 8>,
   audit0: vec4f,
   lava_sig: vec4f,
+  volcano_sig: vec4f,
 }
 
 struct WirePrim {

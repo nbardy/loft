@@ -1,4 +1,5 @@
 {{CORE}}
+{{OBSERVATION_TYPE}}
 {{BANK}}
 {{LATTICE_SRC}}
 {{GRAD}}
