@@ -344,6 +344,12 @@ def main():
     if "heel" in takes:
         result["heel"] = dict(offset_m=HEEL_OFFSET, bodies=check_heel(takes["24"], takes["heel"]))
     if "pull24" in takes:
+        # At the 4.4 m stride the rendered 69 mm sword fist first meets
+        # the skin on tick 220 of 240. A full-height toe in midair woke
+        # the guard on tick 212. The same two falls hid that error.
+        for rows in runs.values():
+            touch = rows[1]["reconstructed_first_touch"]
+            assert touch["node"] == 6 and abs(round(touch["time_s"] * 240) - 220) <= 1, "sword hand out of sync"
         result["far_pull"] = dict(rein_bias=-1, rates=check_pull(takes))
     report = json.dumps(result, indent=2) + "\n"
     print(report, end="")

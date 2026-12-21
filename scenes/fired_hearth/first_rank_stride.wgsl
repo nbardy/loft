@@ -25,8 +25,18 @@ fn endpoint(local:vec3f, r:f32)->vec4f {
     // .113 + .443 = .556 m from the ankle, in line with the visible heel.
     let r=.443;
     let pad=j.heel+tilt(vec3f(.113,r-.499,0),-j.roll);
-    let toe=j.heel+tilt(vec3f(-.335,r-.499,0),-j.roll);
-    let nails=vec3f(0,0,.152-.05*j.lift);
-    RagdollColliders[k+4u]=BodyVolume(endpoint(pad,r),endpoint(toe,r));
-    RagdollColliders[k+6u]=BodyVolume(endpoint(toe-nails,r),endpoint(toe+nails,r));
+    // The lifted nails roll under a much thinner front wall. Carrying
+    // the planted radius into the swing hit a sword hand 8 solver
+    // steps before the visible foot reached it. Fit the two sections
+    // separately. Both still end on the heel plane when planted.
+    let lift=j.lift;
+    let arch=lift*lift*lift;
+    let ballRadius=r-.15*arch;
+    let ball=j.heel+tilt(vec3f(-.335+.117*arch,ballRadius-.499,0),-j.roll);
+    let curl=lift*(1.-.4*(1.-lift));
+    let toeRadius=r-.191*curl;
+    let toe=j.heel+tilt(vec3f(-.335-.055*curl,toeRadius-.499,0),-j.roll);
+    let nails=vec3f(0,0,.152+.019*curl);
+    RagdollColliders[k+4u]=BodyVolume(endpoint(pad,r),endpoint(ball,ballRadius));
+    RagdollColliders[k+6u]=BodyVolume(endpoint(toe-nails,toeRadius),endpoint(toe+nails,toeRadius));
 }
