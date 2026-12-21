@@ -107,6 +107,7 @@ fn saddle(q:vec3f,base:vec2f)->vec2f {
     h=addPart(h,block(vec3f(band,0),vec3f(.119,.059,.11),.031),7.);
     h=addPart(h,length(vec2f(abs(band.x)-.086,band.y-.052))-.018,12.);
     h=addPart(h,block(q+vec3f(0,.105,0),vec3f(1.17,.105,.927),.069),4.);
+    if carriesRider {return h;}
     let stirrup=q-vec3f(-.035,.034,.438);
     h=addPart(h,block(stirrup,vec3f(.327,.046,.21),.037),7.);
     return addPart(h,wheel(stirrup.zyx-vec3f(0,0,-.095),.185,.037),4.);
@@ -114,7 +115,9 @@ fn saddle(q:vec3f,base:vec2f)->vec2f {
 
 fn instruments(q:vec3f,base:vec2f)->vec2f {
     // Tilt the batter head towards the viewer and expose the tension ropes.
-    let drum=turn(tilt(q-vec3f(.856,.332,1.146),-.32),1.376);
+    // Drop the drum below the bearing surface so it cannot hide the leading paw.
+    let centre=select(vec3f(.856,.332,1.146),vec3f(1.09,-.26,1.32),carriesRider);
+    let drum=turn(tilt(q-centre,-.32),1.376);
     let r=length(drum.xy);
     let az=atan2(drum.y,drum.x+.000001);
     let z=abs(drum.z);
@@ -135,6 +138,8 @@ fn instruments(q:vec3f,base:vec2f)->vec2f {
     return addPart(h,binding(horn,vec3f(.292,.754,.14),vec3f(.413,.935,.16),.096),12.);
 }
 
+// One pivot in body coordinates. The line runs to this point in either light pass.
+fn tiller() -> vec3f {return vec3f(-.901,6.93,.769);}
 fn steering(p:vec3f,base:vec2f)->vec2f {
     let scale=rigShape().z;
     let cheek=vec3f(-4.76,3.04,1.134);
@@ -142,7 +147,7 @@ fn steering(p:vec3f,base:vec2f)->vec2f {
     let lower=vec3f(-1.48,3.39,2.245);
     let pivot=vec3f(-.81,5.53,2.004);
     let guide=vec3f(-1.57,4.648,2.205);
-    let grip=vec3f(-.901,6.93,.769);
+    let grip=tiller();
     var h=base;
     // The hand lever and the outboard bow share the same pivot.
     h=addPart(h,bow(p,pivot,vec3f(-.22,6.545,1.34),grip,.145,.092),4.);
@@ -184,24 +189,38 @@ fn steering(p:vec3f,base:vec2f)->vec2f {
     h=addPart(h,egg(plumb,vec3f(.174,.313,.135)),4.);
     return addPart(h,wheel(plumb.xzy,.138,.034),12.);
 }
+const carriesRider = {{RIDDEN}}u == 1u;
+// Inverse rigid frame for the wooden platform. The padded blanket absorbs
+// the small lift below it. Reins remain attached to the animal-side tillers.
+fn onDeck(p:vec3f)->vec3f {
+    if !carriesRider {return p-mount();}
+    let phase=6.2831853*(controls().x+.21);
+    let q=p-mount()-vec3f(0,.031*cos(2.*phase-.57),.046*sin(phase));
+    let roll=tilt(q.zyx,.048*sin(phase+.18)).zyx;
+    return tilt(roll,.029*sin(2.*phase-.71));
+}
 fn harness(world:vec3f,base:vec2f)->vec2f {
     let p=vec3f(world.xy,abs(world.z));
-    let q=p-mount();
+    let station=onDeck(world);
+    let q=vec3f(station.xy,abs(station.z));
     var h=base;
     // Include the distance to each bound before skipping its contents.
     let gear=block(q,vec3f(2.81,5.07,3.18),.01);
     if gear<.22 { h=saddle(q,h); }
     else { h.x=min(h.x,gear); }
-    let music=block(world-mount()-vec3f(.95,.42,0),vec3f(1.11,1.32,2.12),.01);
-    if music<.2 { h=instruments(world-mount(),h); }
+    let music=block(station-vec3f(.95,.42,0),vec3f(1.11,1.32,2.12),.01);
+    if music<.2 { h=instruments(station,h); }
     else { h.x=min(h.x,music); }
     let lines=block(p-vec3f(-2.79,4.91,1.26),vec3f(3.17,3.12,1.59),.01);
     if lines<.18 { h=steering(p,h); }
     else { h.x=min(h.x,lines); }
     return h;
 }
-fn scene(q:vec3f)->vec2f {
+fn rhinoField(q:vec3f)->vec2f {
     var h=harness(q,animal(q));
     if controls().y>.5 {h=marcher(q,h);}
     return h;
 }
+
+{{RIDER}}
+fn scene(q:vec3f)->vec2f {return {{FIELD}}(q);}

@@ -141,7 +141,7 @@ fn earthLight(p:vec3f,sun:f32,key:f32)->vec3f {
     // also returns culling boxes, so it cannot supply ambient occlusion.
     return earth(vec3f(p.x,0,p.z))*(vec3f(.21,.265,.39)+vec3f(1.63,1.34,1.04)*sun*key)*occ;
 }
-fn surface(p:vec3f,rd:vec3f,baseNormal:vec3f,l:vec3f,id:f32,pitch:f32,ao:f32,sun:f32)->vec3f {
+fn rhinoSurface(p:vec3f,rd:vec3f,baseNormal:vec3f,l:vec3f,id:f32,pitch:f32,ao:f32,sun:f32)->vec3f {
     let mode=inspectionMode();
     if mode>.5 {return inspectRelief(p,baseNormal,l,mode);}
     let cfg=lightSettings();
@@ -188,7 +188,7 @@ fn surface(p:vec3f,rd:vec3f,baseNormal:vec3f,l:vec3f,id:f32,pitch:f32,ao:f32,sun
 fn background(ro:vec3f,rd:vec3f,l:vec3f,uv:vec2f)->vec3f {
     let cfg=lightSettings();
     if inspectionMode()>.5 {return vec3f(.018,.025,.041);}
-    let air=distantPlain(rd,l,cfg.z);
+    let air={{SKY_FN}}(rd,l,cfg.z);
     let t=select(80.,min(80.,ro.y/max(.00001,-rd.y)),rd.y<0.);
     var col=air;
     if t<80. {
@@ -230,4 +230,9 @@ fn inspectRelief(p:vec3f,n:vec3f,l:vec3f,mode:f32)->vec3f {
     let theta=.5*atan2(ab,diff);
     let d1=worldDir(a*cos(theta)+b*sin(theta));
     return light*mix(slate,.038+abs(d1),smoothstep(.03,.52,disc));
+}
+
+{{COAT}}
+fn surface(p:vec3f,rd:vec3f,n:vec3f,l:vec3f,id:f32,pitch:f32,ao:f32,sun:f32)->vec3f {
+    return {{FINISH_FN}}(p,rd,n,l,id,pitch,ao,sun);
 }

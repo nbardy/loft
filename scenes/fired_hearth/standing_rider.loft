@@ -1,0 +1,18 @@
+use self::colossal_rhino_studio::{rhino_bounds,rider_bounds,photograph}
+
+# Soldier-height view. Camera time follows the orbit, pose_t controls the gait.
+param key_angle: f = -1.18 in -2.8..2.8
+param camera_radius: f = 18.6 in 1.0..30.0
+param camera_height: f = -2.96 in -6.4..10.0
+param aim_x: f = 0.0 in -4.0..4.0
+param aim_y: f = 4.35 in 0.0..10.0
+param aim_z: f = 1.17 in -6.0..7.0
+param lens: rad = 36deg in 15deg..65deg
+build {
+  rhino_bounds()
+  rider_bounds()
+}
+schedule Main {
+  orbit(at: [aim_x,aim_y,aim_z]@World,radius: camera_radius,height: 1m*camera_height,period: 12s,fov: lens)
+  photograph(key_angle,true)
+}

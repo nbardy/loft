@@ -1,12 +1,34 @@
+use self::colossal_rhino_procession::{procession}
+use self::colossal_rhino_materials::{daylight,inspection}
+use self::colossal_rhino_head::{expression}
+use self::colossal_rhino_body::{proportions,stride}
+use self::colossal_rhino_deck::{mount_origin,rig_shape}
+use stdlib::engines::creature_film::{creature_present}
+use stdlib::lighting::gtao_gi::{gtao_gi}
+
+use stdlib::motion::solve::{solve_2bone_ik}
 use stdlib::sdf::shape_detail::{flexion_joint_join,chisel_plane}
 
 # Keep the archived two-ray portrait by default. Only the camera pass samples it.
 param samples: f = 2.0 in 1.0..4.0
 fn rays() -> f { samples }
 
-pub schedule turnaround(shape,deck,gait,rig_shape,expression,daylight,procession,inspection) {
+# The same fixed-length bend solver drives the limb in the light and camera passes.
+fn bend_joint(start: p3@World, end: p3@World, a: m, b: m, pole: d3@World) -> p3@World =
+  solve_2bone_ik(start,end,a,b,pole)
+param rein_load: f = 1.0 in 0.0..1.0
+param sand_haze: f = 0.88 in 0.0..1.0
+fn ride_controls() -> v2 { [rein_load,sand_haze] }
+
+pub schedule turnaround(shape,deck,gait,rig_shape,expression,daylight,procession,inspection,mounted=false) {
   pass cast_hide reads [FrameUniform] writes [ShadowMap] {
     draw("colossal_rhino_cast.wgsl","lightScreen","castLight",vertices: 3,cull: none,
+      ridden: if mounted { 1 } else { 0 },field: if mounted { "mountedField" } else { "rhinoField" },
+      rider: if mounted { "lib/standing_rider.wgsl" } else { "" },
+      ride: if mounted { ride_controls } else { "" },bend: if mounted { bend_joint } else { "" },
+      locks: if mounted { "../../stdlib/sdf/tapered_lock.wgsl" } else { "" },
+      paws: if mounted { "lib/lion_paws.wgsl" } else { "" },hands: if mounted { "lib/lion_hands.wgsl" } else { "" },
+      mane: if mounted { "lib/lion_mane.wgsl" } else { "" },skull: if mounted { "lib/lion_head.wgsl" } else { "" },
       procession: procession,rank: "colossal_rhino_procession.wgsl",
       face: "colossal_rhino_head.wgsl",expression: expression,
       rig_shape: rig_shape,gait: gait,joint: flexion_joint_join,plane: chisel_plane,
@@ -16,14 +38,69 @@ pub schedule turnaround(shape,deck,gait,rig_shape,expression,daylight,procession
   }
   pass sculpt reads [FrameUniform, ShadowMap] writes [ColorHdr, Vis64, DepthBuf] {
     draw("colossal_rhino_look.wgsl","screen","trace_creature",vertices: 3,cull: none,blend: opaque,
+      ridden: if mounted { 1 } else { 0 },field: if mounted { "mountedField" } else { "rhinoField" },
+      rider: if mounted { "lib/standing_rider.wgsl" } else { "" },
+      ride: if mounted { ride_controls } else { "" },bend: if mounted { bend_joint } else { "" },
+      locks: if mounted { "../../stdlib/sdf/tapered_lock.wgsl" } else { "" },
+      paws: if mounted { "lib/lion_paws.wgsl" } else { "" },hands: if mounted { "lib/lion_hands.wgsl" } else { "" },
+      mane: if mounted { "lib/lion_mane.wgsl" } else { "" },skull: if mounted { "lib/lion_head.wgsl" } else { "" },
       procession: procession,rank: "colossal_rhino_procession.wgsl",
       face: "colossal_rhino_head.wgsl",expression: expression,
       rig_shape: rig_shape,gait: gait,joint: flexion_joint_join,plane: chisel_plane,
       pleats: "../../stdlib/sdf/dermal_pleat.wgsl",shape: shape,deck: deck,body: "lib/colossal_rhino.wgsl",rig: "lib/organic_rig.wgsl",
       rays: rays,inspection: inspection,daylight: daylight,air: "colossal_rhino_air.wgsl",finish: "colossal_rhino_materials.wgsl",noise_src: "../../stdlib/noise/value3.wgsl",
       dermis: "../../stdlib/materials/stretching_dermis.wgsl",
+      coat: if mounted { "standing_rider_finish.wgsl" } else { "" },
+      kit: if mounted { "../../stdlib/materials/hearth_kit.wgsl" } else { "" },
+      fur: if mounted { "../../stdlib/materials/lion_fur.wgsl" } else { "" },
+      groom: if mounted { "lib/lion_groom.wgsl" } else { "" },
+      sky_fn: if mounted { "dustHorizon" } else { "distantPlain" },
+      finish_fn: if mounted { "rideSurface" } else { "rhinoSurface" },
       normals: if aov == normal { 1 } else { 0 },
       shadow_pcf: "../../stdlib/field/vol_shadow_pcf.wgsl",
       engine: "../../stdlib/engines/creature_continuum.wgsl")
   }
+}
+
+# Interior anchors establish the light frustum. The shared field replaces their depths.
+kind Core @World (at:p3@World,r:m) {
+  trace(q) = sphere(q-at,r)
+  material(q,n) = ggx([0.35,0.225,0.15],0.85,0.0)
+}
+# Outside the hide these bounds must never enter Vis64. Only the light
+# pass needs the extrema, with sub-texel radii to avoid proxy shadows.
+kind Extent @World (at:p3@World) {
+  trace(q) = sphere(q-at,0.0001)
+  material(q,n) = ggx([0.35,0.225,0.15],0.85,0.0)
+}
+pub build fn rhino_bounds() {
+  # Pin the swept horn tips, ground contacts, flank tackle and trumpet in light space.
+  emit Extent(at:[0,6.20,8.78]@World)
+  emit Extent(at:[0,2.05,-6.87]@World)
+  emit Extent(at:[-0.48,7.77,-2.35]@World)
+  emit Extent(at:[2.62,3.94,0.28]@World)
+  emit Extent(at:[-2.62,3.94,0.28]@World)
+  emit Extent(at:[1.24,0.15,2.10]@World)
+  emit Extent(at:[-1.24,0.15,-4.90]@World)
+  emit Extent(at:[-5.93,0.0,7.98]@World)
+  emit Extent(at:[-4.45,1.90,6.40]@World)
+  emit Extent(at:[1.92,0.0,-5.12]@World)
+  # Only the central barrel remains inside the hide for the entire 1.94 m stride.
+  emit Core(at:[0,4,0]@World,r:0.52)
+}
+
+pub build fn rider_bounds() {
+  # The head and trailing cloak must stay inside the light volume at both ends of the stride.
+  emit Extent(at:[1.51,8.97,-3.88]@World)
+  emit Extent(at:[-1.51,8.97,1.67]@World)
+}
+pub schedule photograph(angle,mounted=false) {
+  cull_indirect(Core)
+  render_bundle(Vis64) { draw_indirect(Core) }
+  find_shadow_map(Core,Extent,size: 2048)
+  tile_classify(Vis64,tile: 8)
+  shade_tiles(Vis64,light: sun_sky,sun: [0.78*sin(angle),0.57,0.78*cos(angle)])
+  turnaround(proportions,mount_origin,stride,rig_shape,expression,daylight,procession,inspection,mounted)
+  gtao_gi(0.72,0.69,0.25,neighbor_weight: 0.23)
+  creature_present(1.0)
 }
