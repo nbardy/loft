@@ -47,6 +47,8 @@ Each exposure plan records the originating set, dimensions, time and live values
 
 ## The engine
 
+The arc under the jaw is a separate movement. In the fitted burrow schedule, call `burrow_swing` after transport. Provide the start and end stations in metres and a signed angle in radians as a function of time, leading length and the local window. Both ends stay fixed. See `swing_profile.mjs` for the independent construction, `shoulder.mjs` for the cameras and `check_swing.mjs` for the measurements.
+
 The animal, cameras and all named effects live in authored Loft modules and WGSL. There is no sandworm dispatch in the Rust runner.
 
 | Place | Role |

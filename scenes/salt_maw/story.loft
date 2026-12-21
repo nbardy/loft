@@ -1,5 +1,5 @@
 use stdlib::motion::inertia::{SpringTarget,inertial_follow}
-use stdlib::motion::burrow::{BurrowDrive,fitted_burrow}
+use stdlib::motion::burrow::{BurrowDrive,fitted_burrow,burrow_swing}
 use stdlib::lighting::panel_exchange::{DiffusePanel,panel_exchange}
 use stdlib::lighting::mesh_exchange::{VertexLamp,mesh_exchange}
 use stdlib::render::quad_bvh::{quad_bvh}
@@ -217,6 +217,20 @@ fn sled() -> v4 { [skiff_mps,skiff_spacing,reef,skiff_wake] }
 param bow: f = 0 in -0.54..0.54
 param bank: f = 0 in -0.8..0.8
 param sway: f = 0 in 0..1.5
+# Rotate opposing steps of the shoulder while leaving both supports in place.
+param swing_start_m: f = 1 in 0..60
+param swing_end_m: f = 40 in 0..80
+param swing_rad: f = 0 in -1.05..1.05
+param swing_hz: f = 0.426 in 0..1.2
+fn stations() -> v2 { [swing_start_m,swing_end_m] }
+fn stroke() -> v4 { [swing_start_m,swing_end_m,swing_rad,swing_hz] }
+fn turn_slope(t:f,lead:f,h:f,control:v4) -> f = wgsl(t:f,lead:f,h:f,control:v4) -> f {
+    let free=smoothstep(2.28,3.56,t)*(1.-smoothstep(4.56,5.66,t));
+    let beyond=lead-.25*round(4.*control.y);
+    let gate=free*smoothstep(1.,4.,beyond);
+    return control.z*gate*cos(6.283185307*(t-3.924)*control.w+1.41*(h-.5));
+}
+fn swing_angle(t:f,lead:f,h:f) -> f { turn_slope(t,lead,h,stroke()) }
 
 param arch: f = 0.144 in -0.28..0.33
 # Shift the high shoulder toward the plunge, then pass the load
@@ -539,6 +553,7 @@ schedule Main {
       chord: "chord.wgsl",score: "score.wgsl",noise: "../../stdlib/noise/value3.wgsl",deposit: "deposit.wgsl")
   }
   fitted_burrow(bend)
+  burrow_swing(stations,swing_angle)
   table(SpringTargets,row: SpringTarget,capacity: 939)
   table(RimTrace,row: Setting,capacity: 18780)
   pass sample_motion reads [FrameUniform,BurrowSpine] writes [SpringTargets,RimTrace] {
@@ -547,11 +562,11 @@ schedule Main {
       flex: flex,profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",dentition: dentition)
   }
   inertial_follow(3,313,24)
-  table(FlightStamp,row: Setting,capacity: 30)
+  table(FlightStamp,row: Setting,capacity: 31)
   table(LandingGrid,row: PrintRow,capacity: 961849)
   table(Flights,row: Ejection,capacity: 147456)
   pass wind_changed reads [FrameUniform] writes [FlightStamp] {
-    dispatch("weather_key.wgsl","mark",1,powder: powder,pump: pump,roll: arch_motion,puncture: puncture,capture: capture_layer,intake: intake,stance: planting,sheet: sheet_launch,separation: separation,coating: coating,contact: contact_scale,domain: domain,weather: weather,rest: rest_pose,rig: rig,dive: dive,push: push,proportions: proportions,body: body,bands: bands,contour: contour,flex: flex,replacement: replacement,
+    dispatch("weather_key.wgsl","mark",1,stroke: stroke,powder: powder,pump: pump,roll: arch_motion,puncture: puncture,capture: capture_layer,intake: intake,stance: planting,sheet: sheet_launch,separation: separation,coating: coating,contact: contact_scale,domain: domain,weather: weather,rest: rest_pose,rig: rig,dive: dive,push: push,proportions: proportions,body: body,bands: bands,contour: contour,flex: flex,replacement: replacement,
       stage: stage,valves: valves,form: build_form,character: character,wear: erosion,profiles: profiles,structure: structure,hood: hood,flight: flight,dentition: dentition,mixing: blend_beds,surge: surge,rebound: rebound)
   }
   pass empty_grid reads [FrameUniform,FlightStamp] writes [LandingGrid] {

@@ -36,6 +36,7 @@ for(const [set,index] of Object.entries({updraft:20,midflight:15,vaultfall:14,la
 for(const [set,index] of Object.entries({landshot0:18,landshot1:19,landshot2:22,clasp:11,bellylift:18,ripplefold:15,headarc:17}))first.set(set,index)
 for(const [set,index] of Object.entries({intaglio:1,redcut:9,silverpoint:11,underprint:7,breachcut0:25,breachcut1:11,dailies0:20,dailies1:21,dailies2:26}))first.set(set,index)
 for(const [set,index] of Object.entries({edgebook:3,longitudinal:12,suture:1,cutwall:2,platecore:3,parasol:7,bankdust:7,sandcoat:28,lowcard:17,bankrim:10,topcoat:17,windshear:11}))first.set(set,index)
+for(const [set,index] of Object.entries({shoulderturn:14,halfswing:19,swayline:34}))first.set(set,index)
 // Use a separate small exposure for the entire wall. Opening 700
 // original images at once can exhaust a phone before the first tap.
 function wall(entries,proofs,link){
