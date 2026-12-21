@@ -28,6 +28,7 @@ pub(crate) fn source_still(scene: &Path, set: &[(String, f64)], t: f32, out: &Pa
 struct Options {
     scene: PathBuf, out: PathBuf, size: (u32, u32), samples: u32, start: f32, aov: Aov,
     engine: Option<String>, live: Vec<(String, f32)>, tables: Vec<(String, PathBuf)>,
+    band_rows: Option<std::num::NonZeroU32>,
     preroll: Option<(String, u32)>, repeat: Option<(String, String, u32)>,
     view: Option<String>, variant: VariantPolicy, max_build: Option<f64>, max_frame: Option<f64>,
 }
@@ -68,10 +69,14 @@ impl Options {
         }
         let max_build = flag(&mut args, "--max-build-ms")?.map(|v| finite(v, "--max-build-ms")).transpose()?;
         let max_frame = flag(&mut args, "--max-frame-ms")?.map(|v| finite(v, "--max-frame-ms")).transpose()?;
+        let band_rows = flag(&mut args, "--band-rows")?.map(|v| v.parse().map_err(|_| Failure::Usage("--band-rows requires a positive row count".into()))).transpose()?;
+        if band_rows.is_some() && (preroll.is_some() || repeat.is_some() || max_frame.is_some()) {
+            return Err(Failure::Usage("--band-rows requires a single untimed frame".into()));
+        }
         let start = flag(&mut args, "--time")?.map_or(Ok(0.), |v| finite(v, "--time"))? as f32;
         let [scene] = args.as_slice() else { return Err(Failure::Usage("supply one scene and the output options".into())); };
         if scene.starts_with('-') || !start.is_finite() { return Err(Failure::Usage("expected a scene path and finite frame times".into())); }
-        Ok(Self { scene: scene.into(), out, size, samples, start, aov, engine, live, tables, preroll, repeat, view, variant, max_build, max_frame })
+        Ok(Self { scene: scene.into(), out, size, samples, start, band_rows, aov, engine, live, tables, preroll, repeat, view, variant, max_build, max_frame })
     }
 }
 
@@ -130,6 +135,19 @@ pub(crate) fn run(args: &[String], set: &[(String, f64)]) -> Result<(), Failure>
     if let Some(ms) = loaded.stats.load_bake_gpu_ms {
         println!("load bake and mips {ms:.3} ms GPU, {} dispatches", loaded.stats.load_bake_commands);
     }
+    if let Some(rows) = opts.band_rows {
+        use loft_passes::program::{AuthoredRun, Pass};
+        let mut waves = Vec::new();
+        for pass in &program.passes {
+            if let Pass::Authored(a) = pass && matches!(a.run, AuthoredRun::FullScreen { .. }) {
+                waves.push(wave(&loaded, "--band-rows", &a.label)?);
+            }
+        }
+        if waves.is_empty() { return Err(Failure::Usage("--band-rows needs a full-screen pass".into())); }
+        loaded.try_frame_banded(&g, opts.start, opts.samples, rows, &waves).map_err(Failure::Device)?;
+        let pixels = loaded.pixels(&g).map_err(Failure::Device)?;
+        return save(&opts, &pixels);
+    }
     still(&g, &loaded, &opts)
 }
 
@@ -167,9 +185,13 @@ fn frame(g: &Gpu, loaded: &Loaded, opts: &Options, t: f32) -> Result<(Vec<u8>, O
 fn still(g: &Gpu, loaded: &Loaded, opts: &Options) -> Result<(), Failure> {
     let (pixels, ms) = frame(g, loaded, opts, opts.start)?;
     if let Some((ms, limit)) = ms.zip(opts.max_frame) { budget::measured(ms, limit)?; }
+    save(opts, &pixels)
+}
+
+fn save(opts: &Options, pixels: &[u8]) -> Result<(), Failure> {
     match opts.out.extension().and_then(|x| x.to_str()) {
-        Some("png") => write_png(&opts.out, opts.size, &pixels).map_err(Failure::Usage),
-        Some("webp") => loft_cli::write_still(&opts.out, opts.size, &pixels).map_err(Failure::Device),
+        Some("png") => write_png(&opts.out, opts.size, pixels).map_err(Failure::Usage),
+        Some("webp") => loft_cli::write_still(&opts.out, opts.size, pixels).map_err(Failure::Device),
         _ => Err(Failure::Usage("render --out requires a .png or .webp file".into())),
     }
 }

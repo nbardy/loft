@@ -7,6 +7,14 @@ use std::{collections::BTreeMap, sync::Arc};
 
 pub type ScissorFn<'a> = &'a dyn Fn(u16, ModuleId) -> Option<([u32; 2], u32)>;
 
+/// Split selected full-screen waves at row boundaries. The host opts into
+/// intermediate submissions on its own queue, without advancing frame state.
+pub struct Bands<'a> {
+    pub queue: &'a wgpu::Queue,
+    pub rows: std::num::NonZeroU32,
+    pub waves: &'a [u16],
+}
+
 #[derive(Default)]
 pub struct FrameOptions<'a> {
     pub uniform: Option<&'a dyn Fn(TableId) -> Vec<u8>>,
@@ -14,6 +22,7 @@ pub struct FrameOptions<'a> {
     pub timestamp_start: u32,
     pub omit_wave: Option<u16>,
     pub omit_waves: &'a [u16],
+    pub bands: Option<Bands<'a>>,
     pub scissors: Option<ScissorFn<'a>>,
     pub camera_cut: bool,
 }

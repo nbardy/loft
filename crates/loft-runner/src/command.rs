@@ -139,7 +139,7 @@ impl Pass {
             Self::Compute(k) => record_compute_iter(encoder, stamps, k.iter().map(|d| (d, None))),
             Self::ComputeStep(k) => record_compute_iter(encoder, stamps, k.iter().map(|d| (&d.dispatch, Some(d.step_offset)))),
             Self::ComputeLoop(run) => record_compute_loop(encoder, run, stamps),
-            Self::Render { colors, depth, rasters } => record_render(encoder, colors, depth.as_ref(), rasters, stamps),
+            Self::Render { colors, depth, rasters } => record_render(encoder, colors, depth.as_ref(), rasters, stamps, None),
         }
     }
 }
@@ -195,11 +195,12 @@ fn bind_render(pass: &mut RenderPass<'_>, pipeline: &RenderPipeline, vertex: Opt
     }
 }
 
-fn record_render(enc: &mut CommandEncoder, colors: &[Color], depth: Option<&Depth>, rasters: &[Raster], stamps: Option<Stamps<'_>>) -> u32 {
+pub(crate) fn record_render(enc: &mut CommandEncoder, colors: &[Color], depth: Option<&Depth>, rasters: &[Raster], stamps: Option<Stamps<'_>>, band: Option<[u32; 3]>) -> u32 {
     let colors: Vec<_> = colors.iter().map(|c| Some(RenderPassColorAttachment { view: &c.view, ops: c.ops, resolve_target: None, depth_slice: None })).collect();
     let depth_stencil_attachment = depth.map(|d| RenderPassDepthStencilAttachment { view: &d.view, depth_ops: d.ops, stencil_ops: None });
     let timestamp_writes = stamps.map(|s| RenderPassTimestampWrites { query_set: s.set, beginning_of_pass_write_index: s.start, end_of_pass_write_index: s.end });
     let mut pass = enc.begin_render_pass(&RenderPassDescriptor { color_attachments: &colors, depth_stencil_attachment, timestamp_writes, ..Default::default() });
+    if let Some([width, y, rows]) = band { pass.set_scissor_rect(0, y, width, rows); }
     let mut commands = 0;
     for run in rasters.chunk_by(|a, b| matches!((a, b), (Raster::Bundle { .. }, Raster::Bundle { .. }))) {
         match &run[0] {

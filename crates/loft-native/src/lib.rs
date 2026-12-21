@@ -298,13 +298,18 @@ impl Loaded {
     pub fn frame(&self, g: &Gpu, t: f32) -> u32 { self.frame_samples(g, t, 1) }
     pub fn frame_samples(&self, g: &Gpu, t: f32, samples: u32) -> u32 { self.try_frame_samples(g, t, samples).expect("prepared frame") }
     pub fn try_frame_samples(&self, g: &Gpu, t: f32, samples: u32) -> Result<u32, String> { self.try_frame_omitting(g, t, samples, &[]) }
-    pub fn try_frame_with_cut(&self, g: &Gpu, t: f32, samples: u32, camera_cut: bool) -> Result<u32, String> { self.submit_frame(g, t, samples, self.clock.as_ref(), &[], camera_cut).map(|s| s.0) }
-    pub fn try_frame_omitting(&self, g: &Gpu, t: f32, samples: u32, omit_waves: &[u16]) -> Result<u32, String> { self.submit_frame(g, t, samples, self.clock.as_ref(), omit_waves, false).map(|s| s.0) }
+    pub fn try_frame_with_cut(&self, g: &Gpu, t: f32, samples: u32, camera_cut: bool) -> Result<u32, String> { self.submit_frame(g, t, samples, self.clock.as_ref(), FrameOptions { camera_cut, ..Default::default() }).map(|s| s.0) }
+    pub fn try_frame_omitting(&self, g: &Gpu, t: f32, samples: u32, omit_waves: &[u16]) -> Result<u32, String> { self.submit_frame(g, t, samples, self.clock.as_ref(), FrameOptions { omit_waves, ..Default::default() }).map(|s| s.0) }
 
-    fn submit_frame(&self, g: &Gpu, t: f32, samples: u32, clock: Option<&Clock>, omit_waves: &[u16], camera_cut: bool) -> Result<(u32, wgpu::SubmissionIndex), String> {
+    pub fn try_frame_banded(&self, g: &Gpu, t: f32, samples: u32, rows: std::num::NonZeroU32, waves: &[u16]) -> Result<u32, String> {
+        let bands = loft_runner::frame::Bands { queue: &g.queue, rows, waves };
+        self.submit_frame(g, t, samples, None, FrameOptions { bands: Some(bands), ..Default::default() }).map(|s| s.0)
+    }
+
+    fn submit_frame(&self, g: &Gpu, t: f32, samples: u32, clock: Option<&Clock>, options: FrameOptions<'_>) -> Result<(u32, wgpu::SubmissionIndex), String> {
         let mut runner = self.runner.lock().unwrap();
         let uniform = |table| { let mut b = frame_bytes(self.camera, self.sun, self.size, t, Some(table) != self.frame_table, self.light_view); b[SAMPLES].copy_from_slice(&samples.to_le_bytes()); b };
-        let options = FrameOptions { uniform: Some(&uniform), timestamps: clock.map(|c| &c.set), omit_waves, camera_cut, ..Default::default() };
+        let options = FrameOptions { uniform: Some(&uniform), timestamps: clock.map(|c| &c.set), ..options };
         let (report, submission) = g.try_submit(|enc| match &self.color {
             Some((_, view)) => runner.encode_frame(self.id, enc, view, t.into(), options),
             None => runner.encode_compute(self.id, enc, t.into(), options),
@@ -335,7 +340,7 @@ impl Loaded {
                 if resolving.is_empty() { g.wait(Some(submitted.front().expect("full timestamp ring").2.clone()))?; resolve_ready(&mut submitted, &mut resolving); }
                 collect_oldest(&mut resolving, &mut timings)?;
             }
-            let (commands, submission) = self.submit_frame(g, t, 1, Some(&clocks[serial % depth]), &[], false)?;
+            let (commands, submission) = self.submit_frame(g, t, 1, Some(&clocks[serial % depth]), FrameOptions::default())?;
             let complete = Arc::new(AtomicBool::new(false));
             let flag = Arc::clone(&complete);
             g.queue.on_submitted_work_done(move || flag.store(true, Ordering::Release));

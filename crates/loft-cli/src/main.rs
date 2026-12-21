@@ -305,7 +305,7 @@ const HELP: &str = "usage: loft spec|build|check|inspect|show|still|play|bench|c
   loft spec [TOPIC] [--json] [--tokens]  Token-budgeted spec cards (core + 7 lazy topics).
   loft check SCENE [--json] [--offline]  Compile, L0/L1 static+spatial audit, and scheduled checks.
   loft build SCENE -o FILE.loftb [--size WxH] [--target portable|native|webgpu-baseline|metal-m4|vulkan-rtx] [--det-only] [--manifest FILE.json]
-  loft render SCENE --out FRAME.webp [--size WxH] [--variant fastest|portable|det-only] [--table NAME=FILE.bin]... [--preroll PASS=COUNT] [--repeat FIRST..LAST=COUNT]
+  loft render SCENE --out FRAME.webp [--size WxH] [--band-rows N] [--variant fastest|portable|det-only] [--table NAME=FILE.bin]... [--preroll PASS=COUNT] [--repeat FIRST..LAST=COUNT]
   loft docs [TOPIC] | loft context       Spec cards and public stdlib signatures.";
 
 fn dispatch(mut args: Vec<String>) -> Result<ExitCode, Failure> {
