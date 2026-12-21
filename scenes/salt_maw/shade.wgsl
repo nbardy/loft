@@ -73,6 +73,19 @@ fn returned(a:f32,row:f32)->mat3x4f {
 // Invert the projected position secants, then carry the material secants
 // through that inverse. This also reverses the bitangent on the lining.
 // Bound the gain when the rolled edge projects to a grazing sliver.
+// The opposite point in the same material ring follows the broad
+// bend and ignores the undercut of an individual step. Bilerp over the
+// wrapped meridian so a moving highlight never snaps between columns.
+fn across_ring(f:Fragment)->vec3f {
+    let uv=clamp(f.local,vec2f(0.),vec2f(240.,399.));
+    let u=vec2u(uv);
+    let h=fract(uv);
+    let a=(u.x+120u)%240u+241u*u.y;
+    let lo=mix(Shell[a].pos.xyz,Shell[a+1u].pos.xyz,h.x);
+    let hi=mix(Shell[a+241u].pos.xyz,Shell[a+242u].pos.xyz,h.x);
+    return normalize(f.pos.xyz-mix(lo,hi,h.y));
+}
+
 fn rest_differential(n:vec3f,along:vec3f,dp:mat2x3f,dc:mat2x2f)->mat2x2f {
     let t=normalize(along-dot(n,along)*n);
     let b=cross(t,n);
@@ -683,12 +696,13 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
             measured+=returned_light;
         }
         let flags={{FLANK}}();
-        if any(flags>vec2f(0.)) || ch==87. {
+        if any(flags.xyz>vec3f(0.)) || ch>=87. {
             // The left reflector is the lit part of the bank. Weight its
             // measured colour by a broad, low virtual bounce card. Keep the
             // back of the tongue and the gloss on the wet edge independent.
             let envelope=band_area*(1.-lip)*(1.-inner);
-            let low=exp(-max(0.,p.y-triangle_height(p.xz))/9.8);
+            let lift=max(0.,p.y-triangle_height(p.xz));
+            let low=exp(-lift/9.8);
             let facing=saturate(dot(n,normalize(vec3f(-l.x,-.31,l.z)))+.31);
             let reflector=(.21+.79*facing)*(.13+.87*low);
             let reflected=lit.ground.rgb*vec3f(1.27,.91,.63)*mat.base*reflector;
@@ -697,6 +711,17 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
             let scaled=measured*exp2(-flags.x*block);
             measured=scaled+reflected*flags.y*envelope;
             if ch==87. {return vec4f(envelope*lit.ground.r,block,4.*reflected.r*envelope,1.);}
+            if (flags.z>0. || ch==88.) && envelope>0. {
+                let axis=normalize(vec3f(-.64*l.x,.78,-.64*l.z));
+                let facing_bank=pow(saturate(dot(across_ring(f),axis)),5.);
+                let airborne=exp(-lift/flags.w);
+                let shine=envelope*facing_bank*airborne;
+                let powder_light=mix(mat.base,vec3f(.592,.284,.094),.16);
+                let grain_light=.83+.17*lit.sky.w+.20*(flute-.5)+.14*(rub-.5);
+                measured+=vec3f(2.12,1.136,.69)*powder_light*grain_light*flags.z*shine;
+                if ch==88. {return vec4f(shine,coating,.28*airborne,1.);}
+            }
+            if ch==88. {return vec4f(0.,0.,0.,1.);}
         }
         let throat_mask=1.-.965*inner*smoothstep(6.,16.,depth);
         beauty=mix(beauty,measured*(1.-.22*soot)*throat_mask,tracing.x);

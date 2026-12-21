@@ -146,7 +146,8 @@ fn glass() -> v4 { [focal_mm,camera_roll,pupil_x,pupil_y] }
 fn focus_plane() -> f { focus_scale }
 param sun: f = 0.25 in -3.2..3.2
 param altitude: f = 0.52 in -0.2..1.5
-param channel: f = 0 in 0..87
+param channel: f = 0 in 0..88
+# 88 shows the broad light on the slope, the dry film and its height falloff.
 # 87 separates the lit sand, screen and low reflected light on the mantle.
 # 81..84 print the same bent chart in different inks. Keep a section
 # parallel to the sensor, positive towards the eye from the aim point.
@@ -350,7 +351,9 @@ param shed_s: f = 0.45 in 0.06..2.7
 fn powder() -> v2 { [select(0.0,dust_coat,min(action,sand)>0.5),shed_s] }
 param flag_stops: f = 0 in 0..2
 param sand_return: f = 0 in 0..3.5
-fn flank() -> v2 { [flag_stops,sand_return] }
+param bank_gain: f = 0 in 0..6.5
+param bank_height_m: f = 8.25 in 1.2..42
+fn flank() -> v4 { [flag_stops,sand_return,bank_gain,bank_height_m] }
 # Fraction of the vent that lifts as a sheet, reference rise at
 # impulse 1.12, transverse convergence and unresolved optical share.
 param curtain: f = 0 in 0..1
@@ -485,7 +488,7 @@ param lamp_turn: f = 0 in -3.2..3.2
 param lamp_power: f = 1 in 0..4
 param lamp_grid: f = 3 in 0..5
 fn softboxes() -> v4 { [floor(cards+0.5),lamp_turn,lamp_power,lamp_grid] }
-fn diffuse_transport() -> f { select(transport,1.0,reflection+exit_dye+mineral_depth+rim_gain+brow_gain+vermilion+dust_path_m+pad_stops+skiffs+flag_stops+sand_return>0.0) }
+fn diffuse_transport() -> f { select(transport,1.0,reflection+exit_dye+mineral_depth+rim_gain+brow_gain+vermilion+dust_path_m+pad_stops+skiffs+flag_stops+sand_return+bank_gain>0.0) }
 fn trace_options() -> v2 { [max(max(diffuse_transport(),trace_channel()-19.0),floor(cards+0.5)),select(sand,-1.0,min(channel-81.0,86.0-channel)>=0.0)] }
 fn transfer() -> v4 { [min(1.0,max(diffuse_transport(),trace_channel()-22.0)),rays,sun_disc,bounces] }
 param blush: f = 0 in 0..4
@@ -741,9 +744,9 @@ schedule Main {
     dispatch("late_bed.wgsl","settle",1,domain: domain,relax: "../../stdlib/physics/sand_relax.wgsl",
       deposit: "deposit.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
-  table(BedFilm,row: Setting,capacity: 6144)
-  pass crossing reads [FrameUniform,RunoffSurface,SandHistory,SandPatch] writes [BedFilm] {
-    dispatch("pickup.wgsl","pickup",96,powder: powder,residence: "../../stdlib/materials/film_residence.wgsl",
+  table(BedFilm,row: Setting,capacity: 7776)
+  pass crossing reads [FrameUniform,RunoffSurface,SandHistory,SandPatch,Ends] writes [BedFilm] {
+    dispatch("pickup.wgsl","pickup",122,powder: powder,residence: "../../stdlib/materials/film_residence.wgsl",
       domain: domain,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
       terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }

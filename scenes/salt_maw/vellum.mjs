@@ -1,6 +1,7 @@
 // Rake the shoulder. Keep the pose of 471 and the shot height fixed.
 import {readFileSync,writeFileSync,existsSync} from 'node:fs'
 import {resolve} from 'node:path'
+import {fileURLToPath} from 'node:url'
 import assert from 'node:assert/strict'
 import {isDeepStrictEqual} from 'node:util'
 import {settings} from './stages.mjs'
@@ -25,17 +26,17 @@ function proof(){
    ['Off',{runoff:0,dust_coat:0},t,'BedFilm FilmState'],
    ['Dry',{runoff:0},t,'BedFilm'],
    ['Lifting',{},2.815,'BedFilm'],
-   ['Portrait',{},t,'RunoffSurface SandPatch FilmState BedFilm'],
+   ['Portrait',{},t,'RunoffSurface Ends SandPatch FilmState BedFilm'],
    ['Late',{},6.578,'BedFilm'],
-   ['Ground',{bed_field:0},t,'BedFilm SandHistory RunoffSurface'],
+   ['Ground',{bed_field:0},t,'BedFilm SandHistory RunoffSurface Ends'],
    ['Short',{shed_s:.13},t,'BedFilm'],
    ['Eye',{yaw:.812,elevation:.3},t,'BedFilm FilmState'],
    ['Again',{},t,'BedFilm FilmState'],
-   ['Dive',{action:3},5.563,'BedFilm SandPatch RunoffSurface'],
+   ['Dive',{action:3},5.563,'BedFilm SandPatch RunoffSurface Ends'],
    ['Settle',{},7,'BedFilm'],
    ['Later',{},7.311,'BedFilm']
  ]
- save('powderproof',cases.flatMap(([label,p,t,tables])=>tables.split(' ').map(dump=>({
+ save('fullcoat',cases.flatMap(([label,p,t,tables])=>tables.split(' ').map(dump=>({
     label,live:{...bench,...p,channel:70},t,dump,ext:'.png'
  }))), '334x328')
 }
@@ -62,5 +63,29 @@ function portrait(){
      label:flag_stops+' stops   /   '+sand_return,live:{...broad,flag_stops,sand_return},t
  }))))
 }
-proof()
-portrait()
+function opposite(){
+ const rest={...broad,flag_stops:.842,sand_return:.132}
+ const samples=[2.063,2.762,3.125,3.924,4.386,5.296,6.375]
+ save('dustedge',samples.flatMap(t=>[
+   [70,'Extended film',0],[88,'Low sky',1],[0,'Clean',0],[0,'Film',1]
+ ].map(([channel,view,on])=>({label:t+' s   /   '+view,live:{...rest,dust_coat:1.92*on,shed_s:.91,bank_gain:1.077,channel},t}))), '834x858')
+ save('bankrim',[2.5,4.8,6.5,8.25,11.6,19.3].flatMap(bank_height_m=>[.179,.486,.946,1.73,3.167,5.042].map(bank_gain=>({
+    label:bank_height_m+' m   /   '+bank_gain,live:{...rest,bank_gain,bank_height_m},t
+ }))))
+ save('topcoat',[.19,.337,.45,.674,.913,1.227].flatMap(shed_s=>[.497,1.216,1.776,2.25,2.71].map(dust_coat=>({
+    label:shed_s+' s   /   '+dust_coat,live:{...rest,bank_gain:.946,bank_height_m:6.5,dust_coat,shed_s},t
+ }))))
+ // The negative control in dustedge reads zero in its first column.
+ // Record the surviving layer itself in the mounted edition.
+ const moments=[2.297,2.822,3.24,3.924,4.87,5.66,6.311]
+ save('windshear',moments.flatMap(t=>[
+   [70,'Film through the bank',1],[88,'Lit face',1],[0,'Clean',0],[0,'Carried dust',1]
+ ].map(([channel,view,on])=>({label:t+' s   /   '+view,t,
+    live:{...rest,dust_coat:1.732*on,shed_s:.769,bank_gain:1.73,bank_height_m:4.8,channel}
+ }))), '862x887')
+}
+if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
+   proof()
+   portrait()
+   opposite()
+}

@@ -4,6 +4,7 @@
 @group(1) @binding(1) var<storage,read> RunoffSurface:array<vec4f>;
 @group(1) @binding(2) var<storage,read> SandHistory:array<vec2f>;
 @group(1) @binding(3) var<storage,read> SandPatch:array<vec2f>;
+@group(1) @binding(4) var<storage,read> Ends:array<vec4f>;
 fn patch_domain()->vec4f {return {{DOMAIN}}();}
 fn bed_mix()->f32 {return {{MIXING}}();}
 {{NOISE}}
@@ -13,11 +14,16 @@ fn bed_mix()->f32 {return {{MIXING}}();}
 {{TERRAIN}}
 {{RESIDENCE}}
 fn gap_at(i:u32,j:u32)->f32 {
-    let p=RunoffSurface[i+6144u*j].xyz;
+    // The first seventeen stations live in the impact survey. Its
+    // three lip stations have no correspondence on this part of the back.
+    var p:vec3f;
+    if i<1632u {p=Ends[i+1920u*j].xyz;}
+    else {p=RunoffSurface[i-1632u+6144u*j].xyz;}
     return p.y-bed(p.xz,1.+f32(j)/24.);
 }
 @compute @workgroup_size(64) fn pickup(@builtin(global_invocation_id) id:vec3u) {
     let i=id.x;
+    if i>=7776u {return;}
     let film={{POWDER}}();
     if film.x<=0. {BedFilm[i]=vec4f(0);return;}
     let stop=clamp((frame.eye.w-1.)*24.,0.,144.);

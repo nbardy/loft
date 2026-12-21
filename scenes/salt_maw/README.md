@@ -78,7 +78,7 @@ Lengths without another unit are in metres, time in seconds and angles in radian
 | Live action | `action=1` feeds. `action=3` dives. `action=2` uses the earlier edited camera. `skiffs` sets the scale witnesses. |
 | Bed | `sand`, `curtain`, `throw_m`, `wind_x`, `wind_z`, `winnow`, `settle_mps`, `cling`, `carry`, `glide`, `siphon`, `throat_mps` |
 | Light | `sun`, `altitude`, `exchange`, `return_gain`, `blush`, `sun_disc`, `stratus_tau`, `dust`, `dust_path_m`, `dust_height_m` |
-| Dry film | `dust_coat` sets optical density after a rise. `shed_s` sets the decay time. `flag_stops` and `sand_return` control the light across the exposed mantle. |
+| Dry film | `dust_coat` sets optical density after a rise. `shed_s` sets the decay time. `flag_stops` and `sand_return` control the light across the exposed mantle. Use `bank_gain` and `bank_height_m` for reflected light on the whole slope. |
 | Camera | `yaw`, `elevation`, `height` at focus, `pan` and `rise` in frame heights, `focal_mm`, `eye_m`, `tripod_m`, `closeup`, `aperture_mm` |
 | Mount | 0 orbit, 1 skin chart, 2 tooth chart, 3 terrain chart, 4 world point, 5 inside neck, 6 tracked grain. Use `mark_x`, `mark_y`, `mark_z` as described in `story.loft`. |
 | Print | `stock`, `exposure` in stops, `strength`, `diffusion`, `grain`, `edition` for continuous tone, cut or monochrome |

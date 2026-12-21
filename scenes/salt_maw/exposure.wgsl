@@ -9,14 +9,14 @@ fn edge_film(x:u32,y:u32,h:f32)->f32 {
 }
 fn lift_film(i:u32)->f32 {
     let row=f32(i/241u);
-    if row<=85. || row>=400. {return 0.;}
+    if row<=0. || row>=400. {return 0.;}
     // Wrap at the duplicated meridian before interpolating. The two
     // vertices at the join must get the exact same optical density.
     let u=f32((i%241u)%240u)*.4;
-    let v=(row-85.)*.2;
+    let v=row*.2;
     let lo=edge_film(u32(u),u32(v),fract(u));
     let hi=edge_film(u32(u),u32(v)+1u,fract(u));
-    let fade=smoothstep(85.,105.,row)*(1.-smoothstep(380.,400.,row));
+    let fade=smoothstep(0.,20.,row)*(1.-smoothstep(380.,400.,row));
     return fade*mix(lo,hi,fract(v));
 }
 fn impression(v:vec4u,i:u32)->f32 {

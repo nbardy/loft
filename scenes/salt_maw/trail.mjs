@@ -77,7 +77,10 @@ const chapters=[
   [['intaglio',2,'The teeth showed through'],['platecore',2,'A solid cut'],['platecore',3,'The tissue in blue'],['suture',1,'Recessed edges, up close']], 'teeth',169],
  ['Dust','Catch the first light on the back',
   'At the first rise the skin brings up a film of dust. A second later the long shoulder is almost clean. The last study holds the dust much longer to see how it changes the weight of the animal. With too much the rings turn to chalk. Keep the hand of shadow on the belly.',
-  [['bankdust',7,'The loaded shoulder'],['bankdust',15,'Almost clean'],['sandcoat',29,'Too much dust'],['lowcard',17,'Screen the belly']], 'sand',171]
+  [['bankdust',7,'The loaded shoulder'],['bankdust',15,'Almost clean'],['sandcoat',29,'Too much dust'],['lowcard',17,'Screen the belly']], 'sand',171],
+ ['Shoulder','A second light on the lower turn',
+  'Look near the ground, where the curve disappears behind the crest. The whole shoulder catches a little light from the opposite sky. In the brighter trial we lose the dark line of the belly. With a lighter touch the light reappears on the left and stops there.',
+  [['parasol',7,'Before the second light'],['bankrim',10,'Over the slope'],['bankrim',35,'Past the point of balance'],['topcoat',17,'With the last grains']], 'print',173]
 ]
 const ordinal=i=>String(i+1).padStart(2,'0')
 function frame(set,i,caption){
