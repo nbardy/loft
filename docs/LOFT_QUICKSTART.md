@@ -180,3 +180,12 @@ curl -fsS "$url/reload" -d '{}'
 curl -fsS "$url/quit" -d '{}'
 target/lab/loft-tools export scenes/hero/main.loft --out out/hero/asset.glb --tables strokes.json
 ```
+
+## Finding a failed still on Apple silicon
+
+Each updated `loft render` writes start and finish records to
+`~/Library/Logs/Loft/renders.jsonl`. Pair them by `pid` and `start_ms` (Unix milliseconds).
+The log includes the argument vector, working directory, scene, output, size, elapsed
+wall time in milliseconds and exit code. An unmatched start can indicate interruption.
+The GPU counter covers the whole system. A change rejects the frame before saving.
+If the counter is unavailable, normal renders warn and banded renders stop.

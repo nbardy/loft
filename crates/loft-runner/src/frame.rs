@@ -13,6 +13,7 @@ pub struct Bands<'a> {
     pub queue: &'a wgpu::Queue,
     pub rows: std::num::NonZeroU32,
     pub waves: &'a [u16],
+    pub healthy: &'a dyn Fn(u16, u32) -> bool,
 }
 
 #[derive(Default)]

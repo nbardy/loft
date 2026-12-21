@@ -301,8 +301,8 @@ impl Loaded {
     pub fn try_frame_with_cut(&self, g: &Gpu, t: f32, samples: u32, camera_cut: bool) -> Result<u32, String> { self.submit_frame(g, t, samples, self.clock.as_ref(), FrameOptions { camera_cut, ..Default::default() }).map(|s| s.0) }
     pub fn try_frame_omitting(&self, g: &Gpu, t: f32, samples: u32, omit_waves: &[u16]) -> Result<u32, String> { self.submit_frame(g, t, samples, self.clock.as_ref(), FrameOptions { omit_waves, ..Default::default() }).map(|s| s.0) }
 
-    pub fn try_frame_banded(&self, g: &Gpu, t: f32, samples: u32, rows: std::num::NonZeroU32, waves: &[u16]) -> Result<u32, String> {
-        let bands = loft_runner::frame::Bands { queue: &g.queue, rows, waves };
+    pub fn try_frame_banded(&self, g: &Gpu, t: f32, samples: u32, rows: std::num::NonZeroU32, waves: &[u16], healthy: &dyn Fn(u16, u32) -> bool) -> Result<u32, String> {
+        let bands = loft_runner::frame::Bands { queue: &g.queue, rows, waves, healthy };
         self.submit_frame(g, t, samples, None, FrameOptions { bands: Some(bands), ..Default::default() }).map(|s| s.0)
     }
 
