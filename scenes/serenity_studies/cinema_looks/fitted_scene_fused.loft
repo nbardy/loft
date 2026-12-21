@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+# Serenity Cinema — Additive Fused `print_scene_fused` Companion to `fitted_scene.loft`.
+# Reuses `forward_film` to produce `DevelopedFused` (display-encoded sRGB in rgba16f),
+# decodes to linear, isolates 5x5 Vision3 optical halation as a neighborhood barrier,
+# and fuses `(dev_lin + halo) |> stage_nocturnal_terminator_look |> stage_serenity_finish`
+# into 1 Swapchain fragment pass without modifying `fitted_scene.loft` or `display.wgsl`.
+use stdlib::engines::forward_film::{forward_film}
+use self::fitted_scene::{SceneDepth}
+use wgsl "serenity_fuse_stages.wgsl" as ser override {
+  HALO_GAIN: 0.24,
+  HALO_THRESH: 0.42,
+  LOOK_MIX: 0.72,
+  VIGNETTE_AMT: 0.10,
+}
+
+target DevelopedFused: rgba16f view
+
+pub schedule print_scene_fused(plate_a, plate_b) {
+  forward_film(plate_a, plate_b, SceneDepth, Lens, DevelopedFused)
+  fuse {
+    let dev_lin = DevelopedFused |> ser::stage_srgb_to_linear
+    let halo = dev_lin |> ser::stage_vision3_halation
+    Swapchain = (dev_lin + halo)
+      |> ser::stage_nocturnal_terminator_look
+      |> ser::stage_serenity_finish
+  }
+}

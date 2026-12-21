@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+# Seed 01: `use wgsl` + `//@import` + explicit resource binding aliases (`reads/writes [X as Y]`).
+use wgsl "01_entry.wgsl" as fx
+
+struct CellRow {
+  rgba: v4,
+}
+
+target Hdr: rgba16f view
+
+schedule Main {
+  table(Cells, row: CellRow, capacity: 256)
+  pass fill_cells reads [FrameUniform] writes [Cells as OutBuf] {
+    dispatch(fx::fill_cells, 4)
+  }
+  pass splat_img reads [FrameUniform, Cells as InBuf] writes [Hdr as DstImg] {
+    dispatch(fx::splat_img, Hdr)
+  }
+  pass present reads [FrameUniform, Hdr as SrcImg] writes [Swapchain] {
+    draw(fx::vs_quad, fx::fs_present, vertices: 3, cull: none)
+  }
+}

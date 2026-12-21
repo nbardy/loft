@@ -51,9 +51,37 @@ pub(crate) fn entry_workgroup_bytes(ir: &naga::Module, info: &naga::valid::Modul
     ir.global_variables.iter().filter(|(h, v)| v.space == naga::AddressSpace::WorkGroup && !usage[*h].is_empty()).map(|(_, v)| ir.types[v.ty].inner.size(ctx)).sum()
 }
 
+/// Inspect a single Naga function body for reads of the frame clock (`time` / `frame_idx`).
+pub(crate) fn naga_fn_reads_frame_clock(ir: &naga::Module, func: &naga::Function) -> bool {
+    use naga::{Expression as E, SwizzleComponent, TypeInner, VectorSize};
+    let (mut tag, mut ty_of) = (vec![0u8; func.expressions.len()], vec![None; func.expressions.len()]);
+    for (h, expr) in func.expressions.iter() {
+        let idx = h.index();
+        if let E::GlobalVariable(g) = expr {
+            let gv = &ir.global_variables[*g];
+            if matches!(gv.name.as_deref(), Some("loft_tick_time" | "frame_idx")) { return true; }
+            if gv.binding.as_ref().is_some_and(|b| b.group == 0 && b.binding == 0) { (tag[idx], ty_of[idx]) = (1, Some(gv.ty)); }
+        } else if let E::Load { pointer } = expr { (tag[idx], ty_of[idx]) = (tag[pointer.index()], ty_of[pointer.index()]); }
+        else if let E::AccessIndex { base, index } = expr {
+            if tag[base.index()] == 1 && let Some(th) = ty_of[base.index()] {
+                let st = if let TypeInner::Pointer { base: inner, .. } = &ir.types[th].inner { *inner } else { th };
+                if let TypeInner::Struct { members, .. } = &ir.types[st].inner && let Some(m) = members.get(*index as usize) {
+                    if matches!(m.name.as_deref(), Some("time" | "frame_idx")) { return true; }
+                    if (m.offset == 128 && matches!(ir.types[m.ty].inner, TypeInner::Vector { size: VectorSize::Quad, .. })) || m.name.as_deref() == Some("eye") { tag[idx] = 2; }
+                }
+            } else if tag[base.index()] == 2 && *index == 3 { return true; }
+        } else if let E::Access { base, .. } = expr { if tag[base.index()] == 2 { return true; } }
+        else if let E::Swizzle { vector, pattern, size } = expr {
+            let len = match size { VectorSize::Bi => 2, VectorSize::Tri => 3, VectorSize::Quad => 4 };
+            if tag[vector.index()] == 2 && pattern[..len].contains(&SwizzleComponent::W) { return true; }
+        }
+    }
+    false
+}
+
 /// Inspect Naga IR reachable from `entry_indices` (or all entries if empty) for frame clock reads.
 pub(crate) fn naga_reads_frame_clock(ir: &naga::Module, entry_indices: &[usize]) -> bool {
-    use naga::{Expression as E, Statement as S, SwizzleComponent, TypeInner, VectorSize};
+    use naga::Statement as S;
     fn collect_calls(block: &naga::Block, visited: &mut [bool], queue: &mut Vec<naga::Handle<naga::Function>>) {
         for stmt in block {
             match stmt {
@@ -68,35 +96,10 @@ pub(crate) fn naga_reads_frame_clock(ir: &naga::Module, entry_indices: &[usize])
             }
         }
     }
-    let check_fn = |func: &naga::Function| -> bool {
-        let (mut tag, mut ty_of) = (vec![0u8; func.expressions.len()], vec![None; func.expressions.len()]);
-        for (h, expr) in func.expressions.iter() {
-            let idx = h.index();
-            if let E::GlobalVariable(g) = expr {
-                let gv = &ir.global_variables[*g];
-                if matches!(gv.name.as_deref(), Some("loft_tick_time" | "frame_idx")) { return true; }
-                if gv.binding.as_ref().is_some_and(|b| b.group == 0 && b.binding == 0) { (tag[idx], ty_of[idx]) = (1, Some(gv.ty)); }
-            } else if let E::Load { pointer } = expr { (tag[idx], ty_of[idx]) = (tag[pointer.index()], ty_of[pointer.index()]); }
-            else if let E::AccessIndex { base, index } = expr {
-                if tag[base.index()] == 1 && let Some(th) = ty_of[base.index()] {
-                    let st = if let TypeInner::Pointer { base: inner, .. } = &ir.types[th].inner { *inner } else { th };
-                    if let TypeInner::Struct { members, .. } = &ir.types[st].inner && let Some(m) = members.get(*index as usize) {
-                        if matches!(m.name.as_deref(), Some("time" | "frame_idx")) { return true; }
-                        if (m.offset == 128 && matches!(ir.types[m.ty].inner, TypeInner::Vector { size: VectorSize::Quad, .. })) || m.name.as_deref() == Some("eye") { tag[idx] = 2; }
-                    }
-                } else if tag[base.index()] == 2 && *index == 3 { return true; }
-            } else if let E::Access { base, .. } = expr { if tag[base.index()] == 2 { return true; } }
-            else if let E::Swizzle { vector, pattern, size } = expr {
-                let len = match size { VectorSize::Bi => 2, VectorSize::Tri => 3, VectorSize::Quad => 4 };
-                if tag[vector.index()] == 2 && pattern[..len].contains(&SwizzleComponent::W) { return true; }
-            }
-        }
-        false
-    };
     let (mut visited, mut queue) = (vec![false; ir.functions.len()], Vec::new());
     let entries: Vec<usize> = if entry_indices.is_empty() { (0..ir.entry_points.len()).collect() } else { entry_indices.to_vec() };
-    for &ei in &entries { if let Some(ep) = ir.entry_points.get(ei) { if check_fn(&ep.function) { return true; } collect_calls(&ep.function.body, &mut visited, &mut queue); } }
-    while let Some(fh) = queue.pop() { let f = &ir.functions[fh]; if check_fn(f) { return true; } collect_calls(&f.body, &mut visited, &mut queue); }
+    for &ei in &entries { if let Some(ep) = ir.entry_points.get(ei) { if naga_fn_reads_frame_clock(ir, &ep.function) { return true; } collect_calls(&ep.function.body, &mut visited, &mut queue); } }
+    while let Some(fh) = queue.pop() { let f = &ir.functions[fh]; if naga_fn_reads_frame_clock(ir, f) { return true; } collect_calls(&f.body, &mut visited, &mut queue); }
     false
 }
 

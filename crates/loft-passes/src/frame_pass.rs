@@ -83,9 +83,7 @@ fn collect_expr_holes(src: &Graph, e: &Expr, out: &mut BTreeSet<String>) -> Res<
         }
         ExprKind::If { then, otherwise, cases: None, .. } => { collect_expr_holes(src, &then.value, out)?; collect_expr_holes(src, &otherwise.value, out)?; }
         ExprKind::If { then, otherwise, cases: Some(cases), .. } => { for (_, v) in cases.arms(&then.value) { collect_expr_holes(src, v, out)?; } collect_expr_holes(src, &otherwise.value, out)?; }
-        ExprKind::Unproved { .. } | ExprKind::FiniteDiff { .. } | ExprKind::Num { .. } | ExprKind::Bool(_)
-        | ExprKind::Name(_) | ExprKind::Member(..) | ExprKind::Index(..) | ExprKind::Call { .. }
-        | ExprKind::Ctor { .. } | ExprKind::Binary(..) | ExprKind::Unary(..) => {}
+        ExprKind::Unproved { .. } | ExprKind::FiniteDiff { .. } | ExprKind::Num { .. } | ExprKind::Bool(_) | ExprKind::Name(_) | ExprKind::Member(..) | ExprKind::Index(..) | ExprKind::Call { .. } | ExprKind::Ctor { .. } | ExprKind::Binary(..) | ExprKind::Unary(..) => {}
     }
     Ok(())
 }
@@ -206,23 +204,18 @@ impl<'a> FramePass<'a> {
             ("dispatch", [entry_ref, extent]) => {
                 let (primary, entry) = resolve_wgsl_entry(p, entry_ref)?;
                 let mut ov_map = BTreeMap::new();
-                for (k, v) in &primary.overrides { ov_map.insert(k.name.clone(), naga_link::eval_override_f64(p, types, overrides, v)?); }
+                merge_overrides(p, types, overrides, &primary.overrides, &mut ov_map)?;
                 for (k, v) in raw_named { ov_map.insert(k.to_owned(), naga_link::eval_override_f64(p, types, overrides, v)?); }
-                let extent = parse_extent(types, extent)?;
-                Ok((PassSource::WgslUse { primary, secondary: None, overrides: ov_map }, Form::Compute { entry, extent, repeat: repeat.unwrap_or(1) }, vec![]))
+                Ok((PassSource::WgslUse { primary, secondary: None, overrides: ov_map }, Form::Compute { entry, extent: parse_extent(types, extent)?, repeat: repeat.unwrap_or(1) }, vec![]))
             }
             ("draw", [vs_ref, fs_ref]) => {
-                let (primary, vertex) = resolve_wgsl_entry(p, vs_ref)?;
-                let (fs_use, fragment) = resolve_wgsl_entry(p, fs_ref)?;
+                let ((primary, vertex), (fs_use, fragment)) = (resolve_wgsl_entry(p, vs_ref)?, resolve_wgsl_entry(p, fs_ref)?);
                 let secondary = (primary.alias.name != fs_use.alias.name).then_some(fs_use);
                 let mut ov_map = BTreeMap::new();
-                for (k, v) in &primary.overrides { ov_map.insert(k.name.clone(), naga_link::eval_override_f64(p, types, overrides, v)?); }
-                if let Some(sec) = secondary {
-                    for (k, v) in &sec.overrides { ov_map.insert(k.name.clone(), naga_link::eval_override_f64(p, types, overrides, v)?); }
-                }
+                merge_overrides(p, types, overrides, &primary.overrides, &mut ov_map)?;
+                if let Some(sec) = secondary { merge_overrides(p, types, overrides, &sec.overrides, &mut ov_map)?; }
                 for (k, v) in raw_named { ov_map.insert(k.to_owned(), naga_link::eval_override_f64(p, types, overrides, v)?); }
-                let targets = parse_draw_targets()?;
-                Ok((PassSource::WgslUse { primary, secondary, overrides: ov_map }, Form::FullScreen { vertex, fragment, targets }, vec![]))
+                Ok((PassSource::WgslUse { primary, secondary, overrides: ov_map }, Form::FullScreen { vertex, fragment, targets: parse_draw_targets()? }, vec![]))
             }
             ("dispatch", [file, entry, extent]) => {
                 let extent = parse_extent(types, extent)?;
@@ -255,26 +248,17 @@ impl<'a> FramePass<'a> {
         match source {
             PassSource::Template(path) => self.expand_template(path, holes, p, types, src, facts),
             PassSource::WgslUse { primary, secondary, overrides } => {
-                let subs_for = |u: &WgslUse| -> BTreeMap<String, PathBuf> {
-                    u.with.iter().map(|(sub, sp, sspan)| (sub.name.clone(), src.source_path(sspan.file).with_file_name(sp))).collect()
-                };
-                let path_for = |u: &WgslUse| src.source_path(u.path_span.file).with_file_name(&u.path);
+                let (p_path, p_subs) = wgsl_use_paths(src, primary);
+                let link_one = |path: PathBuf, substitutions, retain_entries, ovs, compact| naga_link::link_wgsl_from_graph(&path, src, &LinkOptions { substitutions, overrides: ovs, retain_entries, features: tier_features, compact, rebind_loft_groups: false });
                 let linked = match (secondary, form) {
                     (Some(sec), Form::FullScreen { vertex, fragment, .. }) => {
-                        let a = naga_link::link_wgsl_from_graph(&path_for(primary), src, &LinkOptions { substitutions: subs_for(primary), retain_entries: vec![vertex.clone()], features: tier_features, compact: false, ..Default::default() })?;
-                        let b = naga_link::link_wgsl_from_graph(&path_for(sec), src, &LinkOptions { substitutions: subs_for(sec), retain_entries: vec![fragment.clone()], features: tier_features, compact: false, ..Default::default() })?;
-                        let inputs = [
-                            LinkInput { prefix: "vs", module: &a.module, file_id: None, span_table: None, call_site: None, pinned_structs: Vec::new() },
-                            LinkInput { prefix: "fs", module: &b.module, file_id: None, span_table: None, call_site: None, pinned_structs: Vec::new() },
-                        ];
+                        let (s_path, s_subs) = wgsl_use_paths(src, sec);
+                        let (a, b) = (link_one(p_path, p_subs, vec![vertex.clone()], BTreeMap::new(), false)?, link_one(s_path, s_subs, vec![fragment.clone()], BTreeMap::new(), false)?);
+                        let inputs = [LinkInput { prefix: "vs", module: &a.module, file_id: None, span_table: None, call_site: None, pinned_structs: Vec::new() }, LinkInput { prefix: "fs", module: &b.module, file_id: None, span_table: None, call_site: None, pinned_structs: Vec::new() }];
                         naga_link::link_modules(&inputs, src, &LinkOptions { overrides: overrides.clone(), features: tier_features, compact: true, ..Default::default() })?
                     }
-                    (None, Form::FullScreen { vertex, fragment, .. }) => {
-                        naga_link::link_wgsl_from_graph(&path_for(primary), src, &LinkOptions { substitutions: subs_for(primary), overrides: overrides.clone(), retain_entries: vec![vertex.clone(), fragment.clone()], features: tier_features, compact: true, rebind_loft_groups: false })?
-                    }
-                    (Some(_) | None, Form::Compute { entry, .. }) => {
-                        naga_link::link_wgsl_from_graph(&path_for(primary), src, &LinkOptions { substitutions: subs_for(primary), overrides: overrides.clone(), retain_entries: vec![entry.clone()], features: tier_features, compact: true, rebind_loft_groups: false })?
-                    }
+                    (None, Form::FullScreen { vertex, fragment, .. }) => link_one(p_path, p_subs, vec![vertex.clone(), fragment.clone()], overrides.clone(), true)?,
+                    (Some(_) | None, Form::Compute { entry, .. }) => link_one(p_path, p_subs, vec![entry.clone()], overrides.clone(), true)?,
                 };
                 Ok(linked.wgsl)
             }
@@ -517,6 +501,19 @@ fn stock_alias_view(store_name: &str, space: naga::AddressSpace, ty: &naga::Type
     else { None }
 }
 
+fn wgsl_use_paths(src: &Graph, u: &WgslUse) -> (PathBuf, BTreeMap<String, PathBuf>) {
+    (src.source_path(u.path_span.file).with_file_name(&u.path), u.with.iter().map(|(sub, sp, sspan)| (sub.name.clone(), src.source_path(sspan.file).with_file_name(sp))).collect())
+}
+
+fn merge_overrides(p: &Prog<'_>, types: &mut Vec<Ty>, cli: &[(String, f64)], list: &[(Ident, Expr)], dst: &mut BTreeMap<String, f64>) -> Res<()> {
+    for (k, v) in list { dst.insert(k.name.clone(), naga_link::eval_override_f64(p, types, cli, v)?); }
+    Ok(())
+}
+
+fn strip_fuse_module_prefix(name: &str) -> &str {
+    if let Some(rest) = name.strip_prefix('m') && let Some((digits, tail)) = rest.split_once("__") && !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) { tail } else { name }
+}
+
 fn resolve_wgsl_entry<'a>(p: &Prog<'a>, expr: &Expr) -> Res<(&'a WgslUse, String)> {
     if let ExprKind::Name(q) = &expr.kind && let Some((alias, entry)) = q.split_once("::") {
         let u = p.wgsl_uses.get(alias).copied()
@@ -538,9 +535,7 @@ pub(crate) struct FusePass<'a> {
     trigger: Option<PassTrigger>, dirty_tables: Vec<String>,
 }
 
-fn map_fuse_policy(h: FusePolicyHint) -> FusePolicy {
-    match h { FusePolicyHint::Auto => FusePolicy::Auto, FusePolicyHint::Tile => FusePolicy::Tile, FusePolicyHint::Compute => FusePolicy::Compute, FusePolicyHint::NoFuse => FusePolicy::NoFuse }
-}
+fn map_fuse_policy(h: FusePolicyHint) -> FusePolicy { match h { FusePolicyHint::Auto => FusePolicy::Auto, FusePolicyHint::Tile => FusePolicy::Tile, FusePolicyHint::Compute => FusePolicy::Compute, FusePolicyHint::NoFuse => FusePolicy::NoFuse } }
 
 struct FuseBuilder<'a, 'b> {
     p: &'b Prog<'a>, types: &'b mut Vec<Ty>, src: &'b Graph, overrides: &'b [(String, f64)],
@@ -552,25 +547,17 @@ struct FuseBuilder<'a, 'b> {
 }
 
 impl<'a, 'b> FuseBuilder<'a, 'b> {
-    fn is_external_wire(&self, n: &str) -> bool {
-        n == "ColorHdr" || self.p.targets.contains_key(n) || self.compute.inputs.contains_key(n) || self.p.bakes.contains_key(n) || stock_store(n)
-    }
+    fn is_external_wire(&self, n: &str) -> bool { n == "ColorHdr" || self.p.targets.contains_key(n) || self.compute.inputs.contains_key(n) || self.p.bakes.contains_key(n) || stock_store(n) }
     fn resolve_wire(&mut self, id: &Ident) -> Res<String> {
         let n = id.name.as_str();
         if let Some(w) = self.locals.get(n) { return Ok(w.clone()); }
-        if self.is_external_wire(n) && n != "Swapchain" {
-            if !self.external_writes.iter().any(|w| w == n) && !self.external_reads.iter().any(|r| r == n) { self.external_reads.push(id.name.clone()); }
-            if n == "ColorHdr" || self.p.targets.contains_key(n) {
-                self.wire_targets.entry(id.name.clone()).or_insert_with(|| self.p.targets.get(n).copied().unwrap_or(DEFAULT_FUSE_TARGET));
-            }
-            Ok(id.name.clone())
-        } else {
-            fail(Code::E520, id.span, format!("unknown fuse input `{n}`"), "reference a `let` wire, declared `target`, texture, bake, or `ColorHdr`")
-        }
+        if !self.is_external_wire(n) || n == "Swapchain" { return fail(Code::E520, id.span, format!("unknown fuse input `{n}`"), "reference a `let` wire, declared `target`, texture, bake, or `ColorHdr`"); }
+        if !self.external_writes.iter().any(|w| w == n) && !self.external_reads.iter().any(|r| r == n) { self.external_reads.push(id.name.clone()); }
+        if n == "ColorHdr" || self.p.targets.contains_key(n) { self.wire_targets.entry(id.name.clone()).or_insert_with(|| self.p.targets.get(n).copied().unwrap_or(DEFAULT_FUSE_TARGET)); }
+        Ok(id.name.clone())
     }
     fn out_target(&mut self, out: &str, is_ext: bool, fallback_in: Option<&str>) -> Target {
-        let t = if is_ext { self.p.targets.get(out).copied().unwrap_or(DEFAULT_FUSE_TARGET) }
-            else { fallback_in.and_then(|n| self.wire_targets.get(n).copied()).unwrap_or(DEFAULT_FUSE_TARGET) };
+        let t = if is_ext { self.p.targets.get(out).copied() } else { fallback_in.and_then(|n| self.wire_targets.get(n).copied()) }.unwrap_or(DEFAULT_FUSE_TARGET);
         if out != "Swapchain" && out != "ColorHdr" { self.wire_targets.entry(out.to_owned()).or_insert(t); }
         t
     }
@@ -587,8 +574,7 @@ impl<'a, 'b> FuseBuilder<'a, 'b> {
     fn load_wgsl_module(&mut self, wgsl_use: &'a WgslUse, ov_map: &BTreeMap<String, f64>) -> Res<usize> {
         let key = (wgsl_use.alias.name.clone(), ov_map.iter().map(|(k, v)| (k.clone(), v.to_bits())).collect());
         if let Some(&idx) = self.mod_cache.get(&key) { return Ok(idx); }
-        let substitutions = wgsl_use.with.iter().map(|(sub, sp, sspan)| (sub.name.clone(), self.src.source_path(sspan.file).with_file_name(sp))).collect();
-        let entry_path = self.src.source_path(wgsl_use.path_span.file).with_file_name(&wgsl_use.path);
+        let (entry_path, substitutions) = wgsl_use_paths(self.src, wgsl_use);
         let linked = naga_link::link_wgsl_from_graph(&entry_path, self.src, &LinkOptions { substitutions, overrides: ov_map.clone(), retain_entries: Vec::new(), features: self.features, compact: false, rebind_loft_groups: false })?;
         let idx = self.modules.len();
         self.modules.push(LoadedFuseModule { prefix: format!("m{idx}"), module: linked.module, spans: linked.spans });
@@ -639,7 +625,7 @@ impl<'a, 'b> FuseBuilder<'a, 'b> {
                 }
                 let (mod_idx, kind) = if let Some((alias, member)) = stage.callee.name.split_once("::") && let Some(&wgsl_use) = self.p.wgsl_uses.get(alias) {
                     let mut merged = BTreeMap::new();
-                    for (k, v) in &wgsl_use.overrides { merged.insert(k.name.clone(), naga_link::eval_override_f64(self.p, self.types, self.overrides, v)?); }
+                    merge_overrides(self.p, self.types, self.overrides, &wgsl_use.overrides, &mut merged)?;
                     merged.extend(ov_map);
                     let mi = self.load_wgsl_module(wgsl_use, &merged)?;
                     let m = &self.modules[mi].module;
@@ -701,22 +687,33 @@ impl<'a> FusePass<'a> {
         }
     }
 
-    fn bind_stock_global(&self, gname: &str, rb: &naga::ResourceBinding, bindings: &mut Vec<(u32, u32, FrameView)>) -> Res<()> {
+    #[allow(clippy::too_many_arguments)]
+    fn bind_non_wire(&self, ir: &naga::Module, gv: &naga::GlobalVariable, rb: &naga::ResourceBinding, at: loft_ir::Span, compute: &AuthoredCompute, bindings: &mut Vec<(u32, u32, FrameView)>, named_bindings: &mut Vec<(u32, u32, String)>) -> Res<()> {
+        let gname = gv.name.as_deref().unwrap_or_default();
+        let base = if compute.tables.contains_key(gname) { gname } else { strip_fuse_module_prefix(gname) };
+        if let Some(&tid) = compute.tables.get(base) {
+            let stride = compute.bundle.tables[tid.0 as usize].stride_bytes;
+            let writes = resource_access(ir, gname, base, Resource::Table(stride), gv.space, &ir.types[gv.ty].inner)
+                .map_err(|msg| Diag::new(Code::E520, at, msg, "align the WGSL struct layout (std430) with the Loft table row"))?;
+            if writes { return fail(Code::E520, at, format!("fuse pass `{}` cannot write storage table `{base}`", self.decl.label.name), "bind storage tables as `var<storage, read>` inside `fuse`"); }
+            named_bindings.push((rb.group, rb.binding, base.to_owned()));
+            return Ok(());
+        }
         if let Some((view, store, writes)) = FrameView::stock(gname) {
             let ok = match store { ViewStore::Kinds => false, ViewStore::Named(s) => self.external_writes.iter().any(|w| w == s) || (!writes && self.external_reads.iter().any(|r| r == s)) };
             if !ok { return fail(Code::E520, self.decl.label.span, format!("fuse pass `{}` binds stock view `{gname}` without referencing its store", self.decl.label.name), "reference the store in the `fuse` block"); }
             bindings.push((rb.group, rb.binding, view));
             return Ok(());
         }
-        fail(Code::E520, self.decl.label.span, format!("fuse pass `{}` binds unknown resource `{gname}`", self.decl.label.name), "keep pointwise fuse stages pure by-value or bind a stock view")
+        fail(Code::E520, at, format!("fuse pass `{}` binds unknown resource `{gname}`", self.decl.label.name), "keep pointwise fuse stages pure by-value or bind a read-only table / stock view")
     }
 
     fn push_authored(&self, label: String, mod_idx: usize, run: AuthoredRun, bindings: Vec<(u32, u32, FrameView)>, named_bindings: Vec<(u32, u32, String)>, targets: BTreeMap<String, Target>) -> AuthoredPass {
         AuthoredPass { label, module: mod_idx, run, repeat: 1, bindings, named_bindings, targets, views: Vec::new(), trigger: self.trigger.clone(), dirty_tables: self.dirty_tables.clone(), determinism: self.decl.determinism, tiers: Vec::new(), repeat_group: None }
     }
 
-    pub(crate) fn lower_all(&self, _p: &Prog<'_>, src: &Graph, features: GpuFeatures, _compute: &AuthoredCompute, shader_modules: &mut Vec<ShaderModule>) -> Res<Vec<AuthoredPass>> {
-        let link_inputs: Vec<LinkInput<'_>> = self.modules.iter().map(|m| LinkInput { prefix: &m.prefix, module: &m.module, file_id: None, span_table: Some(&m.spans), call_site: None, pinned_structs: Vec::new() }).collect();
+    pub(crate) fn lower_all(&self, _p: &Prog<'_>, src: &Graph, features: GpuFeatures, compute: &AuthoredCompute, shader_modules: &mut Vec<ShaderModule>) -> Res<Vec<AuthoredPass>> {
+        let link_inputs: Vec<LinkInput<'_>> = self.modules.iter().map(|m| LinkInput { prefix: &m.prefix, module: &m.module, file_id: None, span_table: Some(&m.spans), call_site: None, pinned_structs: vec!["PixelCtx".into()] }).collect();
         let plan = naga_fuse::fuse_dag(&self.nodes, &link_inputs, src, naga_fuse::effective_global_policy(self.policy), &FuseCostBudget::default())?;
         let node_index: BTreeMap<&str, usize> = self.nodes.iter().enumerate().map(|(i, n)| (n.id.as_str(), i)).collect();
         let mut ordered: Vec<(usize, FuseEmitItem)> = Vec::new();
@@ -758,7 +755,7 @@ impl<'a> FusePass<'a> {
                             self.bind_wire(&group.external_inputs[k], rb, FrameView::HdrSample, &mut bindings, &mut named_bindings, &mut pass_targets);
                         } else if gname == "loft_fuse_out" {
                             self.bind_wire(&group.output, rb, FrameView::HdrStore, &mut bindings, &mut named_bindings, &mut pass_targets);
-                        } else { self.bind_stock_global(gname, rb, &mut bindings)?; }
+                        } else { self.bind_non_wire(&group.linked.module, gv, rb, self.decl.label.span, compute, &mut bindings, &mut named_bindings)?; }
                     }
                     if group.output != "Swapchain" && group.output != "ColorHdr" && !stock_store(&group.output) && let Some(&t) = self.wire_targets.get(&group.output) {
                         pass_targets.entry(group.output.clone()).or_insert(t);
@@ -775,8 +772,7 @@ impl<'a> FusePass<'a> {
                 FuseEmitItem::Opaque(idx) => {
                     let (node, spec) = (&self.nodes[idx], &self.opaque[&idx]);
                     if node.output == "Swapchain" { return fail(Code::E520, node.call_site, format!("opaque @compute fuse stage `{}` cannot write Swapchain", spec.entry), "pipe the compute stage into a pointwise stage or bind it to `let`"); }
-                    let substitutions = spec.wgsl_use.with.iter().map(|(sub, sp, sspan)| (sub.name.clone(), src.source_path(sspan.file).with_file_name(sp))).collect();
-                    let entry_path = src.source_path(spec.wgsl_use.path_span.file).with_file_name(&spec.wgsl_use.path);
+                    let (entry_path, substitutions) = wgsl_use_paths(src, spec.wgsl_use);
                     let linked = naga_link::link_wgsl_from_graph(&entry_path, src, &LinkOptions { substitutions, overrides: spec.overrides.clone(), retain_entries: vec![spec.entry.clone()], features, compact: true, rebind_loft_groups: false })?;
                     let ep_idx = linked.module.entry_points.iter().position(|e| e.stage == naga::ShaderStage::Compute && e.name == spec.entry)
                         .ok_or_else(|| Diag::new(Code::E520, node.call_site, format!("opaque fuse stage `{}` is not a @compute entry point", spec.entry), "declare `@compute @workgroup_size(...)`"))?;
@@ -786,7 +782,7 @@ impl<'a> FusePass<'a> {
                     for (gh, gv) in linked.module.global_variables.iter() {
                         let Some(rb) = &gv.binding else { continue };
                         if rb.group == 0 || usage[gh].is_empty() { continue; }
-                        let (gname, ty_inner) = (gv.name.as_deref().unwrap_or_default(), &linked.module.types[gv.ty].inner);
+                        let ty_inner = &linked.module.types[gv.ty].inner;
                         if matches!((gv.space, ty_inner), (naga::AddressSpace::Handle, naga::TypeInner::Image { class: naga::ImageClass::Sampled { .. } | naga::ImageClass::Depth { .. }, .. })) {
                             let Some(res_name) = node.inputs.get(in_cursor) else { return fail(Code::E520, node.call_site, format!("opaque fuse stage `{}` expects more sampled inputs than provided ({})", spec.entry, node.inputs.len()), "pass all required input textures"); };
                             in_cursor += 1;
@@ -794,7 +790,7 @@ impl<'a> FusePass<'a> {
                         } else if let (naga::AddressSpace::Handle, naga::TypeInner::Image { class: naga::ImageClass::Storage { access, .. }, .. }) = (gv.space, ty_inner) && access.intersects(naga::StorageAccess::STORE | naga::StorageAccess::ATOMIC) {
                             wrote_out = true;
                             self.bind_wire(&node.output, rb, FrameView::HdrStore, &mut bindings, &mut named_bindings, &mut pass_targets);
-                        } else { self.bind_stock_global(gname, rb, &mut bindings)?; }
+                        } else { self.bind_non_wire(&linked.module, gv, rb, node.call_site, compute, &mut bindings, &mut named_bindings)?; }
                     }
                     if !wrote_out { return fail(Code::E520, node.call_site, format!("opaque fuse stage `{}` does not write an output storage texture", spec.entry), "declare a `texture_storage_2d<..., write>` output binding"); }
                     let mod_idx = shader_modules.len();

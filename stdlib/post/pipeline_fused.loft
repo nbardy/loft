@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: Apache-2.0
+# Composable Wave 3 Fused DI Cinema Post-Processing Schedules (0 LOC in crates/, 0 template holes).
+# Fuses exposure + linear grade into 1 @compute pass, isolates 5x5 Vision3 halation as an opaque barrier,
+# and fuses (base + halo) + DRT + print emulsion + vignette/TPDF finish into 1 @fragment Swapchain pass.
+use wgsl "stages_grade.wgsl" as grade
+use wgsl "stages_halation.wgsl" as hal
+use wgsl "stages_lut3d.wgsl" as lut
+use wgsl "stages_drt.wgsl" as drt
+
+# OpenDRT v1.1 + Clean 2383 Orbital fused DI pipeline -> Swapchain (3 passes fused vs 7 passes --no-fuse).
+pub schedule post_pipeline_fused(
+  src_hdr,
+  exposure_ev = 0.0,
+  grade_gamma = 1.14,
+  halo_gain = 0.22,
+  contrast = 1.15,
+  lut_mix = 0.65,
+  vignette = 0.10
+) {
+  fuse {
+    let base = src_hdr
+      |> grade::stage_exposure(EXPOSURE_EV: exposure_ev)
+      |> grade::stage_grade_linear(GRADE_GAMMA: grade_gamma)
+    let halo = base |> hal::stage_halation(HALO_GAIN: halo_gain)
+    Swapchain = (base + halo)
+      |> drt::stage_opendrt(DRT_CONTRAST: contrast)
+      |> lut::stage_print_2383(LUT_MIX: lut_mix)
+      |> drt::stage_finish_swapchain(VIGNETTE_AMT: vignette)
+  }
+}
+
+# AgX Punchy + Greig Fraser 35mm Dune fused DI pipeline -> Swapchain (3 passes fused vs 7 passes --no-fuse).
+pub schedule post_pipeline_fused_agx(
+  src_hdr,
+  exposure_ev = 0.0,
+  halo_gain = 0.14,
+  agx_punch = 1.24,
+  lut_mix = 0.75,
+  vignette = 0.14
+) {
+  fuse {
+    let base = src_hdr
+      |> grade::stage_exposure(EXPOSURE_EV: exposure_ev)
+      |> grade::stage_vibrance
+    let halo = base |> hal::stage_halation(HALO_GAIN: halo_gain)
+    Swapchain = (base + halo)
+      |> drt::stage_agx_punchy(AGX_PUNCH: agx_punch)
+      |> lut::stage_print_dune(LUT_MIX: lut_mix)
+      |> drt::stage_finish_swapchain(VIGNETTE_AMT: vignette)
+  }
+}
+
+# Offscreen fused DI pipeline -> arbitrary rgba16f target (all @compute clusters, 0 Swapchain dependency).
+pub schedule post_pipeline_fused_to(
+  src_hdr,
+  dst_hdr,
+  exposure_ev = 0.0,
+  grade_gamma = 1.14,
+  halo_gain = 0.22,
+  contrast = 1.15,
+  lut_mix = 0.65
+) {
+  fuse {
+    let base = src_hdr
+      |> grade::stage_exposure(EXPOSURE_EV: exposure_ev)
+      |> grade::stage_grade_linear(GRADE_GAMMA: grade_gamma)
+    let halo = base |> hal::stage_halation(HALO_GAIN: halo_gain)
+    dst_hdr = (base + halo)
+      |> drt::stage_opendrt(DRT_CONTRAST: contrast)
+      |> lut::stage_print_2383(LUT_MIX: lut_mix)
+  }
+}

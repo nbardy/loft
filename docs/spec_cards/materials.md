@@ -4,7 +4,7 @@
 - Stock lobes omit trailing `(n, v, l)` (the compiler supplies them):
   - `lambert(albedo)` · `ggx(albedo, rough, metal)` · `coat(weight, rough)` · `sheen(color, rough)` · `sss(color, wrap)` · `film(weight, ior, thickness_nm)` · `emit_lobe(rgb)`
   - Bump variants take `tilt: rgb` (`bump.xyz` from `stdlib::noise::pattern`): `ggx_bump`, `coat_bump`, `sheen_bump`, `velvet_bump`, `fabric_bsdf`.
-- Combine lobes with `+`, `mix_bsdf(a, b, t)`, or `select(false_b, true_b, cond)`.
+- Combine lobes with `+`, `mix_bsdf(a, b, t)`, `select(false_b, true_b, cond)`, or `with_normal(n2, bsdf)` (e.g. `with_normal(n3(0, 1, 0.1)@World, ggx(...)) + coat(...)`); construct space-typed vectors with `p3`/`v3`/`d3`/`n3(...)@Space`.
 - Custom lobes use `[pub] lobe name(..., n: rgb, v: rgb, l: rgb) { v4(brdf_cos, trans) }`.
 - Avoid plastic/clay surfaces: give sky-facing surfaces roughness variation + normal micro-structure (or use `RasterPbr` / `openpbr`).
 

@@ -1,4 +1,4 @@
-# Loft v1.0 studio quickstart
+# Loft v2.1 studio quickstart
 
 Before polishing, try [a small visual study](STUDIES.md). With the CLI built, `target/lab/loft docs` lists skills and `target/lab/loft context --guide studies` shows the examples.
 
@@ -27,6 +27,38 @@ Smaller strips reduce the work per submission and increase attachment traffic. F
 Use this for single untimed stills with independent pixels and side-effect-free vertex shaders.
 Compute passes run as usual. Keep timing gates, preroll and repeated ranges on the ordinary path.
 Stop a batch on a GPU reset or unexpected black frame and inspect the log before resuming.
+
+## Loft v2.1 authoring idioms
+
+Prefer zero-hole modular WGSL and fused pointwise pipelines over legacy `{{HOLE}}` templates and `Unused*` binding stubs (deprecated for new code). See `corpus/seeds_v2/` for 10 runnable v2.1 exemplars.
+
+- **`use wgsl` + `//@import` + `override` + `reads/writes` aliases:** Per-entry `naga::compact` strips unused globals automatically — no `Unused*` dummy stubs required.
+
+  ```loft
+  use wgsl "entry.wgsl" as fx override { GAIN: 1.45, BANDS: 6u }
+  pass gen reads [FrameUniform] writes [Hdr as DstImg] {
+    dispatch(fx::render_bands, Hdr, tint_mix: 0.55)
+  }
+  ```
+
+- **Pointwise DAG fusion (`fuse { ... |> ... }`):** Fuses pure `fn(vec4f[, PixelCtx]) -> vec4f` stages into one pass and splits at neighborhood `@compute` barriers. Pass `--no-fuse` (or `LOFT_NO_FUSE=1`) for A/B parity checks.
+
+  ```loft
+  fuse {
+    let base = Beauty |> post::expose |> post::grade
+    let halo = base |> post::blur_halo
+    Swapchain = (base + halo) |> post::present
+  }
+  ```
+
+- **Grouped `param` structs, arrays, spaces & combinators:** Declare `param look: LookCfg = LookCfg { exposure: 1.15, rough: 0.28 }` and override fields via dotted `--live look.exposure=1.3` or `--set look.exposure=1.3`. Use `[T; N]` typed arrays, space-qualified `p3`/`v3`/`d3`/`n3(...)@Space` constructors, `with_normal(n2, bsdf)` lobe combinators, brace struct literals, and named GPU `fn` arguments.
+- **Verification CLI:**
+
+  ```sh
+  loft check --json --offline scene.loft
+  loft wgsl-check --forbid-holes entry.wgsl
+  loft test-gpu parity.wgsl --json
+  ```
 
 ## One-Shot Hero Recipe
 
@@ -120,6 +152,8 @@ Use thin-walled bifacial shading on authored leaf, fern or moss geometry. Draw b
 ```loft
 use stdlib::materials::foliage::{LeafSurface, broadleaf_material, build_leaf_surface, eval_leaf_direct_light, eval_leaf_ibl, foliage_chlorophyll_color, foliage_shade}
 ```
+
+> **Legacy note (deprecated for new code):** `{{FOLIAGE}}` / `{{HOLE}}` template substitution and `Unused*` WGSL dummy binding stubs below are kept for backward compatibility only — prefer `use wgsl`, `//@import`, `override`, and `reads`/`writes ... as Alias` in new modules.
 
 Place `{{FOLIAGE}}` at module scope in your sibling WGSL. In the Loft `draw(...)` arguments below, the include path is relative to `scenes/hero/main.loft`. The fragment's legacy helpers also require the `color` and `shade` bindings.
 

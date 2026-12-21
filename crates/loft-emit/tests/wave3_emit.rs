@@ -9,9 +9,21 @@ fn checked<'a>(p: &'a Prog<'a>) -> Vec<Ty> {
     types
 }
 
+fn strip_provenance(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut skip = false;
+    for ch in s.chars() {
+        if ch == loft_emit::provenance::OPEN { skip = true; }
+        else if ch == loft_emit::provenance::END { skip = false; }
+        else if !skip { out.push(ch); }
+    }
+    out
+}
+
 fn validate_wgsl(wgsl: &str) {
-    let module = naga::front::wgsl::parse_str(wgsl).unwrap_or_else(|e| panic!("{}\n{wgsl}", e.emit_to_string(wgsl)));
-    Validator::new(ValidationFlags::all(), Capabilities::empty()).validate(&module).unwrap_or_else(|e| panic!("{e:#?}\n{wgsl}"));
+    let clean = strip_provenance(wgsl);
+    let module = naga::front::wgsl::parse_str(&clean).unwrap_or_else(|e| panic!("{}\n{clean}", e.emit_to_string(&clean)));
+    Validator::new(ValidationFlags::all(), Capabilities::empty()).validate(&module).unwrap_or_else(|e| panic!("{e:#?}\n{clean}"));
 }
 
 #[test]
@@ -23,8 +35,8 @@ fn pick(i: u) -> f = PALETTE[2] + PALETTE[i]
     let modules = [parse(0, source, &mut 0).unwrap()];
     let p = Prog::index(&modules).unwrap();
     let types = checked(&p);
-    let wgsl = template_module(&p, &types, &["pick"], "");
-    assert!(wgsl.contains("const loft_const_PALETTE: array<f32, 4> = array<f32, 4>"));
+    let wgsl = strip_provenance(&template_module(&p, &types, &["pick"], ""));
+    assert!(wgsl.contains("const loft_const_PALETTE: array<f32, 4> = array<f32, 4>"), "{wgsl}");
     validate_wgsl(&wgsl);
     let ir = lower_fn_module(&p, &types, &[p.fns["pick"]]).unwrap();
     naga_ir::validate(&ir.module).unwrap();
@@ -37,7 +49,7 @@ struct Inner { bias: f = 0.25 }
 struct LookCfg { exposure: f = 0.1, contrast: f = 1.1, tint: rgb = rgb(1.0), inner: Inner = Inner { bias: 0.5 } }
 struct Rig { exposure: f = 0.15, contrast: f = 1.18, tint: rgb = rgb(1.0, 0.9, 0.8) }
 param rig: Rig = Rig { exposure: 0.15, contrast: 1.18, tint: [1.0, 0.9, 0.8] }
-fn scale(x: f, factor: f = 2.0) -> f = x * factor
+fn scale(x: f, factor: f) -> f = x * factor
 fn make_cfg(e: f) -> LookCfg = LookCfg { contrast: scale(factor: 1.5, x: e), exposure: e }
 fn read_rig(r: Rig) -> rgb = r.tint * r.contrast + vec3f(rig.exposure)
 fn probe(e: f) -> rgb {
@@ -48,8 +60,7 @@ fn probe(e: f) -> rgb {
     let modules = [parse(0, source, &mut 0).unwrap()];
     let p = Prog::index(&modules).unwrap();
     let types = checked(&p);
-    let params_decl = "@group(0) @binding(2) var<storage, read> loft_params: array<vec4<f32>>;\n";
-    let wgsl = template_module(&p, &types, &["probe"], params_decl);
+    let wgsl = strip_provenance(&template_module(&p, &types, &["probe"], ""));
     assert!(wgsl.contains("struct loft_type_Inner"));
     assert!(wgsl.contains("struct loft_type_LookCfg"));
     assert!(wgsl.contains("struct loft_type_Rig"));
@@ -88,7 +99,7 @@ kind Demo @Local (pos: xf@Local>World, r: f) {
     let modules = [m];
     let p = Prog::index(&modules).unwrap();
     let types = checked(&p);
-    let wgsl = template_module(&p, &types, &["make_dir", "make_norm"], "");
+    let wgsl = strip_provenance(&template_module(&p, &types, &["make_dir", "make_norm"], ""));
     assert!(wgsl.contains("normalize(vec3<f32>("));
     validate_wgsl(&wgsl);
     let ir = lower_fn_module(&p, &types, &[p.fns["make_dir"], p.fns["make_norm"]]).unwrap();
@@ -103,7 +114,7 @@ kind Demo @Local (pos: xf@Local>World, r: f) {
         None,
         &loft_ir::Sources::default(),
     ).unwrap();
-    let kind_wgsl = km.source(&p);
+    let kind_wgsl = strip_provenance(&km.source(&p));
     assert!(kind_wgsl.contains("n0: vec3<f32>"));
     assert!(kind_wgsl.contains("b.n0"));
     validate_wgsl(&kind_wgsl);

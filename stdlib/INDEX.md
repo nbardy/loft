@@ -1,9 +1,11 @@
-# Loft v1.0 stdlib index
+# Loft v2.1 stdlib index
 
 For shader balls, angle comparisons and parameter grids see [Visual studies](../docs/STUDIES.md). Run `loft docs` to find the matching skills.
 
 Paths below are relative to `stdlib/`. Start with the [studio quickstart](../docs/LOFT_QUICKSTART.md) for a working scene and WebP plate, and [the Consumer & Meta-Engine Context Guide](../docs/LOFT_CONSUMER_CONTEXT.md) for shape-aware raymarched detail, 4D Continuum Materials, crowds, unified 3D audio, visual-reflection loops, and `crates/` navigation.
 > **Auto-loaded prelude ([core.loft](core.loft)):** `TAU`, `Sun`, `Sky`, `cull_indirect`, `tile_classify`, `tonemap`, `tonemap_aces`, plus bare exports from `sdf::solid`, `noise::value`, `materials::bsdf`, `geometry::{analytic,layout}`, `frames::transport`, `motion::solve`, `integrators::direct`, `styles::woodblock`, `lighting::emitters`, `sky::environment`, `post::display::{paper_grain}`. Everything else is opt-in via `use stdlib::<dir>::<mod>`.
+>
+> **v2.1 Authoring & Verification:** Author new modules with `use wgsl` + `//@import` + `override`, `reads [X as Y]` / `writes [X as Y]` aliases, and `fuse { |> }` pointwise DAG fusion (`--no-fuse` for A/B checks). Validate with `loft wgsl-check --forbid-holes` and `loft test-gpu`; see `corpus/seeds_v2/` for 10 runnable exemplars. Legacy `{{HOLE}}` templates and `Unused*` WGSL dummy stubs are **deprecated for new modules** (`tools/wgsl_lint.py --warn-legacy` / `--forbid-holes`).
 
 ---
 
@@ -82,6 +84,9 @@ Include the first three WGSL fragments before `orbit.wgsl` as in the [orbital st
 | --- | --- |
 | [lighting/canopy_light_field.loft](lighting/canopy_light_field.loft) | Directional CIE sky, clumped gap transmission, two-stream canopy bounce and Henyey–Greenstein mist. |
 | [lighting/gtao_gi.loft](lighting/gtao_gi.loft) | `gtao_gi` applies multi-horizon AO, bent-normal GI and a 3×3 bilateral resolve (optional `neighbor_weight`, default 1). `gtao_half_field` exposes half-resolution horizons for a composed 3×3 joint bilateral resolve. |
+| [lighting/gtao_v2.loft](lighting/gtao_v2.loft) | **v2.1 zero-hole GTAO+GI:** `use wgsl` + `//@import "../core/frame_uniform.wgsl"` + `naga::compact` multi-entry [gtao_v2.wgsl](lighting/gtao_v2.wgsl) (`vs_gtao`, `fs_gtao`, `fs_gtao_blit`) with named `override` parameters and explicit `reads`/`writes` aliases (zero `{{HOLE}}` templates). |
+| [lighting/xegtao.loft](lighting/xegtao.loft) | **Migrated to v2.1 `use wgsl`:** Intel XeGTAO depth pyramid, horizon slices & denoise via `//@import` + `naga::compact` + `override SEARCH_RADIUS` (zero holes, zero `Unused*` stubs; API backward-compatible). |
+| [lighting/froxel_fog.loft](lighting/froxel_fog.loft) | Frustum volumetric fog (`froxel_fog`): `integrate_columns` & `fog_over_opaque` migrated to v2.1 `use wgsl` ([froxel_resolve.wgsl](lighting/froxel_resolve.wgsl)) with explicit `FroxelLutWr`/`FroxelLutRd` aliases; `inject_froxels` retains callback compat. |
 | [lighting/reciprocal_hrc.loft](lighting/reciprocal_hrc.loft) | **Reciprocal Holographic Radiance Cascades (R-HRC, 0 LOC in `crates/`):** constant-time $O(N^2 \log N)$ 2D/2.5D volumetric GI with exact Crofton measure, reverse-mode AD transpose down pass, 3-tap tent filter (removes binary spokes), Beer–Lambert media, and PSD-stable multi-bounce (`reciprocal_hrc_128`, `reciprocal_hrc_256`, `reciprocal_hrc_256_bounce`, `rhrc_bounce_256`). [WGSL](lighting/reciprocal_hrc.wgsl) · [Smoke scene](../scenes/smoke_reciprocal_hrc.loft) |
 | [lighting/screen_space_rc.loft](lighting/screen_space_rc.loft) | **Screen-Space 2.5D Radiance Cascades (SSRC):** 4-cascade `K=4, l=4` half-res screen-space GI with depth-thickness anti-leak occlusion and bilateral merge; drop-in schedules for `Vis64` (`screen_space_rc_vis64`), `realtime_aaa` (`screen_space_rc_aaa`), and generic color+depth (`screen_space_rc_depth`). [WGSL](lighting/screen_space_rc.wgsl) |
 | [lighting/split_radiance_cascades.loft](lighting/split_radiance_cascades.loft) | **3D Split Radiance Cascades (SRC, `arXiv:2607.20384`, 29.75 MiB):** sparse world-space GPU hashmap probes on visible surfaces (Chebyshev LODs), hierarchical R2 ray splitting, Eq. 7 top-down cascade merge, temporal accumulation + multibounce, and 6×6 octahedral probe irradiance (`split_radiance_cascades`). [WGSL](lighting/split_radiance_cascades.wgsl) |
@@ -112,6 +117,7 @@ Include the first three WGSL fragments before `orbit.wgsl` as in the [orbital st
 | [post/optics.loft](post/optics.loft) | Shared whole-frame photochemical film optics over `Film1..Film6` (0 new targets): exponential Vision3 halation `(1.00, 0.24, 0.03)`, anisotropic veiling glare, zero-pass `Film1` MTF rolloff, radial TCA, 3-octave Gaussian Beta-envelope grain, 24 fps gate weave & post-LUT TPDF dither. [WGSL](post/optics.wgsl) |
 | [post/looks.loft](post/looks.loft) | Unified 96 B `PostPipelineRow` config, 16 `STOCK_*` constants, `DRT_*` selectors, and 6 calibrated DI presets (`look_neutral_opendrt`, `look_agx_punchy`, `look_vision3_orbital`, `look_dune_35mm`, `look_imax_65mm`, `look_storm_amber`). |
 | [post/pipeline.loft](post/pipeline.loft) | One-config composable DI cinema pipeline (`post_pipeline`, `post_pipeline_with_lut`, `post_pipeline_cube`) uniting `grade_aov.wgsl`, Vision3 halation, OpenDRT/AgX/ACES, 33³ `lut3d` / `.cube` tetrahedral LUTs, `cinema_looks.wgsl`, silver-halide grain, and TPDF dither. [WGSL](post/pipeline.wgsl) · [GPU Parity Suite](../tests/gpu_post_parity.wgsl) |
+| [post/pipeline_fused.loft](post/pipeline_fused.loft) | **v2.1 Fused DI Cinema Pipelines (`fuse { |> }`, 0 holes):** `post_pipeline_fused` (OpenDRT v1.1 + Clean 2383), `post_pipeline_fused_agx` (AgX Punchy + Dune 35mm), `post_pipeline_fused_to` (offscreen target). Standalone branchless stages: [stages_grade.wgsl](post/stages_grade.wgsl), [stages_halation.wgsl](post/stages_halation.wgsl), [stages_lut3d.wgsl](post/stages_lut3d.wgsl), [stages_drt.wgsl](post/stages_drt.wgsl). |
 | [post/lut_jacobian.wgsl](post/lut_jacobian.wgsl) | Stop-gradient Display Chain Jacobian (`||J_D||`) and mip `glare_bleed_floor` coupling post-LUT perceptual sensitivity to adaptive sampling and demodulated à-trous denoising with 0 new storage buffers. |
 
 ### Physics, Geometry, Frames, Foliage & Culling
@@ -162,6 +168,8 @@ Include the first three WGSL fragments before `orbit.wgsl` as in the [orbital st
 | [engines/studio_pathtrace_4k.loft](engines/studio_pathtrace_4k.loft) | Progressive linear HDR exposure for up to 8,294,400 pixels. Accumulate radiance, reflectance, normal, depth and the luminance second moment. Three variance-guided À-Trous passes filter the demodulated film. Supply a GPU transport schedule and display callback. [North Shore](../scenes/north_shore_showcase/main_4k.loft) traces the same procedural patches as the game camera. |
 | [engines/studio_ray.loft](engines/studio_ray.loft) | `studio_vol_fog` integrates heterogeneous fog around a clear pocket. `studio_lut_present` presents it with the Storm Amber 3D LUT and FXAA. |
 | [engines/studio_lookdev.loft](engines/studio_lookdev.loft) | `studio_lookdev` composes live sculpting, meshes, hair, GTAO, local lights and bloom. |
+| [engines/film_readout_fused.loft](engines/film_readout_fused.loft) | **v2.1 Fused Sensor Readout Meta-Engine (`fuse { |> }`, 0 holes):** `sensor_preview_fused` and `sensor_develop_fused` over standalone [film_readout_stages.wgsl](engines/film_readout_stages.wgsl) (5×5 CoC barrier + branchless exposure/toe/OpenDRT/vignette+dither). |
+| [engines/forward_film_fused.loft](engines/forward_film_fused.loft) | **v2.1 Fused Forward-Film Meta-Engine (`use wgsl` + `fuse { |> }`, 0 holes):** `forward_film_fused` over [forward_film_stages.wgsl](engines/forward_film_stages.wgsl) (MSAA4 dual-plate resolve with `reads [X as PlateA, Y as PlateB]` + glare barrier + fused OpenDRT/dither). |
 | [engines/](engines/) | **Render schedules:** `realtime.loft` (`Realtime`), `woodblock.loft` (`Woodblock`/`woodblock`), `reference.loft` (`Reference`), `spectral_caustic.loft` (`SpectralCaustic`), `raster_pbr.loft` (`RasterPbr`, `RasterPbrRt`, `RasterPbrInstanced`). |
 | [styles/](styles/) | Stylized shading callbacks: `woodblock.loft` (`woodblock_pigment`), `cel.loft` (`cel`), `watercolour.loft` (`watercolour`), `backlight.loft` (`backlight`). |
 | [motion/](motion/) | Articulated kinematics & hexapod/octopod gait: `solve.loft` (`solve_2bone_ik`, `solve_s_neck_ik`, `step_spring_exact`, `capture_point_ff`), `springs.loft` (`spring_follow`, `squash_stretch`), `mood.loft`, `act.loft`, `roam.loft`, `body.loft` (`Walker`), `gait.loft`, `legs.loft` (`Trunk`/`Leg`), `audit.loft`. |
@@ -178,7 +186,7 @@ Include the first three WGSL fragments before `orbit.wgsl` as in the [orbital st
 
 ## Kernel sources
 
-- [core/](core/) contains the WGSL fragments used by the stock passes in [core.loft](core.loft).
+- [core/](core/) contains the WGSL fragments used by the stock passes in [core.loft](core.loft), plus standalone zero-hole [core/frame_uniform.wgsl](core/frame_uniform.wgsl) (`@group(0) @binding(0)` `Frame` + `loft_ray` for `use wgsl` / `//@import` modules).
 - [render/](render/) contains raster, path, studio and PBR shaders used by the engine schedules.
 
 ## v1.0 Meta-Engine & Procedural Expansion (`v1.0.0-rc3`)

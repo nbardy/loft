@@ -15,9 +15,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 HOLE_RE = re.compile(r"\{\{([A-Za-z0-9_]+)\}\}")
+LOFT_UNUSED_STR_RE = re.compile(r'"([A-Za-z0-9_]*Unused[A-Za-z0-9_]*)"')
+LOFT_UNUSED_TABLE_RE = re.compile(r"\btable\s*\(\s*([A-Za-z0-9_]*Unused[A-Za-z0-9_]*)\b")
+WGSL_UNUSED_VAR_RE = re.compile(r"\bvar(?:<[^>]+>)?\s+(Unused[A-Za-z0-9_]*)\s*:")
 ENTRY_RE = re.compile(r"@(?:compute|vertex|fragment)\b")
-LINE_COMMENT_RE = re.compile(r"//[^\n]*")
-BLOCK_COMMENT_RE = re.compile(r"/\*[\s\S]*?\*/")
+WGSL_COMMENT_RE = re.compile(r"//[^\n]*|/\*[\s\S]*?\*/")
 LOFT_COMMENT_RE = re.compile(r"#[^\n]*")
 TOPLEVEL_DECL_RE = re.compile(r"(?:^|\n)\s*(?:struct|const|var|alias|fn|enable|requires|diagnostic|@)")
 BINDING_ATTR_RE = re.compile(
@@ -78,12 +80,13 @@ def align_up(value: int, align: int) -> int:
 
 
 def strip_wgsl_comments(src: str) -> str:
-    """Strip // and /* */ WGSL comments in C-speed regex while preserving newlines."""
-    if "/*" in src:
-        src = BLOCK_COMMENT_RE.sub(lambda m: "\n" * m.group(0).count("\n"), src)
-    if "//" in src:
-        src = LINE_COMMENT_RE.sub("", src)
-    return src
+    """Strip // and /* */ WGSL comments in a single pass while preserving newlines."""
+    if "//" not in src and "/*" not in src:
+        return src
+    return WGSL_COMMENT_RE.sub(
+        lambda m: "\n" * m.group(0).count("\n") if m.group(0).startswith("/*") else "",
+        src,
+    )
 
 
 def strip_loft_comments(src: str) -> str:
@@ -189,19 +192,25 @@ def parse_wgsl_structs(path: Path, raw_text: str, clean_text: str) -> dict[str, 
     return structs
 
 
-def collect_files(roots: list[Path]) -> tuple[list[Path], list[Path]]:
+def collect_files(roots: list[Path]) -> tuple[list[Path], list[Path], list[Path]]:
     wgsl: list[Path] = []
     loft: list[Path] = []
+    explicit_loft: list[Path] = []
     seen_w: set[Path] = set()
     seen_l: set[Path] = set()
+    seen_el: set[Path] = set()
     for root in roots:
         if root.is_file():
             if root.suffix == ".wgsl" and root not in seen_w:
                 seen_w.add(root)
                 wgsl.append(root)
-            elif root.suffix == ".loft" and root not in seen_l:
-                seen_l.add(root)
-                loft.append(root)
+            elif root.suffix == ".loft":
+                if root not in seen_l:
+                    seen_l.add(root)
+                    loft.append(root)
+                if root not in seen_el:
+                    seen_el.add(root)
+                    explicit_loft.append(root)
             for sib in sorted(root.parent.glob("*.loft")):
                 if sib not in seen_l:
                     seen_l.add(sib)
@@ -214,12 +223,17 @@ def collect_files(roots: list[Path]) -> tuple[list[Path], list[Path]]:
                     if fn.endswith(".wgsl") and p not in seen_w:
                         seen_w.add(p)
                         wgsl.append(p)
-                    elif fn.endswith(".loft") and p not in seen_l:
-                        seen_l.add(p)
-                        loft.append(p)
+                    elif fn.endswith(".loft"):
+                        if p not in seen_l:
+                            seen_l.add(p)
+                            loft.append(p)
+                        if p not in seen_el:
+                            seen_el.add(p)
+                            explicit_loft.append(p)
     wgsl.sort()
     loft.sort()
-    return wgsl, loft
+    explicit_loft.sort()
+    return wgsl, loft, explicit_loft
 
 
 def check_bindings(
@@ -425,9 +439,10 @@ def lint(
     require_naga: bool,
     strict_groups: bool,
     strict_naga: bool,
+    warn_legacy: bool = False,
 ) -> dict:
     t0 = time.perf_counter()
-    wgsl_files, loft_files = collect_files(roots)
+    wgsl_files, loft_files, explicit_loft = collect_files(roots)
     errors: list[dict] = []
     warnings: list[dict] = []
 
@@ -453,10 +468,41 @@ def lint(
             load_loft_file(lp)
 
     template_files = 0
+    legacy_unused_stub_files = 0
     include_fragments = 0
     snippet_files = 0
     standalone_shaders: list[Path] = []
     paired_structs = 0
+
+    for lp in explicit_loft:
+        clean_l = strip_loft_comments(lp.read_text(encoding="utf-8"))
+        if "Unused" not in clean_l:
+            continue
+        stubs = sorted(
+            set(LOFT_UNUSED_STR_RE.findall(clean_l))
+            | set(LOFT_UNUSED_TABLE_RE.findall(clean_l))
+        )
+        if not stubs:
+            continue
+        legacy_unused_stub_files += 1
+        msg = (
+            f"deprecated Unused* binding stub(s): {', '.join(stubs)} "
+            "— migrate to `use wgsl` (per-entry naga::compact strips dead globals)"
+        )
+        if forbid_holes:
+            errors.append({
+                "code": "E515_LEGACY_UNUSED_STUB",
+                "file": str(lp),
+                "stubs": stubs,
+                "message": msg,
+            })
+        elif warn_legacy:
+            warnings.append({
+                "code": "W515_LEGACY_UNUSED_STUB",
+                "file": str(lp),
+                "stubs": stubs,
+                "message": msg,
+            })
 
     for wp in wgsl_files:
         raw = wp.read_text(encoding="utf-8")
@@ -472,6 +518,16 @@ def lint(
                     "holes": holes,
                     "message": f"template placeholder(s) forbidden under --forbid-holes: {', '.join(holes)}",
                 })
+            elif warn_legacy:
+                warnings.append({
+                    "code": "W514_LEGACY_TEMPLATE_HOLE",
+                    "file": str(wp),
+                    "holes": holes,
+                    "message": (
+                        f"deprecated {{{{HOLE}}}} template placeholder(s): {', '.join(holes)} "
+                        "— migrate to `use wgsl`, `//@import`, or WGSL `override` constants"
+                    ),
+                })
         elif "//@import" in raw:
             include_fragments += 1
         elif entry_count > 0:
@@ -483,6 +539,29 @@ def lint(
             include_fragments += 1
         else:
             snippet_files += 1
+
+        if "Unused" in clean:
+            wgsl_stubs = sorted(set(WGSL_UNUSED_VAR_RE.findall(clean)))
+            if wgsl_stubs:
+                legacy_unused_stub_files += 1
+                msg = (
+                    f"deprecated Unused* WGSL dummy stub(s): {', '.join(wgsl_stubs)} "
+                    "— migrate to `use wgsl` (per-entry naga::compact strips dead globals)"
+                )
+                if forbid_holes:
+                    errors.append({
+                        "code": "E515_LEGACY_UNUSED_STUB",
+                        "file": str(wp),
+                        "stubs": wgsl_stubs,
+                        "message": msg,
+                    })
+                elif warn_legacy:
+                    warnings.append({
+                        "code": "W515_LEGACY_UNUSED_STUB",
+                        "file": str(wp),
+                        "stubs": wgsl_stubs,
+                        "message": msg,
+                    })
 
         if "@group" in clean:
             b_errs, b_warns = check_bindings(wp, clean, entry_count, strict_groups)
@@ -517,6 +596,8 @@ def lint(
         "include_fragments": include_fragments,
         "snippet_files": snippet_files,
         "template_files": template_files,
+        "legacy_hole_files": template_files,
+        "legacy_unused_stub_files": legacy_unused_stub_files,
         "paired_structs": paired_structs,
         "naga_cli": naga_status,
         "naga_checked": naga_checked,
@@ -530,7 +611,8 @@ def lint(
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Static WGSL & Loft ABI preflight linter.")
     parser.add_argument("paths", nargs="*", help="WGSL/Loft files or directories (default: stdlib)")
-    parser.add_argument("--forbid-holes", action="store_true", help="Fail if any {{...}} template hole is present")
+    parser.add_argument("--forbid-holes", action="store_true", help="Fail if any {{...}} template hole or Unused* stub is present")
+    parser.add_argument("--warn-legacy", action="store_true", help="Emit soft-deprecation warnings for legacy {{HOLE}} templates and Unused* stubs (still exits 0)")
     parser.add_argument("--require-naga", action="store_true", help="Fail if `naga` CLI is missing on PATH")
     parser.add_argument("--strict-groups", action="store_true", help="Enforce strict group 1/2/3 discipline as errors")
     parser.add_argument("--strict-naga", action="store_true", help="Fail on unresolved Loft-injected globals in standalone shaders")
@@ -538,7 +620,14 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
 
     roots = [Path(p) for p in (args.paths or ["stdlib"])]
-    report = lint(roots, args.forbid_holes, args.require_naga, args.strict_groups, args.strict_naga)
+    report = lint(
+        roots,
+        args.forbid_holes,
+        args.require_naga,
+        args.strict_groups,
+        args.strict_naga,
+        warn_legacy=args.warn_legacy,
+    )
 
     if args.json:
         print(json.dumps(report, indent=2))
@@ -553,6 +642,11 @@ def main(argv: list[str]) -> int:
             f"{report['error_count']} error(s), {report['warning_count']} warning(s) "
             f"[{report['elapsed_ms']:.1f} ms]"
         )
+        if args.warn_legacy:
+            for warn in report["warnings"]:
+                if warn["code"].startswith(("W514_", "W515_")):
+                    loc = f"{warn['file']}:{warn['line']}" if warn.get("line") else warn.get("file", "")
+                    print(f"  WARN [{warn['code']}] {loc}: {warn['message']}", file=sys.stderr)
         for err in report["errors"]:
             loc = f"{err['file']}:{err['line']}" if err.get("line") else err.get("file", "")
             print(f"  ERROR [{err['code']}] {loc}: {err['message']}", file=sys.stderr)

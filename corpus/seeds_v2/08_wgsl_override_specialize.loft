@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: Apache-2.0
+# Seed 08: Import-time `override { ... }` specialization + per-pass lowercase override arg.
+use wgsl "08_override_kernel.wgsl" as hi override { GAIN: 1.45, BANDS: 6u }
+
+target Hdr: rgba16f view
+
+schedule Main {
+  pass gen reads [FrameUniform] writes [Hdr as DstImg] {
+    dispatch(hi::render_bands, Hdr, tint_mix: 0.55)
+  }
+  pass show reads [FrameUniform, Hdr as SrcImg] writes [Swapchain] {
+    draw(hi::vs_quad, hi::fs_present, vertices: 3, cull: none)
+  }
+}

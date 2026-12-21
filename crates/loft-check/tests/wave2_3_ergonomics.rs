@@ -110,7 +110,7 @@ fn use_wgsl_soundness_guards_all_five_codes() {
         ("clock_fn", "kernel probe(x: f) { let y = lib::clock_fn(x) }"),
         (
             "law_clock_fn",
-            "space World\nkind K @World (v: f) {}\nlaw step(h: K, dt: f) writes h.v { h.v = lib::clock_fn(dt) }",
+            "space World\nkind K @World (v: f) {}\nlaw step(h: K, dt: f) writes h.{v} { h.v = lib::clock_fn(dt) }",
         ),
     ] {
         let err = check_with_wgsl_abi(&format!("use wgsl \"dummy.wgsl\" as lib\n{body}"))

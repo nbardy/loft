@@ -20,7 +20,7 @@ pub struct FuseCostBudget {
     pub max_alu_ops: u32, pub max_transcendentals: u32, pub max_live_f32_est: u32,
     pub max_sampled_reads: u32, pub max_storage_buffers: u32, pub max_storage_textures: u32, pub max_divergent_branches: u32,
 }
-impl Default for FuseCostBudget { fn default() -> Self { Self { max_alu_ops: 128, max_transcendentals: 24, max_live_f32_est: 48, max_sampled_reads: 8, max_storage_buffers: 6, max_storage_textures: 4, max_divergent_branches: 2 } } }
+impl Default for FuseCostBudget { fn default() -> Self { Self { max_alu_ops: 256, max_transcendentals: 32, max_live_f32_est: 96, max_sampled_reads: 8, max_storage_buffers: 6, max_storage_textures: 4, max_divergent_branches: 8 } } }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum FuseBarrier {
@@ -70,7 +70,7 @@ pub struct FusedGroup {
 pub struct FusePlan { pub groups: Vec<FusedGroup>, pub unfused_nodes: Vec<(String, Vec<FuseBarrier>)> }
 
 fn reject(mut rep: StagePurityReport, reason: impl Into<String>) -> StagePurityReport { rep.pure = false; rep.reason = Some(reason.into()); rep }
-fn is_ctx_ty(m: &Module, th: Handle<Type>) -> bool { matches!(&m.types[th].inner, TI::Struct { .. }) && m.types[th].name.as_deref() == Some("PixelCtx") }
+fn is_ctx_ty(m: &Module, th: Handle<Type>) -> bool { matches!(&m.types[th].inner, TI::Struct { .. }) && m.types[th].name.as_deref().is_some_and(|n| n == "PixelCtx" || n.ends_with("__PixelCtx")) }
 fn is_pixel_ty(m: &Module, th: Handle<Type>) -> bool { matches!(&m.types[th].inner, TI::Vector { size: VectorSize::Quad, scalar } if *scalar == Scalar::F32) || (matches!(&m.types[th].inner, TI::Struct { .. }) && !is_ctx_ty(m, th)) }
 fn is_transcendental(fun: MF) -> bool { matches!(fun, MF::Sin | MF::Cos | MF::Tan | MF::Asin | MF::Acos | MF::Atan | MF::Atan2 | MF::Sinh | MF::Cosh | MF::Tanh | MF::Asinh | MF::Acosh | MF::Atanh | MF::Exp | MF::Exp2 | MF::Log | MF::Log2 | MF::Pow | MF::Sqrt | MF::InverseSqrt) }
 fn scan_ty_f16(m: &Module, th: Handle<Type>, seen: &mut BTreeSet<Handle<Type>>) -> GpuFeatures {
@@ -319,10 +319,10 @@ pub fn fuse_dag(nodes: &[FuseNode], modules: &[LinkInput<'_>], sources: &Sources
         let sink = &nodes[*idxs.last().expect("non-empty")];
         let name = format!("loft_fused_{gidx}_{}", sink.output);
         let mod_order: Vec<usize> = idxs.iter().filter_map(|&k| matches!(nodes[k].kind, FuseStageKind::Pointwise { .. }).then_some(nodes[k].module_index)).collect::<BTreeSet<_>>().into_iter().collect();
-        let selected: Vec<LinkInput<'_>> = mod_order.iter().map(|&mi| modules[mi].clone()).collect();
+        let stripped: Vec<Module> = mod_order.iter().map(|&mi| { let mut m = modules[mi].module.clone(); m.entry_points.clear(); m }).collect();
+        let selected: Vec<LinkInput<'_>> = mod_order.iter().zip(&stripped).map(|(&mi, m)| LinkInput { module: m, ..modules[mi].clone() }).collect();
         let (mut dst, mut spans, files) = if selected.is_empty() { (Module::default(), LinkedSpanTable::new(), Vec::new()) }
             else { let l = link_modules(&selected, sources, &LinkOptions { compact: false, ..Default::default() })?; (l.module, l.spans, l.files) };
-        dst.entry_points.clear();
         let (multi, mod_slot) = (selected.len() > 1, mod_order.iter().enumerate().map(|(s, &mi)| (mi, s)).collect::<BTreeMap<_, _>>());
         let (mut fn_map, mut any_deriv) = (BTreeMap::new(), false);
         for &idx in &idxs {

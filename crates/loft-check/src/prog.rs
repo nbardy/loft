@@ -71,31 +71,19 @@ impl<'a> Prog<'a> {
         };
         let mut seen: BTreeMap<&str, Span> = BTreeMap::new();
         let mut name = |n: &'a Ident| -> Res<()> {
-            if let Some(prev) = seen.insert(&n.name, n.span) {
-                return Err(Diag::new(Code::E011, n.span, format!("`{}` is declared twice", n.name), "rename one").note(prev, "first declared here"));
-            }
+            if let Some(prev) = seen.insert(&n.name, n.span) { return Err(Diag::new(Code::E011, n.span, format!("`{}` is declared twice", n.name), "rename one").note(prev, "first declared here")); }
             Ok(())
         };
         for item in modules.iter().flat_map(|m| &m.items) {
             match item {
-                Item::Space(names) => for n in names {
-                    if !p.spaces.insert(&n.name) {
-                        return Err(Diag::new(Code::E011, n.span, format!("space `{}` is declared twice", n.name), "declare it once"));
-                    }
-                },
-                Item::Use(Import { binding: ImportBinding::Wgsl(w), .. }) => {
-                    p.wgsl_uses.insert(&w.alias.name, w);
-                }
+                Item::Space(names) => for n in names { if !p.spaces.insert(&n.name) { return Err(Diag::new(Code::E011, n.span, format!("space `{}` is declared twice", n.name), "declare it once")); } },
+                Item::Use(Import { binding: ImportBinding::Wgsl(w), .. }) => { p.wgsl_uses.insert(&w.alias.name, w); }
                 Item::Use(_) | Item::Camera(_) => {}
                 Item::Target(t) => { name(&t.name)?; p.targets.insert(&t.name.name, crate::check::target(t)?); }
                 Item::World(n, kinds) => {
                     name(n)?;
                     let mut uniq = HashSet::new();
-                    for kind in kinds {
-                        if !uniq.insert(&kind.name) {
-                            return Err(Diag::new(Code::E003, kind.span, "duplicate world kind", "list each world kind once"));
-                        }
-                    }
+                    for kind in kinds { if !uniq.insert(&kind.name) { return Err(Diag::new(Code::E003, kind.span, "duplicate world kind", "list each world kind once")); } }
                     p.worlds.insert(&n.name, kinds.as_slice());
                 }
                 Item::Bake(b) => { name(&b.texel.name)?; p.fns.insert(&b.texel.name.name, &b.texel); p.bakes.insert(&b.texel.name.name, b); }
@@ -109,17 +97,13 @@ impl<'a> Prog<'a> {
                 Item::Kind(k) => { name(&k.name)?; p.kinds.insert(&k.name.name, k); p.kind_order.push(&k.name.name); }
                 Item::Scan(sc) => { name(&sc.name)?; p.scans.insert(&sc.name.name, sc); }
                 Item::Schedule(s) => {
-                    if let Some(prev) = p.schedule {
-                        return Err(Diag::new(Code::E520, s.name.span, "a program has one schedule", "remove one").note(prev.name.span, "first schedule here"));
-                    }
+                    if let Some(prev) = p.schedule { return Err(Diag::new(Code::E520, s.name.span, "a program has one schedule", "remove one").note(prev.name.span, "first schedule here")); }
                     p.schedule = Some(s);
                 }
             }
         }
         for kind in p.worlds.values().copied().flatten() {
-            if !p.kinds.contains_key(kind.name.as_str()) {
-                return Err(Diag::new(Code::E011, kind.span, format!("unknown world kind {}", kind.name), "declare the kind before using it in the world"));
-            }
+            if !p.kinds.contains_key(kind.name.as_str()) { return Err(Diag::new(Code::E011, kind.span, format!("unknown world kind {}", kind.name), "declare the kind before using it in the world")); }
         }
         if let Some((n, target)) = p.schedule.and_then(|s| s.radiance.as_ref()) { p.aliases.insert(&n.name, (n, target)); }
         Ok(p)
@@ -130,8 +114,7 @@ impl<'a> Prog<'a> {
         let keys: BTreeSet<&'a str> = self.links.iter().filter(|((_, n), _)| *n == name).map(|(_, &key)| key).collect();
         match keys.into_iter().collect::<Vec<&'a str>>()[..] {
             [key] => Ok(key),
-            _ => Err(Diag::new(Code::E011, owner, format!("missing renderer binding `{name}`"),
-                format!("import it in this file, e.g. `use stdlib::post::display::{{{name}}}`"))),
+            _ => Err(Diag::new(Code::E011, owner, format!("missing renderer binding `{name}`"), format!("import it in this file, e.g. `use stdlib::post::display::{{{name}}}`"))),
         }
     }
 
@@ -160,9 +143,7 @@ impl<'a> Prog<'a> {
         out
     }
 
-    pub fn param_slot(&self, name: &str) -> Option<usize> {
-        self.param_slots().into_iter().find(|p| p.full_name == name).map(|p| p.slot)
-    }
+    pub fn param_slot(&self, name: &str) -> Option<usize> { self.param_slots().into_iter().find(|p| p.full_name == name).map(|p| p.slot) }
 
     /// If `name` is a struct `param`, returns `(struct_name, Vec<(slot, width)>)` in field declaration order.
     pub fn struct_param_slots(&self, name: &str) -> Option<(&'a str, Vec<(usize, u8)>)> {
@@ -170,15 +151,12 @@ impl<'a> Prog<'a> {
         if !decl.comptime { return None; }
         let Some(TyExpr::Name(sn)) = &decl.ty else { return None };
         if !self.structs.contains_key(sn.name.as_str()) { return None; }
-        let fields = self.param_slots().into_iter().filter(|p| p.const_name == name).map(|p| (p.slot, p.width)).collect();
-        Some((sn.name.as_str(), fields))
+        Some((sn.name.as_str(), self.param_slots().into_iter().filter(|p| p.const_name == name).map(|p| (p.slot, p.width)).collect()))
     }
 
     /// If `const_name` is a struct `param` with column `field_name`, returns `(slot, width)`.
     pub fn struct_param_field(&self, const_name: &str, field_name: &str) -> Option<(usize, u8)> {
-        self.param_slots().into_iter()
-            .find(|p| p.const_name == const_name && p.field.is_some_and(|f| f.name.name == field_name))
-            .map(|p| (p.slot, p.width))
+        self.param_slots().into_iter().find(|p| p.const_name == const_name && p.field.is_some_and(|f| f.name.name == field_name)).map(|p| (p.slot, p.width))
     }
 
     pub fn param_word(&self, name: &str) -> Option<usize> { self.param_slot(name).map(|slot| slot * 4) }
@@ -186,10 +164,7 @@ impl<'a> Prog<'a> {
 
     /// Clean `(module, name, symbol)` identity for a linked symbol (never leaks `loft_m_<hex>_*` as `name`).
     pub fn symbol_identity(&self, symbol: &str) -> SymbolIdentity {
-        if let Some(id) = self.identities.get(symbol) {
-            return (*id).clone();
-        }
-        crate::diagnostics::decode_symbol_identity(symbol)
+        self.identities.get(symbol).map_or_else(|| crate::diagnostics::decode_symbol_identity(symbol), |id| (**id).clone())
     }
 
     pub fn runtime_constant(&self, name: &str) -> bool {
@@ -199,10 +174,7 @@ impl<'a> Prog<'a> {
             let mut refs = crate::references::References::default();
             refs.expr(&self.consts[name].value, &[]);
             if matches!(self.consts[name].value.kind, ExprKind::If { .. }) || refs.has_match || !refs.calls.is_empty()
-                || refs.names.iter().any(|(n, _)| *n == "time" || self.param_slot(n).is_some() || self.struct_param_slots(n).is_some())
-            {
-                return true;
-            }
+                || refs.names.iter().any(|(n, _)| *n == "time" || self.param_slot(n).is_some() || self.struct_param_slots(n).is_some()) { return true; }
             pending.extend(refs.names.into_iter().map(|(n, _)| n).filter(|n| self.consts.contains_key(n)));
         }
         false

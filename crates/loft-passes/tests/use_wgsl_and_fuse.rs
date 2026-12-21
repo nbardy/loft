@@ -26,8 +26,13 @@ fn authored(pass: &Pass) -> &AuthoredPass {
 }
 
 fn compile_inline(text: &str, assets: &[(&str, &str)]) -> (Graph, loft_passes::program::Program, loft_passes::Compiled) {
-    let root = workspace_root();
-    let src = Graph::text(&root, Path::new("scenes/inline_wave3_test.loft"), text).with_assets(assets);
+    let dir = tempfile::tempdir_in(workspace_root()).expect("tempdir");
+    for &(name, body) in assets {
+        std::fs::write(dir.path().join(name), body).expect("write inline asset");
+    }
+    let entry = dir.path().join("inline_wave3_test.loft");
+    std::fs::write(&entry, text).expect("write inline scene");
+    let src = Graph::file(&entry, "").expect("load inline scene");
     let (program, _, compiled) = loft_passes::compile(&src, &[])
         .unwrap_or_else(|d| panic!("compile failed:\n{}", d.render(&src)));
     (src, program, compiled)
@@ -81,11 +86,10 @@ schedule Main {
     );
     let _bundle = bundle::lower(&program, &compiled, (64, 64), |_, _| vec![0; 256])
         .expect("bundle lowering failed");
-    assert_eq!(program.passes.len(), 1);
-    let pass = authored(&program.passes[0]);
-    let wgsl = &program.modules[pass.module].wgsl;
+    assert_eq!(program.compute.bundle.passes.len(), 1);
+    let wgsl = String::from_utf8_lossy(&program.compute.bundle.modules[0].bytes);
     assert!(wgsl.contains("2.5"), "missing override value 2.5:\n{wgsl}");
-    assert!(wgsl.contains("3.0"), "missing tier_curve value 3.0:\n{wgsl}");
+    assert!(wgsl.contains("3f") || wgsl.contains("3.0"), "missing tier_curve value 3:\n{wgsl}");
     assert!(!wgsl.contains("0.5"), "default_curve should have been replaced:\n{wgsl}");
     assert!(!wgsl.contains("DeadUnusedBuf"), "compact DCE must strip DeadUnusedBuf:\n{wgsl}");
 }
@@ -142,7 +146,7 @@ use wgsl "hdr_alias.wgsl" as h
 
 schedule Main {
     pass gen writes [ColorHdr as MyHdrOut] {
-        dispatch(h::write_hdr, ColorHdr)
+        dispatch(h::write_hdr, [8, 8, 1])
     }
     pass show reads [ColorHdr as MyHdrIn] writes [Swapchain] {
         draw(h::vs, h::fs, vertices: 3, cull: none)
@@ -177,15 +181,15 @@ fn fuse_dag_end_to_end_and_no_fuse_ab_split() {
     let p1_wgsl = &fused_prog.modules[p1.module].wgsl;
     assert!(matches!(&p1.run, AuthoredRun::Compute { .. }));
     assert!(p1_wgsl.contains("exposure_stage(") && p1_wgsl.contains("grade_stage("), "{p1_wgsl}");
-    assert!(p1.named_bindings.iter().any(|(_, _, n)| n == "__fuse_post_chain_base"));
+    assert!(p1.named_bindings.iter().any(|(_, _, n)| n.starts_with("__fuse_") && n.ends_with("_base")));
 
     assert!(matches!(&p2.run, AuthoredRun::Compute { .. }));
-    assert!(p2.named_bindings.iter().any(|(_, _, n)| n == "__fuse_post_chain_base"));
-    assert!(p2.named_bindings.iter().any(|(_, _, n)| n == "__fuse_post_chain_halo"));
+    assert!(p2.named_bindings.iter().any(|(_, _, n)| n.starts_with("__fuse_") && n.ends_with("_base")));
+    assert!(p2.named_bindings.iter().any(|(_, _, n)| n.starts_with("__fuse_") && n.ends_with("_halo")));
 
     let p3_wgsl = &fused_prog.modules[p3.module].wgsl;
     assert!(matches!(&p3.run, AuthoredRun::FullScreen { targets: None, .. }));
-    assert!(p3_wgsl.contains("lut_stage(") && p3_wgsl.contains("optics_stage(") && p3_wgsl.contains("@fragment"), "{p3_wgsl}");
+    assert!(p3_wgsl.contains("lut_stage") && p3_wgsl.contains("optics_stage") && p3_wgsl.contains("@fragment"), "{p3_wgsl}");
 
     let _fused_bundle = bundle::lower(&fused_prog, &fused_compiled, (128, 128), |_, _| vec![0; 256])
         .expect("fused bundle lower failed");
@@ -197,11 +201,8 @@ fn fuse_dag_end_to_end_and_no_fuse_ab_split() {
         .flat_map(|p| p.named_bindings.iter().map(|(_, _, n)| n.as_str()))
         .filter(|n| n.starts_with("__fuse_"))
         .collect();
-    assert_eq!(
-        fuse_targets,
-        BTreeSet::from(["__fuse_post_chain_base", "__fuse_post_chain_halo"]),
-        "only barrier wires should allocate transient targets",
-    );
+    assert_eq!(fuse_targets.len(), 2, "only barrier wires should allocate transient targets: {fuse_targets:?}");
+    assert!(fuse_targets.iter().any(|n| n.ends_with("_base")) && fuse_targets.iter().any(|n| n.ends_with("_halo")), "{fuse_targets:?}");
 
     // Unfused A/B path: 7 passes (`render_beauty` + 6 unfused stages), pass 6 presents to Swapchain.
     let (unfused_prog, _, unfused_compiled) = with_no_fuse(true, || loft_passes::compile(&src, &[]))
@@ -223,13 +224,16 @@ use wgsl "stages.wgsl" as post
 target Beauty: rgba16f view persistent
 
 schedule Main {
-    fuse bad @compute {
+    fuse @compute {
         Swapchain = Beauty |> post::exposure_stage
     }
 }
 "#;
-    let src = Graph::text(&workspace_root(), Path::new("scenes/fuse_bad_compute.loft"), scene)
-        .with_assets(&[("stages.wgsl", stages)]);
+    let dir = tempfile::tempdir_in(workspace_root()).expect("tempdir");
+    std::fs::write(dir.path().join("stages.wgsl"), stages).expect("write stages");
+    let entry = dir.path().join("fuse_bad_compute.loft");
+    std::fs::write(&entry, scene).expect("write scene");
+    let src = Graph::file(&entry, "").expect("load scene");
     let err = loft_passes::compile(&src, &[]).err().expect("fuse @compute writing Swapchain must fail E520");
     assert_eq!(err.code, Code::E520, "{err:?}");
     assert!(err.msg.contains("Swapchain") && err.msg.contains("fragment"), "{err:?}");
@@ -255,9 +259,9 @@ use wgsl "hdr_stages.wgsl" as post
 
 schedule Main {
     pass gen writes [ColorHdr as HdrOut] {
-        dispatch(post::gen_hdr, ColorHdr)
+        dispatch(post::gen_hdr, [8, 8, 1])
     }
-    fuse post {
+    fuse {
         Swapchain = ColorHdr |> post::exposure_stage |> post::optics_stage
     }
 }

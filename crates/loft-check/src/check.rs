@@ -75,19 +75,11 @@ pub(crate) fn target(decl: &TargetDecl) -> Res<Target> {
         _ => return Err(e003(decl.format.span, "unknown target format", "use rg32uint, rgba16f, rgba32f or depth32f")),
     };
     match decl.extent {
-        TargetExtent::Fixed(w, h) if w == 0 || h == 0 => {
-            return Err(e602(decl.span, "target sides must be positive", "write a nonzero width and height"));
-        }
-        TargetExtent::View(scale) if !scale.is_finite() || scale <= 0.0 => {
-            return Err(e602(decl.span, "target scale must be finite and positive", "write `view` or `view * scale`"));
-        }
+        TargetExtent::Fixed(w, h) if w == 0 || h == 0 => return Err(e602(decl.span, "target sides must be positive", "write a nonzero width and height")),
+        TargetExtent::View(scale) if !scale.is_finite() || scale <= 0.0 => return Err(e602(decl.span, "target scale must be finite and positive", "write `view` or `view * scale`")),
         TargetExtent::Fixed(..) | TargetExtent::View(_) => {}
     }
-    let samples = match decl.samples {
-        1 => 1,
-        4 => 4,
-        _ => return Err(e602(decl.span, "unsupported target sample count", "use `msaa 1` or `msaa 4`")),
-    };
+    let samples = match decl.samples { 1 => 1, 4 => 4, _ => return Err(e602(decl.span, "unsupported target sample count", "use `msaa 1` or `msaa 4`")) };
     Ok(Target { format, extent: decl.extent, samples, persistent: decl.persistent, reset_on_cut: decl.reset_on_cut, ping_pong: decl.ping_pong })
 }
 
@@ -103,15 +95,10 @@ pub fn check(p: &Prog, types: &mut Vec<Ty>) -> Res<CheckedEffects> {
         ck.scopes = vec![HashMap::new()];
         let mut seen = HashSet::new();
         for field in *fields {
-            if !seen.insert(&field.name.name) {
-                return Err(e011(field.name.span, "duplicate struct column", "give each column a distinct name"));
-            }
+            if !seen.insert(&field.name.name) { return Err(e011(field.name.span, "duplicate struct column", "give each column a distinct name")); }
             let t = ck.resolve(&field.ty, true)?;
             if let Some(range) = &field.range { ck.range(range)?; }
-            if let Some(value) = &field.default {
-                let from = ck.expr(value)?;
-                ck.check_contextual(value, &from, &t)?;
-            }
+            if let Some(value) = &field.default { let from = ck.expr(value)?; ck.check_contextual(value, &from, &t)?; }
         }
     }
     for c in p.consts.values() {
@@ -122,16 +109,10 @@ pub fn check(p: &Prog, types: &mut Vec<Ty>) -> Res<CheckedEffects> {
         if let Some(ty) = &c.ty {
             let want = ck.resolve(ty, true)?;
             if c.comptime && let Ty::Struct(sname) = &want && let Some(&(_, fields)) = p.structs.get(sname.as_str()) {
-                if c.range.is_some() {
-                    return Err(e003(c.name.span, "grouped `param` struct cannot carry a scalar range",
-                        "put `in lo..hi` ranges on the struct's fields instead of the whole param"));
-                }
+                if c.range.is_some() { return Err(e003(c.name.span, "grouped `param` struct cannot carry a scalar range", "put `in lo..hi` ranges on the struct's fields instead of the whole param")); }
                 for field in fields {
                     let ft = ck.resolve(&field.ty, true)?;
-                    if !matches!(ft, Ty::F32 | Ty::VecN(2..=4)) {
-                        return Err(e003(field.ty.span(), format!("grouped `param` struct field `{}` has unsupported type `{ft}`", field.name.name),
-                            "use f, v2, v3/rgb, or v4 fields in a param struct"));
-                    }
+                    if !matches!(ft, Ty::F32 | Ty::VecN(2..=4)) { return Err(e003(field.ty.span(), format!("grouped `param` struct field `{}` has unsupported type `{ft}`", field.name.name), "use f, v2, v3/rgb, or v4 fields in a param struct")); }
                 }
             }
             ck.check_contextual(&c.value, &t, &want)?;
@@ -142,19 +123,11 @@ pub fn check(p: &Prog, types: &mut Vec<Ty>) -> Res<CheckedEffects> {
         ck.scopes = vec![HashMap::new()];
         let mut seen = HashSet::new();
         for (key, val) in &w.overrides {
-            if !seen.insert(&key.name) {
-                return Err(e011(key.span, format!("duplicate WGSL override `{}`", key.name), "specify each override once"));
-            }
+            if !seen.insert(&key.name) { return Err(e011(key.span, format!("duplicate WGSL override `{}`", key.name), "specify each override once")); }
             let t = ck.expr(val)?;
-            if !matches!(t, Ty::F32 | Ty::U32 | Ty::I32 | Ty::Bool | Ty::AbstractInt) {
-                return Err(e003(val.span, format!("WGSL override `{}` must be a scalar f, u, i or bool, found {t}", key.name),
-                    "pass a scalar stage-0 expression"));
-            }
-            if let Some(abi) = p.wgsl_abis.get(w.alias.name.as_str())
-                && !abi.overrides.iter().any(|o| o == &key.name)
-            {
-                return Err(e011(key.span, format!("unknown WGSL override `{}` in `{}`", key.name, w.path),
-                    "name an `override` constant declared in the imported WGSL module"));
+            if !matches!(t, Ty::F32 | Ty::U32 | Ty::I32 | Ty::Bool | Ty::AbstractInt) { return Err(e003(val.span, format!("WGSL override `{}` must be a scalar f, u, i or bool, found {t}", key.name), "pass a scalar stage-0 expression")); }
+            if let Some(abi) = p.wgsl_abis.get(w.alias.name.as_str()) && !abi.overrides.iter().any(|o| o == &key.name) {
+                return Err(e011(key.span, format!("unknown WGSL override `{}` in `{}`", key.name, w.path), "name an `override` constant declared in the imported WGSL module"));
             }
         }
     }
@@ -166,13 +139,11 @@ pub fn check(p: &Prog, types: &mut Vec<Ty>) -> Res<CheckedEffects> {
     for s in motion_schedule(p)? {
         let (Some(law), Some(k)) = (s.law, s.target) else { continue };
         if let Some((tier, first)) = tiers.insert(&k.name, (law.tier, law.f.name.span)) && tier != law.tier {
-            return Err(e504(law.f.name.span, "Det and NonDet laws share a row table", "schedule the NonDet laws on their own kind")
-                .note(first, "other tier scheduled here"));
+            return Err(e504(law.f.name.span, "Det and NonDet laws share a row table", "schedule the NonDet laws on their own kind").note(first, "other tier scheduled here"));
         }
         for f in &law.writes {
             if let Some(prev) = owners.insert((&k.name, &f.name), f.span) {
-                return Err(diag(Code::E502, f.span, format!("conflicting writes on {}.{}", k.name, f.name),
-                    "give one scheduled law ownership of this field").note(prev, "first writer declared here"));
+                return Err(diag(Code::E502, f.span, format!("conflicting writes on {}.{}", k.name, f.name), "give one scheduled law ownership of this field").note(prev, "first writer declared here"));
             }
         }
     }
@@ -183,43 +154,22 @@ pub fn check(p: &Prog, types: &mut Vec<Ty>) -> Res<CheckedEffects> {
         let mut calls = crate::references::References::default();
         for name in constants { calls.expr(&p.consts[name.as_str()].value, &[]); }
         for f in std::iter::once(root).chain(reachable) {
-            if f.refuses_unverified_raw() {
-                return Err(e504(f.name.span, "deterministic operation reaches unverified raw WGSL",
-                    "mark the law or kernel nondet, or write the operation in Loft"));
-            }
+            if f.refuses_unverified_raw() { return Err(e504(f.name.span, "deterministic operation reaches unverified raw WGSL", "mark the law or kernel nondet, or write the operation in Loft")); }
             calls.calls.extend(crate::references::References::function(f).calls);
         }
-        if let Some(call) = calls.calls.iter().find(|c| {
-            let Some((alias, member)) = c.name.split_once("::") else { return false };
-            if !p.wgsl_uses.contains_key(alias) { return false; }
-            let det_ok = p.wgsl_abis.get(alias)
-                .and_then(|abi| abi.functions.iter().find(|f| f.name == member))
-                .is_some_and(|f| f.profile.det
-                    && f.profile.purity != loft_ir::wgsl_abi::WgslPurity::SideEffecting
-                    && !f.profile.reads_frame_clock);
-            !det_ok
-        }) {
-            return Err(e504(call.span, format!("deterministic operation reaches non-deterministic or impure WGSL function `{}`", call.name),
-                "mark the law or kernel `nondet`, or call a pure deterministic WGSL helper"));
+        if let Some(call) = calls.calls.iter().find(|c| !wgsl_fn_is_det(p, &c.name, true, true)) {
+            return Err(e504(call.span, format!("deterministic operation reaches non-deterministic or impure WGSL function `{}`", call.name), "mark the law or kernel `nondet`, or call a pure deterministic WGSL helper"));
         }
-        if let Some(call) = calls.calls.into_iter().find(|c| !p.fns.contains_key(c.name.as_str())
-            && lookup(builtin_name(&c.name)).is_some_and(|spec| spec.motion_math == MotionClass::Unavailable))
-        {
+        if let Some(call) = calls.calls.into_iter().find(|c| !p.fns.contains_key(c.name.as_str()) && lookup(builtin_name(&c.name)).is_some_and(|spec| spec.motion_math == MotionClass::Unavailable)) {
             return Err(e504(call.span, "no deterministic motion implementation for this operation", "rewrite it using deterministic operations"));
         }
     }
     for k in p.kinds.values() {
         if let Some(trace) = k.query(QueryKind::Trace) {
             let deps = crate::references::proof_dependencies(p, trace);
-            if let Some(f) = deps.iter().find(|f| f.raw.is_some()) {
-                return Err(diag(Code::E211, f.name.span, "raw WGSL has no proven spatial Lipschitz bound",
-                    "write the trace term in Loft or move it to the material"));
-            }
-            if let Some(call) = std::iter::once(trace).chain(deps).flat_map(|f| crate::references::References::function(f).calls)
-                .find(|c| c.name.split_once("::").is_some_and(|(a, _)| p.wgsl_uses.contains_key(a)))
-            {
-                return Err(diag(Code::E211, call.span, "imported WGSL function has no proven spatial Lipschitz bound",
-                    "write the trace term in Loft or move it to the material"));
+            if let Some(f) = deps.iter().find(|f| f.raw.is_some()) { return Err(diag(Code::E211, f.name.span, "raw WGSL has no proven spatial Lipschitz bound", "write the trace term in Loft or move it to the material")); }
+            if let Some(call) = std::iter::once(trace).chain(deps).flat_map(|f| crate::references::References::function(f).calls).find(|c| c.name.split_once("::").is_some_and(|(a, _)| p.wgsl_uses.contains_key(a))) {
+                return Err(diag(Code::E211, call.span, "imported WGSL function has no proven spatial Lipschitz bound", "write the trace term in Loft or move it to the material"));
             }
         }
     }
@@ -231,14 +181,17 @@ pub fn check(p: &Prog, types: &mut Vec<Ty>) -> Res<CheckedEffects> {
     Ok(CheckedEffects { kernels: effects })
 }
 
+fn wgsl_fn_is_det(p: &Prog<'_>, name: &str, require_abi: bool, forbid_clock: bool) -> bool {
+    let Some((alias, member)) = name.split_once("::") else { return true };
+    if !p.wgsl_uses.contains_key(alias) { return true; }
+    let Some(f) = p.wgsl_abis.get(alias).and_then(|abi| abi.functions.iter().find(|f| f.name == member)) else { return !require_abi };
+    f.profile.det && f.profile.purity != loft_ir::wgsl_abi::WgslPurity::SideEffecting && (!forbid_clock || !f.profile.reads_frame_clock)
+}
+
 fn check_trigger(trigger: &ScheduleTrigger) -> Res<()> {
     if let ScheduleTrigger::Every { period, phase, .. } = trigger {
-        if let ExprKind::Num { value, float, .. } = &period.kind && (*float || *value < 1.0 || value.fract() != 0.0) {
-            return Err(e602(period.span, "`on every(N)` requires a positive integer period", "write e.g. `on every(4)`"));
-        }
-        if let Some(p) = phase && let ExprKind::Num { value, float, .. } = &p.kind && (*float || *value < 0.0 || value.fract() != 0.0) {
-            return Err(e602(p.span, "`on every(N, phase: K)` requires a nonnegative integer phase", "write e.g. `on every(4, phase: 1)`"));
-        }
+        if let ExprKind::Num { value, float, .. } = &period.kind && (*float || *value < 1.0 || value.fract() != 0.0) { return Err(e602(period.span, "`on every(N)` requires a positive integer period", "write e.g. `on every(4)`")); }
+        if let Some(p) = phase && let ExprKind::Num { value, float, .. } = &p.kind && (*float || *value < 0.0 || value.fract() != 0.0) { return Err(e602(p.span, "`on every(N, phase: K)` requires a nonnegative integer phase", "write e.g. `on every(4, phase: 1)`")); }
     }
     Ok(())
 }
@@ -248,56 +201,31 @@ fn check_pass_list(p: &Prog<'_>, passes: &[PassDecl]) -> Res<()> {
         if let Some(trig) = &pass.trigger { check_trigger(trig)?; }
         if let Some(rep) = &pass.repeat { check_pass_list(p, &rep.passes)?; }
         if let Some(fuse) = &pass.fuse {
-            if fuse.stmts.is_empty() {
-                return Err(diag(Code::E520, fuse.span, "empty `fuse` block", "add at least one `|>` stage statement"));
-            }
+            if fuse.stmts.is_empty() { return Err(diag(Code::E520, fuse.span, "empty `fuse` block", "add at least one `|>` stage statement")); }
             let mut seen_binds = HashSet::new();
             for (idx, stmt) in fuse.stmts.iter().enumerate() {
                 if let Some(bind) = &stmt.bind {
-                    if !seen_binds.insert(bind.name.as_str()) {
-                        return Err(e011(bind.span, format!("duplicate fuse binding `{}`", bind.name),
-                            "give each `let` binding in a fuse block a distinct name"));
-                    }
-                } else if idx + 1 < fuse.stmts.len() {
-                    return Err(diag(Code::E520, stmt.span, "intermediate fuse statement must bind a name",
-                        "write `let name = ...` for every statement before the final sink"));
-                }
-                if let FuseInput::Add(ids) = &stmt.input && ids.len() < 2 {
-                    return Err(diag(Code::E520, stmt.span, "additive fuse input needs at least two operands", "write `a + b`"));
-                }
+                    if !seen_binds.insert(bind.name.as_str()) { return Err(e011(bind.span, format!("duplicate fuse binding `{}`", bind.name), "give each `let` binding in a fuse block a distinct name")); }
+                } else if idx + 1 < fuse.stmts.len() { return Err(diag(Code::E520, stmt.span, "intermediate fuse statement must bind a name", "write `let name = ...` for every statement before the final sink")); }
+                if let FuseInput::Add(ids) = &stmt.input && ids.len() < 2 { return Err(diag(Code::E520, stmt.span, "additive fuse input needs at least two operands", "write `a + b`")); }
                 for stage in &stmt.stages {
-                    if pass.is_det()
-                        && let Some((alias, member)) = stage.callee.name.split_once("::")
-                        && p.wgsl_uses.contains_key(alias)
-                        && p.wgsl_abis.get(alias)
-                            .and_then(|abi| abi.functions.iter().find(|f| f.name == member))
-                            .is_some_and(|f| !f.profile.det || f.profile.purity == loft_ir::wgsl_abi::WgslPurity::SideEffecting)
-                    {
-                        return Err(e504(stage.callee.span,
-                            format!("deterministic fuse block invokes non-deterministic or impure WGSL stage `{member}`"),
-                            "mark the fuse block `nondet(...)` or call a pure deterministic stage"));
+                    if pass.is_det() && !wgsl_fn_is_det(p, &stage.callee.name, false, false) {
+                        let member = stage.callee.name.split_once("::").map_or(stage.callee.name.as_str(), |(_, m)| m);
+                        return Err(e504(stage.callee.span, format!("deterministic fuse block invokes non-deterministic or impure WGSL stage `{member}`"), "mark the fuse block `nondet(...)` or call a pure deterministic stage"));
                     }
                 }
             }
         }
         let Some(resources) = &pass.resources else { continue };
         let Some((last, head)) = resources.tiers.split_last() else { continue };
-        if !last.is_default {
-            return Err(diag(Code::E520, pass.label.span, format!("tiered pass `{}` must end with a mandatory portable `tier default {{ ... }}`", pass.label.name), "add a portable `tier default { ... }` block as the final tier"));
-        }
-        for tier in head {
-            if tier.is_default { return Err(diag(Code::E520, tier.span, "`tier default` must be the final fallback tier", "move `tier default { ... }` to the end of the pass")); }
-        }
+        if !last.is_default { return Err(diag(Code::E520, pass.label.span, format!("tiered pass `{}` must end with a mandatory portable `tier default {{ ... }}`", pass.label.name), "add a portable `tier default { ... }` block as the final tier")); }
+        for tier in head { if tier.is_default { return Err(diag(Code::E520, tier.span, "`tier default` must be the final fallback tier", "move `tier default { ... }` to the end of the pass")); } }
         for tier in &resources.tiers {
             if tier.is_default && !tier.requires.is_portable() {
-                return Err(e504(tier.span, format!("`tier default` in pass `{}` must be portable (features = empty, shmem <= {} B, storage_binding <= {} B)",
-                    pass.label.name, loft_ir::execution::PORTABLE_MAX_WORKGROUP_STORAGE, loft_ir::execution::PORTABLE_MAX_STORAGE_BINDING),
-                    "move hardware features or elevated limits into an earlier `tier requires(...)` block"));
+                return Err(e504(tier.span, format!("`tier default` in pass `{}` must be portable (features = empty, shmem <= {} B, storage_binding <= {} B)", pass.label.name, loft_ir::execution::PORTABLE_MAX_WORKGROUP_STORAGE, loft_ir::execution::PORTABLE_MAX_STORAGE_BINDING), "move hardware features or elevated limits into an earlier `tier requires(...)` block"));
             }
             if pass.is_det() && tier.requires.gpu_features().requires_nondet() {
-                return Err(e504(tier.span, format!("deterministic pass `{}` cannot require non-deterministic hardware features ({:?})",
-                    pass.label.name, tier.requires.gpu_features().nondet_subset()),
-                    "mark the pass `nondet(...)` with an explicit tolerance contract, or remove f16/coop_matrix/float32_atomics/ray_query from this tier"));
+                return Err(e504(tier.span, format!("deterministic pass `{}` cannot require non-deterministic hardware features ({:?})", pass.label.name, tier.requires.gpu_features().nondet_subset()), "mark the pass `nondet(...)` with an explicit tolerance contract, or remove f16/coop_matrix/float32_atomics/ray_query from this tier"));
             }
         }
     }
@@ -609,22 +537,13 @@ impl<'p, 'a> Ck<'p, 'a> {
         self.comptime = true;
         self.scopes = vec![HashMap::new()];
         let vt = self.resolve(&sc.var_ty, true)?;
-        if vt != Ty::F32 {
-            return Err(e003(sc.var_ty.span(), "a scan runs over an f32 parameter", "write `t: f32 in lo..hi`"));
-        }
-        for e in [&sc.lo, &sc.hi] {
-            let t = self.expr(e)?;
-            self.assignable(&t, &Ty::F32, e.span)?;
-        }
+        if vt != Ty::F32 { return Err(e003(sc.var_ty.span(), "a scan runs over an f32 parameter", "write `t: f32 in lo..hi`")); }
+        for e in [&sc.lo, &sc.hi] { let t = self.expr(e)?; self.assignable(&t, &Ty::F32, e.span)?; }
         let st = self.expr(&sc.steps)?;
-        if !matches!(sc.steps.kind, ExprKind::Num { .. }) || !matches!(st, Ty::U32 | Ty::AbstractInt) {
-            return Err(e003(sc.steps.span, "a scan's step count is a literal", "write `steps: 256u`"));
-        }
+        if !matches!(sc.steps.kind, ExprKind::Num { .. }) || !matches!(st, Ty::U32 | Ty::AbstractInt) { return Err(e003(sc.steps.span, "a scan's step count is a literal", "write `steps: 256u`")); }
         self.bind_val(&sc.var, vt.clone());
         let elem = self.expr(&sc.init)?;
-        if !matches!(elem, Ty::Frame(_)) {
-            return Err(e405(sc.init.span, "Phase 1 scans produce `Frame[S]` tables", "write `-> Table[Frame[S]]`"));
-        }
+        if !matches!(elem, Ty::Frame(_)) { return Err(e405(sc.init.span, "Phase 1 scans produce `Frame[S]` tables", "write `-> Table[Frame[S]]`")); }
         self.scopes.push(HashMap::new());
         self.bind_val(&sc.prev, elem.clone());
         self.bind_val(&sc.at, vt);
@@ -644,48 +563,18 @@ impl<'p, 'a> Ck<'p, 'a> {
     }
 
     fn fits_contextual(&self, e: &Expr, from: &Ty, to: &Ty) -> bool {
-        if self.assignable(from, to, e.span).is_ok() { return true; }
-        if matches!(from, Ty::VecN(3)) && matches!(to, Ty::Geo(_, s) if !matches!(s, Space::Var(_)))
-            && (matches!(&e.kind, ExprKind::Ctor { ty: TyExpr::Name(n), .. } if n.name == "vec3f") || is_bracket_ctor(e))
-        {
-            return true;
-        }
-        if let Ty::Array(elem_ty, count) = to
-            && let ExprKind::Ctor { ty: TyExpr::Array(el, _, _), args } = &e.kind
-            && matches!(el.as_ref(), TyExpr::Name(n) if n.name == BRACKET_ARRAY)
-            && args.len() == *count as usize
-        {
-            return args.iter().all(|a| {
-                let a_ty = self.types.get(a.value.id as usize).unwrap_or(&Ty::Void);
-                self.fits_contextual(&a.value, a_ty, elem_ty)
-            });
-        }
-        false
+        if self.assignable(from, to, e.span).is_ok() || is_vec3_to_geo(e, from, to) { return true; }
+        bracket_array_args(e, to).is_some_and(|(elem, args)| args.iter().all(|a| self.fits_contextual(&a.value, self.types.get(a.value.id as usize).unwrap_or(&Ty::Void), elem)))
     }
 
     fn contextual(&mut self, e: &Expr, from: &Ty, to: &Ty) -> bool {
-        if matches!(from, Ty::VecN(3)) && matches!(to, Ty::Geo(_, s) if !matches!(s, Space::Var(_)))
-            && (matches!(&e.kind, ExprKind::Ctor { ty: TyExpr::Name(n), .. } if n.name == "vec3f") || is_bracket_ctor(e))
-        {
-            self.set(e, to.clone());
-            return true;
-        }
-        if let Ty::Array(elem_ty, count) = to
-            && let ExprKind::Ctor { ty: TyExpr::Array(el, _, _), args } = &e.kind
-            && matches!(el.as_ref(), TyExpr::Name(n) if n.name == BRACKET_ARRAY)
-            && args.len() == *count as usize
-            && self.fits_contextual(e, from, to)
-        {
+        if is_vec3_to_geo(e, from, to) { self.set(e, to.clone()); return true; }
+        if let Some((elem_ty, args)) = bracket_array_args(e, to) && self.fits_contextual(e, from, to) {
             for a in args {
                 let a_ty = self.types.get(a.value.id as usize).cloned().unwrap_or(Ty::Void);
-                if matches!(elem_ty.as_ref(), Ty::F32 | Ty::I32 | Ty::U32) {
-                    self.coerce_match_int(&a.value, elem_ty);
-                }
-                if a_ty == Ty::AbstractInt && matches!(elem_ty.as_ref(), Ty::F32 | Ty::I32 | Ty::U32) {
-                    self.set(&a.value, (**elem_ty).clone());
-                } else {
-                    let _ = self.contextual(&a.value, &a_ty, elem_ty);
-                }
+                if matches!(elem_ty, Ty::F32 | Ty::I32 | Ty::U32) { self.coerce_match_int(&a.value, elem_ty); }
+                if a_ty == Ty::AbstractInt && matches!(elem_ty, Ty::F32 | Ty::I32 | Ty::U32) { self.set(&a.value, elem_ty.clone()); }
+                else { let _ = self.contextual(&a.value, &a_ty, elem_ty); }
             }
             self.set(e, to.clone());
             return true;
@@ -730,24 +619,13 @@ impl<'p, 'a> Ck<'p, 'a> {
     pub fn func(&mut self, f: &FnDecl, kind: Option<&str>) -> Res<()> {
         self.comptime = f.comptime;
         self.stage = f.shader_stage()?;
-        if self.stage.is_some() && (f.comptime || kind.is_some() || self.kernel.is_some() || self.ownership.is_some()) {
-            return Err(e003(f.name.span, "shader stage attributes require a top-level shader function",
-                "declare an ordinary top-level fn with one stage attribute"));
-        }
+        if self.stage.is_some() && (f.comptime || kind.is_some() || self.kernel.is_some() || self.ownership.is_some()) { return Err(e003(f.name.span, "shader stage attributes require a top-level shader function", "declare an ordinary top-level fn with one stage attribute")); }
         let compute = matches!(self.stage, Some(ShaderStage::Compute(_)));
-        if compute && let Some(ret) = &f.ret {
-            return Err(e003(ret.span(), "a compute entry must return void", "omit the return type"));
-        }
-        if let Some(h) = &mut self.hints {
-            h.current = (f.ret.is_none() && !compute).then(|| f.name.name.clone());
-        }
+        if compute && let Some(ret) = &f.ret { return Err(e003(ret.span(), "a compute entry must return void", "omit the return type")); }
+        if let Some(h) = &mut self.hints { h.current = (f.ret.is_none() && !compute).then(|| f.name.name.clone()); }
         self.scopes = vec![HashMap::new()];
         self.sig_vars.clear();
-        for t in f.params.iter().filter_map(|p| p.ty.as_ref()).chain(f.ret.as_ref()) {
-            if let TyExpr::Geo(_, s) | TyExpr::Field(s) | TyExpr::Frame(s) = t && s.var {
-                self.sig_vars.push(s.name.clone());
-            }
-        }
+        for t in f.params.iter().filter_map(|p| p.ty.as_ref()).chain(f.ret.as_ref()) { if let TyExpr::Geo(_, s) | TyExpr::Field(s) | TyExpr::Frame(s) = t && s.var { self.sig_vars.push(s.name.clone()); } }
         // Defaults have the lexical scope of the declaration, before any parameter is bound.
         for prm in &f.params {
             if let Some(default) = &prm.default {
@@ -775,18 +653,13 @@ impl<'p, 'a> Ck<'p, 'a> {
         self.block(&f.body)?;
         if self.ret != Ty::Void && f.raw.is_none() && !always_returns(&f.body) {
             let what = if kind.is_some() { format!("`{}(...)`", f.name.name) } else { format!("fn `{}`", f.name.name) };
-            return Err(e003(f.name.span, format!("{what} can end without returning its value"),
-                "end the body with the value itself, e.g. `d` after the last `d = ...`"));
+            return Err(e003(f.name.span, format!("{what} can end without returning its value"), "end the body with the value itself, e.g. `d` after the last `d = ...`"));
         }
         Ok(())
     }
 
     pub(crate) fn kernel(&mut self, k: &'a KernelDecl) -> Res<BTreeMap<String, Determinism>> {
-        for p in &k.f.params {
-            if let Some(t) = &p.ty {
-                self.resolve(t, true)?;
-            }
-        }
+        for p in &k.f.params { if let Some(t) = &p.ty { self.resolve(t, true)?; } }
         self.kernel = Some(k);
         self.atomic_writes.clear();
         let result = self.func(&k.f, None);
@@ -801,29 +674,18 @@ impl<'p, 'a> Ck<'p, 'a> {
 
     pub(crate) fn motion(&mut self, f: &FnDecl, writes: Option<&[Ident]>) -> Res<()> {
         let mut checked = f.clone();
-        let Some(first) = checked.params.first() else {
-            return Err(e003(f.name.span, "a law or check needs its target row", "give the first parameter its kind type"));
-        };
-        let Some(TyExpr::Name(k)) = &first.ty else {
-            return Err(e003(first.name.span, "missing target kind", "annotate the first parameter with its kind"));
-        };
+        let Some(first) = checked.params.first() else { return Err(e003(f.name.span, "a law or check needs its target row", "give the first parameter its kind type")); };
+        let Some(TyExpr::Name(k)) = &first.ty else { return Err(e003(first.name.span, "missing target kind", "annotate the first parameter with its kind")); };
         let kind = self.p.kinds.get(k.name.as_str()).ok_or_else(|| e011(k.span, "unknown target kind", "declare this kind first"))?;
         for field in writes.into_iter().flatten() {
-            if !kind.row.iter().any(|f| f.name.name == field.name) {
-                return Err(diag(Code::E501, field.span, "writes names an unknown column", "use a field of the target kind"));
-            }
+            if !kind.row.iter().any(|f| f.name.name == field.name) { return Err(diag(Code::E501, field.span, "writes names an unknown column", "use a field of the target kind")); }
             // The GPU modules fold a kind parameter to the value its rows were emitted with.
-            if kind.params.iter().any(|prm| prm.name.name == field.name) {
-                return Err(diag(Code::E501, field.span, format!("`{}` is a kind parameter, fixed when the row is emitted", field.name),
-                    "move it into the kind's column list to change it at run time"));
-            }
+            if kind.params.iter().any(|prm| prm.name.name == field.name) { return Err(diag(Code::E501, field.span, format!("`{}` is a kind parameter, fixed when the row is emitted", field.name), "move it into the kind's column list to change it at run time")); }
         }
         self.ownership = writes.map(|w| (first.name.name.clone(), w.iter().map(|i| i.name.clone()).collect()));
         for p in checked.params.iter_mut().skip(1) {
             if p.name.name == "dt" && p.ty.is_none() { p.ty = Some(TyExpr::Name(Ident { name: "f32".into(), span: p.name.span })); }
-            if matches!(&p.ty, Some(TyExpr::Name(n)) if self.p.kinds.contains_key(n.name.as_str())) {
-                return Err(diag(Code::E108, p.name.span, "read-only rows require a table parameter", "write [Kind] instead of Kind"));
-            }
+            if matches!(&p.ty, Some(TyExpr::Name(n)) if self.p.kinds.contains_key(n.name.as_str())) { return Err(diag(Code::E108, p.name.span, "read-only rows require a table parameter", "write [Kind] instead of Kind")); }
         }
         if writes.is_none() { checked.ret = Some(TyExpr::Name(Ident { name: "Verdict".into(), span: f.name.span })); }
         let result = self.func(&checked, None);
@@ -888,10 +750,7 @@ impl<'p, 'a> Ck<'p, 'a> {
                     format!("move `{}: {t}` into the kind’s column list so all instances share one compiled kind", prm.name.name))),
             };
             variants = variants.saturating_mul(n);
-            if variants > VARIANT_BUDGET {
-                return Err(diag(Code::E402, prm.span, format!("kind variant budget exceeded ({variants} > max {VARIANT_BUDGET})"),
-                    format!("move `{}` into the row; each variant is a separate shader module", prm.name.name)));
-            }
+            if variants > VARIANT_BUDGET { return Err(diag(Code::E402, prm.span, format!("kind variant budget exceeded ({variants} > max {VARIANT_BUDGET})"), format!("move `{}` into the row; each variant is a separate shader module", prm.name.name))); }
         }
         Ok(())
     }
@@ -905,13 +764,8 @@ impl<'p, 'a> Ck<'p, 'a> {
                 if !num(&t) { return Err(e003(f.name.span, "range on a non-scalar row field", "refine a numeric column")); }
                 self.range(r)?;
             }
-            if let Some(e) = &f.default {
-                let from = self.expr(e)?;
-                self.check_assign(e, &from, &t)?;
-            }
-            if t.words().is_none() {
-                return Err(e003(f.ty.span(), format!("`{t}` cannot be stored in a row"), "use a scalar, vector, point or Xform"));
-            }
+            if let Some(e) = &f.default { let from = self.expr(e)?; self.check_assign(e, &from, &t)?; }
+            if t.words().is_none() { return Err(e003(f.ty.span(), format!("`{t}` cannot be stored in a row"), "use a scalar, vector, point or Xform")); }
         }
         let surface = k.query(QueryKind::Surface).is_some();
         let mut world: Option<(Space, Span)> = None;
@@ -1041,12 +895,8 @@ impl<'p, 'a> Ck<'p, 'a> {
                 let ExprKind::Name(n) = &target.kind else {
                     return Err(e003(target.span, "assignment needs a mutable local", "assign the whole variable or a mutable array element"));
                 };
-                let Some(l) = self.lookup(n).cloned() else {
-                    return Err(e011(target.span, format!("unknown name `{n}`"), "declare it with `var`"));
-                };
-                if !l.mutable {
-                    return Err(e003(target.span, format!("`{n}` is a `let`"), format!("declare it with `var {n}`")).note(l.span, "declared here"));
-                }
+                let Some(l) = self.lookup(n).cloned() else { return Err(e011(target.span, format!("unknown name `{n}`"), "declare it with `var`")); };
+                if !l.mutable { return Err(e003(target.span, format!("`{n}` is a `let`"), format!("declare it with `var {n}`")).note(l.span, "declared here")); }
                 self.set(target, l.ty.clone());
                 let t = self.expr(value)?;
                 self.check_contextual(value, &t, &l.ty)?;
@@ -1113,20 +963,13 @@ impl<'p, 'a> Ck<'p, 'a> {
             }
             Stmt::ImportTable { kind, index, span, .. } => {
                 if !self.comptime { return Err(e404(*span, "import_table appends a row at stage 0", "import inside a build block")); }
-                if !self.p.kinds.contains_key(kind.name.as_str()) {
-                    return Err(e011(kind.span, format!("unknown kind {}", kind.name), "declare the kind"));
-                }
+                if !self.p.kinds.contains_key(kind.name.as_str()) { return Err(e011(kind.span, format!("unknown kind {}", kind.name), "declare the kind")); }
                 let ty = self.expr(index)?;
                 self.check_assign(index, &ty, &Ty::U32)?;
             }
             Stmt::Emit { kind, fields, span, bind } => {
-                if !self.comptime {
-                    return Err(e404(*span, "`emit` appends a row at stage 0 and runs only inside a `comptime fn`",
-                        "call a `comptime fn` from the schedule's rows pass and emit there"));
-                }
-                let Some(k) = self.p.kinds.get(kind.name.as_str()) else {
-                    return Err(e011(kind.span, format!("unknown kind `{}`", kind.name), "declare the kind"));
-                };
+                if !self.comptime { return Err(e404(*span, "`emit` appends a row at stage 0 and runs only inside a `comptime fn`", "call a `comptime fn` from the schedule's rows pass and emit there")); }
+                let Some(k) = self.p.kinds.get(kind.name.as_str()) else { return Err(e011(kind.span, format!("unknown kind `{}`", kind.name), "declare the kind")); };
                 let mut supplied = HashSet::new();
                 for (f, e) in fields {
                     if f.is_spread() {
@@ -1139,20 +982,14 @@ impl<'p, 'a> Ck<'p, 'a> {
                         }
                         continue;
                     }
-                    if !supplied.insert(f.name.as_str()) {
-                        return Err(e602(f.span, "row field supplied twice", "keep one value for this field"));
-                    }
-                    let Some(rf) = k.row.iter().find(|r| r.name.name == f.name) else {
-                        return Err(e602(f.span, format!("`{}` has no row field `{}`", kind.name, f.name),
-                            format!("fields are: {}", k.row.iter().map(|r| r.name.name.as_str()).collect::<Vec<_>>().join(", "))));
-                    };
+                    if !supplied.insert(f.name.as_str()) { return Err(e602(f.span, "row field supplied twice", "keep one value for this field")); }
+                    let Some(rf) = k.row.iter().find(|r| r.name.name == f.name) else { return Err(e602(f.span, format!("`{}` has no row field `{}`", kind.name, f.name), format!("fields are: {}", k.row.iter().map(|r| r.name.name.as_str()).collect::<Vec<_>>().join(", ")))); };
                     let (want, t) = (self.resolve(&rf.ty, true)?, self.expr(e)?);
                     self.check_contextual(e, &t, &want)?;
                 }
                 if let Some(n) = bind { self.bind_val(n, Ty::Id(kind.name.clone())); }
                 if let Some(missing) = k.row.iter().find(|r| r.default.is_none() && !supplied.contains(r.name.name.as_str())) {
-                    return Err(e602(*span, format!("row of `{}` misses `{}`", kind.name, missing.name.name),
-                        format!("give every field a value; add `{}: ...`", missing.name.name)));
+                    return Err(e602(*span, format!("row of `{}` misses `{}`", kind.name, missing.name.name), format!("give every field a value; add `{}: ...`", missing.name.name)));
                 }
             }
             Stmt::Expr(e) => { self.expr(e)?; }
@@ -1194,17 +1031,13 @@ impl<'p, 'a> Ck<'p, 'a> {
                 "rot_x" | "rot_y" | "rot_z" => &[Ty::F32],
                 other => return Err(e011(op.span, format!("`{other}` is not a map stage"), format!("Phase 0 map stages: {}", MAP_OPS.join(", ")))),
             };
-            if args.len() != want.len() {
-                return Err(e003(op.span, format!("`{}` takes {} argument(s)", op.name, want.len()), "match the stage's arguments"));
-            }
+            if args.len() != want.len() { return Err(e003(op.span, format!("`{}` takes {} argument(s)", op.name, want.len()), "match the stage's arguments")); }
             for (a, w) in args.iter().zip(want) {
                 let t = self.expr(a)?;
                 if !matches!((op.name.as_str(), &t), ("translate", Ty::VecN(3))) { self.assignable(&t, w, a.span)?; }
             }
         }
-        if mirrors > 1 {
-            return Err(e405(name.span, "Phase 0 maps carry one mirror (a scalar `.cell`)", "split into two maps, one mirror each"));
-        }
+        if mirrors > 1 { return Err(e405(name.span, "Phase 0 maps carry one mirror (a scalar `.cell`)", "split into two maps, one mirror each")); }
         self.fresh += 1;
         let ty = Ty::Geo(Geo::Pt, Space::Fresh(name.name.clone(), self.fresh));
         self.bind(&name.name, Local { ty, mutable: false, map: Some((parent, mirrors == 1)), span: name.span });
@@ -1237,13 +1070,10 @@ impl<'p, 'a> Ck<'p, 'a> {
                     return Err(diag(Code::E307, function.span, format!("cannot differentiate imported WGSL function `{member}`"),
                         "differentiate a smooth Loft function or supply an explicit analytical derivative"));
                 }
-                let f = self.p.fns.get(function.name.as_str())
-                    .ok_or_else(|| e011(function.span, "unknown differentiated function", "name a declared function"))?;
+                let f = self.p.fns.get(function.name.as_str()).ok_or_else(|| e011(function.span, "unknown differentiated function", "name a declared function"))?;
                 let param = if parameter.name.is_empty() { f.params.first() } else { f.params.iter().find(|p| p.name.name == parameter.name) }
                     .ok_or_else(|| e011(parameter.span, "unknown differentiated parameter", "name a parameter of this function"))?;
-                if param.ty.as_ref().map(|ty| self.resolve(ty, true)).transpose()? != Some(Ty::F32) {
-                    return Err(e003(param.name.span, "finite differences require a scalar floating parameter", "differentiate with respect to an f parameter"));
-                }
+                if param.ty.as_ref().map(|ty| self.resolve(ty, true)).transpose()? != Some(Ty::F32) { return Err(e003(param.name.span, "finite differences require a scalar floating parameter", "differentiate with respect to an f parameter")); }
                 match self.call(function, args, e.span)? {
                     Ty::Geo(Geo::Pt | Geo::Dir | Geo::Norm, space) => Ok(Ty::Geo(Geo::Vec, space)),
                     t @ (Ty::F32 | Ty::VecN(_) | Ty::Geo(Geo::Vec, _)) => Ok(t),
@@ -1419,13 +1249,8 @@ impl<'p, 'a> Ck<'p, 'a> {
                     };
                 }
                 if let Ty::Array(elem_ty, count) = &target {
-                    if args.len() != *count as usize {
-                        return Err(e003(e.span, format!("expected {count} array element(s), got {}", args.len()),
-                            "match the declared array length"));
-                    }
-                    for (arg, actual) in args.iter().zip(&ts) {
-                        self.check_contextual(&arg.value, actual, elem_ty)?;
-                    }
+                    if args.len() != *count as usize { return Err(e003(e.span, format!("expected {count} array element(s), got {}", args.len()), "match the declared array length")); }
+                    for (arg, actual) in args.iter().zip(&ts) { self.check_contextual(&arg.value, actual, elem_ty)?; }
                     return Ok(target);
                 }
                 let n = match &target {
@@ -1545,20 +1370,10 @@ impl<'p, 'a> Ck<'p, 'a> {
             return Ok(Ty::Struct(callee.name.clone()));
         }
         let function = self.p.fns.get(callee.name.as_str()).copied();
-        if let Some(f) = function && f.shader_stage()?.is_some() {
-            return Err(e003(callee.span, "a shader entry must be launched by a pass", "move shared code into an ordinary fn")
-                .note(f.name.span, "shader entry declared here"));
-        }
+        if let Some(f) = function && f.shader_stage()?.is_some() { return Err(e003(callee.span, "a shader entry must be launched by a pass", "move shared code into an ordinary fn").note(f.name.span, "shader entry declared here")); }
         let label = args.iter().find_map(|a| a.name.as_ref());
-        if let Some(spread) = args.iter().find(|arg| arg.is_spread())
-            && !function.is_some_and(|f| f.comptime || self.comptime)
-        {
-            return Err(e003(spread.value.span, "record spreads require a user function call in build code",
-                "move the call into a build block or pass its arguments by position"));
-        }
-        if let Some(a) = label && !function.is_some_and(|f| !f.attrs.iter().any(|a| a.name.name == "lobe")) {
-            return Err(e405(a.span, "this function takes positional arguments", "pass by position, or use named arguments in a user function call"));
-        }
+        if let Some(spread) = args.iter().find(|arg| arg.is_spread()) && !function.is_some_and(|f| f.comptime || self.comptime) { return Err(e003(spread.value.span, "record spreads require a user function call in build code", "move the call into a build block or pass its arguments by position")); }
+        if let Some(a) = label && !function.is_some_and(|f| !f.attrs.iter().any(|a| a.name.name == "lobe")) { return Err(e405(a.span, "this function takes positional arguments", "pass by position, or use named arguments in a user function call")); }
         let spec = lookup(builtin_name(&callee.name)).filter(|_| function.is_none() || label.is_none());
         if let Some(spec) = spec.filter(|s| s.sig == SigRule::Poly(PolyRule::TextureSample)) && function.is_none() {
             builtin_arity(spec, args.len(), span)?;
@@ -1642,28 +1457,14 @@ impl<'p, 'a> Ck<'p, 'a> {
             return self.call_user(f, callee, args, &ts, label.is_some(), span);
         }
         if let Some((alias, member)) = callee.name.split_once("::") && self.p.wgsl_uses.contains_key(alias) {
-            if self.comptime {
-                return Err(e403(callee.span, format!("WGSL function `{member}` is GPU-only and cannot run in build / CPU evaluation"),
-                    "call it from a GPU fn, material, or pass instead"));
-            }
-            let Some(abi) = self.p.wgsl_abis.get(alias) else {
-                return Err(diag(Code::E701, callee.span, format!("WGSL module for `{member}` has no reflected ABI for direct Loft calls"),
-                    "invoke WGSL entry points via `dispatch`/`draw` or supply reflected WGSL ABIs"));
-            };
+            if self.comptime { return Err(e403(callee.span, format!("WGSL function `{member}` is GPU-only and cannot run in build / CPU evaluation"), "call it from a GPU fn, material, or pass instead")); }
+            let Some(abi) = self.p.wgsl_abis.get(alias) else { return Err(diag(Code::E701, callee.span, format!("WGSL module for `{member}` has no reflected ABI for direct Loft calls"), "invoke WGSL entry points via `dispatch`/`draw` or supply reflected WGSL ABIs")); };
             if let Some(sig) = abi.functions.iter().find(|f| f.name == member) {
-                if ts.len() != sig.params.len() {
-                    return Err(e003(span, format!("WGSL function `{member}` takes {} argument(s), got {}", sig.params.len(), ts.len()), "match the WGSL signature"));
-                }
-                for ((arg, actual), (_, want_w)) in args.iter().zip(&ts).zip(&sig.params) {
-                    let want = wgsl_scalar_to_ty(want_w);
-                    self.check_assign(&arg.value, actual, &want)?;
-                }
+                if ts.len() != sig.params.len() { return Err(e003(span, format!("WGSL function `{member}` takes {} argument(s), got {}", sig.params.len(), ts.len()), "match the WGSL signature")); }
+                for ((arg, actual), (_, want_w)) in args.iter().zip(&ts).zip(&sig.params) { let want = wgsl_scalar_to_ty(want_w); self.check_assign(&arg.value, actual, &want)?; }
                 return Ok(sig.ret.as_ref().map_or(Ty::Void, wgsl_scalar_to_ty));
             }
-            if let Some((_, reason)) = abi.skipped_functions.iter().find(|(n, _)| n == member) {
-                return Err(diag(Code::E701, callee.span, format!("WGSL function `{member}` cannot be called from Loft: {reason}"),
-                    "wrap it in a WGSL helper using Tier-1 types (f32, u32, i32, bool, vec2f, vec3f, vec4f)"));
-            }
+            if let Some((_, reason)) = abi.skipped_functions.iter().find(|(n, _)| n == member) { return Err(diag(Code::E701, callee.span, format!("WGSL function `{member}` cannot be called from Loft: {reason}"), "wrap it in a WGSL helper using Tier-1 types (f32, u32, i32, bool, vec2f, vec3f, vec4f)")); }
             return Err(e011(callee.span, format!("unknown WGSL function `{member}`"), "check the function name exported by the `.wgsl` file"));
         }
         if let Some(world) = crate::world::WorldCall::resolve(&callee.name, &ts, span)? {
@@ -1696,17 +1497,10 @@ impl<'p, 'a> Ck<'p, 'a> {
                         ArgShape::Reason => unreachable!("named builtin operands are checked before value operands"),
                     };
                     self.assignable(actual, &expected, arg.value.span)?;
-                    if (*shape == ArgShape::U32 && *actual == Ty::AbstractInt) || (spec.id == Builtin::MixBsdf && *shape == ArgShape::Float) {
-                        self.set(&arg.value, expected);
-                    } else if *shape == ArgShape::Float {
-                        self.coerce_match_int(&arg.value, &Ty::F32);
-                    }
+                    if (*shape == ArgShape::U32 && *actual == Ty::AbstractInt) || (spec.id == Builtin::MixBsdf && *shape == ArgShape::Float) { self.set(&arg.value, expected); }
+                    else if *shape == ArgShape::Float { self.coerce_match_int(&arg.value, &Ty::F32); }
                 }
-                Ok(match result {
-                    RetShape::Bool => Ty::Bool, RetShape::F32 => Ty::F32, RetShape::I32 => Ty::I32, RetShape::U32 => Ty::U32,
-                    RetShape::Vec2 => Ty::VecN(2), RetShape::Vec3 => Ty::VecN(3), RetShape::Vec4 => Ty::VecN(4),
-                    RetShape::Verdict => Ty::Verdict, RetShape::Bsdf => Ty::Bsdf,
-                })
+                Ok(match result { RetShape::Bool => Ty::Bool, RetShape::F32 => Ty::F32, RetShape::I32 => Ty::I32, RetShape::U32 => Ty::U32, RetShape::Vec2 => Ty::VecN(2), RetShape::Vec3 => Ty::VecN(3), RetShape::Vec4 => Ty::VecN(4), RetShape::Verdict => Ty::Verdict, RetShape::Bsdf => Ty::Bsdf })
             }
             SigRule::Poly(rule) => {
                 let result = builtin_poly(spec.name, rule, &ts, &sp, span)?;
@@ -1725,13 +1519,8 @@ impl<'p, 'a> Ck<'p, 'a> {
     }
 
     fn call_user(&mut self, f: &'a FnDecl, callee: &Ident, args: &[Arg], ts: &[Ty], has_label: bool, span: Span) -> Res<Ty> {
-        if self.comptime && let Some(read) = runtime_read(self.p, crate::references::References::function(f)) {
-            return Err(stage_error(callee.span, read));
-        }
-        if f.comptime && !self.comptime {
-            return Err(e403(callee.span, format!("GPU code calls the stage-0 fn `{}`", callee.name),
-                "call it from a `build` block, or declare it as a regular `fn`").note(f.name.span, "declared `build fn` here"));
-        }
+        if self.comptime && let Some(read) = runtime_read(self.p, crate::references::References::function(f)) { return Err(stage_error(callee.span, read)); }
+        if f.comptime && !self.comptime { return Err(e403(callee.span, format!("GPU code calls the stage-0 fn `{}`", callee.name), "call it from a `build` block, or declare it as a regular `fn`").note(f.name.span, "declared `build fn` here")); }
         let has_default = f.params.iter().any(|p| p.default.is_some());
         let operands: Vec<_> = if f.comptime || has_label || (has_default && args.len() < f.params.len()) {
             bind_arguments(ParameterList::Function(f), args, span, |i| struct_fields(self.p, &ts[i], args[i].value.span))?
@@ -1739,14 +1528,9 @@ impl<'p, 'a> Ck<'p, 'a> {
         } else {
             args.iter().zip(ts).map(|(arg, t)| (arg.value.span, Some(&arg.value), t.clone())).collect()
         };
-        if f.params.len() != operands.len() {
-            return Err(e003(span, format!("`{}` takes {} argument(s), got {}", callee.name, f.params.len(), ts.len()), "match the signature")
-                .note(f.name.span, "declared here"));
-        }
+        if f.params.len() != operands.len() { return Err(e003(span, format!("`{}` takes {} argument(s), got {}", callee.name, f.params.len(), ts.len()), "match the signature").note(f.name.span, "declared here")); }
         if f.params.iter().any(|p| p.ty.is_none()) {
-            if let Some(h) = &mut self.hints {
-                h.args.entry(f.name.name.clone()).or_insert_with(|| operands.iter().map(|(_, _, t)| t.clone()).collect());
-            }
+            if let Some(h) = &mut self.hints { h.args.entry(f.name.name.clone()).or_insert_with(|| operands.iter().map(|(_, _, t)| t.clone()).collect()); }
             return Err(e003(f.name.span, "parameter type has not been inferred", "annotate the parameter or call the helper with a typed argument"));
         }
         let (mut vars, mut loose) = (HashMap::new(), vec![]);
@@ -1831,17 +1615,13 @@ impl<'p, 'a> Ck<'p, 'a> {
             SUBGROUP_ADD => {
                 self.require(KernelCapability::Subgroups, span)?;
                 if let [t @ (Ty::F32 | Ty::U32 | Ty::I32)] = ts {
-                    if *t == Ty::F32 && self.kernel.unwrap().tier.is_det() {
-                        return Err(e504(span, "floating subgroup reduction requires NonDet", "tag the kernel nondet or reduce integer contributions"));
-                    }
+                    if *t == Ty::F32 && self.kernel.unwrap().tier.is_det() { return Err(e504(span, "floating subgroup reduction requires NonDet", "tag the kernel nondet or reduce integer contributions")); }
                     return Ok(Some(t.clone()));
                 }
                 Err(e003(span, "subgroup_add takes one numeric scalar", "pass an f, i or u value"))
             }
             WITH_NORMAL => {
-                let [normal, bsdf] = ts else {
-                    return Err(e003(span, "with_normal takes a normal and a Bsdf", "write with_normal(n2, bsdf)"));
-                };
+                let [normal, bsdf] = ts else { return Err(e003(span, "with_normal takes a normal and a Bsdf", "write with_normal(n2, bsdf)")); };
                 self.assignable(normal, &Ty::VecN(3), sp[0])?;
                 self.assignable(bsdf, &Ty::Bsdf, sp[1])?;
                 Ok(Some(Ty::Bsdf))
@@ -1868,9 +1648,7 @@ impl<'p, 'a> Ck<'p, 'a> {
             Sky { direction } => { self.assignable(&direction, &dir, span)?; self.resolve_name("Radiance", span) }
             Medium { point: p } => {
                 self.assignable(&p, &point, span)?;
-                if self.resolve_name("Radiance", span)? != Ty::VecN(3) {
-                    return Err(e405(span, "the field medium sampler needs Radiance = rgb", "supply coefficient sampling for the schedule's custom radiance"));
-                }
+                if self.resolve_name("Radiance", span)? != Ty::VecN(3) { return Err(e405(span, "the field medium sampler needs Radiance = rgb", "supply coefficient sampling for the schedule's custom radiance")); }
                 self.resolve_name("Sigma", span)
             }
         }
@@ -2004,6 +1782,18 @@ fn binary(op: BinOp, a: &Ty, b: &Ty, _sa: Span, sb: Span, span: Span) -> Res<Ty>
             format!("put the space-less offset after the point (`at + [x, y, z]`), or write a point as `[x, y, z]@{s}`"))),
         _ => Err(e003(span, format!("no operator `{}` for `{a}` and `{b}`", op.wgsl()), "convert the operands")),
     }
+}
+
+fn is_vec3_to_geo(e: &Expr, from: &Ty, to: &Ty) -> bool {
+    matches!(from, Ty::VecN(3)) && matches!(to, Ty::Geo(_, s) if !matches!(s, Space::Var(_)))
+        && (matches!(&e.kind, ExprKind::Ctor { ty: TyExpr::Name(n), .. } if n.name == "vec3f") || is_bracket_ctor(e))
+}
+
+fn bracket_array_args<'e, 't>(e: &'e Expr, to: &'t Ty) -> Option<(&'t Ty, &'e [Arg])> {
+    if let Ty::Array(elem_ty, count) = to && let ExprKind::Ctor { ty: TyExpr::Array(el, _, _), args } = &e.kind
+        && matches!(el.as_ref(), TyExpr::Name(n) if n.name == BRACKET_ARRAY) && args.len() == *count as usize {
+        Some((elem_ty.as_ref(), args.as_slice()))
+    } else { None }
 }
 
 fn is_bracket_ctor(e: &Expr) -> bool {

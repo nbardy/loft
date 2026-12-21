@@ -1,5 +1,5 @@
 //! Convert the existing lowered schedule to the pass-derived bundle ABI (Execution v4).
-use crate::{AuthoredCompute, BuildTarget, Compiled, motion, program::{AuthoredPass, AuthoredRun, DispatchRows, Draw, Extent, FrameView, Pass, Program, ViewSpec, abi}, shader::{naga_capabilities, pass_determinism, push_module, push_table, record_views}, telemetry::{BundleBudget, audit_bundle}};
+use crate::{AuthoredCompute, BuildTarget, Compiled, motion, program::{AuthoredPass, AuthoredRun, AuthoredTier, DispatchRows, Draw, Extent, FrameView, Pass, Program, ViewSpec, abi}, shader::{naga_capabilities, pass_determinism, push_module, push_table, record_views}, telemetry::{BundleBudget, audit_bundle}};
 use loft_ir::{*, execution::{self, DynamicDispatch, Execution, Image, Initializer, ModuleCaps, PassTrigger, TriggerSpec, VariantChoice, VariantGroup, VariantPolicy, ViewTarget}, precision::{Precision, Resolved, Role}};
 use naga::{AddressSpace, ShaderStage, StorageAccess, TypeInner, valid};
 use std::collections::{BTreeMap, BTreeSet};
@@ -417,18 +417,11 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
             let (mut body_decls, mut body_meta, mut group_choices) = (Vec::new(), Vec::new(), Vec::<(u32, Vec<VariantChoice>)>::new());
             for p_item in &program.passes[position..end] {
                 let Pass::Authored(a) = p_item else { unreachable!("grouped authored passes") };
-                if !a.tiers.is_empty() {
-                    let slot = group_choices.len();
-                    group_choices.push((execution.variant_groups.len() as u32 + slot as u32, Vec::with_capacity(a.tiers.len())));
-                    for (t_idx, t) in a.tiers.iter().enumerate() {
-                        let (decl, extra) = build_authored_decl(&mut b, a, t.module, &t.run, t.repeat, &t.bindings, &t.named_bindings, program, &images, &named, &view_scaled, &sv)?;
-                        body_decls.push(decl);
-                        body_meta.push((format!("{}__tier{t_idx}", a.label), extra, &a.views, tier_det_spec(a, t), Some((slot, t.required_features, t.min_workgroup_storage, t.min_storage_binding))));
-                    }
-                } else {
-                    let (decl, extra) = build_authored_decl(&mut b, a, a.module, &a.run, a.repeat, &a.bindings, &a.named_bindings, program, &images, &named, &view_scaled, &sv)?;
+                let slot = (!a.tiers.is_empty()).then(|| { let s = group_choices.len(); group_choices.push((execution.variant_groups.len() as u32 + s as u32, Vec::with_capacity(a.tiers.len()))); s });
+                for it in authored_items(a) {
+                    let (decl, extra) = build_authored_decl(&mut b, a, it.module, it.run, it.repeat, it.bindings, it.named_bindings, program, &images, &named, &view_scaled, &sv)?;
                     body_decls.push(decl);
-                    body_meta.push((a.label.clone(), extra, &a.views, a.determinism, None));
+                    body_meta.push((it.label, extra, &a.views, it.det, slot.zip(it.req).map(|(s, (f, wg, sb))| (s, f, wg, sb))));
                 }
             }
             let cond_buf = rg.cond.as_ref().map(|(tbl, off)| (named[tbl.as_str()], *off));
@@ -456,23 +449,17 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
         });
         match pass {
             Pass::Authored(a) => {
-                let mut emitted_ids = Vec::new();
-                if !a.tiers.is_empty() {
-                    let (group_id, mut choices) = (execution.variant_groups.len() as u32, Vec::with_capacity(a.tiers.len()));
-                    for (t_idx, t) in a.tiers.iter().enumerate() {
-                        let (decl, extra) = build_authored_decl(&mut b, a, t.module, &t.run, t.repeat, &t.bindings, &t.named_bindings, program, &images, &named, &view_scaled, &sv)?;
-                        let pid = b.push_pass(decl, Some(format!("{}__tier{t_idx}", a.label)), None);
-                        finish_authored_pass(b.bundle.passes.last().expect("pushed tier"), extra, &a.views, tier_det_spec(a, t), &named, alternate, &mut variants, &mut execution, &mut view_overrides)?;
-                        emitted_ids.push(pid);
-                        choices.push(VariantChoice { required_features: t.required_features, min_workgroup_storage: t.min_workgroup_storage, min_storage_binding: t.min_storage_binding, passes: vec![pid] });
-                    }
-                    execution.variant_groups.push(VariantGroup { group_id, choices });
-                } else {
-                    let (decl, extra) = build_authored_decl(&mut b, a, a.module, &a.run, a.repeat, &a.bindings, &a.named_bindings, program, &images, &named, &view_scaled, &sv)?;
-                    let pid = b.push_pass(decl, Some(a.label.clone()), None);
-                    finish_authored_pass(b.bundle.passes.last().expect("pushed pass"), extra, &a.views, a.determinism, &named, alternate, &mut variants, &mut execution, &mut view_overrides)?;
+                let (mut emitted_ids, mut choices) = (Vec::new(), Vec::with_capacity(a.tiers.len()));
+                for it in authored_items(a) {
+                    let (decl, extra) = build_authored_decl(&mut b, a, it.module, it.run, it.repeat, it.bindings, it.named_bindings, program, &images, &named, &view_scaled, &sv)?;
+                    let pid = b.push_pass(decl, Some(it.label), None);
+                    finish_authored_pass(b.bundle.passes.last().expect("pushed pass"), extra, &a.views, it.det, &named, alternate, &mut variants, &mut execution, &mut view_overrides)?;
                     emitted_ids.push(pid);
+                    if let Some((required_features, min_workgroup_storage, min_storage_binding)) = it.req {
+                        choices.push(VariantChoice { required_features, min_workgroup_storage, min_storage_binding, passes: vec![pid] });
+                    }
                 }
+                if !choices.is_empty() { execution.variant_groups.push(VariantGroup { group_id: execution.variant_groups.len() as u32, choices }); }
                 if let Some(trig) = &a.trigger { execution.triggers.push(TriggerSpec { passes: emitted_ids, trigger: resolve_trigger_tables(trig, &a.dirty_tables, &named_tables) }); }
             }
             Pass::Vis(ids) | Pass::Shadow(ids) | Pass::Shade(ids) => {
@@ -549,7 +536,18 @@ struct StockViews {
 }
 struct AuthoredExtra { dynamic_dispatch: Option<DynamicDispatch>, raster: Option<(execution::CullMode, execution::BlendMode)>, shadow_pass: bool }
 
-fn tier_det_spec(a: &AuthoredPass, t: &crate::program::AuthoredTier) -> Option<loft_parse::ast::DeterminismSpec> {
+struct AuthoredItem<'a> {
+    label: String, module: usize, run: &'a AuthoredRun, repeat: u32,
+    bindings: &'a [(u32, u32, FrameView)], named_bindings: &'a [(u32, u32, String)],
+    det: Option<loft_parse::ast::DeterminismSpec>, req: Option<(GpuFeatures, u32, u64)>,
+}
+
+fn authored_items(a: &AuthoredPass) -> Vec<AuthoredItem<'_>> {
+    if a.tiers.is_empty() { return vec![AuthoredItem { label: a.label.clone(), module: a.module, run: &a.run, repeat: a.repeat, bindings: &a.bindings, named_bindings: &a.named_bindings, det: a.determinism, req: None }]; }
+    a.tiers.iter().enumerate().map(|(i, t)| AuthoredItem { label: format!("{}__tier{i}", a.label), module: t.module, run: &t.run, repeat: t.repeat, bindings: &t.bindings, named_bindings: &t.named_bindings, det: tier_det_spec(a, t), req: Some((t.required_features, t.min_workgroup_storage, t.min_storage_binding)) }).collect()
+}
+
+fn tier_det_spec(a: &AuthoredPass, t: &AuthoredTier) -> Option<loft_parse::ast::DeterminismSpec> {
     Some(if t.det { loft_parse::ast::DeterminismSpec::DET } else { a.determinism.unwrap_or(loft_parse::ast::DeterminismSpec { tier: loft_parse::ast::Determinism::NonDet, tolerance: None }) })
 }
 
@@ -643,26 +641,14 @@ fn prune_bundle_for_target(bundle: &mut Bundle, execution: &mut Execution, pass_
     let (_, inactive_vec) = execution.resolve_variants(features, max_wg, max_bind, policy).ok_or_else(|| if det_only { "bundle contains NonDet passes or tiers disallowed under --det-only".to_owned() } else { format!("no capability tier satisfies build target `{}`", target.name()) })?;
     let mut inactive: BTreeSet<PassId> = inactive_vec.into_iter().collect();
     fn expand_inactive(list: &[PassDecl], inactive: &mut BTreeSet<PassId>) {
-        fn mark_all(p: &PassDecl, out: &mut BTreeSet<PassId>) {
-            out.insert(p.id);
-            if let PassRun::PassLoop { body, .. } = &p.run { for c in body { mark_all(c, out); } }
-        }
-        for p in list {
-            if inactive.contains(&p.id) { mark_all(p, inactive); }
-            else if let PassRun::PassLoop { body, .. } = &p.run { expand_inactive(body, inactive); }
-        }
+        fn mark_all(p: &PassDecl, out: &mut BTreeSet<PassId>) { out.insert(p.id); if let PassRun::PassLoop { body, .. } = &p.run { for c in body { mark_all(c, out); } } }
+        for p in list { if inactive.contains(&p.id) { mark_all(p, inactive); } else if let PassRun::PassLoop { body, .. } = &p.run { expand_inactive(body, inactive); } }
     }
     expand_inactive(&bundle.passes, &mut inactive);
     if !inactive.is_empty() {
         fn retain_passes(list: &mut Vec<PassDecl>, inactive: &BTreeSet<PassId>) {
             list.retain(|p| !inactive.contains(&p.id));
-            for p in list.iter_mut() {
-                if let PassRun::PassLoop { body, .. } = &mut p.run {
-                    let mut v = std::mem::take(body).into_vec();
-                    retain_passes(&mut v, inactive);
-                    *body = v.into_boxed_slice();
-                }
-            }
+            for p in list.iter_mut() { if let PassRun::PassLoop { body, .. } = &mut p.run { let mut v = std::mem::take(body).into_vec(); retain_passes(&mut v, inactive); *body = v.into_boxed_slice(); } }
         }
         retain_passes(&mut bundle.passes, &inactive);
         pass_labels.retain(|(id, _)| !inactive.contains(id));
@@ -692,14 +678,12 @@ fn prune_bundle_for_target(bundle: &mut Bundle, execution: &mut Execution, pass_
     }
     bundle.modules = compacted;
     fn remap_mods(list: &mut [PassDecl], map: &BTreeMap<ModuleId, ModuleId>) {
-        for p in list {
-            match &mut p.run {
-                PassRun::Compute { module, .. } | PassRun::ComputeFusedTicks { module, .. } | PassRun::ComputeNonDetTicks { module, .. } => *module = map[module],
-                PassRun::RenderBundle { draws, .. } => for d in draws.iter_mut() { d.module = map[&d.module]; },
-                PassRun::PassLoop { body, .. } => remap_mods(body, map),
-                PassRun::GenerateMips { .. } => {}
-            }
-        }
+        for p in list { match &mut p.run {
+            PassRun::Compute { module, .. } | PassRun::ComputeFusedTicks { module, .. } | PassRun::ComputeNonDetTicks { module, .. } => *module = map[module],
+            PassRun::RenderBundle { draws, .. } => for d in draws.iter_mut() { d.module = map[&d.module]; },
+            PassRun::PassLoop { body, .. } => remap_mods(body, map),
+            PassRun::GenerateMips { .. } => {}
+        } }
     }
     remap_mods(&mut bundle.passes, &map);
     execution.module_caps.retain_mut(|c| if let Some(&id) = map.get(&c.module) { c.module = id; true } else { false });

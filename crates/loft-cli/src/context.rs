@@ -10,14 +10,14 @@ const SPEC_BUDGET: usize = 1000;
 const SPEC_USAGE: &str = "usage: loft spec [core|schedule|lighting|sdf|materials|audio|neural|cli|list] [--json] [--tokens]";
 const USAGE: &str = "usage: loft spec [TOPIC] [--json] [--tokens]\n       loft context [--section core|bandlimit|pbr|engines|styles|passes|geometry|sculpt|cull|motion|all] [--guide TOPIC]\n       loft docs [TOPIC]  List spec cards or read one. Try loft spec or loft spec schedule.";
 const SPEC_CARDS: &[(&str, &str, &str)] = &[
-    ("core", "Core syntax, orbit/t=0 camera, 4 Lipschitz rules, Execution v4, router & exit codes", include_str!("../../../docs/spec_cards/core.md")),
-    ("schedule", "Schedule algebra, loops, triggers, capability tiers, determinism & WGSL ABI", include_str!("../../../docs/spec_cards/schedule.md")),
+    ("core", "v2.1 syntax, use wgsl, fuse, orbit/t=0, 4 Lipschitz rules, Execution v4 & exit codes", include_str!("../../../docs/spec_cards/core.md")),
+    ("schedule", "Schedule algebra, use wgsl, fuse, loops, triggers, tiers, determinism & WGSL ABI", include_str!("../../../docs/spec_cards/schedule.md")),
     ("lighting", "Direct light, shadows, GI/radiance cascades, sky, atmosphere & film", include_str!("../../../docs/spec_cards/lighting.md")),
     ("sdf", "Kinds, unified shape(q,n), SDF primitives, volumes, Lipschitz & L1 spatial checks", include_str!("../../../docs/spec_cards/sdf.md")),
     ("materials", "Composable BSDF lobes, OpenPBR, Continuum PBR, noise, AA & importers", include_str!("../../../docs/spec_cards/materials.md")),
     ("audio", "Deterministic audio bus, modal synthesis, spatial listen & 3D FDTD", include_str!("../../../docs/spec_cards/audio.md")),
     ("neural", "In-shader neural schedules, slabbed weights, ReadbackRing & ML interop", include_str!("../../../docs/spec_cards/neural.md")),
-    ("cli", "CLI commands, flags, build targets, check --json schema & exit codes", include_str!("../../../docs/spec_cards/cli.md")),
+    ("cli", "CLI commands, wgsl-check, test-gpu, --band-rows, --no-fuse & exit codes", include_str!("../../../docs/spec_cards/cli.md")),
 ];
 
 pub(crate) fn approx_tokens(text: &str) -> usize { ((text.len() as f64) / 3.8).ceil() as usize }
@@ -29,10 +29,10 @@ fn card_json(name: &str, summary: &str, body: &str, include_content: bool) -> Va
 }
 fn resolve_card(topic: &str) -> Option<(&'static str, &'static str, &'static str)> {
     let key = match topic {
-        "quickstart" | "consumer" => "core", "engines" | "web" | "passes" => "schedule",
+        "quickstart" | "consumer" => "core", "engines" | "web" | "passes" | "fuse" | "wgsl" | "use-wgsl" => "schedule",
         "studies" | "bandlimit" | "aa" | "moire" | "continuum" | "micro" | "textures" | "bsdf" | "continuum-pbr-craft" | "multi-scale-material-study" => "materials",
         "sdf-character-craft" | "geometry" | "sculpt" => "sdf", "audio-sound-direction" | "physical-3d-audio-craft" | "volcanic-acoustics" => "audio",
-        "visual-studies" | "game-view-study" | "motion-craft" => "cli", other => other,
+        "visual-studies" | "game-view-study" | "motion-craft" | "wgsl-check" | "test-gpu" => "cli", other => other,
     };
     SPEC_CARDS.iter().copied().find(|(k, _, _)| *k == key)
 }

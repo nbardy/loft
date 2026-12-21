@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: Apache-2.0
+# Fused Camera Sensor Readout & Display Meta-Engine (0 LOC in crates/, 0 template holes).
+# Companion to `film_readout.loft`: isolates 5x5 CoC aperture filter as a neighborhood barrier,
+# then fuses exposure + OpenDRT + vignette/dither into 1 Swapchain fragment pass.
+use wgsl "film_readout_stages.wgsl" as sensor
+
+pub schedule sensor_preview_fused(
+  src_hdr,
+  focus = 4.0,
+  pupil = 0.02,
+  fov = 0.785398,
+  exposure_ev = 0.0,
+  contrast = 1.15,
+  vignette = 0.08,
+) {
+  fuse {
+    let resolved = src_hdr |> sensor::stage_coc_resolve(FOCUS_M: focus, PUPIL_M: pupil, FOV_RAD: fov)
+    Swapchain = resolved
+      |> sensor::stage_sensor_exposure(EXPOSURE_EV: exposure_ev)
+      |> sensor::stage_sensor_opendrt(DRT_CONTRAST: contrast)
+      |> sensor::stage_sensor_present(VIGNETTE_AMT: vignette)
+  }
+}
+
+# Pure pointwise 3-stage @compute sensor develop chain -> offscreen target (1 fused pass vs 3 --no-fuse).
+pub schedule sensor_develop_fused(
+  src_hdr,
+  dst_hdr,
+  exposure_ev = 0.0,
+  toe_gamma = 1.06,
+  contrast = 1.15,
+) {
+  fuse {
+    dst_hdr = src_hdr
+      |> sensor::stage_sensor_exposure(EXPOSURE_EV: exposure_ev)
+      |> sensor::stage_sensor_toe(TOE_GAMMA: toe_gamma)
+      |> sensor::stage_sensor_opendrt(DRT_CONTRAST: contrast)
+  }
+}

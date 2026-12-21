@@ -1,7 +1,7 @@
 //! Naga-IR reflection: Tier-1 values, Tier-2 ports, Tier-3 profiles, hardware features, ABI/body BLAKE3 hashes.
-use crate::shader::{entry_workgroup_bytes, naga_capabilities, naga_reads_frame_clock, parse_wgsl};
+use crate::shader::{entry_workgroup_bytes, naga_capabilities, naga_fn_reads_frame_clock, naga_reads_frame_clock, parse_wgsl};
 use loft_ir::{BindAccess, GpuFeatures};
-use naga::{AddressSpace, ArraySize, Binding, BuiltIn, Expression as E, Function, GlobalVariable, Handle, ImageClass, ImageDimension, Literal, MathFunction as MF, Module, Scalar, ScalarKind, Statement as S, StorageAccess, SwizzleComponent, TypeInner as TI, VectorSize};
+use naga::{AddressSpace, ArraySize, Binding, BuiltIn, Expression as E, Function, GlobalVariable, Handle, ImageClass, ImageDimension, Literal, MathFunction as MF, Module, Scalar, ScalarKind, Statement as S, StorageAccess, TypeInner as TI, VectorSize};
 use serde::Serialize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
@@ -106,32 +106,6 @@ fn type_features(module: &Module, th: Handle<naga::Type>) -> GpuFeatures { scan_
 fn binding_features(b: &Option<Binding>) -> GpuFeatures { if matches!(b, Some(Binding::BuiltIn(BuiltIn::NumSubgroups | BuiltIn::SubgroupId | BuiltIn::SubgroupSize | BuiltIn::SubgroupInvocationId))) { GpuFeatures::SUBGROUPS } else { GpuFeatures::empty() } }
 fn root_ptr(func: &Function, mut ptr: Handle<E>) -> Handle<E> { for _ in 0..func.expressions.len() { if let E::Access { base, .. } | E::AccessIndex { base, .. } = func.expressions[ptr] { ptr = base; } else { break; } } ptr }
 
-fn func_reads_frame_clock_local(module: &Module, func: &Function) -> bool {
-    let (mut tag, mut ty_of) = (vec![0u8; func.expressions.len()], vec![None; func.expressions.len()]);
-    for (h, expr) in func.expressions.iter() {
-        let i = h.index();
-        if let E::GlobalVariable(g) = expr {
-            let gv = &module.global_variables[*g];
-            if matches!(gv.name.as_deref(), Some("loft_tick_time" | "frame_idx")) { return true; }
-            if gv.binding.as_ref().is_some_and(|b| b.group == 0 && b.binding == 0) { (tag[i], ty_of[i]) = (1, Some(gv.ty)); }
-        } else if let E::Load { pointer } = expr { (tag[i], ty_of[i]) = (tag[pointer.index()], ty_of[pointer.index()]); }
-        else if let E::AccessIndex { base, index } = expr {
-            if tag[base.index()] == 1 && let Some(th) = ty_of[base.index()] {
-                let st = if let TI::Pointer { base: inner, .. } = &module.types[th].inner { *inner } else { th };
-                if let TI::Struct { members, .. } = &module.types[st].inner && let Some(m) = members.get(*index as usize) {
-                    if matches!(m.name.as_deref(), Some("time" | "frame_idx")) { return true; }
-                    if (m.offset == 128 && matches!(module.types[m.ty].inner, TI::Vector { size: VectorSize::Quad, .. })) || m.name.as_deref() == Some("eye") { tag[i] = 2; }
-                }
-            } else if tag[base.index()] == 2 && *index == 3 { return true; }
-        } else if let E::Access { base, .. } = expr { if tag[base.index()] == 2 { return true; } }
-        else if let E::Swizzle { vector, pattern, size } = expr {
-            let len = match size { VectorSize::Bi => 2, VectorSize::Tri => 3, VectorSize::Quad => 4 };
-            if tag[vector.index()] == 2 && pattern[..len].contains(&SwizzleComponent::W) { return true; }
-        }
-    }
-    false
-}
-
 #[derive(Clone, Copy)]
 struct FnFacts { purity: WgslPurity, ad: AdClass, features: GpuFeatures, uses_deriv: bool, uses_f32_sg: bool, stores_f_atomic: bool, reads_clock: bool }
 impl FnFacts {
@@ -189,7 +163,7 @@ fn scan_block(module: &Module, func: &Function, info: Option<&naga::valid::Funct
 }
 
 fn analyze_fn(module: &Module, func: &Function, info: Option<&naga::valid::FunctionInfo>) -> (FnFacts, Vec<Handle<Function>>) {
-    let mut facts = FnFacts { purity: WgslPurity::Pure, ad: AdClass::SmoothC1, features: GpuFeatures::empty(), uses_deriv: false, uses_f32_sg: false, stores_f_atomic: false, reads_clock: func_reads_frame_clock_local(module, func) };
+    let mut facts = FnFacts { purity: WgslPurity::Pure, ad: AdClass::SmoothC1, features: GpuFeatures::empty(), uses_deriv: false, uses_f32_sg: false, stores_f_atomic: false, reads_clock: naga_fn_reads_frame_clock(module, func) };
     for a in &func.arguments { facts.features |= type_features(module, a.ty) | binding_features(&a.binding); }
     if let Some(r) = &func.result { facts.features |= type_features(module, r.ty) | binding_features(&r.binding); }
     for (_, lv) in func.local_variables.iter() { facts.features |= type_features(module, lv.ty); }

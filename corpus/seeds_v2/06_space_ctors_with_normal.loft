@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: Apache-2.0
+# Seed 06: Space-qualified `p3`/`v3`/`d3`/`n3(...)@World` constructors and `with_normal(n2, bsdf)`.
+use stdlib::integrators::direct::{sun_sky}
+use stdlib::sky::environment::*
+use stdlib::sdf::solid::{sphere, capsule, smin}
+use stdlib::materials::bsdf::{ggx, coat, sheen}
+
+kind CeramicOrb @World (at: p3@World, r: m > 0m = 0.36m) {
+  trace(p: p3@World) = smin(
+    sphere(p - at, r),
+    capsule(p, at - v3(0.0, 0.18, 0.0)@World, at + v3(0.0, 0.22, 0.0)@World, r * 0.55),
+    0.06,
+  )
+  material(p, n) {
+    let micro_n = n3(n.x + 0.08 * sin(p.y * 18.0), n.y, n.z + 0.08 * cos(p.x * 18.0))@World
+    let key = d3(0.45, 0.80, 0.38)@World
+    let rim = max(dot(n, key), 0.0)
+    with_normal(micro_n, ggx(rgb(0.22, 0.52, 0.48) * (0.85 + 0.15 * rim), 0.28, 0.08))
+      + coat(0.35, 0.10)
+      + sheen(rgb(0.70, 0.82, 0.80), 0.45)
+  }
+}
+
+build {
+  build for i in 0..3 {
+    let x = (f32(i) - 1.0) * 1.35
+    let pos = p3(0.0, 0.65, 0.0)@World + v3(x, 0.0, 0.0)@World
+    emit CeramicOrb(at: pos, r: 0.36m)
+  }
+}
+
+schedule Main {
+  orbit(at: [0, 0.65, 0]@World, radius: 3.6m, height: 0.9m, period: 24s, fov: 38deg)
+  cull_indirect(CeramicOrb)
+  render_bundle(Vis64) { draw_indirect(CeramicOrb) }
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [0.5, 0.75, 0.35])
+  tonemap_aces(ColorHdr, sky: sky_color)
+}

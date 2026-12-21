@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: Apache-2.0
+# Seed 09: Companion scene for `09_gpu_shader_parity.wgsl` Seam C real-GPU parity suite.
+use wgsl "09_parity_lib.wgsl" as chart
+
+target ChartHdr: rgba16f view
+
+schedule Main {
+  pass gen reads [FrameUniform] writes [ChartHdr as DstImg] {
+    dispatch(chart::gen_chart, ChartHdr)
+  }
+  pass present reads [FrameUniform, ChartHdr as SrcImg] writes [Swapchain] {
+    draw(chart::vs_quad, chart::fs_present, vertices: 3, cull: none)
+  }
+}

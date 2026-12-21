@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: Apache-2.0
+# Seed 07: Brace struct literals with defaults, out-of-order named GPU fn args, `log2`/`exp2`/`round`, `match`.
+use stdlib::integrators::direct::{sun_sky}
+use stdlib::sky::environment::*
+use stdlib::sdf::solid::{sphere}
+use stdlib::materials::bsdf::{ggx}
+
+struct FinishSpec {
+  albedo: rgb,
+  rough: f = 0.34,
+  metal: f = 0.12,
+}
+
+fn make_finish(mode: u, height: f, gain: f) -> FinishSpec {
+  let ev = exp2(clamp(log2(max(height + 1.0, 0.25)), -1.0, 1.5))
+  let stepped = round(ev * 4.0) * 0.25
+  let base = match mode {
+    0u => rgb(0.82, 0.34, 0.26),
+    1u => rgb(0.24, 0.62, 0.56),
+    2u => rgb(0.32, 0.48, 0.84),
+    _ => rgb(0.86, 0.76, 0.38),
+  }
+  FinishSpec {
+    albedo: base * clamp(stepped * gain * 0.75, 0.25, 1.25),
+    rough: 0.22 + f32(mode) * 0.10,
+  }
+}
+
+kind Pillar @World (at: p3@World, r: m > 0m = 0.28m, mode: u) {
+  trace(p: p3@World) = sphere(p - at, r)
+  material(p, n) {
+    let spec = make_finish(height: p.y - at.y, mode: mode, gain: 1.15)
+    ggx(spec.albedo, spec.rough, spec.metal)
+  }
+}
+
+build {
+  build for i in 0..3 {
+    let x = (f32(i) - 1.0) * 1.20
+    emit Pillar(at: [x, 0.55, 0.0]@World, r: 0.28m, mode: u32(i))
+  }
+}
+
+schedule Main {
+  orbit(at: [0, 0.55, 0]@World, radius: 3.6m, height: 0.9m, period: 24s, fov: 38deg)
+  cull_indirect(Pillar)
+  render_bundle(Vis64) { draw_indirect(Pillar) }
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [0.5, 0.75, 0.35])
+  tonemap_aces(ColorHdr, sky: sky_color)
+}

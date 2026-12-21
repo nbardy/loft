@@ -184,7 +184,7 @@ MATCH_INT:   /0x[0-9a-fA-F]+|[0-9]+[ui]?/
 // first spread that has the field, then the declared default. Other fields are ignored.
 call_args:   arg ("," arg)* ","?
            | (arg ",")* record_spread ("," record_spread)* ","?
-arg:         (LIDENT ":")? expr
+arg:         (IDENT ":")? expr
 named_args:  field_init ("," field_init)* ","?
            | (field_init ",")* record_spread ("," record_spread)* ","?
 record_spread: ".." expr

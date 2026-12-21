@@ -209,11 +209,11 @@ pub struct TransientKey {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TransientPlan { pub slots: Vec<TransientKey>, pub assignments: BTreeMap<TableId, usize> }
+pub struct TransientLayout { pub slots: Vec<TransientKey>, pub assignments: BTreeMap<TableId, usize> }
 
-pub struct TransientPool { plan: TransientPlan, textures: Vec<Arc<wgpu::Texture>> }
+pub struct TransientPool { layout: TransientLayout, textures: Vec<Arc<wgpu::Texture>> }
 impl TransientPool {
-    pub fn plan(requests: &[(TableId, TransientKey, PassInterval)]) -> TransientPlan {
+    pub fn build_layout(requests: &[(TableId, TransientKey, PassInterval)]) -> TransientLayout {
         let mut sorted = requests.to_vec();
         sorted.sort_by_key(|&(table, _, iv)| (iv.first_write, iv.last_read, table));
         let (mut slots, mut live, mut assignments): (Vec<TransientKey>, Vec<Vec<PassInterval>>, BTreeMap<TableId, usize>) = Default::default();
@@ -224,21 +224,21 @@ impl TransientPool {
             };
             assignments.insert(table, slot_idx);
         }
-        TransientPlan { slots, assignments }
+        TransientLayout { slots, assignments }
     }
 
-    pub fn allocate(device: &wgpu::Device, plan: TransientPlan) -> Self {
-        let textures = plan.slots.iter().map(|k| Arc::new(device.create_texture(&wgpu::TextureDescriptor {
+    pub fn allocate(device: &wgpu::Device, layout: TransientLayout) -> Self {
+        let textures = layout.slots.iter().map(|k| Arc::new(device.create_texture(&wgpu::TextureDescriptor {
             label: None, size: wgpu::Extent3d { width: k.extent[0], height: k.extent[1], depth_or_array_layers: k.extent[2] },
             mip_level_count: 1, sample_count: k.samples, dimension: k.dimension, format: k.format, usage: k.usage, view_formats: &[],
         }))).collect();
-        Self { plan, textures }
+        Self { layout, textures }
     }
 
-    pub fn texture(&self, table: TableId) -> Option<&Arc<wgpu::Texture>> { self.plan.assignments.get(&table).and_then(|&i| self.textures.get(i)) }
+    pub fn texture(&self, table: TableId) -> Option<&Arc<wgpu::Texture>> { self.layout.assignments.get(&table).and_then(|&i| self.textures.get(i)) }
     pub fn physical_count(&self) -> usize { self.textures.len() }
-    pub fn logical_count(&self) -> usize { self.plan.assignments.len() }
-    pub fn plan_ref(&self) -> &TransientPlan { &self.plan }
+    pub fn logical_count(&self) -> usize { self.layout.assignments.len() }
+    pub fn layout_ref(&self) -> &TransientLayout { &self.layout }
 }
 
 pub(crate) fn recreate_attachment(d: &wgpu::Device, desc: TextureDecl, ping_pong: bool) -> Result<Resource> {

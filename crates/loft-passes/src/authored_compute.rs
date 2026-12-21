@@ -1,9 +1,4 @@
-use crate::{
-    AuthoredCompute, Prog, arg, emit, fail, program::ViewSpec,
-    renderer_bundle::{after_pass, assign_pass, repeat_pass},
-    shader::{attach_dirty_tables, entry_workgroup_bytes, format_stride_mismatch, naga_capabilities, naga_module, naga_module_from_ir, naga_reads_frame_clock, parse_wgsl, pass_determinism, push_module, push_table, record_views},
-    source::Graph,
-};
+use crate::{AuthoredCompute, Prog, arg, emit, fail, program::ViewSpec, renderer_bundle::{after_pass, assign_pass, repeat_pass}, shader::{attach_dirty_tables, entry_workgroup_bytes, format_stride_mismatch, naga_capabilities, naga_module, naga_module_from_ir, naga_reads_frame_clock, parse_wgsl, pass_determinism, push_module, push_table, record_views}, source::Graph};
 use loft_emit::{bake_tex::SAMPLE_TEXTURE_PREFIX, naga_ir};
 use loft_eval::{eval::RowVal, stage0};
 use loft_ir::{BindAccess, Code, Diag, DispatchExtent, ElemFormat, GpuFeatures, ModuleId, PassBinding, PassDecl as IrPassDecl, PassId, PassRun, QueueClass, Res, TableDecl, TableId, TableLifetime, Verdict, execution::{DESCRIPTOR, DIRTY_FLAG_CAMERA, DIRTY_FLAG_CUT, DIRTY_FLAG_FIRST_FRAME, DIRTY_FLAG_VIEWPORT, Execution, ModuleCaps, PassDeterminism, PassTrigger, TriggerSpec, VariantChoice, VariantGroup}};
@@ -45,9 +40,7 @@ pub(crate) fn parse_indirect_extent(p: &Prog<'_>, types: &mut Vec<Ty>, overrides
     if !offset.is_multiple_of(4) { return fail(Code::E602, expr.span, format!("indirect offset {offset} must be 4-byte aligned"), "use a multiple of 4 bytes"); }
     if let Some(decl) = decls.get(tid.0 as usize) {
         let total = u64::from(decl.capacity).saturating_mul(u64::from(decl.stride_bytes));
-        if !decl.lifetime.is_external() && total > 0 && u64::from(offset).saturating_add(12) > total {
-            return fail(Code::E602, expr.span, format!("indirect({table_name}, offset: {offset}) needs 12 bytes, exceeding table size {total}"), "increase table capacity or reduce offset");
-        }
+        if !decl.lifetime.is_external() && total > 0 && u64::from(offset).saturating_add(12) > total { return fail(Code::E602, expr.span, format!("indirect({table_name}, offset: {offset}) needs 12 bytes, exceeding table size {total}"), "increase table capacity or reduce offset"); }
     }
     Ok(Some((table_name, tid, offset)))
 }
@@ -57,14 +50,10 @@ pub(crate) fn eval_resource_views(p: &Prog<'_>, types: &mut Vec<Ty>, overrides: 
     for (write, list) in [(false, &resources.read_views), (true, &resources.write_views)] {
         for rv in list {
             let (offset, size) = (eval_u64_stage0(p, types, overrides, &rv.offset, "view offset")?, eval_u64_stage0(p, types, overrides, &rv.size, "view size")?);
-            if size == 0 || !offset.is_multiple_of(4) || !size.is_multiple_of(4) {
-                return fail(Code::E602, rv.span, format!("view({}, {offset}, {size}) requires 4-byte aligned offset and positive size", rv.table.name), "use a 4-byte aligned byte offset and positive size");
-            }
+            if size == 0 || !offset.is_multiple_of(4) || !size.is_multiple_of(4) { return fail(Code::E602, rv.span, format!("view({}, {offset}, {size}) requires 4-byte aligned offset and positive size", rv.table.name), "use a 4-byte aligned byte offset and positive size"); }
             if let Some(&tid) = tables.get(&rv.table.name) && let Some(decl) = decls.get(tid.0 as usize) {
                 let total = u64::from(decl.capacity).saturating_mul(u64::from(decl.stride_bytes));
-                if !decl.lifetime.is_external() && total > 0 && offset.saturating_add(size) > total {
-                    return fail(Code::E602, rv.span, format!("view({}, {offset}, {size}) exceeds table byte length {total}", rv.table.name), "ensure offset + size <= capacity * stride_bytes");
-                }
+                if !decl.lifetime.is_external() && total > 0 && offset.saturating_add(size) > total { return fail(Code::E602, rv.span, format!("view({}, {offset}, {size}) exceeds table byte length {total}", rv.table.name), "ensure offset + size <= capacity * stride_bytes"); }
             }
             out.push(ViewSpec { table: rv.table.name.clone(), write, offset, size });
         }
@@ -109,15 +98,9 @@ fn remap_pass(pass: &mut IrPassDecl, modules: &[ModuleId], tables: &BTreeMap<Tab
     match &mut pass.run {
         PassRun::Compute { module, dispatch, .. } => {
             *module = modules[module.0 as usize];
-            match dispatch {
-                DispatchExtent::Fixed(_) => {}
-                DispatchExtent::FromRowCount { table, .. } | DispatchExtent::Indirect { buf: table, .. } => *table = tables[table],
-            }
+            match dispatch { DispatchExtent::Fixed(_) => {} DispatchExtent::FromRowCount { table, .. } | DispatchExtent::Indirect { buf: table, .. } => *table = tables[table] }
         }
-        PassRun::PassLoop { body, cond_buf, .. } => {
-            *cond_buf = cond_buf.map(|(id, offset)| (tables[&id], offset));
-            for child in body.iter_mut() { remap_pass(child, modules, tables); }
-        }
+        PassRun::PassLoop { body, cond_buf, .. } => { *cond_buf = cond_buf.map(|(id, offset)| (tables[&id], offset)); for child in body.iter_mut() { remap_pass(child, modules, tables); } }
         PassRun::ComputeFusedTicks { .. } | PassRun::ComputeNonDetTicks { .. } | PassRun::RenderBundle { .. } | PassRun::GenerateMips { .. } => unreachable!("authored compute"),
     }
     for binding in &mut pass.bindings { binding.resource = tables[&binding.resource]; }
@@ -182,13 +165,8 @@ impl AuthoredCompute {
         }
         let base_group = exec.variant_groups.iter().map(|g| g.group_id + 1).max().unwrap_or(0);
         for (idx, g) in self.execution.variant_groups.iter().enumerate() {
-            exec.variant_groups.push(VariantGroup {
-                group_id: base_group + idx as u32,
-                choices: g.choices.iter().map(|c| VariantChoice {
-                    required_features: c.required_features, min_workgroup_storage: c.min_workgroup_storage,
-                    min_storage_binding: c.min_storage_binding, passes: c.passes.iter().map(|&pid| map_pass(pid)).collect(),
-                }).collect(),
-            });
+            let choices = g.choices.iter().map(|c| VariantChoice { required_features: c.required_features, min_workgroup_storage: c.min_workgroup_storage, min_storage_binding: c.min_storage_binding, passes: c.passes.iter().map(|&pid| map_pass(pid)).collect() }).collect();
+            exec.variant_groups.push(VariantGroup { group_id: base_group + idx as u32, choices });
         }
         for det in &self.execution.determinism { exec.determinism.push(PassDeterminism { pass: map_pass(det.pass), ..*det }); }
         let trigger_base = exec.triggers.len();
@@ -207,9 +185,7 @@ impl AuthoredCompute {
         let name = decl.args.first().filter(|a| a.name.is_none()).ok_or_else(|| Diag::new(Code::E003, decl.verb.span, "table needs a name and capacity", "write table(Name, capacity: n)"))?;
         let (name, mut options) = (schedule_name(&name.value)?, HashSet::new());
         for opt in &decl.args[1..] {
-            if !opt.name.as_ref().is_some_and(|n| matches!(n.name.as_str(), "capacity" | "row" | "lifetime" | "from") && options.insert(n.name.as_str())) {
-                return fail(Code::E003, opt.value.span, "invalid table option", "use capacity, row, lifetime and/or from once each");
-            }
+            if !opt.name.as_ref().is_some_and(|n| matches!(n.name.as_str(), "capacity" | "row" | "lifetime" | "from") && options.insert(n.name.as_str())) { return fail(Code::E003, opt.value.span, "invalid table option", "use capacity, row, lifetime and/or from once each"); }
         }
         let opt = |k: &str| -> Option<&'a Arg> { decl.args.iter().find(|a| a.name.as_ref().is_some_and(|n| n.name == k)) };
         let row = opt("row").map_or(Ok(name), |a| schedule_name(&a.value))?;
@@ -245,9 +221,7 @@ impl AuthoredCompute {
             None => { let expr = arg(decl, "capacity")?; return fail(Code::E602, expr.span, "invalid table capacity", "use a positive integer row count"); }
         };
         if capacity == 0 || stride_bytes.checked_mul(capacity).is_none() { return fail(Code::E602, decl.verb.span, "table byte size is out of range", "use a smaller positive capacity"); }
-        if (initial.len() as u64) > u64::from(stride_bytes) * u64::from(capacity) {
-            return fail(Code::E602, decl.verb.span, format!("initial bytes ({}) exceed table capacity {} ({} bytes)", initial.len(), capacity, u64::from(stride_bytes) * u64::from(capacity)), "increase table capacity to hold the initial data");
-        }
+        if (initial.len() as u64) > u64::from(stride_bytes) * u64::from(capacity) { return fail(Code::E602, decl.verb.span, format!("initial bytes ({}) exceed table capacity {} ({} bytes)", initial.len(), capacity, u64::from(stride_bytes) * u64::from(capacity)), "increase table capacity to hold the initial data"); }
         let format = ElemFormat::Struct(self.bundle.struct_layouts.len() as u32);
         self.bundle.struct_layouts.push(layout);
         let id = push_table(&mut self.bundle, TableDecl { id: TableId(0), stride_bytes, capacity, format, lifetime, initial });
@@ -268,6 +242,12 @@ impl AuthoredCompute {
             ids.push(pid);
         }
         ids
+    }
+
+    fn check_nondet_consumer(&self, decl: &PassDecl, bindings: &[PassBinding], dispatch: &DispatchExtent, tier_det_cap: bool) -> Res<bool> {
+        let prod = bindings.iter().filter(|b| matches!(b.access, BindAccess::ReadStorage | BindAccess::SampledTex)).find_map(|b| self.producers.get(&b.resource).copied()).or_else(|| dispatch.indirect_source().and_then(|(buf, _)| self.producers.get(&buf).copied()));
+        if tier_det_cap && decl.is_det() && let Some(p) = prod { return Err(Diag::new(Code::E504, decl.label.span, format!("Det dispatch `{}` consumes a NonDet table", decl.label.name), "use a Det producer or tag the consumer nondet").note(p, "NonDet producer")); }
+        Ok(prod.is_some())
     }
 
     pub(super) fn lower(&mut self, p: &Prog<'_>, types: &mut Vec<Ty>, src: &Graph, overrides: &[(String, f64)], (decl, resources, rows): (&PassDecl, &PassResources, &BTreeMap<&str, &str>), features: GpuFeatures) -> Res<()> {
@@ -396,52 +376,30 @@ impl AuthoredCompute {
                 })
             };
             let (entry, dispatch, wgsl, ir, mut bindings, converted, tier, shmem, eff_feat) = match (callee.name.as_str(), call_args.as_slice()) {
-                ("dispatch", [Arg { name: None, value: Expr { kind: ExprKind::Name(qualified), span: qspan, .. } }, extent, extra @ ..])
-                    if qualified.contains("::") =>
-                {
+                ("dispatch", [Arg { name: None, value: Expr { kind: ExprKind::Name(qualified), span: qspan, .. } }, extent, extra @ ..]) if qualified.contains("::") => {
                     let (alias_key, entry_name) = qualified.split_once("::").expect("checked ::");
-                    let wgsl_use = p.wgsl_uses.get(alias_key).copied()
-                        .ok_or_else(|| Diag::new(Code::E011, *qspan, format!("unknown WGSL module alias `{alias_key}`"), "import the WGSL file with `use wgsl \"file.wgsl\" as alias`"))?;
+                    let wgsl_use = p.wgsl_uses.get(alias_key).copied().ok_or_else(|| Diag::new(Code::E011, *qspan, format!("unknown WGSL module alias `{alias_key}`"), "import the WGSL file with `use wgsl \"file.wgsl\" as alias`"))?;
                     let (dispatch, indirect) = parse_dispatch(&extent.value, &mut all_mapped)?;
                     let mut ov_map = BTreeMap::new();
-                    for (k, v) in &wgsl_use.overrides {
-                        ov_map.insert(k.name.clone(), crate::naga_link::eval_override_f64(p, types, overrides, v)?);
-                    }
+                    for (k, v) in &wgsl_use.overrides { ov_map.insert(k.name.clone(), crate::naga_link::eval_override_f64(p, types, overrides, v)?); }
                     for arg in extra {
-                        let Some(k) = &arg.name else { return Err(err("unexpected positional argument in `use wgsl` dispatch".into())); };
+                        let k = arg.name.as_ref().ok_or_else(|| err("unexpected positional argument in `use wgsl` dispatch".into()))?;
                         ov_map.insert(k.name.clone(), crate::naga_link::eval_override_f64(p, types, overrides, &arg.value)?);
                     }
-                    let mut substitutions = BTreeMap::new();
-                    for (sub_alias, sub_path, sub_span) in &wgsl_use.with {
-                        substitutions.insert(sub_alias.name.clone(), src.source_path(sub_span.file).with_file_name(sub_path));
-                    }
+                    let substitutions = wgsl_use.with.iter().map(|(a, sp, s)| (a.name.clone(), src.source_path(s.file).with_file_name(sp))).collect();
                     let tier_feat = tier_caps.map_or(host_features, TierRequirements::gpu_features);
-                    let link_opts = crate::naga_link::LinkOptions {
-                        substitutions, overrides: ov_map, retain_entries: vec![entry_name.to_owned()],
-                        features: tier_feat, compact: true, rebind_loft_groups: false,
-                    };
+                    let link_opts = crate::naga_link::LinkOptions { substitutions, overrides: ov_map, retain_entries: vec![entry_name.to_owned()], features: tier_feat, compact: true, rebind_loft_groups: false };
                     let entry_path = src.source_path(wgsl_use.path_span.file).with_file_name(&wgsl_use.path);
                     let linked = crate::naga_link::link_wgsl_from_graph(&entry_path, src, &link_opts)?;
-                    if !linked.module.entry_points.iter().any(|ep| ep.stage == naga::ShaderStage::Compute && ep.name == entry_name) {
-                        return Err(err(format!("WGSL entry `{entry_name}` is not a @compute entry point")));
-                    }
+                    if !linked.module.entry_points.iter().any(|ep| ep.stage == naga::ShaderStage::Compute && ep.name == entry_name) { return Err(err(format!("WGSL entry `{entry_name}` is not a @compute entry point"))); }
                     let ep_profile = linked.reflected.entry_points.first().map(|e| e.profile);
                     let tier_det_cap = tier_caps.is_none_or(|req| !req.gpu_features().requires_nondet());
-                    if decl.is_det() && tier_det_cap && ep_profile.is_some_and(|pr| !pr.det) {
-                        return Err(Diag::new(Code::E504, decl.label.span, format!("Det dispatch `{}` invokes non-deterministic WGSL entry `{entry_name}`", decl.label.name), "mark the pass `nondet` or avoid f16 / float32_atomics / ray_query / subgroups"));
-                    }
+                    if decl.is_det() && tier_det_cap && ep_profile.is_some_and(|pr| !pr.det) { return Err(Diag::new(Code::E504, decl.label.span, format!("Det dispatch `{}` invokes non-deterministic WGSL entry `{entry_name}`", decl.label.name), "mark the pass `nondet` or avoid f16 / float32_atomics / ray_query / subgroups")); }
                     let shmem = entry_workgroup_bytes(&linked.module, &linked.info, 0);
-                    let bindings = reflect_compute(&linked.module, linked.info.get_entry_point(0), allowed, &self.bundle.tables,
-                        |_, name| Some(alias_map.get(name).copied().unwrap_or(name).to_owned()), !multi && !indirect).map_err(err)?;
-                    let consumes_nondet = bindings.iter()
-                        .filter(|b| matches!(b.access, BindAccess::ReadStorage | BindAccess::SampledTex))
-                        .find_map(|b| self.producers.get(&b.resource).copied())
-                        .or_else(|| dispatch.indirect_source().and_then(|(buf, _)| self.producers.get(&buf).copied()));
-                    if tier_det_cap && decl.is_det() && let Some(prod) = consumes_nondet {
-                        return Err(Diag::new(Code::E504, decl.label.span, format!("Det dispatch `{}` consumes a NonDet table", decl.label.name), "use a Det producer or tag the consumer nondet").note(prod, "NonDet producer"));
-                    }
+                    let bindings = reflect_compute(&linked.module, linked.info.get_entry_point(0), allowed, &self.bundle.tables, |_, name| Some(alias_map.get(name).copied().unwrap_or(name).to_owned()), !multi && !indirect).map_err(err)?;
+                    let consumes_nondet = self.check_nondet_consumer(decl, &bindings, &dispatch, tier_det_cap)?;
                     let (_, exported) = crate::shader::wgsl_entries(&linked.module).next().expect("selected compute entry");
-                    let tier = if tier_det_cap && ep_profile.is_none_or(|pr| pr.det) && consumes_nondet.is_none() { Determinism::Det } else { Determinism::NonDet };
+                    let tier = if tier_det_cap && ep_profile.is_none_or(|pr| pr.det) && !consumes_nondet { Determinism::Det } else { Determinism::NonDet };
                     (exported, dispatch, linked.wgsl, linked.module, bindings, Vec::new(), tier, shmem, tier_feat)
                 }
                 ("dispatch", [Arg { value: Expr { kind: ExprKind::String(file), .. }, .. }, Arg { value: Expr { kind: ExprKind::String(entry), .. }, .. }, extent]) => {
@@ -452,14 +410,8 @@ impl AuthoredCompute {
                     let tier_feat = tier_caps.map_or(host_features, TierRequirements::gpu_features);
                     let (entry, wgsl, ir, bindings, shmem) = link_raw_compute(&source, &entry, allowed, alias_map, &self.bundle.tables, !multi && !indirect, tier_caps.map(TierRequirements::gpu_features), host_features).map_err(err)?;
                     let tier_det_cap = tier_caps.is_some_and(|req| !req.gpu_features().requires_nondet());
-                    let consumes_nondet = bindings.iter()
-                        .filter(|b| matches!(b.access, BindAccess::ReadStorage | BindAccess::SampledTex))
-                        .find_map(|b| self.producers.get(&b.resource).copied())
-                        .or_else(|| dispatch.indirect_source().and_then(|(buf, _)| self.producers.get(&buf).copied()));
-                    if tier_det_cap && decl.is_det() && let Some(prod) = consumes_nondet {
-                        return Err(Diag::new(Code::E504, decl.label.span, format!("Det dispatch `{}` consumes a NonDet table", decl.label.name), "use a Det producer or tag the consumer nondet").note(prod, "NonDet producer"));
-                    }
-                    let tier = if tier_det_cap && consumes_nondet.is_none() { Determinism::Det } else { Determinism::NonDet };
+                    let consumes_nondet = self.check_nondet_consumer(decl, &bindings, &dispatch, tier_det_cap)?;
+                    let tier = if tier_det_cap && !consumes_nondet { Determinism::Det } else { Determinism::NonDet };
                     (entry, dispatch, wgsl, ir, bindings, Vec::new(), tier, shmem, tier_feat)
                 }
                 ("compute", args) => {

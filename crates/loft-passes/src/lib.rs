@@ -19,24 +19,9 @@ pub use loft_eval::{ad, eval, lip};
 pub use loft_gltf as gltf;
 #[cfg(not(feature = "gltf"))]
 pub mod gltf {
-    use crate::source::Graph;
-    use loft_ir::Res;
-    use loft_parse::ast::Module;
-
-    pub struct Mesh {
-        pub triangles: Vec<[[f32; 3]; 3]>,
-        pub lo: [f32; 3],
-        pub hi: [f32; 3],
-        pub color: [f32; 3],
-        pub roughness: f32,
-        pub metal: f32,
-    }
-
-    impl Mesh {
-        pub fn hit(&self, _origin: [f32; 3], _dir: [f32; 3]) -> f32 { -1.0 }
-    }
-
-    pub fn lower(_src: &Graph, _modules: &mut [Module]) -> Res<Vec<Mesh>> { Ok(Vec::new()) }
+    pub struct Mesh { pub triangles: Vec<[[f32; 3]; 3]>, pub lo: [f32; 3], pub hi: [f32; 3], pub color: [f32; 3], pub roughness: f32, pub metal: f32 }
+    impl Mesh { pub fn hit(&self, _origin: [f32; 3], _dir: [f32; 3]) -> f32 { -1.0 } }
+    pub fn lower(_src: &crate::source::Graph, _modules: &mut [loft_parse::ast::Module]) -> loft_ir::Res<Vec<Mesh>> { Ok(Vec::new()) }
     pub fn words(_meshes: &[Mesh]) -> Vec<f32> { Vec::new() }
 }
 pub use loft_parse as parse;
