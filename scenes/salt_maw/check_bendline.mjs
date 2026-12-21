@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import {tables} from './tables.mjs'
 const {min,max,sin,cos,abs,atan,floor,round,ceil,hypot,PI}=Math
 const root=resolve(process.env.OUT||'out/sandworm_atlas')
-const dir=process.argv[2]||'rootmask'
+const dir=process.argv[2]||'bendlinemask'
 const proof=process.argv[3]||dir.replace(/mask$/,'proof')
 const jobs=JSON.parse(readFileSync(resolve(root,dir,'manifest.json')))
 const scans=proof==='-'?[]:JSON.parse(readFileSync(resolve(root,proof+'.json'))).filter(j=>j.dump==='Shell').map(a=>a.label)
@@ -58,9 +58,11 @@ function trace(b,l,t,s){
  const q=s-l.shorten*ramp(u)*sin(phase)/k+b[100794*12]
  const a=axis(b,q-2.5),c=axis(b,q+2.5)
  const bend=.2*hypot(...c.map((x,k)=>x-a[k]))
- const outer=8*interpolate(l.shoulder,1,ramp((s+29)/28))+3.24+max(0,l.collar_m*Math.exp(-(((s+13)/8.35)**2)))
+ const x=max(0,-6-s),z=min(1,x/8)
+ const m=s+(1-19/((l.nape_m??29)-10))*(8*z**3*(1-.5*z)+max(0,x-8))
+ const outer=8*interpolate(l.shoulder,1,ramp((m+29)/28))+3.24+max(0,l.collar_m*Math.exp(-(((m+13)/8.35)**2)))
  const blend=(1-ramp((bend*outer/Math.sqrt(j)-.55)/.308))*(1-ramp((s+8.4)/8.4))
- return {q,j,bend,blend}
+ return {m,q,j,bend,blend}
 }
 function fit(x,j,r){
  let n=0,sx=0,sy=0,syy=0,sxy=0
@@ -70,9 +72,9 @@ function fit(x,j,r){
  }
  return atan((n*sxy-sx*sy)/(n*syy-sy*sy))
 }
-function peak(x,r,h){
+function peak(x,r,h,low=.55,high=.78){
  let turn=-1,row,upper,lower
- for(let j=ceil(.55*h);j<=.78*h;j++){
+ for(let j=ceil(low*h);j<=high*h;j++){
     const a=fit(x,j,-r),b=fit(x,j,r)
     if(abs(a-b)>turn){turn=abs(a-b);row=j;upper=a;lower=b}
  }
@@ -91,7 +93,7 @@ function evaluate({label,args}){
  }
  const r=round(3*h/args.live.height)
  const a=peak(left,r,h),b=peak(right,r,h)
- const e={label,left:a,right:b}
+ const e={label,left:a,right:b,wide:[peak(left,r,h,.50,.82),peak(right,r,h,.50,.82)]}
  assert(min(a.turn,b.turn)>=0,'Both contours must be visible at the bend')
  if(scans.includes(label)){
     const v=data.read(label,'ViewFrame'),shell=data.read(label,'Shell'),spine=data.read(label,'BurrowSpine')

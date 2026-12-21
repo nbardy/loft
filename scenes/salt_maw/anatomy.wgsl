@@ -2,6 +2,15 @@ const TAU=6.28318530718;
 {{BAND}}
 struct Pose { arc:vec4f, jaw:vec4f, time:f32, index:u32 }
 fn sqr(x:f32)->f32 {return x*x;}
+// Change the length of the large muscle behind the head without
+// stretching the plates over it. The integral of the cubic ramp has
+// no jump in curvature at either end. Its far slope sets m(-L) = -29.
+fn shoulder_station(s:f32)->f32 {
+    let x=max(0.,-6.-s);
+    let u=min(1.,x*.125);
+    let integral=8.*u*u*u*(1.-.5*u)+max(0.,x-8.);
+    return s+(1.-19./({{PROPORTIONS}}().x-10.))*integral;
+}
 fn lower_tip(q:f32)->f32 {return pow(saturate(.5+.5*cos(q+1.91)),13.);}
 fn cleft(a:f32,pose:Pose)->f32 {
     let v=pose.jaw;
@@ -69,7 +78,8 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
     let band=.145*cos(4.*a+.31*s)+.037*sin(9.*a-.43*s)+.019*cos(17.*a-.38*s);
     let seam=.057*sin(2.7*s+.82*sin(7.*a))+.085*cos(.77*s+4.*a)+.027*sin(13.*a-1.8*s);
     let abrasion=.018*sin(31.*a+.26*s+.8*sin(.62*s))+.008*cos(62.*a+.48*s);
-    let shoulder=exp(-sqr((s+8.)/6.));
+    let m=shoulder_station(s);
+    let shoulder=exp(-sqr((m+8.)/6.));
     let long_fold=cos(3.*a+.23*sin(.6*s)-3.*v.z);
     let stress=(.5+.5*long_fold);
     let pad=stress*stress*(.34+shoulder*.11)-.15;
@@ -96,14 +106,15 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
     let blade=.235*ledge-.107*pow(1.-ledge,6.)-.041;
     let corrugation=mix(base_steps,plates*blade*density,saturate(plates));
     let ribs=.16*cos(3.*(a-v.z)+.17*s)+.06*sin(7.*a+.09*s);
-    let trunk=8.*mix(form.x,1.,smoothstep(-29.,-1.,s))+.52*cos(.19*s+.65);
-    let tail=1.-smoothstep(-19.,-5.,s);
+    let width=8.*mix(form.x,1.,smoothstep(-29.,-1.,m));
+    let trunk=width+.52*cos(.19*m+.65);
+    let tail=1.-smoothstep(-19.,-5.,m);
     let axial=mix(neck_wear(),1.,smoothstep(-1.,4.,s));
     let bones=c.x*(axial*(.83*band+pad+abrasion+seam*.24)*(1.-.61*carve.w)+.62*shoulder-.52*tail);
     let flare=c.z*(1.4*smoothstep(.64,1.,flex)-.7*smoothstep(.18,.72,flex))*smoothstep(0.,.75,v.x);
     let muscle=(.61*soft*cos(3.*a-.08*s)+armour*(.45*shield-.18))*(1.-smoothstep(-6.,3.,s));
     let pull=style.x*flex*flex*(.77*cos(a-.29)+.35*sin(4.*a+.28))*smoothstep(.1,.72,v.x);
-    let swell=1.17*exp(-sqr((s+13.9)/7.63))-.63*exp(-sqr((s+2.)/5.7))-.67*tail;
+    let swell=1.17*exp(-sqr((m+13.9)/7.63))-.63*exp(-sqr((m+2.)/5.7))-.67*tail;
     let haunch=carve.z*swell;
     let tips=bloom*(carve.x*blade_tip*(.26-1.36*exp(-sqr(depth/1.77)))
         +carve.y*(.49*tongue.x-1.32*tongue.y)*exp(-sqr(depth/2.64)));
@@ -143,10 +154,10 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
         let inlet=burrow_pose(station-2.5,pose.index).axis;
         let outlet=burrow_pose(station+2.5,pose.index).axis;
         let bend=length(outlet-inlet)*.2;
-        let flare_m=body.w*exp(-sqr((s+13.)/8.35));
+        let flare_m=body.w*exp(-sqr((m+13.)/8.35));
         // Use one factor around the whole ring. Limiting each spoke
         // separately would change the enclosed area in a tight bend.
-        let outer=8.*mix(form.x,1.,smoothstep(-29.,-1.,s))+3.24+max(0.,flare_m);
+        let outer=width+3.24+max(0.,flare_m);
         let room=1.-smoothstep(.55,.858,bend*outer*section_scale);
         let blend=room*(1.-smoothstep(-8.4,0.,s));
         let wind=body.z*smoothstep(0.,32.,-s);

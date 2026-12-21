@@ -5,9 +5,12 @@ const root=resolve(process.env.OUT||'out/sandworm_atlas')
 mkdirSync(root,{recursive:true})
 // Each planned set owns one contact sheet and its loose exposures.
 const studies=new Set()
-function plan(name,entries,size){
+function reserve(name){
   if(studies.has(name))throw Error('Duplicate exposure set '+name)
   studies.add(name)
+}
+function plan(name,entries,size){
+  reserve(name)
   const jobs=entries.map(([label,live,t=0],i)=>({id:name+String(i).padStart(3,'0'),label,live,t,size}))
   writeFileSync(resolve(root,name+'.json'),JSON.stringify(jobs,null,2))
 }
@@ -1174,6 +1177,7 @@ const witness47={...burst47,rays:2,reflection_rays:2,diffusion:0,grain:0}
 const silhouette47={dust_path_m:0,dust:0,transport:0,reflection:0,exit_dye:0,brow_gain:0,rim_gain:0,vermilion:0,mineral_depth:0,channel:68,
   samples:1,subframe:1,grain:0,diffusion:0,rays:1,reflection_rays:1}
 function gates(name,frames,size){
+ reserve(name)
  writeFileSync(resolve(root,name+'.json'),JSON.stringify(frames.map(([label,live,t],i)=>({
    label,live:{...live,...silhouette47},t,size,id:name+String(i).padStart(3,'0'),ext:'.png'
  })),null,2))
@@ -1204,6 +1208,8 @@ plan('rind',[1.772,2.261,2.618,3.055,3.72,4.028].flatMap(t=>[0,.443,.78,1.478].m
 plan('fragile',[1.689,2.174,2.669,3.063].flatMap(t=>[0,.01,.021,.034,.0416].map(shutter=>[t+' s    /    '+Math.round(1000*shutter)+' ms',{...foot47,shutter,cloud_view:4},t])),'781x469')
 
 function logTables(name,base,cases,size){
+ // A readback can otherwise replace the shell of a still in another study.
+ reserve(name)
  const jobs=cases.flatMap(([label,p,t,fields])=>fields.split(' ').map(dump=>({
     label,live:{...base,...p},t,size,dump,ext:'.png'
  })))
@@ -1867,6 +1873,47 @@ const tests74=[
  ['Unloaded',{...round74,...plain74,shorten:0,sway:0,haunch:0}]
 ]
 const roots74=tests74.map(([name,p])=>[name,{...still73,...p},3.971])
-gates('rootmask',roots74,'840x865')
-logTables('rootproof',{...silhouette47},roots74.filter((_,i)=>[0,1,2,3,4,24].includes(i)).map(a=>[...a,'Shell ViewFrame BurrowSpine']),'840x865')
+gates('bendlinemask',roots74,'840x865')
+logTables('bendlineproof',silhouette47,roots74.filter((_,i)=>[0,1,2,3,4,24].includes(i)).map(([label,p,t])=>[label,{...p,...silhouette47},t,'Shell ViewFrame BurrowSpine']),'840x865')
 plan('rootstock',roots74.map(([name,p,t])=>[name,{...p,channel:1},t]),'840x865')
+
+const length75=[29,35.5,44,56,74]
+const activity75=[0,.036,.072,.129,.228]
+const nape75=length75.flatMap(nape_m=>activity75.map(shorten=>[nape_m+' m    /    '+Math.round(shorten*100)+'%',{...still73,nape_m,shorten},3.971]))
+gates('napemask',nape75,'826x852')
+plan('napes',nape75,'826x852')
+logTables('napeproof',silhouette47,nape75.filter((_,i)=>[3,12,16,22].includes(i)).map(([label,p,t])=>[
+  label,{...p,...silhouette47},t,'Shell ViewFrame BurrowSpine FlightStamp']),'826x852')
+const long75={...still73,nape_m:57.5,shorten:.063,shoulder:.837,chine:-.127,flatten:.059,collar_m:.319,haunch:.346,wave_phase:-2.562,neck_wear:.27}
+const voices75=[
+ ['Round',{...round74,haunch:.07}],
+ ['Column',{shoulder:1.075,collar_m:-.231,flatten:.162}],
+ ['Oval',{flatten:.243,chine:-.053,twist:.173}],
+ ['Bow',{twist:.031,chine:.183,flatten:-.177}],
+ ['Keel',{chine:-.251,flatten:.084,twist:1.042,haunch:.461}],
+ ['Tendon',{}]
+]
+const bearing75=voices75.flatMap(([name,p])=>[29,39,48,57.5,68,81].map(nape_m=>[
+  name+'   /   '+nape_m+' m',{...long75,...p,nape_m,pan:-.1},3.971]))
+gates('reachmask',bearing75,'785x812')
+plan('longmuscle',bearing75.map(([label,l,t])=>[label,{...l,channel:1},t]),'785x812')
+const living75=[-.193,-.037,.05,.163,.31,.463].flatMap(bow=>[.08,.216,.392,.505,.606].map(pitch=>[
+ Math.round(bow*57.3)+' deg   /   '+Math.round(pitch*57.3)+' deg',{...long75,bow,pitch,
+ pan:-.084+.264*(bow+.054),height:68.394,rise:.121+.01*(.49-pitch),ejecta:.16},3.965]))
+gates('leversmask',living75,'789x806')
+plan('levers',living75,'789x806')
+
+const sail75={...long75,pitch:.429,bow:.177,crown:-.622,bank:.231,travel:45.281,pan:-.044,
+  lean:.891,eye_m:8.31,height:66.244,rise:.159,foredune:.928,shorten:.047,dune_shift:-8.2,sun:.526}
+const helms75=[.726,.873,1.022,1.16,1.27].flatMap(lean=>[-.067,.057,.164,.26,.371].map(bow=>[
+ Math.round(lean*57.3)+' deg   /   '+Math.round(bow*57.3)+' deg',{...sail75,lean,bow,pan:-.03+.29*(bow-.164)+.30*(lean-.873),
+ height:67.53-11.257*(lean-.97)-11*(bow-.164),rise:.171-.058*(lean-.97)-.127*(bow-.164)},3.978]))
+plan('helms',helms75,'836x862')
+gates('helmsmask',helms75,'836x862')
+const uprights75=[41,44,46,48].flatMap(travel=>[.698,.809,.925,1.041,1.179,1.288].map(lean=>[
+ travel+' m   /   '+Math.round(lean*57.3)+' deg',{...sail75,travel,lean,pan:-.047+.27*(lean-.926)+.005*(travel-45),
+ height:66.773-12.36*(lean-.955)+(travel-45),rise:.163-.09*(lean-.968)+.0068*(travel-45),
+ shoulder:.741,chine:-.197,flatten:.113,twist:.312,collar_m:.073,haunch:.161,nape_m:48.254,bow:.208,crown:-.546,
+  wave_phase:.617,stock:7,sun:.467,grain:.613,focal_mm:48.83,dune_shift:-5.51,foredune:.793},3.907]))
+plan('uprights',uprights75,'832x863')
+gates('uprightsmask',uprights75,'832x863')
