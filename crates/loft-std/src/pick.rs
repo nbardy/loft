@@ -4,10 +4,7 @@ use loft_ir::PickResult;
 mod visibility;
 use visibility::visibility_ids;
 
-fn miss(depth_ndc: f32) -> PickResult {
-    PickResult { hit: false, kind_id: 0, row_id: 0, payload: 0, depth_ndc, world_pos: [0.; 3] }
-}
-
+fn miss(depth_ndc: f32) -> PickResult { PickResult { hit: false, kind_id: 0, row_id: 0, payload: 0, depth_ndc, world_pos: [0.; 3] } }
 pub fn decode([id, payload, z]: [u32; 3], px: [u32; 2], size: [u32; 2], inv: [[f32; 4]; 4]) -> PickResult {
     let (z, (kind_id, row_id)) = (f32::from_bits(z), visibility_ids(id, payload));
     if kind_id == 0 { return miss(z); }
@@ -16,21 +13,7 @@ pub fn decode([id, payload, z]: [u32; 3], px: [u32; 2], size: [u32; 2], inv: [[f
     if !world.iter().all(|x| x.is_finite()) || world[3] == 0. { return miss(z); }
     PickResult { hit: true, kind_id, row_id, payload, depth_ndc: z, world_pos: std::array::from_fn(|i| world[i] / world[3]) }
 }
-
 pub fn shader(multisampled: bool) -> String {
-    let (vis, depth) = if multisampled { ("texture_multisampled_2d<u32>", "texture_depth_multisampled_2d") }
-        else { ("texture_2d<u32>", "texture_depth_2d") };
-    format!(r#"
-@group(0) @binding(0) var ids: {vis};
-@group(0) @binding(1) var depths: {depth};
-@group(0) @binding(2) var<uniform> px: vec2<u32>;
-@group(0) @binding(3) var<storage, read_write> output: array<u32>;
-@compute @workgroup_size(1) fn read_pixel() {{
-    let p = vec2<i32>(px);
-    let v = textureLoad(ids, p, 0);
-    output[0] = v.x | (v.y << 16u);
-    output[1] = v.z | (v.w << 16u);
-    output[2] = bitcast<u32>(textureLoad(depths, p, 0));
-}}
-"#)
+    let (vis, depth) = if multisampled { ("texture_multisampled_2d<u32>", "texture_depth_multisampled_2d") } else { ("texture_2d<u32>", "texture_depth_2d") };
+    format!("\n@group(0) @binding(0) var ids: {vis};\n@group(0) @binding(1) var depths: {depth};\n@group(0) @binding(2) var<uniform> px: vec2<u32>;\n@group(0) @binding(3) var<storage, read_write> output: array<u32>;\n@compute @workgroup_size(1) fn read_pixel() {{\n    let p = vec2<i32>(px);\n    let v = textureLoad(ids, p, 0);\n    output[0] = v.x | (v.y << 16u);\n    output[1] = v.z | (v.w << 16u);\n    output[2] = bitcast<u32>(textureLoad(depths, p, 0));\n}}\n")
 }

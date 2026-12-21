@@ -31,6 +31,7 @@ fn stage_settings()->vec4f{return {{STAGE}}();}
 @group(3) @binding(1) var Z:texture_depth_2d;
 @group(3) @binding(2) var GrainLayer:texture_2d<f32>;
 @group(3) @binding(3) var Negative:texture_2d<f32>;
+{{PAPER}}
 
 @vertex fn screen(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
     return vec4f(array(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3))[i],0,1);
@@ -188,6 +189,7 @@ fn impression(uv:vec2f,t:f32)->vec4f {
     let src=textureLoad(Plate,ix,0);
     let resolution=vec2f(frame.size.xy);
     let uv=p.xy/resolution;
+    if {{MODE}}()>=81. && {{MODE}}()<=86. {return pull_print(ix,p.xy,u32(round({{MODE}}())));}
     if {{MODE}}()==56. {return rim_trace(uv);}
     if {{MODE}}()>=20. && {{MODE}}()<23. {
         let sample=ProbeHits[probe_index(vec2u(ix))];
@@ -296,7 +298,9 @@ fn impression(uv:vec2f,t:f32)->vec4f {
         // Alpha measures exposure to the outdoor atmosphere. A view down
         // the gullet should not integrate sky into an enclosed cavity.
         let fog=src.a*(1.-exp(-st.z*(max(0.,distance_m-c.h*(c.focal+.02))/{{COUNTRY}}().w)));
-        c0=mix(incident(src.xyz),sky,fog);
+        // Veiling light ends at the surface. The sharp disk and the
+        // cloud deck are behind it, even beyond the plane of focus.
+        c0=mix(incident(src.xyz),air_light(clear),fog);
     }
     var over_grains=grain_colour;
     if st.y>0. && st.z>0. {

@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inside the lip · Salt Maw</title>
+<style>
+:root{--ink:#193743;--red:#913d28;--paper:#ebe8d3;--accent:#b55032;--line:#9caa96;--quiet:#475c5c;color:var(--ink);background:var(--paper);font:17px/1.44 "Avenir Next",sans-serif;accent-color:var(--red)}
+*{box-sizing:border-box}body,h1,h2,p,figure,figcaption{margin:0}body{max-width:1620px;width:92vw;margin:auto}
+a{color:inherit;text-decoration-thickness:1px;text-underline-offset:.21em}a:hover{color:var(--red)}
+:focus-visible{outline:2px solid var(--red);outline-offset:4px}
+nav,.label,.line,footer{display:flex;align-items:baseline;flex-wrap:wrap;gap:12px 21px;justify-content:space-between}
+nav,small,b,label,button,.line,footer,.small,.cap{font:650 11.5px/1.42 'Avenir Next',sans-serif;letter-spacing:.105em;text-transform:uppercase}
+nav,footer{padding:17px 0 13px}nav{border-bottom:1px solid var(--ink)}footer{border-top:1px solid var(--ink);margin:2.5rem 0 1rem}
+nav a,.line a,footer a{text-decoration:none}nav a:first-child{margin-right:auto;color:var(--red)}b,small{color:var(--red)}
+h1,h2,.serif,output{font:normal clamp(50px,5.6vw,100px)/1.03 Baskerville,Georgia,serif;letter-spacing:-.034em}
+h1 em{font-weight:400}
+h2{font-size:clamp(34px,4.4vw,69px);letter-spacing:-.026em}
+.banner{display:flex;align-items:end;gap:25px;padding:18px 0 21px;justify-content:space-between}
+.banner p{font:normal clamp(18px,1.56vw,25px)/1.24 Baskerville,Georgia,serif;max-width:37ch}
+#study{display:grid;align-items:start;grid-template-columns:minmax(0,1.42fr) minmax(350px,1fr);gap:clamp(30px,4.8vw,90px);border-top:1px solid var(--ink);padding-top:17px}
+#canvas{position:relative;aspect-ratio:1280/1336;background:var(--paper);border:1px solid var(--line);cursor:crosshair;isolation:isolate}
+#sheet,#paint{display:block;position:absolute;width:100%;height:100%;inset:0;pointer-events:none}
+#depth{text-transform:none}
+#ruler{position:absolute;right:3.2%;top:3%;font:600 13px/1.35 Georgia,serif;text-align:right}
+#tick{height:9px;border:solid var(--ink);border-top:0;display:flex;justify-content:space-evenly;border-width:0 1px 2px}
+#tick i{width:1px;height:5px;align-self:end;background:var(--ink)}
+#tab{position:absolute;left:2.8%;top:2.8%;font:italic clamp(21px,2vw,31px)/1 Baskerville,Georgia,serif;color:var(--red)}
+#loading{position:absolute;right:3%;bottom:3%;color:var(--red);padding:7px 13px;background:var(--paper)}
+#caption{padding:11px 0;font-size:11px;letter-spacing:.07em}
+#panel{display:grid;gap:17px;align-content:start}
+#panel>div{min-width:0}
+#slider{display:flex;align-items:center;gap:13px;margin:4px 0}
+#plane{width:0;flex:1;margin:0;cursor:ew-resize;min-height:43px}
+button{background:none;border:1px solid var(--line);border-radius:1px;padding:10px 14px;color:var(--ink);cursor:pointer;letter-spacing:.065em}
+button:hover,button[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+button:disabled{opacity:.45;cursor:default;color:var(--quiet);background:none}
+#slider button{font-size:18px;width:43px;padding:6px 0;height:43px}
+#play{border:1px solid var(--red);color:var(--red);padding:8px 9px;min-width:5.8em}#play:hover,#play[aria-pressed=true]{color:var(--paper);background:var(--red)}
+#depth,#measure{font:normal clamp(32px,3.1vw,58px)/1.08 Baskerville,Georgia,serif;letter-spacing:-.03em;color:var(--ink);font-variant-numeric:tabular-nums}
+#depth{color:var(--red)}
+#controls .line{align-items:center;gap:10px}
+#status{margin-right:auto}
+#stops{display:flex;flex-wrap:wrap;gap:8px}
+#stops button{flex-grow:1;padding:9px 11px}
+#look{display:grid;grid-template-columns:minmax(105px,1fr) minmax(110px,1.04fr);gap:1.15em;align-items:center;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:14px 0}
+#side{position:relative;aspect-ratio:44/34}
+#side img,#graph{display:block;width:100%;height:auto}
+#section{position:absolute;inset:0 0 0 0;pointer-events:none;border-left:2px solid var(--accent);background:#d1a27430}
+#section:before{content:"";position:absolute;top:-1px;left:-6px;border-top:9px solid var(--accent);border-left:5px solid transparent;border-right:5px solid transparent}
+#side .line{position:absolute;top:4%;left:3%;color:var(--red);font-size:10px}
+#graph{margin:10px 0 4px;aspect-ratio:3.9}
+#area{display:block;font-size:clamp(26px,2.67vw,47px);margin:3px 0}
+#explain{font:normal clamp(18px,1.64vw,28px)/1.26 Baskerville,Georgia,serif}
+#tools{border-top:1px solid var(--line);padding-top:12px}
+#tools .line,#controls .line{gap:10px}
+#commands{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
+#commands button{flex:auto;padding:10px 8px}
+#prompt,#mask,#scale{font-size:14px;color:var(--quiet);line-height:1.38;max-width:51ch}
+#prompt{padding-top:4px}#scale{font-size:13px}
+#read{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
+#measure{font-size:30px}
+#details,#method{border-top:1px solid var(--ink);padding:32px 0 20px;margin-top:32px}
+#details h2{margin:12px 0 25px}
+#details .pictures{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2.5vw}
+#details img{display:block;width:100%;margin:0 0 15px;aspect-ratio:914/645;object-fit:cover}
+#details p,#method p{margin:.7em 0 0;color:var(--quiet);max-width:66ch;font-size:16px}
+#method{display:grid;grid-template-columns:1fr 2fr;gap:1.6em}
+#method h2{font-size:clamp(32px,3vw,52px)}
+#method p:first-child{margin:0}
+@media(min-width:1100px) and (max-height:1000px){body{max-width:max(1090px,135svh)}#panel{gap:12px}#explain{font-size:21px}#look{padding:10px 0}#stops button{padding:8px}#commands{gap:6px}#commands button{font-size:11px}#depth{font-size:39px}#area{font-size:32px}.banner h1{font-size:61px}.banner p{font-size:20px}.banner{padding:11px 0 14px}}
+@media(max-width:942px){#study{gap:24px;grid-template-columns:1fr 39%}#look{gap:.54em}#panel{gap:12px}#caption{gap:5px 12px}#stops button,#commands button{font-size:10.5px;padding:9px 7px}.banner p{max-width:28ch}#left{position:sticky;top:12px}}
+@media(max-width:747px){nav{gap:6px 16px;padding:12px 0}nav,small,b,label,button,.line,footer,.small,.cap{font-size:10.5px}nav a:nth-child(2){display:none}#study{grid-template-columns:1fr;gap:5px;padding-top:11px}#left{position:static}#panel{gap:15px}.banner{align-items:start;flex-direction:column;gap:7px;padding:12px 0}.banner h1{font-size:47px}.banner p{font:normal 16px/1.3 Baskerville,Georgia,serif;max-width:none}#caption{padding:8px 0 10px;font-size:10px}#look{grid-template-columns:1fr 1.1fr;gap:1.1em}#explain{font-size:21px}#tools{grid-row:2}#measure{font-size:26px}#details .pictures,#method{grid-template-columns:1fr;gap:23px}#details,#method{margin-top:22px;padding:20px 0 8px}#controls .line{gap:7px}#tab{font-size:18px}#ruler{font-size:11px}#stops{gap:5px}#stops button{flex:1 1 18%}}
+@media(max-width:390px){#caption a:nth-child(2){display:none}#depth{font-size:28px}#read{gap:6px}#controls label{max-width:8em}#play{min-width:5em;padding:8px 4px}#details h2{font-size:29px}}
+.banner p,#explain{text-wrap:balance}
+@media(max-width:942px){#controls .line{gap:6px;flex-wrap:nowrap}#controls label{display:grid;max-width:none;white-space:nowrap}#depth{font-size:30px;white-space:nowrap}#play{min-width:5em;padding:8px 5px}#commands{display:grid;grid-template-columns:repeat(2,1fr)}}
+@media(max-width:510px){nav a:nth-child(3){display:none}nav a{letter-spacing:.069em}#commands button{font-size:11px}}
+@media(max-width:349px){nav a:last-child{display:none}}
+@media(prefers-reduced-motion:reduce){#play{display:none}}
+@media print{@page{size:A4 landscape;margin:12mm}body{width:100%;print-color-adjust:exact;-webkit-print-color-adjust:exact}nav,#slider,#play,#commands,#details,#method,footer,#caption,#stops,.banner p{display:none!important}#study{grid-template-columns:155mm 1fr;gap:9mm;padding-top:3mm}#left{position:static}.banner{padding:2mm 0 4mm}h1{font-size:13mm}#panel{gap:3mm}#explain{font-size:5mm}#look{padding:1mm 0}#measure,#depth,#area{font-size:8mm}}
+</style></head><body>
+<nav><a href="trail.html">← Salt Maw &nbsp; / &nbsp; Study trail</a><a href="#details">Three rows ↓</a><a href="#method">The scale ↓</a><a href="sculpt/viewer.html">Turn the head ↗</a></nav>
+<div class="banner"><h1>Inside <em>the lip</em></h1><p>Move the cut through the three tongues. The red hatching shows solid tissue. The pale plates lie behind it.</p></div>
+<main id="study">
+ <div id="left"><figure id="canvas"><img id="sheet" alt="Engraved head of a burrowing animal, with the dense cross section of its living tissue in red"><canvas id="paint" aria-hidden="true"></canvas>
+  <div id="tab"></div><div id="ruler"><div id="tick"><i></i><i></i><i></i><i></i></div>5 m</div><div id="loading" hidden>Drawing…</div>
+ </figure>
+ <div class="line" id="caption"><a id="full">Original ↗</a><a id="proof">Mask ↗</a><a id="back">Artboard ↗</a><a href="#study" id="copy">Copy view</a></div></div>
+ <aside id="panel" aria-label="Depth and measurements">
+  <div id="controls"><div class="line"><label for="plane">Section <span id="status"></span></label><output id="depth" for="plane"></output><button id="play" aria-pressed="false">Play</button></div>
+  <div id="slider"><button id="out" aria-label="Half a metre toward the eye">←</button><input id="plane" type="range" min="1" max="60" value="25" step="1"><button id="into" aria-label="Half a metre deeper">→</button></div>
+  <div id="stops"></div></div>
+  <div id="look"><figure id="side"><img alt="Orthographic view from the side, with a vertical rule through the selected plane" src="anatomy/profile.webp"><div id="section"></div><div class="line">Eye →</div></figure>
+   <div><b>Tissue in view</b><output id="area" for="plane"></output><canvas id="graph" aria-label="Visible cross-sectional area as the cut moves inward"></canvas><p id="mask"></p></div>
+  </div>
+  <p id="explain"></p>
+  <div id="tools">
+   <div id="read"><b>Callipers</b><output id="measure" aria-live="polite">—</output><span id="scale"></span></div>
+   <p id="prompt">Mark two points on the red cut to measure the straight distance between them.</p>
+   <div id="commands"><button id="span">Show width</button><button id="reset" disabled>Clear</button><button id="tooth" aria-pressed="false">Find teeth</button><button id="isolate" aria-pressed="false">Isolate cut</button></div>
+  </div>
+ </aside>
+</main>
+<section id="details"><b>Plate II &nbsp; / &nbsp; The lining</b><h2>Three rows under the fold</h2>
+ <div class="pictures">
+ <figure><a href="trail.html#set=suture&amp;frame=1"><img loading="lazy" src="suture/suture000.webp" alt="Flat triangular crowns set in a dark red fold"></a><figcaption><b>I &nbsp; / &nbsp; The free edge</b><p>The wide end lies in the gum. A narrow, worn end points down the throat. The exposed face is only slightly raised.</p></figcaption></figure>
+ <figure><a href="trail.html#set=suture&amp;frame=2"><img loading="lazy" src="suture/suture001.webp" alt="Three staggered ranks visible on the tissue"></a><figcaption><b>II &nbsp; / &nbsp; The stagger</b><p>Each new row fills a gap in the row ahead. A little neutral light on the flat tops is enough to separate the three ranks.</p></figcaption></figure>
+ <figure><a href="trail.html#set=suture&amp;frame=4"><img loading="lazy" src="suture/suture003.webp" alt="The line of teeth recedes inside the rolled lip"></a><figcaption><b>III &nbsp; / &nbsp; The return</b><p>Seen across a wider opening, the pale edges join into a single broken line. Look under the turned edge to find it again.</p></figcaption></figure>
+ </div>
+</section>
+<section id="method"><h2>Reading the scale</h2><div>
+ <p>One camera looks straight at the moving plane. A positive reading is closer to the eye than the focus mark. Each step travels half a metre. The small side view looks across that line of sight. Its red rule shows where the cut falls.</p>
+ <p>The ruler changes with perspective. The cut uses only the red pixels that also fall inside a triangle section of the model. The callipers snap to those pixels. A width includes any space between the marks. The area counts solid tissue inside the frame and excludes the gaps. The enamel and lining beyond the cut lie at other depths.</p>
+ <p>Use the left and right arrows to move through the plates. Space runs the sequence. Press Escape to clear both marks. <a href="trail.html#note176">Read the measurements ↗</a></p>
+</div></section>
+<footer><a href="trail.html#wall">All studies ↗</a><a href="motion/movement.html">Moving anatomy ↗</a><a href="trail.html#set=platecore&amp;frame=4">Original comparison ↗</a><a href="#study">Return to the cut ↑</a></footer>
+<script src="anatomy/sections.js"></script><script src="anatomy/knife.js"></script>
+</body></html>

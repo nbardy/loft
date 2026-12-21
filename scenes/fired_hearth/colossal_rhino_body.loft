@@ -1,11 +1,75 @@
+use stdlib::motion::springs::{spring_pulse}
+use stdlib::motion::skin::{untwist_disc}
+
 param pose_t: f = 0.0 in 0.0..1.0
 param show_scale_infantry: f = 1.0 in 0.0..1.0
 param hump_height: f = 6.5 in 6.0..7.0
-param horn_reach: f = 1.52 in 1.1..1.9
+# Forward reach from base to tip, in head space. At 0.22 m the tip
+# turns back over the boss as in the upright Grassland study.
+param horn_reach: f = 1.335 in 0.15..1.9
 pub fn proportions() -> v4 { v4(pose_t,show_scale_infantry,hump_height,horn_reach) }
 
-# Forward wrist excursion (metres), toe rotation (radians), inner fold gain.
+# Distance in metres from one plant of a foot to its next plant.
+# The contact take uses 1.94. A travelling walk opens out to about 4.4.
+param stride_length: f = 1.94 in 1.94..4.5
+pub fn advance() -> f { stride_length }
+
+# Seconds since the start of a braking test, in the frame of the skull.
+# Hold the gait pose to isolate the loose skin. Zero bypasses the test.
+param brake_time: f = 0.0 in 0.0..2.0
+fn cheek_offset() -> f {
+  # The poles are -4 ± 9i per second. Brake from walking speed over
+  # five frames at 24 Hz, independent of the chosen playback rate.
+  let stop = 5.0 / 24.0
+  let w = sqrt(97.0)
+  let speed = sqrt(1.94 * stride_length)
+  let state = spring_pulse(drive: speed / stop, duration: stop * 1s,
+    hz: w / 6.283185307, damping: 4.0 / w, elapsed: brake_time * 1s)
+  state.x
+}
+
+# Separate elliptical sections on each cheek, tapering out before the
+# midline. Pull the grain and the field through the same chart once.
+pub fn resting_cheek(p: v3) -> v3 {
+  if brake_time <= 0.0 || p.y <= 2.12 || p.y >= 4.74 || abs(p.x + 2.91) >= 1.5 { return p }
+  let q = [(p.x + 2.91) / 1.5, (abs(p.z) - 1.17) / 1.12]
+  if dot(q, q) >= 1.0 { return p }
+  let slack = smoothstep(2.12, 2.88, p.y) * (1.0 - smoothstep(3.64, 4.74, p.y))
+  let uv = untwist_disc(q, 0.6, (cheek_offset() / (1.5 * 0.525)) * slack)
+  [-2.91 + 1.5 * uv.x, p.y, sign(p.z) * (1.17 + 1.12 * uv.y)]
+}
+
+# Forward wrist excursion (metres), toe rotation (radians), hide fold gain.
 param wrist_reach: f = 0.84 in 0.55..1.35
 param toe_roll: f = 0.90 in 0.55..1.55
 param fold_gain: f = 0.82 in 0.0..1.6
 pub fn stride() -> rgb { [wrist_reach,toe_roll,fold_gain] }
+
+# Thickness of the muscle above the knee and fullness of the pelvis.
+# The feet, leg lengths and deck anchors stay fixed across builds.
+param stockiness: f = 0.48 in 0.0..1.0
+# Relaxed downward head angle in radians. A loaded line lifts the nose.
+param head_drop: f = 0.147 in 0.0..0.26
+param rein_load: f = 1.0 in 0.0..1.0
+pub fn conformation() -> rgb { [stockiness,head_drop,rein_load] }
+
+# Pitch and tension have one clock for the grips, both eyelets, the
+# portrait, the shadow and the contact sweep.
+pub fn pull_phase() -> f = 12.5663706 * (pose_t + 0.21) - 0.78
+pub fn head_action(mounted: bool) -> v2 {
+  let phase = pull_phase()
+  let sink = 0.5 + 0.5 * cos(phase)
+  let pull = select(0.0, rein_load * (0.54 + 0.46 * sink), mounted)
+  [head_drop * (1.0 + 0.092 * cos(phase - 0.76) - 0.456 * pull), pull]
+}
+
+# Both the pin on the horn and the side of the board move twice per
+# stride. For a base A cos(wt), a suspended mass sees A w^2 cos(wt).
+# Return its displacement relative to that base in the periodic state.
+# Input stores the cosine and sine components, with amplitude. Stiffness
+# is k/m, positive in both fittings. Damping is the positive damping ratio.
+pub fn load_slip(base: v2, stiffness: f, damping: f) -> f {
+  let w2 = 157.9136704 * 1.94 / advance()
+  let response = [stiffness - w2, 2.0 * damping * sqrt(stiffness * w2)]
+  w2 * dot(base, response) / dot(response, response)
+}

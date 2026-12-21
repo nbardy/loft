@@ -49,7 +49,7 @@ pub(super) fn lower(p: &Prog<'_>, types: &[Ty], input: &SceneInputs<'_, '_>, sch
         em.header(abi::NONCE_PLACEHOLDER);
         texts.push(("loft.frame_bounds".into(), em.out + include_str!("../../../../stdlib/core/shadow_fit.wgsl")));
     }
-    let (Schedule { path, steps, shadow_size, path_entry, paper, ids, caster_ids, .. }, Stage0Scene { kinds, lut_refs, lut_words, .. }, first_frame) = (schedule, scene, texts.len());
+    let (Schedule { path, steps, shadow_size, path_entry, paper, ids, caster_ids, compute, .. }, Stage0Scene { kinds, lut_refs, lut_words, .. }, first_frame) = (schedule, scene, texts.len());
     let (mut text_features, mut module_caps) = (vec![features; texts.len()], BTreeMap::new());
     if let Some(path) = path.as_ref() {
         *shadow_size = 0;
@@ -89,17 +89,31 @@ pub(super) fn lower(p: &Prog<'_>, types: &[Ty], input: &SceneInputs<'_, '_>, sch
     timings.lap("naga");
     let mut cursor = first_frame;
     let passes = if path.is_some() { vec![Pass::Path(first_frame)] } else {
-        steps.iter().map(|step| Ok(match step {
-            Step::Vis => Pass::Vis(ids.clone()), Step::Shadow => Pass::Shadow(caster_ids.clone()), Step::Shade => Pass::Shade(ids.clone()),
-            Step::Frame(frame) if frame.tiers.is_empty() => { let i = cursor; cursor += 1; Pass::Authored(frame.lowered(&shader_modules[i], i)?) }
-            Step::Frame(frame) => {
-                let slice: Vec<_> = (cursor..cursor + frame.tiers.len()).map(|i| (i, &shader_modules[i])).collect();
-                cursor += frame.tiers.len();
-                let pass = frame.lowered_tiered(&slice)?;
-                for t in &pass.tiers { if let Some(c) = module_caps.get_mut(&t.module) { c.min_workgroup_storage = c.min_workgroup_storage.max(t.min_workgroup_storage); } }
-                Pass::Authored(pass)
+        let mut out = Vec::with_capacity(steps.len());
+        for step in steps.iter() {
+            match step {
+                Step::Vis => out.push(Pass::Vis(ids.clone())),
+                Step::Shadow => out.push(Pass::Shadow(caster_ids.clone())),
+                Step::Shade => out.push(Pass::Shade(ids.clone())),
+                Step::Frame(frame) if frame.tiers.is_empty() => {
+                    let i = cursor; cursor += 1;
+                    out.push(Pass::Authored(frame.lowered(&shader_modules[i], i)?));
+                }
+                Step::Frame(frame) => {
+                    let slice: Vec<_> = (cursor..cursor + frame.tiers.len()).map(|i| (i, &shader_modules[i])).collect();
+                    cursor += frame.tiers.len();
+                    let pass = frame.lowered_tiered(&slice)?;
+                    for t in &pass.tiers { if let Some(c) = module_caps.get_mut(&t.module) { c.min_workgroup_storage = c.min_workgroup_storage.max(t.min_workgroup_storage); } }
+                    out.push(Pass::Authored(pass));
+                }
+                Step::Fuse(fp) => {
+                    for authored in fp.lower_all(p, src, features, compute, &mut shader_modules)? {
+                        out.push(Pass::Authored(authored));
+                    }
+                }
             }
-        })).collect::<Res<_>>()?
+        }
+        out
     };
     Ok(LoweredPasses { bakes, dispatches, modules: shader_modules, passes, module_caps })
 }

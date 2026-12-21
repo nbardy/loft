@@ -14,10 +14,7 @@ const FORMATS: [(&str, StorageFormat, ImageStorage); 5] = [
 ];
 
 #[derive(Clone, Debug)]
-pub struct Bake {
-    pub name: String, pub dim: TexDim, pub format: StorageFormat, pub clock: Clock,
-    pub trigger: Option<PassTrigger>, pub mips: bool, pub module: usize, pub rows_per_invocation: u32,
-}
+pub struct Bake { pub name: String, pub dim: TexDim, pub format: StorageFormat, pub clock: Clock, pub trigger: Option<PassTrigger>, pub mips: bool, pub module: usize, pub rows_per_invocation: u32 }
 
 /// Lower a texture bake directly to Naga IR alongside its WGSL representation.
 pub(crate) fn bake_shader(p: &Prog<'_>, types: &[loft_parse::ast::Ty], overrides: &[(String, f64)], decl: &BakeDecl, module: usize, src: Option<&Sources>) -> Res<(Bake, ShaderModule)> {
@@ -37,29 +34,17 @@ pub(crate) fn bake_shader(p: &Prog<'_>, types: &[loft_parse::ast::Ty], overrides
 impl Bake {
     pub fn size(&self) -> [u32; 3] { loft_emit::bake_tex::size(self.dim) }
     pub fn workgroup(&self) -> [u32; 3] { loft_emit::bake_tex::workgroup(self.dim) }
-
     pub fn mip_count(&self) -> u32 {
         if !self.mips { return 1; }
         let [w, h, d] = self.size();
-        let side = match self.dim { TexDim::D2(..) | TexDim::Cube(_) => w.max(h), TexDim::D3(..) => w.max(h).max(d) };
-        u32::BITS - side.leading_zeros()
+        u32::BITS - match self.dim { TexDim::D2(..) | TexDim::Cube(_) => w.max(h), TexDim::D3(..) => w.max(h).max(d) }.leading_zeros()
     }
-
-    pub(crate) fn storage(&self) -> Result<ImageStorage, String> {
-        FORMATS.into_iter().find(|(_, f, _)| *f == self.format).map(|(_, _, s)| s).ok_or_else(|| "unsupported bake image format".into())
-    }
-
+    pub(crate) fn storage(&self) -> Result<ImageStorage, String> { FORMATS.into_iter().find(|(_, f, _)| *f == self.format).map(|(_, _, s)| s).ok_or_else(|| "unsupported bake image format".into()) }
     pub fn passes(&self, table: TableId, first: PassId) -> Vec<PassDecl> {
         let (size, mut group) = (self.size(), self.workgroup());
         group[1] *= self.rows_per_invocation;
-        let mut passes = vec![PassDecl {
-            id: first, wave: 0, queue: QueueClass::Graphics,
-            bindings: Box::new([PassBinding { group: 3, slot: 0, resource: table, access: BindAccess::StorageTex }]),
-            run: PassRun::Compute { module: ModuleId(self.module as u32), entry: "bake".into(), dispatch: DispatchExtent::Fixed(std::array::from_fn(|i| size[i].div_ceil(group[i]))) },
-        }];
-        if self.mip_count() > 1 {
-            passes.push(PassDecl { id: PassId(first.0 + 1), wave: 1, queue: QueueClass::Graphics, bindings: Box::new([]), run: PassRun::GenerateMips { texture: table } });
-        }
+        let mut passes = vec![PassDecl { id: first, wave: 0, queue: QueueClass::Graphics, bindings: Box::new([PassBinding { group: 3, slot: 0, resource: table, access: BindAccess::StorageTex }]), run: PassRun::Compute { module: ModuleId(self.module as u32), entry: "bake".into(), dispatch: DispatchExtent::Fixed(std::array::from_fn(|i| size[i].div_ceil(group[i]))) } }];
+        if self.mip_count() > 1 { passes.push(PassDecl { id: PassId(first.0 + 1), wave: 1, queue: QueueClass::Graphics, bindings: Box::new([]), run: PassRun::GenerateMips { texture: table } }); }
         passes
     }
 }

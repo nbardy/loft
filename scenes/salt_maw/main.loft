@@ -1,4 +1,5 @@
 use stdlib::motion::burrow::{burrow}
+use wgsl "print.wgsl" as clay_print
 
 param travel: f = 38 in -22..48
 param lean: f = 1.08 in -1.35..1.35
@@ -65,6 +66,18 @@ param visor: f = 0 in 0..1.8
 param brim_m: f = 4.6 in 1.6..7
 param pleats: f = 0 in 0..1.5
 fn hood() -> v4 { [brow,visor,brim_m,pleats] }
+# Total growth of the short hook. Inset puts a share on the wet side.
+param hook_m: f = 0 in 0..1.4
+param hook_inset: f = 0.5 in 0..1
+fn hook() -> v2 { [hook_m*(1.0-hook_inset),hook_m*hook_inset] }
+# Open the high tongue sideways. Ease the spread at the free end with taper.
+param tongue_fan: f = 0 in -0.3..0.96
+param tongue_turn: f = 0 in -0.24..0.24
+param tongue_taper: f = 0 in 0..1
+fn tongue_span() -> v4 { [tongue_fan,tongue_turn,tongue_taper,0] }
+param brow_bridge: f = 0 in 0..1
+param brow_slope_m: f = 0 in -4..4
+fn arch_support() -> v4 { [brow_bridge,brow_slope_m,0,bias] }
 param yaw: f = 0 in -3.2..3.2
 param elevation: f = -0.12 in -1.55..1.55
 param height: f = 55 in 1..100
@@ -92,7 +105,7 @@ schedule Main {
   table(Shell,row: Node,capacity: 150721)
   pass bend reads [FrameUniform,BurrowSpine] writes [Shell] {
     dispatch("shell.wgsl","sculpt",2356,arc: arc,form: build_form,valves: valves,
-      path: "../../stdlib/motion/burrow.wgsl",anatomy: "anatomy.wgsl",entry: "entry.wgsl",burrow_entry: "../../stdlib/motion/burrow_entry.wgsl",band: "band.wgsl",peristalsis: "../../stdlib/motion/peristalsis.wgsl",pump: pump,ovalize: "../../stdlib/motion/ovalize.wgsl",proportions: proportions,body: body,bands: bands,replacement: replacement,contour: contour,profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",dentition: dentition)
+      path: "../../stdlib/motion/burrow.wgsl",anatomy: "anatomy.wgsl",sector: "../../stdlib/motion/spread_sector.wgsl",span: tongue_span,hook: hook,entry: "entry.wgsl",burrow_entry: "../../stdlib/motion/burrow_entry.wgsl",band: "band.wgsl",peristalsis: "../../stdlib/motion/peristalsis.wgsl",pump: pump,ovalize: "../../stdlib/motion/ovalize.wgsl",proportions: proportions,body: body,bands: bands,replacement: replacement,contour: contour,profiles: profiles,structure: structure,hood: hood,arch_support: arch_support,rugae: "rugae.wgsl",dentition: dentition)
   }
   pass cast reads [FrameUniform,Shell,BurrowSpine] writes [SunMap] {
     draw("mesh.wgsl","sun_vertex","shadow",vertices: 884736,cull: none,
@@ -105,6 +118,6 @@ schedule Main {
       orbit: "orbit.wgsl",entry: "entry.wgsl",burrow_entry: "../../stdlib/motion/burrow_entry.wgsl",proportions: proportions,sun: "sun.wgsl",projection: "projection.wgsl",surface: "surface.wgsl")
   }
   pass print_frame reads [FrameUniform,Plate,Z] writes [Swapchain] {
-    draw("print.wgsl","screen","print_plate",vertices: 3,cull: none)
+    draw(clay_print::screen,clay_print::print_plate,vertices: 3,cull: none)
   }
 }

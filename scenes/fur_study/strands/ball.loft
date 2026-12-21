@@ -13,7 +13,7 @@ const Ground = [0.20, 0.20, 0.19]
 # against the sky, a grazing edge, a concave join and a contact shadow. Fur flows toward -x.
 kind Pelt @World () {
   trace(p) = field(p)
-  material(p, n) = lambert(undercoat(p.xyz,Flow,Fur,Wetness))
+  material(p, n) = lambert(undercoat(p.xyz,Flow,Fur,wetness))
 }
 
 kind Floor @World () {
@@ -23,8 +23,8 @@ kind Floor @World () {
 }
 
 const Flow = [-1,-0.09,0]
-param Wetness: f = 1 in 0..1
-param Density: f = 12000 in 0..200000
+param wetness: f = 1 in 0..1
+param strand_density: f = 12000 in 0..200000
 fn field(p: p3@World) -> f {
     let d = (p - [0.0, 0.11, 0.0]@World).xyz
     let e = (p - [0.15, 0.07, 0.0]@World).xyz
@@ -77,7 +77,7 @@ build fn pelt(flow: rgb, density: f, wet: f) {
 camera View { eye: [0.34, 0.21, 0.52]@World, at: [0.06, 0.105, 0.0]@World, fov: 36.0deg }
 build {
   emit Pelt()
-  pelt(Flow, Density, Wetness)
+  pelt(Flow, strand_density, wetness)
   emit Floor()
 }
 schedule Main {

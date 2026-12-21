@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+# End-to-end verification scene exercising `stdlib::post::pipeline_fused::post_pipeline_fused`
+# (cross-module `use wgsl` + schedule parameter substitution into `fuse { ... |> ... }`).
+# Fused: 4 passes (gen_beauty + fused head compute + halation barrier + fused Swapchain fragment).
+# --no-fuse: 8 passes, pixel-equivalent output.
+use wgsl "smoke_fuse_dag_stages.wgsl" as gen
+use stdlib::post::pipeline_fused::{post_pipeline_fused}
+
+target Beauty: rgba16f view
+
+schedule Main {
+  pass render_beauty reads [FrameUniform] writes [Beauty as BeautyOut] {
+    dispatch(gen::gen_beauty, Beauty)
+  }
+  post_pipeline_fused(
+    Beauty,
+    exposure_ev: 0.25,
+    grade_gamma: 1.14,
+    halo_gain: 0.30,
+    contrast: 1.15,
+    lut_mix: 0.65,
+    vignette: 0.12
+  )
+}

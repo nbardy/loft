@@ -24,7 +24,7 @@ fn dustHorizon(rd:vec3f,l:vec3f,density:f32)->vec3f {
     land=mix(vec3f(.536,.236,.084),land,smoothstep(c-.0015,c+.0015,y));
     let veil=(1.-smoothstep(.0,.142,y))*(.38+.31*cloud);
     land=mix(land,low+.43*sun,veil);
-    return mix(distantPlain(rd,l,density),land,rideControls().y);
+    return mix(distantPlain(rd,l,density),land,sandHaze());
 }
 
 // Sample broad dust banks at the closest point on the ray. Integrate
@@ -32,7 +32,7 @@ fn dustHorizon(rd:vec3f,l:vec3f,density:f32)->vec3f {
 // rein crisp against the luminous gap between the banks.
 fn driftingDust(source:vec3f,ro:vec3f,rd:vec3f,l:vec3f,t:f32,cfg:vec4f)->vec3f {
     let base=dustLight(source,ro,rd,l,t,cfg);
-    let heat=rideControls().y;
+    let heat=sandHaze();
     if heat<.001 || min(ro.z,ro.z+t*rd.z)>-1.1 {return base;}
     let light=saturate(dot(rd,l));
     let phase=controls().x;
@@ -65,14 +65,17 @@ fn driftingDust(source:vec3f,ro:vec3f,rd:vec3f,l:vec3f,t:f32,cfg:vec4f)->vec3f {
 }
 
 fn rideSurface(p:vec3f,rd:vec3f,n:vec3f,l:vec3f,id:f32,pitch:f32,ao:f32,sun:f32)->vec3f {
-    let heat=rideControls().y;
+    let heat=sandHaze();
     let cfg=lightSettings();
     let nv=saturate(dot(-rd,n));
     let fp=pitch/max(.36,nv);
     let nl=saturate(dot(n,l));
     let nh=saturate(dot(n,normalize(l-rd)));
     let key=vec3f(4.06,2.94,1.93)*cfg.x*sun;
-    let fill=mix(vec3f(.37,.178,.086),vec3f(.325,.425,.588),.5+.5*n.y)*ao;
+    // The deck returns some of the grazing key to the shadowed sleeve.
+    let fromDeck=smoothstep(6.05,6.53,p.y)*(1.-smoothstep(6.61,8.55,p.y));
+    let reflected=vec3f(.168,.108,.063)*fromDeck*saturate(.52-.49*n.y);
+    let fill=(mix(vec3f(.37,.178,.086),vec3f(.325,.425,.588),.5+.5*n.y)+reflected)*ao;
     let light=fill+key*nl;
     let edge=pow(1.-nv,2.8);
     let rim=vec3f(1.58,1.13,.664)*ao*cfg.y*saturate(.38+dot(n,l)+.32*n.y);

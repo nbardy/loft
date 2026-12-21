@@ -1,3 +1,18 @@
+fn shelf_lag(q:f32,n:vec3f,t:f32)->f32{
+    let setup=flex_settings();
+    if setup.x<=0. || t<0. {return 0.;}
+    // The span carries the wave all the way to its two supports. The
+    // soft lining is tied to those supports before the lip turns back.
+    // Letting it move freely in the short cleft turns small faces over.
+    let joint=q-.097;
+    let distance_from_mid=abs(joint-TAU*round(joint/TAU));
+    if distance_from_mid>=.61 {return 0.;}
+    let u=.5+.5*sin(joint)/sin(.925);
+    let lag=spring_span(0u,t,24.,313u,u,.25/setup.y);
+    let distance=setup.x*dot(n,lag);
+    let load=1.-smoothstep(.25,.61,distance_from_mid);
+    return load*distance*inverseSqrt(1.+distance*distance/(.58*.58));
+}
 fn follow_tip(q:f32,s:f32,edge:f32,open:f32,axis:vec3f,t:f32)->vec3f{
     let amount=flex_settings().x;
     if amount<=0. || t<0. || s<= -2. || open<=0. {return vec3f(0);}

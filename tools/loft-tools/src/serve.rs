@@ -33,7 +33,7 @@ fn write_bytes(stream: &mut TcpStream, status: &str, bytes: &[u8]) {
     let _ = stream.flush();
 }
 
-fn read_request(stream: &mut TcpStream) -> Result<(String, String, Vec<u8>), String> {
+fn read_request(stream: &mut TcpStream) -> Result<(String, String, Option<String>, Vec<u8>), String> {
     stream.set_read_timeout(Some(Duration::from_secs(10))).map_err(|e| e.to_string())?;
     let mut reader = BufReader::new(stream.try_clone().map_err(|e| e.to_string())?);
     let mut first = String::new();
@@ -42,19 +42,64 @@ fn read_request(stream: &mut TcpStream) -> Result<(String, String, Vec<u8>), Str
     let method = parts.next().unwrap_or("").to_owned();
     let path = parts.next().unwrap_or("").to_owned();
     let mut content_len = 0usize;
+    let mut content_type: Option<String> = None;
     loop {
         let mut line = String::new();
         let n = reader.read_line(&mut line).map_err(|e| e.to_string())?;
         if n == 0 || line == "\r\n" || line == "\n" { break; }
-        if let Some((k, v)) = line.split_once(':') && k.trim().eq_ignore_ascii_case("content-length") {
-            content_len = v.trim().parse().unwrap_or(0);
+        if let Some((k, v)) = line.split_once(':') {
+            if k.trim().eq_ignore_ascii_case("content-length") {
+                content_len = v.trim().parse().unwrap_or(0);
+            } else if k.trim().eq_ignore_ascii_case("content-type") {
+                let ct = v.split(';').next().unwrap_or("").trim();
+                if !ct.is_empty() {
+                    content_type = Some(ct.to_owned());
+                }
+            }
         }
     }
     let mut body = vec![0u8; content_len];
     if content_len > 0 {
         reader.read_exact(&mut body).map_err(|e| e.to_string())?;
     }
-    Ok((method, path, body))
+    Ok((method, path, content_type, body))
+}
+
+fn decode_query_component(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'+' {
+            out.push(b' ');
+            i += 1;
+        } else if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3])
+                && let Ok(byte) = u8::from_str_radix(hex, 16)
+            {
+                out.push(byte);
+                i += 3;
+                continue;
+            }
+            out.push(bytes[i]);
+            i += 1;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn query_param(query: &str, key: &str) -> Option<String> {
+    for pair in query.split('&') {
+        if pair.is_empty() { continue; }
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        if decode_query_component(k) == key {
+            return Some(decode_query_component(v));
+        }
+    }
+    None
 }
 
 fn parse_size_str(s: &str) -> Result<(u32, u32), String> {
@@ -80,6 +125,39 @@ fn upload_table(session: &mut Session, scene: &Path, args: &Value) -> Result<(St
     let n_bytes = bytes.len();
     let instances = session.write_table_all(scene, table, offset, &bytes)?;
     Ok((table.to_owned(), offset, n_bytes, instances))
+}
+
+fn upload_table_binary(
+    session: &mut Session,
+    scene: &Path,
+    query: &str,
+    body: Vec<u8>,
+) -> Result<(String, u64, usize, usize), String> {
+    let table = query_param(query, "table")
+        .filter(|s| !s.is_empty())
+        .ok_or("binary POST /table requires `?table=NAME` query parameter")?;
+    let offset = match query_param(query, "offset_bytes").or_else(|| query_param(query, "offset")) {
+        Some(s) => s.parse::<u64>().map_err(|_| format!("invalid offset_bytes `{s}`"))?,
+        None => 0,
+    };
+    let replace = match query_param(query, "replace").as_deref() {
+        Some("1" | "true" | "yes") => true,
+        Some("0" | "false" | "no") | None => false,
+        Some(other) => return Err(format!("invalid replace `{other}`")),
+    };
+    if !offset.is_multiple_of(4) || !(body.len() as u64).is_multiple_of(4) {
+        return Err("binary table upload offset_bytes and body length must be multiples of 4".into());
+    }
+    if replace {
+        if offset != 0 {
+            return Err("table replacement requires offset_bytes=0".into());
+        }
+        let (n_bytes, instances) = render::replace_table_bytes(session, scene, &table, body)?;
+        return Ok((table, 0, n_bytes, instances));
+    }
+    let n_bytes = body.len();
+    let instances = session.write_table_all(scene, &table, offset, &body)?;
+    Ok((table, offset, n_bytes, instances))
 }
 
 fn dump_table(session: &mut Session, scene: &Path, args: &Value) -> Result<(String, bool, Vec<u8>, Vec<f32>), String> {
@@ -132,7 +210,6 @@ pub fn run(scene: &Path, out_dir: &Path, port: u16, warm_size: &str, idle_secs: 
     let size = parse_size_str(warm_size)?;
     let t0 = Instant::now();
     session.load(scene, &[], Aov::Beauty, size)?;
-    session.load(scene, &[], Aov::Normal, size)?;
     let compile_ms = (t0.elapsed().as_secs_f64() * 1e3 * 10.0).round() / 10.0;
 
     let listener = TcpListener::bind(("127.0.0.1", port)).map_err(|e| format!("bind 127.0.0.1:{port}: {e}"))?;
@@ -157,11 +234,12 @@ pub fn run(scene: &Path, out_dir: &Path, port: u16, warm_size: &str, idle_secs: 
                 let _ = stream.set_nonblocking(false);
                 let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
                 last_active = Instant::now();
-                let Ok((method, path, body)) = read_request(&mut stream) else {
+                let Ok((method, path, content_type, body)) = read_request(&mut stream) else {
                     write_json(&mut stream, "400 Bad Request", &json!({ "error": "malformed request" }));
                     continue;
                 };
-                match (method.as_str(), path.as_str()) {
+                let (route, query) = path.split_once('?').unwrap_or((path.as_str(), ""));
+                match (method.as_str(), route) {
                     ("GET", "/health") => write_json(&mut stream, "200 OK", &json!({ "ok": true, "scene": scene.display().to_string() })),
                     ("GET", "/tables") => write_json(&mut stream, "200 OK", &json!({ "tables": session.table_names(scene) })),
                     ("GET", "/passes") => {
@@ -196,19 +274,37 @@ pub fn run(scene: &Path, out_dir: &Path, port: u16, warm_size: &str, idle_secs: 
                     }
                     ("POST", "/table") => {
                         let tr = Instant::now();
-                        let args: Value = match serde_json::from_slice(&body) {
-                            Ok(v) => v,
-                            Err(e) => {
-                                write_json(&mut stream, "400 Bad Request", &json!({ "error": format!("invalid json: {e}") }));
-                                continue;
+                        let is_binary = content_type
+                            .as_deref()
+                            .is_some_and(|ct| ct.eq_ignore_ascii_case("application/octet-stream"))
+                            || query_param(query, "format")
+                                .as_deref()
+                                .is_some_and(|f| matches!(f, "raw" | "bin" | "bytes" | "f32"));
+                        if is_binary {
+                            match upload_table_binary(&mut session, scene, query, body) {
+                                Ok((table, offset, n_bytes, instances)) => write_json(&mut stream, "200 OK", &json!({
+                                    "ok": true, "table": table, "offset": offset, "bytes": n_bytes,
+                                    "instances": instances, "binary": true,
+                                    "elapsed_ms": (tr.elapsed().as_secs_f64() * 1e3 * 10.0).round() / 10.0
+                                })),
+                                Err(e) => write_json(&mut stream, "400 Bad Request", &json!({ "error": e })),
                             }
-                        };
-                        match upload_table(&mut session, scene, &args) {
-                            Ok((table, offset, n_bytes, instances)) => write_json(&mut stream, "200 OK", &json!({
-                                "ok": true, "table": table, "offset": offset, "bytes": n_bytes,
-                                "instances": instances, "elapsed_ms": (tr.elapsed().as_secs_f64() * 1e3 * 10.0).round() / 10.0
-                            })),
-                            Err(e) => write_json(&mut stream, "400 Bad Request", &json!({ "error": e })),
+                        } else {
+                            let args: Value = match serde_json::from_slice(&body) {
+                                Ok(v) => v,
+                                Err(e) => {
+                                    write_json(&mut stream, "400 Bad Request", &json!({ "error": format!("invalid json: {e}") }));
+                                    continue;
+                                }
+                            };
+                            match upload_table(&mut session, scene, &args) {
+                                Ok((table, offset, n_bytes, instances)) => write_json(&mut stream, "200 OK", &json!({
+                                    "ok": true, "table": table, "offset": offset, "bytes": n_bytes,
+                                    "instances": instances,
+                                    "elapsed_ms": (tr.elapsed().as_secs_f64() * 1e3 * 10.0).round() / 10.0
+                                })),
+                                Err(e) => write_json(&mut stream, "400 Bad Request", &json!({ "error": e })),
+                            }
                         }
                     }
                     ("POST", "/pick") => {
@@ -232,9 +328,23 @@ pub fn run(scene: &Path, out_dir: &Path, port: u16, warm_size: &str, idle_secs: 
                     }
                     ("POST", "/reload") => {
                         let tr = Instant::now();
+                        let eager_normal = query_param(query, "normal")
+                            .as_deref()
+                            .is_some_and(|v| matches!(v, "1" | "true"));
                         session.invalidate_scene(scene);
-                        match session.load(scene, &[], Aov::Beauty, size).and_then(|_| session.load(scene, &[], Aov::Normal, size)) {
-                            Ok(_) => write_json(&mut stream, "200 OK", &json!({ "reloaded": true, "elapsed_ms": (tr.elapsed().as_secs_f64() * 1e3 * 10.0).round() / 10.0 })),
+                        let res = session.load(scene, &[], Aov::Beauty, size).and_then(|_| {
+                            if eager_normal {
+                                session.load(scene, &[], Aov::Normal, size).map(|_| ())
+                            } else {
+                                Ok(())
+                            }
+                        });
+                        match res {
+                            Ok(()) => write_json(&mut stream, "200 OK", &json!({
+                                "reloaded": true,
+                                "normal_loaded": eager_normal,
+                                "elapsed_ms": (tr.elapsed().as_secs_f64() * 1e3 * 10.0).round() / 10.0
+                            })),
                             Err(e) => write_json(&mut stream, "500 Internal Server Error", &json!({ "error": e })),
                         }
                     }
@@ -248,7 +358,7 @@ pub fn run(scene: &Path, out_dir: &Path, port: u16, warm_size: &str, idle_secs: 
                                 continue;
                             }
                         };
-                        let tool = if path == "/clip" { "clip" } else { "render" };
+                        let tool = if route == "/clip" { "clip" } else { "render" };
                         let step = StepSpec {
                             id: format!("srv_{req_id}"), tool: tool.into(), scene: None,
                             after: vec![], gate: false, cache: false, args,

@@ -8,12 +8,13 @@ struct SurfaceLight { sky:vec4f, body:vec4f, ground:vec4f, second:vec4f, through
 @group(1) @binding(3) var<storage,read> MeshFirst:array<FirstField>;
 @group(1) @binding(4) var<storage,read> MeshSecond:array<vec4f>;
 @group(1) @binding(5) var<storage,read> SheetBlur:array<vec4f>;
+@group(1) @binding(6) var<storage,read> ArcExposure:array<vec4f>;
 // Carry available sunlight around a folded edge, including the parts
 // facing away from the eye. Spacing varies with both roll and stretch.
-fn margin_source(i:u32)->f32 {
+fn margin_source(i:u32,clear_fraction:f32)->vec2f {
     let row=i/241u;
     let x=i%241u;
-    if row<400u || row>=560u {return 0.;}
+    if row<400u || row>=560u {return vec2f(0.);}
     if row<=416u {
         let centre=VertexLamps[408u*241u+x].position.xyz;
         var sum=0.;
@@ -27,7 +28,7 @@ fn margin_source(i:u32)->f32 {
             sum+=w*node.albedo.w*exp(-.86*distance(node.position.xyz,centre));
             span+=w;
         }
-        return sum/max(1.e-7,span);
+        return vec2f(sum/max(1.e-7,span));
     }
     // Pair the same rest station across the wall, including the
     // unequal steps on the two sides of the chart.
@@ -37,7 +38,10 @@ fn margin_source(i:u32)->f32 {
     let b=VertexLamps[j+241u];
     let mate=mix(a.position.xyz,b.position.xyz,fract(opposite));
     let d=distance(mate,VertexLamps[i].position.xyz);
-    return mix(a.albedo.w,b.albedo.w,fract(opposite))*exp(-.72*d);
+    // The same incident light can pass through two different amounts
+    // of backing. The clear path still has to cross the wet cover.
+    let incoming=mix(a.albedo.w,b.albedo.w,fract(opposite));
+    return incoming*exp(-.72*d*vec2f(1.,1.-clear_fraction));
 }
 @compute @workgroup_size(64) fn gather(@builtin(global_invocation_id) id:vec3u){
     let i=id.x;
@@ -53,6 +57,8 @@ fn margin_source(i:u32)->f32 {
     var sand=vec4f(0);
     var extra=vec4f(0);
     var thin=vec4f(0);
+    var rim=0.;
+    let lit_arc={{ARC_LAMP}}().x>0. && i<96400u;
     var total=0.;
     for(var y=-1;y<=1;y++){
         for(var x=-1;x<=1;x++){
@@ -69,10 +75,16 @@ fn margin_source(i:u32)->f32 {
             sand+=w*vec4f(first.ground.rgb,adj.albedo.w);
             extra+=w*MeshSecond[j];
             thin+=w*Through[j];
+            if lit_arc && j<96400u {rim+=w*ArcExposure[j].w;}
             total+=w;
         }
     }
     let inv=1./max(1.e-7,total);
+    if lit_arc {
+        // The arc contributes to diffuse sky light and the light returned
+        // by a glossy reflection. Keep the measured sky opening intact.
+        sky+=vec4f(3.62,1.04,.274,0.)*rim;
+    }
     // Give direct visibility and through-light a smaller kernel so that
     // the few silhouettes thinner than the interval keep their contour.
     wall.w=mix(wall.w*inv,p.source.w,.46);
@@ -87,8 +99,14 @@ fn margin_source(i:u32)->f32 {
         scatter+=vec3f(.74,.52,.31)*{{STAIN}}().w*source.xyz;
     }
     let radiance=p.albedo.xyz*arrival+scatter*{{FINISH}}().w;
-    var across=0.;
-    if any({{MARGINS}}().xy>vec2f(0.)){across=margin_source(i);}
+    var across=vec2f(0.);
+    let edge_light={{MARGINS}}();
+    if any(edge_light.edges.xy>vec2f(0.)) || edge_light.cover.x>0. {
+        across=margin_source(i,edge_light.cover.z);
+    }
+    // Keep the bounce RGB. The scene has no use for a second hit
+    // count after filtering, so in SurfaceLight this lane carries
+    // irradiance behind the wet cover (outgoing.w has the full wall).
     SurfaceMap[i]=SurfaceLight(sky*inv,vec4f(wall.rgb*inv,wall.w),vec4f(sand.rgb*inv,sand.w),
-        extra*inv,passed,vec4f(radiance,across));
+        vec4f(extra.rgb*inv,across.y),passed,vec4f(radiance,across.x));
 }

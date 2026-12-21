@@ -1,4 +1,4 @@
-# Loft v1.0 studio quickstart
+# Loft v2.1 studio quickstart
 
 Before polishing, try [a small visual study](STUDIES.md). With the CLI built, `target/lab/loft docs` lists skills and `target/lab/loft context --guide studies` shows the examples.
 
@@ -16,6 +16,49 @@ schedule Main { wave1_studio(selected_specimen) }
 With `loft` on `PATH`, run `loft render scenes/smoke_micro_studio.loft --live specimen=1 --size 1200x1200 --out jade.png`. The selector photographs nephrite across a 96 mm field. Wave 2 uses the same six-line pattern with `wave2_studio` and selectors 0 through 3.
 
 Build a specimen in roughly 60 lines of WGSL with `micro_filter`, `micro_atoms` and the `MicroSurface` contract. The studio supplies lighting and capture. For a 3D scene, `micro_atlas_baker` bakes the same evaluator once for filtered lookups in raster or path shading. [Seven runnable specimens and the atlas recipe](TEXTURE_CRAFT_GUIDE.md#seven-specimens-in-five-material-classes) · [Wave 2 scene](../scenes/smoke_micro_studio_wave2.loft)
+
+## Large stills on a shared GPU
+
+For expensive full-screen fragment shaders, use `loft render SCENE --band-rows 32 --size 1920x800 --out frame.webp`.
+Each selected raster pass covers at most 32 rows per submission, including offscreen targets such as shadow maps.
+The viewport, sampling and camera stay fixed. A 2048-square map takes 64 strips and an 800-row image takes 25.
+Smaller strips reduce the work per submission and increase attachment traffic. Full textures still need to fit in memory.
+
+Use this for single untimed stills with independent pixels and side-effect-free vertex shaders.
+Compute passes run as usual. Keep timing gates, preroll and repeated ranges on the ordinary path.
+Stop a batch on a GPU reset or unexpected black frame and inspect the log before resuming.
+
+## Loft v2.1 authoring idioms
+
+Prefer zero-hole modular WGSL and fused pointwise pipelines over legacy `{{HOLE}}` templates and `Unused*` binding stubs (deprecated for new code). See `corpus/seeds_v2/` for 10 runnable v2.1 exemplars.
+
+- **`use wgsl` + `//@import` + `override` + `reads/writes` aliases:** Per-entry `naga::compact` strips unused globals automatically — no `Unused*` dummy stubs required.
+
+  ```loft
+  use wgsl "entry.wgsl" as fx override { GAIN: 1.45, BANDS: 6u }
+  pass gen reads [FrameUniform] writes [Hdr as DstImg] {
+    dispatch(fx::render_bands, Hdr, tint_mix: 0.55)
+  }
+  ```
+
+- **Pointwise DAG fusion (`fuse { ... |> ... }`):** Fuses pure `fn(vec4f[, PixelCtx]) -> vec4f` stages into one pass and splits at neighborhood `@compute` barriers. Pass `--no-fuse` (or `LOFT_NO_FUSE=1`) for A/B parity checks.
+
+  ```loft
+  fuse {
+    let base = Beauty |> post::expose |> post::grade
+    let halo = base |> post::blur_halo
+    Swapchain = (base + halo) |> post::present
+  }
+  ```
+
+- **Grouped `param` structs, arrays, spaces & combinators:** Declare `param look: LookCfg = LookCfg { exposure: 1.15, rough: 0.28 }` and override fields via dotted `--live look.exposure=1.3` or `--set look.exposure=1.3`. Use `[T; N]` typed arrays, space-qualified `p3`/`v3`/`d3`/`n3(...)@Space` constructors, `with_normal(n2, bsdf)` lobe combinators, brace struct literals, and named GPU `fn` arguments.
+- **Verification CLI:**
+
+  ```sh
+  loft check --json --offline scene.loft
+  loft wgsl-check --forbid-holes entry.wgsl
+  loft test-gpu parity.wgsl --json
+  ```
 
 ## One-Shot Hero Recipe
 
@@ -110,6 +153,8 @@ Use thin-walled bifacial shading on authored leaf, fern or moss geometry. Draw b
 use stdlib::materials::foliage::{LeafSurface, broadleaf_material, build_leaf_surface, eval_leaf_direct_light, eval_leaf_ibl, foliage_chlorophyll_color, foliage_shade}
 ```
 
+> **Legacy note (deprecated for new code):** `{{FOLIAGE}}` / `{{HOLE}}` template substitution and `Unused*` WGSL dummy binding stubs below are kept for backward compatibility only — prefer `use wgsl`, `//@import`, `override`, and `reads`/`writes ... as Alias` in new modules.
+
 Place `{{FOLIAGE}}` at module scope in your sibling WGSL. In the Loft `draw(...)` arguments below, the include path is relative to `scenes/hero/main.loft`. The fragment's legacy helpers also require the `color` and `shade` bindings.
 
 ```loft
@@ -169,3 +214,12 @@ curl -fsS "$url/reload" -d '{}'
 curl -fsS "$url/quit" -d '{}'
 target/lab/loft-tools export scenes/hero/main.loft --out out/hero/asset.glb --tables strokes.json
 ```
+
+## Finding a failed still on Apple silicon
+
+Each updated `loft render` writes start and finish records to
+`~/Library/Logs/Loft/renders.jsonl`. Pair them by `pid` and `start_ms` (Unix milliseconds).
+The log includes the argument vector, working directory, scene, output, size, elapsed
+wall time in milliseconds and exit code. An unmatched start can indicate interruption.
+The GPU counter covers the whole system. A change rejects the frame before saving.
+If the counter is unavailable, normal renders warn and banded renders stop.

@@ -1,7 +1,7 @@
 //! Resolve authored modules before inference. Source IDs address diagnostics;
 //! paths and ordered dependency edges are the input to the module cache.
 use loft_ir::{Code, Diag, Res, Sources, Span};
-use loft_parse::ast::{Import, Item, Module, PassDecl, ScheduleDecl, ScheduleItem};
+use loft_parse::ast::{Import, ImportBinding, Item, Module, PassDecl, ScheduleDecl, ScheduleItem};
 use std::{collections::HashMap, fs, io, ops::Deref, path::{Path, PathBuf}};
 
 mod scope;
@@ -48,6 +48,7 @@ struct Node { path: PathBuf, module: Module, imports: Vec<(Import, Vec<u16>)> }
 pub struct Graph {
     sources: Sources,
     assets: HashMap<PathBuf, String>,
+    wgsl_files: HashMap<PathBuf, u16>,
     nodes: Vec<Node>,
     order: Vec<u16>,
     root: PathBuf,
@@ -102,10 +103,10 @@ impl Graph {
         let entry = root.join(entry);
         let mut loader = Loader {
             graph: Self {
-                sources: Sources::default(), assets: HashMap::new(), nodes: vec![], order: vec![], root: root.into(),
+                sources: Sources::default(), assets: HashMap::new(), wgsl_files: HashMap::new(), nodes: vec![], order: vec![], root: root.into(),
                 entry: 0, core: 0, recipe: None, next: 0, error: None,
             },
-            provider, interned: HashMap::new(), active: vec![],
+            provider, interned: HashMap::new(), active: vec![], pending_wgsl: vec![],
         };
         if let Err(error) = loader.load(&entry, suffix) { loader.graph.error = Some(error); }
         loader.graph
@@ -120,6 +121,12 @@ impl Graph {
         self
     }
 
+    pub fn wgsl_file_id(&self, path: &Path) -> Option<u16> {
+        self.wgsl_files.get(path).copied().or_else(|| {
+            clean_canonicalize(path).ok().and_then(|c| self.wgsl_files.get(&c).copied())
+        })
+    }
+
     pub fn read_asset(&self, path: &Path) -> io::Result<String> {
         self.assets.get(path).cloned().map_or_else(|| fs::read_to_string(path), Ok)
     }
@@ -128,7 +135,8 @@ impl Graph {
         schedule(&self.nodes[usize::from(self.entry)].module).is_some_and(|s| {
             let (mut has_compute, mut all_compute) = (false, true);
             visit_schedule_passes(s, &mut |p| {
-                if p.resources.is_some() || p.repeat.is_some() { has_compute = true; }
+                if p.fuse.is_some() { all_compute = false; }
+                else if p.resources.is_some() || p.repeat.is_some() { has_compute = true; }
                 else if p.verb.name != "table" { all_compute = false; }
             });
             has_compute && all_compute
@@ -155,6 +163,7 @@ struct Loader<'a> {
     provider: &'a dyn Provider,
     interned: HashMap<PathBuf, u16>,
     active: Vec<PathBuf>,
+    pending_wgsl: Vec<(PathBuf, Span)>,
 }
 
 fn visit_pass(p: &PassDecl, f: &mut impl FnMut(&PassDecl)) {
@@ -196,7 +205,9 @@ impl Loader<'_> {
         self.graph.entry = self.visit(entry, Span::NONE, suffix)?;
         let root = &self.graph.nodes[usize::from(self.graph.entry)];
         let authored = schedule(&root.module);
-        if authored.is_some_and(|s| schedule_has_verb(s, "render_bundle")) { return Ok(()); }
+        if authored.is_some_and(|s| schedule_has_verb(s, "render_bundle")) {
+            return self.register_pending_wgsl();
+        }
         let mut candidates = Vec::new();
         for (import, ids) in &root.imports {
             for id in ids {
@@ -227,6 +238,37 @@ impl Loader<'_> {
                     .note(first.1, "other engine selected here"));
             }
         }
+        self.register_pending_wgsl()
+    }
+
+    fn register_pending_wgsl(&mut self) -> Res<()> {
+        let mut idx = 0;
+        while idx < self.pending_wgsl.len() {
+            let (target, span) = self.pending_wgsl[idx].clone();
+            idx += 1;
+            let (canon, text) = self.provider.read(&target).map_err(|e| {
+                Diag::new(Code::E011, span, format!("cannot read WGSL module {}: {e}", target.display()),
+                    "import an existing .wgsl file relative to this .loft file")
+            })?;
+            if self.graph.wgsl_files.contains_key(&canon) {
+                self.graph.assets.entry(target).or_insert(text);
+                continue;
+            }
+            for line in text.lines() {
+                if let Some(after) = line.trim_start().strip_prefix("//@import").and_then(|s| s.trim_start().strip_prefix('"'))
+                    && let Some(close) = after.find('"')
+                {
+                    self.pending_wgsl.push((canon.with_file_name(&after[..close]), span));
+                }
+            }
+            let shown = canon.strip_prefix(&self.graph.root)
+                .or_else(|_| target.strip_prefix(&self.graph.root))
+                .unwrap_or(&canon);
+            let file_id = self.graph.sources.add(shown.to_string_lossy().into_owned(), text.clone());
+            self.graph.wgsl_files.insert(canon.clone(), file_id);
+            self.graph.assets.insert(canon, text.clone());
+            self.graph.assets.insert(target, text);
+        }
         Ok(())
     }
 
@@ -251,6 +293,13 @@ impl Loader<'_> {
             .filter_map(|item| if let Item::Use(i) = item { Some(i.clone()) } else { None }).collect();
         let mut imports = Vec::with_capacity(uses.len());
         for import in uses {
+            if let ImportBinding::Wgsl(wgsl) = &import.binding {
+                self.pending_wgsl.push((canonical.with_file_name(&wgsl.path), wgsl.path_span));
+                for (_, sub_path, sub_span) in &wgsl.with {
+                    self.pending_wgsl.push((canonical.with_file_name(sub_path), *sub_span));
+                }
+                continue;
+            }
             let parts: Vec<_> = import.path.iter().map(|n| n.name.as_str()).collect();
             let targets = self.targets(&parts, &canonical, import.span)?;
             let ids = targets.iter().map(|p| self.visit(p, import.span, "")).collect::<Res<_>>()?;
@@ -265,6 +314,24 @@ impl Loader<'_> {
     fn targets(&self, parts: &[&str], importing: &Path, span: Span) -> Res<Vec<PathBuf>> {
         let root = &self.graph.root;
         let under = |mut path: PathBuf, components: &[&str]| { path.extend(components); path.with_extension("loft") };
+        let supers = parts.iter().take_while(|&&p| p == "super").count();
+        if supers > 0 {
+            let Some((first, rest)) = parts[supers..].split_first() else {
+                return Err(Diag::new(Code::E011, span, format!("incomplete import {}", parts.join("::")), "name a module after `super::`"));
+            };
+            let mut base = importing.parent().ok_or_else(|| {
+                Diag::new(Code::E011, span, "cannot resolve `super::` from rootless path", "import from a file inside the workspace")
+            })?;
+            for _ in 0..supers {
+                base = base.parent().ok_or_else(|| {
+                    Diag::new(Code::E011, span, format!("too many `super::` segments in {}", parts.join("::")), "stay within the workspace directory")
+                })?;
+            }
+            if importing.starts_with(root) && !base.starts_with(root) {
+                return Err(Diag::new(Code::E011, span, format!("import {} escapes the workspace root", parts.join("::")), "keep relative imports inside the workspace"));
+            }
+            return Ok(vec![under(base.join(first), rest)]);
+        }
         let aliases: &[&str] = match parts {
             ["stdlib", first, rest @ ..] => return Ok(vec![under(root.join("stdlib").join(first), rest)]),
             ["self", first, rest @ ..] => return Ok(vec![under(importing.with_file_name(first), rest)]),
@@ -278,7 +345,7 @@ impl Loader<'_> {
             ["std", "light"] => &["lighting/world", "lighting/emitters", "sky/environment", "integrators/direct", "materials/bsdf"],
             ["std", "noise"] => &["noise/value"],
             ["std", "math" | "color" | "quant"] => &[],
-            _ => return Err(Diag::new(Code::E011, span, format!("unsupported import {}", parts.join("::")), "start a module path with stdlib:: or self::")),
+            _ => return Err(Diag::new(Code::E011, span, format!("unsupported import {}", parts.join("::")), "start a module path with stdlib::, self::, or super::")),
         };
         Ok(aliases.iter().map(|part| root.join(format!("stdlib/{part}.loft"))).collect())
     }

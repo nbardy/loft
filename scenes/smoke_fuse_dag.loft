@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: Apache-2.0
+# End-to-end Wave 3 `fuse { ... |> ... }` DAG fusion proof:
+#   - Head pointwise chain (`exposure_stage |> grade_stage`) fuses into 1 @compute dispatch (0 intermediate VRAM)
+#   - Neighborhood 5x5 `halation_stage` forces a fusion barrier + auto-allocated transient targets (`base`, `halo`)
+#   - Cross-barrier skip connection `(base + halo) |> lut_stage |> optics_stage` fuses 3 stages into 1 @fragment Swapchain sink!
+#   - Fused: 4 passes (2 transients). With `--no-fuse` / `LOFT_NO_FUSE=1`: 7 passes (5 transients), identical pixels.
+use wgsl "smoke_fuse_dag_stages.wgsl" as post override { EXPOSURE_EV: 0.25, HALO_GAIN: 0.35 }
+
+target Beauty: rgba16f view
+
+schedule Main {
+  pass render_beauty reads [FrameUniform] writes [Beauty as BeautyOut] {
+    dispatch(post::gen_beauty, Beauty)
+  }
+
+  fuse {
+    let base = Beauty |> post::exposure_stage |> post::grade_stage
+    let halo = base |> post::halation_stage
+    Swapchain = (base + halo) |> post::lut_stage |> post::optics_stage
+  }
+}

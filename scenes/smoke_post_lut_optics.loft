@@ -1,0 +1,11 @@
+# Smoke verification scene exercising stdlib/post/{grade_aov,optics,lut_jacobian}.wgsl
+# end-to-end in one lightweight pass (loft check --json, Naga, 512x256 GPU + --blame-nan).
+
+schedule Main {
+  pass post_smoke reads [FrameUniform] writes [Swapchain] {
+    draw("smoke_post_lut_optics.wgsl", "screen", "post_fragment", vertices: 3, cull: none,
+      grade_aov: "../stdlib/post/grade_aov.wgsl",
+      optics: "../stdlib/post/optics.wgsl",
+      lut_jac: "../stdlib/post/lut_jacobian.wgsl")
+  }
+}

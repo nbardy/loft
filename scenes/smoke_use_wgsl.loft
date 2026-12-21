@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+# End-to-end verification scene for `use wgsl`, `//@import`, `override { ... }`,
+# explicit resource binding aliasing (`reads [X as Y]` / `writes [X as Y]`),
+# and per-entry `naga::compact` dead-global stripping (0 template holes, 0 `Unused*` stubs).
+use wgsl "smoke_use_wgsl_entry.wgsl" as fx override { GAIN: 1.5 }
+
+struct SmokeRow {
+  rgba: v4,
+}
+
+target PreviewHdr: rgba16f view
+
+schedule Main {
+  table(PaletteBuf, row: SmokeRow, capacity: 256)
+  pass fill_palette reads [FrameUniform] writes [PaletteBuf as DstData] {
+    dispatch(fx::fill_buf, 4)
+  }
+  pass splat_preview reads [FrameUniform, PaletteBuf as SrcData] writes [PreviewHdr as DstImg] {
+    dispatch(fx::splat_img, PreviewHdr)
+  }
+  pass present_preview reads [FrameUniform, PreviewHdr as SrcImg] writes [Swapchain] {
+    draw(fx::vs_quad, fx::fs_present, vertices: 3, cull: none)
+  }
+}

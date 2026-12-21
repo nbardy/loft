@@ -1,0 +1,50 @@
+{
+  "scene":"scenes/salt_maw/story.loft",
+  "out_dir":"out/sandworm_atlas/looks",
+  "steps":[
+    {
+      "id":"prints", "tool":"render", "gate":true,
+      "args":{
+        "out":"prints.webp", "size":"967x995", "t":3.924, "cols":4,
+        "live":{
+          "exposure":0, "strength":1, "grain":0.589, "edition":0, "diffusion":0.574,
+          "sun":0.513, "altitude":0.249, "amber":1.347, "seed":19,
+          "membrane.coverage":1, "membrane.thickness_mm":100
+        },
+        "sheet":[
+          { "label":"Camera", "live":{"stock":13} },
+          { "label":"Silver", "live":{"stock":5} },
+          { "label":"Azurite", "live":{"stock":11} },
+          { "label":"Umber", "live":{"stock":12} }
+        ]
+      }
+    },
+    {
+      "id":"action", "tool":"render", "gate":true, "after":["prints"],
+      "args":{
+        "out":"action.webp", "size":"1024x576", "cols":4,
+        "live":{
+          "exposure":0, "strength":1, "grain":0.589, "edition":0, "diffusion":0.574,
+          "sun":0.513, "altitude":0.249, "amber":1.347, "seed":19,
+          "membrane.coverage":1, "membrane.thickness_mm":100,
+          "mount":4, "pan":0, "rise":0, "mark_x":5.1, "mark_y":29.8, "mark_z":3.1,
+          "height":70.4, "focal_mm":44.19, "yaw":-0.13, "elevation":0, "ejecta":1.19,
+          "throw_m":25.46, "tear":0.319, "fines":0.17, "sheet_lead":0.48, "sheet_lift":0.177,
+          "sheet_turn":0.71, "sheet_push_s":0.506, "sheet_bounce":0.352, "opacity":1.633
+        },
+        "sheet":[
+          { "t":1.78, "live":{"stock":13} }, { "t":1.78, "live":{"stock":5} },
+          { "t":1.78, "live":{"stock":11} }, { "t":1.78, "live":{"stock":12} },
+          { "t":2.57, "live":{"stock":13} }, { "t":2.57, "live":{"stock":5} },
+          { "t":2.57, "live":{"stock":11} }, { "t":2.57, "live":{"stock":12} },
+          { "t":3.924, "live":{"stock":13} }, { "t":3.924, "live":{"stock":5} },
+          { "t":3.924, "live":{"stock":11} }, { "t":3.924, "live":{"stock":12} }
+        ]
+      }
+    },
+    {
+      "id":"trail", "tool":"trail", "after":["action"],
+      "args":{ "out":"trail.html", "title":"Salt Maw · Camera, Silver, Azurite and Umber" }
+    }
+  ]
+}

@@ -1,12 +1,10 @@
 //! Convert the existing lowered schedule to the pass-derived bundle ABI (Execution v4).
-use crate::{AuthoredCompute, BuildTarget, Compiled, motion, program::{AuthoredPass, AuthoredRun, DispatchRows, Draw, Extent, FrameView, Pass, Program, ViewSpec, abi}, shader::{attach_dirty_tables, naga_capabilities, pass_determinism, push_module, push_table, record_views}, telemetry::{BundleBudget, audit_bundle}};
+use crate::{AuthoredCompute, BuildTarget, Compiled, motion, program::{AuthoredPass, AuthoredRun, AuthoredTier, DispatchRows, Draw, Extent, FrameView, Pass, Program, ViewSpec, abi}, shader::{naga_capabilities, pass_determinism, push_module, push_table, record_views}, telemetry::{BundleBudget, audit_bundle}};
 use loft_ir::{*, execution::{self, DynamicDispatch, Execution, Image, Initializer, ModuleCaps, PassTrigger, TriggerSpec, VariantChoice, VariantGroup, VariantPolicy, ViewTarget}, precision::{Precision, Resolved, Role}};
 use naga::{AddressSpace, ShaderStage, StorageAccess, TypeInner, valid};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[path = "bundle/segment_tiles.rs"]
-mod segment_tiles;
-pub use segment_tiles::SIDE as SEGMENT_TILE_SIDE;
+pub const SEGMENT_TILE_SIDE: u32 = 32;
 
 type Result<T> = std::result::Result<T, String>;
 type Address = (u32, u32);
@@ -175,8 +173,8 @@ impl Builder {
 pub fn parameters(program: &Program, compiled: &Compiled) -> Result<Vec<ParamMeta>> {
     use crate::eval::{Eval, Val};
     let prog = compiled.prog();
-    let names: Vec<_> = ["$sun", "$sky_zenith", "$sky_horizon"].into_iter().chain(prog.continuous_params().map(|(n, _)| n)).collect();
-    if program.params.len() != 4 * names.len() { return Err("compiler parameter layout changed".into()); }
+    let slots = prog.param_slots();
+    if program.params.len() != 4 * (3 + slots.len()) { return Err("compiler parameter layout changed".into()); }
     let mut eval = Eval::<f32>::new(&prog, &compiled.types, vec![], &[]);
     eval.luts = &compiled.luts;
     let mut number = |expr| {
@@ -186,10 +184,18 @@ pub fn parameters(program: &Program, compiled: &Compiled) -> Result<Vec<ParamMet
         };
         v.is_finite().then_some(v).ok_or("non-finite parameter range")
     };
-    names.into_iter().zip(program.params.as_chunks::<4>().0.iter().copied()).enumerate().map(|(i, (name, default))| {
-        let range = prog.consts.get(name).and_then(|c| c.range.as_ref()).map(|r| crate::param_range(r, &mut number)).transpose()?.map(|[lo, hi]| ([lo, 0., 0., 0.], [hi, 0., 0., 0.]));
-        Ok(ParamMeta { id: ParamId(i as u32), name: name.into(), ty: if i < 3 { IrTy::Vec4 } else { IrTy::F32 }, offset_bytes: (i * 16) as u32, default, range })
-    }).collect()
+    let mut out = Vec::with_capacity(3 + slots.len());
+    let chunks = program.params.as_chunks::<4>().0;
+    for (i, name) in ["$sun", "$sky_zenith", "$sky_horizon"].into_iter().enumerate() {
+        out.push(ParamMeta { id: ParamId(i as u32), name: name.into(), ty: IrTy::Vec4, offset_bytes: (i * 16) as u32, default: chunks[i], range: None });
+    }
+    for (idx, pf) in slots.iter().enumerate() {
+        let i = 3 + idx;
+        let ty = match pf.width { 1 => IrTy::F32, 2 => IrTy::Vec2, 3 => IrTy::Vec3, _ => IrTy::Vec4 };
+        let range = pf.range.map(|r| crate::param_range(r, &mut number)).transpose()?.map(|[lo, hi]| ([lo, 0., 0., 0.], [hi, 0., 0., 0.]));
+        out.push(ParamMeta { id: ParamId(i as u32), name: pf.full_name.clone().into(), ty, offset_bytes: (i * 16) as u32, default: chunks[i], range });
+    }
+    Ok(out)
 }
 
 pub fn lower(program: &Program, compiled: &Compiled, size: (u32, u32), frame: impl Fn(bool, Option<ShadowBounds>) -> Vec<u8>) -> Result<Bundle> {
@@ -227,8 +233,7 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
     if compute.standalone && program.passes.is_empty() && program.dispatches.is_empty() {
         let mut bundle = compute.bundle.clone();
         bundle.params = params;
-        let pass_labels: Vec<_> = compute.bundle.passes.iter().zip(&compute.labels).map(|(p, n)| (p.id, n.clone())).collect();
-        let (bundle, pass_labels) = compute_bakes(program, compute, bundle, pass_labels, opts.target, opts.det_only, effective_features)?;
+        let (bundle, pass_labels) = compute_bakes(program, compute, bundle, opts.target, opts.det_only, effective_features)?;
         let pass_waves = bundle.passes.iter().map(|p| (pass_labels.iter().find(|(id, _)| *id == p.id).map_or_else(|| format!("pass_{}", p.id.0), |(_, s)| s.clone()), p.wave, false)).collect();
         return Ok(Prepared { bundle, planes: None, shadow: None, shadow_wave: None, tiled_modules: BTreeSet::new(), precision, named_tables: compute.tables.clone(), pass_waves, pass_labels });
     }
@@ -361,16 +366,15 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
     let mut named_tables: BTreeMap<String, TableId> = named.iter().map(|(k, v)| ((*k).to_owned(), *v)).collect();
     if !opts.picture_only {
         for (i, k) in program.kinds.iter().enumerate() {
-            let Some(module) = program.module_named(&format!("{}.bounds", k.name)) else { continue };
-            let (rows, kp) = kinds[i];
-            let mut res = Resources::from([((2, 0), rows), ((2, 1), instances), ((1, 2), kp), ((1, 3), luts)]);
-            for (j, &r) in k.reads.iter().enumerate() { res.insert((1, 4 + j as u32), kinds[r as usize].0); }
-            let entry = &program.modules[module].naga.entry_points[0].name;
-            if entry == "refresh_rigid" { res.insert((1, 0), read_table(&mut b, &DispatchRows::Drawable(i))); }
-            let n = if entry == "refresh_grid" { k.n_rows } else { k.n_rows.div_ceil(64) };
-            let pid = b.compute(b.mapped(module), entry, DispatchExtent::Fixed([n.min(65535), n.div_ceil(65535), 1]), &res)?;
-            b.pass_labels.push((pid, format!("{}.bounds", k.name)));
-            b.next_wave()?;
+            if let Some(m) = program.module_named(&format!("{}.bounds", k.name)) {
+                let (rows, kp) = kinds[i]; let mut res = Resources::from([((2, 0), rows), ((2, 1), instances), ((1, 2), kp), ((1, 3), luts)]);
+                for (j, &r) in k.reads.iter().enumerate() { res.insert((1, 4 + j as u32), kinds[r as usize].0); }
+                let entry = &program.modules[m].naga.entry_points[0].name;
+                if entry == "refresh_rigid" { res.insert((1, 0), read_table(&mut b, &DispatchRows::Drawable(i))); }
+                let n = if entry == "refresh_grid" { k.n_rows } else { k.n_rows.div_ceil(64) };
+                let pid = b.compute(b.mapped(m), entry, DispatchExtent::Fixed([n.min(65535), n.div_ceil(65535), 1]), &res)?;
+                b.pass_labels.push((pid, format!("{}.bounds", k.name))); b.next_wave()?;
+            }
         }
     }
     let fitted = if let (false, Some(module), Some(_)) = (opts.picture_only, program.module_named("loft.frame_bounds"), alternate) {
@@ -398,7 +402,7 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
     b.bundle.resources.resets.extend([draw_args, shade_args]);
 
     let sv = StockViews { instances, bases, draw_args, visible, vis, hdr, shade_args, tiles, shadow, sampler, depth, target, present_args, size, side, hdr_format, precision };
-    let (mut tile_lists, mut pass_waves, mut position) = (BTreeMap::<usize, segment_tiles::TileList>::new(), Vec::new(), 0usize);
+    let (mut pass_waves, mut position) = (Vec::new(), 0usize);
     while position <= program.passes.len() {
         while authored.peek().is_some_and(|(slot, _, _)| *slot == position) {
             let (_, label, pass) = authored.next().expect("peeked authored pass");
@@ -413,18 +417,11 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
             let (mut body_decls, mut body_meta, mut group_choices) = (Vec::new(), Vec::new(), Vec::<(u32, Vec<VariantChoice>)>::new());
             for p_item in &program.passes[position..end] {
                 let Pass::Authored(a) = p_item else { unreachable!("grouped authored passes") };
-                if !a.tiers.is_empty() {
-                    let slot = group_choices.len();
-                    group_choices.push((execution.variant_groups.len() as u32 + slot as u32, Vec::with_capacity(a.tiers.len())));
-                    for (t_idx, t) in a.tiers.iter().enumerate() {
-                        let (decl, extra) = build_authored_decl(&mut b, a, t.module, &t.run, t.repeat, &t.bindings, &t.named_bindings, program, &images, &named, &view_scaled, &sv)?;
-                        body_decls.push(decl);
-                        body_meta.push((format!("{}__tier{t_idx}", a.label), extra, &a.views, tier_det_spec(a, t), Some((slot, t.required_features, t.min_workgroup_storage, t.min_storage_binding))));
-                    }
-                } else {
-                    let (decl, extra) = build_authored_decl(&mut b, a, a.module, &a.run, a.repeat, &a.bindings, &a.named_bindings, program, &images, &named, &view_scaled, &sv)?;
+                let slot = (!a.tiers.is_empty()).then(|| { let s = group_choices.len(); group_choices.push((execution.variant_groups.len() as u32 + s as u32, Vec::with_capacity(a.tiers.len()))); s });
+                for it in authored_items(a) {
+                    let (decl, extra) = build_authored_decl(&mut b, a, it.module, it.run, it.repeat, it.bindings, it.named_bindings, program, &images, &named, &view_scaled, &sv)?;
                     body_decls.push(decl);
-                    body_meta.push((a.label.clone(), extra, &a.views, a.determinism, None));
+                    body_meta.push((it.label, extra, &a.views, it.det, slot.zip(it.req).map(|(s, (f, wg, sb))| (s, f, wg, sb))));
                 }
             }
             let cond_buf = rg.cond.as_ref().map(|(tbl, off)| (named[tbl.as_str()], *off));
@@ -452,23 +449,17 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
         });
         match pass {
             Pass::Authored(a) => {
-                let mut emitted_ids = Vec::new();
-                if !a.tiers.is_empty() {
-                    let (group_id, mut choices) = (execution.variant_groups.len() as u32, Vec::with_capacity(a.tiers.len()));
-                    for (t_idx, t) in a.tiers.iter().enumerate() {
-                        let (decl, extra) = build_authored_decl(&mut b, a, t.module, &t.run, t.repeat, &t.bindings, &t.named_bindings, program, &images, &named, &view_scaled, &sv)?;
-                        let pid = b.push_pass(decl, Some(format!("{}__tier{t_idx}", a.label)), None);
-                        finish_authored_pass(b.bundle.passes.last().expect("pushed tier"), extra, &a.views, tier_det_spec(a, t), &named, alternate, &mut variants, &mut execution, &mut view_overrides)?;
-                        emitted_ids.push(pid);
-                        choices.push(VariantChoice { required_features: t.required_features, min_workgroup_storage: t.min_workgroup_storage, min_storage_binding: t.min_storage_binding, passes: vec![pid] });
-                    }
-                    execution.variant_groups.push(VariantGroup { group_id, choices });
-                } else {
-                    let (decl, extra) = build_authored_decl(&mut b, a, a.module, &a.run, a.repeat, &a.bindings, &a.named_bindings, program, &images, &named, &view_scaled, &sv)?;
-                    let pid = b.push_pass(decl, Some(a.label.clone()), None);
-                    finish_authored_pass(b.bundle.passes.last().expect("pushed pass"), extra, &a.views, a.determinism, &named, alternate, &mut variants, &mut execution, &mut view_overrides)?;
+                let (mut emitted_ids, mut choices) = (Vec::new(), Vec::with_capacity(a.tiers.len()));
+                for it in authored_items(a) {
+                    let (decl, extra) = build_authored_decl(&mut b, a, it.module, it.run, it.repeat, it.bindings, it.named_bindings, program, &images, &named, &view_scaled, &sv)?;
+                    let pid = b.push_pass(decl, Some(it.label), None);
+                    finish_authored_pass(b.bundle.passes.last().expect("pushed pass"), extra, &a.views, it.det, &named, alternate, &mut variants, &mut execution, &mut view_overrides)?;
                     emitted_ids.push(pid);
+                    if let Some((required_features, min_workgroup_storage, min_storage_binding)) = it.req {
+                        choices.push(VariantChoice { required_features, min_workgroup_storage, min_storage_binding, passes: vec![pid] });
+                    }
                 }
+                if !choices.is_empty() { execution.variant_groups.push(VariantGroup { group_id: execution.variant_groups.len() as u32, choices }); }
                 if let Some(trig) = &a.trigger { execution.triggers.push(TriggerSpec { passes: emitted_ids, trigger: resolve_trigger_tables(trig, &a.dirty_tables, &named_tables) }); }
             }
             Pass::Vis(ids) | Pass::Shadow(ids) | Pass::Shade(ids) => {
@@ -486,8 +477,7 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
                                 variants.push((b.next_pass_id(), alternate.ok_or("missing alternate frame")?));
                                 (all_rows, shadow_args, offset, shadow_vis, shadow, format!("Shadow::{}", program.kinds[k].name))
                             } else {
-                                let (list, args, offset) = tile_lists.get(&k).map_or((visible, draw_args, offset), |t| (t.rows, t.args, 0));
-                                (list, args, offset, vis, depth, format!("Vis::{}", program.kinds[k].name))
+                                (visible, draw_args, offset, vis, depth, format!("Vis::{}", program.kinds[k].name))
                             };
                             res.insert((1, 1), list);
                             let pid = b.draw(bundle_mod, (vs, "fs"), (args, offset, index), (&[color], Some(depth_t), 1), &res)?;
@@ -522,7 +512,6 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
                 b.pass_labels.push((pid, "Path".into()));
             }
         }
-        if opts.segment_tiles && b.wave == 0 { tile_lists = segment_tiles::prepare(&mut b, program, size, &kinds, visible, draw_args, arg_words)?; }
         b.next_wave()?;
         position += 1;
     }
@@ -537,8 +526,7 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
     execution.ranges = buffer_ranges(&b.bundle, &view_overrides);
     prune_bundle_for_target(&mut b.bundle, &mut execution, &mut b.pass_labels, opts.target, opts.det_only, effective_features)?;
     b.bundle.tables.extend(execution.table());
-    let tiled_modules = tile_lists.keys().map(|&k| ModuleId(b.mapped(program.kinds[k].module) as u32)).collect();
-    Ok(Prepared { bundle: b.bundle, planes: Some([vis, depth]), shadow: shadow_bounds, shadow_wave, tiled_modules, precision, named_tables, pass_waves, pass_labels: b.pass_labels })
+    Ok(Prepared { bundle: b.bundle, planes: Some([vis, depth]), shadow: shadow_bounds, shadow_wave, tiled_modules: BTreeSet::new(), precision, named_tables, pass_waves, pass_labels: b.pass_labels })
 }
 
 struct StockViews {
@@ -548,7 +536,18 @@ struct StockViews {
 }
 struct AuthoredExtra { dynamic_dispatch: Option<DynamicDispatch>, raster: Option<(execution::CullMode, execution::BlendMode)>, shadow_pass: bool }
 
-fn tier_det_spec(a: &AuthoredPass, t: &crate::program::AuthoredTier) -> Option<loft_parse::ast::DeterminismSpec> {
+struct AuthoredItem<'a> {
+    label: String, module: usize, run: &'a AuthoredRun, repeat: u32,
+    bindings: &'a [(u32, u32, FrameView)], named_bindings: &'a [(u32, u32, String)],
+    det: Option<loft_parse::ast::DeterminismSpec>, req: Option<(GpuFeatures, u32, u64)>,
+}
+
+fn authored_items(a: &AuthoredPass) -> Vec<AuthoredItem<'_>> {
+    if a.tiers.is_empty() { return vec![AuthoredItem { label: a.label.clone(), module: a.module, run: &a.run, repeat: a.repeat, bindings: &a.bindings, named_bindings: &a.named_bindings, det: a.determinism, req: None }]; }
+    a.tiers.iter().enumerate().map(|(i, t)| AuthoredItem { label: format!("{}__tier{i}", a.label), module: t.module, run: &t.run, repeat: t.repeat, bindings: &t.bindings, named_bindings: &t.named_bindings, det: tier_det_spec(a, t), req: Some((t.required_features, t.min_workgroup_storage, t.min_storage_binding)) }).collect()
+}
+
+fn tier_det_spec(a: &AuthoredPass, t: &AuthoredTier) -> Option<loft_parse::ast::DeterminismSpec> {
     Some(if t.det { loft_parse::ast::DeterminismSpec::DET } else { a.determinism.unwrap_or(loft_parse::ast::DeterminismSpec { tier: loft_parse::ast::Determinism::NonDet, tolerance: None }) })
 }
 
@@ -642,26 +641,14 @@ fn prune_bundle_for_target(bundle: &mut Bundle, execution: &mut Execution, pass_
     let (_, inactive_vec) = execution.resolve_variants(features, max_wg, max_bind, policy).ok_or_else(|| if det_only { "bundle contains NonDet passes or tiers disallowed under --det-only".to_owned() } else { format!("no capability tier satisfies build target `{}`", target.name()) })?;
     let mut inactive: BTreeSet<PassId> = inactive_vec.into_iter().collect();
     fn expand_inactive(list: &[PassDecl], inactive: &mut BTreeSet<PassId>) {
-        fn mark_all(p: &PassDecl, out: &mut BTreeSet<PassId>) {
-            out.insert(p.id);
-            if let PassRun::PassLoop { body, .. } = &p.run { for c in body { mark_all(c, out); } }
-        }
-        for p in list {
-            if inactive.contains(&p.id) { mark_all(p, inactive); }
-            else if let PassRun::PassLoop { body, .. } = &p.run { expand_inactive(body, inactive); }
-        }
+        fn mark_all(p: &PassDecl, out: &mut BTreeSet<PassId>) { out.insert(p.id); if let PassRun::PassLoop { body, .. } = &p.run { for c in body { mark_all(c, out); } } }
+        for p in list { if inactive.contains(&p.id) { mark_all(p, inactive); } else if let PassRun::PassLoop { body, .. } = &p.run { expand_inactive(body, inactive); } }
     }
     expand_inactive(&bundle.passes, &mut inactive);
     if !inactive.is_empty() {
         fn retain_passes(list: &mut Vec<PassDecl>, inactive: &BTreeSet<PassId>) {
             list.retain(|p| !inactive.contains(&p.id));
-            for p in list.iter_mut() {
-                if let PassRun::PassLoop { body, .. } = &mut p.run {
-                    let mut v = std::mem::take(body).into_vec();
-                    retain_passes(&mut v, inactive);
-                    *body = v.into_boxed_slice();
-                }
-            }
+            for p in list.iter_mut() { if let PassRun::PassLoop { body, .. } = &mut p.run { let mut v = std::mem::take(body).into_vec(); retain_passes(&mut v, inactive); *body = v.into_boxed_slice(); } }
         }
         retain_passes(&mut bundle.passes, &inactive);
         pass_labels.retain(|(id, _)| !inactive.contains(id));
@@ -691,14 +678,12 @@ fn prune_bundle_for_target(bundle: &mut Bundle, execution: &mut Execution, pass_
     }
     bundle.modules = compacted;
     fn remap_mods(list: &mut [PassDecl], map: &BTreeMap<ModuleId, ModuleId>) {
-        for p in list {
-            match &mut p.run {
-                PassRun::Compute { module, .. } | PassRun::ComputeFusedTicks { module, .. } | PassRun::ComputeNonDetTicks { module, .. } => *module = map[module],
-                PassRun::RenderBundle { draws, .. } => for d in draws.iter_mut() { d.module = map[&d.module]; },
-                PassRun::PassLoop { body, .. } => remap_mods(body, map),
-                PassRun::GenerateMips { .. } => {}
-            }
-        }
+        for p in list { match &mut p.run {
+            PassRun::Compute { module, .. } | PassRun::ComputeFusedTicks { module, .. } | PassRun::ComputeNonDetTicks { module, .. } => *module = map[module],
+            PassRun::RenderBundle { draws, .. } => for d in draws.iter_mut() { d.module = map[&d.module]; },
+            PassRun::PassLoop { body, .. } => remap_mods(body, map),
+            PassRun::GenerateMips { .. } => {}
+        } }
     }
     remap_mods(&mut bundle.passes, &map);
     execution.module_caps.retain_mut(|c| if let Some(&id) = map.get(&c.module) { c.module = id; true } else { false });
@@ -744,10 +729,11 @@ fn append_bake(b: &mut Builder, bake: &crate::bake_tex::Bake, texture: TableId, 
     Ok(Initializer { name: bake.name.clone(), passes: ids, clock, image: Some(Image { table: texture, dimension, extent: bake.size(), levels: bake.mip_count(), format: bake.storage()? }) })
 }
 
-fn compute_bakes(program: &Program, compute: &AuthoredCompute, bundle: Bundle, pass_labels: Vec<(PassId, String)>, target: BuildTarget, det_only: bool, host_features: GpuFeatures) -> Result<(Bundle, Vec<(PassId, String)>)> {
-    let (next_pass, wave) = (bundle.passes.last().map_or(0, after_pass), bundle.passes.last().map_or(Ok(0), |p| p.wave.checked_add(1).ok_or("too many pass waves"))?);
-    let (mut b, mut execution) = (Builder { bundle, pass_labels, wave, next_pass, ..Builder::default() }, compute.execution.clone());
-    attach_dirty_tables(&mut execution.triggers, 0, &compute.dirty_table_names, &compute.tables);
+fn compute_bakes(program: &Program, compute: &AuthoredCompute, mut bundle: Bundle, target: BuildTarget, det_only: bool, host_features: GpuFeatures) -> Result<(Bundle, Vec<(PassId, String)>)> {
+    // A standalone bundle can run its first frame without a separate load call.
+    // Schedule the bake and mip chain before every consumer, as in a frame graph.
+    let passes = std::mem::take(&mut bundle.passes);
+    let (mut b, mut execution) = (Builder { bundle, ..Builder::default() }, Execution::default());
     for bake in &program.bakes {
         let Some(&texture) = compute.tables.get(&bake.name) else { continue };
         b.bundle.tables.iter_mut().find(|t| t.id == texture).ok_or("unknown compute bake image")?.lifetime = TableLifetime::Transient;
@@ -758,7 +744,15 @@ fn compute_bakes(program: &Program, compute: &AuthoredCompute, bundle: Bundle, p
         let init = append_bake(&mut b, &bake, texture, None, &mut execution)?;
         execution.initializers.push(init);
     }
-    execution.ranges = buffer_ranges(&b.bundle, &compute.view_overrides);
+    // Number top-level passes in execution order. Only the children of a
+    // repeat share a wave. Rebase triggers and buffer views with their passes.
+    let (mut ids, mut views) = (BTreeMap::new(), ViewOverrides::new());
+    for (i, pass) in passes.into_iter().enumerate() {
+        b.push_pass(pass, compute.labels.get(i).cloned(), Some(&mut ids));
+        b.next_wave()?;
+    }
+    compute.merge_execution_into(&mut execution, &mut views, &ids, &[], &BTreeMap::new(), &compute.tables);
+    execution.ranges = buffer_ranges(&b.bundle, &views);
     prune_bundle_for_target(&mut b.bundle, &mut execution, &mut b.pass_labels, target, det_only, host_features)?;
     b.bundle.tables.extend(execution.table());
     Ok((b.bundle, b.pass_labels))

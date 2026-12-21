@@ -67,6 +67,13 @@ impl TriangleMeshInput<'_> {
 
 pub struct TriangleBlas { pub blas: gpu::Blas, pub vertex_count: u32, pub index_count: u32 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BlasOptions { pub allow_update: bool, pub vertex_return: bool }
+
+pub fn supports_vertex_return(device: &gpu::Device) -> bool {
+    device.features().contains(gpu::Features::EXPERIMENTAL_RAY_HIT_VERTEX_RETURN)
+}
+
 pub fn has_triangle_capacity(device: &gpu::Device, vertices: usize, indices: usize) -> bool {
     let limits = device.limits();
     let max_primitives = limits.max_blas_primitive_count as usize;
@@ -78,9 +85,27 @@ pub fn has_triangle_capacity(device: &gpu::Device, vertices: usize, indices: usi
         && indices as u64 * size_of::<u32>() as u64 <= limits.max_buffer_size
 }
 
+fn triangle_size_desc(vertex_count: u32, index_count: u32) -> gpu::BlasTriangleGeometrySizeDescriptor {
+    gpu::BlasTriangleGeometrySizeDescriptor {
+        vertex_format: gpu::VertexFormat::Float32x3, vertex_count,
+        index_format: Some(gpu::IndexFormat::Uint32), index_count: Some(index_count),
+        // Opaque triangles can be committed directly by WGSL ray queries.
+        flags: gpu::AccelerationStructureGeometryFlags::OPAQUE,
+    }
+}
+
 /// Submit one indexed mesh build on the device's queue for reuse by TLAS instances.
 pub fn build_triangle_blas(device: &gpu::Device, queue: &gpu::Queue, mesh: TriangleMeshInput<'_>) -> Result<TriangleBlas> {
+    build_triangle_blas_with_options(device, queue, mesh, BlasOptions::default())
+}
+
+pub fn build_triangle_blas_with_options(
+    device: &gpu::Device, queue: &gpu::Queue, mesh: TriangleMeshInput<'_>, opts: BlasOptions,
+) -> Result<TriangleBlas> {
     mesh.validate()?;
+    if opts.vertex_return && !supports_vertex_return(device) {
+        return Err(RunnerError::Unsupported("ray-hit vertex return"));
+    }
     if !has_triangle_capacity(device, mesh.positions.len(), mesh.indices.len()) {
         return Err(RunnerError::Unsupported("ray-query triangle BLAS capacity"));
     }
@@ -89,13 +114,15 @@ pub fn build_triangle_blas(device: &gpu::Device, queue: &gpu::Queue, mesh: Trian
     let indices: Vec<_> = mesh.indices.iter().copied().map(u32::to_le_bytes).collect();
     let vertex_buffer = blas_input(device, positions.as_flattened().as_flattened());
     let index_buffer = blas_input(device, indices.as_flattened());
-    let size = gpu::BlasTriangleGeometrySizeDescriptor {
-        vertex_format: gpu::VertexFormat::Float32x3, vertex_count,
-        index_format: Some(gpu::IndexFormat::Uint32), index_count: Some(index_count),
-        // Opaque triangles can be committed directly by WGSL ray queries.
-        flags: gpu::AccelerationStructureGeometryFlags::OPAQUE,
+    let size = triangle_size_desc(vertex_count, index_count);
+    let mut flags = if opts.allow_update {
+        gpu::AccelerationStructureFlags::PREFER_FAST_BUILD | gpu::AccelerationStructureFlags::ALLOW_UPDATE
+    } else {
+        gpu::AccelerationStructureFlags::PREFER_FAST_TRACE
     };
-    let blas = create_blas(device, gpu::BlasGeometrySizeDescriptors::Triangles { descriptors: vec![size.clone()] });
+    if opts.vertex_return { flags |= gpu::AccelerationStructureFlags::ALLOW_RAY_HIT_VERTEX_RETURN; }
+    let update_mode = if opts.allow_update { gpu::AccelerationStructureUpdateMode::PreferUpdate } else { gpu::AccelerationStructureUpdateMode::Build };
+    let blas = create_blas_with(device, flags, update_mode, gpu::BlasGeometrySizeDescriptors::Triangles { descriptors: vec![size.clone()] });
     submit_build(device, queue, &gpu::BlasBuildEntry {
         blas: &blas,
         geometry: gpu::BlasGeometries::TriangleGeometries(vec![gpu::BlasTriangleGeometry {
@@ -104,6 +131,32 @@ pub fn build_triangle_blas(device: &gpu::Device, queue: &gpu::Queue, mesh: Trian
         }]),
     }, None);
     Ok(TriangleBlas { blas, vertex_count, index_count })
+}
+
+pub fn refit_triangle_blas(
+    device: &gpu::Device, encoder: &mut gpu::CommandEncoder, blas: &TriangleBlas,
+    vertex_buffer: &gpu::Buffer, index_buffer: &gpu::Buffer,
+) -> Result<()> {
+    if !device.features().contains(gpu::Features::EXPERIMENTAL_RAY_QUERY) {
+        return Err(RunnerError::Unsupported("ray-query BLAS"));
+    }
+    if !vertex_buffer.usage().contains(gpu::BufferUsages::BLAS_INPUT)
+        || !index_buffer.usage().contains(gpu::BufferUsages::BLAS_INPUT)
+        || vertex_buffer.size() < u64::from(blas.vertex_count) * TRIANGLE_VERTEX_STRIDE
+        || index_buffer.size() < u64::from(blas.index_count) * size_of::<u32>() as u64
+    {
+        return Err(RunnerError::AbiMismatch);
+    }
+    let size = triangle_size_desc(blas.vertex_count, blas.index_count);
+    let entry = gpu::BlasBuildEntry {
+        blas: &blas.blas,
+        geometry: gpu::BlasGeometries::TriangleGeometries(vec![gpu::BlasTriangleGeometry {
+            size: &size, vertex_buffer, first_vertex: 0, vertex_stride: TRIANGLE_VERTEX_STRIDE,
+            index_buffer: Some(index_buffer), first_index: Some(0), transform_buffer: None, transform_buffer_offset: None,
+        }]),
+    };
+    encoder.build_acceleration_structures([&entry], std::iter::empty::<&gpu::Tlas>());
+    Ok(())
 }
 
 pub struct TlasInstanceDesc<'a> {
@@ -129,17 +182,35 @@ pub fn create_dynamic_tlas(device: &gpu::Device, max_instances: u32) -> Result<g
     Ok(tlas(device, max_instances, gpu::AccelerationStructureFlags::PREFER_FAST_BUILD))
 }
 
+pub fn create_refittable_tlas(device: &gpu::Device, max_instances: u32) -> Result<gpu::Tlas> {
+    if !device.features().contains(gpu::Features::EXPERIMENTAL_RAY_QUERY) {
+        return Err(RunnerError::Unsupported("ray-query TLAS"));
+    }
+    if max_instances == 0 || max_instances > device.limits().max_tlas_instance_count { return Err(RunnerError::Capacity); }
+    Ok(tlas_with_mode(
+        device, max_instances,
+        gpu::AccelerationStructureFlags::PREFER_FAST_BUILD | gpu::AccelerationStructureFlags::ALLOW_UPDATE,
+        gpu::AccelerationStructureUpdateMode::PreferUpdate,
+    ))
+}
+
 fn tlas(device: &gpu::Device, max_instances: u32, flags: gpu::AccelerationStructureFlags) -> gpu::Tlas {
-    device.create_tlas(&gpu::CreateTlasDescriptor {
-        label: None, max_instances, flags, update_mode: gpu::AccelerationStructureUpdateMode::Build,
-    })
+    tlas_with_mode(device, max_instances, flags, gpu::AccelerationStructureUpdateMode::Build)
+}
+
+fn tlas_with_mode(device: &gpu::Device, max_instances: u32, flags: gpu::AccelerationStructureFlags, update_mode: gpu::AccelerationStructureUpdateMode) -> gpu::Tlas {
+    device.create_tlas(&gpu::CreateTlasDescriptor { label: None, max_instances, flags, update_mode })
 }
 
 fn create_blas(device: &gpu::Device, geometry: gpu::BlasGeometrySizeDescriptors) -> gpu::Blas {
-    device.create_blas(&gpu::CreateBlasDescriptor {
-        label: None, flags: gpu::AccelerationStructureFlags::PREFER_FAST_TRACE,
-        update_mode: gpu::AccelerationStructureUpdateMode::Build,
-    }, geometry)
+    create_blas_with(device, gpu::AccelerationStructureFlags::PREFER_FAST_TRACE, gpu::AccelerationStructureUpdateMode::Build, geometry)
+}
+
+fn create_blas_with(
+    device: &gpu::Device, flags: gpu::AccelerationStructureFlags,
+    update_mode: gpu::AccelerationStructureUpdateMode, geometry: gpu::BlasGeometrySizeDescriptors,
+) -> gpu::Blas {
+    device.create_blas(&gpu::CreateBlasDescriptor { label: None, flags, update_mode }, geometry)
 }
 
 fn blas_input(device: &gpu::Device, contents: &[u8]) -> gpu::Buffer {

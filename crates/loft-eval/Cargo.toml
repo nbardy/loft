@@ -13,5 +13,8 @@ loft-ir = { path = "../loft-ir" }
 loft-parse = { path = "../loft-parse" }
 serde_json.workspace = true
 
+[dev-dependencies]
+serde = "1"
+
 [lints]
 workspace = true

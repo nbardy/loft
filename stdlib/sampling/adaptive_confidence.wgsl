@@ -52,3 +52,34 @@ fn adaptive_inferno(tIn: f32) -> vec3f {
 fn adaptive_raw_relax(baseRaw: f32, relaxGain: f32, count: f32) -> f32 {
     return saturate(max(baseRaw, relaxGain * smoothstep(24., 72., count)));
 }
+
+// LUT-aware Welford adaptive step: maintains unbiased linear variance (nPx, meanY, m2)
+// and applies stop-gradient display Jacobian jEff only in the stopping test.
+// Falls back to no early-exit when tolJnd <= 0.0.
+fn adaptive_step_lut(prevState: vec4f, wave: u32, pitch: u32, totalRgb: vec3f, minSpp: f32, tolJnd: f32, jEff: f32) -> vec4f {
+    let prev = select(prevState, vec4f(0.), wave == 1u);
+    let nPx = prev.x + 1.;
+    let yTot = adaptive_perceptual_y(totalRgb);
+    let delta = yTot - prev.y;
+    let meanY = prev.y + delta / nPx;
+    let m2 = prev.z + delta * (yTot - meanY);
+    var converged = 0.;
+    if minSpp > 0. && tolJnd > 0. && pitch <= 1u && nPx >= minSpp {
+        let varY = m2 / max(1., nPx - 1.);
+        let sem = sqrt(max(0., varY / nPx));
+        if max(0., jEff) * sem <= tolJnd {
+            converged = 1.;
+        }
+    }
+    return vec4f(nPx, meanY, m2, converged);
+}
+
+// Gates denoiser-to-raw relaxation on both sample count and post-LUT display SEM.
+// Disables extra relaxation when tolJnd <= 0.0 while preserving baseRaw.
+fn adaptive_raw_relax_lut(baseRaw: f32, relaxGain: f32, count: f32, semDisplay: f32, tolJnd: f32) -> f32 {
+    var snrOk = 0.0;
+    if tolJnd > 0.0 {
+        snrOk = 1.0 - smoothstep(0.5 * tolJnd, 2.0 * tolJnd, max(0.0, semDisplay));
+    }
+    return saturate(max(baseRaw, relaxGain * smoothstep(24., 72., count) * snrOk));
+}

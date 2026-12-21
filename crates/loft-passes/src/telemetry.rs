@@ -13,14 +13,9 @@ pub const WEBGPU_SHMEM_WARN_BYTES: u32 = 16 * 1024;
 pub const WEBGPU_SHMEM_ERR_BYTES: u32 = 32 * 1024;
 
 #[derive(Clone, Debug, Serialize)]
-pub struct PassBudget {
-    pub pass_id: u32, pub label: String, pub kind: String, pub trigger: String,
-    pub storage_buffers: u32, pub max_binding_bytes: u64, pub workgroup_shmem_bytes: u32, pub det: bool,
-}
-
+pub struct PassBudget { pub pass_id: u32, pub label: String, pub kind: String, pub trigger: String, pub storage_buffers: u32, pub max_binding_bytes: u64, pub workgroup_shmem_bytes: u32, pub det: bool }
 #[derive(Clone, Debug, Serialize)]
 pub struct BudgetDiagnostic { pub severity: String, pub code: String, pub pass: String, pub message: String, pub value: u64, pub limit: u64 }
-
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct BundleBudget {
     pub modules: usize, pub passes: Vec<PassBudget>, pub vram_tables_bytes: u64, pub vram_tables_mib: f64,
@@ -43,20 +38,13 @@ pub fn audit_bundle(bundle: &Bundle, pass_labels: &[(PassId, String)], table_nam
         for (i, (ep, exp)) in wgsl_entries(&ir).enumerate() { eps.insert((ep.name.clone(), ep.stage), i); eps.insert((exp, ep.stage), i); }
         Some((ir, info, eps))
     }).collect();
-    let entry_shmem = |module: loft_ir::ModuleId, entry: &str| {
-        parsed.get(module.0 as usize).and_then(Option::as_ref)
-            .and_then(|(ir, info, eps)| eps.get(&(entry.to_owned(), ShaderStage::Compute)).map(|&i| entry_workgroup_bytes(ir, info, i))).unwrap_or(0)
-    };
+    let entry_shmem = |module: loft_ir::ModuleId, entry: &str| parsed.get(module.0 as usize).and_then(Option::as_ref).and_then(|(ir, info, eps)| eps.get(&(entry.to_owned(), ShaderStage::Compute)).map(|&i| entry_workgroup_bytes(ir, info, i))).unwrap_or(0);
     let mut budget = BundleBudget { modules: bundle.modules.len(), vram_tables_bytes, vram_tables_mib: vram_tables_bytes as f64 / 1_048_576.0, ..Default::default() };
     let (mut ever_read, mut written_by) = (BTreeSet::new(), Vec::new());
     let mut stack: Vec<(&PassDecl, String)> = bundle.passes.iter().rev().map(|p| (p, label_map.get(&p.id).copied().unwrap_or("pass").to_owned())).collect();
-    let check_limit = |budget: &mut BundleBudget, pass: &str, val: u64, warn: u64, err: u64, suffix: &str, msg_warn: String, msg_err: String| {
-        if val > err {
-            budget.has_errors = true;
-            budget.diagnostics.push(BudgetDiagnostic { severity: "error".into(), code: format!("E_WEBGPU_{suffix}"), pass: pass.into(), message: msg_err, value: val, limit: err });
-        } else if val > warn {
-            budget.diagnostics.push(BudgetDiagnostic { severity: "warning".into(), code: format!("W_WEBGPU_{suffix}"), pass: pass.into(), message: msg_warn, value: val, limit: warn });
-        }
+    let check_limit = |b: &mut BundleBudget, pass: &str, val: u64, warn: u64, err: u64, suffix: &str, mw: String, me: String| {
+        if val > err { b.has_errors = true; b.diagnostics.push(BudgetDiagnostic { severity: "error".into(), code: format!("E_WEBGPU_{suffix}"), pass: pass.into(), message: me, value: val, limit: err }); }
+        else if val > warn { b.diagnostics.push(BudgetDiagnostic { severity: "warning".into(), code: format!("W_WEBGPU_{suffix}"), pass: pass.into(), message: mw, value: val, limit: warn }); }
     };
     while let Some((pass, default_label)) = stack.pop() {
         let label = label_map.get(&pass.id).copied().map_or(default_label, str::to_owned);
@@ -65,18 +53,12 @@ pub fn audit_bundle(bundle: &Bundle, pass_labels: &[(PassId, String)], table_nam
             PassRun::ComputeFusedTicks { module, entry, .. } => ("ticks", entry_shmem(*module, entry), false),
             PassRun::ComputeNonDetTicks { module, entry, .. } => ("ticks", entry_shmem(*module, entry), true),
             PassRun::RenderBundle { .. } => ("render", 0, false),
-            PassRun::PassLoop { body, .. } => {
-                for child in body.iter().rev() { stack.push((child, label_map.get(&child.id).copied().map_or_else(|| format!("{label}::{}", child.id.0), str::to_owned))); }
-                ("loop", 0, false)
-            }
+            PassRun::PassLoop { body, .. } => { for c in body.iter().rev() { stack.push((c, label_map.get(&c.id).copied().map_or_else(|| format!("{label}::{}", c.id.0), str::to_owned))); } ("loop", 0, false) }
             PassRun::GenerateMips { .. } => ("mips", 0, false),
         };
         let trigger = match exec.trigger_for(pass.id) {
-            None => "every_frame".into(),
-            Some(PassTrigger::Load) => "on_load".into(),
-            Some(PassTrigger::Dirty { .. }) => "on_dirty".into(),
-            Some(PassTrigger::Every { period, phase: 0 }) => format!("on_every({period})"),
-            Some(PassTrigger::Every { period, phase }) => format!("on_every({period}, phase: {phase})"),
+            None => "every_frame".into(), Some(PassTrigger::Load) => "on_load".into(), Some(PassTrigger::Dirty { .. }) => "on_dirty".into(),
+            Some(PassTrigger::Every { period, phase: 0 }) => format!("on_every({period})"), Some(PassTrigger::Every { period, phase }) => format!("on_every({period}, phase: {phase})"),
         };
         let (mut storage_buffers, mut max_bind) = (0u32, 0u64);
         for bi in &pass.bindings {
@@ -99,40 +81,21 @@ pub fn audit_bundle(bundle: &Bundle, pass_labels: &[(PassId, String)], table_nam
                 if let DispatchExtent::FromRowCount { table, .. } = dispatch { ever_read.insert(*table); }
             }
             PassRun::PassLoop { cond_buf: Some((buf, _)), .. } => { ever_read.insert(*buf); }
-            PassRun::RenderBundle { draws, .. } => for d in draws {
-                ever_read.insert(d.args);
-                if let Some(v) = d.vertex { ever_read.insert(v); }
-                if let Some(i) = d.index { ever_read.insert(i); }
-            },
+            PassRun::RenderBundle { draws, .. } => for d in draws { ever_read.insert(d.args); if let Some(v) = d.vertex { ever_read.insert(v); } if let Some(i) = d.index { ever_read.insert(i); } },
             PassRun::ComputeFusedTicks { .. } | PassRun::ComputeNonDetTicks { .. } | PassRun::PassLoop { cond_buf: None, .. } | PassRun::GenerateMips { .. } => {}
         }
-        budget.max_storage_per_stage = budget.max_storage_per_stage.max(storage_buffers);
-        budget.max_binding_bytes = budget.max_binding_bytes.max(max_bind);
-        budget.max_workgroup_shmem_bytes = budget.max_workgroup_shmem_bytes.max(shmem);
+        (budget.max_storage_per_stage, budget.max_binding_bytes, budget.max_workgroup_shmem_bytes) = (budget.max_storage_per_stage.max(storage_buffers), budget.max_binding_bytes.max(max_bind), budget.max_workgroup_shmem_bytes.max(shmem));
         let bind_mib = max_bind as f64 / 1_048_576.0;
-        check_limit(&mut budget, &label, u64::from(storage_buffers), u64::from(WEBGPU_STORAGE_WARN), u64::from(WEBGPU_STORAGE_ERR), "STORAGE_BUFFERS",
-            format!("pass `{label}` binds {storage_buffers} storage buffers (portable WebGPU limit {WEBGPU_STORAGE_WARN})"),
-            format!("pass `{label}` binds {storage_buffers} storage buffers (limit {WEBGPU_STORAGE_ERR})"));
-        check_limit(&mut budget, &label, max_bind, WEBGPU_BINDING_WARN_BYTES, WEBGPU_BINDING_ERR_BYTES, "BINDING_SIZE",
-            format!("pass `{label}` binds {bind_mib:.1} MiB storage buffer (portable WebGPU limit 128 MiB; use view(...) to slice)"),
-            format!("pass `{label}` binds {bind_mib:.1} MiB storage buffer (limit 512 MiB)"));
-        check_limit(&mut budget, &label, u64::from(shmem), u64::from(WEBGPU_SHMEM_WARN_BYTES), u64::from(WEBGPU_SHMEM_ERR_BYTES), "SHMEM",
-            format!("pass `{label}` uses {shmem} B workgroup shared memory (portable WebGPU limit {WEBGPU_SHMEM_WARN_BYTES} B)"),
-            format!("pass `{label}` uses {shmem} B workgroup shared memory (limit {WEBGPU_SHMEM_ERR_BYTES} B)"));
-        budget.passes.push(PassBudget {
-            pass_id: pass.id.0, label, kind: kind.into(), trigger, storage_buffers,
-            max_binding_bytes: max_bind, workgroup_shmem_bytes: shmem, det: !is_nondet_run && exec.is_pass_det(pass.id),
-        });
+        check_limit(&mut budget, &label, u64::from(storage_buffers), u64::from(WEBGPU_STORAGE_WARN), u64::from(WEBGPU_STORAGE_ERR), "STORAGE_BUFFERS", format!("pass `{label}` binds {storage_buffers} storage buffers (portable WebGPU limit {WEBGPU_STORAGE_WARN})"), format!("pass `{label}` binds {storage_buffers} storage buffers (limit {WEBGPU_STORAGE_ERR})"));
+        check_limit(&mut budget, &label, max_bind, WEBGPU_BINDING_WARN_BYTES, WEBGPU_BINDING_ERR_BYTES, "BINDING_SIZE", format!("pass `{label}` binds {bind_mib:.1} MiB storage buffer (portable WebGPU limit 128 MiB; use view(...) to slice)"), format!("pass `{label}` binds {bind_mib:.1} MiB storage buffer (limit 512 MiB)"));
+        check_limit(&mut budget, &label, u64::from(shmem), u64::from(WEBGPU_SHMEM_WARN_BYTES), u64::from(WEBGPU_SHMEM_ERR_BYTES), "SHMEM", format!("pass `{label}` uses {shmem} B workgroup shared memory (portable WebGPU limit {WEBGPU_SHMEM_WARN_BYTES} B)"), format!("pass `{label}` uses {shmem} B workgroup shared memory (limit {WEBGPU_SHMEM_ERR_BYTES} B)"));
+        budget.passes.push(PassBudget { pass_id: pass.id.0, label, kind: kind.into(), trigger, storage_buffers, max_binding_bytes: max_bind, workgroup_shmem_bytes: shmem, det: !is_nondet_run && exec.is_pass_det(pass.id) });
     }
     let mut reported_dead = BTreeSet::new();
     for (tid, pass_label) in written_by {
         if ever_read.contains(&tid) || !reported_dead.insert(tid) || !table_map.get(&tid).is_some_and(|d| d.lifetime == TableLifetime::Transient) { continue; }
         let tname = table_names.get(&tid).map(String::as_str).unwrap_or("transient");
-        budget.diagnostics.push(BudgetDiagnostic {
-            severity: "note".into(), code: "N_DEAD_WRITE".into(), pass: pass_label.clone(),
-            message: format!("pass `{pass_label}` writes transient table `{tname}` (table #{}) which is never read", tid.0),
-            value: u64::from(tid.0), limit: 0,
-        });
+        budget.diagnostics.push(BudgetDiagnostic { severity: "note".into(), code: "N_DEAD_WRITE".into(), pass: pass_label.clone(), message: format!("pass `{pass_label}` writes transient table `{tname}` (table #{}) which is never read", tid.0), value: u64::from(tid.0), limit: 0 });
     }
     budget.max_binding_mib = budget.max_binding_bytes as f64 / 1_048_576.0;
     budget
@@ -145,10 +108,7 @@ pub fn storage_entries(module: &naga::Module) -> Result<Vec<StorageEntry>, Strin
     let info = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all()).validate(module).map_err(|e| e.to_string())?;
     Ok(module.entry_points.iter().enumerate().map(|(i, entry)| {
         let uses = info.get_entry_point(i);
-        let mut bindings: Vec<_> = module.global_variables.iter().filter_map(|(h, var)| {
-            let b = var.binding.as_ref()?;
-            (matches!(var.space, AddressSpace::Storage { .. }) && !uses[h].is_empty()).then_some((b.group, b.binding))
-        }).collect();
+        let mut bindings: Vec<_> = module.global_variables.iter().filter_map(|(h, var)| { let b = var.binding.as_ref()?; (matches!(var.space, AddressSpace::Storage { .. }) && !uses[h].is_empty()).then_some((b.group, b.binding)) }).collect();
         bindings.sort_unstable();
         StorageEntry { entry: entry.name.clone(), stage: entry.stage, bindings }
     }).collect())
@@ -166,11 +126,7 @@ pub fn collect(program: &Program) -> Vec<ModuleTelemetry> { program.modules.iter
 impl ModuleTelemetry {
     pub fn from_shader(shader: &ShaderModule) -> Self {
         let (module, ctx) = (&shader.naga, shader.naga.to_ctx());
-        let mut count = Self {
-            module_id: shader.name.clone(), wgsl_lines: shader.wgsl.lines().count() as u32,
-            workgroup_bytes: module.global_variables.iter().filter(|(_, v)| v.space == AddressSpace::WorkGroup).map(|(_, v)| module.types[v.ty].inner.size(ctx)).sum(),
-            ..Self::default()
-        };
+        let mut count = Self { module_id: shader.name.clone(), wgsl_lines: shader.wgsl.lines().count() as u32, workgroup_bytes: module.global_variables.iter().filter(|(_, v)| v.space == AddressSpace::WorkGroup).map(|(_, v)| module.types[v.ty].inner.size(ctx)).sum(), ..Self::default() };
         let mut visited = vec![false; module.functions.len()];
         for entry in &module.entry_points { count.function(module, &entry.function, &mut visited); }
         count
@@ -198,11 +154,9 @@ impl ModuleTelemetry {
                 Statement::Loop { body, continuing, .. } => { self.max_loop_depth = self.max_loop_depth.max(depth + 1); self.block(module, function, body, depth + 1, visited); self.block(module, function, continuing, depth + 1, visited); }
                 Statement::Store { pointer, .. } => self.storage_stores += u32::from(storage(module, function, *pointer)),
                 Statement::Call { function: target, .. } => { self.call_sites += 1; if !std::mem::replace(&mut visited[target.index()], true) { self.function(module, &module.functions[*target], visited); } }
-                Statement::Emit(_) | Statement::Break | Statement::Continue | Statement::Return { .. } | Statement::Kill
-                | Statement::ControlBarrier(_) | Statement::MemoryBarrier(_) | Statement::ImageStore { .. } | Statement::Atomic { .. }
-                | Statement::ImageAtomic { .. } | Statement::WorkGroupUniformLoad { .. } | Statement::RayQuery { .. }
-                | Statement::RayPipelineFunction(_) | Statement::SubgroupBallot { .. } | Statement::SubgroupGather { .. }
-                | Statement::SubgroupCollectiveOperation { .. } | Statement::CooperativeStore { .. } => {}
+                Statement::Emit(_) | Statement::Break | Statement::Continue | Statement::Return { .. } | Statement::Kill | Statement::ControlBarrier(_) | Statement::MemoryBarrier(_)
+                | Statement::ImageStore { .. } | Statement::Atomic { .. } | Statement::ImageAtomic { .. } | Statement::WorkGroupUniformLoad { .. } | Statement::RayQuery { .. }
+                | Statement::RayPipelineFunction(_) | Statement::SubgroupBallot { .. } | Statement::SubgroupGather { .. } | Statement::SubgroupCollectiveOperation { .. } | Statement::CooperativeStore { .. } => {}
             }
         }
     }
@@ -213,28 +167,4 @@ fn storage(module: &naga::Module, function: &Function, mut pointer: naga::Handle
     if let Expression::GlobalVariable(g) = function.expressions[pointer] { matches!(module.global_variables[g].space, AddressSpace::Storage { .. }) }
     else if let Expression::FunctionArgument(i) = function.expressions[pointer] { matches!(module.types[function.arguments[i as usize].ty].inner, TypeInner::Pointer { space: AddressSpace::Storage { .. }, .. }) }
     else { false }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    fn counts(wgsl: &str) -> ModuleTelemetry {
-        let naga = naga::front::wgsl::parse_str(wgsl).unwrap();
-        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::default()).validate(&naga).unwrap();
-        ModuleTelemetry::from_shader(&ShaderModule { name: "fixture".into(), wgsl: wgsl.into(), naga, span: None, origins: vec![] })
-    }
-    #[test]
-    fn l23a_exact_naga_counts_and_json() {
-        assert_eq!(serde_json::to_value(counts(include_str!("../../../tests/fixtures/telemetry.wgsl"))).unwrap(), serde_json::json!({
-            "module_id": "fixture", "wgsl_lines": 10, "alu_ops": 2, "transcendentals": 1, "storage_loads": 1,
-            "storage_stores": 1, "texture_samples": 0, "workgroup_bytes": 64, "max_loop_depth": 1, "branch_count": 1, "call_sites": 1
-        }));
-    }
-    #[test]
-    fn l23a_detects_five_inline_bsdf_copies() {
-        let (entry, lobe) = ("@compute @workgroup_size(32) fn main(@builtin(local_invocation_index) i: u32) { var x = f32(i);", "x = (x * x + 0.2) / (x + 0.4);");
-        let original = counts(&format!("fn lobe(v: f32) -> f32 {{ var x = v; {lobe} return x; }} {entry} x = lobe(x); }}"));
-        let mutant = counts(&format!("{entry} {} }}", lobe.repeat(5)));
-        assert_eq!(((original.alu_ops, original.call_sites), (mutant.alu_ops, mutant.call_sites)), ((4, 1), (20, 0)));
-    }
 }

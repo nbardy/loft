@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: Apache-2.0
+# Seed 02: 3-stage pure pointwise `fuse { |> }` pipeline fused into 1 Swapchain fragment pass.
+use wgsl "02_post_stages.wgsl" as post
+
+target Beauty: rgba16f view
+
+schedule Main {
+  pass gen reads [FrameUniform] writes [Beauty as BeautyOut] {
+    dispatch(post::gen_plate, Beauty)
+  }
+  fuse {
+    Swapchain = Beauty |> post::expose |> post::filmic_grade |> post::encode_srgb
+  }
+}

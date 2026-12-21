@@ -188,6 +188,52 @@ build fn error() -> v4 {
     assert!(error.iter().all(|&error| error <= 1e-6), "{error:?}");
 }
 
+#[test]
+fn released_skin_retains_velocity_and_untwists_without_losing_area() {
+    let src = Graph::text(
+        &root(),
+        Path::new("released_skin.loft"),
+        r#"
+use stdlib::motion::springs::{spring_pulse}
+use stdlib::motion::skin::{untwist_disc}
+
+build fn error() -> v4 {
+  # A quarter period under a unit equilibrium displacement gives (1,w).
+  # Keeping that velocity through the next free quarter gives (1,-w).
+  let w = 6.283185307
+  let stop = spring_pulse(w*w, 0.25s, 1.0, 0.0, 0.25s)
+  let free = spring_pulse(w*w, 0.25s, 1.0, 0.0, 0.5s)
+  let drift = spring_pulse(2.0, 0.25s, 0.0, 0.0, 1s)
+  let rest = spring_pulse(2.0, 0s, 1.0, 0.0, 1s)
+  let p = [0.532, 0.416]
+  let uv = untwist_disc(p, 0.56, 0.61rad)
+  let back = untwist_disc(uv, 0.56, -0.61rad)
+  let pin = untwist_disc([1.1, 0.0], 0.56, 0.61rad)
+  let centre = untwist_disc([0.25, 0.0], 0.56, 1.570796327rad)
+  # The shear varies fastest between the core and the pinned rim.
+  let dx = [0.002, 0.0]
+  let dy = [0.0, 0.002]
+  let a = (untwist_disc(p+dx, 0.56, 0.61rad) - untwist_disc(p-dx, 0.56, 0.61rad)) / 0.004
+  let b = (untwist_disc(p+dy, 0.56, 0.61rad) - untwist_disc(p-dy, 0.56, 0.61rad)) / 0.004
+  [length(stop - [1.0, w]) + length(free - [1.0, -w]),
+   length(drift - [0.4375, 0.5]) + length(rest),
+   length(back - p) + length(pin - [1.1, 0.0]) + length(centre - [0.0, -0.25]),
+   abs(a.x*b.y - a.y*b.x - 1.0)]
+}
+"#,
+    );
+    let (modules, types) =
+        loft_passes::front(&src).unwrap_or_else(|d| panic!("{}", d.render(&src)));
+    let prog = loft_passes::Prog::index(&modules).unwrap();
+    let check = prog.fns["error"];
+    let mut ev = Eval::<f32>::new(&prog, &types, vec![], &[]);
+    let Val::V(error, _) = ev.call_fn(check, vec![], check.name.span).unwrap() else {
+        panic!("expected residuals")
+    };
+    assert!(error[..3].iter().all(|&e| e <= 5e-6), "{error:?}");
+    assert!(error[3] <= 2e-4, "area drift {error:?}");
+}
+
 fn translating_scene() -> Graph {
     Graph::text(
         &root(),

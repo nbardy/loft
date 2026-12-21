@@ -1,0 +1,97 @@
+{
+  "schema_version": "loft-seeds-v2.1",
+  "description": "Additive Loft v2.1 idiomatic authoring & RL training exemplar pack (zero {{HOLE}} templates, zero Unused* stubs).",
+  "frozen_v1_untouched": true,
+  "seeds": [
+    {
+      "id": "01_use_wgsl_aliases",
+      "title": "use wgsl + //@import + explicit resource binding aliases",
+      "entry": "01_use_wgsl_aliases.loft",
+      "wgsl": ["01_lib.wgsl", "01_entry.wgsl"],
+      "gpu_test": null,
+      "test_no_fuse": false,
+      "features": ["use_wgsl", "wgsl_import", "binding_aliases", "naga_compact_dce"]
+    },
+    {
+      "id": "02_fuse_3stage_post",
+      "title": "3-stage pure pointwise fuse pipeline into Swapchain with PixelCtx",
+      "entry": "02_fuse_3stage_post.loft",
+      "wgsl": ["02_post_stages.wgsl"],
+      "gpu_test": null,
+      "test_no_fuse": true,
+      "features": ["use_wgsl", "fuse_dag", "pixel_ctx", "swapchain_fragment_sink"]
+    },
+    {
+      "id": "03_fuse_barrier_split",
+      "title": "fuse DAG with 3x3 neighborhood @compute barrier and additive skip",
+      "entry": "03_fuse_barrier_split.loft",
+      "wgsl": ["03_barrier_stages.wgsl"],
+      "gpu_test": null,
+      "test_no_fuse": true,
+      "features": ["use_wgsl", "fuse_dag", "compute_barrier", "additive_skip"]
+    },
+    {
+      "id": "04_grouped_param_struct",
+      "title": "Grouped param struct with per-field ranges and dotted access",
+      "entry": "04_grouped_param_struct.loft",
+      "wgsl": [],
+      "gpu_test": null,
+      "test_no_fuse": false,
+      "features": ["grouped_param_struct", "brace_struct_literal", "field_ranges"]
+    },
+    {
+      "id": "05_typed_arrays_sdf",
+      "title": "Typed [T; N] const and local arrays with static and dynamic indexing",
+      "entry": "05_typed_arrays_sdf.loft",
+      "wgsl": [],
+      "gpu_test": null,
+      "test_no_fuse": false,
+      "features": ["typed_arrays", "const_array", "dynamic_indexing"]
+    },
+    {
+      "id": "06_space_ctors_with_normal",
+      "title": "Space-qualified p3/v3/d3/n3@World constructors and with_normal BSDF combinator",
+      "entry": "06_space_ctors_with_normal.loft",
+      "wgsl": [],
+      "gpu_test": null,
+      "test_no_fuse": false,
+      "features": ["space_ctors", "with_normal", "multi_lobe_bsdf"]
+    },
+    {
+      "id": "07_brace_structs_named_args",
+      "title": "Brace struct literals with defaults, out-of-order named GPU fn args, log2/exp2/round, match",
+      "entry": "07_brace_structs_named_args.loft",
+      "wgsl": [],
+      "gpu_test": null,
+      "test_no_fuse": false,
+      "features": ["brace_struct_literal", "struct_defaults", "named_gpu_fn_args", "log2_exp2_round", "match"]
+    },
+    {
+      "id": "08_wgsl_override_specialize",
+      "title": "use wgsl import-time override specialization and per-pass lowercase override arg",
+      "entry": "08_wgsl_override_specialize.loft",
+      "wgsl": ["08_override_kernel.wgsl"],
+      "gpu_test": null,
+      "test_no_fuse": false,
+      "features": ["use_wgsl", "wgsl_override", "per_pass_override"]
+    },
+    {
+      "id": "09_gpu_shader_parity",
+      "title": "Standalone Seam C test-gpu shader parity suite with companion scene",
+      "entry": "09_gpu_shader_parity.loft",
+      "wgsl": ["09_gpu_shader_parity.wgsl", "09_parity_lib.wgsl"],
+      "gpu_test": "09_gpu_shader_parity.wgsl",
+      "test_no_fuse": false,
+      "features": ["test_gpu", "seam_c_abi", "use_wgsl"]
+    },
+    {
+      "id": "10_hero_v2_showcase",
+      "title": "Compact hero v2.1 showcase combining SDF, ergonomics, override, and fuse -> ColorHdr",
+      "entry": "10_hero_v2_showcase.loft",
+      "wgsl": ["10_hero_post.wgsl"],
+      "gpu_test": null,
+      "test_no_fuse": true,
+      "features": ["use_wgsl", "wgsl_override", "fuse_dag", "colorhdr_barrier_split", "grouped_param_struct", "typed_arrays", "brace_struct_literal", "named_gpu_fn_args", "space_ctors", "with_normal"]
+    }
+  ]
+}

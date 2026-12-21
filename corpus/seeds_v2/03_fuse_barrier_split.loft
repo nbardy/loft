@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+# Seed 03: `fuse { |> }` with a 3x3 neighborhood `@compute` barrier and additive skip connection.
+use wgsl "03_barrier_stages.wgsl" as post
+
+target Beauty: rgba16f view
+
+schedule Main {
+  pass gen reads [FrameUniform] writes [Beauty as BeautyOut] {
+    dispatch(post::gen_plate, Beauty)
+  }
+  fuse {
+    let base = Beauty |> post::expose |> post::lift_gamma
+    let glow = base |> post::blur_halo
+    Swapchain = (base + glow) |> post::tone_present
+  }
+}

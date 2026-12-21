@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: Apache-2.0
+# Seed 05: Typed `[T; N]` const arrays, local GPU arrays, and static + dynamic indexing.
+use stdlib::integrators::direct::{sun_sky}
+use stdlib::sky::environment::*
+use stdlib::sdf::solid::{sphere}
+use stdlib::materials::bsdf::{ggx}
+
+const PALETTE: [rgb; 4] = [
+  rgb(0.84, 0.30, 0.24),
+  rgb(0.24, 0.66, 0.54),
+  rgb(0.28, 0.48, 0.84),
+  rgb(0.88, 0.74, 0.30),
+]
+
+const RADII: [f; 4] = [0.22, 0.28, 0.34, 0.26]
+
+fn band_tint(slot: u, h: f) -> rgb {
+  let stops: [f; 3] = [0.25, 0.55, 0.88]
+  let idx = if h < stops[0] { 0u } else if h < stops[1] { 1u } else { 2u }
+  mix(PALETTE[slot], PALETTE[(slot + 1u) % 4u], stops[idx] * 0.35)
+}
+
+kind TotemBead @World (at: p3@World, r: m > 0m, slot: u) {
+  trace(q: p3@World) = sphere(q - at, r)
+  material(q, n) {
+    let h = clamp((q.y - at.y) / max(r, 0.05) * 0.5 + 0.5, 0.0, 1.0)
+    ggx(band_tint(slot, h), 0.30, 0.12)
+  }
+}
+
+build {
+  build for i in 0..4 {
+    let x = (f32(i) - 1.5) * 1.15
+    emit TotemBead(at: [x, 0.55, 0.0]@World, r: RADII[i], slot: i)
+  }
+}
+
+schedule Main {
+  orbit(at: [0, 0.55, 0]@World, radius: 4.2m, height: 0.9m, period: 24s, fov: 38deg)
+  cull_indirect(TotemBead)
+  render_bundle(Vis64) { draw_indirect(TotemBead) }
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [0.5, 0.75, 0.35])
+  tonemap_aces(ColorHdr, sky: sky_color)
+}

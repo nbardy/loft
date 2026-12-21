@@ -5,11 +5,11 @@ struct Crossing { p:vec4f, d:vec4f }
 @group(1) @binding(1) var<storage,read> FlightStamp:array<vec4f>;
 @group(1) @binding(2) var<storage,read> RunoffSurface:array<vec4f>;
 @group(1) @binding(3) var<storage,read> SandHistory:array<vec2f>;
-{{NOISE}}
-{{SAMPLE}}
-{{DEPOSIT}}
+//@import "../../stdlib/noise/value3.wgsl" as noise
+//@import "../../stdlib/physics/sand_sample.wgsl" as history
+//@import "deposit.wgsl" as dunes
 fn signed_gap(p:vec3f,t:f32)->f32 {
-    return p.y-sand_base(p.xz)-sand_profile(0u,length(p.xz),t).x-sand_profile(1u,length(p.xz-BITE),t).x;
+    return p.y-dunes::sand_base(p.xz)-history::sand_profile(0u,length(p.xz),t).x-history::sand_profile(1u,length(p.xz-BITE),t).x;
 }
 @compute @workgroup_size(64) fn observe(@builtin(global_invocation_id) id:vec3u) {
     if FlightStamp[9].x<.5 {return;}

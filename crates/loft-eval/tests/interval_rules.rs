@@ -123,3 +123,67 @@ fn atan2_is_bounded_away_from_the_origin_and_the_cut_and_refused_across_them() {
     let heading = Iv { lo: -1.0, hi: 1.0, l: 0.0 }.atan2(&Iv { lo: -1.0, hi: 1.0, l: 0.0 });
     assert_eq!((heading.l, heading.lo, heading.hi), (0.0, -std::f64::consts::PI, std::f64::consts::PI));
 }
+
+#[test]
+fn componentwise_binary_bounds_include_discontinuities_and_broadcast() {
+    use loft_check::{Prog, check};
+    use loft_eval::eval::{Eval, Val};
+    use loft_ir::Span;
+
+    let modules = [loft_parse::parse(0, "
+        fn f_step(v: v2) -> v2 = step(0.0, v)
+        fn f_pow_half(v: v2) -> v2 = pow(v, 0.5)
+        fn f_atan2(s: f) -> f = atan2(s, -1.0)
+        fn f_pow_bc(b: f) -> v3 = pow(b, vec3f(2.0, 2.0, 2.0))
+        fn f_min_vv(v: v2) -> v2 = min(v, v)
+        fn f_max_v0(v: v2) -> v2 = max(v, 0.0)
+        fn f_min_bc(b: f) -> v3 = min(b, vec3f(2.0, 2.0, 2.0))
+        fn f_max_s0(b: f) -> f = max(b, 0.0)
+    ", &mut 0).unwrap()];
+    let p = Prog::index(&modules).unwrap();
+    let mut types = vec![];
+    assert!(check::check(&p, &mut types).is_ok());
+    let mut ev = Eval::<Iv>::new(&p, &types, vec![], &[]);
+    let vector_lip = |value: Val<Iv>| { let Val::V(_, l) = value else { panic!("expected a vector") }; l };
+
+    let moving = Iv { lo: -1.0, hi: 1.0, l: 1.0 };
+    let v = Val::V(vec![moving.with_lip(0.0), Iv::c(1.0)], 1.0);
+    assert_eq!(vector_lip(ev.call_fn(p.fns["f_step"], vec![v.clone()], Span::NONE).unwrap()), f64::INFINITY);
+    assert_eq!(vector_lip(ev.call_fn(p.fns["f_pow_half"], vec![v.clone()], Span::NONE).unwrap()), f64::INFINITY);
+    assert!(matches!(ev.call_fn(p.fns["f_atan2"], vec![Val::S(moving)], Span::NONE).unwrap(), Val::S(x) if x.l == f64::INFINITY));
+
+    let base = Val::S(Iv { lo: 1.0, hi: 2.0, l: 1.0 });
+    let bound = vector_lip(ev.call_fn(p.fns["f_pow_bc"], vec![base.clone()], Span::NONE).unwrap());
+    let expected = 4.0 * 3.0_f64.sqrt();
+    assert!(bound.to_bits().abs_diff(expected.to_bits()) <= 1, "{bound}");
+
+    assert_eq!(vector_lip(ev.call_fn(p.fns["f_min_vv"], vec![v.clone()], Span::NONE).unwrap()), 1.0_f64.hypot(1.0));
+    assert_eq!(vector_lip(ev.call_fn(p.fns["f_max_v0"], vec![v], Span::NONE).unwrap()), 1.0);
+    assert_eq!(vector_lip(ev.call_fn(p.fns["f_min_bc"], vec![base.clone()], Span::NONE).unwrap()), 3.0_f64.sqrt());
+    assert!(matches!(ev.call_fn(p.fns["f_max_s0"], vec![base], Span::NONE).unwrap(), Val::S(x) if x.l == 1.0));
+}
+
+#[test]
+fn mixed_integer_range_preserves_bound_order() {
+    use loft_check::{Prog, check};
+    use loft_eval::eval::{Eval, Val};
+    use loft_ir::Span;
+
+    let modules = [loft_parse::parse(0, "
+        fn first(a: u, b: u) -> f {
+            for i in a..b { return f32(i) }
+            return -1.0
+        }
+    ", &mut 0).unwrap()];
+    let p = Prog::index(&modules).unwrap();
+    let mut types = vec![];
+    assert!(check::check(&p, &mut types).is_ok());
+    let mut eval = Eval::<f32>::new(&p, &types, vec![], &[]);
+    for (a, b, expected) in [
+        (Val::I(2), Val::U(5), 2.0), (Val::U(2), Val::I(5), 2.0),
+        (Val::I(5), Val::U(2), -1.0), (Val::U(5), Val::I(2), -1.0),
+    ] {
+        let result = eval.call_fn(p.fns["first"], vec![a, b], Span::NONE).unwrap();
+        assert!(matches!(result, Val::S(n) if n == expected), "{result:?}");
+    }
+}

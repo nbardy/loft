@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The three tongues · Salt Maw</title>
+<style>
+:root{color-scheme:dark;--bg:#120f0d;--type:#eedcc4;--low:#bca991;--edge:#493b30;--sun:#ef9b62;--face:'Avenir Next',Arial,sans-serif;--serif:Baskerville,'Times New Roman',serif}
+*{box-sizing:border-box}body{background:var(--bg);margin:0 auto;padding:0 clamp(10px,2.6vw,46px) 60px;max-width:1720px;color:var(--type);font:15px/1.42 var(--face)}
+a{color:inherit;text-decoration:none}a:hover,button:hover:enabled,select:hover{color:var(--sun)}
+button,select{color:var(--type);font:inherit;background:transparent;border:1px solid var(--edge);border-radius:2px;cursor:pointer;padding:8px 13px;min-height:41px}
+button:disabled{opacity:.36;cursor:default}a:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid var(--sun);outline-offset:2px}
+header,nav,#links,.top{display:flex;align-items:center;gap:8px}
+header{border-bottom:1px solid var(--edge);padding:10px 0 11px;margin-bottom:16px;gap:2.4vw}
+header a:first-child{margin-right:auto}header a{padding:5px 0}
+h1,h2{font:normal 28px/1.12 var(--serif);letter-spacing:-.02em;margin:0}
+h1 i{color:var(--low)}header a,b,#links,summary,.top span{font:600 12px/1.4 var(--face);letter-spacing:.09em;text-transform:uppercase}
+b,header a:first-child,#links a:first-child,summary{color:var(--sun)}
+main{width:min(100%,max(600px,calc((100svh - 243px)*1.5)));margin:0 auto}
+#print{position:relative;isolation:isolate;background:#221913;width:100%;aspect-ratio:3/2;box-shadow:0 9px 26px #0006;touch-action:pan-y pinch-zoom}
+#page{width:100%;height:100%;display:block}
+#anchors a{position:absolute;display:block;outline-offset:-3px}
+#anchors a:hover,#anchors a:focus-visible{box-shadow:inset 0 0 0 3px var(--sun)}
+#anchors a::after{content:attr(aria-label) ' ↗';position:absolute;inset:auto auto 4px 4px;padding:4px 7px;font-size:13px;background:#1b120ff2;color:#f9dfbc;opacity:0;max-width:calc(100% - 22px);overflow-wrap:anywhere;pointer-events:none}
+#anchors a:hover::after,#anchors a:focus-visible::after{opacity:1}
+nav{padding:13px 0;justify-content:center}
+nav button{min-width:49px}select{flex:1 1 auto;max-width:470px;min-width:0;text-align:center;text-overflow:ellipsis}
+#zoom{margin-left:8px}#links{margin:2px 0 11px;justify-content:space-between;gap:8px 16px;flex-wrap:wrap}
+#links a{padding:6px 0}#links span{font:14px/1.4 var(--face);text-transform:none;letter-spacing:normal;color:var(--low)}
+#rail{display:flex;gap:8px;overflow-x:auto;padding:3px 3px 8px;scrollbar-color:#6a5042 transparent;scroll-snap-type:x proximity}
+#rail a{flex:0 0 clamp(86px,7.5vw,128px);scroll-snap-align:center;opacity:.62;position:relative}
+#rail a[aria-current],#rail a:focus-visible,#rail a:hover{opacity:1;outline:2px solid var(--sun)}
+#rail img{width:100%;display:block;aspect-ratio:1.5;object-fit:contain}
+#rail b{position:absolute;left:0;bottom:0;padding:3px 6px;color:var(--type);font:11px/1.2 Menlo,monospace;background:#0e0b09df}
+article{margin-top:19px;display:grid;grid-template-columns:1fr 1.32fr;gap:3% 7%;align-items:start;border-top:1px solid var(--edge);padding:23px 0}
+article h2{margin:5px 0 13px;font-size:clamp(31px,3.1vw,55px)}p{font:21px/1.35 var(--serif);margin:0 0 .7em;max-width:60ch}
+.gutter p,article small{font:15px/1.45 var(--face);color:var(--low)}
+summary{cursor:pointer;padding:13px 0}details{border-top:1px solid var(--edge);padding:3px 0}
+#refs{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+#refs a{display:flex;align-items:center;gap:14px;padding:7px 0}#refs img{width:80px;height:65px;object-fit:contain}
+.sample{display:inline-block;padding:6px 14px 6px 0;margin-right:7px}
+.sample::before{content:'';border:1px solid #fff2;background:var(--swatch);width:19px;height:19px;display:inline-block;margin-right:8px;vertical-align:middle}
+dialog{border:0;inset:0;background:#0e0c0b;padding:0;color:var(--type);max-width:none;max-height:none;width:100vw;height:100dvh;margin:0}
+body:has(dialog[open]){overflow:hidden}
+.top{min-height:60px;justify-content:center;padding:6px 13px;flex-wrap:wrap}.top span{margin-right:auto}
+#scroll{width:100%;height:calc(100% - 60px);overflow:auto;cursor:grab}
+#scroll img{margin:auto;display:block;user-select:none}#scroll.drag{cursor:grabbing}
+@media(max-width:860px){#links span,header h1{display:none}header{gap:14px}header a,b,#links,summary,.top span{font-size:11px}nav{gap:6px}#zoom{margin-left:1px}article{grid-template-columns:auto;gap:5px}article h2{font-size:36px}p{font-size:20px}#rail a{opacity:.83}}
+@media(max-width:590px){button,select{font-size:14px;padding:6px 8px;min-height:42px}nav button{min-width:41px}nav span,.top span,#anchors a::after{display:none}#links{gap:8px}header{gap:12px;padding:12px 0;margin-bottom:10px}#links a,header a{font-size:10.5px}article{margin-top:12px;padding-top:16px}.top{gap:8px}#rail{gap:7px}}
+@media(max-width:360px){#menu{display:none}#links{letter-spacing:.05em}.top{gap:4px}.top button{min-width:32px}}
+@media print{header,nav,#rail,#links,article,details{display:none}body,main{padding:0;margin:0;width:100%}#print{box-shadow:none}#anchors{display:none}@page{size:landscape;margin:0}}
+</style>
+<header><a href="trail.html">← Study trail</a><h1>Salt Maw <i>/ The three tongues</i></h1><a href="#p=16" id="menu">Index</a><a id="pdf" download="Salt-Maw.pdf">Save PDF ↓</a></header>
+<main>
+<div id="print"><img alt="" id="page"><div id="anchors"></div></div>
+<nav aria-label="Book pages">
+<button id="prev" aria-label="Previous page">←<span> Previous</span></button>
+<select id="select" aria-label="Go to page"></select>
+<button id="next" aria-label="Next page"><span>Next </span>→</button>
+<button id="zoom" aria-haspopup="dialog">Enlarge</button></nav>
+<div id="links"><a id="source"></a><span>Select a picture to open its study</span><a id="still" download>Save page ↓</a></div>
+</main>
+<div id="rail" aria-label="All pages"></div>
+<article aria-live="polite"><div class="gutter"><b id="no"></b><h2 id="title"></h2><p id="note"></p></div><div id="copy"></div></article>
+<details id="list"><summary id="count"></summary><div id="refs"></div></details>
+<dialog id="detail" aria-label="Full size page"><div class="top"><span id="which"></span>
+<button id="smaller" aria-label="Zoom out">−</button><button id="fit">Fit</button><button id="native">100%</button><button id="bigger" aria-label="Zoom in">+</button><button id="done">Close ×</button></div>
+<div id="scroll"><img id="reading" alt="" draggable="false"></div></dialog>
+<script>
+'use strict'
+const {pages,pdf,mb}=/*EDITION*/null
+const $=id=>document.getElementById(id)
+const number=n=>String(n).padStart(2,'0')
+const limit=(a,x,b)=>Math.max(a,Math.min(x,b))
+const pageURL=n=>'#p='+n
+function link(href,label){
+  const a=document.createElement('a')
+  a.href=href
+  a.setAttribute('aria-label',label)
+  return a
+}
+function image(src){
+  const x=new Image()
+  x.src=src;x.alt=''
+  return x
+}
+$('pdf').href=pdf;$('pdf').textContent='Save PDF · '+mb+' MB ↓'
+let current=0
+for(const p of pages){
+   const name=number(p.number)+'   /   '+p.title
+   $('select').add(new Option(name,p.number))
+   const a=link(pageURL(p.number),name),b=document.createElement('b')
+   b.textContent=number(p.number);a.title=name
+   a.append(image(p.mini),b)
+   $('rail').append(a)
+}
+function anchor(rect,url,label){
+  const a=link(url,label)
+  const [x,y,w,h]=rect
+  const pc=(n,d)=>100*n/d+'%'
+  Object.assign(a.style,{left:pc(x,1080),top:pc(y,720),width:pc(w,1080),height:pc(h,720)})
+  $('anchors').append(a)
+}
+function displayPage(n){
+   if(!Number.isInteger(n)||n<1||n>pages.length)n=1
+   if(n===current)return
+   current=n
+   const p=pages[n-1],name=number(n)+'   /   '+p.title
+   document.title=name+' · Salt Maw'
+   $('page').src=p.small;$('page').alt=p.note
+   $('prev').disabled=n===1;$('next').disabled=n===pages.length
+   $('select').value=String(n)
+   $('no').textContent=number(n)+'   /   '+number(pages.length)
+   $('title').textContent=p.title;$('note').textContent=p.note
+   $('source').href=p.href;$('source').textContent=p.label+' ↗'
+   $('still').href=p.large;$('still').download='Salt-Maw-'+number(n)+'.'+p.large.split('.').at(-1)
+   $('anchors').replaceChildren();$('copy').replaceChildren();$('refs').replaceChildren()
+   for(const q of p.images){
+      anchor(q.rect,q.href,q.label)
+      const a=link(q.src,'Full image · '+q.label)
+      const x=image(q.src);x.loading='lazy'
+      a.append(x,q.label.replace(/^Open /,'')+' ↗')
+      $('refs').append(a)
+   }
+   for(const obj of p.links||[]){
+      const target=pages[obj.number-1]
+      anchor(obj.rect,pageURL(obj.number),target.title)
+      const a=link(pageURL(obj.number),target.title)
+      a.append(image(target.mini),number(target.number)+'   /   '+target.title)
+      $('refs').append(a)
+   }
+   $('count').textContent=p.links?'Contents':p.images.length===1?'Full image':p.images.length+' full images'
+   for(const line of p.copy){
+      const para=document.createElement('p');para.textContent=line;$('copy').append(para)
+   }
+   for(const [name,rgb] of p.palette||[]){
+      const span=document.createElement('span');span.className='sample'
+      span.style.setProperty('--swatch','#'+rgb)
+      span.textContent=name+'   #'+rgb;$('copy').append(span)
+   }
+   if(p.footer){
+      const line=document.createElement('small');line.textContent=p.footer;$('copy').append(line)
+   }
+   if($('detail').open)$('detail').close()
+   const strip=$('rail'),here=strip.children[n-1]
+   for(const i of strip.children)i.removeAttribute('aria-current')
+   here.setAttribute('aria-current','page')
+   strip.scrollLeft+=here.getBoundingClientRect().left+here.offsetWidth/2-innerWidth/2
+   if(scrollY>90)window.scrollTo(0,0)
+}
+function go(n){
+   if(n<1||n>pages.length)return
+   // A second keypress can arrive before the first hashchange. Turn
+   // the page now, leaving the history event to handle back and forward.
+   displayPage(n)
+   location.hash=pageURL(n)
+}
+const visit=()=>displayPage(Number(new URLSearchParams(location.hash.slice(1)).get('p')))
+$('prev').onclick=()=>go(current-1);$('next').onclick=()=>go(current+1)
+$('select').onchange=()=>go(+$('select').value)
+addEventListener('hashchange',visit)
+let down=null
+$('print').addEventListener('touchstart',e=>{
+  down=e.touches.length===1?[e.touches[0].clientX,e.touches[0].clientY]:null
+},{passive:true})
+$('print').addEventListener('touchend',e=>{
+  if(!down||window.visualViewport?.scale>1)return
+  const x=e.changedTouches[0].clientX-down[0],y=e.changedTouches[0].clientY-down[1]
+  if(Math.abs(x)>46&&Math.abs(x)>1.75*Math.abs(y)){
+     if(e.cancelable)e.preventDefault()
+     go(current-Math.sign(x))
+  }
+  down=null
+},{passive:false})
+const view=$('scroll'),sheet=$('reading')
+function fitWidth(){return Math.min(view.clientWidth,view.clientHeight*1.5)}
+function scale(w){
+  const x=(view.scrollLeft+view.clientWidth/2)/Math.max(view.scrollWidth,1)
+  const y=(view.scrollTop+view.clientHeight/2)/Math.max(view.scrollHeight,1)
+  // The small proof can have fewer pixels than the fitted width on
+  // a big display. Native size still means one CSS pixel per sample.
+  const lo=Math.min(fitWidth(),sheet.naturalWidth||4320),hi=Math.max(fitWidth(),4320)
+  sheet.style.width=limit(lo,w,hi)+'px';sheet.style.aspectRatio='3 / 2'
+  view.scrollLeft=x*view.scrollWidth-view.clientWidth/2
+  view.scrollTop=y*view.scrollHeight-view.clientHeight/2
+  $('smaller').disabled=sheet.clientWidth<=lo+1;$('bigger').disabled=sheet.clientWidth>=hi-1
+}
+$('zoom').onclick=()=>{
+  const p=pages[current-1]
+  $('which').textContent=p.title
+  sheet.src=p.large;sheet.alt=p.note
+  $('detail').showModal()
+  scale(fitWidth())
+  scale(Math.max(fitWidth()*1.75,1200))
+}
+$('smaller').onclick=()=>scale(sheet.clientWidth/1.4)
+$('bigger').onclick=()=>scale(sheet.clientWidth*1.4)
+$('fit').onclick=()=>scale(fitWidth())
+$('native').onclick=()=>scale(sheet.naturalWidth||4320)
+$('done').onclick=()=>$('detail').close()
+let hand=null
+view.onpointerdown=e=>{
+   if(e.pointerType!=='mouse'||e.button!==0)return
+   view.setPointerCapture(e.pointerId);view.classList.add('drag')
+   hand=[e.clientX+view.scrollLeft,e.clientY+view.scrollTop]
+}
+view.onpointermove=e=>{if(hand)view.scrollTo(hand[0]-e.clientX,hand[1]-e.clientY)}
+view.onlostpointercapture=()=>{hand=null;view.classList.remove('drag')}
+addEventListener('keydown',e=>{
+ if(e.altKey||e.ctrlKey||e.metaKey||e.target.tagName==='SELECT')return
+ if($('detail').open){
+    if(e.key==='+'||e.key==='=')$('bigger').click()
+    if(e.key==='-')$('smaller').click()
+    return
+ }
+ const offset={ArrowLeft:current-1,ArrowRight:current+1,Home:1,End:pages.length}[e.key]
+ if(offset){e.preventDefault();go(offset)}
+})
+visit()
+</script></html>

@@ -29,3 +29,19 @@ pub fn dq_capsule_weight(p: v3, a: v3, b: v3, falloff: m) -> f {
   if falloff <= 0m { return select(0.0, 1.0, radius == 0m) }
   1.0 - smoothstep(0m, falloff, radius)
 }
+
+# Map a point back through a local twist. A unit disc in the supplied chart
+# contains the moving skin. Rotate the inner core together and ease into
+# fixed skin at the rim. The polar map (r,a) -> (r,a - f(r)) preserves
+# area. The angle may vary between parallel slices without changing volume.
+# Use the same inverse for geometry and pigment. Negate angle to carry
+# a marked point forward. Distances can change under the shear.
+pub fn untwist_disc(p: v2, core: f, angle: rad) -> v2 {
+  let rr = dot(p, p)
+  if rr >= 1.0 { return p }
+  let r = clamp(core, 0.0, 0.9999)
+  let a = angle * (1.0 - smoothstep(r * r, 1.0, rr))
+  let c = cos(a)
+  let s = sin(a)
+  [p.x * c + p.y * s, p.y * c - p.x * s]
+}

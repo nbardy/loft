@@ -1,4 +1,4 @@
-{{VOLUME}}
+//@import "../../stdlib/motion/swept_volume.wgsl" as volume
 struct Node { pos:vec4f, uv:vec4f }
 struct RingLoad { centre:vec4f, slice:vec4f }
 @group(1) @binding(0) var<storage,read_write> Swept:array<vec4f>;
@@ -22,8 +22,8 @@ var<workgroup> polynomial:array<vec3f,128>;
             let w=(c-upper.xyz)*upper.w;
             let z=(d-upper.xyz)*upper.w;
             // Keep the same B-C diagonal as the raster and ray passes.
-            sum+=swept_face(c-a,b-a,u,w,v)+swept_face(b-d,c-d,z,v,w);
-            if row==0u {sum+=swept_face(a-lower.xyz,b-lower.xyz,vec3f(0),u,v);}
+            sum+=volume::swept_face(c-a,b-a,u,w,v)+volume::swept_face(b-d,c-d,z,v,w);
+            if row==0u {sum+=volume::swept_face(a-lower.xyz,b-lower.xyz,vec3f(0),u,v);}
         }
     }
     polynomial[lane]=sum;

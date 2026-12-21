@@ -8,22 +8,16 @@ const ENERGY: [u16; (RES + 1) * PITCH] = include!("bsdf/energy.in");
 
 /// Directional and cosine-averaged single-scattering albedo for unit Fresnel.
 pub fn ggx_energy(roughness: f32, mu: f32) -> [f32; 2] {
-    let r = roughness.clamp(0., 1.) * RES as f32;
-    let v = mu.clamp(0., 1.).sqrt() * RES as f32;
+    let (r, v) = (roughness.clamp(0., 1.) * RES as f32, mu.clamp(0., 1.).sqrt() * RES as f32);
     let (i, j) = ((r as usize).min(RES - 1), (v as usize).min(RES - 1));
     let (a, b) = (r - i as f32, v - j as f32);
     let e = |row, col| f32::from(ENERGY[row * PITCH + col]) / 65535.;
     let lerp = |x, y, t| (1. - t) * x + t * y;
     let directional = |row| lerp(e(row, j), e(row, j + 1), b);
-    [
-        lerp(directional(i), directional(i + 1), a),
-        lerp(e(i, RES + 1), e(i + 1, RES + 1), a),
-    ]
+    [lerp(directional(i), directional(i + 1), a), lerp(e(i, RES + 1), e(i + 1, RES + 1), a)]
 }
 
-pub fn energy_words() -> impl Iterator<Item = f32> {
-    ENERGY.into_iter().map(f32::from)
-}
+pub fn energy_words() -> impl Iterator<Item = f32> { ENERGY.into_iter().map(f32::from) }
 
 pub fn energy_wgsl(table: Option<&str>) -> String {
     let mut wgsl = String::new();
@@ -32,9 +26,7 @@ pub fn energy_wgsl(table: Option<&str>) -> String {
     } else {
         wgsl = format!("const loft_ggx_albedo = array<u32, {}>(\n", ENERGY.len());
         for row in ENERGY.as_chunks::<PITCH>().0 {
-            for value in row {
-                write!(wgsl, "{value}u,").unwrap();
-            }
+            for value in row { write!(wgsl, "{value}u,").unwrap(); }
             wgsl.push('\n');
         }
         wgsl.push_str(");\nfn loft_ggx_word(i: u32) -> f32 { return f32(loft_ggx_albedo[i]); }\n");

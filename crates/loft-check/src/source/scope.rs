@@ -14,6 +14,9 @@ fn error(span: Span, name: &str) -> Diag { e011(span, format!("unresolved name `
 fn private(site: Span, name: &str, declaration: Span) -> Diag {
     e011(site, format!("`{name}` is private"), "import a public declaration").note(declaration, "private declaration here")
 }
+fn dup_alias(span: Span, alias: &str, first: Span) -> Diag {
+    e011(span, format!("module alias `{alias}` is bound twice"), "choose distinct module aliases").note(first, "first import here")
+}
 fn shared_space(n: &str) -> bool { matches!(n, "World" | "Local") }
 const DIRTY_KEYWORDS: &[&str] = &["viewport", "camera", "Casters", "cut", "first_frame"];
 
@@ -89,7 +92,7 @@ impl<'a> Linker<'a> {
         let mut scope = Scope {
             own, module_path: &self.graph.sources.files[usize::from(id)].0,
             bare: &self.bare, bare_spaces: &self.bare_spaces, stock_public: &self.stock_public,
-            imported: Names::default(), modules: HashMap::new(), selected_from: Vec::new(),
+            imported: Names::default(), modules: HashMap::new(), wgsl_modules: HashMap::new(), selected_from: Vec::new(),
             intrinsic_modules: HashMap::new(), derivatives: HashMap::new(),
         };
         if id != self.graph.core {
@@ -104,21 +107,12 @@ impl<'a> Linker<'a> {
             match &import.binding {
                 ImportBinding::Module(alias) => {
                     let name = alias.as_ref().unwrap_or(last);
-                    if let Some((_, first)) = scope.modules.insert(&name.name, (dependencies, name.span)) {
-                        return Err(e011(name.span, format!("module alias `{}` is bound twice", name.name), "choose distinct module aliases")
-                            .note(first, "first import here"));
-                    }
-                    if import.path[0].name == "std" && matches!(import.path[1].name.as_str(), "math" | "color" | "quant") {
-                        scope.intrinsic_modules.insert(name.name.as_str(), import);
-                    }
+                    if let Some((_, first)) = scope.modules.insert(&name.name, (dependencies, name.span)) { return Err(dup_alias(name.span, &name.name, first)); }
+                    if import.path[0].name == "std" && matches!(import.path[1].name.as_str(), "math" | "color" | "quant") { scope.intrinsic_modules.insert(name.name.as_str(), import); }
                     // Old engine selections exposed their authored renderer callbacks.
                     if import.path[0].name == "engines" {
                         for &dep in &scope.modules[name.name.as_str()].0 {
-                            for (n, d) in &dep.values {
-                                if d.public && !n.starts_with(char::is_uppercase) {
-                                    scope.imported.insert(false, n, d.clone(), import.span)?;
-                                }
-                            }
+                            for (n, d) in &dep.values { if d.public && !n.starts_with(char::is_uppercase) { scope.imported.insert(false, n, d.clone(), import.span)?; } }
                         }
                     }
                 }
@@ -136,30 +130,26 @@ impl<'a> Linker<'a> {
                             }
                         }
                         if found || intrinsic_alias(import, &n.name) { continue; }
-                        if let Some(decl) = self.stock_public.get(&n.name) {
-                            scope.imported.insert(false, &n.name, decl.clone(), n.span)?;
-                            continue;
-                        }
-                        if crate::check::builtin_names().any(|b| b == n.name) {
-                            return Err(e011(n.span, format!("`{}` is a builtin, not a member of this module", n.name),
-                                "builtins are always in scope; remove it from the import list"));
-                        }
-                        if let Some(module) = exporter(&self.graph.root, &n.name) {
-                            return Err(e011(n.span, format!("`{}` is not exported here; `{module}` exports it", n.name),
-                                format!("import it with `use {module}::{{{}}}`", n.name)));
-                        }
+                        if let Some(decl) = self.stock_public.get(&n.name) { scope.imported.insert(false, &n.name, decl.clone(), n.span)?; continue; }
+                        if crate::check::builtin_names().any(|b| b == n.name) { return Err(e011(n.span, format!("`{}` is a builtin, not a member of this module", n.name), "builtins are always in scope; remove it from the import list")); }
+                        if let Some(module) = exporter(&self.graph.root, &n.name) { return Err(e011(n.span, format!("`{}` is not exported here; `{module}` exports it", n.name), format!("import it with `use {module}::{{{}}}`", n.name))); }
                         return Err(error(n.span, &n.name));
                     }
                 }
                 ImportBinding::Wildcard => {
                     for dep in dependencies {
-                        for space in [false, true] {
-                            for (name, d) in dep.table(space) {
-                                if d.public { scope.imported.insert(space, name, d.clone(), import.span)?; }
-                            }
-                        }
+                        for space in [false, true] { for (name, d) in dep.table(space) { if d.public { scope.imported.insert(space, name, d.clone(), import.span)?; } } }
                     }
                 }
+                ImportBinding::Wgsl(_) => {}
+            }
+        }
+        for item in &node.module.items {
+            if let Item::Use(Import { binding: ImportBinding::Wgsl(w), .. }) = item {
+                let alias = w.alias.name.as_str();
+                if let Some((_, first)) = scope.modules.get(alias) { return Err(dup_alias(w.alias.span, alias, *first)); }
+                let mangled = key(scope.module_path, alias);
+                if let Some((_, first)) = scope.wgsl_modules.insert(alias, (mangled, w.alias.span)) { return Err(dup_alias(w.alias.span, alias, first)); }
             }
         }
         for space in [false, true] {
@@ -191,6 +181,7 @@ struct Scope<'a> {
     stock_public: &'a HashMap<String, Decl>,
     imported: Names,
     modules: HashMap<&'a str, (Vec<&'a Names>, Span)>,
+    wgsl_modules: HashMap<&'a str, (String, Span)>,
     /// Modules the file imports a selected list from.
     selected_from: Vec<&'a Names>,
     intrinsic_modules: HashMap<&'a str, &'a Import>,
@@ -201,25 +192,17 @@ impl Scope<'_> {
     fn resolve(&self, name: &str, span: Span, space: bool) -> Res<Option<String>> {
         if let Some(derived) = self.derivatives.get(name) { return Ok(Some(derived.clone())); }
         if let Some((alias, member)) = name.split_once("::") {
+            if !space && let Some((wgsl_key, _)) = self.wgsl_modules.get(alias) { return Ok(Some(format!("{wgsl_key}::{member}"))); }
             let (modules, _) = self.modules.get(alias).ok_or_else(|| error(span, alias))?;
             for module in modules {
-                if let Some(decl) = module.table(space).get(member) {
-                    if !decl.public { return Err(private(span, member, decl.span)); }
-                    return Ok(Some(decl.key.clone()));
-                }
+                if let Some(decl) = module.table(space).get(member) { return if decl.public { Ok(Some(decl.key.clone())) } else { Err(private(span, member, decl.span)) }; }
             }
-            if self.intrinsic_modules.get(alias).is_some_and(|import| intrinsic_alias(import, member)) {
-                return Ok(Some(member.to_owned()));
-            }
+            if self.intrinsic_modules.get(alias).is_some_and(|import| intrinsic_alias(import, member)) { return Ok(Some(member.to_owned())); }
             return Err(error(span, name));
         }
         let bare = if space { self.bare_spaces } else { self.bare };
-        if let Some(decl) = self.own.table(space).get(name).or_else(|| self.imported.table(space).get(name)) {
-            return Ok(Some(decl.key.clone()));
-        }
-        if let Some((kind, helper)) = name.split_once('#') && let Some(decl) = self.own.values.get(kind) {
-            return Ok(Some(format!("{}#{helper}", decl.key)));
-        }
+        if let Some(decl) = self.own.table(space).get(name).or_else(|| self.imported.table(space).get(name)) { return Ok(Some(decl.key.clone())); }
+        if let Some((kind, helper)) = name.split_once('#') && let Some(decl) = self.own.values.get(kind) { return Ok(Some(format!("{}#{helper}", decl.key))); }
         if !space && let Some(decl) = self.stock_public.get(name) { return Ok(Some(decl.key.clone())); }
         if !space {
             let mut found = self.selected_from.iter().filter_map(|m| m.values.get(name).filter(|d| d.public));
@@ -252,13 +235,8 @@ impl Scope<'_> {
 
     fn expr(&self, e: &mut Expr, locals: &[String]) -> Res<()> {
         match &mut e.kind {
-            ExprKind::Name(n) if n.starts_with(SHAPE_NORMAL_PREFIX) => {
-                return Err(Diag::new(Code::E003, e.span, "shape geometry reads the material normal",
-                    "use the normal in a material binding after `with`"));
-            }
-            ExprKind::Name(n) if !locals.contains(n) => {
-                if let Some(key) = self.resolve(n, e.span, false)? { *n = key; }
-            }
+            ExprKind::Name(n) if n.starts_with(SHAPE_NORMAL_PREFIX) => return Err(Diag::new(Code::E003, e.span, "shape geometry reads the material normal", "use the normal in a material binding after `with`")),
+            ExprKind::Name(n) if !locals.contains(n) => if let Some(key) = self.resolve(n, e.span, false)? { *n = key; },
             ExprKind::Name(_) | ExprKind::Num { .. } | ExprKind::Bool(_) | ExprKind::String(_) => {}
             ExprKind::Call { callee, args } => { self.ident(callee)?; self.args(args, locals)?; }
             ExprKind::Ctor { ty, args } => { self.ty(ty, locals)?; self.args(args, locals)?; }
@@ -396,9 +374,7 @@ impl Scope<'_> {
     }
 
     fn check_pass_block_spread(block: &Block) -> Res<()> {
-        if let [Stmt::Expr(Expr { kind: ExprKind::Call { args, .. }, .. })] = block.stmts.as_slice()
-            && let Some(arg) = args.iter().find(|arg| arg.is_spread())
-        {
+        if let [Stmt::Expr(Expr { kind: ExprKind::Call { args, .. }, .. })] = block.stmts.as_slice() && let Some(arg) = args.iter().find(|arg| arg.is_spread()) {
             return Err(Diag::new(Code::E003, arg.value.span, "a pass operation cannot take a record spread", "give the dispatch or draw arguments directly"));
         }
         Ok(())
@@ -417,6 +393,22 @@ impl Scope<'_> {
             inner.push(rep.var.name.clone());
             for child in &mut rep.passes { self.schedule_pass(child, &inner)?; }
             return self.schedule_items(&mut rep.items, &inner);
+        }
+        if let Some(fuse) = &mut pass.fuse {
+            if let Some(out) = &mut fuse.output && !params.contains(&out.name) { self.ident(out)?; }
+            let mut local_bindings = params.to_vec();
+            for stmt in &mut fuse.stmts {
+                match &mut stmt.input {
+                    FuseInput::Target(id) => if !local_bindings.contains(&id.name) { self.ident(id)?; },
+                    FuseInput::Add(ids) => for id in ids { if !local_bindings.contains(&id.name) { self.ident(id)?; } },
+                }
+                for stage in &mut stmt.stages {
+                    if !local_bindings.contains(&stage.callee.name) { self.ident(&mut stage.callee)?; }
+                    self.args(&mut stage.args, &local_bindings)?;
+                }
+                if let Some(bind) = &stmt.bind { local_bindings.push(bind.name.clone()); }
+            }
+            return Ok(());
         }
         if pass.resources.is_none() && !params.contains(&pass.verb.name) { self.ident(&mut pass.verb)?; }
         for arg in &mut pass.args {
@@ -461,6 +453,12 @@ impl Scope<'_> {
 
     fn item(&self, item: &mut Item) -> Res<()> {
         match item {
+            Item::Use(Import { binding: ImportBinding::Wgsl(w), .. }) => {
+                for (_, expr) in &mut w.overrides { self.expr(expr, &[])?; }
+                if let Some((wgsl_key, _)) = self.wgsl_modules.get(w.alias.name.as_str()) {
+                    w.alias.name.clone_from(wgsl_key);
+                }
+            }
             Item::Use(_) | Item::Space(_) | Item::Target(_) => {}
             Item::Fn(f) | Item::Check(f) | Item::Build(f) => self.function(f)?,
             Item::Law(l) => self.function(&mut l.f)?,

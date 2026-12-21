@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: Apache-2.0
+# Composable DI Cinema Post-Processing Pipeline (0 LOC in crates/).
+# Unites Stage A AOV grading (`grade_aov.wgsl`), Vision3 optical halation + DRT + silver grain + TPDF dither
+# (`optics.wgsl`), 33^3 GPU-baked LUT stocks (`lut3d_bake.wgsl` + `lut3d_stocks.wgsl`), optional `.cube` /
+# OKLab GLUT passes (`stdlib/post/lut.loft`), and cinema film print looks (`cinema_looks.wgsl`).
+use self::looks::{PostPipelineRow}
+use self::lut3d::{Lut3dRow}
+use self::lut::{lut3d_pass}
+
+# One-call DI cinema presentation drop-in for `tonemap_aces` / `lut3d_present`.
+# `stock` selects the 33^3 LUT3D print stock (0..15; default 2 = Salt).
+# `preset` selects the default `PostPipelineRow` preset (0..5) when `PostPipelineBuf` is zero-initialized.
+pub schedule post_pipeline(sky, stock = 2, preset = 0) {
+  table(PostPipelineBuf, row: PostPipelineRow, capacity: 1)
+  table(Lut3dGrade, row: Lut3dRow, capacity: 35937)
+  pass post_lut3d_bake reads [FrameUniform] writes [Lut3dGrade] {
+    dispatch("lut3d_bake.wgsl", "bake_lut3d", 562, stocks: "lut3d_stocks.wgsl", stock: stock)
+  }
+  pass post_di_present reads [FrameUniform, PostPipelineBuf, Lut3dGrade, ColorHdr, Vis64] writes [Swapchain] {
+    draw(
+      "pipeline.wgsl",
+      "vs_post",
+      "fs_post",
+      grade_aov: "grade_aov.wgsl",
+      optics: "optics.wgsl",
+      cinema_looks: "cinema_looks.wgsl",
+      sky: sky,
+      preset: preset,
+      aov_mode: if aov != beauty { 1 } else { 0 },
+    )
+  }
+}
+
+# Composes an upstream `.cube` 3D LUT pass (`lut3d_pass` into `ColorHdr`) with `post_pipeline`.
+pub schedule post_pipeline_with_lut(src_hdr, sky, stock = 2, preset = 0) {
+  lut3d_pass(src_hdr, ColorHdr, size_n: 33)
+  post_pipeline(sky: sky, stock: stock, preset: preset)
+}
+
+# Composes an arbitrary-size `.cube` 3D LUT pass (`src_hdr` -> `graded_hdr`) with `post_pipeline`.
+pub schedule post_pipeline_cube(src_hdr, graded_hdr, sky, size_n = 33, stock = 13, preset = 0) {
+  lut3d_pass(src_hdr, graded_hdr, size_n: size_n)
+  post_pipeline(sky: sky, stock: stock, preset: preset)
+}

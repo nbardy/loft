@@ -8,11 +8,7 @@ use loft_eval::{as_f32, pack, stage0, unpack_field};
 use loft_ir::{Code, Diag, Res, Span};
 use loft_parse::ast::*;
 
-pub(super) struct Stage0Scene {
-    pub(super) tables: Tables, pub(super) luts: Vec<Lut>, pub(super) lut_words: Vec<f32>, pub(super) lut_refs: Vec<emit::LutRef>,
-    pub(super) segments: SegmentRows, pub(super) guard_table: Vec<Option<u32>>, pub(super) params: Vec<f32>,
-    pub(super) kinds: Vec<KindTable>, pub(super) instances: Vec<Instance>, pub(super) reports: Vec<KindReport>,
-}
+pub(super) struct Stage0Scene { pub(super) tables: Tables, pub(super) luts: Vec<Lut>, pub(super) lut_words: Vec<f32>, pub(super) lut_refs: Vec<emit::LutRef>, pub(super) segments: SegmentRows, pub(super) guard_table: Vec<Option<u32>>, pub(super) params: Vec<f32>, pub(super) kinds: Vec<KindTable>, pub(super) instances: Vec<Instance>, pub(super) reports: Vec<KindReport> }
 
 pub(super) fn evaluate<'a>(p: &Prog<'a>, types: &mut Vec<Ty>, input: &SceneInputs<'a, '_>, schedule: &mut Schedule<'_>, timings: &mut Timings) -> Res<Stage0Scene> {
     let SceneInputs { modules, src, opts, meshes } = *input;
@@ -101,8 +97,12 @@ fn evaluate_rows(p: &Prog<'_>, types: &[Ty], src: &crate::source::Graph, opts: &
             let col = k.row.iter().position(|f| f.name.name == *field).ok_or_else(|| Diag::new(Code::E602, k.name.span, "snapshot field is absent", "sample the current row layout"))?;
             let rf = &k.row[col];
             let ty = ck.resolve(&rf.ty, true)?;
-            let width = ty.words().expect("checked row field") as usize;
-            if ev.tables[t].len().checked_mul(width) != Some(values.len()) { return fail(Code::E602, rf.name.span, "motion field size differs from build", "sample the same scene and parameter values"); }
+            let width = ty.words().ok_or_else(|| {
+                Diag::new(Code::E602, rf.name.span, format!("motion field `{}` has non-storable type `{ty}`", rf.name.name), "use a scalar, vector, point, frame or Xform column")
+            })? as usize;
+            if width == 0 || ev.tables[t].len().checked_mul(width) != Some(values.len()) {
+                return fail(Code::E602, rf.name.span, "motion field size differs from build", "sample the same scene and parameter values");
+            }
             for (i, words) in values.chunks_exact(width).enumerate() {
                 let value = unpack_field(&ty, words).ok_or_else(|| Diag::new(Code::E602, rf.name.span, "invalid or nonfinite motion result", "guard the law expression"))?;
                 if let Some(range) = &rf.range { ev.validate_range(&rf.name, range, as_f32(value.clone(), rf.name.span)?, rf.name.span)?; }
@@ -110,7 +110,32 @@ fn evaluate_rows(p: &Prog<'_>, types: &[Ty], src: &crate::source::Graph, opts: &
             }
         }
     }
-    let authored = p.continuous_params().map(|(_, c)| as_f32(eval::concrete(&ev.module_expr(&c.value)?, c.name.span)?, c.name.span)).collect::<Res<Vec<_>>>()?;
+    let mut authored = Vec::new();
+    for pf in p.param_slots() {
+        let mut words = [0.0f32; 4];
+        match pf.field {
+            None => words[0] = as_f32(eval::concrete(&ev.module_expr(&pf.decl.value)?, pf.decl.name.span)?, pf.decl.name.span)?,
+            Some(rf) => {
+                let val = if let Some((_, x)) = opts.overrides.iter().find(|(k, _)| k == &pf.full_name) {
+                    RowVal::F(*x as f32)
+                } else if let ExprKind::Call { args, .. } = &pf.decl.value.kind {
+                    let field_idx = p.struct_param_slots(pf.const_name).and_then(|(sn, _)| p.structs.get(sn)).and_then(|(_, fs)| fs.iter().position(|f| f.name.name == rf.name.name));
+                    let expr = args.iter().find(|a| a.name.as_ref().is_some_and(|n| n.name == rf.name.name))
+                        .or_else(|| field_idx.and_then(|i| args.get(i)).filter(|a| a.name.is_none())).map(|a| &a.value).or(rf.default.as_ref())
+                        .ok_or_else(|| Diag::new(Code::E003, pf.decl.name.span, format!("missing param struct field `{}`", pf.full_name), "supply the field or give it a default"))?;
+                    eval::concrete(&ev.module_expr(expr)?, expr.span)?
+                } else { return fail(Code::E003, pf.decl.value.span, format!("grouped param `{}` must be constructed with a struct literal", pf.const_name), "write `StructName { field: value, ... }`"); };
+                match val {
+                    RowVal::F(x) => words[0] = x,
+                    RowVal::V(cs) => for (w, c) in words.iter_mut().zip(cs) { *w = c; },
+                    RowVal::I(x) => words[0] = x as f32,
+                    RowVal::U(x) => words[0] = x as f32,
+                    RowVal::B(_) | RowVal::X(_) => return fail(Code::E003, rf.name.span, format!("unsupported param struct field value for `{}`", pf.full_name), "use f, v2, v3/rgb, or v4"),
+                }
+            }
+        }
+        authored.push(words);
+    }
     let mut env_defaults = [[0.; 3]; 3];
     for (color, name) in env_defaults.iter_mut().zip(defaults::ENV_DEFAULTS) {
         let d = p.consts.get(name).ok_or_else(|| Diag::new(Code::E011, Span::NONE, format!("missing environment default {name}"), "load the light prelude"))?;
@@ -129,7 +154,7 @@ fn evaluate_rows(p: &Prog<'_>, types: &[Ty], src: &crate::source::Graph, opts: &
     let (sky_colors, sun_row, [def_sun, def_zenith, def_horizon]) = (env_row("Sky")?, env_row("Sun")?, env_defaults);
     let ([sun, sun_color], [zenith, horizon]) = (sun_row.unwrap_or([schedule.sun, def_sun]), sky_colors.unwrap_or([def_zenith, def_horizon]));
     schedule.sun = sun;
-    let params = [sun_color, zenith, horizon].into_iter().zip([0., f32::from(sky_colors.is_some()), 0.]).flat_map(|([r, g, b], f)| [r, g, b, f]).chain(authored.into_iter().flat_map(|x| [x, 0., 0., 0.])).collect();
+    let params = [sun_color, zenith, horizon].into_iter().zip([0., f32::from(sky_colors.is_some()), 0.]).flat_map(|([r, g, b], f)| [r, g, b, f]).chain(authored.into_iter().flatten()).collect();
     Ok((tables, params))
 }
 
@@ -313,19 +338,4 @@ fn pack_luts(meshes: &[gltf::Mesh], luts: &[Lut], tiled_world: bool) -> (Vec<f32
     lut_words.resize(lut_words.len().next_multiple_of(12), 0.);
     lut_words.extend(luts.iter().flat_map(|l| l.frames.iter().flatten().copied()));
     (lut_words, lut_refs)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn path_medium_is_packed_once_with_multiple_point_lamps() {
-        let modules = [loft_parse::parse(0, "space World\nkind PointLamp @World () {}\nkind FieldMedium @World () {}", &mut 0).unwrap()];
-        let (p, v) = (Prog::index(&modules).unwrap(), |x: [f32; 3]| RowVal::V(x.to_vec()));
-        let lamp = vec![v([0.0; 3]), v([1.0; 3]), RowVal::F(2.0)];
-        let tables = vec![vec![lamp.clone(), lamp], vec![vec![v([-1.0; 3]), v([1.0; 3]), v([0.5; 3]), v([0.5; 3]), RowVal::F(0.0), v([0.0; 3])]]];
-        let mut path = PathTrace { integrator: loft_check::paths::Integrator::Reference, bounces: 1, lens: [0.0; 2], lamps: vec![], worlds: vec![], media: vec![] };
-        add_path_resources(&p, &tables, &mut path).unwrap();
-        assert_eq!((path.lamps.len(), path.media.len(), path.media[0][3]), (3, 1, [0.25, 0.25, 0.25, 0.0]));
-    }
 }

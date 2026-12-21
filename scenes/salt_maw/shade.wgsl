@@ -73,6 +73,19 @@ fn returned(a:f32,row:f32)->mat3x4f {
 // Invert the projected position secants, then carry the material secants
 // through that inverse. This also reverses the bitangent on the lining.
 // Bound the gain when the rolled edge projects to a grazing sliver.
+// The opposite point in the same material ring follows the broad
+// bend and ignores the undercut of an individual step. Bilerp over the
+// wrapped meridian so a moving highlight never snaps between columns.
+fn across_ring(f:Fragment)->vec3f {
+    let uv=clamp(f.local,vec2f(0.),vec2f(240.,399.));
+    let u=vec2u(uv);
+    let h=fract(uv);
+    let a=(u.x+120u)%240u+241u*u.y;
+    let lo=mix(Shell[a].pos.xyz,Shell[a+1u].pos.xyz,h.x);
+    let hi=mix(Shell[a+241u].pos.xyz,Shell[a+242u].pos.xyz,h.x);
+    return normalize(f.pos.xyz-mix(lo,hi,h.y));
+}
+
 fn rest_differential(n:vec3f,along:vec3f,dp:mat2x3f,dc:mat2x2f)->mat2x2f {
     let t=normalize(along-dot(n,along)*n);
     let b=cross(t,n);
@@ -197,7 +210,8 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
 {{SAILCLOTH}}
 {{RIG_LIGHT}}
 {{MARKS}}
-@fragment fn shade(f:Fragment)->@location(0) vec4f {
+{{ENGRAVE}}
+@fragment fn shade(f:Fragment,@builtin(front_facing) front:bool)->@location(0) vec4f {
     let c=camera();
     let p=f.pos.xyz;
     let view=normalize(camera_origin(c)-p);
@@ -210,6 +224,7 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
     let dh=fwidth(f.uv.z);
     let drow=fwidth(f.row);
     let da=fwidth(f.uv.x);
+    if channel_id()>=81. && channel_id()<=86. {return engrave(f,c,n,view,front);}
     if f.start>=209162u {return shade_skiff(f,p,n,view,fp);}
     if channel_id()==80. {
         let colour=select(vec3f(.28,.187,.143),vec3f(.116,.121,.156),f.start==150721u);
@@ -245,7 +260,8 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
         let edge=select(.096,.024,lift>0.);
         return vec4f(mix(pigment*(tone+edge*hatch),vec3f(1.,.863,.524),zero),1.);
     }
-    if channel_id()>=61. && f.start!=0u {return vec4f(0.,0.,0.,1.);}
+    if channel_id()>=61. && channel_id()<89. && f.start!=0u {return vec4f(0.,0.,0.,1.);}
+    if channel_id()>=89. && (f.start<139057u || f.start>=150721u) {return vec4f(0.,0.,0.,1.);}
     if channel_id()==73. {
         let station=band_station(f.uv.y,select(-12.,event_time(),stage_settings().x>.5));
         let amount=1.-station.y;
@@ -444,12 +460,34 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
         seat=tooth_support(f);
         let k=vec3f(.385,1.49,5.68);
         let g=vec3f(5.7,5.1,3.9)*(.62+.81*calcium);
-        let slab=two_flux(k,g,seat.thickness*hardness.z);
+        let thickness=seat.thickness*hardness.z;
+        var slab:DiffuseLayer;
+        var reverse_r:vec3f;
+        if hardness.w>0. || ch==89. {
+            let id=(f.start-139057u)/81u;
+            let phase=tooth_phase(f32(id/48u),f32(id%48u),{{REPLACEMENT}}().w);
+            // A tooth can still be partly exposed as age wraps. Fade to
+            // the same colour from both sides while it is withdrawing.
+            let old=mix(.5,smoothstep(.28,.86,phase.x),phase.y);
+            let root=1.-smoothstep(.235,.78,f.uv.w);
+            let part=hardness.w*(.075+.52*root+.46*(1.-.45*root)*old);
+            if ch==89. {return vec4f(phase.x,part,f32(id)/143.,1.);}
+            let coat=two_flux(k,g,thickness*(1.-part));
+            let core=two_flux(vec3f(.974,5.7,16.8),vec3f(4.19,2.97,2.21)*(.62+.81*calcium),thickness*part);
+            slab=two_flux_over(coat,core);
+            reverse_r=two_flux_over(core,coat).reflectance;
+        }else{
+            slab=two_flux(k,g,thickness);
+            reverse_r=slab.reflectance;
+        }
         let floor_color=clamp(gum*rake*(1.-saturate(trough)),vec3f(0.),vec3f(.94));
         // The upward field includes repeated returns between the gum
         // and the bottom of the mineral. Count the first crossing once.
-        transfer=slab.transmittance/max(vec3f(.0001),1.-floor_color*slab.reflectance);
+        transfer=slab.transmittance/max(vec3f(.0001),1.-floor_color*reverse_r);
         let both=slab.reflectance+floor_color*slab.transmittance*transfer;
+        if ch==90. {return vec4f(reverse_r,1.);}
+        if ch==91. {return vec4f(floor_color,1.);}
+        if ch==92. {return vec4f(both,1.);}
         if ch==57. {return vec4f(seat.thickness*4.,calcium,1.,1.);}
         if ch==58. {return vec4f(slab.reflectance,1.);}
         if ch==59. {return vec4f(slab.transmittance,1.);}
@@ -460,7 +498,7 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
         let finish=smoothstep(.002,.069,seat.thickness);
         skin.base=saturate(both*mix(vec3f(1.),structure_tint,.38*finish));
     }
-    if ch>=57. && ch<=60. {return vec4f(0.,0.,0.,1.);}
+    if (ch>=57. && ch<=60.) || ch>=89. {return vec4f(0.,0.,0.,1.);}
     let treatment=lining_finish()*control.x;
     var glands=vec3f(0.);
     var liquid=vec3f(0.);
@@ -482,9 +520,9 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
         let code=select(pow((label+.055)/1.055,vec2f(2.4)),label/12.92,label<=vec2f(.04045));
         let uv=material_address(cell+vec2f(.5,416.5),true).xy;
         let unit_map=mat2x2f(1.,0.,0.,1.);
-        let tap=pleat_field(uv,0.,unit_map,rest_valves().z,pleat,{{BREAKS}}(),seed);
+        let tap=pleat_profile(uv,0.,unit_map,rest_valves().z,pleat,{{BREAKS}}(),{{FOLD_PROFILE}}(),seed);
         if ch==78. {return vec4f(code,.5*tap.trench,1.);}
-        let fall=pleat_field(uv,.48,unit_map,rest_valves().z,pleat,{{BREAKS}}(),seed);
+        let fall=pleat_profile(uv,.48,unit_map,rest_valves().z,pleat,{{BREAKS}}(),{{FOLD_PROFILE}}(),seed);
         let spread=continuum_fold_residual_variance(.23,fall.lost)-.23;
         return vec4f(.5+.42*tap.slope,spread,1.);
     }
@@ -492,7 +530,7 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
     let folded=saturate(pleat.x/.028)*pleat_gate;
     var hollow=0.;
     if folded>0. {
-        let relief=pleat_field(chart,foot,inv,rest_valves().z,pleat,{{BREAKS}}(),seed);
+        let relief=pleat_profile(chart,foot,inv,rest_valves().z,pleat,{{BREAKS}}(),{{FOLD_PROFILE}}(),seed);
         skin=continuum_pleats(skin,n,f.tangent,inv,relief,pleat_gate);
         hollow=relief.trench;
         if ch==77. {return vec4f(pleat_gate*vec3f(.67*hollow,5.*relief.lost,.35+.91*relief.slope.y),1.);}
@@ -576,7 +614,16 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
     // would otherwise fill the visor from the neighbouring cushion.
     // Once the small relief is visible the large folds should describe
     // volume. Absorbing on all three fields turns the pad into stripes.
-    let path_loss=exp(-3.24*covered-.98*scratched*(1.-.87*folded)-1.15*hood.y*brim.seam*sleeve
+    let cover=membrane_settings();
+    var doubled=0.;
+    if cover.w>0. && brim.line>0. && sleeve>0. {
+        // The heavy fold doubles back under the translucent arch.
+        // Only the light travelling through the pad crosses this
+        // strip. Wet highlights and the outer rim stay unobstructed.
+        let lap=smoothstep(.02,.46,brim.line)*(1.-smoothstep(.33*cover.w,cover.w,brim.line));
+        doubled=cover.x*sleeve*brim.fall*lap;
+    }
+    let path_loss=exp(-3.24*(covered+doubled)-.98*scratched*(1.-.87*folded)-1.15*hood.y*brim.seam*sleeve
         -folded*min(3.,pleat.x*53.)*hollow);
     let trans=control.w*red_return*(1.-.91*coating)*path_loss;
     let glow=vec3f(1.47,.42,.076)*grazing*max(0.,dot(n,l)+.37)*vis;
@@ -657,7 +704,7 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
             if f.row<400. || f.row>416. {return vec4f(0.,0.,0.,1.);}
             return vec4f((1.+240.*fract(a/6.2831853))/255.,(f.row-400.)/16.,lit.sky.w,1.);
         }
-        if ch>=61. || any(margins.xyw>vec3f(0.)) {
+        if ch>=61. || any(margins.xyw>vec3f(0.)) || cover.x>0. {
             let width=margins.z;
             let scratch=.078*(rub-.5)+.052*(flute-.5);
             let outer_line=rim_line(f,drow,width,scratch)*(1.-tooth);
@@ -665,7 +712,22 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
             let hair=saturate(.52+.56*rub+.32*fleck-.33*wound-.31*brim.seam);
             let bleed=.136*saturate(covered)*(.31+.73*flute);
             let warm_edge=vec3f(2.61,.486,.131)*outer_line*margins.x;
-            let warm_brow=(vec3f(3.51,.723,.248)*inner_line+vec3f(2.85,.379,.085)*bleed)*margins.y;
+            var warm_brow=(vec3f(3.51,.723,.248)*inner_line+vec3f(2.85,.379,.085)*bleed)*margins.y;
+            var direct_cover=vec3f(0.);
+            if cover.x>0. && sleeve>0. && brim.line<0. {
+                // Distance from the moving arch is measured on the return
+                // of the lip. Leave the strip below the ridge in shadow.
+                let band=smoothstep(.04,.63,depth)*(1.-smoothstep(-.98,-.05,brim.line));
+                let woven=smoothstep(.54,.86,cos(bearing-.097))*saturate(hood.y);
+                let fraction=cover.x*band*woven*sleeve;
+                let path_m=cover.y*(.78+.45*flute+.84*brim.seam+.37*brim.shelf);
+                let layer=two_flux(vec3f(.63,15.,37.),vec3f(1.9,3.4,4.1),path_m);
+                // Split the two paths at the lit face of the fold.
+                let transmission=vec3f(2.97,2.23,1.51)*layer.transmittance;
+                let backing=vec3f(2.85,.379,.085)*bleed*margins.y;
+                warm_brow+=fraction*(transmission-backing);
+                direct_cover=fraction*transmission*(lit.second.w-lit.outgoing.w);
+            }
             // The low tongue sees almost no sun at the portrait angle.
             // Its upper surface sees the sky even at the bottom of the cleft.
             let wet_width=width*clamp(.42+1.12*flute,.68,1.32);
@@ -673,12 +735,40 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
             let polish=saturate(.56+1.16*(rub-.42)+.71*(fleck-.45)-.49*wound);
             let sky_edge=1.52*lit.sky.r*lit.sky.w*lit.sky.w;
             let stain_light=vec3f(1.35,.206,.062)*sky_edge*band*polish*margins.w*(1.-.96*coating);
-            let returned_light=(warm_edge+warm_brow)*lit.outgoing.w*hair*(1.-.89*coating)+stain_light;
+            let returned_light=((warm_edge+warm_brow)*lit.outgoing.w+direct_cover)*hair*(1.-.89*coating)+stain_light;
             if ch==61. {return vec4f(vec3f(lit.outgoing.w),1.);}
             if ch==62. {return vec4f(outer_line,inner_line,bleed*5.,1.);}
             if ch==63. {return vec4f(returned_light,1.);}
             if ch==65. {return vec4f(stain_light*2.,1.);}
             measured+=returned_light;
+        }
+        let flags={{FLANK}}();
+        if any(flags.xyz>vec3f(0.)) || ch>=87. {
+            // The left reflector is the lit part of the bank. Weight its
+            // measured colour by a broad, low virtual bounce card. Keep the
+            // back of the tongue and the gloss on the wet edge independent.
+            let envelope=band_area*(1.-lip)*(1.-inner);
+            let lift=max(0.,p.y-triangle_height(p.xz));
+            let low=exp(-lift/9.8);
+            let facing=saturate(dot(n,normalize(vec3f(-l.x,-.31,l.z)))+.31);
+            let reflector=(.21+.79*facing)*(.13+.87*low);
+            let reflected=lit.ground.rgb*vec3f(1.27,.91,.63)*mat.base*reflector;
+            let side=1.-smoothstep(.09,.63,area);
+            let block=envelope*(.53+.47*side);
+            let scaled=measured*exp2(-flags.x*block);
+            measured=scaled+reflected*flags.y*envelope;
+            if ch==87. {return vec4f(envelope*lit.ground.r,block,4.*reflected.r*envelope,1.);}
+            if (flags.z>0. || ch==88.) && envelope>0. {
+                let axis=normalize(vec3f(-.64*l.x,.78,-.64*l.z));
+                let facing_bank=pow(saturate(dot(across_ring(f),axis)),5.);
+                let airborne=exp(-lift/flags.w);
+                let shine=envelope*facing_bank*airborne;
+                let powder_light=mix(mat.base,vec3f(.592,.284,.094),.16);
+                let grain_light=.83+.17*lit.sky.w+.20*(flute-.5)+.14*(rub-.5);
+                measured+=vec3f(2.12,1.136,.69)*powder_light*grain_light*flags.z*shine;
+                if ch==88. {return vec4f(shine,coating,.28*airborne,1.);}
+            }
+            if ch==88. {return vec4f(0.,0.,0.,1.);}
         }
         let throat_mask=1.-.965*inner*smoothstep(6.,16.,depth);
         beauty=mix(beauty,measured*(1.-.22*soot)*throat_mask,tracing.x);

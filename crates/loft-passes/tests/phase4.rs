@@ -87,3 +87,27 @@ fn negative_fixtures_fail_at_the_author_site() {
         assert_eq!((d.code, d.span.file), (code, src.entry()), "{file}: {}", d.render(&src));
     }
 }
+
+#[test]
+fn path_medium_is_packed_once_with_multiple_point_lamps() {
+    let src = sources(concat!(
+        "use stdlib::lighting::world::*\n",
+        "use stdlib::lighting::emitters::{PointLamp}\n",
+        "use stdlib::sky::environment::{sky_dome}\n",
+        "use stdlib::integrators::restir::{reservoir_add, reservoir_scale, reservoir_reuse}\n",
+        "space World\n",
+        "fn path_sample(origin: v3, direction: v3, seed: u, bounces: u) -> rgb = [0.0, 0.0, 0.0]\n",
+        "build {\n",
+        "  emit PointLamp(pos: [0.0, 0.0, 0.0]@World, color: [1.0, 1.0, 1.0], reach: 2.0)\n",
+        "  emit PointLamp(pos: [0.0, 0.0, 0.0]@World, color: [1.0, 1.0, 1.0], reach: 2.0)\n",
+        "  emit FieldMedium(lo: [-1.0, -1.0, -1.0]@World, hi: [1.0, 1.0, 1.0]@World, sigma_t: [0.5, 0.5, 0.5], albedo: [0.5, 0.5, 0.5], g: 0.0, emission: [0.0, 0.0, 0.0])\n",
+        "}\n",
+        "schedule Main {\n",
+        "  orbit(at: [0.0, 0.0, 0.0]@World, radius: 4.0, height: 0.5, period: 24.0, fov: 40deg)\n",
+        "  screen_pass(path_sample, bounces: 1)\n",
+        "}\n",
+    ));
+    let (program, _, _) = loft_passes::compile(&src, &[]).unwrap_or_else(|e| panic!("{}", e.render(&src)));
+    let path = program.path.as_ref().expect("screen_pass program");
+    assert_eq!((path.lamps.len(), path.media.len(), path.media[0][3]), (3, 1, [0.25, 0.25, 0.25, 0.0]));
+}

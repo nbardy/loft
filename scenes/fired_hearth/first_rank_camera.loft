@@ -1,0 +1,24 @@
+# Stream from zero. The animal takes one step and holds while the bodies
+# settle. The 1.94 m control lasts 1 second and 4.4 m takes 1.506 seconds.
+use self::first_rank_sim::{meet_foreleg}
+use self::colossal_rhino_studio::{rhino_bounds,rider_bounds,photograph}
+use self::standing_rider_print::{release_print}
+
+param shadow_size: u = 1024 in 512..4096
+param key_angle: f = -1.66 in -2.8..2.8
+param wide: f = 0.0 in 0.0..1.0
+fn centre_line() -> f { 0.0 }
+camera Main {
+  eye: [mix([6.07,1.56,8.08],[12.95,1.4,12.17],wide)]@World,
+  at: [mix([1.86,1.28,3.25],[0.0,4.32,1.38],wide)]@World,
+  fov: 36deg
+}
+build {
+  rhino_bounds()
+  rider_bounds()
+}
+schedule Main {
+  use_camera(Main)
+  meet_foreleg(centre_line)
+  photograph(key_angle,true,shadow_size,release_print,engaged:true)
+}

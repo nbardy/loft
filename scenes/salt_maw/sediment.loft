@@ -1,8 +1,8 @@
 # The paired control and the directional patch receive identical volumes.
 pub param bed_field: f = 1 in 0..1
 pub param repose: f = 0.6 in 0.37..1
-pub param wind_x: f = -1.65 in -7..7
-pub param wind_z: f = 0.42 in -6..6
+pub param wind_x: f = -2.95 in -7..7
+pub param wind_z: f = 0.67 in -6..6
 pub param spread: f = 1 in 0.63..1.45
 pub param rake: f = 0.6 in 0..1
 pub fn blend_beds() -> f { bed_field }

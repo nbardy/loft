@@ -62,6 +62,27 @@ fn radiance_weight(center: vec4f, tap: vec4f, sensitivity: f32) -> f32 {
     let sigma = sqrt(max(0.0,center.w+tap.w));
     return exp(-abs(dot(tap.rgb,LUMA)-y)/(sensitivity*sigma+0.015*(1+y)));
 }
+// Opt-in edge-stopping weight evaluated in display-JND units, where
+// gain_lobe = ||J_D|| * dot(rho, LUMA).
+fn radiance_weight_display(center: vec4f, tap: vec4f, sensitivity: f32, gain_lobe: f32, jnd_floor: f32) -> f32 {
+    let y = dot(center.rgb,LUMA);
+    let sigma = sqrt(max(0.0,center.w+tap.w));
+    let g = max(gain_lobe,0.0);
+    let diff_jnd = g*abs(dot(tap.rgb,LUMA)-y);
+    let denom = max(sensitivity*g*sigma+max(jnd_floor,0.0),1e-6);
+    return exp(-diff_jnd/denom);
+}
+// Recovers dielectric fraction u from A = u*c and F0 = 0.04*u + (1-u)*c via
+// 0.04*u^2 - (F0 + A)*u + A = 0 (Citardauq form) to attenuate max(0.04)
+// diffuse bleed onto pure conductors for opt-in callers.
+fn conductor_diffuse_guard(albedo: vec3f, f0: vec3f) -> f32 {
+    let a = dot(max(albedo,vec3f(0.0)),LUMA);
+    let f = dot(max(f0,vec3f(0.0)),LUMA);
+    let b = f+a;
+    let disc = max(0.0,b*b-0.16*a);
+    let u = (2.0*a)/max(b+sqrt(disc),1e-8);
+    return saturate(select(u,1.0,a>0.0 && f<=0.0401));
+}
 @fragment fn wavelet(@builtin(position) px: vec4f) -> SplitFilm {
     let p = vec2i(px.xy);
     let i = film_index(p);

@@ -5,7 +5,7 @@ fn distantPlain(rd:vec3f,l:vec3f,density:f32)->vec3f {
     let y=rd.y;
     let glint=pow(saturate(dot(rd,l)),6.);
     let haze=vec3f(1.58,1.23,.79)+glint*vec3f(1.8,1.14,.47);
-    let sky=mix(haze,vec3f(.035,.59,.966),smoothstep(-.024,.277,y));
+    let sky=mix(haze,vec3f(.185,.381,.622),smoothstep(-.024,.277,y));
     if y>.16 {return sky;}
     let grit=grain3(az*137.)-.5;
     let peak=.046+.079*grain3(az*7.)+.022*grain3(az*29.)+.009*grit;
@@ -38,8 +38,8 @@ fn dustLight(col:vec3f,ro:vec3f,rd:vec3f,l:vec3f,t:f32,cfg:vec4f)->vec3f {
         let off=vec2f(p.x,abs(p.z))-j.heel.xz;
         let q=(off-vec2f(.35+p.y,0))*vec2f(.51,.83);
         var cloud=exp(-dot(q,q))*(1.-.44*j.lift);
-        if controls().y>.5 && p.z<0. {
-            for(var k=0u;k<4u;k++){
+        if controls().y>.5 && rankDust(p) {
+            for(var k=0u;k<rankCount;k++){
                 let w=(p.xz-rankOrigin(k).xz-vec2f(.43+p.y,0))*vec2f(.85,1.32);
                 cloud+=1.09*exp(-dot(w,w)-.94*p.y);
             }
@@ -48,6 +48,7 @@ fn dustLight(col:vec3f,ro:vec3f,rd:vec3f,l:vec3f,t:f32,cfg:vec4f)->vec3f {
         let eddy=grain3(drift*1.75)+.41*grain3(drift*5.8);
         tau+=ds*cloud*exp(-p.y*1.66)*smoothstep(.36,.97,eddy);
     }
-    let glow=vec3f(1.26,.425,.108)*(.73+.64*pow(saturate(dot(rd,l)),3.))*cfg.x;
-    return mix(col,glow,1.-exp(-tau*.78*cfg.z));
+    let dust=mix(vec3f(1.123,.51,.187),vec3f(1.26,.425,.108),morning());
+    let glow=dust*(.73+.64*pow(saturate(dot(rd,l)),3.))*cfg.x;
+    return mix(col,glow,1.-exp(-tau*mix(.61,.78,morning())*cfg.z));
 }

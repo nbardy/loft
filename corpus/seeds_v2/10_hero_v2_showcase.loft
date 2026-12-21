@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: Apache-2.0
+# Seed 10: Complete compact v2.1 hero scene combining SDF, grouped params, [T; N],
+# brace structs, named GPU args, d3/n3@World, with_normal, use wgsl override, and fuse -> ColorHdr.
+use wgsl "10_hero_post.wgsl" as post override { GAIN: 1.15 }
+use stdlib::integrators::direct::{sun_sky}
+use stdlib::sky::environment::*
+use stdlib::sdf::solid::{sphere, capsule, smin}
+use stdlib::materials::bsdf::{ggx, coat, sheen}
+
+struct HeroCfg {
+  exposure: f in 0.4..2.5 = 1.1,
+  rough: f in 0.10..0.90 = 0.28,
+}
+
+param hero: HeroCfg = HeroCfg { exposure: 1.15, rough: 0.26 }
+
+const PALETTE: [rgb; 3] = [
+  rgb(0.84, 0.36, 0.24),
+  rgb(0.22, 0.62, 0.56),
+  rgb(0.32, 0.48, 0.84),
+]
+
+struct ShadeCfg {
+  albedo: rgb,
+  rough: f = 0.28,
+  metal: f = 0.16,
+}
+
+fn shade_cfg(slot: u, h: f, gain: f) -> ShadeCfg {
+  let lift = round(exp2(clamp(log2(max(h + 1.0, 0.25)), -1.0, 1.5)) * 4.0) * 0.25
+  let tint = match slot {
+    0u => PALETTE[0],
+    1u => PALETTE[1],
+    _ => PALETTE[2],
+  }
+  ShadeCfg {
+    albedo: tint * clamp(lift * gain * 0.72, 0.25, 1.25),
+    rough: hero.rough,
+  }
+}
+
+kind HeroTotem @World (at: p3@World, r: m > 0m = 0.32m, slot: u) {
+  trace(p: p3@World) = smin(
+    sphere(p - at, r),
+    capsule(p, at - v3(0.0, 0.16, 0.0)@World, at + v3(0.0, 0.20, 0.0)@World, r * 0.55),
+    0.05,
+  )
+  material(p, n) {
+    let sc = shade_cfg(gain: hero.exposure, h: p.y - at.y, slot: slot)
+    let bump = n3(n.x + 0.05 * sin(p.y * 16.0), n.y, n.z + 0.05 * cos(p.x * 16.0))@World
+    let key = d3(0.50, 0.78, 0.36)@World
+    let rim = max(dot(n, key), 0.0)
+    with_normal(bump, ggx(sc.albedo * (0.88 + 0.12 * rim), sc.rough, sc.metal))
+      + coat(0.32, 0.10)
+      + sheen(rgb(0.75, 0.80, 0.84), 0.42)
+  }
+}
+
+build {
+  build for i in 0..3 {
+    let pos = p3(0.0, 0.65, 0.0)@World + v3((f32(i) - 1.0) * 1.25, 0.0, 0.0)@World
+    emit HeroTotem(at: pos, r: 0.32m, slot: i)
+  }
+}
+
+schedule Main {
+  orbit(at: [0, 0.65, 0]@World, radius: 3.8m, height: 0.95m, period: 24s, fov: 38deg)
+  cull_indirect(HeroTotem)
+  render_bundle(Vis64) { draw_indirect(HeroTotem) }
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [0.5, 0.75, 0.35])
+  fuse -> ColorHdr {
+    let graded = ColorHdr |> post::expose |> post::warm_grade
+    let halo = graded |> post::blur_halo
+    (graded + halo) |> post::soft_shoulder
+  }
+  tonemap_aces(ColorHdr, sky: sky_color)
+}

@@ -8,6 +8,19 @@ pub fn spring_follow(pos: f, vel: f, target: f, hz: f, zeta: f, dt: s) -> v2 {
   [target + offset.x, offset.y]
 }
 
+# Resting mass on a moving support. drive is the inertial acceleration
+# in the support frame, held for duration seconds, then released.
+# Evaluate in two exact intervals so the result is independent of seeks
+# and frame rate. x is displacement, y is velocity relative to the support.
+pub fn spring_pulse(drive: f, duration: s, hz: f, damping: f, elapsed: s) -> v2 {
+  if elapsed <= 0s || duration <= 0s { return [0.0, 0.0] }
+  let rate = max(0.0, hz)
+  let ratio = max(0.0, damping)
+  let loaded = step_spring_exact(0.0, 0.0, drive, rate, ratio, min(duration, elapsed))
+  if elapsed <= duration { return loaded }
+  step_spring_exact(loaded.x, loaded.y, 0.0, rate, ratio, elapsed - duration)
+}
+
 # Independent Cartesian springs. Read position from origin and velocity from tangent.
 pub fn spring_follow_v3(pos: v3, vel: v3, target: v3, hz: f, zeta: f, dt: s) -> frame@World {
   let x = spring_follow(pos.x, vel.x, target.x, hz, zeta, dt)

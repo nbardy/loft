@@ -15,16 +15,11 @@ pub fn pack_world(kinds: &[KindTable], instances: &[Instance], data: &PathTrace,
     }
     words[base as usize] = f32::from_bits(address(words.len())? - base);
     let media_count = address(data.media.len())?;
-    let mut descriptors = vec![address(data.worlds.len())?, media_count];
-    let mut nodes = Vec::new();
-    let mut leaves = Vec::new();
+    let (mut descriptors, mut nodes, mut leaves) = (vec![address(data.worlds.len())?, media_count], Vec::new(), Vec::new());
     for world in &data.worlds {
-        let members = instances.iter().filter(|i| world.kinds.contains(&i.kind)).copied().collect::<Vec<_>>();
-        let tree = Bvh2::build(&members).map_err(|error| Diag::new(
-            Code::E602, Span::NONE, format!("invalid tiled World bounds: {error:?}"), "check the drawable bounds",
-        ))?;
-        let node_base = address(nodes.len() / 8)?;
-        let leaf_base = address(leaves.len() / 2)?;
+        let members: Vec<_> = instances.iter().filter(|i| world.kinds.contains(&i.kind)).copied().collect();
+        let tree = Bvh2::build(&members).map_err(|e| Diag::new(Code::E602, Span::NONE, format!("invalid tiled World bounds: {e:?}"), "check the drawable bounds"))?;
+        let (node_base, leaf_base) = (address(nodes.len() / 8)?, address(leaves.len() / 2)?);
         let root = if tree.nodes().is_empty() { 0 } else { node_base.checked_add(1).ok_or_else(overflow)? };
         descriptors.extend([root, if world.media { media_count } else { 0 }]);
         for node in tree.nodes() {
@@ -48,19 +43,14 @@ pub fn pack_world(kinds: &[KindTable], instances: &[Instance], data: &PathTrace,
     // The native TLAS primitive order is the compiled instance order.
     // World membership is per kind, so the same bounds serve all World views.
     words[5] = f32::from_bits(address(words.len())?);
-    let mask_words = data.worlds.len().div_ceil(32);
-    words[6] = f32::from_bits(address(mask_words + 2)?);
+    words[6] = f32::from_bits(address(data.worlds.len().div_ceil(32) + 2)?);
     for instance in instances {
         words.extend([instance.kind, instance.row].map(f32::from_bits));
         for worlds in data.worlds.chunks(32) {
             let mut mask = 0u32;
-            for (i, world) in worlds.iter().enumerate() {
-                if world.kinds.contains(&instance.kind) { mask |= 1 << i; }
-            }
+            for (i, w) in worlds.iter().enumerate() { if w.kinds.contains(&instance.kind) { mask |= 1 << i; } }
             words.push(f32::from_bits(mask));
         }
     }
-    address(words.len())?;
-
-    Ok(())
+    address(words.len())?; Ok(())
 }

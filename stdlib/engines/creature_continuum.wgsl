@@ -25,7 +25,7 @@ struct CreaturePixel {
     @location(1) visibility:vec2u,
     @builtin(frag_depth) depth:f32,
 }
-fn castCreature(px:vec2f)->CreaturePixel {
+fn castCreatureWithLimit(px:vec2f,limit:i32,refine:bool)->CreaturePixel {
     let size=vec2f(frame.size.xy);
     let ndc=(2.*px/size-1.)*vec2f(1,-1);
     let far=frame.inv_view_proj*vec4f(ndc,1,1);
@@ -33,10 +33,20 @@ fn castCreature(px:vec2f)->CreaturePixel {
     let ro=localEye();
     let l=localDir(normalize(frame.sun.xyz));
     var t=.05;
-    for(var i=0;i<384;i++){
+    var outside=t;
+    var inside=41.;
+    for(var i=0;i<limit;i++){
         let q=ro+rd*t;
         if q.y<0. || t>40. {break;}
         let a=scene(q);
+        // Displaced surfaces can cross zero within one step. Keep the
+        // bracket in the same loop so recovery calls the field once per
+        // iteration and counts against the caller's original ray budget.
+        if refine && a.x< -.00048 && t-outside>.00012 && i+1<limit {
+            inside=t;
+            t=.5*(outside+inside);
+            continue;
+        }
         if a.x<.00048 {
             let n=normalAt(q);
             let clip=frame.view_proj*vec4f(frame.eye.xyz+worldDir(t*rd),1);
@@ -49,24 +59,35 @@ fn castCreature(px:vec2f)->CreaturePixel {
             }
             return CreaturePixel(vec4f(col,1),vec2u(0x77770010u+u32(a.y),bitcast<u32>(t)),clip.z/clip.w);
         }
-        t+=a.x*.49;
+        outside=t;
+        t=select(t+a.x*.49,.5*(outside+inside),inside<=40.);
     }
     var sky=vec3f(0);
     if !normalView {sky=background(ro,rd,l,.5*ndc*vec2f(size.x/size.y,1));}
     return CreaturePixel(vec4f(sky,1),vec2u(0xffffffffu),.999999);
 }
-fn resolveCreature(px:vec4f)->CreaturePixel {
-    if normalView {return castCreature(px.xy);}
+fn castCreature(px:vec2f)->CreaturePixel {
+    return castCreatureWithLimit(px,384,false);
+}
+
+// A near tangent can consume the usual budget before a ray reaches
+// an opaque surface behind it. Let the caller allow more steps without
+// increasing the step length or the hit epsilon for any ray.
+fn resolveCreatureWithLimit(px:vec4f,limit:i32,refine:bool)->CreaturePixel {
+    if normalView {return castCreatureWithLimit(px.xy,limit,refine);}
     let jitter=array(vec2f(.375,.125),vec2f(-.375,-.125),vec2f(-.125,.375),vec2f(.125,-.375));
     let count=clamp(rayCount(),1,4); // One centered ray or up to four rotated samples.
-    var sample=castCreature(px.xy+select(jitter[0],vec2f(0),count==1));
+    var sample=castCreatureWithLimit(px.xy+select(jitter[0],vec2f(0),count==1),limit,refine);
     for(var i=1;i<count;i++){
-        sample.color+=castCreature(px.xy+jitter[i]).color;
+        sample.color+=castCreatureWithLimit(px.xy+jitter[i],limit,refine).color;
     }
     sample.color/=f32(count);
     return sample;
 }
 
+fn resolveCreature(px:vec4f)->CreaturePixel {
+    return resolveCreatureWithLimit(px,384,false);
+}
 @fragment fn trace_creature(@builtin(position) px:vec4f)->CreaturePixel {
     return resolveCreature(px);
 }

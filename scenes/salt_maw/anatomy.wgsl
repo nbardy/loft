@@ -1,5 +1,6 @@
 const TAU=6.28318530718;
 {{BAND}}
+{{SECTOR}}
 {{ENTRY}}
 struct Pose { arc:vec4f, jaw:vec4f, time:f32, index:u32 }
 fn sqr(x:f32)->f32 {return x*x;}
@@ -180,6 +181,15 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
     let edge_thickness=max(.155,max(.21,thick+lip+roll_flesh)*(1.-taper)*(1.+.343*paddle*exp(-sqr(depth/1.27))));
     let tucked=wattle*open*dot(tongue,vec3f(-1.31,-1.44,.41));
     var radius=max(.01,(r+tucked+side*edge_thickness+dent+keel)*root);
+    let hook={{HOOK}}();
+    if (hook.x>0. || hook.y>0.) && depth<3.8 && bloom>0. {
+        // A broader roll should not also make the tip longer. Grow the
+        // two radii separately and keep the old axial semi-axis below.
+        // Interpolating in cos(t) keeps a tangent at either join.
+        let tip=smoothstep(cos(.692),cos(.12),cos(a-v.z+1.91));
+        let growth=tip*bloom*(1.-smoothstep(0.,3.8,depth));
+        radius+=growth*mix(-hook.y,hook.x,.5+.5*side);
+    }
     let body=body_settings();
     if s<0. && any(body.xyw!=vec3f(0.)) {
         let inlet=approach_frame(station-2.5,pose.index).axis;
@@ -212,8 +222,36 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
         overlap_shift=.066*min(rings.z,1.78)*sin(w)*saturate(plates)*density*room;
     }
     let advance=.48*inside*flap.ridge*(1.-overlap_hood)+overlap_shift*smoothstep(.12,1.,side);
-    let p=b.p+radial*radius+b.axis*(cap*edge_thickness+advance)
+    let softness={{ARCH_SUPPORT}}().z;
+    if softness>0. && soft_edge>0. && brim.shelf>0. {
+        // Apply the extra bend after scaling. A thin free edge never
+        // inherits the motion of the heavier recessed fold below it.
+        let shift=shelf_lag(a-v.z,radial,time);
+        let weight=soft_edge*saturate(hood.y)*(.6*brim.shelf+.4*brim.edge);
+        radius=max(.01,radius+softness*weight*shift);
+    }
+    var p=b.p+radial*radius+b.axis*(cap*edge_thickness+advance)
         +follow_tip(a-v.z,s,edge,open,b.axis,time);
+    let fan={{SPAN}}();
+    if any(fan.xy!=vec2f(0.)) && open>0. && s> -9. {
+        // A rolled edge doubles back through the same chart station.
+        // Spread the finished tissue at its physical height. Using s
+        // for this shift folded small faces at the return of the lip.
+        let base=approach_frame(settings.x,pose.index);
+        let rel=p-base.p;
+        let h=dot(rel,base.axis);
+        if h> -8. {
+            // A triangle at a cleft can span a metre on one side and
+            // only 12 cm on the other. Finish opening below the cleft
+            // and let the tip return over twice the original distance.
+            let share=open*smoothstep(-9.,-3.,s)*smoothstep(-8.,-1.,h)
+                *(1.-fan.z*smoothstep(9.,21.,h));
+            let axis=v.z+.096+.36*(.13*sin(.09*h)+.12*smoothstep(-3.,12.,h));
+            let r=vec2f(dot(rel,base.across),dot(rel,base.front));
+            let delta=spread_sector(r,axis,share*fan.x,share*fan.y)-r;
+            p+=base.across*delta.x+base.front*delta.y;
+        }
+    }
     return Node(vec4f(p,side),vec4f(a,s,depth,mix(crest,ledge,saturate(plates))));
 }
 fn mantle(turn:f32,y:f32,pose:Pose)->Node {
@@ -333,8 +371,7 @@ fn flat_plate(i:u32,x:f32,y:f32,pose:Pose)->Node {
     let rim=smoothstep(0.,.17,min(x,1.-x))*smoothstep(0.,.32,y)*(1.-smoothstep(.89,1.,y));
     let scale=(1.-.08*row)*(1.+.096*chip);
     let height=(.058+.111*y)*scale*profile.y;
-    let age=fract(form.w+.618033989*number+.311*sin(number*.734)+row/3.);
-    let deployed=smoothstep(.041,.35,age)*(1.-smoothstep(.71,.987,age));
+    let deployed=tooth_phase(row,number,form.w).y;
     let relief=mix(-.054,height,rim*mix(1.,deployed,form.z))-.17*(1.-smoothstep(0.,.22,profile.y));
     return Node(vec4f(seat.pos.xyz-radial*relief,-2.),vec4f(seat.uv.xyz,y));
 }

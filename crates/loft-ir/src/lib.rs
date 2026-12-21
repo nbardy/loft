@@ -3,6 +3,7 @@ mod schema;
 mod bundle;
 pub mod execution;
 pub mod precision;
+pub mod wgsl_abi;
 pub use bundle::*;
 
 use std::fmt;

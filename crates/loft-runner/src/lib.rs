@@ -5,6 +5,7 @@ pub mod command;
 mod embed;
 mod encode;
 pub mod frame;
+pub mod gpu_test;
 mod initialize;
 pub mod interop;
 pub mod mips;
@@ -215,6 +216,32 @@ impl Runner {
         replacement.params.copy_from(&inst.compute.params);
         (inst.decl, inst.compute, inst.naga_modules) = (decl, replacement, supplied);
         Ok(())
+    }
+
+    pub fn hot_swap_naga_module(
+        &mut self,
+        id: InstanceId,
+        module: ModuleId,
+        ir: naga::Module,
+        fallback_wgsl: Option<&str>,
+    ) -> Result<()> {
+        let (device, adapter, cache, clock) = (
+            Arc::clone(&self.device),
+            self.adapter.clone(),
+            self.pipeline_cache.clone(),
+            self.pipeline_clock,
+        );
+        let inst = self.instance(id)?;
+        encode::hot_swap_naga_module(
+            &device,
+            adapter.as_ref(),
+            cache.as_ref(),
+            clock,
+            inst,
+            module,
+            ir,
+            fallback_wgsl,
+        )
     }
 
     pub fn hot_swap_bundle(&mut self, id: InstanceId, b: &Bundle) -> Result<()> {

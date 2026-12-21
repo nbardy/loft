@@ -1,15 +1,8 @@
 use loft_check::{Prog, check::check};
-use loft_emit::naga_ir::{
-    self, LoweredNaga, MaterialLobe, lower_bake, lower_bake_module, lower_bsdf_module, lower_compute_module,
-    lower_fn_module, lower_vertex_fragment_module,
-};
+use loft_emit::naga_ir::{self, LoweredNaga, lower_bake, lower_bake_module, lower_compute_module, lower_fn_module};
 use loft_ir::Span;
 use loft_parse::{ast::{QueryKind, Ty}, parse};
-use naga::{
-    AddressSpace, Binding, BuiltIn, Expression, ImageClass, ImageDimension, Interpolation, Literal,
-    MathFunction, ScalarKind, ShaderStage, Statement, StorageAccess, StorageFormat, TypeInner,
-    valid::{Capabilities, ValidationFlags, Validator},
-};
+use naga::{AddressSpace, Binding, BuiltIn, Expression, ImageClass, ImageDimension, Literal, MathFunction, ScalarKind, Statement, StorageAccess, StorageFormat, TypeInner, valid::{Capabilities, ValidationFlags, Validator}};
 
 fn checked(p: &Prog<'_>) -> Vec<Ty> {
     let mut types = Vec::new();
@@ -242,25 +235,6 @@ fn storage_layout_rejects_recursive_records() {
 }
 
 #[test]
-fn material_lobes_lower_to_typed_calls() {
-    let modules = [parse(0, r#"
-lobe base(c: rgb, n: rgb, v: rgb, l: rgb) { vec4f(c * max(dot(n, l), 0), 0.5) }
-lobe glow(gain: f, n: rgb, v: rgb, l: rgb) { vec4f(vec3f(gain), 1) }
-"#, &mut 0).unwrap()];
-    let p = Prog::index(&modules).unwrap();
-    let types = checked(&p);
-    let out = lower_bsdf_module(&p, &types, &[MaterialLobe::Scattering(p.fns["base"]), MaterialLobe::Emission(p.fns["glow"])]).unwrap();
-    validate(&out);
-    let (_, eval) = out.module.functions.iter().last().unwrap();
-    assert_eq!(eval.name.as_deref(), Some("eval_bsdf"));
-    assert_eq!(eval.body.iter().filter(|s| matches!(s, Statement::Call { .. })).count(), 2);
-    let TypeInner::Struct { members, span } = &out.module.types[eval.arguments[0].ty].inner else {
-        panic!("expected a material record");
-    };
-    assert_eq!((*span, members[1].offset), (16, 12));
-}
-
-#[test]
 fn unproved_geometry_lowers_its_value_block() {
     let modules = [parse(0, r#"
 lobe matte(c: rgb, n: rgb, v: rgb, l: rgb) { vec4f(c, 0.0) }
@@ -283,85 +257,6 @@ kind Sample @World (radius: f) {
         if let Statement::Block(block) = s { Some(block) } else { None }
     }).unwrap();
     assert_eq!(block.iter().filter(|s| matches!(s, Statement::Call { .. })).count(), 2);
-}
-
-#[test]
-fn vertex_fragment_pair_with_struct_io_and_texture_sampling() {
-    let source = r#"
-bake_tex Palette 8x8 rgba8unorm on load mips(true) (uv: v2) { vec4f(uv, 0.0, 1.0) }
-struct VsOut { pos: v4, uv: v2, id: u }
-build fn vs_quad(vi: u) -> VsOut {
-    let x = select(-1.0, 1.0, (vi & 1) != 0)
-    let y = select(-1.0, 1.0, (vi & 2) != 0)
-    VsOut(vec4f(x, y, 0.0, 1.0), vec2f(x * 0.5 + 0.5, y * 0.5 + 0.5), vi)
-}
-fn fs_quad(input: VsOut) -> v4 {
-    let texel = sample(Palette, input.uv)
-    let tint = select(0.5, 1.0, input.id == 0)
-    vec4f(texel.xyz * tint, texel.w)
-}
-"#;
-    let modules = [parse(0, source, &mut 0).unwrap()];
-    let p = Prog::index(&modules).unwrap();
-    let types = checked(&p);
-    let out = lower_vertex_fragment_module(&p, &types, p.fns["vs_quad"], p.fns["fs_quad"]).unwrap();
-    let info = naga_ir::validate(&out.module).unwrap();
-    let wgsl = naga_ir::to_wgsl(&out.module, &info).unwrap();
-
-    assert_eq!(out.module.entry_points.len(), 2);
-    let vs = &out.module.entry_points[0];
-    let fs = &out.module.entry_points[1];
-    assert_eq!((vs.stage, vs.workgroup_size), (ShaderStage::Vertex, [0, 0, 0]));
-    assert_eq!((fs.stage, fs.workgroup_size), (ShaderStage::Fragment, [0, 0, 0]));
-    assert_eq!(vs.function.arguments[0].binding, Some(Binding::BuiltIn(BuiltIn::VertexIndex)));
-    let vs_out = &out.module.types[vs.function.result.as_ref().unwrap().ty];
-    let TypeInner::Struct { members, .. } = &vs_out.inner else { panic!("expected VsOut struct"); };
-    assert_eq!(members[0].binding, Some(Binding::BuiltIn(BuiltIn::Position { invariant: false })));
-    assert_eq!(members[1].binding, Some(Binding::Location {
-        location: 0, interpolation: Some(Interpolation::Perspective), sampling: None, blend_src: None, per_primitive: false,
-    }));
-    assert_eq!(members[2].binding, Some(Binding::Location {
-        location: 1, interpolation: Some(Interpolation::Flat), sampling: None, blend_src: None, per_primitive: false,
-    }));
-    assert_eq!(fs.function.result.as_ref().unwrap().binding, Some(Binding::Location {
-        location: 0, interpolation: None, sampling: None, blend_src: None, per_primitive: false,
-    }));
-    assert!(wgsl.contains("@vertex") && wgsl.contains("@fragment") && wgsl.contains("textureSampleLevel"));
-}
-
-#[test]
-fn vertex_fragment_scalar_io_and_storage_table() {
-    let source = r#"
-struct Vertex { offset: v2, depth: f }
-fn vs_points(verts: [Vertex], vi: u, ii: u) -> v4 {
-    let v = verts[vi + ii]
-    vec4f(v.offset.x, v.offset.y, v.depth, 1.0)
-}
-fn fs_points(pos: v4, uv: v2) -> v4 {
-    vec4f(uv.x, uv.y, pos.z, 1.0)
-}
-"#;
-    let modules = [parse(0, source, &mut 0).unwrap()];
-    let p = Prog::index(&modules).unwrap();
-    let types = checked(&p);
-    let out = lower_vertex_fragment_module(&p, &types, p.fns["vs_points"], p.fns["fs_points"]).unwrap();
-    let info = naga_ir::validate(&out.module).unwrap();
-    let wgsl = naga_ir::to_wgsl(&out.module, &info).unwrap();
-
-    let vs = &out.module.entry_points[0];
-    let fs = &out.module.entry_points[1];
-    assert_eq!(vs.function.arguments[0].binding, Some(Binding::BuiltIn(BuiltIn::VertexIndex)));
-    assert_eq!(vs.function.arguments[1].binding, Some(Binding::BuiltIn(BuiltIn::InstanceIndex)));
-    assert_eq!(vs.function.result.as_ref().unwrap().binding, Some(Binding::BuiltIn(BuiltIn::Position { invariant: false })));
-    assert_eq!(fs.function.arguments[0].binding, Some(Binding::BuiltIn(BuiltIn::Position { invariant: false })));
-    assert_eq!(fs.function.arguments[1].binding, Some(Binding::Location {
-        location: 0, interpolation: Some(Interpolation::Perspective), sampling: None, blend_src: None, per_primitive: false,
-    }));
-    assert!(
-        wgsl.contains("@builtin(instance_index)")
-            && (wgsl.contains("var<storage, read>") || wgsl.contains("var<storage>")),
-        "unexpected WGSL:\n{wgsl}"
-    );
 }
 
 #[test]

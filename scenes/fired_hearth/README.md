@@ -8,7 +8,16 @@ Start with the [mounted scene](standing_rider.loft). See the [shot review](SHOT_
 
 ## Reproduce the shot
 
-Run the [camera graph](rider.json) from the repository root. It saves a wide frame, a broadside view, a three-quarter portrait, six beats of one stride and three light directions in `out/fired_hearth/standing_rider/`.
+Start with the [first-rank check](../../tools/loft-verify/first_rank.py). One GPU slot covers the contact tests, a wide view, the pull and release in profile, and the landing at frame 22 through both the shaded and skeleton cameras.
+
+```sh
+tools/gpu_lock.sh --gpu-burst --gpu-util 25 --cpu-cores 1 --mem 1 --max-wait 60 \
+  uv run --script tools/loft-verify/first_rank.py --review
+```
+
+Open `out/fired_hearth/first_rank/review/`. The two profile images differ only in `rein_load`. The landing restores the exact simulation clock and joints from a continuous take. The five WebP files are staged until every render succeeds. This uses the untimed renderer, one sample and 512-pixel shadows. On Apple silicon the current CLI checks the system GPU recovery count before it saves a still. Stop on a recovery and see the [render notes](../../agent_notes/2026-12-21-metal-recoveries.md).
+
+The larger [camera graph](rider.json) uses hardware timing. It saves a wide frame, a broadside view, a three-quarter portrait, six beats of one stride and three light directions in `out/fired_hearth/standing_rider/`.
 
 ```sh
 tools/gpu_lock.sh target/lab/loft-tools run scenes/fired_hearth/rider.json
@@ -28,6 +37,24 @@ tools/gpu_lock.sh target/lab/loft-tools dump scenes/fired_hearth/contact_study.l
 ```
 
 Each group of four floats in `Clearance` holds the minimum field value minus node radius, minimum field value, and the two winning node indices. Phase varies fastest. The field approximates distance, so use the first overlap to stage the shot. Subsequent samples assume the soldier stayed in place. No impulse is applied.
+
+## Watch the handoff
+
+[First rank](first_rank.loft) draws the moving bones and collision surfaces. [First rank camera](first_rank_camera.loft) puts the same three bodies under the mounted rhino. The camera and light trace the soldiers from the solver’s node table. The four marching escorts in the portrait are absent here. One character occupies each lane through the whole fall.
+
+Both views use [the same simulation](first_rank_sim.loft). Start at zero and advance consecutive frames. A first render at a late time starts a fresh pose. A jump back or a gap longer than 0.25 s resets the state. In this study the walk lasts one second and holds at the end so the figures can settle. Use the regular clip path on a device with working GPU timestamps.
+
+```sh
+tools/gpu_lock.sh target/lab/loft clip scenes/fired_hearth/first_rank_camera.loft \
+  --frames 73 --fps 24 --size 832x468 --live samples=1 --out out/fired_hearth/first_rank_camera.mp4
+tools/gpu_lock.sh uv run --script tools/loft-verify/first_rank.py --frames 15 17 22
+```
+
+The [verification script](../../tools/loft-verify/first_rank.py) reads the GPU tables at 24, 30 and 60 Hz and shifts the foreleg 3 m away in a control. It compares all 73 frames of both views at 24 Hz. With `--frames` it restores the recorded node positions, velocities and body state at the requested zero-based frames. Look in `out/fired_hearth/first_rank/` for paired WebP stills. This path uses ImageMagick to reject blank frames and needs no GPU timing. Omit both `--frames` and `--review` for data checks alone.
+
+Read `reconstructed_first_touch` to see which joint triggered the fall. The script samples the exported capsule motion against the stationary pose at 240 Hz. The GPU keeps only the largest impulse in the frame, reported under `strongest_at_wake`. The end time of that frame is `wake_s`. These events can be separated by several physics steps.
+
+The head, shoulders and clothing are drawn over the skeleton. The four moving capsules approximate the near leg only. The small shields stay attached to the arms and do not yet block contact. See the [take measurements](SHOT_REVIEW.md#what-happened-in-the-take) for what changed on impact.
 
 ## Separate portrait controls
 

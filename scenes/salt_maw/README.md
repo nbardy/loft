@@ -1,53 +1,51 @@
 # Salt Maw
 
-[Art direction](NORTH_STAR.md) · [Observations](RESEARCH.md)
+[Early and current portraits](../../out/sandworm_atlas/gallery.html) · [Portable HTML](../../out/sandworm_atlas/Salt-Maw.html) · [Art direction](NORTH_STAR.md) · [Study notes](RESEARCH.md) · [Results](../../out/sandworm_atlas/trail.html)
 
-From the repository root, use the lab binaries for this revision. The exposure stack needs persistent targets and the render server’s raw table endpoint. An old server can reject a graph accepted by a newer CLI.
+Three tongues around a dark throat. Keep the recessed rows of enamel quiet. Save the brightest light for the sky at the horizon and the wet edge of the high tongue.
 
-```sh
-CARGO_BUILD_JOBS=2 tools/dev.sh build loft-tools --fast
-CARGO_BUILD_JOBS=2 tools/dev.sh build loft-cli --fast
-target/lab/loft check scenes/salt_maw/story.loft
-tools/gpu_lock.sh --gpu-burst --gpu-util 40 --cpu-cores 2 target/lab/loft render scenes/salt_maw/story.loft --size 1280x1440 --out out/salt-maw.webp
-tools/gpu_lock.sh --gpu-burst --gpu-util 40 --cpu-cores 2 target/lab/loft render scenes/salt_maw/story.loft --live action=1 --t 2.6 --size 1600x900 --out out/vent.webp
-```
+## Render in Loft
 
-## Where to look
-
-* `story.loft` is the complete render graph. `main.loft` preserves the lighter clay rig for rapid sculpting. `studio.loft` isolates the materials under neutral cards.
-* `stdlib/motion/burrow.wgsl` transports the spine frame. `score.wgsl` scores this animal's 13-second take. `anatomy.wgsl` sweeps a turned-back shell and 144 low enamel plates. The same mesh drives shadow and camera.
-* `stdlib/materials/continuum_tissue.loft` bakes the two physical donors. The shader takes a rest chart, footprint and tangent. `shade.wgsl` decides which tissue is exposed. `studio.wgsl` traces the slab and sphere. The shot uses rasterized shadows, GGX and an art-directed approximation to warm return and transmission.
-* `stdlib/physics/sand_bed.loft` schedules a pair of independently forced beds. `sand_sample.wgsl` samples the history and evaluates gravity. `terrain.wgsl` and `grains.wgsl` share the surface. `air.wgsl` integrates a wind-blown veil up to the current depth.
-* `palette.mjs` defines six colour transforms. Each maps display RGB to display RGB. The scene samples the 33³ table after exposure and compression. The exported cubes reproduce that stage at full strength. The shot also applies local red retention, grain and optional hatching separately.
-
-## Controls
-
-| Group | Live parameters |
-| --- | --- |
-| Spine | `travel` in metres, `lean` and `crown` as tangent angles from vertical, `pitch` into camera space |
-| Mouth | `roll` around the axis, `reach` in metres, `bias` between valves, `notch` for the cleft, `jaw` for aperture, `teeth` for lift |
-| Mantle | `shoulder`, `spacing` in metres, `weathering`, `curl`, `relief`, `pulse` |
-| Camera | `yaw` and `elevation` in radians, `height` at focus in metres, `pan` and `rise` in frame heights, `closeup=1` tracks the jaw |
-| Stage | `action=1` follows time, `sand=0` removes the bed, `dust` scales density, `ejecta` scales the grain splats |
-| Light | `sun` and `altitude` in radians, `amber` for transmitted red, `wet` and `detail` for the finish |
-| Plate | `stock=0..5` Kiln, Saffron, Salt, Carmine, Night, Silver. `strength`, `exposure` in stops, `grain`, `edition=0..2` continuous, cut, monochrome |
-| Channels | 0 beauty, 1 clay, 2 pigment, 3 normal, 4 roughness, 5 sun visibility, 6 lining/lip/teeth, 7 cavity |
-
-## Rebuild the studies
-
-The runner uses Node built-ins, Loft's local render server, ImageMagick, cwebp and FFmpeg with SVT-AV1. The board typography uses the Mac's Avenir, Baskerville and Menlo faces. Set OUT to a fresh output path to keep previous experiments. All GPU batches below are shared, with no timing comparison.
+Use the repository root and the local Loft tools. On this Mac run GPU work through the project lock.
 
 ```sh
-export PATH="$PWD/target/lab:$PATH"
-export OUT="$PWD/out/sandworm_atlas"
 s=scenes/salt_maw
-node "$s/palette.mjs"
-node "$s/check_luts.mjs"
-node "$s/experiments.mjs"
-tools/gpu_lock.sh --gpu-burst --gpu-util 40 --cpu-cores 2 --max-minutes 5 "Mouth and material sheets" node "$s/render.mjs" clay
-tools/gpu_lock.sh --gpu-burst --gpu-util 40 --cpu-cores 2 --max-minutes 5 "Pose and light studies" node "$s/render.mjs" poses second relight motion2 cuts swallow
-node "$s/audit.mjs"
-agent-build --light --cpu-cores 2 bash "$s/boards.sh"
+target/lab/loft check --offline "$s/story.loft"
+tools/gpu_lock.sh --gpu-burst --gpu-util 35 --cpu-cores 1 \
+  target/lab/loft render "$s/story.loft" --time 3.924 --size 967x995 --out out/maw.webp
 ```
 
-The manifest in each folder records time, all live values and pixel dimensions. Set RESUME=1 only for an interrupted batch with identical sources. Set REPRINT=1 to remount existing plates. Historical studies describe their own revision. Replaying older poses through the latest sculpt shows the changes at matched settings.
+Time zero is the dune before it opens. The frame at 3.924 seconds holds the high tongue against the sky. At 7.42 seconds the lip presses on the bank. At 8.924 seconds the sand runs down the throat.
+
+## Compare the studies
+
+```sh
+tools/gpu_lock.sh --gpu-burst --gpu-util 35 --cpu-cores 1 --max-minutes 5 "Study the rising jaw" \
+  target/lab/loft-tools run scenes/salt_maw/studies.json
+```
+
+Open [the Loft report](../../out/sandworm_atlas/loft/trail.html). The first grid changes width across the row and taper down the column. The second moves the light inside the pad. The last shows twelve moments of the breach on a fixed camera. The entire shot list is in [studies.json](studies.json).
+
+The graph keeps the last live settings between shots of the same size. A new comparison resets every control changed by the previous grid. Otherwise the last wide jaw carries into every lighting comparison.
+
+Two more shot lists run with the same command. Substitute [movement.json](movement.json) for [four views of the action](../../out/sandworm_atlas/movement/trail.html), or [membrane.json](membrane.json) for [the light passing through the lip](../../out/sandworm_atlas/membrane/trail.html).
+
+In the movement study the bank camera moves into the throat for the third sheet. Keep the feeding and pressure settings from the second sheet. For the dive the camera returns to the bank and the feeding stops.
+
+[clearance.json](clearance.json) returns to the [wide cameras](../../out/sandworm_atlas/clearance/trail.html). The second sheet frames both halves of the dive. The third keeps the camera so low that the foreground starts to hide the impact.
+
+For the light study, compare the same portrait with the wet cover absent and present. In the large grid, coverage increases to the right and thickness increases down the page. In the detail sheet, read each row as a separate question about coverage, thickness, position of the red pad or width and strength of the ridge. The grouped live controls are `membrane.coverage` and `membrane.thickness_mm`.
+
+For the four approved prints run [looks.json](looks.json). These settings affect the whole exposed image. Keep exposure at zero and strength at one. Camera uses stock 13, Silver 5, Azurite 11 and Umber 12. [Four prints](../../out/sandworm_atlas/Four-Prints.zip) includes the original portraits and the four cubes for another editor. [Under the arch](underlap.json) compares two paths through the material. [The hinge](stance.json) checks the little hook as all three tongues open.
+
+## Source
+
+| Scene | What to change |
+| --- | --- |
+| [story.loft](story.loft) | The whole performance, including the sand, lighting and print. |
+| [main.loft](main.loft) | The clay study. Adjust reach, jaw and roll to compare three-quarter silhouettes. |
+| [studio.loft](studio.loft) | Isolate Continuum tissue on a curved sample under studio light. |
+| [bed.loft](bed.loft) | Study the two openings, wind and returning grains on their own. |
+| [response.loft](response.loft) | Measure the sound of the cavity. |
+
+The [earlier study archive](../../tools/loft-verify/salt_maw/README.md) contains independent measurements, batch recipes and the publisher for the offline HTML collection. Rendering these scenes needs only Loft.

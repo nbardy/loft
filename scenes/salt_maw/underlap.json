@@ -1,0 +1,48 @@
+{
+  "scene": "scenes/salt_maw/story.loft",
+  "out_dir": "out/sandworm_atlas/underlap",
+  "steps": [
+    {
+      "id":"bare", "tool":"render", "gate":true,
+      "args":{ "out":"bare.webp", "size":"967x995", "t":3.924 }
+    },
+    {
+      "id":"single", "tool":"render", "gate":true, "after":["bare"],
+      "args":{
+        "out":"single.webp", "size":"967x995", "t":3.924,
+        "live":{ "membrane.coverage":1, "membrane.thickness_mm":100 }
+      }
+    },
+    {
+      "id":"double", "tool":"render", "gate":true, "after":["single"],
+      "args":{
+        "out":"double.webp", "size":"967x995", "t":3.924,
+        "live":{ "membrane.coverage":1, "membrane.thickness_mm":158,
+                 "membrane.clear_fraction":0.75, "membrane.underlap_m":3.8 }
+      }
+    },
+    {
+      "id":"lap", "tool":"render", "gate":true, "after":["double"],
+      "args":{
+        "out":"lap.webp", "size":"967x995", "t":3.924,
+        "live":{ "membrane.coverage":1, "membrane.thickness_mm":158 },
+        "sweep":{ "membrane.clear_fraction":[0,0.25,0.5,0.75,1], "membrane.underlap_m":[0,2.5,3.8,5.1,6.4] }
+      }
+    },
+    {
+      "id":"pad", "tool":"render", "gate":true, "after":["lap"],
+      "args":{
+        "out":"pad.webp", "size":"967x995", "t":3.924,
+        "live":{
+          "membrane.coverage":1, "membrane.thickness_mm":158, "membrane.clear_fraction":0.82,
+          "brow_gain":2.78, "rim_gain":0.18, "vermilion":0.69
+        },
+        "sweep":{ "membrane.underlap_m":[1.6,2.4,3.2,4,4.8], "pad_depth_m":[6.15,6.69,7.18,7.65] }
+      }
+    },
+    {
+      "id":"trail", "tool":"trail", "after":["pad"],
+      "args":{ "out":"trail.html", "title":"Salt Maw · Light under a double fold" }
+    }
+  ]
+}

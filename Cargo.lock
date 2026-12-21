@@ -547,6 +547,7 @@ dependencies = [
  "loft-check",
  "loft-ir",
  "loft-parse",
+ "serde",
  "serde_json",
 ]
 
@@ -624,6 +625,7 @@ dependencies = [
  "loft-check",
  "loft-emit",
  "loft-eval",
+ "loft-format",
  "loft-gltf",
  "loft-ir",
  "loft-parse",

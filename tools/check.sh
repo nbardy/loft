@@ -46,6 +46,29 @@ if failed:
 print(f"spec_cards: {len(cards)} cards within token budget")
 '
   uv run --script tools/check_loft_grammar.py
+  uv run --no-project python tools/wgsl_lint.py stdlib
+  local v2_paths=() p
+  shopt -s nullglob
+  for p in \
+    scenes/smoke_use_wgsl* \
+    scenes/smoke_fuse_dag* \
+    scenes/smoke_v2_ergonomics.loft \
+    scenes/smoke_fuse_post.loft \
+    corpus/seeds_v2 \
+    stdlib/post/stages_* \
+    stdlib/post/pipeline_fused.loft \
+    stdlib/engines/*_fused* \
+    stdlib/engines/*_stages* \
+    stdlib/lighting/xegtao* \
+    stdlib/lighting/gtao_v2* \
+    stdlib/lighting/froxel_resolve.wgsl \
+    stdlib/core/frame_uniform.wgsl; do
+    [[ -e "$p" ]] && v2_paths+=("$p")
+  done
+  shopt -u nullglob
+  if [[ ${#v2_paths[@]} -gt 0 ]]; then
+    uv run --no-project python tools/wgsl_lint.py --forbid-holes "${v2_paths[@]}"
+  fi
 }
 
 # Quick checks cover the workspace if a shared input changes. Otherwise check
