@@ -26,6 +26,20 @@ The eye, horn, hide and indigo have different highlight widths. The [hide shader
 
 The hide uses a view-dependent Fresnel term and roughness-dependent highlights. The kit uses separate artist-controlled gloss curves for leather, bronze and glaze. A fixed reflectance of 0.035 in the animal pass, a highlight cap and hand-placed light mean the result is not calibrated across materials. The eye glint and edge light can flatter one camera. At close range, several large creases run in parallel, and some wear sits on wood and armour without a clear source of rubbing. Test the same light sweep at fixed exposure on one buckle, one horn base and one piece of hide before adding more texture. Compare with the rim disabled, with print strength at zero, and at the intended viewing distance.
 
+### What the new scopes tell us
+
+The [display scopes](../../tools/loft_scopes.py) that came in with the cinema work put a number on the gap between the reference and the rider. In both pictures the bright end is almost the same. The reference has room between light and dark for a fold in a sleeve. Our profile jumps from a very dark forearm to pale sky.
+
+| Frame | Darkest tenth ends at | Median | Brightest tenth starts at | Pixels between 18 and 60 IRE |
+| --- | ---: | ---: | ---: | ---: |
+| [Stance reference](refs/07_standing_rider_tension.jpg) | 24.7 | 50.8 | 88.4 | 55.2% |
+| [Profile](rider.json) at the pull, 1152 × 480 | 7.2 | 74.9 | 88.2 | 9.3% |
+| Mounted wide, 1920 × 900 | 11.3 | 70.6 | 87.7 | 19.2% |
+
+These are whole-frame Rec. 709 display luma measurements in IRE after the print. The reference contains much more ground. Matching its histogram would sacrifice the sky. Hold the camera and exposure, turn the key, and look for the near cuff, cheek and loaded knee. If a side key loses the outline, try warm light reflected from the deck. Check that the rein stays readable.
+
+The [new grading module](../../stdlib/post/grade_aov.loft) takes separate direct, diffuse and glossy light, albedo, reflectance and geometry. The [rhino camera](colossal_rhino_studio.loft) currently writes combined HDR colour, visibility and depth. For a useful PBR test, expose the three light contributions before the print and verify their sum against the ordinary image. This would let us tell a hot bronze reflection from a painted rim. Adopting another print curve alone cannot make that distinction.
+
 ## What the other work buys this shot
 
 The [branch review](../../agent_notes/2026-12-21_branch_consolidation.md) separates three periods. At the split on 14 December, Stormwall already had a crowd and a ragdoll solver. The shared creature materials, directional finishes and browser depth support reached main while the animal was on its own branch. This integration brought the animal and commander together with the landing tests, gait studies and print controls. The mounted pose, two-rein solve, contact map and moving-leg handoff were built during the review.
@@ -80,6 +94,10 @@ In an earlier take the weapon could be about 65 mm inside the moving leg before 
 
 The first 53 minutes went mostly to identifying the split work, resolving overlapping histories, checking compatibility and recovering an interrupted checkout. The revised direction arrived at 04:28 UTC. The first mounted version was committed at 04:40. Its render waited 16 minutes 52 seconds for a slot. Seeing the hands, tail and trumpet together exposed problems that the separate portraits had hidden.
 
-One early comparison render waited 29 minutes 25 seconds. Jobs overlapped, so adding their wait times would overstate the elapsed time. The expensive mistake was learning about the silhouette late. The useful engineering was making the measurements and the camera agree. One of the first geometry checks exposed a line stretching by about 13 cm. The three-person test then revealed that the sword tip, the hand and the chest all deserve different responses.
+Through 07:05 UTC, the integration checkout had finished 16 GPU jobs in the shared scheduler, counting tests and failed runs and excluding cancellations. The median job queued for 22 minutes 44 seconds and held a slot for 22 seconds. These are separate medians, with overlapping waits and ongoing work in the checkout. They measure review latency. They cannot establish renderer throughput.
+
+I split the image questions into too many submissions. The expensive mistake was learning about the silhouette late. The useful engineering was making the measurements and the camera agree. One of the first geometry checks exposed a line stretching by about 13 cm. The three-person test then revealed that the sword tip, the hand and the chest all deserve different responses.
 
 Next time, start one matched wide, profile and landing as soon as the animal and commander are available. Use the wait to check anchors, the motion of the foot and reach. Keep wider integration and release verification in a separate batch. Spend the next image on a visible decision, such as whether someone actually leans farther when the line takes the load. The [camera graph](rider.json) fixes the starting views for that comparison.
+
+The [Metal recovery log](../../agent_notes/2026-12-21-metal-recoveries.md) explains why a nonblack frame can still contain a missing strip. A timed sheet also stopped on invalid timestamps. Keep the timing failure visible. Use the small untimed preview in the [scene guide](README.md) to inspect the composition, and stop on any device recovery. A full-resolution banded render still needs a controlled test on an isolated machine.

@@ -8,7 +8,22 @@ Start with the [mounted scene](standing_rider.loft). See the [shot review](SHOT_
 
 ## Reproduce the shot
 
-Run the [camera graph](rider.json) from the repository root. It saves a wide frame, a broadside view, a three-quarter portrait, six beats of one stride and three light directions in `out/fired_hearth/standing_rider/`.
+For a first look, use the same gesture and light as the profile, with a 512-pixel shadow map. This single-frame command uses the untimed renderer. On Apple silicon the current CLI checks the system GPU recovery count before it saves a still. Stop on a recovery and see the [render notes](../../agent_notes/2026-12-21-metal-recoveries.md).
+
+```sh
+mkdir -p out/fired_hearth/standing_rider
+tools/gpu_lock.sh --gpu-burst --gpu-util 35 --cpu-cores 1 --mem 1 \
+  target/lab/loft render scenes/fired_hearth/standing_rider.loft \
+  --size 576x240 --time 2.92 --set shadow_size=512 \
+  --set camera_radius=4.84 --set aim_y=7.416 --set aim_z=0.62 \
+  --set camera_height=-0.37 --set aim_x=0.09 --set key_angle=-1.76 \
+  --live pose_t=0.855 --live show_scale_infantry=0 --live samples=1 \
+  --live rein_load=1 --live sand_haze=1 --live air_density=1.69 \
+  --live print_strength=0.86 --live print_exposure=0.56 \
+  --out out/fired_hearth/standing_rider/profile_preview.webp
+```
+
+The larger [camera graph](rider.json) uses hardware timing. It saves a wide frame, a broadside view, a three-quarter portrait, six beats of one stride and three light directions in `out/fired_hearth/standing_rider/`.
 
 ```sh
 tools/gpu_lock.sh target/lab/loft-tools run scenes/fired_hearth/rider.json

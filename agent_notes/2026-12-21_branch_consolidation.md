@@ -46,6 +46,12 @@ The native suite exposed two order problems on the standalone compute path. An o
 
 The existing ragdoll solver accepted static contacts after a wake. A moving body could pass a posed figure without triggering the transition. `994d3692` adds optional interpolated colliders and `6ac70f8f` reads the same poses into the [mounted camera](../scenes/fired_hearth/first_rank_camera.loft). The first test exposed a delayed reaction at the weapon tip. `1f3ff5cd` fixed it. `3f549263` compares the two sets of tables and restores the same pose into both cameras. The [shot review](../scenes/fired_hearth/SHOT_REVIEW.md#what-happened-in-the-take) describes the limits of the test.
 
+## What arrived while the review was running
+
+- `b7ed4b4e` arrived through two cinema branches. The [display scopes](../tools/loft_scopes.py) now compare the full-size mounted wide, the profile and the supplied photograph in the [shot review](../scenes/fired_hearth/SHOT_REVIEW.md#what-the-new-scopes-tell-us). The separate light channels in [grade_aov](../stdlib/post/grade_aov.loft) still need a producer in the analytic camera.
+- `fe5e11bf` corrected the two fur examples whose capitalized controls failed the author grammar. `29ac0f19` connected Salt Maw’s two explicit sensor offsets. Both archived 15-shot plans now regenerate, including the centred final sample. All six earlier exposure error tables compare equal.
+- The first `--band-rows` implementation in `fd98b410` produced a damaged control during system-wide GPU resets. Main picked up `520b17f5` concurrently. It drains each band and rejects a still on a detected recovery. The [incident notes](2026-12-21-metal-recoveries.md) distinguish the small scissor test from a production render.
+
 ## How to verify the history
 
 Run these from the repository root. The first command names any currently outstanding references. The second checks the original inventory even if a branch later moves or disappears. It should print zero. The third checks for files lost from the original main.
