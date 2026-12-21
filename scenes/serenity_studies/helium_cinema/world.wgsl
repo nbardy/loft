@@ -44,10 +44,10 @@ fn environment(ray:CineRay,primary:bool)->vec3f {
     let nadirCurve=select(low*low,low*low*low,Lens[14].y<.5);
     let nadirSapphire=saturate(Lens[20].z);
     // Keep zenith deep vacuum blue-black; replace generic grey-green nadir fill with
-    // directional oceanic sapphire earthshine matching the iss-night planet below.
-    let zenithTint=mix(vec3f(.018,.03,.039),vec3f(.009,.018,.044),nadirSapphire);
+    // deep oceanic midnight-sapphire earthshine matching iss-night-helium below.
+    let zenithTint=mix(vec3f(.018,.03,.039),vec3f(.009,.017,.040),nadirSapphire);
     let zenithFill=zenithTint*Lens[14].x;
-    let nadirTint=mix(vec3f(.126,.158,.164),vec3f(.058,.168,.395),nadirSapphire);
+    let nadirTint=mix(vec3f(.126,.158,.164),vec3f(.050,.098,.225),nadirSapphire);
     let directional=mix(nadirCurve,pow(saturate(nadirDot*.58+.42),2.1),nadirSapphire);
     let nadirFill=nadirTint*Lens[14].y;
     return sky+mix(zenithFill,nadirFill,directional);
@@ -297,7 +297,11 @@ fn bounceCard(hit:CineVertex,a:Alloy,v:vec3f,u:vec2f,center:vec3f,normal:vec3f,
                        max(projected.x,projected.y),min(projected.x,projected.y));
     if coatStrength>0. {
         let coatF=coatStrength*(.04+.96*pow(1.-saturate(dot(a.normal,v)),5.));
-        rgb=rgb*(1.-coatF)+clearcoatDirect(a.normal,v,l,energy,coatStrength);
+        let baseCoatRough=select(.08,Lens[22].y,Lens[22].y>0.);
+        // Broaden clearcoat roughness by the bounce card's angular extent so large area
+        // cards (like planet earthshine) wrap as soft crescents instead of point-light glints.
+        let areaRough=clamp(sqrt(baseCoatRough*baseCoatRough+.35*dot(projected,projected)),baseCoatRough,.62);
+        rgb=rgb*(1.-coatF)+pbr_clearcoat_direct(a.normal,v,l,energy,coatStrength,areaRough);
     }
     if cineEnergy(rgb)<.00002 {return vec3f(0.);}
     let xy=(2.*u-1.)*size;
@@ -350,19 +354,19 @@ fn cineDirect(hit:CineVertex,v:vec3f,px:vec2u,index:u32,dim:u32,primary:bool)->C
     }
     if hangar {return light;}
     let amber=cineRandom(px,index,dim+4u);
-    // Directional cool sapphire earthshine bounce arcs from the iss-night planet below:
-    // aft arc cradles ventral belly & lower engine nacelles; forward arc cradles lower neck keel & bow.
+    // Directional deep oceanic-sapphire earthshine bounce arcs from iss-night-helium below:
+    // broad, velvety midnight-sapphire crescents wrap the belly, lower nacelles, and keel.
     if earthshine>0. && !hangar {
         let cardEdge=select(vec3f(1.,0.,0.),vec3f(0.,0.,1.),abs(planetAxis.x)>.8);
         let bounceScale=earthshine*select(.45,1.,primary);
-        let aftCenter=planetAxis*3.5+vec3f(0.,0.,-.72);
+        let aftCenter=planetAxis*4.2+vec3f(0.,0.,-.72);
         let aftNorm=normalize(vec3f(0.,0.,-.72)-aftCenter);
         light.sharp+=bounceCard(hit,a,v,vec2f(1.-uv.x,uv.y),aftCenter,aftNorm,cardEdge,
-                                vec2f(2.05,1.85),vec3f(.17,.48,1.22)*bounceScale,coatStrength);
-        let fwdCenter=planetAxis*3.6+vec3f(0.,0.,1.20);
+                                vec2f(2.55,2.25),vec3f(.13,.22,.54)*bounceScale,coatStrength);
+        let fwdCenter=planetAxis*4.3+vec3f(0.,0.,1.20);
         let fwdNorm=normalize(vec3f(0.,0.,1.20)-fwdCenter);
         light.sharp+=bounceCard(hit,a,v,1.-uv,fwdCenter,fwdNorm,cardEdge,
-                                vec2f(1.85,1.75),vec3f(.14,.42,1.12)*bounceScale,coatStrength);
+                                vec2f(2.40,2.15),vec3f(.11,.19,.47)*bounceScale,coatStrength);
     }
     // Pod burner warm amber rake along stub wings & lower nacelle undersides.
     let podColor=mix(vec3f(10.8,4.6,1.44),vec3f(12.8,4.75,1.08),saturate(driveBoost-1.));

@@ -22,13 +22,13 @@ const rig=require('../../orbital_burn/fitted-lens.js')()
 const here=__dirname, root=path.resolve(here,'../../..'), GEN=path.join(here,'gen'), BASE=path.resolve(here,'../baseline')
 const OUT=process.env.ENGINE_OUT||path.join(os.homedir(),'git/loft/out/serenity-studies/engine')
 const CACHE=path.join(OUT,'.cache')
-const LOFT=path.resolve(root,'target/lab/loft')
+const LOFT=process.env.LOFT||path.resolve(root,'target/lab/loft')
 const AGENT_BUILD=path.join(os.homedir(),'.local/bin/agent-build')
 const BATCH=Number(process.env.ENGINE_BATCH||60)
 const {sha,mkdir}=B
 
 // The study's picks: the shape and tubes the tube, clip and vent renders use. Change after looking.
-const PICK={shape:'thick-ring-mid',tubes:'ring-ports',vent:'ring-leak',waists:['waist-modest','waist-bold'],cinches:['ring-cinch-soft','ring-cinch-mid','ring-cinch-tight'],thickRings:['thick-ring-soft','thick-ring-mid','thick-ring-tight']}
+const PICK={shape:'thick-ring-hero',tubes:'ring-ports',vent:'ring-leak',waists:['waist-modest','waist-bold'],cinches:['ring-cinch-soft','ring-cinch-mid','ring-cinch-tight'],thickRings:['thick-ring-soft','thick-ring-mid','thick-ring-tight','thick-ring-hero']}
 // Round 1 picks, for the history section and its commands (tubes, clips).
 const ROUND1={shape:'throat-bold',tubes:'few-thick',top:['throat-bold','onion']}
 const FILM_TIMES=[1,3.9,5,6,7,10.25]
@@ -218,7 +218,7 @@ function flush(label='batch') {
     fs.writeFileSync(file,JSON.stringify(jobs))
     console.log(`${label}: ${jobs.length} renders`)
     const gpuArgs=process.env.ENGINE_GPU_BURST==='1'
-      ?['--gpu-burst','--mem','1','--max-wait','120','--max-minutes','5','engine ring-cinch renders','--','node',__filename,'--batch',file]
+      ?['--gpu-burst','--mem','1','--max-wait','120','--max-minutes','5','engine thick-ring renders','--','node',__filename,'--batch',file]
       :['--gpu-share','--mem','1','--max-wait','120','node',__filename,'--batch',file]
     execFileSync(AGENT_BUILD,gpuArgs,{stdio:'inherit'})
   }
@@ -232,7 +232,7 @@ function encodeClip(name,files,fps) {
   if(fs.existsSync(out)&&fs.existsSync(stamp)&&fs.readFileSync(stamp,'utf8')===key)return out
   const list=path.join(mkdir(CACHE),name+'.txt')
   fs.writeFileSync(list,files.map(f=>`file '${f}'\nduration ${1/fps}`).join('\n')+`\nfile '${files.at(-1)}'\n`)
-  execFileSync('ffmpeg',['-v','error','-y','-f','concat','-safe','0','-i',list,'-r','24','-c:v','libsvtav1','-preset','10','-crf','42','-pix_fmt','yuv420p',out],{env:{...process.env,SVT_LOG:'1'}})
+  execFileSync('ffmpeg',['-v','error','-y','-f','concat','-safe','0','-i',list,'-r','24','-c:v','libsvtav1','-preset','10','-crf',process.env.ENGINE_CRF||'42','-pix_fmt','yuv420p',out],{env:{...process.env,SVT_LOG:'1'}})
   fs.writeFileSync(stamp,key)
   return out
 }

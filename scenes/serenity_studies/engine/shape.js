@@ -31,6 +31,12 @@ const RING_ONLY=[1.00,1.08,1.33,1.43]
 // 100% of the big thick ring while leaving the aft cargo hull (t <= 0.758), the aft ribbed
 // barrel (t >= 1.12) and the classic Firefly bulb (bulb: 0) completely untouched.
 const THICK_RING=[.760,.776,1.014,1.12]
+// Sweet-spot hero taper: keeps the big thick ring (t .776..1.014) at constant radius,
+// then eases out to the exact aft anchor of the 32 straight radial ribs and chrome hoop
+// (t = 1.22). That drops max aft slope across the copper sight-glass spans (1.033..1.150)
+// from 53 deg to 34.6 deg so brass collars stay clean and unkinked while leaving the aft
+// cargo hull (<= .758), coupling collar (>= 1.22), and classic Firefly bulb untouched.
+const THICK_RING_HERO=[.760,.776,1.014,1.22]
 const SHAPES=[
   {name:'today', neck:'none', pull:0, bulb:0, peak:.5,
    line:'The film as it is: the bulb widest at the hull (r .433), the coupling ring r .46-.50 between body and bulb.'},
@@ -40,6 +46,8 @@ const SHAPES=[
    line:'Big thick butt-collar ring (t .776-1.014) tightened 15% (r .562 -> .480) into a crisp waist; ribbed neck and classic bulb untouched.'},
   {name:'thick-ring-tight', neck:'hull', span:THICK_RING, pull:.27, bulb:0, peak:.42,
    line:'Big thick butt-collar ring (t .776-1.014) tightened 21% (r .562 -> .445) into a bold tight waist; ribbed neck and classic bulb untouched.'},
+  {name:'thick-ring-hero', neck:'hull', span:THICK_RING_HERO, pull:.22, bulb:0, peak:.42,
+   line:'Big thick butt-collar ring (t .776-1.014) tightened 17% (r .562 -> .467) with smooth taper to the 1.22 rib hoop so the 8 copper sight-glass pipes stay clean and unkinked; classic Firefly bulb untouched.'},
   {name:'ring-cinch-soft', neck:'hull', span:RING_ONLY, pull:.07, bulb:0, peak:.42,
    line:'Classic Firefly bulb untouched (bulb 0%); ONLY the ribbed coupling ring pulled inward 7% cleanly.'},
   {name:'ring-cinch-mid', neck:'hull', span:RING_ONLY, pull:.11, bulb:0, peak:.42,

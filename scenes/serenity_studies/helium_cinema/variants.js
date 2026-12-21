@@ -48,23 +48,25 @@ const VARIANTS = [
   {
     name: 'helium-hero',
     label: 'Helium Cinema Hero (Tri-Tone IMAX)',
-    line: 'Razor-crisp 0.017 warm-ivory solar key + directional sapphire earthshine from iss-night below + molten amber drive-core/petal bounce + machined alloy separation + clean highlight rolloff.',
+    line: 'Razor-crisp 0.013 warm-ivory solar key + deep oceanic-sapphire earthshine from iss-night-helium below + molten amber drive-core/petal bounce + machined alloy separation + neutral highlight shoulder.',
     samples: 48,
     depth: 8,
     lens13: [1.88, 0.20, 0.01, 0.04],
-    lens14: [0.025, 0.30, 2.35, 0.46],
+    lens14: [0.032, 0.24, 2.35, 0.46],
     lens15: [1.0, 1.0, 0.0, 0.26],
     lens16: ADAPTIVE_48,
     lens17: [0.0, 0.0, 1.0, 0.0],
     lens20: [2.0, 0.013, 1.0, 2.60],
-    lens21: [1.80, 1.0, 1.0, 1.0],
-    lens22: [1.35, 0.048, 0.55, 0.0],
+    lens21: [0.85, 1.0, 1.0, 1.0],
+    lens22: [1.35, 0.048, 0.0, 0.0],
   },
 ]
 
 const CAMERAS = [
-  { name: 'Flight', title: 'Flight (10.25 s)', role: 'Hero orbital framing over iss-night planet & starlight-v4' },
-  { name: 'Neck',   title: 'Neck (49° grazing sun)', role: 'Close study of neck ribs, rivets, copper conduits, nameplate & clearcoat' },
+  { name: 'Flight',   title: 'Flight (10.25 s)', role: 'Hero orbital framing over iss-night-helium planet & starlight-v4' },
+  { name: 'Neck',     title: 'Neck (49° grazing sun)', role: 'Close study of neck ribs, rivets, copper conduits, nameplate & clearcoat' },
+  { name: 'Cover',    title: 'Cover (109° close hatch)', role: 'Macro study of hull enamel clearcoat, panel wear, latch hardware & oceanic earthshine wrap' },
+  { name: 'Registry', title: 'Registry (92° nameplate)', role: 'Hero SERENITY nameplate glow, clearcoat letters, weathered hull seams & warm bar bounce' },
 ]
 
 const DEFAULTS = {

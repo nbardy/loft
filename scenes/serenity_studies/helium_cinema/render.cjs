@@ -19,12 +19,12 @@ const picks = require('../baseline/picks.js')
 const stars = require('../stars/variants.js')
 const planets = require('../planet/variants.js')
 const sky = V.byName(stars, picks.find(p => p.row === 'sky').pick, 'sky')
-const planet = V.byName(planets, picks.find(p => p.row === 'planet').pick, 'planet')
+const planet = V.byName(planets, process.env.HELIUM_PLANET || 'iss-night-helium', 'planet')
 const rig = require('../../orbital_burn/fitted-lens.js')()
 const assets = require('../../orbital_burn/fitted-assets.cjs')
 const fittedTree = require('../../orbital_burn/fitted-tree.js')
 
-const OUT = process.env.HELIUM_CINEMA_OUT || '/Users/nicholasbardy/git/loft/out/serenity-studies/helium-challenge/cinema'
+const OUT = process.env.HELIUM_CINEMA_OUT || '/Users/nicholasbardy/git/loft/out/serenity-studies/helium-swarm/cinema-ship'
 const CACHE = path.join(OUT, '.cache')
 const GRAPH = 'scenes/serenity_studies/helium_cinema/cinema.loft'
 const LOFT = path.resolve(process.env.LOFT || '/Users/nicholasbardy/git/loft/target/lab/loft')
@@ -148,7 +148,7 @@ function packCinemaLens(cameraName, variant, time, size) {
   lens.set(variant.lens15, 60)
   lens.set(variant.lens16, 64)
   lens.set(variant.lens17, 68)
-  // Lens[18..19] reserved for shared starlight-v4 sky + iss-night planet!
+  // Lens[18..19] reserved for shared starlight-v4 sky + iss-night-helium planet (id 39).
   lens[72] = stars.indexOf(sky)
   lens[76] = planet.id
   // Lens[20..22] carry Helium Cinema look-dev controls (no collision!).

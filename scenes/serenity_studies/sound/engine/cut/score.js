@@ -88,16 +88,17 @@ function lufs(L, R, from, to) {
 
 // ---- The film's own stems, raw (before film.master), cached. page.js renders each and masters it; master is linear, so the
 // cut can master the sum once, in cut time. The master is applied per stem below only to solve the chamber gain as page.js does.
-function filmStems(replay, replayBytes) {
+function filmStems(replay, replayBytes, dogs = true) {
   const src = f => fs.readFileSync(path.join(STUDY, f))
-  const key = sha('raw-v1', src('film.js'), src('engines/common.js'), src('engines/fizz.js'), src('engines/original.js'),
+  const tag = dogs ? 'raw-v1' : 'raw-v2-nodogs'
+  const key = sha(tag, src('film.js'), src('engines/common.js'), src('engines/fizz.js'), src('engines/original.js'),
     fs.readFileSync(path.join(STUDY, '../../orbital_burn/preview.js')), fs.readFileSync(path.join(ROOT, 'stdlib/audio/spatial/propagation.js')), replayBytes).slice(0, 24)
   const file = path.join(CACHE, `raw-${key}.f32`), meta = path.join(CACHE, `raw-${key}.json`), FIVE = 5 * RATE
   const scene = film.prepare(replay)
   if (!fs.existsSync(file)) {
     const t0 = Date.now(), z = () => new Float32Array(LENGTH)
     const rest = {L: z(), R: z()}, fizz = {L: z(), R: z()}
-    film.renderRest(scene, rest.L, rest.R, true)
+    film.renderRest(scene, rest.L, rest.R, true, dogs)
     require(path.join(STUDY, 'engines/fizz.js'))(scene, fizz.L, fizz.R)
     const ex = film.bakeOriginal(replay)
     const all = new Float32Array(4 * LENGTH + 2 * FIVE)
@@ -193,7 +194,8 @@ function build(o) {
   const total = Math.round(pictureSeconds(picture) * RATE), spf = RATE / d.fps
   if (Math.abs(total - d.total * spf) > spf) throw Error(`the picture is ${total} samples long but the timeline's segments add up to ${d.total * spf}: more than one frame apart`)
   const replayBytes = fs.readFileSync(REPLAY), replay = JSON.parse(replayBytes)
-  const stems = filmStems(replay, replayBytes), FIVE = 5 * RATE, scale0 = stems.scale
+  const dogs = o.dogs ?? tl.dogs ?? false
+  const stems = filmStems(replay, replayBytes, dogs), FIVE = 5 * RATE, scale0 = stems.scale
   const chamber = readChamber(o.chamber ?? tl.chamber)
 
   // Chamber gain: page.js gainOf. Each stem through film.master in film time, 40 bisection steps in dB, so 0 to 5 s of
@@ -272,7 +274,7 @@ function build(o) {
   writeWav(wav, out.L, out.R)
   execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', picture, '-i', wav, '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k',
     '-movflags', '+faststart', mp4], {stdio: 'inherit'})
-  const report = {timeline: o.timeline, picture, wav, mp4, samples: total, seconds: total / RATE, chamber: chamber.file, chamber_gain_db: 20 * Math.log10(g),
+  const report = {timeline: o.timeline, picture, wav, mp4, samples: total, seconds: total / RATE, dogs, chamber: chamber.file, chamber_gain_db: 20 * Math.log10(g),
     scale0, launch_ref_film_s: launchRef.t, interior_stem: stem.file, interior_gain_db: tl.interior_gain_db, frozen: stem.frozen, peak: out.peak,
     opening_0_5_lufs: opening(out), insert_span_lufs: span(out), target_insert_lufs: opening(out) - tl.interior_below_opening_lu,
     segments: d.segs.map(s => ({name: s.name, start_s: s.start / d.fps, end_s: s.end / d.fps})), wall_s: (Date.now() - t0) / 1000}
@@ -292,6 +294,8 @@ if (require.main === module) {
     else if (k === '--out') o.out = path.resolve(a[++i])
     else if (k === '--solve') o.solve = true
     else if (k === '--calibrate') o.calibrate = true
+    else if (k === '--dogs') o.dogs = true
+    else if (k === '--no-dogs') o.dogs = false
     else throw Error(`unknown argument ${k}`)
   }
   build(o)
