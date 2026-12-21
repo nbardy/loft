@@ -89,7 +89,10 @@ const chapters=[
   [['forecut',12,'Under the near hook'],['forecut',24,'Three separate cuts'],['hindcut',13,'Look for the last cleft'],['hindcut',23,'The last pale points']], 'teeth',177],
  ['Skin','Let the folds disappear into the dark',
   'Look where the red disappears at the right. The first creases each have a twin just below. The next version lets short strokes break up the repetition. Go further and they begin to look like stitches. The last picture gives a few of the deep strokes back their length.',
-  [['topcoat',17,'The earlier print'],['turnpad',12,'Turn under the light'],['turnpad',14,'Too many stitches'],['saddlecrease',27,'A few short cuts']], 'tissue',181]
+  [['topcoat',17,'The earlier print'],['turnpad',12,'Turn under the light'],['turnpad',14,'Too many stitches'],['saddlecrease',27,'A few short cuts']], 'tissue',181],
+ ['Feeding','A thin third stream',
+  'Look out from inside the throat. Two broad wings of sand fill the picture, then a thin strip appears between them. Each of the three gaps in the mouth feeds a separate stream. The smallest carries about one tenth of the swallow.',
+  [['dailies1',15,'At the leading edge'],['dailies1',19,'Two wings of sand'],['dailies1',22,'A narrow strip at the foot'],['dailies1',29,'Above the bank again']], 'sand',185]
 ]
 const ordinal=i=>String(i+1).padStart(2,'0')
 function frame(set,i,caption){

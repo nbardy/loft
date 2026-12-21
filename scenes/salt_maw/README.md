@@ -8,6 +8,8 @@
 
 [A minute in the studio](progress.html) follows thirty pictures from the clay model to the current portrait. Press **Play** or use the arrow keys. Switch to **All artboards** for one key frame per plate. **Working tests** covers the smaller experiments. The browser address keeps the selected picture.
 
+[Follow the sand](flow.html) from any point on the bank through the sixteen metres measured inside the mouth. The first diagram shows the plan, the second the side view. **Save path CSV** samples the selected trajectory at least 120 times a second. Elevation is available from the entrance onward. The first and last samples of each stage use the actual crossing times. **All sources** shows the entire feeding area. The counters always include the full 780 m³.
+
 [Inside the lip](anatomy.html#cut=25) takes half-metre cuts through the quiet pose. Turn on **Find teeth** to see which enamel remains in view. Choose **Isolate cut** for just the tissue the plane has reached. The callipers measure between two points on the cut, including any intervening air. Their positions and the selected plane travel with **Copy view**. Print the page in landscape to keep one plate and the scale.
 
 For a single file to carry away, use [the offline edition](review.html). It holds the films, turning points, print selection, reduced artboards and test sheets, journal and direction. Use the arrow keys to follow a series and Shift with the arrows to move a chapter at a time. The offline edition is a snapshot. The local results trail below also shows the latest verified frame and capture count while a film is being made.

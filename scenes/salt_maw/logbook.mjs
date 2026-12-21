@@ -8,6 +8,7 @@ import {resolve} from 'node:path'
 import assert from 'node:assert/strict'
 import {cutting} from './cutting.mjs'
 import {book} from './book.mjs'
+import {packets} from './packets.mjs'
 const root=resolve(process.env.OUT||'out/sandworm_atlas')
 const at=p=>resolve(root,p)
 const read=p=>JSON.parse(readFileSync(at(p),'utf8'))
@@ -131,6 +132,10 @@ export function logbook(assets){
  }
  const reader=book(assets)
  if(reader)extra.push(reader)
+ if(existsSync(at('cinemaproof/packets.json'))&&films.some(f=>f.key==='draught')){
+    packets(films)
+    extra.push(link('flow.html'))
+ }
  const tour=text('progress.html')
  const stops=[...tour.matchAll(/^ \['(\w+)','/gm)].map(m=>m[1])
  assert.equal(new Set(stops).size,30)
@@ -152,6 +157,7 @@ export function logbook(assets){
  for(const p of ['trail.html','logbook.js','logbook.css','trail.mjs','portable.html','portable.mjs','cutting.html','cutting.mjs'])revision.update(text(p))
  if(extra.includes('anatomy.html'))for(const p of ['anatomy.html','anatomy/knife.js','anatomy/sections.js'])revision.update(readFileSync(at(p)))
  if(reader)revision.update(readFileSync(at(reader)))
+ if(extra.includes('flow.html'))revision.update(readFileSync(at('flow.html')))
  const version=revision.digest('hex').slice(0,16)
  const stamp='logbook-version.js'
  const prefix='window.logbookEdition='
