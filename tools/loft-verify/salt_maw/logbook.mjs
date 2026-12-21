@@ -31,7 +31,7 @@ function tags({number,group,set,title,caption}){
  return a
 }
 function journal(){
- const raw=text('RESEARCH.md')
+ const raw=text('../../../scenes/salt_maw/RESEARCH.md')
  return [...raw.matchAll(/^## (\d+) · (.+)$/gm)].map((m,i,a)=>[m[1],m[2],raw.slice(m.index+m[0].length,a[i+1]?.index).trim()])
 }
 const first=new Map(Object.entries({clay:1,combed:14,turnedge:13,hazebank:3,terra:8,aftersail0:6,beforegust0:17,oldorb:14,occluded:14,schism:8,presshead:37,lowfall:17,firstcut0:22,firstcut1:22,firstcut2:11,uneven:8,brighttooth0:24,brighttooth1:7,rush0:24,rush1:19,rush2:28,heatspot:20,knuckle:22,redvault:19}))

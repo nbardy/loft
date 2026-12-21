@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/../../.."
 board() {
   if [[ -s "${OUT:-out/sandworm_atlas}/boards/$2-$1.webp" && "${REPRINT:-0}" != 1 ]]; then return 0; fi
   if [[ "$1" == wall && -f "${OUT:-out/sandworm_atlas}/insets/manifest.json" ]]; then
-    node scenes/salt_maw/wall.mjs "$@"
+    node tools/loft-verify/salt_maw/wall.mjs "$@"
     return
   fi
   if [[ -f "${OUT:-out/sandworm_atlas}/$1/manifest.json" ]]; then
     if [[ "$1" == sectionproof ]]; then
-      node scenes/salt_maw/sections.mjs "$@"
+      node tools/loft-verify/salt_maw/sections.mjs "$@"
     elif [[ $# == 4 ]]; then
-      node scenes/salt_maw/spread.mjs "$@"
+      node tools/loft-verify/salt_maw/spread.mjs "$@"
     else
-      node scenes/salt_maw/board.mjs "$@"
+      node tools/loft-verify/salt_maw/board.mjs "$@"
     fi
   fi
 }

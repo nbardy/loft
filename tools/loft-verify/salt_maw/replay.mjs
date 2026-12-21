@@ -6,7 +6,7 @@ import {stage,settings} from './stages.mjs'
 const root=resolve(process.env.OUT||'out/sandworm_atlas')
 const [name,...args]=process.argv.slice(2)
 if(!name||!/^([a-z]+[a-z0-9_-]*)$/.test(name)||!args.length)
-   throw Error('Usage: node scenes/salt_maw/replay.mjs new-name 455.06 455.18 [stock=12] [size=832x468]')
+   throw Error('Usage: node tools/loft-verify/salt_maw/replay.mjs new-name 455.06 455.18 [stock=12] [size=832x468]')
 const plan=resolve(root,name+'.json')
 if(existsSync(plan)||existsSync(resolve(root,name)))throw Error('Choose a new name. Already present: '+name)
 const bytes=readFileSync(resolve(root,'catalog.js'),'utf8')
