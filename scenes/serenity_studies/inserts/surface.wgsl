@@ -271,33 +271,45 @@ fn bridgeLight(stock:Alloy,v:vec3f,p:vec3f,ao:f32,code:f32)->vec3f {
         a.rough=max(.46,a.rough);
     } else if code==152. || code==127. {
         // Chrome grab handles, switch stems, steel trim: crisp specular pinpoints.
-        a.rough=max(.09,a.rough*.72);
+        a.rough=max(.075,a.rough*.66);
+    } else if code==154. || code==119. {
+        // Burnished brass quadrant cheeks, LAUNCH plaque & copper wall conduits.
+        a.rough=clamp(a.rough*.78,.14,.38);
     } else if code==158. || code==159. || code==166. {
         // Wash's molded vinyl dinosaurs: glossy toy specular kick so they sing.
-        a.rough=clamp(a.rough*.74,.14,.36);
+        a.rough=clamp(a.rough*.68,.12,.32);
     }
 
     let side=select(-1.,1.,p.x>0.);
     let n=a.normal;
     let nv=sat(dot(n,v));
-    let sky=smoothstep(.30,.45,p.y);
+    let sky=smoothstep(.29,.45,p.y);
     let forward=smoothstep(1.74,2.06,p.z);
-    let gate=(.065+.88*sky)*(.42+.58*forward)*(1.-.68*smoothstep(.185,.315,abs(p.x)));
+    // Ease outer-console attenuation slightly so outboard rotary dial, side throttle
+    // levers & lower fluted deck cases breathe out of deep Prussian-blue shadows.
+    let gate=(.11+.86*sky)*(.46+.54*forward)*(1.-.50*smoothstep(.195,.325,abs(p.x)));
 
-    // Filmic chiaroscuro ambient bed: rich Prussian-blue shadow toe (never crushed #000).
-    let fill=mix(vec3f(.028,.037,.052),vec3f(.064,.084,.110),.5+.5*n.y);
-    var c=a.base*fill*(1.-.84*a.metal)*(.56+.44*forward);
+    // Filmic chiaroscuro ambient bed: rich Prussian-blue shadow toe (~8-10% lower-corner lift).
+    let fill=mix(vec3f(.044,.058,.082),vec3f(.078,.102,.136),.5+.5*n.y);
+    var c=a.base*fill*(1.-.80*a.metal)*(.66+.34*forward);
 
     // 1. Crisp cool orbital earthshine through the forward windscreen (hero rim/key).
-    c+=gate*metalLight(a,v,normalize(vec3f(.20,.38,1.)),vec3f(.72,1.62,2.85),.36);
+    c+=gate*metalLight(a,v,normalize(vec3f(.20,.38,1.)),vec3f(.74,1.64,2.88),.36);
     // Long grazing cyan-blue sill strip catching console bevels, trusses & chair tops.
-    c+=gate*metalStrip(a,v,normalize(vec3f(-.38,.22,.96)),vec3f(.26,.68,1.18),vec3f(1.,0.,0.),.72,.09);
-    // Crisp high-rim slicing the top shoulder rolls of both pilot seats, brow stencils & overhead rails.
-    let seatRim=smoothstep(.36,.49,p.y)*smoothstep(1.70,1.98,p.z);
-    c+=seatRim*metalLight(a,v,normalize(vec3f(-.08,.62,.78)),vec3f(.26,.54,.86),.32);
-    // Subtle earthshine graze along outer curved copper/brass wall conduits & brow arches.
-    let archPipe=smoothstep(.23,.31,abs(p.x))*smoothstep(.30,.50,p.y);
-    c+=archPipe*metalLight(a,v,normalize(vec3f(-side*.35,.48,.82)),vec3f(.34,.52,.78),.44);
+    c+=gate*metalStrip(a,v,normalize(vec3f(-.38,.22,.96)),vec3f(.28,.72,1.24),vec3f(1.,0.,0.),.72,.09);
+    // Crisp high-rim slicing the saddle-leather headrests, brow stencils & overhead chrome grab bars.
+    let seatRim=smoothstep(.36,.48,p.y)*smoothstep(1.70,1.89,p.z);
+    c+=seatRim*metalLight(a,v,normalize(vec3f(-.08,.62,.78)),vec3f(.28,.56,.90),.26);
+    // Focused razor earthshine glint on the overhead chrome grab bars & brow flange.
+    let barRim=smoothstep(.52,.60,p.y)*smoothstep(1.90,2.04,p.z);
+    c+=barRim*metalLight(a,v,normalize(vec3f(.08,.35,.93)),vec3f(.52,.86,1.26),.22);
+    // Subtle earthshine graze along outer curved copper/brass wall conduits, rotary dial & side throttles.
+    let archPipe=smoothstep(.205,.30,abs(p.x))*smoothstep(.28,.49,p.y);
+    c+=archPipe*metalLight(a,v,normalize(vec3f(-side*.32,.52,.80)),vec3f(.42,.64,.94),.46);
+    // Subtle cool lower-corner graze lifting the outboard rotary dial & side throttle levers.
+    let wingLow=smoothstep(.19,.29,abs(p.x))*(1.-smoothstep(.37,.44,p.y))*smoothstep(1.76,1.98,p.z);
+    c+=wingLow*metalLight(a,v,normalize(vec3f(-side*.22,.78,.58)),vec3f(.28,.44,.66),.62);
+    c+=wingLow*a.base*vec3f(.042,.058,.084)*(1.-.65*a.metal)*(.45+.55*sat(n.y));
 
     // 2. Whisper of warm golden city-light bounce rising from the night-side continent below.
     let cityGate=forward*smoothstep(.28,.40,p.y);
@@ -305,8 +317,8 @@ fn bridgeLight(stock:Alloy,v:vec3f,p:vec3f,ao:f32,code:f32)->vec3f {
 
     // 3. Restrained warm aft hatch rim (reveals warm tobacco leather grain without flattening).
     let backFade=1.-smoothstep(1.72,1.98,p.z);
-    c+=(.38+.62*backFade)*metalLight(a,v,normalize(vec3f(.62,.58,-.78)),vec3f(.22,.152,.102),.52);
-    c+=metalLight(a,v,normalize(vec3f(-.72,.44,-.52)),vec3f(.058,.105,.175),.58);
+    c+=(.40+.60*backFade)*metalLight(a,v,normalize(vec3f(.62,.58,-.78)),vec3f(.23,.158,.108),.52);
+    c+=metalLight(a,v,normalize(vec3f(-.72,.44,-.52)),vec3f(.072,.125,.202),.58);
 
     // 4. Intimate focused warm tungsten pools from the two gooseneck task lamps.
     let lamp=vec3f(side*.125,.430,1.948)-p;
@@ -317,9 +329,13 @@ fn bridgeLight(stock:Alloy,v:vec3f,p:vec3f,ao:f32,code:f32)->vec3f {
 
     // 5. Recessed cool blue aisle step lights & under-scope service strip glints.
     let below=vec3f(.049*side,.261,1.878)-p;
-    c+=cabinDisc(a,v,below,.034,normalize(vec3f(-side,.24,.2)),vec3f(.52,1.52,2.75));
+    c+=cabinDisc(a,v,below,.034,normalize(vec3f(-side,.24,.2)),vec3f(.58,1.62,2.92));
+    // Subtle forward Prussian-blue aisle floor bounce grazing the stacked dark cases under the deck.
+    let caseBounce=vec3f(0.,.285,1.912)-p;
+    let underDeck=(1.-smoothstep(.08,.16,abs(p.x)))*(1.-smoothstep(.33,.39,p.y))*smoothstep(1.90,2.04,p.z);
+    c+=underDeck*cabinDisc(a,v,caseBounce,.048,normalize(vec3f(0.,-.18,.98)),vec3f(.28,.54,.88));
     let footwell=vec3f(.049*side,.34,1.951)-p;
-    c+=cabinDisc(a,v,footwell,.015,vec3f(0.,-1.,0.),vec3f(1.45,3.40,4.85));
+    c+=cabinDisc(a,v,footwell,.015,vec3f(0.,-1.,0.),vec3f(1.50,3.48,4.95));
 
     // 6. Local practical bounce from the glowing console CRTs & vertical amber gauges.
     let crtPos=vec3f(side*.059,.368,1.972)-p;
@@ -328,30 +344,51 @@ fn bridgeLight(stock:Alloy,v:vec3f,p:vec3f,ao:f32,code:f32)->vec3f {
     let gaugePos=vec3f(side*.181,.411,2.005)-p;
     c+=cabinDisc(a,v,gaugePos,.016,normalize(vec3f(-side*.28,.16,-1.)),vec3f(1.42,.54,.14));
 
-    // 7. Supernatural cyan ghost bounce: from the hand palm & from the gathering toy glow.
+    // 7. Supernatural icy-cyan ghost bounce: hand palm, gathering toy glow & Beat 44 T-Rex flash.
     let palm=Lens[13].xyz-p;
     let handOn=Lens[12].w;
-    c+=handOn*cabinDisc(a,v,palm,.014,Lens[15].xyz,vec3f(.68,1.46,2.25));
-    // Soft omnidirectional cyan spill radiating off the wrist/hand onto the launch plinth & scope.
+    let palmDist=max(.008,length(palm));
+    let palmDir=palm/palmDist;
     let palmDist2=dot(palm,palm);
-    let palmSpill=handOn/(1.+palmDist2/(.0024))*smoothstep(-.35,.85,dot(n,normalize(palm+1.e-6)));
-    c+=a.base*vec3f(.22,.56,.90)*palmSpill*.78;
+    c+=handOn*cabinDisc(a,v,palm,.014,Lens[15].xyz,vec3f(.72,1.62,2.55));
+    // Soft omnidirectional icy-cyan spill radiating onto the dinosaurs, scope & launch plinth.
+    let palmSpill=handOn/(1.+palmDist2/(.0042))*smoothstep(-.35,.85,dot(n,palmDir));
+    c+=a.base*vec3f(.24,.64,1.02)*palmSpill*.72*(1.-.55*a.metal);
+    // Glossy icy-cyan specular kiss on brass quadrant cheeks & Wash's vinyl dinosaurs.
+    let handSpec=handOn/(1.+palmDist2/(.0055));
+    let isHeroProp=code==154. || code==119. || code==158. || code==159. || code==166. || code==127.;
+    let specGain=select(.42,1.15,isHeroProp);
+    c+=handSpec*specGain*metalLight(a,v,palmDir,vec3f(.44,.88,1.38),.36);
     // Gathering presence glow kissing the dinosaur shelf and brass quadrant cheeks.
     let toyCenter=vec3f(.061,.404,2.023);
     let toToys=toyCenter-p;
     let toyDist2=dot(toToys,toToys);
-    let toyGlow=Lens[12].x/(1.+toyDist2/(.00095));
-    c+=a.base*vec3f(.24,.58,.92)*toyGlow*(.28+.72*sat(dot(n,normalize(toToys+1.e-6))))*.78;
-
-    // 8. Dramatic sculptural vignette: deep falloff along chair backs, outer walls & deck.
-    if code==125. {
-        // Subtle nubuck/saddle-leather grazing sheen along curved shoulder rolls.
-        let velvet=pow(1.-nv,3.2)*(.25+.75*smoothstep(.28,.48,p.y));
-        c+=a.base*vec3f(.22,.32,.46)*velvet;
+    let toyDir=normalize(toToys+1.e-6);
+    let toyGlow=Lens[12].x/(1.+toyDist2/(.0016));
+    c+=a.base*vec3f(.24,.64,1.00)*toyGlow*(.28+.72*sat(dot(n,toyDir)))*.76;
+    c+=toyGlow*select(.18,.68,isHeroProp)*metalLight(a,v,toyDir,vec3f(.42,.86,1.34),.42);
+    // Beat 44 T-Rex ghost flash practical bounce onto neighbouring toys, mat & brass plinth.
+    let rexFlash=Lens[12].y;
+    if rexFlash>0. {
+        let toRex=vec3f(.0635,.3995,2.023)-p;
+        let rexDist2=dot(toRex,toRex);
+        let rexDir=normalize(toRex+1.e-6);
+        let rexAtt=rexFlash/(1.+rexDist2/(.0014));
+        c+=a.base*vec3f(.34,.78,1.18)*rexAtt*(.30+.70*sat(dot(n,rexDir)))*1.35;
+        c+=rexAtt*1.15*metalLight(a,v,rexDir,vec3f(.50,.92,1.42),.34);
     }
-    let bounce=.56+.44*smoothstep(.245,.52,p.y);
-    let wallFall=1.-.20*smoothstep(.21,.328,abs(p.x));
-    let occ=ao*mix(.38,1.,ao)*mix(.40,1.,a.occlusion);
+
+    // 8. Dramatic sculptural vignette with crisp saddle-leather headrest earthshine rim.
+    if code==125. {
+        // Warm tobacco leather grain preserved; razor-thin cool earthshine rim on headrest silhouette.
+        let headCrown=smoothstep(.42,.47,p.y);
+        let velvet=pow(1.-nv,3.6)*(.25+.75*smoothstep(.28,.48,p.y));
+        c+=a.base*vec3f(.16,.25,.38)*velvet;
+        c+=headCrown*pow(1.-nv,4.2)*vec3f(.11,.21,.36)*(.35+.65*sat(n.y));
+    }
+    let bounce=.68+.32*smoothstep(.245,.52,p.y);
+    let wallFall=1.-.12*smoothstep(.215,.328,abs(p.x));
+    let occ=ao*mix(.46,1.,ao)*mix(.48,1.,a.occlusion);
     return c*occ*bounce*wallFall;
 }
 
@@ -461,6 +498,12 @@ fn shade(i: Varying) -> vec4f {
             } else {
                 // Subtle bezel & aisle strips.
                 m*=.76*mix(.7,1.,hood);
+            }
+            // C1-smooth practical shoulder above 0.9: keeps warm amber glow rich with 0% red clipping.
+            let peak=max(m.r,max(m.g,m.b));
+            if peak>.9 {
+                let over=peak-.9;
+                m*=(.9+over/(1.+over*.85))/peak;
             }
         }
         return vec4f(select(signDark(m),m,badge),1.);
