@@ -24,6 +24,7 @@ fn stage_settings()->vec4f{return {{STAGE}}();}
 {{SUN}}
 {{NOISE}}
 {{UPPER}}
+{{SAILCLOTH}}
 fn sheet_distance(p:Node,n:vec3f,d:vec3f,bias:f32)->f32 {
     let start=p.pos.xyz-bias*n;
     let h=intersectMesh(start,d,.25*bias,10.,false);
@@ -43,6 +44,7 @@ fn sheet_distance(p:Node,n:vec3f,d:vec3f,bias:f32)->f32 {
     return h.t+bias*max(0.,-dot(n,d));
 }
 fn mean_colour(p:Node,land:bool)->vec3f {
+    if p.pos.w>=5. {return skiff_pigment(p.pos.w,p.uv);}
     if land {return mix(vec3f(.548,.265,.107),vec3f(.36,.143,.053),smoothstep(.06,2.4,-p.uv.z));}
     let maroon=mix(vec3f(.472,.112,.057),vec3f(.219,.047,.022),smoothstep(.5,11.,p.uv.z));
     if p.pos.w< -1.5 {
@@ -56,15 +58,20 @@ fn mean_colour(p:Node,land:bool)->vec3f {
 @compute @workgroup_size(64) fn expose_mesh(@builtin(global_invocation_id) id:vec3u){
     let ctl={{TRANSPORT}}();
     let i=id.x;
-    if ctl.x<=0. || i>=200322u {return;}
+    if ctl.x<=0. || i>=220826u {return;}
+    if i>=200322u && (i<209162u || Shell[i].pos.w==0.) {
+        VertexLamps[i]=VertexLamp(vec4f(0.),vec4f(0.),vec4f(0.),vec4f(0.));
+        Through[i]=vec4f(0.);
+        return;
+    }
     let c=chart_of(i);
     let p=Shell[i];
-    let ground=i>=150721u;
+    let ground=i>=150721u && i<200322u;
     let dx=Shell[relative_to(c,1,0)].pos.xyz-Shell[relative_to(c,-1,0)].pos.xyz;
     let dy=Shell[relative_to(c,0,1)].pos.xyz-Shell[relative_to(c,0,-1)].pos.xyz;
     let oriented=cross(dy,dx);
     let mag=length(oriented);
-    let eps=select(.004,.018,ground);
+    let eps=select(select(.004,.0017,i>=209162u),.018,ground);
     let n=oriented/max(mag,1.e-9);
     let colour=mean_colour(p,ground);
     let loc=vec4f(p.pos.xyz,select(0.,1.,ground));

@@ -8,7 +8,8 @@ const bytes=i=>readFileSync(resolve(root,jobs[i].args.out.replace('.webp','.bin'
 function floats(i,n){
  const b=bytes(i)
  const a=new Float32Array(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength))
- assert.equal(a.length,num*n)
+ assert.equal(a.length,(jobs[i].args.live.skiffs===undefined?num:220826)*n)
+ assert(a.subarray(num*n).every(v=>v===0),'Inactive survey rig emitted light')
  assert(a.every(Number.isFinite))
  return a
 }

@@ -41,7 +41,11 @@ fn margin_source(i:u32)->f32 {
 }
 @compute @workgroup_size(64) fn gather(@builtin(global_invocation_id) id:vec3u){
     let i=id.x;
-    if {{TRANSPORT}}().x<=0. || i>=200322u {return;}
+    if {{TRANSPORT}}().x<=0. || i>=220826u {return;}
+    if i>=200322u && VertexLamps[i].axis.w==0. {
+        SurfaceMap[i]=SurfaceLight(vec4f(0.),vec4f(0.),vec4f(0.),vec4f(0.),vec4f(0.),vec4f(0.));
+        return;
+    }
     let c=chart_of(i);
     let p=VertexLamps[i];
     var sky=vec4f(0);

@@ -2,6 +2,10 @@
 // tooth margins are free edges, including those touching another row.
 struct Chart { start:u32, stride:u32, x:i32, y:i32, height:i32 }
 fn chart_of(i:u32)->Chart {
+    if i>=209162u {
+        let j=i-209162u;
+        return Chart(209162u+81u*(j/81u),9u,i32(j%9u),i32((j/9u)%9u),8);
+    }
     if i<139057u {return Chart(0u,241u,i32(i%241u),i32(i/241u),576);}
     if i<150721u {
         let j=i-139057u;

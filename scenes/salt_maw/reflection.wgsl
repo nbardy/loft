@@ -5,7 +5,7 @@ fn reflected_hit(h:MeshHit,d:vec3f)->vec4f {
     let p=bitcast<vec3f>(a.xyz);
     let ab=bitcast<vec3f>(b.xyz)-p;
     let ac=bitcast<vec3f>(c.xyz)-p;
-    let land=select(0.,1.,a.w>=150721u);
+    let land=select(0.,1.,a.w>=150721u && a.w<200322u);
     if dot(cross(ac,ab),d)>=0. {return vec4f(0.,0.,0.,land);}
     let w=vec3f(1.-h.uv.x-h.uv.y,h.uv);
     let e=w.x*SurfaceMap[a.w].outgoing.rgb+w.y*SurfaceMap[b.w].outgoing.rgb+w.z*SurfaceMap[c.w].outgoing.rgb;

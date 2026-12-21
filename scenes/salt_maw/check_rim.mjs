@@ -7,13 +7,16 @@ const jobs=JSON.parse(readFileSync(resolve(dir,'manifest.json')))
 const file=i=>resolve(dir,jobs[i].args.out)
 const read=i=>readFileSync(file(i).replace('.png','.bin'))
 const png=i=>execFileSync('magick',['-limit','thread','1',file(i),'-depth','8','rgb:-'],{maxBuffer:4e6})
-const dim=200322
+// The later plates also have room for three survey rigs. This proof
+// is uncrewed, so the extra light storage must all be dark.
+const dim=jobs[0].args.live.skiffs===undefined?200322:220826
 const mixed=(a,b,t)=>a.map((x,k)=>x+(b[k]-x)*t)
 const norm=(a,b)=>Math.hypot(...a.map((x,k)=>x-b[k]))
 function check(i){
  const a=read(i),b=read(i+1)
  assert.equal(a.length,dim*64)
  assert.equal(b.length,dim*96)
+ assert(a.subarray(200322*64).every(x=>x===0)&&b.subarray(200322*96).every(x=>x===0))
  assert(b.equals(read(i+2)),'View-dependent edge illumination')
  const xyz=j=>[0,4,8].map(d=>a.readFloatLE(64*j+d))
  const value=j=>a.readFloatLE(64*j+44)

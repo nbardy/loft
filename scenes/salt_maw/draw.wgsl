@@ -51,6 +51,10 @@ fn addr(i:u32)->Address {
     let k=i/6u;
     let d=array(vec2u(0,0),vec2u(1,0),vec2u(0,1),vec2u(1,0),vec2u(1,1),vec2u(0,1))[i%6u];
     if k<138240u {return Address(0u,240u,576u,k%240u+d.x,k/240u+d.y);}
+    if k>=204800u {
+        let p=k-204800u;
+        return Address(209162u+81u*(p/64u),8u,8u,p%8u+d.x,(p/8u)%8u+d.y);
+    }
     if k>=196608u {
         let stream=k-196608u;
         return Address(200322u+1105u*(stream/1024u),16u,64u,stream%16u+d.x,(stream/16u)%64u+d.y);
@@ -64,6 +68,11 @@ fn addr(i:u32)->Address {
 }
 fn locate(a:Address)->u32 {return a.start+a.y*(a.nx+1u)+a.x;}
 fn hidden(a:Address)->bool{
+    if a.start>=209162u {
+        let ch=channel_id();
+        return Shell[a.start].pos.w==0. || (ch!=0. && ch!=80. && ch!=18. && !(ch>=20. && ch<23.));
+    }
+    if channel_id()==80. {return a.start>=200322u;}
     // A specimen in isolation can appear to float long after burial.
     // Keep the original clean turntable and a separate contact view.
     if channel_id()==19. {return a.start!=150721u;}
@@ -82,7 +91,7 @@ fn hidden(a:Address)->bool{
     if hidden(a) {return vec4f(2,2,2,1);}
     // A cutout casts a solid shadow before the fragment coverage mask.
     // The density integral now supplies that shadow along the sun ray.
-    if a.start>=200322u && cloud_settings().x>0. {return vec4f(2,2,2,1);}
+    if a.start>=200322u && a.start<209162u && cloud_settings().x>0. {return vec4f(2,2,2,1);}
     return key_clip(Shell[locate(a)].pos.xyz);
 }
 @fragment fn shadow(){}
@@ -94,8 +103,9 @@ fn hidden(a:Address)->bool{
     let j=locate(a);
     let pt=Shell[j];
     let stride=a.nx+1u;
-    let dxp=select(j+1u,select(j,j-a.nx+1u,a.start==0u || a.start>=200322u),a.x==a.nx);
-    let dxm=select(j-1u,select(j,j+a.nx-1u,a.start==0u || a.start>=200322u),a.x==0u);
+    let closed=a.start==0u || (a.start>=200322u && a.start<209162u);
+    let dxp=select(j+1u,select(j,j-a.nx+1u,closed),a.x==a.nx);
+    let dxm=select(j-1u,select(j,j+a.nx-1u,closed),a.x==0u);
     let dx=Shell[dxp].pos.xyz-Shell[dxm].pos.xyz;
     let dy=Shell[select(j+stride,j,a.y==a.ny)].pos.xyz-Shell[select(j-stride,j,a.y==0u)].pos.xyz;
     let tx=select(dx,vec3f(1,0,0),dot(dx,dx)<.00000001);

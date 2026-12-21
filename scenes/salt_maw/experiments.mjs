@@ -2323,3 +2323,30 @@ logTables('stratusproof',wide91,[
  ['Low',{...strata91,altitude:.032},3.924,'LayerLight'],
  ['Far',{...strata91,altitude:.471,stratus_m:916,stratus_width:53,stratus_shift:132.1},2.218,'LayerLight']
 ],'285x138')
+
+const sledge92={skiffs:1,skiff_x:-15.347,skiff_z:48.914,skiff_heading:3.021,skiff_mps:1.19,reef:1}
+const clouds92={stratus_m:273,stratus_width:291,stratus_tau:.128}
+const base92={...morning,...feeding,...clouds92,...sledge92,mount:4,mark_x:sledge92.skiff_x,mark_y:7.46,mark_z:sledge92.skiff_z,
+ height:6.88,focal_mm:43,eye_m:-1,tripod_m:-1,elevation:.195,yaw:.226,rise:0,pan:0}
+plan('dockside',[-1.2,-.44,.028,.739,1.484,2.491].flatMap(yaw=>[
+  ['Plan',{channel:80}],['Clay',{channel:18}],['Copper',{}],['Sun',{sun:yaw+.91,altitude:.446}],
+  ['Wind',{reef:.572,skiff_heading:2.53}]
+].map(([tag,extra])=>[tag+'   /   '+Math.round(57.296*yaw)+'°',{...base92,yaw,...extra},4])),'814x616')
+const cargo92=[[-18,48.86],[-12,51.7],[12,52.7],[-26,17],[-3,21],[30,14]]
+plan('raftscale',cargo92.flatMap(([skiff_x,skiff_z])=>[0,1,2,3].map(skiffs=>[
+  skiff_x+' m   /   '+skiffs,{...yard91,...sledge92,...clouds92,skiffs,skiff_x,skiff_z},3.924])),'842x881')
+const train92={...morning,...feeding,...sledge92,...clouds92,skiffs:3,skiff_mps:2.46,skiff_heading:3.108,skiff_spacing:9.8}
+plan('crests',[[-16.83,51.841],[-6.746,52.36],[4.87,50.94],[15,51],[-31,27],[11.389,25]].flatMap(([skiff_x,skiff_z])=>[1.19,1.866,2.957,3.915,5.073].map(t=>[
+ 'Easting '+skiff_x+'   /   '+t+' s',{...train92,...portrait,skiff_x,skiff_z,yaw:-.094,pan:-.061,rise:.086,height:70},t])),'937x538')
+plan('traverse',[-.54,-.314,.077,.374,.677].flatMap(yaw=>[1.437,2.814,3.912,5.419,7.023,8.063].map(t=>[
+ Math.round(yaw*57.3)+'°   /   '+t+' s',
+ {...train92,...dive90,...arch,skiff_x:-28,skiff_z:18.211,skiff_mps:2.67,skiff_heading:2.524,yaw,
+ height:63.1,focal_mm:42.06,mark_x:-7.,mark_y:21.33},t])),'931x507')
+logTables('fleetproof',base92,[
+ ['First',{skiffs:3},4,'Rigs Shell QuadBvh SurfaceMap'],
+ ['Alone',{skiffs:0},4,'Rigs Shell SurfaceMap'],
+ ['Second',{skiffs:2,skiff_heading:1.179},2.331,'Rigs Shell'],
+ ['Leeward',{skiffs:3,skiff_heading:-2.9,skiff_mps:3},6.144,'Rigs Shell'],
+ ['Home',{skiffs:3},4,'Rigs Shell'],
+ ['Single',{skiffs:1},4,'Rigs Shell']
+],'264x186')

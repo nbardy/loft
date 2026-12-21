@@ -142,7 +142,7 @@ fn glass() -> v4 { [focal_mm,camera_roll,pupil_x,pupil_y] }
 fn focus_plane() -> f { focus_scale }
 param sun: f = 0.25 in -3.2..3.2
 param altitude: f = 0.52 in -0.2..1.5
-param channel: f = 0 in 0..79
+param channel: f = 0 in 0..80
 fn valves() -> v4 { [jaw,reach,roll,notch] }
 fn build_form() -> v4 { [shoulder,spacing,bias,teeth] }
 fn lens() -> v4 { [yaw,elevation,height,closeup] }
@@ -184,6 +184,18 @@ fn country() -> v4 { [foredune,dune_shift,horizon,clarity_m] }
 param dune_ribs: f = 0 in 0..1.5
 param blowing_sand: f = 0 in 0..3
 fn sweep() -> v2 { [dune_ribs,blowing_sand] }
+
+# The lead position is registered to 4 s. Bearing is in radians from +X
+# towards +Z. The following hulls occupy a staggered line.
+param skiffs: f = 0 in 0..3
+param skiff_x: f = -14.9 in -67..67
+param skiff_z: f = 49.2 in -63..63
+param skiff_heading: f = 3.14 in -3.2..3.2
+param skiff_mps: f = 0 in 0..9
+param skiff_spacing: f = 8.7 in 6..28
+param reef: f = 1 in 0.31..1.16
+fn fleet() -> v4 { [skiffs,skiff_x,skiff_z,skiff_heading] }
+fn sled() -> v4 { [skiff_mps,skiff_spacing,reef,0] }
 
 # The phase of the head and the path through the vent can be edited
 # separately. Bow redistributes the turn. Bank tips it toward the lens.
@@ -452,7 +464,7 @@ param lamp_turn: f = 0 in -3.2..3.2
 param lamp_power: f = 1 in 0..4
 param lamp_grid: f = 3 in 0..5
 fn softboxes() -> v4 { [floor(cards+0.5),lamp_turn,lamp_power,lamp_grid] }
-fn diffuse_transport() -> f { select(transport,1.0,reflection+exit_dye+mineral_depth+rim_gain+brow_gain+vermilion+dust_path_m+pad_stops>0.0) }
+fn diffuse_transport() -> f { select(transport,1.0,reflection+exit_dye+mineral_depth+rim_gain+brow_gain+vermilion+dust_path_m+pad_stops+skiffs>0.0) }
 fn trace_options() -> v2 { [max(max(diffuse_transport(),trace_channel()-19.0),floor(cards+0.5)),sand] }
 fn transfer() -> v4 { [min(1.0,max(diffuse_transport(),trace_channel()-22.0)),rays,sun_disc,bounces] }
 param blush: f = 0 in 0..4
@@ -768,7 +780,7 @@ schedule Main {
       noise: "../../stdlib/noise/value3.wgsl",deposit: "deposit.wgsl",layer: capture_layer,weather: weather,stage: stage)
   }
   table(Grade,row: PrintRow,capacity: 35937)
-  table(Shell,row: Node,capacity: 209162)
+  table(Shell,row: Node,capacity: 220826)
   pass emulsion reads [FrameUniform] writes [Grade] {
     dispatch("lut.wgsl","bake_print",562,film: film,stock: "stock.wgsl")
   }
@@ -799,6 +811,13 @@ schedule Main {
   pass distend reads [FrameUniform,Girth,Correction] writes [Shell] {
     dispatch("distend.wgsl","distend",486,mode: mode)
   }
+  table(Rigs,row: Setting,capacity: 24)
+  pass runners reads [FrameUniform,Shell] writes [Rigs] {
+    dispatch("moor.wgsl","align_hull",1,bed: "ground_height.wgsl",fleet: fleet,sled: sled,weather: weather,stage: stage)
+  }
+  pass rigging reads [FrameUniform,Rigs] writes [Shell] {
+    dispatch("sledge.wgsl","rig",183,bed: "ground_height.wgsl",sled: sled)
+  }
   quad_bvh(Shell,"patches.wgsl",1024,trace_options)
   table(ViewFrame,row: Setting,capacity: 6)
   pass compose reads [FrameUniform,Shell,BurrowSpine,AirGrains,CrumbMotes] writes [ViewFrame] {
@@ -808,7 +827,7 @@ schedule Main {
       chart: "charts.wgsl",mark: tracker,glass: glass,focus: focus_plane,level: level_eye,bed: "ground_height.wgsl")
   }
   pass cast reads [FrameUniform,Shell,ViewFrame,FilmState] writes [SunMap] {
-    draw("draw.wgsl","sun_vertex","shadow",vertices: 1228800,cull: none,
+    draw("draw.wgsl","sun_vertex","shadow",vertices: 1284096,cull: none,
       gloss: gloss_map,canopy: canopy,dfg: "",brdf: "",reflected: "",mirror: "",
       silt: "",scute: "",cuticle: cuticle,mucosa: "",lining: lining,pleats: "",
       mineral: "",flux: "",socket: "",tooth_finish: tooth_finish,
@@ -844,10 +863,11 @@ schedule Main {
       plume: plume,outer: outer_box,grid: "voxel.wgsl",clouds: fog_settings,volume: "volume.wgsl")
   }
   panel_exchange(1920)
-  table(VertexLamps,row: VertexLamp,capacity: 200322)
-  table(Through,row: Setting,capacity: 200322)
+  table(VertexLamps,row: VertexLamp,capacity: 220826)
+  table(Through,row: Setting,capacity: 220826)
   pass catch_sun reads [FrameUniform,Shell,QuadBvh,HazeField,LayerLight] writes [VertexLamps,Through] {
-    dispatch("daylight.wgsl","expose_mesh",3131,dentition: dentition,transport: transfer,lighting: lighting,chart: "charts.wgsl",
+    dispatch("daylight.wgsl","expose_mesh",3451,dentition: dentition,transport: transfer,lighting: lighting,chart: "charts.wgsl",
+      sailcloth: "sailcloth.wgsl",
       upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,noise: "../../stdlib/noise/value3.wgsl",
       box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,
       trace: "../../stdlib/render/indexed_bvh.wgsl",basis: "../../stdlib/lighting/mesh_basis.wgsl",
@@ -855,7 +875,7 @@ schedule Main {
       score: "score.wgsl",sun: "sun.wgsl",
       plume: plume,outer: outer_box,grid: "voxel.wgsl",clouds: fog_settings,volume: "volume.wgsl")
   }
-  mesh_exchange(200322,canopy,transfer)
+  mesh_exchange(220826,canopy,transfer)
   table(SheetPoints,row: SheetPoint,capacity: 34560)
   pass load_lining reads [FrameUniform,Shell,VertexLamps,MeshFirst,MeshSecond] writes [SheetPoints] {
     dispatch("perfusion.wgsl","receive",540,stain: sheet_settings,lighting: lighting,score: "score.wgsl",
@@ -866,13 +886,14 @@ schedule Main {
   pass publish_light reads [FrameUniform,Panels,Irradiance,SheetPoints,SheetBlur] writes [LampRead] {
     dispatch("publish_light.wgsl","publish",570,stain: sheet_settings)
   }
-  table(SurfaceMap,row: SurfaceLight,capacity: 200322)
+  table(SurfaceMap,row: SurfaceLight,capacity: 220826)
   pass collect_light reads [FrameUniform,VertexLamps,Through,MeshFirst,MeshSecond,SheetBlur] writes [SurfaceMap] {
-    dispatch("gather.wgsl","gather",3131,transport: transfer,chart: "charts.wgsl",
+    dispatch("gather.wgsl","gather",3451,transport: transfer,chart: "charts.wgsl",
       lighting: lighting,stain: sheet_settings,finish: finish,margins: margins)
   }
   pass sculpt reads [FrameUniform,Shell,ViewFrame,FilmState,ContinuumBank,QuadBvh,HazeField,LampRead,SurfaceMap,SunMap] writes [Plate,Z] {
-    draw("draw.wgsl","camera_vertex","shade",vertices: 1228800,cull: none,
+    draw("draw.wgsl","camera_vertex","shade",vertices: 1284096,cull: none,
+      sailcloth: "sailcloth.wgsl",rig_light: "rig_light.wgsl",
       upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,
       gloss: gloss_map,canopy: canopy,dfg: "../../stdlib/materials/dfg_lut.wgsl",brdf: "../../stdlib/materials/openpbr.wgsl",
       reflected: "reflection.wgsl",mirror: "../../stdlib/lighting/reflect_mesh.wgsl",

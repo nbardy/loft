@@ -194,6 +194,8 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
     let stops=gate*min(settings.x,dot(ellipse,ellipse));
     return exp2(-stops*vec3f(1.,1.21,1.46));
 }
+{{SAILCLOTH}}
+{{RIG_LIGHT}}
 @fragment fn shade(f:Fragment)->@location(0) vec4f {
     let c=camera();
     let p=f.pos.xyz;
@@ -207,6 +209,11 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
     let dh=fwidth(f.uv.z);
     let drow=fwidth(f.row);
     let da=fwidth(f.uv.x);
+    if f.start>=209162u {return shade_skiff(f,p,n,view,fp);}
+    if channel_id()==80. {
+        let colour=select(vec3f(.28,.187,.143),vec3f(.116,.121,.156),f.start==150721u);
+        return vec4f(colour*(.53+.47*max(0.,dot(n,key()))),1);
+    }
     if channel_id()==69. {
         let offset=select(0.,f.uv.w,f.start==0u && f.row<257.);
         let muscle=select(vec3f(.158,.74,1.),vec3f(1.,.423,.092),offset>=0.);

@@ -26,7 +26,16 @@ fn quad_tile(i:u32,landscape:f32)->vec2u {
         let j=k%16u;
         return vec2u(139057u+81u*(k/16u)+2u*(decimate(j)+9u*decimate(j>>1u)),9u);
     }
-    if i<49152u || landscape<=0. {return vec2u(0);}
+    if landscape<=0. {return vec2u(0);}
+    if i<41472u {
+        // A separate group of sixteen tiles per chart. Empty boats
+        // must leave no face in the shadow or the reflection trees.
+        let j=i-39168u;
+        let start=209162u+81u*(j/16u);
+        if Shell[start].pos.w==0. {return vec2u(0);}
+        return vec2u(start+2u*(j%4u+9u*((j/4u)%4u)),9u);
+    }
+    if i<49152u {return vec2u(0);}
     let k=i-49152u;
     let y=decimate(k>>1u);
     if y>=96u {return vec2u(0);}
