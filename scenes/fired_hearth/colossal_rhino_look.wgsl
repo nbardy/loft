@@ -20,6 +20,7 @@ fn morning()->f32 {return select(0.,sandHaze(),inspectionMode()<.5);}
 fn lightSettings()->vec4f {return {{DAYLIGHT}}();}
 {{AIR}}
 {{FINISH}}
+{{SPRAY}}
 const normalView = {{NORMALS}}u == 1u;
 fn rayCount()->i32 {return i32({{RAYS}}());}
 fn worldDir(q:vec3f)->vec3f {return vec3f(q.z,q.y,-q.x);}

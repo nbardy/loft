@@ -8,6 +8,38 @@ param inspect_mode: f = 0.0 in 0.0..9.0
 pub fn inspection() -> f { inspect_mode }
 pub fn daylight() -> v4 { v4(key_gain,rim_gain,air_density,hide_gain) }
 
+# Red earth over the neutral hide. At full deposit the tint is
+# independent of the air, so the albedo view and the print agree.
+param ochre: f = 0.0 in 0.0..1.0
+
+# Grain holds two broad patches and the filtered grain below them.
+# Return the diffuse pigment and its absorption under a wet rim.
+pub fn hide_colour(grain: v3, layer: v2, marks: v4, dawn: f) -> v4 {
+  let leg = marks.x
+  let orbit = marks.y
+  let g = grain.z
+  let dirt = clamp(0.081 + 0.382 * leg + 0.223 * g, 0.0, 1.0)
+  let pale = mix([0.148, 0.152, 0.165], [0.268, 0.219, 0.17], dirt)
+  let cool = [0.178, 0.132, 0.111]
+  let warm = [0.379, 0.213, 0.129]
+  let blush = [0.265, 0.109, 0.061]
+  let clay = mix(cool, warm, smoothstep(0.27, 0.73, dirt + 0.38 * (g - 0.5)))
+  let base = mix(pale, mix(clay, blush, orbit * 0.49), dawn)
+  # The coat takes red dust first. The lip and lower limbs have
+  # picked up a paler layer underneath it. Keep the coarse pigment
+  # variation quieter than the broken islands of dry mud.
+  let spread = smoothstep(0.16, 0.84, grain.x + 0.18 * (grain.y - 0.5))
+  let red = mix([0.220, 0.132, 0.096], [0.318, 0.166, 0.106], spread)
+  let coat = mix(red, blush, 0.46 * orbit)
+  let powder = mix([0.373, 0.248, 0.175], [0.412, 0.202, 0.120], marks.z)
+  let earth = mix(coat, powder, max(0.91 * marks.z, 0.59 * marks.w))
+  let hide = mix(base, earth, ochre) * (0.49 + 0.879 * g + 0.136 * layer.y)
+  let chalk = [0.371, 0.323, 0.269] * (0.52 + g)
+  let dust = mix(chalk, chalk * [1.0, 0.79, 0.58], mix(dawn, 1.0, ochre))
+  let pigment = mix(hide, dust, layer.x * 0.731)
+  [pigment.x, pigment.y, pigment.z, mix(0.594, 0.112, ochre)]
+}
+
 # At grazing angles a single camera pixel can cover a metre of ground.
 # Allocate one strip to each camera ray, in vertical order. The third ray
 # has the greatest raster Y when the fourth is absent.

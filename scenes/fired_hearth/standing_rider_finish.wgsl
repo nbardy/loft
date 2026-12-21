@@ -31,6 +31,9 @@ fn dustHorizon(rd:vec3f,l:vec3f,density:f32)->vec3f {
 // the smooth chord only up to the opaque hit, leaving the forearm and
 // rein crisp against the luminous gap between the banks.
 fn driftingDust(source:vec3f,ro:vec3f,rd:vec3f,l:vec3f,t:f32,cfg:vec4f)->vec3f {
+    return sandBanks(source,ro,rd,l,t,cfg,1.);
+}
+fn sandBanks(source:vec3f,ro:vec3f,rd:vec3f,l:vec3f,t:f32,cfg:vec4f,rear:f32)->vec3f {
     let base=dustLight(source,ro,rd,l,t,cfg);
     let heat=sandHaze();
     if heat<.001 || min(ro.z,ro.z+t*rd.z)>-1.1 {return base;}
@@ -55,7 +58,7 @@ fn driftingDust(source:vec3f,ro:vec3f,rd:vec3f,l:vec3f,t:f32,cfg:vec4f)->vec3f {
         let depth=max(0.,.846-d2+.83*(haze-.96)+.235*(curl-.55));
         let span=sqrt(depth*inv);
         let path=max(0.,min(t,mid+span)-max(0.,mid-span));
-        let tau=.31*cfg.z*path*depth*(1.-smoothstep(1.17,1.62,d2));
+        let tau=select(1.,rear,i==1)*.31*cfg.z*path*depth*(1.-smoothstep(1.17,1.62,d2));
         let sunward=saturate(.44+.31*q.y+.22*dot(q,l)+.36*(curl-.52));
         let glow=mix(vec3f(.353,.129,.047),vec3f(1.71,.731,.247),sunward);
         let silver=vec3f(1.68,1.13,.59)*pow(light,4.)*sunward*exp(-.97*tau);

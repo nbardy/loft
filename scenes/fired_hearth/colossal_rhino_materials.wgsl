@@ -72,19 +72,16 @@ fn hideFinish(p:vec3f,n:vec3f,fp:f32,ao:f32,rich:f32)->Finish {
     let resolve=1.-smoothstep(.017,.071,fp);
     let slope=.605*rich*resolve*(t*dx+b*dy)/e;
     let detail=normalize(n-slope/max(1.,length(slope)/1.29));
-    let earthGrain=.481*grain3(1.39*x)+.316*grain3(6.11*x)
+    let lay=grain3(1.39*x);
+    let broken=grain3(6.11*x);
+    let earthGrain=.481*lay+.316*broken
         +.203*mix(.5,grain3(22.7*x),1.-smoothstep(.009,.035,fp));
     let eye=1.-smoothstep(.123,.707,length(x.xy-vec2f(-4.74,3.75)));
     let nose=1.-smoothstep(.24,.828,length(x.xy-vec2f(-6.16,3.036)));
-    let dirt=saturate(.081+.382*leg+.223*earthGrain);
-    var col=mix(vec3f(.148,.152,.165),vec3f(.268,.219,.17),dirt);
-    // Restore the red undercoat of the dawn shot. The studio and the
-    // material readouts retain the neutral Grassland hide.
-    let clay=mix(vec3f(.178,.132,.111),vec3f(.379,.213,.129),smoothstep(.27,.73,dirt+.38*(earthGrain-.5)));
-    col=mix(col,mix(clay,vec3f(.265,.109,.061),eye*.49),morning());
-    col*=.49+.879*earthGrain+.136*layer.w;
-    let chalk=vec3f(.371,.323,.269)*(.52+earthGrain);
-    col=mix(col,mix(chalk,chalk*vec3f(1.,.79,.58),morning()),layer.z*.731);
+    let lip=1.-smoothstep(.39,1.17,length(x.xy-vec2f(-5.96,3.04)));
+    let shin=(1.-smoothstep(2.38,3.17,x.y))*(1.-smoothstep(.94,1.69,min(abs(x.x+1.45),abs(x.x-4.23))));
+    let coat={{HIDE_COLOUR}}(vec3f(lay,broken,earthGrain),layer.zw,vec4f(leg,eye,lip,shin),morning());
+    var col=coat.rgb;
     var rub=0.;
     if inspectionMode()<3.5 {
         let nearest=harness(p,0.);
@@ -104,7 +101,7 @@ fn hideFinish(p:vec3f,n:vec3f,fp:f32,ao:f32,rich:f32)->Finish {
     col=mix(col,vec3f(.074,.043,.032)*(.77+.463*earthGrain),ear*.74);
     let wet=saturate(.404*eye+.612*nose+.32*rub);
     let damp=(1.-smoothstep(.061,.47,x.y+.155*(earthGrain-.5)))*leg;
-    col*=1.-.594*wet-.209*damp;
+    col*=1.-coat.w*wet-.209*damp;
     col*=clamp(1.-.847*rich*(1.-layer.y),.231,1.);
     let rough=clamp(.708+.119*layer.z+.066*(.5-earthGrain)-.253*wet-.17*damp,.404,.944);
     let variance=.057*(1.-resolve*resolve)+.024*smoothstep(.003,.017,fp);

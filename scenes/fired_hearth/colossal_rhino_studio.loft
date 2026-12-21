@@ -1,6 +1,6 @@
 use self::first_rank_sim::{clock_time}
 use self::colossal_rhino_procession::{procession}
-use self::colossal_rhino_materials::{daylight,inspection,soil_offset}
+use self::colossal_rhino_materials::{daylight,inspection,soil_offset,hide_colour}
 use self::colossal_rhino_head::{expression}
 use self::colossal_rhino_body::{proportions,stride,advance,conformation,resting_cheek,head_action}
 use self::colossal_rhino_deck::{mount_origin,rig_shape,saddle}
@@ -23,6 +23,10 @@ param sand_haze: f = 0.88 in 0.0..1.0
 fn atmosphere() -> f { sand_haze }
 
 pub schedule turnaround(shape,deck,gait,rig_shape,expression,daylight,procession,inspection,mounted=false,engaged=false,..actors) {
+  expose(shape,deck,gait,rig_shape,expression,daylight,procession,inspection,mounted,engaged,false,actors)
+}
+
+schedule expose(shape,deck,gait,rig_shape,expression,daylight,procession,inspection,mounted,engaged,wind,..actors) {
   pass cast_hide reads [FrameUniform,actors] writes [ShadowMap] {
     draw("colossal_rhino_cast.wgsl","lightScreen","castLight",vertices: 3,cull: none,
       inspection: inspection,
@@ -43,6 +47,16 @@ pub schedule turnaround(shape,deck,gait,rig_shape,expression,daylight,procession
       noise_src: "../../stdlib/noise/value3.wgsl",dermis: "../../stdlib/materials/stretching_dermis.wgsl",
       engine: "../../stdlib/engines/creature_shadow.wgsl")
   }
+  # The wake is an optional camera resource. It never enters the light
+  # field or the recorded collision schedule.
+  build if wind {
+    develop(shape,deck,gait,rig_shape,expression,daylight,procession,inspection,mounted,engaged,true,HazeField,WindTunnel)
+  } else {
+    develop(shape,deck,gait,rig_shape,expression,daylight,procession,inspection,mounted,engaged,false,actors)
+  }
+}
+
+schedule develop(shape,deck,gait,rig_shape,expression,daylight,procession,inspection,mounted,engaged,wind,..actors) {
   pass sculpt reads [FrameUniform,ShadowMap,actors] writes [ColorHdr, Vis64, DepthBuf] {
     draw("colossal_rhino_look.wgsl","screen","trace_hide",vertices: 3,cull: none,blend: opaque,
       ridden: if mounted { 1 } else { 0 },field: if mounted { "mountedField" } else { "rhinoField" },
@@ -59,14 +73,16 @@ pub schedule turnaround(shape,deck,gait,rig_shape,expression,daylight,procession
       saddle: saddle, horn_band: horn_band, anchor: head_anchor, hook: head_hook,
       line: if mounted { pulling_line } else { "" },
       pleats: "../../stdlib/sdf/dermal_pleat.wgsl",shape: shape,deck: deck,body: "lib/colossal_rhino.wgsl",rig: "lib/organic_rig.wgsl",
-      wear: brow_wear, keep: bl_nyquist_keep, soil_offset: soil_offset, rays: rays,inspection: inspection,daylight: daylight,air: "colossal_rhino_air.wgsl",finish: "colossal_rhino_materials.wgsl",
+      wear: brow_wear, keep: bl_nyquist_keep, soil_offset: soil_offset, hide_colour: hide_colour, rays: rays,inspection: inspection,daylight: daylight,air: "colossal_rhino_air.wgsl",finish: "colossal_rhino_materials.wgsl",
       silt: "../../stdlib/materials/dry_dermis.wgsl",noise_src: "../../stdlib/noise/value3.wgsl",
       dermis: "../../stdlib/materials/stretching_dermis.wgsl",
       coat: if mounted { "standing_rider_finish.wgsl" } else { "" },
       kit: if mounted { "../../stdlib/materials/hearth_kit.wgsl" } else { "" },
       fur: if mounted { "../../stdlib/materials/lion_fur.wgsl" } else { "" },
       groom: if mounted { "lib/lion_groom.wgsl" } else { "" },
-      air_fn: if mounted { "driftingDust" } else { "dustLight" },
+      spray: if wind { "trailing_dust.wgsl" } else { "" },
+      wake_sample: if wind { "../salt_maw/wake_sample.wgsl" } else { "" },
+      air_fn: if wind { "billowingDust" } else if mounted { "driftingDust" } else { "dustLight" },
       sky_fn: if mounted { "dustHorizon" } else { "distantPlain" },
       finish_fn: if mounted { "rideSurface" } else { "rhinoSurface" },
       normals: if aov == normal { 1 } else { 0 },
@@ -107,7 +123,7 @@ pub build fn rider_bounds() {
   emit Extent(at:[1.51,8.97,-4.92]@World)
   emit Extent(at:[-1.51,8.97,3.52]@World)
 }
-pub schedule photograph(angle,mounted=false,shadow_size=2048,present=creature_present,engaged=false) {
+pub schedule photograph(angle,mounted=false,shadow_size=2048,present=creature_present,engaged=false,wind=false) {
   cull_indirect(Core)
   render_bundle(Vis64) { draw_indirect(Core) }
   find_shadow_map(Core,Extent,size: shadow_size)
@@ -117,7 +133,7 @@ pub schedule photograph(angle,mounted=false,shadow_size=2048,present=creature_pr
   build if engaged {
     turnaround(proportions,mount_origin,stride,rig_shape,expression,daylight,procession,inspection,mounted,true,RagdollNodes)
   } else {
-    turnaround(proportions,mount_origin,stride,rig_shape,expression,daylight,procession,inspection,mounted)
+    expose(proportions,mount_origin,stride,rig_shape,expression,daylight,procession,inspection,mounted,false,wind)
   }
   gtao_gi(0.72,0.69,0.25,neighbor_weight: 0.23)
   present(1.0)

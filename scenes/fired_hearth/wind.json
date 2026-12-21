@@ -1,0 +1,71 @@
+{
+  "scene": "scenes/fired_hearth/rider_wake.loft",
+  "out_dir": "out/fired_hearth/rider_wake",
+  "steps": [
+    { "id": "bank", "tool": "render", "args": {
+      "size": "1152x540",
+      "t": 2.715,
+      "set": {"camera_radius": 16.88, "aim_y": 4.43, "aim_z": 1.29, "camera_height": -2.78, "aim_x": 0, "key_angle": -1.81, "shadow_size": 1536},
+      "live": {"pose_t": 0.855, "show_scale_infantry": 1, "samples": 4, "rein_load": 1, "sand_haze": 1, "air_density": 1.72, "print_strength": 0.86, "print_exposure": 0.575, "ochre": 1, "wind_model": 1, "wind_depth": 0.0, "wind_fray": 0.0},
+      "out": "bank.webp"
+    }},
+    { "id": "wake", "tool": "render", "args": {
+      "size": "1152x540",
+      "t": 2.715,
+      "set": {"camera_radius": 16.88, "aim_y": 4.43, "aim_z": 1.29, "camera_height": -2.78, "aim_x": 0, "key_angle": -1.81, "shadow_size": 1536},
+      "live": {"pose_t": 0.855, "show_scale_infantry": 1, "samples": 4, "rein_load": 1, "sand_haze": 1, "air_density": 1.72, "print_strength": 0.86, "print_exposure": 0.575, "ochre": 1, "wind_model": 4, "wind_depth": 1.0, "wind_fray": 0.0},
+      "out": "wake.webp"
+    }},
+    { "id": "models", "tool": "render", "args": {
+      "size": "896x420",
+      "t": 2.715,
+      "set": {"camera_radius": 16.88, "aim_y": 4.43, "aim_z": 1.29, "camera_height": -2.78, "aim_x": 0, "key_angle": -1.81, "shadow_size": 512},
+      "live": {"pose_t": 0.855, "show_scale_infantry": 1, "samples": 1, "rein_load": 1, "sand_haze": 1, "air_density": 1.72, "print_strength": 0.86, "print_exposure": 0.575, "ochre": 1, "wind_model": 4, "wind_depth": 1.0, "wind_fray": 0.0},
+      "cols": 2,
+      "sheet": [{"label": "Strands", "live": {"wind_model": 1}}, {"label": "Rolls", "live": {"wind_model": 2}}, {"label": "Pockets", "live": {"wind_model": 3}}, {"label": "Combined", "live": {"wind_model": 4}}],
+      "out": "models.webp"
+    }},
+    { "id": "gather", "tool": "render", "args": {
+      "size": "768x360",
+      "t": 2.715,
+      "set": {"camera_radius": 16.88, "aim_y": 4.43, "aim_z": -1.2297, "camera_height": -2.78, "aim_x": 0, "key_angle": -1.81, "shadow_size": 512},
+      "live": {"pose_t": 0.0, "show_scale_infantry": 1, "samples": 1, "rein_load": 1, "sand_haze": 1, "air_density": 1.72, "print_strength": 0.86, "print_exposure": 0.575, "ochre": 1, "wind_model": 4, "wind_depth": 1.0, "wind_fray": 0.0, "stride_length": 4.4},
+      "out": "gather.webp"
+    }},
+    { "id": "reach", "tool": "render", "args": {
+      "size": "768x360",
+      "t": 2.715,
+      "set": {"camera_radius": 16.88, "aim_y": 4.43, "aim_z": -0.1297, "camera_height": -2.78, "aim_x": 0, "key_angle": -1.81, "shadow_size": 512},
+      "live": {"pose_t": 0.25, "show_scale_infantry": 1, "samples": 1, "rein_load": 1, "sand_haze": 1, "air_density": 1.72, "print_strength": 0.86, "print_exposure": 0.575, "ochre": 1, "wind_model": 4, "wind_depth": 1.0, "wind_fray": 0.0, "stride_length": 4.4},
+      "out": "reach.webp"
+    }},
+    { "id": "left", "tool": "render", "args": {
+      "size": "768x360",
+      "t": 2.715,
+      "set": {"camera_radius": 16.88, "aim_y": 4.43, "aim_z": 0.9703, "camera_height": -2.78, "aim_x": 0, "key_angle": -1.81, "shadow_size": 512},
+      "live": {"pose_t": 0.5, "show_scale_infantry": 1, "samples": 1, "rein_load": 1, "sand_haze": 1, "air_density": 1.72, "print_strength": 0.86, "print_exposure": 0.575, "ochre": 1, "wind_model": 4, "wind_depth": 1.0, "wind_fray": 0.0, "stride_length": 4.4},
+      "out": "left.webp"
+    }},
+    { "id": "plant", "tool": "render", "args": {
+      "size": "768x360",
+      "t": 2.715,
+      "set": {"camera_radius": 16.88, "aim_y": 4.43, "aim_z": 2.2536333, "camera_height": -2.78, "aim_x": 0, "key_angle": -1.81, "shadow_size": 512},
+      "live": {"pose_t": 0.79166667, "show_scale_infantry": 1, "samples": 1, "rein_load": 1, "sand_haze": 1, "air_density": 1.72, "print_strength": 0.86, "print_exposure": 0.575, "ochre": 1, "wind_model": 4, "wind_depth": 1.0, "wind_fray": 0.0, "stride_length": 4.4},
+      "out": "plant.webp"
+    }},
+    { "id": "land", "tool": "render", "args": {
+      "size": "768x360",
+      "t": 2.715,
+      "set": {"camera_radius": 16.88, "aim_y": 4.43, "aim_z": 3.1703, "camera_height": -2.78, "aim_x": 0, "key_angle": -1.81, "shadow_size": 512},
+      "live": {"pose_t": 1.0, "show_scale_infantry": 1, "samples": 1, "rein_load": 1, "sand_haze": 1, "air_density": 1.72, "print_strength": 0.86, "print_exposure": 0.575, "ochre": 1, "wind_model": 4, "wind_depth": 1.0, "wind_fray": 0.0, "stride_length": 4.4},
+      "out": "land.webp"
+    }},
+    { "id": "fray", "tool": "render", "args": {
+      "size": "896x420",
+      "t": 2.715,
+      "set": {"camera_radius": 16.88, "aim_y": 4.43, "aim_z": 1.29, "camera_height": -2.78, "aim_x": 0, "key_angle": -1.81, "shadow_size": 512},
+      "live": {"pose_t": 0.855, "show_scale_infantry": 1, "samples": 1, "rein_load": 1, "sand_haze": 1, "air_density": 1.72, "print_strength": 0.86, "print_exposure": 0.575, "ochre": 1, "wind_model": 4, "wind_depth": 1.0, "wind_fray": 0.76},
+      "out": "fray.webp"
+    }}
+  ]
+}

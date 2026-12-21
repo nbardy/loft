@@ -1,0 +1,43 @@
+# Dust rises from the passing hind feet. Keep the camera orbit out of
+# the clock. A still and a tracked view of one plant use the same wake.
+use self::colossal_rhino_body::{advance,proportions}
+use wgsl "heel_wake.wgsl" as powder
+use wgsl "../salt_maw/aerosol.wgsl" as lofted
+
+# Fibre, roll, pockets, combined. Depth scales extinction at the camera.
+param wind_model: f = 4.0 in 1.0..4.0
+param wind_depth: f = 1.0 in 0.0..3.0
+param wind_start: f = 1.6 in 0.0..30.0
+
+# Break up the edge in the coordinates of the moving sheet.
+param wind_fray: f = 0.0 in 0.0..1.0
+fn breakup() -> f = wind_fray
+# The third channel goes to the camera. The gait supplies time here.
+fn inlet() -> v4 = [wind_model, select(0.0, 1.12, wind_depth > 0.0), wind_depth, 0.81]
+fn release() -> v4 {
+  let stride = advance()
+  let period = sqrt(stride / 1.94)
+  let phase = proportions().x
+  # The wake moves at 1.4 field units per second. Each unit extends
+  # 1.37 m along the track. Air moves at 1.1 m/s after the foot leaves.
+  let pitch = (stride + 1.1 * period) / 1.37
+  [wind_start + phase * pitch / 1.4, phase, pitch, 0.0]
+}
+
+struct Inlet { data: v4 }
+struct Scatter { direct: u, sky: u }
+
+pub schedule lift_sand(clock=release) {
+  table(WindTunnel,row: Inlet,capacity: 3)
+  # Keep Salt Maw's field layout. Its sampler starts at word pair 983041.
+  table(HazeField,row: Scatter,capacity: 4259841)
+  pass gust reads [FrameUniform] writes [WindTunnel] {
+    dispatch("../salt_maw/wake_controls.wgsl","set_inlet",1,flow: inlet,view: clock,fray: breakup)
+  }
+  pass thrown reads [FrameUniform,WindTunnel] writes [HazeField] {
+    dispatch(powder::crosswind,320)
+  }
+  pass skylit reads [FrameUniform,WindTunnel] writes [HazeField] {
+    dispatch(lofted::skylight,320)
+  }
+}
