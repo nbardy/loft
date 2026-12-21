@@ -50,3 +50,10 @@ if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
     rushes('sight',takes,6,6)
   }
 }
+const cues=[[.11,.19,3.07,29,.266],[-.54,.421,2.268,37,-.184],[.623,-.225,2.652,31,.333]]
+export const enamel=(id,i)=>{
+   const [yaw,elevation,height,focal_mm,camera_roll]=cues[i]
+   return (t,u)=>({mount:2,mark_x:4.26,mark_y:4.34,mark_z:id,pan:0,rise:.046,
+    height:height*(1.038-.132*u),focal_mm,camera_roll,eye_m:-1,tripod_m:-1,
+    yaw:yaw-.092+.137*u,elevation:elevation+.062-.087*u,exposure:[1.77,2.18,2.455][i]})
+}

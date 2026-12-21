@@ -1,3 +1,4 @@
+import {logbook} from './logbook.mjs'
 // A short route through the contact sheets. Every frame carries its
 // actual shot settings, the source board and the decision made there.
 import {readFileSync,writeFileSync} from 'node:fs'
@@ -37,7 +38,19 @@ const chapters=[
   [['raftscale',4,'Open crest'],['raftscale',5,'A traveller'],['raftscale',7,'Three interrupted shapes']], 'archive',105],
  ['Release','Let the face emerge first',
   'A band of grit still crosses the throat after the first shower falls. It travelled up on the wet neck. Keep the same throw and let that load slide away early. Follow the shoulder in the last pair. It can carry a bigger shower at the start and still give the mouth back to the light.',
-  [['lowfall',5,'A coat carried too high'],['lowfall',17,'Slipping free'],['clearfall',7,'The first burst'],['clearfall',11,'The same throw at the crest']], 'sand',119]
+  [['lowfall',5,'A coat carried too high'],['lowfall',17,'Slipping free'],['clearfall',7,'The first burst'],['clearfall',11,'The same throw at the crest']], 'sand',119],
+ ['Air','Bring the dust down to the dunes',
+  'The dark curve was losing weight where it joined the ground. Thin the dust in front of the body. Then concentrate it low enough to soften the far ridge. The shadow reaches the dune while the distant banks still dissolve in the heat.',
+  [['lowhaze',21,'Dust across the face'],['lowhaze',2,'Clear air at the foot'],['hazebank',3,'Mist back along the horizon']], 'print',137],
+ ['Lip','Find the dark side of the hook',
+  'A sliver of the far wall catches the eye just above the hook. A smaller scoop gets rid of it at the cost of a paper-thin lip. Turning the whole head a few degrees lets the near edge cover it while the lip keeps its thickness.',
+  [['cupedge',2,'A thin paddle'],['turnedge',13,'More of the roll'],['combed',14,'A shallower crease']], 'tissue',139],
+ ['Light','Put the sun behind the bend',
+  'A circle of light came through the animal. At the first intersection with the mantle the ray has already reached a solid surface. It can still gather light from dust along the way. The bright disk belongs only in the unobstructed sky.',
+  [['oldorb',14,'Light on the wrong side'],['occluded',14,'The same moment after correction']], 'archive',142],
+ ['Camera','Stay with the traveller',
+  'See the rope slide past the goggles. A plume of sand has just appeared in the corner of the picture. At the end the last bend vanishes into the haze and the sail is still climbing. Two movements in opposite directions make the scale of the animal visible one last time.',
+  [['beforegust0',17,'First sign of the wake'],['aftersail0',6,'The dark curve and the bright ridge'],['aftersail0',11,'After the dive']], 'motion',145]
 ]
 const ordinal=i=>String(i+1).padStart(2,'0')
 function frame(set,i,caption){
@@ -46,6 +59,7 @@ function frame(set,i,caption){
  return {image:set+'/'+out,caption,plate:'boards/'+no+'-'+set+'.webp',title,no,live,size,t,label}
 }
 export function trail(assets){
+ logbook(assets)
  const chaptersData=chapters.map(([kind,title,essay,items,anchor,section])=>({
     kind,title,essay,anchor,section,frames:items.map(row=>frame(...row))
  }))
@@ -56,7 +70,8 @@ export function trail(assets){
  const panels=chaptersData.map(({kind,title,essay,frames,anchor,section},j)=>{
     const pictures=frames.map(f=>'<figure><a href="'+f.image+'"><img src="'+f.image+'" loading="lazy" alt="'+f.caption+'"></a><figcaption><a href="'+f.plate+'" title="'+f.title+'">Plate '+f.no+' ↗</a> '+f.caption+'</figcaption></figure>').join('')
     const link='compare.html#a='+frames[0].no+'.'+(chapters[j][3][0][1]+1)+'&amp;b='+frames[1].no+'.'+(chapters[j][3][1][1]+1)
-    return '<section id="step'+(j+1)+'"><div class="line"><b>'+ordinal(j)+' &nbsp; / &nbsp; '+kind+'</b><a href="index.html#'+anchor+'">Explore '+kind.toLowerCase()+' ↗</a></div><h2>'+title+'</h2><p>'+essay+'</p><div class="grid n'+frames.length+'">'+pictures+'</div><small>Research §'+section+' &nbsp; / &nbsp; <a href="'+link+'">Compare the first two ↗</a></small></section>'
+    const ref=String(section).padStart(2,'0')
+    return '<section id="step'+(j+1)+'"><div class="line"><b>'+ordinal(j)+' &nbsp; / &nbsp; '+kind+'</b><a href="index.html#'+anchor+'">Explore '+kind.toLowerCase()+' ↗</a></div><h2>'+title+'</h2><p>'+essay+'</p><div class="grid n'+frames.length+'">'+pictures+'</div><small><a href="#note'+ref+'">Research §'+ref+'</a> &nbsp; / &nbsp; <a href="'+link+'">Compare the first two ↗</a></small></section>'
  }).join('\n')
  const title='Salt Maw · A trail through the studies'
  const md='# '+title+'\n\n[Open the visual trail](trail.html) · [Turn the sculpture](sculpt/viewer.html) · [Crest model](salt-maw.glb) · [All contact sheets](index.html#archive) · [Direction](NORTH_STAR.md) · [Journal](RESEARCH.md)\n\n'+chaptersData.map(({kind,title,essay,frames,section},j)=>

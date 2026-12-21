@@ -1,4 +1,5 @@
 import {stage,settings} from './stages.mjs'
+import {checkPath} from './shutter.mjs'
 import {movement} from './movement.mjs'
 import {measure,frameBounds} from './geometry.mjs'
 import {saveTable} from './tables.mjs'
@@ -61,8 +62,9 @@ const results=jobs.map((j,i)=>{
     if(!Number.isInteger(live.samples)||live.samples>256||live.subframe!==1||live.channel!==0)throw Error('Invalid multi-sample exposure')
     if(j.shutter_s!==undefined&&!(j.shutter_s>=0&&j.shutter_s<=.5))throw Error('Invalid shutter time')
   }
+  if(j.path)checkPath(j,defaults)
   const target=streaming?{frame:i}:{out:j.id+(j.ext||'.webp')}
-  return {args:{...target,size:j.size||'512x512',live,t:j.t||0},label:j.label,shutter_s:j.shutter_s}
+  return {args:{...target,size:j.size||'512x512',live,t:j.t||0},label:j.label,shutter_s:j.shutter_s,path:j.path}
 })
 // /dump resolves the loaded instance by scene. Even single-sample shots
 // can read the previous camera's tables after a viewport change. Keep
@@ -104,8 +106,8 @@ try {
       const taps=args.live.samples||1
       const frames=[]
       const sample=k=>({
-        t:args.t+((k-.5)/taps-.5)*(j.shutter_s||0),
-        live:{...args.live,subframe:k}
+        t:j.path?.[k-1].t??(args.t+((k-.5)/taps-.5)*(j.shutter_s||0)),
+        live:{...args.live,...j.path?.[k-1].live,subframe:k}
       })
       // A raw readback of the camera advances the same graph without
       // saving or encoding a full image at every aperture position.
@@ -113,6 +115,7 @@ try {
         const values=await post('/dump',{...sample(k),table:'ViewFrame',format:'raw',omit_pass:'print_frame'})
         const camera=Buffer.from(await values.arrayBuffer())
         if(camera.length!==96||camera.readFloatLE(88)!==k)throw Error('Subframe was not executed')
+        if(j.path&&camera.readFloatLE(76)!==0)throw Error('The moving lens left its mount at '+j.id+' sample '+k)
         if(j.dump==='ViewFrame')frames.push(camera)
       }
       const data=await (await post('/render',taps>1?{...args,...sample(taps)}:args)).json()

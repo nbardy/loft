@@ -19,7 +19,7 @@ function option(key,init,lo,hi){
 let index=options.get('take')==='descent'?1:0
 let pose={...defaults(),yaw:option('yaw',-.128,-31,31),pitch:option('pitch',.158,-1.46,1.46),
    size:option('height',99,38,192),through:options.get('ground')!=='solid',mesh:options.get('grid')==='1',follow:options.get('follow')==='1'}
-let readings,rig,values,player,mode=round(option('plot',0,0,3)),number=round(option('frame',94,0,311)),epoch=0
+let readings,rig,values,player,mode=round(option('plot',0,0,4)),number=round(option('frame',94,0,311)),epoch=0
 let playing=false,movie=true,requested=0,token=0,muted=true
 const note=msg=>{$('error').hidden=!msg;$('error').textContent=msg}
 const active=(id,on)=>$(id).setAttribute('aria-pressed',String(on))
@@ -61,7 +61,7 @@ async function load(data){
 }
 function draw(f=number){
     if(!values||!player)return
-    const eye={...pose}
+    const eye={...pose,tips:mode===4}
     if(pose.follow){eye.centre=rig.readings[Math.floor(f)].slice(3,6);eye.size=pose.size*.63}
     const ppm=player(values,rig,f/24,eye)
     $('metre').hidden=false
@@ -88,14 +88,16 @@ function chart(){
            return [label,values.map(v=>v*100/peak)]
         }),'Compression and release','Compare the timing of each course at the same instant. Each curve is the sum of squared indentation depth, scaled to its own maximum. A narrow peak means brief pressure. Absolute forces cannot be read from this plot.'],
        ['At the first vent','m³',[['Displaced',mass.launch],['Returned',mass.coarse.map((v,k)=>v+mass.fine[k])]],
-       'The skin carries part of the load','The sand leaves the bed before some of it comes away from the neck. The gap between the two curves includes both carried and airborne material. Each event has a source and a dated return.']
+       'The skin carries part of the load','The sand leaves the bed before some of it comes away from the neck. The gap between the two curves includes both carried and airborne material. Each event has a source and a dated return.'],
+       ['Three tips on the lip','m',rig.valves.passes.map((v,i)=>[['Saddle','Roll','Hook'][i],v.radius]),
+       'The hook opens first','The coloured marks follow three patches of skin on the roll. Measure how far the inner edge reaches from the centre of the mouth in its own plane. The three crests come within an eighth of a second. Try Follow lip and step through the hang one frame at a time.']
     ][mode]
     $('heading').textContent=target[0]
     $('context').textContent=target[3]
     $('note').textContent=target[4]
     const lines=target[2]
     const peak=max(...lines.map(([,values])=>max(...values)))
-    const step=peak<=120?25:peak<=400?100:peak<=900?200:400
+    const step=peak<=14?2:peak<=120?25:peak<=400?100:peak<=900?200:400
     const high=Math.ceil(peak/step)*step
     const legend=lines.map(([title],i)=>{
        const span=document.createElement('span'),value=document.createElement('output')
@@ -264,7 +266,7 @@ $('actions').onclick=e=>{const n=e.target.dataset.n;if(n!==undefined&&+n!==index
 $('views').onclick=e=>{
    const k=e.target.dataset.n
    if(k===undefined)return
-   mode=+k;configure();readings=chart();paintTrack();link()
+   mode=+k;configure();readings=chart();draw();paintTrack();link()
 }
 $('net').onclick=()=>setView({mesh:!pose.mesh})
 $('follow').onclick=()=>setView({follow:!pose.follow})

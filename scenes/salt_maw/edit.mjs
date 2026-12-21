@@ -110,7 +110,8 @@ export const sequence=[
 ]
 export function cutFrame(j,k,schedule=sequence,sky=weather){
  const [label,n,a,b,frame]=schedule[j]
- assert(Number.isInteger(k)&&k>=0&&k<n&&b>a)
+ // The lens continues for half a frame around each end of a cut.
+ assert(Number.isFinite(k)&&k>=-.5&&k<n&&b>a)
  const u=k/n,t=a+(b-a)*u,rate=24*(b-a)/n
  const position=frame(t,u)
  assert(Object.keys(position).every(key=>lens.includes(key)))

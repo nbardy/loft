@@ -177,9 +177,9 @@ function mode(){
 }
 function rowData(i){
  const [number,frame]=selected[i],b=entries[number-1]
- const [out,label,size,t,controls,shutter]=b.rows[frame-1]
+ const [out,label,size,t,controls,shutter,path]=b.rows[frame-1]
  const live=controls===null?null:{...b.common,...controls}
- return {plate:b.number,frame,image:b.set+'/'+out,label,size,t,live,shutter_s:shutter}
+ return {plate:b.number,frame,image:b.set+'/'+out,label,size,t,live,shutter_s:shutter,path}
 }
 function changeRows(){
  const [a,b]=images

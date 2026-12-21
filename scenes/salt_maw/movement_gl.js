@@ -23,6 +23,8 @@ globalThis.motionStage=(canvas)=>{
  uniform float fraction;
  uniform float unit;
  uniform bool floorPass;
+ uniform vec2 tips;
+ out vec3 weights;
  out vec3 p;
  out vec3 n;
  out float status;
@@ -50,6 +52,13 @@ globalThis.motionStage=(canvas)=>{
     status=point.w;
     chart=floorPass?point.xz/8.:vec2(float(cell.x)/4.,float(cell.y)/3.);
     lining=smoothstep(100.,108.,float(cell.y));
+    // Weight before interpolation so the patch crossing the seam
+    // never paints a stripe across the other two valves.
+    float angle=float(cell.x)*(6.28318531/float(dims.x))-tips.x;
+    vec3 d=vec3(angle)-vec3(0.,2.0943951,4.1887902);
+    vec3 q=atan(sin(d),cos(d));
+    vec3 mask=cos(min(abs(q),vec3(.61))*(3.14159265/1.22));
+    weights=mask*mask*(1.-smoothstep(2.,5.,abs(float(cell.y)-tips.y)));
     vec3 eye=(point.xyz-centre)*basis;
     gl_Position=vec4(2.*eye.xy/field,-eye.z/290.,1.);
  }`
@@ -66,6 +75,7 @@ globalThis.motionStage=(canvas)=>{
  in float status;
  in vec2 chart;
  in float lining;
+ in vec3 weights;
  out vec4 colour;
  float wire(vec2 k){
     vec2 r=fwidth(k);
@@ -107,6 +117,9 @@ globalThis.motionStage=(canvas)=>{
     float halfWidth=max(.055,fwidth(status));
     float seam=through?1.-smoothstep(.0,halfWidth,abs(status)):0.;
     tone+=vec3(.238,.189,.122)*grid*net;
+    vec3 marks=vec3(.977,.871,.671)*weights.x+vec3(.914,.514,.329)*weights.y+vec3(.514,.749,.792)*weights.z;
+    float amount=dot(weights,vec3(1.));
+    tone=mix(tone,marks/max(.001,amount),smoothstep(.07,.68,amount));
     tone=mix(tone,vec3(1.,.889,.591),.95*seam);
     colour=vec4(tone,1.);
  }`
@@ -119,7 +132,7 @@ globalThis.motionStage=(canvas)=>{
  gl.linkProgram(program)
  if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program))
  gl.useProgram(program)
- const loc=Object.fromEntries(['A','B','positions','basis','field','centre','net','fraction','unit','floorPass','through']
+ const loc=Object.fromEntries(['A','B','positions','basis','field','centre','net','fraction','unit','floorPass','through','tips']
     .map(key=>[key,gl.getUniformLocation(program,key)]))
  gl.uniform1i(loc.A,0)
  gl.uniform1i(loc.B,1)
@@ -201,6 +214,7 @@ globalThis.motionStage=(canvas)=>{
     gl.uniform3fv(loc.centre,centre)
     gl.uniform1i(loc.through,Number(through))
     gl.uniform1f(loc.unit,unit)
+    gl.uniform2f(loc.tips,data.valves.bearing,pose.tips?rows.indexOf(408):-10)
     gl.uniform1f(loc.net,Number(mesh))
     const stamp=Math.max(0,Math.min(frames-1,t*24)),a=Math.floor(stamp),b=Math.min(frames-1,a+1)
     gl.uniform1f(loc.fraction,stamp-a)

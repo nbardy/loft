@@ -3,6 +3,7 @@ import {resolve} from 'node:path'
 import assert from 'node:assert/strict'
 import {deflateSync,inflateSync} from 'node:zlib'
 import {movement,stride,rows,around,grid,unit} from './movement.mjs'
+import {measureValves,releaseSeries} from './valve_span.mjs'
 import {stage,settings} from './stages.mjs'
 import './movement_stream.js'
 const {encode,decode}=globalThis.MotionStream
@@ -64,13 +65,16 @@ function series(name){
     assert.equal(film.length,frames)
     const {open}=movement(name),live=settings(stage(name))
     const empty=new Int16Array(stride*frames)
-    const readings=[],areas=[],above=[],errors=[],height=[],contact=[]
+    const readings=[],areas=[],above=[],errors=[],height=[],contact=[],edges=[]
+    const {roll,pleat_m}=film[0].live
     let first
     for(const [i,frame] of film.entries()){
         const args={t:frame.t,live:{...live,...frame.live}}
         const record=open(i,args)
         assert(record,'Missing motion at '+i)
         const {u,v,values}=record
+        assert(args.live.pleat_m===pleat_m&&args.live.roll===roll)
+        edges.push(measureValves(values,roll))
         if(i===0)first={u,v}
         else {assert.deepEqual(u,first.u);assert.deepEqual(v,first.v)}
         const pose=poses[i]
@@ -97,7 +101,8 @@ function series(name){
        quantisation:stats(errors),clearance:stats(contact),area:stats(areas),exposure:stats(above),high:stats(height)}
     report[name]=summary
     console.log(name,summary)
-    const data={name,action,frames,grid,rows,around,stride,unit,...first,readings,mass:totals(action)}
+    const valves=releaseSeries(edges,pleat_m,roll)
+    const data={name,action,frames,grid,rows,around,stride,unit,...first,readings,mass:totals(action),valves}
     writeFileSync(resolve(folder,name+'.json'),JSON.stringify(data))
     return empty
 }

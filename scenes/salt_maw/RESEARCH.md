@@ -1515,3 +1515,99 @@ The same clock and camera settings on the sixth and eighteenth pictures of the w
 The exploratory inserts are too dark for a cut straight from the red cushion. The brightest places are near the seam, at the start and end of the second row, and small orange flecks beside the last tooth. A better view should carry that colour into the cut. It is possible to look down on the dark face of the false colour chart for the whole shot. It is also possible to see the sun through a gap from inside the mouth. Neither guarantees an intermediate value on the enamel itself.
 
 Ask the rendered mesh which plates are lit. Seven samples of all 144 crowns cost 11,664 points per exposure. The working areas of the teeth are in the forty-nine central vertices of each patch. Use the outgoing field from the actual light transport. As a first estimate, take the lower quartile over the shot of a weighted combination of the centre patch and its neighbours. Look especially at stations 44 through 47, then 0 through 3. Give a bright tooth with a darker root priority over an all-over patch of light. Reopen the short list with more light through the lens. Look for variation within the foreground plate and at least one staggered row visible behind it. It should be possible to trace a grain across the joint without meeting a forest of spikes.
+
+## 137 · a finger of dust
+
+Dropping the strength of the dust to .22, with a free path of 121 m, brings the change in the belly shadow from 22.75 steps to 3.39. The same change also makes an almost straight line behind the shoulder. At full size the horizon reads like a crease in the paper. At .53 strength and 157 m the 2.38 m deep layer gives 9.78 steps. Cut its height to 1.17 m. At a phase asymmetry of .624 the limb now changes by 4.00 steps. The pale landscape still has depth.
+
+The turn of the shoulder is still too evenly lit. In the reference it catches the strong edge only near the upper two rings. A higher sun brings the bright ranges across the middle closer. On the last row of the light test at .513 azimuth the middle edge fell from 79 to 72, against 62 in the reference. The upper edge holds at 88, close to 94. Deepen the crease between adjacent rings a little and put a little more iron in the first turn. Watch specifically for light in the gullet at the new height. The taller and closer foreground dune ought to bear the weight where the neck re-enters the bank.
+
+## 138 · stay for the sail
+
+A 98-frame closing shot contains several seconds of sand after the animal has gone. When the last thing in the frame is the place it used to be, the rupture closes like an eyelid. Try holding a living point against that very large space. The traveller should already be in the frame at the cut and move just enough to make it clear which way the wind is blowing. Do not put the mast across the break in the dune.
+
+In the closing wide shot, the sail is thirty to sixty-five percent of frame width outside the left edge. At 51 m depth and focal length 54.63 mm a 46 m subject height gives 105 m of working distance. A line from the lens toward the shoulder with yaw −.17 places the sail a little to the left of the middle. At −.46 it falls right of centre. A longer lens separates the silhouette from the remaining branch of the body. A higher eye should make a pale field of sand between them. Try six placements. Leave a margin of .05 on every edge of the sail through the entire shot and a sliver of light between the two moving subjects.
+
+## 139 · a profile with a thick edge
+
+The tab belongs to the scoop. In the first line of the cup test it vanishes at a cup setting of −.19, but much of the edge goes with it. Halfway through the second line the return shows as a small triangle. The difference in projection is greater than expected. Turning the lip and the saddle alone changes very little of that triangle. Keep the turn at the top near .3 of its working range. Broaden the base of the scoop, aiming for a tiny line of sky against a full, gently curved end. Try a cup between −.18 and .15 and let the outer flap thicken.
+
+Combine this with the thin layer of air in 471, the rising light from 472, the dune in 473, and the fold in 460. The change of shear rotated the grooves about thirty degrees. It made the patch slightly smaller in colour, even without changing its area. Lift the light in the pad by a quarter stop and spread it another twenty centimetres. At a projected width of 150 pixels this represents an enlargement of eleven pixels in the half-bright region. Watch for a fourth pale shape developing inside the mouth. It should still be one continuous warm return into the throat.
+
+Study the step from the top two rings to the belly separately. An exposed ridge predicts about .1 of the visible area in a band brighter than luma 76. Preserve at least .06. The model has become so clean at the largest scale that some of the heaviest rings look turned on a lathe. Try abrasion and the broad step independently before disturbing the outline.
+
+## 140 · open the shutter while the camera moves
+
+At normal speed the head can move 32 m in a second. A shutter open for .017 s in a view 60 m high covers almost ten pixels at 1080. Five points over that interval still leave a gap of two pixels. Much of the journey is in the same direction as the camera. Holding the camera still through the exposure and moving only the animal would put streaks back into that tracked image. The shortest views attached to the skin have the opposite problem. An attached camera can move even when a lens setting is constant.
+
+For every moving shot, evaluate its own lens and the animation at the same instant. Sample the midpoints of equal intervals. Keep an odd number, pair the opposite offsets on the sensor with opposite offsets in time, and place the middle point last. It already has no shift from the centre of the pupil. The last table read should then be the actual central position of the moving rig and animal. Set the resolved grain trail in one sample to the interval it represents. Giving each sample the entire exposure would blur the fast grains twice. Set the first exposure at time zero to a point in time. No negative animal ages.
+
+For an odd count n the mean of the time offsets is zero. Their mean square is (1 − 1/n²) times the shutter interval squared over twelve. In a view held on the world, the sum of the pupil and sensor shifts should vanish independently. Reopen the recorded path before issuing an exposure. Keep one sample as a control and try three, five, seven and eleven. At half size I expect three moments to carry the slow turn and five or seven to carry the moving spray. In a close view a blurred foreground rim may require more samples. Score the moving pixels separately from the sky and check the still centre.
+
+## 141 · hearing the folds open
+
+The sound of the collapsing bank already reaches the ear in three moves. In the first mix there is a broad low rumble, a far brighter shower and the left-to-right scrape at the inlet. The middle needs more of the animal. Listening to the mouth alone, the grain of the gesture is wind. Three different folds can carry another sound. Give them separate times and places.
+
+Keep a fixed set of addresses on each of the three free edges, centred on the deployed tips at full height. At every sample measure the centre and oriented area vector of the inside edge. Project the distance from each address to that centre onto the plane of the ring. Average the radii over a .61 radian half-width using a squared cosine profile. The average is invariant under translation and rotation. A wall which rocks as a rigid body makes no sound by itself. The change in the radius controls the number of soft creases letting go. Take the positions from the moving roll at the same longitudes.
+
+The equivalent circular lip has a radius of 2.08 m in repose, 8.7 m at the first crest, 10.2 m at full intake and 3.9 m after the grip. Its first excursion spans about 13.6 intervals of .488 m. The uneven lobes will differ. Expect roughly 30 to 50 individual releases before the crest. A reversal must cross a short dead band of .16 m before rearming a crease. This is much wider than the possible error of measurement in the moving surface. A weighted average over three ticks rejects a sharp notch narrower than one frame. Save the motion as well as the times. The same chart should reveal which of the three tips loads first on the way in.
+
+Treat each sound as a small buckle of a pad. In this design the speed of a disturbance in a loaded flap is an artistic choice, 39 to 57 m/s. At half a wavelength over the width of a wrinkle this puts the first mode around 40 to 58 Hz. Give each release a short family of modes with the higher ones dying out first. Use the change in radius to govern their energy and keep the sources in place on the moving lip. Listen for a dry, rolling creak inside the breath. Compare with the wind alone. Discard any version which reads as a series of evenly played pitches.
+
+## 142 · putting the sun outside the arch
+
+Across the six views there are 1,225,427 pixels on solids. In the previous version a change of the visible sun alone affected 360,017 of them. The largest change was 156 codes on a single channel. In the corrected version it affected zero. All 1,021,837 clear pixels agreed with the corresponding earlier sky, in each lighting state. The foreground air can still be bright in the direction of the sun. Most importantly, the pale curve behind the nearer column is now legible as a second part of the body. The two unbroken camera passes use the earlier atmosphere with no apparent disk. Keep the corrected one for the cut.
+
+## 143 · stagger the high points
+
+In the full fan at 15.25 m the early and late readings were .556 and .185 against the predicted .58 and .23. The next lift rises to .597 and .258. Reducing the lateral tear and the offset in time between opposite sides changed this quite substantially. The second row in the divided sheet gives .636 early and .181 late. The shot at the full height of the bend is better. At 3.31 s I can still see a bar of sand like a belt across the belly.
+
+Opposite lobes of the fan begin nearly in antiphase. Sharing .93 of their energy equally can suppress the difference. Assume velocities of 18 and 11 m/s and equal weights. The original free rises of 16.51 and 6.17 m collapse to 11.70 and 10.98 m. Go halfway instead and the separation reaches 5.17 m. At this lens that should move the upper edge by about 37 pixels. Look for an irregular, torn edge across the shadow without exposing a bare cylindrical band before the bright front has cleared.
+
+Across the middle of the exposed neck, take the height of the upper five percent of the projected load in each of thirty-two intervals. Measure the spread between the tenth and ninetieth percentiles of that edge, the residual from a straight line, and the greatest number of adjacent intervals fitting inside a belt nine pixels deep. A first target is a thirty-pixel range and a belt running less than a third of the width. Keep the earlier tests for high apparent mass in the break and a quiet silhouette as the head begins to fall.
+
+## 144 · three points on one moving valve ring
+
+In the feeding course the hook reaches its first crest at 3.542 s, the saddle at 3.583 s and the roll at 3.667 s. The 49 releases before 3.72 s sit at the upper edge of the predicted 30–50. Through the whole take there are 148. The longest edge carries the fastest excursion at 9.49 m/s. In the stage, the three patches use the same angular window as the instrument. Their positions move with the material. The radius comes from the inner edge, and the sound leaves the rolled edge.
+
+At 11.38 events a second with average squared loading close to one, an exponentially damped sine of time constant .075 s occupies about .019 effective seconds per event. Several shorter, weaker modes should bring the mean square sum to about .26 before distance. With a starting amplitude of .22, expect about .11 RMS per channel against .26 for the open mouth. The test is whether the release of weight during the first lift and the grip around the stream sound like parts of the same animal without adding regular ticking to the image. Gate the higher modes as each tip passes under the bed. Only the measured trigger follows the slow camera clock. The response and the speed of sound stay on the listener’s clock.
+
+## 145 · hold the sail to the end
+
+The second closing view leaves a little over a tenth of the picture on the far side of the sail. The first loses the runners. In the second the dark back sinks straight into the light slope, leaving space for the wake on its left. At the other end of the picture take the third opening with the eyepiece clear of the rope. At the right edge the first small orange eruption is already visible in the last frame. Carry it across the cut.
+
+## 146 · let a crease travel
+
+The first sound has .104 and .101 RMS in the two channels. The whole pass has a true peak of −7.58 dBTP and measures −19.7 LUFS. Those figures are close. The isolated part is much too much like tapping on a drum. In a half second it has as many as twenty separate attacks. In another half second just three. The median gap is 48 ms. We can hear a succession of impacts at a time when the picture shows a rolling change of shape.
+
+For a crease of radius 9 m and effective width .61 rad the disturbance has 5.5 m of flesh to cross. At 48 m/s the far end begins to sound 114 ms after the near end. A tight arc a third of that width has a traversal of 38 ms. Divide it into eleven segments with slightly different thicknesses and speeds. A smaller aperture gives a shorter path. Make the duration follow the radius, and allow a residual, dull rubbing component while the mouth is submerged. With uncorrelated contact pressures, a gain proportional to the inverse square root of the segment count should leave the RMS within a few dB. Compare the two arcs with the point impact and with the wind alone at the same levels.
+
+The opening of the 3D movement study is a light copy at 80 points per turn and 149 lines along the trunk. A 5 mm coordinate grid gives a maximum distance error of 4.33 mm. The greatest error measured over the first 312 poses was 4.318 mm. Sampling the wide surface this way can miss a small high point by 16.1 cm. The largest error in the projected opening is .655 m². Read the height and the areas from the full surface. The three tip tracks use the lighter one.
+
+## 147 · the second assembly
+
+Hold the same eighteen shot lengths, 572 frames on the approach to the meal and its aftermath, 340 on the cast to the far bank. Each body has one clock. Each shot has a measured shutter interval in that clock. At the new camera stops judge where the head, sail and dune cross the edges, as well as the dark interval between two rolls.
+
+On the long red fold the upper tip starts eight percent inside the frame and leaves it by eleven. As the camera draws in, carry the point of aim up by .158 of the frame. In the following wide turn the skiff ends 1.4 percent from the lower edge. Another three metres in the field and a half metre lower target should bring that near five percent. Two metres of extra lift on the reach should keep the head on screen after the bank rises.
+
+On the last bank a corner of cloth cuts the right edge of the arch. The sail spans .96 to 1.06 of the width. In the 48.66 m field, a shift of .121 fields of height would put it at about 1.03. Use a shift in the local horizontal of the camera so the oblique angle does not reduce it. The tunnel and closing shot can return to the sail. Keep the ridge visible below the craft. At the tunnel take 5.14 m out of the point of aim. The arch should rise from halfway up the picture to above three fifths.
+
+## 148 · where the sound stops being a tap
+
+The broad crease wins. The short crossing leaves a rapid rattle at the first opening. Spreading it over the full .61 radians lets the sound rise continuously for almost a second before it falls back into the sand. Summed to mono, the RMS change of the 10 ms envelope divided by its level fell from .416 to .376 to .330. The left side of the broad release measures .1004 and the right .0984. That is a loss of about .3 dB from the original. Keep the broad version under the mix, and the two others as separate listening tests.
+
+## 149 · keeping the studies together
+
+A portrait alone cannot show the mistakes behind it. The trail now reads both the numbered sheets and completed sets of test exposures. One frame stands for each sheet in the timeline. Open the sheet, step through its original images, check the settings or compare with a neighbour. An unmounted test keeps its own receipt. Once it has a number, the same images leave the test list. The count covers finished images. A planned camera path, a saved table and a frame inside a movie do not count as extra stills.
+
+Two unrelated tests used the same older name for a try at pale enamel and a new search for a bright tooth. They wrote different image names. Restoring the original record from revision 32 reproduced both neighbouring records byte for byte. The original calculation of wear on twenty images is also byte-identical. Keep the light probe in its own directory and check for duplicate names at the point where a study plan is written, including plans that skip the usual sheet builder.
+
+## 150 · shifting the samples inside a pixel
+
+All six moving cameras returned to their exact original centre at one, three, five, seven and eleven samples. For the sand inside the throat five samples already get within fourteen codes of eleven at the 95th percentile among pixels that visibly change. At the bank the equivalent number is ten. Against the thin ropes of the sail it is seventy-six. A similar cost shows up on the bright contour of the arch. The number of affected pixels there is small, 2,334 out of 467,856, but they trace a very visible line. Seven gives 37 and 25 respectively. Eleven is another sample pattern, not an exact result.
+
+Consider one straight step edge moving over a pixel. Its correct exposure is the volume cut from the unit cube of two sensor coordinates and time. Its observed exposure is the fraction of the samples on one side of the plane. For a fixed direction the integrated squared difference between these functions of the edge position is the mean distance between a sample and a uniform point on that axis minus half the mean distance between samples and half the mean distance between two uniform points. This follows by integrating the squared difference of two indicator functions, then expanding the averages.
+
+Average over uniformly distributed directions. In three dimensions the mean absolute projection is half the length. In two dimensions it is 2/π of the length. This turns a problem of finding good locations across moving edges into a small, smooth mean-distance problem. Weight still, slow, medium and fast edges separately at shutter depths 0, 1, 2.5 and 6 pixels. Fix the time coordinates, keep antipodal sample pairs and the final centre. Spread only the sensor coordinates. The integration over time is elementary and the two remaining integrals are over one square.
+
+With two opposite pairs and a centre, five samples fill only a plane. There must be one direction in which every sample coincides. Three pairs should solve this at seven. Expect a reduction of at least twenty percent in mean squared coverage error with five or seven over the original sequence, as measured with independent edge directions and positions. Check the static edges separately. The benefit has to survive a real exposure of the sail before going into the film.

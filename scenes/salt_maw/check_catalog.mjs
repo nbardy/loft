@@ -15,7 +15,7 @@ for(const [i,{number,set,common,plate,rows}] of entries.entries()){
   const original=JSON.parse(readFileSync(resolve(dir,set,'manifest.json')))
   assert.equal(rows.length,original.length)
   assert(rows.length>=2)
-  for(const [j,[out,label,size,t,controls,shutter]] of rows.entries()){
+  for(const [j,[out,label,size,t,controls,shutter,path]] of rows.entries()){
      const filename=set+'/'+out
      const expected=original[j]
      const args={out,size,t}
@@ -24,6 +24,7 @@ for(const [i,{number,set,common,plate,rows}] of entries.entries()){
      assert.deepEqual(args,expected.args,filename)
      assert.equal(label,expected.label)
      assert.equal(shutter,expected.shutter_s??null)
+     assert.deepEqual(path,expected.path)
      assert(assets.has(filename)&&!files.has(filename))
      files.add(filename)
      const b=statSync(resolve(dir,filename)).size

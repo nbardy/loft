@@ -6,7 +6,7 @@ import {cutFrame,sequence,weather,rushes} from './edit.mjs'
 import {writeFileSync} from 'node:fs'
 import {resolve} from 'node:path'
 import assert from 'node:assert/strict'
-const {read,shot}=tables('ivoryproof')
+const {read,shot}=tables('dentalproof')
 const {sub,add,mul,cross,unit,dot,body}=globalThis.Sculpt
 const {floor,abs,min,max,sqrt,sin,cos,asin,atan2}=Math
 const line=n=>Array.from({length:n},(_,i)=>i)
@@ -67,18 +67,12 @@ for(const record of report){
 }
 assert.equal(best.length,6)
 for(const {i,score,direct,row} of best)console.log(i,...[score,direct,row[3].yaw,row[3].elevation].map(x=>x.toFixed(4)),row.map(v=>v.field.toFixed(3)).join(' '))
-const folder=resolve(root,'ivoryproof')
+const folder=resolve(root,'dentalproof')
 writeFileSync(resolve(folder,'illumination.json'),JSON.stringify({picks:best.map(g=>g.i),report}))
 const strip=5
-const cues=[[.11,.19,3.07,29,.266],[-.54,.421,2.268,37,-.184],[.623,-.225,2.652,31,.333]]
-const take=(id,i)=>{
-   const [yaw,elevation,height,focal_mm,camera_roll]=cues[i]
-   return (t,u)=>({mount:2,mark_x:4.26,mark_y:4.34,mark_z:id,pan:0,rise:.046,
-    height:height*(1.038-.132*u),focal_mm,camera_roll,eye_m:-1,tripod_m:-1,
-    yaw:yaw-.092+.137*u,elevation:elevation+.062-.087*u,exposure:[1.77,2.18,2.455][i]})
-}
-const captures=best.flatMap(({i})=>line(cues.length).flatMap(j=>{
-   const list=sequence.map((a,k)=>k===strip?['Tooth '+i+'  ·  '+(j+1),...a.slice(1,4),take(i,j)]:a)
+import {enamel} from './inserts.mjs'
+const captures=best.flatMap(({i})=>line(3).flatMap(j=>{
+   const list=sequence.map((a,k)=>k===strip?['Tooth '+i+'  ·  '+(j+1),...a.slice(1,4),enamel(i,j)]:a)
    return [0,14,28].map(k=>cutFrame(strip,k,list,weather))
 }))
 rushes('brighttooth',captures,9,3)

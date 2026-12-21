@@ -5,14 +5,15 @@ const root=resolve(process.env.OUT||'out/sandworm_atlas')
 mkdirSync(root,{recursive:true})
 // Each planned set owns one contact sheet and its loose exposures.
 const studies=new Set()
-function reserve(name){
+function saveSet(path,body){
+  const name=path.slice(root.length+1,-5)
   if(studies.has(name))throw Error('Duplicate exposure set '+name)
   studies.add(name)
+  writeFileSync(path,body)
 }
 function plan(name,entries,size){
-  reserve(name)
   const jobs=entries.map(([label,live,t=0],i)=>({id:name+String(i).padStart(3,'0'),label,live,t,size}))
-  writeFileSync(resolve(root,name+'.json'),JSON.stringify(jobs,null,2))
+  saveSet(resolve(root,name+'.json'),JSON.stringify(jobs,null,2))
 }
 const shapes=[
   ['Stem',{lean:.25,crown:.21,shoulder:.64}],
@@ -168,7 +169,7 @@ pull('bite','The draw','flow',4,'3456x1944',{weathering:.53,dust:.67,teeth:.78},
 pull('lining','Under the ridge','cutsurface',1,'3030x2232')
 pull('cut','Crest, a drypoint','gust',10,'3456x1944',{edition:1,sun:.601})
 pull('height','Buried light','silk',13,'2574x2754',{bank:.215,sun:.31,amber:1.22})
-writeFileSync(resolve(root,'selected.json'),JSON.stringify(issue,null,2))
+saveSet(resolve(root,'selected.json'),JSON.stringify(issue,null,2))
 reads('patchproof',[
  ['Normal',{view_mode:1},5.8],['Seek',{view_mode:1},1.3],
  ['Left',{view_mode:1,wind_x:-4},5.8],['Right',{view_mode:1,wind_x:4},5.8],
@@ -214,7 +215,7 @@ const negativeViews=[
  ['Eruption',{...issue[2].live,action:1,skew:.59,scars:.73,palate:.71,sway:.88,plating:.23},2.74],
  ['Down',{...issue[4].live,action:1,sun:1.67},8.13]
 ]
-writeFileSync(resolve(root,'ungraded.json'),JSON.stringify(negativeViews.map(([label,extra,t=0],i)=>({
+saveSet(resolve(root,'ungraded.json'),JSON.stringify(negativeViews.map(([label,extra,t=0],i)=>({
   id:'ungraded'+String(i).padStart(3,'0'),label,size:i<4?'1104x1182':'1352x760',t,live:{...mould,...extra,grain:0,diffusion:0,strength:0},ext:'.png'
 })),null,2))
 const stockNames=['Kiln','Saffron','Salt','Carmine','Night','Silver','Sienna']
@@ -239,7 +240,7 @@ plan('wash',printSubjects.flatMap(([name,p,t])=>[[0,1],[3,4.2],[3,10],[4,8.4]].m
 plan('editions',printSubjects.flatMap(([name,p,t])=>[0,1,2,3,4].map(edition=>[name+'   /   '+['Scan','Engraving','Graphite','Gouache','Chalk'][edition],{...p,grain:.79,diffusion:.83,edition,brush:6.7},t])),'640x680')
 plan('vantage',[.2,.48,.74,1.07].flatMap(skew=>[.36,.72,1.18,1.45].map(palate=>['Skew '+skew+'   /   Hood '+palate,{...sienna,skew,palate,roll:-2.08,notch:.766,altitude:.478,sun:.048,amber:1.29,diffusion:.97}])),'928x992')
 plan('clay8',lips.flatMap(([name,profile])=>anatomyAngles.map(([angle,p])=>[name+'   /   '+angle,{closeup:1,height:34,pan:0,rise:.04,channel:1,...p,...profile}])),'640x640')
-writeFileSync(resolve(root,'fibre.json'),JSON.stringify([.67,1.,1.33,1.66,1.97].map((grain,i)=>({
+saveSet(resolve(root,'fibre.json'),JSON.stringify([.67,1.,1.33,1.66,1.97].map((grain,i)=>({
   id:'fibre'+i,label:'Grain '+grain,size:'1248x1332',live:{...sienna,diffusion:.97,grain},ext:'.png'
 })),null,2))
 const erupt={...sienna,action:1,bank:.139,sway:.81,roll:-2.063,notch:.792,grain:.56,skew:.54,palate:.78,sun:.17,altitude:.425,wind_x:-2.1,dust:.86}
@@ -256,7 +257,7 @@ const flightRuns=[
  ['Gale / bed',{wind_x:-6.8,wind_z:4.1,spread:1.41,impulse:1.28},4.25,'SandPatch'],
  ['Shed',{},3.25,'LandingGrid'],['Rebuild',{},4.79,'SandPatch']
 ]
-writeFileSync(resolve(root,'delivery.json'),JSON.stringify(flightRuns.map(([label,p,t,dump],i)=>({
+saveSet(resolve(root,'delivery.json'),JSON.stringify(flightRuns.map(([label,p,t,dump],i)=>({
  id:'delivery'+String(i).padStart(3,'0'),label,live:{...blast,...p},size:'512x288',dump,t
 })),null,2))
 const airborne=[1.81,2.29,2.93,3.54,4.32,5.45]
@@ -284,7 +285,7 @@ for(const t of [2.67,3.54,8.59])for(const [dump,extra] of [
  ['HazeField',{opacity:2.7}],['AirGrains',{}]]){
  optics.push({id:'optics'+String(optics.length).padStart(3,'0'),label:t+'   /   '+dump,t,dump,live:{...fogCam(t),...extra},size:'496x288'})
 }
-writeFileSync(resolve(root,'optics.json'),JSON.stringify(optics,null,2))
+saveSet(resolve(root,'optics.json'),JSON.stringify(optics,null,2))
 plan('turbid',fogTimes.flatMap(t=>[[0,1.35],[1,.53],[1,1.35],[1,2.76]].map(([suspension,opacity])=>[t.toFixed(2)+' s   /   '+(suspension?'Density '+opacity:'Analytic'),{...fogCam(t),suspension,opacity},t])),'832x468')
 plan('inlight',fogTimes.flatMap(t=>[0,1,2,3].map(cloud_view=>[t.toFixed(2)+' s   /   '+['All','Scattered','Particles','Sun / shadow'][cloud_view],{...fogCam(t),cloud_view,grain:0,diffusion:0},t])),'704x396')
 plan('beams',[-1.42,-.37,.64,1.57,2.73].flatMap(sun=>[2.18,3.19,4.11,8.5].map(t=>[Math.round(sun*57.3)+' deg   /   '+t+' s',{...fogCam(t),sun,backlight:1.24,altitude:.339},t])),'864x486')
@@ -298,7 +299,7 @@ const contactTests=[
  ['Reverse jaw',{roll:-1.05},9.3,'ContactLog'],['Rebuild',{},8,'ContactLog'],
  ...pressTimes.flatMap(t=>[0,.8].map(splay=>['Stroke '+splay,{splay},t,'Shell']))
 ]
-writeFileSync(resolve(root,'contactproof.json'),JSON.stringify(contactTests.map(([label,p,t,dump],i)=>({
+saveSet(resolve(root,'contactproof.json'),JSON.stringify(contactTests.map(([label,p,t,dump],i)=>({
  id:'contactproof'+String(i).padStart(3,'0'),label,live:{...wetCam,...p},size:'512x288',dump,t
 })),null,2))
 plan('yielding',[7.32,7.76,8.42,9.1,9.7].flatMap(t=>[0,.42,.83].map(splay=>[t.toFixed(2)+' s   /   Splay '+splay,{...wetCam,splay,dust:.24,ejecta:0,height:20,crust:0},t])),'928x544')
@@ -317,7 +318,7 @@ const sourceTests=[
  ...[7.25,7.58,7.91,8.89,9.48,10.12,10.74].map(t=>['AirGrains',{},t]),
  ['SandPatch',{},8.4],['LandingGrid',{},8.4]
 ]
-writeFileSync(resolve(root,'sourceproof.json'),JSON.stringify(sourceTests.map(([dump,p,t],i)=>({
+saveSet(resolve(root,'sourceproof.json'),JSON.stringify(sourceTests.map(([dump,p,t],i)=>({
  id:'sourceproof'+String(i).padStart(3,'0'),label:dump+' / '+t,live:{...pullCam,...p},size:'512x288',dump,t
 })),null,2))
 plan('rills',[7.65,8.14,8.69,9.28,9.91].flatMap(t=>[0,.67,.954,1].map((gather,i)=>[t.toFixed(2)+' s   /   '+(i?'Gather '+gather:'Ring'),{...pullCam,source_cells:i?1:0,gather:i?gather:.92},t])),'864x504')
@@ -334,12 +335,12 @@ for(const intake_cell of [1,.61,.42,.38])for(const [dump,extra] of [
  ['HazeField',{opacity:2.7}],['AirGrains',{}]]){
  focusTests.push({id:'focusproof'+String(focusTests.length).padStart(3,'0'),label:intake_cell+' m   /   '+dump,t:8.4,dump,live:{...windowCam,intake_cell,opacity:1.35,...extra},size:'416x272'})
 }
-writeFileSync(resolve(root,'focusproof.json'),JSON.stringify(focusTests,null,2))
+saveSet(resolve(root,'focusproof.json'),JSON.stringify(focusTests,null,2))
 const streaks=[]
 for(const t of [2.85,3.65,7.87,8.42,9.4])for(const [shutter,ejecta] of [[0,.82],[.008,.82],[.018,.82],[.028,.82],[.04,.82],[.04,0],[0,.82]]){
  streaks.push({id:'trails'+String(streaks.length).padStart(3,'0'),label:t+' s   /   '+shutter,t,live:{...(t>7?windowCam:stormCam(t)),shutter,ejecta,grain:0,diffusion:0,cloud_view:6},size:'768x432',ext:'.png'})
 }
-writeFileSync(resolve(root,'trails.json'),JSON.stringify(streaks,null,2))
+saveSet(resolve(root,'trails.json'),JSON.stringify(streaks,null,2))
 const amberCam={...pullCam,yaw:-1.35,elevation:.131,height:12.2,rise:.11,sun:1.94,grain:.56,opacity:1.35,intake_dust:.49,glint:.62}
 plan('wick',[7.88,8.43,8.91,9.45,10.21].flatMap(t=>[0,.008,.019,.04].map(shutter=>[t.toFixed(2)+' s    /    '+Math.round(1000*shutter)+' ms',{...amberCam,shutter},t])),'800x480')
 plan('narrow',[1,.72,.52,.42,.38].flatMap(intake_cell=>[0,1,2,3].map(cloud_view=>[Math.round(intake_cell*100)+' cm   /   '+['Print','Light','Density','Shadow'][cloud_view],{...windowCam,cloud_view,grain:.39,intake_cell,intake_dust:.63,spiral:-.66,sun:-.5},8.36])),'824x494')
@@ -395,7 +396,7 @@ for(const [p,t] of [[sectionCam,0],[{...sectionCam,action:1,sway:.8},3.53],[{...
  panelproof.push({id:'panelproof'+String(panelproof.length).padStart(3,'0'),label:dump,t,live:{...p,...extra},size:'418x288',dump})
  }
 }
-writeFileSync(resolve(root,'panelproof.json'),JSON.stringify(panelproof,null,2))
+saveSet(resolve(root,'panelproof.json'),JSON.stringify(panelproof,null,2))
 plan('transport',[-1.65,-.44,.06,.61,1.29].flatMap(sun=>[0,14,15,16,17].map(channel=>[Math.round(sun*57.3)+' deg    /    '+({0:'Print',14:'Transmitted',15:'First ×5',16:'Second ×16',17:'Coverage'})[channel],{...sectionCam,sun,channel}])),'678x536')
 plan('absorption',[.32,.57,.94,1.43,2.36].flatMap(absorption=>[-.43,-.05,.35,.972].map(sun=>['Loss '+absorption+'   /   '+Math.round(sun*57.3)+' deg',{...sectionCam,absorption,sun}])),'812x674')
 plan('resonance',[0,.49,1,1.61,2].flatMap(bounces=>[0,.64,1.5,3.3].map(return_gain=>['Pass '+bounces+'   /   Return '+return_gain,{...sectionCam,absorption:1.02,bounces,return_gain,sun:-.641,altitude:.77,elevation:.35,height:25}])),'736x630')
@@ -417,7 +418,7 @@ for(const arch of spans){
 proof18({action:1},7.5,'BurrowSpine')
 proof18({action:1},7.5,'Flights')
 proof18({arch:spans[0],sun:-1.87},9.75,'LandingGrid')
-writeFileSync(resolve(root,'diveproof.json'),JSON.stringify(archProof,null,2))
+saveSet(resolve(root,'diveproof.json'),JSON.stringify(archProof,null,2))
 const downTimes=[0,.93,1.61,2.37,3.26,3.87,4.72,5.11,5.55,5.97,6.31,6.62,6.86,7.12,7.37,7.69,8.05,8.46,8.93,9.34,9.79,10.19,10.59,11.04,11.56,12.24,13]
 plan('dive',downTimes.map(t=>[t.toFixed(2)+' s',{...plunge,action:4},t]),'908x510')
 plan('spans',spans.flatMap(arch=>[5.42,6.09,6.67,7.32,8.2,10.28].map(t=>[t.toFixed(2)+' s   /   '+Math.round(15.75*(1+Math.sin(arch))/Math.cos(arch)*10)/10+' m',{...plunge,...headOn,arch,yaw:-.038,height:56,pan:-.39,rise:-.06,sun:-.055,channel:1},t])),'664x472')
@@ -432,7 +433,7 @@ for(const [run,settings] of [{heave:0},{heave:3.8},{heave:6.8},{heave:3.8,action
     pressureproof.push({id:'p'+run+'-'+dump,label:dump,t:9.7,live:{...plunge,...headOn,...settings},size:'368x220',dump})
   }
 }
-writeFileSync(resolve(root,'pressureproof.json'),JSON.stringify(pressureproof,null,2))
+saveSet(resolve(root,'pressureproof.json'),JSON.stringify(pressureproof,null,2))
 const lastBank={...plunge,...headOn,pan:-.454,rise:-.285,sun:-.62,altitude:.198,dust:.48,kick:.796}
 const bankTimes=[8.18,9.02,9.97,10.53,11.13,11.67,12.49]
 plan('shoal',bankTimes.flatMap(t=>[0,2.1,3.8,6.5].map(heave=>[t.toFixed(2)+' s   /   Pressure '+heave,{...lastBank,heave},t])),'832x486')
@@ -457,7 +458,7 @@ for(const [i,[name,t,saltation,more]] of [
  ...[5.48,7.64,8.47,9.54,10.94,11.48,12.15].map(t=>['AirGrains',t,1]),
  ['AirGrains',10.58,1,{action:1}]
 ].entries())saltproof.push({id:'s'+String(i).padStart(2,'0'),label:name,size:'418x244',t,dump:name,live:{...crest20,saltation,...more}})
-writeFileSync(resolve(root,'saltproof.json'),JSON.stringify(saltproof,null,2))
+saveSet(resolve(root,'saltproof.json'),JSON.stringify(saltproof,null,2))
 
 const distance21={...highLip,exchange:.418,foredune:1,horizon:1.08,dune_shift:0,clarity_m:65,sun:.337,altitude:.501,grain:.596}
 const horizonCam={...distance21,action:1,yaw:.014,elevation:-.046,pan:-.094,rise:-.038,height:46,dust:1.03}
@@ -472,7 +473,7 @@ for(const [i,[dump,extra]] of [
   ['SandPatch',{foredune:0,horizon:0}],['LandingGrid',{foredune:0,horizon:0}],['LandingGrid',{}],
   ['Shell',{foredune:1.53,horizon:1.47,dune_shift:-5}]
 ].entries())terrainProof.push({id:'ground'+i,label:dump,t:3.14,live:{...distance21,action:3,...extra},size:'412x446',dump})
-writeFileSync(resolve(root,'countryproof.json'),JSON.stringify(terrainProof,null,2))
+saveSet(resolve(root,'countryproof.json'),JSON.stringify(terrainProof,null,2))
 
 const wind22={...distance21,dune_ribs:1,blowing_sand:.91,foredune:1.031,dune_shift:2.8,clarity_m:57.3,elevation:-.138,sun:.236,altitude:.463}
 const low22={...wind22,action:1,dust:.94,pan:-.49,rise:-.377,height:30,elevation:.006,yaw:-.019}
@@ -489,7 +490,7 @@ for(const camera of [wind22,low22]){
     windproof.push({id:'air'+id,ext:'.png',label:'Dune attenuation '+id,t:.426,size:'780x510',live:{...camera,blowing_sand,cloud_view:7,diffusion:0,grain:0,...extra}})
  }
 }
-writeFileSync(resolve(root,'windproof.json'),JSON.stringify(windproof,null,2))
+saveSet(resolve(root,'windproof.json'),JSON.stringify(windproof,null,2))
 
 const rise23={...wind22,sun:.314,altitude:.727,blowing_sand:.71,rise:.082}
 const bevel23={...rise23,beak:1,turn_in:.681,haunch:.47,annuli:.829,shoulder:.844}
@@ -535,7 +536,7 @@ record24('Flights',8.4,{inertia:0})
 record24('Flights',3.4)
 record24('ContactLog',8.4)
 record24('ContactLog',8.4,{inertia:0})
-writeFileSync(resolve(root,'flexproof.json'),JSON.stringify(flexProof,null,2))
+saveSet(resolve(root,'flexproof.json'),JSON.stringify(flexProof,null,2))
 const escapes=[['Fixed',{inertia:0}],['Heavy',{spring_hz:.491}],['Loaded',{}],['Light',{spring_hz:1.61}]]
 plan('lag',[1.65,2.03,2.56,3.09,3.44,3.82,4.17,4.61].flatMap(t=>escapes.map(([label,setting])=>[t.toFixed(2)+' s   /   '+label,{...flex24,...flexCamera,...setting,channel:1,sun:-.41,altitude:.674},t])),'732x510')
 plan('damping',[.22,.37,.58,1,1.42].flatMap(damping=>[2.26,3.43,3.87,5.41,6.784].map(t=>['Damping '+damping+'    /    '+t.toFixed(2)+' s',{...flex24,...flexCamera,damping,altitude:.493,sun:-.22,yaw:-.21-1.21*Math.max(0,(t-4.54)/2.28)},t])),'702x426')
@@ -543,7 +544,7 @@ plan('slack',[5.19,5.67,6.17,6.49,6.86,7.22,7.75,8.54].flatMap(t=>escapes.map(([
 plan('settling',[2.07,2.78,3.32,3.72,5.14,6.31,7.41,8.28].flatMap(t=>[0,.92,1.861].map(inertia=>[t.toFixed(2)+' s   /   Response '+inertia,{...flex24,...flexCamera,inertia,sun:.22,altitude:.61,yaw:.15-1.519*Math.min(1,Math.max(0,(t-4.66)/2.15)),height:31.8,elevation:.128,pan:-.035},t])),'862x504')
 plan('closure',[4.74,5.13,5.49,5.95,6.43,6.81,7.13].flatMap(t=>[0,.96,1.785].map(inertia=>[t.toFixed(2)+' s   /   Response '+inertia,{...flex24,...flexCamera,action:3,inertia,yaw:-1.11-.752*Math.min(1,Math.max(0,(t-4.66)/2.15)),elevation:.171,altitude:.364,sun:-.489,height:38.8},t])),'846x506')
 const recheck23=JSON.parse(readFileSync(resolve(root,'cutproof.json')))
-writeFileSync(resolve(root,'wornproof.json'),JSON.stringify(recheck23,null,2))
+saveSet(resolve(root,'wornproof.json'),JSON.stringify(recheck23,null,2))
 const rays25=[
   ['Crest',{...head24,height:53,rise:.123},0],
   ['Gullet',{...flex24,yaw:-.51,elevation:.28,closeup:1,rise:0,pan:-.02,height:19,sand:0},3.66],
@@ -562,7 +563,7 @@ for(const i of [0,1,5]){
   }
 }
 meshproof.push({id:'mesh09',size:'512x288',dump:'ProbeHits',t:0,label:'Reseek',live:{...rays25[0][1],channel:20}})
-writeFileSync(resolve(root,'meshproof.json'),JSON.stringify(meshproof,null,2))
+saveSet(resolve(root,'meshproof.json'),JSON.stringify(meshproof,null,2))
 const slope25=[
   ['Current',{}],['No abrasion',{weathering:0}],['No plates',{plating:0,lamellae:0}],
   ['Shallow',{relief:.176,lamellae:.18}],['Early relief',{relief:.082,lamellae:0,plating:0}],
@@ -593,7 +594,7 @@ const dayTests=[
   ['MeshFirst',{sand:0}],['MeshSecond',{bounces:1}],
   ['VertexLamps',{sun_disc:0}],['SurfaceMap',{}],
 ]
-writeFileSync(resolve(root,'dayproof.json'),JSON.stringify(dayTests.map(([dump,p],i)=>({
+saveSet(resolve(root,'dayproof.json'),JSON.stringify(dayTests.map(([dump,p],i)=>({
  id:'day'+String(i).padStart(2,'0'),dump,t:0,label:dump,live:{...ember26,...p},size:'384x416'
 })),null,2))
 const soft27={...ember26,weathering:.458,neck_wear:.082,return_gain:.251,scatter_m:1.35,blush:1.35,amber:1.51,transport:.86,absorption:.85}
@@ -611,7 +612,7 @@ for(const [label,p] of [['Identity',{scatter_m:0}],['Reseek',{yaw:.913}],['Wide'
  spreadTests.push({label,live:{...soft27,...p},dump:'SheetBlur',t:0})
 }
 for(const neck_wear of [1,0,1])spreadTests.push({label:'Wear',live:{...tissue27[2][1],neck_wear,transport:0,blush:0},dump:'Flights',t:3.29})
-writeFileSync(resolve(root,'sheetproof.json'),JSON.stringify(spreadTests.map((p,i)=>({
+saveSet(resolve(root,'sheetproof.json'),JSON.stringify(spreadTests.map((p,i)=>({
   id:'sheet'+String(i).padStart(2,'0'),size:'352x328',...p
 })),null,2))
 plan('blush',[0,.53,1.15,1.94,3.11].flatMap(scatter_m=>[0,.67,1.25,2.09,3.37].map(blush=>[scatter_m+' m   /   Blush '+blush,{...soft27,scatter_m,blush}])),'732x801')
@@ -642,14 +643,14 @@ for(const [label,p,t] of teeth28){
 for(const row_depth of [2.74,.74,2.74]){
  biteStudy.push({label:'Rebuild contact',live:{...teeth28[5][1],row_depth,transport:0},t:7.69,size:'352x318',dump:'ContactLog'})
 }
-writeFileSync(resolve(root,'toothproof.json'),JSON.stringify(biteStudy.map((v,i)=>({id:'tooth'+String(i).padStart(2,'0'),...v})),null,2))
+saveSet(resolve(root,'toothproof.json'),JSON.stringify(biteStudy.map((v,i)=>({id:'tooth'+String(i).padStart(2,'0'),...v})),null,2))
 // A deeper reach puts the first row into the undisturbed edge of the
 // vent. At short reach the deeper seat stays clear of the bank.
 const trial28=[]
 for(const [row_depth,dump] of [[2.74,'ContactLog'],[.37,'FlightStamp'],[.37,'ContactLog'],[.37,'FlightStamp'],[2.74,'FlightStamp'],[2.74,'ContactLog']]){
  trial28.push({id:'deep'+trial28.length,size:'328x290',t:7.69,live:{...teeth28[5][1],row_depth,transport:0,reach:15.8,bias:.51},label:dump,dump})
 }
-writeFileSync(resolve(root,'socketproof.json'),JSON.stringify(trial28,null,2))
+saveSet(resolve(root,'socketproof.json'),JSON.stringify(trial28,null,2))
 const pin29={...seal28,pan:0,rise:0,yaw:.051,elevation:.162,closeup:0,focal_mm:42,grain:.266,blowing_sand:0,transport:1}
 const pockets29=[
  ['Crown',{mount:2,mark_x:4.26,mark_y:5.28,mark_z:34,sun:-.64,altitude:1.08}],
@@ -689,7 +690,7 @@ for(const [label,p,t] of lensTest29){
  }
 }
 lensproof.push(lensproof[0])
-writeFileSync(resolve(root,'lensproof.json'),JSON.stringify(lensproof.map((p,i)=>({id:'lens'+String(i).padStart(2,'0'),...p})),null,2))
+saveSet(resolve(root,'lensproof.json'),JSON.stringify(lensproof.map((p,i)=>({id:'lens'+String(i).padStart(2,'0'),...p})),null,2))
 // Solve for a physical eye height after the gate shift. Reusing a
 // tilt at a lower shift put the whole camera below the front dune.
 function level(p,metres){
@@ -713,7 +714,7 @@ for(const scene of ['level','loweye','lipride']){
   capture('ViewFrame')
  }
 }
-writeFileSync(resolve(root,'eyeproof.json'),JSON.stringify(eyeLog,null,2))
+saveSet(resolve(root,'eyeproof.json'),JSON.stringify(eyeLog,null,2))
 
 const lamps30={...pin29,transport:0,exchange:0,blush:0,dust:0,sand:0,grain:0,diffusion:0,exposure:0,strength:0,edition:0,cards:1,lamp_grid:3,yaw:.12,elevation:.149,focal_mm:38}
 const marks30=[...pockets29.slice(0,5),['Corner',{mount:1,mark_x:11.42,mark_y:409.75}],['Seam',{mount:1,mark_x:239.9999,mark_y:317.88}]]
@@ -735,7 +736,7 @@ for(const k of [0,2,4]) {
  for(const channel of [36,37,38])light30.push([label,{...rig,cards:4,channel}])
  for(const lamp_grid of [0,3,5])light30.push([label,{...rig,cards:2,lamp_grid,channel:38}])
 }
-writeFileSync(resolve(root,'boxproof.json'),JSON.stringify(light30.map(([label,live],i)=>({id:'l'+String(i).padStart(2,'0'),label,live,size:'512x328',ext:'.png'})),null,2))
+saveSet(resolve(root,'boxproof.json'),JSON.stringify(light30.map(([label,live],i)=>({id:'l'+String(i).padStart(2,'0'),label,live,size:'512x328',ext:'.png'})),null,2))
 reads('rollproof',Array.from({length:33},(_,i)=>['Step '+i,{...pin29,mount:1,mark_x:159.62,mark_y:407+i/16,height:1.3,channel:2,transport:0},0]),'ViewFrame','184x126')
 
 const tension31=[marks30[0],marks30[1],marks30[2],marks30[3],['Near seam',{mount:1,mark_x:239.412,mark_y:397.22}],['Far seam',{mount:1,mark_x:.61,mark_y:397.22}]]
@@ -755,7 +756,7 @@ for(const t of moments31){
   push(42)
  }
 }
-writeFileSync(resolve(root,'restproof.json'),JSON.stringify(path31,null,2))
+saveSet(resolve(root,'restproof.json'),JSON.stringify(path31,null,2))
 
 const enamel32=[['No mineral',{glaze:0,scour:0}],['Grown',{glaze:1,scour:0}],['Rubbed',{glaze:1,scour:.8}],['Worn',{glaze:1,scour:1.6}]]
 const scales32=[96,480,1800]
@@ -771,7 +772,7 @@ for(const [label,mark_y] of [['Root',2.65],['Edge',6.61]]){
  for(const p of [{glaze:1,scour:0},{glaze:1,scour:1.6}])for(const channel of [0,2,4,44])crownTest.push([label,onPlate32({...p,mark_y,channel},186)])
 }
 for(const p of [enamel32[0][1],enamel32[3][1]])for(const channel of [0,34])crownTest.push(['Portrait',{...seal28,...p,grain:0,diffusion:0,channel}])
-writeFileSync(resolve(root,'ivoryproof.json'),JSON.stringify(crownTest.map(([label,live],i)=>({id:'coat'+String(i).padStart(2,'0'),live,label,t:0,size:'920x808',ext:'.png'})),null,2))
+saveSet(resolve(root,'ivoryproof.json'),JSON.stringify(crownTest.map(([label,live],i)=>({id:'coat'+String(i).padStart(2,'0'),live,label,t:0,size:'920x808',ext:'.png'})),null,2))
 
 const velvet33={papillae:.91,veins:.786,creases:.863,saliva:.94}
 const soft33={...velvet33,glaze:.652,scour:.97,enamel:.493}
@@ -796,7 +797,7 @@ for(const k of [1,2,3]){
  for(const cards of [2,3])for(const channel of [0,2,3,4])relief33.push([label,{...near30(p,.124),...soft33,channel,cards}])
 }
 for(const height of [.0576,.288,1.08])for(const papillae of [0,1])relief33.push(['Lining',{...near30(marks30[2][1],height),...soft33,saliva:0,papillae,channel:3,cards:0}])
-writeFileSync(resolve(root,'wetproof.json'),JSON.stringify(relief33.map(([label,live],i)=>({id:'wet'+String(i).padStart(2,'0'),live,label,t:0,size:i<60?'526x409':'1200x720',ext:'.png'})),null,2))
+saveSet(resolve(root,'wetproof.json'),JSON.stringify(relief33.map(([label,live],i)=>({id:'wet'+String(i).padStart(2,'0'),live,label,t:0,size:i<60?'526x409':'1200x720',ext:'.png'})),null,2))
 
 const mirror34={...soft33,transport:1,reflection:1,reflection_rays:9,exit_dye:.81}
 const dawn34={...seal28,...mirror34}
@@ -823,7 +824,7 @@ for(const [label,p] of sites34.slice(0,4)){
  for(const reflection_rays of [2,8,32])reflected34.push([label,{...p,reflection_rays,channel:50}])
  for(const reflection of [0,1])reflected34.push([label,{...p,reflection,channel:2}])
 }
-writeFileSync(resolve(root,'mirrorproof.json'),JSON.stringify(reflected34.map(([label,live],i)=>({id:'shell'+String(i).padStart(2,'0'),live,label,t:0,size:'368x234',ext:'.png'})),null,2))
+saveSet(resolve(root,'mirrorproof.json'),JSON.stringify(reflected34.map(([label,live],i)=>({id:'shell'+String(i).padStart(2,'0'),live,label,t:0,size:'368x234',ext:'.png'})),null,2))
 
 const ivory35={...near30(marks30[0][1],.311),...soft33,cards:4,mark_y:6.08,yaw:-.641,elevation:.406,lamp_grid:2,focal_mm:48,linear_air:1}
 const paper35={...near30(marks30[2][1],.159),...soft33,cards:4,yaw:.41,elevation:-.483,lamp_grid:0,focal_mm:48,linear_air:1}
@@ -844,7 +845,7 @@ const opening35=[
  ['Odd',{...ivory35,aperture_mm:aperture35,subpixel:1,samples:7}],
  ['Dune',{...seal28,linear_air:1,grain:0,diffusion:0}],
  ['Dune twice',{...seal28,linear_air:1,grain:0,diffusion:0,samples:2}]]
-writeFileSync(resolve(root,'apertureproof.json'),JSON.stringify(opening35.map(([label,live,t=0,shutter_s],i)=>({id:'pupil'+String(i).padStart(2,'0'),live,label,t,shutter_s,dump:'ViewFrame',size:'512x324',ext:'.png'})),null,2))
+saveSet(resolve(root,'apertureproof.json'),JSON.stringify(opening35.map(([label,live,t=0,shutter_s],i)=>({id:'pupil'+String(i).padStart(2,'0'),live,label,t,shutter_s,dump:'ViewFrame',size:'512x324',ext:'.png'})),null,2))
 const patches35=[
  ['Crown',ivory35],
  ['Crimp',{...ivory35,...marks30[1][1],height:.158,yaw:.717,elevation:.31}],
@@ -854,7 +855,7 @@ plan('apertures',patches35.flatMap(([label,p])=>[0,5.84,16.7,38.2].map(aperture_
 plan('focuspull',patches35.flatMap(([label,p])=>[.839,.913,1,1.086,1.243].map(focus_scale=>[label+'    /    '+(p.height*2*focus_scale).toFixed(3)+' m',{...p,focus_scale,aperture_mm:22,samples:12,subpixel:.74}])),'700x475')
 plan('linearair',[.99,1.75,2.81,3.47,6.15,7.51].flatMap(t=>[[0,-.346],[0,0],[1,-.346],[1,0]].map(([linear_air,exposure])=>[t+' s   /   '+['Print','Scene'][linear_air]+'   /   '+exposure,{...seal28,...wide(t),action:1,ejecta:1.4,linear_air,exposure,transport:.74},t])),'726x411')
 const shutter35=[1.72,2.164,2.772,3.461,5.31,6.613,7.224].flatMap(t=>[0,.021,.067].map(shutter_s=>({label:t.toFixed(3)+' s   /   '+Math.round(1000*shutter_s)+' ms',shutter_s,t,live:{...seal28,...wide(t),action:1,linear_air:1,samples:shutter_s===0?1:6,subpixel:shutter_s>0?1:0,grain:.48,transport:.57,rays:4}})))
-writeFileSync(resolve(root,'longshutter.json'),JSON.stringify(shutter35.map((p,i)=>({...p,id:'longshutter'+String(i).padStart(3,'0'),size:'755x416'})),null,2))
+saveSet(resolve(root,'longshutter.json'),JSON.stringify(shutter35.map((p,i)=>({...p,id:'longshutter'+String(i).padStart(3,'0'),size:'755x416'})),null,2))
 
 const pick35={...dawn34,altitude:.257,sun:.345,reflection:.923,rays:16,reflection_rays:16}
 const read35=[
@@ -863,7 +864,7 @@ const read35=[
  ['A flush crown    /    136 cm',{...place34(0,1.36),altitude:.573,reflection_rays:24,rays:16},0,'1320x1308'],
  ['The wet pad    /    34 cm',{...place34(2,.344),altitude:.573,reflection_rays:24,rays:16},0,'1320x1308'],
  ...[1.663,2.696,4.223,6.167].map(t=>[t.toFixed(3)+' s',{...pick35,...wide(t),action:1,ejecta:1.21,rays:8,reflection_rays:8},t,'1290x588'])]
-writeFileSync(resolve(root,'sunrise.json'),JSON.stringify(read35.map(([label,live,t,size],i)=>({id:'sunrise'+String(i).padStart(3,'0'),live,label,t,size,ext:'.png'})),null,2))
+saveSet(resolve(root,'sunrise.json'),JSON.stringify(read35.map(([label,live,t,size],i)=>({id:'sunrise'+String(i).padStart(3,'0'),live,label,t,size,ext:'.png'})),null,2))
 
 const flame36={...pick35,reflection_rays:7,rays:8}
 const brow36={brow:.703,visor:1.35,brim_m:4.6,pleats:.814}
@@ -880,7 +881,7 @@ for(const [name,p] of fronts36.slice(0,3)){
  }
 }
 for(const [visor,yaw] of [[1.35,-.3],[1.35,.16],[1.34,.16],[1.35,.16],[1.35,-.3]])tests36.push({label:'Contact',live:{...clay36,...brow36,action:1,visor,yaw},t:7.79,dump:'FlightStamp'})
-writeFileSync(resolve(root,'brimproof.json'),JSON.stringify(tests36.map((v,i)=>({id:'brim'+String(i).padStart(2,'0'),t:0,ext:'.png',size:'812x712',...v})),null,2))
+saveSet(resolve(root,'brimproof.json'),JSON.stringify(tests36.map((v,i)=>({id:'brim'+String(i).padStart(2,'0'),t:0,ext:'.png',size:'812x712',...v})),null,2))
 plan('wings',[-.62,-.224,.16,.461,.73,1].flatMap(brow=>[[-.618,.69],[-.22,.24],[.24,-.07],[-1.74,.08]].map(([yaw,elevation])=>['Width '+brow+'    /    '+Math.round(yaw*57.296)+' deg',{...clay36,...brow36,brow,yaw,elevation}])),'742x652')
 plan('visors',[0,.557,.961,1.352,1.782].flatMap(visor=>fronts36.map(([label,p])=>[label+'   /   '+visor+' m',{...p,...brow36,visor}])),'822x816')
 plan('retreat',[2.12,3.05,3.87,4.61,5.36,6.42].flatMap(brim_m=>[0,.34,.675,.97].map(brow=>['Inset '+brim_m+' m   /   '+brow,{...flame36,...brow36,brow,brim_m}])),'790x848')
@@ -914,7 +915,7 @@ for(const [name,p] of now37){
    deposition37.push({label:name,live:{...p,grain:0,diffusion:0,channel,mineral_depth}})
  }
 }
-writeFileSync(resolve(root,'pearlproof.json'),JSON.stringify(deposition37.map((p,i)=>({id:'film'+String(i).padStart(2,'0'),...p,ext:'.png',size:'914x639',t:0})),null,2))
+saveSet(resolve(root,'pearlproof.json'),JSON.stringify(deposition37.map((p,i)=>({id:'film'+String(i).padStart(2,'0'),...p,ext:'.png',size:'914x639',t:0})),null,2))
 
 const cusps38=[
  ['Block',{tooth_tip:.812}],
@@ -971,7 +972,7 @@ for(const [label,p,t] of [
    exposure39.push({label,t,live:{...p,...(k||gains39),channel,grain:0,diffusion:0},dump})
  }
 }
-writeFileSync(resolve(root,'rimproof.json'),JSON.stringify(exposure39.map((p,i)=>({id:'edge'+String(i).padStart(2,'0'),...p,size:'812x852',ext:'.png'})),null,2))
+saveSet(resolve(root,'rimproof.json'),JSON.stringify(exposure39.map((p,i)=>({id:'edge'+String(i).padStart(2,'0'),...p,size:'812x852',ext:'.png'})),null,2))
 
 const copper40={...glow39,brow_gain:1.14,rim_gain:.746,rim_mm:121,vermilion:1}
 const low40={...copper40,mount:4,mark_x:3,mark_y:27.93,mark_z:27.85,height:12.2,pan:0,rise:0,yaw:.06,elevation:-.138,focal_mm:112}
@@ -981,7 +982,7 @@ plan('openair',[.052,.192,.354,.577].flatMap(sun=>[64,29,65,63,0].map((channel,i
 plan('lacquer',[64,87,121,165,232].flatMap(rim_mm=>[.375,.812,1.32,2.44].map(vermilion=>[rim_mm+' mm   /   '+vermilion,{...low40,rim_mm,vermilion}])),'839x498')
 plan('ember',[.119,.25,.357,.451,.52].flatMap(sun=>[.12,.233,.345,.467].map(altitude=>[Math.round(sun*57.3)+' deg    /    '+Math.round(altitude*57.3)+' deg',{...copper40,rim_mm:128,vermilion:.784,sun,altitude}])),'813x869')
 const tests40=[copper40,{...copper40,action:1,...flexCamera,inertia:.94,sway:.88},{...copper40,action:3,...flexCamera,inertia:.94,sway:.88,sun:-.484,yaw:-1.356}]
-writeFileSync(resolve(root,'edgeproof.json'),JSON.stringify(tests40.flatMap((p,k)=>[0,0,64,65].map((channel,r)=>({
+saveSet(resolve(root,'edgeproof.json'),JSON.stringify(tests40.flatMap((p,k)=>[0,0,64,65].map((channel,r)=>({
  id:'sky'+k+r,label:['Still','Rise','Turn'][k],live:{...p,vermilion:r===0?0:1,channel,grain:0,diffusion:0},t:[0,3.52,5.067][k],size:'812x852',ext:'.png'
 }))),null,2))
 const best40={...copper40,sun:.445,altitude:.254,rim_mm:124,vermilion:1.14}
@@ -991,7 +992,7 @@ const final40=[['hook','A curl of sky',print40,'2580x2712'],
 // Each accumulated negative needs its own viewport for the initial pass.
 function prints(entries){
  for(const [id,label,live,size,t=0,shutter_s=0] of entries){
-   writeFileSync(resolve(root,id+'-print.json'),JSON.stringify([{id,label,live,size,t,shutter_s,ext:'.png'}],null,2))
+   saveSet(resolve(root,id+'-print.json'),JSON.stringify([{id,label,live,size,t,shutter_s,ext:'.png'}],null,2))
  }
 }
 prints(final40)
@@ -1025,7 +1026,7 @@ const families41=[
  ['Lance',{lean:.486,crown:-.451,pitch:.311,bow:.143,bank:.106,chine:-.24,twist:.54,flatten:.233,shoulder:.827,collar_m:.623,haunch:.893,roll:-2.147,notch:1.291,reach:13.546,saddle:.13,bias:.262,jaw:.671,spacing:1.137}],
  ['Bell',{lean:.89,crown:-.319,pitch:.551,bow:-.19,bank:.315,chine:.343,twist:-.635,flatten:.17,shoulder:1.147,collar_m:1.846,roll:-2.185,saddle:.391,lip_roll:.536,notch:.674,reach:8.53,bias:.313,jaw:1.12,lamellae:.61,spacing:1.888}]]
 reads('familyproof',families41.map(([label,p])=>[label,{...plain41,...p,height:72}]),'Shell','363x391')
-writeFileSync(resolve(root,'families.json'),JSON.stringify(families41.map(([label,p])=>({label,live:{...best40,...p}})),null,2))
+saveSet(resolve(root,'families.json'),JSON.stringify(families41.map(([label,p])=>({label,live:{...best40,...p}})),null,2))
 const strong41=[1,3,7,10].map(i=>families41[i])
 reads('carryproof',strong41.flatMap(([label,p])=>[[1,2.98],[1,3.756],[1,7.212],[1,9.43],[3,5.789],[3,6.758],[3,8.73],[3,10.61]].map(([action,t])=>[label+' / '+action,{...plain41,...p,action,sway:.857,inertia:.81,height:78,pan:-.17},t])),'Shell','437x272')
 
@@ -1056,14 +1057,14 @@ const sites42=[[7,277],[29,265],[55,298],[79,241],[143,285],[173,314]]
 plan('wearing',sites42.flatMap(([mark_x,mark_y])=>[0,2,3,4,66].map((channel,i)=>['Row '+mark_y+'   /   '+['Light','Pigment','Normal','Spread','Wear'][i],{...chart42,mark_x,mark_y,channel,height:3.517}])),'753x497')
 const splits42=sites42.flatMap(([mark_x,mark_y],i)=>['ViewFrame','Shell'].map(dump=>({label:'Site '+i,dump,t:0,size:'771x509',live:{...chart42,mark_x,mark_y,channel:66}})))
 const check42=windows42.flatMap(([label,v])=>[0,0,67,66].map((channel,i)=>({label,t:0,size:'826x897',live:{...v,...rib42,channel,carapace:i?1:0,diffusion:0,grain:0}})))
-writeFileSync(resolve(root,'barkproof.json'),JSON.stringify([...check42,...splits42].map((p,i)=>({id:'horn'+String(i).padStart(2,'0'),...p,ext:'.png'})),null,2))
+saveSet(resolve(root,'barkproof.json'),JSON.stringify([...check42,...splits42].map((p,i)=>({id:'horn'+String(i).padStart(2,'0'),...p,ext:'.png'})),null,2))
 const witness42=[]
 for(const [kind,source] of [['Set back',biteStudy[30]],['Shallow',biteStudy[31]],['Reach',trial28[0]],['Reach open',trial28[2]]]){
  const live={...source.live,channel:1,transport:0,dust:0,splay:0}
  for(const dump of ['SandPatch','ContactLog'])witness42.push({label:kind,live,dump,t:7.69})
  for(let j=0;j<16;j++)witness42.push({label:kind,live,dump:'Shell',t:7+.25*j})
 }
-writeFileSync(resolve(root,'burialproof.json'),JSON.stringify(witness42.map((r,i)=>({...r,id:'expose'+i,size:'296x224'})),null,2))
+saveSet(resolve(root,'burialproof.json'),JSON.stringify(witness42.map((r,i)=>({...r,id:'expose'+i,size:'296x224'})),null,2))
 
 const selected43={...print42,carapace:.57,spacing:2.08,collar_rate:.56,cant_m:-1.18,sun:.386,altitude:.262,grain:.625}
 const weather43={...selected43,dust_path_m:54,dust_height_m:2.4,phase_g:.48,gusts:.78}
@@ -1074,7 +1075,7 @@ const tests43=[
  ['Dive',2.406,.161,{action:3,gusts:.771},6.58],['Below',-2.909,-.175,{dust_height_m:5.6}]]
 const field43=tests43.flatMap(([label,sun,altitude,p,t=0])=>['LayerLight','Shell'].map(dump=>({label,t,dump,live:{...weather43,
   gusts:0,grain:0,diffusion:0,cloud_view:8,rays:2,reflection_rays:2,sun,altitude,...p}})))
-writeFileSync(resolve(root,'airproof.json'),JSON.stringify(field43.map((r,i)=>({...r,id:'g'+i,ext:'.png',size:'368x232'})),null,2))
+saveSet(resolve(root,'airproof.json'),JSON.stringify(field43.map((r,i)=>({...r,id:'g'+i,ext:'.png',size:'368x232'})),null,2))
 plan('lowair',[.87,1.837,3.16,4.801,7.01].flatMap(dust_height_m=>[18,36,54,105,249].map(dust_path_m=>[
  dust_height_m+' m    /    '+dust_path_m+' m',{...weather43,dust_height_m,dust_path_m}])),'824x877')
 const valley43=level({...weather43,focal_mm:43.17,height:38.17,pan:-.213,rise:-.292,sun:.176,altitude:.117},10.6)
@@ -1103,7 +1104,7 @@ const silhouettes44=[
   ['Oar',{lean:.638,crown:-.349,travel:41,bow:.098,bank:.24,roll:-2.18,reach:11.792,notch:.924,bias:.402,brow:.36,jaw:.837,saddle:.642,lip_roll:.448,beak:1.074,turn_in:.654,shoulder:.858,chine:-.22,twist:.303,flatten:-.023,collar_m:.928,haunch:.613,cant_m:-1.23,spacing:1.935}],
   ['Wing',{lean:1.18,crown:-.496,bow:-.174,bank:.011,pitch:.505,roll:-1.82,reach:11.252,notch:.79,jaw:.929,bias:.239,lip_roll:.372,beak:.865,turn_in:.782,shoulder:.745,collar_m:1.163,haunch:.632,chine:-.127,flatten:.315,twist:1.361,spacing:2.361}]]
 const poses44=silhouettes44.map(([label,p])=>[label,{...facing44,...p}])
-writeFileSync(resolve(root,'poses44.json'),JSON.stringify(poses44,null,2))
+saveSet(resolve(root,'poses44.json'),JSON.stringify(poses44,null,2))
 reads('gestureproof',poses44.map(([label,p])=>[label,{...p,dust_path_m:0,dust:0,vermilion:0,brow_gain:0,rim_gain:0,reflection:0,exit_dye:0,transport:0,mineral_depth:0,channel:1,grain:0,pan:0,height:76}]),'Shell','397x419')
 
 const oar45=poses44[8][1],basin45=poses44[0][1],wing45=poses44[9][1]
@@ -1114,7 +1115,7 @@ const roots45=[
  ['Wing',{...wing45}],
  ['Hook',{...wing45,lean:1.017,crown:-.606,bow:-.076,bank:.107,shoulder:.84,collar_m:1.038,haunch:.456,twist:1.132,flatten:.212,reach:11.316,roll:-1.966,brow:.39,turn_in:.546,spacing:2.178,carapace:.423}],
  ['Rock',{...wing45,lean:.932,crown:-.55,bank:.139,bow:-.054,travel:40.678,reach:11.67,roll:-2.071,beak:.933,notch:.947,bias:.381,collar_m:.671,haunch:.553,twist:.599,chine:-.227,flatten:.073,shoulder:.898,spacing:2.091,lamellae:.643,carapace:.39,cant_m:-1.541}]]
-writeFileSync(resolve(root,'roots45.json'),JSON.stringify(roots45,null,2))
+saveSet(resolve(root,'roots45.json'),JSON.stringify(roots45,null,2))
 reads('rootproof',roots45.map(([label,p])=>[label,{...p,dust_path_m:0,dust:0,vermilion:0,brow_gain:0,rim_gain:0,reflection:0,exit_dye:0,transport:0,mineral_depth:0,channel:1,grain:0,pan:0,height:76}]),'Shell','401x452')
 
 const rock45=level({...roots45[5][1],focal_mm:48.84,height:58.391,rise:.15,pan:-.114,yaw:.043,sun:.391,altitude:.226,
@@ -1131,7 +1132,7 @@ for(const [dir,label,base,t=0] of proofs45){
    cubes45.push({id:'dye'+String(cubes45.length).padStart(2,'0'),label,live,t,size:'476x519',ext:'.png'})
  }
 }
-writeFileSync(resolve(root,'reproof.json'),JSON.stringify(cubes45,null,2))
+saveSet(resolve(root,'reproof.json'),JSON.stringify(cubes45,null,2))
 
 const brick46={...rock45,stock:7,sun:.356,altitude:.273,exposure:.071,grain:.824,vermilion:1.28,diffusion:.574,amber:1.325}
 const lift46=level({...roots45[2][1],stock:7,focal_mm:57.32,height:61.7,pan:-.115,rise:.185,yaw:.107,
@@ -1154,7 +1155,7 @@ const arrival46=angles46.flatMap(([label,p])=>late46.map(([light,q])=>[label+'  
 plan('arrivals',arrival46,'876x673')
 const pulp46=angles46.map(([label,p],i)=>({label,t:0,live:{...arc46,...p,...late46[2][1],channel:34,grain:0,diffusion:0,dust_path_m:0,
   transport:0,reflection:0,mineral_depth:0,exit_dye:0,vermilion:0,rim_gain:0,brow_gain:0},id:'part'+i,size:'876x673',ext:'.png'}))
-writeFileSync(resolve(root,'openproof.json'),JSON.stringify(pulp46,null,2))
+saveSet(resolve(root,'openproof.json'),JSON.stringify(pulp46,null,2))
 const negative46={rays:14,reflection_rays:14,samples:8,subpixel:1}
 const front46=[
  ['oxide','The first lift',{...brick46,...negative46},'2616x2736'],
@@ -1167,7 +1168,7 @@ const inserts46=[
  ['The rolled lip',{...lift46,height:18.12,rise:.917,pan:.19,yaw:.025,elevation:-.042,focal_mm:63.2,sun:.282,altitude:.362}],
  ['The far tongue',{...brick46,stock:11,closeup:1,height:16.96,yaw:-.39,elevation:.21,pan:-.229,rise:.288,
    sun:.712,altitude:.263,focal_mm:64.11,exposure:-.082}]]
-writeFileSync(resolve(root,'insets.json'),JSON.stringify(inserts46.map(([label,p],i)=>({
+saveSet(resolve(root,'insets.json'),JSON.stringify(inserts46.map(([label,p],i)=>({
   id:'inset'+i,label,live:{...p,...negative46,samples:6,grain:.76},size:'2616x1272',ext:'.png',t:0
 })),null,2))
 
@@ -1178,8 +1179,7 @@ const witness47={...burst47,rays:2,reflection_rays:2,diffusion:0,grain:0}
 const silhouette47={dust_path_m:0,dust:0,transport:0,reflection:0,exit_dye:0,brow_gain:0,rim_gain:0,vermilion:0,mineral_depth:0,channel:68,
   samples:1,subframe:1,grain:0,diffusion:0,rays:1,reflection_rays:1}
 function gates(name,frames,size){
- reserve(name)
- writeFileSync(resolve(root,name+'.json'),JSON.stringify(frames.map(([label,live,t],i)=>({
+ saveSet(resolve(root,name+'.json'),JSON.stringify(frames.map(([label,live,t],i)=>({
    label,live:{...live,...silhouette47},t,size,id:name+String(i).padStart(3,'0'),ext:'.png'
  })),null,2))
 }
@@ -1198,7 +1198,7 @@ record47('Dry',{fines:0},2.744,'Flights DustDensity Pebbles HazeField')
 record47('Loose',{tear:0},2.744,'Flights')
 record47('Lift',{throw_m:17.35},2.744,'Flights')
 record47('Again',{},2.744,'Flights LandingGrid AirGrains')
-writeFileSync(resolve(root,'fanproof.json'),JSON.stringify(log47,null,2))
+saveSet(resolve(root,'fanproof.json'),JSON.stringify(log47,null,2))
 const times47=[1.426,1.882,2.463,3.118,3.794,4.22]
 const splays47=[['Independent',{curtain:0}],['Lifting',{tear:0}],['Breaking',{}],['Torn',{tear:1.464,fines:.059}]]
 plan('curtains',times47.flatMap(t=>splays47.map(([name,p])=>[t+' s    /    '+name,{...burst47,...p},t])),'972x513')
@@ -1210,11 +1210,10 @@ plan('fragile',[1.689,2.174,2.669,3.063].flatMap(t=>[0,.01,.021,.034,.0416].map(
 
 function logTables(name,base,cases,size){
  // A readback can otherwise replace the shell of a still in another study.
- reserve(name)
  const jobs=cases.flatMap(([label,p,t,fields])=>fields.split(' ').map(dump=>({
     label,live:{...base,...p},t,size,dump,storage:'zstd',ext:'.png'
  })))
- writeFileSync(resolve(root,name+'.json'),JSON.stringify(jobs.map((j,i)=>({...j,id:name+String(i).padStart(3,'0')})),null,2))
+ saveSet(resolve(root,name+'.json'),JSON.stringify(jobs.map((j,i)=>({...j,id:name+String(i).padStart(3,'0')})),null,2))
 }
 const winnow48={...burst47,winnow:.375,settle_mps:6.7,wind_x:-3.61,wind_z:1.317}
 const edges48={...foot47,tear:.906,throw_m:24.17,winnow:.4375,settle_mps:6.71,wind_x:-3.61,wind_z:1.317}
@@ -1484,7 +1483,7 @@ const indiv58=tags58.flatMap((mark_x,m)=>[0,1].flatMap(crumble=>shutters58.map((
  'Arc'+m+'-'+crumble+'-'+s,{...single58,mark_x,shutter,crumble},8.875])))
 const trials58=[...indiv58.map(row=>[...row,'ViewFrame']),...indiv58.slice(0,4).map(row=>[...row,'AirGrains']),
  ['Repeat',indiv58[0][1],8.875,'ViewFrame'],['Absent',indiv58[0][1],0,'ViewFrame']]
-writeFileSync(resolve(root,'clumpproof.json'),JSON.stringify(trials58.map(([label,live,t,dump],i)=>({
+saveSet(resolve(root,'clumpproof.json'),JSON.stringify(trials58.map(([label,live,t,dump],i)=>({
  id:'clumpproof'+String(i).padStart(3,'0'),live,t,size:'742x516',ext:'.png',dump,label})),null,2))
 plan('quintet',indiv58.map(([name,p,t])=>[
  (tags58.indexOf(p.mark_x)+1)+'   /   '+(p.crumble?'Five':'One')+'   /   '+Math.round(1000*p.shutter)+' ms',
@@ -1552,7 +1551,7 @@ plan('mica',spans60.flatMap(height=>[0,2,3,4,71,72].map((channel,j)=>[
  {...grains60,height,cards:3,channel,mark_x:69.162,mark_y:403.539,dry_s:.427},11.31])),'691x504')
 
 const bands61=[6,7].flatMap(channel=>[19,147,28597].map(seed=>[channel,seed]))
-writeFileSync(resolve(root,'fieldproof.json'),JSON.stringify([...bands61,bands61[0]].map(([channel,seed],i)=>({
+saveSet(resolve(root,'fieldproof.json'),JSON.stringify([...bands61,bands61[0]].map(([channel,seed],i)=>({
  label:'Period '+channel+'   /   '+seed,id:'pitch'+i,live:{flat:1,seed,channel,width_mm:channel===6?384:48},
  t:0,size:'960x960',ext:'.png'})),null,2))
 plan('abrasive',[1496,480,155,48,24,12].flatMap(width_mm=>[-1,1,.53,.18,0].map(wet_sand=>[
@@ -1565,7 +1564,7 @@ plan('crumb',spans60.flatMap(height=>decays60.map(([label,p])=>[
  (height*1000).toFixed(1)+' mm   /   '+label,{...grains60,...p,height},11.31])),'865x571')
 plan('glazegrit',[[152.36,407.37],[69.16,403.539],[29.36,409.64],[55.38,352.772],[148.33,413.87]].flatMap(([mark_x,mark_y])=>[1,2,3,4].map(cards=>[
  mark_x+'   /   '+names30[cards-1],{...grains60,mark_x,mark_y,height:.064,cards,lamp_turn:-.713,dry_s:.515},11.237])),'922x618')
-writeFileSync(resolve(root,'blendproof.json'),JSON.stringify([19,147,28597].flatMap(seed=>[8,2].map(channel=>({
+saveSet(resolve(root,'blendproof.json'),JSON.stringify([19,147,28597].flatMap(seed=>[8,2].map(channel=>({
  label:'Combined '+channel+'   /   '+seed,id:'overlay'+seed+'-'+channel,
  live:{flat:1,seed,channel,width_mm:12,wet_sand:0,crust:2,specimen:2,...velvet33},
  t:0,size:'960x960',ext:'.png'}))),null,2))
@@ -1835,7 +1834,7 @@ const held73=rests73.flatMap(t=>atten73.map(ejecta=>[
  t+' s   /   '+Math.round(100*ejecta)+'%',{...pause73,ejecta},t]))
 plan('sift',held73,'805x826')
 gates('siftmask',held73.filter((_,i)=>i%5===0),'805x826')
-writeFileSync(resolve(root,'siftproof.json'),JSON.stringify(rests73.flatMap((t,j)=>[
+saveSet(resolve(root,'siftproof.json'),JSON.stringify(rests73.flatMap((t,j)=>[
  {label:'Mask',live:{...pause73,...silhouette47},t},...atten73.map(ejecta=>({label:'Strength '+ejecta,
  live:{...pause73,ejecta,grain:0,diffusion:0},t}))
 ]).map((a,i)=>({...a,id:'speck'+i,size:'556x571',ext:'.png'})),null,2))
@@ -2057,7 +2056,7 @@ const positive79=[
  ['Coordinate',{channel:76}],
  ...[-4,-2,0,2,4].flatMap((pad_shift_m,j)=>[75,53].map(channel=>[(channel===75?'Tissue':'Field')+' '+j,{pad_shift_m,channel}]))
 ]
-writeFileSync(resolve(root,'poolproof.json'),JSON.stringify(positive79.map(([label,p],i)=>({
+saveSet(resolve(root,'poolproof.json'),JSON.stringify(positive79.map(([label,p],i)=>({
  label,live:{...close79,grain:0,diffusion:0,...p},t:3.751,size:'796x681',id:'pad'+i,ext:'.png'
 })),null,2))
 
@@ -2080,7 +2079,7 @@ plan('finelines',[8.87,4.33,2.46,1.13,.357,.045].flatMap(height=>lamps80.map(([l
 plan('pollen',[2.64,2.98,3.431,3.847,4.83,5.72].flatMap(t=>[0,2,3,4,77].map(channel=>[
  t+' s   /   '+(['Exposure','','Pigment','Normal','Roughness'][channel]||'Relief'),{...card80,channel,height:4.307,lamp_turn:-.36},t])),'682x491')
 const cells80=[['Lift',{},2.953],['Apex',{},3.924],['Fall',{},5.36],['Joint',{mark_x:.36,mark_y:434.51},3.924]]
-writeFileSync(resolve(root,'pleatproof.json'),JSON.stringify(cells80.flatMap(([label,p,t],i)=>[78,79].map((channel,k)=>({
+saveSet(resolve(root,'pleatproof.json'),JSON.stringify(cells80.flatMap(([label,p,t],i)=>[78,79].map((channel,k)=>({
  label,live:{...card80,...p,channel,height:5.317,seed:9873},t,size:'417x337',id:'cell'+i+'_'+k,ext:'.png'
 }))),null,2))
 
@@ -2099,7 +2098,7 @@ const graft81=[['Flat',{pleat_mm:0}],['Regular',{forks:0}],['Traces',{forks:.374
  ['Junctions',{forks:.725}],['Divide',{forks:1}]]
 plan('branching',[6.282,2.634,1.979].flatMap(height=>[0,1].flatMap(col=>graft81.map(([label,p])=>[
  label+'   /   '+height+' m',{...card80,...ink81,...p,mark_x:156.26,mark_y:445.15,channel:col===0?0:77,height,cards:col===0?4:0,lamp_turn:.73},3.924]))),'765x557')
-writeFileSync(resolve(root,'forkproof.json'),JSON.stringify(cells80.flatMap(([label,p,t],i)=>[78,79].map((channel,k)=>({
+saveSet(resolve(root,'forkproof.json'),JSON.stringify(cells80.flatMap(([label,p,t],i)=>[78,79].map((channel,k)=>({
  label,live:{...card80,...p,...ink81,pleat_mm:34,channel,height:5.317,seed:9873},t,size:'417x337',id:'cell'+i+'_'+k,ext:'.png'
 }))),null,2))
 
@@ -2114,9 +2113,9 @@ const paper82=entries=>entries.map(([label,live,t],i)=>({id:'slip'+String(i).pad
 const clay82=paper82([...embers82,
  ['Deeper',{...etching82,exposure:-.097,pad_width_m:2.864,pad_shift_m:-2.91,blush:3.5},3.924],
  ['Paler',{...etching82,exposure:.176,pad_width_m:2.595,pad_shift_m:-2.524,blush:2.82},3.924]])
-writeFileSync(resolve(root,'clayproof.json'),JSON.stringify(clay82,null,2))
+saveSet(resolve(root,'clayproof.json'),JSON.stringify(clay82,null,2))
 const cinders82=[clay82[8],...clay82.slice(-2)]
-writeFileSync(resolve(root,'umberproof.json'),JSON.stringify(cinders82.flatMap((job,j)=>[6,7,12,13].map(stock=>({
+saveSet(resolve(root,'umberproof.json'),JSON.stringify(cinders82.flatMap((job,j)=>[6,7,12,13].map(stock=>({
  ...job,id:'u'+j+'s'+stock,live:{...job.live,stock,strength:stock===6?0:1}
 }))),null,2))
 const print82={...embers82[8][1],stock:12}
@@ -2412,10 +2411,9 @@ const marks96=[0,.83,1.33,1.68,1.942,2.234,2.639,2.914,3.165,3.28,3.377,3.581,3.
  5.383,5.915,6.201,6.61,6.982,7.309,7.553,7.89,8.239,8.591,8.94,9.311,9.492,9.629,10.143,
  10.6,10.963,11.295,11.776,12.416,12.957]
 function track96(name,cam){
- reserve(name)
  const jobs=marks96.map((t,i)=>({label:t+' s',live:cam(t),t,size:'832x468',
    id:name+String(i).padStart(3,'0'),bounds:true}))
- writeFileSync(resolve(root,name+'.json'),JSON.stringify(jobs,null,2))
+ saveSet(resolve(root,name+'.json'),JSON.stringify(jobs,null,2))
 }
 track96('longbreath',draw)
 track96('farspring',spring)
@@ -2546,7 +2544,33 @@ frames97('schism',[
  ['Pull',{...down103,carry:.008,cling:.09,sheet_turn:.142,tear:1.261}]
 ])
 
-logTables('ivoryproof',{},Array.from({length:7},(_,i)=>{
+logTables('dentalproof',{},Array.from({length:7},(_,i)=>{
  const t=4.382+.38*i/6
  return ['Crown '+i,draw(t),t,'Shell SurfaceMap']
 }),'292x166')
+
+const red104={...edge102,sun:.528,altitude:.311,dust:.53,dust_path_m:157,dust_height_m:1.17,
+   phase_g:.624,foredune:1.14,dune_shift:-5.39,turn_in:.352,beak:.542,paddle:-.038,lip_roll:.575,
+   pad_width_m:2.884,pad_stops:4.22,rim_mm:131,rim_gain:1.441,grain:.486}
+for(const [set,rows,cols,first,second] of [
+    ['blackedge',[-.18,-.108,-.038,.048,.15],[.057,.172,.296,.427,.556,.654],'paddle','turn_in'],
+    ['redvault',[.097,.382,.572,.831,.994],[.214,.481,.693,.872,1.131,1.469],'brow','visor'],
+    ['heatspot',[2.44,2.684,2.884,3.19,3.596],[3.57,3.861,4,4.22,4.53,4.926],'pad_width_m','pad_stops'],
+    ['knuckle',[.064,.212,.428,.783,1.18],[.81,.674,.581,.49,.398,.284],'neck_wear','relief']
+]){
+  plan(set,rows.flatMap(x=>cols.map(y=>[x+'   /   '+y,{...red104,[first]:x,[second]:y},3.924])),'967x995')
+}
+
+const broken105={...down103,tear:.319,sheet_lead:.48}
+frames97('uneven',[0,.177,.399,.614,.817].map(sheet_lift=>
+ ['Lift'+sheet_lift,{...broken105,sheet_lift}]))
+const lobes105={...broken105,sheet_lift:.473}
+frames97('partition',[.037,.29,.482,.731,.997].map(sheet_lead=>
+ ['Lead'+sheet_lead,{...lobes105,sheet_lead}]))
+frames97('shearfall',[
+ ['Pass',{...lobes105,sheet_turn:.061}],
+ ['End',{...lobes105,sheet_turn:.972}],
+ ['Strike',{...lobes105,sheet_turn:.32,sheet_push_s:.152,sheet_bounce:.08}],
+ ['Knock',{...lobes105,sheet_turn:.873,sheet_push_s:.763,sheet_bounce:.48}],
+ ['Gust',{...lobes105,sheet_turn:.617,wind_x:-6.5,wind_z:-4.13}]
+])

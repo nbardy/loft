@@ -4,7 +4,11 @@
 
 ## Looking at the work
 
-Start in `trail.html` in the finished atlas. The page follows the decisions in order, from an unlit cup to the lit shoulder beside a single sail. `index.html` holds the films, prints, material and motion controls and the full archive of mounted sheets. Everything opens from disk. Extract the archive with its folders intact.
+Start in [the results trail](trail.html) in the finished atlas. The first screen has the films, current portrait and latest decision. **Study trail** contains every mounted sheet. The key frame opens the original images in sequence. Left and right step through the exposures. Add Shift to change sheets. Choose **First to last** to start with the clay. **Working tests** includes unmounted sets with image receipts, including diagnostic masks that carry encoded numbers in their colours. **Turning points** follows a selection of decisions from the open cup through the view of the disappearing animal.
+
+Each published revision has a small stamp beside the trail. The page checks it when you return and once a minute while visible. A notice lets you load new work without interrupting a film. **Mark through** remembers your place in this browser. The count includes numbered plates. The working tests are listed separately. **Copy link** keeps the exact set and frame, along with the search and filter. The HTML works from local disk with its sibling files. The selected cameras are also available as [text](TRAIL.md) and [JSON](trail.json).
+
+The [atlas](index.html) has the interactive sand maps, material and motion controls and the contact sheets. Extract the archive with its folders intact. The 3D viewers use WebGL 2. The films are AV1. If a browser cannot play one, the frame strip beside each film still opens.
 
 On `compare.html` pick any two exposures by plate and frame number. The **Wipe** control slides between them. **Step both photographs together** keeps the same offset through two series. **Save settings** writes a plain JSON pair with both cameras and all recorded live values. The link keeps the pair and the viewing mode. A displayed frame number starts at one. An original file name can start at zero. If a plate predates a control the comparison shows a dash. A few early instruments recorded only the image, size and time.
 
