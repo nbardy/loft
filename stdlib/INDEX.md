@@ -224,6 +224,13 @@ Include the first three WGSL fragments before `orbit.wgsl` as in the [orbital st
 - [lion_fur.wgsl](materials/lion_fur.wgsl) — `groomedFur` takes a `Pelt` pigment pair (tawny, russet, charcoal, ash, silver, cream, yak_pelt), fiber variation, flow and lighting. `amberCornea` takes iris coordinates in metres. [hearth_kit.wgsl](materials/hearth_kit.wgsl) adds `weatheredKit` with local patch coordinates and edge, cavity and grain controls.
 - [flowingLock](sdf/tapered_lock.wgsl) — descending elliptic clump with independent upper and lower bends in XZ, root and tip in metres.
 - [hearth_kit.wgsl](materials/hearth_kit.wgsl) — `saddleStitch`, `rubbedHide`, `agedBronze`, `indigoWool`, `relicGlaze` and `trailDeposits` take metric patches or local wear masks. See [kit_finish](../scenes/fired_hearth/lib/kit_finish.wgsl) for pin contact, strap and ground mapping.
+- [sdf/animal_relief.wgsl](sdf/animal_relief.wgsl) — `animalOrbit(skin,delta,outward,r,depth)` returns paired skin and eye distances for a mirrored face with unit XZ outward normal. `curvedTaper(p,a,b,c,root,tip)` sweeps a tapered quadratic in six segments.
+- [sdf/animal_relief.wgsl](sdf/animal_relief.wgsl) — `furLock(p,root,end,outward,width,bow,twist)` models a curved, flattened lock with two raised edges. Use a nonparallel outward guide, half-width and midpoint bow in metres, and signed dimensionless twist.
+- [materials/siege_craft.wgsl](materials/siege_craft.wgsl) — `coatFinish` and `craftFinish` return linear color, roughness, metal fraction, slope and fiber direction in object space. Include [noise/value3.wgsl](noise/value3.wgsl) for grain3. Pass the pixel footprint in object metres.
+- [engines/creature_relief.wgsl](engines/creature_relief.wgsl) — continuum variant using mapped visibility, signed bend as an extra surface argument, and the low four tag bits for visibility IDs.
+- [sdf/animal_relief.wgsl](sdf/animal_relief.wgsl) — `skinPleat(across,along,width,span,depth)` adds a finite crease and raised roll to an animal field. Supply signed distances in metres.
+- [sdf/carved_trim.wgsl](sdf/carved_trim.wgsl) — `panelCut(p,halfSize,depth)` for a beveled recessed panel and `lotusRelief(p,r,lift)` for an eight-petal boss. Local XY face, Z outward.
+- [materials/siege_craft.wgsl](materials/siege_craft.wgsl) — `cedarFinish(p,n,axis,fp,gain,bend,lacquer)` accepts the local timber direction. `castFinish(p,n,bright,fp,gain,bend,occlusion)` places oxide in sheltered grooves. Supply signed bend positive on ridges and visibility from 0 to 1.
 
 ### Layer 3 Domain Invariant Probes (`stdlib/probes/`)
 | Module | Purpose & Key Public Exports |

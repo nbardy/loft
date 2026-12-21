@@ -1,0 +1,72 @@
+use self::war_beasts_artillery_studio::{war_studio}
+use stdlib::engines::creature_continuum::{creature_present}
+use stdlib::lighting::gtao_gi::{gtao_gi}
+
+use stdlib::lighting::local_lights::{local_lights_apply}
+
+param key_gain: f = 1.53 in 0.4..3.0
+param rim_gain: f = 0.62 in 0.0..1.5
+param richness: f = 0.91 in 0.0..1.6
+param haze: f = 0.15 in 0.0..1.0
+fn lighting() -> v4 { [key_gain,rim_gain,richness,haze] }
+
+# 0 lineup, 1–5 individual turntables, 6 animal pair, 7 cart pair.
+param focus_asset: f = 0.0 in 0.0..7.0
+param aim_height: f = 3.15 in 1.0..4.0
+# 1 mean curvature, 2 principal line, 3 signed elephant relief delta.
+param inspect_mode: f = 0.0 in 0.0..3.0
+fn diagnostic() -> f { inspect_mode }
+param lens: rad = 19deg in 14deg..50deg
+param yaw: f = 0.55 in -3.15..3.15
+param relief: f = 1.0 in 0.4..1.5
+param samples: f = 1.0 in 1.0..4.0
+fn camera_samples() -> f { samples }
+param hem_flare: f = 1.0 in 0.2..1.6
+param saddle_drop: f = 0.65 in 0.32..0.91
+param eave_rise: f = 0.27 in 0.08..0.42
+fn drape() -> rgb { [hem_flare,saddle_drop,eave_rise] }
+param lock_lift: f = 1.0 in 0.45..1.55
+fn selection() -> v4 { [focus_asset,yaw,relief,lock_lift] }
+
+# Bounds for the orthographic light. Subpixel markers enclose the rotating row.
+kind Extent @World (at:p3@World) {
+  trace(q) = sphere(q-at,0.00001)
+  material(q,n) = ggx([0.1,0.08,0.06],0.86,0.0)
+}
+# Bootstrap Vis64 off camera. Drawing the light bounds leaves pinholes in the sky.
+kind Bootstrap @World (at:p3@World) {
+  trace(q) = sphere(q-at,0.001)
+  material(q,n) = ggx([0.1,0.08,0.06],0.86,0.0)
+}
+build {
+  emit Bootstrap(at:[0,-100,0]@World)
+  # The five pivots orbit inside a ten metre disc. Include the roof at every azimuth.
+  emit Extent(at:[10,0,0]@World)
+  emit Extent(at:[7.2,0,7.2]@World)
+  emit Extent(at:[0,0,10]@World)
+  emit Extent(at:[-7.2,0,7.2]@World)
+  emit Extent(at:[-10,0,0]@World)
+  emit Extent(at:[-7.2,0,-7.2]@World)
+  emit Extent(at:[0,0,-10]@World)
+  emit Extent(at:[7.2,0,-7.2]@World)
+  emit Extent(at:[10,6.5,0]@World)
+  emit Extent(at:[7.2,6.5,7.2]@World)
+  emit Extent(at:[0,6.5,10]@World)
+  emit Extent(at:[-7.2,6.5,7.2]@World)
+  emit Extent(at:[-10,6.5,0]@World)
+  emit Extent(at:[-7.2,6.5,-7.2]@World)
+  emit Extent(at:[0,6.5,-10]@World)
+  emit Extent(at:[7.2,6.5,-7.2]@World)
+}
+schedule Main {
+  orbit(at: [0,aim_height,0]@World, radius: 26m, height: 2.2m, period: 12s, fov: lens)
+  cull_indirect(Bootstrap)
+  render_bundle(Vis64) { draw_indirect(Bootstrap) }
+  find_shadow_map(Extent,size: 2048)
+  tile_classify(Vis64,tile: 8)
+  shade_tiles(Vis64,light: sun_sky,sun: [-0.55,0.78,0.55])
+  war_studio(selection,camera_samples,lighting,drape,diagnostic)
+  gtao_gi(0.26,0.74,0.21,neighbor_weight: 0.16)
+  local_lights_apply(8,12)
+  creature_present(1.0)
+}
