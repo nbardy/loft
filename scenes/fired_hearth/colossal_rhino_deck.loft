@@ -87,7 +87,7 @@ pub fn saddle(q: v3, base: v2, skin: f, phase: f, cfg: v3, mounted: bool) -> v2 
   let strap = abs(q.x - 0.14 + 0.115 * v.x) - 0.415
   let weight = 0.5 + 0.5 * cos(12.5663706 * (phase + 0.21) - 0.78)
   # Vertical travel of the board in onDeck, including the first-order
-  # pitch at this x. Invert the clock-wise chart rotation for heave.
+  # pitch at this x. Invert the clockwise chart rotation for heave.
   # A free hem lags the board. Cloth trapped under a girth
   # travels with the girth. Positive slip is upward, opposite to arc.
   let angle = 12.5663706 * (phase + 0.21)

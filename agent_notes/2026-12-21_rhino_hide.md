@@ -18,9 +18,13 @@ With speed √(4.4 × 1.94) m/s, drive a single damped mode at constant accelera
 
 In each horizontal section, convert an ellipse into a unit disc. Rotate by a function of squared radius and height, then reverse the scale. Radius and height are unchanged. This shear in polar coordinates has unit determinant. Its inverse is the same twist with opposite angle. Sample the field and the material chart through that same inverse exactly once. The two sides taper to zero before the midline. The method preserves volume but needs a separate contact model to press against a strap.
 
-## Next comparison
+## Follow the load
 
-The original warm print and larger ear stay beside the current legs. Keep the bare animal and the backlit head as controls. Restore the V9 horn band and let the two lines run from the hands to separate points of tension on the head. Check the blanket, its edge binding and the drum against the deck through a full stride. Test the ground at the same camera and output size before changing exposure.
+Each hand now pulls on its own iron in the brow. The [bend of the hook](../scenes/fired_hearth/head_tackle.loft) returns under the lifted skin. A pair of ridges follows the pull, then opens as the load comes off. The halter and the hoop in the nose are separate. On the horn, two teeth flank a stamped pendant. The shortest bead ran 6 mm into the most upright horn. Tilting its suspension eye outward as the shaft stands up left 19.6 mm there and at least 13.1 mm across six sampled settings. These are field values at the bead centre less its radius, measured at 96 phases each.
+
+The [pad](../scenes/fired_hearth/colossal_rhino_deck.loft) follows the back under the board, bunches on the free side of a strap and shares the movement of the girth under it. The free edge uses the harmonic response to heave and pitch. At the board centre its relative travel is ±32 mm with a 103 ms lag on the short stride, ±13 mm with a 77 ms lag on the long one. The pendants also use support acceleration with their own lengths and pivot positions. The approximation assumes steady travel. It has no memory of a sudden turn and cannot solve cloth self-contact.
+
+A sweep of 25 phases at each of six settings varied stride, pull, shoulder height, horn reach and pitch. At 65 samples per wire both ends stayed inside their attachments, with no blocked interior samples. Raising the shoulder to 7 m required up to 348 mm of extra lift. Inspect the lines from above, and the edge of the board from below, before changing that clearance.
 
 ## Reuse the motion in Loft 2.1
 
