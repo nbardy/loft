@@ -1,5 +1,9 @@
 # The Compact of the Fired Hearth — Living Lion-Folk Art Bible & Composable Loft Library
 
+**[Current shot direction · The standing rider](NORTH_STAR.md)**
+
+The commander stands with staggered feet on the low deck. He leans against one loaded rein as the rhino takes weight. Keep the pulling hand and the line visible against the dust. [Plate 07](refs/07_standing_rider_tension.jpg) sets the gesture and light.
+
 Locked concept plates (6K/5.4K originals in `out/siege_battle/lion_compact_roster_v2/`, tracked 2K references in `scenes/fired_hearth/refs/`):
 
 1. `refs/01_lion_race_choose_your_character_21x9_preview.jpg` — **All-Ranks Standing Lineup** (Levy Scout → Lioness Arbalest/Drummer → Heavy Pavise Legionaire → Conical-Hat Halberdier → Squad Leader → Silver-Maned Priest → Banner Herald → Porcelain Lion King → Relic Bearer → Hooded Black-Furred Spellcaster → Field General → Colossal 4-Armed Porcelain Lion-Deity)

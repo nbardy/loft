@@ -1,5 +1,9 @@
 # Fired Hearth scene studies
 
+**[Current shot direction · The standing rider](NORTH_STAR.md)**
+
+The commander stands with staggered feet on the low deck. He leans against one loaded rein as the rhino takes weight. Keep the pulling hand and the line visible against the dust. [Plate 07](refs/07_standing_rider_tension.jpg) sets the gesture and light.
+
 The [art bible](ART_BIBLE.md) describes the intended army. The five study cameras below render separate subjects. The rhino has a bare standing platform, a harness and four figures for scale. The commander still has his own portrait rig.
 
 | Entry | What to inspect |
