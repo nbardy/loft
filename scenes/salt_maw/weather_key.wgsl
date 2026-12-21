@@ -11,7 +11,7 @@
         && all(FlightStamp[15]=={{HOOD}}()) && all(FlightStamp[16]=={{REPLACEMENT}}())
         && all(FlightStamp[17]=={{BODY}}()) && all(FlightStamp[18]==vec4f({{BANDS}}(),{{SEPARATION}}()))
         && all(FlightStamp[19]==vec4f({{SHEET}}().xyz,inside)) && all(FlightStamp[20]=={{COATING}}()) && all(FlightStamp[21]=={{STANCE}}())
-        && all(FlightStamp[22]=={{CAPTURE}}());
+        && all(FlightStamp[22]=={{CAPTURE}}()) && FlightStamp[23].x=={{PUNCTURE}}();
     for(var i=0u;i<9u;i++){
         same=same && all(FlightStamp[i]==values[i]);
         FlightStamp[i]=values[i];
@@ -34,4 +34,5 @@
     FlightStamp[20]={{COATING}}();
     FlightStamp[21]={{STANCE}}();
     FlightStamp[22]={{CAPTURE}}();
+    FlightStamp[23]=vec4f({{PUNCTURE}}(),0,0,0);
 }

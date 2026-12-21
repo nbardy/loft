@@ -78,6 +78,7 @@ fn jaw_pressure()->f32 {return {{CONTACT}}();}
     var pale=.51+.57*h.w;
     if i<98304u || diving() {
         let f=Flights[i];
+        if f.record.y<=0. {return;}
         mass=f.record.y*(1360./393216.);
         let age=t-f.start.w;
         if age<0. || age>f.velocity.w {return;}

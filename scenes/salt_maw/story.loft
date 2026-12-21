@@ -179,6 +179,10 @@ param sway: f = 0 in 0..1.5
 param arch: f = 0.144 in -0.28..0.33
 param kick: f = 1 in 0.4..1.45
 param heave: f = 3.8 in 0..7
+# Positive rise in metres launches from measured impacts. The old
+# fixed discharge remains available on every preset at zero.
+param impact_m: f = 0 in 0..24
+fn puncture() -> f { select(0.0,impact_m,min(action-2.5,blend_beds())>0.0) }
 fn push() -> f { heave }
 param saltation: f = 1 in 0..3
 fn loose_grains() -> f { saltation }
@@ -254,16 +258,18 @@ fn turning(q:f,sec:f,a:v4,b:v4,route:v4) -> v2 = wgsl(q:f,sec:f,a:v4,b:v4,route:
 }
 fn bend(q:f,sec:f,a:v4,roll:v4) -> v2 { turning(q,sec,a,rig(),dive()) }
 
-fn strike_load(site:u,sec:f,path:f,base:v2) -> v2 = wgsl(site:u,sec:f,path:f,base:v2) -> v2 {
+fn strike_load(site:u,sec:f,path:f,base:v2,dose:f) -> v2 = wgsl(site:u,sec:f,path:f,base:v2,dose:f) -> v2 {
     if path<=2.5 {return base;}
     let drop=480.*smoothstep(8.02,12.53,sec);
     if site==0u {return base-vec2f(drop,0);}
-    return vec2f(-drop-680.*smoothstep(6.72,8.08,sec),680.*smoothstep(7.95,11.58,sec));
+    return vec2f(-drop-dose*smoothstep(6.72,8.08,sec),dose*smoothstep(7.95,11.58,sec));
 }
-fn force(site:u,sec:f) -> v2 { strike_load(site,sec,action,volumes(site,sec)) }
+fn force(site:u,sec:f) -> v2 { strike_load(site,sec,action,volumes(site,sec),680.0) }
 fn forcing(sec:f,weather:v4) -> v4 {
     let b=loads(sec,weather)
-    [force(u32(0),sec).x,b.y,b.z,force(u32(1),sec).x]
+    let withdrawal=select(680.0,0.0,puncture()>0.0)
+    let bank=strike_load(u32(1),sec,action,volumes(u32(1),sec),withdrawal)
+    [force(u32(0),sec).x,b.y,b.z,bank.x]
 }
 
 # One eighth of the expelled volume can leave with the moving mantle.
@@ -299,7 +305,7 @@ param dust_height_m: f = 2.4 in 0.35..8
 param phase_g: f = 0.48 in -0.55..0.86
 param gusts: f = 0.78 in 0..1.8
 fn low_layer() -> v4 { [dust_path_m*sand,dust_height_m,phase_g,gusts] }
-param cloud_view: f = 0 in 0..20
+param cloud_view: f = 0 in 0..21
 fn fog_settings() -> v4 { [suspension,opacity,backlight,cloud_view] }
 param splay: f = 0.8 in 0..0.93
 param jaw_load: f = 0 in 0..1.5
@@ -435,11 +441,11 @@ schedule Main {
       flex: flex,profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",dentition: dentition)
   }
   inertial_follow(3,313,24)
-  table(FlightStamp,row: Setting,capacity: 23)
+  table(FlightStamp,row: Setting,capacity: 24)
   table(LandingGrid,row: PrintRow,capacity: 961849)
   table(Flights,row: Ejection,capacity: 147456)
   pass wind_changed reads [FrameUniform] writes [FlightStamp] {
-    dispatch("weather_key.wgsl","mark",1,capture: capture_layer,intake: intake,stance: planting,sheet: sheet_launch,separation: separation,coating: coating,contact: contact_scale,domain: domain,weather: weather,rest: rest_pose,rig: rig,dive: dive,push: push,body: body,bands: bands,contour: contour,flex: flex,replacement: replacement,
+    dispatch("weather_key.wgsl","mark",1,puncture: puncture,capture: capture_layer,intake: intake,stance: planting,sheet: sheet_launch,separation: separation,coating: coating,contact: contact_scale,domain: domain,weather: weather,rest: rest_pose,rig: rig,dive: dive,push: push,body: body,bands: bands,contour: contour,flex: flex,replacement: replacement,
       stage: stage,valves: valves,form: build_form,character: character,wear: erosion,profiles: profiles,structure: structure,hood: hood,flight: flight,dentition: dentition,mixing: blend_beds)
   }
   pass empty_grid reads [FrameUniform,FlightStamp] writes [LandingGrid] {
@@ -458,7 +464,7 @@ schedule Main {
       noise: "../../stdlib/noise/value3.wgsl")
   }
   pass launch_sand reads [FrameUniform,FlightStamp,BurrowSpine,SandHistory,SpringLag,Runnels] writes [Flights,LandingGrid] {
-    dispatch("launch.wgsl","eject",2304,sheet: sheet_launch,fan: "fan.wgsl",
+    dispatch("launch.wgsl","eject",2304,landing: "landing.wgsl",sheet: sheet_launch,fan: "fan.wgsl",
       coating: coating,seed: "runnel_seed.wgsl",ride: "ride.wgsl",runoff: "../../stdlib/physics/sand_runoff.wgsl",
       separation: separation,disperse: "disperse.wgsl",drag: "../../stdlib/physics/sand_drag.wgsl",
       ballistic: "../../stdlib/physics/sand_curtain.wgsl",character: character,wear: erosion,form: build_form,valves: valves,stage: stage,dive: dive,
@@ -481,6 +487,25 @@ schedule Main {
       noise: "../../stdlib/noise/value3.wgsl")
   }
   receiving_patch(domain,weather,forcing,"deposit.wgsl","initial_deposit.wgsl",LandingGrid,FlightStamp)
+  table(Pierce,row: Ejection,capacity: 23040)
+  table(Scour,row: Beam,capacity: 961536)
+  pass survey_bank reads [FrameUniform,FlightStamp,SandPatch] writes [Scour] {
+    dispatch("survey_bank.wgsl","survey",7512)
+  }
+  pass cut_bank reads [FrameUniform,FlightStamp,BurrowSpine,SandHistory,SandPatch,SpringLag] writes [Pierce] {
+    dispatch("puncture.wgsl","crossing",360,tongue: "tongue.wgsl",membrane: "",settle: "",character: character,wear: erosion,form: build_form,valves: valves,stage: stage,
+      path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",fitted: "fitted.wgsl",anatomy: "anatomy.wgsl",ovalize: "../../stdlib/motion/ovalize.wgsl",body: body,bands: bands,replacement: replacement,contour: contour,
+      lag: "../../stdlib/motion/inertia_sample.wgsl",follow: "follow_tip.wgsl",flex: flex,profiles: profiles,structure: structure,hood: hood,rugae: "rugae.wgsl",dentition: dentition,
+      domain: domain,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
+      terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
+  }
+  pass second_spray reads [FrameUniform,FlightStamp,Pierce,SandHistory,SandPatch] writes [Flights,LandingGrid,Scour] {
+    dispatch("surge.wgsl","throw_sand",768,domain: domain,mixing: blend_beds,weather: weather,
+      sample: "../../stdlib/physics/sand_sample.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
+      terrain: "terrain.wgsl",deposit: "deposit.wgsl",noise: "../../stdlib/noise/value3.wgsl",
+      drag: "../../stdlib/physics/sand_drag.wgsl",ballistic: "../../stdlib/physics/sand_curtain.wgsl",
+      landing: "landing.wgsl",transfer: "transfer.wgsl")
+  }
   table(JawPrint,row: Setting,capacity: 313920)
   table(Levers,row: Concentration,capacity: 313920)
   pass working_lip reads [FrameUniform,FlightStamp,BurrowSpine,SandPatch,SandHistory,SpringLag] writes [Levers,JawPrint] {
@@ -504,7 +529,7 @@ schedule Main {
   pass spread_pressure reads [FrameUniform,FlightStamp,LandingGrid,Pressure] writes [ForcedGrid] {
     dispatch("push.wgsl","push",7512,stage: stage,neighbours: "pressure_neighbours.wgsl")
   }
-  pass loaded_bed reads [FrameUniform,ForcedGrid,FlightStamp] writes [SandPatch,SandKey] {
+  pass loaded_bed reads [FrameUniform,ForcedGrid,FlightStamp,Scour] writes [SandPatch,SandKey] {
     dispatch("../../stdlib/physics/sand_patch.wgsl","settle",1,relax: "../../stdlib/physics/sand_relax.wgsl",domain: domain,controls: weather,loads: forcing,
       library: "deposit.wgsl",source: "returns.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
@@ -606,7 +631,7 @@ schedule Main {
       terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
   pass sieve reads [FrameUniform,AirGrains,Flights,Passage] writes [Pebbles] {
-    dispatch("coarse.wgsl","classify",768,intake: intake,plume: plume,outer: outer_box,grid: "voxel.wgsl",sheet: sheet_launch,
+    dispatch("coarse.wgsl","classify",1152,intake: intake,plume: plume,outer: outer_box,grid: "voxel.wgsl",sheet: sheet_launch,
       mass: "cloud_mass.wgsl",clouds: fog_settings)
   }
   table(CrumbMotes,row: Mote,capacity: 122880)

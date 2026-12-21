@@ -1642,3 +1642,28 @@ plan('shower',[-2.331,-2.046,-1.733,-1.545,-1.388,-1.224].flatMap(yaw=>[.34,1.18
 plan('pursuit',[11.914,12.3,12.95,13.662,14.449,15.61].flatMap(t=>track64.flatMap(i=>[0,19].map(cloud_view=>[
  i+'   /   '+t+' s',{...pin64,mark_x:221184+i,yaw:-1.218,elevation:.237,height:cloud_view===19?.735:4.14,grain_mm:12.7,shutter:.0314,
  opacity:2.9,cloud_view,stock:7,sun:.341},t]))),'621x481')
+
+const entry65={...passage64,arch:.183,impact_m:13.34,kick:1.055,yaw:.157,wind_x:-2.11,wind_z:.78,
+ fines:.154,tripod_m:1.88,sun:.69,altitude:.291}
+const wide65={...entry65,closeup:0,height:41.76,pan:-.539,rise:-.171,yaw:.133,tripod_m:4.47,focal_mm:39.21}
+const foot65={...entry65,height:16.68,pan:.077,rise:.112,yaw:.426,focal_mm:43.62,tripod_m:1.94}
+const down65=[6.47,6.707,6.971,7.226,7.52,7.936,8.52,9.14]
+const pair65=[160,171,187]
+logTables('surgeproof',{...entry65,...meter64},[
+ ['Old',{impact_m:0},7.86,'Flights Scour Pierce'],
+ ['New',{},7.86,'Pierce Scour Flights LandingGrid SandPatch Pebbles DustDensity AirGrains'],
+ ...pair65.flatMap(tick=>[tick,tick+1].map(k=>['Tick'+k,{},k/24,'Shell'])),
+ ['Lens',{stock:8,sun:1.485,yaw:-.764,fines:.791},6.681,'Flights Pierce Scour'],
+ ['Flat',{arch:-.26,reach:12.36},7.86,'Pierce Flights Scour'],
+ ['Steep',{arch:.315,reach:8.75,impact_m:24,kick:1.45},7.86,'Pierce Flights Scour'],
+ ['Feed',{action:1},7.86,'Pierce Scour'],
+ ['Again',{},10.445,'Pierce Flights SandPatch LandingGrid']
+],'351x217')
+plan('sluice',down65.flatMap(t=>[0,4.16,13.34,23.5].map(impact_m=>[
+ t+' s   /   '+(impact_m?impact_m+' m':'Timed'),{...entry65,impact_m},t])),'914x574')
+plan('coil',down65.flatMap(t=>[0,13.34].flatMap(impact_m=>[0,21].map(cloud_view=>[
+ t+' s   /   '+(impact_m?'Contact':'Timed')+(cloud_view?'   /   Age':''),{...wide65,impact_m,cloud_view},t]))),'956x564')
+plan('punctures',down65.flatMap(t=>[-1.497,-.934,-.402,.139,.654].map(yaw=>[
+ t+' s   /   '+Math.round(yaw*57.296)+' deg',{...foot65,yaw},t])),'831x493')
+plan('sheetlight',[6.92,7.273,7.817,8.241,8.757,9.428].flatMap(t=>[-.484,.191,.549,.931,1.419].map(sun=>[
+ t+' s   /   '+Math.round(sun*57.296)+' deg',{...entry65,yaw:-.274,sun,tripod_m:3.68,stock:8,fines:.096},t])),'895x526')

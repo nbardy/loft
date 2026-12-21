@@ -52,6 +52,7 @@ fn sunlight(p:vec3f)->f32 {
         sub=1u+(particle-221184u)/147456u;
     }
     let debug={{CLOUDS}}().w;
+    if debug==21. && (i<98304u || i>=147456u || !diving()) {return hidden();}
     if debug==20. && !flake {return hidden();}
     if (debug==18. || debug==19.) && (round(optics.w)!=6. || f32(i)!=clamp(round(optics.z),0.,344063.)) {return hidden();}
     var mote:Mote;
@@ -75,7 +76,7 @@ fn sunlight(p:vec3f)->f32 {
         area=mote.p.w*14.6*{{CLOUDS}}().y*st.z*st.w*(plume().y/1.34)/6.2133854;
     }
     if {{CLOUDS}}().w==14. && i<147456u {return hidden();}
-    if i<98304u && Flights[i].record.z>=4. {
+    if i<147456u && Flights[i].record.z>=4. {
         let m=Flights[i].record.y*(1360./393216.);
         // Detached dust contributes its entire weight to the volume.
         // A second resolved footprint would turn talc back into grit.
@@ -155,6 +156,12 @@ fn sunlight(p:vec3f)->f32 {
     let current=select(0.,1.,!diving() && {{CURRENT}}().x>.5 && i>=98304u && i<147456u);
     let gleam=current*plume().z*(.21+.67*pow(saturate(.5-.5*dot(c.back,key())),6.))*pow(saturate(pale-.18),3.);
     let dose=vec4f(pale*(1.-light),pale*light+gleam,length(relative)*.01,1.)*tau;
+    if debug==21. {
+        let t=Flights[i].start.w;
+        let mid=mix(vec3f(.19,.61,1.),vec3f(1.,.75,.12),smoothstep(6.58,7.23,t));
+        let pigment=mix(mid,vec3f(.98,.18,.029),smoothstep(7.32,7.97,t));
+        return Grain(pos,vec4f(pigment,1.)*tau,xy,span);
+    }
     if debug==20. {
         let hue=mix(vec3f(1.,.29,.015),vec3f(.24,.74,1.),smoothstep(-1.,1.,delta.y*48.));
         return Grain(pos,vec4f(hue,1.)*tau,xy,span);

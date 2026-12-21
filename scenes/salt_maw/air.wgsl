@@ -220,7 +220,7 @@ fn impression(uv:vec2f,t:f32)->vec4f {
     switch u32(round(clouds.w)){
         case 4u:{return vec4f(vec3f(grain_alpha),1.);}
         case 5u:{return vec4f(grain_alpha*mix(vec3f(.99,.58,.23),vec3f(.22,.44,.74),smoothstep(.66,1.46,grain_distance/(c.focal*c.h))),1.);}
-        case 12u,15u,16u,17u,20u:{
+        case 12u,15u,16u,17u,20u,21u:{
             let backing=select(vec3f(.021,.016,.015),.127*src.rgb,z<1.);
             return vec4f(mix(backing,deposit.xyz/denom,1.-exp(-select(4.,16.,clouds.w==20.)*deposit.w)),1.);
         }
