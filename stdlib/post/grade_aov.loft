@@ -1,0 +1,23 @@
+# Stage A linear HDR PBR-AOV grading controls (`grade_aov.wgsl`).
+#
+# Inject the pure WGSL fragment via the `{{GRADE_AOV}}` template placeholder in any
+# linear post or print pass (declares zero `@group` or `@binding` slots):
+#
+#   pass print_pass reads [...] writes [...] {
+#     draw("print.wgsl", ..., GRADE_AOV: "stdlib/post/grade_aov.wgsl")
+#   }
+#
+# Field packing (matches `grade_aov_ship_stage_a` in `grade_aov.wgsl`):
+#   ctrl_a = [ship_gamma, ship_diff_gain, ship_spec_gain, bg_gain]
+#            (ship_gamma <= 0.0 returns direct + diffuse + glossy bit-identically)
+#   ctrl_b = [ship_cool_shadow, ship_warm_emit_boost, ship_mid_pivot, metal_edge_cool]
+#            (ship_mid_pivot <= 0.0 defaults to 0.34; metal_edge_cool in [0.0, 1.0])
+#
+# Exported WGSL functions:
+#   - grade_aov_demix_metal_base(rho_d: vec3f, f0: vec3f) -> vec4f
+#   - grade_aov_fresnel_edge_tint(f0: vec3f, metal: f32, ndotv: f32, edge_shift: vec3f) -> vec3f
+#   - grade_aov_ship_stage_a(direct, diffuse, glossy, albedo, f0, geo, ctrlA, ctrlB) -> vec3f
+pub struct GradeAovRow {
+  ctrl_a: v4,
+  ctrl_b: v4,
+}

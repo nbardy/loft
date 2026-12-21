@@ -1,0 +1,23 @@
+# Debate Archive: Loft DSL vs. Raw WGSL Boundary (2026-12-21)
+
+A 2-round, zero-glazing adversarial architecture debate across **2× Gemini Neon High** and **2× Gemini Helium High** auditing the actual Loft compiler (`crates/`), `docs/PHILOSOPHY.md`, and `stdlib/` (`51,241 LOC` WGSL / `74.2%` vs `16,354 LOC` Loft / `23.7%`, with `crates/*/src/` already at `27,667 LOC` vs its `~10k LOC` target).
+
+## TL;DR Verdict (4–0 Convergence After Round 2)
+1. **Do NOT port GPU math/post/compute kernels (`optics`, `grade_aov`, `lut`, `online_nrc`, `atrous_split`) into `.loft`.** On pure first-principles grounds (striking the defeatist "LLM pretraining asymmetry" argument per `docs/PHILOSOPHY.md` §4), porting dense GPU kernels only yields `1.07×–1.11×` static tokens (failing `PHILOSOPHY.md` §4's `3×` rule by ~2.8×), costs `~2,850–4,250 LOC` across 7 Rust crates just for 5 kernels (pushing `27.7k → ~31k` vs the `~10k` core budget), and gives zero `@Space`/AD/Lipschitz/batching leverage over raw hardware WGSL.
+2. **DO perform ONE surgical engine rebuild (`~+290 / −222 = +68 net crates/ LOC`) to fix the `.loft ↔ .wgsl` boundary glue.** Fixing WGSL `#import`, comment-safe `scan_holes`, binding aliasing + unused-binding pruning, `loft wgsl-check`, `super::`, `log2`/`exp2`/`round`, and binary `POST /table` captures real **`5.41×–7.23×` glue token reductions** (`online_nrc.loft`, `cinema.loft`), eliminates 3-way shader drift, and preserves `4–16 ms` warm iteration with zero compiler creep.
+
+> **Policy Note (2026-12-21):** `docs/PHILOSOPHY.md` §4 now explicitly bans "LLM pretraining asymmetry" as an objection to `.loft` features: new models generalize strongly to unseen languages with good docs/diagnostics, and models will learn Loft as its corpus grows. Judge `.loft` vs `.wgsl` strictly on token density, compiler analysis leverage, direct hardware access, and core LOC budget.
+
+## Documents in This Folder
+- **[`07_LOFT_V2_IR_AND_ERGONOMICS_SPEC.md`](./07_LOFT_V2_IR_AND_ERGONOMICS_SPEC.md)** — **v2.1 Final Execution Spec (Adversarially Hardened):** Unified `naga::Module` IR Core (`naga_reflect` + `naga_link` + `naga::compact` + DAG `naga_fuse` + `LinkedSpanTable`), hardware runner unlocks, additive token-density multipliers, honest audited LOC ledger, and 5-wave roadmap.
+- **4-Agent Adversarial Red-Team Audits of v2.0 Spec:**
+  - **[`08_ADVERSARY_NAGA_IR_SOUNDNESS.md`](./08_ADVERSARY_NAGA_IR_SOUNDNESS.md)** — Neon #1: `loft-runner` Group 1/2/3 ABI, `naga 30.0.1` merge rules + `naga::compact`, 3-tier reflection, sound pure-value fusion, `naga_ad` C¹ vs Clarke C⁰.
+  - **[`09_ADVERSARY_GPU_PERF_HARDWARE.md`](./09_ADVERSARY_GPU_PERF_HARDWARE.md)** — Helium #1: Apple Silicon TBDR & VGPR cliffs, `Capabilities::empty()` bug, bindless/MSAA/`StoreOp::Discard`/push-constant/refit gaps, Metal `MTLLibrary` hot-reload latency.
+  - **[`10_ADVERSARY_LANG_MIGRATION_UX.md`](./10_ADVERSARY_LANG_MIGRATION_UX.md)** — Neon #2: `LinkedSpanTable` multi-file provenance & `entry_points` `--blame-nan`, `WgslFnProfile` soundness, `online_nrc` tier module substitution, DAG `|>` + grouped `param` structs, `abi_hash`/`body_hash`.
+  - **[`11_ADVERSARY_SCOPE_INTEROP_RISK.md`](./11_ADVERSARY_SCOPE_INTEROP_RISK.md)** — Helium #2: Forensic LOC audit (exposing ~15k phantom deletes & `incremental = false` monolith trap), `LOFTB001`/`BrowserWebGpu`/`loft-ipc`/`loft-tools` interop, `loft test --gpu` in Wave 1.
+- **[`06_BREAKTHROUGH_ARCHITECTURE_IDEAS.md`](./06_BREAKTHROUGH_ARCHITECTURE_IDEAS.md)** — Initial breakthrough architecture brainstorm (`naga::Module` IR linking, `use wgsl` reflection, `|>` fusion, `loft test --gpu`, Naga AD).
+- **[`05_CONSENSUS_AND_DECISION_MATRIX.md`](./05_CONSENSUS_AND_DECISION_MATRIX.md)** — Full LOC inventory, empirical token scorecard, Round 2 concessions/debunkings, Two-Language Boundary Contract, and the `+68` net LOC ONE-PR blueprint + Hard-Ban List.
+- **[`01_NEON_EXTEND_LOFT_CASE.md`](./01_NEON_EXTEND_LOFT_CASE.md)** — Debater #1 (Gemini Neon High): Pure-Loft & Compiler-Extension Steelman → Round 2 concession on Bucket A after empirical audit.
+- **[`02_HELIUM_KEEP_WGSL_CASE.md`](./02_HELIUM_KEEP_WGSL_CASE.md)** — Debater #2 (Gemini Helium High): Raw-WGSL Escape-Hatch & 10k-Core Purist → Round 2 revision preserving standalone `naga` validation.
+- **[`03_NEON_COMPILER_AND_TOKEN_AUDIT.md`](./03_NEON_COMPILER_AND_TOKEN_AUDIT.md)** — Debater #3 (Gemini Neon High): Empirical Compiler Capability Matrix, `3×` Token-Economics measurements, and Round 2 source-code arbitration.
+- **[`04_HELIUM_AGENT_LOOP_REALITY.md`](./04_HELIUM_AGENT_LOOP_REALITY.md)** — Debater #4 (Gemini Helium High): AI-Agent Ergonomics, LLM Pretraining Priors, Real Session Seams, and the Naga-vs-Auto-Emit trap.

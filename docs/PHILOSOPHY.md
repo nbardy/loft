@@ -127,6 +127,16 @@ The consumer is often a model. The shortest correct program wins.
   nothing and locks nothing in.
 - Every generated program can be printed and read; errors point at the consumer's own line.
 - The documentation a model reads is generated from the code, so it cannot drift.
+- **Never argue against Loft (or a Loft language feature) on "LLM pretraining asymmetry."** That objection is
+  defeatist and applies to every new language ever invented:
+  1. **New models generalize strongly to unseen languages**, especially when given a crisp spec, code-generated
+     documentation (`loft spec`, `AGENT_CARD.md`), and fast structured diagnostics (`loft check --json`). Pure `.loft`
+     engines already produce strong results today.
+  2. **Models will learn Loft as its corpus grows** (and through in-context examples, post-training, and expanding
+     `stdlib/` + `scenes/` corpora). Treating today's pretraining distribution as a permanent ceiling is a mistake.
+  Judge `.loft` vs. raw `.wgsl` strictly on **first-principles technical merits** — token density, compiler analysis
+  leverage (`@Space`, Lipschitz/interval bounds, AD, `kind` batching, CPU twins), direct hardware access, and the
+  `~10k LOC` Rust core budget — never on whether an older model saw more WGSL during pretraining.
 
 ## 5. Ambition
 
