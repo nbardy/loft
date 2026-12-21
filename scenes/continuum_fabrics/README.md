@@ -34,3 +34,15 @@ completed PNGs and audits for the same shader revision. Each target size uses
 a fixed-resolution warm session. Use a new output
 directory for a different revision. Composition checks the reference photo
 hashes and preserves the native crop rectangles in `renders/metrics.json`.
+
+## Repeating the early fabric comparison
+
+The entry point of the `d5995e1d` study moved here from
+`scenes/continuum_fabrics_study/`. The deposit and studio have since changed.
+Keep the loom seed, sample window, light direction and framing fixed. A wear
+edit should change the roughness without changing the bank generation.
+A recipe or loom seed change must rebuild the bank. Test both representations
+of the back seam on the ball, then inspect the relaxed and compressed swatches.
+
+Keep a separate output directory per shader revision. Check alpha on the HDR
+audit before interpreting its red channel. An empty readback also has zero red.

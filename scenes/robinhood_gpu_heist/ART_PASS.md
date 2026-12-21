@@ -36,3 +36,10 @@ The end lights survive the glove. At quarter-scale grayscale Robin's eyes separa
 Checked both Loft files with target/lab/loft check, all seven kinds at or below 2.0000. Earley and llguidance accepted both files via check_file. The enclosing grammar script failed its independent author card length assertion (1605 tokens, requires fewer than 1400). Core diff empty. Inspected before, after, hero and side_by_side WebPs. All beauty pixels came from Metal loft still, no live server or CPU preview. Pillow arranged the images, added labels and encoded q95. Timing data in metrics.json is nonexclusive and includes process startup.
 
 Reproduce with target/lab/loft still scenes/robinhood_gpu_heist/main.loft frame.png --size 1280x720 --t T --set sim_time=T --set shot=S under agent-build --gpu-burst. Use (T,S) = (1,0), (3.8,0), (6.8,0), (5.75,1). The baseline is 43a12fca, final scene e39913b4.
+
+## Comparing the two stages
+
+The four files from `b59fca8b` live together in [fable52](fable52/).
+Its [metrics](fable52/metrics.json) and [camera notes](fable52/NOTES.md) describe
+[that scene](fable52/main.loft). Keep them beside their own camera and geometry
+when comparing against the current [main stage](main.loft).
