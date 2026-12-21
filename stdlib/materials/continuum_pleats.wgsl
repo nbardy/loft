@@ -20,7 +20,7 @@ fn pleat_band(p:vec3f,env:vec3f,foot:f32,inv:mat2x2f)->PleatField {
     let spread=.5*dot(k,k)*dot(e*e,1.-resolved*resolved);
     return PleatField(slope,env.z*level,spread);
 }
-fn pleat_field(chart:vec2f,foot:f32,inv:mat2x2f,anchor:f32,settings:vec4f,seed:u32)->PleatField {
+fn pleat_field(chart:vec2f,foot:f32,inv:mat2x2f,anchor:f32,settings:vec4f,warp:vec2f,seed:u32)->PleatField {
     let cycle=6.28318530718/49.152;
     let uv=chart/49.152;
     let key=continuum_hash(seed+8137u);
@@ -31,10 +31,44 @@ fn pleat_field(chart:vec2f,foot:f32,inv:mat2x2f,anchor:f32,settings:vec4f,seed:u
     let broad=pleat_noise(uv,vec2i(24,31),key+3u);
     let tip=pleat_noise(uv,vec2i(85,66),key+7u);
     let breakage=pleat_noise(uv,vec2i(49,94),key+13u);
-    let muscle=vec3f(0.,1.,chart.y)+settings.z*lean+.22*arc+.23*broad+.047*tip;
+    let centre=3.*(angle-.176);
+    let slack=warp.y*vec3f(3.*cycle*sin(centre),0.,1.-cos(centre));
+    let muscle=vec3f(0.,1.,chart.y)+settings.z*lean+.22*arc+.23*broad+.047*tip+slack;
     let fine=vec3f(128.*cycle,-2.18,128.*cycle*chart.x-2.18*chart.y);
-    let a=pleat_band((6.28318530718/settings.y)*muscle,vec3f(0.,0.,.78)+.52*breakage+.19*tip,foot,inv);
-    let b=pleat_band(fine+2.97*broad+1.67*breakage,settings.w*(vec3f(0.,0.,.39)+.52*tip-.24*breakage),foot,inv);
+    var phase=(6.28318530718/settings.y)*muscle;
+    var main_fold=vec3f(0.,0.,.78)+.52*breakage+.19*tip;
+    var twig=vec3f(0.,0.,.39)+.52*tip-.24*breakage;
+    if warp.x>0. {
+        // Two unit-determinant shears of the periodic chart. Then
+        // the integer map below has determinant 41. Each of those
+        // sheets has one positive and one negative phase winding.
+        let m=6.*angle+.74;
+        let n=17.*angle+.56;
+        let v=vec3f(cycle*(2.16*cos(m)+2.125*cos(n)),1.25663706144,
+            1.25663706144*chart.y+.36*sin(m)+.125*sin(n));
+        let u=vec3f(cycle,0.,angle)+.026*vec3f(2.*cos(2.*v.z+1.36)*v.xy,sin(2.*v.z+1.36));
+        let p=11.*u-v;
+        let q=19.*u+2.*v;
+        let t=warp.x*(.5+.47*sin(p.z));
+        let dt=warp.x*.47*cos(p.z)*p.xy;
+        let z=vec2f(1.+t*(cos(q.z)-1.),t*sin(q.z));
+        let dx=(cos(q.z)-1.)*dt-t*sin(q.z)*q.xy;
+        let dy=sin(q.z)*dt+t*cos(q.z)*q.xy;
+        let r=dot(z,z);
+        let dr=2.*(z.x*dx+z.y*dy);
+        // A phase singularity is a smooth free end of the height field
+        // because its envelope vanishes quadratically. Never take arg(0).
+        if r>1.e-12 {
+            phase+=vec3f((z.x*dy-z.y*dx)/r,atan2(z.y,z.x));
+        }
+        main_fold=vec3f(dr*main_fold.z,0.)+r*main_fold;
+        let f=.5+.5*cos(q.z+.81);
+        let weight=mix(1.,.13+1.1*f*f,warp.x);
+        let dw=-warp.x*1.1*f*sin(q.z+.81)*q.xy;
+        twig=vec3f(dw*twig.z,0.)+weight*twig;
+    }
+    let a=pleat_band(phase,main_fold,foot,inv);
+    let b=pleat_band(fine+2.97*broad+1.67*breakage,settings.w*twig,foot,inv);
     return PleatField(-settings.x*(a.slope+b.slope),a.trench+b.trench,settings.x*settings.x*(a.lost+b.lost));
 }
 fn continuum_pleats(skin:Tissue,n:vec3f,along:vec3f,inv:mat2x2f,field:PleatField,amount:f32)->Tissue {

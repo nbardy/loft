@@ -2082,3 +2082,22 @@ const cells80=[['Lift',{},2.953],['Apex',{},3.924],['Fall',{},5.36],['Joint',{ma
 writeFileSync(resolve(root,'pleatproof.json'),JSON.stringify(cells80.flatMap(([label,p,t],i)=>[78,79].map((channel,k)=>({
  label,live:{...card80,...p,channel,height:5.317,seed:9873},t,size:'417x337',id:'cell'+i+'_'+k,ext:'.png'
 }))),null,2))
+
+const ink81={pleat_m:.475,pleat_slope:.114,pleat_mm:46,branches:.966,slack_m:2.13,forks:1}
+const brush81={...wells80,...ink81,pad_shift_m:-2.61,pad_width_m:3.647,pad_depth_m:6.69,blush:2.784}
+const streak81={...light80,...ink81,pad_shift_m:-2.737,pad_width_m:3.51}
+const arc81=[-2.7,-.79,.0,1.135,2.431,3.452,4.621]
+const slant81=[-.37,-.118,.06,.216,.451]
+plan('forks',slant81.flatMap(pleat_slope=>arc81.map(slack_m=>[slack_m+' m   /   '+pleat_slope,
+ {...streak81,pleat_slope,slack_m},3.751])),'799x687')
+plan('mottling',[0,.26,.41,.618,.822,1].flatMap(forks=>[0,.29,.71,1.135,1.557].map(branches=>[
+ forks+'   /   '+branches,{...streak81,forks,branches,height:14.351,rise:.575,pan:-.258},3.751])),'856x721')
+plan('velour',fold80.flatMap(pleat_m=>arc81.map(slack_m=>[pleat_m+' m   /   '+slack_m+' m',
+ {...brush81,pleat_m,slack_m},3.924])),'967x995')
+const graft81=[['Flat',{pleat_mm:0}],['Regular',{forks:0}],['Traces',{forks:.374}],
+ ['Junctions',{forks:.725}],['Divide',{forks:1}]]
+plan('branching',[6.282,2.634,1.979].flatMap(height=>[0,1].flatMap(col=>graft81.map(([label,p])=>[
+ label+'   /   '+height+' m',{...card80,...ink81,...p,mark_x:156.26,mark_y:445.15,channel:col===0?0:77,height,cards:col===0?4:0,lamp_turn:.73},3.924]))),'765x557')
+writeFileSync(resolve(root,'forkproof.json'),JSON.stringify(cells80.flatMap(([label,p,t],i)=>[78,79].map((channel,k)=>({
+ label,live:{...card80,...p,...ink81,pleat_mm:34,channel,height:5.317,seed:9873},t,size:'417x337',id:'cell'+i+'_'+k,ext:'.png'
+}))),null,2))

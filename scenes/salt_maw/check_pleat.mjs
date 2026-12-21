@@ -4,13 +4,20 @@ import {readFileSync,writeFileSync} from 'node:fs'
 import {resolve} from 'node:path'
 import {execFileSync} from 'node:child_process'
 import assert from 'node:assert/strict'
-const dir=resolve(process.env.OUT||'out/sandworm_atlas','pleatproof')
+const dir=resolve(process.env.OUT||'out/sandworm_atlas',process.argv[2]||'pleatproof')
 const jobs=JSON.parse(readFileSync(resolve(dir,'manifest.json')))
 const png=k=>execFileSync('magick',['-limit','thread','1',resolve(dir,jobs[k].args.out),'-depth','8','rgb:-'],{maxBuffer:5e6})
 const {imul,floor,round,max,min,cos,sin,abs,PI}=Math
 const code=v=>round(255*(v<=.0031308?12.92*max(0,v):1.055*min(1,v)**(1/2.4)-.055))
 const hash=h=>{h=imul(h^(h>>>16),0x7feb352d);h=imul(h^(h>>>15),0x846ca68b);return(h^(h>>>16))>>>0}
 const C=49.152,w=2*PI/C
+const wave=(x,y,l)=>{
+ const a=w*x-l.roll
+ const v=y*2*PI/5+.36*sin(6*a+.74)+.125*sin(17*a+.56)
+ const u=a+.026*sin(2*v+1.36),t=l.forks*(.5+.47*sin(11*u-v)),q=19*u+2*v
+ const left=1-t+t*cos(q),right=t*sin(q)
+ return {q,shift:Math.atan2(right,left),r:left*left+right*right}
+}
 function level(x,y,l){
  const key=hash(l.seed+8137)
  function noise(nx,ny,i){
@@ -20,10 +27,39 @@ function level(x,y,l){
     return (1-q)*((1-p)*fetch(u,v)+p*fetch(u+1,v))+q*((1-p)*fetch(u,v+1)+p*fetch(u+1,v+1))
  }
  const a=w*x-l.roll,b=noise(24,31,3),t=noise(85,66,7),e=noise(49,94,13)
- const traverse=y+l.pleat_slope*sin(a)/w+.22*sin(3*a+.21*y)+.23*b+.047*t
+ const {q,shift,r}=wave(x,y,l)
+ const traverse=y+l.pleat_slope*sin(a)/w+.22*sin(3*a+.21*y)+.23*b+.047*t+l.slack_m*(1-cos(3*(a-.176)))
  const branch=128*w*x-2.18*y+2.97*b+1.67*e
- return (.78+.52*e+.19*t)*cos(PI*traverse/l.pleat_m)**6+
-    l.branches*(.39+.52*t-.24*e)*cos(branch/2)**6
+ const twig=1-l.forks+l.forks*(.13+1.1*(.5+.5*cos(q+.81))**2)
+ return r*(.78+.52*e+.19*t)*cos(PI*traverse/l.pleat_m+.5*shift)**6+
+    twig*l.branches*(.39+.52*t-.24*e)*cos(branch/2)**6
+}
+function tips(settings){
+ const l={...settings,branches:0},sites=new Set()
+ let positive=0,negative=0,residual=0,limit=0
+ const mod=x=>x-floor(x)
+ for(const p of [0,PI])for(let i=0;i<41;i++){
+   const q=(i+.5)*2*PI,u=(2*p+q)/41,v=(11*q-19*p)/41
+   const a=u-.026*sin(2*v+1.36)
+   const x=C*mod((a+l.roll)/(2*PI)),y=5*mod((v-.36*sin(6*a+.74)-.125*sin(17*a+.56))/(2*PI))
+   sites.add(round(1e6*x)+'_'+round(1e6*y))
+   residual=max(residual,wave(x,y,l).r)
+   const h=.000001
+   limit=max(limit,abs(level(x+h,y,l)-level(x-h,y,l))*.001*l.pleat_mm/(2*h),
+      abs(level(x,y+h,l)-level(x,y-h,l))*.001*l.pleat_mm/(2*h))
+   let turn=0,last=wave(x+.023,y,l).shift
+   for(let j=1;j<=120;j++){
+     const angle=j*2*PI/120
+     const step=wave(x+.023*cos(angle),y+.023*sin(angle),l).shift
+     const d=step-last
+     turn+=Math.atan2(sin(d),cos(d))
+     last=step
+   }
+   if(abs(turn-2*PI)<1e-7)positive++
+   if(abs(turn+2*PI)<1e-7)negative++
+ }
+ assert(sites.size===82&&positive===41&&negative===41&&residual<1e-22&&limit<.000002)
+ return {sites:sites.size,positive,negative,residual,limit}
 }
 function test(i){
  const {label,args:{live:l}}=jobs[i],a=png(i),b=png(i+1),seen=new Map()
@@ -59,6 +95,7 @@ for(const [k,r] of results[0].seen)if(results[1].seen.has(k)&&results[2].seen.ha
    for(const {seen} of results.slice(1,3))if(seen.get(k).some((v,i)=>v!==r[i]))drift++
 }
 const summary={common,drift,tests:results.map(({seen,...r})=>r)}
+if(jobs[0].args.live.forks===1)summary.dislocations=tips(jobs[0].args.live)
 writeFileSync(resolve(dir,'measured.json'),JSON.stringify(summary,null,2))
 console.log(summary)
 assert(common>=180&&drift===0,'Folds slide in the moving mouth')

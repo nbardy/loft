@@ -416,6 +416,9 @@ param pleat_m: f = 0.62 in 0.29..1.5
 param pleat_slope: f = 0 in -0.68..0.68
 param branches: f = 0.7 in 0..1.6
 fn pleat() -> v4 { [pleat_mm*0.001,pleat_m,pleat_slope,branches] }
+param forks: f = 0 in 0..1
+param slack_m: f = 0 in -5..6
+fn breaks() -> v2 { [forks,slack_m] }
 param rim_gain: f = 0 in 0..4
 param brow_gain: f = 0 in 0..4
 param rim_mm: f = 140 in 20..610
@@ -821,7 +824,7 @@ schedule Main {
       reflected: "reflection.wgsl",mirror: "../../stdlib/lighting/reflect_mesh.wgsl",
       silt: "../../stdlib/materials/continuum_silt.wgsl",scute: "../../stdlib/materials/continuum_scute.wgsl",cuticle: cuticle,
       mucosa: "../../stdlib/materials/continuum_mucosa.wgsl",lining: lining,pad: pad,
-      pleats: "../../stdlib/materials/continuum_pleats.wgsl",pleat: pleat,
+      pleats: "../../stdlib/materials/continuum_pleats.wgsl",pleat: pleat,breaks: breaks,
       mineral: "../../stdlib/materials/continuum_enamel.wgsl",tooth_finish: tooth_finish,
       flux: "../../stdlib/materials/two_flux.wgsl",socket: "socket.wgsl",
       rig: softboxes,rest: "rest.wgsl",trace: "../../stdlib/render/indexed_bvh.wgsl",area: "../../stdlib/lighting/rectangular_area.wgsl",cards: "rectangles.wgsl",
