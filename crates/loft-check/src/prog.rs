@@ -36,6 +36,8 @@ pub struct ParamField<'a> {
     pub full_name: String,
     pub const_name: &'a str,
     pub field: Option<&'a RowField>,
+    /// Scalar bounds live on the declaration, grouped bounds on each individual field.
+    pub range: Option<&'a RowRange>,
     pub decl: &'a ConstDecl,
     pub slot: usize,
     pub width: u8,
@@ -145,12 +147,12 @@ impl<'a> Prog<'a> {
             if !decl.comptime { continue; }
             let Some(TyExpr::Name(n)) = &decl.ty else { continue };
             if n.name == "f32" {
-                out.push(ParamField { full_name: name.to_owned(), const_name: name, field: None, decl, slot, width: 1 });
+                out.push(ParamField { full_name: name.to_owned(), const_name: name, field: None, range: decl.range.as_ref(), decl, slot, width: 1 });
                 slot += 1;
             } else if let Some(&(_, fields)) = self.structs.get(n.name.as_str()) {
                 for rf in fields {
                     let width = param_field_width(&rf.ty, &self.aliases, 0).unwrap_or(1);
-                    out.push(ParamField { full_name: format!("{name}.{}", rf.name.name), const_name: name, field: Some(rf), decl, slot, width });
+                    out.push(ParamField { full_name: format!("{name}.{}", rf.name.name), const_name: name, field: Some(rf), range: rf.range.as_ref(), decl, slot, width });
                     slot += 1;
                 }
             }
