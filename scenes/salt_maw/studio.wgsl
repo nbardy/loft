@@ -1,0 +1,158 @@
+{{CORE}}
+{{TISSUE}}
+{{SILT}}
+{{MINERAL}}
+{{MUCOSA}}
+{{SCUTE}}
+{{CARDS}}
+@group(1) @binding(0) var<storage,read> ContinuumBank:array<ContinuumRow>;
+@group(1) @binding(1) var<storage,read> ContinuumStatus:array<ContinuumState>;
+fn continuum_load(i:u32)->ContinuumRow {return ContinuumBank[i];}
+
+// The two specimens use the same rest coordinates, millimetres per pixel,
+// and cards as one another. The macro view holds the central mark still.
+fn sdf(p:vec3f)->f32 {
+    let sphere=length(p+vec3f(.237,0,0))-.207;
+    let q=p-vec3f(.232,-.012,0);
+    let d=abs(vec3f(.94*q.x+.341*q.z,q.y,.94*q.z-.341*q.x))-vec3f(.127,.136,.078);
+    let blank=length(max(d,vec3f(0)))+min(0.,max(max(d.x,d.y),d.z))-.06;
+    return min(sphere,blank);
+}
+fn trace(ro:vec3f,rd:vec3f)->f32 {
+    var t=0.;
+    for(var i=0;i<52;i++){
+        let h=sdf(ro+rd*t);
+        if h<.00002 {return t;}
+        t+=h;
+        if t>2. {break;}
+    }
+    return 3.;
+}
+fn gradient(p:vec3f)->vec3f {
+    let e=vec2f(.0001,0);
+    return normalize(vec3f(sdf(p+e.xyy)-sdf(p-e.xyy),sdf(p+e.yxy)-sdf(p-e.yxy),sdf(p+e.yyx)-sdf(p-e.yyx)));
+}
+fn swatch(p:vec3f,n:vec3f,fp:f32)->Tissue {
+    let settings={{SETUP}}();
+    let id=u32(settings.x);
+    let stock=array(vec3f(.214,.107,.05),vec3f(.35,.048,.022),vec3f(.51,.146,.055),vec3f(.47,.245,.109))[id];
+    let wet=array(0.,.86,.54,.78)[id];
+    let wear=array(.12,0.,.38,.73)[id];
+    let tangent=select(vec3f(1,0,0),vec3f(0,0,1),abs(n.x)>.95);
+    let chart=vec2f(dot(p,tangent),p.y)+vec2f(3.11,2.64);
+    let seed=ContinuumStatus[0].seed;
+    let unit=mat2x2f(1.,0.,0.,1.);
+    var skin=tissue_finish(chart,fp,n,tangent,unit,wet,wear,stock,settings.w,seed);
+    let outer={{CUTICLE}}();
+    if id==0u && outer.x>0. {
+        let ring=vec2f(.147+.78*p.y+.053*dot(p,tangent),1./.78);
+        skin=continuum_scute(skin,chart,ring,fp,n,tangent,unit,outer.x*settings.w,outer.y,seed).finish;
+    }
+    let glaze={{TOOTH_FINISH}}();
+    if id==3u && glaze.x>0. {
+        let axis=vec2f(dot(p,tangent),p.y+.57);
+        let plate=continuum_enamel(skin,axis,vec2f(.99,.88),fp,n,tangent,unit,glaze.x*settings.w,glaze.y,glaze.z,seed);
+        skin=plate.finish;
+    }
+    let treatment={{LINING}}()*settings.w;
+    if (id==1u || id==2u) && any(treatment>vec4f(0.)) {
+        let membrane=continuum_mucosa(skin,chart,fp,n,tangent,unit,f32(id==1u),f32(id==2u),treatment,seed);
+        skin=membrane.finish;
+    }
+    let wet_sand={{BINDER}}();
+    if wet_sand>=0. {
+        let layer=continuum_silt(skin,chart,fp,n,tangent,unit,{{DUST}}(),wet_sand,seed);
+        if {{CONTROLS}}().x==8. {
+            let rgb=round(255.*layer.grains/(layer.grains+.5))/255.;
+            skin.base=select(rgb/12.92,pow((rgb+.055)/1.055,vec3f(2.4)),rgb>vec3f(.04045));
+            return skin;
+        }
+        return layer.finish;
+    }
+    let mask=crust_mask(chart,fp,{{DUST}}(),seed);
+    return tissue_crust(skin,chart,fp,n,tangent,unit,mask,seed);
+}
+fn direct(p:vec3f,v:vec3f,mat:Tissue,rake:bool,solid:bool)->vec3f {
+    let basis=transpose(continuum_surface_frame(mat.n));
+    var radiance=sheet_fill(mat.n,rake)*mat.base*.56;
+    for(var j=0u;j<select(3u,2u,rake);j++){
+        let card_light=sheet_card(j,rake,false);
+        let l=normalize(card_light.axis);
+        if dot(l,mat.n)<=0. {continue;}
+        if solid && trace(p+.00035*l,l)<2. {continue;}
+        let omega=4.*card_light.extent.x*card_light.extent.y;
+        let brdf=continuum_fast_far_brdf(basis*v,basis*l,mat.base,max(mat.rough,.42),vec3f(.028));
+        radiance+=omega*card_light.radiance*brdf*max(0.,dot(mat.n,l));
+    }
+    return radiance;
+}
+@vertex fn screen(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
+    return vec4f(array(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3))[i],0,1);
+}
+@fragment fn specimen_shot(@builtin(position) pixel:vec4f)->@location(0) vec4f {
+    let size=vec2f(frame.size.xy);
+    let uv=(pixel.xy-.5*size)*vec2f(1,-1)/size.x;
+    let setting={{SETUP}}();
+    let options={{CONTROLS}}();
+    let solid=options.y<.5;
+    let scale=setting.y*.001;
+    let fp=scale/size.x;
+    let rake=setting.z>.5;
+    if options.x==6. || options.x==7. {
+        let fine=options.x>6.5;
+        let chart=uv*scale/49.152;
+        // Keep the lattice arguments constant at every call. A
+        // dynamically selected period here also applied to the other
+        // three calls in the finished material on the tested adapter.
+        let unit=mat2x2f(1.,0.,0.,1.);
+        let seed=ContinuumStatus[0].seed;
+        var grain=vec4f(0);
+        if fine {
+            grain=silt_grain(chart,fp,unit,12288,mat2x2f(4.,3.,-3.,4.),.148,seed);
+        } else {
+            grain=silt_grain(chart,fp,unit,1536,mat2x2f(3.,4.,-4.,3.),.091,seed);
+        }
+        let code=vec3f(vec2f(128.)+54.*grain.xy,255.*grain.z/(grain.z+.5));
+        // The studio writes the sRGB attachment directly. A zero
+        // slope must read back as byte 128, never as luminance 0.502.
+        let rgb=saturate(round(code)/255.);
+        return vec4f(select(rgb/12.92,pow((rgb+.055)/1.055,vec3f(2.4)),rgb>vec3f(.04045)),1.);
+    }
+    var p=vec3f(uv,0);
+    var v=vec3f(0,0,1);
+    var n=v;
+    var throughput=vec3f(1);
+    var sum=vec3f(0);
+    var width=fp;
+    if solid {
+        let t=trace(p+v,-v);
+        if t>2. {return vec4f(background(uv),1);}
+        p+=v*(1.-t);
+        n=gradient(p);
+    }
+    for(var bounce=0;bounce<3;bounce++){
+        let m=swatch(p*scale,n,width/max(.18,dot(n,v)));
+        switch u32(options.x){
+            case 1u,8u:{return vec4f(m.base,1);}
+            case 2u:{return vec4f(.5+.5*m.n,1);}
+            case 3u:{return vec4f(vec3f(m.rough),1);}
+            case 4u:{return vec4f(vec3f(m.moisture),1);}
+            default:{}
+        }
+        sum+=throughput*direct(p,v,m,rake,solid);
+        let ray=reflect(-v,m.n);
+        let fresnel=.028+.972*pow(1.-saturate(dot(v,m.n)),5.);
+        throughput*=fresnel;
+        let t=select(3.,trace(p+.0004*n,ray),solid && dot(ray,n)>0.);
+        if t>2. {
+            sum+=throughput*studio_light(ray,m.rough,rake,false);
+            break;
+        }
+        width=continuum_advance_cone(width,t*scale,fp,m.rough);
+        p+=.0004*n+t*ray;
+        n=gradient(p);
+        v= -ray;
+    }
+    if options.x==5. {return vec4f(select(vec3f(0),vec3f(1,0,1),any(sum!=sum)||any(abs(sum)>vec3f(65504))),1);}
+    return vec4f(display(.76*sum),1);
+}

@@ -1,0 +1,15 @@
+use stdlib::materials::continuum::{ContinuumState,continuum_inputs,continuum_bank_tables,continuum_reduce_and_publish}
+
+# A dry abraded fold and its sheltered lining share a 1.024 m chart.
+pub fn tissue_inputs(seed: u) -> ContinuumState {
+  continuum_inputs([0,0,0,0],seed,1,0.25,[0.004,0.004])
+}
+
+pub schedule continuum_tissue(inputs) {
+  continuum_bank_tables(ContinuumBank,ContinuumStatus,inputs)
+  pass tissue_deposit reads [FrameUniform,ContinuumStatus] writes [ContinuumBank] {
+    dispatch("continuum_tissue_deposit.wgsl","deposit",2048,
+      core: "continuum.wgsl",inputs: inputs)
+  }
+  continuum_reduce_and_publish(ContinuumBank,ContinuumStatus,inputs)
+}

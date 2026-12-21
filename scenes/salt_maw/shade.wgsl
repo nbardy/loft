@@ -1,0 +1,706 @@
+@group(1) @binding(3) var<storage,read> ContinuumBank:array<ContinuumRow>;
+@group(1) @binding(4) var<storage,read> QuadBvh:array<vec4u>;
+fn bvhRow(i:u32)->vec4u {return QuadBvh[i];}
+@group(1) @binding(5) var<storage,read> HazeField:array<vec2u>;
+struct Lamp { source:vec4f, once:vec4f, twice:vec4f }
+struct SurfaceLight { sky:vec4f, body:vec4f, ground:vec4f, second:vec4f, through:vec4f, outgoing:vec4f }
+@group(1) @binding(6) var<storage,read> LampRead:array<Lamp>;
+@group(1) @binding(7) var<storage,read> SurfaceMap:array<SurfaceLight>;
+@group(3) @binding(0) var SunMap:texture_depth_2d;
+{{BED}}
+fn continuum_load(i:u32)->ContinuumRow {return ContinuumBank[i];}
+{{UPPER}}
+fn lamp(i:u32)->mat3x4f {
+    return mat3x4f(LampRead[i].source,LampRead[i].once,LampRead[i].twice);
+}
+fn soft_light(f:Fragment)->mat3x4f {
+    let u=240.*fract(f.uv.x/6.2831853);
+    let x=u32(u)%240u;
+    let y=(x+1u)%240u;
+    var row=f.row-416.;
+    if f.start!=0u {
+        // On the enamel recover the underlying chart from the same
+        // cleft warp as the sculpt. Depth on its own is not a row.
+        let edge=f.uv.y+f.uv.z;
+        var lo=0.;
+        var hi=143.;
+        for(var it=0;it<10;it++){
+            let mid=.5*(lo+hi);
+            let q=9.-mid*.16875;
+            let station=q+(edge-9.)*smoothstep(-6.,9.,q);
+            if station>f.uv.y {lo=mid;}else{hi=mid;}
+        }
+        row=.5*(lo+hi);
+    }
+    let v=clamp(row,0.,143.);
+    let r=min(u32(v),142u);
+    let first=1920u+240u*r;
+    let a=lamp(first+x)*(1.-fract(u))+lamp(first+y)*fract(u);
+    let b=lamp(first+240u+x)*(1.-fract(u))+lamp(first+240u+y)*fract(u);
+    return a+(b-a)*(v-f32(r));
+}
+fn surface_field(f:Fragment)->SurfaceLight {
+    // Invert the two affine halves of this quad, including the tooth
+    // charts. A bilinear filter would spill energy across the diagonal.
+    let limit=select(select(vec2u(8,8),vec2u(256,192),f.start==150721u),vec2u(240,576),f.start==0u);
+    let uv=clamp(f.local,vec2f(0.),vec2f(limit));
+    let cell=min(vec2u(uv),limit-1u);
+    let h=uv-vec2f(cell);
+    let stride=limit.x+1u;
+    let origin=f.start+cell.x+cell.y*stride;
+    let second=h.x+h.y>1.;
+    let u=select(h,1.-h,second);
+    let v=1.-u.x-u.y;
+    let a=SurfaceMap[select(origin,origin+stride+1u,second)];
+    let b=SurfaceMap[origin+select(1u,stride,second)];
+    let c=SurfaceMap[origin+select(stride,1u,second)];
+    return SurfaceLight(v*a.sky+u.x*b.sky+u.y*c.sky,v*a.body+u.x*b.body+u.y*c.body,
+        v*a.ground+u.x*b.ground+u.y*c.ground,v*a.second+u.x*b.second+u.y*c.second,
+        v*a.through+u.x*b.through+u.y*c.through,v*a.outgoing+u.x*b.outgoing+u.y*c.outgoing);
+}
+fn returned(a:f32,row:f32)->mat3x4f {
+    let uv=vec2f(60.*fract(a/6.2831853),clamp((row-408.)*.25,0.,31.));
+    let i=vec2u(uv);
+    let h=fract(uv);
+    let x=i.x%60u;
+    let y=(i.x+1u)%60u;
+    let first=min(i.y,30u)*60u;
+    let b=lamp(first+x)*(1.-h.x)+lamp(first+y)*h.x;
+    let c=lamp(first+60u+x)*(1.-h.x)+lamp(first+60u+y)*h.x;
+    return b+(c-b)*(uv.y-f32(first/60u));
+}
+
+// Invert the projected position secants, then carry the material secants
+// through that inverse. This also reverses the bitangent on the lining.
+// Bound the gain when the rolled edge projects to a grazing sliver.
+fn rest_differential(n:vec3f,along:vec3f,dp:mat2x3f,dc:mat2x2f)->mat2x2f {
+    let t=normalize(along-dot(n,along)*n);
+    let b=cross(t,n);
+    let x=vec2f(dot(dp[0],t),dot(dp[0],b));
+    let y=vec2f(dot(dp[1],t),dot(dp[1],b));
+    let det=x.x*y.y-x.y*y.x;
+    let j=dc*mat2x2f(y.y,-x.y,-y.x,x.x)*(det/(det*det+1e-18));
+    return j*(1./max(1.,.3333*max(length(j[0]),length(j[1]))));
+}
+
+fn visibility(p:vec3f,n:vec3f)->f32 {
+    let q=key_clip(p+.079*n);
+    if max(abs(q.x),abs(q.y))>.99 {return 1.;}
+    let coord=(vec2f(.5,-.5)*q.xy+.5)*vec2f(textureDimensions(SunMap))-.5;
+    let xy=vec2i(coord);
+    var v=0.;
+    for(var i=-2;i<=2;i++){for(var j=-2;j<=2;j++){
+        let d=vec2i(i,j);
+        let w=max(vec2f(0),2.-abs(vec2f(d)-fract(coord)));
+        v+=w.x*w.y*step(q.z-.00036,textureLoad(SunMap,xy+d,0));
+    }}
+    return mix(v/16.,1.,smoothstep(.77,.99,max(abs(q.x),abs(q.y))));
+}
+// The first blocker is the sunlit skin. Its distance from the outer
+// surface is only a thickness estimate near the rim. Keep a gap between
+// valves dark, and suppress sub-texel self-shadow in the chipped lip.
+fn transmitted_red(p:vec3f,n:vec3f)->f32 {
+    let q=key_clip(p);
+    if max(abs(q.x),abs(q.y))>.96 {return 0.;}
+    let dim=vec2f(textureDimensions(SunMap));
+    let st=(vec2f(.5,-.5)*q.xy+.5)*dim;
+    var amount=0.;
+    for(var k=0u;k<9u;k++){
+        let a=f32(k)*2.399963;
+        let tap=1.35*sqrt(f32(k))*vec2f(cos(a),sin(a));
+        let depth=textureLoad(SunMap,vec2i(st+tap),0);
+        let gap=180.*max(0.,q.z-depth);
+        amount+=exp(-.96*gap)*smoothstep(.047,.28,gap);
+    }
+    return amount/9.*smoothstep(-.09,.52,-dot(n,key()));
+}
+// The penumbra on a dune grows with distance from the blocker. Account
+// for the receiver's slope, so the wide taps do not shadow the dune itself.
+fn ground_shadow(p:vec3f,n:vec3f)->f32 {
+    let q=key_clip(p+.11*n);
+    let extent=max(abs(q.x),abs(q.y));
+    if extent>=.99 {return 1.;}
+    let l=key();
+    let right=normalize(cross(vec3f(0,1,0),l));
+    let pixel=vec2f(textureDimensions(SunMap));
+    let coord=(vec2f(.5,-.5)*q.xy+.5)*pixel;
+    let depth=q.z-.00045;
+    let slope=vec2f(dot(n,right),-dot(n,cross(l,right)))/(180.*max(.26,dot(l,n)));
+    var sum=0.;
+    var blockers=0.;
+    for(var i=0;i<8;i++){
+        let a=2.399963*f32(i);
+        let d=vec2f(cos(a),sin(a))*1.18*sqrt((f32(i)+.5)*.125);
+        let gap=depth+dot(d,slope)-textureLoad(SunMap,vec2i(coord+d*pixel/96.),0);
+        blockers+=step(.001,gap);
+        sum+=max(gap,0.);
+    }
+    let radius=clamp(3.33*sum/max(1.,blockers),.14,1.18);
+    var covered=0.;
+    for(var i=0;i<24;i++){
+        let a=2.399963*f32(i);
+        let d=vec2f(cos(a),sin(a))*radius*sqrt((f32(i)+.5)/24.);
+        let uv=clamp(vec2i(coord+d*pixel/96.),vec2i(0),vec2i(pixel)-1);
+        covered+=step(depth+dot(d,slope),textureLoad(SunMap,uv,0));
+    }
+    return mix(covered/24.,1.,smoothstep(.77,.99,extent));
+}
+fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
+    let l=key();
+    let ripples=.5+.5*sin(19.*p.z+3.8*p.x+8.*grain3(.42*p)+1.5*grain3(1.07*p));
+    let bank=.5+.5*grain3(p*.2);
+    let lee=smoothstep(.5,.94,n.y);
+    let wind=(1.-smoothstep(.045,.25,fp))*.17*lee*(ripples-.5);
+    let local=length(p.xz);
+    let shade=mix(.41,1.,smoothstep(7.,20.,local));
+    // A newly cut face has no old wind ripples. Deeper sand catches
+    // less gold and the moving surface exposes thin darker beds.
+    let cut=smoothstep(.06,2.4,-change.x);
+    let mobile=smoothstep(.012,.18,abs(change.y));
+    let new_grains=smoothstep(.025,.39,abs(change.x));
+    let strata=sin(7.1*p.y+.36*p.z+.22*p.x+.44*grain3(p*.88));
+    let under=mix(vec3f(.64,.32,.13),vec3f(.398,.149,.052)*(.93+.09*strata),cut);
+    let sand=under*(bank+wind*(1.-new_grains)+.09*grain3(p*7.)+.045*mobile);
+    let forward=pow(saturate(1.-dot(v,n)),4.);
+    let key_light=vec3f(2.85,2.29,1.52)*max(0.,dot(n,l))*light;
+    let dust=vec3f(.39,.245,.16)*(.8+.2*n.y)+vec3f(.072,.032,.01)*bank+vec3f(.09,.065,.032)*forward;
+    let slope=.75+.25*dot(n,normalize(vec3f(.48,.8,.4)));
+    return sand*(dust+key_light)*shade*slope;
+}
+fn bright_seam(x:f32,w:f32,p:f32)->f32 {
+    let width=sqrt(w*w+p*p/6.);
+    let d=x/width;
+    return w*exp(-d*d)/width;
+}
+// Put the first line on the moving return of the outer lip. Its metric
+// is half the distance between the lips, which varies under compression.
+fn rim_line(f:Fragment,drow:f32,width:f32,offset:f32)->f32 {
+    if f.row<400. || f.row>416. {return 0.;}
+    let x=240.*fract(f.uv.x/6.28318530718);
+    let i=400u*241u+min(u32(x),239u);
+    let a=mix(Shell[i].pos.xyz,Shell[i+1u].pos.xyz,fract(x));
+    let b=mix(Shell[i+3856u].pos.xyz,Shell[i+3857u].pos.xyz,fract(x));
+    let pitch=.09817477*distance(a,b);
+    return bright_seam((f.row-408.)*pitch+offset,width,drow*pitch);
+}
+{{BAND}}
+// The dark side of the pad absorbs the outgoing volume path. A glint
+// on its wet surface has not travelled through this layer.
+fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
+    let h=depth-settings.w;
+    let x=16.*sin(.5*(q-(settings.z+.28*h)/8.));
+    let ellipse=vec2f(x/settings.y,h/3.2);
+    let gate=smoothstep(.01,.44,cos(q))*smoothstep(.19,1.69,depth);
+    let stops=gate*min(settings.x,dot(ellipse,ellipse));
+    return exp2(-stops*vec3f(1.,1.21,1.46));
+}
+{{SAILCLOTH}}
+{{RIG_LIGHT}}
+@fragment fn shade(f:Fragment)->@location(0) vec4f {
+    let c=camera();
+    let p=f.pos.xyz;
+    let view=normalize(camera_origin(c)-p);
+    // Smooth normals can disagree with the triangle at a grazing angle.
+    // Facing them towards the eye put ink-black dots on the dune crests.
+    let outward=normalize(f.normal);
+    let n=select(outward,faceForward(outward,-view,outward),f.pos.w>3.5);
+    let dp=mat2x3f(dpdx(p),dpdy(p));
+    let fp=max(length(dp[0]),length(dp[1]));
+    let dh=fwidth(f.uv.z);
+    let drow=fwidth(f.row);
+    let da=fwidth(f.uv.x);
+    if f.start>=209162u {return shade_skiff(f,p,n,view,fp);}
+    if channel_id()==80. {
+        let colour=select(vec3f(.28,.187,.143),vec3f(.116,.121,.156),f.start==150721u);
+        return vec4f(colour*(.53+.47*max(0.,dot(n,key()))),1);
+    }
+    if channel_id()==69. {
+        let offset=select(0.,f.uv.w,f.start==0u && f.row<257.);
+        let muscle=select(vec3f(.158,.74,1.),vec3f(1.,.423,.092),offset>=0.);
+        let ink=.24+.76*abs(dot(n,normalize(vec3f(.15,.75,.61))));
+        let body=mix(vec3f(.055,.044,.041),vec3f(.24,.18,.126),smoothstep(-.26,.21,p.y));
+        return vec4f(ink*mix(body,muscle,1.-exp(-3.1*abs(offset))),1.);
+    }
+    if channel_id()==68. {
+        if f.start>=200322u {return vec4f(0,0,0,1);}
+        if f.start==150721u {return vec4f(1,1,0,1);}
+        if f.start>=139057u {return vec4f(0,0,1,1);}
+        return select(vec4f(1,0,0,1),vec4f(0,1,0,1),f.pos.w<0.);
+    }
+    if channel_id()==74. {
+        // Each eye ray ends at the skin. Read the bank vertically
+        // above that point, even when the dune hides a second bend.
+        let lift=p.y-triangle_height(p.xz);
+        let light=normalize(vec3f(.456,.74,.482));
+        let rim=pow(1.-saturate(abs(dot(view,n))),3.);
+        let tone=.18+.64*saturate(dot(n,light))+.16*rim;
+        let exposed=vec3f(1.,.58,.309);
+        let buried=vec3f(.297,.533,.702);
+        let smooth_m=clamp(fp,.035,.42);
+        let contour=5.*abs(fract(lift*.2+.5)-.5);
+        let hatch=1.-smoothstep(.014,.039+smooth_m,contour);
+        let zero=1.-smoothstep(.072,.18+smooth_m,abs(lift));
+        let pigment=select(buried,exposed,lift>0.);
+        let edge=select(.096,.024,lift>0.);
+        return vec4f(mix(pigment*(tone+edge*hatch),vec3f(1.,.863,.524),zero),1.);
+    }
+    if channel_id()>=61. && f.start!=0u {return vec4f(0.,0.,0.,1.);}
+    if channel_id()==73. {
+        let station=band_station(f.uv.y,select(-12.,event_time(),stage_settings().x>.5));
+        let amount=1.-station.y;
+        let tone=select(vec3f(.18,.68,1.),vec3f(1.,.295,.061),amount>0.);
+        let level=.28+.72*abs(dot(n,normalize(vec3f(.39,.76,.51))));
+        let tissue=mix(vec3f(.209,.174,.137),tone,saturate(4.*abs(amount)));
+        return vec4f(level*tissue*mix(.292,1.,smoothstep(-.5,.38,p.y)),1.);
+    }
+    if channel_id()==34. {
+        if f.start<139057u || f.start>=150721u {return vec4f(vec3f(.026+.019*n.y),1.);}
+        let row=(f.start-139057u)/3888u;
+        return vec4f(array(vec3f(1,0,0),vec3f(0,1,0),vec3f(0,0,1))[row],1.);
+    }
+    if channel_id()==19. {
+        let lift=f.uv.z;
+        let amount=1.-exp(-1.26*abs(lift));
+        let pigment=select(vec3f(.039,.242,.32),vec3f(.986,.34,.065),lift>0.);
+        let step_m=abs(fract(lift*2.+.5)-.5);
+        let line=1.-smoothstep(.014,.014+min(.37,2.*dh),step_m);
+        let paint=mix(vec3f(.139,.115,.105),pigment,amount);
+        return vec4f(paint*(.82+.18*n.y)+.35*line*amount,1);
+    }
+    if f.pos.w>3.5 {
+        let vis=visibility(p,n)*high_beam(p);
+        let speed=event_time()-.85*f.uv.y;
+        let clumps=grain3(vec3f(2.5*cos(f.uv.x),2.5*sin(f.uv.x),19.*speed+11.*f.uv.z));
+        let sand_grain=rnd(u32(f.clip.x)*971u+u32(f.clip.y));
+        let broken=(.27+.44*clumps+.35*saturate(dot(n,view)))*(1.-.89*cloud_settings().x);
+        if sand_grain>broken*smoothstep(4.,93.,f.uv.w) {discard;}
+        let falling=.34+.36*clumps+.58*sand_grain;
+        let light=.34+.73*saturate(dot(n,key()))*(.42+.58*vis);
+        let cover=mix(1.,.08,smoothstep(.35,.84,f.uv.y));
+        return vec4f(vec3f(.75,.39,.18)*falling*cover*light,1.);
+    }
+    let attenuation=mix(1.,light_at(p).z,cloud_settings().x)*high_beam(p);
+    let tracing=transport();
+    var lit:SurfaceLight;
+    if tracing.x>0. {
+        lit=surface_field(f);
+        switch u32(round(channel_id())){
+            case 23u:{return vec4f(vec3f(lit.ground.w),1.);}
+            case 24u:{return vec4f(3.*lit.sky.rgb,1.);}
+            case 25u:{return vec4f(1.1*lit.ground.rgb,1.);}
+            case 26u:{return vec4f(4.*lit.body.rgb,1.);}
+            case 27u:{return vec4f(7.*lit.second.rgb,1.);}
+            case 28u:{return vec4f(2.*lit.through.rgb,1.);}
+            case 29u:{return vec4f(vec3f(lit.sky.w),1.);}
+            case 30u:{return vec4f(vec3f(.86,.69,.55)*lit.through.w*.236,1.);}
+            default:{}
+        }
+    }
+    if f.pos.w>2. && channel_id()==18. {
+        let raking=max(0.,dot(n,key()))*ground_shadow(p,n);
+        return vec4f(vec3f(.59,.51,.42)*(.19+.84*raking),1);
+    }
+    if f.pos.w>2. {
+        let rig=studio_settings();
+        if rig.x>0. {
+            let sand=Tissue(vec3f(.64,.32,.13)*(.89+.23*grain3(7.*p)),n,.76,0.);
+            return in_studio(p,c,view,dp,sand,rig,channel_id());
+        }
+        let fraction=saturate(lit.ground.w/max(.012,lit.body.w));
+        let sun=mix(ground_shadow(p,n)*attenuation,fraction,tracing.x);
+        let ground=desert(p,n,view,sun,fp,f.uv.zw);
+        return vec4f(dunes(p,n,view,dp,ground,sun),1);
+    }
+    let vis=visibility(p,n)*attenuation;
+    let inner=smoothstep(.25,.95,-f.pos.w);
+    let tooth=step(1.5,-f.pos.w);
+    let lip=(1.-smoothstep(.04,1.26,f.uv.z))*(1.-tooth);
+    let depth=max(0.,f.uv.z);
+    let occlusion=mix(1.,.005,smoothstep(.6,10.8,depth)*inner);
+    let l=key();
+    let vn=saturate(dot(n,view));
+    let ch=channel_id();
+    if ch==1. || ch==18. {
+        let light=.07+.13*(.5+.5*n.y)+.77*max(0.,dot(n,l))*vis;
+        return vec4f(vec3f(.71,.63,.55)*light*occlusion+.035*pow(1.-vn,3.),1);
+    }
+    let control=finish_settings();
+    let style=profiles();
+    let shape=structure();
+    let a=f.uv.x;
+    let s=f.uv.y;
+    let bearing=a-valve_settings().z;
+    let pad_filter=pad_transmission(bearing,depth,{{PAD}}());
+    if ch==75. {return vec4f(inner*pad_filter,1.);}
+    if ch==76. {
+        let uv=vec2f(cos(bearing),sin(bearing));
+        return vec4f(inner*vec3f(.5+.5*uv,depth/24.),1.);
+    }
+    let rest=vec3f(cos(a)*8.,sin(a)*8.,s);
+    let folds=rugae(a,s,depth,valve_settings().z);
+    let flap=crescent(a,s,depth,valve_settings().z);
+    let hood=hood_settings();
+    let brim=hood_at(a,s,depth,valve_settings().z,hood);
+    let sleeve=inner*(1.-tooth);
+    let covered=sleeve*hood.y*(brim.back+.48*brim.shade);
+    let scratched=sleeve*hood.w*brim.cut;
+    let bead=sleeve*hood.y*brim.edge;
+    if ch==54. {
+        return vec4f(sleeve*saturate(cos(a-valve_settings().z)),sleeve*depth*.05,saturate(covered),1.);
+    }
+    if ch==55. {
+        return vec4f(covered,bead,scratched,1.);
+    }
+    let chamber=shape.z*smoothstep(.16,.81,valve_settings().x);
+    let arch=saturate(style.y);
+    let wound=scar(a,s)*style.w*exp(-.5*depth);
+    let flute=grain3(rest*vec3f(.8,.8,.32));
+    let rub=grain3(rest*vec3f(2.2,2.2,1.6));
+    let wear=smoothstep(.57,.98,f.uv.w+.23*(rub-.5))*(1.-inner)+.73*tooth;
+    let soot=(1.-smoothstep(.015,.23,f.uv.w))*(1.-inner)*(1.-lip)*(1.-smoothstep(-2.,7.,s));
+    let wax=mix(clamp((.86*inner+.42*lip)*control.y,0.,1.),.78,tooth);
+    let fleck=grain3(rest*vec3f(4.6,4.6,1.3));
+    let worn=smoothstep(.6,.88,.62*flute+.38*rub);
+    let flush=smoothstep(-7.,4.,s);
+    let dry=mix(vec3f(.136,.074,.045),vec3f(.391,.171,.062),.41*wear+.23*flute+.32*worn);
+    let hide=mix(dry,vec3f(.37,.071,.022),.44*flush)*(1.-.18*saturate(style.z)*soot);
+    let rake=.66+.34*flute+.24*fleck-.32*soot;
+    let inset=depth-1.69-.23*sin(5.*a)-.06*cos(17.*a);
+    let grip=exp(-inset*inset*5.4);
+    let fold_phase=4.6*s+.9*sin(3.*a)+1.36*(rub-.5)+.41*sin(12.*a+.34*s);
+    let fold=.5+.5*cos(fold_phase);
+    let wrinkle=.5+.5*sin(27.*a+1.27*s+2.*flute);
+    let furrow=smoothstep(.68,.99,.5+.5*sin(2.1*fold_phase+1.1*wrinkle+fleck));
+    let base_gum=mix(vec3f(.20,.029,.016),vec3f(.53,.091,.027),.51*fold+.28*rub+.15*wrinkle);
+    let organ=.26*folds.pad+.25*folds.ridge+.21*flute+.19*rub+.08*wrinkle;
+    let deep_gum=mix(vec3f(.088,.016,.015),vec3f(.48,.069,.029),organ)*(1.-.42*folds.sulcus);
+    let gum=mix(base_gum,deep_gum,arch);
+    let blush=mix(vec3f(.51,.146,.055),vec3f(.31,.048,.024),saturate(.35*arch+.66*wound));
+    let flesh=mix(mix(hide,gum,inner),blush,lip);
+    let hard=mix(vec3f(.36,.16,.066),vec3f(.56,.31,.13),f.uv.w);
+    let profile=dentition();
+    let embedded=select(0.,tooth,profile.x>=0.);
+    let calcium=profile.w*smoothstep(.04,.89,f.uv.w);
+    let mineral=mix(hard,mix(gum,hard,calcium),embedded);
+    let trough=inner*chamber*(.57*flap.groove+.32*flap.cuts);
+    let faience=mix(flesh,mineral,tooth)*rake;
+    let untreated=faience*(1.-saturate(trough))*(1.-.22*soot*saturate(shape.w));
+    let hood_color=vec3f(.124,.041,.019)*(.71+.52*flute-.41*brim.seam);
+    let shell_color=mix(untreated,hood_color,saturate(.87*covered));
+    let horn=vec3f(.53,.168,.046)*(.61+.37*rub+.23*wrinkle);
+    let pigment=mix(shell_color,horn,saturate(bead*.73))*(1.-saturate(.69*scratched));
+    let map=skin_map(f,c,n,view);
+    let chart=map.chart;
+    let inv=map.inv;
+    let foot=map.pitch;
+    if ch==39. {return chart_ramp(chart);}
+    if ch==40. {
+        let roll=.66*acos(clamp(f.pos.w,-1.,1.));
+        return chart_ramp(vec2f(f.uv.x*(48.*1.024/6.2831853),f.uv.y+roll));
+    }
+    if ch==41. {return chart_meter(chart);}
+    if ch==42. {
+        // The grazing crown measured 8.68 mm / pixel, beyond the old
+        // two-byte chart. Keep 0.1 micrometre resolution in three bytes.
+        let code=min(16777215u,u32(round(foot*10000000.)));
+        return vec4f(vec3f(vec3u(code,code>>8u,code>>16u)&vec3u(255u))/255.,1.);
+    }
+    if ch==43. {
+        let k=clamp(log2(max(.00001,foot)/.0001),-2.,9.);
+        return vec4f(.08+.88*saturate(k/7.),.12+.71*map.minor/max(foot,1.e-10),.03+.73*saturate(1.-k/4.),1.);
+    }
+    // Same rounded input as donors(). The published bank is the read
+    // dependency, freeing slot four for blockers on the posed mesh.
+    let key_seed=u32(floor(control.z+.5));
+    let seed=select(continuum_hash(key_seed^f.start),key_seed,f.start==0u);
+    let substrate=tissue_finish(chart,foot,n,f.tangent,inv,wax,wear,pigment,control.x*(1.-.53*tooth),seed);
+    var skin=substrate;
+    var marks=vec3f(0.);
+    let shell=cuticle_settings();
+    let band_area=(1.-smoothstep(-2.6,.02,s))*select(0.,1.,f.row<400.);
+    if shell.x*band_area>0. {
+        let rings=growth_front(a,s,shell_rings(),style.z,ring_settings());
+        let plate=continuum_scute(skin,chart,vec2f(rings.y/6.28318530718,rings.z),
+              foot,n,f.tangent,inv,shell.x*band_area*control.x,shell.y,seed);
+        skin=plate.finish;
+        marks=plate.marks;
+    }
+    if ch==66. {return vec4f(marks,1.);}
+    if ch==67. {return vec4f(band_area,inner,lip,1.);}
+    var mineral_mask=vec3f(0.);
+    let hardness=tooth_finish();
+    if tooth>0. && hardness.x>0. {
+        let plate=continuum_enamel(substrate,chart-vec2f(.495,0.),vec2f(.99,.88),foot,n,f.tangent,inv,
+            hardness.x*control.x,hardness.y,profile.w,seed);
+        skin=plate.finish;
+        mineral_mask=vec3f(plate.crown,plate.polish,plate.cut);
+    }
+    if ch==44. {return vec4f(mineral_mask,1.);}
+    var seat:Backing;
+    var transfer=vec3f(1.);
+    let covered_gum=embedded>0. && hardness.z>0.;
+    if covered_gum {
+        seat=tooth_support(f);
+        let k=vec3f(.385,1.49,5.68);
+        let g=vec3f(5.7,5.1,3.9)*(.62+.81*calcium);
+        let slab=two_flux(k,g,seat.thickness*hardness.z);
+        let floor_color=clamp(gum*rake*(1.-saturate(trough)),vec3f(0.),vec3f(.94));
+        // The upward field includes repeated returns between the gum
+        // and the bottom of the mineral. Count the first crossing once.
+        transfer=slab.transmittance/max(vec3f(.0001),1.-floor_color*slab.reflectance);
+        let both=slab.reflectance+floor_color*slab.transmittance*transfer;
+        if ch==57. {return vec4f(seat.thickness*4.,calcium,1.,1.);}
+        if ch==58. {return vec4f(slab.reflectance,1.);}
+        if ch==59. {return vec4f(slab.transmittance,1.);}
+        if ch==60. {return vec4f(transfer,1.);}
+        // Retain the micrometre relief from the prism bundles. Near
+        // the edge let the layer thin all the way back to the membrane.
+        let structure_tint=clamp((skin.base+.044)/(pigment+.044),vec3f(.46),vec3f(1.73));
+        let finish=smoothstep(.002,.069,seat.thickness);
+        skin.base=saturate(both*mix(vec3f(1.),structure_tint,.38*finish));
+    }
+    if ch>=57. && ch<=60. {return vec4f(0.,0.,0.,1.);}
+    let treatment=lining_finish()*control.x;
+    var glands=vec3f(0.);
+    var liquid=vec3f(0.);
+    if tooth==0. && inner+lip>0. && any(treatment>vec4f(0.)) {
+        let membrane=continuum_mucosa(skin,chart,foot,n,f.tangent,inv,inner,lip,treatment,seed);
+        skin=membrane.finish;
+        glands=membrane.lobes;
+        liquid=membrane.film;
+    }
+    if ch==45. {return vec4f(glands,1.);}
+    if ch==46. {return vec4f(liquid,1.);}
+    let pleat={{PLEAT}}();
+    // The flexing valve roll changes at every step. Anchor only the
+    // phase of the small creases to its original material azimuth.
+    if ch==78. || ch==79. {
+        if f.row<416. || f.row>=576. {return vec4f(0.,0.,0.,1.);}
+        let cell=floor(f.local-vec2f(0.,416.));
+        let label=(cell+1.)/255.;
+        let code=select(pow((label+.055)/1.055,vec2f(2.4)),label/12.92,label<=vec2f(.04045));
+        let uv=material_address(cell+vec2f(.5,416.5),true).xy;
+        let unit_map=mat2x2f(1.,0.,0.,1.);
+        let tap=pleat_field(uv,0.,unit_map,rest_valves().z,pleat,{{BREAKS}}(),seed);
+        if ch==78. {return vec4f(code,.5*tap.trench,1.);}
+        let fall=pleat_field(uv,.48,unit_map,rest_valves().z,pleat,{{BREAKS}}(),seed);
+        let spread=continuum_fold_residual_variance(.23,fall.lost)-.23;
+        return vec4f(.5+.42*tap.slope,spread,1.);
+    }
+    let pleat_gate=control.x*sleeve*smoothstep(1.3,2.45,depth)*(1.-smoothstep(10.,15.,depth));
+    let folded=saturate(pleat.x/.028)*pleat_gate;
+    var hollow=0.;
+    if folded>0. {
+        let relief=pleat_field(chart,foot,inv,rest_valves().z,pleat,{{BREAKS}}(),seed);
+        skin=continuum_pleats(skin,n,f.tangent,inv,relief,pleat_gate);
+        hollow=relief.trench;
+        if ch==77. {return vec4f(pleat_gate*vec3f(.67*hollow,5.*relief.lost,.35+.91*relief.slope.y),1.);}
+    }
+    if ch==77. {return vec4f(0.,0.,0.,1.);}
+    if ch==70. {return vec4f(f.grit.yzw,1.);}
+    var coating=0.;
+    var mat=skin;
+    var binder=vec3f(0.);
+    var particles=vec3f(0.);
+    if f.grit.x>0. {
+        let dose=f.grit.x*(.65+.42*wax);
+        if f.grit.y+f.grit.z>0. {
+            let wet=f.grit.y/(f.grit.y+f.grit.z);
+            let clinging=continuum_silt(skin,chart,foot,n,f.tangent,inv,dose,wet,seed);
+            coating=clinging.light.x;
+            binder=clinging.light;
+            particles=clinging.detail;
+            mat=clinging.finish;
+            liquid.x=mix(liquid.x,binder.y,coating);
+        } else {
+            coating=crust_mask(chart,foot,dose,seed);
+            mat=tissue_crust(skin,chart,foot,n,f.tangent,inv,coating,seed);
+        }
+    }
+    if ch==71. {return vec4f(binder,1.);}
+    if ch==72. {return vec4f(particles*vec3f(1.,6.,1.),1.);}
+    let N=mat.n;
+    switch u32(ch) {
+        case 2u:{return vec4f(mat.base,1);}
+        case 3u:{return vec4f(.5+.5*N,1);}
+        case 4u:{return vec4f(vec3f(mat.rough),1);}
+        default:{}
+    }
+    let rig=studio_settings();
+    if rig.x>0. && (ch==0. || ch>=35.) {return in_studio(p,c,view,dp,mat,rig,ch);}
+    let refl=transpose(continuum_surface_frame(N));
+    let nl=dot(N,l);
+    let spec=continuum_smooth_ggx_lobe(refl*view,refl*l,mat.rough,vec3f(.032));
+    let wrap=smoothstep(-.28,.44,nl);
+    let grazing=pow(1.-vn,3.);
+    let sky=vec3f(.088,.099,.102)*(.6+.4*N.y);
+    let bounce=vec3f(.118,.041,.014)*(.5-.5*N.y);
+    let keylight=vec3f(2.97,2.23,1.51)*vis*max(0.,nl);
+    // Broad wrap from the illuminated far valve, plus the thin rolled edge.
+    let thin=exp(-depth*.31);
+    let ear=pow(saturate(.5+.5*cos(a+2.22+.07*(flute-.5))),7.);
+    let bounce_side=saturate(dot(l,normalize(vec3f(.87,.52,-.46))));
+    let backing=inner*ear*(.18+.82*bounce_side)*(1.-.71*tooth);
+    let translucency=backing*(.34+.31*flute+.16*wrinkle)*(.17+.83*smoothstep(.15,3.2,depth));
+    let return_patch=exp(-.12*(depth-3.86)*(depth-3.86));
+    let under=translucency*(.32+thin+.34*return_patch)*(.35+.65*fold)*(.53+.47*furrow);
+    let fold_light=grip*inner*(.24+.76*ear)*(.33+.67*bounce_side)*(.25+.75*max(0.,dot(N,l)+.45));
+    let edge_light=(.4+.6*saturate(dot(n,l)))*lip*(.26+.74*vis);
+    let old=1.25*under+.31*edge_light+.23*vis*wrap*inner+.42*fold_light;
+    let rad=transmitted_red(p,n);
+    let throat=valve_settings().z;
+    let inside=pow(saturate(.5+.5*cos(a-throat+.247+.125*(flute-.5))),8.);
+    let dome=exp(-.076*(depth-4.56)*(depth-4.56));
+    let alive=(.19+.59*flute+.33*folds.pad)*(.38+.58*folds.ridge)*(1.-.69*folds.sulcus);
+    let stipple=(.36+.51*flute+.28*fleck)*(.84+.15*folds.ridge)*(1.-.76*flap.cuts);
+    let velvet=mix(alive,stipple,saturate(chamber)*.89);
+    let warm=inner*inside*(.14+.86*bounce_side)*(.086+.83*dome)*velvet;
+    let crown=folds.hood*inner*(.24+.76*bounce_side)*(.16+.76*wrap);
+    let live=(warm+.37*crown+.78*rad*(inner+.87*lip)+.22*edge_light+.13*vis*wrap*inner)
+        *(1.-.87*tooth)*(1.-.55*saturate(wound));
+    let caul=flap.ridge*chamber*inner*(.23+.77*wrap)*(.18+.82*bounce_side)*(.67+.34*rub);
+    let deep=mix(old,live,arch)*(1.-saturate(.86*trough));
+    let painted=vec3f(1.36,.052,.008)*deep+vec3f(1.04,.123,.016)*caul;
+    let radiance=lighting();
+    let field=returned(a,f.row);
+    let received=field[1].xyz*saturate(radiance.w)+field[2].xyz*saturate(radiance.w-1.);
+    let smooth_red=.87+.19*flute+.08*wrinkle;
+    let texture_response=mix((.56+.43*flute+.22*wrinkle)*(1.-.51*folds.sulcus)*(1.-saturate(.76*trough)),smooth_red,folded);
+    let through=vec3f(2.51,.146,.031)*field[0].w*texture_response;
+    let transferred=through+mat.base*vec3f(5.26,3.4,2.43)*received*radiance.z;
+    let lining_light=transferred*(1.-.91*tooth)+.23*vec3f(1.,.19,.041)*edge_light;
+    let lit_enamel=embedded*(1.-.83*calcium)*(.68*warm+.117*fold_light);
+    let red_return=mix(painted,lining_light,radiance.x*saturate(inner+.33*lip))+vec3f(1.32,.096,.017)*lit_enamel;
+    // The extra layer must filter outgoing light as well. Diffusion
+    // would otherwise fill the visor from the neighbouring cushion.
+    // Once the small relief is visible the large folds should describe
+    // volume. Absorbing on all three fields turns the pad into stripes.
+    let path_loss=exp(-3.24*covered-.98*scratched*(1.-.87*folded)-1.15*hood.y*brim.seam*sleeve
+        -folded*min(3.,pleat.x*53.)*hollow);
+    let trans=control.w*red_return*(1.-.91*coating)*path_loss;
+    let glow=vec3f(1.47,.42,.076)*grazing*max(0.,dot(n,l)+.37)*vis;
+    let indirect=sky+bounce+inner*vec3f(.23,.046,.022)*max(0.,N.y+.26);
+    let sheen=vec3f(.17,.041,.018)*lip*(.18+.82*vn)*pow(saturate(.5+.5*N.y),3.);
+    // A broad reflection of dusty sky follows the soft, damp underside.
+    let r=reflect(-view,N);
+    let strip=exp(-29.*(r.y-.087)*(r.y-.087))*smoothstep(.21,.78,r.z);
+    let damp=(.006+.074*pow(1.-vn,2.))*arch*strip*mat.moisture*(.28+.72*fleck);
+    let sheen_wet=vec3f(1.,.68,.38)*damp*(.62+.41*inner)*(1.-.35*tooth);
+    var beauty=(mat.base*(indirect+keylight)+spec*keylight*1.8+trans+glow+sheen+sheen_wet)*occlusion*(1.-.22*soot);
+    if tracing.x>0. {
+        let fraction=saturate(lit.ground.w/max(.008,lit.body.w));
+        let change=max(0.,nl)-max(0.,dot(n,l));
+        let area=max(0.,lit.ground.w+fraction*change);
+        let direct=vec3f(2.97,2.23,1.51)*area;
+        let scatter=(lit.ground.rgb+lit.body.rgb)*saturate(tracing.w)+lit.second.rgb*saturate(tracing.w-1.);
+        let broad=lit.sky.rgb+radiance.z*scatter;
+        let source_path=select(lit.through.rgb,seat.through,covered_gum);
+        let coming=control.w*vec3f(2.17,.98,.48)*source_path*texture_response*(1.-.91*coating);
+        let rim=vec3f(1.47,.42,.076)*grazing*max(0.,dot(n,l)+.37)*fraction;
+        var subsurface=coming;
+        var cheek=vec3f(0.);
+        var soft:mat3x4f;
+        let amount=stain().w;
+        if amount>0. && inner>0. {
+            if covered_gum {
+                soft=mat3x4f(seat.source,seat.blurred,vec4f(0.));
+            }else{
+                soft=soft_light(f);
+            }
+            let cuts=(1.-.76*folds.sulcus)*(1.-.79*flap.cuts);
+            let cushion=mix((.53+.44*flute+.33*folds.ridge)*cuts*(1.-saturate(.58*trough)),smooth_red,folded);
+            let contour=smoothstep(.16,1.97,depth)*(1.-smoothstep(9.,15.,depth));
+            let veneer=mix(.217,cushion*(1.-.72*calcium),embedded);
+            let exitant=inner*contour*select(mix(cushion,veneer,tooth),cushion,covered_gum)*(1.-.92*coating);
+            let path=control.w*amount*exitant*soft[1].rgb;
+            cheek=vec3f(1.21,.73,.43)*path;
+            subsurface=coming*(1.-.85*saturate(amount)*soft[0].w);
+        }
+        if ch==31. {return vec4f(2.*soft[0].rgb,1.);}
+        if ch==32. {return vec4f(2.*soft[1].rgb,1.);}
+        if ch==33. {return vec4f(cheek,1.);}
+        let film=gloss_map();
+        let coated=saturate(inner+lip+tooth);
+        let outward_path=exit_layer(mat.base,pigment,glands.y+.41*glands.z,film.z*coated*(1.-tooth));
+        let emerging=(subsurface+cheek)*outward_path*path_loss*transfer*mix(vec3f(1.),pad_filter,inner);
+        let substrate_light=mat.base*(broad+direct)+emerging;
+        var measured=substrate_light+spec*direct*1.8+rim+(sheen+sheen_wet)*sqrt(max(0.,lit.sky.w));
+        if ch==52. {return vec4f(.47*outward_path,1.);}
+        if ch==53. {return vec4f(emerging,1.);}
+        if film.x>0. || (ch>=47. && ch<=51.) {
+            var reflected:ReflectedLight;
+            var direct_gloss=vec3f(0.);
+            if coated>0. {
+                let ng=cross(dp[0],dp[1]);
+                let geom=normalize(select(ng,-ng,dot(ng,view)<0.));
+                let rot=fract(.754877666*f.clip.x+.569840296*f.clip.y);
+                let phase=fract(film.w+.49*rot+.618033989*(ViewFrame[5].z-1.));
+                let f0=mix(.032,.021,liquid.x);
+                reflected=reflect_mesh(p,geom,N,view,mat.rough,f0,max(1u,u32(round(film.y))),phase);
+                direct_gloss=finite_sun(refl,view,l,tracing.z,mat.rough,f0)*fraction;
+            }
+            let mirror=reflected.sky+reflected.body+reflected.ground;
+            switch u32(ch){
+                case 47u:{return vec4f(4.*reflected.sky,1.);}
+                case 48u:{return vec4f(4.*reflected.body,1.);}
+                case 49u:{return vec4f(4.*reflected.ground,1.);}
+                case 50u:{return vec4f(4.*mirror,1.);}
+                case 51u:{return vec4f(reflected.fraction,1.);}
+                default:{}
+            }
+            let layered=substrate_light*(1.-reflected.albedo)+mirror*max(1.,film.x)+direct_gloss+rim;
+            measured=mix(measured,layered,saturate(film.x)*coated);
+        }
+        let margins=margin_settings();
+        if ch==64. {
+            if f.row<400. || f.row>416. {return vec4f(0.,0.,0.,1.);}
+            return vec4f((1.+240.*fract(a/6.2831853))/255.,(f.row-400.)/16.,lit.sky.w,1.);
+        }
+        if ch>=61. || any(margins.xyw>vec3f(0.)) {
+            let width=margins.z;
+            let scratch=.078*(rub-.5)+.052*(flute-.5);
+            let outer_line=rim_line(f,drow,width,scratch)*(1.-tooth);
+            let inner_line=sleeve*saturate(hood.y)*brim.fall*bright_seam(brim.line+.207+scratch,width,dh+1.76*da);
+            let hair=saturate(.52+.56*rub+.32*fleck-.33*wound-.31*brim.seam);
+            let bleed=.136*saturate(covered)*(.31+.73*flute);
+            let warm_edge=vec3f(2.61,.486,.131)*outer_line*margins.x;
+            let warm_brow=(vec3f(3.51,.723,.248)*inner_line+vec3f(2.85,.379,.085)*bleed)*margins.y;
+            // The low tongue sees almost no sun at the portrait angle.
+            // Its upper surface sees the sky even at the bottom of the cleft.
+            let wet_width=width*clamp(.42+1.12*flute,.68,1.32);
+            let band=rim_line(f,drow,wet_width,.037+scratch*2.36);
+            let polish=saturate(.56+1.16*(rub-.42)+.71*(fleck-.45)-.49*wound);
+            let sky_edge=1.52*lit.sky.r*lit.sky.w*lit.sky.w;
+            let stain_light=vec3f(1.35,.206,.062)*sky_edge*band*polish*margins.w*(1.-.96*coating);
+            let returned_light=(warm_edge+warm_brow)*lit.outgoing.w*hair*(1.-.89*coating)+stain_light;
+            if ch==61. {return vec4f(vec3f(lit.outgoing.w),1.);}
+            if ch==62. {return vec4f(outer_line,inner_line,bleed*5.,1.);}
+            if ch==63. {return vec4f(returned_light,1.);}
+            if ch==65. {return vec4f(stain_light*2.,1.);}
+            measured+=returned_light;
+        }
+        let throat_mask=1.-.965*inner*smoothstep(6.,16.,depth);
+        beauty=mix(beauty,measured*(1.-.22*soot)*throat_mask,tracing.x);
+    }
+    switch u32(ch) {
+        case 5u:{return vec4f(vec3f(vis),1);}
+        case 6u:{return vec4f(inner,lip,tooth,1);}
+        case 7u:{return vec4f(vec3f(occlusion),1);}
+        case 8u:{
+            let area=clamp(abs(determinant(inv)),.04,3.);
+            let ratio=log2(area);
+            let colour=mix(vec3f(.27),select(vec3f(.19,.43,.82),vec3f(.85,.26,.05),ratio>0.),saturate(abs(ratio)));
+            return vec4f(colour,1);
+        }
+        case 9u:{return vec4f(trans*occlusion,1);}
+        case 10u:{return vec4f(vec3f(rad),1);}
+        case 11u:{return vec4f(inner*folds.hood,inner*folds.pad,saturate(wound),1);}
+        case 12u:{return vec4f(coating,.43*coating,.21*max(0.,f.grit.x-coating),1);}
+        case 13u:{return vec4f(inner*vec3f(flap.ridge,flap.groove,flap.cuts),1);}
+        case 14u:{return vec4f(inner*through,1);}
+        case 15u:{return vec4f(5.*inner*field[1].xyz,1);}
+        case 16u:{return vec4f(16.*inner*field[2].xyz,1);}
+        case 17u:{return vec4f(vec3f(inner*field[1].w),1);}
+        default:{return vec4f(beauty,mix(1.,.06,inner*smoothstep(1.,7.,depth)));}
+    }
+}
