@@ -13,5 +13,5 @@ build { assemble_monolith() }
 schedule Main {
   continuum_granite(inputs)
   render_monolith("wrapped_bank.wgsl","granite_part.wgsl","../../stdlib/materials/continuum_granite.wgsl",
-    "../../stdlib/textures/granite_study.wgsl","../../stdlib/materials/granite_observation.wgsl",inputs,wrapped_preset)
+    "../../stdlib/textures/granite_study.wgsl","../../stdlib/materials/granite_observation.wgsl",inputs,wrapped_preset,wrapped_recipe: true)
 }

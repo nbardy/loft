@@ -13,5 +13,5 @@ build { assemble_monolith() }
 schedule Main {
   continuum_bark(inputs)
   render_monolith("wrapped_bank.wgsl","bark_part.wgsl","../../stdlib/materials/continuum_bark.wgsl",
-    "../../stdlib/textures/bark_wood_study.wgsl","../../stdlib/materials/bark_observation.wgsl",inputs,wrapped_preset)
+    "../../stdlib/textures/bark_wood_study.wgsl","../../stdlib/materials/bark_observation.wgsl",inputs,wrapped_preset,wrapped_recipe: true)
 }

@@ -346,7 +346,7 @@ pub build fn assemble_monolith() {
 build { assemble_monolith() }
 
 pub schedule render_monolith(material_src,part_src,wrapped_src,study_src,observation_src,recipe_inputs,preset,path_sample = all_paths,resolve_batch = direct_transport,
-    head_shape = head_field,eye_shape = ray_eye,eye_center = ember_center,signals = legacy_signals) {
+    head_shape = head_field,eye_shape = ray_eye,eye_center = ember_center,signals = legacy_signals,wrapped_recipe = false,blend_obsidian = false) {
   orbit(at: [0,1.35,0.10]@World, radius: 8.75m, height: 1.16m, period: 8s, fov: 32deg)
   # 256² through 1² mip chain plus nine 256-entry inverse-histogram LUTs.
   pbr_pack_tables(89685)
@@ -397,8 +397,8 @@ pub schedule render_monolith(material_src,part_src,wrapped_src,study_src,observa
       ray_bounds: "ray_bounds.wgsl",ray_storage: "ray_storage.wgsl",combine: block_combine,dais: ray_dais,eye: eye_shape,
       ember_center: eye_center,eye_emission: eye_emission,cuts: dais_cuts,
       cut: "../../stdlib/materials/volume_fissures.wgsl",carved_material: "../../stdlib/materials/continuum_carved_obsidian.wgsl",
-      shell: "shell_finish.wgsl",orbital: "orbital_fissures.wgsl",signals: signals,composite: "../../stdlib/materials/granite_obsidian.wgsl",
-      obs_seam: obsidian_seam_weight,obs_albedo: obsidian_glass_albedo,obs_rough: obsidian_glass_rough,obs_slope: obsidian_slope_gain,
+      shell: "shell_finish.wgsl",orbital: "orbital_fissures.wgsl",signals: signals,composite: if blend_obsidian { "../../stdlib/materials/granite_obsidian.wgsl" } else { "" },
+      obs_seam: if blend_obsidian { obsidian_seam_weight } else { "" },obs_albedo: obsidian_glass_albedo,obs_rough: obsidian_glass_rough,obs_slope: obsidian_slope_gain,
       volume_controls: volume_controls,molten: "molten.wgsl",socket_cut: "socket_cut.wgsl",lava_fill: lava_fill,lava_audit: lava_audit,
       stone_pbr: "stone_pbr.wgsl",glass: "obsidian.wgsl",glints: "../../stdlib/materials/glint_ggx.wgsl",
       pack: "../../stdlib/materials/pbr_pack.wgsl",untile_src: "../../stdlib/noise/tile_untile.wgsl",
@@ -406,10 +406,10 @@ pub schedule render_monolith(material_src,part_src,wrapped_src,study_src,observa
       openpbr: "../../stdlib/materials/openpbr.wgsl",dfg: "../../stdlib/materials/dfg_lut.wgsl",
       bands: "../../stdlib/textures/bandlimit_lod.wgsl",rig: "studio_lights.wgsl",
       core: "../../stdlib/materials/continuum.wgsl",material: material_src,part: part_src,
-      grad: "../../stdlib/noise/grad_deriv.wgsl",spectra: "../../stdlib/noise/ridged_spectra.wgsl",
-      filter: "../../stdlib/textures/micro_filter.wgsl",atoms: "../../stdlib/textures/micro_atoms.wgsl",
-      study: study_src,observation_type: "../../stdlib/textures/study_observation.wgsl",observation: observation_src,
-      wrapped: wrapped_src,inputs: recipe_inputs,controls: obsidian_controls,bsdf: "bsdf.wgsl",
+      grad: if wrapped_recipe { "../../stdlib/noise/grad_deriv.wgsl" } else { "" },spectra: if wrapped_recipe { "../../stdlib/noise/ridged_spectra.wgsl" } else { "" },
+      filter: if wrapped_recipe { "../../stdlib/textures/micro_filter.wgsl" } else { "" },atoms: if wrapped_recipe { "../../stdlib/textures/micro_atoms.wgsl" } else { "" },
+      study: study_src,observation_type: if wrapped_recipe { "../../stdlib/textures/study_observation.wgsl" } else { "" },observation: observation_src,
+      wrapped: wrapped_src,inputs: if wrapped_recipe { recipe_inputs } else { "" },controls: obsidian_controls,bsdf: "bsdf.wgsl",
       preset: preset,variant: glass_variant,samples: glass_samples,path_sample: path_sample,
       aov_mode: if aov != beauty { 1 } else { 0 })
   }

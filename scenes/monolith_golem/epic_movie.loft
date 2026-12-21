@@ -8,10 +8,9 @@ use stdlib::audio::spatial::spatial_pipeline::{spatial_caldera_audio}
 use stdlib::materials::granite_obsidian::{obsidian_glass_albedo,obsidian_glass_rough,obsidian_slope_gain}
 use self::main::{head_sculpt,block_combine,block_support,slab_layout,eye_field,ember_center,hdr_audit}
 use self::caldera::{caldera_relief,caldera_lava_height,caldera_storm_sky,caldera_env,caldera_lava_radiance,caldera_cam_eye,caldera_cam_at,caldera_cam_fov_tan}
-use stdlib::motion::solve::{ik_soft_end,solve_2bone_ik_soft,ik_hinge_angle}
-use stdlib::motion::dcm::{dcm_time_constant,dcm_quadruped_cop,dcm_guided_step}
-use stdlib::motion::springs::{spring_follow,spring_impulse,cubic_bezier_v3,curved_swing_arc,arm_vault_hoist}
-use stdlib::motion::act::{act_beat_envelope,act_impact_impulse}
+use stdlib::motion::solve::{ik_soft_end,solve_2bone_ik_soft}
+use stdlib::motion::springs::{spring_follow,spring_impulse,cubic_bezier_v3}
+use stdlib::motion::act::{act_impact_impulse}
 use stdlib::motion::lie::{q_from_axis_angle,q_mul,q_rot,q_conj}
 use stdlib::materials::continuum_obsidian::{bake_continuum_obsidian,obsidian_controls}
 
@@ -42,8 +41,6 @@ fn ik_soft_world(root: p3@World, tgt: p3@World, l1: m, l2: m, pole: d3@World, re
   solve_2bone_ik_soft(root, tgt, l1, l2, pole, rest_dir, soft)
 fn ik_end_world(root: p3@World, tgt: p3@World, l1: m, l2: m, pole: d3@World, soft: f) -> p3@World =
   ik_soft_end(root, tgt, l1, l2, pole, soft)
-fn ik_angle_world(root: p3@World, mid: p3@World, end: p3@World) -> rad =
-  ik_hinge_angle(root, mid, end)
 
 struct ActingPart {
   center_radius: v4, rotation: v4, controls: v4,
@@ -69,21 +66,13 @@ schedule Main {
       c_cam_fov: caldera_cam_fov_tan,
       soft_ik: ik_soft_world,
       soft_end: ik_end_world,
-      hinge_angle: ik_angle_world,
-      dcm_tau: dcm_time_constant,
-      dcm_cop: dcm_quadruped_cop,
-      dcm_step: dcm_guided_step,
       spring_f: spring_follow,
       spring_imp: spring_impulse,
       bezier3: cubic_bezier_v3,
-      swing_arc: curved_swing_arc,
-      vault_hoist: arm_vault_hoist,
-      beat_env: act_beat_envelope,
       impact_imp: act_impact_impulse,
       q_axis: q_from_axis_angle,
       q_mul: q_mul,
       q_rot: q_rot,
-      q_conj: q_conj,
       slab_layout: slab_layout,
       block_support: block_support,
       ember_center: ember_center,

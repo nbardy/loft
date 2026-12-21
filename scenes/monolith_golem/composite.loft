@@ -25,5 +25,6 @@ schedule Main {
   continuum_granite(quarry_inputs)
   render_monolith("wrapped_bank.wgsl","composite_part.wgsl","../../stdlib/materials/continuum_granite.wgsl",
     "../../stdlib/textures/granite_study.wgsl","../../stdlib/materials/granite_observation.wgsl",
-    quarry_inputs,composite_preset,head_shape: skull,eye_shape: eye,eye_center: socket,signals: signals)
+    quarry_inputs,composite_preset,head_shape: skull,eye_shape: eye,eye_center: socket,signals: signals,
+    wrapped_recipe: true,blend_obsidian: true)
 }
