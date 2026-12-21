@@ -56,7 +56,7 @@ fn arcHorn(q:vec3f,r:f32,reach:f32,rise:f32)->f32 {
     let shaft=length((a*t+b)*t-q)-(.038+dr*(1.-t)*(1.-.428*t));
     return min(shaft,min(length(q)-r,length(q-end)-.038));
 }
-fn headAction()->vec2f {return {{HEAD_ACTION}}(carriesRider);}
+fn headAction()->vec2f {return {{HEAD_ACTION}}(carriesRider,controls().x);}
 fn headPitch()->f32 {return headAction().x;}
 fn headFrame(q:vec3f,a:f32)->vec3f {
     let pivot=vec3f(-2.69,4.13,0);

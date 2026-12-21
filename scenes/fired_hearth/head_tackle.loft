@@ -38,12 +38,12 @@ fn drop(q: v3, key: u, span: f) -> v2 {
 # of its pin. Linearise about the mean skull pitch. The cosine terms
 # below are exactly the two harmonics of head_action at the same rate.
 # Different lengths get different natural frequencies and phase lags.
-fn pendant_angle(pin: v3, lever: f, mounted: bool) -> f {
+fn pendant_angle(pin: v3, lever: f, mounted: bool, cycle: f) -> f {
   let load = select(0.0, conformation().z, mounted)
   let head_drop = conformation().y
   let mean = head_drop * (1.0 - 0.456 * 0.77 * load)
   let dx = -(pin.x + 2.69) * sin(mean) - (pin.y - 4.13) * cos(mean)
-  let phase = pull_phase()
+  let phase = pull_phase(cycle)
   let k = 0.456 * 0.23 * load
   let in_phase = 0.092 * cos(phase - 0.76) - k * cos(phase)
   let lag = 0.092 * sin(phase - 0.76) - k * sin(phase)
@@ -51,7 +51,7 @@ fn pendant_angle(pin: v3, lever: f, mounted: bool) -> f {
   load_slip(base: pin_motion, stiffness: 9.81 / lever, damping: 0.19)
 }
 
-pub fn horn_band(p: v3, skin: f, reach: f, pitch: rad, mounted: bool) -> v2 {
+pub fn horn_band(p: v3, skin: f, reach: f, pitch: rad, mounted: bool, cycle: f) -> v2 {
   # The nostril wears a slightly canted hoop. Its upper arc runs through
   # the thick rim. Keep the lower arc and crimp clear of the upper lip.
   let n = p - [-6.306, 2.665, 1.064]
@@ -89,7 +89,7 @@ pub fn horn_band(p: v3, skin: f, reach: f, pitch: rad, mounted: bool) -> v2 {
     let eye = hoop([dot(d, across), dot(d, shaft), d.z], 0.051, 0.019)
     h = nearer(h, eye, 15.0)
     let root = d + [0.0, 0.048, 0.0]
-    let tilt = swing[i] + pendant_angle(c + pin, lengths[i] + weights[i], mounted) - pitch
+    let tilt = swing[i] + pendant_angle(c + pin, lengths[i] + weights[i], mounted, cycle) - pitch
     let x = root.x * cos(tilt) + root.y * sin(tilt)
     let y = root.y * cos(tilt) - root.x * sin(tilt)
     # On the upright horn the shortest drop ran its bead 6 mm into the

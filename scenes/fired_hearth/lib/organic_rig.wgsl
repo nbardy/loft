@@ -165,7 +165,7 @@ fn harness(world:vec3f,skin:f32)->vec2f {
     let skull=headFrame(world,pitch);
     let muzzle=block(skull-vec3f(-6.66,3.93,0),vec3f(1.36,1.94,1.5),.04);
     if muzzle<.14 {
-        let band={{HORN_BAND}}(skull,skin,controls().w,pitch,carriesRider);
+        let band={{HORN_BAND}}(skull,skin,controls().w,pitch,carriesRider,controls().x);
         h=addPart(h,band.x,band.y);
     } else {h.x=min(h.x,muzzle);}
     if carriesRider {

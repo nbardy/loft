@@ -53,11 +53,11 @@ param head_drop: f = 0.147 in 0.0..0.26
 param rein_load: f = 1.0 in 0.0..1.0
 pub fn conformation() -> rgb { [stockiness,head_drop,rein_load] }
 
-# Pitch and tension have one clock for the grips, both eyelets, the
-# portrait, the shadow and the contact sweep.
-pub fn pull_phase() -> f = 12.5663706 * (pose_t + 0.21) - 0.78
-pub fn head_action(mounted: bool) -> v2 {
-  let phase = pull_phase()
+# Use the same phase as the legs. Only the portrait takes it from
+# pose_t. The ground camera and the light pass read the contact clock.
+pub fn pull_phase(cycle: f) -> f = 12.5663706 * (cycle + 0.21) - 0.78
+pub fn head_action(mounted: bool, cycle: f) -> v2 {
+  let phase = pull_phase(cycle)
   let sink = 0.5 + 0.5 * cos(phase)
   let pull = select(0.0, rein_load * (0.54 + 0.46 * sink), mounted)
   [head_drop * (1.0 + 0.092 * cos(phase - 0.76) - 0.456 * pull), pull]
