@@ -52,6 +52,10 @@ const NRC_TOTAL_PARAMS: u32 = 8736u;
 const NRC_LOSS_SLOT: u32 = 8736u;
 const NRC_PI: f32 = 3.14159265;
 const NRC_LEAK: f32 = 0.05;
+const NRC_LOG_EPS: f32 = 1.0e-3;
+const NRC_LOG_MIN: f32 = -6.9;
+const NRC_LOG_MAX: f32 = 4.0;
+const NRC_LOG_B3_INIT: f32 = -1.7092582; // log(0.18 + NRC_LOG_EPS) -> initial mid-gray 0.18
 
 @group(0) @binding(3) var<uniform> step_u: StepUniform;
 
@@ -121,15 +125,18 @@ fn nrc_loss_reduce(local_loss: f32, lid_x: u32, sg_id: u32) -> f32 {
     {{LOSS_REDUCE}}
 }
 
-// Smooth strictly-positive pseudo-softplus: 0.5 * (x + sqrt(x^2 + 0.04)). Zero overflow, zero NaN.
+// Shifted log-radiance activation: maps z3 in [-6.9, 4.0] to linear HDR radiance in [0, ~54.6].
+// Eliminates the deep-shadow dead zone under tier-default atomic<i32> fixed-point quantization.
 fn nrc_pos_act(x: f32) -> f32 {
-    let xc = clamp(x, -16.0, 16.0);
-    return 0.5 * (xc + sqrt(xc * xc + 0.04));
+    let xc = clamp(x, NRC_LOG_MIN, NRC_LOG_MAX);
+    return max(0.0, exp(xc) - NRC_LOG_EPS);
 }
 
 fn nrc_pos_act_deriv(x: f32) -> f32 {
-    let xc = clamp(x, -16.0, 16.0);
-    return 0.5 * (1.0 + xc / sqrt(xc * xc + 0.04));
+    if (x < NRC_LOG_MIN || x > NRC_LOG_MAX) {
+        return 0.0;
+    }
+    return exp(x);
 }
 
 fn nrc_leaky(x: f32) -> f32 {
@@ -215,6 +222,8 @@ fn nrc_init(@builtin(global_invocation_id) gid: vec3u) {
             init_w = nrc_rand_sym(i * 37u + 211u) * sqrt(2.0 / f32(NRC_H + NRC_H));
         } else if (i >= NRC_W3 && i < NRC_B3) {
             init_w = nrc_rand_sym(i * 41u + 307u) * sqrt(2.0 / f32(NRC_H + NRC_OUT));
+        } else if (i >= NRC_B3 && i < NRC_MLP_ACTIVE) {
+            init_w = NRC_LOG_B3_INIT;
         }
         {{MLP_WR}}[i] = init_w;
     }
@@ -296,12 +305,19 @@ fn nrc_grad(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation
             pred[c] = nrc_pos_act(acc);
         }
 
-        let err = clamp(pred - tgt, vec3f(-4.0), vec3f(4.0)) * weight;
-        sample_loss = clamp(dot(err, err) * (1.0 / 3.0), 0.0, 16.0);
-        let d_out = err * (1.0 / 3.0);
+        // Shifted log-radiance loss with stop-gradient perceptual weight (no shadow dead-zone).
+        let tgt_pos = max(tgt, vec3f(0.0));
+        let log_pred = clamp(z3, vec3f(NRC_LOG_MIN), vec3f(NRC_LOG_MAX));
+        let log_tgt = log(tgt_pos + vec3f(NRC_LOG_EPS));
+        let ref_l = 0.5 * (pred + tgt_pos);
+        let j_log = clamp(ref_l / (ref_l + vec3f(0.06)), vec3f(0.18), vec3f(1.2));
+        let log_err = clamp((log_pred - log_tgt) * j_log, vec3f(-3.0), vec3f(3.0)) * weight;
+        sample_loss = clamp(dot(log_err, log_err) * (1.0 / 3.0), 0.0, 16.0);
+        let d_z3_raw = clamp(log_err * j_log * (1.0 / 3.0), vec3f(-2.0), vec3f(2.0));
         var d_z3 = vec3f(0.0);
         for (var c = 0u; c < NRC_OUT; c++) {
-            d_z3[c] = d_out[c] * nrc_pos_act_deriv(z3[c]);
+            let in_bounds = z3[c] >= NRC_LOG_MIN && z3[c] <= NRC_LOG_MAX;
+            d_z3[c] = select(0.0, d_z3_raw[c], in_bounds);
         }
 
         // Layer 3 gradients & backprop to h2.
@@ -407,7 +423,8 @@ fn nrc_adam(@builtin(global_invocation_id) gid: vec3u) {
         if (mi < NRC_MLP_ACTIVE) {
             let wd = select(0.0, 1.0e-4, mi < NRC_B1 || (mi >= NRC_W2 && mi < NRC_B2) || (mi >= NRC_W3 && mi < NRC_B3));
             let w_cur = {{MLP_WR}}[mi] * (1.0 - lr * wd);
-            {{MLP_WR}}[mi] = clamp(w_cur - step_delta, -4.0, 4.0);
+            let b_min = select(-4.0, NRC_LOG_MIN, mi >= NRC_B3 && mi < NRC_MLP_ACTIVE);
+            {{MLP_WR}}[mi] = clamp(w_cur - step_delta, b_min, NRC_LOG_MAX);
         }
     }
 

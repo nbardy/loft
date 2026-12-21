@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: Apache-2.0
+# Unified Look Table Primitive — Mode 0 (Measured .cube 3D LUT with 4-tap Sakamoto
+# tetrahedral lookup) and Mode 1 (Continuous OKLab GLUT, CVC-Color/glut).
+# Upload table rows via POST /table. Pass `SrcTex` (rgba16f/rgba32f) as `src_tgt`.
+
+# 64-byte header matching WGSL `Lut3dHeader`.
+# shaper_kind: 0=linear, 1=ACEScct, 2=DaVinci Intermediate, 3=Cineon Log, 4=AgX Log2.
+# gamut_in: 0=Rec.709/sRGB, 1=AP1(D60), 2=DWG(D65).
+# out_encoding: 0=linear, 1=same shaper as input, 2=display sRGB.
+# params: (mix, exposure_ev, reserved, reserved).
+pub struct Lut3dHeaderRow {
+  size: u,
+  shaper_kind: u,
+  gamut_in: u,
+  out_encoding: u,
+  dom_min: v4,
+  dom_max: v4,
+  params: v4,
+}
+
+# 8-byte rgba16f node matching WGSL `Lut3dNode` (Adobe .cube red-fastest ordering).
+pub struct Lut3dNodeRow {
+  rg: u,
+  ba: u,
+}
+
+# 64-byte metadata header matching WGSL `GlutMeta`.
+# cfg: (bitcast count, bitcast mode [0=OKLab,1=RGB], bg_logit, global_mix).
+pub struct GlutMetaRow {
+  cfg: v4,
+  g0: v4,
+  g1: v4,
+  g2: v4,
+}
+
+# 96-byte Gaussian primitive matching WGSL `GlutPrim`.
+# p0=(r00,r10,r11,r20), p1=(r21,r22,strength,bitcast role_bits) for lower-tri R_hat.
+pub struct GlutPrimRow {
+  mu_op: v4,
+  p0: v4,
+  p1: v4,
+  m0: v4,
+  m1: v4,
+  m2: v4,
+}
+
+pub schedule lut3d_pass(src_tgt, dst_tgt, size_n = 33) {
+  table(Lut3dHeaderBuf, row: Lut3dHeaderRow, capacity: 1)
+  table(Lut3dNodes, row: Lut3dNodeRow, capacity: size_n * size_n * size_n)
+  pass lut3d_apply reads [src_tgt, Lut3dHeaderBuf, Lut3dNodes] writes [dst_tgt] {
+    draw("lut.wgsl", "vs_lut", "fs_lut3d", vertices: 3, cull: none)
+  }
+}
+
+pub schedule glut_pass(src_tgt, dst_tgt, max_prims = 64) {
+  table(GlutMetaBuf, row: GlutMetaRow, capacity: 1)
+  table(GlutPrims, row: GlutPrimRow, capacity: max_prims)
+  pass glut_apply reads [src_tgt, GlutMetaBuf, GlutPrims] writes [dst_tgt] {
+    draw("lut.wgsl", "vs_lut", "fs_glut", vertices: 3, cull: none)
+  }
+}
