@@ -1,0 +1,100 @@
+# Analytical 3D wireframe & storyboard primitives for zero-boilerplate motion
+# and layout inspection. Compiles cleanly to both GPU WGSL and CPU loft-eval
+# with 0 LOC in crates/ and zero raymarching loops.
+
+# Split a normalized [0,1]^2 canvas into a cols x rows storyboard grid.
+# Returns [local_u, local_v, panel_index, inside_mask (0 on border, 1 inside)].
+pub fn wire_panel(uv: v2, cols: f, rows: f, pad: f) -> v4 {
+  let c = clamp(floor(uv.x * cols), 0.0, max(0.0, cols - 1.0))
+  let r = clamp(floor(uv.y * rows), 0.0, max(0.0, rows - 1.0))
+  let lu = uv.x * cols - c
+  let lv = uv.y * rows - r
+  let inside_x = if lu > pad && lu < (1.0 - pad) { 1.0 } else { 0.0 }
+  let inside_y = if lv > pad && lv < (1.0 - pad) { 1.0 } else { 0.0 }
+  let span = max(0.001, 1.0 - 2.0 * pad)
+  [clamp((lu - pad) / span, 0.0, 1.0),
+   clamp((lv - pad) / span, 0.0, 1.0),
+   r * cols + c,
+   inside_x * inside_y]
+}
+
+# Build a perspective camera ray direction from panel UV in [0,1]^2.
+pub fn wire_ray(uv: v2, eye: v3, target: v3, fov_rad: f, aspect: f) -> v3 {
+  let fwd = normalize(target - eye)
+  let right = normalize(cross(fwd, [0.0, 1.0, 0.0]))
+  let up = cross(right, fwd)
+  let t = tan(0.5 * fov_rad)
+  let sx = (2.0 * uv.x - 1.0) * aspect * t
+  let sy = (1.0 - 2.0 * uv.y) * t
+  normalize(fwd + right * sx + up * sy)
+}
+
+# Analytical ray-sphere intersection for part/rock wireframe envelopes.
+# Returns [t_hit (-1 if miss), ndv_facing (0 at grazing rim, 1 at center)].
+pub fn wire_sphere_hit(ro: v3, rd: v3, center: v3, radius: f) -> v2 {
+  let oc = ro - center
+  let b = dot(oc, rd)
+  let c = dot(oc, oc) - radius * radius
+  let disc = b * b - c
+  if disc < 0.0 { return [-1.0, 0.0] }
+  let s = sqrt(disc)
+  let t = if -b - s > 0.001 { -b - s } else { -b + s }
+  if t <= 0.001 { return [-1.0, 0.0] }
+  let p = ro + rd * t
+  let n = (p - center) / max(radius, 0.0001)
+  let ndv = clamp(abs(dot(n, rd)), 0.0, 1.0)
+  [t, ndv]
+}
+
+# Analytical ray-to-3D-segment closest approach for bones, IK chains & arcs.
+# Returns [t_ray (-1 if miss), edge_alpha in 0..1].
+pub fn wire_segment_hit(ro: v3, rd: v3, a: v3, b: v3, radius: f) -> v2 {
+  let u = b - a
+  let w = ro - a
+  let uu = max(dot(u, u), 1e-6)
+  let ur = dot(u, rd)
+  let uw = dot(u, w)
+  let rw = dot(rd, w)
+  let denom = max(uu - ur * ur, 1e-6)
+  let sc = clamp((ur * rw - uw) / denom, 0.0, 1.0)
+  let tc = max(0.001, (ur * sc - rw))
+  let dp = (ro + rd * tc) - (a + u * sc)
+  let d = length(dp)
+  if d > radius { return [-1.0, 0.0] }
+  [tc, 1.0 - smoothstep(0.45 * radius, radius, d)]
+}
+
+# Analytical horizontal-plane ring intersection (contact pins, rim grabs, shockwaves).
+# Returns [t_ray (-1 if miss), ring_alpha in 0..1].
+pub fn wire_ring_hit(ro: v3, rd: v3, center: v3, radius: f, half_width: f) -> v2 {
+  if abs(rd.y) < 1e-5 { return [-1.0, 0.0] }
+  let t = (center.y - ro.y) / rd.y
+  if t <= 0.001 { return [-1.0, 0.0] }
+  let p = ro + rd * t
+  let r = length([p.x - center.x, p.z - center.z])
+  let dr = abs(r - radius)
+  if dr > half_width { return [-1.0, 0.0] }
+  [t, 1.0 - smoothstep(0.35 * half_width, half_width, dr)]
+}
+
+# Analytical horizontal ground/elevation reference grid.
+# Returns [t_ray (-1 if miss), grid_alpha in 0..1].
+pub fn wire_grid_hit(ro: v3, rd: v3, y_plane: f, spacing: f, line_w: f, max_dist: f) -> v2 {
+  if rd.y >= -1e-4 { return [-1.0, 0.0] }
+  let t = (y_plane - ro.y) / rd.y
+  if t <= 0.001 || t > max_dist { return [-1.0, 0.0] }
+  let p = ro + rd * t
+  let gx = abs(fract(p.x / spacing + 0.5) - 0.5) * spacing
+  let gz = abs(fract(p.z / spacing + 0.5) - 0.5) * spacing
+  let d = min(gx, gz)
+  let fade = 1.0 - smoothstep(0.35 * max_dist, max_dist, t)
+  let line = 1.0 - smoothstep(0.4 * line_w, line_w, d)
+  [t, line * fade]
+}
+
+# Shade a wireframe sphere envelope: dark solid interior + crisp Fresnel rim edge.
+pub fn wire_sphere_shade(ndv: f, rim_width: f, fill_rgb: rgb, rim_rgb: rgb) -> rgb {
+  let rim = 1.0 - smoothstep(0.0, max(0.04, rim_width), ndv)
+  let core = fill_rgb * (0.55 + 0.45 * ndv)
+  mix(core, rim_rgb, rim)
+}
