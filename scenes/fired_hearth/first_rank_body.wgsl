@@ -9,5 +9,13 @@ fn ragdoll_spawn(r:u32,t:f32)->RagdollSpawn {
     return RagdollSpawn(vec3f(x,0,2.85),3.14159265,1e9,vec3f(0),1u,tint);
 }
 fn ragdoll_pose(r:u32,node:u32,t:f32)->vec3f {
-    return ragdoll_stand(ragdoll_spawn(r,t),node);
+    let spawn=ragdoll_spawn(r,t);
+    let p=ragdoll_stand(spawn,node);
+    // Carry the blade low behind the wrist so the foreleg meets the
+    // defender first. Keep the actual wrist-to-tip length at handoff.
+    if node==11u {
+        let wrist=ragdoll_stand(spawn,6u);
+        return wrist+distance(wrist,p)*normalize(vec3f(0,-.55,.84));
+    }
+    return p;
 }

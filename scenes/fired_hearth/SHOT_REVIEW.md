@@ -41,7 +41,7 @@ The four figures in the portrait march in animal coordinates. Their distance fro
 
 [Stormwall Clash](../stormwall_clash/main.loft) has 3,040 troops, 604 close fighters and ten active ragdoll slots. Nine have scheduled wakes and one uses a blade. [The solver](../../stdlib/physics/ragdoll.wgsl) predates this branch. It has twelve nodes including the weapon tip, eleven bones and thirteen joint limits per body. The old path only projects an external collider against an already active body. Its behaviour remains the default.
 
-The [new moving-capsule path](../../stdlib/physics/ragdoll.loft) accepts each capsule’s previous and current endpoints. At eight substeps it checks the posed joints against the interpolated surface, wakes on a closing contact and transfers velocity along the contact normal. Active bodies slide relative to that moving surface. This samples motion at substeps. Very fast, thin objects can still pass between samples.
+The [new moving-capsule path](../../stdlib/physics/ragdoll.loft) accepts each capsule’s previous and current endpoints. At 240 Hz for the three tested frame rates it checks the posed joints and the weapon tip against the interpolated surface, wakes on a closing contact and transfers velocity along the contact normal. Active bodies slide relative to that moving surface. This samples motion at substeps. Very fast, thin objects can still pass between samples.
 
 [The contact map](contact_study.loft) places a stationary stock pose at each lane offset and samples the same animal field as the camera. It reports possible contacts. The pose stays standing throughout the test. A geometric overlap is not a simulated collision.
 

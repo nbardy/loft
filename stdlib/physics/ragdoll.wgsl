@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// A 12-node XPBD ragdoll, one compute thread per body. Until a body wakes it
-// follows the scene's pose. It wakes at the scene's scripted time or when a
-// blade strikes it hard, keeps the velocity it had, and from then on is 11
-// rigid bones, 13 joint ranges, gravity, ground and capsule colliders with
-// friction. The constraint maths are stdlib/physics/xpbd.loft's.
+// A 12-node XPBD ragdoll, one compute thread per body. A posed body wakes
+// at its scheduled cue, on a blade strike, or on an approaching surface in
+// swept mode. The animated velocity carries through to the eleven bones,
+// thirteen joint limits and frictional contacts. See stdlib/physics/xpbd.loft.
 //
 // Nodes: 0 pelvis, 1 chest, 2 head, 3 left elbow, 4 left hand, 5 right elbow,
 // 6 right (sword) hand, 7 left knee, 8 left foot, 9 right knee, 10 right foot,
@@ -182,9 +181,12 @@ fn ragdoll_surface_velocity(c: u32, pose: RagdollCollider, point: vec3f, normal:
     }
 
     if (awake || RAG_SWEPT) && frame_dt > 0.0 {
-        let h = frame_dt / 8.0;
-        for (var sub = 0; sub < 8; sub++) {
-            let u = (f32(sub) + 1.0) / 8.0;
+        // A moving surface needs the same contact cadence across film rates.
+        // 24, 30 and 60 Hz use 10, 8 and 4 steps of 1/240 s respectively.
+        let steps = select(8, max(1, i32(round(frame_dt * 240.0))), RAG_SWEPT);
+        let h = frame_dt / f32(steps);
+        for (var sub = 0; sub < steps; sub++) {
+            let u = (f32(sub) + 1.0) / f32(steps);
             let sub_t = max(t - frame_dt + (f32(sub) + 1.0) * h, 0.0);
             if !awake {
                 // Until first contact x is the posed end of the frame.
@@ -195,7 +197,9 @@ fn ragdoll_surface_velocity(c: u32, pose: RagdollCollider, point: vec3f, normal:
                 for (var c = 0u; c < COLLIDERS; c += RAG_STRIDE) {
                     let k = ragdoll_collider(c, u);
                     if k.a.w <= 0.0 && k.b.w <= 0.0 { continue; }
-                    for (var n = 0u; n < RAG_NODES - 1u; n++) {
+                    // Include the held weapon. If it enters before its owner
+                    // wakes, the first projection launches the tip by depth/h.
+                    for (var n = 0u; n < RAG_NODES; n++) {
                         let p = x[n] - back * v[n];
                         let hit = {{CAPSULE_HIT}}(p, k.a.xyz, k.a.w, k.b.xyz, k.b.w);
                         if hit.w >= radius[n] { continue; }
@@ -211,7 +215,7 @@ fn ragdoll_surface_velocity(c: u32, pose: RagdollCollider, point: vec3f, normal:
                 let change = strike.xyz * strike.w;
                 v[node] += change;
                 bone_best = RagdollContact(vec4f(contact, sub_t), vec4f(change, mass[node] * strike.w),
-                    vec4f(radius[node], 0.0, mass[node], f32(node)), vec4f(6.0, 5.0, f32(r), f32(node)));
+                    vec4f(radius[node], 0.0, mass[node], f32(node)), vec4f(6.0, select(5.0, 4.0, node == 11u), f32(r), f32(node)));
             }
             var before: array<vec3f, 12>;
             for (var n = 0u; n < RAG_NODES; n++) {
@@ -275,6 +279,20 @@ fn ragdoll_surface_velocity(c: u32, pose: RagdollCollider, point: vec3f, normal:
                 }
             }
             for (var n = 0u; n < RAG_NODES; n++) { v[n] = (x[n] - before[n]) / h * 0.998; }
+            if RAG_SWEPT {
+                // Post-contact displacement can leave a knee moving along a
+                // rigid bone. Cancel that relative velocity with equal and
+                // opposite axial impulses. The second sweep couples neighbours.
+                for (var it = 0; it < 2; it++) {
+                    for (var b = 0u; b < RAG_BONES; b++) {
+                        let i = bone_a[b]; let j = bone_b[b];
+                        let axis = x[j] - x[i];
+                        let denom = max(1e-12, dot(axis, axis) * (w[i] + w[j]));
+                        let impulse = axis * (dot(v[j] - v[i], axis) / denom);
+                        v[i] += impulse * w[i]; v[j] -= impulse * w[j];
+                    }
+                }
+            }
         }
     }
     for (var n = 0u; n < RAG_NODES; n++) {

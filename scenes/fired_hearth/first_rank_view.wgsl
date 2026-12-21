@@ -1,7 +1,7 @@
 // A fixed, elevated view keeps both the first contact and the landing visible.
 const eyeRank=vec3f(5.47,3.41,7.35);
-const aimRank=vec3f(1.73,1.04,3.36);
-const rankTan=.335;
+const aimRank=vec3f(1.73,1.02,3.62);
+const rankTan=.388;
 fn rankBasis()->mat3x3f {
     let f=normalize(aimRank-eyeRank);
     let r=normalize(cross(f,vec3f(0,1,0)));
