@@ -8,7 +8,7 @@ const source=tables('wallproof')
 const f=source.read('Ledger','Flights'),H=source.read('Ledger','Enclosure')
 const p=source.shot('Ledger','Flights').live,v=[p.wind_x,0,p.wind_z]
 const inspect=process.argv[2]==='--score',bounce=.816
-const scored=inspect?tables('strikeproof'):null
+const scored=inspect?tables(process.argv[3]||'strikeproof'):null
 const hits=scored?.read('Ledger','Knock')
 const F=49152
 function plane(x,y,z,id){
@@ -19,6 +19,7 @@ function plane(x,y,z,id){
 let times=0,strong=0,late=0,limit=0,total=0,mean=0,highest=0,sumE=0,nodata=0
 let bad=0,nearest=0,miss=0,early=0,dates=0
 const candidates=[]
+const lead={peak:0,millimetres:0,at:0,id:-1,threeCm:0,tenCm:0}
 const measuredStats={n:0,strong:0,late:0,limit:0,mean:0,after:0,e:0,exceptions:[]}
 function predict(i){
  const k=i*12,t=f[k+3],first=floor(t*24)
@@ -56,7 +57,7 @@ function predict(i){
        const grain=.51+.458*sin(theta*13+2.1*sin(3*theta)-4.9*floor(i/384)/128)+.192*(rand(i+67271)-.5)
        const e=bounce*((1-min(1,p.tear))+min(1,p.tear)*min(1,max(.18,grain)))
        response=(1+e)*speed
-       return {date:t+previous+best*d,speed,e,response,index,dt:age-previous,penetration}
+       return {date:t+previous+best*d,speed,e,response,index,dt:age-previous,penetration,best}
     }
     px=x;py=y;pz=z;previous=age
  }
@@ -79,6 +80,11 @@ for(let i=0;i<F;i++){
  }
  if(!q)continue
  times++
+ const earlyMove=q.dt*q.response*q.best*(1-q.best)
+ if(earlyMove>lead.peak){lead.peak=earlyMove;lead.at=q.date;lead.id=i}
+ if(earlyMove>.03)lead.threeCm++
+ if(earlyMove>.1)lead.tenCm++
+ lead.millimetres+=1000*earlyMove
  if(q.response>27)limit++
  if(q.date>3)late++
  if(q.speed>12)strong++
@@ -100,7 +106,8 @@ for(let i=0;i<F;i++){
     }
  }
 }
-const result={times,strong,late,limit,mean:total/times,after:mean/times,averageE:sumE/times,highest,
+lead.millimetres/=times
+const result={times,strong,late,limit,mean:total/times,after:mean/times,averageE:sumE/times,highest,lead,
    nodata,nearest,bad,miss,early,dates,candidates}
 if(inspect){
   for(const key of ['mean','after','e'])measuredStats[key]/=measuredStats.n

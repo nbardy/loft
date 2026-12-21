@@ -14,7 +14,7 @@ fn stage_settings()->vec4f{return {{STAGE}}();}
 @group(1) @binding(3) var<storage,read> BurrowSpine:array<BurrowStation>;
 @group(1) @binding(4) var<storage,read> SandPatch:array<vec2f>;
 @group(1) @binding(5) var<storage,read> Flights:array<Ejection>;
-@group(1) @binding(6) var<storage,read> Backwash:array<vec2u>;
+@group(1) @binding(6) var<storage,read> Backwash:array<vec4u>;
 @group(1) @binding(7) var<storage,read> Detour:array<vec4f>;
 {{DETOUR}}
 {{PATH_SHIFT}}

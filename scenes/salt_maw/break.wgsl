@@ -2,7 +2,7 @@
 struct Ejection { start:vec4f, velocity:vec4f, record:vec4f }
 @group(1) @binding(0) var<storage,read_write> Flights:array<Ejection>;
 @group(1) @binding(1) var<storage,read_write> LandingGrid:array<atomic<u32>>;
-@group(1) @binding(2) var<storage,read_write> Backwash:array<vec2u>;
+@group(1) @binding(2) var<storage,read_write> Backwash:array<vec4u>;
 @group(1) @binding(3) var<storage,read_write> Blow:array<vec4f>;
 @group(1) @binding(4) var<storage,read_write> Knock:array<vec4f>;
 @group(1) @binding(5) var<storage,read> FlightStamp:array<vec4f>;
@@ -69,7 +69,7 @@ fn restitution(i:u32)->f32 {
     for(var j=0u;j<144u;j++){
         let k=49152u*j+i;
         let tick=begin+j+1u;
-        if landed || tick>168u {Backwash[k]=vec2u(0);continue;}
+        if landed || tick>168u {Backwash[k]=vec4u(0);continue;}
         let next=(f32(j+1u)-phase.y)/24.;
         let dt=next-age;
         let decay=exp(-dt/delay);
@@ -77,15 +77,21 @@ fn restitution(i:u32)->f32 {
         let raw=position(f,wind,split,next,guess);
         var pos=raw;
         var resolved=vec3f(0);
+        var hinge=vec2u(0);
         let base=1024u*(tick-24u);
         for(var b=0;b<3;b++){
             let delta=escape_vector(pos,base,128u,8.,8u,.19,false);
-            if dot(delta,delta)<1.e-10 {break;}
+            // At the first contact a sub-micrometre push can still
+            // reverse a large speed. The position tolerance only
+            // belongs to subsequent iterations of the projection.
+            if all(delta==vec3f(0)) {break;}
+            if (b>0 || e<=0.) && dot(delta,delta)<1.e-10 {break;}
             if b==0 && e>0. && dt>1.e-6 {
                 let contact=wall_entry(last,pos,base,128u,8.,8u,.19,dt,24.);
                 if contact.speed>0. {
                     let impulse=contact.normal*((1.+e)*contact.speed);
                     let advance=impulse*((1.-contact.fraction)*dt);
+                    hinge=pack_turn(impulse*dt,contact.fraction);
                     pos+=advance;
                     // The fallback projects over an entire frame. Remove
                     // its share where a time of impact was actually found.
@@ -102,10 +108,11 @@ fn restitution(i:u32)->f32 {
         let dist=length(correction);
         let sample=guess+correction;
         let packed=pack_shift(sample);
-        Backwash[k]=packed;
+        Backwash[k]=vec4u(packed,hinge);
         // The display, the shutter and the landing must see the same
         // curve. Use the stored precision even for the bisection.
         let offset=unpack_shift(packed);
+        let turn=unpack_turn(hinge);
         let p=position(f,wind,split,next,offset);
         // A birth just before the tick is still a single constraint.
         // Dividing its projection by the tiny remaining time is unstable.
@@ -113,19 +120,29 @@ fn restitution(i:u32)->f32 {
         slip=kicked*min(1.,27./max(.001,length(kicked)));
         peak=max(peak,length(slip));
         length_m+=dist;
-        hits+=select(0.,1.,dist>0.);
-        if p.y<=forecast(p.xz,t+next) {
+        hits+=select(0.,1.,dist>0. || any(hinge!=vec2u(0)));
+        // A grazing packet can land and be thrown back out during a
+        // single time step. Always test the incoming segment first.
+        var contact_low=false;
+        if turn.w>0. && turn.w<1. {
+            let a=mix(age,next,turn.w);
+            let x=position(f,wind,split,a,shifted_path(q,offset,turn,turn.w));
+            contact_low=x.y<=forecast(x.xz,t+a);
+        }
+        if contact_low || p.y<=forecast(p.xz,t+next) {
             var lo=0.;
             var hi=1.;
+            if contact_low {hi=turn.w;}
+            else if turn.w<1. {lo=turn.w;}
             for(var b=0;b<16;b++){
                 let u=.5*(lo+hi);
                 let a=mix(age,next,u);
-                let x=position(f,wind,split,a,mix(q,offset,u));
+                let x=position(f,wind,split,a,shifted_path(q,offset,turn,u));
                 if x.y>forecast(x.xz,t+a) {lo=u;}else{hi=u;}
             }
             let u=.5*(lo+hi);
             let hit=mix(age,next,u);
-            let end=position(f,wind,split,hit,mix(q,offset,u));
+            let end=position(f,wind,split,hit,shifted_path(q,offset,turn,u));
             distribute(end.xz,t+hit,u32(f.record.y));
             f.velocity.w=hit;
             f.record.w=end.y-forecast(end.xz,t+hit);

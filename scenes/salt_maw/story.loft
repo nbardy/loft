@@ -545,7 +545,7 @@ schedule Main {
       sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
   table(Enclosure,row: Setting,capacity: 148480)
-  table(Backwash,row: Beam,capacity: 7077888)
+  table(Backwash,row: Trace,capacity: 7077888)
   table(Blow,row: Setting,capacity: 49152)
   table(Knock,row: Setting,capacity: 49152)
   pass rising_wall reads [FrameUniform,FlightStamp,RunoffSurface,Ends] writes [Enclosure] {

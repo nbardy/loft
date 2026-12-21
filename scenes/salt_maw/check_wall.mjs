@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {tables} from './tables.mjs'
 import {forecast} from './bank.mjs'
 import {split,offset} from './ballistic.mjs'
+import {decodePath} from './wall_path.mjs'
 const {read,report,same,shot}=tables(process.argv[2]||'wallproof')
 const {floor,min,max,hypot,abs,ceil,fround}=Math
 const F=49152
@@ -15,15 +16,7 @@ same('Ledger','Sun','Flights');same('Ledger','Sun','AirGrains')
 same('Ledger','Late','Flights');same('Ledger','Late','LandingGrid')
 const grids=['Ledger','Loose'].map(label=>read(label,'LandingGrid',Uint32Array))
 const cameras=['Ledger','Late'].map(label=>({air:read(label,'AirGrains'),time:shot(label,'AirGrains').t,n:0}))
-function displacement(i,age,t,d){
- if(age<=0||i>=F)return 0
- const b=floor(t*24)
- const u=min(168-b,24*(age+t)-b)
- const j=max(1,ceil(u))-1,w=j?u-j:min(1,age/((b+1)/24-t))
- const k=4*(i+F*j)+d
- const v=n=>path[n]*path[n-d+3]/32767
- return v(k)*w+(j?v(k-4*F)*(1-w):0)
-}
+const {sample:displacement,n}=decodePath(path)
 let touched=0,shift=0,hit=0,peak=0,largest=0,steps=0,landing=0,flight=0,motion=0,miss=0,late=0,peakHeight=0
 let radius=0,unit=0
 for(let k=0;k<planes.length;k+=4){
@@ -65,7 +58,7 @@ for(let i=0;i<2*F;i++){
    }
  }
 }
-for(let k=0;k<path.length;k+=4)radius=max(radius,path[k+3])
+for(let k=0;k<path.length;k+=n)radius=max(radius,path[k+3])
 for(let i=0;i<313;i++){
  const total=grids[0].subarray(i*3072,i*3072+3072).reduce((a,x)=>a+x,grids[0][961536+i])
  assert.equal(total,ticks[i],'Tick '+i)

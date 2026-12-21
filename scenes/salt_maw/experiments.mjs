@@ -2238,3 +2238,16 @@ plan('unfurling',beat87.flatMap(t=>[.11,.337,.565,.816,1.026,1.39].map(sheet_pus
 plan('landfall',[-2.473,-1.84,-1.25,-.643,.022,.473,1.625,2.143].flatMap(yaw=>beat87.map(t=>[
  t+' s   /   '+Math.round(57.296*yaw)+' deg',{...incidence87(t,yaw),...impact87,
  stock:12,sheet_push_s:.945,exposure:.036,grain:.481,ejecta:1.27},t])),'825x516')
+
+const instant88=1.7731299678090646
+const fixed88={...shadow86,...kick87}
+logTables('hingeproof',fixed88,[
+ ['Free',{sheet_push_s:0,sheet_bounce:0},1.99,'Flights'],
+ ['Ledger',{},2.091,'Flights Enclosure SandHistory Backwash Blow Knock LandingGrid AirGrains'],
+ ['Sun',{sun:-2.131},2.091,'Flights AirGrains'],
+ ['Loose',{curtain:.41,drainage:0,sheet_lead:0,sheet_lift:0,sheet_turn:0},2.66,'Flights Blow LandingGrid'],
+ ['Late',{},4.146,'Flights AirGrains LandingGrid'],
+ ['Before',{},instant88-.009,'AirGrains'],['Touch',{},instant88,'AirGrains'],['After',{},instant88+.009,'AirGrains'],
+ ['Repeat',{},2.538,'Flights LandingGrid Knock']
+],'274x178')
+screen85('arcproof',kick87,[40.713,42.555119,45.654,47.499,50.319,52.736,54.657,56.372,59.49,63.239,68.631,73.428])

@@ -37,7 +37,9 @@ fn support_gap(p:vec3f,start:u32,count:u32,dh:f32,levels:u32,pad:f32)->vec4f {
     let b=contact_plane(start+(band+1u)*count);
     let delta=b.w-a.w;
     let slope=select(0.,delta/dh,p.y>0. && p.y<dh*f32(levels-1u));
-    let g=dot(a.xyz,p)-a.w-(h-f32(band))*delta-pad;
+    // Use the same operation order as escape_vector. Two differently
+    // rounded signs could lose a hit just before the common knot.
+    let g=dot(a.xyz,p)-(a.w+(h-f32(band))*delta+pad);
     return vec4f(a.x,a.y-slope,a.z,g);
 }
 fn wall_entry(a:vec3f,b:vec3f,base:u32,count:u32,dh:f32,levels:u32,pad:f32,dt:f32,hz:f32)->Entry {
