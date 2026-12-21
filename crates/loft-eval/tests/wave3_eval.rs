@@ -198,11 +198,10 @@ fn test_call() -> f = sub_pair(b: 2.0, a: 10.0)
 #[test]
 fn with_normal_evaluates_inner_lobe_with_normalized_n2() {
     let src = r#"
-@lobe
-fn echo_normal(n: v3, v: v3, l: v3) -> v4 {
+lobe echo_normal(n: rgb, v: rgb, l: rgb) {
   vec4f(n.x, n.y, n.z, 0.0)
 }
-fn probe(n2: v3, n: v3, v: v3, l: v3) -> v3 {
+fn probe(n2: rgb, n: rgb, v: rgb, l: rgb) -> rgb {
   eval_bsdf(with_normal(n2, echo_normal()), n, v, l)
 }
 "#;
