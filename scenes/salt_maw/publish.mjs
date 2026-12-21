@@ -115,6 +115,12 @@ groups[3].push(489,490)
 groups[1].push(491,492,493)
 groups[2].push(494,495)
 groups[1].push(496,497,498)
+groups[1].push(499,500,501)
+groups[2].push(502,503)
+groups[0].push(507,508,509,510)
+groups[1].push(504,505,506)
+groups[0].push(511,512,513,514)
+groups[1].push(515,516,517,518,519)
 let count=0
 // Old links may still refer to earlier names of the same mounted print.
 const boards=Object.keys(titles).sort((a,b)=>parseInt(a,10)-parseInt(b,10)).map(x=>{

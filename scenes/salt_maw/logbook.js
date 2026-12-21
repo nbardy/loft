@@ -26,6 +26,9 @@ const file=(b,i)=>b.set+'/'+b.rows[i][0]
 const unit=b=>b.proof?'Test · '+b.set:'Plate '+b.number
 const count=a=>a.reduce((s,x)=>s+x.rows.length,0)
 const first=new Map(Object.entries({clay:1,combed:14,turnedge:13,hazebank:3,terra:8,aftersail0:6,beforegust0:17,oldorb:14,occluded:14,schism:8,presshead:37,lowfall:17,firstcut0:22,firstcut1:22,firstcut2:11,uneven:8,brighttooth0:24,brighttooth1:7,rush0:24,rush1:19,rush2:28,heatspot:20,knuckle:22,redvault:19}))
+for(const [set,index] of Object.entries({updraft:20,midflight:15,vaultfall:14,lamina0:18,lamina1:4}))first.set(set,index)
+for(const [set,index] of Object.entries({landshot0:18,landshot1:19,landshot2:22,clasp:11,bellylift:18,ripplefold:15,headarc:17}))first.set(set,index)
+for(const [set,index] of Object.entries({intaglio:1,redcut:9,silverpoint:11,underprint:7,breachcut0:25,breachcut1:11,dailies0:20,dailies1:21,dailies2:26}))first.set(set,index)
 for(const b of entries){
  ;[b.stamp,b.tags]=dates[b.set]
  b.cover=first.get(b.set)??Math.floor((b.rows.length-1)/2)
@@ -87,7 +90,7 @@ $('fresh').onclick=()=>location.reload()
 // the reader's frame, video time or selection when a new plate arrives.
 let checking=false
 window.inTheCut={}
-const pending=['draught','descent','ridge'].filter(id=>!films.some(f=>f.key===id))
+const pending=['draught','descent','overbank'].filter(id=>!films.some(f=>f.key===id))
 const observed=new Map()
 function footage(){
  if(document.hidden)return

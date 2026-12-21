@@ -1661,3 +1661,53 @@ The camera study for the rope almost reused the name of a tooth study. Stopping 
 On the high portrait the little black triangle at the left has receded to a fleck. The lower half of the body has a different problem. It narrows just where it meets the bank and the even repetition of the lit rings makes a line almost all the way to the ground. The weight should come from the width of the mass that has yet to emerge. At a rest station 30 m behind the mouth, a 57.5 m nape maps to −18 m on the original chart. Raising the shoulder factor from .837 to 1.08 should add 1.28 m to the radius there, or roughly 39 pixels to the full width. At the base of the jaw the predicted change is zero.
 
 Overlap the hook in projection without making its free end so thin that it reads as a point. Give the lower bend some of the extra load. Let the rhythm change at the collar, from a 1.13 m pitch at .85 compression to 1.82 m at .15, while the distant rings keep their full 2.09 m pitch. The most useful image will still have a broad uninterrupted shadow beneath the red. Check the value on the quiet side and look for a short bright interval on the upper flank, where the skin turns abruptly into the light.
+
+## 158 · a line belongs to a surface
+
+A stroke on the paper keeps its angle as an animal turns. A stroke laid into the skin should come round the bend with the next ring. Try two families on the rest chart, one almost along the grain and one almost across it. A whole number of turns around the circumference is necessary to hide the seam. Give the shadow a denser second cut. At a pitch of .29 m and a viewing height of 65 m the mean spacing in a 995-pixel image will be 4.44 pixels at the focal plane. It will approach zero at a tangent. The region at the edge should get a distinct value without a band of moiré.
+
+Write the pulse with requested ink fraction w as one stripe centred on the half period. For phase p and a locally affine chart the slope in each screen direction gives a projected uniform random variable of width a or b. The coverage of one pixel is the area of the stripe under the convolution of those two uniforms. For small slopes evaluate the piecewise quadratic CDF at the boundaries of the nearest stripe and, if needed, its neighbour across the seam. For a long footprint let v be the fractional part of phase. The second integral of the zero-mean stripe is
+
+    (positive(v − .5 + w/2)² − positive(v − .5 − w/2)² − w v²) / 2
+
+It is periodic. The mixed difference at the four corners of the pixel divided by a b, added back to w, integrates any number of crossings at fixed cost. Use one integration if the short dimension vanishes. Check a chart of 257 phases, nine ink levels and sixteen different pairs of slopes by summing the individual intersections on the CPU. Expect the decoded coverage to differ by less than .002 in the worst case. The interpolant is locally linear. The shape of a line inside a pixel is the approximation.
+
+A section is a second question. Cut the material at a plane parallel to the camera sensor. The first remaining intersection with an oriented closed skin is a back face wherever the ray starts inside the section. Fill that interval with diagonal red strokes at the depth of the cut. It is important to use that depth when outlining the section. Otherwise the rings and seams on the far wall show up as dark lines running through the cut edge. The separate crowns are open charts, so leave them as surfaces. Keep the plane clear of the open end of the trunk.
+
+## 159 · the fourth line of plate 500
+
+The two criteria came together at 25.46 m with .177 of the lift shared. The amount of spray in the upper part at the start rose to .876 of the original sheet. Only .139 as much crossed the face in the late pair. The upper edge of the load near the middle of the shot has a 47-pixel range. Seven of the 32 intervals fit in one straight belt. At .77 shared lift the edge still runs flat for thirteen intervals and has only a ten to twelve pixel range at every height tested. The shape is more sensitive to exchange than it is to the absolute height.
+
+At the highest launch in the first sheet the grains fill a good deal of the space between the sail and the throat. A little less height gives a dark crescent underneath the hook. Take that fourth line back to the actual cameras with the lower haze and corrected sun. Keep a close eye on the regular fingers of grit to the left of the trunk. They may need to separate at different times.
+
+## 160 · amber, a little above the gum
+
+Under the lip the twentieth plate of the first rank has a good view along the roots. At 3.48 stops up, with the distance multiplied by 1.276 and the lens turned another .136 radians, its middle has only 18–19 levels of contrast. Half a stop more gives 24, 24 and 24 in the three moments, with upper deciles of 72, 71 and 71. The edge is warmer and has more light as the camera comes up. Keep this slant. The sharp angle on the thirty-first plate reaches a contrast above fifty, but almost all the light comes from a patch of skin in one corner of the picture.
+
+In the strip the gum and the tooth still have a similar finish. A single grazing reflection of the opposite lip might separate the materials better. Keep the established camera and measure the amplitude of that reflection on enamel separately from the orange coming back through living tissue.
+
+## 161 · the tip above the dune
+
+The fourth angle of 504 has two useful gaps. The first separates the jaw from the ground at 6.407 s. The second appears between the jets at 8.168 s. The first angle has an extraordinary light behind the animal, but the bright disc occupies much of the right side where the sand has to rise. The higher cameras can see down into the crater. Keep the low one at 6.9 m and rotate to −1.657 radians to get the sunlight on the shoulder.
+
+Take 32 frames out of the preceding view and add them to this one. That substitution exchanges two pupil samples per frame. The duration of the film stays at 38 seconds and the new total is 4,950 evaluations. Keep the original camera travel rate in the shortened view. The last frame before the cut leads directly into the next moment of the same dive. The new strip with sky, enamel and spray together will tell us if the gap is still there.
+
+## 162 · change the pattern where it helps
+
+The test against 33 samples separates the real benefit from the flat-edge prediction. Among 11,629 changed pixels on the traveller, the seven-position spherical fit lowers the root mean square error in the worst colour component from 17.93 to 16.14 levels. The 95th percentile goes from 39 to 34. At the bank it saves 1.79 levels and on the turn 2.15. The circular fit saves a little less in each case. On the arch both fits cost about .3 levels and move the 95th percentile from 37 to 41. In the jaw the two patterns are within a tenth of a level.
+
+Keep the original sampling at the break, the jaw and the arch. Use the spherical fit on the traveller, the bank and the turn. The two cuts with ropes and a projecting tip and the short cut looking at the arch get seven samples. That costs 244 extra evaluations, for 5,194 across the piece. A cut always uses a single pattern. Every opposing pair must cancel exactly, even after the plan has passed through JSON. The sound and the anatomy also require the last sample to be back at the centre of the sensor.
+
+## 163 · drawing on the surface
+
+On the 37,008 samples of the ruling chart the largest difference in coverage was .000719. Both sides of the seam agreed exactly on the encoded value in all 144 rows. On paper the rim turns successfully in each of the four inks. The cream sheet with red tissue and the blue with a red cut are the most informative. The negative gold has a good silhouette but the pale lines and the pale throat merge. The broader dark strokes in the second half of 513 suggest a direction for the big drawings.
+
+The third frame of 511 has a bad black seam. The cut is showing the buried end of the teeth from the other side of the gum. A flat tooth is a small open sheet. Its margins tuck about five centimetres under the soft tissue. If one of those margins is the first thing a ray touches after the cut, the back of the tongue never gets to tell us that the ray had already started inside the tissue. Use the supporting triangle in the gum to reject buried fragments. Determine which way the wall faces from its actual projected corners, before smoothing any normals.
+
+Check the tissue on its own in red and green. With all the plates enabled, blue can replace green where there is enamel in front of the skin. It must never replace red in the middle of a cut. Allow one pixel at an edge to measure any error from interpolating a curved seat. A second reading over the entire frame will catch even a hairline in the wrong colour. Test the whole animal too. A reversed orientation would fill most of the intact mantle with red.
+
+## 164 · watching the whole cut
+
+All eighteen movements have six pictures each on the last three sheets. The close views intentionally exclude the rest of the animal. The open view on the casting side keeps at least seven percent of the frame above the animal and nine percent around the sail. There is still daylight beneath the tip on the first image at the bank. When the bridge is low, a pair of little jets break against it from below. After the last ring, hold on the sail.
+
+At this height the first flight carries 1,360 m³. In the feeding take 780 m³ cross the mouth. The centre of that arrival is 8.370 s and the centre of the later passage is 10.055 s. In the diving take a second displacement of 680 m³ takes the place of the meal. The sound of the two takes should separate here. The feeding sequence needs the delay of the load going in. The dive needs the second blow at the bank and the long grinding descent.

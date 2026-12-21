@@ -1,8 +1,8 @@
 // Choose the oblique angle on the rotating tooth, then open the lens.
 // Brightness in the folded wall is fixed across the edit.
 import {cutFrame,rushes} from './edit.mjs'
-import {enamel} from './inserts.mjs'
-import {atmosphere,framing} from './ridge.mjs'
+import {roots} from './inserts.mjs'
+import {skyTest as atmosphere,framing} from './ridge.mjs'
 import {execFileSync} from 'node:child_process'
 import {readFileSync,writeFileSync} from 'node:fs'
 import {resolve} from 'node:path'
@@ -16,11 +16,7 @@ function strip(){
  ]
  const frames=[3.48,4].flatMap(exposure=>[20,22,31].flatMap(plate=>groups.flatMap(([scale,dYaw,dPitch,rise],j)=>{
     const list=framing(plate,2)
-    const lens=enamel(plate,2)
-    list[5]=['Plate '+plate+' · '+(j+1)+' · '+exposure,...list[5].slice(1,4),(t,u)=>{
-       const p=lens(t,u)
-       return {...p,height:scale*p.height,rise:p.rise+rise,yaw:p.yaw+dYaw,elevation:p.elevation+dPitch,exposure}
-    }]
+    list[5]=['Plate '+plate+' · '+(j+1)+' · '+exposure,...list[5].slice(1,4),roots(plate,exposure,[scale,dYaw,dPitch,rise])]
     return [0,14,28].map(k=>cutFrame(5,k,list,atmosphere))
  })))
  rushes('lamina',frames,9,3)
