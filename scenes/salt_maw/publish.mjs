@@ -2,6 +2,7 @@ import {readFileSync,writeFileSync,copyFileSync,existsSync} from 'node:fs'
 import {resolve,dirname} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {trail} from './trail.mjs'
+import {catalog} from './catalog.mjs'
 const src=dirname(fileURLToPath(import.meta.url))
 const root=resolve(process.env.OUT||'out/sandworm_atlas')
 const read=p=>JSON.parse(readFileSync(resolve(root,p),'utf8'))
@@ -97,6 +98,10 @@ groups[1].push(440,441,442,443,444,445,446,447,448)
 groups[1].push(449,450)
 groups[1].push(451,452,453,454)
 groups[1].push(455,456)
+groups[0].push(462)
+groups[1].push(457,458,459,464,465,466)
+groups[2].push(460,461)
+groups[3].push(463)
 let count=0
 // Old links may still refer to earlier names of the same mounted print.
 const boards=Object.keys(titles).sort((a,b)=>parseInt(a,10)-parseInt(b,10)).map(x=>{
@@ -175,7 +180,9 @@ for(const path of ['wall/manifest.json','oxide.webp','claybank.webp','indigo.web
                    'sundial.webp','spindrift.webp','overhang.webp'])assets.add(path)
 for(const j of read('wall/manifest.json'))assets.add('wall/'+j.args.out)
 for(const [name] of stocks)assets.add('grades/'+name+'.cube')
+for(const name of ['Read me.txt','Salt-Maw.gpl','Salt-Maw.ase','Salt-Maw.css','Salt-Maw.json'])assets.add('grades/'+name)
 trail(assets)
+catalog(boards,assets)
 for(const name of ['sculpt_mesh','viewer','sessions','release','crown','crest','incline','open','shut','lift','dive'])assets.add('sculpt/'+name+'.js')
 assets.add('cousins/cousins005.webp')
 for(const name of assets)if(!existsSync(resolve(root,name)))throw Error('Missing '+name)

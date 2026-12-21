@@ -78,15 +78,7 @@ export function solid(a,girth){
 }
 
 // Score the full posed animal with the camera that actually rendered it.
-// A free vertex may be hidden by the next dune. It must still fit the
-// frame, since a small change of camera could make it visible again.
-export function frameBounds(viewBuffer,shellBuffer,args,marks=false){
- const view=new Float32Array(viewBuffer),shell=new Float32Array(shellBuffer)
- if(view.length!==24||shell.length<200322*8)throw Error('Incomplete camera probe')
- const [width,height]=args.size.split('x').map(Number)
- const basis=k=>Array.from(view.subarray(4*k,4*k+3))
- const aim=basis(0),right=basis(1),up=basis(2),back=basis(3)
- const span=view[3]*view[7],camera=aim.map((x,i)=>x+span*back[i]+view[16]*right[i]+view[17]*up[i])
+export function groundSurface(shell){
  const corner=(i,j)=>8*(150721+i+257*j)
  const last=corner(256,192),first=corner(0,0)
  function ground(x,z){
@@ -101,6 +93,19 @@ export function frameBounds(viewBuffer,shellBuffer,args,marks=false){
    return u+v<=1?shell[a+1]*(1-u-v)+shell[b+1]*u+shell[c+1]*v:
       shell[d+1]*(u+v-1)+shell[c+1]*(1-u)+shell[b+1]*(1-v)
  }
+ return ground
+}
+
+// A free vertex may be hidden by the next dune. It must still fit the
+// frame, since a small change of camera could make it visible again.
+export function frameBounds(viewBuffer,shellBuffer,args,marks=false){
+ const view=new Float32Array(viewBuffer),shell=new Float32Array(shellBuffer)
+ if(view.length!==24||shell.length<200322*8)throw Error('Incomplete camera probe')
+ const [width,height]=args.size.split('x').map(Number)
+ const basis=k=>Array.from(view.subarray(4*k,4*k+3))
+ const aim=basis(0),right=basis(1),up=basis(2),back=basis(3)
+ const span=view[3]*view[7],camera=aim.map((x,i)=>x+span*back[i]+view[16]*right[i]+view[17]*up[i])
+ const ground=groundSurface(shell)
  const floor=ground(camera[0],camera[2])
  const status=view[19]
  let highest=-Infinity,nearest=Infinity,above=0,left=Infinity,top=Infinity,rightMin=Infinity,bottom=Infinity

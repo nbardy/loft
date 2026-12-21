@@ -34,8 +34,12 @@ const chapters=[
   [['tunnelling',5,'On the way up'],['tunnelling',11,'The turn'],['tunnelling',14,'Two banks'],['tunnelling',17,'Below']], 'motion',88],
  ['Scale','One sail is enough',
   'A person at the foot of the dune makes the height legible. The strongest still has one sail, clear of the dark belly. Three vessels work better in the traverse. Leave them out of the quiet portrait.',
-  [['raftscale',4,'Open crest'],['raftscale',5,'A traveller'],['raftscale',7,'Three interrupted shapes']], 'archive',105]
+  [['raftscale',4,'Open crest'],['raftscale',5,'A traveller'],['raftscale',7,'Three interrupted shapes']], 'archive',105],
+ ['Release','Let the face emerge first',
+  'A band of grit still crosses the throat after the first shower falls. It travelled up on the wet neck. Keep the same throw and let that load slide away early. Follow the shoulder in the last pair. It can carry a bigger shower at the start and still give the mouth back to the light.',
+  [['lowfall',5,'A coat carried too high'],['lowfall',17,'Slipping free'],['clearfall',7,'The first burst'],['clearfall',11,'The same throw at the crest']], 'sand',119]
 ]
+const ordinal=i=>String(i+1).padStart(2,'0')
 function frame(set,i,caption){
  const {args:{out,live,size,t},label}=read(set+'/manifest.json')[i]
  const {no,title}=sets[set]
@@ -51,11 +55,12 @@ export function trail(assets){
  for(const path of links)assets.add(path)
  const panels=chaptersData.map(({kind,title,essay,frames,anchor,section},j)=>{
     const pictures=frames.map(f=>'<figure><a href="'+f.image+'"><img src="'+f.image+'" loading="lazy" alt="'+f.caption+'"></a><figcaption><a href="'+f.plate+'" title="'+f.title+'">Plate '+f.no+' ↗</a> '+f.caption+'</figcaption></figure>').join('')
-    return '<section id="step'+(j+1)+'"><div class="line"><b>0'+(j+1)+' &nbsp; / &nbsp; '+kind+'</b><a href="index.html#'+anchor+'">Explore '+kind.toLowerCase()+' ↗</a></div><h2>'+title+'</h2><p>'+essay+'</p><div class="grid n'+frames.length+'">'+pictures+'</div><small>Research §'+section+'</small></section>'
+    const link='compare.html#a='+frames[0].no+'.'+(chapters[j][3][0][1]+1)+'&amp;b='+frames[1].no+'.'+(chapters[j][3][1][1]+1)
+    return '<section id="step'+(j+1)+'"><div class="line"><b>'+ordinal(j)+' &nbsp; / &nbsp; '+kind+'</b><a href="index.html#'+anchor+'">Explore '+kind.toLowerCase()+' ↗</a></div><h2>'+title+'</h2><p>'+essay+'</p><div class="grid n'+frames.length+'">'+pictures+'</div><small>Research §'+section+' &nbsp; / &nbsp; <a href="'+link+'">Compare the first two ↗</a></small></section>'
  }).join('\n')
  const title='Salt Maw · A trail through the studies'
  const md='# '+title+'\n\n[Open the visual trail](trail.html) · [Turn the sculpture](sculpt/viewer.html) · [Crest model](salt-maw.glb) · [All contact sheets](index.html#archive) · [Direction](NORTH_STAR.md) · [Journal](RESEARCH.md)\n\n'+chaptersData.map(({kind,title,essay,frames,section},j)=>
-   '## 0'+(j+1)+' · '+title+'\n\n'+essay+'\n\n'+frames.map(f=>'* ['+f.caption+']('+f.image+') · [Plate '+f.no+']('+f.plate+')').join('\n')+'\n\nResearch §'+section+'\n').join('\n')
+   '## '+ordinal(j)+' · '+title+'\n\n'+essay+'\n\n'+frames.map(f=>'* ['+f.caption+']('+f.image+') · [Plate '+f.no+']('+f.plate+')').join('\n')+'\n\nResearch §'+section+'\n').join('\n')
  writeFileSync(resolve(root,'TRAIL.md'),md)
  writeFileSync(resolve(root,'trail.json'),JSON.stringify(chaptersData,null,2))
  writeFileSync(resolve(root,'trail.html'),source('trail.html').replace('<!--PANELS-->',panels))

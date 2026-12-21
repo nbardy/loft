@@ -1,10 +1,13 @@
+import {stage,settings} from './stages.mjs'
+import {movement} from './movement.mjs'
 import {measure,frameBounds} from './geometry.mjs'
 import {saveTable} from './tables.mjs'
 // Run inside the GPU reservation. Each entry sets an independent pose.
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
+import {createHash} from 'node:crypto'
 import {createInterface} from 'node:readline'
-import {readFileSync,mkdirSync,mkdtempSync,writeFileSync,existsSync,unlinkSync,rmdirSync} from 'node:fs'
+import {readFileSync,mkdirSync,mkdtempSync,writeFileSync,renameSync,existsSync,unlinkSync,rmdirSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {resolve,dirname} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -16,14 +19,8 @@ if(!studies.length)studies.push('clay')
 if(studies[0]==='clay')studies.push('column','comb','light','interior','motion','prints','studio','scale','surface')
 if(studies[0]==='poses')studies.push('micro','hdr')
 for(const name of studies) {
-const scene=resolve(dir,['studio','scale','surface','hdr','micro','cortex','cards','limits','sediment','clasts','prisms','burnish','alveoli','crimp','layers','sheath','striations','patina','shieldproof','abrasive','fieldproof','emery','blendproof'].includes(name)?'studio.loft':
-  ['clay','column','comb','clay8'].includes(name)?'main.loft':
-  ['patchproof','survey','fans','slides'].includes(name)?'bed.loft':'story.loft')
 const out=resolve(root,name)
 mkdirSync(out,{recursive:true})
-let source=readFileSync(scene,'utf8')
-if(source.includes('use self::sediment::'))source+='\n'+readFileSync(resolve(dir,'sediment.loft'),'utf8')
-const defaults=Object.fromEntries([...source.matchAll(/^(?:pub )?param (\w+): f = ([\d.-]+)/gm)].map(m=>[m[1],Number(m[2])]))
 const views=[
   {yaw:-.955,elevation:.86},{yaw:-.26,elevation:.26},{yaw:.615,elevation:0},{yaw:-1.55,elevation:.18},
 ]
@@ -36,6 +33,11 @@ const study=[
 ]
 const clay=study.flatMap(({label,...p},row)=>views.map((cam,col)=>({id:'c'+row+col,label:label+'    /    '+['Axial','Three quarters','Profile','Reverse'][col],live:{closeup:1,height:34,pan:0,sun:-.26,altitude:.82,...p,...cam}})))
 const jobs=name==='clay'?clay:JSON.parse(readFileSync(resolve(root,name+'.json')))
+const origin=jobs[0].sourceSet||name
+if(jobs.some(j=>stage(j.sourceSet||name)!==stage(origin)))throw Error('Use one Loft scene per plan')
+const scene=resolve(dir,stage(origin))
+const defaults=settings(stage(origin))
+const record=jobs.some(j=>j.movement)?movement(name):null
 const start=streaming?Number(process.env.STREAM_START):0
 const count=streaming?Number(process.env.STREAM_N):jobs.length
 if(!Number.isInteger(start)||!Number.isInteger(count)||start<0||count<1||start+count>jobs.length)throw Error('Invalid frame interval')
@@ -49,7 +51,7 @@ async function post(path,args){
 const measurements=[]
 const bounds=[]
 const results=jobs.map((j,i)=>{
-  const live={...defaults,...(['clay','column','comb','clay8'].includes(name)?{channel:1}:{}),...j.live}
+  const live={...defaults,...(stage(origin)==='main.loft'?{channel:1}:{}),...j.live}
   for(const key of Object.keys(live)) if(!(key in defaults)) throw Error('Unknown live control '+key)
   if(live.sheet_bounce>0&&live.sheet_push_s<=0)throw Error('A rebounding crust needs a positive sheet_push_s in '+name)
   if(live.mineral_depth>0&&live.row_depth<0)throw Error('Transmitted enamel needs seated plates. Set row_depth to a nonnegative distance in '+name)
@@ -66,8 +68,23 @@ const results=jobs.map((j,i)=>{
 // can read the previous camera's tables after a viewport change. Keep
 // one instance at a time, including for comparison sheets with inserts.
 const capture=streaming?mkdtempSync(resolve(tmpdir(),'maw-frame-')):out
+// A request for screen bounds requires both the measured geometry and
+// its exposure. An interrupted sheet may have just the image. Re-open
+// only a prefix that was recorded together against this same plan.
+const keepViews=!streaming&&jobs.every(j=>j.bounds&&!j.dump)
+const ledger=resolve(out,'views.json')
+const key=keepViews?createHash('sha256').update(JSON.stringify([jobs,results])).digest('hex'):null
+if(keepViews&&process.env.RESUME==='1'&&existsSync(ledger)){
+  const prior=JSON.parse(readFileSync(ledger))
+  if(prior.key!==key)throw Error('View plan changed, rerender without RESUME for '+name)
+  for(const record of prior.bounds){
+     const {t,out:file}=results[bounds.length].args
+     if(record.t!==t||!existsSync(resolve(out,file)))break
+     bounds.push(record)
+  }
+}
 try {
- for(let first=start,last;first<start+count;first=last){
+ for(let first=start+bounds.length,last;first<start+count;first=last){
   const size=results[first].args.size
   last=first+1
   while(last<start+count&&results[last].args.size===size)last++
@@ -113,7 +130,16 @@ try {
       }
       if(j.bounds){
         const probe=async table=>(await post('/dump',{table,format:'raw'})).arrayBuffer()
-        bounds.push(frameBounds(await probe('ViewFrame'),await probe('Shell'),args,j.bounds==='screen'))
+        const camera=await probe('ViewFrame'),body=await probe('Shell')
+        bounds.push(frameBounds(camera,body,args,j.bounds==='screen'))
+        if(j.movement){
+           if(taps!==1)throw Error('Motion samples need instantaneous mesh positions')
+           record.store(i,args,body)
+        }
+        if(keepViews){
+          writeFileSync(ledger+'.part',JSON.stringify({key,bounds}))
+          renameSync(ledger+'.part',ledger)
+        }
       }
       if(["motion","seam8"].includes(name))measurements.push(measure(await (await post('/dump',{table:'Shell',format:'raw'})).arrayBuffer(),args))
     }

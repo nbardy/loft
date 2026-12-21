@@ -23,11 +23,6 @@ FS = 48_000
 C = 343.
 RATE = 480
 LEAD = .94
-DURATION = 13
-# Include the air and mechanical state that precedes the cut.
-X = np.arange(-round(FS*LEAD), round(FS*(DURATION+.62))) / FS
-T = np.arange(FS*DURATION) / FS
-CONTROL = np.arange(RATE*DURATION+1) / RATE
 
 
 def load(path):
@@ -79,10 +74,6 @@ def split(a, shape):
     return filtered(filtered(a, 90., shape, 2), 90., shape, 2)
 
 
-def window(a, b, c, d):
-    return ramp(a, b, X) * (1-ramp(c, d, X))
-
-
 def trajectory(t, values):
     f = interpolate.PchipInterpolator(t, np.array(values), axis=0)
     return lambda at: f(np.clip(at, t[0], t[-1]))
@@ -96,8 +87,6 @@ def controls(frame):
     def read(pts):
         return trajectory(t, pts)
 
-    camera = read([v['camera'] for v in frame])
-    right = read([v['panAxis'] for v in frame])
     aperture = read([s['area'] for s in tube])
     emerged = read([s['open'] for s in tube])
     origin = read([s['centre'] for s in tube])
@@ -106,10 +95,68 @@ def controls(frame):
     if any(v['runners'] for v in frame):
         assert all(len(v['runners']) == 1 for v in frame)
         sites.append(read([v['runners'][0] for v in frame]))
-    return camera, right, origin, direction, aperture, emerged, sites
+    return origin, direction, aperture, emerged, sites
 
 
-def track_rates(source, action):
+def playback(frames, cuts):
+    """Project the action continuously and each camera only on its own cut."""
+    # A sparse uncut study still spans thirteen seconds.
+    duration = sum(row['n'] for row in cuts)/24 if cuts else 13.
+    starts = [0.]
+    if cuts:
+        assert len(frames) == round(duration*24)
+        for row in cuts:
+            starts.append(starts[-1]+row['n']/24)
+        times = [row['a'] for row in cuts]+[cuts[-1]['b']]
+        assert all(c['b']==d['a'] for c,d in zip(cuts,cuts[1:]))
+    else:
+        cuts = [dict(name='Uncut', n=len(frames), a=0., b=duration)]
+        starts.append(duration)
+        times = starts
+    # Extrapolate the physical clock to cover the sound in flight before
+    # the first frame. Do not hold a single grain in place during pre-roll.
+    slope = np.diff(times)/np.diff(starts)
+    assert np.all(slope>0)
+    padded = [times[0]-slope[0],*times,times[-1]+slope[-1]]
+    def advance(t):
+        return np.interp(t,[-1.,*starts,duration+1],padded)
+    t0 = -.125 if times[0]>0 else 0.
+    T = np.arange(round(FS*t0),round(FS*duration))/FS
+    X = np.arange(-round(FS*LEAD),round(FS*(duration+.62)))/FS
+    total = np.zeros_like(T)
+    positions = []
+    j = 0
+    overlap = .04
+    def fade(t):
+        return .5-.5*np.cos(np.pi*np.clip(.5+.5*t/overlap,0.,1.))
+    for i,row in enumerate(cuts):
+        group = frames[j:j+row['n']]
+        j += row['n']
+        a,b = starts[i:i+2]
+        sim = np.array([x['t'] for x in group])
+        assert np.all(np.diff(sim)>0)
+        at = a+(sim-row['a'])/slope[i]
+        if row['name']!='Uncut':
+            assert np.max(abs(at-(a+np.arange(row['n'])/24)))<1.e-8
+        lo = t0 if i==0 else a-overlap
+        hi = duration if i==len(cuts)-1 else b+overlap
+        interval = slice(round((lo-t0)*FS),round((hi-t0)*FS))
+        grid = np.arange(int(np.floor(lo*RATE)),int(np.ceil(hi*RATE))+1)/RATE
+        eye = trajectory(at,[v['camera'] for v in group])(grid)
+        pan = trajectory(at,[v['panAxis'] for v in group])(grid)
+        pan /= length(pan)[:,None]
+        weight = np.ones_like(T[interval])
+        if i>0:
+            weight *= fade(T[interval]-a)
+        if i+1<len(cuts):
+            weight *= 1.-fade(T[interval]-b)
+        total[interval] += weight
+        positions.append((row['name'],interval,grid,eye,pan,weight))
+    assert j==len(frames) and np.max(abs(total-1.))<1.e-10
+    return X,T,advance,positions
+
+
+def track_rates(source, action, sim):
     clock = load(IR / source / (action+'.json'))
     rate = clock['rate']
     time = np.arange(len(clock['rows']['loft']))/rate
@@ -119,11 +166,11 @@ def track_rates(source, action):
         y = ndimage.gaussian_filter1d(np.array(raw, dtype=float), radius*rate)
         if y.max() > 0:
             y = np.sqrt(y / y.max())
-        out[k] = np.interp(X, time, y, left=0., right=0.)
+        out[k] = np.interp(sim, time, y, left=0., right=0.)
     return out, clock['profile']
 
 
-def bore(dry, diving):
+def bore(dry, diving, X, sim):
     # Crossfade inputs so that a reflection from the previous pose
     # can finish at its own date. The first probe is at the mouth.
     keys = ['seed','breach','release','sky']
@@ -135,6 +182,7 @@ def bore(dry, diving):
     low = split(dry, 'lowpass')
     voiced = np.zeros_like(X)
     direct = np.zeros_like(X)
+    arrival = np.interp(sim,mid,delays)
     ir_data = []
     for i,(key,g) in enumerate(zip(keys,models)):
         raw = np.fromfile(IR/(key+'.bin'), dtype='<f4').reshape(-1,4)
@@ -147,15 +195,15 @@ def bore(dry, diving):
         ir_data.append(ir)
         weight = np.ones_like(X)
         if i > 0:
-            weight *= ramp(mid[i-1],mid[i],X)
+            weight *= ramp(mid[i-1],mid[i],sim)
         if i+1 < len(keys):
-            weight *= 1.-ramp(mid[i],mid[i+1],X)
+            weight *= 1.-ramp(mid[i],mid[i+1],sim)
         # Avoid having two direct peaks as the virtual tract changes
         # length. Shift the drive by the change in acoustic distance.
-        dt = np.interp(X,mid,delays)-g['direct']
+        dt = arrival-g['direct']
         input_p = np.interp(X-dt,X,weight*low,left=0.,right=0.)
         voiced += finite(signal.fftconvolve(input_p,ir)[:len(X)])
-        direct += np.interp(X-np.interp(X,mid,delays),X,weight*dry,left=0.,right=0.)
+        direct += np.interp(X-arrival,X,weight*dry,left=0.,right=0.)
     wet = split(voiced, 'lowpass')
     high = split(direct, 'highpass')
     # A single gain for all poses preserves aperture level differences.
@@ -163,57 +211,120 @@ def bore(dry, diving):
     return gain*wet + high, gain*wet, np.concatenate([np.r_[a,np.zeros(FS//5)] for a in ir_data]), gain
 
 
-def radiate(mono, source, camera, right, *, height=0., image=0., axis=None, close=False):
-    """Two ears, a delayed source in motion and a lossy ground image."""
-    eye = camera(CONTROL)
-    pan = right(CONTROL)
-    pan /= length(pan)[:,None]
-    assert np.isfinite(eye).all()
+def radiate(mono, source, X, T, advance, listeners, *, height=0., image=0., axis=None, close=False):
+    """Each listener hears one moving source and its lossy ground image."""
     pair = np.zeros((len(T),2))
     logs = []
     soft = filtered(mono, 720., 'lowpass', 2) if image else None
-    for ear in range(2):
-        p = eye + (-.087 if ear == 0 else .087)*pan
-        for bounce in range(2 if image else 1):
-            root = CONTROL.copy()
-            for _ in range(9):
-                pos = source(root)
-                pos[:,1] += height
-                if bounce:
-                    pos[:,1] = -pos[:,1]
-                diff = pos-p
-                radius = length(diff)
-                previous = root
-                root = CONTROL-radius/C
-            residual = np.max(np.abs(root-previous))*FS
-            if residual > .12 or np.any(np.diff(root) <= 0):
-                raise ValueError(f'Noncausal motion or unresolved arrival {residual}')
-            unit = diff/np.maximum(.02,radius)[:,None]
-            az = np.sum(pan*unit,axis=1)
-            spread = 1. + (.26 if ear==1 else -.26)*az
-            if axis is not None:
-                facing = -np.sum(unit*axis(root),axis=1)
-                spread *= .83 + .28*np.maximum(-.47, facing)
-            # An extended surface source approaches a finite solid angle.
-            size = 15. if close else 41.
-            att = (np.hypot(90.,size)/np.hypot(radius,size))**.74
-            level = spread*att*(image if bounce else 1.)
-            grid = np.interp(T, CONTROL, root)
-            pair[:,ear] += np.interp(T, CONTROL, level)*np.interp(grid, X, soft if bounce else mono)
-            if ear==0 and not bounce:
-                logs = {
-                    'distance_m':[float(radius.min()),float(radius.max())],
-                    'max_residual_samples':float(residual),
-                    'at':[[float(t),float(np.interp(t,root,CONTROL))] for t in
-                        (1.,1.53,2.28,3.58,6.61,6.982,7.03,8.37,9.92,11.4)]
-                }
+    for name,interval,clock,eye,pan,weight in listeners:
+        times = T[interval]
+        log = {'name':name, 'max_residual_samples':0.}
+        for ear in range(2):
+            p = eye + (-.087 if ear == 0 else .087)*pan
+            for bounce in range(2 if image else 1):
+                root = clock.copy()
+                for _ in range(10):
+                    pos = source(advance(root))
+                    pos[:,1] += height
+                    if bounce:
+                        pos[:,1] = -pos[:,1]
+                    diff = pos-p
+                    radius = length(diff)
+                    previous = root
+                    root = clock-radius/C
+                residual = float(np.max(np.abs(root-previous))*FS)
+                if residual > .12 or np.any(np.diff(root) <= 0):
+                    raise ValueError(f'Noncausal motion or unresolved arrival {name} {residual}')
+                log['max_residual_samples'] = max(log['max_residual_samples'],residual)
+                unit = diff/np.maximum(.02,radius)[:,None]
+                az = np.sum(pan*unit,axis=1)
+                spread = 1. + (.26 if ear==1 else -.26)*az
+                if axis is not None:
+                    facing = -np.sum(unit*axis(advance(root)),axis=1)
+                    spread *= .83 + .28*np.maximum(-.47, facing)
+                # An extended surface source approaches a finite solid angle.
+                size = 15. if close else 41.
+                att = (np.hypot(90.,size)/np.hypot(radius,size))**.74
+                level = spread*att*(image if bounce else 1.)
+                grid = np.interp(times,clock,root)
+                dry = np.interp(grid,X,soft if bounce else mono,left=0.,right=0.)
+                pair[interval,ear] += weight*np.interp(times,clock,level)*dry
+                if ear==0 and not bounce:
+                    log['distance_m'] = [float(radius.min()),float(radius.max())]
+                    log['at'] = [[float(t),float(np.interp(t,root,clock))] for t in
+                         (1.,1.53,2.28,3.58,6.61,6.982,7.03,8.37,9.92,11.4)
+                         if root[0]<=t<=root[-1]]
+        logs.append(log)
     return finite(pair),logs
 
 
-def compose(frames, action, table='portproof'):
+def friction(contact, X, T, sim, emit):
+    """Independent scratch attacks at each measured gate and bed site."""
+    rng = np.random.default_rng(435121)
+    bed = contact['bed']
+    lips = contact.get('lips')
+    bank = np.zeros((len(T),2))
+    rake = np.zeros_like(bank)
+    paths = []
+    rate = bed['rate']
+    stamps = (np.arange(len(bed['work']))-.5)/rate
+    peak = max(max(bed['press']),max(bed['ease']))
+    def pressure(q):
+        y = ndimage.gaussian_filter1d(np.array(q),.028*rate)
+        return np.sqrt(np.interp(sim,stamps,y,left=0.,right=0.)/peak)
+
+    def rough(lo,hi):
+        return scale(filtered(rng.standard_normal(len(X)),[lo,hi],'bandpass',2))
+
+    for site in bed['sites']:
+        load,release = pressure(site['press']),pressure(site['ease'])
+        def at(t):
+            return np.tile(np.array(site['position'],float),(len(t),1))
+        slip = np.clip(1.+.424*rough(3.3,17),.06,1.88)
+        hard = .159*rough(59,137) + .238*rough(147,524) + .115*rough(630,1530)
+        tail = .103*rough(239,851) + .052*rough(913,2623)
+        wave = load*slip*hard + release*tail
+        x,path = emit(wave,at)
+        bank += x
+        paths.append(path)
+    if lips:
+        for lane,track in enumerate(lips['tracks']):
+            route = trajectory(lips['start']+np.arange(len(track['position']))/lips['rate'],track['position'])
+            events = np.array(track['inlet'])
+            assert sim[0]<events.min() and sim[-1]>events.max()
+            # Linear deposition conserves pulse area across a sample boundary.
+            q = (np.interp(events,sim,X)-X[0])*FS
+            j = np.floor(q).astype(int)
+            u = q-j
+            mass = rng.uniform(-1,1,len(q))
+            mass *= np.exp(.82*rng.normal(size=len(mass)))
+            pulse = np.zeros_like(X)
+            np.add.at(pulse,j,mass*(1.-u))
+            np.add.at(pulse,j+1,mass*u)
+            assert abs(pulse.sum()-mass.sum())<1.e-8
+            # Fixed impulse energy. Preserve the different quantities
+            # crossing each stream, including in the slow shots.
+            tint = 1.+.097*(lane-1)
+            y = filtered(pulse,[149*tint,629*tint],'bandpass',2)
+            z = filtered(pulse,[861*tint,2687*tint],'bandpass',2)
+            air = filtered(pulse,[2411*tint,4913*tint],'bandpass',2)
+            hiss = .94*y+.288*z+.067*air
+            x,path = emit(hiss,route,close=True,image=.078)
+            rake += x
+            paths.append(path)
+    return bank,rake,paths
+
+
+def compose(frames, action, table='portproof', contact=None, cuts=(), lead=()):
     dive = action == 'Spring'
-    camera,right,origin,axis,area,exposed,sites = controls(frames)
-    rate,profile = track_rates(table,action)
+    X,T,advance,listeners = playback(frames,cuts)
+    sim = advance(X)
+    origin,axis,area,exposed,sites = controls([*lead,*frames])
+    rate,profile = track_rates(table,action,sim)
+    def emit(wave,source,**kwargs):
+        return radiate(wave,source,X,T,advance,listeners,**kwargs)
+    def window(a,b,c,d):
+        return ramp(a,b,sim)*(1-ramp(c,d,sim))
     rng = np.random.default_rng(757321)
     def texture(lo,hi,kind=3):
         return scale(filtered(rng.standard_normal(len(X)), [lo,hi],'bandpass',kind))
@@ -230,8 +341,8 @@ def compose(frames, action, table='portproof'):
 
     # Dry pressure at the entrance of the throat. Couple the expiratory
     # edge to volume change and the inspiratory one to falling sand.
-    openness = np.clip(area(X)/320.,0.,1.)
-    da = np.gradient(ndimage.gaussian_filter1d(area(X[::100]),.043*RATE),1/RATE)
+    openness = np.clip(area(sim)/320.,0.,1.)
+    da = np.gradient(ndimage.gaussian_filter1d(area(sim[::100]),.043*RATE),1/RATE)
     velocity = np.interp(X,X[::100],np.abs(da))
     movement = np.sqrt(np.clip(velocity/210.,0.,1.5))
     fill = rate['inlet']*.23+rate['gut']*.22
@@ -243,9 +354,9 @@ def compose(frames, action, table='portproof'):
     breath += .149*swell(4.1,12.7)*texture(208,510)
     breath += .089*texture(489,1089)+.026*texture(1176,2290)
     dry = filtered(throat*breath,21.,'highpass',2)
-    output,wet,impulses,gain = bore(dry,dive)
-    air_gate = np.clip(exposed(X),0.,1.)**.67
-    mouth,travel = radiate(output*air_gate,origin,camera,right,image=.184,axis=axis)
+    output,wet,impulses,gain = bore(dry,dive,X,sim)
+    air_gate = np.clip(exposed(sim),0.,1.)**.67
+    mouth,travel = emit(output*air_gate,origin,image=.184,axis=axis)
 
     # First pressure front, disturbance at the shoulder, noise from
     # broken chips and finally the lighter curtain falling in its wake.
@@ -254,14 +365,14 @@ def compose(frames, action, table='portproof'):
     roll = .52*window(-.51,.853,1.24,1.92)+.66*attack
     deep = roll*(.63*texture(22,51)+.376*texture(53,119)) * swell(1.2,4.3)
     breakage = attack*(.23*texture(79,179)+.282*texture(164,397)+.122*clumps(228,709,417.))
-    front,shock = radiate(deep+breakage,first,camera,right,height=.37,image=.14)
+    front,shock = emit(deep+breakage,first,height=.37,image=.14)
 
     coarse,fine=rate['coarse'],rate['fine']
     dust = (.29*attack+.129*rate['skin']+.11*coarse)*texture(271,827)
     dust += (.121*attack+.082*coarse+.061*fine)*swell(3.,10.)*texture(970,2650)
     dust += (.036*rate['skin']+.022*coarse+.013*fine)*texture(2180,5100)
     dust += .153*coarse*clumps(81,377,207.)+.145*rate['skin']*texture(94,301)
-    curtain,drop = radiate(dust,first,camera,right,height=6.71,image=.16)
+    curtain,drop = emit(dust,first,height=6.71,image=.16)
 
     if dive:
         plunge = .64*rate['second']+.21*rate['dive']
@@ -272,13 +383,14 @@ def compose(frames, action, table='portproof'):
         event = shock2+blow+scrape+tremor
     else:
         sand = rate['debit']*swell(1.27,5.46)
-        load = rate['inlet']
+        # Preserve the data reader for the measured contact tracks below.
+        inlet = rate['inlet']
         pulse = rate['gut']
         tumble = .266*texture(27,95)+.19*texture(143,392)+.15*clumps(494,1640,880.)
         scrape = .075*texture(1126,3067)+.021*texture(3052,5184)
-        event = sand*(tumble+scrape)+load*(.29*texture(65,165)+.149*texture(182,795))
+        event = sand*(tumble+scrape)+inlet*(.29*texture(65,165)+.149*texture(182,795))
         event += pulse*(.27*texture(28,74)+.184*clumps(98,231,69.))
-    sink,hit = radiate(event,bank,camera,right,height=.67,image=.142)
+    sink,hit = emit(event,bank,height=.67,image=.142)
 
     # Wide, partly correlated wind carries the apparent wind at the sail.
     # A close camera picks up the short, light sound from the rig.
@@ -290,12 +402,12 @@ def compose(frames, action, table='portproof'):
         wind[:,channel] = np.interp(T,X,breeze+tide)+np.interp(T-.245,X,haze)
     if len(sites)==3:
         craft = sites[2]
-        r = length(craft(X)[:,[0,2]])
-        gust = X-1.126-r/71.
+        r = length(craft(sim)[:,[0,2]])
+        gust = sim-1.126-r/71.
         trim = ramp(0.,.3384,gust)-ramp(.3384,1.3392,gust)
         flap = (.018+.033*trim)*swell(5.06,12.16)
         canvas = flap*(texture(134,387)+.58*clumps(269,759,135.))+.010*texture(935,2960)
-        boat,cloth = radiate(canvas,craft,camera,right,height=2.307,image=.1,close=True)
+        boat,cloth = emit(canvas,craft,height=2.307,image=.1,close=True)
         wind += boat
     stems = dict(mouth=mouth,front=front,curtain=curtain,bank=sink,wind=wind)
     states = dict(dry=dry,driven=wet,transfer=impulses)
@@ -304,7 +416,13 @@ def compose(frames, action, table='portproof'):
     paths = dict(mouth=travel,first=shock,fall=drop,bank=hit)
     if len(sites)==3:
         paths['sail'] = cloth
-    log = dict(action=action,events=profile,paths=paths,acoustic_gain=gain)
+    if contact:
+        data=load(IR/contact/(action+'-contact.json'))
+        bank,rake,paths['friction'] = friction(data,X,T,sim,emit)
+        stems['pressure'] = bank
+        if not dive:
+            stems['inlet'] = rake
+    log = dict(action=action,events=profile,paths=paths,acoustic_gain=gain,contact=contact,table=table)
     return stems,states,log
 
 
@@ -346,11 +464,21 @@ def store(track,x):
     return data.astype(float)
 
 
-def print_mix(stems):
+def combine(stems):
+    x = .83*stems['mouth']+stems['front']+.91*stems['curtain']+stems['bank']+stems['wind']
+    if 'pressure' in stems:
+        x += .861*stems['pressure']
+    if 'inlet' in stems:
+        x += .76*stems['inlet']
+    return x
+
+
+def print_mix(signal_):
     # A constant relative gain between the two banks. Low-frequency
     # pressure saturates gradually. No release envelope or noise gate.
-    signal_ = .83*stems['mouth']+stems['front']+.91*stems['curtain']+stems['bank']+stems['wind']
-    fade = ramp(0.,.121,T)*(1.-ramp(12.72,12.998,T))
+    T = np.arange(len(signal_))/FS
+    duration = len(signal_)/FS
+    fade = ramp(0.,.121,T)*(1.-ramp(duration-.28,duration-.002,T))
     signal_ = filtered(signal_,19.,'highpass',2)
     drive = .225/rms(signal_)
     print_ = np.tanh(signal_*drive)*fade[:,None]
@@ -386,18 +514,58 @@ def audition(folder,name,x,log):
     log[name]={**measure(sample),'gain':g}
 
 
-def score(name,folder,action):
-    folder.mkdir(exist_ok=True,parents=True)
-    data=load(OUT/name/'bounds.json')
-    stems,fields,log = compose(data,action)
-    for key,x in {**stems,**fields}.items():
-        audition(folder,key,x,log)
-    mix,params=print_mix(stems)
+def record(name,folder,signal_,log):
+    mix,params=print_mix(signal_)
     mix=store(folder/'master_3d.wav',mix)
     log['mono']=measure(store(folder/'mono.wav',mix.mean(axis=1)))
     log['master']=params
     save(folder/'breakdown.json', log)
     audit(folder,name,folder/'master_3d.wav',False)
+
+
+def score(name,folder,action,contact=None):
+    folder.mkdir(exist_ok=True,parents=True)
+    data=load(OUT/name/'bounds.json')
+    stems,fields,log = compose(data,action,contact=contact)
+    for key,x in {**stems,**fields}.items():
+        audition(folder,key,x,log)
+    record(name,folder,combine(stems),log)
+
+
+def edit(name,folder):
+    folder.mkdir(exist_ok=True,parents=True)
+    edit = load(OUT/(name+'-cuts.json'))
+    clock = edit['clock']
+    data = load(OUT/name/'bounds.json')
+    previous = []
+    log = {'clock':clock}
+    parts = []
+    start = 0
+    for action in ('Draw','Spring'):
+        cuts = [c for c in edit['cuts'] if c['action']==action]
+        end = start + sum(c['n'] for c in cuts)
+        frames = data[start:end]
+        # The two actions have identical poses until 4.56 s. Borrow
+        # this measured lead-in for the direct path into the second one.
+        lead = [p for p in previous if frames[0]['t']-1.2<p['t']<frames[0]['t']-1.e-5]
+        if lead:
+            assert frames[0]['t']<4.56
+        stems,fields,body = compose(frames,action,clock,clock,cuts,lead)
+        for key,x in stems.items():
+            body[key] = {'rms':rms(x),'peak':float(abs(x).max())}
+        parts.append(combine(stems))
+        log[action] = body
+        del fields,stems
+        previous = frames
+        start = end
+    assert start==len(data)
+    first,second = parts
+    n = FS//8
+    assert len(first)+len(second)-n==len(data)*2000
+    u = np.linspace(0,np.pi/2,n)[:,None]
+    bridge = np.cos(u)*first[-n:] + np.sin(u)*second[:n]
+    joined = np.concatenate([first[:-n],bridge,second[n:]])
+    record(name,folder,joined,log)
 
 
 def mux(name,folder,out=None):
@@ -433,7 +601,18 @@ def mux(name,folder,out=None):
     # Every packet must preserve the start transient. Measure lag on
     # the active attack rather than on the near-silent fade.
     timing=[]
-    for s in (1.46,3.92,7.18,9.18,11.28):
+    times=[1.46,3.92,7.18,9.18,11.28]
+    itinerary=OUT/(name+'-cuts.json')
+    if itinerary.exists():
+        a=0
+        for row in load(itinerary)['cuts']:
+            if row['action']=='Spring' and a==572:
+                times.append(a/24-.25)
+            times.append((a+.5*row['n'])/24-.25)
+            a+=row['n']
+        assert a*2000==n
+        times.append(a/24-.61)
+    for s in sorted(times):
         a=round(s*FS)
         ref=audio[a:a+FS//2].mean(axis=1)
         same=raw[a-96:a+FS//2+96].mean(axis=1)
@@ -450,7 +629,9 @@ def main():
     for name in names:
         folder=OUT/'sound'/name
         match mode:
-            case 'render': score(name,folder,options[name])
+            case 'render': score(name,folder,options[name],'toneproof' if name in ('draught','descent') else None)
+            case 'contact': score(name,folder.with_name(name+'-rough'),options[name],'toneproof')
+            case 'edit': edit(name,folder)
             case 'mux': mux(name,folder)
             case 'check': audit(folder,name,folder/'master_3d.wav')
             case _: raise ValueError(f'Unknown action {mode}')

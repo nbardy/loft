@@ -2510,3 +2510,43 @@ frames97('splitfall',[
  ['Corner',{...west100,wind_x:-5.093,wind_z:-3.871}],
  ['Side',{...west100,sheet_turn:.16,sheet_lift:1,sheet_push_s:.151,sheet_bounce:.192}]
 ])
+
+const body101={...print82,pleat_m:.408,pleat_slope:-.179,branches:.286,slack_m:1.08}
+const clearer101={...body101,dust:.53,dust_path_m:157,dust_height_m:1.85}
+plan('lowhaze',[.22,.373,.53,.718,.882].flatMap(dust=>[41,83,121,157,247].map(dust_path_m=>[
+    dust+'   /   '+dust_path_m+' m',{...body101,dust,dust_path_m},3.924])),'967x995')
+plan('hazebank',[1.17,1.86,2.38,3.17,3.95].flatMap(dust_height_m=>[.016,.25,.48,.624,.789].map(phase_g=>[
+    dust_height_m+' m   /   '+phase_g,{...clearer101,dust_height_m,phase_g},3.924])),'967x995')
+plan('warmturn',[.147,.209,.249,.308,.376].flatMap(altitude=>[.233,.384,.513,.642,.782].map(sun=>[
+    Math.round(sun*57.296)+'°   /   '+Math.round(altitude*57.296)+'°',{...clearer101,sun,altitude},3.924])),'967x995')
+plan('bankedge',[.67,.92,1.12,1.28,1.423].flatMap(foredune=>[-11.27,-6.91,-3.68,.976,6.799].map(dune_shift=>[
+    foredune+'   /   '+dune_shift+' m',{...clearer101,foredune,dune_shift},3.924])),'967x995')
+
+const edge102={...body101,pleat_m:.488,pleat_slope:-.208,branches:.286,slack_m:1.08,
+              turn_in:.172,beak:.719}
+for(const [set,rows,cols,first,second] of [
+    ['cupedge',[-.19,.126,.427,.711,.919],[.072,.34,.592,.719,.933,1.184],'paddle','beak'],
+    ['tuckedge',[.043,.208,.372,.591,.855],[.041,.265,.4,.52,.672,.89],'lip_roll','saddle'],
+    ['turnedge',[.748,.837,.929,1.02,1.126],[-2.231,-2.15,-2.073,-2.03,-1.977,-1.884],'jaw','roll'],
+    ['nicked',[.117,.28,.458,.676,.934],[.013,.263,.493,.718,.975,1.224],'weathering','skew']
+]){
+  plan(set,rows.flatMap(x=>cols.map(y=>[x+'   /   '+y,{...edge102,[first]:x,[second]:y},3.924])),'967x995')
+}
+
+const down103={...west100,spread:1.443,throw_m:15.25,winnow:.091,settle_mps:9.813}
+frames97('swiftfall',[14.36,14.805,15.25,15.695,16.14].map(throw_m=>
+ ['Fast'+throw_m,{...down103,throw_m}]))
+frames97('widefall',[.008,.052,.139,.186,.255].map(winnow=>
+ ['Pick'+winnow,{...down103,winnow}]))
+frames97('schism',[
+ ['Flute',{...down103,tear:.173}],
+ ['Low',{...down103,tear:.319,sheet_lead:.48}],
+ ['Flash',{...down103,sheet_push_s:.147,sheet_bounce:.091,sheet_turn:.35}],
+ ['Slow',{...down103,sheet_lift:.76,tear:1.046,settle_mps:4.823}],
+ ['Pull',{...down103,carry:.008,cling:.09,sheet_turn:.142,tear:1.261}]
+])
+
+logTables('ivoryproof',{},Array.from({length:7},(_,i)=>{
+ const t=4.382+.38*i/6
+ return ['Crown '+i,draw(t),t,'Shell SurfaceMap']
+}),'292x166')
