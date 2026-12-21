@@ -241,13 +241,18 @@ fn signRelight(plate:vec3f,a:Alloy,v:vec3f,P:vec3f,ao:f32)->vec3f {
 // Aperture seen from the receiving point along the orbital key. Project
 // back onto the raked glass, including the projected widths of the mullions.
 fn watchWindow(p:vec3f,l:vec3f)->f32 {
-    let t=max(0.,(2.124-p.z-.30*(p.y-.373))/(l.z+.30*l.y));
+    // Both glass planes meet above the well. Solve on the side the ray
+    // exits, including for points lit across the aisle under the spine.
+    let rise=2.268-p.z-.9*(p.y-.383);
+    let slope=l.z+.9*l.y;
+    let side=sign(p.x+rise*l.x/slope);
+    let t=max(0.,(rise-.45*side*p.x)/(slope+.45*side*l.x));
     let hit=p.xy+t*l.xy;
     let x=abs(hit.x);
-    let edge=.003+.13*t;
-    let sill=.373+.126*x+.26*max(0.,x-.183);
-    let frame=min(abs(x-.183+.54*(hit.y-.396))-.016,abs(x-.284+.47*(hit.y-.434))-.012);
-    let gap=min(min(hit.y-sill,.626-.14*x-hit.y),min(.327-x,frame));
+    let edge=.003+.115*t;
+    let sill=.396-.113*x;
+    let jamb=.266+.61*(hit.y-.353);
+    let gap=min(min(hit.y-sill,.590-.085*x-hit.y),min(jamb-x,x-.037));
     return smoothstep(-edge,edge,gap);
 }
 
@@ -268,9 +273,12 @@ fn switchShadow(p:vec3f,bulb:vec3f,side:f32)->f32 {
 
 fn watchLight(a:Alloy,v:vec3f,p:vec3f,ao:f32,code:f32)->vec3f {
     let n=a.normal;
-    let side=select(-1.,1.,p.x>0.);
+    // Local cabin and switch-bank origins mirror shop() in set.js.
+    let cabin=p-vec3f(.172,0.,0.);
+    let side=select(-1.,1.,cabin.x>0.);
+    let bank=cabin-vec3f(.17*side,0.,0.);
     let key=normalize(vec3f(-.37,.31,1.));
-    let window=watchWindow(p,key);
+    let window=watchWindow(cabin,key);
     let open=smoothstep(.24,.48,p.y);
     let occlusion=ao*mix(.42,1.,ao)*mix(.46,1.,a.occlusion);
     var c=a.base*vec3f(.025,.039,.062)*(.67+.33*n.y)*(1.-.86*a.metal);
@@ -280,20 +288,20 @@ fn watchLight(a:Alloy,v:vec3f,p:vec3f,ao:f32,code:f32)->vec3f {
     c+=metalLight(a,v,normalize(vec3f(.46,.49,.82)),vec3f(.35,.78,1.47)*(.08+.62*open+.48*window),.44);
     // Reflected hatch light grazes one roll and the brow, falling to
     // near black across the backs. Keep the spill out of the desks.
-    let hatch=vec3f(.30,.53,1.73)-p;
+    let hatch=vec3f(.398,.53,1.73)-cabin;
     let hatchGate=smoothstep(.32,.52,p.y)*(1.-smoothstep(1.82,2.02,p.z));
     c+=hatchGate*cabinDisc(a,v,hatch,.043,vec3f(-1.,0.,0.),vec3f(18.,8.2,3.1));
     c+=open*metalStrip(a,v,normalize(vec3f(-.69,.22,-.58)),vec3f(.14,.36,.58),
                        vec3f(0.,1.,0.),.72,.19);
 
     // Port and starboard shades angle aft over the actual switch caps.
-    let lamp=vec3f(side*.125,.430,1.947)-p;
+    let lamp=vec3f(side*.125,.430,1.947)-bank;
     let axis=normalize(vec3f(-side*.18,-1.,-.20));
     let cone=-dot(lamp,axis)/max(.0001,length(lamp));
     let pool=smoothstep(.72,.968,cone);
     let tungsten=select(vec3f(224.,83.,18.),vec3f(284.,139.,43.),side>0.);
-    c+=pool*switchShadow(p,lamp,side)*cabinDisc(a,v,lamp,.009,axis,tungsten);
-    let bounce=vec3f(side*.137,.369,1.946)-p;
+    c+=pool*switchShadow(bank,lamp,side)*cabinDisc(a,v,lamp,.009,axis,tungsten);
+    let bounce=vec3f(side*.137,.369,1.946)-bank;
     c+=cabinDisc(a,v,bounce,.044,vec3f(0.,.97,-.24),vec3f(1.18,.46,.105));
     // A small tungsten downlight picks out the hand-painted figures.
     let dome=Lens[17].xyz-p;
@@ -301,18 +309,34 @@ fn watchLight(a:Alloy,v:vec3f,p:vec3f,ao:f32,code:f32)->vec3f {
 
     // Aim practical returns away from their screens. A hood casts a
     // narrow dark shelf above each bank of incandescent gauges.
-    let scope=vec3f(side*.059,.368,1.972)-p;
+    let scope=vec3f(side*.152,.368,1.972)-cabin;
     let phosphor=select(vec3f(.08,.70,.53),vec3f(.095,.56,.92),side>0.);
     c+=cabinDisc(a,v,scope,.025,vec3f(0.,.86,-.51),phosphor);
-    let gauge=vec3f(side*.18,.411,1.997)-p;
+    let gauge=vec3f(side*.18,.411,1.997)-bank;
     c+=cabinDisc(a,v,gauge,.016,normalize(vec3f(-side*.28,.16,-1.)),vec3f(3.8,1.26,.25));
-    let overhead=vec3f(side*.164,.554,1.986)-p;
+    let overhead=vec3f(side*.248,.533,1.88)-cabin;
     c+=cabinDisc(a,v,overhead,.029,normalize(vec3f(-side*.16,-.18,-1.)),
         select(vec3f(1.8,.78,.22),vec3f(.15,1.05,1.82),side>0.));
-    let aisle=vec3f(.049*side,.258,1.878)-p;
+    let aisle=vec3f(.049*side,.258,1.878)-cabin;
     c+=cabinDisc(a,v,aisle,.034,normalize(vec3f(-side,.24,.2)),vec3f(.72,2.15,3.3));
-    c+=cabinDisc(a,v,vec3f(.049*side,.34,1.951)-p,.016,vec3f(0.,-1.,0.),vec3f(2.,5.8,7.8));
+    c+=cabinDisc(a,v,vec3f(.058*side,.349,1.948)-cabin,.016,vec3f(0.,-1.,0.),vec3f(2.,5.8,7.8));
 
+    // Blue spill from the lower panes rakes the inboard returns and
+    // grazes the folded channel ribs. The lids stay cooler than the legs.
+    let well=1.-smoothstep(.072,.186,abs(cabin.x));
+    let down=smoothstep(.245,.38,p.y);
+    c+=well*(.18+.82*down)*metalStrip(a,v,normalize(vec3f(-side*.83,.57,-.45)),
+        vec3f(.36,1.09,1.52),vec3f(0.,0.,1.),.58,.26);
+    let fascia=smoothstep(.48,.58,p.y)+well*smoothstep(.35,.41,p.y);
+    c+=fascia*metalStrip(a,v,normalize(vec3f(.52,.67,-.42)),vec3f(.32,.61,.88),
+        vec3f(1.,0.,0.),.43,.085);
+    // The stem faces down into the cabin. The upper sky cannot light
+    // its corrugations. A broad reflection off the two desks rakes them
+    // from below, fading at the sill and at the outside of the flanges.
+    let stem=(1.-smoothstep(.037,.065,abs(cabin.x)))*smoothstep(.339,.39,p.y)*smoothstep(1.99,2.035,p.z);
+    c+=stem*metalStrip(a,v,normalize(vec3f(.42,-.74,-.52)),vec3f(1.27,1.69,2.01),
+        vec3f(1.,0.,0.),.54,.12);
+    c+=stem*a.base*vec3f(.31,.43,.54)*(.36+.64*sat(-n.y));
     // Treat the flash as emission from the actual rex material. A depth
     // box also lit the rubber under its feet and erased the silhouette.
     let toy=code==158. || code==159. || code==166.;
@@ -555,13 +579,16 @@ fn shade(i: Varying) -> vec4f {
     let bridge=(u32(Lens[11].x)&2u)!=0u && localMask()==3u;
     let watch=(u32(Lens[11].x)&16u)!=0u;
     if bridge && code==148. {
-        let crt=instrument(chart,chartPixel,P.x>0.);
         let overhead=P.y>.5;
+        // One attitude tube and one ranging scope at each paired station.
+        let pair=select(P.x>.26 && P.x<.333,P.x< -.076,overhead);
+        let attitude=(P.x>0.)!=(watch && pair);
+        let crt=instrument(chart,chartPixel,attitude);
         let q=chart*vec2f(1.1,1.);
         let vig=1.-.42*sat(dot(q,q));
         let fresnel=.035+.24*pow(1.-sat(dot(gn,v)),4.);
         let glassTint=vec3f(.025,.055,.085)+.12*vec3f(.12,.22,.32)*sat(dot(reflect(-v,gn),normalize(vec3f(.2,.3,1.))));
-        let phosphor=select(crt,select(vec3f(1.,.50,.13)*dot(crt,vec3f(.42,.84,.12)),crt,P.x>0.),overhead);
+        let phosphor=select(crt,select(vec3f(1.,.50,.13)*dot(crt,vec3f(.42,.84,.12)),crt,attitude),overhead);
         let gain=select(.82,.60,overhead);
         if watch {
             // Sweep over the green and amber scopes. A short phosphor decay
@@ -569,13 +596,13 @@ fn shade(i: Varying) -> vec4f {
             let xy=chart*vec2f(1.41,1.);
             let r=length(xy);
             let age=fract(.41*Lens[12].z+.159155*atan2(xy.y,xy.x+1.e-6));
-            let beam=select(0.,exp(-13.*age)*(1.-smoothstep(.65,.79,r)),P.x<0.);
+            let beam=select(0.,exp(-13.*age)*(1.-smoothstep(.65,.79,r)),!attitude);
             let sweep=beam*select(vec3f(.016,.41,.27),vec3f(.6,.26,.045),overhead);
             let mirror=reflect(-v,gn);
             let line=dot(mirror,normalize(vec3f(.12,1.,.02)));
             let streak=exp(-170.*(line+.17)*(line+.17));
             let spec=(.12+.88*streak)*vec3f(.041,.081,.105);
-            let screen=.73*gain*bus*(phosphor+sweep)*(1.+.24*beam);
+            let screen=select(.73,.52,overhead)*gain*bus*(phosphor+sweep)*(1.+.24*beam);
             return vec4f(vig*(screen+spec*(1.+2.*fresnel)),1.);
         }
         return vec4f(vec3f(.003,.007,.010)+fresnel*glassTint+gain*vig*bus*phosphor,1.);
@@ -596,8 +623,9 @@ fn shade(i: Varying) -> vec4f {
         if bridge {
             let hood=mix(.45,1.,pow(sat(dot(gn,v)),.72));
             let isLaunch=P.x>-.062 && P.x<-.020 && P.y>.398 && P.y<.423 && P.z>1.988 && P.z<2.018;
-            let isBulb=abs(P.x)>.105 && abs(P.x)<.145 && P.y>.42 && P.y<.437 && P.z>1.93 && P.z<1.97;
-            let isAnnunc=code==0. && abs(P.x)>.115 && P.y>.385 && P.y<.436 && P.z>1.965 && !isBulb;
+            let stationX=select(abs(P.x),abs(P.x-.172)-.17,watch);
+            let isBulb=stationX>.105 && stationX<.145 && P.y>.42 && P.y<.437 && P.z>1.93 && P.z<1.97;
+            let isAnnunc=code==0. && stationX>.115 && P.y>.385 && P.y<.436 && P.z>1.965 && !isBulb;
             let isChase=code>=200.;
             if isLaunch {
                 // Hero LAUNCH plinth lettering: rich warm incandescent amber glow.
@@ -706,6 +734,13 @@ fn shade(i: Varying) -> vec4f {
                 let crtRefl=mix(vec3f(.04,.16,.24),vec3f(.04,.22,.16),smoothstep(-.05,.05,P.x))*sill;
                 let graze=pow(1.-nv,3.6);
                 let inner=(warmRefl+crtRefl)*(.14+.86*graze)*.26;
+                if watch {
+                    // A little silicate dust collects near the lower seal.
+                    let seal=smoothstep(.77,1.,max(abs(chart.x),abs(chart.y)));
+                    let dust=(.12+.88*seal*seal)*lsNoise(P*793.);
+                    seen+=vec3f(.026,.039,.049)*dust;
+                    transmit*=1.-.048*dust;
+                }
                 seen+=inner;
                 transmit=max(.90,transmit-dot(inner,vec3f(.33))*.22);
             }

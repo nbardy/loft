@@ -136,3 +136,72 @@ fn planetMarine(origin:vec3f, ray:vec3f, light:vec3f, pixel:f32, night:f32, spac
     }
     return airLayers(origin,ray,light,pixel,night,behind,tr,true);
 }
+
+// Full moon above the marine shelf. The finite area of each broken deck
+// leaves clear lines of sight to the surface. Scale its reflected radiance,
+// lost transmission and upward city scatter together.
+fn planetMoonCoast(origin:vec3f, ray:vec3f, light:vec3f, pixel:f32, space:vec3f, resolveTops:bool)->vec3f {
+    let along = -dot(origin,ray);
+    if along<=0. { return space; }
+    let impact = length(cross(origin,ray));
+    let edge = max(.001,.5*pixel*along);
+    var behind = space;
+    var tr = 1.;
+    if impact<AIR_R+13.+edge {
+        let clouds = wcMarineClouds(origin,ray,light,pixel,1.,resolveTops);
+        let alpha = 1.-clouds.transmittance;
+        let fraction = .86*smoothstep(.0,.14,alpha);
+        tr = 1.-fraction*alpha;
+        var sodium = vec3f(0.);
+        if impact<AIR_R+edge {
+            let chord = sqrt(max(0.,(AIR_R-impact)*(AIR_R+impact)));
+            let t = along-chord;
+            let n = normalize(origin+t*ray);
+            let fp = t*pixel*inverseSqrt(max(chord/AIR_R,.015));
+            let ground = geoMoonCoast(n,-ray,light,fp,mix(1.,clouds.shadow,.86));
+            let cover = 1.-smoothstep(AIR_R-edge,AIR_R+edge,impact);
+            behind = mix(space,ground.base+ground.city,cover);
+            sodium = vec3f(1.4,.73,.22)*clouds.glowScatter*ground.cityBlur*cover;
+        }
+        behind = fraction*(.68*clouds.radiance+sodium)+tr*behind;
+    }
+    let sky = airLayers(origin,ray,light,pixel,1.,behind,tr,true);
+    // The long tangent path through the oxygen maximum adds a narrow
+    // 557.7 nm line above the broader, lower sodium and hydroxyl emission.
+    let tangent = (origin+along*ray)/max(1.,impact);
+    let wave = sin(dot(tangent,vec3f(19.,7.,13.)))+.55*sin(dot(tangent,vec3f(-11.,23.,17.)));
+    let oxygen = airShell(impact,94.+wave,7.,along*pixel);
+    // Only the far chord passes through the tangent column and clouds.
+    let far = select(vec3f(0.),tr*exp(-2.*airTau(airColumn(max(0.,impact-AIR_R),0.))),impact>AIR_R);
+    return sky+vec3f(.004,.049,.010)*(oxygen/378.)*(1.+far);
+}
+
+// Same oblate figure, solar shadow and optical ring profile as planetGiant.
+// Only the brightest cloud crests get a shoulder, before the upper haze
+// and the foreground rings. A black ring umbra remains black.
+fn planetMarbled(origin:vec3f, ray:vec3f, light:vec3f, pixel:f32)->vec3f {
+    let o = RING_SCALE*origin;
+    let d = RING_SCALE*ray;
+    let rd = normalize(d);
+    let along = -dot(o,rd);
+    let impact = length(cross(o,rd));
+    let edge = max(.00001,.5*pixel*along);
+    var body = vec3f(0.);
+    if along>0. && impact<1.+edge {
+        let chord = sqrt(max(0.,1.-impact*impact));
+        let t = (along-chord)/length(d);
+        let p = origin+t*ray;
+        let n = normalize(p*RING_SCALE*RING_SCALE);
+        let fp = t*pixel*inverseSqrt(max(chord,.02));
+        let mu = dot(n,light);
+        let day = smoothstep(-.14,.24,mu);
+        let key = pow(max(0.,mu),.72);
+        let shade = ringShadow(p,light,fp);
+        let cloud = giantMarbling(normalize(p),fp)*(.002+.031*day+shade*(.82*key+.11*day));
+        let crest = max(0.,dot(cloud,vec3f(.2126,.7152,.0722))-.38);
+        let haze = pow(1.-saturate(-dot(n,ray)),2.95)*day;
+        let color = cloud/(1.+.28*crest*crest)+vec3f(.30,.45,.62)*haze*(.16+.84*shade);
+        body = color*(1.-smoothstep(1.-edge,1.+edge,impact));
+    }
+    return planetRings(origin,ray,light,pixel,body);
+}

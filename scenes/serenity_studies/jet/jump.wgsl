@@ -61,6 +61,10 @@ fn jumpWave(ray:vec3f,age:f32,focal:f32,gate:f32) -> vec4f {
     return vec4f(vec3f(1.23,.62,.16)*plasma+vec3f(.29,.44,1.06)*veil,shift);
 }
 
+// A hot flash and an individually well-exposed jet can still saturate
+// when screened together. Only the staged burn requests headroom here.
+var<private> flashShoulder: f32;
+
 {{JETS}}
 
 // Reduce i*34.453 in integer turns before the sine. Direct f32 evaluation
@@ -180,5 +184,12 @@ fn jump(uv:vec2f,color:vec3f) -> vec3f {
     let glint = p-mix(nozzle.xy,limit,smoothstep(1.3,1.59,age));
     trans *= 1.-jumpGlow(glint,vec2f(22,22),1.6*wink,vec3f(255,235,194));
     trans *= 1.-jumpGlow(glint,vec2f(118,3),1.02*wink,vec3f(255,190,119));
-    return saturate(1.-trans);
+    let exposed = saturate(1.-trans);
+    let peak = max(exposed.r,max(exposed.g,exposed.b));
+    if flashShoulder>0. && peak>1.-flashShoulder {
+        // Match the slope at the knee, preserving hue in the white core.
+        let mapped = 1.-flashShoulder*exp((1.-flashShoulder-peak)/flashShoulder);
+        return exposed*(mapped/peak);
+    }
+    return exposed;
 }

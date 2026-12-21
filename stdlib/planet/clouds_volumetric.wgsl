@@ -696,3 +696,69 @@ fn giantOutbreak(n:vec3f, fp:f32) -> vec3f {
     let shadow = tail*wcFilament((d+.04)/width,1.2);
     return mix(belt*(1.-.48*shadow),ammonia,1.-exp(-lift));
 }
+
+// The archived planet-v2 storm (preset 37 at 92f70308). The subsequent
+// Helium study changed giantWeather in place, including the equatorial
+// pigments. Preserve both the published 37 and the present-day handler.
+fn giantMarbling(n: vec3f, fp: f32) -> vec3f {
+    let centre = normalize(vec3f(-.34,.36,.87));
+    let east = normalize(cross(vec3f(0.,1.,0.),centre));
+    let north = cross(centre,east);
+    let d = n-centre;
+    let locale = exp(-dot(d,d)/.039);
+    // Compression between zonal jets elongates the head. Do the
+    // circulation in stretched coordinates and undo the stretch.
+    let wide = n+.75*dot(n,north)*north;
+    let twisted = wcTwist(wide,centre,.132,4.8);
+    // In the rotating frame r*d(angle)/dr = -2*u*angle. Include
+    // this shear in the ray footprint before tracing eddies or the
+    // outside of the eye collapses to a dashed line at orbital scale.
+    let u = dot(wide-centre,wide-centre)/(.132*.132);
+    let shear = 9.6*u*exp(-u);
+    let stormFp = fp*sqrt(1.+.78*shear*shear);
+    let storm = normalize(twisted-(.75/1.75)*dot(twisted,north)*north);
+    let small = wcTwist(storm,normalize(vec3f(.18,.29,.94)),.043,-3.2);
+    var q = wcTwist(small,normalize(vec3f(-.52,-.36,.81)),.076,-2.1);
+    // Four scales of pressure-driven flow. Two short steps through
+    // each field turn a streak around an eddy without folding its tip.
+    var scale = 8.;
+    for (var i=0; i<4; i++) {
+        let weight = 1.-smoothstep(.14,.38,stormFp*scale);
+        let speed = weight*(.002+.009*abs(n.y)+.006*locale+.002*f32(i))/scale;
+        for (var j=0; j<2; j++) {
+            let wind = wcJet(q*scale+vec3f(4.34,-1.2,7.87)).yzw;
+            q = normalize(q + speed*cross(q,wind));
+        }
+        scale *= 2.14;
+    }
+    let jet = .092*sin(q.y*27.+.65) + .028*sin(q.y*46.-.4);
+    let parcel = vec3f(q.x*cos(jet)-q.z*sin(jet), q.y, q.z*cos(jet)+q.x*sin(jet));
+    // Pigment is stretched by the jet, convection erupts through that
+    // layer at shorter wavelengths in the unadvected frame.
+    let pigment = wcSpectrum(parcel*vec3f(9.,39.,9.),stormFp*39.,.78,6).x;
+    let convection = wcSpectrum(n*62.+1.37,fp*62.,.72,4).x;
+    let lat = parcel.y+.0024*pigment;
+    let equator = 1.-smoothstep(.046,.158,abs(lat+.018));
+    let streak = sin(144.*lat+.76*sin(33.*lat)+.31*pigment);
+    let bands = .43+.19*sin(21.*lat+.35)+.145*sin(53.*lat+.7)
+        + .079*streak + .083*pigment + .034*convection;
+    let ochre = mix(vec3f(.155,.038,.018),vec3f(.89,.54,.20),saturate(bands));
+    let cream = mix(vec3f(.11,.23,.28),vec3f(.95,.87,.69),saturate(.29+.46*bands+.082*pigment));
+    let polar = smoothstep(.48,.94,abs(n.y));
+    let belts = mix(ochre,cream,max(.82*polar,.94*equator));
+    let x = dot(q-centre,east);
+    let y = dot(q-centre,north);
+    let wake = smoothstep(-.08,.20,x)*(1.-smoothstep(.31,.92,x))*smoothstep(.46,.9,dot(centre,n));
+    let uplift = locale + .56*wake;
+    // An ammonia plume with a dense updraft and a wider veil. Add
+    // projected variance to each Gaussian and preserve its integral.
+    let offset = y+.026+.004*pigment+.0016*convection;
+    let variance = vec2f(.00028,.00128);
+    let width = variance+.52*stormFp*stormFp;
+    let plume = sqrt(variance/width)*exp(-.5*offset*offset/width);
+    let tau = uplift*dot(plume,vec2f(1.76,.43));
+    let foam = 1.-exp(-tau);
+    let frost = .37+.36*plume.x+.13*pigment+.074*convection+.09*streak;
+    let pale = mix(vec3f(.87,.27,.058),vec3f(1.,.93,.66),saturate(frost));
+    return mix(belts,pale,foam);
+}

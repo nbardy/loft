@@ -92,14 +92,15 @@ def stack_compare(
     return out
 
 
-def encode_h264_from_pattern(pattern: str, fps: int, out_path: Path) -> None:
+def encode_h264_from_pattern(pattern: str, fps: int, out_path: Path, crf: int = 18) -> None:
     cmd = [
         "ffmpeg", "-v", "error", "-y",
         "-framerate", str(fps),
         "-i", pattern,
         "-c:v", "libx264",
+        "-threads", os.environ.get("AGENT_BUILD_CPU_CORES", "0"),
         "-preset", "medium",
-        "-crf", "18",
+        "-crf", str(crf),
         "-pix_fmt", "yuv420p",
         "-movflags", "+faststart",
         str(out_path),
@@ -145,8 +146,80 @@ def make_contact_sheet(rows: list[tuple[str, list[tuple[str, Image.Image]]]], th
     return canvas
 
 
+def check_staged_video(path: Path, count: int, size: tuple[int, int]) -> None:
+    # The staged picture is the bottom panel in the split and the full solo.
+    w, h = size
+    cmd = ["ffmpeg", "-v", "error", "-threads", "2", "-i", str(path),
+           "-vf", f"crop={w}:{h}:0:ih-{h}", "-threads", "2", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
+    peak = 0.
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE) as decoder:
+        for i in range(count):
+            rgb = np.frombuffer(decoder.stdout.read(w*h*3), np.uint8).reshape(h, w, 3)
+            peak = max(peak, 100 * np.mean(rgb.max(axis=-1) >= 254))
+        if decoder.stdout.read() or decoder.wait():
+            raise ValueError(f"Unexpected decode length or error in {path.name}")
+    if peak >= .15:
+        raise ValueError(f"{path.name} clips {peak:.4f}%")
+    print(f"{path.name} peak decoded clipping {peak:.4f}%")
+
+
+def compose_staged(manifest: dict) -> None:
+    out = Path(manifest["outDir"])
+    work = out / "work/jet"
+    frames = manifest["frames"]
+    dest = out / "stills" if frames else work / "probe"
+    dest.mkdir(parents=True, exist_ok=True)
+    for name, src in manifest["stills"].items():
+        stats = frame_stats(np.asarray(Image.open(src).convert("RGB")))
+        print(name, stats)
+        if name.endswith("-v3.png") and stats["clippedPct"] >= .15:
+            raise ValueError(f'{name} clips {stats["clippedPct"]}%')
+        shutil.copyfile(src, dest / name)
+    if not frames:
+        return
+    peak = 0.
+    with tempfile.TemporaryDirectory(dir=work) as tmp:
+        for i, frame in enumerate(frames):
+            top = Image.open(frame["tamed"]).convert("RGB")
+            bottom = Image.open(frame["staged"]).convert("RGB")
+            w, h = top.size
+            if bottom.size != top.size:
+                raise ValueError(f"Mismatched frame sizes at {i}")
+            # A clean 14.2 s plate can still hide a clipped ignition flash.
+            rgb = np.array(bottom)
+            maximum = rgb.max(axis=-1)
+            clipped = 100 * np.mean(maximum >= 254)
+            if clipped >= .15:
+                raise ValueError(f"Frame {i} clips {clipped:.4f}%")
+            peak = max(peak, clipped)
+            # In 4:2:0 the flame shares chroma with the white core. Reserve
+            # 16 codes for overshoot on decode. The quadratic joins with unit
+            # slope at 207 and preserves hue. Leave the lossless plates alone.
+            bright = maximum > 207
+            value = maximum[bright].astype(np.float32)
+            scale = 1. - (value - 207.)**2 / (144. * value)
+            rgb[bright] = np.rint(rgb[bright] * scale[:, None]).astype(np.uint8)
+            bottom = Image.fromarray(rgb)
+            bottom.save(Path(tmp) / f"solo-{i:04d}.png", compress_level=1)
+            split = Image.new("RGB", (w, 2*h+68))
+            stamp = f'{frame["t"]:.2f} s'
+            split.paste(make_header_bar(w, 34, "FINAL-TAMED", stamp, (92, 184, 255)))
+            split.paste(top, (0, 34))
+            split.paste(make_header_bar(w, 34, "FINAL-STAGED   /   V3", stamp, (255, 162, 75)), (0, h+34))
+            split.paste(bottom, (0, h+68))
+            split.save(Path(tmp) / f"{i:04d}.png", compress_level=1)
+        print(f"Maximum staged clip across {len(frames)} frames {peak:.4f}%")
+        for prefix, name in [("", "jet-v3-split.mp4"), ("solo-", "jet-final-staged.mp4")]:
+            movie = Path(tmp) / name
+            encode_h264_from_pattern(str(Path(tmp) / (prefix + "%04d.png")), manifest["fps"], movie, crf=13)
+            check_staged_video(movie, len(frames), (w, h))
+            movie.replace(out / name)
+
+
 def main() -> None:
     manifest = json.loads(Path(sys.argv[1]).read_text())
+    if "stills" in manifest:
+        return compose_staged(manifest)
     out_dir = Path(manifest["outDir"])
     out_dir.mkdir(parents=True, exist_ok=True)
     fps = int(manifest["fps"])

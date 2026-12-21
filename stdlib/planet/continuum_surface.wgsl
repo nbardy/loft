@@ -600,3 +600,81 @@ fn geoBasin(n:vec3f, view:vec3f, light:vec3f, fp:f32, shadow:f32, night:f32) -> 
     }
     return out;
 }
+
+// Rail lamps use the same rank graph and the same bent coordinates as
+// geoNetwork. Resolve a separate line source so its flux does not depend
+// on whether a subpixel industrial lot happened to get a lamp.
+fn geoRailLight(p:vec3f, n:vec3f, fp:f32, belt:f32) -> f32 {
+    let q = p + 6.*geoField(p/129.).w*vec3f(.7,-.6,.4)
+              + 2.3*geoBands(p/48.+1.5,fp/48.,3u)*vec3f(.24,.52,-.9);
+    let a = n*n;
+    let w = a*a*a*a;
+    let weights = w/(w.x+w.y+w.z);
+    var rail = 0.;
+    for (var i=0; i<3; i++) {
+        if weights[i]<=.001 { continue; }
+        let chart = vec2f(q[(i+1)%3],q[(i+2)%3]);
+        rail += weights[i]*geoRail(chart,fp).w;
+    }
+    // Continue through low passes on the floor of the parent incision
+    // in geoRelief. Convert the field value to a local distance in km.
+    var passLight = 0.;
+    if belt>.04 {
+        let strike = vec3f(-4.,3.,12.)*(1.-smoothstep(21.,52.,.81*fp));
+        let slip = vec3f(3.4,-.8,1.1)*(1.-smoothstep(5.,14.,.81*fp));
+        let bed = p+strike*geoField(p/164.+4.73).w+slip*geoField(p/46.+2.86).w;
+        let channel = geoField(GEO_TURN*bed/112.);
+        let d = 112.*channel.w/max(1.,length(channel.xyz));
+        let width = sqrt(.54+.17*fp*fp);
+        passLight = belt*exp(-d*d/(width*width))*.73/width;
+    }
+    let traffic = smoothstep(-1.2,.72,geoBands(p/440.+12.,fp/440.,3u));
+    return (.25+.75*traffic)*(.31*rail+.21*passLight);
+}
+
+// Relight the marine basin without moving the shore, reefs, faults or snow.
+// Water gets a narrow lunar reflection. A brighter diffuse sky on the rock
+// keeps the two materials distinct even outside the reflection path.
+fn geoMoonCoast(n:vec3f, view:vec3f, light:vec3f, fp:f32, shadow:f32) -> PhSurface {
+    let p = n*6371.;
+    let alt = geoBands(p/2210.+vec3f(109.82,20.14,33.06),fp/2210.,14u)-.12;
+    let edge = .015*pow(max(.05,fp),.76);
+    let land = smoothstep(-edge,edge,alt);
+    let mu = max(0.,dot(n,light));
+    var out = PhSurface(vec3f(0.),vec3f(0.),0.);
+    if land<1. {
+        let depth = max(0.,-alt);
+        let reef = smoothstep(-.5,1.52,geoBands(p/114.+2.38,fp/114.,3u));
+        let bottom = exp(-7.2*depth)*reef*vec3f(.008,.142,.103);
+        let beam = vec3f(.039,.068,.119)*shadow;
+        let sky = vec3f(.015,.024,.053);
+        out.base = geoSea(p,n,view,light,fp,depth,beam,sky)+bottom*(sky+beam*mu);
+    }
+    if land<=0. { return out; }
+    let fold = (p/1300.+vec3f(9.49,2.99,17.29))*vec3f(1.,1.,1.5);
+    let belt = smoothstep(.085,.33,alt)*smoothstep(-.09,1.05,geoBands(fold,fp/1300.,5u));
+    let relief = geoRelief(p,.81*fp);
+    let slope = (.078+1.45*belt)*relief.xyz;
+    let m = normalize(n-slope+n*dot(n,slope));
+    let drift = .24*geoBands(p/18.4,fp/18.4,4u);
+    let snow = smoothstep(1.43,3.14,belt*(relief.w+drift)-.36*length(slope));
+    let valley = smoothstep(-1.2,1.2,geoBands(p/149.+3.85,fp/149.,5u)-.55*alt);
+    let ground = mix(vec3f(.082,.098,.11),vec3f(.164,.183,.096),valley);
+    let beam = vec3f(.157,.196,.273)*shadow*max(0.,dot(m,light));
+    let rock = mix(ground,vec3f(.82,.88,.96),snow)*(beam+vec3f(.016,.024,.042));
+    out.base = mix(out.base,rock,land);
+
+    if alt>0. {
+        let city = geoNetwork(p,n,fp,alt,belt,relief.w);
+        let habitable = smoothstep(0.,edge,alt)*(1.-smoothstep(1.02,1.55,belt*relief.w));
+        // On inhabited shores a thin line of quays follows the high-water
+        // mark. Broaden it by the sample cone at conserved integrated power.
+        let width = sqrt(.0016+edge*edge);
+        let d = (alt-.036)/width;
+        let quay = exp(-d*d)*(.04/width)*smoothstep(.004,.083,city.blur);
+        let route = geoRailLight(p,n,fp,belt)+.17*quay;
+        out.city = habitable*(city.direct*vec3f(1.14,1.10,.96)+vec3f(1.,.61,.247)*route);
+        out.cityBlur = habitable*(city.blur+.28*route);
+    }
+    return out;
+}

@@ -38,7 +38,7 @@ h1{font-size:clamp(24px,3.1vw,36px)}h2{font-size:26px}
 .divider:after{content:"‹ ›";position:absolute;display:grid;place-items:center;letter-spacing:.04em;width:29px;height:29px;border:1px solid #fffa;border-radius:50%;background:#111b;font:18px/1 system-ui}
 .divider:hover:after,.divider:focus-visible:after{color:var(--gold);border-color:currentColor}
 [hidden]{display:none!important}
-.versions{justify-content:center;gap:10px;padding-top:9px}
+.versions{justify-content:center;align-items:stretch;gap:10px;padding-top:9px}
 .versions button{display:flex;align-items:center;justify-content:center;gap:10px;flex:1;color:var(--dim);font-size:14px;border-bottom:2px solid var(--line);padding:6px 0 13px}
 .versions button:hover,.versions button[aria-pressed=true]{color:var(--fg);border-color:var(--fg)}
 .versions button:last-child{color:var(--gold)}
@@ -50,7 +50,7 @@ kbd{font:11px ui-monospace,monospace;color:inherit;padding:1px 4px;border:1px so
 #note{display:flex;justify-content:space-between;align-items:baseline;gap:22px;margin:14px auto 18px}
 #caption{max-width:75ch;color:#c6c8ce;margin:0;font-size:14px}
 #files{display:flex;gap:11px;flex-shrink:0}
-#strip{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+#strip{display:grid;grid-template-columns:repeat(var(--takes,5),minmax(0,1fr));gap:12px}
 #strip button{display:grid;gap:7px;text-align:left;color:var(--dim);font-size:13px;align-content:start}
 #strip img{width:100%;opacity:.68;aspect-ratio:1200/520;display:block}
 #strip button:hover img,#strip [aria-current=true] img{opacity:1}
@@ -60,14 +60,24 @@ aside{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:20px auto 0
 section{margin-top:40px;padding-top:25px;border-top:1px solid var(--line)}
 #reels,.refs,#masters{display:grid;gap:18px;margin-top:20px}
 #reels{grid-template-columns:1fr 1fr}
-video{display:block;width:100%;max-height:410px;background:#050505;aspect-ratio:1200/520}
+video{display:block;width:100%;max-height:64vh;background:#050505;aspect-ratio:auto 1200/520}
 figure{margin:0}figcaption{margin-top:7px;display:flex;justify-content:space-between;align-items:baseline;gap:4px;flex-wrap:wrap}
 #masters{grid-template-columns:repeat(3,minmax(0,1fr))}
 #masters a{text-transform:capitalize}
 audio{width:100%;height:38px}
 .refs{grid-template-columns:repeat(7,1fr);gap:9px}
-.refs a{color:var(--dim);font-size:13px;text-decoration:none}
+.refs a,.refs button{color:var(--dim);font-size:13px;text-decoration:none;text-align:left}
+.refs button:hover,#reference:hover{color:var(--gold)}
 .refs img{display:block;width:100%;aspect-ratio:1.45;object-fit:cover;margin-bottom:6px}
+#reference{color:var(--ice);padding:0;font:inherit;letter-spacing:inherit;text-transform:inherit}
+#compare{background:var(--bg);color:var(--fg);border:1px solid var(--line);width:min(96vw,1580px);padding:0 20px 20px}
+#compare::backdrop{background:#050608ed}
+#compare .frames{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+#compare img{display:block;object-fit:contain;background:black;width:100%;height:min(62vh,31vw)}
+#compare a{color:var(--dim)}
+#compare .row{padding-top:12px}
+#compare button{font-size:14px}
+@media(max-width:850px){#compare .frames{grid-template-columns:1fr}#compare img{height:min(30vh,48vw)}#files{flex-wrap:wrap}.tools{flex-wrap:wrap}#strip:has(>:last-child:nth-child(4)){grid-template-columns:repeat(2,1fr)}}
 footer{margin-top:25px;flex-wrap:wrap;gap:15px;color:var(--dim);font-size:13px}
 @media(max-width:850px){main{padding:0 14px 42px}header{flex-wrap:wrap;gap:12px}nav{width:100%;gap:14px;overflow:auto;white-space:nowrap}.mono{font-size:10px}.tools{gap:5px}.tools>button,.modes button{padding:5px 7px}.versions{gap:4px}.versions button{font-size:12px;padding:5px 1px 10px}kbd{display:none}#note{display:grid;gap:10px}#strip{grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}#masters,#reels{grid-template-columns:1fr}.refs{grid-template-columns:repeat(3,1fr)}.divider:after{font-size:14px;width:22px;height:22px}.glass{aspect-ratio:1.5}}
 </style>
@@ -92,21 +102,38 @@ footer{margin-top:25px;flex-wrap:wrap;gap:15px;color:var(--dim);font-size:13px}
 <div class="versions">
 <button><kbd>1</kbd>Previous Astra</button><button><kbd>2</kbd>Helium Attempt</button><button><kbd>3</kbd>★ New Astra 6.3 Synthesis</button>
 </div>
-<div id="note"><p id="caption"></p><div id="files" class="mono"></div></div>
+<div id="note"><p id="caption"></p><div id="files" class="mono"><button id="reference" hidden></button><span id="originals"></span></div></div>
 <div id="strip" aria-label="Shots in this study"></div>
 <aside><span class="mono" id="tech"></span><span>Drag a divider or use 1–3 to isolate a frame. Press 0 to reset and L for matched crops.</span></aside>
 <section id="motion"><h2>Motion &amp; sound</h2><div id="reels"></div></section>
 <section><h2>Hand-over</h2><aside>Crystal shell · 48 kHz stereo · 18 seconds · FM latch strikes disabled. Switch mixes to keep your place.</aside><div id="masters"></div></section>
 <section><h2>Reference frames</h2><div class="refs"></div><footer></footer></section>
 </main>
+<dialog id="compare" aria-labelledby="comparisonTitle">
+<div class="row"><h2 id="comparisonTitle">Reference</h2><button autofocus onclick="this.closest('dialog').close()">Close ×</button></div>
+<div class="frames"></div>
+</dialog>
 <script>
-const {groups,plates,movies,audio,refs,alternates} = /* STUDY */
+const {groups,plates,movies,audio,refs,alternates,title,versions,leads} = /* STUDY */
 const $ = q=>document.querySelector(q), all = q=>Array.from(document.querySelectorAll(q))
 const stage = $('#stage'), photos = all('#stage img'), lines = all('.divider'), choices = all('.versions button')
+if (title) {
+  document.title='Serenity · '+title
+  $('.brand small').textContent=title
+  versions.forEach((name,i)=>{
+    choices[i].lastChild.textContent=name
+    photos[i].alt=name
+  })
+}
+if (!audio.length) {
+  $('#masters').closest('section').hidden=true
+  $('#motion h2').textContent='Motion'
+  $('nav a').textContent='Motion ↓'
+}
 const buttons = groups.map((g,i)=>{
   const b=document.createElement('button')
   b.textContent=g
-  b.onclick=()=>load(plates.findIndex(p=>p.group===g))
+  b.onclick=()=>load(plates.findIndex(p=>leads?p.id===leads[g]:p.group===g))
   $('nav').insertBefore(b,$('nav a'))
   return b
 })
@@ -154,8 +181,13 @@ function load(i,keepHash=false){
   $('.count').textContent=String(index+1).padStart(2,'0')+' / '+plates.length
   $('h1').textContent=p.label
   $('#caption').textContent=p.note
-  $('#tech').textContent='1200 × 520'+(p.group==='Cinema'?' · Adaptive 16–48 spp · 8 bounces · Enamel clearcoat':'')
-  $('#files').innerHTML='PNG '+p.paths.map((src,i)=>'<a href="'+src+'" target="_blank">'+['A','B','C'][i]+' ↗</a>').join('')
+  $('#tech').textContent=(p.size||'1200 × 520')+(p.group==='Cinema'?' · Adaptive 16–48 spp · 8 bounces · Enamel clearcoat':'')
+  $('#originals').innerHTML='PNG '+p.paths.map((src,i)=>'<a href="'+src+'" target="_blank">'+['A','B','C'][i]+' ↗</a>').join(' ')
+  $('#reference').hidden=!p.ref
+  if (p.ref) {
+    $('#reference').textContent=p.ref+' ↗'
+    $('#reference').onclick=()=>compare(refs.find(r=>r[0]===p.ref),p)
+  }
   photos.forEach((img,j)=>{img.src=p.paths[j];all('.glass img')[j].src=p.paths[j]})
   $('#strip').replaceChildren()
   plates.forEach((s,j)=>{
@@ -166,6 +198,7 @@ function load(i,keepHash=false){
     b.onclick=()=>load(j)
     $('#strip').append(b)
   })
+  $('#strip').style.setProperty('--takes',$('#strip').childElementCount)
   draw();crop()
 }
 function move(i,x){
@@ -206,7 +239,7 @@ $('#prev').onclick=()=>load(index-1)
 $('#next').onclick=()=>load(index+1)
 window.onresize=crop
 window.onkeydown=e=>{
-  if (e.metaKey||e.ctrlKey||e.altKey||/AUDIO|VIDEO/.test(e.target.tagName)) return
+  if ($('#compare').open||e.metaKey||e.ctrlKey||e.altKey||/AUDIO|VIDEO/.test(e.target.tagName)) return
   if (e.key==='ArrowLeft') load(index-1)
   if (e.key==='ArrowRight') load(index+1)
   if (e.key==='0') setMode('curtain')
@@ -215,7 +248,10 @@ window.onkeydown=e=>{
 }
 const link=([label,url])=>'<a href="'+url+'" target="_blank">'+label+' ↗</a>'
 function media(rows,kind,target){
-  $(target).innerHTML=rows.map(([name,url,info])=>'<figure><'+kind+' controls playsinline preload="metadata" src="'+url+'"></'+kind+'><figcaption>'+link([name,url])+'<span class="mono">'+(info||'')+'</span></figcaption></figure>').join('')
+  $(target).innerHTML=rows.map(([name,url,info,poster])=>{
+    const cover=poster?' poster="'+poster+'"':''
+    return '<figure><'+kind+' controls playsinline preload="metadata" src="'+url+'"'+cover+'></'+kind+'><figcaption>'+link([name,url])+'<span class="mono">'+(info||'')+'</span></figcaption></figure>'
+  }).join('')
 }
 media(movies,'video','#reels')
 media(audio,'audio','#masters')
@@ -227,7 +263,20 @@ for (const player of all('audio,video')) player.onplay=()=>{
   }
   playing=player
 }
-$('.refs').innerHTML=refs.map(([name,url])=>'<a href="'+url+'" target="_blank"><img loading="lazy" src="'+url+'" alt="">'+name+' ↗</a>').join('')
+function compare([name,url,id],p=plates.find(s=>s.id===id)){
+  $('#comparisonTitle').textContent=p.label
+  $('#compare .frames').innerHTML=[[name,url],[versions[2],p.paths[2]]].map(([label,src])=>
+    '<figure><img src="'+src+'" alt="'+label+'"><figcaption>'+link([label,src])+'</figcaption></figure>').join('')
+  $('#compare').showModal()
+}
+for (const item of refs) {
+  const [name,url,id]=item
+  const el=document.createElement(id?'button':'a')
+  if (id) el.onclick=()=>compare(item)
+  else {el.href=url;el.target='_blank'}
+  el.innerHTML='<img loading="lazy" src="'+url+'" alt="">'+name+' ↗'
+  $('.refs').append(el)
+}
 $('footer').innerHTML=alternates.map(link).join('')
 const fromHash=()=>plates.findIndex(p=>p.id===location.hash.slice(1))
 window.onhashchange=()=>{if(fromHash()>=0 && fromHash()!==index) load(fromHash())}

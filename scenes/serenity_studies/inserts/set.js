@@ -1,5 +1,6 @@
-// The insert set uses the hull's axes. Wash sits at +X (left in the aft
-// camera). The two decks step down into the passage between the stations.
+// Looking forward from the aisle, -X is Wash's station on screen right.
+// Keep the fitted hardware and animation in hull coordinates. Move the
+// cabin datum instead, so no camera-dependent remap is needed at the grip.
 const {PI,sin,cos,round}=Math, tau=2*PI, sides=[-1,1]
 const steel=[103,113,121,152], chrome=[176,170,154,127], dark=[33,43,52,153]
 const navy=[46,64,86,151], blue=[65,86,111,151], ink=[27,42,59,151]
@@ -18,19 +19,20 @@ const keep=[
   [[-.09401,.342,1.9399],[-.02399,.3895,2.0071]]
 ]
 const seats={boxes:[keep[0]],codes:[126]} // The old rubber shelf coincides with the new pad.
-const proportions={wide:{top:617,throat:64},tall:{top:657,throat:68},watch:{top:617,throat:64}}
+const proportions={wide:{top:617,throat:64},tall:{top:657,throat:68},watch:{top:610}}
 
 // Stations, sheet profiles and turned parts below are in thousandths of
 // a hull unit. Convert at the mesh boundary, including socket stand-offs.
 const scaled=p=>p.map(x=>x*.001)
-function shop(h) {
+function shop(h,dx=0) {
+  const point=([x,y,z])=>scaled([x+dx,y,z])
   return {
-    grid:(n,m,at,paint,wrap)=>h.grid(n,m,(u,v)=>scaled(at(u,v)),paint,wrap),
-    box:(x,y,z,w,t,l,m)=>h.box(x*.001,y*.001,z*.001,w*.001,t*.001,l*.001,m),
-    beam:(a,b,w,t,m)=>h.beam(scaled(a),scaled(b),w*.001,t*.001,m),
-    pipe:(path,r,m,axis,n=7)=>h.pipe(path.map(scaled),r*.001,m,axis,n),
-    plate:(at,m,t)=>h.plate((u,v,d)=>scaled(at(u,v,d*1000)),m,t*.001),
-    socket:(at,r)=>h.socket((u,v,d)=>scaled(at(u*1000,v*1000,d*1000)),r*.001)
+    grid:(n,m,at,paint,wrap)=>h.grid(n,m,(u,v)=>point(at(u,v)),paint,wrap),
+    box:(x,y,z,w,t,l,m)=>h.box((x+dx)*.001,y*.001,z*.001,w*.001,t*.001,l*.001,m),
+    beam:(a,b,w,t,m)=>h.beam(point(a),point(b),w*.001,t*.001,m),
+    pipe:(path,r,m,axis,n=7)=>h.pipe(path.map(point),r*.001,m,axis,n),
+    plate:(at,m,t)=>h.plate((u,v,d)=>point(at(u,v,d*1000)),m,t*.001),
+    socket:(at,r)=>h.socket((u,v,d)=>point(at(u*1000,v*1000,d*1000)),r*.001)
   }
 }
 const mix=(a,b,t)=>a.map((x,i)=>x+(b[i]-x)*t)
@@ -101,11 +103,11 @@ function stanchion(h,a,b,w) {
 
 // The vacuum tubes bulge through stepped rubber masks. A clevis takes
 // the load at the top and the harness returns through the back of the box.
-function monitor(h,s,top) {
+function monitor(h,s,top,x0=164,z0=1994) {
   const y=top-62
-  const face=(x,v,d)=>[s*164-x,y+v-.18*d,1994-.18*v-d+.16*s*x]
-  h.beam(face(0,18,-14),[s*151,top,2012],15,17,dark)
-  for(const f of sides)h.beam(face(f*29,15,-7),[s*164-f*27,top-4,2014],4,6,steel)
+  const face=(x,v,d)=>[s*x0-x,y+v-.18*d,z0-.18*v-d+.16*s*x]
+  h.beam(face(0,18,-14),[s*(x0-13),top,z0+18],15,17,dark)
+  for(const f of sides)h.beam(face(f*29,15,-7),[s*x0-f*27,top-4,z0+20],4,6,steel)
   pressing(h,[[32,20,-32],[38,24,-19],[38,24,0],[36.5,22.5,2]].map(([w,t,d])=>
     corners(w,t,4).map(([x,v])=>face(x,v,d))),ink)
   h.plate((u,v,d)=>face(35*u,21*v,2+d),dark,1.4)
@@ -115,7 +117,7 @@ function monitor(h,s,top) {
     h.beam(face(-31,f*18.5,3.1),face(31,f*18.5,3.1),2,2,steel)
     for(let i=-2;i<=2;i++)h.grid(1,1,(u,v)=>face(f*31+3*(u-.5),5*i+1.1*v,3.6),i===-2?(f===s?amber:green):rubber)
   }
-  h.pipe([face(31,9,-16),face(45,14,-24),face(47,30,-28),[s*124,top,2025]],2,rubber,forward)
+  h.pipe([face(31,9,-16),face(45,14,-24),face(47,30,-28),[s*(x0-40),top,z0+31]],2,rubber,forward)
 }
 
 const wallX=327, aft=1410
@@ -320,7 +322,7 @@ function station(h,s,watch) {
   for(const f of sides)h.pipe(path(11,t=>[s*(107+78*t),348-39*sin(t*PI)+f*5,1970+18*sin(PI*t)+9*f]),2,f>0?rubber:loom,up)
 }
 
-function instruments(h) {
+function instruments(h,pilot=false) {
   // A pair of narrow cantilevered housings either side of the breaker rail.
   // The screens slope up to the step on which the toys actually stand.
   for(const s of sides) {
@@ -331,15 +333,18 @@ function instruments(h) {
     // Recessed service light behind the lower lip of each scope.
     h.box(49*s,342,1951,35,4,6,rubber)
     h.box(49*s,340,1951,30,1,3,[75,113,126,0,3])
-    h.beam([s*51,347,1974],[s*137,346,1962],17,12,ink)
-    h.beam([s*65,346,1970],[s*109,307,1983],8,8,blue)
+    // The shelf's inboard web used to reach the next desk. Terminate
+    // both struts on the inner pedestal, clear of the case lids.
+    const inner=pilot && s>0
+    h.beam([s*51,347,1974],[s*(inner?77:137),346,1962],17,12,ink)
+    h.beam([s*65,346,1970],[s*(inner?85:109),307,1983],8,8,blue)
     h.beam([s*81,351,1970],[s*81,369,2029],35,24,dark)
     const ledge=(x,z,d)=>[s*(54+x),390+d,2043+z]
     pressing(h,[[42,36,-37],[54,39,-14],[54,39,-3],[53,38,-1]].map(([w,l,d])=>
       corners(w,l,6).map(([x,z])=>ledge(x,z,d))),navy)
     h.plate((u,v,d)=>ledge(52*u,37*v,-1+d),rubber,1)
     h.beam(ledge(-48,37,0),ledge(48,37,0),4,4,dark)
-    h.beam([s*52,371,2065],[s*153,353,2084],16,17,ink)
+    h.beam([s*52,371,2065],[s*(inner?90:153),353,2084],16,17,ink)
   }
   // The switch rail is suspended above the equipment bay. Its aft end
   // and underside are both visible from the aisle.
@@ -372,18 +377,19 @@ function instruments(h) {
   }
 }
 
-function deck(h) {
+function deck(h,width=327) {
   function tread(x,y,z,width) {
     for(const f of sides)h.grid(1,1,(u,v)=>[x+width*(u-.5),y-v*6,z+3*f],dark)
     h.grid(1,1,(u,v)=>[x+width*(u-.5),y,z+6*(v-.5)],dark)
   }
-  h.box(0,230,1770,660,10,720,ink)
+  h.box(0,230,1770,2*width+6,10,720,ink)
   for(const s of sides) {
-    h.box(196*s,246,1767,262,22,714,ink)
+    const x=s*(width+65)/2
+    h.box(x,246,1767,width-65,22,714,ink)
     h.beam([66*s,253,aft],[66*s,253,2124],8,28,navy)
     h.beam([64*s,267,aft],[64*s,267,2124],5,3,steel)
-    for(let i=16;i<66;i++)tread(s*196,268,1415+10*i,262)
-    for(let i=0;i<5;i++)h.beam([s*(73+55*i),267,aft],[s*(73+55*i),267,2106],3,2,steel)
+    for(let i=16;i<66;i++)tread(x,268,1415+10*i,width-65)
+    for(let i=0;i<(width-73)/55;i++)h.beam([s*(73+55*i),267,aft],[s*(73+55*i),267,2106],3,2,steel)
     for(let i=0;i<5;i++){
       const z=1731+i*48
       h.box(s*61,250,z,2,9,30,rubber)
@@ -534,15 +540,185 @@ function pilotChair(h,cx,z0) {
   box(...at(0,337,-13),9,2,2,brass)
 }
 
+// The old shelf is the instrument cluster of a single station. This keeps
+// the hull's keyed miniatures, switch legends, grip axis and ghost in register.
+const centre=172, sideWall=476
+
+// 小心碰头, stencilled on the rolled brow. Narrow gaps between the strokes
+// survive a glancing view better than filled squares.
+function mindYourHead(h,at) {
+  const glyphs=[
+    [[5,0,5,10,3,9],[2,3,0,7],[8,3,10,7]],
+    [[1,4,0,8],[3,3,3,9,7,9,8,7],[4,0,6,3],[8,3,10,6]],
+    [[0,2,4,2],[2,2,0,6],[1,5,3,5,3,9,1,9,1,5],[5,0,6,2],[9,0,8,2],[4,3,10,3],[6,3,6,9],[8,3,8,9],[4,5,5,7],[10,5,9,7],[4,9,10,9]],
+    [[2,1,4,3],[1,3,3,5],[6,0,6,4,5,7,1,10],[0,6,10,6],[6,7,10,10]]
+  ]
+  for(const [i,glyph] of glyphs.entries())for(const a of glyph)for(let k=0;k<a.length-2;k+=2) {
+    const x=a[k],y=a[k+1],dx=a[k+2]-x,dy=a[k+3]-y
+    const d=.51/Math.hypot(dx,dy)
+    h.grid(1,1,(u,v)=>at((i*13+x+dx*u-dy*d*(2*v-1))*1.22,6-1.22*(y+dy*u+dx*d*(2*v-1))),loom)
+  }
+}
+
+// Two raked lights share a single deep, fluted stem. The bottom outside
+// corners sit in flared sills. Outboard of each corner the glass turns
+// back past the pilot's shoulder towards the aft pressure frame.
+function nose(h,top) {
+  const keel=[0,383,2268],head=[0,top,2064]
+  stanchion(h,keel,head,76)
+  // The V projects beyond the old rectangular deck. Close the strip
+  // under the nose before fitting the low cable chase behind the cases.
+  h.box(0,229,2190,556,10,176,ink)
+  for(const s of sides){
+    h.beam([s*70,248,2010],[s*70,248,2140],8,20,blue)
+    h.box(s*112,302,2104,92,112,93,ink)
+    for(let k=0;k<6;k++)h.box(s*112,304+7*k,2056,73,3,3,dark)
+  }
+  const hatch=(x,y,d)=>[x,305+y,2177-d]
+  h.plate((u,v,d)=>hatch(90*u,59*v,d),navy,7)
+  h.plate((u,v,d)=>hatch(82*u,52*v,7+d),ink,3)
+  for(let i=0;i<7;i++)
+    h.grid(1,1,(u,v)=>hatch(112*u-56,9+5.3*i+3*v,10+2*v),dark)
+  for(const f of sides){
+    h.beam(hatch(f*76,-43,12),hatch(f*76,43,12),4,7,steel)
+    h.pipe([hatch(f*69,43,13),hatch(f*69,34,20),hatch(f*66,19,22),hatch(f*58,8,24),hatch(f*43,3,25),hatch(f*36,-4,25),hatch(f*36,-57,25)],3,rubber,across)
+  }
+  for(const s of sides){
+    const rail=(t,dx,dz)=>{
+      const [,y,z]=mix(keel,head,t)
+      return [s*(35+dx),y,z-dz]
+    }
+    h.pipe([rail(0,0,15),rail(1,0,15)],3.4,rubber,across)
+    h.pipe([rail(0,4,16),rail(1,4,16)],1.3,chrome,across)
+    for(const t of [.16,.46,.86])h.beam(rail(t,-4,19),rail(t,6,19),3,5,steel)
+    const base=[keel,[s*266,353,2175],[s*sideWall,459,1862]]
+    const roof=[head,[s*402,576,1910],[s*sideWall,555,1785]]
+    for(const j of [0,1]){
+      const sill=u=>mix(base[j],base[j+1],u)
+      const crown=u=>mix(roof[j],roof[j+1],u)
+      h.grid(1,1,(u,v)=>v?crown(u):sill(u),quartz)
+      h.grid(1,1,(u,v)=>{const [x,y,z]=sill(u);return [x,231+(y-231)*v,z]},ink)
+      h.grid(1,1,(u,v)=>{const [x,y,z]=crown(u);return [x,y+(top+26-y)*v,z]},navy)
+      h.beam(sill(0),sill(1),37,26,blue)
+      h.beam(crown(0),crown(1),33,29,navy)
+      for(const [y,z,r,m] of [[13,-9,3,rubber],[12,-16,1.8,steel],[-9,-17,3,dark]])
+        h.pipe([sill(0),sill(1)].map(([x,b,c])=>[x,b+y,c+z]),r,m,up)
+      stanchion(h,base[j+1],roof[j+1],j?23:29)
+    }
+    h.grid(1,1,(u,v)=>[s*sideWall,230+v*229,aft+u*(1862-aft)],ink)
+    h.grid(1,1,(u,v)=>[s*sideWall,459+96*v,aft+u*(1862-aft-77*v)],navy)
+    h.grid(1,1,(u,v)=>[s*sideWall,555+81*v,aft+u*(1785-aft)],ink)
+    for(const z of [1560,1698,1780]){
+      h.beam([s*465,257,z],[s*465,566,z],20,21,navy)
+      h.beam([s*465,538,z],[s*320,624,z],19,19,blue)
+    }
+    for(let i=0;i<4;i++) {
+      const y=478+i*10
+      h.pipe([[s*451,y,aft],[s*451,y,1743],[s*449,y+9,1763],[s*430,y+24,1800],[s*388,571,1861]],i===1?4:3,[copper,dark,brass,rubber][i],up,9)
+    }
+    // A folded fascia stands forward of the header. End bolts clamp
+    // through the lid. The chrome bar below is a separate round section.
+    const brow=(x,y,d)=>[s*x,top-.085*x+y,2020-.383*x-d]
+    h.beam(brow(0,0,0),brow(411,0,0),39,39,blue)
+    for(const y of [-17,16])h.beam(brow(0,y,22),brow(411,y,22),4,4,navy)
+    for(let j=0;j<8;j++)h.socket((u,v,d)=>brow(18+j*52+u,11+v,21.5+d),2.4)
+    h.pipe([[49,-10,22],[49,-18,31],[51,-23,36],[55,-26,38],[140,-26,38],[145,-24,36],[148,-19,32],[148,-10,22]]
+      .map(p=>brow(...p)),2.25,chrome,up,10)
+    if(s<0)mindYourHead(h,(x,y)=>brow(65+x,y,22))
+    else tag(h,(x,y,d)=>brow(103+x,y,22+d),24,9)
+    for(const x of (s<0?[190,269]:[240]))monitor(h,s,top+13-.075*x,x,1989-.383*x)
+  }
+  h.grid(1,1,(u,v)=>[sideWall*(2*u-1),top+25,aft+v*(2070-aft)],ink)
+  for(let i=0;i<17;i++){
+    const z=1610+21*i
+    h.beam([-410,top+19,z],[410,top+19,z],9,10,dark)
+  }
+  const lead=t=>[-347+3.4*cos(22*PI*t),top-45-67*t,1844+3.4*sin(22*PI*t)]
+  h.pipe(path(66,lead),1,rubber,up,5)
+  h.beam(lead(0),[-347,top-30,1878],9,10,dark)
+  h.beam(lead(1),[-356,top-131,1847],10,10,dark)
+  for(let j=0;j<4;j++)h.box(-355,top-125-j*2,1840,8,.9,1.5,steel)
+}
+
+// Pedestal takes the cantilever at the inboard bend. Its aft return
+// projects alongside the seat, leaving the central 128 clear to the deck.
+function returnDesk(h,s) {
+  const side=(x,y,z)=>[s*(x-.092*z),y,1922+z]
+  const outline=(w,l,y)=>corners(w,l,11).map(([x,z])=>side(116+x,y+(y<300?0:.09*x+.158*z),z))
+  pressing(h,[outline(38,92,268),outline(43,100,282),outline(43,100,357),outline(40,97,363)],blue)
+  const panel=(x,y,d)=>side(116+x,305+y+.09*x,-100-d)
+  h.plate((u,v,d)=>panel(30*u,31*v,d),navy,3)
+  h.plate((u,v,d)=>panel(27*u,28*v,3+d),ink,1.4)
+  for(let j=0;j<8;j++)h.beam(panel(-19,-23+4.3*j,5),panel(19,-23+4.3*j,5),2,2.6,dark)
+  for(const f of sides)for(const g of sides)h.socket((u,v,d)=>panel(f*25+u,g*24+v,4.5+d),1.55)
+  tag(h,(x,y,d)=>panel(x,17+y,4.6+d),15,6)
+  const flank=(z,y,d)=>side(73-d,316+y+.158*z,z)
+  h.plate((u,v,d)=>flank(78*u,32*v,d),navy,2)
+  for(const j of [-68,-23,23,68])for(const f of sides)
+    h.socket((u,v,d)=>flank(j+u,25*f+v,2+d),1.9)
+  h.pipe(path(14,t=>flank(-56+99*t,11-34*sin(PI*t),6+7*sin(PI*t))),2.5,rubber,across)
+  for(const t of [-56,43])h.beam(flank(t,11,1),flank(t,11,8),8,7,steel)
+  const wing=(x,z,d)=>side(116+x,363+.09*x+.158*z+d,z)
+  h.plate((u,v,d)=>wing(35*u,-48+43*v,d),navy,1.7)
+  h.plate((u,v,d)=>wing(30*u,-48+39*v,1.8+d),ink,1.4)
+  for(const x of [-31,31])h.beam(wing(x,-83,4),wing(x,-17,4),2,2,steel)
+  for(let j=0;j<3;j++)for(let i=0;i<4;i++){
+    const x=-19.5+i*13,z=-73+j*19
+    h.plate((u,v,d)=>wing(x+5.5*u,z+7*v,3.2+d),rubber,1.3)
+    h.plate((u,v,d)=>wing(x+4.3*u,z+5.7*v,5+d+v),blue,2.5)
+    h.grid(1,1,(u,v)=>wing(x+6*(u-.5),z+3+v*1.8,8.4),[dark,amber,dark,red,green][(j*4+i+3+s)%5])
+  }
+  h.pipe([wing(-29,-11,0),wing(-29,-11,12),wing(26,-11,12),wing(26,-11,0)],1.8,steel,forward)
+}
+
+// A broad port chart table with a canted double scope, a keyboard and
+// outboard compass. The starboard counterpart is the fitted ship hardware.
+function navigator(h) {
+  const top=(x,z,d)=>[x,363+.26*(z-1950)+.05*(x-171)+d,z]
+  const rim=(w,l,d)=>corners(w,l,18).map(([x,z])=>top(176+x,1984+z,d))
+  pressing(h,[rim(93,55,-37),rim(107,67,-27),rim(107,67,-5),rim(104,64,0)],blue)
+  const scope=(x,z,d)=>top(156+x,1993+z,d)
+  h.plate((u,v,d)=>scope(67*u,31*v,d),dark,3)
+  for(const s of sides){
+    const x=s*31
+    h.plate((u,v,d)=>scope(x+29*u,24*v,3+d),navy,4)
+    h.plate((u,v,d)=>scope(x+26*u,21*v,7+d),rubber,2)
+    h.grid(10,6,(u,v)=>scope(x-45*(u-.5),35*(v-.5),9+1.5*sin(PI*u)*sin(PI*v)),[35,137,148,148,3])
+    for(const f of sides)h.socket((u,v,d)=>scope(x+26*f+u,20+v,7+d),1.6)
+  }
+  for(let j=0;j<2;j++)for(let i=0;i<11;i++){
+    const x=106+10*i,z=1932+j*11
+    h.box(...top(x,z,1),9,2,9,dark)
+    h.box(...top(x,z,3),8,3,8,[bone,blue,blue,navy,navy,oxide][(i+j*3)%6])
+  }
+  for(const [r,k,d,m] of [[22,20,2,steel],[20,17,4,rubber],[17,13,5,brass],[13,.1,5,dark]])
+    h.grid(24,1,(u,v)=>top(244+(r+(k-r)*v)*cos(tau*u),1977+(r+(k-r)*v)*sin(tau*u),d+v),m,true)
+  h.beam(top(238,1968,7),top(250,1986,7),5,4,chrome)
+  h.beam(top(88,2039,1),top(253,2039,1),5,5,navy)
+}
+
 function cockpitSet(mesh,name='wide') {
   const p=proportions[name]
   if(!p)throw Error('Unknown cockpit proportions '+name)
+  if(name==='watch'){
+    const h=shop(mesh,centre)
+    nose(h,p.top)
+    deck(h,sideWall)
+    navigator(h)
+    instruments(shop(mesh),true)
+    for(const s of sides){
+      station(shop(mesh,centre+s*170),s,true)
+      returnDesk(h,s)
+      pilotChair(h,s*244,s>0?1815:1803)
+    }
+    return
+  }
   const h=shop(mesh)
   windscreen(h,p)
   deck(h)
   instruments(h)
   for(const s of sides){
-    station(h,s,name==='watch')
+    station(h,s,false)
     pilotChair(h,s*148,s>0?1826:1808)
   }
 }

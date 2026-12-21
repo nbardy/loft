@@ -134,8 +134,15 @@ module.exports={
   ]
 }
 
-// Keep the cut and its original 34-row cockpit available. This take uses
-// the same keys and beat sheet with continuous acceleration into the grip.
+// Keep the cut on its old set. The watch starts just to starboard of
+// the new aisle and comes in over the inboard rail of Wash's console.
+// Three keys keep both velocity and acceleration continuous at the grip.
 const cockpit=module.exports.shots.find(s=>s.name==='cockpit')
+const key=(i,eye,target,lens)=>({...cockpit.keys[i],eye,target,lens})
 module.exports.watch={...cockpit,name:'watch',set:'watch',clamped:true,
-  sky:{...cockpit.sky,planet:'iss-night-astra2'}}
+  keys:[
+    key(0,[.079,.488,1.451],[.153,.410,2.065],.852),
+    key(1,[.068,.532,1.735],[.001,.438,2.026],.854),
+    key(2,[.048,.519,1.831],[-.011,.428,2.031],.877)
+  ],
+  sky:{...cockpit.sky,planet:'iss-night-sunglint',pitch:.351}}

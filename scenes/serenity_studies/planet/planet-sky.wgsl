@@ -9,7 +9,7 @@
 // all earlier studies and the orthographic chart exactly as authored.
 fn orbitalPortrait() {
     let axes = psOrbitFrame();
-    let giant = planetVariant==37u || planetVariant==42u;
+    let giant = planetVariant==37u || planetVariant==42u || planetVariant==44u;
     let radius = select(6371./6791.,1./4.15,giant);
     planetCos = sqrt(1.-radius*radius);
     var pitch = acos(radius)+.165;
@@ -18,8 +18,10 @@ fn orbitalPortrait() {
     switch planetVariant {
         // A long lens resolves the molecular and aerosol layers at sunset.
         case 36u: { pitch=acos(radius)-.001; bank=.154; halfHeight=.054; }
-        case 37u,42u: { pitch=1.57; bank=-.009; halfHeight=.205; }
+        case 37u,42u,44u: { pitch=1.57; bank=-.009; halfHeight=.205; }
         case 38u,41u: { pitch=acos(radius)+.246; bank=.18; }
+        // Include both the oxygen chord and the foreground watershed.
+        case 43u: { pitch=acos(radius)+.219; bank=.127; halfHeight=.355; }
         default: {}
     }
     let side = -axes[0];
@@ -41,7 +43,7 @@ fn orbitalPortrait() {
     // The derivative of a jittered ray over a quad has a different support
     // from a single stratum. Compute the pixel cone before splitting the rays.
     let pixel=.39*length(fwidth(ray));
-    psResolveTops = portrait && planetVariant>=40u && planetVariant<=42u;
+    psResolveTops = portrait && planetVariant>=40u && planetVariant<=44u;
     let count=select(1u,4u,psResolveTops);
     var sky=vec3f(0.);
     for (var i=0u; i<count; i++) {

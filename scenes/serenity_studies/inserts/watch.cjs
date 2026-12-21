@@ -1,15 +1,56 @@
-// Same lens and clock for the bridge lighting study and the sky-only control.
+// Establish the set, inspect the aisle, then follow Wash’s controls.
 // The wide holds the opening camera on the grip, as in planet/gallery.cjs.
-const {watch,shots}=require('./shots.js')
+const {watch}=require('./shots.js')
 const wide=watch.keys[0]
 const grip={...wide,eye:[.046,.481,1.83],target:[-.027,.447,2.043],lens:.564,roll:.013,aperture:.014}
-const original=shots.find(s=>s.name==='cockpit')
+const oblique={...wide,eye:[.049,.547,1.637],target:[.218,.398,1.972],lens:1.19,roll:.016}
+const planet={...wide,eye:[.124,.498,1.770],target:[.157,.458,2.078],lens:.693,roll:0}
 module.exports=[
   {name:'wide',frame:84,camera:wide},
+  {name:'oblique',frame:84,camera:oblique},
   {name:'shoulder',frame:84},
   {name:'beat44',frame:44},
   {name:'beat84',frame:84,camera:grip},
   {name:'beat124',frame:124}
 ].map(s=>({...s,name:'bridge-'+s.name,shot:'cockpit',patch:watch}))
-module.exports.push({name:'cockpit-wide-planet',frame:84,camera:wide,shot:'cockpit',
-  patch:{...original,sky:watch.sky}})
+module.exports.push({name:'cockpit-wide-planet',frame:84,camera:planet,shot:'cockpit',
+  patch:watch})
+
+// Run directly to produce the review plates and the silent H.264 master.
+// Keep the movie on the same cached frame jobs as its three moving proofs.
+if(require.main===module){
+  const fs=require('node:fs'),path=require('node:path'),home=require('node:os').homedir()
+  const {execFileSync}=require('node:child_process')
+  const out=path.resolve(process.env.ASTRA_OUT||path.join(home,'git/loft/out/serenity-studies/astra-v3'))
+  const work=path.join(out,'work/bridge')
+  const run=(...args)=>execFileSync(path.join(home,'.local/bin/agent-build'),args,{stdio:'inherit'})
+  process.env.LOFT=path.join(home,'git/loft/target/lab/loft')
+  process.env.INSERTS_OUT=work
+  process.env.INSERTS_TABLES=path.join(work,'tables')
+  const m=require('./inserts.cjs')
+  m.sourceHash.value=m.sourceHash()
+  const movie=m.shotJobs(watch)
+  const plates=module.exports.map(({frame,camera,name})=>{
+    const job=camera?m.job(m.frameRows(watch,frame,camera),m.frameTime(watch,frame),
+      m.plan.size,m.graphOf(watch).file,0,m.extraSpec(watch)):movie[frame]
+    return {name,job}
+  })
+  fs.mkdirSync(path.join(out,'stills'),{recursive:true})
+  function render(jobs){
+    const pending=jobs.filter(j=>!fs.existsSync(j.png))
+    for(let i=0;i<pending.length;i+=42){
+      const manifest=path.join(work,'batch-'+process.pid+'.json')
+      fs.writeFileSync(manifest,JSON.stringify(pending.slice(i,i+42)))
+      run('--gpu-share','--cpu-cores','2','--mem','1','--max-wait','90',
+          process.execPath,require.resolve('./inserts.cjs'),'batch',manifest)
+    }
+  }
+  render(plates.map(p=>p.job))
+  for(const {name,job} of plates)fs.copyFileSync(job.png,path.join(out,'stills',name+'-v3.png'))
+  render(movie)
+  const list=path.join(work,'frames.ffconcat')
+  fs.writeFileSync(list,movie.map(j=>'file .cache/'+path.basename(j.png)).join('\n')+'\n')
+  run('--light','--cpu-cores','2','--max-wait','90','ffmpeg','-v','error','-y','-r',String(m.plan.fps),
+    '-f','concat','-safe','0','-i',list,'-c:v','libx264','-threads','2','-crf','15',
+    '-pix_fmt','yuv420p','-movflags','+faststart',path.join(out,'cockpit-v3.mp4'))
+}

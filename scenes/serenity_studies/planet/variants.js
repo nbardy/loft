@@ -81,4 +81,8 @@ module.exports=[
     what:'Three marine decks with offset shadows over wind-roughened ocean and shallow reefs.'},
   {id:42,name:'cassini-ringed-astra2',handler:'cassiniOutbreak',
     what:'Laminar belts with an ammonia outbreak, sheared wake and ring umbra.'},
+  {id:43,name:'iss-night-sunglint',handler:'issNightSunglint',
+    what:'The Sunglint shelf, ports and snowfields under a grazing moon with a detached emerald limb.'},
+  {id:44,name:'cassini-ringed-v3',handler:'cassiniRingedV3',
+    what:'The original marbled belts, with stratified ring and storm sampling and a softer cream shoulder.'},
 ]
