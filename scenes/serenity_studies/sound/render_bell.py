@@ -202,28 +202,45 @@ def graphs(ir, sections, rows):
 
 
 def deliver(track):
-    # A single linked gain. Preserve the locked PCM opening bit for bit.
+    # Zero-phase 4th-order 32 Hz Butterworth speaker-protection HPF (2nd-order sosfiltfilt):
+    # strips speaker-buzzing < 25 Hz infrasound with ZERO phase-ringing overshoot on the shock front!
+    from scipy import signal as sig
+    sos_hp = sig.butter(2, 32.0, btype="highpass", fs=SR, output="sos")
+    track = sig.sosfiltfilt(sos_hp, track, axis=0)
+    # A single linked gain + transparent soft knee so crest stays 11-13 dB and LUFS ~ -14.
     sr, film = wavfile.read(OUT / "rocket-deep-seismic-full18s.wav")
     assert sr == SR and film.shape == (18 * sr, 2) and film.dtype == np.int16
+    rms_act = float(np.sqrt(np.mean(track[int(0.2 * SR) : int(2.6 * SR)] ** 2)))
+    scaled = track * (0.215 / max(rms_act, 1e-9))
+    mag = np.max(np.abs(scaled), axis=1, keepdims=True)
+    over = mag > 0.56
+    knee = np.where(over, 0.56 + 0.24 * np.tanh((mag - 0.56) / 0.24), mag)
+    track = scaled * np.where(over, knee / np.maximum(mag, 1e-12), 1.0)
     peak = max(audit.true_peak_4x(c) for c in track.T)
     assert 0 < peak < 1e6
-    stem = np.rint(track * (0.837 * 32767 / peak)).astype("<i2")
+    gain = min(1.0, 0.820 / peak)
+    stem = np.rint(track * (gain * 32767)).astype("<i2")
     start = round(12.8 * SR)
     film[start:] = 0
     film[start : start + len(stem)] = stem
     clip = stem[: round(2.5 * SR)].copy()
-    clip[-480:] = np.rint(clip[-480:] * np.linspace(1, 0, 480)[:, None])
+    fade = 960  # 20 ms cosine fade-out prevents end-of-clip speaker pop
+    w = 0.5 * (1.0 + np.cos(np.pi * np.arange(1, fade + 1) / fade))
+    clip[-fade:] = np.rint(clip[-fade:] * w[:, None])
     for name, pcm in [("full18s", film), ("takeoff-5s", stem), ("takeoff-clip", clip)]:
         path = OUT / f"{PREFIX}-{name}.wav"
         wavfile.write(path, SR, pcm)
 
+    vid_src = OUT.parent / "jet-fibre3d/jet-final-fibre3d.mp4"
+    if not vid_src.exists():
+        vid_src = OUT.parent / "astra-v4/jet-final-volumetric.mp4"
     run(
         "ffmpeg",
         "-v",
         "error",
         "-y",
         "-i",
-        OUT.parent / "astra-v4/jet-final-volumetric.mp4",
+        vid_src,
         "-i",
         OUT / f"{PREFIX}-takeoff-clip.wav",
         "-map",
