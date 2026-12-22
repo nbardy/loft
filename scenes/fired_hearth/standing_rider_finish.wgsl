@@ -190,15 +190,18 @@ fn rideSurface(p:vec3f,rd:vec3f,n:vec3f,l:vec3f,id:f32,pitch:f32,ao:f32,sun:f32)
             col=claspLight(metalChart,n,-rd,l,fp,aged,env,key);
         } else if id==5. && p.y>2.65 {
             let arc=2.2*atan2(abs(deck.z),deck.y+2.42);
-            let uv=vec2f(deck.x-.086*sin(arc*1.34)+.084,arc);
+            // Slip is upward. Pull the moving surface back to its sewn chart.
+            let pad={{FELT_CHART}}(deck,controls().x);
+            let uv=vec2f(deck.x-.086*sin(arc*1.34)+.084,arc+pad.y);
             let twill=fract(vec2f(uv.x+uv.y,uv.x-uv.y)*3.83);
             let welt=min(abs(twill.x-.5),abs(twill.y-.5))*.26;
             let wire=saddleStitch(uv.x,welt-.004,.43*fp);
             let ud=grain3(deck*14.)-.5;
             let age={{LEATHER_CONTROL}}().z;
-            let fromStrap=abs({{GIRTH}}(deck).x);
+            let fromStrap=abs(pad.x);
             let sweat=1.-smoothstep(.09,.265,fromStrap+.034*ud);
-            let fuzz=(grain3(deck*127.)-.5)*(1.-smoothstep(.003,.013,fp));
+            let nap=1.-.42*sweat*saturate(pad.z/.022);
+            let fuzz=(grain3(deck*127.)-.5)*(1.-smoothstep(.003,.013,fp))*nap;
             let dust=smoothstep(2.11,3.15,arc+.37*ud)*(.47+ud+.43*fuzz);
             // Warp and weft are part of the cloth chart, including at
             // a fold. Their broad slubs survive after the yarn disappears.

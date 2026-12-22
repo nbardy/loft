@@ -1,4 +1,5 @@
-use self::colossal_rhino_body::{load_slip}
+use self::colossal_rhino_body::{load_slip,advance}
+use stdlib::motion::springs::{coupled_response}
 use stdlib::sdf::solid::{round_box,round_cone}
 use stdlib::sdf::shape_detail::{strap_pinch_join}
 use stdlib::sdf::sculpt::{fur_lock}
@@ -8,6 +9,9 @@ space Seat
 
 # Local metres, top of the standing platform.
 pub fn mount_origin() -> rgb { [0.68,6.32,0.0] }
+
+# Zero reproduces the previous fitted saddle for matched comparisons.
+param pad_motion: f = 1.0 in 0.0..1.0
 
 # Lock length multiplier, outward rib relief in metres, lever sweep multiplier.
 param pelt_length: f = 1.18 in 0.55..1.55
@@ -25,14 +29,15 @@ fn tree_depth(x: f, z: f) -> f {
 # skin is the distance to the moving hide. y is height above the deck.
 # Use the gap along each rib to compress the felt under the boards.
 # The two straps pinch it down, forcing fullness out on either side.
-fn blanket(x: f, arc: f, cut: v2, skin: f, q: v3, weight: f, slip: f, mounted: bool) -> v3 {
+fn blanket(x: f, arc: f, cut: v2, skin: f, q: v3, weight: f, slip: f, response: v2, mounted: bool) -> v3 {
   let strap = cut.x
   let hem = 3.072 - 0.157 * x * x + 0.051 * sin(4.5 * x) + 0.016 * sin(15.4 * x + weight) - slip
   let deck = 1.0 - select(smoothstep(0.91, 1.38, arc), smoothstep(0.927, 1.57, max(q.z, arc - 0.54)), mounted)
   let depth = select(0.2, tree_depth(q.x, q.z) - 0.007, mounted)
   let gap = skin - (q.y + depth) * max(0.3, cos(arc / 2.2))
   let press = clamp((0.225 - gap) * 4.0, 0.0, 1.0)
-  let seam = min(abs(fract((x + arc) * 3.83) - 0.5), abs(fract((x - arc) * 3.83) - 0.5))
+  let fibre_arc = arc + select(0.0, slip * pad_motion, mounted)
+  let seam = min(abs(fract((x + fibre_arc) * 3.83) - 0.5), abs(fract((x - fibre_arc) * 3.83) - 0.5))
   let welt = 0.016 * smoothstep(0.0, 0.29, seam)
   let crease = strap + 0.051 * sin(4.9 * arc + 3.1 * x + weight)
   let tuck = 1.0 - smoothstep(0.023, 0.147, abs(abs(crease) - 0.211))
@@ -42,14 +47,17 @@ fn blanket(x: f, arc: f, cut: v2, skin: f, q: v3, weight: f, slip: f, mounted: b
   let closure = 1.0 - smoothstep(0.192, 0.356, abs(cut.y))
   let seat = select(0.09, 0.119 + 0.045 * closure, mounted)
   let tension = 1.0 - smoothstep(seat, seat + 0.089, abs(strap))
-  let fullness = (0.039 + 0.025 * weight + 0.016 * press) * tuck
+  # Replace the old instantaneous cosine with the delayed shoulder.
+  let dynamic = select(0.0, pad_motion, mounted)
+  let fullness = (0.039 + 0.025 * mix(weight, 0.5, dynamic) + 0.016 * press) * tuck
   let diagonal = arc + 0.71 * slip + 0.32 * x + 0.128 * sin(4.78 * x + weight) - 1.36
   let buckle = 1.0 - smoothstep(0.025, 0.27, abs(diagonal))
   # Free felt piles up in unequal lips at the trapped edge. The short
   # return crease dies before the long one meets the next girth.
   let flank = arc + slip - 2.13 - 0.29 * x
   let fan = strap + 0.047 * sin(5.1 * flank + 2.7 * x) + 0.036 * flank
-  let ridge = abs(fan) - 0.234 - 0.041 * sin(2.5 * arc + x)
+  # A loaded lip rolls outwards. The shorter return falls away faster.
+  let ridge = abs(fan) - 0.234 - 0.041 * sin(2.5 * arc + x) - 1.4 * response.y
   let lip = 1.0 - smoothstep(0.006, 0.128, abs(ridge))
   let under = 1.0 - smoothstep(0.0, 0.07, abs(ridge - 0.093))
   let bunch = (0.046 * lip - 0.022 * under) * (1.0 - smoothstep(0.09, 0.73, abs(flank)))
@@ -57,7 +65,8 @@ fn blanket(x: f, arc: f, cut: v2, skin: f, q: v3, weight: f, slip: f, mounted: b
   # Spread the displaced felt to either side of each strap.
   let pressed = strap_pinch_join(d_body: -rest, d_strap: abs(strap) - 0.099,
     indent: 0.043m, bulge: 0.024m, band_w: 0.145m)
-  let thickness = mix(-pressed, 0.078, tension)
+  let crest = 1.0 - smoothstep(0.018, 0.162, abs(abs(crease) - 0.241))
+  let thickness = mix(-pressed + response.y * crest, 0.078 - response.x, tension)
   # Transition out of the tree profile before reaching either closure.
   let load = select(deck, deck * (1.0 - closure * smoothstep(0.93, 1.23, q.z)), mounted)
   let fitted = mix(thickness, clamp(gap, 0.016, 0.72), load)
@@ -141,24 +150,53 @@ pub fn punch(band: v2) -> f {
   length([band.x + 0.008, (band.y - slot * 0.094) * 0.75]) - 0.009
 }
 
-# The lining chart is shared between the field and the visible trim.
-fn lining(q: v3, skin: f, phase: f, mounted: bool) -> v4 {
-  let v = [q.y + 2.42, q.z]
-  let arc = 2.2 * atan2(max(0.0001, q.z), v.x)
-  let x = q.x - 0.086 * sin(arc * 1.34) + 0.084
+# Signed change of indentation, displaced shoulder height, loose edge
+# travel and across-band coordinate. Deck and cloth share the same clock.
+fn pad_state(q: v3, phase: f, mounted: bool) -> v4 {
   let cut = band_chart(q, mounted)
-  let weight = 0.5 + 0.5 * cos(12.5663706 * (phase + 0.21) - 0.78)
-  # Vertical travel of the board in onDeck, including the first-order
-  # pitch at this x. Invert the clockwise chart rotation for heave.
-  # A free hem lags the board. Cloth trapped under a girth
-  # travels with the girth. Positive slip is upward, opposite to arc.
   let angle = 12.5663706 * (phase + 0.21)
   let heave = [cos(angle - 0.57), sin(angle - 0.57)] * 0.031
-  let rock = [sin(angle - 0.71), -cos(angle - 0.71)] * (0.029 * q.x)
+  let pitch = [sin(angle - 0.71), -cos(angle - 0.71)] * 0.029
+  let base = heave + pitch * q.x
   let loose = smoothstep(0.114, 0.302, abs(cut.x))
-  let swing = load_slip(base: heave + rock, stiffness: 199.86, damping: 0.41)
-  let slip = select(0.0, loose * swing, mounted)
-  let cloth = blanket(x, arc, cut, skin, q, weight, slip, mounted)
+  let old = loose * load_slip(base: base, stiffness: 199.86, damping: 0.41)
+  if !mounted || pad_motion <= 0.0 { return [0.0, 0.0, select(0.0, old, mounted), cut.x] }
+
+  # Both edges of a band take the same load, including under the roller.
+  # Blend between girths in the empty gap to avoid a field discontinuity.
+  let mid = q.x - 0.14 + 0.115 * (q.y + 2.42)
+  let side = 2.0 * smoothstep(-0.15, 0.15, mid) - 1.0
+  let omega = 12.5663706 * sqrt(1.94 / advance())
+  let pivot = heave + pitch * (0.415 * side - 0.12)
+  let transfer = [cos(angle - 0.78), sin(angle - 0.78)] * (7.0 * side)
+  let force = transfer - pivot * (2.6 * omega * omega)
+  # Around 45 mm preload, U = (850 d^2 + 408 (y - 0.68 d)^2)/2.
+  # Compression d drives the lip y, whose inertia also resists d.
+  let felt = coupled_response(force, omega, [1038.6592, -277.44, 408.0], [33.0, 20.0])
+  # Two hanging sections joined by a spring. The first is driven by
+  # the board in absolute coordinates. Return to the moving deck frame.
+  let drape = coupled_response(base * 490.0, omega, [1050.0, -560.0, 560.0], [14.0, 7.0])
+  let arc = 2.2 * atan2(max(0.0001, abs(q.z)), q.y + 2.42)
+  let travel = mix(drape.x, drape.y, smoothstep(1.49, 2.95, arc)) - base.x
+  # Approach the sewn 70 mm travel limit without a hard velocity change.
+  let limited = travel / sqrt(1.0 + travel * travel / 0.0049)
+  let free_edge = loose * smoothstep(0.91, 1.64, arc) * limited
+  [felt.x * pad_motion, felt.y * pad_motion, mix(old, free_edge, pad_motion), cut.x]
+}
+
+# Preserve the previous stationary weave when comparing with pad_motion=0.
+pub fn felt_chart(q: v3, phase: f) -> v3 {
+  let state = pad_state(q, phase, true)
+  [state.w, state.z * pad_motion, state.x]
+}
+
+# The lining chart is shared between the field and the visible trim.
+fn lining(q: v3, skin: f, phase: f, mounted: bool) -> v4 {
+  let arc = 2.2 * atan2(max(0.0001, q.z), q.y + 2.42)
+  let x = q.x - 0.086 * sin(arc * 1.34) + 0.084
+  let state = pad_state(q, phase, mounted)
+  let weight = 0.5 + 0.5 * cos(12.5663706 * (phase + 0.21) - 0.78)
+  let cloth = blanket(x, arc, band_chart(q, mounted), skin, q, weight, state.z, state.xy, mounted)
   [x, arc, cloth.x, cloth.y]
 }
 
