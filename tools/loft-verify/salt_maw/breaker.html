@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Breaker — Salt Maw</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:0 4vw 60px;max-width:1710px;background:#110f15;color:#f6e6d4;font:17px/1.48 system-ui,sans-serif}nav,header,.line,footer{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:18px}nav,footer,small,.line{font:14px/1.5 ui-monospace,monospace}nav,footer{padding:22px 0;border-bottom:1px solid #524038}a{color:inherit;text-underline-offset:5px}a:hover,small,b{color:#ffaa75}header{margin:26px 0}h1,h2{font:normal clamp(48px,7.5vw,126px)/1 Georgia,serif;letter-spacing:-.055em;margin:0}h2{font-size:clamp(38px,5vw,86px)}p{color:#cfbcad;max-width:52ch;margin:0}video,img{width:100%;display:block}video{background:#08080b}#film{max-height:75vh;aspect-ratio:2}.line{margin:18px 0;color:#e2c6b1}section{margin-top:4rem;border-top:1px solid #524038;padding-top:25px}.stats{display:grid;grid-template-columns:repeat(4,1fr);margin:1.8em 0;gap:16px}.stats span{font:normal clamp(21px,3vw,54px) Georgia,serif;display:block}.pair{display:grid;grid-template-columns:1fr 1fr;gap:1.8em}summary{cursor:pointer;padding:20px 0}footer{margin-top:55px;border-top:1px solid #524038;border-bottom:0}@media(max-width:760px){.stats{grid-template-columns:1fr 1fr}.pair{grid-template-columns:1fr}.line,nav,footer,small{font-size:12px}}
+nav{gap:12px} #comparison video{aspect-ratio:4} details img{max-width:1080px;margin:auto}.pair p{margin-top:18px}
+</style>
+<nav><b>SALT MAW &nbsp; / &nbsp; 08</b><a href="#comparison">Before and after</a><a href="#dust">The two banks</a><a href="#tunnel">Cone studies</a><a href="trail.html">History ↗</a></nav>
+<header><h1>Breaker</h1><p>Fossil &nbsp;·&nbsp; Oasis<br>Follow the first curl over the shoulder. Watch the far bank after the mouth has gone under.</p></header>
+<video controls playsinline preload="metadata" id="film" poster="breaker/breach.webp" src="breaker/Breaker.mp4" aria-label="Breaker, full crossing with dust and stereo sound"></video>
+<div class="line"><span>14 s &nbsp;·&nbsp; 24 fps &nbsp;·&nbsp; Stereo</span><a href="breaker/Breaker.mp4" download>Save film ↓</a><a href="breaker/crossing.json" download="breaker.json">Loft settings ↓</a></div>
+<section id="comparison"><small>01 &nbsp; / &nbsp; SAME CAMERA AND MOTION</small>
+<header><h2>From spray to cloud</h2><p>Keel on the left. Breaker on the right. The same worm travels the same path at 25.2 m/s in both takes.</p></header>
+<video controls playsinline muted loop preload="metadata" poster="breaker/both.webp" src="breaker/both.mp4" aria-label="Synchronized dust comparison"></video>
+<div class="line"><a href="keel.html">Left &nbsp; / &nbsp; Keel ↗</a><a href="breaker/preview.webp">Matched stills ↗</a><a href="breaker/both.mp4" download>Save both ↓</a><span>Right &nbsp; / &nbsp; Breaker</span></div></section>
+<section id="dust"><small>02 &nbsp; / &nbsp; CROSSING</small>
+<header><h2>Two banks, one wake</h2><p>The shoulders drag a skirt of sand into the air. Once the head clears the bank, a slower plume rises from the opening. At reentry the outer edge rolls low over the dune.</p></header>
+<a href="breaker/sand.webp"><img loading="lazy" src="breaker/sand.webp" alt="Eight moments of launch and burial"></a>
+<div class="pair"><p>The airborne shapes follow the worm’s pose, time since contact and wind. Loft estimates the age of a curl from the distance it has traveled, so it can keep moving after the source clears.</p><p>The extra dust is a procedural volume. It receives light and casts shadows within the plume. The coarse grains still use Keel’s flight and landing model. The extra volume does not change the grain count or apply forces to the body.</p></div>
+</section>
+<section id="tunnel"><small>03 &nbsp; / &nbsp; DUST IN MOTION</small>
+<header><h2>The original cone</h2><p>The lower right study combines the long streaks, curling rim and torn pockets. Breaker uses that same field on the worm and at each opening.</p></header>
+<video controls playsinline muted loop preload="none" poster="spindrift/side.webp" src="flow-lab/cones.mp4" aria-label="Original bronze cone wake tests"></video>
+<details><summary>First pass &nbsp; / &nbsp; 21 stills</summary><p>From left to right, the rolling rim, the combined field and the strand study with curl and shear. Each row holds the camera and time fixed. The low spreading impact layer came later.</p><a href="breaker/study.webp"><img loading="lazy" src="breaker/study.webp" alt="Three dust alternatives on the worm at seven times"></a></details>
+</section>
+<footer><a href="wind.html">Dust in Motion</a><a href="sand-research.html#06">Wake research</a><a href="breaker/frames/">Loft frames</a><a href="#film">Back to film ↑</a></footer>
+</html>

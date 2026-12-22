@@ -5,6 +5,8 @@
 @group(1) @binding(2) var<storage,read> DustDensity:array<u32>;
 struct CloudStation { origin:vec4f,axis:vec4f,across:vec4f }
 @group(1) @binding(3) var<storage,read> BurrowSpine:array<CloudStation>;
+struct LeapState { curve:vec4f,socket:vec4f,cut:vec4f,load:vec4f,beat:vec4f,bearing:vec4f,impact:vec4f,sleeve:vec4f }
+@group(1) @binding(4) var<storage,read> Crossing:array<LeapState>;
 {{NOISE}}
 {{DEPOSIT}}
 fn plume()->vec4f {return {{PLUME}}();}
@@ -19,7 +21,8 @@ fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
     let moving=stage.x>.5 && stage.y>0. && stage.z>0. && t>=1. && (t<6.68 || second || breach);
     let source=DustDensity[2u*CLOUD_CELLS+layer];
     let flow={{FLOW}}();
-    let enabled=moving && source>0u && flow.x>=.5 && flow.y>0.;
+    let gains=select(vec2f(0.),{{SHEETS}}(),stage.x>5.5);
+    let enabled=moving && (source>0u || max(gains.x,gains.y)>0.) && flow.x>=.5 && flow.y>0.;
     let weather={{WEATHER}}();
     let age=max(0.,t-select(1.26,7.05,second));
     let time=max(0.,t-select(1.52,7.21,second));
@@ -52,6 +55,17 @@ fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
         AirFrame[6]=vec4f(velocity,0.,0.);
     }else{
         AirFrame[6]=vec4f(0.);
+    }
+    AirFrame[7]=vec4f(gains,weather.xy);
+    if max(gains.x,gains.y)>0. {
+        let flight=Crossing[0];
+        let pose=BurrowSpine[100794];
+        let speed=max(.01,AirFrame[6].x);
+        let tail=pose.origin.w-pose.origin.x;
+        // Retain each portal for the passage of the entire trunk. Start
+        // at the leading lip and shut off only after the trailing plates.
+        AirFrame[8]=vec4f(flight.beat.zw,(pose.origin.w+12.)/speed,tail/speed);
+        AirFrame[9]=vec4f(flight.impact.x,.35,t-flight.beat.x,(tail-flight.curve.w)/speed);
     }
     // Zero pitch is explicit. The volume may still hold last frame's
     // samples after a seek to an empty instant or a stopped impact.
