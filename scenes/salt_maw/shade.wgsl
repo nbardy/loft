@@ -163,7 +163,7 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
     let ripples=.5+.5*sin(19.*p.z+3.8*p.x+8.*grain3(.42*p)+1.5*grain3(1.07*p));
     let bank=.5+.5*grain3(p*.2);
     let lee=smoothstep(.5,.94,n.y);
-    let wind=(1.-smoothstep(.045,.25,fp))*.17*lee*(ripples-.5);
+    let wind=(1.-smoothstep(.045,.25,fp))*.17*lee*(ripples-.5)*select(1.,0.,wind_detail().z>.5);
     let local=length(p.xz);
     // Only the original upright pose has a permanent hole at the origin.
     let shade=select(mix(.41,1.,smoothstep(7.,20.,local)),1.,leaping());
@@ -793,7 +793,12 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
         let edge=.46*(rub-.5)+.13*(fleck-.5)+.12*cos(6.*a+.71*s);
         let strip=1.-smoothstep(2.17,3.11,t+edge+.014*(p.y-31.));
         let cover=strip*(1.-.65*inner)*(1.-smoothstep(3.,8.,depth)*inner);
-        beauty=mix(beauty,vec3f(.71,.319,.136)*(.49+.43*wrap+.37*rub+.16*fleck),cover);
+        if wind_detail().z>.5 {
+            // Dust caught on the skin inherits the existing irradiance.
+            beauty=mix(beauty,beauty*vec3f(1.18,.92,.72),cover);
+        }else{
+            beauty=mix(beauty,vec3f(.71,.319,.136)*(.49+.43*wrap+.37*rub+.16*fleck),cover);
+        }
     }
     if style.y>1.5 && inner>0. {
         let fan=palatal_fan(bearing,s,depth);

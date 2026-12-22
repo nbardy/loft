@@ -418,8 +418,15 @@ fn impression(uv:vec2f,t:f32)->vec4f {
                         // linear units. The broad path lights the lee fold.
                         let shaft=pow(saturate(.5+.5*dot(ray,key())),3.);
                         let key_rgb=vec3f(3.62,1.82,.81)*(.514+.977*shaft);
-                        let scattered_fine=dust_key*(key_rgb*fine.y
+                        var scattered_fine=dust_key*(key_rgb*fine.y
                             +vec3f(.21,.29,.455)*fine.z+vec3f(.83,.46,.235)*fine.w);
+                        if {{AIR_MODE}}()>.5 {
+                            // The fourth channel now measures a scattered
+                            // source, not another copy of the key.
+                            let rim=vec3f(2.73,1.71,.91)*(.46+1.12*shaft);
+                            scattered_fine=dust_key*(rim*fine.y+vec3f(.26,.32,.47)*fine.z
+                                +vec3f(1.16,.64,.30)*fine.w);
+                        }
                         inscatter+=(scattered_fine-albedo*ambient*fine.x)/extinction;
                     }else{
                         inscatter+=(fill+albedo*(direct*spark*fine.y*beam-ambient*fine.x))/extinction;

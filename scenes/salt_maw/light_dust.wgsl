@@ -5,6 +5,8 @@
 fn stop_settings()->vec4f {return {{STOPS}}();}
 {{SUN}}
 {{SUNLIGHT}}
+@group(1) @binding(3) var<storage,read_write> SunDust:array<vec2u>;
+{{DEPTH}}
 fn encode(v:vec2f)->u32 {return pack2x16unorm(.25*sqrt(max(v,vec2f(0))));}
 @compute @workgroup_size(128) fn light_dust(@builtin(global_invocation_id) id:vec3u){
     let box=AirFrame[2];
@@ -12,6 +14,19 @@ fn encode(v:vec2f)->u32 {return pack2x16unorm(.25*sqrt(max(v,vec2f(0))));}
     let j=id.x;
     let i=983041u+j;
     let d=FineDust[j];
+    if AirFrame[10].z>.5 {
+        if d<.000001 {SunDust[j]=vec2u(0);return;}
+        let pos=vec3f(vec3u(j%160u,j/25600u,(j/160u)%160u))+.5;
+        let world=box.xyz+box.w*(pos-vec3f(80,0,80));
+        let scale=AirFrame[11].x*box.w;
+        let visibility=sun_coverage(world);
+        var direct=0.;
+        if visibility>0. {direct=visibility*through_dust(pos,key(),scale);}
+        var above=.5*d;
+        for(var m=j+25600u;m<3276800u;m+=25600u){above+=FineDust[m];}
+        SunDust[j]=vec2u(bitcast<u32>(d),pack2x16unorm(vec2f(direct,exp(-scale*above))));
+        return;
+    }
     if d<.000001 {
         HazeField[i]=vec2u(0);
         return;

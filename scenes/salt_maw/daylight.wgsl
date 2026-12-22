@@ -18,6 +18,9 @@ fn plume()->vec4f {return {{PLUME}}();}
 fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
 {{GRID}}
 {{VOLUME}}
+@group(1) @binding(7) var<storage,read> AirFrame:array<vec4f>;
+@group(1) @binding(8) var<storage,read> FineDust:array<f32>;
+{{DEPTH}}
 fn rest_valves()->vec4f{return {{VALVES}}();}
 fn stop_settings()->vec4f{return {{STOPS}}();}
 fn stage_settings()->vec4f{return {{STAGE}}();}
@@ -90,7 +93,7 @@ fn mean_colour(p:Node,land:bool)->vec3f {
     let disc=1.-cos(ctl.z);
     let count=select(max(1u,u32(round(ctl.y))),1u,ctl.z<.0001);
     let rotation=phase_shift(i+0x7199u);
-    let attenuation=mix(1.,light_at(p.pos.xyz).z,{{CLOUDS}}().x)*floor_transmittance(p.pos.xyz)*high_beam(p.pos.xyz);
+    let attenuation=dust_visibility(p.pos.xyz,key(),mix(1.,light_at(p.pos.xyz).z,{{CLOUDS}}().x))*floor_transmittance(p.pos.xyz)*high_beam(p.pos.xyz);
     let sigma={{LIGHTING}}().y*vec3f(1.,2.39,3.78);
     // A binary depth limit appears as a dark circle in translucent tissue.
     let taper=smoothstep(-11.,-4.,p.uv.y)*(1.-smoothstep(9.5,18.5,p.uv.z));

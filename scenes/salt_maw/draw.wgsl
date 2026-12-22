@@ -6,7 +6,7 @@ fn structure()->vec4f{return {{STRUCTURE}}();}
 fn profiles()->vec4f{return {{PROFILES}}();}
 fn cloud_settings()->vec4f{return {{CLOUDS}}();}
 fn country_settings()->vec4f{return {{COUNTRY}}();}
-fn wind_detail()->vec2f{return {{WIND}}();}
+fn wind_detail()->vec3f{return {{WIND}}();}
 fn lighting()->vec4f{return {{LIGHTING}}();}
 fn transport()->vec4f{return {{TRANSPORT}}();}
 fn dentition()->vec4f {return {{DENTITION}}();}

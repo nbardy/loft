@@ -21,7 +21,8 @@ fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
     let moving=stage.x>.5 && stage.y>0. && stage.z>0. && t>=1. && (t<6.68 || second || breach);
     let source=DustDensity[2u*CLOUD_CELLS+layer];
     let flow={{FLOW}}();
-    let gains=select(vec2f(0.),{{SHEETS}}(),stage.x>5.5);
+    let layers={{SHEETS}}();
+    let gains=select(vec2f(0.),layers.xy,stage.x>5.5);
     let enabled=moving && (source>0u || max(gains.x,gains.y)>0.) && flow.x>=.5 && flow.y>0.;
     let weather={{WEATHER}}();
     let age=max(0.,t-select(1.26,7.05,second));
@@ -39,7 +40,9 @@ fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
         if stage.x>5.5 {box=vec4f(17.,-3.5,0.,select(0.,1.11,enabled));}
     }
     let lighting={{DUST_KEY}}();
-    AirFrame[10]=vec4f(lighting,{{ROOF}}(),0.,0.);
+    let detail=select(vec2f(0.),layers.zw,stage.x>6.5 && lighting>0.);
+    AirFrame[10]=vec4f(lighting,{{ROOF}}(),detail);
+    AirFrame[11]=vec4f(stage.z,0.,0.,0.);
     if lighting>0. && stage.x>6.5 && box.w>0. {
         // Focus the same voxel budget on the opening, then expand to
         // contain both banks. Contract again after the tail clears.
@@ -67,7 +70,7 @@ fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
         AirFrame[6]=vec4f(0.);
     }
     AirFrame[7]=vec4f(gains,weather.xy);
-    if max(gains.x,gains.y)>0. {
+    if max(gains.x,gains.y)>0. || detail.x>.5 {
         let flight=Crossing[0];
         let pose=BurrowSpine[100794];
         let speed=max(.01,AirFrame[6].x);

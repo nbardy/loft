@@ -1,5 +1,7 @@
 # Salt Maw
 
+[Afterwind](../../out/sandworm_atlas/afterwind.html) · [Film](../../out/sandworm_atlas/afterwind/Afterwind.mp4) · [Transport and lighting](EDDY.md) · [Shot settings](afterwind.json)
+
 [Unified sand and light transport plan](SAND_TRANSPORT.md) · [Learned pressure solver results](SAND_SOLVERS.md)
 
 [Sirocco](../../out/sandworm_atlas/sirocco.html) · [Close to wide](../../out/sandworm_atlas/sirocco/Crest.mp4) · [Full crossing](../../out/sandworm_atlas/sirocco/Sirocco.mp4) · [Loft settings](sirocco.json)

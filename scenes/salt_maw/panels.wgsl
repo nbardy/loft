@@ -19,6 +19,9 @@ fn stop_settings()->vec4f{return {{STOPS}}();}
 {{NOISE}}
 {{UPPER}}
 {{VOLUME}}
+@group(1) @binding(4) var<storage,read> AirFrame:array<vec4f>;
+@group(1) @binding(5) var<storage,read> FineDust:array<f32>;
+{{DEPTH}}
 fn point(x:u32,y:u32)->vec3f {return Shell[241u*y+x].pos.xyz;}
 struct Footprint { p:vec3f, n:vec3f, area:f32 }
 fn panel_at(x:u32,y:u32)->Footprint {
@@ -43,7 +46,7 @@ fn reached(f:Footprint)->f32 {
             }
         }
     }
-    return vis*facing*mix(1.,light_at(f.p).z,{{CLOUDS}}().x)*floor_transmittance(f.p)*high_beam(f.p);
+    return vis*facing*dust_visibility(f.p,key(),mix(1.,light_at(f.p).z,{{CLOUDS}}().x))*floor_transmittance(f.p)*high_beam(f.p);
 }
 @compute @workgroup_size(64) fn expose(@builtin(global_invocation_id) id:vec3u){
     let i=id.x;

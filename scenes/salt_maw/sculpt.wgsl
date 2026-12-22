@@ -83,8 +83,20 @@ fn ring_settings()->vec2f{return {{BANDS}}();}
                     let hit=clamp(-change.x,0.,2.);
                     let slump=smoothstep(-6.,6.,m)*(1.-smoothstep(20.,138.,m));
                     let sag=(1.-smoothstep(7.,13.,distance_m))*slump;
-                    plane+=min(1.,reach*.14)*(area*lift*(2.45+2.05*fissure+.68*hit)
-                        +lip*breakaway*(1.55+2.18*block)-sag*(2.85+1.45*n));
+                    if {{AIR_MODE}}()>.5 {
+                        // A broad shearing shelf gives way as a unit.
+                        // Keep the moving contact and the collapse on the
+                        // same clock without an array of radial peaks.
+                        let ramp=m+14.+.54*reach-1.06*distance_m+.31*d.y+2.3*(n-.5);
+                        let shelf=smoothstep(-13.,-3.,ramp)*(1.-smoothstep(-3.,12.,ramp));
+                        let fringe=smoothstep(-5.,5.,ramp)*(1.-smoothstep(10.,34.,ramp));
+                        let heave=area*shelf*(3.25+1.42*n+.31*hit);
+                        let rim=exp(-.034*sqr(distance_m-11.))*(1.1+1.28*block)*fringe;
+                        plane+=min(1.,reach*.14)*(heave+rim-sag*(2.95+.69*n));
+                    }else{
+                        plane+=min(1.,reach*.14)*(area*lift*(2.45+2.05*fissure+.68*hit)
+                            +lip*breakaway*(1.55+2.18*block)-sag*(2.85+1.45*n));
+                    }
                     change.x=4.*tanh(change.x/4.);
                 }else{
                     plane+=1.15*smoothstep(-22.,-13.,m)*(1.-smoothstep(-13.,-3.,m))*exp(-.012*r*r);

@@ -203,6 +203,11 @@ fn sunlight(p:vec3f)->f32 {
         }
     }
     let pixel=.45*depth/(c.focal*f32(frame.size.y));
+    // A parcel covers many grains. Broaden its kernel before computing
+    // peak opacity so its integrated projected area stays unchanged.
+    if {{AIR_MODE}}()>.5 && leaping() {
+        radius=sqrt(radius*radius+4.*pixel*pixel+.0036);
+    }
     let offset=array(vec2f(-1,-1),vec2f(1,-1),vec2f(-1,1),vec2f(-1,1),vec2f(1,-1),vec2f(1,1))[idx%6u];
     // Project the secant through the perspective divide as well. A
     // grain moving along the optical axis at the margin still streaks.

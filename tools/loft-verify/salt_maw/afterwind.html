@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Afterwind · Salt Maw</title>
+<style>
+:root{color-scheme:dark;--ink:#12100f;--ivory:#fce8ca;--clay:#f0a06f;--dust:#c6b6a5;--rule:#48372f}
+*{box-sizing:border-box}
+body{margin:auto;padding:0 clamp(15px,3.5vw,70px) 44px;max-width:1580px;background:var(--ink);color:var(--ivory);font:17px/1.45 "Avenir Next",system-ui,sans-serif}
+nav,footer,.row{display:flex;flex-wrap:wrap;align-items:center;gap:10px 24px;color:var(--dust);font-size:14px}
+nav,footer{padding:20px 0;border-bottom:1px solid var(--rule)}
+strong,small,.strip span,summary,.tag{font:500 13px/1.4 ui-monospace,monospace;letter-spacing:.07em;text-transform:uppercase;color:var(--clay)}
+strong,.row span{margin-right:auto}
+a{color:inherit;text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--rule)}
+a:hover,button:hover,summary:hover{color:var(--clay)}
+header{display:flex;justify-content:space-between;gap:10px 32px;align-items:center;margin:24px 0}
+h1,h2{margin:0;font:400 clamp(60px,7.8vw,118px)/1.04 "Iowan Old Style",Georgia,serif;letter-spacing:-.055em}
+h2{font-size:clamp(40px,4.5vw,78px);line-height:1.08}
+p{max-width:51ch;margin:0;color:var(--dust)}
+video,img{display:block;width:100%;aspect-ratio:2}
+video{background:black}
+.row{padding:16px 0}
+section{margin-top:50px;border-top:1px solid var(--rule);padding-top:18px}
+button,summary{cursor:pointer}
+button{border:1px solid var(--rule);font:inherit;border-radius:2px;background:transparent;padding:.32em .85em;color:var(--ivory)}
+.strip{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.strip a{text-decoration:none}
+.strip span{display:block;margin-top:9px}
+.wipe{position:relative;--point:42%;overflow:hidden}
+.wipe img+img{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--point)) 0 0)}
+.wipe:after{position:absolute;top:0;bottom:0;left:var(--point);width:2px;background:var(--ivory);content:"";pointer-events:none}
+.wipe:before{position:absolute;z-index:1;left:var(--point);top:50%;transform:translate(-50%,-50%);border-radius:50%;background:var(--ivory);color:var(--ink);font-size:22px;line-height:40px;width:40px;text-align:center;content:"↔";pointer-events:none}
+.wipe input{position:absolute;inset:0;width:100%;height:100%;margin:0;cursor:ew-resize;opacity:0;touch-action:pan-y}
+.wipe:focus-within{outline:2px solid var(--clay)}
+.tag{position:absolute;top:12px;left:12px;color:var(--ivory);background:#181310cf;padding:5px 10px;pointer-events:none}
+.tag+span{left:auto;right:12px}
+details{margin-top:32px;border-block:1px solid var(--rule);padding:18px 0}
+summary{cursor:pointer}
+details p{max-width:76ch;margin:16px 0}
+footer{margin-top:26px;border:0}
+@media(max-width:780px){header{display:block}p{margin-top:14px;font-size:16px}.strip{grid-template-columns:1fr}.strip span{margin-top:4px}.row,nav{gap:9px 14px}.tag{font-size:10px;left:5px;top:5px}.tag+span{right:5px}}
+</style>
+<nav><strong>Salt Maw &nbsp; / &nbsp; 10</strong><a href="#compare">Compare shots</a><a href="#flow">Turbulence test</a><a href="sirocco.html">Sirocco</a><a href="trail.html">Study history</a></nav>
+<header><h1>Afterwind</h1><p>Watch the crest roll off the shoulder. The heavy grains fall first. The sun catches the fine dust as the jaw passes into clear air.</p></header>
+<video controls playsinline preload="metadata" id="film" poster="afterwind/portrait.webp" src="afterwind/Afterwind.mp4" aria-label="A sandworm rises from a dune and dives through the opposite bank"></video>
+<div class="row"><span>13.75 s &nbsp; · &nbsp; 24 fps &nbsp; · &nbsp; Oasis &nbsp; · &nbsp; Stereo</span><button data-time="0.62">Breach</button><button data-time="2.12">Jaw</button><button data-time="4.8">Dive</button><a href="afterwind/portrait.webp" download>Large still ↓</a><a href="afterwind/Afterwind.mp4" download>Save film ↓</a></div>
+<section id="compare">
+<small>01 &nbsp; / &nbsp; The opening</small>
+<header><h2>Clear of the bank</h2><p>Slide across the same instant in both cuts. Look at the teeth, the shadow on the neck and the first fold of dust on the left.</p></header>
+<div class="wipe">
+<img src="afterwind/hero.webp" alt="Afterwind, the jaw clearing the bank">
+<img src="afterwind/previous.webp" alt="Sirocco, the previous cut">
+<span class="tag">Sirocco</span><span class="tag">Afterwind</span>
+<input type="range" min="0" max="100" value="42" aria-label="Reveal more of Sirocco">
+</div>
+<div class="row"><span>Scene time &nbsp; 3.48 s</span><a href="afterwind/previous.webp">Previous frame</a><a href="afterwind/hero.webp">New frame</a></div>
+<div class="strip">
+<a href="afterwind/lift.webp"><img loading="lazy" src="afterwind/lift.webp" alt="First motion at the ridge"><span>02.02 &nbsp; / &nbsp; Lift</span></a>
+<a href="afterwind/crest.webp"><img loading="lazy" src="afterwind/crest.webp" alt="The worm clears the dune"><span>04.27 &nbsp; / &nbsp; Crest</span></a>
+<a href="afterwind/bank.webp"><img loading="lazy" src="afterwind/bank.webp" alt="A second plume shoots up after entry"><span>07.94 &nbsp; / &nbsp; Return</span></a>
+</div>
+</section>
+<section id="flow">
+<small>02 &nbsp; / &nbsp; One variable</small>
+<header><h2>Inside the wake</h2><p>The camera, lighting and source dust stay fixed. Only the fine swirls change. Watch the edge of the rising sheet as you drag the divider.</p></header>
+<div class="wipe">
+<img loading="lazy" src="afterwind/on.webp" alt="Four steps of fine dust transport">
+<img loading="lazy" src="afterwind/off.webp" alt="Source dust before fine transport">
+<span class="tag">Off</span><span class="tag">On</span>
+<input type="range" min="0" max="100" value="42" aria-label="Reveal more of the control frame">
+</div>
+<div class="row"><span>Scene time &nbsp; 6.94 s</span><a href="afterwind/off.webp">Off</a><a href="afterwind/on.webp">On</a></div>
+<details><summary>How Loft moves the dust</summary>
+<p>One published 3D turbulence sample supplies fine motion. Loft carries it with an estimated flow, balances the air flux on each 4 × 4 × 4 block, then transfers dust in four short steps. The large folds still come from the existing plume and sand packets. Each frame can be rendered independently.</p>
+<p>The camera, mouth and body use the transported density for light and shadow. Six directions sample nearby sunlit dust for a second bounce. The study uses the original motion path and sound from Sirocco.</p>
+<p>At two instants the four transport steps preserved the sum of fine density to within one part in a billion. This check covers the redistribution inside one frame. It does not measure conservation between frames or certify the sources.</p>
+<p>The field comes from Tianyi Li, Michele Buzzicotti, Fabio Bonaccorso and Luca Biferale’s <a href="https://doi.org/10.15161/oar.it/0tb37-k2367">3D turbulence dataset</a> under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. The sample was filtered to a range of wavelengths, converted to an edge potential and rescaled.</p>
+<div class="row"><a href="afterwind/afterwind.json" download>Shot settings ↓</a><a href="afterwind/audit/conservation.json">GPU measurements</a><a href="afterwind/EDDY.md">Method</a></div>
+</details>
+</section>
+<footer><strong>Loft &nbsp; / &nbsp; Salt Maw</strong><a href="wind.html">Original cone</a><a href="sirocco.html">Previous cut</a><a href="trail.html">Study history</a><a href="#">Back to film ↑</a></footer>
+<script>
+for(const input of document.querySelectorAll('.wipe input')){
+  const show=()=>input.parentElement.style.setProperty('--point',input.value+'%')
+  input.addEventListener('input',show)
+  show()
+}
+const film=document.querySelector('video')
+for(const button of document.querySelectorAll('button[data-time]')){
+  button.onclick=()=>{film.currentTime=Number(button.dataset.time);film.play();film.scrollIntoView({block:'center'})}
+}
+</script>
+</html>

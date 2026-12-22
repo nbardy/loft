@@ -28,7 +28,22 @@ fn dunes(p:vec3f,n:vec3f,v:vec3f,dp:mat2x3f,shade:vec3f,sun:f32,change:vec2f)->v
     let key_fill=vec3f(1.62,.712,.237)*(.54+.85*strata);
     let red=(ambient+key_fill*sunlit)*(.94+stroke+.17*furrow);
     var colour=shade*(1.+.27*strength*stroke*surface);
-    if leaping() {
+    if leaping() && wind_detail().z>.5 {
+        // Project the warped phase through the pixel footprint. Keep
+        // only a single set of marks and erase them on mobilized sand.
+        let drift_axis=vec3f(.86,-.27,.34);
+        let bend=.93*shift+.67*grain3(vec3f(.14*p.z,.06*p.x,.19*p.y))+.21*furrow;
+        let phase=7.51*(dot(p,drift_axis)+bend);
+        let width=7.51*max(abs(dot(dp[0],drift_axis)),abs(dot(dp[1],drift_axis)))
+                 +3.2*max(length(dp[0]),length(dp[1]));
+        let dry=1.-smoothstep(.016,.33,abs(change.x)+2.*abs(change.y));
+        let crests=.069*sin(phase)*(1.-smoothstep(.81,2.82,width))
+                  +.021*sin(2.*phase-.6)*(1.-smoothstep(.41,1.39,width));
+        let streak=grain3(vec3f(.06*s.x,.28*flow+.32*furrow,.11*p.y));
+        let edge=pow(1.-saturate(dot(n,v)),4.);
+        colour=shade*(1.+strength*dry*(crests+.15*(streak-.5)+.18*stroke))
+            +strength*vec3f(.46,.204,.083)*edge*(.24+.76*sun)*(.55+.68*streak);
+    }else if leaping() {
         // A transversely buckled ripple train. Filter each harmonic in
         // the projected travel direction, even at a grazing camera.
         let axis=vec3f(.88,-.39,.37);

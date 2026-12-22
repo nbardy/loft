@@ -144,11 +144,24 @@ fn shoulder_sheet(p:vec3f,flow:vec4f)->f32 {
     let off=p-collar.origin.xyz;
     let xy=vec2f(off.z,dot(flat,off));
     let z=behind/8.4;
-    let point=vec3f(xy/8.6,z);
     let age=AirFrame[8].z;
-    let gate=smoothstep(.02,.67,age)*(1.-smoothstep(2.6,5.1,age))*smoothstep(-6.,6.,behind)
+    var gate=smoothstep(.02,.67,age)*(1.-smoothstep(2.6,5.1,age))*smoothstep(-6.,6.,behind)
         *(1.-smoothstep(29.,51.,behind))*smoothstep(-.35,.1,age-behind/24.);
     if gate<.001 || length(xy)>45. {return 0.;}
+    var point=vec3f(xy/8.6,z);
+    if AirFrame[10].z>.5 {
+        // Shreds sweep over the crest, shear off and fall down the lee
+        // flank. Their undulation travels downstream with released sand.
+        let age_m=behind-.69*clock::frame.eye.w*AirFrame[6].x;
+        let n=ring::collar_noise(vec3f(.12*xy,.095*age_m));
+        let crest=vec2f(xy.x,xy.y-.071*max(0.,behind));
+        let radius=length(crest);
+        let theta=atan2(crest.y,crest.x+.0001)+.17*n.x+.072*sin(.24*age_m);
+        let outer=vec2f(cos(theta),sin(theta));
+        point=vec3f(outer*(radius/8.6+.16*n.z),z+.23*n.y);
+        gate*=smoothstep(6.6,9.6,radius+.56*n.z)*smoothstep(-2.,6.,behind);
+        gate*=.13+.87*smoothstep(-.33,.71,outer.y+.19*n.y);
+    }
     let d=cloud::fog(point,age*flow.z*1.47,vec4f(flow.x,1.,flow.z,flow.w),AirFrame[3].w,AirFrame[4]);
     if AirFrame[10].x>0. {
         // Keep empty space between folded strands as the rim opens.
@@ -200,5 +213,29 @@ fn airborne(j:u32)->f32 {
     if AirFrame[2].w<=0. {return;}
     let j=id.x;
     let u=vec3f(vec3u(j%160u,j/25600u,(j/160u)%160u))-vec3f(79.5,-.5,79.5);
-    FineDust[j]=lift(u)+airborne(j);
+    let base=lift(u);
+    let veil=airborne(j);
+    // Both source estimates overlap near release. Avoid adding a second
+    // opaque copy of the same structure at the point of overlap.
+    if AirFrame[10].z<.5 {
+        FineDust[j]=base+veil;
+        return;
+    }
+    let box=AirFrame[2];
+    let p=box.xyz+box.w*u;
+    let neck=BurrowSpine[295];
+    let delta=p-neck.origin.xyz;
+    let along=dot(delta,neck.axis.xyz);
+    let radial=length(delta-along*neck.axis.xyz);
+    // The rising collar clears a channel through the bank. Its packet
+    // estimate extends through the valves unless clipped before transport.
+    let open=BurrowSpine[100794u].origin.y;
+    let reach=BurrowSpine[100794u].across.w;
+    let passage=smoothstep(-22.,-7.,along)*(1.-smoothstep(reach,reach+5.,along));
+    let shoulder=7.7+open*2.5*smoothstep(-2.,6.,along);
+    let outer=smoothstep(shoulder-.86,shoulder+1.83,radial);
+    let clear=1.-passage*(1.-outer);
+    let fall=mix(.48,1.,smoothstep(-3.,8.,delta.y));
+    let bank=max(base,veil)+.23*min(base,veil);
+    FineDust[j]=bank*clear*mix(1.,fall,passage);
 }
