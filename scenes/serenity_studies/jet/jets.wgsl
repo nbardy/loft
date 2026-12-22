@@ -1136,7 +1136,7 @@ fn jetRollSection(q:vec2f,az:f32,phase:f32,strength:f32) -> vec2f {
 // Unwind the shell before drawing on it (salt_maw's unravel and fray).
 // Each shear translates one coordinate by a function of the other two.
 // Circular embeddings keep both ends of the azimuth chart identical.
-fn jetFibreSheet(xy:vec2f,s:f32,dt:f32,grow:f32) -> vec3f {
+fn jetFibreSheet(xy:vec2f,s:f32,dt:f32,grow:f32,diffusion:f32) -> vec3f {
     let h = length(xy)-.69;
     let az = atan2(xy.y,xy.x+1e-7) + grow*.105*sin(4.6*h+2.7*s);
     let rim = vec2f(cos(az),sin(az));
@@ -1151,14 +1151,38 @@ fn jetFibreSheet(xy:vec2f,s:f32,dt:f32,grow:f32) -> vec3f {
     let a = phi+.12*cloud+.058*q.x;
     let thread = vec2f(cos(a),sin(a));
     let cord = jetNoise(vec3f(8.3*thread,3.*q.x+.91*q.y+13.));
-    let fray = jetNoise(vec3f(19.7*thread,6.4*q.x+1.4*q.y+.71*cord));
-    let lint = jetNoise(vec3f(38.2*thread,11.8*q.x+3.1*q.y+.69*fray));
+    let fray = (1.-diffusion)*jetNoise(vec3f(19.7*thread,6.4*q.x+1.4*q.y+.71*cord));
+    let lint = jumpSq(1.-diffusion)*jetNoise(vec3f(38.2*thread,11.8*q.x+3.1*q.y+.69*fray));
     let split = .84*cloud+.86*cord+.61*fray+.35*lint;
     let torn = smoothstep(-.28,.49,split);
     let w = q.x+.118*cord+.056*fray+.026*lint;
-    let sheet = exp(-79.*w*w)*(.009+4.5*torn*torn*torn);
+    // Conserve the integrated brightness as the hot front broadens.
+    let width = mix(79.,4.5,diffusion);
+    let sheet = sqrt(width/79.)*exp(-width*w*w)*(.009+4.5*torn*torn*torn);
     let pocket = exp(-19.*jumpSq(w-.16))*smoothstep(.04,.57,-split);
     return vec3f(sheet,pocket,split);
+}
+
+// Intersect the expanding annulus with overlapping lobes in the coasting
+// frame. Jitter + maximum radius stays below one cell so eight corners suffice.
+fn jetBillow(q:vec3f) -> f32 {
+    let p = jetRot*(q*vec3f(2.82,2.82,3.4));
+    let cell = vec3i(floor(p));
+    var edge = -1.;
+    for(var i=0; i<8; i++) {
+        let k = cell+vec3i(i&1,(i>>1)&1,i>>2);
+        let jitter = vec3f(jetHash(k),jetHash(k+17),jetHash(k-13));
+        let d = p-vec3f(k)-.18*jitter;
+        edge = max(edge,.435+.13*jetHash(k+37)-length(d));
+    }
+    let swell = jetNoise(q*2.85+7.3);
+    let skin = jetNoise(jetRot*q*9.8+.72*swell);
+    let detail = jetNoise(q*23.+.68*skin);
+    let erosion = .089*skin+.047*detail+.027*jetNoise(jetRot*q*51.+detail);
+    // Bound the perturbation so omitted neighbours have zero density.
+    let cloud = edge+clamp(.235*swell+erosion,-.35,.17);
+    let shell = length(q.xy)-.76-.32*swell-.13*skin;
+    return smoothstep(-.065,.065,cloud)*exp(-7.1*shell*shell);
 }
 
 fn jetFibreWake(p:vec2f,focal:f32,gate:f32,age:f32) -> vec3f {
@@ -1207,31 +1231,68 @@ fn jetFibreWake(p:vec2f,focal:f32,gate:f32,age:f32) -> vec3f {
             if(r>=2.2 || grow<=0.) { continue; }
             let u = P.z+jetDrifted(dt,.56);
             let s = 1.84*asinh(.36*u);
-            // Curl in an oblique meridional plane. Each octave rides
-            // the previous fold, with separate phases across the tube.
-            let axis = vec2f(5.,12.)/13.;
-            let side = vec2f(axis.y,-axis.x);
-            let l = dot(xy,axis);
-            let z = dot(xy,side);
-            let w = jetCurl(s,l,1.27,1.63,.57*dt+.49*z+11.,.31*grow);
-            let f = jetCurl(s+w.x,l+w.y,3.26,4.31,.76*dt+1.21*z+29.,.056*grow);
-            let g = jetCurl(s+w.x+f.x,l+w.y+f.y,8.2,9.6,dt+2.7*z+5.,.005*grow);
-            let roll = w+f+g;
-            let flow = xy+(.31*roll.x*side+roll.y*axis)*(.48+.53*smoothstep(.05,.85,r));
-            let sheet = jetFibreSheet(flow,s+.62*roll.x,dt,grow);
-            let life = fade*grow*smoothstep(-3.9,2.4,P.z+.53*sheet.z)*(1.-smoothstep(13.78,14.32,te))
+            // At 13.8 s even the oldest parcel has puff < .47. Broaden
+            // the hot sheet before adding any cold smoke to the wake.
+            let puff = smoothstep(.42,1.30,dt);
+            let smoke = smoothstep(.48,1.,puff);
+            var source = vec3f(0.);
+            var sigma = 0.;
+            var breakup = 0.;
+            if(smoke<1.) {
+                // Curl in an oblique meridional plane. Each octave rides
+                // the previous fold, with separate phases across the tube.
+                let axis = vec2f(5.,12.)/13.;
+                let side = vec2f(axis.y,-axis.x);
+                let l = dot(xy,axis);
+                let z = dot(xy,side);
+                let w = jetCurl(s,l,1.27,1.63,.57*dt+.49*z+11.,.31*grow);
+                let f = jetCurl(s+w.x,l+w.y,3.26,4.31,.76*dt+1.21*z+29.,.056*grow);
+                let g = jetCurl(s+w.x+f.x,l+w.y+f.y,8.2,9.6,dt+2.7*z+5.,.005*grow);
+                let roll = w+f+g;
+                let flow = xy+(.31*roll.x*side+roll.y*axis)*(.48+.53*smoothstep(.05,.85,r));
+                let sheet = jetFibreSheet(flow,s+.62*roll.x,dt,grow,smoothstep(.39,1.,puff));
+                breakup = sheet.z;
+                let warm = (1.-smoothstep(.34,1.65,dt))*(1.-smoothstep(1.37,2.42,age));
+                let spine = flow+.092*grow*vec2f(sin(4.2*s+dt),sin(5.1*s-dt));
+                let core = exp(-13.*dot(spine,spine))*max(.035,1.09+1.14*sheet.z+.52*jetNoise(vec3f(flow*9.,s*3.)));
+                let fire = sheet.x*smoothstep(.14,.45,r);
+                let soot = 3.1*sheet.y*smoothstep(.25,.65,r);
+                let backlight = exp(-3.*max(0.,r-.28))*(1.+.72*dot(v.xy,xy)/max(.01,r));
+                let temp = warm*(1.-smoothstep(.44,1.4,r));
+                let copper = mix(vec3f(1.,.199,.085),vec3f(3.21,1.2,.29),temp);
+                source = core*(copper+vec3f(4.8,3.55,1.94)*warm*warm)
+                    + copper*(fire*(.69+.69*temp)+soot*backlight*.23);
+                sigma = .36*core+.51*fire+soot;
+            }
+            if(smoke>0.) {
+                // Restore axial detail near the eye: using only logarithmic
+                // distance stretches the nearest clouds into long streaks.
+                let parcel = vec3f(xy,1.65*s+.16*u);
+                let curl = jetVorticity(1.36*parcel+vec3f(.3,-.42,.51)*dt);
+                let q = parcel+.052*curl+.009*jetVorticity(5.2*parcel+.43*curl+dt);
+                let density = jetBillow(q);
+                let soot = 10.6*density;
+                let radius = length(q.xy);
+                let heatLeft = 1.-smoothstep(.89,2.24,dt);
+                let ember = exp(-10.*radius*radius)*(1.4+jetNoise(q*3.));
+                var lit = vec3f(.084,.077,.083);
+                if(density>.001) {
+                    // Trace back toward the core, resolving the nearest
+                    // lobe first so its underside can catch the light.
+                    let inner = vec3f(-q.xy,0.);
+                    let nearSoot = jetBillow(q+.095*inner);
+                    let tau = radius*(2.1*nearSoot+1.86*jetBillow(q+.32*inner)+1.4*jetBillow(q+.64*inner));
+                    let glow = exp(-tau-1.34*max(0.,radius-.43));
+                    lit += vec3f(.29,.153,.089)*max(0.,density-nearSoot);
+                    lit += mix(vec3f(1.68,.34,.09),vec3f(3.54,1.74,.55),glow)*glow*(.09+heatLeft);
+                }
+                let coal = vec3f(5.8,2.32,.72)*ember*heatLeft;
+                source = mix(source,soot*lit+coal,smoke);
+                sigma = mix(sigma,soot+.55*ember,smoke);
+                breakup = mix(breakup,density,smoke);
+            }
+            let life = fade*grow*smoothstep(-3.9,2.4,P.z+.53*breakup)*(1.-smoothstep(13.78,14.32,te))
                 *(1.-smoothstep(1.31,2.89,dt))*(1.-smoothstep(1.72,2.2,r));
-            let warm = (1.-smoothstep(.34,1.65,dt))*(1.-smoothstep(1.37,2.42,age));
-            let spine = flow+.092*grow*vec2f(sin(4.2*s+dt),sin(5.1*s-dt));
-            let core = exp(-13.*dot(spine,spine))*max(.035,1.09+1.14*sheet.z+.52*jetNoise(vec3f(flow*9.,s*3.)));
-            let fire = sheet.x*smoothstep(.14,.45,r);
-            let soot = 3.1*sheet.y*smoothstep(.25,.65,r);
-            let backlight = exp(-3.*max(0.,r-.28))*(1.+.72*dot(v.xy,xy)/max(.01,r));
-            let temp = warm*(1.-smoothstep(.44,1.4,r));
-            let copper = mix(vec3f(1.,.199,.085),vec3f(3.21,1.2,.29),temp);
-            let source = core*(copper+vec3f(4.8,3.55,1.94)*warm*warm)
-                + copper*(fire*(.69+.69*temp)+soot*backlight*.23);
-            let sigma = .36*core+.51*fire+soot;
             // Long sightlines see more of each stretched parcel.
             let stepT = exp(-sigma*life*ds/(R*sqrt(1.+.079*u*u)));
             light += trans*(1.-stepT)*source/max(.00001,sigma);
