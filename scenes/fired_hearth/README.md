@@ -8,6 +8,8 @@ Start with the [mounted scene](standing_rider.loft). See the [shot review](SHOT_
 
 ## Compare saddle finishes
 
+[Explore the proposed leather optics](review/leather.html) or read the [math, engine audit and test plan](../../design_docs/leather.md). The interactive model is separate from the current renders.
+
 Open the [matched saddle views](review/saddlery/index.html) or render [the six frames](saddle.json) from the repository root.
 
 ```sh

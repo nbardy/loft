@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Light through chestnut leather · Loft</title>
+<style>
+*{box-sizing:border-box}
+body{background:#181714;color:#f4ebda;font:16px/1.5 system-ui,sans-serif;margin:auto;width:min(1120px,92%);padding-bottom:48px}
+header,footer,.lab,.top,.line,.readout{display:flex;justify-content:space-between;gap:20px}
+header,footer{padding:20px 0;border-bottom:1px solid #524638;flex-wrap:wrap;font-size:14px}
+a{color:#edbf81;text-underline-offset:4px}
+h1,h2{font:normal clamp(36px,5vw,60px)/1.05 Georgia,serif;letter-spacing:-.035em;margin:12px 0}
+h2{font-size:30px}
+p{color:#cec4b5;max-width:68ch;margin:.8em 0}
+.top{padding:30px 0;align-items:center;gap:5%}
+.top img{display:block;width:100%}
+figure{margin:0;flex:0 0 36%}
+figcaption,small,.tag{color:#c7b9a6;font-size:13px}
+.tag{color:#f3c98e;letter-spacing:.13em;text-transform:uppercase}
+.lab{border-block:1px solid #524638;padding:28px 0;gap:5%}
+form{flex:0 0 25%}
+label{display:block;margin:0 0 17px;font-size:15px}
+output{float:right;color:#efc689;font-variant-numeric:tabular-nums}
+input{display:block;accent-color:#edbf81;width:100%;margin:8px 0}
+button{background:#312a23;color:#f3d9b8;border:1px solid #675644;border-radius:5px;padding:7px 13px;font:inherit;font-size:14px;cursor:pointer}
+.plot{flex:1;min-width:0}
+.line,.readout{align-items:center;flex-wrap:wrap;gap:8px 14px}
+.line{justify-content:start;font-size:13px}
+svg{display:block;width:100%;height:auto;margin:8px 0 0}
+b{font-weight:550;font-variant-numeric:tabular-nums}
+.readout span{display:grid;gap:2px}
+#sample{width:88px;height:49px;border:1px solid #ffffff23}
+#band{margin:10px 0 14px;height:34px}
+.body{color:#ed995f}.toplight{color:#ffe2a6}.nap{color:#7dccd7}
+.notes{display:grid;grid-template-columns:1fr 1fr;gap:5%;padding:20px 0}
+footer{border-top:1px solid #524638;border-bottom:0}
+@media(max-width:780px){.lab,.top{display:block}.notes{display:block}.top figure{margin-top:20px}form{display:grid;grid-template-columns:1fr 1fr;gap:0 20px;margin-bottom:20px}button{justify-self:start}.plot svg{font-size:23px}.readout{font-size:14px}}
+</style>
+<header><span>Fired Hearth &nbsp; / &nbsp; Material study</span><a href="saddlery/index.html">Current saddle renders ↗</a></header>
+<main>
+<div class="top">
+<div><div class="tag">Proposed optics · Interactive sketch</div>
+<h1>Light through chestnut leather</h1>
+<p>Slide the lamp past the reflection. A pale glint should travel over the brown hide. Now pull the leather tight. The bend should lighten even when the glint has passed.</p>
+</div>
+<figure><a href="saddlery/cut-rough.webp"><img src="saddlery/cut-rough.webp" alt="Current rough girth, buckle and indigo felt"></a><figcaption>Current render · The image stays fixed.</figcaption></figure>
+</div>
+<div class="lab">
+<form id="controls">
+<label>Light angle <output id="ol"></output><input id="l" type="range" min="-85" max="85" value="-35"></label>
+<label>View angle <output id="ov"></output><input id="v" type="range" min="0" max="75" value="35"></label>
+<label>Polish coverage <output id="oc"></output><input id="c" type="range" min="0" max="100" value="65"></label>
+<label>Oil displaced <output id="op"></output><input id="p" type="range" min="0" max="100" value="0"></label>
+<label>Exposed fibres <output id="oa"></output><input id="a" type="range" min="0" max="100" value="6"></label>
+<button type="reset">Reset study</button>
+</form>
+<div class="plot">
+<div class="line"><span class="body">━ Dyed body</span><span class="toplight">━ Surface reflection</span><span class="nap">━ Fibre sheen</span><span>┊ Lamp</span></div>
+<svg viewBox="0 0 720 254" role="img" aria-label="Linear brightness at each angle of the light, split by source">
+<g id="grid"></g>
+<g fill="none" stroke-width="3"><path id="body" stroke="#ed995f"/><path id="gloss" stroke="#ffe2a6"/><path id="sheen" stroke="#7dccd7"/></g>
+<path id="marker" stroke="#fffbf3" stroke-dasharray="4 4" stroke-width="2"/>
+</svg>
+<div id="band" aria-label="Total reflected colour over the same angle range"></div>
+<div class="readout">
+<span id="sample"></span><span><small>Body</small><b id="b"></b></span><span><small>Surface</small><b id="s"></b></span><span><small>Fibres</small><b id="f"></b></span><span><small>White sky · RGB</small><b id="sky"></b></span>
+</div>
+<p><small>Curves show linear luminance relative to a white matte card facing the lamp. The vertical scale adjusts to the peak. The colour strip uses sRGB and clips values above white. The square samples the lamp angle. All values are predictions.</small></p>
+</div>
+</div>
+<div class="notes">
+<div><h2>Polish without a shell</h2><p>Polish covers part of the intact hide. Each patch gets one surface reflection. The remaining energy can enter the hide, lose colour to absorption and return through the finish. Abrasion replaces some of those patches with lifted fibres.</p></div>
+<div><h2>What the test leaves out</h2><p>One flat point, one white lamp and an independent uniform sky test. No grain, shadows, spatial scattering or colour grade. The sky values are the fractions returned under unit illumination, measured per channel. Dyed leather should absorb energy.</p></div>
+</div>
+</main>
+<footer><a href="../../../design_docs/leather.md">Equations, assumptions and implementation plan ↗</a><span>Local model · proposed values · no GPU required</span></footer>
+<script>
+'use strict'
+const el=id=>document.getElementById(id), pi=Math.PI, rad=pi/180
+// Direct lobe in inverse steradians. Equal signs of the angles face the same side.
+function surface(p,u,v,xy) {
+  const vh2=Math.max(1e-12,(1+u*v+xy)/2)
+  const h2=Math.min(1,(u+v)**2/(4*vh2))
+  if(p.fibre) return .12*(2+1/p.r)*(1-h2)**(.5/p.r)/(8*pi*(u+v-u*v))
+  const a2=p.r**4
+  const d=a2/(pi*(1+(a2-1)*h2)**2)
+  const root=x=>Math.sqrt(a2+(1-a2)*x*x)
+  const F=p.f0+(1-p.f0)*(1-Math.sqrt(vh2))**5
+  return d*F/(2*(u*root(v)+v*root(u)))
+}
+// Integrate the actual lobe rather than borrowing the albedo of a different BRDF.
+function integrate(p,v,M=80,N=160) {
+  let sum=0
+  const ring=Array.from({length:N},(_,j)=>Math.cos(2*pi*(j+.5)/N))
+  for(let i=0;i<M;i++){
+    const u=(i+.5)/M, scale=Math.sqrt((1-u*u)*(1-v*v))
+    for(const x of ring) sum+=surface(p,u,v,x*scale)*u
+  }
+  return 2*pi*sum/(M*N)
+}
+const layers=[
+  {r:.46,eta:1.46,rho:[.24,.095,.036],tau:[.07,.19,.32]},
+  {r:.70,eta:1.42,rho:[.24,.095,.036],tau:[0,0,0]},
+  {r:.68,eta:1,fibre:true,rho:[.32,.153,.065],tau:[0,0,0]}
+]
+function avg(fn){
+  let sum=0
+  for(let i=0;i<128;i++){const u=(i+.5)/128;sum+=2*u*fn(u)}
+  return sum/128
+}
+for(const p of layers){
+  p.f0=((p.eta-1)/(p.eta+1))**2
+  const table=Array.from({length:129},(_,i)=>integrate(p,Math.max(1e-5,i/128)))
+  p.R=u=>{
+    const x=Math.min(1,Math.max(0,u))*128, i=Math.min(127,Math.floor(x))
+    return table[i]+(table[i+1]-table[i])*(x-i)
+  }
+  p.mean=avg(p.R)
+}
+function prepare(view,polish,pull,raw) {
+  const v=Math.cos(view)
+  const weights=[polish*(1-raw),(1-polish)*(1-raw),raw]
+  return layers.map((p,i)=>{
+    const w=weights[i]
+    const channels=p.rho.map((rho,j)=>{
+      const tau=p.tau[j]*(1-.7*pull)
+      const pass=u=>(1-p.R(u))*Math.exp(-tau/Math.sqrt(1-(1-u*u)/p.eta**2))
+      const gain=rho*pass(v)/(1-rho*p.mean*Math.exp(-2*tau))
+      return {pass,gain,sky:w*(p.R(v)+gain*avg(pass))}
+    })
+    return {p,w,channels,view,v}
+  })
+}
+function evaluate(parts,lamp){
+  const u=Math.cos(lamp), body=[0,0,0]
+  let top=0,nap=0
+  for(const {p,w,channels,view,v} of parts){
+    const spec=w*pi*u*surface(p,u,v,Math.sin(view)*Math.sin(lamp))
+    if(p.fibre)nap+=spec
+    else top+=spec
+    channels.forEach(({pass,gain},k)=>body[k]+=w*u*pass(u)*gain)
+  }
+  return [body[0]*.2126+body[1]*.7152+body[2]*.0722,top,nap,body.map(x=>x+top+nap)]
+}
+function rgb(c){
+  const byte=x=>Math.round(255*Math.min(1,x<=.0031308?12.92*x:1.055*x**(1/2.4)-.055))
+  return 'rgb('+c.map(byte).join(',')+')'
+}
+function draw(){
+  const input=id=>+el(id).value
+  for(const id of 'lvcpa')el('o'+id).value=input(id)+('lv'.includes(id)?'°':'%')
+  const parts=prepare(rad*input('v'),input('c')/100,input('p')/100,input('a')/100)
+  const values=Array.from({length:341},(_,i)=>evaluate(parts,rad*(i/2-85)))
+  const peak=Math.ceil(Math.max(...values.map(x=>Math.max(...x.slice(0,3))))*10)/10
+  const x=i=>54+i*1.9,y=h=>210-190*h/peak
+  let grid=''
+  for(const t of [0,.5,1]){
+    const b=y(t*peak)
+    grid+='<path stroke="#574c3d" d="M54 '+b+'h646"/><text fill="#c9bdad" y="'+(b+6)+'" x="1">'+(peak*t).toFixed(2)+'</text>'
+  }
+  for(const a of [-85,-45,0,45,85]) grid+='<text fill="#c9bdad" text-anchor="middle" x="'+x(2*(a+85))+'" y="242">'+a+'°</text>'
+  el('grid').innerHTML=grid
+  ;['body','gloss','sheen'].forEach((id,j)=>el(id).setAttribute('d',values.map((v,i)=>(i?'L':'M')+x(i)+' '+y(v[j])).join('')))
+  const i=(input('l')+85)*2
+  el('marker').setAttribute('d','M'+x(i)+' 8V210')
+  el('band').style.background='linear-gradient(to right,'+values.map(v=>rgb(v[3])).join(',')+')'
+  el('band').style.marginInline='7.5% 2.78%'
+  el('sample').style.background=rgb(values[i][3])
+  ;['b','s','f'].forEach((id,k)=>el(id).textContent=values[i][k].toFixed(4))
+  el('sky').textContent=[0,1,2].map(j=>parts.reduce((s,p)=>s+p.channels[j].sky,0).toFixed(3)).join(' · ')
+}
+el('controls').oninput=draw
+el('controls').onreset=()=>requestAnimationFrame(draw)
+draw()
+</script>
+</html>
