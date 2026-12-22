@@ -186,3 +186,42 @@ cp "$v/breaker.html" "$OUT/"
 ```
 
 Verification on Apple M4 under a shared 48% GPU allocation, one CPU core, story.loft at 1280 × 640. The 21 exploratory stills, 336 final frames and 4 Keel control frames gave p95 render reports of 1062.3, 843.2 and 927.4 ms respectively. These measurements are contended. Resetting the controls matched the archived Keel RGB at frames 40 and 199. At frames 62 and 150, four and two pixels respectively differed by one code value at most. The reset is visually close but not bit-identical. Breaker changed 12.35% of frame 62 and 33.96% of frame 199 by at least eight code values in one or more channels relative to the archived Keel capture. These figures measure the sensitivity of the image, not the physical volume of the plume.
+
+## Sirocco
+
+Breaker lost contrast where the shadowed shoulder and the wake overlapped. Sirocco keeps separate weights for the direct sun, sky and a broad warm fill through the same dust grid. The third term approximates scattered light. The surface heave is procedural. The launch packets and bed changes use the swept plates and their depth below the surface. The prescribed path keeps sand resistance from stalling the animal.
+
+Switching off only the extra overhead transfer in the meter gives 305 m³ issued by scene time 2.50 s. With it enabled the tally is 970 m³ on the same spine. These are cumulative launch volumes, so a grain that lands and launches again can contribute twice.
+
+Run from the checkout with the existing atlas for the earlier film, lighting boards and cone study. Both cameras cut at scene time 4.25 s. The close camera starts six frames later than the wide, so trim a quarter second from the wide soundtrack.
+
+```sh
+export PATH="$PWD/target/lab:$HOME/.local/bin:$PATH" OUT="$PWD/out/sandworm_atlas"
+s=scenes/salt_maw
+v=tools/loft-verify/salt_maw
+d="$OUT/sirocco"
+mkdir -p "$d" "$OUT/checks"
+tools/gpu_lock.sh --gpu-util 48 --cpu-cores 1 uv run --offline --script "$v/crossing.py" "$s/sirocco.json" "$d/meter"
+tools/gpu_lock.sh --gpu-util 48 --cpu-cores 1 uv run --offline --no-project python "$v/negative.py" "$s/sirocco.json" "$OUT/tmp/sirocco"
+tools/gpu_lock.sh --gpu-util 48 --cpu-cores 1 uv run --offline --no-project python "$v/negative.py" "$s/sirocco_front.json" "$OUT/tmp/sirocco-front"
+agent-build --light --cpu-cores 2 uv run --offline --script "$v/crossing_sound.py" "$s/sirocco.json" "$d/meter" "$d"
+agent-build --light --cpu-cores 2 uv run --offline --no-project python "$v/screening.py" "$OUT/tmp/sirocco" "$d"
+cp "$v/sirocco.html" "$OUT/"
+cp "$s/sirocco_front.json" "$d/front.json"
+agent-build --light --cpu-cores 2 bash -ec '
+set -e
+export MAGICK_THREAD_LIMIT=1
+cd "$OUT"
+magick tmp/sirocco/cross-0072.png -quality 95 sirocco/shoulder.webp
+magick montage tmp/{breaker,sirocco}/cross-0026.png tmp/{breaker,sirocco}/cross-0052.png tmp/{breaker,sirocco}/cross-0072.png tmp/{breaker,sirocco}/cross-0155.png -tile 2x4 -geometry 900x+1+1 -background "#201510" -quality 95 sirocco/paired.webp
+set -e
+cd "$OUT"
+export MAGICK_THREAD_LIMIT=1
+magick tmp/sirocco-front/face-0049.png -quality 95 sirocco/hero.webp
+magick montage tmp/sirocco-front/face-00{08,16,21,26,31,37,46,55}.png -tile 4x2 -geometry 592x+1+1 -background "#201510" -quality 95 sirocco/crest.webp
+ffmpeg -v error -y -threads 1 -framerate 24 -i tmp/sirocco-front/face-%04d.png -threads 1 -framerate 24 -start_number 78 -i tmp/sirocco/cross-%04d.png -ss 0.25 -i sirocco/crossing.wav -filter_complex_threads 1 -filter_complex "[0:v]trim=end_frame=72,setpts=PTS-STARTPTS[close];[1:v]setpts=PTS-STARTPTS[wide];[close][wide]concat=n=2:v=1:a=0,scale=out_color_matrix=bt709:flags=accurate_rnd+full_chroma_int[film]" -map "[film]" -map 2:a -r 24 -c:a aac -ar 48000 -b:a 256k -pix_fmt yuv420p10le -colorspace bt709 -color_primaries bt709 -color_trc bt709 -c:v libsvtav1 -g 1 -preset 10 -crf 42 -svtav1-params lp=2:tune=0:enable-variance-boost=1:variance-boost-strength=3:variance-octile=4 -movflags +faststart sirocco/Crest.mp4 >checks/crest-cut.log 2>&1
+ffmpeg -v error -threads 1 -xerror -i sirocco/Crest.mp4 -f null -
+ffprobe -v error -show_entries stream=duration,nb_frames,width,height,channels sirocco/Crest.mp4'
+```
+
+Apple M4, shared 48% GPU allocation, one CPU core. Contended p95 reports for story.loft with each capture’s plan.json overrides were sirA (24 frames, 931.2 ms), sirB (15 frames, 952.7 ms), sirocco (336 frames, 804.0 ms), sirocco-front (84 frames, 1172.3 ms).
