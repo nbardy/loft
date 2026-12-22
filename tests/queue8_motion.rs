@@ -189,6 +189,37 @@ build fn error() -> v4 {
 }
 
 #[test]
+fn coupled_springs_balance_force_at_peak_and_quarter_period() {
+    let src = Graph::text(
+        &root(),
+        Path::new("coupled_springs.loft"),
+        r#"
+use stdlib::motion::springs::{coupled_response}
+
+build fn error() -> v4 {
+  let k = [6.0, -1.0, 7.0]
+  let drag = [0.5, 1.0]
+  let c = coupled_response([1.0, 0.0], 2.0, k, drag)
+  let s = coupled_response([0.0, 1.0], 2.0, k, drag)
+  # If x = c cos(2t) + s sin(2t), velocities are +2s then -2c.
+  # Substitution in the original ODE catches a reversed phase lag.
+  [2.0*c.x - c.y + s.x - 1.0, 3.0*c.y - c.x + 2.0*s.y,
+   2.0*s.x - s.y - c.x, 3.0*s.y - s.x - 2.0*c.y]
+}
+"#,
+    );
+    let (modules, types) =
+        loft_passes::front(&src).unwrap_or_else(|d| panic!("{}", d.render(&src)));
+    let prog = loft_passes::Prog::index(&modules).unwrap();
+    let check = prog.fns["error"];
+    let mut ev = Eval::<f32>::new(&prog, &types, vec![], &[]);
+    let Val::V(error, _) = ev.call_fn(check, vec![], check.name.span).unwrap() else {
+        panic!("expected force residuals")
+    };
+    assert!(error.iter().all(|e| e.abs() < 1e-6), "{error:?}");
+}
+
+#[test]
 fn released_skin_retains_velocity_and_untwists_without_losing_area() {
     let src = Graph::text(
         &root(),

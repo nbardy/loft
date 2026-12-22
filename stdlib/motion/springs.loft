@@ -21,6 +21,24 @@ pub fn spring_pulse(drive: f, duration: s, hz: f, damping: f, elapsed: s) -> v2 
   step_spring_exact(loaded.x, loaded.y, 0.0, rate, ratio, elapsed - duration)
 }
 
+# Periodic solution for two equal unit masses. Drive the first with
+# acceleration [A*cos(theta), A*sin(theta)], theta' = omega radians/s.
+# Stiffness per mass is the symmetric matrix [xx,xy; xy,yy] in s^-2.
+# Use positive definite stiffness and positive diagonal drag rates in s^-1.
+# Returns both signed displacements. No integration or seek history.
+pub fn coupled_response(drive: v2, omega: f, stiffness: v3, drag: v2) -> v2 {
+  let a = stiffness.x - omega * omega
+  let b = stiffness.z - omega * omega
+  let loss = drag * omega
+  # Invert K - omega^2 I + i omega C. Divide by the complex
+  # determinant before taking real parts or the follower loses its lag.
+  let det = [a * b - stiffness.y * stiffness.y - loss.x * loss.y, a * loss.y + b * loss.x]
+  let inv = 1.0 / max(1e-20, dot(det, det))
+  let real = dot(drive, det) * inv
+  let imag = (drive.y * det.x - drive.x * det.y) * inv
+  [b * real - loss.y * imag, -stiffness.y * real]
+}
+
 # Independent Cartesian springs. Read position from origin and velocity from tangent.
 pub fn spring_follow_v3(pos: v3, vel: v3, target: v3, hz: f, zeta: f, dt: s) -> frame@World {
   let x = spring_follow(pos.x, vel.x, target.x, hz, zeta, dt)
