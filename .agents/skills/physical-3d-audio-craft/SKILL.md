@@ -12,11 +12,14 @@ Use this skill whenever designing, forking, or auditing 3D FDTD vocal tracts, cr
 - **`crates/` (Pure Meta-Engine — NEVER add audio hardcoding here):** Only generic multi-pass compute loops (`for _ in 0..steps { dispatch(...) }`, `+60` net LOC in `d4ebed7b`). Zero species, larynx, or renderer names.
 - **`stdlib/audio/` (804 LOC — Native `.loft` + `.wgsl` stdlib):**
   - `core/`: `fdtd3d.wgsl` (staggered 3D pressure/flow FDTD with Bilbao discrete energy passivity), `sdf_voxelizer.wgsl`, `larynx_2mass.wgsl`, `primate_source_3d.wgsl`.
-  - `bio/` & `geo/`: `gorilla_anatomy_3d.wgsl`, `human_anatomy_3d.wgsl`, `volcano_caldera_3d.wgsl`, plus native 4-pass `.loft` schedules (`*_3d.loft`).
+  - `bio/` & `geo/`: `gorilla_anatomy_3d.wgsl`, `human_anatomy_3d.wgsl`, `volcano_caldera_3d.wgsl`, `serenity_bell_air.wgsl` (rocket/engine bell 3D FDTD IR), plus native 4-pass `.loft` schedules (`*_3d.loft`).
   - All anatomies implement the generic contract `scene_air(p: vec3f, p0: f32, p1: f32) -> vec2f` returning `(air_sdf, -hard_bone_sdf)`.
 - **`tools/loft-verify/examples/audio_loft_3d.rs` (CPU Green's-Function Bake & Gesture Runner):**
   - Bakes `3–6` anatomical poses on CPU (`5–15 s` total), extracts 256-tap reflected glottal port impedance (`z_port`), runs coupled aerodynamic self-oscillation (`AeroLarynx`), FFT-convolves across poses with fractional arrival-time alignment, and verifies all `.loft` schedules + `naga` WGSL shaders via `--mode verify-loft`.
-- **`tools/audio_qa/math_critic.py` (Pure-Math Speaker-Safety & Acoustics Oracle):**
+- **`tools/audio_qa/audit_audio.py` + `characterize.py` (General v2 Speaker-Safety, Acoustic Characterization & Batch Resonance Suite — [README](../../../tools/audio_qa/README.md)):**
+  - Separates hard Layer-1 speaker/delivery safety (BS.1770 4-phase true peak `<= -1.0 dBTP`, `0` flat-tops, `0` stored float32 subnormals, `|DC| < 0.002`, isolated clicks, `1/12`-oct mono notch `<= 6 dB`, `< 25 Hz` infrasound `<= 2.5%`) from profile-aware Layer-2 warnings (`--profile voice|blast|engine|ambient|general`) and metric characterization (`--characterize`: Hilbert decay `Q`, Schroeder `T60`, 7-band shares, HF flux bursts, `20–120 Hz` roughness, parabolic HNR, local RAP jitter, Drone Index, `--ref-mode codec|style`).
+  - Pass a family of 3D stems together (`audit_audio.py --profile voice --json out/audio_3d_loft/*_3d.wav`) to run blind cross-file `shared_cavity_mode` clustering (detects shared room/source/grid eigenmodes across `>= 3` stems within `±1.5%`).
+- **`tools/audio_qa/math_critic.py` (Domain-Specific Formant / Fry / Decrescendo Oracle):**
   - Enforces 0% per-channel flat-top clipping, 4× oversampled true peak `<= -0.72 dBTP`, `|DC| < 0.002 FS`, `hf_click_groups <= 1`, `max_slew_dx <= 0.24`, stereo correlation `<= 0.992`, coherent mono-fold notch `<= 10 dB`, plus domain-specific formant / fry / decrescendo gates.
 
 ## Core Lesson: Build the Physical Substrate Once → One-Shot Infinite Variations
@@ -44,7 +47,7 @@ Once the 3D FDTD substrate is physically honest, spinning up brand-new creature 
 4. **Mandatory Verification Loop (Never Skip!):**
    1. **Write all code first, compile rarely** (`CARGO_BUILD_JOBS=1 ~/.local/bin/agent-build --cpu-cores 1`).
    2. Run `audio_loft_3d --mode verify-loft` whenever touching `.wgsl` or `.loft`.
-   3. Run `tools/audio_qa/math_critic.py <wav> <domain>` — fix EVERY defect (`0.0%` flat-top clip, `<= 1` click, `slew <= 0.24`, mono notch `< 2 dB`) before presenting.
+   3. Run `uv run --offline --script tools/audio_qa/audit_audio.py --profile voice --characterize <wav>` (or `--profile blast` for eruptions/rockets, plus `--ref <field.wav> --ref-mode style` / `--ref <mix.wav> --ref-mode codec <mp4>`) AND `tools/audio_qa/math_critic.py <wav> <domain>` — fix EVERY Layer-1 safety defect (`0.0%` flat-top clip, `<= -1.0 dBTP`, `< 25 Hz <= 2.5%`, `0` clicks, `1/12`-oct mono notch `<= 6 dB`) and inspect Layer-2 stationary rings / `shared_cavity_mode` clusters before presenting.
    4. **Directly listen to every `.wav` AND view every spectrogram/slice PNG via `read_file`** — never claim a render sounds good from JSON metrics alone!
 
 ## Authoring New Sounds in Pure `.loft` (Zero `cargo build`!)

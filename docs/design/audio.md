@@ -236,9 +236,15 @@ machinery needed:
      entropy increase, and linear-handoff two-amplitude check.
    - **Motorsport Engine:** open-air ITB `1 Pa` raw-state regression before cockpit filtering.
    - **Prewarped/exact pole invariance:** `< 0.5 Hz` drift across `44.1 / 48 / 96 kHz`.
-   - **Delivery & Ear-in-the-Loop:** `<= -1.0 dBTP`, `7–16 dB` crest, `>= 6 dB` binaural ILD, reopened
-     post-AAC decode check, plus direct audition of dry, spatial return, and mastered `.wav` side-by-side
-     against real references in `out/references/gorilla_study/`.
+   - **Delivery & Ear-in-the-Loop:** `<= -1.0 dBTP`, profile-checked crest, `< 25 Hz <= 2.5%`
+     infrasound, `1/12`-oct mono-fold cancellation `<= 6 dB`, `>= 6 dB` binaural ILD, reopened
+     post-AAC decode check (`tools/audio_qa/audit_audio.py --ref <mix.wav> --ref-mode codec`),
+     metric characterization & blind multi-stem `shared_cavity_mode` clustering
+     (`tools/audio_qa/audit_audio.py --profile blast|voice|engine|ambient --characterize`,
+     calibrated via `tools/audio_qa/validate_audit_corpus.py`, see
+     [tools/audio_qa/README.md](../../tools/audio_qa/README.md)), plus direct audition of dry,
+     spatial return, and mastered `.wav` side-by-side against real references in
+     `out/references/gorilla_study/` and `out/references/volcano_study/`.
 6. **Inverse Physical Parameter Fitting:** Optimize physical biomechanical/geological parameters (never
    raw waveforms) within physical bounds against real reference recordings via multi-resolution STFT +
    modulation roughness loss.

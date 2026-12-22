@@ -105,8 +105,14 @@ One scene graph drives kinematics/physics → 3D spatial audio → reactive visu
 
    uv run --offline --with numpy --with scipy python3 tools/audio_qa/math_critic.py \
      out/movie.wav volcano --events-json out/events.json --camera-json out/camera.json
+
+   # General speaker-safety, characterization & reference audit (v2, 0 LOC in crates/; see tools/audio_qa/README.md):
+   uv run --offline --script tools/audio_qa/audit_audio.py --profile blast --characterize \
+     --ref out/references/volcano_study/stromboli_eruption_48k.wav --ref-mode style out/takeoff.wav
+   uv run --offline --script tools/audio_qa/audit_audio.py --ref out/takeoff.wav --ref-mode codec out/movie.mp4
+   uv run --offline --script tools/audio_qa/audit_audio.py --sections 0:5,5:12.5,12.8:17.8 out/movie.wav
    ```
-   - **To fork for a new world SDF:** copy `stdlib/audio/geo/caldera_scene_air.wgsl` and pass your scene's SDF into `spatial_pipeline.loft`.
+   - **To fork for a new world or engine SDF:** copy `stdlib/audio/geo/caldera_scene_air.wgsl` (world spatializer) or `stdlib/audio/geo/serenity_bell_{air.wgsl,3d.loft}` (3D FDTD engine bell IR), and run `audit_audio.py --profile voice|blast|engine|ambient` on all exported WAVs & MP4s (pass multiple stems together to flag `shared_cavity_mode` resonances).
 
 ---
 

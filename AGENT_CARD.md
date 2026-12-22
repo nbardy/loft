@@ -15,7 +15,7 @@ Try a [study](docs/STUDIES.md) before polishing. `target/lab/loft docs` lists sk
 | --- | --- |
 | Editable geometry | [Multiview fitting](design_docs/crystal_palace/README.md) with `tools/loft-verify/fit_silhouette.py`. |
 | Multi-scale surfaces | `materials/continuum.{loft,wgsl}` + `sdf/shape_detail.loft`. [Design](design_docs/continuum_materials.md), [continuum-pbr-craft](.agents/skills/continuum-pbr-craft/SKILL.md), [sdf-character-craft](.agents/skills/sdf-character-craft/SKILL.md). |
-| Crowds and audio | `crowd/{combat_sim,clash_physics,mesh_crowd}.loft`, `physics/ragdoll.loft`, `audio/{bus,crowd_bus,signal,spatial/spatial_pipeline}.loft`. Tools: `loft-tools av-bake`, `tools/audio_qa/math_critic.py`. |
+| Crowds and audio | `crowd/{combat_sim,clash_physics,mesh_crowd}.loft`, `physics/ragdoll.loft`, `audio/{bus,crowd_bus,signal,spatial/spatial_pipeline,geo/serenity_bell_3d}.loft`. Tools: `loft-tools av-bake`, `tools/audio_qa/audit_audio.py` (`--profile`, `--characterize`, `--ref-mode`), `tools/audio_qa/math_critic.py` ([guide](tools/audio_qa/README.md)). |
 | Imported PBR | `materials/pbr_pack` (mips, Toksvig, untiling). `tools/fetch_cc0_packs.py`, `tools/import_{pbr_pack,mtlx,blend,shader,shadergraph,fal_patina}.py`. |
 | Stone and cedar | [Texture studio](docs/TEXTURE_CRAFT_GUIDE.md), `textures/{granite_study,bark_wood_study}.wgsl`. |
 | Sculpted mass | `field/field.loft` (live 128³ `VolField`, `vol_draw_custom_v2`). |

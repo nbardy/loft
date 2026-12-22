@@ -19,8 +19,26 @@ Render 48 kHz stereo across quiet motion, onset, sustained load, release and the
 | DC | Absolute mean of each channel <0.002. |
 | Steps | Check changes >0.35 full scale on smooth motion. Trace any exception to a deliberate contact or the excitation impulse. |
 | Crest | 7–16 dB on the active performance, using peak/RMS on a named window. Report whole-file crest too. A long silent lead or an isolated IR impulse has a different crest by construction. Score the room under driven excitation as well as reporting its raw transfer. |
-| Mono compatibility | Pearson L/R correlation ≥+0.2 on the core sound. Listen to the fold-down for lost fundamentals or hollow hits. |
-| Delivery | Measure integrated LUFS, frame/sample counts and offsets. Compare audible impact attacks with the visible contacts. |
+| Mono compatibility | Pearson L/R correlation ≥+0.2 on the core sound; `1/12`-octave mono-fold cancellation ≤6 dB across 80–4000 Hz. Listen to the fold-down for lost fundamentals or hollow hits. |
+| Infrasound | `< 25 Hz` power share ≤2.5% on delivered speaker mixes (zero-phase 32 Hz HPF prevents laptop/desktop cone buzz without shock overshoot). |
+| Delivery | Measure integrated LUFS, LRA, automatic 3 s loudness jumps (warn >8 LU) and `--sections` jumps, frame/sample counts and offsets. Compare audible impact attacks with visible contacts. |
+
+Run the unified v2 audit & characterization tool (`tools/audio_qa/audit_audio.py`, see [tools/audio_qa/README.md](../../../tools/audio_qa/README.md)) on every exported WAV and decoded MP4 before audition sign-off:
+
+```bash
+# Profile-aware safety + acoustic characterization (general|blast|voice|engine|ambient)
+uv run --offline --script tools/audio_qa/audit_audio.py --profile blast --characterize out/takeoff.wav
+
+# Compare against a field reference (style: 30-16000 Hz speaker-safe + lag-aligned) or AAC mux (codec: full-band exact)
+uv run --offline --script tools/audio_qa/audit_audio.py --profile blast --ref ref.wav --ref-mode style --characterize take.wav
+uv run --offline --script tools/audio_qa/audit_audio.py --ref mix.wav --ref-mode codec film.mp4
+
+# Multi-section loudness/ring audit & multi-stem shared_cavity_mode detection
+uv run --offline --script tools/audio_qa/audit_audio.py --sections 0:5,5:12.5,12.8:17.8 film.wav
+uv run --offline --script tools/audio_qa/audit_audio.py --profile voice --json stems/*_3d.wav
+```
+
+Layer-1 safety failures (nonfinite/stored subnormals, `> -1.0 dBTP`, flat-tops, `|DC| >= 0.002`, isolated clicks, `> 6 dB` `1/12`-oct mono notch, `> 2.5%` `< 25 Hz` infrasound) exit `1` and block delivery; Layer-2 warnings (crest, stationary/tail tones, `> 8 LU` loudness jumps, hot transients, batch `shared_cavity_mode`) guide targeted listening and revision.
 
 ## Direct listening audition
 
