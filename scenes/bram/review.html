@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bram · RomsChild character study</title>
+<style>
+:root{color-scheme:dark;--ink:#f3e9d8;--gold:#e8bd85;--paper:#121919}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 system-ui}
+main,header,footer{width:min(92vw,1120px);margin:auto}
+header,footer,nav{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+header,footer{padding:26px 0;border-bottom:1px solid #ffffff26}
+footer{border:0;border-top:1px solid #ffffff26;margin-top:60px}
+h1,h2,h3{font:normal clamp(44px,6vw,78px)/1.1 Georgia;margin:.18em 0 .25em;letter-spacing:-.035em}
+h2{font-size:clamp(32px,4vw,52px)}
+h3{font-size:28px}
+small,figcaption{color:var(--gold);font:600 11px/1.5 system-ui;letter-spacing:.16em;text-transform:uppercase}
+p{color:#bdcac7;max-width:64ch;margin:12px 0 20px}
+a{color:inherit;text-underline-offset:4px}
+nav a{font-size:14px;text-decoration:none}
+a:hover{color:var(--gold)}
+article{margin-top:64px}
+video,img{width:100%;display:block}
+video{max-height:73vh;background:#0b1113}
+figure{position:relative;margin:0;overflow:hidden}
+figure img:nth-of-type(2){position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--split,50%)) 0 0)}
+figure:after{content:"";position:absolute;top:0;bottom:0;left:var(--split,50%);border-left:1px solid white;pointer-events:none}
+input{width:100%;accent-color:var(--gold);cursor:ew-resize;margin:12px 0}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:20px 0}
+.pair img{margin-top:8px}
+[hidden]{display:none}
+@media(max-width:620px){.pair{grid-template-columns:1fr}article{margin-top:42px}}
+</style>
+<header><small>RomsChild &nbsp; / &nbsp; Character study 02</small>
+<nav><a href="#portrait">Groom</a><a href="#acting">Acting</a><a href="#cloth">Cloth</a><a href="#rig">Rig</a></nav></header>
+<main>
+<article id="portrait">
+<small>01 &nbsp; / &nbsp; First light at the harbor</small>
+<h1>Bram on the ferry</h1>
+<p>A square-jawed dockworker on his way to the island. Inspect the sweep at the temples, the broken edge of the beard and the shape of the mustache.</p>
+<div class="optional">
+<nav><small>New portrait</small><small>Earlier portrait</small></nav>
+<figure><img src="previous.webp" alt="Earlier portrait" onerror="this.closest('.optional').hidden=true"><img src="bram.webp" alt="New portrait"></figure>
+<input type="range" min="0" max="100" value="50" aria-label="New portrait fraction">
+<p>Drag to compare. Camera and performance match. Hair, eyes, skin and costume all changed.</p>
+</div>
+<div class="pair"><div><small>Three-quarter</small><a href="bram.webp"><img src="bram.webp" alt="Swept hair and trimmed beard"></a></div>
+<div><small>Profile</small><a href="profile.webp"><img src="profile.webp" alt="Bram in profile"></a></div></div>
+<p>48,000 curves follow the moving triangles. Each has seven segments. Wind deflects the tips. The style was generated from hand-written curves and masks on the MHR head. No scanned skin or purchased hair assets were used.</p>
+</article>
+<article id="acting">
+<small>02 &nbsp; / &nbsp; 96 frames · 30 Hz</small>
+<h2>“I missed my daughter.”</h2>
+<p>Wav2ARKit supplies mouth timing. The blink and turn are authored. The voice is a timing guide. Watch the beard move with the jaw.</p>
+<video controls loop playsinline preload="metadata" poster="bram.webp" src="bram.mp4"></video>
+<p><a href="bram.mp4">Open clip</a> · AV1 with AAC audio · 3.2 seconds</p>
+</article>
+<article id="cloth">
+<small>03 &nbsp; / &nbsp; Fabric</small>
+<h2>A gust off the water</h2>
+<p>Follow the hanging end of the scarf. Both runs share the same wind, anchors and stretch projection. In the hybrid run a neural network also proposes a direction and step size. The solver keeps the lower energy result.</p>
+<nav><small>Hybrid with NeDO</small><small>Classical</small></nav>
+<figure><img src="classical.webp" alt="Conventional descent"><img src="hybrid.webp" alt="Neural and conventional descent"></figure>
+<input type="range" min="0" max="100" value="50" aria-label="Hybrid scarf fraction">
+<p>The panel is baked offline. The wrapped collar and coat follow authored geometry. The <a href="scarf.json">solver report</a> records strain and tip motion.</p>
+</article>
+<article id="rig">
+<small>04 &nbsp; / &nbsp; Pose corrections</small>
+<h2>What the body network changes</h2>
+<p>Compare the shoulders and elbows. Only the pose features driving the corrective network change. The joints and facial expression stay fixed.</p>
+<nav><small>Corrections on</small><small>Off</small></nav>
+<figure><img src="uncorrected.webp" alt="Uncorrected pose"><img src="seated.webp" alt="Corrected pose"></figure>
+<input type="range" min="0" max="100" value="50" aria-label="Corrected body fraction">
+<p><a href="corrections.webp">See the offset magnitude</a>. Warm areas show larger learned offsets. This is a displacement map, not a measurement of error.</p>
+</article>
+<article class="optional">
+<small>05 &nbsp; / &nbsp; Separate import test</small>
+<h2>A rig from glTF</h2>
+<p>Four poses sampled from the same animation in Rust and rendered in Loft. This fixture checks the importer independently of Bram.</p>
+<img src="gltf/poses.webp" alt="A low-poly figure lifting both arms" onerror="this.closest('.optional').hidden=true">
+<p><a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/RiggedFigure">Rigged Figure by Cesium</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · Resampled and shaded in Loft.</p>
+</article>
+</main>
+<footer><small>Loft &nbsp; / &nbsp; Offline character study</small><a href="#portrait">Back to portrait ↑</a></footer>
+<script>
+for(const bar of document.querySelectorAll('input')){
+  const figure=bar.previousElementSibling
+  const update=()=>figure.style.setProperty('--split',bar.value+'%')
+  bar.addEventListener('input',update)
+  figure.addEventListener('pointerdown',event=>{
+    figure.setPointerCapture(event.pointerId)
+    move(event)
+  })
+  function move(e){
+    if(!figure.hasPointerCapture(e.pointerId))return
+    const r=figure.getBoundingClientRect()
+    bar.value=100*(e.clientX-r.left)/r.width
+    update()
+  }
+  figure.addEventListener('pointermove',move)
+  update()
+}
+</script>
+</html>

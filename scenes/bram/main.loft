@@ -1,0 +1,46 @@
+use stdlib::motion::mhr::{mhr}
+use wgsl "portrait.wgsl" as portrait
+use wgsl "strands.wgsl" as hair
+use wgsl "finish.wgsl" as film
+struct Word { value: f }
+struct Edge { value: v2 }
+struct Vector { value: v4 }
+target Light: depth32f 1536x1536
+target Z: depth32f view
+target Plate: rgba16f view
+target HairLayer: rgba16f view
+schedule Main {
+  mhr(Motion)
+  table(Faces,row: Word,capacity: 110622)
+  table(Ring,row: Edge,capacity: 110622)
+  table(Stars,row: Word,capacity: 18440)
+  table(Normals,row: Vector,capacity: 18439)
+  table(Groom,row: Vector,capacity: 384000)
+  table(Fibers,row: Vector,capacity: 768000)
+  table(Scarf,row: Vector,capacity: 18144)
+  table(Lens,row: Vector,capacity: 1)
+  pass normals reads [FrameUniform,Body,Stars,Ring] writes [Normals as OutNormals] {
+    dispatch(portrait::normals,289)
+  }
+  pass bend reads [FrameUniform,Body,Rest,Faces,Groom,Lens] writes [Fibers as Combed] {
+    dispatch(hair::comb,750)
+  }
+  pass key reads [FrameUniform,Body,Rest,Faces,Normals,Motion,Scarf,Lens] writes [Light] {
+    draw(portrait::sun,portrait::depth,vertices: 129438,cull: none)
+  }
+  pass shadows reads [FrameUniform,Fibers] writes [Light] {
+    draw(hair::silhouette,hair::empty,vertices: 2016000,cull: none)
+  }
+  pass actor reads [FrameUniform,Body,Rest,Faces,Normals,Motion,Scarf,Lens,Light] writes [Plate,Z] {
+    draw(portrait::camera,portrait::surface,vertices: 129438,cull: none)
+  }
+  pass clear_hair reads [FrameUniform] writes [HairLayer] {
+    draw(film::screen,film::clear,vertices: 3,cull: none)
+  }
+  pass strands reads [FrameUniform,Lens,Fibers,Z,Light] writes [HairLayer] {
+    draw(hair::camera,hair::strand,vertices: 2016000,cull: none,blend: additive)
+  }
+  pass expose reads [FrameUniform,Lens,Plate,Z,HairLayer] writes [Swapchain] {
+    draw(film::screen,film::expose,vertices: 3,cull: none)
+  }
+}

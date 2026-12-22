@@ -1,0 +1,10 @@
+use stdlib::physics::nedo::{nedo_panel}
+use wgsl "cloth.wgsl" as audit
+struct Row { v: v4 }
+schedule Main {
+  nedo_panel(Features)
+  table(Reference,row: Row,capacity: 190)
+  pass compare reads [FrameUniform,Predictions,Reference] writes [Swapchain] {
+    draw(audit::screen,audit::compare,vertices: 3,cull: none)
+  }
+}
