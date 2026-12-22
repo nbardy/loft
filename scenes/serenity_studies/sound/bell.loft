@@ -1,0 +1,5 @@
+use stdlib::audio::geo::serenity_bell_3d::{serenity_bell_3d}
+
+schedule Main {
+  serenity_bell_3d(97, 129, 1536, 49)
+}

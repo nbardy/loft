@@ -71,3 +71,35 @@ film is unchanged. `g` is solved so that 0–5 s has the original's integrated l
    `radiate`, which gives a fixed point in the bulb its moving path to the camera.
 2. Add one line to `TABLE` in `engines.js`: round, family, name, handler file, params (or `null`) and one sentence. The handler receives the params as a fourth argument.
 3. Run the command. An unknown name throws, and no engine falls back to another.
+
+## Takeoff through the 3D bell
+
+Run [render_bell.py](render_bell.py) with the command in its header. It uses the primary
+checkout's prebuilt `loft` and `loft-tools`, `audit_takeoff_audio.py`, the original takeoff
+study exports and `astra-v4/jet-final-volumetric.mp4`. The audition and measurements go in
+`out/serenity-studies/takeoff-audio/`. Use `--reuse` only for changes downstream of the bake.
+
+[bell.loft](bell.loft) measures the acoustic response once in the ship frame. The SDF takes
+the bulb radius and lip from [shape.js](../engine/shape.js) at one metre per scene unit.
+Inside the opaque collar the bore is an assumption, with a 50 mm throat and 82 mm exit
+radius. The 12,000/s wall loss represents a strongly damped liner. A 49-cell disk drives
+one sample of unit total volume flux 221 mm upstream of the lip. The 13 mm grid at 48 kHz
+gives S = 0.54968. The solver advances 1,536 steps, about 1.86 billion cell updates.
+The geometric centre ray predicts 1.706 ms. The first on-axis compression peaks at 1.650 ms.
+The other probes sit at +43.6° and −66.8°. The first two traces drive stereo. The third
+checks angular attenuation. The raw pressures in `bell/green.npy` include dispersive grid
+modes and are useful for inspecting the arrival.
+
+[takeoff.loft](takeoff.loft) convolves the source with the measured responses on the GPU.
+The LR4 join at 2 kHz leaves 13.2 cells per wavelength. For each ear the direct pressure
+ray takes its fractional delay from the first compression and its gain from the transfer
+around the join. The bell path converts pressure to volume flow with a resistive and
+inertial port. The rocket sources are models of ignition overpressure, random asymmetric
+shocklets and turbulent eddies. This is linear acoustics with a prescribed source.
+It does not solve combustion or nonlinear plume dynamics.
+
+The nozzle recedes along the film's travel curve. The listener samples the inverse
+arrival map with pressure spreading. The frozen angular responses approximate directivity
+during flight. Gas left near ignition keeps radiating through the same filters, with
+independent shear layers and a shared low-frequency drive. The full mix keeps the original
+opening through 12.80 s. The 2.5 s excerpt alone has a 10 ms end fade.

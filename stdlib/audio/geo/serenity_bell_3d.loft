@@ -1,0 +1,37 @@
+# Single-shot volume flux, Grid mode 2. Supply Grid and PortWeights
+# as in core/impulse. Material is generated in situ for this epoch.
+use stdlib::audio::core::impulse::{AcousticReading, AcousticWord}
+use stdlib::audio::spatial::spatial_pipeline::{AudioGridState}
+
+pub schedule serenity_bell_3d(width, depth, steps, port_cells) {
+  table(Grid, row: AcousticReading, capacity: 8)
+  table(GridState, row: AudioGridState, capacity: 1)
+  table(PortWeights, row: AcousticReading, capacity: port_cells)
+  table(Pressure, row: AcousticWord, capacity: width*width*depth)
+  table(Flow, row: AcousticReading, capacity: width*width*depth)
+  table(Material, row: AcousticReading, capacity: width*width*depth)
+  table(PortState, row: AcousticReading, capacity: 8)
+  table(Probes, row: AcousticReading, capacity: steps + 16*width*depth + 128*(1+steps/24))
+  table(PortMidpoints, row: AcousticReading, capacity: port_cells)
+  pass cut_bell reads [FrameUniform, Grid] writes [Material, GridState] {
+    dispatch("../core/sdf_voxelizer_pass.wgsl", "voxelize", v3((width+7)/8,(width+3)/4,(depth+3)/4),
+      scene_deps: "", scene_air: "serenity_bell_air.wgsl")
+  }
+  repeat steps as step {
+    pass flow_step reads [FrameUniform, Grid, PortWeights] writes [Pressure, Flow, Material, PortMidpoints] {
+      dispatch("../core/fdtd3d.wgsl","advance_flow",v3((width+7)/8,(width+3)/4,(depth+3)/4))
+    }
+    pass pressure_step reads [FrameUniform, Grid, PortWeights] writes [Pressure, Flow, Material, PortMidpoints] {
+      dispatch("../core/fdtd3d.wgsl","predict_pressure",v3((width+7)/8,(width+3)/4,(depth+3)/4))
+    }
+    pass flux reads [FrameUniform, Grid] writes [PortState] {
+      dispatch("../core/impulse.wgsl","source",1)
+    }
+    pass inject reads [FrameUniform, Grid, PortWeights] writes [Pressure, Material, PortState, Probes] {
+      dispatch("../core/fdtd3d.wgsl","correct_pressure",1)
+    }
+    pass measure reads [FrameUniform, Grid] writes [Pressure, Flow, Material, PortState, Probes] {
+      dispatch("../core/impulse.wgsl","observe",128)
+    }
+  }
+}
