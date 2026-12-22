@@ -1,0 +1,10 @@
+use stdlib::motion::mhr::{mhr}
+use wgsl "audit.wgsl" as audit
+struct Expected { point: v4 }
+schedule Main {
+  mhr(Motion)
+  table(Reference,row: Expected,capacity: 18439)
+  pass compare reads [FrameUniform,Body,Reference] writes [Swapchain] {
+    draw(audit::screen,audit::compare,vertices: 3,cull: none)
+  }
+}

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RomsChild · Bram on the ferry</title>
+<style>
+body{background:#0f1519;color:#f0e4ce;font:17px/1.55 system-ui;margin:4vh auto 10vh;width:min(93%,1120px)}
+h1,h2{font:normal clamp(2rem,5vw,4rem) Georgia;margin:.2em 0}
+h2{font-size:2rem;margin:1.6em 0 .25em}
+small,label{color:#e6b375;font-size:.8em;letter-spacing:.13em;text-transform:uppercase}
+p{color:#bfcbcb;max-width:72ch}
+video,img{width:100%;display:block}
+figure{margin:0;position:relative}
+section{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+#top{position:absolute;inset:0;clip-path:inset(0 50% 0 0)}
+#line{border-left:1px solid #fff;position:absolute;left:50%;top:0;bottom:0}
+input{width:100%;accent-color:#e6b375}
+a{color:inherit;text-underline-offset:4px}
+nav{display:flex;justify-content:space-between;margin:12px 0}
+@media(max-width:680px){section{grid-template-columns:1fr}}
+</style>
+<small>RomsChild &nbsp; / &nbsp; Loft character study 01</small>
+<h1>Bram on the ferry</h1>
+<p>“I missed my daughter.” Watch the blink, mouth and beard through the turn. The voice is a timing guide. The harbor is a painted-in-shader backdrop.</p>
+<video controls loop playsinline poster="bram.webp" src="bram.mp4"></video>
+<p><a href="bram.mp4">Open clip</a> · 3.2 seconds · 96 frames · AV1</p>
+<h2>What the network changes</h2>
+<p>Drag across the shoulder and elbows. Both images use the same joints, expression, camera and light. Only the pose-dependent vertex corrections change.</p>
+<nav><small>Corrections on</small><small>Off</small></nav>
+<figure>
+<img src="uncorrected.webp" alt="Pose without learned correction">
+<img id="top" src="seated.webp" alt="Pose with correction">
+<div id="line"></div>
+</figure>
+<input id="split" type="range" aria-label="Fraction showing corrected mesh" value="50">
+<script>
+document.querySelector('#split').oninput=function(){
+  document.querySelector('#top').style.clipPath='inset(0 '+(100-this.value)+'% 0 0)';
+  document.querySelector('#line').style.left=this.value+'%';
+}
+</script>
+<section>
+<div><h2>Profile</h2><a href="profile.webp"><img src="profile.webp" alt="Bram in profile"></a></div>
+<div><h2>Correction magnitude</h2><a href="corrections.webp"><img src="corrections.webp" alt="Corrective offsets in warm colors"></a></div>
+</section>
+<p>Blue means little displacement. Orange means a larger correction on the body surface. This display is shaded for shape. It does not measure error.</p>
+<h2>Close-up</h2>
+<a href="bram.webp"><img src="bram.webp" alt="Bram against the harbor"></a>
+<p>Inspect the hairline, eye corners, sleeve and scarf intersections. Clothing follows the body. The strands are attached to moving triangles. Neither has a dynamics solver in this study.</p>
+</html>

@@ -1,0 +1,22 @@
+# MHR v1 LOD 1. The host supplies CSR weights, bind data and sampled local features.
+# Positions are centimetres, offsets and indices stored as exactly representable f32.
+use wgsl "mhr.wgsl" as rig
+struct Single { value: f }
+struct Pair { value: v2 }
+struct Quad { value: v4 }
+pub schedule mhr(clip) {
+  table(clip,row: Quad,capacity: 56448)
+  table(Offsets,row: Single,capacity: 3001)
+  table(Encoder,row: Pair,capacity: 53136)
+  table(Basis,row: Quad,capacity: 1483992)
+  table(Rest,row: Quad,capacity: 110634)
+  table(Expressions,row: Single,capacity: 3982824)
+  table(Activations,row: Single,capacity: 3000)
+  table(Body,row: Quad,capacity: 18439)
+  pass excite reads [FrameUniform,clip as Motion,Offsets,Encoder] writes [Activations as Hidden] {
+    dispatch(rig::excite,47)
+  }
+  pass articulate reads [FrameUniform,clip as Motion,Rest,Expressions,Basis,Activations] writes [Body] {
+    dispatch(rig::articulate,289)
+  }
+}
