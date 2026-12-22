@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Serenity · Engine bell audition</title>
+<style>
+*{box-sizing:border-box}
+body{background:#0b111c;color:#e9eff8;margin:0;font:16px/1.5 system-ui,sans-serif}
+main{max-width:1320px;margin:auto;padding:4vw 3vw}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(27px,4vw,48px);letter-spacing:-.035em}h2{margin:38px 0 8px}
+h3{font-size:18px;line-height:1.3}
+p{max-width:78ch;color:#aebdd2;margin:6px 0 18px}
+small,dt{color:#93aac7;font-size:12px;letter-spacing:.06em;text-transform:uppercase}
+a,button{color:#8ddde1}a:hover{color:white}
+button{background:none;border:1px solid #324459;border-radius:7px;cursor:pointer;padding:8px 12px;font:inherit}
+button:hover,button:focus-visible{background:#253956;color:white}
+nav{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:24px 0 12px}
+nav small{margin-right:8px}
+[aria-pressed=true]{background:#f6bd6b;color:#101722;border-color:#f6bd6b}
+#takes{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+article{background:#131d2c;border:1px solid #2c394e;padding:16px;border-radius:12px;min-width:0}
+article:last-child{border-color:#bd914f}article:last-child h3{color:#ffd089}
+article p{font-size:14px;margin:6px 0}
+header{min-height:128px}
+video,audio,img{width:100%;display:block;border-radius:8px;margin:8px 0 14px}
+video{aspect-ratio:1200/520;background:black}
+audio{height:36px}
+dl{display:grid;grid-template-columns:1fr 1fr;gap:14px;font-variant-numeric:tabular-nums}
+dd{margin:0;font-size:18px}
+footer{margin-top:20px;color:#92a7c2}
+@media(max-width:980px){#takes{grid-template-columns:1fr}header{min-height:0}nav{position:sticky;top:0;z-index:2;background:#0b111c;padding:8px 0;font-size:14px}nav small{display:none}}
+</style>
+<main>
+<small>Serenity &nbsp; / &nbsp; Flight audio &nbsp; / &nbsp; 48 kHz stereo</small>
+<h1>Engine bell at takeoff</h1>
+<p>Ignition hits 0.20 seconds into the shot. Start with the five-second blast and switch takes at the same moment. The two seismic mixes are within 0.1 LU of each other.</p>
+<nav><small>Compare takes</small><button>Before whirr</button><button>Parametric</button><button>★ 3D FDTD</button><button id="stop">Pause</button></nav>
+<section id="takes"></section>
+<h2>The pressure wave leaving the bell</h2>
+<p>One axial slice through 1,213,761 cells. A pulse spreads from the bulb into the throat and bends around the nozzle lip. The solver updates pressure and face flow every 20.8 microseconds. Grey cells mark the shell.</p>
+<img src="serenity_bell_fdtd_slice.png" alt="Axial pressure at 0.98, 1.98 and 2.98 milliseconds">
+<p>The amber and cyan microphones supply the stereo mix. The violet microphone checks diffraction at a wider angle. These raw traces include grid dispersion. A 2 kHz Linkwitz–Riley crossover joins the simulated low band to direct pressure aligned to each first compression.</p>
+<img src="serenity_bell_ir.png" alt="Impulse responses at zero, 43.6 and minus 66.8 degrees">
+<a href="bell/green.npy" download>Three raw pressure traces · NumPy</a> &nbsp; <a href="bell/stereo-ir.wav" download>Stereo impulse response · WAV</a>
+<h2>Where the energy goes</h2>
+<p>Each spectrogram uses the same time, frequency and colour scales. The launch figures above use the 0.20–2.80 s window. Bass share uses Hann-windowed power summed across both channels. True peak covers the entire five-second file.</p>
+<img src="spectrograms.png" alt="Matched five-second spectrograms for all three takes">
+<footer><a href="bell/delivery.json">Measurement report</a> · The film opening is identical across takes. The clip fades over its last 10 ms.</footer>
+</main>
+<script>
+const takes = /*TAKES*/;
+const buttons = [...document.querySelectorAll('nav button:not(#stop)')];
+let current;
+for (const [index,take] of takes.entries()) {
+  const card = document.createElement('article');
+  const m = take.meters;
+  card.innerHTML = `<header><h3>${take.label}</h3><p>${take.what}</p></header>
+    <video controls playsinline preload="metadata" src="${take.mp4}"></video>
+    <small>Takeoff · 5 s</small><audio controls preload="auto" src="${take.stemWav}"></audio>
+    <small>Full film · 18 s</small><audio controls preload="metadata" src="${take.fullWav}"></audio>
+    <dl><div><dt>20–120 Hz</dt><dd>${m.bands.sub_20_120}%</dd></div>
+    <div><dt>Active crest</dt><dd>${m.active_crest_db} dB</dd></div>
+    <div><dt>True peak</dt><dd>${m.true_peak_dbtp} dBTP</dd></div>
+    <div><dt>L/R correlation</dt><dd>+${m.lr_corr}</dd></div></dl>
+    <a href="${take.mp4}" download>MP4</a> · <a href="${take.stemWav}" download>5 s WAV</a> ·
+    <a href="${take.fullWav}" download>18 s WAV</a> · <a href="${take.id}-takeoff-clip.wav" download>Clip WAV</a>`;
+  document.querySelector('#takes').append(card);
+  const players = card.querySelectorAll('video,audio');
+  for (const [kind,player] of players.entries()) {
+    player.onplay = () => {
+      if (current && current.player !== player) {
+        const prev = current.player;
+        if (current.kind === kind && !prev.ended) player.currentTime = prev.currentTime;
+        prev.pause();
+      }
+      current = {kind,player};
+      buttons.forEach((b,i) => b.setAttribute('aria-pressed', i===index));
+    };
+  }
+  buttons[index].onclick = () => players[current?.kind ?? 1].play();
+}
+document.querySelector('#stop').onclick = () => current?.player.pause();
+</script>
+</html>

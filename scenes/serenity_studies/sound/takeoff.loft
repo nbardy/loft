@@ -1,0 +1,22 @@
+use stdlib::audio::core::impulse::{AcousticReading}
+
+schedule Main {
+  table(Response, row: AcousticReading, capacity: 1536)
+  table(Join, row: AcousticReading, capacity: 2)
+  table(Kernel, row: AcousticReading, capacity: 1536)
+  table(Drive, row: AcousticReading, capacity: 240000)
+  table(Field, row: AcousticReading, capacity: 240000)
+  table(Track, row: AcousticReading, capacity: 240000)
+  pass split reads [FrameUniform, Response, Join] writes [Kernel] {
+    dispatch("takeoff.wgsl", "crossover", 1, lr: "../../../stdlib/audio/core/crossover_lr4.wgsl")
+  }
+  pass excite reads [FrameUniform] writes [Drive] {
+    dispatch("takeoff.wgsl", "plume", 3750, lr: "../../../stdlib/audio/core/crossover_lr4.wgsl")
+  }
+  pass convolve reads [FrameUniform] writes [Kernel, Drive, Field] {
+    dispatch("takeoff.wgsl", "radiate", 3750, lr: "../../../stdlib/audio/core/crossover_lr4.wgsl")
+  }
+  pass propagate reads [FrameUniform] writes [Field, Track] {
+    dispatch("takeoff.wgsl", "receive", 3750, lr: "../../../stdlib/audio/core/crossover_lr4.wgsl")
+  }
+}
