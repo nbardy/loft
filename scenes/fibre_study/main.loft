@@ -5,14 +5,21 @@ use stdlib::sdf::solid::{round_box}
 use stdlib::sdf::sculpt::{fur_lock}
 use stdlib::sdf::feather::{feather,feather_chart,feather_barb}
 use stdlib::materials::continuum_fibre::{bake_continuum_fibre,fibre_inputs}
-use stdlib::materials::continuum_leather::{bake_continuum_leather,saddle_stitch,continuum_leather_inputs,leather_controls}
+use stdlib::materials::dfg_lut::{DfgLut}
+use stdlib::materials::continuum_leather::{leather_history,bake_continuum_leather,saddle_stitch,continuum_leather_inputs,leather_controls}
 
 space Bench
 param window_mm: f = 480 in 6..20000
 # 0 group, 1 fur, 2 feather, 3 leather
 param specimen: f = 0 in 0..3
 # 0 lit, 1 pigment, 2 shading normal, 3 perceptual roughness
-param channel: f = 0 in 0..3
+# 4 polish/dry/nap coverage, 5 optical depth. Linear channels below
+# 6 body, 7 gloss, 8 sheen, 9 sky, 10 return, 11 combined, 12 lamp.
+param channel: f = 0 in 0..12
+# 0 open, 1 black flag, 2 warm bounce card in the secondary field
+param card: f = 0 in 0..2
+param view_angle: f = 0 in -55..55
+fn bench() -> v2 { [floor(card+0.5), view_angle * 0.01745329252] }
 param samples: f = 8 in 1..64
 param rake: f = 0 in -1..1
 fn camera() -> v4 {
@@ -96,9 +103,11 @@ fn field(p: v3) -> v2 {
 schedule Main {
   bake_continuum_leather()
   bake_continuum_fibre()
-  pass study reads [FrameUniform,ContinuumBank,FibreBank] writes [Swapchain] {
+  pass study reads [FrameUniform,ContinuumBank,FibreBank,DfgLut] writes [Swapchain] {
     draw("study.wgsl","screen","photograph",vertices: 3,cull: none,
       core: "../../stdlib/materials/continuum.wgsl",
+      dfg: "../../stdlib/materials/dfg_lut.wgsl",oil: "../../stdlib/materials/leather_finish.wgsl",
+      history: leather_history,bench: bench,pbr: "../../stdlib/materials/openpbr.wgsl",
       leather: "../../stdlib/materials/continuum_leather.wgsl",
       fibres: "../../stdlib/materials/continuum_fibre.wgsl",
       controls: leather_controls,hide: continuum_leather_inputs,lay: fibre_inputs,

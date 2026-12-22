@@ -8,19 +8,19 @@ Start with the [mounted scene](standing_rider.loft). See the [shot review](SHOT_
 
 ## Compare saddle finishes
 
-[Explore the proposed leather optics](review/leather.html) or read the [math, engine audit and test plan](../../design_docs/leather.md). The interactive model is separate from the current renders.
+[Compare the satin and worn leather](review/satin/index.html). Drag the divider over the mounted girths, shoulder or buckle to compare with the previous render. **Compare finishes** puts the two new treatments under the same sun. Scroll down for the four-sample profile, lamp sweep, camera turn, reflection cards and twelve diagnostic views.
 
-Open the [matched saddle views](review/saddlery/index.html) or render [the six frames](saddle.json) from the repository root.
+The [interactive optics sketch](review/leather.html) isolates one flat patch. See [math and measurements](../../design_docs/leather.md) for the implementation and its limits. The [previous gallery](review/saddlery/index.html) preserves the original light and saddle controls at `cae58155`.
+
+Render the [six close views](saddle.json), [wind profile](saddle_profile.json) and [strip study](../fibre_study/satin.json) from the repository root on a healthy GPU.
 
 ```sh
 tools/gpu_lock.sh target/lab/loft-tools run scenes/fired_hearth/saddle.json
+tools/gpu_lock.sh target/lab/loft-tools run scenes/fired_hearth/saddle_profile.json
+tools/gpu_lock.sh target/lab/loft-tools run scenes/fibre_study/satin.json
 ```
 
-Use **Earlier / now** for the whole change to the rough finish. **Local light** compares two renders of the revised saddle with identical geometry, sun shadows, materials and exposure. On the left, the fill comes from sky and ground with the existing ambient occlusion. On the right, nearby surfaces also block that fill and return some of their colour. The buckles show the difference most clearly. **Finishes** holds the light fixed and changes the leather treatment. The full profile below the comparisons uses the intermediate wear settings.
-
-[The mounted shader](standing_rider_finish.wgsl) estimates one diffuse bounce near the saddle. It samples six directions at roughly 34, 107 and 335 mm, up to 18 extra field queries per shaded sample in that region. The surface normal probe supplies the central quarter of the weight. Each obstruction uses a representative material colour, a direction back to the receiver as its approximate normal and the existing sun shadow map. A buckle reflects the sky through the remaining opening. The approximation misses distant reflectors and fine patterns on the reflecting surface. The gallery uses CPU previews of Loft’s compiled shaders. Native Metal cost and appearance remain unverified.
-
-For the open-sky control, keep the measured aperture in the oxide and lint masks. Use unblocked sky and ground fill times ambient occlusion for diffuse lighting and set aperture to one for reflections and rim light. This separates light transport from weathering. On the rough girth view the strap’s median display luma went from 76 to 75 and its 99th percentile from 166 to 110 out of 255 across the whole revision. Switching on local light alone moved the latter from 111 to 110. The largest change on the leather comes from the finish.
+The [mounted shader](standing_rider_finish.wgsl) estimates diffuse and reflected light near the saddle. It samples six directions at roughly 34, 107 and 335 mm, up to 18 field queries per shaded sample in that region. The central normal and the same six directions estimate how much sky the leather can reflect towards the eye. Each obstruction uses a representative material colour and the existing sun shadow map. The [bench](../fibre_study/study.wgsl) traces one secondary ray per sample. The gallery uses CPU previews of Loft’s compiled shaders. Native Metal cost and appearance remain unverified.
 
 Both finishes use chestnut leather with the same grain, light and lens. Set `wear` to 0.035 and `scuff` to 0.018 for fresh wax. For the dry field finish, use 0.96 and 0.98 respectively. These two live controls leave the donor textures intact. The shot keeps the existing intermediate defaults. Changing `variant` or `seed` rebuilds the material.
 

@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chestnut leather · The standing rider</title>
+<style>
+:root{color-scheme:dark;--paper:#f4e8d8;--rust:#f4b871;--dim:#bcad9d;--edge:#493b31;--bg:#171411}
+*{box-sizing:border-box}
+body{margin:0 auto;padding:0 4vw 48px;max-width:1420px;background:var(--bg);color:var(--paper);font:16px/1.52 system-ui,sans-serif}
+header,footer,.row,.controls{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:12px}
+header,footer{padding:22px 0;font-size:14px}
+header{border-bottom:1px solid var(--edge)}
+a{color:var(--rust);text-underline-offset:4px}
+nav{display:flex;gap:18px}
+h1,h2,h3{font:normal clamp(40px,5.2vw,76px)/1.04 Georgia,serif;letter-spacing:-.04em;margin:24px 0 10px}
+h2{font-size:clamp(32px,3.6vw,48px);margin-top:10px}
+h3{font-size:26px;margin:0 0 12px;letter-spacing:-.02em}
+p{color:var(--dim);margin:8px 0 18px;max-width:76ch}
+strong{color:var(--paper);font-weight:550}
+.kicker,.tag,output{font:12px/1.4 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--rust)}
+section,footer{border-top:1px solid var(--edge);margin-top:40px;padding-top:28px}
+img{display:block;width:100%;height:auto}
+figure{margin:0}
+figcaption{font-size:14px;color:var(--dim);margin-top:10px}
+button,select{font:inherit;font-size:14px;background:#231e1a;border:1px solid #584535;color:var(--paper);border-radius:6px;padding:9px 14px;cursor:pointer}
+button:hover,select:hover{border-color:var(--rust)}
+button[aria-pressed=true]{background:#eab779;border-color:#eab779;color:#24180e}
+:focus-visible{outline:2px solid var(--rust);outline-offset:3px}
+.group{display:flex;gap:5px;flex-wrap:wrap}
+.controls{margin:18px 0 12px}
+.hero{display:grid;grid-template-columns:minmax(0,1000px) minmax(248px,1fr);gap:26px}
+aside{align-self:center}
+aside p{font-size:15px}
+#compare{--split:34%;position:relative;overflow:hidden;cursor:ew-resize;touch-action:pan-y;background:#32261f}
+#new{position:absolute;inset:0;clip-path:inset(0 0 0 var(--split))}
+#bar{position:absolute;left:var(--split);top:0;bottom:0;border-left:1px solid white;box-shadow:0 0 4px #0007;pointer-events:none}
+#bar::after{content:'‹  ›';white-space:pre;position:absolute;top:50%;transform:translate(-50%,-50%);padding:4px 9px;border-radius:20px;background:#171411ea;color:var(--paper);border:1px solid #fffd}
+.tag{position:absolute;top:10px;background:#18120ded;padding:6px 9px;color:#fff1df;border-radius:4px;letter-spacing:.03em}
+#lt{left:10px}#rt{right:10px}
+input{accent-color:var(--rust);width:100%;cursor:ew-resize;margin:10px 0;height:22px}
+#rail{display:flex;gap:12px;align-items:center}
+#rail button{background:transparent;border:0;color:var(--rust);padding:8px 0;white-space:nowrap}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px;margin-top:26px}
+.grid figure{max-width:560px}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+#probe{display:grid;grid-template-columns:minmax(0,420px) 1fr;gap:32px;align-items:center;margin:26px 0}
+#probe p{max-width:52ch}
+#pass{max-width:100%}
+details{margin-top:24px;border-block:1px solid var(--edge);padding:16px 0}
+summary{cursor:pointer;color:var(--rust)}
+@media(max-width:960px){.hero{display:block}aside{margin-top:18px}.controls{justify-content:start}}
+@media(max-width:660px){
+ body{padding:0 4vw 30px;font-size:15px}header{gap:8px;padding:16px 0}
+ .grid,#probe{grid-template-columns:1fr;gap:18px}.cards{gap:5px}
+ button,select{font-size:13px;padding:9px}.tag{font-size:10px}
+ h1{margin-top:20px}.controls{margin-top:8px;gap:8px}
+ section{margin-top:26px}figcaption{font-size:13px}#bar::after{padding:2px 5px}
+}
+</style>
+<header><span class="kicker">Loft &nbsp; / &nbsp; Fired Hearth &nbsp; / &nbsp; Leather</span>
+<nav><a href="#rider">Rider</a><a href="#bench">Light tests</a><a href="#material">Layers</a></nav></header>
+<main>
+<h1>Chestnut leather</h1>
+<p>Follow the light down the girth, past the brass buckle and into the worn edge of a punched hole.</p>
+<div class="hero">
+<div>
+<div class="controls">
+<div class="group" role="group" aria-label="Camera">
+<button data-camera="seat">Girths</button><button data-camera="cut">Buckle</button><button data-camera="fit">Shoulder</button>
+</div>
+<div class="group" role="group" aria-label="Comparison">
+<button data-mode="polished">Polished</button><button data-mode="rough">Worn</button><button data-mode="both">Compare finishes</button>
+</div>
+</div>
+<div id="compare">
+<img id="old" src="../saddlery/seat-polished.webp" draggable="false" alt="Previous polished girths">
+<img id="new" src="seat-polished.webp" draggable="false" alt="Satin finish on the girths">
+<span id="bar"></span><span class="tag" id="lt">Earlier</span><span class="tag" id="rt">Satin</span>
+</div>
+<div id="rail"><button id="left">Earlier</button><input id="split" type="range" value="34" aria-label="Share of left image"><button id="right">Satin</button></div>
+</div>
+<aside>
+<span class="kicker">01 &nbsp; / &nbsp; Matched frames</span>
+<h2 id="title"></h2>
+<p id="caption" aria-live="polite"></p>
+<p id="instruction"></p>
+<p>Drag across the render or tap a label below it to see one side in full.</p>
+<div class="row"><a id="openLeft">Earlier ↗</a><a id="openRight">Satin ↗</a></div>
+</aside>
+</div>
+<section id="rider">
+<span class="kicker">02 &nbsp; / &nbsp; Riding distance</span>
+<h2>The standing rider</h2>
+<p>The pad and straps fall into deep shadow here. The buckles still pick out the two girths, but the leather loses much of its colour. Compare the glints on the horn bands.</p>
+<figure><a href="profile.webp"><img src="profile.webp" alt="Standing rider on the charging rhino in sunlit dust"></a>
+<figcaption>Intermediate wear · Four samples per pixel · <a href="../saddlery/profile.webp">Earlier profile ↗</a></figcaption></figure>
+</section>
+<section id="bench">
+<span class="kicker">03 &nbsp; / &nbsp; Bent strip</span>
+<h2>Where the light moves</h2>
+<p>The strip and saddle use the same leather shader. The lamp and camera studies each hold the leather fixed. Step through the renders to separate the travelling reflection from the darker dye around the holes.</p>
+<div class="grid">
+<figure><div class="row"><h3>Move the lamp</h3><output id="lampLabel" for="lamp"></output></div>
+<img id="lit" src="lamp2.webp" alt="Punched leather under a moving lamp">
+<input id="lamp" type="range" value="2" max="4" aria-label="Lamp position">
+<figcaption>Five lamp positions · 134 mm field · Fresh finish</figcaption></figure>
+<figure><div class="row"><h3>Turn the camera</h3><output id="turnLabel" for="turn"></output></div>
+<img id="turned" src="turn0.webp" alt="The bent strap seen from a different angle">
+<input id="turn" type="range" value="0" min="-30" max="30" step="30" aria-label="Viewing angle in degrees">
+<figcaption>Three angles · 178 mm field · Intermediate wear</figcaption></figure>
+</div>
+<h3 style="margin-top:32px">What the leather reflects</h3>
+<div class="cards">
+<figure><a href="card0.webp"><img src="card0.webp" alt="Open secondary field"></a><figcaption>Open sky</figcaption></figure>
+<figure><a href="card1.webp"><img src="card1.webp" alt="Black flag blocking the sky"></a><figcaption>Black flag</figcaption></figure>
+<figure><a href="card2.webp"><img src="card2.webp" alt="Warm card returning amber light"></a><figcaption>Warm card</figcaption></figure>
+</div>
+<p>Only the light arriving on a secondary ray changes. Watch the face beside the stitching. The black flag removes sky light and the warm card brings colour back. The direct lamp stays fixed.</p>
+</section>
+<section id="material">
+<span class="kicker">04 &nbsp; / &nbsp; Material and light</span>
+<h2>Inside the grain</h2>
+<div id="probe">
+<img id="layer" src="aov4.webp" alt="Leather coverage">
+<div><label for="pass">Show </label><select id="pass"></select><p id="meaning"></p>
+<p>All twelve views share a camera and sample positions. Radiance views omit the beauty grade. The display clips bright values. The checks below use linear floats before display.</p></div>
+</div>
+<div class="row"><h3>From a stitch to the full bench</h3>
+<div class="group" role="group" aria-label="Field width in millimetres">
+<button data-width="12">12 mm</button><button data-width="96">96 mm</button><button data-width="480">480 mm</button><button data-width="1800">1.8 m</button>
+</div></div>
+<div class="grid">
+<figure><a id="zoomLink" href="mm12.webp"><img id="zoom" src="mm12.webp" alt="Leather at 12 mm field width"></a></figure>
+<div><h3>What holds up</h3>
+<p>The raised grain catches a broad highlight. Oil absorbs more blue than red on the way in and out, so the body stays warm. A scuff exposes short fibres. As pores shrink below one pixel, their unresolved slope variation broadens the reflection.</p>
+<p>The buckle and strap still meet along a very regular edge. A better next test would compress the leather under the tongue and let the free edge curl as the rhino takes weight.</p></div>
+</div>
+<details><summary>Measurements and preview limits</summary>
+<p>Across 96 white furnace cases the largest departure from unit reflected energy was <strong>0.132%</strong>. All 24,576 light and eye swaps agreed to eight decimal places in the CPU check. Average gloss under a uniform sky shifted <strong>0.47% polished</strong> and <strong>0.49% worn</strong> between 0.08 and 0.32 mm footprints.</p>
+<p>These are CPU previews of compiled Loft shaders. The close views reuse the same surface hits and shadows at two samples per pixel. The study traces one secondary ray per sample. The rider estimates local reflections from six visibility probes. Wear and pressure come from the shape and contact masks. Native GPU appearance, speed and stability in motion remain unverified.</p>
+</details>
+</section>
+</main>
+<footer><a href="../saddlery/index.html">Earlier saddle study</a><a href="../leather.html">Interactive optics sketch</a><a href="../../../../design_docs/leather.md">Equations and results</a></footer>
+<script>
+const by=id=>document.getElementById(id)
+function group(key,update){
+ const buttons=[...document.querySelectorAll('[data-'+key+']')]
+ function select(b){for(const item of buttons)item.setAttribute('aria-pressed',item===b);update(b.dataset[key])}
+ for(const b of buttons)b.onclick=()=>select(b)
+ select(buttons[0])
+}
+let camera='seat',mode='polished'
+const views={
+ seat:['Across the girths','Watch the glint below the left buckle and the long edge against the blue quilt.'],
+ cut:['At the buckle','Look at the dark groove beside the thread and the exposed leather near the holes.'],
+ fit:['Over the shoulder','Follow the round supports and the transition from the wooden base to the soft pad.']
+}
+function slide(value){
+ const v=Math.max(0,Math.min(100,Math.round(value)))
+ by('split').value=v
+ by('compare').style.setProperty('--split',v+'%')
+ by('bar').hidden=v===0||v===100
+ by('lt').hidden=v<23
+ by('rt').hidden=v>77
+}
+function render(){
+ const both=mode==='both', a=both?'Polished':'Earlier', b=mode==='polished'?'Satin':'Worn'
+ const left=(both?'':'../saddlery/')+camera+'-'+(both?'polished':mode)+'.webp'
+ const right=camera+'-'+(both?'rough':mode)+'.webp'
+ by('old').src=by('openLeft').href=left
+ by('new').src=by('openRight').href=right
+ by('old').alt=a+' '+camera+' view'
+ by('new').alt=b+' '+camera+' view'
+ by('lt').textContent=by('left').textContent=a
+ by('rt').textContent=by('right').textContent=b
+ by('openLeft').textContent=a+' ↗'
+ by('openRight').textContent=b+' ↗'
+ by('title').textContent=views[camera][0]
+ by('caption').textContent=views[camera][1]
+ by('instruction').textContent=both?'Both sides use the new finish. Only wear and scuff change.':'The left side shows the previous '+(mode==='rough'?'worn':'polished')+' finish. The light, pose and exposure match.'
+ slide(by('split').value)
+}
+group('camera',v=>{camera=v;render()})
+group('mode',v=>{mode=v;render()})
+by('left').onclick=()=>slide(100)
+by('right').onclick=()=>slide(0)
+by('split').oninput=e=>slide(e.target.value)
+const area=by('compare')
+function drag(e){const r=area.getBoundingClientRect();slide(100*(e.clientX-r.left)/r.width)}
+area.onpointerdown=e=>{area.setPointerCapture(e.pointerId);drag(e)}
+area.onpointermove=e=>{if(area.hasPointerCapture(e.pointerId))drag(e)}
+for(const [key,id] of [['lamp','lit'],['turn','turned']]){
+ const slider=by(key)
+ slider.oninput=()=>{
+  by(id).src=key+slider.value+'.webp'
+  by(key+'Label').value=key==='lamp'?(Number(slider.value)+1)+' / 5':slider.value+'°'
+ }
+ slider.oninput()
+}
+const passes=[
+ ['Pigment','The dye and exposed fibres before lighting.'],
+ ['Normal','Surface direction after grain and fine scratches.'],
+ ['Roughness','Brighter grey indicates a broader reflection.'],
+ ['Surface coverage','Red shows waxed grain, green shows dry leather and blue shows exposed fibres. Mixtures reveal overlap within a pixel.'],
+ ['Oil depth','One-way optical depth per colour channel. Blue is absorbed most strongly.'],
+ ['Body','Light returning through the hide, plus diffuse thread.'],
+ ['Surface reflection','The polished and dry regions reflect the lamp and their surroundings.'],
+ ['Fibre sheen','The faint grazing response of exposed fibres.'],
+ ['Sky','Light from the open part of the hemisphere.'],
+ ['Local return','Light scattered back by a nearby surface. This view has no card.'],
+ ['Total','Body, reflection and sheen together on the leather.'],
+ ['Direct lamp','Only the light reaching the leather directly from the lamp.']
+]
+passes.forEach(([label],i)=>by('pass').add(new Option(label,i+1)))
+by('pass').value='4'
+by('pass').onchange=()=>{
+ const i=Number(by('pass').value)
+ by('layer').src='aov'+i+'.webp'
+ by('layer').alt=passes[i-1][0]
+ by('meaning').textContent=passes[i-1][1]
+}
+by('pass').onchange()
+group('width',v=>{by('zoom').src=by('zoomLink').href='mm'+v+'.webp';by('zoom').alt='Field width '+v+' mm'})
+</script>
+</html>

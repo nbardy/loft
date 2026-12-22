@@ -83,17 +83,26 @@ fn returnDye(id:f32)->vec3f {
 // Six azimuths cover the outer three quarters of the cosine-weighted
 // hemisphere. The normal probe already supplied by the tracer covers
 // the centre. The same cones measure lost sky and replacement radiance.
-fn saddleLight(p:vec3f,n:vec3f,l:vec3f,id:f32,ao:f32,sunlight:vec3f)->vec4f {
+struct SaddleLight { diffuse:vec4f, reflection:vec3f }
+fn saddleLight(p:vec3f,n:vec3f,l:vec3f,id:f32,ao:f32,sunlight:vec3f,rd:vec3f)->SaddleLight {
     let day=vec3f(.316,.403,.544);
     let earth=vec3f(.353,.183,.084);
     let sky=mix(earth,day,.5+.5*n.y);
     let extent=abs(p-vec3f(.32,5.44,0.))-vec3f(2.58,1.99,3.08);
     let local=1.-smoothstep(0.,.63,max(extent.x,max(extent.y,extent.z)));
-    if local<=0. {return vec4f(sky*ao,1.);}
+    // The sun is already in the direct term. Reflect only sky and sand.
+    let mirror=reflect(rd,n);
+    let window=mix(earth,day,.5+.5*mirror.y);
+    if local<=0. {return SaddleLight(vec4f(sky*ao,1.),window*ao);}
     let t=skin_tangent(n,vec3f(.13,1.,.17));
     let b=cross(n,t);
     var indirect=.25*sky*ao;
     var aperture=.25*ao;
+    // Reuse the visibility cones. Normalizing their weights preserves a
+    // constant sky as the reflected direction crosses between two probes.
+    let centre=pow(saturate(dot(mirror,n)),5.);
+    var total=2.*centre;
+    var reflected=total*window*ao;
     for(var i=0;i<6;i++){
         let a=(f32(i)+.19)*1.04719755;
         let dir=.61*n+.7924019*(t*cos(a)+b*sin(a));
@@ -119,8 +128,12 @@ fn saddleLight(p:vec3f,n:vec3f,l:vec3f,id:f32,ao:f32,sunlight:vec3f)->vec4f {
         }
         indirect+=.125*(passThrough*mix(earth,day,.5+.5*dir.y)+bounce);
         aperture+=.125*passThrough;
+        let weight=.002+pow(saturate(dot(mirror,dir)),5.);
+        total+=weight;
+        reflected+=weight*(passThrough*window+bounce);
     }
-    return mix(vec4f(sky*ao,1.),vec4f(indirect*(.49+.51*ao),aperture),local);
+    let diffuse=mix(vec4f(sky*ao,1.),vec4f(indirect*(.49+.51*ao),aperture),local);
+    return SaddleLight(diffuse,mix(window*ao,reflected/total,local));
 }
 
 // Cast bronze has a dark oxide skin which scatters light. High spots
@@ -154,7 +167,8 @@ fn rideSurface(p:vec3f,rd:vec3f,n:vec3f,l:vec3f,id:f32,pitch:f32,ao:f32,sun:f32)
     let nl=saturate(dot(n,l));
     let nh=saturate(dot(n,normalize(l-rd)));
     let daylight=vec3f(4.06,2.94,1.93)*cfg.x;
-    let env=saddleLight(p,n,l,id,ao,daylight);
+    let incoming=saddleLight(p,n,l,id,ao,daylight,rd);
+    let env=incoming.diffuse;
     let key=daylight*sun;
     let fill=env.rgb;
     let light=fill+key*nl;
@@ -168,7 +182,7 @@ fn rideSurface(p:vec3f,rd:vec3f,n:vec3f,l:vec3f,id:f32,pitch:f32,ao:f32,sun:f32)
         if id>=60. {
             col=drawPlume(p,n,-rd,l,pitch,id-60.,key,fill);
         } else if leather {
-            col=strapped(p,n,-rd,l,pitch,id,key,fill);
+            col=strapped(p,n,-rd,l,pitch,id,key,fill,incoming.reflection);
         } else if id>=9. && id<=11. && p.y>2.55 {
             col=peltTrim(p,n,-rd,l,pitch,id,key,fill);
         } else if id==15. && p.x> -2.2 && p.y<6.5 {
@@ -277,12 +291,12 @@ fn rideSurface(p:vec3f,rd:vec3f,n:vec3f,l:vec3f,id:f32,pitch:f32,ao:f32,sun:f32)
         let inv=transpose(grip.hand);
         let palm=inv*(q-grip.wrist);
         col=harnessFinish(palm,inv*side,inv*view,inv*sunDir,pitch/commanderScale,37u,
-            vec2f(palm.z,palm.y+.029),vec3f(.42,.46,.77),key,fill);
+            vec2f(palm.z,palm.y+.029),vec3f(.42,.46,.77),key,fill,incoming.reflection);
     } else if tag==9. {
         let inv=transpose(k.spine);
         let seam=abs(b.y-.171+.087*b.x)-.046;
         col=harnessFinish(b,inv*side,inv*view,inv*sunDir,pitch/commanderScale,29u,
-            vec2f(uv.x,seam),vec3f(.24,.47*smoothstep(.002,.036,seam),.32),key,fill);
+            vec2f(uv.x,seam),vec3f(.24,.47*smoothstep(.002,.036,seam),.32),key,fill,incoming.reflection);
     } else if tag==10. {
         let patchUV=(transpose(badgeFrame(k,1.))*(q-shoulderOn(k,1.))).xy*.843;
         col=relicGlaze(patchUV,true,fp,light,key*nl,nh);

@@ -1,5 +1,9 @@
 {{CORE}}
 {{LEATHER}}
+{{DFG}}
+{{PBR}}
+@group(1) @binding(2) var DfgLut:texture_2d<f32>;
+{{OIL}}
 {{FIBRES}}
 @group(1) @binding(0) var<storage,read> ContinuumBank:array<ContinuumRow>;
 @group(1) @binding(1) var<storage,read> FibreBank:array<ContinuumRow>;
@@ -10,7 +14,7 @@ fn continuum_load(i:u32)->ContinuumRow {
 }
 
 const pi=3.14159265359;
-struct Swatch { point:vec3f, ng:vec3f, kind:u32, cover:FibreSurface, leather:LeatherSurface }
+struct Swatch { point:vec3f, ng:vec3f, kind:u32, cover:FibreSurface, leather:LeatherFinish, thread:vec3f }
 @vertex fn screen(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
     return vec4f(array(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3))[i],0,1);
 }
@@ -60,7 +64,8 @@ fn plumage(p:vec3f,n:vec3f,fp:MaterialFootprint,second:bool)->FibreSurface {
 fn surface(p:vec3f,v:vec3f,kind:u32,width:f32)->Swatch {
     let n=face_normal(p);
     let fp=continuum_fp_from_cone(width,n,v);
-    var leather:LeatherSurface;
+    var leather:LeatherFinish;
+    var thread=vec3f(0.);
     var s:FibreSurface;
     switch kind {
         case 0u: {
@@ -84,23 +89,38 @@ fn surface(p:vec3f,v:vec3f,kind:u32,width:f32)->Swatch {
             let near=1.-smoothstep(.003,.016,hole);
             let wax=max(smoothstep(.037,.044,x),.681*near);
             let slot=1.-smoothstep(.00048,.0012+width,seam);
-            let wear=vec4f(.13+.43*near+.165*cos(29.*q.y),wax,slot,near);
-            let info={{HIDE}}();
-            leather=continuum_leather_surface(p,n,fp,{{CONTROLS}}(),1u,wear,bitcast<f32>(info.gain_bits),bitcast<f32>(info.pitch0_bits));
-            let stitch={{SEAM}}(vec2f(q.y,x-.036),.0075,width);
-            leather.albedo=mix(leather.albedo*(1.-.76*stitch.y),vec3f(.6,.334,.177)*stitch.z,.95*stitch.x);
-            s=FibreSurface(leather.albedo,leather.normal,leather.tangent,leather.roughness,0.);
+            // Outside strain on the 17 mm camber. Contact around a cut is
+            // an authored wear proxy, independent of camera and light.
+            let curvature=4.913*cos(17.*q.y)/pow(1.+pow(abs(.289*sin(17.*q.y)),2.),1.5);
+            let pull=smoothstep(.01,.07,max(0.,.006*curvature));
+            let hints=vec4f(.12+.43*near+.53*pull,wax,slot,near);
+            let ctl={{CONTROLS}}();
+            leather=leather_finish(p,n,fp,1u,hints,{{HISTORY}}(hints,ctl),ctl,{{HIDE}}());
+            thread={{SEAM}}(vec2f(q.y,x-.036),.0075,fp.width_m);
+            let pigment=mix(leather.body,leather.fibres,leather.weights.z);
+            let r=dot(leather.weights,vec3f(leather.rough,.68));
+            s=FibreSurface(pigment,leather.normal,continuum_surface_frame(n)[0],r,0.);
         }
     }
-    return Swatch(p,n,kind,s,leather);
+    return Swatch(p,n,kind,s,leather,thread);
+}
+// Return cosine-weighted terms. Put the linen over the cut as separate
+// coverage so neither the thread nor a shadow can tint the leather glint.
+fn strap_light(s:Swatch,v:vec3f,l:vec3f) -> LeatherLight {
+    var dark:LeatherLight;
+    if min(dot(s.ng,l),dot(s.ng,v))<=0. {return dark;}
+    let local=transpose(continuum_surface_frame(s.leather.normal));
+    let lamp=local*l;
+    let f=leather_eval(s.leather,local*v,lamp);
+    let thread=.95*s.thread.x;
+    let weight=(1.-thread)*(1.-.76*s.thread.y)*saturate(lamp.z);
+    let linen=thread*vec3f(.6,.334,.177)*s.thread.z*dot(s.ng,l)/pi;
+    return LeatherLight(weight*f.body+linen,weight*f.gloss,weight*f.nap);
 }
 fn bounce(s:Swatch,v:vec3f,l:vec3f)->vec3f {
     switch s.kind {
         case 0u: {return s.cover.albedo*saturate(dot(s.ng,l))/pi;}
-        case 3u: {
-            let local=transpose(continuum_surface_frame(s.leather.normal));
-            return continuum_leather_brdf(s.leather,local*v,local*l)*saturate(dot(l,s.leather.normal));
-        }
+        case 3u: {return leather_sum(strap_light(s,v,l));}
         default: {return continuum_fibre_bsdf(s.cover,v,l);}
     }
 }
@@ -109,17 +129,81 @@ fn key(s:Swatch,v:vec3f,l:vec3f)->vec3f {
     if intercept(origin,l).y>=0. {return vec3f(0.);}
     return vec3f(7.81,6.96,5.93)*bounce(s,v,l);
 }
-fn studio(s:Swatch,v:vec3f,jitter:vec2f,xi:vec2f,width:f32)->vec3f {
+// One proposal covers the body and nap. The other two target the GGX
+// peaks. Sample a direction once and divide the entire response by the
+// mixture PDF. Rejected below-horizon samples carry zero energy.
+fn strap_direction(s:Swatch,v:vec3f,xi:vec2f) -> vec4f {
+    let frameTS=continuum_surface_frame(s.leather.normal);
+    let wo=transpose(frameTS)*v;
+    if wo.z<=0. {return vec4f(0.);}
+    let prob=.55*s.leather.weights.xy;
+    let axes=s.leather.rough*s.leather.rough;
+    let split=prob.x+prob.y;
+    var wi=vec3f(0.);
+    if xi.x<split {
+        let dry=xi.x>=prob.x;
+        let x=select(xi.x,xi.x-prob.x,dry)/max(1e-8,select(prob.x,prob.y,dry));
+        let h=op_vndf(wo,vec2f(select(axes.x,axes.y,dry)),vec2f(x,xi.y));
+        wi=reflect(-wo,h);
+    } else {
+        let a=2.*pi*(xi.x-split)/(1.-split);
+        wi=vec3f(sqrt(xi.y)*vec2f(cos(a),sin(a)),sqrt(1.-xi.y));
+    }
+    if wi.z<=0. {return vec4f(0.);}
+    let pdf=(1.-split)*wi.z/pi+prob.x*op_vndf_pdf(wo,wi,vec2f(axes.x))
+        +prob.y*op_vndf_pdf(wo,wi,vec2f(axes.y));
+    return vec4f(frameTS*wi,pdf);
+}
+fn studio(s:Swatch,v:vec3f,jitter:vec2f,xi:vec2f,width:f32,channel:u32)->vec3f {
     let az={{LIGHT}}();
     let emitter=normalize(vec3f(-.72+1.42*az,.43,1.-.52*abs(az)));
     let l=normalize(emitter+continuum_surface_frame(emitter)*vec3f((jitter-.5)*vec2f(.38,.54),0.));
+    let start=s.point+.00012*s.ng;
+    if s.kind==3u {
+        let lamp=strap_light(s,v,l);
+        let lit=select(vec3f(7.81,6.96,5.93),vec3f(0.),intercept(start,l).y>=0.);
+        let ray=strap_direction(s,v,xi);
+        var sky=vec3f(0.);
+        var local=vec3f(0.);
+        var scattered:LeatherLight;
+        if ray.w>0. && dot(s.ng,ray.xyz)>0. {
+            let d=ray.xyz;
+            let hit=intercept(start,d);
+            // A miss stops at the top of the display. The card can
+            // still intercept that ray beyond the field bounds.
+            let card={{BENCH}}().x;
+            let t=(.028-start.x)/max(d.x,.00001);
+            let at=start+d*t;
+            if card>.5 && d.x>0. && t>0. && (hit.y<0. || t<hit.x) && abs(at.y)<.145 && at.z>-.02 && at.z<.16 {
+                local=select(vec3f(0.),vec3f(.79,.26,.055),card>1.5);
+            } else if hit.y>=0. {
+                let cone=continuum_advance_cone(width,hit.x,0.,s.cover.roughness);
+                local=key(surface(start+hit.x*d,-d,u32(hit.y),cone),-d,l);
+            } else {
+                sky=vec3f(.314,.371,.462)*(.7+.42*d.y);
+            }
+            scattered=strap_light(s,v,d);
+            sky/=ray.w;
+            local/=ray.w;
+        }
+        let incoming=sky+local;
+        switch channel {
+            case 6u: {return lit*lamp.body+incoming*scattered.body;}
+            case 7u: {return lit*lamp.gloss+incoming*scattered.gloss;}
+            case 8u: {return lit*lamp.nap+incoming*scattered.nap;}
+            case 9u: {return sky*leather_sum(scattered);}
+            case 10u: {return local*leather_sum(scattered);}
+            case 12u: {return lit*leather_sum(lamp);}
+            default: {return lit*leather_sum(lamp)+incoming*leather_sum(scattered);}
+        }
+    }
+    if channel>=4u {return vec3f(0.);}
     let lit=key(s,v,l);
     // One secondary direction sampled with density cos(theta)/pi. A
     // grazing ray sees a wider footprint at the next surface.
     let a=2.*pi*xi.x;
     let hemi=vec3f(sqrt(xi.y)*vec2f(cos(a),sin(a)),sqrt(1.-xi.y));
     let d=continuum_surface_frame(s.ng)*hemi;
-    let start=s.point+.00012*s.ng;
     let hit=intercept(start,d);
     var indirect=vec3f(.314,.371,.462)*(.7+.42*d.y);
     if hit.y>=0. {
@@ -137,6 +221,8 @@ fn studio(s:Swatch,v:vec3f,jitter:vec2f,xi:vec2f,width:f32)->vec3f {
     let res=vec2f(frame.size.xy);
     let pitch=cfg.y/res.x;
     let count=u32(cfg.w);
+    let angle={{BENCH}}().y;
+    let v=vec3f(sin(angle),0.,cos(angle));
     let seed=continuum_hash(u32(px.x)+u32(px.y)*u32(res.x));
     let shift=vec2f(vec2u(seed&65535u,seed>>16u))/65536.;
     var sum=vec3f(0.);
@@ -144,8 +230,7 @@ fn studio(s:Swatch,v:vec3f,jitter:vec2f,xi:vec2f,width:f32)->vec3f {
         let xi=fract(shift+f32(i)*vec2f(.754877666,.569840291));
         let uv=fract((shift.yx+.217)+f32(i)*vec2f(.414213562,.324717957));
         let xy=(px.xy+uv-.5-.5*res)*vec2f(pitch,-pitch);
-        let origin=vec3f(xy.x+cfg.x,xy.y,.061);
-        let v=vec3f(0,0,1);
+        let origin=vec3f(cfg.x+(xy.x+.061*v.x)/v.z,xy.y,.061);
         let ray=intercept(origin,-v);
         if ray.y<0. {continue;}
         let s=surface(origin-ray.x*v,v,u32(ray.y),pitch);
@@ -153,7 +238,9 @@ fn studio(s:Swatch,v:vec3f,jitter:vec2f,xi:vec2f,width:f32)->vec3f {
             case 1u: {sum+=s.cover.albedo;}
             case 2u: {sum+=.5+.5*s.cover.normal;}
             case 3u: {sum+=vec3f(s.cover.roughness);}
-            default: {sum+=studio(s,v,uv,xi,pitch);}
+            case 4u: {sum+=s.leather.weights;}
+            case 5u: {sum+=s.leather.tau;}
+            default: {sum+=studio(s,v,uv,xi,pitch,u32(cfg.z));}
         }
     }
     let hdr=sum/cfg.w;
@@ -162,7 +249,7 @@ fn studio(s:Swatch,v:vec3f,jitter:vec2f,xi:vec2f,width:f32)->vec3f {
         let c=.69*hdr;
         return vec4f(saturate(c*(2.51*c+.03)/(c*(2.43*c+.59)+.14)),1.);
     }
-    if cfg.z>=2. {
+    if cfg.z>=2. && cfg.z<=3. {
         return vec4f(select(hdr/12.92,pow(max((hdr+.055)/1.055,vec3f(0)),vec3f(2.4)),hdr>vec3f(.04045)),1.);
     }
     return vec4f(hdr,1.);

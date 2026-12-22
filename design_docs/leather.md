@@ -1,16 +1,45 @@
 # Soft hide under a satin finish
 
-**Design study · 22 December 2026** · [Move the lamp](../scenes/fired_hearth/review/leather.html) · [Current saddle](../scenes/fired_hearth/review/saddlery/index.html) · [Scene settings](../scenes/fired_hearth/saddle.json)
+**First implementation · 22 December 2026** · [Move the lamp](../scenes/fired_hearth/review/leather.html) · [Saddle and bent strip](../scenes/fired_hearth/review/satin/index.html) · [Scene settings](../scenes/fired_hearth/saddle.json)
 
 **Decision.** Start with a bent strip of the existing chestnut hide. Keep a dark, warm body visible through a broken satin reflection. Polish should follow the raised grain. A loaded bend should lighten between highlights. A cut should show pale fibres and a soft grazing response. The protected leather under the keeper should remain quiet. At riding distance we want a legible separation between the brown straps and blue pad.
 
-This is a proposed material and transport model. The interactive page computes angular responses for a flat point. All saddle images show the existing scene at `cae58155`. No production shader has changed.
+## What runs now
 
-## What we learned from the last pass
+[The saddle](../scenes/fired_hearth/lib/rider_materials.wgsl) and [the bench](../scenes/fibre_study/study.wgsl) share [the finish](../stdlib/materials/leather_finish.wgsl). Loft maps bend, work, groove and contact to polish, pull-up, damage and compression in [leather_history](../stdlib/materials/continuum_leather.loft). WGSL reads registered slope moments, computes the optical depth and evaluates the three surface areas. The artist still sets variant, seed, wear and scuff.
+
+- At every distance, the shader reads the same two donor projections. The previous close-up path switched to a differently seeded patch. The outer surface now carries 42% of the donor slope and 0.42² of its unresolved variance. This fitted fraction softened the mottled crowns. The tradeoff at extreme magnification is the 0.1 mm donor resolution.
+- GGX and Charlie use Loft’s 64² DFG texture for directional albedo. Small polynomial fits approximate the hemispherical means. The repeated internal return uses normal-incidence absorption as an approximation. The single reflection per area, pressure masks and oil model are artistic choices. They have no measured hide calibration.
+- The two tapered supports have separate charts for their seams. The curved bow still uses a local projection. Contact and bend masks stand in for accumulated work. The belt does not yet deform under the tongue.
+- The bench divides the full response by a mixture of cosine and two visible-normal densities and traces one secondary ray. The card affects that ray only. The saddle reuses the diffuse probes with weights around the mirror direction of the geometric normal. The sky is a gradient. The sun stays in the direct term. No new field queries or compiler features were needed.
+
+### Measurements from the compiled shaders
+
+These are CPU evaluations of the compiled Loft programs. The close views reuse the same primary hits and shadow depths. The four-sample wind profile traces the full frame. The desktop and phone review uses WebP previews. All energy and component checks precede grading and compression.
+
+| Check | Observed | Scope |
+| --- | --- | --- |
+| Unit white furnace | Max absolute error 0.001316 | 96 configurations, each integrated on 192 × 384 midpoint directions |
+| Dyed furnace | Max channel 0.40951, max absolute error of uniform fill estimate 0.001132 | One chestnut recipe under unit light |
+| Light and viewer exchange | Max absolute difference below 0.00000001 sr⁻¹ over 24,576 pairs | Local BRDF, without visibility or normal changes |
+| Coverage | Max sum error 0.00000012 | 40,000 fixed points per finish per footprint |
+| Mean gloss in unit sky | Polished 0.0288632 → 0.0287269, worn 0.0180554 → 0.0179663 | Footprint 0.08 → 0.32 mm, shifts of 0.47% and 0.49%. This measures the integrated estimate, not the height of a moving glint. |
+| Linear channel sums | Max absolute RGB difference 2.39 × 10⁻⁷ | Both body + gloss + nap and lamp + sky + local agree with total. The brightest channel reached 1.439 before display clipping. |
+| Open, black, warm | Mean linear RGB (0.110, 0.045, 0.024), (0.098, 0.036, 0.015), (0.142, 0.046, 0.017) | 300 × 212, x in [98,128), y in [62,150), channel 11, 32 samples, fixed lamp and camera |
+
+The furnace sweeps view cosines 0.05, 0.1, 0.2, 0.4, 0.6, 0.8, 0.95 and 1. Each pure area and a 58/27/15 mixture use paired roughnesses (0.40, 0.60), (0.49, 0.72) and (0.58, 0.84). White uses unit pigment and zero absorption. Dyed uses body (0.24, 0.095, 0.036), fibres (0.32, 0.153, 0.065) and optical depths (0.07, 0.19, 0.32). Computing the half-angle cosine as |v+l|/2 fixed a grazing rounding error in the exchange check.
+
+[The bench recipe](../scenes/fibre_study/satin.json) records every displayed light, view, card, scale and channel. Channels 1–5 show pigment, normal, roughness, area weights and optical depth. Channels 6–12 isolate body including thread, gloss, nap, sky, local return, total and lamp on the strap. To measure the card test use its settings with channel 11. Capture floating-point output at the fragment return. WebP and the display target cannot recover values above one.
+
+Across the same 40,999 girth pixels as the [earlier study](../scenes/fired_hearth/review/saddlery/index.html), polished median / p99 display luma changed from 85 / 128 to 91 / 140. Worn changed from 75 / 110 to 85 / 118. The new finish is brighter in these close views. In the [riding profile](../scenes/fired_hearth/saddle_profile.json) both the pad and strap are still very dark. Next isolate the fill in that shot and test physical compression under the buckle. A converged multi-bounce comparison, identical-point adapter test, motion check and native GPU verification remain open. Do not infer native frame time from CPU previews.
+
+## Original design and baseline at `cae58155`
+
+The audit and targets below describe the starting shader and design intent. The implementation and results above take precedence where the approximations differ.
 
 The CPU preview at the girth camera gives us a control. Over 40,999 strap pixels where both primary samples hit the strap, median display luma moved from 76 to 75 on an 8-bit scale. The 99th percentile fell from 166 to 110. With the revised surface held fixed, enabling the nearby light calculation moved that percentile from 111 to 110. Median buckle luma moved from 78 to 72 in the same lighting comparison. These are graded pixels. Use linear radiance to measure energy.
 
-The key omission is visible in [harnessFinish](../scenes/fired_hearth/lib/rider_materials.wgsl). The sun gets the full BRDF. The entire indirect term is `finish.albedo * fill`. A bright patch of sky cannot move across the polished strap when the camera moves. Multiplying that fill by a larger blue value would brighten the entire strap.
+In the baseline `harnessFinish`, the sun got the full BRDF. The entire indirect term was `finish.albedo * fill`. A bright patch of sky cannot move across the polished strap when the camera moves. Multiplying that fill by a larger blue value would brighten the entire strap.
 
 | Part of Loft | Already here | What this shot still needs |
 | --- | --- | --- |
@@ -96,7 +125,7 @@ For a white body with zero absorption E = 1. Handle a perfectly reflecting top b
 
 ### What the numerical sketch actually did
 
-The current leather diffuse term multiplies by 1 − F(view) alone. For a view cosine of 0.2 and a lamp at normal incidence, swapping directions changes that factor by 32.768% relative to its normal-view value, even before cosine weighting. This is a useful regression case. Test the BRDF itself, excluding incident cosine.
+The baseline leather diffuse term multiplies by 1 − F(view) alone. For a view cosine of 0.2 and a lamp at normal incidence, swapping directions changes that factor by 32.768% relative to its normal-view value, even before cosine weighting. This is a useful regression case. Test the BRDF itself, excluding incident cosine.
 
 With 65% polish on intact grain, 6% exposed fibres, and the viewer at +35°, the sketch produced the following linear luminances relative to a white card facing the lamp.
 

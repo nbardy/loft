@@ -384,64 +384,27 @@ fn continuum_leather_macro(p_local: vec3f, ng: vec3f, part_id: u32,
     );
 }
 
-// Primary 3-scale Continuum Leather Evaluator.
-// Reads ContinuumBank via continuum_tri_sample_meso (exact linear-moment pullback across 3D shapes),
-// adds sub-texel donor continuity at macro zoom, gates analytic micro grain/pores/scuffs by footprint,
-// and folds all unresolved slope variance into roughness in a single ledger.
-fn continuum_leather_surface(
-    p_local: vec3f,
-    ng: vec3f,
-    fp: MaterialFootprint,
-    controls: vec4f,      // (variant, seed, wear, scuff)
-    part_id: u32,
-    part_hints: vec4f,    // (pullup_bend, burnish_edge, stitch_groove, scuff_zone)
-    gain_bank: f32,
-    pitch_m: f32
-) -> LeatherSurface {
-    let kind = u32(controls.x);
+// The donor is a measurement of shape. Keep its moments separate from
+// finish coverage until the last roughness adjustment on each patch.
+struct LeatherRelief {
+    texel: ContinuumTexel,
+    micro: vec2f,
+    lost: f32,
+    scuff: f32,
+}
+fn leather_relief(p_local: vec3f, ng: vec3f, fp: MaterialFootprint, controls: vec4f,
+                  part_id: u32, part_hints: vec4f, gain_bank: f32, pitch_m: f32,
+                  donor_w: f32) -> LeatherRelief {
     let seed = u32(controls.y) ^ continuum_hash(part_id * 2654435761u + 17u);
-    let wear_ctl = controls.z;
     let scuff_ctl = controls.w;
-    let r = leather_recipe(kind);
-    let span_m = pitch_m * 256.0;
-
-    // Layer 1: Causal macro physical history.
-    let macro_s = continuum_leather_macro(p_local, ng, part_id, part_hints, u32(controls.y), r);
-    let pullup = macro_s.facies_mix;
-    let burnish = macro_s.wear_mask;
-    let stitch_groove = macro_s.d_seam_m;
-
-    // Blend ratio between intact Donor 0 and compressed/burnished Donor 1.
-    let donor_w = saturate(0.18 * wear_ctl + 0.58 * burnish + 0.48 * pullup);
-
+    let pullup = part_hints.x;
+    let burnish = part_hints.y;
     // Layer 2: GPU-prebaked 2×256² linear-moment pyramid (3D triplanar with exact Jacobian pullback).
     let t0 = continuum_tri_sample_meso(0u, p_local, ng, fp, pitch_m, gain_bank, seed, part_id, false, true);
     let t1 = continuum_tri_sample_meso(1u, p_local, ng, fp, pitch_m, gain_bank, seed, part_id, false, true);
-    var tex = continuum_mix(t0, t1, donor_w);
-
-    // Smoothly blend in exact live donor evaluation only at extreme close-up (< 0.8 texels/pixel)
-    // so follicle domes stay razor-rounded without visible texel magnification.
-    let texel_px = fp.min_axis_m / max(pitch_m, 1e-6);
-    if texel_px < 0.85 {
-        let a = abs(ng);
-        var axis = 1u;
-        var uv_dom = p_local.xz / span_m;
-        if a.x >= a.y && a.x >= a.z { axis = 0u; uv_dom = p_local.zy / span_m; }
-        else if a.z >= a.x && a.z >= a.y { axis = 2u; uv_dom = p_local.xy / span_m; }
-        let b = continuum_box_basis(axis, ng);
-        let chart = transpose(b);
-        let frame_ts = continuum_surface_frame(ng);
-        let j = mat2x2f((chart * frame_ts[0]).xy, (chart * frame_ts[1]).xy);
-        let d0 = continuum_leather_donor(fract((chart * p_local).xy / span_m), span_m, kind, seed, r);
-        let d1 = continuum_leather_compress(d0, r);
-        let exact = continuum_pullback(continuum_mix(d0, d1, donor_w), j);
-        tex = continuum_mix(exact, tex, smoothstep(0.28, 0.85, texel_px));
-    }
-
-    let mom = continuum_reconstruct_moments(tex);
-    let frame_ts = continuum_surface_frame(ng);
-    let crown = tex.pigment_phase.a;
-    let valley = tex.second_mask.w;
+    // Use the same salted tiles and projection at every scale. Replacing
+    // mip zero by an unshifted dominant-axis donor made pores jump on zoom.
+    let tex = continuum_mix(t0, t1, donor_w);
 
     // Layer 3: Band-gated analytic micro detail (fine skin striae + fingernail/buckle scuffs).
     var micro_slope = vec2f(0.0);
@@ -464,7 +427,6 @@ fn continuum_leather_surface(
     if continuum_band_active(fp.min_axis_m, f_micro) {
         let g = continuum_band_gain(fp.min_axis_m, f_micro, f_micro * 2.4);
         let q_m = chart_uv * f_micro;
-        let ripple = sin(LEATHER_TAU * q_m.y + 1.8 * leather_vnoise3(p_local * 45.0));
         let dr = cos(LEATHER_TAU * q_m.y + 1.8 * leather_vnoise3(p_local * 45.0));
         micro_slope += vec2f(0.0, dr * micro_amp * g);
         micro_loss_var += 0.5 * (micro_amp * micro_amp) * (1.0 - g * g);
@@ -485,6 +447,36 @@ fn continuum_leather_surface(
     } else {
         micro_loss_var += 0.5 * (pore_amp * pore_amp);
     }
+
+    return LeatherRelief(tex,micro_slope,micro_loss_var,scuff_mask);
+}
+
+// Original single-lobe interface retained for existing callers.
+fn continuum_leather_surface(
+    p_local: vec3f,
+    ng: vec3f,
+    fp: MaterialFootprint,
+    controls: vec4f,      // (variant, seed, wear, scuff)
+    part_id: u32,
+    part_hints: vec4f,    // (pullup_bend, burnish_edge, stitch_groove, scuff_zone)
+    gain_bank: f32,
+    pitch_m: f32
+) -> LeatherSurface {
+    let r = leather_recipe(u32(controls.x));
+    let macro_s = continuum_leather_macro(p_local, ng, part_id, part_hints, u32(controls.y), r);
+    let pullup = macro_s.facies_mix;
+    let burnish = macro_s.wear_mask;
+    let stitch_groove = macro_s.d_seam_m;
+    let donor_w = saturate(0.18 * controls.z + 0.58 * burnish + 0.48 * pullup);
+    let relief = leather_relief(p_local,ng,fp,controls,part_id,vec4f(pullup,burnish,part_hints.zw),gain_bank,pitch_m,donor_w);
+    let tex = relief.texel;
+    let mom = continuum_reconstruct_moments(tex);
+    let frame_ts = continuum_surface_frame(ng);
+    let crown = tex.pigment_phase.a;
+    let valley = tex.second_mask.w;
+    let micro_slope = relief.micro;
+    let micro_loss_var = relief.lost;
+    let scuff_mask = relief.scuff;
 
     // Burnished waxed edge softens pebble relief drastically into a smooth glassy rim.
     let slope_atten = mix(1.0, 0.18, burnish);
@@ -537,7 +529,7 @@ fn continuum_leather_surface(
     );
 }
 
-// Fast energy-conserving dielectric leather BRDF (GGX + correlated Smith + soft waxy sheen).
+// Legacy single-lobe dielectric leather BRDF (GGX + correlated Smith + soft waxy sheen).
 // Unit vectors v, l in shading space where normal = +Z. Returns f in sr^-1 (before N.L).
 fn continuum_leather_brdf(s: LeatherSurface, v: vec3f, l: vec3f) -> vec3f {
     if min(v.z, l.z) <= 0.0 { return vec3f(0.0); }

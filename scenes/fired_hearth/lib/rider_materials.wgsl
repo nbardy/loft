@@ -1,5 +1,8 @@
 {{CONTINUUM}}
 {{LEATHER}}
+{{DFG}}
+@group(1) @binding({{DFG_SLOT}}) var DfgLut:texture_2d<f32>;
+{{OIL}}
 {{FIBRE}}
 @group(1) @binding({{LEATHER_SLOT}}) var<storage,read> ContinuumBank:array<ContinuumRow>;
 @group(1) @binding({{FIBRE_SLOT}}) var<storage,read> FibreBank:array<ContinuumRow>;
@@ -111,96 +114,64 @@ fn drawPlume(p:vec3f,n:vec3f,v:vec3f,l:vec3f,pitch:f32,index:f32,key:vec3f,fill:
 // channel are filtered independently. Sun and view must be in the same
 // moving chart as the normal and the triplanar donor.
 fn harnessFinish(q:vec3f,n:vec3f,v:vec3f,l:vec3f,pitch:f32,part:u32,
-                 uv:vec2f,wear:vec3f,key:vec3f,fill:vec3f)->vec3f {
+                 uv:vec2f,wear:vec3f,key:vec3f,fill:vec3f,reflection:vec3f)->vec3f {
     let fp=continuum_fp_from_cone(pitch,n,v);
     let w=fp.width_m;
     let groove=1.-smoothstep(.002,.005+.45*w,abs(uv.y));
     let stitch={{SEAM}}(uv,select(.028125,.012,part==29u || part==37u),w);
-    // A hand-width wash of sweat and grease goes dark between the
-    // raised pull-up bends. Work the edge wax into that same stain.
-    let state={{LEATHER_INFO}}();
     let ctl={{LEATHER_CONTROL}}();
     let age=smoothstep(.06,.96,ctl.z);
-    let dye=grain3(q*vec3f(8.,4.9,8.))-.5;
-    let nap=grain3(q*vec3f(43.,21.,51.))-.5;
-    let wearLine=abs(uv.y+.0031*nap+.0024*dye);
-    let burnish=saturate((.61-.22*age)*wear.y+.21*wear.z*(.51+nap)+.08*(1.-age));
-    let stress=saturate(wear.x*(.88+.5*dye+.37*nap));
-    let surface=continuum_leather_surface(q,n,fp,ctl,part,
-        vec4f(stress,burnish,groove*min(1.,.008/w),saturate(wear.z)),bitcast<f32>(state.gain_bits),bitcast<f32>(state.pitch0_bits));
-    var finish=surface;
-    // Stain penetrates the fibre. Tallow remains in the crease. Only
-    // broken grain at a worked edge exposes the pale flesh underneath.
     let pool=grain3(q*vec3f(5.7,2.6,4.7)+3.4)-.5;
-    let fine=continuum_band_gain(w,64.,143.);
-    let tuft=continuum_band_gain(w,143.,286.);
-    // Rotate the grain off the frame axes and bend it with the hide.
-    // Parallel supports otherwise read as one continuous stack of rings.
-    let vein=grain3(q*44.+.47*nap)-.5;
-    let pores=vec3f(dot(q,vec3f(.8,.48,.36)),dot(q,vec3f(-.6,.64,.48)),
-        dot(q,vec3f(0.,-.6,.8)))+vec3f(.019*dye,.013*nap+.006*vein,.017*nap);
-    let tooth=(grain3(pores*vec3f(146.,109.,117.))-.5)*fine;
-    let dust=(grain3(pores*267.+3.)-.5)*tuft;
-    let across=skin_tangent(n,vec3f(1.,.115,0.));
-    let along=cross(n,across);
-    let fibre=grain3(pores*vec3f(97.,47.,113.)+vein*.6)-.5;
-    let fold=grain3(pores.zxy*vec3f(56.,107.,61.)-vein*.93)-.5;
-    let grain=fine*(.71*fibre+.5*fold)+.51*tooth+.59*dust;
-    let seam=1.-smoothstep(.003,.018,wearLine);
-    let stressLine=saturate(.47*wear.x+.68*wear.y+.61*wear.z);
-    let raw=age*stressLine*smoothstep(.33,.78,.41+nap*.64+grain+.45*pool);
-    let stain=vec3f(.67,.635,.68)*(.96+.47*pool+.32*dye+.27*nap);
-    let pull=mix(vec3f(1.),vec3f(.65,.67,.65),age);
-    let grease=saturate(.38*seam+.32*wear.z+.19*wear.y+.12*pool);
-    let tanned=surface.albedo*stain*pull*(1.-.65*grease);
-    let dermis=vec3f(.182,.101,.054)*(.92+.38*nap+.38*grain);
-    finish.albedo=mix(tanned,dermis,.69*raw);
-    // A thin layer of ochre lodges in dry valleys and near the awl.
-    // Make it cover the dye and change the lobe in the same places.
-    let chalk=(.1+.9*age)*saturate(.13+seam*.17-.44*nap-.41*grain-.28*pool);
-    finish.albedo=mix(finish.albedo,vec3f(.151,.102,.062),.42*chalk);
-    finish.albedo*=clamp(1.+.51*grain+.39*tooth+.29*dust,.45,1.6);
-    let cutEdge=1.-smoothstep(.001,.005+.37*w,abs(uv.y-.025-.002*nap));
-    let edge=select(0.,cutEdge*min(1.,.008/w),part==34u);
-    finish.albedo*=1.-.46*edge;
-    if part==39u {finish.albedo*=vec3f(.63,.78,.94);}
-    // A polished face still has open grain. Retain donor roughness
-    // instead of sharpening the wax lobe a second time on every edge.
-    let r=.47+.27*surface.roughness+.165*age-.076*burnish+.063*nap;
-    finish.roughness=clamp(r+.074*chalk+.075*raw+.072*grain,.47,.86);
-    finish.f0=mix(vec3f(.032),vec3f(.026),saturate(raw+chalk));
-    finish.sheen*=.093+.18*raw;
-    let splay=(.63+.34*age);
-    let slope=across*(.49*tooth+.36*fibre*fine+.29*dust)
-        +along*(.54*fold*fine+.17*vein+.37*dust);
-    finish.normal=normalize(finish.normal+splay*slope);
+    let nap=grain3(q*vec3f(43.,21.,51.))-.5;
+    let hints=vec4f(wear.xy,groove*min(1.,.008/w),saturate(wear.z));
+    var finish=leather_finish(q,n,fp,part,hints,{{HISTORY}}(hints,ctl),ctl,{{LEATHER_INFO}}());
     if part==34u {
-        // Two short, branching fractures where the dry tongue bends
-        // over the bar. The broken edge catches more light than the pit.
-        let d=uv.x-.206-.32*uv.y+.011*nap+.003*grain;
+        // A cut belongs to the billet chart. The recess takes dye and
+        // the broken grain gives way to the lighter fibrous underside.
+        let edge=1.-smoothstep(.001,.005+.37*w,abs(uv.y-.025-.002*nap));
+        let d=uv.x-.206-.32*uv.y+.011*nap;
         let branch=min(abs(d),abs(d-.024+.24*uv.y)+.0017);
         let broken=age*(1.-smoothstep(.001,.006+.38*w,branch))*min(1.,.008/w)
-            *smoothstep(-.36,.14,nap+.36*grain);
-        finish.albedo*=1.-.6*broken;
-        finish.roughness=mix(finish.roughness,.84,broken);
+            *smoothstep(-.36,.14,nap);
+        finish.body*=(1.-.46*edge*min(1.,.008/w))*(1.-.78*broken);
+        finish.weights=mix(finish.weights,vec3f(0,0,1),.38*broken);
     }
+    if part>=39u {finish.body*=vec3f(.53,.68,.81);}
     let basis=transpose(continuum_surface_frame(finish.normal));
-    let localL=basis*l;
-    let direct=3.14159265*continuum_leather_brdf(finish,basis*v,localL)*saturate(localL.z);
-    let hide=finish.albedo*fill+key*direct;
+    let eye=basis*v;
+    let lamp=basis*l;
+    let direct=leather_sum(leather_eval(finish,eye,lamp))*saturate(lamp.z);
+    let ambient=leather_environment(finish,saturate(eye.z),fill,reflection);
+    let hide=leather_sum(ambient)+key*(3.14159265*direct)*step(0.,dot(n,l));
     let linen=vec3f(.401,.248,.117)*(fill+key*saturate(dot(l,n)));
     let dirt=age*saturate(.48+nap+.44*wear.z+.67*pool);
     return mix(hide*(1.-.76*stitch.y),linen*stitch.z*(1.-.68*dirt),.95*stitch.x);
 }
 
-fn strapped(p:vec3f,n:vec3f,v:vec3f,l:vec3f,pitch:f32,id:f32,key:vec3f,fill:vec3f)->vec3f {
+fn strapped(p:vec3f,n:vec3f,v:vec3f,l:vec3f,pitch:f32,id:f32,key:vec3f,fill:vec3f,reflection:vec3f)->vec3f {
     if id==39. {
-        // The shoulder frame is fixed to the torso, independently of
-        // deck roll. Project its hide in that chart on both sides.
-        let rub=.34*smoothstep(.1,.78,abs(n.x));
-        let crease=grain3(p*vec3f(18.,5.,13.))-.5;
-        return .93*harnessFinish(p,n,v,l,pitch,39u,vec2f(p.y,.18),
-            vec3f(.141+crease*.13,.24+.49*rub,.19+.27*rub),key,fill);
+        // Lay the closing seam along the actual tapered spar. Signed
+        // circumferential distance avoids drawing a seam on the back too.
+        let halfPoint=vec3f(p.xy,abs(p.z)-.248*{{ANATOMY}}().x);
+        let pivot=vec3f(-.81,5.53,2.041);
+        let base=vec3f(-.23,4.152,2.446);
+        let joint=vec3f(-.248,4.398,2.551);
+        let thin=abs(sweep(halfPoint,joint,pivot,.058,.079));
+        let wide=abs(sweep(halfPoint,base,pivot,.122,.099));
+        let origin=select(base,joint,thin<wide);
+        let axis=normalize(pivot-origin);
+        let a=cross(axis,normalize(cross(vec3f(0,0,1),axis)));
+        let delta=halfPoint-origin;
+        let along=dot(delta,axis);
+        let radial=delta-axis*along;
+        let angle=atan2(dot(radial,cross(axis,a)),dot(radial,a)+.000001);
+        let offset=length(radial)*(angle-.43-.065*sin(11.*along));
+        let spar=min(thin,wide)<.003;
+        let chart=select(vec2f(p.y,.18),vec2f(along,offset),spar);
+        let piece=select(39u,select(40u,41u,thin<wide),spar);
+        let rub=smoothstep(.1,.78,abs(n.x));
+        return .93*harnessFinish(p,n,v,l,pitch,piece,chart,
+            vec3f(.14,.24+.17*rub,.19+.09*rub),key,fill,reflection);
     }
     if id==35. {
         let angle=headPitch();
@@ -213,7 +184,7 @@ fn strapped(p:vec3f,n:vec3f,v:vec3f,l:vec3f,pitch:f32,id:f32,key:vec3f,fill:vec3
         let lining=vec2f(c.y,edge+.026);
         let wear=vec3f(.16+.39*bend,.22+.49*wax,.18+.65*bend);
         let leather=harnessFinish(q,headFrame(p+n,angle)-q,headFrame(p+v,angle)-q,headFrame(p+l,angle)-q,
-            pitch,35u,lining,wear,key,fill);
+            pitch,35u,lining,wear,key,fill,reflection);
         // Dark saddle oil gathers under the keeper and along the cut.
         let oil=grain3(q*vec3f(23.,14.,19.))-.5;
         return leather*(.76+.19*oil-.17*bend-.14*wax);
@@ -226,19 +197,19 @@ fn strapped(p:vec3f,n:vec3f,v:vec3f,l:vec3f,pitch:f32,id:f32,key:vec3f,fill:vec3
         let barrel=abs(length(drum.xy)-.488+.33*drum.z*drum.z)<.054;
         let uv=vec2f(.448*atan2(drum.y,drum.x+.000001),select(.18,rim,barrel));
         return .81*harnessFinish(q,onDeck(p+n)-q,onDeck(p+v)-q,onDeck(p+l)-q,pitch,7u,uv,
-            vec3f(.13+.31*ink,.35,.19+.32*ink),key,fill);
+            vec3f(.13+.31*ink,.35,.19+.32*ink),key,fill,reflection);
     }
     if id==36. {
         let c={{PLUME}}(vec3f(q.xy,abs(q.z)),animal(p).x,controls().x,rigShape().x,0.);
         let curve=abs(c.y);
         return harnessFinish(q,onDeck(p+n)-q,onDeck(p+v)-q,onDeck(p+l)-q,pitch,36u,
-            vec2f(q.x,curve-.044),vec3f(.194,.61*smoothstep(.032,.063,curve),.22),key,fill);
+            vec2f(q.x,curve-.044),vec3f(.194,.61*smoothstep(.032,.063,curve),.22),key,fill,reflection);
     }
     let band={{GIRTH}}(q);
     if id==38. {
         let loopUV={{KEEPER}}(band);
         return harnessFinish(q,onDeck(p+n)-q,onDeck(p+v)-q,onDeck(p+l)-q,pitch,38u,
-          vec2f(loopUV.x,abs(loopUV.y)-.037),vec3f(.28,.29,.45),key,fill);
+          vec2f(loopUV.x,abs(loopUV.y)-.037),vec3f(.28,.29,.45),key,fill,reflection);
     }
     let edge=abs(band.x);
     let contact=1.-smoothstep(.102,.255,abs(band.y));
@@ -246,7 +217,7 @@ fn strapped(p:vec3f,n:vec3f,v:vec3f,l:vec3f,pitch:f32,id:f32,key:vec3f,fill:vec3
     let wax=smoothstep(.058,.093,edge);
     let worn=vec3f(.16+.39*contact,.62*wax+.16*contact,contact+.18*tongue);
     let chart=vec2f(band.y,edge-.078);
-    let col=harnessFinish(q,onDeck(p+n)-q,onDeck(p+v)-q,onDeck(p+l)-q,pitch,34u,chart,worn,key,fill);
+    let col=harnessFinish(q,onDeck(p+n)-q,onDeck(p+v)-q,onDeck(p+l)-q,pitch,34u,chart,worn,key,fill,reflection);
     // The compressed lip catches light just outside each actual cut.
     let d={{PUNCH}}(band);
     let lip=1.-smoothstep(.001,.004+.47*pitch,abs(d-.001));

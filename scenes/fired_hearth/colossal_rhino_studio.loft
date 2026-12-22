@@ -5,7 +5,8 @@ use self::colossal_rhino_head::{expression}
 use self::colossal_rhino_body::{proportions,stride,advance,conformation,resting_cheek,head_action}
 use self::colossal_rhino_deck::{mount_origin,rig_shape,saddle,girth,keeper,plume_chart,punch}
 use stdlib::sdf::feather::{feather_barb}
-use stdlib::materials::continuum_leather::{bake_continuum_leather,saddle_stitch,leather_controls,continuum_leather_inputs}
+use stdlib::materials::dfg_lut::{DfgLut}
+use stdlib::materials::continuum_leather::{leather_history,bake_continuum_leather,saddle_stitch,leather_controls,continuum_leather_inputs}
 use stdlib::materials::continuum_fibre::{bake_continuum_fibre,fibre_inputs}
 use self::head_tackle::{noseband,noseband_chart,horn_band,head_anchor,head_hook,pulling_line,brow_wear}
 use stdlib::textures::bandlimit_lod::{bl_nyquist_keep}
@@ -59,9 +60,9 @@ schedule expose(shape,deck,gait,rig_shape,expression,daylight,procession,inspect
     bake_continuum_fibre()
   }
   build if wind {
-    develop(shape,deck,gait,rig_shape,expression,daylight,procession,inspection,mounted,engaged,true,HazeField,WindTunnel,ContinuumBank,FibreBank)
+    develop(shape,deck,gait,rig_shape,expression,daylight,procession,inspection,mounted,engaged,true,HazeField,WindTunnel,ContinuumBank,FibreBank,DfgLut)
   } else if mounted {
-    develop(shape,deck,gait,rig_shape,expression,daylight,procession,inspection,true,engaged,false,actors,ContinuumBank,FibreBank)
+    develop(shape,deck,gait,rig_shape,expression,daylight,procession,inspection,true,engaged,false,actors,ContinuumBank,FibreBank,DfgLut)
   } else {
     develop(shape,deck,gait,rig_shape,expression,daylight,procession,inspection,mounted,engaged,false,actors)
   }
@@ -89,6 +90,10 @@ schedule develop(shape,deck,gait,rig_shape,expression,daylight,procession,inspec
       dermis: "../../stdlib/materials/stretching_dermis.wgsl",
       coat: if mounted { "standing_rider_finish.wgsl" } else { "" },
       continuum: if mounted { "../../stdlib/materials/continuum.wgsl" } else { "" },
+      dfg: if mounted { "../../stdlib/materials/dfg_lut.wgsl" } else { "" },
+      oil: if mounted { "../../stdlib/materials/leather_finish.wgsl" } else { "" },
+      dfg_slot: if wind { 4 } else if engaged { 3 } else if mounted { 2 } else { "" },
+      history: if mounted { leather_history } else { "" },
       leather: if mounted { "../../stdlib/materials/continuum_leather.wgsl" } else { "" },
       fibre: if mounted { "../../stdlib/materials/continuum_fibre.wgsl" } else { "" },
       tack: if mounted { "lib/rider_materials.wgsl" } else { "" },

@@ -1,0 +1,33 @@
+{
+  "scene": "scenes/fibre_study/main.loft",
+  "out_dir": "out/fibre_study/satin",
+  "steps": [
+    {"id": "lamp0", "tool": "render", "args": {"size": "510x360", "t": 0, "live": {"specimen": 3, "window_mm": 134, "channel": 0, "rake": -0.21, "samples": 12, "wear": 0.22, "scuff": 0.08}, "out": "lamp0.webp"}},
+    {"id": "lamp1", "tool": "render", "args": {"size": "510x360", "t": 0, "live": {"specimen": 3, "window_mm": 134, "channel": 0, "rake": 0.23, "samples": 12, "wear": 0.22, "scuff": 0.08}, "out": "lamp1.webp"}},
+    {"id": "lamp2", "tool": "render", "args": {"size": "510x360", "t": 0, "live": {"specimen": 3, "window_mm": 134, "channel": 0, "rake": 0.5, "samples": 12, "wear": 0.22, "scuff": 0.08}, "out": "lamp2.webp"}},
+    {"id": "lamp3", "tool": "render", "args": {"size": "510x360", "t": 0, "live": {"specimen": 3, "window_mm": 134, "channel": 0, "rake": 0.78, "samples": 12, "wear": 0.22, "scuff": 0.08}, "out": "lamp3.webp"}},
+    {"id": "lamp4", "tool": "render", "args": {"size": "510x360", "t": 0, "live": {"specimen": 3, "window_mm": 134, "channel": 0, "rake": 1.0, "samples": 12, "wear": 0.22, "scuff": 0.08}, "out": "lamp4.webp"}},
+    {"id": "turn_minus_30", "tool": "render", "args": {"size": "496x344", "t": 0, "live": {"specimen": 3, "window_mm": 178, "channel": 0, "rake": 0.38, "samples": 12, "view_angle": -30}, "out": "turn-30.webp"}},
+    {"id": "turn0", "tool": "render", "args": {"size": "496x344", "t": 0, "live": {"specimen": 3, "window_mm": 178, "channel": 0, "rake": 0.38, "samples": 12, "view_angle": 0}, "out": "turn0.webp"}},
+    {"id": "turn30", "tool": "render", "args": {"size": "496x344", "t": 0, "live": {"specimen": 3, "window_mm": 178, "channel": 0, "rake": 0.38, "samples": 12, "view_angle": 30}, "out": "turn30.webp"}},
+    {"id": "card0", "tool": "render", "args": {"size": "300x212", "t": 0, "live": {"specimen": 3, "window_mm": 96, "channel": 0, "rake": -0.63, "samples": 32, "view_angle": -46, "card": 0, "wear": 0.12, "scuff": 0.03}, "out": "card0.webp"}},
+    {"id": "card1", "tool": "render", "args": {"size": "300x212", "t": 0, "live": {"specimen": 3, "window_mm": 96, "channel": 0, "rake": -0.63, "samples": 32, "view_angle": -46, "card": 1, "wear": 0.12, "scuff": 0.03}, "out": "card1.webp"}},
+    {"id": "card2", "tool": "render", "args": {"size": "300x212", "t": 0, "live": {"specimen": 3, "window_mm": 96, "channel": 0, "rake": -0.63, "samples": 32, "view_angle": -46, "card": 2, "wear": 0.12, "scuff": 0.03}, "out": "card2.webp"}},
+    {"id": "mm12", "tool": "render", "args": {"size": "640x390", "t": 0, "live": {"specimen": 3, "window_mm": 12, "channel": 0, "rake": 0.27, "samples": 6, "wear": 0.34, "scuff": 0.24}, "out": "mm12.webp"}},
+    {"id": "mm96", "tool": "render", "args": {"size": "640x390", "t": 0, "live": {"specimen": 3, "window_mm": 96, "channel": 0, "rake": 0.27, "samples": 6, "wear": 0.34, "scuff": 0.24}, "out": "mm96.webp"}},
+    {"id": "mm480", "tool": "render", "args": {"size": "640x390", "t": 0, "live": {"specimen": 3, "window_mm": 480, "channel": 0, "rake": 0.27, "samples": 6, "wear": 0.34, "scuff": 0.24}, "out": "mm480.webp"}},
+    {"id": "mm1800", "tool": "render", "args": {"size": "640x390", "t": 0, "live": {"specimen": 3, "window_mm": 1800, "channel": 0, "rake": 0.27, "samples": 6, "wear": 0.34, "scuff": 0.24}, "out": "mm1800.webp"}},
+    {"id": "aov1", "tool": "render", "args": {"size": "324x240", "t": 0, "live": {"specimen": 3, "window_mm": 108, "channel": 1, "rake": 0.24, "samples": 4, "wear": 0.44, "scuff": 0.75}, "out": "aov1.webp"}},
+    {"id": "aov2", "tool": "render", "args": {"size": "324x240", "t": 0, "live": {"specimen": 3, "window_mm": 108, "channel": 2, "rake": 0.24, "samples": 4, "wear": 0.44, "scuff": 0.75}, "out": "aov2.webp"}},
+    {"id": "aov3", "tool": "render", "args": {"size": "324x240", "t": 0, "live": {"specimen": 3, "window_mm": 108, "channel": 3, "rake": 0.24, "samples": 4, "wear": 0.44, "scuff": 0.75}, "out": "aov3.webp"}},
+    {"id": "aov4", "tool": "render", "args": {"size": "324x240", "t": 0, "live": {"specimen": 3, "window_mm": 108, "channel": 4, "rake": 0.24, "samples": 4, "wear": 0.44, "scuff": 0.75}, "out": "aov4.webp"}},
+    {"id": "aov5", "tool": "render", "args": {"size": "324x240", "t": 0, "live": {"specimen": 3, "window_mm": 108, "channel": 5, "rake": 0.24, "samples": 4, "wear": 0.44, "scuff": 0.75}, "out": "aov5.webp"}},
+    {"id": "aov6", "tool": "render", "args": {"size": "324x240", "t": 0, "live": {"specimen": 3, "window_mm": 108, "channel": 6, "rake": 0.24, "samples": 4, "wear": 0.44, "scuff": 0.75}, "out": "aov6.webp"}},
+    {"id": "aov7", "tool": "render", "args": {"size": "324x240", "t": 0, "live": {"specimen": 3, "window_mm": 108, "channel": 7, "rake": 0.24, "samples": 4, "wear": 0.44, "scuff": 0.75}, "out": "aov7.webp"}},
+    {"id": "aov8", "tool": "render", "args": {"size": "324x240", "t": 0, "live": {"specimen": 3, "window_mm": 108, "channel": 8, "rake": 0.24, "samples": 4, "wear": 0.44, "scuff": 0.75}, "out": "aov8.webp"}},
+    {"id": "aov9", "tool": "render", "args": {"size": "324x240", "t": 0, "live": {"specimen": 3, "window_mm": 108, "channel": 9, "rake": 0.24, "samples": 4, "wear": 0.44, "scuff": 0.75}, "out": "aov9.webp"}},
+    {"id": "aov10", "tool": "render", "args": {"size": "324x240", "t": 0, "live": {"specimen": 3, "window_mm": 108, "channel": 10, "rake": 0.24, "samples": 4, "wear": 0.44, "scuff": 0.75}, "out": "aov10.webp"}},
+    {"id": "aov11", "tool": "render", "args": {"size": "324x240", "t": 0, "live": {"specimen": 3, "window_mm": 108, "channel": 11, "rake": 0.24, "samples": 4, "wear": 0.44, "scuff": 0.75}, "out": "aov11.webp"}},
+    {"id": "aov12", "tool": "render", "args": {"size": "324x240", "t": 0, "live": {"specimen": 3, "window_mm": 108, "channel": 12, "rake": 0.24, "samples": 4, "wear": 0.44, "scuff": 0.75}, "out": "aov12.webp"}}
+  ]
+}

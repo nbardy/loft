@@ -21,6 +21,20 @@ pub fn continuum_leather_inputs() -> ContinuumState {
   continuum_inputs([id,0,0,0],u32(floor(seed+0.5)),1,0.40,[span/256.0,span/256.0])
 }
 
+# Pressure closes the grain. Tension displaces oil. Sliding exposes fibres.
+# Hints are normalized bend, work, groove and contact in that order. Keep
+# this mapping in rest space so no light or camera can change the wear.
+pub fn leather_history(hints: v4, controls: v4) -> v4 {
+  let age = smoothstep(0.06, 0.96, controls.z)
+  let work = clamp(hints.y,0.0,1.0)
+  let rub = clamp(hints.w,0.0,1.0)
+  let pressure = 1.0 - exp(0.0 - (1.25 * work + 0.32 * rub))
+  let pull = smoothstep(0.04,0.76,hints.x)
+  let loss = controls.w * (0.12 + 0.52 * rub + 0.36 * work)
+  let wax = (0.64 - 0.48 * age) + (0.40 + 0.21 * age) * pressure
+  [clamp(wax,0.0,1.0),pull,loss,pressure]
+}
+
 # context Thread coverage, awl depression and strand brightness. The chart runs along and across the seam in metres
 pub fn saddle_stitch(uv: v2, spacing: f, footprint: f) -> v3 {
   # Two adjacent loops share an awl hole. Offset each hole once so the

@@ -1,0 +1,13 @@
+{
+  "scene": "scenes/fired_hearth/rider_wake.loft",
+  "out_dir": "out/fired_hearth/saddle",
+  "steps": [
+    { "id": "riding_profile", "tool": "render", "args": {
+      "size": "1152x540",
+      "t": 2.715,
+      "set": {"camera_radius": 16.88, "aim_y": 4.43, "aim_z": 1.29, "camera_height": -2.78, "aim_x": 0, "key_angle": -1.81, "shadow_size": 1536},
+      "live": {"pose_t": 0.855, "show_scale_infantry": 1, "samples": 4, "rein_load": 1, "sand_haze": 1, "air_density": 1.72, "print_strength": 0.86, "print_exposure": 0.575, "ochre": 1, "wind_model": 4, "wind_depth": 1.0},
+      "out": "profile.webp"
+    }}
+  ]
+}
