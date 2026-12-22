@@ -22,7 +22,7 @@ def asset(folder, name, digest):
     path = folder / name
     if not path.exists():
         urllib.request.urlretrieve(
-            "https://github.com/facebookresearch/MHR/releases/latest/download/mhr-assets-v1-"
+            "https://github.com/facebookresearch/MHR/releases/download/v1.2.2/mhr-assets-v1-"
             + name,
             path,
         )

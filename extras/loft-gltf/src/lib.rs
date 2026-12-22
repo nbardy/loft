@@ -4,6 +4,7 @@ pub use instanced::{IndirectDrawArgsGpu, InstanceRowGpu, InstancedMeshPack, Mesh
 mod pbr;
 pub mod pbr_pack;
 
+pub use pbr::animation::{AnimatedScene, AnimationError};
 pub use pbr::{
     AlphaMode, PbrMaterial, PbrMesh, PbrNode, PbrPrimitive, PbrScene, PbrTexture, PbrVertex,
     load_pbr, load_pbr_bytes,

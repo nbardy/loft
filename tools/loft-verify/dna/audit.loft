@@ -1,0 +1,9 @@
+use wgsl "audit.wgsl" as audit
+struct Channels { value: v4 }
+schedule Main {
+  table(Neutral,row: Channels,capacity: 30)
+  table(Pose,row: Channels,capacity: 102)
+  pass compare reads [FrameUniform,Neutral,Pose] writes [Swapchain] {
+    draw(audit::screen,audit::compare,vertices: 3,cull: none)
+  }
+}

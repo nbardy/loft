@@ -1,0 +1,19 @@
+use stdlib::motion::mhr::{mhr}
+use wgsl "strands.wgsl" as strands
+use wgsl "roots.wgsl" as audit
+struct Word { value: f }
+struct Vector { value: v4 }
+schedule Main {
+  mhr(Motion)
+  table(Faces,row: Word,capacity: 110622)
+  table(Groom,row: Vector,capacity: 384000)
+  table(Lens,row: Vector,capacity: 1)
+  table(Fibers,row: Vector,capacity: 768000)
+  table(Reference,row: Vector,capacity: 18439)
+  pass groom reads [FrameUniform,Body,Rest,Faces,Groom,Lens] writes [Fibers as Combed] {
+    dispatch(strands::comb,750)
+  }
+  pass compare reads [FrameUniform,Body,Reference,Faces,Groom,Fibers] writes [Swapchain] {
+    draw(audit::screen,audit::compare,vertices: 3,cull: none)
+  }
+}

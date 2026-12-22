@@ -1,0 +1,11 @@
+use wgsl "clip.wgsl" as actor
+struct Point { v: v4 }
+struct Index { v: f }
+target Z: depth32f view
+schedule Main {
+  table(Positions,row: Point,capacity: 11470)
+  table(Corners,row: Index,capacity: 768)
+  pass poses reads [FrameUniform,Positions,Corners] writes [Swapchain,Z] {
+    draw(actor::pose,actor::lit,vertices: 3072,cull: none)
+  }
+}

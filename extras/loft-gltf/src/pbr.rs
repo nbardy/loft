@@ -1,5 +1,8 @@
 //! Static glTF triangle meshes with GPU-ready vertices and metallic-roughness materials.
 
+#[path = "animation.rs"]
+pub mod animation;
+
 use super::{Factors, GltfScene, Mesh, Point, cross, dot, relative_to, sub};
 use loft_abi::MeshAsset;
 use std::collections::BTreeMap;
@@ -122,13 +125,12 @@ pub fn load_pbr(path: &Path) -> Result<PbrScene, String> {
 /// Select the declared default scene, the first scene, or all root nodes when there are no scenes.
 pub fn load_pbr_bytes(bytes: &[u8], base_dir: Option<&Path>) -> Result<PbrScene, String> {
     let (doc, bin) = Document::parse(bytes)?;
-    for name in &doc.extensions_required {
-        if !matches!(name.as_str(), "KHR_materials_clearcoat" | "KHR_materials_transmission" | "KHR_materials_ior") {
-            return Err(format!("unsupported required glTF extension {name}"));
-        }
-    }
-
+    doc.check_extensions()?;
     let buffers = doc.read_buffers(bin, |uri| read_uri(uri, base_dir))?;
+    assemble(doc, &buffers, base_dir)
+}
+
+fn assemble(doc: Document, buffers: &[Cow<'_, [u8]>], base_dir: Option<&Path>) -> Result<PbrScene, String> {
     let nodes = nodes(&doc)?;
     let mut textures: Vec<PbrTexture> = Vec::with_capacity(doc.textures.len());
     let mut decoded_images: Vec<Option<usize>> = vec![None; doc.images.len()];
@@ -140,7 +142,7 @@ pub fn load_pbr_bytes(bytes: &[u8], base_dir: Option<&Path>) -> Result<PbrScene,
             continue;
         }
         let bytes = match (image.buffer_view, image.uri.as_deref()) {
-            (Some(view), None) => Cow::Borrowed(doc.buffer_views.as_deref().unwrap_or_default().get(view).ok_or("missing image buffer view")?.bytes(&buffers)?),
+            (Some(view), None) => Cow::Borrowed(doc.buffer_views.as_deref().unwrap_or_default().get(view).ok_or("missing image buffer view")?.bytes(buffers)?),
             (None, Some(uri)) => Cow::Owned(read_uri(uri, base_dir)?),
             (Some(_), Some(_)) | (None, None) => return Err(format!("image {} must have one source", texture.source)),
         };
@@ -148,7 +150,7 @@ pub fn load_pbr_bytes(bytes: &[u8], base_dir: Option<&Path>) -> Result<PbrScene,
         textures.push(decode_png(&bytes).map_err(|e| format!("image {}: {e}", texture.source))?);
     }
 
-    let geometry = Geometry { buffers: &buffers, views: doc.buffer_views.as_deref().unwrap_or_default(),
+    let geometry = Geometry { buffers, views: doc.buffer_views.as_deref().unwrap_or_default(),
         accessors: doc.accessors.as_deref().unwrap_or_default() };
     let material_count = doc.materials.len();
     let mut materials = doc.materials.into_iter().map(|m| m.load(textures.len())).collect::<Result<Vec<_>, _>>()?;
@@ -288,9 +290,9 @@ struct Document {
     #[serde(default)]
     extensions_used: Vec<String>,
     #[serde(default)]
-    skins: Vec<serde::de::IgnoredAny>,
+    skins: Vec<serde_json::Value>,
     #[serde(default)]
-    animations: Vec<serde::de::IgnoredAny>,
+    animations: Vec<serde_json::Value>,
 }
 
 // Stage 0 requires explicit geometry tables. PBR also accepts scenes with no meshes.
@@ -300,6 +302,15 @@ fn present_array<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(d: D) ->
 }
 
 impl Document {
+    fn check_extensions(&self) -> Result<(), String> {
+        for name in &self.extensions_required {
+            if !matches!(name.as_str(), "KHR_materials_clearcoat" | "KHR_materials_transmission" | "KHR_materials_ior") {
+                return Err(format!("unsupported required glTF extension {name}"));
+            }
+        }
+        Ok(())
+    }
+
     fn parse(bytes: &[u8]) -> Result<(Self, Option<&[u8]>), String> {
         let (json, bin) = if bytes.starts_with(b"glTF") {
             let (json, bin) = chunks(bytes)?;
@@ -363,7 +374,7 @@ impl View {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Accessor {
-    buffer_view: usize,
+    buffer_view: Option<usize>,
     #[serde(default)] byte_offset: usize,
     component_type: u32,
     count: usize,
@@ -380,7 +391,7 @@ impl Accessor {
         len: usize,
         shape: &str,
     ) -> Result<impl Iterator<Item = &'a [u8]> + use<'a, B>, &'static str> {
-        let view = views.get(self.buffer_view).ok_or("missing buffer view")?;
+        let view = views.get(self.buffer_view.ok_or("missing buffer view")?).ok_or("missing buffer view")?;
         if self.sparse.is_some() || self.shape != shape {
             return Err("unsupported accessor layout");
         }
@@ -396,7 +407,7 @@ impl Accessor {
 }
 
 #[derive(Deserialize)]
-struct GltfMesh { name: Option<String>, primitives: Vec<Primitive> }
+struct GltfMesh { name: Option<String>, primitives: Vec<Primitive>, weights: Option<Vec<f32>> }
 #[derive(Deserialize)]
 struct Primitive {
     attributes: BTreeMap<String, usize>,
@@ -621,8 +632,8 @@ impl Geometry<'_, '_> {
         let a = self.accessors.get(index).ok_or("missing attribute accessor")?;
         let (size, decode): (usize, fn(&[u8]) -> f32) = match (a.component_type, a.normalized, semantic) {
             (5126, false, _) => (4, |x| f32::from_le_bytes(x.try_into().unwrap())),
-            (5121, true, "TEXCOORD_0") => (1, |x| f32::from(x[0]) / 255.),
-            (5123, true, "TEXCOORD_0") => (2, |x| f32::from(u16::from_le_bytes(x.try_into().unwrap())) / 65535.),
+            (5121, true, "TEXCOORD_0" | "WEIGHTS") => (1, |x| f32::from(x[0]) / 255.),
+            (5123, true, "TEXCOORD_0" | "WEIGHTS") => (2, |x| f32::from(u16::from_le_bytes(x.try_into().unwrap())) / 65535.),
             _ => return Err(format!("unsupported {semantic} component encoding")),
         };
         let elements = a.elements(self.views, self.buffers, N * size, shape)?;
@@ -771,8 +782,9 @@ fn generate_frames(vertices: &mut [PbrVertex], indices: &[u32], normals: bool, t
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct Node {
+    weights: Option<Vec<f32>>,
     name: Option<String>,
     mesh: Option<usize>,
     skin: Option<usize>,
@@ -790,7 +802,7 @@ struct Scene {
     nodes: Vec<usize>,
 }
 
-fn nodes(doc: &Document) -> Result<Vec<PbrNode>, String> {
+fn hierarchy(doc: &Document) -> Result<Vec<(usize, Option<usize>)>, String> {
     let mut is_child = vec![false; doc.nodes.len()];
     for node in &doc.nodes {
         for &child in &node.children {
@@ -814,24 +826,40 @@ fn nodes(doc: &Document) -> Result<Vec<PbrNode>, String> {
         None => (0..is_child.len()).filter(|&i| !is_child[i]).collect(),
     };
 
-    let mut nodes = vec![None; doc.nodes.len()];
+    let mut seen = vec![false; doc.nodes.len()];
+    let mut order = Vec::new();
     let mut pending = roots.into_iter().map(|i| (i, None)).collect::<Vec<_>>();
     while let Some((i, parent)) = pending.pop() {
-        if nodes[i].is_some() {
+        if std::mem::replace(&mut seen[i], true) {
             return Err(format!("node {i} appears twice in the scene"));
         }
         let node = &doc.nodes[i];
         if node.mesh.is_some_and(|m| m >= doc.meshes.as_deref().unwrap_or_default().len()) {
             return Err(format!("node {i} references an unknown mesh"));
         }
+        order.push((i, parent));
+        pending.extend(node.children.iter().map(|&child| (child, Some(i))));
+    }
+    if selected.is_none() && seen.contains(&false) {
+        return Err("cycle in glTF node hierarchy".into());
+    }
+    Ok(order)
+}
+
+fn compose(parent: [f32; 16], local: [f32; 16]) -> [f32; 16] {
+    // The first index is the column, so composition is parent * local.
+    std::array::from_fn(|j| (0..4).map(|k| parent[4 * k + j % 4] * local[4 * (j / 4) + k]).sum())
+}
+
+fn nodes(doc: &Document) -> Result<Vec<PbrNode>, String> {
+    let mut nodes: Vec<Option<PbrNode>> = vec![None; doc.nodes.len()];
+    for (i, parent) in hierarchy(doc)? {
+        let node = &doc.nodes[i];
         if node.skin.is_some() {
             return Err(format!("node {i} uses unsupported skinning"));
         }
         let local = node.local().map_err(|e| format!("node {i}: {e}"))?;
-        let transform = parent.map_or(local, |parent: [f32; 16]| {
-            // The first index is the column, so composition is parent * local.
-            std::array::from_fn(|j| (0..4).map(|k| parent[4 * k + j % 4] * local[4 * (j / 4) + k]).sum())
-        });
+        let transform = parent.map_or(local, |p| compose(nodes[p].as_ref().unwrap().transform, local));
         if !transform.into_iter().all(f32::is_finite) {
             return Err(format!("nonfinite transform for node {i}"));
         }
@@ -840,10 +868,6 @@ fn nodes(doc: &Document) -> Result<Vec<PbrNode>, String> {
             mesh: node.mesh,
             transform,
         });
-        pending.extend(node.children.iter().map(|&child| (child, Some(transform))));
-    }
-    if selected.is_none() && nodes.iter().any(Option::is_none) {
-        return Err("cycle in glTF node hierarchy".into());
     }
     Ok(nodes.into_iter().flatten().collect())
 }

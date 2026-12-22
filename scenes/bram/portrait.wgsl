@@ -1,3 +1,4 @@
+//@import "../../stdlib/materials/cornea.wgsl" as optics
 //@import "../../stdlib/core/frame_uniform.wgsl" as sys
 @group(1) @binding(0) var<storage,read> Body:array<vec4f>;
 @group(1) @binding(1) var<storage,read> Rest:array<vec4f>;
@@ -6,7 +7,7 @@
 @group(1) @binding(4) var<storage,read> Ring:array<vec2f>;
 @group(1) @binding(5) var<storage,read> Normals:array<vec4f>;
 @group(1) @binding(6) var<storage,read> Motion:array<vec4f>;
-@group(1) @binding(7) var<storage,read> Groom:array<vec4f>;
+@group(1) @binding(7) var<storage,read> Scarf:array<vec4f>;
 @group(1) @binding(8) var<storage,read> Lens:array<vec4f>;
 @group(2) @binding(0) var<storage,read_write> OutNormals:array<vec4f>;
 @group(3) @binding(0) var Light:texture_depth_2d;
@@ -77,48 +78,26 @@ fn point(i:u32)->Point{
         let center=vec3f(select(-3.21,3.21,j>=3072u),162.26,10.56);
         return Point(joint(vec4f(center+1.47*n,1.),113u),joint(vec4f(n,0.),113u),n,1.,1.,0.);
     }
-    if i<548766u {
-        let k=i-116766u;
-        let h=k/12u;
-        let info=Groom[h];
-        let f=u32(info.x)*3u;
-        let tri=vec3u(u32(Faces[f]),u32(Faces[f+1u]),u32(Faces[f+2u]));
-        var p=vec3f(0); var n=p; var rest=p;
-        let w=vec3f(1.-info.y-info.z,info.yz);
-        for(var a=0u;a<3u;a++){
-            p+=Body[tri[a]].xyz*w[a];
-            n+=Normals[tri[a]].xyz*w[a];
-            rest+=Rest[6u*tri[a]].xyz*w[a];
-        }
-        n=unit(n);
-        let uv=grid(k%12u,1u,2u);
-        let t=uv.y;
-        let u=hash(f32(h)+.5);
-        let v=hash(f32(h)+97.2);
-        let side=sign(rest.x);
-        let tuft=sin(rest.x*2.5+rest.y*.58+sin(rest.z*3.1));
-        var dir=vec3f(-.22*side+.15*tuft,-1.,.15+.15*tuft);
-        var len=(2.4+v*2.5)*(1.1-.052*abs(rest.x));
-        var width=.036;
-        if info.w==1. {dir=vec3f(.42+.25*tuft,.11+.27*tuft,-1.);len=2.8+u*1.6;width=.077;}
-        if info.w==3. {dir=vec3f(side*.78,-.84,.26);len=.72+u*.75;}
-        if info.w==4. {dir=vec3f(side,-.05,.1);len=.38+u*.26;width=.027;}
-        dir=unit(dir+(v-.5)*vec3f(.75,.19,.58));
-        let wand=unit(cross(dir,vec3f(.12,.05,1.)));
-        let curl=(v-.5)*.36*t*t+.29*sin(7.*u+6.*t)*t;
-        let strand=p+n*(.022+(1.48-t)*t*1.24)+len*dir*t+wand*(curl+(2.*uv.x-1.)*width*(1.-.92*t));
-        return Point(strand,n,vec3f(u,v,t),2.,.55+t*.45,0.);
+    if i<117726u {
+        let uv=grid(i-116766u,8u,20u);
+        let u=u32(round(8.*uv.x));
+        let v=u32(round(20.*uv.y));
+        let base=u32(clamp(round(sys::frame.eye.w*30.),0.,95.))*189u;
+        let k=base+9u*v+u;
+        let du=Scarf[k+min(1u,8u-u)].xyz-Scarf[k-min(1u,u)].xyz;
+        let dv=Scarf[k+9u*min(1u,20u-v)].xyz-Scarf[k-9u*min(1u,v)].xyz;
+        return Point(Scarf[k].xyz,unit(cross(dv,du)),vec3f(uv,1),3.,1.,0.);
     }
-    if i<560286u {
-        let uv=grid(i-548766u,96u,20u);
+    if i<129246u {
+        let uv=grid(i-117726u,96u,20u);
         let a=uv.x*PI*2.;
         let b=uv.y*PI*2.;
         let side=vec3f(sin(a),0,cos(a));
         let n=side*cos(b)+UP*sin(b);
-        let center=vec3f(0,145.-2.*cos(a)+sin(a*3.),1.5)+side*9.3;
-        return Point(center+n*vec3f(2.15,3.7,2.15),n,vec3f(uv,0),3.,1.,0.);
+        let center=vec3f(0,145.-2.*cos(a)+sin(a*3.),1.5)+side*9.75;
+        return Point(center+n*vec3f(2.15,3.7,2.15)*(1.+.105*sin(b*4.+sin(a*3.))+.047*sin(b*7.+a*2.)),n,vec3f(uv,0),3.,1.,0.);
     }
-    let uv=grid(i-560286u,32u,1u);
+    let uv=grid(i-129246u,32u,1u);
     let n=vec3f(cos(uv.x*PI*2.),sin(uv.x*PI*2.),0.);
     return Point(vec3f(-32,110.99,uv.y*84.-60.)+n*3.,n,vec3f(uv,0),4.,1.,0.);
 }
@@ -169,42 +148,50 @@ fn visibility(p:vec3f)->f32{
     let fres=pow(1.-clamp(dot(n,v),0.,1.),3.);
     let sparkle=hash(floor(q.x*35.)+1931.*floor(q.y*35.));
     let x=abs(q.x);
-    var albedo=vec3f(.43,.175,.097);
+    var albedo=vec3f(.395,.183,.121);
     let flush=exp(-.24*(q.y-159.)*(q.y-159.))*step(10.,q.z);
     albedo*=mix(vec3f(1),vec3f(1.12,.72,.65),flush);
     let spot=hash(floor(q.x*12.)+1271.*floor(q.y*13.));
     albedo*=.86+.18*spot;
-    let hairline=166.8+.4*x-1.35*max(10.-q.z,0.);
-    let scalp=smoothstep(hairline-.6,hairline+.6,q.y)*smoothstep(154.,155.,q.y);
-    let jaw=(1.-smoothstep(153.7+.58*x,155.+.56*x,q.y))*smoothstep(5.,7.,q.z)*smoothstep(149.,151.,q.y)
-        *max(1.-smoothstep(152.,154.,q.y),smoothstep(2.5,3.9,x));
-    albedo=mix(albedo,vec3f(.048,.018,.01),max(scalp,jaw*.95));
+    let edge=155.+9.*smoothstep(-3.6,-.2,q.z)-4.7*smoothstep(3.35,4.65,q.z)
+        +9.*smoothstep(5.7,9.8,q.z)+.85*smoothstep(1.,4.,x);
+    let scalp=smoothstep(edge-.1,edge+1.15,q.y);
+    let cheek=smoothstep(149.9,151.,q.y)*smoothstep(3.85,5.3,q.z)
+        *(1.-smoothstep(152.+.76*x,155.25+.74*x,q.y+.22*sin(q.z*3.+x)))
+        *max(1.-smoothstep(152.5,154.3,q.y),smoothstep(2.7,3.65,x));
+    let burn=smoothstep(4.25,4.85,q.z)*(1.-smoothstep(5.55,6.55,q.z))
+        *smoothstep(155.,157.,q.y)*(1.-smoothstep(161.,162.,q.y))*smoothstep(6.,7.,x);
+    let beard=max(cheek,burn);
+    albedo=mix(albedo,vec3f(.036,.016,.01),max(scalp*.97,beard*(.62+.24*spot)));
     var rough=30.;
-    var wet=.13;
+    var wet=.081;
     let lid=length((vec2f(x,q.y)-vec2f(3.2,162.5))*vec2f(.7,1.));
     let lips=length((vec2f(x,q.y)-vec2f(0,155.55))*vec2f(.27,1.));
     albedo*=1.-.44*(1.-smoothstep(.5,2.3,lid))*step(9.,q.z);
     albedo=mix(albedo,vec3f(.42,.109,.082),step(12.,q.z)*(1.-smoothstep(.54,1.12,lips)));
-    albedo*=.94+.12*sparkle;
+    let temples=smoothstep(10.,12.,q.z)*(1.-smoothstep(4.,6.,x));
+    let creases=.5+.5*sin(11.*q.y+.27*x*x+.24*sin(2.*q.x));
+    albedo*=1.-.17*temples*pow(creases,8.)*smoothstep(164.2,165.4,q.y)*(1.-smoothstep(166.,167.5,q.y));
+    albedo*=.95+.10*sparkle;
     if a.props.x<.5 && q.y<149. && abs(q.x)<48. {
         let weave=sin(q.y*45.+q.x*12.)*sin(q.x*39.);
-        albedo=vec3f(.024,.057,.075)*(.91+.09*weave+.11*sin(q.x*2.+q.y));
+        albedo=vec3f(.031,.065,.075)*(.91+.09*weave+.065*sin(q.x*2.+q.y));
         if abs(q.x)<.42 || abs(q.y-144.)<.16 {albedo=vec3f(.63,.26,.049);}
         wet=.04;
     }
     if abs(a.props.x-1.)<.1{
-        let iris=length(q.xy-vec2f(.04-.095*smoothstep(.35,.55,sys::frame.eye.w),.045));
-        albedo=mix(vec3f(.012,.056,.043),vec3f(.34,.27,.2),smoothstep(.36,.41,iris));
-        albedo*=smoothstep(.14,.18,iris);
-        wet=1.4;rough=180.;
-    }
-    if abs(a.props.x-2.)<.1{
-        albedo=mix(vec3f(.023,.012,.008),vec3f(.129,.052,.024),q.x);
-        if q.y>.93 {albedo=vec3f(.49,.38,.28);}
-        wet=.06;
+        let eye=unit(vec3f(dot(v,joint(vec4f(1,0,0,0),113u)),dot(v,joint(vec4f(0,1,0,0),113u)),dot(v,joint(vec4f(0,0,1,0),113u))));
+        let gaze=vec2f(.036-.086*smoothstep(.35,.55,sys::frame.eye.w),.024);
+        let iris=optics::iris_point(unit(q),eye,gaze);
+        albedo=optics::iris_color(iris,vec3f(.059,.117,.098));
+        wet=.91;rough=200.;
     }
     if abs(a.props.x-3.)<.1{
-        albedo=vec3f(.28,.038,.012)*(.8+.23*sin(q.y*84.+sin(q.x*45.)));
+        let thread=.87+.12*sin(q.y*535.+sin(q.x*140.))+.07*sin(q.x*340.);
+        let band=select(q.y*3.,q.x,q.z>.5);
+        let trim=smoothstep(.88,.99,cos(37.*band))*select(.52,1.,q.z>.5);
+        let fold=select(.83+.17*sin(25.*q.y+sin(q.x*8.)),1.,q.z>.5);
+        albedo=mix(vec3f(.175,.028,.018),vec3f(.43,.18,.052),trim*.68)*thread*fold;
         wet=.055;
     }
     if abs(a.props.x-4.)<.1{albedo=vec3f(.23,.087,.029)*(.8+.18*sin(q.x*200.+sin(q.y*40.)));}
@@ -217,5 +204,6 @@ fn visibility(p:vec3f)->f32{
         c+=vec3f(.9,.8,.65)*(1.-smoothstep(.023,.06,length(q.xy-vec2f(-.112,.116))));
     }
     if Lens[0].w>0.5 {c=mix(vec3f(.035,.064,.11),vec3f(1.,.24,.025),min(1.,a.props.z*1.5))*(.43+key);}
-    return vec4f(c,1.);
+    let skin=a.props.x<.5 && q.y>149. && Lens[0].w<.5;
+    return vec4f(c,select(0.,1.,skin));
 }

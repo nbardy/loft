@@ -1,0 +1,22 @@
+# Depth-one, width-96 NeDO. The final prediction row controls log step size.
+use wgsl "nedo.wgsl" as net
+struct Scalar { v: f }
+struct Pair { v: v2 }
+struct Row { v: v4 }
+pub schedule nedo_panel(input) {
+  table(Weights,row: Scalar,capacity: 113574)
+  table(input,row: Scalar,capacity: 1701)
+  table(Neighbors,row: Scalar,capacity: 1701)
+  table(Encoded,row: Pair,capacity: 18144)
+  table(Hidden,row: Scalar,capacity: 18144)
+  table(Predictions,row: Row,capacity: 190)
+  pass encode reads [FrameUniform,Weights,input as Features] writes [Encoded as OutEncoding] {
+    dispatch(net::encode,189)
+  }
+  pass aggregate reads [FrameUniform,Weights,Encoded,Neighbors] writes [Hidden as OutHidden] {
+    dispatch(net::graph_block,189)
+  }
+  pass heads reads [FrameUniform,Weights,Hidden] writes [Predictions] {
+    dispatch(net::predict,190)
+  }
+}

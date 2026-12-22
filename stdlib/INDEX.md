@@ -9,6 +9,13 @@ Paths below are relative to `stdlib/`. Start with the [studio quickstart](../doc
 
 ---
 
+## Character studies
+
+* [Characters and solver choices](../docs/CHARACTERS.md) · [Bram study](../scenes/bram/README.md) · [DNA controls](../tools/loft-verify/dna/README.md) · [Animated glTF](../extras/loft-gltf/CHARACTER.md)
+* [groom/curve.wgsl](groom/curve.wgsl) supplies triangle frames, length projection, subpixel box coverage and optical-depth composition. [Bram's groom](../tools/loft-verify/mhr/GROOM.md) describes Blender and Alembic input.
+* [materials/dermis.wgsl](materials/dermis.wgsl) supplies the Cycles Burley radial profile. [materials/cornea.wgsl](materials/cornea.wgsl) traces to a recessed iris.
+* [physics/nedo.loft](physics/nedo.loft) schedules the three-pass graph optimizer for a 189-vertex panel. [Shader](physics/nedo.wgsl) · [comparison](../scenes/bram/cloth.loft)
+
 ## Tier 1 — Core Authoring APIs
 
 ### SDFs, volumes and live sculpting

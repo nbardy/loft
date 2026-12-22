@@ -14,7 +14,7 @@ def render(scene, size, t, target):
     inputs += (
         ["Reference"]
         if scene == "audit"
-        else ["Faces", "Ring", "Stars", "Lens", "Groom"]
+        else ["Faces", "Ring", "Stars", "Lens", "Groom", "Scarf"]
     )
     cmd = [
         os.environ.get("LOFT", "target/lab/loft"),
@@ -29,6 +29,8 @@ def render(scene, size, t, target):
     ]
     for name in inputs:
         file = name
+        if name == "Scarf" and target.stem == "classical":
+            file = "Classical"
         if name == "Reference":
             file += str(round(t * 30))
         if name == "Motion" and target.stem == "uncorrected":
@@ -70,4 +72,6 @@ else:
     shot("bram", 0.22, 154, 23, 1.25)
     shot("profile", -0.82, 157, 20, 0)
     shot("seated", -0.52, 123, 55, 1.6)
+    shot("classical", 0.22, 141, 35, 1.6)
+    shot("hybrid", 0.22, 141, 35, 1.6)
     shot("corrections", -0.52, 123, 55, 1.6, 1)
