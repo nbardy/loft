@@ -56,6 +56,8 @@ const variants=[
    line:'Collimated ignition with aging, expanding shear layers that cool independently of thrust.'},
   {name:'final-volumetric', gas:'gasFinalVolumetric', plume:'plumeOriginal', span:'linger',
    line:'Ray-marched plasma and absorbing smoke with three-dimensional curl and independent parcel cooling.'},
+  {name:'final-fibre3d', gas:'gasFinalFibre3d', plume:'plumeOriginal', span:'linger',
+   line:'Staged Mach diamonds opening into rolling sheets of incandescent fibres and backlit smoke pockets.'},
   // Round 3, B: the knotwarp jet itself stays behind (no volume).
   {name:'stay', gas:'gasStay', plume:'plumeOriginal', span:'linger',
    line:'Failed attempt (round 3, not shown): the kw-full jet stays, swells, separates into puffs and cools. Near the camera the swollen beam turns into stripes and its end cut shows as a straight line.'},
