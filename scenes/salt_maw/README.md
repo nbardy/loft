@@ -1,5 +1,7 @@
 # Salt Maw
 
+[Sand physics literature and matched wake tests](SAND_LITERATURE.md) · [Illustrated review](../../out/sandworm_atlas/sand-research.html) · [Isolated cone](../../out/sandworm_atlas/wind.html)
+
 [Keel](../../out/sandworm_atlas/keel.html) · [Held head and bank-driven twist](../../out/sandworm_atlas/keel/Keel.mp4) · [Side by side with Slipstream](../../out/sandworm_atlas/keel/both.mp4)
 
 [Slipstream](../../out/sandworm_atlas/slipstream.html) · [One uninterrupted pass](../../out/sandworm_atlas/glide/Slipstream.mp4) · [Matched spiral studies](../../out/sandworm_atlas/glide/paired.mp4)
