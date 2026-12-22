@@ -20,6 +20,7 @@ fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
 {{VOLUME}}
 @group(1) @binding(7) var<storage,read> AirFrame:array<vec4f>;
 @group(1) @binding(8) var<storage,read> FineDust:array<f32>;
+{{FINE_FOLD}}
 {{DEPTH}}
 fn rest_valves()->vec4f{return {{VALVES}}();}
 fn stop_settings()->vec4f{return {{STOPS}}();}

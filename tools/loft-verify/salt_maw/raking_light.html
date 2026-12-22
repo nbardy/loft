@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Raking light · Salt Maw</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--ink:#110f0e;--ivory:#f8e6ce;--dust:#c7b59f;--sienna:#efa671;--edge:#45382f}
+body{background:var(--ink);color:var(--ivory);font:17px/1.45 "Avenir Next",system-ui,sans-serif;max-width:1660px;margin:0 auto;padding:0 clamp(14px,3vw,58px) 64px}
+header,nav,.rail,footer,.chapter{display:flex;align-items:center;gap:14px 22px;flex-wrap:wrap}
+nav,footer{padding:15px 0;color:var(--dust);border-bottom:1px solid var(--edge);font-size:14px}
+nav strong,footer strong,header h1,.rail output,.chapter h2{margin-right:auto}
+strong,output,small{font:500 13px/1.4 ui-monospace,monospace;color:var(--sienna);letter-spacing:.08em;text-transform:uppercase}
+header{margin:16px 0 22px}
+h1,h2{font:400 clamp(50px,5.8vw,94px)/1.04 "Iowan Old Style",Georgia,serif;letter-spacing:-.045em;margin:0}
+h2{font-size:clamp(38px,4.4vw,72px)}
+a{color:inherit;text-underline-offset:5px;text-decoration-color:var(--edge)}
+a:hover{color:var(--sienna)}
+button{background:transparent;color:var(--dust);cursor:pointer;border:1px solid var(--edge);border-radius:4px;padding:9px 15px;font:inherit;font-size:15px}
+button:hover{border-color:var(--sienna);color:var(--ivory)}
+button[aria-pressed=true]{background:var(--ivory);color:var(--ink);border-color:var(--ivory)}
+.buttons{display:flex;gap:7px;flex-wrap:wrap}
+img{display:block;aspect-ratio:2;width:100%;background:#211812}
+#hero{display:block;cursor:zoom-in}
+.rail{padding:12px 0;font-size:15px;color:var(--dust)}
+.chapter{margin:44px 0 22px;border-top:1px solid var(--edge);padding-top:34px}
+p{max-width:56ch;color:var(--dust);margin:0}
+.wipe{position:relative;--x:42%;isolation:isolate;margin-top:12px}
+#left{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--x)) 0 0)}
+.wipe input{cursor:ew-resize;position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0}
+.wipe:has(:focus-visible){outline:2px solid var(--sienna)}
+.wipe:after,.wipe:before{content:"";pointer-events:none;position:absolute;left:var(--x);top:0;bottom:0;background:var(--ivory);width:2px}
+.wipe:before{content:"↔";font-size:24px;top:50%;transform:translate(-50%,-50%);color:var(--ink);width:44px;height:44px;text-align:center;line-height:44px;border-radius:50%;z-index:2}
+.wipe span{position:absolute;top:12px;background:#100c09de;padding:6px 11px;font-size:14px;border-radius:3px}
+#first{left:12px}#second{right:12px}
+footer{border:0;border-top:1px solid var(--edge);margin-top:42px}
+@media(max-width:780px){body{font-size:16px}button{padding:8px 10px;font-size:14px}.rail,nav,footer{gap:8px 15px}.chapter{margin-top:25px;padding-top:25px}.wipe span{font-size:11px;padding:4px;top:4px}#first{left:4px}#second{right:4px}}
+</style>
+<nav><strong>Salt Maw &nbsp; / &nbsp; 11</strong><a href="#test">Compare</a><a href="afterwind.html">Previous cut</a><a href="trail.html">Study history</a></nav>
+<header><h1>Raking light</h1><div class="buttons" id="shots">
+<button aria-pressed="true">The jaw</button><button aria-pressed="false">Breakout</button><button aria-pressed="false">The dive</button></div></header>
+<a id="hero" href="raking-light/final-face-0053.webp" target="_blank" rel="noopener"><img id="plate" src="raking-light/final-face-0053.webp" alt="The three open valves above a sunlit cloud of sand"></a>
+<div class="rail"><output id="stamp">3.48 s · 3200 × 1600 · Oasis</output><a href="#test">Slide between takes</a><a id="save" href="raking-light/final-face-0053.webp" download>Save full size ↓</a></div>
+<p id="note">The amber edge under the jaw separates the rows of teeth from the throat. Follow the curl breaking into the sky at left.</p>
+<section id="test">
+<div class="chapter"><h2>Same instant</h2><p id="caption">The left side is the original film frame. On the right, a wider strip of warm sky catches the ridges and the dust casts finer shadows.</p></div>
+<div class="buttons" id="tests"><button aria-pressed="true">Before / after</button><button aria-pressed="false">Resolution</button><button aria-pressed="false">Light rays</button><button aria-pressed="false">Light direction &amp; fill</button><button aria-pressed="false">Dust folds</button></div>
+<div class="wipe">
+<img id="right" src="raking-light/final-face-0053.webp" alt="New render">
+<img id="left" src="raking-light/movie-face-0053.webp" alt="Afterwind film frame">
+<span id="first">Afterwind</span><span id="second">Raking light</span>
+<input type="range" min="0" max="100" value="42" aria-label="Reveal more of the left exposure">
+</div>
+<div class="rail"><output id="readout">The jaw</output><a id="openLeft" href="raking-light/movie-face-0053.webp" target="_blank" rel="noopener">Open left</a><a id="openRight" href="raking-light/final-face-0053.webp" target="_blank" rel="noopener">Open right</a></div>
+<p>The three finished stills use six samples across a 24° shutter. The lighting and resolution tests use one sample. All shots use the original camera, movement and Oasis colour grade.</p>
+</section>
+<footer><strong>Loft &nbsp; / &nbsp; Salt Maw</strong><a href="raking-light/raking_light.json" download>Loft settings ↓</a><a href="raking-light/measurements.json" download>Measurements ↓</a><a href="#">Back to stills ↑</a></footer>
+<script>
+const by=id=>document.getElementById(id)
+const shots=[
+ ['face-0053','3.48','The three open valves above a sunlit cloud of sand','The amber edge under the jaw separates the rows of teeth from the throat. Follow the curl breaking into the sky at left.'],
+ ['cross-0000','4.27','A long shadow crosses the crest as the worm clears the dune','The sun catches the crest of the dust. A thinner layer slides across the shoulder and lets the folds underneath show through.'],
+ ['cross-0040','5.94','The arched body descends through falling dust','Look along the spine where the cloud splits. The back still falls into deep shadow at the inside of the turn.']
+]
+const tests=[
+ ['movie','final','Afterwind','Raking light','The left side is the original film frame. On the right, a wider strip of warm sky catches the ridges and the dust casts finer shadows.'],
+ ['movie','res','1280 × 640','3200 × 1600','Only the output size changes. The teeth gain cleaner edges. The large dust forms stay soft. Open each frame to inspect the original pixels.'],
+ ['res','rays','8 sun rays','32 sun rays','The larger render stays fixed. Sun rays rise from 8 to 32, reflection rays from 8 to 24 and sky strip rays from 5 to 15. Look at the wet highlights.'],
+ ['rays','light','Original lighting','First relight','Both frames use the same high ray counts. The sun moves, reflected light increases and the lips transmit more light. The final still above uses less orange fill.'],
+ ['steady','fresh','Folds off','Folds on','Both tests use the final light at 1280 × 640. Drag through the cloud. The camera and sunlight follow the same fine folds, with tighter ray steps when enabled.']
+]
+let frame=0,test=0
+function show(){
+ const [file,time,desc,note]=shots[frame], [a,b,x,y,cap]=tests[test]
+ const url=k=>'raking-light/'+k+'-'+file+'.webp'
+ by('plate').src=by('hero').href=by('save').href=url('final')
+ by('plate').alt=desc
+ by('stamp').textContent=time+' s · 3200 × 1600 · Oasis'
+ by('note').textContent=note
+ by('first').textContent=by('left').alt=x
+ by('second').textContent=by('right').alt=y
+ by('left').src=by('openLeft').href=url(a)
+ by('right').src=by('openRight').href=url(b)
+ by('caption').textContent=cap
+ by('readout').textContent=by('shots').children[frame].textContent+' · '+time+' s'
+}
+for(const id of ['shots','tests']){
+ const buttons=[...by(id).children]
+ buttons.forEach((button,i)=>button.onclick=()=>{
+   buttons.forEach(b=>b.setAttribute('aria-pressed',String(b===button)))
+   if(id==='shots')frame=i
+   else test=i
+   show()
+ })
+}
+const slider=document.querySelector('.wipe input')
+slider.oninput=()=>slider.parentElement.style.setProperty('--x',slider.value+'%')
+show()
+</script>
+</html>

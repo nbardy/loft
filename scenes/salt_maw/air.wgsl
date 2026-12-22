@@ -14,6 +14,7 @@ fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
 {{GRID}}
 {{VOLUME}}
 {{WAKE_SAMPLE}}
+{{FINE_FOLD}}
 {{NOISE}}
 {{DEPOSIT}}
 {{HILLS}}
@@ -42,9 +43,16 @@ fn stage_settings()->vec4f{return {{STAGE}}();}
 fn fine_box()->vec4f {
     return bitcast<vec4f>(vec4u(HazeField[4259841],HazeField[4259842]));
 }
-fn entrained(p:vec3f,box:vec4f)->vec4f {
+fn entrained(p:vec3f,box:vec4f,motion:vec4f)->vec4f {
     if box.w<=0. {return vec4f(0);}
-    return read_wake_cell((p-box.xyz).xzy/box.w+vec3f(79.5,79.5,-.5));
+    var at=p;
+    if motion.w>0. {
+        // The absolute displacement along any axis is below 2.85 * strength.
+        let edge=abs(p-box.xyz-vec3f(0.,64.*box.w,0.));
+        if any(edge>box.w*vec3f(80,64,80)+vec3f(2.85*motion.w)) {return vec4f(0);}
+        at=dust_pull(p,motion);
+    }
+    return read_wake_cell((at-box.xyz).xzy/box.w+vec3f(79.5,79.5,-.5));
 }
 fn powder(p:vec3f,t:f32)->vec2f {
     let rise=smoothstep(.95,2.6,t);
@@ -343,6 +351,8 @@ fn impression(uv:vec2f,t:f32)->vec4f {
         let fray={{FRAY}}();
         if wrap {steps=max(steps,min(328u,u32(ceil(max(0.,end-begin)/mix(.86,.57,fray)))));}
         if wrap && dust_key>0. {steps=max(steps,min(480u,u32(ceil(max(0.,end-begin)/.41))));}
+        let fold=fold_motion();
+        if wrap && fold.w>0. {steps=max(steps,min(820u,u32(ceil(max(0.,end-begin)/.255))));}
         let wide=max(0.,end-begin)/f32(steps);
         let centre=dot(vec3f(-31.5,6.11,1.1)-eye,ray);
         let near=clamp(centre-14.,begin,max(begin,end));
@@ -397,7 +407,7 @@ fn impression(uv:vec2f,t:f32)->vec4f {
                 beam=mix(1.,airborne.z,clouds.x);
             }
             var fine=vec4f(0.);
-            if wrap {fine=entrained(loc,box);}
+            if wrap {fine=entrained(loc,box,fold);}
             let extinction=haze.x+haze.y+suspended.x+low.x+fine.x;
             if extinction<.00001 {continue;}
             let amount=1.-exp(-extinction*step_m*st.z);

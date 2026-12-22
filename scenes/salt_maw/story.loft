@@ -542,8 +542,11 @@ param shoulder_dust: f = 0 in 0..4
 # Set eddy to zero to isolate that lighting at exactly the same pose.
 param air_transport: f = 0 in 0..1
 param eddy: f = 1 in 0..2
+# Fine structure in the optical volume. Zero preserves the earlier films.
+param dust_fold_m: f = 0 in 0..1.5
 fn sheet_gains() -> v4 { [bank_dust,shoulder_dust,air_transport,eddy] }
 fn air_mode() -> f { select(0.0,air_transport,action>6.5 && dust_light>0.0) }
+fn fold_wind() -> v4 { [dust_fold_m*air_mode(),weather().x,weather().y,0] }
 param swirl: f = 0 in 0..1
 fn swirl_amount() -> f { swirl }
 param shed_s: f = 0.674 in 0.06..2.7
@@ -1254,14 +1257,14 @@ schedule Main {
     }
   }
   pass cast_through_fines reads [FrameUniform,AirFrame,FineDust,SunMap] writes [HazeField,SunDust] {
-    dispatch("light_dust.wgsl","light_dust",25600,depth: "beam_depth.wgsl",stage: stage,stops: stops,sun: "sun.wgsl",sunlight: "sun_coverage.wgsl")
+    dispatch("light_dust.wgsl","light_dust",25600,depth: "beam_depth.wgsl",fine_fold: "fold_dust.wgsl",fold_wind: fold_wind,stage: stage,stops: stops,sun: "sun.wgsl",sunlight: "sun_coverage.wgsl")
   }
   pass bounce_in_air reads [FrameUniform,AirFrame,SunDust] writes [HazeField] {
     dispatch(diffuse_air::diffuse_return,25600)
   }
   table(Panels,row: DiffusePanel,capacity: 1920)
   pass expose_lining reads [FrameUniform,Shell,HazeField,LayerLight,AirFrame,FineDust,SunMap] writes [Panels] {
-    dispatch("panels.wgsl","expose",30,depth: "beam_depth.wgsl",stops: stops,stage: stage,valves: valves,
+    dispatch("panels.wgsl","expose",30,depth: "beam_depth.wgsl",fine_fold: "fold_dust.wgsl",fold_wind: fold_wind,stops: stops,stage: stage,valves: valves,
       upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,noise: "../../stdlib/noise/value3.wgsl",
       box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,
       score: "score.wgsl",sun: "sun.wgsl",lighting: lighting,
@@ -1272,7 +1275,7 @@ schedule Main {
   table(Through,row: Setting,capacity: 220826)
   table(ArcExposure,row: Setting,capacity: 96400)
   pass catch_sun reads [FrameUniform,Shell,QuadBvh,HazeField,LayerLight,AirFrame,FineDust] writes [VertexLamps,Through,ArcExposure] {
-    dispatch("daylight.wgsl","expose_mesh",3451,depth: "beam_depth.wgsl",dentition: dentition,transport: transfer,lighting: lighting,chart: "charts.wgsl",
+    dispatch("daylight.wgsl","expose_mesh",3451,depth: "beam_depth.wgsl",fine_fold: "fold_dust.wgsl",fold_wind: fold_wind,dentition: dentition,transport: transfer,lighting: lighting,chart: "charts.wgsl",
       arc: "../../stdlib/lighting/arc_light.wgsl",arc_lamp: arc_lamp,arc_screen: arc_screen,seamlight: "seamlight.wgsl",
       sailcloth: "sailcloth.wgsl",
       upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,noise: "../../stdlib/noise/value3.wgsl",
@@ -1346,7 +1349,7 @@ schedule Main {
   }
   pass develop reads [FrameUniform,Grade,ViewFrame,HazeField,ProbeHits,RimTrace,LayerLight,Pressure,ForcedGrid,Plate,Z,GrainLayer,Negative] writes [Negative] {
     draw("air.wgsl","screen","print_plate",air_mode: air_mode,vertices: 3,cull: none,dust_key: dust_key,capture: capture_layer,intake: intake,mode: mode,current: current,layout: "probe.wgsl",
-      paper: "paper.wgsl",wake_sample: "wake_sample.wgsl",flow: dispersion,fray: breakup,
+      fine_fold: "fold_dust.wgsl",fold_wind: fold_wind,paper: "paper.wgsl",wake_sample: "wake_sample.wgsl",flow: dispersion,fray: breakup,
       upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,orb: orb,
       box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,
       rig: softboxes,integration: integration,linear: scene_light,sheet: sheet_launch,

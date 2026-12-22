@@ -21,6 +21,7 @@ fn stop_settings()->vec4f{return {{STOPS}}();}
 {{VOLUME}}
 @group(1) @binding(4) var<storage,read> AirFrame:array<vec4f>;
 @group(1) @binding(5) var<storage,read> FineDust:array<f32>;
+{{FINE_FOLD}}
 {{DEPTH}}
 fn point(x:u32,y:u32)->vec3f {return Shell[241u*y+x].pos.xyz;}
 struct Footprint { p:vec3f, n:vec3f, area:f32 }
