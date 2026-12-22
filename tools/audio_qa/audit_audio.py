@@ -3,27 +3,11 @@
 # requires-python = ">=3.11"
 # dependencies = ["numpy>=1.26", "scipy>=1.13"]
 # ///
-"""Unified Loft Audio Audit Utility (`tools/audio_qa/audit_audio.py`).
-
-Combines:
-  - ITU-R BS.1770-5 Annex 2 4-phase FIR true-peak estimate, subnormal, flat-top,
-    and slew-rate forensics ported from `car_self_driving/projects/loft_audio_core/examples/support/audit.rs`
-  - Loft `tools/audio_qa/spectral_metrics.py` Hilbert-envelope roughness, LUFS,
-    band shares, L/R correlation, and AAC container decoding
-  - Speaker-excursion infrasound gate (< 25 Hz & 25-50 Hz) to catch cone buzz /
-    DSP limiter choking on laptop & desktop monitors
-  - Narrow-band ringing / high-Q tonal prominence detector across active and
-    late-tail windows
-  - Mono-fold spectral cancellation notch detector & multi-section loudness jump gate
-
-Usage:
-  uv run --offline --with numpy --with scipy python tools/audio_qa/audit_audio.py <file.wav|file.mp4> ...
-  uv run --offline --with numpy --with scipy python tools/audio_qa/audit_audio.py --json --sections 0:5,5:12.5,12.8:17.8 film.wav
-"""
-
+"""Loft delivery gates, acoustic fingerprints and reference comparisons."""
 import argparse
 import json
 import math
+import re
 import sys
 from pathlib import Path
 
@@ -69,129 +53,153 @@ def flat_top_runs(samples: np.ndarray, threshold: float = 0.975, min_run: int = 
     return count
 
 
-def narrowband_ringing_peaks(mono, sr, f_lo=60., f_hi=8000., top_k=5):
-    peaks = ac.ringing(sm.Audio(sr, mono[:, None]), f_lo, f_hi, top_k)
-    return peaks, peaks[0]["prominence_db"] if peaks else 0.
+# Active crest range and minimum stationary prominence, all in dB.
+PROFILES = dict(general=(6, 20, 12), blast=(8, 18, 12), voice=(8, 22, 12),
+                engine=(6, 16, 14), ambient=(5, 18, 10))
 
 
-def mono_fold_notch_db(samples, sr):
-    stereo = ac._stereo(*ac._spectrum(sm.Audio(sr, samples)))
-    return round((stereo or {}).get("mono_fold_notch_db") or 0., 2)
+def _loudness(audio):
+    log = sm.media_command(
+        "ffmpeg", "-hide_banner", "-nostdin", "-nostats", "-f", "f32le",
+        "-ar", str(audio.rate), "-ac", str(audio.samples.shape[1]), "-i", "pipe:0",
+        "-af", "ebur128", "-f", "null", "-", input_bytes=audio.samples.astype("<f4").tobytes()
+    ).stderr.decode()
+    summary = log.rsplit("Integrated loudness:", 1)[-1]
+    integrated = re.search(r"\bI:\s*(-?[\d.]+) LUFS", summary)
+    loudness_range = re.search(r"\bLRA:\s*([\d.]+) LU", summary)
+    if integrated is None or loudness_range is None:
+        raise ValueError("FFmpeg did not report integrated loudness and range")
+    level, lra = float(integrated[1]), float(loudness_range[1])
+    # 100 ms cadence. Compare adjacent non-overlapping 3 s windows, never partial ones.
+    short = np.array(re.findall(r"\bS:\s*(-?[\d.]+)", log), float)[29:]
+    valid = (short[30:] > -70) & (short[:-30] > -70)
+    jumps = short[30:]-short[:-30]
+    index = np.argmax(np.where(valid, abs(jumps), -1)) if valid.any() else None
+    return dict(integrated_lufs=level if level > -70 else None,
+                lra_lu=lra if len(short) > 1 and level > -70 else None,
+                max_st_jump_lu=round(float(jumps[index]), 1) if index is not None else None,
+                st_jump_boundary_s=3+int(index)/10 if index is not None else None)
 
 
-def audit_audio(audio: sm.Audio, label: str, *, strict_ring_db: float = 10.0, max_infrasound_pct: float = 2.5,
-                max_slew_limit: float = 0.24, max_tp_dbtp: float = -1.0,
-                characterize=False, reference=None) -> dict:
-    x = audio.samples.astype(float, copy=False)
-    sr = audio.rate
-    nan_count = int(np.count_nonzero(np.isnan(x)))
-    inf_count = int(np.count_nonzero(np.isinf(x)))
-    subnormal_count = int(np.count_nonzero((x != 0.0) & (np.abs(x) < np.finfo(np.float32).tiny)))
+def _clicks(x, sr, limit):
+    # A single bad sample makes two large opposite steps. Compare its curvature
+    # to the surrounding 10 ms and require an isolated excursion in both directions.
+    frames = set()
+    maximum = 0.
+    radius = max(3, round(.005*sr))
+    for channel in x.T:
+        d = np.diff(channel)
+        curvature = abs(np.diff(d))
+        candidates = np.flatnonzero((d[:-1]*d[1:] < 0) & (np.minimum(abs(d[:-1]), abs(d[1:])) > limit))
+        for i in candidates:
+            local = curvature[max(0, i-radius):i+radius+1]
+            ratio = curvature[i]/max(1e-7, np.median(local))
+            maximum = max(maximum, ratio)
+            if ratio > 12 and np.count_nonzero(local > .5*curvature[i]) < 10:
+                frames.add(int(i+1))
+    return dict(click_count=len(frames), click_frame=min(frames, default=None),
+                click_isolation_ratio=float(maximum))
 
-    if nan_count + inf_count > 0:
-        return {"label": label, "pass": False, "warnings": [], "failures": ["nonfinite_samples"],
-                "nan_count": nan_count, "inf_count": inf_count}
 
-    tp_lin = true_peak_bs1770(x)
-    tp_dbtp = 20.0 * math.log10(max(tp_lin, 1e-12))
+def audit_audio(audio: sm.Audio, label: str, *, strict_ring_db=None, max_infrasound_pct=2.5,
+                max_slew_limit=.24, max_tp_dbtp=-1., characterize=False, reference=None,
+                profile="general", ref_mode="auto"):
+    x, sr = audio.samples.astype(float, copy=False), audio.rate
+    failures, warnings = [], []
+    row = dict(label=label, profile=profile, failures=failures, warnings=warnings,
+               frames=len(x), sample_rate_hz=sr, channels=x.shape[1], duration_s=len(x)/sr)
+    if not np.isfinite(x).all():
+        failures.append("nonfinite_samples")
+        row.update(nan_count=int(np.isnan(x).sum()), inf_count=int(np.isinf(x).sum()))
+        return {**row, "pass": False}
+    quantized = x.astype(np.float32)
+    sub = (quantized != 0) & (abs(quantized) < np.finfo(np.float32).tiny)
+    if sub.any():
+        # A computed float64 decay is not a decoded float32 file. Still expose export risk.
+        destination = failures if np.any(quantized[sub] == x[sub]) else warnings
+        destination.append(f"subnormals={sub.sum()}")
+    tp = 20*math.log10(max(true_peak_bs1770(x), 1e-12))
     flats = flat_top_runs(x)
-    dc_max = float(np.max(np.abs(np.mean(x, axis=0))))
-
-    dx = np.abs(np.diff(x, axis=0))
-    max_slew = float(np.max(dx)) if dx.size else 0.0
-    # diff[i] arrives at sample i+1, as in the Rust auditor.
-    slew_frame = 1 + int(np.argmax(np.max(dx, axis=1))) if max_slew else 0
-    max_slew_t = slew_frame / sr
-    slew_over_024 = int(np.count_nonzero(dx > 0.24))
-    slew_over_035 = int(np.count_nonzero(dx > 0.35))
-
+    dc = float(abs(x.mean(axis=0)).max())
+    dx = abs(np.diff(x, axis=0))
+    slew = float(dx.max(initial=0))
+    frame = int(dx.max(axis=1).argmax())+1 if slew else 0
+    clicks = _clicks(x, sr, max_slew_limit)
     act = sm.active_slice(audio)
-    core = x[act]
-    rms_act = float(np.sqrt(np.mean(core ** 2))) if core.size else 0.0
-    pk_act = float(np.max(np.abs(core))) if core.size else 0.0
-    crest_act = 20.0 * math.log10(pk_act / max(rms_act, 1e-12)) if rms_act > 0 else 0.0
-    lufs = sm.integrated_lufs(audio)
-
-    active = sm.Audio(sr, core)
-    spectrum = ac.spectrum_metrics(active)
-    bands = spectrum["bands_pct"]
-    peaks = spectrum["ringing_peaks"]
-    tail_peaks = ac.ringing(sm.Audio(sr, core[-2*sr:])) if len(core) > 2*sr else peaks
-    max_ring_db = peaks[0]["prominence_db"] if peaks else 0.
-    tail_ring_db = tail_peaks[0]["prominence_db"] if tail_peaks else 0.
-
-    roughness = float(sm.roughness_band(sm.Audio(sr, core)).sum()) if core.size >= 512 else 0.0
-    lr_corr = None
-    if x.shape[1] == 2 and core.size:
-        c0 = core[:, 0] - np.mean(core[:, 0])
-        c1 = core[:, 1] - np.mean(core[:, 1])
-        denom = float(np.linalg.norm(c0) * np.linalg.norm(c1))
-        lr_corr = round(float(np.dot(c0, c1) / denom), 4) if denom > 1e-12 else None
-    mono_notch = round((spectrum["stereo"] or {}).get("mono_fold_notch_db") or 0., 2)
-
-    failures = []
-    if subnormal_count > 0:
-        failures.append(f"subnormals={subnormal_count}")
-    if tp_dbtp > max_tp_dbtp:
-        failures.append(f"true_peak={tp_dbtp:.2f}dBTP>{max_tp_dbtp:.2f}")
-    if flats > 0:
+    core = sm.Audio(sr, x[act])
+    rms = np.sqrt(np.mean(core.samples**2))
+    crest = sm.db(abs(core.samples).max()/rms) if rms else None
+    spectrum = ac.spectrum_metrics(core)
+    bands, stereo, tones = spectrum["bands_pct"], spectrum["stereo"], spectrum["tones"]
+    notch = (stereo or {}).get("mono_fold_notch_db")
+    corr = None
+    if stereo and core.samples.std(axis=0).min() > 0:
+        corr = float(np.corrcoef(core.samples.T)[0, 1])
+    row.update(active_window_samples=[act.start, act.stop], active_crest_db=crest,
+               true_peak_dbtp=tp, flat_top_runs=flats, subnormal_samples=int(sub.sum()), dc_max=dc,
+               max_slew=slew, max_slew_frame=frame, lr_corr=corr, **clicks, **spectrum, **_loudness(audio))
+    if not rms:
+        failures.append("silence")
+    if tp > max_tp_dbtp:
+        failures.append(f"true_peak={tp:.2f}dBTP")
+    if flats:
         failures.append(f"flat_tops={flats}")
-    if dc_max >= 0.002:
-        failures.append(f"dc={dc_max:.5f}>=0.002")
-    if max_slew > max_slew_limit:
-        failures.append(f"max_slew={max_slew:.4f}>{max_slew_limit:.2f}@{max_slew_t:.3f}s(n>0.24:{slew_over_024})")
-    if not (7.0 <= crest_act <= 16.5):
-        failures.append(f"crest={crest_act:.2f}dB_out_of_7..16.5")
-    if lr_corr is not None and lr_corr < 0.2:
-        failures.append(f"lr_corr={lr_corr}<0.2")
-    if mono_notch > 10.0:
-        failures.append(f"mono_notch={mono_notch}dB>10")
-    if bands["infrasound_lt_25hz"] > max_infrasound_pct:
-        failures.append(f"infrasound_<25Hz={bands['infrasound_lt_25hz']:.3f}%>{max_infrasound_pct}%")
-    if max_ring_db > strict_ring_db:
-        failures.append(f"ringing={peaks[0]['hz']}Hz(+{max_ring_db}dB>{strict_ring_db}dB)")
-    if tail_ring_db > strict_ring_db + 2.0:
-        failures.append(f"tail_ringing={tail_peaks[0]['hz']}Hz(+{tail_ring_db}dB)")
-
-    report = {
-        "warnings": [],
-        "frames": len(x),
-        "channels": x.shape[1],
-        "active_window_samples": [act.start, act.stop],
-        "whole_file_crest_db": sm.db(np.max(abs(x)) / np.sqrt(np.mean(x*x))) if x.any() else None,
-        "label": label,
-        "pass": len(failures) == 0,
-        "failures": failures,
-        "sample_rate_hz": sr,
-        "duration_s": round(len(x) / sr, 3),
-        "true_peak_lin": round(tp_lin, 4),
-        "true_peak_dbtp": round(tp_dbtp, 2),
-        "integrated_lufs": round(lufs, 2) if lufs is not None else None,
-        "active_crest_db": round(crest_act, 2),
-        "dc_max": round(dc_max, 6),
-        "flat_top_runs": flats,
-        "subnormal_samples": subnormal_count,
-        "max_slew": round(max_slew, 4),
-        "max_slew_time_s": max_slew_t,
-        "max_slew_frame": slew_frame,
-        "slew_over_024": slew_over_024,
-        "slew_over_035": slew_over_035,
-        "lr_corr": lr_corr,
-        "mono_fold_notch_db": mono_notch,
-        "modulation_roughness_20_120hz": round(roughness, 4),
-        "bands_pct": bands,
-        "top_ringing_peaks": peaks[:3],
-        "tail_ringing_peaks": tail_peaks[:3],
-    }
+    if dc >= .002:
+        failures.append(f"dc={dc:.5f}")
+    if clicks["click_count"]:
+        failures.append(f"click={clicks['click_frame']}")
+    elif slew > max_slew_limit:
+        warnings.append(f"hot transient {slew:.3f} FS")
+    if notch is not None and notch > 6:
+        lo, hi = stereo["mono_fold_band_hz"]
+        failures.append(f"mono_notch={notch:.1f}dB at {lo:.0f}–{hi:.0f}Hz")
+    elif corr is not None and corr < .2:
+        warnings.append(f"L/R {corr:.2f}")
+    if bands[ac.BANDS[0]] > max_infrasound_pct:
+        failures.append(f"infrasound_<25Hz={bands[ac.BANDS[0]]:.3f}%")
+    low, high, threshold = PROFILES[profile]
+    if strict_ring_db is not None:
+        threshold = strict_ring_db
+    if crest is not None and not low <= crest <= high:
+        warnings.append(f"crest {crest:.1f} outside {low}–{high} dB")
+    if abs(row["max_st_jump_lu"] or 0) > 8:
+        warnings.append(f"3 s loudness jump {row['max_st_jump_lu']:+.1f} LU at {row['st_jump_boundary_s']:.1f}s")
+    if len(core.samples) > 2*sr:
+        for tail in ac.ringing(sm.Audio(sr, core.samples[-2*sr:]), top_k=3):
+            # A falling background can raise prominence while the line itself fades.
+            relative = tail["level_db"] - sm.db(rms)
+            if relative < -35:
+                continue
+            match = next((p for p in tones if abs(p["hz"]-tail["hz"]) < .01*tail["hz"]), None)
+            if match is None:
+                tones.append(tail)
+                match = tail
+            match["tail_stationary"] = tail["kind"] == "stationary_drone"
+            match["tail_db_re_rms_hz"] = relative
+            match["tail_prominence_db"] = tail["prominence_db"]
+    for p in tones:
+        prom = max(p["prominence_db"], p.get("tail_prominence_db", 0))
+        if (p["kind"] == "stationary_drone" or
+                (p["kind"] != "harmonic" and p.get("tail_stationary"))) and prom > threshold:
+            warnings.append(f"stationary {p['hz']:g}Hz +{prom:.1f}dB")
     if characterize:
-        report["characterization"] = ac.characterize(audio, spectrum=spectrum)
+        row["characterization"] = ac.characterize(audio, spectrum=spectrum)
     if reference is not None:
-        if x.any():
-            report["comparison"] = ac.compare_to_reference(audio, reference)
-        else:
-            report["comparison"] = None
-            report["warnings"].append("silent candidate, comparison unavailable")
-    return report
+        row["comparison"] = ac.compare_to_reference(audio, reference, ref_mode) if rms else None
+        if not rms:
+            warnings.append("silent candidate, comparison unavailable")
+    row["pass"] = not failures
+    return row
+
+
+def compact(value):
+    if isinstance(value, dict):
+        return {k: compact(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [compact(v) for v in value]
+    if isinstance(value, float):
+        return float(f"{value:.6g}")
+    return value
 
 
 def load_any(path: Path) -> sm.Audio:
@@ -224,10 +232,12 @@ def main():
     ap = argparse.ArgumentParser(description="Unified Loft speaker-safety, ringing, slew, and acoustics auditor.")
     ap.add_argument("files", nargs="+", type=Path)
     ap.add_argument("--characterize", action="store_true", help="Include acoustic fingerprint")
+    ap.add_argument("--profile", choices=PROFILES, default="general")
+    ap.add_argument("--ref-mode", choices=("auto", "codec", "style"), default="auto")
     ap.add_argument("--ref", type=Path, help="Compare each event with this reference WAV")
     ap.add_argument("--json", action="store_true", help="Emit JSON report")
     ap.add_argument("--sections", default="", help="Optional comma-separated t0:t1 windows in seconds")
-    ap.add_argument("--max-ring-db", type=float, default=10.0)
+    ap.add_argument("--max-ring-db", type=float, default=None)
     ap.add_argument("--max-infrasound", type=float, default=2.5)
     ap.add_argument("--max-slew", type=float, default=0.24)
     ap.add_argument("--max-tp", type=float, default=-1.0)
@@ -245,11 +255,11 @@ def main():
             raise ValueError("reference must be finite and non-silent")
         limits = dict(strict_ring_db=args.max_ring_db, max_infrasound_pct=args.max_infrasound,
                       max_slew_limit=args.max_slew, max_tp_dbtp=args.max_tp)
-        if not all(map(math.isfinite, limits.values())):
+        if not all(v is None or math.isfinite(v) for v in limits.values()):
             raise ValueError("thresholds must be finite")
         for path in args.files:
             audio = load_any(path)
-            options = dict(**limits, characterize=args.characterize, reference=ref)
+            options = dict(**limits, characterize=True, reference=ref, profile=args.profile, ref_mode=args.ref_mode)
             if sections:
                 results.extend(audit_sections(audio, path.name, sections, **options))
             else:
@@ -257,31 +267,38 @@ def main():
     except (ValueError, OSError, TimeoutExpired, WavFileWarning) as exc:
         ap.error(str(exc))
 
+    modes = ac.shared_modes(results)
     if args.json:
-        print(json.dumps(results, indent=2, allow_nan=False))
+        if not args.characterize:
+            for row in results:
+                row.pop("characterization", None)
+        print(json.dumps(compact(dict(rows=results, shared_modes=modes)), separators=(",", ":"), allow_nan=False))
     else:
-        for r in results:
-            if "bands_pct" not in r:
-                print(f"{r['label']} | FAIL {r['failures']} NaN={r['nan_count']} Inf={r['inf_count']}")
+        def fmt(value):
+            return "—" if value is None else f"{value:.2f}"
+        for row in results:
+            status = "PASS" if row["pass"] else "FAIL"
+            issues = row["failures"]+row["warnings"][:3]
+            if len(row["warnings"]) > 3:
+                issues.append(f"+{len(row['warnings'])-3} more warnings")
+            print(f"{row['label']} [{args.profile}] {status}  " + ", ".join(issues))
+            if "characterization" not in row:
                 continue
-            b = r["bands_pct"]
-            st = "PASS" if r["pass"] else f"FAIL ({', '.join(r['failures'])})"
-            pk = r["top_ringing_peaks"][0] if r["top_ringing_peaks"] else {"hz": 0, "prominence_db": 0}
-            print(
-                f"{r['label']:36s} | {st}\n"
-                f"  TP={r['true_peak_dbtp']:6.2f}dBTP  LUFS={str(r['integrated_lufs']):>6s}  "
-                f"Crest={r['active_crest_db']:5.2f}dB  Slew={r['max_slew']:.4f}({r['slew_over_024']}>0.24)  "
-                f"Corr={r['lr_corr']}  Notch={r['mono_fold_notch_db']}dB  Rough={r['modulation_roughness_20_120hz']:.3f}\n"
-                f"  <25Hz={b['infrasound_lt_25hz']:5.2f}%  25-50={b['deep_25_50hz']:5.2f}%  "
-                f"50-120={b['punch_50_120hz']:5.2f}%  120-400={b['low_mid_120_400hz']:5.2f}%  "
-                f"0.4-1.8k={b['mid_400_1800hz']:5.2f}%  1.8-8k={b['presence_1800_8000hz']:4.2f}%  "
-                f"TopPeak={pk['hz']}Hz(+{pk['prominence_db']}dB)"
-            )
-            for key in ("characterization", "comparison"):
-                if key in r:
-                    print(key, json.dumps(r[key], indent=2, ensure_ascii=False, allow_nan=False))
-            for warning in r["warnings"]:
-                print("  WARNING", warning)
+            c = row["characterization"]
+            print(f"  TP {row['true_peak_dbtp']:.2f} dBTP | {fmt(row['integrated_lufs'])} LUFS | "
+                  f"<25 Hz {row['bands_pct'][ac.BANDS[0]]:.2f}% | clicks {row['click_count']} | "
+                  f"L/R {fmt(row['lr_corr'])} | mono loss {fmt((row['stereo'] or {}).get('mono_fold_notch_db'))} dB")
+            dyn = "/".join(map(fmt, c["dyn_db"].values()))
+            print(f"  Centroid {fmt(c['centroid_hz'])} Hz | HF/body {fmt(c['hf_body_db'])} dB | "
+                  f"drone {fmt(c['drone_index'])} | sub/mid/hi {dyn} dB | Δ3s {fmt(row['max_st_jump_lu'])} LU")
+            if args.characterize:
+                print(f"  F0 {fmt(c['f0_hz'])} Hz | RAP {fmt(c['jitter_local_pct'])}% | T60 {fmt(c['t60_s'])} s | "
+                      f"bursts/s {fmt((c['pressure_gt300hz'] or {}).get('burst_rate_hz'))}")
+            if comp := row.get("comparison"):
+                print(f"  vs {args.ref.name} [{comp['mode']}] STFT {comp['log_stft_distance_db']:.2f} dB | "
+                      + ", ".join(comp["summary"]+[comp["ref_safety_note"] or "full band"]))
+        for group in modes:
+            print(f"  shared_cavity_mode {group['hz']:g} Hz in {len(group['stems'])} files")
     sys.exit(int(any(not row["pass"] for row in results)))
 
 
