@@ -37,10 +37,6 @@ repeat 500 as step {
 - Keep FDTD pressure updates deterministic (`Det`, fixed-point or lane-local `f32` stencil); never use `float32_atomics` in `Det` audio passes (`E504`).
 
 ## Bake & Audio QA
-- Bake/stream WAV: `loft-tools av-bake`, `loft-tools dump --stream`, or `node tools/audio_qa/bake_driver.cjs` (exit-69 GPU retry, WGSL/place validation, NaN/inf scan, LUFS/`low400_db` log-secant dial).
-- **General delivery safety & acoustic characterization (`tools/audio_qa/audit_audio.py`, see [README](../../tools/audio_qa/README.md)):**
-  - **Layer-1 hard speaker/delivery gates (exit 1):** non-finite/stored float32 subnormals, BS.1770 4-phase true peak `> -1.0 dBTP`, `>= 3`-sample flat-tops `>= 0.975 FS`, `|DC| >= 0.002`, isolated single-sample clicks (`> 0.24 FS` opposite steps), `1/12`-octave mono-fold cancellation `> 6 dB` (`80–4000 Hz`), and `< 25 Hz` infrasound `> 2.5%` (speaker cone buzz).
-  - **Layer-2 advisory warnings (`--profile general|blast|voice|engine|ambient`):** active crest range, stationary/tail tonal rings (`harmonic` vs `stationary_drone` vs `unexplained_ring`), automatic `3 s` short-term loudness jumps (`> 8 LU`) & `--sections` deltas, hot transients, and batch `shared_cavity_mode` detection across multiple stems.
-  - **Metric characterization (`--characterize`) & reference diff (`--ref-mode auto|codec|style`):** Hilbert decay `Q`, Schroeder EDC `T60`, 7-band energy shares, HF (`>= 1.5 kHz`) spectral-flux burst rate, `20–120 Hz` carrier-bank roughness, parabolic HNR & local RAP jitter, Drone Index, plus exact full-band `codec` vs `30–16000 Hz` lag-aligned `style` diffs.
-  - Validate calibrators & corpus: `tools/audio_qa/validate_audit_corpus.py` (`77/77` synthetic checks across 17 fixtures) and `tools/audio_qa/test_characterize.py`.
-- Domain-specific 3D voice/volcano oracle: `tools/audio_qa/math_critic.py`.
+- Bake/stream WAV: `loft-tools av-bake`, `loft-tools dump --stream`, or `node tools/audio_qa/bake_driver.cjs` (GPU retry, Naga/place check, NaN/inf scan, LUFS/`low400_db` dial).
+- **Unified safety & characterization (`tools/audio_qa/audit_audio.py`, [README](../../tools/audio_qa/README.md)):** Layer-1 hard delivery gates (true peak `<= -1 dBTP`, 0 flat-tops/subnormals/clicks, `|DC| < 0.002`, `1/12`-oct mono loss `<= 6 dB`, `< 25 Hz <= 2.5%`); Layer-2 `--profile general|blast|voice|engine|ambient` warnings (crest, stationary tones, `> 8 LU` jumps, batch `shared_cavity_mode`); `--characterize` (Hilbert `Q`, `T60`, 7-band, HF bursts, roughness, HNR/RAP, Drone Index) & `--ref-mode auto|codec|style`. Calibrated via `validate_audit_corpus.py`.
+- Domain 3D voice/volcano oracle: `tools/audio_qa/math_critic.py`.
