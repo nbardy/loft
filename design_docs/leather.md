@@ -23,15 +23,49 @@ These are CPU evaluations of the compiled Loft programs. The close views reuse t
 | Dyed furnace | Max channel 0.40951, max absolute error of uniform fill estimate 0.001132 | One chestnut recipe under unit light |
 | Light and viewer exchange | Max absolute difference below 0.00000001 sr⁻¹ over 24,576 pairs | Local BRDF, without visibility or normal changes |
 | Coverage | Max sum error 0.00000012 | 40,000 fixed points per finish per footprint |
-| Mean gloss in unit sky | Polished 0.0288632 → 0.0287269, worn 0.0180554 → 0.0179663 | Footprint 0.08 → 0.32 mm, shifts of 0.47% and 0.49%. This measures the integrated estimate, not the height of a moving glint. |
-| Linear channel sums | Max absolute RGB difference 2.39 × 10⁻⁷ | Both body + gloss + nap and lamp + sky + local agree with total. The brightest channel reached 1.439 before display clipping. |
-| Open, black, warm | Mean linear RGB (0.110, 0.045, 0.024), (0.098, 0.036, 0.015), (0.142, 0.046, 0.017) | 300 × 212, x in [98,128), y in [62,150), channel 11, 32 samples, fixed lamp and camera |
+| Mean gloss in unit sky | Polished 0.0288315 → 0.0286980, worn 0.0180496 → 0.0179607 | Footprint 0.08 → 0.32 mm, shifts of 0.46% and 0.49%. This measures the integrated estimate, not the height of a moving glint. |
+| Linear channel sums | Max absolute RGB difference 2.39 × 10⁻⁷ | Both body + gloss + nap and lamp + sky + local agree with total. The brightest channel reached 1.441 before display clipping. |
+| Open, black, warm | Mean linear RGB (0.111, 0.046, 0.025), (0.098, 0.036, 0.015), (0.144, 0.046, 0.017) | 300 × 212, x in [98,128), y in [62,150), channel 11, 32 samples, fixed lamp and camera |
 
 The furnace sweeps view cosines 0.05, 0.1, 0.2, 0.4, 0.6, 0.8, 0.95 and 1. Each pure area and a 58/27/15 mixture use paired roughnesses (0.40, 0.60), (0.49, 0.72) and (0.58, 0.84). White uses unit pigment and zero absorption. Dyed uses body (0.24, 0.095, 0.036), fibres (0.32, 0.153, 0.065) and optical depths (0.07, 0.19, 0.32). Computing the half-angle cosine as |v+l|/2 fixed a grazing rounding error in the exchange check.
 
 [The bench recipe](../scenes/fibre_study/satin.json) records every displayed light, view, card, scale and channel. Channels 1–5 show pigment, normal, roughness, area weights and optical depth. Channels 6–12 isolate body including thread, gloss, nap, sky, local return, total and lamp on the strap. To measure the card test use its settings with channel 11. Capture floating-point output at the fragment return. WebP and the display target cannot recover values above one.
 
-Across the same 40,999 girth pixels as the [earlier study](../scenes/fired_hearth/review/saddlery/index.html), polished median / p99 display luma changed from 85 / 128 to 91 / 140. Worn changed from 75 / 110 to 85 / 118. The new finish is brighter in these close views. In the [riding profile](../scenes/fired_hearth/saddle_profile.json) both the pad and strap are still very dark. Next isolate the fill in that shot and test physical compression under the buckle. A converged multi-bounce comparison, identical-point adapter test, motion check and native GPU verification remain open. Do not infer native frame time from CPU previews.
+Across the same 40,999 girth pixels as the [earlier study](../scenes/fired_hearth/review/saddlery/index.html), polished median / p99 display luma changed from 85 / 128 to 92 / 139. Worn changed from 75 / 110 to 85 / 118. The new finish is brighter in these close views. In the [riding profile](../scenes/fired_hearth/saddle_profile.json) both the pad and strap are still very dark. Next isolate the fill in that shot and test physical compression under the buckle. A converged multi-bounce comparison, identical-point adapter test, motion check and native GPU verification remain open. Do not infer native frame time from CPU previews.
+
+### Why side light revealed blotches
+
+[Compare the two lamp positions](../scenes/fired_hearth/review/satin/index.html#grain) with the satin pass at `6fc4b43f`. Broad millimetre-scale noise affected both the dye and the surface tilt. Side light made the variation easy to see. The new finish scales those effects together by 0.18 → 0.84 as the leather ages, with the square of that scale applied to their lost slope variance. The underlying donor grain, pores, contact and scuff masks stay in place. This is a material change shared by both views. No lamp-specific branch or image filtering is involved.
+
+For each 510 × 360 render take the uncompressed display luma between the punch row and seam, x in [164,248) and y in [24,336). Average nonoverlapping 12 × 12 blocks, or about 3.15 mm per block. Subtract a quadratic fit across each row of seven blocks to remove the slow lighting gradient. Measure the RMS residual for broad variation. Measure RMS horizontal second differences on the original pixels for fine contrast. This latter measurement includes sampling noise.
+
+| Lamp | Broad RMS before → after | Fine RMS before → after | Mean luma change |
+| --- | --- | --- | --- |
+| 1, side light | 2.420 → 0.912 | 8.830 → 8.868 | +0.23% |
+| 4, highlight | 1.747 → 0.879 | 9.889 → 10.067 | +3.05% |
+
+### How much simulation the pad needs
+
+[Paint the pad weights](../scenes/fired_hearth/review/satin/index.html#pad). The [browser study](../scenes/fired_hearth/review/satin/pad.js) isolates the compressed felt. The mounted scene still evaluates [an authored field](../scenes/fired_hearth/colossal_rhino_deck.loft). The study uses its 2.04 m span, 0.83 m girth spacing, 123 mm unloaded thickness and 78 mm loaded thickness at the default settings. Curvature, contact bevels and stiffnesses are illustrative.
+
+The 65 unknowns d are changes in thickness in millimetres, spaced 31.875 mm apart. D² takes the second difference over each consecutive triple. M takes the mean of each consecutive 13-point window. A regional mean penalty encourages nearby material to rise as the band compresses the pad. Felt can still lose volume. Solve the following constrained quadratic from the compressed carrier with 40 alternating projected Gauss–Seidel sweeps.
+
+```text
+2 E(d) = ||d||² + 0.65 ||D² d||² + 4 ||M d||²
+roof = −girth_depth + 180 smoothstep(105, 180, distance_to_strap_centre)
+carrier = min(0, roof)
+max(16 − 123, carrier − 70 weight) ≤ d ≤ min(roof, carrier + 70 weight)
+```
+
+A dark pixel pins the pad to the carrier. A bright pixel permits 70 mm of displacement, subject to the hard stops. This follows the authoring idea of a [Chaos maximum distance map](https://dev.epicgames.com/documentation/unreal-engine/API/Plugins/ChaosClothAssetEngine/FClothEngineTools/GetMaxDistanceWeightMap). No UE assets are loaded.
+
+A fixed map needs just two moving inputs. Bake 17 depths per girth from 0 to 97.5 mm into signed 16-bit displacements in 1/256 mm units. Bilinearly interpolate four profiles and project back onto the same bounds. The result costs 37,570 bytes per section and 260 scalar fetches for all 65 heights. Editing the map invalidates the bake. The review also runs the full solve to display the error.
+
+Run `node tools/loft-verify/saddle-pad.cjs` for 66 depths × 21 load shifts × 65 points per map. For the default map the cache differs by 0.057 mm RMS and 1.383 mm max. Pinning nodes 12–25 gives 0.039 mm RMS and 1.395 mm max. Neither map violated its travel limits or the contact plane at sampled points. These are interpolation errors, independent of the unknown physical error of a 1D model.
+
+**Next use the solved height as a function of distance across the girth and stride load.** The contact distance in the geometry, the rest chart and the lighting pass have to agree. Keep buckle and strap offsets on the same surface. Compare against the current folds for a full stride. For free hems or sideways sliding, test a moving sheet using [Loft's existing contact and tether functions](../stdlib/physics/xpbd.loft). [The cloth demo](../stdlib/physics/cloth_drape.wgsl) has its own garment pins and colliders. It does not read the rhino.
+
+[NeDO](https://zhoujingyu.com/nedo.pdf) learns an iterative update from energy gradients and recent updates. A learned step becomes attractive if the sheet needs many iterations with changing contact. It would still need a force model, a way to enforce contact, and validation on the moving mount. The [reference implementation](https://github.com/zhojyu/nedo) lists a Linux CUDA test environment. This study uses no trained model and makes no GPU speed claim.
 
 ## Original design and baseline at `cae58155`
 

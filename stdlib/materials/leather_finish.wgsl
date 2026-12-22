@@ -49,9 +49,13 @@ fn leather_finish(q:vec3f,n:vec3f,fp:MaterialFootprint,part:u32,hints:vec4f,
     let polish=saturate(history.x+.39*(crown-.48)-.38*valley+.16*nap+.19*grain-.19*hints.z);
     let weights=vec3f((1.-raw)*polish,(1.-raw)*(1.-polish),raw);
     let grease=saturate(.45*hints.z+.32*hints.w+.26*history.w+.13*pool);
-    let stain=(1.+.37*pool+.29*dye+.23*nap)*(1.-.51*grease)*(1.-.19*valley);
+    // The millimetre-scale fibres and folds are under the finish. Using
+    // their full tint AND tilt on new hide made dark clouds at side light.
+    // Keep follicle relief, dye pools and contact wear independent of this.
+    let exposedGrain=mix(.18,.84,age);
+    let stain=(1.+.37*pool+.29*dye+exposedGrain*.23*nap)*(1.-.51*grease)*(1.-.19*valley);
     let colour=(r.albedo_base+.53*tex.pigment_phase.rgb)*stain;
-    let toothTint=clamp(1.+.26*grain+.15*tooth+.17*dust,.68,1.32);
+    let toothTint=clamp(1.+exposedGrain*(.26*grain+.15*tooth+.17*dust),.68,1.32);
     let body=saturate(colour*mix(vec3f(.90,.91,.96),vec3f(.65,.69,.75),age)*toothTint);
     let exposed=r.albedo_scuff*(.39+.14*nap+.13*grain+.12*pool)*(1.-.51*grease);
     // Displacing the oil changes both passages through the film. Leave the
@@ -66,10 +70,11 @@ fn leather_finish(q:vec3f,n:vec3f,fp:MaterialFootprint,part:u32,hints:vec4f,
     // finish. Scale the second moment by the square of the same factor,
     // or a receding patch loses energy as steep crowns enter the mip.
     let printThrough=.42;
-    let slope=printThrough*mom.mu+relief.micro+.51*extra;
+    let lift=.51*exposedGrain;
+    let slope=printThrough*mom.mu+relief.micro+lift*extra;
     let normal=normalize(continuum_surface_frame(n)*vec3f(-slope,1.));
     let variance=printThrough*printThrough*(mom.covariance.x+mom.covariance.z)
-        +relief.lost+.51*.51*lost;
+        +relief.lost+lift*lift*lost;
     let dry=.685+.077*age+.044*valley+.026*nap;
     let wax=.503-.044*history.w+.031*age+.021*nap;
     let rough=vec2f(clamp(continuum_fold_residual_variance(wax,variance),.40,.58),

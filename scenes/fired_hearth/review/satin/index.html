@@ -11,7 +11,7 @@ header,footer,.row,.controls{display:flex;align-items:center;flex-wrap:wrap;just
 header,footer{padding:22px 0;font-size:14px}
 header{border-bottom:1px solid var(--edge)}
 a{color:var(--rust);text-underline-offset:4px}
-nav{display:flex;gap:18px}
+nav{display:flex;gap:16px;flex-wrap:wrap}
 h1,h2,h3{font:normal clamp(40px,5.2vw,76px)/1.04 Georgia,serif;letter-spacing:-.04em;margin:24px 0 10px}
 h2{font-size:clamp(32px,3.6vw,48px);margin-top:10px}
 h3{font-size:26px;margin:0 0 12px;letter-spacing:-.02em}
@@ -56,9 +56,18 @@ summary{cursor:pointer;color:var(--rust)}
  h1{margin-top:20px}.controls{margin-top:8px;gap:8px}
  section{margin-top:26px}figcaption{font-size:13px}#bar::after{padding:2px 5px}
 }
+#pad{max-width:980px;margin-inline:auto}
+#profileCut{display:block;width:100%;background:#211c18}
+#weights{display:flex;gap:1px;margin:8px 3.57% 16px;height:38px;touch-action:none;cursor:crosshair}
+#weights span{flex:1;background:var(--rust)}
+#pad details{margin-top:18px}
+#grain .grid{gap:14px;margin-top:12px;max-width:1060px}
+#grain figure{max-width:510px}
+#grain figcaption{margin:0 0 6px}
+@media(max-width:660px){#grain .grid{gap:8px}#grain h2{font-size:28px}#grain figcaption{font-size:12px}#grain{padding-top:12px}nav{gap:12px}}
 </style>
 <header><span class="kicker">Loft &nbsp; / &nbsp; Fired Hearth &nbsp; / &nbsp; Leather</span>
-<nav><a href="#rider">Rider</a><a href="#bench">Light tests</a><a href="#material">Layers</a></nav></header>
+<nav><a href="#grain">Grain</a><a href="#rider">Rider</a><a href="#bench">Light tests</a><a href="#material">Layers</a><a href="#pad">Pad</a></nav></header>
 <main>
 <h1>Chestnut leather</h1>
 <p>Follow the light down the girth, past the brass buckle and into the worn edge of a punched hole.</p>
@@ -95,8 +104,21 @@ summary{cursor:pointer;color:var(--rust)}
 <figure><a href="profile.webp"><img src="profile.webp" alt="Standing rider on the charging rhino in sunlit dust"></a>
 <figcaption>Intermediate wear · Four samples per pixel · <a href="../saddlery/profile.webp">Earlier profile ↗</a></figcaption></figure>
 </section>
+<section id="grain">
+<span class="kicker">03 &nbsp; / &nbsp; Same lamp, same leather</span>
+<div class="row"><h2>Grain in side light</h2>
+<div class="group" role="group" aria-label="Matched lighting">
+<button data-pair="0">Lamp 1 · Side light</button><button data-pair="3">Lamp 4 · Highlight</button>
+</div></div>
+<div class="grid">
+<figure><figcaption>Previous satin</figcaption><img id="first" src="old0.webp" alt="Previous leather under the same lamp"></figure>
+<figure><figcaption>Revised satin</figcaption><img id="second" src="lamp0.webp" alt="Revised leather under the same lamp"></figure>
+</div>
+<p id="reading" aria-live="polite"></p>
+<p>Follow the strip between the holes and the thread. The new finish softens broad variations in dye and tilt. The underlying pebble pattern, stitch and camera stay fixed. <a href="#pad">Try the pad compression test ↓</a></p>
+</section>
 <section id="bench">
-<span class="kicker">03 &nbsp; / &nbsp; Bent strip</span>
+<span class="kicker">04 &nbsp; / &nbsp; Bent strip</span>
 <h2>Where the light moves</h2>
 <p>The strip and saddle use the same leather shader. The lamp and camera studies each hold the leather fixed. Step through the renders to separate the travelling reflection from the darker dye around the holes.</p>
 <div class="grid">
@@ -118,7 +140,7 @@ summary{cursor:pointer;color:var(--rust)}
 <p>Only the light arriving on a secondary ray changes. Watch the face beside the stitching. The black flag removes sky light and the warm card brings colour back. The direct lamp stays fixed.</p>
 </section>
 <section id="material">
-<span class="kicker">04 &nbsp; / &nbsp; Material and light</span>
+<span class="kicker">05 &nbsp; / &nbsp; Material and light</span>
 <h2>Inside the grain</h2>
 <div id="probe">
 <img id="layer" src="aov4.webp" alt="Leather coverage">
@@ -136,9 +158,32 @@ summary{cursor:pointer;color:var(--rust)}
 <p>The buckle and strap still meet along a very regular edge. A better next test would compress the leather under the tongue and let the free edge curl as the rhino takes weight.</p></div>
 </div>
 <details><summary>Measurements and preview limits</summary>
-<p>Across 96 white furnace cases the largest departure from unit reflected energy was <strong>0.132%</strong>. All 24,576 light and eye swaps agreed to eight decimal places in the CPU check. Average gloss under a uniform sky shifted <strong>0.47% polished</strong> and <strong>0.49% worn</strong> between 0.08 and 0.32 mm footprints.</p>
+<p>Across 96 white furnace cases the largest departure from unit reflected energy was <strong>0.132%</strong>. All 24,576 light and eye swaps agreed to eight decimal places in the CPU check. Average gloss under a uniform sky shifted <strong>0.46% polished</strong> and <strong>0.49% worn</strong> between 0.08 and 0.32 mm footprints.</p>
 <p>These are CPU previews of compiled Loft shaders. The close views reuse the same surface hits and shadows at two samples per pixel. The study traces one secondary ray per sample. The rider estimates local reflections from six visibility probes. Wear and pressure come from the shape and contact masks. Native GPU appearance, speed and stability in motion remain unverified.</p>
 </details>
+</section>
+<section id="pad">
+<span class="kicker">06 &nbsp; / &nbsp; Contact experiment</span>
+<h2>How the pad takes weight</h2>
+<p>This live cross-section follows the two girths along the flank. Tighten the straps, then shift the load. The dashed line marks the unloaded felt. The blue edge shows how far the pad rises beside a strap.</p>
+<svg id="profileCut" viewBox="0 0 896 272" role="img" aria-label="Section through two leather girths, blue felt and the rhino’s back"></svg>
+<div id="weights" title="Drag here to paint the maximum travel" aria-label="Travel map, bright areas are free"></div>
+<div class="row">
+<label>Paint travel <select id="brush"><option value="0">Pin</option><option value="1">Release</option></select></label>
+<div class="group"><button id="pin">Pin all</button><button id="release">Restore map</button></div>
+</div>
+<p>Drag on the gold strip to change where the felt can move. Bright points can travel up to 70 mm from the compressed shape. Dark points follow it exactly.</p>
+<div class="grid">
+<label>Girth compression &nbsp; <output for="depth" id="mm"></output><input type="range" min="0" max="65" value="45" id="depth"></label>
+<label>Load shift &nbsp; <output for="roll" id="balance"></output><input type="range" min="-50" max="50" value="0" id="roll"></label>
+</div>
+<div class="row"><span>Thinnest felt &nbsp; <strong id="thinnest"></strong></span><span>Highest rise &nbsp; <strong id="rise"></strong></span></div>
+<p>Try <strong>Pin all</strong> to isolate the space taken up by each girth. <strong>Restore map</strong> frees the felt to bend and gather around it.</p>
+<div class="row"><button id="bake">Bake this map</button><output id="error"></output></div>
+<p>Bake 17 × 17 load combinations into 36.7 KiB, then move either slider. The page draws the interpolated result and runs the full solve separately to measure the difference. Painting invalidates the cache.</p>
+<details><summary>What this predicts</summary>
+<p>A 65-point strip spans the 2.04 m pad. The felt starts at 123 mm. The two girths sit 830 mm apart. Vertical displacement is exaggerated about 2.3×. Each change finds an equilibrium between compression, bending and local recovery of displaced area. The material constants are illustrative.</p>
+<p>This CPU experiment runs in the page. The rider still uses procedural folds. The section leaves out sliding, inertia, shear and self-contact, so it cannot predict a loose strap whipping around the buckle.</p></details>
 </section>
 </main>
 <footer><a href="../saddlery/index.html">Earlier saddle study</a><a href="../leather.html">Interactive optics sketch</a><a href="../../../../design_docs/leather.md">Equations and results</a></footer>
@@ -222,5 +267,11 @@ by('pass').onchange=()=>{
 }
 by('pass').onchange()
 group('width',v=>{by('zoom').src=by('zoomLink').href='mm'+v+'.webp';by('zoom').alt='Field width '+v+' mm'})
+group('pair',v=>{
+ by('first').src='old'+v+'.webp'
+ by('second').src='lamp'+v+'.webp'
+ by('reading').textContent=v==='0'?'Lamp 1  ·  Broad variation fell 62% on the clean strip. Average brightness moved by 0.2%.':'Lamp 4  ·  Fine contrast rose 1.8%. The centre strip is about 3% brighter.'
+})
 </script>
+<script src="pad.js"></script>
 </html>
