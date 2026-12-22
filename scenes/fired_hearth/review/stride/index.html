@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Weight in the saddle · Fired Hearth</title>
+<style>
+:root{color-scheme:dark;--paper:#faeddb;--dim:#c6b7a4;--gold:#f7bb72;--edge:#514237;--blue:#a9c8e9}
+*{box-sizing:border-box}
+body{background:#16130f;color:var(--paper);margin:auto;padding:0 4vw 32px;max-width:1480px;font:16px/1.5 system-ui,sans-serif}
+header,nav,footer,.row,.readouts,.buttons,.legend{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+header,.row,footer{justify-content:space-between}
+header,footer{font-size:14px;padding:18px 0}
+header{border-bottom:1px solid var(--edge)}
+a{color:var(--gold);text-underline-offset:4px}
+h1,h2{font:400 clamp(38px,4.6vw,70px)/1.06 Georgia,serif;letter-spacing:-.035em;margin:22px 0 6px}
+h2{font-size:clamp(30px,3.2vw,44px);margin:0}
+p,figcaption,footer{color:var(--dim);max-width:82ch}
+p{margin:10px 0 20px}
+.kicker,output,.legend{font:13px/1.4 ui-monospace,monospace;letter-spacing:.045em;text-transform:uppercase;color:var(--gold)}
+.views{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:12px;align-items:start}
+figure{margin:0}
+figcaption{margin:7px 0;font-size:14px}
+b{color:var(--paper);font-weight:550}
+img{display:block;width:100%;height:auto;background:#241e18}
+button,select{font:inherit;font-size:14px;color:var(--paper);background:#211b15;border:1px solid #654e39;border-radius:5px;padding:9px 14px;cursor:pointer}
+button:hover,select:hover{border-color:var(--gold)}
+:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+#play{background:var(--gold);color:#241309;min-width:86px;font-weight:600}
+#scrub{flex:1;min-width:160px;margin:0;accent-color:var(--gold);cursor:ew-resize}
+.toolbar{padding:14px 0;border-block:1px solid var(--edge);margin:14px 0 26px}
+#tick{min-width:154px;text-align:right}
+#focus{color:var(--blue)}
+#slice{width:100%;display:block;overflow:visible;margin:4px 0}
+#slice text{font:14px ui-monospace,monospace;fill:var(--dim)}
+.readouts{justify-content:space-around;margin:6px 0 18px;background:#241e18;padding:14px}
+.readouts span{display:grid;text-align:center;color:var(--dim);font-size:14px}
+.readouts strong{font:400 clamp(22px,2.2vw,34px) Georgia,serif;color:var(--paper);font-variant-numeric:tabular-nums}
+.notes{display:grid;grid-template-columns:1fr 1fr;gap:28px;border-top:1px solid var(--edge);margin-top:20px;padding-top:12px}
+footer{border-top:1px solid var(--edge);max-width:none}
+#failure{color:#ffcaa3}
+@media(max-width:900px){
+.views{grid-template-columns:1fr 1fr}.views figure:first-child{grid-column:1/-1;max-width:540px;justify-self:center}
+#scrub{order:3;flex-basis:100%}.toolbar{position:sticky;top:0;background:#16130ffa;z-index:1}
+.notes{display:block}.legend,.kicker,output{font-size:12px}#slice text{font-size:20px}
+}
+@media(max-width:530px){
+body{font-size:15px}button,select{padding:7px 9px}.buttons{gap:6px}
+#tick{min-width:0}.views{gap:6px}.views figure:first-child{max-width:none}
+.readouts span{width:44%}.readouts{padding:10px}.toolbar{gap:9px;margin-top:6px}
+#slice text{font-size:25px}figcaption{font-size:13px}
+}
+</style>
+<header><span class="kicker">Fired Hearth　 /　 Motion study</span><nav><a href="../satin/index.html">Leather</a><a href="../satin/index.html#pad">Static pad</a><a href="../../README.md">Scene notes</a></nav></header>
+<main>
+<h1>Weight in the saddle</h1>
+<p>Watch the front buckle on the left. As the girth sinks, the indigo felt beside it rises a beat later. Follow the gold piping between the straps as the hem swings free.</p>
+<div class="views">
+<figure><img id="profile" width="448" height="224" alt="The standing commander crossing the dust" src="profile00.webp"><figcaption><b>One stride</b> · 1.94 m in one second</figcaption></figure>
+<figure><img id="former" width="320" height="208" alt="Previous fitted saddle" src="former00.webp"><figcaption><b>Previous</b> · Fixed strap depth</figcaption></figure>
+<figure><img id="loaded" width="320" height="208" alt="Moving girths and pad" src="loaded00.webp"><figcaption><b>Revised</b> · Compress and recover</figcaption></figure>
+</div>
+<div class="row toolbar">
+<div class="buttons">
+<button id="play">Play</button><button id="prev" aria-label="Previous frame">←</button><button id="next" aria-label="Next frame">→</button>
+<select id="speed" aria-label="Playback speed"><option value=".25">¼ speed</option><option value=".5" selected>½ speed</option><option value="1">Real time</option></select>
+</div>
+<input type="range" min="0" max="23" step="1" value="0" id="scrub" aria-label="Stride frame">
+<output id="tick" for="scrub"></output>
+</div>
+<div id="failure" role="alert"></div>
+<div class="row"><h2>Through the felt</h2><div class="legend"><span id="focus">━ Revised</span><span>┄ Previous</span></div></div>
+<p>Across the near flank, just below the buckles. Copper marks the two girths. The vertical scale is enlarged to make the folds easier to compare.</p>
+<svg viewBox="0 0 1060 221" id="slice" role="img" aria-label="Old and new felt thickness across two metres of the flank">
+<defs><linearGradient id="pad" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#506887"/><stop offset="1" stop-color="#28364e"/></linearGradient></defs>
+<g stroke="#4a3e32"><path d="M70 63H1048M70 133H1048M70 203H1048"/></g>
+<g text-anchor="end"><text x="60" y="26">mm</text><text x="60" y="68">200</text><text x="60" y="138">100</text><text x="60" y="208">0</text></g>
+<path id="area" fill="url(#pad)"/>
+<path id="old" fill="none" stroke="#f7bb72" stroke-width="2" stroke-dasharray="7 5"/>
+<path id="new" fill="none" stroke="#b4d3f7" stroke-width="3" stroke-linejoin="round"/>
+<path id="bands" fill="none" stroke="#c0854c" stroke-width="10" stroke-linejoin="round"/>
+</svg>
+<div class="readouts">
+<span>Front thickness<strong id="front"></strong></span>
+<span>Rear thickness<strong id="rear"></strong></span>
+<span>Front bulge change<strong id="lip"></strong></span>
+<span>Hem travel at centre<strong id="hem"></strong></span>
+</div>
+<div class="buttons"><button id="load">Deepest compression</button><button id="rise">Peak bulge</button><button id="release">Release</button></div>
+<div class="notes"><p><b>What moves</b><br>The step drives a pair of linked springs under each girth. One compresses the felt and the second lifts its shoulder. A second pair carries the loose lower edge. The stitching, trim and feather roots follow the cloth.</p>
+<p><b>What this tests</b><br>The slice samples the scene’s thickness field at 129 points. Bulge and hem readings are model displacements. The response repeats with the gait. Strap sliding, self-contact and a sudden stop still need a time-dependent solve.</p></div>
+</main>
+<footer><span>24 matched poses · CPU previews of compiled Loft shaders · One sample per pixel</span><a href="../../../../docs/research/DEFORMABLE_SURFACES.md">Research notes ↗</a></footer>
+<script src="section.js"></script>
+<script>
+const $=id=>document.getElementById(id)
+const views=['profile','former','loaded']
+const count=24
+let frame=0,playing=false,epoch=0,base=0,request
+const px=i=>(70+978*i/128).toFixed(2)
+const py=v=>(203-.7*v).toFixed(2)
+function trace(values){
+  return 'M'+values.map((v,i)=>px(i)+','+py(v)).join('L')
+}
+function signed(v){return (v>0?'+':'')+v.toFixed(1)+' mm'}
+function draw(i){
+  frame=(i+count)%count
+  for(const id of views) $(id).src=id+String(frame).padStart(2,'0')+'.webp'
+  $('scrub').value=frame
+  $('tick').textContent=String(frame+1).padStart(2,'0')+' / 24 · '+(frame/24).toFixed(3)+' s'
+  const f=sections[frame]
+  const line=trace(f.pad)
+  $('new').setAttribute('d',line)
+  $('area').setAttribute('d',line+'L1048 203H70Z')
+  $('old').setAttribute('d',trace(f.old))
+  let band='',inside=false
+  f.pad.forEach((v,j)=>{
+    if(!f.band.some(([a,b])=>j>=a&&j<=b)){inside=false;return}
+    band+=(inside?'L':'M')+px(j)+','+py(v+10)
+    inside=true
+  })
+  $('bands').setAttribute('d',band)
+  $('front').textContent=f.front.toFixed(1)+' mm'
+  $('rear').textContent=f.rear.toFixed(1)+' mm'
+  $('hem').textContent=signed(f.hem)
+  $('lip').textContent=signed(f.lip)
+}
+function step(now){
+  if(!playing)return
+  const i=(base+Math.floor((now-epoch)*.024*Number($('speed').value)))%count
+  if(i!==frame)draw(i)
+  request=requestAnimationFrame(step)
+}
+function play(on){
+  cancelAnimationFrame(request)
+  playing=on
+  $('play').textContent=on?'Pause':'Play'
+  if(on){epoch=performance.now();base=frame;request=requestAnimationFrame(step)}
+}
+function seek(i){play(false);draw(i)}
+$('play').onclick=()=>play(!playing)
+$('scrub').oninput=e=>seek(Number(e.target.value))
+$('speed').onchange=()=>play(playing)
+$('prev').onclick=()=>seek(frame-1)
+$('next').onclick=()=>seek(frame+1)
+for(const [id,score] of [['load',f=>-f.front],['rise',f=>f.lip],['release',f=>f.front]]){
+  const values=sections.map(score)
+  $(id).onclick=()=>seek(values.indexOf(Math.max(...values)))
+}
+document.addEventListener('keydown',e=>{
+  if(e.target.closest('input,button,select,a'))return
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();seek(frame+(e.key==='ArrowLeft'?-1:1))}
+  if(e.code==='Space'){e.preventDefault();play(!playing)}
+})
+document.addEventListener('visibilitychange',()=>{if(document.hidden)play(false)})
+draw(0)
+const frames=views.flatMap(id=>Array.from({length:count},(_,i)=>{
+  const image=new Image()
+  image.src=id+String(i).padStart(2,'0')+'.webp'
+  return image
+}))
+Promise.all(frames.map(im=>im.decode())).then(()=>{
+  if(!document.hidden&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&frame===0&&!playing)play(true)
+}).catch(()=>{$('failure').textContent='A preview frame could not load. Keep the frame files beside this page.'})
+</script>
+</html>

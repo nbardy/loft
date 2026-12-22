@@ -6,7 +6,7 @@
 
 [Stance and lighting reference](https://pbs.twimg.com/media/HZ_scqiXEAEOOeX?format=jpg&name=large) supplied 21 December 2026, original JPEG, 2048 × 854. Use the sense of strain and the bright dust behind the figure. Keep our own [lion](refs/04_lion_rhino_commander_turnaround_16x9_preview.jpg), [rhino silhouette](refs/05_colossal_rhino_and_lion_commander_16x9_preview.jpg) and [cedar and sinew steering gear](refs/06_organic_rig_lion_commander_closeup_16x9_preview.jpg).
 
-[Mounted scene](standing_rider.loft) · [Camera and motion study](rider.json) · [Current assessment](SHOT_REVIEW.md) · [Clearance](contact_study.loft) · [First rank](first_rank_camera.loft)
+[Mounted scene](standing_rider.loft) · [Camera and motion study](rider.json) · [Current assessment](SHOT_REVIEW.md) · [Saddle in motion](review/stride/index.html) · [Clearance](contact_study.loft) · [First rank](first_rank_camera.loft)
 
 ![Current Loft profile with two planted feet, one taut rein and one hanging slack.](review/profile.webp)
 

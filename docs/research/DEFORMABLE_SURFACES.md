@@ -6,6 +6,32 @@
 
 The physical distinction matters. A strap resists lengthening. A thick pad can lose thickness and recover slowly. A loose panel can buckle, slide, double back and touch itself. A single thin cloth model cannot express all three economically. Start with a constrained thickness field for the pad, two connected rails for each girth and a small free panel at the hem. Save learned optimization for the panel where it can be measured.
 
+## Mounted stride results
+
+[Play the synchronized review](../../scenes/fired_hearth/review/stride/index.html). The first implementation takes advantage of the repeating drive in `onDeck`. The proposed grid and contact cache below remain a plan for motion that can change or stop. For a steady walk we can solve the equilibrium cycle directly, so a seek, a shutter sample and the shadow pass see the same state. No extra passes, buffers, neural weights or pre-roll are needed. Evaluating the response adds arithmetic to field queries. Its Metal cost has not been measured.
+
+[The shared function](../../stdlib/motion/springs.loft) solves two equal unit masses driven harmonically on the first coordinate. Given a complex acceleration F at angular frequency ω, solve
+
+```text
+(K − ω² I + i ω C) X = (F, 0)
+```
+
+The instantaneous displacements are the real components. The [force-balance test](../../tests/queue8_motion.rs) substitutes the answer into the time-domain equations at peak and quarter period. [The scene](../../scenes/fired_hearth/colossal_rhino_deck.loft) uses this twice.
+
+- The forward and aft loads use the deck's heave and pitch, plus opposing authored rider transfer. For each girth the displacement d from 45 mm preload and the raised shoulder y have potential per unit mass `(850 d² + 408 (y − 0.68 d)²)/2`. Damping rates are 33 and 20 per second. At 1.94 m per one-second stride the two load cycles give ω = 4π. The predicted shoulder lag is `atan2(20ω, 408 − ω²)/ω` or 62.7 ms. The strap, roller and frame share one displaced bed. The existing rigid tree gap still governs the upper pad.
+- The hanging portion has springs of 490 and 560 per second squared. The lower section follows the upper one. The relative displacement approaches a 70 mm travel limit smoothly, with zero travel in the pinned centre of each band. Piping and plumes follow the hem. The [woven surface](../../scenes/fired_hearth/standing_rider_finish.wgsl) uses the same shifted arc as the stitched field and attenuates fine fuzz under compression.
+
+**Measured on the CPU translation of the compiled shaders.** The reference take covers 120 ticks at 1.94 m per stride. The 24 delivered poses use every fifth tick. Lengths below are field measurements. Stiffness, transfer and damping are art settings without material calibration.
+
+| Probe | Result |
+| --- | --- |
+| Constant strap bed outside the tree, front and rear | Front thickness 55.24–100.76 mm, rear 71.77–84.23 mm. The front peak was tick 14 and the corresponding bulge peaked at tick 22. Both lags were eight ticks, within one tick of prediction. |
+| 65 × 16 samples at 121 phases for stride lengths 1.94, 3.22 and 4.50 m | Maximum slip 55.84 mm, zero in the pinned core. Largest displacement difference between phase 0 and 1 was under 0.0001 mm. |
+| Both sides at 24 poses | The saddle covered all 27,048 interior hide samples. No empty path above 0.1 mm in 8,208 sampled paths between the hide and tree, with 11 samples per path. Minimum sampled tree-to-hide field distance 36.29 mm. These are discrete tests and give no swept collision guarantee. |
+| 129 near-side samples at 2.19 m arc × 120 ticks | With `pad_motion=0` the prior archived shader and current thickness agreed within 0.001 mm. With it enabled the RMS change was 10.85 mm and the largest local change was 42.28 mm. |
+
+The rendered difference reads most clearly in the gold trim and the small folds flanking the forward strap. The full-body silhouette changes little. Next, hold the gait after a hard braking step and compare the periodic version to a stateful release. That test will expose the value of time integration, friction and a flexible strap. The current buckle follows a prescribed band chart. It cannot slide, shear independently or pull the rider off balance. There is no self-colliding cloth mesh in this take.
+
 ## What came over from the character branch
 
 `feature/loft-characters` through `b13fd8bf` entered main in `f6b28df9`. Both feature commits are ancestors. The branch already supplies the most expensive part of a neural experiment. See the [character team's research](../CHARACTER_RESEARCH.md) and [design](../CHARACTERS.md).
@@ -40,7 +66,7 @@ The physical distinction matters. A strap resists lengthening. A thick pad can l
 
 The [pad solver](../../scenes/fired_hearth/review/satin/pad.js) is a separate equilibrium experiment. It has 65 samples over 2.04 m at 31.875 mm spacing. Girth centres are at ±415 mm. At 45 mm indentation the 123 mm unloaded section is 78 mm under each strap. Its quadratic energy penalizes displacement, second differences and the mean displacement over 13 neighbours. Bounds enforce clearance and painted travel around the compressed carrier. A pinned point moves with that carrier.
 
-Rerunning [the table check](../../tools/loft-verify/saddle-pad.cjs) gave 90,090 point comparisons per map. The 37,570-byte table had 0.057 mm RMS and 1.383 mm worst error on the default map, 0.039 and 1.395 mm on the painted map. Those are interpolation errors against the static solve. They say nothing about physical calibration, hysteresis or the mounted shot. The current [blanket](../../scenes/fired_hearth/colossal_rhino_deck.loft) still makes folds procedurally from pose, gap and slip.
+Rerunning [the table check](../../tools/loft-verify/saddle-pad.cjs) gave 90,090 point comparisons per map. The 37,570-byte table had 0.057 mm RMS and 1.383 mm worst error on the default map, 0.039 and 1.395 mm on the painted map. Those are interpolation errors against the static solve. They say nothing about physical calibration, hysteresis or the mounted shot. The original [blanket](../../scenes/fired_hearth/colossal_rhino_deck.loft) made folds procedurally from pose, gap and slip.
 
 ## Papers worth implementing, in order of fit
 
@@ -125,4 +151,4 @@ One 16 × 65 signed 16-bit height field costs 2,080 bytes per tick, or 2,496,000
 | Same take at 24, 30 and 60 fps | Identical state hashes at common simulation ticks on the same deterministic backend, including seek and shutter resampling. Inspect for daylight under the tree and detached shadows. |
 | Conventional vs hybrid hem | Compare eight-step variants and a converged conventional reference on identical drives. Score projected residual, strain, contact, phase lag and tip travel. Measure total bake cost or exclusive GPU p95 at matched error, including features, transfers and contact. Keep the learned pass only if it earns its cost. |
 
-The next deliverable should be a synchronized old/new mounted loop plus one cutaway showing contact, slip and pressure. A measurable improvement there justifies generalizing the library.
+The first review above shows the mounted loop, measured thickness and relative travel. A pressure readout needs calibrated contact forces. Keep that distinction in the next cutaway.

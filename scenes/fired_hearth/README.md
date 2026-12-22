@@ -6,6 +6,14 @@ The commander stands with staggered feet on the low deck. He leans against one l
 
 Start with the [mounted scene](standing_rider.loft). See the [shot review](SHOT_REVIEW.md) for the current limits, [art bible](ART_BIBLE.md) for the army and [integration notes](../../agent_notes/2026-12-21_branch_consolidation.md) for where the studies came from.
 
+## Watch the saddle take weight
+
+[Scrub the mounted stride](review/stride/index.html). The profile and both saddle cameras follow the same 24 poses. **Deepest compression** stops on the front girth. **Peak bulge** follows the raised edge beside it. Use the arrows for individual frames. The cross-section samples geometry on the near flank, 2.19 m down the arc.
+
+The mounted field defaults to `pad_motion=1`. Set it to `0` for the earlier fit and sway. The same control reaches the camera, light pass, stitching and feather roots. The existing [saddle shots](saddle.json) accept this additional live parameter. For the closest comparison use the first shot at `pose_t=0.125`, set `aim_y=5.038`, `lens=0.559` and track with `aim_z=0.255+1.94*(pose_t-0.855)`. Evaluate the expression before passing the setting. The review uses one camera sample and a 320 px CPU shadow buffer. Use at least 512 for the scene's native shadow setting.
+
+The [coupled response](../../stdlib/motion/springs.loft) is a periodic solution. [Saddle fitting](colossal_rhino_deck.loft) maps it onto the moving hide. It does not retain a deformation after the stride stops. [Measurements and limits](../../docs/research/DEFORMABLE_SURFACES.md#mounted-stride-results) cover the actual contact samples and the next test.
+
 ## Compare saddle finishes
 
 [Compare the satin and worn leather](review/satin/index.html). Drag the divider over the mounted girths, shoulder or buckle to compare with the previous render. **Compare finishes** puts the two new treatments under the same sun. Scroll down for the four-sample profile, lamp sweep, camera turn, reflection cards and twelve diagnostic views.
