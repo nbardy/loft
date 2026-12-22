@@ -66,6 +66,14 @@ fn jumpWave(ray:vec3f,age:f32,focal:f32,gate:f32) -> vec4f {
 var<private> flashShoulder: f32;
 var<private> jetTransmission: f32 = 1.;
 
+// SceneDepth encodes forward depth. Convert it to distance along the
+// unit view ray before clipping the near and far sides of the wake.
+fn jumpSceneRange(p:vec2f,gate:f32,v:vec3f) -> f32 {
+    let z = textureLoad(SceneDepth,vec2i(.5*dims+p*gate),0);
+    if(z>=1.) { return 1e5; }
+    return depthAB.y/((depthAB.x-z)*dot(v,forwardAxis));
+}
+
 {{JETS}}
 
 // Reduce i*34.453 in integer turns before the sine. Direct f32 evaluation

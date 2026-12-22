@@ -1117,3 +1117,213 @@ fn gasFinalVolumetric(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:
     let excess = max(vec3f(0.),light-2.4);
     return light-excess+2.*(1.-exp(-.5*excess));
 }
+
+// Inverse differential rotation in a meridional section. The eye wanders
+// around the circumference, but is fixed within each section. The angle
+// and its slope vanish before we switch to the neighbouring annulus.
+fn jetRollSection(q:vec2f,az:f32,phase:f32,strength:f32) -> vec2f {
+    let wave = vec2f(cos(az),sin(az));
+    let x = q.y + .41*sin(3.*az+phase) + .24*sin(5.*az-phase);
+    let id = floor(x+.5);
+    let meander = jetNoise(vec3f(2.3*wave,id+phase));
+    let local = vec2f(q.x-.18-.46*meander,1.55*(x-id));
+    let k = max(0.,1.-dot(local,local)/.55);
+    let angle = strength*(4.2+1.6*meander)*k*k;
+    let delta = (cos(angle)-1.)*local+sin(angle)*vec2f(-local.y,local.x);
+    return q+delta/vec2f(1.,1.55);
+}
+
+// Unwind the shell before drawing on it (salt_maw's unravel and fray).
+// Each shear translates one coordinate by a function of the other two.
+// Circular embeddings keep both ends of the azimuth chart identical.
+fn jetFibreSheet(xy:vec2f,s:f32,dt:f32,grow:f32,diffusion:f32) -> vec3f {
+    let h = length(xy)-.69;
+    let az = atan2(xy.y,xy.x+1e-7) + grow*.105*sin(4.6*h+2.7*s);
+    let rim = vec2f(cos(az),sin(az));
+    let lift = jetNoise(vec3f(2.1*rim,1.76*s+.37*dt));
+    let depth = h+grow*(.57*lift+.19*sin(4.*az-3.7*s));
+    let phi = az+grow*.084*sin(5.3*depth-3.9*s);
+    let lip = jetRollSection(vec2f(depth,s),phi,.48*dt,grow);
+    let fold = jetRollSection(lip*1.83+vec2f(.38,3.7),phi+1.3,-.53*dt,-.72*grow);
+    let q = (fold-vec2f(.38,3.7))/1.83;
+    let axis = vec2f(cos(phi),sin(phi));
+    let cloud = jetNoise(vec3f(3.4*axis,2.7*q.y+8.1));
+    let a = phi+.12*cloud+.058*q.x;
+    let thread = vec2f(cos(a),sin(a));
+    let cord = jetNoise(vec3f(8.3*thread,3.*q.x+.91*q.y+13.));
+    let fray = (1.-diffusion)*jetNoise(vec3f(19.7*thread,6.4*q.x+1.4*q.y+.71*cord));
+    let lint = jumpSq(1.-diffusion)*jetNoise(vec3f(38.2*thread,11.8*q.x+3.1*q.y+.69*fray));
+    let split = .84*cloud+.86*cord+.61*fray+.35*lint;
+    let torn = smoothstep(-.28,.49,split);
+    let w = q.x+.118*cord+.056*fray+.026*lint;
+    // Conserve the integrated brightness as the hot front broadens.
+    let width = mix(79.,4.5,diffusion);
+    let sheet = sqrt(width/79.)*exp(-width*w*w)*(.009+4.5*torn*torn*torn);
+    let pocket = exp(-19.*jumpSq(w-.16))*smoothstep(.04,.57,-split);
+    return vec3f(sheet,pocket,split);
+}
+
+// Intersect the expanding annulus with overlapping lobes in the coasting
+// frame. Jitter + maximum radius stays below one cell so eight corners suffice.
+fn jetBillow(q:vec3f) -> f32 {
+    let p = jetRot*(q*vec3f(2.82,2.82,3.4));
+    let cell = vec3i(floor(p));
+    var edge = -1.;
+    for(var i=0; i<8; i++) {
+        let k = cell+vec3i(i&1,(i>>1)&1,i>>2);
+        let jitter = vec3f(jetHash(k),jetHash(k+17),jetHash(k-13));
+        let d = p-vec3f(k)-.18*jitter;
+        edge = max(edge,.435+.13*jetHash(k+37)-length(d));
+    }
+    let swell = jetNoise(q*2.85+7.3);
+    let skin = jetNoise(jetRot*q*9.8+.72*swell);
+    let detail = jetNoise(q*23.+.68*skin);
+    let erosion = .089*skin+.047*detail+.027*jetNoise(jetRot*q*51.+detail);
+    // Bound the perturbation so omitted neighbours have zero density.
+    let cloud = edge+clamp(.235*swell+erosion,-.35,.17);
+    let shell = length(q.xy)-.76-.32*swell-.13*skin;
+    return smoothstep(-.065,.065,cloud)*exp(-7.1*shell*shell);
+}
+
+fn jetFibreWake(p:vec2f,focal:f32,gate:f32,age:f32) -> vec3f {
+    // In ignition coordinates P.z = travel - d. Clip to the oldest
+    // shell, the youngest possible release time and the visible hull.
+    let E = vec3f(eye.xy,jetEyeZ()+2.252);
+    let v = normalize(forwardAxis+(p.x*rightAxis-p.y*upAxis)/focal);
+    let last = min(travel-.9,jetTravel(clamp(age+.04-.16,0.,1.36)));
+    if(last<=-3.9 || v.z<=0.) { return vec3f(0.); }
+    let a = max(1e-10,dot(v.xy,v.xy));
+    let b = dot(E.xy,v.xy);
+    let bound = 2.2*.38*mix(1.,2.38,smoothstep(.16,.72,age+.04));
+    let disc = b*b-a*(dot(E.xy,E.xy)-bound*bound);
+    if(disc<=0.) { return vec3f(0.); }
+    let lo = max((-b-sqrt(disc))/a,(-3.9-E.z)/v.z);
+    let hi = min(min((-b+sqrt(disc))/a,(last-E.z)/v.z),jumpSceneRange(p,gate,v));
+    if(hi<=lo || lo<=0.) { return vec3f(0.); }
+
+    // Log range tracks perspective and the stretching parcel spacing.
+    // One fixed random phase per pixel avoids both bands and temporal boil.
+    let pixel = floor(.5*dims+p*gate);
+    let offset = .5+.5*jetHash(vec3i(vec2i(pixel),38));
+    let steps = 40.+8.*saturate(log(hi/lo));
+    // Birth time is smooth over a range step. Interpolate it at the
+    // finer quadrature points needed to catch thin folded surfaces.
+    let du = log(hi/lo)/steps;
+    var light = vec3f(0.);
+    var trans = 1.;
+    let fade = 1.-smoothstep(2.4,3.,age);
+    var birth = jetBirthW(E.z+lo*v.z,.56);
+    for(var j=0; j<i32(ceil(steps)); j++) {
+        let span = min(1.,steps-f32(j));
+        let far = lo*exp((f32(j)+span)*du);
+        let next = jetBirthW(E.z+far*v.z,.56);
+        for(var i=0; i<16; i++) {
+            let weight = (f32(i)+offset)/16.;
+            let t = lo*exp((f32(j)+span*weight)*du);
+            let ds = t*du*span/16.;
+            let P = E+t*v;
+            let te = mix(birth,next,weight);
+            let dt = max(0.,instant-te);
+            let grow = smoothstep(.9,5.,travel-P.z)*smoothstep(.16,.72,dt);
+            let R = .38*mix(1.,2.38,grow);
+            let xy = P.xy/R;
+            let r = length(xy);
+            if(r>=2.2 || grow<=0.) { continue; }
+            let u = P.z+jetDrifted(dt,.56);
+            let s = 1.84*asinh(.36*u);
+            // At 13.8 s even the oldest parcel has puff < .47. Broaden
+            // the hot sheet before adding any cold smoke to the wake.
+            let puff = smoothstep(.42,1.30,dt);
+            let smoke = smoothstep(.48,1.,puff);
+            var source = vec3f(0.);
+            var sigma = 0.;
+            var breakup = 0.;
+            if(smoke<1.) {
+                // Curl in an oblique meridional plane. Each octave rides
+                // the previous fold, with separate phases across the tube.
+                let axis = vec2f(5.,12.)/13.;
+                let side = vec2f(axis.y,-axis.x);
+                let l = dot(xy,axis);
+                let z = dot(xy,side);
+                let w = jetCurl(s,l,1.27,1.63,.57*dt+.49*z+11.,.31*grow);
+                let f = jetCurl(s+w.x,l+w.y,3.26,4.31,.76*dt+1.21*z+29.,.056*grow);
+                let g = jetCurl(s+w.x+f.x,l+w.y+f.y,8.2,9.6,dt+2.7*z+5.,.005*grow);
+                let roll = w+f+g;
+                let flow = xy+(.31*roll.x*side+roll.y*axis)*(.48+.53*smoothstep(.05,.85,r));
+                let sheet = jetFibreSheet(flow,s+.62*roll.x,dt,grow,smoothstep(.39,1.,puff));
+                breakup = sheet.z;
+                let warm = (1.-smoothstep(.34,1.65,dt))*(1.-smoothstep(1.37,2.42,age));
+                let spine = flow+.092*grow*vec2f(sin(4.2*s+dt),sin(5.1*s-dt));
+                let core = exp(-13.*dot(spine,spine))*max(.035,1.09+1.14*sheet.z+.52*jetNoise(vec3f(flow*9.,s*3.)));
+                let fire = sheet.x*smoothstep(.14,.45,r);
+                let soot = 3.1*sheet.y*smoothstep(.25,.65,r);
+                let backlight = exp(-3.*max(0.,r-.28))*(1.+.72*dot(v.xy,xy)/max(.01,r));
+                let temp = warm*(1.-smoothstep(.44,1.4,r));
+                let copper = mix(vec3f(1.,.199,.085),vec3f(3.21,1.2,.29),temp);
+                source = core*(copper+vec3f(4.8,3.55,1.94)*warm*warm)
+                    + copper*(fire*(.69+.69*temp)+soot*backlight*.23);
+                sigma = .36*core+.51*fire+soot;
+            }
+            if(smoke>0.) {
+                // Restore axial detail near the eye: using only logarithmic
+                // distance stretches the nearest clouds into long streaks.
+                let parcel = vec3f(xy,1.65*s+.16*u);
+                let curl = jetVorticity(1.36*parcel+vec3f(.3,-.42,.51)*dt);
+                let q = parcel+.052*curl+.009*jetVorticity(5.2*parcel+.43*curl+dt);
+                let density = jetBillow(q);
+                let soot = 10.6*density;
+                let radius = length(q.xy);
+                let heatLeft = 1.-smoothstep(.89,2.24,dt);
+                let ember = exp(-10.*radius*radius)*(1.4+jetNoise(q*3.));
+                var lit = vec3f(.084,.077,.083);
+                if(density>.001) {
+                    // Trace back toward the core, resolving the nearest
+                    // lobe first so its underside can catch the light.
+                    let inner = vec3f(-q.xy,0.);
+                    let nearSoot = jetBillow(q+.095*inner);
+                    let tau = radius*(2.1*nearSoot+1.86*jetBillow(q+.32*inner)+1.4*jetBillow(q+.64*inner));
+                    let glow = exp(-tau-1.34*max(0.,radius-.43));
+                    lit += vec3f(.29,.153,.089)*max(0.,density-nearSoot);
+                    lit += mix(vec3f(1.68,.34,.09),vec3f(3.54,1.74,.55),glow)*glow*(.09+heatLeft);
+                }
+                let coal = vec3f(5.8,2.32,.72)*ember*heatLeft;
+                source = mix(source,soot*lit+coal,smoke);
+                sigma = mix(sigma,soot+.55*ember,smoke);
+                breakup = mix(breakup,density,smoke);
+            }
+            let life = fade*grow*smoothstep(-3.9,2.4,P.z+.53*breakup)*(1.-smoothstep(13.78,14.32,te))
+                *(1.-smoothstep(1.31,2.89,dt))*(1.-smoothstep(1.72,2.2,r));
+            // Long sightlines see more of each stretched parcel.
+            let stepT = exp(-sigma*life*ds/(R*sqrt(1.+.079*u*u)));
+            light += trans*(1.-stepT)*source/max(.00001,sigma);
+            trans *= stepT;
+        }
+        birth = next;
+        if(trans<.004) { break; }
+    }
+    jetTransmission = trans;
+    return light;
+}
+
+fn gasFinalFibre3d(p:vec2f,nozzle:vec3f,age:f32,focal:f32,gate:f32,intensity:f32) -> vec3f {
+    if(age<=0.) { return gasOriginal(p,nozzle,age,focal,gate,intensity); }
+    if(age>=3.) { return vec3f(0.); }
+    flashShoulder = .055*smoothstep(0.,.015,age);
+    // Retain the staged Mach cells analytically. The thin nozzle is
+    // narrower than one volume sample on nearly axial rays.
+    let j = jetFrame(p,nozzle,focal,gate);
+    let ignition = smoothstep(.02,.19,age);
+    var column = vec3f(0.);
+    if(j.inside && intensity>.001) {
+        let dt = instant-jetBirthW(travel-j.d,.56);
+        let disperse = smoothstep(.9,5.,j.d)*smoothstep(.16,.72,dt);
+        if(disperse<1.) {
+            let collimated = p+j.normal*j.across*(.48*ignition);
+            column = (1.-disperse)*gasOriginal(collimated,nozzle,age,focal,gate,intensity);
+        }
+    }
+    let wake = jetFibreWake(p,focal,gate,age);
+    let gas = column*jetTransmission+wake;
+    let excess = max(vec3f(0.),gas-2.4);
+    return mix(gas,gas-excess+2.*(1.-exp(-.5*excess)),ignition);
+}
