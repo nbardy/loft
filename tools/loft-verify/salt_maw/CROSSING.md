@@ -154,3 +154,35 @@ ffprobe -v error -show_entries stream=duration,nb_frames keel/both.mp4'
 ```
 
 Local render record for story.loft with keel.json and its cross lens on Apple M4, shared GPU allocation 48%, one CPU core. The 336 frame requests at 1280 × 640 reported p95 520.09 ms under shared load. No timing comparison was made.
+
+## Breaker
+
+[Film and comparisons](../../../out/sandworm_atlas/breaker.html) · [Loft preset](../../../scenes/salt_maw/breaker.json)
+
+The initial 21 exposures compared the rolling rim, combined field and curved strands with curl and shear. The archived sheet lives in breaker/study.webp. It predates the low impact roll. The middle column held detail against the dark trunk. The final shot uses model 4 from the bronze cone, with an additional sheet at the receiving bank.
+
+The grain packets are unchanged. The added fine dust uses an analytic volume evaluated at the current time. The pose and distance along the plume give a release age. Elapsed time since first impact controls the receiving sheet. The last station leaving the opening determines when its supply ends. Each bank can continue to roll as the other one opens. The lighting pass integrates both this density and the packet field toward the sun. The extra dust is an optical approximation and contributes no simulated mass.
+
+Use bank_dust to adjust both openings and the ground roll. Use shoulder_dust for the hollow cone behind the jaw. Both default to zero. Return to keel.json to reset the four wake controls as well. Camera, timing and stereo are shared with Keel. The paired encoding uses the original lossless frames of each take.
+
+```sh
+export PATH="$PWD/target/lab:$PATH" OUT="$PWD/out/sandworm_atlas"
+s=scenes/salt_maw
+v=tools/loft-verify/salt_maw
+mkdir -p "$OUT/breaker"
+tools/gpu_lock.sh --gpu-util 48 --cpu-cores 1 uv run --offline --no-project python "$v/negative.py" "$s/breaker.json" "$OUT/tmp/breaker"
+cp "$OUT/keel/crossing.wav" "$OUT/breaker/"
+agent-build --light --cpu-cores 2 uv run --offline --no-project python "$v/screening.py" "$OUT/tmp/breaker" "$OUT/breaker"
+agent-build --light --cpu-cores 2 bash -ec 'cd "$OUT"
+export MAGICK_THREAD_LIMIT=1
+magick tmp/breaker/cross-0062.png -quality 95 breaker/breach.webp
+magick montage tmp/{keel,breaker}/cross-0062.png tmp/{keel,breaker}/cross-0095.png tmp/{keel,breaker}/cross-0184.png -tile 2x3 -geometry 840x+1+1 -background "#130f10" -quality 95 breaker/preview.webp
+magick montage tmp/{keel,breaker}/cross-0062.png -tile 2x1 -geometry 960x+0+0 -quality 95 breaker/both.webp
+magick montage tmp/breaker/cross-0{035,062,095,145,184,244,303,335}.png -tile 4x2 -geometry 570x+1+1 -background "#110f15" -quality 95 breaker/sand.webp
+ffmpeg -v error -y -threads 1 -framerate 24 -i tmp/keel/cross-%04d.png -threads 1 -framerate 24 -i tmp/breaker/cross-%04d.png -filter_complex_threads 1 -filter_complex "[0:v][1:v]hstack=inputs=2,scale=1920:480:out_color_matrix=bt709[film]" -map "[film]" -frames:v 336 -pix_fmt yuv420p10le -colorspace bt709 -color_primaries bt709 -color_trc bt709 -c:v libsvtav1 -g 1 -preset 10 -crf 42 -svtav1-params lp=2:tune=0:enable-variance-boost=1:variance-boost-strength=3:variance-octile=4 -movflags +faststart breaker/both.mp4 >checks/breaker-pair.log 2>&1
+ffmpeg -v error -threads 1 -xerror -i breaker/both.mp4 -f null -
+ffprobe -v error -show_entries stream=duration,nb_frames breaker/both.mp4'
+cp "$v/breaker.html" "$OUT/"
+```
+
+Verification on Apple M4 under a shared 48% GPU allocation, one CPU core, story.loft at 1280 × 640. The 21 exploratory stills, 336 final frames and 4 Keel control frames gave p95 render reports of 1062.3, 843.2 and 927.4 ms respectively. These measurements are contended. Resetting the controls matched the archived Keel RGB at frames 40 and 199. At frames 62 and 150, four and two pixels respectively differed by one code value at most. The reset is visually close but not bit-identical. Breaker changed 12.35% of frame 62 and 33.96% of frame 199 by at least eight code values in one or more channels relative to the archived Keel capture. These figures measure the sensitivity of the image, not the physical volume of the plume.

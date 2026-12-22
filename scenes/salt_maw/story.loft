@@ -529,6 +529,10 @@ param drainage: f = 1 in 0..1
 fn coating() -> v4 { [runoff,glide,drainage,domain().w] }
 # A thin film after the first rise. Optical density and time to shed.
 param dust_coat: f = 1.776 in 0..2.8
+# Extra airborne sheets for the long crossing. Preserve the original takes.
+param bank_dust: f = 0 in 0..4
+param shoulder_dust: f = 0 in 0..4
+fn sheet_gains() -> v2 { [bank_dust,shoulder_dust] }
 param swirl: f = 0 in 0..1
 fn swirl_amount() -> f { swirl }
 param shed_s: f = 0.674 in 0.06..2.7
@@ -1198,10 +1202,10 @@ schedule Main {
   # The first two volumes in HazeField remain available to the surfaces.
   # During diffusion the unwritten fine volume is scratch space. Light it
   # only after reading all the sources into their own world-space grid.
-  table(AirFrame,row: Setting,capacity: 7)
+  table(AirFrame,row: Setting,capacity: 10)
   table(FineDust,row: Concentration,capacity: 3276800)
-  pass align_cloud reads [FrameUniform,DustDensity,BurrowSpine] writes [AirFrame,HazeField] {
-    dispatch("supply.wgsl","supply",1,swirl: swirl_amount,helix: helix,thread_shape: thread_shape,stage: stage,flow: dispersion,plume: plume,outer: outer_box,grid: "voxel.wgsl",
+  pass align_cloud reads [FrameUniform,DustDensity,BurrowSpine,Crossing] writes [AirFrame,HazeField] {
+    dispatch("supply.wgsl","supply",1,sheets: sheet_gains,swirl: swirl_amount,helix: helix,thread_shape: thread_shape,stage: stage,flow: dispersion,plume: plume,outer: outer_box,grid: "voxel.wgsl",
       weather: weather,clouds: fog_settings,fray: breakup,current: wind_path,noise: "../../stdlib/noise/value3.wgsl",deposit: "deposit.wgsl")
   }
   pass diffuse_x reads [FrameUniform,AirFrame,DustDensity] writes [HazeField] {

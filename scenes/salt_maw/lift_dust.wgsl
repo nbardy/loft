@@ -1,4 +1,5 @@
 //@import "../../stdlib/core/frame_uniform.wgsl" as clock
+//@import "collar.wgsl" as ring
 //@import "turbulence.wgsl" as cloud
 @group(1) @binding(0) var<storage,read_write> FineDust:array<f32>;
 @group(1) @binding(1) var<storage,read> AirFrame:array<vec4f>;
@@ -91,9 +92,109 @@ fn lift(u:vec3f)->f32 {
     let content=mix(veil,cord,fray);
     return flow.y*wisp*falloff*content;
 }
+// A packet footprint can vanish within one tick. Reconstruct the history
+// of the released sheet from distance along its generator instead. This
+// makes the leading curl and the last puff independent of render order.
+fn bank_sheet(p:vec3f,vent:vec4f,receiver:bool,flow:vec4f)->f32 {
+    let age=vent.z;
+    let after=vent.w;
+    if age<=0. || after>=5.5 {return 0.;}
+    let h=p.y-vent.y;
+    if h< -12. || h>48. || abs(p.x-vent.x)>56. || abs(p.z)>47. {return 0.;}
+    let wind=AirFrame[7].zw;
+    let distance_up=max(0.,h+5.);
+    let advect=distance_up/13.;
+    let lean=select(.32,-.16,receiver);
+    let xz=p.xz-vec2f(vent.x+lean*distance_up,0.)-wind*advect;
+    let radius=length(xz);
+    let travel=distance_up+.39*max(0.,radius-7.);
+    let lag=travel/(14.1*flow.z);
+    let when=age-lag;
+    if when< -.49 || after-lag>2.8 {return 0.;}
+    let phase=select(0.,13.7,receiver);
+    let n=ring::collar_noise(vec3f(.071*xz,travel*.061-.74*age*flow.z+phase));
+    let rise=distance_up+3.4*n.z;
+    let alive=smoothstep(-.43,.38,when+.34*n.y)*(1.-smoothstep(-.4,2.6,after-lag));
+    let fade=1.-smoothstep(19.,43.,rise);
+    let foot=smoothstep(-11.,-2.,h);
+    let opening=exp(-.34*max(0.,when)*max(0.,when));
+    let weight=alive*fade*foot*smoothstep(0.,.34,age)*(1.-smoothstep(3.,5.5,after));
+    if weight<.001 {return 0.;}
+    // The fast lip entrains a wider, slower rim. Turn the cross section
+    // backwards around that rim to keep folds moving after the burst.
+    let z=rise/7.8;
+    let r=radius/(7.9+.92*n.x);
+    let radial=xz/max(.001,radius);
+    let offset=vec2f(r-1.-.43*z-.18*n.y,z-1.25*age*flow.z+.31*n.x);
+    let roll=2.8*exp(-1.14*dot(offset,offset));
+    let bend=sin(roll)*offset.y+(cos(roll)-1.)*offset.x;
+    let local=vec3f(radial*(r+.64*bend-.16*n.x),z-.47*sin(roll)*offset.x);
+    let d=cloud::fog(local,.84*age*flow.z+phase,vec4f(flow.x,1.,flow.z,flow.w),AirFrame[3].w,AirFrame[4]);
+    let mist=exp(-1.35*offset.x*offset.x)*(.78+.42*n.z);
+    return weight*(.46+1.24*opening)*(.14*mist+1.4*d/(.88+.46*d));
+}
+
+// The head travels forward through its own expanding wake. Evaluate the
+// test cone in the local tangent frame and release it down the flanks.
+fn shoulder_sheet(p:vec3f,flow:vec4f)->f32 {
+    let collar=BurrowSpine[295];
+    let behind=dot(collar.origin.xyz-p,collar.axis.xyz);
+    if behind< -7. || behind>52. {return 0.;}
+    let flat=vec3f(-collar.axis.y,collar.axis.x,0.);
+    let off=p-collar.origin.xyz;
+    let xy=vec2f(off.z,dot(flat,off));
+    let z=behind/8.4;
+    let point=vec3f(xy/8.6,z);
+    let age=AirFrame[8].z;
+    let gate=smoothstep(.02,.67,age)*(1.-smoothstep(2.6,5.1,age))*smoothstep(-6.,6.,behind)
+        *(1.-smoothstep(29.,51.,behind))*smoothstep(-.35,.1,age-behind/24.);
+    if gate<.001 || length(xy)>45. {return 0.;}
+    let d=cloud::fog(point,age*flow.z*1.47,vec4f(flow.x,1.,flow.z,flow.w),AirFrame[3].w,AirFrame[4]);
+    return gate*d/(.65+.49*d);
+}
+// Sand rebounds outwards along the receiving bank. Slower fines keep
+// arriving from the buried flanks until the tail is through the opening.
+fn ground_roll(p:vec3f,vent:vec4f,flow:vec4f)->f32 {
+    let age=vent.z;
+    let h=p.y-vent.y;
+    if age<=0. || h>22. || h< -3. || vent.w>4. {return 0.;}
+    let xy=p.xz-vec2f(vent.x,0.)-AirFrame[7].zw*(.14*h);
+    let r=length(xy);
+    if r>48. || r<.002 {return 0.;}
+    let u=xy/r;
+    let z=(r-5.)/7.;
+    let lag=max(0.,r-6.)/12.;
+    let released=age-lag;
+    if released< -.29 {return 0.;}
+    let n=ring::collar_noise(vec3f(2.8*u,.49*z-.68*age)+vec3f(27.,18.,9.));
+    let top=7.+3.7*n.x+1.8*n.z;
+    let layer=(h-top)/6.4;
+    let live=smoothstep(-.26,.49,released+.23*n.z)*smoothstep(0.,.45,age)
+        *(1.-smoothstep(0.,2.45,vent.w-lag))*(1.-smoothstep(18.,43.,r));
+    let floor_haze=exp(-1.35*layer*layer)*(.8+.42*n.y);
+    let profile=vec3f(u*(1.+.43*z+layer*.63),z+.26*n.y);
+    let d=cloud::fog(profile,age*1.12,vec4f(flow.x,1.,flow.z,flow.w),AirFrame[3].w,AirFrame[4]);
+    return live*(.42+.56*exp(-.69*released*released)+.42*smoothstep(-2.,0.,vent.w))
+        *(.28*floor_haze+1.45*d/(.83+.52*d));
+}
+fn airborne(j:u32)->f32 {
+    let gains=AirFrame[7].xy;
+    if max(gains.x,gains.y)<=0. {return 0.;}
+    let box=AirFrame[2];
+    let cell=vec3f(vec3u(j%160u,j/25600u,(j/160u)%160u))-vec3f(79.5,-.5,79.5);
+    let p=box.xyz+box.w*cell;
+    let flow=AirFrame[0];
+    let a=AirFrame[8];
+    let b=AirFrame[9];
+    let billow=bank_sheet(p,a,false,flow)+bank_sheet(p,b,true,flow);
+    let skirt=ground_roll(p,b,flow);
+    let mantle=shoulder_sheet(p,flow);
+    let edge=min(min(80.-abs(cell.x),80.-abs(cell.z)),min(cell.y,128.-cell.y));
+    return flow.y*smoothstep(0.,6.,edge)*(.095*gains.x*(billow+skirt)+.096*gains.y*mantle);
+}
 @compute @workgroup_size(128) fn lift_off(@builtin(global_invocation_id) id:vec3u){
     if AirFrame[2].w<=0. {return;}
     let j=id.x;
     let u=vec3f(vec3u(j%160u,j/25600u,(j/160u)%160u))-vec3f(79.5,-.5,79.5);
-    FineDust[j]=lift(u);
+    FineDust[j]=lift(u)+airborne(j);
 }
