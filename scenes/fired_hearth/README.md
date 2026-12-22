@@ -12,6 +12,8 @@ Start with the [mounted scene](standing_rider.loft). See the [shot review](SHOT_
 
 [Compare lamp positions 1 and 4](review/satin/index.html#grain) before and after reducing broad variation on the fresh hide. [Try the pad cross-section](review/satin/index.html#pad) to paint travel limits, redistribute the load and compare the full solve with a small lookup table. This separate experiment does not change the mounted geometry.
 
+Read the [cloth research and mounted experiment plan](../../docs/research/DEFORMABLE_SURFACES.md) for the scarf comparison, moving pad, strap contact and simulation cache.
+
 The [interactive optics sketch](review/leather.html) isolates one flat patch. See [math and measurements](../../design_docs/leather.md) for the implementation and its limits. The [previous gallery](review/saddlery/index.html) preserves the original light and saddle controls at `cae58155`.
 
 Render the [six close views](saddle.json), [wind profile](saddle_profile.json) and [strip study](../fibre_study/satin.json) from the repository root on a healthy GPU.
