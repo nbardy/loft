@@ -530,6 +530,10 @@ fn coating() -> v4 { [runoff,glide,drainage,domain().w] }
 # A thin film after the first rise. Optical density and time to shed.
 param dust_coat: f = 1.776 in 0..2.8
 # Extra airborne sheets for the long crossing. Preserve the original takes.
+param roof_depth_m: f = 0 in 0..14
+param dust_light: f = 0 in 0..3
+fn roof_depth() -> f { roof_depth_m }
+fn dust_key() -> f { dust_light }
 param bank_dust: f = 0 in 0..4
 param shoulder_dust: f = 0 in 0..4
 fn sheet_gains() -> v2 { [bank_dust,shoulder_dust] }
@@ -764,7 +768,7 @@ schedule Main {
   table(Shaft,row: Setting,capacity: 313)
   pass read_controls reads [FrameUniform] writes [Rigging] {
     dispatch("rigging.wgsl","collect",1,motor: motor,cutter: cutter,stage: stage,valves: valves,form: build_form,roll: arch_motion,dive: dive,
-      helix: helix,thread_shape: thread_shape,clutch: clutch,cliff: cliff,spray: spray,sleeve: sleeve,entry_drag: entry_drag)
+      helix: helix,thread_shape: thread_shape,clutch: clutch,cliff: cliff,spray: spray,sleeve: sleeve,entry_drag: entry_drag,roof: roof_depth)
   }
   pass support_load reads [FrameUniform,Rigging] writes [BoreLog,Shaft] {
     dispatch(contact::solve,1)
@@ -1126,7 +1130,7 @@ schedule Main {
     dispatch("lut.wgsl","bake_print",562,film: film,stock: "stock.wgsl")
   }
   pass bend reads [FrameUniform,SandHistory,BurrowSpine,SandPatch,SpringLag,Tension,LateBed] writes [Shell] {
-    dispatch("sculpt.wgsl","sculpt",3269,scarp: "scarp.wgsl",cliff: cliff,after: "late_sample.wgsl",capture: capture_layer,plant: "spread_lip.wgsl",softness: spread_softness,membrane: "membrane.wgsl",settle: "settle.wgsl",sag: lip_sag,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,feeding: feeding,
+    dispatch("sculpt.wgsl","sculpt",3269,roof: roof_depth,scarp: "scarp.wgsl",cliff: cliff,after: "late_sample.wgsl",capture: capture_layer,plant: "spread_lip.wgsl",softness: spread_softness,membrane: "membrane.wgsl",settle: "settle.wgsl",sag: lip_sag,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,feeding: feeding,
       landscape: "landscape.wgsl",country: country,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",fitted: "fitted.wgsl",anatomy: "anatomy.wgsl",sector: "../../stdlib/motion/spread_sector.wgsl",span: tongue_span,bracing: bracing,hook: hook,entry: "entry.wgsl",burrow_entry: "../../stdlib/motion/burrow_entry.wgsl",band: "band.wgsl",peristalsis: "../../stdlib/motion/peristalsis.wgsl",pump: pump,ovalize: "../../stdlib/motion/ovalize.wgsl",proportions: proportions,body: body,bands: bands,replacement: replacement,contour: contour,
       lag: "../../stdlib/motion/inertia_sample.wgsl",follow: "follow_tip.wgsl",flex: flex,profiles: profiles,structure: structure,hood: hood,arch_support: arch_support,rugae: "rugae.wgsl",helix: helix,thread_shape: thread_shape,dentition: dentition,
@@ -1202,10 +1206,10 @@ schedule Main {
   # The first two volumes in HazeField remain available to the surfaces.
   # During diffusion the unwritten fine volume is scratch space. Light it
   # only after reading all the sources into their own world-space grid.
-  table(AirFrame,row: Setting,capacity: 10)
+  table(AirFrame,row: Setting,capacity: 11)
   table(FineDust,row: Concentration,capacity: 3276800)
   pass align_cloud reads [FrameUniform,DustDensity,BurrowSpine,Crossing] writes [AirFrame,HazeField] {
-    dispatch("supply.wgsl","supply",1,sheets: sheet_gains,swirl: swirl_amount,helix: helix,thread_shape: thread_shape,stage: stage,flow: dispersion,plume: plume,outer: outer_box,grid: "voxel.wgsl",
+    dispatch("supply.wgsl","supply",1,dust_key: dust_key,roof: roof_depth,sheets: sheet_gains,swirl: swirl_amount,helix: helix,thread_shape: thread_shape,stage: stage,flow: dispersion,plume: plume,outer: outer_box,grid: "voxel.wgsl",
       weather: weather,clouds: fog_settings,fray: breakup,current: wind_path,noise: "../../stdlib/noise/value3.wgsl",deposit: "deposit.wgsl")
   }
   pass diffuse_x reads [FrameUniform,AirFrame,DustDensity] writes [HazeField] {
@@ -1309,7 +1313,7 @@ schedule Main {
       clouds: fog_settings,plume: plume,outer: outer_box,grid: "voxel.wgsl",volume: "volume.wgsl",noise: "../../stdlib/noise/value3.wgsl",current: current)
   }
   pass develop reads [FrameUniform,Grade,ViewFrame,HazeField,ProbeHits,RimTrace,LayerLight,Pressure,ForcedGrid,Plate,Z,GrainLayer,Negative] writes [Negative] {
-    draw("air.wgsl","screen","print_plate",vertices: 3,cull: none,capture: capture_layer,intake: intake,mode: mode,current: current,layout: "probe.wgsl",
+    draw("air.wgsl","screen","print_plate",vertices: 3,cull: none,dust_key: dust_key,capture: capture_layer,intake: intake,mode: mode,current: current,layout: "probe.wgsl",
       paper: "paper.wgsl",wake_sample: "wake_sample.wgsl",flow: dispersion,fray: breakup,
       upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,orb: orb,
       box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,

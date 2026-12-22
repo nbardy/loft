@@ -38,6 +38,16 @@ fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
         box=vec4f(mix(-14.,17.,leave),-3.5,0.,select(0.,.746,enabled));
         if stage.x>5.5 {box=vec4f(17.,-3.5,0.,select(0.,1.11,enabled));}
     }
+    let lighting={{DUST_KEY}}();
+    AirFrame[10]=vec4f(lighting,{{ROOF}}(),0.,0.);
+    if lighting>0. && stage.x>6.5 && box.w>0. {
+        // Focus the same voxel budget on the opening, then expand to
+        // contain both banks. Contract again after the tail clears.
+        let open=smoothstep(3.3,6.15,t);
+        let close=smoothstep(10.3,13.6,t);
+        box=vec4f(mix(-20.,17.,open)+37.*close, -3.5,0.,
+            .53+.55*open-.49*close);
+    }
     AirFrame[0]=flow*vec4f(1.,{{CLOUDS}}().x,1.,1.);
     AirFrame[1]=cloud_box(layer);
     AirFrame[2]=box;
@@ -64,7 +74,7 @@ fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
         let tail=pose.origin.w-pose.origin.x;
         // Retain each portal for the passage of the entire trunk. Start
         // at the leading lip and shut off only after the trailing plates.
-        AirFrame[8]=vec4f(flight.beat.zw,(pose.origin.w+12.)/speed,tail/speed);
+        AirFrame[8]=vec4f(flight.beat.zw,(pose.origin.w+12.+.48*{{ROOF}}())/speed,tail/speed);
         AirFrame[9]=vec4f(flight.impact.x,.35,t-flight.beat.x,(tail-flight.curve.w)/speed);
     }
     // Zero pitch is explicit. The volume may still hold last frame's

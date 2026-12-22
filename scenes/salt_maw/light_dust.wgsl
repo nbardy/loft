@@ -32,6 +32,18 @@ fn encode(v:vec2f)->u32 {return pack2x16unorm(.25*sqrt(max(v,vec2f(0))));}
         if cell.y+2u*n>=128u {break;}
         over+=2.*FineDust[j+51200u*n];
     }
+    if AirFrame[10].x>0. {
+        // Three paths through the same extinction field. Grazing sunlight
+        // is attenuated more strongly than the diffuse upper hemisphere.
+        let sun_tau=s*depth;
+        let sky_tau=s*over;
+        let lit=sun_coverage(world);
+        let direct=lit*exp(-1.47*sun_tau);
+        let sky_fill=exp(-.76*sky_tau);
+        let broad=exp(-.31*(sun_tau+.54*sky_tau))*(.38+.62*lit);
+        HazeField[i]=vec2u(encode(vec2f(d,d*direct)),encode(vec2f(d*sky_fill,d*broad)));
+        return;
+    }
     let beam=exp(-s*depth)*sun_coverage(world);
     let sky=exp(-s*over);
     HazeField[i]=vec2u(encode(vec2f(d,d*beam)),encode(vec2f(d*sky,d*exp(-.28*s*over))));

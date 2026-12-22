@@ -193,6 +193,8 @@ def run(folder, p, quick):
     if p["action"]>=6:
         variants={"Fossil":{}, "right":variants["right"], "rings":variants["rings"],
                   ("alternate lead" if p["action"]==7 else "long lead"):{"screw.pitch_m":42 if p["action"]==7 else 10.5},"replay":{}}
+        if p.get("roof_depth_m",0)>0:
+            variants={"Fossil":{}, "no roof":{"roof_depth_m":0}, **variants}
     elif quick:
         variants = {k:variants[k] for k in ["Fossil","brake","reverse","replay"]}
     rows, failures = [], []
@@ -203,6 +205,12 @@ def run(folder, p, quick):
                 ref = state
                 if p["action"]<6: checks["nominal stroke"] = m["cut_10m"] > 0
                 checks["nonzero spray on both banks"] = min(m["front_m3"],m["back_m3"])>0
+            elif label=="no roof":
+                # Isolate extra launch pressure with the very same speed,
+                # trajectory, packet settings and camera. Compare before
+                # either take could possibly touch the receiving bank.
+                checks["same spine drive"]=np.array_equal(state[0],ref[0])
+                checks["early pressure transfer"]=state[1][36]<ref[1][36]
             elif label in ("optics","replay"):
                 for a, b, name in zip(ref, state, ["Crossing","Issued","Slide","SandPatch","Flights","Shove","Sling"]):
                     checks[label+" "+name] = np.array_equal(a,b)

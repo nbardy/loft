@@ -43,6 +43,40 @@ fn panel(i:u32,j:u32)->mat4x3f {
     let along=slip_face(centre-vec2f(.5,0.),h)-slip_face(centre+vec2f(.5,0.),h);
     let across=slip_face(centre-vec2f(0.,.5),h)-slip_face(centre+vec2f(0.,.5),h);
     let gradient=vec3f(along,1.,across);
+    // A rising plate loads the roof before it intersects the surface.
+    // Send the subsurface part of the swept volume along the face normal
+    // to the loose cap. The shallow contact below takes over at 5.6 m.
+    let reach=FlightStamp[43].y;
+    if reach>0. && FlightStamp[3].w>6.5 && tick<49u && depth>5.6 && depth<5.6+reach {
+        let nroof=normalize(gradient);
+        let approach=dot(f.velocity,nroof);
+        let load=dot(f.normal,nroof);
+        let over=depth-5.6;
+        let transmission=smoothstep(.02,.57,load)*smoothstep(0.,12.,approach)
+            *(1.-smoothstep(.15*reach,reach,over))*smoothstep(0.,1.5,over);
+        if transmission>0. {
+            let axis=vec2f(centre.x+27.,centre.y)+6.*f.normal.xz;
+            let outward=axis/max(.5,length(axis));
+            let lifted=centre+outward*(1.9+.29*over);
+            let site=(lifted-p.xy)/p.z+vec2f(31.5,23.5);
+            if all(site>=vec2f(0.)) && all(site<vec2f(63.)) {
+                let strength=clamp(.56+.38*grain3(vec3f(centre*.27,4.3)),.3,1.);
+                let v=approach*strength*normalize(vec3f(outward.x+.18,1.36,outward.y));
+                let units=u32(round(4096.*f.volume*transmission*FlightStamp[40].z));
+                let base=3072u*(tick+1u)+u32(site.x)+64u*u32(site.y);
+                let a=fract(site);
+                let lo=u32(round((1.-a.y)*f32(units)));
+                let ll=u32(round((1.-a.x)*f32(lo)));
+                let ul=u32(round((1.-a.x)*f32(units-lo)));
+                // No face id here. Detached roof grains cannot latch
+                // onto the buried driving plate.
+                paint(base,ll,v);
+                paint(base+1u,lo-ll,v);
+                paint(base+64u,ul,v);
+                paint(base+65u,units-lo-ul,v);
+            }
+        }
+    }
     let dz=dot(gradient,f.velocity)/24.;
     let contact=(wet(depth+dz)+4.*wet(depth)+wet(depth-dz))/6.;
     if contact<=0. {return;}

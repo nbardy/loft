@@ -314,6 +314,7 @@ fn impression(uv:vec2f,t:f32)->vec4f {
     }
     var over_grains=grain_colour;
     if st.y>0. && st.z>0. {
+        let dust_key={{DUST_KEY}}();
         let settings=layer_settings();
         let have_low=settings.x>0.;
         var begin=max(0.,dot(c.aim-eye,ray)-60.);
@@ -322,7 +323,7 @@ fn impression(uv:vec2f,t:f32)->vec4f {
             // Intersect the union of the bed and the taller launch plume.
             let inv=1./select(ray,vec3f(1.e-9),abs(ray)<vec3f(1.e-9));
             let a=(LOW_MIN-eye)*inv;
-            let b=(vec3f(90,56,94)-eye)*inv;
+            let b=(vec3f(90,select(56.,88.,dust_key>0.),94)-eye)*inv;
             let lo=min(a,b);
             let hi=max(a,b);
             begin=max(0.,max(lo.x,max(lo.y,lo.z)));
@@ -341,6 +342,7 @@ fn impression(uv:vec2f,t:f32)->vec4f {
         }
         let fray={{FRAY}}();
         if wrap {steps=max(steps,min(328u,u32(ceil(max(0.,end-begin)/mix(.86,.57,fray)))));}
+        if wrap && dust_key>0. {steps=max(steps,min(480u,u32(ceil(max(0.,end-begin)/.41))));}
         let wide=max(0.,end-begin)/f32(steps);
         let centre=dot(vec3f(-31.5,6.11,1.1)-eye,ray);
         let near=clamp(centre-14.,begin,max(begin,end));
@@ -376,7 +378,7 @@ fn impression(uv:vec2f,t:f32)->vec4f {
             }
             if step_m<=0. {continue;}
             let loc=eye+ray*(start+position*step_m);
-            if loc.y>55. || loc.y<select(-8.,-9.,have_low) {continue;}
+            if loc.y>select(55.,87.,dust_key>0.) || loc.y<select(-8.,-9.,have_low) {continue;}
             var haze=vec2f(0);
             if loc.y<24. {
                 if !have_low {
@@ -410,7 +412,18 @@ fn impression(uv:vec2f,t:f32)->vec4f {
                 if wrap {
                     let fill=vec3f(.217,.109,.052)*fine.z+vec3f(.113,.046,.016)*fine.w;
                     let spark=vec3f(1.32)+fray*vec3f(1.31,.861,.55);
-                    inscatter+=(fill+albedo*(direct*spark*fine.y*beam-ambient*fine.x))/extinction;
+                    if dust_key>0. {
+                        // fine.y already carries attenuation to the sun.
+                        // Use the cone's warm key and cool sky in scene
+                        // linear units. The broad path lights the lee fold.
+                        let shaft=pow(saturate(.5+.5*dot(ray,key())),3.);
+                        let key_rgb=vec3f(3.62,1.82,.81)*(.514+.977*shaft);
+                        let scattered_fine=dust_key*(key_rgb*fine.y
+                            +vec3f(.21,.29,.455)*fine.z+vec3f(.83,.46,.235)*fine.w);
+                        inscatter+=(scattered_fine-albedo*ambient*fine.x)/extinction;
+                    }else{
+                        inscatter+=(fill+albedo*(direct*spark*fine.y*beam-ambient*fine.x))/extinction;
+                    }
                 }
                 integrated+=tr*amount*vec3f(low.x,low.y*beam,low.x-low.y*beam)/extinction;
             }

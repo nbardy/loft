@@ -130,7 +130,7 @@ fn bank_sheet(p:vec3f,vent:vec4f,receiver:bool,flow:vec4f)->f32 {
     let bend=sin(roll)*offset.y+(cos(roll)-1.)*offset.x;
     let local=vec3f(radial*(r+.64*bend-.16*n.x),z-.47*sin(roll)*offset.x);
     let d=cloud::fog(local,.84*age*flow.z+phase,vec4f(flow.x,1.,flow.z,flow.w),AirFrame[3].w,AirFrame[4]);
-    let mist=exp(-1.35*offset.x*offset.x)*(.78+.42*n.z);
+    let mist=select(1.,.34,AirFrame[10].x>0.)*exp(-1.35*offset.x*offset.x)*(.78+.42*n.z);
     return weight*(.46+1.24*opening)*(.14*mist+1.4*d/(.88+.46*d));
 }
 
@@ -150,6 +150,10 @@ fn shoulder_sheet(p:vec3f,flow:vec4f)->f32 {
         *(1.-smoothstep(29.,51.,behind))*smoothstep(-.35,.1,age-behind/24.);
     if gate<.001 || length(xy)>45. {return 0.;}
     let d=cloud::fog(point,age*flow.z*1.47,vec4f(flow.x,1.,flow.z,flow.w),AirFrame[3].w,AirFrame[4]);
+    if AirFrame[10].x>0. {
+        // Keep empty space between folded strands as the rim opens.
+        return gate*d/(.94+.13*d);
+    }
     return gate*d/(.65+.49*d);
 }
 // Sand rebounds outwards along the receiving bank. Slower fines keep

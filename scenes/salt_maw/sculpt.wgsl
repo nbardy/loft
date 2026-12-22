@@ -64,8 +64,32 @@ fn ring_settings()->vec2f{return {{BANDS}}();}
                 // Keep the mesh at the bed. Detached sand belongs to Flights.
                 let m=arc_settings().w;
                 let r=length((ground-vec2f(-24.,0.))*vec2f(.82,1.));
-                plane+=1.15*smoothstep(-22.,-13.,m)*(1.-smoothstep(-13.,-3.,m))*exp(-.012*r*r);
-                change.x=2.2*tanh(change.x/2.2);
+                let reach={{ROOF}}();
+                if reach>0. {
+                    let d=ground-vec2f(-27.,0.);
+                    let n=grain3(vec3f(.26*ground,13.));
+                    let chips=grain3(vec3f(.89*ground,4.));
+                    let distance_m=length(d*vec2f(.91,1.))+2.7*(n-.5)+.8*(chips-.5);
+                    let az=d/max(.05,length(d));
+                    let block=grain3(vec3f(5.6*az,.29*distance_m));
+                    let fissure=smoothstep(.025,.39,abs(block-.44));
+                    // Match the depth band loaded by the rising skin.
+                    // A compressed cap heaves, then fails outwards.
+                    let travel=m+14.+.54*reach-1.14*distance_m+5.*(block-.5);
+                    let area=1.-smoothstep(10.,19.,distance_m);
+                    let lift=smoothstep(-12.,-2.,travel)*(1.-smoothstep(-2.,10.,travel));
+                    let breakaway=smoothstep(-3.,7.,travel)*(1.-smoothstep(17.,36.,travel));
+                    let lip=exp(-.063*sqr(distance_m-12.));
+                    let hit=clamp(-change.x,0.,2.);
+                    let slump=smoothstep(-6.,6.,m)*(1.-smoothstep(20.,138.,m));
+                    let sag=(1.-smoothstep(7.,13.,distance_m))*slump;
+                    plane+=min(1.,reach*.14)*(area*lift*(2.45+2.05*fissure+.68*hit)
+                        +lip*breakaway*(1.55+2.18*block)-sag*(2.85+1.45*n));
+                    change.x=4.*tanh(change.x/4.);
+                }else{
+                    plane+=1.15*smoothstep(-22.,-13.,m)*(1.-smoothstep(-13.,-3.,m))*exp(-.012*r*r);
+                    change.x=2.2*tanh(change.x/2.2);
+                }
             }else if stage_settings().x>5.5 {
                 // Lift a plug before the lip breaks free. The rim slumps
                 // down both flanks while the centre opens for the jaw.
