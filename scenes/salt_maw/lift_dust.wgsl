@@ -1,22 +1,23 @@
 //@import "../../stdlib/core/frame_uniform.wgsl" as clock
 //@import "collar.wgsl" as ring
+@group(1) @binding(4) var<storage,read> BankRoll:array<vec4f>;
 //@import "turbulence.wgsl" as cloud
 @group(1) @binding(0) var<storage,read_write> FineDust:array<f32>;
 @group(1) @binding(1) var<storage,read> AirFrame:array<vec4f>;
 @group(1) @binding(2) var<storage,read> HazeField:array<vec2u>;
-fn smooth_mass(p:vec3f,box:vec4f)->f32 {
+fn smooth_mass(p:vec3f,box:vec4f)->vec2f {
     let grid=(p-box.xyz)/box.w-.5;
     let lo=vec3i(floor(grid));
-    if any(lo<vec3i(-1)) || any(lo>=vec3i(96,64,80)) {return 0.;}
+    if any(lo<vec3i(-1)) || any(lo>=vec3i(96,64,80)) {return vec2f(0.);}
     let a=fract(grid);
-    var result=0.;
+    var result=vec2f(0.);
     for(var j=0u;j<8u;j++){
         let off=vec3i(vec3u(j&1u,(j>>1u)&1u,j>>2u));
         let v=lo+off;
         if any(v<vec3i(0)) || any(v>=vec3i(96,64,80)) {continue;}
         let k=select(1.-a,a,off==vec3i(1));
         let cell=983041u+u32(v.x+96*v.y+6144*v.z);
-        result+=k.x*k.y*k.z*bitcast<f32>(HazeField[cell].x);
+        result+=k.x*k.y*k.z*bitcast<vec2f>(HazeField[cell]);
     }
     return result/(box.w*box.w*box.w);
 }
@@ -60,10 +61,9 @@ fn on_shaft(pos:vec3f,t:f32,flow:vec4f,fray:f32,style:vec4f)->f32 {
     return gate*cloud::fog(fibre,t*.34-.06*s,vec4f(flow.x,1.,flow.z,1.),fray,AirFrame[4]);
 }
 
-fn lift(u:vec3f)->f32 {
+fn lift(u:vec3f,mass:f32)->f32 {
     let box=AirFrame[2];
     let pos=box.xyz+box.w*u;
-    let mass=smooth_mass(pos,AirFrame[1]);
     if mass<=.000002 {return 0.;}
     let flow=AirFrame[0];
     let force=AirFrame[3];
@@ -213,7 +213,8 @@ fn airborne(j:u32)->f32 {
     if AirFrame[2].w<=0. {return;}
     let j=id.x;
     let u=vec3f(vec3u(j%160u,j/25600u,(j/160u)%160u))-vec3f(79.5,-.5,79.5);
-    let base=lift(u);
+    let src=smooth_mass(AirFrame[2].xyz+AirFrame[2].w*u,AirFrame[1]);
+    let base=lift(u,src.x);
     let veil=airborne(j);
     // Both source estimates overlap near release. Avoid adding a second
     // opaque copy of the same structure at the point of overlap.
@@ -237,5 +238,33 @@ fn airborne(j:u32)->f32 {
     let clear=1.-passage*(1.-outer);
     let fall=mix(.48,1.,smoothstep(-3.,8.,delta.y));
     let bank=max(base,veil)+.23*min(base,veil);
-    FineDust[j]=bank*clear*mix(1.,fall,passage);
+    var cloud=bank*clear*mix(1.,fall,passage);
+    if AirFrame[11].y>0. {
+        let column=BankRoll[j%25600u];
+        // A falling curtain flares at the slip face. Use the same bed
+        // profile as the ballistic solver. Break up the dense foot with
+        // tilted shear, then transport and light it with the upper dust.
+        let h=p.y-column.x;
+        if h<= -3. || (src.y<=0. && (column.z<=0. || h>13.)) {
+            FineDust[j]=cloud;
+            return;
+        }
+        let time=clock::frame.eye.w;
+        let drift=p.xz-AirFrame[7].zw*time;
+        let eddy=ring::collar_noise(vec3f(.19*drift,.34*h-1.27*time));
+        let under=1.-smoothstep(1.,14.,h);
+        let curl=ring::collar_noise(vec3f(.30*drift+.63*eddy.xy,.63*h+.74*eddy.z-1.9*time));
+        let broken=clamp(1.+under*(1.2*eddy.x+.77*curl.z),.14,2.35);
+        // The low curl is a separate entrainment source. Its leading
+        // edge rolls over dense sand and tears open at the windward lip.
+        let height=max(.92,column.w);
+        let above=(h-.53*height+1.33*eddy.z+.72*curl.y)/height;
+        let sheet=exp(-2.35*above*above)*smoothstep(-2.,.7,h);
+        let roll=sheet*column.z*AirFrame[7].x*AirFrame[11].y;
+        let ribs=smoothstep(-.51,.46,eddy.y+.41*curl.x+.32*eddy.z);
+        let lift_off_bank=.19*roll*(.18+2.15*ribs*ribs);
+        let border=min(80.-abs(u.x),80.-abs(u.z));
+        cloud+=(src.y*broken+lift_off_bank*smoothstep(0.,5.,border))*clear;
+    }
+    FineDust[j]=cloud;
 }

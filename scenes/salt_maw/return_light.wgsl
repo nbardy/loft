@@ -3,6 +3,7 @@
 // independent, so a solid in shadow cannot emit another bright shaft.
 @group(1) @binding(0) var<storage,read> AirFrame:array<vec4f>;
 @group(1) @binding(1) var<storage,read> SunDust:array<vec2u>;
+@group(1) @binding(2) var<storage,read> BankRoll:array<vec4f>;
 @group(2) @binding(0) var<storage,read_write> HazeField:array<vec2u>;
 fn encode_return(v:vec2f)->u32 {return pack2x16unorm(.25*sqrt(max(v,vec2f(0))));}
 @compute @workgroup_size(128)
@@ -37,7 +38,16 @@ fn diffuse_return(@builtin(global_invocation_id) id:vec3u) {
             start+=span;
         }
     }
-    let bounce=(1.-tr0)*local.x+fill/6.;
+    var bounce=(1.-tr0)*local.x+fill/6.;
+    if AirFrame[11].y>0. {
+        // The downward path sees a sunlit bank through the same dust.
+        // Use a short diffuse return, attenuated over its vertical gap.
+        let bank=BankRoll[j%25600u];
+        let box=AirFrame[2];
+        let h=max(0.,box.y+box.w*(f32(cell.y)+.5)-bank.x);
+        let tr=exp(-h*(.185+AirFrame[11].x*density));
+        bounce+=.29*bank.y*tr*AirFrame[11].y*sqrt(local.x);
+    }
     HazeField[i]=vec2u(encode_return(density*vec2f(1.,local.x)),
                        encode_return(density*vec2f(sky,bounce)));
 }

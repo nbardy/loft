@@ -1,4 +1,5 @@
 @group(1) @binding(2) var<storage,read> LayerLight:array<vec4f>;
+@group(1) @binding(4) var<storage,read> AirFrame:array<vec4f>;
 @group(1) @binding(3) var<storage,read> Pebbles:array<u32>;
 fn layer_settings()->vec4f{return {{LAYER}}();}
 {{BOX}}
@@ -16,17 +17,27 @@ fn stage_settings()->vec4f{return {{STAGE}}();}
 {{SUN}}
 {{NOISE}}
 {{UPPER}}
+// Only the first volume receives breach packets. Transfer their
+// projected area, leaving the physical bed and flight ledger intact.
+fn moved(i:vec3i,j:u32)->f32 {
+    let cfg=AirFrame[11];
+    if cfg.y<=0. || j>=CLOUD_CELLS || Pebbles[j]==0u {return 0.;}
+    let cloud=AirFrame[1];
+    let p=cloud.xyz+cloud.w*(vec3f(i)+.5);
+    return min(f32(Pebbles[j]),f32(DustDensity[j]))*cfg.y*veil_share(p,AirFrame[2]);
+}
 fn raw_density(i:vec3i,layer:u32)->f32 {
     if !voxel_in(i) {return 0.;}
-    return f32(DustDensity[layer*CLOUD_CELLS+voxel_id(i)])/1048576.;
+    let j=layer*CLOUD_CELLS+voxel_id(i);
+    return (f32(DustDensity[j])-moved(i,j))/1048576.;
 }
-fn density(i:vec3i,layer:u32)->vec2f {
-    if !voxel_in(i) {return vec2f(0.);}
+fn density(i:vec3i,layer:u32)->vec3f {
+    if !voxel_in(i) {return vec3f(0.);}
     let j=voxel_id(i);
     let coarse=f32(Pebbles[layer*CLOUD_CELLS+j]);
-    return vec2f(f32(DustDensity[layer*CLOUD_CELLS+j]),coarse)/1048576.;
+    return vec3f(f32(DustDensity[layer*CLOUD_CELLS+j]),coarse,moved(i,layer*CLOUD_CELLS+j))/1048576.;
 }
-fn filtered_density(i:vec3i,layer:u32)->vec2f {
+fn filtered_density(i:vec3i,layer:u32)->vec3f {
     let x=vec3i(1,0,0);
     let y=vec3i(0,1,0);
     let z=vec3i(0,0,1);
@@ -43,6 +54,9 @@ fn filtered_density(i:vec3i,layer:u32)->vec2f {
     let off=st.x<.5 || st.y<=0. || st.z<=0. || t<1. || t>spray_end({{INTAKE}}().x) || ctrl.x==0.;
     let flags=vec2u(DustDensity[2u*CLOUD_CELLS],DustDensity[2u*CLOUD_CELLS+1u]);
     if j==0u {HazeField[2u*CLOUD_CELLS]=select(flags,vec2u(0),off);}
+    // The y word of the unused second scratch grid is consumed by
+    // diffuse_x before diffuse_y takes ownership of that grid.
+    if j<CLOUD_CELLS {HazeField[1474561u+j]=vec2u(0);}
     if off || flags[layer]==0u {
         HazeField[j]=vec2u(0u,bitcast<u32>(1.));
         return;
@@ -57,7 +71,9 @@ fn filtered_density(i:vec3i,layer:u32)->vec2f {
     let l=key();
     // The tap at the origin contributes half the optical path. Finish
     // outside the cell so that the receiver never shadows itself twice.
-    var tau=.5*(opacity*counts.x)*box.w;
+    let veil=moved(i,j)/1048576.;
+    if veil>0. {HazeField[1474561u+j]=vec2u(0u,bitcast<u32>(veil*AirFrame[11].z));}
+    var tau=.5*(opacity*max(0.,counts.x-counts.z))*box.w;
     let step_m=1.45;
     for(var k=0;k<44;k++){
         let q=vec3f(i)+.5+l*(1.17+step_m*f32(k));

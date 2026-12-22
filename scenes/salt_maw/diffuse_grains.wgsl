@@ -16,6 +16,7 @@ fn filter_line(i:u32,axis:u32){
     let sigma=clamp(1.87*AirFrame[0].w/sqrt(AirFrame[1].w),.85,2.67);
     let origin=u32(AirFrame[3].z)*491520u;
     var mass=0.;
+    var area=0.;
     var norm=0.;
     for(var j=-5;j<=5;j++){
         let k=exp(-.5*f32(j*j)/(sigma*sigma));
@@ -24,8 +25,12 @@ fn filter_line(i:u32,axis:u32){
         let site=u32(i32(i)+j*i32(stride));
         if axis==0u {mass+=k*f32(DustDensity[origin+site])/1048576.;}
         else {mass+=k*bitcast<f32>(HazeField[start+site].x);}
+        if AirFrame[11].y>0. {
+            let source=select(start,last,axis==0u);
+            area+=k*bitcast<f32>(HazeField[source+site].y);
+        }
     }
-    HazeField[dest+i]=vec2u(bitcast<u32>(mass/norm),0u);
+    HazeField[dest+i]=bitcast<vec2u>(vec2f(mass,area)/norm);
 }
 @compute @workgroup_size(128) fn along_x(@builtin(global_invocation_id) id:vec3u){
     filter_line(id.x,0u);

@@ -473,7 +473,11 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
         seat=tooth_support(f);
         let k=vec3f(.385,1.49,5.68);
         let g=vec3f(5.7,5.1,3.9)*(.62+.81*calcium);
-        let thickness=seat.thickness*hardness.z;
+        let hook=f.pos.w<= -3.;
+        let attached=select(1.,1.-smoothstep(.045,.32,f.uv.w),hook);
+        // Only the collar has a backing. Once clear of the tissue,
+        // light returns through the tapered mineral section alone.
+        let thickness=mix(max(0.,-3.-f.pos.w),seat.thickness,attached)*hardness.z;
         var slab:DiffuseLayer;
         var reverse_r:vec3f;
         if hardness.w>0. || ch==89. {
@@ -493,11 +497,12 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
             slab=two_flux(k,g,thickness);
             reverse_r=slab.reflectance;
         }
-        let floor_color=clamp(gum*rake*(1.-saturate(trough)),vec3f(0.),vec3f(.94));
+        let floor_color=attached*clamp(gum*rake*(1.-saturate(trough)),vec3f(0.),vec3f(.94));
         // The upward field includes repeated returns between the gum
         // and the bottom of the mineral. Count the first crossing once.
         transfer=slab.transmittance/max(vec3f(.0001),1.-floor_color*reverse_r);
         let both=slab.reflectance+floor_color*slab.transmittance*transfer;
+        transfer*=attached;
         if ch==90. {return vec4f(reverse_r,1.);}
         if ch==91. {return vec4f(floor_color,1.);}
         if ch==92. {return vec4f(both,1.);}
@@ -508,8 +513,12 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
         // Retain the micrometre relief from the prism bundles. Near
         // the edge let the layer thin all the way back to the membrane.
         let structure_tint=clamp((skin.base+.044)/(pigment+.044),vec3f(.46),vec3f(1.73));
-        let finish=smoothstep(.002,.069,seat.thickness);
+        let finish=smoothstep(.002,.069,select(seat.thickness,thickness,hook));
         skin.base=saturate(both*mix(vec3f(1.),structure_tint,.38*finish));
+        if hook {
+            let collar=1.-smoothstep(.08,.361+.08*(flute-.5),f.uv.w);
+            skin.base=mix(skin.base,gum*rake,.67*collar);
+        }
     }
     if (ch>=57. && ch<=60.) || ch>=89. {return vec4f(0.,0.,0.,1.);}
     let treatment=lining_finish()*control.x;
@@ -783,7 +792,19 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
             }
             if ch==88. {return vec4f(0.,0.,0.,1.);}
         }
-        let throat_mask=1.-.965*inner*smoothstep(6.,16.,depth);
+        var throat_mask=1.-.965*inner*smoothstep(6.,16.,depth);
+        if f.pos.w<= -3. {
+            // The socket sees the diffuse red lining. Reduce access at
+            // the root and carry a broad highlight toward the free tip.
+            let opening=smoothstep(.076,.51+.093*(flute-.5),f.uv.w);
+            let exposed=(.24+.76*opening)*(.39+.61*wrap);
+            let bow=pow(saturate(dot(N,normalize(view+l))),15.);
+            let edge=pow(1.-vn,3.)*smoothstep(-.39,.64,nl);
+            let chamber_light=vec3f(.76,.526,.311)*mat.base*(.48+.52*wrap);
+            let salt=vec3f(.52,.318,.163)*(.58*bow+.39*edge);
+            measured=measured*(.41+.59*opening)+exposed*(chamber_light+salt);
+            throat_mask=1.-.969*smoothstep(6.8,16.8,depth);
+        }
         beauty=mix(beauty,measured*(1.-.22*soot)*throat_mask,tracing.x);
     }
     if stage_settings().x>5.5 {
@@ -802,7 +823,9 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
     }
     if style.y>1.5 && inner>0. {
         let fan=palatal_fan(bearing,s,depth);
-        let amount=(style.y-1.5)*inner*(1.-coating);
+        // Flat plates used a painted ivory return. On the curved crown
+        // that swamped both the dark sockets and the lit cutting edge.
+        let amount=(style.y-1.5)*inner*(1.-coating)*select(1.,0.,f.pos.w<= -3.);
         let rim=pow(1.-vn,3.);
         let gold=vec3f(1.,.47,.16);
         let blood=vec3f(.68,.036,.017);

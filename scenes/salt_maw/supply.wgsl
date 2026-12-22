@@ -42,7 +42,10 @@ fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
     let lighting={{DUST_KEY}}();
     let detail=select(vec2f(0.),layers.zw,stage.x>6.5 && lighting>0.);
     AirFrame[10]=vec4f(lighting,{{ROOF}}(),detail);
-    AirFrame[11]=vec4f(stage.z,0.,0.,0.);
+    // Match the projected integral of shutter_weight in grains.wgsl.
+    // The camera applies stage.z once after summing extinction.
+    let area={{CLOUDS}}().y*stage.w*plume().y/1.34;
+    AirFrame[11]=vec4f(stage.z,{{VEIL}}(),area,0.);
     if lighting>0. && stage.x>6.5 && box.w>0. {
         // Focus the same voxel budget on the opening, then expand to
         // contain both banks. Contract again after the tail clears.

@@ -13,6 +13,7 @@ fn patch_domain()->vec4f {return {{DOMAIN}}();}
 {{PATCH}}
 {{DEPOSIT}}
 {{TERRAIN}}
+{{FANGS}}
 @compute @workgroup_size(64) fn impress(@builtin(global_invocation_id) id:vec3u){
     let i=id.x;
     if i>=150721u || FlightStamp[9].x<.5 {return;}
@@ -30,7 +31,7 @@ fn patch_domain()->vec4f {return {{DOMAIN}}();}
         let tick=168u+6u*j;
         let t=f32(tick)/24.;
         let pose=fitted_pose(tick+1u,t);
-        let p=rest_on_bank(animal_vertex(i,pose),t).pos.xyz;
+        let p=rest_on_bank(cast_vertex(i,pose),t).pos.xyz;
         let gap=p.y-bed(p.xz,t);
         // Near misses on the old gradient should never deposit a wet
         // film. Sliding renews only the part already inside the bank.

@@ -1,5 +1,7 @@
 # Salt Maw
 
+[Inward · fangs and the dune](../../out/sandworm_atlas/inward.html) · [Shot notes](INWARD.md) · [Settings](inward.json)
+
 [Raking light · three high-resolution stills](../../out/sandworm_atlas/raking_light.html) · [Lighting and resolution tests](RAKING_LIGHT.md) · [Settings](raking_light.json)
 
 [Afterwind](../../out/sandworm_atlas/afterwind.html) · [Film](../../out/sandworm_atlas/afterwind/Afterwind.mp4) · [Transport and lighting](EDDY.md) · [Shot settings](afterwind.json)

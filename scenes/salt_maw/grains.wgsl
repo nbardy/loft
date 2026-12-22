@@ -99,7 +99,12 @@ fn sunlight(p:vec3f)->f32 {
         // Detached dust contributes its entire weight to the volume.
         // A second resolved footprint would turn talc back into grit.
         let fine=select({{SHEET}}().w,1.,Flights[i].record.z==5.);
-        let resolved=m*(1.-weight*fine);
+        var resolved=m*(1.-weight*fine);
+        let veil={{VEIL}}();
+        if veil>0. && frame.eye.w>=Flights[i].start.w {
+            let box=bitcast<vec4f>(vec4u(HazeField[4259841],HazeField[4259842]));
+            resolved*=1.-veil*veil_share(mote.p.xyz,box);
+        }
         if resolved<=0. {return hidden();}
         radius=select(.046+.057*pale,.031+.036*pale,Flights[i].record.z==6.)*sqrt(st.w);
         // The elliptical footprint ends at radius three. Its projected

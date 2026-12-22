@@ -9,6 +9,7 @@
 {{TONGUE}}
 {{RESIDENCE}}
 {{TRANSFER}}
+{{FANGS}}
 @compute @workgroup_size(128) fn collect(@builtin(global_invocation_id) id:vec3u){
     let i=id.x;
     let changed=FlightStamp[9].x;
@@ -32,7 +33,7 @@
     }
     let tick=168u+6u*last;
     let pose=fitted_pose(tick+1u,f32(tick)/24.);
-    let point=animal_vertex(index,pose).pos.xz;
+    let point=cast_vertex(index,pose).pos.xz;
     let cell=return_cell(point,{{DOMAIN}}());
     if cell<0 {return;}
     let v=select(.16,select(.66*3.14159265/16.,.16875,row>=416u),row>=400u);

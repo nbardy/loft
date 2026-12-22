@@ -75,7 +75,11 @@ fn mean_colour(p:Node,land:bool)->vec3f {
     let c=chart_of(i);
     let p=Shell[i];
     let ground=i>=150721u && i<200322u;
-    let dx=Shell[relative_to(c,1,0)].pos.xyz-Shell[relative_to(c,-1,0)].pos.xyz;
+    // Both copies of the longitudinal seam share the same normal.
+    let wrap=p.pos.w<= -3. && (c.x==0 || c.x==8);
+    let left=select(relative_to(c,-1,0),c.start+9u*u32(c.y)+7u,wrap);
+    let right=select(relative_to(c,1,0),c.start+9u*u32(c.y)+1u,wrap);
+    let dx=Shell[right].pos.xyz-Shell[left].pos.xyz;
     let dy=Shell[relative_to(c,0,1)].pos.xyz-Shell[relative_to(c,0,-1)].pos.xyz;
     let oriented=cross(dy,dx);
     let mag=length(oriented);

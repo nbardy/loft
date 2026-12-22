@@ -44,12 +44,13 @@ fn ring_settings()->vec2f{return {{BANDS}}();}
 {{AFTER}}
 {{SCARP}}
 {{PLANT}}
+{{FANGS}}
 @compute @workgroup_size(64) fn sculpt(@builtin(global_invocation_id) id:vec3u) {
     let i=id.x;
     let pose=fitted_pose(0u,muscle_time());
     if i>=209162u {return;}
     if i<150721u {
-        Shell[i]=plant(rest_on_bank(animal_vertex(i,pose),pose.time),pose.time);
+        Shell[i]=plant(rest_on_bank(cast_vertex(i,pose),pose.time),pose.time);
     } else if i<200322u {
         let j=i-150721u;
         let grid=vec2f(f32(j%257u)-128.,f32(j/257u)-96.);

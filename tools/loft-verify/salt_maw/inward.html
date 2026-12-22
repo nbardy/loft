@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inward · Salt Maw</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--ink:#110f0e;--ivory:#f8e6ce;--dust:#c7b59f;--sienna:#efa671;--edge:#45382f}
+body{background:var(--ink);color:var(--ivory);font:17px/1.45 "Avenir Next",system-ui,sans-serif;max-width:1712px;margin:0 auto;padding:0 clamp(14px,3vw,56px) 44px}
+header,nav,.rail,footer,.chapter,.tabs{display:flex;align-items:center;gap:12px 20px;flex-wrap:wrap}
+nav,footer{padding:15px 0;color:var(--dust);border-bottom:1px solid var(--edge);font-size:14px}
+nav strong,footer strong,h1,.rail output,.chapter h2{margin-right:auto}
+strong,output,small{font:13px "SF Mono",monospace;letter-spacing:.07em;text-transform:uppercase}
+strong{color:var(--sienna)}
+h1,h2{font:normal clamp(56px,7vw,101px)/1 Georgia,serif;letter-spacing:-.055em;margin-block:0}
+h2{font-size:clamp(36px,4vw,60px)}
+header{padding:24px 0 20px}
+a{color:var(--ivory);text-decoration-thickness:1px;text-underline-offset:4px}
+a:hover{color:var(--sienna)}
+.tabs{gap:7px}
+button{background:transparent;color:var(--dust);cursor:pointer;border:1px solid var(--edge);border-radius:4px;padding:9px 15px;font:inherit;font-size:15px}
+button:hover{border-color:var(--sienna);color:var(--ivory)}
+button[aria-pressed=true]{background:var(--ivory);color:var(--ink);border-color:var(--ivory)}
+img{display:block;width:100%;aspect-ratio:2;object-fit:cover;background:#211812}
+#hero{display:block;cursor:zoom-in}
+.rail{padding:14px 0;font-size:15px;color:var(--dust)}
+.chapter{margin:32px 0 19px;border-top:1px solid var(--edge);padding-top:30px}
+p{max-width:55ch;color:var(--dust);margin:0}
+.wipe{position:relative;--x:50%;isolation:isolate;overflow:hidden}
+.crop{position:relative;aspect-ratio:1.85;overflow:hidden}
+.crop img{position:absolute;width:302%;left:-100%;top:-76%}
+#foot img{left:-4%;top:-125%;width:245%}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.old{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--x)) 0 0)}
+.wipe input{cursor:ew-resize;position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0}
+.wipe:has(:focus-visible){outline:2px solid var(--sienna)}
+.wipe:after,.wipe:before{content:"";pointer-events:none;position:absolute;left:var(--x);top:0;bottom:0;background:var(--ivory);width:1px}
+.wipe:before{content:"↔";font-size:22px;top:50%;transform:translate(-50%,-50%);color:var(--ink);width:38px;height:38px;text-align:center;line-height:38px;border-radius:50%;z-index:2}
+.wipe span{position:absolute;top:12px;background:#100c09dc;padding:6px 11px;font-size:14px;border-radius:3px}
+.first{left:12px}.second{right:12px}
+h3{font:normal 30px/1.2 Georgia,serif;margin:16px 0 8px}
+footer{border:0;border-top:1px solid var(--edge);margin-top:36px}
+@media(max-width:780px){body{font-size:16px}button{padding:8px 10px;font-size:14px}.rail,nav,footer{gap:8px 15px}.chapter{margin-top:25px;padding-top:25px}.wipe span{font-size:11px;padding:4px;top:4px}.pair{grid-template-columns:1fr}}
+</style>
+<nav><strong>Salt Maw &nbsp; / &nbsp; 12</strong><a href="#details">Inspect details</a><a href="#motion">Motion</a><a href="raking_light.html">Raking light</a><a href="trail.html">Study history</a></nav>
+<header><h1>Inward</h1><div class="tabs" id="shot"><button aria-pressed="true">The jaw</button><button aria-pressed="false">Breakout</button><button aria-pressed="false">The dive</button></div></header>
+<a id="hero" href="undertow-fangs/inward-face-0053.webp" target="_blank" rel="noopener"><img id="plate" src="undertow-fangs/inward-face-0053.webp" alt="Five rows of fangs curve into the throat above a bank of sand"></a>
+<div class="rail"><output id="stamp">3.48 s · 3200 × 1600 · Oasis</output><div class="tabs" id="take"><button aria-pressed="false">Raking light</button><button aria-pressed="true">Inward</button></div><a id="save" href="undertow-fangs/inward-face-0053.webp" download>Save full size ↓</a></div>
+<section id="details">
+<div class="chapter"><h2>Inside the break</h2><p>Drag across each detail to compare the same instant at 3.48 seconds. The camera, shutter, lighting rig and Oasis grade stay fixed.</p></div>
+<div class="pair">
+<article>
+<div class="wipe" id="jaw"></div>
+<h3>The throat</h3><p>Two rows of long fangs hook back into the mouth. Three shorter rows recede into the shadow behind them.</p>
+</article>
+<article>
+<div class="wipe" id="foot"></div>
+<h3>The foot of the cloud</h3><p>Most of the airborne grit now catches light in the same volume as the bright crest. A low curl follows the slope where the dune gives way.</p>
+</article>
+</div>
+</section>
+<section id="motion">
+<div class="chapter"><h2>Over the crest</h2><p>Watch the sand climb in front of the jaw, then peel down the near slope. This two-second motion test loops at 24 frames per second.</p></div>
+<video controls loop muted playsinline preload="metadata" poster="undertow-fangs/inward-face-0053.webp" style="width:100%;display:block;aspect-ratio:2" src="undertow-fangs/Inward.mp4" aria-label="Sand moving over the dune as the jaws open"></video>
+<div class="rail"><output>1280 × 640 · 2 samples per frame</output><a href="undertow-fangs/Inward.mp4" download>Save clip ↓</a></div>
+</section>
+<footer><strong>Loft &nbsp; / &nbsp; Salt Maw</strong><a href="undertow-fangs/inward.json" download>Loft settings ↓</a><a href="#">Back to stills ↑</a></footer>
+<script>
+const by=id=>document.getElementById(id)
+const frames=['face-0053','cross-0000','cross-0040'], times=['3.48','4.27','5.94']
+const url=(i,k)=>['raking-light/final-','undertow-fangs/inward-'][k]+frames[i]+'.webp'
+const state={shot:0,take:1}
+for(const id of ['shot','take']){
+ const buttons=[...by(id).children]
+ buttons.forEach((item,index)=>item.onclick=()=>{
+   state[id]=index
+   buttons.forEach(b=>b.setAttribute('aria-pressed',String(b===item)))
+   const {shot,take}=state
+   by('plate').src=by('hero').href=by('save').href=url(shot,take)
+   by('plate').alt=by('shot').children[shot].textContent+' · '+by('take').children[take].textContent
+   by('stamp').textContent=times[shot]+' s · 3200 × 1600 · Oasis'
+ })
+}
+for(const id of ['jaw','foot']){
+ const box=by(id)
+ box.innerHTML='<div class="crop"><img src="'+url(0,1)+'" alt="Inward"></div><div class="old"><div class="crop"><img src="'+url(0,0)+'" alt="Raking light"></div></div><span class="first">Raking light</span><span class="second">Inward</span><input type="range" min="0" max="100" value="50" aria-label="Compare '+id+' detail">'
+ const slider=box.querySelector('input')
+ slider.oninput=()=>box.style.setProperty('--x',slider.value+'%')
+}
+</script>
+</html>

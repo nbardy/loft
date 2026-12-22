@@ -104,7 +104,7 @@ fn hidden(a:Address)->bool{
     let j=locate(a);
     let pt=Shell[j];
     let stride=a.nx+1u;
-    let closed=a.start==0u || (a.start>=200322u && a.start<209162u);
+    let closed=a.start==0u || pt.pos.w<= -3. || (a.start>=200322u && a.start<209162u);
     let dxp=select(j+1u,select(j,j-a.nx+1u,closed),a.x==a.nx);
     let dxm=select(j-1u,select(j,j+a.nx-1u,closed),a.x==0u);
     let dx=Shell[dxp].pos.xyz-Shell[dxm].pos.xyz;
