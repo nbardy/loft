@@ -58,6 +58,81 @@ node tools/audio_qa/bake_driver.cjs dial path/to/scene.loft \
 
 ## Python Spectral & QA Suite
 
+### Stage 1 audit and characterization
+
+Run from the checkout root with cached NumPy and SciPy. The CLI uses local
+`ffmpeg` for gated integrated loudness and `ffprobe` plus `ffmpeg` for the
+first AAC stream. WAV supports PCM16/24/32 and IEEE float32. No network or GPU required.
+
+```bash
+uv run --offline --with numpy --with scipy python tools/audio_qa/audit_audio.py mix.wav film.mp4
+uv run --offline --with numpy --with scipy python tools/audio_qa/audit_audio.py --characterize --ref field.wav --json take.wav
+uv run --offline --with numpy --with scipy python tools/audio_qa/audit_audio.py --sections 0:5,5:12.5,12.8:17.8 film.wav
+~/.local/bin/agent-build --cpu-cores 1 uv run --offline --with numpy --with scipy python tools/audio_qa/validate_audit_corpus.py
+uv run --offline --with numpy --with scipy python tools/audio_qa/test_characterize.py
+```
+
+**Layer 1** returns one row per file or requested interval. Exit 0 means all
+rows passed, 1 means a gate failed, 2 indicates an input or usage error.
+`--json` emits an array even on gate failure. Nonfinite samples end that row
+with counts and failures. Missing measurements use JSON null. Adjacent
+sections in argument order carry a signed `lufs_delta_lu` and a warning for
+absolute jumps above 8 LU. Silence or less than 400 ms can leave LUFS
+unavailable. Sample indices and times start at zero in each section.
+
+The 4-phase BS.1770-5 Annex 2 true-peak estimate includes both filter tails.
+Defaults are −1 dBTP, maximum step 0.24 FS, absolute DC below 0.002,
+no subnormals or same-polarity runs of three samples at or above 0.975
+magnitude, active crest 7–16.5 dB, L/R correlation ≥0.2, mono loss ≤10 dB
+(80–4000 Hz), ≤2.5% below 25 Hz and ringing prominence ≤10 dB
+(12 dB in the last two active seconds). These are screening heuristics.
+Intentional notes, wide stereo and isolated impacts can fail. Inspect
+`failures` and listen before making a delivery decision.
+
+**Layer 2** adds `characterization` with `--characterize`. Call
+`characterize(audio)` or `compare_to_reference(cand, ref)` from
+`characterize.py` with `spectral_metrics.Audio(rate, samples)` in floating
+full scale, shaped (frames, channels).
+
+- The active span runs from the first to last 20 ms RMS block within 35 dB
+  of maximum. Seven power shares use its rectangular DFT summed over ears,
+  including DC and Nyquist. Stereo ILD is L minus R. Sub, mid and high
+  split at 120 and 1800 Hz. Positive mono loss is worst supported fold
+  cancellation, capped at 120 dB.
+- Power centroid, 85/95% rolloffs, Wiener flatness, slope (60–6000 Hz)
+  and centroid drift use 50 ms Hann spectra. Welch peaks from 60–8000 Hz
+  need ≥8 dB over local median and ≤30 Hz half-power width. Q is peak Hz
+  divided by that width. Widths up to three native bins
+  are marked `resolution_limited` because taper and duration can dominate Q.
+- 10–90% rise uses the first prominent crest reaching 25% of active peak
+  on a 1 ms peak envelope. Effective T60 fits
+  10 ms RMS levels from −5 to −35 dB after the peak. Inspect `fit_r2`.
+  Whole-clip pressure moments include gaps. Above 300 Hz, count 1 ms RMS
+  peaks ≥4× median and ≥10% of maximum with 5 ms separation. Burst crest
+  compares maximum block RMS with the high-pass RMS.
+- HNR uses normalized autocorrelation of the strongest channel in 100 ms
+  frames. Median F0 and track CV require ≥3 frames with periodicity ≥0.7
+  covering at least half the loud frames. CV includes pitch motion.
+  Broadband Hilbert modulation is fractional envelope power, distinct from
+  Layer 1's audible carrier-bank roughness.
+
+**Layer 3** adds `comparison` independently via `--ref`. Each candidate or
+section is compared with the active reference at the lower sample rate,
+matched in RMS. Distance averages absolute differences of time-averaged
+STFT power in dB across 256–4096 sample windows. Band deltas are candidate
+minus reference in dB of power share (−100 dB floor). The summary highlights
+differences ≥3 dB with ≥0.01% power on either side. Envelope correlation uses
+overlapping 10 ms blocks from active onset without time stretching.
+
+**Validation** writes `v1_calibration.json`, `v1_corpus.json` and
+`v1_report.md` under `~/git/loft/out/audio_audit_validation/`. Override
+the Loft output tree with `--root` and demo directory with `--cars`.
+Check `misses` and `missing` even on successful execution. Case 7 uses
+separate 500 Hz free decays for T60 = 1.20 s and Q = 40 because the two
+quantities are linked. Validation measures files and leaves listening open.
+
+### Existing tools
+
 - `run_all.sh`: entrypoint for `test`, `qa`, and `fit`.
 - `spectral_metrics.py`: WAV/AAC decoding, integrated LUFS, 4x true peak, band shares.
 - `qa_gates.py`, `math_critic.py`, `fit_params.py`: physical-audio QA gates and parameter fitting.
