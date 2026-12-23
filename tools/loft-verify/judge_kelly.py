@@ -129,27 +129,14 @@ def sensitivity(groups, predictions):
     )
 
 
-def benchmark(cfg, out, within_improve=False):
-    rows = (
-        jp.historical()
-        if cfg["panels_file"] == "historical"
-        else json.loads(Path(cfg["panels_file"]).read_bytes())
-    )
-    if within_improve:
-        # This trial explicitly measures same-subject transfer to other references.
-        rows = [r for r in rows if r["context"]["kind"] == "Improve"]
-        for r in rows:
-            r["context"]["prompt"] = r["reference"]["file_sha256"]
-    names = list(cfg["paths"])
-    keys = {k for row in rows for side in row["scores"]["low"] for k in side}
-    groups = jp.prepare(rows, [jp.load_arm(v, keys)[0] for v in cfg["paths"].values()])
+def crossfit(groups, names, baseline, reference=None):
     ids = jp.components(groups)
-    baseline = next(iter(cfg["panels"].values()))
     base = np.array([baseline.get(n, 0.0) for n in names])
     base = base / base.sum()
     # Give new entrants positive starting mass while keeping the baseline exact.
     prior = 0.8 * base + 0.2 / len(names)
     raw = [g["cube"].mean(2) @ base for g in groups]
+    reference = raw if reference is None else reference
     labels = np.repeat(ids, [len(g["pairs"]) for g in groups])
     folds = np.unique(ids)
     if len(folds) < 5:
@@ -199,7 +186,7 @@ def benchmark(cfg, out, within_improve=False):
         if fold is None:
             break
         train_edges = ~np.isin(labels, fold)
-        ref = differences(raw, groups)[train_edges]
+        ref = differences(reference, groups)[train_edges]
         for name, values in fitted.items():
             d = differences(values, groups)
             # Restore training-only margin RMS before comparing a fixed RL floor.
@@ -212,6 +199,26 @@ def benchmark(cfg, out, within_improve=False):
             ) ** 2
             slope = errors[:, train_edges].mean(1).argmin()
             brier[name].extend(errors[slope, ~train_edges])
+    return predictions, brier, models, labels, folds
+
+
+def benchmark(cfg, out, within_improve=False):
+    rows = (
+        jp.historical()
+        if cfg["panels_file"] == "historical"
+        else json.loads(Path(cfg["panels_file"]).read_bytes())
+    )
+    if within_improve:
+        # This trial explicitly measures same-subject transfer to other references.
+        rows = [r for r in rows if r["context"]["kind"] == "Improve"]
+        for r in rows:
+            r["context"]["prompt"] = r["reference"]["file_sha256"]
+    names = list(cfg["paths"])
+    keys = {k for row in rows for side in row["scores"]["low"] for k in side}
+    groups = jp.prepare(rows, [jp.load_arm(v, keys)[0] for v in cfg["paths"].values()])
+    predictions, brier, models, labels, folds = crossfit(
+        groups, names, next(iter(cfg["panels"].values()))
+    )
     print(
         f"\n{len(names)} judges, {len(labels)} votes, {len(folds)} independent prompt/image families\n"
     )

@@ -61,6 +61,10 @@ def encoder(model):
             mx.array(np.asarray(im.crop((x, y, x + 224, y + 224))), dtype=mx.float32)
             / 255
         )
+        return np.array(forward(px))
+
+    @mx.compile
+    def forward(px):
         px = (px - mx.array([0.485, 0.456, 0.406])) / mx.array([0.229, 0.224, 0.225])
         p = "embeddings.patch_embeddings.projection"
         patches = (
@@ -95,7 +99,7 @@ def encoder(model):
             ff = nn.gelu(linear(norm(h, k + "norm2"), k + "mlp.fc1"))
             h = h + linear(ff, k + "mlp.fc2") * w[k + "layer_scale2.lambda1"]
         cls = norm(h[:, :1], "layernorm").reshape(384)
-        return np.array(cls / mx.linalg.norm(cls))
+        return cls / mx.linalg.norm(cls)
 
     return encode
 
@@ -111,9 +115,14 @@ def fit(X, folds):
     d = mx.array(X)
     w = mx.zeros((len(mask), 384))
     step = 1 / (1 + 0.25 * float((X**2).sum()))
-    for i in range(300):
+
+    @mx.compile
+    def update(w, d, m):
         grad = w - (mx.sigmoid(-(w @ d.T)) * m) @ d
-        w = w - step * grad
+        return w - step * grad
+
+    for i in range(300):
+        w = update(w, d, m)
         if i % 25 == 0:
             mx.eval(w)
     weights = np.array(w)
@@ -156,8 +165,20 @@ def train(out):
         X = np.stack([vec[r["a"]] - vec[r["b"]] for r in edges])
     pred, head = fit(X, folds)
     mx.save_safetensors(str(out / "head.safetensors"), {"weight": mx.array(head[None])})
+    # Test the saved inference path on the same normalized vectors, separately
+    # from the held-out margins used to measure generalization.
+    saved = mx.load(str(out / "head.safetensors"))["weight"]
+    x = mx.array(X)
+    forward = np.array(pair_probability(x, mx.zeros_like(x), saved)).reshape(-1)
+    reverse = np.array(pair_probability(mx.zeros_like(x), x, saved)).reshape(-1)
+    if not np.allclose(forward + reverse, 1.0, atol=1e-6) or not np.allclose(
+        forward, 1 / (1 + np.exp(-(X @ head))), atol=1e-6
+    ):
+        raise ValueError("Saved inference disagrees with the linear classifier")
     hits = np.array(list(map(credit, pred)))
+    probabilities = 1 / (1 + np.exp(-pred.astype(float)))
     stats = {
+        "brier": float(np.mean((1 - probabilities) ** 2)),
         "votes": len(edges),
         "renders": n,
         "families": len(set(folds)),
@@ -167,16 +188,40 @@ def train(out):
     }
     print(stats)
     stats["predictions"] = [
-        {"winner": e["winner"], "loser": e["loser"], "fold": int(f), "margin": float(v)}
-        for e, f, v in zip(edges, folds, pred)
+        {
+            "winner": e["winner"],
+            "loser": e["loser"],
+            "fold": int(f),
+            "margin": float(v),
+            "p_winner": float(p),
+        }
+        for e, f, v, p in zip(edges, folds, pred, probabilities, strict=True)
     ]
     (out / "dino.json").write_text(json.dumps(stats, indent=2))
 
 
+@mx.compile
+def pair_probability(a, b, w):
+    return mx.sigmoid((a - b) @ w.T)
+
+
+def predict(out, paths):
+    encode = encoder(out / "model.safetensors")
+    w = mx.load(str(out / "head.safetensors"))["weight"]
+    a, b = [mx.array(encode(path.read_bytes())) for path in paths]
+    prob = pair_probability(a, b, w).item()
+    print(json.dumps({"p_a": prob, "p_b": 1 - prob}))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    actions = {"extract": extract, "train": train}
-    parser.add_argument("stage", choices=actions)
+    parser.add_argument("stage", choices=["extract", "train", "compare"])
     parser.add_argument("out", type=Path)
+    parser.add_argument("images", nargs="*", type=Path)
     args = parser.parse_args()
-    actions[args.stage](args.out)
+    if len(args.images) != (2 if args.stage == "compare" else 0):
+        parser.error("compare requires two image files, other stages take none")
+    if args.stage == "compare":
+        predict(args.out, args.images)
+    else:
+        {"extract": extract, "train": train}[args.stage](args.out)
