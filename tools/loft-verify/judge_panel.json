@@ -1,0 +1,9 @@
+{
+  "panels_file": "historical",
+  "paths": {
+    "Small": ["out/judge_bakeoff_356/arms/inkling2_small_e02"],
+    "Mini": ["out/judge_bakeoff_356/arms/inkling2_mini_e0"],
+    "Qwen4": ["out/judge_bakeoff_356/arms/qwen4_35b_nothink"]
+  },
+  "panels": {"current": {"Small": 2, "Mini": 1, "Qwen4": 1}}
+}

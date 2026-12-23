@@ -1,0 +1,18 @@
+{
+  "panels_file": "historical",
+  "paths": {
+    "Small": ["out/judge_bakeoff_356/arms/inkling2_small_e02"],
+    "Mini": ["out/judge_bakeoff_356/arms/inkling2_mini_e0"],
+    "Qwen4": ["out/judge_bakeoff_356/arms/qwen4_35b_nothink"],
+    "DeepSeek": ["~/git/creative/out/loft-continuous/tune14/ds/arms/deepseek_v41_flash_nothink"],
+    "GLM": ["out/judge_study_21/flash/arms/glm53_flash_low"],
+    "Qwen3.8": ["out/judge_study_21/flash/arms/qwen38_27b_nothink"],
+    "Nemotron": ["out/judge_study_21/flash/arms/nemotron35_vl_nothink"]
+  },
+  "panels": {
+    "current": {"Small": 2, "Mini": 1, "Qwen4": 1},
+    "swapMini": {"Small": 2, "Qwen3.8": 1, "Qwen4": 1},
+    "external": {"Qwen4": 1, "DeepSeek": 1, "GLM": 1},
+    "plusDeepSeek": {"Small": 9, "Mini": 4.5, "Qwen4": 4.5, "DeepSeek": 2}
+  }
+}
