@@ -1,0 +1,115 @@
+use stdlib::groom::tile::{hair_tiles}
+use wgsl "gnm_unified_rig.wgsl" as rig
+use wgsl "gnm_face_unified.wgsl" as shade
+use wgsl "gnm_hair_solid.wgsl" as hair
+use wgsl "gnm_hair_test_post.wgsl" as post
+
+struct Single { value: f }
+struct Pair { value: v2 }
+struct Quad { value: v4 }
+
+target Light: depth32f 1536x1536
+target HairLight: depth32f 1536x1536
+target HairOpac: rgba16f 512x512
+target RimLight: depth32f 1536x1536
+target Z: depth32f view
+target Plate: rgba16f view
+target SpecPlate: rgba16f view
+target AlbedoPlate: rgba16f view
+target CorneaLayer: rgba16f view
+target HairResolved: rgba16f view
+
+schedule project_hair(depth_tex) {
+  pass project_segs reads [FrameUniform, GroomMeta, DeformedCPs, StrandShade, Lens, depth_tex as Z] writes [ScreenSegs, BinMeta] {
+    dispatch(hair::project_segs, 750)
+  }
+}
+
+schedule Main {
+  table(Rest, row: Quad, capacity: 53463, from: "../../out/aaa_hero_unified/tables/Rest_human.bin")
+  table(ExprBasis, row: Quad, capacity: 1494492, from: "../../out/aaa_hero_unified/tables/ExprBasis.bin")
+  table(ExprWeights, row: Single, capacity: 384, from: "../../out/aaa_hero_unified/tables/Expr_human_smile.bin")
+  table(Body, row: Quad, capacity: 17821)
+  table(BodyA, row: Quad, capacity: 17821)
+  table(BodyB, row: Quad, capacity: 17821)
+  table(BodyFinal, row: Quad, capacity: 17821)
+
+  table(RigidMeta, row: Single, capacity: 17821, from: "../../out/aaa_hero_unified/tables/RigidMeta.bin")
+  table(PoseParams, row: Quad, capacity: 24, from: "../../out/aaa_hero_unified/tables/Pose_human_smile_after.bin")
+  table(EyeMeta, row: Quad, capacity: 17821, from: "../../out/aaa_hero_unified/tables/EyeMeta.bin")
+  table(EyeLinks, row: Quad, capacity: 17821, from: "../../out/aaa_hero_unified/tables/EyeLinks.bin")
+  table(CorneaLUT, row: Single, capacity: 64, from: "../../out/aaa_hero_unified/tables/CorneaLUT.bin")
+  table(DrapeMeta, row: Quad, capacity: 17821, from: "../../out/aaa_hero_unified/tables/DrapeMeta.bin")
+  table(DrapeBasis, row: Quad, capacity: 40000, from: "../../out/aaa_hero_unified/tables/DrapeBasis.bin")
+
+  table(OpaqueDraw, row: Quad, capacity: 101364, from: "../../out/aaa_hero_unified/tables/OpaqueDraw.bin")
+  table(CorneaDraw, row: Quad, capacity: 4608, from: "../../out/aaa_hero_unified/tables/CorneaDraw.bin")
+  table(Ring, row: Pair, capacity: 105972, from: "../../out/aaa_hero_unified/tables/Ring.bin")
+  table(Stars, row: Single, capacity: 17822, from: "../../out/aaa_hero_unified/tables/Stars.bin")
+  table(Normals, row: Quad, capacity: 17821)
+  table(TissueZone, row: Quad, capacity: 53463, from: "../../out/aaa_hero_unified/tables/TissueZone_human.bin")
+  table(FaceAtlas, row: Quad, capacity: 5505024, from: "../../out/aaa_hero_unified/tables/FaceAtlas_1024.bin")
+
+  table(GroomMeta, row: Quad, capacity: 96000, from: "../../out/aaa_hero_unified/tables/Groom_human_adaptive_meta.bin")
+  table(GroomCPs, row: Quad, capacity: 520000, from: "../../out/aaa_hero_unified/tables/Groom_human_adaptive_cps.bin")
+  table(DeformedCPs, row: Quad, capacity: 520000)
+  table(SegLinks, row: Quad, capacity: 144000)
+  table(StrandShade, row: Quad, capacity: 192000)
+  table(Style, row: Quad, capacity: 12, from: "../../out/aaa_hero_unified/tables/Style_human_fair_studio.bin")
+  table(Lens, row: Quad, capacity: 3, from: "../../out/aaa_hero_unified/tables/Lens_portrait_groomed.bin")
+
+  pass morph reads [FrameUniform, Rest, ExprBasis, ExprWeights] writes [Body as BodyRaw] {
+    dispatch(rig::morph, 279)
+  }
+  pass rigid_se3 reads [FrameUniform, Rest, RigidMeta, PoseParams, Body as BodyInA] writes [BodyA as BodyRigid] {
+    dispatch(rig::rigid_pose, 279)
+  }
+  pass eyelid_cornea reads [FrameUniform, PoseParams, BodyA as BodyInB, EyeMeta, EyeLinks, CorneaLUT] writes [BodyB as BodyEye] {
+    dispatch(rig::eyelid_cornea, 279)
+  }
+  pass drape_tusk reads [FrameUniform, PoseParams, BodyB as BodyInC, Stars, Ring, DrapeMeta, DrapeBasis] writes [BodyFinal as Body] {
+    dispatch(rig::drape_tusk, 279)
+  }
+  pass normals reads [FrameUniform, BodyFinal as BodyIn, Rest, Stars, Ring] writes [Normals as OutNormals] {
+    dispatch(rig::normals_strain, 279)
+  }
+
+  pass rim_shadow reads [FrameUniform, BodyFinal as Body, OpaqueDraw, Style, Lens] writes [RimLight] {
+    draw(shade::vs_rim_shadow, shade::fs_depth, vertices: 101364, cull: none)
+  }
+  pass comb_deform reads [FrameUniform, BodyFinal as Body, Rest, OpaqueDraw, GroomMeta, GroomCPs] writes [DeformedCPs as DeformedOut, SegLinks as LinksOut] {
+    dispatch(hair::comb_deform, 750)
+  }
+
+  pass shadow reads [FrameUniform, BodyFinal as Body, OpaqueDraw, Style, Lens] writes [Light] {
+    draw(shade::vs_shadow, shade::fs_depth, vertices: 101364, cull: none)
+  }
+  pass hair_shadow reads [FrameUniform, DeformedCPs, SegLinks, Lens, Style] writes [HairLight] {
+    draw(hair::vs_hair_shadow_adaptive, hair::fs_hair_shadow, vertices: 864000, cull: none)
+  }
+  pass clear_opacity reads [FrameUniform] writes [HairOpac] {
+    draw(post::screen, post::clear, vertices: 3, cull: none)
+  }
+  pass hair_opacity reads [FrameUniform, DeformedCPs, SegLinks, Lens, Style, HairLight] writes [HairOpac] {
+    draw(hair::vs_hair_opac_adaptive, hair::fs_hair_opac, vertices: 864000, cull: none, blend: additive)
+  }
+  pass comb_shade reads [FrameUniform, BodyFinal as Body, OpaqueDraw, GroomMeta, DeformedCPs, Lens, Style, Light, HairLight, HairOpac, RimLight] writes [StrandShade as StrandShadeOut] {
+    dispatch(hair::comb_shade, 750)
+  }
+
+  pass actor reads [FrameUniform, BodyFinal as Body, Rest, OpaqueDraw, TissueZone, FaceAtlas, Normals, Style, Lens, Light, HairLight, RimLight] writes [Plate, SpecPlate, AlbedoPlate, Z] {
+    draw(shade::vs_opaque, shade::fs_opaque_aaa, vertices: 101364, cull: none)
+  }
+  pass clear_cornea reads [FrameUniform] writes [CorneaLayer] {
+    draw(post::screen, post::clear, vertices: 3, cull: none)
+  }
+  pass cornea reads [FrameUniform, BodyFinal as Body, Rest, CorneaDraw, TissueZone, Normals, Style, Lens, Z, RimLight] writes [CorneaLayer] {
+    draw(shade::vs_cornea, shade::fs_cornea_aaa, vertices: 4608, cull: none, blend: additive)
+  }
+
+  hair_tiles(project_hair, Z, HairResolved)
+
+  pass expose reads [FrameUniform, Lens, Style, Plate, SpecPlate, AlbedoPlate, Z, CorneaLayer, HairResolved] writes [Swapchain] {
+    draw(post::screen, post::expose, vertices: 3, cull: none)
+  }
+}
