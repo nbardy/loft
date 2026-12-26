@@ -1,0 +1,271 @@
+% Include once, with booktabs and graphicx. Table numbers follow the document counter.
+\newsavebox{\continuumtablebox}
+\begin{table*}[t]
+\centering\small
+\caption{Neutral normal offsets and endpoint reversals. Heights are vertex RMS in mm.}
+\label{tab:continuum-charts}
+\begin{lrbox}{\continuumtablebox}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Neutral & Request (mm) & Guarded (mm) & Median gain & Direct flips & Guarded flips \\
+\midrule
+Lean Chiseled Human & 1.731 & 0.174 & 0.0949 & 152 & 0 \\
+Fine-Boned Human & 1.162 & 0.159 & 0.1299 & 70 & 0 \\
+Mordor Orc & 3.546 & 0.170 & 0.0447 & 640 & 0 \\
+Uruk-hai & 5.001 & 0.192 & 0.0370 & 1,124 & 0 \\
+Cave Troll & 7.805 & 0.193 & 0.0236 & 2,010 & 0 \\
+\bottomrule
+\end{tabular}
+\end{lrbox}
+\ifdim\wd\continuumtablebox>\linewidth
+\resizebox{\linewidth}{!}{\usebox{\continuumtablebox}}%
+\else\usebox{\continuumtablebox}\fi
+\end{table*}
+
+\begin{table*}[t]
+\centering\small
+\caption{Projected fit. Capture is in percent of weighted squared error removed. RMS is in equivalent mm.}
+\label{tab:continuum-fit}
+\begin{lrbox}{\continuumtablebox}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Reference & Lengths & PCA \% & Hybrid \% & Mean RMS & PCA RMS & Hybrid RMS \\
+\midrule
+Idris Elba & 22 & 82.01 & 97.12 & 8.83 & 3.10 & 1.20 \\
+Chris Hemsworth & 20 & 73.51 & 96.98 & 3.92 & 1.81 & 0.60 \\
+Freckled portrait & 9 & 71.62 & 88.80 & 6.24 & 3.05 & 1.40 \\
+Mordor Orc & 21 & 86.97 & 98.21 & 11.88 & 3.70 & 1.39 \\
+Uruk-hai & 17 & 82.05 & 95.27 & 17.34 & 7.49 & 4.09 \\
+Cave Troll & 15 & 93.95 & 99.64 & 24.37 & 5.88 & 1.34 \\
+\bottomrule
+\end{tabular}
+\end{lrbox}
+\ifdim\wd\continuumtablebox>\linewidth
+\resizebox{\linewidth}{!}{\usebox{\continuumtablebox}}%
+\else\usebox{\continuumtablebox}\fi
+\end{table*}
+
+\begin{table*}[t]
+\centering\small
+\caption{Capacity and prediction. Matched is training capture at PCA trace. Out denotes held-out capture.}
+\label{tab:continuum-holdout}
+\begin{lrbox}{\continuumtablebox}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Reference & PCA df & Hybrid df & Matched \% & Out PCA \% & Out hybrid \% & Gain (pp) \\
+\midrule
+Idris Elba & 11.54 & 18.52 & 88.89 & 33.31 & 39.12 & +5.80 \\
+Chris Hemsworth & 10.94 & 16.99 & 84.34 & 11.93 & -1.38 & -13.30 \\
+Freckled portrait & 2.86 & 6.25 & 73.23 & 38.29 & 48.83 & +10.54 \\
+Mordor Orc & 8.60 & 15.91 & 88.82 & 29.39 & 28.25 & -1.15 \\
+Uruk-hai & 5.93 & 11.63 & 84.66 & 43.20 & 32.80 & -10.40 \\
+Cave Troll & 5.67 & 10.64 & 98.39 & 80.24 & 93.10 & +12.86 \\
+\bottomrule
+\end{tabular}
+\end{lrbox}
+\ifdim\wd\continuumtablebox>\linewidth
+\resizebox{\linewidth}{!}{\usebox{\continuumtablebox}}%
+\else\usebox{\continuumtablebox}\fi
+\end{table*}
+
+\begin{table*}[t]
+\centering\small
+\caption{Mean-head refinement. New pairs and obtuse children are counts. Eligibility is on face and ears.}
+\label{tab:continuum-mesh}
+\begin{lrbox}{\continuumtablebox}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Carrier & Vertices & Faces & New pairs & Obtuse & Eligible \% at 2 mm & At 10 mm & p95 at 2 mm (px) \\
+\midrule
+Raw & 17,821 & 35,324 & 0 & n/a & 0.33 & 14.10 & 1.752061 \\
+Ordinary adaptive Loop & 43,580 & 86,842 & 68 & 2 & 2.83 & 66.54 & 1.783668 \\
+Uniform Loop & 70,956 & 141,296 & 68 & 100 & 2.83 & 66.54 & 1.783668 \\
+Pinned adaptive & 43,580 & 86,842 & 0 & 0 & 2.82 & 66.19 & 1.783668 \\
+Pinned + shell & 43,580 & 86,842 & 0 & 0 & 2.82 & 66.19 & 0.000327 \\
+\bottomrule
+\end{tabular}
+\end{lrbox}
+\ifdim\wd\continuumtablebox>\linewidth
+\resizebox{\linewidth}{!}{\usebox{\continuumtablebox}}%
+\else\usebox{\continuumtablebox}\fi
+\end{table*}
+
+\begin{table*}[t]
+\centering\small
+\caption{Worst within-case p95 of absolute right-support error in pixels. Rows use their own continuous base.}
+\label{tab:continuum-support}
+\begin{lrbox}{\continuumtablebox}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Arm / wavelength (mm) & 2 & 5 & 10 & 20 & 30 & 60 & 100 \\
+\midrule
+Raw & 1.752061 & 1.679248 & 1.193281 & 0.430437 & 0.206508 & 0.052696 & 0.022198 \\
+Normal only & 0.997450 & 0.998014 & 0.998414 & 0.998561 & 0.998437 & 0.998871 & 0.999254 \\
+Ordinary adaptive & 1.783668 & 1.216889 & 1.098100 & 0.371210 & 0.190816 & 0.043283 & 0.017506 \\
+Uniform & 1.783668 & 1.178613 & 0.396661 & 0.100830 & 0.046779 & 0.012315 & 0.004390 \\
+Pinned & 1.783668 & 1.216889 & 1.098100 & 0.371210 & 0.190816 & 0.043283 & 0.017506 \\
+Unexpanded & 0.993068 & 0.991652 & 0.993405 & 0.995827 & 0.997251 & 0.997361 & 0.998915 \\
+Pinned + shell & 0.000327 & 0.000278 & 0.000185 & 0.000096 & 0.000040 & 0.000039 & 0.000038 \\
+\bottomrule
+\end{tabular}
+\end{lrbox}
+\ifdim\wd\continuumtablebox>\linewidth
+\resizebox{\linewidth}{!}{\usebox{\continuumtablebox}}%
+\else\usebox{\continuumtablebox}\fi
+\end{table*}
+
+\begin{table*}[t]
+\centering\small
+\caption{Stress Troll, sealed margin samples only. All columns are maxima in mm.}
+\label{tab:continuum-seal}
+\begin{lrbox}{\continuumtablebox}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Sealed input & Left opening & Right opening & Left depth & Right depth \\
+\midrule
+Additive & 1.982 & 1.985 & 5.505 & 5.650 \\
+Frozen Jacobian & 0.120 & 0.120 & 24.416 & 24.893 \\
+Finite & 0.120 & 0.120 & 0.000 & 0.000 \\
+\bottomrule
+\end{tabular}
+\end{lrbox}
+\ifdim\wd\continuumtablebox>\linewidth
+\resizebox{\linewidth}{!}{\usebox{\continuumtablebox}}%
+\else\usebox{\continuumtablebox}\fi
+\end{table*}
+
+\begin{table*}[t]
+\centering\small
+\caption{Posed stress Troll. Depth is paired blink separation in mm. Remaining columns count triangle pairs.}
+\label{tab:continuum-motion}
+\begin{lrbox}{\continuumtablebox}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Posed input & Left depth & Right depth & Blink eye & Roar lip & Roar dental \\
+\midrule
+Additive & 7.238 & 7.335 & 290 & 63 & 148 \\
+Frozen Jacobian & 16.097 & 16.510 & 354 & 0 & 0 \\
+Finite & 1.847 & 1.842 & 246 & 0 & 95 \\
+Finite + rigid seats & 1.847 & 1.842 & 106 & 0 & 0 \\
+Finite + seats + contact & 0.121 & 0.120 & 0 & 0 & 0 \\
+\bottomrule
+\end{tabular}
+\end{lrbox}
+\ifdim\wd\continuumtablebox>\linewidth
+\resizebox{\linewidth}{!}{\usebox{\continuumtablebox}}%
+\else\usebox{\continuumtablebox}\fi
+\end{table*}
+
+\begin{table*}[t]
+\centering\small
+\caption{Swept checks of the original topology. Each forward interval is counted once.}
+\label{tab:continuum-ccd}
+\begin{lrbox}{\continuumtablebox}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Trajectory & Tracks & Segments & Face intervals & Box pairs & Splits & Reversed & Unresolved \\
+\midrule
+Authored & 70 & 1,400 & 49,453,600 & 4,149,451 & 111,584 & 0 & 0 \\
+Packed replay & 42 & 840 & 29,672,160 & 2,539,469 & 69,781 & 0 & 0 \\
+\bottomrule
+\end{tabular}
+\end{lrbox}
+\ifdim\wd\continuumtablebox>\linewidth
+\resizebox{\linewidth}{!}{\usebox{\continuumtablebox}}%
+\else\usebox{\continuumtablebox}\fi
+\end{table*}
+
+\begin{table*}[t]
+\centering\small
+\caption{Local white-furnace tests. Peaks are per-channel maxima. Grid change is absolute.}
+\label{tab:continuum-furnace}
+\begin{lrbox}{\continuumtablebox}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Recipe & Sites & Peak return & Grid change & Swap error & Peak slope \\
+\midrule
+Velvet skin & 10 & 0.125132 & 0.002193 & 0 & 0.1429 \\
+Fair freckles & 10 & 0.507317 & 0.003286 & 0 & 0.1077 \\
+Bruised ash & 9 & 0.599500 & 0.000465 & 0 & 0.3400 \\
+Crimson chalk & 9 & 0.692763 & 0.002215 & 0 & 0.3400 \\
+Damp slate & 7 & 0.284597 & 0.009819 & 0 & 0.3400 \\
+Iron and leather & 9 & 0.492914 & 0.014702 & 0 & 0.3400 \\
+Aged skin & 9 & 0.378304 & 0.000602 & 0 & 0.3400 \\
+Worn bronze & 9 & 0.691587 & 0.014926 & 0 & 0.0014 \\
+Stone & 8 & 0.489508 & 0.000643 & 0 & 0.0000 \\
+\bottomrule
+\end{tabular}
+\end{lrbox}
+\ifdim\wd\continuumtablebox>\linewidth
+\resizebox{\linewidth}{!}{\usebox{\continuumtablebox}}%
+\else\usebox{\continuumtablebox}\fi
+\end{table*}
+
+\begin{table*}[t]
+\centering\small
+\caption{Apple M4 Metal, silhouette challenge and static clay roster. All times in ms.}
+\label{tab:continuum-static}
+\begin{lrbox}{\continuumtablebox}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Scene & Pass & Contended & Min & p50 & p95 & Max \\
+\midrule
+Shell & morph & False & 0.421625 & 0.610375 & 0.775916 & 1.016875 \\
+Shell & rigid\_se3 & False & 0.007792 & 0.011958 & 0.575583 & 0.841459 \\
+Shell & eyelid\_cornea & False & 0.011458 & 0.017292 & 0.235875 & 0.575292 \\
+Shell & drape\_tusk & False & 0.008334 & 0.012000 & 0.209333 & 0.759459 \\
+Shell & tusk\_edges\_first & False & 0.006625 & 0.055292 & 0.191208 & 0.888458 \\
+Shell & tusk\_edges\_second & False & 0.006583 & 0.035875 & 0.067250 & 0.138208 \\
+Shell & tusk\_edges & False & 0.006792 & 0.024833 & 0.043500 & 0.044458 \\
+Shell & gather & False & 0.031458 & 0.050125 & 0.104833 & 0.787292 \\
+Shell & normals & False & 0.087417 & 0.189042 & 0.325333 & 1.138083 \\
+Shell & key\_shadow & False & 3.815250 & 4.487500 & 7.253833 & 7.518708 \\
+Shell & rim\_shadow & False & 3.530750 & 4.446750 & 8.991000 & 9.349292 \\
+Shell & actor & False & 4.211042 & 5.484417 & 10.184792 & 10.525583 \\
+Shell & present & False & 0.073500 & 0.163625 & 1.885584 & 3.949000 \\
+Shell & frame & False & 12.925792 & 17.095833 & 24.708916 & 28.031458 \\
+\midrule
+Clay & six & True & 1.615459 & 1.942042 & 3.968792 & 4.410416 \\
+Clay & present & True & 0.076666 & 0.095416 & 0.205792 & 2.509334 \\
+Clay & frame & True & 1.713125 & 2.054917 & 4.477375 & 5.329792 \\
+\bottomrule
+\end{tabular}
+\end{lrbox}
+\ifdim\wd\continuumtablebox>\linewidth
+\resizebox{\linewidth}{!}{\usebox{\continuumtablebox}}%
+\else\usebox{\continuumtablebox}\fi
+\end{table*}
+
+\begin{table*}[t]
+\centering\small
+\caption{Apple M4 Metal, expression endpoints, continuous playback and surface gallery. All times in ms.}
+\label{tab:continuum-dynamic}
+\begin{lrbox}{\continuumtablebox}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Scene & Pass & Contended & Min & p50 & p95 & Max \\
+\midrule
+Showcase & transport & False & 0.020833 & 0.025959 & 0.277458 & 1.160333 \\
+Showcase & rebuild & False & 0.021875 & 0.034917 & 0.762625 & 0.912250 \\
+Showcase & enamel & False & 0.010333 & 0.016583 & 0.197042 & 0.761709 \\
+Showcase & key\_depth & False & 0.067208 & 0.174292 & 0.409750 & 14.486500 \\
+Showcase & actor & False & 0.429458 & 0.512167 & 1.487500 & 2.315750 \\
+Showcase & frame & False & 0.729459 & 0.929500 & 2.811083 & 15.116917 \\
+\midrule
+Playback & scrub & False & 0.034042 & 0.072334 & 0.760708 & 0.829833 \\
+Playback & rebuild & False & 0.021833 & 0.089625 & 0.832500 & 0.868458 \\
+Playback & enamel & False & 0.010041 & 0.132375 & 0.670375 & 0.822458 \\
+Playback & key\_depth & False & 0.000000 & 0.128167 & 0.366375 & 0.981958 \\
+Playback & actor & False & 0.327792 & 0.570125 & 1.690208 & 2.179500 \\
+Playback & frame & False & 0.620041 & 1.410917 & 2.904750 & 3.028500 \\
+\midrule
+Gallery & recolor & True & 0.134333 & 0.166667 & 0.198833 & 0.278042 \\
+Gallery & gallery & True & 29.787917 & 35.694042 & 45.355250 & 46.762458 \\
+Gallery & frame & True & 29.924792 & 35.862125 & 45.526542 & 46.918500 \\
+\bottomrule
+\end{tabular}
+\end{lrbox}
+\ifdim\wd\continuumtablebox>\linewidth
+\resizebox{\linewidth}{!}{\usebox{\continuumtablebox}}%
+\else\usebox{\continuumtablebox}\fi
+\end{table*}
