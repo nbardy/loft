@@ -1,0 +1,40 @@
+% Requires \usepackage{booktabs}.
+\begin{table*}[t]
+\centering\small
+\caption{Lip projection on five identities and three expressions. Inversions count
+cells. The other gate columns count passing cases out of 15. Joint uses the
+original opening vectors. The projected reference clamps only negative
+heights to zero. Contact is evaluated at vertices, centroids and seam pairs.}
+\label{tab:r1-ablation}
+\begin{tabular}{@{}llrrrrrrrr@{}}
+\toprule
+ & Method & Inverted & Min.\ $J$ & Volume & Contact & Opening & Joint & Projected & Sweeps \\
+\midrule
+A & Penalty & 1,514 & -4.6767 & 0 & 1 & 12 & 0 & 9 & 24 \\
+B & Anchor cover & 391 & -3.0278 & 0 & 1 & 12 & 0 & 9 & 24 \\
+C & Directional volume & 0 & 0.0250 & 15 & 2 & 10 & 2 & 8 & 12 \\
+D & Volume + contact & 0 & 0.0188 & 15 & 12 & 5 & 5 & 6 & 12 \\
+E & Volume + ring & 0 & 0.0250 & 15 & 2 & 10 & 2 & 8 & 12 \\
+F & Active projection & 0 & 0.0280 & 15 & 15 & 12 & 12 & 15 & 3--8 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{table}[t]
+\centering\small
+\caption{Independent Run 6 replay with the original 84 opening pairs.
+The contact and opening gates use the partner's definitions.}
+\label{tab:r1-bridge}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+ & Input & Repaired \\
+\midrule
+Inverted cells & 294 & 0 \\
+Positive cases & 0 & 15 \\
+Five patch passes & 0 & 15 \\
+Activated region passes & 7 & 15 \\
+Contact passes & 12 & 15 \\
+Surface flips & 137 & 140 \\
+\bottomrule
+\end{tabular}
+\end{table}

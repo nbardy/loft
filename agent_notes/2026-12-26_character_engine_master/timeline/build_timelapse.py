@@ -206,10 +206,10 @@ def build_strip(entries: list[dict], out_path: Path, cols: int, tile: int = 384)
     sheet.save(out_path, quality=92)
 
 
-def build_master_sheet(human: list[dict], orc: list[dict], out_path: Path, tile: int = 320) -> None:
-    # Show the 6 primary matched progression stages side-by-side in 2 clean rows (Human top, Orc bottom)
-    h_row = human[:6]
-    o_row = orc[:6]
+def build_master_sheet(human: list[dict], orc: list[dict], out_path: Path, tile: int = 300) -> None:
+    # Show all primary full-head matched progression stages side-by-side in 2 clean rows (Human top, Orc bottom)
+    h_row = [e for e in human if e["id"] not in ("m07a", "m07b")]
+    o_row = list(orc)
     cols = max(len(h_row), len(o_row))
     pad = 10
     hdr = 42
@@ -220,8 +220,8 @@ def build_master_sheet(human: list[dict], orc: list[dict], out_path: Path, tile:
     draw = ImageDraw.Draw(sheet)
 
     for row_idx, (row_title, entries) in enumerate([
-        ("HUMAN HEAD EVOLUTION (SAME GNM IDENTITY: WAVE 1 CLAY -> UNIFIED HERO POST-OPUS)", h_row),
-        ("ORC HEAD EVOLUTION (SAME GNM IDENTITY: WAVE 1 CLAY -> UNIFIED HERO POST-OPUS)", o_row),
+        ("HUMAN HEAD EVOLUTION (SAME GNM IDENTITY: WAVE 1 CLAY -> M08 CONTINUUM + H(u) v2)", h_row),
+        ("ORC HEAD EVOLUTION (SAME GNM IDENTITY: WAVE 1 CLAY -> M07 WETA CONTINUUM ORC)", o_row),
     ]):
         y0 = pad + row_idx * (row_hdr + tile + hdr + pad)
         draw.text((pad, y0 + 4), row_title, fill=(215, 226, 245))

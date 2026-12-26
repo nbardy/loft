@@ -1,0 +1,810 @@
+{
+  "milestone": "M08_UNIFIED_HERO",
+  "ok": true,
+  "wgsl_passed": 5,
+  "wgsl_total": 5,
+  "scenes_passed": 4,
+  "scenes_total": 4,
+  "wgsl": {
+    "m08_shared.wgsl": {
+      "ok": true,
+      "returncode": 0,
+      "stdout": "OK /Users/nicholasbardy/git/loft/out/astra_ultra_cook_6/m08_unified_hero/m08_shared.wgsl (entries: [], abi: 0b359619eee0)",
+      "stderr": ""
+    },
+    "m08_rig.wgsl": {
+      "ok": true,
+      "returncode": 0,
+      "stdout": "OK /Users/nicholasbardy/git/loft/out/astra_ultra_cook_6/m08_unified_hero/m08_rig.wgsl (entries: [drape_tusk, eyelid_cornea, morph, normals_strain, rigid_pose, tusk_edges], abi: bd6945330db9)",
+      "stderr": ""
+    },
+    "m08_face.wgsl": {
+      "ok": true,
+      "returncode": 0,
+      "stdout": "OK /Users/nicholasbardy/git/loft/out/astra_ultra_cook_6/m08_unified_hero/m08_face.wgsl (entries: [fs_cornea, fs_depth, fs_opaque, vs_cornea, vs_opaque, vs_rim_shadow, vs_shadow], abi: 072716a18ff7)",
+      "stderr": ""
+    },
+    "m08_hair.wgsl": {
+      "ok": true,
+      "returncode": 0,
+      "stdout": "OK /Users/nicholasbardy/git/loft/out/astra_ultra_cook_6/m08_unified_hero/m08_hair.wgsl (entries: [clear_visibility, comb_guides, deep_opacity, expand_and_bin, prelight, resolve_hair_locks, fs_depth, fs_lock_cores, vs_key, vs_lock_cores], abi: eff3ae362c75)",
+      "stderr": ""
+    },
+    "m08_post.wgsl": {
+      "ok": true,
+      "returncode": 0,
+      "stdout": "OK /Users/nicholasbardy/git/loft/out/astra_ultra_cook_6/m08_unified_hero/m08_post.wgsl (entries: [expose, expose_locks, screen], abi: e51cb4839ef2)",
+      "stderr": ""
+    }
+  },
+  "scenes": {
+    "m08_hero_human.loft": {
+      "ok": true,
+      "returncode": 0,
+      "pass_count": 21,
+      "deterministic_passes": 21,
+      "all_deterministic": true,
+      "max_storage_per_stage": 8,
+      "max_workgroup_shmem_bytes": 1280,
+      "max_binding_mib": 34.0,
+      "tables_total_mib": null,
+      "passes": [
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "morph",
+          "shmem_bytes": 0,
+          "storage_buffers": 4,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "rigid_se3",
+          "shmem_bytes": 0,
+          "storage_buffers": 5,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "eyelid_cornea",
+          "shmem_bytes": 0,
+          "storage_buffers": 6,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "drape_tusk",
+          "shmem_bytes": 0,
+          "storage_buffers": 8,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "tusk_edges_first",
+          "shmem_bytes": 0,
+          "storage_buffers": 6,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "tusk_edges_second",
+          "shmem_bytes": 0,
+          "storage_buffers": 6,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "tusk_edges",
+          "shmem_bytes": 0,
+          "storage_buffers": 6,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "normals",
+          "shmem_bytes": 0,
+          "storage_buffers": 5,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "comb_guides",
+          "shmem_bytes": 0,
+          "storage_buffers": 5,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "render",
+          "label": "key_depth",
+          "shmem_bytes": 0,
+          "storage_buffers": 4,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "clear_visibility",
+          "shmem_bytes": 0,
+          "storage_buffers": 1,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "expand_and_bin",
+          "shmem_bytes": 0,
+          "storage_buffers": 5,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "deep_opacity",
+          "shmem_bytes": 1280,
+          "storage_buffers": 4,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "prelight",
+          "shmem_bytes": 0,
+          "storage_buffers": 6,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "render",
+          "label": "key_shadow",
+          "shmem_bytes": 0,
+          "storage_buffers": 3,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "render",
+          "label": "rim_shadow",
+          "shmem_bytes": 0,
+          "storage_buffers": 3,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "render",
+          "label": "actor",
+          "shmem_bytes": 0,
+          "storage_buffers": 7,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "render",
+          "label": "cornea",
+          "shmem_bytes": 0,
+          "storage_buffers": 5,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "render",
+          "label": "lock_cores",
+          "shmem_bytes": 0,
+          "storage_buffers": 3,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "resolve_hair_locks",
+          "shmem_bytes": 0,
+          "storage_buffers": 7,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "render",
+          "label": "expose_locks",
+          "shmem_bytes": 0,
+          "storage_buffers": 1,
+          "trigger": "every_frame"
+        }
+      ],
+      "diagnostics": [],
+      "stderr": ""
+    },
+    "m08_hero_dark.loft": {
+      "ok": true,
+      "returncode": 0,
+      "pass_count": 21,
+      "deterministic_passes": 21,
+      "all_deterministic": true,
+      "max_storage_per_stage": 8,
+      "max_workgroup_shmem_bytes": 1280,
+      "max_binding_mib": 34.0,
+      "tables_total_mib": null,
+      "passes": [
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "morph",
+          "shmem_bytes": 0,
+          "storage_buffers": 4,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "rigid_se3",
+          "shmem_bytes": 0,
+          "storage_buffers": 5,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "eyelid_cornea",
+          "shmem_bytes": 0,
+          "storage_buffers": 6,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "drape_tusk",
+          "shmem_bytes": 0,
+          "storage_buffers": 8,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "tusk_edges_first",
+          "shmem_bytes": 0,
+          "storage_buffers": 6,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "tusk_edges_second",
+          "shmem_bytes": 0,
+          "storage_buffers": 6,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "tusk_edges",
+          "shmem_bytes": 0,
+          "storage_buffers": 6,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "normals",
+          "shmem_bytes": 0,
+          "storage_buffers": 5,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "comb_guides",
+          "shmem_bytes": 0,
+          "storage_buffers": 5,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "render",
+          "label": "key_depth",
+          "shmem_bytes": 0,
+          "storage_buffers": 4,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "clear_visibility",
+          "shmem_bytes": 0,
+          "storage_buffers": 1,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "expand_and_bin",
+          "shmem_bytes": 0,
+          "storage_buffers": 5,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "deep_opacity",
+          "shmem_bytes": 1280,
+          "storage_buffers": 4,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "prelight",
+          "shmem_bytes": 0,
+          "storage_buffers": 6,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "render",
+          "label": "key_shadow",
+          "shmem_bytes": 0,
+          "storage_buffers": 3,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "render",
+          "label": "rim_shadow",
+          "shmem_bytes": 0,
+          "storage_buffers": 3,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "render",
+          "label": "actor",
+          "shmem_bytes": 0,
+          "storage_buffers": 7,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "render",
+          "label": "cornea",
+          "shmem_bytes": 0,
+          "storage_buffers": 5,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "render",
+          "label": "lock_cores",
+          "shmem_bytes": 0,
+          "storage_buffers": 3,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "resolve_hair_locks",
+          "shmem_bytes": 0,
+          "storage_buffers": 7,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "render",
+          "label": "expose_locks",
+          "shmem_bytes": 0,
+          "storage_buffers": 1,
+          "trigger": "every_frame"
+        }
+      ],
+      "diagnostics": [],
+      "stderr": ""
+    },
+    "m08_hero_aged.loft": {
+      "ok": true,
+      "returncode": 0,
+      "pass_count": 21,
+      "deterministic_passes": 21,
+      "all_deterministic": true,
+      "max_storage_per_stage": 8,
+      "max_workgroup_shmem_bytes": 1280,
+      "max_binding_mib": 34.0,
+      "tables_total_mib": null,
+      "passes": [
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "morph",
+          "shmem_bytes": 0,
+          "storage_buffers": 4,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "rigid_se3",
+          "shmem_bytes": 0,
+          "storage_buffers": 5,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "eyelid_cornea",
+          "shmem_bytes": 0,
+          "storage_buffers": 6,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "drape_tusk",
+          "shmem_bytes": 0,
+          "storage_buffers": 8,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "tusk_edges_first",
+          "shmem_bytes": 0,
+          "storage_buffers": 6,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "tusk_edges_second",
+          "shmem_bytes": 0,
+          "storage_buffers": 6,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "tusk_edges",
+          "shmem_bytes": 0,
+          "storage_buffers": 6,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "normals",
+          "shmem_bytes": 0,
+          "storage_buffers": 5,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "comb_guides",
+          "shmem_bytes": 0,
+          "storage_buffers": 5,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "render",
+          "label": "key_depth",
+          "shmem_bytes": 0,
+          "storage_buffers": 4,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "clear_visibility",
+          "shmem_bytes": 0,
+          "storage_buffers": 1,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "expand_and_bin",
+          "shmem_bytes": 0,
+          "storage_buffers": 5,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "deep_opacity",
+          "shmem_bytes": 1280,
+          "storage_buffers": 4,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "prelight",
+          "shmem_bytes": 0,
+          "storage_buffers": 6,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "render",
+          "label": "key_shadow",
+          "shmem_bytes": 0,
+          "storage_buffers": 3,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "render",
+          "label": "rim_shadow",
+          "shmem_bytes": 0,
+          "storage_buffers": 3,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "render",
+          "label": "actor",
+          "shmem_bytes": 0,
+          "storage_buffers": 7,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "render",
+          "label": "cornea",
+          "shmem_bytes": 0,
+          "storage_buffers": 5,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "render",
+          "label": "lock_cores",
+          "shmem_bytes": 0,
+          "storage_buffers": 3,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "resolve_hair_locks",
+          "shmem_bytes": 0,
+          "storage_buffers": 7,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "render",
+          "label": "expose_locks",
+          "shmem_bytes": 0,
+          "storage_buffers": 1,
+          "trigger": "every_frame"
+        }
+      ],
+      "diagnostics": [],
+      "stderr": ""
+    },
+    "m08_hero_orc_weta.loft": {
+      "ok": true,
+      "returncode": 0,
+      "pass_count": 13,
+      "deterministic_passes": 13,
+      "all_deterministic": true,
+      "max_storage_per_stage": 8,
+      "max_workgroup_shmem_bytes": 0,
+      "max_binding_mib": 34.0,
+      "tables_total_mib": null,
+      "passes": [
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "morph",
+          "shmem_bytes": 0,
+          "storage_buffers": 4,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "rigid_se3",
+          "shmem_bytes": 0,
+          "storage_buffers": 5,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "eyelid_cornea",
+          "shmem_bytes": 0,
+          "storage_buffers": 6,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "drape_tusk",
+          "shmem_bytes": 0,
+          "storage_buffers": 8,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "tusk_edges_first",
+          "shmem_bytes": 0,
+          "storage_buffers": 6,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "tusk_edges_second",
+          "shmem_bytes": 0,
+          "storage_buffers": 6,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "tusk_edges",
+          "shmem_bytes": 0,
+          "storage_buffers": 6,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "compute",
+          "label": "normals",
+          "shmem_bytes": 0,
+          "storage_buffers": 5,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "render",
+          "label": "key_shadow",
+          "shmem_bytes": 0,
+          "storage_buffers": 3,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "render",
+          "label": "rim_shadow",
+          "shmem_bytes": 0,
+          "storage_buffers": 3,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "render",
+          "label": "actor",
+          "shmem_bytes": 0,
+          "storage_buffers": 7,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "render",
+          "label": "cornea",
+          "shmem_bytes": 0,
+          "storage_buffers": 5,
+          "trigger": "every_frame"
+        },
+        {
+          "det": true,
+          "kind": "render",
+          "label": "expose",
+          "shmem_bytes": 0,
+          "storage_buffers": 1,
+          "trigger": "every_frame"
+        }
+      ],
+      "diagnostics": [],
+      "stderr": ""
+    }
+  },
+  "tables_summary": {
+    "framedata_rows": 277,
+    "symlinks_count": 53,
+    "emitted_framedata_count": 21,
+    "canonical_lens_checks": {
+      "human_fair": {
+        "lens_file": "Lens_portrait_groomed.bin",
+        "fd12_max_abs_diff": 0.0,
+        "fd13_max_abs_diff": 0.0,
+        "exposure_override": false
+      },
+      "human_dark": {
+        "lens_file": "Lens_portrait_dark.bin",
+        "fd12_max_abs_diff": 0.0,
+        "fd13_max_abs_diff": 0.0,
+        "exposure_override": false
+      },
+      "human_aged": {
+        "lens_file": "Lens_portrait_groomed.bin",
+        "fd12_max_abs_diff": 0.0,
+        "fd13_max_abs_diff": 0.009999990463256836,
+        "exposure_override": true
+      },
+      "orc_weta": {
+        "lens_file": "Lens_portrait_orc.bin",
+        "fd12_max_abs_diff": 0.0,
+        "fd13_max_abs_diff": 0.0,
+        "exposure_override": false
+      },
+      "eye_1to1": {
+        "lens_file": "Lens_closeup_eye.bin",
+        "fd12_max_abs_diff": 0.0,
+        "fd13_max_abs_diff": 0.0,
+        "exposure_override": false
+      },
+      "smile_1to1": {
+        "lens_file": "Lens_closeup_mouth.bin",
+        "fd12_max_abs_diff": 0.0,
+        "fd13_max_abs_diff": 0.0,
+        "exposure_override": false
+      }
+    },
+    "hair_binding_verification": {
+      "num_roots": 6504,
+      "num_knots": 33216,
+      "barycentric_sum_max_err": 4.470348358154297e-08,
+      "barycentric_min": 6.607815157622099e-05,
+      "cases": {
+        "human_fair_rest": {
+          "min_edge_len_mm": 0.41486769363127873,
+          "min_tri_area_mm2": 2.060641027908496,
+          "degenerate_frames": 0,
+          "root_plane_max_drift_mm": 1.627545355767368e-05,
+          "orthonormal_step_max_err_mm": 3.552713678800501e-15,
+          "inward_lashes": 0,
+          "lash_min_eye_clearance_mm": 2.951063014668531,
+          "lash_tip_outward_min_delta_mm": 2.218502486505823
+        },
+        "human_fair_smile": {
+          "min_edge_len_mm": 0.582568405523831,
+          "min_tri_area_mm2": 2.90035794786402,
+          "degenerate_frames": 0,
+          "root_plane_max_drift_mm": 1.627545355767368e-05,
+          "orthonormal_step_max_err_mm": 3.552713678800501e-15,
+          "inward_lashes": 0,
+          "lash_min_eye_clearance_mm": 2.8216341042622677,
+          "lash_tip_outward_min_delta_mm": 2.2206354088074534
+        },
+        "human_dark_rest": {
+          "min_edge_len_mm": 0.6107290266072491,
+          "min_tri_area_mm2": 2.9745457535693003,
+          "degenerate_frames": 0,
+          "root_plane_max_drift_mm": 1.6367163308966814e-05,
+          "orthonormal_step_max_err_mm": 3.552713678800501e-15,
+          "inward_lashes": 0,
+          "lash_min_eye_clearance_mm": 2.885820445686596,
+          "lash_tip_outward_min_delta_mm": 2.1816190914866453
+        },
+        "human_dark_smile": {
+          "min_edge_len_mm": 0.7378442912219463,
+          "min_tri_area_mm2": 3.52063220052802,
+          "degenerate_frames": 0,
+          "root_plane_max_drift_mm": 1.6367163308966814e-05,
+          "orthonormal_step_max_err_mm": 3.552713678800501e-15,
+          "inward_lashes": 0,
+          "lash_min_eye_clearance_mm": 2.7461049633725576,
+          "lash_tip_outward_min_delta_mm": 2.1790629179659504
+        }
+      },
+      "fair_vs_dark_rest_rms_mm": 3.505795955657959,
+      "fair_vs_dark_rest_max_mm": 9.331365585327148
+    },
+    "lip_ratio_calibration": {
+      "dark_upper_luma": 0.033847832056327395,
+      "dark_lower_luma": 0.08451253882395665,
+      "dark_lower_to_upper_ratio": 2.496837572442344,
+      "lane3_photo_target": 2.4684,
+      "fair_lower_to_upper_ratio": 1.4195051927963052
+    }
+  }
+}

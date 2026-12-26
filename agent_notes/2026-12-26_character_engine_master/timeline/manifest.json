@@ -95,6 +95,15 @@
       "subtitle": "Exact arclength + blood (0.16ms)",
       "file": "frames/human_m07b_astra_wrinkles.webp",
       "source": "out/astra_frontier_sprint/lane_c_wrinkle_optics/gpu_render_1024.webp"
+    },
+    {
+      "id": "m08",
+      "date": "2026-12-26",
+      "sprint": "S6 9-Lane Astra Ultra + M08 Unified Hero",
+      "title": "M08: CONTINUUM + H(u) v2",
+      "subtitle": "100% image-free skin + stubble (6.2/10)",
+      "file": "frames/human_m08_unified_continuum.webp",
+      "source": "out/astra_ultra_cook_6/m08_unified_hero/renders/m08_human_fair_studio.webp"
     }
   ],
   "orc": [
@@ -151,6 +160,15 @@
       "subtitle": "Pixel scar + braids + lane02",
       "file": "frames/orc_m06_unified_post_opus.webp",
       "source": "out/aaa_hero_unified/renders/orc_hero_groomed.webp"
+    },
+    {
+      "id": "m07",
+      "date": "2026-12-26",
+      "sprint": "S6 9-Lane Astra Ultra + M08 Unified Hero",
+      "title": "M07: WETA CONTINUUM ORC",
+      "subtitle": "100% procedural hide + 16.3ms (6.9/10)",
+      "file": "frames/orc_m07_weta_continuum.webp",
+      "source": "out/astra_ultra_cook_6/m08_unified_hero/renders/m08_orc_weta_studio.webp"
     }
   ],
   "recorded_at_git_head": "74f75b4b"

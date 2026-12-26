@@ -1,0 +1,1003 @@
+{
+  "summary": {
+    "coverage_mae": 0.015226207132042018,
+    "temporal_luminance_drift": 0.007956331712833237,
+    "worst_joint_error": 0.0039175666170194745,
+    "max_v2_mae": 0.015226207132042018,
+    "max_v2_gap": 0.0039175666170194745
+  },
+  "max_gap_error_by_lag_px": {
+    "0.125": 0.001960074617980201,
+    "0.25": 0.0024577820545851337,
+    "0.5": 0.0029502565479965215,
+    "1.0": 0.0039175666170194745
+  },
+  "quadrant_product_baseline": {
+    "0.125": 0.08642090852505169,
+    "0.25": 0.07330399897858797,
+    "0.5": 0.0520689729679652,
+    "1.0": 0.0240630483667007
+  },
+  "geometry": {
+    "root_frame_ok": true,
+    "max_root_error_mm": 1.7859348038909934e-05,
+    "max_frame_error": 6.661338147750939e-16,
+    "step_length_mm": [
+      0.4897481605449249,
+      17.28372787002074
+    ],
+    "max_bend_degrees": 29.62332560871958,
+    "root_uv_matches": true,
+    "root_uv_max_error": 8.077179991516914e-08,
+    "uv_errors": {
+      "all_uv": 8.077179991516914e-08,
+      "scalp_uv": 7.244862398891883e-08,
+      "beard_uv": 6.632344695667314e-08
+    },
+    "scalp_roots": 1648,
+    "beard_roots": 3840,
+    "lash_roots": 392,
+    "inward_lash_roots": 0,
+    "mixed_interior_lash_roots": 0,
+    "lash_min_outward_dot": 0.1921696914722567,
+    "lash_recrossings": 0,
+    "lash_segments_tested": 1960,
+    "mesh_triangles": 35324,
+    "lash_diameter_mm": [
+      0.05000000074505806,
+      0.05000000074505806
+    ],
+    "beard_diameter_mm": [
+      0.08000211417675018,
+      0.09999585151672363
+    ],
+    "beard_explicit_count": 3840,
+    "residual_segments": 25656,
+    "core_count": 96,
+    "knot_count": 33216
+  },
+  "shadow": {
+    "lane_a_one_pass": 4586023,
+    "lane_a_two_passes": 9172046,
+    "rigs": [
+      {
+        "tile_pairs_before_culling": 66155,
+        "tile_pairs": 50795,
+        "active_tiles": 586,
+        "max_spans_per_tile": 549,
+        "full_aabb_texels": 921547,
+        "clipped_texel_visits": 198350,
+        "missed_tile_visits": 0,
+        "texels_with_visits": 25853,
+        "events": 165988,
+        "nonempty_pixels": 24947,
+        "tail_pixels": 13646,
+        "max_tail_tau_word": 37649,
+        "cascade_mismatches": 0
+      },
+      {
+        "tile_pairs_before_culling": 67044,
+        "tile_pairs": 51353,
+        "active_tiles": 628,
+        "max_spans_per_tile": 962,
+        "full_aabb_texels": 959214,
+        "clipped_texel_visits": 214032,
+        "missed_tile_visits": 0,
+        "texels_with_visits": 28781,
+        "events": 177570,
+        "nonempty_pixels": 27557,
+        "tail_pixels": 13161,
+        "max_tail_tau_word": 59940,
+        "cascade_mismatches": 0
+      },
+      {
+        "tile_pairs_before_culling": 66062,
+        "tile_pairs": 50714,
+        "active_tiles": 542,
+        "max_spans_per_tile": 769,
+        "full_aabb_texels": 939794,
+        "clipped_texel_visits": 201689,
+        "missed_tile_visits": 0,
+        "texels_with_visits": 25179,
+        "events": 167937,
+        "nonempty_pixels": 24434,
+        "tail_pixels": 14434,
+        "max_tail_tau_word": 36992,
+        "cascade_mismatches": 0
+      }
+    ],
+    "same_groom_lane_a_through_v2": {
+      "tile_pairs_before_culling": 78526,
+      "tile_pairs": 58210,
+      "active_tiles": 626,
+      "max_spans_per_tile": 697,
+      "full_aabb_texels": 1106597,
+      "clipped_texel_visits": 237123,
+      "missed_tile_visits": 0,
+      "texels_with_visits": 31070
+    },
+    "same_groom_reduction_vs_one_pass": 19.340270661218018,
+    "worst_visits": 214032,
+    "reduction_vs_one_pass": 21.426810009718174,
+    "reduction_vs_two_passes": 42.85362001943635,
+    "shadow_global_texel_atomics": 0,
+    "deep_words_per_texel": 5,
+    "deep_grid": [
+      512,
+      512
+    ],
+    "tile_px": [
+      8,
+      8
+    ]
+  },
+  "camera": {
+    "lane_a_candidates": 20951552,
+    "v2_candidates": 3898448,
+    "lag_xy": [
+      0.125,
+      0.0
+    ],
+    "reduction": 5.37433152885456
+  },
+  "depth": {
+    "ndc_860": 0.31282052397727966,
+    "max_roundtrip_mm": 0.000244140625,
+    "correct_order": true
+  },
+  "chiang": {
+    "max_relative_error": 0.0010904412969405808,
+    "max_order_relative_error": [
+      6.971965732748742e-05,
+      0.00036134492705314924,
+      0.0010166909637636464,
+      0.001101033647083278
+    ],
+    "worst": {
+      "cos_o": 0.001953125,
+      "sin_i": -1.0,
+      "sin_o": -0.9999980926495482,
+      "phi": 3.138524692014022,
+      "channel": 0,
+      "ref": 7.33688001062797e-08,
+      "lut": 7.344880447582257e-08
+    },
+    "review_dark_fiber": {
+      "reference": 0.07089036155418063,
+      "lut": 0.07089057138918856
+    },
+    "furnace_max": 0.9999980007534869,
+    "dome_max": 0.9999979734420776,
+    "normalization_M_error": 1.0940137684656293e-12,
+    "reference_nodes": 16384,
+    "bake_nodes": 256,
+    "phi_samples_full_circle": 2048,
+    "cos_o": [
+      0.0,
+      1e-06,
+      0.0001,
+      0.00017453292431338717,
+      0.0008,
+      0.0017453283658982615,
+      0.001953125,
+      0.005,
+      0.008726535498373897,
+      0.014,
+      0.0174524064372836,
+      0.033,
+      0.03489949670250108,
+      0.072,
+      0.08715574274765814,
+      0.125,
+      0.17364817766693041,
+      0.217,
+      0.35,
+      0.503,
+      0.6,
+      0.785,
+      0.921,
+      0.987,
+      0.998046875,
+      1.0
+    ],
+    "incident_sines": [
+      -1,
+      -0.9999,
+      -0.95,
+      -0.55,
+      0,
+      0.55,
+      0.95,
+      0.9999,
+      1
+    ]
+  },
+  "regions": {
+    "v2/portrait": {
+      "aim_mm": [
+        7,
+        425,
+        40
+      ],
+      "mm_per_px_at_focus": 0.328125,
+      "projected_spans": 80,
+      "bundle_spans": 63,
+      "coverage_mae": 0.0029445743574428983,
+      "mean_clear": 0.5837123883693708,
+      "temporal_luminance_drift": 0.001258780242049821,
+      "frame_mean_drift": 0.00029655355811569924,
+      "directional_gap": {
+        "0.125": {
+          "x": {
+            "reference": 0.5789388020833334,
+            "predicted": 0.5788942435122105,
+            "absolute_error": 4.455857112284356e-05,
+            "quadrant_product": 0.5620909707995199,
+            "product_error": 0.016847831283813508
+          },
+          "y": {
+            "reference": 0.5619981553819444,
+            "predicted": 0.5618320709260234,
+            "absolute_error": 0.00016608445592103394,
+            "quadrant_product": 0.5573981762092268,
+            "product_error": 0.004599979172717594
+          }
+        },
+        "0.25": {
+          "x": {
+            "reference": 0.5750359429253472,
+            "predicted": 0.5748047767305802,
+            "absolute_error": 0.0002311661947670407,
+            "quadrant_product": 0.5616422047344652,
+            "product_error": 0.013393738190881965
+          },
+          "y": {
+            "reference": 0.5468037923177084,
+            "predicted": 0.5468044547838251,
+            "absolute_error": 6.624661167409229e-07,
+            "quadrant_product": 0.5499836366174967,
+            "product_error": 0.003179844299788348
+          }
+        },
+        "0.5": {
+          "x": {
+            "reference": 0.5689765082465278,
+            "predicted": 0.5686874716535413,
+            "absolute_error": 0.0002890365929865135,
+            "quadrant_product": 0.560357208187894,
+            "product_error": 0.008619300058633761
+          },
+          "y": {
+            "reference": 0.5330403645833334,
+            "predicted": 0.5327907175366504,
+            "absolute_error": 0.0002496470466829548,
+            "quadrant_product": 0.5328075086704549,
+            "product_error": 0.0002328559128784713
+          }
+        },
+        "1.0": {
+          "x": {
+            "reference": 0.5632188585069444,
+            "predicted": 0.5627999301446948,
+            "absolute_error": 0.0004189283622496598,
+            "quadrant_product": 0.5569304114734103,
+            "product_error": 0.00628844703353415
+          },
+          "y": {
+            "reference": 0.5032925075954862,
+            "predicted": 0.5034727733249147,
+            "absolute_error": 0.00018026572942853036,
+            "quadrant_product": 0.5034630499398597,
+            "product_error": 0.00017054234437352545
+          }
+        }
+      }
+    },
+    "v2/hairline": {
+      "aim_mm": [
+        15.224361487728933,
+        361.6682221686421,
+        95.0
+      ],
+      "mm_per_px_at_focus": 0.08203125,
+      "projected_spans": 2,
+      "bundle_spans": 2,
+      "coverage_mae": 0.0038386748704639095,
+      "mean_clear": 0.8655915436921297,
+      "temporal_luminance_drift": 0.003817897244129379,
+      "frame_mean_drift": 0.00034778692402839286,
+      "directional_gap": {
+        "0.125": {
+          "x": {
+            "reference": 0.852630615234375,
+            "predicted": 0.8535439935383491,
+            "absolute_error": 0.0009133783039740884,
+            "quadrant_product": 0.8408467936098568,
+            "product_error": 0.011783821624518187
+          },
+          "y": {
+            "reference": 0.8535054524739584,
+            "predicted": 0.8541354225793233,
+            "absolute_error": 0.0006299701053649187,
+            "quadrant_product": 0.8410942448264621,
+            "product_error": 0.012411207647496258
+          }
+        },
+        "0.25": {
+          "x": {
+            "reference": 0.8397454155815972,
+            "predicted": 0.8403438134118915,
+            "absolute_error": 0.0005983978302942505,
+            "quadrant_product": 0.8343303941717186,
+            "product_error": 0.005415021409878595
+          },
+          "y": {
+            "reference": 0.8415662977430556,
+            "predicted": 0.8421580638969317,
+            "absolute_error": 0.0005917661538761276,
+            "quadrant_product": 0.8357442847974839,
+            "product_error": 0.0058220129455717196
+          }
+        },
+        "0.5": {
+          "x": {
+            "reference": 0.8140699598524306,
+            "predicted": 0.8148085951494674,
+            "absolute_error": 0.0007386352970367716,
+            "quadrant_product": 0.8141240566179092,
+            "product_error": 5.4096765478628406e-05
+          },
+          "y": {
+            "reference": 0.8180033365885416,
+            "predicted": 0.8186915651636405,
+            "absolute_error": 0.0006882285750988704,
+            "quadrant_product": 0.8178381972647553,
+            "product_error": 0.00016513932378636742
+          }
+        },
+        "1.0": {
+          "x": {
+            "reference": 0.7634209526909722,
+            "predicted": 0.7638916887129502,
+            "absolute_error": 0.00047073602197800213,
+            "quadrant_product": 0.7679543070110744,
+            "product_error": 0.0045333543201021564
+          },
+          "y": {
+            "reference": 0.7720438639322916,
+            "predicted": 0.7726727174756687,
+            "absolute_error": 0.0006288535433770504,
+            "quadrant_product": 0.7757821165684182,
+            "product_error": 0.0037382526361265933
+          }
+        }
+      }
+    },
+    "v2/beard": {
+      "aim_mm": [
+        32,
+        209,
+        110
+      ],
+      "mm_per_px_at_focus": 0.328125,
+      "projected_spans": 93,
+      "bundle_spans": 0,
+      "coverage_mae": 0.0038281632712744303,
+      "mean_clear": 0.9423637004813763,
+      "temporal_luminance_drift": 0.0016069835332555426,
+      "frame_mean_drift": 0.0003884351991704013,
+      "directional_gap": {
+        "0.125": {
+          "x": {
+            "reference": 0.9139133029513888,
+            "predicted": 0.9125348921960621,
+            "absolute_error": 0.0013784107553267422,
+            "quadrant_product": 0.9052918267924623,
+            "product_error": 0.0086214761589265
+          },
+          "y": {
+            "reference": 0.9362657335069444,
+            "predicted": 0.9352130783437234,
+            "absolute_error": 0.0010526551632210612,
+            "quadrant_product": 0.9080338761212059,
+            "product_error": 0.028231857385738524
+          }
+        },
+        "0.25": {
+          "x": {
+            "reference": 0.8913438585069444,
+            "predicted": 0.8900668003379147,
+            "absolute_error": 0.0012770581690296767,
+            "quadrant_product": 0.899370426426079,
+            "product_error": 0.008026567919134586
+          },
+          "y": {
+            "reference": 0.9308641221788194,
+            "predicted": 0.9290734699267583,
+            "absolute_error": 0.001790652252061098,
+            "quadrant_product": 0.9071199404032895,
+            "product_error": 0.02374418177552995
+          }
+        },
+        "0.5": {
+          "x": {
+            "reference": 0.8865424262152778,
+            "predicted": 0.8863279642585743,
+            "absolute_error": 0.00021446195670349333,
+            "quadrant_product": 0.8889154410701141,
+            "product_error": 0.0023730148548363195
+          },
+          "y": {
+            "reference": 0.9206746419270834,
+            "predicted": 0.9185428727473158,
+            "absolute_error": 0.0021317691797675398,
+            "quadrant_product": 0.9054186124623003,
+            "product_error": 0.015256029464783105
+          }
+        },
+        "1.0": {
+          "x": {
+            "reference": 0.8892076280381944,
+            "predicted": 0.8877922915756548,
+            "absolute_error": 0.0014153364625396625,
+            "quadrant_product": 0.8877922916435637,
+            "product_error": 0.0014153363946307618
+          },
+          "y": {
+            "reference": 0.906280517578125,
+            "predicted": 0.9043570251571711,
+            "absolute_error": 0.0019234924209539095,
+            "quadrant_product": 0.9002727472980041,
+            "product_error": 0.006007770280120894
+          }
+        }
+      }
+    },
+    "v2/brow": {
+      "aim_mm": [
+        31,
+        322,
+        110
+      ],
+      "mm_per_px_at_focus": 0.1640625,
+      "projected_spans": 225,
+      "bundle_spans": 0,
+      "coverage_mae": 0.015226207132042018,
+      "mean_clear": 0.6993597268255471,
+      "temporal_luminance_drift": 0.005111259023112071,
+      "frame_mean_drift": 0.0005831929775984493,
+      "directional_gap": {
+        "0.125": {
+          "x": {
+            "reference": 0.6766289605034722,
+            "predicted": 0.6761774651373271,
+            "absolute_error": 0.0004514953661450827,
+            "quadrant_product": 0.610779209682871,
+            "product_error": 0.06584975082060118
+          },
+          "y": {
+            "reference": 0.63177490234375,
+            "predicted": 0.6314298263892663,
+            "absolute_error": 0.0003450759544837423,
+            "quadrant_product": 0.6039301680571975,
+            "product_error": 0.02784473428655254
+          }
+        },
+        "0.25": {
+          "x": {
+            "reference": 0.6529778374565972,
+            "predicted": 0.6521478684535397,
+            "absolute_error": 0.0008299690030575402,
+            "quadrant_product": 0.606293193292451,
+            "product_error": 0.046684644164146194
+          },
+          "y": {
+            "reference": 0.5762939453125,
+            "predicted": 0.5757429291810446,
+            "absolute_error": 0.0005510161314553619,
+            "quadrant_product": 0.581460495251473,
+            "product_error": 0.005166549938973031
+          }
+        },
+        "0.5": {
+          "x": {
+            "reference": 0.6160617404513888,
+            "predicted": 0.6149329631716078,
+            "absolute_error": 0.0011287772797810014,
+            "quadrant_product": 0.593633248920336,
+            "product_error": 0.022428491531052863
+          },
+          "y": {
+            "reference": 0.5172695583767362,
+            "predicted": 0.5175169967917705,
+            "absolute_error": 0.00024743841503438446,
+            "quadrant_product": 0.5350588565325415,
+            "product_error": 0.017789298155805322
+          }
+        },
+        "1.0": {
+          "x": {
+            "reference": 0.573944091796875,
+            "predicted": 0.5730160592329818,
+            "absolute_error": 0.0009280325638931775,
+            "quadrant_product": 0.5680437975459829,
+            "product_error": 0.005900294250892113
+          },
+          "y": {
+            "reference": 0.5117017957899306,
+            "predicted": 0.5117304633130872,
+            "absolute_error": 2.8667523156666874e-05,
+            "quadrant_product": 0.5118087585895332,
+            "product_error": 0.0001069627996026501
+          }
+        }
+      }
+    },
+    "v2/lashes": {
+      "aim_mm": [
+        31,
+        307,
+        119
+      ],
+      "mm_per_px_at_focus": 0.1640625,
+      "projected_spans": 132,
+      "bundle_spans": 0,
+      "coverage_mae": 0.004538161498227906,
+      "mean_clear": 0.9029141307278514,
+      "temporal_luminance_drift": 0.0022022107723824085,
+      "frame_mean_drift": 0.0014953383615753922,
+      "directional_gap": {
+        "0.125": {
+          "x": {
+            "reference": 0.867401123046875,
+            "predicted": 0.8663861452013306,
+            "absolute_error": 0.0010149778455443847,
+            "quadrant_product": 0.8514091363067564,
+            "product_error": 0.01599198674011859
+          },
+          "y": {
+            "reference": 0.8929578993055556,
+            "predicted": 0.8909978246875754,
+            "absolute_error": 0.001960074617980201,
+            "quadrant_product": 0.8553354116904504,
+            "product_error": 0.03762248761510523
+          }
+        },
+        "0.25": {
+          "x": {
+            "reference": 0.8331027560763888,
+            "predicted": 0.8341167019915083,
+            "absolute_error": 0.0010139459151194963,
+            "quadrant_product": 0.8424160339192086,
+            "product_error": 0.009313277842819767
+          },
+          "y": {
+            "reference": 0.8822665744357638,
+            "predicted": 0.8798087923811787,
+            "absolute_error": 0.0024577820545851337,
+            "quadrant_product": 0.8540350545703809,
+            "product_error": 0.02823151986538297
+          }
+        },
+        "0.5": {
+          "x": {
+            "reference": 0.8174404568142362,
+            "predicted": 0.8168960858068507,
+            "absolute_error": 0.0005443710073854691,
+            "quadrant_product": 0.8231108841137029,
+            "product_error": 0.005670427299466763
+          },
+          "y": {
+            "reference": 0.8624911838107638,
+            "predicted": 0.860104205086322,
+            "absolute_error": 0.002386978724441824,
+            "quadrant_product": 0.8492898234399036,
+            "product_error": 0.013201360370860282
+          }
+        },
+        "1.0": {
+          "x": {
+            "reference": 0.8257954915364584,
+            "predicted": 0.8218779249194389,
+            "absolute_error": 0.0039175666170194745,
+            "quadrant_product": 0.8218857040596453,
+            "product_error": 0.003909787476813031
+          },
+          "y": {
+            "reference": 0.8464219835069444,
+            "predicted": 0.8447583011721791,
+            "absolute_error": 0.0016636823347653262,
+            "quadrant_product": 0.8411900130595313,
+            "product_error": 0.005231970447413081
+          }
+        }
+      }
+    },
+    "lane_a/portrait": {
+      "aim_mm": [
+        7,
+        419,
+        40
+      ],
+      "mm_per_px_at_focus": 0.328125,
+      "projected_spans": 179,
+      "bundle_spans": 131,
+      "coverage_mae": 0.0046124271655599075,
+      "mean_clear": 0.2759170275344592,
+      "temporal_luminance_drift": 0.007956331712833237,
+      "frame_mean_drift": 0.0011801394594385857,
+      "directional_gap": {
+        "0.125": {
+          "x": {
+            "reference": 0.2652045355902778,
+            "predicted": 0.2642384596269991,
+            "absolute_error": 0.0009660759632786897,
+            "quadrant_product": 0.24259507192233531,
+            "product_error": 0.022609463667942475
+          },
+          "y": {
+            "reference": 0.2538723415798611,
+            "predicted": 0.25315923181756156,
+            "absolute_error": 0.0007131097622995464,
+            "quadrant_product": 0.2404224644698224,
+            "product_error": 0.0134498771100387
+          }
+        },
+        "0.25": {
+          "x": {
+            "reference": 0.2513665093315972,
+            "predicted": 0.25037865751539556,
+            "absolute_error": 0.0009878518162016459,
+            "quadrant_product": 0.23793926676032834,
+            "product_error": 0.013427242571268871
+          },
+          "y": {
+            "reference": 0.2329474555121528,
+            "predicted": 0.23260198456465814,
+            "absolute_error": 0.0003454709474946527,
+            "quadrant_product": 0.23065182373164164,
+            "product_error": 0.002295631780511148
+          }
+        },
+        "0.5": {
+          "x": {
+            "reference": 0.22764417860243055,
+            "predicted": 0.22702239082655126,
+            "absolute_error": 0.00062178777587929,
+            "quadrant_product": 0.22348186373384069,
+            "product_error": 0.004162314868589867
+          },
+          "y": {
+            "reference": 0.20320298936631945,
+            "predicted": 0.20297758869031454,
+            "absolute_error": 0.00022540067600490543,
+            "quadrant_product": 0.20394009943303756,
+            "product_error": 0.0007371100667181163
+          }
+        },
+        "1.0": {
+          "x": {
+            "reference": 0.18864271375868055,
+            "predicted": 0.18833254012782893,
+            "absolute_error": 0.00031017363085161787,
+            "quadrant_product": 0.18875077090410775,
+            "product_error": 0.0001080571454271928
+          },
+          "y": {
+            "reference": 0.15598551432291666,
+            "predicted": 0.15577150996527103,
+            "absolute_error": 0.0002140043576456252,
+            "quadrant_product": 0.1572603448319243,
+            "product_error": 0.0012748305090076462
+          }
+        }
+      }
+    },
+    "lane_a/hairline": {
+      "aim_mm": [
+        24.957877826690673,
+        357.38703918457026,
+        95.0
+      ],
+      "mm_per_px_at_focus": 0.08203125,
+      "projected_spans": 5,
+      "bundle_spans": 2,
+      "coverage_mae": 0.0019648203548664847,
+      "mean_clear": 0.6477962198482218,
+      "temporal_luminance_drift": 0.0021597464481448434,
+      "frame_mean_drift": 0.000490979203409529,
+      "directional_gap": {
+        "0.125": {
+          "x": {
+            "reference": 0.6429545084635416,
+            "predicted": 0.6423515513208966,
+            "absolute_error": 0.000602957142645022,
+            "quadrant_product": 0.6326084741198024,
+            "product_error": 0.010346034343739263
+          },
+          "y": {
+            "reference": 0.640960693359375,
+            "predicted": 0.6404294804928617,
+            "absolute_error": 0.0005312128665132532,
+            "quadrant_product": 0.6331411065000631,
+            "product_error": 0.007819586859311944
+          }
+        },
+        "0.25": {
+          "x": {
+            "reference": 0.6360439724392362,
+            "predicted": 0.6354742102217728,
+            "absolute_error": 0.0005697622174634098,
+            "quadrant_product": 0.6295551920486854,
+            "product_error": 0.006488780390550786
+          },
+          "y": {
+            "reference": 0.6321343315972222,
+            "predicted": 0.6316152520917563,
+            "absolute_error": 0.0005190795054659247,
+            "quadrant_product": 0.6287196158316554,
+            "product_error": 0.0034147157655668448
+          }
+        },
+        "0.5": {
+          "x": {
+            "reference": 0.6222771538628472,
+            "predicted": 0.6216740856373993,
+            "absolute_error": 0.000603068225447867,
+            "quadrant_product": 0.6199323253815222,
+            "product_error": 0.002344828481325001
+          },
+          "y": {
+            "reference": 0.6147698296440972,
+            "predicted": 0.614152141491003,
+            "absolute_error": 0.0006176881530942646,
+            "quadrant_product": 0.6140586339780152,
+            "product_error": 0.0007111956660820207
+          }
+        },
+        "1.0": {
+          "x": {
+            "reference": 0.594970703125,
+            "predicted": 0.5944440347335936,
+            "absolute_error": 0.0005266683914063597,
+            "quadrant_product": 0.5943929666948115,
+            "product_error": 0.0005777364301885468
+          },
+          "y": {
+            "reference": 0.5842217339409722,
+            "predicted": 0.5836761312751959,
+            "absolute_error": 0.0005456026657763013,
+            "quadrant_product": 0.5843270227822662,
+            "product_error": 0.00010528884129401561
+          }
+        }
+      }
+    },
+    "lane_a/beard": {
+      "aim_mm": [
+        32,
+        209,
+        110
+      ],
+      "mm_per_px_at_focus": 0.328125,
+      "projected_spans": 152,
+      "bundle_spans": 43,
+      "coverage_mae": 0.006783905984144851,
+      "mean_clear": 0.7070970117845118,
+      "temporal_luminance_drift": 0.0037007848705777357,
+      "frame_mean_drift": 0.0014487108246307634,
+      "directional_gap": {
+        "0.125": {
+          "x": {
+            "reference": 0.6682569715711806,
+            "predicted": 0.6674594773427273,
+            "absolute_error": 0.0007974942284533215,
+            "quadrant_product": 0.6536620914334829,
+            "product_error": 0.014594880137697719
+          },
+          "y": {
+            "reference": 0.7001681857638888,
+            "predicted": 0.6999122677290585,
+            "absolute_error": 0.00025591803483038245,
+            "quadrant_product": 0.6592774536332379,
+            "product_error": 0.040890732130650975
+          }
+        },
+        "0.25": {
+          "x": {
+            "reference": 0.6328701443142362,
+            "predicted": 0.6314705653041027,
+            "absolute_error": 0.0013995790101334338,
+            "quadrant_product": 0.6390237543888845,
+            "product_error": 0.006153610074648319
+          },
+          "y": {
+            "reference": 0.6904568142361112,
+            "predicted": 0.6884849883266171,
+            "absolute_error": 0.0019718259094940738,
+            "quadrant_product": 0.6564133129827628,
+            "product_error": 0.03404350125334832
+          }
+        },
+        "0.5": {
+          "x": {
+            "reference": 0.6008266872829862,
+            "predicted": 0.6007158916775601,
+            "absolute_error": 0.0001107956054260395,
+            "quadrant_product": 0.6036120644242307,
+            "product_error": 0.002785377141244494
+          },
+          "y": {
+            "reference": 0.6728888617621528,
+            "predicted": 0.6711322904356961,
+            "absolute_error": 0.0017565713264566796,
+            "quadrant_product": 0.6520600004881705,
+            "product_error": 0.020828861273982313
+          }
+        },
+        "1.0": {
+          "x": {
+            "reference": 0.5549282497829862,
+            "predicted": 0.5552252075488759,
+            "absolute_error": 0.0002969577658897826,
+            "quadrant_product": 0.5563544650902623,
+            "product_error": 0.0014262153072761574
+          },
+          "y": {
+            "reference": 0.6450432671440972,
+            "predicted": 0.643377331714034,
+            "absolute_error": 0.0016659354300632145,
+            "quadrant_product": 0.6376280905129532,
+            "product_error": 0.007415176631143994
+          }
+        }
+      }
+    },
+    "lane_a/brow": {
+      "aim_mm": [
+        31,
+        322,
+        110
+      ],
+      "mm_per_px_at_focus": 0.1640625,
+      "projected_spans": 237,
+      "bundle_spans": 0,
+      "coverage_mae": 0.013738417547189878,
+      "mean_clear": 0.7396609116884996,
+      "temporal_luminance_drift": 0.004853425339172121,
+      "frame_mean_drift": 0.0012436638744492891,
+      "directional_gap": {
+        "0.125": {
+          "x": {
+            "reference": 0.7250094943576388,
+            "predicted": 0.7244028297576127,
+            "absolute_error": 0.0006066646000261189,
+            "quadrant_product": 0.6385885858325872,
+            "product_error": 0.08642090852505169
+          },
+          "y": {
+            "reference": 0.6590576171875,
+            "predicted": 0.6593924597039024,
+            "absolute_error": 0.0003348425164023672,
+            "quadrant_product": 0.6287271003460988,
+            "product_error": 0.0303305168414012
+          }
+        },
+        "0.25": {
+          "x": {
+            "reference": 0.71026611328125,
+            "predicted": 0.7086028381757691,
+            "absolute_error": 0.0016632751054809214,
+            "quadrant_product": 0.636962114302662,
+            "product_error": 0.07330399897858797
+          },
+          "y": {
+            "reference": 0.5913662380642362,
+            "predicted": 0.5916458053807856,
+            "absolute_error": 0.0002795673165494339,
+            "quadrant_product": 0.6046851677319233,
+            "product_error": 0.013318929667687107
+          }
+        },
+        "0.5": {
+          "x": {
+            "reference": 0.6829325358072916,
+            "predicted": 0.6799822792592951,
+            "absolute_error": 0.0029502565479965215,
+            "quadrant_product": 0.6308635628393264,
+            "product_error": 0.0520689729679652
+          },
+          "y": {
+            "reference": 0.5412089029947916,
+            "predicted": 0.5428022185144274,
+            "absolute_error": 0.0015933155196358184,
+            "quadrant_product": 0.5582040984507128,
+            "product_error": 0.016995195455921208
+          }
+        },
+        "1.0": {
+          "x": {
+            "reference": 0.6398281521267362,
+            "predicted": 0.6375768087492297,
+            "absolute_error": 0.0022513433775064318,
+            "quadrant_product": 0.6157651037600355,
+            "product_error": 0.0240630483667007
+          },
+          "y": {
+            "reference": 0.5450303819444444,
+            "predicted": 0.5460854040082066,
+            "absolute_error": 0.0010550220637621788,
+            "quadrant_product": 0.546085733231242,
+            "product_error": 0.0010553512867975678
+          }
+        }
+      }
+    }
+  },
+  "static": {
+    "wgsl": true,
+    "loft": true,
+    "all_det": true,
+    "passes": 9,
+    "max_storage_per_stage": 7
+  },
+  "gates": {
+    "coverage": true,
+    "joint_gap": true,
+    "chiang": true,
+    "furnace": true,
+    "root_frame": true,
+    "uv": true,
+    "lashes": true,
+    "stubble": true,
+    "bend": true,
+    "depth": true,
+    "prelight": true,
+    "shadow": true,
+    "bins": true,
+    "offline": true
+  },
+  "cpu_pass": true,
+  "prelight_evaluations": 33216,
+  "lock_lut_bytes": 2093952,
+  "lag_px": [
+    0.125,
+    0.25,
+    0.5,
+    1.0
+  ],
+  "axes": [
+    "x",
+    "y"
+  ],
+  "phases": 33,
+  "rays_per_pixel": 256,
+  "crop_px": [
+    48,
+    24
+  ],
+  "lane_a_profile": {
+    "adapter": "Apple M4 (Metal)",
+    "contended": true,
+    "frames": 60,
+    "median_frame_ms": 33.5455415,
+    "median_pass_ms": {
+      "pose_head": 0.0331455,
+      "comb_guides": 0.15089550000000002,
+      "key_depth": 10.474479500000001,
+      "clear_visibility": 0.0,
+      "expand_and_bin": 0.14497949999999998,
+      "deep_min": 10.5652705,
+      "deep_sum": 10.478417,
+      "prelight": 0.577354,
+      "opaque": 1.4108125,
+      "resolve_hair_locks": 6.1607705,
+      "expose": 1.227646
+    }
+  },
+  "gpu": {
+    "measured": false,
+    "target_ms": 4.5
+  },
+  "scope": "CPU replay of packed H and interval overlap against independent binary rays. No GPU frame or timing."
+}
