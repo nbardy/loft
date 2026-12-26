@@ -6,13 +6,40 @@ fn stop_settings()->vec4f {return {{STOPS}}();}
 {{SUN}}
 {{SUNLIGHT}}
 @group(1) @binding(3) var<storage,read_write> SunDust:array<vec2u>;
+@group(1) @binding(4) var<storage,read> BankRoll:array<vec4f>;
+@group(1) @binding(5) var<storage,read_write> BedLight:array<f32>;
 {{FINE_FOLD}}
 {{DEPTH}}
+// One straight solar path per column, then integrate extinction up
+// from the dune. Store the attenuated surface source every 0.75 m.
+fn sand_light(i:u32,box:vec4f) {
+    let bank=BankRoll[i];
+    let xz=box.xz+box.w*(vec2f(f32(i%160u),f32(i/160u))-79.5);
+    let surface=vec3f(xz.x,bank.x+.08,xz.y);
+    let corner=box.xyz-box.w*vec3f(80,0,80);
+    let scale=AirFrame[11].x;
+    var power=bank.y;
+    if power>0. {power*=through_dust((surface-corner)/box.w,key(),scale*box.w);}
+    let fold=fold_motion();
+    // A diffuse sky floor remains under a shadowed shaft. Its source
+    // is deliberately weaker than the ochre return from a sunlit slope.
+    var value=.038+.44*power;
+    BedLight[i]=value;
+    for(var k=1u;k<16u;k++){
+        let point=surface+vec3f(0.,.75*(f32(k)-.5),0.);
+        let v=(dust_pull(point,fold)-corner)/box.w;
+        if all(v>=vec3f(.5)) && all(v<vec3f(159.5,127.5,159.5)) {
+            value*=exp(-.75*scale*dust_at_cell(v));
+        }
+        BedLight[i+k*25600u]=value;
+    }
+}
 fn encode(v:vec2f)->u32 {return pack2x16unorm(.25*sqrt(max(v,vec2f(0))));}
 @compute @workgroup_size(128) fn light_dust(@builtin(global_invocation_id) id:vec3u){
     let box=AirFrame[2];
     if box.w<=0. {return;}
     let j=id.x;
+    if j<25600u && AirFrame[11].w>0. {sand_light(j,box);}
     let i=983041u+j;
     let d=FineDust[j];
     if AirFrame[10].z>.5 {

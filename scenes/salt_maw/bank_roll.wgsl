@@ -3,6 +3,8 @@
 struct Node { pos:vec4f,uv:vec4f }
 @group(1) @binding(0) var<storage,read> Shell:array<Node>;
 @group(1) @binding(1) var<storage,read> AirFrame:array<vec4f>;
+@group(1) @binding(3) var<storage,read> FlightStamp:array<vec4f>;
+@group(1) @binding(4) var<storage,read> GroundFlow:array<vec4f>;
 @group(1) @binding(2) var<storage,read_write> BankRoll:array<vec4f>;
 @group(3) @binding(0) var SunMap:texture_depth_2d;
 fn stop_settings()->vec4f {return {{STOPS}}();}
@@ -10,6 +12,26 @@ fn stop_settings()->vec4f {return {{STOPS}}();}
 {{SUNLIGHT}}
 {{BED}}
 {{NOISE}}
+
+// Pull back the coarse flow to the finer optical columns. Interpolate
+// momentum, not velocity, so an empty neighbour cannot steer a front.
+fn carrier(xz:vec2f)->vec3f {
+    let grid=FlightStamp[0];
+    let p=(xz-grid.xy)/grid.z+vec2f(31.5,23.5);
+    let lo=vec2i(floor(p));
+    let clock=clamp(frame.eye.w*12.,0.,312.);
+    let tick=min(311u,u32(clock));
+    var value=vec3f(0.);
+    for(var k=0u;k<4u;k++){
+        let off=vec2i(i32(k&1u),i32(k>>1u));
+        let pos=lo+off;
+        if any(pos<vec2i(0)) || any(pos>=vec2i(64,48)) {continue;}
+        let idx=u32(pos.x+64*pos.y)+3072u*tick;
+        let f=select(1.-fract(p),fract(p),off==vec2i(1));
+        value+=f.x*f.y*mix(GroundFlow[idx].xyz,GroundFlow[idx+3072u].xyz,clock-f32(tick));
+    }
+    return value/(grid.z*grid.z);
+}
 
 fn toe(xz:vec2f,ground:f32,vent:vec4f)->vec2f {
     let age=vent.z;
@@ -48,4 +70,13 @@ fn toe(xz:vec2f,ground:f32,vent:vec4f)->vec2f {
     let n=normalize(vec3f(-dx,1.2,-dz));
     let sun=max(0.,dot(n,key()))*sun_coverage(vec3f(xz.x,h+.17,xz.y));
     BankRoll[i]=vec4f(h,sun,flow);
+    if AirFrame[11].w>0. {
+        let parcel=carrier(xz);
+        let v=parcel.yz/max(.0004,parcel.x);
+        // Index the optical depth by the actual moving mass per m².
+        // A finite mixing depth bounds the obscuration at the opening.
+        let load=1.-exp(-5.8*parcel.x);
+        let depth=.98+1.86*sqrt(load)+.093*min(10.,length(v));
+        BankRoll[25600u+i]=vec4f(load,depth,v);
+    }
 }

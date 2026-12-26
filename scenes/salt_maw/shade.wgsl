@@ -468,6 +468,7 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
     if ch==44. {return vec4f(mineral_mask,1.);}
     var seat:Backing;
     var transfer=vec3f(1.);
+    var slab_transmission=vec3f(0.);
     let covered_gum=embedded>0. && hardness.z>0.;
     if covered_gum {
         seat=tooth_support(f);
@@ -502,6 +503,7 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
         // and the bottom of the mineral. Count the first crossing once.
         transfer=slab.transmittance/max(vec3f(.0001),1.-floor_color*reverse_r);
         let both=slab.reflectance+floor_color*slab.transmittance*transfer;
+        slab_transmission=slab.transmittance;
         transfer*=attached;
         if ch==90. {return vec4f(reverse_r,1.);}
         if ch==91. {return vec4f(floor_color,1.);}
@@ -705,7 +707,10 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
                 let geom=normalize(select(ng,-ng,dot(ng,view)<0.));
                 let rot=fract(.754877666*f.clip.x+.569840296*f.clip.y);
                 let phase=fract(film.w+.49*rot+.618033989*(ViewFrame[5].z-1.));
-                let f0=mix(.032,.021,liquid.x);
+                // T08 lipid/water interface estimate for the exposed
+                // enamel. The throat and upper lip keep their own film.
+                let wet=select(0.,{{WET_ENAMEL}}(),f.pos.w<= -3.);
+                let f0=mix(mix(.032,.021,liquid.x),.0301,wet);
                 reflected=reflect_mesh(p,geom,N,view,mat.rough,f0,max(1u,u32(round(film.y))),phase);
                 direct_gloss=finite_sun(refl,view,l,tracing.z,mat.rough,f0)*fraction;
             }
@@ -802,7 +807,18 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
             let edge=pow(1.-vn,3.)*smoothstep(-.39,.64,nl);
             let chamber_light=vec3f(.76,.526,.311)*mat.base*(.48+.52*wrap);
             let salt=vec3f(.52,.318,.163)*(.58*bow+.39*edge);
-            measured=measured*(.41+.59*opening)+exposed*(chamber_light+salt);
+            let old=measured*(.41+.59*opening)+exposed*(chamber_light+salt);
+            // The mesh has already supplied sky, ground and two diffuse
+            // bounces. Extend the last term geometrically through the
+            // red lining, without charging for those paths a second time.
+            let access=saturate(lit.sky.w);
+            let ratio=(.78*(1.-access))*vec3f(.42,.09,.08);
+            let remaining=radiance.z*lit.second.rgb*saturate(tracing.w-1.)*ratio/(vec3f(1.)-ratio);
+            let clear=1.-smoothstep(.08,.87,-3.-f.pos.w);
+            let tip=clear*opening*pow(saturate(.5-.5*nl),2.);
+            let cavity=mat.base*remaining+slab_transmission*tip*(direct+broad)*vec3f(.78,.48,.24);
+            let wet=measured*(.54+.46*opening)+cavity+exposed*(.62*chamber_light+.28*salt);
+            measured=mix(old,wet,{{WET_ENAMEL}}());
             throat_mask=1.-.969*smoothstep(6.8,16.8,depth);
         }
         beauty=mix(beauty,measured*(1.-.22*soot)*throat_mask,tracing.x);

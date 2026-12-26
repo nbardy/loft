@@ -1,5 +1,7 @@
 # Salt Maw
 
+[Undercurrent · motion and sound](../../out/sandworm_atlas/undercurrent.html) · [Sand, optics and branch review](UNDERCURRENT.md) · [Shot settings](undercurrent.json)
+
 [Inward · fangs and the dune](../../out/sandworm_atlas/inward.html) · [Shot notes](INWARD.md) · [Settings](inward.json)
 
 [Raking light · three high-resolution stills](../../out/sandworm_atlas/raking_light.html) · [Lighting and resolution tests](RAKING_LIGHT.md) · [Settings](raking_light.json)

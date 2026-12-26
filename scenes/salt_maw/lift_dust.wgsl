@@ -1,5 +1,6 @@
 //@import "../../stdlib/core/frame_uniform.wgsl" as clock
 //@import "collar.wgsl" as ring
+//@import "shear_pair.wgsl" as warp
 @group(1) @binding(4) var<storage,read> BankRoll:array<vec4f>;
 //@import "turbulence.wgsl" as cloud
 @group(1) @binding(0) var<storage,read_write> FineDust:array<f32>;
@@ -209,6 +210,43 @@ fn airborne(j:u32)->f32 {
     let edge=min(min(80.-abs(cell.x),80.-abs(cell.z)),min(cell.y,128.-cell.y));
     return flow.y*smoothstep(0.,6.,edge)*(.095*gains.x*(billow+skirt)+.096*gains.y*mantle);
 }
+fn bank_at(i:u32,u:vec2f)->vec4f {
+    return mix(mix(BankRoll[i],BankRoll[i+1u],u.x),
+               mix(BankRoll[i+160u],BankRoll[i+161u],u.x),u.y);
+}
+// Periodic two-phase backtraces keep a moving flow from stretching its
+// fine pattern indefinitely. Both weights and their derivatives vanish
+// at a wrap. Positive height in the lookup means downward settling.
+fn falling_detail(xz:vec2f,h:f32,v:vec2f,time:f32)->vec3f {
+    let phase=fract(.58*time);
+    let a=(phase-.5)/.58;
+    let b=(fract(phase+.5)-.5)/.58;
+    let m=vec3f(.31*xz,.63*h+1.06*time);
+    let velocity=vec3f(.31*v,0.);
+    let ridge=ring::collar_noise(m-velocity*a);
+    let gap=ring::collar_noise(m-velocity*b+vec3f(12.7,7.4,-8.1));
+    return mix(gap,ridge,.5-.5*cos(6.2831853*phase));
+}
+fn settling_layer(p:vec3f,box:vec4f,area:f32)->vec2f {
+    // Camera and sun sample the folded field. Evaluate contact at the
+    // inverse-mapped world point, or a two-metre fold can lift the foot.
+    let w=warp::dust_push(p,AirFrame[12]);
+    let q=clamp((w.xz-box.xz)/box.w+79.5,vec2f(0.),vec2f(158.9999));
+    let j=u32(q.x)+160u*u32(q.y);
+    let h=w.y-bank_at(j,fract(q)).x;
+    let f=bank_at(25600u+j,fract(q));
+    let weight=(1.-smoothstep(4.7,10.,h))*AirFrame[11].w;
+    if weight<=0. || h< -1.6 {return vec2f(0.,weight);}
+    let torn=falling_detail(w.xz,h,f.zw,clock::frame.eye.w);
+    let small=ring::collar_noise(vec3f(.57*w.xz+.83*torn.xy,1.16*h+1.58*clock::frame.eye.w));
+    let crest=max(.63,f.y*(.74+.39*torn.z)+.41*small.x);
+    let fall=(h-.52*crest)/crest;
+    let sheet=exp(-1.96*fall*fall)*smoothstep(-1.25,.24,h);
+    let streak=smoothstep(-.58,.64,torn.y+.52*small.z+.33*torn.x);
+    let load=AirFrame[7].x*AirFrame[11].y*f.x;
+    let grains=area*clamp(1.+1.27*torn.x+.84*small.y,.11,2.21);
+    return vec2f(grains+load*sheet*(.046+.35*streak*streak),weight);
+}
 @compute @workgroup_size(128) fn lift_off(@builtin(global_invocation_id) id:vec3u){
     if AirFrame[2].w<=0. {return;}
     let j=id.x;
@@ -245,7 +283,8 @@ fn airborne(j:u32)->f32 {
         // profile as the ballistic solver. Break up the dense foot with
         // tilted shear, then transport and light it with the upper dust.
         let h=p.y-column.x;
-        if h<= -3. || (src.y<=0. && (column.z<=0. || h>13.)) {
+        let moving=AirFrame[11].w>0. && h> -6. && h<16.;
+        if !moving && (h<= -3. || (src.y<=0. && (column.z<=0. || h>13.))) {
             FineDust[j]=cloud;
             return;
         }
@@ -264,7 +303,13 @@ fn airborne(j:u32)->f32 {
         let ribs=smoothstep(-.51,.46,eddy.y+.41*curl.x+.32*eddy.z);
         let lift_off_bank=.19*roll*(.18+2.15*ribs*ribs);
         let border=min(80.-abs(u.x),80.-abs(u.z));
-        cloud+=(src.y*broken+lift_off_bank*smoothstep(0.,5.,border))*clear;
+        let edge=smoothstep(0.,5.,border);
+        var near_bed=src.y*broken+lift_off_bank*edge;
+        if moving {
+            let driven=settling_layer(p,box,src.y);
+            near_bed=mix(near_bed,driven.x*edge,driven.y);
+        }
+        cloud+=near_bed*clear;
     }
     FineDust[j]=cloud;
 }
