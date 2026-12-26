@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 import numpy as np
 from crossing import read, stats
-from negative import SCENE, warm
+from negative import SCENE, buffer, warm
 
 def audit(folder):
     plan=json.loads(Path("scenes/salt_maw/undercurrent.json").read_text())
@@ -53,7 +53,10 @@ def audit(folder):
         # including the requirement that the sun cannot brighten with height
         # as it travels from the surface up into the cloud.
         for second in [3.479,7.93]:
-            light=read(port,"BedLight",t=second).reshape(16,25600)
+            # crossing.read skips raster passes, including the shadow map.
+            # Rerun cast before inspecting ground illumination at this time.
+            raw=buffer(port,"BedLight",t=second,live=plan["live"])
+            light=np.frombuffer(raw,dtype="<f4").reshape(16,25600)
             checks[f'beam_{second}']=light.min()>=0 and light[0].max()>.038 and np.all(np.diff(light,axis=0)<=1.e-6) and (light[0]-light[-1]).max()>.001
         checks={k:bool(v) for k,v in checks.items()}
         report=dict(results=result,checks=checks)
