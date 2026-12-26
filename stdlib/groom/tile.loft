@@ -1,0 +1,36 @@
+use wgsl "tile.wgsl" as tiles
+
+struct HairWord { value: u }
+struct HairQuad { value: v4 }
+
+# project(depth_tex) appends three vec4s per visible segment to ScreenSegs
+# using BinMeta[0] as the counter. See TileSeg in tile.wgsl for the layout.
+# Resolve a depth32f view to a premultiplied rgba16f view (up to 1024² via 8x8 tiles).
+pub schedule hair_tiles(project, depth_tex, result_tex) {
+  table(ScreenSegs, row: HairQuad, capacity: 1416000)
+  table(BinMeta, row: HairWord, capacity: 16)
+  table(TileCounts, row: HairWord, capacity: 16384)
+  table(TileOffsets, row: HairWord, capacity: 16385)
+  table(TileCursors, row: HairWord, capacity: 16384)
+  table(TileSegIds, row: HairWord, capacity: 6291456)
+  table(ReplayState, row: HairQuad, capacity: 2097152)
+  pass clear_bins reads [FrameUniform] writes [TileCounts, TileOffsets, BinMeta] {
+    dispatch(tiles::clear_bins, 256)
+  }
+  project(depth_tex)
+  pass bin_count reads [FrameUniform, ScreenSegs, BinMeta as MetaIn] writes [TileCounts] {
+    dispatch(tiles::bin_count, 7375)
+  }
+  pass tile_scan reads [FrameUniform, TileCounts as CountsIn] writes [TileOffsets, TileCursors, BinMeta] {
+    dispatch(tiles::tile_scan, 1)
+  }
+  pass bin_scatter reads [FrameUniform, ScreenSegs, BinMeta as MetaIn, TileOffsets as OffsetsIn] writes [TileCursors, TileSegIds] {
+    dispatch(tiles::bin_scatter, 7375)
+  }
+  pass tile_raster reads [FrameUniform, ScreenSegs, TileOffsets as OffsetsIn, TileSegIds as IdsIn, depth_tex as Z] writes [TileCursors, BinMeta, ReplayState as ReplayStateOut, result_tex as HairResolved] {
+    dispatch(tiles::tile_raster, v3(128, 128, 1))
+  }
+  pass tile_replay reads [FrameUniform, ScreenSegs, TileOffsets as OffsetsIn, TileSegIds as IdsIn, BinMeta as MetaIn, TileCursors as ReplayFlagsIn, ReplayState as ReplayStateIn, depth_tex as Z] writes [result_tex as HairResolved] {
+    dispatch(tiles::tile_replay, v3(128, 128, 1))
+  }
+}
