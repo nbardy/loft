@@ -7,7 +7,45 @@ Traditional 3D material pipelines force a three-way trade-off:
 2. **Closed procedural graphs (`.sbsar`):** Editable parameters, but baked into finite tiles that still blur up close and repeat zoomed out.
 3. **Pure online procedural shaders:** Infinite resolution, but expensive per pixel, prone to grazing shimmer without variance prefiltering, and easy to fall into repetitive noise clichés.
 
-Loft **Continuum Materials** solves all three inside `stdlib/materials/` (implemented on `hero/continuum-v1`) using a causally coupled three-scale architecture that feeds directly into Loft's `OpenPBR` / `MicroSurface` pipeline.
+Loft **Continuum Materials** solves all three inside [`stdlib/materials/`](../stdlib/materials/) using a causally coupled three-scale architecture that feeds directly into Loft's `OpenPBR` / `MicroSurface` pipeline.
+
+---
+
+## Macro → Micro Anchored Zooms
+
+Every row below zooms straight onto a single fixed rest-space anchor (same seed, camera axis, and studio lighting) — verifying that macro folds, quarry joints, stitch grooves, and fractures stay locked in 3D space while sub-millimetre yarns, cleavage steps, pores, and scratches emerge cleanly with zero popping or brightness drift.
+
+![Anchored macro to micro zooms for Indigo Denim, Wool Herringbone, and Coastal Granodiorite from 1,800 mm down to 6 mm](continuum/macro_to_micro_zooms.webp)
+
+![Anchored macro to micro zooms for Stitched Saddle Leather from 1,800 mm to 12 mm and Volcanic Obsidian from 1,800 mm to 24 mm](continuum/leather_obsidian_zooms.webp)
+
+---
+
+## Close-Up Showcase
+
+### Flagship 3D Continuum Specimens
+
+Multi-bounce HDR Metal renders of volcanic obsidian, coastal granodiorite, seamless `0/2π`-wrapped old-growth cedar bark, and in-scene saddle leather, cast brass, and quilted woven cloth:
+
+![Flagship 3D Continuum close-ups: tumbled volcanic obsidian, coastal granodiorite, old-growth cedar bark, and in-scene saddle leather with cast brass and quilted cloth](continuum/flagship_specimens.webp)
+
+### Fabrics & Sub-Millimetre Organic Fibres
+
+Five woven Continuum fabrics (each backed by two registered `256²` relaxed/worn moment banks for instant live wear edits without rebaking) alongside sub-millimetre split fur locks, feather vanes, and compressed saddle leather:
+
+![Five draped Continuum fabrics and sub-millimetre close-ups of split fur locks, feather vanes, and stitched saddle leather](continuum/fabrics_and_fibres.webp)
+
+### Formed Metal, Scored Wear & Translucent Mineral Close-Ups
+
+The same linear-moment slope filtering extends to formed edges, analytic directional scratches (`scoring.wgsl`), and rolled industrial finishes (see [Design a finish without reference images](PROCEDURAL_FINISHES.md) for the interactive WebGPU relighting study):
+
+| Riveted Hull & Scored Metal Close-Up | Rolled Stock Breakdown (Sphere → Bevel → 4.19× Macro + Channels) |
+| --- | --- |
+| ![Macro close-up of riveted dark metal hull plating with formed bevels, directional scratches, and filtered orange-peel grain](../design_docs/screen_studies/cinema/serenity-macro-rivets.webp) | ![Four-material rolled metal studio study comparing sphere, beveled block, 4.19x macro close-up, and albedo/normal/roughness channels](../design_docs/screen_studies/cinema/serenity-orbit-stock.webp) |
+
+| Four Image-Free Procedural Finishes | Carved Translucent Nephrite Close-Up |
+| --- | --- |
+| [![Chipped blue enamel, drawn brass, glazed stoneware, and creased leather under strip lights](../design_docs/screen_studies/cinema/finish-lit.webp)](PROCEDURAL_FINISHES.md) | ![Macro close-up of translucent carved nephrite jade showing internal mineral banding and fractured rind](studies/nephrite.webp) |
 
 ---
 
@@ -34,9 +72,11 @@ Layer 3 · MICRO (< 5 mm / < 20 mm, analytic infinite-res — skipped when unres
 ### Key Properties
 
 - **Aligned across every zoom (`0.2 mm` → `20 m`):** Master fractures and quarry joints stay in the exact same 3D location as you zoom in; micro chips, fracture chatter, and mineral infill spawn causally along `d_seam_m`, break cleanly across `plate_id`, and align to `flow_dir`.
-- **Zero shimmer & zero fake shiny zoom-out:** Raw slope moments `(μ, Q)` filter linearly in standard 2×2 mipmaps. Reconstructing the positive-semidefinite covariance `C = Q − μμᵀ` folds sub-pixel bump variance into effective roughness in one ledger—`r_eff = (r⁴ + tr(C)/2)^(1/4)`—without double-counting.
+- **Zero shimmer & zero fake shiny zoom-out:** Raw slope moments `(μ, Q)` filter linearly in standard 2×2 mipmaps. Reconstructing the positive-semidefinite covariance `C = Q − μμᵀ` folds sub-pixel bump variance into effective roughness in one ledger — `r_eff = (r⁴ + tr(C)/2)^(1/4)` — without double-counting.
 - **Fast at distance:** Unresolved far hits take a warp-coherent early-out that skips micro evaluation and heavy glint/anisotropic loops, falling back cleanly to the filtered smooth lobe.
-- **Pure code by default, scan-donor compatible:** Flagship materials (`continuum_granite`, `continuum_obsidian`, `continuum_bark`) are kilobytes of readable, agent-editable `.loft`/`.wgsl` code, while the same `2×256²` linear-moment bank layout can also ingest landmark-scrubbed scan donors.
+- **Pure code by default, scan-donor compatible:** Flagship materials (`continuum_granite`, `continuum_obsidian`, `continuum_bark`, `continuum_fabrics`, `continuum_leather`, `continuum_fibre`) are kilobytes of readable, agent-editable `.loft`/`.wgsl` code, while the same `2×256²` linear-moment bank layout can also ingest landmark-scrubbed scan donors.
+
+![PBR channel breakdown for Continuum Obsidian: Albedo, World Normal, Roughness with covariance folding, and multi-bounce studio Beauty](continuum/obsidian_pbr_aov.webp)
 
 ---
 
@@ -44,10 +84,12 @@ Layer 3 · MICRO (< 5 mm / < 20 mm, analytic infinite-res — skipped when unres
 
 | Module | Role |
 | --- | --- |
-| `stdlib/materials/continuum.loft` | `ContinuumRow` (20 B), `ContinuumState` (48 B), `continuum_inputs`, `continuum_bank_tables`, `continuum_reduce_and_publish`, `continuum_study_donors`. |
-| `stdlib/materials/continuum.wgsl` | Binary16 codec, wrapped bilinear/trilinear lookup, 3-tap triangle-lattice stochastic sampler (isotropic rotation for stone; translation-only for directional bark), exact Jacobian pullback (`Jᵀs`, `JᵀQJ`), PSD covariance reconstruction, RNM normal composition, ray-cone bounce advancement, and bandwidth early-out. |
-| `stdlib/materials/continuum_reduce.wgsl` | Dirty-input classifier (`< 0.10 ms` on clean frames), 8-level `f32` 2×2 box moment reducer, and atomic generation publisher. |
-| `stdlib/materials/continuum_{granite,obsidian,bark}.loft` | Flagship wrapped Continuum material evaluators (granite, satin/conchoidal obsidian, timber/cedar bark). |
+| [`stdlib/materials/continuum.loft`](../stdlib/materials/continuum.loft) | `ContinuumRow` (20 B), `ContinuumState` (48 B), `continuum_inputs`, `continuum_bank_tables`, `continuum_reduce_and_publish`, `continuum_study_donors`. |
+| [`stdlib/materials/continuum.wgsl`](../stdlib/materials/continuum.wgsl) | Binary16 codec, wrapped bilinear/trilinear lookup, 3-tap triangle-lattice stochastic sampler (isotropic rotation for stone; translation-only for directional bark), exact Jacobian pullback (`Jᵀs`, `JᵀQJ`), PSD covariance reconstruction, RNM normal composition, ray-cone bounce advancement, and bandwidth early-out. |
+| [`stdlib/materials/continuum_reduce.wgsl`](../stdlib/materials/continuum_reduce.wgsl) | Dirty-input classifier (`< 0.10 ms` on clean frames), 8-level `f32` 2×2 box moment reducer, and atomic generation publisher. |
+| [`continuum_obsidian.loft`](../stdlib/materials/continuum_obsidian.loft) · [`continuum_granite.loft`](../stdlib/materials/continuum_granite.loft) · [`continuum_bark.loft`](../stdlib/materials/continuum_bark.loft) | Flagship geological and botanical Continuum evaluators (conchoidal obsidian, granodiorite, and `0/2π`-wrapped cedar bark). |
+| [`continuum_fabrics.loft`](../stdlib/materials/continuum_fabrics.loft) · [`continuum_leather.loft`](../stdlib/materials/continuum_leather.loft) · [`continuum_fibre.loft`](../stdlib/materials/continuum_fibre.loft) | Woven fabrics (silk, linen, denim, velvet, herringbone wool), stitched saddle leather, and organic fur/feather fibres. |
+| [`continuum_ceramic.loft`](../stdlib/materials/continuum_ceramic.loft) · [`continuum_bronze.loft`](../stdlib/materials/continuum_bronze.loft) · [`continuum_travertine.loft`](../stdlib/materials/continuum_travertine.loft) · [`continuum_slate.loft`](../stdlib/materials/continuum_slate.loft) · [`continuum_damascus.loft`](../stdlib/materials/continuum_damascus.loft) | Extended library covering celadon crackle glaze, verdigris bronze, banded travertine, highland slate, forged Damascus steel, terracotta, driftwood, glacial ice, and iridescent chitin. |
 
 ### Schedule Wiring Pattern
 
@@ -64,7 +106,12 @@ continuum_reduce_and_publish(ContinuumBank, ContinuumStatus, inputs)
 
 ---
 
-## Verification & Budgets
+## Verification, Budgets & Reference Scenes
 
-- **Exact Moment Math Gate (`scenes/continuum_moment_verify/`):** Verifies the 4-quadrant opposite-slope identity (`μ = 0`, `C = diag(a²/2, a²/2)`, `r_eff⁴ − r⁴ = a²/2`), flat-surface 3-way-tie normal continuity, constant-tilt invariance, and clean-frame skip.
+- **Exact Moment Math Gate ([`scenes/continuum_moment_verify/`](../scenes/continuum_moment_verify/)):** Verifies the 4-quadrant opposite-slope identity (`μ = 0`, `C = diag(a²/2, a²/2)`, `r_eff⁴ − r⁴ = a²/2`), flat-surface 3-way-tie normal continuity, constant-tilt invariance, and clean-frame skip.
+- **Anchored Zoom & Studio Harnesses:**
+  - Obsidian: [`scenes/continuum_obsidian_sheet/main.loft`](../scenes/continuum_obsidian_sheet/main.loft)
+  - Granite & Cedar Bark: [`scenes/continuum_granite_bark_sheet/granite.loft`](../scenes/continuum_granite_bark_sheet/granite.loft), [`scenes/continuum_granite_bark_sheet/bark.loft`](../scenes/continuum_granite_bark_sheet/bark.loft)
+  - Woven Fabrics: [`scenes/continuum_fabrics/main.loft`](../scenes/continuum_fabrics/main.loft) ([README](../scenes/continuum_fabrics/README.md))
+  - Procedural Finishes & WebGPU Study: [PROCEDURAL_FINISHES.md](PROCEDURAL_FINISHES.md) · [STUDIES.md](STUDIES.md)
 - **Memory & Latency Budgets:** `0 LOC` in `crates/`, `3.33 MiB` resident bank (`≤ 5 MiB` budget), `< 50 ms` warm Metal rebake on structural edit, `< 0.10 ms` clean-frame classifier.

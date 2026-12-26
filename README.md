@@ -133,7 +133,9 @@ tools/gpu_lock.sh target/lab/loft-tools run docs/studies.json
 
 Move the light across the [obsidian samples](scenes/continuum_obsidian_sheet/main.loft). The reflections move. The veins stay put. The [Emerge 01 sequence](scenes/monolith_golem/epic_movie.loft) uses the same [obsidian library](stdlib/materials/continuum_obsidian.loft) on 65 moving blocks.
 
-[Continuum Materials](docs/CONTINUUM_MATERIALS.md) tie detail across scales to the same physical feature. A crack in granite determines where the edge chips and where minerals collect. When the chips shrink below a pixel, their slopes still affect the width of the reflection. The intermediate detail uses a 3.33 MiB GPU cache. Start with [granite](stdlib/materials/continuum_granite.loft), [obsidian](stdlib/materials/continuum_obsidian.loft) or [bark](stdlib/materials/continuum_bark.loft).
+[Continuum Materials](docs/CONTINUUM_MATERIALS.md) tie detail across scales to the same physical feature. A crack in granite determines where the edge chips and where minerals collect. When the chips shrink below a pixel, their slopes still affect the width of the reflection. The intermediate detail uses a 3.33 MiB GPU cache. Start with [granite](stdlib/materials/continuum_granite.loft), [obsidian](stdlib/materials/continuum_obsidian.loft), [bark](stdlib/materials/continuum_bark.loft), or [woven fabrics](stdlib/materials/continuum_fabrics.loft).
+
+[![Loft Continuum Materials infographic: 3-scale causal architecture and anchored macro-to-micro zooms for indigo denim and stitched saddle leather](docs/continuum/continuum_infographic.webp)](docs/CONTINUUM_MATERIALS.md)
 
 ### Relight a surface in the browser
 
