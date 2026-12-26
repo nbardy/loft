@@ -46,6 +46,7 @@ fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
     // The camera applies stage.z once after summing extinction.
     let area={{CLOUDS}}().y*stage.w*plume().y/1.34;
     AirFrame[11]=vec4f(stage.z,{{VEIL}}(),area,{{DRIFT_AMOUNT}}());
+    AirFrame[13]={{DUST_CONTROLS}}();
     AirFrame[12]=vec4f(t*vec3f(weather.x+1.65,5.7,weather.y),{{FOLD_WIND}}().x);
     if lighting>0. && stage.x>6.5 && box.w>0. {
         // Focus the same voxel budget on the opening, then expand to

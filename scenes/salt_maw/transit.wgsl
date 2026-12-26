@@ -101,21 +101,24 @@ fn inward(u:f32,a:f32,r:vec4f,h:vec4f,throat:BurrowFrame,t:f32)->vec3f {
         let f=Flights[i];
         if f.record.y<=0. {return;}
         mass=f.record.y*(1360./393216.);
+        let solid=f.record.z==9.;
+        var offset=.118;
+        if solid {offset=clod_radius(mass);}
         let age=t-f.start.w;
         if leaping() {rub(Sling[i],t,age,mass);}
         if age<0. {
             if leaping() {
                 let latch=Sling[i];
                 if latch.w>0. && t>=latch.w {
-                    let now=along_ridge(latch,t);
-                    let last=along_ridge(latch,max(latch.w,t-{{CURRENT}}().z));
-                    AirGrains[i]=Mote(vec4f(now,scale),vec4f(now-last,.73*pale));
+                    let now=along_ridge(latch,t,offset);
+                    let last=along_ridge(latch,max(latch.w,t-{{CURRENT}}().z),offset);
+                    AirGrains[i]=Mote(vec4f(now,select(scale,offset,solid)),vec4f(now-last,select(.73*pale,pale,solid)));
                 }
             }
             return;
         }
         if age>f.velocity.w {return;}
-        let wind=vec3f(climate().x,0,climate().y);
+        let wind=select(vec3f(climate().x,0,climate().y),vec3f(0),solid);
         let release=split_age(i,f.record.z,f.velocity.y);
         p=sand_flight(f.start.xyz,f.velocity.xyz,age,wind,release);
         let previous=max(0.,age-{{CURRENT}}().z);
@@ -125,7 +128,13 @@ fn inward(u:f32,a:f32,r:vec4f,h:vec4f,throat:BurrowFrame,t:f32)->vec3f {
         // of stationary grit at every separation.
         if leaping() && age<{{CURRENT}}().z {
             let latch=Sling[i];
-            if latch.w>0. {q=along_ridge(latch,max(latch.w,t-{{CURRENT}}().z));}
+            if latch.w>0. {q=along_ridge(latch,max(latch.w,t-{{CURRENT}}().z),offset);}
+        }
+        // A solid is resolved at the camera. Depositing the same mass
+        // into suspension would give each tumbling body its own cloud.
+        if solid {
+            AirGrains[i]=Mote(vec4f(p,offset),vec4f(p-q,pale));
+            return;
         }
         if !leaping() && i<49152u && {{SURGE}}().w>0. {
             p+=wall_offset(i,f.start.w,age);

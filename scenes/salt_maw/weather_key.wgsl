@@ -25,7 +25,7 @@
         && all(FlightStamp[34]==Rigging[3]) && all(FlightStamp[35]=={{BRACING}}())
         && all(FlightStamp[36]==Rigging[4]) && all(FlightStamp[37]==Rigging[5]) && all(FlightStamp[38]==Rigging[6])
         && all(FlightStamp[39]==Rigging[7]) && all(FlightStamp[40]==Rigging[8]) && all(FlightStamp[41]==Rigging[9])
-        && FlightStamp[44].x=={{FANG}}() && all(FlightStamp[43]==Rigging[10]) && all(FlightStamp[42]=={{SPILL}}());
+        && all(FlightStamp[44]=={{LAUNCH_CONTROLS}}()) && all(FlightStamp[43]==Rigging[10]) && all(FlightStamp[42]=={{SPILL}}());
     for(var i=0u;i<9u;i++){
         same=same && all(FlightStamp[i]==values[i]);
         FlightStamp[i]=values[i];
@@ -69,5 +69,5 @@
     FlightStamp[41]=Rigging[9];
     FlightStamp[43]=Rigging[10];
     FlightStamp[42]={{SPILL}}();
-    FlightStamp[44]=vec4f({{FANG}}(),0.,0.,0.);
+    FlightStamp[44]={{LAUNCH_CONTROLS}}();
 }

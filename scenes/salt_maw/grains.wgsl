@@ -36,6 +36,45 @@ fn sunlight(p:vec3f)->f32 {
     let xy=vec2i((s.xy*vec2f(.5,-.5)+.5)*vec2f(textureDimensions(SunMap)));
     return step(s.z-.0004,textureLoad(SunMap,xy,0));
 }
+fn clod_quad(i:u32,mote:Mote,corner:vec2f,c:Camera)->Grain {
+    let f=Flights[i];
+    let p=mote.p.xyz-.5*mote.d.xyz;
+    let relative=p-camera_origin(c);
+    let depth=-dot(c.back,relative);
+    // Bound both ends of the exposure. Project each side of the box
+    // at whichever depth takes it farthest out, including off axis.
+    let bound=1.72*mote.p.w+.5*length(mote.d.xyz);
+    if depth+bound<c.near {return hidden();}
+    let side=vec2f(dot(c.right,relative),dot(c.up,relative))+corner*bound;
+    let z=select(vec2f(depth+bound),vec2f(max(c.near,depth-bound)),side*corner>vec2f(0));
+    let plane=max(depth,1.01*c.near);
+    let xy=plane*(side/z+.5*corner/(c.focal*f32(frame.size.y)));
+    let pos=project(camera_origin(c)-plane*c.back+xy.x*c.right+xy.y*c.up);
+
+    // L = e cross mv and I = .4mr². Freeze the release orientation
+    // during the ride, then integrate the same spin in every camera.
+    let seed=hash_u(i+71389u);
+    let up=normalize(vec3f(rnd(seed)-.5,1.,rnd(seed+1u)-.5));
+    let spin=(2.5*(.06+.09*rnd(seed+2u))/mote.p.w)*cross(up,f.velocity.xyz);
+    let speed=length(spin);
+    let axis=select(vec3f(0,1,0),spin/max(speed,1.e-7),speed>1.e-7);
+    let age=event_time()-f.start.w;
+    let phase=6.2831853*rnd(seed+3u);
+    // The same clod spans several shadow texels. Project a fixed disk
+    // perpendicular to the sun so one texel cannot blink the whole mass.
+    let light_dir=key();
+    let across=normalize(cross(vec3f(0,1,0),light_dir));
+    let above=cross(light_dir,across);
+    var visibility=0.;
+    for(var k=0u;k<12u;k++){
+        let r=mote.p.w*sqrt((f32(k)+.5)/12.);
+        let az=f32(k)*2.39996323;
+        visibility+=sunlight(p+r*(cos(az)*across+sin(az)*above))/12.;
+    }
+    let light=visibility*mix(1.,light_at(p).z,{{CLOUDS}}().x)*floor_transmittance(p)*high_beam(p);
+    // -1 denotes a Gaussian and nonnegative values are streak lengths.
+    return Grain(pos,vec4f(axis,speed),vec2f(age,phase),vec3f(-2.,f32(i),light));
+}
 @vertex fn scatter(@builtin(vertex_index) idx:u32)->Grain {
     let st=stage_settings();
     let optics={{GRIT}}();
@@ -73,6 +112,11 @@ fn sunlight(p:vec3f)->f32 {
     if flake {mote=CrumbMotes[i-221184u];}
     else {mote=AirGrains[i];}
     if mote.p.w<=0. || (st.w<=0. && !runner) || {{MODE}}()!=0. {return hidden();}
+    let offset=array(vec2f(-1,-1),vec2f(1,-1),vec2f(-1,1),vec2f(-1,1),vec2f(1,-1),vec2f(1,1))[idx%6u];
+    if i<147456u && Flights[i].record.z==9. {
+        if sub>0u || segment>0u || debug==12. || (debug>=14. && debug<=17.) {return hidden();}
+        return clod_quad(i,mote,offset,camera());
+    }
     var delta=mote.d.xyz;
     var p=mote.p.xyz-.5*delta;
     let weight={{CLOUDS}}().x;
@@ -213,7 +257,6 @@ fn sunlight(p:vec3f)->f32 {
     if {{AIR_MODE}}()>.5 && leaping() {
         radius=sqrt(radius*radius+4.*pixel*pixel+.0036);
     }
-    let offset=array(vec2f(-1,-1),vec2f(1,-1),vec2f(-1,1),vec2f(-1,1),vec2f(1,-1),vec2f(1,1))[idx%6u];
     // Project the secant through the perspective divide as well. A
     // grain moving along the optical axis at the margin still streaks.
     let shift=delta+relative*dot(c.back,delta)/depth;
@@ -271,10 +314,85 @@ fn sunlight(p:vec3f)->f32 {
     }
     return Grain(pos,dose,xy,span);
 }
+// A unit box with eight unequal corner cuts. Clip the ray against seven
+// slabs, retaining the entry face. A zero normal means the ray missed.
+fn clod_hit(origin:vec3f,ray:vec3f)->vec4f {
+    let planes=array(vec3f(1,0,0),vec3f(0,1,0),vec3f(0,0,1),vec3f(1,1,1),
+                     vec3f(-1,1,1),vec3f(1,-1,1),vec3f(1,1,-1));
+    let lo=array(-1.,-1.,-1.,-1.98,-1.41,-1.94,-1.72);
+    let hi=array(1.,1.,1.,1.60,1.88,1.51,2.17);
+    var hit=vec4f(0,0,0,-1.e8);
+    var exit_t=1.e8;
+    for(var j=0u;j<7u;j++){
+        let n=planes[j];
+        let h=dot(origin,n);
+        let d=dot(ray,n);
+        if abs(d)<1.e-7 {
+            if h<lo[j] || h>hi[j] {return vec4f(0);}
+            continue;
+        }
+        let t=(vec2f(lo[j],hi[j])-h)/d;
+        if min(t.x,t.y)>hit.w {hit=vec4f(-sign(d)*n,min(t.x,t.y));}
+        exit_t=min(exit_t,max(t.x,t.y));
+        if hit.w>exit_t {return vec4f(0);}
+    }
+    return hit;
+}
+fn clod_color(g:Grain,cutaway:bool)->vec4f {
+    let i=u32(round(g.trail.y));
+    let mote=AirGrains[i];
+    let c=camera();
+    let eye=camera_origin(c);
+    let size=vec2f(frame.size.xy);
+    let z=textureLoad(Z,vec2i(g.clip.xy),0);
+    let a=1.05+.30*rnd(i+856763u);
+    let b=.70+.24*rnd(i+238551u);
+    // The clipped volume is 5.3908969. Match the equivalent sphere
+    // exactly before stretching with determinant one.
+    let extent=.91933937*mote.p.w*vec3f(a,b,1./(a*b));
+    let axis=normalize(g.dose.xyz);
+    let taps=array(vec2f(-.375,-.125),vec2f(.125,-.375),vec2f(-.125,.375),vec2f(.375,.125));
+    var sum=vec4f(0);
+    for(var j=0u;j<4u;j++){
+        let u=(f32(j)+.5)*.25;
+        let uv=(g.clip.xy+taps[j]-.5*size)*vec2f(1,-1)/size.y;
+        let ray=camera_ray(c,uv);
+        let center=mote.p.xyz-u*mote.d.xyz-eye;
+        // Start at closest approach to keep the plane solve local.
+        let range=dot(center,ray);
+        let q=range*ray-center;
+        if dot(q,q)>dot(extent,extent) {continue;}
+        let theta=g.xy.y+g.dose.w*max(0.,g.xy.x-u*{{CURRENT}}().z);
+        let cs=cos(theta);
+        let sn=sin(theta);
+        let k=(1.-cs)*axis;
+        let origin=(cs*q-sn*cross(axis,q)+dot(axis,q)*k)/extent;
+        let direction=(cs*ray-sn*cross(axis,ray)+dot(axis,ray)*k)/extent;
+        let hit=clod_hit(origin,direction);
+        if all(hit.xyz==vec3f(0)) {continue;}
+        let distance_m=range+hit.w;
+        let depth=-distance_m*dot(c.back,ray);
+        if depth<c.near || (!cutaway && c.depth*(1.-c.near/depth)>=z) {continue;}
+        let face=normalize(hit.xyz/extent);
+        let n=cs*face+sn*cross(axis,face)+dot(axis,face)*k;
+        let direct=g.trail.z*saturate(dot(n,key()));
+        let local=origin+hit.w*direction;
+        let pale=(.32+.26*mote.d.w)*(.76+.48*grain3(3.*local+g.xy.y));
+        sum+=vec4f(pale*(.68+.32*n.y)*(1.-direct),pale*direct,.01*distance_m,1.);
+    }
+    if sum.w==0. {discard;}
+    // The additive target holds optical depth. Average transmittance
+    // across shutter samples first, or a glancing hit prints opaque.
+    let st=stage_settings();
+    let tau=min(8.,10.*st.z*st.w*{{CLOUDS}}().y*(plume().y/1.34));
+    let coverage=.25*sum.w;
+    return sum*(-log(1.-coverage*(1.-exp(-tau)))/sum.w);
+}
 @fragment fn grain_color(g:Grain)->@location(0) vec4f {
     let r2=dot(g.xy,g.xy);
     let view={{CLOUDS}}().w;
     let cutaway=view==15. || view==16. || view>=18.;
+    if g.trail.x< -1.5 {return clod_color(g,cutaway);}
     if g.trail.x>=0. {
         let u=saturate(.5+.5*g.xy.x/max(.0001,g.trail.x));
         let depth=mix(g.trail.y,g.trail.z,u);

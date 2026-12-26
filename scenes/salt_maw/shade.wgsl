@@ -186,6 +186,92 @@ fn bright_seam(x:f32,w:f32,p:f32)->f32 {
     let d=x/width;
     return w*exp(-d*d)/width;
 }
+// Keep the material meridian closed. The other period exceeds the full
+// 64 m back, rolled lip and 27 m lining. xy are derivatives per metre.
+fn mantle_grain(q:vec2f,cells:vec2i,seed:u32)->vec3f {
+    let a=tissue_field(q/vec2f(49.152,98.304),cells*vec2i(1,2),seed);
+    return vec3f(a.xy*vec2f(cells)/49.152,a.z);
+}
+struct Patina { finish:Tissue, through:vec3f, film:f32 }
+fn mantle_finish(under:Tissue,map:SkinMap,n:vec3f,along:vec3f,front:vec2f,
+                 inner:f32,lip:f32,depth:f32,amount:f32,seed:u32)->Patina {
+    let k=continuum_hash(seed^0x53414c54u);
+    let q=map.chart;
+    let stock=mantle_grain(q,vec2i(11,7),k);
+    let bend=mantle_grain(q,vec2i(37,21),k+1u);
+    // Long draw in the direction of passage through the sand. Carry
+    // both shears into the slope and the conservative filter width.
+    let u=q+vec2f(.19*q.y+.92*stock.z+.17*bend.z,.64*stock.z-.23*bend.z);
+    let j=transpose(mat2x2f(vec2f(1.,.19)+.92*stock.xy+.17*bend.xy,
+                          vec2f(0.,1.)+.64*stock.xy-.23*bend.xy));
+    let pull=transpose(j*map.inv);
+    let fp=map.pitch*continuum_major_axis(dot(j[0],j[0]),dot(j[0],j[1]),dot(j[1],j[1]));
+    let plate=mantle_grain(u,vec2i(23,57),k+3u);
+    let draw=mantle_grain(u,vec2i(116,31),k+5u);
+    let coarse=continuum_band_gain(fp,1.6,4.8);
+    let medium=continuum_band_gain(fp,6.,14.);
+    let fine=continuum_band_gain(fp,22.,41.);
+    var chip=vec3f(0.);
+    var thread=vec3f(0.);
+    if medium>0. {chip=mantle_grain(u,vec2i(394,267),k+7u);}
+    if fine>0. {thread=mantle_grain(u,vec2i(1207,193),k+11u);}
+    let scale=saturate(inner+lip);
+    let dry=1.-scale;
+    // The leading face of each growth step sheds a 65 mm skin. Change
+    // the exposure along the step, leaving continuous unbroken patches
+    // between clusters of new fractures. The dark seam is on the bed
+    // side of the cut, the burnished margin on the opposite side.
+    let exposure=smoothstep(-.19,.32,stock.z+.62*bend.z+.34*front.x-.22*front.y);
+    let fracture=coarse*(plate+.54*draw)+medium*.32*chip;
+    let cut=fracture.z+.34*front.x+.21*bend.z-.23;
+    let width=sqrt(.0081+.19*fp*fp*dot(fracture.xy,fracture.xy));
+    let flake=exposure*coarse;
+    let bed=flake*smoothstep(-width,width,cut);
+    let edge=flake*bright_seam(cut+.071,.079,fp*length(fracture.xy));
+    let seam=flake*bright_seam(cut-.087,.062,fp*length(fracture.xy));
+    let slope=-.065*.75*flake*max(0.,1.-(cut/width)*(cut/width))/width;
+    let polish=saturate(.71*edge+.56*front.x*exposure+.24*bed);
+    let clay=under.base*vec3f(1.09,1.32,1.53)*(1.+.68*stock.z+.29*bend.z);
+    let salt=vec3f(.49,.258,.137)*(1.+.37*plate.z*coarse+.58*medium*chip.z);
+    let horn=mix(clay,salt,.58*bed+.41*edge)*(1.-.59*seam)*(1.-.38*front.y);
+
+    // Under the rim the same drawn bundles are translucent. Small
+    // vessels end as the parent bundle passes under a thicker fold.
+    let stem=coarse*bright_seam(draw.z,.052,fp*length(draw.xy));
+    let fork=medium*bright_seam(draw.z+.46*chip.z,.041,fp*length(draw.xy+.46*chip.xy));
+    let blood=saturate((.78*stem+.57*fork)*smoothstep(-.21,.25,bend.z+.32*plate.z));
+    let thin=saturate(.72+.69*stock.z-.45*bend.z+.35*lip-.46*bed)
+             *(1.-smoothstep(3.8,10.5,depth));
+    let water=scale*saturate(lining_finish().w*finish_settings().y)
+             *saturate(.18+.62*lip+.52*thin-.51*draw.z*coarse-.37*blood);
+    let blush=mix(under.base,vec3f(.51,.117,.099),.27*thin+.21*lip);
+    let living=blush*exp(-blood*vec3f(.49,1.07,.71))*(1.+.32*draw.z*coarse);
+    let colour=mix(horn,living,scale)*(1.+(.16+.19*exposure)*fine*thread.z);
+    // Alter only the light that crossed the wall. Thick tongues and
+    // unlit gaps retain their shadow even next to a glassy wet fold.
+    let through=mix(vec3f(1.),vec3f(1.11,1.51,2.85),thin)
+                *exp(-vec3f(.84,1.67,1.18)*blood);
+    let t=normalize(along-n*dot(n,along));
+    let b=cross(t,n);
+    let prior=-vec2f(dot(under.n,t),dot(under.n,b))/max(.2,dot(n,under.n));
+    let grip=(.19+.81*exposure)*dry+.38*scale;
+    let relief=.082*coarse*draw.xy+.036*medium*chip.xy+.009*fine*thread.xy;
+    let g=prior*(1.-amount*(.44*water+.27*dry*polish))
+          +amount*pull*(dry*slope*fracture.xy+grip*relief);
+    // A cubic cell with uniform heights has derivative variance 26/175
+    // in each lattice axis. Fold only the newly rejected slope power
+    // into the already filtered Continuum substrate.
+    let lost=1.-vec3f(coarse,medium,fine)*vec3f(coarse,medium,fine);
+    let variance=vec2f(dot(lost,vec3f(.194,.289,.221)*vec3f(.194,.289,.221)),
+                       dot(lost,vec3f(.052,.196,.035)*vec3f(.052,.196,.035)));
+    let power=(26./175.)*dot(variance,vec2f(dot(pull[0],pull[0]),dot(pull[1],pull[1])));
+    let dry_rough=clamp(.47*under.rough+.336+.11*bed+.087*seam-.218*polish,.29,.86);
+    let rough=mix(mix(dry_rough,under.rough,scale),.183,water);
+    let spread=continuum_fold_residual_variance(mix(under.rough,rough,amount),power*grip*grip*amount*amount);
+    let skin=Tissue(saturate(mix(under.base,colour,amount)),normalize(n-g.x*t-g.y*b),
+                    min(1.,spread),max(under.moisture,amount*water));
+    return Patina(skin,mix(vec3f(1.),through,amount*scale),amount*water);
+}
 // Put the first line on the moving return of the outer lip. Its metric
 // is half the distance between the lips, which varies under compression.
 fn rim_line(f:Fragment,drow:f32,width:f32,offset:f32)->f32 {
@@ -431,19 +517,40 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
     // dependency, freeing slot four for blockers on the posed mesh.
     let key_seed=u32(floor(control.z+.5));
     let seed=select(continuum_hash(key_seed^f.start),key_seed,f.start==0u);
+    let patina={{PATINA}}()*control.x*(1.-tooth);
     let substrate=tissue_finish(chart,foot,n,f.tangent,inv,wax,wear,pigment,control.x*(1.-.53*tooth),seed);
     var skin=substrate;
+    var growth=vec2f(0.);
     var marks=vec3f(0.);
     let shell=cuticle_settings();
     let band_area=(1.-smoothstep(-2.6,.02,s))*select(0.,1.,f.row<400.);
     if shell.x*band_area>0. {
         let rings=growth_front(a,s,shell_rings(),style.z,ring_settings());
         let land=screw_ridge(a,s);
-        // The helix is periodic but the two phases have different
-        // winding numbers. Choose the dominant chart for the fine scales.
-        let bands=select(vec2f(rings.y/6.28318530718,rings.z),vec2f(land.z,{{HELIX}}().y),land.w>.5);
-        let plate=continuum_scute(skin,chart,bands,
-              foot,n,f.tangent,inv,shell.x*band_area*control.x,shell.y,seed);
+        if patina>0. {
+            // Keep the short ledges under the longer winding. Blending
+            // their phases would introduce a discontinuity at the seam.
+            let crest=.5+.5*cos(rings.y+.54*sin(rings.y+.51));
+            let raised=saturate(.57*crest*rings.w+.64*land.w*land.y);
+            let root=bright_seam((fract(rings.y/6.2831853)-.5)*rings.z,.128,foot);
+            growth=band_area*shell.x*vec2f(raised,root*saturate(rings.w));
+        }
+        // Different winding numbers. Blend the two finishes in the
+        // collar, never their phase, or a whole ring snaps at half weight.
+        let annulus=vec2f(rings.y/6.28318530718,rings.z);
+        let spiral=vec2f(land.z,{{HELIX}}().y);
+        let turn=mix(select(0.,1.,land.w>.5),smoothstep(.35,.65,land.w),patina);
+        let strength=shell.x*band_area*control.x;
+        var plate=continuum_scute(skin,chart,select(annulus,spiral,turn>=1.),
+              foot,n,f.tangent,inv,strength,shell.y,seed);
+        if turn>0. && turn<1. {
+            let next=continuum_scute(skin,chart,spiral,foot,n,f.tangent,inv,strength,shell.y,seed);
+            let u=plate.finish;
+            let v=next.finish;
+            plate.finish=Tissue(mix(u.base,v.base,turn),normalize(mix(u.n,v.n,turn)),
+                                mix(u.rough,v.rough,turn),mix(u.moisture,v.moisture,turn));
+            plate.marks=mix(plate.marks,next.marks,turn);
+        }
         skin=plate.finish;
         // Sand polishes the high land and collects against its root.
         if land.w>0. {
@@ -561,6 +668,13 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
     }
     if ch==77. {return vec4f(0.,0.,0.,1.);}
     if ch==70. {return vec4f(f.grit.yzw,1.);}
+    var tissue_filter=vec3f(1.);
+    if patina>0. {
+        let coat=mantle_finish(skin,map,n,f.tangent,growth,inner,lip,depth,patina,seed);
+        skin=coat.finish;
+        liquid.x=max(liquid.x,coat.film);
+        tissue_filter=coat.through;
+    }
     var coating=0.;
     var mat=skin;
     var binder=vec3f(0.);
@@ -594,6 +708,14 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
     let refl=transpose(continuum_surface_frame(N));
     let nl=dot(N,l);
     let spec=continuum_smooth_ggx_lobe(refl*view,refl*l,mat.rough,vec3f(.032));
+    // The measured film below already debits reflected energy. Apply
+    // the full Smith GGX energy balance only to the uncoated response.
+    var direct_change=vec3f(0.);
+    if patina>0. {
+        let f0=vec3f(mix(.041,.021,liquid.x));
+        let balanced=3.14159265*continuum_fast_far_brdf(refl*view,refl*l,mat.base,mat.rough,f0);
+        direct_change=patina*(balanced-mat.base-1.8*spec);
+    }
     let wrap=smoothstep(-.28,.44,nl);
     let grazing=pow(1.-vn,3.);
     let sky=vec3f(.088,.099,.102)*(.6+.4*N.y);
@@ -649,7 +771,7 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
     }
     let path_loss=exp(-3.24*(covered+doubled)-.98*scratched*(1.-.87*folded)-1.15*hood.y*brim.seam*sleeve
         -folded*min(3.,pleat.x*53.)*hollow);
-    let trans=control.w*red_return*(1.-.91*coating)*path_loss;
+    let trans=control.w*red_return*(1.-.91*coating)*path_loss*tissue_filter;
     let glow=vec3f(1.47,.42,.076)*grazing*max(0.,dot(n,l)+.37)*vis;
     let indirect=sky+bounce+inner*vec3f(.23,.046,.022)*max(0.,N.y+.26);
     let sheen=vec3f(.17,.041,.018)*lip*(.18+.82*vn)*pow(saturate(.5+.5*N.y),3.);
@@ -659,6 +781,7 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
     let damp=(.006+.074*pow(1.-vn,2.))*arch*strip*mat.moisture*(.28+.72*fleck);
     let sheen_wet=vec3f(1.,.68,.38)*damp*(.62+.41*inner)*(1.-.35*tooth);
     var beauty=(mat.base*(indirect+keylight)+spec*keylight*1.8+trans+glow+sheen+sheen_wet)*occlusion*(1.-.22*soot);
+    if patina>0. {beauty+=direct_change*keylight*occlusion*(1.-.22*soot);}
     if tracing.x>0. {
         let fraction=saturate(lit.ground.w/max(.008,lit.body.w));
         let change=max(0.,nl)-max(0.,dot(n,l));
@@ -694,9 +817,10 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
         let film=gloss_map();
         let coated=saturate(inner+lip+tooth);
         let outward_path=exit_layer(mat.base,pigment,glands.y+.41*glands.z,film.z*coated*(1.-tooth));
-        let emerging=(subsurface+cheek)*outward_path*path_loss*transfer*mix(vec3f(1.),pad_filter,inner);
+        let emerging=(subsurface+cheek)*outward_path*path_loss*transfer*mix(vec3f(1.),pad_filter,inner)*tissue_filter;
         let substrate_light=mat.base*(broad+direct)+emerging;
         var measured=substrate_light+spec*direct*1.8+rim+(sheen+sheen_wet)*sqrt(max(0.,lit.sky.w));
+        if patina>0. {measured+=direct_change*direct;}
         if ch==52. {return vec4f(.47*outward_path,1.);}
         if ch==53. {return vec4f(emerging,1.);}
         if film.x>0. || (ch>=47. && ch<=51.) {
@@ -767,7 +891,7 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
             if ch==62. {return vec4f(outer_line,inner_line,bleed*5.,1.);}
             if ch==63. {return vec4f(returned_light,1.);}
             if ch==65. {return vec4f(stain_light*2.,1.);}
-            measured+=returned_light;
+            measured+=returned_light*tissue_filter;
         }
         let flags={{FLANK}}();
         if any(flags.xyz>vec3f(0.)) || ch>=87. {

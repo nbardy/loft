@@ -366,9 +366,32 @@ fn impression(uv:vec2f,t:f32)->vec4f {
         let g=settings.z;
         let d=max(.001,1.+g*g-2.*g*dot(ray,key()));
         let phase=(1.-g*g)/(4.*d*sqrt(d));
-        let direct=vec3f(2.97,2.23,1.51)*phase;
+        let sunlight=vec3f(2.97,2.23,1.51);
+        let direct=sunlight*phase;
         let ambient=vec3f(.181,.107,.061);
         let albedo=vec3f(.86,.64,.367);
+        // Angular weights are constant along a camera ray. The fourth
+        // channel carries a broad beam or the measured diffuse return.
+        let shaft=pow(saturate(.5+.5*dot(ray,key())),3.);
+        var dust_sun=vec3f(3.62,1.82,.81)*(.514+.977*shaft);
+        var dust_sky=vec3f(.21,.29,.455);
+        var dust_return=vec3f(.83,.46,.235);
+        if {{AIR_MODE}}()>.5 {
+            dust_sun=vec3f(2.73,1.71,.91)*(.46+1.12*shaft);
+            dust_sky=vec3f(.26,.32,.47);
+            dust_return=vec3f(1.16,.64,.30);
+            let pearl={{PEARL}}();
+            if pearl>0. {
+                // Split the key equally between isotropic and forward
+                // scattering. ((1+cos theta)/2)^3 averages 1/4 over the
+                // sphere, so the new angular factor has unit mean.
+                dust_sun=mix(dust_sun,sunlight*(.5+2.*shaft),pearl);
+                // Pale grains pass the solar colour on the first event.
+                // Ochre absorption warms the return against the red sky.
+                dust_sky=mix(dust_sky,vec3f(.354,.188,.226),pearl);
+                dust_return=mix(dust_return,sunlight*vec3f(.58,.43,.34),pearl);
+            }
+        }
         var integrated=vec3f(0);
         let position=select(.5+.73*grain,fract(.5+grain+.618033989*(taps.x-1.)),have_low);
         for(var j=0u;j<steps;j++){
@@ -423,20 +446,8 @@ fn impression(uv:vec2f,t:f32)->vec4f {
                     let fill=vec3f(.217,.109,.052)*fine.z+vec3f(.113,.046,.016)*fine.w;
                     let spark=vec3f(1.32)+fray*vec3f(1.31,.861,.55);
                     if dust_key>0. {
-                        // fine.y already carries attenuation to the sun.
-                        // Use the cone's warm key and cool sky in scene
-                        // linear units. The broad path lights the lee fold.
-                        let shaft=pow(saturate(.5+.5*dot(ray,key())),3.);
-                        let key_rgb=vec3f(3.62,1.82,.81)*(.514+.977*shaft);
-                        var scattered_fine=dust_key*(key_rgb*fine.y
-                            +vec3f(.21,.29,.455)*fine.z+vec3f(.83,.46,.235)*fine.w);
-                        if {{AIR_MODE}}()>.5 {
-                            // The fourth channel now measures a scattered
-                            // source, not another copy of the key.
-                            let rim=vec3f(2.73,1.71,.91)*(.46+1.12*shaft);
-                            scattered_fine=dust_key*(rim*fine.y+vec3f(.26,.32,.47)*fine.z
-                                +vec3f(1.16,.64,.30)*fine.w);
-                        }
+                        // Each term already includes density and visibility.
+                        let scattered_fine=dust_key*(dust_sun*fine.y+dust_sky*fine.z+dust_return*fine.w);
                         inscatter+=(scattered_fine-albedo*ambient*fine.x)/extinction;
                     }else{
                         inscatter+=(fill+albedo*(direct*spark*fine.y*beam-ambient*fine.x))/extinction;

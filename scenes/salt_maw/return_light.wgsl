@@ -1,6 +1,6 @@
 // Low-order discrete angular quadrature for the second scattering event.
-// Gather SUNLIT material through the local extinction. The cold sky is
-// independent, so a solid in shadow cannot emit another bright shaft.
+// Keep incident sunlight separate from sky light through both events.
+// A solid in shadow cannot emit another bright shaft.
 //@import "shear_pair.wgsl" as warp
 @group(1) @binding(3) var<storage,read> BedLight:array<f32>;
 @group(1) @binding(0) var<storage,read> AirFrame:array<vec4f>;
@@ -19,8 +19,9 @@ fn diffuse_return(@builtin(global_invocation_id) id:vec3u) {
     if density<=0. {HazeField[i]=vec2u(0);return;}
     let cell=vec3i(i32(j%160u),i32(j/25600u),i32((j/160u)%160u));
     let scale=AirFrame[11].x*AirFrame[2].w;
-    let sky=local.y;
-    var fill=0.;
+    let pearl=AirFrame[13].y;
+    var fill=vec2f(0.);
+    var exchange=vec2f(0.);
     // Antipodal directions. Exponentially longer segments in the diffuse
     // tail. A half step at the receiver covers the first half cell.
     let tr0=exp(-.5*density*scale);
@@ -57,14 +58,22 @@ fn diffuse_return(@builtin(global_invocation_id) id:vec3u) {
             let v=cell+axis*(start+span/2);
             if any(v<vec3i(0)) || any(v>=vec3i(160,128,160)) {break;}
             let entry=SunDust[u32(dot(v,vec3i(1,25600,160)))];
-            let tap=vec2f(bitcast<f32>(entry.x),unpack2x16unorm(entry.y).x);
-            let f=1.-exp(-tap.x*scale*f32(span));
-            fill+=tr*f*tap.y;
+            let rho=bitcast<f32>(entry.x);
+            let light=unpack2x16unorm(entry.y);
+            if m==0u && pearl>0. {
+                // Filter the incident light over one cell. Across each open
+                // face the two cells trade equal and opposite premultiplied
+                // radiance. Empty space can neither donate nor receive it.
+                exchange+=min(density,rho)*(light-local);
+            }
+            let f=1.-exp(-rho*scale*f32(span));
+            fill+=tr*f*light;
             tr*=1.-f;
             start+=span;
         }
     }
-    var bounce=(1.-tr0)*local.x+fill/6.;
+    let second=(1.-tr0)*local+fill/6.;
+    var bounce=second.x;
     if AirFrame[11].y>0. {
         // The downward path sees a sunlit bank through the same dust.
         // Use a short diffuse return, attenuated over its vertical gap.
@@ -73,6 +82,15 @@ fn diffuse_return(@builtin(global_invocation_id) id:vec3u) {
         let previous=.29*bank.y*tr*sqrt(local.x);
         bounce+=mix(previous,ground,AirFrame[11].w*(1.-smoothstep(9.,15.,gap)))*AirFrame[11].y;
     }
-    HazeField[i]=vec2u(encode_return(density*vec2f(1.,local.x)),
-                       encode_return(density*vec2f(sky,bounce)));
+    var incident=local;
+    if pearl>0. {
+        // Six faces at 1/12 leave at least half the local signal. In
+        // uniform dust this cancels a three-axis checkerboard exactly.
+        incident+=exchange*(pearl/(12.*density));
+        // The measured zenith source can scatter again into the lee.
+        // Use a grey effective scattering albedo for this second leg.
+        incident.y+=pearl*.56*second.y;
+    }
+    HazeField[i]=vec2u(encode_return(density*vec2f(1.,incident.x)),
+                       encode_return(density*vec2f(incident.y,bounce)));
 }

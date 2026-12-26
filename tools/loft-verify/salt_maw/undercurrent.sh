@@ -3,26 +3,35 @@
 # The scheduler owns each batch separately. An interrupted exposure is resumable.
 set -euo pipefail
 tools=tools/loft-verify/salt_maw
-plan=scenes/salt_maw/undercurrent.json
 export PATH="$PWD/target/lab:$HOME/.local/bin:$PATH"
 export UV_OFFLINE=1
 out=${1:-out/sandworm_atlas/undercurrent}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
-[[ "$(basename "$out")" == undercurrent ]] || { echo "Output path must end with /undercurrent" >&2; exit 2; }
+cut=undercurrent
+film=Undercurrent
+if [[ ${out##*/} == cataract ]]; then
+    cut=cataract
+    film=Cataract
+fi
+plan="scenes/salt_maw/$cut.json"
 light=(agent-build --light --cpu-cores 2 --max-wait 60)
 interactive=(tools/gpu_lock.sh --gpu-burst --cpu-cores 1 --mem 1.6 --max-wait 60 --max-minutes 5 "Matched Loft stills for the two banks")
 render=(tools/gpu_lock.sh --gpu-util 45 --cpu-cores 1 --mem 1.8 --max-wait 60)
 py=(uv run --no-project python)
-publish() { "${light[@]}" "${py[@]}" "$tools/undercurrent_review.py" "$out"; }
+publish() { "${light[@]}" "${py[@]}" "$tools/${cut}_review.py" "$out"; }
+if [[ $cut == cataract ]]; then
+    "${py[@]}" "$tools/check_clods.py" >"$out/clods.json"
+    "${py[@]}" "$tools/cataract_review.py" "$out"
+fi
 if [[ ! -f "$out/audio/ledger.json" ]]; then
-    "${interactive[@]}" uv run --script "$tools/check_undercurrent.py" "$out"
+    "${interactive[@]}" uv run --script "$tools/check_undercurrent.py" "$out" --plan "$plan"
 fi
 if [[ ! -f "$out/audio/Undercurrent.json" || "$out/audio/ledger.json" -nt "$out/audio/Undercurrent.wav" ]]; then
     "${light[@]}" uv run --script "$tools/undertow_sound.py" "$out/audio" --ledger "$out/audio/ledger.json"
 fi
-# Reuse seven frames from the final film. Explicit zeros reset the two
-# look controls on the warm server. Identical exposure makes a valid wipe.
+# Reset every varied parameter on the warm server. Reuse seven frames
+# from the final film. Identical exposure makes a valid wipe.
 "${interactive[@]}" "${py[@]}" - "$tools" "$out" "$plan" <<'PY'
 from pathlib import Path
 import json
@@ -35,7 +44,7 @@ folder = out/'frames'
 folder.mkdir(exist_ok=True)
 receipt = folder/'plan.json'
 if receipt.exists() and json.loads(receipt.read_text()) != plan:
-    raise ValueError('Use a fresh /undercurrent folder for a new cut')
+    raise ValueError('Use a fresh output folder for a new cut')
 receipt.write_text(json.dumps(plan,indent=2)+'\n')
 control = out/'control'
 control.mkdir(exist_ok=True)
@@ -46,7 +55,8 @@ with warm(folder, SCENE, plan['size']) as port:
         for i in times:
             name = q['name']+str(i)
             reference = control/(name+'-0000.png')
-            baseline = plan['live'] | dict(sand_current=0,wet_enamel=0)
+            switches = ('clod_share','shell_wear','throat_growth','plume_roll','pearl','patina','bank_break') if out.name=='cataract' else ('sand_current','wet_enamel')
+            baseline = plan['live'] | dict.fromkeys(switches,0)
             if not reference.exists() or reference.read_bytes()[-8:] != bytes.fromhex('49454e44ae426082'):
                 expose(port,folder,baseline,dict(q,name='reference'),i,plan['size'],q['samples'],True)
                 (folder/f'reference-{i:04}.png').replace(reference)
@@ -84,5 +94,5 @@ assert (v['codec_name'],int(v['nb_frames']),v['width'],v['height']) == ('av1',34
 assert (a['codec_name'],int(a['sample_rate']),a['channels']) == ('aac',48000,2)
 assert all(abs(float(stream['duration'])-14.5)<.025 for stream in [v,a])
 PY
-mv "$out/encoding.mp4" "$out/Undercurrent.mp4"
+mv "$out/encoding.mp4" "$out/$film.mp4"
 publish

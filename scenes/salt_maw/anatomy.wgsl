@@ -156,7 +156,9 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
     let density=mix(.71+.164*sin(2.7*phase+1.75*sin(3.*a))+.125*sin(.8*phase+5.*a),.888,carve.w);
     let ledge=.5+.5*cos(w+.54*sin(w+.51));
     let blade=.235*ledge-.107*pow(1.-ledge,6.)-.041;
-    let annulus=mix(base_steps,plates*blade*density,saturate(plates));
+    // Broken plates lose relief without increasing the joint's axial
+    // slip. Using the same gain on the slip can turn a worn edge over.
+    let annulus=mix(base_steps,plates*blade*density,saturate(plates))*rings.w;
     let land=screw_ridge(a,s);
     // Keep the short overlapping plates under the long load-bearing ridges.
     let plating_gain=select(.16,1.12,stage_settings().x>6.5);

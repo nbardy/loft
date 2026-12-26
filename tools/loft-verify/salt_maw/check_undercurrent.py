@@ -10,11 +10,11 @@ import numpy as np
 from crossing import read, stats
 from negative import SCENE, buffer, warm
 
-def audit(folder):
-    plan=json.loads(Path("scenes/salt_maw/undercurrent.json").read_text())
+def audit(folder, plan_file):
+    plan=json.loads(plan_file.read_text())
     folder.mkdir(parents=True,exist_ok=True)
     with warm(folder,SCENE,"256x128") as port:
-        result,checks,track,_=stats(port,plan["live"])
+        result,checks,track,raw_tables=stats(port,plan["live"])
         def history():
             return read(port,"GroundFlow",t=3.479).reshape(313,3072,4)
         flow=history()
@@ -23,6 +23,31 @@ def audit(folder):
         volume=flow[:,:,0].sum(axis=1,dtype=float)
         settled=flow[:,:,3].sum(axis=1,dtype=float).cumsum()
         issued=track[:,18]
+        if plan["live"].get("clod_share",0)>0:
+            # A packed piece owns a disjoint range of release units.
+            # Compare its source debit per tick against the visible rows,
+            # then predict the evolution of only the remaining loose sand.
+            flights=raw_tables[4]
+            clods=flights[flights[:,10]==9.]
+            if not len(clods):
+                raise ValueError("No rigid clods reached Flights")
+            solid=read(port,"ClodMass","<u4").reshape(313,3072).astype("i8")
+            cumulative=read(port,"Chambers","<u4").reshape(313,3072).astype("i8")
+            release=np.diff(cumulative,axis=1,prepend=0)
+            units=np.rint(clods[:,9].astype(float)*(1360/96))
+            births=np.bincount(clods[:,8].astype(int),weights=units,minlength=313)
+            debit=solid.sum(axis=1)
+            issued=issued-debit.cumsum()/4096
+            checks["disjoint cells"]=bool(np.all(solid<=release))
+            checks["clod mass by tick"]=np.array_equal(births,debit)
+            checks["finite clod flight"]=np.all((clods[:,7]>0)&(clods[:,7]<7.68))
+            checks["launch speed cap"]=np.max(np.linalg.norm(clods[:,4:7],axis=1))<=18.38
+            checks["both vents throw clods"]=np.any(clods[:,0]<0) and np.any(clods[:,0]>0)
+            result.update(clods=len(clods),clod_m3=float(debit.sum()/4096),
+                          peak_clod_speed_mps=float(np.max(np.linalg.norm(clods[:,4:7],axis=1))),
+                          clod_fraction=float(debit.sum()/4096/track[-1,18]))
+            (folder/"solid_release.json").write_text(json.dumps((debit/4096).tolist()))
+
         drift=np.max(np.abs(volume+settled-issued))/max(1.,issued[-1])
         # A balanced but frozen tracer could also pass the budget. For
         # a closed grid with uniform residence time the exact total is
@@ -72,4 +97,6 @@ def audit(folder):
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder",type=Path)
-    audit(parser.parse_args().folder.resolve())
+    parser.add_argument("--plan",type=Path,default=Path("scenes/salt_maw/undercurrent.json"))
+    args=parser.parse_args()
+    audit(args.folder.resolve(),args.plan)

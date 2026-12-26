@@ -45,6 +45,72 @@ fn ring_settings()->vec2f{return {{BANDS}}();}
 {{SCARP}}
 {{PLANT}}
 {{FANGS}}
+
+// One release time per crust plate. Fade its variation to zero on the
+// shared edge so the neighbours agree even as a fracture opens.
+fn crust_plate(p:vec2f)->vec2f {
+    let q=vec2f(.81*p.x+.59*p.y,.81*p.y-.59*p.x)/vec2f(7.8,5.9);
+    let base=vec2i(floor(q));
+    var first=9.;
+    var second=9.;
+    var strength=0.;
+    for(var j=0;j<9;j++){
+        let cell=base+vec2i(j%3-1,j/3-1);
+        let key=bitcast<vec2u>(cell);
+        let seed=hash_u(key.x^(key.y*0x9e3779b9u));
+        let offset=vec2f(.28)+.44*vec2f(rnd(seed),rnd(seed+1u));
+        let d=q-vec2f(cell)-offset;
+        let r=dot(d,d);
+        if r<first {
+            second=first;
+            first=r;
+            strength=rnd(seed+2u);
+        }else{second=min(second,r);}
+    }
+    let solid=smoothstep(0.,.36,second-first);
+    return vec2f(mix(.5,strength,solid),solid);
+}
+
+// A vertical displacement of the attached crust only. Keep xz separable
+// for triangle_height and leave the transported volume in SandPatch.
+fn broken_bank(p:vec2f,change:f32,reach:f32)->f32 {
+    if abs(p.y)>=18. {return 0.;}
+    let speed={{CLIFF}}().y;
+    let drive=burrow_drive(0u);
+    // base.w is remaining arc length. Sample a fixed recorded pose at
+    // touchdown so a seek beyond the tail cannot extrapolate the bore.
+    let k=1u+u32(clamp(ceil(12.*burrow_drive(1u).base.w/speed),0.,312.));
+    let pose=burrow_drive(k);
+    let bore=burrow_pose(pose.curve.x+pose.base.w,k).p.xz;
+    let roof=vec2f(-27.,0.); // pressure origin in sand_shear
+    let land=distance(p,bore)<distance(p,roof);
+    let d=p-select(roof,bore,land);
+    let r=length(d);
+    let span=min(18.,.5*distance(roof,bore));
+    if r>=span {return 0.;}
+
+    // The nose loads the compressed roof before breaking through. On
+    // return, curve.z counts metres since the measured first rim hit.
+    let elapsed=select(drive.curve.w+12.+.48*reach,drive.curve.z,land)/speed;
+    let tail=select(drive.curve.w,-drive.base.w,land)-drive.curve.x;
+    if tail>speed || (land && elapsed<=0.) {return 0.;}
+    let plate=crust_plate(p);
+    let age=elapsed-select(-.12,.18,land)-dot(d,vec2f(.024,-.013))-.24*(plate.x-.5);
+    let height=select(2.7+1.25*plate.x,.72+.57*plate.x,land)-.32*(1.-plate.y);
+    // Start at -g, then brake to zero velocity as the plate lands.
+    let fall=sqr(max(0.,1.-2.4525*sqr(max(0.,age))/height));
+    let lift=height*smoothstep(-.46,0.,age)*fall;
+    let previous=sand_patch_sample(p,.5*(event_time()-.25),patch_domain()).x*bed_mix();
+    let loss=smoothstep(.025,.48,previous-change);
+    let cut=smoothstep(.05,2.,-change);
+    let support=select(min(1.,reach*.14),smoothstep(0.,.18,elapsed)*(.22+.53*loss+.25*cut),land);
+    let opening=(1.-smoothstep(5.,13.,r))*smoothstep(.22,.92,elapsed)
+        *(1.-smoothstep(.96,3.8,elapsed));
+    let sag=opening*(.56+1.73*cut)+loss*(.19+.32*(1.-plate.y));
+    let extent=(1.-smoothstep(6.,span,r))*(1.-smoothstep(0.,1.,tail/speed));
+    return extent*support*(lift*select(1.-.52*cut,1.,land)-sag);
+}
+
 @compute @workgroup_size(64) fn sculpt(@builtin(global_invocation_id) id:vec3u) {
     let i=id.x;
     let pose=fitted_pose(0u,muscle_time());
@@ -67,6 +133,7 @@ fn ring_settings()->vec2f{return {{BANDS}}();}
                 let r=length((ground-vec2f(-24.,0.))*vec2f(.82,1.));
                 let reach={{ROOF}}();
                 if reach>0. {
+                    let datum=plane;
                     let d=ground-vec2f(-27.,0.);
                     let n=grain3(vec3f(.26*ground,13.));
                     let chips=grain3(vec3f(.89*ground,4.));
@@ -97,6 +164,10 @@ fn ring_settings()->vec2f{return {{BANDS}}();}
                     }else{
                         plane+=min(1.,reach*.14)*(area*lift*(2.45+2.05*fissure+.68*hit)
                             +lip*breakaway*(1.55+2.18*block)-sag*(2.85+1.45*n));
+                    }
+                    let fracture={{BANK_BREAK}}();
+                    if fracture>0. {
+                        plane=mix(plane,datum+broken_bank(ground,change.x,reach),fracture);
                     }
                     change.x=4.*tanh(change.x/4.);
                 }else{

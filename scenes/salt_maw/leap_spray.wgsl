@@ -14,6 +14,7 @@ struct Push { units:u32,east:u32,south:u32,lift:u32 }
 @group(1) @binding(8) var<storage,read> Driver:array<u32>;
 @group(1) @binding(9) var<storage,read> SkinTrace:array<vec4f>;
 @group(1) @binding(10) var<storage,read_write> Sling:array<vec4f>;
+@group(1) @binding(11) var<storage,read_write> ClodMass:array<atomic<u32>>;
 {{POCKET}}
 {{NOISE}}
 {{DEPOSIT}}
@@ -42,6 +43,38 @@ fn depart(slot:u32)->vec2u {
     }
     return vec2u(t,hi);
 }
+// Count whole packets to the left. A packet whose midpoint lies in
+// this cell may straddle a cell or time boundary. Keep those loose,
+// so the separate optical debit can never exceed a cell's own mass.
+fn whole_packets(x:u32,units:u32,extra:u32)->u32 {
+    let split=extra*(units+1u);
+    if x<=split {return x/(units+1u);}
+    return extra+(x-split)/max(1u,units);
+}
+fn bed_normal(p:vec2f,r:f32)->vec3f {
+    let x=vec2f(r,0);
+    return normalize(vec3f(height_here(p-x)-height_here(p+x),2.*r,
+                           height_here(p-x.yx)-height_here(p+x.yx)));
+}
+// A sphere over the local tangent plane touches at vertical gap r/n.y.
+fn contact_height(p:vec2f,r:f32)->f32 {
+    if r==0. {return height_here(p);}
+    return height_here(p)+r/bed_normal(p,r).y;
+}
+fn crush(site:vec2f,t:u32,share:u32) {
+    // Four cell centres receive the crumbled mass. Round each split
+    // once and give the remainder to its neighbour, even at an edge.
+    let p=clamp(site-.5,vec2f(0),vec2f(62.999,46.999));
+    let a=fract(p);
+    let lo=u32(round((1.-a.y)*f32(share)));
+    let ll=u32(round((1.-a.x)*f32(lo)));
+    let ul=u32(round((1.-a.x)*f32(share-lo)));
+    let j=t*3072u+u32(p.x)+64u*u32(p.y);
+    atomicAdd(&Slide[j],ll);
+    atomicAdd(&Slide[j+1u],lo-ll);
+    atomicAdd(&Slide[j+64u],ul);
+    atomicAdd(&Slide[j+65u],share-lo-ul);
+}
 @compute @workgroup_size(128) fn cast_spray(@builtin(global_invocation_id) id:vec3u){
     if FlightStamp[9].x<.5 || FlightStamp[3].w<4.5 {return;}
     let i=id.x;
@@ -49,10 +82,35 @@ fn depart(slot:u32)->vec2u {
     let volume=Issued[312];
     let units=volume/147456u;
     let extra=volume%147456u;
-    let share=units+select(0u,1u,i<extra);
+    var share=units+select(0u,1u,i<extra);
     if share==0u {Flights[i]=Ejection();return;}
     let address=depart(i*units+min(i,extra)+share/2u);
     let cell=address.y;
+    var radius=0.;
+    let cohesion=FlightStamp[44].y;
+    if FlightStamp[3].w>6.5 && cohesion>0. {
+        // Weld consecutive packets only within one cell and one tick.
+        // All lanes derive the same leader without reading Flights.
+        let prior=Issued[address.x-1u];
+        let left=select(Chambers[cell-1u],0u,cell%3072u==0u);
+        let begin=whole_packets(prior+left,units,extra);
+        let first=begin+select(0u,1u,begin*units+min(begin,extra)<prior+left);
+        let last=whole_packets(prior+Chambers[cell],units,extra);
+        if i>=first && i<last {
+            let span=6u+u32(43.*rnd(cell+82731u));
+            let leader=first+((i-first)/span)*span;
+            let end=min(last,leader+span);
+            let bulk=(end-leader)*units+min(end,extra)-min(leader,extra);
+            if bulk>=164u && rnd(leader+185739u)<cohesion {
+                if i!=leader {Flights[i]=Ejection();return;}
+                share=bulk;
+                atomicAdd(&ClodMass[cell],share);
+                radius=clod_radius(f32(share)/4096.);
+            }
+        }
+    }
+    let solid=radius>0.;
+    let offset=select(.118,radius,solid);
     let impulse=Shove[cell];
     let grid=FlightStamp[0];
     let h=hash_u(i+9733u);
@@ -65,7 +123,7 @@ fn depart(slot:u32)->vec2u {
     let start=select(f32(key>>14u)/262143.,0.,has_face);
     var age=(f32(address.x)-a.x*(1.-start))/12.;
     let origin=grid.xy+grid.z*(vec2f(f32(cell%64u),f32((cell/64u)%48u))+a.yz-vec2f(32.,24.));
-    var xyz=vec3f(origin.x,height_here(origin)+.085,origin.y);
+    var xyz=vec3f(origin.x,contact_height(origin,radius)+.085,origin.y);
     let impulse_m=vec3f(bitcast<vec3i>(vec3u(impulse.east,impulse.lift,impulse.south)));
     let base=impulse_m/(16.*max(1.,f32(impulse.units)));
     // Work in the local discharge plane. Neighbouring clods leave
@@ -75,15 +133,33 @@ fn depart(slot:u32)->vec2u {
     let source=origin-.14*base.xz;
     let gust=grain3(vec3f(.29*source,.93*age));
     let whirl=grain3(vec3f(.76*source,2.64*age))-.5;
-    let fine=b.w<separation().x;
-    let kind=select(4.,5.,fine);
+    let fine=!solid && b.w<separation().x;
+    let kind=select(select(4.,5.,fine),9.,solid);
     let spray=select(.12,.39,fine);
     let fan=side*(.46*whirl+spray*(b.x-.5))+drift*(.25*(gust-.5)+.13*(b.y-.5));
     let speed_band=select(.39+.27*a.w,.61+.49*a.w*a.w,fine);
     let gain=FlightStamp[40].y*speed_band*(.64+.72*gust);
     let stream=base.xz+fan*base.y;
     var velocity=vec3f(stream.x,max(.18,base.y*(1.+spray*(b.z-.5))),stream.y)*gain;
-    if FlightStamp[3].w>6.5 {
+    if solid {
+        // Shove already carries the normal pressure and signed lateral
+        // impulse. A compact plug also drags on the driving plate. Bound
+        // the extra tangential impulse by friction times the normal kick.
+        let n=bed_normal(origin,radius);
+        var v=base;
+        if has_face {
+            let latch=vec4f(f32((key&16383u)-1u),a.yz,age);
+            let plate=12.*(carried_at(latch,address.x,radius)-carried_at(latch,address.x-1u,radius));
+            let slip=plate-v;
+            let tangent=slip-dot(slip,n)*n;
+            let limit=FlightStamp[41].z*max(0.,dot(v,n));
+            v+=tangent*min(1.,limit/max(.001,length(tangent)));
+        }
+        // A pressure-only launch has no driving face. Both use the
+        // measured impulse without individual fine-grain cone kicks.
+        velocity=v*(FlightStamp[40].y*(.52+.29*gust+.19*a.w));
+        velocity.y=max(.18,velocity.y);
+    }else if FlightStamp[3].w>6.5 {
         // Break the shared grid-cell impulse into individual launch cones.
         // Scatter before the landing solve so deposits follow the new paths.
         let az=6.2831853*rnd(h+17u);
@@ -96,13 +172,14 @@ fn depart(slot:u32)->vec2u {
         let face=(key&16383u)-1u;
         let crest=SkinTrace[address.x*8720u+face].w;
         let select_clod=rnd(h+8u);
-        if select_clod<pocket.x*smoothstep(.036,.61,crest) {
+        let grip=select(pocket.x,sqrt(pocket.x),solid);
+        if select_clod<grip*smoothstep(.036,.61,crest) {
             let latch=vec4f(f32(face),a.yz,age);
-            var prior=carried_at(latch,address.x-1u);
+            var prior=carried_at(latch,address.x-1u,offset);
             for(var j=address.x;j<min(312u,address.x+17u);j++) {
-                let point=carried_at(latch,j);
+                let point=carried_at(latch,j,offset);
                 let v=12.*(point-prior);
-                let ground=height_here(point.xz);
+                let ground=contact_height(point.xz,radius);
                 if point.y>=ground+.075 && point.y>prior.y {
                     // A pocket of this depth can retain a clod over a
                     // finite arc against gravity and centrifugal loading.
@@ -110,9 +187,9 @@ fn depart(slot:u32)->vec2u {
                     let retention=clamp(.33+.59*gust+.25*whirl+.16*(rnd(h+9u)-.5),.2,1.);
                     let held=sqrt(2.*pocket.y*crest/acceleration)*retention;
                     let when=min(25.96,f32(j)/12.+held);
-                    let p=along_ridge(latch,when);
-                    let u=(along_ridge(latch,when+.036)-along_ridge(latch,when-.036))/.072;
-                    if p.y>height_here(p.xz)+.05 && when>age && u.y>0. {
+                    let p=along_ridge(latch,when,offset);
+                    let u=(along_ridge(latch,when+.036,offset)-along_ridge(latch,when-.036,offset))/.072;
+                    if p.y>contact_height(p.xz,radius)+.05 && when>age && u.y>0. {
                         Sling[i]=latch;
                         xyz=p;
                         age=when;
@@ -132,32 +209,48 @@ fn depart(slot:u32)->vec2u {
     let head=select(17.2,22.36,fine);
     let ratio=dot(velocity,velocity)/(19.62*head);
     velocity*=inverseSqrt(sqrt(1.+ratio*ratio));
-    let wind=vec3f(FlightStamp[1].x,0.,FlightStamp[1].y);
+    let wind=select(vec3f(FlightStamp[1].x,0.,FlightStamp[1].y),vec3f(0),solid);
     let release=split_age(i,kind,velocity.y);
     // Find the first downward crossing, including flight over the toe.
     // Bracket from the launch, since a wind-bent path can cross a crest.
     var lo=0.;
     var hi=.08;
-    for(var m=0u;m<20u;m++){
+    for(var m=0u;m<select(20u,96u,solid);m++){
         let p=sand_flight(xyz,velocity,hi,wind,release);
-        if p.y<height_here(p.xz) {break;}
+        if p.y<contact_height(p.xz,radius) {break;}
         lo=hi;
-        hi=min(64.,hi*1.65);
+        hi=select(min(64.,hi*1.65),hi+.08,solid);
     }
     for(var m=0u;m<11u;m++){
         let mid=.5*(lo+hi);
         let p=sand_flight(xyz,velocity,mid,wind,release);
-        if p.y<height_here(p.xz) {hi=mid;}else{lo=mid;}
+        if p.y<contact_height(p.xz,radius) {hi=mid;}else{lo=mid;}
     }
     let landing=sand_flight(xyz,velocity,hi,wind,release);
-    let u=vec2i(floor((landing.xz-grid.xy)/grid.z+vec2f(32.,24.)));
+    var point=landing.xz;
+    if solid {
+        // Fully plastic contact. Stop the normal component and spend a
+        // Coulomb impulse on slip. Crushed sand spreads along the
+        // residual skid, with a footprint at most one diameter long.
+        let n=bed_normal(landing.xz,radius);
+        let incident=velocity-vec3f(0,9.81*hi,0);
+        let normal=dot(incident,n);
+        let tangent=incident-normal*n;
+        let mu=max(.72,grid.w);
+        let speed=length(tangent);
+        let slip=max(0.,speed-mu*max(0.,-normal));
+        let run=min(2.*radius,slip*slip/(19.62*mu));
+        point+=.5*run*tangent.xz/max(.001,speed)-radius*n.xz;
+    }
+    let site=(point-grid.xy)/grid.z+vec2f(32.,24.);
+    let u=vec2i(floor(site));
     let t=max(address.x,u32(ceil(12.*(hi+age))));
     var dest=313u;
     if t>312u {dest=314u;}
     else if all(u>=vec2i(0)) && all(u<vec2i(64,48)) {
         dest=t;
-        let j=t*3072u+u32(64*u.y+u.x);
-        atomicAdd(&Slide[j],share);
+        if solid {crush(site,t,share);}
+        else {atomicAdd(&Slide[t*3072u+u32(64*u.y+u.x)],share);}
     }
     atomicAdd(&Landed[dest],share);
     let volume_m3=f32(share)/4096.;

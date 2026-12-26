@@ -107,8 +107,25 @@ fn hood_at(a:f32,s:f32,d:f32,roll:f32,settings:vec4f)->Hood {
     return Hood(roof,shelf,crest,shade,pad,cut,seam,line,fall);
 }
 
-// One coordinate for the surface profile, overhang and optical finish.
-// Settings are weather, spacing, smoothing and lamella strength.
+// Four properties of growing horn share the same support. Only the
+// circumference wraps. Wrapping s would stamp the same break four times
+// down the back. Use the Continuum integer mixer on all four corners.
+fn horn_stock(turn:f32,row:f32,count:u32)->vec4f {
+    let p=vec2f(fract(turn)*f32(count),row);
+    let x=u32(p.x)%count;
+    let y=bitcast<u32>(i32(floor(row)));
+    let next=(x+1u)%count;
+    var h=vec4u(x,next,x,next)+vec4u(y,y,y+1u,y+1u)*count+vec4u(count*0x9e3779b9u);
+    h=(h^(h>>vec4u(16u)))*0x7feb352du;
+    h=(h^(h>>vec4u(15u)))*0x846ca68bu;
+    h^=h>>vec4u(16u);
+    let f=fract(p);
+    let w=f*f*(3.-2.*f);
+    let lo=mix(unpack4x8unorm(h.x),unpack4x8unorm(h.y),w.x);
+    let hi=mix(unpack4x8unorm(h.z),unpack4x8unorm(h.w),w.x);
+    return 2.*mix(lo,hi,w.y)-1.;
+}
+
 // Metres of relief, exposed crown, phase in turns and blend into the
 // neck. Geometry, Continuum and the grip forecast use the same lands.
 fn screw_ridge(a:f32,s:f32)->vec4f {
@@ -120,10 +137,19 @@ fn screw_ridge(a:f32,s:f32)->vec4f {
     // Warp the inlet very slightly in the material chart. Never blend
     // angles or multiply the start count by the neck taper. Either
     // would leave a vertical step at the back of the animal.
-    let ridge=turns+.015*sin(3.*a+.18*s)+.006*cos(7.*a-.42*s);
+    var ridge=turns+.015*sin(3.*a+.18*s)+.006*cos(7.*a-.42*s);
+    let wear={{SHELL_WEAR}}();
+    let turn=a*.1591549431;
+    var bank=vec4f(0.);
+    if wear>0. {
+        bank=horn_stock(turn+.17,s/21.+.39*sin(a+.31),5u);
+        // Even the 84 m thread advances. Total axial drift is bounded
+        // by .015*.18 + .006*.42 + .043*3/21 < 1/84 turn per metre.
+        ridge+=wear*.043*bank.x;
+    }
     let d=fract(ridge+.5)-.5;
     let asym=shape.x*select(1.,-1.,d>0.);
-    let flank=clamp(shell.w*(.5+.223*asym),.097,.499);
+    let flank=clamp(shell.w*(.5+.223*asym)*(1.+wear*.38*bank.y),.097,.499);
     let top=1.-smoothstep(.055,1.,abs(d)/flank);
     let groove=fract(ridge+.5+.32)-.5;
     let lip=1.-smoothstep(.01,.105+.086*shell.w,abs(groove));
@@ -132,13 +158,34 @@ fn screw_ridge(a:f32,s:f32)->vec4f {
     let slots=smoothstep(.12,.82,scar+.13*cos(21.*a+.46*s));
     let blade=rib*(1.-shape.y*(.87*slots+.085*(1.+cos(31.*a-.37*s))));
     let weight=(1.-smoothstep(-10.6,-1.6,s))*smoothstep(0.,.16,shell.x);
-    let worn=clamp(blade,0.,1.);
+    var worn=clamp(blade,0.,1.);
+    if wear>0. {
+        // A high bank of horn follows the dorsal meridian in the rest
+        // chart. Grow it into the windings instead of stacking two crests.
+        let scute=horn_stock(turn+.021*bank.x,s/4.7+.42*sin(2.*a)+.28*bank.z,13u);
+        let chip=horn_stock(turn+.0035*s+.008*scute.z,s/1.72+.27*scute.y,37u);
+        let track=a-1.23+.28*bank.y+.095*scute.w;
+        let back=1.-smoothstep(.004,.21,1.-cos(track));
+        let stock=smoothstep(-.62,.62,bank.z+.35*scute.z);
+        let keel=back*(.32+.48*stock+.28*scute.y);
+        let high=rib*(.78+.48*stock);
+        let joint=max(high,keel)+.27*min(high,keel);
+        // Old joints open right across a raised land. Smaller losses
+        // eat into the exposed margin, leaving the low bed continuous.
+        let split=smoothstep(.14,.72,scute.x+.23*bank.w+.24*chip.y);
+        let edge=smoothstep(.08,.74,chip.x+.34*scute.x);
+        let loss=(.44+.34*shape.y)*split+.19*edge+.24*shape.y*slots;
+        let raised=joint*(1.-min(.87,loss))+.053*chip.z*smoothstep(.13,.62,joint);
+        worn=mix(worn,clamp(raised,0.,1.38),wear);
+    }
     // Seat the root in the carapace so the dark valley has material
     // on both sides. Relief is in metres at the crest before wear.
     let radial=shell.x*(worn-.34*shell.w*(1.-.32*shape.y));
-    return vec4f(radial,worn,ridge,weight);
+    return vec4f(radial,min(worn,1.),ridge,weight);
 }
-fn growth_front(a:f32,s:f32,settings:vec4f,plating:f32,bands:vec2f)->vec3f {
+// Phase, angle, pitch and surviving relief. The surface profile,
+// overhang and optical finish must all locate the same growth front.
+fn growth_front(a:f32,s:f32,settings:vec4f,plating:f32,bands:vec2f)->vec4f {
     let seam=.057*sin(2.7*s+.82*sin(7.*a))+.085*cos(.77*s+4.*a)+.027*sin(13.*a-1.8*s);
     let armour=max(0.,plating);
     let shield=pow(.5+.5*cos(5.*a+.21*sin(s*.3)-.1),4.);
@@ -150,9 +197,25 @@ fn growth_front(a:f32,s:f32,settings:vec4f,plating:f32,bands:vec2f)->vec3f {
     let long_arc=s+.44*sin(2.*a+.081*s)-.211*sin(a+.019*s)+.134*sin(.46*s)+.093*sin(3.*a-.21*s);
     let station=mix(coarse,long_arc+.18*seam,settings.z)+bands.y*cos(a-.31);
     let u=tanh(station/8.5);
-    let phase=(station+8.5*bands.x*u)/settings.y;
-    let pitch=settings.y/(1.+bands.x*(1.-u*u));
-    return vec3f(phase,6.28318530718*phase+settings.x*.52,pitch);
+    var phase=(station+8.5*bands.x*u)/settings.y;
+    var pitch=settings.y/(1.+bands.x*(1.-u*u));
+    var relief=1.;
+    let wear={{SHELL_WEAR}}();
+    if wear>0. && s< -1.6 {
+        // Integrate the change of spacing from the collar. Scaling the
+        // accumulated phase there would crowd the first few plates.
+        let x= -1.6-s;
+        let t=min(1.,x/6.);
+        let ramp=t*t*(3.-2.*t);
+        let length_m=6.*t*t*t*(1.-.5*t)+max(0.,x-6.);
+        let turn=a*.1591549431;
+        let root=horn_stock(turn+.09,s/8.7+.31*cos(a),9u);
+        let flake=horn_stock(turn+.016*root.y+.004*s,s/2.7+.27*root.z,23u);
+        phase+=wear*(.41*length_m+ramp*(.68*root.x+.18*flake.y))/settings.y;
+        pitch=settings.y/(1.+bands.x*(1.-u*u)-.41*wear*ramp);
+        relief=mix(1.,.13+1.86*smoothstep(-.51,.65,root.w+.76*flake.x),wear*ramp);
+    }
+    return vec4f(phase,6.28318530718*phase+settings.x*.52,pitch,relief);
 }
 
 // Paired muscle banks sweep inward from each of the three valves.

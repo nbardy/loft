@@ -195,6 +195,70 @@ fn ground_roll(p:vec3f,vent:vec4f,flow:vec4f)->f32 {
     return live*(.42+.56*exp(-.69*released*released)+.42*smoothstep(-2.,0.,vent.w))
         *(.28*floor_haze+1.45*d/(.83+.52*d));
 }
+fn bank_at(i:u32,u:vec2f)->vec4f {
+    return mix(mix(BankRoll[i],BankRoll[i+1u],u.x),
+               mix(BankRoll[i+160u],BankRoll[i+161u],u.x),u.y);
+}
+// The first curl rides the pressure front. Following curls draw on the
+// moving sand around the bore. Work in material metres behind that front
+// so the same folds stay together through a seek or a change of grid pitch.
+fn bank_crest(p:vec3f,vent:vec4f,receiver:bool,flow:vec4f)->f32 {
+    let age=vent.z;
+    let h=p.y-vent.y;
+    if age<=0. || vent.w>=5.5 || h<= -5. || h>=58. {return 0.;}
+    let speed=AirFrame[6].x*flow.z*select(.68,.81,receiver);
+    if speed<=.01 {return 0.;}
+    let travel=max(0.,h)/speed;
+    let s=h-speed*age;
+    if s>17. || vent.w-travel>3.5 {return 0.;}
+    let root=vec2f(vent.x,0.);
+    let wind=.72*AirFrame[7].zw+vec2f(select(1.35,3.75,receiver),0.);
+    let xz=p.xz-root-wind*travel;
+    let r=length(xz);
+    let radial=r-8.1-select(.59,.72,receiver)*h;
+    if r<2. || abs(radial)>21. {return 0.;}
+    let u=xz/r;
+    let seed=select(4.8,29.6,receiver);
+    let swell=ring::collar_noise(vec3f(1.83*u,seed+.043*s));
+    // Leave a split on the inside of the arc where the head passes.
+    // The far side can rise past the crown without veiling the valves.
+    let outward=select(-u.x,u.x,receiver)-.38*u.y;
+    let flank=smoothstep(-.58,.34,outward+.38*swell.x);
+    let front=s-7.6*swell.z;
+    let live=smoothstep(0.,.51,age)*smoothstep(-5.,3.,h)*smoothstep(2.,5.,r)
+        *(1.-smoothstep(2.,9.,front))*(1.-smoothstep(.1,3.5,vent.w-travel))
+        *(1.-smoothstep(3.8,5.5,vent.w))*(1.-smoothstep(25.,51.,h-7.*swell.y));
+    if live*flank<.001 {return 0.;}
+
+    // Undo the outward roll in the radial / vertical section. Each roll
+    // and its slope die before the nearest centre changes at 12 m.
+    let span=6.6+4.7*smoothstep(0.,31.,h);
+    let across=radial-4.6*swell.x;
+    let q=vec2f(across,front-24.*round(front/24.));
+    let core=max(0.,1.-dot(q,q)/(span*span));
+    let turn=(4.6+.91*swell.y)*core*core*smoothstep(-2.,10.,h);
+    let back=vec2f(across,front)+(cos(turn)-1.)*q+sin(turn)*vec2f(-q.y,q.x);
+    let chart=vec3f(u*(2.1+.062*back.x),seed+.093*back.y);
+    let fold=ring::collar_noise(1.72*chart+.42*swell);
+    let tear=ring::collar_noise(3.57*chart+.67*fold);
+    let width=(1.65+.047*max(0.,h))*(.64+.56*flow.w);
+    let depth=(back.x+.35*span+1.73*fold.z+.81*tear.x)/width;
+    let broken=smoothstep(-.26,.35,swell.y+.67*fold.x+.35*tear.z);
+    let curtain=exp(-.91*depth*depth)*broken*(.84+.36*fold.y+.27*tear.y);
+    if curtain<.001 {return 0.;}
+
+    var feed=1.;
+    if AirFrame[11].w>0. {
+        // Read the lip, not the ground below the drifting puff. The
+        // measured load feeds the skirt even after the front detaches.
+        let box=AirFrame[2];
+        let grid=clamp((root+8.6*u-box.xz)/box.w+79.5,vec2f(0.),vec2f(158.9999));
+        let load=bank_at(25600u+u32(grid.x)+160u*u32(grid.y),fract(grid)).x;
+        feed=mix(1.,.34+1.18*load,AirFrame[11].w);
+    }
+    let burst=exp(-.0046*front*front);
+    return live*flank*curtain*(1.47*burst+feed*(1.04+.83*core));
+}
 fn airborne(j:u32)->f32 {
     let gains=AirFrame[7].xy;
     if max(gains.x,gains.y)<=0. {return 0.;}
@@ -204,15 +268,17 @@ fn airborne(j:u32)->f32 {
     let flow=AirFrame[0];
     let a=AirFrame[8];
     let b=AirFrame[9];
-    let billow=bank_sheet(p,a,false,flow)+bank_sheet(p,b,true,flow);
+    var billow=bank_sheet(p,a,false,flow)+bank_sheet(p,b,true,flow);
+    let loft=AirFrame[13].x;
+    if loft>0. {
+        let crest=bank_crest(p,a,false,flow)+bank_crest(p,b,true,flow);
+        // Retain strands at the lip without filling the gaps aloft.
+        billow=mix(billow,.59*billow+crest,loft);
+    }
     let skirt=ground_roll(p,b,flow);
     let mantle=shoulder_sheet(p,flow);
     let edge=min(min(80.-abs(cell.x),80.-abs(cell.z)),min(cell.y,128.-cell.y));
     return flow.y*smoothstep(0.,6.,edge)*(.095*gains.x*(billow+skirt)+.096*gains.y*mantle);
-}
-fn bank_at(i:u32,u:vec2f)->vec4f {
-    return mix(mix(BankRoll[i],BankRoll[i+1u],u.x),
-               mix(BankRoll[i+160u],BankRoll[i+161u],u.x),u.y);
 }
 // Periodic two-phase backtraces keep a moving flow from stretching its
 // fine pattern indefinitely. Both weights and their derivatives vanish

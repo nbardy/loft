@@ -1,5 +1,7 @@
 # Salt Maw
 
+[Cataract · review and concept plates](../../out/sandworm_atlas/cataract.html) · [Solid sand, curled plumes and growth](CATARACT.md) · [Shot settings](cataract.json)
+
 [Undercurrent · motion and sound](../../out/sandworm_atlas/undercurrent.html) · [Sand, optics and branch review](UNDERCURRENT.md) · [Shot settings](undercurrent.json)
 
 [Inward · fangs and the dune](../../out/sandworm_atlas/inward.html) · [Shot notes](INWARD.md) · [Settings](inward.json)
