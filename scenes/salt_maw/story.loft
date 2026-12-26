@@ -62,6 +62,10 @@ fn fang_length() -> f { fang_m }
 # Cache only changes that move a vertex or a packet. Lighting and stock
 # can be edited on the warm graph without replaying the sand history.
 param clod_share: f = 0 in 0..0.65
+# Radius lifetime of an airborne aggregate. Zero keeps a rigid core
+# until impact. Only the optical partition varies with this control.
+param clod_decay_s: f = 0 in 0..3
+fn clod_decay() -> f { clod_decay_s }
 param shell_wear: f = 0 in 0..1
 param throat_growth: f = 0 in 0..1
 fn mantle_wear() -> f { shell_wear }
@@ -1124,7 +1128,7 @@ schedule Main {
     dispatch(empty_air::clear_air,3840)
   }
   pass drift reads [FrameUniform,SandHistory,BurrowSpine,SandPatch,Flights,Backwash,Detour,SkinTrace,Sling] writes [DustDensity,AirGrains,Brush] {
-    dispatch("transit.wgsl","transit",1152,powder: powder,pocket: "pocket.wgsl",detour: "detour.wgsl",phase: "phase.wgsl",mass: "cloud_mass.wgsl",stage: stage,valves: valves,clouds: fog_settings,feeding: feeding,current: current,
+    dispatch("transit.wgsl","transit",1152,decay: clod_decay,powder: powder,pocket: "pocket.wgsl",detour: "detour.wgsl",phase: "phase.wgsl",mass: "cloud_mass.wgsl",stage: stage,valves: valves,clouds: fog_settings,feeding: feeding,current: current,
       separation: separation,disperse: "disperse.wgsl",drag: "../../stdlib/physics/sand_drag.wgsl",
       surge: surge,path_shift: "path_shift.wgsl",knots: "../../stdlib/physics/sand_knots.wgsl",suspend: "suspend.wgsl",
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",plume: plume,outer: outer_box,grid: "voxel.wgsl",

@@ -1,0 +1,11 @@
+{
+  "clod_decay_s": 0.57,
+  "pleat_mm": 16,
+  "pleat_m": 0.74,
+  "pleat_slope": -0.31,
+  "branches": 0.97,
+  "slack_m": 2.07,
+  "fold_ease_m": 1.23,
+  "deep_branches": 0.83,
+  "pleats": 0.26
+}

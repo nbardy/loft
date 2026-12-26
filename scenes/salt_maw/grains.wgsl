@@ -55,7 +55,11 @@ fn clod_quad(i:u32,mote:Mote,corner:vec2f,c:Camera)->Grain {
     // during the ride, then integrate the same spin in every camera.
     let seed=hash_u(i+71389u);
     let up=normalize(vec3f(rnd(seed)-.5,1.,rnd(seed+1u)-.5));
-    let spin=(2.5*(.06+.09*rnd(seed+2u))/mote.p.w)*cross(up,f.velocity.xyz);
+    // Eroded material departs at the current angular velocity.
+    // Scaling by the remaining radius would accelerate a shrinking
+    // core to infinity and change its orientation after a seek.
+    let initial=pow(.238732415*(f.record.y*(1360./393216.)),1./3.);
+    let spin=(2.5*(.06+.09*rnd(seed+2u))/initial)*cross(up,f.velocity.xyz);
     let speed=length(spin);
     let axis=select(vec3f(0,1,0),spin/max(speed,1.e-7),speed>1.e-7);
     let age=event_time()-f.start.w;

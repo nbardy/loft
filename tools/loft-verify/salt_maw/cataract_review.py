@@ -128,8 +128,26 @@ def publish(folder):
     for portable in (False, True):
         media=''
         if not portable:
-            if film.exists():
-                media+=f'<small>Loft film · 14.5 s · 24 fps</small><video controls preload="metadata" src="{link(film)}"></video>'
+            for movie,label in [(film,'Film · 14.5 s'),(folder/'Cataract-Arc.mp4','First 10 seconds')]:
+                if movie.exists():
+                    poster=folder/'frames-face-0053.webp'
+                    cover=f' poster="{link(poster)}"' if poster.exists() else ''
+                    media+=f'<small>Loft · {label} · 24 fps · Solid through impact</small><video controls preload="metadata"{cover} src="{link(movie)}"></video>'
+                    break
+            refined=folder/'shedding'
+            part=''
+            for key in ('face-0053','face-0026','cross-0000','cross-0040','cross-0064','cross-0091','cross-0165','cross-0224'):
+                loose=refined/(key+'.png')
+                solid=folder/'frames'/(key+'.png')
+                if not (loose.exists() and solid.exists()):
+                    continue
+                part+='<div class="duo">'
+                for p,label in [(solid,'Solid through impact'),(loose,'Outer sand shedding')]:
+                    href=link(webp(p))
+                    part+=f'<div><small>Loft · {key} &nbsp; / &nbsp; {label}</small><a href="{href}"><img loading="lazy" alt="{key} {label}" src="{href}"></a></div>'
+                part+='</div>'
+            if part:
+                media+='<section><h2>Where the crust gives way</h2><p>On the right the exposed clods lose sand to the air. Their centres still follow the same measured trajectories. The inner folds are shallower and branch farther down the throat.</p>'+part+'</section>'
             if hero.exists():
                 media+=f'<small>Loft · 3200 × 1600 · six exposures</small><a href="{link(webp(hero))}"><img alt="Rendered portrait" src="{link(webp(hero))}"></a>'
             for shot,frames in zip(plan["shots"], [[53],[0,40,64,91,165,224]],strict=True):

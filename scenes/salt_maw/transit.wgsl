@@ -130,10 +130,41 @@ fn inward(u:f32,a:f32,r:vec4f,h:vec4f,throat:BurrowFrame,t:f32)->vec3f {
             let latch=Sling[i];
             if latch.w>0. {q=along_ridge(latch,max(latch.w,t-{{CURRENT}}().z),offset);}
         }
-        // A solid is resolved at the camera. Depositing the same mass
-        // into suspension would give each tumbling body its own cloud.
         if solid {
-            AirGrains[i]=Mote(vec4f(p,offset),vec4f(p-q,pale));
+            // The centre of mass follows the ledger path. Surface erosion
+            // shortens the radius. Give exactly the missing cubic fraction
+            // to a dispersing cloud, never another debit on the dune.
+            let life={{DECAY}}();
+            var core=offset;
+            if life>0. {
+                let speed=length(f.velocity.xyz);
+                let strength=.48+1.35*h.x*h.x;
+                let exposure=age*(.76+.028*speed)/(life*strength*sqrt(offset/.34));
+                let ratio=1.-smoothstep(.0,1.47,exposure);
+                let loose=mass*(1.-ratio*ratio*ratio);
+                core=offset*ratio;
+                if loose>0. {
+                    // Four opposed pairs have zero first moment. The
+                    // major axis follows the slipping flow. A fixed azimuth
+                    // makes every backtrace identical after a seek.
+                    let v=f.velocity.xyz-vec3f(0,9.81*age,0);
+                    let slip=v-vec3f(climate().x,0.,climate().y);
+                    let axis=normalize(slip+vec3f(.00001,0,.00001));
+                    let helper=select(vec3f(0,1,0),vec3f(1,0,0),abs(axis.y)>.89);
+                    let side=normalize(cross(axis,helper));
+                    let up=cross(side,axis);
+                    let spread=offset+min(3.6,age*(.84+.093*speed));
+                    for(var j=0u;j<4u;j++){
+                        let phase=6.2831853*h.z+2.399963*f32(j);
+                        let z=(f32(j)+.5)*.25;
+                        let dr=spread*(.57*sqrt(1.-z*z)*(cos(phase)*side+sin(phase)*up)+1.31*z*axis);
+                        suspend(p+dr,loose*.125,0u);
+                        suspend(p-dr,loose*.125,0u);
+                    }
+                }
+                if ratio<=.0 {return;}
+            }
+            AirGrains[i]=Mote(vec4f(p,core),vec4f(p-q,pale));
             return;
         }
         if !leaping() && i<49152u && {{SURGE}}().w>0. {
