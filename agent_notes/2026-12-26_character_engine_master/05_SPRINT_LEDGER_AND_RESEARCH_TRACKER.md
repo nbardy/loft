@@ -47,6 +47,8 @@ Full mathematical formulations, ablations, kill criteria, and cross-system Loft 
 3. **R3 (EGSR / JCGT / SIGGRAPH Talks — Appearance): *Exact-Arclength Micro-Buckling with Analytic GGX-Corrected 2-Node Arcsine Quadrature***
    - **Already proved:** `94.94%` highlight RMSE win over Gaussian, `0.326%` dark-skin zoom drift (`40×` cut), `0.000229%` arclength error, `0` rigid rotation activation, live M4 `min = 2.17 ms`.
    - **Next experiment:** Generalize across Loft Continuum Materials (cloth micro-creases, leather buckling, dark-albedo zoom stability) and verify live GPU float32 complex-pair parity vs. CPU float64.
+4. **R4 (Generative-Art / Demoscene × BioSkin Calibration Teacher): *Scan-Calibrated 100% Image-Free Causal Continuum Face Skin***
+   - **Core idea:** Invert ~20–50 diverse real portraits/scans offline onto GNM’s flattened `UDIM 1001` space purely as a **statistical calibration teacher** (extracting per-region multi-scale PSDs, cross-channel melanin/blood/pore/oil correlations, two-tone lip ratios, and `0.5–15 mm` asymmetry spectra), then synthesize **100% image-free causal Continuum skin** (meso-anatomy SDFs, branching micro-capillaries, UV photodamage history, sebaceous pore ecology + Lane C buckling, follicle/vellus emergence) calibrated to match real human biology — zero shipped textures at runtime, generalizing natively to Orcs, Elves, aging, and curses!
 
 ### Tier 2 — Moonshot Research Backlog
 - **M1 — Renewal-Theory Non-Exponential Lock Transport** (`R_λ = D + E S (I - G S)⁻¹ B` from collision-conditioned free paths `X_c = X_u'/X_u'(0)` for translucent blonde & backlit hair edges).

@@ -187,6 +187,16 @@ One physical event (a tusk pressing a lip, a strap tightening over wool, a claw 
 
 ## 4. Tier-2 Moonshot Research Backlog (Sequenced *After* E2 Human Hero Ships)
 
+### **Track R4 (Generative-Art / Demoscene × BioSkin Calibration Teacher): *Scan-Calibrated 100% Image-Free Causal Continuum Face Skin***
+- **Core Idea:** Keep Loft **100% image-free at runtime** (zero shipped photographic textures — true to Loft’s Continuum Materials philosophy), while using ~20–50 diverse real portraits / public face scans (ICT-FaceKit / FFHQ / Unsplash across skin phototypes & ages) strictly as an **offline Calibration Teacher**:
+  1. Warp teacher faces onto GNM’s canonical flattened `UDIM 1001` space and invert them via `lane08` BioSkin into `(melanin, blood, oxygen, pore_height, oil, meso_height)`.
+  2. Extract per-region (46 GNM zones) **empirical 2D power spectral densities (PSD), anisotropy tensors, cross-channel correlations, two-tone lip ratios, and left/right asymmetry spectra** across `0.15 mm → 15 mm`.
+  3. Author **5 causal procedural operators** in deterministic WGSL (`Meso-Anatomy 0.5–15 mm SDFs`, `Branching Micro-Vascular Capillary Growth`, `Cumulative UV Photodamage & Two-Tone Lip Melanin History`, `Sebaceous Pore Ecology + Lane C Exact-Arclength GGX-Arcsine Buckling`, `Follicle & Vellus Emergence`) and **optimize/calibrate their parameters to match the Teacher’s multi-scale biological spectra**.
+- **Why It Cooks:** Bridges the gap from `5.5/10` stationary fBM noise to `~8.5–8.8/10` Continuum skin **with zero runtime photo textures** — generalizing natively to infinite unique humans, aging `20 → 80`, scars, burns, curses, Orcs, and Elves!
+- **Kill Criterion:** Must cut multi-scale spectral & cross-channel biological divergence vs. held-out real scans by `≥ 60%` over current fBM noise and win blind side-by-side portraits against `aaa_face_sprint` across fair and dark skin (`< 1.5 ms` incremental M4 Metal cost).
+
+### Additional Tier-2 Moonshots
+
 Do **not** pull any item below ahead of E2's exclusive `< 10 ms` human hero gate. Each has a concrete trigger, mathematical hook, and crisp falsifier ready for activation once E2 lands.
 
 ### 4.1 Non-Exponential Renewal-Theory Lock Transport (Idea #3)
