@@ -49,3 +49,9 @@ tools/loft-verify/salt_maw/undercurrent.sh out/sandworm_atlas/cataract
 ```
 
 The GPU job checks both banks, the total ledger, the per-cell debit, the landing times, optical decay, light attenuation and repeatable seeks. It then records seven matched pairs, a 3200 × 1600 six-exposure portrait and the 348-frame cut at 24 fps with a stereo track from the ledger. Inspect the bright crest, dark jaw opening, contact at the far bank and the settling cloud in that order. Only keep a change if the throat stays readable and the sand falls away from the moving body.
+
+### Recorded graph measurements
+
+The 256 × 128 diagnostic run of `135523f6` passed [all 34 checks](../../out/sandworm_atlas/cataract/verification.json). This was the GPU simulation with buffer readback. It measured 3,058 compacted clods and 753.225 m³ in that population out of 2,640.085 m³ lifted. The remaining 1,886.860 m³ fed the loose fraction. Per-cell debits stayed within the actual discharge. The final bed ledger recorded 2,414.004 m³ returned in bounds, 226.082 m³ beyond the boundaries and zero lost integer units. The loose tracer's greatest relative drift was 4.33 × 10⁻⁹.
+
+The measured forward travel ranged from 25.19897 to 25.20044 m/s. The peak loaded twist was −7.9934 rpm with a stationary neck about its axis. First contact at 6.17023 s on the simulation clock falls 4.92023 s into the cut. The review chart uses the measured [two-frame discharges](../../out/sandworm_atlas/cataract/solid_release.json) and [shot clock](../../out/sandworm_atlas/cataract/audio/ledger.json). The [stereo cue mix](../../out/sandworm_atlas/cataract/audio/Undercurrent.wav) uses the same crossing and landing events.

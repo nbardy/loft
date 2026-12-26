@@ -37,6 +37,52 @@ def arc():
     return graphic+'</svg>'
 
 
+
+def release_chart(folder, plan, portable):
+    """Stack actual volumes. Each time stamp is the END of its 1/12 s interval."""
+    inputs=[folder/x for x in ('verification.json','audio/ledger.json','solid_release.json')]
+    if not all(p.is_file() for p in inputs):
+        return ''
+    report,ledger,clods=(json.loads(p.read_text()) for p in inputs)
+    checks=report['checks']
+    if not all(checks.values()):
+        return '<p>GPU checks failed. See the graph report below.</p>'
+    m=report['results']
+    start,end=plan['shots'][0]['start'],plan['shots'][-1]['end']
+    crossing=m['hit_s']-start
+    issued=ledger['issued_m3']
+    totals=[v-u for u,v in zip(issued,issued[1:])]
+    peak=max(totals)
+    x=lambda at: 46+1108*(at-start)/(end-start)
+    blocks=[]
+    for a,b,v,solid in zip(ledger['t'][:-1],ledger['t'][1:],totals,clods[1:],strict=True):
+        if a>=end or b<=start or v==0:
+            continue
+        w=x(min(b,end))-x(max(a,start))
+        at=x(max(a,start))
+        assert 0<=solid<=v
+        for level,amount,ink in [(v,v-solid,'#ae6a4e'),(solid,solid,'#ffd098')]:
+            if amount:
+                blocks.append(f'<rect x="{at:.2f}" y="{272-166*level/peak:.2f}" width="{w:.2f}" height="{166*amount/peak:.2f}" fill="{ink}"/>')
+    sound=folder/'audio/Undercurrent.wav'
+    audio=''
+    if sound.exists() and not portable:
+        audio='<p>Play the sand and impact cues from this run.</p><audio style="width:100%" controls preload="metadata" src="cataract/audio/Undercurrent.wav"></audio>'
+    return f"""<section><div class="row"><div><small>Loft measurements &nbsp; / &nbsp; {len(checks)} checks passed</small>
+    <h2>Two breaks in the dune</h2></div><p>The head meets the second dune {crossing:.2f} seconds into the film. Each bar covers two frames. Sand leaving the ridge as a clod accounts for {100*m['clod_fraction']:.1f}% of the total ejected volume.</p></div>
+    <svg class="plot" role="img" aria-label="Measured volume of loose and compacted sand released over the cut" viewBox="0 0 1200 334">
+    {''.join(blocks)}
+    <path d="M46 272H1154M{x(m['hit_s']):.1f} 83V272" stroke="#f8e3bc" stroke-width="1.25"/>
+    <g font-size="20" font-family="monospace" fill="#e9d3b9">
+    <text x="46" y="48" fill="#ffd098">■ Clods</text><text x="177" y="48" fill="#de8f68">■ Loose sand</text>
+    <text x="1154" y="48" text-anchor="end">Peak {peak:.1f} m³ per tick</text>
+    <text x="46" y="311">0 s</text><text x="{x(m['hit_s']):.1f}" y="311" text-anchor="middle">Contact · {crossing:.2f} s</text>
+    <text x="1154" y="311" text-anchor="end">{end-start:.1f} s</text></g></svg>
+    <div class="notes"><p>{m['clods']:,} clods left the bed with {m['clod_m3']:,.1f} m³ of sand. The fastest reached {m['peak_clod_speed_mps']:.2f} m/s.</p>
+    <p>Forward speed stayed between {m['min_mps']:.3f} and {m['max_mps']:.3f} m/s. The loaded ridges reached {abs(m['rpm']):.2f} rpm. The neck held at {m['neck_rpm']:.2f} rpm.</p></div>
+    {audio}</section>"""
+
+
 CSS = """
 *{box-sizing:border-box}html{background:#120f10;color:#f6e5ce;color-scheme:dark}
 body{max-width:2000px;margin:auto;padding:0 3.8vw 4vw;font:clamp(16px,1.18vw,22px)/1.5 system-ui,sans-serif}
@@ -115,6 +161,7 @@ def publish(folder):
                 if not portable:
                     pic=f'<a href="{src}">{pic}</a>'
                 text+=f'<figure><small>0{i} / 03 &nbsp; · &nbsp; AI concept art &nbsp; · &nbsp; visual target</small>{pic}<figcaption><h2>{heading}</h2><p>{note}</p></figcaption></figure>'
+        text+=release_chart(folder,plan,portable)
         text+=f"""<section class="notes">{arc()}<div><small>Mechanics &nbsp; / &nbsp; analytical example</small>
         <h3>What falls first</h3><p>A clod launched at 9.2 m/s across and 9.9 m/s up clears a 28% downhill grade. Each mark advances the same amount of time. Gravity bends the flight and the off-centre impulse sets the spin.</p>
         <p>Here the clod radius is 32 cm and it clears the surface by 8.5 cm at release. The scene tests each trajectory against the local bank and distributes the crushed sand on contact. Clods pass through each other.</p></div></section>"""
