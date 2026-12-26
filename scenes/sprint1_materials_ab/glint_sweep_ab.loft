@@ -1,0 +1,11 @@
+use stdlib::materials::glint_ggx::{eval_glint_ggx}
+use stdlib::post::display::{agx_display}
+
+schedule Main {
+  pass render_glints reads [FrameUniform] writes [Swapchain] {
+    draw("glint_sweep_ab.wgsl","vs_main","fs_main",vertices: 3,cull: none,
+      glint_src: "../../stdlib/materials/glint_ggx.wgsl",
+      glint: eval_glint_ggx,
+      display: agx_display)
+  }
+}

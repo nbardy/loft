@@ -1,0 +1,13 @@
+use stdlib::materials::continuum_bronze::{bake_continuum_bronze,bronze_controls}
+use stdlib::post::display::{agx_display}
+
+schedule Main {
+  bake_continuum_bronze()
+  pass render_bronze reads [FrameUniform,ContinuumBank,ContinuumStatus] writes [Swapchain] {
+    draw("bronze_ab.wgsl","vs_main","fs_main",vertices: 3,cull: none,
+      core: "../../stdlib/materials/continuum.wgsl",
+      bronze: "../../stdlib/materials/continuum_bronze.wgsl",
+      controls: bronze_controls,
+      display: agx_display)
+  }
+}

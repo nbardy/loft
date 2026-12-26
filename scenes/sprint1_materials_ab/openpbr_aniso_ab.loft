@@ -1,0 +1,14 @@
+use stdlib::materials::dfg_lut::{DfgLut}
+use stdlib::materials::openpbr::{openpbr_prepare,openpbr_sample}
+use stdlib::post::display::{agx_display}
+
+schedule Main {
+  pass render_aniso reads [FrameUniform,DfgLut] writes [Swapchain] {
+    draw("openpbr_aniso_ab.wgsl","vs_main","fs_main",vertices: 3,cull: none,
+      dfg: "../../stdlib/materials/dfg_lut.wgsl",
+      bsdf: "../../stdlib/materials/openpbr.wgsl",
+      prepare: openpbr_prepare,
+      sample_bsdf: openpbr_sample,
+      display: agx_display)
+  }
+}

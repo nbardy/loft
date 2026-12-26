@@ -1,0 +1,32 @@
+use stdlib::materials::continuum::{ContinuumState}
+use stdlib::materials::continuum_granite::{continuum_granite,continuum_granite_finish_inputs,continuum_granite_exposure}
+use stdlib::post::display::{agx_display}
+
+fn granite_inputs() -> ContinuumState {
+  continuum_granite_finish_inputs(1,0.13,0)
+}
+fn granite_exp() -> v2 {
+  continuum_granite_exposure(0.55,0.65)
+}
+
+schedule Main {
+  continuum_granite(granite_inputs)
+  pass render_granite reads [FrameUniform,ContinuumBank,ContinuumStatus] writes [Swapchain] {
+    draw("granite_zoom_ab.wgsl","vs_main","fs_main",vertices: 3,cull: none,
+      core: "../../stdlib/materials/continuum.wgsl",
+      observation_type: "../../stdlib/textures/study_observation.wgsl",
+      lattice_src: "../../stdlib/noise/value3.wgsl",
+      grad: "../../stdlib/noise/grad_deriv.wgsl",
+      spectra: "../../stdlib/noise/ridged_spectra.wgsl",
+      filter: "../../stdlib/textures/micro_filter.wgsl",
+      atoms: "../../stdlib/textures/micro_atoms.wgsl",
+      dfg: "../../stdlib/materials/dfg_lut.wgsl",
+      pbr: "../../stdlib/materials/openpbr.wgsl",
+      surface: "../../stdlib/materials/micro_surface.wgsl",
+      study: "../../stdlib/textures/granite_study.wgsl",
+      observation: "../../stdlib/materials/granite_observation.wgsl",
+      material: "../../stdlib/materials/continuum_granite.wgsl",
+      exposure: granite_exp,
+      display: agx_display)
+  }
+}

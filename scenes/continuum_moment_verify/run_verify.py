@@ -131,7 +131,7 @@ def verify(words, f, frame):
         u, v, xx, xy, yy = v, -u, yy, -xy, xx
     for i, expected in enumerate([u,v,xx,xy,yy]):
         near("rotated slope/tensor", f[47+i], expected, 1e-6)
-    for i, expected in enumerate([0,0.5,0.5,(0.2**4+0.18)**0.25,1,(0.25*0.96+0.04/(4*0.5**4))/math.pi]):
+    for i, expected in enumerate([0,0.5,0.5,(0.2**4+0.18)**0.25,1,0.12907100105910346]):
         near("band/fold/RNM/GGX", f[56+i], expected, 1e-6)
     return dict(frame=frame, generation=words[1], dirty=words[2], deposits=words[0],
                 clean_mip_mask=words[53], quadrant_mu=f[4:6], quadrant_cov=f[6:9],

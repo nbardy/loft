@@ -325,7 +325,9 @@ fn continuum_bronze_surface(
         micro_slope_ts += vec2f(dot(streak_dir_ws, frame_ts[0]), dot(streak_dir_ws, frame_ts[1]));
         micro_tint += streak * brush_gain * 0.08 * macro_s.rub_mask;
     }
-    micro_loss += 0.5 * brush_amp * brush_amp * (1.0 - brush_gain * brush_gain);
+    // Cubic value noise contributes (26/35)^3 / 12 per independent field.
+    // The brush has one slope axis with two weighted streaks.
+    micro_loss += 0.09011 * brush_amp * brush_amp * (1.0 - brush_gain * brush_gain);
 
     // 3b. Chalky crystalline micro-grit inside verdigris crust pockets.
     let f_grit_min = 120.0;
@@ -338,7 +340,8 @@ fn continuum_bronze_surface(
         micro_slope_ts += vec2f(g1, g2) * (grit_amp * grit_gain * 2.4);
         micro_tint += (g1 + g2) * 0.06 * grit_gain * local_verd;
     }
-    micro_loss += 0.5 * grit_amp * grit_amp * (1.0 - grit_gain * grit_gain);
+    // Grit contributes two independent slope components at gain 2.4.
+    micro_loss += 0.39354 * grit_amp * grit_amp * (1.0 - grit_gain * grit_gain);
 
     // Single variance ledger: combine meso moment covariance + rejected micro slope variance.
     let r_base_folded = continuum_fold_residual_variance(mom.r_eff, micro_loss);
@@ -370,7 +373,8 @@ fn continuum_bronze_surface(
     // Layering: base bronze -> cuprite tarnish -> chalky verdigris crust.
     let bronze_to_cup_metal = mix(1.0, 0.38, local_cup);
     let metalness = mix(bronze_to_cup_metal, 0.0, local_verd);
-    let diffuse_albedo = mix(mix(vec3f(0.0), cuprite_albedo, local_cup * (1.0 - bronze_to_cup_metal)), verd_albedo, local_verd);
+    // Coverage already includes the 62% dielectric share of exposed cuprite.
+    let diffuse_albedo = (1.0 - local_verd) * (0.62 * local_cup) * cuprite_albedo + local_verd * verd_albedo;
     let f0 = mix(mix(gold_f0, cuprite_f0, local_cup), vec3f(0.042), local_verd);
 
     // Anisotropic roughness: crisp hand-rubbed rims stretch highlight perpendicular to brushing tangent.
@@ -380,8 +384,11 @@ fn continuum_bronze_surface(
     let r_iso = mix(mix(r_rub, r_cup, local_cup), r_verd, local_verd);
     // Anisotropy fades out cleanly as surface turns chalky matte verdigris.
     let aniso_strength = macro_s.rub_mask * (1.0 - local_verd) * mix(0.58, 0.34, local_cup);
-    let rough_t = clamp(r_iso * (1.0 - 0.42 * aniso_strength), 0.11, 0.96);
-    let rough_b = clamp(r_iso * (1.0 + 0.72 * aniso_strength), 0.16, 0.97);
+    // Reciprocal stretches preserve the geometric mean before limiting.
+    let asp = 1.0 + 1.50 * aniso_strength;
+    let sqrt_asp = sqrt(asp);
+    let rough_t = clamp(r_iso / sqrt_asp, 0.11, 0.96);
+    let rough_b = clamp(r_iso * sqrt_asp, 0.11, 0.97);
 
     // Subtle powdery retro-sheen only on chalky verdigris pockets.
     let sheen = vec3f(0.16, 0.24, 0.22) * local_verd * (0.4 + 0.6 * macro_s.salt_rim);
@@ -401,7 +408,7 @@ fn bz_aniso_brdf(n: vec3f, t: vec3f, v: vec3f, l: vec3f, s: ContinuumBronzeSurfa
     let b = cross(n, t);
     let h = normalize(v + l);
     let nh = max(dot(n, h), 1e-4);
-    let vh = saturate(dot(v, h));
+    let vh = saturate(0.5 * (dot(v, h) + dot(l, h)));
 
     let ax = max(0.015, s.rough_t * s.rough_t);
     let ay = max(0.015, s.rough_b * s.rough_b);
@@ -420,13 +427,19 @@ fn bz_aniso_brdf(n: vec3f, t: vec3f, v: vec3f, l: vec3f, s: ContinuumBronzeSurfa
     let lam_l = nv * length(vec3f(ax * tl, ay * bl, nl));
     let vis = 0.5 / max(lam_v + lam_l, 1e-5);
 
-    let fresnel = mix(s.f0, vec3f(1.0), pow(1.0 - vh, 5.0));
-    let spec = fresnel * (d_ggx * vis);
+    // Keep the anisotropic single scatter. Approximate its directional
+    // energy with the equal-area isotropic lobe for both paths.
+    let f0_c = saturate(s.f0);
+    let fresnel = mix(f0_c, vec3f(1.0), pow(1.0 - vh, 5.0));
+    let r_geom = sqrt(s.rough_t * s.rough_b);
+    let energy = continuum_ggx_energy(nv, nl, r_geom, f0_c);
+    let spec = fresnel * (d_ggx * vis) + energy.spec_ms;
 
-    // Diffuse only where dielectric patina/cuprite exposes non-metallic substrate.
-    let diff = s.albedo * (vec3f(1.0) - fresnel) * (1.0 - s.metalness) / BRONZE_PI;
-    // Powdery mineral grazing sheen on chalky verdigris pockets.
-    let powder = s.sheen * pow(1.0 - saturate(nv), 3.0) * 0.35;
+    // Reserve a share of the transmitted diffuse energy for powder sheen.
+    let sheen_budget = clamp(s.sheen * 0.08, vec3f(0.0), vec3f(0.5));
+    let diff = (s.albedo * (vec3f(1.0) - sheen_budget)) * energy.trans_d / BRONZE_PI;
+    let graze = pow(saturate(1.0 - nv) * saturate(1.0 - nl), 1.5);
+    let powder = (s.sheen * (0.35 / BRONZE_PI)) * graze * energy.trans_d;
     return max(vec3f(0.0), diff + spec + powder);
 }
 

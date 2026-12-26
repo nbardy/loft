@@ -113,6 +113,9 @@ fn granite_joint_set(p: vec3f, ng: vec3f, flow: vec3f, fp: f32, seed: u32,
                 // Neighbouring catchments overlap across the bank. Gaussian
                 // half-height spans ~0.15–0.8 m including downslope splay.
                 let lane = i32(round(along/.72));
+                let sigma_fp = 0.35 * min(fp, 0.72);
+                var runoff_near = 0.0;
+                var runoff_lane_sum = 0.0;
                 for (var k = lane-1; k <= lane+1; k++) {
                     let stream = unpack4x8unorm(continuum_hash(h ^ bitcast<u32>(k) ^ 0x6a092843u));
                     let center = .72*f32(k);
@@ -120,12 +123,20 @@ fn granite_joint_set(p: vec3f, ng: vec3f, flow: vec3f, fp: f32, seed: u32,
                     let wander = .074*sin(2.5*travel+6.2831853*stream.w)*min(1.,3.*travel);
                     let trail = along-center-.25*(stream.x-.5)-wander;
                     let radius = mix(.092,.40,stream.z)*(1.+.24*travel);
-                    let x = trail/max(radius,fp);
-                    let wash = exp(-x*x)*(1.-smoothstep(.58,.97,abs(along-center)));
+                    // Conserve Gaussian area as the footprint widens.
+                    let eff_r = sqrt(radius * radius + sigma_fp * sigma_fp);
+                    let x = trail / eff_r;
+                    let wash_near = (radius / eff_r) * exp(-x * x)
+                        * (1. - smoothstep(.58, .97, abs(along - center)));
                     let falloff = (1.-smoothstep(.04,reach,travel))*smoothstep(0.,.055,travel);
                     let force = mix(.24,.91,stream.w*stream.w);
-                    result.runoff = max(result.runoff,source_fade*force*wash*falloff);
+                    runoff_near = max(runoff_near, source_fade * force * wash_near * falloff);
+                    runoff_lane_sum += source_fade * force * min(1.0, 1.77245385 * radius / 0.72) * falloff;
                 }
+                // Beyond one lane, use mean coverage corrected for overlap.
+                let far_t = smoothstep(0.35, 1.45, fp);
+                let runoff_est = mix(runoff_near, (runoff_lane_sum / 3.0) * 0.905, far_t);
+                result.runoff = max(result.runoff, runoff_est);
             }
         } else {
             let pool = (1.-smoothstep(.04,.24,flow_speed)) * ends * bank;
@@ -151,6 +162,30 @@ fn granite_facies(p: vec3f, seed: u32) -> f32 {
     return select(0.,mix(.03,.10,r.z)*(1.-smoothstep(.15,1.,radius)),r.x>.54);
 }
 
+// Signed area from the vein centre through its flat core and cubic fringe.
+fn granite_vein_antideriv(x: f32) -> f32 {
+    let d = abs(x);
+    let u = saturate((d - 0.002) / 0.011);
+    let fringe = u - u * u * u * (1.0 - 0.5 * u);
+    return sign(x) * (min(d, 0.002) + 0.011 * fringe);
+}
+
+fn granite_vein_filtered(veins: f32, fp: f32) -> f32 {
+    let period = 2.9;
+    let w_full = 0.015;
+    let s = veins - 0.27;
+    let center = s - period * round(s / period);
+    if fp < 1e-6 { return 1.0 - smoothstep(0.002, 0.013, abs(center)); }
+    // Wrap each endpoint independently. Their cell difference counts the
+    // complete periods, including the half-period shift for odd crossings.
+    let edges = center + vec2f(-0.5, 0.5) * fp;
+    let cells = round(edges / period);
+    let local = edges - cells * period;
+    let area = (cells.y - cells.x) * w_full
+        + (granite_vein_antideriv(local.y) - granite_vein_antideriv(local.x));
+    return saturate(area / fp);
+}
+
 fn continuum_granite_macro(p: vec3f, ng: vec3f, gravity: vec3f, fp: f32,
                            seed: u32, mafic: f32, density: f32, weather: f32) -> ContinuumMacroState {
     let flow = gravity-ng*dot(gravity,ng);
@@ -162,8 +197,7 @@ fn continuum_granite_macro(p: vec3f, ng: vec3f, gravity: vec3f, fp: f32,
     // Aplite intrudes the igneous body before the joints. The exposed
     // margins are thin and discontinuous where later dressing removes them.
     let veins = dot(p,vec3f(.69,-.57,.45)) + .027*sin(dot(p,vec3f(3.1,4.7,-1.5))+f32(seed & 255u));
-    let v = abs(veins - 2.9*round(veins/2.9) - .27);
-    let vein = (1.-smoothstep(.002,.013+fp,v)) * smoothstep(-.65,.64,sin(dot(p,vec3f(.91,1.12,.42))));
+    let vein = granite_vein_filtered(veins, fp) * smoothstep(-.65,.64,sin(dot(p,vec3f(.91,1.12,.42))));
     let stain = max(a.runoff,b.runoff)*weather;
     let bank = max(a.bank,b.bank);
     let open = max(a.opening,b.opening);
@@ -323,8 +357,11 @@ fn granite_cut_surface(p: vec3f, ng: vec3f, gravity: vec3f, fp: MaterialFootprin
     let base = normalize(mix(ng,face.macro_normal_ws,macro_weight));
     let normal = basis*continuum_rnm(transpose(basis)*base,moments.normal_ts);
     let rough = clamp(moments.r_eff+macro_weight*(face.r_base-.69),.14,1.);
-    let coverage = t.pigment_phase.a*.14*continuum_band_gain(fp.width_m,190.,850.);
-    let flake = normalize(mix(base,normal,.72));
+    // The mip already averages mica coverage. Only the cleavage tilt fades.
+    let flake_gain = continuum_band_gain(fp.width_m, 190.0, 850.0);
+    let coverage = t.pigment_phase.a * 0.14;
+    let flake_resolved = normalize(mix(base, normal, 0.72));
+    let flake = normalize(mix(normal, flake_resolved, flake_gain));
     return GraniteSurface(color,normal,rough,flake,coverage,
         joint_scale*macro_weight*face.macro_height_m+t.slope_height_r4.z);
 }
@@ -334,15 +371,23 @@ fn continuum_granite_surface(p: vec3f, ng: vec3f, gravity: vec3f, fp: MaterialFo
     return granite_cut_surface(p,ng,gravity,fp,state,exposure,1.);
 }
 
-// Cosine-weighted response. Mixing projected responses accounts for the
-// different flake normal without adding energy on top of the host lobe.
+// Restrict the flake to the visible projected area in both directions.
+// Apply the host cosine only after mixing the two reciprocal BRDFs.
 fn continuum_granite_direct(s: GraniteSurface, v: vec3f, l: vec3f) -> vec3f {
+    let nv = dot(s.normal, v);
+    let nl = dot(s.normal, l);
+    if nv <= 0.0 || nl <= 0.0 { return vec3f(0.0); }
     let frame = transpose(continuum_surface_frame(s.normal));
-    let f0 = vec3f(.043);
-    let host = continuum_fast_far_brdf(frame*v,frame*l,s.albedo,s.roughness,f0)*max(0.,dot(s.normal,l));
-    if s.coverage == 0. { return host; }
+    let f0 = vec3f(0.043);
+    let f_host = continuum_fast_far_brdf(frame * v, frame * l, s.albedo, s.roughness, f0);
+    if s.coverage <= 0.0 { return f_host * nl; }
     let flake = transpose(continuum_surface_frame(s.flake_normal));
-    let light = flake*l;
-    let r = continuum_smooth_ggx_lobe(flake*v,light,.25,f0)*max(0.,light.z);
-    return mix(host,r,s.coverage);
+    let vf = flake * v;
+    let lf = flake * l;
+    var f_flake = vec3f(0.0);
+    if vf.z > 0.0 && lf.z > 0.0 {
+        let w_proj = min(1.0, vf.z / nv) * min(1.0, lf.z / nl);
+        f_flake = continuum_smooth_ggx_kc(vf, lf, 0.25, f0) * w_proj;
+    }
+    return mix(f_host, f_flake, s.coverage) * nl;
 }
