@@ -104,6 +104,15 @@
       "subtitle": "100% image-free skin + stubble (6.2/10)",
       "file": "frames/human_m08_unified_continuum.webp",
       "source": "out/astra_ultra_cook_6/m08_unified_hero/renders/m08_human_fair_studio.webp"
+    },
+    {
+      "id": "m09",
+      "date": "2026-12-27",
+      "sprint": "S7 Wave 3 Astra Ultra + M09 Unified Hero",
+      "title": "M09: HAIR V3 + OPUS FIXES",
+      "subtitle": "19.8ms p50 | Opus 6.4/10 (7.0 macro)",
+      "file": "frames/human_m09_unified_v3.webp",
+      "source": "out/astra_ultra_wave3/m09_unified_hero/renders/m09_human_fair_studio.webp"
     }
   ],
   "orc": [
@@ -169,6 +178,15 @@
       "subtitle": "100% procedural hide + 16.3ms (6.9/10)",
       "file": "frames/orc_m07_weta_continuum.webp",
       "source": "out/astra_ultra_cook_6/m08_unified_hero/renders/m08_orc_weta_studio.webp"
+    },
+    {
+      "id": "m08",
+      "date": "2026-12-27",
+      "sprint": "S7 Wave 3 Astra Ultra + M09 Unified Hero",
+      "title": "M08: WETA ORC (0 SHARD)",
+      "subtitle": "13.3ms p50 | Opus 7.1/10 | weathered",
+      "file": "frames/orc_m08_weta_clean.webp",
+      "source": "out/astra_ultra_wave3/m09_unified_hero/renders/m09_orc_weta_studio.webp"
     }
   ],
   "recorded_at_git_head": "74f75b4b"

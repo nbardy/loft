@@ -1,0 +1,1998 @@
+{
+  "lane": 15,
+  "milestone": "M09",
+  "scope": "CPU replay and offline validation",
+  "ok": true,
+  "gpu_rendered": false,
+  "visual_score": null,
+  "sources_sha256": {
+    "m09_shared.wgsl": "83fc1bcd8b9b9cde27efe341d743ec80aa3a138e105e537f963487d4c475a36b",
+    "m09_rig.wgsl": "144059425dbd6ac9595ef14ff08e0e2d4ae113ece73198db431d41ec158925cf",
+    "m09_face.wgsl": "172bc43c11bb37169d866417eba094315a20736cda5f3edbedb9d17c5592ca06",
+    "m09_post.wgsl": "50bf9236ba57e6afdb442c0f9409642dda68270a6599b82da1c6a6b7d6c02de7",
+    "m09_orc_weta.loft": "15a6097fe5179228502293ff0dd348dd293a066e7eb0de60aed3e1c53cfe3ea8",
+    "m09_human_fair_bald.loft": "ad8d16f9736e01429b69f460305340b6cc72ed2fb4ec1e09916e3d7582661149",
+    "m09_human_dark_bald.loft": "599658297954d1d27a2309151e4c46106e958ab6c1cac630ab4988106540b4f1",
+    "m09_human_aged_bald.loft": "41821cc0979de322d986becd3e2e9615ccc9b9e6b2581ec654623a6baeb2e1b9"
+  },
+  "checks": {
+    "ok": true,
+    "wgsl_passed": 4,
+    "wgsl_total": 4,
+    "scenes_passed": 4,
+    "scenes_total": 4,
+    "wgsl": [
+      {
+        "abi_hash": "ac0ddac3e982cca82e4c6bffc948a32dbe72c44d5b1bad0ca03643e4af81794d",
+        "body_hash": "7fc75c434eb0dd895e62895c69cab3143ceafd9988e794c946ddd466ec49a73e",
+        "entry_points": [
+          "fs_cornea",
+          "fs_depth",
+          "fs_opaque",
+          "vs_cornea",
+          "vs_opaque",
+          "vs_rim_shadow",
+          "vs_shadow"
+        ],
+        "error": null,
+        "imports": [],
+        "ok": true,
+        "path": "m09_face.wgsl",
+        "required_features": []
+      },
+      {
+        "abi_hash": "738a6e9afff0c0c48da3b02fc726ae063db53099f12a4b782e8ca9ec15d57e98",
+        "body_hash": "16e911f12f816c5569008a1d45ba65cdebb61bcb21eea2ec632c7c88212a1a9a",
+        "entry_points": [
+          "expose",
+          "screen"
+        ],
+        "error": null,
+        "imports": [],
+        "ok": true,
+        "path": "m09_post.wgsl",
+        "required_features": []
+      },
+      {
+        "abi_hash": "bd6945330db9e4146c4cabd0e5872556e90acc7565929b8e3c10c46a0a009ccd",
+        "body_hash": "04a8fbeeb27effe27fc88480ec92add2a778b3c7722f0d814325e31721a1b345",
+        "entry_points": [
+          "drape_tusk",
+          "eyelid_cornea",
+          "morph",
+          "normals_strain",
+          "rigid_pose",
+          "tusk_edges"
+        ],
+        "error": null,
+        "imports": [],
+        "ok": true,
+        "path": "m09_rig.wgsl",
+        "required_features": []
+      },
+      {
+        "abi_hash": "c2e6e49ab17ec10c1f5db38cd6c043563e87bf06c6353286d97b2ff6689b4233",
+        "body_hash": "28c5d46dd528b88fd3cdaa897e0de3b95dbfdbb531647fe4ce8a279848f49b39",
+        "entry_points": [],
+        "error": null,
+        "imports": [],
+        "ok": true,
+        "path": "m09_shared.wgsl",
+        "required_features": []
+      }
+    ],
+    "scenes": {
+      "m09_orc_weta.loft": {
+        "ok": true,
+        "exit_code": 0,
+        "pass_count": 13,
+        "deterministic_passes": 13,
+        "actor_storage_buffers": 6,
+        "frame_rows": 277,
+        "relief_scale": 1.0,
+        "rest": "Rest_orc_hero.bin",
+        "checked_input_tables": 16,
+        "diagnostics": [],
+        "max_binding_mib": 34.0,
+        "max_storage_per_stage": 8,
+        "max_workgroup_shmem_bytes": 0,
+        "modules": 11,
+        "passes": [
+          {
+            "det": true,
+            "kind": "compute",
+            "label": "morph",
+            "shmem_bytes": 0,
+            "storage_buffers": 4,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "compute",
+            "label": "rigid_se3",
+            "shmem_bytes": 0,
+            "storage_buffers": 5,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "compute",
+            "label": "eyelid_cornea",
+            "shmem_bytes": 0,
+            "storage_buffers": 6,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "compute",
+            "label": "drape_tusk",
+            "shmem_bytes": 0,
+            "storage_buffers": 8,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "compute",
+            "label": "tusk_edges_first",
+            "shmem_bytes": 0,
+            "storage_buffers": 6,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "compute",
+            "label": "tusk_edges_second",
+            "shmem_bytes": 0,
+            "storage_buffers": 6,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "compute",
+            "label": "tusk_edges",
+            "shmem_bytes": 0,
+            "storage_buffers": 6,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "compute",
+            "label": "normals",
+            "shmem_bytes": 0,
+            "storage_buffers": 5,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "render",
+            "label": "key_shadow",
+            "shmem_bytes": 0,
+            "storage_buffers": 3,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "render",
+            "label": "rim_shadow",
+            "shmem_bytes": 0,
+            "storage_buffers": 3,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "render",
+            "label": "actor",
+            "shmem_bytes": 0,
+            "storage_buffers": 6,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "render",
+            "label": "cornea",
+            "shmem_bytes": 0,
+            "storage_buffers": 5,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "render",
+            "label": "expose",
+            "shmem_bytes": 0,
+            "storage_buffers": 1,
+            "trigger": "every_frame"
+          }
+        ],
+        "vram_tables_mib": 62.6
+      },
+      "m09_human_fair_bald.loft": {
+        "ok": true,
+        "exit_code": 0,
+        "pass_count": 13,
+        "deterministic_passes": 13,
+        "actor_storage_buffers": 6,
+        "frame_rows": 277,
+        "relief_scale": 0.34,
+        "rest": "Rest_human_fair.bin",
+        "checked_input_tables": 16,
+        "diagnostics": [],
+        "max_binding_mib": 34.0,
+        "max_storage_per_stage": 8,
+        "max_workgroup_shmem_bytes": 0,
+        "modules": 11,
+        "passes": [
+          {
+            "det": true,
+            "kind": "compute",
+            "label": "morph",
+            "shmem_bytes": 0,
+            "storage_buffers": 4,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "compute",
+            "label": "rigid_se3",
+            "shmem_bytes": 0,
+            "storage_buffers": 5,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "compute",
+            "label": "eyelid_cornea",
+            "shmem_bytes": 0,
+            "storage_buffers": 6,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "compute",
+            "label": "drape_tusk",
+            "shmem_bytes": 0,
+            "storage_buffers": 8,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "compute",
+            "label": "tusk_edges_first",
+            "shmem_bytes": 0,
+            "storage_buffers": 6,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "compute",
+            "label": "tusk_edges_second",
+            "shmem_bytes": 0,
+            "storage_buffers": 6,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "compute",
+            "label": "tusk_edges",
+            "shmem_bytes": 0,
+            "storage_buffers": 6,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "compute",
+            "label": "normals",
+            "shmem_bytes": 0,
+            "storage_buffers": 5,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "render",
+            "label": "key_shadow",
+            "shmem_bytes": 0,
+            "storage_buffers": 3,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "render",
+            "label": "rim_shadow",
+            "shmem_bytes": 0,
+            "storage_buffers": 3,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "render",
+            "label": "actor",
+            "shmem_bytes": 0,
+            "storage_buffers": 6,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "render",
+            "label": "cornea",
+            "shmem_bytes": 0,
+            "storage_buffers": 5,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "render",
+            "label": "expose",
+            "shmem_bytes": 0,
+            "storage_buffers": 1,
+            "trigger": "every_frame"
+          }
+        ],
+        "vram_tables_mib": 62.6
+      },
+      "m09_human_dark_bald.loft": {
+        "ok": true,
+        "exit_code": 0,
+        "pass_count": 13,
+        "deterministic_passes": 13,
+        "actor_storage_buffers": 6,
+        "frame_rows": 277,
+        "relief_scale": 0.34,
+        "rest": "Rest_human_dark.bin",
+        "checked_input_tables": 16,
+        "diagnostics": [],
+        "max_binding_mib": 34.0,
+        "max_storage_per_stage": 8,
+        "max_workgroup_shmem_bytes": 0,
+        "modules": 11,
+        "passes": [
+          {
+            "det": true,
+            "kind": "compute",
+            "label": "morph",
+            "shmem_bytes": 0,
+            "storage_buffers": 4,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "compute",
+            "label": "rigid_se3",
+            "shmem_bytes": 0,
+            "storage_buffers": 5,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "compute",
+            "label": "eyelid_cornea",
+            "shmem_bytes": 0,
+            "storage_buffers": 6,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "compute",
+            "label": "drape_tusk",
+            "shmem_bytes": 0,
+            "storage_buffers": 8,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "compute",
+            "label": "tusk_edges_first",
+            "shmem_bytes": 0,
+            "storage_buffers": 6,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "compute",
+            "label": "tusk_edges_second",
+            "shmem_bytes": 0,
+            "storage_buffers": 6,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "compute",
+            "label": "tusk_edges",
+            "shmem_bytes": 0,
+            "storage_buffers": 6,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "compute",
+            "label": "normals",
+            "shmem_bytes": 0,
+            "storage_buffers": 5,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "render",
+            "label": "key_shadow",
+            "shmem_bytes": 0,
+            "storage_buffers": 3,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "render",
+            "label": "rim_shadow",
+            "shmem_bytes": 0,
+            "storage_buffers": 3,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "render",
+            "label": "actor",
+            "shmem_bytes": 0,
+            "storage_buffers": 6,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "render",
+            "label": "cornea",
+            "shmem_bytes": 0,
+            "storage_buffers": 5,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "render",
+            "label": "expose",
+            "shmem_bytes": 0,
+            "storage_buffers": 1,
+            "trigger": "every_frame"
+          }
+        ],
+        "vram_tables_mib": 62.6
+      },
+      "m09_human_aged_bald.loft": {
+        "ok": true,
+        "exit_code": 0,
+        "pass_count": 13,
+        "deterministic_passes": 13,
+        "actor_storage_buffers": 6,
+        "frame_rows": 277,
+        "relief_scale": 0.68,
+        "rest": "Rest_human_aged.bin",
+        "checked_input_tables": 16,
+        "diagnostics": [],
+        "max_binding_mib": 34.0,
+        "max_storage_per_stage": 8,
+        "max_workgroup_shmem_bytes": 0,
+        "modules": 11,
+        "passes": [
+          {
+            "det": true,
+            "kind": "compute",
+            "label": "morph",
+            "shmem_bytes": 0,
+            "storage_buffers": 4,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "compute",
+            "label": "rigid_se3",
+            "shmem_bytes": 0,
+            "storage_buffers": 5,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "compute",
+            "label": "eyelid_cornea",
+            "shmem_bytes": 0,
+            "storage_buffers": 6,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "compute",
+            "label": "drape_tusk",
+            "shmem_bytes": 0,
+            "storage_buffers": 8,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "compute",
+            "label": "tusk_edges_first",
+            "shmem_bytes": 0,
+            "storage_buffers": 6,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "compute",
+            "label": "tusk_edges_second",
+            "shmem_bytes": 0,
+            "storage_buffers": 6,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "compute",
+            "label": "tusk_edges",
+            "shmem_bytes": 0,
+            "storage_buffers": 6,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "compute",
+            "label": "normals",
+            "shmem_bytes": 0,
+            "storage_buffers": 5,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "render",
+            "label": "key_shadow",
+            "shmem_bytes": 0,
+            "storage_buffers": 3,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "render",
+            "label": "rim_shadow",
+            "shmem_bytes": 0,
+            "storage_buffers": 3,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "render",
+            "label": "actor",
+            "shmem_bytes": 0,
+            "storage_buffers": 6,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "render",
+            "label": "cornea",
+            "shmem_bytes": 0,
+            "storage_buffers": 5,
+            "trigger": "every_frame"
+          },
+          {
+            "det": true,
+            "kind": "render",
+            "label": "expose",
+            "shmem_bytes": 0,
+            "storage_buffers": 1,
+            "trigger": "every_frame"
+          }
+        ],
+        "vram_tables_mib": 62.6
+      }
+    }
+  },
+  "actor": {
+    "method": "loft build --json - (Naga IR, each reachable function counted once, loops unexpanded)",
+    "m08": {
+      "module_id": "actor",
+      "wgsl_lines": 1942,
+      "alu_ops": 2217,
+      "transcendentals": 81,
+      "storage_loads": 30,
+      "storage_stores": 0,
+      "texture_samples": 1,
+      "workgroup_bytes": 0,
+      "max_loop_depth": 3,
+      "branch_count": 58,
+      "call_sites": 235
+    },
+    "m09": {
+      "module_id": "actor",
+      "wgsl_lines": 1696,
+      "alu_ops": 1861,
+      "transcendentals": 65,
+      "storage_loads": 31,
+      "storage_stores": 0,
+      "texture_samples": 1,
+      "workgroup_bytes": 0,
+      "max_loop_depth": 2,
+      "branch_count": 66,
+      "call_sites": 160
+    },
+    "alu_ops_saved": 356,
+    "alu_reduction_pct": 16.058,
+    "shadow_comparisons_per_fragment": {
+      "m08": 18,
+      "m09_key": 8,
+      "m09_rim_when_needed": 4
+    },
+    "continuum_u32_loads": {
+      "skin_per_mip": [
+        24,
+        32,
+        32
+      ],
+      "max_trilinear": 64,
+      "eye_teeth_tongue": 0,
+      "m08_same_branch": true
+    },
+    "m08_reference": {
+      "profile": "profile_m08_human_v2_1024.json",
+      "p50_ms": 9.332625,
+      "adapter": "Apple M4 (Metal)",
+      "contended": true,
+      "frames": 45
+    },
+    "m09_p50_ms": null,
+    "target_ms": 5.5,
+    "gpu_measured": false
+  },
+  "orc": {
+    "gnm_triangle": 3595,
+    "opaque_draw_triangle": 3595,
+    "edge": [
+      4641,
+      4638
+    ],
+    "vertex_order": [
+      4641,
+      4638,
+      4659
+    ],
+    "drape_rows": [
+      787,
+      784,
+      805
+    ],
+    "source": "m08_orc_weta_studio.webp",
+    "proof": "orc_spike_fix_proof.webp",
+    "pixel_window_xyxy_exclusive": [
+      414,
+      659,
+      552,
+      787
+    ],
+    "pixel_grid": [
+      1024,
+      1024
+    ],
+    "metric_definitions": {
+      "lip_triangle": "Any corner in GNM upper_lip or lower_lip, including adjoining mouth sock faces",
+      "lip_spikes": "Distinct triangles with any edge above 2x precontact length or a nonpositive normal dot vs precontact",
+      "precontact": "Output of eyelid_cornea before drape_tusk",
+      "max_lip_triangle_stretch": "Peak of RMS edge length at final pose divided by triangle RMS edge length at rest",
+      "aspect_ratio": "Longest edge divided by shortest altitude, 3D",
+      "visible_pixels": "Nearest opaque triangle ID at native pixel centers in locked 1024 studio camera",
+      "stages": "Three rows per stage follow vertex_order. step_mm is the change from the preceding row of stages."
+    },
+    "e0_reference": {
+      "sha256": "d78787ebee75c18081834e919b399041c961c53d5adf2cef8de613c8851c2cf0",
+      "matches_manifest": true,
+      "max_error_mm": 4.264961199760036e-05,
+      "lower_lip_max_error_mm": 2.7906179215239586e-05
+    },
+    "before": {
+      "lip_triangle_count": 696,
+      "lip_spikes": 23,
+      "spike_triangles": [
+        3593,
+        3595,
+        3596,
+        5544,
+        5546,
+        9590,
+        9591,
+        9592,
+        9593,
+        11538,
+        11540,
+        11542,
+        11544,
+        21256,
+        21257,
+        21258,
+        23206,
+        23208,
+        23210,
+        27253,
+        27254,
+        29202,
+        29204
+      ],
+      "normal_reversals": 13,
+      "edges_over_2x_triangles": 20,
+      "max_lip_triangle_stretch": 5.6469025513614675,
+      "max_stretch_triangle": 3595,
+      "peak_edge_vs_precontact": 9.195844633209635,
+      "peak_edge_ids": [
+        4641,
+        4638
+      ],
+      "shortest_rest_seam_outlier": {
+        "edge_ids": [
+          11285,
+          10821
+        ],
+        "rest_mm": 0.11148204958264878,
+        "precontact_mm": 1.7836648756041797,
+        "final_mm": 1.7666323793731826,
+        "max_edge_vs_rest": 15.846787765266775
+      },
+      "aspect_ratio": 2.090133471057953,
+      "triangle_rms_scale_vs_rest": 5.6469025513614675,
+      "edge_length_mm": 22.28896953622568,
+      "edge_vs_precontact": 9.195844633209635,
+      "slot383_mm": [
+        [
+          0.0,
+          0.0,
+          -10.053768157958984
+        ],
+        [
+          0.0,
+          0.0,
+          -10.140237808227539
+        ],
+        [
+          0.0,
+          0.0,
+          -10.159225463867188
+        ]
+      ],
+      "displacement_vs_precontact_mm": [
+        [
+          7.958788871765137,
+          12.026023864746094,
+          7.617082595825195
+        ],
+        [
+          -8.226367235183716,
+          0.7483291625976562,
+          10.659379959106445
+        ],
+        [
+          1.806802749633789,
+          -0.6012153625488281,
+          1.2344932556152344
+        ]
+      ],
+      "displacement_vs_rest_mm": [
+        [
+          9.060863256454468,
+          -7.74383544921875,
+          -12.632884979248047
+        ],
+        [
+          -6.838076114654541,
+          -20.59976577758789,
+          -10.02450942993164
+        ],
+        [
+          4.050898551940918,
+          -23.350849151611328,
+          -18.962078094482422
+        ]
+      ],
+      "stages": {
+        "rest": {
+          "xyz_cm": [
+            [
+              1.9780694246292114,
+              23.24335479736328,
+              13.411958694458008
+            ],
+            [
+              1.7702497243881226,
+              23.276596069335938,
+              13.560782432556152
+            ],
+            [
+              1.9379096031188965,
+              23.268028259277344,
+              13.801278114318848
+            ]
+          ],
+          "step_mm": [
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "edge_length_mm": 2.5776445641740686,
+          "aspect_ratio": 2.0343323263883666
+        },
+        "raw": {
+          "xyz_cm": [
+            [
+              2.0882768630981445,
+              21.266368865966797,
+              11.386961936950684
+            ],
+            [
+              1.90907883644104,
+              21.141786575317383,
+              11.492393493652344
+            ],
+            [
+              2.1623191833496094,
+              20.993064880371094,
+              11.781620979309082
+            ]
+          ],
+          "step_mm": [
+            [
+              1.102074384689331,
+              -19.769859313964844,
+              -20.249967575073242
+            ],
+            [
+              1.3882911205291748,
+              -21.348094940185547,
+              -20.683889389038086
+            ],
+            [
+              2.244095802307129,
+              -22.7496337890625,
+              -20.196571350097656
+            ]
+          ],
+          "edge_length_mm": 2.4238088424995645,
+          "aspect_ratio": 2.363092768708073
+        },
+        "rigid": {
+          "xyz_cm": [
+            [
+              2.0882768630981445,
+              21.266368865966797,
+              11.386961936950684
+            ],
+            [
+              1.90907883644104,
+              21.141786575317383,
+              11.492393493652344
+            ],
+            [
+              2.1623191833496094,
+              20.993064880371094,
+              11.781620979309082
+            ]
+          ],
+          "step_mm": [
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "edge_length_mm": 2.4238088424995645,
+          "aspect_ratio": 2.363092768708073
+        },
+        "eye": {
+          "xyz_cm": [
+            [
+              2.0882768630981445,
+              21.266368865966797,
+              11.386961936950684
+            ],
+            [
+              1.90907883644104,
+              21.141786575317383,
+              11.492393493652344
+            ],
+            [
+              2.1623191833496094,
+              20.993064880371094,
+              11.781620979309082
+            ]
+          ],
+          "step_mm": [
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "edge_length_mm": 2.4238088424995645,
+          "aspect_ratio": 2.363092768708073
+        },
+        "drape": {
+          "xyz_cm": [
+            [
+              2.330068588256836,
+              22.48636817932129,
+              11.667192459106445
+            ],
+            [
+              1.3758033514022827,
+              21.440488815307617,
+              11.976971626281738
+            ],
+            [
+              2.152223587036133,
+              21.0618839263916,
+              11.815176963806152
+            ]
+          ],
+          "step_mm": [
+            [
+              2.417917251586914,
+              12.199993133544922,
+              2.802305221557617
+            ],
+            [
+              -5.332754850387573,
+              2.9870223999023438,
+              4.845781326293945
+            ],
+            [
+              -0.10095596313476562,
+              0.6881904602050781,
+              0.3355598449707031
+            ]
+          ],
+          "edge_length_mm": 14.492925580277218,
+          "aspect_ratio": 1.7346604513761532
+        },
+        "root_drape": {
+          "xyz_cm": [
+            [
+              2.330068588256836,
+              22.48636817932129,
+              11.667192459106445
+            ],
+            [
+              1.3758033514022827,
+              21.440488815307617,
+              11.976971626281738
+            ],
+            [
+              2.152223587036133,
+              21.0618839263916,
+              11.815176963806152
+            ]
+          ],
+          "step_mm": [
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "edge_length_mm": 14.492925580277218,
+          "aspect_ratio": 1.7346604513761532
+        },
+        "projected": {
+          "xyz_cm": [
+            [
+              2.330068588256836,
+              22.48636817932129,
+              11.667192459106445
+            ],
+            [
+              1.3758033514022827,
+              21.440488815307617,
+              11.976971626281738
+            ],
+            [
+              2.152223587036133,
+              21.0618839263916,
+              11.815176963806152
+            ]
+          ],
+          "step_mm": [
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "edge_length_mm": 14.492925580277218,
+          "aspect_ratio": 1.7346604513761532
+        },
+        "edge1": {
+          "xyz_cm": [
+            [
+              2.630849599838257,
+              22.56326675415039,
+              11.822443008422852
+            ],
+            [
+              1.1111125946044922,
+              21.343778610229492,
+              12.18454360961914
+            ],
+            [
+              2.3429994583129883,
+              20.93294334411621,
+              11.905070304870605
+            ]
+          ],
+          "step_mm": [
+            [
+              3.007810115814209,
+              0.7689857482910156,
+              1.5525054931640625
+            ],
+            [
+              -2.6469075679779053,
+              -0.96710205078125,
+              2.0757198333740234
+            ],
+            [
+              1.9077587127685547,
+              -1.2894058227539062,
+              0.8989334106445312
+            ]
+          ],
+          "edge_length_mm": 19.81885148949667,
+          "aspect_ratio": 1.7998234198039966
+        },
+        "edge2": {
+          "xyz_cm": [
+            [
+              2.8092732429504395,
+              22.48249626159668,
+              12.11251449584961
+            ],
+            [
+              1.0815067291259766,
+              21.232322692871094,
+              12.514999389648438
+            ],
+            [
+              2.3429994583129883,
+              20.93294334411621,
+              11.905070304870605
+            ]
+          ],
+          "step_mm": [
+            [
+              1.7842364311218262,
+              -0.8077049255371094,
+              2.900714874267578
+            ],
+            [
+              -0.29605865478515625,
+              -1.1145591735839844,
+              3.3045578002929688
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "edge_length_mm": 21.702776707070136,
+          "aspect_ratio": 2.0149660936805693
+        },
+        "final": {
+          "xyz_cm": [
+            [
+              2.884155750274658,
+              22.468971252441406,
+              12.148670196533203
+            ],
+            [
+              1.0864421129226685,
+              21.21661949157715,
+              12.558331489562988
+            ],
+            [
+              2.3429994583129883,
+              20.93294334411621,
+              11.905070304870605
+            ]
+          ],
+          "step_mm": [
+            [
+              0.7488250732421875,
+              -0.13525009155273438,
+              0.3615570068359375
+            ],
+            [
+              0.049353837966918945,
+              -0.15703201293945312,
+              0.4333209991455078
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "edge_length_mm": 22.28896953622568,
+          "aspect_ratio": 2.090133471057953
+        }
+      },
+      "visible_pixels": 1109,
+      "pixel_bounds_inclusive": [
+        460,
+        718,
+        517,
+        764
+      ],
+      "projected_xy": [
+        [
+          518.0238780754071,
+          717.4613806293398
+        ],
+        [
+          459.2107665879073,
+          757.0099712530302
+        ],
+        [
+          503.58014838572313,
+          764.9440227086786
+        ]
+      ],
+      "crossings": {
+        "dental_crossings": 0,
+        "teeth_exterior_crossings": 0,
+        "full_arch_crossings": 0,
+        "upper_teeth_faces": 1640,
+        "lower_teeth_faces": 1640,
+        "exterior_faces": 22636,
+        "tusk_faces": 351,
+        "tusk_exterior_crossings": 0,
+        "vertices": 12466,
+        "edges": 37285,
+        "target_mm": 0.5499999970197678,
+        "min_vertex_mm": 0.8124154584885035,
+        "min_midpoint_mm": 0.7411642782553851
+      }
+    },
+    "after": {
+      "lip_triangle_count": 696,
+      "lip_spikes": 0,
+      "spike_triangles": [],
+      "normal_reversals": 0,
+      "edges_over_2x_triangles": 0,
+      "max_lip_triangle_stretch": 1.9966187078185489,
+      "max_stretch_triangle": 21310,
+      "peak_edge_vs_precontact": 1.3217285762630904,
+      "peak_edge_ids": [
+        10748,
+        10745
+      ],
+      "shortest_rest_seam_outlier": {
+        "edge_ids": [
+          11285,
+          10821
+        ],
+        "rest_mm": 0.11148204958264878,
+        "precontact_mm": 1.7836648756041797,
+        "final_mm": 1.7666323793731826,
+        "max_edge_vs_rest": 15.846787765266775
+      },
+      "aspect_ratio": 2.111498344061784,
+      "triangle_rms_scale_vs_rest": 1.1593843119485074,
+      "edge_length_mm": 2.406448118203355,
+      "edge_vs_precontact": 0.9928374201827292,
+      "slot383_mm": [
+        [
+          0.0,
+          0.0,
+          -10.053768157958984
+        ],
+        [
+          0.0,
+          0.0,
+          -10.140237808227539
+        ],
+        [
+          0.0,
+          0.0,
+          -10.159225463867188
+        ]
+      ],
+      "displacement_vs_precontact_mm": [
+        [
+          0.0,
+          -1.6668510437011719,
+          0.0
+        ],
+        [
+          0.0,
+          -1.6327285766601562,
+          0.0
+        ],
+        [
+          -0.02284526824951172,
+          -0.7306671142578125,
+          0.07594108581542969
+        ]
+      ],
+      "displacement_vs_rest_mm": [
+        [
+          1.102074384689331,
+          -21.436710357666016,
+          -20.249967575073242
+        ],
+        [
+          1.3882911205291748,
+          -22.980823516845703,
+          -20.683889389038086
+        ],
+        [
+          2.221250534057617,
+          -23.480300903320312,
+          -20.120630264282227
+        ]
+      ],
+      "stages": {
+        "rest": {
+          "xyz_cm": [
+            [
+              1.9780694246292114,
+              23.24335479736328,
+              13.411958694458008
+            ],
+            [
+              1.7702497243881226,
+              23.276596069335938,
+              13.560782432556152
+            ],
+            [
+              1.9379096031188965,
+              23.268028259277344,
+              13.801278114318848
+            ]
+          ],
+          "step_mm": [
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "edge_length_mm": 2.5776445641740686,
+          "aspect_ratio": 2.0343323263883666
+        },
+        "raw": {
+          "xyz_cm": [
+            [
+              2.0882768630981445,
+              21.266368865966797,
+              11.386961936950684
+            ],
+            [
+              1.90907883644104,
+              21.141786575317383,
+              11.492393493652344
+            ],
+            [
+              2.1623191833496094,
+              20.993064880371094,
+              11.781620979309082
+            ]
+          ],
+          "step_mm": [
+            [
+              1.102074384689331,
+              -19.769859313964844,
+              -20.249967575073242
+            ],
+            [
+              1.3882911205291748,
+              -21.348094940185547,
+              -20.683889389038086
+            ],
+            [
+              2.244095802307129,
+              -22.7496337890625,
+              -20.196571350097656
+            ]
+          ],
+          "edge_length_mm": 2.4238088424995645,
+          "aspect_ratio": 2.363092768708073
+        },
+        "rigid": {
+          "xyz_cm": [
+            [
+              2.0882768630981445,
+              21.266368865966797,
+              11.386961936950684
+            ],
+            [
+              1.90907883644104,
+              21.141786575317383,
+              11.492393493652344
+            ],
+            [
+              2.1623191833496094,
+              20.993064880371094,
+              11.781620979309082
+            ]
+          ],
+          "step_mm": [
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "edge_length_mm": 2.4238088424995645,
+          "aspect_ratio": 2.363092768708073
+        },
+        "eye": {
+          "xyz_cm": [
+            [
+              2.0882768630981445,
+              21.266368865966797,
+              11.386961936950684
+            ],
+            [
+              1.90907883644104,
+              21.141786575317383,
+              11.492393493652344
+            ],
+            [
+              2.1623191833496094,
+              20.993064880371094,
+              11.781620979309082
+            ]
+          ],
+          "step_mm": [
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "edge_length_mm": 2.4238088424995645,
+          "aspect_ratio": 2.363092768708073
+        },
+        "drape": {
+          "xyz_cm": [
+            [
+              2.330068588256836,
+              22.48636817932129,
+              11.667192459106445
+            ],
+            [
+              1.3758033514022827,
+              21.440488815307617,
+              11.976971626281738
+            ],
+            [
+              2.152223587036133,
+              21.0618839263916,
+              11.815176963806152
+            ]
+          ],
+          "step_mm": [
+            [
+              2.417917251586914,
+              12.199993133544922,
+              2.802305221557617
+            ],
+            [
+              -5.332754850387573,
+              2.9870223999023438,
+              4.845781326293945
+            ],
+            [
+              -0.10095596313476562,
+              0.6881904602050781,
+              0.3355598449707031
+            ]
+          ],
+          "edge_length_mm": 14.492925580277218,
+          "aspect_ratio": 1.7346604513761532
+        },
+        "root_drape": {
+          "xyz_cm": [
+            [
+              2.0882768630981445,
+              21.09968376159668,
+              11.386961936950684
+            ],
+            [
+              1.90907883644104,
+              20.978513717651367,
+              11.492393493652344
+            ],
+            [
+              2.160034656524658,
+              20.919998168945312,
+              11.789215087890625
+            ]
+          ],
+          "step_mm": [
+            [
+              -2.417917251586914,
+              -13.866844177246094,
+              -2.802305221557617
+            ],
+            [
+              5.332754850387573,
+              -4.6197509765625,
+              -4.845781326293945
+            ],
+            [
+              0.0781106948852539,
+              -1.4188575744628906,
+              -0.25961875915527344
+            ]
+          ],
+          "edge_length_mm": 2.406448118203355,
+          "aspect_ratio": 2.111498344061784
+        },
+        "projected": {
+          "xyz_cm": [
+            [
+              2.0882768630981445,
+              21.09968376159668,
+              11.386961936950684
+            ],
+            [
+              1.90907883644104,
+              20.978513717651367,
+              11.492393493652344
+            ],
+            [
+              2.160034656524658,
+              20.919998168945312,
+              11.789215087890625
+            ]
+          ],
+          "step_mm": [
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "edge_length_mm": 2.406448118203355,
+          "aspect_ratio": 2.111498344061784
+        },
+        "edge1": {
+          "xyz_cm": [
+            [
+              2.0882768630981445,
+              21.09968376159668,
+              11.386961936950684
+            ],
+            [
+              1.90907883644104,
+              20.978513717651367,
+              11.492393493652344
+            ],
+            [
+              2.160034656524658,
+              20.919998168945312,
+              11.789215087890625
+            ]
+          ],
+          "step_mm": [
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "edge_length_mm": 2.406448118203355,
+          "aspect_ratio": 2.111498344061784
+        },
+        "edge2": {
+          "xyz_cm": [
+            [
+              2.0882768630981445,
+              21.09968376159668,
+              11.386961936950684
+            ],
+            [
+              1.90907883644104,
+              20.978513717651367,
+              11.492393493652344
+            ],
+            [
+              2.160034656524658,
+              20.919998168945312,
+              11.789215087890625
+            ]
+          ],
+          "step_mm": [
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "edge_length_mm": 2.406448118203355,
+          "aspect_ratio": 2.111498344061784
+        },
+        "final": {
+          "xyz_cm": [
+            [
+              2.0882768630981445,
+              21.09968376159668,
+              11.386961936950684
+            ],
+            [
+              1.90907883644104,
+              20.978513717651367,
+              11.492393493652344
+            ],
+            [
+              2.160034656524658,
+              20.919998168945312,
+              11.789215087890625
+            ]
+          ],
+          "step_mm": [
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "edge_length_mm": 2.406448118203355,
+          "aspect_ratio": 2.111498344061784
+        }
+      },
+      "visible_pixels": 19,
+      "pixel_bounds_inclusive": [
+        494,
+        758,
+        499,
+        763
+      ],
+      "projected_xy": [
+        [
+          500.4210339056562,
+          757.4852265029813
+        ],
+        [
+          494.04266708129586,
+          761.5039733070541
+        ],
+        [
+          499.02611200598903,
+          764.7237169153967
+        ]
+      ],
+      "crossings": {
+        "dental_crossings": 0,
+        "teeth_exterior_crossings": 0,
+        "full_arch_crossings": 0,
+        "upper_teeth_faces": 1640,
+        "lower_teeth_faces": 1640,
+        "exterior_faces": 22636,
+        "tusk_faces": 351,
+        "tusk_exterior_crossings": 0,
+        "vertices": 12466,
+        "edges": 37285,
+        "target_mm": 0.5499999970197678,
+        "min_vertex_mm": 0.7899478085865763,
+        "min_midpoint_mm": 0.7499990394592837
+      }
+    },
+    "correction_mm": [
+      [
+        -7.958788871765137,
+        -13.692874908447266,
+        -7.617082595825195
+      ],
+      [
+        8.226367235183716,
+        -2.3810577392578125,
+        -10.659379959106445
+      ],
+      [
+        -1.8296480178833008,
+        -0.12945175170898438,
+        -1.1585521697998047
+      ]
+    ],
+    "continuous_clearance": {
+      "skin_triangles": 24820,
+      "required_mm": 0.5499999970197678,
+      "sides": [
+        {
+          "subdivision_depth": 0,
+          "certified_lower_bound_mm": 0.8304912456123859
+        },
+        {
+          "subdivision_depth": 1,
+          "certified_lower_bound_mm": 0.57484814351902
+        }
+      ]
+    }
+  },
+  "aged": {
+    "identity": "human_fair",
+    "seed": 2107,
+    "pca_modes": 253,
+    "pca_reconstruction_exact": true,
+    "rest_file": "Rest_human_aged.bin",
+    "sha256": "420398fab9feca9a761e7d6170787d658e0ab3ebf8fe9260744a5c75f13dee86",
+    "bytes": 855408,
+    "non_skin_changes": 0,
+    "exterior_rms_mm": 1.039781211450475,
+    "peak_mm": 4.303931511169522,
+    "regional_mm": {
+      "nose_tip_xyz": [
+        0.00013777054846286774,
+        -2.662181854248047,
+        1.5658283233642578
+      ],
+      "ear_length_increase_y": 3.6820220947265625,
+      "brow_peak_descent": 2.234058380126953,
+      "live_central_upper_lid_mean_descent": 0.8989143371582031,
+      "submalar_peak_recession_z": 2.993173599243164,
+      "lip_peak_recession_z": 1.5114974975585938,
+      "nasolabial_core_mean_recession_z": 1.4495891437195896,
+      "jowl_peak_descent": 3.7514114379882812
+    },
+    "rest": {
+      "faces": 24820,
+      "reversed": 0,
+      "min_area_ratio": 0.7170280632227326,
+      "max_area_ratio": 1.3377028691813193
+    },
+    "smile": {
+      "faces": 24820,
+      "reversed": 0,
+      "min_area_ratio": 0.6763117479927317,
+      "max_area_ratio": 1.3060711782237184
+    },
+    "smile_intersections": {
+      "dental_crossings": 0,
+      "teeth_exterior_crossings": 0,
+      "full_arch_crossings": 0,
+      "upper_teeth_faces": 1640,
+      "lower_teeth_faces": 1640,
+      "exterior_faces": 22636
+    },
+    "proof": "aged_sculpt_proof.webp"
+  },
+  "frames": {
+    "orc_weta": {
+      "rows": 277,
+      "bytes": 4432,
+      "sha256": "be954c060836d78342ba2dbabeae74afbe0af5e87f4d6b90b15761e892cf1ade",
+      "relief_scale": 1.0,
+      "dental_visibility": {
+        "central_upper": {
+          "pixels": 1202,
+          "m08_mean": 0.80238276720047,
+          "m09_direct_mean": 0.6097463870100961,
+          "m09_ambient_mean": 0.7642472556071555
+        },
+        "central_lower": {
+          "pixels": 1224,
+          "m08_mean": 0.9787014126777649,
+          "m09_direct_mean": 0.4757685764741906,
+          "m09_ambient_mean": 0.8616255165698723
+        },
+        "upper_margin": {
+          "pixels": 234,
+          "m08_mean": 0.6069881319999695,
+          "m09_direct_mean": 0.2970630522849452,
+          "m09_ambient_mean": 0.5509214489032114
+        },
+        "buccal": {
+          "pixels": 808,
+          "m08_mean": 0.606840968132019,
+          "m09_direct_mean": 0.19172696075891388,
+          "m09_ambient_mean": 0.21831398426258555
+        }
+      }
+    },
+    "human_fair": {
+      "rows": 277,
+      "bytes": 4432,
+      "sha256": "95a3b7c1e2207dddd6698c6270a2087072b7f0720fdd34729ee7f39dcff95cfe",
+      "relief_scale": 0.34,
+      "dental_visibility": {
+        "central_upper": {
+          "pixels": 926,
+          "m08_mean": 0.9087151885032654,
+          "m09_direct_mean": 0.5783567828899233,
+          "m09_ambient_mean": 0.7633057215738163
+        },
+        "central_lower": {
+          "pixels": 380,
+          "m08_mean": 0.981066107749939,
+          "m09_direct_mean": 0.2549273578811351,
+          "m09_ambient_mean": 0.5291798604521869
+        },
+        "upper_margin": {
+          "pixels": 713,
+          "m08_mean": 0.7588974237442017,
+          "m09_direct_mean": 0.3431406550573887,
+          "m09_ambient_mean": 0.5725228822785312
+        },
+        "buccal": {
+          "pixels": 555,
+          "m08_mean": 0.6913834810256958,
+          "m09_direct_mean": 0.23749154281655743,
+          "m09_ambient_mean": 0.28970522663938164
+        }
+      },
+      "crossings": {
+        "dental_crossings": 0,
+        "teeth_exterior_crossings": 0,
+        "full_arch_crossings": 0,
+        "upper_teeth_faces": 1640,
+        "lower_teeth_faces": 1640,
+        "exterior_faces": 22636
+      }
+    },
+    "human_dark": {
+      "rows": 277,
+      "bytes": 4432,
+      "sha256": "bdeb40a69e7a5e952d3f13ad7f4357d4502588dd7256bed162f93b508f147564",
+      "relief_scale": 0.34,
+      "dental_visibility": {
+        "central_upper": {
+          "pixels": 843,
+          "m08_mean": 0.8768723011016846,
+          "m09_direct_mean": 0.5565371655747248,
+          "m09_ambient_mean": 0.7395418938585198
+        },
+        "central_lower": {
+          "pixels": 206,
+          "m08_mean": 0.9827002286911011,
+          "m09_direct_mean": 0.18783153649605128,
+          "m09_ambient_mean": 0.47556058434918874
+        },
+        "upper_margin": {
+          "pixels": 764,
+          "m08_mean": 0.7087573409080505,
+          "m09_direct_mean": 0.31669692432543056,
+          "m09_ambient_mean": 0.5458488418953614
+        },
+        "buccal": {
+          "pixels": 632,
+          "m08_mean": 0.6232987642288208,
+          "m09_direct_mean": 0.20195150856907834,
+          "m09_ambient_mean": 0.24967985806481086
+        }
+      },
+      "crossings": {
+        "dental_crossings": 0,
+        "teeth_exterior_crossings": 0,
+        "full_arch_crossings": 0,
+        "upper_teeth_faces": 1640,
+        "lower_teeth_faces": 1640,
+        "exterior_faces": 22636
+      }
+    },
+    "human_aged": {
+      "rows": 277,
+      "bytes": 4432,
+      "sha256": "c91415cbd29e2d2bb3945df2f7a0875522ef2532e171d0a873a898ebff304dfd",
+      "relief_scale": 0.68,
+      "dental_visibility": {
+        "central_upper": {
+          "pixels": 881,
+          "m08_mean": 0.9167784452438354,
+          "m09_direct_mean": 0.587341992155148,
+          "m09_ambient_mean": 0.7881489958722788
+        },
+        "central_lower": {
+          "pixels": 438,
+          "m08_mean": 0.981034517288208,
+          "m09_direct_mean": 0.2955162166411028,
+          "m09_ambient_mean": 0.5735906376618718
+        },
+        "upper_margin": {
+          "pixels": 728,
+          "m08_mean": 0.787226140499115,
+          "m09_direct_mean": 0.36268755444381545,
+          "m09_ambient_mean": 0.5932163764972734
+        },
+        "buccal": {
+          "pixels": 444,
+          "m08_mean": 0.7091103792190552,
+          "m09_direct_mean": 0.2268904624625519,
+          "m09_ambient_mean": 0.289601855919345
+        }
+      },
+      "crossings": {
+        "dental_crossings": 0,
+        "teeth_exterior_crossings": 0,
+        "full_arch_crossings": 0,
+        "upper_teeth_faces": 1640,
+        "lower_teeth_faces": 1640,
+        "exterior_faces": 22636
+      }
+    }
+  },
+  "dark_specular": {
+    "before": {
+      "rough": 0.3920499994027614,
+      "coat_rough": 0.3323166665399075,
+      "coat_weight": 0.1842333334469795,
+      "peak": 0.3405228183501703
+    },
+    "after": {
+      "rough": 0.4520499994027614,
+      "coat_rough": 0.3923166665399075,
+      "coat_weight": 0.1022333334469795,
+      "peak": 0.19279400801618812
+    },
+    "peak_ratio": 0.5661705989345243,
+    "fixture": "Unit irradiance, V=N=L, full velvet, oil prior .4, zero unresolved variance and local dirt"
+  },
+  "wrinkle_quadrature": {
+    "ok": true,
+    "reference": "128 periodic phases or 12x12 Gauss-Legendre, linear GGX luminance",
+    "profiles": 360,
+    "angles": 81,
+    "measurements": 29160,
+    "phase_widths_rad": [
+      [
+        6.283185307179586,
+        0.0
+      ],
+      [
+        1.8,
+        0.75
+      ],
+      [
+        3.9,
+        1.35
+      ]
+    ],
+    "samples_per_footprint": {
+      "q_le_0.18": [
+        16,
+        8,
+        12
+      ],
+      "q_gt_0.18": [
+        16,
+        8,
+        24
+      ]
+    },
+    "m09_rmse": 0.00020340038163757192,
+    "e0_corrected_rmse": 0.0003976594561238372,
+    "e0_uncorrected_rmse": 0.008611694475006948,
+    "e0_gaussian_rmse": 0.008258082536427564,
+    "q_0_339_m09_rmse": 0.0003993606392718998,
+    "q_0_339_e0_corrected_rmse": 0.0007739039779791052,
+    "m09_max_abs_error": 0.003651361584118329,
+    "limits": {
+      "probes": 36,
+      "max_mean_error": 1.6674146033901494e-06,
+      "max_mass_error": 4.563480615615845e-08
+    }
+  },
+  "inherited_lip_pigment_control": {
+    "dark_upper_luma": 0.033847832056327395,
+    "dark_lower_luma": 0.08451253882395665,
+    "dark_lower_to_upper_ratio": 2.496837572442344,
+    "lane3_photo_target": 2.4684,
+    "fair_lower_to_upper_ratio": 1.4195051927963052
+  }
+}
