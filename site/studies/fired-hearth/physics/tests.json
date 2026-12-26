@@ -1,0 +1,96 @@
+{
+  "rates": {
+    "24": [
+      {
+        "wake_s": 0.625,
+        "max_bone_error_m": 0.00228,
+        "max_speed_m_s": 15.366,
+        "chest_y_m": 0.15,
+        "final_speed_m_s": 0.063
+      },
+      {
+        "wake_s": 0.70833,
+        "max_bone_error_m": 0.00523,
+        "max_speed_m_s": 5.55,
+        "chest_y_m": 0.15,
+        "final_speed_m_s": 0.002
+      },
+      {
+        "wake_s": null,
+        "max_bone_error_m": 0.0,
+        "max_speed_m_s": 0.0,
+        "chest_y_m": 1.45,
+        "final_speed_m_s": 0.0
+      }
+    ],
+    "30": [
+      {
+        "wake_s": 0.6,
+        "max_bone_error_m": 0.02194,
+        "max_speed_m_s": 13.66,
+        "chest_y_m": 0.15,
+        "final_speed_m_s": 0.047
+      },
+      {
+        "wake_s": 0.73333,
+        "max_bone_error_m": 0.00354,
+        "max_speed_m_s": 5.565,
+        "chest_y_m": 0.15,
+        "final_speed_m_s": 0.002
+      },
+      {
+        "wake_s": null,
+        "max_bone_error_m": 0.0,
+        "max_speed_m_s": 0.0,
+        "chest_y_m": 1.45,
+        "final_speed_m_s": 0.0
+      }
+    ],
+    "60": [
+      {
+        "wake_s": 0.6,
+        "max_bone_error_m": 0.02249,
+        "max_speed_m_s": 16.05,
+        "chest_y_m": 0.15,
+        "final_speed_m_s": 0.0
+      },
+      {
+        "wake_s": 0.71667,
+        "max_bone_error_m": 0.00356,
+        "max_speed_m_s": 5.864,
+        "chest_y_m": 0.15,
+        "final_speed_m_s": 0.002
+      },
+      {
+        "wake_s": null,
+        "max_bone_error_m": 0.0,
+        "max_speed_m_s": 0.0,
+        "chest_y_m": 1.45,
+        "final_speed_m_s": 0.0
+      }
+    ]
+  },
+  "shifted": [
+    {
+      "wake_s": null,
+      "max_bone_error_m": 0.0,
+      "max_speed_m_s": 0.0,
+      "chest_y_m": 1.45,
+      "final_speed_m_s": 0.0
+    },
+    {
+      "wake_s": null,
+      "max_bone_error_m": 0.0,
+      "max_speed_m_s": 0.0,
+      "chest_y_m": 1.45,
+      "final_speed_m_s": 0.0
+    },
+    {
+      "wake_s": null,
+      "max_bone_error_m": 0.0,
+      "max_speed_m_s": 0.0,
+      "chest_y_m": 1.45,
+      "final_speed_m_s": 0.0
+    }
+  ]
+}

@@ -29,11 +29,11 @@ Loft is a **3D meta-engine**, an engine for writing engines. It’s a collection
 
 > **Slop line.** Everything below is mostly LLM-written, for other LLMs to read.
 
-[Showcase](#what-loft-renders-today) · [Face & Character Tools (Beta)](#face--character-tools-beta) · [Materials](#materials--ecosystem-importers) · [Quick start](#quick-start) · [Performance](#performance) · [Reference](#start-reading)
+**[Live Interactive WebGPU &amp; Visual Studies Portal &rarr;](https://nbardy.github.io/loft/)** · [Showcase](#what-loft-renders-today) · [Face & Character Tools (Beta)](#face--character-tools-beta) · [Materials](#materials--ecosystem-importers) · [Quick start](#quick-start) · [Performance](#performance) · [Reference](#start-reading)
 
-[![Serenity in orbit over a night-lit planet with volumetric drive plume and weathered metallic plating](design_docs/screen_studies/cinema/serenity-ultra.webp)](scenes/orbital_burn/README.md)
+[![Serenity in orbit over a night-lit planet with volumetric drive plume and weathered metallic plating](design_docs/screen_studies/cinema/serenity-ultra.webp)](https://nbardy.github.io/loft/)
 
-*Fitted Serenity airframe in orbit* · [Orbital Burn](scenes/orbital_burn/README.md) · [Close-up study](design_docs/screen_studies/serenity-closeups/index.html) · [Live WebGPU viewer](design_docs/screen_studies/serenity-loft.html)
+*Fitted Serenity airframe in orbit* · [Live Studies Portal](https://nbardy.github.io/loft/) · [Close-up Inspector](https://nbardy.github.io/loft/design_docs/screen_studies/serenity-closeups/index.html) · [Live 3D WebGPU Orbit](https://nbardy.github.io/loft/design_docs/screen_studies/serenity-orbit.html) · [18s Film + Pause-to-3D](https://nbardy.github.io/loft/design_docs/screen_studies/serenity-loft.html)
 
 | Mid-Field Hull & Copper Conduits | Stamped Hatches & Rolled Hinges |
 | --- | --- |
@@ -183,7 +183,7 @@ Move the light across the [obsidian samples](scenes/continuum_obsidian_sheet/mai
 
 [![Chipped blue enamel, drawn brass, glazed stoneware and creased leather under strip lights](design_docs/screen_studies/cinema/finish-lit.webp)](docs/PROCEDURAL_FINISHES.md)
 
-Open the [WebGPU study](design_docs/screen_studies/finish-study.html) locally. Select **Brass**, sweep **Light position**, then turn **Surface detail** down to zero. The long highlight stays while the draw marks disappear. [Write a fifth finish](docs/PROCEDURAL_FINISHES.md) or inspect the [four shader recipes](scenes/finish_study/recipes.wgsl).
+Open the **[live WebGPU Finish Relighter](https://nbardy.github.io/loft/design_docs/screen_studies/finish-study.html)** (or run [finish-study.html](design_docs/screen_studies/finish-study.html) locally). Select **Brass**, sweep **Light position**, then turn **Surface detail** down to zero. The long highlight stays while the draw marks disappear. [Write a fifth finish](docs/PROCEDURAL_FINISHES.md) or inspect the [four shader recipes](scenes/finish_study/recipes.wgsl).
 
 Loft also ships [OpenPBR](stdlib/materials/openpbr.loft), [hair, glints, woven cloth and spectral caustics](docs/SOTA_BSDF_MODULES.md). The [texture guide](docs/TEXTURE_CRAFT_GUIDE.md) covers procedural surfaces, filtering and baking.
 

@@ -1,0 +1,26 @@
+{
+  "debug": {
+    "RagdollNodes": "a2c2858533f65d8cdaceac4a17d2310abdcc77ec63727d991ea2ee4e231fc4e6",
+    "RagdollState": "b00ea724e8e4d9431eff5925ca6a171bcc00d4bc827f3762616114f55c5baf96",
+    "RagdollColliders": "2950a2c67369780e40a7d5ff1b077b0c3ae298bec9ccfc180867defd990becd2",
+    "RagdollContacts": "3b4f6d9a49b59b49319290d85418631091d7f3a939d6fecbcc10575b69466463"
+  },
+  "camera": {
+    "RagdollNodes": "a2c2858533f65d8cdaceac4a17d2310abdcc77ec63727d991ea2ee4e231fc4e6",
+    "RagdollState": "b00ea724e8e4d9431eff5925ca6a171bcc00d4bc827f3762616114f55c5baf96",
+    "RagdollColliders": "2950a2c67369780e40a7d5ff1b077b0c3ae298bec9ccfc180867defd990becd2",
+    "RagdollContacts": "3b4f6d9a49b59b49319290d85418631091d7f3a939d6fecbcc10575b69466463"
+  },
+  "recorded": {
+    "RagdollNodes": "a2c2858533f65d8cdaceac4a17d2310abdcc77ec63727d991ea2ee4e231fc4e6",
+    "RagdollState": "b00ea724e8e4d9431eff5925ca6a171bcc00d4bc827f3762616114f55c5baf96",
+    "RagdollColliders": "2950a2c67369780e40a7d5ff1b077b0c3ae298bec9ccfc180867defd990becd2",
+    "RagdollContacts": "3b4f6d9a49b59b49319290d85418631091d7f3a939d6fecbcc10575b69466463"
+  },
+  "matched": {
+    "RagdollNodes": true,
+    "RagdollState": true,
+    "RagdollColliders": true,
+    "RagdollContacts": true
+  }
+}

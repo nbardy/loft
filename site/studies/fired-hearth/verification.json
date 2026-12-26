@@ -1,0 +1,64 @@
+{
+  "tested_main": "7734cb3be30012cac9764bdbc69a44c19426c4f2",
+  "unchanged_local_files_at_fast_forward": 13,
+  "branches": {
+    "reviewed_at": "2026-12-21T07:39:33Z",
+    "reviewed_local": 416,
+    "reviewed_origin": 25,
+    "reviewed_tips_outside_snapshot": 0,
+    "historical_names_absent_at_review": [
+      "subagent-Helium-Bridge-Cinematographer-self-4079c3b7",
+      "subagent-Helium-Cinema-Look-Dev-Challenger-self-0961f434",
+      "subagent-Helium-Planet-Challenger-self-3618dd91"
+    ],
+    "records_including_earlier_versions": 447,
+    "origin_heads_rechecked": 25,
+    "checked_again_at": "2026-12-21T08:00:02+00:00",
+    "local_at_recheck": 416,
+    "main_at_recheck": "7734cb3be30012cac9764bdbc69a44c19426c4f2",
+    "subsequent_tips_outside_main": [
+      {
+        "branch": "feat/loft-v2-ir-rework",
+        "scope": "local",
+        "after_review": "bf363272738657c23c5ba8a1f11b79d21b87b2b7",
+        "reviewed": "db887301e6b1d127c21e09e392faf3acc6fa8a55",
+        "when": "2026-12-21T16:49:44+09:00"
+      },
+      {
+        "branch": "study/salt-marsh-maw",
+        "scope": "local",
+        "after_review": "48533ed13eabdf60a3afdd95e099c66dce0328b9",
+        "reviewed": "90e8d284e6c00d547c70f25c7ce3972f334fe1f6",
+        "when": "2026-12-21T16:54:04+09:00"
+      }
+    ]
+  },
+  "source_names_at_start": 430,
+  "original_commits_outside_main": 0,
+  "grammar_inputs": 1196,
+  "earley": "pass",
+  "llguidance": "pass",
+  "native_programs": 97,
+  "native_tests_passed": 352,
+  "native_skipped_by_default": 2,
+  "native_tests_failed": 0,
+  "archived_render_pairs": 18,
+  "frozen_bead_frames": 9,
+  "wasm": "pass",
+  "doc_tests": "pass",
+  "recorded_frames": 73,
+  "matched_tables": [
+    "RagdollNodes",
+    "RagdollState",
+    "RagdollColliders",
+    "RagdollContacts"
+  ],
+  "contact_rates_Hz": [
+    24,
+    30,
+    60
+  ],
+  "reference_sha256": "37ea3323373726caade46a9d9c64584700912e9f86ac18a4d8a0e9d47f85d199",
+  "timing": "Shared GPU. The timed sheet stopped on invalid timestamps. No exclusive benchmark or full baseline comparison. No new image approvals.",
+  "scope": "The earlier 18 archive pairs and 9 frozen bead checks ran on the integration leading into the final Metal guard. The full native suite ran with the guard. The three camera views in the notes and the motion tests are visual evidence from this review."
+}

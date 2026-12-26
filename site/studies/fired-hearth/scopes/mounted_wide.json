@@ -1,0 +1,61 @@
+{
+  "file": "wide.webp",
+  "ire_mean": 58.44,
+  "ire_p02": 6.18,
+  "ire_p05": 8.84,
+  "ire_p10": 11.52,
+  "ire_p50": 70.58,
+  "ire_p90": 87.72,
+  "ire_p99": 90.83,
+  "pct_crushed_lt2": 0.02,
+  "pct_crushed_lt3": 0.16,
+  "pct_shadow_2_18": 20.74,
+  "pct_mid_18_60": 19.53,
+  "pct_hi_60_95": 59.7,
+  "pct_clip_gt96": 0.0,
+  "pct_clip_hi_any": 0.158,
+  "channel_clip_hi_pct": {
+    "r": 0.158,
+    "g": 0.0,
+    "b": 0.0
+  },
+  "toe_rgb_ire": [
+    10.63,
+    5.53,
+    4.31
+  ],
+  "toe_chroma_spread_ire": 6.32,
+  "toe_drift_b_minus_r_ire": -6.32,
+  "hi_rgb_p98_ire": [
+    94.12,
+    90.2,
+    82.35
+  ],
+  "hi_drift_r_minus_b_ire": 11.77,
+  "split_tone_index": 2.72,
+  "warm_cluster_angle_deg": 142.97,
+  "copper_line_err_deg": 19.97,
+  "pct_outside_75_box": 0.0,
+  "pct_outside_100_gamut": 0.0,
+  "sat_mean": 0.392,
+  "sat_p90": 0.721,
+  "lab": {
+    "L_mean": 60.69,
+    "L_std": 30.1,
+    "a_mean": 6.24,
+    "a_std": 7.09,
+    "b_mean": 20.33,
+    "b_std": 14.31
+  },
+  "oklab": {
+    "L_mean": 0.6633,
+    "L_std": 0.2585,
+    "a_mean": 0.0188,
+    "a_std": 0.0184,
+    "b_mean": 0.0494,
+    "b_std": 0.032,
+    "chroma_p50": 0.0406,
+    "chroma_p95": 0.1111
+  },
+  "false_color_mode": "arri"
+}

@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Standing on a moving mountain · Fired Hearth</title>
+<style>
+:root{color-scheme:dark;--paper:#f1e7d7;--mat:#171614;--hair:#4c4338;--pale:#cdbfac;--glow:#f4b074;--dim:#afa18f}*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:24px}
+body{margin:0;background:var(--mat);color:var(--paper);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+header,main,footer{width:min(1344px,92vw);margin:auto}header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;padding:25px 0 20px;border-bottom:1px solid var(--hair);gap:12px}
+a{color:inherit;text-underline-offset:.23em;text-decoration-color:#a78463}a:hover{color:var(--glow)}nav{display:flex;gap:1.3em;font-size:14px}nav a{text-decoration:none}
+.eyebrow,small,.flag,.metric b,output{font:500 .74rem/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.1em;text-transform:uppercase}.eyebrow,.flag,small{color:var(--glow)}.eyebrow span{color:var(--dim)}
+h1,h2,h3{font:400 clamp(2.1rem,4.7vw,4.75rem)/1.03 Georgia,serif;letter-spacing:-.04em;margin:.2em 0 .3em}h2{font-size:clamp(2rem,3.4vw,3.4rem)}h3{font-size:1.65rem;letter-spacing:-.02em}
+p{margin:.5em 0;color:var(--pale);max-width:65ch}.intro,.heading{display:grid;grid-template-columns:1.35fr 1fr;align-items:end;gap:6%;margin-bottom:25px}.intro{margin-top:36px}.intro p{font-size:clamp(1rem,1.33vw,1.25rem)}
+section{padding:54px 0 20px;margin-top:25px;border-top:1px solid var(--hair)}figure{margin:0;background:transparent;min-width:0}figure a{display:block}img{width:100%;height:auto;display:block;background:#29241e}figcaption,.caption{color:var(--dim);line-height:1.5;font-size:14px;margin:.65rem 0 0}figcaption b{color:var(--paper);font-weight:550}figure a:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid var(--glow);outline-offset:4px}
+.feature img{max-height:clamp(360px,100svh - 346px,78svh);object-fit:contain;background:#100f0d}.caption,.bar,.tabs{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.caption{justify-content:space-between}.bar{margin:15px 0 6px}.tabs{margin:0 0 15px;gap:8px}
+button{background:transparent;border:1px solid #6b5e50;color:var(--paper);border-radius:3px;font:inherit;font-size:14px;cursor:pointer;padding:8px 14px;min-height:39px}button:hover{border-color:var(--glow)}button[aria-pressed=true],#play{background:var(--paper);color:#302319;border-color:var(--paper)}#play{min-width:80px}
+#play:hover{background:var(--glow)}input[type=range]{accent-color:var(--glow);flex:1;min-width:120px;height:34px;cursor:pointer}output{font-variant-numeric:tabular-nums}
+.columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.6vw;margin-top:22px}.thirds{grid-template-columns:repeat(3,1fr)}.triptych{display:grid;grid-template-columns:1fr 2fr;gap:1.4vw;align-items:center}.triptych figure+figure{margin-top:20px}.note{padding:19px 0 0}
+#player,#lightFrame{background:#100f0d;object-fit:contain;width:100%;height:auto;max-height:71vh}.readout{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--hair);margin-top:18px;gap:14px}.readout[hidden]{display:none}.metric{display:grid;gap:5px;font:1.7rem/1.1 Georgia,serif;padding:16px 0}.metric b{color:var(--dim)}.credit{font-size:13px;color:var(--dim)}
+#refPair img{aspect-ratio:2.4;object-fit:contain;background:#0e0d0b}.scale{margin-top:26px}.scale p{font-size:.97rem}
+footer{border-top:1px solid var(--hair);padding:28px 0 50px;margin-top:24px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:18px}
+@media(max-width:760px){.intro,.heading,.columns,.triptych,.thirds{grid-template-columns:1fr;gap:14px}.intro{margin-top:24px}.columns{gap:22px}.readout{grid-template-columns:1fr 1fr;gap:0}section{padding-top:30px}.bar{gap:6px}.bar input{width:100%;order:3;flex-basis:100%}.bar output{margin-left:auto}button{padding:7px 11px;font-size:13px}nav{gap:12px;flex-wrap:wrap;font-size:13px}h1{font-size:clamp(2.45rem,9vw,3.6rem)}.feature img{max-height:none}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+
+.heat{margin:28px 0 38px;padding:2.1vw;background:#201e1b;border:1px solid var(--hair)}
+.heat .panel{display:grid;grid-template-columns:1.65fr 1fr;gap:3.5%;align-items:center}
+.heat h3{font:normal clamp(1.45rem,2.5vw,2.55rem)/1.1 Georgia;margin:0 0 .65em}
+.heat .ruler{display:flex;justify-content:space-between;font:12px ui-monospace,monospace;letter-spacing:.065em;color:var(--dim);margin-top:10px}
+.heat .chart{position:relative;margin-left:43px}
+.heat .chart>span{position:absolute;left:-43px;font:12px ui-monospace,monospace;color:var(--dim);top:calc(var(--y)*(100% - 24px) - 7px)}
+.heat canvas{display:block;width:100%;height:auto;cursor:crosshair;touch-action:pan-x}
+.heat p{margin-bottom:17px}.heat input{width:100%;margin:0}
+.heat .bars{display:flex;justify-content:space-between;margin:1em 0 0}
+.heat .tabs{gap:6px}.heat .tabs button{font-size:13px;padding:6px 11px;min-height:34px}
+.heat .key{display:flex;gap:20px;flex-wrap:wrap;color:var(--pale);font-size:13px;padding:12px 0 0 43px}
+.heat .key span:before{content:'';display:inline-block;width:.85em;height:.85em;background:var(--chip);margin-right:6px}
+.heat #result{display:block;margin-bottom:.34em;color:var(--glow);font:normal 1.6rem/1.25 Georgia}
+.heat .caption{font-size:13px;border-top:1px solid var(--hair);padding-top:12px}
+#laneInfo{font-size:15px;min-height:4.7em}
+@media(max-width:920px){.heat{padding:18px 13px}.heat .panel{grid-template-columns:1fr;gap:25px}.heat .key{padding-left:0;gap:12px}.heat .chart{margin-left:35px}.heat .chart>span{left:-36px;font-size:10px}.heat .ruler{font-size:10px}.heat .tabs button{font-size:12px;padding:4px 8px}.heat h3{font-size:1.6rem}}
+#tension{margin:22px 0;padding:15px 0;border-block:1px solid var(--hair);display:flex;align-items:center;justify-content:space-between;gap:8px 20px;flex-wrap:wrap}#tension[hidden]{display:none}#tension .tabs,#tension .caption{margin:0}#tension .caption{column-gap:24px}
+
+#turnaround details{border-block:1px solid var(--hair);padding:.95em 0 1.15em}
+#turnaround summary{color:var(--glow);cursor:pointer}
+#turnaround .row{display:grid;align-items:center;grid-template-columns:13em minmax(0,1fr) 5.8em 5.8em;gap:10px;padding:5px 0;line-height:1.25;font-size:.91rem;font-variant-numeric:tabular-nums}
+#turnaround .row .line{height:13px;background:#272421;position:relative;display:flex;align-items:center}
+#turnaround .row .line i{position:absolute;height:8px;background:#bd936a}
+#turnaround .row .line u{position:absolute;height:13px;background:#9bd8c4;min-width:2px}
+#turnaround .row b{text-align:right;color:#dfb286;font-weight:500}
+#turnaround .row b:last-child{color:#9bd8c4}
+#turnaround .row em{display:flex;justify-content:space-between;font-size:.79rem;color:var(--pale);font-style:normal}
+#turnaround .row:hover{background:#241f1b}
+@media(max-width:630px){#turnaround .row{font-size:.76rem;gap:6px;grid-template-columns:8.1em minmax(0,1fr) 3.5em 3.5em;padding:6px 0}#turnaround .row em{font-size:.66rem}}
+#landing{margin:24px 0 44px}#landing .columns{gap:12px;margin:14px 0 8px}#landing .caption{display:flex;gap:1em;justify-content:space-between;line-height:1.5}#landing img{width:100%;height:auto;aspect-ratio:16/9}
+#landing .bar{margin:10px 0 14px}#rankPlay{background:var(--glow);color:#1a1715;min-width:76px}
+#landing .tabs{gap:8px}#landing p{max-width:93ch}#landing .tabs button{font-size:13px}
+#men{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:1.25rem}
+#men>div{border-top:2px solid var(--tone);padding:12px 0}
+#men b{font:500 .78rem/1.4 ui-monospace,monospace;color:var(--tone)}
+#men span{display:block;font:normal clamp(1.14rem,1.85vw,1.65rem)/1.2 Georgia;margin-top:.35em}
+#rankFrameNo{min-width:11em;text-align:right}
+@media(max-width:760px){#landing .columns{gap:16px}#landing .caption{font-size:13px}#men b{font-size:.7rem}#men>div{min-width:0}#men{gap:8px}#rankFrameNo{min-width:auto;font-size:10px}#landing .bar{gap:6px}#landing .bar button{min-width:32px;padding:7px 9px}#landing .tabs button{padding:6px 8px}}
+#cinemaMovie{position:relative;display:block}
+#xray{pointer-events:none;position:absolute;inset:0;width:100%;height:100%;z-index:3;background:none}
+#jointControls{display:flex;align-items:center;justify-content:space-between;gap:12px 20px;flex-wrap:wrap;margin-top:16px;border-top:1px solid var(--hair);padding:15px 0 7px}
+#jointControls p{margin:0;flex:1;min-width:min(380px,100%)}
+#jointControls button{flex:0 0 auto}#xrayNote{min-height:1.6em}
+</style></head>
+<body>
+<header id="top"><div class="eyebrow">Loft &nbsp; / &nbsp; Fired Hearth &nbsp; <span>21 Dec 2026</span></div>
+<nav aria-label="Study"><a href="#stance">Stance</a><a href="#motion">Motion</a><a href="#material">Materials</a><a href="#contact">Contact</a><a href="branches.html">Branches ↗</a></nav></header>
+<main>
+<div class="intro"><div><small>War rhino &nbsp; / &nbsp; camera study</small><h1>Standing on a<br>moving mountain</h1></div><p>Six metres up, the commander braces on two small footplates. Watch the knees bend as the front foot lands and the rein takes the load.</p></div>
+<figure class="feature"><a id="full" href="rider_01/hero.webp"><img id="hero" fetchpriority="high" alt="A lion commander stands high on the back of a white war rhino, reins in hand against golden dust" src="rider_01/hero.webp"></a><figcaption class="caption"><span id="heroText">The mounted study. Four figures provide scale.</span><a href="merged_hero.webp">Unmounted control · 1080p ↗</a></figcaption></figure>
+
+<section id="stance">
+<div class="heading"><div><small>01 &nbsp; / &nbsp; The gesture</small><h2>Where the weight goes</h2></div><p>One paw forward, the other trailing. Follow the diagonal from the shoulder through the wrist. The light behind the rope keeps that gesture readable from a distance.</p></div>
+<div class="columns" id="refPair">
+<figure><a href="reference.jpg"><img src="reference.jpg" alt="Stance reference with a figure leaning far against a taut rope in blowing sand"></a><figcaption><b>Supplied reference</b> &nbsp; The hand and the rope separate cleanly against the light.</figcaption></figure>
+<figure><a id="actionLink" href="rider_01/silhouette.webp"><img id="action" src="rider_01/silhouette.webp" alt="The rider in profile, braced against the two reins"></a><figcaption id="actionText"><b>The rider</b> &nbsp; Compare the shoulder, back knee and taut line.</figcaption></figure>
+</div>
+<div id="tension" hidden>
+<div class="tabs" id="comparePose" aria-label="Compare line tension"></div>
+<div class="caption"><span id="poseNote" aria-live="polite"></span><a href="load.json">Pose measurements ↗</a></div>
+</div>
+<div class="columns thirds" id="details"></div>
+</section>
+
+<section id="motion">
+<div class="heading"><div><small>02 &nbsp; / &nbsp; A single stride</small><h2>Hold on the landing</h2></div>
+<p id="motionIntro">Scrub one full cycle. The feet travel with the moving platform. The shoulder should keep pulling as the hips descend.</p></div>
+<div class="tabs" id="cameras" aria-label="Motion camera"></div>
+<img id="player" src="stride/00.webp" alt="Rendered stride frame">
+<div class="bar"><button id="play">Play</button><button id="previous" aria-label="Previous frame">←</button><button id="next" aria-label="Next frame">→</button><input id="scrub" aria-label="Stride frame" type="range" min="0" max="24" step="1" value="0"><output for="scrub" id="number">01 / 25</output></div>
+<div class="readout" id="meters" hidden><div class="metric"><b>Torso lean</b><span id="lean"></span></div><div class="metric"><b>Hip height</b><span id="hips"></span></div><div class="metric"><b>Bow tip travel</b><span id="flex"></span></div><div class="metric"><b>Root travel</b><span id="travel"></span></div></div>
+<div class="caption"><span id="frameInfo"></span><a id="download" href="stride.mp4">Open clip · AV1 ↗</a></div>
+<p class="credit" id="measureNote"></p>
+</section>
+<section id="material">
+<div class="heading"><div><small>03 &nbsp; / &nbsp; Surface checks</small><h2>Move the light</h2></div><p>Watch the eye, the curved horn and the neck folds as the light changes. With the rim switched off, the dark side shows how much of the shape comes from the edge light.</p></div>
+<div class="tabs" id="lights" aria-label="Lighting and surface detail"></div>
+<figure><a id="lightLink" href="key.webp"><img id="lightFrame" alt="Hide and harness under the selected diagnostic light" src="key.webp"></a><figcaption id="lightInfo"></figcaption></figure>
+<p class="credit">The bright sky hides a difference. In the profile just 9% of the picture falls in the midtones, compared with 55% of the supplied photograph. More of our camera sees open sky. Moving the sun doubles the brightness of the cheek but darkens the sleeve. The next test is a warm reflection from the deck. <a href="relight/measurements.json">Profile readings ↗</a></p>
+<div class="columns thirds scale"><article><h3>Hide</h3><p>Strain moves the fine surface, with drier patches on the shoulders and legs. Roughness ranges from 0.53 to 0.97. The largest neck folds still run too evenly in parallel.</p></article><article><h3>Gear</h3><p>The wool reads matte, and the cracked porcelain identifies the commander. Hardware needs more variation at the places where rope rubs wood. The eye also has a placed glint.</p></article><article><h3>Light transport</h3><p>The animal uses a custom specular response, shadow maps and screen-space ambient light. The rider uses separate material functions. The kit uses hand-tuned gloss. Test the bronze, horn and hide in one light sweep before adding more wear.</p></article></div>
+</section>
+<section id="contact">
+<div class="heading"><div><small>04 &nbsp; / &nbsp; Before the charge</small><h2>Scale needs a reaction</h2></div><p>The horn passes overhead. The foreleg clips the first man’s head and drives through his chest. It brushes the second man’s sword hand. Only the last soldier stays standing.</p></div>
+<article id="landing" hidden>
+<div class="columns">
+<figure><a href="rank_camera.mp4" id="cinemaMovie"><img id="cinemaFrame" alt="Three lion infantry at the rhino’s near foreleg under a low sun" width="512" height="288"><canvas id="xray" width="1536" height="864" aria-hidden="true"></canvas></a><figcaption><b>In the scene</b> &nbsp; Follow the red, ochre and indigo tunics. <a href="rank_camera.mp4">Open clip ↗</a></figcaption></figure>
+<figure><a href="first_rank.mp4" id="solverMovie"><img id="solverFrame" alt="A measured foreleg approaches an orange, a yellow and a teal practice dummy" width="832" height="468"></a><figcaption><b>Inside the solver</b> &nbsp; Four moving capsules drive the contact. <a href="first_rank.mp4">Open clip ↗</a></figcaption></figure>
+</div>
+<div class="bar"><button id="rankPlay">Play</button><button id="rankBack" aria-label="Previous contact frame">←</button><button id="rankNext" aria-label="Next contact frame">→</button><input type="range" id="rankTime" min="0" max="72" value="0" aria-label="Contact frame"><button id="rankRate" aria-label="Change contact replay speed">½×</button><output id="rankFrameNo" for="rankTime"></output></div>
+<div class="tabs" id="rankMarks" aria-label="Contact events"></div>
+<div id="jointControls">
+<button id="jointToggle" type="button" aria-pressed="false" aria-controls="xray">Show joints</button>
+<p class="credit" id="xrayNote">Overlay the recorded joints and the four collision shapes on the camera image. Inspect the hand at the second contact.</p>
+<a href="physics/first-touch.json">First touch data ↗</a>
+</div>
+<div id="men"><div style="--tone:#ef8d64"><b>1.25 m · Hit</b><span id="man0"></span></div><div style="--tone:#eeb85b"><b>2.00 m · Graze</b><span id="man1"></span></div><div style="--tone:#8dceb9"><b>2.90 m · Clear</b><span id="man2"></span></div></div>
+<p class="credit" id="measuredWake"></p>
+<p class="credit">Free means the solver controls the body. Posed means the soldier still stands in his starting stance. Heights are measured at the chest. Both cameras use the same recorded joints. One walking stride finishes at 1 second. The animal holds for two more seconds while the bodies settle. Moving the leg clear in a control run leaves all three standing.</p>
+<div class="caption"><a href="physics/touches.json">24, 30 and 60 Hz ↗</a><a href="physics/shot-tables.json">Camera and solver comparison ↗</a></div>
+</article>
+<div class="heat">
+<small>Geometry test &nbsp; / &nbsp; stationary soldier</small>
+<h3>Where does the animal reach him?</h3>
+<div class="panel">
+<div>
+<div class="chart">
+<span style="--y:0">3 m</span><span style="--y:.333">2 m</span><span style="--y:.667">1 m</span><span style="--y:1">0 m</span>
+<canvas id="surface" width="1028" height="484" aria-label="Contact by distance off centre, bottom to top, and by stride phase, left to right. Select a lane using the slider."></canvas>
+<div class="ruler"><span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span></div>
+</div>
+<div class="key"><span style="--chip:#40676d">Clear</span><span style="--chip:#f7be63">Radius only</span><span style="--chip:#d35e40">Centre inside</span></div>
+</div>
+<div>
+<div class="tabs" id="rankZ" aria-label="Distance along the course"></div>
+<div class="bars"><label for="lane">Off centre</label><output id="distance" for="lane"></output></div>
+<input type="range" min="0" max="120" step="1" value="50" id="lane">
+<div class="tabs" id="spots"><button data-lane="50">1.25 m</button><button data-lane="80">2.00 m</button><button data-lane="116">2.90 m</button></div>
+<div aria-live="polite"><strong id="result"></strong><p id="laneInfo"></p></div>
+</div></div>
+<div class="caption"><span id="studyCap"></span><a href="rank_report.json" id="evidence">Measurements ↗</a></div>
+<p class="credit">Each column samples the real animal field against nine points on one standard upright ragdoll. Feet, sword, shield and clothing are outside this test. The soldier stays fixed, so only the first overlap predicts when a fall might start. Distances near a surface are approximate.</p>
+</div>
+<div class="triptych">
+<figure><a href="stormwall.webp"><img loading="lazy" src="stormwall.webp" alt="Earlier, stockier rhino study on a wooded plain"></a><figcaption><b>Stormwall v10</b> &nbsp; Better vegetation, strap edges and ground contact.</figcaption></figure>
+<div><figure><a href="merged_hero.webp"><img loading="lazy" src="integrated_v4.webp" alt="The bare platform, horns and four infantry on the new white rhino"></a><figcaption><b>Fired Hearth</b> &nbsp; Longer horns, a clearer eye and a more athletic stride. The four escorts keep pace with the animal.</figcaption></figure>
+<p class="note">The separate Stormwall clash runs 3,040 soldiers, 604 close fighters and ten ragdolls. The mounted portrait still uses four escorts for scale. The three-body study tests what happens at one foreleg. The next step is to brace, drop a shield and leave space for a survivor to turn.</p></div>
+</div>
+<div class="columns"><figure><a href="lion_ranks.webp"><img loading="lazy" src="lion_ranks.webp" alt="Lion infantry roles in a lineup"></a><figcaption><b>Fired Hearth ranks</b> &nbsp; Equipment and posture can help the front rank read at a distance.</figcaption></figure>
+<figure><a href="war_beasts.webp"><img loading="lazy" src="war_beasts.webp" alt="War beasts and artillery lineup"></a><figcaption><b>Beasts and artillery</b> &nbsp; These are separate studies. Keep the first contact on one animal.</figcaption></figure></div>
+</section>
+<section id="takeaway">
+<div class="heading"><div><small>05 &nbsp; / &nbsp; What the shot needs</small><h2>Make the pull matter</h2></div><p>In profile, the lion looks as if he could fall if he let go. In the wide view the animal takes exactly the same step with a loose line. Start the next pass there.</p></div>
+<div class="columns thirds scale">
+<article><h3>Change the next step</h3><p>Hold the camera. Play two strides twice, first with slack reins and then with the left hand pulling. Look for the head to turn and the next supporting foot to land to one side. Keep both of the rider’s feet on the deck.</p></article>
+<article><h3>Let one man recover</h3><p>The chest hit registered about 69 N·s. The hand contact registered about 1 N·s. Both figures go limp. Give the second man a chance to take a step. Let the third man react to what he just saw.</p></article>
+<article><h3>Stay on the ground</h3><p>Follow the first shield after it leaves the arm. Keep its owner visible through the dust. Bring in a second rank only after someone could follow all three men through the landing.</p></article>
+</div></section>
+<section id="turnaround">
+<div class="heading"><div><small>06 &nbsp; / &nbsp; Review time</small><h2>See the shot earlier</h2></div>
+<p>Across 16 completed GPU jobs the median wait was 22 minutes 44 seconds. The median slot lasted 22 seconds. The new review command captures the wide, pull, release and both landing views together. That would have exposed the overlapping hands and stray trumpet sooner.</p></div>
+<details><summary>When each job entered the queue and ran</summary>
+<p class="credit">Each bar starts when the job was submitted. Tan shows time in the queue. Green marks the reserved GPU slot, including startup. Several jobs waited at once while work on the branch and solver continued.</p>
+<div class="row"><span>Study · UTC</span><em><span>04:30</span><span>07:05</span></em><b>Wait</b><b>Held</b></div>
+<div class="row"><span>Solver control</span><div class="line" title="Submitted 04:32:21 UTC"><i style="left:1.5161%;width:13.7634%"></i><u style="left:15.2796%;width:0.2151%"></u></div><b>21:20</b><b>0:20</b></div><div class="row"><span>First mounted view</span><div class="line" title="Submitted 04:39:44 UTC"><i style="left:6.2796%;width:10.8817%"></i><u style="left:17.1613%;width:1.9247%"></u></div><b>16:52</b><b>2:59</b></div><div class="row"><span>Arm and rein</span><div class="line" title="Submitted 05:03:13 UTC"><i style="left:21.4301%;width:18.9785%"></i><u style="left:40.4086%;width:0.2151%"></u></div><b>29:25</b><b>0:20</b></div><div class="row"><span>Clearance map</span><div class="line" title="Submitted 05:22:58 UTC"><i style="left:34.1720%;width:6.4624%"></i><u style="left:40.6344%;width:0.0860%"></u></div><b>10:01</b><b>0:08</b></div><div class="row"><span>First stride</span><div class="line" title="Submitted 05:26:06 UTC"><i style="left:36.1935%;width:6.1720%"></i><u style="left:42.3656%;width:0.1613%"></u></div><b>9:34</b><b>0:15</b></div><div class="row"><span>Camera sheets</span><div class="line" title="Submitted 05:31:08 UTC"><i style="left:39.4409%;width:9.1505%"></i><u style="left:48.5914%;width:0.2581%"></u></div><b>14:11</b><b>0:24</b></div><div class="row"><span>Camera angles</span><div class="line" title="Submitted 05:34:23 UTC"><i style="left:41.5376%;width:9.3763%"></i><u style="left:50.9140%;width:0.2473%"></u></div><b>14:32</b><b>0:23</b></div><div class="row"><span>Stride pickups</span><div class="line" title="Submitted 05:37:02 UTC"><i style="left:43.2473%;width:8.2688%"></i><u style="left:51.5161%;width:0.6237%"></u></div><b>12:49</b><b>0:58</b></div><div class="row"><span>Contact at three rates</span><div class="line" title="Submitted 05:47:34 UTC"><i style="left:50.0430%;width:18.7634%"></i><u style="left:68.8065%;width:0.0968%"></u></div><b>29:05</b><b>0:09</b></div><div class="row"><span>Close and wide motion</span><div class="line" title="Submitted 05:52:11 UTC"><i style="left:53.0215%;width:19.0430%"></i><u style="left:72.0645%;width:0.4516%"></u></div><b>29:31</b><b>0:42</b></div><div class="row"><span>Selected stills</span><div class="line" title="Submitted 05:52:37 UTC"><i style="left:53.3011%;width:19.2258%"></i><u style="left:72.5269%;width:0.5699%"></u></div><b>29:48</b><b>0:53</b></div><div class="row"><span>Workspace tests</span><div class="line" title="Submitted 06:02:33 UTC"><i style="left:59.7097%;width:24.1935%"></i><u style="left:83.9032%;width:1.2366%"></u></div><b>37:30</b><b>1:55</b></div><div class="row"><span>Three defenders</span><div class="line" title="Submitted 06:05:59 UTC"><i style="left:61.9247%;width:15.5699%"></i><u style="left:77.4946%;width:0.4086%"></u></div><b>24:08</b><b>0:38</b></div><div class="row"><span>Light and stride</span><div class="line" title="Submitted 06:09:47 UTC"><i style="left:64.3763%;width:23.0645%"></i><u style="left:87.4409%;width:0.1398%"></u></div><b>35:45</b><b>0:13</b></div><div class="row"><span>Landing replay</span><div class="line" title="Submitted 06:22:29 UTC"><i style="left:72.5699%;width:18.9355%"></i><u style="left:91.5054%;width:0.2258%"></u></div><b>29:21</b><b>0:21</b></div><div class="row"><span>Archive checks</span><div class="line" title="Submitted 06:43:27 UTC"><i style="left:86.0968%;width:11.6559%"></i><u style="left:97.7527%;width:0.0968%"></u></div><b>18:04</b><b>0:09</b></div><p class="credit">Elapsed minutes and seconds through 07:05 UTC on 21 December. Finished jobs include failed attempts. Cancelled jobs are excluded. Narrow green marks have a two-pixel minimum. This measures the cost of getting feedback on a shared Mac. <a href="review-time.json">Scheduler data ↗</a></p></details>
+</section>
+</main>
+<footer><div class="eyebrow">Fired Hearth <span> · 7734cb3b</span></div><nav aria-label="Evidence"><a href="branches.html">Branch history</a><a href="verification.json">Checks</a><a href="rider_limits.json">Stance data</a><a href="ragdoll_twin.json">Solver control</a><a href="#top">Top ↑</a></nav></footer>
+<script src="selection.js"></script>
+<script src="contact-overlay.js"></script>
+<script src="impact.js"></script>
+<script src="fields.js"></script>
+<script>
+const $=id=>document.getElementById(id), cfg=window.selection
+function pair(img,link,file){$(img).src=file; $(link).href=file}
+pair('hero','full',cfg.wide); pair('action','actionLink',cfg.action)
+$('heroText').textContent=cfg.heroText
+$('actionText').textContent=cfg.actionText
+for(const [file,title,caption] of cfg.details){
+ const fig=document.createElement('figure'),a=document.createElement('a'),img=new Image(),cap=document.createElement('figcaption'),b=document.createElement('b')
+ a.href=img.src=file; img.loading='lazy';img.alt=title; a.append(img);b.textContent=title;cap.append(b,'  '+caption);fig.append(a,cap);$('details').append(fig)
+}
+function tabs(container,arr,show){
+ let buttons=[]
+ for(const row of arr){
+  const button=document.createElement('button')
+  button.textContent=row[0];buttons.push(button);$(container).append(button)
+  button.onclick=()=>{for(const b of buttons)b.setAttribute('aria-pressed',String(b===button));show(row)}
+ }
+ buttons[0].click()
+}
+if(cfg.gesture){
+ $('tension').hidden=false
+ const views=[['Full image',cfg.action,cfg.actionText],...cfg.gesture]
+ tabs('comparePose',views,([name,file,caption])=>{
+  pair('action','actionLink',file)
+  $('actionText').textContent=caption
+  $('action').alt='Standing lion in profile at the front foot plant, '+name.toLowerCase()
+  $('poseNote').textContent=name==='Full image'?'Choose Pull or Release to compare the same point in the stride.':'Same light, same planted feet, same path. Only the rider and gear respond.'
+ })
+}
+let current,index=0,clock,cache=[],playing=false
+const pad=n=>String(n).padStart(2,'0')
+function paint(n){
+ index=Math.max(0,Math.min(24,n));$('player').src=cache[index].src;$('scrub').value=index
+ $('number').textContent=pad(index+1)+' / 25  ·  '+Math.round(index*100/24)+'%'
+ const track=current[3]
+ $('meters').hidden=!track
+ if(track){
+  const f=track[index]
+  $('lean').textContent=f.lean.toFixed(1)+'°'
+  $('hips').textContent=f.height.toFixed(2)+' m'
+  $('flex').textContent=(f.tip*100).toFixed(1)+' cm'
+  $('travel').textContent=(index/24*1.94).toFixed(2)+' m'
+ }
+}
+function halt(){clearInterval(clock);playing=false;$('play').textContent=index===24?'Replay':'Play'}
+function toggle(){
+ if(playing){halt();return}
+ if(index===24)paint(0)
+ playing=true;$('play').textContent='Pause'
+ clock=setInterval(()=>{if(index===24){halt();return}if(cache[index+1].complete){paint(index+1);if(index===24)halt()}},1000/12)
+}
+tabs('cameras',cfg.cameras,row=>{
+ halt();current=row;cache=[]
+ for(let i=0;i<25;i++){const img=new Image();img.src=row[1]+'/'+pad(i)+'.webp';cache.push(img)}
+ $('download').href=row[1]+'.mp4';$('frameInfo').textContent=row[2];$('measureNote').textContent=row[3]?'Readouts come from the independent rig calculation. The 25 rendered frames play at 12 fps for inspection.':'25 rendered poses at 12 fps for inspection. The root advances 1.94 m across the shot.'
+ paint(index)
+})
+$('play').onclick=toggle
+$('scrub').oninput=()=>{paint(Number($('scrub').value));halt()}
+function step(n){paint(index+n);halt()}
+$('previous').onclick=()=>step(-1);$('next').onclick=()=>step(1)
+document.addEventListener('keydown',e=>{
+ if(e.target.tagName==='INPUT'||e.target.tagName==='BUTTON'||e.metaKey||e.altKey)return
+ const r=$('player').getBoundingClientRect()
+ if(r.bottom<0||r.top>innerHeight)return
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight'){step(e.key==='ArrowRight'?1:-1);e.preventDefault()}
+ if(e.key===' '){toggle();e.preventDefault()}
+})
+document.addEventListener('visibilitychange',()=>{if(document.hidden)halt()})
+tabs('lights',cfg.lights,([_,file,text])=>{pair('lightFrame','lightLink',file);$('lightInfo').textContent=text})
+if(cfg.cameras.length===1)$('motionIntro').textContent='The unmounted camera holds its angle through one 1.94 m stride. Watch where each foot settles as the shoulder passes over it.'
+
+if(cfg.rank){
+ const take=cfg.rank, node=$('landing'),strip=$('rankTime')
+ const files=['rank_camera/','physics/step_'],images=files.map(()=>[])
+ let n=0,rate=.5,timer=null
+ const marks=[['Start',0],['First contact',take.start[0]],['Glancing contact',take.start[1]],['Plant',19],['Aftermath',36],['Settle',72]]
+ function load(i){
+  files.forEach((file,c)=>{
+   if(!images[c][i]){const img=new Image();img.src=file+pad(i)+'.webp';images[c][i]=img}
+  })
+ }
+ const wire=$('xray').getContext('2d'),switcher=$('jointToggle'),callout=$('xrayNote'),intro=callout.textContent
+ const colors=['#ff9872','#ffd962','#81f6d6']
+ let joints=false
+ function overlay(i){
+  const d=window.sweep.projection[i],e=window.sweep.first.find(contact=>contact.frame===i)
+  wire.setTransform(3,0,0,3,0,0)
+  wire.clearRect(0,0,512,288)
+  if(!joints){callout.textContent=intro;return}
+  wire.lineJoin='round';wire.lineCap='round'
+  const line=(pts,col,width=1,loop=false)=>{
+   wire.beginPath();wire.moveTo(...pts[0])
+   for(const xy of pts.slice(1))wire.lineTo(...xy)
+   if(loop)wire.closePath()
+   wire.strokeStyle='rgba(14,12,11,.77)';wire.lineWidth=width+1.4;wire.stroke()
+   wire.strokeStyle=col;wire.lineWidth=width;wire.stroke()
+  }
+  const dot=(p,r,col,fill)=>{
+   wire.beginPath();wire.arc(p[0],p[1],r,0,2*Math.PI)
+   if(fill){wire.fillStyle=col;wire.fill();wire.strokeStyle='#190e0b';wire.lineWidth=.95;wire.stroke()}
+   else{wire.lineWidth=3.1;wire.strokeStyle='#2c1715';wire.stroke();wire.lineWidth=1.6;wire.strokeStyle=col;wire.stroke()}
+  }
+  for(const limb of d.leg){
+   line(limb.axis,'#e6ddf7',.86)
+   for(const ring of limb.rings)line(ring,'#e6ddf7',.78,true)
+  }
+  for(const [j,c] of colors.entries()){
+   const body=d.bones.slice(j*12,j*12+12)
+   for(const [a,b] of window.sweep.lines)line([body[a],body[b]],c,1.45)
+   for(const v of body)dot(v,2.1,c,true)
+  }
+  callout.textContent='The light rings are cross sections of the four moving capsules. The coloured bones show the joints, including the sword tip. The shield and cloth have no separate collision shapes.'
+  if(e){
+   const a=e.start,b=e.normalEnd
+   const angle=Math.atan2(b[1]-a[1],b[0]-a[0]),w=4.5
+   const tip=theta=>[b[0]-w*Math.cos(angle+theta),b[1]-w*Math.sin(angle+theta)]
+   dot(a,7.6,'#fff',false)
+   line([a,b],'#fff',1.6)
+   line([tip(-.53),b,tip(.53)],'#fff',1.6)
+   callout.textContent='First touch at '+e.seconds.toFixed(4)+' s on the '+e.joint+'. The arrow shows the reconstructed contact normal. The strongest impulse in this frame is '+e.peak_impulse.toFixed(2)+' N·s on the '+e.peak_joint+'.'
+  }
+ }
+ switcher.onclick=()=>{
+  joints=!joints;switcher.setAttribute('aria-pressed',String(joints))
+  switcher.textContent=joints?'Hide joints':'Show joints'
+  overlay(n)
+ }
+ function show(frame){
+  n=Math.max(0,Math.min(72,frame));strip.value=n
+  overlay(n)
+  for(let j=n;j<=Math.min(72,n+5);j++)load(j)
+  $('cinemaFrame').src=images[0][n].src;$('solverFrame').src=images[1][n].src
+  $('rankFrameNo').textContent=(n/24).toFixed(3)+' s  ·  frame '+pad(n)
+  for(const [j,a] of take.data[n].entries())$('man'+j).textContent=(a.awake?'Free':'Posed')+' · '+a.height.toFixed(2)+' m'
+  for(const btn of $('rankMarks').children)btn.setAttribute('aria-pressed',String(+btn.dataset.frame===n))
+ }
+ function stop(){clearInterval(timer);timer=null;$('rankPlay').textContent=n===72?'Replay':'Play'}
+ function jump(frame){show(frame);stop()}
+ function play(){
+  if(timer){stop();return}
+  halt()
+  if(n===72)show(0)
+  $('rankPlay').textContent='Pause'
+  timer=setInterval(()=>{if(n<72 && images.every(r=>r[n+1].naturalWidth>0))show(n+1);if(n===72)stop()},1000/(24*rate))
+ }
+ for(const [title,k] of marks){
+  const btn=document.createElement('button')
+  btn.textContent=title;btn.dataset.frame=k;btn.onclick=()=>jump(k);$('rankMarks').append(btn)
+ }
+ $('rankPlay').onclick=play;$('rankBack').onclick=()=>jump(n-1);$('rankNext').onclick=()=>jump(n+1)
+ $('rankRate').onclick=()=>{
+  rate=rate===.5?1:.5;$('rankRate').textContent=rate===1?'1×':'½×'
+  if(timer){stop();play()}
+ }
+ $('play').addEventListener('click',stop)
+ strip.oninput=()=>jump(+strip.value)
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()})
+ const when=i=>(take.start[i]/24).toFixed(3)+' s'
+ $('measuredWake').textContent='At 24 Hz, the first frame showing the new pose ends at '+when(0)+' for the first soldier and '+when(1)+' for the second. The first touch is on the head at 0.592 s. A stronger chest impact follows 33 ms later. The right hand of the second man catches at 0.708 s. The third stays upright.'
+ node.hidden=false;show(0)
+}
+const canvas=$('surface'),ct=canvas.getContext('2d'),base=document.createElement('canvas')
+base.width=1028;base.height=484
+const paintBase=base.getContext('2d')
+let trial
+function contactRow(xi){
+ const i=Math.max(0,Math.min(120,Math.round(xi))),row=trial.positions[i]
+ $('lane').value=i
+ $('distance').textContent=(i/40).toFixed(i%2===0?2:3)+' m'
+ for(const b of $('spots').children)b.setAttribute('aria-pressed',String(+b.dataset.lane===i))
+ const r=row.radius, c=row.centre, percent=t=>(100*t).toFixed(1)+'%'
+ const region=node=>node.endsWith(' A')||node.endsWith(' B')?node.slice(0,-2):node
+ $('result').textContent=['Clear at the sampled joints','Possible graze','Direct overlap'][row.grade]
+ $('laneInfo').textContent=row.grade===0?'All nine sampled joints remain outside throughout the stride.':('The '+region(r.first_node)+' reaches the edge of the animal at '+percent(r.first)+ ' of the stride. '+(row.grade===2?'The first joint centre crosses at '+percent(c.first)+'.':'No joint centre crosses the surface.'))
+ const y=(120-i)*4+2
+ ct.drawImage(base,0,0)
+ ct.beginPath();ct.moveTo(0,y);ct.lineTo(base.width,y);ct.lineWidth=2.3;ct.strokeStyle='#ffedd2';ct.stroke()
+ if(row.grade){
+  ct.beginPath();ct.arc(r.first*1024+2,y,9.6,0,Math.PI*2);ct.fillStyle='#171614';ct.fill();ct.lineWidth=4;ct.stroke()
+ }
+}
+function switchTest([label,idx,slug,desc]){
+ trial=window.impacts[idx]
+ $('studyCap').textContent=desc+' · 257 poses × 121 offsets'
+ $('evidence').href=slug+'_report.json'
+ const field=window.fields[idx],cells=document.createElement('canvas')
+ cells.width=257;cells.height=121;const g=cells.getContext('2d')
+ const cols=['#34555d','#f7be63','#d35e40']
+ for(let y=0;y<=120;y++)for(let x=0;x<=256;x++){
+  g.fillStyle=cols[+field[257*y+x]];g.fillRect(x,120-y,1,1)
+ }
+ paintBase.imageSmoothingEnabled=false;paintBase.drawImage(cells,0,0,1028,484)
+ paintBase.fillStyle='rgba(246,233,215,.35)'
+ for(let i=0;i<=4;i++)paintBase.fillRect(i*256+1,0,2,484)
+ for(let i=0;i<=6;i++)paintBase.fillRect(0,i*80+1,1028,2)
+ contactRow(+$('lane').value)
+}
+tabs('rankZ',[['First rank',0,'rank','Row at Z = 2.85 m'],['40 cm closer',1,'nearer','Row at Z = 2.45 m'],['Under the horn',2,'horn','Row at Z = 8 m']],switchTest)
+$('lane').oninput=e=>contactRow(+e.target.value)
+for(const b of $('spots').children)b.onclick=()=>contactRow(+b.dataset.lane)
+function choose(e){const rect=canvas.getBoundingClientRect();contactRow(120.5-(e.clientY-rect.top)*121/rect.height)}
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);choose(e)}
+canvas.onpointermove=e=>{if(e.buttons)choose(e)}
+</script>
+</body></html>

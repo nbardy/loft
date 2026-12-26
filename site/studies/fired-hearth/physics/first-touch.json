@@ -1,0 +1,60 @@
+{
+  "note": "Reconstructed first positive closing overlap on the stationary guards from the four exported capsule sweeps at ten substeps per frame. The arrow gives the direction, not the force magnitude. The peak is from the GPU contact table. Screen coordinates are in the 512 by 288 camera.",
+  "first": [
+    {
+      "frame": 15,
+      "substep": 2,
+      "seconds": 0.591667,
+      "node": 2,
+      "joint": "head",
+      "capsule": 0,
+      "overlap_mm": 5.43,
+      "closing": 5.36556541998431,
+      "impulse": 26.828,
+      "start": [
+        244.54,
+        113.4
+      ],
+      "normalEnd": [
+        225.59,
+        122.06
+      ],
+      "surface": [
+        248.61,
+        111.54
+      ],
+      "peak_joint": "chest",
+      "peak_impulse": 68.825,
+      "peak_seconds": 0.625
+    },
+    {
+      "frame": 17,
+      "substep": 10,
+      "seconds": 0.708333,
+      "node": 6,
+      "joint": "right hand",
+      "capsule": 1,
+      "overlap_mm": 3.57,
+      "closing": 0.6995574294629177,
+      "impulse": 1.049,
+      "start": [
+        272.19,
+        163.15
+      ],
+      "normalEnd": [
+        294.26,
+        165.64
+      ],
+      "surface": [
+        270.07,
+        162.91
+      ],
+      "peak_joint": "right hand",
+      "peak_impulse": 1.049,
+      "peak_seconds": 0.708333
+    },
+    {
+      "minimum_gap_m": 0.7553
+    }
+  ]
+}

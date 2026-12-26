@@ -1,0 +1,55 @@
+{
+  "rest_pose": {
+    "min_joint_slack_m": 0.0016,
+    "sword_m": 0.923,
+    "elbow_range_m": [
+      0.208,
+      0.709
+    ],
+    "knee_range_m": [
+      0.313,
+      0.909
+    ]
+  },
+  "shoved": {
+    "worst_bone_stretch": 0.001,
+    "worst_joint_overrun_m": 0.0001,
+    "top_speed_m_s": 5.26,
+    "deepest_below_ground_m": -0.0,
+    "final_speed_m_s": 0.003,
+    "final_head_height_m": 0.11,
+    "final_chest_height_m": 0.15
+  },
+  "struck_by_blade": {
+    "60 fps, phase 0.0": {
+      "woke_at_s": 0.933,
+      "hardest_kick_m_s": 7.42,
+      "final_chest_height_m": 0.15,
+      "final_speed_m_s": 0.0
+    },
+    "60 fps, phase 0.008": {
+      "woke_at_s": 0.941,
+      "hardest_kick_m_s": 6.52,
+      "final_chest_height_m": 0.15,
+      "final_speed_m_s": 0.037
+    },
+    "30 fps, phase 0.0": {
+      "woke_at_s": 0.933,
+      "hardest_kick_m_s": 7.42,
+      "final_chest_height_m": 0.15,
+      "final_speed_m_s": 0.0
+    },
+    "30 fps, phase 0.017": {
+      "woke_at_s": 0.95,
+      "hardest_kick_m_s": 5.33,
+      "final_chest_height_m": 0.15,
+      "final_speed_m_s": 0.0
+    },
+    "24 fps, phase 0.011": {
+      "woke_at_s": 0.969,
+      "hardest_kick_m_s": 4.86,
+      "final_chest_height_m": 0.15,
+      "final_speed_m_s": 0.0
+    }
+  }
+}

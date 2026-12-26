@@ -1,0 +1,169 @@
+{
+  "poses": 5005,
+  "stride_phase_inclusive": 1001,
+  "load": [
+    0,
+    0.25,
+    0.5,
+    0.75,
+    1
+  ],
+  "pins_metres": 1.26349,
+  "ranges": {
+    "front_flat_to_platform_edge_m": [
+      0.286514,
+      0.681622
+    ],
+    "front_knee_to_extension_m": [
+      0.116601,
+      0.198333
+    ],
+    "front_knee_interior_deg": [
+      110.462849,
+      127.026644
+    ],
+    "front_elbow_to_extension_m": [
+      0.03632,
+      0.148685
+    ],
+    "front_elbow_interior_deg": [
+      103.580605,
+      142.767308
+    ],
+    "pelvis_above_deck_m": [
+      0.97383,
+      1.06236
+    ],
+    "back_flat_to_platform_edge_m": [
+      0.328832,
+      0.81382
+    ],
+    "back_knee_to_extension_m": [
+      0.041033,
+      0.13302
+    ],
+    "back_knee_interior_deg": [
+      123.346888,
+      148.757716
+    ],
+    "back_elbow_to_extension_m": [
+      0.196355,
+      0.253105
+    ],
+    "back_elbow_interior_deg": [
+      78.864472,
+      91.618558
+    ]
+  },
+  "full_load": {
+    "lean_deg": [
+      32.25994,
+      45.9343
+    ],
+    "pelvis_height_m": [
+      0.97383,
+      1.06236
+    ],
+    "load": [
+      0.54,
+      1.0
+    ],
+    "lead_tip_displacement_m": [
+      0.02777,
+      0.22253
+    ],
+    "lead_line_m": [
+      2.49,
+      2.49
+    ],
+    "lead_error_mm": [
+      0.0,
+      0.0
+    ],
+    "lead_vertical_clearance_m": [
+      1.00718,
+      1.22753
+    ],
+    "lead_line_mid_drop_m": [
+      0.00184,
+      0.00522
+    ],
+    "lead_grip_y_m": [
+      1.56491,
+      1.66578
+    ],
+    "lead_shoulder_forward_m": [
+      -0.49864,
+      -0.37839
+    ],
+    "lead_knee_forward_m": [
+      0.4148,
+      0.44606
+    ],
+    "lead_shoulder_to_toe_m": [
+      0.84828,
+      0.96853
+    ],
+    "lead_ring_m": [
+      2.55753,
+      2.65602
+    ],
+    "lead_angle_deg": [
+      18.56543,
+      30.9795
+    ],
+    "lead_rope_pitch_deg": [
+      8.95368,
+      14.38139
+    ],
+    "rear_tip_displacement_m": [
+      0.0,
+      0.0
+    ],
+    "rear_line_m": [
+      2.075,
+      2.075
+    ],
+    "rear_error_mm": [
+      0.0,
+      4e-05
+    ],
+    "rear_vertical_clearance_m": [
+      0.47828,
+      0.53701
+    ],
+    "rear_line_mid_drop_m": [
+      0.35018,
+      0.47457
+    ],
+    "rear_grip_y_m": [
+      1.24748,
+      1.39501
+    ],
+    "rear_shoulder_forward_m": [
+      -0.36447,
+      -0.24746
+    ],
+    "rear_knee_forward_m": [
+      -0.1777,
+      -0.1156
+    ],
+    "rear_shoulder_to_toe_m": [
+      -0.29167,
+      -0.17466
+    ],
+    "rear_ring_m": [
+      1.56142,
+      1.59823
+    ],
+    "rear_angle_deg": [
+      26.93322,
+      33.58543
+    ],
+    "rear_rope_pitch_deg": [
+      19.22924,
+      26.19995
+    ]
+  },
+  "method": "Analytic deck and limb model. Lengths in metres, angles in degrees. Full load uses the live value 1 modulated by the stride."
+}

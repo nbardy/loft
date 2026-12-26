@@ -1,0 +1,681 @@
+{
+  "scene": "scenes/fired_hearth/standing_rider.loft",
+  "out_dir": "out/fired_hearth/rider_motion",
+  "steps": [
+    {
+      "tool": "render",
+      "id": "phase_00",
+      "args": {
+        "size": "960x432",
+        "t": 2.91,
+        "set": {
+          "camera_radius": 5.21,
+          "aim_y": 7.448,
+          "aim_z": -0.04,
+          "camera_height": 0.232,
+          "aim_x": 0.152,
+          "key_angle": -1.61,
+          "shadow_size": 768,
+          "print_strength": 0.86,
+          "print_exposure": 0.63
+        },
+        "live": {
+          "pose_t": 0.0,
+          "show_scale_infantry": 0,
+          "samples": 1,
+          "rein_load": 0.09,
+          "sand_haze": 1
+        },
+        "out": "00.webp"
+      }
+    },
+    {
+      "tool": "render",
+      "id": "phase_01",
+      "args": {
+        "size": "960x432",
+        "t": 2.91,
+        "set": {
+          "camera_radius": 5.21,
+          "aim_y": 7.448,
+          "aim_z": -0.04,
+          "camera_height": 0.232,
+          "aim_x": 0.152,
+          "key_angle": -1.61,
+          "shadow_size": 768,
+          "print_strength": 0.86,
+          "print_exposure": 0.63
+        },
+        "live": {
+          "pose_t": 0.0416667,
+          "show_scale_infantry": 0,
+          "samples": 1,
+          "rein_load": 0.1066395,
+          "sand_haze": 1
+        },
+        "out": "01.webp"
+      }
+    },
+    {
+      "tool": "render",
+      "id": "phase_02",
+      "args": {
+        "size": "960x432",
+        "t": 2.91,
+        "set": {
+          "camera_radius": 5.21,
+          "aim_y": 7.448,
+          "aim_z": -0.04,
+          "camera_height": 0.232,
+          "aim_x": 0.152,
+          "key_angle": -1.61,
+          "shadow_size": 768,
+          "print_strength": 0.86,
+          "print_exposure": 0.63
+        },
+        "live": {
+          "pose_t": 0.0833333,
+          "show_scale_infantry": 0,
+          "samples": 1,
+          "rein_load": 0.2167207,
+          "sand_haze": 1
+        },
+        "out": "02.webp"
+      }
+    },
+    {
+      "tool": "render",
+      "id": "phase_03",
+      "args": {
+        "size": "960x432",
+        "t": 2.91,
+        "set": {
+          "camera_radius": 5.21,
+          "aim_y": 7.448,
+          "aim_z": -0.04,
+          "camera_height": 0.232,
+          "aim_x": 0.152,
+          "key_angle": -1.61,
+          "shadow_size": 768,
+          "print_strength": 0.86,
+          "print_exposure": 0.63
+        },
+        "live": {
+          "pose_t": 0.125,
+          "show_scale_infantry": 0,
+          "samples": 1,
+          "rein_load": 0.3958299,
+          "sand_haze": 1
+        },
+        "out": "03.webp"
+      }
+    },
+    {
+      "tool": "render",
+      "id": "phase_04",
+      "args": {
+        "size": "960x432",
+        "t": 2.91,
+        "set": {
+          "camera_radius": 5.21,
+          "aim_y": 7.448,
+          "aim_z": -0.04,
+          "camera_height": 0.232,
+          "aim_x": 0.152,
+          "key_angle": -1.61,
+          "shadow_size": 768,
+          "print_strength": 0.86,
+          "print_exposure": 0.63
+        },
+        "live": {
+          "pose_t": 0.1666667,
+          "show_scale_infantry": 0,
+          "samples": 1,
+          "rein_load": 0.6038346,
+          "sand_haze": 1
+        },
+        "out": "04.webp"
+      }
+    },
+    {
+      "tool": "render",
+      "id": "phase_05",
+      "args": {
+        "size": "960x432",
+        "t": 2.91,
+        "set": {
+          "camera_radius": 5.21,
+          "aim_y": 7.448,
+          "aim_z": -0.04,
+          "camera_height": 0.232,
+          "aim_x": 0.152,
+          "key_angle": -1.61,
+          "shadow_size": 768,
+          "print_strength": 0.86,
+          "print_exposure": 0.63
+        },
+        "live": {
+          "pose_t": 0.2083333,
+          "show_scale_infantry": 0,
+          "samples": 1,
+          "rein_load": 0.8006023,
+          "sand_haze": 1
+        },
+        "out": "05.webp"
+      }
+    },
+    {
+      "tool": "render",
+      "id": "phase_06",
+      "args": {
+        "size": "960x432",
+        "t": 2.91,
+        "set": {
+          "camera_radius": 5.21,
+          "aim_y": 7.448,
+          "aim_z": -0.04,
+          "camera_height": 0.232,
+          "aim_x": 0.152,
+          "key_angle": -1.61,
+          "shadow_size": 768,
+          "print_strength": 0.86,
+          "print_exposure": 0.63
+        },
+        "live": {
+          "pose_t": 0.25,
+          "show_scale_infantry": 0,
+          "samples": 1,
+          "rein_load": 0.9460001,
+          "sand_haze": 1
+        },
+        "out": "06.webp"
+      }
+    },
+    {
+      "tool": "render",
+      "id": "phase_07",
+      "args": {
+        "size": "960x432",
+        "t": 2.91,
+        "set": {
+          "camera_radius": 5.21,
+          "aim_y": 7.448,
+          "aim_z": -0.04,
+          "camera_height": 0.232,
+          "aim_x": 0.152,
+          "key_angle": -1.61,
+          "shadow_size": 768,
+          "print_strength": 0.86,
+          "print_exposure": 0.63
+        },
+        "live": {
+          "pose_t": 0.2916667,
+          "show_scale_infantry": 0,
+          "samples": 1,
+          "rein_load": 1.0,
+          "sand_haze": 1
+        },
+        "out": "07.webp"
+      }
+    },
+    {
+      "tool": "render",
+      "id": "phase_08",
+      "args": {
+        "size": "960x432",
+        "t": 2.91,
+        "set": {
+          "camera_radius": 5.21,
+          "aim_y": 7.448,
+          "aim_z": -0.04,
+          "camera_height": 0.232,
+          "aim_x": 0.152,
+          "key_angle": -1.61,
+          "shadow_size": 768,
+          "print_strength": 0.86,
+          "print_exposure": 0.63
+        },
+        "live": {
+          "pose_t": 0.3333333,
+          "show_scale_infantry": 0,
+          "samples": 1,
+          "rein_load": 1.0,
+          "sand_haze": 1
+        },
+        "out": "08.webp"
+      }
+    },
+    {
+      "tool": "render",
+      "id": "phase_09",
+      "args": {
+        "size": "960x432",
+        "t": 2.91,
+        "set": {
+          "camera_radius": 5.21,
+          "aim_y": 7.448,
+          "aim_z": -0.04,
+          "camera_height": 0.232,
+          "aim_x": 0.152,
+          "key_angle": -1.61,
+          "shadow_size": 768,
+          "print_strength": 0.86,
+          "print_exposure": 0.63
+        },
+        "live": {
+          "pose_t": 0.375,
+          "show_scale_infantry": 0,
+          "samples": 1,
+          "rein_load": 1.0,
+          "sand_haze": 1
+        },
+        "out": "09.webp"
+      }
+    },
+    {
+      "tool": "render",
+      "id": "phase_10",
+      "args": {
+        "size": "960x432",
+        "t": 2.91,
+        "set": {
+          "camera_radius": 5.21,
+          "aim_y": 7.448,
+          "aim_z": -0.04,
+          "camera_height": 0.232,
+          "aim_x": 0.152,
+          "key_angle": -1.61,
+          "shadow_size": 768,
+          "print_strength": 0.86,
+          "print_exposure": 0.63
+        },
+        "live": {
+          "pose_t": 0.4166667,
+          "show_scale_infantry": 0,
+          "samples": 1,
+          "rein_load": 1.0,
+          "sand_haze": 1
+        },
+        "out": "10.webp"
+      }
+    },
+    {
+      "tool": "render",
+      "id": "phase_11",
+      "args": {
+        "size": "960x432",
+        "t": 2.91,
+        "set": {
+          "camera_radius": 5.21,
+          "aim_y": 7.448,
+          "aim_z": -0.04,
+          "camera_height": 0.232,
+          "aim_x": 0.152,
+          "key_angle": -1.61,
+          "shadow_size": 768,
+          "print_strength": 0.86,
+          "print_exposure": 0.63
+        },
+        "live": {
+          "pose_t": 0.4583333,
+          "show_scale_infantry": 0,
+          "samples": 1,
+          "rein_load": 1.0,
+          "sand_haze": 1
+        },
+        "out": "11.webp"
+      }
+    },
+    {
+      "tool": "render",
+      "id": "phase_12",
+      "args": {
+        "size": "960x432",
+        "t": 2.91,
+        "set": {
+          "camera_radius": 5.21,
+          "aim_y": 7.448,
+          "aim_z": -0.04,
+          "camera_height": 0.232,
+          "aim_x": 0.152,
+          "key_angle": -1.61,
+          "shadow_size": 768,
+          "print_strength": 0.86,
+          "print_exposure": 0.63
+        },
+        "live": {
+          "pose_t": 0.5,
+          "show_scale_infantry": 0,
+          "samples": 1,
+          "rein_load": 1.0,
+          "sand_haze": 1
+        },
+        "out": "12.webp"
+      }
+    },
+    {
+      "tool": "render",
+      "id": "phase_13",
+      "args": {
+        "size": "960x432",
+        "t": 2.91,
+        "set": {
+          "camera_radius": 5.21,
+          "aim_y": 7.448,
+          "aim_z": -0.04,
+          "camera_height": 0.232,
+          "aim_x": 0.152,
+          "key_angle": -1.61,
+          "shadow_size": 768,
+          "print_strength": 0.86,
+          "print_exposure": 0.63
+        },
+        "live": {
+          "pose_t": 0.5416667,
+          "show_scale_infantry": 0,
+          "samples": 1,
+          "rein_load": 1.0,
+          "sand_haze": 1
+        },
+        "out": "13.webp"
+      }
+    },
+    {
+      "tool": "render",
+      "id": "phase_14",
+      "args": {
+        "size": "960x432",
+        "t": 2.91,
+        "set": {
+          "camera_radius": 5.21,
+          "aim_y": 7.448,
+          "aim_z": -0.04,
+          "camera_height": 0.232,
+          "aim_x": 0.152,
+          "key_angle": -1.61,
+          "shadow_size": 768,
+          "print_strength": 0.86,
+          "print_exposure": 0.63
+        },
+        "live": {
+          "pose_t": 0.5833333,
+          "show_scale_infantry": 0,
+          "samples": 1,
+          "rein_load": 1.0,
+          "sand_haze": 1
+        },
+        "out": "14.webp"
+      }
+    },
+    {
+      "tool": "render",
+      "id": "phase_15",
+      "args": {
+        "size": "960x432",
+        "t": 2.91,
+        "set": {
+          "camera_radius": 5.21,
+          "aim_y": 7.448,
+          "aim_z": -0.04,
+          "camera_height": 0.232,
+          "aim_x": 0.152,
+          "key_angle": -1.61,
+          "shadow_size": 768,
+          "print_strength": 0.86,
+          "print_exposure": 0.63
+        },
+        "live": {
+          "pose_t": 0.625,
+          "show_scale_infantry": 0,
+          "samples": 1,
+          "rein_load": 1.0,
+          "sand_haze": 1
+        },
+        "out": "15.webp"
+      }
+    },
+    {
+      "tool": "render",
+      "id": "phase_16",
+      "args": {
+        "size": "960x432",
+        "t": 2.91,
+        "set": {
+          "camera_radius": 5.21,
+          "aim_y": 7.448,
+          "aim_z": -0.04,
+          "camera_height": 0.232,
+          "aim_x": 0.152,
+          "key_angle": -1.61,
+          "shadow_size": 768,
+          "print_strength": 0.86,
+          "print_exposure": 0.63
+        },
+        "live": {
+          "pose_t": 0.6666667,
+          "show_scale_infantry": 0,
+          "samples": 1,
+          "rein_load": 1.0,
+          "sand_haze": 1
+        },
+        "out": "16.webp"
+      }
+    },
+    {
+      "tool": "render",
+      "id": "phase_17",
+      "args": {
+        "size": "960x432",
+        "t": 2.91,
+        "set": {
+          "camera_radius": 5.21,
+          "aim_y": 7.448,
+          "aim_z": -0.04,
+          "camera_height": 0.232,
+          "aim_x": 0.152,
+          "key_angle": -1.61,
+          "shadow_size": 768,
+          "print_strength": 0.86,
+          "print_exposure": 0.63
+        },
+        "live": {
+          "pose_t": 0.7083333,
+          "show_scale_infantry": 0,
+          "samples": 1,
+          "rein_load": 1.0,
+          "sand_haze": 1
+        },
+        "out": "17.webp"
+      }
+    },
+    {
+      "tool": "render",
+      "id": "phase_18",
+      "args": {
+        "size": "960x432",
+        "t": 2.91,
+        "set": {
+          "camera_radius": 5.21,
+          "aim_y": 7.448,
+          "aim_z": -0.04,
+          "camera_height": 0.232,
+          "aim_x": 0.152,
+          "key_angle": -1.61,
+          "shadow_size": 768,
+          "print_strength": 0.86,
+          "print_exposure": 0.63
+        },
+        "live": {
+          "pose_t": 0.75,
+          "show_scale_infantry": 0,
+          "samples": 1,
+          "rein_load": 1.0,
+          "sand_haze": 1
+        },
+        "out": "18.webp"
+      }
+    },
+    {
+      "tool": "render",
+      "id": "phase_19",
+      "args": {
+        "size": "960x432",
+        "t": 2.91,
+        "set": {
+          "camera_radius": 5.21,
+          "aim_y": 7.448,
+          "aim_z": -0.04,
+          "camera_height": 0.232,
+          "aim_x": 0.152,
+          "key_angle": -1.61,
+          "shadow_size": 768,
+          "print_strength": 0.86,
+          "print_exposure": 0.63
+        },
+        "live": {
+          "pose_t": 0.7916667,
+          "show_scale_infantry": 0,
+          "samples": 1,
+          "rein_load": 1.0,
+          "sand_haze": 1
+        },
+        "out": "19.webp"
+      }
+    },
+    {
+      "tool": "render",
+      "id": "phase_20",
+      "args": {
+        "size": "960x432",
+        "t": 2.91,
+        "set": {
+          "camera_radius": 5.21,
+          "aim_y": 7.448,
+          "aim_z": -0.04,
+          "camera_height": 0.232,
+          "aim_x": 0.152,
+          "key_angle": -1.61,
+          "shadow_size": 768,
+          "print_strength": 0.86,
+          "print_exposure": 0.63
+        },
+        "live": {
+          "pose_t": 0.8333333,
+          "show_scale_infantry": 0,
+          "samples": 1,
+          "rein_load": 1.0,
+          "sand_haze": 1
+        },
+        "out": "20.webp"
+      }
+    },
+    {
+      "tool": "render",
+      "id": "phase_21",
+      "args": {
+        "size": "960x432",
+        "t": 2.91,
+        "set": {
+          "camera_radius": 5.21,
+          "aim_y": 7.448,
+          "aim_z": -0.04,
+          "camera_height": 0.232,
+          "aim_x": 0.152,
+          "key_angle": -1.61,
+          "shadow_size": 768,
+          "print_strength": 0.86,
+          "print_exposure": 0.63
+        },
+        "live": {
+          "pose_t": 0.875,
+          "show_scale_infantry": 0,
+          "samples": 1,
+          "rein_load": 1.0,
+          "sand_haze": 1
+        },
+        "out": "21.webp"
+      }
+    },
+    {
+      "tool": "render",
+      "id": "phase_22",
+      "args": {
+        "size": "960x432",
+        "t": 2.91,
+        "set": {
+          "camera_radius": 5.21,
+          "aim_y": 7.448,
+          "aim_z": -0.04,
+          "camera_height": 0.232,
+          "aim_x": 0.152,
+          "key_angle": -1.61,
+          "shadow_size": 768,
+          "print_strength": 0.86,
+          "print_exposure": 0.63
+        },
+        "live": {
+          "pose_t": 0.9166667,
+          "show_scale_infantry": 0,
+          "samples": 1,
+          "rein_load": 1.0,
+          "sand_haze": 1
+        },
+        "out": "22.webp"
+      }
+    },
+    {
+      "tool": "render",
+      "id": "phase_23",
+      "args": {
+        "size": "960x432",
+        "t": 2.91,
+        "set": {
+          "camera_radius": 5.21,
+          "aim_y": 7.448,
+          "aim_z": -0.04,
+          "camera_height": 0.232,
+          "aim_x": 0.152,
+          "key_angle": -1.61,
+          "shadow_size": 768,
+          "print_strength": 0.86,
+          "print_exposure": 0.63
+        },
+        "live": {
+          "pose_t": 0.9583333,
+          "show_scale_infantry": 0,
+          "samples": 1,
+          "rein_load": 1.0,
+          "sand_haze": 1
+        },
+        "out": "23.webp"
+      }
+    },
+    {
+      "tool": "render",
+      "id": "phase_24",
+      "args": {
+        "size": "960x432",
+        "t": 2.91,
+        "set": {
+          "camera_radius": 5.21,
+          "aim_y": 7.448,
+          "aim_z": -0.04,
+          "camera_height": 0.232,
+          "aim_x": 0.152,
+          "key_angle": -1.61,
+          "shadow_size": 768,
+          "print_strength": 0.86,
+          "print_exposure": 0.63
+        },
+        "live": {
+          "pose_t": 1.0,
+          "show_scale_infantry": 0,
+          "samples": 1,
+          "rein_load": 1.0,
+          "sand_haze": 1
+        },
+        "out": "24.webp"
+      }
+    }
+  ]
+}

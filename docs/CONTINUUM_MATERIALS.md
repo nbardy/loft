@@ -2,6 +2,8 @@
 
 **Editable, physically scaled surfaces from 0.2 mm mineral grain to 20 m vistas — in 3.33 MiB, with 0 LOC in `crates/`.**
 
+**[Explore the live WebGPU &amp; HTML Studies Portal &rarr;](https://nbardy.github.io/loft/)** · [Live Procedural Finish Relighter](https://nbardy.github.io/loft/design_docs/screen_studies/finish-study.html) · [Serenity Macro Inspector](https://nbardy.github.io/loft/design_docs/screen_studies/serenity-closeups/index.html) · [Fired Hearth Rhino Study](https://nbardy.github.io/loft/studies/fired-hearth/index.html)
+
 Traditional 3D material pipelines force a three-way trade-off:
 1. **Static 4K/8K PBR scans (Megascans / Poly Haven):** 64–256 MiB opaque textures that blur at `1 mm` close-ups, tile visibly at `20 m`, and cannot be customized structurally in code.
 2. **Closed procedural graphs (`.sbsar`):** Editable parameters, but baked into finite tiles that still blur up close and repeat zoomed out.
