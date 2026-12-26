@@ -1,0 +1,157 @@
+{
+  "canonical_camera": {
+    "human_portrait": {
+      "yaw": -0.24,
+      "pitch": 0.04,
+      "aim_cm": [
+        0.0,
+        28.5,
+        3.5
+      ],
+      "half_h_cm": 16.8,
+      "rig": "Rig 0 Studio Softbox"
+    },
+    "orc_portrait": {
+      "yaw": 0.28,
+      "pitch": 0.03,
+      "aim_cm": [
+        0.0,
+        28.6,
+        2.8
+      ],
+      "half_h_cm": 17.8,
+      "rig": "Rig 0 Studio Softbox"
+    }
+  },
+  "human": [
+    {
+      "id": "m01",
+      "date": "2026-12-25",
+      "sprint": "S1 Wave 1 (exp06)",
+      "title": "M01: WAVE 1 CLAY",
+      "subtitle": "Raw 383-mode GNM geometry",
+      "file": "frames/human_m01_wave1_clay.webp",
+      "source": "out/gnm_frontier_12/exp06_loft_gpu/human_smile_clay.webp"
+    },
+    {
+      "id": "m02",
+      "date": "2026-12-25",
+      "sprint": "S1 Wave 1 (exp06)",
+      "title": "M02: WAVE 1 BEAUTY",
+      "subtitle": "First live Metal GPU (249 FPS)",
+      "file": "frames/human_m02_wave1_beauty.webp",
+      "source": "out/gnm_frontier_12/exp06_loft_gpu/human_smile_beauty.webp"
+    },
+    {
+      "id": "m03",
+      "date": "2026-12-25",
+      "sprint": "S2 Wave 2 (lane01)",
+      "title": "M03: WAVE 2 SKIN",
+      "subtitle": "7-UDIM zones + early pores",
+      "file": "frames/human_m03_wave2_skin.webp",
+      "source": "out/gnm_wave2/lane01_hero_gpu_skin/exp1c_human_smile.webp"
+    },
+    {
+      "id": "m04",
+      "date": "2026-12-25",
+      "sprint": "S2 Wave 2 (lane03)",
+      "title": "M04: WAVE 2 GROOM",
+      "subtitle": "48k additive OIT (ghost skull)",
+      "file": "frames/human_m04_wave2_groom.webp",
+      "source": "out/gnm_wave2/lane03_gnm_groom/human_smile_groomed.webp"
+    },
+    {
+      "id": "m05",
+      "date": "2026-12-25",
+      "sprint": "S3 AAA Face Sprint",
+      "title": "M05: BIOSKIN ATLAS",
+      "subtitle": "Flattened head atlas (5.16 ms)",
+      "file": "frames/human_m05_aaa_face_bald.webp",
+      "source": "out/aaa_face_sprint/renders/human_fair_studio.webp"
+    },
+    {
+      "id": "m06",
+      "date": "2026-12-26",
+      "sprint": "S4 Unified Hero (Post-33 Opus Fixes)",
+      "title": "M06: UNIFIED HERO",
+      "subtitle": "Solid hair + softbox + 33 fixes",
+      "file": "frames/human_m06_unified_post_opus.webp",
+      "source": "out/aaa_hero_unified/renders/human_fair_groomed.webp"
+    },
+    {
+      "id": "m07a",
+      "date": "2026-12-26",
+      "sprint": "S5 Astra xhigh (Lane A)",
+      "title": "M07A: ASTRA H(u) HAIR",
+      "subtitle": "Silky 0.07mm lashes/locks proto",
+      "file": "frames/human_m07a_astra_hair_locks.webp",
+      "source": "out/astra_frontier_sprint/lane_a_hair_locks/gpu_render_1024.webp"
+    },
+    {
+      "id": "m07b",
+      "date": "2026-12-26",
+      "sprint": "S5 Astra xhigh (Lane C)",
+      "title": "M07B: ASTRA WRINKLE+HEMO",
+      "subtitle": "Exact arclength + blood (0.16ms)",
+      "file": "frames/human_m07b_astra_wrinkles.webp",
+      "source": "out/astra_frontier_sprint/lane_c_wrinkle_optics/gpu_render_1024.webp"
+    }
+  ],
+  "orc": [
+    {
+      "id": "m01",
+      "date": "2026-12-25",
+      "sprint": "S1 Wave 1 (exp06)",
+      "title": "M01: WAVE 1 CLAY",
+      "subtitle": "Sculpted GNM Orc snarl",
+      "file": "frames/orc_m01_wave1_clay.webp",
+      "source": "out/gnm_frontier_12/exp06_loft_gpu/orc_snarl_clay.webp"
+    },
+    {
+      "id": "m02",
+      "date": "2026-12-25",
+      "sprint": "S1 Wave 1 (exp06)",
+      "title": "M02: WAVE 1 BEAUTY",
+      "subtitle": "First Metal GPU Orc render",
+      "file": "frames/orc_m02_wave1_beauty.webp",
+      "source": "out/gnm_frontier_12/exp06_loft_gpu/orc_snarl_beauty.webp"
+    },
+    {
+      "id": "m03",
+      "date": "2026-12-25",
+      "sprint": "S2 Wave 2 (lane01)",
+      "title": "M03: WAVE 2 SKIN+SCAR",
+      "subtitle": "Early hide + tusk stripes",
+      "file": "frames/orc_m03_wave2_skin.webp",
+      "source": "out/gnm_wave2/lane01_hero_gpu_skin/exp1c_orc_hero_portrait.webp"
+    },
+    {
+      "id": "m04",
+      "date": "2026-12-25",
+      "sprint": "S2 Wave 2 (lane03)",
+      "title": "M04: WAVE 2 GROOM",
+      "subtitle": "48k strands (temple dot bug)",
+      "file": "frames/orc_m04_wave2_groom.webp",
+      "source": "out/gnm_wave2/lane03_gnm_groom/orc_snarl_groomed.webp"
+    },
+    {
+      "id": "m05",
+      "date": "2026-12-25",
+      "sprint": "S3 AAA Face Sprint",
+      "title": "M05: BIOSKIN ATLAS",
+      "subtitle": "Flattened atlas + zero stripes",
+      "file": "frames/orc_m05_aaa_face_bald.webp",
+      "source": "out/aaa_face_sprint/renders/orc_hero_studio.webp"
+    },
+    {
+      "id": "m06",
+      "date": "2026-12-26",
+      "sprint": "S4 Unified Hero (Post-33 Opus Fixes)",
+      "title": "M06: UNIFIED HERO",
+      "subtitle": "Pixel scar + braids + lane02",
+      "file": "frames/orc_m06_unified_post_opus.webp",
+      "source": "out/aaa_hero_unified/renders/orc_hero_groomed.webp"
+    }
+  ],
+  "recorded_at_git_head": "74f75b4b"
+}
