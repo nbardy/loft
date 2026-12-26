@@ -29,11 +29,53 @@ Loft is a **3D meta-engine**, an engine for writing engines. It’s a collection
 
 > **Slop line.** Everything below is mostly LLM-written, for other LLMs to read.
 
-[Quick start](#quick-start) · [Pause a film and inspect it in 3D](#native-and-browser-playback) · [Materials](#from-a-sample-to-a-character) · [Performance](#performance) · [Reference](#start-reading)
+[Showcase](#what-loft-renders-today) · [Face & Character Tools (Beta)](#face--character-tools-beta) · [Materials](#materials--ecosystem-importers) · [Quick start](#quick-start) · [Performance](#performance) · [Reference](#start-reading)
 
-[![A freighter in orbit, with sunlight skimming the deck above a bank of clouds](design_docs/screen_studies/cinema/retro.webp)](design_docs/screen_studies/retro.md)
+[![Serenity in orbit over a night-lit planet with volumetric drive plume and weathered metallic plating](design_docs/screen_studies/cinema/serenity-ultra.webp)](scenes/orbital_burn/README.md)
 
-*Serenity, retro study* · [Scene](scenes/serenity/main.loft) · [Geometry](scenes/serenity/form.wgsl) · [Materials](scenes/serenity/finish.wgsl) · [Sky](scenes/serenity/orbit.wgsl) · [Renderer](stdlib/render/field_transport.wgsl)
+*Fitted Serenity airframe in orbit* · [Orbital Burn](scenes/orbital_burn/README.md) · [Close-up study](design_docs/screen_studies/serenity-closeups/index.html) · [Live WebGPU viewer](design_docs/screen_studies/serenity-loft.html)
+
+| Mid-Field Hull & Copper Conduits | Stamped Hatches & Rolled Hinges |
+| --- | --- |
+| ![Mid-field hull close-up showing weathered steel panels, copper conduits, louvers, and Serenity livery](design_docs/screen_studies/serenity-closeups/neck.webp) | ![Close-up of stamped access hatches, rolled hinges, fasteners, and weathered brushed steel](design_docs/screen_studies/serenity-closeups/cover.webp) |
+
+| Anisotropic Louvers & Emissive Bounce | Extreme Macro: Rivets, Micro-Scores & Hammered Copper |
+| --- | --- |
+| ![Macro close-up of scratched steel louvers, warm bronze backing, and emissive strip bounce](design_docs/screen_studies/serenity-closeups/blinds.webp) | ![Extreme macro of domed rivets, rolled bevel lip wear, micro-scratches, and hammered copper badge](design_docs/screen_studies/serenity-closeups/seam.webp) |
+
+*All four close-ups come from the same fitted Loft scene — formed edges, analytic scratches, and linear-moment wear filtering with zero texture packs.*
+
+## What Loft Renders Today
+
+### Fired Hearth — Colossal War Rhino, Coupled Saddle Physics & Army
+
+![Colossal war rhino with Continuum stitched leather saddle, war drum, and marching lion ranks](docs/showcase/fired_hearth_rhino.webp)
+
+| Continuum Leather Saddle, Cast Brass, Quilted Felt & Rhino Hide |
+| --- |
+| ![In-scene macro of stitched saddle leather, cast brass buckles, quilted cloth, drum, feathers, and rhino hide](docs/showcase/fired_hearth_saddle.webp) |
+
+![Fired Hearth character and unit lineup: Lion Commander, war boars, war bears, bronze cannons, trebuchet, and war elephant](docs/showcase/fired_hearth_lineup.webp)
+
+Coupled mounted-gait simulation drives felt pad compression, strap contact, and hem motion directly from the rhino's stride, while sharing Continuum leather, bronze, cloth, fur, and feather evaluators across the whole army.
+
+### Volumetric Drive Plumes, Coupled Granular Sand & 3D FDTD Physical Audio
+
+| Orbital Burn — Self-Shadowing Volumetric Jet Plume | Salt Maw — Coupled Granular Sand & Volumetric Dune Wake |
+| --- | --- |
+| ![Serenity volumetric drive plume ignition, shock ring, and self-shadowing turbulent exhaust sequence](docs/showcase/serenity_jet_plume.webp) | ![Giant sandworm breaching a desert dune in front of a skiff with coupled airborne sand wake and matched dust lighting](docs/showcase/salt_maw_breach.webp) |
+
+- **Volumetric 3D Plumes & Flight:** Columnar-to-pillowy self-shadowing 3D fire and exhaust sheets over the [18-second orbital burn](design_docs/screen_studies/cinema/serenity-loft-flight.webp).
+- **Coupled Granular Sand & Dust Lighting:** Multi-channel dune contact, airborne sand wakes, and turbulence-transported dust fields in Salt Maw.
+- **3D Volumetric FDTD Physical Audio:** Real 3D FDTD wave solvers bake engine-bell diffraction (driving Serenity's seismic takeoff audio), bio-acoustic creature roars, and volcanic acoustics directly in Loft (`stdlib/audio/`), verified by Loft's automated Audio QA suite.
+
+## Face & Character Tools *(Beta)*
+
+Loft's character stack is in active beta — built as an open, agent-editable alternative aiming beyond MetaHuman. Instead of opaque megatexture rigs, it combines **GNM + Hybrid paths for skin and 16-channel anatomical texture maps** (`512²` inverted physiological tissue + `0.2 mm` analytic pores and Gabor furrows with Continuum slope-variance folding), **curved strand grooms**, **animated glTF**, **DNA rig evaluation**, **sparse MHR pose correction**, and **checked neural cloth inference**.
+
+![GNM and Hybrid BioSkin 0.2 mm multi-scale continuity: raw 512x512 textures vs hybrid BioSkin with analytic pores, Gabor furrows, and live physiological story edits](docs/showcase/gnm_bioskin_multiscale.webp)
+
+![16-channel anatomical head atlas paired with 1:1 groomed eye, lash, hairline, scar, and tusk close-ups](docs/showcase/gnm_face_beta.webp)
 
 ## Why let the artist edit the renderer?
 

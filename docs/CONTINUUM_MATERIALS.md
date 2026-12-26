@@ -35,17 +35,29 @@ Five woven Continuum fabrics (each backed by two registered `256²` relaxed/worn
 
 ![Five draped Continuum fabrics and sub-millimetre close-ups of split fur locks, feather vanes, and stitched saddle leather](continuum/fabrics_and_fibres.webp)
 
-### Formed Metal, Scored Wear & Translucent Mineral Close-Ups
+### Formed Metal, Scored Wear & Real-Model Macro Zooms
 
-The same linear-moment slope filtering extends to formed edges, analytic directional scratches (`scoring.wgsl`), and rolled industrial finishes (see [Design a finish without reference images](PROCEDURAL_FINISHES.md) for the interactive WebGPU relighting study):
+The same linear-moment slope filtering extends to formed edges, analytic directional scratches (`scoring.wgsl`), and weathered industrial metals — verified across the full fitted Serenity airframe from orbital distance down to individual rivets, louvers, and hammered copper badges (see also [Design a finish without reference images](PROCEDURAL_FINISHES.md)):
 
-| Riveted Hull & Scored Metal Close-Up | Rolled Stock Breakdown (Sphere → Bevel → 4.19× Macro + Channels) |
+| Orbital Airframe (Full Model) | Mid-Field Hull & Copper Conduits |
 | --- | --- |
-| ![Macro close-up of riveted dark metal hull plating with formed bevels, directional scratches, and filtered orange-peel grain](../design_docs/screen_studies/cinema/serenity-macro-rivets.webp) | ![Four-material rolled metal studio study comparing sphere, beveled block, 4.19x macro close-up, and albedo/normal/roughness channels](../design_docs/screen_studies/cinema/serenity-orbit-stock.webp) |
+| ![Serenity in orbit over a night-lit planet with volumetric drive plume and weathered metallic plating](../design_docs/screen_studies/cinema/serenity-ultra.webp) | ![Mid-field hull close-up showing weathered steel panels, copper conduits, louvers, and Serenity livery](../design_docs/screen_studies/serenity-closeups/neck.webp) |
 
-| Four Image-Free Procedural Finishes | Carved Translucent Nephrite Close-Up |
+| Stamped Hatches & Rolled Hinges | Scratched Louvers & Warm Emissive Bounce |
 | --- | --- |
-| [![Chipped blue enamel, drawn brass, glazed stoneware, and creased leather under strip lights](../design_docs/screen_studies/cinema/finish-lit.webp)](PROCEDURAL_FINISHES.md) | ![Macro close-up of translucent carved nephrite jade showing internal mineral banding and fractured rind](studies/nephrite.webp) |
+| ![Close-up of stamped access hatches, rolled hinges, fasteners, and weathered brushed steel](../design_docs/screen_studies/serenity-closeups/cover.webp) | ![Macro close-up of anisotropic scratched steel louvers, warm bronze backing, and emissive strip bounce](../design_docs/screen_studies/serenity-closeups/blinds.webp) |
+
+| Extreme Macro: Rivets, Micro-Scores & Hammered Copper | Fired Hearth Saddle: Leather, Brass, Cloth & Hide |
+| --- | --- |
+| ![Extreme macro of domed rivets, rolled bevel lip wear, micro-scratches, and hammered copper badge with brass bars](../design_docs/screen_studies/serenity-closeups/seam.webp) | ![In-scene close-up of Continuum stitched saddle leather, cast brass buckles, quilted cloth, drum, feathers, and rhino hide](showcase/fired_hearth_saddle.webp) |
+
+### Hybrid `0.2 mm` BioSkin & Translucent Mineral Close-Ups
+
+The same macro-atlas + analytic micro-relief pattern drives Loft's beta **GNM + Hybrid BioSkin** skin pipeline (`512²` physiological tissue atlas + `0.2 mm` bandlimited pores and Gabor furrows with Continuum slope-variance folding) alongside our image-free finishes:
+
+| GNM + Hybrid BioSkin (`0.2 mm` Multi-Scale Continuity) | Four Image-Free Finishes & Carved Nephrite |
+| --- | --- |
+| ![Comparison of raw 512x512 skin maps vs Hybrid BioSkin with 0.2 mm analytic pores, Gabor furrows, and live story edits](showcase/gnm_bioskin_multiscale.webp) | [![Chipped blue enamel, drawn brass, glazed stoneware, and creased leather under strip lights](../design_docs/screen_studies/cinema/finish-lit.webp)](PROCEDURAL_FINISHES.md)<br>![Macro close-up of translucent carved nephrite jade showing internal mineral banding and fractured rind](studies/nephrite.webp) |
 
 ---
 
