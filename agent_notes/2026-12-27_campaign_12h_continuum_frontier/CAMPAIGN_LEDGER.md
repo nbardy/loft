@@ -160,3 +160,26 @@
     * **`M02` Cheek Return (`5.53 ms`, `346 KiB`), `M03` Lid/Hood/Tear Meniscus (`5.89 ms`, `12 KiB`, `0.000 mm` blink gap, `1.51–2.15 mm` 3D iris shadow), `M04` Rolled Lips/Alar Wings (`5.36 ms`, `58 KiB`, `0/244k` corner leaks):** All zero-GNM; raw unfiltered clay exposed **D04's lumpy 713 hard-union sphere base** (`Audit: 4.6–5.4/10`) → **Epoch 4 #1 fix: Smooth `C²` zero-GNM implicit head (`D05`)!**
     * **`E03` Skull Cage (`4.4/10`, `-31%` Elba contour but rigid bone goggles) vs `E04` Carved Carrier (`5.4/10`, `+26.6%` Elba contour & clean rolled lips, but GNM's `8.7–9.8 mm` clamp killed likeness):** Both honestly rejected for ship; proved GNM holds back hero likeness and silhouette freedom.
 - **Full Reflection & Audit:** `epoch_3/EPOCH3_LEARNINGS_AND_REFLECTION.md` & `epoch_3/audit/EPOCH3_ADVERSARIAL_VISUAL_AUDIT.md`.
+
+
+---
+
+## Epoch 4 (Hr 6–8) — Completed, Verified Live on Apple M4 Metal & Audited (`19:13 KST`)
+
+- **12 `gpt-6.3-astra --effort ultra` lanes + `H06` & `H08` Strategy Consults — `0 LOC` in `crates/`, 12/12 verified LIVE on Apple M4 Metal:**
+  - **Unified Worlds & Multi-Scale Physics (`Audit avg 6.7/10`, up from `6.4`):**
+    * **`W03` Zero-Mesh Root Cathedral (`193.7 KiB`, `4,613` solids):** **`8.45 / 10.50 ms`** (`1536×1024`) — **`Audit: 7.2/10` (NEW CAMPAIGN HIGH!)**; fork-routed bark fissures over cambium, curling flakes, golden canopy sunbeams, spotted fawn & stream reflections.
+    * **`S01` After Rain Multi-Material Weathering:** **`4.84 / 6.33 ms`** (`1536×1024`) — **`Audit: 6.8/10`** (boot PBR `~7.4`); `0/3,232` sheltered rain leaks under overhanging iron plate vs `3,232/3,232` exposed, puddle ripples & reflections.
+    * **`A05` Moving Crimson Shield Indirect Bounce:** **`6.92 / 10.55 ms`** (`1536×1024`) — **`Audit: 6.5/10`** (`+0.7` vs `W01`); four moving two-leg visibility-tested shield bounce patches (`+0.0807` jaw chroma lift, equal-luminance gray & iron shutter controls).
+    * **`F04` Continuous `20 m → 0.1 mm` (`200,000×`) Zoom:** **`10.17 / 12.34 ms`** (`1536×1024`) — **`Audit: 6.2/10`**; `0.00030 px` anchor drift, `-80.5%` temporal shimmer reduction, `0.096%` specular drift.
+  - **Living Portraits (`Audit avg 6.0/10`, `+1.0` full point jump over Epoch 3 `5.0`!):**
+    * **`E06` Living Dressed Elba & Hemsworth:** **Elba `7.94 / 9.59 ms` (`Audit: 6.6/10`, `+1.0`)**, **Hemsworth `7.82 / 8.92 ms` (`Audit: 6.1/10`)** — broke out of the uncanny valley via hybrid `B05+B06` hair + follicle-alpha temple fade + `296` real 3D lashes + wet tear meniscus + organic gums/teeth!
+    * **`C05` Three Ages of One Face (`25 / 50 / 78`):** **`8.52 / 10.24 ms`** — **`Audit: 6.2/10`** (bare clay **`6.8/10`**); pure `0.5–18 mm` structural aging (`0→3.33 mm` malar deflation, `0→7.78 mm` jowl descent, `0→3.38 mm` platysmal neck cords, `0.000 mm` blink seal across all 3 ages!).
+    * **`V03` Tauriel Silvan Profile v2:** **`7.39 / 9.32 ms`** — **`Audit: 5.4/10`** (profile jumped `+1.1` to **`6.1/10`** with `-49.9%` nose & `-79.8%` lower-face curve error; hero cheeks slightly over-hollowed `4.9`).
+  - **Core Zero-GNM & Universal Continuum Architecture:**
+    * **`M05` Compression Buckling, Masseter & SCM/Platysma Neck Tendons:** **`5.04 / 7.83 ms`** (`measure+sculpt = 0.127 ms`!! `0.000 mm` rigid rotation folds, `4.36/0.19 mm` swapping SCM heads, `Audit mechanics: 7.0+`).
+    * **`N01` Synthetic-Data Distilled Zero-GNM Motion (`6,528` pairs, 3 species):** **Rank-12 (`44.25 KiB`) = `0.108 ms` WGSL compute / `2.27 ms` portrait** (`-69.0%` to `-75.5%` error across Human/Elf/Tusked-Orc, `0` tusk penetrations, `<0.001 mm` blink seal); **MLP (`122 KiB`) = `0.194 ms`**.
+    * **`D05` Smooth `C²` Zero-GNM Analytic Head (`8 KiB`, 57 quadrics):** Killed D04's cauliflower spheres forever + `88+40` lashes + rounded teeth/gums (`20.15 ms` without tile culling → `D06` adds `8×8` tile culling in Epoch 5!).
+    * **`M07` Universal 1-Shader 6-Domain Section Transfer:** `5.01–10.81 ms` on 5/6 domains (`6,572/6,572` ray matches to `0.000053 mm`), `cloth` `22.44 ms` → `M09` adds stitch-cell tiling in Epoch 5!
+    * **`R04` `< 4 KiB` LLM Brief Compiler (`2,163–2,346 B` JSON!):** **`3.32–5.30 ms`** (`1536×1024`), `0` changed bytes on restore (`R05` retargets it onto hero living rigs in Epoch 5!).
+- **Full Audit & Epoch 5 Plan:** `epoch_4/audit/EPOCH4_ADVERSARIAL_VISUAL_AUDIT.md` & `consults/H08_EPOCH5_REFLECT_PRUNE_20_LANES.md`.

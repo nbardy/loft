@@ -1,0 +1,920 @@
+{
+  "epoch": 4,
+  "name": "STACK_ORDER_E4",
+  "strategy": "H06_EPOCH4_REFLECT_PRUNE_20_LANES.md",
+  "status": "proposed",
+  "root": "out/campaign_12h_continuum_frontier/",
+  "objective": "Make 0.5–18 mm shape carry identity, load and occlusion. Prove it on two dressed people, a walk beneath a root vault and six different materials. Ship only what survives motion and a change of light.",
+  "pruned_from_epoch_3": [
+    {
+      "id": "V01",
+      "retire": "Monolithic groom_resolve and full dressed receiver as the price of any new groom.",
+      "evidence": "V01 Heroine resolve p50 47.25 ms, Silvan 37.30 ms. Both contended.",
+      "replacement": "B04 for long locks and braids, B05 for coils and mixed beard. Borrow B06 re-entry only where a strand visibly crosses twice."
+    },
+    {
+      "id": "E04",
+      "retire": "Piecewise likeness cutters attached to the safety-limited GNM exterior.",
+      "evidence": "Maximum edits removed 9.84 / 8.73 mm. Zero changed boundary samples on either subject.",
+      "replacement": "D05 changes the support. E06 seats the skin over it."
+    },
+    {
+      "id": "D04",
+      "retire": "Hard min of 713 fitted balls as exposed human close-up skin, including normal smoothing used to hide joins.",
+      "evidence": "M02 dry clay exposes scallops across supposedly quiet planes.",
+      "replacement": "D05. Retain air-path tests, owner ordering and distinct solids."
+    },
+    {
+      "id": "bald_likeness",
+      "retire": "Bald or generic-groom identity demos as a final product, and contour scores as recognition.",
+      "evidence": "E03 contour change against PCA was −31.0% for Elba and +41.3% for Hemsworth. No blind recognition result.",
+      "replacement": "E06. Dry clay is a diagnostic in the same dressed shot."
+    },
+    {
+      "id": "verification_bloat",
+      "retire": "Proof-only lanes, larger sample counts with no decision, isolated beauty crops, contended speed ratios and sums of pass medians.",
+      "evidence": "M02 established a second span without establishing visual preference. Three of 17 device profiles have contended=false.",
+      "replacement": "Predict one moving effect, challenge it with one rival, stop on a visible failure. Keep soundness, contact, replay and clean timing."
+    }
+  ],
+  "dispatch": [
+    {
+      "batch": "4A",
+      "lanes": [
+        "D05",
+        "M07",
+        "M05",
+        "E06",
+        "W03",
+        "N01"
+      ],
+      "rule": "Start all six. Freeze mm frames, pose slots, contact ownership and ray ordering immediately. M07 supplies a cheek fixture and decoder, M05 a fixed pose packet, D05 a neutral socket map. E06 fits and grooms in parallel, W03 blocks the walk, N01 generates teacher examples. Join once. N01 never blocks a hero."
+    },
+    {
+      "batch": "4B",
+      "lanes": [
+        "V03",
+        "R04",
+        "A05",
+        "S01",
+        "F04",
+        "C05"
+      ],
+      "rule": "Use the frozen 4A exports. A05 and S01 can start from measured worlds. Each integration gets its own matched control. Drop a failed optional contribution and keep the failed claim open."
+    },
+    {
+      "batch": "reserve",
+      "lanes": [
+        "M08",
+        "K02",
+        "W05",
+        "B07",
+        "D07",
+        "R05",
+        "A06",
+        "W06"
+      ],
+      "rule": "Epochs 5–6 only. Re-rank against 4A/4B images before dispatch. No automatic backfill of a killed idea."
+    }
+  ],
+  "contract": {
+    "paths": "target_dir and scene are proposed repo-relative paths. Other deliverables are relative to target_dir. No lane has been launched. IDs are scoped to this order. D05 means smooth head and S01 means rain.",
+    "dependency_rule": "Rank sets priority. depends_on lists this order's exports required for final review, not start barriers. inputs identifies prior work. Freeze small fixtures first. Missing required exports leave a claim OPEN. No unreported substitutions.",
+    "tracked_edits": false,
+    "rust_loc_delta": 0,
+    "stage_modules_under": "<target_dir>/stdlib/continuum/",
+    "wgsl_species_or_domain_tokens_max": 0,
+    "storage_buffers_per_stage_max": 7,
+    "composition": "Use R02's binding-free import pattern. One owner per module, consumers import byte-identical frozen copies. Main in .loft owns buffers, schedules and controls. Keep units, transformations, finite ranges and asset versions explicit. Select records by index. Dispatch by mathematical primitive only. Reject stale or invalid packets with typed errors.",
+    "section": "Material-space guide with a transported frame, signed transverse section in mm, closed back or cutter floor, material/owner, anchors, load, contact partner and swept support. Convert world units once. Use the same ordered occupied intervals and geometric normals for camera, key and return rays. Preserve gaps, tangencies and genuine contacts. Refit changed bounds before visibility. Resolve overflow completely or fail visibly.",
+    "gnm": "D05 and N01 use no GNM template, atlas, weights or exported deltas, even for training or synthetic pair generation. E06 and V03 use E03 construction principles and the new support. Legacy fits are controls only. Do not claim 383-channel coverage from a short pose set.",
+    "review": "Judge a fixed-exposure moving full shot at 1× and one adverse native crop. For shape, swap key direction on dry Lambert clay using true normals and hard visibility. Challenge depth with the named rival. Restore the same beauty and inspect motion. No independent votes means OPEN where votes are required. The actor photo split is regression evidence only.",
+    "evidence_per_lane": [
+      "runnable Main scene plus named local modules and inputs",
+      "matched full-frame pair and adverse crop or short motion strip",
+      "REPORT.md with the prediction, observed failure or win, bytes and timing trace paths"
+    ],
+    "device": "Apple M4 (Metal)",
+    "precision": "f32",
+    "variant": "det-only",
+    "det": true,
+    "crashes_max": 0,
+    "timing": {
+      "metric": "Per-frame GPU milliseconds from earliest start to last end including pose, bounds, spill, shade, groom where present and finish. Score every required live shot separately. The worst decides. No adding percentiles.",
+      "gate": "tools/gpu_lock.sh --zero-contention",
+      "exclusive": true,
+      "discard_contended": true,
+      "warmup_per_block": 30,
+      "frames_per_block": 300,
+      "blocks_per_arm": 3,
+      "rank_one_based": 285,
+      "statistic": "Median of three clean block p95s for each surviving shot and comparison arm. Advancing 60 Hz clock. --live for render and --set for profile. Record adapter, scene, overrides, input and shader hashes, frame count, timestamps, p50, p95 and load status. Report CPU prep, private and shared bytes and transient peak separately.",
+      "invalid": "OPEN on missing timestamps, pinned motion, contention, missing inputs or incomplete review. Record shared captures as previews only.",
+      "recorded_evidence_rule": "Hour 6 uses the 60-frame medians and sorted rank 57 only as observations. No speed ratios across loads or changes in receiver."
+    },
+    "verdict": "Each kill_gate includes the lane's metal_op and metal_budget_ms on the full frame plus any extra limits. Reject a visible seam, invented opening, missed event, invalid hit, crash, nonfinite result, non-deterministic replay or a failed stated prediction. A verifier cannot confer a visual win. Use lossless replay inputs at identical complete state. No waiver for a faster crop.",
+    "sources": [
+      "CAMPAIGN_LEDGER.md",
+      "consults/H05_CONTINUUM_MESOSCALE_SHAPE_100_IDEAS.md",
+      "consults/H05_MESOSCALE_TOP_LANES.json",
+      "epoch_2/D04_closed_volume_head/REPORT.md",
+      "epoch_2/V01_m13_live_roster/metal/*profile.json",
+      "epoch_3/*/REPORT.md",
+      "epoch_3/*/metal/*profile.json"
+    ],
+    "output": "Scene paths are proposed deliverables. Include the named .loft file plus the relative companion files under deliverables. The only Hour 6 outputs are this order and its strategy.",
+    "shot": "1024² for portraits and section fixtures. 1536×1024 for worlds. metal_op applies to the moving full-frame p95 in ms for each required shot. Extra limits apply independently."
+  },
+  "lanes": [
+    {
+      "rank": 1,
+      "id": "D05",
+      "batch": "4A",
+      "epoch": 4,
+      "title": "Smooth C² closed head without GNM",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_4/D05_smooth_volume_head",
+      "scene": "out/campaign_12h_continuum_frontier/epoch_4/D05_smooth_volume_head/d05_smooth_volume_head.loft",
+      "depends_on": [
+        "M07",
+        "M05"
+      ],
+      "inputs": [
+        "D04 air and dental tests only",
+        "E03 anchor concepts",
+        "M01",
+        "M02",
+        "M03",
+        "M04"
+      ],
+      "deliverables": [
+        "stdlib/continuum/implicit.wgsl",
+        "head.bin",
+        "open_and_sealed.json"
+      ],
+      "shot": "Sweep a narrow key from cheek to temple at 39°, then orbit to profile. Smile, blink, flare and seal the lips during a neck turn. Inspect the underside of the nose.",
+      "method": "Author the cranium, jaw, padded sockets and cheek supports directly. Fit a compact ellipsoidal field with C² kernels (1−r²)₊³. Split rays at support endpoints and isolate roots of the resulting degree ≤6 pieces. Refit full supports. Replace tissue locally with C² collars, preserving opposing walls. Insert the M02 pad, M03 lid and M04 mouth/alar structures on one host. Drive M05 once. Rebuild teeth, nasal paths and ear folds from the new anchors.",
+      "control": "Compare a fixed-tree compact cubic smooth minimum of the same broad quadrics. Hold anchors and apertures fixed. Use D04 clay only as a defect reference. Prefer the cheaper passing carrier.",
+      "prediction": "One unbroken strip of light crosses the temple. A separate short shadow appears under the moving cheek. The upper lid shades the iris and the nasal sill remains visible from below.",
+      "kill_gate": "Reject any GNM dependency, runtime head mesh, disconnected skin bubble, exposed seam, zero gradient on regular skin, goggle ring or lost through-path. Require 7/7 open witnesses in the open pose, nasal radius ≥0.4 mm for ≥8 mm, no exposed globe at closure, ≥1 mm moving lid shadow, zero sealed tooth pixels and both arcades visible through the open mouth. No smoothed normals in the clay test.",
+      "resolution_px": [
+        1024,
+        1024
+      ],
+      "metal_budget_ms": 8,
+      "metal_op": "<",
+      "metal_scope": "moving complete head, M02–M05, lighting and resolve before wardrobe and hair"
+    },
+    {
+      "rank": 2,
+      "id": "M07",
+      "batch": "4A",
+      "epoch": 4,
+      "title": "One section shader across six domains",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_4/M07_section_transfer",
+      "scene": "out/campaign_12h_continuum_frontier/epoch_4/M07_section_transfer/m07_section_transfer.loft",
+      "depends_on": [],
+      "inputs": [
+        "D03",
+        "M02",
+        "K01",
+        "W02",
+        "H05 #42, #45, #50, #92–100"
+      ],
+      "deliverables": [
+        "stdlib/continuum/section.wgsl",
+        "fixtures.bin",
+        "fixture_ranges.json"
+      ],
+      "shot": "Rack a low key across a 180 mm gate. At 76° yaw reverse it as the bank loads or the hinge opens. Keep each full host in the light path.",
+      "method": "One Main, one packed table and one compiled shader hash. Switch specimen=0..5 by record range alone. Export object-space support bounds and the ordered section query for D05 and W03. Author the causes of deformation offline. Track physical units on each host. Use 250 mm per D03 unit only on local fixtures. Convert trajectories and bounds with the geometry. Publish the world conversion separately.",
+      "control": "Retain the same front crest and color while removing the hidden return. Compare shadow, silhouette and the order of material and air.",
+      "prediction": "The same query exposes the underside of the loaded cheek, a plate backing, living tissue below bark, a broken rock shelf, cloth allowance and a flange seat.",
+      "specimens": [
+        {
+          "specimen": 0,
+          "name": "Cheek",
+          "gate": "At full smile reproduce at least six consecutive upper runs with ≥0.4 mm reversal and ≥0.2 mm air. No reversal in the last third."
+        },
+        {
+          "specimen": 1,
+          "name": "Rhino mantle",
+          "gate": "3 mm turned lip. Zero sky on 32 interior probes, at least eight lip → air → backing sequences."
+        },
+        {
+          "specimen": 2,
+          "name": "Tree fork bark and cambium",
+          "gate": "Route 12 ridges into 7+5. Every 2–6 mm fissure has a floor. No ring around the fork. One hinged curl casts onto cambium."
+        },
+        {
+          "specimen": 3,
+          "name": "Fractured rock",
+          "gate": "Recess weak beds 1–3 mm. Eight consecutive under-ledge probes see air and the shadow clears when lit from below."
+        },
+        {
+          "specimen": 4,
+          "name": "Cloth seam",
+          "gate": "At 6 mm stitch pitch recover 4±0.5% excess length under load. Pin drift <0.05 mm, no holes. The turned allowance shadows the panel."
+        },
+        {
+          "specimen": 5,
+          "name": "Intake flange",
+          "gate": "No light through the seated axial core at 0°. Visible slot by 45°. No collision through 90°."
+        }
+      ],
+      "kill_gate": "Any failing fixture, shader change, domain branch, thickened fake shadow or angle-specific rebuild kills the universal claim. Report the weakest of six. A six-up sheet earns no simultaneous world timing.",
+      "resolution_px": [
+        1024,
+        1024
+      ],
+      "metal_budget_ms": 10,
+      "metal_op": "<=",
+      "metal_scope": "worst of six moving full specimen frames, one fixture at a time"
+    },
+    {
+      "rank": 3,
+      "id": "M05",
+      "batch": "4A",
+      "epoch": 4,
+      "title": "Expression and neck tendons from compression",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_4/M05_sliding_folds",
+      "scene": "out/campaign_12h_continuum_frontier/epoch_4/M05_sliding_folds/m05_sliding_folds.loft",
+      "extra_limits": {
+        "pose_p95_ms_max": 0.65
+      },
+      "depends_on": [
+        "M07"
+      ],
+      "inputs": [
+        "M01",
+        "M02",
+        "M03",
+        "M04",
+        "H05 #31, #33–34, #40, #61–64"
+      ],
+      "deliverables": [
+        "stdlib/continuum/load.wgsl",
+        "pose_slots.json",
+        "guide_poses.bin"
+      ],
+      "shot": "Rotate the whole dressed bust, then turn only the head from −30° to +30°. Squint into light, smile harder on one side, clench, pull the lower lip and release above a fixed collar.",
+      "method": "Measure shortening before relief in the transported skin frame at 16 stations per guide. Spend surplus beyond 2% take-up in tapered folds. Keep active contraction separate from passive stretch. Route two SCM heads to the mastoid, slide a broad platysma sheet, widen masseter on clench and branch crow’s-feet only under compression. Emit guide deltas and contact limits for D05 and teacher states for N01. Use an authored anchor cage and the cheek fixture for independent development. D05 owns the final analytic join.",
+      "control": "Pose the same sections rigidly, then drive equal peak relief from smile alone. Hold camera motion independent of head motion.",
+      "prediction": "The brighter sternocleidomastoid switches sides, the masseter swells on clench without smiling and the fan at the eye vanishes on release.",
+      "kill_gate": "Reject rigid-motion relief ≥0.02 mm, a crease on a stretched strip, doubled lid roll, rooted neck slip, collar penetration, failure to swap sides or residual folds at neutral. A 6 mm sinusoid with 4% free slack should rise 0.38±0.04 mm. Kill pose cost over 0.65 ms.",
+      "resolution_px": [
+        1024,
+        1024
+      ],
+      "metal_budget_ms": 10,
+      "metal_op": "<=",
+      "metal_scope": "moving full bust with a separate pose allowance of ≤0.65 ms"
+    },
+    {
+      "rank": 4,
+      "id": "E06",
+      "batch": "4A",
+      "epoch": 4,
+      "title": "Elba and Hemsworth in the doorway",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_4/E06_dressed_likeness",
+      "scene": "out/campaign_12h_continuum_frontier/epoch_4/E06_dressed_likeness/e06_dressed_likeness.loft",
+      "depends_on": [
+        "D05",
+        "M05",
+        "M07"
+      ],
+      "inputs": [
+        "E03 training split and anchors",
+        "M01–M04",
+        "B05",
+        "B04",
+        "V02",
+        "H05 M06"
+      ],
+      "deliverables": [
+        "stdlib/continuum/attachment.wgsl",
+        "elba.bin",
+        "hemsworth.bin",
+        "frozen_views.json"
+      ],
+      "shot": "Give Idris Elba a dark wool coat and a soft silver-edged beard. Give Chris Hemsworth a pale open collar, wind-blown longer locks and beard. Each turns from a blue doorway into a warm practical, smiles, blinks and looks back. Match lens, light and framing.",
+      "method": "Fit the E03 strut layout anew. Treat orbital bone as a clearance floor beneath mobile pads with a tapered lateral transition. Never trace the bone as skin. Fit up to 12 resolved residuals per person after removing rigid and pose motion. Bind M01 pad response once through M02–M05. Rebuild scalp and jaw frames. Elba uses B05 directional Afro coils and ordered silver-over-dark beard. Hemsworth uses B04 swept ribbons, strand borders and beard. Share the new eye/key depth, garment shadows and scalp occlusion.",
+      "photo_split": {
+        "elba": {
+          "train": [
+            [
+              1
+            ],
+            [
+              2,
+              3,
+              4
+            ]
+          ],
+          "regression": [
+            5,
+            6
+          ]
+        },
+        "hemsworth": {
+          "train": [
+            [
+              1,
+              2,
+              3
+            ]
+          ],
+          "regression": [
+            4,
+            5
+          ]
+        },
+        "rule": "Equal exposure-group weights. Exclude hair/beard outline, spill, hand and microphone. Freeze masks, camera support, expression and light nuisance fits before comparing identity arms. No all-photo refit in evaluation. Reused views are exploratory."
+      },
+      "control": "Keep hair, wardrobe and light on both arms. Use common sections on the padded cage, then individual ones. Repeat with plausible alternate grooming and swapped coats. Include short dry clay diagnostics of the orbital transition. Count correct matches against three plausible distractors with similar styling, in shuffled order.",
+      "prediction": "Elba’s lifted cheek narrows the lower aperture without extinguishing the upper teeth. Hemsworth’s brow shades a recessed lid without a continuous rim. Recognition survives restyling.",
+      "kill_gate": "Per person require ≥4/5 independent four-way matches both dressed and restyled, ≥15% lower supported lid/ala/lip curve RMS against common sections, ≤2% relative outline regression and a separate ≥8/10 mean beauty vote. Require two visible curve families on each regression exposure, else OPEN. Reject rings, tooth leaks, beard skating, scalp piercing or first-10-mm root clearance p95 >1 mm. No averaging subjects.",
+      "resolution_px": [
+        1024,
+        1024
+      ],
+      "metal_budget_ms": 12,
+      "metal_op": "<=",
+      "metal_scope": "worst of the two individual dressed, fully groomed moving portraits"
+    },
+    {
+      "rank": 5,
+      "id": "W03",
+      "batch": "4A",
+      "epoch": 4,
+      "title": "Root Cathedral from the riverbed",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_4/W03_root_cathedral",
+      "scene": "out/campaign_12h_continuum_frontier/epoch_4/W03_root_cathedral/w03_root_cathedral.loft",
+      "depends_on": [
+        "M07"
+      ],
+      "inputs": [
+        "D03",
+        "K01",
+        "W01",
+        "W02",
+        "H05 #93–95"
+      ],
+      "deliverables": [
+        "root_vault.bin",
+        "w03_root_cathedral.wgsl",
+        "fork_anchor.json"
+      ],
+      "shot": "Start 25 cm above water beneath an arch of buttress roots. Pass a peeling bark lip, tilt up into the nave and follow an armored rhino calf across a shaft of sun. Reverse past the fork to reveal the far vault.",
+      "method": "Use only analytic sweeps, closed sections, masonry wedges, leaf membranes and a rearticulated K01 creature. #93 opens growth fissures above intact cambium, #94 routes grain into the two branches, #95 curls a hinged flake until contact. Share ordered blockers between the eye, sun, canopy volume and calf. Terminate direct shafts at opaque blockers and allow lit air elsewhere along the view. Publish the exact anchored curl for F04.",
+      "control": "Replace the fork with a smooth envelope carrying the same pigment and freeze the shaft. Repeat the low pass and reverse with the same wind and foot contacts.",
+      "prediction": "The curled edge separates from the trunk. Its shadow walks over the pale floor. The canopy gap lights the calf’s plates and its body cuts the beam before the far arch comes into view.",
+      "kill_gate": "Zero runtime geometry meshes or billboards, including the creature. Exempt only the fullscreen display triangle. Kill on an opaque painted crack, circular grain, sky through intact cambium or backed plates, floating feet, direct light behind the calf on a blocked sun ray, blocked camera route or missing reverse parallax.",
+      "resolution_px": [
+        1536,
+        1024
+      ],
+      "metal_budget_ms": 12,
+      "metal_op": "<=",
+      "metal_scope": "moving full beauty"
+    },
+    {
+      "rank": 6,
+      "id": "N01",
+      "batch": "4A",
+      "epoch": 4,
+      "title": "Distill synthetic motion into a tiny WGSL corrective",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_4/N01_distilled_motion",
+      "scene": "out/campaign_12h_continuum_frontier/epoch_4/N01_distilled_motion/n01_distilled_motion.loft",
+      "extra_limits": {
+        "predictor_bytes_exclusive": 256000,
+        "predictor_p95_ms_exclusive": 0.5,
+        "gnm_weights": 0,
+        "f32_network_bytes_before_metadata": 124928
+      },
+      "depends_on": [
+        "D05",
+        "M05",
+        "M07"
+      ],
+      "inputs": [
+        "H05 #33, #40, #51, #55, #61–64"
+      ],
+      "deliverables": [
+        "generate_pairs.py",
+        "train.py",
+        "splits.json",
+        "corrective.bin",
+        "stdlib/continuum/corrective.wgsl"
+      ],
+      "shot": "Counterturn through a one-sided smile, squint and clench on a human, an elf and a tusked orc. Roll the key under the cheek and along the neck. Show the held actors next to the high-detail teacher and cheap interpolation.",
+      "method": "Use a synthetic constrained high-resolution guide solve. Store rest anchors, morphology and drive paired with posed 3D sections, tendon paths, overhang depth, air intervals and contact labels. Learn only residuals over articulated rest. Compare a rank-12 interaction basis with a 32→64→64→384 MLP. Evaluate once per actor, emit 96 local four-scalar corrections, enforce analytic contacts and refit bounds before tracing. No view inputs. The 32 inputs are 16 shape ratios and 16 drive values. Use the same slot mask on each comparison arm. Subtract neutral predictions and account for any cached neutral data.",
+      "dataset": {
+        "species": [
+          "human",
+          "elf",
+          "tusked orc"
+        ],
+        "identities_per_species": 16,
+        "trajectories": 8,
+        "states_per_trajectory": 17,
+        "pairs": 6528,
+        "split": "Per species reserve identities 13–14 for validation and 15–16 for test. Train identities 1–12 on six single drives. Tune on trajectory 7 (turn plus blink) for validation identities only. Score trajectory 8 (asymmetric smile, squint, clench and counterturn) on test identities once. Quarantine remaining combinations and mirrored siblings.",
+        "drives": [
+          "blink",
+          "unilateral smile",
+          "squint",
+          "clench",
+          "neck counterturn",
+          "lip press",
+          "turn and blink",
+          "asymmetric smile, squint and clench in counterturn"
+        ]
+      },
+      "control": "Same input pose, identical analytical contacts and lighting. Compare direct interpolation of the six single-drive examples with the basis and network. Select on validation before opening test. Keep the smallest qualifying student.",
+      "prediction": "Mixed poses lift the outer mouth corner and crowd the lower lid without doubling the crease. Shadow and air order agree with the unseen teacher even on the tusked muzzle.",
+      "kill_gate": "Require <250 KiB for all predictor data including bases, scales, remaps, biases and lookup tables. Require <0.5 ms p95 for input packing through correction, contact projection and bounds update on M4. Per species require p95 3D section error ≤0.25 mm and ≥25% lower than interpolation on loaded stations. Reject any lost ordered gap, seal failure, detached tendon, neutral drift, GNM data or per-identity pose cache. If both fail, keep analytic M05.",
+      "resolution_px": [
+        1024,
+        1024
+      ],
+      "metal_budget_ms": 10,
+      "metal_op": "<=",
+      "metal_scope": "worst live full portrait across three body plans, including the student and contacts"
+    },
+    {
+      "rank": 7,
+      "id": "V03",
+      "batch": "4B",
+      "epoch": 4,
+      "title": "Tauriel at the edge of the light",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_4/V03_silvan_profile",
+      "scene": "out/campaign_12h_continuum_frontier/epoch_4/V03_silvan_profile/v03_silvan_profile.loft",
+      "depends_on": [
+        "D05",
+        "M05"
+      ],
+      "inputs": [
+        "V02",
+        "B04",
+        "M03",
+        "M04",
+        "references/elf/tauriel_portrait.png"
+      ],
+      "deliverables": [
+        "profile_support.bin",
+        "v03_silvan_profile.wgsl"
+      ],
+      "shot": "Start on the V02 29° view. Turn to 75° as copper side locks slip behind the near ear. Part the lips, blink, reverse the backlight and return to the original lens.",
+      "method": "Refit the padded skull, bridge, tip rotation, jaw angle and chin on D05. Use a view-independent adaptive raster skin derived from the new support for this tight budget. Retain closed M03 and M04 returns in both depth views. Refit B04 braids, break up the ruler-straight temple edge and retain thickness-dependent ear light.",
+      "control": "Hold the V02 braid, crop and lighting fixed for the shape pair. Compare to the single reference at its matched camera. At 75° use the analytic support as the silhouette control. Turn transmission off separately.",
+      "prediction": "The bridge flows into the brow, the tip projects less and a short chin taper separates jaw from collar. A thin warm edge survives behind the hair while the ear root stays darker.",
+      "kill_gate": "Require ≥15% lower registered nose and lower-face curve error versus V02 for each region at the reference angle, ≤1 px deviation of the raster profile from D05 and 4/5 preferences for the corrected turn. Reject a crushed nostril, lip seam, exposed globe on blink, clipped ear, floating tendril or uniform red ear. No invented profile ground truth.",
+      "resolution_px": [
+        1024,
+        1024
+      ],
+      "metal_budget_ms": 6,
+      "metal_op": "<",
+      "metal_scope": "moving dressed portrait with braid, wind, blink, ear transmission and resolve"
+    },
+    {
+      "rank": 8,
+      "id": "R04",
+      "batch": "4B",
+      "epoch": 4,
+      "title": "One brief changes cast, costume and world",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_4/R04_world_brief",
+      "scene": "out/campaign_12h_continuum_frontier/epoch_4/R04_world_brief/r04_world_brief.loft",
+      "extra_limits": {
+        "authored_and_private_bytes_exclusive": 4096
+      },
+      "depends_on": [
+        "M07",
+        "W03",
+        "E06"
+      ],
+      "inputs": [
+        "R02",
+        "R01",
+        "W01",
+        "B04",
+        "K01"
+      ],
+      "deliverables": [
+        "brief.schema.json",
+        "compile_brief.py",
+        "guard.json",
+        "courier.json",
+        "scene.bin"
+      ],
+      "shot": "Turn a basalt guard with a torch into a braided woodland courier beneath the root vault. Change one ear-cuff angle, rotate past the ear and then restore the guard.",
+      "method": "Extend R02’s physical-unit schema with species defaults, individual seed and bounded overrides, wardrobe sockets, groom, world placement and lamps. Compile the LLM-authored structured brief into numeric ranges for a fixed Main. Validate units, bounds and generation IDs. Publish all related tables together. Count every private sidecar and list all frozen shared dependencies. Read E06’s attachment frames for both wardrobes.",
+      "control": "Compare to hand-built records, reject a stale cuff socket and a 4,096-byte brief, then run A→B→A at the same final clock with no WGSL changes.",
+      "prediction": "One angle change reveals the ear without moving the lamp or the guard’s stance. A new seed changes individual anatomy while retaining the species and wardrobe.",
+      "kill_gate": "Each complete UTF-8 brief plus private inputs must be <4 KiB. Reject hidden per-brief geometry, changed shader hashes, stale packet acceptance, silent defaults, cuff drift >1 mm, no visible within-species variation or nonidentical restored buffers and pixels. Report generated binary bytes separately.",
+      "resolution_px": [
+        1536,
+        1024
+      ],
+      "metal_budget_ms": 12,
+      "metal_op": "<=",
+      "metal_scope": "worst of both full generated moving worlds"
+    },
+    {
+      "rank": 9,
+      "id": "A05",
+      "batch": "4B",
+      "epoch": 4,
+      "title": "A red shield lights the jaw in Basalt Pass",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_4/A05_shield_return",
+      "scene": "out/campaign_12h_continuum_frontier/epoch_4/A05_shield_return/a05_shield_return.loft",
+      "depends_on": [],
+      "inputs": [
+        "W01",
+        "A03",
+        "A04"
+      ],
+      "deliverables": [
+        "stdlib/continuum/moving_return.wgsl",
+        "shield.bin"
+      ],
+      "shot": "While the horn hides the flame, a red shield sweeps up below the Orc’s jaw, turns edge-on, then drops behind the coping. Keep the far arch and the rhino in frame.",
+      "method": "Sample the moving shield over its projected solid angle. Recompute lamp → shield and shield → receiver visibility, including wrist and horn, at the current pose. Replace the share of the old return blocked by the shield. Use A03’s current-pose diffuse return. Keep the direct shadow independent of pigment.",
+      "control": "Equal-luminance gray shield with identical depth, a black absorber and a blocked second leg. Lock direct lamp output and exposure. Compare the release frame to a fresh solve.",
+      "prediction": "A red band reaches the chin before the direct shadow clears. It vanishes as the coping breaks the path. The opposite wall still receives torchlight.",
+      "kill_gate": "On the frozen lit chin patch require red-minus-gray Δ(R−G) ≥0.02 in linear RGB, with the same sign as fresh transport. Require ≤0.002 on the fully blocked shield contribution from the first blocked frame. Reject different direct masks, global tint or a one-frame ghost.",
+      "resolution_px": [
+        1536,
+        1024
+      ],
+      "metal_budget_ms": 12,
+      "metal_op": "<=",
+      "metal_scope": "moving full beauty"
+    },
+    {
+      "rank": 10,
+      "id": "S01",
+      "batch": "4B",
+      "epoch": 4,
+      "title": "After Rain at the basalt ford",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_4/S01_after_rain",
+      "scene": "out/campaign_12h_continuum_frontier/epoch_4/S01_after_rain/s01_after_rain.loft",
+      "depends_on": [],
+      "inputs": [
+        "K01",
+        "W01",
+        "C03",
+        "R02"
+      ],
+      "deliverables": [
+        "stdlib/continuum/water_film.wgsl",
+        "ford.bin"
+      ],
+      "shot": "At ankle height an armored rhino steps past a wet iron shield. A torch reflects in a puddle, the hoof breaks it, water drains past chalky stone and a sheltered hide patch appears under a lifting plate.",
+      "method": "Deposit rain by exposure. Route finite water down posed surfaces and into connected low basins with overflow. Drive the iron’s narrow coat reflection, hide absorption, chalk loss and puddle boundaries from the same wet history. Use actual reflected geometry and local ripple normals. Connect the standing water to a known drain and log the wet front against the hoof contact.",
+      "control": "Dry, soaked and drained replays against one global roughness change of matched average gloss. Follow the same exposed and protected material points through the camera move.",
+      "prediction": "Iron flashes before hide darkens. A sheltered strip stays matte. Pale chalk remains beneath the overhang while the outer edge runs. Reflected flame splits at contact and disappears on drainage.",
+      "kill_gate": "Reject any direct rainfall under the sealed overlap, uphill runoff on the static stone, dielectric chalk turning metallic, unchanged reflection after hoof entry, reflection outside the wetted basin or failure to restore the same state on replay. All four material reads must survive the wide shot.",
+      "resolution_px": [
+        1536,
+        1024
+      ],
+      "metal_budget_ms": 12,
+      "metal_op": "<=",
+      "metal_scope": "moving full beauty"
+    },
+    {
+      "rank": 11,
+      "id": "F04",
+      "batch": "4B",
+      "epoch": 4,
+      "title": "From a 20 m nave to a 0.1 mm torn fibre",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_4/F04_continuous_zoom",
+      "scene": "out/campaign_12h_continuum_frontier/epoch_4/F04_continuous_zoom/f04_continuous_zoom.loft",
+      "depends_on": [
+        "W03",
+        "M07"
+      ],
+      "inputs": [
+        "F03",
+        "H05 #41, #45, #47, #59"
+      ],
+      "deliverables": [
+        "stdlib/continuum/footprint.wgsl",
+        "anchored_path.bin"
+      ],
+      "shot": "Follow one sunlit fork on W03 from a 20 m horizontal field to its curled bark, a 24 mm native view of a 0.1 mm torn fibre, then a 0.1 mm field across its split end. Reverse through the same anchors without a cut.",
+      "method": "Rebase from world to branch to local mm frames. Keep the hinge, underside and sun blockers geometric. Filter correlated slopes together in the anisotropic footprint, carrying lost variance to the remaining lobe once. Resolve sparse fibre coverage separately. Use analytic magnification for the last field and disclose the finest authored scale. Include the 20 m, 1,800 mm, 480 mm, 96 mm, 24 mm and 0.1 mm fields on a continuous log-width path.",
+      "control": "Hard distance switches and a fresh full-detail close start. Compare identical state on push, pullback and cold start. Track the same split under a moving glint with exposure locked.",
+      "prediction": "A transverse 0.1 mm fibre spans 0.00768 px at 20 m, 1 px at 153.6 mm, 1.6 px at 96 mm and 6.4 px at 24 mm. Its direction emerges inside one continuous highlight. The last push magnifies the existing edge.",
+      "kill_gate": "Kill any cut, substituted macro asset, >1 px resolved drift, closed air gap, sparkling or double-width highlight, unequal identical-state hashes or >1.5% integrated specular drift on the fixed nonzero 4× minification patch. No new optical detail claimed below the authoring pitch.",
+      "resolution_px": [
+        1536,
+        1024
+      ],
+      "metal_budget_ms": 12,
+      "metal_op": "<=",
+      "metal_scope": "full continuous push and reverse including the densest transition"
+    },
+    {
+      "rank": 12,
+      "id": "C05",
+      "batch": "4B",
+      "epoch": 4,
+      "title": "Three ages of one face at the forge",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_4/C05_three_ages",
+      "scene": "out/campaign_12h_continuum_frontier/epoch_4/C05_three_ages/c05_three_ages.loft",
+      "depends_on": [
+        "D05",
+        "M05"
+      ],
+      "inputs": [
+        "R01",
+        "B04",
+        "B05",
+        "H05 #71–80"
+      ],
+      "deliverables": [
+        "age_paths.bin",
+        "c05_three_ages.wgsl"
+      ],
+      "shot": "At 25, 50 and 78 the same craftswoman glances up from a forge, smiles on one side and lets it go. Repeat with a second adult identity and a different hair texture.",
+      "method": "Keep each skull, asymmetric brow and mouth anchors fixed. Separate deep cushion redistribution from lid slack, temple volume, jowl retention and residual fold curvature. Couple the smile to those changed rest lengths through M05. Age the same follicles only in the final pass. Vary relaxation time separately from neutral crease depth.",
+      "control": "Keep identical hair, pigment and coat for the first trio. Compare with young geometry carrying gray hair and wrinkle normals. Swap grooming histories in the finished portraits.",
+      "prediction": "The lid covers more of the eye and a cheek fold persists longer with age, while the same off-center smile and jaw landmarks identify the person.",
+      "kill_gate": "For each identity require ≥4/5 independent viewers to order the three ages under matched styling and ≥4/5 to match the person across age among four choices. Kill on hair-only ordering, changing skull landmarks, failed blink, collapsed lips or a permanent smile crease shared by all ages.",
+      "resolution_px": [
+        1024,
+        1024
+      ],
+      "metal_budget_ms": 12,
+      "metal_op": "<=",
+      "metal_scope": "worst individual dressed frame at 25, 50 or 78 for each of two identities"
+    },
+    {
+      "rank": 13,
+      "id": "M08",
+      "batch": "reserve",
+      "epoch": 5,
+      "title": "The first spoken word",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_5/M08_speech_contact",
+      "scene": "out/campaign_12h_continuum_frontier/epoch_5/M08_speech_contact/m08_speech_contact.loft",
+      "depends_on": [
+        "D05",
+        "M05"
+      ],
+      "inputs": [
+        "M03",
+        "M04"
+      ],
+      "deliverables": [
+        "speech.bin",
+        "stdlib/continuum/oral_contact.wgsl"
+      ],
+      "shot": "A dressed speaker says ‘move’ in profile and three quarters under a rising practical. Watch /m/, the rounded vowel and /v/ at the teeth.",
+      "method": "Route jaw, tongue, inner lip and cheek anchors through ordered targets. Slide the compressed lips at /m/, then seat the lower lip against the upper incisors for /v/. Keep the oral vault dark only by occlusion.",
+      "control": "Interpolate three independent mouth poses on the same clock without contact projection.",
+      "prediction": "The closed lips bulge, open as a ring and turn inward against the teeth before releasing.",
+      "kill_gate": "Reject any dental pixel through the /m/ seal, missing aperture on the vowel, >0.2 mm intended contact gap at /v/, penetration or corner flash in either view.",
+      "resolution_px": [
+        1024,
+        1024
+      ],
+      "metal_budget_ms": 10,
+      "metal_op": "<=",
+      "metal_scope": "moving full beauty"
+    },
+    {
+      "rank": 14,
+      "id": "K02",
+      "batch": "reserve",
+      "epoch": 5,
+      "title": "A glider unfurls across the root vault",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_5/K02_membrane_flight",
+      "scene": "out/campaign_12h_continuum_frontier/epoch_5/K02_membrane_flight/k02_membrane_flight.loft",
+      "depends_on": [
+        "W03",
+        "M07"
+      ],
+      "inputs": [
+        "K01",
+        "H05 #54, #68"
+      ],
+      "deliverables": [
+        "wing.bin",
+        "stdlib/continuum/membrane.wgsl"
+      ],
+      "shot": "A folded glider drops past the canopy, spreads two wings against the sun and casts its rib pattern over the calf.",
+      "method": "Link articulated spars to a two-sided closed membrane. Match slack between ribs with contact-limited folds. Use traversed thickness to attenuate the same sun rays that reach the floor.",
+      "control": "Simple opaque envelope, then a constant-opacity sheet. Reverse the camera as the wing opens.",
+      "prediction": "The thin web glows between darker ribs. A pleat vanishes as the span reaches full extension and its double shadow merges.",
+      "kill_gate": "Reject detached roots, unlit reverse faces, a pinhole in a taut cell, equal transmission through web and spar or any rib shadow remaining after the wing clears.",
+      "resolution_px": [
+        1536,
+        1024
+      ],
+      "metal_budget_ms": 12,
+      "metal_op": "<=",
+      "metal_scope": "moving full beauty"
+    },
+    {
+      "rank": 15,
+      "id": "W05",
+      "batch": "reserve",
+      "epoch": 5,
+      "title": "Two hands trade the only lamp",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_5/W05_lamp_exchange",
+      "scene": "out/campaign_12h_continuum_frontier/epoch_5/W05_lamp_exchange/w05_lamp_exchange.loft",
+      "depends_on": [
+        "R04",
+        "A05"
+      ],
+      "inputs": [
+        "W01",
+        "W02"
+      ],
+      "deliverables": [
+        "exchange.bin",
+        "w05_lamp_exchange.wgsl"
+      ],
+      "shot": "The guard passes the lantern through the root gate to a courier. Frame both faces and the grip as the foreground hand opens.",
+      "method": "Share a single rigid emitter and solve finger constraints on the handle through double support. Feed both actors and the gate into the same lamp and return queries. Keep ownership independent of camera.",
+      "control": "Parent the lamp abruptly to the second hand and light each actor separately.",
+      "prediction": "The releasing fingers cast moving shadows across the receiving palm while the same light slides from one face to the other.",
+      "kill_gate": "Kill a frame with no supporting grip, >1 mm grip drift during contact, a duplicate emitter, a missing cross-hand shadow or a brightness step when ownership changes.",
+      "resolution_px": [
+        1536,
+        1024
+      ],
+      "metal_budget_ms": 12,
+      "metal_op": "<=",
+      "metal_scope": "moving full beauty"
+    },
+    {
+      "rank": 16,
+      "id": "B07",
+      "batch": "reserve",
+      "epoch": 5,
+      "title": "A caught braid under a traveling hood",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_5/B07_hood_release",
+      "scene": "out/campaign_12h_continuum_frontier/epoch_5/B07_hood_release/b07_hood_release.loft",
+      "depends_on": [
+        "M07"
+      ],
+      "inputs": [
+        "B04",
+        "B05",
+        "B06"
+      ],
+      "deliverables": [
+        "contact_locks.bin",
+        "stdlib/continuum/strand_contact.wgsl"
+      ],
+      "shot": "Pull a stitched hood back over a braid, catch two curls at the seam, then release under a rim light. Repeat on short coils.",
+      "method": "Keep dense B04 or B05 coverage. Isolate crossing guides at the moving hem, debit their original opacity and use B06 ordered re-entry only on those guides. Constrain sliding roots and preserve length.",
+      "control": "Same contact with a one-hit curl and a rigid hood clearance offset.",
+      "prediction": "A loop attenuates the bright slit twice and springs clear while the main mass settles behind the ear.",
+      "kill_gate": "Reject cloth piercing, stuck tips, a black doubled edge, >1 mm root drift or no visible improvement over the one-hit contact. Drop the exception if the simpler groom ties.",
+      "resolution_px": [
+        1024,
+        1024
+      ],
+      "metal_budget_ms": 10,
+      "metal_op": "<=",
+      "metal_scope": "moving full beauty"
+    },
+    {
+      "rank": 17,
+      "id": "D07",
+      "batch": "reserve",
+      "epoch": 6,
+      "title": "Break a geode open under a lamp",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_6/D07_split_geode",
+      "scene": "out/campaign_12h_continuum_frontier/epoch_6/D07_split_geode/d07_split_geode.loft",
+      "depends_on": [
+        "M07"
+      ],
+      "inputs": [
+        "D03",
+        "H05 #96–97"
+      ],
+      "deliverables": [
+        "fracture.bin",
+        "stdlib/continuum/fracture.wgsl"
+      ],
+      "shot": "Rotate a wet stone, lever its two halves apart and let a lamp penetrate the first hairline gap. Rejoin them from behind.",
+      "method": "Generate a single irregular fracture in rest space, complementary closed walls, an explicit missing chip and a shared mineral vein. Transform each half independently. Recompute the slit and internal light.",
+      "control": "Paint a crack across the original surface, then use two unrelated fracture fields.",
+      "prediction": "A vein ends on one cut and resumes at the matching point on the opposite wall. The first beam narrows to darkness on closure.",
+      "kill_gate": "Kill mismatched vein endpoints >0.2 mm after reassembly, light through the intact seal, reversed interior normals or a gap that stays black when directly illuminated.",
+      "resolution_px": [
+        1024,
+        1024
+      ],
+      "metal_budget_ms": 10,
+      "metal_op": "<=",
+      "metal_scope": "moving full beauty"
+    },
+    {
+      "rank": 18,
+      "id": "R05",
+      "batch": "reserve",
+      "epoch": 6,
+      "title": "Four related adults survive a costume exchange",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_6/R05_family_recast",
+      "scene": "out/campaign_12h_continuum_frontier/epoch_6/R05_family_recast/r05_family_recast.loft",
+      "depends_on": [
+        "R04",
+        "M08"
+      ],
+      "inputs": [
+        "R01",
+        "B04",
+        "B05"
+      ],
+      "deliverables": [
+        "family.json",
+        "identity_slots.bin"
+      ],
+      "shot": "Four adult siblings repeat the same line at the same window. Exchange coats, length, curl and lighting, then return the first speaker.",
+      "method": "Hold shared family proportions while varying orbit, cheek support, mouth asymmetry and jaw independently of finish. Rebind voice poses and grooming to each generated head.",
+      "control": "Same family with only hair and surface seeds changed on one skull.",
+      "prediction": "The same speaker remains identifiable by the eye shape and off-axis articulation after restyling.",
+      "kill_gate": "Require at least 4/5 independent four-way matches for each restyled sibling, four distinct geometry packets and identical restoration. Reject a frozen articulation or costume-driven recognition.",
+      "resolution_px": [
+        1024,
+        1024
+      ],
+      "metal_budget_ms": 12,
+      "metal_op": "<=",
+      "metal_scope": "moving full beauty"
+    },
+    {
+      "rank": 19,
+      "id": "A06",
+      "batch": "reserve",
+      "epoch": 6,
+      "title": "A moving stained-glass window projects onto flesh",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_6/A06_colored_aperture",
+      "scene": "out/campaign_12h_continuum_frontier/epoch_6/A06_colored_aperture/a06_colored_aperture.loft",
+      "depends_on": [
+        "W03",
+        "M07"
+      ],
+      "inputs": [
+        "W02",
+        "A04"
+      ],
+      "deliverables": [
+        "window.bin",
+        "stdlib/continuum/transmission.wgsl"
+      ],
+      "shot": "A hinged amber pane crosses a blue pane in the broken nave. A lead rib slides from a scout’s ear onto the stone behind.",
+      "method": "Intersect actual pane volumes and opaque ribs on sun segments. Accumulate absorption along each chord. Filter the finite opening against the source and shade the exposed backing separately.",
+      "control": "Fixed projected color pattern, clear panes and an opaque shutter.",
+      "prediction": "The overlap shifts hue and darkens. Rib shadows separate at different receiver depths, then the shutter removes both colors.",
+      "kill_gate": "Reject a colored patch on a blocked receiver, tint after the shutter shuts, a pattern locked to the lens or identical shadow displacement at the two chosen unequal depths under a rotating sun.",
+      "resolution_px": [
+        1536,
+        1024
+      ],
+      "metal_budget_ms": 12,
+      "metal_op": "<=",
+      "metal_scope": "moving full beauty"
+    },
+    {
+      "rank": 20,
+      "id": "W06",
+      "batch": "reserve",
+      "epoch": 6,
+      "title": "The floodgate opens at dawn",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_6/W06_floodgate",
+      "scene": "out/campaign_12h_continuum_frontier/epoch_6/W06_floodgate/w06_floodgate.loft",
+      "depends_on": [
+        "S01",
+        "M07",
+        "A05"
+      ],
+      "inputs": [
+        "W02",
+        "K01"
+      ],
+      "deliverables": [
+        "sluice.bin",
+        "w06_floodgate.wgsl"
+      ],
+      "shot": "From downstream watch an iron gate lift. A first shaft finds a sleeping beast, then a sheet of water breaks its reflection and darkens chalk above the step.",
+      "method": "Use M07’s flange and actual aperture to gate sky and water separately. Route a finite reservoir through connected basins. Carry the wet line and reflected emitter into S01. Recompute bounce as the blade rises.",
+      "control": "Cycle a sealed gate with the same lamp and reservoir, then open with the reservoir empty.",
+      "prediction": "Light reaches the far step before the water front. On closing, the beam stops immediately while downstream water continues to drain.",
+      "kill_gate": "Kill light or inflow across the sealed lip, a water front in the dry replay, reflection on a dry step, water disappearing instantly at closure or swapped light and arrival order.",
+      "resolution_px": [
+        1536,
+        1024
+      ],
+      "metal_budget_ms": 12,
+      "metal_op": "<=",
+      "metal_scope": "moving full beauty"
+    }
+  ]
+}
