@@ -1,0 +1,467 @@
+[
+  {
+    "id": "R1-N01",
+    "title": "N01 Ines Coils+Vol",
+    "ok": true,
+    "hero_webp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_1/metal_live/r1_n01_hero.webp",
+    "extras": {
+      "yaw_neg32": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_1/metal_live/r1_n01_yaw_neg32.webp",
+      "vol_off": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_1/metal_live/r1_n01_vol_off.webp"
+    },
+    "p50_ms": 7.263,
+    "p95_ms": 9.075,
+    "contended": true,
+    "lc_before_ms": 2.917,
+    "lc_after_ms": 1.25,
+    "precision": "f32 (requested)",
+    "passes": [
+      [
+        "key_depth",
+        0.439
+      ],
+      [
+        "head_pass",
+        4.653
+      ],
+      [
+        "coil_hair",
+        1.775
+      ],
+      [
+        "composite",
+        0.388
+      ]
+    ]
+  },
+  {
+    "id": "R1-N02",
+    "title": "N02 Shells&Fins Afro",
+    "ok": true,
+    "hero_webp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_1/metal_live/r1_n02_hero.webp",
+    "extras": {
+      "yaw_neg32": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_1/metal_live/r1_n02_yaw_neg32.webp"
+    },
+    "p50_ms": 20.437,
+    "p95_ms": 22.571,
+    "contended": true,
+    "lc_before_ms": 2.917,
+    "lc_after_ms": 0.68,
+    "precision": "f32 (requested)",
+    "passes": [
+      [
+        "key_depth",
+        0.282
+      ],
+      [
+        "head_skin",
+        1.239
+      ],
+      [
+        "hair_fins",
+        4.24
+      ],
+      [
+        "hair_shells",
+        14.435
+      ],
+      [
+        "finish",
+        0.132
+      ]
+    ]
+  },
+  {
+    "id": "R1-N03",
+    "title": "N03 Arcane Painterly",
+    "ok": true,
+    "hero_webp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_1/metal_live/r1_n03_hero.webp",
+    "extras": {
+      "gold_rim": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_1/metal_live/r1_n03_gold_rim.webp"
+    },
+    "p50_ms": 12.715,
+    "p95_ms": 14.453,
+    "contended": true,
+    "lc_before_ms": 2.898,
+    "lc_after_ms": 0.681,
+    "precision": "f32 (requested)",
+    "passes": [
+      [
+        "key_depth",
+        0.126
+      ],
+      [
+        "portrait",
+        1.997
+      ],
+      [
+        "light_strands",
+        0.0
+      ],
+      [
+        "sweep_strands",
+        11.427
+      ],
+      [
+        "finish",
+        0.705
+      ]
+    ]
+  },
+  {
+    "id": "R1-N04",
+    "title": "N04 Penner LUT Skin",
+    "ok": true,
+    "hero_webp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_1/metal_live/r1_n04_hero.webp",
+    "extras": {
+      "elder": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_1/metal_live/r1_n04_elder.webp"
+    },
+    "p50_ms": 7.208,
+    "p95_ms": 8.488,
+    "contended": true,
+    "lc_before_ms": 2.916,
+    "lc_after_ms": 1.603,
+    "precision": "f32 (requested)",
+    "passes": [
+      [
+        "key_depth",
+        0.739
+      ],
+      [
+        "portrait",
+        4.046
+      ],
+      [
+        "light_strands",
+        0.0
+      ],
+      [
+        "clear_hair",
+        3.622
+      ],
+      [
+        "sweep_strands",
+        2.055
+      ],
+      [
+        "finish",
+        0.266
+      ]
+    ]
+  },
+  {
+    "id": "R1-N05",
+    "title": "N05 DualRefract Eyes",
+    "ok": true,
+    "hero_webp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_1/metal_live/r1_n05_hero.webp",
+    "extras": {
+      "full_elba": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_1/metal_live/r1_n05_full_elba.webp",
+      "macro_elder": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_1/metal_live/r1_n05_macro_elder.webp"
+    },
+    "p50_ms": 4.79,
+    "p95_ms": 8.766,
+    "contended": true,
+    "lc_before_ms": 2.918,
+    "lc_after_ms": 2.916,
+    "precision": "f32 (requested)",
+    "passes": [
+      [
+        "key_depth",
+        0.66
+      ],
+      [
+        "portrait",
+        3.24
+      ],
+      [
+        "sweep_strands",
+        0.48
+      ],
+      [
+        "finish",
+        0.392
+      ]
+    ]
+  },
+  {
+    "id": "R1-N06",
+    "title": "N06 Scheuermann Cards",
+    "ok": true,
+    "hero_webp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_1/metal_live/r1_n06_hero.webp",
+    "extras": {
+      "yaw_neg35": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_1/metal_live/r1_n06_yaw_neg35.webp"
+    },
+    "p50_ms": 9.13,
+    "p95_ms": 10.113,
+    "contended": true,
+    "lc_before_ms": 2.917,
+    "lc_after_ms": 0.939,
+    "precision": "f32 (requested)",
+    "passes": [
+      [
+        "key_depth",
+        0.121
+      ],
+      [
+        "hair_key_depth",
+        1.177
+      ],
+      [
+        "rim_depth",
+        0.042
+      ],
+      [
+        "hair_rim_depth",
+        1.649
+      ],
+      [
+        "portrait",
+        1.589
+      ],
+      [
+        "hair_core",
+        2.6
+      ],
+      [
+        "hair_fringe",
+        1.326
+      ],
+      [
+        "finish",
+        0.498
+      ]
+    ]
+  },
+  {
+    "id": "R1-H01",
+    "title": "H01 Shinkai Anime",
+    "ok": true,
+    "hero_webp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_1/metal_live/r1_h01_hero.webp",
+    "extras": {
+      "smile": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_1/metal_live/r1_h01_smile.webp"
+    },
+    "p50_ms": 12.816,
+    "p95_ms": 15.093,
+    "contended": true,
+    "lc_before_ms": 2.918,
+    "lc_after_ms": 0.681,
+    "precision": "f32 (requested)",
+    "passes": [
+      [
+        "key_depth",
+        0.132
+      ],
+      [
+        "portrait",
+        1.094
+      ],
+      [
+        "light_strands",
+        0.0
+      ],
+      [
+        "sweep_strands",
+        11.53
+      ],
+      [
+        "finish",
+        0.723
+      ]
+    ]
+  },
+  {
+    "id": "R1-H02",
+    "title": "H02 Pixar Soft 3D",
+    "ok": true,
+    "hero_webp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_1/metal_live/r1_h02_hero.webp",
+    "extras": {},
+    "p50_ms": 11.893,
+    "p95_ms": 13.624,
+    "contended": true,
+    "lc_before_ms": 2.917,
+    "lc_after_ms": 0.678,
+    "precision": "f32 (requested)",
+    "passes": [
+      [
+        "key_depth",
+        0.11
+      ],
+      [
+        "portrait",
+        1.333
+      ],
+      [
+        "light_strands",
+        0.0
+      ],
+      [
+        "sweep_strands",
+        11.06
+      ],
+      [
+        "finish",
+        0.313
+      ]
+    ]
+  },
+  {
+    "id": "R1-H03",
+    "title": "H03 SpiderVerse Comic",
+    "ok": true,
+    "hero_webp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_1/metal_live/r1_h03_hero.webp",
+    "extras": {},
+    "p50_ms": 13.096,
+    "p95_ms": 15.28,
+    "contended": true,
+    "lc_before_ms": 2.915,
+    "lc_after_ms": 0.678,
+    "precision": "f32 (requested)",
+    "passes": [
+      [
+        "key_depth",
+        0.112
+      ],
+      [
+        "portrait",
+        1.103
+      ],
+      [
+        "light_strands",
+        0.0
+      ],
+      [
+        "sweep_strands",
+        11.8
+      ],
+      [
+        "finish",
+        0.696
+      ]
+    ]
+  },
+  {
+    "id": "R1-H04",
+    "title": "H04 Matcap Suite",
+    "ok": true,
+    "hero_webp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_1/metal_live/r1_h04_hero.webp",
+    "extras": {
+      "wax": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_1/metal_live/r1_h04_wax.webp",
+      "bronze": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_1/metal_live/r1_h04_bronze.webp",
+      "charcoal": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_1/metal_live/r1_h04_charcoal.webp"
+    },
+    "p50_ms": 4.971,
+    "p95_ms": 5.531,
+    "contended": true,
+    "lc_before_ms": 2.917,
+    "lc_after_ms": 2.917,
+    "precision": "f32 (requested)",
+    "passes": [
+      [
+        "sculpt",
+        4.068
+      ],
+      [
+        "finish",
+        0.894
+      ]
+    ]
+  },
+  {
+    "id": "R1-H05",
+    "title": "H05 FakeBounce Cinema",
+    "ok": true,
+    "hero_webp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_1/metal_live/r1_h05_hero.webp",
+    "extras": {
+      "bladerunner": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_1/metal_live/r1_h05_bladerunner.webp",
+      "overcast": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_1/metal_live/r1_h05_overcast.webp"
+    },
+    "p50_ms": 11.014,
+    "p95_ms": 14.467,
+    "contended": true,
+    "lc_before_ms": 2.918,
+    "lc_after_ms": 1.248,
+    "precision": "f32 (requested)",
+    "passes": [
+      [
+        "key_depth",
+        1.402
+      ],
+      [
+        "portrait",
+        4.316
+      ],
+      [
+        "clear_strands",
+        0.0
+      ],
+      [
+        "light_strands",
+        0.825
+      ],
+      [
+        "sweep_strands",
+        7.903
+      ],
+      [
+        "resolve_strands",
+        0.485
+      ],
+      [
+        "finish",
+        0.494
+      ]
+    ]
+  },
+  {
+    "id": "R1-H06",
+    "title": "H06 Rembrandt Impasto",
+    "ok": true,
+    "hero_webp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_1/metal_live/r1_h06_hero.webp",
+    "extras": {
+      "elder": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_1/metal_live/r1_h06_elder.webp"
+    },
+    "p50_ms": 12.34,
+    "p95_ms": 13.298,
+    "contended": true,
+    "lc_before_ms": 2.917,
+    "lc_after_ms": 0.683,
+    "precision": "f32 (requested)",
+    "passes": [
+      [
+        "key_depth",
+        0.621
+      ],
+      [
+        "rim_depth",
+        0.801
+      ],
+      [
+        "portrait",
+        6.687
+      ],
+      [
+        "clear_strands",
+        0.0
+      ],
+      [
+        "light_strands",
+        0.955
+      ],
+      [
+        "sweep_strands",
+        8.242
+      ],
+      [
+        "resolve_strands",
+        0.391
+      ],
+      [
+        "oil_compose",
+        0.349
+      ],
+      [
+        "impasto_kuwahara",
+        1.443
+      ]
+    ]
+  }
+]
