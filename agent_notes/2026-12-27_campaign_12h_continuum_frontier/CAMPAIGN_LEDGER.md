@@ -137,3 +137,26 @@
   4. **`B04`** — *Groom Engine A: Curved Raster Ribbons + Exact Strand Borders* (`<= 3.8 ms`, tested on Tauriel copper braid + Elba coils/silver beard + Heroine pale center part!).
   5. **`B05`** — *Groom Engine B: Sparse Deforming Directional Volume Bricks* (2 orientation populations + ordered pigment sublayers, competing head-to-head on the exact same 3 styles!).
   6. **`B06`** — *Groom Engine C: Compacted Analytic-Clip Swept Curves with Re-Entry Queue* (competing head-to-head on the exact same 3 styles!).
+
+
+---
+
+## Epoch 3 (Hr 4–6) — Completed, Verified Live on Apple M4 Metal & Audited (`17:38 KST`)
+
+- **13 `gpt-6.3-astra --effort ultra` lanes + `H05` 100 Continuum Mesoscale Shape Ideas (`10 categories × 10 directions × 43 math operators`) — `0 LOC` in `crates/`:**
+  - **Unified 3D Worlds (ALL LIVE M4 METAL `1536×1024 <= 12 ms`):**
+    * **`K01` Full-Body Walking Armored Rhino:** **`4.024 / 4.044 ms`** uncontended (`247 FPS`!), **`55.9 KiB`** zero-mesh, `70,799 → 0` sky leaks (`H05 #92` rolled backed plates), `0.00024 mm` foot drift, river reflections & ripples (`Audit: 6.8/10` — frozen as completed zero-mesh milestone).
+    * **`W01` Basalt Pass World:** **`6.251 / 9.410 ms`** (`contended=True`) — Film Orc + Torch behind Rhino horn while lighting opposite basalt arch + 60° truck & reverse gate (`0/291` owner errors; `Audit: 5.8/10`).
+    * **`W02` Mech Deck Sci-Fi World:** **`7.136 / 8.145 ms`** (`contended=True`) — `0/262,144` sealed louver leaks, volumetric light shafts, pilot 5-fingered glove shadow on mech ankle, deck reflections (`Audit: 6.6/10`).
+  - **Flagship Integrated Hero (`13.5×` Live Metal Speedup!):**
+    * **`V02` Tauriel Silvan Master:** **`4.796 / 5.814 ms`** uncontended (`208 FPS`!! `3.70 ms` total groom clearing `<= 3.8 ms`!) — `B04` copper braids + `M01` mesoscale + physical ear-cartilage backlight glow (`Audit: 5.0/10`, `+1.0` vs E2; needs non-GNM slim nose/jaw profile & lashes).
+  - **3-Way Groom Shoot-Out (LIVE M4 METAL `1024²`):**
+    * **`B04` Ribbons + Strands:** **`6.16 / 8.35 / 10.88 ms`** (`4×–8×` faster than `V01`, zero center-part seam; `Audit: 5.1/10`).
+    * **`B05` Directional Volume Bricks:** **`10.45 / 8.78 / 12.42 ms`** (`~5 ms` groom-only, velvety Afro coils & silver-over-dark beard; `Audit: 5.8/10`).
+    * **`B06` Lean 353-Line Swept Curves:** **`8.89 / 13.31 / 14.12 ms`** (`2.00 ms` resolve = `23×` faster than `V01`, finest helical curls & double-crossing curl attenuation `41.8%→17.5%`; `Audit: 6.0/10` visual winner).
+    * **Epoch 4 Groom Synthesis:** Fuse `B06` outer curls over cheap `B05` volume interior (`<= 8 ms`) + follicle-alpha temple fade; refine `B04` ribbon taper for long braids/waves; **KILL `V01` 47 ms monolith**.
+  - **Continuum Mesoscale Shape (`0.5–18 mm`) & GNM Falsification:**
+    * **`M01` Human `0.5–18 mm` Mesoscale:** **`7.086 / 11.386 ms`** (`+43%` normal power, `13.39 mm²` new smile shadow, `clay_on ~6.3/10` — proved missing mesoscale band caused the ghoulish doll look!).
+    * **`M02` Cheek Return (`5.53 ms`, `346 KiB`), `M03` Lid/Hood/Tear Meniscus (`5.89 ms`, `12 KiB`, `0.000 mm` blink gap, `1.51–2.15 mm` 3D iris shadow), `M04` Rolled Lips/Alar Wings (`5.36 ms`, `58 KiB`, `0/244k` corner leaks):** All zero-GNM; raw unfiltered clay exposed **D04's lumpy 713 hard-union sphere base** (`Audit: 4.6–5.4/10`) → **Epoch 4 #1 fix: Smooth `C²` zero-GNM implicit head (`D05`)!**
+    * **`E03` Skull Cage (`4.4/10`, `-31%` Elba contour but rigid bone goggles) vs `E04` Carved Carrier (`5.4/10`, `+26.6%` Elba contour & clean rolled lips, but GNM's `8.7–9.8 mm` clamp killed likeness):** Both honestly rejected for ship; proved GNM holds back hero likeness and silhouette freedom.
+- **Full Reflection & Audit:** `epoch_3/EPOCH3_LEARNINGS_AND_REFLECTION.md` & `epoch_3/audit/EPOCH3_ADVERSARIAL_VISUAL_AUDIT.md`.

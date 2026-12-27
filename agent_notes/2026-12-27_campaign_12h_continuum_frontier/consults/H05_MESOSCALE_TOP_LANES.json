@@ -1,0 +1,648 @@
+{
+  "name": "H05_MESOSCALE_TOP_LANES",
+  "status": "Proposed experiments only. No new render, fit, timing or visual score.",
+  "companion": "H05_CONTINUUM_MESOSCALE_SHAPE_100_IDEAS.md",
+  "root": "out/campaign_12h_continuum_frontier/",
+  "paths": "All paths except root are relative to root unless described otherwise. These are future deliverable specifications. Do not overwrite source lanes.",
+  "objective": "Visible, pose-correct 0.5–18 mm relief on a living human at portrait distance. Reuse the same occupied sections on nonhuman surfaces.",
+  "starting_points": {
+    "analytic": "epoch_2/D04_closed_volume_head/d04_volume_head.loft",
+    "geometry": "epoch_2/D04_closed_volume_head/d04_head_builder.py",
+    "mesh_comparison": "epoch_3/M01_human_mesoscale_continuum_shape/m01_mesoscale_human.loft",
+    "solids": "epoch_2/D03_free_camera_solids/d03_rhino_hero.loft",
+    "comparison_rule": "M01 is in progress. Compare its relief on the same host, pose and lamp when frozen. Its native controls are clay, expr, meso_on and yaw. Never call different heads an A/B. Record a separate within-host comparison if cross-binding is unavailable.",
+    "profile_caveat": "D04 4.615 ms median and 5.319 ms interpolated p95 on 60 archived frames are contended. D03 and all seven V01 profiles are contended too. No clean headroom has been established."
+  },
+  "contract": {
+    "build_order": "Ranks 1–3 prototype independently on the same D04 neutral with a common section layout. Rank 4 computes poses with or without the first three. Rank 5 locks a joined, trained human. Rank 6 ports the query. Replay adverse views after every join.",
+    "shared_implementation": "Each named schedule Main imports a sibling WGSL module with the scene stem and reads a same-stem .bin of object-space records. Use local copies of the unchanged host input tables. No Rust or tracked edits. No subject branches in common WGSL. A scene selects numeric record ranges, transforms and coefficients. Maximum seven storage buffers per stage. Publish recipe bytes, shared banks, per-instance input, transient peak and CPU prep time separately. Use the same section decoder in each module. Recheck the numerical declarations after adding or reordering parameters. Use integer values for selectors and 0 or 1 for switches.",
+    "section": "Store material guide knots with a right-handed transported frame, signed transverse and normal section controls, closed back wall, attachment weights, owner, conservative swept support and contact partner. Generate graph, closed return or subtractive slot records. Tie section endpoints and slopes to a common collar. Subtract inside the collar before adding a replacement. Preserve orientation, tangencies and air. Rebuild bounds from packed coefficients after editing. Revalidate D04 power-cell restrictions if an owning solid changes.",
+    "schedule": [
+      "pose and refit affected bounds",
+      "intersect host and sparse sections, write ray parameter, owner and normal data, or float4 ordered endpoints in channel 2",
+      "shade with current geometric visibility for the key",
+      "resolve edge coverage and present"
+    ],
+    "sensor": "One 1024×1024 f32 image, camera and key using the same current occupancy. Use D04 focus points 0 bust, 1 nose, 2 ear, 3 mouth, 4 eye. Add 5 at (32,258,119) mm on the near cheek and 6 at (28,169,51) mm on the neck. M07 defines its own domain-local center. At zero yaw the eye is on +z. The key points toward the lamp at key_elevation degrees out of the image plane with azimuth measured from image right toward up. Remap all numeric WGSL parameter slots to the final sorted Loft declaration order.",
+    "common_loft_declarations": [
+      "param azimuth: f = 135 in 0..360",
+      "param channel: f = 0 in 0..5",
+      "param cutaway: f = 0 in 0..1",
+      "param elevation: f = 3 in -90..90",
+      "param focus: f = 0 in 0..6",
+      "param key_elevation: f = 20 in 1..89",
+      "param meso_on: f = 1 in 0..1",
+      "param motion: f = 0 in 0..1",
+      "param yaw: f = 23 in -180..180",
+      "param zoom: f = 1 in 0.5..12"
+    ],
+    "channel": {
+      "0": "Beauty with fixed exposure, matched finish and geometry-dependent key visibility.",
+      "1": "Bare neutral Lambert clay, unit geometric normals, one hard key plus constant 0.12 fill. No fitted normals, pigment, bump, pore, hair, AO, SSS, wet lobe, bloom, edge sharpening or screen-space horizon.",
+      "2": "Write first two occupied spans in signed mm to float4 Layers. Nearest first in descending D04 ray parameter. Display gap and failure colors. Inspect deeper events via independent section probes.",
+      "3": "World shading normal for auditing smoothing only.",
+      "4": "World geometric normal before any material perturbation or smoothing.",
+      "5": "Binary key visibility with blocker owner in a diagnostic buffer."
+    },
+    "ablation": {
+      "command_pair": [
+        "--time 0 --live motion=0 --live channel=1 --live meso_on=0",
+        "--time 0 --live motion=0 --live channel=1 --live meso_on=1"
+      ],
+      "invariant": "Use the same compiled scene, pose, material settings, coverage samples, exposure, key and crop. Change only the lane contribution to the occupied shape. A light ray sees the same change. Preserve the macro motion and all earlier contributions. Hold optics dry for both clay arms.",
+      "views_yaw_elevation_deg": [
+        [
+          0,
+          0
+        ],
+        [
+          39,
+          4
+        ],
+        [
+          90,
+          0
+        ],
+        [
+          -39,
+          6
+        ]
+      ],
+      "rake_azimuth_deg": [
+        0,
+        180
+      ],
+      "key_elevation_deg": 20,
+      "full_view": {
+        "zoom": 1,
+        "focus": 0
+      },
+      "protocol": "First compare the full image and named adverse detail under both rakes. Test each local state at the adverse angle. Check channels 2, 4, 5 on the same rays, then the moving beauty and eight evenly spaced filmstrip frames. Score lossless data. Keep WebP q95 only for display. Also shade the old geometry with the candidate's surface normals without changing depths or light blockers. The geometric test must distinguish this control.",
+      "oracle": "Freeze 32 signed cross-sections or probe rays per target and state before fitting. Compare the packed result to an unpruned double-precision implementation of the same posed geometry. Require equal ordered owner events and depth error <=0.02 mm for separated crossings. Account for designed tangency separately. Reject any unresolved, missing or extra event, new interpenetration, flipped patch, open boundary or unexplained light leak. Test all seven D04 air paths on its open neutral pose in the human lanes. Rebuild witnesses for altered passages. A deliberately closed mouth is exempt from the open oral-path test. During motion require the specified contact state.",
+      "visual": "Randomize left and right. Five independent reviewers choose the more believable shape at 1× and inspect the adverse crop. Require at least four preferences for on per promoted subject or specimen with no conspicuous new seam or frozen fold. No reviewer score means OPEN.",
+      "launch": "From the repo root, prepend tools/gpu_lock.sh --cpu-cores 1 -- target/lab/loft render <scene> --variant det-only --size 1024x1024 --precision f32 to either command fragment and append --live name=value for each view and state plus --out <unique-lossless.png>. Replace angle-bracket placeholders with actual paths or values. Use the campaign root prefix for scene paths."
+    },
+    "performance": {
+      "device": "Apple M4 (Metal)",
+      "size_px": [
+        1024,
+        1024
+      ],
+      "precision": "f32",
+      "variant": "det-only",
+      "full_frame_p95_ms_max": 10,
+      "det": true,
+      "crashes_max": 0,
+      "moving_shot": "Profile channel=0, motion=1, focus=0, zoom=1 at a moving 60 Hz clock. Over five seconds, phase p=2πt/5, yaw=25+45 sin(p) degrees, elevation=3+8 sin(2p), azimuth=180+135 cos(p), q=(1-cos(2p))/2. Each lane defines its pose from q. Profile both meso_on arms separately. Score each required subject separately. Detail and diagnostic costs are reported separately.",
+      "sampling": "Use tools/gpu_lock.sh --zero-contention --cpu-cores 1 -- target/lab/loft profile <scene> --variant det-only --precision f32 --size 1024x1024 --set motion=1 --set channel=0 --set meso_on=<arm> --timestamps immediate --warmup 30 --frames 300 --json <unique-path>. Apply extra --set pairs for the specified subject and scope. Reserve --live for render. No --time on profiles. Reject contended blocks, missing or overlapping trial runs, missing query coverage, frozen clocks or changed inputs. Per frame compute max end minus min start. Per block use sorted sample 285 of 300, one-based. Take the median of three exclusive block p95s per shot and arm. Require the median block p95 to clear the cap on every meso_on=1 shot. Do not sum pass percentiles. Include refits, uploads, visibility, resolves and overflow work. Record CPU costs separately.",
+      "audit": "Record adapter, scene and shader hashes, overrides, time samples, resolution, frame count, contention, block p95s and median. Require finite output and equal lossless hashes for an identical complete state reached via two camera histories. Missing evidence stays OPEN.",
+      "accounting": "Planning allocations in milliseconds. The joined portrait reserves 5.50 for the base and resolve, 0.70 for shared bounds and light, 0.80 for cheek, 0.70 for eye, 0.60 for mouth and nose, 0.65 for motion, 0.35 for identity and 0.70 margin. These are caps for design, not subtractions from a contended trace. Groom and wardrobe are outside these prototype shots. A dressed-frame claim requires a new full timing."
+    },
+    "promotion": "A lane passes only when its geometric prediction, blind comparison, adverse view, determinism and actual on-frame time all pass. A failure drops that contribution. For the joined hero compare all-off, all-on and leave-one-out at the identical macro pose. Require a separate blind mean >=8/10 on each finished human beauty for the living-portrait milestone. Do not infer it from clay preference."
+  },
+  "lanes": [
+    {
+      "rank": 1,
+      "id": "M02",
+      "epoch": "3B",
+      "scene": "epoch_3/M02_cheek_return/m02_cheek_return.loft",
+      "title": "Tethered cheek and nasolabial return",
+      "ideas": [
+        1,
+        2,
+        3,
+        4,
+        42,
+        51,
+        52
+      ],
+      "band_mm": [
+        2,
+        18
+      ],
+      "prediction": "At 1× a single broad cheek highlight ends in a short shadow next to the ala. The return deepens on smile, fades toward the mouth and survives a reversed rake.",
+      "host": "D04 neutral. Fix both alar and mouth end frames. Own only the lateral cheek. Share the alar collar position and derivative with M04.",
+      "loft_declarations": [
+        "param smile: f = 0 in 0..1",
+        "param return_on: f = 1 in 0..1"
+      ],
+      "deliverable": "Per side solve a 24×16 constrained displacement grid between the infraorbital rim, zygoma and modiolus at rest, half and full smile. Fit eight transverse closed sections along the fold. Start with a 9 mm broad bank, 2.5 mm fixed bank, 0.8 mm crest and 0.6 mm lateral return over the upper third. Preserve swept cheek volume by lowering the outer shoulder. Bake guide coefficients and conservative pose bounds. Evaluate only hit boxes, including rays outside the old head.",
+      "motion": "smile=q. Apply the same corner and cheek lift on both arms. Use a 4 mm superior and 2 mm lateral full corner excursion with a smooth fade to the rim.",
+      "clay_ablation": {
+        "meso_on": [
+          0,
+          1
+        ],
+        "off": "Macro smile alone.",
+        "on": "Tethered cushion and short overhang.",
+        "rival": "meso_on=1 return_on=0 retains matched rise and cross-sectional area but makes the section single-valued.",
+        "states": [
+          {
+            "smile": 0
+          },
+          {
+            "smile": 0.5
+          },
+          {
+            "smile": 1
+          }
+        ],
+        "adverse": {
+          "yaw": 62,
+          "elevation": -8,
+          "focus": 5,
+          "zoom": 4
+        }
+      },
+      "pass": [
+        "Across 32 stations on the loaded guide, at least 6 consecutive upper-third stations show a lateral reversal >=0.4 mm and a positive free gap >=0.2 mm at full smile. Zero reversals on the final third.",
+        "Absolute closed-volume change <=3% of the baseline selected pad volume between neutral and full load. End the shadow before the mouth corner and preserve the opposite quiet cheek."
+      ],
+      "prune": "If the equal-area graph wins or ties in clay, keep the pad and drop its expensive return.",
+      "metal": {
+        "full_frame_p95_ms_max": 10,
+        "allocation_ms": {
+          "base_resolve": 5.5,
+          "bounds_light": 0.7,
+          "cheek": 0.8,
+          "reserve": 3
+        }
+      }
+    },
+    {
+      "rank": 2,
+      "id": "M03",
+      "epoch": "3B",
+      "scene": "epoch_3/M03_lid_contact/m03_lid_contact.loft",
+      "title": "Globe-seated eyelid, hood and tear pocket",
+      "ideas": [
+        11,
+        12,
+        13,
+        14,
+        15,
+        19,
+        20
+      ],
+      "band_mm": [
+        0.5,
+        14
+      ],
+      "prediction": "A narrow tarsal ledge under a mobile hood occludes the globe before the eye closes. The lower roll fades into the cheek and the inner lake stays recessed.",
+      "host": "D04. Retain the two 14.92 mm globes centered at (±30.9,302.4,99.7) mm. Replace the margin sweeps only in the on geometry. Disable painted upper-crease darkening on both arms.",
+      "loft_declarations": [
+        "param blink: f = 0 in 0..1",
+        "param gaze: f = 0 in -20..20",
+        "param wet: f = 1 in 0..1"
+      ],
+      "deliverable": "Use 32 meridians per eye, globe-projected inner arcs, a 1.2 mm shelf, a 4 mm hinged outer hood, a short medial trough and two nested caruncle/plica sections. Both arms share the aperture path and the same target curve at closure. Test lid-first key visibility on the globe. In beauty, wet=1 shades the existing thin wet return on the off arm and the fitted concave meniscus on the on arm with one matched optical law. Limit both to valid open contact.",
+      "motion": "blink=q and gaze=15 sin(p) degrees. Profile beauty with wet=1. In the dry pair wet=0 removes the liquid and all wet lobes.",
+      "clay_ablation": {
+        "meso_on": [
+          0,
+          1
+        ],
+        "off": "Pose the old rounded margins on the shared closing path.",
+        "on": "Use the shelf, hood, trough and canthal pocket on that path.",
+        "rival": "Hold new shape fixed, replace actual key visibility with the old horizon for a diagnostic beauty only.",
+        "states": [
+          {
+            "blink": 0,
+            "gaze": -15,
+            "wet": 0
+          },
+          {
+            "blink": 0.5,
+            "gaze": 15,
+            "wet": 0
+          },
+          {
+            "blink": 1,
+            "gaze": 0,
+            "wet": 0
+          }
+        ],
+        "adverse": {
+          "yaw": 68,
+          "elevation": -12,
+          "focus": 4,
+          "zoom": 6
+        }
+      },
+      "pass": [
+        "At 80 stations per eye and 17 blink samples, no globe penetration. Closed rim gap <=0.15 mm at every station and zero exposed globe pixels at closure.",
+        "At half blink the upper-lid blocker crosses at least 1 mm of the exposed globe between low and high keys on the open central meridian. Test azimuth 270 and 90 at the same view. Confirm the blocker by owner ID.",
+        "At wet=1 the glint terminates at a physical contact. Turning wet off preserves a legible shelf and recessed inner corner."
+      ],
+      "prune": "If the effect disappears when the glint is removed, reject the lid. If dry geometry passes but the liquid floats, keep only the dry geometry.",
+      "metal": {
+        "full_frame_p95_ms_max": 10,
+        "allocation_ms": {
+          "base_resolve": 5.5,
+          "bounds_light": 0.7,
+          "lid_contact": 0.7,
+          "reserve": 3.1
+        }
+      }
+    },
+    {
+      "rank": 3,
+      "id": "M04",
+      "epoch": "3B",
+      "scene": "epoch_3/M04_oral_alar/m04_oral_alar.loft",
+      "title": "Rolled lips, closed corners and an open nasal wing",
+      "ideas": [
+        21,
+        22,
+        23,
+        24,
+        25,
+        27,
+        28,
+        29,
+        56
+      ],
+      "band_mm": [
+        0.7,
+        12
+      ],
+      "prediction": "A lip rolls into the opening before the cheek goes dark. A lifted nose wing reveals a sill and a passage without a separate ball highlight.",
+      "host": "D04 alar base ellipsoids, inclined passage cutters, labial sweeps, two arcades and oral vault. Keep the cheek interface from M02 fixed at the joint. Preserve both dental arcades.",
+      "loft_declarations": [
+        "param part: f = 0.5 in 0..1",
+        "param purse: f = 0 in 0..1",
+        "param flare: f = 0 in 0..1",
+        "param region: f = 0 in 0..2"
+      ],
+      "deliverable": "Fit 24 closed sections along each lip with a rotating 2–5 mm roll, two philtral insertions, a three-handle modiolus and a blind terminal pocket. Use 12 sections per wing around the existing cutter with a 1.5 mm sill. Remove replaced host pieces inside a matched collar. Share an aperture from sealed at part=0 to 6 mm central separation at part=1. Region 0 enables both edits, 1 only lips, 2 only alae. Suppress painted boundary darkening on both arms.",
+      "motion": "part=q, purse=1-q, flare=q, region=0. Leave the outer commissure sealed at every part value.",
+      "clay_ablation": {
+        "meso_on": [
+          0,
+          1
+        ],
+        "off": "Original D04 sections posed to the same central opening and flare.",
+        "on": "Replace the lip corners and alar walls. Repeat at region=1 and 2.",
+        "rival": "Add only a scalar ridge of equal crest height at the lip or wing on the old posed wall.",
+        "states": [
+          {
+            "part": 0,
+            "purse": 1,
+            "flare": 0
+          },
+          {
+            "part": 0.5,
+            "purse": 0,
+            "flare": 0.5
+          },
+          {
+            "part": 1,
+            "purse": 0,
+            "flare": 1
+          }
+        ],
+        "adverse": {
+          "yaw": 57,
+          "elevation": -24,
+          "focus": 3,
+          "zoom": 4
+        },
+        "second_adverse": {
+          "yaw": 3,
+          "elevation": -33,
+          "focus": 1,
+          "zoom": 5.6
+        }
+      },
+      "pass": [
+        "Both nasal probes reach >=8 mm inside the uncut support with minimum connected witness radius >=0.4 mm at every state. Keep the two labial and interincisal witness paths open at part=1.",
+        "At part=0 zero tooth pixels through the seal. At part=1 see both arcades through the aperture. Zero rays to the vault through the outermost 2 mm of either corner.",
+        "The upper return and alar sill each change at least 0.5 mm of visible profile depth on one frozen section, with no free sphere seam."
+      ],
+      "prune": "Score regions separately. Reject a wing that closes the airway or a corner that needs a dark line even if the other region wins.",
+      "metal": {
+        "full_frame_p95_ms_max": 10,
+        "allocation_ms": {
+          "base_resolve": 5.5,
+          "bounds_light": 0.7,
+          "oral_alar": 0.6,
+          "reserve": 3.2
+        }
+      }
+    },
+    {
+      "rank": 4,
+      "id": "M05",
+      "epoch": "4",
+      "scene": "epoch_4/M05_sliding_folds/m05_sliding_folds.loft",
+      "title": "Compression-driven expression and neck continuity",
+      "ideas": [
+        31,
+        34,
+        36,
+        40,
+        61,
+        62,
+        63
+      ],
+      "band_mm": [
+        2,
+        18
+      ],
+      "prediction": "A smile raises a short fold beneath the near eye, a head turn tensions one neck edge, and reversing the motion restores a quiet neutral face.",
+      "host": "Bind rest guide anchors to the same pose cage on both arms. Start from D04 or freeze promoted M02–M04 sections for the joined run. Precompute a small constrained shell response on the rest cage. Use M01 move_skin as a matched motion rival after transferring its handles to the same host.",
+      "loft_declarations": [
+        "param smile: f = 0 in 0..1",
+        "param squint: f = 0 in 0..1",
+        "param turn: f = 0 in -35..35",
+        "param flex: f = 0 in 0..1"
+      ],
+      "deliverable": "Fit two 6 mm cheek and lower-orbit strips plus paired 10–16 mm SCM and platysma strips. Offset the right smile handle to 75% of the left travel to test uneven loading. Compute the rest-to-pose metric on 16 stations per strip before relief. Subtract a 2% elastic take-up from measured surplus length. Drive pinned buckling modes from the remainder and solve tangent slip with the rim, mandibular edge and clavicle fixed in their own frames. Cross-fade to identity at strip boundaries. Keep the static sections and macro articulation in both arms.",
+      "motion": "smile=q, squint=q*q, turn=30 sin(p) degrees, flex=(1-cos(p))/2. Head turn is relative to the torso, independent of camera yaw. Disable any duplicate expression displacement in M02–M04.",
+      "clay_ablation": {
+        "meso_on": [
+          0,
+          1
+        ],
+        "off": "Repose the neutral sections rigidly in their local frames with no secondary response.",
+        "on": "Add only compression, slide and neck support.",
+        "rival": "Drive the same maximum fold height from smile alone, including during the rigid and mixed-pose tests.",
+        "states": [
+          {
+            "smile": 0,
+            "squint": 0,
+            "turn": 0,
+            "flex": 0
+          },
+          {
+            "smile": 1,
+            "squint": 0,
+            "turn": 0,
+            "flex": 0
+          },
+          {
+            "smile": 1,
+            "squint": 1,
+            "turn": 30,
+            "flex": 1
+          },
+          {
+            "smile": 0,
+            "squint": 0,
+            "turn": -30,
+            "flex": 0
+          }
+        ],
+        "adverse": {
+          "yaw": 66,
+          "elevation": -6,
+          "focus": 6,
+          "zoom": 2.5
+        },
+        "second_adverse": {
+          "yaw": 39,
+          "elevation": 4,
+          "focus": 5,
+          "zoom": 3
+        }
+      },
+      "pass": [
+        "For a separate 6 mm sinusoidal strip with 4% post-threshold surplus, peak amplitude 0.38±0.04 mm. On real strips integrated excess length within 10% of requested nonzero surplus above 1%.",
+        "Rigidly rotate the complete actor without neck articulation. Additional fold amplitude must stay below 0.02 mm. Zero new folds on an extended strip. Repeat the neutral endpoint with the same state and hash.",
+        "At opposite head turns the greater SCM relief changes side. Check every frame of the eight-frame strip for slipping roots, pierced cheek and duplicate lower-lid rolls."
+      ],
+      "prune": "If the crest travels with the camera, persists at neutral or also appears in the stretch control, remove the mode. Keep verified static volumes.",
+      "metal": {
+        "full_frame_p95_ms_max": 10,
+        "allocation_ms": {
+          "base_resolve": 5.5,
+          "bounds_light": 0.7,
+          "prior_sections": 2.1,
+          "pose": 0.65,
+          "reserve": 1.05
+        }
+      }
+    },
+    {
+      "rank": 5,
+      "id": "M06",
+      "epoch": "4",
+      "scene": "epoch_4/M06_individual_sections/m06_individual_sections.loft",
+      "title": "Photo-constrained identity on the joined head",
+      "ideas": [
+        72,
+        80,
+        81,
+        82,
+        87,
+        88,
+        90
+      ],
+      "band_mm": [
+        2,
+        18
+      ],
+      "prediction": "Two people retain different lid coverage, alar support and cheek turns under the same neutral clay, even with hair, beard and color removed.",
+      "host": "Use training-only E03 cage or refitted GNM PCA on the H04 split. Fit a D04-style closed atlas per macro identity and bind promoted M02–M05 sections in material coordinates. Record the chosen cage before optimization. Keep the PCA control and any E04 comparison on the same exposures. Exclude all full-set refits from scoring.",
+      "loft_declarations": [
+        "param subject: f = 0 in 0..1",
+        "param scope: f = 0 in 0..5",
+        "param smile: f = 0 in 0..1",
+        "param blink: f = 0 in 0..1"
+      ],
+      "deliverable": "Bake at most 12 independent section coefficients per person after projecting out bone and pose directions. Fit lid exposure, malar slope, alar return and modiolus depth in resolved bands only. Decode into the shared guide records. Drive inherited lip parting and flare from smile, set squint=smile², keep turn and flex at zero and enable liquid only in beauty. Store per-identity fits in separate record ranges. Subject 0 is Elba and 1 is Hemsworth. Scope 0 toggles personalized offsets, 1 all meso, 2 M02, 3 M03, 4 M04 and 5 M05. Scope isolates geometry only. At meso_on=1 every scope gives the same joined shape.",
+      "training": {
+        "subjects": [
+          {
+            "subject": 0,
+            "train_groups": [
+              [
+                "references/elba/elba_01_venice.jpg"
+              ],
+              [
+                "references/elba/elba_02_sxsw1.jpg",
+                "references/elba/elba_03_sxsw2.jpg",
+                "references/elba/elba_04_sxsw3.jpg"
+              ]
+            ],
+            "held_group": [
+              "references/elba/elba_05_dynamite21.jpg",
+              "references/elba/elba_06_dynamite61.jpg"
+            ],
+            "mask": "Exclude beard edge from jaw, magenta spill from color and unresolved Venice detail."
+          },
+          {
+            "subject": 1,
+            "train_groups": [
+              [
+                "references/hemsworth/hemsworth_01.jpg",
+                "references/hemsworth/hemsworth_02.jpg",
+                "references/hemsworth/hemsworth_03.jpg"
+              ]
+            ],
+            "held_group": [
+              "references/hemsworth/hemsworth_04.jpg",
+              "references/hemsworth/hemsworth_05.jpg"
+            ],
+            "mask": "Exclude hand, microphone and occluded lower face. Separate smiling and resting pose."
+          }
+        ],
+        "fit": "Freeze masks, gauge, solver, regions and split first. Group crops of the same exposure together. Equal group weights, normalized by valid support within each group. Require >=10° fitted training yaw span per person and >=4 effective samples across each retained wavelength in two training views. Fit shared shape with per-image perspective, pose, expression, exposure and light. Keep unsupported offsets at the prior. The press images do not provide a calibrated rake.",
+        "scoring": "Freeze identity and material for both arms. Fit held camera and expression on inner landmarks and light on disjoint support only. Score the held groups once using identical nuisance fits for each meso pair. Preserve the H04 split and do not reuse exposed scores for model selection. Mark a reused test set exploratory. A separate real calibrated rake experiment can later score normals and cast edges."
+      },
+      "motion": "smile=q, blink=q*q*q*q. Profile subject=0 and 1 separately at scope=0 and 1. Require the all-on joined result per subject.",
+      "clay_ablation": {
+        "meso_on": [
+          0,
+          1
+        ],
+        "off": "At scope 0 use common sections and freeze the individual macro identity. At scope 1 remove all meso. At 2–5 remove only the selected contribution and its dependent residuals.",
+        "on": "Joined individualized shape with identical macro cage and expression.",
+        "rival": "Equal-parameter albedo-only fit for held photos and common-section clay for the two identities.",
+        "states": [
+          {
+            "smile": 0,
+            "blink": 0
+          },
+          {
+            "smile": 0.75,
+            "blink": 0
+          },
+          {
+            "smile": 0,
+            "blink": 1
+          }
+        ],
+        "adverse": {
+          "yaw": -47,
+          "elevation": 7,
+          "focus": 0,
+          "zoom": 1.25
+        }
+      },
+      "pass": [
+        "Per person, reduce held RMS symmetric distance between observed and predicted lid, alar and lip-margin curves by >=15% versus common sections, normalized by interocular distance. Equal weight per visible curve then per exposure. Require at least two visible curve families on both held exposures.",
+        "Do not worsen held whole-face outline RMS by more than 2%. Report the separate H04 PCA comparison without treating the section score as a pass on the macro test.",
+        "At least 4/5 independent matches per person to the correct identity among four candidates in restyled clay. Preserve blink, nasal and dental checks. Missing support or an already tuned-on holdout leaves confirmatory recovery OPEN."
+      ],
+      "prune": "Prune offsets that improve training contrast alone. Keep the generic section when the held person loses. Never report the final all-photo refit as a new test.",
+      "metal": {
+        "full_frame_p95_ms_max": 10,
+        "allocation_ms": {
+          "base_resolve": 5.5,
+          "bounds_light": 0.7,
+          "cheek": 0.8,
+          "lid_contact": 0.7,
+          "oral_alar": 0.6,
+          "pose": 0.65,
+          "identity": 0.35,
+          "reserve": 0.7
+        }
+      }
+    },
+    {
+      "rank": 6,
+      "id": "M07",
+      "epoch": "4",
+      "scene": "epoch_4/M07_section_transfer/m07_section_transfer.loft",
+      "title": "One section query across hide, bark, rock, cloth and armor",
+      "ideas": [
+        42,
+        45,
+        50,
+        54,
+        92,
+        93,
+        94,
+        96,
+        99,
+        100
+      ],
+      "band_mm": [
+        0.5,
+        18
+      ],
+      "prediction": "The same undercut that casts a cheek shadow yields a backed plate, an open bark fissure, a recessed bed, a puckered seam and a closing flange without camera-dependent cuts.",
+      "host": "D03 analytic programs for the rhino, tree, basalt and intake. Add a pinned two-panel cloth fixture. Use the M02 cheek section as the parity fixture. D03 model units have no implied physical scale.",
+      "loft_declarations": [
+        "param specimen: f = 0 in 0..5",
+        "param load: f = 0 in 0..1"
+      ],
+      "deliverable": "One Main selects a single specimen record by numeric index. Bind the same section decoder, conservative hierarchy and camera/light event merger as M02. Precompute domain-specific guides offline. Center the 1× shot on a fixed 180 mm field at each chosen joint. Author a 250 mm per D03 model unit scale for these local tests only, convert poses, lengths and bounds together and store the conversion. Preserve the full host as an occluder. Use one shader hash across specimens.",
+      "specimens": [
+        {
+          "specimen": 0,
+          "fixture": "M02 cheek",
+          "test": "Repeat the upper return at equal smile. Match signed thickness and air gaps within 0.02 mm on 32 registered rays after the scale round trip."
+        },
+        {
+          "specimen": 1,
+          "fixture": "Rhino mantle",
+          "test": "Return each edge 3 mm and place a backing web behind the preserved clearance. On 32 preselected seam rays see no sky and at least 8 distinct free-lip, gap and backing sequences."
+        },
+        {
+          "specimen": 2,
+          "fixture": "Tree fork",
+          "test": "Divide 12 parent ridges across two child arcs at 7 and 5. Preserve all 12 correspondences with zero circular ridges. Floor every 2–6 mm fissure above intact cambium."
+        },
+        {
+          "specimen": 3,
+          "fixture": "Fractured beds",
+          "test": "Recess alternate 8–14 mm beds by 1–3 mm. On at least 8 consecutive probes see a rock return above exposed air, with the under-ledge shadow appearing and clearing as the key moves from above to below. Also test azimuth 90 and 270 degrees."
+        },
+        {
+          "specimen": 4,
+          "fixture": "Gathered cloth",
+          "test": "Distribute 4% excess arc between 6 mm stitch stations at load=1. Recover 4±0.5% arc excess, zero through-cloth hits and less than 0.05 mm stitch drift."
+        },
+        {
+          "specimen": 5,
+          "fixture": "Rolled intake flange",
+          "test": "Hinge the existing louver bank from 0 to 90 degrees and seat the lip at 0. Preserve zero sealed leaks on the D03 axial core and reopen a visible gap by 45 degrees. No collision through travel."
+        }
+      ],
+      "motion": "Profile specimen=0 through 5 separately, load=q. Load drives cheek smile, plate motion within checked clearance, bark opening, bed recession, seam gather or hinge angle. Keep the macro motion identical in each on/off pair.",
+      "clay_ablation": {
+        "meso_on": [
+          0,
+          1
+        ],
+        "off": "Host and macro movement only, no local bank, backed return or pucker.",
+        "on": "New section records active for both ray types.",
+        "rival": "Same front height and colors with all hidden walls removed, retaining the macro host.",
+        "states": [
+          {
+            "load": 0
+          },
+          {
+            "load": 0.5
+          },
+          {
+            "load": 1
+          }
+        ],
+        "adverse": {
+          "yaw": 76,
+          "elevation": -10,
+          "focus": 0,
+          "zoom": 2
+        }
+      },
+      "pass": [
+        "All six fixtures must pass their own geometric and visual tests. Report per-specimen frame time and the worst shot. A single specimen failure limits the transfer claim to the winners.",
+        "No per-specimen shading switch, hand-painted gap, baked camera visibility or per-angle rebuild. One 1024² specimen per frame. This does not claim a simultaneous world timing."
+      ],
+      "prune": "If the return needs a subject-specific shader or loses in a reverse view, keep its authoring recipe experimental and withhold universal promotion.",
+      "metal": {
+        "full_frame_p95_ms_max": 10,
+        "allocation_ms": {
+          "host_resolve": 6.4,
+          "section_query": 1.5,
+          "light": 0.95,
+          "pose": 0.55,
+          "reserve": 0.6
+        }
+      }
+    }
+  ]
+}
