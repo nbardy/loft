@@ -1,0 +1,394 @@
+{
+  "flagships": [
+    {
+      "id": "R4-N04",
+      "title": "Spider-Verse v4",
+      "ok": true,
+      "hero_webp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_4/metal_live/r4_n04_hero.webp",
+      "extras": {
+        "opp_yaw": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_4/metal_live/r4_n04_opp_yaw.webp",
+        "smile_p1": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_4/metal_live/r4_n04_smile_p1.webp"
+      },
+      "flicker_0p5deg_pct": 1.878,
+      "flicker_2x_ssaa_floor_pct": 0.45,
+      "raw_p50_ms": 2.314,
+      "raw_p95_ms": 2.514,
+      "corr_p50_ms": 2.314,
+      "corr_p95_ms": 2.514,
+      "lc_before_ms": 2.918,
+      "lc_after_ms": 0.678,
+      "contended": true,
+      "passes": [
+        [
+          "key_depth(p5)",
+          0.095
+        ],
+        [
+          "hair_key_depth",
+          0.037
+        ],
+        [
+          "portrait",
+          1.137
+        ],
+        [
+          "hair_clumps",
+          0.414
+        ],
+        [
+          "finish",
+          0.61
+        ]
+      ]
+    },
+    {
+      "id": "R4-N05",
+      "title": "Arcane v4",
+      "ok": true,
+      "hero_webp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_4/metal_live/r4_n05_hero.webp",
+      "extras": {
+        "opp_yaw": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_4/metal_live/r4_n05_opp_yaw.webp",
+        "smile": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_4/metal_live/r4_n05_smile.webp"
+      },
+      "flicker_0p5deg_pct": 0.731,
+      "flicker_2x_ssaa_floor_pct": 0.689,
+      "raw_p50_ms": 3.073,
+      "raw_p95_ms": 3.261,
+      "corr_p50_ms": 3.073,
+      "corr_p95_ms": 3.246,
+      "lc_before_ms": 2.916,
+      "lc_after_ms": 0.678,
+      "contended": true,
+      "passes": [
+        [
+          "key_depth(p5)",
+          0.091
+        ],
+        [
+          "hair_key_depth",
+          0.042
+        ],
+        [
+          "portrait",
+          1.877
+        ],
+        [
+          "hair_clumps",
+          0.267
+        ],
+        [
+          "finish",
+          0.763
+        ]
+      ]
+    },
+    {
+      "id": "R4-SHINKAI",
+      "title": "Shinkai Cumulus v4",
+      "ok": true,
+      "hero_webp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_4/metal_live/r4_shinkai_hero.webp",
+      "extras": {
+        "opp_yaw": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_4/metal_live/r4_shinkai_opp_yaw.webp",
+        "smile": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_4/metal_live/r4_shinkai_smile.webp"
+      },
+      "flicker_0p5deg_pct": 1.968,
+      "flicker_2x_ssaa_floor_pct": null,
+      "raw_p50_ms": 2.419,
+      "raw_p95_ms": 2.716,
+      "corr_p50_ms": 2.419,
+      "corr_p95_ms": 2.716,
+      "lc_before_ms": 2.916,
+      "lc_after_ms": 0.678,
+      "contended": true,
+      "passes": [
+        [
+          "key_depth(p5)",
+          0.093
+        ],
+        [
+          "hair_key_depth",
+          0.044
+        ],
+        [
+          "portrait",
+          0.89
+        ],
+        [
+          "hair_clumps",
+          0.567
+        ],
+        [
+          "finish",
+          0.793
+        ]
+      ]
+    },
+    {
+      "id": "R4-H04-CLAY",
+      "title": "Rodin Clay v4",
+      "ok": true,
+      "hero_webp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_4/metal_live/r4_h04_clay_hero.webp",
+      "extras": {
+        "clay_opp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_4/metal_live/r4_h04_clay_clay_opp.webp"
+      },
+      "flicker_0p5deg_pct": 1.271,
+      "flicker_2x_ssaa_floor_pct": null,
+      "raw_p50_ms": 1.356,
+      "raw_p95_ms": 1.967,
+      "corr_p50_ms": 1.356,
+      "corr_p95_ms": 1.967,
+      "lc_before_ms": 2.928,
+      "lc_after_ms": 0.858,
+      "contended": true,
+      "passes": [
+        [
+          "key_depth(p5)",
+          0.1
+        ],
+        [
+          "hair_key_depth",
+          0.039
+        ],
+        [
+          "sculpt",
+          0.656
+        ],
+        [
+          "hair_sculpt",
+          0.076
+        ],
+        [
+          "finish",
+          0.419
+        ]
+      ]
+    },
+    {
+      "id": "R4-H04-BRONZE",
+      "title": "Recess Bronze v4",
+      "ok": true,
+      "hero_webp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_4/metal_live/r4_h04_bronze_hero.webp",
+      "extras": {
+        "bronze_opp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_4/metal_live/r4_h04_bronze_bronze_opp.webp"
+      },
+      "flicker_0p5deg_pct": 2.952,
+      "flicker_2x_ssaa_floor_pct": null,
+      "raw_p50_ms": 1.347,
+      "raw_p95_ms": 1.709,
+      "corr_p50_ms": 1.347,
+      "corr_p95_ms": 1.709,
+      "lc_before_ms": 2.917,
+      "lc_after_ms": 0.679,
+      "contended": true,
+      "passes": [
+        [
+          "key_depth(p5)",
+          0.105
+        ],
+        [
+          "hair_key_depth",
+          0.039
+        ],
+        [
+          "sculpt",
+          0.645
+        ],
+        [
+          "hair_sculpt",
+          0.075
+        ],
+        [
+          "finish",
+          0.454
+        ]
+      ]
+    },
+    {
+      "id": "R4-N06-NEON",
+      "title": "Male NEON v4",
+      "ok": true,
+      "hero_webp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_4/metal_live/r4_n06_neon_hero.webp",
+      "extras": {
+        "opp_yaw": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_4/metal_live/r4_n06_neon_opp_yaw.webp",
+        "macro_neon": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_4/metal_live/r4_n06_neon_macro_neon.webp"
+      },
+      "flicker_0p5deg_pct": 5.991,
+      "flicker_2x_ssaa_floor_pct": 4.696,
+      "raw_p50_ms": 3.577,
+      "raw_p95_ms": 3.94,
+      "corr_p50_ms": 3.576,
+      "corr_p95_ms": 3.906,
+      "lc_before_ms": 2.917,
+      "lc_after_ms": 0.678,
+      "contended": true,
+      "passes": [
+        [
+          "key_depth(p5)",
+          0.205
+        ],
+        [
+          "head_pass",
+          2.259
+        ],
+        [
+          "coil_hair",
+          0.749
+        ],
+        [
+          "finish",
+          0.336
+        ]
+      ]
+    },
+    {
+      "id": "R4-N06-STUDIO",
+      "title": "Male Studio v4",
+      "ok": true,
+      "hero_webp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_4/metal_live/r4_n06_studio_hero.webp",
+      "extras": {
+        "overcast": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_4/metal_live/r4_n06_studio_overcast.webp",
+        "macro_studio": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_4/metal_live/r4_n06_studio_macro_studio.webp"
+      },
+      "flicker_0p5deg_pct": 4.217,
+      "flicker_2x_ssaa_floor_pct": null,
+      "raw_p50_ms": 3.593,
+      "raw_p95_ms": 3.931,
+      "corr_p50_ms": 3.591,
+      "corr_p95_ms": 3.909,
+      "lc_before_ms": 2.916,
+      "lc_after_ms": 0.678,
+      "contended": true,
+      "passes": [
+        [
+          "key_depth(p5)",
+          0.208
+        ],
+        [
+          "head_pass",
+          2.271
+        ],
+        [
+          "coil_hair",
+          0.737
+        ],
+        [
+          "finish",
+          0.329
+        ]
+      ]
+    }
+  ],
+  "male_macro": {
+    "raw_p50_ms": 3.481,
+    "raw_p95_ms": 3.715,
+    "corr_p50_ms": 3.477,
+    "corr_p95_ms": 3.703,
+    "lc_before_ms": 2.914,
+    "lc_after_ms": 0.678,
+    "contended": true,
+    "passes": [
+      [
+        "key_depth(p5)",
+        0.19
+      ],
+      [
+        "head_pass",
+        2.48
+      ],
+      [
+        "coil_hair",
+        0.394
+      ],
+      [
+        "finish",
+        0.392
+      ]
+    ]
+  },
+  "three_hero_profiles": [
+    {
+      "char": "Woman",
+      "raw_p50_ms": 1.937,
+      "raw_p95_ms": 2.852,
+      "corr_p50_ms": 1.351,
+      "corr_p95_ms": 1.942,
+      "lc_before_ms": 2.919,
+      "lc_after_ms": 0.678,
+      "contended": true,
+      "passes": [
+        [
+          "key_depth(p5)",
+          0.094
+        ],
+        [
+          "hair_key_depth",
+          0.038
+        ],
+        [
+          "portrait",
+          0.535
+        ],
+        [
+          "hair_clumps",
+          0.178
+        ],
+        [
+          "finish",
+          0.424
+        ]
+      ]
+    },
+    {
+      "char": "Uruk Orc",
+      "raw_p50_ms": 2.512,
+      "raw_p95_ms": 3.482,
+      "corr_p50_ms": 1.772,
+      "corr_p95_ms": 2.165,
+      "lc_before_ms": 2.922,
+      "lc_after_ms": 0.694,
+      "contended": true,
+      "passes": [
+        [
+          "key_depth(p5)",
+          0.391
+        ],
+        [
+          "body",
+          0.807
+        ],
+        [
+          "finish",
+          0.514
+        ]
+      ]
+    },
+    {
+      "char": "Elba",
+      "raw_p50_ms": 6.955,
+      "raw_p95_ms": 8.823,
+      "corr_p50_ms": 3.762,
+      "corr_p95_ms": 4.58,
+      "lc_before_ms": 2.915,
+      "lc_after_ms": 0.678,
+      "contended": true,
+      "passes": [
+        [
+          "key_depth(p5)",
+          1.223
+        ],
+        [
+          "head_pass",
+          0.749
+        ],
+        [
+          "coil_hair",
+          0.94
+        ],
+        [
+          "finish",
+          0.841
+        ]
+      ]
+    }
+  ]
+}
