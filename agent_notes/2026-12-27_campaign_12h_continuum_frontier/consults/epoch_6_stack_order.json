@@ -1,0 +1,614 @@
+{
+  "epoch": 6,
+  "name": "STACK_ORDER_E6",
+  "strategy": "H10_EPOCH6_FINAL_CONVERGENCE.md",
+  "status": "proposed",
+  "root": "out/campaign_12h_continuum_frontier/",
+  "objective": "Measure the rendering gap on three unchanged heads. Transfer the three strongest tested lighting corrections to a common real-time engine. Deliver one living world, one continuous zoom, six briefs and a reproducible paper.",
+  "dispatch": [
+    {
+      "batch": "6A",
+      "start_min": 0,
+      "lanes": ["Q01", "Q02", "D08", "E08", "W06", "F05", "R06", "P07"],
+      "model": "gpt-6.3-astra",
+      "effort": "ultra",
+      "rule": "One wave. All eight start on archived inputs. Dependencies gate integration, never startup. No reserves."
+    }
+  ],
+  "clock": {
+    "core_minutes": 120,
+    "optional_minutes_max": 30,
+    "hard_stop": "H12",
+    "slack": "Queue recovery, one invalid block replacement or review only if available before H12. No feature work in slack.",
+    "milestones": [
+      [8, "Freeze camera, poses, unlit materials, light, crop masks, numeric conventions and score schema."],
+      [12, "Q02 publishes the schedule contract. Q01 publishes the sample and hit contract. E08 publishes the three-switch lighting interface."],
+      [30, "Freeze Q02 import bytes and the Q01 fast comparison build. Check centre rays, exits, film reset and one timed pilot. Other lanes have an end-to-end control."],
+      [45, "Q01 hands E08 paired crop deltas and noise estimates for provisional fitting."],
+      [55, "E08 freezes shared source for R06. Bind final fitted coefficients as data."],
+      [62, "Q01 hands off raw references, masks, ablations and parameters. D08 joins analytic comparisons. Missing samples stay open."],
+      [72, "Lock candidate hashes and switches. Cut losing effects. P07 ingests the preflight manifest."],
+      [108, "Close device queue, freeze per-arm receipts and visual ballots. P07 marks missing evidence OPEN."],
+      [120, "Deliver the manuscript, table, progression plate, montage and decision record. No installation."]
+    ],
+    "device_windows_min": [
+      [0, 30, "Preflight and pose parity, short preview batches only."],
+      [30, 62, "Cinema priority. Reserve 360 s of 1920 s for pilot overhead, holdout crops and ablations. Four 64 spp images leave 1560 s for 256 full-frame samples."],
+      [62, 72, "Final export checks, native clips and control captures. No scored overlap."],
+      [
+        72,
+        108,
+        "Exclusive real-time blocks. Prioritize one round across the 15 arms, then complete rounds two and three. Reuse identical receipts. Run three legacy witness arms in remaining time."
+      ],
+      [108, 120, "P07 closes offline. No new GPU work."]
+    ]
+  },
+  "contract": {
+    "paths": "target_dir and scene are proposed repo paths. Deliverables are relative to target_dir. Donor paths and trace paths are relative to root. Write only inside the owning epoch_6 lane. Pin and read sibling exports. No modification of donors or tracked files.",
+    "tracked_edits": 0,
+    "rust_loc_delta": 0,
+    "storage_buffers_per_stage_max": 7,
+    "wgsl_species_or_domain_tokens_max": 0,
+    "det": true,
+    "crashes_max": 0,
+    "nonfinite_max": 0,
+    "device": "Apple M4 (Metal)",
+    "precision": "f32",
+    "variant": "det-only",
+    "replay": "Reject stale data, wrong units, duplicate keys, unhandled overflow and missing bindings. Require offline scene check, WGSL without holes, hash provenance and exact lossless same-state replay. Record asset, generated, shared and peak transient bytes separately.",
+    "timing": {
+      "metric": "Moving GPU frame envelope in ms using min(start) through max(end), including all passes. Never sum pass percentiles.",
+      "op": "<=",
+      "warmup_per_block": 30,
+      "frames_per_block": 300,
+      "clock_hz": 60,
+      "blocks_per_arm": 3,
+      "rank_one_based": 285,
+      "statistic": "median of the three unrounded nearest-rank p95 values per arm, then worst required arm against its own cap",
+      "distinct_core_arms": 15,
+      "core_blocks": 45,
+      "migration_arms": 3,
+      "blocks_including_migration": 54,
+      "load_control_p50_ms_max": 1.1,
+      "invocation": "WGPU_BACKEND=metal tools/gpu_lock.sh --zero-contention --cpu-cores 1 --timing-json \"$host\" -- target/lab/loft profile \"$scene\" --size \"$size\" --precision f32 --variant det-only --timestamps immediate --warmup 30 --frames 300 --json \"$trace\" \"${overrides[@]}\"",
+      "valid": "Check agent-build is on PATH. Full moving event, all timestamps, distinct blocks, fixed hashes, both contention flags false, no overlapping PIDs, both controls in (0,1.10] ms. Use --set for profiles and explicit --live for stills. No pinned profile time. No comparisons across different loads, precision, framing or content.",
+      "receipts": "Include argv, adapter, precision, overrides, content and ordered shader hashes, live clock, raw ticks, load and host reports, p50 and each p95. The same frozen E07 fast executions witness Q01 and Q02. Separate cinema cost from real-time latency."
+    },
+    "visual": {
+      "independent_viewers": 5,
+      "preference_min": 4,
+      "showcase_mean_min": 8,
+      "flagship_portrait_mean_min": 8.5,
+      "flagship_stretch": 9,
+      "photographic_goal": 9.5,
+      "method": "Randomized, unlabeled full images and moving native shots first, then crops and adverse angle. Separate recognition, beauty and timing. Missing votes stay open."
+    },
+    "verdict": {
+      "PASS": "All applicable evidence present and within limit.",
+      "FAIL": "A valid measurement missed a cap or the counterexample falsified the claim. Keep the failed control.",
+      "OPEN": "Insufficient, noisy, stale or contaminated evidence. No promotion. Report independent claims separately."
+    }
+  },
+  "engine_parents": {
+    "Q01": ["stdlib/engines/cinema_pathtrace.loft", "stdlib/engines/ref_pbrt_cycles.loft", "scenes/orbital_burn/cinema.loft"],
+    "Q02": ["stdlib/engines/realtime_aaa.loft", "stdlib/engines/dual_tlas_engine.loft"]
+  },
+  "donors": {
+    "A06": "epoch_5/A06_colored_aperture",
+    "B07": "epoch_5/B07_hood_release",
+    "D06": "epoch_5/D06_tiled_zero_gnm_hero",
+    "D07": "epoch_5/D07_split_geode",
+    "E07": "epoch_5/E07_photoreal_speech_heroes",
+    "K02": "epoch_5/K02_membrane_flight",
+    "L01": "epoch_5/L01_stdlib_continuum_bundle",
+    "M09": "epoch_5/M09_fast_universal_sections",
+    "R05": "epoch_5/R05_hero_brief_compiler",
+    "S02": "epoch_5/S02_sweat_tears_folds",
+    "V04": "epoch_5/V04_silvan_in_cathedral",
+    "W05": "epoch_5/W05_lantern_exchange",
+    "F04": "epoch_4/F04_continuous_zoom",
+    "P05": "epoch_2/P05_transport_papers",
+    "M05": "epoch_4/M05_sliding_folds",
+    "C05": "epoch_4/C05_three_ages",
+    "R04": "epoch_4/R04_world_brief"
+  },
+  "epoch_5_observations": {
+    "scope": "All twelve lanes have live Metal captures. Each profile contains 60 frames spanning 0 to 0.983 s. None qualifies for release.",
+    "trace_count": 26,
+    "contended_count": 18,
+    "caveats": [
+      "D06 bare is marked contended in its trace. Only dressed is false.",
+      "M09 and M07 differ in precision, framing and contention. No verified speed ratio.",
+      "S02 source 3 travels 17.43 mm outward. The maximal matched crease-control delta is 1.78 mm at source 5.",
+      "L01 motion p50 and p95 are 0.018 and 0.109 ms. The 0.084 ms summary has no matching statistic here."
+    ],
+    "columns": ["trace", "precision_label", "contended", "p50_ms", "p95_ms_rank57"],
+    "rows": [
+      ["epoch_5/A06_colored_aperture/metal/prof_hero.json", "half", true, 6.014271, 7.254334],
+      ["epoch_5/B07_hood_release/metal/prof_catch.json", "half", true, 9.767584, 13.896042],
+      ["epoch_5/D06_tiled_zero_gnm_hero/metal/hair_0_profile.json", "f32 (requested)", true, 13.012375, 14.348166],
+      ["epoch_5/D06_tiled_zero_gnm_hero/metal/hair_1_profile.json", "f32 (requested)", false, 15.24052, 17.3415],
+      ["epoch_5/D07_split_geode/metal/prof_open.json", "half", true, 7.381667, 9.482041],
+      ["epoch_5/E07_photoreal_speech_heroes/metal/s0_profile.json", "f32 (requested)", true, 7.393271, 8.553708],
+      ["epoch_5/E07_photoreal_speech_heroes/metal/s1_profile.json", "f32 (requested)", true, 7.805042, 9.023958],
+      ["epoch_5/E07_photoreal_speech_heroes/metal/s2_profile.json", "f32 (requested)", true, 7.848083, 9.032542],
+      ["epoch_5/K02_membrane_flight/metal/prof_hero.json", "half", true, 8.984271, 9.7115],
+      ["epoch_5/L01_stdlib_continuum_bundle/metal/prof_smoke.json", "half", true, 2.508605, 4.221375],
+      ["epoch_5/M09_fast_universal_sections/metal/prof_spec0.json", "half", true, 7.59902, 8.261833],
+      ["epoch_5/M09_fast_universal_sections/metal/prof_spec0_recheck.json", "half", false, 7.569583, 8.159958],
+      ["epoch_5/M09_fast_universal_sections/metal/prof_spec1.json", "half", false, 4.308291, 5.247417],
+      ["epoch_5/M09_fast_universal_sections/metal/prof_spec2.json", "half", false, 4.872355, 5.797],
+      ["epoch_5/M09_fast_universal_sections/metal/prof_spec3.json", "half", false, 4.348833, 5.392875],
+      ["epoch_5/M09_fast_universal_sections/metal/prof_spec4.json", "half", false, 3.529917, 4.567875],
+      ["epoch_5/M09_fast_universal_sections/metal/prof_spec5.json", "half", false, 2.346542, 2.586125],
+      ["epoch_5/M09_fast_universal_sections/metal/prof_spec6.json", "half", false, 4.332709, 5.303125],
+      ["epoch_5/R05_hero_brief_compiler/metal/brief_0_profile.json", "f32 (requested)", true, 12.759146, 17.0065],
+      ["epoch_5/R05_hero_brief_compiler/metal/brief_1_profile.json", "f32 (requested)", true, 8.289459, 9.503041],
+      ["epoch_5/R05_hero_brief_compiler/metal/brief_2_profile.json", "f32 (requested)", true, 8.254834, 9.253667],
+      ["epoch_5/R05_hero_brief_compiler/metal/brief_3_profile.json", "f32 (requested)", true, 8.565354, 11.354792],
+      ["epoch_5/S02_sweat_tears_folds/metal/prof_wet.json", "half", true, 9.634271, 10.36375],
+      ["epoch_5/V04_silvan_in_cathedral/metal/v04_hero_profile.json", "f32 (requested)", true, 7.407875, 8.505958],
+      ["epoch_5/V04_silvan_in_cathedral/metal/v04_wide_profile.json", "f32 (requested)", true, 11.612209, 12.774917],
+      ["epoch_5/W05_lantern_exchange/metal/w05_profile.json", "f32 (requested)", true, 7.826792, 10.892459]
+    ],
+    "audit": "epoch_5/audit/EPOCH5_ADVERSARIAL_VISUAL_AUDIT.md",
+    "water_metrics": "epoch_5/S02_sweat_tears_folds/metrics_s02.json"
+  },
+  "lanes": [
+    {
+      "rank": 1,
+      "id": "Q01",
+      "name": "Q01_cinema_vs_fast_portraits",
+      "epoch": 6,
+      "batch": "6A",
+      "title": "How far does transport move a locked portrait?",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_6/Q01_cinema_vs_fast_portraits",
+      "scene": "out/campaign_12h_continuum_frontier/epoch_6/Q01_cinema_vs_fast_portraits/q01_cinema_vs_fast_portraits.loft",
+      "depends_on": ["Q02"],
+      "inputs": ["E07", "D06"],
+      "resolution_px": [1024, 1024],
+      "metal_budget_ms": 8,
+      "metal_op": "<=",
+      "timed_arms_ms": {
+        "elba": 8,
+        "elder78": 8
+      },
+      "join": "Use Q02's frozen fast schedule for both E07 subjects. Read D06 directly for the slow arm. D08 supplies the two analytic fast results to P07. No wait on D08.",
+      "method": "Fork cinema_pathtrace at sample_pass and develop. Use PMJ, area-light next-event estimation with MIS, explicit skin entry, free flight, scattering and signed exit, multi-bounce cavity and fibre transport, Fresnel and Snell refraction to the iris. Use the indexed refit pattern for E07 and native interval queries for D06. Export raw linear film before denoising.",
+      "comparison": {
+        "resolution_px": [1024, 1024],
+        "e07_order": ["clay", "light", "speech", "subject", "yaw"],
+        "elba_turn": [0, 0, 0, 0, 28],
+        "elder_turn": [0, 0.86, 0, 2, 8],
+        "holdouts": ["elba_reverse", "elder_reverse"],
+        "d06": {
+          "time_s": 0,
+          "clay": 0,
+          "expr": 1,
+          "hair_on": [0, 1],
+          "turn": -24,
+          "yaw": 1
+        },
+        "gate_width_mm": {
+          "E07": 318,
+          "D06": 302
+        },
+        "light_disc_radius_mm": 100,
+        "light_distance_mm": 1000,
+        "full_frames": 4,
+        "min_spp": 64,
+        "target_spp": 128,
+        "engine_ceiling_spp": 256,
+        "spp_per_batch": 4,
+        "independent_streams": 2,
+        "max_surface_vertices": 8,
+        "roulette_after": 3,
+        "distilled_terms": 3,
+        "protected_owner_mismatches_max": 0,
+        "depth_delta_mm_max": 0.02,
+        "landmark_delta_px_max": 0.25,
+        "motion": "5 s turn and return through m, oo and v. Same subject, lens and rig for each fast arm.",
+        "control_crops_px": [192, 192],
+        "spp_stream_rule": "Two independently scrambled streams of 32 spp each at minimum, 64 each at target. Persist each batch. Test reset on every input change.",
+        "attribution": "Per subject report paired cinema minus fast rating, residual to 9.5 and, when mean fast <9.5, 100*(cinema-fast)/(9.5-fast). This is rating recovery only. Split noise and persistent clay defects remain separate.",
+        "pilot": {
+          "reference_window_s": 1920,
+          "reserved_s": 360,
+          "camera_paths_at_min": 268435456,
+          "s_per_full_frame_sample_mean_max_at_64": 6.09375,
+          "s_per_full_frame_sample_mean_max_at_128": 3.046875
+        }
+      },
+      "control": "Freeze all state, source geometry, material fields and film. Require matched centre rays, raw 2×32 independent streams or better, component passes and held-out reverse crops. Compare old fast, matched fast and cinema. Keep water off.",
+      "prediction": "Occlusion boundaries, hair return and socket colour can change. Crown spacing, lid contour and vault silhouette should persist.",
+      "kill_gate": [
+        "Changed head, camera, light energy, finish, styling or grade invalidates the pair.",
+        "No proxy, painted glint in cinema, screen diffusion as random walk, open medium leak, double lighting or history contamination.",
+        "Under 64 actual spp, unresolved noise or absent votes leaves the affected inference OPEN. A clean fast miss above 8 ms fails speed separately."
+      ],
+      "handoff": "T12 hit and sample contract, T45 provisional crops, T62 four paired reference films and three ranked lessons to D08, E08 and P07.",
+      "deliverables": [
+        "stdlib/engines/continuum_cinema.loft",
+        "paired_states.json",
+        "raw_film/",
+        "component_crops/",
+        "same_head_plate.webp",
+        "lessons.json",
+        "REPORT.md"
+      ],
+      "metal_scope": "Q02 portrait.loft at the two frozen E07 subjects with the moving fast path. The Q01 scene is the offline fork. Apply the separate 8 ms comparison cap to both D08 receipts.",
+      "budget_allocation_ms": {
+        "pose_and_key": 1.5,
+        "visible_skin_eyes": 2.5,
+        "groom": 3.3,
+        "finish": 0.7
+      }
+    },
+    {
+      "rank": 2,
+      "id": "Q02",
+      "name": "Q02_reusable_continuum_engine",
+      "epoch": 6,
+      "batch": "6A",
+      "title": "One staged portrait and world engine",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_6/Q02_reusable_continuum_engine",
+      "scene": "out/campaign_12h_continuum_frontier/epoch_6/Q02_reusable_continuum_engine/world.loft",
+      "depends_on": [],
+      "inputs": ["L01", "E07", "K02", "D06", "M09", "M05", "C05", "R04"],
+      "resolution_px": [1536, 1024],
+      "metal_budget_ms": 12,
+      "metal_op": "<=",
+      "timed_arms_ms": {
+        "k02_world": 12
+      },
+      "join": "Own the only fast engine and module pins. Publish before downstream integration. P07 joins independent consumer receipts at close.",
+      "method": "Fork realtime_aaa's geometry schedule with the paired visibility and resolve pattern of dual_tlas_engine. Common code owns depth arbitration, linear lighting and resolve. Use real binding-free imports, caller resources and numerical material data. Keep pose-dependent bounds live.",
+      "modules": ["implicit.wgsl", "section.wgsl", "load.wgsl", "corrective.wgsl", "attachment.wgsl"],
+      "extra_limits": {
+        "identical_engine_hashes": 1,
+        "callers_per_module_min": 2,
+        "parity_changed_bytes_max": 0,
+        "section_raw_events": 8,
+        "shared_arms_ms": {
+          "Q01.elba": 8,
+          "Q01.elder78": 8
+        },
+        "migration_arms_ms": {
+          "M05": 10,
+          "C05": 12,
+          "R04": 12
+        },
+        "resolution_px": {
+          "E07": [1024, 1024],
+          "K02": [1536, 1024],
+          "M05": [1024, 1024],
+          "C05": [1024, 1024],
+          "R04": [1536, 1024]
+        },
+        "coverage": "Use L01 and D08 for corrective, D08 and Q01 for implicit, F05 and staged M09 for section, E07 and D08 for load, E07 and R06 for attachment. Keep K02 a pure zero-mesh world."
+      },
+      "control": "Compare original versus staged migration with the same transport at identical state, then matched fast character and standalone zero-mesh K02. Exercise L01 plus real D08, F05 and E07 imports. Test stale sockets, bad units, overflows, duplicate and dirty evidence.",
+      "prediction": "A character and a glider world use the same resolve. Their local geometry, pass lists and data differ.",
+      "kill_gate": [
+        "A copied helper, bypassed import, hardcoded subject, eighth storage binding or tracked edit blocks promotion.",
+        "Reject changed raw migration output, stale contacts, truncated intervals or missing pure zero-mesh world.",
+        "Withhold any module lacking two exercised imports. Missing host receipts leave migration OPEN."
+      ],
+      "handoff": "T12 callable contract to all render lanes, T30 immutable paths and hashes, T72 host parity, T108 per-module verdicts.",
+      "deliverables": [
+        "stdlib/engines/continuum_hero_engine.loft",
+        "stdlib/continuum/",
+        "portrait.loft",
+        "world.loft",
+        "imports.json",
+        "consumer_matrix.json",
+        "REPORT.md"
+      ]
+    },
+    {
+      "rank": 3,
+      "id": "D08",
+      "name": "D08_fast_zero_gnm_hero",
+      "epoch": 6,
+      "batch": "6A",
+      "title": "Resolve one visible analytic hit",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_6/D08_fast_zero_gnm_hero",
+      "scene": "out/campaign_12h_continuum_frontier/epoch_6/D08_fast_zero_gnm_hero/d08_fast_zero_gnm_hero.loft",
+      "depends_on": ["Q02", "Q01"],
+      "inputs": ["D06", "L01"],
+      "resolution_px": [1024, 1024],
+      "metal_budget_ms": 9,
+      "metal_op": "<=",
+      "timed_arms_ms": {
+        "bare": 6,
+        "dressed": 9
+      },
+      "join": "Start on immutable D06. Bind Q02 and compare against Q01's two native analytic references.",
+      "method": "Separate depth and owner from shading. Bracket ordered roots in conservative tile depth intervals for eye and key. Isolate uncertain rays with the original exhaustive path. Preserve hit ID, depth, outward normal and weight. Restrict displaced fibre work to candidate tiles including sky.",
+      "extra_limits": {
+        "bare_ms": 6,
+        "dressed_ms": 9,
+        "comparison_fast_ms": 8,
+        "head_bytes": 8192,
+        "rank12_bytes": 45312,
+        "asset_bytes": 53504,
+        "gnm_inputs": 0,
+        "geometry_meshes": 0,
+        "open_paths": 7,
+        "changed_owners_max": 0,
+        "depth_error_mm_max": 0.02,
+        "head_sha256": "81c41733af034f68c2a0d195ab66860b730b02b1c41e0f559530f8ddca8e809b",
+        "rank12_sha256": "24950ec2cb2354a79fe9b38b515d29302ab41444f9ad853e096f8e8544ce8be6"
+      },
+      "budget_allocation_ms": {
+        "pose_bounds": 0.45,
+        "key": 1.15,
+        "primary": 2.7,
+        "bare_shade": 1.35,
+        "finish": 0.35,
+        "dressed_extra": 3
+      },
+      "control": "Re-evaluate frozen D06 with full masks at grazing angles, blink, open mouth and collar. Time expr=-1, turn=0, yaw=0, clay=0, hair_on=0 and 1 separately. Pair both smile states with Q01.",
+      "prediction": "The change has to accelerate root isolation. A second draw alone leaves trace over budget.",
+      "kill_gate": [
+        "Any mesh, inherited GNM dependency, changed input hash, missed blocker, unresolved ray, closed opening, exposed globe at blink or enamel at seal.",
+        "Bare above 6 or dressed above 9 fails D08. Dressed above 8 also loses the stricter Q01 speed claim."
+      ],
+      "handoff": "T30 depth cost and exit probes, T62 paired evidence, T72 freeze both builds, T108 timing to P07.",
+      "deliverables": ["hit_parity.json", "timing_breakdown.json", "bare_dressed_cinema.webp", "REPORT.md"]
+    },
+    {
+      "rank": 4,
+      "id": "E08",
+      "name": "E08_cinema_distilled_flagship",
+      "epoch": 6,
+      "batch": "6A",
+      "title": "Preserve Elba and light the living skin",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_6/E08_cinema_distilled_flagship",
+      "scene": "out/campaign_12h_continuum_frontier/epoch_6/E08_cinema_distilled_flagship/e08_cinema_distilled_flagship.loft",
+      "depends_on": ["Q02", "Q01"],
+      "inputs": ["E07", "S02"],
+      "resolution_px": [1024, 1024],
+      "metal_budget_ms": 10,
+      "metal_op": "<=",
+      "timed_arms_ms": {
+        "elba": 10,
+        "elder78": 10
+      },
+      "join": "Build switches on E07 now. Fit only on Q01 primary crops. Publish a single lighting import to R06.",
+      "method": "Recalibrate blocker penumbra, approximate visibility-tested multi-bounce cavity return and transfer pigment-weighted hair bounce. Test each off and on. Then add sparse S02 micro-beads, a moving crease and lower-lid release beneath fibres.",
+      "extra_limits": {
+        "elba_and_elder_mean_each_min": 8.5,
+        "stretch": 9,
+        "terms": 3,
+        "heldout_error_reduction_min": 0.2,
+        "per_region_regression_max": 0.05,
+        "lip_v_gap_mm_max": 0.2,
+        "sealed_enamel_pixels_max": 0,
+        "motion": "Same Q01 cycle plus one wet release per subject."
+      },
+      "budget_allocation_ms": {
+        "fast": 8,
+        "penumbra": 0.35,
+        "cavity": 0.5,
+        "hair": 0.25,
+        "water": 0.9
+      },
+      "control": "Fast dry, three independent switches, combined dry, then wet at fixed state. Require improvement on both reference streams and both unseen-for-fit reverse views. Include no-crease, dry and shelter controls.",
+      "prediction": "The lid releases the tear onto the cheek. The jaw warms behind hair without lifting the sky or erasing pores.",
+      "kill_gate": [
+        "A dry change fails if the measured improvement misses the error gate, relighting breaks or contact or silhouette moves.",
+        "Kill wet promotion on a floating bead, glint sheet, shelter leak or missed tear transfer.",
+        "No flagship claim if either subject exceeds 10 ms, falls below 8.5 or loses the preference gate."
+      ],
+      "handoff": "T12 switch signature, T55 source hash to R06, T62 coefficients and error deltas, T72 dry and wet lock, T108 votes and timings.",
+      "deliverables": ["stdlib/continuum/portrait_light.wgsl", "term_ablation.json", "dry_wet.webp", "speech.mp4", "REPORT.md"]
+    },
+    {
+      "rank": 5,
+      "id": "W06",
+      "name": "W06_flagship_living_world",
+      "epoch": 6,
+      "batch": "6A",
+      "title": "A shadow reaches the scout before the wing",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_6/W06_flagship_living_world",
+      "scene": "out/campaign_12h_continuum_frontier/epoch_6/W06_flagship_living_world/w06_flagship_living_world.loft",
+      "depends_on": ["Q02"],
+      "inputs": ["V04", "K02", "A06", "W05"],
+      "resolution_px": [1536, 1024],
+      "metal_budget_ms": 12,
+      "metal_op": "<=",
+      "timed_arms_ms": {
+        "crossing": 12
+      },
+      "join": "Use Q02 for one hybrid world. Keep W05 as an archived comparison only.",
+      "method": "One Root Cathedral, one pose clock, a single eye depth, a water-only mirror and a shared sun chart. Carry the 12-band pane product into RGB once, then apply K02 membrane attenuation at the correct depth. Integrate coloured air to the nearest surface.",
+      "extra_limits": {
+        "cycle_s": 5,
+        "pane_bands": 12,
+        "closed_direct_residual_max": 0.002,
+        "first_clear_lag_frames_max": 0,
+        "pose_mismatches_max": 0
+      },
+      "budget_allocation_ms": {
+        "pose_cull": 1,
+        "visibility_sun": 4.4,
+        "figure_groom": 2.5,
+        "mirror": 1.3,
+        "shafts": 1.2,
+        "finish": 1.6
+      },
+      "control": "Compare transmitted, opaque and constant-opacity wing. Remove only its sun path, then only its mirror path. Clear the panes and close the shutter separately.",
+      "prediction": "A moving spar interrupts ear light. The web glows, its shadow clears on the next open sample and the water still sees the banking wing.",
+      "kill_gate": [
+        "Pasted layer, duplicated world, detached shadow, clear-frame lag, mismatched reflection, closed-path leak or unreadable face.",
+        "Above 12 ms or below the showcase floor withholds the combined shot. Preserve the best existing wide separately."
+      ],
+      "handoff": "T30 blocked composition, T62 synchronized controls, T72 freeze the five-second take, T108 evidence.",
+      "deliverables": ["crossing.mp4", "hero.webp", "path_controls.json", "REPORT.md"]
+    },
+    {
+      "rank": 6,
+      "id": "F05",
+      "name": "F05_crisp_200kx_zoom",
+      "epoch": 6,
+      "batch": "6A",
+      "title": "Follow the same torn wall for 200,000×",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_6/F05_crisp_200kx_zoom",
+      "scene": "out/campaign_12h_continuum_frontier/epoch_6/F05_crisp_200kx_zoom/f05_crisp_200kx_zoom.loft",
+      "depends_on": ["Q02"],
+      "inputs": ["F04", "M09"],
+      "resolution_px": [1536, 1024],
+      "metal_budget_ms": 10,
+      "metal_op": "<=",
+      "timed_arms_ms": {
+        "round_trip": 10
+      },
+      "join": "Adopt Q02 and exercise L01 section on a real F05 tear. M09 traversal stays caller-owned.",
+      "method": "Register M09 specimen 6 at W03 guide 6 in the F04 split frame for the entire push and return. Use focal-plane millimetres, conservative perspective eye and separate key bins with exhaustive overflow, exact backing and footprint-filtered unresolved slope energy.",
+      "extra_limits": {
+        "width_mm": [20000, 0.1],
+        "ratio": 200000,
+        "pin_px": [706.5, 596.5],
+        "cycle_s": 5,
+        "drift_px_max": 1,
+        "fixed_patch_specular_drift_max_pct": 1.5,
+        "wrong_owners_max": 0,
+        "eye_tiles": [192, 128],
+        "tile_px": 8,
+        "m09_candidate_limit_before_fallback": 63
+      },
+      "budget_allocation_ms": {
+        "pose_cull": 1,
+        "visibility_key": 5,
+        "air": 0.5,
+        "resolve": 3.5
+      },
+      "control": "Drive zoom_t=-1. Match frozen-time push, return and cold-seek. Compare old round fibres and filter off. Inspect at 20 m, 153.6, 20, 2, 0.447 and 0.1 mm under two keys.",
+      "prediction": "The same split passes through a pixel at 153.6 mm and resolves into irregular pointed flutes casting separate shadows at 100 micrometres.",
+      "kill_gate": [
+        "Inserted close-up, crossfade, rounded tubes, missing undercut or backing, seam pop, owner discontinuity or missed blocker.",
+        "Drift above 1 px, specular drift above 1.5% or full moving p95 above 10 ms."
+      ],
+      "handoff": "T30 registered split, T62 near and reverse controls, T72 full round trip, T108 receipts.",
+      "deliverables": ["zoom.mp4", "scale_plate.webp", "registration.json", "REPORT.md"]
+    },
+    {
+      "rank": 7,
+      "id": "R06",
+      "name": "R06_llm_brief_hero_gallery",
+      "epoch": 6,
+      "batch": "6A",
+      "title": "Six portraits with one shader",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_6/R06_llm_brief_hero_gallery",
+      "scene": "out/campaign_12h_continuum_frontier/epoch_6/R06_llm_brief_hero_gallery/r06_llm_brief_hero_gallery.loft",
+      "depends_on": ["Q02", "E08"],
+      "inputs": ["R05", "B07"],
+      "resolution_px": [1024, 1024],
+      "metal_budget_ms": 10,
+      "metal_op": "<=",
+      "timed_arms_ms": {
+        "man": 8,
+        "scout": 10,
+        "orc": 10,
+        "elder74": 10,
+        "pilot": 10,
+        "dyer": 10
+      },
+      "join": "Fix Man on R05 immediately. Import E08 source by digest at T55 and its coefficients at T62. Preserve the six-slot shader across every switch.",
+      "method": "For the 8 ms Man allocation, profile slot 0 against 1 at identical coverage. Compare depth and ID followed by one shade against original overdraw. Compile two independent fresh briefs for a close-cropped river pilot and a hooded dyer. Attach the dyer's broken tapered locks to B07 contact stations and retest.",
+      "extra_limits": {
+        "slots": 6,
+        "new_llm_briefs": 2,
+        "max_original_utf8_bytes_each": 2047,
+        "private_bytes": 0,
+        "ordered_shader_hash_sets": 1,
+        "restore_changed_bytes": 0,
+        "hood_piercings": 0,
+        "root_drift_mm_max": 1,
+        "length_delta_pct_max": 2,
+        "man_p95_ms": 8,
+        "other_each_p95_ms": 10,
+        "motion": "5 s turn, expression and blink on each independently selected slot. Include the dyer catch and release.",
+        "hood": "Expose numeric hood opening and catch position in the new clothing variant. Preserve original four documents unchanged."
+      },
+      "control": "Original Man versus optimized Man with unchanged density and set, then same engine and E08 light on every slot. Cold compile, swap 0-1-2-3-4-5-0 in one process and compare tables and raw pixels. Test malformed and 2048-byte briefs. Show old and new caught-lock silhouettes.",
+      "prediction": "Slots remain distinct under a costume swap. The new catch reads as a few irregular hairs under tension and releases at different times.",
+      "kill_gate": [
+        "Any brief at or above 2048 B, sidecar, preset alias, per-slot shader, restore delta, blink leak, tusk crossing, dropped density or overflow.",
+        "Man above 8 ms or any other slot above 10 ms fails the gallery. Veto a decorative loop or pierced hood. Keep compiler evidence separate."
+      ],
+      "handoff": "T30 four-slot cost attribution and frozen six-slot schema, T55 source import, T72 six-slot lock and catch proof, T108 receipts.",
+      "deliverables": ["briefs/", "gallery.webp", "restore.json", "hood_control.webp", "costs.json", "REPORT.md"],
+      "budget_allocation_ms": {
+        "pose_key": 1.5,
+        "visible_shade": 2.4,
+        "groom": 2.8,
+        "set_finish": 1.3
+      }
+    },
+    {
+      "rank": 8,
+      "id": "P07",
+      "name": "P07_paper_synthesis_and_montage",
+      "epoch": 6,
+      "batch": "6A",
+      "title": "Publish the experiment and the full campaign record",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_6/P07_paper_synthesis_and_montage",
+      "scene": null,
+      "depends_on": ["Q01", "Q02", "D08", "E08", "W06", "F05", "R06"],
+      "inputs": [
+        "P05",
+        "A06",
+        "B07",
+        "D06",
+        "D07",
+        "E07",
+        "K02",
+        "L01",
+        "M09",
+        "R05",
+        "S02",
+        "V04",
+        "W05",
+        "F04"
+      ],
+      "resolution_px": null,
+      "metal_budget_ms": null,
+      "metal_op": null,
+      "timed_arms_ms": {},
+      "join": "Start the archive and draft at T0. Take positive, negative or OPEN receipts from all other lanes. No dependency can delay the close.",
+      "method": "Build a SIGGRAPH-style technical synthesis with inherited methods, candidate contributions, experiments, ablations, limitations, asset rights and reproduction instructions. Recompute statistics from raw ticks. Separate archival chronology from matched comparisons.",
+      "extra_limits": {
+        "epoch_count": 6,
+        "plate_stops": 7,
+        "epoch5_reports": 12,
+        "epoch5_profiles": 26,
+        "epoch6_verdicts": 8,
+        "claims_without_source_max": 0,
+        "table_mismatches_max": 0,
+        "montage_duration_s": 60,
+        "new_gpu_jobs": 0,
+        "montage_resolution_px": [1920, 1080],
+        "plate_resolution_px": [5376, 1536]
+      },
+      "progression": [
+        "../overnight_continuum_shape_3x4/wave_c/lane_35_m12_5_lookdev_rescue/renders/m12_5_hero_dark_elba.webp",
+        "epoch_1/A02_roster_multibounce_light_rig/metal/a02_elba.webp",
+        "epoch_2/V01_m13_live_roster/metal/m13_elba.webp",
+        "epoch_3/B06_swept_curve_groom/metal/elba_coils_front.webp",
+        "epoch_4/E06_dressed_likeness/metal/elba_hero.webp",
+        "epoch_5/E07_photoreal_speech_heroes/metal/elba.webp",
+        "epoch_6/E08_cinema_distilled_flagship/dry_wet.webp"
+      ],
+      "control": "Check every claim against its path and content hash. Reject a short, duplicated or contended timing block. Record a failed result and reveal anonymized labels only after scoring.",
+      "prediction": "The plate shows where anatomy changed. Only synchronized Q01 and E08 pairs measure the transport gap.",
+      "kill_gate": [
+        "Missing evidence blocks the specific claim. No synthetic votes, hidden failures, mixed-load speed ratios or historical montage as causal evidence.",
+        "Omit unsupported superlatives. Mark a missing final view OPEN in the plate and withhold completion credit for that view."
+      ],
+      "handoff": "T30 archival table and seven-stop layout, T72 manuscript and rough cut, T108 evidence freeze, T120 release package.",
+      "deliverables": ["PAPER_7_CONTINUUM.md", "verified_results.csv", "evidence.json", "H00_H12.webp", "montage.mp4", "REPORT.md"]
+    }
+  ]
+}
