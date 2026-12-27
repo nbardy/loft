@@ -1,0 +1,409 @@
+[
+  {
+    "id": "R2-N04",
+    "title": "N04 SpiderVerse v2",
+    "ok": true,
+    "hero_webp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_2/metal_live/r2_n04_hero.webp",
+    "extras": {
+      "opp_yaw": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_2/metal_live/r2_n04_opp_yaw.webp",
+      "smile": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_2/metal_live/r2_n04_smile.webp",
+      "no_dots": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_2/metal_live/r2_n04_no_dots.webp"
+    },
+    "p50_ms": 5.88,
+    "p95_ms": 6.146,
+    "contended": true,
+    "lc_before_ms": 2.917,
+    "lc_after_ms": 2.918,
+    "precision": "f32 (requested)",
+    "passes": [
+      [
+        "key_depth",
+        0.299
+      ],
+      [
+        "hair_key_depth",
+        0.246
+      ],
+      [
+        "portrait",
+        2.325
+      ],
+      [
+        "hair_clumps",
+        0.411
+      ],
+      [
+        "finish",
+        2.57
+      ]
+    ]
+  },
+  {
+    "id": "R2-N05",
+    "title": "N05 Arcane v2",
+    "ok": true,
+    "hero_webp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_2/metal_live/r2_n05_hero.webp",
+    "extras": {
+      "opp_yaw": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_2/metal_live/r2_n05_opp_yaw.webp",
+      "gold_rim": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_2/metal_live/r2_n05_gold_rim.webp",
+      "smile": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_2/metal_live/r2_n05_smile.webp"
+    },
+    "p50_ms": 9.264,
+    "p95_ms": 9.79,
+    "contended": true,
+    "lc_before_ms": 2.917,
+    "lc_after_ms": 2.917,
+    "precision": "f32 (requested)",
+    "passes": [
+      [
+        "key_depth",
+        0.308
+      ],
+      [
+        "hair_key_depth",
+        0.242
+      ],
+      [
+        "portrait",
+        6.601
+      ],
+      [
+        "hair_clumps",
+        0.524
+      ],
+      [
+        "finish",
+        1.528
+      ]
+    ]
+  },
+  {
+    "id": "R2-H03",
+    "title": "H03 Shinkai v2",
+    "ok": true,
+    "hero_webp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_2/metal_live/r2_h03_hero.webp",
+    "extras": {
+      "opp_yaw": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_2/metal_live/r2_h03_opp_yaw.webp",
+      "smile": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_2/metal_live/r2_h03_smile.webp"
+    },
+    "p50_ms": 8.811,
+    "p95_ms": 9.091,
+    "contended": true,
+    "lc_before_ms": 2.917,
+    "lc_after_ms": 2.918,
+    "precision": "f32 (requested)",
+    "passes": [
+      [
+        "key_depth",
+        0.347
+      ],
+      [
+        "hair_key_depth",
+        0.251
+      ],
+      [
+        "portrait",
+        2.183
+      ],
+      [
+        "hair_clumps",
+        0.462
+      ],
+      [
+        "finish",
+        5.559
+      ]
+    ]
+  },
+  {
+    "id": "R2-H05",
+    "title": "H05 Pixar v2",
+    "ok": true,
+    "hero_webp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_2/metal_live/r2_h05_hero.webp",
+    "extras": {
+      "opp_yaw": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_2/metal_live/r2_h05_opp_yaw.webp",
+      "smile": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_2/metal_live/r2_h05_smile.webp"
+    },
+    "p50_ms": 5.978,
+    "p95_ms": 6.359,
+    "contended": true,
+    "lc_before_ms": 2.914,
+    "lc_after_ms": 2.919,
+    "precision": "f32 (requested)",
+    "passes": [
+      [
+        "key_depth",
+        0.345
+      ],
+      [
+        "hair_key_depth",
+        0.245
+      ],
+      [
+        "portrait",
+        3.945
+      ],
+      [
+        "hair_clumps",
+        0.507
+      ],
+      [
+        "finish",
+        0.879
+      ]
+    ]
+  },
+  {
+    "id": "R2-H04",
+    "title": "H04 Bronze Bust v2",
+    "ok": true,
+    "hero_webp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_2/metal_live/r2_h04_hero.webp",
+    "extras": {
+      "marble": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_2/metal_live/r2_h04_marble.webp",
+      "clay": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_2/metal_live/r2_h04_clay.webp",
+      "opp_yaw": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_2/metal_live/r2_h04_opp_yaw.webp"
+    },
+    "p50_ms": 4.038,
+    "p95_ms": 4.317,
+    "contended": true,
+    "lc_before_ms": 2.921,
+    "lc_after_ms": 2.927,
+    "precision": "f32 (requested)",
+    "passes": [
+      [
+        "key_depth",
+        0.33
+      ],
+      [
+        "hair_key_depth",
+        0.246
+      ],
+      [
+        "sculpt",
+        1.722
+      ],
+      [
+        "hair_sculpt",
+        0.193
+      ],
+      [
+        "finish",
+        1.477
+      ]
+    ]
+  },
+  {
+    "id": "R2-N06",
+    "title": "N06 Male Hero Studio",
+    "ok": true,
+    "hero_webp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_2/metal_live/r2_n06_hero.webp",
+    "extras": {
+      "neon": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_2/metal_live/r2_n06_neon.webp",
+      "overcast": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_2/metal_live/r2_n06_overcast.webp",
+      "opp_yaw": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_2/metal_live/r2_n06_opp_yaw.webp",
+      "macro_elba": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_2/metal_live/r2_n06_macro_elba.webp",
+      "elder_studio": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_2/metal_live/r2_n06_elder_studio.webp",
+      "elder_macro": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_2/metal_live/r2_n06_elder_macro.webp"
+    },
+    "p50_ms": 11.747,
+    "p95_ms": 16.004,
+    "contended": true,
+    "lc_before_ms": 2.917,
+    "lc_after_ms": 1.607,
+    "precision": "f32 (requested)",
+    "passes": [
+      [
+        "key_depth",
+        0.885
+      ],
+      [
+        "head_pass",
+        8.123
+      ],
+      [
+        "coil_hair",
+        1.922
+      ],
+      [
+        "finish",
+        0.441
+      ]
+    ]
+  },
+  {
+    "id": "R2-H06",
+    "title": "H06 Motion Hero",
+    "ok": true,
+    "hero_webp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_2/metal_live/r2_h06_hero.webp",
+    "extras": {
+      "arcane_s1": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_2/metal_live/r2_h06_arcane_s1.webp",
+      "shinkai_s2": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_2/metal_live/r2_h06_shinkai_s2.webp",
+      "blink_e2": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_2/metal_live/r2_h06_blink_e2.webp"
+    },
+    "p50_ms": 6.978,
+    "p95_ms": 7.277,
+    "contended": true,
+    "lc_before_ms": 1.073,
+    "lc_after_ms": 2.914,
+    "precision": "f32 (requested)",
+    "passes": [
+      [
+        "key_depth",
+        0.301
+      ],
+      [
+        "hair_key_depth",
+        0.237
+      ],
+      [
+        "portrait",
+        3.752
+      ],
+      [
+        "hair_clumps",
+        0.598
+      ],
+      [
+        "finish",
+        2.029
+      ]
+    ]
+  },
+  {
+    "id": "R2-N01",
+    "title": "N01 ClumpHair",
+    "ok": true,
+    "p50_ms": 2.979,
+    "p95_ms": 3.411,
+    "contended": true,
+    "lc_before_ms": 2.92,
+    "lc_after_ms": 2.917,
+    "precision": "f32 (requested)",
+    "passes": [
+      [
+        "key_depth",
+        0.302
+      ],
+      [
+        "hair_key_depth",
+        0.233
+      ],
+      [
+        "portrait",
+        1.473
+      ],
+      [
+        "hair_clumps",
+        0.536
+      ],
+      [
+        "finish",
+        0.427
+      ]
+    ]
+  },
+  {
+    "id": "R2-N02",
+    "title": "N02 CoilsV2",
+    "ok": true,
+    "p50_ms": 10.105,
+    "p95_ms": 13.646,
+    "contended": true,
+    "lc_before_ms": 2.921,
+    "lc_after_ms": 1.605,
+    "precision": "f32 (requested)",
+    "passes": [
+      [
+        "key_depth",
+        0.65
+      ],
+      [
+        "head_pass",
+        6.874
+      ],
+      [
+        "coil_hair",
+        2.035
+      ],
+      [
+        "composite",
+        0.509
+      ]
+    ]
+  },
+  {
+    "id": "R2-N03",
+    "title": "N03 EyesV2",
+    "ok": true,
+    "p50_ms": 6.847,
+    "p95_ms": 10.653,
+    "contended": true,
+    "lc_before_ms": 2.914,
+    "lc_after_ms": 2.921,
+    "precision": "f32 (requested)",
+    "passes": [
+      [
+        "key_depth",
+        0.926
+      ],
+      [
+        "portrait",
+        5.26
+      ],
+      [
+        "sweep_strands",
+        0.497
+      ],
+      [
+        "finish",
+        0.418
+      ]
+    ]
+  },
+  {
+    "id": "R2-H01",
+    "title": "H01 FastSkin",
+    "ok": true,
+    "p50_ms": 8.097,
+    "p95_ms": 8.464,
+    "contended": true,
+    "lc_before_ms": 2.923,
+    "lc_after_ms": 2.922,
+    "precision": "f32 (requested)",
+    "passes": [
+      [
+        "key_depth",
+        1.182
+      ],
+      [
+        "head_skin",
+        6.503
+      ],
+      [
+        "finish",
+        0.303
+      ]
+    ]
+  },
+  {
+    "id": "R2-H02",
+    "title": "H02 FaceShadow",
+    "ok": true,
+    "p50_ms": 1.823,
+    "p95_ms": 2.006,
+    "contended": true,
+    "lc_before_ms": 2.917,
+    "lc_after_ms": 2.919,
+    "precision": "f32 (requested)",
+    "passes": [
+      [
+        "portrait",
+        1.676
+      ],
+      [
+        "finish",
+        0.144
+      ]
+    ]
+  }
+]
