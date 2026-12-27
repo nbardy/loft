@@ -1,0 +1,329 @@
+{
+  "flagships": [
+    {
+      "id": "R3-N04",
+      "title": "N04 SpiderVerse v3",
+      "ok": true,
+      "hero_webp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_3/metal_live/r3_n04_hero.webp",
+      "extras": {
+        "opp_yaw": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_3/metal_live/r3_n04_opp_yaw.webp",
+        "smile_p1": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_3/metal_live/r3_n04_smile_p1.webp"
+      },
+      "flicker_60fps_pct": 2.578,
+      "flicker_w1_pct": null,
+      "raw_p50_ms": 2.231,
+      "raw_p95_ms": 3.074,
+      "corr_p50_ms": 2.231,
+      "corr_p95_ms": 3.074,
+      "lc_before_ms": 2.916,
+      "lc_after_ms": 0.681,
+      "contended": true,
+      "passes": [
+        [
+          "key_depth(p5)",
+          0.096
+        ],
+        [
+          "hair_key_depth",
+          0.043
+        ],
+        [
+          "portrait",
+          1.03
+        ],
+        [
+          "hair_clumps",
+          0.445
+        ],
+        [
+          "finish",
+          0.568
+        ]
+      ]
+    },
+    {
+      "id": "R3-N05",
+      "title": "N05 Arcane v3",
+      "ok": true,
+      "hero_webp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_3/metal_live/r3_n05_hero.webp",
+      "extras": {
+        "opp_yaw": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_3/metal_live/r3_n05_opp_yaw.webp",
+        "smile": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_3/metal_live/r3_n05_smile.webp"
+      },
+      "flicker_60fps_pct": 1.008,
+      "flicker_w1_pct": null,
+      "raw_p50_ms": 2.917,
+      "raw_p95_ms": 3.373,
+      "corr_p50_ms": 2.916,
+      "corr_p95_ms": 3.363,
+      "lc_before_ms": 2.917,
+      "lc_after_ms": 0.681,
+      "contended": true,
+      "passes": [
+        [
+          "key_depth(p5)",
+          0.093
+        ],
+        [
+          "hair_key_depth",
+          0.055
+        ],
+        [
+          "portrait",
+          1.748
+        ],
+        [
+          "hair_clumps",
+          0.289
+        ],
+        [
+          "finish",
+          0.699
+        ]
+      ]
+    },
+    {
+      "id": "R3-H03",
+      "title": "H03 Shinkai v3",
+      "ok": true,
+      "hero_webp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_3/metal_live/r3_h03_hero.webp",
+      "extras": {
+        "opp_yaw": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_3/metal_live/r3_h03_opp_yaw.webp",
+        "smile": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_3/metal_live/r3_h03_smile.webp"
+      },
+      "flicker_60fps_pct": 0.224,
+      "flicker_w1_pct": null,
+      "raw_p50_ms": 2.286,
+      "raw_p95_ms": 2.677,
+      "corr_p50_ms": 2.284,
+      "corr_p95_ms": 2.644,
+      "lc_before_ms": 2.919,
+      "lc_after_ms": 0.678,
+      "contended": true,
+      "passes": [
+        [
+          "key_depth(p5)",
+          0.093
+        ],
+        [
+          "hair_key_depth",
+          0.051
+        ],
+        [
+          "portrait",
+          0.848
+        ],
+        [
+          "hair_clumps",
+          0.527
+        ],
+        [
+          "finish",
+          0.739
+        ]
+      ]
+    },
+    {
+      "id": "R3-H04",
+      "title": "H04 Clay Hero v3",
+      "ok": true,
+      "hero_webp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_3/metal_live/r3_h04_hero.webp",
+      "extras": {
+        "bronze": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_3/metal_live/r3_h04_bronze.webp",
+        "marble": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_3/metal_live/r3_h04_marble.webp",
+        "bronze_opp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_3/metal_live/r3_h04_bronze_opp.webp"
+      },
+      "flicker_60fps_pct": null,
+      "flicker_w1_pct": null,
+      "raw_p50_ms": 2.048,
+      "raw_p95_ms": 3.132,
+      "corr_p50_ms": 1.313,
+      "corr_p95_ms": 2.043,
+      "lc_before_ms": 2.92,
+      "lc_after_ms": 0.678,
+      "contended": true,
+      "passes": [
+        [
+          "key_depth(p5)",
+          0.106
+        ],
+        [
+          "hair_key_depth",
+          0.048
+        ],
+        [
+          "sculpt",
+          0.552
+        ],
+        [
+          "hair_sculpt",
+          0.144
+        ],
+        [
+          "finish",
+          0.371
+        ]
+      ]
+    },
+    {
+      "id": "R3-N06",
+      "title": "N06 Male Studio v3",
+      "ok": true,
+      "hero_webp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_3/metal_live/r3_n06_hero.webp",
+      "extras": {
+        "neon": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_3/metal_live/r3_n06_neon.webp",
+        "overcast": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_3/metal_live/r3_n06_overcast.webp",
+        "opp_yaw": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_3/metal_live/r3_n06_opp_yaw.webp",
+        "macro_studio": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_3/metal_live/r3_n06_macro_studio.webp",
+        "macro_neon": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_3/metal_live/r3_n06_macro_neon.webp"
+      },
+      "flicker_60fps_pct": null,
+      "flicker_w1_pct": null,
+      "raw_p50_ms": 9.891,
+      "raw_p95_ms": 13.628,
+      "corr_p50_ms": 4.146,
+      "corr_p95_ms": 6.134,
+      "lc_before_ms": 2.917,
+      "lc_after_ms": 0.68,
+      "contended": true,
+      "passes": [
+        [
+          "key_depth(p5)",
+          0.271
+        ],
+        [
+          "head_pass",
+          1.899
+        ],
+        [
+          "coil_hair",
+          1.476
+        ],
+        [
+          "finish",
+          0.441
+        ]
+      ]
+    },
+    {
+      "id": "R3-H06-W0",
+      "title": "H06 Zaun Alley World",
+      "ok": true,
+      "hero_webp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_3/metal_live/r3_h06_w0_hero.webp",
+      "extras": {
+        "brooklyn": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_3/metal_live/r3_h06_w0_brooklyn.webp",
+        "zaun_opp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_3/metal_live/r3_h06_w0_zaun_opp.webp",
+        "bklyn_opp": "/Users/nicholasbardy/git/loft/out/campaign_5h_hacky_stunning/round_3/metal_live/r3_h06_w0_bklyn_opp.webp"
+      },
+      "flicker_60fps_pct": 0.415,
+      "flicker_w1_pct": 0.324,
+      "raw_p50_ms": 2.459,
+      "raw_p95_ms": 3.113,
+      "corr_p50_ms": 2.458,
+      "corr_p95_ms": 3.089,
+      "lc_before_ms": 2.915,
+      "lc_after_ms": 0.681,
+      "contended": true,
+      "passes": [
+        [
+          "key_depth(p5)",
+          0.095
+        ],
+        [
+          "hair_key_depth",
+          0.053
+        ],
+        [
+          "portrait",
+          1.028
+        ],
+        [
+          "hair_clumps",
+          0.291
+        ],
+        [
+          "finish",
+          0.961
+        ]
+      ]
+    }
+  ],
+  "five_chars_profiles": [
+    {
+      "char": "Elba",
+      "raw_p50_ms": 6.557,
+      "raw_p95_ms": 9.605,
+      "corr_p50_ms": 3.487,
+      "corr_p95_ms": 4.994,
+      "lc_before_ms": 1.605,
+      "lc_after_ms": 0.679,
+      "contended": true,
+      "passes": [
+        [
+          "key_depth(p5)",
+          0.33
+        ],
+        [
+          "head_pass",
+          0.798
+        ],
+        [
+          "coil_hair",
+          1.604
+        ],
+        [
+          "finish",
+          0.59
+        ]
+      ]
+    },
+    {
+      "char": "Uruk Orc",
+      "raw_p50_ms": 2.637,
+      "raw_p95_ms": 3.106,
+      "corr_p50_ms": 1.637,
+      "corr_p95_ms": 2.119,
+      "lc_before_ms": 2.921,
+      "lc_after_ms": 0.678,
+      "contended": true,
+      "passes": [
+        [
+          "key_depth(p5)",
+          0.388
+        ],
+        [
+          "body",
+          0.757
+        ],
+        [
+          "finish",
+          0.431
+        ]
+      ]
+    },
+    {
+      "char": "SilvanElf",
+      "raw_p50_ms": 2.825,
+      "raw_p95_ms": 3.679,
+      "corr_p50_ms": 1.826,
+      "corr_p95_ms": 2.186,
+      "lc_before_ms": 2.916,
+      "lc_after_ms": 0.681,
+      "contended": true,
+      "passes": [
+        [
+          "key_depth(p5)",
+          0.53
+        ],
+        [
+          "body",
+          0.74
+        ],
+        [
+          "finish",
+          0.497
+        ]
+      ]
+    }
+  ]
+}
