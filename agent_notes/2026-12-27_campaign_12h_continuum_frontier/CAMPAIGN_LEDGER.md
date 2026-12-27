@@ -92,3 +92,48 @@
 ### 3. Hour 2 Astra Ultra Reflect, Prune (10 Retired Approaches) & Epoch 2 Stack Order (`consults/H02_EPOCH2_REFLECT_PRUNE_20_LANES.md` + `epoch_2_stack_order.json`)
 - **Batch 2A (6 Astra Ultra Lanes — Launching Now):** `B03` (Sub-3.8ms Early-T Dual-Scatter + Gravity Hair), `F03` (Roll-Proof Rest-Space Moments `<= 28 MiB`), `R02` (4 Composable Continuum Modules + `< 4 KiB` LLM High Elf), `R01` (4×4 Slidable 383-Expr Population Engine), `G03` (Offline Photo→Shape & Photo→Skin Residual Atlas), `D03` (Free-Camera `<= 2 MiB` Certified 3D Overhangs + Armored Rhino + Moving Spaceship Louvers + Tree Rim Fix).
 - **Batch 2B (6 Astra Ultra Lanes — After Hour 3 Consult):** `A04` (Live Articulated Visibility + SSS + Iris Caustics `<= 2.2 ms`), `C03` (Meandering Troll Trunks + Soft Mordor Bruising), `E02` (Two-View + DINOv2 Likeness for Elba & Hemsworth), `V01` (Grand Unified M13 Live Metal Roster targeting `>= 8.0/10` at `<= 12 ms`), `D04` (Closed 3D Overhang Head), `P05` (Papers #5 & #6 formal proofs + M4 ablations).
+
+---
+
+## Campaign Doctrine Update (15:47 KST · User Strategic Course-Correction — Anti-Pigeonholing, Anti-Math-Theatre & 6×10×20 Landscape Tree)
+
+1. **Anti-Math-Theatre & Anti-Pigeonholing Gate (Mandatory at EVERY 2-Hour Reflection):**
+   - Explicitly audit whether lanes drifted into obsessive micro-math verification ("math theatre" — e.g., `1e-5` rounding footnotes, `5M`-path MC verification padding, single-photo variance forecasts when real multi-angle photos are missing) instead of **bold visual, architectural, and multi-angle leaps**.
+   - Keep verification **lean and real**: live Apple M4 Metal render + visual inspection + `<= 12 ms` / `0`-crash / `det: true` sanity checks — **PRUNE** bloated verification theatre!
+   - Always test **multiple genuinely competing approaches** to each hard open problem (e.g., 3 competing hair architectures, 3 competing beyond-GNM shape paths, real lit 3D worlds combining characters + environments + props — not just isolated gray-void test mugs).
+2. **Periodic `6 × 10 × 20` Frontier Design-Landscape Tree Exploration:**
+   - Every 2–4 hours (starting at **Hour 4 → Epoch 3**!), dispatch **ONE dedicated high-level Cartographer/Strategist (`gpt-6.3-astra --effort ultra`)** to map the broad frontier landscape as a structured tree:
+     * **6 Meta Categories** (1. Beyond-GNM Character Anatomy & Rigged Shape, 2. Groom/Hair/Cloth Geometry & Optics, 3. Multi-Scale Continuum Surfaces & Biological/Weathering Dynamics, 4. Universal 3D Analytic/Hybrid Worlds & Environments, 5. Real-Time Global Lighting, Volumetrics & Cinematics, 6. Composable `< 4 KiB` LLM Authoring & Slidable Populations),
+     * **× 10 Key Tracks per Category (`60` tracks)**,
+     * **× 20 Concrete Equations / Algorithms / Representations / Proofs per Track (`~1,200` design-landscape nodes)** —
+     then ruthlessly discard all math theatre, select the highest-leverage pioneering directions across diverse competing angles, and fan out the builder swarm!
+3. **Real Multi-Angle Reference Corpus Expanded (`out/campaign_12h_continuum_frontier/references/`):**
+   - Added CC-licensed multi-angle press portraits for **Idris Elba** (`references/elba/`) and **Chris Hemsworth** (`references/hemsworth/`) plus **Tauriel Silvan Elf** (`references/elf/tauriel_portrait.png`) so cross-angle likeness & relighting have genuine multi-angle ground truth.
+
+---
+
+## Epoch 2 Closeout & Live Apple M4 Metal Scorecard (16:06 KST · Hour 4 Checkpoint)
+
+### 1. Live Apple M4 Metal Hardware Telemetry Across ALL 12 Epoch 2 Astra Ultra Lanes
+- **`D03` (Free-Camera `61.1 KiB` 3D Overhangs + Armored Rhino + Moving Louvers):** `1536×1024` all-4-solids **`9.730 / 10.826 / 11.551 ms`** (`<= 12 ms` PASS!); `d03_rhino_hero` `1024²` **`6.747 / 8.072 / 9.022 ms`**; `380×` smaller than D02 (`23.8 MB → 62,528 B`), `0` camera rebuilds, `0` near-black tree rim pixels.
+- **`D04` (Closed 3D Volumetric SDF Head — `99.2 KiB`, `0` Meshes, `0` Textures):** `1024²` **`4.127 / 4.615 / 5.319 ms`** (`216+ FPS`!!); `0.413%` 5-view GNM outline p95, `7/7` open air paths (nostrils, undercut ears, oral vault + separate teeth), `+1.9 to +2.1` pts over Wave C3 clay slab (`4.5`)!
+- **`R01` (4×4 Slidable 383-Expression Population Engine):** `504–511 B` recipes → `16,384` geometries each (`5.46–8.54 mm` bare RMS across all 24 pairs, `12,256/12,256` chords certified `0` flips/collisions, `0.142 mm` blink); **`r01_elf_0` live Metal `3.442 / 3.551 / 4.038 ms`** (`deform = 0.018 ms`).
+- **`R02` (4 Composable `stdlib/continuum/` Modules + `< 4 KiB` Recipe Compiler):** `1,150 B` High Elf JSON → `592 B` binary, `56/56` faults rejected, 1-byte Orc swap verified live on Metal (`0` species tokens).
+- **`B03` (Single-Pass Early-T Dual-Scattering + Gravity-Draped Hair):** Live Metal slashed B02 **`59.96 → 7.13 ms` Elba (`8.4×`)** & **`59.67 → 5.51 ms` Fair (`10.8×`)**, Heroine `11.94 ms`, Uruk `10.32 ms`; forehead clearance `0.332 / 0.478 mm`.
+- **`F03` (Roll-Proof Rest-Space Moments):** Incremental memory slashed **`11.9×` (`200.6 → 16.92 MiB` Elba)** & **`7.4×` (`199.1 → 26.91 MiB` Troll)**, `0` roll invalidations; live Metal **`f03_elba_motion` `8.697 / 9.723 / 10.427 ms`** (`shade_visible = 3.32 / 3.79 ms`!), `f03_troll_motion` `10.79 / 12.10 ms`; fixed Elba eyes to `7.94%` dark share.
+- **`C03` (Creature Polish + Box-Guard F03 Troll):** Live Metal **`5.02–5.55 ms` p50** each; Mordor broad chroma cut `-66.4%`, cheek `-6.35 mm`, Troll straight runs `-61.28%`, ear-to-chin seam eliminated, Uruk tapered handprint (`67.56`, `0%` subnasal); **`C03+F03` Troll motion `9.23 / 9.81 / 10.62 ms`** (`2.8×` faster than uncached!).
+- **`A04` (Live On-Device Visibility Refresh + Snell Iris Caustics):** `92,160` live ray segments/frame, `2.53%` jaw error, `9.35%` collar error, `1.54%` iris flux error; live Metal **`a04_speech_roar` `7.185 / 8.123 / 8.344 ms`**, `a04_iris_caustics` **`1.960 / 1.965 / 2.040 ms`**!
+- **`G03` & `E02`:** Proved global shader gains fail spatial transfer; exported heavy-lid Elba, straight-brow Fair, and 676-freckle Heroine (`0.128–0.133 mm` blink); subsequently acquired **6 new Wikimedia Idris Elba + 5 new Wikimedia Chris Hemsworth multi-angle portraits** to unblock real multi-angle likeness in Epoch 3!
+- **`P05` (Papers #5 & #6):** Completed formal SIGGRAPH/EGSR manuscripts (`PAPER_5_ORDERED_DUAL_SCATTER_HAIR.md` & `PAPER_6_MOVING_BLOCKED_RADIOSITY.md`) with 2.1M hair histories & 5.77M radiosity paths.
+- **`V01` (Grand Unified M13 Dressed Roster — 7 Heroes):** `423/423` deterministic passes; live Metal **`m13_troll` `10.29 / 10.77 / 11.50 ms`**, `m13_mordor` `14.15 / 16.19 ms`, armor dashes fixed on Mordor/Uruk, `0` green hair — **BUT** `groom_resolve` (`18.6–47.3 ms`) & `shade_visible` (`7.4–12.1 ms`) pushed human heroes to `26.6–65.0 ms` and left center-part seams & reskin feel!
+
+### 2. Independent Adversarial Visual Audit (`epoch_2/audit/EPOCH2_ADVERSARIAL_VISUAL_AUDIT.md`) & `6 × 10 × 20` Frontier Landscape Tree (`consults/H04_LANDSCAPE_TREE_6x10x20.md`)
+- **Verified big wins:** 3D Universe jumped **`+0.7` pts** (`D03` 3-solid `7.0/10` strict) and `D04` volumetric head jumped **`+1.9 to +2.1` pts** over C3's clay slab (`4.62 ms`!).
+- **Honest verdict on `V01` roster:** Flat (`+0.1` net delta) because `groom_resolve` and uniform noise/studio mugs held back beauty — directly motivating our **Epoch 3 Anti-Math-Theatre Competing-Architecture Pivot** mapped across `6 × 10 × 20 = 1,200` nodes in `H04_LANDSCAPE_TREE_6x10x20.md` + `H04_TOP20_PIONEERING_LANES.json`!
+- **Epoch 3 · Batch 3A (6 Competing-Angle Breakthrough Lanes — Launching Now):**
+  1. **`W01`** — *Basalt Pass: The Torch Goes Behind the Horn* (First unified hybrid 3D world: torch-bearing Film Orc + cut basalt arch + armored rhino parapet + shared single-ray visibility & cast shadows, `<= 12 ms`!).
+  2. **`E03`** — *Multi-Angle Elba & Hemsworth Likeness A: Articulated Craniofacial Bone Cage* (using ALL 11 new Wikimedia multi-angle portraits: `4+3` train / `2+2` held-out group!).
+  3. **`E04`** — *Multi-Angle Elba & Hemsworth Likeness B: Pose-Bound Local 3D Implicit Cutters* (subtractive nostrils, rolled lips, lid recesses carved onto the moving GNM carrier on the exact same 11-photo split!).
+  4. **`B04`** — *Groom Engine A: Curved Raster Ribbons + Exact Strand Borders* (`<= 3.8 ms`, tested on Tauriel copper braid + Elba coils/silver beard + Heroine pale center part!).
+  5. **`B05`** — *Groom Engine B: Sparse Deforming Directional Volume Bricks* (2 orientation populations + ordered pigment sublayers, competing head-to-head on the exact same 3 styles!).
+  6. **`B06`** — *Groom Engine C: Compacted Analytic-Clip Swept Curves with Re-Entry Queue* (competing head-to-head on the exact same 3 styles!).

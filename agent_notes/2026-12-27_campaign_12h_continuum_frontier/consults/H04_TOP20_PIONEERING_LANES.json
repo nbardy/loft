@@ -1,0 +1,839 @@
+{
+  "epoch": 3,
+  "name": "H04_TOP20_PIONEERING_LANES",
+  "status": "proposed",
+  "horizon": "Epoch 3 and later",
+  "tree": "H04_LANDSCAPE_TREE_6x10x20.md",
+  "strategy": "Make a face identifiable across real viewpoints, give hair three different representations, and make actors and solids change each other’s light. Start a shared world in parallel. Compare visual changes on a locked shot before optimizing the survivor.",
+  "basis": {
+    "source_root": "out/campaign_12h_continuum_frontier/",
+    "read": [
+      "CAMPAIGN_LEDGER.md",
+      "consults/H03_MID_EPOCH2_CONSULT.md",
+      "epoch_2/E02_two_view_likeness/REPORT.md",
+      "epoch_2/V01_m13_live_roster/SEATS.md",
+      "epoch_2/V01_m13_live_roster/REPORT.md",
+      "epoch_2/R01_within_group_population/REPORT.md",
+      "epoch_2/R02_continuum_recipe/SCHEMA_v1.md",
+      "references/elba_hemsworth_multiangle_sheet.webp",
+      "references/elf/ELF_REFERENCE_NOTES.md"
+    ],
+    "evidence": "These are experiment orders. All thresholds and visual predictions are prospective. Archived device studies and CPU proofs have different scope. No H04 device scores.",
+    "inherited": "D03 supplies analytic intervals. D04 supplies closed cavities. F03 supplies rest moments. B03 and V01 supply ordered guides. A04 supplies moving light. R01 supplies anchors. R02 supplies the recipe ABI. E02 supplies a baseline that lost to refitted PCA on its own contour and full shading tests.",
+    "new_bets": "Cross the same photo test with three carriers, the same groom designs with three visibility algorithms, and the same moving occluder with two world queries. Transfer winners by shot and style."
+  },
+  "math_theatre_traps": [
+    {
+      "id": "T1",
+      "discard": "Another five-million-path Monte Carlo run for an already bounded transport term.",
+      "replace": "Swing a red shield beneath a chin and withdraw it. Reopen the oracle only if the direction of the response is disputed."
+    },
+    {
+      "id": "T2",
+      "discard": "A 1e−5 f16 rounding appendix without a changed pixel decision.",
+      "replace": "Replay the first changed hit, missing wisp or violated passive bound on the packed Metal path. Keep real correctness guards."
+    },
+    {
+      "id": "T3",
+      "discard": "More single-photo jaw variance tables or synthetic yaw counted as new evidence.",
+      "replace": "Fit real exposures jointly and withhold correlated groups together. Report angular coverage and occlusion."
+    },
+    {
+      "id": "T4",
+      "discard": "Another isolated gray-background head as the final exhibit.",
+      "replace": "Put the actor under a moving canopy, torch or shutter with another lit material touching it. Keep clay for geometry diagnosis."
+    },
+    {
+      "id": "T5",
+      "discard": "Three density or color settings sold as competing groom engines.",
+      "replace": "Compare raster ribbons, oriented volumes and explicit swept curves on the same style and camera path."
+    },
+    {
+      "id": "T6",
+      "discard": "One fast minimum, unrelated pass sums or a contended profile presented as a 12 ms win.",
+      "replace": "Time the whole moving frame exclusively. Publish the adapter, resolution, load flag and elapsed p95."
+    },
+    {
+      "id": "T7",
+      "discard": "A better feature cosine, frequency histogram or blind average hiding a worse jaw or moving seam.",
+      "replace": "Keep an adverse view and a registered crop beside the beauty frame. A named regression vetoes promotion."
+    },
+    {
+      "id": "T8",
+      "discard": "Counting seeds as recognizable faces, or small JSON as proof of a tiny runtime.",
+      "replace": "Restyle unseen individuals, recount actual visibility and disclose private payloads, shared banks and GPU residency separately."
+    }
+  ],
+  "experiments": {
+    "likeness": {
+      "members": [
+        "E03",
+        "E04",
+        "E05"
+      ],
+      "source": "New Wikimedia portraits in the campaign reference collection. Group labels describe the visible sets. Estimate camera angles.",
+      "subjects": [
+        {
+          "subject": "Idris Elba",
+          "train_groups": [
+            [
+              "references/elba/elba_01_venice.jpg"
+            ],
+            [
+              "references/elba/elba_02_sxsw1.jpg",
+              "references/elba/elba_03_sxsw2.jpg",
+              "references/elba/elba_04_sxsw3.jpg"
+            ]
+          ],
+          "holdout_group": [
+            "references/elba/elba_05_dynamite21.jpg",
+            "references/elba/elba_06_dynamite61.jpg"
+          ],
+          "mask": "Weight the small Venice face by resolved scale. Exclude SXSW magenta spill from color fitting and separate salt-and-pepper hair from the jaw edge.",
+          "inspect": "Upper-lid hood, alar width, smile-induced cheek lift and beard-independent lower face."
+        },
+        {
+          "subject": "Chris Hemsworth",
+          "train_groups": [
+            [
+              "references/hemsworth/hemsworth_01.jpg",
+              "references/hemsworth/hemsworth_02.jpg",
+              "references/hemsworth/hemsworth_03.jpg"
+            ]
+          ],
+          "holdout_group": [
+            "references/hemsworth/hemsworth_04.jpg",
+            "references/hemsworth/hemsworth_05.jpg"
+          ],
+          "mask": "Mask the hand in 03 and microphones wherever they cover chin or cheek. Keep the smiling pose distinct from the resting jaw.",
+          "inspect": "Brow projection, malar recess, angular jaw and lip parting without a bright tooth stripe."
+        }
+      ],
+      "split": "Freeze masks, groups and solver before optimization. Keep crop relatives together, including any matching legacy exposure. Weight groups equally and normalize within group by visible support. Train on 4+3, score 2+2 once, archive predictions, then refit 6+5 for production. Full-set refits carry no new test score.",
+      "camera": "Fit per-photo perspective, pose, expression, light and exposure with a fixed scale gauge. Record yaw, pitch, usable face width and visible contour arc. Require at least two fitted training views with ≥10° yaw separation per subject to claim multi-angle recovery. If absent, leave that claim open. Unseen profile depth remains a prior.",
+      "fit": "One identity per person. Joint robust silhouette distance + landmark reprojection + masked DINOv2-S/14 patch cosine + low-pass linear shading above 10 mm at the fitted scale. Optimize nuisance variables separately per image. Never train on evaluation crops or bake exposure into skin.",
+      "control": "Refit the GNM PCA control on identical training photos, masks and nuisance budgets. Also show E02 and an otherwise matched DINO-off fit. For reserved photos freeze identity and material, infer camera and expression on inner landmarks and light on a fixed support disjoint from scored pixels.",
+      "score": "Per subject, require ≥15% lower RMS than refitted PCA on both symmetric visible silhouette distance in interocular units and masked linear macro shading on the held group. Calculate RMS over valid pixels or contour samples per exposure, then average exposures equally. Mark insufficient support OPEN. Inspect both exposures and blind-match the relit, restyled head to four candidate identities with ≥4/5 correct independent choices. Never average the two people together.",
+      "safety": "Check blink sweep, mouth contacts and neck under a moving key. Any new penetration, broken weld or expression collapse vetoes promotion. A display orbit is a stress view only."
+    },
+    "groom": {
+      "members": [
+        "B04",
+        "B05",
+        "B06"
+      ],
+      "control": "V01 ordered groom on the same head, guide design, density, fiber colors, light and wind. Convert inputs once per engine and disclose converted bytes.",
+      "styles": [
+        "Silvan copper braid, exposed helix and two loose locks",
+        "Short coils with a silver-over-dark beard",
+        "Long pale center part over a dark collar"
+      ],
+      "motion": "Move from front to ear profile through a backlight, reverse the key, then turn into crosswind. Freeze head motion, lens and exposure across all arms.",
+      "score": "Inspect silhouette, part, ear clearance and self-shadow at native scale. Require zero dense holes or visible root crossings, p95 first-10-mm forehead clearance ≤1 mm on seated styles, positive silver-over-dark response on the common reversal patch and whole groom p95 ≤3.8 ms including binning, on-device conversion, light, spills and finish. Compare the full dressed frame too.",
+      "selection": "Blind-rank full shots by style. Keep the visually preferred eligible engine per style. Break visual ties by whole-frame p95 and then resident bytes. If none pass, retain the incumbent and record the failing shot."
+    },
+    "worlds": {
+      "members": [
+        "W01",
+        "W02",
+        "W03"
+      ],
+      "shared_probe": "Start with a hand closing on a louver in front of a warm lamp. Reuse the same geometry, camera path and exposure for W01 and W02. Inspect the hand, its shadow and the reopened beam. W03 tests a separate all-analytic scene.",
+      "prediction": "A moving occluder must move both the cutout on the receiver and the shaft in air. A reverse angle must expose real space behind the slats.",
+      "compare": "Keep the cheapest visually tied eligible query for the common shot. Require zero wrong owners on a thin lossless scanline through the crossing against an exhaustive replay, no visible flash and no light through sealed slats."
+    }
+  },
+  "contract": {
+    "interpretation": "Every lane inherits this gate and its listed experiment when applicable. Rank orders expected visible impact and reuse. Batch is a scheduling proposal. Dependencies require an available artifact for final acceptance, never another arm’s private implementation. Inputs are existing Epoch 1–2 studies.",
+    "device": "Apple M4 Metal",
+    "frames": {
+      "portrait": [
+        1024,
+        1024
+      ],
+      "world": [
+        1536,
+        1024
+      ]
+    },
+    "full_frame_p95_ms_max": 12,
+    "crashes_max": 0,
+    "det": true,
+    "first_cut": "Capture one matched candidate/control pair and one adverse angle on live Metal. Watch the motion and inspect the named crop at native scale with the method labels hidden. Stop if the predicted cue is absent, or a new defect wins attention. Keep the control.",
+    "time": "Profile survivors through tools/gpu_lock.sh --zero-contention on a moving clock. Use 30 warmups and 300 elapsed frames, last GPU end minus first start. Read one-based rank 285 after sorting. For promotion use the median of three clean block p95s per shot. Reject contention, missing timestamps or frozen clocks. Do not compare across contention classes or resolutions.",
+    "replay": "Record adapter, precision, size, scene, input hashes, overrides, clock, frame count, contention and p95. Require det:true and identical lossless frame hashes for the same complete state reached from two camera histories. No temporal image accumulation. Check zero crashes and finite linear output.",
+    "budget_ms": {
+      "portrait": {
+        "actor": 4.5,
+        "groom": 3.8,
+        "transport": 2.2,
+        "other": 1.5
+      },
+      "world": {
+        "opaque_visibility_and_refit": 3,
+        "visible_materials": 2.6,
+        "groom": 1.8,
+        "light_and_air": 2.8,
+        "pose_resolve_and_margin": 1.8
+      }
+    },
+    "budget_rule": "Planning allocations per frame. Only elapsed full-frame p95 decides the 12 ms target. Experiment and lane gates may add narrower ceilings. Count all uploads, extras, spills and compositing on the critical path. Report CPU work and offline fitting separately.",
+    "architecture": "Keep the four R02 modules shape_sdf, surface_v2, lighting_mb and groom_v5_dual reusable. No Rust additions, shader species switches, private assets hidden behind recipe links or runtime teachers. Budget ≤7 storage buffers per stage. Publish source, compiled, shared and resident bytes independently.",
+    "outcome": "PASS requires visual preference over the named control plus the lane, experiment and device checks. A visible tie only wins by lower clean frame cost at equal quality. FAIL prunes the tested claim. Missing views, uninspected frames or unclean timings remain OPEN.",
+    "node_key": "C.TT.NN locates one numbered idea in the Markdown tree. The nodes field is a reading path. Where experiment is present use the shared protocol in experiments. Other lanes carry a descriptive theme.",
+    "promotion": "For each parallel contest, declare local winners only on their tested styles, subjects or shots. Before combining winners replay their original adverse cases in the integrated frame. Retain an incumbent wherever all challengers fail."
+  },
+  "dispatch": [
+    {
+      "batch": "3A",
+      "lanes": [
+        "W01",
+        "E03",
+        "B04",
+        "B05",
+        "B06",
+        "E04"
+      ]
+    },
+    {
+      "batch": "3B",
+      "lanes": [
+        "E05",
+        "W02",
+        "V02",
+        "K01",
+        "A05",
+        "C04"
+      ]
+    },
+    {
+      "batch": "4A",
+      "lanes": [
+        "C05",
+        "W03",
+        "S01",
+        "G04",
+        "R03",
+        "R04"
+      ]
+    },
+    {
+      "batch": "4B",
+      "lanes": [
+        "W04",
+        "F04"
+      ]
+    }
+  ],
+  "dispatch_rule": "Treat 3A and 3B as the first twelve proposals and 4A and 4B as reserves. Stage the common cameras and photo masks once. Prepare CPU authoring in parallel and serialize Metal profiling. Keep the three likeness submissions blind until E05 is frozen. Rescore at the epoch boundary before committing reserves.",
+  "lanes": [
+    {
+      "rank": 1,
+      "id": "W01",
+      "batch": "3A",
+      "title": "Basalt pass · the torch goes behind the horn",
+      "shot_size": "world",
+      "experiment": "worlds",
+      "inputs": [
+        "D03",
+        "V01",
+        "A04",
+        "F03"
+      ],
+      "depends_on": [],
+      "nodes": [
+        "4.06.02",
+        "4.06.12",
+        "4.06.18",
+        "4.02.20",
+        "5.02.08",
+        "6.05.17",
+        "3.06.11"
+      ],
+      "shot": "Track a torch-bearing Film Orc through a cut basalt arch. A living armored rhino leans over the near parapet. The torch crosses behind its horn and lights the opposite rock.",
+      "method": "Undercut a weak band below the column crowns. Build a perspective scene around the existing bust and dressed torso with real parapet occlusion. Traverse posed triangle bounds and solid events on one ray parameter, refine depth overlaps and return one owner to eye, shadow and bounce. Build the hand, grip and forearm missing from the portrait.",
+      "control": "A depth-composited D03 and V01 pair with independent lights, plus the common hand and louver shot.",
+      "prediction": "The flame vanishes behind the horn while its reflected light remains on the wet wall. Rear columns appear through the arch during a 60° truck.",
+      "kill_gate": "Reject a detached flame, visible bust cut, leaking arch, false hand owner or hero-only lighting. The same torch must move a cast shadow across both carriers.",
+      "metal_budget_ms": 12,
+      "metal_scope": "moving full frame"
+    },
+    {
+      "rank": 2,
+      "id": "E03",
+      "batch": "3A",
+      "title": "Elba and Hemsworth · solve the skull before the skin",
+      "shot_size": "portrait",
+      "experiment": "likeness",
+      "inputs": [
+        "E02",
+        "G03",
+        "V01"
+      ],
+      "depends_on": [],
+      "nodes": [
+        "1.01.09",
+        "1.01.17",
+        "1.02.15",
+        "1.02.16",
+        "1.05.10",
+        "6.08.18"
+      ],
+      "shot": "Turn each actor from a cool doorway into firelight. Match reserved angles, then change hair and let the mouth relax.",
+      "method": "Solve orbital wedges, zygomatic arches and mandibular rails under region-specific soft-tissue depth bounds. Lift the cage onto the expressive mesh, eliminating each photo’s nuisance block separately. Anchor the neck and keep beard silhouette out of bone residuals.",
+      "control": "Shared likeness protocol plus a no-cage fit at the same expression budget.",
+      "prediction": "Elba keeps the lid-to-cheek relationship under a smile. Hemsworth keeps malar hollow and mandibular width with the microphone removed.",
+      "kill_gate": "Reject if either actor needs beard opacity or expression baked into neutral to identify the face. Require positive deformed cage volumes and unchanged neck weld.",
+      "metal_budget_ms": 12,
+      "metal_scope": "moving full frame"
+    },
+    {
+      "rank": 3,
+      "id": "B04",
+      "batch": "3A",
+      "title": "Groom A · curved ribbons with strand borders",
+      "shot_size": "portrait",
+      "experiment": "groom",
+      "inputs": [
+        "B03",
+        "V01",
+        "B01"
+      ],
+      "depends_on": [],
+      "nodes": [
+        "2.01.05",
+        "2.01.08",
+        "2.01.13",
+        "2.01.17",
+        "2.02.05",
+        "5.06.06",
+        "2.06.11"
+      ],
+      "shot": "Turn the backlit copper crown through edge-on grazing. Follow the lock that crosses the ear into silhouette.",
+      "method": "Bend roots tangentially into the scalp flow. Rasterize cambered strips with footprint-integrated internal coverage. Allocate optical depth to crossed strips and exact edge fibers once. Depth-sort actual fragments and send overflow through an ordered spill pass.",
+      "control": "Common groom set plus the same cards with edge fibers folded back into coverage.",
+      "prediction": "Large locks stay solid while the outer few pixels break into fine strands. Expect the strongest cost benefit on long, coherent hair.",
+      "kill_gate": "Discard for any card flash, visible flat X, double-dark edge, lost tip or exposed seam when the light reverses.",
+      "metal_budget_ms": 12,
+      "metal_scope": "moving full frame"
+    },
+    {
+      "rank": 4,
+      "id": "B05",
+      "batch": "3A",
+      "title": "Groom B · directional volume for coils, locs and beard",
+      "shot_size": "portrait",
+      "experiment": "groom",
+      "inputs": [
+        "B01",
+        "B03",
+        "V01"
+      ],
+      "depends_on": [],
+      "nodes": [
+        "2.04.11",
+        "2.04.13",
+        "2.04.15",
+        "2.04.19",
+        "2.05.16",
+        "5.06.04"
+      ],
+      "shot": "Rake a warm slit through tight curls and a silver chin. Turn through a dense loc silhouette and a narrow braid gap.",
+      "method": "Deposit shaft length and two orientation populations into sparse deforming bricks. Preserve ordered pigment sublayers, integrate directional extinction by cell chords and remove promoted edge coils from deposited mass.",
+      "control": "Common groom set plus scalar density with the same deposited length.",
+      "prediction": "Light enters channels between coils while the interior stays dark. Beard color changes with layer order and retains the silver rim.",
+      "kill_gate": "Reject cotton-like fill, a visible voxel grid, gray averaging of the reversal or a braid gap that closes in projection at a clearly separated view.",
+      "metal_budget_ms": 12,
+      "metal_scope": "moving full frame"
+    },
+    {
+      "rank": 5,
+      "id": "B06",
+      "batch": "3A",
+      "title": "Groom C · explicit swept curves with strand-level visibility",
+      "shot_size": "portrait",
+      "experiment": "groom",
+      "inputs": [
+        "B03",
+        "V01"
+      ],
+      "depends_on": [],
+      "nodes": [
+        "2.10.02",
+        "2.10.05",
+        "2.10.09",
+        "2.10.10",
+        "2.09.15",
+        "2.05.14"
+      ],
+      "shot": "Whip two pale locks across a black collar and let a stray curl pass twice through one backlit pixel.",
+      "method": "Keep individual swept segments. Bin wind-sector packets, compact surviving rows and clip coverage analytically. Merge only adjacent knot coverage belonging to one crossing. Queue distinct re-entry depths and fold ordered optical slabs with bounded tails.",
+      "control": "Common groom set plus V01’s nearest-span-per-root union on the double crossing.",
+      "prediction": "Both loops attenuate the rear lamp while the center part loses its dark comb. Expect the most faithful flyaways on sparse, moving edges.",
+      "kill_gate": "Require zero dropped spans and two ordered hits on the constructed loop. Kill if clipping saves work by erasing the second passage or the moving tip.",
+      "metal_budget_ms": 12,
+      "metal_scope": "moving full frame"
+    },
+    {
+      "rank": 6,
+      "id": "E04",
+      "batch": "3A",
+      "title": "Elba and Hemsworth · carve the moving carrier",
+      "shot_size": "portrait",
+      "experiment": "likeness",
+      "inputs": [
+        "E02",
+        "D04",
+        "G03",
+        "V01"
+      ],
+      "depends_on": [],
+      "nodes": [
+        "1.03.02",
+        "1.03.06",
+        "1.03.12",
+        "1.03.14",
+        "1.07.10",
+        "1.09.18"
+      ],
+      "shot": "Move a low key past the nose, cheek and mouth on both identities. Look up through the nostril rim as the subject smiles.",
+      "method": "Keep global GNM articulation, optimize non-PCA local displacements, then replace selected surface patches by pose-bound subtractive nostrils, rolled lips and lid recesses. Project signed cavity rims into the real-photo objective.",
+      "control": "Shared likeness protocol and a version using the same outer vertices with relief normals replacing the cuts.",
+      "prediction": "The near nostril opens first in the turn and the far ala occludes correctly. The rolled lip hides the tooth stripe without a dark paint line.",
+      "kill_gate": "Reject a seam at the host boundary, sealed nostril, detached wet line or silhouette improvement restricted to the fitted camera.",
+      "metal_budget_ms": 12,
+      "metal_scope": "moving full frame"
+    },
+    {
+      "rank": 7,
+      "id": "E05",
+      "batch": "3B",
+      "title": "Elba and Hemsworth · deform a closed solid head",
+      "shot_size": "portrait",
+      "experiment": "likeness",
+      "inputs": [
+        "D04",
+        "E02",
+        "G03"
+      ],
+      "depends_on": [],
+      "nodes": [
+        "4.01.02",
+        "4.01.13",
+        "4.01.16",
+        "4.01.17",
+        "4.08.02",
+        "1.10.04"
+      ],
+      "shot": "Orbit the two heads under deck light from the lip gap to behind the ear. Close the mouth and blink without swapping a mesh.",
+      "method": "Fit D04’s power cells, positive sweeps and negative airways directly to shared photo contours. Bind the jaw, orbicular rings and cheeks to separate local transforms. Repack repeated ball runs before adding pose records. Include transforms and acceleration in each head atlas.",
+      "control": "Shared likeness protocol and a rigid D04 fit without mobile tissue or selective blends.",
+      "prediction": "The silhouette changes with speech while the helix still admits backlight. A real oral vault creates the lip shadow under a rising lamp.",
+      "kill_gate": "Require zero runtime head meshes, <102,400 B per head atlas and open ear and nasal passages across the selected poses. Reject mirrored rear features, welded teeth or a neutral-face-only success.",
+      "metal_budget_ms": 12,
+      "metal_scope": "moving full frame"
+    },
+    {
+      "rank": 8,
+      "id": "W02",
+      "batch": "3B",
+      "title": "Mech deck · a shutter cuts the pilot’s light",
+      "shot_size": "world",
+      "experiment": "worlds",
+      "inputs": [
+        "D03",
+        "V01",
+        "F03",
+        "A04"
+      ],
+      "depends_on": [],
+      "nodes": [
+        "4.04.11",
+        "4.04.16",
+        "4.06.14",
+        "3.08.20",
+        "5.03.12",
+        "6.05.12",
+        "5.04.20"
+      ],
+      "shot": "Start inside a cold deck. A pilot reaches across an orange service beam while a mech plants a foot and moving louvers reveal its cockpit.",
+      "method": "Rasterize the pilot and near hull into a conservative depth ceiling. Clip analytic blade, piston and cutaway traversal to that ceiling, resolving mixed silhouettes at shared samples. Build a separate current light-space depth stack for the shafts.",
+      "control": "An independent replay of W01’s ray-first query on the identical hand probe. On the deck compare to fixed projected stripes with the same mean flux.",
+      "prediction": "Blades narrow the beam continuously across skin and scored alloy. The sliding glint traverses a stationary scratch and the piston shortens as the foot settles.",
+      "kill_gate": "Reject sliding tread contact, an impossible piston stroke, a pasted stripe that ignores the fingers or any sealed-bank leak. Inspect the cockpit from both sides.",
+      "metal_budget_ms": 12,
+      "metal_scope": "moving full frame"
+    },
+    {
+      "rank": 9,
+      "id": "V02",
+      "batch": "3B",
+      "title": "Silvan close-up · read the ear through the braid",
+      "shot_size": "portrait",
+      "inputs": [
+        "V01",
+        "R02",
+        "B03"
+      ],
+      "depends_on": [
+        "B04",
+        "B05",
+        "B06"
+      ],
+      "nodes": [
+        "1.06.14",
+        "2.02.08",
+        "2.02.16",
+        "2.09.15",
+        "3.01.12",
+        "5.06.16",
+        "2.06.07"
+      ],
+      "shot": "Use references/elf/tauriel_portrait.png as the Tauriel Silvan Elf art reference. Frame an original Silvan scout against backlit branches, turn past the ear and reveal the rear tie.",
+      "method": "Keep V01’s 7/40/28 mm lateral/up/back seed, roll the thinning rim and feather the hairline with vellus roots, fit a copper crown with alternating three-lock crossings and let two unequal temple strands fall around the collar. Use the winning braid engine and carry thickness into transmission.",
+      "control": "V01 Silvan on the same ear and lens, then remove transmission at unchanged front lighting.",
+      "prediction": "The peak and swept temple frame a high cheek and tapered chin. A warm narrow rim appears behind the braid only with backlight.",
+      "kill_gate": "Require 32–38° posterior sweep from vertical, an unobstructed ear window, two readable free locks, intact over-under order and no collar or helix clipping during the turn.",
+      "metal_budget_ms": 12,
+      "metal_scope": "moving full frame",
+      "theme": "style_transfer"
+    },
+    {
+      "rank": 10,
+      "id": "K01",
+      "batch": "3B",
+      "title": "Armored rhino · give the bust weight",
+      "shot_size": "world",
+      "inputs": [
+        "D03",
+        "C03"
+      ],
+      "depends_on": [],
+      "nodes": [
+        "4.05.03",
+        "4.05.08",
+        "4.05.11",
+        "4.07.04",
+        "4.07.12",
+        "3.03.16"
+      ],
+      "shot": "Move from under the shoulder plate to a full side view as an armored rhino crosses shallow water beside a handler and a torch.",
+      "method": "Build the missing torso and four limbs from tapered sweeps. Fit three toes around a broad pad, lock support feet, hinge overlapping plates and transfer shoulder compression into hide folds. Distinguish scored metal from cracked hide.",
+      "control": "The same stride with plates welded to the torso, uniform hide pitch and a static footprint decal.",
+      "prediction": "Three alternating silhouettes of horn, shoulder and swinging plate emerge. The water ring starts at the wet foot while the plate shadow travels across the ribs.",
+      "kill_gate": "Require a complete stance-to-swing cycle, planted-foot drift ≤5 mm in world space, positive plate clearance outside hinges and no airborne ripple before contact.",
+      "metal_budget_ms": 12,
+      "metal_scope": "moving full frame",
+      "theme": "creature"
+    },
+    {
+      "rank": 11,
+      "id": "A05",
+      "batch": "3B",
+      "title": "Moving color exchange · the shield lights the face",
+      "shot_size": "world",
+      "inputs": [
+        "A03",
+        "A04",
+        "V01",
+        "D03"
+      ],
+      "depends_on": [
+        "W01"
+      ],
+      "nodes": [
+        "5.01.08",
+        "5.01.14",
+        "5.01.17",
+        "5.06.19",
+        "5.09.11",
+        "4.06.19",
+        "5.04.12"
+      ],
+      "shot": "Bring a red shield between torch and Orc, lower it past the jaw and let a pale rhino flank return light from the other side.",
+      "method": "Union projected shield and wrist masks over the lamp. Eliminate static canyon patches once. Rebuild moving contact edges from current first hits. Normalize blocked-direction returns, include cloth and fiber interception, then invalidate receivers downstream of the shield.",
+      "control": "V01 endpoint interpolation, then current first bounce only. Swap equal-luminance red and gray shields with direct lamp flux locked.",
+      "prediction": "Chin chroma changes before the direct shadow clears. The red lift disappears on the first exposed frame while the flank retains its cool return.",
+      "kill_gate": "Reject a wrong-sign red-minus-gray change, stale return after release or a warmer far-side cheek without a visible light path. Require agreement in sign with a fresh same-pose solve.",
+      "metal_budget_ms": 12,
+      "metal_scope": "moving full frame",
+      "theme": "transport"
+    },
+    {
+      "rank": 12,
+      "id": "C04",
+      "batch": "3B",
+      "title": "Film Orc · recut the collar and free the jaw",
+      "shot_size": "portrait",
+      "inputs": [
+        "C03",
+        "V01",
+        "G03"
+      ],
+      "depends_on": [],
+      "nodes": [
+        "1.05.06",
+        "1.05.12",
+        "1.06.08",
+        "1.08.20",
+        "3.03.09",
+        "3.04.16"
+      ],
+      "shot": "Turn a snarling Mordor soldier in side firelight, with Uruk chalk and Troll neck folds as material transfer controls.",
+      "method": "Trace the active dressed silhouette generator at edge 23005–23006. Compare a collar-only recut with a jointly re-seated neckline and jaw. Move paired seam vertices together while pinning the lower garment. Recompute compression, tendon bulge and cheek bruise.",
+      "control": "Keep the existing C03/V01 welded collar under both the registered and dressed cameras. Preserve the raw geometry diagnostic.",
+      "prediction": "The jaw gains a readable notch above the strap in both views. The brow still pinches and the cheek bruise follows flesh under the moving key.",
+      "kill_gate": "Require ≥5 mm further inward jaw correction at the registered row and a same-sign gain dressed, with no new seam gap, dental collision or armor dashes. Retire the original −17.32 mm target if it measures a different throat boundary.",
+      "metal_budget_ms": 12,
+      "metal_scope": "moving full frame",
+      "theme": "anatomy"
+    },
+    {
+      "rank": 13,
+      "id": "C05",
+      "batch": "4A",
+      "title": "Elder · three ages of one face",
+      "shot_size": "portrait",
+      "inputs": [
+        "R01",
+        "R02",
+        "B03",
+        "C03"
+      ],
+      "depends_on": [],
+      "nodes": [
+        "1.04.11",
+        "1.04.13",
+        "1.04.18",
+        "1.07.08",
+        "3.02.09",
+        "6.06.09"
+      ],
+      "shot": "A Black elder and a freckled fair-skinned craftswoman each turn toward a forge at 25, 50 and 78. Repeat the smile with unchanged hair.",
+      "method": "Author separate life trajectories over fixed identity residuals. Slide fat pads against tethers, hollow the temples within bone clearance, fold the upper lid and age the same follicles. Carry compression history into crow’s feet.",
+      "control": "Keep the younger geometry, add only gray hair and wrinkle normals, then cross-swap the two grooming treatments.",
+      "prediction": "Age reads first from the profile and lower-lid motion. A family resemblance survives in the unpainted mouth and brow.",
+      "kill_gate": "Require correct blind age ordering for both faces without hair or pigment cues and at least 4/5 identity matches across age per person. Reject collapsed lip volume or blink failure.",
+      "metal_budget_ms": 12,
+      "metal_scope": "moving full frame",
+      "theme": "aging"
+    },
+    {
+      "rank": 14,
+      "id": "W03",
+      "batch": "4A",
+      "title": "Root cathedral · a zero-mesh world from below",
+      "shot_size": "world",
+      "experiment": "worlds",
+      "inputs": [
+        "D03",
+        "D04",
+        "C03"
+      ],
+      "depends_on": [],
+      "nodes": [
+        "4.03.07",
+        "4.10.05",
+        "4.05.18",
+        "3.07.15",
+        "5.07.16",
+        "2.07.14"
+      ],
+      "shot": "Pass under a root arch through a ruined nave. A solid Elder sentinel looks up as a winged beast crosses the sun. Wind opens a moving patch of light on its cheek.",
+      "method": "Compile masonry wedges, indexed branch sweeps, finite wing membranes and a solid character into instanced local hierarchies. Move attached leaves with branch torques. Integrate directional canopy openings against the sky slit.",
+      "control": "Use an opaque canopy envelope and a fixed wing shadow, then orbit beneath the opening.",
+      "prediction": "The wing briefly interrupts the canopy pattern, thinner leaves transmit green around dark veins, and a reverse view shows the broken far vault.",
+      "kill_gate": "Require zero runtime triangle assets for this shot, real traversable headroom, visible rear parallax and a shadow that follows the wing. Reject view-facing vegetation or an unlit bust insert.",
+      "metal_budget_ms": 12,
+      "metal_scope": "moving full frame"
+    },
+    {
+      "rank": 15,
+      "id": "S01",
+      "batch": "4A",
+      "title": "After rain · iron, hide and a chalk handprint",
+      "shot_size": "world",
+      "inputs": [
+        "C03",
+        "D03",
+        "R02"
+      ],
+      "depends_on": [
+        "W01",
+        "K01"
+      ],
+      "nodes": [
+        "3.04.17",
+        "3.05.10",
+        "3.08.09",
+        "4.07.20",
+        "6.06.12",
+        "6.06.14",
+        "2.08.17"
+      ],
+      "shot": "Unite the full rhino, an Uruk handler in linked mail, the basalt crossing and a shielded torch. Return after rain to the same resting footprint.",
+      "method": "Enforce wire clearance across linked rings. Use deposited water and displaced mud as shared state across chalk, woven straps, hide, exposed alloys and puddles. Project runoff along posed gravity. Track a sheltered patch under the plate. Reflect the actual silhouettes in the finite basin.",
+      "control": "Apply a global wet roughness change at the same average gloss. Compare dry, soaked and sheltered views at fixed exposure.",
+      "prediction": "The handprint erodes first at exposed ridges. The sheltered strap stays matte while a hoof breaks the reflection of the torch.",
+      "kill_gate": "Reject metallic primer, runoff locked to screen space, wetness beneath a sealed overlap or a reflection that survives draining the basin. Replay the same event list to reproduce the frame.",
+      "metal_budget_ms": 12,
+      "metal_scope": "moving full frame",
+      "theme": "weather"
+    },
+    {
+      "rank": 16,
+      "id": "G04",
+      "batch": "4A",
+      "title": "Relight the face · pigment, tears and moving gaze",
+      "shot_size": "portrait",
+      "inputs": [
+        "G03",
+        "E02",
+        "A04",
+        "V01"
+      ],
+      "depends_on": [],
+      "nodes": [
+        "3.01.19",
+        "3.05.04",
+        "3.10.19",
+        "5.05.12",
+        "5.05.20",
+        "6.08.08",
+        "5.08.20"
+      ],
+      "shot": "Move the freckled Heroine and a dark-skinned pilot between a cold skylight and a passing amber lamp. Rack focus to the turning eye.",
+      "method": "Distill only repeatable rest-space chroma from G03 and the pilot’s unreserved training support. Use separate ember and daylight transfer for one skin mixture. Clip refracted iris flux by the moving lid and redistribute the tear rim during closure.",
+      "control": "Compare G03 amplitude-only correction with the spatial fit on disjoint image patches, and an eye with a painted catchlight. Use authored freckle positions for the monochrome macro.",
+      "prediction": "A freckle stays on its cheek while the wet glint traverses it. Iris illumination travels differently from the corneal highlight and is clipped by the lid.",
+      "kill_gate": "Require lower registered color error on unused supported color patches, no specular change from pigment alone and no iris glow under full closure. Mark unavailable color evidence OPEN. Keep the E03–E05 reserved photos sealed.",
+      "metal_budget_ms": 12,
+      "metal_scope": "moving full frame",
+      "theme": "optics"
+    },
+    {
+      "rank": 17,
+      "id": "R03",
+      "batch": "4A",
+      "title": "Recognizable families across restyling and speech",
+      "shot_size": "portrait",
+      "inputs": [
+        "R01",
+        "R02",
+        "V01"
+      ],
+      "depends_on": [],
+      "nodes": [
+        "6.02.04",
+        "6.02.13",
+        "6.02.19",
+        "6.09.12",
+        "6.09.18",
+        "1.10.19"
+      ],
+      "shot": "Cast a gathering of Black and fair-skinned human families, Elves and Orcs across adult ages and presentations. Hold on one speaking face after a costume, lighting and hair exchange.",
+      "method": "Select anchors by worst-pose bare separation in the protected nullspace. Use 4 × 8⁴ addresses per recipe. Extend certified cells to a specified speech-plus-squint path with interval subdivision and local repair. Keep individual anatomy independent of ethnicity labels.",
+      "control": "R01’s neutral-only distance ranking and a shuffle that changes just hair, costume and pigment.",
+      "prediction": "Family members remain separable when the hairstyles cross over. Tongue and lower lip travel survive repair.",
+      "kill_gate": "Require ≥10,000 distinct decoded geometries inside certified domains per recipe, ≥2 mm bare RMS between anchors and ≥90% correct four-way cross-style matches on 64 unseen selections per group. Reject unresolved cells, new contacts or a muted speaking action. Do not claim arbitrary 383-way blends.",
+      "metal_budget_ms": 12,
+      "metal_scope": "moving full frame",
+      "theme": "population"
+    },
+    {
+      "rank": 18,
+      "id": "R04",
+      "batch": "4A",
+      "title": "One compact brief · cast, costume and set change",
+      "shot_size": "world",
+      "inputs": [
+        "R02",
+        "R01",
+        "D03",
+        "V01"
+      ],
+      "depends_on": [
+        "W01"
+      ],
+      "nodes": [
+        "6.01.15",
+        "6.03.08",
+        "6.04.17",
+        "6.05.03",
+        "6.07.20",
+        "2.03.19"
+      ],
+      "shot": "Change a canyon guard into an Elven courier with a different ear cuff, braid, cloak and lamp placement, then restore the original guard without a shader change.",
+      "method": "Compile a physical-unit LLM brief to shared module tables plus a socket graph. Bind one cuff on mesh and solid ears. Convert a localized visual note into one bounded edit. Publish the new geometry, guides and lighting in a single generation.",
+      "control": "A hand-authored version of the same scene and a deliberate stale-root submission.",
+      "prediction": "Changing the departure angle opens the ear window without shifting the lamp. A second carrier keeps the cuff seated. The restored shot matches the original.",
+      "kill_gate": "Require the complete authored scene plus private inputs <4,096 B, unchanged module bytes, a rejected stale packet, ≤1 mm cuff drift and byte-identical A→B→A replay. List all shared dependencies and compiled sizes.",
+      "metal_budget_ms": 12,
+      "metal_scope": "moving full frame",
+      "theme": "authoring"
+    },
+    {
+      "rank": 19,
+      "id": "W04",
+      "batch": "4B",
+      "title": "Canyon procession · from 16,384 addresses to one speaker",
+      "shot_size": "world",
+      "inputs": [
+        "R01",
+        "F03",
+        "D03"
+      ],
+      "depends_on": [
+        "R03",
+        "W01"
+      ],
+      "nodes": [
+        "6.10.03",
+        "6.10.06",
+        "6.10.09",
+        "6.10.19",
+        "4.10.20",
+        "5.09.17"
+      ],
+      "shot": "Look down on a torch procession through nested arches, cut to the front rank, then move beside one elder as the crowd passes behind.",
+      "method": "Place 128 × 128 addresses in bounded cells, cull separately for eye and lamps, quantize remote poses and stream depth-bearing proxies. Reserve hero resources and a full rig for the approached speaker before the cut.",
+      "control": "Static billboards and one shared pose at the same visible count. Replay the hero arrival without a preceding fly-in.",
+      "prediction": "A distant wave of gestures survives occlusion, rear torches disappear behind pillars and the same face emerges from the crowd without a style change.",
+      "kill_gate": "Require ≥10,000 placed certified actors and ≥1,024 distinct depth-winning instance IDs in the wide shot. Report resident and full-rig counts separately. Reject a missing hero page, a visible switch, a stale shadow or a camera-history mismatch.",
+      "metal_budget_ms": 12,
+      "metal_scope": "moving full frame",
+      "theme": "crowd"
+    },
+    {
+      "rank": 20,
+      "id": "F04",
+      "batch": "4B",
+      "title": "One continuous shot · from a 20 m gate to a 0.1 mm mark",
+      "shot_size": "world",
+      "inputs": [
+        "F03",
+        "D03",
+        "C03"
+      ],
+      "depends_on": [
+        "W02"
+      ],
+      "nodes": [
+        "4.09.06",
+        "4.09.18",
+        "3.09.14",
+        "3.09.20",
+        "5.08.08",
+        "5.10.17"
+      ],
+      "shot": "Begin outside the mech bay. Follow one chipped hatch toward the pilot, roll past a marked cheek and finish on the tear line. Reverse exactly, including focus.",
+      "method": "Use shared rest anchors across levels, promote displacement to geometry at silhouette changes and move rejected slope moments into roughness once. Rebase world positions locally. Recover a rear layer for lens blur behind fine hair.",
+      "control": "Use hard distance LOD and single-layer blur, then compare the same anchor in a cold close view.",
+      "prediction": "At 1,536 px across, a 0.1 mm mark spans 0.00768 px over 20 m and 6.4 px over 24 mm. It broadens the distant reflection and resolves in place near the eye.",
+      "kill_gate": "Reject relocated chips, disappearing openings, bokeh bleeding through the lid or unequal forward and reverse hashes at identical complete state. Require ≤1 px drift of the registered feature against the full-detail projection when resolved.",
+      "metal_budget_ms": 12,
+      "metal_scope": "moving full frame",
+      "theme": "scale"
+    }
+  ]
+}
