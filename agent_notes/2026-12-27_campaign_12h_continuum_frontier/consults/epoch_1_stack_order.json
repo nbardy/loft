@@ -1,0 +1,460 @@
+{
+  "name": "STACK_ORDER_E1",
+  "epoch": 1,
+  "status": "proposed",
+  "strategy": "H00_FRONTIER_STRATEGY_AND_20_LANES.md",
+  "dispatch": [
+    {
+      "batch": "1A",
+      "when": "now",
+      "lanes": [
+        "A01",
+        "F01",
+        "D01",
+        "B01",
+        "E01",
+        "C01"
+      ]
+    },
+    {
+      "checkpoint": "Hour 1 Consult",
+      "rule": "Score A–F independently. Keep failing modules out of integration. Run dependent lanes on explicit controls if needed and keep their promotion OPEN."
+    },
+    {
+      "batch": "1B",
+      "when": "after Hour 1 Consult",
+      "lanes": [
+        "A02",
+        "F02",
+        "B02",
+        "D02",
+        "C02",
+        "V01"
+      ]
+    },
+    {
+      "batch": "reserve",
+      "when": "Epoch 2 rerank or prune only",
+      "lanes": [
+        "D03",
+        "D04",
+        "E02",
+        "B03",
+        "D05",
+        "D06",
+        "C03",
+        "V02"
+      ]
+    }
+  ],
+  "contract": {
+    "rust_loc_delta": 0,
+    "tracked_edits": false,
+    "device": "Apple M4 Metal",
+    "storage_buffers_per_stage_max": 7,
+    "portrait_size": [
+      1024,
+      1024
+    ],
+    "triptych_size": [
+      1536,
+      1024
+    ],
+    "timing": {
+      "exclusive": true,
+      "discard_contended": true,
+      "warmup": 30,
+      "blocks_per_arm": 3,
+      "frames_per_block": 300,
+      "statistic": "median of nearest-rank block p95",
+      "actor_ms_max": 4.5,
+      "whole_groom_ms_max": 4,
+      "frame_ms_max": 12,
+      "frame_ms_stretch": 10
+    },
+    "gate_key": "See A–F and L, P, V in strategy. Gates are conjunctive. Missing evidence is OPEN and blocks promotion."
+  },
+  "lanes": [
+    {
+      "rank": 1,
+      "lane_id": "A01",
+      "category": "Character",
+      "batch": "1A",
+      "execute_in_epoch_1": true,
+      "concepts": [
+        "A"
+      ],
+      "depends_on": [],
+      "emits_loft_scene": true,
+      "scene": "jaw_return.loft",
+      "deliverable": "Elba jaw, shirt, floor and socket exchange. Emit direct, first and later bounce plus a white to black shirt intervention.",
+      "gate": "Pass A. Jaw change has correct sign and ≤10% relative error vs reference. Elba dark share ≤2%, frame p1 3–20, far cheek span ≥40.",
+      "why_it_outranks_lower_items": "Largest visible loss. Shirt intervention distinguishes missing transport from grading."
+    },
+    {
+      "rank": 2,
+      "lane_id": "F01",
+      "category": "Perf",
+      "batch": "1A",
+      "execute_in_epoch_1": true,
+      "concepts": [
+        "F"
+      ],
+      "depends_on": [],
+      "emits_loft_scene": true,
+      "scene": "actor_probe.loft",
+      "deliverable": "Matched Elba and Troll replays. Cross frozen site and visibility substitutes, then isolate fold, wet IBL and groom costs. Publish per-frame ticks and AOVs.",
+      "gate": "Pass F. Frozen substitutes preserve IDs and linear NRMSE ≤0.1%. Rank savings by paired full-frame deltas. Reject any route whose costed model exceeds 4.5 ms actor or 12 ms frame.",
+      "why_it_outranks_lower_items": "Every new optical effect spends this budget. Misattributed timestamps can select the wrong rewrite."
+    },
+    {
+      "rank": 3,
+      "lane_id": "D01",
+      "category": "Math",
+      "batch": "1A",
+      "execute_in_epoch_1": true,
+      "concepts": [
+        "D"
+      ],
+      "depends_on": [],
+      "emits_loft_scene": false,
+      "scene": null,
+      "deliverable": "64-byte node format, outward bounds, independent interval oracle and packed cases for offset prisms, a fork, a through-cut and a thin lip.",
+      "gate": "Pass D, including analytic tangencies and a four-crossing axial ray. Six scene programs fit 96 records. Zero unresolved certified rays.",
+      "why_it_outranks_lower_items": "A wrong first hit invalidates all six worlds. The cheapest decisive counterexample needs no materials."
+    },
+    {
+      "rank": 4,
+      "lane_id": "B01",
+      "category": "Math",
+      "batch": "1A",
+      "execute_in_epoch_1": true,
+      "concepts": [
+        "B"
+      ],
+      "depends_on": [],
+      "emits_loft_scene": false,
+      "scene": null,
+      "deliverable": "Ordered hair slab solver and independent full-event reference. Export pigment, optical depth and angular tables plus a failed collapsed-tail case.",
+      "gate": "Pass B. Budget overflow is counted, never dropped. On the silver-over-dark test the sign of the radiance change on reversing layers agrees with the oracle.",
+      "why_it_outranks_lower_items": "A working single-fiber model already exists. Establish the missing inter-fiber signal before multiplying strand cost."
+    },
+    {
+      "rank": 5,
+      "lane_id": "E01",
+      "category": "Math",
+      "batch": "1A",
+      "execute_in_epoch_1": true,
+      "concepts": [
+        "E"
+      ],
+      "depends_on": [],
+      "emits_loft_scene": true,
+      "scene": "identity_holdout.loft",
+      "deliverable": "Fit GNM and residual bands with nuisance projection. Export Fair and Fine before/after tables, uncertainty maps, a blink and a masked comparison scene.",
+      "gate": "Pass E. No increase in held-out real landmark RMS vs PCA per subject. No newly introduced crossings. Missing real views stay OPEN.",
+      "why_it_outranks_lower_items": "Geometry needs independent evidence before lighting or hair can conceal a weak fit."
+    },
+    {
+      "rank": 6,
+      "lane_id": "C01",
+      "category": "Math",
+      "batch": "1A",
+      "execute_in_epoch_1": true,
+      "concepts": [
+        "C"
+      ],
+      "depends_on": [],
+      "emits_loft_scene": false,
+      "scene": null,
+      "deliverable": "Bake a rooted fracture graph and compression widths on a cylinder, Y junction, posed shoulder and brow. Export rest anchors and strain response.",
+      "gate": "Pass C. Zero discontinuities at chart seams. Replaying the same pose twice yields identical graph IDs and no growth under zero load.",
+      "why_it_outranks_lower_items": "Solves the shared direction and connectivity problem before separate creature recipes."
+    },
+    {
+      "rank": 7,
+      "lane_id": "A02",
+      "category": "Character",
+      "batch": "1B",
+      "execute_in_epoch_1": true,
+      "concepts": [
+        "A"
+      ],
+      "depends_on": [
+        "A01"
+      ],
+      "emits_loft_scene": true,
+      "scene": "light_rig.loft",
+      "deliverable": "Apply A01 across five M12.5 heads. Split body, side, hair and bias diagnostics. Add analytic key penumbra, moving corneal environment and lid film.",
+      "gate": "Pass L on all five. Dashes drop ≥75% on each problem crop. Shadow edge and glint tests pass. Preserve mouth and collar controls.",
+      "why_it_outranks_lower_items": "Most direct roster-wide win. Separating blocker causes protects all later comparisons."
+    },
+    {
+      "rank": 8,
+      "lane_id": "F02",
+      "category": "Perf",
+      "batch": "1B",
+      "execute_in_epoch_1": true,
+      "concepts": [
+        "A",
+        "F"
+      ],
+      "depends_on": [
+        "F01",
+        "A01"
+      ],
+      "emits_loft_scene": true,
+      "scene": "visible_actor.loft",
+      "deliverable": "Implement the winning visible-site path, compact moment tiles and dirty updates. Include a separate fill/rim and groom-tail cost reduction. Ship matched motion arms.",
+      "gate": "Pass F and P on Elba and Troll against the new uncached rig. Zero stale-ID pixels, AA coverage loss or omitted rebuild cost.",
+      "why_it_outranks_lower_items": "Creates measurable room for the new hair and light. A renamed actor pass earns no saving."
+    },
+    {
+      "rank": 9,
+      "lane_id": "B02",
+      "category": "Character",
+      "batch": "1B",
+      "execute_in_epoch_1": true,
+      "concepts": [
+        "A",
+        "B"
+      ],
+      "depends_on": [
+        "B01",
+        "A01"
+      ],
+      "emits_loft_scene": true,
+      "scene": "fiber_transport.loft",
+      "deliverable": "Port B01 to v5. Show Dark fade, Fair moustache, Fine waves and Uruk locks in backlight and motion. Include vellus-off and scatter-off arms.",
+      "gate": "Pass B on device within device tolerances. Whole groom ≤4 ms p95, motion opacity MAE <1%, zero lost spans. Hairline 10–90% width 2–6 mm, no scalp holes in dense control.",
+      "why_it_outranks_lower_items": "The next shared material failure affects silhouettes as well as color. Four styles test transfer."
+    },
+    {
+      "rank": 10,
+      "lane_id": "D02",
+      "category": "Multi-Domain",
+      "batch": "1B",
+      "execute_in_epoch_1": true,
+      "concepts": [
+        "D"
+      ],
+      "depends_on": [
+        "D01"
+      ],
+      "emits_loft_scene": true,
+      "scene": "solid_triptych.loft",
+      "deliverable": "One interpreter draws stepped, jointed hex columns, a forked trunk with daylight between roots and a hull intake with a recessed lip. Supply front, 63°, side and rear depth layers.",
+      "gate": "Pass D on Metal. Each asset has ≥32 adjacent axial rays with ≥4 ordered crossings, correct air gap and ≤0.25 px p95 outline error. Triptych p95 ≤12 ms at 1536×1024.",
+      "why_it_outranks_lower_items": "Three distinct topology tests expose a disguised heightfield earlier than a polished single asset."
+    },
+    {
+      "rank": 11,
+      "lane_id": "C02",
+      "category": "Character",
+      "batch": "1B",
+      "execute_in_epoch_1": true,
+      "concepts": [
+        "A",
+        "C"
+      ],
+      "depends_on": [
+        "C01",
+        "A01"
+      ],
+      "emits_loft_scene": true,
+      "scene": "loaded_skin.loft",
+      "deliverable": "Use C01 on Troll neck and hump, Mordor muscle folds and Uruk scar/chalk. Show rest, turn, roar and light reversal with pigment disabled.",
+      "gate": "Pass C and L. ≥80% of major Troll crack length joins the root network. Mordor cross-fold depth ≥2× baseline with no new intersections. Uruk unpainted median 60–80.",
+      "why_it_outranks_lower_items": "A moving relief-only control rules out painted improvements. Shares one graph across three failures."
+    },
+    {
+      "rank": 12,
+      "lane_id": "V01",
+      "category": "Audit",
+      "batch": "1B",
+      "execute_in_epoch_1": true,
+      "concepts": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E",
+        "F"
+      ],
+      "depends_on": [
+        "E01",
+        "A02",
+        "F02",
+        "B02",
+        "D02",
+        "C02"
+      ],
+      "emits_loft_scene": true,
+      "scene": "roster_replay.loft",
+      "deliverable": "Freeze six-head assembly and D02. Independently replay manifests, randomized pairs, motions, corrupt inputs and full-frame timings. Publish a per-subject veto ledger.",
+      "gate": "Catch all four V faults. Require V plus L and P per applicable scene for promotion. Score missing captures OPEN. Report the original five and the six separately.",
+      "why_it_outranks_lower_items": "This is the first point where combined regressions can be measured. It vetoes every reserve expansion."
+    },
+    {
+      "rank": 13,
+      "lane_id": "D03",
+      "category": "Multi-Domain",
+      "batch": "reserve",
+      "execute_in_epoch_1": false,
+      "concepts": [
+        "C",
+        "D"
+      ],
+      "depends_on": [
+        "C01",
+        "D02"
+      ],
+      "emits_loft_scene": true,
+      "scene": "armored_rhino.loft",
+      "deliverable": "Fit neck, horn and elevated armor to a closed body. Advect the C01 folds through a head turn.",
+      "gate": "D holds across 9 poses. ≥95% of seat length lies within 0–3 mm, zero skin crossings, persistent air gap under the free rim.",
+      "why_it_outranks_lower_items": "First transfer from inorganic topology to moving flesh and rigid contacts."
+    },
+    {
+      "rank": 14,
+      "lane_id": "D04",
+      "category": "Multi-Domain",
+      "batch": "reserve",
+      "execute_in_epoch_1": false,
+      "concepts": [
+        "D",
+        "E"
+      ],
+      "depends_on": [
+        "E01",
+        "D02"
+      ],
+      "emits_loft_scene": true,
+      "scene": "closed_head.loft",
+      "deliverable": "Use the shared program for cranium, ears, alae, lips, orbital recess and open oral vault. Compare to GNM clay at five yaws.",
+      "gate": "D holds. Two nasal passages and separated lip cavity persist. Symmetric outline p95 ≤1% of head width vs held-out GNM projections, no mirrored rear face.",
+      "why_it_outranks_lower_items": "Direct attack on the 4.5 skin panel. Higher geometric risk than armor."
+    },
+    {
+      "rank": 15,
+      "lane_id": "E02",
+      "category": "Character",
+      "batch": "reserve",
+      "execute_in_epoch_1": false,
+      "concepts": [
+        "E"
+      ],
+      "depends_on": [
+        "E01",
+        "V01"
+      ],
+      "emits_loft_scene": true,
+      "scene": "novel_view.loft",
+      "deliverable": "Re-fit Fair, Fine and a creature using verified same-identity views. Publish independent camera holdouts and expression transfer.",
+      "gate": "At least two fitting views and one untouched view per identity. Held-out contour and masked shading RMS each improve ≥15% over PCA. No view means OPEN.",
+      "why_it_outranks_lower_items": "Only independent views settle real likeness. Input coverage limits immediate payoff."
+    },
+    {
+      "rank": 16,
+      "lane_id": "B03",
+      "category": "Perf",
+      "batch": "reserve",
+      "execute_in_epoch_1": false,
+      "concepts": [
+        "B"
+      ],
+      "depends_on": [
+        "B02",
+        "V01"
+      ],
+      "emits_loft_scene": true,
+      "scene": "groom_budget.loft",
+      "deliverable": "Split dense pages by receiver depth. Reuse certified prefixes under motion, challenge page boundaries, near-white fibers and crossing locks.",
+      "gate": "Exact span sets at IDs 32767/32768 and odd sizes. B holds. Paired whole-groom p95 drops ≥20% on two worst styles without a slower frame.",
+      "why_it_outranks_lower_items": "First escalation if hair consumes frame headroom. A faster resolve alone is insufficient."
+    },
+    {
+      "rank": 17,
+      "lane_id": "D05",
+      "category": "Multi-Domain",
+      "batch": "reserve",
+      "execute_in_epoch_1": false,
+      "concepts": [
+        "C",
+        "D"
+      ],
+      "depends_on": [
+        "C01",
+        "D02"
+      ],
+      "emits_loft_scene": true,
+      "scene": "root_arch.loft",
+      "deliverable": "Load a wind-bent tree with grafts and buttress roots. Reuse curvature and damage for flutes and sheltered moss.",
+      "gate": "D holds at 12 bends. Three open root arches, no detached forks, rest-anchor error <0.25 mm and C alignment holds.",
+      "why_it_outranks_lower_items": "Turns the topology witness into an organic stress test after the carrier has survived motion."
+    },
+    {
+      "rank": 18,
+      "lane_id": "D06",
+      "category": "Multi-Domain",
+      "batch": "reserve",
+      "execute_in_epoch_1": false,
+      "concepts": [
+        "A",
+        "D"
+      ],
+      "depends_on": [
+        "A01",
+        "D02"
+      ],
+      "emits_loft_scene": true,
+      "scene": "intake_cut.loft",
+      "deliverable": "Move nested louvers inside a cut bulkhead. Couple soot, worn lips and visibility to the same edge and cavity.",
+      "gate": "D holds across 16 aperture states. Zero light leaks in sealed state, open-state transmitted flux within 5% of area integral, no wear on protected control.",
+      "why_it_outranks_lower_items": "Tests subtraction and changing visibility jointly after simpler air gaps are proved."
+    },
+    {
+      "rank": 19,
+      "lane_id": "C03",
+      "category": "Multi-Domain",
+      "batch": "reserve",
+      "execute_in_epoch_1": false,
+      "concepts": [
+        "C",
+        "D"
+      ],
+      "depends_on": [
+        "C01",
+        "D02"
+      ],
+      "emits_loft_scene": true,
+      "scene": "cooling_front.loft",
+      "deliverable": "Drive fissures from a turning cooling front through irregular prism strata. Compare to a uniform hex grid and independent cell cracks.",
+      "gate": "D holds. ≥80% of seams continue across two strata, median axis error ≤10° to prescribed cooling direction. No cracks under the no-contraction control.",
+      "why_it_outranks_lower_items": "Separates formation history from a good silhouette. Lower priority than proving nonconvex transport."
+    },
+    {
+      "rank": 20,
+      "lane_id": "V02",
+      "category": "Audit",
+      "batch": "reserve",
+      "execute_in_epoch_1": false,
+      "concepts": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E",
+        "F"
+      ],
+      "depends_on": [
+        "V01"
+      ],
+      "emits_loft_scene": false,
+      "scene": null,
+      "deliverable": "Reproduce winning modules from an independent manifest on a second carrier. Swap recipe row order, invalid bounds and camera presets.",
+      "gate": "Zero unexpected hash or semantic changes, all invalid inputs explicitly rejected, ≤7 storage buffers per stage and every claimed release row evidenced.",
+      "why_it_outranks_lower_items": "Promote only after a second consumer. Freezing the interface earlier would preserve the wrong constraints."
+    }
+  ]
+}

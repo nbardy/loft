@@ -1,0 +1,534 @@
+{
+  "epoch": 2,
+  "name": "STACK_ORDER_E2",
+  "strategy": "H02_EPOCH2_REFLECT_PRUNE_20_LANES.md",
+  "status": "proposed",
+  "pruned_from_epoch_1": [
+    {
+      "id": "B02",
+      "retire": "Full-directory rescans and a 128-value private array on every pixel",
+      "evidence": "Elba resolve 55.644 ms minimum and 59.171 ms median, up to 11 walks for 171 events. Fair resolve median 59.021 ms.",
+      "replacement": "B03"
+    },
+    {
+      "id": "B01",
+      "retire": "Depth-averaged tails and opacity-only stopping",
+      "evidence": "Mixed reversal 0 versus MC +0.038673. Single event +0.008506. A ballistic threshold alone leaves multiple returns unbounded.",
+      "replacement": "B03"
+    },
+    {
+      "id": "M12",
+      "retire": "Treating the floating hairline as an opacity defect",
+      "evidence": "B02 measures 3.9212 mm on the comb and zero dense holes, yet the Heroine and Fair arches persist.",
+      "replacement": "B03"
+    },
+    {
+      "id": "F02",
+      "retire": "Persistent screen-keyed site and lighting records",
+      "evidence": "Net additions 200.63 MiB Elba and 199.05 MiB Troll. 120 of 300 motion-census frames have zero reuse. Troll motion site median 9.827 ms.",
+      "replacement": "F03"
+    },
+    {
+      "id": "F01",
+      "retire": "Compact-only priors and truncated fracture work",
+      "evidence": "Troll linear NRMSE 3.112066% compact-only and 17.49% fast arm versus a 0.100% ceiling.",
+      "replacement": "F03"
+    },
+    {
+      "id": "A01",
+      "retire": "Frozen pose transfer and stale additive return during motion",
+      "evidence": "Worst frozen jaw error 148.48%. Stale furnace peak 1.609375 at release and turn.",
+      "replacement": "A04"
+    },
+    {
+      "id": "C02",
+      "retire": "Secondary-only steering and independent slate patches",
+      "evidence": "507 near-square junctions remain after starting at 2662. Principal rails survive. Blue exceeds red on 14.96% of the sampled skin.",
+      "replacement": "C03"
+    },
+    {
+      "id": "D02",
+      "retire": "Pixel-center sign tables tied to four orthographic cameras",
+      "evidence": "23781184 bytes including 307974 near-zero sign records for 6144 bytes of programs.",
+      "replacement": "D03"
+    },
+    {
+      "id": "E01",
+      "retire": "Single-photo likeness approval from profiled lids or feature gain",
+      "evidence": "8.04 to 9.74 effective dimensions of 81. Orbit scale matches profiled gains within 0.000003 mm. Raw Elba lid RMS worsened from 3.212 to 3.925 mm.",
+      "replacement": "E02"
+    },
+    {
+      "id": "G2",
+      "retire": "Inferring discrete collision safety from a positive ambient determinant",
+      "evidence": "A lower bound of 0.653 still allowed four eye intersection pairs per pose on the first Basalt fit.",
+      "replacement": "R01"
+    }
+  ],
+  "dispatch": [
+    {
+      "batch": "2A",
+      "lanes": [
+        "B03",
+        "F03",
+        "R02",
+        "R01",
+        "G03",
+        "D03"
+      ],
+      "rule": "Freeze R02 schema first. Start six lanes. R01 can develop against existing seats while awaiting the new High Elf."
+    },
+    {
+      "batch": "2B",
+      "lanes": [
+        "A04",
+        "C03",
+        "E02",
+        "V01",
+        "D04",
+        "P05"
+      ],
+      "rule": "Freeze V01 controls at dispatch. Score the integrated roster after all required outputs land. Keep named comparison arms for any missing module."
+    },
+    {
+      "batch": "reserve",
+      "lanes": [
+        "G04",
+        "R03",
+        "S01",
+        "S02",
+        "D05",
+        "B04",
+        "I01",
+        "V02"
+      ],
+      "rule": "Epoch 3 or later, rerank before dispatch. These are proposed target directories only."
+    }
+  ],
+  "contract": {
+    "tracked_edits": false,
+    "rust_loc_delta": 0,
+    "wgsl_species_or_domain_tokens_max": 0,
+    "storage_buffers_per_stage_max": 7,
+    "stage_modules_under": "R02 lane-local stdlib/continuum/",
+    "modules": [
+      "shape_sdf",
+      "surface_v2",
+      "lighting_mb",
+      "groom_v5_dual"
+    ],
+    "teacher_runtime": false,
+    "offline_inputs": {
+      "interpreter": "~/.local/share/uv/tools/mflux/bin/python",
+      "dino": "out/judge_risk/dino/model.safetensors",
+      "bioskin": "out/character-weights/BioSkin.pt",
+      "gnm_decoder": "out/character-weights/identity_decoder_model.npz"
+    },
+    "device": "Apple M4 Metal",
+    "portrait_px": [
+      1024,
+      1024
+    ],
+    "triptych_px": [
+      1536,
+      1024
+    ],
+    "timing": {
+      "exclusive": true,
+      "discard_contended": true,
+      "warmup_per_block": 30,
+      "blocks_per_arm": 3,
+      "frames_per_block": 300,
+      "statistic": "Median of the 285th sorted sample from each block. Rank per-frame actor sums. Use latest end minus earliest start for elapsed frames.",
+      "record": [
+        "adapter",
+        "precision",
+        "resolution",
+        "scene",
+        "overrides",
+        "motion clock",
+        "executed commands",
+        "frame stamps",
+        "input hashes",
+        "contention"
+      ],
+      "m13_budget_ms": {
+        "actor": 4.5,
+        "whole_groom": 3.8,
+        "lighting": 2.2,
+        "remaining": 1.5,
+        "elapsed_max": 12
+      }
+    },
+    "interpretation": "Ranks are priority. depends_on lists required lanes in this stack for acceptance. inputs names inherited evidence. target_dir is repo-relative. Numeric metal_budget_ms values are proposed p95 ceilings for metal_scope. Null means no separate timing gate. Every requirement is conjunctive. Missing evidence is OPEN and bars promotion.",
+    "historical_sources": [
+      "CAMPAIGN_LEDGER.md",
+      "epoch_1/*/REPORT.md",
+      "epoch_1/*/metal/*profile.json",
+      "epoch_1/*/renders/profile*.json",
+      "epoch_1/audit/CLAUDE_OPUS_EPOCH1_AUDIT.md",
+      "gnm_hybrid_swarm/astra_g*/REPORT.md",
+      "gnm_hybrid_swarm/helium_2_guidance_toolchain.md"
+    ]
+  },
+  "lanes": [
+    {
+      "rank": 1,
+      "id": "B03",
+      "batch": "2A",
+      "title": "Single-pass early-T dual scattering and gravity-draped guides",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_2/B03_ordered_groom",
+      "novel_math": "Stream root packets in conservative near-depth order. Union knot masks per root, buffer overlaps until the next unread depth bound exceeds the hit key, then fold ordered runs through B01. Bound the whole RGB remainder of B02's two-port recurrence. Keep 128 correlated samples only at silhouettes. Fit inextensible guides under gravity against scalp clearance. For interior replay with prefix front f, back b, transmission T and ballistic h, remaining sources bounded by Sf,Sb and chunk reflectance ≤r<1, enclose C−f by b + h Lbg + ((T²+h)Sf + h Sb)/(1−r) per channel. Verify passivity, round outward and require h and every channel bound below 0.0001 to exit. Finish exterior masks exactly.",
+      "kill_gate": "At 1024² on Elba, Fair, Heroine and Uruk, require whole groom ≤3.8 ms including binning, spills and finish, one directory walk, no dropped spans or dense holes, moving exterior opacity MAE <1%, 2–6 mm comb width and positive ΔY within 1.5% of 0.038673. Require furnace ≤1 within declared rounding, ≤0.0001 linear RGB truncation per channel versus uncut, no penetration and p95 forehead guide clearance over the first 10 mm ≤1 mm on both floating styles.",
+      "metal_budget_ms": 3.8,
+      "metal_scope": "whole groom",
+      "depends_on": [],
+      "inputs": [
+        "B01",
+        "B02",
+        "A02"
+      ]
+    },
+    {
+      "rank": 2,
+      "id": "F03",
+      "batch": "2A",
+      "title": "Roll-proof rest-space actor moments",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_2/F03_rest_space_moments",
+      "novel_math": "Reconstruct footprints from current winning triangles. Key raw first and second moments by rest chart, side, level and recipe generation. Transport covariance through strain and charge unresolved slopes once. Evaluate wet finish, light, discontinuities and uncertain sites live. Budget a 4 MiB winning ID plane, <16 MiB for 512² × 48 B with mips and 8 MiB for all other additions.",
+      "kill_gate": "Each of Elba and Cave Troll must pass continuous roll plus independent jaw motion and cold starts at 1024². Require summed actor p95 ≤4.5 ms, total incremental resources ≤28 MiB, zero roll-induced invalidations of resident rest data, zero stale IDs or coverage changes and worst-frame linear actor NRMSE ≤0.100% against fresh uncached Metal with the same inputs. Use the latest A02 transfer for the matching static control. Compare lossless eye crops and current moving lighting against the paired uncached path.",
+      "metal_budget_ms": 4.5,
+      "metal_scope": "actor including winner selection, cache and shading",
+      "depends_on": [],
+      "inputs": [
+        "F01",
+        "F02",
+        "A02",
+        "C02"
+      ]
+    },
+    {
+      "rank": 3,
+      "id": "R02",
+      "batch": "2A",
+      "title": "Four Continuum modules and an LLM-authored High Elf",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_2/R02_continuum_recipe",
+      "novel_math": "Stage shape_sdf, surface_v2, lighting_mb and groom_v5_dual in a lane-local stdlib/continuum mirror. Compile a bounded recipe with physical units, rest anchors, protected groups, slider ranges and a seed into data for immutable generic modules.",
+      "kill_gate": "Require an independent LLM to author a new High Elf in <4096 UTF-8 bytes including all private payloads, with zero custom WGSL. Rebuild byte-identical tables twice. Swap to Orc with identical shader hashes. Reject invalid units, ranges and anchors. Pass four reference fixtures, zero species/domain tokens and ≤7 storage buffers per stage.",
+      "metal_budget_ms": null,
+      "metal_scope": "interface and reproducibility only",
+      "depends_on": [],
+      "inputs": [
+        "A02",
+        "A03",
+        "B01",
+        "B02",
+        "C02",
+        "D02",
+        "G2"
+      ]
+    },
+    {
+      "rank": 4,
+      "id": "R01",
+      "batch": "2A",
+      "title": "Slidable populations with 383 transported expressions",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_2/R01_within_group_population",
+      "novel_math": "Use the area metric induced by the GNM basis and finite group map. Project onto the nullspace of protected measurements, limit nonlinear drift and sample four maximin identities per recipe. Transport finite expressions, correct signed chords sparsely and certify swept contacts. Recheck the recipe constraints after projection since the nullspace protects them only locally.",
+      "kill_gate": "Show a live 4×4 M4 sheet plus individual 1024² renders ≤12 ms each. Four each of Orc, High Elf, masculine Black hero and Nordic hero. All 24 within-group rigid-aligned neutral face pairs must differ by ≥2 mm area RMS without hair or color. Retain identity, shape, surface and groom sliders. No erased modes, flips or collisions on 12256 signed chords and blink, smile and roar paths, worst common-X blink ≤0.15 mm.",
+      "metal_budget_ms": 12,
+      "metal_scope": "single rendered individual, sheet timed separately",
+      "depends_on": [
+        "R02"
+      ],
+      "inputs": [
+        "G1",
+        "G2",
+        "E01"
+      ]
+    },
+    {
+      "rank": 5,
+      "id": "G03",
+      "batch": "2A",
+      "title": "Offline photo-to-shape and skin residual atlas",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_2/G03_offline_photo_residuals",
+      "novel_math": "Fit the pretrained GNM decoder to DINOv2 correspondences, landmarks and contours. Fit BioSkin and an independent photometric normal, diffuse and pore baseline after nuisance-light projection. Measure confidence-weighted teacher minus Loft residuals per physical band and channel. For wavelengths >10, 2–10 and 0.3–2 mm, compare depth, normals, diffuse albedo, specular residual and pore power on resolved support.",
+      "kill_gate": "Cover Elba, Hemsworth, LOTR Orc, Uruk-hai and Cave Troll. Deliver five ranked primitive hypotheses with masked measurements, uncertainties, held-out deltas and null controls. Reject gains lost under lighting or registration perturbation. Leave unsupported channels open. Zero teacher weights, pixels or inference in runtime.",
+      "metal_budget_ms": null,
+      "metal_scope": "offline only",
+      "depends_on": [],
+      "inputs": [
+        "G1",
+        "G2",
+        "E01",
+        "Helium2"
+      ]
+    },
+    {
+      "rank": 6,
+      "id": "D03",
+      "batch": "2A",
+      "title": "Certified free camera, armored rhino, moving louvers and tree rim",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_2/D03_free_camera_solids",
+      "novel_math": "Outward-bound object-space BVH cells, retained instruction lists and derivative intervals. Transform rays into rigid louver frames. Isolate uncertain subsegments against the full interval field. Integrate partial silhouette coverage with valid shading normals. Allocate at most 65536 nodes of 24 B and 512 KiB for lists and moving bounds. Test horizon occlusion and back-facing shading normals independently.",
+      "kill_gate": "At 1536×1024 require p95 ≤12 ms, accelerator ≤2097152 bytes including lists and moving bounds, zero camera rebuilds, unresolved queries, missed crossings or sealed-state leaks. Preserve at least four crossings on each of 384 section rays and ≥32 adjacent four-crossing rays per new witness, outline p95 ≤0.25 px and tree rim mean absolute linear Y error ≤0.02 versus 8×8 reference. Require rhino plate clearance and ≤5% open louver flux error over a 16-state sweep.",
+      "metal_budget_ms": 12,
+      "metal_scope": "elapsed triptych frame including refits",
+      "depends_on": [],
+      "inputs": [
+        "D01",
+        "D02"
+      ]
+    },
+    {
+      "rank": 7,
+      "id": "A04",
+      "batch": "2B",
+      "title": "Live articulated radiosity, subsurface transport and iris caustics",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_2/A04_live_visibility",
+      "novel_math": "Refit posed bounds. Sample current fine visibility at adaptive receiver anchors with positive interpolation weights and refine contact changes. Solve 512 reciprocal patches, prolong return per blocked solid angle, then gather once. Couple normalized subsurface transport and finite-disc Snell flux on the iris. Start at 4096 × 8 fine and 512 × 64 coarse rays. Include all refinement and disc samples. For u=(Ec−Dc)/(1−Vc) set open rows to zero and evaluate D+GR[D+(1−V)⊙Pu].",
+      "kill_gate": "Talking and roaring poses absent from the four A03 tables must update visibility on device. Require ≤2.2 ms for the lighting allocation including refit, rays, solve, SSS and eyes. Worst paired jaw lift error ≤3%, better mean than first-only, indirect collar ≤10%, zero release lag, diffuse furnace ≤1 within declared rounding and iris integrated flux error ≤5% versus independent rays.",
+      "metal_budget_ms": 2.2,
+      "metal_scope": "lighting allocation in M13",
+      "depends_on": [
+        "R02"
+      ],
+      "inputs": [
+        "A01",
+        "A02",
+        "A03",
+        "G2"
+      ]
+    },
+    {
+      "rank": 8,
+      "id": "C03",
+      "batch": "2B",
+      "title": "Meandering principal trunks and subcutaneous mottling",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_2/C03_loaded_skin_polish",
+      "novel_math": "Deflect principal stress trajectories toward irregular geodesic Voronoi bisectors with bounded angular memory and welded first contacts. Diffuse a load-linked chromophore field beneath the surface with a screened Laplacian. Steer by 25° sin(2α) over 0.3 local pitches.",
+      "kill_gate": "At 1024² require creature study ≤6 ms. Reduce shoulder p95 run length within 10° of transported initial direction ≥40% and >10 mm chroma RMS ≥50% at fixed exposure. Keep 100% rooted length, ≤507 near-square junctions, pitch ratio 2.871–3.509, zero seam jumps or new intersections, both Mordor depths within 5%, Uruk bare Y 60–80 and zero subnasal chalk.",
+      "metal_budget_ms": 6,
+      "metal_scope": "standalone creature study frame",
+      "depends_on": [
+        "R02"
+      ],
+      "inputs": [
+        "C01",
+        "C02"
+      ]
+    },
+    {
+      "rank": 9,
+      "id": "E02",
+      "batch": "2B",
+      "title": "Two-view identifiable inverse sculpting for Elba and Hemsworth",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_2/E02_two_view_likeness",
+      "novel_math": "Select a second real yaw by minimizing posterior jaw variance after eliminating pose, camera and illumination. Optimize contour, masked shading and DINOv2 patch distance, testing PCA, orbit-only and feature-off controls. Minimize tr[Jjaw (I+H)⁻¹ Jjawᵀ] using stacked real-view information H.",
+      "kill_gate": "Per identity require two real fitting views and an untouched third. At least halve jaw variance, exceed the same-prior single-view effective count tr[I−(I+H)⁻¹], improve held-out contour and masked shading RMS each ≥15% over PCA, no landmark regression, no new contacts and ≥4/5 correct blinded four-way identifications. Missing independent views leave likeness OPEN.",
+      "metal_budget_ms": null,
+      "metal_scope": "offline fit and blind review",
+      "depends_on": [
+        "G03"
+      ],
+      "inputs": [
+        "G1",
+        "G2",
+        "E01"
+      ]
+    },
+    {
+      "rank": 10,
+      "id": "V01",
+      "batch": "2B",
+      "title": "M13 unified live Metal roster",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_2/V01_m13_live_roster",
+      "novel_math": "Lock a common scene, poses, lamp, exposure and carrier manifest before integration. Cross each module with its matched ablation. Measure synchronized per-frame cost and blind per-subject quality on the assembled pipeline. Seat E02 and C02/C03 on the latest A02 rig with A04 current-pose transport, B03 groom, F03 rest moments and an R01 High Elf. Inspect brows, lashes, crown and gaze under motion.",
+      "kill_gate": "Per 1024² portrait require actor ≤4.5, groom ≤3.8 and elapsed frame ≤12 ms. Blind mean ≥8/10 separately on the original five (Elba, Fair, Mordor, Uruk and Troll) and the expanded six (add Heroine). Report new entrants separately. On lossless Metal require ≥75% fewer dashes per M12.5 problem crop, 5–15% Elba eye pixels at Y≤12, p1 3–20, dark face share ≤2% (Troll ≤10%) and Elba cheek span ≥40 with fixed A02 masks. Preserve A02 optical thresholds, A04 moving light, B03 coverage, F03 parity, C03 geometry and E02 holdouts. Reject all four injected faults (stale ID, lost span, invalid bound, mismatched pose/transfer). A missing dependent gate leaves release OPEN.",
+      "metal_budget_ms": 12,
+      "metal_scope": "elapsed dressed portrait frame",
+      "depends_on": [
+        "B03",
+        "F03",
+        "R02",
+        "R01",
+        "A04",
+        "C03",
+        "E02"
+      ],
+      "inputs": [
+        "A02",
+        "A03",
+        "C02"
+      ]
+    },
+    {
+      "rank": 11,
+      "id": "D04",
+      "batch": "2B",
+      "title": "Closed volumetric head with ear, nasal and dental undercuts",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_2/D04_closed_volume_head",
+      "novel_math": "Blend bounded positive cranial and ear fields, subtract two nasal channels and the oral vault, then union separate closed dental solids. Certify oriented crossings and connected free space on the D03 hierarchy.",
+      "kill_gate": "Require ≤12 ms at 1024², five withheld GNM clay views with p95 symmetric outline error ≤1% of width, two patent nostrils, open ear undercut and distinct teeth with air gaps. Zero unresolved events or mirrored rear features. Blind ≥7/10 against the 4.5/10 slab.",
+      "metal_budget_ms": 12,
+      "metal_scope": "elapsed head frame",
+      "depends_on": [
+        "D03",
+        "R02"
+      ],
+      "inputs": [
+        "D01",
+        "D02",
+        "G2"
+      ]
+    },
+    {
+      "rank": 12,
+      "id": "P05",
+      "batch": "2B",
+      "title": "Papers 5 and 6 with proofs and matched M4 ablations",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_2/P05_transport_papers",
+      "novel_math": "Bound ordered two-port truncation separately from interpolation and Monte Carlo uncertainty. Prove conditional furnace invariance, propagate contraction residual through positive blocked rows and measure spatial bias independently. Explicitly separate closed white components from q<1 solves. Precommit 4× the B01 paired path count and score both endpoints of the 95% interval.",
+      "kill_gate": "Two reproducible drafts with f64 oracles, adverse examples, device timestamps and confidence intervals. Reject any bound violation. Paper 5 needs reversal error ≤1.5% including MC interval and whole groom ≤3.8 ms. Paper 6 needs A04 accuracy and ≤2.2 ms lighting. Separate playback from fresh inputs and withhold any failed claim.",
+      "metal_budget_ms": null,
+      "metal_scope": "paired benchmarks inherit B03 and A04 budgets",
+      "depends_on": [
+        "B03",
+        "A04"
+      ],
+      "inputs": [
+        "B01",
+        "B02",
+        "A01",
+        "A03"
+      ]
+    },
+    {
+      "rank": 13,
+      "id": "G04",
+      "batch": "reserve",
+      "title": "Independent tests of the five photo residual hypotheses",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_2/G04_offline_residual_falsification",
+      "novel_math": "Project residuals away from camera and light tangents. Refit one candidate at a time on disjoint subjects and predict unseen relighting. Use a known-geometry synthetic null for each channel.",
+      "kill_gate": "Test all five hypotheses offline. Promote a primitive only for ≥15% target-band RMS reduction on two held-out subjects with positive lower 95% paired improvement, ≤2% off-band regression and no gain on the null above its noise floor.",
+      "metal_budget_ms": null,
+      "metal_scope": "offline only",
+      "depends_on": [
+        "G03"
+      ],
+      "inputs": []
+    },
+    {
+      "rank": 14,
+      "id": "R03",
+      "batch": "reserve",
+      "title": "Certified blend regions for thousands of individuals",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_2/R03_population_certificates",
+      "novel_math": "Bound the area polynomial and separation of swept triangle pairs over boxes in identity and expression space using Bernstein enclosures. Subdivide ambiguity and reject unresolved boxes.",
+      "kill_gate": "Produce 1024 distinct accepted identities per group across four groups. Verify all 383 single-mode paths and the declared blend regions, zero unresolved contacts or flips and blink ≤0.15 mm. Report excluded volume and failures. Require ≤12 ms for a single sampled live portrait.",
+      "metal_budget_ms": 12,
+      "metal_scope": "elapsed portrait frame",
+      "depends_on": [
+        "R01",
+        "V01"
+      ],
+      "inputs": []
+    },
+    {
+      "rank": 15,
+      "id": "S01",
+      "batch": "reserve",
+      "title": "Spectral melanin, hemoglobin and angle-dependent film",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_2/S01_spectral_surface",
+      "novel_math": "Fit a nonnegative spectral basis to diffuse absorption and angle-dependent film responses. Enforce passive port budgets at each wavelength before projecting to display RGB.",
+      "kill_gate": "Against a withheld spectral reference require median ΔE00 ≤2 across three illuminants, maximum furnace ≤1 within declared rounding and ≤0.5 ms incremental cost per portrait.",
+      "metal_budget_ms": 0.5,
+      "metal_scope": "incremental surface",
+      "depends_on": [
+        "G04",
+        "R02"
+      ],
+      "inputs": []
+    },
+    {
+      "rank": 16,
+      "id": "S02",
+      "batch": "reserve",
+      "title": "Conservative sweat, perfusion and pore filling",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_2/S02_skin_fluid_transport",
+      "novel_math": "Advect liquid mass in a material chart with area compensation and exchange between surface film and cavity volume. Couple bounded perfusion separately to strain.",
+      "kill_gate": "Over 600 motion frames require relative mass error ≤0.1% including sources and evaporation, zero negative volumes, dry replay parity, passive optical response and ≤0.6 ms incremental cost.",
+      "metal_budget_ms": 0.6,
+      "metal_scope": "incremental fluid and optics",
+      "depends_on": [
+        "R02",
+        "C03"
+      ],
+      "inputs": []
+    },
+    {
+      "rank": 17,
+      "id": "D05",
+      "batch": "reserve",
+      "title": "Certified wind-bent tree and grafted arches",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_2/D05_wind_bent_tree",
+      "novel_math": "Bound inverse-warp slopes and swept interval boxes of a tapered bend. Transport growth directions, cavity anchors and damage by the same map.",
+      "kill_gate": "Across 12 bends retain three open arches and all grafts with anchor drift <0.25 mm, zero false skips or unresolved rays and ≤12 ms at 1536×1024.",
+      "metal_budget_ms": 12,
+      "metal_scope": "elapsed triptych frame",
+      "depends_on": [
+        "D03"
+      ],
+      "inputs": []
+    },
+    {
+      "rank": 18,
+      "id": "B04",
+      "batch": "reserve",
+      "title": "Contacting curls and damp clumps in motion",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_2/B04_moving_clumps",
+      "novel_math": "Solve inextensible guide rods with anisotropic bending, friction and unilateral contact. Carry conservative swept support to the same ordered resolver.",
+      "kill_gate": "Across 300 wind and jaw frames require length drift ≤1%, no scalp penetration or lost roots, moving opacity MAE <1%, B03 reversal accuracy and ≤3.8 ms including dynamics.",
+      "metal_budget_ms": 3.8,
+      "metal_scope": "whole groom including dynamics",
+      "depends_on": [
+        "B03",
+        "R01"
+      ],
+      "inputs": []
+    },
+    {
+      "rank": 19,
+      "id": "I01",
+      "batch": "reserve",
+      "title": "Differentiable authoring of passive materials",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_2/I01_inverse_ports",
+      "novel_math": "Differentiate the cavity linear solve by a transpose adjoint and propagate raw slope moments analytically. Fit bounded physical parameters with an independent renderer holdout.",
+      "kill_gate": "Across 32 smooth feasible directions require normalized directional derivative error ≤0.001 versus centered differences, held-out relight RMS reduction ≥20%, no furnace excess and zero learned runtime inputs.",
+      "metal_budget_ms": null,
+      "metal_scope": "offline only",
+      "depends_on": [
+        "G04",
+        "R02"
+      ],
+      "inputs": []
+    },
+    {
+      "rank": 20,
+      "id": "V02",
+      "batch": "reserve",
+      "title": "Second-carrier recipe interchange and fault injection",
+      "target_dir": "out/campaign_12h_continuum_frontier/epoch_2/V02_second_carrier",
+      "novel_math": "Transport rest-space fields by area-weighted projection to an independently tessellated carrier. Compare physical measurements, token scans and deterministic replay after recipe permutations.",
+      "kill_gate": "Four recipes on two carriers, identical module hashes, ≤5% relative change in pitch and relief, zero new seam gaps, all invalid charts rejected and single-portrait p95 ≤12 ms.",
+      "metal_budget_ms": 12,
+      "metal_scope": "elapsed portrait frame",
+      "depends_on": [
+        "V01",
+        "R03"
+      ],
+      "inputs": []
+    }
+  ]
+}
