@@ -1,3 +1,4 @@
+// Import ../noise/bcc_field.wgsl first.
 // Weathered limestone. Positions, footprint, water clearance and relief are
 // in metres. The enclosing form supplies its main bedding joint as
 // (signed distance, strength, fraction filled with calcite, exposed wear).
@@ -60,7 +61,14 @@ fn km_noise(p: vec3f, seed: u32) -> vec4f {
 fn km_band(p: vec3f, n: vec3f, freq: vec3f, seed: u32, fp: f32) -> km_Mark {
     let keep = 1.-smoothstep(.19,.79,fp*max(freq.x,max(freq.y,freq.z)));
     var s = vec4f(0.);
-    if keep > 0. { s = keep*km_noise(p*freq+vec3f(.317,.626,.193),seed); }
+    if keep > 0. {
+        let q=p*freq+vec3f(.317,.626,.193);
+        // The streak and the broad bed use quintic interpolation.
+        // Dense dissolution and grain use an isotropic site kernel with
+        // matching energy to avoid aligned flat spots between crystals.
+        if max(freq.x,max(freq.y,freq.z))>32. {s=keep*bcc_noise(q,seed);}
+        else {s=keep*km_noise(q,seed);}
+    }
     // The derivative of the quintic fade has mean square 10/7. Each
     // transverse pair of interpolation weights contributes 181/231.
     // For centred uniform seeds the per-axis moment is 20/21*(181/231)^2.
@@ -100,13 +108,23 @@ fn km_vein(d: f32, g: vec3f, width: f32, fp: f32) -> km_Mark {
     return km_profile(d,g,width,fp*fp*dot(g,g)/12.,0.);
 }
 
-// Cross a level set of two oblique fields. Dissolution can leave isolated
-// pockets, joined cavities or rims. No site is tied to the centre of a cell.
+// Dissolved pockets are filled areas, so integrate the normal density
+// once. A Gaussian PDF here would outline an island with an etched ring.
+// The tanh approximation to the CDF errs by less than .00018.
 fn km_pocket(a: km_Mark, b: km_Mark, level: f32, width: f32, fp: f32) -> km_Mark {
     let d = .81*a.value+.31*b.value-level;
     let g = .81*a.grad+.31*b.grad;
     let variance = .6561*a.variance+.0961*b.variance+fp*fp*dot(g,g)/12.;
-    return km_profile(d,g,width,variance,.6561*a.lost+.0961*b.lost);
+    let w2 = width*width;
+    let u = w2+variance;
+    let v = w2+2.*variance;
+    let x = d*inverseSqrt(u);
+    let area = .5+.5*tanh(.79788456*x*(1.+.044715*x*x));
+    let mu = .39894228*exp(-.5*x*x)*inverseSqrt(u);
+    let second = .15915494*exp(-d*d/v)*inverseSqrt(w2*v);
+    let missing = .6561*a.lost+.0961*b.lost;
+    let spread = max(0.,second-mu*mu)*dot(g,g)+missing*second;
+    return km_Mark(area,mu*g,spread,area*(1.-area)*variance/u);
 }
 
 // An independent near-surface height field for eye and light ray queries.
@@ -197,8 +215,8 @@ fn karst(p: vec3f, n: vec3f, seed: u32, joint: vec4f, fp: f32,
     let salt = km_oblique(q,face,vec3f(823.,1067.,1257.),seed+381u,fp,km_cut);
     let wear = joint.w;
     let porous = smoothstep(-.42,.35,.77*rind.value+.46*beds.value-.22*wear+.136*family.x);
-    let vug = km_pocket(chip,spar,.567,.141,fp);
-    let crystal = km_pocket(grit,salt,-.571,.158,fp);
+    let vug = km_pocket(chip,spar,.44,.154,fp);
+    let crystal = km_pocket(grit,salt,.48,.171,fp);
 
     // Early deposits occupy interrupted ribbons. Vary layer spacing per
     // stone and offset each ribbon within its interval. Warp the coordinate
@@ -276,8 +294,8 @@ fn karst(p: vec3f, n: vec3f, seed: u32, joint: vec4f, fp: f32,
     km_add(&relief,.00048,spar);
     km_add(&relief,.000171,grit);
     km_add(&relief,.000064,salt);
-    km_add(&relief,-.00136-.00127*porous,vug);
-    km_add(&relief,.00033-.00078*porous,crystal);
+    km_add(&relief,-.00094-.00114*porous,vug);
+    km_add(&relief,.000245-.00049*porous,crystal);
     km_add(&relief,.00239*intact,lap);
     km_add(&relief,-.00214*(1.-.58*intact),rim);
     km_add(&relief,-.00184+.00284*bridge,vein);

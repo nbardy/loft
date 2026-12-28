@@ -1,6 +1,7 @@
 //@import "../../stdlib/core/frame_uniform.wgsl"
 //@import "../../stdlib/lighting/directional_irradiance.wgsl"
 //@import "../../stdlib/domains/bedded_rock.wgsl"
+//@import "../../stdlib/noise/bcc_field.wgsl"
 //@import "../../stdlib/materials/karst.wgsl"
 //@import "../../stdlib/botany/understory.wgsl"
 //@import "../../stdlib/botany/epiphytes.wgsl"
