@@ -5,8 +5,8 @@ import sys
 from pathlib import Path
 
 data = list(struct.iter_unpack("<8f", Path(sys.argv[1]).read_bytes()))
-if len(data) != 41528:
-    sys.exit(f"expected 41528 rows, got {len(data)}")
+if len(data) != 42424:
+    sys.exit(f"expected 42424 rows, got {len(data)}")
 bad = [i for i, row in enumerate(data) if not all(map(math.isfinite, row))]
 if bad:
     sys.exit(f"{len(bad)} nonfinite rows, first at {bad[0]}")
@@ -57,7 +57,34 @@ def lambert(x, y, z):
     return .75, .65 + 2*linear/3, 1 + quad/4
 
 
-grain, data = data[8760:], data[:8760]
+def check_anchors(rows, tolerance):
+    errors = []
+    for i in range(0, len(rows), 4):
+        anchor, a, b, c = rows[i:i+4]
+        if i % 8 == 4:
+            b, c = c, b
+        expected = [(x + 4*y + 3*z) / 8 for x, y, z in zip(a, b, c)]
+        errors.append((math.dist(anchor[:3], expected[:3]), math.dist(anchor[4:7], unit(expected[4:7]))))
+    check("anchor position m", max(e[0] for e in errors), tolerance)
+    check("anchor normal", max(e[1] for e in errors), 3e-5)
+
+
+for seed, offset in ((17, 41528), (17+184*641, 41976)):
+    print(f"Bridge key {seed}")
+    strips = data[offset:offset+192]
+    check("nonfinite vertices", sum(r[0] for r in strips), 0.)
+    check("vertex unit error", max(r[1] for r in strips), 2e-6)
+    check("paired edge position or normal gap", max(r[2] for r in strips), 0.)
+    check("minimum area m² (caps signed)", min(r[3] for r in strips), .02, 1e-8)
+    check_anchors(data[offset+192:offset+448], 8e-6)
+    # Across the full depth, each half reports its farthest incursion towards X=0.
+    for j, (level, low, high) in enumerate(((0., 1.10, 1.70), (.6, .83, 1.52), (.9, .23, 1.02)), 4):
+        west = max(r[j] for k, r in enumerate(strips) if k % 96 < 48)
+        east = -max(r[j] for k, r in enumerate(strips) if k % 96 >= 48)
+        check(f"clear width at Y={level:g} m", east-west, high, low)
+    check("clear height at X=0.18 m", -max(r[7] for r in strips), 1.42, .96)
+
+grain, data = data[8760:41528], data[:8760]
 check("field gradient error", max(math.dist(r[1:4], r[4:7]) for r in grain), .0025)
 for i, expected in enumerate((.16035353, .58471454, .58471454, .58471454)):
     moment = math.fsum(r[i]**2 for r in grain)/len(grain)
@@ -97,15 +124,7 @@ for form, rows in enumerate((data[:4380], data[4380:]), 2):
         check("edge gap " + label, max(math.dist(a[k:k+3], b[k:k+3]) for i, j, d in pairs
               for a, b in zip(edges[i], edges[j][::d])), 2e-7)
 
-    errors = []
-    for i in range(2200, 3224, 4):
-        anchor, a, b, c = rows[i:i+4]
-        if i % 8 == 4:
-            b, c = c, b
-        expected = [(x + 4*y + 3*z) / 8 for x, y, z in zip(a, b, c)]
-        errors.append((math.dist(anchor[:3], expected[:3]), math.dist(anchor[4:7], unit(expected[4:7]))))
-    check("anchor position m", max(e[0] for e in errors), 2e-6)
-    check("anchor normal", max(e[1] for e in errors), 3e-5)
+    check_anchors(rows[2200:3224], 2e-6)
 
     angles = []
     for i in range(3224, 4376, 9):

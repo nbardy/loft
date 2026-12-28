@@ -8,9 +8,21 @@ tools/gpu_lock.sh target/lab/loft-tools dump scenes/fern_bank/verify/main.loft \
 uv run --no-project tools/loft-verify/fern_bank.py out/studies/fern-bank/checks.f32
 ```
 
-A single dispatch writes 41,528 float4 pairs (1,328,896 bytes). The
+A single dispatch writes 42,424 float4 pairs (1,357,568 bytes). The
 scorer checks every value for finiteness, prints bounds and exits nonzero on a miss.
 
+* Check both standalone bridge key 17 and the valley key 117961 (scene seed
+  17 plus 184 × 641). For each, expect 12,288 finite triangles with positive
+  area, downward caps, unit vertex normals and exact position and normal
+  agreement on all paired edges. Include the periodic wrap and fold each
+  buried fan into adjacent pairs. At 64 roots per bridge expect no more
+  than 8 µm of position error and 0.00003 of normal error.
+* For an orthographic view down local −Z, intersect each submitted triangle
+  with horizontal scan lines. The innermost hits across the whole depth
+  give the clear widths. Before relief the opening is 1.48 m wide at Y=0.
+  Expect about 1.35, 1.15 and 0.55 m after relief at local heights 0, 0.6
+  and 0.9 m, and about 1.14 m of clearance above Y=0 at X=0.18 m. These
+  measurements exclude the riverbed, other stones and plants.
 * At 32,768 signed coordinates with independent seeds the cubic lattice
   field should retain mean squares .160354 for value and .584715 for
   each derivative within 4%. A centred 1/1024 step checks the gradient.

@@ -1,4 +1,5 @@
 //@import "../../../stdlib/domains/bedded_rock.wgsl"
+//@import "../../../stdlib/domains/rock_bridge.wgsl"
 //@import "../../../stdlib/noise/bcc_field.wgsl"
 //@import "../../../stdlib/materials/karst.wgsl"
 //@import "../../../stdlib/lighting/ravine_canopy.wgsl"
@@ -58,10 +59,84 @@ fn film_probe(i:u32, v:BedrockVertex, j:vec4f)->Pair {
     return Pair(vec4f(m.film_normal,m.film_rough),vec4f(length(streak),length(film),m.coat,dot(v.n,m.film_normal)));
 }
 
+// Extremal projected edge crossing, including an edge lying on the scan line.
+fn crossing(a:vec2f, b:vec2f, y:f32, sense:f32)->f32 {
+    if y<min(a.y,b.y) || y>max(a.y,b.y) { return -10.; }
+    if a.y==b.y { return max(sense*a.x,sense*b.x); }
+    return sense*mix(a.x,b.x,(y-a.y)/(b.y-a.y));
+}
+
+// Each row covers half a ring. Match both endpoints of every opposite
+// half-edge against the submitted draw, including the pole fans and wrap.
+fn bridge_strip(tile:u32, seed:u32)->Pair {
+    let i = tile%96u;
+    let sense = select(-1.,1.,i<48u);
+    var faults = vec4f(0.,0.,0.,10.);
+    var hits = vec4f(-10.);
+    for (var t=0u; t<32u; t++) {
+        let j = 32u*(tile/96u)+t;
+        let base = 6u*(i+96u*j);
+        let up = 6u*(i+96u*((j+1u)%64u));
+        let paired = 6u*(i+96u*(j^1u));
+        // The exposed end of a cap strip returns along the adjacent sector.
+        var ids = array<u32,12>(base,base+1u,base+2u,base+3u,base+4u,base+5u,up,up+1u,
+            select(base+9u,paired+2u,i==95u),select(base+11u,paired+1u,i==95u),paired+5u,paired+3u);
+        var v:array<BedrockVertex,12>;
+        for (var k=0u; k<select(10u,12u,i==0u); k++) {
+            let a = rock_bridge_vertex(ids[k],seed);
+            v[k] = a;
+            let bits = max(bitcast<vec3u>(abs(a.p)),bitcast<vec3u>(abs(a.n)));
+            faults.x += f32(any(bits>=vec3u(0x7f800000u)));
+            faults.y = max(faults.y,abs(length(a.n)-1.));
+        }
+        var links = array<vec2u,8>(vec2u(0,3),vec2u(2,4),vec2u(5,6),vec2u(4,7),
+                                    vec2u(1,8),vec2u(2,9),vec2u(3,10),vec2u(5,11));
+        for (var k=0u; k<select(6u,8u,i==0u); k++) {
+            let a = v[links[k].x];
+            let b = v[links[k].y];
+            faults.z = max(faults.z,max(distance(a.p,b.p),distance(a.n,b.n)));
+        }
+        for (var k=0u; k<6u; k++) {
+            let a = v[k].p;
+            let b = v[(k/3u)*3u+(k+1u)%3u].p;
+            if k%3u==0u {
+                let n = cross(b-a,v[k+2u].p-a);
+                faults.w = min(faults.w,.5*select(length(n),-n.y,i==0u || i==95u));
+            }
+            hits = max(hits,vec4f(crossing(a.xy,b.xy,0.,sense),crossing(a.xy,b.xy,.6,sense),
+                                  crossing(a.xy,b.xy,.9,sense),crossing(a.yx,b.yx,.18,-1.)));
+        }
+    }
+    return Pair(faults,hits);
+}
+
+fn bridge_root(row:u32, seed:u32)->Pair {
+    let a = row/8u;
+    let tri = (row/4u)%2u;
+    let k = row%4u;
+    let u = select((a*53u+1u)%96u,95u*((a/2u)%2u),a<8u);
+    let ij = vec2u(u,(47u*a+63u)%64u);
+    var v:BedrockVertex;
+    if k==0u {
+        let f = select(vec2f(.875,.375),vec2f(.375,.875),tri==1u);
+        v = rock_bridge_anchor((vec2f(ij)+f)/vec2f(96,64),seed);
+    } else {
+        v = rock_bridge_vertex(6u*(ij.x+96u*ij.y)+3u*tri+k-1u,seed);
+    }
+    return Pair(vec4f(v.p,0.),vec4f(v.n,1.));
+}
+
 @compute @workgroup_size(64)
 fn measure(@builtin(global_invocation_id) gid:vec3u) {
     let id = gid.x;
     if id>=arrayLength(&OutRows) { return; }
+    if id>=41528u {
+        let tile = (id-41528u)%448u;
+        let seed = select(17u,17u+184u*641u,id>=41976u);
+        if tile<192u { OutRows[id] = bridge_strip(tile,seed); }
+        else { OutRows[id] = bridge_root(tile-192u,seed); }
+        return;
+    }
     if id>=8760u {
         let j=id-8760u;
         // Sample both signs on a dyadic grid, crossing cell boundaries.
