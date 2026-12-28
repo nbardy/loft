@@ -11,13 +11,13 @@ fn bamboo(i:u32)->BankVertex {
     let j=i/BMB_VERTICES;
     let k=tuft_key(153892u+j);
     let stand=j/5u;
-    let origins=array<vec2f,4>(vec2f(3.361,-.908),vec2f(3.724,-.232),
+    let origins=array<vec2f,4>(vec2f(3.628,-1.124),vec2f(3.957,-.631),
         vec2f(2.78,-6.34),vec2f(3.293,-3.551));
-    let off=polar(2.39996323*f32(j)+.36*rand(k))*sqrt(.013+.141*rand(k+3u));
+    let off=polar(2.39996323*f32(j)+.36*rand(k))*sqrt(.005+.046*rand(k+3u));
     let xz=origins[stand]+off;
     let base=horizontal(xz,on_bar(xz)-.061);
     let h=3.726+2.36*rand(k+4u);
-    let lean=vec2f(-(.204+.772*rand(k+5u)),1.073*(rand(k+6u)-.5));
+    let lean=vec2f(-(.687+1.022*rand(k+5u)),1.073*(rand(k+6u)-.5));
     let v=river_bamboo_vertex(i%BMB_VERTICES,k,base,lean+off*1.237,h,clock_s());
     return point(v.p,v.n,v.uv,plant_code(u32(v.kind),v.age,v.tone));
 }
@@ -103,4 +103,61 @@ fn litter(i:u32)->BankVertex {
     let yaw=TURN*rand(k+261u)+select(0.,.31*sin(clock_s()*.962+f32(j)),j<28u);
     let v=washed_leaf_vertex(i%WL_VERTICES,k,r.pos.xyz,r.axis.xyz,horizontal(polar(yaw),0.),r.pos.w,r.axis.w);
     return point(v.p,v.n,v.uv,plant_code(22u+u32(r.axis.w),v.age,v.tone));
+}
+
+const FIRST_RIM=153600u;
+const RIM_FANS=6386688u;
+const STRAPS=276480u;
+const FEATHERS=387072u;
+fn rim_site(j:u32,k:u32)->Root {
+    if Controls[0].w<1.5 || j>=66u {return empty_root();}
+    let a=rand(k+39u);
+    let b=rand(k+7u);
+    var span=.363+.518*rand(k+11u);
+    var r:Root;
+    var family=0.;
+    if j<14u || j>=62u {
+        let id=120u+((j*3u+1u)%8u);
+        let face=select(1u,0u,j%3u==2u || j>=62u);
+        r=shelf_site(id,face,vec2f(.17+.61*a,.401+.547*b));
+        span*=select(.647,.81,j>=62u);
+    } else if j<30u || j>=42u {
+        let n=select(j-14u,j-42u,j>=42u);
+        let id=132u+(5u*n+2u)%12u;
+        if n<12u {
+            r=shelf_site(id,select(1u,0u,a>.47),vec2f(.152+.697*b,.36+.52*a));
+        } else {
+            let x=LIP.x+select(1.,-1.,n%2u==0u)*(.573+.484*a);
+            let y=1.198+.571*f32(n-12u)+.341*b;
+            r=cliff_site(183u,(vec2f(x,y)+vec2f(7.2,1.51))/vec2f(14.4,12.72));
+        }
+        span*=1.077;
+        let room=abs(r.pos.x-LIP.x)-.301;
+        span=min(span,1.192*room);
+        if span<.164 {return empty_root();}
+        family=f32(b>.76);
+    } else {
+        let p=vec2f(3.319+.763*a,-1.37+1.024*b);
+        r=streambed_site(p);
+        span=.533+.403*rand(k+101u);
+        family=f32(j%6u!=0u);
+    }
+    if r.pos.y<level()-.136 || r.axis.y<-.46 {return empty_root();}
+    r.pos.w=span;
+    r.axis.w=family;
+    return r;
+}
+fn rim_plant(i:u32)->BankVertex {
+    if i>=FEATHERS {return short_fern(i-FEATHERS,FIRST_RIM+62u+(i-FEATHERS)/SHORT_CROWN);}
+    let strap=i>=STRAPS;
+    let j=select(i/9216u,30u+(i-STRAPS)/3456u,strap);
+    let r=Sites[FIRST_RIM+j];
+    if r.pos.w<=0. {return gone();}
+    let key=tuft_key(FIRST_RIM+j);
+    if strap {
+        let v=epiphyte_vertex((i-STRAPS)%3456u,u32(r.axis.w),key,r.pos.xyz,r.axis.xyz,r.pos.w,clock_s());
+        return point(v.p,v.n,v.uv,plant_code(u32(v.kind),v.age,v.tone));
+    }
+    let v=maidenhair_vertex(i%9216u,key,r.pos.xyz,r.axis.xyz,r.pos.w,clock_s());
+    return point(v.p,v.n,v.uv,plant_code(u32(v.kind),v.age,v.tone));
 }

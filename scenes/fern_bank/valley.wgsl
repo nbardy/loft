@@ -11,6 +11,7 @@ const DOWNWELLING=vec3f(.674,.352,.71);
 const EXTINCTION=vec3f(1.43,.814,1.61);
 fn bed_uv(xz:vec2f)->vec2f {return (xz+vec2f(4.8,14.3))/vec2f(9.6,19.2);}
 const BRIDGE=184u;
+const REVEAL=vec3f(.962,.779,1.034);
 const RIDGE_START=4704000u;
 const ROCK_END=1028352u;
 const RIDGE_LENGTH=442368u;
@@ -72,18 +73,18 @@ fn valley_stone(id:u32)->Stone {
     let seed=seed_of_bank();
     let k=seed+id*641u;
     if id==1u {return Stone(vec3f(-.795,-.024,1.643),vec3f(1.26,.763,.899),-.369,seed);}
-    if id==BRIDGE {return Stone(vec3f(1.982,.231,-4.813),vec3f(1.56,1.34,.72),-.283,k);}
+    if id==BRIDGE {return Stone(vec3f(1.966,.191,-4.843),vec3f(1.56,1.34,.72),-.283,k);}
     if id>=181u {return Stone(vec3f(0),vec3f(2.36,1.82,3.86),0.,k);}
     if id<10u {
         let centres=array<vec3f,8>(
             vec3f(-2.121,.29,.193),vec3f(-1.586,.088,-.512),
             vec3f(-2.012,.613,-2.811),vec3f(3.257,.263,-2.236),
-            vec3f(.797,.164,-4.403),vec3f(3.208,.319,-4.739),
+            vec3f(.797,.164,-4.403),vec3f(2.991,.473,-4.429),
             vec3f(-2.191,1.54,-1.173),vec3f(-1.023,.294,2.431));
         let sizes=array<vec3f,8>(
             vec3f(.717,.812,.873),vec3f(.46,.421,.689),
             vec3f(.649,1.166,1.212),vec3f(.451,.322,.696),
-            vec3f(.573,.429,.61),vec3f(.566,.556,.739),
+            vec3f(.573,.429,.61),vec3f(.623,.807,.779),
             vec3f(.681,.504,.974),vec3f(.897,.523,.91));
         return Stone(centres[id-2u],sizes[id-2u],(rand(k+318u)-.5)*1.41,k);
     }

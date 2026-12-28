@@ -19,11 +19,12 @@ fn rock_joint(id:u32,p:vec3f,s:Stone)->vec4f {
     if id>=181u && id!=BRIDGE {return split_bed(p);}
     if id==BRIDGE {
         let k=br_key(s.key);
-        let cut=p.y-.134*p.x+.072*p.z;
-        let h=vec3f(cut-.254-.29*k.w,cut-1.027+.132*p.z-.075*p.x,cut-1.693-.15*k.x);
+        let local=p/REVEAL;
+        let cut=local.y-.134*local.x+.072*local.z;
+        let h=vec3f(cut-.254-.29*k.w,cut-1.027+.132*local.z-.075*local.x,cut-1.693-.15*k.x);
         let q=select(h.x,h.y,abs(h.y)<abs(h.x));
-        let grain=br_chips(p,mat3x3f(1.42,-.32,-.73,.21,2.4,-.33,.69,.38,1.64),17.*k.xyz).w;
-        return vec4f(select(q,h.z,abs(h.z)<abs(q))+.051*grain,
+        let grain=br_chips(local,mat3x3f(1.42,-.32,-.73,.21,2.4,-.33,.69,.38,1.64),17.*k.xyz).w;
+        return vec4f(REVEAL.y*(select(q,h.z,abs(h.z)<abs(q))+.051*grain),
             smoothstep(-.81,.38,grain),saturate(.38-.66*grain),.721);
     }
     return bedrock_joint(p,s.size,s.key);

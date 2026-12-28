@@ -24,7 +24,15 @@ fn hillside(i:u32,k:u32)->Root {
     let b=rand(k+161u);
     var size=.327+.841*rand(k+914u);
     var r:Root;
-    if i<18u {
+    if i<3u {
+        // Two staggered skirts of feather ferns hide the bamboo heels.
+        let p=vec2f(3.375+.197*f32(i),-1.061+.34*f32(i));
+        r=streambed_site(p);
+        size=.49+.294*a;
+    } else if i<6u {
+        r=shelf_site(132u+2u*(i-3u),0u,vec2f(.215+.547*a,.713));
+        size=.43+.476*b;
+    } else if i<18u {
         let side=i%2u;
         let z=1.23-10.42*(f32(i/2u)+a)/9.;
         let y=.49+4.87*b;
@@ -46,7 +54,9 @@ fn hillside(i:u32,k:u32)->Root {
     return r;
 }
 fn slope_fern(i:u32)->BankVertex {
-    let index=8u+NEAR_MOSS+i/SHORT_CROWN;
+    return short_fern(i,8u+NEAR_MOSS+i/SHORT_CROWN);
+}
+fn short_fern(i:u32,index:u32)->BankVertex {
     let r=Sites[index];
     if r.pos.w==0. {return gone();}
     let rank=u32(1.5*(.35+f32((i/FROND_ROWS)%8u)));

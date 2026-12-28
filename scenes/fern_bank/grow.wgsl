@@ -63,7 +63,9 @@ fn living_rock(v:BedrockVertex,id:u32,s:Stone,res:u32)->BankVertex {
 fn cliff_vertex(i:u32)->BankVertex {
     if i>=405504u {
         let s=stone(BRIDGE);
-        return living_rock(rock_bridge_vertex(i-405504u,s.key),BRIDGE,s,64u);
+        let v=rock_bridge_vertex(i-405504u,s.key);
+        let scaled=BedrockVertex(v.p*REVEAL,normalize(v.n/REVEAL));
+        return living_rock(scaled,BRIDGE,s,64u);
     }
     let rear=i>=331776u;
     let id=181u+i/165888u;

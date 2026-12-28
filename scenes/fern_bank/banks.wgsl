@@ -52,6 +52,12 @@ fn shoulder(id:u32,k:u32)->Root {
         let h=.263+.884*(f32((id-80u)/8u)+b);
         return bank_site(1u,z,h);
     }
+    if id>=120u && id<128u {
+        let uv=array<vec2f,8>(vec2f(.281,.173),vec2f(.372,.085),
+            vec2f(.424,.134),vec2f(.461,.032),vec2f(.517,.184),vec2f(.589,.051),
+            vec2f(.653,.129),vec2f(.749,.071));
+        return cliff_site(BRIDGE,uv[id-120u]+vec2f(.056,.038)*(vec2f(a,b)-.5));
+    }
     if id<132u {
         let u=select(.192+.146*a,.651+.177*a,id%2u==0u);
         return cliff_site(BRIDGE,vec2f(u,fract(.927+.216*b)));
@@ -67,10 +73,14 @@ fn small_shelf(i:u32)->BankVertex {
     var axes=vec3f(.268+.219*rand(k+18u),.114+.228*pow(rand(k+7u),2.),.387+.348*rand(k+6u))*s;
     if id<10u {axes*=vec3f(.731,.576,.717);}
     if id>=120u {axes=axes.zyx;}
+    if id>=120u && id<128u {
+        axes=vec3f(.143+.228*rand(k+2u),.125+.254*rand(k+8u),.241+.147*rand(k+18u));
+    }
     let yaw=.873*(rand(k+9u)-.5);
     let p=bedrock_vertex(i%5184u,12u,axes,k,Controls[0].y);
     let offset=yaw_matrix(yaw);
-    let centre=r.pos.xyz-r.axis.xyz*(.081*s);
+    let contact=select(-.081*s,.061,id>=120u && id<128u);
+    let centre=r.pos.xyz+r.axis.xyz*contact;
     let v=BedrockVertex(centre+offset*p.p,offset*p.n);
     return living_rock(v,SHELF,stone(SHELF),84u);
 }
@@ -122,6 +132,7 @@ fn star_site(i:u32,k:u32)->Root {
     return r;
 }
 fn slope_site(i:u32,k:u32)->Root {
+    if i>=FIRST_RIM {return rim_site(i-FIRST_RIM,k);}
     if i>=FIRST_LITTER {return litter_site(i-FIRST_LITTER,k);}
     if i>=FIRST_GRASS {return reed_site(i-FIRST_GRASS,k);}
     if i>=FIRST_STAR {return star_site(i-FIRST_STAR,k);}
@@ -271,6 +282,7 @@ fn star(i:u32)->BankVertex {
     return point(v.p,v.n,v.uv,plant_code(u32(v.kind),v.age,v.tone));
 }
 fn bank_vertex(i:u32)->BankVertex {
+    if i>=RIM_FANS {return rim_plant(i-RIM_FANS);}
     if i>=LITTER {return litter(i-LITTER);}
     if i>=REEDS {return reeds(i-REEDS);}
     if i>=BAMBOO {return bamboo(i-BAMBOO);}

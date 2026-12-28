@@ -1,14 +1,13 @@
-// Four extended sources in world space, aimed into the gorge. The first
-// three describe gaps in the high canopy. The fourth faces up from the
-// sandbar. Each has a shadow projection centred on its opening.
+// Four openings through the canopy and a patch of reflected light
+// from the sandbar. Each has its own central shadow projection.
 struct Aperture { origin:vec3f, frame:mat3x3f, slope:f32, radius:f32 }
 fn light_opening(i:u32)->Aperture {
-    let origins=array<vec3f,4>(vec3f(.47,3.66,-.11),vec3f(1.186,3.288,-1.527),
-        vec3f(-.16,3.617,-3.49),vec3f(1.791,.391,-3.153));
-    let aim=array<vec3f,4>(vec3f(-1.986,1.41,-1.738),vec3f(2.66,.077,-1.54),
-        vec3f(1.433,.966,-4.89),vec3f(1.731,1.87,-4.58));
-    let radii=array<f32,4>(1.623,1.583,1.87,1.12);
-    let slope=array<f32,4>(1.293,1.17,1.49,1.63);
+    let origins=array<vec3f,5>(vec3f(.47,3.66,-.11),vec3f(1.186,3.288,-1.527),
+        vec3f(-.102,3.03,-3.727),vec3f(1.799,.361,-3.61),vec3f(-.53,5.178,-7.57));
+    let aim=array<vec3f,5>(vec3f(-1.986,1.41,-1.738),vec3f(2.66,.077,-1.54),
+        vec3f(1.212,.912,-4.89),vec3f(1.731,1.87,-4.58),vec3f(-.592,2.83,-10.78));
+    let radii=array<f32,5>(1.623,1.573,1.749,1.029,1.762);
+    let slope=array<f32,5>(1.293,1.17,1.317,1.63,1.551);
     let p=origins[i];
     let d=normalize(aim[i]-p);
     let x=normalize(cross(UP,d));
@@ -37,17 +36,22 @@ fn from_opening(i:u32,source:u32)->vec4f {
     return from_opening(i,3u);
 }
 
+@vertex fn to_crown(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
+    return from_opening(i,4u);
+}
+
 @group(2) @binding(0) var<storage,read_write> OutDaylight:array<vec4f>;
 @group(1) @binding(7) var<storage,read> Daylight:array<vec4f>;
 @group(3) @binding(1) var WallZ:texture_depth_2d;
 @group(3) @binding(2) var BarZ:texture_depth_2d;
 @group(3) @binding(3) var PassageZ:texture_depth_2d;
 @group(3) @binding(4) var ReflectedZ:texture_depth_2d;
+@group(3) @binding(5) var CrownZ:texture_depth_2d;
 
 // Integrate a horizontal patch in the opening, with a different transport
 // path for the sand. Measuring above the bank avoids self-shadowing the
 // donor with an arbitrary underground cell centre.
-@compute @workgroup_size(4) fn collect_daylight(@builtin(global_invocation_id) g:vec3u) {
+@compute @workgroup_size(5) fn collect_daylight(@builtin(global_invocation_id) g:vec3u) {
     if !wilderness() || Controls[6].y==0. {return;}
     let i=g.x;
     let a=light_opening(i);
@@ -80,7 +84,8 @@ fn source_depth(i:u32,ij:vec2i)->f32 {
         case 0u: {return textureLoad(WallZ,ij,0);}
         case 1u: {return textureLoad(BarZ,ij,0);}
         case 2u: {return textureLoad(PassageZ,ij,0);}
-        default: {return textureLoad(ReflectedZ,ij,0);}
+        case 3u: {return textureLoad(ReflectedZ,ij,0);}
+        default: {return textureLoad(CrownZ,ij,0);}
     }
 }
 fn closest_depth(i:u32,q:vec2f)->f32 {
@@ -124,9 +129,9 @@ fn aperture_visibility(a:Aperture,i:u32,p:vec3f,n:vec3f,quality:u32)->f32 {
 
 fn opening_light(p:vec3f,n:vec3f,m:Tissue,v:vec3f,quality:u32)->vec3f {
     if !wilderness() || Controls[6].w<=0. {return vec3f(0.);}
-    let scale=array<f32,4>(.613,2.97,2.818,3.339);
+    let scale=array<f32,5>(.843,2.437,2.173,2.493,1.859);
     var sum=vec3f(0.);
-    for(var i=0u;i<4u;i++){
+    for(var i=0u;i<5u;i++){
         let a=light_opening(i);
         let delta=a.origin-p;
         let r=length(delta);
