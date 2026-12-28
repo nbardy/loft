@@ -42,6 +42,8 @@ fn ring_settings()->vec2f{return {{BANDS}}();}
 {{SETTLE}}
 @group(1) @binding(6) var<storage,read> LateBed:array<vec2f>;
 {{AFTER}}
+@group(1) @binding(7) var<storage,read> Breach:array<vec4f>;
+{{COVER_SAMPLE}}
 {{SCARP}}
 {{PLANT}}
 {{FANGS}}
@@ -111,6 +113,31 @@ fn broken_bank(p:vec2f,change:f32,reach:f32)->f32 {
     return extent*support*(lift*select(1.-.52*cut,1.,land)-sag);
 }
 
+// The signed east and south velocities live half a cell ahead of the
+// stored column centre along their respective axes.
+fn cover_velocity(p:vec2f,t:f32)->vec2f {
+    return vec2f(cover_sample(p-vec2f(.36,0.),t).y,cover_sample(p-vec2f(0.,.36),t).z);
+}
+// Recover the horizontal address of the cover before the collapse.
+// Fixed 24 Hz knots cluster around emergence. A partial interval grows
+// from its left endpoint so completed intervals never slide on a seek.
+fn cover_origin(ground:vec2f,sec:f32)->vec2f {
+    if any(abs(ground-vec2f(-27.,0.))>=vec2f(23.4,17.64)) {return ground;}
+    let knots=array<u32,10>(108u,84u,72u,63u,57u,51u,45u,39u,30u,0u);
+    var p=ground;
+    var t=min(sec,6.);
+    var v=cover_velocity(ground,t);
+    for(var i=0u;i<10u;i++){
+        let start=f32(knots[i])/24.;
+        if start>=t {continue;}
+        let dt=t-start;
+        v=cover_velocity(p-.5*dt*v,t-.5*dt);
+        p-=dt*v;
+        t=start;
+    }
+    return p;
+}
+
 @compute @workgroup_size(64) fn sculpt(@builtin(global_invocation_id) id:vec3u) {
     let i=id.x;
     let pose=fitted_pose(0u,muscle_time());
@@ -121,7 +148,20 @@ fn broken_bank(p:vec2f,change:f32,reach:f32)->f32 {
         let j=i-150721u;
         let grid=vec2f(f32(j%257u)-128.,f32(j/257u)-96.);
         let country={{COUNTRY}}();
-        let ground=desert_position(grid,country);
+        var ground=desert_position(grid,country);
+        if {{DUST_CONTROLS}}().z>0. && leaping() && stage_settings().x>6.5 {
+            // Hit every mobile column centre and both ghost rows.
+            // Otherwise the original nonuniform knots can shave 0.68 m
+            // from a hollow. Keep x and z separable for triangle_height.
+            let u=grid+vec2f(40.,0.);
+            let stride=abs(u);
+            let end=vec2f(43.,49.);
+            let q=.36*(stride+max(vec2f(0.),stride-vec2f(21.,49.)));
+            let knot=vec2f(-27.,0.)+sign(u)*q;
+            let outside=smoothstep(end,end+vec2f(33.,36.),stride);
+            ground=mix(ground,mix(knot,ground,outside),{{DUST_CONTROLS}}().z);
+        }
+        var origin=ground;
         var change=displacement(ground,event_time())+overburden(ground);
         var plane=sand_base(ground);
         if leaping() {
@@ -169,7 +209,18 @@ fn broken_bank(p:vec2f,change:f32,reach:f32)->f32 {
                     if fracture>0. {
                         plane=mix(plane,datum+broken_bank(ground,change.x,reach),fracture);
                     }
-                    change.x=4.*tanh(change.x/4.);
+                    let cover={{DUST_CONTROLS}}().z;
+                    let legacy=4.*tanh(change.x/4.);
+                    if cover>0. && ground.x<0. {
+                        // The loose layer and SandPatch both move the same
+                        // triangles seen by the camera and the shadow pass.
+                        // Only the old bank used the capped display height.
+                        let here=cover_sample(ground,event_time()).x;
+                        let past=cover_sample(ground,event_time()-1./12.).x;
+                        origin=cover_origin(ground,event_time());
+                        plane=mix(plane,datum,cover);
+                        change=vec2f(mix(legacy,change.x,cover)+here,change.y+here-past);
+                    }else{change.x=legacy;}
                 }else{
                     plane+=1.15*smoothstep(-22.,-13.,m)*(1.-smoothstep(-13.,-3.,m))*exp(-.012*r*r);
                     change.x=2.2*tanh(change.x/2.2);
@@ -189,7 +240,7 @@ fn broken_bank(p:vec2f,change:f32,reach:f32)->f32 {
             }
         }
         let y=scenic_height(ground,plane,country)+change.x;
-        Shell[i]=Node(vec4f(ground.x,y,ground.y,3),vec4f(ground,change));
+        Shell[i]=Node(vec4f(ground.x,y,ground.y,3),vec4f(origin,change));
     } else {
         Shell[i]=intake(i-200322u);
     }

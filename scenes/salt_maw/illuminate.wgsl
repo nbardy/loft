@@ -65,7 +65,10 @@ fn filtered_density(i:vec3i,layer:u32)->vec3f {
     let box=cloud_box(layer);
     let p=box.xyz+box.w*(vec3f(i)+.5);
     let uptake=select(smoothstep(6.84,7.34,t),0.,diving() || layer==0u);
-    let opacity=ctrl.y/(box.w*box.w*box.w)*mix(1.,{{FEEDING}}().w,uptake);
+    // Confined grains cast no airborne shadow. The free fraction
+    // applies to direct extinction and the entire path to the sun.
+    let escaped=mix(1.,.021+.979*AirFrame[14].z,AirFrame[13].z);
+    let opacity=escaped*ctrl.y/(box.w*box.w*box.w)*mix(1.,{{FEEDING}}().w,uptake);
     let counts=filtered_density(i,layer);
     let sigma=opacity*max(0.,counts.x-counts.y);
     let l=key();

@@ -12,6 +12,8 @@ fn stop_settings()->vec4f {return {{STOPS}}();}
 {{SUNLIGHT}}
 {{BED}}
 {{NOISE}}
+@group(1) @binding(5) var<storage,read> Breach:array<vec4f>;
+{{COVER_SAMPLE}}
 
 // Pull back the coarse flow to the finer optical columns. Interpolate
 // momentum, not velocity, so an empty neighbour cannot steer a front.
@@ -59,7 +61,7 @@ fn toe(xz:vec2f,ground:f32,vent:vec4f)->vec2f {
 @compute @workgroup_size(64) fn contact_bank(@builtin(global_invocation_id) id:vec3u){
     let i=id.x;
     let box=AirFrame[2];
-    if box.w<=0. || AirFrame[11].y<=0. {return;}
+    if box.w<=0. || (AirFrame[11].y<=0. && AirFrame[13].z<=0.) {return;}
     let xz=box.xz+box.w*(vec2f(f32(i%160u),f32(i/160u))-79.5);
     let h=triangle_height(xz);
     let a=toe(xz,h,AirFrame[8]);
@@ -77,6 +79,25 @@ fn toe(xz:vec2f,ground:f32,vent:vec4f)->vec2f {
         // A finite mixing depth bounds the obscuration at the opening.
         let load=1.-exp(-5.8*parcel.x);
         let depth=.98+1.86*sqrt(load)+.093*min(10.,length(v));
-        BankRoll[25600u+i]=vec4f(load,depth,v);
+        var sheet=vec4f(load,depth,v);
+        if AirFrame[13].z>0. && xz.x<0. {
+            let t=frame.eye.w;
+            let now=cover_sample(xz,t);
+            let earlier=cover_sample(xz,t-1./12.);
+            let rate=12.*(now.x-earlier.x);
+            let motion=length(now.yz);
+            let falling=smoothstep(.09,3.6,-rate+.61*motion);
+            // Saltation follows the sliding layer, then the fast ejecta
+            // take over as the opening clears the face.
+            let released=AirFrame[14].z;
+            let splash=load*mix(.025,1.,released);
+            let sliding=.36*falling*(1.-splash);
+            let total=splash+sliding;
+            let dust=vec4f(total,mix(.62+.52*falling,depth,released),
+                (splash*v+sliding*now.yz)/max(.0001,total));
+            sheet=mix(sheet,dust,AirFrame[13].z);
+            BankRoll[i].z*=mix(1.,released,AirFrame[13].z);
+        }
+        BankRoll[25600u+i]=sheet;
     }
 }

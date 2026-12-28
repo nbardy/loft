@@ -10,7 +10,8 @@
     let powder=select(0.,1.,{{POWDER}}().x>0.);
     // Only the grains attached to the skin launch from planted positions.
     let stop=select(0.,{{SOFTNESS}}(),{{CAPTURE}}().y>0.);
-    var same=FlightStamp[9].y==playing && all(FlightStamp[9].zw==marks) && all(FlightStamp[10]=={{STRUCTURE}}())
+    let cover={{DUST_CONTROLS}}().z;
+    var same=FlightStamp[45].x==cover && FlightStamp[9].y==playing && all(FlightStamp[9].zw==marks) && all(FlightStamp[10]=={{STRUCTURE}}())
         && all(FlightStamp[11]=={{DIVE}}()) && all(FlightStamp[12]==vec4f({{PUSH}}(),{{WEAR}}(),{{DENTITION}}().x,{{CONTACT}}()))
         && all(FlightStamp[13]=={{CONTOUR}}()) && all(FlightStamp[14]=={{FLEX}}())
         && all(FlightStamp[15]=={{HOOD}}()) && all(FlightStamp[16]=={{REPLACEMENT}}())
@@ -70,4 +71,5 @@
     FlightStamp[43]=Rigging[10];
     FlightStamp[42]={{SPILL}}();
     FlightStamp[44]={{LAUNCH_CONTROLS}}();
+    FlightStamp[45]=vec4f(cover,0.,0.,0.);
 }

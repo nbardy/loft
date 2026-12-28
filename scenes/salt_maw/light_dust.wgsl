@@ -5,6 +5,8 @@
 fn stop_settings()->vec4f {return {{STOPS}}();}
 {{SUN}}
 {{SUNLIGHT}}
+{{NOISE}}
+{{UPPER}}
 @group(1) @binding(3) var<storage,read_write> SunDust:array<vec2u>;
 @group(1) @binding(4) var<storage,read> BankRoll:array<vec4f>;
 @group(1) @binding(5) var<storage,read_write> BedLight:array<f32>;
@@ -19,7 +21,10 @@ fn sand_light(i:u32,box:vec4f) {
     let corner=box.xyz-box.w*vec3f(80,0,80);
     let scale=AirFrame[11].x;
     var power=bank.y;
-    if power>0. {power*=through_dust((surface-corner)/box.w,key(),scale*box.w);}
+    if power>0. {
+        power*=through_dust((surface-corner)/box.w,key(),scale*box.w);
+        if AirFrame[13].w>0. {power*=mix(1.,high_beam(surface),AirFrame[13].w);}
+    }
     let fold=fold_motion();
     // A diffuse sky floor remains under a shadowed shaft. Its source
     // is deliberately weaker than the ochre return from a sunlit slope.
@@ -58,7 +63,17 @@ fn encode(v:vec2f)->u32 {return pack2x16unorm(.25*sqrt(max(v,vec2f(0))));}
         if visibility>0. {direct=visibility*through_dust(origin,key(),scale);}
         var above=.5*d;
         for(var m=j+25600u;m<3276800u;m+=25600u){above+=FineDust[m];}
-        SunDust[j]=vec2u(bitcast<u32>(d),pack2x16unorm(vec2f(direct,exp(-scale*above))));
+        var sky=exp(-scale*above);
+        let transport=AirFrame[13].w;
+        if transport>0. {
+            if direct>0. {direct*=mix(1.,high_beam(world),transport);}
+            // A tilted path sees more dust than the zenith. Integrate
+            // exp(-tau/mu) over the upper hemisphere with two Gauss nodes
+            // in cos(theta), treating the column as locally stratified.
+            let paths=exp(-scale*above*vec2f(1.2679492,4.732051));
+            sky=mix(sky,.5*(paths.x+paths.y),transport);
+        }
+        SunDust[j]=vec2u(bitcast<u32>(d),pack2x16unorm(vec2f(direct,sky)));
         return;
     }
     if d<.000001 {

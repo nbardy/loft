@@ -88,6 +88,7 @@ fn clod_quad(i:u32,mote:Mote,corner:vec2f,c:Camera)->Grain {
     var segment=0u;
     let runner=particle>=1425408u;
     let flake=(particle>=811008u && particle<933888u) || runner;
+    let rill=flake && !runner && frame.eye.w<6.375 && {{DUST_CONTROLS}}().z>0. && {{CURRENT}}().w>0.;
     if runner {
         i=344064u+particle-1425408u;
     }else if particle>=933888u {
@@ -98,7 +99,7 @@ fn clod_quad(i:u32,mote:Mote,corner:vec2f,c:Camera)->Grain {
         segment=1u+lane/5u;
         if (sub>0u && optics.y<=0.) || Turns[i+49152u*(segment-1u)].w<=0. {return hidden();}
     } else if flake {
-        if {{CAPTURE}}().y<=0. {return hidden();}
+        if !rill && {{CAPTURE}}().y<=0. {return hidden();}
         // The camera addresses parent grains only. Skip the four
         // optical fragments between the two physical populations.
         i=221184u+(particle-811008u);
@@ -179,7 +180,8 @@ fn clod_quad(i:u32,mote:Mote,corner:vec2f,c:Camera)->Grain {
         if lanes {area=.0037;}
     }
     var span=vec3f(-1.);
-    let finite_exposure=optics.x>0. && (i<147456u || flake);
+    // A rill spans a release interval even with a closed shutter.
+    let finite_exposure=rill || (optics.x>0. && (i<147456u || flake));
     if finite_exposure {
         let px=depth/(c.focal*f32(frame.size.y));
         let loose=st.x>6.5 && i<147456u;
@@ -258,7 +260,11 @@ fn clod_quad(i:u32,mote:Mote,corner:vec2f,c:Camera)->Grain {
     let pixel=.45*depth/(c.focal*f32(frame.size.y));
     // A parcel covers many grains. Broaden its kernel before computing
     // peak opacity so its integrated projected area stays unchanged.
-    if {{AIR_MODE}}()>.5 && leaping() {
+    if rill {
+        // Resolve a narrow strand near the eye. Its full column
+        // integral is fixed even where the plume shrinks below a pixel.
+        radius=sqrt(radius*radius+2.55*pixel*pixel+.00019+.28*mote.p.w);
+    }else if {{AIR_MODE}}()>.5 && leaping() {
         radius=sqrt(radius*radius+4.*pixel*pixel+.0036);
     }
     // Project the secant through the perspective divide as well. A
@@ -280,7 +286,12 @@ fn clod_quad(i:u32,mote:Mote,corner:vec2f,c:Camera)->Grain {
     }
     let pos=project(p+local.x*c.right+local.y*c.up);
     let overcast=high_beam(p);
-    let light=sunlight(p)*mix(1.,light_at(p).z,weight)*floor_transmittance(p)*overcast;
+    var sun=sunlight(p);
+    if rill {
+        // Average over the strand before a moving tooth cuts the light.
+        sun=.5*sun+.25*(sunlight(p-.36*delta)+sunlight(p+.36*delta));
+    }
+    let light=sun*mix(1.,light_at(p).z,weight)*floor_transmittance(p)*overcast;
     let current=select(0.,1.,!diving() && {{CURRENT}}().x>.5 && i>=98304u && i<147456u);
     let gleam=current*plume().z*(.21+.67*pow(saturate(.5-.5*dot(c.back,key())),6.))*pow(saturate(pale-.18),3.)*overcast;
     let dose=vec4f(pale*(1.-light),pale*light+gleam,length(relative)*.01,1.)*tau;

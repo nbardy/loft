@@ -158,7 +158,98 @@ fn ground_shadow(p:vec3f,n:vec3f)->f32 {
     }
     return mix(covered/24.,1.,smoothstep(.77,.99,extent));
 }
-fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
+// Filter the signed variation so the average colour survives a pullback.
+// Allow for the bend of each channel in its nominal frequency per metre.
+fn sand_band(q:vec3f,frequency:f32,fp:f32)->f32 {
+    let keep=1.-smoothstep(.24,.5,frequency*fp);
+    if keep<=0. {return 0.;}
+    return keep*(grain3(q)-.5);
+}
+// xy are derivatives per material metre, z is signed height. Carry
+// the pixel footprint through the same bend that shapes the ridges.
+fn sand_relief(q:vec2f,grad:mat2x2f,du:mat2x2f,seed:u32)->vec3f {
+    let pixel=transpose(grad)*du;
+    let keep=1.-smoothstep(.23,.5,max(length(pixel[0]),length(pixel[1])));
+    if keep<=0. {return vec3f(0.);}
+    let a=tissue_field(q/16384.,vec2i(16384),seed);
+    return keep*vec3f(grad*a.xy,a.z);
+}
+fn slip_face_colour(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,uv:vec4f,
+                    along:vec3f,dp:mat2x3f,du:mat2x2f,dome:vec4f)->vec3f {
+    let change=uv.zw;
+    let home=uv.xy;
+    let x=vec2f(.986,.167);
+    let z=vec2f(-.167,.986);
+    let down=vec3f(x,dot(home,x));
+    let across=vec3f(z,dot(home,z));
+    let drift=sand_relief(vec2f(.091*down.z,.137*across.z),mat2x2f(.091*x,.137*z),du,1975u);
+    let broad=sand_relief(.21*home,mat2x2f(.21,0.,0.,.21),du,1961u);
+    let channel=across+.97*drift+.41*broad;
+    let rill=sand_relief(vec2f(.34*down.z,1.07*channel.z),mat2x2f(.34*x,1.07*channel.xy),du,476u);
+    let line=channel+.115*rill;
+    let trickle=sand_relief(vec2f(1.02*down.z,3.42*line.z),mat2x2f(1.02*x,3.42*line.xy),du,1703u);
+    let fine=line+.042*trickle;
+    let threads=sand_relief(vec2f(2.76*down.z,7.2*fine.z),mat2x2f(2.76*x,7.2*fine.xy),du,2145u);
+
+    // Short banks of crosswind relief break up the long channels. At
+    // collapse the loose rim rolls in arcs carried by the sliding cover.
+    let wind=down+.29*across+1.41*broad+.56*drift+.16*rill;
+    let rib=sand_relief(vec2f(2.36*wind.z,.71*line.z),mat2x2f(2.36*wind.xy,.71*line.xy),du,393u);
+    let d=home-vec2f(-27.,0.);
+    let radius=sqrt(dot(d,d)+.49);
+    let arc=vec3f(d/radius,radius)+.86*broad+.54*drift+.23*rill;
+    let ridge=sand_relief(vec2f(1.82*arc.z,.37*line.z),mat2x2f(1.82*arc.xy,.37*line.xy),du,2227u);
+    let lip=arc+.14*ridge;
+    let curl=sand_relief(vec2f(4.2*lip.z,1.12*wind.z),mat2x2f(4.2*lip.xy,1.12*wind.xy),du,1491u);
+    let grains=mat2x2f(8.74,5.61,-5.61,8.74);
+    let grit=sand_relief(transpose(grains)*home,grains,du,4177u);
+
+    // Only a cut reveals the buried beds. At 24 fps the face moves
+    // half a 12 Hz height increment between exposures.
+    let cut=smoothstep(.035,1.12,-change.x);
+    let falling=smoothstep(.009,.136,-change.y);
+    let slip=smoothstep(.006,.26,distance(home,p.xz));
+    let disturbed=max(slip,smoothstep(.013,.23,abs(change.x)));
+    let roll=max(falling,disturbed);
+    let front=max(falling,.44*slip)*(.38+.61*smoothstep(-.36,.37,rill.z+.58*trickle.z+.27*threads.z));
+    let layer=p.y+.12*p.x+.053*p.z+.75*sand_band(vec3f(p.xz*.16,3.1),.16,fp);
+    let span=max(fp,.5*abs(change.y));
+    let bed=sand_band(vec3f(.213*p.x,1.24*layer,.13*p.z),1.76,span);
+    let seam=sand_band(vec3f(.52*p.z,3.38*layer+.76*bed,.37*p.x),6.94,span);
+    let clay=vec3f(.461,.192,.075)*(.99+.46*bed+.23*seam);
+    let base=mix(vec3f(.64,.32,.13),clay,cut);
+    let loose=mix(base,vec3f(.83,.49,.221),front*(1.-.43*cut));
+    // Long rills form in a sliding layer. Wind across the undisturbed
+    // crest has much shorter corrugations and a softer glint.
+    let ribs=mix(.012*rib,.024*ridge+.01*curl,roll);
+    let relief=ribs+(.13+.85*roll)*(.021*rill+.011*trickle+.005*threads)+.004*grit;
+    let sand=loose*(.812+.105*broad.z+.081*drift.z+1.57*relief.z+(.009+.035*roll)*threads.z+.096*grit.z);
+    // Map the transported height gradient back onto the current slope.
+    // Using the undeformed gradient here makes highlights slide uphill.
+    let pull=rest_differential(n,along,dp,du);
+    let tilt=transpose(pull)*relief.xy;
+    let tangent=normalize(along-n*dot(n,along));
+    let normal=normalize(n-tangent*tilt.x-cross(tangent,n)*tilt.y);
+    let forward=pow(1.-saturate(dot(v,n)),4.);
+    let sky=vec3f(.39,.245,.16)*(.8+.2*normal.y)+vec3f(.072,.032,.01)*(.75+.4*broad.z);
+    let slope=.75+.25*dot(n,normalize(vec3f(.48,.8,.4)));
+    let direct=vec3f(2.85,2.29,1.52)*max(0.,dot(normal,key()))*light;
+    // The jaw blocks the sky over the exposed bed. Use the same
+    // hemispherical visibility and returned light as the outer wall.
+    // A fixed ambient term leaves a lit plane deep in the mouth.
+    let diffuse=sky*(.055+.945*dome.w)+dome.rgb;
+    let rim=vec3f(.263,.118,.049)*forward*(.24*dome.w+.76*light)*(.92+.28*drift.z+.23*front);
+    return sand*(diffuse+direct)*slope+rim;
+}
+fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,uv:vec4f,
+          along:vec3f,dp:mat2x3f,du:mat2x2f,dome:vec4f)->vec3f {
+    let amount={{DUST_CONTROLS}}().z;
+    var fresh=vec3f(0.);
+    if amount>0. {
+        fresh=slip_face_colour(p,n,v,light,fp,uv,along,dp,du,dome);
+        if amount>=1. {return fresh;}
+    }
+    let change=uv.zw;
     let l=key();
     let ripples=.5+.5*sin(19.*p.z+3.8*p.x+8.*grain3(.42*p)+1.5*grain3(1.07*p));
     let bank=.5+.5*grain3(p*.2);
@@ -179,7 +270,9 @@ fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,change:vec2f)->vec3f {
     let key_light=vec3f(2.85,2.29,1.52)*max(0.,dot(n,l))*light;
     let dust=vec3f(.39,.245,.16)*(.8+.2*n.y)+vec3f(.072,.032,.01)*bank+vec3f(.09,.065,.032)*forward;
     let slope=.75+.25*dot(n,normalize(vec3f(.48,.8,.4)));
-    return sand*(dust+key_light)*shade*slope;
+    let original=sand*(dust+key_light)*shade*slope;
+    if amount<=0. {return original;}
+    return mix(original,fresh,amount);
 }
 fn bright_seam(x:f32,w:f32,p:f32)->f32 {
     let width=sqrt(w*w+p*p/6.);
@@ -307,6 +400,7 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
     let outward=normalize(f.normal);
     let n=select(outward,faceForward(outward,-view,outward),f.pos.w>3.5);
     let dp=mat2x3f(dpdx(p),dpdy(p));
+    let cover_dp=mat2x2f(dpdx(f.uv.xy),dpdy(f.uv.xy));
     let fp=max(length(dp[0]),length(dp[1]));
     let dh=fwidth(f.uv.z);
     let drow=fwidth(f.row);
@@ -412,7 +506,10 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
         }
         let fraction=saturate(lit.ground.w/max(.012,lit.body.w));
         let sun=mix(ground_shadow(p,n)*attenuation,fraction,tracing.x);
-        let ground=desert(p,n,view,sun,fp,f.uv.zw);
+        let indirect=(lit.ground.rgb+lit.body.rgb)*saturate(tracing.w)
+            +lit.second.rgb*saturate(tracing.w-1.);
+        let dome=mix(vec4f(0.,0.,0.,1.),vec4f(.72*indirect,saturate(lit.sky.w)),tracing.x);
+        let ground=desert(p,n,view,sun,fp,f.uv,f.tangent,dp,cover_dp,dome);
         return vec4f(runner_marks(p,fp,dunes(p,n,view,dp,ground,sun,f.uv.zw)),1);
     }
     let vis=visibility(p,n)*attenuation;
@@ -679,10 +776,42 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
     var mat=skin;
     var binder=vec3f(0.);
     var particles=vec3f(0.);
-    if f.grit.x>0. {
-        let dose=f.grit.x*(.65+.42*wax);
-        if f.grit.y+f.grit.z>0. {
-            let wet=f.grit.y/(f.grit.y+f.grit.z);
+    var dose=f.grit.x*(.65+.42*wax);
+    var dry_load=f.grit.z;
+    let rim_load={{DUST_CONTROLS}}().z*lip*smoothstep(390.,400.,f.row)*(1.-smoothstep(411.,416.,f.row));
+    if rim_load>0. && f.start==0u {
+        // The bed film ends at row 400. The roll turns back at 408, so
+        // its crown minus the midpoint of both ends recovers the local
+        // direction of advance even where the cleft bends sharply.
+        let x=clamp(f.local.x,0.,240.);
+        let col=min(u32(x),239u);
+        let u=x-f32(col);
+        let i=400u*241u+col;
+        let j=408u*241u+col;
+        let k=416u*241u+col;
+        let outer=mix(Shell[i].pos.xyz,Shell[i+1u].pos.xyz,u);
+        let tip=mix(Shell[j].pos.xyz,Shell[j+1u].pos.xyz,u);
+        let lining=mix(Shell[k].pos.xyz,Shell[k+1u].pos.xyz,u);
+        let axis=tip-.5*(outer+lining);
+        let advance=axis*inverseSqrt(max(1.e-8,dot(axis,axis)));
+        let rising=smoothstep(.07,.38,advance.y);
+        let lift=max(0.,p.y-triangle_height(p.xz));
+        if rising>0. && lift<13. {
+            // At steady ascent the slip under gravity grows with lift².
+            // Upper ledges hold longer. Wear stays on the rest chart.
+            let up=smoothstep(-.48,.74,n.y);
+            let leading=smoothstep(-.24,.81,dot(n,advance));
+            let scuff=tissue_field(chart/49.152,vec2i(46,23),seed+2027u).z*(1.-smoothstep(.16,.6,foot));
+            let fall=lift/((4.25+3.25*up)*(1.+.42*scuff));
+            let held=exp(-fall*fall)*(1.-smoothstep(8.,13.,lift));
+            let sand=rim_load*rising*(.46+.2*leading+.17*up)*held;
+            dose+=sand;
+            dry_load+=sand;
+        }
+    }
+    if dose>0. {
+        if f.grit.y+dry_load>0. {
+            let wet=f.grit.y/(f.grit.y+dry_load);
             let clinging=continuum_silt(skin,chart,foot,n,f.tangent,inv,dose,wet,seed);
             coating=clinging.light.x;
             binder=clinging.light;

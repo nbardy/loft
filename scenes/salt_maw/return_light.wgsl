@@ -20,7 +20,9 @@ fn diffuse_return(@builtin(global_invocation_id) id:vec3u) {
     let cell=vec3i(i32(j%160u),i32(j/25600u),i32((j/160u)%160u));
     let scale=AirFrame[11].x*AirFrame[2].w;
     let pearl=AirFrame[13].y;
+    let transport=AirFrame[13].w;
     var fill=vec2f(0.);
+    var horizon=0.;
     var exchange=vec2f(0.);
     // Antipodal directions. Exponentially longer segments in the diffuse
     // tail. A half step at the receiver covers the first half cell.
@@ -61,16 +63,26 @@ fn diffuse_return(@builtin(global_invocation_id) id:vec3u) {
             let rho=bitcast<f32>(entry.x);
             let light=unpack2x16unorm(entry.y);
             if m==0u && pearl>0. {
-                // Filter the incident light over one cell. Across each open
-                // face the two cells trade equal and opposite premultiplied
-                // radiance. Empty space can neither donate nor receive it.
-                exchange+=min(density,rho)*(light-local);
+                // Trade equal and opposite premultiplied radiance. Scale
+                // the exchange by the ratio of the two visibilities so a
+                // fully blocked cell receives no direct beam from a lit one.
+                var flux=min(density,rho)*(light-local);
+                if transport>0. {
+                    let ratio=min(light,local)/max(vec2f(1.e-5),max(light,local));
+                    flux*=mix(vec2f(1.),ratio,transport);
+                }
+                exchange+=flux;
             }
             let f=1.-exp(-rho*scale*f32(span));
             fill+=tr*f*light;
             tr*=1.-f;
             start+=span;
         }
+        // Four side paths already measure transmittance to the edge
+        // of the local cloud. A backlit roll can block the zenith and
+        // still see open sky underneath. Use the same paths for both
+        // the scattered light and the unscattered environment.
+        if axis.y==0 {horizon+=.25*tr;}
     }
     let second=(1.-tr0)*local+fill/6.;
     var bounce=second.x;
@@ -84,12 +96,21 @@ fn diffuse_return(@builtin(global_invocation_id) id:vec3u) {
     }
     var incident=local;
     if pearl>0. {
-        // Six faces at 1/12 leave at least half the local signal. In
-        // uniform dust this cancels a three-axis checkerboard exactly.
+        // Six faces at 1/12 leave at least half the local signal.
         incident+=exchange*(pearl/(12.*density));
         // The measured zenith source can scatter again into the lee.
         // Use a grey effective scattering albedo for this second leg.
         incident.y+=pearl*.56*second.y;
+    }
+    if transport>0. {
+        // The low 30 degrees occupy half the upper hemisphere.
+        // At the foot the terrain closes this band. At altitude the
+        // ground opposite an open path supplies warm indirect light.
+        var aperture=1.;
+        if AirFrame[11].w>0. {aperture=smoothstep(.4,7.,p.y-bank.x);}
+        let side=.5*transport*aperture;
+        incident.y+=side*(horizon-local.y);
+        bounce+=side*horizon*.137;
     }
     HazeField[i]=vec2u(encode_return(density*vec2f(1.,incident.x)),
                        encode_return(density*vec2f(incident.y,bounce)));

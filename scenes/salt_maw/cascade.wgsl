@@ -6,6 +6,10 @@ struct Ejection { start:vec4f, velocity:vec4f, record:vec4f }
 @group(1) @binding(3) var<storage,read> Flakes:array<Ejection>;
 @group(1) @binding(4) var<storage,read> SandHistory:array<vec2f>;
 @group(1) @binding(5) var<storage,read> Rain:array<vec4f>;
+@group(1) @binding(6) var<storage,read> Breach:array<vec4f>;
+@group(1) @binding(7) var<storage,read> SandPatch:array<vec2f>;
+@group(1) @binding(8) var<storage,read> Aperture:array<vec4f>;
+@group(1) @binding(9) var<storage,read> IntakeIndex:array<u32>;
 fn plume()->vec4f {return {{PLUME}}();}
 fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
 {{GRID}}
@@ -13,6 +17,10 @@ fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
 {{DEPOSIT}}
 {{SAMPLE}}
 {{DRAG}}
+{{SCARP}}
+{{PATCH}}
+{{COVER_SAMPLE}}
+{{RILLS}}
 fn add_cloud(cell:u32,units:u32){
     // All of this thin layer is explicit at the camera. Keep the full
     // volume on the sun path and remove it once on the eye path.
@@ -24,6 +32,12 @@ fn add_cloud(cell:u32,units:u32){
     let i=id.x;
     CrumbMotes[i]=Mote(vec4f(0),vec4f(0));
     let t=min(frame.eye.w,53.);
+    // The 122880 flake slots are idle until 7.25 s. The cover record
+    // ends at 6 s and its last free grains settle within nine ticks.
+    if t>0. && t<6.375 && {{DUST_CONTROLS}}().z>0. && {{ROOF}}()>0. && {{CURRENT}}().w>0. {
+        intake_trail(i,t);
+        return;
+    }
     if t<=7.25 || {{LAYER}}().y<=0. || {{STAGE}}().y<=0. {return;}
     let f=Flakes[i];
     let age=t-f.start.w;

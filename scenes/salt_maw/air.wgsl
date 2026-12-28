@@ -325,24 +325,39 @@ fn impression(uv:vec2f,t:f32)->vec4f {
         let dust_key={{DUST_KEY}}();
         let settings=layer_settings();
         let have_low=settings.x>0.;
+        let transport=select(0.,{{DUST_CONTROLS}}().w,{{AIR_MODE}}()>.5);
+        let active_event=st.x>.5 && t>.94 && t<spray_end({{INTAKE}}().x)+.5;
+        let flow={{FLOW}}();
+        let box=fine_box();
+        let wrap=active_event && flow.x>=.5 && flow.y>0. && (t<6.68 || diving());
+        let fold=fold_motion();
+        let fit=transport>0. && wrap && box.w>0.;
         var begin=max(0.,dot(c.aim-eye,ray)-60.);
         var end=min(distance_m,begin+120.);
-        if have_low {
-            // Intersect the union of the bed and the taller launch plume.
+        var bottom=select(-8.,-9.,have_low);
+        var top=select(55.,87.,dust_key>0.);
+        if have_low || fit {
+            var lower=LOW_MIN;
+            var upper=vec3f(90,select(56.,88.,dust_key>0.),94);
+            if fit {
+                // The receiving vent moves beyond the low grid. Enclose the
+                // folded support used for solar rays, including grazing views.
+                let pad=vec3f(2.85*fold.w);
+                lower=min(lower,box.xyz-box.w*vec3f(80,0,80)-pad);
+                upper=max(upper,box.xyz+box.w*vec3f(80,128,80)+pad);
+                bottom=lower.y;
+                top=upper.y;
+            }
             let inv=1./select(ray,vec3f(1.e-9),abs(ray)<vec3f(1.e-9));
-            let a=(LOW_MIN-eye)*inv;
-            let b=(vec3f(90,select(56.,88.,dust_key>0.),94)-eye)*inv;
+            let a=(lower-eye)*inv;
+            let b=(upper-eye)*inv;
             let lo=min(a,b);
             let hi=max(a,b);
             begin=max(0.,max(lo.x,max(lo.y,lo.z)));
             end=min(distance_m,min(hi.x,min(hi.y,hi.z)));
         }
-        let active_event=st.x>.5 && t>.94 && t<spray_end({{INTAKE}}().x)+.5;
         let shedding={{CAPTURE}}().y>0. && !diving() && st.x>.5 && frame.eye.w>10.9;
         let has_grains=clouds.x>0. && (shedding || (active_event && t<spray_end({{INTAKE}}().x)));
-        let flow={{FLOW}}();
-        let box=fine_box();
-        let wrap=active_event && flow.x>=.5 && flow.y>0. && (t<6.68 || diving());
         let local=!diving() && has_grains && t>=7.03 && t<=select(10.84,12.44,{{INTAKE}}().x>0.);
         var steps=select(select(40u,72u,has_grains),116u,local);
         if have_low && !local {
@@ -351,7 +366,6 @@ fn impression(uv:vec2f,t:f32)->vec4f {
         let fray={{FRAY}}();
         if wrap {steps=max(steps,min(328u,u32(ceil(max(0.,end-begin)/mix(.86,.57,fray)))));}
         if wrap && dust_key>0. {steps=max(steps,min(480u,u32(ceil(max(0.,end-begin)/.41))));}
-        let fold=fold_motion();
         if wrap && fold.w>0. {steps=max(steps,min(820u,u32(ceil(max(0.,end-begin)/.255))));}
         let wide=max(0.,end-begin)/f32(steps);
         let centre=dot(vec3f(-31.5,6.11,1.1)-eye,ray);
@@ -391,6 +405,16 @@ fn impression(uv:vec2f,t:f32)->vec4f {
                 dust_sky=mix(dust_sky,vec3f(.354,.188,.226),pearl);
                 dust_return=mix(dust_return,sunlight*vec3f(.58,.43,.34),pearl);
             }
+            if transport>0. {
+                // Broaden the pale lobe while preserving its angular integral.
+                // The sky stays cooler than sunlight filtered through ochre.
+                let isotropic=.62+.24*pearl;
+                let angular=isotropic+4.*(1.-isotropic)*shaft;
+                let sand=mix(albedo,vec3f(1.,.99,.85),pearl);
+                dust_sun=mix(dust_sun,sunlight*sand*angular,transport);
+                dust_sky=mix(dust_sky,vec3f(.236,.176,.228),transport);
+                dust_return=mix(dust_return,sunlight*vec3f(.46,.318,.19),transport);
+            }
         }
         var integrated=vec3f(0);
         let position=select(.5+.73*grain,fract(.5+grain+.618033989*(taps.x-1.)),have_low);
@@ -411,7 +435,7 @@ fn impression(uv:vec2f,t:f32)->vec4f {
             }
             if step_m<=0. {continue;}
             let loc=eye+ray*(start+position*step_m);
-            if loc.y>select(55.,87.,dust_key>0.) || loc.y<select(-8.,-9.,have_low) {continue;}
+            if loc.y>top || loc.y<bottom {continue;}
             var haze=vec2f(0);
             if loc.y<24. {
                 if !have_low {

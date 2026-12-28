@@ -83,6 +83,11 @@ def audit(folder, plan_file):
             raw=buffer(port,"BedLight",t=second,live=plan["live"])
             light=np.frombuffer(raw,dtype="<f4").reshape(16,25600)
             checks[f'beam_{second}']=light.min()>=0 and light[0].max()>.038 and np.all(np.diff(light,axis=0)<=1.e-6) and (light[0]-light[-1]).max()>.001
+        if plan["live"].get("drawdown", 0) > 0:
+            from check_drawdown import measure
+            draw, verified = measure(port, plan["live"], folder)
+            result.update(draw)
+            checks.update(verified)
         checks={k:bool(v) for k,v in checks.items()}
         report=dict(results=result,checks=checks)
         (folder/"verification.json").write_text(json.dumps(report,indent=2,allow_nan=False)+"\n")

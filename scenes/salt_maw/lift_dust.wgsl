@@ -2,6 +2,8 @@
 //@import "collar.wgsl" as ring
 //@import "shear_pair.wgsl" as warp
 @group(1) @binding(4) var<storage,read> BankRoll:array<vec4f>;
+@group(1) @binding(5) var<storage,read> AirFeed:array<vec4f>;
+@group(1) @binding(6) var<storage,read> Spindrift:array<u32>;
 //@import "turbulence.wgsl" as cloud
 @group(1) @binding(0) var<storage,read_write> FineDust:array<f32>;
 @group(1) @binding(1) var<storage,read> AirFrame:array<vec4f>;
@@ -132,12 +134,93 @@ fn bank_sheet(p:vec3f,vent:vec4f,receiver:bool,flow:vec4f)->f32 {
     let local=vec3f(radial*(r+.64*bend-.16*n.x),z-.47*sin(roll)*offset.x);
     let d=cloud::fog(local,.84*age*flow.z+phase,vec4f(flow.x,1.,flow.z,flow.w),AirFrame[3].w,AirFrame[4]);
     let mist=select(1.,.34,AirFrame[10].x>0.)*exp(-1.35*offset.x*offset.x)*(.78+.42*n.z);
-    return weight*(.46+1.24*opening)*(.14*mist+1.4*d/(.88+.46*d));
+    // The returning shaft splits the receiving fan. Keep the low
+    // skirt on both sides, but stop the upper sheet crossing the body.
+    var side=1.;
+    if receiver && AirFrame[13].z>0. {
+        let away=smoothstep(-.58,.34,radial.x-.38*radial.y);
+        side-=AirFrame[13].z*smoothstep(8.,18.,h)*(1.-away);
+    }
+    return side*weight*(.46+1.24*opening)*(.14*mist+1.4*d/(.88+.46*d));
 }
 
 // The head travels forward through its own expanding wake. Evaluate the
 // test cone in the local tangent frame and release it down the flanks.
 fn shoulder_sheet(p:vec3f,flow:vec4f)->f32 {
+    let amount=AirFrame[13].z;
+    if amount<=0. {return tangent_shoulder(p,flow);}
+    let shreds=falling_shoulder(p,flow);
+    if amount>=1. {return shreds;}
+    return mix(tangent_shoulder(p,flow),shreds,amount);
+}
+
+fn falling_shoulder(p:vec3f,flow:vec4f)->f32 {
+    let age=AirFrame[8].z;
+    let speed=AirFrame[6].x;
+    if age<=.27 || age>=4.48 || speed<=.01 || abs(p.z)>33. {return 0.;}
+    let neck=BurrowSpine[295];
+    let off=p-neck.origin.xyz;
+    let behind= -dot(off,neck.axis.xyz);
+    if behind<=0. || length(off)>2.*speed+35. {return 0.;}
+
+    // A released parcel keeps its old tangent even as the head dives.
+    // Under linear drag, initial velocity acts for B = tau*(1-exp(-a/tau))
+    // and the wind plus terminal fall speed act for the remaining a-B.
+    let tau=1.1;
+    let wind=AirFrame[7].zw;
+    let terminal=vec3f(wind.x,-9.81*tau,wind.y);
+    let carry=.31*speed;
+    let limit=min(age,1.94);
+    var a=min(behind/speed,limit);
+    var xy=vec2f(0.);
+    var along=0.;
+    var b=0.;
+    for(var step=0u;step<4u;step++){
+        // Slot zero is live. Interpolate the two recorded collar poses
+        // bracketing release, then solve for zero axial gap in that frame.
+        let tick=clamp(12.*(clock::frame.eye.w-a),0.,312.);
+        let i=min(311u,u32(tick));
+        let j=321u*(i+1u)+295u;
+        let left=BurrowSpine[j];
+        let right=BurrowSpine[j+321u];
+        let w=tick-f32(i);
+        let origin=mix(left.origin.xyz,right.origin.xyz,w);
+        let axis=normalize(mix(left.axis.xyz,right.axis.xyz,w));
+        let decay=exp(-a/tau);
+        b=tau*(1.-decay);
+        let delta=p-origin-terminal*(a-b);
+        along=dot(delta,axis)-carry*b;
+        xy=vec2f(delta.z,dot(delta.xy,vec2f(-axis.y,axis.x)));
+        if step==3u {break;}
+        let bend=12.*(left.axis.xyz-right.axis.xyz);
+        let rate=speed-carry*decay-(1.-decay)*dot(terminal,axis)+dot(delta,bend);
+        a=clamp(a-along/max(.4*speed,rate),0.,limit);
+    }
+
+    // Exhaust the sand riding the crest before the nose turns down.
+    // The older shreds continue to fall on their own clock.
+    let birth=age-a;
+    let supply=smoothstep(.27,.74,birth)*(1.-smoothstep(1.28,2.54,birth));
+    let live=supply*smoothstep(.04,.29,a)*(1.-smoothstep(.94,1.94,a));
+    let r=length(xy);
+    let gap=r-8.45-.29*speed*b;
+    if live<.001 || abs(gap)>9. || r<3. || abs(along)>3. {return 0.;}
+    let u=xy/r;
+    // Follow the same azimuth and release time through the fold. A
+    // difference in launch speed fans adjacent streaks apart in flight.
+    let gust=ring::collar_noise(vec3f(2.16*u,1.47*birth+11.3));
+    let curl=ring::collar_noise(vec3f(4.36*u,2.68*birth+27.1)+.58*gust);
+    let width=.7+flow.w*(.68+1.26*b);
+    let depth=(gap-(.64+2.45*b)*gust.y-.87*curl.x)/width;
+    let tips=ring::collar_noise(vec3f(8.73*u,4.17*birth+.36*depth)+.61*curl);
+    let edge=depth-.38*tips.z;
+    let flank=smoothstep(-.35,.45,u.y+.22*gust.x)*(1.-.71*smoothstep(.62,1.,u.y));
+    let split=smoothstep(-.37,.54,gust.z+.81*curl.y+.53*tips.x);
+    let streak=mix(1.,.045+1.86*split*split,AirFrame[3].w);
+    return live*flank*streak*(1.35/width)*exp(-.91*edge*edge-.72*along*along);
+}
+
+fn tangent_shoulder(p:vec3f,flow:vec4f)->f32 {
     let collar=BurrowSpine[295];
     let behind=dot(collar.origin.xyz-p,collar.axis.xyz);
     if behind< -7. || behind>52. {return 0.;}
@@ -199,6 +282,21 @@ fn bank_at(i:u32,u:vec2f)->vec4f {
     return mix(mix(BankRoll[i],BankRoll[i+1u],u.x),
                mix(BankRoll[i+160u],BankRoll[i+161u],u.x),u.y);
 }
+fn release_at(u:vec2f,t:f32,receiver:bool)->vec4f {
+    let a=64.+10.18591636*atan2(u.y,u.x+1.e-6)-.5;
+    let i=u32(a)&63u;
+    let j=(i+1u)&63u;
+    let q=clamp(12.*t,0.,312.);
+    let k=min(u32(q),311u);
+    let offset=128u*k+select(0u,64u,receiver);
+    let a0=mix(AirFeed[offset+i],AirFeed[offset+j],fract(a));
+    let a1=mix(AirFeed[offset+128u+i],AirFeed[offset+128u+j],fract(a));
+    return mix(a0,a1,q-f32(k));
+}
+fn emerged()->f32 {
+    return AirFrame[14].z;
+}
+
 // The first curl rides the pressure front. Following curls draw on the
 // moving sand around the bore. Work in material metres behind that front
 // so the same folds stay together through a seek or a change of grid pitch.
@@ -210,7 +308,7 @@ fn bank_crest(p:vec3f,vent:vec4f,receiver:bool,flow:vec4f)->f32 {
     if speed<=.01 {return 0.;}
     let travel=max(0.,h)/speed;
     let s=h-speed*age;
-    if s>17. || vent.w-travel>3.5 {return 0.;}
+    if s>17.+3.15*AirFrame[13].z || vent.w-travel>3.5 {return 0.;}
     let root=vec2f(vent.x,0.);
     let wind=.72*AirFrame[7].zw+vec2f(select(1.35,3.75,receiver),0.);
     let xz=p.xz-root-wind*travel;
@@ -224,24 +322,57 @@ fn bank_crest(p:vec3f,vent:vec4f,receiver:bool,flow:vec4f)->f32 {
     // The far side can rise past the crown without veiling the valves.
     let outward=select(-u.x,u.x,receiver)-.38*u.y;
     let flank=smoothstep(-.58,.34,outward+.38*swell.x);
-    let front=s-7.6*swell.z;
+    // Undo the outward roll in the radial / vertical section. Each roll
+    // and its slope die before the nearest centre changes at 12 m.
+    let span=6.6+4.7*smoothstep(0.,31.,h);
+    let across=radial-4.6*swell.x;
+    let amount=AirFrame[13].z;
+    // The leading crest rolls into clear air. Discharge at this
+    // azimuth supplies the curtain behind it. Avoid snapping the
+    // vortex centre to a new position every 24 metres.
+    var trail=vec4f(0.);
+    var spread=0.;
+    var speed_up=0.;
+    var advance=0.;
+    if amount>0. {
+        // A fast outer sheet overtakes the roll. Integrate two
+        // transport speeds on the same discharge history. Using only
+        // the slow speed samples an empty vent at the crown.
+        let delay=max(0.,h-1.6)/speed;
+        let now=clock::frame.eye.w;
+        let slow=release_at(u,now-delay,receiver);
+        let fast=release_at(u,now-.675*delay,receiver);
+        // The outer population reaches clear air first. Advance the
+        // leading edge and its roll together, or the slow cutoff
+        // deletes the fast material even at high discharge.
+        if !receiver {
+            advance=amount*3.15*smoothstep(4.,19.,h)*smoothstep(.03,1.1,fast.x);
+        }
+        trail=mix(slow,fast,.47+.22*exp(-.0038*s*s));
+        let v=trail.yz/max(.0001,trail.x);
+        let weight=amount*smoothstep(.005,.22,trail.x);
+        spread=weight*clamp(.086*(v.y-6.),-.84,.92);
+        speed_up=weight*clamp(.11*(v.x-13.),-.93,.93);
+    }
+    let front=s-7.6*swell.z-advance;
     let live=smoothstep(0.,.51,age)*smoothstep(-5.,3.,h)*smoothstep(2.,5.,r)
         *(1.-smoothstep(2.,9.,front))*(1.-smoothstep(.1,3.5,vent.w-travel))
         *(1.-smoothstep(3.8,5.5,vent.w))*(1.-smoothstep(25.,51.,h-7.*swell.y));
     if live*flank<.001 {return 0.;}
 
-    // Undo the outward roll in the radial / vertical section. Each roll
-    // and its slope die before the nearest centre changes at 12 m.
-    let span=6.6+4.7*smoothstep(0.,31.,h);
-    let across=radial-4.6*swell.x;
-    let q=vec2f(across,front-24.*round(front/24.));
+    let q=vec2f(across-spread,front-speed_up);
+    let repeated=vec2f(across,front-24.*round(front/24.));
     let core=max(0.,1.-dot(q,q)/(span*span));
+    let periodic=max(0.,1.-dot(repeated,repeated)/(span*span));
     let turn=(4.6+.91*swell.y)*core*core*smoothstep(-2.,10.,h);
-    let back=vec2f(across,front)+(cos(turn)-1.)*q+sin(turn)*vec2f(-q.y,q.x);
+    let roll=(4.6+.91*swell.y)*periodic*periodic*smoothstep(-2.,10.,h);
+    let old_back=vec2f(across,front)+(cos(roll)-1.)*repeated+sin(roll)*vec2f(-repeated.y,repeated.x);
+    let back=mix(old_back,cos(turn)*q+sin(turn)*vec2f(-q.y,q.x),amount);
     let chart=vec3f(u*(2.1+.062*back.x),seed+.093*back.y);
     let fold=ring::collar_noise(1.72*chart+.42*swell);
     let tear=ring::collar_noise(3.57*chart+.67*fold);
-    let width=(1.65+.047*max(0.,h))*(.64+.56*flow.w);
+    let width=(1.65+.047*max(0.,h))*(.64+.56*flow.w)
+        *(1.+select(.38,.05,receiver)*amount*smoothstep(5.,15.,h));
     let depth=(back.x+.35*span+1.73*fold.z+.81*tear.x)/width;
     let broken=smoothstep(-.26,.35,swell.y+.67*fold.x+.35*tear.z);
     let curtain=exp(-.91*depth*depth)*broken*(.84+.36*fold.y+.27*tear.y);
@@ -257,7 +388,13 @@ fn bank_crest(p:vec3f,vent:vec4f,receiver:bool,flow:vec4f)->f32 {
         feed=mix(1.,.34+1.18*load,AirFrame[11].w);
     }
     let burst=exp(-.0046*front*front);
-    return live*flank*curtain*(1.47*burst+feed*(1.04+.83*core));
+    let old=1.47*burst+feed*(1.04+.83*periodic);
+    // Thin sprays add in proportion to discharge. At high projected
+    // loads most of a given footprint is already covered.
+    let surge=1.-exp(-6.1*trail.x);
+    let wake=1.-exp(-6.5*trail.w);
+    let energy=surge*(1.18+1.64*burst+.62*core)+1.1*wake;
+    return live*flank*curtain*mix(old,energy,amount);
 }
 fn airborne(j:u32)->f32 {
     let gains=AirFrame[7].xy;
@@ -268,15 +405,28 @@ fn airborne(j:u32)->f32 {
     let flow=AirFrame[0];
     let a=AirFrame[8];
     let b=AirFrame[9];
-    var billow=bank_sheet(p,a,false,flow)+bank_sheet(p,b,true,flow);
+    let amount=AirFrame[13].z;
+    let free=mix(1.,emerged(),amount);
+    // The rear bank clears first. Powder can rise in the lee of the
+    // head before the forward rim has a free path into the air.
+    let lip=AirFrame[14];
+    let lee=smoothstep(1.,9.,lip.x-p.x);
+    // Before there is room for an expanding curl, the ascending
+    // spray follows the measured compression footprint. Limit the
+    // upper front by distance travelled since clearing this bank.
+    let rise=max(0.,lip.y-a.y+2.4);
+    let room=max(smoothstep(7.,23.,lip.x-a.x),
+        1.-smoothstep(.79*rise-1.8,1.17*rise+1.5,p.y-a.y));
+    let swept=max(free,smoothstep(-2.3,7.2,lip.w)*lee)*mix(1.,room,amount);
+    var billow=bank_sheet(p,a,false,flow)*swept+bank_sheet(p,b,true,flow);
     let loft=AirFrame[13].x;
     if loft>0. {
-        let crest=bank_crest(p,a,false,flow)+bank_crest(p,b,true,flow);
+        let crest=bank_crest(p,a,false,flow)*swept+bank_crest(p,b,true,flow);
         // Retain strands at the lip without filling the gaps aloft.
-        billow=mix(billow,.59*billow+crest,loft);
+        billow=mix(billow,mix(.59,.545,amount)*billow+crest,loft);
     }
-    let skirt=ground_roll(p,b,flow);
-    let mantle=shoulder_sheet(p,flow);
+    let skirt=ground_roll(p,b,flow)*(1.-.11*amount);
+    let mantle=shoulder_sheet(p,flow)*free;
     let edge=min(min(80.-abs(cell.x),80.-abs(cell.z)),min(cell.y,128.-cell.y));
     return flow.y*smoothstep(0.,6.,edge)*(.095*gains.x*(billow+skirt)+.096*gains.y*mantle);
 }
@@ -293,16 +443,72 @@ fn falling_detail(xz:vec2f,h:f32,v:vec2f,time:f32)->vec3f {
     let gap=ring::collar_noise(m-velocity*b+vec3f(12.7,7.4,-8.1));
     return mix(gap,ridge,.5-.5*cos(6.2831853*phase));
 }
+// Undo one roll at the advancing edge of bank_roll::toe. The phase is
+// distance behind its 11 m/s front. The displaced coordinates (x,z,h)
+// carry the strands around the lip, never the terrain contact test.
+fn toe_turn(xz:vec2f,ground:f32,h:f32,vent:vec4f)->vec3f {
+    let age=vent.z;
+    if age<=0. || age>=4.5 || h>=7. {return vec3f(0.);}
+    let d=xz-vec2f(vent.x,0.)-.48*AirFrame[7].zw*age;
+    let r=length(d);
+    let travel=length(vec2f(max(0.,r-7.),.56*(ground-vent.y)));
+    let q=vec2f(travel-11.*age,h-2.35);
+    let core=max(0.,1.-dot(q,q)/(4.5*4.5));
+    if core<=0. {return vec3f(0.);}
+    let turn=2.46*core*core*smoothstep(3.,8.,r)*smoothstep(0.,.45,age)
+        *(1.-smoothstep(3.5,4.5,age));
+    let shift=(cos(turn)-1.)*q+sin(turn)*vec2f(-q.y,q.x);
+    return vec3f(d*(shift.x/max(.001,r)),shift.y);
+}
+fn dune_sheet(w:vec3f,bed:vec4f,f:vec4f,area:f32,pitch:f32)->f32 {
+    // The driven layer used to replace the toe even in an empty column.
+    // Fill only its unoccupied fraction. The packet area stays separate.
+    let toe=.34*bed.z*(1.-f.x);
+    let load=f.x+toe;
+    if load<=0. && area<=0. {return 0.;}
+    let h=w.y-bed.x;
+    let turn=smoothstep(0.,.38,bed.z)*(toe_turn(w.xz,bed.x,h,AirFrame[8])
+                                       +toe_turn(w.xz,bed.x,h,AirFrame[9]));
+    let v=mix(.27*AirFrame[7].zw,f.zw,smoothstep(.04,.35,f.x));
+    // Limit texture stretch at the fastest launches. Only detail follows
+    // this velocity. The mass and momentum remain on the measured grid.
+    let velocity=v*inverseSqrt(1.+dot(v,v)/64.);
+    let xz=w.xz+turn.xy-.17*smoothstep(.2,4.,h)*velocity;
+    let y=h+turn.z;
+    let t=clock::frame.eye.w;
+    // Both scales descend at 3.66 m/s. Attenuate the smaller one as
+    // cells widen, keeping the world coordinates fixed across the cut.
+    let torn=falling_detail(xz,.46*y,velocity,t);
+    let small=(1.-smoothstep(.57,1.16,pitch))*ring::collar_noise(
+        vec3f(.47*(xz-.27*AirFrame[7].zw*t)+.49*torn.xy,.61*y+2.23*t));
+    let grains=area*(1.+.66*torn.x+.26*small.y)*smoothstep(-1.6,.0,h);
+    let depth=mix(f.y,bed.w,toe/max(.0001,load));
+    let crest=max(1.02,depth*(.88+.29*torn.z+.15*small.x));
+    // The Gaussian has variance crest²/4. Add the cell variance pitch²/12
+    // and compensate the peak so widening the box preserves its integral.
+    let width=sqrt(crest*crest+pitch*pitch/3.);
+    let fall=(y-.55*crest)/width;
+    let sheet=(crest/width)*exp(-2.*fall*fall)*smoothstep(-1.25,.24,h);
+    let streak=smoothstep(-.56,.63,torn.y+.42*small.z+.32*torn.x);
+    return grains+AirFrame[7].x*AirFrame[11].y*load*sheet*(.052+.32*streak*streak);
+}
 fn settling_layer(p:vec3f,box:vec4f,area:f32)->vec2f {
     // Camera and sun sample the folded field. Evaluate contact at the
     // inverse-mapped world point, or a two-metre fold can lift the foot.
     let w=warp::dust_push(p,AirFrame[12]);
     let q=clamp((w.xz-box.xz)/box.w+79.5,vec2f(0.),vec2f(158.9999));
     let j=u32(q.x)+160u*u32(q.y);
-    let h=w.y-bank_at(j,fract(q)).x;
+    let bed=bank_at(j,fract(q));
+    let h=w.y-bed.x;
     let f=bank_at(25600u+j,fract(q));
-    let weight=(1.-smoothstep(4.7,10.,h))*AirFrame[11].w;
+    let amount=AirFrame[13].z;
+    let weight=(1.-smoothstep(4.7,10.+3.*amount,h))*AirFrame[11].w;
     if weight<=0. || h< -1.6 {return vec2f(0.,weight);}
+    var rolling=0.;
+    if amount>0. {
+        rolling=dune_sheet(w,bed,f,area,box.w);
+        if amount>=1. {return vec2f(rolling,weight);}
+    }
     let torn=falling_detail(w.xz,h,f.zw,clock::frame.eye.w);
     let small=ring::collar_noise(vec3f(.57*w.xz+.83*torn.xy,1.16*h+1.58*clock::frame.eye.w));
     let crest=max(.63,f.y*(.74+.39*torn.z)+.41*small.x);
@@ -311,15 +517,28 @@ fn settling_layer(p:vec3f,box:vec4f,area:f32)->vec2f {
     let streak=smoothstep(-.58,.64,torn.y+.52*small.z+.33*torn.x);
     let load=AirFrame[7].x*AirFrame[11].y*f.x;
     let grains=area*clamp(1.+1.27*torn.x+.84*small.y,.11,2.21);
-    return vec2f(grains+load*sheet*(.046+.35*streak*streak),weight);
+    let original=grains+load*sheet*(.046+.35*streak*streak);
+    return vec2f(mix(original,rolling,amount),weight);
 }
 @compute @workgroup_size(128) fn lift_off(@builtin(global_invocation_id) id:vec3u){
     if AirFrame[2].w<=0. {return;}
     let j=id.x;
     let u=vec3f(vec3u(j%160u,j/25600u,(j/160u)%160u))-vec3f(79.5,-.5,79.5);
     let src=smooth_mass(AirFrame[2].xyz+AirFrame[2].w*u,AirFrame[1]);
-    let base=lift(u,src.x);
-    let veil=airborne(j);
+    let amount=AirFrame[13].z;
+    let free=mix(1.,emerged(),amount);
+    let base=lift(u,src.x)*mix(.009,1.,free);
+    var veil=airborne(j);
+    if AirFrame[13].w>0. && veil>1.e-5 {
+        // A Poisson distribution of unresolved one-metre parcels
+        // transmits exp(-L*(1-exp(-sigma))) over L metres. Apply this
+        // once before light and camera integration, and never to the
+        // measured near-bed population.
+        let scale=max(AirFrame[11].x,.0001);
+        let tau=veil*scale;
+        let packed=select(1.-exp(-tau),tau*(1.-.5*tau),tau<.001);
+        veil=mix(veil,packed/scale,AirFrame[13].w);
+    }
     // Both source estimates overlap near release. Avoid adding a second
     // opaque copy of the same structure at the point of overlap.
     if AirFrame[10].z<.5 {
@@ -350,32 +569,48 @@ fn settling_layer(p:vec3f,box:vec4f,area:f32)->vec2f {
         // tilted shear, then transport and light it with the upper dust.
         let h=p.y-column.x;
         let moving=AirFrame[11].w>0. && h> -6. && h<16.;
-        if !moving && (h<= -3. || (src.y<=0. && (column.z<=0. || h>13.))) {
-            FineDust[j]=cloud;
-            return;
+        // A sparse packet cell can still contain rising contact
+        // spray. Skip the empty foot only, never the whole voxel.
+        if moving || (h> -3. && (src.y>0. || (column.z>0. && h<=13.))) {
+            let time=clock::frame.eye.w;
+            let drift=p.xz-AirFrame[7].zw*time;
+            let eddy=ring::collar_noise(vec3f(.19*drift,.34*h-1.27*time));
+            let under=1.-smoothstep(1.,14.,h);
+            let curl=ring::collar_noise(vec3f(.30*drift+.63*eddy.xy,.63*h+.74*eddy.z-1.9*time));
+            let broken=clamp(1.+under*(1.2*eddy.x+.77*curl.z),.14,2.35);
+            // The low curl is a separate entrainment source. Its leading
+            // edge rolls over dense sand and tears open at the windward lip.
+            let height=max(.92,column.w);
+            let above=(h-.53*height+1.33*eddy.z+.72*curl.y)/height;
+            let sheet=exp(-2.35*above*above)*smoothstep(-2.,.7,h);
+            let roll=sheet*column.z*AirFrame[7].x*AirFrame[11].y;
+            let ribs=smoothstep(-.51,.46,eddy.y+.41*curl.x+.32*eddy.z);
+            let lift_off_bank=.19*roll*(.18+2.15*ribs*ribs);
+            let border=min(80.-abs(u.x),80.-abs(u.z));
+            let edge=smoothstep(0.,5.,border);
+            let low=src.y*mix(.008,1.,free);
+            var near_bed=low*broken+lift_off_bank*edge;
+            if moving {
+                let driven=settling_layer(p,box,low);
+                near_bed=mix(near_bed,driven.x*edge,driven.y);
+            }
+            cloud+=near_bed*clear;
         }
-        let time=clock::frame.eye.w;
-        let drift=p.xz-AirFrame[7].zw*time;
-        let eddy=ring::collar_noise(vec3f(.19*drift,.34*h-1.27*time));
-        let under=1.-smoothstep(1.,14.,h);
-        let curl=ring::collar_noise(vec3f(.30*drift+.63*eddy.xy,.63*h+.74*eddy.z-1.9*time));
-        let broken=clamp(1.+under*(1.2*eddy.x+.77*curl.z),.14,2.35);
-        // The low curl is a separate entrainment source. Its leading
-        // edge rolls over dense sand and tears open at the windward lip.
-        let height=max(.92,column.w);
-        let above=(h-.53*height+1.33*eddy.z+.72*curl.y)/height;
-        let sheet=exp(-2.35*above*above)*smoothstep(-2.,.7,h);
-        let roll=sheet*column.z*AirFrame[7].x*AirFrame[11].y;
-        let ribs=smoothstep(-.51,.46,eddy.y+.41*curl.x+.32*eddy.z);
-        let lift_off_bank=.19*roll*(.18+2.15*ribs*ribs);
-        let border=min(80.-abs(u.x),80.-abs(u.z));
-        let edge=smoothstep(0.,5.,border);
-        var near_bed=src.y*broken+lift_off_bank*edge;
-        if moving {
-            let driven=settling_layer(p,box,src.y);
-            near_bed=mix(near_bed,driven.x*edge,driven.y);
+    }
+    if amount>0. && clock::frame.eye.w<7.5 && u.y>1. && u.y<127. && abs(u.x)<78.5 && abs(u.z)<78.5 {
+        let h=p.y-BankRoll[j%25600u].x;
+        if h> -1.1 && h<22. {
+            // Tent deposited parcels, then one isotropic [1,6,1]
+            // neighbourhood to soften subcell streaks. Clear only the
+            // throat itself. Contact spray belongs on the outer lip.
+            let center=f32(Spindrift[j]);
+            let sides=f32(Spindrift[j-1u])+f32(Spindrift[j+1u])+f32(Spindrift[j-160u])+
+                f32(Spindrift[j+160u])+f32(Spindrift[j-25600u])+f32(Spindrift[j+25600u]);
+            let sigma=(6.*center+sides)/(12.*1048576.*box.w*box.w*box.w);
+            let bore=1.-passage*(1.-smoothstep(1.85,5.23,radial));
+            let spray=amount*sigma/(1.+.38*sigma)*bore*smoothstep(-1.1,.17,h);
+            cloud+=spray/(1.+.87*cloud);
         }
-        cloud+=near_bed*clear;
     }
     FineDust[j]=cloud;
 }

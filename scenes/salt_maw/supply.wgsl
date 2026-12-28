@@ -9,6 +9,8 @@ struct LeapState { curve:vec4f,socket:vec4f,cut:vec4f,load:vec4f,beat:vec4f,bear
 @group(1) @binding(4) var<storage,read> Crossing:array<LeapState>;
 {{NOISE}}
 {{DEPOSIT}}
+{{SCARP}}
+@group(1) @binding(5) var<storage,read> Aperture:array<vec4f>;
 fn plume()->vec4f {return {{PLUME}}();}
 fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
 {{GRID}}
@@ -47,6 +49,19 @@ fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
     let area={{CLOUDS}}().y*stage.w*plume().y/1.34;
     AirFrame[11]=vec4f(stage.z,{{VEIL}}(),area,{{DRIFT_AMOUNT}}());
     AirFrame[13]={{DUST_CONTROLS}}();
+    AirFrame[14]=vec4f(0.);
+    if AirFrame[13].z>0. {
+        let at=min(311u,u32(t*12.));
+        let lip=mix(Aperture[2u*at],Aperture[2u*at+2u],t*12.-f32(at));
+        let ground=face_level(lip.xz,{{CLIFF}}().x,sand_base(lip.xz));
+        // The launch crest should not fire merely because a timer crossed
+        // zero. Early pressure can lift grit while the rim is still buried.
+        let height=lip.y-ground;
+        // The descending head at the receiving bank cannot extinguish
+        // the original vent, once the head has fully passed its centre.
+        let open=max(smoothstep(-.35,9.15,height),smoothstep(6.,16.,lip.x-Crossing[0].beat.z));
+        AirFrame[14]=vec4f(lip.xy,open,height);
+    }
     AirFrame[12]=vec4f(t*vec3f(weather.x+1.65,5.7,weather.y),{{FOLD_WIND}}().x);
     if lighting>0. && stage.x>6.5 && box.w>0. {
         // Focus the same voxel budget on the opening, then expand to

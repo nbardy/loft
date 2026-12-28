@@ -144,20 +144,18 @@ fn inward(u:f32,a:f32,r:vec4f,h:vec4f,throat:BurrowFrame,t:f32)->vec3f {
                 let loose=mass*(1.-ratio*ratio*ratio);
                 core=offset*ratio;
                 if loose>0. {
-                    // Four opposed pairs have zero first moment. The
-                    // major axis follows the slipping flow. A fixed azimuth
-                    // makes every backtrace identical after a seek.
+                    // Stretch four fixed, opposed pairs along the slip.
+                    // Projecting onto the line avoids a basis flip as the
+                    // clod turns. Below 0.5 m/s the stretch falls away.
                     let v=f.velocity.xyz-vec3f(0,9.81*age,0);
                     let slip=v-vec3f(climate().x,0.,climate().y);
-                    let axis=normalize(slip+vec3f(.00001,0,.00001));
-                    let helper=select(vec3f(0,1,0),vec3f(1,0,0),abs(axis.y)>.89);
-                    let side=normalize(cross(axis,helper));
-                    let up=cross(side,axis);
+                    let stretch=.74/(dot(slip,slip)+.25);
                     let spread=offset+min(3.6,age*(.84+.093*speed));
                     for(var j=0u;j<4u;j++){
                         let phase=6.2831853*h.z+2.399963*f32(j);
                         let z=(f32(j)+.5)*.25;
-                        let dr=spread*(.57*sqrt(1.-z*z)*(cos(phase)*side+sin(phase)*up)+1.31*z*axis);
+                        let ray=vec3f(sqrt(1.-z*z)*vec2f(cos(phase),sin(phase)),z);
+                        let dr=spread*(.57*ray+stretch*dot(slip,ray)*slip);
                         suspend(p+dr,loose*.125,0u);
                         suspend(p-dr,loose*.125,0u);
                     }
