@@ -154,7 +154,11 @@ fn slope_site(i:u32,k:u32)->Root {
         let id=j%144u;
         let uv=vec2f(a,b);
         var r:Root;
-        if j<41472u {r=shelf_site(id,select(0u,shelf_face(id),c<.39),uv);}
+        if j<12096u {
+            // The windward block carries narrow shoots across its upper
+            // edge. Keep their roots on the same exposed crown as the taro.
+            r=rock_site(9u,0u,vec2f(.431+.54*a,.136+.576*b));
+        } else if j<41472u {r=shelf_site(id,select(0u,shelf_face(id),c<.39),uv);}
         else if j<69120u {r=rock_site(1u,select(0u,2u,c<.18),uv);}
         else if j<78336u {r=cliff_site(BRIDGE,vec2f(.149+.73*a,fract(.92+.459*b)));}
         else {
@@ -167,7 +171,7 @@ fn slope_site(i:u32,k:u32)->Root {
         let size=mix(.011,.037,saturate(.32+.43*colony+.49*rand(k+23u)));
         // The old paired leaves could exceed a centimetre in width. Keep
         // individual tips below the scale of the neighbouring rosettes.
-        let scale=select(.617,.379,j>=41472u && j<69120u);
+        let scale=select(.617,.379,j<12096u || (j>=41472u && j<69120u));
         r.pos.w=size*sqrt(h)*scale;
         r.axis.w=saturate(.46+.62*colony);
         return r;
@@ -260,7 +264,7 @@ fn crown_leaf(i:u32)->BankVertex {
     let outer=high*smoothstep(2.13,6.18,-root.z);
     let growth=high*(.66+.34*rand(parent+9u))*(1.-smoothstep(1.89,3.117,-root.z));
     let span=(.137+.231*rand(k+15u))*(.8+.16*f32(tier))*
-        (1.+.542*outer+.531*growth+.761*f32(overhead));
+        (1.+.419*outer+.781*growth+.634*f32(overhead));
     let j=i%54u;
     if j<18u {
         let q=quad(j);
@@ -277,7 +281,7 @@ fn crown_leaf(i:u32)->BankVertex {
     let breeze=.18*sin(1.82*clock_s()+.38*r.pos.y+root.x+1.72*root.z);
     let pos=root+span*((.51+.49*t)*along+w*across*u+n*(.37*t*(1.-t)+breeze*t*t-w*abs(u)*.4));
     let normal=safe_unit(n+across*u*.38-along*(.75*(1.-2.*t)+4.08*breeze*t));
-    return point(pos,normal,uv,plant_code(4u,mix(rand(k+3u),.94,.756*outer),rand(parent)));
+    return point(pos,normal,uv,plant_code(4u,mix(rand(k+3u),.916,outer*(.537+.366*rand(parent+5u))),rand(parent)));
 }
 fn star(i:u32)->BankVertex {
     let j=FIRST_STAR+i/US_STAR_VERTICES;

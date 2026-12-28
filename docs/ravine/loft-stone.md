@@ -25,6 +25,8 @@ One diagnostic is a filled fracture. In [page 14](materials.md#21-an-open-joint-
 
 ## 3. What to replace in the other scene experiments
 
+These line numbers refer to the opening review on 29 December. The other scenes continued to change during the study. Use these examples as failure cases when reviewing a new build.
+
 These paths identify working-copy sources in the primary checkout. They may be absent from a clean checkout.
 
 1. **Check the caps.** `scenes/north_shore_v7/world_passes.wgsl` lines 86–105 and 304–320 build each boulder from 16 × 12 radial quads. `scenes/ravine_loft/ravine_gorge.wgsl` lines 104–119 and 228–243 use 24 × 16. Their end rings retain respectively `sin(.02π) ≈ 6.28%` and `sin(.02) ≈ 2.00%` of the undeformed equatorial radius. Those grids leave holes. Check an overhead mask before attributing any particular dark patch to them.
@@ -33,15 +35,15 @@ These paths identify working-copy sources in the primary checkout. They may be a
 
 ## 4. What Fern Bank is testing
 
-[`bedded_rock`](../../stdlib/domains/bedded_rock.wgsl#L81) inclines a warped bed by about 7.55° on average. A shared opening, fill and wear field controls the recess and the mineral seam. Full fill leaves 9% of the main opening factor. The [hero](../../scenes/fern_bank/site.wgsl#L10) uses six 80² grids, 76,800 triangles. [Roots](../../scenes/fern_bank/grow.wgsl#L38) sample the submitted triangles and use the same habitat as the moss bed.
+[`bedded_rock`](../../stdlib/domains/bedded_rock.wgsl#L81) inclines a warped bed by about 7.55° on average. A shared opening, fill and wear field controls the recess and the mineral seam. Full fill leaves 9% of the main opening factor. The [hero](../../scenes/fern_bank/site.wgsl) uses six 80² grids, 76,800 triangles. [Roots](../../scenes/fern_bank/grow.wgsl) sample the submitted triangles and use the same habitat as the moss bed.
 
-[`karst`](../../stdlib/materials/karst.wgsl#L131) filters a vein of width parameter `w` using `W² = w² + fp² |∇d|² / 12` and coverage `(w/W) exp(−d² / (2W²))`. The lost slope variance broadens roughness. This assumes a scalar footprint, locally linear distance and the mean dip. [The surface reader](../../scenes/fern_bank/surface.wgsl#L38) consumes normal and cavity but discards height. The fine crust still lacks eye-ray intersections and local solar visibility. All pieces share the same nominal dip in their local frames. Check for repeated bands on small cobbles.
+[`karst`](../../stdlib/materials/karst.wgsl#L131) filters a vein of width parameter `w` using `W² = w² + fp² |∇d|² / 12` and coverage `(w/W) exp(−d² / (2W²))`. The lost slope variance broadens roughness. This assumes a scalar footprint, locally linear distance and the mean dip. [The surface reader](../../scenes/fern_bank/surface.wgsl) traces a separate crust along the view ray over a 30 mm interval in the tangent plane. It tests four points toward the sun at 3.9, 7.8, 15.6 and 31.2 mm, then measures cross-slope shelter. The finer mineral heights affect shading and roughness. The mesh still owns the silhouette. All pieces share the same nominal dip in their local frames. Check for repeated bands on small cobbles.
 
-[The lighting pass](../../scenes/fern_bank/surface.wgsl#L137) applies cavity once to diffuse fill. Its .219 roughness coat shares the stone normal and bypasses the stone’s residual roughness correction. If wet edges flash while dry edges remain steady, test v6’s smoother film normal and account for unresolved film slopes before increasing samples.
+[The lighting pass](../../scenes/fern_bank/surface.wgsl) applies cavity once to diffuse fill. The wet coat has its own smoother normal and residual slope variance. Local visibility in this model can miss an occluder between the four taps. Inspect the diagnostic film mask and the direct-only image before attributing glints to sampling variance.
 
 ### Controlled readings to request
 
-Use [the scene controls](../../scenes/fern_bank/main.loft#L8) with seed 17, fixed exposure and a fixed camera per comparison. On the section set yaw, pitch and all aim coordinates to zero. [Channel 10](../../scenes/fern_bank/surface.wgsl#L199) puts film, moss and **one minus cavity visibility** in RGB before display.
+Use [the scene controls](../../scenes/fern_bank/main.loft) with seed 17, fixed exposure and a fixed camera per comparison. On the section set yaw, pitch and all aim coordinates to zero. [Channel 10](../../scenes/fern_bank/surface.wgsl) puts film, moss and **one minus cavity visibility** in RGB before display.
 
 | Isolate | Intervention | Prediction or failure signal |
 |---|---|---|

@@ -32,6 +32,10 @@ fn hillside(i:u32,k:u32)->Root {
     } else if i<6u {
         r=shelf_site(132u+2u*(i-3u),0u,vec2f(.215+.547*a,.713));
         size=.43+.476*b;
+    } else if i<8u {
+        let uv=select(vec2f(.958,.166),vec2f(.71,.375),i==7u);
+        r=rock_site(179u,4u,uv);
+        size=select(1.081,.837,i==7u);
     } else if i<18u {
         let side=i%2u;
         let z=1.23-10.42*(f32(i/2u)+a)/9.;
@@ -77,14 +81,14 @@ fn short_fern(i:u32,index:u32)->BankVertex {
 fn palms(i:u32)->BankVertex {
     if Controls[0].w<2.5 {return gone();}
     let index=i/48384u;
-    let xz=array<vec2f,6>(vec2f(3.946,-1.592),vec2f(3.686,-1.897),vec2f(3.832,-3.154),
+    let xz=array<vec2f,6>(vec2f(3.772,-1.592),vec2f(3.686,-1.897),vec2f(3.832,-3.154),
         vec2f(-2.263,-2.193),vec2f(2.987,-6.243),vec2f(-2.841,-7.18));
-    let h=array<f32,6>(2.257,3.243,3.905,3.077,4.647,4.738);
+    let h=array<f32,6>(1.964,3.243,3.905,3.077,4.647,4.738);
     let drift=array<vec2f,6>(vec2f(-1.012,.821),vec2f(-.716,-.545),vec2f(-.964,-.756),
         vec2f(.113,.497),vec2f(-.13,.73),vec2f(.003,-.581));
     let p=xz[index];
     let foot=horizontal(p,max(-.417,shore(p)-.133));
-    let crown=array<f32,6>(.943,.724,.639,.739,.653,.766);
+    let crown=array<f32,6>(1.146,.724,.639,.739,.653,.766);
     let v=palm_vertex(i%48384u,tuft_key(56791u+index),foot,drift[index],h[index],crown[index],clock_s());
     if v.kind<0. {
         let code=trunk_code(h[index]*(.024+.0092*fp_random(tuft_key(56791u+index)+87u)),h[index]);
@@ -164,7 +168,9 @@ fn ledge_plants(i:u32,k:u32)->Root {
     } else if i<179u {
         let id=2u+(i-139u)%8u;
         r=rock_site(id,select(0u,1u,b>.61),vec2f(a,b));
-        size*=.57;
+        // The exposed downstream block is a windward moss bed. The
+        // large taro grows in its lee, with shorter plants on the crest.
+        size*=select(.57,.303,id==9u);
     } else if i<184u {
         r=rock_site(1u,0u,vec2f(a,b));
         size*=.243;
@@ -182,7 +188,9 @@ fn hanging(i:u32,k:u32)->Root {
     let a=rand(k+9u);
     let b=rand(k+10u);
     var r:Root;
-    if i<36u {
+    if i<5u {
+        r=rock_site(174u,2u,vec2f(.611+.082*(a-.5),.742+.154*b));
+    } else if i<36u {
         r=bank_site(i%2u,.18-9.66*a,1.43+4.13*b);
     } else if i<56u {
         r=cliff_site(BRIDGE,vec2f(.13+.731*a,fract(.879+.28*b)));

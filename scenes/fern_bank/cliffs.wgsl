@@ -140,5 +140,6 @@ fn moisture(p:vec3f,id:u32)->f32 {
         +spring*select(.179,.376,id==BRIDGE || id==6u || id==7u || id==185u);
     let streak=km_noise(p*vec3f(6.7,1.13,8.31),seed_of_bank()+1183u).x;
     let colony=km_noise(p*vec3f(2.06,4.63,2.95),seed_of_bank()+842u).x;
-    return saturate(region+.28*spray+.46*streak+.315*colony);
+    let damp=select(.0,.328,id==174u || id==173u || id==185u || id==9u);
+    return saturate(region+damp+.28*spray+.46*streak+.315*colony);
 }

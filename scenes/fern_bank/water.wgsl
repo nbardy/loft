@@ -88,7 +88,25 @@ fn contact(pixel:vec2f,p:vec3f,t:f32,n:vec3f)->f32 {
         let cos_n=(dot(delta,n)-max(.00061*t,.41*scale))/max(.0001,len);
         dark+=saturate(cos_n-.077)*(1.-smoothstep(.006,.094,len));
     }
-    return 1.-min(.81,dark*(1.94/16.));
+    let near=dark*(1.94/16.);
+    if !wilderness() {return 1.-min(.81,near);}
+    // Crevices between plates are too large for the 87 mm test but
+    // too thin for a probe. Sample their projected horizon separately.
+    // A nearby lip can hide the same sky in both estimates. Count it once.
+    let outer=min(91.,.276/max(.000001,scale));
+    var middle=0.;
+    for(var j=0u;j<16u;j++){
+        let h=sqrt((f32(j)+.5)/16.);
+        let xy=floor(pixel+polar(.736+f32(j)*2.39996323)*max(1.5,h*outer))+.5;
+        if any(xy<vec2f(0)) || any(xy>=vec2f(frame.size.xy)) {continue;}
+        let z=distance_at(vec2i(xy));
+        if z<.001 || abs(z-t)>.364 {continue;}
+        let delta=focused_origin()+sight(xy)*z-p;
+        let len=length(delta);
+        let cosine=(dot(delta,n)-max(.0034,.56*scale))/max(.0001,len);
+        middle+=saturate(cosine-.071)*(1.-smoothstep(.154,.362,len));
+    }
+    return 1.-min(.88,max(near*1.33,middle*(2.276/16.)));
 }
 
 fn surface_pixel(d:vec3f,pixel:f32)->mat2x2f {

@@ -17,8 +17,11 @@ fn bamboo(i:u32)->BankVertex {
     let xz=origins[stand]+off;
     let base=horizontal(xz,on_bar(xz)-.061);
     let h=3.726+2.36*rand(k+4u);
-    let lean=vec2f(-(.687+1.022*rand(k+5u)),1.073*(rand(k+6u)-.5));
-    let v=river_bamboo_vertex(i%BMB_VERTICES,k,base,lean+off*1.237,h,clock_s());
+    // Rhizomes spread laterally. Older outside culms bow over the
+    // stream while the younger stems reach up through the middle.
+    let rim=smoothstep(-.124,.194,-off.x);
+    let lean=vec2f(-(.547+1.171*rand(k+5u)+1.138*rim),1.349*(rand(k+6u)-.5));
+    let v=river_bamboo_vertex(i%BMB_VERTICES,k,base,lean+off*2.522,h,clock_s());
     return point(v.p,v.n,v.uv,plant_code(u32(v.kind),v.age,v.tone));
 }
 
@@ -87,6 +90,9 @@ fn litter_site(j:u32,k:u32)->Root {
     let z=-4.51+4.093*rand(donor);
     var centre=vec2f(bar_line(z)+.129+1.683*pow(rand(donor+2u),.731),z);
     if family%3u==0u {centre=stone(10u+family%32u).centre.xz;}
+    if family%7u==4u {
+        centre=vec2f(1.66+1.184*rand(donor+17u),-4.116-1.631*rand(donor+31u));
+    }
     let xz=centre+polar(TURN*a)*(.036+.37*b);
     var r=streambed_site(xz);
     if r.pos.y<level()-.157 {return empty_root();}

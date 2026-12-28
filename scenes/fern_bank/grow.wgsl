@@ -57,8 +57,9 @@ fn living_rock(v:BedrockVertex,id:u32,s:Stone,res:u32)->BankVertex {
     let area_scale=sqrt(s.size.x*s.size.z);
     let mat=km_band(v.p,v.n,vec3f(8.3,9.4,10.1),s.key+753u,area_scale*1.64/f32(res));
     let pad=h*smoothstep(.064,.43,area_scale);
-    let height=pad*(.033+.021*mat.value);
-    let n=safe_unit(v.n-.021*pad*mat.grad);
+    let crest=select(.021,.039,wilderness() && id==1u);
+    let height=pad*(.012+crest*(1.+mat.value));
+    let n=safe_unit(v.n-crest*pad*mat.grad);
     return point(p+m*(v.n*height),m*n,vec2f(h,0),id);
 }
 fn cliff_vertex(i:u32)->BankVertex {
@@ -428,7 +429,7 @@ fn vine_site(index:u32,k:u32)->Root {
 }
 fn vine_node(r:Root,k:u32,t:f32)->vec3f {
     let yaw=rand(k+42u)*TURN;
-    let strength=.038+rand(k+26u)*.073;
+    let strength=select(.038+rand(k+26u)*.073,.014+rand(k+26u)*.063,wilderness());
     let a=polar(yaw);
     let b=vec2f(a.y,-a.x);
     let sway=.038*sin(1.52*clock_s()+dot(r.pos.xz,a)+t*1.6);
@@ -449,7 +450,7 @@ fn vine(i:u32,first:u32)->BankVertex {
         let uv=quad(j);
         let t=(f32(node)+uv.y)/28.;
         let normal=horizontal(polar(angle+TURN*(uv.x+f32((j/6u)%3u))/3.),0.);
-        let radius=(.00121+.00361*rand(k+80u))*(1.-.81*t);
+        let radius=(.00121+.00361*rand(k+80u))*(1.-.81*t)*select(1.,1.49,wilderness());
         return point(vine_node(r,k,t)+normal*radius,normal,vec2f(uv.x,t),TIMBER);
     }
     let which=(j-504u)/72u;
@@ -464,12 +465,15 @@ fn vine(i:u32,first:u32)->BankVertex {
     let uv=(vec2f(f32(piece%2u),f32(piece/2u))+quad(j))/vec2f(2,6);
     let a=2.*uv.x-1.;
     let s=uv.y;
-    let span=r.pos.w*(.068+.053*rand(key+43u))*(1.05-.48*base_t);
+    let span=r.pos.w*(.068+.053*rand(key+43u))*(1.05-.48*base_t)*select(1.,.734,wilderness());
     let w=pow(saturate(4.*s*(1.-s)),.69)*(.54-.3*s);
     let fall=.6+rand(key+13u)*.51;
     let q=s*dir+(.29*s-fall*s*s)*UP+w*(a*x-.29*abs(a)*UP);
     let n=safe_unit(UP+dir*(2.*fall*s-.29)+a*.29*x);
-    return point(p+span*q,n,uv,plant_code(4u,rand(key+3u),rand(k+14u)));
+    // The occupancy test above also uses key+3. Reusing it for age
+    // selected only bright yellow survivors on a sparse vine.
+    let age=.12+.551*rand(key+57u)+.29*(1.-base_t)*rand(k+146u);
+    return point(p+span*q,n,uv,plant_code(4u,select(rand(key+3u),age,wilderness()),rand(k+14u)));
 }
 
 // At colony margins one 2 cm shoot can fill a whole visible patch.
