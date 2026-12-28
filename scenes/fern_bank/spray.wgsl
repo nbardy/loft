@@ -126,7 +126,11 @@ fn river_mirror(p:vec3f,d:vec3f,t:f32)->vec3f {
     }
     let surface=mix(reflected,fallback,blend);
     let pixel=(t+length_m)*extent().x*2./dims.x;
-    return stream_in_air(surface,p,d,length_m,.047,pixel);
+    // The camera-to-pool segment is integrated after Fresnel. Include
+    // the far leg here as well, so the bright air beside the cataract
+    // has a reflection of its own, even on rays that miss the spray.
+    let falls=stream_in_air(surface,p,d,length_m,.047,pixel);
+    return moist_air(falls,p,d,length_m);
 }
 
 fn moist_air(rgb:vec3f,e:vec3f,d:vec3f,t:f32)->vec3f {
@@ -150,13 +154,13 @@ fn moist_air(rgb:vec3f,e:vec3f,d:vec3f,t:f32)->vec3f {
         let upper=smoothstep(1.758,4.93,p.y)*smoothstep(2.93,8.13,-p.z);
         let plume=exp(-.157*(p.x-LIP.x)*(p.x-LIP.x));
         let cloud=upper*plume;
-        let sigma=density*(humid+.031*spray+.008*gorge+.041*cloud);
+        let sigma=density*(humid+.042*spray+.005*gorge+.038*cloud);
         let q=on_shadow_map(p);
         let visibility=.5*(beam_transmission(q+vec3f(.00063,-.00034,.0))+beam_transmission(q-vec3f(.00063,-.00034,.0)));
         // The upper gorge sees reflected foliage as well as sky. The
         // low cloud above the impact pool still sees the pale spray.
-        let crown=vec3f(.347,.712,.141);
-        let sky=outside(p,UP)*(.118+.041*spray)+crown*cloud*Controls[5].z*.312;
+        let crown=vec3f(.255,.376,.247);
+        let sky=outside(p,UP)*(.097+.212*spray)+crown*cloud*Controls[5].z*.236;
         let source=sky+(.346+.323*cloud)*key_rgb()*phase*visibility;
         let a=1.-exp(-sigma*dt);
         add+=tr*a*source;

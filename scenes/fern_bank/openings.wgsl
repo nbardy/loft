@@ -78,7 +78,7 @@ fn from_opening(i:u32,source:u32)->vec4f {
             light+=ochre*(sun+sky);
         } else {
             let gap=outside(p,UP);
-            let green=select(vec3f(.626,.897,.583),vec3f(.81,.923,.617),i==1u);
+            let green=select(vec3f(.703,.828,.673),vec3f(.90,.917,.693),i==1u);
             light+=green*gap+sun*vec3f(.523,.594,.241);
         }
         seen+=v;
@@ -136,7 +136,7 @@ fn aperture_visibility(a:Aperture,i:u32,p:vec3f,n:vec3f,quality:u32)->f32 {
 
 fn opening_light(p:vec3f,n:vec3f,m:Tissue,v:vec3f,quality:u32)->vec3f {
     if !wilderness() || Controls[6].w<=0. {return vec3f(0.);}
-    let scale=array<f32,6>(1.443,1.962,4.71,6.113,2.819,4.829);
+    let scale=array<f32,6>(1.019,2.673,6.212,7.914,4.698,4.829);
     var sum=vec3f(0.);
     for(var i=0u;i<6u;i++){
         let a=light_opening(i);

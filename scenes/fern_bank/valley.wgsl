@@ -40,7 +40,10 @@ fn valley_floor(xz:vec2f)->f32 {
     let deep=-.312-1.164*bend-.32*exp(-.67*dot(xz-vec2f(-.9,-10.4),xz-vec2f(-.9,-10.4)));
     let dx=x-bar_line(z)+.054*cos(8.72*x+1.49*z);
     let steep=smoothstep(-4.56,-2.737,z);
-    let bank=.108*dx+(.206+.398*steep)*min(0.,dx)+.279*max(0.,dx-1.58);
+    // Saturated sand rolls over into the pool at a steeper angle.
+    // Keep the exposed slope and its surveyed waterline unchanged.
+    let bank=.108*dx+(.445+.264*steep)*min(0.,dx)+.279*max(0.,dx-1.58)
+        -.214*smoothstep(.067,.926,-dx);
     let wet_terrace=1.-smoothstep(.51,1.94,length((xz-vec2f(2.57,-6.03))*vec2f(.728,.82)));
     let high=.41*max(0.,-x-1.46);
     let h=max(deep+high,mix(bank,.116+.071*(x-2.21),wet_terrace));
