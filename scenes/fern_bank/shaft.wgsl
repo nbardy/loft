@@ -9,6 +9,23 @@ fn water_z(xz:vec2f)->f32 {
     if any(abs(uv-.5)>=vec2f(.5)) {return 4.;}
     return 4.*textureLoad(WaterZ,vec2i(uv*vec2f(dim)),0);
 }
+// Interpolate four *tests*, each on the tangent plane at the texel's
+// own centre. Blending depths at a submerged leaf would bridge open water.
+fn wet_coverage(xz:vec2f,z:f32,deriv:vec2f)->f32 {
+    let dim=vec2i(textureDimensions(WaterZ));
+    let uv=bed_uv(xz);
+    if any(abs(uv-.5)>=vec2f(.5)) {return 1.;}
+    let uv_ij=uv*vec2f(dim)-.5;
+    let ij=clamp(vec2i(floor(uv_ij)),vec2i(0),dim-2);
+    let f=clamp(uv_ij-vec2f(ij),vec2f(0.),vec2f(1.));
+    let slope=deriv*vec2f(9.6,19.2)/vec2f(dim);
+    let a=z-dot(f,slope);
+    let t=vec4f(a)+vec4f(0.,slope,slope.x+slope.y);
+    let visited=4.*vec4f(textureLoad(WaterZ,ij,0),textureLoad(WaterZ,ij+vec2i(1,0),0),
+                         textureLoad(WaterZ,ij+vec2i(0,1),0),textureLoad(WaterZ,ij+1,0));
+    let s=step(t,visited);
+    return mix(mix(s.x,s.y,f.x),mix(s.z,s.w,f.x),f.y);
+}
 // The shadow chart stores vertical depth along the refracted mean sun.
 // The actual path has a different slope. At a blocker of vertical depth b,
 // its projected displacement is (h-b)*(slope-mean). Two corrections
@@ -34,7 +51,7 @@ fn wet_shadow(p:vec3f,n:vec3f,d:vec3f,count:u32)->f32 {
     for(var i=0u;i<count;i++) {
         let delta=polar(f32(i)*2.39996323)*sqrt((f32(i)+.5)/f32(count))*r;
         let depth=z+dot(offset-centre+delta,deriv);
-        sum+=step(depth,water_z(offset+delta));
+        sum+=wet_coverage(offset+delta,depth,deriv);
     }
     return sum/f32(count);
 }

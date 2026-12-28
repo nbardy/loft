@@ -298,8 +298,19 @@ fn leaf(uv:vec2f,n:vec3f,code:u32,f:Patch,underside:bool)->Tissue {
     }
     if kind>=17u {
         let a=ribbon_grass_leaf(uv,age,tone,f.du,underside,kind==18u);
-        let leaf_n=safe_unit(n-f.across*a.slope.x-f.along*a.slope.y);
-        return Tissue(a.albedo,leaf_n,a.transmission,a.rough,1.,0.,a.vein,n,.28,1.);
+        let size=vec2f(select(.024,.237,kind==18u),1.);
+        let q=(uv-.5)*size;
+        let du=f.du*size;
+        let radius=max(du.x,du.y);
+        let folds=cu_field(q,11.,radius,code+96u);
+        let tissue=cu_field(q,76.,radius,code+194u);
+        let network=cu_areoles(q,du,vec3f(.254*folds.x,2.794*folds.yz),code+232u);
+        let relief=Controls[7].z*(.167*network.yz+.053*folds.yz+.079*tissue.yz);
+        let slope=a.slope+relief;
+        let leaf_n=safe_unit(n-f.across*slope.x-f.along*slope.y);
+        let flecks=Controls[7].z*(.31*network.x+.218*folds.x+.278*tissue.x);
+        let pigment=a.albedo*max(vec3f(.32),1.+vec3f(1.22,.78,1.)*flecks);
+        return Tissue(pigment,leaf_n,a.transmission,a.rough,1.,0.,a.vein,n,.28,1.);
     }
     if kind>=12u {
         let a=stream_orchid_leaf(uv,kind,age,tone,f.du,underside);
@@ -385,7 +396,8 @@ fn tissue(v:Hit,n:vec3f,f:Patch,view:vec3f)->Tissue {
         let age=f32((v.tag>>8u)&255u)/255.;
         let tone=f32(v.tag&255u)/255.;
         let a=river_dace_surface(v.uv,v.tag/BLADE-2u,age,tone,f.du,abs(dot(n,view)));
-        return Tissue(a.albedo,n,a.transmission,a.rough,1.,0.,0.,n,.17,1.);
+        let scale_n=safe_unit(n-f.across*a.slope.x-f.along*a.slope.y);
+        return Tissue(a.albedo,scale_n,a.transmission,a.rough,1.,0.,0.,scale_n,.17,1.);
     }
     if v.tag>=BLADE {return leaf(v.uv,n,v.tag,f,dot(n,v.n)<0.);}
     if v.tag==TIMBER {return timber(v.p,n,pixel);}

@@ -191,8 +191,8 @@ fn ribbon_grass_leaf(uv: vec2f, age: f32, tone: f32, du: vec2f,
     let young = 1.-smoothstep(.08,.65,age);
     let worn = smoothstep(.54,.91,age);
     let ragged = smoothstep(.817,1.,a)+.85*smoothstep(.84,1.,s);
-    let spot = smoothstep(.216,.395,speck+.382*blot+.119*worn+.052*ragged);
-    let rust = saturate((.31+.69*age)*spot+.43*worn*ragged)*blade;
+    let spot = smoothstep(.325,.589,speck+.377*blot+.076*worn+.061*ragged);
+    let rust = saturate((.19+.65*age)*spot+.34*worn*ragged)*blade;
     let dark = select(vec3f(.064,.164,.016),vec3f(.019,.084,.026),broad);
     let light = select(vec3f(.201,.347,.037),vec3f(.087,.209,.058),broad);
     let green = mix(dark,light,saturate(.61*tone+.53*young+.13*s));
