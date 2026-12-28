@@ -70,13 +70,27 @@ fn sun_visibility(p:vec3f,n:vec3f,pixel:f32,quality:u32)->f32 {
     if any(abs(q.xy-.5)>=vec2f(.499)){return 1.;}
     if quality==1u {return depth_test(q);}
     let dims=vec2f(textureDimensions(SunDepth));
-    let middle=textureLoad(SunDepth,vec2i(q.xy*dims),0);
-    // The penumbra opens as a branch lifts off the receiver. Keep a small
-    // footprint at contact so a fern can cast its individual pinnae.
-    let radius=clamp(.96+.0056*max(0.,q.z-middle)*18./step_m,1.05,7.8);
     let d=sunlight();
     let x=normalize(cross(UP,d));
     let tangent=vec2f(dot(front,x),-dot(front,cross(d,x)))/max(.26,cosine);
+    // A centre-only estimate makes the penumbra suddenly disappear
+    // just outside a blocker. Estimate blocker height on both sides.
+    var radius=1.12;
+    if quality>4u {
+        var depth_sum=0.;
+        var count=.48;
+        for(var k=0u;k<8u;k++) {
+            let b=polar(f32(k)*2.39996323)*sqrt(f32(k))*2.62;
+            let z=q.z+dot(b,tangent)*step_m/18.;
+            let xy=clamp(vec2i(q.xy*dims+b),vec2i(0),vec2i(dims)-1);
+            let distance_m=18.*(z-textureLoad(SunDepth,xy,0));
+            let blocked=smoothstep(.01,.07,distance_m);
+            depth_sum+=blocked*max(0.,distance_m);
+            count+=blocked;
+        }
+        let disk=.00465*depth_sum/count;
+        radius=clamp(sqrt(1.08+disk*disk/(step_m*step_m)),1.06,9.2);
+    }
     var value=0.;
     for(var j=0u;j<quality;j++) {
         let b=polar(f32(j)*2.39996323)*sqrt((f32(j)+.5)/f32(quality))*radius;

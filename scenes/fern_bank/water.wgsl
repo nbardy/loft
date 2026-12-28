@@ -166,8 +166,8 @@ fn mist(rgb:vec3f,e:vec3f,d:vec3f,t:f32)->vec3f {
     let phase=(1.-g*g)*pow(1.+g*g-2.*g*dot(d,sunlight()),-1.5);
     for(var j=0u;j<18u;j++){
         let p=e+d*(dt*(f32(j)+.5));
-        let sigma=Controls[5].w*(.011+.009*exp(-1.6*max(p.y,0.)));
-        let source=vec3f(.095,.143,.153)*Controls[5].z+.187*key_rgb()*phase*depth_test(on_shadow_map(p));
+        let sigma=Controls[5].w*(.0017+.0028*exp(-1.6*max(p.y,0.)));
+        let source=outside(p,UP)*.47+.233*key_rgb()*phase*depth_test(on_shadow_map(p));
         let a=1.-exp(-sigma*dt);
         add+=tr*a*source;
         tr*=1.-a;

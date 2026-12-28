@@ -213,6 +213,9 @@ fn karst(p: vec3f, n: vec3f, seed: u32, joint: vec4f, fp: f32,
     let spar = km_oblique(q,face,vec3f(117.,162.,143.),seed+641u,fp,transpose(km_cut));
     let grit = km_band(q,face,vec3f(316.,472.,384.),seed+923u,fp);
     let salt = km_oblique(q,face,vec3f(823.,1067.,1257.),seed+381u,fp,km_cut);
+    // At the 96 mm chart scale feldspar grains are a few pixels across.
+    // At bank scale their lost slopes affect roughness only.
+    let flour = km_oblique(q,face,vec3f(2491.,2131.,2863.),seed+569u,fp,transpose(km_cut));
     let wear = joint.w;
     let porous = smoothstep(-.42,.35,.77*rind.value+.46*beds.value-.22*wear+.136*family.x);
     let vug = km_pocket(chip,spar,.44,.154,fp);
@@ -242,12 +245,18 @@ fn karst(p: vec3f, n: vec3f, seed: u32, joint: vec4f, fp: f32,
     let ds = km_tangent(axis,face)+.018*beds.grad+.0052*rind.grad+.00121*chip.grad+.00047*spar.grad;
     let id = i32(round(s/spacing));
     let shift = km_random(vec4u(bitcast<u32>(id)+seed)+vec4u(313u,37u,983u,57u));
-    let cut = s-spacing*(f32(id)+.263*shift.x);
+    // Breaks arrest at bedding contacts. Keep the central vein, but
+    // stagger the start and end of successive breaks along strike.
+    let cut = s-spacing*(f32(id)+.294*shift.x);
+    let side = normalize(vec3f(-axis.y,axis.x,.13*shift.w));
+    let length_m = .14+.36*(.5+.5*shift.y);
+    let fracture_s = dot(q,side)+.44*shift.z+.035*beds.value;
+    let taper = 1.-smoothstep(.49,1.,abs(fracture_s)/length_m);
     let vein = km_vein(cut,ds,.00193+.00095*shift.y,fp);
     let stain = km_vein(cut+.004,ds,.0087,fp);
     let bridge = smoothstep(-.45,.36,.72*beds.value-.62*rind.value+.32*shift.z);
-    let sealed = vein.value*bridge;
-    let split = vein.value*(1.-bridge);
+    let sealed = taper*vein.value*bridge;
+    let split = taper*vein.value*(1.-bridge);
 
     // At the centre of a fully open, resolved main joint the deposit raises
     // the surface by 3.6 mm and restores visibility from .50 to 1.00.
@@ -259,7 +268,7 @@ fn karst(p: vec3f, n: vec3f, seed: u32, joint: vec4f, fp: f32,
     let rust = (1.-fill)*joint.y*exp(-fringe*fringe);
     let ore = smoothstep(-.62,.68,.77*beds.value+.51*rind.value+.23*chip.value+.23*family.x);
     let iron = smoothstep(.18,.73,.58*beds.value-.79*rind.value+.23*chip.value+.12*family.z);
-    let ochre = min(1.,.64*iron+.65*rust+.54*stain.value*(1.-bridge));
+    let ochre = min(1.,.64*iron+.65*rust+.54*taper*stain.value*(1.-bridge));
     let pocket = vug.value*(.42+.58*porous);
     let dark = max(max(.82*scale,.86*split),max(.76*pocket,.54*coverage*(1.-fill)));
     let light = clamp(coverage*fill+.84*sealed+.35*band+.48*crystal.value*(1.-porous),0.,1.);
@@ -269,7 +278,7 @@ fn karst(p: vec3f, n: vec3f, seed: u32, joint: vec4f, fp: f32,
     body = mix(body,vec3f(.022,.021,.015),dark);
     let calcite = vec3f(.459,.389,.268)*(.95+.14*chip.value+.11*grit.value);
     body = mix(body,calcite,light);
-    body *= (1.+.157*family.y)*(1.+.313*chip.value+.206*spar.value+.151*grit.value+.105*salt.value);
+    body *= (1.+.157*family.y)*(1.+.313*chip.value+.206*spar.value+.151*grit.value+.139*salt.value+.149*flour.value);
     let vacancy = max(.65*pocket,max(.55*scale,.68*split));
     var cavity = mix(1.-vacancy,.50+.50*fill,coverage);
     var rough = mix(.78+.094*porous-.105*wear+.063*chip.value,.466,light);
@@ -293,12 +302,13 @@ fn karst(p: vec3f, n: vec3f, seed: u32, joint: vec4f, fp: f32,
     km_add(&relief,.00097,chip);
     km_add(&relief,.00048,spar);
     km_add(&relief,.000171,grit);
-    km_add(&relief,.000064,salt);
+    km_add(&relief,.000072,salt);
+    km_add(&relief,.000042,flour);
     km_add(&relief,-.00094-.00114*porous,vug);
     km_add(&relief,.000245-.00049*porous,crystal);
     km_add(&relief,.00239*intact,lap);
     km_add(&relief,-.00214*(1.-.58*intact),rim);
-    km_add(&relief,-.00184+.00284*bridge,vein);
+    km_add(&relief,taper*(-.00184+.00284*bridge),vein);
     km_add(&relief,lift,seam);
 
     // The air-water interface bridges the sharpest socket walls. Keep

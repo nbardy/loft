@@ -1,7 +1,7 @@
 //@import "../../../stdlib/domains/bedded_rock.wgsl"
 //@import "../../../stdlib/noise/bcc_field.wgsl"
 //@import "../../../stdlib/materials/karst.wgsl"
-//@import "../../../stdlib/lighting/transmittance_mip.wgsl"
+//@import "../../../stdlib/lighting/ravine_canopy.wgsl"
 //@import "../../../stdlib/lighting/directional_irradiance.wgsl"
 
 struct Pair { a:vec4f, b:vec4f }
@@ -22,7 +22,7 @@ fn mip_probe(mask:u32)->vec4f {
         let rgb = vec3f((vec3u(i)>>vec3u(0,1,2))&vec3u(1));
         c[i] = vec4f(rgb,1.)*f32((mask>>i)&1u);
     }
-    return axial_mip(c[0],c[1],c[2],c[3],c[4],c[5],c[6],c[7]);
+    return ravine_merge_octant_12path(c[0],c[1],c[2],c[3],c[4],c[5],c[6],c[7]);
 }
 
 // One harmonic order in each colour, with offsets to keep radiance positive.

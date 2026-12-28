@@ -97,6 +97,7 @@ fn moss_site(index:u32,k:u32)->Root {
 }
 fn root_site(i:u32)->Root {
     if studio()==4u {return empty_root();}
+    if i>=7360u {return fibre_site(i-7360u,tuft_key(i));}
     if i<8u {return fern_site(i);}
     if i<6152u {return moss_site(i,tuft_key(i));}
     if studio()!=0u || Controls[0].w<2.5 {return empty_root();}
@@ -268,6 +269,7 @@ fn terrain_vertex(i:u32)->BankVertex {
 fn plant_vertex(i:u32)->BankVertex {
     if i<1297920u {return understory(i-800256u,false);}
     if i<2846208u {return understory(i-1297920u,true);}
+    if i>=4475904u {return fibres(i-4475904u);}
     if studio()!=0u || Controls[0].w<2.5 {return gone();}
     if i<3343872u {return leaf_vertex(i-2846208u);}
     if i<3468288u {return twig_vertex(i-3343872u);}
@@ -279,7 +281,7 @@ fn plant_vertex(i:u32)->BankVertex {
 @compute @workgroup_size(64) fn rocks(@builtin(global_invocation_id) g:vec3u){
     if Controls[6].x!=0. {OutMesh[g.x]=pack_vertex(terrain_vertex(g.x));}
 }
-@compute @workgroup_size(64) fn surface_mesh(@builtin(global_invocation_id) g:vec3u){
+@compute @workgroup_size(128) fn surface_mesh(@builtin(global_invocation_id) g:vec3u){
     if Controls[6].x!=0. {OutMesh[966144u+g.x]=pack_vertex(plant_vertex(800256u+g.x));}
 }
 
@@ -367,4 +369,48 @@ fn vine_vertex(i:u32)->BankVertex {
     let q=s*dir+(.29*s-fall*s*s)*UP+w*(a*x-.29*abs(a)*UP);
     let n=safe_unit(UP+dir*(2.*fall*s-.29)+a*.29*x);
     return point(p+span*q,n,uv,plant_code(4u,rand(key+3u),rand(k+14u)));
+}
+
+// At colony margins one 2 cm shoot can fill a whole visible patch.
+// Split the shorter pile from the rosettes so its edge can catch light.
+fn fibre_site(i:u32,k:u32)->Root {
+    let keep=Controls[7].w;
+    if keep<=0. || Controls[0].w<.5 || Controls[0].z<2.5 || studio()>=2u {return empty_root();}
+    let id=select(1u,2u+(i%8u),i>=38528u);
+    if studio()==1u && id!=1u {return empty_root();}
+    let face=select(0u,select(1u,2u+i%3u,rand(k+102u)<.43),rand(k+44u)<.52);
+    let uv=vec2f(rand(k+1u),rand(k+2u));
+    var r=rock_site(id,face,uv);
+    let edge=sqrt(r.axis.w);
+    if rand(k+4u)>=edge*keep {return empty_root();}
+    let cluster=km_noise(34.*r.pos.xyz,seed_of_bank()+122u).x;
+    let height=(.004+.011*rand(k+8u))*(.84+.49*cluster);
+    r.pos.w=height*sqrt(edge);
+    r.axis.w=saturate(.48+.53*cluster);
+    return r;
+}
+
+fn fibres(i:u32)->BankVertex {
+    let index=7360u+i/18u;
+    let r=Sites[index];
+    if r.pos.w<=0. {return gone();}
+    let k=tuft_key(index);
+    let j=i%18u/6u;
+    let key=k+271u*j;
+    let n=r.axis.xyz;
+    let across=safe_unit(cross(n,select(UP,vec3f(0.,0.,1.),abs(n.y)>.8)));
+    let ring=polar(TURN*rand(k)+f32(j)*2.14+rand(key+33u)*.41);
+    let out=ring.x*across+ring.y*cross(n,across);
+    let width=cross(n,out);
+    let height=r.pos.w*(.61+.53*rand(key+37u));
+    let pole=safe_unit(n+out*(.43+.83*rand(key+16u))+.24*UP);
+    let axis=safe_unit(cross(pole,width));
+    // Two triangles form a diamond. All three phyllids share the same base.
+    let c=quad(i);
+    let t=.5*(c.x+c.y);
+    let x=c.y-c.x;
+    let p=r.pos.xyz+height*(t*pole+.13*x*width+.72*t*(1.-t)*axis);
+    let normal=safe_unit(axis+pole*(1.44*t-.72)+.39*x*width);
+    let tone=.65*r.axis.w+.35*rand(key+53u);
+    return point(p,normal,vec2f(.5+.5*x,t),plant_code(2u,.19+.56*rand(key+34u),tone));
 }

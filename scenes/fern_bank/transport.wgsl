@@ -1,6 +1,6 @@
 //@import "../../stdlib/core/frame_uniform.wgsl"
 //@import "../../stdlib/lighting/directional_irradiance.wgsl"
-//@import "../../stdlib/lighting/transmittance_mip.wgsl"
+//@import "../../stdlib/lighting/ravine_canopy.wgsl"
 //@import "site.wgsl"
 //@import "view.wgsl"
 //@import "field.wgsl"
@@ -89,7 +89,7 @@ fn reduce_cells(i:u32,depth:u32) {
     let base=MIP_START[depth-1u]+index_3d(parent*2u,dims*2u);
     let y=dims.x*2u;
     let z=y*dims.y*2u;
-    let v=axial_mip(OutCells[base],OutCells[base+1u],OutCells[base+y],OutCells[base+y+1u],
+    let v=ravine_merge_octant_12path(OutCells[base],OutCells[base+1u],OutCells[base+y],OutCells[base+y+1u],
         OutCells[base+z],OutCells[base+z+1u],OutCells[base+z+y],OutCells[base+z+y+1u]);
     OutCells[MIP_START[depth]+i]=v;
 }

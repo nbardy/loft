@@ -1,10 +1,12 @@
 //@import "../../stdlib/core/frame_uniform.wgsl"
 //@import "../../stdlib/lighting/directional_irradiance.wgsl"
+//@import "../../stdlib/lighting/glossy_irradiance.wgsl"
 //@import "../../stdlib/domains/bedded_rock.wgsl"
 //@import "../../stdlib/noise/bcc_field.wgsl"
 //@import "../../stdlib/materials/karst.wgsl"
 //@import "../../stdlib/botany/understory.wgsl"
 //@import "../../stdlib/botany/epiphytes.wgsl"
+//@import "../../stdlib/botany/cuticle.wgsl"
 //@import "site.wgsl"
 //@import "view.wgsl"
 //@import "field.wgsl"
@@ -150,16 +152,39 @@ fn timber(p:vec3f,n:vec3f,pixel:f32)->Tissue {
     let grad=.006*warp.grad+.0039*split.grad+.00081*fibres.grad;
     return Tissue(bark,normalize(n-grad),vec3f(0.),.84,.96,0.,0.,n,.5,1.);
 }
-fn leaf(uv:vec2f,n:vec3f,code:u32,fp:f32,underside:bool)->Tissue {
+// Measure the leaf's intrinsic directions in metres on the submitted
+// surface. Keep this derivative call outside all material branches.
+struct Patch { across:vec3f, along:vec3f, du:vec2f, pixel:f32 }
+fn patch_at(v:Hit)->Patch {
+    let x=dpdx(v.p);
+    let y=dpdy(v.p);
+    let u=dpdx(v.uv);
+    let w=dpdy(v.uv);
+    let hand=select(-1.,1.,u.x*w.y>=w.x*u.y);
+    let s=safe_unit(x*w.y-y*u.y)*hand;
+    let t=safe_unit(y*u.x-x*w.x)*hand;
+    return Patch(s,t,abs(u)+abs(w),max(length(x),length(y)));
+}
+fn leaf(uv:vec2f,n:vec3f,code:u32,f:Patch,underside:bool)->Tissue {
     let kind=code/BLADE-1u;
     let age=f32((code>>8u)&255u)/255.;
     let tone=f32(code&255u)/255.;
+    let fp=max(f.du.y,.22*f.du.x);
     if kind<4u || kind>=6u {
-        var a:UnderstoryLeaf;
-        if kind<4u {a=understory_leaf(uv,f32(kind),age,tone,fp,underside);}
-        else {a=epiphyte_leaf(uv,f32(kind),age,tone,fp);}
-        let pigment=select(a.albedo,vec3f(.032,.038,.019)+.81*a.albedo,underside && kind!=3u);
-        return Tissue(pigment,n,a.transmission,a.rough,1.,0.,a.vein,n,.5,1.);
+        var base:UnderstoryLeaf;
+        if kind<4u {base=understory_leaf(uv,f32(kind),age,tone,fp,underside);}
+        else {base=epiphyte_leaf(uv,f32(kind),age,tone,fp);}
+        let c=cuticle(base,uv,kind,age,tone,f.du,underside);
+        let w=Controls[7].z;
+        let a=c.tissue;
+        let color=mix(base.albedo,a.albedo,w);
+        let pigment=select(color,vec3f(.019,.027,.011)+.81*color,underside && kind!=3u);
+        let flux=mix(base.transmission,a.transmission,w);
+        let tilt=w*(f.across*c.slope.x+f.along*c.slope.y);
+        let rough=mix(base.rough,a.rough,w);
+        let slope=tilt-n*dot(n,tilt);
+        let film=normalize(n-.69*slope);
+        return Tissue(pigment,normalize(n-slope),flux,rough,1.,c.film*w,a.vein,film,.133+.26*rough,1.);
     }
     let h=abs(uv.x-.5)*2.;
     let mid=us_stripe(uv.x-.5,.031,fp/.22);
@@ -172,34 +197,62 @@ fn leaf(uv:vec2f,n:vec3f,code:u32,fp:f32,underside:bool)->Tissue {
     let flux=select(vec3f(.067,.146,.028),vec3f(.283,.092,.077),kind==5u);
     return Tissue(select(leaf_rgb,petal,kind==5u),n,flux*(1.-.53*vein),.45,1.,0.,vein,n,.45,1.);
 }
-fn tissue(v:Hit,n:vec3f,pixel:f32,fp:f32,view:vec3f)->Tissue {
+fn tissue(v:Hit,n:vec3f,f:Patch,view:vec3f)->Tissue {
+    let pixel=f.pixel;
     if sample_mode()==CLAY {return Tissue(vec3f(.245),n,vec3f(0.),.76,1.,0.,0.,n,.76,1.);}
-    if v.tag>=BLADE {return leaf(v.uv,n,v.tag,fp,dot(n,v.n)<0.);}
+    if v.tag>=BLADE {return leaf(v.uv,n,v.tag,f,dot(n,v.n)<0.);}
     if v.tag==TIMBER {return timber(v.p,n,pixel);}
     if v.tag==BED {return mineral_bed(v.p,n,pixel);}
     return limestone(v.p,n,v.tag,pixel,view,v.uv.x);
 }
 
 fn fifth(x:f32)->f32 {let q=x*x;return q*q*x;}
-fn ggx(n:vec3f,d:vec3f,v:vec3f,r:f32,f0:f32)->f32 {
+// Trowbridge-Reitz with separable axis widths and correlated Smith
+// masking. Widen the cuticle across the vein while keeping αx·αy fixed.
+// aspect=1 recovers the rotationally symmetric expression.
+fn ggx(n:vec3f,d:vec3f,v:vec3f,r:f32,f0:f32,axis:vec3f,aspect:f32)->f32 {
     let nl=saturate(dot(n,d));
     let nv=max(.011,dot(n,v));
+    if nl<=0. {return 0.;}
     let h=safe_unit(d+v);
     let nh=saturate(dot(n,h));
     let vh=saturate(dot(v,h));
     let a2=r*r*r*r;
-    let term=(a2-1.)*nh*nh+1.;
-    let d_pi=a2/(term*term);
-    let lambda_v=nl*sqrt(nv*nv*(1.-a2)+a2);
-    let lambda_l=nv*sqrt(nl*nl*(1.-a2)+a2);
+    var d_pi=0.;
+    var vis=0.;
+    let tangent=axis-n*dot(axis,n);
+    if aspect>1. && dot(tangent,tangent)>.01 {
+        let u=normalize(tangent);
+        let axes=transpose(mat2x3f(u,cross(n,u)));
+        let scale=r*r*vec2f(aspect,1./aspect);
+        let stretched=(axes*h)/scale;
+        let term=dot(stretched,stretched)+nh*nh;
+        d_pi=1./max(.000001,a2*term*term);
+        let vs=axes*v*scale;
+        let ds=axes*d*scale;
+        vis=nl*sqrt(nv*nv+dot(vs,vs))+nv*sqrt(nl*nl+dot(ds,ds));
+    } else {
+        let term=(a2-1.)*nh*nh+1.;
+        d_pi=a2/(term*term);
+        vis=nl*sqrt(nv*nv*(1.-a2)+a2)+nv*sqrt(nl*nl*(1.-a2)+a2);
+    }
     let f=f0+(1.-f0)*fifth(1.-vh);
-    return f*nl*d_pi*.5/max(.00001,lambda_v+lambda_l);
+    return f*nl*d_pi*.5/max(.00001,vis);
 }
 fn angular(sh:DiffuseSH,n:vec3f,p:vec3f,weight:f32)->vec3f {
     let c=mix(sh.mean,diffuse_irradiance(sh,n),Controls[4].w);
     let avg=sky_cosine(p,vec3f(1.,0.,0.));
     let ext=mix(avg,sky_cosine(p,n),Controls[4].w);
     return mix(ext,c,weight);
+}
+// The stored SH has already been cosine filtered. Reconstruct the first
+// two bands of radiance, then blur them by the width of the glossy lobe.
+// A small nonnegative floor limits ringing from a single bright opening.
+fn glossy(sh:DiffuseSH,r:vec3f,p:vec3f,w:f32,rough:f32)->vec3f {
+    let directional=max(.072*sh.mean,glossy_radiance(sh,r,rough));
+    let b=mix(sh.mean,directional,Controls[4].w);
+    let ext=mix(sky_cosine(p,vec3f(1,0,0)),outside(p,r),Controls[4].w);
+    return mix(ext,b,w);
 }
 fn hue(code:u32)->vec3f {
     if code>=BLADE {
@@ -213,13 +266,13 @@ fn hue(code:u32)->vec3f {
     return vec3f(.32,.325,.348);
 }
 struct Illumination { key:vec3f, fill:vec3f, solar:f32 }
-fn illuminate(p:vec3f,n:vec3f,m:Tissue,v:vec3f,pixel:f32,thin:bool,quality:u32)->Illumination {
+fn illuminate(p:vec3f,n:vec3f,m:Tissue,v:vec3f,f:Patch,thin:bool,quality:u32)->Illumination {
+    let pixel=f.pixel;
     let sh=incident_probe(p+n*.052);
     let w=probe_mix(p);
     let d=sunlight();
     let sun=sun_visibility(p,n,pixel,quality)*m.local_sun;
     let nl=dot(m.normal,d);
-    let nv=saturate(dot(m.normal,v));
     let front=max(0.,nl)*smoothstep(-.14,.08,dot(n,d));
     let back=max(0.,-nl);
     let key=m.body*front+m.transmission*back;
@@ -233,12 +286,16 @@ fn illuminate(p:vec3f,n:vec3f,m:Tissue,v:vec3f,pixel:f32,thin:bool,quality:u32)-
     let film_nv=saturate(dot(m.water_normal,v));
     let sheen=.021+.979*fifth(1.-film_nv);
     let mirror_n=safe_unit(mix(m.normal,m.water_normal,m.film));
-    let reflected=angular(sh,reflect(-v,mirror_n),p,w);
+    let rough=mix(m.rough,m.water_rough,m.film);
+    let reflected=glossy(sh,reflect(-v,mirror_n),p,w,rough);
     let f0=select(.034,.027,thin);
-    let spec=ggx(m.normal,d,v,max(.23,m.rough),f0);
-    let coat=ggx(m.water_normal,d,v,max(.145,m.water_rough),.021);
+    let aspect=select(1.,1.+.51*Controls[7].z,thin);
+    let spec=ggx(m.normal,d,v,max(.21,m.rough),f0,f.across,aspect);
+    let coat=ggx(m.water_normal,d,v,max(.145,m.water_rough),.021,f.across,mix(1.,aspect,.32));
     let finish=mix(spec,coat,m.film);
-    let ambient_spec=mix(f0*(1.-.62*m.rough),sheen,m.film)*reflected;
+    let edge=fifth(1.-saturate(dot(m.normal,v)));
+    let air_side=(f0+max(0.,1.-m.rough-f0)*edge)*(1.-.62*m.rough*m.rough);
+    let ambient_spec=mix(air_side,sheen,m.film)*reflected;
     let energy=1.-mix(f0,mix(.022,sheen,.72),m.film);
     let direct=key_rgb()*sun*(key*energy+finish*smoothstep(-.05,.115,dot(n,d)));
     let indirect=m.cavity*(diffuse+through)*energy+ambient_spec;
@@ -249,26 +306,25 @@ fn visible_side(v:Hit,view:vec3f)->vec3f {
     return select(n,-n,dot(view,n)<0. && v.tag>=BLADE);
 }
 @fragment fn mirror_pixel(v:Hit)->@location(0) vec4f {
-    let pixel=max(length(dpdx(v.p)),length(dpdy(v.p)));
-    let du=fwidth(v.uv);
+    var f=patch_at(v);
+    f.du=max(f.du,vec2f(.061));
+    f.pixel=max(f.pixel,.008);
     if v.p.y<level()-.002 {discard;}
     let e=eye();
     let view=normalize(vec3f(e.x,2.*level()-e.y,e.z)-v.p);
     let n=visible_side(v,view);
-    let m=tissue(v,n,max(pixel,.008),max(.061,max(du.y,.22*du.x)),view);
-    let l=illuminate(v.p,n,m,view,pixel,v.tag>=BLADE,4u);
+    let m=tissue(v,n,f,view);
+    let l=illuminate(v.p,n,m,view,f,v.tag>=BLADE,4u);
     return vec4f(l.key+l.fill,1.);
 }
 
 struct Photo { @location(0) light:vec4f, @location(1) face:vec4f }
 @fragment fn shade(v:Hit)->Photo {
-    let pixel=max(length(dpdx(v.p)),length(dpdy(v.p)));
-    let du=fwidth(v.uv);
-    let fp=max(du.y,.22*du.x);
+    let f=patch_at(v);
     let view=normalize(focused_origin()-v.p);
     let n=visible_side(v,view);
-    let m=tissue(v,n,pixel,fp,view);
-    let l=illuminate(v.p,n,m,view,pixel,v.tag>=BLADE,16u);
+    let m=tissue(v,n,f,view);
+    let l=illuminate(v.p,n,m,view,f,v.tag>=BLADE,16u);
     let total=l.key+l.fill;
     var shade_rgb=total;
     var ambient=l.fill;

@@ -36,6 +36,8 @@ param sky: f = 1 in 0..2
 param air: f = 1 in 0..2
 param relief: f = 1 in 0..1
 param aperture_mm: f = 0 in 0..40
+param cuticle: f = 1 in 0..1
+param moss_fibre: f = 1 in 0..1
 
 fn specimen() -> v4 { [subject,form,finish,growth] }
 fn habitat() -> v4 { [seed,water_y,season_s,fill] }
@@ -44,7 +46,7 @@ fn look() -> v4 { [aim_x,aim_y,aim_z,stop] }
 fn source() -> v4 { [sun_yaw,sun_pitch,sun_power,directionality] }
 fn readings() -> v4 { [channel,bounce,sky,air] }
 
-fn detail() -> v4 { [relief,aperture_mm,0,0] }
+fn detail() -> v4 { [relief,aperture_mm,cuticle,moss_fibre] }
 
 struct Vertex { x:f, y:f, z:f, tag:u, normal:u, chart:u }
 struct Quartet { value:v4 }
@@ -63,8 +65,8 @@ target Exposure: rgba16f view
 
 schedule Main {
   table(Controls,row: Quartet,capacity: 8)
-  table(Sites,row: Pair,capacity: 7360)
-  table(Mesh,row: Vertex,capacity: 4641792)
+  table(Sites,row: Pair,capacity: 56512)
+  table(Mesh,row: Vertex,capacity: 5526528)
   table(Footprints,row: Count,capacity: 614400)
   table(LightCells,row: Quartet,capacity: 351000)
   table(Bounce,row: Angular,capacity: 38400)
@@ -79,13 +81,13 @@ schedule Main {
     dispatch(grow::rocks,15096)
   }
   pass root_sites reads [FrameUniform,Controls,Mesh as Terrain] writes [Sites as OutSites] {
-    dispatch(grow::plant_sites,115)
+    dispatch(grow::plant_sites,883)
   }
   pass mesh reads [FrameUniform,Controls,Sites] writes [Mesh as OutMesh] {
-    dispatch(grow::surface_mesh,57432)
+    dispatch(grow::surface_mesh,35628)
   }
   pass sun reads [FrameUniform,Controls,Mesh] writes [SunDepth] {
-    draw(face::sun_vertex,face::depth_only,vertices: 4641792,cull: none)
+    draw(face::sun_vertex,face::depth_only,vertices: 5526528,cull: none)
   }
 
   # Project each triangle once. The two irradiance gathers read immutable
@@ -94,7 +96,7 @@ schedule Main {
     dispatch(radiance::empty_medium,4800)
   }
   pass scatter_surface reads [FrameUniform,Controls,Mesh] writes [Footprints] {
-    dispatch(radiance::cover,24176)
+    dispatch(radiance::cover,28784)
   }
   pass source_light reads [FrameUniform,Controls,Mesh,Footprints as Occupied,SunDepth] writes [LightCells as OutCells] {
     dispatch(radiance::inject,4800)
@@ -128,7 +130,7 @@ schedule Main {
   }
 
   pass mirror reads [FrameUniform,Controls,Mesh,Probes,SunDepth] writes [Reflection,RearZ] {
-    draw(face::mirror_vertex,face::mirror_pixel,vertices: 4641792,cull: none)
+    draw(face::mirror_vertex,face::mirror_pixel,vertices: 5526528,cull: none)
   }
   pass black reads [FrameUniform] writes [Previous] {
     draw(creek::screen,creek::empty_image,vertices: 3,cull: none)
@@ -138,7 +140,7 @@ schedule Main {
     dispatch(creek::open_sample,1)
   }
   pass photograph reads [FrameUniform,Controls,Mesh,Probes,Sample,SunDepth] writes [Plate,Surface,NearZ] {
-    draw(face::eye_vertex,face::shade,vertices: 4641792,cull: none)
+    draw(face::eye_vertex,face::shade,vertices: 5526528,cull: none)
   }
   pass interface_pass reads [FrameUniform,Controls,Sample,Plate,Surface,NearZ,Reflection,SunDepth] writes [Image] {
     draw(creek::screen,creek::interface_pixel,vertices: 3,cull: none)
