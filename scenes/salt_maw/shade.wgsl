@@ -1,11 +1,11 @@
-@group(1) @binding(3) var<storage,read> ContinuumBank:array<ContinuumRow>;
-@group(1) @binding(4) var<storage,read> QuadBvh:array<vec4u>;
+@group(1) @binding(4) var<storage,read> ContinuumBank:array<ContinuumRow>;
+@group(1) @binding(5) var<storage,read> QuadBvh:array<vec4u>;
 fn bvhRow(i:u32)->vec4u {return QuadBvh[i];}
-@group(1) @binding(5) var<storage,read> HazeField:array<vec2u>;
+@group(1) @binding(6) var<storage,read> HazeField:array<vec2u>;
 struct Lamp { source:vec4f, once:vec4f, twice:vec4f }
 struct SurfaceLight { sky:vec4f, body:vec4f, ground:vec4f, second:vec4f, through:vec4f, outgoing:vec4f }
-@group(1) @binding(6) var<storage,read> LampRead:array<Lamp>;
-@group(1) @binding(7) var<storage,read> SurfaceMap:array<SurfaceLight>;
+@group(1) @binding(7) var<storage,read> LampRead:array<Lamp>;
+@group(1) @binding(8) var<storage,read> SurfaceMap:array<SurfaceLight>;
 @group(3) @binding(0) var SunMap:texture_depth_2d;
 {{BED}}
 fn continuum_load(i:u32)->ContinuumRow {return ContinuumBank[i];}
@@ -443,6 +443,7 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
     let dh=fwidth(f.uv.z);
     let drow=fwidth(f.row);
     let da=fwidth(f.uv.x);
+    if f.start==150721u && f.grit.x<0. {discard;}
     if channel_id()>=81. && channel_id()<=86. {return engrave(f,c,n,view,front);}
     if f.start>=209162u {return shade_skiff(f,p,n,view,fp);}
     if channel_id()==80. {

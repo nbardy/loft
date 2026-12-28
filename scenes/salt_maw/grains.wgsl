@@ -26,6 +26,8 @@ fn stop_settings()->vec4f{return {{STOPS}}();}
 {{PROJECTION}}
 {{CAMERA}}
 {{SUN}}
+@group(1) @binding(10) var<storage,read> SandDepth:array<f32>;
+{{THROUGH_SAND}}
 {{UPPER}}
 {{VOLUME}}
 @group(3) @binding(0) var SunMap:texture_depth_2d;
@@ -312,7 +314,12 @@ fn clod_quad(i:u32,mote:Mote,corner:vec2f,c:Camera)->Grain {
         let shaft=pow(saturate(.5+.5*dot(normalize(relative),key())),3.);
         let phase=.76+.96*shaft;
         let reflected=vec2f(.41+.59*sky,.106*sky);
-        let sunlit=vec2f(0.,1.76*phase*direct);
+        let tau_sun=curtain_depth(p);
+        let sunlight_share=exp(-tau_sun);
+        // The bright crest receives grazing sun. In the dense core
+        // substitute a lower, broad diffuse return for the hot lobe.
+        let sky_fill=.12*sky*(1.-exp(-.52*tau_sun));
+        let sunlit=vec2f(0.,1.76*phase*direct*sunlight_share+sky_fill);
         energy=mix(energy,pale*(reflected+sunlit),AirFrame[13].w);
     }
     let dose=vec4f(energy,length(relative)*.01,1.)*tau;

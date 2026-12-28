@@ -1,0 +1,74 @@
+// The bed is a height field. Its continuation through the hollow mouth
+// must not form a second opaque surface. Measure a signed clearance
+// on the deformed liner, shared by the camera, sun and ray mesh.
+struct Node { pos:vec4f, uv:vec4f }
+@group(1) @binding(0) var<storage,read_write> BedCut:array<f32>;
+@group(1) @binding(1) var<storage,read> Shell:array<Node>;
+@group(1) @binding(2) var<storage,read> Aperture:array<vec4f>;
+@group(1) @binding(3) var<storage,read> BurrowSpine:array<BurrowStation>;
+{{PATH}}
+{{RIM_SAMPLE}}
+
+// Follow one meridian from the inner roll at 416 to the pole at 576.
+// Intersect with the local cross section of the curved spine. The
+// axial extent varies with angle, especially in a cleft between lips.
+fn meridian(i:u32,axis:vec3f,centre:vec3f)->vec3f {
+    var lo=416u;
+    var hi=576u;
+    var a=Shell[241u*lo+i].pos.xyz-centre;
+    if dot(a,axis)<=0. {return a;}
+    var b=Shell[241u*hi+i].pos.xyz-centre;
+    for(var k=0u;k<8u;k++){
+        if hi<=lo+1u {break;}
+        let j=(hi+lo)/2u;
+        let p=Shell[241u*j+i].pos.xyz-centre;
+        if dot(p,axis)>0. {lo=j;a=p;}else{hi=j;b=p;}
+    }
+    return mix(a,b,saturate(dot(a,axis)/max(.00001,dot(a-b,axis))));
+}
+
+fn bed_clearance(p:vec3f,t:f32)->f32 {
+    let amount={{COUPLING}}();
+    if amount<=0. || t<0. || t>6. || p.x>=0. {return 1.;}
+    let k=u32(12.*t)*2u;
+    let lip=mix(Aperture[k],Aperture[k+2u],fract(t*12.));
+    if distance(p,lip.xyz)>36. {return 1.;}
+    let gap=rim_distance(p,t);
+    if gap.y>1.5 {return 1.;}
+    var s=192.;
+    var base=burrow_frame(s);
+    for(var j=0u;j<4u;j++) {
+        s=clamp(s+dot(p-base.p,base.axis),173.,208.);
+        base=burrow_frame(s);
+    }
+    let plane=p-base.axis*dot(p-base.p,base.axis);
+    let radial=plane-base.p;
+    let r=length(radial);
+    if r>15. || s<=173. {return 1.;}
+    let ray=radial/max(.0001,r);
+    let side=cross(base.axis,ray);
+    // Intersect a ray with the 60-sided section. Use the outermost
+    // crossing at a fold. A fixed bore left rings of bed behind the
+    // teeth as the liner flared. Keep the cut just inside the flesh.
+    var a=meridian(236u,base.axis,base.p);
+    var prev=dot(a,side);
+    var radius=0.;
+    for(var j=0u;j<240u;j+=4u){
+        let b=meridian(j,base.axis,base.p);
+        let next=dot(b,side);
+        if (prev<0.)!=(next<0.) {
+            radius=max(radius,dot(ray,mix(a,b,prev/(prev-next))));
+        }
+        a=b;
+        prev=next;
+    }
+    let depth=-gap.y;
+    let wall=r-radius-.56;
+    let reach=mix(gap.x-.32,wall,smoothstep(.1,1.7,depth));
+    return max(max(.13-depth,reach),174.-s)+14.*(1.-amount);
+}
+
+@compute @workgroup_size(64) fn intersect_cover(@builtin(global_invocation_id) id:vec3u){
+    if id.x>=49601u {return;}
+    BedCut[id.x]=bed_clearance(Shell[150721u+id.x].pos.xyz,frame.eye.w);
+}

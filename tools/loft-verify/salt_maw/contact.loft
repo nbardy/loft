@@ -1,0 +1,11 @@
+use wgsl "contact.wgsl" as contact
+struct HitPair { value: v4 }
+schedule Main {
+  table(Contacts,row: HitPair,capacity: 2)
+  pass intercept reads [FrameUniform] writes [Contacts] {
+    dispatch(contact::crossings,1)
+  }
+  pass show reads [FrameUniform,Contacts as Results] writes [Swapchain] {
+    draw(contact::screen,contact::sample_hit,vertices: 3,cull: none)
+  }
+}

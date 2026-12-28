@@ -32,7 +32,13 @@ fn reflected_sky(d:vec3f)->vec3f{return {{CANOPY}}(d);}
 struct Node { pos:vec4f, uv:vec4f }
 @group(1) @binding(0) var<storage,read> Shell:array<Node>;
 @group(1) @binding(2) var<storage,read> FilmState:array<vec4f>;
+@group(1) @binding(3) var<storage,read> BedCut:array<f32>;
+fn clearance_at(i:u32)->f32 {
+    if i>=150721u && i<200322u {return BedCut[i-150721u];}
+    return 1.;
+}
 fn stain_at(i:u32)->vec4f {
+    if i>=150721u && i<200322u {return vec4f(clearance_at(i),0.,0.,0.);}
     if i>=150721u || stage_settings().x<.5 {return vec4f(0.);}
     return FilmState[i];
 }
@@ -87,15 +93,17 @@ fn hidden(a:Address)->bool{
     if stage_settings().y==0. || channel_id()!=0. {return true;}
     return a.start>=200322u && (diving() || {{CURRENT}}().x>.5 || stage_settings().w==0. || event_time()<7.03 || event_time()>10.57);
 }
-@vertex fn sun_vertex(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
+struct SolarDepth { @builtin(position) clip:vec4f, @location(0) clearance:f32 }
+@vertex fn sun_vertex(@builtin(vertex_index) i:u32)->SolarDepth {
     let a=addr(i);
-    if hidden(a) {return vec4f(2,2,2,1);}
+    if hidden(a) {return SolarDepth(vec4f(2,2,2,1),1.);}
     // A cutout casts a solid shadow before the fragment coverage mask.
     // The density integral now supplies that shadow along the sun ray.
-    if a.start>=200322u && a.start<209162u && cloud_settings().x>0. {return vec4f(2,2,2,1);}
-    return key_clip(Shell[locate(a)].pos.xyz);
+    if a.start>=200322u && a.start<209162u && cloud_settings().x>0. {return SolarDepth(vec4f(2,2,2,1),1.);}
+    let j=locate(a);
+    return SolarDepth(key_clip(Shell[j].pos.xyz),clearance_at(j));
 }
-@fragment fn shadow(){}
+@fragment fn shadow(inlet:SolarDepth){if inlet.clearance<0. {discard;}}
 @vertex fn camera_vertex(@builtin(vertex_index) i:u32)->Fragment {
     let a=addr(i);
     if hidden(a) {

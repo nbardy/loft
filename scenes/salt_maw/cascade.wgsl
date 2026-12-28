@@ -10,6 +10,9 @@ struct Ejection { start:vec4f, velocity:vec4f, record:vec4f }
 @group(1) @binding(7) var<storage,read> SandPatch:array<vec2f>;
 @group(1) @binding(8) var<storage,read> Aperture:array<vec4f>;
 @group(1) @binding(9) var<storage,read> IntakeIndex:array<u32>;
+@group(1) @binding(10) var<storage,read> ToothPath:array<vec4f>;
+@group(1) @binding(11) var<storage,read> ToothBounds:array<vec4f>;
+@group(1) @binding(12) var<storage,read_write> ToothHits:array<vec4f>;
 fn plume()->vec4f {return {{PLUME}}();}
 fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
 {{GRID}}
@@ -20,6 +23,7 @@ fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
 {{SCARP}}
 {{PATCH}}
 {{COVER_SAMPLE}}
+{{SIEVE}}
 {{RILLS}}
 fn add_cloud(cell:u32,units:u32){
     // All of this thin layer is explicit at the camera. Keep the full
@@ -30,12 +34,14 @@ fn add_cloud(cell:u32,units:u32){
 {{MASS}}
 @compute @workgroup_size(128) fn spray(@builtin(global_invocation_id) id:vec3u){
     let i=id.x;
+    ToothHits[i]=vec4f(0.);
     CrumbMotes[i]=Mote(vec4f(0),vec4f(0));
     let t=min(frame.eye.w,53.);
     // The 122880 flake slots are idle until 7.25 s. The cover record
     // ends at 6 s. The last grains carried by the lip fade within 15 ticks.
     if t>0. && t<6.625 && {{DUST_CONTROLS}}().z>0. && {{ROOF}}()>0. && {{CURRENT}}().w>0. {
         intake_trail(i,t);
+        ToothHits[i]=incident;
         return;
     }
     if t<=7.25 || {{LAYER}}().y<=0. || {{STAGE}}().y<=0. {return;}

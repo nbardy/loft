@@ -1,56 +1,14 @@
-// Positions on the inner roll, measured by mouth_section.wgsl. A strand
-// passes freely down the middle or rides the sector which intercepted it.
-struct Rim {
-    tip:vec3f,
-    ray:vec3f,
-    axis:vec3f,
-    radius:f32,
-    offset:f32,
-    mean_radius:f32,
-}
-
-fn rim_sector(angle:f32,t:f32)->Rim {
-    let tick=u32(12.*t);
-    let f=fract(12.*t);
-    let k=2u*tick;
-    let lip=mix(Aperture[k],Aperture[k+2u],f);
-    let axis=normalize(mix(Aperture[k+1u].xyz,Aperture[k+3u].xyz,f));
-    let base=626u+80u*tick;
-    let a=base+u32(angle)%80u;
-    let b=base+(u32(angle)+1u)%80u;
-    let edge=mix(mix(Aperture[a].xy,Aperture[a+80u].xy,f),
-                 mix(Aperture[b].xy,Aperture[b+80u].xy,f),fract(angle));
-    // The measured section uses world Z and an XY perpendicular. Invert
-    // that projection, including a lateral component of the spine axis.
-    let theta=(angle-80.)*(6.28318530718/80.);
-    let x=cos(theta);
-    let z=sin(theta);
-    let along=axis.xy/max(.00001,dot(axis.xy,axis.xy));
-    let ray=vec3f(vec2f(-along.y,along.x)*x-along*(axis.z*z),z);
-    let tip=lip.xyz+ray*edge.x+vec3f(along,0.)*edge.y;
-    return Rim(tip,normalize(ray),axis,edge.x,edge.y,lip.w);
-}
-
-// x is signed radial miss, y is lead, z is the angular address and
-// w is equivalent aperture radius. A positive lead is still in front.
-fn rim_distance(p:vec3f,t:f32)->vec4f {
-    let k=2u*u32(12.*t);
-    let f=fract(12.*t);
-    let q=p-mix(Aperture[k].xyz,Aperture[k+2u].xyz,f);
-    let axis=normalize(mix(Aperture[k+1u].xyz,Aperture[k+3u].xyz,f));
-    let section=vec2f(dot(q.xy,vec2f(-axis.y,axis.x)),q.z);
-    let r=length(section);
-    var angle=80.;
-    if r>0. {angle+=atan2(section.y,section.x)*(80./6.28318530718);}
-    let edge=rim_sector(angle,t);
-    let lead=dot(q,axis)-edge.offset*smoothstep(0.,max(.1,edge.radius),r);
-    return vec4f(r-edge.radius,lead,angle,edge.mean_radius);
-}
-
+{{RIM_SAMPLE}}
 fn lip_visibility(p:vec3f,t:f32)->f32 {
     let gap=rim_distance(p,t);
     let outside=smoothstep(-.42,.34,gap.x)*(1.-smoothstep(-.46,.27,gap.y));
-    return (1.-outside)*(1.-smoothstep(.38,1.48,-gap.y/max(.1,gap.w)));
+    let depth=-gap.y/max(.1,gap.w);
+    let in_bore=smoothstep(.0,1.25,-gap.y);
+    // The lips flare outwards. Once the stream has passed the rolled
+    // edge the teeth and liner set visibility through the depth buffer.
+    let classic=(1.-outside)*(1.-smoothstep(.38,1.48,depth));
+    let feeding=(1.-outside*(1.-in_bore))*(1.-smoothstep(1.05,2.65,depth));
+    return mix(classic,feeding,{{COUPLING}}());
 }
 
 // Adjacent intervals evaluate exactly the same endpoint. xyz is its
@@ -67,18 +25,32 @@ fn released_sand(site:vec2f,level:f32,seed:u32,birth:f32,t:f32)->vec4f {
     let band=vec3f(site*.95,birth*1.9);
     let drift=vec2f(grain3(band),grain3(band+vec3f(9.6,5.3,12.1)))-.5;
     let slip=(.18+.14*flow)*(1.52*drift+.54*(vec2f(rnd(seed+5u),rnd(seed+6u))-.5));
-    let v=vec3f(east+slip.x,-.27-.37*rnd(seed+2u)-.21*flow,south+slip.y);
+    var v=vec3f(east+slip.x,-.27-.37*rnd(seed+2u)-.21*flow,south+slip.y);
+    if {{COUPLING}}()>0. {
+        // Unsupported sand accelerates towards the low-pressure core.
+        // Limit the acquired speed to free fall over the local head.
+        let d=rim_distance(origin,birth);
+        let at=rim_sector(d.z,birth);
+        let drop=min(max(0.,d.y),min(2.35,flow*.23));
+        let draw=at.tip-at.radius*at.ray-origin;
+        let intake=draw/max(.8,length(draw));
+        v+=intake*sqrt(19.62*drop)*(.29+.24*grain3(band))*{{COUPLING}}();
+    }
     let age=max(0.,t-birth);
     let free=ballistic_grain(origin,v,age);
     let loose=vec4f(free,0.);
-    if age<=0. || rnd(seed+7u)>.53 {return loose;}
+    let response={{COUPLING}}();
+    if age<=0. || (response<=0. && rnd(seed+7u)>.53) {return loose;}
     let end=rim_distance(free,t);
     if end.y>0. {return loose;}
 
     // Bracket the moving intersection between emission and the current
     // exposure. The middle of the opening has no collision response.
     let start=rim_distance(origin,birth);
-    if start.y<=-.8 {return loose;}
+    if start.y<=-.8 {
+        if response>0. {return mix(loose,across_teeth(origin,v,birth,t,0.),response);}
+        return loose;
+    }
     var lo=0.;
     var hi=age;
     var before=start.y;
@@ -96,7 +68,10 @@ fn released_sand(site:vec2f,level:f32,seed:u32,birth:f32,t:f32)->vec4f {
     }
     let touch=smoothstep(-.8,.02,start.y)*(1.-smoothstep(.22,.86,abs(gap.x)))
         *(1.-smoothstep(.04,.32,abs(gap.y)));
-    if touch<=0. {return loose;}
+    if touch<=0. {
+        if response>0. {return mix(loose,across_teeth(origin,v,birth,t,0.),response);}
+        return loose;
+    }
     let stamp=birth+hit;
     let at=rim_sector(gap.z,stamp);
     let grain=ballistic_grain(origin,v,hit);
@@ -107,7 +82,19 @@ fn released_sand(site:vec2f,level:f32,seed:u32,birth:f32,t:f32)->vec4f {
     let grooves=grain3(9.2*at.ray+vec3f(3.4,5.3,1.8)+1.87*coarse);
     let pocket=smoothstep(.39,.68,.48*coarse+.52*grooves);
     let upper=smoothstep(-.52,.77,at.ray.y);
-    let hold=.043+.037*pocket+.063*rnd(seed+4u);
+    // Resolve compression normal to the moving roll. Sliding grains
+    // clear it sooner than those whose tangential speed friction arrests.
+    let step_s=.005;
+    let rim_speed=(rim_sector(gap.z,stamp+step_s).tip-rim_sector(gap.z,max(0.,stamp-step_s)).tip)/(2.*step_s);
+    let against=v-vec3f(0.,9.81*hit,0.)-rim_speed;
+    let normal=normalize(at.axis-at.ray*clamp(.65-gap.x,-.6,1.4));
+    let closing=max(0.,-dot(normal,against));
+    let shear=against+closing*normal;
+    let friction=min(1.,.56*closing/max(.01,length(shear)));
+    let dragged=(1.-friction)*shear;
+    let transit=sqrt(2.*(.1+.18*pocket)/9.81);
+    let residence=transit/(1.+.077*length(dragged));
+    let hold=mix(.043+.037*pocket+.063*rnd(seed+4u),residence*(.7+.48*rnd(seed+4u)),response);
     let ride=min(hold,dt);
     let ledge=rim_sector(gap.z,stamp+ride);
     // A particle retains its own normal distance to the return. Smaller
@@ -125,6 +112,25 @@ fn released_sand(site:vec2f,level:f32,seed:u32,birth:f32,t:f32)->vec4f {
     let drive=.36+.24*size+.13*grooves;
     let slip_speed=2.6+3.3*(1.-size)+1.5*pocket;
     let exit_velocity=drive*momentum-slip_speed*ledge.ray+2.2*lateral*tangent+vec3f(0.,-2.2*upper,0.);
+    if response>0. {
+        // A near miss keeps moving through the throat. Do not average
+        // a colliding grain and a free grain through a solid blade.
+        if touch<=rnd(seed+7u) || closing<=0. {
+            return mix(loose,across_teeth(origin,v,birth,t,0.),response);
+        }
+        let to_centre=-ledge.ray;
+        let sliding=dragged-dot(dragged,ledge.axis)*ledge.axis;
+        let down=vec3f(0.,-9.81,0.);
+        let peel=sliding+down*ride;
+        let point=ledge.tip+(grain-at.tip)+ride*(sliding+.5*down*ride)
+            +seat*(to_centre*(.18+.43*pocket)+ledge.axis*(.12+.45*size));
+        let load=touch*seat*(.41+.59*pocket);
+        if dt<=hold {return mix(loose,vec4f(point,load),response);}
+        let edge_v=(rim_sector(gap.z,stamp+ride+step_s).tip-rim_sector(gap.z,stamp+ride-step_s).tip)/(2.*step_s);
+        let speed=edge_v+peel+to_centre*sqrt(19.62*(.31+.56*pocket))
+            -ledge.axis*(.31+.27*(1.-friction))*closing;
+        return mix(loose,across_teeth(point,speed,stamp+hold,t,load),response);
+    }
     let fall=ballistic_grain(carry,exit_velocity,max(0.,dt-hold));
     let caught=touch*seat*(.17+.83*pocket)*(.25+.75*upper);
     return vec4f(mix(free,fall,touch),caught);
@@ -173,7 +179,16 @@ fn intake_trail(i:u32,t:f32){
     let through=lip_visibility(.5*(first.xyz+last.xyz),t);
     let free_share=.021*(1.-smoothstep(5.,9.,age));
     let on_lip=.29*(1.-smoothstep(11.,15.,age));
-    let share=mix(free_share,on_lip,held)*{{CURRENT}}().w;
+    let coupled={{COUPLING}}();
+    // During free fall the low layer is already represented by the
+    // bed. Increase the resolved share once a strand enters free space,
+    // especially where the rising lip has interrupted its descent.
+    let lag=rim_distance(.5*(first.xyz+last.xyz),t);
+    let crossing=smoothstep(-1.25,1.75,-lag.y);
+    let ripple=grain3(vec3f(site*1.63,3.9*born/24.));
+    let braid=.18+.82*smoothstep(.31,.69,ripple);
+    let film=mix(.004+.022*crossing,.24,saturate(held))*braid*(1.-smoothstep(11.,15.,age));
+    let share=mix(mix(free_share,on_lip,held),film,coupled)*{{CURRENT}}().w;
     let volume=(.72*.72/f32(area))*loss*fraction*unbroken*through*share;
     let pale=.73+.28*rnd(seed+3u)+.23*held;
     CrumbMotes[i]=Mote(vec4f(last.xyz,volume),vec4f(chord,pale));

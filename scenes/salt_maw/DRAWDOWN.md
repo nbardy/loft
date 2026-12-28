@@ -4,7 +4,35 @@ The first motion should be a hole widening under its own weight. The far lip bre
 
 [Screening room](../../out/sandworm_atlas/drawdown-master.html) · [Portable page](../../out/sandworm_atlas/drawdown-master/Drawdown-review.html) · [First print](../../out/sandworm_atlas/drawdown.html) · [Contact studies](../../out/sandworm_atlas/drawdown/study.html) · [Shot settings](drawdown.json) · [Earlier cut](CATARACT.md)
 
-## Where to look
+## Ingestion
+
+The [three-second mouth study](../../out/sandworm_atlas/ingestion/Ingestion.html) holds the opening lens through frame 29 and follows the face through frame 72. The slider compares the same 17 exposures with the pressure take. Set the film to quarter speed and follow the sand between the lips during the last third of the first shot.
+
+```sh
+tools/loft-verify/salt_maw/drawdown.sh out/sandworm_atlas/ingestion --bite out/sandworm_atlas/drawdown-master/pressure
+```
+
+The previous pressure negative is optional. Leave out its folder to render just the film and measurements. Use a fresh destination if any shader or control changes. The preset keeps the pressure lens, shutter, Oasis grade, 25.2 m/s drive and a zero rigid fraction. `bite_response = 1` enables contact on the Drawdown shot. At zero the graph uses the earlier response.
+
+### What the mouth feels
+
+1. Run the pressure stroke once. At pose k, sample the loose layer from pose k−1 at the **current folded** tip. Use both horizontal neighbours on each side of the centreline. The completed step is essential because a cover interval interpolates between two mouth poses. Reading the end of that same interval would make the actuator depend on its own future travel.
+2. Let h be static cover plus the signed change in loose height, in metres. The fraction of remaining stroke released is `jaw_relief × (1 − smoothstep(0, roof_depth_m, h))`. When the bed drops the lips can part. A pile pressing on them can delay the stroke. [BiteLoad](biteload.wgsl) records static height, mobile height, prescribed opening and corrected opening. Refit the driven spine, springs and lip, clear the provisional sand transfers and solve again. Only this last bed pays for the intake. This is one correction on a prescribed path. It leaves the worm's forward speed and landing unchanged.
+3. Use the [measured inner roll](rim_sample.wgsl) to intersect the camera and solar depth rays with the same opening. Behind the roll, intersect 60 meridians from the rendered inner wall with a plane normal to the curved spine. A ray from its centre to the sample measures the local radius. A constant radius left a bright band of terrain between the fangs as the liner widened. The coarser [ray mesh](clear_passage.wgsl) tests triangle centres. The loose layer still owns the volume ledger. The signed [cut](cavity.wgsl) suppresses the part of a single-valued height field that would otherwise continue through the hollow throat.
+
+### What each stream hits
+
+The [contact pass](intake_trails.wgsl) evaluates each end of a packet from its own release time. Tangential slip on the moving roll is bounded by dry friction. A parcel either slides on the return or falls through the opening. At the trailing edge it inherits the local velocity, then falls under gravity. The resolved fraction spends only the corresponding donor debit. Remainders are unresolved swallowed material. The stream width and resolved optical fraction are art controls.
+
+A fang can travel about 2.1 m in a 12 Hz step. Each of 144 fangs contributes five cross sections sampled from the actual [enamel chart](tooth_path.wgsl). Fit area-equivalent circles, join four tapers and sweep between poses. Cull groups of eight, then individual swept bounds. [Advance against a supporting plane](../../stdlib/physics/swept_taper.wgsl) until separation is at most 50 µm, up to 20 iterations. The grain chord over one pose differs from a gravity arc by at most g Δt²/8, or 8.52 mm, within the 34 mm collision radius. The timing tolerance applies to the linear surrogate. A grazing touch can still be missed at the iteration limit. [Resolve](sieve_grains.wgsl) up to two impacts with friction 0.38 and normal restitution 0.075 relative to the moving tooth. ToothHits records the latest impact on either end of a strand. Many strands become hidden or lose their optical weight.
+
+The [light grid](curtain.wgsl) integrates four locations along each exposed strand into 25 cm cells facing the sun. Spread projected area over the eight neighbours and sum optical depth down each column to the slab midpoint. Attenuate the direct beam on both grains and skin. The falling layer casts its own shadow without issuing a second cloud. The far plume keeps its existing transport.
+
+[Contact checks](../../tools/loft-verify/salt_maw/check_bite.py) compare a disabled stroke, full contact and a toothless mouth. They test the predicted displacement at all 313 poses, section centres against rendered vertices, rebound in the moving frame, both ends of a deflected strand, the projected area and the optical depth prefix. A separate shallow crossing has known first contact at 1/30 of an interval even when both endpoints are outside.
+
+In this take, the folded-tip correction peaks at 2.0833 s of simulation time. The additional 0.0610 opening fraction buys 0.366 m of reach. The loose-layer debit rises from 122.806 to 130.818 m³. Maximum imbalance over the cover history is 1.72 × 10⁻⁶ m³. At 2.4375 s (1.1875 s on film) 27 teeth register contact. Of 387 intercepted strands with positive optical weight, 381 move by over 1 cm relative to the toothless control. These are simulation counts before camera occlusion. Both prints use the same lens, shutter, grade and body motion. The new print also increases `intake_dust` from 0.44 to 1.02. This weights the visible sand and its shadow. The bed ledger is independent of this setting. See the [GPU measurements](../../out/sandworm_atlas/ingestion/verification.json).
+
+## Where to look in the earlier cuts
 
 Start with [the early opening](../../out/sandworm_atlas/drawdown-master/pressure/Drawdown.mp4). At 0.77 s the lower valve lifts clear while the middle of the dune continues to fall. At 0.90 s the two lips straddle a curtain of moving sand. This is my preferred take for the bite. The [later opening](../../out/sandworm_atlas/drawdown-master/Drawdown.mp4) holds a smaller, deeper pocket for longer. Its first white curl is easier to read. The [quarter-speed view](../../out/sandworm_atlas/drawdown-master/First-contact.mp4) follows that later opening. Aim the slider at frame 22 of 29 and switch between the takes with the frame held still.
 
@@ -94,6 +122,7 @@ Opening early increases the affected area. The pocket takes more material while 
 | Control | Effect |
 | --- | --- |
 | `drawdown` | Set to 1 for the opening in action 7 with sand enabled and positive roof depth. Zero keeps legacy placement. |
+| `bite_response` | Couple the moving cover to the jaw and resolve grains on the lips and teeth. Requires the loose cover. Zero preserves the pressure take. |
 | `jaw_relief` | Share of remaining jaw travel released as the folded tip unloads. Zero preserves the later opening. |
 | `dune_ribs` | Wind relief transported with the loose cover. The print uses 0.93. |
 | `dust_scatter` | Controls the updated optical path. Leave at 1 for this print. |

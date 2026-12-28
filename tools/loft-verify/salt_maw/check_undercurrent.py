@@ -13,6 +13,10 @@ from negative import SCENE, buffer, warm
 def audit(folder, plan_file):
     plan=json.loads(plan_file.read_text())
     folder.mkdir(parents=True,exist_ok=True)
+    bite=plan["live"].get("bite_response",0)>0
+    if bite:
+        from check_bite import measure as check_bite, shallow_crossings
+        sweeps=shallow_crossings(folder)
     with warm(folder,SCENE,"256x128") as port:
         result,checks,track,raw_tables=stats(port,plan["live"])
         def history():
@@ -87,6 +91,11 @@ def audit(folder, plan_file):
             from check_drawdown import measure
             draw, verified = measure(port, plan["live"], folder)
             result.update(draw)
+            checks.update(verified)
+        if bite:
+            checks["shallow and expanding contact"]=sweeps
+            extra, verified=check_bite(port,plan["live"])
+            result.update(extra)
             checks.update(verified)
         checks={k:bool(v) for k,v in checks.items()}
         report=dict(results=result,checks=checks)
