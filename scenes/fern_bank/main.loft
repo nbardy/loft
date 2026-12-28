@@ -32,7 +32,8 @@ param directionality: f = 1 in 0..1
 # 7 indirect, 8 linear, 9 class, 10 habitat, 11 mesh normal, 12 solar, 13 finite,
 # 14 water path / 2.5 m, Fresnel, sun visibility, 15 openings alone.
 # 16 single-sample surface ID and distance, encoded in sRGB bytes.
-param channel: f = 0 in 0..16
+# 17 mirror coverage (old projection miss, sky substitution weight, water).
+param channel: f = 0 in 0..17
 param openings: f = 1 in 0..2
 param bounce: f = 1 in 0..1
 param sky: f = 1 in 0..2

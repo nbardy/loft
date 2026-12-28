@@ -56,7 +56,8 @@ fn stream_in_air(background_rgb:vec3f,e:vec3f,d:vec3f,limit:f32,step_m:f32,pixel
     return light+tr*background_rgb;
 }
 fn reflected_uv(p:vec3f)->vec2f {
-    return screen_uv(vec3f(p.x,2.*level()-p.y,p.z));
+    let clip=mirror_clip(vec3f(p.x,2.*level()-p.y,p.z));
+    return .5+vec2f(.5,-.5)*clip.xy/max(.001,clip.w);
 }
 fn river_mirror(p:vec3f,d:vec3f,t:f32)->vec3f {
     let dims=vec2f(frame.size.xy);
@@ -65,30 +66,45 @@ fn river_mirror(p:vec3f,d:vec3f,t:f32)->vec3f {
     let speed=dot(forward,d);
     let first=dot(p-origin,forward);
     let fallback=outside(p,d)*1.16;
-    if speed<.024 {return fallback;}
+    if speed<.024 {return select(fallback,vec3f(1.,1.,1.),sample_mode()==17u);}
     var length_m=clamp(.92+.718*t,.26,7.9);
     var uv=reflected_uv(p+d*length_m);
+    let test=p+d*length_m;
+    let old=screen_uv(vec3f(test.x,2.*level()-test.y,test.z));
+    let missed=any(abs(old-.5)>=vec2f(.5));
+    var best=uv;
+    var error=10000.;
+    var path=length_m;
     // Reflection depth resolves parallax across a rippled interface.
     // Discontinuities use the last valid projected distance.
-    for(var i=0u;i<3u;i++){
+    for(var i=0u;i<4u;i++){
         if any(abs(uv-.5)>vec2f(.5)) {break;}
         let z=textureLoad(RearZ,uv_pixel(uv),0);
-        if z>=1. {length_m=29.;break;}
+        if z>=1. {if error>=10000. {path=29.;} break;}
         let dist=(.006/(1.0001-z)-first)/speed;
         if dist<.002 {break;}
+        let delta=abs(length_m-dist)/(dist+t);
+        if delta<error {best=uv;path=dist;error=delta;}
+        if delta<.002 {break;}
         length_m=clamp(mix(length_m,dist,.86),.002,26.);
         uv=reflected_uv(p+d*length_m);
     }
+    uv=best;
+    length_m=min(path,29.);
+    var lost=0.;
     var image=vec3f(0.);
     for(var j=0u;j<7u;j++){
-        let xy=uv+polar(2.39996323*f32(j))*sqrt(f32(j))*.951/dims;
+        let xy=uv+polar(2.39996323*f32(j))*sqrt(f32(j))*.637/dims;
         let pixel=uv_pixel(xy);
         let c=textureLoad(Reflection,pixel,0);
         let z=textureLoad(RearZ,pixel,0);
         image+=select(fallback,c.rgb,z<1.);
+        lost+=f32(z>=1.);
     }
     let edge=max(abs(uv.x-.5),abs(uv.y-.5));
-    let surface=mix(image/7.,fallback,smoothstep(.465,.5,edge));
+    let blend=smoothstep(.472,.5,edge);
+    if sample_mode()==17u {return vec3f(f32(missed),mix(lost/7.,1.,blend),1.);}
+    let surface=mix(image/7.,fallback,blend);
     let pixel=(t+length_m)*extent().x*2./dims.x;
     return stream_in_air(surface,p,d,length_m,.047,pixel);
 }

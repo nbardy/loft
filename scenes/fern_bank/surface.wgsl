@@ -55,7 +55,7 @@ fn image_vertex(v:Vertex,clip:vec4f)->Hit {
     let v=vertex_at(i);
     if v.tag==0u || !outdoors() {return Hit(CULLED,vec3f(0),UP,vec2f(0),0u);}
     let p=vec3f(v.x,2.*level()-v.y,v.z);
-    return image_vertex(v,camera_clip(p,vec2f(0)));
+    return image_vertex(v,mirror_clip(p));
 }
 
 struct Tissue {
@@ -314,13 +314,13 @@ fn illuminate(p:vec3f,n:vec3f,m:Tissue,v:vec3f,f:Patch,thin:bool,quality:u32)->I
         let wet=smoothstep(0.,.012,depth);
         let refraction=ripple_focus(p,d,depth,pixel,clock_s());
         let entry=sun_visibility(refraction.entry,UP,pixel,quality);
-        let flux=(1.-.02037)*(1.-fifth(1.-d.y))*refraction.gain;
+        let flux=(1.-dielectric_fresnel(d.y,1./WATER_IOR))*refraction.gain;
         // Keep shadows of rocks between the interface and the bed.
         // The solar map is still an air-space estimate in that last span.
         sun=mix(sun,entry*m.local_sun*mix(.31,1.,sun),wet);
         d=normalize(mix(d,refraction.light,wet));
-        beam*=mix(vec3f(1.),flux*exp(-refraction.path*EXTINCTION),wet);
-        indirect_tint=exp(-.72*depth*EXTINCTION);
+        beam*=mix(vec3f(1.),flux*exp(-refraction.path*DOWNWELLING),wet);
+        indirect_tint=exp(-depth*DOWNWELLING);
     }
     let nl=dot(m.normal,d);
     let front=max(0.,nl)*smoothstep(-.14,.08,dot(n,d));

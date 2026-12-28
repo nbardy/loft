@@ -3,7 +3,12 @@
 const LIP=vec3f(-.91,2.56,-11.50);
 const FALL_WIDTH=.436;
 const THROW_M=.732;
-const EXTINCTION=vec3f(2.89,1.247,2.383);
+// Apparent attenuation of downwelling irradiance differs from the loss
+// of image contrast along a sightline. Forward scattering can still
+// illuminate a pebble even after it has obscured a distant one.
+const WATER_IOR=1.333;
+const DOWNWELLING=vec3f(.674,.352,.71);
+const EXTINCTION=vec3f(1.43,.814,1.61);
 fn bed_uv(xz:vec2f)->vec2f {return (xz+vec2f(4.8,14.3))/vec2f(9.6,19.2);}
 const BRIDGE=184u;
 const RIDGE_START=4641792u;

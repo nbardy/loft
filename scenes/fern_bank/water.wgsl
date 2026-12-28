@@ -76,13 +76,25 @@ fn contact(pixel:vec2f,p:vec3f,t:f32,n:vec3f)->f32 {
     return 1.-min(.81,dark*(1.94/16.));
 }
 
+fn resolved_wave(p:vec3f,d:vec3f,pixel:f32)->vec3f {
+    let axes=basis();
+    let scale=pixel*max(.001,dot(d,axes[2]));
+    let dy=select(-1.,1.,d.y>=0.)*max(.037,abs(d.y));
+    let cross_x=axes[0].xz-d.xz*(axes[0].y/dy);
+    let cross_y=axes[1].xz-d.xz*(axes[1].y/dy);
+    return ripple_footprint(p.xz,mat2x2f(cross_x*scale,cross_y*scale),clock_s());
+}
+
 fn interface_range(e:vec3f,d:vec3f)->f32 {
     if d.y>=-.009 || e.y<=level() {return 1000.;}
     var dist=(level()-e.y)/d.y;
     if dist>20. {return 1000.;}
     for(var j=0u;j<3u;j++){
         let p=e+d*dist;
-        let w=ripple_surface(p.xz,dist*extent().x*2./f32(frame.size.x),clock_s(),wilderness());
+        let pixel=dist*extent().x*2./f32(frame.size.x);
+        var w:vec3f;
+        if wilderness() {w=resolved_wave(p,d,pixel);}
+        else {w=ripple_surface(p.xz,pixel,clock_s(),false);}
         let step_m=(p.y-level()-w.x)/min(-.055,d.y-dot(w.yz,d.xz));
         dist-=clamp(step_m,-.112,.112);
     }
@@ -131,27 +143,38 @@ fn submerged(p:vec3f,d:vec3f,t:f32,under:vec4f)->vec4f {
 fn water_color(p:vec3f,d:vec3f,t:f32,base:vec4f)->vec3f {
     let pixel=t*extent().x*2./f32(frame.size.x);
     let coverage=select(max(.08,-d.y),sqrt(max(.04,-d.y)),wilderness());
-    let wave=ripple_surface(p.xz,pixel/coverage,clock_s(),wilderness());
+    var wave:vec3f;
+    if wilderness() {wave=resolved_wave(p,d,pixel);}
+    else {wave=ripple_surface(p.xz,pixel/coverage,clock_s(),false);}
     var whitewater=vec3f(0.);
     if wilderness() {whitewater=plunge_foam(spillway(),p.xz,clock_s(),pixel/coverage);}
     let n=normalize(horizontal(-wave.yz-whitewater.yz,1.));
     let view=saturate(-dot(d,n));
     let sun=sun_visibility(p,UP,pixel,8u);
     let reflection=mirror_radiance(p,reflect(d,n),t);
-    let refracted=refract(d,n,1./1.333);
+    if sample_mode()==17u {return reflection;}
+    let refracted=refract(d,n,1./WATER_IOR);
     var bottom:vec4f;
     if wilderness() {bottom=river_bed(p,refracted,base);}
     else {bottom=submerged(p,refracted,t,base);}
     let dist=bottom.w;
     let trans=exp(-dist*select(vec3f(1.98,.848,.635),EXTINCTION,wilderness()));
-    var scatter=vec3f(.015,.139,.105)*(.37*Controls[5].z+.68*sun*Controls[4].z);
+    let scatter=vec3f(.015,.139,.105)*(.37*Controls[5].z+.68*sun*Controls[4].z);
+    var under=mix(scatter,bottom.rgb,trans);
+    let c=1.-view;
+    var fresnel=.02037+.97963*c*c*c*c*c;
     if wilderness() {
         let light=outside(p,UP)*.21+key_rgb()*sun*.184;
-        scatter=vec3f(.036,.117,.061)*light;
+        let shoal=1.-smoothstep(.10,1.739,bar_line(p.z)-p.x);
+        let tint=mix(vec3f(.019,.119,.032),vec3f(.113,.114,.027),shoal);
+        // Incoming light attenuates with depth. Outgoing light attenuates
+        // over the whole ray. Integrate the product before crossing the
+        // interface, where radiance / n² is invariant.
+        let decay=EXTINCTION+DOWNWELLING*max(0.,-refracted.y);
+        let veil=tint*light*EXTINCTION*(1.-exp(-dist*decay))/decay;
+        under=(bottom.rgb*trans+veil)/(WATER_IOR*WATER_IOR);
+        fresnel=dielectric_fresnel(view,1./WATER_IOR);
     }
-    let under=mix(scatter,bottom.rgb,trans);
-    let c=1.-view;
-    let fresnel=.02037+.97963*c*c*c*c*c;
     if sample_mode()==14u {return vec3f(min(1.,dist*.4),fresnel,sun);}
     let sun_glint=pow(saturate(dot(reflect(d,n),sunlight())),915.)*sun;
     let interface_rgb=mix(under,reflection,fresnel)+key_rgb()*sun_glint*.63;
@@ -186,7 +209,7 @@ fn mist(rgb:vec3f,e:vec3f,d:vec3f,t:f32)->vec3f {
     let occupied=a.w>.001;
     let channel=sample_mode();
     let color=channel==0u || channel==8u;
-    if channel==14u {
+    if channel==14u || channel==17u {
         if !outdoors() {return be_color(vec3f(0.));}
         let t=interface_range(e,d);
         if t<.001 || t>=select(100.,a.w,occupied) {return be_color(vec3f(0.));}

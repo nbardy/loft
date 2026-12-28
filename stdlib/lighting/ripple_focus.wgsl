@@ -22,14 +22,18 @@ fn rf_random(k: u32) -> f32 {
     return f32((a>>22u)^a)/4294967296.;
 }
 
-fn rf_mode(i: u32, pixel: f32) -> rf_Mode {
-    let phase = 6.28318530718*rf_random(i+912u);
+fn rf_mode(i: u32, pixel: f32, curved:bool) -> rf_Mode {
+    // Alternate the wave fronts as well as their wavelengths.
+    let az=array<f32,9>(.194,2.417,4.623,3.688,1.013,5.861,2.863,.421,4.383);
+    let wave=array<f32,9>(13.,24.,39.,57.,78.,104.,136.,180.,238.);
+    let power=array<f32,9>(.028,.025,.025,.024,.023,.022,.022,.020,.019);
+    let phase=select(6.28318530718*rf_random(i+912u),az[i],curved);
     let d = vec2f(cos(phase),sin(phase));
-    let k = 13.*pow(1.594,f32(i));
+    let k = select(13.*pow(1.594,f32(i)),wave[i],curved);
     let omega = sqrt(9.81*k+.000074*k*k*k);
     let damp = 1.-smoothstep(1.27,3.86,pixel*k);
-    let amplitude = exp(-.129*f32(i));
-    return rf_Mode(d,k,omega,.042*damp*amplitude,.042*amplitude);
+    let amplitude = select(.042*exp(-.129*f32(i)),power[i],curved);
+    return rf_Mode(d,k,omega,damp*amplitude,amplitude);
 }
 
 // A slowly curved wavefront over a shear current. The Jacobian carries
@@ -58,11 +62,39 @@ fn ripple_surface(xz: vec2f, pixel: f32, t: f32, curved:bool) -> vec3f {
     var value = vec3f(0.);
     let flow = rf_current(xz,t,curved);
     for (var i=0u; i<9u; i++) {
-        let m = rf_mode(i,pixel);
+        let m = rf_mode(i,pixel,curved);
         let h = m.k*dot(flow.p,m.d)-m.omega*t+f32(i)*1.76;
         value += m.a*vec3f(sin(h)/m.k,(m.d*flow.jacobian)*cos(h));
     }
     return value;
+}
+
+// The columns of footprint are the displacement (metres in XZ) of
+// neighbouring pixel centres at the water surface. Only their projection
+// on the wave covector matters. A long footprint parallel to a crest
+// should leave its crosswise slope intact.
+fn ripple_footprint(xz:vec2f,footprint:mat2x2f,t:f32)->vec3f {
+    let flow=rf_current(xz,t,true);
+    var sum=vec3f(0.);
+    for(var i=0u;i<9u;i++){
+        let m=rf_mode(i,0.,true);
+        let k=m.d*flow.jacobian;
+        let span=m.k*length(k*footprint);
+        let amplitude=m.full*(1.-smoothstep(1.27,3.86,span));
+        let h=m.k*dot(flow.p,m.d)-m.omega*t+f32(i)*1.76;
+        sum+=amplitude*vec3f(sin(h)/m.k,k*cos(h));
+    }
+    return sum;
+}
+
+fn dielectric_fresnel(cosine:f32,eta:f32)->f32 {
+    let c=saturate(cosine);
+    let square=1.-eta*eta*(1.-c*c);
+    if square<=0. {return 1.;}
+    let t=sqrt(square);
+    let s=(eta*c-t)/(eta*c+t);
+    let p=(c-eta*t)/(c+eta*t);
+    return .5*(s*s+p*p);
 }
 
 // Supply a direction towards an above-horizon sun and positive vertical
@@ -84,11 +116,11 @@ fn ripple_focus(p: vec3f, sun: vec3f, depth: f32, pixel: f32, t: f32) -> RippleF
     var variance = 0.;
     var stretch = 0.;
     // Isotropic per-axis slope variance of the shorter waves. Initially
-    // sum(.042² exp(-.258 i))/4, with i = 0..8. The two factors of 1/2
+    // sum(power[i]²)/4, with i = 0..8. The two factors of 1/2
     // come from the cosine and from the unknown transverse orientation.
-    var tail = .00174907476;
+    var tail = .001217;
     for (var i=0u; i<9u; i++) {
-        let m = rf_mode(i,pixel);
+        let m = rf_mode(i,pixel,true);
         if m.a==0. {break;}
         tail = max(0.,tail-.25*m.full*m.full);
         let direction = m.d*flow.jacobian;

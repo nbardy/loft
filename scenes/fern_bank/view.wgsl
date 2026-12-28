@@ -45,6 +45,20 @@ fn screen_uv(p:vec3f)->vec2f {
     let v=camera_clip(p,vec2f(0));
     return .5+vec2f(.5,-.5)*v.xy/max(.001,v.w);
 }
+// The reflected banks lie wholly on one side of the mean plane.
+// Place the upper boundary just past its horizon and spend the rest
+// of the virtual sensor on grazing rays which would leave the frame.
+fn mirror_clip(p:vec3f)->vec4f {
+    let clip=camera_clip(p,vec2f(0));
+    if !wilderness() {return clip;}
+    let back=eye_direction();
+    let horizon=back.y/(max(.015,length(back.xz))*extent().y);
+    let sign=select(-1.,1.,eye().y>=level());
+    let top=clamp(sign*horizon+.116,-.761,1.291);
+    let bottom=min(-1.549,top-1.944);
+    let y=(2.*clip.y-sign*clip.w*(top+bottom))/(top-bottom);
+    return vec4f(clip.x/1.163,y,clip.zw);
+}
 fn sunlight()->vec3f {return compass(Controls[4].xy);}
 fn solar_span()->f32 {return select(6.94,22.8,wilderness());}
 fn solar_range()->f32 {return select(18.,36.,wilderness());}
