@@ -28,7 +28,8 @@ fn refracted_bed(p:vec3f,d:vec3f)->vec3f {
         let weight=w.x*w.y*sample.valid.x;
         sum+=sample.radiance_depth.rgb*weight;norm+=weight;
     }
-    return sum/max(1.e-8,norm)*tannin_transmittance(t);
+    let tr=creek_transmittance(t);
+    return sum/max(1.e-8,norm)*tr+creek_scatter(tr);
 }
 struct Incident { sh:DiffuseSH, sources:vec2f, depth:f32 }
 fn incident_light(tri:LightTriangle)->Incident {
@@ -81,7 +82,7 @@ fn lit_surface(p:vec3f,v:vec3f,s:SurfaceClosure,finish:ForestFinish,tri:LightTri
     }
     var sun=sun_flux(clearing(p))*light.sources.x;
     if light.depth>.001 {
-        sun*=tannin_transmittance(light.depth/sun_axis().y)*(1.-water_fresnel(sun_axis().y));
+        sun*=creek_transmittance(light.depth/sun_axis().y)*(1.-water_fresnel(sun_axis().y));
     }
     col+=forest_eval(s,finish,v,sun_axis())*sun;
     if light.sources.y>0. {
@@ -97,14 +98,17 @@ fn lit_hit(h:Hit,p:vec3f,v:vec3f)->vec3f {
 }
 fn reflected_hit(o:vec3f,d:vec3f)->vec4f {
     var h=scene_hit(o,d,65.,false);
-    if h.id==EMPTY {return vec4f(sky_at(o,d),70);}
+    // A reflected ray crosses the same bank mist as a direct camera ray.
+    // Use the air distance up to the first surface, never through the bed.
+    let air=creek_air(o,d,h.t);
+    if h.id==EMPTY {return vec4f(air.rgb+air.w*sky_at(o,d),70);}
     var p=o+d*h.t;
     if h.material==WATER {
         let under=trace_forest(p+d*.001,d,5.,false,true);
         if under.id==EMPTY {return vec4f(.11,.083,.041,5);}
         h=under;p+=d*(h.t+.001);
     }
-    return vec4f(lit_hit(h,p,-d),distance(o,p));
+    return vec4f(air.rgb+air.w*lit_hit(h,p,-d),distance(o,p));
 }
 {{PROBE_BAKE}}
 {{CACHE_BAKE}}

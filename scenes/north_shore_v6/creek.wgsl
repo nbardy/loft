@@ -28,8 +28,11 @@ fn water_at(ij:vec2u)->vec4f {
     // Short cross-channel capillaries fan the reflected sky into moving-looking ribbons.
     let a=21.*p.z+6.*p.x+2.3*sin(3.*p.x+p.z);
     let b=38.*p.z-11.*p.x+.67*sin(9.*p.z);
-    slope+=.0038*cos(a)*(vec2f(6,21)+2.3*cos(3.*p.x+p.z)*vec2f(3,1))
-          +.0021*cos(b)*vec2f(-11.,38.+6.03*cos(9.*p.z));
+    // Leave quiet water between obstructions. Capillary slope grows where
+    // the bed drops or the flow wraps past a rock, not uniformly upstream.
+    let current=.24+.58*max(foam,1.-smoothstep(.2,1.16,abs(p.z+.55)));
+    slope+=current*(.0038*cos(a)*(vec2f(6,21)+2.3*cos(3.*p.x+p.z)*vec2f(3,1))
+          +.0021*cos(b)*vec2f(-11.,38.+6.03*cos(9.*p.z)));
     let rapids=.30*creek_foam(p);
     let lace=smoothstep(.22,.63,noise(p.xz*65.)+.24*noise(p.xz*119.));
     return vec4f(wave.yz+slope,clamp(foam*lace+rapids,0.,.90),0);

@@ -5,7 +5,7 @@ const MOSS_COUNT=196608u;
 const CAPACITY=524288u;
 const EMPTY=0xffffffffu;
 const UP=vec3f(0,1,0);
-// Keep the sun disk aligned in the visibility bake, the Cinema hint and both cameras.
+// Keep the sun disk aligned in the visibility bake and both cameras.
 fn sun_axis()->vec3f {return normalize(vec3f(-.42,.84,-.39));}
 fn sun_ray(k:u32)->vec3f {
     let s=sun_axis();let tangent=normalize(cross(UP,s));

@@ -60,7 +60,7 @@ Both versions call `creek_forest(524288)` from their own [v5 world](../scenes/no
 | Entry | Scene-owned work after the world build |
 | --- | --- |
 | [v5 realtime](../scenes/north_shore_v5/main.loft) · [v6 realtime](../scenes/north_shore_v6/main.loft) | Nine passes in v5 and eleven in v6. V6 finishes surface lighting before the creek bed and reflection probes read it. |
-| [v5 cinema](../scenes/north_shore_v5/main_4k.loft) · [v6 cinema](../scenes/north_shore_v6/main_4k.loft) | Four passes for a sun visibility hint, path samples, camera history and readout. [The integrator](../scenes/north_shore_v6/cinema.wgsl) handles refraction, underwater absorption and lantern sampling. |
+| [v5 cinema](../scenes/north_shore_v5/main_4k.loft) · [v6 cinema](../scenes/north_shore_v6/main_4k.loft) | V5 uses four passes, including a sun visibility hint. The [v6 integrator](../scenes/north_shore_v6/cinema.wgsl) traces the direct sun shadow itself. Three passes sample paths, record the camera and read the film. |
 
 ### Lighting the v6 creek
 
@@ -69,6 +69,10 @@ Set the sun direction in [types.wgsl](../scenes/north_shore_v6/types.wgsl) and t
 The live camera measures [direct illumination](../scenes/north_shore_v6/bake_direct.wgsl) at shared grid vertices and four stations along each sprig. A second [gather pass](../scenes/north_shore_v6/bake_light.wgsl) traces up to 48 directions for sky and one colored bounce. The [receiver](../scenes/north_shore_v6/incident.wgsl) finds the leaf's attachment or the underlying triangle. The [shared shader](../scenes/north_shore_v6/cache.wgsl) evaluates diffuse light on both sides of the detailed normal and looks up glossy light along the reflection direction. Camera, creek bed and reflected hits use the same measurements. Cinema traces paths independently. Foam scatters light in both views.
 
 The reusable [directional irradiance module](../stdlib/lighting/directional_irradiance.wgsl) projects nine RGB spherical harmonic coefficients and packs HDR sectors. The [matched-camera study](../agent_notes/2026-12-28_north_shore_rgb.md) records storage cost, constraints and accuracy.
+
+At the first two surface hits Cinema gives the sky a separate ray. Half of those rays aim through the elliptical clearing in the upper canopy and half sample the full upper hemisphere when the hit is below the crown. The material ray and the sky ray share the estimate by their solid-angle densities. Only a direct escape to the sky uses this weight. A path that reaches a second surface keeps its full contribution. Wet stone also samples the smoother water film about its own normal. Random path termination starts at the third hit.
+
+The [Sobol sampler](../stdlib/engines/sobol.wgsl) uses a fresh digital shift for each 256-sample block. The film's count plane can report 65,535 samples. The [block test](../tests/sobol_blocks.sh) checks every dimension of the second block for replay and missing strata. For a finished still, run the [guided HDR capture](../scenes/north_shore_v6/cinema.py) with `oidnDenoise` on PATH. The interactive Cinema readout shows raw accumulated paths. Both apply the same display curve once.
 
 ### What moved into the library
 

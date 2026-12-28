@@ -9,7 +9,6 @@ param aov_plane: f = 0 in 0..7
 fn samples()->f = studio_batch
 fn window_mode()->f = crop_window
 fn read_plane()->f = aov_plane
-struct SunHint { visible:f }
 struct FilmRow { value:v4 }
 struct CameraRow { eye:v4,vp0:v4,vp1:v4,vp2:v4,vp3:v4 }
 schedule Main {
@@ -18,11 +17,7 @@ schedule Main {
   table(AlbedoMoment,row: FilmRow,capacity: 8294400)
   table(NormalDepth,row: FilmRow,capacity: 8294400)
   table(ExposureCamera,row: CameraRow,capacity: 1)
-  table(SunVisibility,row: SunHint,capacity: 521856)
-  pass incident_sun reads [FrameUniform,Patches,Nodes,Leaves] writes [SunVisibility] {
-    dispatch("sun_hint.wgsl","bake",512, geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl",rays: "rays.wgsl")
-  }
-  pass path_sample reads [FrameUniform,Patches,Nodes,Leaves,AtlasAlbedoAO,AtlasNormalRT,DfgLut,CreekSurface,ExposureCamera,SunVisibility] writes [Exposure,AlbedoMoment,NormalDepth] {
+  pass path_sample reads [FrameUniform,Patches,Nodes,Leaves,AtlasAlbedoAO,AtlasNormalRT,DfgLut,CreekSurface,ExposureCamera] writes [Exposure,AlbedoMoment,NormalDepth] {
     dispatch("cinema.wgsl","expose",Pixels,batch: samples,window: window_mode,sobol: "../../stdlib/engines/sobol.wgsl",camera_state: "../../stdlib/engines/film_state.wgsl",
       colonies: "colonies.wgsl",materials: "surfaces.wgsl",rays: "rays.wgsl",flame: "flame.wgsl",angle: equiangular_segment,geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl",
       site: "../north_shore_showcase/site.wgsl",value3: "../../stdlib/noise/value3.wgsl",canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",

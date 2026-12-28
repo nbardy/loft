@@ -44,8 +44,8 @@ fn blade(seed:u32,k:u32,uv:vec2f)->LeafPoint {
     let axis=normalize(hand*wing_axis+stalk*(.46+.50*t)+crown*(.22*rnd(seed+31u*k)-.14));
     let wing=normalize(cross(crown,axis)+crown*(rnd(seed+71u*k)-.5)*.78);
     let spread=pow(max(.0001,sin(PI*pow(t,.72))),.58)*(1.-.35*t);
-    let len=(.128+.054*rnd(seed+551u))*(.86+.25*rnd(seed+k*107u))*spread;
-    return {{LAMINA}}(root,axis,wing,len,len*(.130+.043*rnd(seed+k*53u)),.16+.22*rnd(seed+k+16u),
+    let len=(.148+.061*rnd(seed+551u))*(.86+.25*rnd(seed+k*107u))*spread;
+    return {{LAMINA}}(root,axis,wing,len,len*(.155+.052*rnd(seed+k*53u)),.16+.22*rnd(seed+k+16u),
                      (rnd(seed+11u*k)-.5)*1.40,.31,uv);
 }
 // A leaf grows at one of four nodes on a laterally branching alder shoot.

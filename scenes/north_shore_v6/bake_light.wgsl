@@ -54,7 +54,7 @@ fn bounce_radiance(h:Hit,p:vec3f,v:vec3f)->vec3f {
                 var h=trace_forest(o,d,65.,false,!submerged);
                 var throughput=vec3f(1);
                 if submerged {
-                    throughput=tannin_transmittance(h.t);
+                    throughput=creek_transmittance(h.t);
                     if h.material==WATER {
                         let n=select(h.face,-h.face,dot(d,h.face)>0.);
                         ray=refract(d,n,1.333);
@@ -62,7 +62,7 @@ fn bounce_radiance(h:Hit,p:vec3f,v:vec3f)->vec3f {
                         else {throughput*=1.-water_fresnel(dot(d,n));}
                         o+=h.t*d+.0006*ray;
                         h=trace_forest(o,ray,65.,false,true);
-                        if dot(ray,n)>0. {throughput*=tannin_transmittance(h.t);}
+                        if dot(ray,n)>0. {throughput*=creek_transmittance(h.t);}
                     }
                 }
                 // Keep the original underwater direction for the receiver's

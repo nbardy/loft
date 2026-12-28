@@ -23,7 +23,7 @@ struct PackHeaderRow {
 }
 struct PackTexelRow { a: u, b: u, c: u, gaussian: u }
 pub schedule creek_forest(capacity) {
-  orbit(at: [0,1.35,-1.6]@World,radius: 6.25m,height: 1.0m,period: 48s,fov: 43deg)
+  orbit(at: [-0.21,1.29,-1.6]@World,radius: 6.25m,height: 1.0m,period: 48s,fov: 43deg)
   table(CraftReady,row: Scalar,capacity: 1)
   table(BlockMeans,row: Pair,capacity: 16384)
   table(Patches,row: PatchRow,capacity: capacity)
