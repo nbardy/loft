@@ -15,6 +15,8 @@ const WALL_PILE=3345408u;
 const CROWN_END=4340736u;
 const FIRST_ORCHID=149016u;
 const ORCHIDS=4506624u;
+const FIRST_STAR=149248u;
+const STARS=4672512u;
 
 fn shelf_face(id:u32)->u32 {
     if id<80u {return 2u;}
@@ -106,7 +108,21 @@ fn orchid_site(j:u32,k:u32)->Root {
     anchor_point.pos.w=span;
     return anchor_point;
 }
+fn star_site(i:u32,k:u32)->Root {
+    if i>=3840u || Controls[0].w<.5 || Controls[0].z<2.5 || Controls[7].w<=0. {return empty_root();}
+    let tile=vec2f(f32(i%64u),f32(i/64u));
+    let uv=vec2f(.683,.115)+(tile+vec2f(rand(k+31u),rand(k+2u)))*vec2f(.317/64.,.476/60.);
+    var r=rock_site(1u,0u,uv);
+    let habitat=sqrt(r.axis.w)*Controls[7].w;
+    if rand(k+16u)>habitat {return empty_root();}
+    let clump=km_noise(r.pos.xyz*32.91,seed_of_bank()+277u).x;
+    let rise=clamp(.82+.53*clump,.51,1.28)*(.0063+.011*rand(k));
+    r.pos.w=rise*sqrt(habitat);
+    r.axis.w=saturate(.43+.71*clump+.47*(rand(k+21u)-.5));
+    return r;
+}
 fn slope_site(i:u32,k:u32)->Root {
+    if i>=FIRST_STAR {return star_site(i-FIRST_STAR,k);}
     if i>=FIRST_ORCHID {return orchid_site(i-FIRST_ORCHID,k);}
     let a=rand(k+21u);
     let b=rand(k+55u);
@@ -136,7 +152,10 @@ fn slope_site(i:u32,k:u32)->Root {
         if rand(k+44u)>=h*Controls[7].w {return empty_root();}
         let colony=km_noise(18.77*r.pos.xyz,seed_of_bank()+133u).x;
         let size=mix(.011,.037,saturate(.32+.43*colony+.49*rand(k+23u)));
-        r.pos.w=size*sqrt(h);
+        // The old paired leaves could exceed a centimetre in width. Keep
+        // individual tips below the scale of the neighbouring rosettes.
+        let scale=select(.617,.379,j>=41472u && j<69120u);
+        r.pos.w=size*sqrt(h)*scale;
         r.axis.w=saturate(.46+.62*colony);
         return r;
     }
@@ -196,7 +215,7 @@ fn wall_tip(i:u32)->BankVertex {
     let t=.5*(c.x+c.y);
     let u=c.y-c.x;
     let h=r.pos.w*(.7+.631*rand(k+53u));
-    let arc=t*chord+.16*u*across+1.04*t*(1.-t)*n;
+    let arc=t*chord+.112*u*across+1.04*t*(1.-t)*n;
     let normal=safe_unit(cross(chord+(1.04-2.08*t)*n,across)+.372*u*across);
     let age=.19+.714*rand(k+5u);
     let tone=.617*r.axis.w+.383*rand(k+9u);
@@ -242,7 +261,15 @@ fn crown_leaf(i:u32)->BankVertex {
     let normal=safe_unit(n+across*u*.38-along*(.75*(1.-2.*t)+4.08*breeze*t));
     return point(pos,normal,uv,plant_code(4u,rand(k+3u),rand(parent)));
 }
+fn star(i:u32)->BankVertex {
+    let j=FIRST_STAR+i/US_STAR_VERTICES;
+    let r=Sites[j];
+    if r.pos.w==0. {return gone();}
+    let v=star_moss_vertex(i%US_STAR_VERTICES,tuft_key(j),r.pos.xyz,r.axis.xyz,r.pos.w,r.axis.w);
+    return point(v.p,v.n,v.uv,plant_code(u32(v.kind),v.age,v.tone));
+}
 fn bank_vertex(i:u32)->BankVertex {
+    if i>=STARS {return star(i-STARS);}
     if i<WALL_STRAP {return wall_flora(i);}
     if i<WALL_PILE {return wall_tip(i-WALL_STRAP);}
     if Controls[0].w<2.5 {return gone();}

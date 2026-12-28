@@ -77,9 +77,9 @@ target Exposure: rgba16f view
 
 schedule Main {
   table(Controls,row: Quartet,capacity: 8)
-  table(Sites,row: Pair,capacity: 149248)
+  table(Sites,row: Pair,capacity: 153088)
   table(Mesh,row: Vertex,capacity: 5526528)
-  table(Banks,row: Packed,capacity: 4672512)
+  table(Banks,row: Packed,capacity: 5409792)
   table(Footprints,row: Count,capacity: 614400)
   table(LightCells,row: Quartet,capacity: 351000)
   table(Bounce,row: Angular,capacity: 38400)
@@ -98,16 +98,16 @@ schedule Main {
     dispatch(grow::ledges,5832)
   }
   pass root_sites reads [FrameUniform,Controls,Mesh as Terrain,Banks as Ledges] writes [Sites as OutSites] {
-    dispatch(grow::plant_sites,2332)
+    dispatch(grow::plant_sites,2392)
   }
   pass mesh reads [FrameUniform,Controls,Sites] writes [Mesh as OutMesh] {
     dispatch(grow::surface_mesh,35628)
   }
   pass flora reads [FrameUniform,Controls,Sites] writes [Banks as OutBanks] {
-    dispatch(grow::bank_flora,30672)
+    dispatch(grow::bank_flora,36432)
   }
   pass sun reads [FrameUniform,Controls,Mesh,Banks] writes [SunDepth] {
-    draw(face::sun_vertex,face::depth_only,vertices: 10199040,cull: none)
+    draw(face::sun_vertex,face::depth_only,vertices: 10936320,cull: none)
   }
 
   # Project each triangle once. The two irradiance gathers read immutable
@@ -116,7 +116,7 @@ schedule Main {
     dispatch(radiance::empty_medium,4800)
   }
   pass scatter_surface reads [FrameUniform,Controls,Mesh,Banks] writes [Footprints] {
-    dispatch(radiance::cover,53120)
+    dispatch(radiance::cover,56960)
   }
   pass source_light reads [FrameUniform,Controls,Mesh,Banks,Footprints as Occupied,SunDepth] writes [LightCells as OutCells] {
     dispatch(radiance::inject,4800)
@@ -153,22 +153,22 @@ schedule Main {
     dispatch(face::collect_daylight,1)
   }
   pass wall_light reads [FrameUniform,Controls,Mesh,Banks] writes [WallZ] {
-    draw(face::to_wall,face::depth_only,vertices: 10199040,cull: none)
+    draw(face::to_wall,face::depth_only,vertices: 10936320,cull: none)
   }
   pass beach_light reads [FrameUniform,Controls,Mesh,Banks] writes [BarZ] {
-    draw(face::to_bar,face::depth_only,vertices: 10199040,cull: none)
+    draw(face::to_bar,face::depth_only,vertices: 10936320,cull: none)
   }
   pass passage_light reads [FrameUniform,Controls,Mesh,Banks] writes [PassageZ] {
-    draw(face::to_passage,face::depth_only,vertices: 10199040,cull: none)
+    draw(face::to_passage,face::depth_only,vertices: 10936320,cull: none)
   }
   pass reflected_light reads [FrameUniform,Controls,Mesh,Banks] writes [ReflectedZ] {
-    draw(face::from_bar,face::depth_only,vertices: 10199040,cull: none)
+    draw(face::from_bar,face::depth_only,vertices: 10936320,cull: none)
   }
   pass bed reads [FrameUniform,Controls,Mesh,Banks,Probes,Sites as Deposits,Daylight,WallZ,BarZ,PassageZ,ReflectedZ,SunDepth] writes [Underwater,BottomZ] {
-    draw(face::bed_vertex,face::bed_pixel,vertices: 10199040,cull: none)
+    draw(face::bed_vertex,face::bed_pixel,vertices: 10936320,cull: none)
   }
   pass mirror reads [FrameUniform,Controls,Mesh,Banks,Probes,Sites as Deposits,Daylight,WallZ,BarZ,PassageZ,ReflectedZ,SunDepth] writes [Reflection,RearZ] {
-    draw(face::mirror_vertex,face::mirror_pixel,vertices: 10199040,cull: none)
+    draw(face::mirror_vertex,face::mirror_pixel,vertices: 10936320,cull: none)
   }
   pass black reads [FrameUniform] writes [Previous] {
     draw(creek::screen,creek::empty_image,vertices: 3,cull: none)
@@ -178,7 +178,7 @@ schedule Main {
     dispatch(creek::open_sample,1)
   }
   pass photograph reads [FrameUniform,Controls,Mesh,Banks,Probes,Sites as Deposits,Daylight,WallZ,BarZ,PassageZ,ReflectedZ,Sample,SunDepth] writes [Plate,Surface,NearZ] {
-    draw(face::eye_vertex,face::shade,vertices: 10199040,cull: none)
+    draw(face::eye_vertex,face::shade,vertices: 10936320,cull: none)
   }
   pass interface_pass reads [FrameUniform,Controls,Sample,Plate,Surface,NearZ,Reflection,RearZ,SunDepth,Underwater] writes [Image] {
     draw(creek::screen,creek::interface_pixel,vertices: 3,cull: none)

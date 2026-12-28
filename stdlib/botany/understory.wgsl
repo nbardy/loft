@@ -360,3 +360,53 @@ fn understory_leaf(uv: vec2f, kind: f32, age: f32, tone: f32, fp: f32, underside
         default: { return us_spore_case(uv,tone); }
     }
 }
+
+// Compact star moss for colonies that reach the near field. Each of
+// six leaves starts on one of two actual stem rings. Four triangles per
+// half-blade give it a folded costa and a shoulder below the fine tip.
+const US_STAR_VERTICES=192u;
+fn star_moss_vertex(i:u32,k:u32,p:vec3f,n:vec3f,span:f32,tone:f32)->UnderstoryVertex {
+    let top=normalize(n+.47*us_up);
+    let flat=us_on_plane(select(us_up,vec3f(0,0,1),abs(top.y)>.84),top);
+    let yaw=us_dir(us_tau*us_random(k));
+    let out=flat*yaw.x+cross(top,flat)*yaw.y;
+    let axis=normalize(top+(.12+.72*us_random(k+4u))*out);
+    let a=us_on_plane(out,axis);
+    let b=cross(axis,a);
+    let green=.25+.56*tone;
+    if i<48u {
+        let q=us_corner(i);
+        let u=(f32(i%24u/6u)+q.x)*.25;
+        let v=(f32(i/24u)+q.y)*.5;
+        let phi=us_dir(us_tau*fract(u));
+        let radial=a*phi.x+b*phi.y;
+        return UnderstoryVertex(p+span*(axis*(.621*v-.021)+radial*(.03-.014*v)),
+            radial,vec2f(u,v),1.,.81,green);
+    }
+    let j=(i-48u)/24u;
+    let node=select(.5,1.,j>=3u);
+    let root=p+span*axis*(.621*node-.021);
+    let rank=f32(j);
+    let key=k+j*17u;
+    let phi=us_dir(2.0943951*rank+node*1.913+.214*us_random(key+3u));
+    let radial=a*phi.x+b*phi.y;
+    let side=cross(axis,radial);
+    let age=clamp(.819-.131*rank+.238*(us_random(key+7u)-.5),0.,1.);
+    let tip=vec2f(.137+.631*age,.535-.211*age);
+    let bend=vec2f(-.176-.341*age,.153+.341*age);
+    let hand=select(1.,-1.,i%24u>=12u);
+    let which=array<u32,12>(0,2,1,1,2,4,1,4,3,3,4,5)[select(i%12u,11u-i%12u,hand<0.)];
+    let v=array<f32,6>(0.,.327,.327,.696,.696,1.)[which];
+    let x=hand*f32(which==2u || which==4u);
+    let u=.5+.5*x;
+    let q=v*(tip+(1.-v)*bend);
+    let slope=tip+(1.-2.*v)*bend;
+    let tangent=normalize(slope.x*radial+slope.y*axis);
+    let twist=us_dir(.79*v*(us_random(key+11u)-.5));
+    let across=side*twist.x+cross(tangent,side)*twist.y;
+    let pole=cross(across,tangent);
+    let width=(.056+.053*us_random(key+1u))*(1.-.32*age)*(.742+.224*v);
+    let position=root+span*(radial*q.x+axis*q.y+width*(x*across-.57*abs(x)*pole));
+    let normal=normalize(pole+(.522+.18*v)*x*across);
+    return UnderstoryVertex(position,normal,vec2f(u,v),2.,age,.68*tone+.32*us_random(key+2u));
+}

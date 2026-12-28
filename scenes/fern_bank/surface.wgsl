@@ -253,7 +253,25 @@ fn leaf(uv:vec2f,n:vec3f,code:u32,f:Patch,underside:bool)->Tissue {
     let fp=max(f.du.y,.22*f.du.x);
     if kind>=12u {
         let a=stream_orchid_leaf(uv,kind,age,tone,f.du,underside);
-        return Tissue(a.albedo,n,a.transmission,a.rough,1.,0.,a.vein,n,.267,1.);
+        // Petal ribs are folds, with the opposite sense on the back.
+        // Moisture beads perturb only the air-facing dielectric lobe.
+        let scale=select(vec2f(.736,1.),vec2f(.232,1.),kind==12u);
+        let q=scale*(uv-vec2f(.5,.244));
+        let cell=scale*f.du;
+        let width=max(cell.x,cell.y);
+        let k=(code+173u)*571u;
+        let streak=cu_field(q*vec2f(1.,.381),31.7,width,k);
+        let fleck=cu_field(q,89.,width,k+3u);
+        let bead=cu_bead(.61*q,width*.61,k+5u)*f32(!underside);
+        let facing=select(1.,-1.,underside);
+        let fold=vec2f(1.,.381)*.155*streak.yz+.113*fleck.yz;
+        let tilt=f.across*fold.x+f.along*fold.y;
+        let bent=normalize(n-(tilt-n*dot(n,tilt))*facing);
+        let film=safe_unit(bent-f.across*bead.y-f.along*bead.z);
+        let coat=saturate(.083*max(0.,1.-age)+bead.x);
+        let variation=1.+vec3f(.151,.283,.212)*streak.x+.195*fleck.x;
+        let pigment=a.albedo*variation*(1.-.154*coat);
+        return Tissue(pigment,bent,a.transmission,a.rough,1.,coat,a.vein,film,.119,1.);
     }
     if kind==11u {return Tissue(vec3f(.018,.012,.008),n,vec3f(0.),.39,1.,0.,0.,n,.39,1.);}
     if kind==10u {
@@ -270,8 +288,20 @@ fn leaf(uv:vec2f,n:vec3f,code:u32,f:Patch,underside:bool)->Tissue {
             let opening=smoothstep(.041,.984,uv.y);
             let occlusion=mix(.19,1.,opening)*(.745+.255*tone);
             let shift=mix(vec3f(.713,.51,.31),vec3f(1.06,.855,.48),tone);
-            return Tissue(base.albedo*shift*(.54+.43*opening),n,base.transmission*.48,
-                .749,occlusion,0.,base.vein,n,.38,1.);
+            let width=max(f.du.x*.31,f.du.y);
+            let blaze=cu_field(uv*vec2f(.31,1.),13.,width,code+141u);
+            let cells=cu_field(uv*vec2f(.31,1.),42.,width,code+53u);
+            let split=smoothstep(.13,.36,age+.33*blaze.x-.23*tone);
+            let vein=base.vein*(1.-smoothstep(.38,.65,width));
+            let fleck=.45*blaze.x+.32*cells.x;
+            let ripe=smoothstep(.53,.94,age+.134*blaze.x-.221*tone);
+            let warm=mix(vec3f(.062,.028,.008),vec3f(.196,.109,.024),opening);
+            let lift=.321+.571*opening+.18*vein;
+            let green=mix(base.albedo*shift*lift,warm,.74*ripe)*(1.+fleck);
+            let slope=.21*blaze.yz+.123*cells.yz;
+            let bent=safe_unit(n-f.across*slope.x-f.along*slope.y);
+            return Tissue(green,bent,base.transmission*(.21+.41*opening),
+                .493+.226*split,occlusion,.191*opening,base.vein,bent,.262,1.);
         }
         let c=cuticle(base,uv,kind,age,tone,f.du,underside);
         let w=Controls[7].z;
