@@ -394,7 +394,15 @@ fn bank_crest(p:vec3f,vent:vec4f,receiver:bool,flow:vec4f)->f32 {
     let surge=1.-exp(-6.1*trail.x);
     let wake=1.-exp(-6.5*trail.w);
     let energy=surge*(1.18+1.64*burst+.62*core)+1.1*wake;
-    return live*flank*curtain*mix(old,energy,amount);
+    // The continuing discharge after impact fills an expanding sheet.
+    // Once the initial compression wave has passed, a fixed flux per
+    // sector is diluted by circumference and by the thickness of the roll.
+    var dilution=1.;
+    if receiver && amount>0. {
+        let fill=min(1.,(8.1*1.65)/(max(8.1,r)*width));
+        dilution=mix(1.,fill,amount*smoothstep(4.,6.,age-travel));
+    }
+    return live*flank*curtain*mix(old,energy*dilution,amount);
 }
 fn airborne(j:u32)->f32 {
     let gains=AirFrame[7].xy;
@@ -611,6 +619,27 @@ fn settling_layer(p:vec3f,box:vec4f,area:f32)->vec2f {
             let spray=amount*sigma/(1.+.38*sigma)*bore*smoothstep(-1.1,.17,h);
             cloud+=spray/(1.+.87*cloud);
         }
+    }
+    // Air accelerates through the opening. At fixed flux, residence and
+    // optical thickness decrease as approach speed rises. The axial
+    // factor is the solid angle of a disk divided by 2 pi, with a soft
+    // transverse cutoff. Evaluate in the frame of the measured aperture.
+    let inlet=AirFrame[15];
+    let motion=AirFrame[16];
+    if cloud>0. && amount>0. && motion.y>.01 && inlet.w>.1 &&
+       distance(p,inlet.xyz)<6.*inlet.w+8. {
+        var world=p;
+        if AirFrame[12].w>0. {world=warp::dust_push(p,AirFrame[12]);}
+        let offset=(world-inlet.xyz)/inlet.w;
+        let z=dot(offset,motion.xyz);
+        let r=length(offset-z*motion.xyz);
+        let forward=max(0.,z);
+        let disk=1.-forward*inverseSqrt(1.+forward*forward);
+        let lateral=1.-smoothstep(.72,1.46,r/sqrt(1.+.35*forward*forward));
+        let near=smoothstep(-2.45,-1.12,z)*(1.-smoothstep(3.6,4.9,z));
+        let approach=motion.w*disk*lateral*near*smoothstep(.01,.57,motion.y);
+        let drift=max(1.4,.6*length(AirFrame[7].zw));
+        cloud*=mix(1.,drift/(drift+approach),amount);
     }
     FineDust[j]=cloud;
 }

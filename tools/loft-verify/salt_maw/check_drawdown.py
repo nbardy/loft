@@ -138,6 +138,32 @@ def measure(port, live, folder):
     near = read(port, "Spindrift", "<u4", t=2.0208333)
     empty = read(port, "Spindrift", "<u4", t=12.25)
     checks["no stale airborne cells"] = not empty.any()
+    # A frame's strands must only spend the debit of their own source
+    # interval. In a partial interval only elapsed material is available.
+    bounded = True
+    longest = 0.
+    for tick in (48.5, 52.5, 56.5, 58.5):
+        motes = read(port, "CrumbMotes", t=tick/24).reshape(-1, 8)[:122880]
+        spent = motes[:, 3].reshape(16, 7680).sum(axis=1, dtype=float)
+        rows = int(tick) - np.arange(16)
+        due = np.diff(intake)[rows] * np.clip(tick - rows, 0, 1)
+        cap = .32 * live.get("intake_dust", .44) * due
+        bounded &= bool(np.all(spent <= cap + 1.e-6) and np.all(motes[:, 3] >= 0))
+        chord = np.linalg.norm(motes[motes[:, 3] > 0, 4:7], axis=1)
+        longest = max(longest, float(chord.max(initial=0)))
+        if tick == 56.5:
+            results["late_strand_volume_m3"] = float(spent.sum())
+    results["max_strand_chord_m"] = longest
+    checks["strand volume by donor interval"] = bounded
+    checks["no chords across the opening"] = longest <= 1.50001
+    checks["no duplicate grain tail"] = not read(
+        port, "CrumbMotes", t=6.64).reshape(-1, 8)[:122880, 3].any()
+    # A positive intermediate setting must invalidate the cached cover.
+    # A disabled pass may legitimately leave its storage untouched.
+    weaker = read(port, "Breach", live=live | {"drawdown": .5*live["drawdown"]}, t=2.0208333)
+    checks["forcing changed"] = not np.array_equal(old, weaker)
+    no_roof = read(port, "FlightStamp", live=live | {"roof_depth_m": 0}, t=2.0208333)
+    checks["cover requires a roof"] = no_roof.reshape(-1, 4)[45, 0] == 0
     # A warm seek through an earlier recipe must invalidate cached physics.
     disabled = read(port, "FlightStamp", live=live | {"drawdown": 0}, t=11).reshape(-1, 4)
     new = read(port, "Breach", live=live, t=2.0208333)

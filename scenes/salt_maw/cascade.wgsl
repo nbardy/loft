@@ -33,8 +33,8 @@ fn add_cloud(cell:u32,units:u32){
     CrumbMotes[i]=Mote(vec4f(0),vec4f(0));
     let t=min(frame.eye.w,53.);
     // The 122880 flake slots are idle until 7.25 s. The cover record
-    // ends at 6 s and its last free grains settle within nine ticks.
-    if t>0. && t<6.375 && {{DUST_CONTROLS}}().z>0. && {{ROOF}}()>0. && {{CURRENT}}().w>0. {
+    // ends at 6 s. The last grains carried by the lip fade within 15 ticks.
+    if t>0. && t<6.625 && {{DUST_CONTROLS}}().z>0. && {{ROOF}}()>0. && {{CURRENT}}().w>0. {
         intake_trail(i,t);
         return;
     }

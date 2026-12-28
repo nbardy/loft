@@ -5,54 +5,62 @@ set -euo pipefail
 tools=tools/loft-verify/salt_maw
 export PATH="$PWD/target/lab:$HOME/.local/bin:$PATH"
 export UV_OFFLINE=1
-out=${1:-out/sandworm_atlas/drawdown}
+out=${1:-out/sandworm_atlas/drawdown-final}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 plan=scenes/salt_maw/drawdown.json
 light=(agent-build --light --cpu-cores 2 --max-wait 45)
 short=(tools/gpu_lock.sh --gpu-burst --cpu-cores 1 --mem 1.6 --max-wait 45 --max-minutes 5 "Check the opening and both sand budgets")
-render=(tools/gpu_lock.sh --gpu-util 45 --cpu-cores 1 --mem 1.8 --max-wait 45)
-if [[ ! -f "$out/audio/ledger.json" ]]; then
+render=(tools/gpu_lock.sh --gpu-util 45 --cpu-cores 1 --mem 2.05 --max-wait 45)
+if [[ ! -s "$out/audio/ledger.json" || ! -s "$out/verification.json" || ! -s "$out/intake.csv" ]]; then
     "${short[@]}" uv run --script "$tools/check_undercurrent.py" "$out" --plan "$plan"
 fi
-if [[ ! -f "$out/audio/Undercurrent.json" || "$out/audio/ledger.json" -nt "$out/audio/Undercurrent.wav" ]]; then
+if [[ ! -s "$out/audio/Undercurrent.wav" || ! -s "$out/audio/Undercurrent.json" || "$out/audio/ledger.json" -nt "$out/audio/Undercurrent.wav" ]]; then
     "${light[@]}" uv run --script "$tools/undertow_sound.py" "$out/audio" --ledger "$out/audio/ledger.json"
 fi
-# A scheduler time limit can interrupt a run after several finished shots.
-# Stop on any other failure, or on a slice that made no progress.
-mkdir -p "$out/frames"
-receipts() {
-    if [[ -s "$out/frames/log.jsonl" ]]; then wc -l < "$out/frames/log.jsonl"
-    else echo 0
-    fi
-}
-while [[ $(receipts) -lt 348 ]]; do
-    previous=$(receipts)
-    code=0
-    "${render[@]}" uv run --no-project python "$tools/negative.py" "$plan" "$out/frames" || code=$?
-    if [[ $code == 0 ]]; then break; fi
-    [[ $code == 75 && $(receipts) -gt $previous ]] || exit "$code"
-done
-uv run --no-project python - "$out/frames" "$plan" <<'PY'
+# A scheduler timeout may leave a partial final PNG. Receipts from
+# resumed runs can include the same shot twice, so count actual frames.
+finished() {
+    uv run --offline --no-project python - "$out/frames" "$plan" <<'PY'
 import json, sys
 from pathlib import Path
 root, plan = map(Path, sys.argv[1:])
 cut = json.loads(plan.read_text())
-if json.loads((root / 'plan.json').read_text()) != cut:
-    raise ValueError("Plan changed since exposure")
-expected = 1.25
-for shot in cut['shots']:
-    assert abs(expected - shot['start']) < 1e-8
-    expected += shot['frames'] / 24
-    assert abs(expected - shot['end']) < 1e-8
-    for i in range(shot['frames']):
+receipt = root / "plan.json"
+if receipt.exists() and json.loads(receipt.read_text()) != cut:
+    raise ValueError("Use a fresh output directory for a different plan")
+if not receipt.exists() and any(root.glob("*.png")):
+    raise ValueError("Cannot resume exposures without a plan")
+tick = 1.25
+done = 0
+for shot in cut["shots"]:
+    assert abs(tick - shot["start"]) < 1e-8
+    tick += shot["frames"] / 24
+    assert abs(tick - shot["end"]) < 1e-8
+    for i in range(shot["frames"]):
         path = root / f"{shot['name']}-{i:04}.png"
-        with path.open('rb') as f:
-            f.seek(-8, 2)
-            if f.read() != bytes.fromhex("49454e44ae426082"):
-                raise ValueError(f"Incomplete exposure {path}")
-assert abs(expected - 15.75) < 1e-8
+        if path.is_file() and path.stat().st_size > 8:
+            with path.open("rb") as f:
+                f.seek(-8, 2)
+                done += f.read() == bytes.fromhex("49454e44ae426082")
+assert abs(tick - 15.75) < 1e-8
+print(done)
 PY
+}
+mkdir -p "$out/frames"
+ready=$(finished)
+while ((ready < 348)); do
+    previous=$ready
+    code=0
+    "${render[@]}" uv run --no-project python "$tools/negative.py" "$plan" "$out/frames" || code=$?
+    if ((code != 0 && code != 75)); then exit "$code"; fi
+    ready=$(finished)
+    echo "$ready / 348 exposures verified"
+    if ((ready <= previous)); then
+        echo "No new exposures within the render slot" >&2
+        exit 75
+    fi
+done
 "${light[@]}" ffmpeg -nostdin -v error -y \
     -threads 1 -framerate 24 -i "$out/frames/rim-%04d.png" \
     -threads 1 -framerate 24 -i "$out/frames/face-%04d.png" \
@@ -72,3 +80,11 @@ assert (audio['codec_name'], int(audio['sample_rate']), audio['channels']) == ('
 assert all(abs(float(s['duration'])-14.5) < .025 for s in (video, audio))
 PY
 mv "$out/encoding.mp4" "$out/Drawdown.mp4"
+review=("$out")
+if [[ -d "$out/matched" && -e "$out/../cataract/frames/plan.json" ]]; then
+    review+=(--matched "$out/matched" --previous "$out/../cataract/frames")
+fi
+if [[ -e "$out/hero/porcelain-0000.png" ]]; then
+    review+=(--portrait "$out/hero/porcelain-0000.png")
+fi
+"${light[@]}" uv run --no-project python "$tools/drawdown_review.py" "${review[@]}"

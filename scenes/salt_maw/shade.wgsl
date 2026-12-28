@@ -174,6 +174,32 @@ fn sand_relief(q:vec2f,grad:mat2x2f,du:mat2x2f,seed:u32)->vec3f {
     let a=tissue_field(q/16384.,vec2i(16384),seed);
     return keep*vec3f(grad*a.xy,a.z);
 }
+// Rest-space height and slope of one wind ripple. Filter each harmonic
+// through the full deformed pixel, including the transverse phase warp.
+// A quarter-cycle offset makes a short lee face and a longer stoss side.
+fn aeolian_height(phase:vec3f,du:mat2x2f)->vec3f {
+    let span=transpose(du)*phase.xy;
+    let w=length(span);
+    let keep=1.-smoothstep(1.35,3.12,w);
+    let sharp=.235*(1.-smoothstep(.67,1.56,w));
+    let edge=.068*(1.-smoothstep(.45,1.04,w));
+    let q=phase.z;
+    let height=keep*sin(q)+sharp*sin(2.*q+.41)+edge*sin(3.*q+.82);
+    let slope=keep*cos(q)+2.*sharp*cos(2.*q+.41)+3.*edge*cos(3.*q+.82);
+    return vec3f(slope*phase.xy,height);
+}
+// A pair of signed envelopes puts a different phase on each bank
+// of ripples. Both can cross zero, so crests fork and die out instead
+// of making one long repeated train. Include the envelope derivative.
+fn wind_patch(phase:vec3f,reach:vec3f,span:vec3f,du:mat2x2f,seed:u32)->vec3f {
+    let q=vec2f(reach.z,span.z);
+    let grad=mat2x2f(reach.xy,span.xy);
+    let x=sand_relief(q,grad,du,seed);
+    let y=sand_relief(q+vec2f(.38,.62),grad,du,seed+1u);
+    let a=aeolian_height(phase,du);
+    let b=aeolian_height(phase+vec3f(0.,0.,1.5707963),du);
+    return vec3f(a.xy*x.z+x.xy*a.z+b.xy*y.z+y.xy*b.z,a.z*x.z+b.z*y.z);
+}
 fn slip_face_colour(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,uv:vec4f,
                     along:vec3f,dp:mat2x3f,du:mat2x2f,dome:vec4f)->vec3f {
     let change=uv.zw;
@@ -221,9 +247,21 @@ fn slip_face_colour(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,uv:vec4f,
     let loose=mix(base,vec3f(.83,.49,.221),front*(1.-.43*cut));
     // Long rills form in a sliding layer. Wind across the undisturbed
     // crest has much shorter corrugations and a softer glint.
-    let ribs=mix(.012*rib,.024*ridge+.01*curl,roll);
-    let relief=ribs+(.13+.85*roll)*(.021*rill+.011*trickle+.005*threads)+.004*grit;
-    let sand=loose*(.812+.105*broad.z+.081*drift.z+1.57*relief.z+(.009+.035*roll)*threads.z+.096*grit.z);
+    // Two refracted wave trains meet at a small angle. Cancellation
+    // splits or terminates crests. Transport both gradients with the
+    // cover and erase them as soon as the loose layer overturns.
+    let gust=sand_relief(vec2f(.57*down.z,.44*across.z),mat2x2f(.57*x,.44*z),du,2971u);
+    let whorl=1.36*drift+.52*broad+.174*gust+.11*rill+.031*trickle;
+    let ridge_axis=down+.267*across+whorl;
+    let shorter=down+.031*across+.81*drift-.49*broad-.135*gust+.083*rill;
+    let a=wind_patch(10.26*ridge_axis,.88*ridge_axis,.39*line,du,6147u);
+    let b=wind_patch(16.41*shorter,1.24*shorter,.69*channel,du,7219u);
+    let exposure=saturate(.52+.87*broad.z-.79*drift.z);
+    let lee=(1.-smoothstep(.38,.72,abs(n.x)))*(.55+.45*smoothstep(-.26,.22,rill.z+.48*broad.z));
+    let waves=wind_detail().x*lee*(.046*(.45+exposure)*a+.028*(1.32-exposure)*b);
+    let ribs=mix(.009*rib+waves,.024*ridge+.01*curl,roll);
+    let relief=ribs+(.13+.85*roll)*(.021*rill+.011*trickle+.005*threads)+(.0022+.0018*roll)*grit;
+    let sand=loose*(.812+.133*broad.z+.107*drift.z+2.2*relief.z+(.009+.035*roll)*threads.z+(.052+.044*roll)*grit.z);
     // Map the transported height gradient back onto the current slope.
     // Using the undeformed gradient here makes highlights slide uphill.
     let pull=rest_differential(n,along,dp,du);
@@ -510,7 +548,14 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
             +lit.second.rgb*saturate(tracing.w-1.);
         let dome=mix(vec4f(0.,0.,0.,1.),vec4f(.72*indirect,saturate(lit.sky.w)),tracing.x);
         let ground=desert(p,n,view,sun,fp,f.uv,f.tangent,dp,cover_dp,dome);
-        return vec4f(runner_marks(p,fp,dunes(p,n,view,dp,ground,sun,f.uv.zw)),1);
+        // The moving material already carries its own ripple phase.
+        // A second world-locked train would leave a stationary grid.
+        let transported={{DUST_CONTROLS}}().z;
+        var surface=ground;
+        if transported<1. {
+            surface=mix(dunes(p,n,view,dp,ground,sun,f.uv.zw),ground,transported);
+        }
+        return vec4f(runner_marks(p,fp,surface),1);
     }
     let vis=visibility(p,n)*attenuation;
     let inner=smoothstep(.25,.95,-f.pos.w);

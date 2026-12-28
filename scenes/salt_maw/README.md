@@ -1,6 +1,6 @@
 # Salt Maw
 
-[Drawdown · first contact](../../out/sandworm_atlas/drawdown.html) · [The moving dune and cloud](DRAWDOWN.md) · [Shot settings](drawdown.json)
+[Drawdown · first contact](../../out/sandworm_atlas/drawdown-final.html) · [The moving dune and cloud](DRAWDOWN.md) · [Shot settings](drawdown.json)
 
 [Cataract · review and concept plates](../../out/sandworm_atlas/cataract.html) · [Solid sand, curled plumes and growth](CATARACT.md) · [Shot settings](cataract.json)
 

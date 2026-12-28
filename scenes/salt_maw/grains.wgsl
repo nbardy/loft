@@ -12,6 +12,10 @@ fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
 struct Mote { p:vec4f, d:vec4f }
 @group(1) @binding(6) var<storage,read> CrumbMotes:array<Mote>;
 @group(1) @binding(7) var<storage,read> Turns:array<vec4f>;
+@group(1) @binding(8) var<storage,read> AirFrame:array<vec4f>;
+@group(1) @binding(9) var<storage,read> FineDust:array<f32>;
+{{FINE_FOLD}}
+{{DEPTH}}
 fn rest_valves()->vec4f{return {{VALVES}}();}
 fn stage_settings()->vec4f{return {{STAGE}}();}
 {{SCORE}}
@@ -88,7 +92,7 @@ fn clod_quad(i:u32,mote:Mote,corner:vec2f,c:Camera)->Grain {
     var segment=0u;
     let runner=particle>=1425408u;
     let flake=(particle>=811008u && particle<933888u) || runner;
-    let rill=flake && !runner && frame.eye.w<6.375 && {{DUST_CONTROLS}}().z>0. && {{CURRENT}}().w>0.;
+    let rill=flake && !runner && frame.eye.w<6.625 && {{DUST_CONTROLS}}().z>0. && {{CURRENT}}().w>0.;
     if runner {
         i=344064u+particle-1425408u;
     }else if particle>=933888u {
@@ -294,7 +298,20 @@ fn clod_quad(i:u32,mote:Mote,corner:vec2f,c:Camera)->Grain {
     let light=sun*mix(1.,light_at(p).z,weight)*floor_transmittance(p)*overcast;
     let current=select(0.,1.,!diving() && {{CURRENT}}().x>.5 && i>=98304u && i<147456u);
     let gleam=current*plume().z*(.21+.67*pow(saturate(.5-.5*dot(c.back,key())),6.))*pow(saturate(pale-.18),3.)*overcast;
-    let dose=vec4f(pale*(1.-light),pale*light+gleam,length(relative)*.01,1.)*tau;
+    var energy=vec2f(pale*(1.-light),pale*light+gleam);
+    if rill && AirFrame[13].w>0. {
+        // The same path integral shades the adjacent jaw. Project a
+        // broad sky return and a forward scattering lobe onto the two
+        // ochre source colours carried by the additive grain buffer.
+        let sky=dust_visibility(p,vec3f(0,1,0),1.);
+        let direct=dust_visibility(p,key(),sun*overcast);
+        let shaft=pow(saturate(.5+.5*dot(normalize(relative),key())),3.);
+        let phase=.76+.96*shaft;
+        let reflected=vec2f(.41+.59*sky,.106*sky);
+        let sunlit=vec2f(0.,1.76*phase*direct);
+        energy=mix(energy,pale*(reflected+sunlit),AirFrame[13].w);
+    }
+    let dose=vec4f(energy,length(relative)*.01,1.)*tau;
     if debug==24. {
         let hue=mix(vec3f(.18,.68,1.),vec3f(1.,.517,.043),smoothstep(-.003,.003,delta.y));
         return Grain(pos,vec4f(hue,1.)*tau,xy,span);

@@ -1,4 +1,5 @@
 //@import "../../stdlib/core/frame_uniform.wgsl" as clock
+//@import "shear_pair.wgsl" as warp
 // Project the near-field share of the loose release into the same
 // volume the sun, reflected light and camera see. The previous 36
 // source intervals are enough for a 1.5 s suspension lifetime.
@@ -20,7 +21,12 @@ fn random3(seed:u32)->vec3f {
 fn deposit(p:vec3f,area:f32,box:vec4f){
     // The fine volume is x,z,y. Deposit a cross section in square
     // metres. Divide by voxel volume once at gather, even as pitch varies.
-    let f=(p.xzy-box.xzy)/box.w+vec3f(79.5,79.5,-.5);
+    // Both optical paths pull into the folded volume. Place the source
+    // in the same coordinates so a newborn spray stays on its emitter.
+    let fold=AirFrame[12];
+    var q=p;
+    if fold.w>0. {q=warp::dust_pull(p,fold);}
+    let f=(q.xzy-box.xzy)/box.w+vec3f(79.5,79.5,-.5);
     let cell=vec3i(floor(f));
     if any(cell<vec3i(0)) || any(cell>=vec3i(159,159,127)) {return;}
     let a=fract(f);

@@ -1,7 +1,7 @@
 {
   "title": "Salt Maw · Drawdown",
   "fps": 24,
-  "size": "1440x720",
+  "size": "1920x960",
   "live": {
     "stock": 17,
     "sun": 1.237,
@@ -148,7 +148,7 @@
     "blowing_sand": 1.31,
     "wet": 1.64,
     "drive.twist": 0,
-    "dune_ribs": 0,
+    "dune_ribs": 0.93,
     "horizon": 1.21,
     "rail.start_s": 1,
     "rail.end_s": 8,
@@ -222,7 +222,7 @@
       "start": 1.25,
       "end": 2.458333333333333,
       "frames": 29,
-      "samples": 3,
+      "samples": 5,
       "shutter_deg": 46,
       "lens": {
         "yaw": 0.915,
@@ -246,7 +246,7 @@
       "start": 2.458333333333333,
       "end": 4.25,
       "frames": 43,
-      "samples": 2,
+      "samples": 4,
       "shutter_deg": 52,
       "lens": {
         "yaw": 1.18,
@@ -270,7 +270,7 @@
       "start": 4.25,
       "end": 15.75,
       "frames": 276,
-      "samples": 1,
+      "samples": 2,
       "shutter_deg": 64,
       "lens": {
         "yaw": 0.3,

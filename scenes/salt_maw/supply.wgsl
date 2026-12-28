@@ -50,6 +50,8 @@ fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
     AirFrame[11]=vec4f(stage.z,{{VEIL}}(),area,{{DRIFT_AMOUNT}}());
     AirFrame[13]={{DUST_CONTROLS}}();
     AirFrame[14]=vec4f(0.);
+    AirFrame[15]=vec4f(0.);
+    AirFrame[16]=vec4f(0.);
     if AirFrame[13].z>0. {
         let at=min(311u,u32(t*12.));
         let lip=mix(Aperture[2u*at],Aperture[2u*at+2u],t*12.-f32(at));
@@ -61,6 +63,9 @@ fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
         // the original vent, once the head has fully passed its centre.
         let open=max(smoothstep(-.35,9.15,height),smoothstep(6.,16.,lip.x-Crossing[0].beat.z));
         AirFrame[14]=vec4f(lip.xy,open,height);
+        let motion=mix(Aperture[2u*at+1u],Aperture[2u*at+3u],t*12.-f32(at));
+        AirFrame[15]=lip;
+        AirFrame[16]=vec4f(normalize(motion.xyz),motion.w);
     }
     AirFrame[12]=vec4f(t*vec3f(weather.x+1.65,5.7,weather.y),{{FOLD_WIND}}().x);
     if lighting>0. && stage.x>6.5 && box.w>0. {

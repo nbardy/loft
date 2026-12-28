@@ -87,7 +87,7 @@ fn hide_detail() -> f { patina }
 param drawdown: f = 0 in 0..1
 param dust_scatter: f = 0 in 0..1
 fn dust_controls() -> v4 {
-  [plume_roll,pearl,select(0.0,drawdown,action>6.5 && sand>0.0),dust_scatter]
+  [plume_roll,pearl,select(0.0,drawdown,action>6.5 && sand>0.0 && roof_depth_m>0.0),dust_scatter]
 }
 param teeth: f = 0.56 in 0..3
 param tooth_tip: f = 0.274 in 0.12..0.96
@@ -1283,7 +1283,7 @@ schedule Main {
   # The first two volumes in HazeField remain available to the surfaces.
   # During diffusion the unwritten fine volume is scratch space. Light it
   # only after reading all the sources into their own world-space grid.
-  table(AirFrame,row: Setting,capacity: 15)
+  table(AirFrame,row: Setting,capacity: 17)
   table(FineDust,row: Concentration,capacity: 3276800)
   pass align_cloud reads [FrameUniform,DustDensity,BurrowSpine,Crossing,Aperture] writes [AirFrame,HazeField] {
     dispatch("supply.wgsl","supply",1,scarp: "scarp.wgsl",cliff: cliff,dust_controls: dust_controls,drift_amount: drift_amount,fold_wind: fold_wind,veil: veil_fraction,dust_key: dust_key,roof: roof_depth,sheets: sheet_gains,swirl: swirl_amount,helix: helix,thread_shape: thread_shape,stage: stage,flow: dispersion,plume: plume,outer: outer_box,grid: "voxel.wgsl",
@@ -1424,9 +1424,9 @@ schedule Main {
   pass clear_grains reads [FrameUniform] writes [GrainLayer] {
     draw(empty_film::screen,empty_film::empty,vertices: 3,cull: none)
   }
-  pass grains reads [FrameUniform,ViewFrame,AirGrains,HazeField,LayerLight,Flights,Passage,CrumbMotes,Turns,SunMap,Z] writes [GrainLayer] {
+  pass grains reads [FrameUniform,ViewFrame,AirGrains,HazeField,LayerLight,Flights,Passage,CrumbMotes,Turns,AirFrame,FineDust,SunMap,Z] writes [GrainLayer] {
     draw("grains.wgsl","scatter","grain_color",veil: veil_fraction,air_mode: air_mode,vertices: 8663040,cull: none,blend: additive,sled: sled,
-      dust_controls: dust_controls,
+      dust_controls: dust_controls,depth: "beam_depth.wgsl",fine_fold: "fold_dust.wgsl",shears: "shear_pair.wgsl",fold_wind: fold_wind,
       upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,
       capture: capture_layer,grit: focus_grit,trail: "../../stdlib/render/shutter_trail.wgsl",fragments: "fragments.wgsl",intake: intake,sheet: sheet_launch,
       rebound: rebound,surge: surge,
