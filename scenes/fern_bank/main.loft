@@ -1,0 +1,146 @@
+# Fern Bank. Metres, angles in degrees. 0 creek, 1 rock, 2 fern, 3 frond, 4 mineral section.
+use stdlib::post::display::{agx_display}
+use wgsl "grow.wgsl" as grow
+use wgsl "transport.wgsl" as radiance
+use wgsl "surface.wgsl" as face
+use wgsl "water.wgsl" as creek
+
+param subject: f = 0 in 0..4
+# 0 rounded, 1 cleaved, 2 undercut
+param form: f = 2 in 0..2
+# 0 clean, 1 dry, 2 damp, 3 with moss bed
+param finish: f = 3 in 0..3
+# 0 no shoots, 1 moss only, 2 also ferns and surrounding vegetation
+param growth: f = 2 in 0..2
+param seed: f = 17 in 1..65535
+param water_y: f = 0 in -1..1
+param season_s: f = 0 in 0..300
+param fill: f = -1 in -1..1
+param width: f = 2.67 in 0.024..20
+param yaw: f = 20 in -170..170
+param pitch: f = 12 in -30..85
+param focal_mm: f = 47 in 18..175
+param aim_x: f = 0.08 in -5..5
+param aim_y: f = 0.53 in -1..6
+param aim_z: f = 0.02 in -12..5
+param stop: f = 0 in -4..4
+param sun_yaw: f = -68 in -180..180
+param sun_pitch: f = 41 in 4..86
+param sun_power: f = 1 in 0..3
+param directionality: f = 1 in 0..1
+# 0 beauty, 1 mask, 2 clay, 3 pigment, 4 shading normal, 5 roughness, 6 direct,
+# 7 indirect, 8 linear, 9 class, 10 habitat, 11 mesh normal, 12 solar, 13 finite.
+param channel: f = 0 in 0..13
+param bounce: f = 1 in 0..1
+param sky: f = 1 in 0..2
+param air: f = 1 in 0..2
+
+fn specimen() -> v4 { [subject,form,finish,growth] }
+fn habitat() -> v4 { [seed,water_y,season_s,fill] }
+fn lens() -> v4 { [width,yaw,pitch,focal_mm] }
+fn look() -> v4 { [aim_x,aim_y,aim_z,stop] }
+fn source() -> v4 { [sun_yaw,sun_pitch,sun_power,directionality] }
+fn readings() -> v4 { [channel,bounce,sky,air] }
+
+struct Quartet { value:v4 }
+struct Pair { a:v4, b:v4 }
+struct Count { value:u }
+struct Angular { a:v4,b:v4,c:v4,d:v4,e:v4,f0:v4,g:v4,h:v4,i:v4 }
+target SunDepth: depth32f 3072x3072
+target Reflection: rgba16f view
+target RearZ: depth32f view
+target Plate: rgba16f view
+target Surface: rgba16f view
+target NearZ: depth32f view
+target Image: rgba16f view
+target Previous: rgba16f view
+target Exposure: rgba16f view
+
+schedule Main {
+  table(Controls,row: Quartet,capacity: 7)
+  table(Sites,row: Pair,capacity: 7040)
+  table(Mesh,row: Pair,capacity: 3517440)
+  table(Footprints,row: Count,capacity: 614400)
+  table(LightCells,row: Quartet,capacity: 351000)
+  table(Bounce,row: Angular,capacity: 38400)
+  table(Probes,row: Angular,capacity: 38400)
+  table(Sample,row: Quartet,capacity: 1)
+  pass settings reads [FrameUniform] writes [Controls,Sample] {
+    dispatch("settings.wgsl","set_controls",1,specimen: specimen,habitat: habitat,
+      lens: lens,look: look,source: source,readings: readings)
+  }
+  pass root_sites reads [FrameUniform,Controls] writes [Sites as OutSites] {
+    dispatch(grow::plant_sites,110)
+  }
+  pass mesh reads [FrameUniform,Controls,Sites] writes [Mesh as OutMesh] {
+    dispatch(grow::surface_mesh,54960)
+  }
+  pass sun reads [FrameUniform,Controls,Mesh] writes [SunDepth] {
+    draw(face::sun_vertex,face::depth_only,vertices: 3517440,cull: none)
+  }
+
+  # Project each triangle once. The two irradiance gathers read immutable
+  # input so they cannot depend on the order of workgroups.
+  pass empty_medium reads [FrameUniform,Controls] writes [Footprints] {
+    dispatch(radiance::empty_medium,4800)
+  }
+  pass scatter_surface reads [FrameUniform,Controls,Mesh] writes [Footprints] {
+    dispatch(radiance::cover,18320)
+  }
+  pass source_light reads [FrameUniform,Controls,Mesh,Footprints as Occupied,SunDepth] writes [LightCells as OutCells] {
+    dispatch(radiance::inject,4800)
+  }
+  pass coarse_2 reads [FrameUniform,Controls] writes [LightCells as OutCells] {
+    dispatch(radiance::half_size,600)
+  }
+  pass coarse_4 reads [FrameUniform,Controls] writes [LightCells as OutCells] {
+    dispatch(radiance::quarter_size,75)
+  }
+  pass coarse_8 reads [FrameUniform,Controls] writes [LightCells as OutCells] {
+    dispatch(radiance::eighth_size,10)
+  }
+  pass first_gather reads [FrameUniform,Controls,LightCells] writes [Bounce as OutProbes] {
+    dispatch(radiance::gather,600)
+  }
+  pass return_light reads [FrameUniform,Controls,Mesh,Footprints as Occupied,Bounce as Probes] writes [LightCells as OutCells] {
+    dispatch(radiance::return_light,4800)
+  }
+  pass reflected_2 reads [FrameUniform,Controls] writes [LightCells as OutCells] {
+    dispatch(radiance::half_size,600)
+  }
+  pass reflected_4 reads [FrameUniform,Controls] writes [LightCells as OutCells] {
+    dispatch(radiance::quarter_size,75)
+  }
+  pass reflected_8 reads [FrameUniform,Controls] writes [LightCells as OutCells] {
+    dispatch(radiance::eighth_size,10)
+  }
+  pass final_gather reads [FrameUniform,Controls,LightCells] writes [Probes as OutProbes] {
+    dispatch(radiance::gather,600)
+  }
+
+  pass mirror reads [FrameUniform,Controls,Mesh,Probes,SunDepth] writes [Reflection,RearZ] {
+    draw(face::mirror_vertex,face::mirror_pixel,vertices: 3517440,cull: none)
+  }
+  pass black reads [FrameUniform] writes [Previous] {
+    draw(creek::screen,creek::empty_image,vertices: 3,cull: none)
+  }
+  # CLI --repeat open_sample..remember=5 samples just the eye rays again.
+  pass open_sample reads [FrameUniform] writes [Sample as Counter] {
+    dispatch(creek::open_sample,1)
+  }
+  pass photograph reads [FrameUniform,Controls,Mesh,Probes,Sample,SunDepth] writes [Plate,Surface,NearZ] {
+    draw(face::eye_vertex,face::shade,vertices: 3517440,cull: none)
+  }
+  pass interface_pass reads [FrameUniform,Controls,Sample,Plate,Surface,Reflection,SunDepth] writes [Image] {
+    draw(creek::screen,creek::interface_pixel,vertices: 3,cull: none)
+  }
+  pass integrate reads [FrameUniform,Sample,Image,Previous] writes [Exposure] {
+    draw(creek::screen,creek::sum_light,vertices: 3,cull: none)
+  }
+  pass remember reads [FrameUniform,Exposure] writes [Previous] {
+    draw(creek::screen,creek::copy_image,vertices: 3,cull: none)
+  }
+  pass film reads [FrameUniform,Exposure,Controls] writes [Swapchain] {
+    draw("film.wgsl","screen","develop",vertices: 3,cull: none,display: agx_display)
+  }
+}

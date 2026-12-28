@@ -1,0 +1,85 @@
+@group(1) @binding(5) var<storage,read> Sample:array<vec4f>;
+@group(3) @binding(0) var SunDepth:texture_depth_2d;
+
+fn eye_direction()->vec3f {return compass(Controls[2].yz);}
+fn eye()->vec3f {
+    let c=Controls[2];
+    return Controls[3].xyz+eye_direction()*c.x*c.w/36.;
+}
+fn extent()->vec2f {
+    return (18./Controls[2].w)*vec2f(1.,f32(frame.size.y)/f32(frame.size.x));
+}
+fn basis()->mat3x3f {
+    let back=eye_direction();let right=normalize(cross(UP,back));
+    return mat3x3f(right,cross(back,right),-back);
+}
+fn sight(pixel:vec2f)->vec3f {
+    let q=(pixel+Sample[0].xy)/vec2f(frame.size.xy);
+    return normalize(basis()*vec3f((q*vec2f(2,-2)+vec2f(-1,1))*extent(),1));
+}
+fn camera_clip(p:vec3f,shift:vec2f)->vec4f {
+    let v=transpose(basis())*(p-eye());
+    let q=v.xy/extent()+v.z*shift*vec2f(-2.,2.)/vec2f(frame.size.xy);
+    return vec4f(q,v.z*1.0001-.006,v.z);
+}
+fn screen_uv(p:vec3f)->vec2f {
+    let v=camera_clip(p,vec2f(0));
+    return .5+vec2f(.5,-.5)*v.xy/max(.001,v.w);
+}
+fn sunlight()->vec3f {return compass(Controls[4].xy);}
+fn key_projection(p:vec3f)->vec4f {
+    let d=sunlight();
+    let x=normalize(cross(UP,d));
+    let v=p-vec3f(0.,.38,0.);
+    return vec4f(dot(x,v)/3.47,dot(cross(d,x),v)/3.47,.5-dot(d,v)/18.,1.);
+}
+fn on_shadow_map(p:vec3f)->vec3f {
+    let q=key_projection(p);
+    return q.xyz*vec3f(.5,-.5,1)+vec3f(.5,.5,0.);
+}
+fn depth_test(q:vec3f)->f32 {
+    if any(q.xy<=vec2f(0.)) || any(q.xy>=vec2f(1.)) {return 1.;}
+    let ij=vec2i(q.xy*vec2f(textureDimensions(SunDepth)));
+    return step(q.z,textureLoad(SunDepth,ij,0));
+}
+fn sun_visibility(p:vec3f,n:vec3f,pixel:f32,quality:u32)->f32 {
+    let cosine=abs(dot(n,sunlight()));
+    let step_m=6.94/f32(textureDimensions(SunDepth).x);
+    let offset=clamp(pixel,step_m,step_m*2.);
+    let front=n*select(-1.,1.,dot(n,sunlight())>=0.);
+    let q=on_shadow_map(p+front*(.47+1.08*(1.-cosine))*offset+sunlight()*(.72*step_m));
+    if any(abs(q.xy-.5)>=vec2f(.499)){return 1.;}
+    if quality==1u {return depth_test(q);}
+    let dims=vec2f(textureDimensions(SunDepth));
+    let middle=textureLoad(SunDepth,vec2i(q.xy*dims),0);
+    // The penumbra opens as a branch lifts off the receiver. Keep a small
+    // footprint at contact so a fern can cast its individual pinnae.
+    let radius=clamp(.96+.0056*max(0.,q.z-middle)*18./step_m,1.05,7.8);
+    let d=sunlight();
+    let x=normalize(cross(UP,d));
+    let tangent=vec2f(dot(front,x),-dot(front,cross(d,x)))/max(.26,cosine);
+    var value=0.;
+    for(var j=0u;j<quality;j++) {
+        let b=polar(f32(j)*2.39996323)*sqrt((f32(j)+.5)/f32(quality))*radius;
+        let uv=q.xy+b/dims;
+        let z=q.z+dot(b,tangent)*step_m/18.;
+        value+=step(z,textureLoad(SunDepth,clamp(vec2i(uv*dims),vec2i(0),vec2i(dims)-1),0));
+    }
+    return value/f32(quality);
+}
+fn key_rgb()->vec3f {
+    return Controls[4].z*select(vec3f(2.04,1.80,1.45),vec3f(1.66,1.55,1.36),studio()!=0u);
+}
+fn outside(p:vec3f,d:vec3f)->vec3f {
+    let lift=smoothstep(-.075,.57,d.y);
+    if studio()!=0u {
+        let box=pow(max(0.,dot(d,normalize(vec3f(.76,.62,.19)))),12.);
+        return Controls[5].z*(mix(vec3f(.096,.09,.076),vec3f(.34,.364,.402),lift)+vec3f(.72,.802,.894)*box);
+    }
+    let path=(3.4-p.y)/max(.12,d.y);
+    let canopy=(p.xz+path*d.xz-vec2f(-.84,-.18))*vec2f(.56,.277);
+    let gap=exp(-dot(canopy,canopy));
+    let green=mix(vec3f(.036,.045,.026),vec3f(.132,.165,.107),lift);
+    let light=mix(green,vec3f(.52,.666,.751),gap*lift);
+    return Controls[5].z*light;
+}

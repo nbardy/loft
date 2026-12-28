@@ -1,0 +1,203 @@
+//@import "../../stdlib/core/frame_uniform.wgsl"
+//@import "site.wgsl"
+//@import "view.wgsl"
+
+@group(2) @binding(0) var<storage,read_write> Counter:array<vec4f>;
+@group(3) @binding(1) var Plate:texture_2d<f32>;
+@group(3) @binding(2) var Surface:texture_2d<f32>;
+@group(3) @binding(3) var Reflection:texture_2d<f32>;
+@group(3) @binding(4) var Image:texture_2d<f32>;
+@group(3) @binding(5) var Previous:texture_2d<f32>;
+@group(3) @binding(6) var Exposure:texture_2d<f32>;
+
+@compute @workgroup_size(1) fn open_sample(){
+    let i=u32(Counter[0].z);
+    var shift=vec2f(0);
+    if i>0u {
+        let group_i=(i-1u)/4u;
+        let a=fract(vec2f(.375,.125)+vec2f(.754877666,.569840296)*f32(group_i));
+        shift=a-.5;
+        if ((i-1u)&1u)!=0u {shift=vec2f(-shift.y,shift.x);}
+        if ((i-1u)&2u)!=0u {shift=-shift;}
+    }
+    Counter[0]=vec4f(shift,f32(i+1u),1.);
+}
+@vertex fn screen(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
+    return vec4f(f32(i&1u)*4.-1.,f32(i&2u)*2.-1.,0.,1.);
+}
+@fragment fn empty_image()->@location(0) vec4f {return vec4f(0.);}
+fn be_color(c:vec3f)->vec4f {return vec4f(c,1.);}
+fn uv_pixel(uv:vec2f)->vec2i {
+    return clamp(vec2i(uv*vec2f(frame.size.xy)),vec2i(0),vec2i(frame.size.xy)-1);
+}
+fn background(p:vec3f,d:vec3f)->vec3f {
+    if studio()!=0u {
+        return mix(vec3f(.056,.054,.047),vec3f(.137,.142,.15),smoothstep(-.88,.31,d.y));
+    }
+    let canopy=outside(p,d);
+    let l=max(0.,dot(d,sunlight()));
+    let sky=mix(vec3f(.54,.64,.636),vec3f(1.4,1.81,2.12),smoothstep(-.08,.34,d.y));
+    return sky*.74+canopy*.81+key_rgb()*(.26*pow(l,12.)+2.*pow(l,211.));
+}
+
+// Near-field contact. Only sources that fit inside a local ball can
+// occlude it. A trunk a metre closer than a leaf never darkens that leaf.
+fn contact(pixel:vec2f,p:vec3f,t:f32,n:vec3f)->f32 {
+    let scale=2.*extent().x*t/f32(frame.size.x);
+    let radius=min(56.,.087/max(.000001,scale));
+    var dark=0.;
+    for(var i=0u;i<16u;i++){
+        let h=(f32(i)+.55)/16.;
+        let xy=vec2f(floor(pixel+polar(f32(i)*2.39996323)*(1.15+h*h*radius)))+.5;
+        if any(xy<vec2f(0)) || any(xy>=vec2f(frame.size.xy)) {continue;}
+        let z=textureLoad(Plate,vec2i(xy),0).w;
+        if z<.001 || abs(z-t)>.113 {continue;}
+        let delta=eye()+sight(xy)*z-p;
+        let len=length(delta);
+        let cos_n=(dot(delta,n)-max(.00061*t,.41*scale))/max(.0001,len);
+        dark+=saturate(cos_n-.077)*(1.-smoothstep(.006,.094,len));
+    }
+    return 1.-min(.81,dark*(1.94/16.));
+}
+
+// Gravity-capillary dispersion, locally convected down the creek.
+// Return both height and derivatives, suppress only unresolved waves.
+fn waves(xz:vec2f,pixel:f32)->vec3f {
+    let t=clock_s();
+    var value=vec3f(0.);
+    let stream=xz-vec2f(-.039,.156)*t;
+    for(var i=0u;i<9u;i++){
+        let phase=TURN*rand(i+912u);
+        let d=polar(phase);
+        let k=13.*pow(1.594,f32(i));
+        let omega=sqrt(9.81*k+.000074*k*k*k);
+        let damp=1.-smoothstep(1.27,3.86,pixel*k);
+        let a=.042*damp*exp(-.129*f32(i));
+        let h=k*dot(stream,d)-omega*t+f32(i)*1.76;
+        value+=a*vec3f(sin(h)/k,d*cos(h));
+    }
+    return value;
+}
+fn interface_range(e:vec3f,d:vec3f)->f32 {
+    if d.y>=-.009 || e.y<=level() {return 1000.;}
+    var dist=(level()-e.y)/d.y;
+    if dist>20. {return 1000.;}
+    for(var j=0u;j<3u;j++){
+        let p=e+d*dist;
+        let w=waves(p.xz,dist*extent().x*2./f32(frame.size.x));
+        let step_m=(p.y-level()-w.x)/min(-.055,d.y-dot(w.yz,d.xz));
+        dist-=clamp(step_m,-.112,.112);
+    }
+    return dist;
+}
+fn mirror_radiance(p:vec3f,d:vec3f,t:f32)->vec3f {
+    // Project the actual reflected direction through the virtual camera.
+    let point_on_ray=p+d*min(4.,.72+.61*t);
+    let reflected=vec3f(point_on_ray.x,2.*level()-point_on_ray.y,point_on_ray.z);
+    let uv=screen_uv(reflected);
+    let dims=vec2f(frame.size.xy);
+    let fallback=outside(p,d)*1.31;
+    var image=vec3f(0);
+    for(var j=0u;j<7u;j++){
+        let xy=uv+polar(2.39996323*f32(j))*sqrt(f32(j))*1.13/dims;
+        let c=textureLoad(Reflection,uv_pixel(xy),0);
+        image+=mix(fallback,c.rgb,c.a);
+    }
+    let edge=max(abs(uv.x-.5),abs(uv.y-.5));
+    return mix(image/7.,fallback,smoothstep(.479,.5,edge));
+}
+
+// Bend toward the normal and look up a submerged intersection in the
+// eye buffer. Keep the undistorted bed behind dry foreground silhouettes.
+fn submerged(p:vec3f,d:vec3f,t:f32,under:vec4f)->vec4f {
+    var path=.83;
+    if under.w>0. {
+        let bed=eye()+normalize(p-eye())*under.w;
+        path=clamp((p.y-bed.y)/max(.12,-d.y),0.,1.69);
+    }
+    var value=under.rgb;
+    for(var i=0u;i<3u;i++){
+        let uv=screen_uv(p+d*path);
+        if any(abs(uv-.5)>vec2f(.499)) {break;}
+        let pixel=uv_pixel(uv);
+        let plate=textureLoad(Plate,pixel,0);
+        if plate.w==0. {break;}
+        let target_p=eye()+sight(vec2f(pixel)+.5)*plate.w;
+        if target_p.y>level()+.005 || plate.w<t-.012 {break;}
+        value=plate.rgb;
+        path=mix(path,clamp((target_p.y-p.y)/min(-.048,d.y),0.,2.),.74);
+    }
+    return vec4f(value,path);
+}
+fn water_color(p:vec3f,d:vec3f,t:f32,base:vec4f)->vec3f {
+    let pixel=t*extent().x*2./f32(frame.size.x);
+    let wave=waves(p.xz,pixel/max(.08,-d.y));
+    let n=normalize(horizontal(-wave.yz,1.));
+    let view=saturate(-dot(d,n));
+    let sun=sun_visibility(p,UP,pixel,8u);
+    let reflection=mirror_radiance(p,reflect(d,n),t);
+    let refracted=refract(d,n,1./1.333);
+    let bottom=submerged(p,refracted,t,base);
+    let dist=bottom.w;
+    let trans=exp(-dist*vec3f(1.98,.848,.635));
+    let scatter=vec3f(.015,.139,.105)*(.37+.68*sun);
+    let under=mix(scatter,bottom.rgb,trans);
+    let c=1.-view;
+    let fresnel=.02037+.97963*c*c*c*c*c;
+    let sun_glint=pow(saturate(dot(reflect(d,n),sunlight())),915.)*sun;
+    return mix(under,reflection,fresnel)+key_rgb()*sun_glint*.63;
+}
+fn mist(rgb:vec3f,e:vec3f,d:vec3f,t:f32)->vec3f {
+    let dist=min(12.,t);
+    let dt=dist/18.;
+    var tr=1.;
+    var add=vec3f(0.);
+    let g=.46;
+    let phase=(1.-g*g)*pow(1.+g*g-2.*g*dot(d,sunlight()),-1.5);
+    for(var j=0u;j<18u;j++){
+        let p=e+d*(dt*(f32(j)+.5));
+        let sigma=Controls[5].w*(.011+.009*exp(-1.6*max(p.y,0.)));
+        let source=vec3f(.095,.143,.153)*Controls[5].z+.187*key_rgb()*phase*depth_test(on_shadow_map(p));
+        let a=1.-exp(-sigma*dt);
+        add+=tr*a*source;
+        tr*=1.-a;
+    }
+    return rgb*tr+add;
+}
+
+@fragment fn interface_pixel(@builtin(position) pos:vec4f)->@location(0) vec4f {
+    let e=eye();
+    let d=sight(pos.xy);
+    let a=textureLoad(Plate,vec2i(pos.xy),0);
+    let occupied=a.w>.001;
+    let channel=sample_mode();
+    let color=channel==0u || channel==8u;
+    if !color && channel!=2u && channel!=6u && channel!=7u {
+        return be_color(select(vec3f(0.),a.rgb,occupied));
+    }
+    var range_m=select(100.,a.w,occupied);
+    var rgb=select(background(e,d),a.rgb,occupied);
+    if channel==6u || channel==7u {rgb=select(vec3f(0),a.rgb,occupied);}
+    if occupied {
+        let surf=textureLoad(Surface,vec2i(pos.xy),0);
+        let ao=contact(pos.xy,e+d*a.w,a.w,surf.xyz);
+        rgb*=mix(1.,ao,surf.a);
+    }
+    if studio()==0u && color {
+        let dist=interface_range(e,d);
+        if dist>.001 && dist<range_m {
+            range_m=dist;
+            rgb=water_color(e+d*dist,d,dist,a);
+        }
+        rgb=mist(rgb,e,d,range_m);
+    }
+    return be_color(rgb);
+}
+@fragment fn sum_light(@builtin(position) p:vec4f)->@location(0) vec4f {
+    let c=textureLoad(Image,vec2i(p.xy),0);
+    let old=textureLoad(Previous,vec2i(p.xy),0);
+    return mix(old,c,1./max(1.,Sample[0].z));
+}
+@fragment fn copy_image(@builtin(position) p:vec4f)->@location(0) vec4f {
+    return textureLoad(Exposure,vec2i(p.xy),0);
+}
