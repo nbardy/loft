@@ -1,9 +1,9 @@
 @group(1) @binding(1) var<storage,read> Mesh:array<Vertex>;
 @group(1) @binding(2) var<storage,read> Probes:array<DiffuseSH>;
 const DIM=vec3u(80,48,80);
-const WIDTH_M=.0525;
-const CELL_BASE=vec3f(-2.1,-.3675,-2.1);
-fn cell_at(p:vec3f)->vec3f {return (p-CELL_BASE)/WIDTH_M;}
+fn cell_width()->f32 {return select(.0525,.24,wilderness());}
+fn cell_base()->vec3f {return select(vec3f(-2.1,-.3675,-2.1),vec3f(-9.6,-1.44,-14.6),wilderness());}
+fn cell_at(p:vec3f)->vec3f {return (p-cell_base())/cell_width();}
 fn index_3d(ijk:vec3u,dims:vec3u)->u32 {return ijk.x+dims.x*(ijk.y+dims.y*ijk.z);}
 fn cell_3d(i:u32,dims:vec3u)->vec3u {return vec3u(i%dims.x,(i/dims.x)%dims.y,i/(dims.x*dims.y));}
 fn bit_corner(i:u32)->vec3u {return (vec3u(i)>>vec3u(0,1,2))&vec3u(1);}

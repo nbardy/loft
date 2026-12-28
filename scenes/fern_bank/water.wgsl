@@ -1,6 +1,10 @@
 //@import "../../stdlib/core/frame_uniform.wgsl"
 //@import "site.wgsl"
+//@import "valley.wgsl"
 //@import "view.wgsl"
+//@import "../../stdlib/domains/plunge.wgsl"
+//@import "../../stdlib/lighting/ripple_focus.wgsl"
+//@import "spray.wgsl"
 
 @group(2) @binding(0) var<storage,read_write> Counter:array<vec4f>;
 @group(3) @binding(1) var Plate:texture_2d<f32>;
@@ -11,6 +15,7 @@
 @group(3) @binding(6) var Exposure:texture_2d<f32>;
 
 @group(3) @binding(7) var NearZ:texture_depth_2d;
+@group(3) @binding(8) var RearZ:texture_depth_2d;
 fn distance_at(ij:vec2i)->f32 {
     let z=textureLoad(NearZ,ij,0);
     if z>=1. {return 0.;}
@@ -41,13 +46,13 @@ fn uv_pixel(uv:vec2f)->vec2i {
     return clamp(vec2i(uv*vec2f(frame.size.xy)),vec2i(0),vec2i(frame.size.xy)-1);
 }
 fn background(p:vec3f,d:vec3f)->vec3f {
-    if studio()!=0u {
+    if !outdoors() {
         return mix(vec3f(.056,.054,.047),vec3f(.137,.142,.15),smoothstep(-.88,.31,d.y));
     }
     let canopy=outside(p,d);
     let l=max(0.,dot(d,sunlight()));
     let sky=mix(vec3f(.54,.64,.636),vec3f(1.4,1.81,2.12),smoothstep(-.08,.34,d.y));
-    return sky*.74+canopy*.81+key_rgb()*(.26*pow(l,12.)+2.*pow(l,211.));
+    return sky*(.74*Controls[5].z)+canopy*.81+key_rgb()*(.26*pow(l,12.)+2.*pow(l,211.));
 }
 
 // Near-field contact. Only sources that fit inside a local ball can
@@ -70,37 +75,20 @@ fn contact(pixel:vec2f,p:vec3f,t:f32,n:vec3f)->f32 {
     return 1.-min(.81,dark*(1.94/16.));
 }
 
-// Gravity-capillary dispersion, locally convected down the creek.
-// Return both height and derivatives, suppress only unresolved waves.
-fn waves(xz:vec2f,pixel:f32)->vec3f {
-    let t=clock_s();
-    var value=vec3f(0.);
-    let stream=xz-vec2f(-.039,.156)*t;
-    for(var i=0u;i<9u;i++){
-        let phase=TURN*rand(i+912u);
-        let d=polar(phase);
-        let k=13.*pow(1.594,f32(i));
-        let omega=sqrt(9.81*k+.000074*k*k*k);
-        let damp=1.-smoothstep(1.27,3.86,pixel*k);
-        let a=.042*damp*exp(-.129*f32(i));
-        let h=k*dot(stream,d)-omega*t+f32(i)*1.76;
-        value+=a*vec3f(sin(h)/k,d*cos(h));
-    }
-    return value;
-}
 fn interface_range(e:vec3f,d:vec3f)->f32 {
     if d.y>=-.009 || e.y<=level() {return 1000.;}
     var dist=(level()-e.y)/d.y;
     if dist>20. {return 1000.;}
     for(var j=0u;j<3u;j++){
         let p=e+d*dist;
-        let w=waves(p.xz,dist*extent().x*2./f32(frame.size.x));
+        let w=ripple_surface(p.xz,dist*extent().x*2./f32(frame.size.x),clock_s());
         let step_m=(p.y-level()-w.x)/min(-.055,d.y-dot(w.yz,d.xz));
         dist-=clamp(step_m,-.112,.112);
     }
     return dist;
 }
 fn mirror_radiance(p:vec3f,d:vec3f,t:f32)->vec3f {
+    if wilderness() {return river_mirror(p,d,t);}
     // Project the actual reflected direction through the virtual camera.
     let point_on_ray=p+d*min(4.,.72+.61*t);
     let reflected=vec3f(point_on_ray.x,2.*level()-point_on_ray.y,point_on_ray.z);
@@ -141,21 +129,33 @@ fn submerged(p:vec3f,d:vec3f,t:f32,under:vec4f)->vec4f {
 }
 fn water_color(p:vec3f,d:vec3f,t:f32,base:vec4f)->vec3f {
     let pixel=t*extent().x*2./f32(frame.size.x);
-    let wave=waves(p.xz,pixel/max(.08,-d.y));
-    let n=normalize(horizontal(-wave.yz,1.));
+    let coverage=select(max(.08,-d.y),sqrt(max(.04,-d.y)),wilderness());
+    let wave=ripple_surface(p.xz,pixel/coverage,clock_s());
+    var whitewater=vec3f(0.);
+    if wilderness() {whitewater=plunge_foam(spillway(),p.xz,clock_s(),pixel/coverage);}
+    let n=normalize(horizontal(-wave.yz-whitewater.yz,1.));
     let view=saturate(-dot(d,n));
     let sun=sun_visibility(p,UP,pixel,8u);
     let reflection=mirror_radiance(p,reflect(d,n),t);
     let refracted=refract(d,n,1./1.333);
     let bottom=submerged(p,refracted,t,base);
     let dist=bottom.w;
-    let trans=exp(-dist*vec3f(1.98,.848,.635));
-    let scatter=vec3f(.015,.139,.105)*(.37+.68*sun);
+    let trans=exp(-dist*select(vec3f(1.98,.848,.635),EXTINCTION,wilderness()));
+    var scatter=vec3f(.015,.139,.105)*(.37*Controls[5].z+.68*sun*Controls[4].z);
+    if wilderness() {
+        let light=outside(p,UP)*.411+key_rgb()*sun*.277;
+        scatter=vec3f(.049,.198,.115)*light;
+    }
     let under=mix(scatter,bottom.rgb,trans);
     let c=1.-view;
     let fresnel=.02037+.97963*c*c*c*c*c;
     let sun_glint=pow(saturate(dot(reflect(d,n),sunlight())),915.)*sun;
-    return mix(under,reflection,fresnel)+key_rgb()*sun_glint*.63;
+    let interface_rgb=mix(under,reflection,fresnel)+key_rgb()*sun_glint*.63;
+    if whitewater.x>0. {
+        let foam=(.781+.156*n.y)*spray_sources(p,d);
+        return mix(interface_rgb,foam,whitewater.x);
+    }
+    return interface_rgb;
 }
 fn mist(rgb:vec3f,e:vec3f,d:vec3f,t:f32)->vec3f {
     let dist=min(12.,t);
@@ -194,13 +194,17 @@ fn mist(rgb:vec3f,e:vec3f,d:vec3f,t:f32)->vec3f {
         let ao=contact(pos.xy,e+d*a.w,a.w,n);
         rgb=max(vec3f(0.),rgb-(1.-ao)*surf.rgb);
     }
-    if studio()==0u && color {
+    if outdoors() && color {
         let dist=interface_range(e,d);
         if dist>.001 && dist<range_m {
             range_m=dist;
             rgb=water_color(e+d*dist,d,dist,a);
         }
-        rgb=mist(rgb,e,d,range_m);
+        if wilderness() {
+            let pixel=min(range_m,length(LIP-e))*extent().x*2./f32(frame.size.x);
+            rgb=stream_in_air(rgb,e,d,range_m,.031,pixel);
+            rgb=moist_air(rgb,e,d,range_m);
+        } else {rgb=mist(rgb,e,d,range_m);}
     }
     return be_color(rgb);
 }

@@ -1,0 +1,157 @@
+// Large plants have the same attachment rule as an individual fern.
+// The drop from eight longitudinal intervals to four is fixed by the
+// particular plant. Moving the camera never changes the mesh.
+const NEAR_MOSS=1536u;
+const FROND_ROWS=3024u;
+const SLOPE_FERNS=36u;
+const SHORT_CROWN=FROND_ROWS*8u;
+fn river_fern(i:u32)->Root {
+    let ids=array<u32,8>(1u,1u,1u,2u,3u,5u,6u,8u);
+    let uv=array<vec2f,8>(vec2f(.27,.62),vec2f(.705,.48),vec2f(.935,.208),
+        vec2f(.89,.432),vec2f(.71,.613),vec2f(.185,.86),vec2f(.459,.51),vec2f(.833,.625));
+    let sizes=array<f32,8>(.63,.418,.246,.682,.351,.817,.526,.82);
+    var r=rock_site(ids[i],0u,uv[i]);
+    r.pos.w=sizes[i];
+    return r;
+}
+// U on side walls increases in the downstream direction, V with height.
+fn bank_site(side:u32,z:f32,h:f32)->Root {
+    return cliff_site(181u+side,(vec2f(z,h)+vec2f(13.64,1.53))/vec2f(18.64,11.67));
+}
+fn hillside(i:u32,k:u32)->Root {
+    if i>=SLOPE_FERNS || Controls[0].w<1.5 {return empty_root();}
+    let a=rand(k+413u);
+    let b=rand(k+161u);
+    var size=.327+.841*rand(k+914u);
+    var r:Root;
+    if i<18u {
+        let side=i%2u;
+        let z=1.23-10.42*(f32(i/2u)+a)/9.;
+        let y=.49+4.87*b;
+        r=bank_site(side,z,y);
+    } else if i<26u {
+        let id=173u+(i-18u);
+        r=rock_site(id,select(2u,4u,id>=177u),vec2f(a,.338+.576*b));
+        size*=1.28;
+    } else if i<32u {
+        r=cliff_site(BRIDGE,vec2f(.185+.637*a,fract(.94+.286*b)));
+        size*=.58;
+    } else {
+        let id=select(3u,5u,i>=34u);
+        r=rock_site(id,0u,vec2f(a,b));
+        size*=.74;
+    }
+    if r.axis.y<-.51 || r.pos.y<level() {return empty_root();}
+    r.pos.w=size;
+    return r;
+}
+fn slope_fern(i:u32)->BankVertex {
+    let index=8u+NEAR_MOSS+i/SHORT_CROWN;
+    let r=Sites[index];
+    if r.pos.w==0. {return gone();}
+    let rank=u32(1.5*(.35+f32((i/FROND_ROWS)%8u)));
+    let j=i%FROND_ROWS;
+    var src=j;
+    if j>=672u {
+        if j>=672u+47u*48u {return gone();}
+        let pin=(j-672u)/48u;
+        let within=j%48u;
+        // Select every other station but preserve the two sides of
+        // each folded leaf and the winding used by us_pinna.
+        let band=2u*(within/12u)+u32(us_corner(5u-within%6u).y);
+        src=672u+pin*96u+band*12u+within%12u;
+    }
+    let v=fern_vertex(rank*5184u+src,tuft_key(index),r.pos.xyz,r.axis.xyz,r.pos.w,clock_s());
+    return point(v.p,v.n,v.uv,plant_code(u32(v.kind),v.age,v.tone));
+}
+fn palms(i:u32)->BankVertex {
+    if Controls[0].w<2.5 {return gone();}
+    let index=i/48384u;
+    let xz=array<vec2f,6>(vec2f(2.343,-.77),vec2f(2.14,-2.064),vec2f(2.541,-2.944),
+        vec2f(-1.901,-2.901),vec2f(1.42,-6.487),vec2f(-1.98,-7.53));
+    let h=array<f32,6>(2.316,3.193,3.995,3.349,4.417,5.133);
+    let drift=array<vec2f,6>(vec2f(-.544,-.481),vec2f(-.679,.862),vec2f(-1.29,-.713),
+        vec2f(.694,.271),vec2f(-.36,.66),vec2f(.377,-.69));
+    let p=xz[index];
+    let foot=horizontal(p,shore(p)-.133);
+    let v=palm_vertex(i%48384u,tuft_key(56791u+index),foot,drift[index],h[index],clock_s());
+    if v.kind<0. {return point(v.p,v.n,v.uv,TIMBER);}
+    return point(v.p,v.n,v.uv,plant_code(u32(v.kind),v.age,v.tone));
+}
+
+fn riparian_tree(id:u32,k:u32,side:f32)->Branch {
+    // A root on each bank leans across the upstream clearing. Closer
+    // boughs cantilever in from the side, above the camera.
+    let reach=rand(k+3u);
+    let x=(1.989+1.106*rand(k))*side;
+    let z=.868-11.43*(f32(id/2u)+.661*rand(k+1u))/8.;
+    let start=vec2f(x,z);
+    let y=max(shore(start)-.42,-.73);
+    let tilt=vec2f(-side*(.637+1.69*reach),1.69*(rand(k+608u)-.5));
+    let height=4.816+3.952*rand(k+7u)-y;
+    return Branch(horizontal(start,y),horizontal(tilt,height),
+        horizontal(polar(rand(k+4u)*TURN)*1.79,.179),.092+.227*rand(k+8u));
+}
+fn stream_shoot(i:u32,k:u32)->Root {
+    let cluster=i/16u;
+    let ids=array<u32,5>(1u,3u,2u,6u,5u);
+    let pos=array<vec2f,5>(vec2f(.734,.674),vec2f(.75,.36),vec2f(.84,.718),vec2f(.44,.71),vec2f(.24,.23));
+    let a=.275*vec2f(rand(k+1u)-.5,rand(k+208u)-.5);
+    var r=rock_site(ids[cluster],0u,pos[cluster]+a);
+    r.pos.w=.091+.127*rand(k+8u);
+    r.axis=vec4f(safe_unit(.56*UP+.61*r.axis.xyz),r.axis.w);
+    return r;
+}
+fn ledge_plants(i:u32,k:u32)->Root {
+    let a=rand(k+422u);
+    let b=rand(k+7u);
+    var family=select(0u,1u,rand(k+188u)<.361);
+    var size=.362+.713*rand(k+243u);
+    var r:Root;
+    if i<76u {
+        let side=i%2u;
+        let z=1.32-12.34*(f32(i/2u)+a)/38.;
+        r=bank_site(side,z,.21+5.768*b);
+        if i%11u==0u {family=2u;}
+    } else if i<116u {
+        let id=173u+(i-76u)%8u;
+        let normal=select(2u,4u,id>=177u);
+        r=rock_site(id,select(normal,1u,b<.326),vec2f(a,.21+.79*b));
+        size*=1.09;
+    } else if i<139u {
+        r=cliff_site(BRIDGE,vec2f(.056+.88*a,fract(.881+.437*b)));
+        size*=.447;
+    } else if i<179u {
+        let id=2u+(i-139u)%8u;
+        r=rock_site(id,select(0u,1u,b>.61),vec2f(a,b));
+        size*=.57;
+    } else if i<184u {
+        r=rock_site(1u,0u,vec2f(a,b));
+        size*=.321;
+    } else {
+        r=cliff_site(183u,vec2f(.37+.194*a,.421+.313*b));
+        size*=1.34;
+    }
+    if r.pos.y<level()+.013 || r.axis.y<-.43 {return empty_root();}
+    r.pos.w=size;
+    r.axis.w=f32(family);
+    return r;
+}
+fn hanging(i:u32,k:u32)->Root {
+    let a=rand(k+9u);
+    let b=rand(k+10u);
+    var r:Root;
+    if i<36u {
+        r=bank_site(i%2u,.18-9.66*a,1.43+4.13*b);
+    } else if i<56u {
+        r=cliff_site(BRIDGE,vec2f(.13+.731*a,fract(.879+.28*b)));
+    } else {
+        let id=173u+i%8u;
+        r=rock_site(id,select(2u,4u,id>=177u),vec2f(a,.621+.326*b));
+    }
+    if r.pos.y<level()+.141 {return empty_root();}
+    let length_m=.267+1.94*pow(rand(k),1.632);
+    let arch=i>=36u && i<56u;
+    r.pos.w=min(length_m*select(1.,.45,arch),r.pos.y-level()-.08);
+    return r;
+}

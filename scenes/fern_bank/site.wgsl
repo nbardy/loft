@@ -57,6 +57,7 @@ fn normal_of(v:Vertex)->vec3f {return un_oct(unpack2x16snorm(v.normal));}
 struct Root { pos:vec4f, axis:vec4f }
 struct Stone { centre:vec3f, size:vec3f, yaw:f32, key:u32 }
 fn shore(xz:vec2f)->f32 {
+    if wilderness() {return valley_floor(xz);}
     let x=xz.x;let z=xz.y;
     let beach=x+.36*z-.21*cos(2.5*z)+.093*cos(4.1*x+1.3*z);
     let bar=exp(-.72*dot(xz-vec2f(.68,.49),xz-vec2f(.68,.49)));
@@ -66,6 +67,7 @@ fn shore(xz:vec2f)->f32 {
         +.024*sin(8.7*x+2.3*z)*sin(6.3*z-1.4*x)+.011*cos(22.*x+16.5*z);
 }
 fn stone(id:u32)->Stone {
+    if wilderness() {return valley_stone(id);}
     let seed=seed_of_bank();
     if id==1u {return Stone(HERO_CENTRE,HERO_RADIUS,0.,seed);}
     let k=seed+id*641u;

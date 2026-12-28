@@ -1,11 +1,11 @@
-# Fern Bank. Metres, angles in degrees. 0 creek, 1 rock, 2 fern, 3 frond, 4 mineral section.
+# Fern Bank. Metres, angles in degrees. 0 creek, 1 rock, 2 fern, 3 frond, 4 mineral section, 5 gorge.
 use stdlib::post::display::{agx_display}
 use wgsl "grow.wgsl" as grow
 use wgsl "transport.wgsl" as radiance
 use wgsl "surface.wgsl" as face
 use wgsl "water.wgsl" as creek
 
-param subject: f = 0 in 0..4
+param subject: f = 0 in 0..5
 # 0 rounded, 1 cleaved, 2 undercut, 3 fractured
 param form: f = 3 in 0..3
 # 0 clean, 1 dry, 2 damp, 3 with moss bed
@@ -78,7 +78,7 @@ schedule Main {
   }
   # Root positions are barycentric points on the displaced, submitted mesh.
   pass rocks reads [FrameUniform,Controls] writes [Mesh as OutMesh] {
-    dispatch(grow::rocks,15096)
+    dispatch(grow::rocks,22008)
   }
   pass root_sites reads [FrameUniform,Controls,Mesh as Terrain] writes [Sites as OutSites] {
     dispatch(grow::plant_sites,883)
@@ -142,7 +142,7 @@ schedule Main {
   pass photograph reads [FrameUniform,Controls,Mesh,Probes,Sample,SunDepth] writes [Plate,Surface,NearZ] {
     draw(face::eye_vertex,face::shade,vertices: 5526528,cull: none)
   }
-  pass interface_pass reads [FrameUniform,Controls,Sample,Plate,Surface,NearZ,Reflection,SunDepth] writes [Image] {
+  pass interface_pass reads [FrameUniform,Controls,Sample,Plate,Surface,NearZ,Reflection,RearZ,SunDepth] writes [Image] {
     draw(creek::screen,creek::interface_pixel,vertices: 3,cull: none)
   }
   pass integrate reads [FrameUniform,Sample,Image,Previous] writes [Exposure] {

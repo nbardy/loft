@@ -2,8 +2,10 @@
 //@import "../../stdlib/lighting/directional_irradiance.wgsl"
 //@import "../../stdlib/lighting/ravine_canopy.wgsl"
 //@import "site.wgsl"
+//@import "valley.wgsl"
 //@import "view.wgsl"
 //@import "field.wgsl"
+//@import "../../stdlib/domains/plunge.wgsl"
 
 @group(1) @binding(3) var<storage,read> LightCells:array<vec4f>;
 @group(1) @binding(4) var<storage,read> Occupied:array<u32>;
@@ -50,7 +52,7 @@ fn donor(i:u32)->Donor {
     let vertex=Mesh[choice*3u];
     let tag=vertex.tag;
     let leaf=tag>=BLADE;
-    let p=CELL_BASE+WIDTH_M*(vec3f(cell_3d(i,DIM))+.5);
+    let p=cell_base()+cell_width()*(vec3f(cell_3d(i,DIM))+.5);
     let n=normal_of(vertex);
     let green=step(2.5,Controls[0].z)*smoothstep(.28,.86,n.y);
     var tint=mix(vec3f(.154,.138,.119),vec3f(.085,.128,.029),green);
@@ -60,20 +62,36 @@ fn donor(i:u32)->Donor {
     let opacity=1.-exp(-amount*select(2.85,1.02,leaf));
     return Donor(p,n,tint,opacity,leaf);
 }
+// The aerated stream is an extended secondary source in the canyon.
+// Estimate its intercepted fraction over one cell, in the same units as
+// the opaque donors. Changes in sky or solar power carry into both views.
+fn water_donor(i:u32)->vec4f {
+    if !wilderness() {return vec4f(0.);}
+    let p=cell_base()+cell_width()*(vec3f(cell_3d(i,DIM))+.5);
+    if abs(p.x-LIP.x)>1.29 || p.z<LIP.z-.25 || p.z>LIP.z+2.01 ||
+        p.y<level() || p.y>LIP.y+.23 {return vec4f(0.);}
+    let jet=Plunge(LIP,FALL_WIDTH,THROW_M,level());
+    let density=plunge_density(jet,p,clock_s(),cell_width());
+    let intercept=1.-exp(-cell_width()*dot(density,vec3f(1.)));
+    if intercept<.0001 {return vec4f(0.);}
+    let sun=depth_test(on_shadow_map(p));
+    let flux=outside(p,UP)*.542+key_rgb()*sun*.287;
+    return vec4f(flux*intercept*Controls[5].y,intercept);
+}
 @compute @workgroup_size(64) fn inject(@builtin(global_invocation_id) g:vec3u) {
     if Controls[6].y==0. {return;}
-    if Occupied[2u*g.x]==0u {OutCells[g.x]=vec4f(0.);return;}
+    if Occupied[2u*g.x]==0u {OutCells[g.x]=water_donor(g.x);return;}
     let a=donor(g.x);
     let facing=dot(a.n,sunlight());
     let cosine=max(select(0.,-.52*facing,a.leaf),facing);
-    let sun=sun_visibility(a.p+a.n*(WIDTH_M*.42),a.n,.004,4u);
+    let sun=sun_visibility(a.p+a.n*(cell_width()*.42),a.n,.004,4u);
     let energy=key_rgb()*(cosine*sun*Controls[5].y*a.opacity);
     OutCells[g.x]=vec4f(a.tint*energy,a.opacity);
 }
 @compute @workgroup_size(64) fn return_light(@builtin(global_invocation_id) g:vec3u) {
     if Controls[6].y==0. || Occupied[g.x*2u]==0u || Controls[5].y==0. {return;}
     let a=donor(g.x);
-    let light=incident_probe(a.p+a.n*(.94*WIDTH_M));
+    let light=incident_probe(a.p+a.n*(.94*cell_width()));
     var fill=diffuse_irradiance(light,a.n);
     if a.leaf {fill+=.42*diffuse_irradiance(light,-a.n);}
     let indirect=a.tint*(Controls[5].y*a.opacity)*fill;
@@ -126,7 +144,7 @@ fn integrate_cone(origin:vec3f,d:vec3f)->vec3f {
         tr*=1.-sample_v.a;
         t+=f32(1u<<depth);
     }
-    return color+tr*outside(CELL_BASE+origin*WIDTH_M,d);
+    return color+tr*outside(cell_base()+origin*cell_width(),d);
 }
 @compute @workgroup_size(64) fn gather(@builtin(global_invocation_id) g:vec3u) {
     if Controls[6].y==0. {return;}

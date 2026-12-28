@@ -1,0 +1,85 @@
+// The valley was cut across a single tilted formation. The same
+// discontinuities cut the mesh, stain it and catch shallow roots.
+// The joints use three spacings per repeating succession of beds.
+fn split_bed(p:vec3f)->vec4f {
+    let k=br_key(seed_of_bank());
+    let dip=dot(p,vec3f(.121,1.,-.168));
+    let a=br_chips(p,mat3x3f(.92,-.08,.34,.13,.21,.08,-.26,.19,.55),k.xyz*7.4);
+    let b=br_chips(p,mat3x3f(1.84,-.36,-.94,-.14,1.21,.35,.65,.17,2.08),k.yzw*11.2);
+    let h=dip+.16*a.w+.047*b.w+.29;
+    // Use a circular distance so a change of period cannot erase a seam.
+    let d=fract((h-vec3f(.0,.551,1.631))/2.445+.5)*2.445-1.2225;
+    let low=select(d.y,d.x,abs(d.x)<abs(d.y));
+    let nearest=select(low,d.z,abs(d.z)<abs(low));
+    let fill=smoothstep(-.16,.71,a.w-.44*b.w);
+    let cut=.17+.83*smoothstep(-.73,.57,b.w+.51*a.w);
+    return vec4f(.982*nearest,cut,fill,saturate(.62+.34*a.w-.25*b.w));
+}
+fn rock_joint(id:u32,p:vec3f,s:Stone)->vec4f {
+    if id>=181u && id<BRIDGE {return split_bed(p);}
+    if id==BRIDGE {
+        let k=br_key(s.key);
+        let cut=p.y-.134*p.x+.072*p.z;
+        let h=vec3f(cut-.254-.29*k.w,cut-1.027+.132*p.z-.075*p.x,cut-1.693-.15*k.x);
+        let q=select(h.x,h.y,abs(h.y)<abs(h.x));
+        let grain=br_chips(p,mat3x3f(1.42,-.32,-.73,.21,2.4,-.33,.69,.38,1.64),17.*k.xyz).w;
+        return vec4f(select(q,h.z,abs(h.z)<abs(q))+.051*grain,
+            smoothstep(-.81,.38,grain),saturate(.38-.66*grain),.721);
+    }
+    return bedrock_joint(p,s.size,s.key);
+}
+
+fn face_cut(p:vec3f,id:u32)->f32 {
+    let k=br_key(seed_of_bank()+id*641u);
+    let large=br_chips(p,mat3x3f(.44,-.072,.186,.045,.87,.063,-.159,.031,.543),k.xzw*9.).w;
+    let small=br_chips(p,mat3x3f(1.185,-.287,-.67,.376,1.7,-.271,.486,.22,1.247),k.yzw*21.).w;
+    let edge=br_chips(p,mat3x3f(2.761,.72,1.96,-.42,4.51,.81,-1.82,-.14,3.217),k.wzx*17.).w;
+    let seam=split_bed(p);
+    let lips=max(0.,1.-max(seam.x*8.1,-seam.x*4.7));
+    // A younger set breaks the regular spacing of the beds into buttresses.
+    let trace=dot(p,vec3f(.85,.222+.43*k.w,.911))+.23*large+.094*small;
+    let fault=abs(fract(.38*trace+.17)-.5)*2.632;
+    let slot=max(0.,1.-5.46*fault);
+    let shelf=clamp(3.1*(.29*small+large+.125),-.5,.5);
+    return .463*large+.224*small+.089*edge+.269*shelf
+        -.309*slot*(.68-.36*small)-.308*lips*seam.y*(1.-.62*seam.z);
+}
+
+fn cliff_point(uv:vec2f,id:u32)->vec3f {
+    if id==183u {
+        let xy=vec2f(-7.2,-1.51)+uv*vec2f(14.4,12.72);
+        let notch=xy-LIP.xy;
+        let p=vec3f(xy,LIP.z-.458);
+        let z=p.z+face_cut(p,id)+.38*cos(.91*p.x+.14*p.y);
+        // A resistant apron reaches out under the lip. A groove opens
+        // back into the rock above it so the sheet has a visible source.
+        let throat=smoothstep(.35,.74,abs(notch.x)+.081*sin(8.7*p.y));
+        let crest=.086*sin(4.1*p.x)+.067*cos(7.45*p.y+2.94*p.x);
+        let sill=LIP.z-.026-.79*smoothstep(-.148,.091,notch.y)+crest;
+        return vec3f(xy,mix(sill,z,max(throat,smoothstep(.24,1.685,abs(notch.y)))));
+    }
+    let z=-13.64+18.64*uv.x;
+    let y=-1.53+11.67*uv.y;
+    let left=id==181u;
+    let c=select(1.,-1.,left);
+    let low=1.-smoothstep(-.11,.83,y);
+    let bend=exp(-.109*(z+8.4)*(z+8.4));
+    let bar=exp(-.124*(z+1.69)*(z+1.69));
+    let high=max(0.,y-2.166);
+    let east=1.45+1.086*bar-.773*bend+.74*low+.33*high+.29*cos(.87*z+1.083);
+    let west=1.739+.373*bend+.25*high+.267*cos(1.14*z-.56);
+    let width=select(east,west,left)+.44*max(0.,z-.14);
+    let p=vec3f(c*width,y,z);
+    let offset=face_cut(p,id);
+    // Roll the upper strata away from the creek so the sun can reach
+    // the lower banks. The entrance remains outside the camera envelope.
+    return vec3f(c*max(.35,width-offset+.082*high*high),y,z);
+}
+fn cliff_node(uv:vec2f,id:u32)->BedrockVertex {
+    let u=vec2f(.00115,0.);
+    let v=vec2f(0.,.00171);
+    let x=cliff_point(uv+u,id)-cliff_point(uv-u,id);
+    let y=cliff_point(uv+v,id)-cliff_point(uv-v,id);
+    let n=safe_unit(cross(x,y))*select(1.,-1.,id==181u);
+    return BedrockVertex(cliff_point(uv,id),n);
+}

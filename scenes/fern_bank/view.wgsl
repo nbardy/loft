@@ -46,11 +46,14 @@ fn screen_uv(p:vec3f)->vec2f {
     return .5+vec2f(.5,-.5)*v.xy/max(.001,v.w);
 }
 fn sunlight()->vec3f {return compass(Controls[4].xy);}
+fn solar_span()->f32 {return select(6.94,22.8,wilderness());}
+fn solar_range()->f32 {return select(18.,36.,wilderness());}
 fn key_projection(p:vec3f)->vec4f {
     let d=sunlight();
     let x=normalize(cross(UP,d));
-    let v=p-vec3f(0.,.38,0.);
-    return vec4f(dot(x,v)/3.47,dot(cross(d,x),v)/3.47,.5-dot(d,v)/18.,1.);
+    let v=p-select(vec3f(0.,.38,0.),vec3f(0,2.,-4.8),wilderness());
+    let half_span=.5*solar_span();
+    return vec4f(dot(x,v)/half_span,dot(cross(d,x),v)/half_span,.5-dot(d,v)/solar_range(),1.);
 }
 fn on_shadow_map(p:vec3f)->vec3f {
     let q=key_projection(p);
@@ -63,7 +66,7 @@ fn depth_test(q:vec3f)->f32 {
 }
 fn sun_visibility(p:vec3f,n:vec3f,pixel:f32,quality:u32)->f32 {
     let cosine=abs(dot(n,sunlight()));
-    let step_m=6.94/f32(textureDimensions(SunDepth).x);
+    let step_m=solar_span()/f32(textureDimensions(SunDepth).x);
     let offset=clamp(pixel,step_m,step_m*2.);
     let front=n*select(-1.,1.,dot(n,sunlight())>=0.);
     let q=on_shadow_map(p+front*(.47+1.08*(1.-cosine))*offset+sunlight()*(.72*step_m));
@@ -81,9 +84,9 @@ fn sun_visibility(p:vec3f,n:vec3f,pixel:f32,quality:u32)->f32 {
         var count=.48;
         for(var k=0u;k<8u;k++) {
             let b=polar(f32(k)*2.39996323)*sqrt(f32(k))*2.62;
-            let z=q.z+dot(b,tangent)*step_m/18.;
+            let z=q.z+dot(b,tangent)*step_m/solar_range();
             let xy=clamp(vec2i(q.xy*dims+b),vec2i(0),vec2i(dims)-1);
-            let distance_m=18.*(z-textureLoad(SunDepth,xy,0));
+            let distance_m=solar_range()*(z-textureLoad(SunDepth,xy,0));
             let blocked=smoothstep(.01,.07,distance_m);
             depth_sum+=blocked*max(0.,distance_m);
             count+=blocked;
@@ -95,16 +98,25 @@ fn sun_visibility(p:vec3f,n:vec3f,pixel:f32,quality:u32)->f32 {
     for(var j=0u;j<quality;j++) {
         let b=polar(f32(j)*2.39996323)*sqrt((f32(j)+.5)/f32(quality))*radius;
         let uv=q.xy+b/dims;
-        let z=q.z+dot(b,tangent)*step_m/18.;
+        let z=q.z+dot(b,tangent)*step_m/solar_range();
         value+=step(z,textureLoad(SunDepth,clamp(vec2i(uv*dims),vec2i(0),vec2i(dims)-1),0));
     }
     return value/f32(quality);
 }
 fn key_rgb()->vec3f {
+    if wilderness() {return Controls[4].z*vec3f(3.268,2.909,2.374);}
     return Controls[4].z*select(vec3f(2.04,1.80,1.45),vec3f(1.66,1.55,1.36),studio()!=0u);
 }
 fn outside(p:vec3f,d:vec3f)->vec3f {
     let lift=smoothstep(-.075,.57,d.y);
+    if wilderness() {
+        let path_to_sky=max(0.,7.56-p.y)/max(.12,d.y);
+        let hit=p.xz+path_to_sky*d.xz;
+        let opening=(hit-vec2f(-1.03,-4.63))*vec2f(.281,.142);
+        let gap=exp(-dot(opening,opening));
+        let rim=mix(vec3f(.034,.052,.021),vec3f(.234,.287,.193),lift);
+        return Controls[5].z*mix(rim,vec3f(.721,.921,1.13),lift*gap);
+    }
     if studio()!=0u {
         let box=pow(max(0.,dot(d,normalize(vec3f(.76,.62,.19)))),12.);
         return Controls[5].z*(mix(vec3f(.096,.09,.076),vec3f(.34,.364,.402),lift)+vec3f(.72,.802,.894)*box);

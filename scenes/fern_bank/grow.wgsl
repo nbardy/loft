@@ -5,6 +5,11 @@
 //@import "../../stdlib/botany/understory.wgsl"
 //@import "../../stdlib/botany/epiphytes.wgsl"
 //@import "site.wgsl"
+//@import "valley.wgsl"
+//@import "cliffs.wgsl"
+//@import "../../stdlib/domains/rock_bridge.wgsl"
+//@import "../../stdlib/botany/fan_palm.wgsl"
+//@import "riparian.wgsl"
 
 @group(1) @binding(1) var<storage,read> Sites:array<Root>;
 @group(1) @binding(2) var<storage,read> Terrain:array<Vertex>;
@@ -25,10 +30,13 @@ fn stone_corner(i:u32,res:u32,first:u32)->BankVertex {
     let count=36u*res*res;
     let id=first+i/count;
     let s=stone(id);
-    let m=yaw_matrix(s.yaw);
     let v=bedrock_vertex(i%count,res,s.size,s.key,Controls[0].y);
+    return living_rock(v,id,s,res);
+}
+fn living_rock(v:BedrockVertex,id:u32,s:Stone,res:u32)->BankVertex {
+    let m=yaw_matrix(s.yaw);
     let p=s.centre+m*v.p;
-    let joint=bedrock_joint(v.p,s.size,s.key);
+    let joint=rock_joint(id,v.p,s);
     let growth=saturate(Controls[0].z-2.);
     let h=growth*karst_habitat(v.p,v.n,s.key,joint,p.y-level());
     // Carry the living mat out to the silhouette. Only bend the normal
@@ -40,9 +48,22 @@ fn stone_corner(i:u32,res:u32,first:u32)->BankVertex {
     let n=safe_unit(v.n-.021*pad*mat.grad);
     return point(p+m*(v.n*height),m*n,vec2f(h,0),id);
 }
+fn cliff_vertex(i:u32)->BankVertex {
+    if i>=405504u {
+        let s=stone(BRIDGE);
+        return living_rock(rock_bridge_vertex(i-405504u,s.key),BRIDGE,s,64u);
+    }
+    let rear=i>=331776u;
+    let id=181u+i/165888u;
+    let grid=select(vec2u(144,192),vec2u(128,96),rear);
+    let j=(i%165888u)/6u;
+    let uv=(vec2f(vec2u(j%grid.x,j/grid.x))+quad(i))/vec2f(grid);
+    return living_rock(cliff_node(uv,id),id,stone(id),48u);
+}
 fn beach_vertex(i:u32)->BankVertex {
     let ij=vec2u((i/6u)%128u,i/768u);
-    let xz=(vec2f(ij)+quad(i))/vec2f(128,160)*vec2f(10.,12.)-vec2f(5.,8.);
+    let uv=(vec2f(ij)+quad(i))/vec2f(128,160);
+    let xz=select(uv*vec2f(10.,12.)-vec2f(5.,8.),uv*vec2f(14.,21.)-vec2f(7.,15.),wilderness());
     let h=.009;
     let dx=shore(xz+vec2f(h,0))-shore(xz-vec2f(h,0));
     let dz=shore(xz+vec2f(0,h))-shore(xz-vec2f(0,h));
@@ -58,6 +79,18 @@ fn rock_site(id:u32,face:u32,uv:vec2f)->Root {
     let ij=min(vec2u(q),vec2u(res-1u));
     let d=q-vec2f(ij);
     let k=start+6u*(ij.x+res*(ij.y+res*face));
+    return anchor(k,d);
+}
+fn cliff_site(id:u32,uv:vec2f)->Root {
+    var start=RIDGE_START+165888u*(id-181u);
+    var grid=vec2u(144,192);
+    if id==183u {grid=vec2u(128,96);}
+    if id==BRIDGE {start=RIDGE_START+405504u;grid=vec2u(96,64);}
+    let q=saturate(uv)*vec2f(grid);
+    let ij=min(vec2u(q),grid-1u);
+    return anchor(start+6u*(ij.x+ij.y*grid.x),q-vec2f(ij));
+}
+fn anchor(k:u32,d:vec2f)->Root {
     let a=Terrain[k];
     let b=Terrain[k+select(1u,5u,d.y>d.x)];
     let c=Terrain[k+2u];
@@ -69,6 +102,7 @@ fn rock_site(id:u32,face:u32,uv:vec2f)->Root {
 }
 fn fern_site(index:u32)->Root {
     if Controls[0].w<1.5 || studio()==1u {return empty_root();}
+    if wilderness() {return river_fern(index);}
     if studio()>=2u {
         if index!=0u {return empty_root();}
         return Root(vec4f(0.,0.,0.,.92),vec4f(UP,1.));
@@ -82,7 +116,7 @@ fn fern_site(index:u32)->Root {
     return site;
 }
 fn moss_site(index:u32,k:u32)->Root {
-    if Controls[0].w<.5 || Controls[0].z<2.5 || studio()>=2u {return empty_root();}
+    if Controls[0].w<.5 || Controls[0].z<2.5 || (!wilderness() && studio()>=2u) {return empty_root();}
     let id=select(1u,2u+(index%8u),index>=4104u);
     if studio()==1u && id!=1u {return empty_root();}
     let face=select(0u,1u+u32(rand(k+61u)*4.),rand(k+7u)>.53);
@@ -99,8 +133,9 @@ fn root_site(i:u32)->Root {
     if studio()==4u {return empty_root();}
     if i>=7360u {return fibre_site(i-7360u,tuft_key(i));}
     if i<8u {return fern_site(i);}
+    if wilderness() && i>=8u+NEAR_MOSS && i<6152u {return hillside(i-8u-NEAR_MOSS,tuft_key(i));}
     if i<6152u {return moss_site(i,tuft_key(i));}
-    if studio()!=0u || Controls[0].w<2.5 {return empty_root();}
+    if !outdoors() || Controls[0].w<2.5 {return empty_root();}
     if i<7016u {return twig_site(i-6152u,tuft_key(i));}
     if Controls[0].w<3.5 {return empty_root();}
     if i<7208u {return canopy_site(i-7016u,tuft_key(i));}
@@ -138,6 +173,7 @@ fn branch_at(b:Branch,t:f32)->vec3f {
 fn trunk(id:u32)->Branch {
     let k=tuft_key(id+92u);
     let side=select(-1.,1.,id%2u==0u);
+    if wilderness() {return riparian_tree(id,k,side);}
     let x=side*(1.57+1.99*rand(k));
     let z=.22-4.12*rand(k+1u);
     let xz=vec2f(x,z);
@@ -150,12 +186,14 @@ fn trunk(id:u32)->Branch {
 fn limb(id:u32)->Branch {
     let tree=trunk(id/7u);
     let k=tuft_key(id+211u);
-    let t=(f32(id%7u)+rand(k))*.095+.246;
+    let station=f32(id%7u)+rand(k);
+    let t=select(station*.095+.246,station*.081+.398,wilderness());
     let root=branch_at(tree,t);
     let yaw=f32(id)*2.39996323+rand(k+9u)*.6;
     let horizontal_axis=polar(yaw)*(.72+rand(k+4u)*.91);
     let rise=.166+.682*rand(k+15u);
-    return Branch(root,horizontal(horizontal_axis,rise),horizontal(.54*polar(yaw+1.76),-.72),
+    let span=select(1.,1.32,wilderness());
+    return Branch(root,span*horizontal(horizontal_axis,rise),span*horizontal(.54*polar(yaw+1.76),-.72),
         tree.radius*(.12+.19*rand(k+1u)));
 }
 fn tube_position(b:Branch,t:f32,q:f32,w:f32)->BankVertex {
@@ -177,6 +215,7 @@ fn branch_vertex(i:u32)->BankVertex {
 
 fn twig_site(id:u32,k:u32)->Root {
     if id<80u {
+        if wilderness() {return stream_shoot(id,k);}
         // Little wood sorrel at the seam between soil and boulder.
         if id<30u {
             var r=rock_site(1u,0u,vec2f(.68,.48)+.18*vec2f(rand(k)-.5,rand(k+1u)-.5));
@@ -193,7 +232,7 @@ fn twig_site(id:u32,k:u32)->Root {
     let az=TURN*rand(k+17u);
     let dir=normalize(parent.chord*.47+horizontal(polar(az),.96*rand(k+2u)-.24));
     let end=branch_at(parent,t);
-    return Root(vec4f(end,.21+.52*rand(k+7u)),vec4f(dir,rand(k+3u)));
+    return Root(vec4f(end,(.21+.52*rand(k+7u))*select(1.,1.367,wilderness())),vec4f(dir,rand(k+3u)));
 }
 fn twig(id:u32,r:Root,k:u32)->Branch {
     let small_shoot=id<80u;
@@ -221,7 +260,7 @@ fn leaf_vertex(i:u32)->BankVertex {
     let w=k+301u*j;
     let shoot=twig(id,r,k);
     let micro=id<80u;
-    let flower=micro && id%11u==2u;
+    let flower=micro && select(id%11u==2u,id%5u==2u,wilderness());
     if micro && j>=select(3u,5u,flower) {return gone();}
     let axis=select((f32(j)+.53)*.119+rand(w+16u)*.051,1.,micro);
     let root=branch_at(shoot,axis);
@@ -237,7 +276,7 @@ fn leaf_vertex(i:u32)->BankVertex {
     let bank=(rand(w+2u)-.5)*1.53;
     let x=across*cos(bank)+mid*sin(bank);
     let up=cross(tip,x);
-    let length_m=select(.096+.121*rand(w+8u),r.pos.w*(.199+.211*rand(w+8u)),micro);
+    let length_m=select((.096+.121*rand(w+8u))*select(1.,1.421,wilderness()),r.pos.w*(.199+.211*rand(w+8u)),micro);
     let ij=i%72u/6u;
     let uv=(vec2f(f32(ij%2u),f32(ij/2u))+quad(i))/vec2f(2,6);
     let t=uv.y;
@@ -258,7 +297,7 @@ fn terrain_vertex(i:u32)->BankVertex {
         let uv=quad(i);
         return point(vec3f((uv-.5)*3.,0.),vec3f(0,0,1),uv,SECTION);
     }
-    if which>=2u || (which==1u && i>=230400u) {return gone();}
+    if (which>=2u && !wilderness()) || (which==1u && i>=230400u) {return gone();}
     if i<230400u {return stone_corner(i,80u,1u);}
     if i<396288u {return stone_corner(i-230400u,24u,2u);}
     if i<562176u {return stone_corner(i-396288u,12u,10u);}
@@ -268,9 +307,15 @@ fn terrain_vertex(i:u32)->BankVertex {
 }
 fn plant_vertex(i:u32)->BankVertex {
     if i<1297920u {return understory(i-800256u,false);}
-    if i<2846208u {return understory(i-1297920u,true);}
+    if i<2846208u {
+        let j=i-1297920u;
+        if !wilderness() || j<NEAR_MOSS*252u {return understory(j,true);}
+        let distant=j-NEAR_MOSS*252u;
+        if distant<SLOPE_FERNS*SHORT_CROWN {return slope_fern(distant);}
+        return palms(distant-SLOPE_FERNS*SHORT_CROWN);
+    }
     if i>=4475904u {return fibres(i-4475904u);}
-    if studio()!=0u || Controls[0].w<2.5 {return gone();}
+    if !outdoors() || Controls[0].w<2.5 {return gone();}
     if i<3343872u {return leaf_vertex(i-2846208u);}
     if i<3468288u {return twig_vertex(i-3343872u);}
     if i<3517440u {return branch_vertex(i-3468288u);}
@@ -279,13 +324,23 @@ fn plant_vertex(i:u32)->BankVertex {
     return vine_vertex(i-4180992u);
 }
 @compute @workgroup_size(64) fn rocks(@builtin(global_invocation_id) g:vec3u){
-    if Controls[6].x!=0. {OutMesh[g.x]=pack_vertex(terrain_vertex(g.x));}
+    if Controls[6].x==0. {return;}
+    if g.x<ROCK_END {OutMesh[g.x]=pack_vertex(terrain_vertex(g.x));}
+    else if wilderness() {
+        OutMesh[RIDGE_START+(g.x-ROCK_END)]=pack_vertex(cliff_vertex(g.x-ROCK_END));
+    }
 }
 @compute @workgroup_size(128) fn surface_mesh(@builtin(global_invocation_id) g:vec3u){
-    if Controls[6].x!=0. {OutMesh[966144u+g.x]=pack_vertex(plant_vertex(800256u+g.x));}
+    if Controls[6].x==0. {return;}
+    let i=ROCK_END+g.x;
+    // The wide shot trades half of the millimetre shoots for cliffs.
+    // Roots were planted on those triangles in the preceding pass.
+    if wilderness() && i>=RIDGE_START && i<RIDGE_START+RIDGE_LENGTH {return;}
+    OutMesh[i]=pack_vertex(plant_vertex(800256u+g.x));
 }
 
 fn canopy_site(index:u32,k:u32)->Root {
+    if wilderness() {return ledge_plants(index,k);}
     let uv=vec2f(rand(k),rand(k+5u));
     var id=173u+index%8u;
     var size=.41+1.08*rand(k+114u);
@@ -314,6 +369,7 @@ fn canopy_vertex(i:u32)->BankVertex {
     return point(a.p,a.n,a.uv,plant_code(u32(a.kind),a.age,a.tone));
 }
 fn vine_site(index:u32,k:u32)->Root {
+    if wilderness() && index<80u {return hanging(index,k);}
     if index<32u {
         let id=2u+index%8u;
         var r=rock_site(id,1u,vec2f(rand(k+9u),.57+.41*rand(k+10u)));
@@ -375,12 +431,14 @@ fn vine_vertex(i:u32)->BankVertex {
 // Split the shorter pile from the rosettes so its edge can catch light.
 fn fibre_site(i:u32,k:u32)->Root {
     let keep=Controls[7].w;
-    if keep<=0. || Controls[0].w<.5 || Controls[0].z<2.5 || studio()>=2u {return empty_root();}
+    if keep<=0. || Controls[0].w<.5 || Controls[0].z<2.5 || (!wilderness() && studio()>=2u) {return empty_root();}
+    if wilderness() && i<24576u {return empty_root();}
     let id=select(1u,2u+(i%8u),i>=38528u);
     if studio()==1u && id!=1u {return empty_root();}
     let face=select(0u,select(1u,2u+i%3u,rand(k+102u)<.43),rand(k+44u)<.52);
     let uv=vec2f(rand(k+1u),rand(k+2u));
     var r=rock_site(id,face,uv);
+    if wilderness() && i>=46080u {r=cliff_site(BRIDGE,vec2f(.08+.84*uv.x,fract(.84+.47*uv.y)));}
     let edge=sqrt(r.axis.w);
     if rand(k+4u)>=edge*keep {return empty_root();}
     let cluster=km_noise(34.*r.pos.xyz,seed_of_bank()+122u).x;

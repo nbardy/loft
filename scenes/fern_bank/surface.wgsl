@@ -8,8 +8,12 @@
 //@import "../../stdlib/botany/epiphytes.wgsl"
 //@import "../../stdlib/botany/cuticle.wgsl"
 //@import "site.wgsl"
+//@import "valley.wgsl"
 //@import "view.wgsl"
 //@import "field.wgsl"
+//@import "cliffs.wgsl"
+//@import "../../stdlib/materials/alluvium.wgsl"
+//@import "../../stdlib/lighting/ripple_focus.wgsl"
 
 const CULLED=vec4f(2,2,2,1);
 @vertex fn sun_vertex(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
@@ -36,7 +40,7 @@ fn image_vertex(v:Vertex,clip:vec4f)->Hit {
 }
 @vertex fn mirror_vertex(@builtin(vertex_index) i:u32)->Hit {
     let v=Mesh[i];
-    if v.tag==0u || studio()!=0u {return Hit(CULLED,vec3f(0),UP,vec2f(0),0u);}
+    if v.tag==0u || !outdoors() {return Hit(CULLED,vec3f(0),UP,vec2f(0),0u);}
     let p=vec3f(v.x,2.*level()-v.y,v.z);
     return image_vertex(v,camera_clip(p,vec2f(0)));
 }
@@ -121,7 +125,7 @@ fn limestone(p:vec3f,n:vec3f,id:u32,pixel:f32,view:vec3f,bed:f32)->Tissue {
     let amount=saturate(Controls[0].z)*Controls[7].x*(1.-.84*bed)*smoothstep(.044,.211,size.y);
     let a=trace_relief(xyz,local_n,transpose(axes)*view,transpose(axes)*sunlight(),key,pixel,amount);
     var joint=vec4f(dot(a.q,normalize(vec3f(-.116,1.,.064))),1.,0.,.6);
-    if id!=SECTION {joint=bedrock_joint(a.q,size,key);}
+    if id!=SECTION {joint=rock_joint(id,a.q,Stone(vec3f(0.),size,0.,key));}
     if Controls[1].w>=0. {joint.z=Controls[1].w;}
     let s=karst(a.q,local_n,key,joint,pixel,p.y-level()+a.q.y-xyz.y,Controls[0].z);
     let slope=s.normal/max(.15,dot(local_n,s.normal))-a.grad;
@@ -130,6 +134,11 @@ fn limestone(p:vec3f,n:vec3f,id:u32,pixel:f32,view:vec3f,bed:f32)->Tissue {
         s.coat,s.moss,axes*film,s.film_rough,a.sun);
 }
 fn mineral_bed(p:vec3f,n:vec3f,pixel:f32)->Tissue {
+    if wilderness() {
+        let a=alluvium(p,n,p.y-level(),pixel,seed_of_bank());
+        let film=normalize(mix(n,a.normal,.12));
+        return Tissue(a.albedo,a.normal,vec3f(0.),a.rough,a.cavity,a.coat,0.,film,.229,1.);
+    }
     let ripple=km_band(p,n,vec3f(8.,2.,6.),42u,pixel);
     let coarse=km_band(p,n,vec3f(46.,29.,59.),27u,pixel);
     let sand=km_band(p,n,vec3f(425.,291.,561.),91u,pixel);
@@ -268,10 +277,26 @@ fn hue(code:u32)->vec3f {
 struct Illumination { key:vec3f, fill:vec3f, solar:f32 }
 fn illuminate(p:vec3f,n:vec3f,m:Tissue,v:vec3f,f:Patch,thin:bool,quality:u32)->Illumination {
     let pixel=f.pixel;
-    let sh=incident_probe(p+n*.052);
+    let separation=select(.052,cell_width()*.726,wilderness());
+    let sh=incident_probe(p+n*separation);
     let w=probe_mix(p);
-    let d=sunlight();
-    let sun=sun_visibility(p,n,pixel,quality)*m.local_sun;
+    var d=sunlight();
+    var sun=sun_visibility(p,n,pixel,quality)*m.local_sun;
+    var beam=key_rgb();
+    var indirect_tint=vec3f(1.);
+    if wilderness() && p.y<level() && sample_mode()!=CLAY {
+        let depth=level()-p.y;
+        let wet=smoothstep(0.,.012,depth);
+        let refraction=ripple_focus(p,d,depth,pixel,clock_s());
+        let entry=sun_visibility(refraction.entry,UP,pixel,quality);
+        let flux=(1.-.02037)*(1.-fifth(1.-d.y))*refraction.gain;
+        // Keep shadows of rocks between the interface and the bed.
+        // The solar map is still an air-space estimate in that last span.
+        sun=mix(sun,entry*m.local_sun*mix(.31,1.,sun),wet);
+        d=normalize(mix(d,refraction.light,wet));
+        beam*=mix(vec3f(1.),flux*exp(-refraction.path*EXTINCTION),wet);
+        indirect_tint=exp(-.72*depth*EXTINCTION);
+    }
     let nl=dot(m.normal,d);
     let front=max(0.,nl)*smoothstep(-.14,.08,dot(n,d));
     let back=max(0.,-nl);
@@ -280,7 +305,7 @@ fn illuminate(p:vec3f,n:vec3f,m:Tissue,v:vec3f,f:Patch,thin:bool,quality:u32)->I
     var through=vec3f(0.);
     if thin {
         // Against a cliff the two sides of a leaf see different spaces.
-        let back_light=incident_probe(p-n*.052);
+        let back_light=incident_probe(p-n*separation);
         through=m.transmission*angular(back_light,-m.normal,p,w);
     }
     let film_nv=saturate(dot(m.water_normal,v));
@@ -297,9 +322,9 @@ fn illuminate(p:vec3f,n:vec3f,m:Tissue,v:vec3f,f:Patch,thin:bool,quality:u32)->I
     let air_side=(f0+max(0.,1.-m.rough-f0)*edge)*(1.-.62*m.rough*m.rough);
     let ambient_spec=mix(air_side,sheen,m.film)*reflected;
     let energy=1.-mix(f0,mix(.022,sheen,.72),m.film);
-    let direct=key_rgb()*sun*(key*energy+finish*smoothstep(-.05,.115,dot(n,d)));
+    let direct=beam*sun*(key*energy+finish*smoothstep(-.05,.115,dot(n,d)));
     let indirect=m.cavity*(diffuse+through)*energy+ambient_spec;
-    return Illumination(direct,indirect,sun);
+    return Illumination(direct,indirect_tint*indirect,sun);
 }
 fn visible_side(v:Hit,view:vec3f)->vec3f {
     let n=safe_unit(v.n);
