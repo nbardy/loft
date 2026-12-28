@@ -116,14 +116,45 @@ fn ripple_crossing(e:vec3f,d:vec3f,footprint:mat2x2f,time:f32,waves:f32)->f32 {
     let n=u32(ceil((hi-lo)/.007));
     let step_m=(hi-lo)/f32(max(1u,n));
     let end=hi;
-    for(var i=1u;i<n;i++){
+    let a=e+d*lo;
+    var previous=face*(a.y-waves*ripple_footprint(a.xz,footprint*lo,time).x);
+    var older=previous;
+    for(var i=1u;i<=n;i++){
         let t=end-step_m*f32(n-i);
         let q=e+d*t;
         let h=waves*ripple_footprint(q.xz,footprint*t,time).x;
-        if face*(q.y-h)<=0. {hi=t;break;}
+        let gap=face*(q.y-h);
+        if gap<=0. {hi=t;break;}
+        if older>previous && gap>=previous {
+            // Both ends of a step can be in air even though a crest
+            // cuts through it. Look on both sides of the local minimum.
+            // The samples include the changing pixel filter, whose
+            // derivative is absent from the fixed-footprint slope.
+            var x=lo;
+            var y=previous;
+            var width=step_m;
+            var left=older;
+            var right=gap;
+            let lower=lo-step_m;
+            for(var j=0u;j<3u;j++){
+                let u=clamp(.5*(left-right)/max(.000000001,left+right-2.*y),-.75,.75);
+                x=clamp(x+u*width,lower,t);
+                let p=e+d*x;
+                y=face*(p.y-waves*ripple_footprint(p.xz,footprint*x,time).x);
+                if y<=0. || y>.00018 {break;}
+                width*=.375;
+                let b=e+d*(x-width);
+                let c=e+d*(x+width);
+                left=face*(b.y-waves*ripple_footprint(b.xz,footprint*(x-width),time).x);
+                right=face*(c.y-waves*ripple_footprint(c.xz,footprint*(x+width),time).x);
+            }
+            if y<=0. {lo=lower;hi=x;break;}
+        }
+        older=previous;
+        previous=gap;
         lo=t;
     }
-    for(var i=0u;i<11u;i++){
+    for(var i=0u;i<13u;i++){
         let t=.5*(lo+hi);
         let q=e+d*t;
         let h=waves*ripple_footprint(q.xz,footprint*t,time).x;

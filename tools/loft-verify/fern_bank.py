@@ -5,8 +5,8 @@ import sys
 from pathlib import Path
 
 data = list(struct.iter_unpack("<8f", Path(sys.argv[1]).read_bytes()))
-if len(data) != 105664:
-    sys.exit(f"expected 105664 rows, got {len(data)}")
+if len(data) != 106688:
+    sys.exit(f"expected 106688 rows, got {len(data)}")
 bad = [i for i, row in enumerate(data) if not all(map(math.isfinite, row))]
 if bad:
     sys.exit(f"{len(bad)} nonfinite rows, first at {bad[0]}")
@@ -22,7 +22,7 @@ def check(label, value, high, low=0.):
 
 
 print("Four packed material ranges, every 11-bit texture address")
-words = data[97472:]
+words = data[97472:105664]
 check("packed position error m", max(abs(x) for row in words for x in row[:3]), 1.9e-5)
 check("packed material tag error", max(abs(row[3]) for row in words), 0)
 check("packed octahedral error", max(abs(x) for row in words for x in row[4:6]), 1.6e-5)
@@ -105,6 +105,27 @@ def zero_direction(row):
     cosine = sum(x*y for x, y in zip(normal, sun))
     transmitted = math.sqrt(1 - (1 - cosine**2)/1.333**2)
     return [x/1.333 + (transmitted - cosine/1.333)*y for x, y in zip(sun, normal)]
+
+
+print("First water crossings")
+rays = data[105664:106688]
+check("reference crossings absent", sum(r[5]<1 for r in rays), 0.)
+check("grazing first hit m", abs(rays[0][0]-.44093265), 6e-6)
+check("flat range error m", max(abs(r[0]-r[1]) for r in rays if r[4]==0), 2e-6)
+check("vertical residual m", max(abs(r[2]) for r in rays), 6e-6)
+# A ray can cross a narrow crest twice between adjacent search samples.
+# Report branch selection separately from convergence on the chosen root.
+for label, group in (("fold sweep", rays[:64]), ("air", rays[129::2]), ("underwater", rays[128::2])):
+    missed = [r for r in group if r[6]>0 and r[0]>(r[1]+r[6])/2]
+    width = max((r[6]-r[1] for r in missed), default=0.)
+    peak = max((r[7] for r in missed), default=0.)
+    print(f"{label} missed first {len(missed)}/{len(group)}, multiple entries {sum(r[5]>1 for r in group)}, "
+          f"widest skipped interval {width*1000:.3f} mm, peak {peak*1e6:.2f} µm, "
+          f"max range discrepancy {max(abs(r[0]-r[1]) for r in group)*1000:.3f} mm")
+    check(label+" missed first crossings", len(missed), 0)
+    single = [abs(r[0]-r[1]) for r in group if r[5]==1]
+    if single:
+        check(label+" single-entry p99 range error m", percentile(single, .99), 6e-6)
 
 
 waves = data[42424:42936]

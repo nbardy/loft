@@ -440,10 +440,63 @@ fn dace_skin(i:u32)->Pair {
     return Pair(vec4f(m.albedo,m.rough),vec4f(m.transmission,0.));
 }
 
+// Independent forward scan of the same filtered surface. Sample fixed
+// 61 µm intervals, interpolate sign changes and retain the first positive
+// excursion. A small residual alone cannot distinguish a later branch.
+fn crossing_probe(i:u32)->Pair {
+    let u = .5+.5*km_random(vec4u(37u*(i/2u))+vec4u(11,97,83,313));
+    let incline = array<f32,8>(.027,.031,.038,.045,.052,.067,.11,.19)[(i/2u)%8u];
+    var dy = select(-incline,incline,i%2u==0u);
+    var az = 6.28318531*u.x;
+    let plane = select(.25+15.37*u.y,(.0061+.023*u.y)/incline,i<640u);
+    var e = vec3f(3.*u.z-1.5,-dy*plane,4.*u.w-3.);
+    var time = 7.*us_random(i/2u+521u);
+    var waves = select(1.,.4,i>=896u);
+    var pixel_angle = 1./(520.+2600.*us_random(i/2u+813u));
+    if i<64u {
+        // Centre pixel at 961×541 with a 36 mm lens, pitch -3 degrees.
+        // Sweep backwards from the original grazing ray across a fold.
+        e = vec3f(.3,-.02,.1);
+        dy = .05233595624;
+        az = 0.;
+        pixel_angle = 1./961.;
+        time = .09-f32(i)/32000.;
+    } else if i<128u { waves=0.; }
+    let along = vec2f(sin(az),-cos(az));
+    let d = vec3f(along.x,0.,along.y)*sqrt(1.-dy*dy)+vec3f(0.,dy,0.);
+    let fp = mat2x2f(vec2f(-along.y,along.x),-along/dy)*pixel_angle;
+    let hit = ripple_crossing(e,d,fp,time,waves);
+    let p = e+d*hit;
+    let residual = p.y-waves*ripple_footprint(p.xz,fp*hit,time).x;
+    let lo = (abs(e.y)-.00525)/abs(dy);
+    let n = u32(ceil(.0105*16384./abs(dy)));
+    var previous = 0.;
+    var first = 0.;
+    var leave = 0.;
+    var peak = 0.;
+    var count = 0u;
+    for (var j=0u; j<=n; j++) {
+        let t = lo+f32(j)/16384.;
+        let q = e+d*t;
+        let gap = sign(dy)*(q.y-waves*ripple_footprint(q.xz,fp*t,time).x);
+        if previous<0. && gap>=0. {
+            count++;
+            if count==1u { first=t-(gap/(gap-previous))/16384.; }
+        }
+        if count==1u && leave==0. {
+            peak = max(peak,gap);
+            if gap<0. { leave=t-(gap/(gap-previous))/16384.; }
+        }
+        previous=gap;
+    }
+    return Pair(vec4f(hit,first,residual,dy),vec4f(waves,f32(count),leave,peak));
+}
+
 @compute @workgroup_size(64)
 fn measure(@builtin(global_invocation_id) gid:vec3u) {
     let id = gid.x;
     if id>=arrayLength(&OutRows) { return; }
+    if id>=105664u { OutRows[id] = crossing_probe(id-105664u); return; }
     if id>=97472u {
         let i=id-97472u;
         let v=i%2048u;
