@@ -109,6 +109,34 @@ In a pinhole test before the final planting, a 65-ray, 960 × 540 image used a m
 
 For the motion study, an original reed passed within 23 mm of the lens, obscuring up to 32.18% of the image inside 175 mm. Moving the eye downstream left a minimum of 409 mm in 32 depth views sampled every third frame at 384 × 216. The reed remained in place. This is a sampled clearance check. In the first complete sequence that obstruction made the frame mean jump by 14.33 display levels between neighbours. In the replacement 96-frame shot the largest change was 0.38. Both use the 8-bit greyscale conversion of the lossless frames. Other changes in the scene and shader also separate those runs.
 
+### 4.4 How many rays do we need?
+
+[Drag across the original frames](../../out/studies/fern-bank-20261229/index.html#sampling) · [Measurements](../../out/studies/fern-bank-20261229/notes/sampling.txt)
+
+Freeze the camera, sun, exposure, simulation time and seed at one frame of each shot. Use a primary footprint of `1/√N` pixels with N eye samples. Compare the original lossless PNGs at 1280 × 720. At one ray both shutter and lens sample their centre. At higher counts the lens, motion of the spray and subpixel offsets contribute together. The 129-ray frame is a finite reference that shares earlier samples in the sequence.
+
+Each number is the square root of the mean squared difference over all RGB bytes in the specified area. The first three columns compare to 129 rays. Use the largest absolute Y difference to the four nearest neighbours in the reference for the next two columns. Smooth pixels have a difference below 4. Edges exceed 16. The last column compares the final MP4 decoded with FFmpeg to its nine-ray PNG, including the two colour conversions.
+
+| Frame | 1 ray | 9 rays | 33 rays | 9, smooth | 9, edges | MP4 vs 9 |
+|---|---:|---:|---:|---:|---:|---:|
+| 0 · Approach | 13.63 | 4.10 | 1.94 | 1.09 | 5.47 | 8.00 |
+| 142 · Cataract | 5.24 | 2.14 | 1.07 | 0.90 | 4.03 | 5.18 |
+| 190 · Dace | 3.97 | 1.32 | 0.83 | 0.92 | 3.47 | 5.42 |
+| 320 · Window | 10.21 | 2.96 | 1.41 | 0.64 | 6.81 | 9.45 |
+| 413 · Return | 9.86 | 3.03 | 1.47 | 0.86 | 4.88 | 8.26 |
+
+The largest gap between smooth areas and edges occurs in the upward view through water. At nine rays, the 99.9th percentile RGB difference per pixel is 38.8 levels there. The whole-frame figure of 2.96 hides those outliers. A sharp boundary can shimmer when it crosses pixels even with a deterministic sampler. In the opening frame, one-pixel contrast falls from 26.78 at one ray to 18.91 at nine, 18.04 at 33 and 17.80 at 129. The compressed film measures 16.29. Inspect the PNG at the intended size before changing surface relief or adding more samples. These five comparisons isolate the total change from the render settings at a fixed pose. They cannot measure temporal flicker during a camera move.
+
+**Playback colour also matters.** The first encode left the matrix unspecified. In Chrome the fish frame lost 5.32 levels of green on average. Specifying the BT.709 conversion and retaining the sRGB transfer function reduced the discrepancy to 0.08. The five-frame mean RGB error in Chrome went from 7.53 to 7.21 levels. The [two decodes](../../out/studies/fern-bank-20261229/notes/colour-tagged.log) use the same renderer inputs and compression settings. The tagged version is the one in the gallery. Chrome and FFmpeg do not always reconstruct identical RGB values.
+
+### 4.5 Can we trust the image after moving the camera?
+
+[Source snapshot](../../out/studies/fern-bank-20261229/fern-bank-source.zip) · [Camera settings](../../out/studies/fern-bank-20261229/shots.json) · [Geometry and transport](../../out/studies/fern-bank-20261229/notes/verification.txt) · [Surface checks](../../out/studies/fern-bank-20261229/notes/views.txt) · [Frame checks](../../out/studies/fern-bank-20261229/notes/film.txt)
+
+* **Cold replay.** Unpack the source and render each of the five frames in a fresh CLI process with the original live inputs. All five PNGs and the 960 × 540 comparison WebP matched byte for byte on this machine. This exercises the separate depth targets in the [motion schedule](../../scenes/fern_bank/render_motion.py). The 432 sequential frames had finite output and every within-shot neighbour pair differed. The largest jump in mean grey level was 1.20 in the upward view.
+* **Change one cause.** In an [eleven-step session](../../out/studies/fern-bank-20261229/notes/cache-check.txt), the same sun, time and waves produced an identical underwater light volume on either side of the water. The camera move left the geometry and lighting refresh flags at zero. Flattening the surface changed the volume. Removing the leaf coating changed the probes, local daylight and volume without rebuilding the mesh. Restoring the controls restored the corresponding hashes and PNGs. Each comparison in the log reports byte equality. A false value is expected for different light inputs.
+* **Independent checks.** The GPU wrote 106,688 finite measurement rows and all 240 numerical bounds passed. A separate image check found 1,099 wet or floating leaf pixels among 1,327,104 shoreline hits and zero missing surface IDs. The filtered-sun pass was nonzero over 21.24% of its frame. Removing foliage, direct sun or the filter extinguished it. These are checks on particular camera and scene settings.
+
 ## 5. Read a point in the scene
 
 The [interactive inspector](../../out/studies/fern-bank-20261229/index.html#light) reads three single-sample PNGs at 960 × 540. On the solid depth pass, R is the identity byte and `(256G + B)/2048` is the radial distance in metres. The sun pass stores the visible fraction of the clear beam after local surface occlusion. It excludes the coloured transmission contribution. The water pass stores interface Fresnel reflectance in green. Decode those latter two fractions through the inverse sRGB curve before quoting percentages. Use the centre of the pixel, with coordinates increasing to the right and down.

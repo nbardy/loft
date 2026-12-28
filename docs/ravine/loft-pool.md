@@ -49,6 +49,8 @@ Keep the lowest residual in 12 trials. The four colour taps lose weight across a
 
 These percentiles use geometry returns decoded from 8-bit sRGB before the second-crest change. They measure iteration consistency. A low residual can still land on the wrong surface. The long tail makes leaf edges against sky a useful place to inspect motion.
 
+The [final capture](../../out/studies/fern-bank-20261229/notes/views.txt) uses the current water search and planting. The flat mask still matches every ray. Of 257,418 queries through the surface, 94.09% return geometry. For these rays the median, 90th, 95th and 99th percentile residuals are 0.030%, 0.091%, 0.402% and 15.896%. For the 518,400 reflected queries every ray returns geometry. The corresponding figures are 0.030%, 0.091%, 2.956% and 23.074%. Changes in the set of visible surfaces affect these distributions. A correct critical angle does not guarantee a clean reflection. A single depth per direction can hide the surface needed by a ray from another origin.
+
 ## 4. What turns the water green
 
 [The palette](../../scenes/fern_bank/valley.wgsl) assigns RGB extinction $\sigma=(1.43,0.814,1.61)$ and downwelling decay $K=(0.674,0.352,0.71)$ per metre. One metre leaves about 24%, 44% and 20% of the original red, green and blue contrast. These are artistic choices.

@@ -81,10 +81,20 @@ After all five ranges have been rendered, encode the sequence.
 ```sh
 ~/.local/bin/agent-build --light --cpu-cores 2 ffmpeg -loglevel error \
   -framerate 24 -i out/fern-bank/frames/f%04d.png \
-  -i out/fern-bank/fern_bank_3d.wav -c:v libsvtav1 -preset 10 -crf 42 \
+  -i out/fern-bank/fern_bank_3d.wav -filter_threads 1 \
+  -vf scale=iw:ih:in_range=full:out_range=tv:out_color_matrix=bt709 \
+  -colorspace bt709 -color_primaries bt709 -color_trc iec61966-2-1 -color_range tv \
+  -c:v libsvtav1 -preset 10 -crf 42 \
   -svtav1-params lp=2 -pix_fmt yuv420p -c:a aac -b:a 192k \
-  -movflags +faststart out/fern-bank/fern-bank.mp4
+  -movflags +faststart out/fern-bank/matrix.mp4
+~/.local/bin/agent-build --light --cpu-cores 1 ffmpeg -loglevel error \
+  -i out/fern-bank/matrix.mp4 -c copy \
+  -bsf:v av1_metadata=color_primaries=1:transfer_characteristics=13:matrix_coefficients=1:color_range=tv \
+  -color_primaries bt709 -color_trc iec61966-2-1 -colorspace bt709 \
+  -movflags +faststart+write_colr out/fern-bank/fern-bank.mp4
 ```
+
+The source PNGs use sRGB. Encode their bytes with the BT.709 matrix at video range. The installed encoder carried that matrix into AV1 but left the primaries and transfer function unspecified. The second command writes those tags into the AV1 sequence and MP4 container without another compression pass. See the [film measurements](../../docs/ravine/loft-fern-bank.md#44-how-many-rays-do-we-need).
 
 **Depth must clear for each ray.** The render CLI accepts `--repeat`. The server path expands the five eye passes in a temporary copy of the Loft schedule and gives each pass group its own depth target. Reusing the same depth attachment kept the nearest silhouette from earlier rays. The colour readers ignore empty pixels behind a cleared depth. The WGSL modules are unchanged during staging.
 
