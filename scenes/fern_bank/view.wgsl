@@ -14,14 +14,21 @@ fn basis()->mat3x3f {
     return mat3x3f(right,cross(back,right),-back);
 }
 // The aperture is in millimetres and focus is the plane through the aim
-// point. Antipodal pairs cancel a finite sequence's mean lens displacement.
+// point. Each quartet closes under a quarter turn, so the pupil's
+// second moment is circular even when the number of samples is small.
+// Area and azimuth increments minimise straight-edge coverage error
+// for 5 through 513 samples. See docs/ravine/loft-light.md.
 fn pupil()->vec2f {
     let i=Sample[0].z-1.;
-    if i<.5 {return vec2f(0);}
-    let j=floor((i+1.)*.5);
-    let r=.0005*Controls[7].y*sqrt(fract(.5+.754877666*(j-1.)));
-    let sign=select(1.,-1.,u32(i)%2u==0u);
-    return sign*r*polar(j*2.39996323);
+    if i<.5 || Controls[7].y<=0. {return vec2f(0);}
+    let k=u32(i-1.);
+    let j=f32(k/4u);
+    let r=.0005*Controls[7].y*sqrt(fract(.73708244+.68648390*j));
+    // Permute opposite points to decorrelate pixel and pupil rotations.
+    var q=polar(.25*TURN*(.074+fract(.57565501*j)));
+    if (k&1u)!=0u {q=vec2f(-q.y,q.x);}
+    if ((k&2u)!=0u)!=(fract(.39299611*j)>.5) {q=-q;}
+    return r*q;
 }
 fn focused_origin()->vec3f {return eye()+basis()*vec3f(pupil(),0);}
 fn focus_m()->f32 {return Controls[2].x*Controls[2].w/36.;}

@@ -70,3 +70,35 @@ The stationary frame and the return from an 18° turn both reproduced the lossle
 
 The lossless data and 17-sample examples for this measurement are under `out/studies/fern-bank-20261229/{ablations,exposure}` in the local checkout, from the bank revision before the wide gorge. The JSON beside the images records the lens and every override.
 
+
+### 3.2 A circular lens that sampled an ellipse
+
+The close view of the rock orchid put a much larger demand on the lens. A bright frond behind the focused plane broke into several recognizable outlines. A dimmer frame could hide those outlines but the problem would still be there.
+
+For each point `(x,y)` of a unit-radius lens, form the empirical matrix `C = mean([x,y]ᵀ[x,y])`. A uniform disk has `C = I/4`. In the original pattern, point pairs cancelled the mean. However the squared radius advanced by .754877666 modulo one while orientation modulo half a turn advanced by `2.39996323/π ≈ .763932`. The slow difference locked orientation to radius over the first few dozen samples. At 17 samples the standard-deviation ratio `√(λmax/λmin)` was 1.458. The trace was .369 against the expected .5.
+
+[The revised pupil](../../scenes/fern_bank/view.wgsl) takes the first point at the centre. For quartet `j`, start at
+
+- `r² = fract(.73708244 + .68648390 j)`
+- `θ = π/2 (.074 + fract(.57565501 j))`
+- `p = r (cos θ, sin θ)`
+
+and use all four quarter turns. Their sum is zero and their outer products sum to `2r² I`. Swapping opposite points in selected groups reduces correlation with the separate pixel offsets. The covariance stays isotropic for `1+4m` samples. This statement does not imply that a small finite set reproduces the whole blur disk.
+
+A defocused straight edge has an analytic profile. The fraction of the disk left of a chord at normalised distance `x` is
+
+`F(x) = 1/2 + (asin x + x√(1−x²))/π`.
+
+For each edge angle project and sort the pupil points. At position `xᵢ` compare this integral to `(i+1/2)/N` for zero-based `i`. The largest absolute discrepancy plus `1/(2N)` is the maximum step error, including both sides of each jump. I chose the increments by minimising a combination of trace error, RMS and maximum chord error across counts 5, 9, …, 513 on 13 directions in a quadrant. The search used 8,192 candidate triples from fractional multiples of `(√2,√3,√5)`, retaining initial squared radii between .573 and .745. Scores below use 128 directions in a half turn.
+
+| Samples | Old maximum chord error | New maximum chord error | Old RGB RMS | New RGB RMS |
+|---:|---:|---:|---:|---:|
+| 17 | 21.62% | 14.59% | 7.809 | 5.519 |
+| 33 | 18.11% | 8.49% | 6.022 | 3.909 |
+| 65 | 11.95% | 5.67% | 4.636 | 2.872 |
+| 129 | 6.46% | 3.81% | 3.009 | 2.194 |
+
+The image test used the very same plant and 720 × 480 camera at both settings. Focus width .354 m, aim (.036, .962, 1.511) m, yaw 58.3°, elevation 3°, lens 92 mm, pupil diameter 31 mm. Sun yaw −58°, elevation 76°, sky 1.41. The separate 257-sample reference uses the centre and a Fermat spiral with `r²=(i−.5)/256` and `θ=2.39996323(i−.351)` for `i=1…256`. It changes the lens pattern while retaining the pixel offsets. This still has quadrature and half-float accumulation error. Even at 257 samples the two sequences differ by 1.643 display codes RMS.
+
+Lossless images live under `pupil-before` and `pupil-after` in the study directory, with the spiral in `pupil-after/ref.png`. The test scene preceded the final planting. The analytic edge profile is an independent check of sampling efficiency. The orchid comparison only measures this shot.
+
