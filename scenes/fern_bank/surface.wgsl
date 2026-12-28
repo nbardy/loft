@@ -18,6 +18,8 @@
 //@import "openings.wgsl"
 //@import "../../stdlib/materials/stream_sand.wgsl"
 //@import "../../stdlib/lighting/ripple_focus.wgsl"
+//@import "../../stdlib/lighting/sphere_occlusion.wgsl"
+@group(1) @binding(4) var<storage,read> Deposits:array<Root>;
 
 const CULLED=vec4f(2,2,2,1);
 @vertex fn sun_vertex(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
@@ -123,6 +125,33 @@ fn trace_relief(base:vec3f,n:vec3f,v:vec3f,light:vec3f,key:u32,fp:f32,amount:f32
     let fade=1.-smoothstep(.005,.009,fp);
     return Relief(q,grad,mix(1.,shade,fade),1.-min(.57,bowl*.88)*fade);
 }
+// Approximate each ellipsoid by its radial support at contact and
+// projected-area radius at a distance. The cap integral itself is exact
+// for a sphere. Multiplying transmissions assumes independent overlaps.
+fn sand_visibility(p:vec3f,n:vec3f,skip:u32)->f32 {
+    if p.z< -5.749 || p.z>3.376 || p.y< -.831 {return 1.;}
+    var visible=1.;
+    for(var j=0u;j<160u;j++){
+        if j+10u==skip {continue;}
+        let a=Deposits[DEPOSITS+j];
+        let x=a.pos.xyz-p;
+        let q=dot(x,x);
+        let axes=a.axis.xyz;
+        let bound=max(axes.x,axes.z);
+        if q>36.*bound*bound || q<.00000007 {continue;}
+        let d=x*inverseSqrt(q);
+        let local=transpose(yaw_matrix(a.pos.w))*d;
+        let axial=local/axes;
+        let r=inverseSqrt(dot(axial,axial));
+        let area=sqrt(axes.x*axes.y*axes.z/r);
+        let far=sqrt(q)/r;
+        let radius=mix(r,area,smoothstep(1.,3.4,far));
+        let block=sphere_occlusion(clamp(dot(n,d),-1.,1.),min(1.,radius*inverseSqrt(q)));
+        visible*=1.-block*(1.-smoothstep(3.25,6.,sqrt(q)/bound));
+    }
+    return visible;
+}
+
 fn limestone(p:vec3f,n:vec3f,id:u32,pixel:f32,view:vec3f,bed:f32)->Tissue {
     var axes=mat3x3f(vec3f(1,0,0),UP,vec3f(0,0,1));
     var xyz=p;
@@ -154,10 +183,18 @@ fn limestone(p:vec3f,n:vec3f,id:u32,pixel:f32,view:vec3f,bed:f32)->Tissue {
         let body=mix(schist,vec3f(.246,.141,.059),smoothstep(.64,.892,family));
         let wet=saturate(finish-1.)*(1.-smoothstep(.004,.194,p.y-level()+.023*quartz.value));
         let abrasion=mix(body,vec3f(.425,.374,.282),speck.value)*(.96+.49*crushed.value);
-        let diffuse=mix(1.4*s.albedo,abrasion*(1.-.389*wet),.681);
+        let grit=km_band(a.q,local_n,vec3f(297.,348.,427.),key+911u,pixel);
+        let fleck=km_pocket(grit,crushed,.329,.079,pixel);
+        let speckled=mix(1.+.639*grit.value,1.631,fleck.value);
+        let diffuse=mix(mix(.931*s.albedo,abrasion*(1.-.389*wet),.714)*speckled,
+            vec3f(.016,.013,.011),.68*km_pocket(crushed,grit,.511,.108,pixel).value);
+        let deposit=Deposits[DEPOSITS+id-10u];
+        let foot=smoothstep(-.16,.331,(p.y-deposit.axis.w)/deposit.axis.y);
+        let visible=mix(.226,.968,foot)*sand_visibility(p,n,id);
         let rough=mix(.629,.314,wet);
-        let normal=normalize(mix(local_n,s.normal,.521)-.0018*crushed.grad);
-        return Tissue(diffuse,axes*normal,vec3f(0.),rough,.97,s.coat,0.,axes*s.film_normal,.218,1.);
+        let normal=normalize(mix(local_n,s.normal,.521)-.0018*crushed.grad-.00062*grit.grad);
+        return Tissue(diffuse,axes*normal,vec3f(0.),rough,visible,
+            s.coat,0.,axes*s.film_normal,.218,1.);
     }
     let slope=s.normal/max(.15,dot(local_n,s.normal))-a.grad;
     let film=normalize(s.film_normal-.12*a.grad);
@@ -167,7 +204,8 @@ fn limestone(p:vec3f,n:vec3f,id:u32,pixel:f32,view:vec3f,bed:f32)->Tissue {
 fn mineral_bed(p:vec3f,n:vec3f,pixel:f32)->Tissue {
     if wilderness() {
         let a=stream_sand(p,n,p.y-level(),pixel,seed_of_bank());
-        return Tissue(a.albedo,a.normal,vec3f(0.),a.rough,a.cavity,a.coat,0.,a.film_normal,a.film_rough,1.);
+        let shadow=sand_visibility(p,n,BED);
+        return Tissue(a.albedo,a.normal,vec3f(0.),a.rough,a.cavity*shadow,a.coat,0.,a.film_normal,a.film_rough,1.);
     }
     let ripple=km_band(p,n,vec3f(8.,2.,6.),42u,pixel);
     let coarse=km_band(p,n,vec3f(46.,29.,59.),27u,pixel);

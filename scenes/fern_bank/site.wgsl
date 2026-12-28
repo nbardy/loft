@@ -5,6 +5,7 @@ const TURN=6.28318530718;
 const CLAY=2u;
 const BED=170u;
 const SECTION=171u;
+const DEPOSITS=149056u;
 const TIMBER=172u;
 const BLADE=65536u;
 const BARK=32768u;

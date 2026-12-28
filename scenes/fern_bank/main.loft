@@ -77,7 +77,7 @@ target Exposure: rgba16f view
 
 schedule Main {
   table(Controls,row: Quartet,capacity: 8)
-  table(Sites,row: Pair,capacity: 149056)
+  table(Sites,row: Pair,capacity: 149248)
   table(Mesh,row: Vertex,capacity: 5526528)
   table(Banks,row: Packed,capacity: 4672512)
   table(Footprints,row: Count,capacity: 614400)
@@ -98,7 +98,7 @@ schedule Main {
     dispatch(grow::ledges,5832)
   }
   pass root_sites reads [FrameUniform,Controls,Mesh as Terrain,Banks as Ledges] writes [Sites as OutSites] {
-    dispatch(grow::plant_sites,2329)
+    dispatch(grow::plant_sites,2332)
   }
   pass mesh reads [FrameUniform,Controls,Sites] writes [Mesh as OutMesh] {
     dispatch(grow::surface_mesh,35628)
@@ -164,10 +164,10 @@ schedule Main {
   pass reflected_light reads [FrameUniform,Controls,Mesh,Banks] writes [ReflectedZ] {
     draw(face::from_bar,face::depth_only,vertices: 10199040,cull: none)
   }
-  pass bed reads [FrameUniform,Controls,Mesh,Banks,Probes,Daylight,WallZ,BarZ,PassageZ,ReflectedZ,SunDepth] writes [Underwater,BottomZ] {
+  pass bed reads [FrameUniform,Controls,Mesh,Banks,Probes,Sites as Deposits,Daylight,WallZ,BarZ,PassageZ,ReflectedZ,SunDepth] writes [Underwater,BottomZ] {
     draw(face::bed_vertex,face::bed_pixel,vertices: 10199040,cull: none)
   }
-  pass mirror reads [FrameUniform,Controls,Mesh,Banks,Probes,Daylight,WallZ,BarZ,PassageZ,ReflectedZ,SunDepth] writes [Reflection,RearZ] {
+  pass mirror reads [FrameUniform,Controls,Mesh,Banks,Probes,Sites as Deposits,Daylight,WallZ,BarZ,PassageZ,ReflectedZ,SunDepth] writes [Reflection,RearZ] {
     draw(face::mirror_vertex,face::mirror_pixel,vertices: 10199040,cull: none)
   }
   pass black reads [FrameUniform] writes [Previous] {
@@ -177,7 +177,7 @@ schedule Main {
   pass open_sample reads [FrameUniform] writes [Sample as Counter] {
     dispatch(creek::open_sample,1)
   }
-  pass photograph reads [FrameUniform,Controls,Mesh,Banks,Probes,Daylight,WallZ,BarZ,PassageZ,ReflectedZ,Sample,SunDepth] writes [Plate,Surface,NearZ] {
+  pass photograph reads [FrameUniform,Controls,Mesh,Banks,Probes,Sites as Deposits,Daylight,WallZ,BarZ,PassageZ,ReflectedZ,Sample,SunDepth] writes [Plate,Surface,NearZ] {
     draw(face::eye_vertex,face::shade,vertices: 10199040,cull: none)
   }
   pass interface_pass reads [FrameUniform,Controls,Sample,Plate,Surface,NearZ,Reflection,RearZ,SunDepth,Underwater] writes [Image] {

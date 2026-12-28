@@ -65,8 +65,9 @@ fn cliff_vertex(i:u32)->BankVertex {
 }
 fn beach_vertex(i:u32)->BankVertex {
     let ij=vec2u((i/6u)%128u,i/768u);
-    let uv=(vec2f(ij)+quad(i))/vec2f(128,160);
-    let xz=select(uv*vec2f(10.,12.)-vec2f(5.,8.),uv*vec2f(14.,21.)-vec2f(7.,15.),wilderness());
+    let grid=vec2f(ij)+quad(i);
+    let uv=grid/vec2f(128,160);
+    let xz=select(uv*vec2f(10.,12.)-vec2f(5.,8.),floor_node(grid),wilderness());
     let h=.009;
     let dx=shore(xz+vec2f(h,0))-shore(xz-vec2f(h,0));
     let dz=shore(xz+vec2f(0,h))-shore(xz-vec2f(0,h));
@@ -139,6 +140,10 @@ fn root_site(i:u32)->Root {
     if studio()==4u {return empty_root();}
     if i>=FIRST_FAN {
         if !wilderness() {return empty_root();}
+        if i>=DEPOSITS && i<DEPOSITS+160u {
+            let s=stone(10u+i-DEPOSITS);
+            return Root(vec4f(s.centre,s.yaw),vec4f(s.size,on_bar(s.centre.xz)));
+        }
         return slope_site(i,tuft_key(i));
     }
     if i>=7360u {return fibre_site(i-7360u,tuft_key(i));}

@@ -40,6 +40,34 @@ fn valley_floor(xz:vec2f)->f32 {
     return h+.028*sin(5.13*x+3.28*z)*sin(4.91*z-1.93*x)
         +.013*cos(12.*x+18.1*z+.76*sin(13.*x))+.045*cos(.72*x+2.31*z);
 }
+// Concentrate the existing grid in the band with the steepest sediment
+// gradients. Both directions are linear on each of the three intervals.
+const TOE=vec2f(-.46,-6.21);
+const END_BAR=vec2f(4.24,.92);
+fn floor_node(grid:vec2f)->vec2f {
+    let width=vec2f(64.,88.);
+    let v=grid-48.;
+    return TOE+min(v,vec2f(0.))*(TOE+vec2f(7.,15.))/48.
+        +clamp(v,vec2f(0.),width)*(END_BAR-TOE)/width
+        +max(v-width,vec2f(0.))*(vec2f(7.,6.)-END_BAR)/vec2f(16.,24.);
+}
+fn floor_grid(xz:vec2f)->vec2f {
+    return 48.+min(xz-TOE,vec2f(0.))*48./(TOE+vec2f(7.,15.))
+        +saturate((xz-TOE)/(END_BAR-TOE))*vec2f(64.,88.)
+        +max(xz-END_BAR,vec2f(0.))*vec2f(16.,24.)/(vec2f(7.,6.)-END_BAR);
+}
+fn on_bar(xz:vec2f)->f32 {
+    // A stone sits on the piecewise-linear surface that is actually
+    // submitted. The continuous height between samples can differ by
+    // more than the entire radius of a grain.
+    let grid=floor_grid(xz);
+    let p=floor(grid);
+    let v=grid-p;
+    let middle=select(vec2f(1,0),vec2f(0,1),v.y>v.x);
+    let weights=vec3f(1.-max(v.x,v.y),abs(v.x-v.y),min(v.x,v.y));
+    let h=vec3f(valley_floor(floor_node(p)),valley_floor(floor_node(p+middle)),valley_floor(floor_node(p+1.)));
+    return dot(h,weights);
+}
 fn valley_stone(id:u32)->Stone {
     let seed=seed_of_bank();
     let k=seed+id*641u;
@@ -82,7 +110,7 @@ fn valley_stone(id:u32)->Stone {
         let xz=toe[row];
         let axes=vec3f(1.,.391+.47*rand(k+1u),.79+.33*rand(k+2u))*
             array<f32,5>(.119,.179,.084,.146,.137)[row];
-        return Stone(horizontal(xz,valley_floor(xz)+.241*axes.y),axes,2.3*rand(k),k);
+        return Stone(horizontal(xz,on_bar(xz)+.165*axes.y),axes,2.3*rand(k),k);
     }
     let z=mix(-4.395,-.38,rand(k+52u));
     let line=bar_line(z);
@@ -92,6 +120,6 @@ fn valley_stone(id:u32)->Stone {
     if id%5u==3u {xz=vec2f(-1.12-.26*rand(k),2.38-4.91*rand(k+127u));}
     let r=select(.053+.109*pow(rand(k+1u),2.),.016+.054*pow(rand(k+1u),2.),small);
     let axes=r*vec3f(1.,.283+.491*rand(k+3u),.47+.63*rand(k+4u));
-    return Stone(horizontal(xz,valley_floor(xz)+axes.y*(.16+.28*rand(k+5u))),axes,
+    return Stone(horizontal(xz,on_bar(xz)+axes.y*(.063+.194*rand(k+5u))),axes,
         2.91*rand(k+6u),k);
 }
