@@ -254,7 +254,7 @@ UV, organ, age and tone. Recover anatomy from drawn edges.
 ## Lossless view checks
 
 Use the prebuilt render CLI under one GPU lock. Omit `--loft target/lab/loft`
-to rescore the saved `filter/` and `shafts/` PNGs without using the GPU.
+to rescore the saved `filter/`, `shore/` and `shafts/` PNGs without using the GPU.
 
 ```sh
 tools/gpu_lock.sh uv run --script tools/loft-verify/fern_bank_views.py \
@@ -273,3 +273,11 @@ angle against the 48.606626° critical angle. Require zero mask errors
 and ≤1 sRGB code of Fresnel error. Waves should change 0.5–10% of the
 frame. Check the resulting query masks and report radial residuals on
 geometry separately for reflected and transmitted rays.
+
+The twelfth render checks the return shot at 1536 × 864 and 8.4475 s on
+channel 16. More than 90% of the frame must have a surface range and
+more than 100 pixels must show tag 215. This tag includes wet debris on
+the bed and floating leaves. Any nonzero range without an ID fails.
+The diagnostic once lost 52 IDs at this shore even though the displayed
+colours stayed finite. Each shot is a fresh process with one ray. The
+test does not exercise cache reuse or the duration of a multi-ray exposure.

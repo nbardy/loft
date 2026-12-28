@@ -68,7 +68,7 @@ def shoreline(folder):
     hit = image[...,1:].any(axis=2)
     missing = np.count_nonzero(hit & (tag == 0))
     fallen = np.count_nonzero((tag == 215) & hit)
-    print(f"Shoreline {hit.sum()} hits, {fallen} floating leaf pixels, {missing} missing IDs")
+    print(f"Shoreline {hit.sum()} hits, {fallen} wet or floating leaf pixels, {missing} missing IDs")
     require(hit.mean() > .9 and fallen > 100, "shoreline probe lacks visible leaf area")
     require(missing == 0, "nonzero range has no material ID")
 
