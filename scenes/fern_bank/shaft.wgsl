@@ -38,7 +38,11 @@ fn wet_shadow(p:vec3f,n:vec3f,d:vec3f,count:u32)->f32 {
     var offset=centre;
     var span=0.;
     for(var i=0u;i<2u;i++) {
-        span=max(0.,h-water_z(offset));
+        let candidate=h-water_z(offset);
+        // A displaced miss means the ray clears the blocker. Iterating
+        // again from zero would send it straight back into the shadow.
+        if candidate<=0. {break;}
+        span=candidate;
         offset=centre+span*(ray-plane);
     }
     let cosine=dot(n,vec3f(plane.x,1.,plane.y));
@@ -83,7 +87,10 @@ fn wet_position(i:u32)->vec3f {
     let light=incident_probe(top+.092*UP);
     let sky=diffuse_irradiance(light,UP);
     let diffuse=dot(sky,vec3f(.193,.672,.135));
-    OutColumn[g.x]=vec4f(tint*density*bed,diffuse);
+    // water_column already integrates loss over vertical depth.
+    // Only the extra path of the oblique beam belongs in this volume.
+    let slant=exp(-h*(1./ray.y-1.)*DOWNWELLING);
+    OutColumn[g.x]=vec4f(tint*density*bed*slant,diffuse);
 }
 @group(1) @binding(3) var<storage,read> ColumnLight:array<vec4f>;
 fn filtered_light(p:vec3f)->vec4f {

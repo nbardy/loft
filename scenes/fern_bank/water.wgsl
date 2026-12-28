@@ -28,7 +28,11 @@ fn distance_at(ij:vec2i)->f32 {
     return length(local_ray(vec2f(ij)+.5))*.006/(1.0001-z);
 }
 fn plate_at(ij:vec2i)->vec4f {
-    return vec4f(textureLoad(Plate,ij,0).rgb,distance_at(ij));
+    // A cleared sky pixel can share a colour target with the previous
+    // lens sample. Invalidate that colour before refracting at the shore.
+    let path=distance_at(ij);
+    if path==0. {return vec4f(0.);}
+    return vec4f(textureLoad(Plate,ij,0).rgb,path);
 }
 
 @compute @workgroup_size(1) fn open_sample(){
@@ -81,13 +85,16 @@ fn contact(pixel:vec2f,p:vec3f,t:f32,n:vec3f)->f32 {
     return 1.-min(.81,dark*(1.94/16.));
 }
 
-fn resolved_wave(p:vec3f,d:vec3f,pixel:f32)->vec3f {
+fn surface_pixel(d:vec3f,pixel:f32)->mat2x2f {
     let axes=basis();
     let scale=pixel*max(.001,dot(d,axes[2]));
     let dy=select(-1.,1.,d.y>=0.)*max(.037,abs(d.y));
     let cross_x=axes[0].xz-d.xz*(axes[0].y/dy);
     let cross_y=axes[1].xz-d.xz*(axes[1].y/dy);
-    return Controls[8].y*ripple_footprint(p.xz,mat2x2f(cross_x*scale,cross_y*scale),clock_s());
+    return mat2x2f(cross_x*scale,cross_y*scale);
+}
+fn resolved_wave(p:vec3f,d:vec3f,pixel:f32)->vec3f {
+    return Controls[8].y*ripple_footprint(p.xz,surface_pixel(d,pixel),clock_s());
 }
 
 fn interface_range(e:vec3f,d:vec3f)->f32 {
@@ -95,12 +102,14 @@ fn interface_range(e:vec3f,d:vec3f)->f32 {
     if d.y*side>=-.004 || (e.y-level())*side<=0. {return 1000.;}
     var dist=(level()-e.y)/d.y;
     if dist>20. {return 1000.;}
+    if wilderness() {
+        let footprint=surface_pixel(d,2.*extent().x/f32(frame.size.x));
+        return ripple_crossing(e-UP*level(),d,footprint,clock_s(),Controls[8].y);
+    }
     for(var j=0u;j<3u;j++){
         let p=e+d*dist;
         let pixel=dist*extent().x*2./f32(frame.size.x);
-        var w:vec3f;
-        if wilderness() {w=resolved_wave(p,d,pixel);}
-        else {w=ripple_surface(p.xz,pixel,clock_s(),false);}
+        let w=ripple_surface(p.xz,pixel,clock_s(),false);
         let step_m=(p.y-level()-w.x)/(side*min(-.055,side*(d.y-dot(w.yz,d.xz))));
         dist-=clamp(step_m,-.112,.112);
     }

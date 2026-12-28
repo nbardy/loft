@@ -87,6 +87,51 @@ fn ripple_footprint(xz:vec2f,footprint:mat2x2f,t:f32)->vec3f {
     return sum;
 }
 
+// The origin is relative to the mean plane and d points towards it.
+// The footprint is per metre of range. The curved spectrum sums to
+// Σ amplitude/k = 5.11671 mm. Outside that slab the sign is known.
+// At grazing angles several crests can cut the same ray. Search from
+// the eye, then bracket the first sign change resolved at 7 mm spacing.
+fn ripple_crossing(e:vec3f,d:vec3f,footprint:mat2x2f,time:f32,waves:f32)->f32 {
+    let flat=-e.y/d.y;
+    if waves==0. {return flat;}
+    let span=.00512*waves/abs(d.y);
+    var lo=max(0.,flat-span);
+    var hi=flat+span;
+    let face=select(1.,-1.,d.y>0.);
+    if abs(d.y)>.217 {
+        var t=flat;
+        for(var i=0u;i<4u;i++) {
+            let p=e+d*t;
+            let w=waves*ripple_footprint(p.xz,footprint*t,time);
+            let error=face*(p.y-w.x);
+            if abs(error)<.0000006 {return t;}
+            if error>0. {lo=t;} else {hi=t;}
+            let derivative=max(.054,-face*(d.y-dot(d.xz,w.yz)));
+            let candidate=t+error/derivative;
+            t=select(.5*(lo+hi),candidate,candidate>lo && candidate<hi);
+        }
+        return t;
+    }
+    let n=u32(ceil((hi-lo)/.007));
+    let step_m=(hi-lo)/f32(max(1u,n));
+    let end=hi;
+    for(var i=1u;i<n;i++){
+        let t=end-step_m*f32(n-i);
+        let q=e+d*t;
+        let h=waves*ripple_footprint(q.xz,footprint*t,time).x;
+        if face*(q.y-h)<=0. {hi=t;break;}
+        lo=t;
+    }
+    for(var i=0u;i<11u;i++){
+        let t=.5*(lo+hi);
+        let q=e+d*t;
+        let h=waves*ripple_footprint(q.xz,footprint*t,time).x;
+        if face*(q.y-h)>0. {lo=t;} else {hi=t;}
+    }
+    return .5*(lo+hi);
+}
+
 fn dielectric_fresnel(cosine:f32,eta:f32)->f32 {
     let c=saturate(cosine);
     let square=1.-eta*eta*(1.-c*c);
