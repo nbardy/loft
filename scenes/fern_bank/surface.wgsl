@@ -7,6 +7,8 @@
 //@import "../../stdlib/botany/understory.wgsl"
 //@import "../../stdlib/botany/epiphytes.wgsl"
 //@import "../../stdlib/botany/cuticle.wgsl"
+//@import "../../stdlib/botany/maidenhair.wgsl"
+//@import "../../stdlib/materials/tree_bark.wgsl"
 //@import "site.wgsl"
 //@import "valley.wgsl"
 //@import "view.wgsl"
@@ -17,7 +19,7 @@
 
 const CULLED=vec4f(2,2,2,1);
 @vertex fn sun_vertex(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
-    let v=Mesh[i];
+    let v=vertex_at(i);
     if v.tag==0u {return CULLED;}
     return key_projection(position(v));
 }
@@ -34,12 +36,12 @@ fn image_vertex(v:Vertex,clip:vec4f)->Hit {
     return Hit(clip,position(v),normal_of(v),unpack2x16unorm(v.chart),v.tag);
 }
 @vertex fn eye_vertex(@builtin(vertex_index) i:u32)->Hit {
-    let v=Mesh[i];
+    let v=vertex_at(i);
     if v.tag==0u {return Hit(CULLED,vec3f(0),UP,vec2f(0),0u);}
     return image_vertex(v,sample_clip(position(v)));
 }
 @vertex fn mirror_vertex(@builtin(vertex_index) i:u32)->Hit {
-    let v=Mesh[i];
+    let v=vertex_at(i);
     if v.tag==0u || !outdoors() {return Hit(CULLED,vec3f(0),UP,vec2f(0),0u);}
     let p=vec3f(v.x,2.*level()-v.y,v.z);
     return image_vertex(v,camera_clip(p,vec2f(0)));
@@ -179,6 +181,11 @@ fn leaf(uv:vec2f,n:vec3f,code:u32,f:Patch,underside:bool)->Tissue {
     let age=f32((code>>8u)&255u)/255.;
     let tone=f32(code&255u)/255.;
     let fp=max(f.du.y,.22*f.du.x);
+    if kind==11u {return Tissue(vec3f(.018,.012,.008),n,vec3f(0.),.39,1.,0.,0.,n,.39,1.);}
+    if kind==10u {
+        let fan=maidenhair_leaf(uv,age,tone,f.du,underside);
+        return Tissue(fan.albedo,n,fan.transmission,fan.rough,1.,0.,fan.vein,n,.23,1.);
+    }
     if kind<4u || kind>=6u {
         var base:UnderstoryLeaf;
         if kind<4u {base=understory_leaf(uv,f32(kind),age,tone,fp,underside);}
@@ -211,6 +218,12 @@ fn tissue(v:Hit,n:vec3f,f:Patch,view:vec3f)->Tissue {
     if sample_mode()==CLAY {return Tissue(vec3f(.245),n,vec3f(0.),.76,1.,0.,0.,n,.76,1.);}
     if v.tag>=BLADE {return leaf(v.uv,n,v.tag,f,dot(n,v.n)<0.);}
     if v.tag==TIMBER {return timber(v.p,n,pixel);}
+    if v.tag>=BARK {
+        let radius=f32((v.tag>>8u)&127u)/400.;
+        let span=f32(v.tag&255u)/25.5;
+        let b=tree_bark(v.p-level()*UP,n,f.along,v.uv,radius,span,pixel,seed_of_bank()+v.tag);
+        return Tissue(b.albedo,b.normal,vec3f(0.),b.rough,b.cavity,0.,b.moss,b.normal,.33,1.);
+    }
     if v.tag==BED {return mineral_bed(v.p,n,pixel);}
     return limestone(v.p,n,v.tag,pixel,view,v.uv.x);
 }
@@ -265,12 +278,13 @@ fn glossy(sh:DiffuseSH,r:vec3f,p:vec3f,w:f32,rough:f32)->vec3f {
 }
 fn hue(code:u32)->vec3f {
     if code>=BLADE {
-        let pal=array<vec3f,10>(vec3f(.043,.34,.105),vec3f(.54,.49,.26),vec3f(.39,.64,.051),
+        let pal=array<vec3f,12>(vec3f(.043,.34,.105),vec3f(.54,.49,.26),vec3f(.39,.64,.051),
             vec3f(.93,.37,.032),vec3f(.048,.317,.174),vec3f(.91,.071,.346),
-            vec3f(.095,.732,.143),vec3f(.04,.56,.41),vec3f(.231,.59,.085),vec3f(.394,.209,.059));
+            vec3f(.095,.732,.143),vec3f(.04,.56,.41),vec3f(.231,.59,.085),vec3f(.394,.209,.059),
+            vec3f(.831,.946,.142),vec3f(.131,.084,.056));
         return pal[code/BLADE-1u];
     }
-    if code==TIMBER {return vec3f(.29,.096,.027);}
+    if woody(code) {return vec3f(.29,.096,.027);}
     if code==BED {return vec3f(.49,.31,.132);}
     return vec3f(.32,.325,.348);
 }

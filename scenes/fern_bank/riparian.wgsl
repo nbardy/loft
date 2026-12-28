@@ -67,7 +67,7 @@ fn slope_fern(i:u32)->BankVertex {
 fn palms(i:u32)->BankVertex {
     if Controls[0].w<2.5 {return gone();}
     let index=i/48384u;
-    let xz=array<vec2f,6>(vec2f(2.987,-.746),vec2f(2.97,-1.819),vec2f(3.271,-3.134),
+    let xz=array<vec2f,6>(vec2f(3.084,-.975),vec2f(3.024,-1.742),vec2f(3.271,-3.134),
         vec2f(-2.263,-2.193),vec2f(2.153,-6.846),vec2f(-2.841,-7.18));
     let h=array<f32,6>(2.257,3.243,3.905,3.077,4.647,4.738);
     let drift=array<vec2f,6>(vec2f(-.66,.01),vec2f(-.88,-.372),vec2f(-.718,-.663),
@@ -75,7 +75,10 @@ fn palms(i:u32)->BankVertex {
     let p=xz[index];
     let foot=horizontal(p,max(-.417,shore(p)-.133));
     let v=palm_vertex(i%48384u,tuft_key(56791u+index),foot,drift[index],h[index],clock_s());
-    if v.kind<0. {return point(v.p,v.n,v.uv,TIMBER);}
+    if v.kind<0. {
+        let code=trunk_code(h[index]*(.024+.0092*fp_random(tuft_key(56791u+index)+87u)),h[index]);
+        return point(v.p,v.n,v.uv,code);
+    }
     return point(v.p,v.n,v.uv,plant_code(u32(v.kind),v.age,v.tone));
 }
 

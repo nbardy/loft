@@ -1,0 +1,207 @@
+// Small colonised ledges are generated once, between terrain and planting.
+// A root can attach to either generation of triangles. Both also serve the
+// virtual camera, solar depth and the area deposited in the light grid.
+@group(1) @binding(3) var<storage,read> Ledges:array<Vertex>;
+@group(2) @binding(2) var<storage,read_write> OutBanks:array<Vertex>;
+const SHELF=185u;
+const FIRST_FAN=56512u;
+const FIRST_STRAP=56608u;
+const FIRST_PILE=56784u;
+const FIRST_THREAD=148944u;
+const CLIFF_ROCK=746496u;
+const WALL_FAN=1631232u;
+const WALL_STRAP=2239488u;
+const WALL_PILE=3345408u;
+const CROWN_END=4340736u;
+
+fn shelf_face(id:u32)->u32 {
+    if id<80u {return 2u;}
+    if id<120u {return 4u;}
+    return 1u;
+}
+fn shoulder(id:u32,k:u32)->Root {
+    let a=rand(k+3u);
+    let b=rand(k+5u);
+    if id<80u {
+        let z=mix(1.33,-6.74,(f32(id%10u)+.21+.58*a)*.1);
+        let h=-.12+.657*(f32(id/10u)+b)+.177*z;
+        if id%7u==3u {
+            let stone_id=select(8u,2u,h<.94);
+            return rock_site(stone_id,2u,vec2f(a,b));
+        }
+        return bank_site(0u,z,h);
+    }
+    if id<120u {
+        let z=mix(1.38,-5.04,(f32(id%8u)+a)*.125);
+        let h=.263+.884*(f32((id-80u)/8u)+b);
+        return bank_site(1u,z,h);
+    }
+    if id<132u {
+        let u=select(.192+.146*a,.651+.177*a,id%2u==0u);
+        return cliff_site(BRIDGE,vec2f(u,fract(.927+.216*b)));
+    }
+    let x=LIP.x+select(1.,-1.,id%2u==0u)*(.293+1.357*a);
+    return cliff_site(183u,(vec2f(x,1.02+5.54*b)+vec2f(7.2,1.51))/vec2f(14.4,12.72));
+}
+fn small_shelf(i:u32)->BankVertex {
+    let id=i/5184u;
+    let k=tuft_key(152216u+id);
+    let r=shoulder(id,k);
+    let s=select(.51+.739*rand(k+12u),.218+.418*rand(k+11u),id>=120u && id<132u);
+    var axes=vec3f(.268+.219*rand(k+18u),.114+.228*pow(rand(k+7u),2.),.387+.348*rand(k+6u))*s;
+    if id>=120u {axes=axes.zyx;}
+    let yaw=.873*(rand(k+9u)-.5);
+    let p=bedrock_vertex(i%5184u,12u,axes,k,Controls[0].y);
+    let offset=yaw_matrix(yaw);
+    let centre=r.pos.xyz-r.axis.xyz*(.081*s);
+    let v=BedrockVertex(centre+offset*p.p,offset*p.n);
+    return living_rock(v,SHELF,stone(SHELF),84u);
+}
+@compute @workgroup_size(128) fn ledges(@builtin(global_invocation_id) g:vec3u){
+    if Controls[6].x==0. || !wilderness() {return;}
+    OutBanks[g.x]=pack_vertex(small_shelf(g.x));
+}
+fn shelf_site(id:u32,face:u32,uv:vec2f)->Root {
+    let q=12.*saturate(uv);
+    let ij=min(vec2u(q),vec2u(11));
+    let d=q-vec2f(ij);
+    let k=id*5184u+face*864u+6u*(ij.x+12u*ij.y);
+    return on_triangle(Ledges[k],Ledges[k+select(1u,5u,d.y>d.x)],Ledges[k+2u],d);
+}
+fn slope_site(i:u32,k:u32)->Root {
+    let a=rand(k+21u);
+    let b=rand(k+55u);
+    let c=rand(k+8u);
+    if i>=FIRST_THREAD {
+        if i>=FIRST_THREAD+72u || Controls[0].w<3.5 {return empty_root();}
+        let id=(i-FIRST_THREAD)*2u;
+        var r=shelf_site(id,shelf_face(id),vec2f(a,.568+.409*b));
+        if r.pos.y<level()+.175 {return empty_root();}
+        r.pos.w=min(.42+1.857*c,r.pos.y-level()+.061);
+        return r;
+    }
+    if i>=FIRST_PILE {
+        if Controls[0].w<.5 || Controls[0].z<2.5 || Controls[7].w<=0. {return empty_root();}
+        let j=i-FIRST_PILE;
+        let id=j%144u;
+        let uv=vec2f(a,b);
+        var r:Root;
+        if j<41472u {r=shelf_site(id,select(0u,shelf_face(id),c<.39),uv);}
+        else if j<69120u {r=rock_site(1u,select(0u,2u,c<.18),uv);}
+        else if j<78336u {r=cliff_site(BRIDGE,vec2f(.149+.73*a,fract(.92+.459*b)));}
+        else {
+            let base=2u+(j%8u);
+            r=rock_site(base,select(0u,1u,c<.381),uv);
+        }
+        let h=sqrt(r.axis.w);
+        if rand(k+44u)>=h*Controls[7].w {return empty_root();}
+        let colony=km_noise(18.77*r.pos.xyz,seed_of_bank()+133u).x;
+        let size=mix(.011,.037,saturate(.32+.43*colony+.49*rand(k+23u)));
+        r.pos.w=size*sqrt(h);
+        r.axis.w=saturate(.46+.62*colony);
+        return r;
+    }
+    if Controls[0].w<1.5 {return empty_root();}
+    let broad=i>=FIRST_STRAP;
+    let which=i-select(FIRST_FAN,FIRST_STRAP,broad);
+    let id=(which*59u+select(23u,16u,broad))%144u;
+    var r=shelf_site(id,select(0u,shelf_face(id),c<.35),vec2f(.151+.738*a,.169+.744*b));
+    if broad && which>=144u {
+        let j=which-144u;
+        r=rock_site(2u+(j%8u),select(0u,1u,j%5u==0u),vec2f(a,b));
+    }
+    if r.axis.y<-.39 || r.pos.y<level()+.012 {return empty_root();}
+    let span=select(.341+.561*rand(k+301u),.12+.371*rand(k+45u),broad);
+    r.pos.w=span*select(1.,.637,id>=120u && id<132u);
+    if broad {r.axis.w=select(0.,1.,rand(k+2u)<.31);}
+    return r;
+}
+
+fn wall_flora(i:u32)->BankVertex {
+    let broad=i>=WALL_FAN;
+    let index=select(FIRST_FAN,FIRST_STRAP,broad)+(i-select(CLIFF_ROCK,WALL_FAN,broad))/select(9216u,3456u,broad);
+    let r=Sites[index];
+    if r.pos.w<=0. {return gone();}
+    let k=tuft_key(index);
+    if broad {
+        let v=epiphyte_vertex((i-WALL_FAN)%3456u,u32(r.axis.w),k,r.pos.xyz,r.axis.xyz,r.pos.w,clock_s());
+        return point(v.p,v.n,v.uv,plant_code(u32(v.kind),v.age,v.tone));
+    }
+    let v=maidenhair_vertex((i-CLIFF_ROCK)%9216u,k,r.pos.xyz,r.axis.xyz,r.pos.w,clock_s());
+    return point(v.p,v.n,v.uv,plant_code(u32(v.kind),v.age,v.tone));
+}
+// A glancing view sees the edge of a cushion as a cloud of paired,
+// asymmetric shoots. The projection still narrows to a real point.
+fn wall_tip(i:u32)->BankVertex {
+    let index=FIRST_PILE+i/12u;
+    let r=Sites[index];
+    if r.pos.w==0. {return gone();}
+    let k=tuft_key(index)+(i%12u/6u)*43u;
+    let n=r.axis.xyz;
+    let base=safe_unit(cross(n,select(UP,vec3f(0,0,1),abs(n.y)>.82)));
+    let q=polar(TURN*rand(k+7u));
+    let out=base*q.x+cross(n,base)*q.y;
+    let across=cross(n,out);
+    let chord=n*(.738+.388*rand(k+2u))+out*.871+.177*UP;
+    let c=quad(i);
+    let t=.5*(c.x+c.y);
+    let u=c.y-c.x;
+    let h=r.pos.w*(.7+.631*rand(k+53u));
+    let arc=t*chord+.16*u*across+1.04*t*(1.-t)*n;
+    let normal=safe_unit(cross(chord+(1.04-2.08*t)*n,across)+.372*u*across);
+    let age=.19+.714*rand(k+5u);
+    let tone=.617*r.axis.w+.383*rand(k+9u);
+    return point(r.pos.xyz+h*arc,normal,vec2f(.5+.5*u,t),plant_code(2u,age,tone));
+}
+
+// Each outer twig bears three alternating whorls. Each stalk starts
+// on the piecewise linear branch and ends at the foot of a leaf.
+fn crown_leaf(i:u32)->BankVertex {
+    let branch_id=(i/54u)/24u;
+    let leaf_i=(i/54u)%24u;
+    let parent=6232u+branch_id;
+    let r=Sites[parent];
+    if r.pos.w==0. {return gone();}
+    let shoot=twig(80u+branch_id,r,tuft_key(parent));
+    let k=tuft_key(163967u+branch_id*24u+leaf_i);
+    let tier=leaf_i/8u;
+    let base_t=.418+.481*(f32(leaf_i%8u)+rand(k))/8.;
+    let root=branch_at(shoot,base_t);
+    let phase=2.39996323*f32(leaf_i)+.66*rand(k+17u);
+    let axis=horizontal(polar(phase),0.);
+    let along=safe_unit(shoot.chord+.732*axis+UP*(rand(k+1u)-.61));
+    let right=safe_unit(cross(UP,along));
+    let roll=.783*(rand(k+71u)-.5);
+    let across=right*cos(roll)+cross(along,right)*sin(roll);
+    let n=cross(along,across);
+    let span=(.136+.232*rand(k+15u))*(.8+.16*f32(tier));
+    let j=i%54u;
+    if j<18u {
+        let q=quad(j);
+        let d=polar(TURN*(f32(j/6u)+q.x)/3.);
+        let radial=across*d.x+n*d.y;
+        return point(root+span*(along*.51*q.y+radial*.008),radial,q,TIMBER);
+    }
+    let cell=(j-18u)/6u;
+    let uv=(vec2f(f32(cell%2u),f32(cell/2u))+quad(i))/vec2f(2.,3.);
+    let u=2.*uv.x-1.;
+    let t=uv.y;
+    let s=.308+.094*rand(k+31u);
+    let w=s*t*(1.-t);
+    let breeze=.18*sin(1.82*clock_s()+.38*r.pos.y+root.x+1.72*root.z);
+    let pos=root+span*((.51+.49*t)*along+w*across*u+n*(.37*t*(1.-t)+breeze*t*t-w*abs(u)*.4));
+    let normal=safe_unit(n+across*u*.38-along*(.75*(1.-2.*t)+4.08*breeze*t));
+    return point(pos,normal,uv,plant_code(4u,rand(k+3u),rand(parent)));
+}
+fn bank_vertex(i:u32)->BankVertex {
+    if i<WALL_STRAP {return wall_flora(i);}
+    if i<WALL_PILE {return wall_tip(i-WALL_STRAP);}
+    if Controls[0].w<2.5 {return gone();}
+    if i<CROWN_END {return crown_leaf(i-WALL_PILE);}
+    return vine(i-CROWN_END,FIRST_THREAD);
+}
+@compute @workgroup_size(128) fn bank_flora(@builtin(global_invocation_id) g:vec3u){
+    if Controls[6].x==0. || !wilderness() {return;}
+    let i=CLIFF_ROCK+g.x;
+    OutBanks[i]=pack_vertex(bank_vertex(i));
+}

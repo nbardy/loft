@@ -10,6 +10,8 @@
 //@import "../../stdlib/domains/rock_bridge.wgsl"
 //@import "../../stdlib/botany/fan_palm.wgsl"
 //@import "riparian.wgsl"
+//@import "../../stdlib/botany/maidenhair.wgsl"
+//@import "banks.wgsl"
 
 @group(1) @binding(1) var<storage,read> Sites:array<Root>;
 @group(1) @binding(2) var<storage,read> Terrain:array<Vertex>;
@@ -94,6 +96,9 @@ fn anchor(k:u32,d:vec2f)->Root {
     let a=Terrain[k];
     let b=Terrain[k+select(1u,5u,d.y>d.x)];
     let c=Terrain[k+2u];
+    return on_triangle(a,b,c,d);
+}
+fn on_triangle(a:Vertex,b:Vertex,c:Vertex,d:vec2f)->Root {
     let w=vec3f(1.-max(d.x,d.y),abs(d.y-d.x),min(d.x,d.y));
     let p=position(a)*w.x+position(b)*w.y+position(c)*w.z;
     let n=normal_of(a)*w.x+normal_of(b)*w.y+normal_of(c)*w.z;
@@ -131,6 +136,10 @@ fn moss_site(index:u32,k:u32)->Root {
 }
 fn root_site(i:u32)->Root {
     if studio()==4u {return empty_root();}
+    if i>=FIRST_FAN {
+        if !wilderness() {return empty_root();}
+        return slope_site(i,tuft_key(i));
+    }
     if i>=7360u {return fibre_site(i-7360u,tuft_key(i));}
     if i<8u {return fern_site(i);}
     if wilderness() && i>=8u+NEAR_MOSS && i<6152u {return hillside(i-8u-NEAR_MOSS,tuft_key(i));}
@@ -203,7 +212,8 @@ fn tube_position(b:Branch,t:f32,q:f32,w:f32)->BankVertex {
     let axis=polar(TURN*fract(q));
     let n=x*axis.x+cross(z,x)*axis.y;
     let r=b.radius*(1.-t*w);
-    return point(branch_axis(b,t)+n*r,n,vec2f(t,q),TIMBER);
+    let code=select(TIMBER,trunk_code(b.radius,length(b.chord)),wilderness() && b.radius>.018);
+    return point(branch_axis(b,t)+n*r,n,vec2f(q,t),code);
 }
 fn branch_vertex(i:u32)->BankVertex {
     let id=i/384u;
@@ -321,7 +331,7 @@ fn plant_vertex(i:u32)->BankVertex {
     if i<3517440u {return branch_vertex(i-3468288u);}
     if Controls[0].w<3.5 {return gone();}
     if i<4180992u {return canopy_vertex(i-3517440u);}
-    return vine_vertex(i-4180992u);
+    return vine(i-4180992u,7208u);
 }
 @compute @workgroup_size(64) fn rocks(@builtin(global_invocation_id) g:vec3u){
     if Controls[6].x==0. {return;}
@@ -391,9 +401,9 @@ fn vine_node(r:Root,k:u32,t:f32)->vec3f {
     let off=.14*r.axis.xyz*(1.-exp(-12.*t));
     return r.pos.xyz+r.pos.w*(horizontal(v,-t)+off);
 }
-fn vine_vertex(i:u32)->BankVertex {
+fn vine(i:u32,first:u32)->BankVertex {
     // 28 three-sided spans and 25 folded, alternate leaves.
-    let index=i/2304u+7208u;
+    let index=i/2304u+first;
     let k=tuft_key(index);
     let r=Sites[index];
     if r.pos.w==0. {return gone();}

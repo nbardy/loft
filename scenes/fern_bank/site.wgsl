@@ -7,6 +7,13 @@ const BED=170u;
 const SECTION=171u;
 const TIMBER=172u;
 const BLADE=65536u;
+const BARK=32768u;
+fn woody(tag:u32)->bool {return tag==TIMBER || (tag>=BARK && tag<BLADE);}
+fn trunk_code(radius:f32,span:f32)->u32 {
+    let x=u32(round(clamp(radius*400.,0.,127.)));
+    let y=u32(round(clamp(span*25.5,0.,255.)));
+    return BARK+(x<<8u)+y;
+}
 const HERO_RES=80u;
 const HERO_RADIUS=vec3f(.86,.48,.63);
 const HERO_CENTRE=vec3f(0.,.317,0.);

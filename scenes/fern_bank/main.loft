@@ -65,8 +65,9 @@ target Exposure: rgba16f view
 
 schedule Main {
   table(Controls,row: Quartet,capacity: 8)
-  table(Sites,row: Pair,capacity: 56512)
+  table(Sites,row: Pair,capacity: 149056)
   table(Mesh,row: Vertex,capacity: 5526528)
+  table(Banks,row: Vertex,capacity: 4506624)
   table(Footprints,row: Count,capacity: 614400)
   table(LightCells,row: Quartet,capacity: 351000)
   table(Bounce,row: Angular,capacity: 38400)
@@ -80,14 +81,20 @@ schedule Main {
   pass rocks reads [FrameUniform,Controls] writes [Mesh as OutMesh] {
     dispatch(grow::rocks,22008)
   }
-  pass root_sites reads [FrameUniform,Controls,Mesh as Terrain] writes [Sites as OutSites] {
-    dispatch(grow::plant_sites,883)
+  pass ledges reads [FrameUniform,Controls,Mesh as Terrain] writes [Banks as OutBanks] {
+    dispatch(grow::ledges,5832)
+  }
+  pass root_sites reads [FrameUniform,Controls,Mesh as Terrain,Banks as Ledges] writes [Sites as OutSites] {
+    dispatch(grow::plant_sites,2329)
   }
   pass mesh reads [FrameUniform,Controls,Sites] writes [Mesh as OutMesh] {
     dispatch(grow::surface_mesh,35628)
   }
-  pass sun reads [FrameUniform,Controls,Mesh] writes [SunDepth] {
-    draw(face::sun_vertex,face::depth_only,vertices: 5526528,cull: none)
+  pass flora reads [FrameUniform,Controls,Sites] writes [Banks as OutBanks] {
+    dispatch(grow::bank_flora,29376)
+  }
+  pass sun reads [FrameUniform,Controls,Mesh,Banks] writes [SunDepth] {
+    draw(face::sun_vertex,face::depth_only,vertices: 10033152,cull: none)
   }
 
   # Project each triangle once. The two irradiance gathers read immutable
@@ -95,10 +102,10 @@ schedule Main {
   pass empty_medium reads [FrameUniform,Controls] writes [Footprints] {
     dispatch(radiance::empty_medium,4800)
   }
-  pass scatter_surface reads [FrameUniform,Controls,Mesh] writes [Footprints] {
-    dispatch(radiance::cover,28784)
+  pass scatter_surface reads [FrameUniform,Controls,Mesh,Banks] writes [Footprints] {
+    dispatch(radiance::cover,52256)
   }
-  pass source_light reads [FrameUniform,Controls,Mesh,Footprints as Occupied,SunDepth] writes [LightCells as OutCells] {
+  pass source_light reads [FrameUniform,Controls,Mesh,Banks,Footprints as Occupied,SunDepth] writes [LightCells as OutCells] {
     dispatch(radiance::inject,4800)
   }
   pass coarse_2 reads [FrameUniform,Controls] writes [LightCells as OutCells] {
@@ -113,7 +120,7 @@ schedule Main {
   pass first_gather reads [FrameUniform,Controls,LightCells] writes [Bounce as OutProbes] {
     dispatch(radiance::gather,600)
   }
-  pass return_light reads [FrameUniform,Controls,Mesh,Footprints as Occupied,Bounce as Probes] writes [LightCells as OutCells] {
+  pass return_light reads [FrameUniform,Controls,Mesh,Banks,Footprints as Occupied,Bounce as Probes] writes [LightCells as OutCells] {
     dispatch(radiance::return_light,4800)
   }
   pass reflected_2 reads [FrameUniform,Controls] writes [LightCells as OutCells] {
@@ -129,8 +136,8 @@ schedule Main {
     dispatch(radiance::gather,600)
   }
 
-  pass mirror reads [FrameUniform,Controls,Mesh,Probes,SunDepth] writes [Reflection,RearZ] {
-    draw(face::mirror_vertex,face::mirror_pixel,vertices: 5526528,cull: none)
+  pass mirror reads [FrameUniform,Controls,Mesh,Banks,Probes,SunDepth] writes [Reflection,RearZ] {
+    draw(face::mirror_vertex,face::mirror_pixel,vertices: 10033152,cull: none)
   }
   pass black reads [FrameUniform] writes [Previous] {
     draw(creek::screen,creek::empty_image,vertices: 3,cull: none)
@@ -139,8 +146,8 @@ schedule Main {
   pass open_sample reads [FrameUniform] writes [Sample as Counter] {
     dispatch(creek::open_sample,1)
   }
-  pass photograph reads [FrameUniform,Controls,Mesh,Probes,Sample,SunDepth] writes [Plate,Surface,NearZ] {
-    draw(face::eye_vertex,face::shade,vertices: 5526528,cull: none)
+  pass photograph reads [FrameUniform,Controls,Mesh,Banks,Probes,Sample,SunDepth] writes [Plate,Surface,NearZ] {
+    draw(face::eye_vertex,face::shade,vertices: 10033152,cull: none)
   }
   pass interface_pass reads [FrameUniform,Controls,Sample,Plate,Surface,NearZ,Reflection,RearZ,SunDepth] writes [Image] {
     draw(creek::screen,creek::interface_pixel,vertices: 3,cull: none)

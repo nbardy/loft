@@ -16,7 +16,7 @@ fn split_bed(p:vec3f)->vec4f {
     return vec4f(.982*nearest,cut,fill,saturate(.62+.34*a.w-.25*b.w));
 }
 fn rock_joint(id:u32,p:vec3f,s:Stone)->vec4f {
-    if id>=181u && id<BRIDGE {return split_bed(p);}
+    if id>=181u && id!=BRIDGE {return split_bed(p);}
     if id==BRIDGE {
         let k=br_key(s.key);
         let cut=p.y-.134*p.x+.072*p.z;
@@ -66,8 +66,9 @@ fn cliff_point(uv:vec2f,id:u32)->vec3f {
     let bend=exp(-.109*(z+8.4)*(z+8.4));
     let bar=exp(-.124*(z+1.69)*(z+1.69));
     let high=max(0.,y-2.166);
-    let east=2.213+1.149*bar-.969*bend+.633*low+.32*high+.29*cos(.87*z+1.083);
-    let west=1.912+.395*bend+.31*high+.267*cos(1.14*z-.56);
+    let entrance=exp(-.376*(z+5.67)*(z+5.67));
+    let east=2.213+1.778*entrance+1.149*bar-.969*bend+.633*low+.32*high+.29*cos(.87*z+1.083);
+    let west=2.064+.395*bend+.31*high+.267*cos(1.14*z-.56);
     let width=select(east,west,left)+.571*max(0.,z-.14);
     let p=vec3f(c*width,y,z);
     let offset=face_cut(p,id);

@@ -22,17 +22,20 @@
 // to break ties rather than letting GPU dispatch order decide the colour.
 @compute @workgroup_size(64) fn cover(@builtin(global_invocation_id) g:vec3u) {
     if Controls[6].y==0. || studio()==4u {return;}
-    let a=Mesh[g.x*3u];
+    if !wilderness() && g.x>=BASE_COUNT/3u {return;}
+    let a=vertex_at(g.x*3u);
     if a.tag==0u {return;}
     let q=cell_at(position(a));
-    let x=cell_at(position(Mesh[g.x*3u+1u]))-q;
-    let y=cell_at(position(Mesh[g.x*3u+2u]))-q;
+    let x=cell_at(position(vertex_at(g.x*3u+1u)))-q;
+    let y=cell_at(position(vertex_at(g.x*3u+2u)))-q;
     let area=.5*length(cross(x,y));
     if area<.000002 {return;}
     let span=sqrt(max(dot(x,x),max(dot(y,y),dot(x-y,x-y))));
     let r=u32(clamp(ceil(1.46*span),1.,12.));
     let mass=u32(max(1.,round(8192.*area/f32(r*r))));
-    let rank=(min(2047u,mass)<<21u)|(g.x+1u);
+    // Both tables together submit 3,344,384 triangles. Reserve
+    // 22 bits for identity, including zero for an unoccupied cell.
+    let rank=(min(1023u,mass)<<22u)|(g.x+1u);
     for(var j=0u;j<r;j++){
         for(var i=0u;i<2u*(r-j)-1u;i++){
             let uv=(vec2f(f32(i/2u),f32(j))+f32((i&1u)+1u)/3.)/f32(r);
@@ -48,8 +51,8 @@
 struct Donor { p:vec3f, n:vec3f, tint:vec3f, opacity:f32, leaf:bool }
 fn donor(i:u32)->Donor {
     let amount=f32(Occupied[2u*i])/8192.;
-    let choice=(Occupied[2u*i+1u]&2097151u)-1u;
-    let vertex=Mesh[choice*3u];
+    let choice=(Occupied[2u*i+1u]&4194303u)-1u;
+    let vertex=vertex_at(choice*3u);
     let tag=vertex.tag;
     let leaf=tag>=BLADE;
     let p=cell_base()+cell_width()*(vec3f(cell_3d(i,DIM))+.5);
@@ -57,7 +60,7 @@ fn donor(i:u32)->Donor {
     let green=step(2.5,Controls[0].z)*smoothstep(.28,.86,n.y);
     var tint=mix(vec3f(.154,.138,.119),vec3f(.085,.128,.029),green);
     if tag==BED {tint=vec3f(.184,.139,.088);}
-    if tag==TIMBER {tint=vec3f(.091,.061,.04);}
+    if woody(tag) {tint=vec3f(.091,.061,.04);}
     if leaf {tint=vec3f(.118,.232,.04);}
     let opacity=1.-exp(-amount*select(2.85,1.02,leaf));
     return Donor(p,n,tint,opacity,leaf);

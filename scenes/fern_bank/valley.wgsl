@@ -15,19 +15,21 @@ fn outdoors()->bool {return studio()==0u || wilderness();}
 // The 12 cm wash at the bottom remains damp well past the edge of the pool.
 fn bar_line(z:f32)->f32 {
     let head=max(0.,-4.37-z);
-    return 1.075+.162*(z+2.)+.308*max(0.,z+2.22)*(z+2.22)
-        +.41*head*head+.114*cos(z*2.73+.41)+.047*cos(6.61*z+2.32);
+    return 1.269+.236*(z+2.)+.292*max(0.,z+3.11)*(z+3.11)
+        +.136*head*head+.114*cos(z*2.73+.41)+.047*cos(6.61*z+2.32);
 }
 fn valley_floor(xz:vec2f)->f32 {
     let x=xz.x;
     let z=xz.y;
-    let river=x+.47-.45*cos(.51*z);
+    let river=x-.04-.862*cos(.46*z);
     let bend=exp(-.278*river*river);
-    let deep=-.21-.93*bend-.32*exp(-.67*dot(xz-vec2f(-.9,-10.4),xz-vec2f(-.9,-10.4)));
+    let deep=-.312-1.164*bend-.32*exp(-.67*dot(xz-vec2f(-.9,-10.4),xz-vec2f(-.9,-10.4)));
     let dx=x-bar_line(z)+.054*cos(8.72*x+1.49*z);
-    let bank=.151*dx+.221*min(0.,dx)+.46*max(0.,dx-1.34);
+    let steep=smoothstep(-4.56,-2.737,z);
+    let bank=.144*dx+(.218+.403*steep)*min(0.,dx)+.257*max(0.,dx-1.62);
+    let wet_terrace=1.-smoothstep(.51,1.94,length((xz-vec2f(2.57,-6.03))*vec2f(.728,.82)));
     let high=.41*max(0.,-x-1.46);
-    let h=max(deep+high,bank);
+    let h=max(deep+high,mix(bank,.116+.071*(x-2.21),wet_terrace));
     return h+.028*sin(5.13*x+3.28*z)*sin(4.91*z-1.93*x)
         +.013*cos(12.*x+18.1*z+.76*sin(13.*x))+.045*cos(.72*x+2.31*z);
 }
@@ -35,13 +37,13 @@ fn valley_stone(id:u32)->Stone {
     let seed=seed_of_bank();
     let k=seed+id*641u;
     if id==1u {return Stone(vec3f(-.947,.082,1.51),vec3f(1.19,.76,.852),-.369,seed);}
-    if id==BRIDGE {return Stone(vec3f(2.064,.148,-4.91),vec3f(1.56,1.34,.72),-.283,k);}
+    if id==BRIDGE {return Stone(vec3f(1.982,.231,-4.813),vec3f(1.56,1.34,.72),-.283,k);}
     if id>=181u {return Stone(vec3f(0),vec3f(2.36,1.82,3.86),0.,k);}
     if id<10u {
         let centres=array<vec3f,8>(
             vec3f(-2.121,.29,.193),vec3f(-1.586,.088,-.512),
             vec3f(-2.012,.613,-2.811),vec3f(2.775,.364,-1.964),
-            vec3f(.532,.137,-4.49),vec3f(2.871,.328,-4.18),
+            vec3f(.797,.164,-4.403),vec3f(3.208,.319,-4.739),
             vec3f(-2.191,1.54,-1.173),vec3f(-1.097,.224,2.357));
         let sizes=array<vec3f,8>(
             vec3f(.717,.812,.873),vec3f(.46,.421,.689),
@@ -56,17 +58,17 @@ fn valley_stone(id:u32)->Stone {
         let centres=array<vec3f,8>(
             vec3f(-2.48,2.69,-3.87),vec3f(-2.89,2.93,-.26),
             vec3f(-2.842,1.55,-7.05),vec3f(-3.291,4.53,-10.58),
-            vec3f(1.638,1.741,-8.29),vec3f(2.676,3.74,-5.671),
+            vec3f(1.031,1.694,-8.916),vec3f(3.129,3.879,-5.564),
             vec3f(4.306,2.89,-2.92),vec3f(2.39,6.3,-8.9));
         let sizes=array<vec3f,8>(
             vec3f(.892,1.273,1.436),vec3f(1.137,1.651,1.32),
             vec3f(.867,1.864,1.592),vec3f(1.164,2.576,1.59),
-            vec3f(.984,2.37,1.283),vec3f(1.526,1.678,1.307),
+            vec3f(.612,1.91,1.283),vec3f(1.259,1.629,1.472),
             vec3f(1.521,1.901,1.236),vec3f(1.886,2.687,2.184));
         return Stone(centres[id-173u],sizes[id-173u],.91*(rand(k)-.6),k);
     }
     let small=id>=42u;
-    let z=mix(-4.43,.947,rand(k+52u));
+    let z=mix(-4.395,-.38,rand(k+52u));
     let line=bar_line(z);
     let drift=.31*cos(4.75*z+1.4)+.26*rand(k+159u)-.046;
     let gravel_bar=select(.0,.551,small && id%3u==0u);
