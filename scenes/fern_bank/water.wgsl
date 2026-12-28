@@ -62,6 +62,12 @@ fn background(p:vec3f,d:vec3f)->vec3f {
     let canopy=outside(p,d);
     let l=max(0.,dot(d,sunlight()));
     let sky=mix(vec3f(.54,.64,.636),vec3f(1.4,1.81,2.12),smoothstep(-.08,.34,d.y));
+    if wilderness() {
+        let warmth=.27*pow(l,4.)+2.741*pow(l,26.);
+        let zenith=vec3f(.389,.868,1.524);
+        let clear=mix(vec3f(.967,1.318,1.691),zenith,smoothstep(.18,.873,d.y));
+        return clear*Controls[5].z+canopy*.44+key_rgb()*warmth;
+    }
     return sky*(.74*Controls[5].z)+canopy*.81+key_rgb()*(.26*pow(l,12.)+2.*pow(l,211.));
 }
 
@@ -116,7 +122,11 @@ fn interface_range(e:vec3f,d:vec3f)->f32 {
     return dist;
 }
 fn mirror_radiance(p:vec3f,d:vec3f,t:f32)->vec3f {
-    if wilderness() {return river_mirror(p,d,t);}
+    if wilderness() {
+        let pixel=2.*t*extent().x/f32(frame.size.x);
+        let leg=return_through_wave(p,d,pixel,1.);
+        return river_mirror(leg.p,leg.d,t+leg.span);
+    }
     // Project the actual reflected direction through the virtual camera.
     let point_on_ray=p+d*min(4.,.72+.61*t);
     let reflected=vec3f(point_on_ray.x,2.*level()-point_on_ray.y,point_on_ray.z);
@@ -182,7 +192,7 @@ fn water_color(p:vec3f,d:vec3f,t:f32,base:vec4f)->vec3f {
     if wilderness() {
         let light=outside(p,UP)*.21+key_rgb()*sun*.184;
         let shoal=1.-smoothstep(.10,1.739,bar_line(p.z)-p.x);
-        let tint=mix(vec3f(.019,.119,.032),vec3f(.113,.114,.027),shoal);
+        let tint=mix(vec3f(.037,.129,.045),vec3f(.196,.149,.023),shoal);
         // Incoming light attenuates with depth. Outgoing light attenuates
         // over the whole ray. Integrate the product before crossing the
         // interface, where radiance / n² is invariant.

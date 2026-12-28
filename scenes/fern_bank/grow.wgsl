@@ -219,6 +219,12 @@ fn limb(id:u32)->Branch {
     let station=f32(id%7u)+rand(k);
     let t=select(station*.095+.246,station*.081+.398,wilderness());
     let root=branch_at(tree,t);
+    if wilderness() && id==14u {
+        return Branch(root,vec3f(-2.22,-.23,.739),vec3f(-.73,-1.941,-.426),.046);
+    }
+    if wilderness() && id==22u {
+        return Branch(root,vec3f(.791,1.074,1.377),vec3f(.43,-.17,.891),.052);
+    }
     let yaw=f32(id)*2.39996323+rand(k+9u)*.6;
     let horizontal_axis=polar(yaw)*(.72+rand(k+4u)*.91);
     let rise=.166+.682*rand(k+15u);
@@ -307,16 +313,19 @@ fn leaf_vertex(i:u32)->BankVertex {
     let bank=(rand(w+2u)-.5)*1.53;
     let x=across*cos(bank)+mid*sin(bank);
     let up=cross(tip,x);
-    let length_m=select((.096+.121*rand(w+8u))*select(1.,1.027,wilderness()),r.pos.w*(.199+.211*rand(w+8u)),micro);
+    let overhead=wilderness() && (id-80u)/7u==14u;
+    let length_m=select((.096+.121*rand(w+8u))*select(1.,select(1.081,2.371,overhead),wilderness()),
+                        r.pos.w*(.199+.211*rand(w+8u)),micro);
     let ij=i%72u/6u;
     let uv=(vec2f(f32(ij%2u),f32(ij/2u))+quad(i))/vec2f(2,6);
     let t=uv.y;
     let u=uv.x*2.-1.;
-    let ratio=select(.218+.16*rand(w+7u),.524,micro);
+    let ratio=select(.218+.16*rand(w+7u),.524,micro)*select(1.,.751,overhead);
     let width=length_m*ratio*pow(max(0.,4.*t*(1.-t)),.73)*(.81+.22*sign*(t-.5));
     let curl=.71+rand(w+6u)*.58;
+    let droop=select(.0,.267*length_m*t*t,overhead);
     let gust=.064*sin(clock_s()*1.9+r.pos.z+1.2*r.pos.x+rand(w)*2.);
-    let p=root+length_m*(t*tip+(curl*t*(1.-t)*.44+gust*t*t)*up)+width*(x*u-up*abs(u)*.29);
+    let p=root+length_m*(t*tip+(curl*t*(1.-t)*.44+gust*t*t)*up)+width*(x*u-up*abs(u)*.29)-UP*droop;
     let n=normalize(up+u*x*.39-tip*(curl*(1.-2.*t)*.44+2.*gust*t));
     return point(p,n,uv,plant_code(select(4u,5u,flower),rand(w+5u),rand(k+10u)));
 }

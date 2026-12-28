@@ -387,6 +387,29 @@ fn leaf(uv:vec2f,n:vec3f,code:u32,f:Patch,underside:bool)->Tissue {
     let leaf_rgb=mix(sap,vec3f(.218,.266,.094),.56*vein)*(.81+.32*uv.y);
     let petal=mix(vec3f(.634,.085,.106),vec3f(.907,.442,.422),uv.y+.08*vein);
     let flux=select(mix(vec3f(.067,.146,.028),vec3f(.194,.336,.021),young),vec3f(.283,.092,.077),kind==5u);
+    if wilderness() && kind==4u {
+        let q=(uv-.5)*vec2f(.482,1.);
+        let du=f.du*vec2f(.482,1.);
+        let radius=max(du.x,du.y);
+        let a=cu_field(q,7.8,radius,code+432u);
+        let b=cu_field(q,38.,radius,code+527u);
+        let c=cu_areoles(q,du,vec3f(a.x*.138,a.yz*1.0764),code+6u);
+        let marks=.529*a.x+.382*b.x+.238*c.x;
+        let tip=uv.y+h*.411;
+        let mottled=age+.284*marks+.157*tip;
+        let rich=smoothstep(.475,.991,mottled);
+        let rust=smoothstep(1.3,1.465,mottled);
+        let shade=mix(vec3f(.547,.723,.431),vec3f(1.241,1.053,.594),rich);
+        let lit=mix(shade,vec3f(.847,.357,.183),rust);
+        let pigment=leaf_rgb*lit*max(.397,1.+.7*marks);
+        let edge=us_stripe(h-.914,.019,du.x*4.14);
+        let vein_rgb=mix(pigment,vec3f(.23,.244,.036),.23*edge);
+        let slope=Controls[7].z*(.125*a.yz+.086*b.yz+.204*c.yz);
+        let bent=safe_unit(n-f.across*slope.x-f.along*slope.y);
+        let amber=mix(vec3f(.63,.83,.39),vec3f(1.281,.946,.42),rich);
+        let transmission=flux*(1.-.716*vein)*amber*max(.361,1.+.581*marks);
+        return Tissue(vein_rgb,bent,transmission,.498-.096*rich,1.,0.,vein,bent,.42,1.);
+    }
     return Tissue(select(leaf_rgb,petal,kind==5u),n,flux*(1.-.53*vein),.45,1.,0.,vein,n,.45,1.);
 }
 fn tissue(v:Hit,n:vec3f,f:Patch,view:vec3f)->Tissue {
@@ -560,12 +583,15 @@ fn illuminate(p:vec3f,n:vec3f,m:Tissue,v:vec3f,f:Patch,tag:u32,quality:u32)->Ill
     let energy=1.-mix(f0,mix(.022,sheen,.72),m.film);
     let direct=beam*sun*(key*energy+finish*smoothstep(-.05,.115,dot(n,d)));
     var indirect=m.cavity*(diffuse+through)*energy+ambient_spec;
-    if wilderness() && p.y<level() && thin && sample_mode()!=CLAY {
-        let h=level()-p.y;
+    // Keep the probe gather coherent across a leaf straddling the surface.
+    // Diverging here on interpolated height lost positions and flat tags
+    // on the dry side in Metal. The submerged weight vanishes in air.
+    if wilderness() && thin && sample_mode()!=CLAY {
+        let h=max(0.,level()-p.y);
         let li=below_plane(p,h,d);
         let mat=window_fill(li,m.normal)*m.body+window_fill(li,-m.normal)*m.transmission;
         indirect=mix(indirect,m.cavity*mat*energy+ambient_spec,smoothstep(.002,.062,h)*.846);
-        if tag/BLADE==25u {
+        if tag/BLADE==25u && h>0. {
             // The silver platelets form a broad lobe. Dark pigment
             // attenuates the glint on the lateral stripe and dorsal bars.
             let x=reflect(-v,m.normal);

@@ -255,8 +255,12 @@ fn crown_leaf(i:u32)->BankVertex {
     let roll=.783*(rand(k+71u)-.5);
     let across=right*cos(roll)+cross(along,right)*sin(roll);
     let n=cross(along,across);
-    let outer=smoothstep(3.14,4.631,root.y)*smoothstep(2.13,6.18,-root.z);
-    let span=(.137+.231*rand(k+15u))*(.8+.16*f32(tier))*(1.+.542*outer);
+    let overhead=branch_id/7u==14u;
+    let high=smoothstep(3.14,4.631,root.y);
+    let outer=high*smoothstep(2.13,6.18,-root.z);
+    let growth=high*(.66+.34*rand(parent+9u))*(1.-smoothstep(1.89,3.117,-root.z));
+    let span=(.137+.231*rand(k+15u))*(.8+.16*f32(tier))*
+        (1.+.542*outer+.531*growth+.761*f32(overhead));
     let j=i%54u;
     if j<18u {
         let q=quad(j);
@@ -268,7 +272,7 @@ fn crown_leaf(i:u32)->BankVertex {
     let uv=(vec2f(f32(cell%2u),f32(cell/2u))+quad(i))/vec2f(2.,3.);
     let u=2.*uv.x-1.;
     let t=uv.y;
-    let s=.308+.094*rand(k+31u);
+    let s=.326+.124*rand(k+31u);
     let w=s*t*(1.-t);
     let breeze=.18*sin(1.82*clock_s()+.38*r.pos.y+root.x+1.72*root.z);
     let pos=root+span*((.51+.49*t)*along+w*across*u+n*(.37*t*(1.-t)+breeze*t*t-w*abs(u)*.4));

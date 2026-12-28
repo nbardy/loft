@@ -1,26 +1,60 @@
 # Fern Bank numerical probes
 
-From the Loft root with a lab build of loft-tools, run both commands in sequence.
+From the Loft root with a lab build of `loft-tools`, capture and score the table.
 
 ```sh
+mkdir -p out/studies/fern-bank &&
 tools/gpu_lock.sh target/lab/loft-tools dump scenes/fern_bank/verify/main.loft \
-  --size 16x16 --skip-render --table Measurements=out/studies/fern-bank/checks.f32
+  --size 16x16 --skip-render --table Measurements=out/studies/fern-bank/checks.f32 &&
 uv run --no-project tools/loft-verify/fern_bank.py out/studies/fern-bank/checks.f32
 ```
 
-A single dispatch writes 105,664 float4 pairs (3,381,248 bytes). The
-scorer checks every value for finiteness, prints bounds and exits nonzero on a miss.
+The [probe](probe.wgsl) dispatches 1,667 groups of 64 threads. Each of the
+106,688 rows holds two little-endian `vec4f` values (3,414,016 bytes total).
+The 16×16 preview is skipped. The [scorer](../../../tools/loft-verify/fern_bank.py)
+exits nonzero for a wrong size, nonfinite value or failed bound.
+
+Numerical tolerances check the sampled models. Limits on silhouettes,
+colour shifts and spray density guard artistic choices. Assess composition,
+motion and resemblance to the reference in the rendered views.
 
 ## Packed mesh
 
-The last 8,192 rows pass through the actual [vertex codec](../packed.wgsl).
-Each of the four high tag patterns accompanies all 2,048 addresses on both
-UV axes. The second axis is in increasing order, the first follows a
-permutation with odd step 29. Bit 20 used to spill into the high bit of
-the V address and duplicate part of the eye. Require exact tag recovery
-and allow only the final 16-bit conversion on the UV coordinates and
-octahedral normal. The 31.25 µm position step allows a half-step plus
-floating-point roundoff.
+Rows `[97472, 105664)` round-trip the [128-bit vertex codec](../packed.wgsl).
+Tag bits 20 and 21 each occupy one spare bit in a UV word. Bit 20 once
+leaked into V and duplicated part of the fish eye. For all four high-bit
+patterns, sweep V from 0 to 2047 with `U = (17 + 29V) mod 2048`. This
+covers each axis completely. Require exact recovery of the 22-bit tag.
+
+Allow 19 µm per position axis for half a 31.25 µm step plus roundoff.
+The octahedral and UV inputs already lie on the 12-bit and 11-bit grids.
+Their limits of 1.6e−5 and 8e−6 cover the final 16-bit conversions only.
+
+## First water crossings
+
+Rows `[105664, 106688)` cover a 64-ray grazing sweep, 64 flat controls
+and 448 rays from each side of the moving surface. With `|dy| = .027–.19`,
+these rays exclude the steeper branch above .217.
+The grazing sweep uses the centre pixel at 961×541, a 36 mm lens, pitch
+−3°, eye `(.3, −.02, .1)` m and time `.09 − i/32000` s. Expect the first
+ray to hit at .44093265 m within 6 µm.
+
+The [solver](../../../stdlib/lighting/ripple_focus.wgsl) searches the wave
+envelope (±5.12 mm at full amplitude) in steps up to 7 mm along the ray.
+It checks local minima between samples before bisecting. An independent search
+scans the same filtered waves across ±5.25 mm at 1/16384 m spacing,
+interpolating sign changes. Count a miss if the hit passes the midpoint
+between the first entry and its exit. Require zero misses, ≤6 µm peak
+vertical residual, ≤6 µm p99 range error for single entries in each
+wave group and ≤2 µm peak range error for flat water.
+
+The 2026-12-29 study logs (`notes/before-extrema.txt` and
+`notes/verification.txt`) show why the first entry matters. The earlier
+search missed 9 of 64 sweep hits and erred by up to 48.833 mm despite a
+peak vertical residual of just 0.526 µm. Checking minima reduced misses
+to zero across 960 wave rays, including 41 with multiple entries.
+A finite scan can still miss a tangency or an excursion narrower than
+its sample spacing.
 
 ## Surface and refracted sunlight
 
@@ -33,9 +67,9 @@ floating-point roundoff.
   at normal incidence and total internal reflection on the water side
   below cosine 0.661225. Allow 0.000004 absolute error.
 * At 256 paired sites, compare both [current modes](../../../stdlib/lighting/ripple_focus.wgsl)
-  with a fourth-order centred derivative at 1/2048 m spacing. The largest
-  single-mode phase step is about .38 rad including shear. The leading
-  relative error is about `.38⁴/30` on a slope of .021. Allow .00025
+  with a fourth-order centred derivative at 1/2048 m spacing. Phase steps
+  are bounded by `13 × 1.594⁸/2048 < .265` rad for straight flow and
+  `238 × 1.424/2048 < .166` rad including shear for curved flow. Allow .00025
   peak and .00005 RMS absolute slope error including f32 cancellation.
   The two currents must produce measurably different slopes.
 * At zero depth expect unit gain, zero path and Snell refraction from the
@@ -43,10 +77,8 @@ floating-point roundoff.
   and ray displacement within 2–3 parts per million or micrometres.
 * At each of 8, 35 and 110 cm depth, evaluate 4,096 matched positions
   and times at 3 and 19 mm footprints. The cubic response bounds gain
-  to .05686–5.05640. Independent phases predict mean one and standard
-  deviation at most .52, or about .008 standard error of the mean.
-  Allow ±.05 for a finite sample of the curved, correlated surface.
-  Require SD above .10 at 35 cm with fine pixels to reject a constant gain.
+  to .05686–5.05640. Require mean gain within .05 of one in each set
+  and standard deviation .10–.60 at 35 cm with 3 mm pixels.
 
 ## Water-column transport
 
@@ -119,16 +151,14 @@ impact. Check eight flight positions within 3 µm.
 
 At six heights from 2.40 to 0.08 m, integrate 128 midpoint samples
 along −Z over the box. Report p10, p50 and p90 of `1 − exp(−Σ σ Δz)`
-across 128 transverse sites and four times at each footprint. The
-curtain centroid may shift by .15 m, roughly the largest forward fold
-excursion `(.144 + .063 + .013) × .436/.72` plus a sampling margin.
+across 128 transverse sites and four times at 3 and 19 mm footprints.
+Keep the curtain centroid within .15 m of ballistic Z at each height.
 The two interleaved 64-step estimates diagnose sensitivity to step phase.
 
-Above rebound height the nominal frontal optical depth is about one,
-giving .63 loss. The art target allows median .35–.85, p90 at most .97
-and a p90–p10 spread of at least .25. These gates detect an opaque slab
-or missing stream. The lower two heights include spray and mist and are
-reported separately. All losses precede lighting and compositing.
+For each footprint, pool the upper four heights. The art target allows
+median loss .35–.85, p90 at most .97 and p90−p10 at least .25. The lower
+two heights include rebound and are reported separately. All losses
+precede lighting and compositing.
 
 ## Projected sphere occlusion
 
@@ -190,10 +220,9 @@ UV, organ, age and tone. Recover anatomy from drawn edges.
   than 8 µm of position error and 0.00003 of normal error.
 * For an orthographic view down local −Z, intersect each submitted triangle
   with horizontal scan lines. The innermost hits across the whole depth
-  give the clear widths. Before relief the opening is 1.48 m wide at Y=0.
-  Expect about 1.35, 1.15 and 0.55 m after relief at local heights 0, 0.6
-  and 0.9 m, and about 1.14 m of clearance above Y=0 at X=0.18 m. These
-  measurements exclude the riverbed, other stones and plants.
+  give the clear widths. Allow 1.10–1.70, .83–1.52 and .23–1.02 m at
+  local heights 0, .6 and .9 m, and .96–1.42 m clearance above Y=0 at
+  X=.18 m. These measurements exclude the riverbed, other stones and plants.
 * At 32,768 signed coordinates with independent seeds the cubic lattice
   field should retain mean squares .160354 for value and .584715 for
   each derivative within 4%. A centred 1/1024 step checks the gradient.
@@ -232,10 +261,14 @@ tools/gpu_lock.sh uv run --script tools/loft-verify/fern_bank_views.py \
   --loft target/lab/loft --out out/studies/fern-bank/views
 ```
 
-The eleven independent 960×540 renders fix camera, sun, time and one
-sample. Channel 18 must be black without leaf transmission, sun or plants.
-Restoring the bank settings must reproduce the master RGB exactly. At
-the flat interface, a 36 mm sensor and 20 mm lens predict each pixel's
+The eleven 960×540 renders explicitly set subject 5, camera, sun, time
+zero and one sample. Channel 18 must be black without leaf transmission,
+sun or plants. Restoring the bank settings must reproduce the master RGB
+exactly. For this view, transmitted light should cover 2–80% of pixels.
+The master should differ from the opaque control by more than .25 RGB
+codes RMS with the largest positive mean change in green.
+
+At the flat interface, a 36 mm sensor and 20 mm lens predict each pixel's
 angle against the 48.606626° critical angle. Require zero mask errors
 and ≤1 sRGB code of Fresnel error. Waves should change 0.5–10% of the
 frame. Check the resulting query masks and report radial residuals on

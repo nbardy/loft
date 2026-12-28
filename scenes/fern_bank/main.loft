@@ -5,7 +5,7 @@ use wgsl "transport.wgsl" as radiance
 use wgsl "surface.wgsl" as face
 use wgsl "water.wgsl" as creek
 
-param subject: f = 0 in 0..5
+param subject: f = 5 in 0..5
 # 0 rounded, 1 cleaved, 2 undercut, 3 fractured
 param form: f = 3 in 0..3
 # 0 clean, 1 dry, 2 damp, 3 with moss bed
@@ -16,16 +16,16 @@ param seed: f = 17 in 1..65535
 param water_y: f = 0 in -1..1
 param season_s: f = 0 in 0..300
 param fill: f = -1 in -1..1
-param width: f = 2.67 in 0.024..20
-param yaw: f = 20 in -170..170
-param pitch: f = 12 in -87..85
-param focal_mm: f = 47 in 18..175
-param aim_x: f = 0.08 in -5..5
-param aim_y: f = 0.53 in -2..10
-param aim_z: f = 0.02 in -12..5
+param width: f = 12.55271 in 0.024..20
+param yaw: f = 2.802 in -170..170
+param pitch: f = -2.671 in -87..85
+param focal_mm: f = 22.341 in 18..175
+param aim_x: f = 0.3546 in -5..5
+param aim_y: f = 1.87502 in -2..10
+param aim_z: f = -3.32123 in -12..5
 param stop: f = 0 in -4..4
-param sun_yaw: f = -68 in -180..180
-param sun_pitch: f = 41 in 4..86
+param sun_yaw: f = -56 in -180..180
+param sun_pitch: f = 72.84 in 4..86
 param sun_power: f = 1 in 0..3
 param directionality: f = 1 in 0..1
 # 0 beauty, 1 mask, 2 clay, 3 pigment, 4 shading normal, 5 roughness, 6 direct,
@@ -42,10 +42,10 @@ param leaf_light: f = 1 in 0..1
 param surface_waves: f = 1 in 0..1
 param shoal: f = 1 in 0..1
 param silt: f = 1 in 0..2
-param openings: f = 1 in 0..2
+param openings: f = 1.181 in 0..2
 param bounce: f = 1 in 0..1
-param sky: f = 1 in 0..2
-param air: f = 1 in 0..2
+param sky: f = 1.32 in 0..2
+param air: f = 1.332 in 0..2
 param relief: f = 1 in 0..1
 param aperture_mm: f = 0 in 0..40
 param cuticle: f = 1 in 0..1
@@ -76,6 +76,7 @@ target BarZ: depth32f 1024x1024
 target PassageZ: depth32f 1024x1024
 target ReflectedZ: depth32f 1024x1024
 target CrownZ: depth32f 1024x1024
+target GladeZ: depth32f 1024x1024
 target Underwater: rgba16f 1152x2304
 target WaterZ: depth32f 1536x3072
 target BottomZ: depth32f 1152x2304
@@ -98,7 +99,7 @@ schedule Main {
   table(Bounce,row: Angular,capacity: 38400)
   table(Probes,row: Angular,capacity: 38400)
   table(Sample,row: Quartet,capacity: 1)
-  table(Daylight,row: Quartet,capacity: 5)
+  table(Daylight,row: Quartet,capacity: 6)
   table(ColumnLight,row: Quartet,capacity: 2560000)
   pass settings reads [FrameUniform] writes [Controls,Sample] {
     dispatch("settings.wgsl","set_controls",1,specimen: specimen,habitat: habitat,
@@ -191,10 +192,13 @@ schedule Main {
   pass crown_light reads [FrameUniform,Controls,Mesh,Banks] writes [CrownZ] {
     draw(face::to_crown,face::depth_only,vertices: 12581376,cull: none)
   }
-  pass bed reads [FrameUniform,Controls,Mesh,Banks,Probes,Sites as Deposits,Daylight,WallZ,BarZ,PassageZ,ReflectedZ,CrownZ,SunDepth,LeafTint,SecondZ,WaterZ] writes [Underwater,BottomZ] {
+  pass glade_light reads [FrameUniform,Controls,Mesh,Banks] writes [GladeZ] {
+    draw(face::to_glade,face::depth_only,vertices: 12581376,cull: none)
+  }
+  pass bed reads [FrameUniform,Controls,Mesh,Banks,Probes,Sites as Deposits,Daylight,WallZ,BarZ,PassageZ,ReflectedZ,CrownZ,GladeZ,SunDepth,LeafTint,SecondZ,WaterZ] writes [Underwater,BottomZ] {
     draw(face::bed_vertex,face::bed_pixel,vertices: 12581376,cull: none)
   }
-  pass mirror reads [FrameUniform,Controls,Mesh,Banks,Probes,Sites as Deposits,Daylight,WallZ,BarZ,PassageZ,ReflectedZ,CrownZ,SunDepth,LeafTint,SecondZ,WaterZ] writes [Reflection,RearZ] {
+  pass mirror reads [FrameUniform,Controls,Mesh,Banks,Probes,Sites as Deposits,Daylight,WallZ,BarZ,PassageZ,ReflectedZ,CrownZ,GladeZ,SunDepth,LeafTint,SecondZ,WaterZ] writes [Reflection,RearZ] {
     draw(face::mirror_vertex,face::mirror_pixel,vertices: 12581376,cull: none)
   }
   pass black reads [FrameUniform] writes [Previous] {
@@ -204,7 +208,7 @@ schedule Main {
   pass open_sample reads [FrameUniform] writes [Sample as Counter] {
     dispatch(creek::open_sample,1)
   }
-  pass photograph reads [FrameUniform,Controls,Mesh,Banks,Probes,Sites as Deposits,Daylight,WallZ,BarZ,PassageZ,ReflectedZ,CrownZ,Sample,SunDepth,LeafTint,SecondZ,WaterZ] writes [Plate,Surface,NearZ] {
+  pass photograph reads [FrameUniform,Controls,Mesh,Banks,Probes,Sites as Deposits,Daylight,WallZ,BarZ,PassageZ,ReflectedZ,CrownZ,GladeZ,Sample,SunDepth,LeafTint,SecondZ,WaterZ] writes [Plate,Surface,NearZ] {
     draw(face::eye_vertex,face::shade,vertices: 12581376,cull: none)
   }
   pass interface_pass reads [FrameUniform,Controls,Sample,ColumnLight,Plate,Surface,NearZ,Reflection,RearZ,SunDepth,Underwater,LeafTint,SecondZ] writes [Image] {

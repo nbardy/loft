@@ -6,7 +6,7 @@ fn spray_sources(p:vec3f,d:vec3f)->vec3f {
     let sun=depth_test(on_shadow_map(p));
     // An aerated sheet is lit on both sides. Multiple scattering within
     // the foam sends a share of the overhead sky towards the observer.
-    let diffuse=outside(p,UP)*vec3f(.695,.772,.916);
+    let diffuse=outside(p,UP)*vec3f(1.063,1.146,1.231);
     let forward=.382+.89*pow(facing,6.);
     return diffuse+key_rgb()*sun*forward;
 }
@@ -80,12 +80,21 @@ fn river_mirror(p:vec3f,d:vec3f,t:f32)->vec3f {
     var path=length_m;
     // Reflection depth resolves parallax across a rippled interface.
     // Discontinuities use the last valid projected distance.
-    for(var i=0u;i<4u;i++){
+    for(var i=0u;i<7u;i++){
         if any(abs(uv-.5)>vec2f(.5)) {break;}
         let z=textureLoad(RearZ,uv_pixel(uv),0);
-        if z>=1. {if error>=10000. {path=29.;} break;}
         let dist=(.006/(1.0001-z)-first)/speed;
-        if dist<.002 {break;}
+        if z>=1. || dist<.002 {
+            if error<10000. {break;}
+            path=29.;
+            // A far trial can project underneath the bank at grazing
+            // incidence. Halve the trial to recover the near shoreline.
+            if d.y>.329 {break;}
+            length_m*=.5;
+            uv=reflected_uv(p+d*length_m+.008*UP);
+            best=uv;
+            continue;
+        }
         let delta=abs(length_m-dist)/(dist+t);
         if delta<error {best=uv;path=dist;error=delta;}
         if delta<.002 {break;}
@@ -107,7 +116,15 @@ fn river_mirror(p:vec3f,d:vec3f,t:f32)->vec3f {
     let edge=max(abs(uv.x-.5),abs(uv.y-.5));
     let blend=smoothstep(.472,.5,edge);
     if sample_mode()==17u {return vec3f(f32(missed),mix(lost/7.,1.,blend),1.);}
-    let surface=mix(image/7.,fallback,blend);
+    // At the horizon, an empty pixel is often just a filter tap
+    // over the waterline. Renormalize the taps that still see the bank.
+    let horizon=1.-smoothstep(.033,.264,d.y);
+    var reflected=image/7.;
+    if lost<7. {
+        let found=(image-lost*fallback)/(7.-lost);
+        reflected=max(vec3f(0.),mix(reflected,found,horizon));
+    }
+    let surface=mix(reflected,fallback,blend);
     let pixel=(t+length_m)*extent().x*2./dims.x;
     return stream_in_air(surface,p,d,length_m,.047,pixel);
 }
@@ -133,14 +150,14 @@ fn moist_air(rgb:vec3f,e:vec3f,d:vec3f,t:f32)->vec3f {
         let upper=smoothstep(1.758,4.93,p.y)*smoothstep(2.93,8.13,-p.z);
         let plume=exp(-.157*(p.x-LIP.x)*(p.x-LIP.x));
         let cloud=upper*plume;
-        let sigma=density*(humid+.028*spray+.011*gorge+.028*cloud);
+        let sigma=density*(humid+.031*spray+.008*gorge+.041*cloud);
         let q=on_shadow_map(p);
         let visibility=.5*(beam_transmission(q+vec3f(.00063,-.00034,.0))+beam_transmission(q-vec3f(.00063,-.00034,.0)));
         // The upper gorge sees reflected foliage as well as sky. The
         // low cloud above the impact pool still sees the pale spray.
         let crown=vec3f(.347,.712,.141);
         let sky=outside(p,UP)*(.118+.041*spray)+crown*cloud*Controls[5].z*.312;
-        let source=sky+(.346+.173*cloud)*key_rgb()*phase*visibility;
+        let source=sky+(.346+.323*cloud)*key_rgb()*phase*visibility;
         let a=1.-exp(-sigma*dt);
         add+=tr*a*source;
         tr*=1.-a;

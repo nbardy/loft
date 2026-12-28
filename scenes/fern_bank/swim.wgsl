@@ -113,12 +113,12 @@ fn column_image(rgb:vec3f,e:vec3f,d:vec3f,t:f32,h:f32)->vec3f {
 }
 
 // A grazing reflection off one slope can aim at the next crest.
-// Resolve one more contact before looking into the lower hemisphere.
+// Resolve one more contact before looking into either hemisphere.
 // The extra segment is all inside the thin wave layer, where the
 // homogeneous column formula can use its endpoint as zero depth.
 struct WetLeg { p:vec3f, d:vec3f, span:f32 }
-fn return_through_wave(p:vec3f,r:vec3f,pixel:f32)->WetLeg {
-    if r.y<=0. {return WetLeg(p,r,0.);}
+fn return_through_wave(p:vec3f,r:vec3f,pixel:f32,side:f32)->WetLeg {
+    if side*r.y>=0. {return WetLeg(p,r,0.);}
     let footprint=surface_pixel(r,pixel);
     var lo=0.;
     var hi=0.;
@@ -126,7 +126,7 @@ fn return_through_wave(p:vec3f,r:vec3f,pixel:f32)->WetLeg {
         let t=.006*f32(i);
         let q=p+r*t;
         let w=Controls[8].y*ripple_footprint(q.xz,footprint,clock_s());
-        if q.y>=level()+w.x {hi=t;break;}
+        if (q.y-level()-w.x)*side<=0. {hi=t;break;}
         lo=t;
     }
     if hi>0. {
@@ -134,12 +134,12 @@ fn return_through_wave(p:vec3f,r:vec3f,pixel:f32)->WetLeg {
             let t=.5*(lo+hi);
             let q=p+r*t;
             let w=Controls[8].y*ripple_footprint(q.xz,footprint,clock_s());
-            if q.y>=level()+w.x {hi=t;} else {lo=t;}
+            if (q.y-level()-w.x)*side<=0. {hi=t;} else {lo=t;}
         }
         let q=p+r*hi;
         let w=Controls[8].y*ripple_footprint(q.xz,footprint,clock_s());
         let d=reflect(r,normalize(horizontal(w.yz,-1.)));
-        if d.y<0. {return WetLeg(q,d,hi);}
+        if side*d.y>0. {return WetLeg(q,d,hi);}
     }
     // Beyond two crests, use the mean plane for the remaining path.
     return WetLeg(p,r*vec3f(1,-1,1),0.);
@@ -155,7 +155,7 @@ fn inside_surface(p:vec3f,d:vec3f,t:f32)->vec3f {
     if sample_mode()==19u {return vec3f(f32(tir),fresnel,1.);}
     if sample_mode()==14u {return vec3f(min(1.,t*.4),fresnel,depth_test(on_shadow_map(p)));}
     let bounced=reflect(d,normal);
-    let leg=return_through_wave(p,bounced,pixel);
+    let leg=return_through_wave(p,bounced,pixel,-1.);
     let rear=hemisphere(leg.p,leg.d,false);
     if sample_mode()==17u {return vec3f(min(1.,rear.residual),f32(rear.clear),1.);}
     var reflected=column_image(rear.value,leg.p,leg.d,rear.length_m,0.);

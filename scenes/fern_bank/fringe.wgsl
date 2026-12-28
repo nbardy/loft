@@ -12,7 +12,7 @@ fn bamboo(i:u32)->BankVertex {
     let k=tuft_key(153892u+j);
     let stand=j/5u;
     let origins=array<vec2f,4>(vec2f(3.628,-1.124),vec2f(3.957,-.631),
-        vec2f(2.78,-6.34),vec2f(3.293,-3.551));
+        vec2f(3.283,-6.47),vec2f(3.293,-3.551));
     let off=polar(2.39996323*f32(j)+.36*rand(k))*sqrt(.005+.046*rand(k+3u));
     let xz=origins[stand]+off;
     let base=horizontal(xz,on_bar(xz)-.061);

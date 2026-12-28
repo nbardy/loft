@@ -78,7 +78,7 @@ fn palms(i:u32)->BankVertex {
     if Controls[0].w<2.5 {return gone();}
     let index=i/48384u;
     let xz=array<vec2f,6>(vec2f(3.946,-1.592),vec2f(3.686,-1.897),vec2f(3.832,-3.154),
-        vec2f(-2.263,-2.193),vec2f(2.153,-6.846),vec2f(-2.841,-7.18));
+        vec2f(-2.263,-2.193),vec2f(2.987,-6.243),vec2f(-2.841,-7.18));
     let h=array<f32,6>(2.257,3.243,3.905,3.077,4.647,4.738);
     let drift=array<vec2f,6>(vec2f(-1.012,.821),vec2f(-.716,-.545),vec2f(-.964,-.756),
         vec2f(.113,.497),vec2f(-.13,.73),vec2f(.003,-.581));
@@ -102,6 +102,11 @@ fn riparian_tree(id:u32,k:u32,side:f32)->Branch {
     let start=vec2f(x,z)+select(vec2f(0.),vec2f(.498,-.297),id==2u);
     let y=clamp(shore(start)-.42,-.73,.31);
     let tilt=vec2f(-side*(.339+1.246*reach),1.69*(rand(k+608u)-.5));
+    if id==3u {
+        // Leaves of the near tree cross the opening above the pool.
+        return Branch(vec3f(-2.486,.413,-.926),vec3f(2.569,5.713,-.729),
+            vec3f(-2.231,1.268,-.923),.155);
+    }
     if id==7u {
         return Branch(vec3f(-2.037,1.492,-3.478),vec3f(3.257,4.362,-1.776),
             vec3f(-1.734,1.336,-1.917),.207);
@@ -111,9 +116,17 @@ fn riparian_tree(id:u32,k:u32,side:f32)->Branch {
         return Branch(vec3f(-2.283,1.493,-9.98),vec3f(1.597,4.315,-.846),
             vec3f(-1.051,.298,-1.322),.094);
     }
+    if id==6u {
+        return Branch(vec3f(3.081,-.13,-3.622),vec3f(-1.739,7.586,.536),
+            vec3f(.778,.841,1.126),.149);
+    }
     if id==10u {
-        return Branch(vec3f(2.064,.751,-7.42),vec3f(-1.677,4.449,1.111),
-            vec3f(.864,-1.494,1.091),.181);
+        // Seat this trunk below the bar. Preserve its upper limbs by
+        // making the correction vanish at half height and at the tip.
+        let foot=vec2f(2.461,-7.414);
+        let delta=horizontal(foot,on_bar(foot)-.218)-vec3f(2.064,.751,-7.42);
+        return Branch(vec3f(2.064,.751,-7.42)+delta,vec3f(-1.677,4.449,1.111)-delta,
+            vec3f(.864,-1.494,1.091)-2.*delta,.181);
     }
     let height=4.816+3.952*rand(k+7u)-y;
     return Branch(horizontal(start,y),horizontal(tilt,height),
