@@ -210,3 +210,22 @@ UV, organ, age and tone. Recover anatomy from drawn edges.
   of 0–56 mm. Above 46 mm both relief and gradient should vanish. At 80 wet
   and dry sites, check the film normal, roughness and slope left after
   subtracting the fraction of rock slope followed by the film.
+
+## Lossless view checks
+
+Use the prebuilt render CLI under one GPU lock. Omit `--loft target/lab/loft`
+to rescore the saved `filter/` and `shafts/` PNGs without using the GPU.
+
+```sh
+tools/gpu_lock.sh uv run --script tools/loft-verify/fern_bank_views.py \
+  --loft target/lab/loft --out out/studies/fern-bank/views
+```
+
+The eleven independent 960×540 renders fix camera, sun, time and one
+sample. Channel 18 must be black without leaf transmission, sun or plants.
+Restoring the bank settings must reproduce the master RGB exactly. At
+the flat interface, a 36 mm sensor and 20 mm lens predict each pixel's
+angle against the 48.606626° critical angle. Require zero mask errors
+and ≤1 sRGB code of Fresnel error. Waves should change 0.5–10% of the
+frame. Check the resulting query masks and report radial residuals on
+geometry separately for reflected and transmitted rays.
