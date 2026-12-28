@@ -63,25 +63,52 @@ fn pl_release(x: f32, birth: f32, fp: f32) -> vec3f {
     return pl_eddy(vec2f(5.61*x+.72,3.13*birth+.86*x+.31),5.67*fp);
 }
 
-// Isolated packets in release space. The compact profile (1 - r²)³ has
-// axis variance R²/10. Match that to a filtered pixel and preserve its
-// area. The four neighbours suffice since .327 + sqrt(.425²+5*.52²/6) < 1.
-fn pl_beads(q: vec2f, span: vec2f) -> f32 {
-    let largest = max(span.x,span.y);
-    let mean = .08445; // pi/4 E[R²] for R uniformly distributed in [.22,.425]
-    if largest>=.81 {return mean;}
+// Four births bracketing a sample in (launch site, release time).
+// The compact profile (1 - r²)³ has axis variance R²/10. Match that
+// to a filtered pixel and preserve area. No other birth can contribute
+// since .327 + sqrt(.425² + 5*.52²/6) < 1.
+struct pl_Packets {
+    offset: vec4f,
+    velocity: vec4f,
+    weight: vec4f,
+}
+fn pl_packets(q: vec2f, span: vec2f) -> pl_Packets {
     let k = pl_sites(q);
     let f = fract(q);
-    let x = vec4f(f.x)-vec4f(0,1,0,1)-.654*(vec4f(k&vec4u(1023u))/1023.-.5);
-    let y = vec4f(f.y)-vec4f(0,0,1,1)-.654*(vec4f((k>>vec4u(10u))&vec4u(1023u))/1023.-.5);
-    let r = .22+.205*vec4f(k>>vec4u(22u))/1023.;
+    let x = vec4f(f.x)-vec4f(0,1,0,1)-.654*(vec4f(k&vec4u(255u))/255.-.5);
+    let y = vec4f(f.y)-vec4f(0,0,1,1)-.654*(vec4f((k>>vec4u(8u))&vec4u(255u))/255.-.5);
+    let z = (2./255.)*vec4f((k>>vec4u(16u))&vec4u(255u))-1.;
+    let r = .22+.205*vec4f(k>>vec4u(24u))/255.;
     let width = min(vec2f(.52),span);
     let variance = (5./6.)*width*width;
     let u = r*r+variance.x;
     let v = r*r+variance.y;
     let h = max(vec4f(0.),1.-x*x/u-y*y/v);
-    let weight = dot(h*h*h,r*r*inverseSqrt(u*v));
-    return mix(weight,mean,smoothstep(.41,.81,largest));
+    return pl_Packets(y,z,h*h*h*r*r*inverseSqrt(u*v));
+}
+fn pl_beads(q: vec2f, span: vec2f) -> f32 {
+    let largest = max(span.x,span.y);
+    if largest>=.81 {return .08445;}
+    let k = pl_packets(q,span);
+    return mix(dot(k.weight,vec4f(1.)),.08445,smoothstep(.41,.81,largest));
+}
+
+// Each birth has its own velocity in the third dimension. travel is
+// (v, Δv, a/2) scaled by the birth interval and its square. Evaluating
+// at the packet's actual age keeps its centre fixed across a ray march.
+// A broad depth envelope times a 2-D particle mask made long streaks.
+fn pl_drops(q: vec2f, span: vec2f, d: f32, spread: f32, sigma: f32,
+            travel: vec3f, fp: f32) -> f32 {
+    let largest = max(span.x,span.y);
+    // π/4 E[R²] = .08445. A uniform velocity contributes spread²/3.
+    let mean = .08445*pl_profile(d,sqrt(sigma*sigma+spread*spread/3.),fp);
+    if largest>=.81 {return mean;}
+    let k = pl_packets(q,span);
+    let motion = k.offset*(travel.x+travel.y*k.velocity+travel.z*k.offset);
+    let inv = inverseSqrt(sigma*sigma+fp*fp/12.);
+    let z = (d-spread*k.velocity-motion)*inv;
+    let density = .39894228*inv*dot(k.weight,exp(-.5*z*z));
+    return mix(density,mean,smoothstep(.41,.81,largest));
 }
 
 // Each fold can break into a necklace of thin, faster strands. Across
@@ -118,60 +145,71 @@ fn pl_curtain(f: pl_Flight, p: vec3f, time: f32, fp: f32) -> vec3f {
     let birth = time-flight;
     let dt = fp/max(start_speed,d0);
     let fold = pl_release(p.x,birth,fp);
-    let weave = pl_eddy(vec2f(8.72*p.x+.49*fold.y,16.5*birth-2.7*p.x+.47),max(9.1*fp,16.5*dt));
-    let knot = pl_eddy(vec2f(14.3*p.x+.19*weave.y,79.2*birth+3.72*p.x-.38*fold.x),
-                       max(15.1*fp,79.2*dt));
-    let fine = pl_eddy(vec2f(47.9*p.x+.28*weave.z,283.*birth+8.2*p.x+.48*knot.z),
-                       max(51.*fp,283.*dt));
+    let weave = pl_eddy(vec2f(8.72*p.x+.33*fold.y,10.1*birth-2.7*p.x+.47),max(9.1*fp,10.1*dt));
+    let knot = pl_eddy(vec2f(19.3*p.x+.19*weave.y,46.2*birth+3.72*p.x-.38*fold.x),
+                       max(20.1*fp,46.2*dt));
+    let fine = pl_eddy(vec2f(47.9*p.x+.28*weave.z,198.*birth+8.2*p.x+.48*knot.z),
+                       max(51.*fp,198.*dt));
 
-    // Two neighbouring groups have different transverse launch velocities.
-    // Their strands cross in projection but sit at different depths.
-    let x = p.x-(.011+.094*stage)*fold.z-.032*stage*weave.y-.012*knot.x;
-    let half_span = f.half_width*(1.-.16*stage+.084*stage*stage);
-    let edge = abs(x)-half_span;
-    let blur = .008+.54*fp;
-    let inside = 1.-smoothstep(-blur,blur,edge+.047*stage*knot.z+.014*fine.x);
-    let fringe = smoothstep(-.138,.024,edge);
-    let notch = 1.-smoothstep(.013,.067,abs(x-.34*f.half_width-.033*weave.z));
-    let pulse = .57*fold.x+.49*weave.x+.58*knot.y+.42*fine.y;
-    let torn = smoothstep(-.41,.267,.198+pulse-.63*notch-.65*fringe);
-    let supply = clamp(.951+.65*pulse-.49*notch,.092,1.71);
-    let gaps = .073+.927*mix(.56+.44*torn,torn,.56+.44*broken);
-    let front = pl_thread(x+.031*weave.x+.011*knot.z+.019,.143,.023-.009*broken,1.19*fp);
-    let rear_x = p.x+(.026+.069*stage)*fold.z-.029*weave.z+.008*fine.y;
-    let rear = pl_thread(rear_x-.017*knot.x-.035,.0783,.011-.004*broken,1.31*fp);
+    // Two teeth on the lip starve neighbouring folds. The thicker tongues
+    // contract in flight. Thin curtains on the far side overtake the gaps
+    // with a different transverse speed, so the split survives a side view.
+    let neck = 1.-.193*stage;
+    let x = (p.x-(.009+.056*stage)*fold.z-.019*stage*weave.y)/neck;
+    let edge = abs(x)-f.half_width;
+    let blur = .007+.61*fp/neck;
+    let inside = 1.-smoothstep(-blur,blur,edge+.023*stage*knot.z+.007*fine.x);
+    let fringe = smoothstep(-.091,.012,edge);
+    let notch = abs(x+.27*f.half_width+.013*weave.z);
+    let slit = abs(x-.53*f.half_width-.021*fold.x+.006*knot.x);
+    let feed = (.054+.946*smoothstep(.012,.051+blur,notch))
+             * (.152+.848*smoothstep(.006,.038+blur,slit));
+    let pulse = .61*fold.x+.52*weave.x+.39*knot.y+.24*fine.y;
+    let torn = smoothstep(-.52,.214,.14+.83*pulse-.42*fringe-.16*broken);
+    let supply = clamp(.986+.69*pulse-.29*fringe,.224,1.535);
+    let front = pl_thread(x+.022*fold.y+.014*weave.x+.005*knot.z-.018,
+                          .131,.019-.006*broken,1.12*fp/neck);
+    let rear_x = p.x+(.018+.059*stage)*fold.z-.019*weave.z+.004*fine.y;
+    let rear = pl_thread(rear_x-.007*knot.x-.029,.0783,.011-.003*broken,1.21*fp);
+    let behind = 1.-smoothstep(-.061,blur,abs(rear_x)-f.half_width*(.97-.118*stage));
 
-    // Discharge thins with speed. The water leaves nearly clear. Aeration
-    // builds during flight instead of a dense white plug at the sill.
+    // Depth falls as inverse speed. The aerated cross section grows with
+    // flight time. Keep a thin web between ridges and let holes go dark.
     let depth = .142*start_speed*inv_speed;
-    let tau = depth*(2.33+41.2*stage);
-    let dz = (.021+.123*stage)*fold.y+(.014+.049*stage)*weave.z+.013*knot.x;
-    let main_profile = pl_profile(d-dz,.026+.179*depth+.009*broken,fp);
-    let rear_profile = pl_profile(d-dz+(.055+.158*stage)*(.84+.41*fold.z),.024+.139*depth,fp);
-    let core = supply*(.113+.47*gaps)*(1.-.62*fringe);
-    let thick = front*(.17+1.12*gaps)*(.88+.46*knot.x);
-    let thin = rear*(.19+.67*smoothstep(-.42,.46,weave.z-.72*knot.y+.42*fine.x));
-    let sheet = tau*inside*((core+thick)*main_profile+thin*rear_profile);
+    let tau = depth*(1.79+45.3*stage);
+    let dz = (.017+.101*stage)*fold.y+(.009+.041*stage)*weave.z+.006*knot.x;
+    let back_z = -(.042+.091*stage)+.056*stage*fold.x-.026*weave.y;
+    let web = (.071+.419*torn)*supply;
+    let ridge = front*(.263+1.41*torn)*(.943+.36*knot.x);
+    let thin = rear*(.311+.861*smoothstep(-.42,.46,weave.z-.65*knot.y+.33*fine.x));
+    let sheet = tau*(inside*feed*(web+ridge)*pl_profile(d-dz,.019+.112*depth,fp)
+                    +behind*thin*pl_profile(d-back_z,.018+.081*depth,fp));
 
-    // Pulled-out edges carry isolated beads and bursts of smaller spray.
-    // Keep their individual release times, even on a view through the jet.
-    let radius = .014*sqrt(start_speed*inv_speed);
-    let thread = pl_profile(edge-.039*stage-.037*weave.x,radius,fp)*radius;
-    let streak = smoothstep(-.21,.44,knot.x+.59*weave.y+.63*fine.x);
-    let streamer = 3.04*thread*streak*pl_profile(d-.71*dz-.048*stage,.0235,fp);
-    let skirt = 1.-smoothstep(.008,.083+.172*broken,edge);
-    let beads = pl_beads(vec2f(63.7*p.x+.38*knot.x,316.*birth+6.1*p.x+.34*weave.x),
-                         vec2f(68.*fp,316.*dt));
-    let bursts = pl_beads(vec2f(12.6*p.x-.55*fold.z,66.*birth+2.9*p.x+.24*weave.z),
-                          vec2f(13.4*fp,66.*dt));
-    let tuft = smoothstep(-.23,.72,knot.z+.42*weave.y+.52*fine.x);
-    let particles = .038+.172*tuft+.96*beads+1.08*bursts;
-    let spray = (.226+.74*broken)*skirt*particles
-              * pl_profile(d-.63*dz-.04*stage,.062+.093*stage,fp);
-    let tail = .048*stage*skirt*(.71+.54*weave.x)*pl_profile(d,.147+.082*stage,fp);
+    // Breakaway parcels fan outward. A fixed site and birth move on
+    // x = x₀ + uₓ age, z = z₀ + (u ± Δu) age, y = h - v age - g age²/2.
+    // Use vertical flight time throughout the free spray. Reusing the lip's
+    // closest-point time stretches a single birth through the sheet depth.
+    let fall = clamp(t0/f.duration,0.,1.);
+    let lag = time-t0;
+    let fan_x = (p.x-.031*fall)/(1.+.51*fall);
+    let skirt = 1.-smoothstep(-.043,.037+.056*broken,abs(fan_x)-f.half_width);
+    let sd = p.z-f.speed*t0;
+    let period = fp/d0;
+    let mist_speed = .397/f.duration;
+    let beads = pl_drops(vec2f(41.7*fan_x,143.*lag+3.1*fan_x+.42),
+                         vec2f(42.*fp,143.*period),sd,.031+.397*fall,.017,
+                         vec3f(f.speed,mist_speed,0.)/143.,fp);
+    let clump_x = (p.x+.024*fall)/(1.+.266*fall);
+    let bursts = pl_drops(vec2f(22.6*clump_x+.67,61.*lag-2.9*clump_x+.24),
+                          vec2f(23.1*fp,61.*period),sd-.042*fall,.027+.228*fall,.021,
+                          vec3f(f.speed+.042/f.duration,.228/f.duration,0.)/61.,fp);
+    let tuft = smoothstep(-.36,.53,knot.z+.42*weave.y+.29*fine.x);
+    let spray = (.097+.903*smoothstep(.067,.58,fall))*skirt
+              * ((.38+1.01*tuft)*beads+(.29+.74*tuft)*bursts);
+    let tail = .017*stage*skirt*(.71+.54*weave.x)*pl_profile(d,.147+.082*stage,fp);
     let enter = smoothstep(-.213,-.037,age*start_speed);
     let fade = (1.-smoothstep(.31,.38,abs(p.x)-f.half_width))*(1.-smoothstep(.68,.87,abs(d)));
-    return (enter*fade)*vec3f(sheet,streamer+spray,tail);
+    return (enter*fade)*vec3f(sheet,spray,tail);
 }
 
 // Nearest point on the elongated impact, and distance from that point in
@@ -186,29 +224,40 @@ fn pl_rebound(f: pl_Flight, p: vec3f, time: f32, fp: f32) -> vec2f {
     let h = max(0.,p.y);
     let r = length(c.xy);
     if h>=1.34 || r>=1.02 {return vec2f(0.);}
-    // Track an outgoing ballistic fan back to its impact and then to the
-    // original launch. Faster falls throw higher fans, up to a drag limit.
-    let out_speed = clamp(.163*f.impact,.72,1.48);
+    // Unroll the impact line plus both curved ends to distribute launch
+    // sites over azimuth. The sharpest turn is hidden in the churn.
+    let sector = c.z+.284*atan2(c.x,abs(c.y)+.005);
+    let side = c.y/max(r,.015);
+    let out_speed = clamp(.15*f.impact,.72,1.43);
     let age = r/out_speed;
-    let pulse = pl_release(c.z,time-f.duration-age,fp);
-    let packet = pl_eddy(vec2f(11.7*p.x+4.6*c.y,21.3*(time-age)+.72),14.*fp);
-    let launch = clamp(.297*f.impact,1.21,3.15)*(.89+.31*pulse.x+.19*pulse.z+.19*packet.z);
-    let y = age*(launch-4.905*age);
-    let slope = (launch-9.81*age)/out_speed;
-    let dist = (h-y)*inverseSqrt(1.+slope*slope);
-    let bead = pl_beads(vec2f(51.3*p.x+11.7*c.y+.38*pulse.z,81.*(time-age)+.43*packet.y),
-                        vec2f(58.*fp,81.*fp/out_speed));
-    let breakage = smoothstep(-.27,.54,packet.x+.56*pulse.y);
-    let fan = (.021+.221*breakage+.53*bead)*pl_profile(dist,.032+.071*age,fp)
-             * (1.-smoothstep(.51,.82,age));
-    let rim = 1.58*exp(-15.*r*r-9.7*h)*(.79+.68*packet.y+.65*bead);
+    let birth = time-age;
+    let pulse = pl_release(c.z,birth-f.duration,fp);
+    let splash = pl_eddy(vec2f(6.7*sector+.73*side,9.3*birth+1.47*sector),10.1*fp);
+    let burst = smoothstep(-.36,.59,splash.x+.62*pulse.y);
+
+    // The dense, low splash and the faster spindrift have independent
+    // release times. At the gorge's impact speed the highest droplets
+    // reach 36 cm. A single radial height field would join them in a wall.
+    let dx = fp*max(1.,.284/max(.057,r));
+    let dt = fp/out_speed;
+    let launch = clamp(.187*f.impact,.96,1.87);
+    let low = pl_drops(vec2f(11.6*sector+.39*side,10.3*birth-1.93*sector+.842),
+                       vec2f(11.6*dx,10.3*dt),h-age*(launch-4.905*age),.72*age,.017,
+                       vec3f(launch-9.81*age,.72,-4.905/10.3)/10.3,fp);
+    let fast = 1.46*launch;
+    let high = pl_drops(vec2f(17.8*sector-.63*side+.93,9.1*birth+2.81*sector-.35),
+                        vec2f(17.8*dx,9.1*dt),h-age*(fast-4.905*age),.89*age,.012,
+                        vec3f(fast-9.81*age,.89,-4.905/9.1)/9.1,fp);
+    let fan = smoothstep(.026,.117,r)*((.146+.72*burst)*low+(.023+.406*burst)*high);
+    let froth = pl_eddy(vec2f(14.6*p.x+6.9*c.y,17.7*h+9.8*c.y-7.6*time),19.2*fp);
+    let rim = 2.19*exp(-28.*r*r-16.9*h)*(.937+.43*froth.y+.46*froth.z);
 
     // A slow drifting plume peels into separate wisps above the impact.
     let cloud = pl_eddy(vec2f(3.17*p.x-.52*time-.37*h,3.41*h+2.61*c.y-1.14*time),4.3*fp);
     let wisp = pl_eddy(vec2f(9.2*p.x+3.9*c.y-.83*time+.61*cloud.z,
                             7.31*h-2.47*time+.72*cloud.y),10.7*fp);
     let vapour = smoothstep(-.42,.55,cloud.x+.46*cloud.y+.48*wisp.x+.18*pulse.z);
-    let haze = .441*exp(-2.63*h-2.8*dot(c.xy,c.xy)+.69*c.y)*(.071+1.36*vapour);
+    let haze = .193*exp(-3.52*h-3.7*dot(c.xy,c.xy)+.69*c.y)*(.054+1.21*vapour);
     let fade = (1.-smoothstep(.68,1.02,r))*(1.-smoothstep(.86,1.34,h));
     return fade*vec2f(fan+rim,haze);
 }
@@ -256,20 +305,26 @@ fn plunge_foam(a: Plunge, xz: vec2f, t: f32, fp: f32) -> vec3f {
     if r>=2.34 {return vec3f(0.);}
     let time = t*inverseSqrt(f.scale)-f.duration;
     let pixel = max(0.,fp)/f.scale;
-    let flow = length(vec2f(c.x,c.y*select(1.27,.563,c.y>0.)));
+    // The bubble raft is stretched downstream. Shear it before measuring
+    // distance to the impact, so its banks can split into drifting strips.
+    let run = max(0.,c.y);
+    let raft = pl_eddy(vec2f(5.67*x.x-.54*run,3.18*c.y-1.52*time),6.2*pixel);
+    let across = x.x+(.027+.183*run)*raft.z-.087*run;
+    let across_bank = max(0.,abs(across)-.75*f.half_width);
+    let flow = length(vec2f(across_bank,(c.y+.055*raft.x)*select(1.37,.493,c.y>0.)));
     let pulse = pl_release(c.z,time-flow/.71,pixel);
-    let raft = pl_eddy(vec2f(4.67*x.x-.54*flow,5.18*flow-2.12*time),5.7*pixel);
-    let churn = pl_eddy(vec2f(17.4*x.x+.92*raft.z,22.1*flow-8.7*time+.49*raft.x),24.*pixel);
-    let pin = pl_eddy(vec2f(75.7*x.x+.63*churn.z,86.1*flow-31.3*time+1.1*raft.y),98.*pixel);
-    let hole = abs(.72*churn.x+.27*pin.z);
+    let churn = pl_eddy(vec2f(17.4*across+.49*raft.z,15.1*c.y-7.7*time+.62*raft.x),21.*pixel);
+    let pins = pl_beads(vec2f(36.7*across+.63*churn.z,28.1*c.y-13.2*time+1.1*raft.y),
+                        vec2f(38.7,31.4)*pixel);
+    let hole = abs(.79*churn.x+.23*raft.z);
     // A minified field approaches zero. Preserve mean lace coverage
     // instead of filling the pool with the zero contour of that field.
-    let detail = 1.-smoothstep(.0045,.038,pixel);
-    let lace = mix(.31,1.-smoothstep(.047,.219+pixel*1.18,hole),detail);
-    let core = (1.-smoothstep(.091,.328,r))*(.942+.057*pulse.x);
-    let mass = .968-1.17*flow+.21*pulse.x+.31*raft.y+.19*churn.y+.14*pin.x;
-    let patchiness = smoothstep(.037,.656,mass+.25*lace);
-    let air = max(core,patchiness*(.51+.34*lace+.12*pin.y+.023*raft.z));
+    let detail = 1.-smoothstep(.0045,.041,pixel);
+    let lace = mix(.287,1.-smoothstep(.024,.172+pixel*1.18,hole),detail);
+    let core = (1.-smoothstep(.041,.221,r+.051*churn.y+.034*raft.z))*(.842+.146*pulse.x);
+    let mass = .637-1.33*flow+.23*pulse.x+.39*raft.y+.27*churn.y;
+    let patchiness = smoothstep(.041,.581,mass+.18*lace);
+    let air = max(core,patchiness*(.269+.51*lace+.334*pins+.112*raft.z));
 
     let capillary = .000073/(f.scale*f.scale);
     let center = vec2f(x.x,c.y);
