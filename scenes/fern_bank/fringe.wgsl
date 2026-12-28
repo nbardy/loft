@@ -70,7 +70,7 @@ fn litter_site(j:u32,k:u32)->Root {
         let lateral=vec2f(.379,.453)*polar(phase);
         let xz=vec2f(.38+.83*cos(.309*z)+.63*(a-.5),z)+lateral;
         if on_bar(xz)>level()-.053 {return empty_root();}
-        let wave=ripple_surface(xz,.021,clock_s(),true);
+        let wave=Controls[8].y*ripple_surface(xz,.021,clock_s(),true);
         let p=horizontal(xz,level()+wave.x+.0027);
         return Root(vec4f(p,span*.631),vec4f(normalize(horizontal(-wave.yz,1.)),1.));
     }
@@ -160,4 +160,38 @@ fn rim_plant(i:u32)->BankVertex {
     }
     let v=maidenhair_vertex(i%9216u,key,r.pos.xyz,r.axis.xyz,r.pos.w,clock_s());
     return point(v.p,v.n,v.uv,plant_code(u32(v.kind),v.age,v.tone));
+}
+
+// Three small groups hold station against the flow. A shared surge
+// arrives first at the leader, then each lower rank. The fish correct
+// laterally in their own time with an independent tailbeat.
+const FISH_START=6870528u;
+fn dace(i:u32)->BankVertex {
+    if Controls[8].z<.5 || Controls[0].w<3.5 {return gone();}
+    let j=i/DACE_VERTICES;
+    let k=tuft_key(j+285321u);
+    let group=j/9u;
+    let rank=j%9u;
+    let centres=array<vec2f,3>(vec2f(.431,-1.219),vec2f(.892,1.029),vec2f(-.581,-8.478));
+    let positions=array<vec3f,9>(vec3f(-.119,.014,-.341),vec3f(.086,.101,-.268),
+        vec3f(.18,-.084,-.19),vec3f(-.01,-.022,-.092),vec3f(-.157,.079,.033),
+        vec3f(.241,.067,.071),vec3f(.127,-.078,.158),vec3f(-.074,.023,.239),
+        vec3f(.042,.139,.317));
+    let lane=positions[rank];
+    let t=clock_s();
+    let drift=1.674*t-2.313*lane.z+f32(group);
+    let turn=1.37*t+rand(k+1u)*TURN;
+    let xz=centres[group]+lane.xz+vec2f(.046*sin(drift)+.026*cos(turn),
+        .073*cos(drift)+.044*sin(turn));
+    let min_y=on_bar(xz)+.157;
+    if min_y>level()-.134 {return gone();}
+    let y=max(min_y,level()-.421+lane.y+.019*sin(turn+.37)+.021*cos(drift));
+    let heading=normalize(vec3f(.251*cos(drift)-.164*sin(turn),.126*cos(turn+.37)-.121*sin(drift),-1.));
+    let across=normalize(cross(UP,heading));
+    let orientation=mat3x3f(across,cross(heading,across),heading);
+    let phase=TURN*(rand(k+2u)+t*(3.04+.772*rand(k+3u)))-.61*cos(drift);
+    let span=.089+.053*rand(k+5u);
+    let v=river_dace_vertex(i%DACE_VERTICES,k,span,phase);
+    let p=horizontal(xz,y)+orientation*v.p;
+    return point(p,orientation*v.n,v.uv,plant_code(u32(v.kind)+1u,v.age,v.tone));
 }

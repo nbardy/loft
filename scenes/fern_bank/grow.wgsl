@@ -5,6 +5,7 @@
 //@import "../../stdlib/botany/understory.wgsl"
 //@import "../../stdlib/botany/stream_orchid.wgsl"
 //@import "../../stdlib/botany/epiphytes.wgsl"
+//@import "../../stdlib/fauna/river_dace.wgsl"
 //@import "site.wgsl"
 //@import "valley.wgsl"
 //@import "cliffs.wgsl"

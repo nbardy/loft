@@ -7,6 +7,7 @@
 //@import "../../../stdlib/botany/stream_orchid.wgsl"
 //@import "../../../stdlib/botany/ribbon_grass.wgsl"
 //@import "../../../stdlib/botany/river_bamboo.wgsl"
+//@import "../../../stdlib/fauna/river_dace.wgsl"
 //@import "../../../stdlib/lighting/sphere_occlusion.wgsl"
 //@import "../../../stdlib/lighting/water_column.wgsl"
 //@import "../../../stdlib/lighting/ravine_canopy.wgsl"
@@ -419,10 +420,31 @@ fn column_probe(i:u32)->Pair {
     return Pair(vec4f(light.transmission,a),vec4f(light.scatter,b));
 }
 
+// Keep the actual draw order. A fixed oblique viewer measures how the
+// scales change colour during a stroke while fin and eye pigments stay put.
+fn dace_pose(i:u32)->Pair {
+    let phase = 1.570796327*f32(i/DACE_VERTICES);
+    let v = river_dace_vertex(i%DACE_VERTICES,17u,.14,phase);
+    let ndv = abs(dot(v.n,vec3f(.8,0,.6)));
+    let m = river_dace_surface(v.uv,u32(v.kind),v.age,v.tone,vec2f(.001),ndv);
+    return Pair(vec4f(v.p,v.kind),vec4f(v.n,m.albedo.b));
+}
+
+fn dace_skin(i:u32)->Pair {
+    let u = f32(i%8u)*.125;
+    let uv = select(vec2f(.36,u),vec2f(u,.5),i>=32u);
+    let kind = 22u+max(1u,i/16u);
+    let du = vec2f(select(.001,1.,i%16u>=8u));
+    let m = river_dace_surface(uv,kind,.42,.37,du,select(1.,0.,i/16u==1u));
+    return Pair(vec4f(m.albedo,m.rough),vec4f(m.transmission,0.));
+}
+
 @compute @workgroup_size(64)
 fn measure(@builtin(global_invocation_id) gid:vec3u) {
     let id = gid.x;
     if id>=arrayLength(&OutRows) { return; }
+    if id>=97408u { OutRows[id] = dace_skin(id-97408u); return; }
+    if id>=83584u { OutRows[id] = dace_pose(id-83584u); return; }
     if id>=83520u { OutRows[id] = column_probe(id-83520u); return; }
     if id>=75840u {
         if id%2u==0u { reed_cell(id,(id-75840u)/2u); }

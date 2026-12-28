@@ -52,10 +52,31 @@ fn screen_uv(p:vec3f)->vec2f {
     let v=camera_clip(p,vec2f(0));
     return .5+vec2f(.5,-.5)*v.xy/max(.001,v.w);
 }
+fn diving()->bool {return wilderness() && eye().y<level();}
+fn apparent_eye()->vec3f {
+    // The paraxial apparent depth gives a close initial direction.
+    // The individual ray at a steep incidence is corrected against range.
+    let e=eye();
+    return vec3f(e.x,mix(level(),e.y,1./WATER_IOR),e.z);
+}
+// Stereographic projection from the lower pole. A direction at the
+// horizon maps just inside the unit circle. Its inverse uses the same
+// ray on either side of a vertical view. A positive W on the underside
+// keeps a discarded triangle from wrapping around the entire disk.
+fn half_sky(q:vec3f)->vec4f {
+    let r=max(length(q),.00001);
+    let w=r+max(0.,q.y);
+    return vec4f(.983*q.xz,(1.-.002/r)*w,w);
+}
+fn circle_uv(q:vec3f)->vec2f {
+    let clip=half_sky(q);
+    return .5+vec2f(.5,-.5)*clip.xy/clip.w;
+}
 // The reflected banks lie wholly on one side of the mean plane.
 // Place the upper boundary just past its horizon and spend the rest
 // of the virtual sensor on grazing rays which would leave the frame.
 fn mirror_clip(p:vec3f)->vec4f {
+    if diving() {return half_sky(p-eye());}
     let clip=camera_clip(p,vec2f(0));
     if !wilderness() {return clip;}
     let back=eye_direction();

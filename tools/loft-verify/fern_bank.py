@@ -5,8 +5,8 @@ import sys
 from pathlib import Path
 
 data = list(struct.iter_unpack("<8f", Path(sys.argv[1]).read_bytes()))
-if len(data) != 83584:
-    sys.exit(f"expected 83584 rows, got {len(data)}")
+if len(data) != 97472:
+    sys.exit(f"expected 97472 rows, got {len(data)}")
 bad = [i for i, row in enumerate(data) if not all(map(math.isfinite, row))]
 if bad:
     sys.exit(f"{len(bad)} nonfinite rows, first at {bad[0]}")
@@ -405,6 +405,47 @@ ray, whole = columns[8][:2]
 check("matched exponent limit", max(abs(whole[j+4]-2*s*math.exp(-2*s)) for j,s in enumerate(ray[:3])), 2e-6)
 whole = columns[12][1]
 check("uniform source balance", max(abs(1-whole[j]-whole[j+4]) for j in range(3)), 2e-6)
+
+
+print("River dace")
+fish = [data[i:i+3456] for i in range(83584,97408,3456)]
+check("dace normal error", max(abs(math.hypot(*v[4:7])-1) for pose in fish for v in pose), 2e-6)
+check("dace tag mismatches", sum(v[3] != (23 if i<1728 else 25 if i<2088 else 24)
+      for pose in fish for i,v in enumerate(pose)), 0.)
+faults, areas, facing, tail = [], [], [], []
+for pose in fish:
+    for lo, hi, boundary in ((0,1728,0), (1728,2088,24), (2088,3456,162)):
+        # Count every oriented edge exactly once. Only the outer eye and
+        # fin rims should lack a reversed partner at the same coordinates.
+        edges = {(pose[i][:3],pose[i-i%3+(i+1)%3][:3]) for i in range(lo,hi)}
+        faults.append(hi-lo-len(edges)+abs(sum((b,a) not in edges for a,b in edges)-boundary))
+    for j in range(0,3456,3):
+        p, q, r = pose[j:j+3]
+        x, y, z = (q[k]-p[k] for k in range(3))
+        u, v, w = (r[k]-p[k] for k in range(3))
+        face = (y*w-z*v, z*u-x*w, x*v-y*u)
+        areas.append(math.hypot(*face)/2)
+        if j<1728:
+            facing.append(sum(a*b for a,b in zip(unit(face),centre(t[4:7] for t in (p,q,r)))))
+    tail.append(mean(v[0] for v in pose[1680:1728:3]))
+check("edge pairing faults", sum(faults), 0.)
+check("minimum dace area m²", min(areas), .001, 1e-12)
+check("minimum hull orientation", min(facing), 1.000002, .01)
+check("snout amplitude mm", 1000*math.hypot(fish[0][0][0],fish[1][0][0]), .701, .699)
+check("peduncle amplitude mm", 1000*math.hypot(*tail[:2]), 8.90, 7.87)
+check("half-cycle antisymmetry m", max(abs(a+b) for a,b in zip(tail,tail[2:])), 2e-6)
+check("fork depth mm", min(1000*(p[2489][2]-max(p[2453][2],p[2516][2])) for p in fish), 20., 4.)
+variation = [max(v[7] for v in rows)-min(v[7] for v in rows) for rows in zip(*fish)]
+check("flank blue shift through stroke", max(variation[:1728]), .3, .001)
+check("eye and fin colour drift", max(variation[1728:]), 1e-6)
+
+skin = data[97408:97472]
+check("dace channels outside [0,1]", sum(not 0 <= x <= 1 for r in skin for x in r), 0.)
+check("grazing flank blue shift", skin[18][2]-skin[2][2], .15, .03)
+check("coarse fin transmission error", max(abs(r[4]-.217*.808*(1-.529*.203)) for r in skin[40:48]), 2e-6)
+check("fin ray contrast", skin[33][4]-skin[32][4], .08, .05)
+check("iris minus pupil red", skin[49][0]-skin[52][0], .34, .33)
+check("coarse iris albedo spread", max(math.dist(r[:3],skin[56][:3]) for r in skin[56:]), 2e-6)
 
 
 for seed, offset in ((17, 41528), (17+184*641, 41976)):

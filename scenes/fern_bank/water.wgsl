@@ -6,6 +6,8 @@
 //@import "../../stdlib/lighting/ripple_focus.wgsl"
 //@import "spray.wgsl"
 //@import "pool.wgsl"
+//@import "../../stdlib/lighting/water_column.wgsl"
+//@import "swim.wgsl"
 
 @group(2) @binding(0) var<storage,read_write> Counter:array<vec4f>;
 @group(3) @binding(1) var Plate:texture_2d<f32>;
@@ -82,11 +84,12 @@ fn resolved_wave(p:vec3f,d:vec3f,pixel:f32)->vec3f {
     let dy=select(-1.,1.,d.y>=0.)*max(.037,abs(d.y));
     let cross_x=axes[0].xz-d.xz*(axes[0].y/dy);
     let cross_y=axes[1].xz-d.xz*(axes[1].y/dy);
-    return ripple_footprint(p.xz,mat2x2f(cross_x*scale,cross_y*scale),clock_s());
+    return Controls[8].y*ripple_footprint(p.xz,mat2x2f(cross_x*scale,cross_y*scale),clock_s());
 }
 
 fn interface_range(e:vec3f,d:vec3f)->f32 {
-    if d.y>=-.009 || e.y<=level() {return 1000.;}
+    let side=select(1.,-1.,diving());
+    if d.y*side>=-.004 || (e.y-level())*side<=0. {return 1000.;}
     var dist=(level()-e.y)/d.y;
     if dist>20. {return 1000.;}
     for(var j=0u;j<3u;j++){
@@ -95,7 +98,7 @@ fn interface_range(e:vec3f,d:vec3f)->f32 {
         var w:vec3f;
         if wilderness() {w=resolved_wave(p,d,pixel);}
         else {w=ripple_surface(p.xz,pixel,clock_s(),false);}
-        let step_m=(p.y-level()-w.x)/min(-.055,d.y-dot(w.yz,d.xz));
+        let step_m=(p.y-level()-w.x)/(side*min(-.055,side*(d.y-dot(w.yz,d.xz))));
         dist-=clamp(step_m,-.112,.112);
     }
     return dist;
@@ -142,13 +145,14 @@ fn submerged(p:vec3f,d:vec3f,t:f32,under:vec4f)->vec4f {
 }
 fn water_color(p:vec3f,d:vec3f,t:f32,base:vec4f)->vec3f {
     let pixel=t*extent().x*2./f32(frame.size.x);
+    if diving() {return inside_surface(p,d,t);}
     let coverage=select(max(.08,-d.y),sqrt(max(.04,-d.y)),wilderness());
     var wave:vec3f;
     if wilderness() {wave=resolved_wave(p,d,pixel);}
     else {wave=ripple_surface(p.xz,pixel/coverage,clock_s(),false);}
     var whitewater=vec3f(0.);
     if wilderness() {whitewater=plunge_foam(spillway(),p.xz,clock_s(),pixel/coverage);}
-    let n=normalize(horizontal(-wave.yz-whitewater.yz,1.));
+    let n=normalize(horizontal(-wave.yz-Controls[8].y*whitewater.yz,1.));
     let view=saturate(-dot(d,n));
     let sun=sun_visibility(p,UP,pixel,8u);
     let reflection=mirror_radiance(p,reflect(d,n),t);
@@ -170,9 +174,9 @@ fn water_color(p:vec3f,d:vec3f,t:f32,base:vec4f)->vec3f {
         // Incoming light attenuates with depth. Outgoing light attenuates
         // over the whole ray. Integrate the product before crossing the
         // interface, where radiance / n² is invariant.
-        let decay=EXTINCTION+DOWNWELLING*max(0.,-refracted.y);
-        let veil=tint*light*EXTINCTION*(1.-exp(-dist*decay))/decay;
-        under=(bottom.rgb*trans+veil)/(WATER_IOR*WATER_IOR);
+        let column=water_column(0.,refracted.y,0.,dist,EXTINCTION,DOWNWELLING);
+        let veil=tint*light*column.scatter;
+        under=(bottom.rgb*column.transmission+veil)/(WATER_IOR*WATER_IOR);
         fresnel=dielectric_fresnel(view,1./WATER_IOR);
     }
     if sample_mode()==14u {return vec3f(min(1.,dist*.4),fresnel,sun);}
@@ -209,7 +213,8 @@ fn mist(rgb:vec3f,e:vec3f,d:vec3f,t:f32)->vec3f {
     let occupied=a.w>.001;
     let channel=sample_mode();
     let color=channel==0u || channel==8u;
-    if channel==14u || channel==17u {
+    if channel==14u || channel==17u || channel==19u || channel==20u {
+        if channel>=19u && !diving() {return be_color(vec3f(0.));}
         if !outdoors() {return be_color(vec3f(0.));}
         let t=interface_range(e,d);
         if t<.001 || t>=select(100.,a.w,occupied) {return be_color(vec3f(0.));}
@@ -233,7 +238,11 @@ fn mist(rgb:vec3f,e:vec3f,d:vec3f,t:f32)->vec3f {
             range_m=dist;
             rgb=water_color(e+d*dist,d,dist,a);
         }
-        if wilderness() {
+        if diving() {
+            if !occupied && range_m>99. {rgb=vec3f(0.);}
+            let depth=select(level()-e.y,d.y*range_m,dist==range_m);
+            rgb=column_image(rgb,e,d,range_m,depth);
+        } else if wilderness() {
             let pixel=min(range_m,length(LIP-e))*extent().x*2./f32(frame.size.x);
             rgb=stream_in_air(rgb,e,d,range_m,.031,pixel);
             rgb=moist_air(rgb,e,d,range_m);

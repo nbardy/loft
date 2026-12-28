@@ -13,6 +13,7 @@
 //@import "../../stdlib/botany/ribbon_grass.wgsl"
 //@import "../../stdlib/botany/washed_leaf.wgsl"
 //@import "../../stdlib/materials/tree_bark.wgsl"
+//@import "../../stdlib/fauna/river_dace.wgsl"
 //@import "site.wgsl"
 //@import "valley.wgsl"
 //@import "view.wgsl"
@@ -54,7 +55,7 @@ fn image_vertex(v:Vertex,clip:vec4f)->Hit {
 }
 @fragment fn first_surface(v:Hit)->@location(0) vec4f {
     let f=patch_at(v);
-    if !wilderness() || Controls[8].x<=0. || v.tag<BLADE {return vec4f(0.);}
+    if !wilderness() || Controls[8].x<=0. || v.tag<BLADE || v.tag>=25u*BLADE {return vec4f(0.);}
     let n=visible_side(v,sunlight());
     let a=leaf(v.uv,n,v.tag,f,dot(n,v.n)<0.);
     return vec4f(a.transmission,1.);
@@ -70,6 +71,7 @@ fn image_vertex(v:Vertex,clip:vec4f)->Hit {
     if !wilderness() {return Hit(CULLED,vec3f(0),UP,vec2f(0),0u);}
     let v=vertex_at(i);
     if v.tag==0u {return Hit(CULLED,vec3f(0),UP,vec2f(0),0u);}
+    if diving() {return image_vertex(v,half_sky(position(v)-apparent_eye()));}
     let uv=bed_uv(vec2f(v.x,v.z));
     let clip=vec4f((uv-.5)*vec2f(2,-2),(level()+.007-v.y)*.219,1.);
     return image_vertex(v,clip);
@@ -370,6 +372,12 @@ fn leaf(uv:vec2f,n:vec3f,code:u32,f:Patch,underside:bool)->Tissue {
 fn tissue(v:Hit,n:vec3f,f:Patch,view:vec3f)->Tissue {
     let pixel=f.pixel;
     if sample_mode()==CLAY {return Tissue(vec3f(.245),n,vec3f(0.),.76,1.,0.,0.,n,.76,1.);}
+    if v.tag>=25u*BLADE {
+        let age=f32((v.tag>>8u)&255u)/255.;
+        let tone=f32(v.tag&255u)/255.;
+        let a=river_dace_surface(v.uv,v.tag/BLADE-2u,age,tone,f.du,abs(dot(n,view)));
+        return Tissue(a.albedo,n,a.transmission,a.rough,1.,0.,0.,n,.17,1.);
+    }
     if v.tag>=BLADE {return leaf(v.uv,n,v.tag,f,dot(n,v.n)<0.);}
     if v.tag==TIMBER {return timber(v.p,n,pixel);}
     if v.tag>=BARK {
@@ -432,13 +440,14 @@ fn glossy(sh:DiffuseSH,r:vec3f,p:vec3f,w:f32,rough:f32)->vec3f {
 }
 fn hue(code:u32)->vec3f {
     if code>=BLADE {
-        let pal=array<vec3f,24>(vec3f(.043,.34,.105),vec3f(.54,.49,.26),vec3f(.39,.64,.051),
+        let pal=array<vec3f,27>(vec3f(.043,.34,.105),vec3f(.54,.49,.26),vec3f(.39,.64,.051),
             vec3f(.93,.37,.032),vec3f(.048,.317,.174),vec3f(.91,.071,.346),
             vec3f(.095,.732,.143),vec3f(.04,.56,.41),vec3f(.231,.59,.085),vec3f(.394,.209,.059),
             vec3f(.831,.946,.142),vec3f(.131,.084,.056),vec3f(.12,.423,.194),
             vec3f(.98,.04,.381),vec3f(.581,.01,.012),vec3f(1.,.59,.034),vec3f(.75,.141,.346),
             vec3f(.052,.452,.871),vec3f(.094,.641,.498),vec3f(.738,.718,.234),
-            vec3f(.318,.916,.289),vec3f(.798,.433,.184),vec3f(.882,.256,.053),vec3f(.462,.076,.032));
+            vec3f(.318,.916,.289),vec3f(.798,.433,.184),vec3f(.882,.256,.053),vec3f(.462,.076,.032),
+            vec3f(.056,.691,.936),vec3f(.316,.891,.933),vec3f(1.,.318,.212));
         return pal[code/BLADE-1u];
     }
     if woody(code) {return vec3f(.29,.096,.027);}
@@ -461,14 +470,17 @@ fn illuminate(p:vec3f,n:vec3f,m:Tissue,v:vec3f,f:Patch,thin:bool,quality:u32)->I
         let depth=level()-p.y;
         let wet=smoothstep(0.,.012,depth);
         let refraction=ripple_focus(p,d,depth,pixel,clock_s());
-        let entry=sun_path(refraction.entry,UP,pixel,quality);
-        let flux=(1.-dielectric_fresnel(d.y,1./WATER_IOR))*refraction.gain;
+        let flat=-refract(-d,UP,1./WATER_IOR);
+        let refracted=normalize(mix(flat,refraction.light,Controls[8].y));
+        let path=depth/max(.05,refracted.y);
+        let entry=sun_path(p+path*refracted,UP,pixel,quality);
+        let flux=(1.-dielectric_fresnel(d.y,1./WATER_IOR))*mix(1.,refraction.gain,Controls[8].y);
         // Keep shadows of rocks between the interface and the bed.
         // The solar map is still an air-space estimate in that last span.
         tint=mix(tint,entry.rgb*m.local_sun*mix(.31,1.,sun),wet);
         sun=mix(sun,entry.w*m.local_sun*mix(.31,1.,sun),wet);
-        d=normalize(mix(d,refraction.light,wet));
-        beam*=mix(vec3f(1.),flux*exp(-refraction.path*DOWNWELLING),wet);
+        d=normalize(mix(d,refracted,wet));
+        beam*=mix(vec3f(1.),flux*exp(-path*DOWNWELLING),wet);
         indirect_tint=exp(-depth*DOWNWELLING);
     }
     let nl=dot(m.normal,d);
@@ -511,24 +523,32 @@ fn visible_side(v:Hit,view:vec3f)->vec3f {
 @fragment fn bed_pixel(v:Hit)->@location(0) vec4f {
     var f=patch_at(v);
     f.pixel=max(f.pixel,1./120.);
-    let view=UP;
+    let depth=level()-v.p.y;
+    var view=UP;
+    var range_m=depth+.012;
+    if diving() {
+        if depth>.001 {discard;}
+        let axis=apparent_eye()-v.p;
+        view=safe_unit(axis);
+        range_m=length(axis);
+    }
     let n=visible_side(v,view);
     let m=tissue(v,n,f,view);
     let l=illuminate(v.p,n,m,view,f,v.tag>=BLADE,8u);
-    let depth=level()-v.p.y;
-    return vec4f(l.key+l.fill,depth+.012);
+    return vec4f(l.key+l.fill,range_m);
 }
 @fragment fn mirror_pixel(v:Hit)->@location(0) vec4f {
     var f=patch_at(v);
     f.du=max(f.du,vec2f(.061));
     f.pixel=max(f.pixel,.008);
-    if v.p.y<level()-.002 {discard;}
+    if (v.p.y-level())*select(1.,-1.,diving())< -.002 {discard;}
     let e=eye();
-    let view=normalize(vec3f(e.x,2.*level()-e.y,e.z)-v.p);
+    let axis=vec3f(e.x,2.*level()-e.y,e.z)-v.p;
+    let view=safe_unit(axis);
     let n=visible_side(v,view);
     let m=tissue(v,n,f,view);
     let l=illuminate(v.p,n,m,view,f,v.tag>=BLADE,4u);
-    return vec4f(l.key+l.fill,1.);
+    return vec4f(l.key+l.fill,select(1.,length(axis),diving()));
 }
 
 struct Photo { @location(0) light:vec4f, @location(1) face:vec4f }

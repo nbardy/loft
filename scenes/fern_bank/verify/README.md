@@ -8,7 +8,7 @@ tools/gpu_lock.sh target/lab/loft-tools dump scenes/fern_bank/verify/main.loft \
 uv run --no-project tools/loft-verify/fern_bank.py out/studies/fern-bank/checks.f32
 ```
 
-A single dispatch writes 83,584 float4 pairs (2,674,688 bytes). The
+A single dispatch writes 97,472 float4 pairs (3,119,104 bytes). The
 scorer checks every value for finiteness, prints bounds and exits nonzero on a miss.
 
 ## Surface and refracted sunlight
@@ -82,6 +82,21 @@ denominator floor and 3e−6 when recombining lit intervals.
   `0.032 × 320 × (1.26 − 0.74)` and 20.48 mm. Expect 5–21 mm with
   stationary leaf bases. With a full-chart footprint the filtered veins
   should converge to their triangle-profile areas across all five tissues.
+
+## River dace
+
+For a 140 mm [dace](../../../stdlib/fauna/river_dace.wgsl), check all
+1,152 triangles at quarter turns of one stroke. Expect positive areas,
+outward hull winding and exact reversed edge partners except at the
+24 eye and 162 fin boundary edges. Averaging the 16 corners at station
+.798 cancels lateral offsets. Quadrature phases recover the amplitude
+`140 × (.005 + stroke × .798³)`, or 7.87–8.90 mm against .70 mm at the
+snout. Both lobes should extend at least 4 mm beyond the tail notch.
+
+An oblique viewer sees the scales shift during the beat. Fin and eye
+pigments should remain fixed. Test grazing colour, fin-ray contrast and
+the pupil separately. At full-chart footprint the triangular fin rays
+average .203 and the iris albedo should converge across the eye.
 
 ## Plunging water
 

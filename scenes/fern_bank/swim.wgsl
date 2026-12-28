@@ -1,0 +1,128 @@
+// When the observer is below water the two secondary views face UP
+// and DOWN respectively. The sky takes the bed's slot, and the underside
+// of the pool replaces the reflected bank. The eye image is never sampled
+// as a substitute for a refracted view.
+struct ReturnPath {
+    value:vec3f,
+    length_m:f32,
+    residual:f32,
+    clear:bool,
+}
+
+fn circle_sample(above:bool,ij:vec2i)->vec4f {
+    if above {return textureLoad(Underwater,ij,0);}
+    return textureLoad(Reflection,ij,0);
+}
+fn hemisphere(p:vec3f,d:vec3f,above:bool)->ReturnPath {
+    var origin=apparent_eye();
+    let vertical=select(-1.,1.,above);
+    if !above {origin=vec3f(eye().x,2.*level()-eye().y,eye().z);}
+    let flip=vec3f(1.,vertical,1.);
+    let delta=(p-origin)*flip;
+    let dir=d*flip;
+    let extent_px=vec2f(select(textureDimensions(Reflection),textureDimensions(Underwater),above));
+    let far=select(8.,27.,above);
+    let sky=ReturnPath(vec3f(0.),far,0.,true);
+    let along=dot(dir,delta);
+    let transverse=max(0.,dot(delta,delta)-along*along);
+    var t=select(1.49,4.38,above);
+    var best=ReturnPath(vec3f(0.),far,1000.,true);
+    var texel=vec2f(.5);
+    // Intersect the sphere of the sampled range with P + t D. Repeat
+    // after projecting that hit. Reject a sphere behind the interface.
+    for(var i=0u;i<6u;i++){
+        let q=delta+t*dir;
+        if q.y<-.018 {break;}
+        let xy=circle_uv(q)*extent_px;
+        let c=circle_sample(above,vec2i(xy));
+        if c.w<=.001 {break;}
+        let next=sqrt(max(0.,c.w*c.w-transverse))-along;
+        if next<.0005 {break;}
+        let err=abs(next-t)/max(.03,t);
+        if err<best.residual {
+            best=ReturnPath(c.rgb,next,err,false);
+            texel=xy-.5;
+        }
+        if err<.0011 {break;}
+        t=mix(t,next,.93);
+    }
+    if best.clear {return sky;}
+    // Only filter along surfaces with compatible depth. In particular,
+    // a leaf in front of open sky should retain the colour of its edge.
+    let cell=vec2i(floor(texel));
+    let f=fract(texel);
+    let range_m=length(delta+best.length_m*dir);
+    var weight=0.;
+    var value=vec3f(0.);
+    for(var j=0u;j<4u;j++) {
+        let n=vec2i(i32(j%2u),i32(j/2u));
+        let a=mix(1.-f,f,vec2f(n));
+        let c=circle_sample(above,cell+n);
+        let w=a.x*a.y*(1.-smoothstep(.016,.05,abs(c.w-range_m)/max(.036,range_m)));
+        weight+=w;
+        value+=w*c.rgb;
+    }
+    if weight>.0001 {best.value=value/weight;}
+    return best;
+}
+
+// The same per-metre loss, water level and sun apply to all three paths.
+// Unoccluded forward scatter is narrow in angle. Pieces of the shaft
+// behind a leaf see its transmitted spectrum. There is no image noise.
+fn column_image(rgb:vec3f,e:vec3f,d:vec3f,t:f32,h:f32)->vec3f {
+    let depth=max(0.,h);
+    let length_m=min(t,9.);
+    let top=sunlight();
+    let submerged_light=-refract(-top,UP,1./WATER_IOR);
+    let c=dot(d,submerged_light);
+    let g=.628;
+    let phase=(1.-g*g)*pow(1.+g*g-2.*g*c,-1.5);
+    let sky=outside(e,UP)*vec3f(.032,.078,.095);
+    let beam=key_rgb()*vec3f(.0058,.028,.037)*(.27+.64*phase);
+    let start=.5+.91*Sample[0].x;
+    let steps=u32(clamp(ceil(length_m/.085),1.,72.));
+    let step_m=length_m/f32(steps);
+    var tr=vec3f(1.);
+    var result=vec3f(0.);
+    for(var j=0u;j<steps;j++){
+        let a=f32(j)*step_m;
+        let p=e+d*(a+start*step_m);
+        let entry=p+submerged_light*max(0.,level()-p.y)/submerged_light.y;
+        let vis=beam_transmission(on_shadow_map(entry));
+        let w=water_column(depth,d.y,a,a+step_m,EXTINCTION,DOWNWELLING);
+        result+=w.scatter*(sky+beam*vis);
+        tr=w.transmission;
+    }
+    return result+tr*rgb;
+}
+
+fn inside_surface(p:vec3f,d:vec3f,t:f32)->vec3f {
+    let pixel=t*extent().x*2./f32(frame.size.x);
+    let wave=resolved_wave(p,d,pixel);
+    let cap=plunge_foam(spillway(),p.xz,clock_s(),pixel);
+    let normal=normalize(horizontal(wave.yz+Controls[8].y*cap.yz,-1.));
+    let cos_i=saturate(-dot(normal,d));
+    let fresnel=dielectric_fresnel(cos_i,WATER_IOR);
+    let tir=fresnel>=1.;
+    if sample_mode()==19u {return vec3f(f32(tir),fresnel,1.);}
+    if sample_mode()==14u {return vec3f(min(1.,t*.4),fresnel,depth_test(on_shadow_map(p)));}
+    let bounced=reflect(d,normal);
+    let rear=hemisphere(p,bounced,false);
+    if sample_mode()==17u {return vec3f(min(1.,rear.residual),f32(rear.clear),1.);}
+    let reflected=column_image(rear.value,p,bounced,rear.length_m,0.);
+    var result=reflected;
+    if !tir {
+        let path=refract(d,normal,WATER_IOR);
+        let front=hemisphere(p,path,true);
+        if sample_mode()==20u {return vec3f(f32(front.clear),min(1.,front.residual),1.);}
+        var incoming=front.value;
+        if front.clear {incoming=background(p,path);}
+        let width=(t+front.length_m)*extent().x*2./f32(frame.size.x);
+        incoming=stream_in_air(incoming,p,path,front.length_m,.051,width);
+        incoming=moist_air(incoming,p,path,front.length_m);
+        // Radiance divided by n^2 is invariant along a transmitted ray.
+        result=mix(incoming*(WATER_IOR*WATER_IOR),reflected,fresnel);
+    } else if sample_mode()==20u {return vec3f(0.);}
+    let diffuse=outside(p,UP)*.688+.156*key_rgb()*beam_transmission(on_shadow_map(p));
+    return mix(result,diffuse,cap.x);
+}
