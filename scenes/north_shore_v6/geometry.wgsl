@@ -456,7 +456,7 @@ fn timber_site(i:u32)->Patch {
     let side=normalize(cross(UP,foot.n));let axis=cross(foot.n,side);
     let splinter=snag_site && chart.y>.42;
     var p=instance(foot.p-.001*foot.n,side,axis,foot.n,vec3f(.4+.93*rnd(i+73u),size*select(1.,.52,splinter),size),RIBBON,HEART,i);
-    p.p[0].w=f32(idx);return p;
+    p.p[0].w=f32(idx);p.n[2].w=pack_uv(uv);return p;
 }
 fn wake_site(i:u32)->Patch {
     var empty:Patch;let j=i-WAKE;let rock=j/48u;let r=rock_shape(rock);

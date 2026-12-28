@@ -32,6 +32,20 @@ fn water_optics(p:vec3f)->vec3f {
     return vec3f(wave.xy+ripple,wave.z*(.32+.68*ring));
 }
 {{RAYS}}
+// A single hole in the upper canopy, in metres. All observers project onto
+// this same plane, including a probe looking up from the water.
+const CROWN_HEIGHT=8.7;
+const CLEARING_CENTER=vec2f(-3.16,-4.12);
+const CLEARING_RADIUS=vec2f(1.56,2.15);
+fn clearing(p:vec3f)->f32 {
+    let sun=sun_axis();let q=p.xz+sun.xz*((CROWN_HEIGHT-p.y)/sun.y);
+    let uv=(q-CLEARING_CENTER)/CLEARING_RADIUS;
+    return exp(-1.6*dot(uv,uv));
+}
+fn sun_flux(gap:f32)->vec3f {return vec3f(11.6,9.25,5.4)*(.026+gap);}
+fn foam_surface(n:vec3f)->SurfaceClosure {
+    return surface_closure(n,vec3f(.77,.82,.80),.85,1.,0.,0.,0.);
+}
 fn sky(d:vec3f)->vec3f {
     let gaps=smoothstep(.36,.62,fb(d.xz*13./max(.21,.54+d.y)+vec2f(0,3))+.16*d.y);
     let horizon=smoothstep(-.11,.19,d.y);let clear=vec3f(.94,1.06,1.18);
@@ -44,19 +58,30 @@ fn sky_at(origin:vec3f,d:vec3f)->vec3f {
     var radiance=sky(d);
     if d.y>.085 {
         // The opening above the creek is also visible to reflected and indirect rays.
-        let t=(8.7-origin.y)/d.y;
+        let t=(CROWN_HEIGHT-origin.y)/d.y;
         if t>0. {
             let q=origin.xz+t*d.xz;
-            let radius=length((q-vec2f(-2.8,-5.8))/vec2f(4.3,7.6));
+            let radius=length((q-CLEARING_CENTER)/CLEARING_RADIUS);
             let gap=1.-smoothstep(.49,1.19,radius+.25*(fb(q*.53)-.5));
             radiance+=gap*vec3f(2.13,2.28,2.44);
         }
     }
     return radiance;
 }
-fn aerial_transmittance(dist:f32)->f32 {return exp(-.010*max(0.,dist-12.));}
-fn fog(p:vec3f,c:vec3f,dist:f32)->vec3f {
-    return mix(vec3f(.255,.294,.31),c,aerial_transmittance(dist));
+// Low mist along the creek. Integrate the same in-scatter and extinction in
+// both cameras. Use the broad aperture in air to avoid a per-frame shadow march.
+fn creek_air(origin:vec3f,d:vec3f,dist:f32)->vec4f {
+    let ds=min(dist,32.)/6.;var tr=1.;var glow=vec3f(0);
+    for(var i=0u;i<6u;i++){
+        let t=(f32(i)+.5)*ds;let p=origin+t*d;
+        let dx=p.x-creek(p.z);
+        let damp=exp(-.062*dx*dx)*smoothstep(1.3,6.5,t)*(1.-smoothstep(2.,5.8,p.y));
+        let step_tr=exp(-ds*(.003+.024*damp));
+        let ambient=vec3f(.10,.162,.187)*(.19+.81*damp);
+        let shaft=vec3f(.22,.193,.124)*clearing(p);
+        glow+=tr*(1.-step_tr)*(ambient+shaft);tr*=step_tr;
+    }
+    return vec4f(glow,tr);
 }
 // The length of screen-Y's world-space row is cot(vertical FOV / 2).
 // Use full film height even when tracing a native crop of that film.
@@ -322,12 +347,6 @@ fn forest_eval(s:SurfaceClosure,finish:ForestFinish,v:vec3f,l:vec3f)->vec3f {
     let alpha=max(vec2f(.001),vec2f(s.rough*s.rough));
     // OpenPBR energy-preserving rough diffuse and dielectric GGX share the sheet's front budget.
     return nl*((1.-s.coat)*eval_eon_diffuse(wo,wi,s.body,.31)+s.coat*eval_multiscatter_ggx(wo,wi,alpha,s.f0,vec3f(1)));
-}
-fn direct_approx(id:u32,p:vec3f,s:SurfaceClosure,finish:ForestFinish,v:vec3f)->vec3f {
-    let hemi=.48+.52*s.n.y;let upper=vec3f(.63,.73,.79)*hemi+vec3f(.14,.18,.11);
-    let back=vec3f(.18,.21,.12)+vec3f(.69,.80,.83)*(1.-hemi);
-    return surface_sky(s,v,upper,back,upper)*(.69+.31*open_sky(p))+
-        forest_eval(s,finish,v,normalize(vec3f(-.69,.73,.19)))*vec3f(2.65,2.32,1.73)*(.44+.56*open_sky(p));
 }
 fn lantern_nee(p:vec3f,s:SurfaceClosure,finish:ForestFinish,v:vec3f,xi:vec2f)->vec3f {
     let delta=firelight()-p;let rr=dot(delta,delta);if rr>4. {return vec3f(0);}

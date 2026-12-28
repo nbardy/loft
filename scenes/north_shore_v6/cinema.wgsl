@@ -21,37 +21,51 @@ fn trace(px:vec2u,index:u32,key:u32,crop:bool,albedo:ptr<function,vec3f>,normal:
         let vol=flame_volume(o,d,hit.t,sobol(index,44u+bounce%4u,key));
         // Direct emitter sampling already accounts for a non-delta path that reaches the wick.
         if delta_chain {L+=weight*vol.rgb;}weight*=vol.w;
+        if bounce==0u {
+            let air=creek_air(o,d,hit.t);L+=weight*air.rgb;weight*=air.w;
+        }
         if hit.id==EMPTY {L+=weight*sky_at(o,d);break;}
         let p=o+d*hit.t;let v=-d;let m=hit.material;
         cone+=hit.t*ray_spread;
-        var finish:ForestFinish;let s=shade_material(hit.id,m,p,hit.n,hit.uv,v,cone/max(.12,abs(dot(hit.n,v))),&finish);
+        var finish:ForestFinish;var s=shade_material(hit.id,m,p,hit.n,hit.uv,v,cone/max(.12,abs(dot(hit.n,v))),&finish);
         if in_water {weight*=tannin_transmittance(hit.t);}
-        if bounce==0u {
-            *albedo=clamp(s.body+.24*s.through,vec3f(.01),vec3f(1));*normal=s.n;
-            L+=fog(p,vec3f(0),hit.t);weight*=aerial_transmittance(hit.t);
-        }
         if bed_guide && m!=WATER {
             *albedo=mix(*albedo,s.body,.86);*normal=normalize(.22*(*normal)+.78*s.n);bed_guide=false;
         }
         let dim=4u+8u*bounce;let xi=vec2f(sobol(index,dim,key),sobol(index,dim+1u,key));
-        let u=sobol(index,dim+2u,key);
+        var u=sobol(index,dim+2u,key);
+        var clear_water=m==WATER;var n=hit.n;var outward=hit.n;
         if m==WATER {
-            delta_chain=true;let water=water_optics(p);let outward=select(normalize(vec3f(-water.x,1,-water.y)),hit.n,abs(hit.n.y)<.5 || hit.n.y<0.);
-            let n=select(outward,-outward,in_water);let f=water_fresnel(dot(outward,v));
-            let foam=water.z;
-            L+=weight*foam*vec3f(.77,.82,.80);
-            weight*=1.-foam;
+            let water=water_optics(p);
+            outward=select(normalize(vec3f(-water.x,1,-water.y)),hit.n,abs(hit.n.y)<.5 || hit.n.y<0.);
+            n=select(outward,-outward,in_water);
+            // Sample the coverage mixture once. The foam branch scatters light
+            // through the regular diffuse path, including the lamp and sky.
+            let foam=select(0.,water.z,hit.n.y>.5);
+            clear_water=u>=foam;
+            if clear_water {u=(u-foam)/(1.-foam);}
+            else {u/=foam;s=foam_surface(n);}
+        }
+        if bounce==0u {
+            *albedo=clamp(s.body+.24*s.through,vec3f(.01),vec3f(1));*normal=s.n;
+        }
+        if clear_water {
+            delta_chain=true;let f=water_fresnel(dot(outward,v));
             if u<f {d=reflect(d,n);}
             else {let t=refract(d,n,select(1./1.333,1.333,in_water));
                 if dot(t,t)<.1 {d=reflect(d,n);}else{d=t;in_water=!in_water;if bounce==0u {bed_guide=true;}}}
         }else {
-            delta_chain=false;let solar=normalize(vec3f(-.69,.73,.19));
+            delta_chain=false;let solar=sun_axis();
             let disk=lens_disk(xi);let tangent=normalize(cross(UP,solar));
             let sun=normalize(solar+.088*(disk.x*tangent+disk.y*cross(solar,tangent)));
             let direct=forest_eval(s,finish,v,sun);
             var visibility=vec3f(abs(SunVisibility[hit.id])-1.);
             let probe=sobol(index,45u+(bounce%3u),key);
-            let exact=in_water || probe<.25;
+            let gap=clearing(p);
+            // Use the actual shadow under the opening. Rare corrections to a
+            // coarse plant hint otherwise produce very bright or negative paths.
+            let always=in_water || gap>.08;
+            let exact=always || probe<.25;
             if exact && dot(direct,direct)>1.e-9 {
                 var shade=scene_hit(p+sun*.0008,sun,50.,!in_water);var trans=vec3f(1);
                 if in_water && shade.id!=EMPTY && shade.material==WATER {
@@ -59,9 +73,9 @@ fn trace(px:vec2u,index:u32,key:u32,crop:bool,albedo:ptr<function,vec3f>,normal:
                     shade=scene_hit(p+sun*(shade.t+.001),sun,50.,true);
                 }
                 let visible=select(vec3f(0),trans,shade.id==EMPTY);
-                visibility+=select(4.,1.,in_water)*(visible-visibility);
+                visibility+=select(4.,1.,always)*(visible-visibility);
             }
-            L+=weight*direct*visibility*vec3f(2.65,2.32,1.73);
+            L+=weight*direct*visibility*sun_flux(gap);
             L+=weight*lantern_nee(p,s,finish,v,vec2f(sobol(index,dim+3u,key),sobol(index,dim+4u,key)));
             let bs=surface_sample(s,v,u,vec2f(sobol(index,dim+5u,key),sobol(index,dim+6u,key)));
             if bs.pdf<=0. {break;}

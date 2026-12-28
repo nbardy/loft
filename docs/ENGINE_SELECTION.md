@@ -59,8 +59,14 @@ Both versions call `creek_forest(524288)` from their own [v5 world](../scenes/no
 
 | Entry | Scene-owned work after the world build |
 | --- | --- |
-| [v5 realtime](../scenes/north_shore_v5/main.loft) · [v6 realtime](../scenes/north_shore_v6/main.loft) | Nine passes covering spray impostors, cached lighting, creek probes, raster level of detail, visibility, shading and display. |
+| [v5 realtime](../scenes/north_shore_v5/main.loft) · [v6 realtime](../scenes/north_shore_v6/main.loft) | Nine passes in v5 and ten in v6. V6 finishes surface lighting before the creek bed and reflection probes read it. |
 | [v5 cinema](../scenes/north_shore_v5/main_4k.loft) · [v6 cinema](../scenes/north_shore_v6/main_4k.loft) | Four passes for a sun visibility hint, path samples, camera history and readout. [The integrator](../scenes/north_shore_v6/cinema.wgsl) handles refraction, underwater absorption and lantern sampling. |
+
+### Lighting the v6 creek
+
+Set the sun direction in [types.wgsl](../scenes/north_shore_v6/types.wgsl) and the opening's height, center and radii in [surfaces.wgsl](../scenes/north_shore_v6/surfaces.wgsl). The opening projects along the sun onto the forest in world coordinates. Both cameras use it for direct light and creek mist. Restart the scene after a light edit so the static visibility, probes and film are rebuilt.
+
+The [live bake](../scenes/north_shore_v6/bake_light.wgsl) records four sky directions, sun coverage and lamp visibility at each patch corner or at four points along a sprig. The [receiver](../scenes/north_shore_v6/incident.wgsl) interpolates the measurements using the leaf's attachment to the stem or the underlying triangle. The [shared shader](../scenes/north_shore_v6/cache.wgsl) weights the sky by the front and back normals for camera, creek-bed and reflected hits. Cinema instead traces the incoming paths. Foam scatters light in both views.
 
 ### What moved into the library
 

@@ -30,9 +30,13 @@ fn stem(f:u32,seed:u32,t:f32,u:f32)->LeafPoint {
     let across=normalize(cross(tangent,vec3f(1,0,0)));let n=cos(a)*cross(across,tangent)+sin(a)*across;
     return LeafPoint(c+radius*n,n);
 }
+fn fern_node(seed:u32,k:u32)->f32 {
+    let hand=select(-1.,1.,(k&1u)==0u);
+    return (f32(k/2u)+.46+.31*hand+.25*rnd(seed+k))/18.*.87+.061;
+}
 fn blade(seed:u32,k:u32,uv:vec2f)->LeafPoint {
     let hand=select(-1.,1.,(k&1u)==0u);
-    let t=(f32(k/2u)+.46+.31*hand+.25*rnd(seed+k))/18.*.87+.061;
+    let t=fern_node(seed,k);
     let root=spine(2u,seed,t);let stalk=normalize(spine(2u,seed,t+.003)-root);
     let across=normalize(cross(UP,stalk));let crown=cross(stalk,across);
     let roll=.28+.56*sin(3.4*t+6.*rnd(seed+582u));
@@ -45,9 +49,10 @@ fn blade(seed:u32,k:u32,uv:vec2f)->LeafPoint {
                      (rnd(seed+11u*k)-.5)*1.40,.31,uv);
 }
 // A leaf grows at one of four nodes on a laterally branching alder shoot.
+fn alder_node(seed:u32,k:u32)->f32 {return .13+.142*f32(k/2u)+.032*rnd(seed+k);}
 fn alder_joint(seed:u32,k:u32,t:f32)->vec3f {
     let hand=select(-1.,1.,(k&1u)==0u);
-    let at=.13+.142*f32(k/2u)+.032*rnd(seed+k);
+    let at=alder_node(seed,k);
     let reach=(.26+.14*sin(PI*at))*(1.-.48*at)*(.85+.28*rnd(seed+k*41u));
     return spine(1u,seed,at)+vec3f(hand*reach*t,.028*sin(PI*t)+(.12*rnd(seed+k*13u)-.073)*t,
                                       (.115+.11*(1.-at))*t);
@@ -68,9 +73,10 @@ fn alder(seed:u32,slot:u32,uv:vec2f)->LeafPoint {
     let len=.10+.081*rnd(seed+arm*53u+leaf*17u);
     return {{LAMINA}}(base,dir,wing,len,len*.30,.21,(rnd(seed+arm+leaf)-.5)*1.32,.088,v);
 }
+fn cedar_node(seed:u32,k:u32)->f32 {return .06+.087*f32(k/2u)+.024*rnd(seed+k);}
 fn cedar_arm(seed:u32,k:u32,t:f32)->vec3f {
     let hand=select(-1.,1.,(k&1u)==0u);
-    let s=.06+.087*f32(k/2u)+.024*rnd(seed+k);let base=spine(0u,seed,s);
+    let s=cedar_node(seed,k);let base=spine(0u,seed,s);
     let radius=(.16+.31*sin(PI*pow(s,.76)))*(1.-.39*s)*(.85+.31*rnd(seed+7u*k));
     let bend=.09+.17*rnd(seed+951u+k);
     return base+vec3f(hand*radius*(t-.13*t*t),-.045*t-bend*t*t,.055*t+.14*t*t);
@@ -157,6 +163,14 @@ fn bubble(k:u32,c:vec2f)->LeafPoint {
             pt=blade(seed,organ,uv);m=FERN;
         }
         p.p[j]=vec4f(pt.p,pack_uv(uv));p.n[j]=vec4f(pt.n,f32(m));
+    }
+    // Leaf UV runs along the blade. Preserve its separate attachment along
+    // the stem so the mesh, the atlas and a reflected ray pick the same light.
+    if f<3u && p.n[0].w!=0. {
+        if k<24u {p.n[1].w=(f32(k/3u)+.5)/8.;}
+        else if f==0u {p.n[1].w=cedar_node(seed,(k-24u)/22u);}
+        else if f==1u {p.n[1].w=alder_node(seed,(k-24u)/40u);}
+        else {p.n[1].w=fern_node(seed,(k-24u)/12u);}
     }
     p.n[3].w=-1.;Leaves[i]=p;
 }
