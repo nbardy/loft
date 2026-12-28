@@ -1,5 +1,5 @@
-@group(1) @binding(0) var<storage,read_write> Controls:array<vec4f>;
-@group(1) @binding(1) var<storage,read_write> Sample:array<vec4f>;
+@group(2) @binding(0) var<storage,read_write> Controls:array<vec4f>;
+@group(2) @binding(1) var<storage,read_write> Sample:array<vec4f>;
 @compute @workgroup_size(1) fn set_controls(){
     let model={{SPECIMEN}}();
     let habitat={{HABITAT}}();

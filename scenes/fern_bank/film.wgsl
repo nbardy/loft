@@ -1,5 +1,5 @@
-@group(1) @binding(0) var Exposure:texture_2d<f32>;
-@group(1) @binding(1) var<storage,read> Controls:array<vec4f>;
+@group(3) @binding(0) var Exposure:texture_2d<f32>;
+@group(1) @binding(0) var<storage,read> Controls:array<vec4f>;
 @vertex fn screen(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
     return vec4f(f32(i&1u)*4.-1.,f32(i&2u)*2.-1.,0.,1.);
 }
