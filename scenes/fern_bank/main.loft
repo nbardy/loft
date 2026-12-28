@@ -40,6 +40,7 @@ param channel: f = 0 in 0..20
 param leaf_light: f = 1 in 0..1
 param surface_waves: f = 1 in 0..1
 param shoal: f = 1 in 0..1
+param silt: f = 1 in 0..2
 param openings: f = 1 in 0..2
 param bounce: f = 1 in 0..1
 param sky: f = 1 in 0..2
@@ -57,7 +58,7 @@ fn source() -> v4 { [sun_yaw,sun_pitch,sun_power,directionality] }
 fn readings() -> v4 { [channel,bounce,sky,air] }
 
 fn aperture_light() -> f { openings }
-fn river() -> v4 { [leaf_light,surface_waves,shoal,0] }
+fn river() -> v4 { [leaf_light,surface_waves,shoal,silt] }
 fn detail() -> v4 { [relief,aperture_mm,cuticle,moss_fibre] }
 
 struct Vertex { x:f, y:f, z:f, tag:u, normal:u, chart:u }
@@ -96,6 +97,7 @@ schedule Main {
   table(Probes,row: Angular,capacity: 38400)
   table(Sample,row: Quartet,capacity: 1)
   table(Daylight,row: Quartet,capacity: 5)
+  table(ColumnLight,row: Quartet,capacity: 2560000)
   pass settings reads [FrameUniform] writes [Controls,Sample] {
     dispatch("settings.wgsl","set_controls",1,specimen: specimen,habitat: habitat,
       lens: lens,look: look,source: source,readings: readings,detail: detail,aperture_light: aperture_light,
@@ -163,6 +165,9 @@ schedule Main {
     dispatch(radiance::gather,600)
   }
 
+  pass shafts reads [FrameUniform,Controls,Probes,SunDepth,LeafTint,SecondZ] writes [ColumnLight as OutColumn] {
+    dispatch(face::light_water,20000)
+  }
   pass windows reads [FrameUniform,Controls,Probes,SunDepth,LeafTint,SecondZ] writes [Daylight as OutDaylight] {
     dispatch(face::collect_daylight,1)
   }
@@ -197,7 +202,7 @@ schedule Main {
   pass photograph reads [FrameUniform,Controls,Mesh,Banks,Probes,Sites as Deposits,Daylight,WallZ,BarZ,PassageZ,ReflectedZ,CrownZ,Sample,SunDepth,LeafTint,SecondZ] writes [Plate,Surface,NearZ] {
     draw(face::eye_vertex,face::shade,vertices: 12552576,cull: none)
   }
-  pass interface_pass reads [FrameUniform,Controls,Sample,Plate,Surface,NearZ,Reflection,RearZ,SunDepth,Underwater,LeafTint,SecondZ] writes [Image] {
+  pass interface_pass reads [FrameUniform,Controls,Sample,ColumnLight,Plate,Surface,NearZ,Reflection,RearZ,SunDepth,Underwater,LeafTint,SecondZ] writes [Image] {
     draw(creek::screen,creek::interface_pixel,vertices: 3,cull: none)
   }
   pass integrate reads [FrameUniform,Sample,Image,Previous] writes [Exposure] {

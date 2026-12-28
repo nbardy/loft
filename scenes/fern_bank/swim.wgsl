@@ -30,21 +30,37 @@ fn hemisphere(p:vec3f,d:vec3f,above:bool)->ReturnPath {
     var texel=vec2f(.5);
     // Intersect the sphere of the sampled range with P + t D. Repeat
     // after projecting that hit. Reject a sphere behind the interface.
-    for(var i=0u;i<6u;i++){
+    var near_m=.0001;
+    var far_m=far;
+    for(var i=0u;i<12u;i++){
         let q=delta+t*dir;
         if q.y<-.018 {break;}
         let xy=circle_uv(q)*extent_px;
         let c=circle_sample(above,vec2i(xy));
-        if c.w<=.001 {break;}
         let next=sqrt(max(0.,c.w*c.w-transverse))-along;
-        if next<.0005 {break;}
+        // Close the interval at occlusion boundaries. An empty sample
+        // means a farther return is possible, not that the ray ended.
+        if c.w<=.001 {
+            if i==0u {t=far;continue;}
+            if t==far && best.clear {break;}
+            near_m=t;
+            t=.5*(near_m+far_m);
+            continue;
+        }
+        if next<.0005 {
+            far_m=t;
+            t=.5*(near_m+far_m);
+            continue;
+        }
         let err=abs(next-t)/max(.03,t);
         if err<best.residual {
             best=ReturnPath(c.rgb,next,err,false);
             texel=xy-.5;
         }
         if err<.0011 {break;}
-        t=mix(t,next,.93);
+        if next>t {near_m=t;} else {far_m=t;}
+        let trial=mix(t,next,.974);
+        t=select(.5*(near_m+far_m),trial,trial<far_m && trial>near_m);
     }
     if best.clear {return sky;}
     // Only filter along surfaces with compatible depth. In particular,
@@ -77,20 +93,20 @@ fn column_image(rgb:vec3f,e:vec3f,d:vec3f,t:f32,h:f32)->vec3f {
     let c=dot(d,submerged_light);
     let g=.628;
     let phase=(1.-g*g)*pow(1.+g*g-2.*g*c,-1.5);
-    let sky=outside(e,UP)*vec3f(.032,.078,.095);
-    let beam=key_rgb()*vec3f(.0058,.028,.037)*(.27+.64*phase);
+    let sky=vec3f(.008,.026,.048);
+    let beam=key_rgb()*vec3f(.0036,.018,.039)*(.116+.544*phase);
+    let grains=Controls[8].w;
     let start=.5+.91*Sample[0].x;
-    let steps=u32(clamp(ceil(length_m/.085),1.,72.));
+    let steps=u32(clamp(ceil(length_m/.043),1.,114.));
     let step_m=length_m/f32(steps);
     var tr=vec3f(1.);
     var result=vec3f(0.);
     for(var j=0u;j<steps;j++){
         let a=f32(j)*step_m;
         let p=e+d*(a+start*step_m);
-        let entry=p+submerged_light*max(0.,level()-p.y)/submerged_light.y;
-        let vis=beam_transmission(on_shadow_map(entry));
+        let flux=filtered_light(p);
         let w=water_column(depth,d.y,a,a+step_m,EXTINCTION,DOWNWELLING);
-        result+=w.scatter*(sky+beam*vis);
+        result+=w.scatter*(sky*flux.w+beam*flux.rgb)*grains;
         tr=w.transmission;
     }
     return result+tr*rgb;
@@ -116,7 +132,12 @@ fn inside_surface(p:vec3f,d:vec3f,t:f32)->vec3f {
         let front=hemisphere(p,path,true);
         if sample_mode()==20u {return vec3f(f32(front.clear),min(1.,front.residual),1.);}
         var incoming=front.value;
-        if front.clear {incoming=background(p,path);}
+        if front.clear {
+            // Near critical incidence the departing ray can skim the
+            // very next wave. Open sky begins above the enclosing walls.
+            let up=smoothstep(.023,.312,path.y);
+            incoming=mix(outside(p,path),background(p,path),up);
+        }
         let width=(t+front.length_m)*extent().x*2./f32(frame.size.x);
         incoming=stream_in_air(incoming,p,path,front.length_m,.051,width);
         incoming=moist_air(incoming,p,path,front.length_m);

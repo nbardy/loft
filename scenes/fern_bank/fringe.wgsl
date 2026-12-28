@@ -33,8 +33,8 @@ fn reed_site(j:u32,k:u32)->Root {
     if Controls[0].w<1.5 {return empty_root();}
     let id=j/8u;
     let stands=array<vec2f,15>(
-        vec2f(1.617,2.171),vec2f(1.536,.512),vec2f(1.693,-.296),vec2f(.981,-1.71),
-        vec2f(-.086,-.795),vec2f(-.529,-2.385),vec2f(-.821,-3.592),vec2f(-.149,-5.17),
+        vec2f(1.617,2.171),vec2f(1.536,.512),vec2f(1.573,-.196),vec2f(1.127,-1.776),
+        vec2f(-.237,-.635),vec2f(-.48,-2.261),vec2f(-.821,-3.592),vec2f(-.149,-5.17),
         vec2f(.236,-6.137),vec2f(-1.871,-6.72),vec2f(-1.78,-8.104),vec2f(.471,-7.703),
         vec2f(-.211,-8.99),vec2f(-1.797,-9.637),vec2f(1.64,3.342));
     let turn=polar(2.39996323*f32(j)+.448*rand(k+1u));
@@ -43,8 +43,8 @@ fn reed_site(j:u32,k:u32)->Root {
     let depth=level()-r.pos.y;
     if depth<.171 {return empty_root();}
     let broad=(j%8u==1u || j%8u==6u || (rand(k+31u)>.72 && depth>.73));
-    let size=(.323+.647*rand(k+13u))*select(1.,1.16,broad);
-    r.pos.w=min(.9*depth,size);
+    let size=(.612+.914*rand(k+13u))*select(1.,.794,broad);
+    r.pos.w=min(.964*depth,size);
     r.axis.w=f32(broad);
     return r;
 }

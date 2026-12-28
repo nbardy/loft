@@ -20,6 +20,7 @@
 //@import "field.wgsl"
 //@import "cliffs.wgsl"
 //@import "openings.wgsl"
+//@import "shaft.wgsl"
 //@import "../../stdlib/materials/stream_sand.wgsl"
 //@import "../../stdlib/lighting/ripple_focus.wgsl"
 //@import "../../stdlib/lighting/sphere_occlusion.wgsl"

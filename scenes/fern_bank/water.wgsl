@@ -7,6 +7,9 @@
 //@import "spray.wgsl"
 //@import "pool.wgsl"
 //@import "../../stdlib/lighting/water_column.wgsl"
+//@import "../../stdlib/lighting/directional_irradiance.wgsl"
+//@import "field.wgsl"
+//@import "shaft.wgsl"
 //@import "swim.wgsl"
 
 @group(2) @binding(0) var<storage,read_write> Counter:array<vec4f>;
