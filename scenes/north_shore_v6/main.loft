@@ -9,11 +9,17 @@ struct Flag { ready:u }
 target ForestNormal: rgba16f view
 target ForestChart: rgba16f view
 struct Irradiance { value:v4 }
-struct Corners { a:v4,b:v4,c:v4,d:v4 }
+struct SeedRow { mean:v4,x:v4,y:v4,z:v4 }
+struct LightRow {
+  mean:v4,x:v4,y:v4,z:v4,xx:v4,yy:v4,xy:v4,yz:v4,zx:v4,
+  sources:v4,s0:v4,s1:v4,s2:v4,s3:v4,s4:v4,s5:v4
+}
 struct Bed { radiance_depth:v4,valid:v4 }
 schedule Main {
   creek_forest(524288)
-  table(Visibility,row: Corners,capacity: 268800)
+  # One sample per chart vertex plus four per sprig. See LIGHT_BASE.
+  table(DirectLight,row: SeedRow,capacity: 328377)
+  table(ForestLight,row: LightRow,capacity: 328377)
   table(CreekBed,row: Bed,capacity: 262144)
   table(PoolOptics,row: Irradiance,capacity: 1612975)
   table(SprayReady,row: Flag,capacity: 1)
@@ -23,36 +29,43 @@ schedule Main {
   pass seal_sprays reads [FrameUniform] writes [SprayReady] {
     dispatch("impostor.wgsl","seal",1, geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl",rays: "rays.wgsl")
   }
-  pass light reads [FrameUniform,Patches,Nodes,Leaves] writes [Visibility] {
-    dispatch("bake_light.wgsl","illumination",256,geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl",
-      rays: "rays.wgsl",flame: "flame.wgsl",angle: equiangular_segment,site: "../north_shore_showcase/site.wgsl",
-      value3: "../../stdlib/noise/value3.wgsl",canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl")
+  pass direct_light reads [FrameUniform,Patches,Nodes,Leaves] writes [DirectLight] {
+    dispatch("bake_direct.wgsl","direct_light",5131,stations: "stations.wgsl",incident: "incident.wgsl",harmonics: "../../stdlib/lighting/directional_irradiance.wgsl",
+      colonies: "colonies.wgsl",materials: "surfaces.wgsl",rays: "rays.wgsl",flame: "flame.wgsl",angle: equiangular_segment,geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl",
+      site: "../north_shore_showcase/site.wgsl",value3: "../../stdlib/noise/value3.wgsl",canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",
+      layers: "../../stdlib/materials/layers.wgsl",volume: "../../stdlib/materials/volume_carve.wgsl",surface: "../../stdlib/materials/surface_eval.wgsl",openpbr: "../../stdlib/materials/openpbr.wgsl",micro: "../../stdlib/materials/micro_surface.wgsl",glint: "../../stdlib/materials/glint_ggx.wgsl",dfg: "../../stdlib/materials/dfg_lut.wgsl")
   }
-  pass creek_bed reads [FrameUniform,Patches,Nodes,Leaves,AtlasAlbedoAO,AtlasNormalRT,DfgLut,Visibility] writes [CreekBed] {
-    dispatch("cache.wgsl","bathymetry",256,access: "read_write",pool_access: "read",cache_bake: "bake_bed.wgsl",probe_bake: "",incident: "incident.wgsl",
+  pass gather reads [FrameUniform,Patches,Nodes,Leaves,AtlasAlbedoAO,AtlasNormalRT,DfgLut,DirectLight] writes [ForestLight] {
+    dispatch("bake_light.wgsl","gather",5131,stations: "stations.wgsl",incident: "incident.wgsl",harmonics: "../../stdlib/lighting/directional_irradiance.wgsl",
+      colonies: "colonies.wgsl",materials: "surfaces.wgsl",rays: "rays.wgsl",flame: "flame.wgsl",angle: equiangular_segment,geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl",
+      site: "../north_shore_showcase/site.wgsl",value3: "../../stdlib/noise/value3.wgsl",canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",
+      layers: "../../stdlib/materials/layers.wgsl",volume: "../../stdlib/materials/volume_carve.wgsl",surface: "../../stdlib/materials/surface_eval.wgsl",openpbr: "../../stdlib/materials/openpbr.wgsl",micro: "../../stdlib/materials/micro_surface.wgsl",glint: "../../stdlib/materials/glint_ggx.wgsl",dfg: "../../stdlib/materials/dfg_lut.wgsl")
+  }
+  pass creek_bed reads [FrameUniform,Patches,Nodes,Leaves,AtlasAlbedoAO,AtlasNormalRT,DfgLut,ForestLight] writes [CreekBed] {
+    dispatch("cache.wgsl","bathymetry",256,access: "read_write",pool_access: "read",cache_bake: "bake_bed.wgsl",probe_bake: "",incident: "incident.wgsl",harmonics: "../../stdlib/lighting/directional_irradiance.wgsl",
       colonies: "colonies.wgsl",materials: "surfaces.wgsl",rays: "rays.wgsl",flame: "flame.wgsl",angle: equiangular_segment,geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl",
       site: "../north_shore_showcase/site.wgsl",value3: "../../stdlib/noise/value3.wgsl",canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",
       layers: "../../stdlib/materials/layers.wgsl",volume: "../../stdlib/materials/volume_carve.wgsl",surface: "../../stdlib/materials/surface_eval.wgsl",openpbr: "../../stdlib/materials/openpbr.wgsl",micro: "../../stdlib/materials/micro_surface.wgsl",glint: "../../stdlib/materials/glint_ggx.wgsl",dfg: "../../stdlib/materials/dfg_lut.wgsl",pool_resolve: "../../stdlib/render/stream_resolve.wgsl")
   }
-  pass creek_reflection reads [FrameUniform,Patches,Nodes,Leaves,AtlasAlbedoAO,AtlasNormalRT,DfgLut,Visibility] writes [PoolOptics] {
-    dispatch("cache.wgsl","bake_probes",175,access: "read",pool_access: "read_write",cache_bake: "",probe_bake: "../../stdlib/render/stream_probes.wgsl",incident: "incident.wgsl",
+  pass creek_reflection reads [FrameUniform,Patches,Nodes,Leaves,AtlasAlbedoAO,AtlasNormalRT,DfgLut,ForestLight] writes [PoolOptics] {
+    dispatch("cache.wgsl","bake_probes",175,access: "read",pool_access: "read_write",cache_bake: "",probe_bake: "../../stdlib/render/stream_probes.wgsl",incident: "incident.wgsl",harmonics: "../../stdlib/lighting/directional_irradiance.wgsl",
       colonies: "colonies.wgsl",materials: "surfaces.wgsl",rays: "rays.wgsl",flame: "flame.wgsl",angle: equiangular_segment,geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl",
       site: "../north_shore_showcase/site.wgsl",value3: "../../stdlib/noise/value3.wgsl",canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",
       layers: "../../stdlib/materials/layers.wgsl",volume: "../../stdlib/materials/volume_carve.wgsl",surface: "../../stdlib/materials/surface_eval.wgsl",openpbr: "../../stdlib/materials/openpbr.wgsl",micro: "../../stdlib/materials/micro_surface.wgsl",glint: "../../stdlib/materials/glint_ggx.wgsl",dfg: "../../stdlib/materials/dfg_lut.wgsl",pool_resolve: "../../stdlib/render/stream_resolve.wgsl")
   }
   table(RasterVertices,row: RasterRow,capacity: 505768)
   table(RasterReady,row: Flag,capacity: 1)
-  pass form_lod reads [FrameUniform,Patches,Leaves,Nodes,Visibility] writes [RasterVertices,RasterReady] {
-    dispatch("coverage.wgsl","store_vertices",512,bake: "bake_vertices.wgsl",access: "read_write",incident: "incident.wgsl",geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl")
+  pass form_lod reads [FrameUniform,Patches,Leaves,Nodes] writes [RasterVertices,RasterReady] {
+    dispatch("coverage.wgsl","store_vertices",512,bake: "bake_vertices.wgsl",access: "read_write",geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl")
   }
   pass seal_lod reads [FrameUniform] writes [RasterReady] {
-    dispatch("coverage.wgsl","seal_vertices",1,bake: "bake_vertices.wgsl",access: "read_write",incident: "incident.wgsl",geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl")
+    dispatch("coverage.wgsl","seal_vertices",1,bake: "bake_vertices.wgsl",access: "read_write",geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl")
   }
-  pass canopy reads [FrameUniform,Patches,Leaves,Nodes,Visibility,SprayAtlas,RasterVertices] writes [ForestNormal,ForestChart,Vis64,DepthBuf] {
-    draw("coverage.wgsl","photograph","cover",bake: "",access: "read",vertices: 758652,cull: none,blend: opaque,incident: "incident.wgsl",geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl")
+  pass canopy reads [FrameUniform,Patches,Leaves,Nodes,SprayAtlas,RasterVertices] writes [ForestNormal,ForestChart,Vis64,DepthBuf] {
+    draw("coverage.wgsl","photograph","cover",bake: "",access: "read",vertices: 758652,cull: none,blend: opaque,geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl")
   }
-  pass understory reads [FrameUniform,ForestNormal,ForestChart,Vis64,Patches,Visibility,CreekBed,PoolOptics,AtlasAlbedoAO,AtlasNormalRT,DfgLut,CreekSurface] writes [SensorInput] {
-    draw("realtime.wgsl","screen","resolve",vertices: 3,cull: none,cache: "cache.wgsl",access: "read",pool_access: "read",cache_bake: "",probe_bake: "",incident: "incident.wgsl",
+  pass understory reads [FrameUniform,ForestNormal,ForestChart,Vis64,Patches,ForestLight,CreekBed,PoolOptics,AtlasAlbedoAO,AtlasNormalRT,DfgLut,CreekSurface] writes [SensorInput] {
+    draw("realtime.wgsl","screen","resolve",vertices: 3,cull: none,cache: "cache.wgsl",access: "read",pool_access: "read",cache_bake: "",probe_bake: "",incident: "incident.wgsl",harmonics: "../../stdlib/lighting/directional_irradiance.wgsl",
       colonies: "colonies.wgsl",materials: "surfaces.wgsl",rays: "rays.wgsl",flame: "flame.wgsl",angle: equiangular_segment,geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl",
       site: "../north_shore_showcase/site.wgsl",value3: "../../stdlib/noise/value3.wgsl",canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",
       layers: "../../stdlib/materials/layers.wgsl",volume: "../../stdlib/materials/volume_carve.wgsl",surface: "../../stdlib/materials/surface_eval.wgsl",openpbr: "../../stdlib/materials/openpbr.wgsl",micro: "../../stdlib/materials/micro_surface.wgsl",glint: "../../stdlib/materials/glint_ggx.wgsl",dfg: "../../stdlib/materials/dfg_lut.wgsl",pool_resolve: "../../stdlib/render/stream_resolve.wgsl")

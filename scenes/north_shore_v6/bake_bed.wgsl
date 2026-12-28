@@ -17,12 +17,8 @@
             CreekBed[i]=BedSample(vec4f(0),vec4f(0,0,0,1));
             continue;
         }
-        var occlusion=0.;
-        for(var k=0u;k<4u;k++){
-            let a=f32(k)*1.5708+.34;let l=vec3f(.85*cos(a),.526,.85*sin(a));
-            occlusion+=.25*f32(trace_forest(point+.001*l,l,min(.13,h.t),true,true).id!=EMPTY);
-        }
-        let col=lit_hit(h,point,UP)*(1.-.64*occlusion);
+        // The spherical gather already includes contact occlusion from cobbles.
+        let col=lit_hit(h,point,UP);
         CreekBed[i]=BedSample(vec4f(col,min(point.y,p.y-.018)),vec4f(1,0,0,1));
     }
 }

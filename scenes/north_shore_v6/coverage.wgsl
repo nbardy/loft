@@ -3,13 +3,11 @@
 @group(1) @binding(0) var<storage,read> Patches:array<Patch>;
 @group(1) @binding(1) var<storage,read> Leaves:array<Patch>;
 @group(1) @binding(2) var<storage,read> Nodes:array<Node>;
-@group(1) @binding(3) var<storage,read> Visibility:array<array<vec4f,4>>;
 @group(1) @binding(4) var SprayAtlas:texture_2d<f32>;
-{{INCIDENT}}
 struct V { @builtin(position) clip:vec4f,@location(0) n:vec3f,@location(1) uv:vec2f,
     @location(2) @interpolate(flat) id:u32,@location(3) @interpolate(flat) m:u32,
-    @location(4) p:vec3f,@location(5) sources:vec2f,@location(6) @interpolate(flat) tile:u32,
-    @location(7) sky:vec4f }
+    @location(4) p:vec3f,@location(5) @interpolate(flat) width:u32,@location(6) @interpolate(flat) tile:u32,
+    @location(7) local:vec2f }
 // A stride of four collapses the eight-sided branch ring to a diameter.
 const LODS=array<vec2u,18>(
     vec2u(2,2),vec2u(2,4),vec2u(2,2),vec2u(2,2),vec2u(1,2),vec2u(2,2),
@@ -23,14 +21,19 @@ const FERN_LOD_QUADS=240u; // 24 rachis quads + 36 cambered pinnae × two wings 
 fn mesh_vertex(index:u32,j:u32)->V {
     var i=index;
     let c=array<vec2u,4>(vec2u(0),vec2u(1,0),vec2u(1),vec2u(0,1))[j];
-    var id=0u;var n=UP;var p=vec3f(0);var uv=vec2f(c);var m=0u;var light:Incident;var tile=EMPTY;
+    var id=0u;var n=UP;var p=vec3f(0);var uv=vec2f(c);var m=0u;var local_uv=vec2f(0);var width=0u;var tile=EMPTY;
     if i<OFFSETS[18] {
         var k=0u;while i>=OFFSETS[k+1u] {k++;}
         let grid=CHARTS[k];let stride=LODS[k];let size=grid.yz/stride;
         let local=i-OFFSETS[k];let id0=grid.x+grid.y*grid.z*(local/(size.x*size.y));
         let cell=vec2u(local%size.x,(local/size.x)%size.y)*stride+c*(stride-1u);
-        id=id0+cell.x+grid.y*cell.y;let mesh=Patches[id];m=mat_id(mesh.n[0].w);
-        p=mesh.p[j].xyz;n=mesh.n[j].xyz;uv=unpack_uv(mesh.p[j].w);light=measured(Visibility[id][j]);
+        let mesh=Patches[id0+cell.x+grid.y*cell.y];
+        // Each strided quad covers multiple fine lighting cells. Keep the
+        // first fine cell flat and interpolate distance in cells, not UV.
+        let base=cell-c*(stride-1u);
+        id=id0+base.x+grid.y*base.y;width=grid.y;local_uv=vec2f(c*stride);
+        m=mat_id(mesh.n[0].w);
+        p=mesh.p[j].xyz;n=mesh.n[j].xyz;uv=unpack_uv(mesh.p[j].w);
     }else{
         i-=OFFSETS[18];
         var slot=0u;var local_corner=j;var billboard=false;
@@ -65,9 +68,8 @@ fn mesh_vertex(index:u32,j:u32)->V {
             }
         }
         let plant=Patches[id];let mat=basis(plant);let proto=prototype_index(plant);
-        if plant.n[0].w==0. {return V(vec4f(3,3,1,1),UP,uv,id,0u,p,vec2f(0),EMPTY,vec4f(0));}
-        if id>=MOSS_START {light=surface_light(id,vec2f(0));}
-        else if !billboard {light=sprig_light(id,Leaves[proto*512u+slot].n[1].w);}
+        if plant.n[0].w==0. {return V(vec4f(3,3,1,1),UP,uv,id,0u,p,0u,EMPTY,vec2f(0));}
+        if id<MOSS_START && !billboard {local_uv.x=Leaves[proto*512u+slot].n[1].w;}
         if billboard {
             let b=Nodes[CAPACITY*2u+1024u*proto+1u];let ctr=(b.lo+b.hi)*.5;let radius=.5*length(b.hi-b.lo);
             let v=normalize(transpose(dual(mat))*(frame.eye.xyz-plant.p[0].xyz)-ctr);
@@ -101,11 +103,11 @@ fn mesh_vertex(index:u32,j:u32)->V {
             n=dual(mat)*leaf.n[local_corner].xyz;uv=unpack_uv(leaf.p[local_corner].w);m=mat_id(leaf.n[0].w);
         }
     }
-    return V(frame.view_proj*vec4f(p,1),n,uv,id,m,p,light.sources,tile,light.sky);
+    return V(frame.view_proj*vec4f(p,1),n,uv,id,m,p,width,tile,local_uv);
 }
 // Static world-space vertices stay valid under camera motion. Pack attributes once,
 // so every moving frame fetches only 32 bytes per corner of the decimated mesh.
-struct RasterVertex { p:vec3f,id:u32,oct:u32,uv:u32,sky:u32,material_light:u32 }
+struct RasterVertex { p:vec3f,id:u32,oct:u32,uv:u32,local:u32,material_width:u32 }
 @group(2) @binding(0) var<storage,{{ACCESS}}> RasterVertices:array<RasterVertex>;
 @group(2) @binding(1) var<storage,read_write> RasterReady:array<u32>;
 {{BAKE}}
@@ -113,14 +115,14 @@ struct RasterVertex { p:vec3f,id:u32,oct:u32,uv:u32,sky:u32,material_light:u32 }
     let index=vi/6u;let j=array<u32,6>(0,1,2,0,2,3)[vi%6u];
     if index>=OFFSETS[18] && index<OFFSETS[18]+SPRAY_CARDS {return mesh_vertex(index,j);}
     let v=RasterVertices[4u*index+j];
-    let material=v.material_light>>16u;
-    if material==0u {return V(vec4f(3,3,1,1),UP,vec2f(0),0u,0u,vec3f(0),vec2f(0),EMPTY,vec4f(0));}
+    let material=v.material_width>>16u;
+    if material==0u {return V(vec4f(3,3,1,1),UP,vec2f(0),0u,0u,vec3f(0),0u,EMPTY,vec2f(0));}
     return V(frame.view_proj*vec4f(v.p,1),oct_normal(unpack2x16snorm(v.oct)),unpack2x16unorm(v.uv),v.id,material,
-             v.p,unpack4x8unorm(v.material_light).xy,EMPTY,unpack4x8unorm(v.sky));
+             v.p,v.material_width&65535u,EMPTY,vec2f(vec2u(v.local&65535u,v.local>>16u))/4096.);
 }
 struct Coverage { @location(0) normal:vec4f,@location(1) chart:vec4f,@location(2) vis:vec2u }
 @fragment fn cover(v:V)->Coverage {
-    var n=v.n;var m=v.m;var uv=v.uv;var light=Incident(v.sources,v.sky);
+    var n=v.n;var m=v.m;var uv=v.uv;var local=v.local;var id=v.id;
     let footprint=160.*max(length(dpdx(v.uv)),length(dpdy(v.uv)));
     if v.tile!=EMPTY {
         let origin=vec2i(160u*vec2u(v.tile%24u,v.tile/24u));
@@ -140,10 +142,15 @@ struct Coverage { @location(0) normal:vec4f,@location(1) chart:vec4f,@location(2
         else {tap=textureLoad(SprayAtlas,origin+vec2i(round(xy)),0);n=oct_normal(tap.xy);}
         if tap.w<.5 {discard;}
         n=dual(basis(Patches[v.id]))*n;m=u32(tap.w);
-        light=sprig_light(v.id,2.*fract(tap.w));
+        local.x=2.*fract(tap.w);
         let code=u32(tap.z);uv=vec2f(f32(code%32u)/31.,f32(code/32u)/63.);
     }
     if m==0u {discard;}
-    return Coverage(vec4f(oct_xy(n),light.sources.x,f32(m)+.25*light.sources.y),vec4f(uv,pack_sky(light.sky)),
-        vec2u(v.id+1u,bitcast<u32>(distance(frame.eye.xyz,v.p))));
+    if v.width!=0u {
+        // A vertex at the far boundary belongs to the last covered cell.
+        let delta=vec2u(max(vec2f(0),ceil(local-.00001)-1.));
+        id+=delta.x+v.width*delta.y;local=saturate(local-vec2f(delta));
+    }
+    return Coverage(vec4f(oct_xy(n),0.,f32(m)),vec4f(uv,local),
+        vec2u(id+1u,bitcast<u32>(distance(frame.eye.xyz,v.p))));
 }

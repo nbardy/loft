@@ -16,7 +16,7 @@
     let id=vis.x-1u;let pack=textureLoad(ForestNormal,q,0);let m=u32(pack.w);
     let p=frame.eye.xyz+d*depth;let eye=-d;
     let chart=textureLoad(ForestChart,q,0);let n=oct_normal(pack.xy);
-    let light=Incident(vec2f(pack.z,fract(pack.w)*4.),unpack_sky(chart.zw));
+    let light=light_triangle(id,chart.zw);
     var finish:ForestFinish;
     if m==WATER {
         let w=water_optics(p);let wn=normalize(vec3f(-w.x,1.,-w.y));let f=water_fresnel(dot(eye,wn));

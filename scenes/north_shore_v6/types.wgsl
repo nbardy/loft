@@ -7,10 +7,6 @@ const EMPTY=0xffffffffu;
 const UP=vec3f(0,1,0);
 // Keep the sun disk aligned in the visibility bake, the Cinema hint and both cameras.
 fn sun_axis()->vec3f {return normalize(vec3f(-.42,.84,-.39));}
-fn sky_ray(k:u32)->vec3f {
-    let az=.23+1.570796*f32(k);
-    return normalize(vec3f(.78*cos(az),1.,.78*sin(az)));
-}
 fn sun_ray(k:u32)->vec3f {
     let s=sun_axis();let tangent=normalize(cross(UP,s));
     return normalize(s+.042*(tangent*select(-1.,1.,k%2u==0u)+cross(s,tangent)*select(-1.,1.,k>=2u)));

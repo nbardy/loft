@@ -59,14 +59,16 @@ Both versions call `creek_forest(524288)` from their own [v5 world](../scenes/no
 
 | Entry | Scene-owned work after the world build |
 | --- | --- |
-| [v5 realtime](../scenes/north_shore_v5/main.loft) · [v6 realtime](../scenes/north_shore_v6/main.loft) | Nine passes in v5 and ten in v6. V6 finishes surface lighting before the creek bed and reflection probes read it. |
+| [v5 realtime](../scenes/north_shore_v5/main.loft) · [v6 realtime](../scenes/north_shore_v6/main.loft) | Nine passes in v5 and eleven in v6. V6 finishes surface lighting before the creek bed and reflection probes read it. |
 | [v5 cinema](../scenes/north_shore_v5/main_4k.loft) · [v6 cinema](../scenes/north_shore_v6/main_4k.loft) | Four passes for a sun visibility hint, path samples, camera history and readout. [The integrator](../scenes/north_shore_v6/cinema.wgsl) handles refraction, underwater absorption and lantern sampling. |
 
 ### Lighting the v6 creek
 
 Set the sun direction in [types.wgsl](../scenes/north_shore_v6/types.wgsl) and the opening's height, center and radii in [surfaces.wgsl](../scenes/north_shore_v6/surfaces.wgsl). The opening projects along the sun onto the forest in world coordinates. Both cameras use it for direct light and creek mist. Restart the scene after a light edit so the static visibility, probes and film are rebuilt.
 
-The [live bake](../scenes/north_shore_v6/bake_light.wgsl) records four sky directions, sun coverage and lamp visibility at each patch corner or at four points along a sprig. The [receiver](../scenes/north_shore_v6/incident.wgsl) interpolates the measurements using the leaf's attachment to the stem or the underlying triangle. The [shared shader](../scenes/north_shore_v6/cache.wgsl) weights the sky by the front and back normals for camera, creek-bed and reflected hits. Cinema instead traces the incoming paths. Foam scatters light in both views.
+The live camera measures [direct illumination](../scenes/north_shore_v6/bake_direct.wgsl) at shared grid vertices and four stations along each sprig. A second [gather pass](../scenes/north_shore_v6/bake_light.wgsl) traces up to 48 directions for sky and one colored bounce. The [receiver](../scenes/north_shore_v6/incident.wgsl) finds the leaf's attachment or the underlying triangle. The [shared shader](../scenes/north_shore_v6/cache.wgsl) evaluates diffuse light on both sides of the detailed normal and looks up glossy light along the reflection direction. Camera, creek bed and reflected hits use the same measurements. Cinema traces paths independently. Foam scatters light in both views.
+
+The reusable [directional irradiance module](../stdlib/lighting/directional_irradiance.wgsl) projects nine RGB spherical harmonic coefficients and packs HDR sectors. The [matched-camera study](../agent_notes/2026-12-28_north_shore_rgb.md) records storage cost, constraints and accuracy.
 
 ### What moved into the library
 
