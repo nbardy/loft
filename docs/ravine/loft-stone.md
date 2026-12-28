@@ -4,7 +4,7 @@
 
 **Keep Loft’s plane cuts, filtered slope statistics and separate water film. Rebuild the connection between them.** In the [opening view](figures/approach.webp), follow the right bank from the overhang to the sand. The broad lip hides part of the wall, smaller breaks catch light inside the lip, and growth interrupts its edge. Moving the eye, turning the sun and lifting the water each reveal a different part of that structure. Exposure or more camera samples cannot supply a missing ledge.
 
-This is a source audit of the 28 December Ravine capture and the primary Loft checkout on 29 December 2026. Fern Bank is an unscored experiment. The numbers below describe submissions, equations or predictions.
+This is a source audit of the 28 December Ravine capture and the primary Loft checkout on 29 December 2026. The numbers below describe the original submissions, equations or predictions. See [Fern Bank](loft-fern-bank.md) for the subsequent measurements and the new scene.
 
 ## 1. Where Ravine spends detail
 
@@ -41,7 +41,7 @@ These paths identify working-copy sources in the primary checkout. They may be a
 
 [The lighting pass](../../scenes/fern_bank/surface.wgsl) applies cavity once to diffuse fill. The wet coat has its own smoother normal and residual slope variance. Local visibility in this model can miss an occluder between the four taps. Inspect the diagnostic film mask and the direct-only image before attributing glints to sampling variance.
 
-### Controlled readings to request
+### Controlled readings
 
 Use [the scene controls](../../scenes/fern_bank/main.loft) with seed 17, fixed exposure and a fixed camera per comparison. On the section set yaw, pitch and all aim coordinates to zero. [Channel 10](../../scenes/fern_bank/surface.wgsl) puts film, moss and **one minus cavity visibility** in RGB before display.
 

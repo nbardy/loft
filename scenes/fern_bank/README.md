@@ -15,13 +15,13 @@ tools/gpu_lock.sh --gpu-burst --gpu-util 45 --cpu-cores 1 \
   --out out/fern-bank/approach.webp
 ```
 
-The default input opens the wide set. For a quick single ray omit both `--repeat` and `--live pixel_width=…`. For the large still use `--size 2304x1296 --repeat open_sample..remember=33 --live pixel_width=0.174078 --live aperture_mm=3.34`. Each eye sample has its own jitter and lens position. Use `1 + 4k` samples to complete the quarter turns. The `pixel_width` parameter sets the material footprint in output pixels. Start with `1/√N` for N rays. Reducing it on a single ray will alias fine structure.
+The default input opens the wide set. For a quick single ray omit both `--repeat` and `--live pixel_width=…`. For the large still use `--size 2304x1296 --repeat open_sample..remember=33 --live pixel_width=0.174078 --live aperture_mm=3.34`. Each eye sample has its own offset, lens position and spray time. The centre sample is instantaneous. Each additional group spans symmetric times within a 10 ms shutter for the falling water, its reflection, spray and foam. The rest of the scene stays at the central instant. Use `1 + 4k` samples to complete the quarter turns. The `pixel_width` parameter sets the primary material and wave footprint in output pixels. The curtain uses at least 0.605 of a pixel to keep the smallest beads soft. Start with `1/√N` for N rays. Reducing it on a single ray will alias fine structure.
 
 The horizontal sensor is 36 mm wide. The focus plane passes through `aim_x,y,z` in metres. Camera distance in metres is `width × focal_mm / 36`. The eye is the aim plus this distance times `(sin yaw cos pitch, sin pitch, cos yaw cos pitch)`. All angle inputs are in degrees. `aperture_mm` is a diameter. Positive pitch puts the eye above the aim. Change `season_s` to move the wind, shoals, water and spray. The same time and seed reproduce a pose.
 
 ### Other views
 
-Use one `--live name=value` per input. The following eye positions arise from the listed aim, width and lens. The film script contains [five complete moving examples](render_motion.py).
+Use one `--live name=value` per input. These settings are overrides of the default wide view. Set `subject` from the first column. The film script contains [five complete moving examples](render_motion.py).
 
 | Subject | Aim (x, y, z) m | Width m | Yaw, pitch | Focal mm | Additional inputs |
 |---|---|---:|---|---:|---|
@@ -34,6 +34,8 @@ Use one `--live name=value` per input. The following eye positions arise from th
 | 2 · Fern | 0, .32, 0 | 1.7 | 24, 16 | 47 | `sun_yaw=-68 sun_pitch=41` |
 | 3 · One frond | .335, .276, .227 | .965 | −30, 65 | 47 | `sun_yaw=-67 sun_pitch=21` |
 | 4 · Mineral section | 0, 0, 0 | .096 | 0, 0 | 47 | `growth=0 finish=1 fill=0` |
+
+[The rendered study](../../out/studies/fern-bank-20261229/index.html) includes a point inspector for the approach and [the exact still inputs](../../out/studies/fern-bank-20261229/shots.json). These local outputs are optional.
 
 The same camera can move above and below the pool. The secondary projections switch at the mean water plane. Avoid parking the pupil exactly on it. Setting `surface_waves=0` isolates flat water. `shoal=0` removes the fish and `silt=0` removes suspended particles. `stop` offsets exposure in stops. `directionality=0` removes directional variation in the broad probe reconstruction. It leaves direct sunlight and local opening lights in place. For an isolated probe test set `openings=0` as well.
 

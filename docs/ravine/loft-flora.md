@@ -4,7 +4,7 @@
 
 In the [approach](figures/approach.webp), follow the left bank from the pink flowers down to the water. Small fern tips interrupt the moss, larger blades overlap the stone and thin stems hang across both. On the right, an ochre frond sags below a green one against upright poles. In the [upward view](figures/rise.webp), a dark fork carries light through the crown in patches. **The useful target is the difference between neighbouring plants sharing one patch of light.**
 
-Keep Loft’s growing geometry. The first study compared the 00:50 local builds with the reference captures. Both local scenes continued to change. The updated [Fern Bank](loft-fern-bank.md) uses shorter shoots at colony edges, two lighting samples on opposite sides of a leaf, and a distinct film normal. Whole-crown age variation remains an opportunity.
+Keep Loft’s growing geometry. The first study compared the 00:50 local builds with the reference captures. Both local scenes continued to change. The updated [Fern Bank](loft-fern-bank.md) uses shorter shoots at colony edges, two lighting samples on opposite sides of a leaf, and a distinct film normal. The final wide scene marks the outer palm's long fronds as senescent. New leaves at the exposed ends of shoots get a younger pigment than sheltered whorls. The small ferns still share a recognisable pattern.
 
 ## Keep the attachment, change how much reaches the screen
 
@@ -35,3 +35,9 @@ The first [Fern Bank sampler](../../scenes/fern_bank/grow.wgsl) accepted a root 
 4. Step back to the whole bank. A 16 mm pitch with 10 mm blades leaves about 2.7 pixels of clear gap at 1,200 pixels across 2.67 m, face-on. Triple that field width and the gap drops below one pixel. Compare coverage against a downsampled close view before sharpening. Keep [distant sprays](../../scenes/north_shore_v6/coverage.wgsl#L73) where the gaps merge.
 
 The present wide set uses authored boughs and folded foliage. A procedural extension could use [branch competition](../../stdlib/botany/colonization.wgsl), [pipe sizing](../../stdlib/botany/pipe_model.wgsl) and [fork collars](../../stdlib/botany/branch_weld.wgsl) to let one heavy limb frame the opening. Judge it against the sky before adding leaves. The [captured WGSL](../../out/studies/ravine-20261228/wgsl/gpu20.wgsl) receives ordinary canopy vertices already built. The host’s branch construction remains unknown.
+
+## Tracing an individual stem back to its shelf
+
+In the final [gorge](../../scenes/fern_bank/banks.wgsl) eight wet ledges each have a face and a pair of coordinates in that face. The moss tips, ferns, broader leaves and hanging stems nearby sample offsets around those coordinates. Follow the new trailers midway up the left wall. Each cluster starts at a point on the submitted mesh and each leaf meets a particular node. The tip moves with time while the root stays fixed.
+
+The [trailing stems](../../scenes/fern_bank/grow.wgsl) use the same vertex allowance as the coarser vines. Twenty three-sided intervals require 20 × 18 vertices, and three folded blades use 3 × 72. Four such stems fit exactly into one 2,304-vertex vine. Sixteen former vine sites carry up to 64 finer stems. Replanting the left shelves used space previously assigned to scattered growth on the opposite bank. A view across the whole gorge can expose that trade.
