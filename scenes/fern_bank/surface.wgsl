@@ -232,7 +232,7 @@ fn limestone(p:vec3f,n:vec3f,id:u32,pixel:f32,view:vec3f,bed:f32)->Tissue {
     // Light emerging at a carpet of tips meets a dense layer of
     // green tissue again. Suppress the pale mineral between humid tufts.
     let pad=select(0.,s.moss*moisture(p,id),wilderness());
-    let pigment=s.albedo*mix(vec3f(1.),vec3f(1.268,1.447,.652),pad);
+    let pigment=s.albedo*mix(vec3f(1.),vec3f(1.158,1.319,.563),pad);
     return Tissue(pigment,axes*normalize(slope),vec3f(0),s.rough,s.cavity*a.ambient,
         s.coat,s.moss,axes*film,s.film_rough,a.sun);
 }
@@ -347,7 +347,7 @@ fn leaf(uv:vec2f,n:vec3f,code:u32,f:Patch,underside:bool)->Tissue {
             // At the toe of a shoot, light has crossed neighbouring tips.
             // The folded crown still takes direct sun at its full area.
             let opening=smoothstep(.041,.984,uv.y);
-            let occlusion=mix(.19,1.,opening)*(.745+.255*tone);
+            let occlusion=mix(.261,1.,opening)*(.746+.254*tone);
             let shift=mix(vec3f(.713,.51,.31),vec3f(1.06,.855,.48),tone);
             let width=max(f.du.x*.31,f.du.y);
             let blaze=cu_field(uv*vec2f(.31,1.),13.,width,code+141u);
@@ -357,11 +357,11 @@ fn leaf(uv:vec2f,n:vec3f,code:u32,f:Patch,underside:bool)->Tissue {
             let fleck=.45*blaze.x+.32*cells.x;
             let ripe=smoothstep(.53,.94,age+.134*blaze.x-.221*tone);
             let warm=mix(vec3f(.062,.028,.008),vec3f(.196,.109,.024),opening);
-            let lift=.321+.571*opening+.18*vein;
+            let lift=.439+.542*opening+.204*vein;
             let green=mix(base.albedo*shift*lift,warm,.74*ripe)*(1.+fleck);
             let slope=.21*blaze.yz+.123*cells.yz;
             let bent=safe_unit(n-f.across*slope.x-f.along*slope.y);
-            return Tissue(green,bent,base.transmission*(.21+.41*opening),
+            return Tissue(green,bent,base.transmission*(.371+.612*opening),
                 .493+.226*split,occlusion,.191*opening,base.vein,bent,.262,1.);
         }
         let c=cuticle(base,uv,kind,age,tone,f.du,underside);

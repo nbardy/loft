@@ -103,9 +103,9 @@ fn orchid_site(j:u32,k:u32)->Root {
     var span=.208+.157*rand(k+22u);
     switch j {
         case 0u: {anchor_point=rock_site(1u,0u,vec2f(.968,.292));span=.246;}
-        case 1u: {anchor_point=rock_site(174u,2u,vec2f(.293,.041));span=.428;}
+        case 1u: {anchor_point=rock_site(174u,2u,vec2f(.431,.121));span=.524;}
         case 2u: {anchor_point=rock_site(173u,2u,vec2f(.639,.409));span=.403;}
-        case 3u: {anchor_point=rock_site(8u,1u,vec2f(.543,.57));span=.315;}
+        case 3u: {anchor_point=rock_site(8u,1u,vec2f(.543,.57));span=.385;}
         case 4u: {anchor_point=rock_site(4u,2u,vec2f(.663,.471));span=.31;}
         case 5u: {anchor_point=rock_site(179u,4u,vec2f(.366,.393));}
         default: {
@@ -159,7 +159,12 @@ fn slope_site(i:u32,k:u32)->Root {
             // edge. Keep their roots on the same exposed crown as the taro.
             r=rock_site(9u,0u,vec2f(.431+.54*a,.136+.576*b));
         } else if j<41472u {r=shelf_site(id,select(0u,shelf_face(id),c<.39),uv);}
-        else if j<69120u {r=rock_site(1u,select(0u,2u,c<.18),uv);}
+        else if j<69120u {
+            // Half the sites follow the exposed crest. The other half
+            // still cover the whole block from the return viewpoint.
+            if j<55296u {r=rock_site(1u,0u,vec2f(.641+.359*a,.087+.537*b));}
+            else {r=rock_site(1u,select(0u,2u,c<.18),uv);}
+        }
         else if j<78336u {r=cliff_site(BRIDGE,vec2f(.149+.73*a,fract(.92+.459*b)));}
         else {
             let base=2u+(j%8u);
@@ -171,7 +176,7 @@ fn slope_site(i:u32,k:u32)->Root {
         let size=mix(.011,.037,saturate(.32+.43*colony+.49*rand(k+23u)));
         // The old paired leaves could exceed a centimetre in width. Keep
         // individual tips below the scale of the neighbouring rosettes.
-        let scale=select(.617,.379,j<12096u || (j>=41472u && j<69120u));
+        let scale=select(.617,.44,j<12096u || (j>=41472u && j<69120u));
         r.pos.w=size*sqrt(h)*scale;
         r.axis.w=saturate(.46+.62*colony);
         return r;
@@ -232,7 +237,7 @@ fn wall_tip(i:u32)->BankVertex {
     let t=.5*(c.x+c.y);
     let u=c.y-c.x;
     let h=r.pos.w*(.7+.631*rand(k+53u));
-    let arc=t*chord+.112*u*across+1.04*t*(1.-t)*n;
+    let arc=t*chord+.134*u*across+1.04*t*(1.-t)*n;
     let normal=safe_unit(cross(chord+(1.04-2.08*t)*n,across)+.372*u*across);
     let age=.19+.714*rand(k+5u);
     let tone=.617*r.axis.w+.383*rand(k+9u);

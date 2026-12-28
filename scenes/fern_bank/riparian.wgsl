@@ -94,7 +94,12 @@ fn palms(i:u32)->BankVertex {
         let code=trunk_code(h[index]*(.024+.0092*fp_random(tuft_key(56791u+index)+87u)),h[index]);
         return point(v.p,v.n,v.uv,code);
     }
-    return point(v.p,v.n,v.uv,plant_code(u32(v.kind),v.age,v.tone));
+    // The oldest open fronds of the outside palm dry from the tips
+    // down. Colour follows a whole frond, including its attachment.
+    let senescent=select(0.,smoothstep(.591,.82,v.age),index==0u);
+    let age=mix(v.age,.986,senescent);
+    let tone=mix(v.tone,.798,senescent);
+    return point(v.p,v.n,v.uv,plant_code(u32(v.kind),age,tone));
 }
 
 fn riparian_tree(id:u32,k:u32,side:f32)->Branch {

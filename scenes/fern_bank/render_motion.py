@@ -112,6 +112,9 @@ def capture(args, path):
                 raise RuntimeError("loft-tools did not start")
             for i in range(args.first, args.end):
                 shot, axes = frame(i)
+                # Each eye ray covers one stratum of the output pixel.
+                # Leave all shadow and reflection chart footprints intact.
+                axes["pixel_width"] = args.samples ** -.5
                 # Reset every live input on every frame, including across cuts.
                 if axes.keys() - defaults.keys():
                     raise ValueError(axes.keys() - defaults.keys())

@@ -24,8 +24,8 @@ param aim_x: f = 0.3546 in -5..5
 param aim_y: f = 1.87502 in -2..10
 param aim_z: f = -3.32123 in -12..5
 param stop: f = 0 in -4..4
-param sun_yaw: f = -56 in -180..180
-param sun_pitch: f = 72.84 in 4..86
+param sun_yaw: f = -76 in -180..180
+param sun_pitch: f = 63.45 in 4..86
 param sun_power: f = 1 in 0..3
 param directionality: f = 1 in 0..1
 # 0 beauty, 1 mask, 2 clay, 3 pigment, 4 shading normal, 5 roughness, 6 direct,
