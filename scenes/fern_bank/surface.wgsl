@@ -9,6 +9,9 @@
 //@import "../../stdlib/botany/epiphytes.wgsl"
 //@import "../../stdlib/botany/cuticle.wgsl"
 //@import "../../stdlib/botany/maidenhair.wgsl"
+//@import "../../stdlib/botany/river_bamboo.wgsl"
+//@import "../../stdlib/botany/ribbon_grass.wgsl"
+//@import "../../stdlib/botany/washed_leaf.wgsl"
 //@import "../../stdlib/materials/tree_bark.wgsl"
 //@import "site.wgsl"
 //@import "valley.wgsl"
@@ -251,6 +254,21 @@ fn leaf(uv:vec2f,n:vec3f,code:u32,f:Patch,underside:bool)->Tissue {
     let age=f32((code>>8u)&255u)/255.;
     let tone=f32(code&255u)/255.;
     let fp=max(f.du.y,.22*f.du.x);
+    if kind>=22u {
+        let c=washed_leaf_skin(uv,age,tone,f.du,underside,f32(kind-22u));
+        let a=c.tissue;
+        let wet=safe_unit(n-f.across*c.slope.x-f.along*c.slope.y);
+        return Tissue(a.albedo,wet,a.transmission,a.rough,1.,c.film,a.vein,wet,.217,1.);
+    }
+    if kind>=19u {
+        let a=river_bamboo_leaf(uv,kind,age,tone,f.du,underside);
+        return Tissue(a.albedo,n,a.transmission,a.rough,1.,0.,a.vein,n,.247,1.);
+    }
+    if kind>=17u {
+        let a=ribbon_grass_leaf(uv,age,tone,f.du,underside,kind==18u);
+        let leaf_n=safe_unit(n-f.across*a.slope.x-f.along*a.slope.y);
+        return Tissue(a.albedo,leaf_n,a.transmission,a.rough,1.,0.,a.vein,n,.28,1.);
+    }
     if kind>=12u {
         let a=stream_orchid_leaf(uv,kind,age,tone,f.du,underside);
         // Petal ribs are folds, with the opposite sense on the back.
@@ -391,11 +409,13 @@ fn glossy(sh:DiffuseSH,r:vec3f,p:vec3f,w:f32,rough:f32)->vec3f {
 }
 fn hue(code:u32)->vec3f {
     if code>=BLADE {
-        let pal=array<vec3f,17>(vec3f(.043,.34,.105),vec3f(.54,.49,.26),vec3f(.39,.64,.051),
+        let pal=array<vec3f,24>(vec3f(.043,.34,.105),vec3f(.54,.49,.26),vec3f(.39,.64,.051),
             vec3f(.93,.37,.032),vec3f(.048,.317,.174),vec3f(.91,.071,.346),
             vec3f(.095,.732,.143),vec3f(.04,.56,.41),vec3f(.231,.59,.085),vec3f(.394,.209,.059),
             vec3f(.831,.946,.142),vec3f(.131,.084,.056),vec3f(.12,.423,.194),
-            vec3f(.98,.04,.381),vec3f(.581,.01,.012),vec3f(1.,.59,.034),vec3f(.75,.141,.346));
+            vec3f(.98,.04,.381),vec3f(.581,.01,.012),vec3f(1.,.59,.034),vec3f(.75,.141,.346),
+            vec3f(.052,.452,.871),vec3f(.094,.641,.498),vec3f(.738,.718,.234),
+            vec3f(.318,.916,.289),vec3f(.798,.433,.184),vec3f(.882,.256,.053),vec3f(.462,.076,.032));
         return pal[code/BLADE-1u];
     }
     if woody(code) {return vec3f(.29,.096,.027);}

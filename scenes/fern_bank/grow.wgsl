@@ -12,6 +12,12 @@
 //@import "../../stdlib/botany/fan_palm.wgsl"
 //@import "riparian.wgsl"
 //@import "../../stdlib/botany/maidenhair.wgsl"
+//@import "../../stdlib/botany/cuticle.wgsl"
+//@import "../../stdlib/botany/river_bamboo.wgsl"
+//@import "../../stdlib/botany/ribbon_grass.wgsl"
+//@import "../../stdlib/botany/washed_leaf.wgsl"
+//@import "../../stdlib/lighting/ripple_focus.wgsl"
+//@import "fringe.wgsl"
 //@import "banks.wgsl"
 
 @group(1) @binding(1) var<storage,read> Sites:array<Root>;

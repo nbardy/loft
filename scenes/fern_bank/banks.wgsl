@@ -122,6 +122,8 @@ fn star_site(i:u32,k:u32)->Root {
     return r;
 }
 fn slope_site(i:u32,k:u32)->Root {
+    if i>=FIRST_LITTER {return litter_site(i-FIRST_LITTER,k);}
+    if i>=FIRST_GRASS {return reed_site(i-FIRST_GRASS,k);}
     if i>=FIRST_STAR {return star_site(i-FIRST_STAR,k);}
     if i>=FIRST_ORCHID {return orchid_site(i-FIRST_ORCHID,k);}
     let a=rand(k+21u);
@@ -269,6 +271,9 @@ fn star(i:u32)->BankVertex {
     return point(v.p,v.n,v.uv,plant_code(u32(v.kind),v.age,v.tone));
 }
 fn bank_vertex(i:u32)->BankVertex {
+    if i>=LITTER {return litter(i-LITTER);}
+    if i>=REEDS {return reeds(i-REEDS);}
+    if i>=BAMBOO {return bamboo(i-BAMBOO);}
     if i>=STARS {return star(i-STARS);}
     if i<WALL_STRAP {return wall_flora(i);}
     if i<WALL_PILE {return wall_tip(i-WALL_STRAP);}
