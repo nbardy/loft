@@ -8,8 +8,49 @@ tools/gpu_lock.sh target/lab/loft-tools dump scenes/fern_bank/verify/main.loft \
 uv run --no-project tools/loft-verify/fern_bank.py out/studies/fern-bank/checks.f32
 ```
 
-A single dispatch writes 42,424 float4 pairs (1,357,568 bytes). The
+A single dispatch writes 73,920 float4 pairs (2,365,440 bytes). The
 scorer checks every value for finiteness, prints bounds and exits nonzero on a miss.
+
+## Surface and refracted sunlight
+
+* At 256 paired sites, compare both [current modes](../../../stdlib/lighting/ripple_focus.wgsl)
+  with a fourth-order centred derivative at 1/2048 m spacing. The largest
+  single-mode phase step is about .38 rad including shear. The leading
+  relative error is about `.38⁴/30` on a slope of .021. Allow .00025
+  peak and .00005 RMS absolute slope error including f32 cancellation.
+  The two currents must produce measurably different slopes.
+* At zero depth expect unit gain, zero path and Snell refraction from the
+  curved surface normal. Check unit direction, path length, entry plane
+  and ray displacement within 2–3 parts per million or micrometres.
+* At each of 8, 35 and 110 cm depth, evaluate 4,096 matched positions
+  and times at 3 and 19 mm footprints. The cubic response bounds gain
+  to .05686–5.05640. Independent phases predict mean one and standard
+  deviation at most .52, or about .008 standard error of the mean.
+  Allow ±.05 for a finite sample of the curved, correlated surface.
+  Require SD above .10 at 35 cm with fine pixels to reject a constant gain.
+
+## Plunging water
+
+The [gorge jet](../../../stdlib/domains/plunge.wgsl) starts at
+`(−.91, 2.56, −11.50)`, with .436 m width and .732 m reach. Downward
+launch speed is `.43 √(.436/.72)` m/s. Solving `drop = v₀t + 4.905t²`
+predicts 0.689133 s to the pool at Z = −10.768 m and 7.17408 m/s at
+impact. Check eight flight positions within 3 µm.
+
+At six heights from 2.40 to 0.08 m, integrate 128 midpoint samples
+along −Z over the box. Report p10, p50 and p90 of `1 − exp(−Σ σ Δz)`
+across 128 transverse sites and four times at each footprint. The
+curtain centroid may shift by .15 m, roughly the largest forward fold
+excursion `(.144 + .063 + .013) × .436/.72` plus a sampling margin.
+The two interleaved 64-step estimates diagnose sensitivity to step phase.
+
+Above rebound height the nominal frontal optical depth is about one,
+giving .63 loss. The art target allows median .35–.85, p90 at most .97
+and a p90–p10 spread of at least .25. These gates detect an opaque slab
+or missing stream. The lower two heights include spray and mist and are
+reported separately. All losses precede lighting and compositing.
+
+## Existing shape, material and lighting probes
 
 * Check both standalone bridge key 17 and the valley key 117961 (scene seed
   17 plus 184 × 641). For each, expect 12,288 finite triangles with positive

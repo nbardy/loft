@@ -4,6 +4,8 @@
 //@import "../../../stdlib/materials/karst.wgsl"
 //@import "../../../stdlib/lighting/ravine_canopy.wgsl"
 //@import "../../../stdlib/lighting/directional_irradiance.wgsl"
+//@import "../../../stdlib/lighting/ripple_focus.wgsl"
+//@import "../../../stdlib/domains/plunge.wgsl"
 
 struct Pair { a:vec4f, b:vec4f }
 @group(2) @binding(0) var<storage,read_write> OutRows:array<Pair>;
@@ -126,10 +128,98 @@ fn bridge_root(row:u32, seed:u32)->Pair {
     return Pair(vec4f(v.p,0.),vec4f(v.n,1.));
 }
 
+// Use the same signed dyadic coordinates, times and footprints for the
+// two currents and the depth-zero refraction check.
+fn wave_site(i:u32)->vec4f {
+    let v = km_random(vec4u(53u*i)+vec4u(107u,83u,31u,773u));
+    let pixels = array<f32,4>(0.,.003,.009,.019);
+    return vec4f(round(4096.*v.xy)/8192.,.31*(v.z+1.),pixels[i%4u]);
+}
+
+fn wave_probe(i:u32)->Pair {
+    let site = wave_site(i%256u);
+    let curved = i>=256u;
+    let w = ripple_surface(site.xy,site.w,site.z,curved);
+    var diff:vec2f;
+    for (var k=0u; k<2u; k++) {
+        var d = vec2f(0.);
+        d[k] = 1./2048.;
+        let a = ripple_surface(site.xy+d,site.w,site.z,curved).x
+              - ripple_surface(site.xy-d,site.w,site.z,curved).x;
+        let b = ripple_surface(site.xy+2.*d,site.w,site.z,curved).x
+              - ripple_surface(site.xy-2.*d,site.w,site.z,curved).x;
+        diff[k] = (8.*a-b)*(2048./12.);
+    }
+    return Pair(vec4f(w,site.w),vec4f(diff,site.xy));
+}
+
+fn focus_probe(i:u32)->Pair {
+    var site = wave_site(i);
+    var depth = 0.;
+    if i>=256u {
+        let j = i-256u;
+        let v = km_random(vec4u((j%4096u)*71u)+vec4u(11u,113u,641u,83u));
+        let depths = array<f32,3>(.08,.35,1.10);
+        depth = depths[(j/4096u)%3u];
+        site = vec4f(4.*v.xy,4.*(v.z+1.),select(.003,.019,j>=12288u));
+    }
+    let p = vec3f(site.x,.25-depth,site.y);
+    let ray = ripple_focus(p,vec3f(-.64,.60,.48),depth,site.w,site.z);
+    return Pair(vec4f(ray.light,ray.path),vec4f(ray.entry-p,ray.gain));
+}
+
+// Keep these constructors local. Metal cannot lower the global
+// composite initializer emitted for a constant struct in this path.
+fn gorge()->Plunge {return Plunge(vec3f(-.91,2.56,-11.50),.436,.732,0.);}
+fn fall_fraction(i:u32)->f32 {
+    return array<f32,8>(0.,.0625,.25,.4375,.625,.8125,.96875,1.)[i];
+}
+
+fn fall_axis(i:u32)->Pair {
+    let f = pl_flight(gorge());
+    let s = sqrt(f.scale);
+    let drop = f.drop*fall_fraction(i);
+    let age = 2.*drop/(.43+sqrt(.43*.43+19.62*drop));
+    let p = gorge().lip+f.scale*vec3f(0.,-drop,f.speed*age);
+    return Pair(s*vec4f(f.duration,f.speed,f.impact,age),vec4f(p,f.scale));
+}
+
+// Integrate from +Z along -Z over the full volume. Keep the first moment
+// of curtain extinction separate from the wider splash and drifting mist.
+fn fall_ray(i:u32)->Pair {
+    let a = gorge();
+    let s = pl_flight(a).scale;
+    let x = a.lip.x+a.width*((f32(i%128u)+.5)/128.-.5);
+    let y = mix(a.lip.y,a.level,fall_fraction(1u+(i/512u)%6u));
+    let time = .183*f32((i/128u)%4u);
+    let fp = select(.003,.019,i>=3072u);
+    let dz = (a.reach+1.26*s)/128.;
+    var tau = vec3f(0.);
+    var moment = 0.;
+    var low = 1e9;
+    var split = vec2f(0.);
+    var peak = 0.;
+    for (var j=0u; j<128u; j++) {
+        let z = a.reach+1.02*s-(f32(j)+.5)*dz;
+        let c = plunge_density(a,vec3f(x,y,a.lip.z+z),time,fp);
+        let total = c.x+c.y+c.z;
+        tau += c;
+        moment += c.x*z;
+        low = min(low,min(c.x,min(c.y,c.z)));
+        split[j%2u] += total;
+        peak = max(peak,total);
+    }
+    return Pair(dz*vec4f(tau,moment),vec4f(low,2.*dz*split,peak));
+}
+
 @compute @workgroup_size(64)
 fn measure(@builtin(global_invocation_id) gid:vec3u) {
     let id = gid.x;
     if id>=arrayLength(&OutRows) { return; }
+    if id>=67776u { OutRows[id] = fall_ray(id-67776u); return; }
+    if id>=67768u { OutRows[id] = fall_axis(id-67768u); return; }
+    if id>=42936u { OutRows[id] = focus_probe(id-42936u); return; }
+    if id>=42424u { OutRows[id] = wave_probe(id-42424u); return; }
     if id>=41528u {
         let tile = (id-41528u)%448u;
         let seed = select(17u,17u+184u*641u,id>=41976u);
