@@ -176,7 +176,7 @@ fn stream_sand(p:vec3f, n:vec3f, waterline:f32, pixel:f32, seed:u32)->StreamSand
     let lag = flat*smoothstep(.14,.954,.77*swash.value+.78*thread.value+.43*eddy.value
                               +.29*shell.value-.31*bar.value-.66*silt);
     let sorting = smoothstep(-.57,.57,.54*bar.value-.48*chute.value+.38*eddy.value+.21*ripple.value);
-    var body = mix(vec3f(.396,.236,.095),vec3f(.672,.515,.304),sorting);
+    var body = mix(vec3f(.432,.219,.062),vec3f(.703,.494,.221),sorting);
     body = mix(body,vec3f(.282,.122,.038),.54*lag+.32*iron.value);
     body = mix(body,vec3f(.081,.057,.031),.57*iron.value*thread.value);
     body = mix(body,vec3f(.096,.079,.045),silt);

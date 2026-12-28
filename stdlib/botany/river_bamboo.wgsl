@@ -23,7 +23,7 @@ fn bmb_cane(k: u32, base: vec3f, lean: vec2f, height: f32, t: f32) -> bmb_Cane {
     let offset = vec3f(lean.x,0,lean.y);
     let bow = height*.093*bmb_heading(turn+.56)-.21*offset;
     let heel = height*(.073+.139*us_random(k+1u))*bmb_heading(4.21*turn);
-    let radius = .0038+height*(.00387+.00279*us_random(k+2u));
+    let radius = .0031+height*(.00317+.00232*us_random(k+2u));
     return bmb_Cane(base,offset,bow,heel,wind,height,radius,turn,
                     us_random(k+3u),us_random(k+4u),phase,k);
 }

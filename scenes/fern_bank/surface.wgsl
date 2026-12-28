@@ -407,7 +407,9 @@ fn leaf(uv:vec2f,n:vec3f,code:u32,f:Patch,underside:bool)->Tissue {
         let slope=Controls[7].z*(.125*a.yz+.086*b.yz+.204*c.yz);
         let bent=safe_unit(n-f.across*slope.x-f.along*slope.y);
         let amber=mix(vec3f(.63,.83,.39),vec3f(1.281,.946,.42),rich);
-        let transmission=flux*(1.-.716*vein)*amber*max(.361,1.+.581*marks);
+        // Older tissue absorbs more of the incident beam before the
+        // diffuse return. Leave the dielectric glint on the cuticle.
+        let transmission=flux*(1.-.716*vein)*amber*max(.361,1.+.581*marks)*(.514+.468*rich);
         return Tissue(vein_rgb,bent,transmission,.498-.096*rich,1.,0.,vein,bent,.42,1.);
     }
     return Tissue(select(leaf_rgb,petal,kind==5u),n,flux*(1.-.53*vein),.45,1.,0.,vein,n,.45,1.);

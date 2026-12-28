@@ -153,19 +153,22 @@ fn moist_air(rgb:vec3f,e:vec3f,d:vec3f,t:f32)->vec3f {
     let start=.5+.926*Sample[0].x;
     for(var j=0u;j<count;j++){
         let p=e+d*(dt*(f32(j)+start));
-        let spray=exp(-.13*dot(p.xz-LIP.xz,p.xz-LIP.xz));
+        // The spray follows the channel. Wind bends its upper part
+        // toward the crown, leaving the banks outside the densest air.
+        let shear=p.x-LIP.x-.147*max(0.,p.y-level()-.38);
+        let spray=exp(-.589*shear*shear-.161*(p.z-LIP.z)*(p.z-LIP.z));
         let humid=.00061+.00074*exp(-.81*max(p.y-level(),0.));
         let gorge=smoothstep(2.1,7.34,p.y)*exp(-.221*p.x*p.x);
         let upper=smoothstep(1.758,4.93,p.y)*smoothstep(2.93,8.13,-p.z);
-        let plume=exp(-.157*(p.x-LIP.x)*(p.x-LIP.x));
+        let plume=exp(-.378*shear*shear);
         let cloud=upper*plume;
-        let sigma=density*(humid+.042*spray+.005*gorge+.038*cloud);
+        let sigma=density*(humid+.037*spray+.004*gorge+.031*cloud);
         let q=on_shadow_map(p);
         let visibility=.5*(beam_transmission(q+vec3f(.00063,-.00034,.0))+beam_transmission(q-vec3f(.00063,-.00034,.0)));
         // The upper gorge sees reflected foliage as well as sky. The
         // low cloud above the impact pool still sees the pale spray.
         let crown=vec3f(.255,.376,.247);
-        let sky=outside(p,UP)*(.097+.212*spray)+crown*cloud*Controls[5].z*.236;
+        let sky=outside(p,UP)*(.097+.184*spray)+crown*cloud*Controls[5].z*.236;
         let source=sky+(.346+.323*cloud)*key_rgb()*phase*visibility;
         let a=1.-exp(-sigma*dt);
         add+=tr*a*source;

@@ -88,7 +88,7 @@ fn palms(i:u32)->BankVertex {
         vec2f(.113,.497),vec2f(-.13,.73),vec2f(.003,-.581));
     let p=xz[index];
     let foot=horizontal(p,max(-.417,shore(p)-.133));
-    let crown=array<f32,6>(1.146,.724,.639,.739,.653,.766);
+    let crown=array<f32,6>(.973,.693,.639,.739,.653,.766);
     let v=palm_vertex(i%48384u,tuft_key(56791u+index),foot,drift[index],h[index],crown[index],clock_s());
     if v.kind<0. {
         let code=trunk_code(h[index]*(.024+.0092*fp_random(tuft_key(56791u+index)+87u)),h[index]);

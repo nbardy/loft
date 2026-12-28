@@ -414,7 +414,16 @@ fn canopy_vertex(i:u32)->BankVertex {
     let a=epiphyte_vertex(i%3456u,u32(r.axis.w),tuft_key(index),r.pos.xyz,r.axis.xyz,r.pos.w,clock_s());
     return point(a.p,a.n,a.uv,plant_code(u32(a.kind),a.age,a.tone));
 }
+fn fine_trailer(index:u32)->bool {
+    return wilderness() && index>=7213u && index<7244u && index%2u==1u;
+}
 fn vine_site(index:u32,k:u32)->Root {
+    if fine_trailer(index+7208u) {
+        var r=wet_ledge((index-5u)/4u,(vec2f(rand(k+9u),rand(k+13u))-.5)*vec2f(.371,.162));
+        if r.pos.y<level()+.137 {return empty_root();}
+        r.pos.w=min(.58+1.476*rand(k+31u),r.pos.y-level()-.074);
+        return r;
+    }
     if wilderness() && index<80u {return hanging(index,k);}
     if index<32u {
         let id=2u+index%8u;
@@ -437,6 +446,39 @@ fn vine_node(r:Root,k:u32,t:f32)->vec3f {
     let off=.14*r.axis.xyz*(1.-exp(-12.*t));
     return r.pos.xyz+r.pos.w*(horizontal(v,-t)+off);
 }
+// One 2,304-vertex vine also fits four fine trailers. Each uses
+// 20 triangular spans and three small folded leaves. The leaves grow
+// from actual nodes, so they cannot detach as the strand sways.
+fn trailer(i:u32,r:Root,k:u32)->BankVertex {
+    let j=i%576u;
+    let seed=k+191u*(i/576u);
+    let angle=TURN*rand(seed+5u);
+    let length_m=r.pos.w*(.239+.739*rand(seed+8u));
+    let plant=Root(vec4f(r.pos.xyz,length_m),r.axis);
+    if j<360u {
+        let uv=quad(j);
+        let t=(f32(j/18u)+uv.y)*.05;
+        let radial=horizontal(polar(angle+TURN*(f32(j/6u%3u)+uv.x)/3.),0.);
+        let radius=(.0021+.0027*rand(seed+55u))*(1.-.81*t);
+        return point(vine_node(plant,seed,t)+radius*radial,radial,vec2f(uv.x,t),TIMBER);
+    }
+    let leaf=(j-360u)/72u;
+    let key=seed+leaf*47u;
+    if rand(key+12u)<.234 {return gone();}
+    let node=2u+leaf*4u+u32(3.*rand(key+35u));
+    let origin=vine_node(plant,seed,f32(node)*.05);
+    let dir=horizontal(polar(angle+2.4*f32(leaf)),0.);
+    let across=cross(UP,dir);
+    let piece=j%72u/6u;
+    let uv=(vec2f(f32(piece%2u),f32(piece/2u))+quad(j))/vec2f(2.,6.);
+    let t=uv.y;
+    let x=uv.x*2.-1.;
+    let width=.314*pow(saturate(4.*t*(1.-t)),.69);
+    let span=(.042+.072*rand(key+41u))*(1.-.18*f32(leaf));
+    let p=origin+span*(dir*t+UP*(.21*t-.89*t*t-.23*abs(x)*width)+width*x*across);
+    let n=safe_unit(UP+dir*(1.78*t-.21)+.23*x*across);
+    return point(p,n,uv,plant_code(4u,.44+.51*rand(key+33u),rand(seed+61u)));
+}
 fn vine(i:u32,first:u32)->BankVertex {
     // 28 three-sided spans and 25 folded, alternate leaves.
     let index=i/2304u+first;
@@ -444,6 +486,7 @@ fn vine(i:u32,first:u32)->BankVertex {
     let r=Sites[index];
     if r.pos.w==0. {return gone();}
     let j=i%2304u;
+    if fine_trailer(index) {return trailer(j,r,k);}
     let angle=rand(k+17u)*TURN;
     if j<504u {
         let node=j/18u;
@@ -465,7 +508,7 @@ fn vine(i:u32,first:u32)->BankVertex {
     let uv=(vec2f(f32(piece%2u),f32(piece/2u))+quad(j))/vec2f(2,6);
     let a=2.*uv.x-1.;
     let s=uv.y;
-    let span=r.pos.w*(.068+.053*rand(key+43u))*(1.05-.48*base_t)*select(1.,.734,wilderness());
+    let span=r.pos.w*(.068+.053*rand(key+43u))*(1.05-.48*base_t)*select(1.,.642,wilderness());
     let w=pow(saturate(4.*s*(1.-s)),.69)*(.54-.3*s);
     let fall=.6+rand(key+13u)*.51;
     let q=s*dir+(.29*s-fall*s*s)*UP+w*(a*x-.29*abs(a)*UP);

@@ -96,6 +96,16 @@ fn shelf_site(id:u32,face:u32,uv:vec2f)->Root {
     return on_triangle(unpack_bank(Ledges[k]),unpack_bank(Ledges[k+select(1u,5u,d.y>d.x)]),
         unpack_bank(Ledges[k+2u]),d);
 }
+// On each wet shelf the shoots, upright fern and hanging roots share
+// a small crack. Use its own face chart, including on the underside.
+fn wet_ledge(j:u32,spread:vec2f)->Root {
+    let ledge=array<u32,8>(40u,1u,41u,30u,32u,21u,43u,0u);
+    let face=array<u32,8>(2u,1u,2u,2u,1u,2u,2u,2u);
+    let uv=array<vec2f,8>(vec2f(.397,.621),vec2f(.679,.655),
+        vec2f(.511,.347),vec2f(.621,.311),vec2f(.597,.626),
+        vec2f(.579,.882),vec2f(.781,.523),vec2f(.33,.624));
+    return shelf_site(ledge[j],face[j],uv[j]+spread);
+}
 fn orchid_site(j:u32,k:u32)->Root {
     if Controls[0].w<3.5 || j>=24u {return empty_root();}
     let raw=vec2f(rand(k+7u),rand(k+3u));
@@ -108,6 +118,8 @@ fn orchid_site(j:u32,k:u32)->Root {
         case 3u: {anchor_point=rock_site(8u,1u,vec2f(.543,.57));span=.385;}
         case 4u: {anchor_point=rock_site(4u,2u,vec2f(.663,.471));span=.31;}
         case 5u: {anchor_point=rock_site(179u,4u,vec2f(.366,.393));}
+        case 6u: {anchor_point=wet_ledge(3u,vec2f(.051,-.043));span=.318;}
+        case 7u: {anchor_point=wet_ledge(6u,vec2f(.134,.025));span=.257;}
         default: {
             let face=j%2u;
             let z=2.28-12.38*(f32((j-6u)/2u)+raw.x)/9.;
@@ -158,6 +170,8 @@ fn slope_site(i:u32,k:u32)->Root {
             // The windward block carries narrow shoots across its upper
             // edge. Keep their roots on the same exposed crown as the taro.
             r=rock_site(9u,0u,vec2f(.431+.54*a,.136+.576*b));
+        } else if j<22272u {
+            r=wet_ledge(j%8u,vec2f(.53*(a-.5),.82*(b-.5)));
         } else if j<41472u {r=shelf_site(id,select(0u,shelf_face(id),c<.39),uv);}
         else if j<69120u {
             // Half the sites follow the exposed crest. The other half
@@ -198,6 +212,14 @@ fn slope_site(i:u32,k:u32)->Root {
         let span=select(.292+.256*c,.315+.228*c,broad);
         r.pos.w=span;
         if broad {r.axis.w=select(0.,1.,which==3u || which==6u);}
+        return r;
+    }
+    if which>=seep_count && which<seep_count+select(8u,16u,broad) {
+        let j=(which-seep_count)%8u;
+        r=wet_ledge(j,vec2f(.407,.326)*(vec2f(a,b)-.5));
+        if r.pos.y<level()+.018 {return empty_root();}
+        r.pos.w=select(.267+.327*c,.142+.247*c,broad);
+        r.axis=vec4f(safe_unit(r.axis.xyz+.391*UP),f32(broad && a<.38));
         return r;
     }
     if r.axis.y<-.39 || r.pos.y<level()+.012 {return empty_root();}
@@ -286,7 +308,11 @@ fn crown_leaf(i:u32)->BankVertex {
     let breeze=.18*sin(1.82*clock_s()+.38*r.pos.y+root.x+1.72*root.z);
     let pos=root+span*((.51+.49*t)*along+w*across*u+n*(.37*t*(1.-t)+breeze*t*t-w*abs(u)*.4));
     let normal=safe_unit(n+across*u*.38-along*(.75*(1.-2.*t)+4.08*breeze*t));
-    return point(pos,normal,uv,plant_code(4u,mix(rand(k+3u),.916,outer*(.537+.366*rand(parent+5u))),rand(parent)));
+    // A flush of young leaves belongs to the end of a shoot. The
+    // sheltered whorls below it retain their darker, mature pigment.
+    let flush=outer*(.517+.441*rand(parent+5u))*smoothstep(.41,.726,base_t);
+    let young=mix(rand(k+3u),.63*rand(k+3u),growth);
+    return point(pos,normal,uv,plant_code(4u,mix(young,.916,flush),rand(parent)));
 }
 fn star(i:u32)->BankVertex {
     let j=FIRST_STAR+i/US_STAR_VERTICES;
