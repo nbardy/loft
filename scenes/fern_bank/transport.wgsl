@@ -33,7 +33,7 @@
     let span=sqrt(max(dot(x,x),max(dot(y,y),dot(x-y,x-y))));
     let r=u32(clamp(ceil(1.46*span),1.,12.));
     let mass=u32(max(1.,round(8192.*area/f32(r*r))));
-    // Both tables together submit 3,344,384 triangles. Reserve
+    // Both tables together submit under 2^22 triangles. Reserve
     // 22 bits for identity, including zero for an unoccupied cell.
     let rank=(min(1023u,mass)<<22u)|(g.x+1u);
     for(var j=0u;j<r;j++){
@@ -87,7 +87,8 @@ fn water_donor(i:u32)->vec4f {
     let a=donor(g.x);
     let facing=dot(a.n,sunlight());
     let cosine=max(select(0.,-.52*facing,a.leaf),facing);
-    let sun=sun_visibility(a.p+a.n*(cell_width()*.42),a.n,.004,4u);
+    let solar=sun_path(a.p+a.n*(cell_width()*.42),a.n,.004,4u);
+    let sun=solar.w+solar.rgb;
     let energy=key_rgb()*(cosine*sun*Controls[5].y*a.opacity);
     OutCells[g.x]=vec4f(a.tint*energy,a.opacity);
 }

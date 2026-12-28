@@ -85,14 +85,31 @@ fn depth_test(q:vec3f)->f32 {
     let ij=vec2i(q.xy*vec2f(textureDimensions(SunDepth)));
     return step(q.z,textureLoad(SunDepth,ij,0));
 }
-fn sun_visibility(p:vec3f,n:vec3f,pixel:f32,quality:u32)->f32 {
+@group(3) @binding(10) var LeafTint:texture_2d<f32>;
+@group(3) @binding(11) var SecondZ:texture_depth_2d;
+// Only a single leaf can pass light through this estimate. The second
+// layer is a hard upper bound on the receiver, including wood and rock.
+fn leaf_flux(ij:vec2i,z:f32,nearest:f32)->vec3f {
+    if !wilderness() || Controls[8].x<=0. || z<=nearest {return vec3f(0.);}
+    let limit=textureLoad(SecondZ,ij,0);
+    if z>limit {return vec3f(0.);}
+    return Controls[8].x*textureLoad(LeafTint,ij,0).rgb;
+}
+fn beam_transmission(q:vec3f)->vec3f {
+    if any(q.xy<=vec2f(0.)) || any(q.xy>=vec2f(1.)) {return vec3f(1.);}
+    let ij=vec2i(q.xy*vec2f(textureDimensions(SunDepth)));
+    let z=textureLoad(SunDepth,ij,0);
+    if q.z<=z {return vec3f(1.);}
+    return leaf_flux(ij,q.z,z);
+}
+fn sun_path(p:vec3f,n:vec3f,pixel:f32,quality:u32)->vec4f {
     let cosine=abs(dot(n,sunlight()));
     let step_m=solar_span()/f32(textureDimensions(SunDepth).x);
     let offset=clamp(pixel,step_m,step_m*2.);
     let front=n*select(-1.,1.,dot(n,sunlight())>=0.);
     let q=on_shadow_map(p+front*(.47+1.08*(1.-cosine))*offset+sunlight()*(.72*step_m));
-    if any(abs(q.xy-.5)>=vec2f(.499)){return 1.;}
-    if quality==1u {return depth_test(q);}
+    if any(abs(q.xy-.5)>=vec2f(.499)){return vec4f(0.,0.,0.,1.);}
+    if quality==1u {return vec4f(0.,0.,0.,depth_test(q));}
     let dims=vec2f(textureDimensions(SunDepth));
     let d=sunlight();
     let x=normalize(cross(UP,d));
@@ -115,14 +132,19 @@ fn sun_visibility(p:vec3f,n:vec3f,pixel:f32,quality:u32)->f32 {
         let disk=.00465*depth_sum/count;
         radius=clamp(sqrt(1.08+disk*disk/(step_m*step_m)),1.06,9.2);
     }
-    var value=0.;
+    var value=vec4f(0.);
     for(var j=0u;j<quality;j++) {
         let b=polar(f32(j)*2.39996323)*sqrt((f32(j)+.5)/f32(quality))*radius;
         let uv=q.xy+b/dims;
         let z=q.z+dot(b,tangent)*step_m/solar_range();
-        value+=step(z,textureLoad(SunDepth,clamp(vec2i(uv*dims),vec2i(0),vec2i(dims)-1),0));
+        let ij=clamp(vec2i(uv*dims),vec2i(0),vec2i(dims)-1);
+        let first=textureLoad(SunDepth,ij,0);
+        value+=vec4f(leaf_flux(ij,z,first),step(z,first));
     }
     return value/f32(quality);
+}
+fn sun_visibility(p:vec3f,n:vec3f,pixel:f32,quality:u32)->f32 {
+    return sun_path(p,n,pixel,quality).w;
 }
 fn key_rgb()->vec3f {
     if wilderness() {return Controls[4].z*vec3f(3.268,2.909,2.374);}

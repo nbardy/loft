@@ -132,7 +132,7 @@ fn moist_air(rgb:vec3f,e:vec3f,d:vec3f,t:f32)->vec3f {
         let cloud=upper*plume;
         let sigma=density*(humid+.028*spray+.014*gorge+.039*cloud);
         let q=on_shadow_map(p);
-        let visibility=.5*(depth_test(q+vec3f(.00063,-.00034,.0))+depth_test(q-vec3f(.00063,-.00034,.0)));
+        let visibility=.5*(beam_transmission(q+vec3f(.00063,-.00034,.0))+beam_transmission(q-vec3f(.00063,-.00034,.0)));
         let sky=outside(p,UP)*(.104+.029*spray+.293*cloud);
         let source=sky+(.326+.164*cloud)*key_rgb()*phase*visibility;
         let a=1.-exp(-sigma*dt);

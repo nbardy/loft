@@ -25,12 +25,17 @@
 @group(1) @binding(4) var<storage,read> Deposits:array<Root>;
 
 const CULLED=vec4f(2,2,2,1);
-@vertex fn sun_vertex(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
+@vertex fn next_vertex(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
+    if !wilderness() || Controls[8].x<=0. {return CULLED;}
     let v=vertex_at(i);
     if v.tag==0u {return CULLED;}
     return key_projection(position(v));
 }
 @fragment fn depth_only(){}
+@fragment fn after_first(@builtin(position) p:vec4f) {
+    // At 36 m orthographic range this tolerance is 72 micrometres.
+    if p.z<=textureLoad(SunDepth,vec2i(p.xy),0)+.000002 {discard;}
+}
 
 struct Hit {
     @builtin(position) position:vec4f,
@@ -41,6 +46,18 @@ struct Hit {
 }
 fn image_vertex(v:Vertex,clip:vec4f)->Hit {
     return Hit(clip,position(v),normal_of(v),unpack2x16unorm(v.chart),v.tag);
+}
+@vertex fn sun_vertex(@builtin(vertex_index) i:u32)->Hit {
+    let v=vertex_at(i);
+    if v.tag==0u {return Hit(CULLED,vec3f(0),UP,vec2f(0),0u);}
+    return image_vertex(v,key_projection(position(v)));
+}
+@fragment fn first_surface(v:Hit)->@location(0) vec4f {
+    let f=patch_at(v);
+    if !wilderness() || Controls[8].x<=0. || v.tag<BLADE {return vec4f(0.);}
+    let n=visible_side(v,sunlight());
+    let a=leaf(v.uv,n,v.tag,f,dot(n,v.n)<0.);
+    return vec4f(a.transmission,1.);
 }
 @vertex fn eye_vertex(@builtin(vertex_index) i:u32)->Hit {
     let v=vertex_at(i);
@@ -422,25 +439,28 @@ fn hue(code:u32)->vec3f {
     if code==BED {return vec3f(.49,.31,.132);}
     return vec3f(.32,.325,.348);
 }
-struct Illumination { key:vec3f, fill:vec3f, solar:f32, gaps:vec3f }
+struct Illumination { key:vec3f, fill:vec3f, solar:f32, gaps:vec3f, transmitted:vec3f }
 fn illuminate(p:vec3f,n:vec3f,m:Tissue,v:vec3f,f:Patch,thin:bool,quality:u32)->Illumination {
     let pixel=f.pixel;
     let separation=select(.052,cell_width()*.726,wilderness());
     let sh=incident_probe(p+n*separation);
     let w=probe_mix(p);
     var d=sunlight();
-    var sun=sun_visibility(p,n,pixel,quality)*m.local_sun;
+    let solar=sun_path(p,n,pixel,quality)*m.local_sun;
+    var sun=solar.w;
+    var tint=solar.rgb;
     var beam=key_rgb();
     var indirect_tint=vec3f(1.);
     if wilderness() && p.y<level() && sample_mode()!=CLAY {
         let depth=level()-p.y;
         let wet=smoothstep(0.,.012,depth);
         let refraction=ripple_focus(p,d,depth,pixel,clock_s());
-        let entry=sun_visibility(refraction.entry,UP,pixel,quality);
+        let entry=sun_path(refraction.entry,UP,pixel,quality);
         let flux=(1.-dielectric_fresnel(d.y,1./WATER_IOR))*refraction.gain;
         // Keep shadows of rocks between the interface and the bed.
         // The solar map is still an air-space estimate in that last span.
-        sun=mix(sun,entry*m.local_sun*mix(.31,1.,sun),wet);
+        tint=mix(tint,entry.rgb*m.local_sun*mix(.31,1.,sun),wet);
+        sun=mix(sun,entry.w*m.local_sun*mix(.31,1.,sun),wet);
         d=normalize(mix(d,refraction.light,wet));
         beam*=mix(vec3f(1.),flux*exp(-refraction.path*DOWNWELLING),wet);
         indirect_tint=exp(-depth*DOWNWELLING);
@@ -473,7 +493,10 @@ fn illuminate(p:vec3f,n:vec3f,m:Tissue,v:vec3f,f:Patch,thin:bool,quality:u32)->I
     let direct=beam*sun*(key*energy+finish*smoothstep(-.05,.115,dot(n,d)));
     let indirect=m.cavity*(diffuse+through)*energy+ambient_spec;
     let gaps=indirect_tint*opening_light(p,n,m,v,quality);
-    return Illumination(direct,indirect_tint*indirect+gaps,sun,gaps);
+    // Forward scatter in a leaf broadens the source. This term can
+    // illuminate diffuse tissue but never makes a solar glint.
+    let transmitted=beam*tint*key*(energy*m.cavity);
+    return Illumination(direct+transmitted,indirect_tint*indirect+gaps,sun,gaps,transmitted);
 }
 fn visible_side(v:Hit,view:vec3f)->vec3f {
     let n=safe_unit(v.n);
@@ -524,6 +547,7 @@ struct Photo { @location(0) light:vec4f, @location(1) face:vec4f }
         case 11u: {shade_rgb=.5+.5*n;}
         case 12u: {shade_rgb=vec3f(l.solar);}
         case 15u: {shade_rgb=l.gaps;ambient=l.gaps;}
+        case 18u: {shade_rgb=l.transmitted;ambient=vec3f(0.);}
         case 16u: {
             // Keep the high byte separate so no 16-bit integer has to
             // survive the mantissa of the half-float exposure buffer.

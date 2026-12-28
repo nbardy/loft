@@ -64,8 +64,9 @@ fn from_opening(i:u32,source:u32)->vec4f {
             p.y=valley_floor(p.xz)+.038;
             if p.y<level() || p.y>.729+level() {continue;}
         }
-        let v=depth_test(on_shadow_map(p));
-        let sun=key_rgb()*(v*max(0.,sunlight().y));
+        let q=on_shadow_map(p);
+        let v=depth_test(q);
+        let sun=key_rgb()*(beam_transmission(q)*max(0.,sunlight().y));
         if i==3u {
             let incoming=incident_probe(p+.116*UP);
             let sky=diffuse_irradiance(incoming,UP);
