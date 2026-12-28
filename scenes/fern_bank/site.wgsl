@@ -46,6 +46,14 @@ fn un_oct(q:vec2f)->vec3f {
 }
 
 struct BankVertex { pos:vec4f, data:vec4f }
+// Six words per submitted vertex. Keep the positions at full precision
+// so a root computed from the triangle cannot drift on a moving camera.
+struct Vertex { x:f32, y:f32, z:f32, tag:u32, normal:u32, chart:u32 }
+fn pack_vertex(v:BankVertex)->Vertex {
+    return Vertex(v.pos.x,v.pos.y,v.pos.z,u32(v.pos.w),pack2x16snorm(v.data.xy),pack2x16unorm(v.data.zw));
+}
+fn position(v:Vertex)->vec3f {return vec3f(v.x,v.y,v.z);}
+fn normal_of(v:Vertex)->vec3f {return un_oct(unpack2x16snorm(v.normal));}
 struct Root { pos:vec4f, axis:vec4f }
 struct Stone { centre:vec3f, size:vec3f, yaw:f32, key:u32 }
 fn shore(xz:vec2f)->f32 {
@@ -71,6 +79,11 @@ fn stone(id:u32)->Stone {
             vec3f(.556,.456,.638),vec3f(.948,.782,.818),vec3f(.671,.506,.728));
         return Stone(centres[id-2u],axes[id-2u],(rand(k+318u)-.5)*1.41,k);
     }
+    if id>=173u {
+        let xz=vec2f(-4.86+1.26*f32(id-173u),-4.78+rand(k+1u)*.65);
+        let radii=vec3f(.94+rand(k+4u)*.7,1.63+1.51*rand(k+2u),1.02+rand(k+3u));
+        return Stone(horizontal(xz,.44*radii.y),radii,.9*rand(k),k);
+    }
     let pebble=id>=42u;
     let a=rand(k)*TURN;
     let d=polar(a);
@@ -84,4 +97,3 @@ fn stone(id:u32)->Stone {
     return Stone(horizontal(xz,shore(xz)+axes.y*(.12+.53*rand(k+5u))),axes,
         2.91*rand(k+6u),k);
 }
-

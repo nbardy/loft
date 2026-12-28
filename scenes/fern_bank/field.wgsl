@@ -1,4 +1,4 @@
-@group(1) @binding(1) var<storage,read> Mesh:array<BankVertex>;
+@group(1) @binding(1) var<storage,read> Mesh:array<Vertex>;
 @group(1) @binding(2) var<storage,read> Probes:array<DiffuseSH>;
 const DIM=vec3u(80,48,80);
 const WIDTH_M=.0525;

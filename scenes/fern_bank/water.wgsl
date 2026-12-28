@@ -10,6 +10,16 @@
 @group(3) @binding(5) var Previous:texture_2d<f32>;
 @group(3) @binding(6) var Exposure:texture_2d<f32>;
 
+@group(3) @binding(7) var NearZ:texture_depth_2d;
+fn distance_at(ij:vec2i)->f32 {
+    let z=textureLoad(NearZ,ij,0);
+    if z>=1. {return 0.;}
+    return length(local_ray(vec2f(ij)+.5))*.006/(1.0001-z);
+}
+fn plate_at(ij:vec2i)->vec4f {
+    return vec4f(textureLoad(Plate,ij,0).rgb,distance_at(ij));
+}
+
 @compute @workgroup_size(1) fn open_sample(){
     let i=u32(Counter[0].z);
     var shift=vec2f(0);
@@ -50,9 +60,9 @@ fn contact(pixel:vec2f,p:vec3f,t:f32,n:vec3f)->f32 {
         let h=(f32(i)+.55)/16.;
         let xy=vec2f(floor(pixel+polar(f32(i)*2.39996323)*(1.15+h*h*radius)))+.5;
         if any(xy<vec2f(0)) || any(xy>=vec2f(frame.size.xy)) {continue;}
-        let z=textureLoad(Plate,vec2i(xy),0).w;
+        let z=distance_at(vec2i(xy));
         if z<.001 || abs(z-t)>.113 {continue;}
-        let delta=eye()+sight(xy)*z-p;
+        let delta=focused_origin()+sight(xy)*z-p;
         let len=length(delta);
         let cos_n=(dot(delta,n)-max(.00061*t,.41*scale))/max(.0001,len);
         dark+=saturate(cos_n-.077)*(1.-smoothstep(.006,.094,len));
@@ -112,7 +122,7 @@ fn mirror_radiance(p:vec3f,d:vec3f,t:f32)->vec3f {
 fn submerged(p:vec3f,d:vec3f,t:f32,under:vec4f)->vec4f {
     var path=.83;
     if under.w>0. {
-        let bed=eye()+normalize(p-eye())*under.w;
+        let bed=focused_origin()+normalize(p-focused_origin())*under.w;
         path=clamp((p.y-bed.y)/max(.12,-d.y),0.,1.69);
     }
     var value=under.rgb;
@@ -120,9 +130,9 @@ fn submerged(p:vec3f,d:vec3f,t:f32,under:vec4f)->vec4f {
         let uv=screen_uv(p+d*path);
         if any(abs(uv-.5)>vec2f(.499)) {break;}
         let pixel=uv_pixel(uv);
-        let plate=textureLoad(Plate,pixel,0);
+        let plate=plate_at(pixel);
         if plate.w==0. {break;}
-        let target_p=eye()+sight(vec2f(pixel)+.5)*plate.w;
+        let target_p=focused_origin()+sight(vec2f(pixel)+.5)*plate.w;
         if target_p.y>level()+.005 || plate.w<t-.012 {break;}
         value=plate.rgb;
         path=mix(path,clamp((target_p.y-p.y)/min(-.048,d.y),0.,2.),.74);
@@ -166,9 +176,9 @@ fn mist(rgb:vec3f,e:vec3f,d:vec3f,t:f32)->vec3f {
 }
 
 @fragment fn interface_pixel(@builtin(position) pos:vec4f)->@location(0) vec4f {
-    let e=eye();
+    let e=focused_origin();
     let d=sight(pos.xy);
-    let a=textureLoad(Plate,vec2i(pos.xy),0);
+    let a=plate_at(vec2i(pos.xy));
     let occupied=a.w>.001;
     let channel=sample_mode();
     let color=channel==0u || channel==8u;
@@ -180,8 +190,9 @@ fn mist(rgb:vec3f,e:vec3f,d:vec3f,t:f32)->vec3f {
     if channel==6u || channel==7u {rgb=select(vec3f(0),a.rgb,occupied);}
     if occupied {
         let surf=textureLoad(Surface,vec2i(pos.xy),0);
-        let ao=contact(pos.xy,e+d*a.w,a.w,surf.xyz);
-        rgb*=mix(1.,ao,surf.a);
+        let n=un_oct(vec2f(textureLoad(Plate,vec2i(pos.xy),0).w,surf.w));
+        let ao=contact(pos.xy,e+d*a.w,a.w,n);
+        rgb=max(vec3f(0.),rgb-(1.-ao)*surf.rgb);
     }
     if studio()==0u && color {
         let dist=interface_range(e,d);

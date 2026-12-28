@@ -17,5 +17,6 @@
     Controls[4]=key;
     Controls[5]=view;
     Controls[6]=vec4f(f32(shape),f32(light),1.,0.);
+    Controls[7]={{DETAIL}}();
     Sample[0]=vec4f(0.);
 }

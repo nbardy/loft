@@ -1,6 +1,7 @@
 // Local metres, Y up. A stone is cut by planes, recessed along a partly
 // cemented bed, then tilted. The same bed can guide mineral and root placement.
-// Form 0 is the reference ellipsoid, 1 the cleaved block, 2 the weathered face.
+// Form 0 is the reference ellipsoid, 1 the cleaved block, 2 the weathered face,
+// 3 the broken outcrop with opposed fracture walls and chipped bedding.
 // Profile check at seed 17, radii (.86,.48,.63), res 80, face 1 centre:
 // opening 1, fill 0. Z goes from .6494 m at form 1 to .4614 m at form 2.
 struct BedrockVertex { p: vec3f, n: vec3f }
@@ -148,6 +149,120 @@ fn br_recess(s: vec3f, key: vec4f, detail: f32) -> vec4f {
     return (.094+.196*detail)*cave + detail*(.083*lower+.105*upper+.136*crack);
 }
 
+// Use the corner order and mixer of planet/continuum_surface. Interpolate
+// heights linearly in each tetrahedron so each fresh chip has a plane normal.
+// Each result lies in [-1,1] even where a crack crosses a tetrahedron edge.
+fn br_chips(p: vec3f, frame: mat3x3f, offset: vec3f) -> vec4f {
+    let x = frame*p + offset;
+    let q = x + dot(x,vec3f(1./3.));
+    let f = fract(q);
+    let ahead = vec3f(step(f.y,f.x),step(f.z,f.y),1.-step(f.z,f.x));
+    let a = min(ahead,1.-ahead.zxy);
+    let b = max(ahead,1.-ahead.zxy);
+    let stride = vec3u(1u,0x9e3779b9u,0x85ebca6bu);
+    let base = dot(bitcast<vec3u>(vec3i(floor(q))),stride);
+    var h = base + vec4u(0u,dot(vec3u(a),stride),dot(vec3u(b),stride),0x24234425u);
+    h = (h ^ (h >> vec4u(16))) * 0x7feb352du;
+    h = (h ^ (h >> vec4u(15))) * 0x846ca68bu;
+    let z = vec4f(h >> vec4u(8)) * (2./16777216.) - 1.;
+    let g = (z.y-z.x)*a + (z.z-z.y)*(b-a) + (z.w-z.z)*(1.-b);
+    return vec4f((g+dot(g,vec3f(1./3.)))*frame,z.x+dot(g,f));
+}
+
+// Two blocks cut back to the same fracture. In reciprocal radius, clipping
+// a block takes the larger support and the first surface seen takes the smaller.
+// Independent flank inclinations leave an offset step when the slot closes.
+fn br_split(a: vec4f, b: vec4f, trace: vec4f, depth: vec4f, k: f32) -> vec4f {
+    let root = .5*(a+b) + depth;
+    let left = br_bevel(a,root+2.82*trace,k);
+    let right = br_bevel(b,root-1.91*trace,k);
+    return -br_bevel(-left,-right,.64*k);
+}
+
+fn br_outcrop(d: vec3f, key: vec4f, fresh: f32, scale: f32, detail: f32) -> vec4f {
+    let hand = vec3f(select(-1.,1.,key.y<=0.),1.,select(-1.,1.,key.z>=0.));
+    let p = d*hand;
+    let k = .014 + .095*(1.-fresh) + .047*(1.-scale);
+    // One foot holds the three broken crowns together. Opposing side
+    // planes set the span, truncated by oblique cuts around the perimeter.
+    var foot = br_bevel(br_plane(p,vec3f(-.98+.24*key.w,.31*key.y,.11+.35*key.z)),
+                        br_plane(p,vec3f(.959+.24*key.w,.12-.27*key.y,.13+.19*key.x)),k);
+    foot = br_bevel(foot,br_plane(p,vec3f(.07+.35*key.x,-1.08,.16*key.z)),k);
+    foot = br_bevel(foot,br_plane(p,vec3f(-.08+.4*key.w,.17+.26*key.x,-1.+.22*key.y)),k);
+    foot = br_bevel(foot,br_plane(p,vec3f(-.721,-.44+.41*key.z,-.578)),k);
+    foot = br_bevel(foot,br_plane(p,vec3f(.632+.24*key.x,-.12,-.72)),k);
+    foot = br_bevel(foot,br_plane(p,vec3f(.11,.623-.31*key.z,-.806)),k);
+    foot = br_bevel(foot,br_plane(p,vec3f(-.24,-.76,.597+.21*key.w)),k);
+    foot = br_bevel(foot,br_plane(p,vec3f(.61,-.485,.423-.29*key.y)),k);
+
+    var wall = br_bevel(br_plane(p,vec3f(-.17+.25*key.y,-.127,.903+.23*key.z)),
+                        br_plane(p,vec3f(-.094+.37*key.z,1.06+.16*key.x,.067+.14*key.w)),k);
+    wall = br_bevel(wall,br_plane(p,vec3f(.027+.19*key.z,.533,.713-.22*key.w)),k);
+    wall = br_bevel(wall,br_plane(p,vec3f(-.35,.671,.513+.32*key.y)),k);
+    var spur = br_bevel(br_plane(p,vec3f(-.119+.19*key.x,.151+.31*key.y,1.065-.18*key.w)),
+                        br_plane(p,vec3f(.126+.21*key.x,.905+.145*key.y,-.098)),k);
+    spur = br_bevel(spur,br_plane(p,vec3f(.496+.11*key.w,.62+.231*key.x,.278)),k);
+    spur = br_bevel(spur,br_plane(p,vec3f(.784,.033+.4*key.w,.463)),k);
+    var flake = br_bevel(br_plane(p,vec3f(.12,.083,1.018-.25*key.w)),
+                         br_plane(p,vec3f(-.365,.88,-.145+.28*key.y)),k);
+    flake = br_bevel(flake,br_plane(p,vec3f(-.802-.243*key.z,.293,.421+.191*key.y)),k);
+
+    // Three chip sizes. Keep the largest in small stones and stop introducing
+    // sharper facets once the sample grid can no longer resolve their faces.
+    let coarse = br_chips(p,mat3x3f(3.2,-.62,-1.46,.38,4.71,-.61,1.1,.88,3.6),19.*key.xyz);
+    var mid = vec4f(0.);
+    var grit = vec4f(0.);
+    if scale>0. {
+        mid = scale*br_chips(p,mat3x3f(7.12,1.35,5.21,-1.43,10.8,.07,-5.67,-.31,7.81),31.*key.yzw);
+    }
+    if detail>0. {
+        grit = detail*br_chips(p,mat3x3f(-11.25,.71,9.25,2.81,16.21,2.64,8.67,2.73,12.81),51.*key.wxy);
+    }
+    let sharp = (.28+.72*scale)*fresh;
+    let offset = .046*coarse + .02*mid;
+    let cross_cut = br_plane(p,vec3f(-1.,-.14-.67*key.x,-.47+.22*key.w)) + offset;
+    let cross_gap = br_ramp(br_plane(p,vec3f(.1,-1.,.24))+.32*coarse,-.68,.3);
+    let west = br_split(wall,flake,(.21+.79*scale)*cross_cut,sharp*(.123*cross_gap+.058*mid),k);
+    let kink = br_bevel(br_plane(p,vec3f(-.28,.29,-.135)),vec4f(0.),.036);
+    let fault = br_plane(p,vec3f(1.,.12-.7*key.y,-.082-.56*key.x))-kink-offset;
+    let gap = br_ramp(br_plane(p,vec3f(.34,1.,.55))-.23*coarse,-.34,.79);
+    let cap = br_split(west,spur,(.25+.91*scale)*fault,sharp*(.199*gap+.088*coarse+.051*grit),k);
+    let chips = (.019+.022*scale)*coarse + .018*mid + .009*grit;
+    let hull = br_bevel(foot,cap,k) + (.44+.56*fresh)*chips;
+    let h = br_bevel(hull,vec4f(0.,0.,0.,.655),.022);
+    return vec4f(h.xyz*hand,h.w);
+}
+
+// A pair of chisel faces meet at the bed. Break their rim into short plates.
+fn br_gouge(t: vec4f, rim: vec4f) -> vec4f {
+    return br_bevel(vec4f(0.,0.,0.,1.)+rim-br_bevel(t,-1.53*t,.19),vec4f(0.),.164);
+}
+
+fn br_spall(s: vec3f, key: vec4f, fresh: f32, scale: f32, detail: f32) -> vec4f {
+    let joint = br_fault(s,key);
+    let tooth = br_chips(s,mat3x3f(6.53,.81,-2.86,-1.3,8.2,-1.85,2.91,1.78,6.22),23.*key.zxw);
+    let y = br_plane(s,vec3f(0,1,0));
+    let slot = br_gouge((8.+5.5*detail)*y,.49*tooth);
+    let open = br_mul(joint.opening,vec4f(0,0,0,1)-.91*joint.filling);
+    let wear = br_mul(open,vec4f(0,0,0,.64)+.36*joint.wear);
+    var cut = .125*br_mul(slot,wear);
+
+    // Two bedding planes daylight on different flanks. A transverse impact
+    // has taken a four-sided chip from just one edge of the principal seam.
+    let lower = br_plane(s,vec3f(.125,1.,-.068)) + vec4f(0,0,0,.315) + .031*tooth;
+    let upper = br_plane(s,vec3f(.078,1.,-.07)) - vec4f(0,0,0,.367) - .024*tooth;
+    let bank = br_plane(s,vec3f(.92,0.,.13)) + .29*tooth;
+    cut += .068*br_mul(br_gouge(10.1*lower,-.38*tooth),br_ramp(bank,.17,-.62));
+    cut += .089*br_mul(br_gouge(11.8*upper,.46*tooth),br_ramp(bank,-.43,.54));
+    let u = br_plane(s,vec3f(1.,.63,.32+.29*key.y)) + .042*tooth;
+    let v = br_plane(s,vec3f(-.34,1.,-.055)) - .057*tooth;
+    let pit = br_bevel(br_bevel(1.7*u,-1.25*u,.023),br_bevel(1.1*v,-1.6*v,.025),.015);
+    cut += .74*br_bevel(vec4f(0,0,0,.195)-pit,vec4f(0.),.025);
+    // Even summing all four peak depths gives < .56. The radius multiplier
+    // is positive, so the bearing and the original bed elevation survive.
+    return scale*(.41+.59*fresh)*cut;
+}
+
 fn br_corner(face: u32, ij: vec2u, res: u32, radii: vec3f, key: vec4f, form: f32) -> BedrockVertex {
     // Integer centring makes opposing chart orders meet bit for bit.
     let uv = vec2f(2*vec2i(ij)-vec2i(i32(res)))/f32(res);
@@ -164,17 +279,25 @@ fn br_corner(face: u32, ij: vec2u, res: u32, radii: vec3f, key: vec4f, form: f32
     let cleave = clamp(form,0.,1.);
     let age = clamp(form-1.,0.,1.);
     let detail = smoothstep(9.,54.,f32(res));
-    let hull = br_block(d,key,age,detail);
+    let split = clamp(form-2.,0.,1.);
+    let scale = smoothstep(7.,32.,f32(res));
+    let fresh = .21+.79*smoothstep(-.47,.35,key.x-.3*key.w);
+    var hull: vec4f;
+    if split<1. { hull = br_block(d,key,age,detail); }
+    if split>0. { hull = mix(hull,br_outcrop(d,key,fresh,scale,detail),split); }
     let g = mix(1.,hull.w,cleave);
     let q = d/g;
     // Homogeneous extension of the directional support, |x| g(x/|x|).
     let grad = hull.xyz*cleave;
     var n = grad + d*(g-dot(grad,d));
     var p = q;
-    if age>0. && q.y>-.72 && q.y<.74 {
+    if age>0. && q.y>-.72 && q.y<.74 && (split<1. || scale>0.) {
         let inv_r = inverseSqrt(max(.000001,dot(q.xz,q.xz)));
         let az = q.xz*inv_r;
-        let e = age*br_recess(vec3f(az.x,q.y,az.y),key,detail);
+        let s = vec3f(az.x,q.y,az.y);
+        var e: vec4f;
+        if split<1. { e = age*br_recess(s,key,detail); }
+        if split>0. { e = mix(e,br_spall(s,key,fresh,scale,detail),split); }
         let f = 1.-e.w;
         let lateral = (e.xz-az*dot(az,e.xz))*inv_r;
         // Radius scales by f(angle,y)>0. Since the displacement leaves angle

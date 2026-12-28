@@ -3,15 +3,16 @@
 //@import "../../stdlib/domains/bedded_rock.wgsl"
 //@import "../../stdlib/materials/karst.wgsl"
 //@import "../../stdlib/botany/understory.wgsl"
+//@import "../../stdlib/botany/epiphytes.wgsl"
 //@import "site.wgsl"
 //@import "view.wgsl"
 //@import "field.wgsl"
 
 const CULLED=vec4f(2,2,2,1);
 @vertex fn sun_vertex(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
-    let v=Mesh[i].pos;
-    if v.w==0. {return CULLED;}
-    return key_projection(v.xyz);
+    let v=Mesh[i];
+    if v.tag==0u {return CULLED;}
+    return key_projection(position(v));
 }
 @fragment fn depth_only(){}
 
@@ -22,35 +23,108 @@ struct Hit {
     @location(2) uv:vec2f,
     @location(3) @interpolate(flat) tag:u32
 }
-fn image_vertex(i:u32,shift:vec2f,mirror:bool)->Hit {
-    let v=Mesh[i];
-    var p=v.pos.xyz;
-    if v.pos.w==0. || (mirror && studio()!=0u) {return Hit(CULLED,vec3f(0),UP,vec2f(0),0u);}
-    if mirror {p.y=2.*level()-p.y;}
-    return Hit(camera_clip(p,shift),v.pos.xyz,un_oct(v.data.xy),v.data.zw,u32(v.pos.w));
+fn image_vertex(v:Vertex,clip:vec4f)->Hit {
+    return Hit(clip,position(v),normal_of(v),unpack2x16unorm(v.chart),v.tag);
 }
-@vertex fn eye_vertex(@builtin(vertex_index) i:u32)->Hit {return image_vertex(i,Sample[0].xy,false);}
-@vertex fn mirror_vertex(@builtin(vertex_index) i:u32)->Hit {return image_vertex(i,vec2f(0.),true);}
+@vertex fn eye_vertex(@builtin(vertex_index) i:u32)->Hit {
+    let v=Mesh[i];
+    if v.tag==0u {return Hit(CULLED,vec3f(0),UP,vec2f(0),0u);}
+    return image_vertex(v,sample_clip(position(v)));
+}
+@vertex fn mirror_vertex(@builtin(vertex_index) i:u32)->Hit {
+    let v=Mesh[i];
+    if v.tag==0u || studio()!=0u {return Hit(CULLED,vec3f(0),UP,vec2f(0),0u);}
+    let p=vec3f(v.x,2.*level()-v.y,v.z);
+    return image_vertex(v,camera_clip(p,vec2f(0)));
+}
 
 struct Tissue {
     body:vec3f, normal:vec3f, transmission:vec3f, rough:f32, cavity:f32, film:f32, green:f32,
+    water_normal:vec3f, water_rough:f32, local_sun:f32
 }
-fn limestone(p:vec3f,n:vec3f,id:u32,pixel:f32)->Tissue {
+// Height is measured along the mesh normal. The ray solve takes place in
+// its tangent plane so a glancing view can reveal the far wall of a pore.
+struct Relief { q:vec3f, grad:vec3f, sun:f32, ambient:f32 }
+fn trace_relief(base:vec3f,n:vec3f,v:vec3f,light:vec3f,key:u32,fp:f32,amount:f32)->Relief {
+    let scale=amount*(1.-smoothstep(.006,.022,fp));
+    if scale<=.0001 {return Relief(base,vec3f(0),1.,1.);}
+    let nv=dot(n,v);
+    let travel=smoothstep(.04,.30,nv)*(1.-smoothstep(.003,.012,fp));
+    let span=(v-n*nv)*(travel*scale/max(.215,nv));
+    var q=base;
+    if dot(span,span)>.00026 {
+        var upper=.015;
+        var high_error=.015;
+        var lower=-.015;
+        // Keep the first crossing on the way in from the eye. The
+        // secant is bracketed even when a subsequent ridge is taller.
+        for(var i=0u;i<9u;i++){
+            let h=.015-f32(i+1u)*(.03/9.);
+            let e=h-karst_crust(base+span*h,key,fp).w;
+            if e<=0. {
+                lower=h;
+                let u=clamp(-e/max(.000001,high_error-e),.05,.95);
+                let trial=mix(h,upper,u);
+                let error=trial-karst_crust(base+span*trial,key,fp).w;
+                if error<0. {lower=trial;} else {upper=trial;}
+                let u2=select(-e,-error,error<0.);
+                let h2=select(error,high_error,error<0.);
+                q=base+span*mix(lower,upper,saturate(u2/max(.000001,h2+u2)));
+                break;
+            }
+            upper=h;
+            high_error=e;
+        }
+    }
+    let crust=karst_crust(q,key,fp);
+    let grad=(crust.xyz-n*dot(n,crust.xyz))*scale;
+    let cosine=dot(n,light);
+    var shade=1.;
+    var bowl=0.;
+    if fp<.009 {
+        if cosine>.025 && cosine<.92 {
+            let d=light-cosine*n;
+            for(var j=0u;j<4u;j++){
+                let dist=.0039*exp2(f32(j));
+                let x=karst_crust(q+d*dist,key,fp).w;
+                let excess=(x-crust.w)*scale-dist*cosine;
+                shade=min(shade,1.-smoothstep(.00035,.0013+.68*fp,excess));
+            }
+        }
+        let across=safe_unit(cross(n,select(UP,vec3f(1,0,0),abs(n.y)>.82)));
+        let along=cross(across,n);
+        for(var j=0u;j<4u;j++){
+            let offset=select(across,along,j>=2u)*select(.014,-.014,j%2u==0u);
+            let diff=(karst_crust(q+offset,key,fp).w-crust.w)*scale;
+            bowl+=saturate(diff/.014)*.25;
+        }
+    }
+    let fade=1.-smoothstep(.005,.009,fp);
+    return Relief(q,grad,mix(1.,shade,fade),1.-min(.57,bowl*.88)*fade);
+}
+fn limestone(p:vec3f,n:vec3f,id:u32,pixel:f32,view:vec3f,bed:f32)->Tissue {
     var axes=mat3x3f(vec3f(1,0,0),UP,vec3f(0,0,1));
     var xyz=p;
-    var joint=vec4f(dot(p,normalize(vec3f(-.116,1.,.064))),1.,0.,.6);
     var key=seed_of_bank();
+    var size=HERO_RADIUS;
     if id!=SECTION {
         let s=stone(id);
         axes=yaw_matrix(s.yaw);
         key=s.key;
+        size=s.size;
         xyz=transpose(axes)*(p-s.centre);
-        joint=bedrock_joint(xyz,s.size,key);
     }
+    let local_n=transpose(axes)*n;
+    let amount=saturate(Controls[0].z)*Controls[7].x*(1.-.84*bed)*smoothstep(.044,.211,size.y);
+    let a=trace_relief(xyz,local_n,transpose(axes)*view,transpose(axes)*sunlight(),key,pixel,amount);
+    var joint=vec4f(dot(a.q,normalize(vec3f(-.116,1.,.064))),1.,0.,.6);
+    if id!=SECTION {joint=bedrock_joint(a.q,size,key);}
     if Controls[1].w>=0. {joint.z=Controls[1].w;}
-    let surface=karst(xyz,transpose(axes)*n,key,joint,pixel,p.y-level(),Controls[0].z);
-    return Tissue(surface.albedo,axes*surface.normal,vec3f(0),surface.rough,
-        surface.cavity,surface.coat,surface.moss);
+    let s=karst(a.q,local_n,key,joint,pixel,p.y-level()+a.q.y-xyz.y,Controls[0].z);
+    let slope=s.normal/max(.15,dot(local_n,s.normal))-a.grad;
+    let film=normalize(s.film_normal-.12*a.grad);
+    return Tissue(s.albedo,axes*normalize(slope),vec3f(0),s.rough,s.cavity*a.ambient,
+        s.coat,s.moss,axes*film,s.film_rough,a.sun);
 }
 fn mineral_bed(p:vec3f,n:vec3f,pixel:f32)->Tissue {
     let ripple=km_band(p,n,vec3f(8.,2.,6.),42u,pixel);
@@ -63,7 +137,7 @@ fn mineral_bed(p:vec3f,n:vec3f,pixel:f32)->Tissue {
     let body=pigment*(1.-.42*wet)*(1.+.42*sand.value);
     let slope=.0017*ripple.grad+.0013*coarse.grad+.000236*sand.grad;
     let film=wet*smoothstep(-.028,.015,p.y-level());
-    return Tissue(body,normalize(n-slope),vec3f(0.),.81-.32*wet,1.,film,0.);
+    return Tissue(body,normalize(n-slope),vec3f(0.),.81-.32*wet,1.,film,0.,normalize(n-.15*slope),.24,1.);
 }
 fn timber(p:vec3f,n:vec3f,pixel:f32)->Tissue {
     let warp=km_band(p,n,vec3f(6.,2.,6.),531u,pixel);
@@ -73,15 +147,18 @@ fn timber(p:vec3f,n:vec3f,pixel:f32)->Tissue {
     let bark=mix(vec3f(.026,.017,.012),vec3f(.177,.112,.064),
         smoothstep(-.52,.73,.41*warp.value+.82*split.value+.48*fibres.value));
     let grad=.006*warp.grad+.0039*split.grad+.00081*fibres.grad;
-    return Tissue(bark,normalize(n-grad),vec3f(0.),.84,.96,0.,0.);
+    return Tissue(bark,normalize(n-grad),vec3f(0.),.84,.96,0.,0.,n,.5,1.);
 }
-fn leaf(uv:vec2f,n:vec3f,code:u32,fp:f32)->Tissue {
+fn leaf(uv:vec2f,n:vec3f,code:u32,fp:f32,underside:bool)->Tissue {
     let kind=code/BLADE-1u;
     let age=f32((code>>8u)&255u)/255.;
     let tone=f32(code&255u)/255.;
-    if kind<4u {
-        let a=understory_leaf(uv,f32(kind),age,tone,fp);
-        return Tissue(a.albedo,n,a.transmission,a.rough,1.,0.,a.vein);
+    if kind<4u || kind>=6u {
+        var a:UnderstoryLeaf;
+        if kind<4u {a=understory_leaf(uv,f32(kind),age,tone,fp,underside);}
+        else {a=epiphyte_leaf(uv,f32(kind),age,tone,fp);}
+        let pigment=select(a.albedo,vec3f(.032,.038,.019)+.81*a.albedo,underside && kind!=3u);
+        return Tissue(pigment,n,a.transmission,a.rough,1.,0.,a.vein,n,.5,1.);
     }
     let h=abs(uv.x-.5)*2.;
     let mid=us_stripe(uv.x-.5,.031,fp/.22);
@@ -92,14 +169,14 @@ fn leaf(uv:vec2f,n:vec3f,code:u32,fp:f32)->Tissue {
     let leaf_rgb=mix(base,vec3f(.218,.266,.094),.56*vein)*(.81+.32*uv.y);
     let petal=mix(vec3f(.634,.085,.106),vec3f(.907,.442,.422),uv.y+.08*vein);
     let flux=select(vec3f(.067,.146,.028),vec3f(.283,.092,.077),kind==5u);
-    return Tissue(select(leaf_rgb,petal,kind==5u),n,flux*(1.-.53*vein),.45,1.,0.,vein);
+    return Tissue(select(leaf_rgb,petal,kind==5u),n,flux*(1.-.53*vein),.45,1.,0.,vein,n,.45,1.);
 }
-fn tissue(v:Hit,n:vec3f,pixel:f32,fp:f32)->Tissue {
-    if sample_mode()==CLAY {return Tissue(vec3f(.245),n,vec3f(0.),.76,1.,0.,0.);}
-    if v.tag>=BLADE {return leaf(v.uv,n,v.tag,fp);}
+fn tissue(v:Hit,n:vec3f,pixel:f32,fp:f32,view:vec3f)->Tissue {
+    if sample_mode()==CLAY {return Tissue(vec3f(.245),n,vec3f(0.),.76,1.,0.,0.,n,.76,1.);}
+    if v.tag>=BLADE {return leaf(v.uv,n,v.tag,fp,dot(n,v.n)<0.);}
     if v.tag==TIMBER {return timber(v.p,n,pixel);}
     if v.tag==BED {return mineral_bed(v.p,n,pixel);}
-    return limestone(v.p,n,v.tag,pixel);
+    return limestone(v.p,n,v.tag,pixel,view,v.uv.x);
 }
 
 fn fifth(x:f32)->f32 {let q=x*x;return q*q*x;}
@@ -125,8 +202,9 @@ fn angular(sh:DiffuseSH,n:vec3f,p:vec3f,weight:f32)->vec3f {
 }
 fn hue(code:u32)->vec3f {
     if code>=BLADE {
-        let pal=array<vec3f,6>(vec3f(.043,.34,.105),vec3f(.54,.49,.26),vec3f(.39,.64,.051),
-            vec3f(.93,.37,.032),vec3f(.048,.317,.174),vec3f(.91,.071,.346));
+        let pal=array<vec3f,10>(vec3f(.043,.34,.105),vec3f(.54,.49,.26),vec3f(.39,.64,.051),
+            vec3f(.93,.37,.032),vec3f(.048,.317,.174),vec3f(.91,.071,.346),
+            vec3f(.095,.732,.143),vec3f(.04,.56,.41),vec3f(.231,.59,.085),vec3f(.394,.209,.059));
         return pal[code/BLADE-1u];
     }
     if code==TIMBER {return vec3f(.29,.096,.027);}
@@ -138,7 +216,7 @@ fn illuminate(p:vec3f,n:vec3f,m:Tissue,v:vec3f,pixel:f32,thin:bool,quality:u32)-
     let sh=incident_probe(p+n*.052);
     let w=probe_mix(p);
     let d=sunlight();
-    let sun=sun_visibility(p,n,pixel,quality);
+    let sun=sun_visibility(p,n,pixel,quality)*m.local_sun;
     let nl=dot(m.normal,d);
     let nv=saturate(dot(m.normal,v));
     let front=max(0.,nl)*smoothstep(-.14,.08,dot(n,d));
@@ -146,12 +224,18 @@ fn illuminate(p:vec3f,n:vec3f,m:Tissue,v:vec3f,pixel:f32,thin:bool,quality:u32)-
     let key=m.body*front+m.transmission*back;
     let diffuse=angular(sh,m.normal,p,w)*m.body;
     var through=vec3f(0.);
-    if thin {through=m.transmission*angular(sh,-m.normal,p,w);}
-    let sheen=.021+.979*fifth(1.-nv);
-    let reflected=angular(sh,reflect(-v,m.normal),p,w);
+    if thin {
+        // Against a cliff the two sides of a leaf see different spaces.
+        let back_light=incident_probe(p-n*.052);
+        through=m.transmission*angular(back_light,-m.normal,p,w);
+    }
+    let film_nv=saturate(dot(m.water_normal,v));
+    let sheen=.021+.979*fifth(1.-film_nv);
+    let mirror_n=safe_unit(mix(m.normal,m.water_normal,m.film));
+    let reflected=angular(sh,reflect(-v,mirror_n),p,w);
     let f0=select(.034,.027,thin);
     let spec=ggx(m.normal,d,v,max(.23,m.rough),f0);
-    let coat=ggx(m.normal,d,v,.219,.021);
+    let coat=ggx(m.water_normal,d,v,max(.145,m.water_rough),.021);
     let finish=mix(spec,coat,m.film);
     let ambient_spec=mix(f0*(1.-.62*m.rough),sheen,m.film)*reflected;
     let energy=1.-mix(f0,mix(.022,sheen,.72),m.film);
@@ -170,31 +254,30 @@ fn visible_side(v:Hit,view:vec3f)->vec3f {
     let e=eye();
     let view=normalize(vec3f(e.x,2.*level()-e.y,e.z)-v.p);
     let n=visible_side(v,view);
-    let m=tissue(v,n,max(pixel,.008),max(.061,max(du.y,.22*du.x)));
+    let m=tissue(v,n,max(pixel,.008),max(.061,max(du.y,.22*du.x)),view);
     let l=illuminate(v.p,n,m,view,pixel,v.tag>=BLADE,4u);
     return vec4f(l.key+l.fill,1.);
 }
 
 struct Photo { @location(0) light:vec4f, @location(1) face:vec4f }
-fn lum(rgb:vec3f)->f32 {return dot(rgb,vec3f(.2126,.7152,.0722));}
 @fragment fn shade(v:Hit)->Photo {
     let pixel=max(length(dpdx(v.p)),length(dpdy(v.p)));
     let du=fwidth(v.uv);
     let fp=max(du.y,.22*du.x);
-    let view=normalize(eye()-v.p);
+    let view=normalize(focused_origin()-v.p);
     let n=visible_side(v,view);
-    let m=tissue(v,n,pixel,fp);
+    let m=tissue(v,n,pixel,fp,view);
     let l=illuminate(v.p,n,m,view,pixel,v.tag>=BLADE,16u);
     let total=l.key+l.fill;
     var shade_rgb=total;
-    var ambient=lum(l.fill)/max(.00001,lum(total));
+    var ambient=l.fill;
     switch sample_mode() {
         case 1u: {shade_rgb=vec3f(1.);}
         case 3u: {shade_rgb=m.body;}
         case 4u: {shade_rgb=.5+.5*m.normal;}
         case 5u: {shade_rgb=vec3f(m.rough);}
-        case 6u: {shade_rgb=l.key;ambient=0.;}
-        case 7u: {shade_rgb=l.fill;ambient=1.;}
+        case 6u: {shade_rgb=l.key;ambient=vec3f(0.);}
+        case 7u: {shade_rgb=l.fill;}
         case 9u: {shade_rgb=hue(v.tag);}
         case 10u: {shade_rgb=vec3f(m.film,m.green,1.-m.cavity);}
         case 11u: {shade_rgb=.5+.5*n;}
@@ -202,5 +285,8 @@ fn lum(rgb:vec3f)->f32 {return dot(rgb,vec3f(.2126,.7152,.0722));}
         case 13u: {shade_rgb=select(vec3f(1.,0.,.35),vec3f(.01,.061,.014),all(abs(total)<vec3f(65000)));}
         default: {}
     }
-    return Photo(vec4f(shade_rgb,length(v.p-eye())),vec4f(n,saturate(ambient)));
+    // Keep the three bands of indirect light. Contact cannot remove
+    // the direct sunlight in the same pixel, even if it is another hue.
+    let xy=oct(n);
+    return Photo(vec4f(shade_rgb,xy.x),vec4f(ambient,xy.y));
 }

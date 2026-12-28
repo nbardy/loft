@@ -20,11 +20,11 @@
 // to break ties rather than letting GPU dispatch order decide the colour.
 @compute @workgroup_size(64) fn cover(@builtin(global_invocation_id) g:vec3u) {
     if Controls[6].y==0. || studio()==4u {return;}
-    let a=Mesh[g.x*3u].pos;
-    if a.w==0. {return;}
-    let q=cell_at(a.xyz);
-    let x=cell_at(Mesh[g.x*3u+1u].pos.xyz)-q;
-    let y=cell_at(Mesh[g.x*3u+2u].pos.xyz)-q;
+    let a=Mesh[g.x*3u];
+    if a.tag==0u {return;}
+    let q=cell_at(position(a));
+    let x=cell_at(position(Mesh[g.x*3u+1u]))-q;
+    let y=cell_at(position(Mesh[g.x*3u+2u]))-q;
     let area=.5*length(cross(x,y));
     if area<.000002 {return;}
     let span=sqrt(max(dot(x,x),max(dot(y,y),dot(x-y,x-y))));
@@ -48,10 +48,10 @@ fn donor(i:u32)->Donor {
     let amount=f32(Occupied[2u*i])/8192.;
     let choice=(Occupied[2u*i+1u]&2097151u)-1u;
     let vertex=Mesh[choice*3u];
-    let tag=u32(vertex.pos.w);
+    let tag=vertex.tag;
     let leaf=tag>=BLADE;
     let p=CELL_BASE+WIDTH_M*(vec3f(cell_3d(i,DIM))+.5);
-    let n=un_oct(vertex.data.xy);
+    let n=normal_of(vertex);
     let green=step(2.5,Controls[0].z)*smoothstep(.28,.86,n.y);
     var tint=mix(vec3f(.154,.138,.119),vec3f(.085,.128,.029),green);
     if tag==BED {tint=vec3f(.184,.139,.088);}

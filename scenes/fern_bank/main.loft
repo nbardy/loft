@@ -6,12 +6,12 @@ use wgsl "surface.wgsl" as face
 use wgsl "water.wgsl" as creek
 
 param subject: f = 0 in 0..4
-# 0 rounded, 1 cleaved, 2 undercut
-param form: f = 2 in 0..2
+# 0 rounded, 1 cleaved, 2 undercut, 3 fractured
+param form: f = 3 in 0..3
 # 0 clean, 1 dry, 2 damp, 3 with moss bed
 param finish: f = 3 in 0..3
-# 0 no shoots, 1 moss only, 2 also ferns and surrounding vegetation
-param growth: f = 2 in 0..2
+# 0 no shoots, 1 moss only, 2 ferns, 3 overstory, 4 climbers and epiphytes
+param growth: f = 4 in 0..4
 param seed: f = 17 in 1..65535
 param water_y: f = 0 in -1..1
 param season_s: f = 0 in 0..300
@@ -34,6 +34,8 @@ param channel: f = 0 in 0..13
 param bounce: f = 1 in 0..1
 param sky: f = 1 in 0..2
 param air: f = 1 in 0..2
+param relief: f = 1 in 0..1
+param aperture_mm: f = 0 in 0..40
 
 fn specimen() -> v4 { [subject,form,finish,growth] }
 fn habitat() -> v4 { [seed,water_y,season_s,fill] }
@@ -42,6 +44,9 @@ fn look() -> v4 { [aim_x,aim_y,aim_z,stop] }
 fn source() -> v4 { [sun_yaw,sun_pitch,sun_power,directionality] }
 fn readings() -> v4 { [channel,bounce,sky,air] }
 
+fn detail() -> v4 { [relief,aperture_mm,0,0] }
+
+struct Vertex { x:f, y:f, z:f, tag:u, normal:u, chart:u }
 struct Quartet { value:v4 }
 struct Pair { a:v4, b:v4 }
 struct Count { value:u }
@@ -57,9 +62,9 @@ target Previous: rgba16f view
 target Exposure: rgba16f view
 
 schedule Main {
-  table(Controls,row: Quartet,capacity: 7)
-  table(Sites,row: Pair,capacity: 7040)
-  table(Mesh,row: Pair,capacity: 3517440)
+  table(Controls,row: Quartet,capacity: 8)
+  table(Sites,row: Pair,capacity: 7360)
+  table(Mesh,row: Vertex,capacity: 4641792)
   table(Footprints,row: Count,capacity: 614400)
   table(LightCells,row: Quartet,capacity: 351000)
   table(Bounce,row: Angular,capacity: 38400)
@@ -67,16 +72,20 @@ schedule Main {
   table(Sample,row: Quartet,capacity: 1)
   pass settings reads [FrameUniform] writes [Controls,Sample] {
     dispatch("settings.wgsl","set_controls",1,specimen: specimen,habitat: habitat,
-      lens: lens,look: look,source: source,readings: readings)
+      lens: lens,look: look,source: source,readings: readings,detail: detail)
   }
-  pass root_sites reads [FrameUniform,Controls] writes [Sites as OutSites] {
-    dispatch(grow::plant_sites,110)
+  # Root positions are barycentric points on the displaced, submitted mesh.
+  pass rocks reads [FrameUniform,Controls] writes [Mesh as OutMesh] {
+    dispatch(grow::rocks,15096)
+  }
+  pass root_sites reads [FrameUniform,Controls,Mesh as Terrain] writes [Sites as OutSites] {
+    dispatch(grow::plant_sites,115)
   }
   pass mesh reads [FrameUniform,Controls,Sites] writes [Mesh as OutMesh] {
-    dispatch(grow::surface_mesh,54960)
+    dispatch(grow::surface_mesh,57432)
   }
   pass sun reads [FrameUniform,Controls,Mesh] writes [SunDepth] {
-    draw(face::sun_vertex,face::depth_only,vertices: 3517440,cull: none)
+    draw(face::sun_vertex,face::depth_only,vertices: 4641792,cull: none)
   }
 
   # Project each triangle once. The two irradiance gathers read immutable
@@ -85,7 +94,7 @@ schedule Main {
     dispatch(radiance::empty_medium,4800)
   }
   pass scatter_surface reads [FrameUniform,Controls,Mesh] writes [Footprints] {
-    dispatch(radiance::cover,18320)
+    dispatch(radiance::cover,24176)
   }
   pass source_light reads [FrameUniform,Controls,Mesh,Footprints as Occupied,SunDepth] writes [LightCells as OutCells] {
     dispatch(radiance::inject,4800)
@@ -119,7 +128,7 @@ schedule Main {
   }
 
   pass mirror reads [FrameUniform,Controls,Mesh,Probes,SunDepth] writes [Reflection,RearZ] {
-    draw(face::mirror_vertex,face::mirror_pixel,vertices: 3517440,cull: none)
+    draw(face::mirror_vertex,face::mirror_pixel,vertices: 4641792,cull: none)
   }
   pass black reads [FrameUniform] writes [Previous] {
     draw(creek::screen,creek::empty_image,vertices: 3,cull: none)
@@ -129,9 +138,9 @@ schedule Main {
     dispatch(creek::open_sample,1)
   }
   pass photograph reads [FrameUniform,Controls,Mesh,Probes,Sample,SunDepth] writes [Plate,Surface,NearZ] {
-    draw(face::eye_vertex,face::shade,vertices: 3517440,cull: none)
+    draw(face::eye_vertex,face::shade,vertices: 4641792,cull: none)
   }
-  pass interface_pass reads [FrameUniform,Controls,Sample,Plate,Surface,Reflection,SunDepth] writes [Image] {
+  pass interface_pass reads [FrameUniform,Controls,Sample,Plate,Surface,NearZ,Reflection,SunDepth] writes [Image] {
     draw(creek::screen,creek::interface_pixel,vertices: 3,cull: none)
   }
   pass integrate reads [FrameUniform,Sample,Image,Previous] writes [Exposure] {

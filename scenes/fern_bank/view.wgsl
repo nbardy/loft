@@ -13,14 +13,33 @@ fn basis()->mat3x3f {
     let back=eye_direction();let right=normalize(cross(UP,back));
     return mat3x3f(right,cross(back,right),-back);
 }
-fn sight(pixel:vec2f)->vec3f {
-    let q=(pixel+Sample[0].xy)/vec2f(frame.size.xy);
-    return normalize(basis()*vec3f((q*vec2f(2,-2)+vec2f(-1,1))*extent(),1));
+// The aperture is in millimetres and focus is the plane through the aim
+// point. Antipodal pairs cancel a finite sequence's mean lens displacement.
+fn pupil()->vec2f {
+    let i=Sample[0].z-1.;
+    if i<.5 {return vec2f(0);}
+    let j=floor((i+1.)*.5);
+    let r=.0005*Controls[7].y*sqrt(fract(.5+.754877666*(j-1.)));
+    let sign=select(1.,-1.,u32(i)%2u==0u);
+    return sign*r*polar(j*2.39996323);
 }
+fn focused_origin()->vec3f {return eye()+basis()*vec3f(pupil(),0);}
+fn focus_m()->f32 {return Controls[2].x*Controls[2].w/36.;}
+fn local_ray(pixel:vec2f)->vec3f {
+    let q=(pixel+Sample[0].xy)/vec2f(frame.size.xy);
+    let slope=(q*vec2f(2,-2)+vec2f(-1,1))*extent()-pupil()/focus_m();
+    return vec3f(slope,1);
+}
+fn sight(pixel:vec2f)->vec3f {return normalize(basis()*local_ray(pixel));}
 fn camera_clip(p:vec3f,shift:vec2f)->vec4f {
     let v=transpose(basis())*(p-eye());
     let q=v.xy/extent()+v.z*shift*vec2f(-2.,2.)/vec2f(frame.size.xy);
     return vec4f(q,v.z*1.0001-.006,v.z);
+}
+fn sample_clip(p:vec3f)->vec4f {
+    let clip=camera_clip(p,Sample[0].xy);
+    let delta=pupil()*(1.-clip.w/focus_m());
+    return vec4f(clip.xy-delta/extent(),clip.zw);
 }
 fn screen_uv(p:vec3f)->vec2f {
     let v=camera_clip(p,vec2f(0));

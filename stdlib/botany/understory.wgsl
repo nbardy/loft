@@ -279,7 +279,7 @@ fn us_stripe(phase: f32, radius: f32, footprint: f32) -> f32 {
     return saturate((area.y-area.x)/w);
 }
 
-fn us_fern_tissue(uv: vec2f, age: f32, tone: f32, fp: f32) -> UnderstoryLeaf {
+fn us_fern_tissue(uv: vec2f, age: f32, tone: f32, fp: f32, underside: bool) -> UnderstoryLeaf {
     let x = 2.*uv.x-1.;
     let r = abs(x);
     let s = uv.y;
@@ -297,8 +297,8 @@ fn us_fern_tissue(uv: vec2f, age: f32, tone: f32, fp: f32) -> UnderstoryLeaf {
     let wall = (.61-.17*fork)*lateral + .41*fork*child;
     let vein = mid + (1.-mid)*wall;
 
-    // Sori follow the outer branches of a few mature pinnae. This material
-    // supplies the same thin-sheet pigment to both visible sides.
+    // Spore clusters are visible on the underside of mature pinnae.
+    // Both lighting directions still pass through the same tissue.
     let fertile = smoothstep(.54,.74,age)*smoothstep(.59,.76,tone)
                   *smoothstep(.14,.30,s)*(1.-smoothstep(.76,.88,s));
     let band = us_stripe(r-.63,.262,2.*across);
@@ -310,12 +310,12 @@ fn us_fern_tissue(uv: vec2f, age: f32, tone: f32, fp: f32) -> UnderstoryLeaf {
     let lamina = mix(green,vec3f(.162,.279,.053),fresh)*(.86+.12*s+.13*mottling);
     let fiber = mix(lamina,vec3f(.259,.313,.079),.52*vein);
     let aged = mix(fiber,vec3f(.278,.118,.028),dry);
-    let albedo = mix(aged,vec3f(.116,.048,.014),spores);
+    let albedo = mix(aged,vec3f(.116,.048,.014),spores*f32(underside));
     // Effective path in mm. Veins reflect more but cast denser shadows when
     // backlit. Transmission is a fraction of incident light, including tint.
     let mm = .196+.074*age-.033*s+.35*vein+.28*spores+.09*dry;
     let transmission = .52*exp(-vec3f(7.7,4.15,11.8)*mm);
-    let rough = .341+.089*age+.048*tone+.210*dry+.163*spores;
+    let rough = .341+.089*age+.048*tone+.210*dry+.163*spores*f32(underside);
     // GGX alpha = roughness squared. Add unresolved slope variance to alpha².
     let missed = .008*smoothstep(.065,.97,cycles) + .008*smoothstep(.05,.93,across);
     let r2 = rough*rough;
@@ -352,9 +352,9 @@ fn us_spore_case(uv: vec2f, tone: f32) -> UnderstoryLeaf {
 // uv is 0..1 across and base to tip. Evaluate fp = max(fwidth(uv.y),
 // .22*fwidth(uv.x)) before branching. Both diffuse coefficients are linear.
 // Flip the anatomical normal toward the viewer when lighting the thin sheet.
-fn understory_leaf(uv: vec2f, kind: f32, age: f32, tone: f32, fp: f32) -> UnderstoryLeaf {
+fn understory_leaf(uv: vec2f, kind: f32, age: f32, tone: f32, fp: f32, underside: bool) -> UnderstoryLeaf {
     switch u32(round(kind)) {
-        case 0u: { return us_fern_tissue(uv,age,tone,fp); }
+        case 0u: { return us_fern_tissue(uv,age,tone,fp,underside); }
         case 1u: { return us_stalk_tissue(uv,age,tone,fp); }
         case 2u: { return us_moss_tissue(uv,age,tone,fp); }
         default: { return us_spore_case(uv,tone); }

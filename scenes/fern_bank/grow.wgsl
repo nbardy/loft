@@ -2,11 +2,13 @@
 //@import "../../stdlib/domains/bedded_rock.wgsl"
 //@import "../../stdlib/materials/karst.wgsl"
 //@import "../../stdlib/botany/understory.wgsl"
+//@import "../../stdlib/botany/epiphytes.wgsl"
 //@import "site.wgsl"
 
 @group(1) @binding(1) var<storage,read> Sites:array<Root>;
+@group(1) @binding(2) var<storage,read> Terrain:array<Vertex>;
 @group(2) @binding(0) var<storage,read_write> OutSites:array<Root>;
-@group(2) @binding(1) var<storage,read_write> OutMesh:array<BankVertex>;
+@group(2) @binding(1) var<storage,read_write> OutMesh:array<Vertex>;
 
 fn point(p:vec3f,n:vec3f,uv:vec2f,code:u32)->BankVertex {
     return BankVertex(vec4f(p,f32(code)),vec4f(oct(n),uv));
@@ -24,7 +26,18 @@ fn stone_corner(i:u32,res:u32,first:u32)->BankVertex {
     let s=stone(id);
     let m=yaw_matrix(s.yaw);
     let v=bedrock_vertex(i%count,res,s.size,s.key,Controls[0].y);
-    return point(s.centre+m*v.p,m*v.n,vec2f(0),id);
+    let p=s.centre+m*v.p;
+    let joint=bedrock_joint(v.p,s.size,s.key);
+    let growth=saturate(Controls[0].z-2.);
+    let h=growth*karst_habitat(v.p,v.n,s.key,joint,p.y-level());
+    // Carry the living mat out to the silhouette. Only bend the normal
+    // with frequencies that the submitted grid resolves.
+    let area_scale=sqrt(s.size.x*s.size.z);
+    let mat=km_band(v.p,v.n,vec3f(8.3,9.4,10.1),s.key+753u,area_scale*1.64/f32(res));
+    let pad=h*smoothstep(.064,.43,area_scale);
+    let height=pad*(.033+.021*mat.value);
+    let n=safe_unit(v.n-.021*pad*mat.grad);
+    return point(p+m*(v.n*height),m*n,vec2f(h,0),id);
 }
 fn beach_vertex(i:u32)->BankVertex {
     let ij=vec2u((i/6u)%128u,i/768u);
@@ -32,18 +45,26 @@ fn beach_vertex(i:u32)->BankVertex {
     let h=.009;
     let dx=shore(xz+vec2f(h,0))-shore(xz-vec2f(h,0));
     let dz=shore(xz+vec2f(0,h))-shore(xz-vec2f(0,h));
-    return point(horizontal(xz,shore(xz)),normalize(vec3f(-dx,2.*h,-dz)),xz,BED);
+    return point(horizontal(xz,shore(xz)),normalize(vec3f(-dx,2.*h,-dz)),vec2f(0),BED);
 }
 
 fn rock_site(id:u32,face:u32,uv:vec2f)->Root {
-    let s=stone(id);
+    var start=0u;
+    if id>=173u {start=800256u+20736u*(id-173u);}
+    else if id>=2u {start=230400u+20736u*(id-2u);}
     let res=select(24u,HERO_RES,id==1u);
-    let v=bedrock_anchor(face,uv,res,s.size,s.key,Controls[0].y);
-    let m=yaw_matrix(s.yaw);
-    let p=s.centre+m*v.p;
-    let joint=bedrock_joint(v.p,s.size,s.key);
-    let habitat=karst_habitat(v.p,v.n,s.key,joint,p.y-level());
-    return Root(vec4f(p,1.),vec4f(m*v.n,habitat));
+    let q=saturate(uv)*f32(res);
+    let ij=min(vec2u(q),vec2u(res-1u));
+    let d=q-vec2f(ij);
+    let k=start+6u*(ij.x+res*(ij.y+res*face));
+    let a=Terrain[k];
+    let b=Terrain[k+select(1u,5u,d.y>d.x)];
+    let c=Terrain[k+2u];
+    let w=vec3f(1.-max(d.x,d.y),abs(d.y-d.x),min(d.x,d.y));
+    let p=position(a)*w.x+position(b)*w.y+position(c)*w.z;
+    let n=normal_of(a)*w.x+normal_of(b)*w.y+normal_of(c)*w.z;
+    let cover=dot(w,vec3f(unpack2x16unorm(a.chart).x,unpack2x16unorm(b.chart).x,unpack2x16unorm(c.chart).x));
+    return Root(vec4f(p,1.),vec4f(safe_unit(n),saturate(cover)));
 }
 fn fern_site(index:u32)->Root {
     if Controls[0].w<1.5 || studio()==1u {return empty_root();}
@@ -66,16 +87,23 @@ fn moss_site(index:u32,k:u32)->Root {
     let face=select(0u,1u+u32(rand(k+61u)*4.),rand(k+7u)>.53);
     let uv=vec2f(rand(k+1u),rand(k+2u));
     var r=rock_site(id,face,uv);
-    if rand(k+3u)>=r.axis.w {return empty_root();}
-    r.pos.w=.012+.024*rand(k+19u);
+    // Acceptance × projected area follows H, with shorter shoots at
+    // colony margins. Size and coverage share one triangle-interpolated H.
+    let probability=sqrt(r.axis.w);
+    if rand(k+3u)>=probability {return empty_root();}
+    r.pos.w=(.012+.024*rand(k+19u))*sqrt(probability);
     return r;
 }
 fn root_site(i:u32)->Root {
     if studio()==4u {return empty_root();}
     if i<8u {return fern_site(i);}
     if i<6152u {return moss_site(i,tuft_key(i));}
-    if i>=7016u || studio()!=0u || Controls[0].w<1.5 {return empty_root();}
-    return twig_site(i-6152u,tuft_key(i));
+    if studio()!=0u || Controls[0].w<2.5 {return empty_root();}
+    if i<7016u {return twig_site(i-6152u,tuft_key(i));}
+    if Controls[0].w<3.5 {return empty_root();}
+    if i<7208u {return canopy_site(i-7016u,tuft_key(i));}
+    if i<7336u {return vine_site(i-7208u,tuft_key(i));}
+    return empty_root();
 }
 @compute @workgroup_size(64) fn plant_sites(@builtin(global_invocation_id) g:vec3u) {
     if Controls[6].x!=0. {OutSites[g.x]=root_site(g.x);}
@@ -135,7 +163,7 @@ fn tube_position(b:Branch,t:f32,q:f32,w:f32)->BankVertex {
     let axis=polar(TURN*fract(q));
     let n=x*axis.x+cross(z,x)*axis.y;
     let r=b.radius*(1.-t*w);
-    return point(branch_axis(b,t)+n*r,n,vec2f(t*length(b.chord),q),TIMBER);
+    return point(branch_axis(b,t)+n*r,n,vec2f(t,q),TIMBER);
 }
 fn branch_vertex(i:u32)->BankVertex {
     let id=i/384u;
@@ -221,29 +249,121 @@ fn leaf_vertex(i:u32)->BankVertex {
     return point(p,n,uv,plant_code(select(4u,5u,flower),rand(w+5u),rand(k+10u)));
 }
 
-fn vertex(i:u32)->BankVertex {
+fn terrain_vertex(i:u32)->BankVertex {
     let which=studio();
     if which==4u {
         if i>=6u {return gone();}
         let uv=quad(i);
         return point(vec3f((uv-.5)*3.,0.),vec3f(0,0,1),uv,SECTION);
     }
-    if i<800256u {
-        if which>=2u || (which==1u && i>=230400u) {return gone();}
-        if i<230400u {return stone_corner(i,80u,1u);}
-        if i<396288u {return stone_corner(i-230400u,24u,2u);}
-        if i<562176u {return stone_corner(i-396288u,12u,10u);}
-        if i<677376u {return stone_corner(i-562176u,5u,42u);}
-        return beach_vertex(i-677376u);
-    }
+    if which>=2u || (which==1u && i>=230400u) {return gone();}
+    if i<230400u {return stone_corner(i,80u,1u);}
+    if i<396288u {return stone_corner(i-230400u,24u,2u);}
+    if i<562176u {return stone_corner(i-396288u,12u,10u);}
+    if i<677376u {return stone_corner(i-562176u,5u,42u);}
+    if i<800256u {return beach_vertex(i-677376u);}
+    return stone_corner(i-800256u,24u,173u);
+}
+fn plant_vertex(i:u32)->BankVertex {
     if i<1297920u {return understory(i-800256u,false);}
     if i<2846208u {return understory(i-1297920u,true);}
-    if which!=0u || Controls[0].w<1.5 {return gone();}
+    if studio()!=0u || Controls[0].w<2.5 {return gone();}
     if i<3343872u {return leaf_vertex(i-2846208u);}
     if i<3468288u {return twig_vertex(i-3343872u);}
-    return branch_vertex(i-3468288u);
+    if i<3517440u {return branch_vertex(i-3468288u);}
+    if Controls[0].w<3.5 {return gone();}
+    if i<4180992u {return canopy_vertex(i-3517440u);}
+    return vine_vertex(i-4180992u);
+}
+@compute @workgroup_size(64) fn rocks(@builtin(global_invocation_id) g:vec3u){
+    if Controls[6].x!=0. {OutMesh[g.x]=pack_vertex(terrain_vertex(g.x));}
+}
+@compute @workgroup_size(64) fn surface_mesh(@builtin(global_invocation_id) g:vec3u){
+    if Controls[6].x!=0. {OutMesh[966144u+g.x]=pack_vertex(plant_vertex(800256u+g.x));}
 }
 
-@compute @workgroup_size(64) fn surface_mesh(@builtin(global_invocation_id) g:vec3u){
-    if Controls[6].x!=0. {OutMesh[g.x]=vertex(g.x);}
+fn canopy_site(index:u32,k:u32)->Root {
+    let uv=vec2f(rand(k),rand(k+5u));
+    var id=173u+index%8u;
+    var size=.41+1.08*rand(k+114u);
+    var face=select(1u,0u,uv.y>.89);
+    var family=u32(rand(k+54u)*3.);
+    if index<72u {
+        id=2u+index%8u;
+        face=select(0u,1u,index%3u==2u);
+        size=.139+.461*rand(k+43u);
+        family=select(0u,1u,index%5u<2u);
+    }
+    if index<8u {
+        id=1u;face=0u;size=.114+.248*rand(k+4u);
+    }
+    var r=rock_site(id,face,uv);
+    if r.pos.y<level()+.028 || r.axis.y<-.36 {return empty_root();}
+    r.pos.w=size;
+    r.axis.w=f32(family);
+    return r;
+}
+fn canopy_vertex(i:u32)->BankVertex {
+    let index=i/3456u+7016u;
+    let r=Sites[index];
+    if r.pos.w==0. {return gone();}
+    let a=epiphyte_vertex(i%3456u,u32(r.axis.w),tuft_key(index),r.pos.xyz,r.axis.xyz,r.pos.w,clock_s());
+    return point(a.p,a.n,a.uv,plant_code(u32(a.kind),a.age,a.tone));
+}
+fn vine_site(index:u32,k:u32)->Root {
+    if index<32u {
+        let id=2u+index%8u;
+        var r=rock_site(id,1u,vec2f(rand(k+9u),.57+.41*rand(k+10u)));
+        if r.pos.y<level()+.13 {return empty_root();}
+        r.pos.w=min(.094+.59*rand(k),r.pos.y-level()+.01);
+        return r;
+    }
+    let b=limb(u32(rand(k+4u)*112.));
+    let p=branch_at(b,.12+.88*rand(k+13u));
+    return Root(vec4f(p,min(1.86*rand(k+61u)+.48,max(.08,p.y-level()))),vec4f(0,0,1,rand(k)));
+}
+fn vine_node(r:Root,k:u32,t:f32)->vec3f {
+    let yaw=rand(k+42u)*TURN;
+    let strength=.038+rand(k+26u)*.073;
+    let a=polar(yaw);
+    let b=vec2f(a.y,-a.x);
+    let sway=.038*sin(1.52*clock_s()+dot(r.pos.xz,a)+t*1.6);
+    let v=strength*sin(yaw+7.5*t)*t*(2.-t)*a+t*t*b*(sway+.038*sin(yaw+11.*t));
+    let off=.14*r.axis.xyz*(1.-exp(-12.*t));
+    return r.pos.xyz+r.pos.w*(horizontal(v,-t)+off);
+}
+fn vine_vertex(i:u32)->BankVertex {
+    // 28 three-sided spans and 25 folded, alternate leaves.
+    let index=i/2304u+7208u;
+    let k=tuft_key(index);
+    let r=Sites[index];
+    if r.pos.w==0. {return gone();}
+    let j=i%2304u;
+    let angle=rand(k+17u)*TURN;
+    if j<504u {
+        let node=j/18u;
+        let uv=quad(j);
+        let t=(f32(node)+uv.y)/28.;
+        let normal=horizontal(polar(angle+TURN*(uv.x+f32((j/6u)%3u))/3.),0.);
+        let radius=(.00121+.00361*rand(k+80u))*(1.-.81*t);
+        return point(vine_node(r,k,t)+normal*radius,normal,vec2f(uv.x,t),TIMBER);
+    }
+    let which=(j-504u)/72u;
+    let key=k+which*73u;
+    if rand(key+3u)<.24+.59*rand(k+36u) {return gone();}
+    let base_t=f32(which+1u)/28.;
+    let p=vine_node(r,k,base_t);
+    let side=polar(angle+2.61*f32(which)+.87*rand(key+24u));
+    let dir=horizontal(side,0.);
+    let x=cross(UP,dir);
+    let piece=((j-504u)/6u)%12u;
+    let uv=(vec2f(f32(piece%2u),f32(piece/2u))+quad(j))/vec2f(2,6);
+    let a=2.*uv.x-1.;
+    let s=uv.y;
+    let span=r.pos.w*(.068+.053*rand(key+43u))*(1.05-.48*base_t);
+    let w=pow(saturate(4.*s*(1.-s)),.69)*(.54-.3*s);
+    let fall=.6+rand(key+13u)*.51;
+    let q=s*dir+(.29*s-fall*s*s)*UP+w*(a*x-.29*abs(a)*UP);
+    let n=safe_unit(UP+dir*(2.*fall*s-.29)+a*.29*x);
+    return point(p+span*q,n,uv,plant_code(4u,rand(key+3u),rand(k+14u)));
 }
