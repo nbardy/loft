@@ -38,8 +38,9 @@ fn coast(starts:f32,clutch:vec4f,rpm:f32)->f32 {
     // A brake or reverse at contact cannot change the previous shot.
     return select(1.,-1.,starts<0.)*.104719755*min(rpm,clutch.y);
 }
-fn gape(s:f32,extent:f32)->f32 {
-    return smoothstep(-8.,13.,s)*(1.-smoothstep(17.,max(19.,extent-14.5),s));
+fn gape(s:f32,extent:f32,release:f32)->f32 {
+    let free=smoothstep(-8.,13.,s);
+    return (free+release*(1.-free))*(1.-smoothstep(17.,max(19.,extent-14.5),s));
 }
 fn feel_time(tick:u32)->f32{return 3.25+f32(tick)/24.;}
 

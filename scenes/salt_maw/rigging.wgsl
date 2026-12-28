@@ -11,5 +11,5 @@
     Rigging[7]={{CLIFF}}();
     Rigging[8]={{SPRAY}}();
     Rigging[9]={{SLEEVE}}();
-    Rigging[10]=vec4f({{ENTRY_DRAG}}(),{{ROOF}}(),0.,0.);
+    Rigging[10]=vec4f({{ENTRY_DRAG}}(),{{ROOF}}(),{{UNLOAD}}(),0.);
 }

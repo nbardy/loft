@@ -41,7 +41,9 @@ struct Station { origin:vec4f, axis:vec4f, across:vec4f }
     BurrowSpine[321u+i]=Station(vec4f(centre,q),vec4f(p.zw,0.,0.),vec4f(side,roll));
     if i%321u==0u {
         let length_m=path::arc(dune::receiver(x0,y0,profile.x,b,k),b,k);
-        let breath=dune::gape(s,length_m);
+        // The contact probe starts in clear air. Even at minimum
+        // launch speed the folded tip is already above the ridge.
+        let breath=dune::gape(s,length_m,Rigging[10].z);
         let reach=Rigging[1].y*(.47+.53*breath);
         BurrowSpine[100795u+tick]=Station(vec4f(64.,breath,0.,s),
             vec4f(centre,0.),vec4f(0.,0.,0.,reach));

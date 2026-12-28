@@ -5,7 +5,7 @@ set -euo pipefail
 export PATH="$PWD/target/lab:$HOME/.local/bin:$PATH"
 export UV_OFFLINE=1
 tools=tools/loft-verify/salt_maw
-out=$(cd "${1:-out/sandworm_atlas/drawdown-final}" && pwd)
+out=$(cd "${1:-out/sandworm_atlas/drawdown-master}" && pwd)
 plan=scenes/salt_maw/drawdown.json
 uv run --no-project python - "$out" "$plan" <<'PY'
 from pathlib import Path
@@ -49,6 +49,10 @@ agent-build --light --cpu-cores 2 --max-wait 38 ffmpeg -v error -nostdin -y \
     -threads 1 -framerate 24 -i "$out/replay/fall-%04d.png" -filter_threads 1 \
     -vf 'scale=out_color_matrix=bt709:flags=accurate_rnd+full_chroma_int' \
     -pix_fmt yuv420p10le -colorspace bt709 -color_trc bt709 -color_primaries bt709 \
-    -c:v libsvtav1 -preset 10 -crf 42 -svtav1-params lp=2:tune=0 -movflags +faststart "$out/slow.mp4"
+    -c:v libsvtav1 -preset 10 -crf 42 -g 1 -svtav1-params lp=2:tune=0:enable-tf=0 -movflags +faststart "$out/slow.mp4"
 [[ $(ffprobe -v error -select_streams v:0 -show_entries stream=nb_frames -of csv=p=0 "$out/slow.mp4") == 116 ]]
+agent-build --light --cpu-cores 1 --max-wait 38 uv run --no-project python "$tools/check_print.py" "$out/slow.mp4" "$out/replay" fall
 mv "$out/slow.mp4" "$out/First-contact.mp4"
+if [[ -f "$out/Drawdown.mp4" ]]; then
+    agent-build --light --cpu-cores 2 --max-wait 38 uv run --no-project python "$tools/drawdown_review.py" "$out"
+fi

@@ -158,6 +158,21 @@ def measure(port, live, folder):
     checks["no chords across the opening"] = longest <= 1.50001
     checks["no duplicate grain tail"] = not read(
         port, "CrumbMotes", t=6.64).reshape(-1, 8)[:122880, 3].any()
+    if live.get("jaw_relief", 0) > 0:
+        # Only the opening stroke may change. A stale Rigging[10] or
+        # advancing the whole action instead would both pass mass checks.
+        def stroke(settings):
+            return read(port, "Crossing", live=settings, t=2.0208333).reshape(313, 32)[:, 4:7]
+        opened = stroke(live)
+        original = stroke(live | {"jaw_relief": 0})
+        passive = read(port, "Breach", t=2.0208333).reshape(145, 3072, 4)
+        results["unassisted_intake_m3"] = float(passive[-1, :, 3].sum(dtype=float)*.72**2)
+        diff = opened[:, 2]-original[:, 2]
+        checks["jaw responds to unloading"] = bool(
+            np.any(diff > 0) and np.all(diff >= 0) and np.all(opened[:, 2] <= 1))
+        checks["path and closure invariant"] = (
+            np.array_equal(opened[:, :2], original[:, :2]) and not diff[opened[:, 0] >= 13].any())
+        checks["repeated stroke"] = np.array_equal(opened, stroke(live))
     # A positive intermediate setting must invalidate the cached cover.
     # A disabled pass may legitimately leave its storage untouched.
     weaker = read(port, "Breach", live=live | {"drawdown": .5*live["drawdown"]}, t=2.0208333)

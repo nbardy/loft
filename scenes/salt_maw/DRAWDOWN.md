@@ -2,7 +2,11 @@
 
 The first motion should be a hole widening under its own weight. The far lip breaks the light first. A narrow stream of grains drops across the near lip, then the shoulder appears through a curtain. The gold at the top of the cloud should stay pale while the bed turns ochre in its own shadow. Keep the three-valve silhouette, recessed fangs, warm red inner return and low sun from [the direction sheet](NORTH_STAR.md).
 
-[Screening room](../../out/sandworm_atlas/drawdown-final.html) · [Portable page](../../out/sandworm_atlas/drawdown-final/Drawdown-review.html) · [First print](../../out/sandworm_atlas/drawdown.html) · [Contact studies](../../out/sandworm_atlas/drawdown/study.html) · [Shot settings](drawdown.json) · [Earlier cut](CATARACT.md)
+[Screening room](../../out/sandworm_atlas/drawdown-master.html) · [Portable page](../../out/sandworm_atlas/drawdown-master/Drawdown-review.html) · [First print](../../out/sandworm_atlas/drawdown.html) · [Contact studies](../../out/sandworm_atlas/drawdown/study.html) · [Shot settings](drawdown.json) · [Earlier cut](CATARACT.md)
+
+## Where to look
+
+Start with [the early opening](../../out/sandworm_atlas/drawdown-master/pressure/Drawdown.mp4). At 0.77 s the lower valve lifts clear while the middle of the dune continues to fall. At 0.90 s the two lips straddle a curtain of moving sand. This is my preferred take for the bite. The [later opening](../../out/sandworm_atlas/drawdown-master/Drawdown.mp4) holds a smaller, deeper pocket for longer. Its first white curl is easier to read. The [quarter-speed view](../../out/sandworm_atlas/drawdown-master/First-contact.mp4) follows that later opening. Aim the slider at frame 22 of 29 and switch between the takes with the frame held still.
 
 ## Run
 
@@ -11,10 +15,13 @@ Use a built Loft checkout with `loft-tools` and `loft` in `target/lab/`, FFmpeg 
 ```sh
 export PATH="$PWD/target/lab:$HOME/.local/bin:$PATH"
 tools=tools/loft-verify/salt_maw
-out=out/sandworm_atlas/drawdown-final
+out=out/sandworm_atlas/drawdown-master
 loft check scenes/salt_maw/story.loft --offline
 "$tools/drawdown.sh" "$out"
+"$tools/drawdown.sh" "$out" --pressure
 ```
+
+The second command runs the alternate from its own empty history, with only `jaw_relief` changed. Both cuts include the full landing and tail.
 
 The film runs at 24 fps and 1920 × 960. There are 348 exposures and no time jump between lenses. Loft integrates 5 samples of the 46° shutter over the opening, 4 of the 52° shutter on the face, then 2 of the 64° shutter in the crossing. The first frame is centred at 1.270833 s of simulation time. The high curl at 3.479167 s falls 2.229167 s into the film. The far bank takes the head at 4.920232 s. The last exposure ends by 15.75 s of simulation time. Oasis grades the entire exposure. The two-bank ledger drives the stereo mix.
 
@@ -29,6 +36,8 @@ agent-build --light --cpu-cores 2 uv run --offline --no-project python "$tools/d
     --previous "$previous" --matched "$out/matched" --portrait "$out/hero/porcelain-0000.png"
 ```
 
+The print uses independent AV1 pictures. A long prediction chain leaked blocks of bright sky into the jaw before a camera cut. [The print check](../../tools/loft-verify/salt_maw/check_print.py) compares decoded and source luminance averaged over every 64 × 64 tile and verifies timestamps and keyframes. This detects block contamination and dropped frames. It does not measure preservation of individual grains.
+
 The review page uses the first and second lenses on one continuous time line. The before-and-after section looks through the older lens throughout. The two views must match shot timing, resolution, shutter and camera settings. The scrubber linearly interpolates the 24 Hz cover ledger at the centre of each shutter. Loft owns all geometry, lighting, accumulation and colour. Browser code only runs playback, inspection and the scrubber.
 
 ## What actually moves
@@ -40,6 +49,7 @@ The existing [Cataract](CATARACT.md) contact grid records the main bed, launch a
 3. [Transfer on faces](../../stdlib/physics/granular_cover.wgsl). Horizontal gravity is projected onto the slope. Dry friction removes speed without reversing it. Pressure accelerates a face separately. The donor flux is its signed face speed times the mobile depth, capped at 2.35 m, times `dt/dx`. Each face can take at most 3/16 of its donor in a step. The absolute speed cap is 3.24 m/s. All four faces together leave at least a quarter. Only the inner-rim debit removes material from the patch.
 4. [Move the visible surface](sculpt.wgsl). The camera and sun use the same triangles. Contact for the loose layer uses the underlying finite-volume columns. Terrain vertices hit the centres of every cover cell and the zero-valued ghost rows. Finer knots resolve the central cut. Material coordinates follow a backward trace of the staggered velocities. [Shading](shade.wgsl) transports the gradients through that map and tapers detail at the pixel footprint. Two pairs of signed noise fields change wind-ripple amplitude and phase. Where a pair vanishes, a crest can split or terminate. Sliding erases these ridges. The bed uses measured sky visibility under the lip. Sand coating on the rim sheds as it rises.
 5. [Resolve the falling layer](intake_trails.wgsl). Sixteen 24 Hz intervals share 122,880 slots. Compact the draining cells in row order. Up to 120 active columns each get 8 × 8 subcell positions. At higher occupancy the solver retains at least one position per donor. The opening uses all 64 strata per column.
+   Each shutter sample moves the donor point within its stratum, using the same position for successive release intervals. Otherwise a single trail breaks into dots. The lateral footprint includes the 9 cm stratum's box variance of 0.000675 m². The integral of opacity stays fixed as the strand broadens.
 6. [Intercept on the rim](intake_trails.wgsl). The two endpoints of adjacent intervals use exactly the same free-flight function. A candidate packet brackets the first change from positive to negative lead and refines it with up to five secant steps. A small radial miss permits a short ride on that angular sector. Keep the initial offset across the rolled edge and vary the grip by the local pocket. Concentrating every packet onto the contour produced a false second lip in the first trial. Release after 43–143 ms with a fraction of the measured edge velocity, an inward slip and gravity. Discard the optical chord between incompatible endpoints. Teeth occlude the grain pass but have no individual collision response.
 7. [Light the strands](grains.wgsl). The intercepted fraction uses the same [folded solar path](beam_depth.wgsl) as the jaw, with another path to the zenith. This approximates the grain colour with two light sources. The displayed volume is bounded by the past debit of its own interval. The optical packet gains change visibility without creating new material.
 
@@ -55,11 +65,36 @@ The finer surface is a one-way receiver of the prescribed body motion. The new c
 
 The motion is art-directed. It does not solve feedback from grains into the animal or a full granular continuum coupled to three-dimensional fluid dynamics. The small patch stores one height per column for six seconds. The main ledger lasts 26 seconds. The density and light reconstruction can be tuned without changing the measured sand debit.
 
+## Opening under load
+
+The original actuator begins its opening stroke eight metres before the collar crosses the crest. At peak intake the jaw setting barely matters. In the new [stroke](runout.wgsl) the folded tip sits 0.47 times the resting reach ahead of the collar. Evaluate its actual curved path against the same analytic [dune](scarp.wgsl) that defines the launch. The vertical overburden at this point is `h`. Keep the sensor at the folded length to avoid a loop where lifting the lip automatically unloads it further.
+
+Approximate the ratio of overburden pressures by `h / roof_depth_m`. With `f` the distance-driven opening fraction, the released fraction before closure is
+
+```
+u = 1 − smoothstep(0, roof_depth_m, h)
+opening = f + (1 − f) × jaw_relief × drawdown × u
+```
+
+The early version uses `jaw_relief = 0.38` and an 11 m pressure depth. Once the jaw has fully opened, both versions share the same closure, heading and forward travel. The pressure sensor estimates the overlying load from the resting dune. It does not read stresses back from the mobile sand. The loose layer responds to the resulting moving inner contour.
+
+| Measurement | Later opening | Early opening |
+| --- | ---: | ---: |
+| Loose sand swallowed | 80.875 m³ | 122.806 m³ |
+| Peak rate | 251.49 m³/s | 452.06 m³/s |
+| Deepest point in the loose layer | 3.61 m | 2.97 m |
+| Intake with jaw reduced from 1.181 to 0.28 | 79.352 m³ | 78.357 m³ |
+| Loose ejection at launch, separate ledger | 1,722.59 m³ | 1,666.45 m³ |
+| Loose ejection at landing | 917.49 m³ | 917.49 m³ |
+
+Opening early increases the affected area. The pocket takes more material while remaining shallower. The narrow-jaw control changes the early intake by 36%. Restoring the original jaw on the same server reproduces the cover exactly. The largest bed deficit error is below 0.000002 m³ in both takes. The 24 Hz sink measures only loose sand. Do not add it to the coarse ejection numbers to estimate a single closed budget.
+
 ## Controls and checks
 
 | Control | Effect |
 | --- | --- |
 | `drawdown` | Set to 1 for the opening in action 7 with sand enabled and positive roof depth. Zero keeps legacy placement. |
+| `jaw_relief` | Share of remaining jaw travel released as the folded tip unloads. Zero preserves the later opening. |
 | `dune_ribs` | Wind relief transported with the loose cover. The print uses 0.93. |
 | `dust_scatter` | Controls the updated optical path. Leave at 1 for this print. |
 | `intake_dust` | Resolved streams across the aperture. Zero hides the trails. |
@@ -68,7 +103,7 @@ The motion is art-directed. It does not solve feedback from grains into the anim
 
 [The verification pass](../../tools/loft-verify/salt_maw/check_drawdown.py) checks every interface flux, the deficit against integrated intake, the contour and its pressure footprint, the donor list, the two vent histories and the projected spray area. It seeks into the tail and back and changes the physics key on a warm server. [The parent check](../../tools/loft-verify/salt_maw/check_undercurrent.py) also audits the older bed, body and lighting contracts. The resulting `verification.json` and `intake.csv` belong with the negative.
 
-## Measured on the final recipe
+## Measured on the later opening
 
 | Quantity | Result |
 | --- | --- |
@@ -85,3 +120,5 @@ The motion is art-directed. It does not solve feedback from grains into the anim
 The exposure comparison uses decoded 8-bit luma in matched 1440 × 720 frames. In face frame 53, columns 186–482 and rows 227–329, the target mean was 184–224. The first trial read 148.7 and the selected trial reads 187.2. In crossing frames 0 and 64 the number of samples below 108 on a fixed bright-sky mask drops from 3,275 and 1,217 in Cataract to 0 and 4. The sky mask uses luma above 184 in the corresponding clear control. The mask measures false dark flecks. The old and new cameras are both included in the review.
 
 The first close view showed parallel grain tracks and a stippled slope. On opening frame 1, a 720 × 306 crop starting at (345, 241) has a mean change of −0.26 luma units from the 1440 preview. A Hann-windowed radial spectrum gives 2.27 versus 1.55 units RMS in wavelengths of 8–30 pixels. Finer wavelengths drop from 1.03 to 0.87. The ripple train is still directional, particularly near grazing incidence.
+
+At 1920 × 960 the near-lip check uses opening exposures 18 through 22, zero-based. A 346 × 270 crop at (895, 415) has a change of +0.033 codes in mean luma after resolving the donor footprint. In a Hann-windowed spectrum the energy for periods of 4–15 pixels falls by 27.2%. The portion with absolute vertical frequency below 0.34 times horizontal falls by 34.5%. Energy at 15–46 pixels falls by 2.1%. Fine streaks remain in the stream. Six frames sampled across the three lenses with the new actuator set to zero reproduced the original lossless exposures byte for byte.

@@ -132,7 +132,19 @@ fn engagement(angle:f32,shaft:f32,drop:f32,rest:f32,curve:vec4f,origin:vec2f,h:f
             let t=f32(tick)/12.;
             let distance_m=v*(t-exit_s);
             let phase=profile.w+select(face::thread_roll(shell,distance_m-apex_m),0.,Rigging[1].x>6.5);
-            let pose=vec4f(distance_m,phase,face::gape(distance_m,extent),max(0.,v*(t-strike)));
+            var release=Rigging[10].z;
+            if release>0. {
+                // Sample the *folded* tip. Following the lengthening
+                // valves here would unload the jaw by its own motion.
+                let probe=distance_m+.47*Rigging[1].y;
+                if probe<0. {
+                    let tip=vec2f(x0,y0)+path::entry(probe,b,.037,1.155).xy;
+                    let cover=face::slip_face(vec2f(tip.x,0.),profile.x)-tip.y;
+                    // rho and g cancel against the load at full depth.
+                    release*=1.-smoothstep(0.,Rigging[10].y,cover);
+                }
+            }
+            let pose=vec4f(distance_m,phase,face::gape(distance_m,extent,release),max(0.,v*(t-strike)));
             Crossing[tick]=LeapState(vec4f(b,k,span,extent),pose,vec4f(0.),vec4f(0.),
                 vec4f(strike,0.,x0,y0),vec4f(0.),vec4f(impact.yz,min(v,impact.w),950.*cross_section*.615*7.8),sleeve);
         }
@@ -219,7 +231,7 @@ fn engagement(angle:f32,shaft:f32,drop:f32,rest:f32,curve:vec4f,origin:vec2f,h:f
         // Bin the small increments before adding to a 40 GJ ledger.
         logbook=vec4f(logbook.xy,logbook.zw+energy_tick);
         let spin=profile.w+initial*(min(t,strike)-apex+coast)+state.y;
-        let breath=face::gape(s,extent);
+        let breath=face::gape(s,extent,0.);
         Crossing[tick]=LeapState(vec4f(b,k,span,extent),vec4f(s,spin,breath,seat),state,logbook,
                              vec4f(strike,fall,x0,y0),vec4f(support,length_m,bearing,peak),
                              vec4f(impact.yz,min(hit_speed,impact.w),950.*area*.615*bore_radius),sleeve);

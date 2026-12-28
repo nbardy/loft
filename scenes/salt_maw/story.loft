@@ -567,6 +567,9 @@ fn coating() -> v4 { [runoff,glide,drainage,domain().w] }
 param dust_coat: f = 1.776 in 0..2.8
 # Extra airborne sheets for the long crossing. Preserve the original takes.
 param roof_depth_m: f = 0 in 0..14
+# Release this fraction of the remaining jaw travel as the sand load falls.
+param jaw_relief: f = 0 in 0..1
+fn unload() -> f { jaw_relief*dust_controls().z }
 param dust_light: f = 0 in 0..3
 fn roof_depth() -> f { roof_depth_m }
 fn dust_key() -> f { dust_light }
@@ -820,7 +823,7 @@ schedule Main {
   table(Shaft,row: Setting,capacity: 313)
   pass read_controls reads [FrameUniform] writes [Rigging] {
     dispatch("rigging.wgsl","collect",1,motor: motor,cutter: cutter,stage: stage,valves: valves,form: build_form,roll: arch_motion,dive: dive,
-      helix: helix,thread_shape: thread_shape,clutch: clutch,cliff: cliff,spray: spray,sleeve: sleeve,entry_drag: entry_drag,roof: roof_depth)
+      helix: helix,thread_shape: thread_shape,clutch: clutch,cliff: cliff,spray: spray,sleeve: sleeve,entry_drag: entry_drag,roof: roof_depth,unload: unload)
   }
   pass support_load reads [FrameUniform,Rigging] writes [BoreLog,Shaft] {
     dispatch(contact::solve,1)

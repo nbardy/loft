@@ -6,6 +6,7 @@ import argparse
 import csv
 import json
 import subprocess
+from tempfile import NamedTemporaryFile
 
 cli = argparse.ArgumentParser(description=__doc__)
 cli.add_argument("folder", type=Path)
@@ -14,6 +15,15 @@ cli.add_argument("--previous", type=Path, help="Cataract negative for comparison
 cli.add_argument("--portrait", type=Path, help="Supersampled portrait from this cut")
 args = cli.parse_args()
 root = args.folder.resolve()
+# Each optional pass can finish last. Rebuild from the complete local
+# evidence so adding the replay never discards the comparison or portraits.
+if not args.matched and not args.previous:
+    previous = root.parent/"cataract"/"frames"
+    if (root/"matched/plan.json").exists() and (previous/"plan.json").exists():
+        args.previous, args.matched = previous, root/"matched"
+if not args.portrait and all((root/"hero"/(n+"-0000.png")).exists()
+                             for n in ("cut", "intake", "return", "porcelain", "arc", "impact")):
+    args.portrait = root/"hero/porcelain-0000.png"
 frames = root/"frames"
 plan = json.loads((frames/"plan.json").read_text())
 report = json.loads((root/"verification.json").read_text())
@@ -24,11 +34,14 @@ out = root/"stills"
 out.mkdir(exist_ok=True)
 opening, face, cross = plan["shots"]
 fps = plan["fps"]
-with (root/"intake.csv").open() as f:
-    volume = [float(v["swallowed_m3"]) for v in csv.DictReader(f)]
 
 
-def ink(frame):
+def history(folder):
+    with (folder/"intake.csv").open() as f:
+        return [float(v["swallowed_m3"]) for v in csv.DictReader(f)]
+
+
+def ink(volume, frame):
     tick = (opening["start"]+(frame+.5)/fps)*24
     i = int(tick)
     return volume[i]+(volume[i+1]-volume[i])*(tick-i)
@@ -85,9 +98,29 @@ if args.portrait:
 else:
     plates.append((webp(frame_path(cross, 41), "both-banks"), "Above the basin", 113.5/fps))
 
-clocks = [round(ink(i), 2) for i in range(len(sequence))]
-chart = " ".join(f"{i*10},{100-95*v/volume[-1]:.2f}" for i, v in enumerate(clocks))
-peak = max(range(len(volume)-1), key=lambda i: volume[i+1]-volume[i])
+volume = history(root)
+takes = [("Later opening", sequence, volume, results)]
+main, poster, proof = player, portrait, report
+pressure = root/"pressure"
+alternate = pressure/"Drawdown.mp4"
+if alternate.is_file():
+    receipt = json.loads((pressure/"frames/plan.json").read_text())
+    audit = json.loads((pressure/"verification.json").read_text())
+    if (any(receipt[k] != plan[k] for k in ("shots", "fps", "size"))
+            or receipt["live"] != plan["live"] | {"jaw_relief": .38}
+            or not audit["checks"] or not all(audit["checks"].values())):
+        raise ValueError("The opening study needs matching lenses, timing, settings and a verified simulation")
+    take = [webp(pressure/"frames"/frame_path(opening, i).name, f"pressure-{i:02}")
+            for i in range(len(sequence))]
+    takes.insert(0, ("Early opening", take, history(pressure), audit["results"]))
+    main, proof = alternate, audit
+    poster = webp(pressure/"frames/face-0010.png", "early-breach")
+for label, _, ledger, metrics in takes:
+    if abs(ledger[-1]-metrics["intake_m3"]) > .0001:
+        raise ValueError(f"{label} has an inconsistent intake history")
+ceiling = max(t[2][-1] for t in takes)
+main_ledger = takes[0][2]
+peak = max(range(len(main_ledger)-1), key=lambda i: main_ledger[i+1]-main_ledger[i])
 peak_clock = (peak+.5)/24-opening["start"]
 
 
@@ -101,31 +134,48 @@ def publish(portable):
     links = []
     if not portable:
         links = [f'<a href="{address(file)}">{label}</a>' for file, label in [
-            (player, "Film ↗"), (root/"Drawdown-review.html", "Portable copy"),
-            (frames/"plan.json", "Loft settings"), (root/"verification.json", "Checks"),
+            (alternate, "Early opening ↗"), (root/"Drawdown-review.html", "Portable copy"),
+            (player, "Later opening ↗"), (replay, "Quarter speed"),
+            (main.parent/"frames/plan.json", "Loft settings"), (main.parent/"verification.json", "Checks"),
             (root.parent/"drawdown.html", "Early print"), (root.parent/"cataract.html", "Cataract")
         ] if file.name == "Drawdown-review.html" or (file.exists() and file != root.parent/(root.name+".html"))]
     same = ""
     if comparisons:
         same = """<section id="comparison"><header><h2>The same instant</h2>
-        <p>Cataract on the left, Drawdown on the right. Both use the original camera at the same time and resolution.
+        <p>Cataract on the left, Drawdown’s later opening on the right. Both use the original camera at the same time and resolution.
         Select a frame to inspect it at full size.</p></header>"""
         for title, old_image, new_image, clock in comparisons:
             same += f"""<figure><figcaption>{title} <span>{clock:.3f} s</span></figcaption>
             <div class="twins"><button class="plate"><img loading="lazy" src="{address(old_image)}" alt="Cataract · {title}"></button>
             <button class="plate"><img loading="lazy" src="{address(new_image)}" alt="Drawdown · {title}"></button></div></figure>"""
         same += "</section>"
-    slow = ""
+    features = []
     if replay.exists():
-        slow = f"""<section><header><h2>In the slip face</h2>
-        <div><div class="key">Quarter speed &nbsp; / &nbsp; Silent</div>
-        <p>Watch the loose layer fold inward. Loft sampled this view 96 times per second of motion.
-        The bed updates at 24 Hz between the measured mouth poses.</p></div></header>
-        <video controls playsinline muted loop preload="metadata" poster="{address(sequence[22])}" src="{address(replay)}"></video></section>"""
+        features.append(f"""<figure><figcaption>Later opening · Quarter speed <span>Silent</span></figcaption>
+        <video id="replay" controls playsinline muted loop preload="metadata" poster="{address(sequence[22])}" src="{address(replay)}"></video>
+        <p>Follow the grains along the lower lip. Loft sampled the first 1.21 seconds at 96 frames per second.</p></figure>""")
+    options = ""
+    if len(takes) > 1:
+        features.append(f"""<figure><figcaption>Later opening · Real time <span>14.5 s · Stereo</span></figcaption>
+        <video id="later" controls playsinline preload="metadata" poster="{address(portrait)}" src="{address(player)}"></video>
+        <p>With the valves tucked for longer, the pocket is deeper. The worm takes in {volume[-1]:.2f} m³ of loose sand here and {main_ledger[-1]:.2f} m³ in the early opening above.</p></figure>""")
+        options = '<div class="cues" role="group" aria-label="Compare openings">' + "".join(
+            f'<button data-take="{i}" aria-pressed="{str(i==0).lower()}">{label}</button>'
+            for i, (label, *_) in enumerate(takes)) + '</div>'
+    slow = ""
+    if features:
+        slow = f"""<section><header><h2>In the slip face</h2></header>
+        <div class="{'twins' if len(features)>1 else ''}">{''.join(features)}</div></section>"""
     plates_html = "".join(f"""<figure><figcaption>{label} <span>{clock:.3f} s</span></figcaption>
         <button class="plate"><img loading="lazy" src="{address(file)}" alt="{label}"></button></figure>"""
         for file, label, clock in plates)
-    settings = dict(fps=fps, values=clocks, frames=[address(f) for f in sequence])
+    settings = []
+    for label, files, ledger, stats in takes:
+        values = [round(ink(ledger, i), 2) for i in range(len(files))]
+        chart = " ".join(f"{i*10},{100-95*v/ceiling:.2f}" for i, v in enumerate(values))
+        settings.append(dict(label=label, fps=fps, values=values, chart=chart,
+                             peak=round(stats["peak_intake_m3_s"], 1), depth=round(-stats["cover_min_m"], 2),
+                             frames=[address(f) for f in files]))
     body = f"""<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Drawdown · Salt Maw</title>
@@ -144,7 +194,8 @@ p{{margin:.4em 0 0;color:#d0bca7;max-width:64ch}}
 video,img{{display:block;width:100%;aspect-ratio:2/1;object-fit:contain;min-width:0;height:auto;background:#0d0b0a}}
 video{{max-height:74svh}}
 button{{color:var(--pale);border:1px solid #644735;border-radius:.28em;background:none;padding:.56em .85em;cursor:pointer}}
-button:hover,button:focus-visible{{border-color:var(--gold);background:#35221a}}
+button[aria-pressed=true]{{background:var(--gold);color:#1b1511}}
+button:hover:not([aria-pressed=true]),button:focus-visible:not([aria-pressed=true]){{border-color:var(--gold);background:#35221a}}
 .plate{{display:block;border:0;padding:0;width:100%;cursor:zoom-in}}
 .plate:hover,.plate:focus-visible{{outline:1px solid var(--gold);outline-offset:.15em}}
 section{{margin-top:3em;border-top:1px solid #55382c}}figure{{margin:0 0 2em;min-width:0}}
@@ -162,43 +213,57 @@ dialog .bar{{position:sticky;left:0;top:0;padding:.3em 0 .6em;background:#120f0e
 @media(max-width:850px){{header,.twins,.take{{grid-template-columns:1fr;gap:.75em}}section{{margin-top:1.7em}}.take svg{{max-height:89px}}}}
 </style><body>
 <nav><strong>Loft &nbsp; / &nbsp; Salt Maw</strong><span class="links">{' '.join(links)}</span></nav>
-<header><h1>Drawdown</h1><div><div class="key">Oasis &nbsp; / &nbsp; {plan['size'].replace('x',' × ')} &nbsp; / &nbsp; 24 fps</div>
+<header><h1>Drawdown</h1><div><div class="key">{takes[0][0]} &nbsp; / &nbsp; Oasis &nbsp; / &nbsp; {plan['size'].replace('x',' × ')} &nbsp; / &nbsp; 24 fps</div>
 <p>Watch the sand slip into the mouth before the three valves break the crest. The first pale curl follows the far shoulder.</p></div></header>
-<video id="film" controls playsinline preload="metadata" poster="{address(portrait)}" src="{address(player)}"></video>
+<video id="film" controls playsinline preload="metadata" poster="{address(poster)}" src="{address(main)}"></video>
 <div class="bar"><div class="cues"><button data-time="0">Start</button><button data-time=".63">Collapse</button>
 <button data-time="2.229">High curl</button><button data-time="4.92">Re-entry</button>
 <button data-time="8.76">Tail</button></div><span>14.5 s &nbsp; / &nbsp; 1× &nbsp; / &nbsp; Stereo</span></div>
 {slow}
-<section><header><h2>The first second</h2><p>Scrub the opening. The curve tracks the amount of loose sand that has crossed the inner rim. Flow peaks at {peak_clock:.2f} seconds.</p></header>
+<section><header><h2>The first second</h2><p>Scrub the fall. The curve tracks loose sand entering the mouth. Flow peaks at {peak_clock:.2f} seconds in the film. {'Switch takes to compare the same frame.' if options else ''}</p></header>
 <div class="take"><div><button class="plate"><img id="still" alt="The falling layer"></button>
-<input id="frame" type="range" min="0" value="22" step="1" max="{len(sequence)-1}" aria-label="Opening frame"></div>
-<div class="readout"><div class="key">Loose sand swallowed</div><output id="readout" for="frame"></output>
+<input id="frame" type="range" min="0" value="21" step="1" max="{len(sequence)-1}" aria-label="Opening frame"></div>
+<div class="readout">{options}<div class="key" style="margin-top:1em">Loose sand swallowed</div><output id="readout" for="frame"></output>
 <svg viewBox="0 0 {(len(sequence)-1)*10} 100" preserveAspectRatio="none" role="img" aria-label="Cumulative intake in cubic metres">
-<polyline points="{chart}" fill="none" stroke="#efb685" stroke-width="1.55"/>
+<polyline id="curve" points="" fill="none" stroke="#efb685" stroke-width="1.55"/>
 <path id="cursor" d="M0 0 V100" stroke="#ffecd5" stroke-width="1"/></svg>
 <div class="bar"><span id="where"></span><div class="cues"><button id="prev" aria-label="Previous frame">←</button>
 <button id="next" aria-label="Next frame">→</button></div></div>
-<p>Peak flow &nbsp; {results['peak_intake_m3_s']:.1f} m³/s<br>Deepest cut in the loose layer &nbsp; {-results['cover_min_m']:.2f} m</p></div></div></section>
+<p>Peak flow &nbsp; <span id="peak"></span> m³/s<br>Deepest cut &nbsp; <span id="depth"></span> m</p></div></div></section>
 <section><header><h2>Contact prints</h2>
-<p>Follow the stream along the inner lip, then across the basin. Open a print and select it again for a pixel-level view.</p></header>
+<p>Follow the later opening from the inner lip to the far bank. Open a print and select it again for a pixel-level view.</p></header>
 <div class="{'twins' if len(plates)>1 else ''}">{plates_html}</div></section>
 {same}
-<footer>Loft · {len(report['checks'])} checks &nbsp; / &nbsp; {results['intake_m3']:.2f} m³ swallowed &nbsp; / &nbsp; 25.2 m/s along the arc
+<footer>{takes[0][0]} · {len(proof['checks'])} checks &nbsp; / &nbsp; {main_ledger[-1]:.2f} m³ swallowed &nbsp; / &nbsp; 25.2 m/s along the arc
 <p>The body follows a prescribed path. Gravity, friction and rim pressure move the loose sand.
-The cloud combines moving grains with a reconstruction of finer airborne dust. The intake counter covers only the surface layer.</p></footer>
+As the sand thins over the folded tip, the early take lets the valves open. The cloud combines moving grains with a reconstruction of finer airborne dust. The intake counter covers only the surface layer.</p></footer>
 <dialog id="viewer"><div class="bar"><span id="caption"></span><button id="close">Close ×</button></div><img id="detail" alt=""></dialog>
 <script>
-const shot={json.dumps(settings)};
+const takes={json.dumps(settings)};
+let shot=takes[0];
 const byId=id=>document.getElementById(id);
 const frame=byId('frame'),film=byId('film'),viewer=byId('viewer'),detail=byId('detail');
 function show(i){{
   frame.value=i;
   const k=+frame.value;
   byId('still').src=shot.frames[k];
+  byId('still').alt=shot.label+' · '+((k+.5)/shot.fps).toFixed(3)+' s';
+  byId('curve').setAttribute('points',shot.chart);
+  byId('peak').textContent=shot.peak.toFixed(1);
+  byId('depth').textContent=shot.depth.toFixed(2);
   byId('where').textContent='Frame '+String(k+1).padStart(2,'0')+' / '+shot.frames.length+'   ·   '+((k+.5)/shot.fps).toFixed(3)+' s';
   byId('readout').textContent=shot.values[k].toFixed(2)+' m³';
   byId('cursor').setAttribute('transform','translate('+10*k+' 0)');
 }}
+const toggles=document.querySelectorAll('[data-take]');
+for (const el of toggles) el.onclick=()=>{{
+  shot=takes[+el.dataset.take];
+  for(const b of toggles)b.setAttribute('aria-pressed',b===el);
+  show(frame.value);
+}};
+for(const v of document.querySelectorAll('video')) v.onplay=()=>{{
+  for(const other of document.querySelectorAll('video'))if(other!==v)other.pause();
+}};
 frame.oninput=()=>show(frame.value);
 byId('prev').onclick=()=>show(+frame.value-1);
 byId('next').onclick=()=>show(+frame.value+1);
@@ -217,7 +282,10 @@ viewer.onclick=e=>{{if(e.target===viewer)viewer.close()}};
 show(frame.value);
 </script></body></html>"""
     dest = root/"Drawdown-review.html" if portable else root.parent/(root.name+".html")
-    dest.write_text(body)
+    # Playback can be open while either optional take finishes.
+    with NamedTemporaryFile("w", encoding="utf-8", dir=dest.parent, delete=False) as stage:
+        stage.write(body)
+    Path(stage.name).replace(dest)
 
 
 publish(True)

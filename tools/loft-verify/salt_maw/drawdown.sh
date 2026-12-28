@@ -5,10 +5,31 @@ set -euo pipefail
 tools=tools/loft-verify/salt_maw
 export PATH="$PWD/target/lab:$HOME/.local/bin:$PATH"
 export UV_OFFLINE=1
-out=${1:-out/sandworm_atlas/drawdown-final}
+out=${1:-out/sandworm_atlas/drawdown-master}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
+review="$out"
 plan=scenes/salt_maw/drawdown.json
+case ${2:-film} in
+    film) ;;
+    --pressure)
+        # The last bank is a second simulation, even though the change
+        # in actuator load only applies during the ascent. Keep it separate.
+        out="$out/pressure"
+        mkdir -p "$out"
+        uv run --no-project python - "$plan" "$out/study.json" <<'PYTHON'
+from pathlib import Path
+import sys, json
+recipe, study = map(Path, sys.argv[1:])
+cfg = json.loads(recipe.read_text())
+cfg["live"]["jaw_relief"] = .38
+cfg["title"] = "Salt Maw · Opening under load"
+study.write_text(json.dumps(cfg, indent=2)+"\n")
+PYTHON
+        plan="$out/study.json"
+        ;;
+    *) echo "Usage: drawdown.sh [folder] [--pressure]" >&2; exit 2 ;;
+esac
 light=(agent-build --light --cpu-cores 2 --max-wait 45)
 short=(tools/gpu_lock.sh --gpu-burst --cpu-cores 1 --mem 1.6 --max-wait 45 --max-minutes 5 "Check the opening and both sand budgets")
 render=(tools/gpu_lock.sh --gpu-util 45 --cpu-cores 1 --mem 2.05 --max-wait 45)
@@ -61,6 +82,8 @@ while ((ready < 348)); do
         exit 75
     fi
 done
+# Reset video prediction for each picture. With temporal filtering, blocks
+# of sky from the following shot leaked into the jaw before the edit.
 "${light[@]}" ffmpeg -nostdin -v error -y \
     -threads 1 -framerate 24 -i "$out/frames/rim-%04d.png" \
     -threads 1 -framerate 24 -i "$out/frames/face-%04d.png" \
@@ -68,7 +91,7 @@ done
     -filter_complex_threads 1 -filter_complex '[0:v][1:v][2:v]concat=n=3:v=1:a=0,scale=out_color_matrix=bt709:flags=accurate_rnd+full_chroma_int[film]' \
     -map '[film]' -map 3:a -t 14.5 -r 24 -c:a aac -ar 48000 -b:a 256k -pix_fmt yuv420p10le \
     -colorspace bt709 -color_primaries bt709 -color_trc bt709 -c:v libsvtav1 -preset 10 -crf 42 \
-    -svtav1-params lp=2:tune=0 -movflags +faststart "$out/encoding.mp4"
+    -g 1 -svtav1-params lp=2:tune=0:enable-tf=0 -movflags +faststart "$out/encoding.mp4"
 ffprobe -v error -show_streams -of json "$out/encoding.mp4" > "$out/streams.json"
 uv run --no-project python - "$out/streams.json" "$plan" <<'PY'
 import json, sys
@@ -79,12 +102,8 @@ assert (video['codec_name'], int(video['nb_frames']), video['avg_frame_rate']) =
 assert (audio['codec_name'], int(audio['sample_rate']), audio['channels']) == ('aac', 48000, 2)
 assert all(abs(float(s['duration'])-14.5) < .025 for s in (video, audio))
 PY
+"${light[@]}" uv run --no-project python "$tools/check_print.py" "$out/encoding.mp4" "$out/frames" rim face cross
 mv "$out/encoding.mp4" "$out/Drawdown.mp4"
-review=("$out")
-if [[ -d "$out/matched" && -e "$out/../cataract/frames/plan.json" ]]; then
-    review+=(--matched "$out/matched" --previous "$out/../cataract/frames")
+if [[ -f "$review/Drawdown.mp4" ]]; then
+    "${light[@]}" uv run --no-project python "$tools/drawdown_review.py" "$review"
 fi
-if [[ -e "$out/hero/porcelain-0000.png" ]]; then
-    review+=(--portrait "$out/hero/porcelain-0000.png")
-fi
-"${light[@]}" uv run --no-project python "$tools/drawdown_review.py" "${review[@]}"
