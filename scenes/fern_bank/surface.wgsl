@@ -152,10 +152,10 @@ fn trace_relief(base:vec3f,n:vec3f,v:vec3f,light:vec3f,key:u32,fp:f32,amount:f32
 // projected-area radius at a distance. The cap integral itself is exact
 // for a sphere. Multiplying transmissions assumes independent overlaps.
 fn sand_visibility(p:vec3f,n:vec3f,skip:u32)->f32 {
-    if p.z< -5.749 || p.z>3.376 || p.y< -.831 {return 1.;}
+    if p.z< -5.749 || p.z>3.376 || p.y< -1.947 {return 1.;}
     var visible=1.;
-    for(var j=0u;j<160u;j++){
-        if j+10u==skip {continue;}
+    for(var j=0u;j<192u;j++){
+        if clast_id(j)==skip {continue;}
         let a=Deposits[DEPOSITS+j];
         let x=a.pos.xyz-p;
         let q=dot(x,x);
@@ -211,7 +211,7 @@ fn limestone(p:vec3f,n:vec3f,id:u32,pixel:f32,view:vec3f,bed:f32)->Tissue {
         let speckled=mix(1.+.639*grit.value,1.631,fleck.value);
         let diffuse=mix(mix(.931*s.albedo,abrasion*(1.-.389*wet),.714)*speckled,
             vec3f(.016,.013,.011),.68*km_pocket(crushed,grit,.511,.108,pixel).value);
-        let deposit=Deposits[DEPOSITS+id-10u];
+        let deposit=Deposits[DEPOSITS+clast_index(id)];
         let foot=smoothstep(-.16,.331,(p.y-deposit.axis.w)/deposit.axis.y);
         let visible=mix(.226,.968,foot)*sand_visibility(p,n,id);
         let rough=mix(.629,.314,wet);
@@ -456,9 +456,37 @@ fn hue(code:u32)->vec3f {
     return vec3f(.32,.325,.348);
 }
 struct Illumination { key:vec3f, fill:vec3f, solar:f32, gaps:vec3f, transmitted:vec3f }
-fn illuminate(p:vec3f,n:vec3f,m:Tissue,v:vec3f,f:Patch,thin:bool,quality:u32)->Illumination {
+// A Lambertian sees sky through a circular cone with sin(theta)=1/n.
+// The integral of cosine over that cone is the same projected cap
+// previously used to shadow the contact around a piece of gravel.
+struct SubmergedFill { sky:vec3f, bed:vec3f }
+fn below_plane(p:vec3f,depth:f32,d:vec3f)->SubmergedFill {
+    let top=p+UP*(depth+.139);
+    let exterior=incident_probe(top);
+    let sky=angular(exterior,UP,top,probe_mix(top));
+    let clearance=max(0.,p.y-valley_floor(p.xz));
+    let below=p-UP*clearance;
+    let c=below+d*((depth+clearance)/max(.03,d.y));
+    let entry=beam_transmission(on_shadow_map(c));
+    // Use the diffuse family of the wet sand as a finite floor.
+    // The upward leg attenuates over its own distance. The caller
+    // already accounts for depth from the interface to the receiver.
+    let sand=mix(vec3f(.312,.239,.144),vec3f(.093,.081,.057),smoothstep(.14,.89,depth+clearance));
+    let beam=key_rgb()*max(0.,sunlight().y)*entry;
+    let down=exp(-clearance*(DOWNWELLING+EXTINCTION));
+    let bed=Controls[5].y*down*sand*(.962*beam+sky);
+    return SubmergedFill(.937*sky*(WATER_IOR*WATER_IOR),bed);
+}
+fn window_fill(l:SubmergedFill,n:vec3f)->vec3f {
+    let cone=sphere_occlusion(clamp(n.y,-1.,1.),1./WATER_IOR);
+    let k=mix(.289,cone,Controls[4].w);
+    return mix(l.bed,l.sky,k);
+}
+fn illuminate(p:vec3f,n:vec3f,m:Tissue,v:vec3f,f:Patch,tag:u32,quality:u32)->Illumination {
+    let thin=tag>=BLADE;
+    let animal=tag>=25u*BLADE;
     let pixel=f.pixel;
-    let separation=select(.052,cell_width()*.726,wilderness());
+    let separation=select(select(.052,cell_width()*.726,wilderness()),.016,animal);
     let sh=incident_probe(p+n*separation);
     let w=probe_mix(p);
     var d=sunlight();
@@ -510,7 +538,23 @@ fn illuminate(p:vec3f,n:vec3f,m:Tissue,v:vec3f,f:Patch,thin:bool,quality:u32)->I
     let ambient_spec=mix(air_side,sheen,m.film)*reflected;
     let energy=1.-mix(f0,mix(.022,sheen,.72),m.film);
     let direct=beam*sun*(key*energy+finish*smoothstep(-.05,.115,dot(n,d)));
-    let indirect=m.cavity*(diffuse+through)*energy+ambient_spec;
+    var indirect=m.cavity*(diffuse+through)*energy+ambient_spec;
+    if wilderness() && p.y<level() && thin && sample_mode()!=CLAY {
+        let h=level()-p.y;
+        let li=below_plane(p,h,d);
+        let mat=window_fill(li,m.normal)*m.body+window_fill(li,-m.normal)*m.transmission;
+        indirect=mix(indirect,m.cavity*mat*energy+ambient_spec,smoothstep(.002,.062,h)*.846);
+        if tag/BLADE==25u {
+            // The silver platelets form a broad lobe. Dark pigment
+            // attenuates the glint on the lateral stripe and dorsal bars.
+            let x=reflect(-v,m.normal);
+            let window=smoothstep(.18,.919,x.y);
+            let bounce=mix(li.bed,li.sky,window);
+            let bright=smoothstep(.047,.31,m.body.g);
+            let sheen_rgb=vec3f(.848,.953,1.23)*bright;
+            indirect+=sheen_rgb*bounce*.193;
+        }
+    }
     let gaps=indirect_tint*opening_light(p,n,m,v,quality);
     // Forward scatter in a leaf broadens the source. This term can
     // illuminate diffuse tissue but never makes a solar glint.
@@ -535,7 +579,7 @@ fn visible_side(v:Hit,view:vec3f)->vec3f {
     }
     let n=visible_side(v,view);
     let m=tissue(v,n,f,view);
-    let l=illuminate(v.p,n,m,view,f,v.tag>=BLADE,8u);
+    let l=illuminate(v.p,n,m,view,f,v.tag,8u);
     return vec4f(l.key+l.fill,range_m);
 }
 @fragment fn mirror_pixel(v:Hit)->@location(0) vec4f {
@@ -548,7 +592,7 @@ fn visible_side(v:Hit,view:vec3f)->vec3f {
     let view=safe_unit(axis);
     let n=visible_side(v,view);
     let m=tissue(v,n,f,view);
-    let l=illuminate(v.p,n,m,view,f,v.tag>=BLADE,4u);
+    let l=illuminate(v.p,n,m,view,f,v.tag,4u);
     return vec4f(l.key+l.fill,select(1.,length(axis),diving()));
 }
 
@@ -558,7 +602,7 @@ struct Photo { @location(0) light:vec4f, @location(1) face:vec4f }
     let view=normalize(focused_origin()-v.p);
     let n=visible_side(v,view);
     let m=tissue(v,n,f,view);
-    let l=illuminate(v.p,n,m,view,f,v.tag>=BLADE,16u);
+    let l=illuminate(v.p,n,m,view,f,v.tag,16u);
     let total=l.key+l.fill;
     var shade_rgb=total;
     var ambient=l.fill;

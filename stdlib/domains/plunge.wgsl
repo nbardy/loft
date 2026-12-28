@@ -162,7 +162,7 @@ fn pl_curtain(f: pl_Flight, p: vec3f, time: f32, fp: f32) -> vec3f {
     let fringe = smoothstep(-.091,.012,edge);
     let notch = abs(x+.27*f.half_width+.013*weave.z);
     let slit = abs(x-.53*f.half_width-.021*fold.x+.006*knot.x);
-    let feed = (.054+.946*smoothstep(.012,.051+blur,notch))
+    let feed = (.087+.913*smoothstep(.011,.049+blur,notch))
              * (.152+.848*smoothstep(.006,.038+blur,slit));
     let pulse = .61*fold.x+.52*weave.x+.39*knot.y+.24*fine.y;
     let torn = smoothstep(-.52,.214,.14+.83*pulse-.42*fringe-.16*broken);
@@ -175,7 +175,7 @@ fn pl_curtain(f: pl_Flight, p: vec3f, time: f32, fp: f32) -> vec3f {
 
     // Depth falls as inverse speed. The aerated cross section grows with
     // flight time. Keep a thin web between ridges and let holes go dark.
-    let depth = .142*start_speed*inv_speed;
+    let depth = .154*start_speed*inv_speed;
     let tau = depth*(1.79+45.3*stage);
     let dz = (.017+.101*stage)*fold.y+(.009+.041*stage)*weave.z+.006*knot.x;
     let back_z = -(.042+.091*stage)+.056*stage*fold.x-.026*weave.y;
@@ -191,22 +191,22 @@ fn pl_curtain(f: pl_Flight, p: vec3f, time: f32, fp: f32) -> vec3f {
     // closest-point time stretches a single birth through the sheet depth.
     let fall = clamp(t0/f.duration,0.,1.);
     let lag = time-t0;
-    let fan_x = (p.x-.031*fall)/(1.+.51*fall);
+    let fan_x = (p.x-.031*fall)/(1.+.369*fall);
     let skirt = 1.-smoothstep(-.043,.037+.056*broken,abs(fan_x)-f.half_width);
     let sd = p.z-f.speed*t0;
     let period = fp/d0;
     let mist_speed = .397/f.duration;
-    let beads = pl_drops(vec2f(41.7*fan_x,143.*lag+3.1*fan_x+.42),
-                         vec2f(42.*fp,143.*period),sd,.031+.397*fall,.017,
-                         vec3f(f.speed,mist_speed,0.)/143.,fp);
+    let beads = pl_drops(vec2f(77.3*fan_x,194.*lag+4.31*fan_x+.42),
+                         vec2f(78.7*fp,194.*period),sd,.031+.397*fall,.017,
+                         vec3f(f.speed,mist_speed,0.)/194.,fp);
     let clump_x = (p.x+.024*fall)/(1.+.266*fall);
-    let bursts = pl_drops(vec2f(22.6*clump_x+.67,61.*lag-2.9*clump_x+.24),
-                          vec2f(23.1*fp,61.*period),sd-.042*fall,.027+.228*fall,.021,
-                          vec3f(f.speed+.042/f.duration,.228/f.duration,0.)/61.,fp);
+    let bursts = pl_drops(vec2f(51.6*clump_x+.67,79.*lag-3.7*clump_x+.24),
+                          vec2f(52.1*fp,79.*period),sd-.042*fall,.027+.228*fall,.021,
+                          vec3f(f.speed+.042/f.duration,.228/f.duration,0.)/79.,fp);
     let tuft = smoothstep(-.36,.53,knot.z+.42*weave.y+.29*fine.x);
     let spray = (.097+.903*smoothstep(.067,.58,fall))*skirt
-              * ((.38+1.01*tuft)*beads+(.29+.74*tuft)*bursts);
-    let tail = .017*stage*skirt*(.71+.54*weave.x)*pl_profile(d,.147+.082*stage,fp);
+              * ((.123+.471*tuft)*beads+(.096+.288*tuft)*bursts);
+    let tail = .029*stage*skirt*(.71+.54*weave.x)*pl_profile(d,.147+.082*stage,fp);
     let enter = smoothstep(-.213,-.037,age*start_speed);
     let fade = (1.-smoothstep(.31,.38,abs(p.x)-f.half_width))*(1.-smoothstep(.68,.87,abs(d)));
     return (enter*fade)*vec3f(sheet,spray,tail);
@@ -241,14 +241,14 @@ fn pl_rebound(f: pl_Flight, p: vec3f, time: f32, fp: f32) -> vec2f {
     let dx = fp*max(1.,.284/max(.057,r));
     let dt = fp/out_speed;
     let launch = clamp(.187*f.impact,.96,1.87);
-    let low = pl_drops(vec2f(11.6*sector+.39*side,10.3*birth-1.93*sector+.842),
-                       vec2f(11.6*dx,10.3*dt),h-age*(launch-4.905*age),.72*age,.017,
-                       vec3f(launch-9.81*age,.72,-4.905/10.3)/10.3,fp);
+    let low = pl_drops(vec2f(29.6*sector+.39*side,23.3*birth-1.93*sector+.842),
+                       vec2f(29.6*dx,23.3*dt),h-age*(launch-4.905*age),.72*age,.017,
+                       vec3f(launch-9.81*age,.72,-4.905/23.3)/23.3,fp);
     let fast = 1.46*launch;
-    let high = pl_drops(vec2f(17.8*sector-.63*side+.93,9.1*birth+2.81*sector-.35),
-                        vec2f(17.8*dx,9.1*dt),h-age*(fast-4.905*age),.89*age,.012,
-                        vec3f(fast-9.81*age,.89,-4.905/9.1)/9.1,fp);
-    let fan = smoothstep(.026,.117,r)*((.146+.72*burst)*low+(.023+.406*burst)*high);
+    let high = pl_drops(vec2f(43.8*sector-.63*side+.93,24.1*birth+2.81*sector-.35),
+                        vec2f(43.8*dx,24.1*dt),h-age*(fast-4.905*age),.89*age,.012,
+                        vec3f(fast-9.81*age,.89,-4.905/24.1)/24.1,fp);
+    let fan = smoothstep(.026,.117,r)*((.096+.546*burst)*low+(.017+.263*burst)*high);
     let froth = pl_eddy(vec2f(14.6*p.x+6.9*c.y,17.7*h+9.8*c.y-7.6*time),19.2*fp);
     let rim = 2.19*exp(-28.*r*r-16.9*h)*(.937+.43*froth.y+.46*froth.z);
 

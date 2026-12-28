@@ -283,6 +283,7 @@ fn star(i:u32)->BankVertex {
     return point(v.p,v.n,v.uv,plant_code(u32(v.kind),v.age,v.tone));
 }
 fn bank_vertex(i:u32)->BankVertex {
+    if i>=6963840u {return stone_corner(i-6963840u,5u,GRAVEL);}
     if i>=FISH_START {return dace(i-FISH_START);}
     if i>=RIM_FANS {return rim_plant(i-RIM_FANS);}
     if i>=LITTER {return litter(i-LITTER);}

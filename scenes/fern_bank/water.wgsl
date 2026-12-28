@@ -244,7 +244,7 @@ fn mist(rgb:vec3f,e:vec3f,d:vec3f,t:f32)->vec3f {
         if diving() {
             if !occupied && range_m>99. {rgb=vec3f(0.);}
             let depth=select(level()-e.y,d.y*range_m,dist==range_m);
-            rgb=column_image(rgb,e,d,range_m,depth);
+            rgb=column_image(rgb,e,d,range_m,depth)+suspended(e,d,range_m);
         } else if wilderness() {
             let pixel=min(range_m,length(LIP-e))*extent().x*2./f32(frame.size.x);
             rgb=stream_in_air(rgb,e,d,range_m,.031,pixel);

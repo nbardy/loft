@@ -155,8 +155,8 @@ fn root_site(i:u32)->Root {
     if studio()==4u {return empty_root();}
     if i>=FIRST_FAN {
         if !wilderness() {return empty_root();}
-        if i>=DEPOSITS && i<DEPOSITS+160u {
-            let s=stone(10u+i-DEPOSITS);
+        if i>=DEPOSITS && i<DEPOSITS+192u {
+            let s=stone(clast_id(i-DEPOSITS));
             return Root(vec4f(s.centre,s.yaw),vec4f(s.size,on_bar(s.centre.xz)));
         }
         return slope_site(i,tuft_key(i));

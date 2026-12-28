@@ -6,7 +6,7 @@ fn spray_sources(p:vec3f,d:vec3f)->vec3f {
     let sun=depth_test(on_shadow_map(p));
     // An aerated sheet is lit on both sides. Multiple scattering within
     // the foam sends a share of the overhead sky towards the observer.
-    let diffuse=outside(p,UP)*vec3f(.646,.765,.938);
+    let diffuse=outside(p,UP)*vec3f(.695,.772,.916);
     let forward=.382+.89*pow(facing,6.);
     return diffuse+key_rgb()*sun*forward;
 }
@@ -42,12 +42,15 @@ fn stream_in_air(background_rgb:vec3f,e:vec3f,d:vec3f,limit:f32,step_m:f32,pixel
     var tr=1.;
     var light=vec3f(0.);
     for(var i=0u;i<count;i++){
-        let p=e+d*(enter+(f32(i)+.5)*dt);
+        let p=e+d*(enter+(f32(i)+.5+.81*Sample[0].y)*dt);
         let density=plunge_density(a,p,clock_s(),pixel);
         let total=dot(density,vec3f(1.));
         if total<.003 {continue;}
         let c=spray_light(a,p,d,pixel);
-        let white=(dot(density,vec3f(.916,1.217,.733))/total);
+        // A thin web admits the colours behind it. Multiple scattering
+        // in entrained air whitens the thicker parts of each rope.
+        let web=.841+.486*smoothstep(3.7,21.64,density.x);
+        let white=dot(density,vec3f(web,.826,.649))/total;
         let alpha=1.-exp(-dt*total);
         light+=tr*alpha*white*c;
         tr*=1.-alpha;

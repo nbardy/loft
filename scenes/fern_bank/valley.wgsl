@@ -16,7 +16,10 @@ const RIDGE_START=4704000u;
 const ROCK_END=1028352u;
 const RIDGE_LENGTH=442368u;
 fn wilderness()->bool {return studio()==5u;}
-fn bed_load(id:u32)->bool {return wilderness() && id>=10u && id<170u;}
+const GRAVEL=220u;
+fn clast_index(id:u32)->u32 {return select(id-10u,id-GRAVEL+160u,id>=GRAVEL);}
+fn clast_id(index:u32)->u32 {return select(10u+index,GRAVEL+index-160u,index>=160u);}
+fn bed_load(id:u32)->bool {return wilderness() && ((id>=10u && id<170u) || id>=GRAVEL);}
 fn outdoors()->bool {return studio()==0u || wilderness();}
 
 // A bar on the inside of a bend. Use its toe again to place sorted clasts.
@@ -74,6 +77,19 @@ fn valley_stone(id:u32)->Stone {
     let k=seed+id*641u;
     if id==1u {return Stone(vec3f(-.795,-.024,1.643),vec3f(1.26,.763,.899),-.369,seed);}
     if id==BRIDGE {return Stone(vec3f(1.966,.191,-4.843),vec3f(1.56,1.34,.72),-.283,k);}
+    if id>=GRAVEL {
+        // Sorted into bars parallel to the submerged toe. Boulders
+        // catch the coarser grains where the bed flattens.
+        let j=id-GRAVEL;
+        let lanes=array<vec2f,4>(vec2f(1.462,-.479),vec2f(.902,-1.92),
+            vec2f(.139,-2.462),vec2f(1.252,1.13));
+        let offset=polar(2.39996323*f32(j)+.416*rand(k+3u));
+        let c=lanes[j/8u]+offset*vec2f(.434,.716)*sqrt(.063+.91*rand(k+31u));
+        let r=.058+.201*pow(rand(k+1u),2.31);
+        let size=r*vec3f(1.,.379+.43*rand(k+47u),.66+.41*rand(k+11u));
+        let y=on_bar(c)+.153*size.y;
+        return Stone(horizontal(c,y),size,3.1*rand(k),k);
+    }
     if id>=181u {return Stone(vec3f(0),vec3f(2.36,1.82,3.86),0.,k);}
     if id<10u {
         let centres=array<vec3f,8>(

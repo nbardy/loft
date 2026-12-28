@@ -188,7 +188,9 @@ fn dace(i:u32)->BankVertex {
     let y=max(min_y,level()-.421+lane.y+.019*sin(turn+.37)+.021*cos(drift));
     let heading=normalize(vec3f(.251*cos(drift)-.164*sin(turn),.126*cos(turn+.37)-.121*sin(drift),-1.));
     let across=normalize(cross(UP,heading));
-    let orientation=mat3x3f(across,cross(heading,across),heading);
+    let angle=(.119+.094*rand(k+6u))*sin(turn-.42);
+    let side=across*cos(angle)+cross(heading,across)*sin(angle);
+    let orientation=mat3x3f(side,cross(heading,side),heading);
     let phase=TURN*(rand(k+2u)+t*(3.04+.772*rand(k+3u)))-.61*cos(drift);
     let span=.089+.053*rand(k+5u);
     let v=river_dace_vertex(i%DACE_VERTICES,k,span,phase);

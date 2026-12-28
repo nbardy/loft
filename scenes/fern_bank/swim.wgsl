@@ -147,3 +147,57 @@ fn inside_surface(p:vec3f,d:vec3f,t:f32)->vec3f {
     let diffuse=outside(p,UP)*.688+.156*key_rgb()*beam_transmission(on_shadow_map(p));
     return mix(result,diffuse,cap.x);
 }
+
+// Traverse a dilute suspension in its translating material coordinates.
+// Each cell owns a grain. Its support, including lateral drift and its
+// filtered footprint, is contained inside the cell. No frame index
+// enters the hash. Defocus comes from the same pupil rays as the fish.
+fn suspended(e:vec3f,d:vec3f,limit:f32)->vec3f {
+    let amount=Controls[8].w;
+    if amount<=0. {return vec3f(0.);}
+    let clock=clock_s();
+    let spacing=.226;
+    let reach=min(limit,3.28);
+    let eye_local=e-vec3f(-.039,-.007,.156)*clock;
+    var cell=floor(eye_local/spacing);
+    let dir=select(vec3f(-1.),vec3f(1.),d>=vec3f(0.));
+    let inv=1./max(vec3f(.000001),abs(d));
+    let gap=spacing*inv;
+    var next=((cell+step(vec3f(0.),dir))*spacing-eye_local)*dir*inv;
+    var light=vec3f(0.);
+    var a=0.;
+    for(var j=0u;j<30u;j++) {
+        let spot=bitcast<vec3u>(vec3i(cell));
+        let k=spot.x*0x98d4f27bu+spot.y*0xe367b905u+spot.z*0x7c3cab80u;
+        let u=vec3f(rand(k),rand(k+1u),rand(k+2u));
+        let centre=(cell+.169+.662*u)*spacing;
+        let shift=.016*vec3f(sin(1.72*clock+centre.y*19.),cos(clock+centre.x*15.),sin(centre.x*9.+clock));
+        let offset=centre+shift-eye_local;
+        let t=dot(d,offset);
+        if t>.048 && t<reach {
+            let hit=offset-d*t;
+            let sq=dot(hit,hit);
+            let pixel=2.*extent().x*t/f32(frame.size.x);
+            let size=rand(k+5u);
+            let r=.00034+.00156*size*size;
+            let var_m=.285*r*r+pixel*pixel/12.;
+            if sq<11.3*var_m {
+                let point=e+d*t;
+                let density=.285*r*r/var_m*exp(-.5*sq/var_m);
+                let flux=filtered_light(point);
+                let incident=vec3f(flux.w)*.231+key_rgb()*flux.rgb*.38;
+                let depth=max(0.,level()-point.y);
+                let trans=exp(-EXTINCTION*t-DOWNWELLING*depth);
+                let shade=mix(vec3f(.632,.427,.117),vec3f(.68,.931,1.),rand(k+7u));
+                let fade=smoothstep(.048,.249,t)*(1.-smoothstep(2.38,3.28,t));
+                light+=.463*density*trans*incident*shade*fade;
+            }
+        }
+        a=min(next.x,min(next.y,next.z));
+        if a>=reach {break;}
+        let axes=step(next,vec3f(a));
+        cell+=dir*axes;
+        next+=gap*axes;
+    }
+    return light*amount;
+}
