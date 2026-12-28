@@ -5,8 +5,8 @@ import sys
 from pathlib import Path
 
 data = list(struct.iter_unpack("<8f", Path(sys.argv[1]).read_bytes()))
-if len(data) != 83520:
-    sys.exit(f"expected 83520 rows, got {len(data)}")
+if len(data) != 83584:
+    sys.exit(f"expected 83584 rows, got {len(data)}")
 bad = [i for i, row in enumerate(data) if not all(map(math.isfinite, row))]
 if bad:
     sys.exit(f"{len(bad)} nonfinite rows, first at {bad[0]}")
@@ -295,7 +295,7 @@ narrow = .181/2
 check("filtered midrib coverage", math.dist((tissues[12][7],tissues[44][7]),
       (narrow+.49*.17*(1-narrow), .0505/2)), 2e-6)
 
-still, bent = data[75840::2], data[75841::2]
+still, bent = data[75840:83520:2], data[75841:83520:2]
 check("invalid or changing vertex attributes", sum(r[3] for r in bent), 0.)
 check("unit normal error", max(r[7] for r in bent), 2e-6)
 check("minimum triangle area m²", min(r[7] for r in still), .001, 1e-12)
@@ -361,6 +361,50 @@ tip = [b-a for a,b in zip(rest[-1],gust[-1])]
 check("bamboo tip travel m", math.hypot(*tip), .161, .077)
 check("quadratic wind profile m", max(math.dist(b, [x+(a[1]/5)**2*d for x,d in zip(a,tip)])
       for a,b in zip(rest,gust)), 3e-6)
+
+
+def water_reference(ray, row, channel):
+    # Clip by ray direction, then integrate the original product of
+    # transmittances. No effective decay rate or endpoint factorization.
+    depth, dy = ray[3], ray[7]
+    sigma, down = ray[channel], ray[channel+4]
+    start, end = row[3], row[7]
+    enter = max(0., depth/dy) if dy < 0 else 0.
+    leave = min(end, depth/dy) if dy > 0 else end
+    if dy == 0 and depth < 0:
+        return 1., 0.
+    through = math.exp(-sigma*max(0., leave-enter))
+    near = max(enter, start)
+    if near >= leave or sigma == 0:
+        return through, 0.
+    n = 2048
+    step = (leave-near)/n
+
+    def sample(j):
+        t = near+step*j
+        weight = 1 if j in (0,n) else 2+2*(j%2)
+        return weight*math.exp(-sigma*(t-enter))*math.exp(-down*(depth-dy*t))
+
+    return through, sigma*step/3*math.fsum(sample(j) for j in range(n+1))
+
+
+print("Water column")
+columns = [data[i:i+4] for i in range(83520,83584,4)]
+errors = []
+for ray, *segments in columns:
+    for r in segments:
+        for c in range(3):
+            trans, scatter = water_reference(ray, r, c)
+            loss = abs(r[c+4]-scatter)
+            errors.append((abs(r[c]-trans), loss, loss/max(scatter,1e-10)))
+for j, (label, limit) in enumerate((("transmission", 2e-6), ("scatter", 2e-6), ("relative scatter", 1e-5))):
+    check("column "+label+" error", max(e[j] for e in errors), limit)
+check("endpoint dependence on split", max(math.dist(a[:3], c[:3]) for _,a,b,c in columns), 0.)
+check("split segment error", max(abs(a[j]-b[j]-c[j]) for _,a,b,c in columns for j in (4,5,6)), 3e-6)
+ray, whole = columns[8][:2]
+check("matched exponent limit", max(abs(whole[j+4]-2*s*math.exp(-2*s)) for j,s in enumerate(ray[:3])), 2e-6)
+whole = columns[12][1]
+check("uniform source balance", max(abs(1-whole[j]-whole[j+4]) for j in range(3)), 2e-6)
 
 
 for seed, offset in ((17, 41528), (17+184*641, 41976)):

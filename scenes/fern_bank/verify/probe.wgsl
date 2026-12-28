@@ -8,6 +8,7 @@
 //@import "../../../stdlib/botany/ribbon_grass.wgsl"
 //@import "../../../stdlib/botany/river_bamboo.wgsl"
 //@import "../../../stdlib/lighting/sphere_occlusion.wgsl"
+//@import "../../../stdlib/lighting/water_column.wgsl"
 //@import "../../../stdlib/lighting/ravine_canopy.wgsl"
 //@import "../../../stdlib/lighting/directional_irradiance.wgsl"
 //@import "../../../stdlib/lighting/ripple_focus.wgsl"
@@ -389,10 +390,40 @@ fn reed_pigment(i:u32)->Pair {
     return Pair(vec4f(m.albedo,m.rough),vec4f(m.transmission,m.vein));
 }
 
+// One metadata row per ray, then the whole segment and its two pieces.
+fn column_probe(i:u32)->Pair {
+    let k = i/4u;
+    let j = i%4u;
+    let g = 1./16777216.;
+    // Signed depth, vertical direction, end distance, shadow boundary.
+    let ray = array<vec4f,16>(
+        vec4f(0.,-.625,2.,.625), vec4f(.375,0.,1.5,.75),
+        vec4f(.625,.75,2.,1.25), vec4f(-.125,-.25,2.,.25),
+        vec4f(-.125,0.,4.,2.), vec4f(.5*g,g,2.,.25),
+        vec4f(-.5*g,-g,2.,.75), vec4f(0.,0.,2.,.5),
+        vec4f(1.,.5,2.,1.), vec4f(1.,.5-2.*g,2.,1.),
+        vec4f(1.,.5+2.*g,2.,1.), vec4f(3.5,1.,4.5,3.),
+        vec4f(.5,.25,4.,.625), vec4f(.5,-.75,5.,1.25),
+        vec4f(.625,.75,.75,.75-32.*g), vec4f(.25,-1.,12.,8.)
+    )[k];
+    var sigma = vec3f(1.43,.814,1.61);
+    var down = vec3f(.674,.352,.71);
+    if k>=8u && k<=10u { sigma=vec3f(.375,.625,1.125); down=2.*sigma; }
+    if k==11u { down=vec3f(2.5,6.5,32.); }
+    if k==12u { down=vec3f(0.); }
+    if k==13u { sigma=vec3f(0.,.00001,.48); }
+    if j==0u { return Pair(vec4f(sigma,ray.x),vec4f(down,ray.y)); }
+    let a = select(0.,ray.w,j==3u);
+    let b = select(ray.z,ray.w,j==2u);
+    let light = water_column(ray.x,ray.y,a,b,sigma,down);
+    return Pair(vec4f(light.transmission,a),vec4f(light.scatter,b));
+}
+
 @compute @workgroup_size(64)
 fn measure(@builtin(global_invocation_id) gid:vec3u) {
     let id = gid.x;
     if id>=arrayLength(&OutRows) { return; }
+    if id>=83520u { OutRows[id] = column_probe(id-83520u); return; }
     if id>=75840u {
         if id%2u==0u { reed_cell(id,(id-75840u)/2u); }
         return;

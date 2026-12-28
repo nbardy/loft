@@ -3,9 +3,9 @@ use wgsl "probe.wgsl" as probe
 struct Pair { a:v4, b:v4 }
 
 schedule Main {
-  table(Measurements, row: Pair, capacity: 83520)
+  table(Measurements, row: Pair, capacity: 83584)
   pass measure reads [FrameUniform] writes [Measurements as OutRows] {
-    dispatch(probe::measure, 1305)
+    dispatch(probe::measure, 1306)
   }
   pass preview reads [FrameUniform, Measurements as Values] writes [Swapchain] {
     draw(probe::screen, probe::chart, vertices: 3, cull: none)

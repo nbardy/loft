@@ -8,7 +8,7 @@ tools/gpu_lock.sh target/lab/loft-tools dump scenes/fern_bank/verify/main.loft \
 uv run --no-project tools/loft-verify/fern_bank.py out/studies/fern-bank/checks.f32
 ```
 
-A single dispatch writes 83,520 float4 pairs (2,672,640 bytes). The
+A single dispatch writes 83,584 float4 pairs (2,674,688 bytes). The
 scorer checks every value for finiteness, prints bounds and exits nonzero on a miss.
 
 ## Surface and refracted sunlight
@@ -36,6 +36,29 @@ scorer checks every value for finiteness, prints bounds and exits nonzero on a m
   deviation at most .52, or about .008 standard error of the mean.
   Allow ±.05 for a finite sample of the curved, correlated surface.
   Require SD above .10 at 35 cm with fine pixels to reject a constant gain.
+
+## Water-column transport
+
+For [one lit interval](../../../stdlib/lighting/water_column.wgsl), let
+`d(t) = depth − dy × t` and let `q(t)` measure distance in water since
+the eye. Clip the interval to `d ≥ 0`. Air contributes no attenuation.
+With RGB extinction σ and downwelling decay k, the endpoint receives
+weight `exp(−σq)`. The scattered source receives the integral of
+`σ exp(−σq − kd)` along the clipped interval. Each segment retains the
+view attenuation from earlier segments, so their weights add directly.
+
+Over wet length L the exponent changes by `(σ − k dy)L`. Factor out the
+brighter endpoint and integrate the remainder as `(1−exp(−x))/x`, with
+`x = |σ − k dy| L`. The limit at zero is one. In the matched 2 m test
+with `dy = .5` and `k = 2σ`, expect scatter `2σ exp(−2σ)`. With k zero
+the complete ray should satisfy `scatter + transmission = 1`.
+
+Compare 16 rays and both pieces of each split against 2,048-panel Simpson
+quadrature. Include air entry and exit, slopes ±2⁻²⁴, a 1.91 µm final
+segment and a reversed exponent of 106.4. The largest per-step exponent
+is .052, giving leading relative quadrature error `.052⁴/180 < 4.1e−8`.
+Allow 2e−6 absolute error, 1e−5 relative scatter error with a 1e−10
+denominator floor and 3e−6 when recombining lit intervals.
 
 ## Stream sand and rock orchids
 
