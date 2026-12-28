@@ -267,7 +267,11 @@ fn clod_quad(i:u32,mote:Mote,corner:vec2f,c:Camera)->Grain {
     if rill {
         // Resolve a narrow strand near the eye. Its full column
         // integral is fixed even where the plume shrinks below a pixel.
-        radius=sqrt(radius*radius+2.55*pixel*pixel+.00019+.28*mote.p.w);
+        // The narrowest donor stratum is 0.72/8 metres across. Its
+        // box variance adds to the grain variance, just as the projected
+        // secant adds longitudinal variance. Tau below preserves area.
+        let pitch=.72/8.;
+        radius=sqrt(radius*radius+2.55*pixel*pixel+.00019+pitch*pitch/12.+.28*mote.p.w);
     }else if {{AIR_MODE}}()>.5 && leaping() {
         radius=sqrt(radius*radius+4.*pixel*pixel+.0036);
     }

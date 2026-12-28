@@ -155,7 +155,12 @@ fn intake_trail(i:u32,t:f32){
     let lane=i%area;
     let seed=hash_u(64u*cell+lane);
     let quadrant=vec2f(f32(lane%side),f32(lane/side));
-    let offset=(quadrant+vec2f(rnd(seed),rnd(seed+1u)))/f32(side)-.5;
+    // Integrate the whole donor patch over the shutter. A fixed R2
+    // rotation within each stratum is shared by successive releases.
+    // Keying this rotation by tick would cut every strand into dots.
+    let tap={{INTEGRATION}}().x-1.;
+    let address=fract(vec2f(rnd(seed),rnd(seed+1u))+tap*vec2f(.754877666,.569840296));
+    let offset=(quadrant+address)/f32(side)-.5;
     let site=vec2f(-27.,0.)+.72*(vec2f(f32(cell%64u),f32(cell/64u))-vec2f(31.5,23.5)+offset);
     let level=face_level(site,{{CLIFF}}().x,sand_base(site))+.04;
     let first=released_sand(site,level,seed,born/24.,t);

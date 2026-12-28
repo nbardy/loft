@@ -1201,7 +1201,7 @@ schedule Main {
   }
   table(CrumbMotes,row: Mote,capacity: 141312)
   pass falling_grit reads [FrameUniform,Flakes,SandHistory,Rain,Breach,SandPatch,Aperture,IntakeIndex] writes [DustDensity,Pebbles,CrumbMotes] {
-    dispatch("cascade.wgsl","spray",960,plume: plume,outer: outer_box,grid: "voxel.wgsl",clouds: fog_settings,
+    dispatch("cascade.wgsl","spray",960,integration: integration,plume: plume,outer: outer_box,grid: "voxel.wgsl",clouds: fog_settings,
       mass: "cloud_mass.wgsl",current: current,sample: "../../stdlib/physics/sand_sample.wgsl",drag: "../../stdlib/physics/sand_drag.wgsl",
       rills: "intake_trails.wgsl",cover_sample: "breach_sample.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
       scarp: "scarp.wgsl",cliff: cliff,domain: contact_grid,mixing: blend_beds,dust_controls: dust_controls,roof: roof_depth,
