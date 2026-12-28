@@ -26,9 +26,9 @@ fn hillside(i:u32,k:u32)->Root {
     var r:Root;
     if i<3u {
         // Two staggered skirts of feather ferns hide the bamboo heels.
-        let p=vec2f(3.375+.197*f32(i),-1.061+.34*f32(i));
+        let p=vec2f(3.162+.293*f32(i),-1.434+.454*f32(i));
         r=streambed_site(p);
-        size=.49+.294*a;
+        size=.747+.494*a;
     } else if i<6u {
         r=shelf_site(132u+2u*(i-3u),0u,vec2f(.215+.547*a,.713));
         size=.43+.476*b;
@@ -77,10 +77,10 @@ fn short_fern(i:u32,index:u32)->BankVertex {
 fn palms(i:u32)->BankVertex {
     if Controls[0].w<2.5 {return gone();}
     let index=i/48384u;
-    let xz=array<vec2f,6>(vec2f(3.436,-1.289),vec2f(3.412,-1.865),vec2f(3.693,-3.063),
+    let xz=array<vec2f,6>(vec2f(3.946,-1.592),vec2f(3.686,-1.897),vec2f(3.832,-3.154),
         vec2f(-2.263,-2.193),vec2f(2.153,-6.846),vec2f(-2.841,-7.18));
     let h=array<f32,6>(2.257,3.243,3.905,3.077,4.647,4.738);
-    let drift=array<vec2f,6>(vec2f(-.71,.502),vec2f(-.789,-.441),vec2f(-.699,-.776),
+    let drift=array<vec2f,6>(vec2f(-1.012,.821),vec2f(-.716,-.545),vec2f(-.964,-.756),
         vec2f(.113,.497),vec2f(-.13,.73),vec2f(.003,-.581));
     let p=xz[index];
     let foot=horizontal(p,max(-.417,shore(p)-.133));
@@ -99,7 +99,7 @@ fn riparian_tree(id:u32,k:u32,side:f32)->Branch {
     let reach=rand(k+3u);
     let x=(2.261+.897*rand(k))*side+select(0.,1.22,id==0u);
     let z=.868-11.43*(f32(id/2u)+.661*rand(k+1u))/8.;
-    let start=vec2f(x,z);
+    let start=vec2f(x,z)+select(vec2f(0.),vec2f(.498,-.297),id==2u);
     let y=clamp(shore(start)-.42,-.73,.31);
     let tilt=vec2f(-side*(.339+1.246*reach),1.69*(rand(k+608u)-.5));
     if id==7u {
@@ -125,7 +125,7 @@ fn stream_shoot(i:u32,k:u32)->Root {
     let pos=array<vec2f,5>(vec2f(.812,.455),vec2f(.75,.36),vec2f(.84,.718),vec2f(.44,.71),vec2f(.24,.23));
     let a=.275*vec2f(rand(k+1u)-.5,rand(k+208u)-.5);
     var r=rock_site(ids[cluster],0u,pos[cluster]+a);
-    r.pos.w=.088+.116*rand(k+8u);
+    r.pos.w=.102+.141*rand(k+8u);
     r.axis=vec4f(safe_unit(.56*UP+.61*r.axis.xyz),r.axis.w);
     return r;
 }

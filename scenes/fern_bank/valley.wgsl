@@ -26,7 +26,10 @@ fn outdoors()->bool {return studio()==0u || wilderness();}
 // The 12 cm wash at the bottom remains damp well past the edge of the pool.
 fn bar_line(z:f32)->f32 {
     let head=max(0.,-4.37-z);
-    return 1.319+.223*(z+2.)+.186*max(0.,z+3.11)*(z+3.11)
+    // A narrow scour channel at the head widens below the arch.
+    // The dry clasts and wrack use the same contour as the sand.
+    let scour=.418*exp(-.284*(z+3.124)*(z+3.124));
+    return 1.319+scour+.223*(z+2.)+.186*max(0.,z+3.11)*(z+3.11)
         +.136*head*head+.114*cos(z*2.73+.41)+.047*cos(6.61*z+2.32);
 }
 fn valley_floor(xz:vec2f)->f32 {
@@ -75,8 +78,8 @@ fn on_bar(xz:vec2f)->f32 {
 fn valley_stone(id:u32)->Stone {
     let seed=seed_of_bank();
     let k=seed+id*641u;
-    if id==1u {return Stone(vec3f(-.795,-.024,1.643),vec3f(1.26,.763,.899),-.369,seed);}
-    if id==BRIDGE {return Stone(vec3f(1.966,.191,-4.843),vec3f(1.56,1.34,.72),-.283,k);}
+    if id==1u {return Stone(vec3f(-.787,-.146,1.747),vec3f(1.239,.768,.924),-.379,seed);}
+    if id==BRIDGE {return Stone(vec3f(2.013,.237,-4.849),vec3f(1.56,1.34,.72),-.283,k);}
     if id>=GRAVEL {
         // Sorted into bars parallel to the submerged toe. Boulders
         // catch the coarser grains where the bed flattens.
@@ -95,7 +98,7 @@ fn valley_stone(id:u32)->Stone {
         let centres=array<vec3f,8>(
             vec3f(-2.121,.29,.193),vec3f(-1.586,.088,-.512),
             vec3f(-2.012,.613,-2.811),vec3f(3.257,.263,-2.236),
-            vec3f(.797,.164,-4.403),vec3f(2.991,.473,-4.429),
+            vec3f(.894,.121,-4.407),vec3f(2.991,.473,-4.429),
             vec3f(-2.191,1.54,-1.173),vec3f(-1.023,.294,2.431));
         let sizes=array<vec3f,8>(
             vec3f(.717,.812,.873),vec3f(.46,.421,.689),

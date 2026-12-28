@@ -167,9 +167,14 @@ fn pl_curtain(f: pl_Flight, p: vec3f, time: f32, fp: f32) -> vec3f {
     let pulse = .61*fold.x+.52*weave.x+.39*knot.y+.24*fine.y;
     let torn = smoothstep(-.52,.214,.14+.83*pulse-.42*fringe-.16*broken);
     let supply = clamp(.986+.69*pulse-.29*fringe,.224,1.535);
-    let front = pl_thread(x+.022*fold.y+.014*weave.x+.005*knot.z-.018,
+    // One outer filament joins the sheaf below the lip. Sideways
+    // speed is constant in free flight. After contact the merged
+    // stream shares the neighbouring fold's transverse drift.
+    let merge = min(.143,.261*stage)*smoothstep(.016,.148,x);
+    let front = pl_thread(x+merge+.022*fold.y+.014*weave.x+.005*knot.z-.018,
                           .131,.019-.006*broken,1.12*fp/neck);
-    let rear_x = p.x+(.018+.059*stage)*fold.z-.019*weave.z+.004*fine.y;
+    let rear_x = p.x+(.018+.059*stage)*fold.z-.019*weave.z+.004*fine.y
+                 -.082*stage*(1.-smoothstep(-.174,.007,p.x));
     let rear = pl_thread(rear_x-.007*knot.x-.029,.0783,.011-.003*broken,1.21*fp);
     let behind = 1.-smoothstep(-.061,blur,abs(rear_x)-f.half_width*(.97-.118*stage));
 

@@ -57,7 +57,12 @@ fn cliff_point(uv:vec2f,id:u32)->vec3f {
         let throat=smoothstep(.20,.51,abs(notch.x)+.081*sin(8.7*p.y));
         let crest=.086*sin(4.1*p.x)+.067*cos(7.45*p.y+2.94*p.x);
         let sill=LIP.z-.026-.79*smoothstep(-.148,.091,notch.y)+crest;
-        return vec3f(xy,mix(sill,z,max(throat,smoothstep(.24,1.685,abs(notch.y)))));
+        // A broken corner of the sill protrudes across the release.
+        // Project it in depth so it still occludes from the side.
+        let tooth=abs(notch+vec2f(.303,.011));
+        let ledge=1.-smoothstep(.102,.229,max(tooth.x+.041*cos(28.*p.y),1.28*tooth.y));
+        let profile=mix(sill,z,max(throat,smoothstep(.24,1.685,abs(notch.y))));
+        return vec3f(xy,mix(profile,max(profile,LIP.z+.225-.28*tooth.x),ledge));
     }
     let z=-13.64+18.64*uv.x;
     let y=-1.53+11.67*uv.y;
@@ -109,13 +114,26 @@ fn cut_shoulder(v:BedrockVertex,id:u32,s:Stone)->BedrockVertex {
     let slope=.086*2.14*(1.-edge*edge)*db+
         .151*(1.-plate*plate)*(2.141*ga-.63*gb)+.081*gb;
     let amount=select(.574,1.,id==174u);
-    return BedrockVertex(p+vec3f(h*amount,0.,0.),normalize(v.n-v.n.x*amount*slope));
+    // A later, steep joint can cut several beds at once. Carry its
+    // gradient through the same shear as the original bedding.
+    let oblique=vec3f(0.,-.268,1.137);
+    let phase=TURN*(dot(oblique,p)+.086*a.x-.04*b.x);
+    let ridge=cos(phase)+.162;
+    let weather=exp(-8.1*ridge*ridge);
+    let cut=.194*weather;
+    let steep=16.2*ridge*cut*sin(phase)*TURN*(oblique+.086*ga-.04*gb);
+    let normal=v.n-v.n.x*amount*(slope-steep);
+    return BedrockVertex(p+vec3f((h-cut)*amount,0.,0.),normalize(normal));
 }
 
 // Long seep lines stain the face below a cap. Lower ledges hold spray.
 // Evaluate this both at growth sites and at visible material samples.
 fn moisture(p:vec3f,id:u32)->f32 {
-    if !wilderness() || bed_load(id) || id==183u {return 0.;}
+    if !wilderness() || bed_load(id) {return 0.;}
+    if id==183u {
+        let radius=length((p.xy-LIP.xy)*vec2f(1.,.36));
+        return .91*(1.-smoothstep(.32,1.056,radius));
+    }
     let spray=1.-smoothstep(.41,2.31,p.y-level());
     let spring=exp(-.319*(p.z+4.628)*(p.z+4.628));
     let region=select(.154,.456,id==1u || id==9u || id==8u || id==6u || id==BRIDGE)
