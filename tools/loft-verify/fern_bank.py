@@ -5,8 +5,8 @@ import sys
 from pathlib import Path
 
 data = list(struct.iter_unpack("<8f", Path(sys.argv[1]).read_bytes()))
-if len(data) != 75584:
-    sys.exit(f"expected 75584 rows, got {len(data)}")
+if len(data) != 83520:
+    sys.exit(f"expected 83520 rows, got {len(data)}")
 bad = [i for i, row in enumerate(data) if not all(map(math.isfinite, row))]
 if bad:
     sys.exit(f"{len(bad)} nonfinite rows, first at {bad[0]}")
@@ -245,6 +245,122 @@ for j in range(80):
                      .34*.371*(1-rim), .317, .179)[j//16])
 check("coarse vein coverage error", max(abs(r[7]-v) for r, v in zip(pigment[80:], expected)), 2e-6)
 check("peak vein change", max(abs(a[7]-b[7]) for a, b in zip(pigment[:80], pigment[80:])), 1., .2)
+
+
+def projected_cap(a, s, steps):
+    # Integrate horizontal chords of the projected cap, independently
+    # of the shader's contour integral. y = s sin(t) resolves the rim.
+    if s == 0:
+        return 0.
+    alpha = math.acos(a)
+    c = math.sqrt(1-s*s)
+    area = 0.
+    for i in range(steps):
+        h = s*math.cos((i+.5)*math.pi/(2*steps))
+        r = math.hypot(c, h)
+        delta = math.acos(c/r)
+        lo, hi = alpha-delta, min(math.pi/2, alpha+delta)
+        if lo < hi:
+            area += h*r*(math.sin(hi)-math.sin(lo))
+    return area/steps
+
+
+print("Sphere occlusion")
+caps = [row[k:k+4] for row in data[75584:75648] for k in (0, 4)]
+check("partial-horizon pairs", sum(a<s for a, s, _, _ in caps), 49, 49)
+check("signed cap projection", max(abs(p-m-a*s*s) for a, s, p, m in caps), 4e-6)
+check("tangent limit", max(max(abs(p-s**3), abs(m)) for a, s, p, m in caps if a==s), 2e-7)
+errors = []
+for a, s, p, m in caps:
+    for cosine, value in ((a, p), (-a, m)):
+        fine = projected_cap(cosine, s, 1024)
+        errors.append((abs(fine-projected_cap(cosine, s, 512)), abs(fine-value)))
+check("chord integration refinement", max(e[0] for e in errors), 1e-7)
+check("occlusion error", max(e[1] for e in errors), 3e-6)
+
+
+print("Ribbons and bamboo")
+tissues = data[75648:75808]
+check("tissue channels outside [0,1]", sum(not 0 <= x <= 1 for r in tissues for x in r), 0.)
+check("reflectance plus transmission", max(r[j]+r[j+4] for r in tissues for j in range(3)), 1.)
+check("back transmission mismatch", max(math.dist(r[4:7], tissues[i+16][4:7])
+      for i, r in enumerate(tissues) if i%32<16), 0.)
+check("culm transmission", max(max(r[4:7]) for r in tissues[64:96]), 0.)
+check("culm wrap", max(math.dist(tissues[i],tissues[i+7]) for i in range(64,96,8)), 1e-5)
+slopes = data[75808:75840]
+check("underside rib slope error", max(math.dist(r[2:4], (1.25*r[0], 1.25*r[1])) for r in slopes), 2e-6)
+check("resolved slope", max(math.hypot(*r[:2]) for r in slopes), .5, .12)
+check("ribbon underside change", max(math.dist(r[4:], (0.,0.,0.,.028)) for r in slopes), 1e-6)
+narrow = .181/2
+check("filtered midrib coverage", math.dist((tissues[12][7],tissues[44][7]),
+      (narrow+.49*.17*(1-narrow), .0505/2)), 2e-6)
+
+still, bent = data[75840::2], data[75841::2]
+check("invalid or changing vertex attributes", sum(r[3] for r in bent), 0.)
+check("unit normal error", max(r[7] for r in bent), 2e-6)
+check("minimum triangle area m²", min(r[7] for r in still), .001, 1e-12)
+counts = [sum(r[3]==k for r in still) for k in range(17,22)]
+check("organ cell count error", math.dist(counts, (768,768,1276,900,128)), 0.)
+
+
+def centre(points):
+    return tuple(map(mean, zip(*points)))
+
+
+for start, cols, label, limits in ((0,2,"fan",(.0078,.0174)), (768,6,"rosette",(.070,.188))):
+    links, arcs, widths, roots, tips = [], [], [], [], []
+    for offset in range(start, start+768, 16*cols):
+        paths = []
+        lengths = []
+        for pose in (still, bent):
+            rows = pose[offset:offset+16*cols]
+            mid = rows[cols//2::cols]
+            path = [r[:3] for r in mid]+[mid[-1][4:7]]
+            paths.append(path)
+            lengths.extend(math.dist(a,b) for a,b in zip(path,path[1:]))
+            arcs.append(sum(lengths[-16:]))
+            widths.append(math.dist(rows[8*cols][:3],path[8])/max(arcs[-1],1e-9))
+        links.append(max(lengths)-min(lengths))
+        roots.extend(math.dist(a,b) for a,b in zip(paths[0][:2],paths[1][:2]))
+        tips.append(math.dist(paths[0][-1],paths[1][-1]))
+    check(label+" arc length outliers", sum(not .347 <= s <= .713 for s in arcs), 0.)
+    check(label+" midrib link spread m", max(links), 2e-6)
+    check(label+" half-width / arc outliers", sum(not limits[0] <= w <= limits[1] for w in widths), 0.)
+    check(label+" anchored link drift m", max(roots), 0.)
+    check(label+" peak tip motion m", max(tips), .72, .01)
+
+
+def bamboo(rows):
+    # First and last corners of each cell bracket one longitudinal edge.
+    check("shared culm ring gap m", max(math.dist(rows[i][4:7], rows[i+10][:3]) for i in range(950)), 0.)
+    rings = [[r[:3] for r in rows[j:j+10]] for j in range(0,960,10)]
+    rings.append([r[4:7] for r in rows[950:960]])
+    axis = list(map(centre, rings))
+    radius = [mean(math.dist(c,p) for p in ring) for c, ring in zip(axis,rings)]
+    check("cap closure m", max(math.dist(axis[k],rows[j][:3]) for k,j in ((0,960),(-1,965))), 2e-6)
+    check("minimum collar / waist", min(radius[i+1]/radius[i+3] for i in range(0,96,6)), 2., 1.14)
+    check("tip / heel radius", radius[-1]/radius[0], .064, .061)
+    sockets = []
+    for spray in range(1098,2304,201):
+        for rank, (offset, steps) in enumerate(((0,7),(71,5),(136,5))):
+            j = spray+offset
+            twig = [centre(r[:3] for r in rows[j:j+3])]
+            twig.extend(centre(r[4:7] for r in rows[k:k+3]) for k in range(j,j+3*steps,3))
+            if rank==0:
+                main = twig
+            else:
+                sockets.append(min(math.dist(twig[0],main[k]) for k in (2*rank,2*rank+1)))
+            sockets.extend(math.dist(node,rows[j+3*steps+10*k+1][:3])
+                           for k,node in enumerate(twig[-5:]))
+    check("bamboo fork and leaf socket gap m", max(sockets), 3e-6)
+    return axis
+
+
+rest, gust = bamboo(still[1536:]), bamboo(bent[1536:])
+tip = [b-a for a,b in zip(rest[-1],gust[-1])]
+check("bamboo tip travel m", math.hypot(*tip), .161, .077)
+check("quadratic wind profile m", max(math.dist(b, [x+(a[1]/5)**2*d for x,d in zip(a,tip)])
+      for a,b in zip(rest,gust)), 3e-6)
 
 
 for seed, offset in ((17, 41528), (17+184*641, 41976)):

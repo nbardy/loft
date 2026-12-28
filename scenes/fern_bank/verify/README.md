@@ -8,7 +8,7 @@ tools/gpu_lock.sh target/lab/loft-tools dump scenes/fern_bank/verify/main.loft \
 uv run --no-project tools/loft-verify/fern_bank.py out/studies/fern-bank/checks.f32
 ```
 
-A single dispatch writes 75,584 float4 pairs (2,418,688 bytes). The
+A single dispatch writes 83,520 float4 pairs (2,672,640 bytes). The
 scorer checks every value for finiteness, prints bounds and exits nonzero on a miss.
 
 ## Surface and refracted sunlight
@@ -80,6 +80,56 @@ giving .63 loss. The art target allows median .35–.85, p90 at most .97
 and a p90–p10 spread of at least .25. These gates detect an opaque slab
 or missing stream. The lower two heights include spray and mist and are
 reported separately. All losses precede lighting and compositing.
+
+## Projected sphere occlusion
+
+With direction cosine `a` to the centre and `s = radius/distance ≤ 1`,
+the blocked fraction of uniform diffuse light equals area on the
+projected unit disk divided by π. Set `b = √(1−a²)` and `c = √(1−s²)`.
+For `|a| < s`, the [shader](../../../stdlib/lighting/sphere_occlusion.wgsl)
+projects the cap rim to `(bc−as cos λ, −s sin λ)`. Height above the
+horizon is `ac+bs cos λ`. With `e = √(s²−a²)` the visible rim runs
+from `−θ` to `θ = atan2(e,−ac)` and intersects the circle at `(c,±e)/b`.
+Integrating `(x dy−y dx)/2` over the rim gives `a s² θ−ce`. The closing
+circle arc adds `atan2(e,c)`. At the tangencies expect zero and `s³`.
+Contact gives `(1+a)/2`. Subtracting the two opposite elevations must
+recover signed projection `a s²`.
+
+The independent scorer slices the disk at `y = s sin t`. Write
+`R = √(1−y²)` and parameterize the remaining semicircle by
+`(x,z) = R(sin φ,cos φ)`. Intersect
+`|φ−acos(a)| ≤ acos(c/R)` with the upper hemisphere. Integrate the
+resulting chord length times `s cos t` over `[0,π/2]` and multiply by
+`2/π` for symmetry. Across 128 paired elevations, including 49 partially
+clipped pairs, allow 1e−7 change from 512 to 1,024 midpoint slices and
+3e−6 absolute shader error.
+
+## Aquatic leaves and bamboo
+
+At 0 and 2.7 seconds, check all 23,040 submitted vertices per pose for
+finite positions and unit normals, positive triangle areas and unchanged
+UV, organ, age and tone. Recover anatomy from drawn edges.
+
+* Both [ribbon](../../../stdlib/botany/ribbon_grass.wgsl) clumps have
+  16 equal links per midrib. A 720 mm span gives 347–713 mm arc lengths.
+  Expect 2 µm maximum link spread across both poses, stationary first
+  links and at least 10 mm peak tip motion. At half length the centre
+  to edge distance divided by arc length is .0078–.0174 on the 24 fine
+  blades and .070–.188 on the eight pleated leaves, including fold and wear.
+* For [bamboo](../../../stdlib/botany/river_bamboo.wgsl), averaging ten
+  corners cancels the oval and seam harmonics. Recover 97 ring centres
+  and check cap closure, shared edges and all 16 raised collars.
+  The shoulder to waist ratio starts at `1.137/.985` before taper.
+  Three-corner twig means locate 12 fork and 90 leaf sockets within 3 µm.
+  The 5 m culm starts at phase −1.4986 and ends at 1.5065 rad. The
+  secondary gust can change by ±.508, predicting 77–161 mm tip travel.
+  Each ring must follow that displacement times `(Y/5)²`, including the
+  buried heel below the stationary soil plane.
+* Sample both faces of all five tissues at .001 and 1 UV footprints.
+  Check reciprocal transmission, energy bounds, culm wrap and raised
+  underside ribs. At mid-length the full-width triangular midrib covers
+  `.0505/2` on broad leaves and `.181/2` on fine ones. Parallel fibres
+  cover another `.49 × .17` of the latter's remaining area.
 
 ## Existing shape, material and lighting probes
 

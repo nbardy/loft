@@ -5,6 +5,9 @@
 //@import "../../../stdlib/materials/stream_sand.wgsl"
 //@import "../../../stdlib/botany/understory.wgsl"
 //@import "../../../stdlib/botany/stream_orchid.wgsl"
+//@import "../../../stdlib/botany/ribbon_grass.wgsl"
+//@import "../../../stdlib/botany/river_bamboo.wgsl"
+//@import "../../../stdlib/lighting/sphere_occlusion.wgsl"
 //@import "../../../stdlib/lighting/ravine_canopy.wgsl"
 //@import "../../../stdlib/lighting/directional_irradiance.wgsl"
 //@import "../../../stdlib/lighting/ripple_focus.wgsl"
@@ -318,10 +321,84 @@ fn orchid_pigment(i:u32)->Pair {
     return Pair(vec4f(m.albedo,m.rough),vec4f(m.transmission,m.vein));
 }
 
+// Pair equal elevations on either side of the receiver's horizon.
+fn sphere_probe(i:u32)->Pair {
+    let s = array<f32,8>(0.,.03125,.25,.50,.75,.9375,.999755859375,1.)[i/8u];
+    let a = s*array<f32,8>(0.,.0625,.375,.5,.75,.9375,.9990234375,1.)[i%8u];
+    let b = mix(s,1.,array<f32,8>(0.,.0009765625,.0625,.125,.25,.5,.75,1.)[i%8u]);
+    return Pair(vec4f(a,s,sphere_occlusion(a,s),sphere_occlusion(-a,s)),
+                vec4f(b,s,sphere_occlusion(b,s),sphere_occlusion(-b,s)));
+}
+
+fn reed_vertex(i:u32, t:f32)->UnderstoryVertex {
+    if i>=2u*ribbon_grass_vertices {
+        return river_bamboo_vertex(i-2u*ribbon_grass_vertices,17u,vec3f(-2.,0.,.2),vec2f(.8,-1.7),5.,t);
+    }
+    let broad = i>=ribbon_grass_vertices;
+    let v = ribbon_grass_vertex(i%ribbon_grass_vertices,17u,vec3f(0.,-.9,0.),
+                                vec3f(.36,.8,.48),.72,t,broad);
+    return UnderstoryVertex(v.p,v.n,v.uv,select(17.,18.,broad),v.age,v.tone);
+}
+
+// Retain the two ends of the first longitudinal edge, in draw order.
+// The scorer can reconstruct ring centres, sockets and midribs directly
+// without relying on the path or frame helpers that build the meshes.
+fn reed_cell(id:u32, cell:u32) {
+    var p:array<vec3f,12>;
+    var kind = 0.;
+    var faults = 0.;
+    var error = 0.;
+    for (var k=0u; k<6u; k++) {
+        let a = reed_vertex(6u*cell+k,0.);
+        let b = reed_vertex(6u*cell+k,2.7);
+        p[k] = a.p;
+        p[k+6u] = b.p;
+        if k==0u { kind=a.kind; }
+        let fields = vec4f(a.uv,a.age,a.tone);
+        let unchanged = all(fields==vec4f(b.uv,b.age,b.tone)) && a.kind==kind && b.kind==kind;
+        let positions = max(bitcast<vec3u>(abs(a.p)),bitcast<vec3u>(abs(b.p)));
+        let normals = max(bitcast<vec3u>(abs(a.n)),bitcast<vec3u>(abs(b.n)));
+        let valid = all(fields>=vec4f(0.)) && all(fields<=vec4f(1.))
+                    && all(max(positions,normals)<vec3u(0x7f800000u));
+        faults += f32(!unchanged || !valid);
+        error = max(error,max(abs(length(a.n)-1.),abs(length(b.n)-1.)));
+    }
+    var area = 1.;
+    for (var k=0u; k<12u; k+=3u) {
+        area = min(area,.5*length(cross(p[k+1u]-p[k],p[k+2u]-p[k])));
+    }
+    OutRows[id] = Pair(vec4f(p[0],kind),vec4f(p[5],area));
+    OutRows[id+1u] = Pair(vec4f(p[6],faults),vec4f(p[11],error));
+}
+
+fn reed_pigment(i:u32)->Pair {
+    let u = array<f32,8>(0.,.125,.32,.487,.5,.56,.875,1.)[i%8u];
+    let uv = vec2f(u,.5);
+    let du = vec2f(select(.001,1.,i%16u>=8u));
+    let back = i%32u>=16u;
+    if i<64u || i>=160u {
+        let broad = select(i>=32u,back,i>=160u);
+        let m = ribbon_grass_leaf(uv,.37,.61,du,back && i<160u,broad);
+        if i>=160u {
+            let b = ribbon_grass_leaf(uv,.37,.61,du,true,broad);
+            return Pair(vec4f(m.slope,b.slope),vec4f(b.transmission-m.transmission,b.rough-m.rough));
+        }
+        return Pair(vec4f(m.albedo,m.rough),vec4f(m.transmission,m.vein));
+    }
+    let m = river_bamboo_leaf(uv,17u+i/32u,.37,.61,du,back);
+    return Pair(vec4f(m.albedo,m.rough),vec4f(m.transmission,m.vein));
+}
+
 @compute @workgroup_size(64)
 fn measure(@builtin(global_invocation_id) gid:vec3u) {
     let id = gid.x;
     if id>=arrayLength(&OutRows) { return; }
+    if id>=75840u {
+        if id%2u==0u { reed_cell(id,(id-75840u)/2u); }
+        return;
+    }
+    if id>=75648u { OutRows[id] = reed_pigment(id-75648u); return; }
+    if id>=75584u { OutRows[id] = sphere_probe(id-75584u); return; }
     if id>=75424u { OutRows[id] = orchid_pigment(id-75424u); return; }
     if id>=74912u {
         let j = (id-74912u)%256u;
