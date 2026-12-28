@@ -1,6 +1,6 @@
 # North Shore v6 · Cedar Bend
 
-The [study viewer](../out/studies/shore-clearing-20261228/index.html) opens on the live frame. **Cinema** switches between the print and its raw exposure. **Sampling** uses two raw 32-sample exposures of the same scene. The earlier lighting and baseline have their original cameras and serve as visual comparisons only.
+The [study viewer](../out/studies/shore-clearing-20261228/index.html) opens on the 1152 × 648 Cinema print at 24 samples per pixel. **Show raw paths** reveals its unfiltered exposure. **Creek** shows the live frame at 1600 × 900. **Sampling** uses two raw 32-sample exposures of the same scene. The earlier lighting and baseline have their original cameras and serve as visual comparisons only.
 
 ## Why the middle went black
 
