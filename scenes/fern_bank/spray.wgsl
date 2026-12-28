@@ -115,10 +115,15 @@ fn river_mirror(p:vec3f,d:vec3f,t:f32)->vec3f {
     }
     let edge=max(abs(uv.x-.5),abs(uv.y-.5));
     let blend=smoothstep(.472,.5,edge);
-    if sample_mode()==17u {return vec3f(f32(missed),mix(lost/7.,1.,blend),1.);}
     // At the horizon, an empty pixel is often just a filter tap
     // over the waterline. Renormalize the taps that still see the bank.
     let horizon=1.-smoothstep(.033,.264,d.y);
+    if sample_mode()==17u {
+        // The diagnostic reports the sky weight after valid taps are
+        // renormalized. A complete miss has no surviving tap to promote.
+        let sky=select(lost/7.*(1.-horizon),1.,lost>=7.);
+        return vec3f(f32(missed),mix(sky,1.,blend),1.);
+    }
     var reflected=image/7.;
     if lost<7. {
         let found=(image-lost*fallback)/(7.-lost);

@@ -54,7 +54,9 @@ fn donor(i:u32)->Donor {
     let choice=(Occupied[2u*i+1u]&4194303u)-1u;
     let vertex=vertex_at(choice*3u);
     let tag=vertex.tag;
-    let leaf=tag>=BLADE;
+    // Fish and botanical charts share the high bits. A silver flank
+    // occludes the far side and returns a neutral diffuse component.
+    let leaf=tag>=BLADE && tag<25u*BLADE;
     let p=cell_base()+cell_width()*(vec3f(cell_3d(i,DIM))+.5);
     let n=normal_of(vertex);
     let green=step(2.5,Controls[0].z)*smoothstep(.28,.86,n.y);
@@ -62,6 +64,7 @@ fn donor(i:u32)->Donor {
     if tag==BED {tint=vec3f(.184,.139,.088);}
     if woody(tag) {tint=vec3f(.091,.061,.04);}
     if leaf {tint=vec3f(.118,.232,.04);}
+    if tag>=25u*BLADE {tint=vec3f(.134,.149,.138);}
     let opacity=1.-exp(-amount*select(2.85,1.02,leaf));
     return Donor(p,n,tint,opacity,leaf);
 }

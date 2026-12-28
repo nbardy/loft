@@ -16,7 +16,9 @@ fn split_bed(p:vec3f)->vec4f {
     return vec4f(.982*nearest,cut,fill,saturate(.62+.34*a.w-.25*b.w));
 }
 fn rock_joint(id:u32,p:vec3f,s:Stone)->vec4f {
-    if id>=181u && id!=BRIDGE {return split_bed(p);}
+    // The second deposit runs from 220 to 251. Its joint chart
+    // follows the tumbled stone just like the first deposit.
+    if id>=181u && id<=185u && id!=BRIDGE {return split_bed(p);}
     if id==BRIDGE {
         let k=br_key(s.key);
         let local=p/REVEAL;

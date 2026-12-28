@@ -11,7 +11,9 @@
     // wind have an explicit time, and no hidden dependency on the frame clock.
     let river={{RIVER}}();
     let shape=previous.z==0. || any(river.yz!=Controls[8].yz) || any(model!=Controls[0]) || any(habitat!=Controls[1]) || detail.w!=Controls[7].w;
-    let light=shape || river.x!=Controls[8].x || any(key.xyz!=Controls[4].xyz) || any(view.yz!=Controls[5].yz);
+    // Cuticle transmission feeds LeafTint, so changing it also changes
+    // the incident fields, even though the geometry is identical.
+    let light=shape || detail.z!=Controls[7].z || river.x!=Controls[8].x || any(key.xyz!=Controls[4].xyz) || any(view.yz!=Controls[5].yz);
     Controls[0]=model;
     Controls[1]=habitat;
     Controls[2]={{LENS}}();

@@ -152,13 +152,17 @@ fn mirror_radiance(p:vec3f,d:vec3f,t:f32)->vec3f {
     let dims=vec2f(frame.size.xy);
     let fallback=outside(p,d)*1.31;
     var image=vec3f(0);
+    var missing=0.;
     for(var j=0u;j<7u;j++){
         let xy=uv+polar(2.39996323*f32(j))*sqrt(f32(j))*1.13/dims;
         let c=textureLoad(Reflection,uv_pixel(xy),0);
         image+=mix(fallback,c.rgb,c.a);
+        missing+=1.-c.a;
     }
     let edge=max(abs(uv.x-.5),abs(uv.y-.5));
-    return mix(image/7.,fallback,smoothstep(.479,.5,edge));
+    let blend=smoothstep(.479,.5,edge);
+    if sample_mode()==17u {return vec3f(f32(edge>.5),mix(missing/7.,1.,blend),1.);}
+    return mix(image/7.,fallback,blend);
 }
 
 // Bend toward the normal and look up a submerged intersection in the
