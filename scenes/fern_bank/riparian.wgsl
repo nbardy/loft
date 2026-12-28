@@ -67,14 +67,14 @@ fn slope_fern(i:u32)->BankVertex {
 fn palms(i:u32)->BankVertex {
     if Controls[0].w<2.5 {return gone();}
     let index=i/48384u;
-    let xz=array<vec2f,6>(vec2f(3.404,-1.062),vec2f(3.412,-1.865),vec2f(3.693,-3.063),
+    let xz=array<vec2f,6>(vec2f(3.436,-1.289),vec2f(3.412,-1.865),vec2f(3.693,-3.063),
         vec2f(-2.263,-2.193),vec2f(2.153,-6.846),vec2f(-2.841,-7.18));
     let h=array<f32,6>(2.257,3.243,3.905,3.077,4.647,4.738);
-    let drift=array<vec2f,6>(vec2f(-.807,.253),vec2f(-.789,-.441),vec2f(-.699,-.776),
+    let drift=array<vec2f,6>(vec2f(-.71,.502),vec2f(-.789,-.441),vec2f(-.699,-.776),
         vec2f(.113,.497),vec2f(-.13,.73),vec2f(.003,-.581));
     let p=xz[index];
     let foot=horizontal(p,max(-.417,shore(p)-.133));
-    let crown=array<f32,6>(1.111,.824,.702,.797,.736,.821);
+    let crown=array<f32,6>(.943,.724,.639,.739,.653,.766);
     let v=palm_vertex(i%48384u,tuft_key(56791u+index),foot,drift[index],h[index],crown[index],clock_s());
     if v.kind<0. {
         let code=trunk_code(h[index]*(.024+.0092*fp_random(tuft_key(56791u+index)+87u)),h[index]);
@@ -135,7 +135,7 @@ fn ledge_plants(i:u32,k:u32)->Root {
         size*=.57;
     } else if i<184u {
         r=rock_site(1u,0u,vec2f(a,b));
-        size*=.257;
+        size*=.243;
     } else {
         r=cliff_site(183u,vec2f(.37+.194*a,.421+.313*b));
         size*=1.34;

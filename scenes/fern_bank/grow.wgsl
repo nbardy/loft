@@ -40,6 +40,9 @@ fn stone_corner(i:u32,res:u32,first:u32)->BankVertex {
     let id=first+i/count;
     let s=stone(id);
     let v=bedrock_vertex(i%count,res,s.size,s.key,Controls[0].y);
+    if wilderness() && (id==174u || id==177u || id==173u) {
+        return living_rock(cut_shoulder(v,id,s),id,s,res);
+    }
     return living_rock(v,id,s,res);
 }
 fn living_rock(v:BedrockVertex,id:u32,s:Stone,res:u32)->BankVertex {
@@ -47,7 +50,7 @@ fn living_rock(v:BedrockVertex,id:u32,s:Stone,res:u32)->BankVertex {
     let p=s.centre+m*v.p;
     let joint=rock_joint(id,v.p,s);
     let growth=select(saturate(Controls[0].z-2.),0.,bed_load(id));
-    let h=growth*karst_habitat(v.p,v.n,s.key,joint,p.y-level());
+    let h=growth*karst_habitat(v.p,v.n,s.key,joint,p.y-level(),moisture(p,id));
     // Carry the living mat out to the silhouette. Only bend the normal
     // with frequencies that the submitted grid resolves.
     let area_scale=sqrt(s.size.x*s.size.z);
@@ -84,7 +87,10 @@ fn rock_site(id:u32,face:u32,uv:vec2f)->Root {
     var start=0u;
     if id>=173u {start=800256u+20736u*(id-173u);}
     else if id>=2u {start=230400u+20736u*(id-2u);}
-    let res=select(24u,HERO_RES,id==1u);
+    // The exposed shoulder spends the remaining 62,208 vertices of
+    // the full-precision binding. Keep attachment addressing identical.
+    if wilderness() && id>174u {start+=62208u;}
+    let res=select(select(24u,HERO_RES,id==1u),48u,id==174u && wilderness());
     let q=saturate(uv)*f32(res);
     let ij=min(vec2u(q),vec2u(res-1u));
     let d=q-vec2f(ij);
@@ -325,6 +331,11 @@ fn terrain_vertex(i:u32)->BankVertex {
     if i<562176u {return stone_corner(i-396288u,12u,10u);}
     if i<677376u {return stone_corner(i-562176u,5u,42u);}
     if i<800256u {return beach_vertex(i-677376u);}
+    if wilderness() && i>=820992u {
+        if i<903936u {return stone_corner(i-820992u,48u,174u);}
+        return stone_corner(i-903936u,24u,175u);
+    }
+    if i>=966144u {return gone();}
     return stone_corner(i-800256u,24u,173u);
 }
 fn plant_vertex(i:u32)->BankVertex {

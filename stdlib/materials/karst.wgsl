@@ -161,16 +161,16 @@ fn karst_crust(p: vec3f, seed: u32, fp: f32) -> vec4f {
 
 // Shared by root placement and the visible bed. Keep the geometric normal
 // and broad river level here so a change of LOD cannot move a colony.
-fn karst_habitat(p: vec3f, n: vec3f, seed: u32, joint: vec4f, waterline: f32) -> f32 {
+fn karst_habitat(p: vec3f, n: vec3f, seed: u32, joint: vec4f, waterline: f32, humidity:f32) -> f32 {
     let coarse = km_noise(p*vec3f(4.8,6.9,3.7)+.285,seed+141u).x;
     let colony = km_noise((km_cut*p)*vec3f(15.7,12.8,18.1)-.831,seed+1871u).x;
     let hem = km_noise((transpose(km_cut)*p)*vec3f(47.1,42.8,36.4)+.536,seed+9127u).x;
     let shelf = (joint.x-.049)/.075;
     let ledge = joint.y*exp(-shelf*shelf);
-    let foothold = smoothstep(-.25,.29,n.y+.18*ledge+.096*colony+.061*hem);
+    let foothold = smoothstep(-.25,.29,n.y+.296*humidity+.18*ledge+.096*colony+.061*hem);
     let damp = 1.-smoothstep(.15,.74,waterline);
     let scour = smoothstep(-.015,.091,waterline+.016*coarse);
-    let soil = .338+.334*smoothstep(.03,.76,n.y)+.154*damp+.217*ledge-.144*joint.w
+    let soil = .338+.271*humidity+.334*smoothstep(.03,.76,n.y)+.154*damp+.217*ledge-.144*joint.w
              + .457*coarse+.262*colony+.127*hem;
     return foothold*scour*smoothstep(.419,.616,soil);
 }
@@ -192,7 +192,7 @@ fn km_rough(base: f32, lost: f32) -> f32 {
 // The exposed geometry owns the principal seam. karst_crust is separate
 // so the renderer can intersect and shade it once, without doubling tilt.
 fn karst(p: vec3f, n: vec3f, seed: u32, joint: vec4f, fp: f32,
-         waterline: f32, treatment: f32) -> Karst {
+         waterline: f32, treatment: f32, humidity:f32) -> Karst {
     let clean = vec3f(.157,.137,.111);
     if treatment <= 0. { return Karst(clean,n,.8,1.,0.,0.,0.,n,.26); }
     let detail = clamp(treatment,0.,1.);
@@ -319,7 +319,7 @@ fn karst(p: vec3f, n: vec3f, seed: u32, joint: vec4f, fp: f32,
     let filmR = km_rough(.257-.105*coat+.038*porous,filmLost);
     var moss = 0.;
     if growth > 0. {
-        let habitat = karst_habitat(p,n,seed,joint,waterline);
+        let habitat = karst_habitat(p,n,seed,joint,waterline,humidity);
         let felt = km_oblique(q,face,vec3f(33.2,46.8,38.7),seed+929u,fp,transpose(km_cut));
         let tips = km_oblique(q,face,vec3f(169.,267.,219.),seed+809u,fp,km_cut);
         let crown = km_pocket(felt,chip,.347,.227,fp);

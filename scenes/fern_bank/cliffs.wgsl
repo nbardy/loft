@@ -67,7 +67,8 @@ fn cliff_point(uv:vec2f,id:u32)->vec3f {
     let bar=exp(-.124*(z+1.69)*(z+1.69));
     let high=max(0.,y-2.166);
     let entrance=exp(-.376*(z+5.67)*(z+5.67));
-    let east=2.213+1.778*entrance+1.149*bar-.969*bend+.633*low+.32*high+.29*cos(.87*z+1.083);
+    let lee=1.353*smoothstep(-2.849,-.312,z);
+    let east=2.213+lee+1.778*entrance+1.149*bar-.969*bend+.633*low+.32*high+.29*cos(.87*z+1.083);
     let west=2.064+.395*bend+.31*high+.267*cos(1.14*z-.56);
     let width=select(east,west,left)+.571*max(0.,z-.14);
     let p=vec3f(c*width,y,z);
@@ -83,4 +84,40 @@ fn cliff_node(uv:vec2f,id:u32)->BedrockVertex {
     let y=cliff_point(uv+v,id)-cliff_point(uv-v,id);
     let n=safe_unit(cross(x,y))*select(1.,-1.,id==181u);
     return BedrockVertex(cliff_point(uv,id),n);
+}
+
+// A cross-cut shears a whole column parallel to local X. As h depends
+// only on y,z the Jacobian is I+ex∇hᵀ and its determinant is exactly
+// one. The inverse transpose sends n to n−nx∇h at every shared seam.
+fn cut_shoulder(v:BedrockVertex,id:u32,s:Stone)->BedrockVertex {
+    let p=v.p;
+    let large=vec3f(0.,1.91,2.48);
+    let small=vec3f(0.,5.11,4.36);
+    let a=bcc_noise(large*p+vec3f(.936,.217,.135),s.key+819u);
+    let b=bcc_noise(small*p+vec3f(.137,.362,.731),s.key+345u);
+    let ga=large*a.yzw;
+    let gb=small*b.yzw;
+    let line=vec3f(0.,1.31,.362);
+    let dip=TURN*(dot(p,line)+.133*a.x+.037*b.x);
+    let gradient=TURN*(line+.133*ga+.037*gb);
+    let breakage=sin(dip)-.367+.652*b.x;
+    let db=cos(dip)*gradient+.652*gb;
+    let edge=tanh(2.14*breakage);
+    let plate=tanh(2.141*a.x-.63*b.x);
+    let h=.086*edge+.151*plate+.081*b.x;
+    let slope=.086*2.14*(1.-edge*edge)*db+
+        .151*(1.-plate*plate)*(2.141*ga-.63*gb)+.081*gb;
+    let amount=select(.574,1.,id==174u);
+    return BedrockVertex(p+vec3f(h*amount,0.,0.),normalize(v.n-v.n.x*amount*slope));
+}
+
+// Long seep lines stain the face below a cap. Lower ledges hold spray.
+// Evaluate this both at growth sites and at visible material samples.
+fn moisture(p:vec3f,id:u32)->f32 {
+    if !wilderness() || bed_load(id) || id==183u {return 0.;}
+    let spray=1.-smoothstep(.41,2.31,p.y-level());
+    let region=select(.087,.389,id==1u || id==9u || id==8u || id==6u || id==BRIDGE);
+    let streak=km_noise(p*vec3f(6.7,1.13,8.31),seed_of_bank()+1183u).x;
+    let colony=km_noise(p*vec3f(2.06,4.63,2.95),seed_of_bank()+842u).x;
+    return saturate(region+.28*spray+.46*streak+.315*colony);
 }

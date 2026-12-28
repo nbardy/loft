@@ -11,13 +11,13 @@ fn bamboo(i:u32)->BankVertex {
     let j=i/BMB_VERTICES;
     let k=tuft_key(153892u+j);
     let stand=j/5u;
-    let origins=array<vec2f,4>(vec2f(3.573,-1.184),vec2f(3.884,-.526),
-        vec2f(2.78,-6.34),vec2f(-1.931,-4.58));
+    let origins=array<vec2f,4>(vec2f(3.361,-.908),vec2f(3.724,-.232),
+        vec2f(2.78,-6.34),vec2f(3.293,-3.551));
     let off=polar(2.39996323*f32(j)+.36*rand(k))*sqrt(.013+.141*rand(k+3u));
     let xz=origins[stand]+off;
     let base=horizontal(xz,on_bar(xz)-.061);
     let h=3.726+2.36*rand(k+4u);
-    let lean=vec2f(select(-1.,1.,stand==3u)*(.294+.912*rand(k+5u)),1.073*(rand(k+6u)-.5));
+    let lean=vec2f(-(.204+.772*rand(k+5u)),1.073*(rand(k+6u)-.5));
     let v=river_bamboo_vertex(i%BMB_VERTICES,k,base,lean+off*1.237,h,clock_s());
     return point(v.p,v.n,v.uv,plant_code(u32(v.kind),v.age,v.tone));
 }

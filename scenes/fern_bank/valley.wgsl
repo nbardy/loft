@@ -11,8 +11,8 @@ const DOWNWELLING=vec3f(.674,.352,.71);
 const EXTINCTION=vec3f(1.43,.814,1.61);
 fn bed_uv(xz:vec2f)->vec2f {return (xz+vec2f(4.8,14.3))/vec2f(9.6,19.2);}
 const BRIDGE=184u;
-const RIDGE_START=4641792u;
-const ROCK_END=966144u;
+const RIDGE_START=4704000u;
+const ROCK_END=1028352u;
 const RIDGE_LENGTH=442368u;
 fn wilderness()->bool {return studio()==5u;}
 fn bed_load(id:u32)->bool {return wilderness() && id>=10u && id<170u;}
@@ -22,7 +22,7 @@ fn outdoors()->bool {return studio()==0u || wilderness();}
 // The 12 cm wash at the bottom remains damp well past the edge of the pool.
 fn bar_line(z:f32)->f32 {
     let head=max(0.,-4.37-z);
-    return 1.319+.223*(z+2.)+.222*max(0.,z+3.11)*(z+3.11)
+    return 1.319+.223*(z+2.)+.186*max(0.,z+3.11)*(z+3.11)
         +.136*head*head+.114*cos(z*2.73+.41)+.047*cos(6.61*z+2.32);
 }
 fn valley_floor(xz:vec2f)->f32 {
@@ -71,7 +71,7 @@ fn on_bar(xz:vec2f)->f32 {
 fn valley_stone(id:u32)->Stone {
     let seed=seed_of_bank();
     let k=seed+id*641u;
-    if id==1u {return Stone(vec3f(-.947,.082,1.51),vec3f(1.19,.76,.852),-.369,seed);}
+    if id==1u {return Stone(vec3f(-.795,-.024,1.643),vec3f(1.26,.763,.899),-.369,seed);}
     if id==BRIDGE {return Stone(vec3f(1.982,.231,-4.813),vec3f(1.56,1.34,.72),-.283,k);}
     if id>=181u {return Stone(vec3f(0),vec3f(2.36,1.82,3.86),0.,k);}
     if id<10u {
@@ -79,7 +79,7 @@ fn valley_stone(id:u32)->Stone {
             vec3f(-2.121,.29,.193),vec3f(-1.586,.088,-.512),
             vec3f(-2.012,.613,-2.811),vec3f(3.257,.263,-2.236),
             vec3f(.797,.164,-4.403),vec3f(3.208,.319,-4.739),
-            vec3f(-2.191,1.54,-1.173),vec3f(-1.097,.224,2.357));
+            vec3f(-2.191,1.54,-1.173),vec3f(-1.023,.294,2.431));
         let sizes=array<vec3f,8>(
             vec3f(.717,.812,.873),vec3f(.46,.421,.689),
             vec3f(.649,1.166,1.212),vec3f(.451,.322,.696),
@@ -91,9 +91,9 @@ fn valley_stone(id:u32)->Stone {
         // Secondary shoulders break the high skyline and occlude the ends
         // of the cross-channel sill. Leave air behind the bridge's opening.
         let centres=array<vec3f,8>(
-            vec3f(-2.48,2.69,-3.87),vec3f(-2.971,2.93,-.26),
+            vec3f(-2.48,2.69,-3.87),vec3f(-3.026,2.89,-.295),
             vec3f(-2.842,1.55,-7.05),vec3f(-3.291,4.53,-10.58),
-            vec3f(1.031,1.694,-8.916),vec3f(3.129,3.879,-5.564),
+            vec3f(1.092,1.694,-8.916),vec3f(3.129,3.879,-5.564),
             vec3f(4.306,2.89,-2.92),vec3f(2.39,6.3,-8.9));
         let sizes=array<vec3f,8>(
             vec3f(.892,1.273,1.436),vec3f(1.162,1.565,1.348),
@@ -112,7 +112,14 @@ fn valley_stone(id:u32)->Stone {
             array<f32,5>(.119,.179,.084,.146,.137)[row];
         return Stone(horizontal(xz,on_bar(xz)+.165*axes.y),axes,2.3*rand(k),k);
     }
-    let z=mix(-4.395,-.38,rand(k+52u));
+    if id<24u {
+        // A fresh tongue of pale clasts descends to the water.
+        let z=-1.197+.142*(f32(id-15u)+.612*rand(k));
+        let xz=vec2f(bar_line(z)+.187+.438*rand(k+248u),z);
+        let axes=(.064+.119*rand(k+3u))*vec3f(1.,.26+.264*rand(k+1u),.61+.291*rand(k+2u));
+        return Stone(horizontal(xz,on_bar(xz)+.327*axes.y),axes,2.4*rand(k),k);
+    }
+    let z=mix(-4.395,.141,rand(k+52u));
     let line=bar_line(z);
     let drift=.31*cos(4.75*z+1.4)+.26*rand(k+159u)-.046;
     let gravel_bar=select(.0,.51+.592*rand(k+62u),small && id%3u==0u);

@@ -127,10 +127,14 @@ fn moist_air(rgb:vec3f,e:vec3f,d:vec3f,t:f32)->vec3f {
         let spray=exp(-.13*dot(p.xz-LIP.xz,p.xz-LIP.xz));
         let humid=.00061+.00074*exp(-.81*max(p.y-level(),0.));
         let gorge=smoothstep(2.1,7.34,p.y)*exp(-.221*p.x*p.x);
-        let sigma=density*(humid+.033*spray+.018*gorge);
+        let upper=smoothstep(1.758,4.93,p.y)*smoothstep(2.93,8.13,-p.z);
+        let plume=exp(-.157*(p.x-LIP.x)*(p.x-LIP.x));
+        let cloud=upper*plume;
+        let sigma=density*(humid+.028*spray+.014*gorge+.039*cloud);
         let q=on_shadow_map(p);
         let visibility=.5*(depth_test(q+vec3f(.00063,-.00034,.0))+depth_test(q-vec3f(.00063,-.00034,.0)));
-        let source=outside(p,UP)*(.104+.029*spray)+.326*key_rgb()*phase*visibility;
+        let sky=outside(p,UP)*(.104+.029*spray+.293*cloud);
+        let source=sky+(.326+.164*cloud)*key_rgb()*phase*visibility;
         let a=1.-exp(-sigma*dt);
         add+=tr*a*source;
         tr*=1.-a;

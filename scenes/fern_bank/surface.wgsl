@@ -174,7 +174,7 @@ fn limestone(p:vec3f,n:vec3f,id:u32,pixel:f32,view:vec3f,bed:f32)->Tissue {
     if id!=SECTION {joint=rock_joint(id,a.q,Stone(vec3f(0.),size,0.,key));}
     if Controls[1].w>=0. {joint.z=Controls[1].w;}
     let finish=select(Controls[0].z,min(Controls[0].z,2.),bed_load(id));
-    let s=karst(a.q,local_n,key,joint,pixel,p.y-level()+a.q.y-xyz.y,finish);
+    let s=karst(a.q,local_n,key,joint,pixel,p.y-level()+a.q.y-xyz.y,finish,moisture(p,id));
     if bed_load(id) && finish>0. {
         // Recently tumbled faces have no established colony. Most of the
         // pale quartz survives the abrasion, through a wet film at the toe.

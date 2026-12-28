@@ -1,7 +1,7 @@
 @group(1) @binding(1) var<storage,read> Mesh:array<Vertex>;
 @group(1) @binding(2) var<storage,read> Probes:array<DiffuseSH>;
 @group(1) @binding(6) var<storage,read> Banks:array<vec4u>;
-const BASE_COUNT=5526528u;
+const BASE_COUNT=5588736u;
 fn vertex_at(i:u32)->Vertex {
     if i<BASE_COUNT {return Mesh[i];}
     if !wilderness() {return Vertex(0.,0.,0.,0u,0u,0u);}

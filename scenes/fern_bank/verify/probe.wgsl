@@ -60,7 +60,7 @@ fn crust_probe(i:u32, point:vec3f)->Pair {
 }
 
 fn film_probe(i:u32, v:BedrockVertex, j:vec4f)->Pair {
-    let m = karst(v.p,v.n,17u,j,.00062*f32((i/4u)%8u),.005*f32(i-176u)-.05,2.);
+    let m = karst(v.p,v.n,17u,j,.00062*f32((i/4u)%8u),.005*f32(i-176u)-.05,2.,0.);
     let rock = m.normal/dot(v.n,m.normal)-v.n;
     let film = m.film_normal/dot(v.n,m.film_normal)-v.n;
     let streak = film-(.086+.051*(1.-m.coat))*rock;
@@ -490,7 +490,7 @@ fn measure(@builtin(global_invocation_id) gid:vec3u) {
         OutRows[id] = film_probe(i,v,j);
     } else if i<256u {
         let joint = vec4f(j.x,1.,f32(i%2u),j.w);
-        let m = karst(v.p,v.n,17u,joint,0.,.31,1.);
+        let m = karst(v.p,v.n,17u,joint,0.,.31,1.,0.);
         let other = dot(m.albedo,vec3f(1.))+m.coat+m.rough+m.moss;
         OutRows[id] = Pair(mip_probe(i),vec4f(m.height,m.cavity,other,length(m.normal)));
     } else {
