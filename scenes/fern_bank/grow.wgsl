@@ -3,6 +3,7 @@
 //@import "../../stdlib/noise/bcc_field.wgsl"
 //@import "../../stdlib/materials/karst.wgsl"
 //@import "../../stdlib/botany/understory.wgsl"
+//@import "../../stdlib/botany/stream_orchid.wgsl"
 //@import "../../stdlib/botany/epiphytes.wgsl"
 //@import "site.wgsl"
 //@import "valley.wgsl"
@@ -39,7 +40,7 @@ fn living_rock(v:BedrockVertex,id:u32,s:Stone,res:u32)->BankVertex {
     let m=yaw_matrix(s.yaw);
     let p=s.centre+m*v.p;
     let joint=rock_joint(id,v.p,s);
-    let growth=saturate(Controls[0].z-2.);
+    let growth=select(saturate(Controls[0].z-2.),0.,bed_load(id));
     let h=growth*karst_habitat(v.p,v.n,s.key,joint,p.y-level());
     // Carry the living mat out to the silhouette. Only bend the normal
     // with frequencies that the submitted grid resolves.
@@ -270,7 +271,7 @@ fn leaf_vertex(i:u32)->BankVertex {
     let w=k+301u*j;
     let shoot=twig(id,r,k);
     let micro=id<80u;
-    let flower=micro && select(id%11u==2u,id%5u==2u,wilderness());
+    let flower=micro && !wilderness() && id%11u==2u;
     if micro && j>=select(3u,5u,flower) {return gone();}
     let axis=select((f32(j)+.53)*.119+rand(w+16u)*.051,1.,micro);
     let root=branch_at(shoot,axis);

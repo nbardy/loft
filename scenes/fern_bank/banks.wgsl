@@ -13,6 +13,8 @@ const WALL_FAN=1631232u;
 const WALL_STRAP=2239488u;
 const WALL_PILE=3345408u;
 const CROWN_END=4340736u;
+const FIRST_ORCHID=149016u;
+const ORCHIDS=4506624u;
 
 fn shelf_face(id:u32)->u32 {
     if id<80u {return 2u;}
@@ -82,7 +84,30 @@ fn shelf_site(id:u32,face:u32,uv:vec2f)->Root {
     return on_triangle(unpack_bank(Ledges[k]),unpack_bank(Ledges[k+select(1u,5u,d.y>d.x)]),
         unpack_bank(Ledges[k+2u]),d);
 }
+fn orchid_site(j:u32,k:u32)->Root {
+    if Controls[0].w<3.5 || j>=24u {return empty_root();}
+    let raw=vec2f(rand(k+7u),rand(k+3u));
+    var anchor_point:Root;
+    var span=.208+.157*rand(k+22u);
+    switch j {
+        case 0u: {anchor_point=rock_site(1u,0u,vec2f(.968,.292));span=.204;}
+        case 1u: {anchor_point=rock_site(174u,2u,vec2f(.293,.041));span=.31;}
+        case 2u: {anchor_point=rock_site(173u,2u,vec2f(.639,.409));span=.336;}
+        case 3u: {anchor_point=rock_site(8u,1u,vec2f(.543,.57));span=.279;}
+        case 4u: {anchor_point=rock_site(4u,2u,vec2f(.663,.471));span=.31;}
+        case 5u: {anchor_point=rock_site(179u,4u,vec2f(.366,.393));}
+        default: {
+            let face=j%2u;
+            let z=2.28-12.38*(f32((j-6u)/2u)+raw.x)/9.;
+            anchor_point=bank_site(face,z,.57+3.46*raw.y);
+        }
+    }
+    if anchor_point.axis.y<-.689 || anchor_point.pos.y<level()+.08 {return empty_root();}
+    anchor_point.pos.w=span;
+    return anchor_point;
+}
 fn slope_site(i:u32,k:u32)->Root {
+    if i>=FIRST_ORCHID {return orchid_site(i-FIRST_ORCHID,k);}
     let a=rand(k+21u);
     let b=rand(k+55u);
     let c=rand(k+8u);
@@ -222,7 +247,12 @@ fn bank_vertex(i:u32)->BankVertex {
     if i<WALL_PILE {return wall_tip(i-WALL_STRAP);}
     if Controls[0].w<2.5 {return gone();}
     if i<CROWN_END {return crown_leaf(i-WALL_PILE);}
-    return vine(i-CROWN_END,FIRST_THREAD);
+    if i<ORCHIDS {return vine(i-CROWN_END,FIRST_THREAD);}
+    let index=FIRST_ORCHID+(i-ORCHIDS)/SO_VERTICES;
+    let r=Sites[index];
+    if r.pos.w<=0. {return gone();}
+    let v=stream_orchid_vertex((i-ORCHIDS)%SO_VERTICES,tuft_key(index),r.pos.xyz,r.axis.xyz,r.pos.w,clock_s());
+    return point(v.p,v.n,v.uv,plant_code(u32(v.kind),v.age,v.tone));
 }
 @compute @workgroup_size(128) fn bank_flora(@builtin(global_invocation_id) g:vec3u){
     if Controls[6].x==0. || !wilderness() {return;}

@@ -15,6 +15,7 @@ const RIDGE_START=4641792u;
 const ROCK_END=966144u;
 const RIDGE_LENGTH=442368u;
 fn wilderness()->bool {return studio()==5u;}
+fn bed_load(id:u32)->bool {return wilderness() && id>=10u && id<170u;}
 fn outdoors()->bool {return studio()==0u || wilderness();}
 
 // A bar on the inside of a bend. Use its toe again to place sorted clasts.

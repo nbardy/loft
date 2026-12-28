@@ -5,6 +5,7 @@
 //@import "../../stdlib/noise/bcc_field.wgsl"
 //@import "../../stdlib/materials/karst.wgsl"
 //@import "../../stdlib/botany/understory.wgsl"
+//@import "../../stdlib/botany/stream_orchid.wgsl"
 //@import "../../stdlib/botany/epiphytes.wgsl"
 //@import "../../stdlib/botany/cuticle.wgsl"
 //@import "../../stdlib/botany/maidenhair.wgsl"
@@ -15,7 +16,7 @@
 //@import "field.wgsl"
 //@import "cliffs.wgsl"
 //@import "openings.wgsl"
-//@import "../../stdlib/materials/alluvium.wgsl"
+//@import "../../stdlib/materials/stream_sand.wgsl"
 //@import "../../stdlib/lighting/ripple_focus.wgsl"
 
 const CULLED=vec4f(2,2,2,1);
@@ -140,7 +141,24 @@ fn limestone(p:vec3f,n:vec3f,id:u32,pixel:f32,view:vec3f,bed:f32)->Tissue {
     var joint=vec4f(dot(a.q,normalize(vec3f(-.116,1.,.064))),1.,0.,.6);
     if id!=SECTION {joint=rock_joint(id,a.q,Stone(vec3f(0.),size,0.,key));}
     if Controls[1].w>=0. {joint.z=Controls[1].w;}
-    let s=karst(a.q,local_n,key,joint,pixel,p.y-level()+a.q.y-xyz.y,Controls[0].z);
+    let finish=select(Controls[0].z,min(Controls[0].z,2.),bed_load(id));
+    let s=karst(a.q,local_n,key,joint,pixel,p.y-level()+a.q.y-xyz.y,finish);
+    if bed_load(id) && finish>0. {
+        // Recently tumbled faces have no established colony. Most of the
+        // pale quartz survives the abrasion, through a wet film at the toe.
+        let crushed=km_oblique(a.q,local_n,vec3f(69.,87.,103.),key+217u,pixel,km_cut);
+        let quartz=km_band(a.q,local_n,vec3f(19.,32.,24.),key+131u,pixel);
+        let speck=km_pocket(quartz,crushed,.286,.126,pixel);
+        let family=rand(key+841u);
+        let schist=mix(vec3f(.044,.05,.049),vec3f(.172,.165,.153),smoothstep(.061,.641,family));
+        let body=mix(schist,vec3f(.246,.141,.059),smoothstep(.64,.892,family));
+        let wet=saturate(finish-1.)*(1.-smoothstep(.004,.194,p.y-level()+.023*quartz.value));
+        let abrasion=mix(body,vec3f(.425,.374,.282),speck.value)*(.96+.49*crushed.value);
+        let diffuse=mix(1.4*s.albedo,abrasion*(1.-.389*wet),.681);
+        let rough=mix(.629,.314,wet);
+        let normal=normalize(mix(local_n,s.normal,.521)-.0018*crushed.grad);
+        return Tissue(diffuse,axes*normal,vec3f(0.),rough,.97,s.coat,0.,axes*s.film_normal,.218,1.);
+    }
     let slope=s.normal/max(.15,dot(local_n,s.normal))-a.grad;
     let film=normalize(s.film_normal-.12*a.grad);
     return Tissue(s.albedo,axes*normalize(slope),vec3f(0),s.rough,s.cavity*a.ambient,
@@ -148,9 +166,8 @@ fn limestone(p:vec3f,n:vec3f,id:u32,pixel:f32,view:vec3f,bed:f32)->Tissue {
 }
 fn mineral_bed(p:vec3f,n:vec3f,pixel:f32)->Tissue {
     if wilderness() {
-        let a=alluvium(p,n,p.y-level(),pixel,seed_of_bank());
-        let film=normalize(mix(n,a.normal,.12));
-        return Tissue(a.albedo,a.normal,vec3f(0.),a.rough,a.cavity,a.coat,0.,film,.229,1.);
+        let a=stream_sand(p,n,p.y-level(),pixel,seed_of_bank());
+        return Tissue(a.albedo,a.normal,vec3f(0.),a.rough,a.cavity,a.coat,0.,a.film_normal,a.film_rough,1.);
     }
     let ripple=km_band(p,n,vec3f(8.,2.,6.),42u,pixel);
     let coarse=km_band(p,n,vec3f(46.,29.,59.),27u,pixel);
@@ -185,13 +202,21 @@ fn patch_at(v:Hit)->Patch {
     let hand=select(-1.,1.,u.x*w.y>=w.x*u.y);
     let s=safe_unit(x*w.y-y*u.y)*hand;
     let t=safe_unit(y*u.x-x*w.x)*hand;
-    return Patch(s,t,abs(u)+abs(w),max(length(x),length(y)));
+    let major=max(length(x),length(y));
+    // Preserve texture along foreshortened surfaces. Limit anisotropy to
+    // 4:1 and retain the original footprint in the archived close studies.
+    let area=max(.5*major,sqrt(length(cross(x,y))));
+    return Patch(s,t,abs(u)+abs(w),select(major,area,wilderness()));
 }
 fn leaf(uv:vec2f,n:vec3f,code:u32,f:Patch,underside:bool)->Tissue {
     let kind=code/BLADE-1u;
     let age=f32((code>>8u)&255u)/255.;
     let tone=f32(code&255u)/255.;
     let fp=max(f.du.y,.22*f.du.x);
+    if kind>=12u {
+        let a=stream_orchid_leaf(uv,kind,age,tone,f.du,underside);
+        return Tissue(a.albedo,n,a.transmission,a.rough,1.,0.,a.vein,n,.267,1.);
+    }
     if kind==11u {return Tissue(vec3f(.018,.012,.008),n,vec3f(0.),.39,1.,0.,0.,n,.39,1.);}
     if kind==10u {
         let fan=maidenhair_leaf(uv,age,tone,f.du,underside);
@@ -201,6 +226,15 @@ fn leaf(uv:vec2f,n:vec3f,code:u32,f:Patch,underside:bool)->Tissue {
         var base:UnderstoryLeaf;
         if kind<4u {base=understory_leaf(uv,f32(kind),age,tone,fp,underside);}
         else {base=epiphyte_leaf(uv,f32(kind),age,tone,fp);}
+        if kind==2u && wilderness() {
+            // At the toe of a shoot, light has crossed neighbouring tips.
+            // The folded crown still takes direct sun at its full area.
+            let opening=smoothstep(.041,.984,uv.y);
+            let occlusion=mix(.19,1.,opening)*(.745+.255*tone);
+            let shift=mix(vec3f(.713,.51,.31),vec3f(1.06,.855,.48),tone);
+            return Tissue(base.albedo*shift*(.54+.43*opening),n,base.transmission*.48,
+                .749,occlusion,0.,base.vein,n,.38,1.);
+        }
         let c=cuticle(base,uv,kind,age,tone,f.du,underside);
         let w=Controls[7].z;
         let a=c.tissue;
@@ -289,10 +323,11 @@ fn glossy(sh:DiffuseSH,r:vec3f,p:vec3f,w:f32,rough:f32)->vec3f {
 }
 fn hue(code:u32)->vec3f {
     if code>=BLADE {
-        let pal=array<vec3f,12>(vec3f(.043,.34,.105),vec3f(.54,.49,.26),vec3f(.39,.64,.051),
+        let pal=array<vec3f,17>(vec3f(.043,.34,.105),vec3f(.54,.49,.26),vec3f(.39,.64,.051),
             vec3f(.93,.37,.032),vec3f(.048,.317,.174),vec3f(.91,.071,.346),
             vec3f(.095,.732,.143),vec3f(.04,.56,.41),vec3f(.231,.59,.085),vec3f(.394,.209,.059),
-            vec3f(.831,.946,.142),vec3f(.131,.084,.056));
+            vec3f(.831,.946,.142),vec3f(.131,.084,.056),vec3f(.12,.423,.194),
+            vec3f(.98,.04,.381),vec3f(.581,.01,.012),vec3f(1.,.59,.034),vec3f(.75,.141,.346));
         return pal[code/BLADE-1u];
     }
     if woody(code) {return vec3f(.29,.096,.027);}

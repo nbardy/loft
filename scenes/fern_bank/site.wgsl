@@ -109,18 +109,23 @@ fn stone(id:u32)->Stone {
 
 // The wide scene fits in a 32.768 m cube. A 20-bit fixed-point coordinate
 // steps by 31.25 micrometres. Capabilities left in the other four fields
-// are twelve bits per chart and octahedral coordinate and 20 for the tag.
+// are twelve bits per octahedral coordinate, eleven per UV axis and
+// twenty-two for the tag. Losing the high bits would turn flowers and
+// aquatic leaves into opaque rocks or empty triangles.
 // Keep the near study in the full-precision table for millimetre closeups.
 fn pack_bank(v:BankVertex)->vec4u {
     let xyz=vec3u(round((v.pos.xyz+16.384)*32000.));
     let code=vec4u(xyz,u32(v.pos.w));
     let uv=vec4f(.5+.5*v.data.xy,v.data.zw);
-    let upper=vec4u(round(saturate(uv)*4095.));
-    return (code&vec4u(1048575u))|(upper<<vec4u(20u));
+    let upper=vec4u(round(saturate(uv)*vec4f(4095.,4095.,2047.,2047.)));
+    let high=code.w>>20u;
+    return (code&vec4u(1048575u))|(upper<<vec4u(20u))|vec4u(0u,0u,high<<31u,high<<30u);
 }
 fn unpack_bank(bits:vec4u)->Vertex {
     let code=bits&vec4u(1048575u);
     let p=vec3f(code.xyz)*(1./32000.)-16.384;
-    let uv=vec4f(bits>>vec4u(20u))/4095.;
-    return Vertex(p.x,p.y,p.z,code.w,pack2x16snorm(uv.xy*2.-1.),pack2x16unorm(uv.zw));
+    let top=bits>>vec4u(20u);
+    let uv=vec4f(top&vec4u(4095u,4095u,2047u,2047u))/vec4f(4095.,4095.,2047.,2047.);
+    let high=(bits.z>>31u)|((bits.w>>30u)&2u);
+    return Vertex(p.x,p.y,p.z,code.w|(high<<20u),pack2x16snorm(uv.xy*2.-1.),pack2x16unorm(uv.zw));
 }
