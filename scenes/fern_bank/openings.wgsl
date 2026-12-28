@@ -1,0 +1,152 @@
+// Four extended sources in world space, aimed into the gorge. The first
+// three describe gaps in the high canopy. The fourth faces up from the
+// sandbar. Each has a shadow projection centred on its opening.
+struct Aperture { origin:vec3f, frame:mat3x3f, slope:f32, radius:f32 }
+fn light_opening(i:u32)->Aperture {
+    let origins=array<vec3f,4>(vec3f(.47,3.66,-.11),vec3f(.963,3.22,-2.49),
+        vec3f(.371,3.39,-6.51),vec3f(1.791,.391,-3.153));
+    let aim=array<vec3f,4>(vec3f(-1.986,1.41,-1.738),vec3f(2.69,.47,-2.11),
+        vec3f(1.837,.78,-5.57),vec3f(1.731,1.87,-4.58));
+    let radii=array<f32,4>(1.623,1.407,1.786,1.12);
+    let slope=array<f32,4>(1.293,1.17,1.49,1.63);
+    let p=origins[i];
+    let d=normalize(aim[i]-p);
+    let x=normalize(cross(UP,d));
+    return Aperture(p,mat3x3f(x,cross(d,x),d),slope[i],radii[i]);
+}
+fn aperture_clip(a:Aperture,p:vec3f)->vec4f {
+    let q=transpose(a.frame)*(p-a.origin);
+    return vec4f(q.xy/a.slope,q.z-.07,q.z);
+}
+fn from_opening(i:u32,source:u32)->vec4f {
+    if !wilderness() || Controls[6].w<=0. {return CULLED;}
+    let v=vertex_at(i);
+    if v.tag==0u {return CULLED;}
+    return aperture_clip(light_opening(source),position(v));
+}
+@vertex fn to_wall(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
+    return from_opening(i,0u);
+}
+@vertex fn to_bar(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
+    return from_opening(i,1u);
+}
+@vertex fn to_passage(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
+    return from_opening(i,2u);
+}
+@vertex fn from_bar(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
+    return from_opening(i,3u);
+}
+
+@group(2) @binding(0) var<storage,read_write> OutDaylight:array<vec4f>;
+@group(1) @binding(7) var<storage,read> Daylight:array<vec4f>;
+@group(3) @binding(1) var WallZ:texture_depth_2d;
+@group(3) @binding(2) var BarZ:texture_depth_2d;
+@group(3) @binding(3) var PassageZ:texture_depth_2d;
+@group(3) @binding(4) var ReflectedZ:texture_depth_2d;
+
+// Integrate a horizontal patch in the opening, with a different transport
+// path for the sand. Measuring above the bank avoids self-shadowing the
+// donor with an arbitrary underground cell centre.
+@compute @workgroup_size(4) fn collect_daylight(@builtin(global_invocation_id) g:vec3u) {
+    if !wilderness() || Controls[6].y==0. {return;}
+    let i=g.x;
+    let a=light_opening(i);
+    var light=vec3f(0.);
+    var seen=0.;
+    for(var j=0u;j<64u;j++){
+        let r=sqrt((f32(j)+.5)/64.);
+        var p=a.origin+horizontal(a.radius*polar(f32(j)*2.39996323)*r,0.);
+        if i==3u {
+            p.y=valley_floor(p.xz)+.038;
+            if p.y<level() || p.y>.729+level() {continue;}
+        }
+        let v=depth_test(on_shadow_map(p));
+        let sun=key_rgb()*(v*max(0.,sunlight().y));
+        if i==3u {
+            let incoming=incident_probe(p+.116*UP);
+            let sky=diffuse_irradiance(incoming,UP);
+            let ochre=mix(vec3f(.217,.124,.057),vec3f(.407,.286,.148),smoothstep(.035,.191,p.y-level()));
+            light+=ochre*(sun+sky);
+        } else {
+            let gap=outside(p,UP);
+            light+=.814*gap+sun*vec3f(.427,.506,.298);
+        }
+        seen+=v;
+    }
+    OutDaylight[i]=vec4f(light/64.,seen/64.);
+}
+fn source_depth(i:u32,ij:vec2i)->f32 {
+    switch i {
+        case 0u: {return textureLoad(WallZ,ij,0);}
+        case 1u: {return textureLoad(BarZ,ij,0);}
+        case 2u: {return textureLoad(PassageZ,ij,0);}
+        default: {return textureLoad(ReflectedZ,ij,0);}
+    }
+}
+fn closest_depth(i:u32,q:vec2f)->f32 {
+    let dims=vec2i(textureDimensions(WallZ));
+    let z=source_depth(i,clamp(vec2i(q*vec2f(dims)),vec2i(0),dims-1));
+    return .07/max(.00001,1.-z);
+}
+fn aperture_visibility(a:Aperture,i:u32,p:vec3f,n:vec3f,quality:u32)->f32 {
+    let facing=dot(n,a.origin-p);
+    let front=select(-n,n,facing>0.);
+    let clip=aperture_clip(a,p+.018*front);
+    if clip.w<=.057 {return 0.;}
+    let projection=clip.xy*vec2f(.5,-.5)/clip.w+.5;
+    let radial=length(projection-.5)*2.;
+    if radial>=1. {return 0.;}
+    let fade=1.-smoothstep(.612,1.,radial);
+    let cosine=max(.234,abs(facing)/max(.001,length(a.origin-p)));
+    let tilt=vec2f(dot(front,a.frame[0]),-dot(front,a.frame[1]))/cosine;
+    // Search the blocker and evaluate on the receiver plane. A large
+    // separation blurs a frond's shadow but preserves a nearby contact.
+    var sum=0.;
+    var hits=.27;
+    for(var k=0u;k<6u;k++){
+        let uv=projection+.00391*sqrt(f32(k))*polar(2.39996323*f32(k));
+        let t=closest_depth(i,uv);
+        let hit=smoothstep(.019,.073,clip.w-t);
+        sum+=hit*max(0.,clip.w-t)/max(.112,t);
+        hits+=hit;
+    }
+    let spread=.176*a.radius*(sum/hits)/(a.slope*clip.w);
+    let radius=clamp(spread,.00147,.0213);
+    let count=select(8u,24u,quality>8u);
+    var visible=0.;
+    for(var k=0u;k<count;k++){
+        let q=radius*sqrt((f32(k)+.5)/f32(count))*polar(f32(k)*2.39996323);
+        let z=clip.w*(1.+2.*a.slope*dot(tilt,q))-.012;
+        visible+=step(z,closest_depth(i,projection+q));
+    }
+    return fade*visible/f32(count);
+}
+
+fn opening_light(p:vec3f,n:vec3f,m:Tissue,v:vec3f,quality:u32)->vec3f {
+    if !wilderness() || Controls[6].w<=0. {return vec3f(0.);}
+    let scale=array<f32,4>(1.47,1.591,1.71,2.74);
+    var sum=vec3f(0.);
+    for(var i=0u;i<4u;i++){
+        let a=light_opening(i);
+        let delta=a.origin-p;
+        let r=length(delta);
+        if r>6.643 || r<.169 {continue;}
+        let d=delta/r;
+        let cosine=dot(m.normal,d);
+        if cosine<=0. && all(m.transmission==vec3f(0.)) {continue;}
+        let visibility=aperture_visibility(a,i,p,n,quality);
+        if visibility<=0. {continue;}
+        let area=a.radius*a.radius;
+        let projected=area/(area+r*r);
+        let falloff=smoothstep(.17,1.206,r)*(1.-smoothstep(3.772,6.643,r));
+        let bounce=select(1.,Controls[5].y,i==3u);
+        let direct=Daylight[i].rgb*visibility*scale[i]*projected*falloff*bounce;
+        let lambert=m.body*max(0.,cosine)+m.transmission*max(0.,-cosine);
+        let glossy_n=safe_unit(mix(m.normal,m.water_normal,m.film));
+        let rough=mix(m.rough,m.water_rough,m.film);
+        let disk_width=clamp(sqrt(rough*rough+sqrt(projected)*.601),.32,1.);
+        let spec=ggx(glossy_n,d,v,disk_width,.027,UP,1.);
+        sum+=direct*(lambert*m.cavity*.969+spec);
+    }
+    return Controls[6].w*sum;
+}

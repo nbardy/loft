@@ -192,12 +192,12 @@ fn mist(rgb:vec3f,e:vec3f,d:vec3f,t:f32)->vec3f {
         if t<.001 || t>=select(100.,a.w,occupied) {return be_color(vec3f(0.));}
         return be_color(water_color(e+d*t,d,t,a));
     }
-    if !color && channel!=2u && channel!=6u && channel!=7u {
+    if !color && channel!=2u && channel!=6u && channel!=7u && channel!=15u {
         return be_color(select(vec3f(0.),a.rgb,occupied));
     }
     var range_m=select(100.,a.w,occupied);
     var rgb=select(background(e,d),a.rgb,occupied);
-    if channel==6u || channel==7u {rgb=select(vec3f(0),a.rgb,occupied);}
+    if channel==6u || channel==7u || channel==15u {rgb=select(vec3f(0),a.rgb,occupied);}
     if occupied {
         let surf=textureLoad(Surface,vec2i(pos.xy),0);
         let n=un_oct(vec2f(textureLoad(Plate,vec2i(pos.xy),0).w,surf.w));

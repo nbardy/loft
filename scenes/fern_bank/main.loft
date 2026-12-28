@@ -30,8 +30,9 @@ param sun_power: f = 1 in 0..3
 param directionality: f = 1 in 0..1
 # 0 beauty, 1 mask, 2 clay, 3 pigment, 4 shading normal, 5 roughness, 6 direct,
 # 7 indirect, 8 linear, 9 class, 10 habitat, 11 mesh normal, 12 solar, 13 finite,
-# 14 water path / 2.5 m, Fresnel, sun visibility.
-param channel: f = 0 in 0..14
+# 14 water path / 2.5 m, Fresnel, sun visibility, 15 openings alone.
+param channel: f = 0 in 0..15
+param openings: f = 1 in 0..2
 param bounce: f = 1 in 0..1
 param sky: f = 1 in 0..2
 param air: f = 1 in 0..2
@@ -47,6 +48,7 @@ fn look() -> v4 { [aim_x,aim_y,aim_z,stop] }
 fn source() -> v4 { [sun_yaw,sun_pitch,sun_power,directionality] }
 fn readings() -> v4 { [channel,bounce,sky,air] }
 
+fn aperture_light() -> f { openings }
 fn detail() -> v4 { [relief,aperture_mm,cuticle,moss_fibre] }
 
 struct Vertex { x:f, y:f, z:f, tag:u, normal:u, chart:u }
@@ -56,6 +58,10 @@ struct Pair { a:v4, b:v4 }
 struct Count { value:u }
 struct Angular { a:v4,b:v4,c:v4,d:v4,e:v4,f0:v4,g:v4,h:v4,i:v4 }
 target SunDepth: depth32f 3072x3072
+target WallZ: depth32f 1024x1024
+target BarZ: depth32f 1024x1024
+target PassageZ: depth32f 1024x1024
+target ReflectedZ: depth32f 1024x1024
 target Underwater: rgba16f 1152x2304
 target BottomZ: depth32f 1152x2304
 target Reflection: rgba16f view
@@ -77,9 +83,10 @@ schedule Main {
   table(Bounce,row: Angular,capacity: 38400)
   table(Probes,row: Angular,capacity: 38400)
   table(Sample,row: Quartet,capacity: 1)
+  table(Daylight,row: Quartet,capacity: 4)
   pass settings reads [FrameUniform] writes [Controls,Sample] {
     dispatch("settings.wgsl","set_controls",1,specimen: specimen,habitat: habitat,
-      lens: lens,look: look,source: source,readings: readings,detail: detail)
+      lens: lens,look: look,source: source,readings: readings,detail: detail,aperture_light: aperture_light)
   }
   # Root positions are barycentric points on the displaced, submitted mesh.
   pass rocks reads [FrameUniform,Controls] writes [Mesh as OutMesh] {
@@ -140,10 +147,25 @@ schedule Main {
     dispatch(radiance::gather,600)
   }
 
-  pass bed reads [FrameUniform,Controls,Mesh,Banks,Probes,SunDepth] writes [Underwater,BottomZ] {
+  pass windows reads [FrameUniform,Controls,Probes,SunDepth] writes [Daylight as OutDaylight] {
+    dispatch(face::collect_daylight,1)
+  }
+  pass wall_light reads [FrameUniform,Controls,Mesh,Banks] writes [WallZ] {
+    draw(face::to_wall,face::depth_only,vertices: 10033152,cull: none)
+  }
+  pass beach_light reads [FrameUniform,Controls,Mesh,Banks] writes [BarZ] {
+    draw(face::to_bar,face::depth_only,vertices: 10033152,cull: none)
+  }
+  pass passage_light reads [FrameUniform,Controls,Mesh,Banks] writes [PassageZ] {
+    draw(face::to_passage,face::depth_only,vertices: 10033152,cull: none)
+  }
+  pass reflected_light reads [FrameUniform,Controls,Mesh,Banks] writes [ReflectedZ] {
+    draw(face::from_bar,face::depth_only,vertices: 10033152,cull: none)
+  }
+  pass bed reads [FrameUniform,Controls,Mesh,Banks,Probes,Daylight,WallZ,BarZ,PassageZ,ReflectedZ,SunDepth] writes [Underwater,BottomZ] {
     draw(face::bed_vertex,face::bed_pixel,vertices: 10033152,cull: none)
   }
-  pass mirror reads [FrameUniform,Controls,Mesh,Banks,Probes,SunDepth] writes [Reflection,RearZ] {
+  pass mirror reads [FrameUniform,Controls,Mesh,Banks,Probes,Daylight,WallZ,BarZ,PassageZ,ReflectedZ,SunDepth] writes [Reflection,RearZ] {
     draw(face::mirror_vertex,face::mirror_pixel,vertices: 10033152,cull: none)
   }
   pass black reads [FrameUniform] writes [Previous] {
@@ -153,7 +175,7 @@ schedule Main {
   pass open_sample reads [FrameUniform] writes [Sample as Counter] {
     dispatch(creek::open_sample,1)
   }
-  pass photograph reads [FrameUniform,Controls,Mesh,Banks,Probes,Sample,SunDepth] writes [Plate,Surface,NearZ] {
+  pass photograph reads [FrameUniform,Controls,Mesh,Banks,Probes,Daylight,WallZ,BarZ,PassageZ,ReflectedZ,Sample,SunDepth] writes [Plate,Surface,NearZ] {
     draw(face::eye_vertex,face::shade,vertices: 10033152,cull: none)
   }
   pass interface_pass reads [FrameUniform,Controls,Sample,Plate,Surface,NearZ,Reflection,RearZ,SunDepth,Underwater] writes [Image] {

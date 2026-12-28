@@ -14,6 +14,7 @@
 //@import "view.wgsl"
 //@import "field.wgsl"
 //@import "cliffs.wgsl"
+//@import "openings.wgsl"
 //@import "../../stdlib/materials/alluvium.wgsl"
 //@import "../../stdlib/lighting/ripple_focus.wgsl"
 
@@ -298,7 +299,7 @@ fn hue(code:u32)->vec3f {
     if code==BED {return vec3f(.49,.31,.132);}
     return vec3f(.32,.325,.348);
 }
-struct Illumination { key:vec3f, fill:vec3f, solar:f32 }
+struct Illumination { key:vec3f, fill:vec3f, solar:f32, gaps:vec3f }
 fn illuminate(p:vec3f,n:vec3f,m:Tissue,v:vec3f,f:Patch,thin:bool,quality:u32)->Illumination {
     let pixel=f.pixel;
     let separation=select(.052,cell_width()*.726,wilderness());
@@ -348,7 +349,8 @@ fn illuminate(p:vec3f,n:vec3f,m:Tissue,v:vec3f,f:Patch,thin:bool,quality:u32)->I
     let energy=1.-mix(f0,mix(.022,sheen,.72),m.film);
     let direct=beam*sun*(key*energy+finish*smoothstep(-.05,.115,dot(n,d)));
     let indirect=m.cavity*(diffuse+through)*energy+ambient_spec;
-    return Illumination(direct,indirect_tint*indirect,sun);
+    let gaps=indirect_tint*opening_light(p,n,m,v,quality);
+    return Illumination(direct,indirect_tint*indirect+gaps,sun,gaps);
 }
 fn visible_side(v:Hit,view:vec3f)->vec3f {
     let n=safe_unit(v.n);
@@ -398,6 +400,7 @@ struct Photo { @location(0) light:vec4f, @location(1) face:vec4f }
         case 10u: {shade_rgb=vec3f(m.film,m.green,1.-m.cavity);}
         case 11u: {shade_rgb=.5+.5*n;}
         case 12u: {shade_rgb=vec3f(l.solar);}
+        case 15u: {shade_rgb=l.gaps;ambient=l.gaps;}
         case 13u: {shade_rgb=select(vec3f(1.,0.,.35),vec3f(.01,.061,.014),all(abs(total)<vec3f(65000)));}
         default: {}
     }

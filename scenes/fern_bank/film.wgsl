@@ -6,7 +6,7 @@
 @fragment fn develop(@builtin(position) p:vec4f)->@location(0) vec4f {
     let c=textureLoad(Exposure,vec2i(p.xy),0).rgb;
     let mode=u32(round(Controls[5].x));
-    if mode==0u || mode==2u || mode==6u || mode==7u {
+    if mode==0u || mode==2u || mode==6u || mode==7u || mode==15u {
         return vec4f({{DISPLAY}}(c*exp2(Controls[3].w)),1.);
     }
     return vec4f(c,1.);
