@@ -6,9 +6,21 @@ fn spray_sources(p:vec3f,d:vec3f)->vec3f {
     let sun=depth_test(on_shadow_map(p));
     // An aerated sheet is lit on both sides. Multiple scattering within
     // the foam sends a share of the overhead sky towards the observer.
-    let diffuse=outside(p,UP)*vec3f(.823,.934,1.);
+    let diffuse=outside(p,UP)*vec3f(.646,.765,.938);
     let forward=.382+.89*pow(facing,6.);
     return diffuse+key_rgb()*sun*forward;
+}
+fn spray_light(a:Plunge,p:vec3f,d:vec3f,pixel:f32)->vec3f {
+    let steep=normalize(UP+.43*sunlight()+vec3f(.0,.0,.286));
+    // Thin tendrils see the whole opening. In a thick stream the optical
+    // path to that opening passes through other folds of falling water.
+    let front=plunge_density(a,p+.021*steep,clock_s(),pixel);
+    let mid=plunge_density(a,p+.056*steep,clock_s(),pixel);
+    let deep=plunge_density(a,p+.133*steep,clock_s(),max(pixel,.027));
+    let optical=dot(.035*front+.052*mid+.104*deep,vec3f(.847,.486,.174));
+    let open=exp(-optical);
+    let scattered=mix(vec3f(.137,.243,.336),vec3f(1.121,1.097,1.06),open);
+    return spray_sources(p,d)*scattered;
 }
 fn stream_in_air(background_rgb:vec3f,e:vec3f,d:vec3f,limit:f32,step_m:f32,pixel:f32)->vec3f {
     if !wilderness() {return background_rgb;}
@@ -25,7 +37,7 @@ fn stream_in_air(background_rgb:vec3f,e:vec3f,d:vec3f,limit:f32,step_m:f32,pixel
     let enter=max(0.,max(tmin.x,max(tmin.y,tmin.z)));
     let leave=min(limit,min(tmax.x,min(tmax.y,tmax.z)));
     if enter>=leave {return background_rgb;}
-    let count=u32(clamp(ceil((leave-enter)/step_m),1.,112.));
+    let count=u32(clamp(ceil((leave-enter)/(s*step_m)),1.,128.));
     let dt=(leave-enter)/f32(count);
     var tr=1.;
     var light=vec3f(0.);
@@ -34,7 +46,7 @@ fn stream_in_air(background_rgb:vec3f,e:vec3f,d:vec3f,limit:f32,step_m:f32,pixel
         let density=plunge_density(a,p,clock_s(),pixel);
         let total=dot(density,vec3f(1.));
         if total<.003 {continue;}
-        let c=spray_sources(p,d);
+        let c=spray_light(a,p,d,pixel);
         let white=(dot(density,vec3f(.916,1.217,.733))/total);
         let alpha=1.-exp(-dt*total);
         light+=tr*alpha*white*c;
@@ -97,11 +109,12 @@ fn moist_air(rgb:vec3f,e:vec3f,d:vec3f,t:f32)->vec3f {
     for(var j=0u;j<count;j++){
         let p=e+d*(dt*(f32(j)+start));
         let spray=exp(-.13*dot(p.xz-LIP.xz,p.xz-LIP.xz));
-        let humid=.0054+.0091*exp(-.81*max(p.y-level(),0.));
-        let sigma=density*(humid+.046*spray);
+        let humid=.00061+.00074*exp(-.81*max(p.y-level(),0.));
+        let gorge=smoothstep(2.1,7.34,p.y)*exp(-.221*p.x*p.x);
+        let sigma=density*(humid+.033*spray+.018*gorge);
         let q=on_shadow_map(p);
         let visibility=.5*(depth_test(q+vec3f(.00063,-.00034,.0))+depth_test(q-vec3f(.00063,-.00034,.0)));
-        let source=outside(p,UP)*(.189+.089*spray)+.327*key_rgb()*phase*visibility;
+        let source=outside(p,UP)*(.104+.029*spray)+.326*key_rgb()*phase*visibility;
         let a=1.-exp(-sigma*dt);
         add+=tr*a*source;
         tr*=1.-a;

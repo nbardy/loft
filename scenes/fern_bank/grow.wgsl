@@ -192,7 +192,7 @@ fn limb(id:u32)->Branch {
     let yaw=f32(id)*2.39996323+rand(k+9u)*.6;
     let horizontal_axis=polar(yaw)*(.72+rand(k+4u)*.91);
     let rise=.166+.682*rand(k+15u);
-    let span=select(1.,1.32,wilderness());
+    let span=select(1.,1.139,wilderness());
     return Branch(root,span*horizontal(horizontal_axis,rise),span*horizontal(.54*polar(yaw+1.76),-.72),
         tree.radius*(.12+.19*rand(k+1u)));
 }
@@ -232,7 +232,7 @@ fn twig_site(id:u32,k:u32)->Root {
     let az=TURN*rand(k+17u);
     let dir=normalize(parent.chord*.47+horizontal(polar(az),.96*rand(k+2u)-.24));
     let end=branch_at(parent,t);
-    return Root(vec4f(end,(.21+.52*rand(k+7u))*select(1.,1.367,wilderness())),vec4f(dir,rand(k+3u)));
+    return Root(vec4f(end,(.21+.52*rand(k+7u))*select(1.,1.201,wilderness())),vec4f(dir,rand(k+3u)));
 }
 fn twig(id:u32,r:Root,k:u32)->Branch {
     let small_shoot=id<80u;
@@ -276,7 +276,7 @@ fn leaf_vertex(i:u32)->BankVertex {
     let bank=(rand(w+2u)-.5)*1.53;
     let x=across*cos(bank)+mid*sin(bank);
     let up=cross(tip,x);
-    let length_m=select((.096+.121*rand(w+8u))*select(1.,1.421,wilderness()),r.pos.w*(.199+.211*rand(w+8u)),micro);
+    let length_m=select((.096+.121*rand(w+8u))*select(1.,1.027,wilderness()),r.pos.w*(.199+.211*rand(w+8u)),micro);
     let ij=i%72u/6u;
     let uv=(vec2f(f32(ij%2u),f32(ij/2u))+quad(i))/vec2f(2,6);
     let t=uv.y;

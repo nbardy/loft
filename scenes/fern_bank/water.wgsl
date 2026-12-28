@@ -143,8 +143,8 @@ fn water_color(p:vec3f,d:vec3f,t:f32,base:vec4f)->vec3f {
     let trans=exp(-dist*select(vec3f(1.98,.848,.635),EXTINCTION,wilderness()));
     var scatter=vec3f(.015,.139,.105)*(.37*Controls[5].z+.68*sun*Controls[4].z);
     if wilderness() {
-        let light=outside(p,UP)*.411+key_rgb()*sun*.277;
-        scatter=vec3f(.049,.198,.115)*light;
+        let light=outside(p,UP)*.304+key_rgb()*sun*.329;
+        scatter=vec3f(.077,.142,.064)*light;
     }
     let under=mix(scatter,bottom.rgb,trans);
     let c=1.-view;

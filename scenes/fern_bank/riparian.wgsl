@@ -7,9 +7,9 @@ const SLOPE_FERNS=36u;
 const SHORT_CROWN=FROND_ROWS*8u;
 fn river_fern(i:u32)->Root {
     let ids=array<u32,8>(1u,1u,1u,2u,3u,5u,6u,8u);
-    let uv=array<vec2f,8>(vec2f(.27,.62),vec2f(.705,.48),vec2f(.935,.208),
+    let uv=array<vec2f,8>(vec2f(.381,.451),vec2f(.756,.281),vec2f(.913,.117),
         vec2f(.89,.432),vec2f(.71,.613),vec2f(.185,.86),vec2f(.459,.51),vec2f(.833,.625));
-    let sizes=array<f32,8>(.63,.418,.246,.682,.351,.817,.526,.82);
+    let sizes=array<f32,8>(.568,.464,.361,.72,.552,1.118,.338,.872);
     var r=rock_site(ids[i],0u,uv[i]);
     r.pos.w=sizes[i];
     return r;
@@ -67,13 +67,13 @@ fn slope_fern(i:u32)->BankVertex {
 fn palms(i:u32)->BankVertex {
     if Controls[0].w<2.5 {return gone();}
     let index=i/48384u;
-    let xz=array<vec2f,6>(vec2f(2.343,-.77),vec2f(2.14,-2.064),vec2f(2.541,-2.944),
-        vec2f(-1.901,-2.901),vec2f(1.42,-6.487),vec2f(-1.98,-7.53));
-    let h=array<f32,6>(2.316,3.193,3.995,3.349,4.417,5.133);
-    let drift=array<vec2f,6>(vec2f(-.544,-.481),vec2f(-.679,.862),vec2f(-1.29,-.713),
-        vec2f(.694,.271),vec2f(-.36,.66),vec2f(.377,-.69));
+    let xz=array<vec2f,6>(vec2f(2.987,-.746),vec2f(2.97,-1.819),vec2f(3.271,-3.134),
+        vec2f(-2.263,-2.193),vec2f(2.153,-6.846),vec2f(-2.841,-7.18));
+    let h=array<f32,6>(2.257,3.243,3.905,3.077,4.647,4.738);
+    let drift=array<vec2f,6>(vec2f(-.66,.01),vec2f(-.88,-.372),vec2f(-.718,-.663),
+        vec2f(.113,.497),vec2f(-.13,.73),vec2f(.003,-.581));
     let p=xz[index];
-    let foot=horizontal(p,shore(p)-.133);
+    let foot=horizontal(p,max(-.417,shore(p)-.133));
     let v=palm_vertex(i%48384u,tuft_key(56791u+index),foot,drift[index],h[index],clock_s());
     if v.kind<0. {return point(v.p,v.n,v.uv,TIMBER);}
     return point(v.p,v.n,v.uv,plant_code(u32(v.kind),v.age,v.tone));
@@ -83,22 +83,26 @@ fn riparian_tree(id:u32,k:u32,side:f32)->Branch {
     // A root on each bank leans across the upstream clearing. Closer
     // boughs cantilever in from the side, above the camera.
     let reach=rand(k+3u);
-    let x=(1.989+1.106*rand(k))*side;
+    let x=(2.261+.897*rand(k))*side+select(0.,1.22,id==0u);
     let z=.868-11.43*(f32(id/2u)+.661*rand(k+1u))/8.;
     let start=vec2f(x,z);
-    let y=max(shore(start)-.42,-.73);
-    let tilt=vec2f(-side*(.637+1.69*reach),1.69*(rand(k+608u)-.5));
+    let y=clamp(shore(start)-.42,-.73,.31);
+    let tilt=vec2f(-side*(.339+1.246*reach),1.69*(rand(k+608u)-.5));
+    if id==7u {
+        return Branch(vec3f(-2.037,1.492,-3.478),vec3f(3.439,4.152,-1.776),
+            vec3f(-1.734,1.336,-1.917),.207);
+    }
     let height=4.816+3.952*rand(k+7u)-y;
     return Branch(horizontal(start,y),horizontal(tilt,height),
-        horizontal(polar(rand(k+4u)*TURN)*1.79,.179),.092+.227*rand(k+8u));
+        horizontal(polar(rand(k+4u)*TURN)*1.79,.179),.052+.119*rand(k+8u));
 }
 fn stream_shoot(i:u32,k:u32)->Root {
     let cluster=i/16u;
     let ids=array<u32,5>(1u,3u,2u,6u,5u);
-    let pos=array<vec2f,5>(vec2f(.734,.674),vec2f(.75,.36),vec2f(.84,.718),vec2f(.44,.71),vec2f(.24,.23));
+    let pos=array<vec2f,5>(vec2f(.812,.455),vec2f(.75,.36),vec2f(.84,.718),vec2f(.44,.71),vec2f(.24,.23));
     let a=.275*vec2f(rand(k+1u)-.5,rand(k+208u)-.5);
     var r=rock_site(ids[cluster],0u,pos[cluster]+a);
-    r.pos.w=.091+.127*rand(k+8u);
+    r.pos.w=.088+.116*rand(k+8u);
     r.axis=vec4f(safe_unit(.56*UP+.61*r.axis.xyz),r.axis.w);
     return r;
 }
@@ -106,7 +110,7 @@ fn ledge_plants(i:u32,k:u32)->Root {
     let a=rand(k+422u);
     let b=rand(k+7u);
     var family=select(0u,1u,rand(k+188u)<.361);
-    var size=.362+.713*rand(k+243u);
+    var size=.348+.576*rand(k+243u);
     var r:Root;
     if i<76u {
         let side=i%2u;
@@ -127,11 +131,12 @@ fn ledge_plants(i:u32,k:u32)->Root {
         size*=.57;
     } else if i<184u {
         r=rock_site(1u,0u,vec2f(a,b));
-        size*=.321;
+        size*=.257;
     } else {
         r=cliff_site(183u,vec2f(.37+.194*a,.421+.313*b));
         size*=1.34;
     }
+    if r.pos.z< -5. && r.pos.x> -2.14 && r.pos.x<.28 {size*=.53;}
     if r.pos.y<level()+.013 || r.axis.y<-.43 {return empty_root();}
     r.pos.w=size;
     r.axis.w=f32(family);

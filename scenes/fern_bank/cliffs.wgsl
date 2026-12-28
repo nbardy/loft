@@ -41,8 +41,8 @@ fn face_cut(p:vec3f,id:u32)->f32 {
     let fault=abs(fract(.38*trace+.17)-.5)*2.632;
     let slot=max(0.,1.-5.46*fault);
     let shelf=clamp(3.1*(.29*small+large+.125),-.5,.5);
-    return .463*large+.224*small+.089*edge+.269*shelf
-        -.309*slot*(.68-.36*small)-.308*lips*seam.y*(1.-.62*seam.z);
+    return .417*large+.253*small+.118*edge+.354*shelf
+        -.472*slot*(.68-.36*small)-.382*lips*seam.y*(1.-.62*seam.z);
 }
 
 fn cliff_point(uv:vec2f,id:u32)->vec3f {
@@ -53,7 +53,7 @@ fn cliff_point(uv:vec2f,id:u32)->vec3f {
         let z=p.z+face_cut(p,id)+.38*cos(.91*p.x+.14*p.y);
         // A resistant apron reaches out under the lip. A groove opens
         // back into the rock above it so the sheet has a visible source.
-        let throat=smoothstep(.35,.74,abs(notch.x)+.081*sin(8.7*p.y));
+        let throat=smoothstep(.20,.51,abs(notch.x)+.081*sin(8.7*p.y));
         let crest=.086*sin(4.1*p.x)+.067*cos(7.45*p.y+2.94*p.x);
         let sill=LIP.z-.026-.79*smoothstep(-.148,.091,notch.y)+crest;
         return vec3f(xy,mix(sill,z,max(throat,smoothstep(.24,1.685,abs(notch.y)))));
@@ -66,9 +66,9 @@ fn cliff_point(uv:vec2f,id:u32)->vec3f {
     let bend=exp(-.109*(z+8.4)*(z+8.4));
     let bar=exp(-.124*(z+1.69)*(z+1.69));
     let high=max(0.,y-2.166);
-    let east=1.45+1.086*bar-.773*bend+.74*low+.33*high+.29*cos(.87*z+1.083);
-    let west=1.739+.373*bend+.25*high+.267*cos(1.14*z-.56);
-    let width=select(east,west,left)+.44*max(0.,z-.14);
+    let east=2.213+1.149*bar-.969*bend+.633*low+.32*high+.29*cos(.87*z+1.083);
+    let west=1.912+.395*bend+.31*high+.267*cos(1.14*z-.56);
+    let width=select(east,west,left)+.571*max(0.,z-.14);
     let p=vec3f(c*width,y,z);
     let offset=face_cut(p,id);
     // Roll the upper strata away from the creek so the sun can reach
