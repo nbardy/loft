@@ -3,7 +3,8 @@
 const LIP=vec3f(-.91,2.56,-11.50);
 const FALL_WIDTH=.436;
 const THROW_M=.732;
-const EXTINCTION=vec3f(1.624,.512,1.27);
+const EXTINCTION=vec3f(2.89,1.247,2.383);
+fn bed_uv(xz:vec2f)->vec2f {return (xz+vec2f(4.8,14.3))/vec2f(9.6,19.2);}
 const BRIDGE=184u;
 const RIDGE_START=4641792u;
 const ROCK_END=966144u;

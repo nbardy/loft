@@ -29,8 +29,9 @@ param sun_pitch: f = 41 in 4..86
 param sun_power: f = 1 in 0..3
 param directionality: f = 1 in 0..1
 # 0 beauty, 1 mask, 2 clay, 3 pigment, 4 shading normal, 5 roughness, 6 direct,
-# 7 indirect, 8 linear, 9 class, 10 habitat, 11 mesh normal, 12 solar, 13 finite.
-param channel: f = 0 in 0..13
+# 7 indirect, 8 linear, 9 class, 10 habitat, 11 mesh normal, 12 solar, 13 finite,
+# 14 water path / 2.5 m, Fresnel, sun visibility.
+param channel: f = 0 in 0..14
 param bounce: f = 1 in 0..1
 param sky: f = 1 in 0..2
 param air: f = 1 in 0..2
@@ -49,11 +50,14 @@ fn readings() -> v4 { [channel,bounce,sky,air] }
 fn detail() -> v4 { [relief,aperture_mm,cuticle,moss_fibre] }
 
 struct Vertex { x:f, y:f, z:f, tag:u, normal:u, chart:u }
+struct Packed { x:u, y:u, z:u, w:u }
 struct Quartet { value:v4 }
 struct Pair { a:v4, b:v4 }
 struct Count { value:u }
 struct Angular { a:v4,b:v4,c:v4,d:v4,e:v4,f0:v4,g:v4,h:v4,i:v4 }
 target SunDepth: depth32f 3072x3072
+target Underwater: rgba16f 1152x2304
+target BottomZ: depth32f 1152x2304
 target Reflection: rgba16f view
 target RearZ: depth32f view
 target Plate: rgba16f view
@@ -67,7 +71,7 @@ schedule Main {
   table(Controls,row: Quartet,capacity: 8)
   table(Sites,row: Pair,capacity: 149056)
   table(Mesh,row: Vertex,capacity: 5526528)
-  table(Banks,row: Vertex,capacity: 4506624)
+  table(Banks,row: Packed,capacity: 4506624)
   table(Footprints,row: Count,capacity: 614400)
   table(LightCells,row: Quartet,capacity: 351000)
   table(Bounce,row: Angular,capacity: 38400)
@@ -136,6 +140,9 @@ schedule Main {
     dispatch(radiance::gather,600)
   }
 
+  pass bed reads [FrameUniform,Controls,Mesh,Banks,Probes,SunDepth] writes [Underwater,BottomZ] {
+    draw(face::bed_vertex,face::bed_pixel,vertices: 10033152,cull: none)
+  }
   pass mirror reads [FrameUniform,Controls,Mesh,Banks,Probes,SunDepth] writes [Reflection,RearZ] {
     draw(face::mirror_vertex,face::mirror_pixel,vertices: 10033152,cull: none)
   }
@@ -149,7 +156,7 @@ schedule Main {
   pass photograph reads [FrameUniform,Controls,Mesh,Banks,Probes,Sample,SunDepth] writes [Plate,Surface,NearZ] {
     draw(face::eye_vertex,face::shade,vertices: 10033152,cull: none)
   }
-  pass interface_pass reads [FrameUniform,Controls,Sample,Plate,Surface,NearZ,Reflection,RearZ,SunDepth] writes [Image] {
+  pass interface_pass reads [FrameUniform,Controls,Sample,Plate,Surface,NearZ,Reflection,RearZ,SunDepth,Underwater] writes [Image] {
     draw(creek::screen,creek::interface_pixel,vertices: 3,cull: none)
   }
   pass integrate reads [FrameUniform,Sample,Image,Previous] writes [Exposure] {

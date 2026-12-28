@@ -32,14 +32,35 @@ fn rf_mode(i: u32, pixel: f32) -> rf_Mode {
     return rf_Mode(d,k,omega,.042*damp*amplitude,.042*amplitude);
 }
 
+// A slowly curved wavefront over a shear current. The Jacobian carries
+// the local wave covector into world space. The nominal frequencies still
+// govern dispersion. At most .196 + .136 + .092 < 1 in operator norm,
+// so this coordinate map cannot reverse a patch of the surface.
+struct rf_Current { p:vec2f, jacobian:mat2x2f }
+fn rf_current(xz:vec2f,t:f32,curved:bool)->rf_Current {
+    var p=xz-vec2f(-.039,.156)*t;
+    var jacobian=mat2x2f(1.,0.,0.,1.);
+    if curved {
+        let u=vec2f(.8,.6);
+        let v=vec2f(-.6,.8);
+        let a=3.57*dot(p,u)+.32*t+2.03;
+        let b=8.36*dot(p,v)-.64*t;
+        let c=12.41*dot(p,vec2f(.96,-.28))+.86*t;
+        p+=.0548*sin(a)*v+.0162*sin(b)*u+vec2f(0.,.0074*sin(c));
+        jacobian+=mat2x2f(.195636*cos(a)*u.x*v+.135432*cos(b)*v.x*u,
+                         .195636*cos(a)*u.y*v+.135432*cos(b)*v.y*u);
+        jacobian+=mat2x2f(vec2f(0.,.091834*.96*cos(c)),vec2f(0.,-.091834*.28*cos(c)));
+    }
+    return rf_Current(p,jacobian);
+}
 // Returns (height, dh/dx, dh/dz). Preserve the original summation order.
-fn ripple_surface(xz: vec2f, pixel: f32, t: f32) -> vec3f {
+fn ripple_surface(xz: vec2f, pixel: f32, t: f32, curved:bool) -> vec3f {
     var value = vec3f(0.);
-    let stream = xz-vec2f(-.039,.156)*t;
+    let flow = rf_current(xz,t,curved);
     for (var i=0u; i<9u; i++) {
         let m = rf_mode(i,pixel);
-        let h = m.k*dot(stream,m.d)-m.omega*t+f32(i)*1.76;
-        value += m.a*vec3f(sin(h)/m.k,m.d*cos(h));
+        let h = m.k*dot(flow.p,m.d)-m.omega*t+f32(i)*1.76;
+        value += m.a*vec3f(sin(h)/m.k,(m.d*flow.jacobian)*cos(h));
     }
     return value;
 }
@@ -56,7 +77,7 @@ fn ripple_focus(p: vec3f, sun: vec3f, depth: f32, pixel: f32, t: f32) -> RippleF
     let q = sqrt(1.-eta*eta*(1.-l.y*l.y));
     let r = (eta/q)*l.xz;
     let bend = 1.-eta*l.y/q;
-    let stream = p.xz+h*r-vec2f(-.039,.156)*t;
+    let flow = rf_current(p.xz+h*r,t,true);
     var slope = vec2f(0.);
     var offset = vec2f(0.);
     var compression = 0.;
@@ -70,10 +91,11 @@ fn ripple_focus(p: vec3f, sun: vec3f, depth: f32, pixel: f32, t: f32) -> RippleF
         let m = rf_mode(i,pixel);
         if m.a==0. {break;}
         tail = max(0.,tail-.25*m.full*m.full);
-        let axis = m.d+r*dot(m.d,r);
+        let direction = m.d*flow.jacobian;
+        let axis = direction+r*dot(direction,r);
         let md = bend*axis;
         let hk = h*m.k;
-        let xi = hk*m.a*dot(m.d,md);
+        let xi = hk*m.a*dot(direction,md);
 
         // Project an angular disk of radius .00465 rad through flat Snell.
         // The shorter waves add angular blur before their phases resolve.
@@ -86,14 +108,14 @@ fn ripple_focus(p: vec3f, sun: vec3f, depth: f32, pixel: f32, t: f32) -> RippleF
         let response = exp(-.5*hk*hk*blur)/(1.+x2*(.125+.0625*x2));
         // Longer waves move the entry for the next, finer band. Each term
         // reads its own phase once, so no derivative stencil is needed.
-        let phase = m.k*dot(stream-offset,m.d)-m.omega*t+f32(i)*1.76;
-        let span = pixel*m.k*sqrt(1.+stretch);
+        let phase = m.k*(dot(flow.p,m.d)-dot(offset,direction))-m.omega*t+f32(i)*1.76;
+        let span = pixel*m.k*sqrt(dot(direction,direction)*(1.+stretch));
         let weight = xi*response*(1.-smoothstep(.87,2.74,span));
         compression += weight*sin(phase);
         variance += .5*weight*weight;
         let a = m.a*response;
         let tilt = a*cos(phase);
-        slope += tilt*m.d;
+        slope += tilt*direction;
         offset += h*tilt*md;
         stretch += .5*hk*hk*a*a*dot(md,md);
     }

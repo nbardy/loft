@@ -40,6 +40,16 @@ fn image_vertex(v:Vertex,clip:vec4f)->Hit {
     if v.tag==0u {return Hit(CULLED,vec3f(0),UP,vec2f(0),0u);}
     return image_vertex(v,sample_clip(position(v)));
 }
+// The near clipping plane is the water surface. An overhead branch
+// cannot hide a submerged stone from this orthographic sample.
+@vertex fn bed_vertex(@builtin(vertex_index) i:u32)->Hit {
+    if !wilderness() {return Hit(CULLED,vec3f(0),UP,vec2f(0),0u);}
+    let v=vertex_at(i);
+    if v.tag==0u {return Hit(CULLED,vec3f(0),UP,vec2f(0),0u);}
+    let uv=bed_uv(vec2f(v.x,v.z));
+    let clip=vec4f((uv-.5)*vec2f(2,-2),(level()+.007-v.y)*.219,1.);
+    return image_vertex(v,clip);
+}
 @vertex fn mirror_vertex(@builtin(vertex_index) i:u32)->Hit {
     let v=vertex_at(i);
     if v.tag==0u || !outdoors() {return Hit(CULLED,vec3f(0),UP,vec2f(0),0u);}
@@ -343,6 +353,16 @@ fn illuminate(p:vec3f,n:vec3f,m:Tissue,v:vec3f,f:Patch,thin:bool,quality:u32)->I
 fn visible_side(v:Hit,view:vec3f)->vec3f {
     let n=safe_unit(v.n);
     return select(n,-n,dot(view,n)<0. && v.tag>=BLADE);
+}
+@fragment fn bed_pixel(v:Hit)->@location(0) vec4f {
+    var f=patch_at(v);
+    f.pixel=max(f.pixel,1./120.);
+    let view=UP;
+    let n=visible_side(v,view);
+    let m=tissue(v,n,f,view);
+    let l=illuminate(v.p,n,m,view,f,v.tag>=BLADE,8u);
+    let depth=level()-v.p.y;
+    return vec4f(l.key+l.fill,depth+.012);
 }
 @fragment fn mirror_pixel(v:Hit)->@location(0) vec4f {
     var f=patch_at(v);

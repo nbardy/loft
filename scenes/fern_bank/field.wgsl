@@ -1,11 +1,11 @@
 @group(1) @binding(1) var<storage,read> Mesh:array<Vertex>;
 @group(1) @binding(2) var<storage,read> Probes:array<DiffuseSH>;
-@group(1) @binding(6) var<storage,read> Banks:array<Vertex>;
+@group(1) @binding(6) var<storage,read> Banks:array<vec4u>;
 const BASE_COUNT=5526528u;
 fn vertex_at(i:u32)->Vertex {
     if i<BASE_COUNT {return Mesh[i];}
     if !wilderness() {return Vertex(0.,0.,0.,0u,0u,0u);}
-    return Banks[i-BASE_COUNT];
+    return unpack_bank(Banks[i-BASE_COUNT]);
 }
 const DIM=vec3u(80,48,80);
 fn cell_width()->f32 {return select(.0525,.24,wilderness());}

@@ -1,8 +1,8 @@
 // Small colonised ledges are generated once, between terrain and planting.
 // A root can attach to either generation of triangles. Both also serve the
 // virtual camera, solar depth and the area deposited in the light grid.
-@group(1) @binding(3) var<storage,read> Ledges:array<Vertex>;
-@group(2) @binding(2) var<storage,read_write> OutBanks:array<Vertex>;
+@group(1) @binding(3) var<storage,read> Ledges:array<vec4u>;
+@group(2) @binding(2) var<storage,read_write> OutBanks:array<vec4u>;
 const SHELF=185u;
 const FIRST_FAN=56512u;
 const FIRST_STRAP=56608u;
@@ -59,14 +59,15 @@ fn small_shelf(i:u32)->BankVertex {
 }
 @compute @workgroup_size(128) fn ledges(@builtin(global_invocation_id) g:vec3u){
     if Controls[6].x==0. || !wilderness() {return;}
-    OutBanks[g.x]=pack_vertex(small_shelf(g.x));
+    OutBanks[g.x]=pack_bank(small_shelf(g.x));
 }
 fn shelf_site(id:u32,face:u32,uv:vec2f)->Root {
     let q=12.*saturate(uv);
     let ij=min(vec2u(q),vec2u(11));
     let d=q-vec2f(ij);
     let k=id*5184u+face*864u+6u*(ij.x+12u*ij.y);
-    return on_triangle(Ledges[k],Ledges[k+select(1u,5u,d.y>d.x)],Ledges[k+2u],d);
+    return on_triangle(unpack_bank(Ledges[k]),unpack_bank(Ledges[k+select(1u,5u,d.y>d.x)]),
+        unpack_bank(Ledges[k+2u]),d);
 }
 fn slope_site(i:u32,k:u32)->Root {
     let a=rand(k+21u);
@@ -203,5 +204,5 @@ fn bank_vertex(i:u32)->BankVertex {
 @compute @workgroup_size(128) fn bank_flora(@builtin(global_invocation_id) g:vec3u){
     if Controls[6].x==0. || !wilderness() {return;}
     let i=CLIFF_ROCK+g.x;
-    OutBanks[i]=pack_vertex(bank_vertex(i));
+    OutBanks[i]=pack_bank(bank_vertex(i));
 }
