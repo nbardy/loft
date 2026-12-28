@@ -1,3 +1,4 @@
+//@import "../packed.wgsl"
 //@import "../../../stdlib/domains/bedded_rock.wgsl"
 //@import "../../../stdlib/domains/rock_bridge.wgsl"
 //@import "../../../stdlib/noise/bcc_field.wgsl"
@@ -443,6 +444,21 @@ fn dace_skin(i:u32)->Pair {
 fn measure(@builtin(global_invocation_id) gid:vec3u) {
     let id = gid.x;
     if id>=arrayLength(&OutRows) { return; }
+    if id>=97472u {
+        let i=id-97472u;
+        let v=i%2048u;
+        let high=i/2048u;
+        let tag=(high<<20u)|((v*13241u+41u)&1048575u);
+        let xy=vec2f(f32(i%4096u),f32(4095u-i%4096u))/4095.*2.-1.;
+        let uv=vec2f(f32((17u+29u*v)%2048u),f32(v))/2047.;
+        let p=vec3f(f32(v)*.015-15.1,f32(v%291u)*.0521-6.7,7.63-f32(v)*.0093);
+        let input=BankVertex(vec4f(p,f32(tag)),vec4f(xy,uv));
+        let vertex=unpack_bank(pack_bank(input));
+        let err=vec3f(vertex.x,vertex.y,vertex.z)-p;
+        OutRows[id]=Pair(vec4f(err,f32(vertex.tag)-f32(tag)),
+            vec4f(unpack2x16snorm(vertex.normal)-xy,unpack2x16unorm(vertex.chart)-uv));
+        return;
+    }
     if id>=97408u { OutRows[id] = dace_skin(id-97408u); return; }
     if id>=83584u { OutRows[id] = dace_pose(id-83584u); return; }
     if id>=83520u { OutRows[id] = column_probe(id-83520u); return; }

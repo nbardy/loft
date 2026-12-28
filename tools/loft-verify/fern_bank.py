@@ -5,8 +5,8 @@ import sys
 from pathlib import Path
 
 data = list(struct.iter_unpack("<8f", Path(sys.argv[1]).read_bytes()))
-if len(data) != 97472:
-    sys.exit(f"expected 97472 rows, got {len(data)}")
+if len(data) != 105664:
+    sys.exit(f"expected 105664 rows, got {len(data)}")
 bad = [i for i, row in enumerate(data) if not all(map(math.isfinite, row))]
 if bad:
     sys.exit(f"{len(bad)} nonfinite rows, first at {bad[0]}")
@@ -19,6 +19,14 @@ def check(label, value, high, low=0.):
     print(f"{'ok' if passed else 'FAIL'}  {label} = {value:.8g}  [{low:g}, {high:g}]")
     if not passed:
         failures.append(label)
+
+
+print("Four packed material ranges, every 11-bit texture address")
+words = data[97472:]
+check("packed position error m", max(abs(x) for row in words for x in row[:3]), 1.9e-5)
+check("packed material tag error", max(abs(row[3]) for row in words), 0)
+check("packed octahedral error", max(abs(x) for row in words for x in row[4:6]), 1.6e-5)
+check("packed texture coordinate error", max(abs(x) for row in words for x in row[6:]), 8e-6)
 
 
 def ray_mean(mask):

@@ -8,8 +8,19 @@ tools/gpu_lock.sh target/lab/loft-tools dump scenes/fern_bank/verify/main.loft \
 uv run --no-project tools/loft-verify/fern_bank.py out/studies/fern-bank/checks.f32
 ```
 
-A single dispatch writes 97,472 float4 pairs (3,119,104 bytes). The
+A single dispatch writes 105,664 float4 pairs (3,381,248 bytes). The
 scorer checks every value for finiteness, prints bounds and exits nonzero on a miss.
+
+## Packed mesh
+
+The last 8,192 rows pass through the actual [vertex codec](../packed.wgsl).
+Each of the four high tag patterns accompanies all 2,048 addresses on both
+UV axes. The second axis is in increasing order, the first follows a
+permutation with odd step 29. Bit 20 used to spill into the high bit of
+the V address and duplicate part of the eye. Require exact tag recovery
+and allow only the final 16-bit conversion on the UV coordinates and
+octahedral normal. The 31.25 µm position step allows a half-step plus
+floating-point roundoff.
 
 ## Surface and refracted sunlight
 

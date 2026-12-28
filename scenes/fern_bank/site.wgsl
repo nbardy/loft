@@ -1,3 +1,4 @@
+//@import "packed.wgsl"
 // Coordinates in metres. +Y up. Camera and light use the same compass.
 @group(1) @binding(0) var<storage,read> Controls:array<vec4f>;
 const UP=vec3f(0,1,0);
@@ -53,10 +54,6 @@ fn un_oct(q:vec2f)->vec3f {
     return normalize(vec3f(q+select(vec2f(1),vec2f(-1),q>=vec2f(0))*max(-h,0.),h));
 }
 
-struct BankVertex { pos:vec4f, data:vec4f }
-// Six words per submitted vertex. Keep the positions at full precision
-// so a root computed from the triangle cannot drift on a moving camera.
-struct Vertex { x:f32, y:f32, z:f32, tag:u32, normal:u32, chart:u32 }
 fn pack_vertex(v:BankVertex)->Vertex {
     return Vertex(v.pos.x,v.pos.y,v.pos.z,u32(v.pos.w),pack2x16snorm(v.data.xy),pack2x16unorm(v.data.zw));
 }
@@ -106,27 +103,4 @@ fn stone(id:u32)->Stone {
     let axes=r*vec3f(1.,.31+.59*rand(k+3u),.47+.53*rand(k+4u));
     return Stone(horizontal(xz,shore(xz)+axes.y*(.12+.53*rand(k+5u))),axes,
         2.91*rand(k+6u),k);
-}
-
-// The wide scene fits in a 32.768 m cube. A 20-bit fixed-point coordinate
-// steps by 31.25 micrometres. Capabilities left in the other four fields
-// are twelve bits per octahedral coordinate, eleven per UV axis and
-// twenty-two for the tag. Losing the high bits would turn flowers and
-// aquatic leaves into opaque rocks or empty triangles.
-// Keep the near study in the full-precision table for millimetre closeups.
-fn pack_bank(v:BankVertex)->vec4u {
-    let xyz=vec3u(round((v.pos.xyz+16.384)*32000.));
-    let code=vec4u(xyz,u32(v.pos.w));
-    let uv=vec4f(.5+.5*v.data.xy,v.data.zw);
-    let upper=vec4u(round(saturate(uv)*vec4f(4095.,4095.,2047.,2047.)));
-    let high=code.w>>20u;
-    return (code&vec4u(1048575u))|(upper<<vec4u(20u))|vec4u(0u,0u,high<<31u,high<<30u);
-}
-fn unpack_bank(bits:vec4u)->Vertex {
-    let code=bits&vec4u(1048575u);
-    let p=vec3f(code.xyz)*(1./32000.)-16.384;
-    let top=bits>>vec4u(20u);
-    let uv=vec4f(top&vec4u(4095u,4095u,2047u,2047u))/vec4f(4095.,4095.,2047.,2047.);
-    let high=(bits.z>>31u)|((bits.w>>30u)&2u);
-    return Vertex(p.x,p.y,p.z,code.w|(high<<20u),pack2x16snorm(uv.xy*2.-1.),pack2x16unorm(uv.zw));
 }
