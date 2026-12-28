@@ -50,6 +50,9 @@ param relief: f = 1 in 0..1
 param aperture_mm: f = 0 in 0..40
 param cuticle: f = 1 in 0..1
 param moss_fibre: f = 1 in 0..1
+# Width of one material sample in output pixels. For a dense N-ray
+# exposure use about 1/sqrt(N). Leave at one for a single pinhole ray.
+param pixel_width: f = 1 in 0.0625..1
 
 fn specimen() -> v4 { [subject,form,finish,growth] }
 fn habitat() -> v4 { [seed,water_y,season_s,fill] }
@@ -58,6 +61,7 @@ fn look() -> v4 { [aim_x,aim_y,aim_z,stop] }
 fn source() -> v4 { [sun_yaw,sun_pitch,sun_power,directionality] }
 fn readings() -> v4 { [channel,bounce,sky,air] }
 
+fn footprint() -> f { pixel_width }
 fn aperture_light() -> f { openings }
 fn river() -> v4 { [leaf_light,surface_waves,shoal,silt] }
 fn detail() -> v4 { [relief,aperture_mm,cuticle,moss_fibre] }
@@ -104,7 +108,7 @@ schedule Main {
   pass settings reads [FrameUniform] writes [Controls,Sample] {
     dispatch("settings.wgsl","set_controls",1,specimen: specimen,habitat: habitat,
       lens: lens,look: look,source: source,readings: readings,detail: detail,aperture_light: aperture_light,
-      river: river)
+      river: river,footprint: footprint)
   }
   # Root positions are barycentric points on the displaced, submitted mesh.
   pass rocks reads [FrameUniform,Controls] writes [Mesh as OutMesh] {

@@ -18,7 +18,8 @@
     Controls[3]={{LOOK}}();
     Controls[4]=key;
     Controls[5]=view;
-    Controls[6]=vec4f(f32(shape),f32(light),1.,{{APERTURE_LIGHT}}());
+    // The footprint is strictly positive. A zero still marks a fresh table.
+    Controls[6]=vec4f(f32(shape),f32(light),{{FOOTPRINT}}(),{{APERTURE_LIGHT}}());
     Controls[7]=detail;
     Controls[8]=river;
     Sample[0]=vec4f(0.);

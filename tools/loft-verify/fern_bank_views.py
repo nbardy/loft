@@ -22,11 +22,15 @@ BANK = dict(COMMON, width=12.55271, yaw=2.802, pitch=-2.671, focal_mm=22.341,
 SWIM = dict(COMMON, width=5.382, yaw=5.4, pitch=-47.5, focal_mm=20,
             aim_x=.0299, aim_y=2.02446, aim_z=-2.17105)
 LEAF = dict(BANK, channel=18)
+SHORE = dict(COMMON, width=8.352, yaw=2.89, pitch=-6.42, focal_mm=20,
+             aim_x=-.13448, aim_y=1.25483, aim_z=-5.34004, sun_yaw=-56,
+             sun_pitch=72.84, sky=1.32, air=1.332, openings=1.181,
+             season_s=8.4475, aperture_mm=4.8, channel=16)
 SHOTS = {
     "filter/master": BANK, "filter/opaque": dict(BANK, leaf_light=0),
     "filter/through": LEAF, "filter/zero": dict(LEAF, leaf_light=0),
     "filter/none": dict(LEAF, sun_power=0), "filter/bare": dict(LEAF, growth=0),
-    "filter/restored": BANK,
+    "filter/restored": BANK, "shore/ids": SHORE,
     "shafts/tir": dict(SWIM, channel=19, surface_waves=0),
     "shafts/moving": dict(SWIM, channel=19),
     "shafts/hemisphere": dict(SWIM, channel=20), "shafts/reflection": dict(SWIM, channel=17),
@@ -38,21 +42,35 @@ def capture(loft, out):
         png = out / (shot+".png")
         png.parent.mkdir(parents=True, exist_ok=True)
         live = [arg for k,v in controls.items() for arg in ("--live", f"{k}={v}")]
-        subprocess.run([loft, "render", SCENE, "--size", f"{W}x{H}", "--time", "0",
+        size = "1536x864" if shot == "shore/ids" else f"{W}x{H}"
+        subprocess.run([loft, "render", SCENE, "--size", size, "--time", "0",
                         "--samples", "1", "--out", png, *live], check=True)
 
 
-def read(folder, name):
+def read(folder, name, size=(W,H)):
     path = folder / (name+".png")
     with Image.open(path, formats=["PNG"]) as image:
-        if image.size != (W,H) or image.mode not in ("RGB", "RGBA"):
-            raise SystemExit(f"Expected {W}x{H} RGB or RGBA at {path}")
+        if image.size != size or image.mode not in ("RGB", "RGBA"):
+            raise SystemExit(f"Expected {size} RGB or RGBA at {path}")
         return np.asarray(image.convert("RGB"))
 
 
 def require(ok, message):
     if not ok:
         raise SystemExit("FAIL  "+message)
+
+
+def shoreline(folder):
+    # Divergent underwater lighting used to clear the position and flat ID
+    # in 52 fragments of this view. The surface still had a finite colour.
+    image = read(folder, "ids", (1536,864))
+    tag = image[...,0]
+    hit = image[...,1:].any(axis=2)
+    missing = np.count_nonzero(hit & (tag == 0))
+    fallen = np.count_nonzero((tag == 215) & hit)
+    print(f"Shoreline {hit.sum()} hits, {fallen} floating leaf pixels, {missing} missing IDs")
+    require(hit.mean() > .9 and fallen > 100, "shoreline probe lacks visible leaf area")
+    require(missing == 0, "nonzero range has no material ID")
 
 
 def filtered(folder):
@@ -125,3 +143,4 @@ if __name__ == "__main__":
         capture(args.loft, args.out)
     filtered(args.out / "filter")
     interface(args.out / "shafts")
+    shoreline(args.out / "shore")

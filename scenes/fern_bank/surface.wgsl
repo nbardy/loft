@@ -645,7 +645,11 @@ fn visible_side(v:Hit,view:vec3f)->vec3f {
 
 struct Photo { @location(0) light:vec4f, @location(1) face:vec4f }
 @fragment fn shade(v:Hit)->Photo {
-    let f=patch_at(v);
+    // Only the eye rays subdivide a pixel. Projected solar visibility and
+    // reflection maps have their own pixel grids and get one sample each.
+    var f=patch_at(v);
+    f.pixel*=Controls[6].z;
+    f.du*=Controls[6].z;
     let view=normalize(focused_origin()-v.p);
     let n=visible_side(v,view);
     let m=tissue(v,n,f,view);
