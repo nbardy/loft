@@ -95,6 +95,11 @@ fn column_image(rgb:vec3f,e:vec3f,d:vec3f,t:f32,h:f32)->vec3f {
     let phase=(1.-g*g)*pow(1.+g*g-2.*g*c,-1.5);
     let sky=vec3f(.008,.026,.048);
     let beam=key_rgb()*vec3f(.0036,.018,.039)*(.116+.544*phase);
+    // Blue forward scatter dominates through the window. A broad
+    // return lobe comes from mineral fines close to the sandbar.
+    // Use the same two lobes whether the ray started in air or water.
+    let back=max(0.,-c);
+    let fines=key_rgb()*(.017+.366*back*back);
     let grains=Controls[8].w;
     let start=.5+.91*Sample[0].x;
     let steps=u32(clamp(ceil(length_m/.043),1.,114.));
@@ -106,7 +111,10 @@ fn column_image(rgb:vec3f,e:vec3f,d:vec3f,t:f32,h:f32)->vec3f {
         let p=e+d*(a+start*step_m);
         let flux=filtered_light(p);
         let w=water_column(depth,d.y,a,a+step_m,EXTINCTION,DOWNWELLING);
-        result+=w.scatter*(sky*flux.w+beam*flux.rgb)*grains;
+        let near_bar=1.-smoothstep(.329,3.173,bar_line(p.z)-p.x);
+        let tint=mix(vec3f(.039,.162,.027),vec3f(.251,.202,.008),near_bar);
+        let sediment=tint*(fines*flux.rgb+(.051+.327*back)*flux.w);
+        result+=w.scatter*(sky*flux.w+beam*flux.rgb+sediment)*grains;
         tr=w.transmission;
     }
     return result+tr*rgb;
@@ -147,7 +155,7 @@ fn return_through_wave(p:vec3f,r:vec3f,pixel:f32,side:f32)->WetLeg {
 fn inside_surface(p:vec3f,d:vec3f,t:f32)->vec3f {
     let pixel=t*extent().x*2./f32(frame.size.x);
     let wave=resolved_wave(p,d,pixel);
-    let cap=plunge_foam(spillway(),p.xz,clock_s(),pixel);
+    let cap=plunge_foam(spillway(),p.xz,spray_time(),pixel);
     let normal=normalize(horizontal(wave.yz+Controls[8].y*cap.yz,-1.));
     let cos_i=saturate(-dot(normal,d));
     let fresnel=dielectric_fresnel(cos_i,WATER_IOR);

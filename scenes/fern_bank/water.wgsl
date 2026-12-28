@@ -38,14 +38,20 @@ fn plate_at(ij:vec2i)->vec4f {
 @compute @workgroup_size(1) fn open_sample(){
     let i=u32(Counter[0].z);
     var shift=vec2f(0);
+    var shutter=0.;
     if i>0u {
         let group_i=(i-1u)/4u;
         let a=fract(vec2f(.375,.125)+vec2f(.754877666,.569840296)*f32(group_i));
         shift=a-.5;
         if ((i-1u)&1u)!=0u {shift=vec2f(-shift.y,shift.x);}
         if ((i-1u)&2u)!=0u {shift=-shift;}
+        // Keep pairs symmetric in time. A quartet takes one pair
+        // inside, and one outside, the middle half of the shutter.
+        let t=fract(.224+.381966011*f32(group_i));
+        let u=select(t,2.-t,((i-1u)&1u)!=0u);
+        shutter=select(u,-u,((i-1u)&2u)!=0u)*.0025;
     }
-    Counter[0]=vec4f(shift,f32(i+1u),1.);
+    Counter[0]=vec4f(shift,f32(i+1u),shutter);
 }
 @vertex fn screen(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
     return vec4f(f32(i&1u)*4.-1.,f32(i&2u)*2.-1.,0.,1.);
@@ -111,7 +117,9 @@ fn contact(pixel:vec2f,p:vec3f,t:f32,n:vec3f)->f32 {
 
 fn surface_pixel(d:vec3f,pixel:f32)->mat2x2f {
     let axes=basis();
-    let scale=pixel*max(.001,dot(d,axes[2]));
+    // The primary sample covers one stratum. Keep the same footprint
+    // in the crossing solve and the normal evaluation at that hit.
+    let scale=Controls[6].z*pixel*max(.001,dot(d,axes[2]));
     let dy=select(-1.,1.,d.y>=0.)*max(.037,abs(d.y));
     let cross_x=axes[0].xz-d.xz*(axes[0].y/dy);
     let cross_y=axes[1].xz-d.xz*(axes[1].y/dy);
@@ -195,7 +203,7 @@ fn water_color(p:vec3f,d:vec3f,t:f32,base:vec4f)->vec3f {
     if wilderness() {wave=resolved_wave(p,d,pixel);}
     else {wave=ripple_surface(p.xz,pixel/coverage,clock_s(),false);}
     var whitewater=vec3f(0.);
-    if wilderness() {whitewater=plunge_foam(spillway(),p.xz,clock_s(),pixel/coverage);}
+    if wilderness() {whitewater=plunge_foam(spillway(),p.xz,spray_time(),pixel/coverage);}
     let n=normalize(horizontal(-wave.yz-Controls[8].y*whitewater.yz,1.));
     let view=saturate(-dot(d,n));
     let sun=sun_visibility(p,UP,pixel,8u);
@@ -212,15 +220,9 @@ fn water_color(p:vec3f,d:vec3f,t:f32,base:vec4f)->vec3f {
     let c=1.-view;
     var fresnel=.02037+.97963*c*c*c*c*c;
     if wilderness() {
-        let light=outside(p,UP)*.21+key_rgb()*sun*.184;
-        let shoal=1.-smoothstep(.10,1.739,bar_line(p.z)-p.x);
-        let tint=mix(vec3f(.037,.129,.045),vec3f(.196,.149,.023),shoal);
-        // Incoming light attenuates with depth. Outgoing light attenuates
-        // over the whole ray. Integrate the product before crossing the
-        // interface, where radiance / n² is invariant.
-        let column=water_column(0.,refracted.y,0.,dist,EXTINCTION,DOWNWELLING);
-        let veil=tint*light*column.scatter;
-        under=(bottom.rgb*column.transmission+veil)/(WATER_IOR*WATER_IOR);
+        // Integrate from the actual interface down the bent ray.
+        // Air receives radiance divided by n² after the water path.
+        under=column_image(bottom.rgb,p,refracted,dist,0.)/(WATER_IOR*WATER_IOR);
         fresnel=dielectric_fresnel(view,1./WATER_IOR);
     }
     if sample_mode()==14u {return vec3f(min(1.,dist*.4),fresnel,sun);}
@@ -288,7 +290,7 @@ fn mist(rgb:vec3f,e:vec3f,d:vec3f,t:f32)->vec3f {
             rgb=column_image(rgb,e,d,range_m,depth)+suspended(e,d,range_m);
         } else if wilderness() {
             let pixel=min(range_m,length(LIP-e))*extent().x*2./f32(frame.size.x);
-            rgb=stream_in_air(rgb,e,d,range_m,.031,pixel);
+            rgb=stream_in_air(rgb,e,d,range_m,.031,pixel*max(.605,Controls[6].z));
             rgb=moist_air(rgb,e,d,range_m);
         } else {rgb=mist(rgb,e,d,range_m);}
     }

@@ -72,7 +72,9 @@ fn wet_position(i:u32)->vec3f {
 }
 @group(2) @binding(2) var<storage,read_write> OutColumn:array<vec4f>;
 @compute @workgroup_size(128) fn light_water(@builtin(global_invocation_id) g:vec3u){
-    if !diving() {return;}
+    // The first submerged interval can start at the waterline. Both
+    // sides read the same field, so crossing the interface is a pan.
+    if !wilderness() || Controls[6].y==0. {return;}
     let sun=sunlight();
     let p=wet_position(g.x);
     let h=level()-p.y;

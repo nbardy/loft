@@ -1,12 +1,16 @@
 // A finite volume contributes before the first opaque intersection.
 // Clip in world coordinates for both the real and the reflected ray.
+// A 10 ms shutter spans about 72 mm at impact. The same instant
+// drives the curtain, its optical depth, reflection and impact foam.
+// Wind, bed lighting and the longer waves stay at the centre time.
+fn spray_time()->f32 {return clock_s()+Sample[0].w;}
 fn spillway()->Plunge {return Plunge(LIP,FALL_WIDTH,THROW_M,level());}
 fn spray_sources(p:vec3f,d:vec3f)->vec3f {
     let facing=max(0.,dot(sunlight(),d));
     let sun=depth_test(on_shadow_map(p));
     // An aerated sheet is lit on both sides. Multiple scattering within
     // the foam sends a share of the overhead sky towards the observer.
-    let diffuse=outside(p,UP)*vec3f(1.063,1.146,1.231);
+    let diffuse=outside(p,UP)*vec3f(1.269,1.302,1.313);
     let forward=.382+.89*pow(facing,6.);
     return diffuse+key_rgb()*sun*forward;
 }
@@ -14,9 +18,9 @@ fn spray_light(a:Plunge,p:vec3f,d:vec3f,pixel:f32)->vec3f {
     let steep=normalize(UP+.43*sunlight()+vec3f(.0,.0,.286));
     // Thin tendrils see the whole opening. In a thick stream the optical
     // path to that opening passes through other folds of falling water.
-    let front=plunge_density(a,p+.021*steep,clock_s(),pixel);
-    let mid=plunge_density(a,p+.056*steep,clock_s(),pixel);
-    let deep=plunge_density(a,p+.133*steep,clock_s(),max(pixel,.027));
+    let front=plunge_density(a,p+.021*steep,spray_time(),pixel);
+    let mid=plunge_density(a,p+.056*steep,spray_time(),pixel);
+    let deep=plunge_density(a,p+.133*steep,spray_time(),max(pixel,.027));
     let optical=dot(.035*front+.052*mid+.104*deep,vec3f(.847,.486,.174));
     let open=exp(-optical);
     let scattered=mix(vec3f(.137,.243,.336),vec3f(1.121,1.097,1.06),open);
@@ -43,7 +47,7 @@ fn stream_in_air(background_rgb:vec3f,e:vec3f,d:vec3f,limit:f32,step_m:f32,pixel
     var light=vec3f(0.);
     for(var i=0u;i<count;i++){
         let p=e+d*(enter+(f32(i)+.5+.81*Sample[0].y)*dt);
-        let density=plunge_density(a,p,clock_s(),pixel);
+        let density=plunge_density(a,p,spray_time(),pixel);
         let total=dot(density,vec3f(1.));
         if total<.003 {continue;}
         let c=spray_light(a,p,d,pixel);
