@@ -102,10 +102,10 @@ fn orchid_site(j:u32,k:u32)->Root {
     var anchor_point:Root;
     var span=.208+.157*rand(k+22u);
     switch j {
-        case 0u: {anchor_point=rock_site(1u,0u,vec2f(.968,.292));span=.204;}
-        case 1u: {anchor_point=rock_site(174u,2u,vec2f(.293,.041));span=.31;}
-        case 2u: {anchor_point=rock_site(173u,2u,vec2f(.639,.409));span=.336;}
-        case 3u: {anchor_point=rock_site(8u,1u,vec2f(.543,.57));span=.279;}
+        case 0u: {anchor_point=rock_site(1u,0u,vec2f(.968,.292));span=.246;}
+        case 1u: {anchor_point=rock_site(174u,2u,vec2f(.293,.041));span=.428;}
+        case 2u: {anchor_point=rock_site(173u,2u,vec2f(.639,.409));span=.403;}
+        case 3u: {anchor_point=rock_site(8u,1u,vec2f(.543,.57));span=.315;}
         case 4u: {anchor_point=rock_site(4u,2u,vec2f(.663,.471));span=.31;}
         case 5u: {anchor_point=rock_site(179u,4u,vec2f(.366,.393));}
         default: {
@@ -186,7 +186,7 @@ fn slope_site(i:u32,k:u32)->Root {
         let j=which%5u;
         let offset=vec2f(a-.5,b-.5)*vec2f(.317,.104);
         r=seep(j,offset);
-        let span=select(.329+.352*c,.282+.217*c,broad);
+        let span=select(.292+.256*c,.315+.228*c,broad);
         r.pos.w=span;
         if broad {r.axis.w=select(0.,1.,which==3u || which==6u);}
         return r;
@@ -255,7 +255,8 @@ fn crown_leaf(i:u32)->BankVertex {
     let roll=.783*(rand(k+71u)-.5);
     let across=right*cos(roll)+cross(along,right)*sin(roll);
     let n=cross(along,across);
-    let span=(.136+.232*rand(k+15u))*(.8+.16*f32(tier));
+    let outer=smoothstep(3.14,4.631,root.y)*smoothstep(2.13,6.18,-root.z);
+    let span=(.137+.231*rand(k+15u))*(.8+.16*f32(tier))*(1.+.542*outer);
     let j=i%54u;
     if j<18u {
         let q=quad(j);
@@ -272,7 +273,7 @@ fn crown_leaf(i:u32)->BankVertex {
     let breeze=.18*sin(1.82*clock_s()+.38*r.pos.y+root.x+1.72*root.z);
     let pos=root+span*((.51+.49*t)*along+w*across*u+n*(.37*t*(1.-t)+breeze*t*t-w*abs(u)*.4));
     let normal=safe_unit(n+across*u*.38-along*(.75*(1.-2.*t)+4.08*breeze*t));
-    return point(pos,normal,uv,plant_code(4u,rand(k+3u),rand(parent)));
+    return point(pos,normal,uv,plant_code(4u,mix(rand(k+3u),.94,.756*outer),rand(parent)));
 }
 fn star(i:u32)->BankVertex {
     let j=FIRST_STAR+i/US_STAR_VERTICES;

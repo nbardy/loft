@@ -117,7 +117,9 @@ fn cut_shoulder(v:BedrockVertex,id:u32,s:Stone)->BedrockVertex {
 fn moisture(p:vec3f,id:u32)->f32 {
     if !wilderness() || bed_load(id) || id==183u {return 0.;}
     let spray=1.-smoothstep(.41,2.31,p.y-level());
-    let region=select(.087,.389,id==1u || id==9u || id==8u || id==6u || id==BRIDGE);
+    let spring=exp(-.319*(p.z+4.628)*(p.z+4.628));
+    let region=select(.154,.456,id==1u || id==9u || id==8u || id==6u || id==BRIDGE)
+        +spring*select(.179,.376,id==BRIDGE || id==6u || id==7u || id==185u);
     let streak=km_noise(p*vec3f(6.7,1.13,8.31),seed_of_bank()+1183u).x;
     let colony=km_noise(p*vec3f(2.06,4.63,2.95),seed_of_bank()+842u).x;
     return saturate(region+.28*spray+.46*streak+.315*colony);

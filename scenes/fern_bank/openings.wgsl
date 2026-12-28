@@ -3,11 +3,11 @@
 struct Aperture { origin:vec3f, frame:mat3x3f, slope:f32, radius:f32 }
 fn light_opening(i:u32)->Aperture {
     let origins=array<vec3f,5>(vec3f(.47,3.66,-.11),vec3f(1.186,3.288,-1.527),
-        vec3f(-.102,3.03,-3.727),vec3f(1.799,.361,-3.61),vec3f(-.53,5.178,-7.57));
+        vec3f(-.719,2.216,-3.339),vec3f(1.799,.361,-3.61),vec3f(-.53,5.178,-7.57));
     let aim=array<vec3f,5>(vec3f(-1.986,1.41,-1.738),vec3f(2.66,.077,-1.54),
-        vec3f(1.212,.912,-4.89),vec3f(1.731,1.87,-4.58),vec3f(-.592,2.83,-10.78));
-    let radii=array<f32,5>(1.623,1.573,1.749,1.029,1.762);
-    let slope=array<f32,5>(1.293,1.17,1.317,1.63,1.551);
+        vec3f(1.086,.779,-4.48),vec3f(1.731,1.87,-4.58),vec3f(-.592,2.83,-10.78));
+    let radii=array<f32,5>(1.623,1.416,1.344,1.029,1.762);
+    let slope=array<f32,5>(1.293,1.17,1.636,1.63,1.551);
     let p=origins[i];
     let d=normalize(aim[i]-p);
     let x=normalize(cross(UP,d));
@@ -74,7 +74,8 @@ fn from_opening(i:u32,source:u32)->vec4f {
             light+=ochre*(sun+sky);
         } else {
             let gap=outside(p,UP);
-            light+=.814*gap+sun*vec3f(.427,.506,.298);
+            let green=select(vec3f(.626,.897,.583),vec3f(.81,.923,.617),i==1u);
+            light+=green*gap+sun*vec3f(.523,.594,.241);
         }
         seen+=v;
     }
@@ -130,7 +131,7 @@ fn aperture_visibility(a:Aperture,i:u32,p:vec3f,n:vec3f,quality:u32)->f32 {
 
 fn opening_light(p:vec3f,n:vec3f,m:Tissue,v:vec3f,quality:u32)->vec3f {
     if !wilderness() || Controls[6].w<=0. {return vec3f(0.);}
-    let scale=array<f32,5>(.843,2.437,2.173,2.493,1.859);
+    let scale=array<f32,5>(1.12,2.141,3.931,4.267,2.412);
     var sum=vec3f(0.);
     for(var i=0u;i<5u;i++){
         let a=light_opening(i);

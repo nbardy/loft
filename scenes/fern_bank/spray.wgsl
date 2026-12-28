@@ -130,11 +130,14 @@ fn moist_air(rgb:vec3f,e:vec3f,d:vec3f,t:f32)->vec3f {
         let upper=smoothstep(1.758,4.93,p.y)*smoothstep(2.93,8.13,-p.z);
         let plume=exp(-.157*(p.x-LIP.x)*(p.x-LIP.x));
         let cloud=upper*plume;
-        let sigma=density*(humid+.028*spray+.014*gorge+.039*cloud);
+        let sigma=density*(humid+.028*spray+.011*gorge+.028*cloud);
         let q=on_shadow_map(p);
         let visibility=.5*(beam_transmission(q+vec3f(.00063,-.00034,.0))+beam_transmission(q-vec3f(.00063,-.00034,.0)));
-        let sky=outside(p,UP)*(.104+.029*spray+.293*cloud);
-        let source=sky+(.326+.164*cloud)*key_rgb()*phase*visibility;
+        // The upper gorge sees reflected foliage as well as sky. The
+        // low cloud above the impact pool still sees the pale spray.
+        let crown=vec3f(.347,.712,.141);
+        let sky=outside(p,UP)*(.118+.041*spray)+crown*cloud*Controls[5].z*.312;
+        let source=sky+(.346+.173*cloud)*key_rgb()*phase*visibility;
         let a=1.-exp(-sigma*dt);
         add+=tr*a*source;
         tr*=1.-a;

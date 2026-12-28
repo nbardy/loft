@@ -106,6 +106,15 @@ fn riparian_tree(id:u32,k:u32,side:f32)->Branch {
         return Branch(vec3f(-2.037,1.492,-3.478),vec3f(3.257,4.362,-1.776),
             vec3f(-1.734,1.336,-1.917),.207);
     }
+    if id==13u {
+        // A second, oblique crown catches light above the cataract.
+        return Branch(vec3f(-2.283,1.493,-9.98),vec3f(1.597,4.315,-.846),
+            vec3f(-1.051,.298,-1.322),.094);
+    }
+    if id==10u {
+        return Branch(vec3f(2.064,.751,-7.42),vec3f(-1.677,4.449,1.111),
+            vec3f(.864,-1.494,1.091),.181);
+    }
     let height=4.816+3.952*rand(k+7u)-y;
     return Branch(horizontal(start,y),horizontal(tilt,height),
         horizontal(polar(rand(k+4u)*TURN)*1.79,.179),.052+.119*rand(k+8u));

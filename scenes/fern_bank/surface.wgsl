@@ -218,7 +218,11 @@ fn limestone(p:vec3f,n:vec3f,id:u32,pixel:f32,view:vec3f,bed:f32)->Tissue {
     }
     let slope=s.normal/max(.15,dot(local_n,s.normal))-a.grad;
     let film=normalize(s.film_normal-.12*a.grad);
-    return Tissue(s.albedo,axes*normalize(slope),vec3f(0),s.rough,s.cavity*a.ambient,
+    // Light emerging at a carpet of tips meets a dense layer of
+    // green tissue again. Suppress the pale mineral between humid tufts.
+    let pad=select(0.,s.moss*moisture(p,id),wilderness());
+    let pigment=s.albedo*mix(vec3f(1.),vec3f(1.268,1.447,.652),pad);
+    return Tissue(pigment,axes*normalize(slope),vec3f(0),s.rough,s.cavity*a.ambient,
         s.coat,s.moss,axes*film,s.film_rough,a.sun);
 }
 fn mineral_bed(p:vec3f,n:vec3f,pixel:f32)->Tissue {
@@ -356,9 +360,11 @@ fn leaf(uv:vec2f,n:vec3f,code:u32,f:Patch,underside:bool)->Tissue {
     let vein=mid+.72*lateral*(1.-mid);
     let clear=mix(vec3f(.018,.058,.013),vec3f(.081,.175,.022),age);
     let base=mix(clear,vec3f(.104,.183,.062),tone*.48);
-    let leaf_rgb=mix(base,vec3f(.218,.266,.094),.56*vein)*(.81+.32*uv.y);
+    let young=smoothstep(.578,.892,age)*f32(wilderness());
+    let sap=mix(base,vec3f(.162,.283,.012),young);
+    let leaf_rgb=mix(sap,vec3f(.218,.266,.094),.56*vein)*(.81+.32*uv.y);
     let petal=mix(vec3f(.634,.085,.106),vec3f(.907,.442,.422),uv.y+.08*vein);
-    let flux=select(vec3f(.067,.146,.028),vec3f(.283,.092,.077),kind==5u);
+    let flux=select(mix(vec3f(.067,.146,.028),vec3f(.194,.336,.021),young),vec3f(.283,.092,.077),kind==5u);
     return Tissue(select(leaf_rgb,petal,kind==5u),n,flux*(1.-.53*vein),.45,1.,0.,vein,n,.45,1.);
 }
 fn tissue(v:Hit,n:vec3f,f:Patch,view:vec3f)->Tissue {
