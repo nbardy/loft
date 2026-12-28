@@ -3,11 +3,11 @@
 // sandbar. Each has a shadow projection centred on its opening.
 struct Aperture { origin:vec3f, frame:mat3x3f, slope:f32, radius:f32 }
 fn light_opening(i:u32)->Aperture {
-    let origins=array<vec3f,4>(vec3f(.47,3.66,-.11),vec3f(.963,3.22,-2.49),
-        vec3f(.371,3.39,-6.51),vec3f(1.791,.391,-3.153));
-    let aim=array<vec3f,4>(vec3f(-1.986,1.41,-1.738),vec3f(2.69,.47,-2.11),
-        vec3f(1.837,.78,-5.57),vec3f(1.731,1.87,-4.58));
-    let radii=array<f32,4>(1.623,1.407,1.786,1.12);
+    let origins=array<vec3f,4>(vec3f(.47,3.66,-.11),vec3f(1.186,3.288,-1.527),
+        vec3f(-.16,3.617,-3.49),vec3f(1.791,.391,-3.153));
+    let aim=array<vec3f,4>(vec3f(-1.986,1.41,-1.738),vec3f(2.66,.077,-1.54),
+        vec3f(1.433,.966,-4.89),vec3f(1.731,1.87,-4.58));
+    let radii=array<f32,4>(1.623,1.583,1.87,1.12);
     let slope=array<f32,4>(1.293,1.17,1.49,1.63);
     let p=origins[i];
     let d=normalize(aim[i]-p);
@@ -124,7 +124,7 @@ fn aperture_visibility(a:Aperture,i:u32,p:vec3f,n:vec3f,quality:u32)->f32 {
 
 fn opening_light(p:vec3f,n:vec3f,m:Tissue,v:vec3f,quality:u32)->vec3f {
     if !wilderness() || Controls[6].w<=0. {return vec3f(0.);}
-    let scale=array<f32,4>(1.47,1.591,1.71,2.74);
+    let scale=array<f32,4>(.613,2.97,2.818,3.339);
     var sum=vec3f(0.);
     for(var i=0u;i<4u;i++){
         let a=light_opening(i);

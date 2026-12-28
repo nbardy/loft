@@ -16,7 +16,7 @@ fn outdoors()->bool {return studio()==0u || wilderness();}
 // The 12 cm wash at the bottom remains damp well past the edge of the pool.
 fn bar_line(z:f32)->f32 {
     let head=max(0.,-4.37-z);
-    return 1.269+.236*(z+2.)+.292*max(0.,z+3.11)*(z+3.11)
+    return 1.319+.223*(z+2.)+.222*max(0.,z+3.11)*(z+3.11)
         +.136*head*head+.114*cos(z*2.73+.41)+.047*cos(6.61*z+2.32);
 }
 fn valley_floor(xz:vec2f)->f32 {
@@ -27,7 +27,7 @@ fn valley_floor(xz:vec2f)->f32 {
     let deep=-.312-1.164*bend-.32*exp(-.67*dot(xz-vec2f(-.9,-10.4),xz-vec2f(-.9,-10.4)));
     let dx=x-bar_line(z)+.054*cos(8.72*x+1.49*z);
     let steep=smoothstep(-4.56,-2.737,z);
-    let bank=.144*dx+(.218+.403*steep)*min(0.,dx)+.257*max(0.,dx-1.62);
+    let bank=.108*dx+(.206+.398*steep)*min(0.,dx)+.279*max(0.,dx-1.58);
     let wet_terrace=1.-smoothstep(.51,1.94,length((xz-vec2f(2.57,-6.03))*vec2f(.728,.82)));
     let high=.41*max(0.,-x-1.46);
     let h=max(deep+high,mix(bank,.116+.071*(x-2.21),wet_terrace));
@@ -43,12 +43,12 @@ fn valley_stone(id:u32)->Stone {
     if id<10u {
         let centres=array<vec3f,8>(
             vec3f(-2.121,.29,.193),vec3f(-1.586,.088,-.512),
-            vec3f(-2.012,.613,-2.811),vec3f(2.775,.364,-1.964),
+            vec3f(-2.012,.613,-2.811),vec3f(3.257,.263,-2.236),
             vec3f(.797,.164,-4.403),vec3f(3.208,.319,-4.739),
             vec3f(-2.191,1.54,-1.173),vec3f(-1.097,.224,2.357));
         let sizes=array<vec3f,8>(
             vec3f(.717,.812,.873),vec3f(.46,.421,.689),
-            vec3f(.649,1.166,1.212),vec3f(.449,.538,.795),
+            vec3f(.649,1.166,1.212),vec3f(.451,.322,.696),
             vec3f(.573,.429,.61),vec3f(.566,.556,.739),
             vec3f(.681,.504,.974),vec3f(.897,.523,.91));
         return Stone(centres[id-2u],sizes[id-2u],(rand(k+318u)-.5)*1.41,k);
@@ -57,25 +57,34 @@ fn valley_stone(id:u32)->Stone {
         // Secondary shoulders break the high skyline and occlude the ends
         // of the cross-channel sill. Leave air behind the bridge's opening.
         let centres=array<vec3f,8>(
-            vec3f(-2.48,2.69,-3.87),vec3f(-2.89,2.93,-.26),
+            vec3f(-2.48,2.69,-3.87),vec3f(-2.971,2.93,-.26),
             vec3f(-2.842,1.55,-7.05),vec3f(-3.291,4.53,-10.58),
             vec3f(1.031,1.694,-8.916),vec3f(3.129,3.879,-5.564),
             vec3f(4.306,2.89,-2.92),vec3f(2.39,6.3,-8.9));
         let sizes=array<vec3f,8>(
-            vec3f(.892,1.273,1.436),vec3f(1.137,1.651,1.32),
+            vec3f(.892,1.273,1.436),vec3f(1.162,1.565,1.348),
             vec3f(.867,1.864,1.592),vec3f(1.164,2.576,1.59),
             vec3f(.612,1.91,1.283),vec3f(1.259,1.629,1.472),
             vec3f(1.521,1.901,1.236),vec3f(1.886,2.687,2.184));
         return Stone(centres[id-173u],sizes[id-173u],.91*(rand(k)-.6),k);
     }
     let small=id>=42u;
+    if id<15u {
+        let row=id-10u;
+        let toe=array<vec2f,5>(vec2f(2.714,-2.384),vec2f(2.711,-2.011),vec2f(2.854,-1.874),
+            vec2f(3.078,-1.642),vec2f(2.84,-1.411));
+        let xz=toe[row];
+        let axes=vec3f(1.,.391+.47*rand(k+1u),.79+.33*rand(k+2u))*
+            array<f32,5>(.119,.179,.084,.146,.137)[row];
+        return Stone(horizontal(xz,valley_floor(xz)+.241*axes.y),axes,2.3*rand(k),k);
+    }
     let z=mix(-4.395,-.38,rand(k+52u));
     let line=bar_line(z);
     let drift=.31*cos(4.75*z+1.4)+.26*rand(k+159u)-.046;
-    let gravel_bar=select(.0,.551,small && id%3u==0u);
+    let gravel_bar=select(.0,.51+.592*rand(k+62u),small && id%3u==0u);
     var xz=vec2f(line+drift+gravel_bar,z);
     if id%5u==3u {xz=vec2f(-1.12-.26*rand(k),2.38-4.91*rand(k+127u));}
-    let r=select(.057+.158*pow(rand(k+1u),2.),.016+.054*pow(rand(k+1u),2.),small);
+    let r=select(.053+.109*pow(rand(k+1u),2.),.016+.054*pow(rand(k+1u),2.),small);
     let axes=r*vec3f(1.,.283+.491*rand(k+3u),.47+.63*rand(k+4u));
     return Stone(horizontal(xz,valley_floor(xz)+axes.y*(.16+.28*rand(k+5u))),axes,
         2.91*rand(k+6u),k);

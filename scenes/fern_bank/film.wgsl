@@ -9,5 +9,9 @@
     if mode==0u || mode==2u || mode==6u || mode==7u || mode==15u {
         return vec4f({{DISPLAY}}(c*exp2(Controls[3].w)),1.);
     }
+    if mode==16u {
+        let s=round(c*255.)/255.;
+        return vec4f(select(s/12.92,pow((s+.055)/1.055,vec3f(2.4)),s>vec3f(.04045)),1.);
+    }
     return vec4f(c,1.);
 }

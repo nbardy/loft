@@ -67,14 +67,15 @@ fn slope_fern(i:u32)->BankVertex {
 fn palms(i:u32)->BankVertex {
     if Controls[0].w<2.5 {return gone();}
     let index=i/48384u;
-    let xz=array<vec2f,6>(vec2f(3.084,-.975),vec2f(3.024,-1.742),vec2f(3.271,-3.134),
+    let xz=array<vec2f,6>(vec2f(3.404,-1.062),vec2f(3.412,-1.865),vec2f(3.693,-3.063),
         vec2f(-2.263,-2.193),vec2f(2.153,-6.846),vec2f(-2.841,-7.18));
     let h=array<f32,6>(2.257,3.243,3.905,3.077,4.647,4.738);
-    let drift=array<vec2f,6>(vec2f(-.66,.01),vec2f(-.88,-.372),vec2f(-.718,-.663),
+    let drift=array<vec2f,6>(vec2f(-.807,.253),vec2f(-.789,-.441),vec2f(-.699,-.776),
         vec2f(.113,.497),vec2f(-.13,.73),vec2f(.003,-.581));
     let p=xz[index];
     let foot=horizontal(p,max(-.417,shore(p)-.133));
-    let v=palm_vertex(i%48384u,tuft_key(56791u+index),foot,drift[index],h[index],clock_s());
+    let crown=array<f32,6>(1.111,.824,.702,.797,.736,.821);
+    let v=palm_vertex(i%48384u,tuft_key(56791u+index),foot,drift[index],h[index],crown[index],clock_s());
     if v.kind<0. {
         let code=trunk_code(h[index]*(.024+.0092*fp_random(tuft_key(56791u+index)+87u)),h[index]);
         return point(v.p,v.n,v.uv,code);
@@ -92,7 +93,7 @@ fn riparian_tree(id:u32,k:u32,side:f32)->Branch {
     let y=clamp(shore(start)-.42,-.73,.31);
     let tilt=vec2f(-side*(.339+1.246*reach),1.69*(rand(k+608u)-.5));
     if id==7u {
-        return Branch(vec3f(-2.037,1.492,-3.478),vec3f(3.439,4.152,-1.776),
+        return Branch(vec3f(-2.037,1.492,-3.478),vec3f(3.257,4.362,-1.776),
             vec3f(-1.734,1.336,-1.917),.207);
     }
     let height=4.816+3.952*rand(k+7u)-y;

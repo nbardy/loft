@@ -31,7 +31,8 @@ param directionality: f = 1 in 0..1
 # 0 beauty, 1 mask, 2 clay, 3 pigment, 4 shading normal, 5 roughness, 6 direct,
 # 7 indirect, 8 linear, 9 class, 10 habitat, 11 mesh normal, 12 solar, 13 finite,
 # 14 water path / 2.5 m, Fresnel, sun visibility, 15 openings alone.
-param channel: f = 0 in 0..15
+# 16 single-sample surface ID and distance, encoded in sRGB bytes.
+param channel: f = 0 in 0..16
 param openings: f = 1 in 0..2
 param bounce: f = 1 in 0..1
 param sky: f = 1 in 0..2

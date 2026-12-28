@@ -401,6 +401,13 @@ struct Photo { @location(0) light:vec4f, @location(1) face:vec4f }
         case 11u: {shade_rgb=.5+.5*n;}
         case 12u: {shade_rgb=vec3f(l.solar);}
         case 15u: {shade_rgb=l.gaps;ambient=l.gaps;}
+        case 16u: {
+            // Keep the high byte separate so no 16-bit integer has to
+            // survive the mantissa of the half-float exposure buffer.
+            let distance=u32(clamp(round(2048.*length(focused_origin()-v.p)),0.,65535.));
+            let group=select(select(v.tag,172u,woody(v.tag)),191u+v.tag/BLADE,v.tag>=BLADE);
+            shade_rgb=vec3f(f32(group),f32(distance>>8u),f32(distance&255u))/255.;
+        }
         case 13u: {shade_rgb=select(vec3f(1.,0.,.35),vec3f(.01,.061,.014),all(abs(total)<vec3f(65000)));}
         default: {}
     }

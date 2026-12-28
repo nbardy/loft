@@ -1,6 +1,7 @@
 // A pinnate riparian palm, two-sided triangle list. +Y up, metres.
 // base is at the soil. lean is the XZ offset of the crown in still air,
 // height is the rise to the crown hub. The heel extends .014 height below base.
+// crown scales the reach of the whole frond from its socket (1 = natural spread).
 // Material IDs are timber -1, palm leaflet 8, green leaf stalk 9.
 struct PalmVertex {
     p: vec3f, n: vec3f, uv: vec2f, kind: f32, age: f32, tone: f32,
@@ -255,11 +256,12 @@ fn fp_pinna(f: fp_Frond, i: u32) -> PalmVertex {
 // 4,704 vertices on the closed stem and caps. Ten fronds each use 768
 // vertices on a four-sided rachis and 3,600 on 50 six-band leaflets.
 fn palm_vertex(i: u32, seed: u32, base: vec3f, lean: vec2f, height: f32,
-               clock_s: f32) -> PalmVertex {
+               crown: f32, clock_s: f32) -> PalmVertex {
     let tree = fp_tree(seed,base,lean,height,clock_s);
     if i<4704u { return fp_trunk(tree,i); }
     let local = i-4704u;
-    let f = fp_frond(tree,local/4368u);
+    var f = fp_frond(tree,local/4368u);
+    f.span *= crown;
     let j = local%4368u;
     if j<768u { return fp_rachis(tree,f,j); }
     return fp_pinna(f,j-768u);

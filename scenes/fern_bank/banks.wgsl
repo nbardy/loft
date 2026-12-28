@@ -19,9 +19,21 @@ fn shelf_face(id:u32)->u32 {
     if id<120u {return 4u;}
     return 1u;
 }
+// A seep breaks through a vertical seam. Its colonies share the actual
+// inward-facing rock triangles rather than the main wall behind the slab.
+fn seep(j:u32,offset:vec2f)->Root {
+    let centres=array<vec2f,5>(vec2f(.244,.399),vec2f(.631,.278),vec2f(.846,.569),
+        vec2f(.278,.701),vec2f(.651,.434));
+    let hosts=array<u32,5>(174u,174u,174u,8u,173u);
+    return rock_site(hosts[j],2u,centres[j]+offset);
+}
 fn shoulder(id:u32,k:u32)->Root {
     let a=rand(k+3u);
     let b=rand(k+5u);
+    if id<10u {
+        let sign=select(-1.,1.,id%2u==0u);
+        return seep(id/2u,vec2f(sign*(.082+.13*a),-.091+.088*b));
+    }
     if id<80u {
         let z=mix(1.33,-6.74,(f32(id%10u)+.21+.58*a)*.1);
         let h=-.12+.657*(f32(id/10u)+b)+.177*z;
@@ -49,6 +61,7 @@ fn small_shelf(i:u32)->BankVertex {
     let r=shoulder(id,k);
     let s=select(.51+.739*rand(k+12u),.218+.418*rand(k+11u),id>=120u && id<132u);
     var axes=vec3f(.268+.219*rand(k+18u),.114+.228*pow(rand(k+7u),2.),.387+.348*rand(k+6u))*s;
+    if id<10u {axes*=vec3f(.731,.576,.717);}
     if id>=120u {axes=axes.zyx;}
     let yaw=.873*(rand(k+9u)-.5);
     let p=bedrock_vertex(i%5184u,12u,axes,k,Controls[0].y);
@@ -110,6 +123,16 @@ fn slope_site(i:u32,k:u32)->Root {
     if broad && which>=144u {
         let j=which-144u;
         r=rock_site(2u+(j%8u),select(0u,1u,j%5u==0u),vec2f(a,b));
+    }
+    let seep_count=select(18u,7u,broad);
+    if which<seep_count {
+        let j=which%5u;
+        let offset=vec2f(a-.5,b-.5)*vec2f(.317,.104);
+        r=seep(j,offset);
+        let span=select(.329+.352*c,.282+.217*c,broad);
+        r.pos.w=span;
+        if broad {r.axis.w=select(0.,1.,which==3u || which==6u);}
+        return r;
     }
     if r.axis.y<-.39 || r.pos.y<level()+.012 {return empty_root();}
     let span=select(.341+.561*rand(k+301u),.12+.371*rand(k+45u),broad);
