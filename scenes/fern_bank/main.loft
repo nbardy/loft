@@ -36,7 +36,8 @@ param directionality: f = 1 in 0..1
 # 18 sunlight scattered through one leaf before hitting the visible surface.
 # 19 underwater interface (internal reflection, Fresnel, interface mask).
 # 20 upper hemisphere coverage (miss or sky, normalized range residual, transmitted).
-param channel: f = 0 in 0..20
+# 21 submerged sunlight (entry visibility, last span visibility, gain / 4).
+param channel: f = 0 in 0..21
 param leaf_light: f = 1 in 0..1
 param surface_waves: f = 1 in 0..1
 param shoal: f = 1 in 0..1
@@ -76,6 +77,7 @@ target PassageZ: depth32f 1024x1024
 target ReflectedZ: depth32f 1024x1024
 target CrownZ: depth32f 1024x1024
 target Underwater: rgba16f 1152x2304
+target WaterZ: depth32f 1536x3072
 target BottomZ: depth32f 1152x2304
 target Reflection: rgba16f view
 target RearZ: depth32f view
@@ -165,7 +167,10 @@ schedule Main {
     dispatch(radiance::gather,600)
   }
 
-  pass shafts reads [FrameUniform,Controls,Probes,SunDepth,LeafTint,SecondZ] writes [ColumnLight as OutColumn] {
+  pass refracted_sun reads [FrameUniform,Controls,Mesh,Banks] writes [WaterZ] {
+    draw(face::water_vertex,face::depth_only,vertices: 12581376,cull: none)
+  }
+  pass shafts reads [FrameUniform,Controls,Probes,SunDepth,LeafTint,SecondZ,WaterZ] writes [ColumnLight as OutColumn] {
     dispatch(face::light_water,20000)
   }
   pass windows reads [FrameUniform,Controls,Probes,SunDepth,LeafTint,SecondZ] writes [Daylight as OutDaylight] {
@@ -186,10 +191,10 @@ schedule Main {
   pass crown_light reads [FrameUniform,Controls,Mesh,Banks] writes [CrownZ] {
     draw(face::to_crown,face::depth_only,vertices: 12581376,cull: none)
   }
-  pass bed reads [FrameUniform,Controls,Mesh,Banks,Probes,Sites as Deposits,Daylight,WallZ,BarZ,PassageZ,ReflectedZ,CrownZ,SunDepth,LeafTint,SecondZ] writes [Underwater,BottomZ] {
+  pass bed reads [FrameUniform,Controls,Mesh,Banks,Probes,Sites as Deposits,Daylight,WallZ,BarZ,PassageZ,ReflectedZ,CrownZ,SunDepth,LeafTint,SecondZ,WaterZ] writes [Underwater,BottomZ] {
     draw(face::bed_vertex,face::bed_pixel,vertices: 12581376,cull: none)
   }
-  pass mirror reads [FrameUniform,Controls,Mesh,Banks,Probes,Sites as Deposits,Daylight,WallZ,BarZ,PassageZ,ReflectedZ,CrownZ,SunDepth,LeafTint,SecondZ] writes [Reflection,RearZ] {
+  pass mirror reads [FrameUniform,Controls,Mesh,Banks,Probes,Sites as Deposits,Daylight,WallZ,BarZ,PassageZ,ReflectedZ,CrownZ,SunDepth,LeafTint,SecondZ,WaterZ] writes [Reflection,RearZ] {
     draw(face::mirror_vertex,face::mirror_pixel,vertices: 12581376,cull: none)
   }
   pass black reads [FrameUniform] writes [Previous] {
@@ -199,7 +204,7 @@ schedule Main {
   pass open_sample reads [FrameUniform] writes [Sample as Counter] {
     dispatch(creek::open_sample,1)
   }
-  pass photograph reads [FrameUniform,Controls,Mesh,Banks,Probes,Sites as Deposits,Daylight,WallZ,BarZ,PassageZ,ReflectedZ,CrownZ,Sample,SunDepth,LeafTint,SecondZ] writes [Plate,Surface,NearZ] {
+  pass photograph reads [FrameUniform,Controls,Mesh,Banks,Probes,Sites as Deposits,Daylight,WallZ,BarZ,PassageZ,ReflectedZ,CrownZ,Sample,SunDepth,LeafTint,SecondZ,WaterZ] writes [Plate,Surface,NearZ] {
     draw(face::eye_vertex,face::shade,vertices: 12581376,cull: none)
   }
   pass interface_pass reads [FrameUniform,Controls,Sample,ColumnLight,Plate,Surface,NearZ,Reflection,RearZ,SunDepth,Underwater,LeafTint,SecondZ] writes [Image] {

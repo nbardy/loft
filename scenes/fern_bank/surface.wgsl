@@ -68,6 +68,14 @@ fn image_vertex(v:Vertex,clip:vec4f)->Hit {
 }
 // The near clipping plane is the water surface. An overhead branch
 // cannot hide a submerged stone from this orthographic sample.
+@vertex fn water_vertex(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
+    if !wilderness() {return CULLED;}
+    let v=vertex_at(i);
+    if v.tag==0u {return CULLED;}
+    let h=level()-v.y;
+    let uv=bed_uv(vec2f(v.x,v.z)+refracted_slope()*h);
+    return vec4f((uv-.5)*vec2f(2,-2),h*.25,1.);
+}
 @vertex fn bed_vertex(@builtin(vertex_index) i:u32)->Hit {
     if !wilderness() {return Hit(CULLED,vec3f(0),UP,vec2f(0),0u);}
     let v=vertex_at(i);
@@ -455,7 +463,7 @@ fn hue(code:u32)->vec3f {
     if code==BED {return vec3f(.49,.31,.132);}
     return vec3f(.32,.325,.348);
 }
-struct Illumination { key:vec3f, fill:vec3f, solar:f32, gaps:vec3f, transmitted:vec3f }
+struct Illumination { key:vec3f, fill:vec3f, solar:f32, gaps:vec3f, transmitted:vec3f, underwater:vec3f }
 // A Lambertian sees sky through a circular cone with sin(theta)=1/n.
 // The integral of cosine over that cone is the same projected cap
 // previously used to shadow the contact around a piece of gravel.
@@ -495,6 +503,7 @@ fn illuminate(p:vec3f,n:vec3f,m:Tissue,v:vec3f,f:Patch,tag:u32,quality:u32)->Ill
     var tint=solar.rgb;
     var beam=key_rgb();
     var indirect_tint=vec3f(1.);
+    var underwater=vec3f(0.);
     if wilderness() && p.y<level() && sample_mode()!=CLAY {
         let depth=level()-p.y;
         let wet=smoothstep(0.,.012,depth);
@@ -504,10 +513,10 @@ fn illuminate(p:vec3f,n:vec3f,m:Tissue,v:vec3f,f:Patch,tag:u32,quality:u32)->Ill
         let path=depth/max(.05,refracted.y);
         let entry=sun_path(p+path*refracted,UP,pixel,quality);
         let flux=(1.-dielectric_fresnel(d.y,1./WATER_IOR))*mix(1.,refraction.gain,Controls[8].y);
-        // Keep shadows of rocks between the interface and the bed.
-        // The solar map is still an air-space estimate in that last span.
-        tint=mix(tint,entry.rgb*m.local_sun*mix(.31,1.,sun),wet);
-        sun=mix(sun,entry.w*m.local_sun*mix(.31,1.,sun),wet);
+        let local=wet_shadow(p,n,refracted,min(quality,12u));
+        tint=mix(tint,entry.rgb*m.local_sun*local,wet);
+        sun=mix(sun,entry.w*m.local_sun*local,wet);
+        underwater=vec3f(entry.w,local,flux*.25);
         d=normalize(mix(d,refracted,wet));
         beam*=mix(vec3f(1.),flux*exp(-path*DOWNWELLING),wet);
         indirect_tint=exp(-depth*DOWNWELLING);
@@ -559,7 +568,7 @@ fn illuminate(p:vec3f,n:vec3f,m:Tissue,v:vec3f,f:Patch,tag:u32,quality:u32)->Ill
     // Forward scatter in a leaf broadens the source. This term can
     // illuminate diffuse tissue but never makes a solar glint.
     let transmitted=beam*tint*key*(energy*m.cavity);
-    return Illumination(direct+transmitted,indirect_tint*indirect+gaps,sun,gaps,transmitted);
+    return Illumination(direct+transmitted,indirect_tint*indirect+gaps,sun,gaps,transmitted,underwater);
 }
 fn visible_side(v:Hit,view:vec3f)->vec3f {
     let n=safe_unit(v.n);
@@ -618,6 +627,7 @@ struct Photo { @location(0) light:vec4f, @location(1) face:vec4f }
         case 11u: {shade_rgb=.5+.5*n;}
         case 12u: {shade_rgb=vec3f(l.solar);}
         case 15u: {shade_rgb=l.gaps;ambient=l.gaps;}
+        case 21u: {shade_rgb=l.underwater;ambient=vec3f(0.);}
         case 18u: {shade_rgb=l.transmitted;ambient=vec3f(0.);}
         case 16u: {
             // Keep the high byte separate so no 16-bit integer has to
