@@ -8,11 +8,19 @@ tools/gpu_lock.sh target/lab/loft-tools dump scenes/fern_bank/verify/main.loft \
 uv run --no-project tools/loft-verify/fern_bank.py out/studies/fern-bank/checks.f32
 ```
 
-A single dispatch writes 73,920 float4 pairs (2,365,440 bytes). The
+A single dispatch writes 75,584 float4 pairs (2,418,688 bytes). The
 scorer checks every value for finiteness, prints bounds and exits nonzero on a miss.
 
 ## Surface and refracted sunlight
 
+* At 64 sites, a zero footprint matrix should reproduce the unfiltered
+  curved surface to within 0.000002 in height and slope. A 1 m square
+  removes every mode since even the shortest projected wave vector has
+  magnitude at least `13 × (1 − .424) > 3.86`.
+* Compare both directions of dielectric Fresnel against the sine and
+  tangent forms at 64 incident cosines. For index 1.333 expect 0.02037319
+  at normal incidence and total internal reflection on the water side
+  below cosine 0.661225. Allow 0.000004 absolute error.
 * At 256 paired sites, compare both [current modes](../../../stdlib/lighting/ripple_focus.wgsl)
   with a fourth-order centred derivative at 1/2048 m spacing. The largest
   single-mode phase step is about .38 rad including shear. The leading
@@ -28,6 +36,29 @@ scorer checks every value for finiteness, prints bounds and exits nonzero on a m
   deviation at most .52, or about .008 standard error of the mean.
   Allow ±.05 for a finite sample of the curved, correlated surface.
   Require SD above .10 at 35 cm with fine pixels to reject a constant gain.
+
+## Stream sand and rock orchids
+
+* At 64 [sand](../../../stdlib/materials/stream_sand.wgsl) sites, shift
+  the water table to give 400, 25 and −310 mm clearance. Expect dry pores
+  at 400 mm, saturation underwater and an exposed coat only on the middle
+  band. Check all components and both normals. Widening pixels from 0.2
+  to 80 mm should lower dry RMS slope by at least 25% while retaining
+  roughness to within a 0.015 downward tolerance.
+* For 32 individual faceted grains, integrate one square pixel and then
+  its four quadrants independently. Their mean should recover the whole
+  pixel's coverage, pigment and both slope moments to within 0.00002.
+* Draw the 320 mm [orchid](../../../stdlib/botany/stream_orchid.wgsl)
+  at 0 and 2 seconds. Expect 2,304 nondegenerate triangles per pose.
+  Check vertex normals, charts, organ counts and all 17 scape rings plus
+  both end rings of six flower and bud stalks. Their seams should close
+  and their centres should meet the drawn attachment points within 2 µm.
+  The lower lip projects 2.4% of the bloom radius, or 0.725–1.072 mm.
+* Root Z = −1.16 m puts the primary gust near opposite extrema. The
+  secondary gust has amplitude 0.37, bounding tip motion between
+  `0.032 × 320 × (1.26 − 0.74)` and 20.48 mm. Expect 5–21 mm with
+  stationary leaf bases. With a full-chart footprint the filtered veins
+  should converge to their triangle-profile areas across all five tissues.
 
 ## Plunging water
 

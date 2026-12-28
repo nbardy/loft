@@ -5,8 +5,8 @@ import sys
 from pathlib import Path
 
 data = list(struct.iter_unpack("<8f", Path(sys.argv[1]).read_bytes()))
-if len(data) != 73920:
-    sys.exit(f"expected 73920 rows, got {len(data)}")
+if len(data) != 75584:
+    sys.exit(f"expected 75584 rows, got {len(data)}")
 bad = [i for i, row in enumerate(data) if not all(map(math.isfinite, row))]
 if bad:
     sys.exit(f"{len(bad)} nonfinite rows, first at {bad[0]}")
@@ -74,6 +74,23 @@ def percentile(values, q):
     return ordered[round(q * (len(ordered) - 1))]
 
 
+def mean(values):
+    values = list(values)
+    return math.fsum(values) / len(values)
+
+
+def fresnel(cosine, eta):
+    # Independent angle form of the unpolarized dielectric equations.
+    if cosine == 1:
+        return ((eta-1)/(eta+1))**2
+    a = math.acos(cosine)
+    transmitted = eta * math.sin(a)
+    if transmitted >= 1:
+        return 1.
+    b = math.asin(transmitted)
+    return .5*((math.sin(a-b)/math.sin(a+b))**2 + (math.tan(a-b)/math.tan(a+b))**2)
+
+
 def zero_direction(row):
     normal = unit((-row[1], 1., -row[2]))
     sun = (-.64, .60, .48)
@@ -83,6 +100,13 @@ def zero_direction(row):
 
 
 waves = data[42424:42936]
+optics = data[73920:73984]
+check("zero-footprint wave error", max(math.dist(r[:3], w[:3])
+      for r, w in zip(optics, waves[256::4])), 2e-6)
+check("one-metre wave residual", max(math.hypot(*r[4:7]) for r in optics), 0.)
+for label, eta, j in (("air to water", 1/1.333, 3), ("water to air", 1.333, 7)):
+    check(label+" Fresnel error", max(abs(r[j]-fresnel(i/63, eta))
+          for i, r in enumerate(optics)), 4e-6)
 for label, rows in (("straight", waves[:256]), ("curved", waves[256:])):
     errors = [math.dist(r[1:3], r[4:6]) for r in rows]
     check(f"{label} wave slope max error", max(errors), .00025)
@@ -105,11 +129,11 @@ for block in range(6):
     start = 256+block*4096
     rows = focus[start:start+4096]
     gains = [r[7] for r in rows]
-    mean = math.fsum(gains)/len(gains)
-    rms = math.sqrt(math.fsum((x-mean)**2 for x in gains)/len(gains))
+    gain_mean = mean(gains)
+    rms = math.sqrt(math.fsum((x-gain_mean)**2 for x in gains)/len(gains))
     print(f"Focus at {depth:g} m depth, {(3, 19)[block//3]} mm pixels, SD {rms:.5f}")
     check("plane intersection error m", max(abs(r[5]-depth) for r in rows), 2e-6)
-    check("mean gain", mean, 1.05, .95)
+    check("mean gain", gain_mean, 1.05, .95)
     if block==1:
         check("resolved gain SD", rms, .60, .10)
 
@@ -128,7 +152,7 @@ check("speed error m/s", max(math.dist(r[1:3], (speed, impact)) for r in axis), 
 check("centreline error m", max(math.dist(r[4:7],
       (-.91, 2.56-initial*t-4.905*t*t, -11.50+speed*t)) for r, t in zip(axis, ages)), 3e-6)
 
-rays = data[67776:]
+rays = data[67776:73920]
 check("negative extinction samples", sum(r[4]<0 for r in rays), 0)
 for block, pixel in enumerate((3, 19)):
     losses = []
@@ -149,6 +173,78 @@ for block, pixel in enumerate((3, 19)):
     check("body loss p90-p10", percentile(losses, .9)-percentile(losses, .1), 1., .25)
     jitter = [abs(math.exp(-r[5])-math.exp(-r[6])) for r in rays[3072*block:3072*(block+1)]]
     print(f"  Shifted 64-step loss difference p95 = {percentile(jitter, .95):.5g}")
+
+
+print("Stream sand")
+sand = data[73984:74752:2]
+normals = data[73985:74752:2]
+check("sand components outside [0,1]", sum(not 0 <= v <= 1 for r in sand for v in r), 0.)
+check("sand and film unit error", max(abs(math.hypot(*r[j:j+3])-1)
+      for r in normals for j in (0, 4)), 2e-6)
+check("sand and film facing", min(min(r[1], r[5]) for r in normals), 1.000002, .01)
+for start in (0, 192):
+    dry, exposed, submerged = (sand[start+k:start+k+64] for k in (0, 64, 128))
+    check("dry saturation", max(r[4] for r in dry), 0.)
+    check("submerged saturation", min(r[4] for r in submerged), 1., 1.)
+    check("dry or submerged coat", max(r[5] for r in dry+submerged), 0.)
+    check("exposed coat mean", mean(r[5] for r in exposed), .89, .30)
+    check("exposed/dry mean green", mean(r[1] for r in exposed)/mean(r[1] for r in dry), .82, .12)
+slopes = [mean((r[0]**2+r[2]**2)/r[1]**2 for r in normals[i:i+64]) for i in (0, 192)]
+check("resolved dry mean square slope", slopes[0], 1., .003)
+check("80 mm / 0.2 mm RMS slope", math.sqrt(slopes[1]/max(1e-12, slopes[0])), .75)
+check("dry roughness change", mean(r[3] for r in sand[192:256])-mean(r[3] for r in sand[:64]), .20, -.015)
+crystals = data[74752:74912]
+check("largest crystal coverage", max(r[3] for r in crystals[4::5]), 1., .15)
+check("crystal quadrant error", max(abs(r[j]-mean(t[j] for t in crystals[5*i:5*i+4]))
+      for i, r in enumerate(crystals[4::5]) for j in range(8)), 2e-5)
+
+poses = []
+for start in (74912, 75168):
+    print(f"Orchid at {(start-74912)/128:g} s")
+    blocks = data[start:start+192]
+    check("invalid orchid vertices", sum(r[0] for r in blocks), 0.)
+    check("orchid normal error", max(r[1] for r in blocks), 2e-6)
+    check("minimum triangle area m²", min(r[2] for r in blocks), .001, 1e-12)
+    counts = [sum(r[k] for r in blocks) for k in (4, 5, 6, 7, 3)]
+    check("organ vertex count error", math.dist(counts, (1152, 1080, 2880, 864, 576)), 0.)
+    joints = data[start+192:start+256]
+    poses.append(joints)
+    rings = [r for r in joints if r[3] == 1]
+    check("stalk rings", len(rings), 29, 29)
+    check("ring seam error", max(max(r[4], r[5], abs(1-r[7])) for r in rings), 2e-6)
+    check("scape radius error m", max(abs(r[6]-.0078*.32*(1-.574*k/16))
+          for k, r in enumerate(joints[:17])), 1e-6)
+    attachments = []
+    for k, stations in enumerate(((5,6), (8,9), (11,12), (14,), (15,), (16,))):
+        j = 17+9*k if k<4 else 53+3*(k-4)
+        attachments.append(min(math.dist(joints[j][:3], joints[s][:3]) for s in stations))
+        attachments.extend(math.dist(joints[j+1][:3], r[:3])
+                           for r in joints[j+2:j+(8 if k<4 else 3)])
+    check("stalk and flower attachment m", max(attachments), 2e-6)
+    check("lip offsets outside 0.70–1.10 mm", sum(not .0007 <= math.dist(joints[j+1][:3], joints[j+8][:3])
+          <= .0011 for j in range(17, 53, 9)), 0.)
+    check("leaf base to scape m", max(math.dist(r[:3], joints[0][:3]) for r in joints[59:]), .0095)
+check("fixed root drift m", max(math.dist(poses[0][i][:3], poses[1][i][:3])
+      for i in (0,59,60,61,62,63)), 2e-6)
+check("wind tip shift mm", 1000*math.dist(poses[0][16][:3], poses[1][16][:3]), 21., 5.)
+
+
+def fade(x):
+    t = max(0., min(1., x))
+    return t*t*(3-2*t)
+
+
+pigment = data[75424:75584]
+check("orchid pigment outside [0,1]", sum(not 0 <= v <= 1 for r in pigment for v in r), 0.)
+check("orchid reflectance plus transmission", max(r[j]+r[j+4] for r in pigment for j in range(3)), 1.)
+fork = fade(.25/.51)
+expected = []
+for j in range(80):
+    rim = fade((abs((j%16+.5)/8-1)-.758)/.242)
+    expected.append((.044+.38*.956*.138, (.86-.32*fork)*.174+.41*fork*.125,
+                     .34*.371*(1-rim), .317, .179)[j//16])
+check("coarse vein coverage error", max(abs(r[7]-v) for r, v in zip(pigment[80:], expected)), 2e-6)
+check("peak vein change", max(abs(a[7]-b[7]) for a, b in zip(pigment[:80], pigment[80:])), 1., .2)
 
 
 for seed, offset in ((17, 41528), (17+184*641, 41976)):

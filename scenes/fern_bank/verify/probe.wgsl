@@ -2,6 +2,9 @@
 //@import "../../../stdlib/domains/rock_bridge.wgsl"
 //@import "../../../stdlib/noise/bcc_field.wgsl"
 //@import "../../../stdlib/materials/karst.wgsl"
+//@import "../../../stdlib/materials/stream_sand.wgsl"
+//@import "../../../stdlib/botany/understory.wgsl"
+//@import "../../../stdlib/botany/stream_orchid.wgsl"
 //@import "../../../stdlib/lighting/ravine_canopy.wgsl"
 //@import "../../../stdlib/lighting/directional_irradiance.wgsl"
 //@import "../../../stdlib/lighting/ripple_focus.wgsl"
@@ -212,10 +215,127 @@ fn fall_ray(i:u32)->Pair {
     return Pair(dz*vec4f(tau,moment),vec4f(low,2.*dz*split,peak));
 }
 
+fn optics_probe(i:u32)->Pair {
+    let q = wave_site(4u*i);
+    let c = f32(i)/63.;
+    let point = ripple_footprint(q.xy,mat2x2f(0.,0.,0.,0.),q.z);
+    let broad = ripple_footprint(q.xy,mat2x2f(1.,0.,0.,1.),q.z);
+    return Pair(vec4f(point,dielectric_fresnel(c,1./1.333)),vec4f(broad,dielectric_fresnel(c,1.333)));
+}
+
+// Two consecutive rows retain every channel from one sediment evaluation.
+fn sand_probe(id:u32, i:u32) {
+    let q = km_random(vec4u((i%64u)*37u)+vec4u(61u,239u,191u,631u));
+    let line = array<f32,3>(.4,.025,-.31)[(i/64u)%3u];
+    let s = stream_sand(vec3f(q.x*3.,0.,q.y*3.),us_up,line,select(.0002,.08,i>=192u),17u);
+    OutRows[id] = Pair(vec4f(s.albedo,s.rough),vec4f(s.wet,s.coat,s.cavity,s.film_rough));
+    OutRows[id+1u] = Pair(vec4f(s.normal,0.),vec4f(s.film_normal,0.));
+}
+
+// Split the pixel into four equal squares, leaving the crystal fixed.
+fn crystal_probe(i:u32)->Pair {
+    let seed = 17u+31u*(i/5u);
+    let q = km_random(seed+vec4u(11,23,113,149));
+    let tile = i%5u;
+    let scale = select(2.,1.,tile==4u);
+    let origin = vec2f(f32(tile&1u),f32((tile>>1u)&1u));
+    let a = ss_crystal(scale*(.5+.61*q.xy)-origin,scale*(.37+.25*q.z),
+                       us_up,seed,3.*q.w,.5+.5*q.yzw);
+    return Pair(a.ink,a.moments);
+}
+
+fn orchid(i:u32, t:f32)->UnderstoryVertex {
+    return stream_orchid_vertex(i,17u,vec3f(0.,0.,-1.16),vec3f(.36,.8,.48),.32,t);
+}
+
+// Check all 12 triangles in each block, including the six-sector pole fans.
+fn orchid_mesh(block:u32, t:f32)->Pair {
+    var stats = vec4f(0.,0.,1.,0.);
+    var counts = vec4f(0.);
+    var a:vec3f;
+    var b:vec3f;
+    for (var j=0u; j<36u; j++) {
+        let v = orchid(36u*block+j,t);
+        let bits = max(bitcast<vec3u>(abs(v.p)),bitcast<vec3u>(abs(v.n)));
+        let kind = v.kind;
+        let fields = vec4f(v.uv,v.tone,v.age);
+        let ok = all(fields>=vec4f(0.)) && all(fields<=vec4f(1.))
+                 && (kind==1. || (kind>=12. && kind<=16. && floor(kind)==kind));
+        stats.x += f32(!ok || any(bits>=vec3u(0x7f800000u)));
+        stats.y = max(stats.y,abs(length(v.n)-1.));
+        if j%3u==0u { a=v.p; }
+        else if j%3u==1u { b=v.p; }
+        else { stats.z=min(stats.z,.5*length(cross(b-a,v.p-a))); }
+        stats.w += f32(kind==15.);
+        counts += vec4f(vec4f(kind)==vec4f(1.,12.,13.,14.));
+    }
+    return Pair(stats,counts);
+}
+
+// Recover attachments from drawn positions. The first 17 rows measure
+// the scape, then four flower stalks, two bud stalks and five leaf bases.
+fn orchid_joint(i:u32, t:f32)->Pair {
+    var base = 1224u+30u*min(15u,i);
+    var cols = 5u;
+    var end = i==16u;
+    if i>=59u {
+        cols = 0u;
+        base = 144u+216u*(i-59u)+12u;
+    } else if i>=53u {
+        let k = (i-53u)%3u;
+        cols = select(3u,0u,k==2u);
+        end = k==1u;
+        base = 6408u+252u*((i-53u)/3u)+array<u32,3>(0u,54u,72u)[k];
+    } else if i>=17u {
+        let k = (i-17u)%9u;
+        cols = select(4u,0u,k>=2u);
+        end = k==1u;
+        let offsets = array<u32,9>(0u,72u,108u,252u,396u,540u,684u,1032u,834u);
+        base = 1704u+1176u*((i-17u)/9u)+offsets[k];
+    }
+    var sum = vec3f(0.);
+    var first:UnderstoryVertex;
+    for (var j=0u; j<=cols; j++) {
+        let wrap = j==cols;
+        let corner_id = select(select(0u,1u,wrap),select(5u,2u,wrap),end);
+        let index = base+select(0u,6u*min(j,max(cols,1u)-1u)+corner_id,cols>0u);
+        let v = orchid(index,t);
+        if cols==0u { return Pair(vec4f(v.p,v.kind),vec4f(v.n,v.age)); }
+        if j==0u { first=v; }
+        if wrap {
+            let centre = sum/f32(cols);
+            return Pair(vec4f(centre,v.kind),vec4f(distance(first.p,v.p),distance(first.n,v.n),
+                        distance(centre,v.p),v.uv.x-first.uv.x));
+        }
+        sum += v.p;
+    }
+    return Pair(vec4f(0.),vec4f(0.));
+}
+
+fn orchid_pigment(i:u32)->Pair {
+    let uv = vec2f((f32(i%16u)+.5)/16.,.5);
+    let m = stream_orchid_leaf(uv,12u+(i/16u)%5u,.60,.44,vec2f(select(.001,1.,i>=80u)),i%2u==1u);
+    return Pair(vec4f(m.albedo,m.rough),vec4f(m.transmission,m.vein));
+}
+
 @compute @workgroup_size(64)
 fn measure(@builtin(global_invocation_id) gid:vec3u) {
     let id = gid.x;
     if id>=arrayLength(&OutRows) { return; }
+    if id>=75424u { OutRows[id] = orchid_pigment(id-75424u); return; }
+    if id>=74912u {
+        let j = (id-74912u)%256u;
+        let t = select(0.,2.,id>=75168u);
+        if j<192u { OutRows[id] = orchid_mesh(j,t); }
+        else { OutRows[id] = orchid_joint(j-192u,t); }
+        return;
+    }
+    if id>=74752u { OutRows[id] = crystal_probe(id-74752u); return; }
+    if id>=73984u {
+        if id%2u==0u { sand_probe(id,(id-73984u)/2u); }
+        return;
+    }
+    if id>=73920u { OutRows[id] = optics_probe(id-73920u); return; }
     if id>=67776u { OutRows[id] = fall_ray(id-67776u); return; }
     if id>=67768u { OutRows[id] = fall_axis(id-67768u); return; }
     if id>=42936u { OutRows[id] = focus_probe(id-42936u); return; }
