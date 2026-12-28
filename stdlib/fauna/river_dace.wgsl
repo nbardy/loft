@@ -8,7 +8,11 @@ const rd_tau = 6.28318530718;
 struct DaceVertex {
     p: vec3f, n: vec3f, uv: vec2f, kind: f32, age: f32, tone: f32,
 }
-struct DaceSurface { albedo: vec3f, transmission: vec3f, rough: f32 }
+// slope is the dimensionless height gradient along the positive U,V
+// tangents, after accounting for the unequal physical lengths of the axes.
+struct DaceSurface {
+    albedo: vec3f, transmission: vec3f, rough: f32, slope: vec2f,
+}
 
 fn rd_random(seed: u32) -> f32 {
     var x = seed*747796405u+2891336453u;
@@ -73,10 +77,10 @@ fn rd_emit(f: rd_Fish, p: vec3f, n: vec3f, uv: vec2f, kind: f32) -> DaceVertex {
 // Each section stores arc length, half width, half depth and midline Y.
 fn rd_section(i: u32) -> vec4f {
     return array<vec4f,20>(
-        vec4f(.000,.000,.000,.009), vec4f(.011,.019,.016,.009),
-        vec4f(.029,.030,.027,.009), vec4f(.054,.038,.041,.008),
+        vec4f(.000,.000,.000,.009), vec4f(.009,.019,.016,.008),
+        vec4f(.028,.031,.028,.007), vec4f(.054,.038,.041,.008),
         vec4f(.086,.044,.055,.008), vec4f(.121,.048,.068,.006),
-        vec4f(.161,.052,.077,.003), vec4f(.191,.056,.082,.002),
+        vec4f(.161,.052,.077,.003), vec4f(.191,.058,.083,.002),
         vec4f(.214,.054,.085,.001), vec4f(.262,.057,.091,-.002),
         vec4f(.328,.059,.092,-.001), vec4f(.395,.058,.089,.001),
         vec4f(.466,.052,.082,.004), vec4f(.537,.043,.069,.005),
@@ -86,6 +90,10 @@ fn rd_section(i: u32) -> vec4f {
     )[i];
 }
 
+fn rd_sweep(s: f32) -> f32 {
+    return .023*smoothstep(.121,.191,s)*(1.-smoothstep(.191,.309,s));
+}
+
 fn rd_body(f: rd_Fish, i: u32) -> DaceVertex {
     var ring: u32;
     var v: f32;
@@ -93,29 +101,40 @@ fn rd_body(f: rd_Fish, i: u32) -> DaceVertex {
         let rear = i>=1680u;
         let j = i%48u;
         let u = f32(j/3u);
-        if j%3u==select(0u,2u,rear) {
-            let p = rd_section(select(0u,19u,rear));
-            let n = vec3f(0,0,select(-1.,1.,rear));
-            return rd_emit(f,vec3f(0,p.w,p.x),n,vec2f(p.x,(u+.5)/16.),23.);
-        }
-        ring = select(1u,18u,rear);
-        v = (u+f32(j%3u==1u))/16.;
+        let pole = j%3u==select(0u,2u,rear);
+        ring = select(1u-u32(pole),18u+u32(pole),rear);
+        v = (u+select(f32(j%3u==1u),.5,pole))/16.;
     } else {
         let grid = rd_grid(i-48u,16u,17u);
         ring = 1u+u32(round(17.*grid.y));
         v = grid.x;
     }
+    // Both cap fans use the same deformed section and emission path as
+    // the strips. Only the normal needs a limit at a zero-radius pole.
     let q = rd_section(ring);
-    let delta = rd_section(ring+1u)-rd_section(ring-1u);
+    let fore = rd_section(max(1u,ring)-1u);
+    let aft = rd_section(min(19u,ring+1u));
+    let delta = aft-fore;
     let slope = delta.yzw/delta.x;
     let angle = rd_tau*fract(v);
     let x = sin(angle);
     let y = cos(angle);
-    let side = x*(1.+.11*y);
-    let p = vec3f(q.y*side,q.w+q.z*y,q.x);
-    let ds = vec3f(slope.x*side,slope.z+slope.y*y,1.);
-    let da = vec3f(q.y*(y+.11*(y*y-x*x)),-q.z*x,0.);
-    return rd_emit(f,p,cross(ds,da),vec2f(q.x,v),23.);
+    // Pinch the two lips together. The rear of the gill cover sweeps
+    // forward toward both the belly and the dorsal ridge. Encode the
+    // displacement in U so the painted operculum follows the same curve.
+    let lip = .103*(1.-smoothstep(.009,.063,q.x))*exp(-16.*y*y);
+    let side = x*(1.+.11*y-lip);
+    let arch = rd_sweep(q.x);
+    let bend = (rd_sweep(aft.x)-rd_sweep(fore.x))/delta.x;
+    let edge = y-.126;
+    let s = q.x-arch*edge*edge;
+    let p = vec3f(q.y*side,q.w+q.z*y,s);
+    let ds = vec3f(slope.x*side,slope.z+slope.y*y,1.-bend*edge*edge);
+    let dx = y*(1.+.11*y-lip)-x*x*(.11+32.*y*lip);
+    let da = vec3f(q.y*dx,-q.z*x,2.*arch*x*edge);
+    let axis = vec3f(0,0,select(-1.,1.,ring==19u));
+    let normal = select(cross(ds,da),axis,ring==0u || ring==19u);
+    return rd_emit(f,p,normal,vec2f(s,v),23.);
 }
 
 // Twelve sectors and three rings per eye. Interpolate the head profile
@@ -148,10 +167,13 @@ fn rd_eye(f: rd_Fish, i: u32) -> DaceVertex {
     let half_span = sqrt(max(.001,1.-h*h));
     let w = (1.+.11*h)*half_span;
     let dw = .11*half_span-(1.+.11*h)*h/half_span;
-    let x = w*skin.x+.0107-.0142*r*r;
+    // A shallow cornea seated inside a steeper limbus leaves a full
+    // annulus of visible iris before the outer ring enters the head.
+    let x = w*skin.x+.0107-r*r*(.0108+.0018*r*r);
     let dy = dw*skin.x/skin.y;
     let ds = w*slope.x-dy*(slope.z+h*slope.y);
-    let n = vec3f(hand,.0284*q.y/radius-dy,.0284*q.x/radius-ds);
+    let rise = (.0216+.0072*r*r)/radius;
+    let n = vec3f(hand,rise*q.y-dy,rise*q.x-ds);
     return rd_emit(f,vec3f(x*hand,y,s),n,vec2f(.5)+.5*q,25.);
 }
 
@@ -187,9 +209,14 @@ fn rd_membrane(f: rd_Fish, fan: rd_Fan, uv: vec2f) -> DaceVertex {
     let t = uv.y;
     let root = fan.base+u*fan.seam;
     let rim = fan.tip+u*fan.edge+4.*u*(1.-u)*fan.curve;
-    let p = mix(root,rim,t)+4.*t*(1.-t)*fan.billow;
-    let du = mix(fan.seam,fan.edge+4.*(1.-2.*u)*fan.curve,t);
-    let dt = rim-root+4.*(1.-2.*t)*fan.billow;
+    // Unequal distal rays scallop the edge without moving any root.
+    let a = 16.83*u+5.17*f.tone;
+    let notch = .027*sin(a)+.012*cos(2.219*a);
+    let reach = t+t*t*notch;
+    let shift = 16.83*t*t*(.027*cos(a)-.026628*sin(2.219*a));
+    let p = mix(root,rim,reach)+4.*t*(1.-t)*fan.billow;
+    let du = mix(fan.seam,fan.edge+4.*(1.-2.*u)*fan.curve,reach)+shift*(rim-root);
+    let dt = (1.+2.*t*notch)*(rim-root)+4.*(1.-2.*t)*fan.billow;
     return rd_emit(f,p,cross(dt,du),uv,24.);
 }
 
@@ -256,71 +283,212 @@ fn rd_band(phase: f32, radius: f32, footprint: f32) -> f32 {
     return saturate((integral.y-integral.x)/w);
 }
 
+// Footprint-filtered isolated mark. Match the variance of a box to the
+// Gaussian and preserve integrated colour when the line is unresolved.
+fn rd_mark(d: f32, width: f32, fp: f32) -> f32 {
+    let v = width*width+fp*fp/6.;
+    return width*inverseSqrt(v)*exp(-d*d/v);
+}
+
+fn rd_key(cell: vec2f, tone: f32) -> u32 {
+    let j = bitcast<vec2u>(vec2i(cell));
+    return j.x*292907u+j.y*205019u+u32(65535.*tone);
+}
+
+// Randomly sized pigment cells. A large footprint sees their mean
+// density. Keep the coarse and fine populations independent.
+fn rd_dots(q: vec2f, footprint: vec2f, tone: f32) -> f32 {
+    let fw = max(footprint.x,footprint.y);
+    if fw>=1. { return 0.; }
+    let k = rd_key(floor(q),tone);
+    let offset = vec2f(.226)+.548*vec2f(rd_random(k),rd_random(k+1u));
+    let r = .066+.121*rd_random(k+2u);
+    let delta = fract(q)-offset;
+    let v = vec2f(r*r)+footprint*footprint/6.;
+    let area = r*r*inverseSqrt(v.x*v.y);
+    let blot = area*exp(-dot(delta/v,delta));
+    return (blot-.054)*(1.-smoothstep(.29,1.,fw));
+}
+
+struct rd_Scales { shade: f32, tilt: vec2f, pore: f32, rough: f32 }
+
+// Each cycloid scale covers the next along the body. The covering disk
+// in one row is the first centre whose rear arc reaches the point. Row
+// centres are staggered half a pitch, so only the neighbouring row's
+// disk half a pitch farther forward can cover that candidate.
+fn rd_scales(uv: vec2f, du: vec2f, age: f32, tone: f32) -> rd_Scales {
+    let pitch = vec2f(44.+5.*age,24.);
+    let fw = du*pitch;
+    let fp = max(fw.x,fw.y);
+    let presence = smoothstep(.177,.231,uv.x)*(1.-smoothstep(.688,.806,uv.x))
+                   *(1.-smoothstep(.24,.89,fp));
+    if presence<=0. { return rd_Scales(1.,vec2f(0.),0.,0.); }
+    let a = rd_tau*uv.y;
+    let warp = vec2f(.214*sin(2.*a+.79)+.073*cos(5.*a+13.4*uv.x),
+                     .394*sin(6.49*uv.x+.26)*sin(a)+.063*sin(23.78*uv.x+3.*a));
+    let p = pitch*uv+warp;
+    let row = floor(p.y+.5);
+    let y = p.y-row;
+    let other = y-select(-1.,1.,y>=0.);
+    let reach = sqrt(1.-y*y/(.741*.741));
+    let x = reach-fract(reach-p.x+.5*row);
+    let scale = vec2f(1.,1./.741);
+    let neighbour = scale*vec2f(x+.5,other);
+    let covered = dot(neighbour,neighbour)<1.;
+    let q = select(vec2f(x,y),vec2f(x+.5,other),covered);
+    let ring = q*scale;
+    let r = length(ring);
+    let dr = ring*scale/max(.047,r);
+    let prev = min(length((q+vec2f(1,0))*scale),
+                   length(vec2f(q.x+.5,(1.-abs(q.y))/.741)))-1.;
+    // The leading edge in shadow and the raised, trailing silver lip
+    // are on different disks. At each overlap their normals differ.
+    let width = dot(abs(dr),fw);
+    let lip = rd_mark(r-.929,.052,width);
+    let seam = rd_mark(prev,.076,1.14*fp);
+    let k = rd_key(round(2.*(p-q)),tone);
+    let tilt = vec2f(rd_random(k),rd_random(k+1u))-vec2f(.5);
+    let growth = rd_band(r*6.31+.252*tilt.x,.141,6.31*width)-.141;
+    let mottling = .15*tilt.x+.13*growth;
+    let shade = 1.+presence*(mottling+.203*lip-.272*seam);
+    let slope = (.024-.096*lip)*dr+vec2f(.018,-.063*q.y)+.074*tilt;
+    let pore = rd_mark(q.x-.66,.079,fw.x)*rd_mark(q.y,.097,fw.y);
+    return rd_Scales(shade,presence*slope,pore*presence,presence*(.073*seam-.059*lip));
+}
+
+// A paired gill cover, orbital rim, nostril and short mouth crease.
+// Distances on the head are in fractions of body length. U increases
+// toward the tail and V runs around the circumference from the dorsal seam.
+fn rd_head(uv: vec2f, du: vec2f, h: f32, dots: f32, skin: DaceSurface) -> DaceSurface {
+    let s = uv.x;
+    let down = sin(rd_tau*uv.y);
+    let half_depth = min(.083,.014+.458*s);
+    let y = .009-.012*s-.13*s*s+half_depth*h;
+    let width = rd_tau*du.y;
+    let pixel = du.x+half_depth*width;
+    let flank = 1.-smoothstep(.65,.97,abs(h));
+    let g = s-.193+.023*(h-.126)*(h-.126);
+    let gfp = du.x+.046*abs(h-.126)*width;
+    let cover = flank*rd_mark(g,.0026,gfp);
+    let rim = flank*rd_mark(g+.0058,.0029,gfp);
+    let flap = s-.146+.061*(h-.091)*(h-.091);
+    let crease = rd_mark(flap,.0018,du.x+.122*abs(h-.091)*width)*
+                 smoothstep(-.864,-.42,h)*(1.-smoothstep(.123,.54,h));
+    let blush = rd_mark(g+.024,.037,gfp)*rd_mark(h+.133,.512,width);
+    let cheek = mix(skin.albedo,vec3f(.438,.321,.236),.36*blush);
+    let metal = mix(cheek,vec3f(.371,.484,.421),.484*rim+.19*crease);
+    let gill = mix(metal,vec3f(.073,.029,.017),.71*cover);
+    let orbit = length(vec2f(s-.094,y-.024))-.023;
+    let lid = rd_mark(orbit-.0023,.00165,pixel);
+    let socket = rd_mark(orbit,.00241,pixel);
+    let snout = length(vec2f(s-.043,1.69*(y-.021)));
+    let nostril = rd_mark(snout,.0031,pixel);
+    let nare = rd_mark(snout-.004,.001,pixel);
+    let edge = y-.008+.133*s-.0019*sin(54.*s);
+    let lips = 1.-smoothstep(.051,.079,s);
+    let crease_y = rd_mark(edge,.00114,pixel)*lips;
+    let jaw = rd_mark(edge+.00227,.00143,pixel)*lips;
+    let light = 1.+.38*lid+.334*nare+.468*jaw;
+    let detail = gill*light*(1.-.617*socket)*(1.-.836*nostril)*(1.-.811*crease_y);
+    let speckle = mix(detail,vec3f(.021,.034,.019),.182*max(0.,dots));
+    let pigment = mix(speckle,skin.albedo,smoothstep(.19,.23,s));
+    let slope = vec2f(.066*cover-.078*rim-.054*crease,down*(.078*crease_y-.069*jaw));
+    return DaceSurface(pigment,vec3f(0.),skin.rough+.097*cover-.044*rim,skin.slope+slope);
+}
+
 fn rd_flank(uv: vec2f, age: f32, tone: f32, du: vec2f, ndv: f32) -> DaceSurface {
     let s = uv.x;
     let v = uv.y;
-    let h = cos(rd_tau*v);
+    // All longitudes meet at the snout. Carry the jaw across the fan
+    // without a star of alternating dorsal and ventral pigment there.
+    let h = cos(rd_tau*v)*saturate(s/.009);
     let across = rd_tau*du.y;
     let broad = 1.-smoothstep(.57,1.,abs(h));
     let grazing = 1.-saturate(ndv);
     let angle = 2.49*grazing+2.34*tone+1.73*h;
-    // A muted green-to-blue shift in the reflecting layer of the scales.
-    let silver = mix(vec3f(.156,.237,.191),vec3f(.259,.307,.215),tone);
+    let large = vec2f(111.,54.);
+    let small = vec2f(318.,143.);
+    let cells = rd_dots(uv*large,du*large,tone);
+    let dust = rd_dots(uv*small,du*small,age);
+    let dots = .57*cells+.43*dust;
+    let scatter = rd_band(11.3*s+.259*h+tone,.314,11.3*du.x+.259*across)-.314;
+    let wash = rd_band(5.78*s-.569*h+age,.462,5.78*du.x+.569*across)-.462;
+    // Countershading extends onto the upper flank. Olive melanophores
+    // mask the silver layer on the back and thin toward the belly.
+    let silver = mix(vec3f(.187,.258,.224),vec3f(.331,.374,.311),tone);
     let shift = vec3f(.032*cos(angle),.026*sin(angle),-.036*cos(angle));
-    let back = mix(vec3f(.026,.054,.039),vec3f(.081,.114,.043),tone);
-    let bars = rd_band(8.6*s+.216*h+tone,.36,8.6*du.x+.216*across);
-    let dorsal = back*(.947+.195*bars);
-    let flank = silver+shift+grazing*vec3f(.014,.036,.058);
-    let body = mix(flank,dorsal,smoothstep(.107,.849,h));
-    let belly = mix(body,vec3f(.329,.358,.278),1.-smoothstep(-.874,-.076,h));
+    let sheen = shift+grazing*vec3f(.014,.036,.058);
+    let dorsal = mix(vec3f(.013,.028,.014),vec3f(.052,.081,.024),tone);
+    let coat = smoothstep(.132,.714,h+.081*wash+.082*scatter+.153*dots);
+    let back = dorsal*(1.+.356*wash-.193*scatter);
+    let body = mix(silver,back,coat);
+    let below = 1.-smoothstep(-.896,-.069,h);
+    let belly = mix(body,vec3f(.386,.429,.358),below);
 
-    // The curved lateral line runs back to a dark caudal blotch. A
-    // pale stripe sits just above it. Their contrast fades under minification.
+    let plates = rd_scales(uv,du,age,tone);
+    let mottled = belly*(1.-(.746-.404*below)*dots);
     let line = h+.067+.137*sin(6.76*s-.93);
     let width = across+.93*du.x;
-    let side = broad*smoothstep(.123,.256,s);
+    let side = broad*smoothstep(.144,.265,s);
     let band = side*rd_band(.307*line,.057,.307*width);
     let stripe = side*rd_band(.307*(line-.186),.023,.307*width);
     let blotch = broad*rd_band(s-.763,.041,du.x)*rd_band(.3*line,.124,.3*width);
-    let dark = mix(belly,vec3f(.014,.024,.021),max(.865*band,.89*blotch));
-    let flash = mix(dark,vec3f(.427,.368,.151),.754*stripe);
-
-    let count = 46.+5.*age;
-    let arc = count*s+.241*cos(12.*rd_tau*v);
-    let fp = count*du.x+18.2*du.y;
-    let rim = rd_band(arc,.145,fp)-rd_band(arc+.189,.145,fp);
-    let overlap = smoothstep(.182,.243,s)*(1.-smoothstep(.709,.811,s));
-    let scales = flash*(1.+.204*overlap*rim);
-    let gill = rd_band(s-.193+.028*h*h-.009*h,.008,du.x+.066*across)*broad;
-    let mouth = rd_band(.298*(h+.331*s),.021,.298*(across+.331*du.x))
-                *(1.-smoothstep(.039,.081,s));
-    let pigment = scales*(1.-.54*gill)*(1.-.692*mouth);
-    let rough = .244+.104*(1.-broad)+.063*age+.059*smoothstep(.183,.981,fp);
-    return DaceSurface(pigment,vec3f(0.),rough);
+    let dark = mix(mottled,vec3f(.014,.024,.021),max(.69*band,.891*blotch));
+    let flash = mix(dark,vec3f(.464,.393,.178),.654*stripe);
+    // A reflecting platelet sits above the pigment. Its colour changes
+    // with viewing angle even when the underlying cell is dark.
+    let foil = (1.-coat)*(1.-below)*(.893-.63*band-.31*stripe)*(1.-.86*blotch);
+    let pigment = (flash*plates.shade+foil*sheen)*(1.-.69*plates.pore*band);
+    let fp = 49.*du.x+23.*du.y;
+    let rough = .251+.129*coat+.058*age+.077*smoothstep(.164,.919,fp);
+    let skin = DaceSurface(pigment,vec3f(0.),rough+plates.rough,plates.tilt);
+    if s<.23 { return rd_head(uv,du,h,dots,skin); }
+    return skin;
 }
 
 fn rd_fin_skin(uv: vec2f, age: f32, tone: f32, du: vec2f) -> DaceSurface {
     let t = uv.y;
-    let ray = rd_band(12.*uv.x+.116*t,.203,12.*du.x+.116*du.y);
-    let rim = smoothstep(.859,1.,t);
-    let base = mix(vec3f(.055,.076,.038),vec3f(.158,.081,.027),tone);
-    let membrane = base*(.719+.262*t+.474*ray)*(1.-.46*rim);
+    let phase = 12.*uv.x+.116*t;
+    let span = 12.*du.x+.116*du.y;
+    let split = smoothstep(.543,.933,t);
+    let a = rd_band(phase-.173*split,.203,span+.68*du.y);
+    let b = rd_band(phase+.173*split,.203,span+.68*du.y);
+    let ray = .5*(a+b);
+    let joint = rd_band(18.*t+.276*uv.x,.198,18.*du.y+.276*du.x);
+    let spots = rd_dots(uv*vec2f(54.,41.),du*vec2f(54.,41.),tone);
+    let rim = rd_mark(t-.964,.019,du.y);
+    let tip = smoothstep(.887,1.,t);
+    let base = mix(vec3f(.049,.064,.034),vec3f(.164,.088,.026),tone);
+    let tissue = base*(.649+.266*t)*(1.-.59*spots);
+    let bone = mix(vec3f(.189,.181,.094),vec3f(.301,.189,.057),tone);
+    let web = mix(tissue,bone,ray*(.833-.344*joint));
+    let membrane = mix(web,vec3f(.331,.278,.147),.294*rim)*(1.-.481*tip);
     let transmitted = vec3f(.217,.181,.083)*(.62+.376*t)*(1.-.529*ray);
-    return DaceSurface(membrane,transmitted,.333+.071*age+.056*ray);
+    let roll = sin(rd_tau*phase)*cos(rd_tau*.173*split);
+    let slope = vec2f(-.094*roll,.049*rim)*(1.-smoothstep(.14,.73,span));
+    return DaceSurface(membrane,transmitted,.363+.071*age-.079*ray,slope);
 }
 
 fn rd_iris(uv: vec2f, tone: f32, du: vec2f) -> DaceSurface {
     let q = 2.*uv-vec2f(1.);
     let r = length(q);
     let w = max(.009,length(du));
-    let pupil = 1.-smoothstep(.521-w,.521+w,r);
-    let rim = smoothstep(.783-w,.783+w,r);
+    let pupil = 1.-smoothstep(.493-w,.493+w,r);
+    let rim = smoothstep(.796-w,.796+w,r);
     let gold = mix(vec3f(.269,.169,.041),vec3f(.459,.318,.107),tone);
-    let iris = mix(gold,vec3f(.028,.036,.021),.88*rim);
+    let theta = atan2(q.y,select(q.x,.00001,r<.00001))/rd_tau;
+    let cycles = 42.*w/max(1.,rd_tau*r);
+    let fibre = rd_band(21.*theta+.263*r,.219,cycles);
+    let fleck = rd_band(13.*theta+.73*tone,.336,.619*cycles);
+    let inner = 1.-smoothstep(.638,.736,r);
+    let rays = gold*(1.+inner*(.592*fibre-.364*fleck));
+    let border = rd_mark(r-.559,.024,2.*w);
+    let ring = mix(rays,vec3f(.638,.481,.193),.627*border);
+    let iris = mix(ring,vec3f(.019,.028,.017),.959*rim);
     let pigment = mix(iris,vec3f(.003,.006,.006),pupil);
-    let mean = .327*gold+vec3f(.008,.011,.008);
+    let mean = .381*gold+vec3f(.008,.011,.008);
     let body = mix(pigment,mean,smoothstep(.33,1.08,w));
-    return DaceSurface(body,vec3f(0.),.157+.087*rim);
+    return DaceSurface(body,vec3f(0.),.151+.109*rim,vec2f(0.));
 }
 
 // Pass the UV footprint before material branching and abs(dot(n,view))
