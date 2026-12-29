@@ -11,6 +11,7 @@
 // the shading frame along with the chart slopes before sm_prepare.
 const SM_PEGIM = 1.6;
 const SM_INES_CLIP_K = 4.6;
+const SM_INES_LIP_CLIP_K = 2.35;
 const SM_GRENK = vec3f(1.07, 0.985, 0.92);
 
 struct SM_Chart {
@@ -80,25 +81,139 @@ struct SM_Breakup {
     gradient: vec3f,
     variance_trace: f32,
     log_mel_blood: vec2f,
-    spec_mul: f32,
+    spec_mul: f32, // local film coverage multiplier, including resolved grooves
 }
 
-// kbPortre cluster bands survive the close-up pore fade. BCC gives an
-// analytic gradient without chart seams. The softer pigment channel also
-// modulates oil, so a light moves across marks fixed to the material.
-fn sm_kb_portre(rest_mm: vec3f, dx_mm: vec3f, dy_mm: vec3f, seed: u32) -> SM_Breakup {
+// Largest singular value of the two mm/pixel columns. Use this width for
+// glints too. Even two short columns can describe a long, sheared pixel.
+fn sm_fp_major(dp: mat2x3f) -> f32 {
+    let a = dot(dp[0],dp[0]);
+    let b = dot(dp[0],dp[1]);
+    let c = dot(dp[1],dp[1]);
+    return sqrt(0.5*(a+c) + length(vec2f(0.5*(a-c),b)));
+}
+
+fn sm_quintic(t: f32) -> f32 {
+    let x = saturate(t);
+    return saturate(x*x*x*(10.0 + x*(6.0*x-15.0)));
+}
+
+// Approximate a major-axis pixel box by a Gaussian of variance w²/12.
+// Taper the remaining tail to zero with two continuous derivatives.
+fn sm_band_keep(fp_major: f32, sigma_mm: f32, cutoff_mm: f32) -> f32 {
+    let s2 = sigma_mm*sigma_mm;
+    let r = s2/(s2 + fp_major*fp_major/12.0);
+    return r*sqrt(r)*sm_quintic((cutoff_mm-fp_major)/(0.75*cutoff_mm));
+}
+
+// Soft 3D Voronoi. The strongest site changes across a planar bisector.
+// Taking -Laplacian(log S)/42 gives positive interiors and recessed shared
+// edges. Its volume mean vanishes by the divergence theorem, for any seed.
+// q^7 has enough vanishing derivatives for both height and slope to be C2
+// even where a site enters the stencil. All positions here are rest mm.
+fn sm_epidermis(rest_mm: vec3f, fp_major: f32, pore_gain: f32, seed: u32) -> SM_Breakup {
+    let pitch = 0.40;
+    let diameter = 0.18;
+    let lattice_mm = pitch * (2.0/sqrt(3.0)); // BCC nearest neighbours
+    let support = 0.86*lattice_mm;
+    let radius = 0.5*diameter*sqrt(13.0/3.0); // includes the lifted rim
+    // Pits fade out at 0.189 mm/px, before the cell stencil retires at
+    // 0.260 mm/px. Use the unfiltered depths for both bands' slope power.
+    let k = vec2f(sm_band_keep(fp_major,0.15*pitch,0.65*pitch),
+                  sm_band_keep(fp_major,0.25*diameter,1.05*diameter));
+    let depth = max(0.0,pore_gain)*vec2f(0.010,0.032);
+    // Tangent power before PEGIM. Model cell relief by its pitch with RMS
+    // height depth.x. For the pits, integrate |grad P|² over the ball and
+    // keep 2/3 for the tangent plane. Expect one pit per lattice cube.
+    let cell_slope = 2.0*OP_PI*depth.x/pitch;
+    // Integral of x^4 (5-13x²)² (1-x²)^6 on [0,1] = (1024/255255)*(320/57).
+    let pit_integral = (8.0*OP_PI/3.0)*(100.0/9.0)*(1024.0/255255.0)*(320.0/57.0);
+    let power = vec2f((2.0/3.0)*cell_slope*cell_slope,
+                      pit_integral*radius*depth.y*depth.y/(lattice_mm*lattice_mm*lattice_mm));
+    var detail: SM_Breakup;
+    detail.variance_trace = dot(1.0-k*k,power);
+    detail.spec_mul = 1.0;
+    if k.x == 0.0 || pore_gain <= 0.0 { return detail; }
+
+    // Rotate the lattice off the anatomical axes, then rotate slopes back.
+    let axes = mat3x3f(vec3f(1,4,8),vec3f(8,-4,1),vec3f(4,7,-4))*(1.0/9.0);
+    let p = (axes*rest_mm)/lattice_mm;
+    var mass = 0.045; // bounds log curvature in the widest interstices
+    var q6_sum = 0.0;
+    var lap = 0.0;
+    var d_lap = vec3f(0);
+    var moment = vec3f(0);
+    var diagonal = vec3f(0);
+    var off_diag = vec3f(0);
+    var pit = vec4f(0);
+    // Support + maximum jitter = one lattice step. Eight corners per
+    // sublattice suffice, including near negative integer coordinates.
+    for (var layer = 0u; layer < 2u; layer++) {
+        let pos = p - 0.5*f32(layer);
+        let base = bitcast<vec3u>(vec3i(floor(pos)));
+        let f = fract(pos);
+        for (var i = 0u; i < 8u; i++) {
+            let corner = (vec3u(i) >> vec3u(0,1,2)) & vec3u(1);
+            let id = (base+corner)*vec3u(0x8da6b343u,0xd8163841u,0xcb1ab31fu);
+            let h = hash_u(id.x ^ id.y ^ id.z ^ (seed + layer*0x9e3779b9u));
+            let bytes = vec3f((vec3u(h) >> vec3u(0,8,16)) & vec3u(255));
+            let delta = (f-vec3f(corner)-0.28*(bytes/255.0-0.5))*lattice_mm;
+            let d = delta/support;
+            let q = max(0.0,1.0-dot(d,d));
+            let q4 = (q*q)*(q*q);
+            let q5 = q4*q;
+            let q6 = q5*q;
+            mass += q6*q;
+            q6_sum += q6;
+            moment += q6*d;
+            let v = q5*d;
+            diagonal += v*d;
+            off_diag += v*d.yzx; // xy, yz, zx of the symmetric second moment
+            // lap = -Laplacian(S)/42 in support units.
+            lap += 5.0*q6 - 4.0*q5;
+            d_lap += (40.0*q4 - 60.0*q5)*d;
+
+            // A spherical section stays circular on any tangent plane.
+            // P = (13t/3 - 1)(1-t)^4 integrates to zero in 3D. Its sign
+            // changes at 0.09 mm and even the slope is C2 at the rim.
+            if k.y > 0.0 {
+                let u = delta/radius;
+                let t = dot(u,u);
+                let w = max(0.0,1.0-t);
+                let occupied = f32(h >> 31u);
+                pit += occupied*w*w*w*vec4f((10.0/3.0)*(5.0-13.0*t)*u,w*((13.0/3.0)*t-1.0));
+            }
+        }
+    }
+    // grad S = -14 moment. Differentiate the normalization as well as
+    // the kernel so slope remains continuous at multi-way junctions.
+    let mean = moment/mass;
+    let correction = (14.0/3.0)*dot(mean,mean);
+    let cell = lap/mass + correction;
+    let second = diagonal*mean + off_diag*mean.yzx + off_diag.zxy*mean.zxy;
+    let jac_mean = (q6_sum*mean - 12.0*second)/mass;
+    let grad = d_lap/mass + 14.0*(cell+correction)*mean + (28.0/3.0)*jac_mean;
+    let relief = k*depth;
+    detail.height_mm = dot(relief,vec2f(cell,pit.w));
+    detail.gradient = transpose(axes)*(grad*(relief.x/support) + pit.xyz*(relief.y/radius));
+    // At full resolution +4.3 / -13.7 microns give roughly 1.36 / 0.25
+    // film coverage. Keep this contrast out of pigment and cavity AO.
+    detail.spec_mul = sm_groove_occlusion(1.0 + 14.0*detail.height_mm,1.0);
+    return detail;
+}
+
+// Pass the regional pore gain here before adding the broader kbPortre
+// clusters. They remain visible when the individual pits are unresolved.
+fn sm_skin_detail(rest_mm: vec3f, fp_major: f32, pore_gain: f32, seed: u32) -> SM_Breakup {
     let pitch = vec3f(0.34, 0.78, 1.95);
     let height = 0.30 * vec3f(0.115, 0.210, 0.260);
-    let mel = 0.60 * vec3f(0.12, 0.10, 0.28);
-    let sp = (dot(dx_mm,dx_mm) + dot(dy_mm,dy_mm))/24.0;
-    let fp = sqrt(12.0*sp);
-    let band = 1.0 - smoothstep(vec3f(0.48,0.98,1.85), vec3f(0.92,1.90,3.50), vec3f(fp));
-    let ratio = pitch*pitch / (pitch*pitch + sp);
-    let amplitude = band * ratio * sqrt(ratio);
-    var result: SM_Breakup;
+    // Strengthen signed melanin/Hb patches at portrait scale. Keep the
+    // 0.34 mm band quiet so individual pits read through reflected light.
+    let mottle_gain = vec3f(0.072, 0.075, 0.210);
+    var result = sm_epidermis(rest_mm,fp_major,pore_gain,seed);
     var sheen = 0.0;
     for (var i = 0u; i < 3u; i++) {
-        let k = amplitude[i];
+        let k = sm_band_keep(fp_major,0.37*pitch[i],1.6*pitch[i]);
         let slope = height[i]/pitch[i];
         // Two tangent axes of 0.5*bcc_noise. Its per-axis derivative
         // variance is 0.25 * 0.49992088 * (frequency*gain)^2 * 65535/65536.
@@ -108,18 +223,29 @@ fn sm_kb_portre(rest_mm: vec3f, dx_mm: vec3f, dy_mm: vec3f, seed: u32) -> SM_Bre
             let key = hash_u(seed + 301u + i);
             let p = rest_mm/pitch[i];
             let field = 0.5 * bcc_noise(p, key);
-            let offset = vec3f((vec3u(key) >> vec3u(0,8,16)) & vec3u(255u));
-            let pigment = grain3(p + offset) - 0.5;
+            // Nobody's signed melanin/Hb patches below the 2.6 mm bake
+            // band. Keep the split in log concentrations, before KM.
+            let mottle = sm_blotches(p,key+401u);
             result.height_mm += k * height[i] * field.x;
             result.gradient += k * slope * field.yzw;
-            result.log_mel_blood.x += k * mel[i] * pigment;
-            if i == 2u { result.log_mel_blood.y = k * 0.90 * 0.28 * field.x; }
-            if i == 1u { sheen += k * 1.6 * (field.x + 0.6*pigment); }
-            if i == 0u { sheen += k * 2.0 * pigment; }
+            result.log_mel_blood += k * mottle_gain[i] * mottle;
+            if i == 2u {
+                result.log_mel_blood.y += k * 0.90 * 0.28 * field.x;
+                // Raised clusters still break up the film when a pixel
+                // spans several pits. The signed height gives about 8%
+                // RMS coverage variation before the regional oil mask.
+                sheen += k * 0.95 * field.x;
+            }
+            if i == 1u { sheen += k * 1.6 * (field.x + 0.6*mottle.x); }
+            if i == 0u { sheen += k * 2.0 * field.x; }
         }
     }
-    result.spec_mul = clamp(1.0 + 0.42*sheen, 0.25, 2.75);
+    result.spec_mul *= clamp(1.0 + 0.42*sheen, 0.25, 2.75);
     return result;
+}
+
+fn sm_kb_portre(rest_mm: vec3f, dx_mm: vec3f, dy_mm: vec3f, seed: u32) -> SM_Breakup {
+    return sm_skin_detail(rest_mm,sm_fp_major(mat2x3f(dx_mm,dy_mm)),1.0,seed);
 }
 
 struct SM_Surface {
@@ -149,15 +275,14 @@ fn sm_sample_surface(pigment: texture_2d<f32>, slope: texture_2d<f32>, moments: 
     let keep = 1.0-smoothstep(1.0,3.0,unresolved);
     let relief = sm_chart_relief(chart,keep*mean.xy,second.xyz);
     let rest_dp = transpose(rest_to_world)*dp;
-    var detail = sm_kb_portre(rest_mm,rest_dp[0],rest_dp[1],seed);
+    let fp_major = sm_fp_major(rest_dp);
+    var detail = sm_skin_detail(rest_mm,fp_major,1.0,seed);
     // Auricle grain replaces stretched chart pores. Both its height and
     // its pigment follow the same rest-space feature through head turns.
     let mask = saturate(ear);
     if mask > 0.0 {
-        let sp = (dot(rest_dp[0],rest_dp[0])+dot(rest_dp[1],rest_dp[1]))/24.0;
         let pitch = 0.54;
-        let ratio = pitch*pitch/(pitch*pitch+sp);
-        let k = ratio*sqrt(ratio);
+        let k = sm_band_keep(fp_major,0.37*pitch,1.6*pitch);
         let grain = 0.5*bcc_noise(rest_mm/pitch,seed+401u);
         let height = 0.042*mask;
         detail.height_mm += height*k*grain.x;
@@ -189,15 +314,63 @@ fn sm_film_groove(albedo: texture_2d<f32>, lin: sampler, uv: vec2f,
     return mix(sm_groove_occlusion(fine,broad),furrows,saturate(lip));
 }
 
+fn sm_melanin_darkness(melanin: f32, oblique_gain: f32) -> f32 {
+    return saturate(max(oblique_gain,smoothstep(0.06,0.22,melanin)));
+}
+
+// Direct GGX widths for an unresolved patch. Oil has already set the
+// narrow population's area in sm_prepare_film. Limit its effect on width.
+fn sm_skin_alpha(zone: vec2f, oil: f32, dark_mask: f32) -> vec2f {
+    let sebum = smoothstep(0.1,0.9,saturate(oil));
+    let floor_n = mix(0.22,0.26,saturate(dark_mask));
+    let narrow = max(floor_n,zone.x*(1.0-0.12*sebum));
+    return vec2f(narrow,min(0.70,max(zone.y,narrow+0.16)));
+}
+
+// Supply detail.spec_mul * groove here, and just the atlas groove to
+// sm_prepare_film. Both widths track the same film coverage as the DFG
+// debit. Mix in wet lip widths afterwards, outside the dry skin floors.
+fn sm_skin_alpha_spatial(zone: vec2f, oil: f32, dark_mask: f32, groove: f32) -> vec2f {
+    let base = sm_skin_alpha(zone,oil,dark_mask);
+    let sebum = smoothstep(0.1,0.9,saturate(oil));
+    let dark = saturate(dark_mask);
+    let shift = (1.0-groove)*mix(0.18,0.24,dark);
+    let plateau = mix(0.22,0.18,max(sebum,dark));
+    let narrow = clamp(base.x+shift,plateau,max(0.44,base.x));
+    // Rough cheeks can start at 0.60. Let the sheath keep widening as
+    // oil coverage falls, even after the narrow lobe reaches its limit.
+    let broad = min(0.70,max(narrow+0.16,base.y+shift));
+    return vec2f(narrow,broad);
+}
+
+fn sm_tzone_f0_mul(tzone_f0: f32, tzone_mask: f32, dark_mask: f32) -> f32 {
+    let cap = mix(1.15,1.02,saturate(dark_mask));
+    return mix(1.0,clamp(tzone_f0,0.0,cap),saturate(tzone_mask));
+}
+
+// Bound the hue guide before restoring unit luminance. Even very dark
+// or nonhuman pigments retain a mostly dielectric highlight.
+fn sm_grazing_spec_rolloff(n: vec3f, view: vec3f, rho: vec3f, dark_mask: f32) -> vec3f {
+    let d = saturate(dark_mask);
+    let x = 1.0-saturate(dot(n,view));
+    let g = x*x*x;
+    let lw = vec3f(0.2126,0.7152,0.0722);
+    let raw = clamp(rho/max(dot(rho,lw),1e-4),vec3f(0.55),vec3f(1.45));
+    let chroma = raw/dot(raw,lw);
+    let atten = 1.0 - (0.12+0.42*d)*g;
+    return atten*mix(vec3f(1),chroma,(0.06+0.34*g)*d+0.04*g);
+}
+
 // Returns the SH increment to add once. At oblique angles a high-melanin
 // surface responds in its own hue, including for a signed SH residual.
-// Apply to lit diffuse after albedo. An irradiance caller passes white
-// here so the subsequent Burley split doesn't charge pigment twice.
+// For irradiance pass white or a weak unit-luminance guide. Burley applies
+// pigment at exit. Keep the ramp through grazing and the initial slope at 0.98.
 fn sm_ines_sidelight_sh(diffuse: vec3f, sh: vec3f, view_head_x: f32, dark_mask: f32) -> vec3f {
-    let x = abs(view_head_x);
-    let oblique = smoothstep(0.32,0.52,x) * (1.0-smoothstep(0.84,0.96,x)) * saturate(dark_mask);
-    let lum = dot(sh, vec3f(0.299,0.587,0.114));
-    return mix(sh, diffuse * (0.72*tanh(lum*2.4)), oblique);
+    let oblique = smoothstep(0.45,0.85,abs(view_head_x))*saturate(dark_mask);
+    let lw = vec3f(0.299,0.587,0.114);
+    let guide = diffuse/max(1.0,dot(diffuse,lw));
+    let lum = dot(sh,lw);
+    return mix(sh, guide * (0.40*tanh(lum*2.45)), oblique);
 }
 
 // Optional display rolloff for the integrated lipid/lip highlight only.
@@ -260,15 +433,21 @@ fn sm_prepare_film(n_deep: vec3f, view: vec3f, relief: vec4f, portrait: SM_Break
     // These are direct GGX widths. A regional min/max here erased both
     // the oily nose and the roughest cheek presets before filtering.
     let alpha = clamp(alpha_xy, vec2f(0.08,0.28), vec2f(0.45,0.70));
-    // Tokuyoshi–Kaplanyan. OpenPBR halves the trace internally. Only the
-    // missing fine band follows the normal gain, never the mesh curvature.
-    let curvature = min(0.18, 0.5*(dot(dn,dn)+dot(dm,dm)));
+    // dn and dm span full pixels. Integrate each linear normal ramp
+    // over [-1/2,1/2] before OpenPBR halves the covariance trace.
+    // Treating the endpoint differences as RMS made curved skin waxy.
+    let curvature = min(0.36, (dot(dn,dn)+dot(dm,dm))/12.0);
     let missing = max(0.0,relief.w) + portrait.variance_trace;
-    let trace = 2.0*curvature + gain*gain*missing;
+    let trace = curvature + gain*gain*missing;
     let sebum = saturate(oil);
     let f0 = 0.028 * f0_mul * (0.8 + 0.4*sebum);
     let pay = mix(0.34 + 0.30*sebum, 0.8, 0.5*smoothstep(0.1,0.9,sebum));
-    let share = saturate(pay * portrait.spec_mul * groove);
+    // Keep the calibrated valley response. On a raised bank, distribute
+    // extra oil over the remaining dry area with a unit-slope shoulder.
+    // A hard clamp to one erased the broad lobe across whole clusters.
+    let film = max(0.0,portrait.spec_mul*groove);
+    let extra = pay*max(0.0,film-1.0);
+    let share = pay*min(1.0,film) + (1.0-pay)*extra/(1.0-pay+extra);
     let sharp = sm_lobe(narrow, view, alpha.x, trace.x, f0, lut);
     let wide = sm_lobe(broad, view, alpha.y, trace.y, f0, lut);
     // One dielectric population split by area. Debit exactly the same two
@@ -401,7 +580,7 @@ fn sm_blotches(p: vec3f, seed: u32) -> vec2f {
         let q = saturate(1.0-dot(d,d)/(0.72*0.72));
         let strength = (f32(h >> 26u)-31.5)/31.5;
         let pigment = select(vec2f(0,1),vec2f(1,0.2),((h >> 24u) & 3u) == 0u);
-        delta += pigment * (strength*q*q*(3.0-2.0*q));
+        delta += pigment * (strength*sm_quintic(q));
     }
     return delta;
 }
@@ -418,19 +597,20 @@ fn sm_kizarik(rest_mm: vec3f, age_w: vec4f, seed: u32) -> vec2f {
     let threshold = saturate(0.5 + 0.85*bcc_noise(rest_mm/6.0,seed+91u).x);
     let t = floor(phase) + smoothstep(0.0,0.45,fract(phase)-0.55*threshold);
     let w = max(vec4f(0),1.0-abs(vec4f(t)-keys));
+    // Keep the 17.5 mm complexion landmarks on the same sites for life.
+    // Reuse the mature seed so the reference complexion stays unchanged.
+    var low = vec2f(0.12,0.18)*bcc_noise(rest_mm/17.5,hash_u(seed+2u)+1u).x;
     var high = vec2f(0);
-    var low = vec2f(0);
     for (var i = 0u; i < 4u; i++) {
         if age_w[i] <= 0.0 { continue; }
         let key = hash_u(seed+i);
-        low += age_w[i]*(0.21*sm_blotches(p/10.0,key)
-                       + vec2f(0.12,0.18)*bcc_noise(rest_mm/17.5,key+1u).x);
+        low += age_w[i]*0.21*sm_blotches(p/10.0,key);
         if w[i] > 0.0 {
             high += w[i]*(0.23*sm_blotches(p/5.0,key+2u)
                         + 0.18*sm_blotches(p/2.6,key+3u));
         }
     }
-    // Independent key fields lose half their variance at a 50/50 switch.
+    // Only the independent sub-8 mm patches need equal-power blending.
     return low + high*inverseSqrt(max(dot(w,w),1e-6));
 }
 
@@ -476,13 +656,13 @@ fn sm_wet_albedo(base: vec3f, wet: SM_Wetness) -> vec3f {
 // Differentiate the domain warp too, so bumps stay attached during motion.
 fn sm_film_yumru(rest_mm: vec3f, dx_mm: vec3f, dy_mm: vec3f,
                  rest_to_world: mat3x3f, seed: u32) -> vec4f {
-    let sp = (dot(dx_mm,dx_mm)+dot(dy_mm,dy_mm))/24.0;
+    let fp_major = sm_fp_major(mat2x3f(dx_mm,dy_mm));
     let warp = bcc_noise(rest_mm/2.4,seed+41u);
     let axis = vec3f(0.34,-0.28,0.19);
     let p = rest_mm + axis*warp.x;
     let pitch = vec2f(1.25,0.62);
-    let ratio = pitch*pitch/(pitch*pitch + sp);
-    let k = ratio*sqrt(ratio);
+    let k = vec2f(sm_band_keep(fp_major,0.37*pitch.x,1.6*pitch.x),
+                  sm_band_keep(fp_major,0.37*pitch.y,1.6*pitch.y));
     let slope = 0.42*vec2f(0.8,0.6);
     var grad = vec3f(0);
     for (var i = 0u; i < 2u; i++) {
@@ -499,7 +679,8 @@ fn sm_siyirma(view: vec3f, to_key: vec3f) -> f32 {
 
 // Replace the narrow population and recompute its directional debit.
 // bump is the sm_film_yumru result. Supply pre-gain pore variance,
-// squared mesh normal change per pixel and (lip mask, upper lip fraction).
+// mean squared mesh normal change over the two pixel axes and
+// (lip mask, upper lip fraction).
 fn sm_wet_skin(dry: SM_Skin, wet: SM_Wetness, bump: vec4f, view: vec3f, to_key: vec3f,
                pore_var: f32, mesh_var: f32, film_width: f32, lip_upper: vec2f,
                groove: f32, lut: texture_2d<f32>) -> SM_Skin {
@@ -519,12 +700,14 @@ fn sm_wet_skin(dry: SM_Skin, wet: SM_Wetness, bump: vec4f, view: vec3f, to_key: 
     let amount = max(film,lip);
     if amount > 0.0 {
         let width = clamp(film_width,0.15,0.26);
-        let oil_a2 = width*width + clamp(0.38*mesh_var,0.0,0.09);
-        let lip_a2 = 0.011 + 0.014*saturate(lip_upper.y) + clamp(0.53*mesh_var,0.0,0.066);
+        // Same box variance as the dry lobe. Add it once to the wet
+        // population before mixing with the already filtered dry one.
+        let oil_a2 = width*width;
+        let lip_a2 = 0.011 + 0.014*saturate(lip_upper.y);
         let trace = fine*fine*max(0.0,pore_var) + sweat*sweat*bump.w;
+        let wet_a2 = mix(oil_a2,lip_a2,lip) + clamp(mesh_var/12.0,0.0,0.18) + 0.5*trace;
         let dry_n = transpose(dry.narrow.to_local)[2];
-        let a2 = mix(dry.narrow.alpha*dry.narrow.alpha,
-                     mix(oil_a2,lip_a2,lip)+0.5*trace,amount);
+        let a2 = mix(dry.narrow.alpha*dry.narrow.alpha,wet_a2,amount);
         skin.narrow = sm_lobe(normalize(mix(dry_n,coat,amount)),view,sqrt(a2),0.0,dry.f0,lut);
     }
     // Preserve the green-channel furrows even on a fully wet lip.
@@ -559,6 +742,7 @@ fn sm_film_finish(diffuse: vec3f, broad: vec3f, coat: vec3f, lip: f32,
     let y = max(0.0,dot(diffuse,luma));
     let s = max(0.0,dot(broad,luma))*saturate(cavity_ao);
     let veil = saturate(gren)*smoothstep(0.15,0.65,s/(s+y+1e-5));
-    let clipped = sm_ines_rational_clip(max(coat,vec3f(0)),mix(SM_INES_CLIP_K,2.35,saturate(lip)));
+    let clip_k = mix(SM_INES_CLIP_K,SM_INES_LIP_CLIP_K,saturate(lip));
+    let clipped = sm_ines_rational_clip(max(coat,vec3f(0)),clip_k);
     return mix(diffuse,y*SM_GRENK,veil) + broad + clipped;
 }

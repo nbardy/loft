@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 //@import "common_abi.wgsl"
-//@import "../../stdlib/character/continuum_shape_macro.wgsl"
 //@import "../../stdlib/character/living_huy.wgsl"
 
 @group(1) @binding(0) var<storage, read> HeadGeom: array<vec4f>;
@@ -42,37 +41,44 @@ fn hh2_rig_cs(@builtin(global_invocation_id) id: vec3u) {
     // Gate the entire displacement, including the mean, on both CPU and GPU.
     if has_tusks { p += t*shpm_tusk_drape_delta(MacroAgeExprBuf[k+2u].xyz,1u); }
     let lid = delta.w;
-    if lid > 0.0 { p = hh2_contact(p,lid); }
-
-    var crease = 0.0;
-    let skin = mask.w*(1.0-max(max(mask.x,mask.y),max(mask.z,lid)));
-    if skin > 0.0 {
-        let bias = array<vec3f,5>(vec3f(.2,.25,.05),vec3f(.55,.55,.25),
-            vec3f(.65,-.4,-.6),vec3f(.8,1,1),vec3f(.4,-.65,-.7))[s];
-        let a = SHPM_Archetype(vec3f(0,1.14,3.94),vec3f(0),bias.x,bias.y,bias.z,
-            array<f32,5>(-.20,.05,-.40,.15,-.58)[s],select(0.0,1.0,s==2u),select(0.0,1.0,has_tusks));
-        let angry = select(0.0,t,has_tusks);
-        let muscle = SHPM_Expression(t-angry,.32*t,.12*t,angry,.85*angry,.27*t);
-        // The archive contains the fitted neutral. Keep the orbital rim,
-        // mucosa, and drape fixed while adding a fraction of the signed
-        // plane residual. Never reapply the jaw or pinna transform.
-        let folds = shpm_eval_kivrim_strain(pos.xyz,a,hh2_age(),muscle);
-        let live = shpm_macro_with_folds(pos.xyz,normal_ao.xyz,a,hh2_age(),muscle,folds);
+    let fitted = p;
+    let eye = hh2_eye_center(pos.x>0.);
+    let orbital = distance(pos.xyz,eye);
+    let a = HH2_SHAPES[s];
+    let skin = smoothstep(.2,.95,mask.w);
+    // The lid pin constrains positions only. Carry exterior skin through
+    // the tarsal shelf and feather fractional lip and ear weights for shading.
+    var fold_weight = skin*(1.-saturate(mask.x+mask.y+mask.z));
+    // HeadGeom already contains the neutral skull, jaw and pinna. Only
+    // the independent wide residual belongs on these triangles. Even a
+    // fractional CC lid weight pins the entire vertex to the fitted sweep.
+    if skin>0. && orbital>22. && lid==0. && all(mask.xyz==vec3f(0)) {
         let n0 = normalize(normal_ao.xyz);
-        let fg = folds.fold_mm.yzw;
-        let fold_dn = n0*dot(n0,fg)-fg;
-        let orbital = distance(pos.xyz,hh2_eye_center(pos.x>0.));
-        let bone = .16*smoothstep(.2,1.,skin)*smoothstep(8.,24.,orbital);
-        // The bony guard must not erase crow's feet or double-count their height.
-        let fold = smoothstep(.15,.85,skin)*(1.-smoothstep(0.,.05,lid));
-        let gain = mix(.68,.88,smoothstep(45.,74.,hh2_age()));
-        p += bone*(live.delta_mm-n0*folds.fold_mm.x)
-           + .45*fold*smoothstep(12.,17.,orbital)*n0*folds.fold_mm.x;
-        n = normalize(n+bone*(live.anatomy.d_normal-fold_dn)+gain*fold*fold_dn);
-        crease = saturate(skin*live.anatomy.crease_sharpness);
+        // shpm_planes includes the registered lip seal and orbital ramp
+        // in its gradient. A second fade would break the complementary split.
+        let meso = shpm_eval_mesoscale(pos.xyz,n0,a,hh2_age(),hh2_muscle(t,a));
+        p += skin*meso.disp_mm*n0;
+        n = normalize(n+skin*meso.d_normal);
+        p = shpm_globe_guard_mm(p,eye,HH2_GLOBE_MM,HH2_CAP_Z_MM,HH2_CORNEA_MM,SHPM_GLOBE_CLEAR_MM);
+    }
+    // Last position operation. The optical curves use these same two
+    // swept endpoints, with the smaller HUY clearance on the lid itself.
+    if lid>0. { p = hh2_contact(p,lid); }
+    if hh2_audit()==5u {
+        // The triangle probe does not consume the skin mask. Expose errors
+        // after all rig operations, including on occluded lid vertices.
+        let q = p-eye;
+        let r2 = dot(q.xy,q.xy);
+        let front = max(sqrt(max(0.,HH2_GLOBE_MM*HH2_GLOBE_MM-r2)),
+            HH2_CAP_Z_MM+sqrt(max(0.,HH2_CORNEA_MM*HH2_CORNEA_MM-r2)));
+        let clear = r2>=42. || q.z-front>=.14;
+        let locked = lid==0. || (clear && distance(p,fitted)<=.25);
+        fold_weight = select(1.,0.,locked && dot(n,normal_ao.xyz)>0.);
     }
     PosedOut[dst] = vec4f(p,normal_ao.w);
     PosedOut[dst+1u] = vec4f(n,pos.w);
-    PosedOut[dst+2u] = vec4f(pos.xyz,crease);
-    PosedOut[dst+3u] = vec4f(mask.xyz,end_n.w);
+    PosedOut[dst+2u] = vec4f(pos.xyz,fold_weight);
+    // Only dental tissue consumes the tooth weight. The skin component
+    // carries the metric correction to the pigment edge in this slot.
+    PosedOut[dst+3u] = vec4f(mask.xyz,end_n.w+MacroAgeExprBuf[k+2u].w);
 }

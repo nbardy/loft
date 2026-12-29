@@ -13,10 +13,11 @@ target DG_HairAccum: rgba16f view
 target DG_HairTau: rgba16f view
 
 # Run after rigging and before head shading. cfg is a table of 16 DG_Quad
-# rows from dg_config_rows. The last two arguments are dirty parameter names.
+# rows from dg_config_rows. Additional dirty names may describe rest edits.
 # The skin pass can bind DG_HairRootMap and DG_HairVol and construct its own
 # DG_Cfg by value. This leaves the sixth storage slot for the volume.
-pub schedule dg_groom_bakes(cfg, posed, topo, subject, tier_mode) {
+pub schedule dg_groom_bakes(cfg, posed, topo, subject, tier_mode, ..changes) {
+  table(DG_BakeJobs, row: DG_Quad, capacity: 8)
   table(DG_Mass, row: DG_Word, capacity: 1327104)
   table(DG_StrandMeta, row: DG_Quad, capacity: 125000)
   table(DG_StrandCPs, row: DG_Quad, capacity: 1040000)
@@ -30,41 +31,64 @@ pub schedule dg_groom_bakes(cfg, posed, topo, subject, tier_mode) {
   pass dg_bake_album_lut on load reads [DG_HairNpLut] writes [DG_HairAlbumLut as DG_AlbumOut] {
     dispatch(dg_port::dg_bake_album_lut, v3(4,4,1))
   }
-  pass dg_patch_mass on dirty(subject, tier_mode)
+  # One decision for the whole chain. Each row is a 12-byte dispatch
+  # followed by a spare word. The strand and deposit grids are identical.
+  pass dg_invalidate_bake on dirty(first_frame, subject, tier_mode, changes)
+    reads [FrameUniform] writes [DG_BakeJobs] {
+    dispatch(dg_port::dg_invalidate_bake, 1)
+  }
+  pass dg_prepare_bake
+    reads [FrameUniform, cfg as DG_GroomCfg, DG_StrandMeta, DG_Density] writes [DG_BakeJobs] {
+    dispatch(dg_port::dg_prepare_bake, 1)
+  }
+  pass dg_patch_mass
     reads [FrameUniform, cfg as DG_GroomCfg, posed as DG_HeadPosed, topo as DG_HeadTopo]
     writes [DG_Mass as DG_MassOut] {
-    dispatch(dg_port::dg_patch_mass, 18)
+    dispatch(dg_port::dg_patch_mass, indirect(DG_BakeJobs))
   }
-  pass dg_patch_prefix on dirty(subject, tier_mode)
+  pass dg_patch_blocks
     reads [FrameUniform] writes [DG_Mass as DG_MassOut] {
-    dispatch(dg_port::dg_patch_prefix, 1)
+    dispatch(dg_port::dg_patch_blocks, indirect(DG_BakeJobs, offset: 16u))
   }
-  pass dg_bake_strands on dirty(subject, tier_mode)
+  pass dg_patch_prefix
+    reads [FrameUniform] writes [DG_Mass as DG_MassOut] {
+    dispatch(dg_port::dg_patch_prefix, indirect(DG_BakeJobs, offset: 32u))
+  }
+  pass dg_bake_strands
     reads [FrameUniform, cfg as DG_GroomCfg, posed as DG_HeadPosed, topo as DG_HeadTopo, DG_Mass]
     writes [DG_StrandMeta as DG_MetaOut, DG_StrandCPs as DG_CPsOut] {
-    dispatch(dg_port::dg_bake_strands, 977)
+    dispatch(dg_port::dg_bake_strands, indirect(DG_BakeJobs, offset: 48u))
   }
-  pass dg_bake_vellus on dirty(subject, tier_mode)
+  pass dg_bake_vellus
     reads [FrameUniform, cfg as DG_GroomCfg, posed as DG_HeadPosed, topo as DG_HeadTopo, DG_Mass]
     writes [DG_VellusTris as DG_VellusOut] {
-    dispatch(dg_port::dg_bake_vellus, 256)
+    dispatch(dg_port::dg_bake_vellus, indirect(DG_BakeJobs, offset: 64u))
   }
-  pass dg_clear_density on dirty(subject, tier_mode)
+  pass dg_clear_density
     reads [FrameUniform] writes [DG_Density as DG_DensityOut] {
-    dispatch(dg_port::dg_clear_density, 49664)
+    dispatch(dg_port::dg_clear_density, indirect(DG_BakeJobs, offset: 80u))
   }
-  pass dg_deposit on dirty(subject, tier_mode)
+  pass dg_deposit
     reads [FrameUniform, cfg as DG_GroomCfg, DG_StrandMeta, DG_StrandCPs]
     writes [DG_Density as DG_DensityOut] {
-    dispatch(dg_port::dg_deposit, 977)
+    dispatch(dg_port::dg_deposit, indirect(DG_BakeJobs, offset: 48u))
   }
-  pass dg_bake_root_maps on dirty(subject, tier_mode)
+  pass dg_bake_root_maps
     reads [cfg as DG_GroomCfg, DG_Density] writes [DG_HairRootMap as DG_RootOut] {
-    dispatch(dg_port::dg_bake_root_maps, v3(128,128,1))
+    dispatch(dg_port::dg_bake_root_maps, indirect(DG_BakeJobs, offset: 96u))
   }
-  pass dg_bake_volume on dirty(subject, tier_mode)
+  pass dg_bake_volume
     reads [FrameUniform, DG_Density] writes [DG_HairVol as DG_VolOut] {
-    dispatch(dg_port::dg_bake_volume, v3(24,22,16))
+    dispatch(dg_port::dg_bake_volume, indirect(DG_BakeJobs, offset: 112u))
+  }
+}
+
+# The short Path B stream needs only the counters, without tile flags.
+schedule dg_bin_header(cfg, tiles) {
+  # Separate replay flags and depth bounds. A short stream needs neither.
+  table(DG_BinMeta, row: DG_Word, capacity: 2 * tiles + 16)
+  pass dg_clear_bins reads [FrameUniform, cfg as DG_GroomCfg, DG_Density] writes [DG_BinMeta] {
+    dispatch(dg_port::dg_clear_bins, 1)
   }
 }
 
@@ -91,20 +115,17 @@ schedule dg_live_vellus(cfg, posed, key_z) {
 }
 
 # Call one path after the lighting plates. Both produce linear premultiplied
-# RGBA in DG_HairResolved. tiles counts 8x8 tiles, rounded up to a multiple
-# of 256, minimum 16384. Use 65536 for a 2048 square view.
+# RGBA in DG_HairResolved. Reserve at least ceil(w/8) * ceil(h/8)
+# tiles, minimum 16384 for vellus. Use 65536 for a 2048 square view.
 pub schedule dg_groom_path_a(cfg, posed, key_z, depth_tex, plate, albedo, tiles = 16384) {
   table(DG_ScreenSegs, row: DG_Quad, capacity: 1416000)
-  table(DG_BinMeta, row: DG_Word, capacity: tiles + 16)
   table(DG_TileCounts, row: DG_Word, capacity: tiles)
   table(DG_TileOffsets, row: DG_Word, capacity: tiles + 1)
   table(DG_TileCursors, row: DG_Word, capacity: tiles)
   table(DG_TileSegIds, row: DG_Word, capacity: 6291456)
   table(DG_ReplayState, row: DG_Quad, capacity: tiles * 128)
 
-  pass dg_clear_bins reads [FrameUniform] writes [DG_BinMeta] {
-    dispatch(dg_port::dg_clear_bins, 1)
-  }
+  dg_bin_header(cfg, tiles)
   pass dg_project_strands
     reads [FrameUniform, cfg as DG_GroomCfg, posed as DG_HeadPosed, DG_StrandMeta, DG_StrandCPs,
            key_z as DG_KeyZ, DG_HairNpLut, DG_HairAlbumLut]
@@ -113,7 +134,7 @@ pub schedule dg_groom_path_a(cfg, posed, key_z, depth_tex, plate, albedo, tiles 
   }
   dg_live_vellus(cfg, posed, key_z)
   pass dg_clear_tile_bins reads [FrameUniform, depth_tex as DG_Z] writes [DG_TileCounts, DG_BinMeta] {
-    dispatch(dg_port::dg_clear_tile_bins, tiles / 64)
+    dispatch(dg_port::dg_clear_tile_bins, (tiles + 63) / 64)
   }
   pass dg_bin_count reads [FrameUniform, DG_ScreenSegs, DG_BinMeta as DG_MetaIn] writes [DG_TileCounts] {
     dispatch(dg_port::dg_bin_count, 7375)
@@ -141,18 +162,21 @@ pub schedule dg_groom_path_a(cfg, posed, key_z, depth_tex, plate, albedo, tiles 
   }
 }
 
-schedule dg_ribbons(cfg, posed, depth_tex, verts = 2721600) {
-  table(DG_CoilsBuf, row: DG_Quad, capacity: 570000)
+# Sample volume visibility once per posed control point. The 13 controls
+# and two shading rows still fit the same table. Keep the full 38000 * 72
+# draw across recipe switches, including the fine brow and lash tail.
+schedule dg_ribbons(cfg, posed, depth_tex, verts) {
+  table(DG_CoilsBuf, row: DG_Quad, capacity: 38000 * 15)
   pass dg_pose_coils
-    reads [FrameUniform, cfg as DG_GroomCfg, posed as DG_HeadPosed, DG_StrandMeta, DG_StrandCPs]
+    reads [FrameUniform, cfg as DG_GroomCfg, posed as DG_HeadPosed, DG_StrandMeta, DG_StrandCPs, DG_HairVol]
     writes [DG_CoilsBuf as DG_CoilsOut] {
-    dispatch(dg_port::dg_pose_coils, 594)
+    dispatch(dg_port::dg_pose_coils, (38000 + 63) / 64)
   }
   pass dg_clear_layers writes [DG_HairAccum, DG_HairTau] {
     draw(dg_port::dg_screen_vs, dg_port::dg_clear_layers, vertices: 3, cull: none)
   }
   pass dg_coil_hair
-    reads [FrameUniform, cfg as DG_GroomCfg, DG_CoilsBuf, DG_HairVol, depth_tex as DG_Z]
+    reads [FrameUniform, cfg as DG_GroomCfg, DG_CoilsBuf, depth_tex as DG_Z]
     writes [DG_HairAccum, DG_HairTau] {
     draw(dg_port::dg_coil_vs, dg_port::dg_coil_fs, vertices: verts, cull: none, blend: additive)
   }
@@ -168,25 +192,26 @@ schedule dg_finish_ribbons(destination) {
 
 # Reuse the tiled vellus stream for both recipes. Hidden coil vertices
 # contribute zero to the second layer on straight-hair recipes.
-pub schedule dg_coil_layer(cfg, posed, depth_tex, verts = 2721600) {
+pub schedule dg_coil_layer(cfg, posed, depth_tex, verts = 2736000) {
   dg_ribbons(cfg, posed, depth_tex, verts)
   dg_finish_ribbons(DG_CoilResolved)
 }
 
-pub schedule dg_groom_path_b(cfg, posed, depth_tex) {
-  dg_ribbons(cfg, posed, depth_tex)
+pub schedule dg_groom_path_b(cfg, posed, depth_tex, verts = 2736000) {
+  dg_bin_header(cfg, 0)
+  dg_ribbons(cfg, posed, depth_tex, verts)
   dg_finish_ribbons(DG_HairResolved)
 }
 
-pub schedule dg_groom_path_b_vellus(cfg, posed, key_z, depth_tex, plate, albedo) {
+pub schedule dg_groom_path_b_vellus(cfg, posed, key_z, depth_tex, plate, albedo, verts = 2736000) {
   table(DG_ScreenSegs, row: DG_Quad, capacity: 144000)
-  table(DG_BinMeta, row: DG_Word, capacity: 16)
   table(DG_TileCounts, row: DG_Word, capacity: 16384)
   table(DG_TileOffsets, row: DG_Word, capacity: 16385)
-  dg_ribbons(cfg, posed, depth_tex)
+  dg_bin_header(cfg, 0)
+  dg_ribbons(cfg, posed, depth_tex, verts)
   dg_live_vellus(cfg, posed, key_z)
   pass dg_vellus_wboit
-    reads [FrameUniform, DG_ScreenSegs, DG_BinMeta as DG_MetaIn, depth_tex as DG_Z,
+    reads [FrameUniform, cfg as DG_GroomCfg, DG_ScreenSegs, DG_BinMeta as DG_MetaIn, depth_tex as DG_Z,
            plate as DG_Plate, albedo as DG_AlbedoPlate]
     writes [DG_HairAccum, DG_HairTau] {
     draw(dg_port::dg_vellus_quad_vs, dg_port::dg_vellus_quad_fs, vertices: 288000, cull: none, blend: additive)

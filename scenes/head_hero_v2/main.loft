@@ -11,16 +11,21 @@ use wgsl "pass_rig.wgsl" as pose
 use wgsl "pass_head.wgsl" as head
 use wgsl "pass_finish.wgsl" as post
 
-# Subject ABI v2. Sorted slots 3..12, shared with common_abi.wgsl.
+# Subject ABI v2. Sorted slots 3..15, shared with common_abi.wgsl.
 param age: f = 58 in 8..90
 param angle: f = 0 in 0..3
+# 0 beauty, 1 registered gloss, 2 GGX widths, 3 groom, 4 clay normals, 5 posed triangles
+param audit: f = 0 in 0..5
 param clay: f = 0 in 0..1
 param closeup: f = 0 in 0..4
 param expr: f = 0 in 0..1
+param grain: f = 0.85 in 0..1
 param rig: f = 0 in 0..2
+# Linear HDR blend from photographic to cel. Clay and audit views always bypass it.
 param style: f = 0 in 0..1
 param subject: f = 0 in 0..4
 param tier_mode: f = 1 in 0..1
+param unsharp: f = 0.26 in 0..1
 param yaw_offset: f = 0 in -90..90
 
 struct Quad { v: v4 }
@@ -38,6 +43,7 @@ target RimZ: depth32f 1024x1024
 target Plate: rgba16f view
 target SpecPlate: rgba16f view
 target AlbedoPlate: rgba16f view
+target CelPlate: rgba16f view
 target Z: depth32f view
 
 target UvPos: rgba16f 512x512
@@ -95,6 +101,8 @@ schedule Main {
   pass rim_depth reads [HeadPosed, HeadTopo] writes [RimZ] {
     draw(head::hh2_rim_vs, head::hh2_depth_fs, vertices: if tier_mode < 0.5 { 107508 } else { 425424 }, cull: none)
   }
+  # Keep the cached strand and volume inputs independent of clay. Only
+  # composite hides the groom, so a clay first frame cannot poison the bake.
   pass configure_groom writes [GroomCfg as GroomOut] {
     dispatch(head::hh2_groom_cs, 1)
   }
@@ -107,12 +115,12 @@ schedule Main {
   pass padding on dirty(tier_mode) reads [UvPos as ugi_uv_pos] writes [Padding] {
     draw(gi::hh2_screen, gi::hh2_padding_fs, vertices: 3, cull: none)
   }
-  pass bake_tier2 on dirty(subject, style, age, tier_mode)
+  pass bake_tier2 on dirty(subject, age, tier_mode)
     reads [RestMask, Padding as ugi_padding, SceneOpticalBuf as ugi_optical]
     writes [BasePigment, BaseRelief, BaseMoments] {
     draw(bake::hh2_screen, bake::hh2_atlas_fs, vertices: 3, cull: none)
   }
-  pass mip_tier2 on dirty(subject, style, age, tier_mode)
+  pass mip_tier2 on dirty(subject, age, tier_mode)
     reads [BasePigment, BaseRelief, BaseMoments, Cavity] writes [Tier2Albedo, Tier2Relief, Tier2Moments] {
     draw(bake::hh2_screen, bake::hh2_mips_fs, vertices: 3, cull: none)
   }
@@ -181,17 +189,19 @@ schedule Main {
   # Five explicit buffers plus loft_params. Eight sampled maps.
   pass head_pass reads [FrameUniform, HeadPosed, HeadTopo, SkmLut, SceneOpticalBuf, DG_HairVol, DfgLut,
                         Tier2Albedo, Tier2Relief, Tier2Moments, KeyZ, RimZ, Transport, DG_HairRootMap, Linear]
-    writes [Plate, SpecPlate, AlbedoPlate, Z] {
+    writes [Plate, SpecPlate, AlbedoPlate, CelPlate, Z] {
     draw(head::hh2_head_vs, head::hh2_head_fs, vertices: if tier_mode < 0.5 { 107508 } else { 425424 }, cull: none)
   }
   pass wet_mesh reads [FrameUniform, SceneOpticalBuf, KeyZ, Z as FaceDepth] writes [WetPlate, WetZ] {
     draw(head::hh2_wet_vs, head::hh2_wet_fs, vertices: 133824, cull: none)
   }
   dg_groom_path_a(GroomCfg, HeadPosed, KeyZ, Z, Plate, AlbedoPlate, 16384)
-  # Only the coiled recipe needs 37800 x 12 quads. The hidden triangle
-  # keeps the normal clear and resolve path active after a recipe change.
-  dg_coil_layer(GroomCfg, HeadPosed, Z, if subject < 0.5 { 3 } else if subject < 1.5 { 2721600 } else { 3 })
-  pass composite reads [Plate, SpecPlate, WetPlate, Z, DG_HairResolved as Fibers, DG_CoilResolved as Coils] writes [LitPlate] {
+  # Use the library draw capacity. A second subject switch here can
+  # silently reduce a new coiled recipe to a single triangle.
+  dg_coil_layer(GroomCfg, HeadPosed, Z)
+  pass composite reads [Plate, SpecPlate, CelPlate as ColorInput, WetPlate, Z, GroomCfg,
+                        DG_HairResolved as Fibers, DG_CoilResolved as Coils,
+                        DG_BinMeta as BinStats, DG_HairVol as HairVolume, HeadPosed, HeadTopo] writes [LitPlate] {
     draw(post::hh2_screen, post::hh2_composite_fs, vertices: 3, cull: none)
   }
   pass bloom_x reads [LitPlate as BloomSrc, Linear] writes [BloomX] {
@@ -200,7 +210,7 @@ schedule Main {
   pass bloom_y reads [BloomX as BloomSrc, Linear] writes [Bloom] {
     draw(post::hh2_screen, post::hh2_bloom_y, vertices: 3, cull: none)
   }
-  pass finish reads [FrameUniform, LitPlate, Bloom as BloomSrc, Linear] writes [Swapchain] {
+  pass finish reads [FrameUniform, LitPlate as ColorInput, Bloom as BloomSrc, Linear] writes [Swapchain] {
     draw(post::hh2_screen, post::hh2_finish_fs, vertices: 3, cull: none)
   }
 }

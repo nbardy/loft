@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+//@import "dfg_lut.wgsl"
 // Loft adaptation of AcademySoftwareFoundation/MaterialX, libraries/pbrlib
 // (mx_microfacet_diffuse, mx_microfacet_specular, mx_microfacet_sheen),
 // https://github.com/AcademySoftwareFoundation/MaterialX and OpenPBR Surface,

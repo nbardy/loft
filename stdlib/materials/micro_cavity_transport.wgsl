@@ -174,15 +174,33 @@ fn mct_eval_recolorable(basis: MCT_Basis, albedo_rgb: vec3f, direct_in: vec3f,
     let flat = rho * ((inner*direct_in + outer*sky_in) / area);
     let coverage = saturate(cavity_depth);
     if coverage == 0.0 { return flat; }
-    var reflected = vec3f(0);
-    for (var c = 0u; c < 3u; c++) {
+    // A neutral repaint has one transfer matrix even under colored light.
+    // Keep the two port sums separate until after the solve. The two
+    // 64-sample skin curves then need only 2 * 62 interior solves.
+    let neutral = all(rho == rho.xxx);
+    let channels = select(3u,1u,neutral);
+    var center_return = vec3f(0);
+    var rim_return = vec3f(0);
+    for (var c = 0u; c < channels; c++) {
+        // Black absorbs on contact. With white walls every connected
+        // path escapes, including paths returning to the incident strip.
+        if rho[c] == 0.0 || rho[c] == 1.0 {
+            center_return[c] = inner*rho[c];
+            rim_return[c] = outer*rho[c];
+            continue;
+        }
         var paint: array<f32, 8>;
         for (var i = 0u; i < 8u; i++) { paint[i] = rho[c]; }
         let s = mct_transfer(basis, paint);
         let escape = s[0] + s[1] + s[2] + s[3];
-        reflected[c] = ((escape.y+escape.z)*direct_in[c] +
-                        (escape.x+escape.w)*sky_in[c]) / area;
+        center_return[c] = escape.y+escape.z;
+        rim_return[c] = escape.x+escape.w;
     }
+    if neutral {
+        center_return = center_return.xxx;
+        rim_return = rim_return.xxx;
+    }
+    let reflected = (center_return*direct_in + rim_return*sky_in) / area;
     // Every escaping path survived at least one bounce. Enforce that upper
     // bound at the last ulp under a white furnace, including HDR inputs.
     return min(flat, mix(flat, reflected, coverage));

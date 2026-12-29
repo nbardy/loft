@@ -16,6 +16,7 @@ const DG_VELLUS_MAX_STRANDS = 24000u;
 const DG_VELLUS_SEG_BASE = 424000u;
 const DG_COIL_SEGS = 12u;
 const DG_COIL_STRIDE = DG_COIL_SEGS+3u;
+const DG_COIL_CAP = 38000u;
 const DG_VOL_SIZE = vec3u(96,88,64);
 const DG_MIN_SPAN_PX = 2.03;
 const DG_SIGMA_PX = 0.56;
@@ -27,8 +28,10 @@ const DG_LUMA = vec3f(.2126,.7152,.0722);
 @group(1) @binding(4) var<storage,read> DG_HairVol: array<u32>;
 @group(1) @binding(5) var<storage,read> DG_GroomCfg: array<vec4f>;
 @group(1) @binding(6) var<storage,read> DG_HeadPosed: array<vec4f>;
-@group(1) @binding(7) var<storage,read> DG_HeadTopo: array<vec4f>;
-@group(1) @binding(8) var<storage,read> DG_StrandMeta: array<vec4f>;
+// The directory, CP offsets and bind indices are integer words. As floats
+// these include subnormals and packed UVs can even have NaN bit patterns.
+@group(1) @binding(7) var<storage,read> DG_HeadTopo: array<vec4u>;
+@group(1) @binding(8) var<storage,read> DG_StrandMeta: array<vec4u>;
 @group(1) @binding(9) var<storage,read> DG_StrandCPs: array<vec4f>;
 @group(1) @binding(10) var<storage,read> DG_VellusTris: array<vec4u>;
 @group(1) @binding(11) var<storage,read> DG_CoilsBuf: array<vec4f>;
@@ -42,7 +45,7 @@ const DG_LUMA = vec3f(.2126,.7152,.0722);
 @group(1) @binding(19) var<storage,read> DG_ReplayStateIn: array<vec4f>;
 
 @group(2) @binding(3) var<storage,read_write> DG_MassOut: array<u32>;
-@group(2) @binding(4) var<storage,read_write> DG_MetaOut: array<vec4f>;
+@group(2) @binding(4) var<storage,read_write> DG_MetaOut: array<vec4u>;
 @group(2) @binding(5) var<storage,read_write> DG_CPsOut: array<vec4f>;
 @group(2) @binding(6) var<storage,read_write> DG_VellusOut: array<vec4u>;
 @group(2) @binding(7) var<storage,read_write> DG_DensityOut: array<atomic<u32>>;
@@ -54,9 +57,11 @@ const DG_LUMA = vec3f(.2126,.7152,.0722);
 @group(2) @binding(13) var<storage,read_write> DG_TileCursors: array<atomic<u32>>;
 @group(2) @binding(14) var<storage,read_write> DG_TileSegIds: array<u32>;
 // [0..7] segment count, refs, peak, overflow tiles, replay tiles, dropped,
-// vellus count, solid segment extent. [16..] one replay flag per tile.
+// vellus count, solid segment extent. [8..10] deposited roots, roots with
+// volume deposits, uncovered tiles. [16..] replay flags, then depth bounds.
 @group(2) @binding(15) var<storage,read_write> DG_BinMeta: array<atomic<u32>>;
 @group(2) @binding(16) var<storage,read_write> DG_ReplayStateOut: array<vec4f>;
+@group(2) @binding(17) var<storage,read_write> DG_BakeJobs: array<vec4u>;
 
 @group(3) @binding(8) var DG_HairRootMap: texture_2d<f32>;
 @group(3) @binding(9) var DG_NpOut: texture_storage_2d<rgba16float,write>;
@@ -99,8 +104,8 @@ const DG_RECIPES = array<DG_Recipe,5>(
     DG_Recipe(vec3f(.038,.026,.018),vec3f(.115,.088,.064),vec3f(.082,.068,.056),vec3f(1.24,1.16,1.02),
         vec3f(.34,.18,.30),vec2f(.30,.34),vec3f(2.60,.52,.55),vec4f(11,3.6,1.8,.85),vec4f(.92,360,24000,0),-24,false,false),
     // Dark Male, crown coils, tapered beard and short hairline scrolls
-    DG_Recipe(vec3f(.009,.007,.006),vec3f(.017,.013,.010),vec3f(.010,.007,.0055),vec3f(.72,.64,.58),
-        vec3f(.96,.06,.04),vec2f(.36,.42),vec3f(1.75,.38,.32),vec4f(7.5,2.1,1,.5),vec4f(1.25,280,14000,.25),0,false,true),
+    DG_Recipe(vec3f(.011,.0085,.0068),vec3f(.022,.0165,.0125),vec3f(.012,.0088,.0068),vec3f(.72,.64,.58),
+        vec3f(.94,.08,.06),vec2f(.36,.42),vec3f(1.75,.38,.32),vec4f(7.5,2.1,1,.5),vec4f(1.25,280,14000,.25),0,false,true),
     // Silvan Elf, copper waterfall with twin temporal plaits
     DG_Recipe(vec3f(.165,.052,.024),vec3f(.345,.128,.058),vec3f(.096,.062,.040),vec3f(1.38,1.20,.93),
         vec3f(.18,.82,0),vec2f(.24,.28),vec3f(2.35,.68,.78),vec4f(10.5,2.6,1.3,.7),vec4f(1.05,380,24000,.85),-6,false,false),
@@ -109,7 +114,7 @@ const DG_RECIPES = array<DG_Recipe,5>(
         vec3f(.72,.24,.18),vec2f(.42,.46),vec3f(3,.50,.72),vec4f(13,4.8,2.4,1.1),vec4f(.85,220,16000,.10),0,true,false),
     // Elder-74F, silver nape chignon and translucent temple wisps
     DG_Recipe(vec3f(.32,.31,.30),vec3f(.56,.545,.525),vec3f(.148,.142,.136),vec3f(1.36,1.32,1.24),
-        vec3f(.08,.06,.88),vec2f(.33,.38),vec3f(2.4,.72,.68),vec4f(13.5,3.2,1.6,.8),vec4f(.88,420,24000,.40),-12,false,false)
+        vec3f(.08,.06,.88),vec2f(.33,.38),vec3f(2.4,.72,.68),vec4f(13.5,3.2,1.6,.8),vec4f(.50,420,24000,.40),-12,false,false)
 );
 
 fn dg_config(subject: u32, shot: vec3f, tier: u32, key: vec3f, rim: vec3f,
@@ -122,7 +127,7 @@ fn dg_config(subject: u32, shot: vec3f, tier: u32, key: vec3f, rim: vec3f,
     return DG_Cfg(vec4f(shot,f32(subject)),vec4f(normalize(key),1),vec4f(key_rgb,.042),
         vec4f(normalize(rim),1.2),vec4f(rim_rgb,.38),vec4f(.085,.092,.108,.72),
         vec4f(rim_rgb,f32(tier)),scar_xy,a,vec4f(b,.10,r.clump.z),vec4f(1.1,.93,.78,r.mass.w),
-        vec4f(lo,.82),vec4f(vec3f(DG_VOL_SIZE)/(vec3f(96,444,166)-lo),.05),
+        vec4f(lo,.52),vec4f(vec3f(DG_VOL_SIZE)/(vec3f(96,444,166)-lo),.05),
         vec4f(0,300,32,0),vec4f(1./80.,1./110.,1./96.,0),
         vec4f(0,select(0.,1.,r.coils),1,select(.7,0.,r.coils)));
 }
@@ -207,6 +212,8 @@ const DG_TAIL = 12u;
 const DG_BUN = 13u;
 const DG_PIN = 14u;
 const DG_CROWN = 15u;
+// The pinned sweep and the spiral meet at (0,296,-70) in the default frame.
+const DG_CHIGNON = vec3f(0,-4./110.,-102./96.);
 
 struct DG_Family {
     kind: u32, count: u32, segs: u32, radius: vec2f, len: vec2f, turns: f32,
@@ -220,16 +227,17 @@ const DG_FAMILIES = array<DG_Family,40>(
     DG_Family(DG_BROW,2100,3,vec2f(22,36),vec2f(4.5,13.5),0),
     DG_Family(DG_LASH,270,3,vec2f(16,24),vec2f(5.5,9.5),0),DG_Family(),
 
-    DG_Family(DG_CROWN,18000,12,vec2f(195,245),vec2f(7,11),1.28),
+    DG_Family(DG_CROWN,18500,12,vec2f(220,275),vec2f(10.5,16.5),1.85),
     DG_Family(DG_FADE,4200,12,vec2f(125,165),vec2f(1.4,9),1.05),
     DG_Family(DG_BABY,1500,12,vec2f(75,115),vec2f(2.5,6.5),.75),
-    DG_Family(DG_BEARD,9000,12,vec2f(155,195),vec2f(4,10),1.18),
+    DG_Family(DG_BEARD,9000,12,vec2f(170,215),vec2f(5,11.5),1.45),
     DG_Family(DG_MOUSTACHE,2000,12,vec2f(120,145),vec2f(3,7),.95),
     DG_Family(DG_STUBBLE,1400,12,vec2f(85,125),vec2f(1,4),.70),
-    DG_Family(DG_BROW,1200,12,vec2f(90,128),vec2f(4,10),.22),
-    DG_Family(DG_LASH,500,12,vec2f(40,65),vec2f(5,9),.15),
+    // Individual orbital hairs keep the coil tessellation and pixel filter.
+    DG_Family(DG_BROW,900,12,vec2f(34,52),vec2f(4,10),.22),
+    DG_Family(DG_LASH,300,12,vec2f(22,34),vec2f(5,9),.15),
 
-    DG_Family(DG_FLOW,34000,8,vec2f(28,40),vec2f(170,360),0),
+    DG_Family(DG_FLOW,34000,9,vec2f(28,40),vec2f(170,360),0),
     DG_Family(DG_BRAID,4800,10,vec2f(26,36),vec2f(240,275),9),
     DG_Family(DG_WISP,1800,6,vec2f(14,22),vec2f(35,145),0),
     DG_Family(DG_BABY,4500,4,vec2f(11,20),vec2f(5,22),0),
@@ -243,7 +251,7 @@ const DG_FAMILIES = array<DG_Family,40>(
     DG_Family(DG_BEARD,9500,5,vec2f(52,82),vec2f(10,34),0),
     DG_Family(DG_LASH,240,3,vec2f(24,36),vec2f(4.5,7.5),0),DG_Family(),DG_Family(),
 
-    DG_Family(DG_PIN,32000,7,vec2f(28,40),vec2f(120,240),0),
+    DG_Family(DG_PIN,32000,9,vec2f(28,40),vec2f(120,240),0),
     DG_Family(DG_BUN,9000,8,vec2f(28,40),vec2f(90,185),1.25),
     DG_Family(DG_BABY,5000,5,vec2f(9,18),vec2f(8,42),0),
     DG_Family(DG_BROW,1300,3,vec2f(14,22),vec2f(3.5,8),0),
@@ -271,12 +279,13 @@ fn dg_bary(q: u32) -> vec3f {
     return vec3f(max(0.,1.-b.x-b.y),b)/max(1.,b.x+b.y);
 }
 fn dg_patch(c: DG_Cfg, face: u32) -> u32 {
-    let header = bitcast<vec4u>(DG_HeadTopo[1u+u32(c.rim_glow_tier.w)]);
+    let header = DG_HeadTopo[1u+u32(c.rim_glow_tier.w)];
     if face>=header.z/3u || header.x+3u*face+2u>=arrayLength(&DG_HeadTopo) { return 0u; }
     return header.x+3u*face;
 }
 fn dg_indices(i: u32) -> vec3u {
-    return vec3u(vec3f(DG_HeadTopo[i].x,DG_HeadTopo[i+1u].x,DG_HeadTopo[i+2u].x));
+    let words = vec3u(DG_HeadTopo[i].x,DG_HeadTopo[i+1u].x,DG_HeadTopo[i+2u].x);
+    return vec3u(bitcast<vec3f>(words));
 }
 fn dg_local(p: vec3f, c: DG_Cfg) -> vec3f {
     return (p-c.ellip_ctr_bx.xyz)*c.ellip_inv_by.xyz;
@@ -292,12 +301,20 @@ fn dg_scallop(u: f32, amp: vec3f) -> f32 {
     return dot(amp,vec3f(.62*sin(.19*u)+.38*cos(.11*u-.7),
         .58*sin(.64*u+1.9)+.42*sin(.93*u-1.3),.65*sin(2.45*u+3.1)+.35*cos(3.1*u+.4)));
 }
+
+// Across the canthi (-1 to 1) and signed height above their chord.
+// Root distribution, growth direction and taper share the tilted split.
+fn dg_lid_coords(q: vec3f) -> vec2f {
+    let u = (abs(q.x)-.4015)/.148;
+    return vec2f(u,q.y-.006-.0022*u);
+}
+
 // Anatomical fields in the caller's skull frame. Shared by both surface tiers.
 // The face chart masks are upper lip, lower lip, ear. The tissue ID excludes
 // intraoral surfaces, tooth rows (including tusks), globes and socket lining.
 struct DG_Zones {
     hair: f32, jaw: f32, brow: f32, lash: f32, moustache: f32, ear: f32,
-    temporal: f32, fuzz: f32, upper_lip: f32,
+    temporal: f32, fuzz: f32, upper_lip: f32, can_grow: bool,
 }
 fn dg_zones(p: vec3f, mask: vec3f, c: DG_Cfg, r: DG_Recipe) -> DG_Zones {
     let q = dg_local(p,c);
@@ -307,90 +324,151 @@ fn dg_zones(p: vec3f, mask: vec3f, c: DG_Cfg, r: DG_Recipe) -> DG_Zones {
     let u = atan2(q.x,q.z)*80.;
     let border = mix(-.45,.57,front) + front*(.08*temple + .16*(.6-r.pigment.x)*.5)
         + .25*temple*(1.-front);
-    let hair = (q.y-border)/c.ellip_inv_by.y + dg_scallop(u,r.border.yzw);
+    let scar = dg_scar_weight(p,c);
+    let hair = (q.y-border)/c.ellip_inv_by.y + dg_scallop(u,r.border.yzw)-18.*scar;
     let face = smoothstep(.28,.61,q.z);
-    let eye_x = (x-.39)/.19;
-    let arc = sqrt(max(0.,1.-eye_x*eye_x));
-    let eye_y = q.y-.03-.009*eye_x;
-    let lid = eye_y-select(-.044,.058,eye_y>=0.)*arc;
-    let lash = (1.-smoothstep(.004,.021,abs(lid)))*(1.-smoothstep(.92,1.08,abs(eye_x)))*face;
-    let brow_y = .202+.043*arc-.024*eye_x;
-    let brow = (1.-smoothstep(.007,.042,abs(q.y-brow_y)))*
+    // The dry root rows sit about 1 mm outside the GNM lid apex and nadir.
+    // The old upper arc reached the supratarsal fold at the pupil.
+    let eye = dg_lid_coords(q);
+    let arc = sqrt(max(0.,1.-eye.x*eye.x));
+    let lid = eye.y-select(-.040,.064,eye.y>=0.)*arc;
+    let lash = (1.-smoothstep(.003,.014,abs(lid)))*(1.-smoothstep(.82,1.02,abs(eye.x)))*face;
+    let brow_u = (x-.38)/.25;
+    let brow_y = .216-.037*brow_u-.027*brow_u*brow_u;
+    let brow_width = mix(.042,.023,smoothstep(.18,1.,brow_u));
+    let brow = (1.-smoothstep(.007,brow_width,abs(q.y-brow_y)))*
         (1.-smoothstep(.19,.285,abs(x-.38)))*face;
     let lip = length(vec2f(x/.36,(q.y+.596)/.103));
-    let mouth = (face>.5 && lip<1.12) || max(mask.x,mask.y)>.035;
-    let tusk = r.has_tusks && face>.5 && x>.105 && x<.38 && q.y< -.39 && q.y> -.80;
+    let lip_mask = smoothstep(.02,.18,max(mask.x,mask.y));
+    // Measure from the paired canine exits in skull coordinates. Keep
+    // signed distances continuous even where no follicle can be bound.
+    let tusk_d = length(vec2f((x-.24)/.115,(q.y+.63)/.135));
+    let tusk_mask = select(0.,face*(1.-smoothstep(.72,1.35,tusk_d)),r.has_tusks);
     let nose = face>.5 && x<.218 && q.y> -.405 && q.y< -.242;
     let lip_y = q.y+.12*smoothstep(.22,.48,x);
-    let upper = face*(1.-smoothstep(.34,.54,x))*smoothstep(-.55,-.46,lip_y)*(1.-smoothstep(-.43,-.36,lip_y));
+    let upper = face*(1.-smoothstep(.34,.54,x))*smoothstep(-.55,-.46,lip_y)*
+        (1.-smoothstep(-.43,-.36,lip_y))*(1.-tusk_mask)*(1.-lip_mask)*smoothstep(1.12,1.36,lip);
     let cheek = -.56+.41*smoothstep(.24,.97,x);
     let rear_z = mix(-.18,.14,smoothstep(-.92,-.18,q.y));
-    let jaw = min(min(cheek-q.y,q.y+.992),.72*(q.z-rear_z))*
+    var jaw = min(min(cheek-q.y,q.y+.992),.72*(q.z-rear_z))*
         110.+dg_scallop(80.*q.x+55.*q.y,vec3f(4.2,2.1,1.1));
+    let margin = select(lip-1.12,min(lip-1.12,tusk_d-1.),r.has_tusks);
+    jaw = mix(jaw,min(jaw,14.*margin),face)-18.*(lip_mask+scar);
     let ear = smoothstep(.25,.75,mask.z);
-    let excluded = mouth || nose || tusk || dg_scar_weight(p,c)>.35;
-    let bare = (abs(eye_x)>1.2 || abs(eye_y)>.105) && hair<0. && q.y> -1.12;
+    let can_grow = !nose && scar<=.35 && tusk_mask<.5 && max(mask.x,mask.y)<=.035 &&
+        (face<=.5 || lip>=1.12);
+    // Vellus clears the whole socket, independent of the lash row width.
+    let socket = (x-.39)/.19;
+    let bare = (abs(socket)>1.2 || abs(q.y-.03-.009*socket)>.105) && hair<0. && q.y> -1.12;
     let temple_patch = (1.-smoothstep(.06,.18,abs(x-.725)))*front*(1.-smoothstep(.10,.27,abs(q.y-.52)));
-    if excluded { return DG_Zones(-100,-100,0,0,0,0,0,0,0); }
-    return DG_Zones(hair,jaw,brow,lash,upper,ear,temple_patch,select(0.,1.,bare || ear>.5),upper);
+    return DG_Zones(hair,jaw,brow*(1.-scar),lash,upper,ear,temple_patch,
+        select(0.,1.,can_grow && (bare || ear>.5)),upper,can_grow);
+}
+fn dg_beard_tufts(q: vec3f, r: DG_Recipe) -> f32 {
+    if !r.has_tusks { return 1.; }
+    let tufts = .35+.65*smoothstep(-.3,.4,sin(q.x*21.+q.y*8.)+cos(q.y*17.));
+    return tufts*(1.-smoothstep(-.9,-.55,q.y));
 }
 fn dg_weight(k: u32, z: DG_Zones, q: vec3f, r: DG_Recipe) -> f32 {
+    if !z.can_grow || z.ear>=.5 { return 0.; }
     let w = r.border.x;
     let beard_width = select(mix(14.,16.,1.-smoothstep(-.96,-.72,q.y)),9.,r.coils);
     let fade = smoothstep(0.,beard_width,z.jaw);
     let scalp = pow(smoothstep(-.1*w,1.5*w,z.hair),1.4);
     switch k {
         case DG_BABY: { return pow(smoothstep(-w,0.,z.hair),1.8)*(1.-smoothstep(0.,w,z.hair)); }
-        case DG_BEARD: {
-            let tufts = .35+.65*smoothstep(-.3,.4,sin(q.x*21.+q.y*8.)+cos(q.y*17.));
-            return fade*select(1.,tufts*(1.-smoothstep(-.9,-.55,q.y)),r.has_tusks);
-        }
+        case DG_BEARD: { return fade*dg_beard_tufts(q,r); }
         case DG_STUBBLE: { return smoothstep(-.28*beard_width,0.,z.jaw)*(1.-fade); }
         case DG_MOUSTACHE: { return z.moustache*mix(.55,1.,smoothstep(0.,.08,abs(q.x))); }
         case DG_BROW: { return z.brow; }
-        case DG_LASH: { return z.lash*select(.46,1.,q.y>.03); }
+        case DG_LASH: { return z.lash*select(.46,1.,dg_lid_coords(q).y>=0.); }
         case DG_BRAID, DG_WISP: { return z.temporal; }
         case DG_FADE: { return smoothstep(-.5*w,.5*w,z.hair)*(1.-smoothstep(8.,24.,z.hair)); }
         case DG_KNOT: { return scalp*smoothstep(-.15,.25,q.y); }
         case DG_TAIL: { return scalp*(1.-smoothstep(.12,.34,length(q.xy-vec2f(0,.22))))*step(q.z,-.55); }
-        case DG_BUN: { return scalp*(1.-smoothstep(.14,.46,length(q.xy-vec2f(0,.16))))*step(q.z,0.); }
+        case DG_BUN: { return scalp*(1.-smoothstep(.14,.46,length(q.xy-DG_CHIGNON.xy)))*step(q.z,0.); }
         case DG_CROWN: { return scalp*smoothstep(5.,24.,z.hair); }
         default: { return scalp; }
     }
 }
 
-// Nine inclusive integer CDFs over rest triangle area. One lane owns each
-// 128-face block. Only the last word of each block becomes a global prefix.
-// This also compacts the eligible facial triangles, without a racing append.
+// The fourth word of each UV bin is spare. The first two track successful
+// deposits across the entire bake, independent of the view and of clay mode.
+const DG_ROOT_COUNT = 3u;
+const DG_VOLUME_ROOT_COUNT = 7u;
 const DG_BLOCK = 128u;
 const DG_FACE_CAP = 147456u;
+
+@compute @workgroup_size(1)
+fn dg_invalidate_bake() {
+    DG_BakeJobs[0]=vec4u(0);
+}
+
+// Indirect dispatch reads xyz only. Validate the cache against the actual
+// configured subject and tier after the rig and config producers have run.
+// A consumed dirty flag alone cannot certify a populated strand buffer.
+@compute @workgroup_size(1)
+fn dg_prepare_bake() {
+    let subject = u32(DG_GroomCfg[0].w);
+    let subject_key = 1u+subject;
+    let tier = u32(DG_GroomCfg[6].w);
+    let cached = DG_BakeJobs[0].w==subject_key && DG_BakeJobs[1].w==tier &&
+        DG_Density[DG_ROOT_COUNT]!=0u && (DG_StrandMeta[1].y&127u)!=0u &&
+        (!DG_RECIPES[subject].coils || DG_Density[DG_VOLUME_ROOT_COUNT]!=0u);
+    let run = select(1u,0u,cached);
+    let strands = (arrayLength(&DG_StrandMeta)/2u+63u)/64u;
+    DG_BakeJobs[0]=vec4u(run*(DG_FACE_CAP/64u),1,1,subject_key);
+    DG_BakeJobs[1]=vec4u(run*(9u*DG_FACE_CAP/DG_BLOCK/64u),1,1,tier);
+    DG_BakeJobs[2]=vec4u(run,1,1,0);
+    DG_BakeJobs[3]=vec4u(run*strands,1,1,0);
+    DG_BakeJobs[4]=vec4u(run*(DG_VELLUS_MAX_TRIS/64u),1,1,0);
+    DG_BakeJobs[5]=vec4u(run*((arrayLength(&DG_Density)+127u)/128u),1,1,0);
+    DG_BakeJobs[6]=vec4u(run*128u,128,1,0);
+    DG_BakeJobs[7]=vec4u(run*(DG_VOL_SIZE.x/4u),DG_VOL_SIZE.yz/4u,0);
+}
+
+// Nine inclusive integer CDFs over rest area. Write every face once, even
+// the zero tail after the last corner of the active tier. Scan that tail too
+// so each distribution ends in its total on both the small and large cage.
 @compute @workgroup_size(64)
 fn dg_patch_mass(@builtin(global_invocation_id) gid: vec3u) {
+    let face = gid.x;
+    if face>=DG_FACE_CAP { return; }
     let c = dg_cfg();
     let s = u32(c.cam.w);
     let r = DG_RECIPES[s];
-    var totals: array<u32,9>;
+    let i = dg_patch(c,face);
+    if i==0u || DG_HeadTopo[i].w!=0u {
+        for (var k=0u; k<9u; k++) { DG_MassOut[k*DG_FACE_CAP+face]=0u; }
+        return;
+    }
+    let ids = dg_indices(i);
+    let a = dg_vertex(ids.x,2);
+    let b = dg_vertex(ids.y,2);
+    let d = dg_vertex(ids.z,2);
+    let p = (a+b+d)/3.;
+    let q = dg_local(p,c);
+    var z = dg_zones(p,dg_interp(ids,vec3f(1./3.),3),c,r);
+    let normal = cross(b-a,d-a);
+    let area = length(normal);
+    // The exterior chart wraps inside the palpebral rim. Reject that
+    // back wall before sampling so emergence cannot push into the globe.
+    z.lash *= smoothstep(0.,.40,normal.z/max(area,1e-8));
+    for (var k=0u; k<8u; k++) {
+        let f = DG_FAMILIES[s*8u+k];
+        var mass = 0u;
+        if f.count!=0u { mass=u32(round(128.*area*dg_weight(f.kind,z,q,r))); }
+        DG_MassOut[k*DG_FACE_CAP+face]=mass;
+    }
+    DG_MassOut[8u*DG_FACE_CAP+face]=u32(z.fuzz);
+}
+@compute @workgroup_size(64)
+fn dg_patch_blocks(@builtin(global_invocation_id) gid: vec3u) {
+    let base = DG_BLOCK*gid.x;
+    var sum = 0u;
     for (var j=0u; j<DG_BLOCK; j++) {
-        let face = gid.x*DG_BLOCK+j;
-        let i = dg_patch(c,face);
-        if i!=0u && DG_HeadTopo[i].w==0. {
-            let ids = dg_indices(i);
-            let a = dg_vertex(ids.x,2);
-            let b = dg_vertex(ids.y,2);
-            let d = dg_vertex(ids.z,2);
-            let p = (a+b+d)/3.;
-            let q = dg_local(p,c);
-            let z = dg_zones(p,dg_interp(ids,vec3f(1./3.),3),c,r);
-            if z.ear<.5 {
-                let area = 128.*length(cross(b-a,d-a));
-                for (var k=0u; k<8u; k++) {
-                    let f = DG_FAMILIES[s*8u+k];
-                    if f.count!=0u { totals[k]+=u32(round(area*dg_weight(f.kind,z,q,r))); }
-                }
-            }
-            totals[8]+=u32(z.fuzz);
-        }
-        for (var k=0u; k<9u; k++) { DG_MassOut[k*DG_FACE_CAP+face]=totals[k]; }
+        sum+=DG_MassOut[base+j];
+        DG_MassOut[base+j]=sum;
     }
 }
 @compute @workgroup_size(9)
@@ -423,7 +501,7 @@ fn dg_face_at(slot: u32, pick: u32) -> u32 {
 }
 
 // Sample the rest surface for both engines. A strand owns two header rows:
-// bitcast(u32x4) vertex triplet + barycentric pair, then first CP, packed
+// u32x4 vertex triplet + barycentric pair, then first CP, packed
 // [tutam:16 | family:8 | CP count:8], chart UV, half2(grey, density).
 // Two rows/CP: orthonormal local offset + radius, then rest xyz + taper t.
 // Encoded offsets are independent of expression stretch. No CP header gaps.
@@ -436,7 +514,7 @@ fn dg_flow(k: u32, q: vec3f, r: DG_Recipe, coin: f32) -> vec3f {
             let lift = mix(1.35,-.21,lateral)+select(0.,1.42,r.has_tusks && coin<.20);
             return vec3f(side,lift,.18);
         }
-        case DG_LASH: { return vec3f(side*(.13+.35*lateral),select(-.64,.55,q.y>.03),1); }
+        case DG_LASH: { return vec3f(side*(.13+.35*lateral),select(-.64,.55,dg_lid_coords(q).y>=0.),1); }
         case DG_MOUSTACHE: { return vec3f(side,-.9,.25); }
         case DG_BEARD, DG_STUBBLE: { return vec3f(-.28*side,-1,.16); }
         case DG_BRAID, DG_WISP: { return vec3f(side*.25,-1,.08); }
@@ -447,6 +525,7 @@ fn dg_flow(k: u32, q: vec3f, r: DG_Recipe, coin: f32) -> vec3f {
 struct DG_Guide {
     p: vec3f, n: vec3f, h: vec3f, b: vec3f,
     len: f32, lat: f32, phase: f32, strand: u32, seed: f32, line: f32,
+    root_gap: f32,
 }
 fn dg_plait(g: DG_Guide, f: DG_Family, t: f32, spine: vec3f, radius: f32) -> vec3f {
     let u = t*smoothstep(0.,28.,t*g.len);
@@ -461,43 +540,69 @@ fn dg_plait(g: DG_Guide, f: DG_Family, t: f32, spine: vec3f, radius: f32) -> vec
 }
 fn dg_sweep_curve(g: DG_Guide, k: u32, t: f32, c: DG_Cfg) -> vec3f {
     let q = dg_local(g.p,c);
-    let back = select(vec3f(0,.26,-1.03),vec3f(0,.18,-1.04),k==DG_KNOT);
-    let dest = back+vec3f(.1*sin(g.phase),.08*g.seed,0);
-    let u = t*(1.+.48*(1.-t));
-    let a = mix(q,dest,u)+vec3f(0,1,0)*(.08*sin(DG_PI*u));
-    let dir = fiber::safely(a,vec3f(0,1,0));
-    let shell = mix(length(q),length(dest),u)+(.024+.022*g.seed)*sin(DG_PI*u);
-    return c.ellip_ctr_bx.xyz+(dir*shell)/c.ellip_inv_by.xyz;
+    let dest = select(DG_CHIGNON,vec3f(0,.18,-1.04),k==DG_KNOT)+vec3f(.1*sin(g.phase),.08*g.seed,0);
+    // A normalized chord accelerates sharply when a frontal root is
+    // opposite the tie. Space both kinds of sweep by angle along the skull.
+    let part = DG_RECIPES[u32(c.cam.w)].part;
+    let side = select(-1.,1.,g.p.x-c.ellip_ctr_bx.x>part);
+    let loose = smoothstep(120.,240.,g.len);
+    let a = normalize(q);
+    let b = normalize(dest);
+    let angle = acos(clamp(dot(a,b),-1.,1.));
+    let bow = sin(DG_PI*t);
+    let spread = select(.07+.15*loose,.035,k==DG_KNOT);
+    let arch = vec3f(side*spread,.08,0)*bow;
+    let dir = normalize(a*cos(angle*t)+dg_tangent(a,b)*sin(angle*t)+arch);
+    let shell = mix(length(q),length(dest),t)+(.024+.022*g.seed+.012*loose)*bow;
+    return c.ellip_ctr_bx.xyz+dir*shell/c.ellip_inv_by.xyz;
 }
 fn dg_curve(g: DG_Guide, f: DG_Family, t: f32, c: DG_Cfg) -> vec3f {
-    let s = t*g.len;
     let k = f.kind;
+    let s = g.len*select(t,pow(t,1.3),k==DG_FLOW);
     let side = select(-1.,1.,g.p.x>c.ellip_ctr_bx.x);
     let wiggle = sin(g.phase+6.28*t)-sin(g.phase);
     let bend = g.b*(g.lat*t*t+.016*g.len*wiggle);
     let q = dg_local(g.p,c);
     switch k {
         case DG_FLOW: {
-            let part_side = select(-1.,1.,g.p.x>DG_RECIPES[u32(c.cam.w)].part);
+            let part_side = select(-1.,1.,g.p.x-c.ellip_ctr_bx.x>DG_RECIPES[u32(c.cam.w)].part);
             let dest = vec3f(part_side*(.94+.08*g.seed),.12-.15*g.seed,-.58-.35*g.seed);
-            let u = saturate(s/140.);
-            // Normalize the arc before the fall, so it never takes the
-            // chord through the temple. Split the curtain at the part.
+            // A front root needs more arc length than one above the ear.
+            // Distribute the turn by angle to avoid a long middle chord.
+            let a = normalize(q);
+            let b = normalize(dest);
+            let angle = acos(clamp(dot(a,b),-1.,1.));
+            let arc_mm = max(140.,102.*angle);
+            let u = saturate(s/arc_mm);
             let fringe = smoothstep(.45,.8,q.z);
             let arch = vec3f(.14*part_side,.08-.17*fringe,0)*sin(DG_PI*u);
-            let dir = fiber::safely(mix(q,dest,u)+arch,vec3f(part_side,0,0));
+            let dir = normalize(a*cos(angle*u)+dg_tangent(a,b)*sin(angle*u)+arch);
             let shell = mix(length(q),1.03,u)+(.024+.022*g.seed)*sin(DG_PI*u);
             let crown = c.ellip_ctr_bx.xyz+dir*shell/c.ellip_inv_by.xyz;
-            let fall = max(0.,s-110.);
-            return crown+vec3f(0,-fall,-.12*fall)+.55*bend+g.b*(4.5*t*sin(s*(6.2831853/95.)+g.phase));
+            let fall = max(0.,s-(arc_mm-30.));
+            let p = crown+vec3f(0,-fall,-.12*fall)+.55*bend+g.b*(4.5*t*sin(s*(6.2831853/95.)+g.phase));
+            // The fitted hull excludes the pinnae. Sweep up on approach
+            // and behind the ear as the curtain falls past the helix.
+            let ear = p-c.ellip_ctr_bx.xyz-vec3f(part_side*78.,-6,-14);
+            let tuck = (1.-smoothstep(14.,40.,length(ear)))*smoothstep(0.,.18,t);
+            let arc = mix(vec3f(0,10,-27),vec3f(0,27,-10),smoothstep(-18.,14.,ear.z));
+            return p+tuck*arc;
         }
         case DG_BRAID, DG_WISP: {
             let cheek_x = side*(69.-8.*smoothstep(.15,.65,t)+5.*sin(3.5*t));
-            let cheek_z = mix(42.,18.,smoothstep(0.,.35,t))-14.*smoothstep(.35,1.,t);
-            let axis = vec3f(cheek_x,g.p.y-s,cheek_z);
+            // The plaits pass in front of the helix while the curtain
+            // travels behind it. Keep room for the full plait radius.
+            let y = g.p.y-s-c.ellip_ctr_bx.y;
+            let helix = 1.-smoothstep(18.,48.,abs(y+6.));
+            let cheek_z = mix(10.,-14.,smoothstep(0.,.35,t))-14.*smoothstep(.35,1.,t);
+            let axis = c.ellip_ctr_bx.xyz+vec3f(cheek_x,y,mix(cheek_z,17.,helix));
             let spine = mix(g.p+g.h*s,axis,smoothstep(0.,34.,s));
             if k==DG_WISP { return spine+g.b*(5.*t*wiggle)+.45*bend; }
-            return dg_plait(g,f,t,spine,4.8)+.23*bend;
+            // Offset the whole cross section before twisting it. Projecting
+            // every strand to the same plane flattens the under-crossings.
+            let radius = 4.8;
+            let axis_clear = dg_skull_repel(spine+.23*bend,g,t,radius+3.,c);
+            return dg_plait(g,f,t,axis_clear,radius);
         }
         case DG_TAIL: {
             let axis = mix(g.p,vec3f(0,320,-78),smoothstep(0.,32.,s))+vec3f(0,-.92*s,-.07*s);
@@ -509,18 +614,33 @@ fn dg_curve(g: DG_Guide, f: DG_Family, t: f32, c: DG_Cfg) -> vec3f {
         }
         case DG_PIN, DG_KNOT: { return dg_sweep_curve(g,k,t,c)+bend; }
         case DG_BUN: {
-            let a = g.phase+t*f.turns*2.*DG_PI;
+            let hub = c.ellip_ctr_bx.xyz+DG_CHIGNON/c.ellip_inv_by.xyz;
+            let start = atan2(g.p.y-hub.y,g.p.x-hub.x)+.35*(g.seed-.5);
+            let a = start+t*smoothstep(0.,.25,t)*f.turns*2.*DG_PI;
             let loop_r = g.len/8.+3.*cos(3.*a)+select(0.,6.*t,g.seed<.15);
-            let hub = vec3f(0,312,-66);
             let p = hub+vec3f(loop_r*cos(a),.88*loop_r*sin(a),-11.+7.*sin(3.*a+g.phase));
             return mix(g.p,p,smoothstep(0.,.25,t))+.24*bend;
         }
         case DG_LASH: {
-            let vertical = select(-1.,1.,q.y>.03);
-            let flare = vec3f(side*(.12+.28*g.seed),vertical*(.13+.61*t),.88-.28*t);
-            return g.p+s*flare+.12*bend;
+            // A J curl leaves the lid almost straight. The cubic bends
+            // the distal third upward as forward growth slows. Sample the
+            // same guide at three segments for tiles or twelve for coils.
+            let outer = smoothstep(.26,.55,abs(q.x));
+            let out = normalize(vec3f(side*(.04+.31*outer+.12*g.seed),0,1));
+            let fan = 1.-.24*(1.-smoothstep(.25,.39,abs(q.x)));
+            if dg_lid_coords(q).y>=0. {
+                let hook = t*t*(.86+.14*g.seed);
+                return g.p+s*fan*((1.-.30*hook)*out+vec3f(0,.11+.39*hook,0))+.10*bend;
+            }
+            return g.p+.64*s*fan*((1.-.12*t)*out-vec3f(0,.28+.24*t,0))+.07*bend;
         }
-        case DG_BROW: { return g.p+s*(g.h+.18*g.n)+bend-vec3f(0,1.2*t*t,0); }
+        case DG_BROW: {
+            // The lateral tail lies flatter. Scale its fall by strand
+            // length so a new, short hair cannot turn back into the brow.
+            let tail = smoothstep(.39,.63,abs(q.x));
+            let comb = g.h+mix(.21,.12,tail)*g.n;
+            return g.p+s*comb+bend-vec3f(0,s*t*(.11+.09*tail),0);
+        }
         case DG_BABY: {
             let arc = select(1.1+g.seed*1.4,2.*DG_PI*(f.turns+.13*(g.seed-.5)),f.turns>0.);
             let angle = arc*t;
@@ -550,7 +670,7 @@ fn dg_coil_curve(g: DG_Guide, f: DG_Family, t: f32, c: DG_Cfg) -> vec3f {
     let curl = a*(cos(theta)-cos(g.phase))+b*(sin(theta)-sin(g.phase));
     let height = mix(1.4,g.len,fade);
     let gather = select(.52,.14,g.seed<.22);
-    return g.p+axis*height*t+g.b*g.lat*t*gather+curl*min(1.22,.16*height)*smoothstep(0.,.32,t);
+    return g.p+axis*height*t+g.b*g.lat*t*gather+curl*min(1.55,.19*height)*smoothstep(0.,.32,t);
 }
 fn dg_attach(ids: vec3u, row: u32) -> mat3x3f {
     return fiber::basis(dg_vertex(ids.x,row),dg_vertex(ids.y,row),dg_vertex(ids.z,row));
@@ -587,15 +707,15 @@ fn dg_cranial(k: u32) -> bool {
     }
 }
 
-fn dg_skull_repel(p: vec3f, g: DG_Guide, t: f32, clear_mm: f32, c: DG_Cfg) -> vec3f {
-    let center = vec3f(0,304,26);
+fn dg_skull_plane(p: vec3f, g: DG_Guide, c: DG_Cfg) -> vec4f {
+    let center = c.ellip_ctr_bx.xyz+vec3f(0,4,-6);
     let axes = vec3f(78,102,96);
     let q = (p-center)/axes;
     let n = fiber::safely(q/axes,g.n);
     let scale = clamp(length((g.p-center)/axes),.985,1.08);
     // Legacy topologies use the tangent to the root-scaled ellipsoid.
     var plane = vec4f(n,dot(center,n)+scale*length(axes*n));
-    let info = bitcast<vec4u>(DG_HeadTopo[3]);
+    let info = DG_HeadTopo[3];
     let first = info.x+u32(c.cam.w)*info.w;
     if info.w==544u && first+544u<=arrayLength(&DG_HeadTopo) {
         // The nearest support plane bounds both tiers, even between
@@ -605,25 +725,35 @@ fn dg_skull_repel(p: vec3f, g: DG_Guide, t: f32, clear_mm: f32, c: DG_Cfg) -> ve
         var best = -1e6;
         for (var y=max(0,el-2); y<=min(16,el+2); y++) {
             for (var x=az-2; x<=az+2; x++) {
-                let candidate = DG_HeadTopo[first+u32(y*32+((x+32)%32))];
+                let candidate = bitcast<vec4f>(DG_HeadTopo[first+u32(y*32+((x+32)%32))]);
                 let gap = dot(candidate.xyz,p)-candidate.w;
                 if gap>best { best=gap; plane=candidate; }
             }
         }
     }
-    // The follicle stays attached at t=0. All free controls clear the
-    // supporting plane, including the first bend away from the skin.
-    let emergence = (1.-smoothstep(0.,.42,t))*max(0.,1.2-dot(p-g.p,g.n));
-    let lifted = p+emergence*g.n;
-    let deficit = clear_mm+plane.w-dot(lifted,plane.xyz);
-    return lifted+max(0.,deficit)*plane.xyz;
+    return plane;
+}
+fn dg_skull_repel(p: vec3f, g: DG_Guide, t: f32, clear_mm: f32, c: DG_Cfg) -> vec3f {
+    if t==0. { return g.p; }
+    let plane = dg_skull_plane(p,g,c);
+    // Measure concavity once at the follicle. Measuring the root against
+    // a later control's plane would also subtract the curvature of the skull.
+    let clear_t = mix(.45,clear_mm,smoothstep(0.,.32,t));
+    let support = plane.w-g.root_gap*(1.-smoothstep(0.,.35,t));
+    var lifted = p+max(0.,clear_t+support-dot(p,plane.xyz))*plane.xyz;
+    let neck = lifted-c.ellip_ctr_bx.xyz-vec3f(0,-65,-20);
+    if neck.y<0. {
+        let outwards = fiber::safely(vec3f(neck.x,0,neck.z),vec3f(0,0,-1));
+        lifted+=outwards*max(0.,56.+clear_t-length(neck.xz))*smoothstep(0.,12.,-neck.y);
+    }
+    return lifted;
 }
 
 @compute @workgroup_size(64)
 fn dg_bake_strands(@builtin(global_invocation_id) gid: vec3u) {
     let id = gid.x;
     if id>=arrayLength(&DG_MetaOut)/2u { return; }
-    DG_MetaOut[2u*id+1u]=vec4f(0);
+    DG_MetaOut[2u*id+1u]=vec4u(0);
     let c = dg_cfg();
     let s = u32(c.cam.w);
     let r = DG_RECIPES[s];
@@ -639,14 +769,15 @@ fn dg_bake_strands(@builtin(global_invocation_id) gid: vec3u) {
     }
     if slot==8u { return; }
     first+=ordinal*(f.segs+1u);
-    if first+f.segs>=arrayLength(&DG_CPsOut)/2u { return; }
-    let seed = dg_hash(id+3541u);
-    let mass = DG_Mass[(slot+1u)*DG_FACE_CAP-1u];
     // Even a disabled strand retains its CP extent. Its slots are invalidated
     // during projection so a recipe switch cannot expose stale segments.
     let k = f.kind;
     let tag = (k<<8u)|(f.segs+1u);
-    DG_MetaOut[2u*id+1u]=bitcast<vec4f>(vec4u(first,tag|0x80u,0,0));
+    DG_MetaOut[2u*id+1u]=vec4u(first,tag|0x80u,0,0);
+    if f.segs==0u || f.segs>15u || first+f.segs>=arrayLength(&DG_CPsOut)/2u { return; }
+    if r.coils && (id>=DG_COIL_CAP || f.segs!=DG_COIL_SEGS) { return; }
+    let seed = dg_hash(id+3541u);
+    let mass = DG_Mass[(slot+1u)*DG_FACE_CAP-1u];
     if mass==0u { return; }
     let u = (f32(ordinal)+dg_rand(seed))/f32(f.count);
     let face = dg_face_at(slot,min(mass-1u,u32(u*f32(mass))));
@@ -666,17 +797,17 @@ fn dg_bake_strands(@builtin(global_invocation_id) gid: vec3u) {
         root=dg_interp(ids,bary,2);
         q=dg_local(root,c);
         z=dg_zones(root,dg_interp(ids,bary,3),c,r);
-        if z.ear<.5 && dg_weight(k,z,q,r)>0. { break; }
+        if dg_weight(k,z,q,r)>0. { break; }
         if attempt==4u { return; }
         ab=mix(ab,vec2f(1./3.),select(.58,1.,attempt==3u));
     }
-    let uv = DG_HeadTopo[i].yz*bary.x+DG_HeadTopo[i+1u].yz*bary.y+DG_HeadTopo[i+2u].yz*bary.z;
+    let uv = bitcast<vec2f>(DG_HeadTopo[i].yz)*bary.x+bitcast<vec2f>(DG_HeadTopo[i+1u].yz)*bary.y+
+        bitcast<vec2f>(DG_HeadTopo[i+2u].yz)*bary.z;
     let frame0 = dg_attach(ids,2);
     let n = frame0[2];
     let coin = dg_rand(seed+3u);
     let h = dg_tangent(n,dg_flow(k,q,r,coin));
     let b = cross(n,h);
-    let phase = dg_rand(seed+4u)*2.*DG_PI;
     let face_hair = k==DG_BEARD || k==DG_MOUSTACHE || k==DG_STUBBLE;
     let short = k==DG_BROW || face_hair || k==DG_BABY;
     let growth = select(select(1.,.46,coin<.24),1.48,coin>.92);
@@ -685,25 +816,50 @@ fn dg_bake_strands(@builtin(global_invocation_id) gid: vec3u) {
     let code = dg_tutam_encode(root,h,n,min(.5*(f.len.x+f.len.y),28.),cell,select(.64,.32,k==DG_WISP));
     let pull = select(c.tutam_b.w,cell.z,face_hair || k==DG_BROW);
     let lat = (f32((code>>4u)&15u)/7.5-1.)*1.6*pull;
-    let guide = DG_Guide(root,n,h,b,len,lat,phase,ordinal,coin,z.hair);
+    // The clump that shades together also turns together. Let boundary
+    // hairs escape the guide. Keep individual phases on fine orbital
+    // hairs and wisps, and leave each follicle and length unchanged.
+    let tuft = code&15u;
+    let edge = f32((code>>8u)&15u)/15.;
+    let loose = k==DG_BROW || k==DG_LASH || k==DG_WISP || k==DG_BABY;
+    let gather = select(pull*(1.-smoothstep(.52,1.,edge)),0.,loose);
+    let wave = dg_rand(seed+4u);
+    // Take the shortest arc on the phase circle across the 0/1 seam.
+    let turn = fract(dg_rand(tuft+173u)-wave+.5)-.5;
+    let phase = (wave+gather*turn)*2.*DG_PI;
+    let lift = mix(coin,(f32(tuft)+.5)/16.,gather);
+    var guide = DG_Guide(root,n,h,b,len,lat,phase,ordinal,lift,z.hair,0.);
+    if dg_cranial(k) {
+        let plane = dg_skull_plane(root,guide,c);
+        guide.root_gap=max(0.,plane.w-dot(root,plane.xyz));
+    }
     let grey = dg_silver(code,seed+6u,r,k,q,face_hair);
     let r0 = mix(f.radius.x,f.radius.y,dg_rand(seed+7u))*.001;
-    let feather = select(1.,mix(.50,1.,smoothstep(-r.border.x,r.border.x,z.hair)),k==DG_BABY);
+    var feather = 1.;
+    if k==DG_BABY { feather=mix(.50,1.,smoothstep(-r.border.x,r.border.x,z.hair)); }
+    if k==DG_BROW { feather=1.-.30*smoothstep(.46,.65,abs(q.x)); }
+    let lash = k==DG_LASH;
+    let upper = lash && dg_lid_coords(q).y>=0.;
+    let taper = select(select(.76,.88,k==DG_BROW || k==DG_BABY),.96,lash);
     let density = select(select(1.8,.75,face_hair),.28,short && !face_hair)*feather;
-    DG_MetaOut[2u*id]=bitcast<vec4f>(vec4u(ids,dg_pair(ab)));
-    DG_MetaOut[2u*id+1u]=bitcast<vec4f>(vec4u(first,tag|(code<<16u),dg_pair(uv),fiber::pack_half2(vec2f(grey,density))));
+    DG_MetaOut[2u*id]=vec4u(ids,dg_pair(ab));
+    DG_MetaOut[2u*id+1u]=vec4u(first,tag|(code<<16u),dg_pair(uv),fiber::pack_half2(vec2f(grey,density)));
     for (var j=0u; j<=f.segs; j++) {
         let t = f32(j)/f32(f.segs);
         var p: vec3f;
         if r.coils { p=dg_coil_curve(guide,f,t,c); } else { p=dg_curve(guide,f,t,c); }
-        let taper = select(.76,.88,k==DG_BROW || k==DG_BABY || k==DG_LASH);
-        let radius = r0*feather*(.72+.28*smoothstep(0.,.14,t))*(1.-taper*pow(t,1.48));
+        // Conserve subpixel coverage through the radius, including the
+        // fine tip. A separate alpha taper would attenuate it twice.
+        let radius = r0*feather*(.72+.28*smoothstep(0.,.14,t))
+                   * (1.-taper*pow(t,select(1.48,1.20,upper)));
         var offset = transpose(frame0)*(p-root);
         // Keep emergence on the exterior side of the supporting plane.
         // Long locks later follow the skull, short lashes never cross the lid.
-        if j==0u { offset=vec3f(0); }
-        if j>0u && dg_cranial(k) {
-            p = dg_skull_repel(p,guide,t,2.6+1.8*guide.seed,c);
+        if j==0u {
+            offset=vec3f(0);
+        } else if dg_cranial(k) {
+            let clearance = select(2.6+1.8*guide.seed,1.2,k==DG_BRAID);
+            p = dg_skull_repel(p,guide,t,clearance,c);
             offset = transpose(frame0)*(p-root);
         } else if j<=1u || k==DG_LASH || short || r.coils {
             offset.z=max(offset.z,radius+.035+select(0.,.16*t*len,k==DG_LASH));
@@ -722,6 +878,9 @@ fn dg_tint(r: DG_Recipe, t: f32, grey: f32) -> vec3f {
     let silver = select(vec3f(.54,.52,.49),vec3f(.16,.15,.14),r.coils);
     return mix(mix(r.root,r.tip,t),silver*(.85+.28*t),grey);
 }
+fn dg_part(p: vec3f, c: DG_Cfg, r: DG_Recipe) -> f32 {
+    return (1.-smoothstep(.5,3.,abs(p.x-c.ellip_ctr_bx.x-r.part)))*c.misc.w;
+}
 @compute @workgroup_size(128)
 fn dg_clear_density(@builtin(global_invocation_id) gid: vec3u) {
     if gid.x<arrayLength(&DG_DensityOut) { atomicStore(&DG_DensityOut[gid.x],0u); }
@@ -729,7 +888,7 @@ fn dg_clear_density(@builtin(global_invocation_id) gid: vec3u) {
 @compute @workgroup_size(64)
 fn dg_deposit(@builtin(global_invocation_id) gid: vec3u) {
     if gid.x>=arrayLength(&DG_StrandMeta)/2u { return; }
-    let h = bitcast<vec4u>(DG_StrandMeta[gid.x*2u+1u]);
+    let h = DG_StrandMeta[gid.x*2u+1u];
     let count = h.y&255u;
     if count<2u || count>16u { return; }
     let c = dg_cfg();
@@ -739,13 +898,16 @@ fn dg_deposit(@builtin(global_invocation_id) gid: vec3u) {
     let detail = k==DG_LASH || k==DG_BROW;
     let beard = k==DG_BEARD || k==DG_STUBBLE || k==DG_MOUSTACHE;
     let p0 = DG_StrandCPs[2u*h.x+1u].xyz;
-    let part = (1.-smoothstep(.5,3.,abs(p0.x-c.ellip_ctr_bx.x-r.part)))*c.misc.w;
+    let part = dg_part(p0,c,r);
     let ch = select(select(0u,1u,beard),2u,detail);
-    let weight = select(1.,.33,k==DG_BABY)*select(1.-part,1.,detail||beard);
+    // Sparse stubble contributes pits without the optical mass of a curl.
+    let weight = select(1.,.33,k==DG_BABY || k==DG_STUBBLE)*select(1.-part,1.,detail||beard);
     atomicAdd(&DG_DensityOut[4u*(chart.y*1024u+chart.x)+ch],u32(round(256.*weight)));
+    atomicAdd(&DG_DensityOut[DG_ROOT_COUNT],1u);
     if !r.coils || detail { return; }
     let grey = fiber::unpack_half2(h.w).x;
     var prev = p0;
+    var contributed = false;
     for (var j=1u; j<count; j++) {
         let cp = DG_StrandCPs[2u*(h.x+j)+1u];
         let radius = DG_StrandCPs[2u*(h.x+j)].w;
@@ -753,12 +915,14 @@ fn dg_deposit(@builtin(global_invocation_id) gid: vec3u) {
         if dg_inside(q) {
             let mass = 2048.*radius*distance(cp.xyz,prev);
             let add = vec4u(round(mass*vec4f(dg_tint(r,cp.w,grey),1)));
+            contributed = contributed || add.w!=0u;
             for (var i=0u; i<4u; i++) {
                 atomicAdd(&DG_DensityOut[DG_ROOT_WORDS+4u*dg_voxel(vec3u(q))+i],add[i]);
             }
         }
         prev=cp.xyz;
     }
+    if contributed { atomicAdd(&DG_DensityOut[DG_VOLUME_ROOT_COUNT],1u); }
 }
 @compute @workgroup_size(8,8)
 fn dg_bake_root_maps(@builtin(global_invocation_id) gid: vec3u) {
@@ -776,7 +940,7 @@ fn dg_bake_root_maps(@builtin(global_invocation_id) gid: vec3u) {
     }
     let r = DG_RECIPES[u32(DG_GroomCfg[0].w)];
     let masks = vec3f(1)-exp(-sum*vec3f(.34,.22,.33));
-    let tau = 1.5*r.mass.x*masks.x+.52*masks.y+.18*masks.z;
+    let tau = .90*r.mass.x*masks.x+.30*masks.y+.12*masks.z;
     textureStore(DG_RootOut,p,vec4f(tau,masks.x,masks.y+.4*masks.z,pit));
 }
 @compute @workgroup_size(4,4,4)
@@ -801,8 +965,8 @@ fn dg_skin_root_couple_packed(root: vec4f, nl: f32, jacobian_j: f32, forward: f3
     let inv_j = 1./max(.25,jacobian_j);
     let tau = root.x*inv_j;
     let sd = smoothstep(.08,.92,root.y);
-    let kok = (vec3f(1)-vec3f(.18,.16,.20)*sd)*(vec3f(1)-vec3f(.16,.13,.11)*root.z)*
-        (1.-.25*root.w);
+    let kok = (vec3f(1)-vec3f(.11,.10,.12)*sd)*(vec3f(1)-vec3f(.09,.075,.065)*root.z)*
+        (1.-.22*root.w);
     let vis = exp(-tau*vec2f(1./max(.15,nl),1.55*.785));
     return DG_RootSkinMod(mix(forward,1.,vis.x),mix(forward,1.,vis.y),
         pow(max(kok,vec3f(.01)),vec3f(inv_j)),sd,saturate(sd+root.z));
@@ -816,24 +980,22 @@ fn dg_skin_root_couple(uv: vec2f, nl: f32, jacobian_j: f32, forward: f32) -> DG_
     return dg_skin_root_couple_packed(dg_root_map(uv),nl,jacobian_j,forward);
 }
 
-// Blend the chart histogram into a continuous rest-space scalp. A beard
-// zone only applies to recipes that actually grow a beard.
+// Keep scalp support across parting seams. Facial hair needs local root
+// deposits even inside a fully eligible jaw. The chart's Z channel also
+// includes brows and lashes, which must never seed a volumetric coat.
 fn dg_anatomical_roots(uv: vec2f, p: vec3f, mask: vec3f, nl: f32, c: DG_Cfg) -> DG_RootSkinMod {
-    let s = u32(c.cam.w);
-    let r = DG_RECIPES[s];
+    let r = DG_RECIPES[u32(c.cam.w)];
     let z = dg_zones(p,mask,c,r);
-    let scalp = smoothstep(2.,14.+r.border.x,z.hair);
-    var jaw = 0.;
-    for (var i=0u; i<8u; i++) {
-        if DG_FAMILIES[8u*s+i].kind==DG_BEARD { jaw=smoothstep(2.,15.,z.jaw); }
-    }
-    let grain = sin(dot(p,vec3f(7.13,3.84,5.23)))*cos(dot(p,vec3f(2.54,-6.83,3.72)));
-    let zones = vec2f(scalp,jaw)*(1.-z.ear)*(.85+.045*grain);
     let deposited = dg_root_map(uv);
-    let field = mix(deposited.yz,zones,.62);
-    let tau = mix(deposited.x,1.25*r.mass.x*zones.x+.48*zones.y,.62);
-    var roots = dg_skin_root_couple_packed(vec4f(tau,field,deposited.w),nl,1.,.12);
-    roots.undercoat_mask = max(roots.undercoat_mask,max(zones.x,zones.y));
+    let scalp = smoothstep(2.,14.+r.border.x,z.hair)*(1.-.85*dg_part(p,c,r));
+    let jaw = smoothstep(-2.,11.,z.jaw)*dg_beard_tufts(dg_local(p,c),r);
+    let beard = max(jaw,z.moustache)*saturate(deposited.z);
+    let grain = sin(dot(p,vec3f(7.13,3.84,5.23)))*cos(dot(p,vec3f(2.54,-6.83,3.72)));
+    let zones = vec2f(scalp,beard)*(1.-z.ear)*(.85+.045*grain);
+    let field = mix(deposited.yz,zones,vec2f(.35,.15));
+    let tau = mix(deposited.x,.72*r.mass.x*zones.x+.15*zones.y,.35);
+    var roots = dg_skin_root_couple_packed(vec4f(tau,field,deposited.w),nl,1.,.24);
+    roots.undercoat_mask = saturate(max(roots.scalp_desat,zones.x)+zones.y);
     return roots;
 }
 
@@ -914,16 +1076,50 @@ fn dg_key_visibility(p: vec3f, l: vec3f) -> f32 {
     let z = textureLoad(DG_KeyZ,vec2i(uv*vec2f(textureDimensions(DG_KeyZ))),0);
     return smoothstep(-1.,.2,(z-.5)*520.+dot(l,d)+.42);
 }
-fn dg_shade_fiber(p: vec3f, n: vec3f, tangent: vec3f, view: vec3f, sigma: vec3f,
-                  grey: bool, density: f32, beta: vec2f, variance: f32, c: DG_Cfg) -> vec3f {
+
+// Reflect the key across the portrait axis, then lower and widen the
+// return angle. This follows a relit key without sampling its shadow map.
+fn dg_fill_dir(key: vec3f) -> vec3f {
+    return normalize(key*vec3f(-1.25,.62,1));
+}
+
+// A broad neutral card and warm light returned from below the face.
+// Share the same irradiance between the strands and the unresolved volume.
+fn dg_fill_bounce(n: vec3f, fill: vec3f, c: DG_Cfg) -> vec3f {
+    let power = c.key_dir_i.w*dot(c.key_col_sp.rgb,DG_LUMA);
+    let card = .36*saturate(.30+.70*dot(n,fill));
+    let bounce = c.sky_bounce.w*saturate(.52-.48*n.y)*vec3f(.16,.095,.058);
+    return power*(vec3f(card)+bounce);
+}
+
+fn dg_tinted_fiber(p: vec3f, n: vec3f, tangent: vec3f, view: vec3f, sigma: vec3f,
+                   grey: bool, density: f32, beta: vec2f, variance: f32, c: DG_Cfg,
+                   tint: vec3f) -> vec3f {
     let so = clamp(dot(tangent,view),-.99987,.99987);
     let v = dg_tangent(tangent,view);
-    var light = vec3f(0);
     let bank = select(0,16,grey);
+    // Use the integrated fiber response for broad sources. Only the key
+    // and strip need directional lookups in the azimuthal scattering LUT.
+    let sky = exp(-1.55*.785*density);
+    let fill = dg_fill_bounce(n,dg_fill_dir(c.key_dir_i.xyz),c);
+    let ambient = c.sky_bounce.rgb+fill/DG_PI;
+    let indirect = mix(c.sky_bounce.w*vec3f(.15,.085,.055),ambient,sky);
+    // The pigment return shares the cylinder's key shadow. Otherwise
+    // silver tips glow even where a swept lock passes behind the skull.
+    let key = c.key_col_sp.rgb*c.key_dir_i.w*dg_key_visibility(p,c.key_dir_i.xyz);
+    let wrap = saturate(.5+.5*dot(n,c.key_dir_i.xyz));
+    var light = tint*(c.sky_bounce.rgb+fill+wrap*key);
+    // Directional albedo depends on the outgoing angle alone. Reuse
+    // the three bilinear reads across both sources.
+    var album: array<vec2f,3>;
+    for (var j=0u; j<3u; j++) {
+        let uv = vec2f(abs(so)*31.,f32(bank)+15.*sqrt(saturate(sigma[j]/8.)));
+        album[j] = dg_bilinear(DG_HairAlbumLut,uv,vec2i(31,bank+15)).xy;
+        light[j]+=album[j].x*indirect[j];
+    }
     for (var k=0u; k<2u; k++) {
         let l = select(c.key_dir_i.xyz,c.rim_dir_b.xyz,k==1u);
-        var e = c.rim_col_fl.rgb*c.rim_dir_b.w;
-        if k==0u { e=c.key_col_sp.rgb*c.key_dir_i.w*dg_key_visibility(p,l); }
+        let e = select(key,c.rim_col_fl.rgb*c.rim_dir_b.w,k==1u);
         let si = clamp(dot(tangent,l),-.99987,.99987);
         let ci = sqrt(1.-si*si);
         let tau = density*ci/max(.15,dot(n,l));
@@ -934,19 +1130,19 @@ fn dg_shade_fiber(p: vec3f, n: vec3f, tangent: vec3f, view: vec3f, sigma: vec3f,
         let m1 = dg_longitudinal(theta,width);
         let m2 = dg_longitudinal(theta,width+(.1+tau)*.14);
         for (var j=0u; j<3u; j++) {
-            let alb = dg_bilinear(DG_HairAlbumLut,vec2f(abs(so)*31.,f32(bank)+15.*sqrt(saturate(sigma[j]/8.))),
-                vec2i(31,bank+15)).xy;
+            let alb = album[j];
             let np = dg_np(phi,so,sigma[j],grey);
             let broad = mix(np,vec4f(alb.x/(8.*DG_PI)),saturate(1.6*(beta.y-.26)));
             let scatter = pow(clamp(alb.y,.001,.98),tau);
             light[j]+=e[j]*ci*(tr*dot(m1,broad)+(1.-tr)*scatter*dot(m2,broad));
-            if k==0u {
-                let sky = exp(-1.55*.785*density);
-                light[j]+=alb.x*(sky*c.sky_bounce[j]+(1.-sky)*c.sky_bounce.w*vec3f(.15,.085,.055)[j]);
-            }
         }
     }
     return light;
+}
+
+fn dg_shade_fiber(p: vec3f, n: vec3f, tangent: vec3f, view: vec3f, sigma: vec3f,
+                  grey: bool, density: f32, beta: vec2f, variance: f32, c: DG_Cfg) -> vec3f {
+    return dg_tinted_fiber(p,n,tangent,view,sigma,grey,density,beta,variance,c,vec3f(0));
 }
 
 // Skin attachment and projection shared by both paths. Correct both the
@@ -985,20 +1181,25 @@ fn dg_store_segment(slot: u32, a: vec4f, b: vec4f, ca: vec3f, cb: vec3f, id: u32
 @compute @workgroup_size(64)
 fn dg_project_strands(@builtin(global_invocation_id) gid: vec3u) {
     let id = gid.x;
-    if id>=arrayLength(&DG_StrandMeta)/2u { return; }
-    let h = bitcast<vec4u>(DG_StrandMeta[2u*id+1u]);
-    let count = h.y&127u;
     // A combined schedule resolves coils separately. Keep the tiled
     // stream for live vellus, without drawing the same ribbons twice.
-    if DG_GroomCfg[15].y != 0.0 { return; }
+    if DG_GroomCfg[15].y!=0. || id>=arrayLength(&DG_StrandMeta)/2u { return; }
+    let h = DG_StrandMeta[2u*id+1u];
+    let count = h.y&127u;
+    if count==0u { return; }
+    let cap = min(DG_VELLUS_SEG_BASE,arrayLength(&DG_ScreenOut)/3u);
     let first_seg = h.x-id;
-    if count<2u || count>16u || h.x<id || first_seg+count-1u>min(DG_VELLUS_SEG_BASE,arrayLength(&DG_ScreenOut)/3u) { return; }
-    // Records are dense even for a disabled root. The last one publishes
-    // the extent without 60k lanes contending on a single append counter.
-    if id+1u==arrayLength(&DG_StrandMeta)/2u || (bitcast<u32>(DG_StrandMeta[2u*id+3u].y)&127u)==0u {
-        atomicStore(&DG_BinMeta[7],first_seg+count-1u);
+    let disabled = (h.y&128u)!=0u;
+    if count<2u || h.x<id || first_seg+count-1u>cap {
+        // Disabled roots are already in the requested-minus-deposited count.
+        if !disabled { atomicAdd(&DG_BinMeta[5],1u); }
+        return;
     }
-    if (h.y&128u)!=0u || h.x+count>arrayLength(&DG_StrandCPs)/2u {
+    // Publish every complete range, even those about to be invalidated.
+    // A truncated final strand must never hide the entire earlier prefix.
+    atomicMax(&DG_BinMeta[7],first_seg+count-1u);
+    if disabled || count>16u || h.x+count>arrayLength(&DG_StrandCPs)/2u {
+        if !disabled { atomicAdd(&DG_BinMeta[5],1u); }
         for (var j=0u; j<count-1u; j++) { DG_ScreenOut[3u*(first_seg+j)]=vec4f(-1); }
         return;
     }
@@ -1006,17 +1207,24 @@ fn dg_project_strands(@builtin(global_invocation_id) gid: vec3u) {
     let cam = dg_camera(c);
     let kind = (h.y>>8u)&255u;
     let cranial = dg_cranial(kind);
-    // The rest CDF is stratified by surface area. At portrait scale one
-    // representative carries each group's summed subpixel width. Vary
-    // its index to avoid phase-locking to the three plait bundles.
+    // A fixed survivor in each triplet prevents the entire groom from
+    // changing identity on a zoom. Hand off the two other widths in
+    // sequence. Their three factors always sum to three, including at
+    // the 0.414 mm/px portrait. Scramble rank across plait crossings.
     let pitch = cam.pixel_scale_at_1mm*distance(cam.eye_mm,cam.target_mm);
-    let bundle = select(1u,1u+u32(round(5.*smoothstep(.16,.41,pitch))),cranial);
-    if bundle>1u && id%bundle!=dg_hash(id/bundle)%bundle {
+    var bundle = 1.;
+    if cranial && pitch>.24 {
+        let rank = (id%3u+3u-dg_hash(id/3u)%3u)%3u;
+        let a = smoothstep(.24,.34,pitch);
+        let b = smoothstep(.31,.41,pitch);
+        bundle = vec3f(1.+a+b,1.-a,1.-b)[rank];
+    }
+    if bundle<=0. {
         for (var j=0u; j<count-1u; j++) { DG_ScreenOut[3u*(first_seg+j)]=vec4f(-1); }
         return;
     }
     let r = DG_RECIPES[u32(c.cam.w)];
-    let bind = bitcast<vec4u>(DG_StrandMeta[2u*id]);
+    let bind = DG_StrandMeta[2u*id];
     let weights = dg_bary(bind.w);
     let root = dg_interp(bind.xyz,weights,0);
     let basis = dg_attach(bind.xyz,0);
@@ -1048,17 +1256,24 @@ fn dg_project_strands(@builtin(global_invocation_id) gid: vec3u) {
         let tangent = fiber::safely(next.xyz-last.xyz,n);
         let t = DG_StrandCPs[(h.x+j)*2u+1u].w;
         var px = dg_screen(cam,cp);
-        px.w *= f32(bundle);
         let view = plens_view_dir(cam,cp.xyz);
         let var_angle = fiber::curvature_var(fiber::safely(cp.xyz-last.xyz,tangent),tangent,
             fiber::safely(next.xyz-cp.xyz,tangent),.05*distance(last.xyz,next.xyz),view,c.key_dir_i.xyz,
-            .1*cp.w*f32(bundle)/max(px.w,1e-6),DG_SIGMA_PX);
+            .1*cp.w/max(px.w,1e-6),DG_SIGMA_PX);
+        px.w *= bundle;
+        // A lock sweeping around the crown can end on the far side.
+        // Follow the ellipsoid gradient for canopy lighting, keeping the
+        // fitted emergence normal on the root and all facial fibers.
+        var canopy = n;
+        if cranial {
+            let radial = fiber::safely(dg_local(cp.xyz,c)*c.ellip_inv_by.xyz,n);
+            canopy = fiber::safely(mix(n,radial,smoothstep(0.,.42,t)),radial);
+        }
         let bleach = select(mix(1.35,.64,t),1.,lash);
-        let light = dg_shade_fiber(cp.xyz,n,tangent,view,sigma*bleach,grey_d.x>.5,
-            grey_d.y*(1.-t)/max(j_area,.25),r.beta,var_angle,c);
-        let tuft = dg_tutam_shade(h.y>>16u,t,seed,c.tutam_a,c.tutam_b,c.tutam_warm_vy.rgb);
         let tint = select(dg_tint(r,t,grey_d.x),min(r.root,vec3f(.018,.015,.013)),lash);
-        var rgb = (light+tint*(.32+.41*t))*tuft;
+        let light = dg_tinted_fiber(cp.xyz,canopy,tangent,view,sigma*bleach,grey_d.x>.5,
+            grey_d.y*(1.-t)/max(j_area,.25),r.beta,var_angle,c,tint*(.32+.41*t));
+        var rgb = light*dg_tutam_shade(h.y>>16u,t,seed,c.tutam_a,c.tutam_b,c.tutam_warm_vy.rgb);
         if kind==DG_BRAID || kind==DG_TAIL {
             let turns = select(2.,3.,kind==DG_BRAID);
             rgb*=.775+.225*cos(4.*DG_PI*turns*t+4.18879*f32(id%3u));
@@ -1081,7 +1296,9 @@ fn dg_bake_vellus(@builtin(global_invocation_id) gid: vec3u) {
     let c = dg_cfg();
     let r = DG_RECIPES[u32(c.cam.w)];
     let face = dg_face_at(8u,u32((f32(i)+.5)*f32(total)/f32(limit)));
-    let ids = dg_indices(dg_patch(c,face));
+    let corner = dg_patch(c,face);
+    if corner==0u { return; }
+    let ids = dg_indices(corner);
     let bary = vec3f(1./3.);
     let p = dg_interp(ids,bary,2);
     let z = dg_zones(p,dg_interp(ids,bary,3),c,r);
@@ -1141,6 +1358,7 @@ fn dg_fuzz_weight(seed: u32, f: DG_FuzzPatch, ids: vec3u, c: DG_Cfg) -> f32 {
 @compute @workgroup_size(64)
 fn dg_vellus_count(@builtin(global_invocation_id) gid: vec3u) {
     let i = gid.x;
+    if i>=arrayLength(&DG_TileCounts) { return; }
     var alive = 0u;
     if i<arrayLength(&DG_VellusTris) && DG_VellusTris[i].w!=0u {
         let tri = DG_VellusTris[i];
@@ -1158,11 +1376,13 @@ fn dg_vellus_count(@builtin(global_invocation_id) gid: vec3u) {
 // unconditional. One lane scans a contiguous chunk, even on the larger grid.
 var<workgroup> dg_sums: array<u32,256>;
 fn dg_prefix(lane: u32, count: u32) -> u32 {
-    let width = count/256u;
+    let width = (count+255u)/256u;
+    let begin = lane*width;
+    let end = min(begin+width,count);
     var subtotal = 0u;
     var peak = 0u;
-    for (var i=0u; i<width; i++) {
-        let v = DG_CountsIn[lane*width+i];
+    for (var i=begin; i<end; i++) {
+        let v = DG_CountsIn[i];
         subtotal+=v; peak=max(peak,v);
     }
     dg_sums[lane]=subtotal;
@@ -1184,8 +1404,7 @@ fn dg_prefix(lane: u32, count: u32) -> u32 {
         workgroupBarrier();
     }
     var sum = dg_sums[lane];
-    for (var i=0u; i<width; i++) {
-        let index = lane*width+i;
+    for (var index=begin; index<end; index++) {
         DG_TileOffsets[index]=sum;
         sum+=DG_CountsIn[index];
     }
@@ -1193,10 +1412,14 @@ fn dg_prefix(lane: u32, count: u32) -> u32 {
 }
 @compute @workgroup_size(256)
 fn dg_vellus_scan(@builtin(local_invocation_index) lane: u32) {
-    _ = dg_prefix(lane,DG_VELLUS_MAX_TRIS);
+    let n = min(DG_VELLUS_MAX_TRIS,arrayLength(&DG_CountsIn));
+    _ = dg_prefix(lane,n);
     if lane==0u {
         let cap = u32(DG_RECIPES[u32(DG_GroomCfg[0].w)].mass.z);
-        atomicStore(&DG_BinMeta[6],min(cap,min(DG_VELLUS_MAX_STRANDS,DG_TileOffsets[DG_VELLUS_MAX_TRIS])));
+        let requested = DG_TileOffsets[n];
+        let kept = min(requested,min(cap,DG_VELLUS_MAX_STRANDS));
+        atomicStore(&DG_BinMeta[6],kept);
+        atomicAdd(&DG_BinMeta[5],requested-kept);
     }
 }
 fn dg_vellus_strand(tri: vec4u, seed: u32, w: f32, index: u32, base: u32, cam: PLENS_Camera, c: DG_Cfg) {
@@ -1239,6 +1462,7 @@ fn dg_vellus_strand(tri: vec4u, seed: u32, w: f32, index: u32, base: u32, cam: P
 @compute @workgroup_size(64)
 fn dg_vellus_emit(@builtin(global_invocation_id) gid: vec3u) {
     let i = gid.x;
+    if i>=arrayLength(&DG_VellusTris) || i+1u>=arrayLength(&DG_OffsetsIn) { return; }
     var dst = DG_OffsetsIn[i];
     let end = min(DG_OffsetsIn[i+1u],DG_MetaIn[6]);
     if dst>=end { return; }
@@ -1277,14 +1501,28 @@ fn dg_bounds(a: vec4f, b: vec4f) -> vec4f {
 }
 @compute @workgroup_size(64)
 fn dg_clear_bins(@builtin(local_invocation_index) lane: u32) {
-    if lane<16u { atomicStore(&DG_BinMeta[lane],0u); }
+    if lane>=16u { return; }
+    var value = 0u;
+    if DG_GroomCfg[15].y>=0. {
+        if lane==5u {
+            // Count all missing slots, including recipes larger than the
+            // metadata dispatch, failed binds and incompatible coil ranges.
+            let start = 8u*u32(DG_GroomCfg[0].w);
+            var requested = 0u;
+            for (var k=0u; k<8u; k++) { requested+=DG_FAMILIES[start+k].count; }
+            value=requested-min(requested,DG_Density[DG_ROOT_COUNT]);
+        }
+        if lane==8u { value=DG_Density[DG_ROOT_COUNT]; }
+        if lane==9u { value=DG_Density[DG_VOLUME_ROOT_COUNT]; }
+    }
+    atomicStore(&DG_BinMeta[lane],value);
 }
 @compute @workgroup_size(64)
 fn dg_clear_tile_bins(@builtin(global_invocation_id) gid: vec3u) {
     if gid.x<arrayLength(&DG_TileCounts) {
         atomicStore(&DG_TileCounts[gid.x],0u);
-        // Reuse the replay flag until raster. Count and scatter consult
-        // exactly the same conservative depth bound as the K=8 cache.
+        // Keep the bound independent of raster's replay flag. A flag
+        // reinterpreted as depth would cull every strand in the tile.
         let grid = dg_grid_size();
         if gid.x<grid.x*grid.y {
             let origin = vec2u(gid.x%grid.x,gid.x/grid.x)*DG_TILE_SIZE;
@@ -1293,10 +1531,13 @@ fn dg_clear_tile_bins(@builtin(global_invocation_id) gid: vec3u) {
                 let q = min(origin+vec2u(i%8u,i/8u),frame.size.xy-1u);
                 far_z = max(far_z,textureLoad(DG_Z,vec2i(q),0));
             }
-            atomicStore(&DG_BinMeta[16u+gid.x],bitcast<u32>(far_z+.00012));
+            atomicStore(&DG_BinMeta[16u+arrayLength(&DG_TileCounts)+gid.x],bitcast<u32>(far_z));
         }
     }
     if gid.x==0u {
+        let grid = dg_grid_size();
+        let tiles = grid.x*grid.y;
+        atomicStore(&DG_BinMeta[10],tiles-min(tiles,arrayLength(&DG_TileCounts)));
         atomicStore(&DG_BinMeta[0],atomicLoad(&DG_BinMeta[7])+2u*atomicLoad(&DG_BinMeta[6]));
     }
 }
@@ -1307,13 +1548,19 @@ fn dg_bin_box(i: u32, grid: vec2u) -> DG_Box {
     let a = DG_ScreenSegs[3u*i];
     let b = DG_ScreenSegs[3u*i+1u];
     if a.w<0. { return DG_Box(vec4u(1,1,0,0),vec2f(0),vec2f(0),0,1); }
-    let box = vec4u(clamp(floor(dg_bounds(a,b)/8.),vec4f(0),vec4f(grid.xyxy-1u)));
+    // Only pixel centres are sampled. The filter support is already in
+    // dg_bounds, so the 8x8 tile spans +/-3.5 px on each axis.
+    let extent = dg_bounds(a,b)+vec4f(.499,.499,-.499,-.499);
+    let box = vec4u(clamp(floor(extent/8.),vec4f(0),vec4f(grid.xyxy-1u)));
     let d = b.xy-a.xy;
     let n = vec2f(-d.y,d.x)*inverseSqrt(max(dot(d,d),1e-8));
-    return DG_Box(box,n,a.xy,4.*(abs(n.x)+abs(n.y))+max(a.w,b.w)+DG_PAD_EXTRA,min(a.z,b.z));
+    return DG_Box(box,n,a.xy,3.501*(abs(n.x)+abs(n.y))+max(a.w,b.w)+DG_PAD_EXTRA,min(a.z,b.z));
 }
 fn dg_touches(b: DG_Box, x: u32, y: u32, tile: u32) -> bool {
-    if b.near_z>=bitcast<f32>(DG_MetaIn[16u+tile]) { return false; }
+    let depths = 16u+(arrayLength(&DG_MetaIn)-16u)/2u;
+    let far_z = bitcast<f32>(DG_MetaIn[depths+tile]);
+    // An empty bound cannot prove occlusion. Raster still tests pixel Z.
+    if far_z>0. && b.near_z>=far_z+.00012 { return false; }
     return abs(dot(vec2f(f32(x),f32(y))*8.+4.-b.origin,b.normal))<=b.span;
 }
 @compute @workgroup_size(64)
@@ -1334,9 +1581,8 @@ fn dg_tile_scan(@builtin(local_invocation_index) lane: u32) {
     let peak = dg_prefix(lane,count);
     atomicMax(&DG_BinMeta[2],peak);
     if lane==0u { atomicStore(&DG_BinMeta[1],DG_TileOffsets[count]); }
-    let width = count/256u;
-    for (var j=0u; j<width; j++) {
-        let i = lane*width+j;
+    let width = (count+255u)/256u;
+    for (var i=lane*width; i<min((lane+1u)*width,count); i++) {
         atomicStore(&DG_TileCursors[i],DG_TileOffsets[i]);
     }
 }
@@ -1883,14 +2129,15 @@ fn dg_tile_replay(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_in
 }
 
 
-// Path B. Square each texel before trilinear interpolation, including alpha.
-// The outside of the volume is vacuum, not a stretched boundary voxel.
+// Path B. Decode before filtering. Weight tint by density so a half-empty
+// voxel attenuates a curl once, without also turning its pigment black.
 fn dg_vol_vox_rgba(q: vec3i) -> vec4f {
     if !dg_inside(q) { return vec4f(0); }
     let i = dg_voxel(vec3u(q));
     if i>=arrayLength(&DG_HairVol) { return vec4f(0); }
-    let cell = unpack4x8unorm(DG_HairVol[i]);
-    return cell*cell;
+    let encoded = unpack4x8unorm(DG_HairVol[i]);
+    let cell = encoded*encoded;
+    return vec4f(cell.rgb*cell.w,cell.w);
 }
 fn dg_vol_slice(q: vec3i, f: vec2f) -> vec4f {
     let a = mix(dg_vol_vox_rgba(q),dg_vol_vox_rgba(q+vec3i(1,0,0)),f.x);
@@ -1901,7 +2148,8 @@ fn dg_sample_vol_rgba(p: vec3f, c: DG_Cfg) -> vec4f {
     let voxel = (p-c.vol_min_sig.xyz)*c.vol_scale_ao.xyz-.5;
     let q = vec3i(floor(voxel));
     let f = fract(voxel);
-    return mix(dg_vol_slice(q,f.xy),dg_vol_slice(q+vec3i(0,0,1),f.xy),f.z);
+    let cell = mix(dg_vol_slice(q,f.xy),dg_vol_slice(q+vec3i(0,0,1),f.xy),f.z);
+    return vec4f(cell.rgb/max(cell.w,1e-8),cell.w);
 }
 fn dg_hair_vol_visibility(p: vec3f, l: vec3f, c: DG_Cfg) -> f32 {
     let d0 = dg_sample_vol_rgba(p+l*1.5,c).w;
@@ -1924,6 +2172,7 @@ fn dg_scatter_curl_skin(p_rest_mm: vec3f, n_geo: vec3f, v_dir: vec3f, undercoat_
     let key = c.key_dir_i.xyz;
     let near_vis = dg_hair_vol_visibility(p_rest_mm+4.125*v_dir,key,c);
     let far_vis = dg_hair_vol_visibility(p_rest_mm+12.375*v_dir,key,c);
+    let ambient = c.sky_bounce.rgb+dg_fill_bounce(n_geo,dg_fill_dir(key),c);
     let fwd = pow(saturate(.5-.5*dot(v_dir,key)),3.);
     let rim = pow(saturate(.5-.5*dot(v_dir,c.rim_dir_b.xyz)),3.);
     var scatter = vec3f(0);
@@ -1934,29 +2183,31 @@ fn dg_scatter_curl_skin(p_rest_mm: vec3f, n_geo: vec3f, v_dir: vec3f, undercoat_
         if cell.w<.0015 { continue; }
         let vis = mix(near_vis,far_vis,saturate((f32(k)-2.)*.2));
         let radiance = (cell.rgb*(.56+.54*vis)+vec3f(.032,.024,.018)*fwd*vis)*c.key_col_sp.rgb
-            +c.rim_glow_tier.rgb*(.14*rim*vis)+cell.rgb*c.sky_bounce.rgb*(.35+.65*vis);
+            +c.rim_glow_tier.rgb*(.14*rim*vis)+cell.rgb*ambient*(.35+.65*vis);
         let transmit = exp(-DG_SCATTER_DS_MM*c.vol_min_sig.w*cell.w);
         scatter=mix(radiance,scatter,transmit);
         tr*=transmit;
     }
     // Share the near visibility anchor with the receptor under the canopy.
     let shadow = mix(1.,near_vis,undercoat_mask*(.65+.21*saturate(dot(n_geo,key))));
-    let bounce = (1.-shadow)*c.sky_bounce.w*vec3f(.065,.042,.028)*c.key_col_sp.rgb;
+    let bounce = (1.-shadow)*c.sky_bounce.w*vec3f(.075,.048,.032)*c.key_col_sp.rgb;
     return DG_ScatterCurlOut(shadow,bounce,scatter*undercoat_mask,mix(1.,tr,undercoat_mask));
 }
 fn dg_coils_skin_undercoat(skin: vec3f, p: vec3f, n: vec3f, v: vec3f, mask: f32, c: DG_Cfg) -> vec3f {
     if c.misc.y!=1. { return skin; }
     let r = DG_RECIPES[u32(c.cam.w)];
-    let feather = smoothstep(.01,.94,mask);
+    let feather = smoothstep(.05,.95,mask);
     if feather<=.01 { return skin; }
-    let subdued = mix(skin,r.coat+skin*c.vol_scale_ao.w,feather);
     let sc = dg_scatter_curl_skin(p,n,v,feather,c);
+    // The filtered chart can cover an empty gap between tufts. Tint only
+    // where the ray also found fibers. vol_trans already carries feather.
+    let subdued = mix(skin,r.coat+skin*c.vol_scale_ao.w,1.-sc.vol_trans);
     return (subdued*sc.skin_shadow+sc.skin_bounce)*sc.vol_trans+sc.vol_rgb;
 }
 
-// Thirteen posed CPs, then the radial normal and (kind, guard, tutamKod),
-// then albedo and a quantized root translation / spring weight.
-// Rest-space visibility follows the same follicle throughout a jaw motion.
+// Thirteen posed CPs with half2(radius, key visibility), then the root
+// normal and (kind, tutamKod), then root translation and silver fraction.
+// Sample the rest volume at the original controls, even on a moving jaw.
 @compute @workgroup_size(64)
 fn dg_pose_coils(@builtin(global_invocation_id) gid: vec3u) {
     let id = gid.x;
@@ -1965,11 +2216,10 @@ fn dg_pose_coils(@builtin(global_invocation_id) gid: vec3u) {
     DG_CoilsOut[base]=vec4f(-1);
     if DG_GroomCfg[15].y != 1.0 { return; }
     if id>=arrayLength(&DG_StrandMeta)/2u { return; }
-    let info = bitcast<vec4u>(DG_StrandMeta[2u*id+1u]);
+    let info = DG_StrandMeta[2u*id+1u];
     if (info.y&255u)!=DG_COIL_SEGS+1u { return; }
     let c = dg_cfg();
-    let r = DG_RECIPES[u32(c.cam.w)];
-    let binding = bitcast<vec4u>(DG_StrandMeta[2u*id]);
+    let binding = DG_StrandMeta[2u*id];
     let b = dg_bary(binding.w);
     let root = dg_interp(binding.xyz,b,0);
     let displacement = root-dg_interp(binding.xyz,b,2);
@@ -1977,74 +2227,82 @@ fn dg_pose_coils(@builtin(global_invocation_id) gid: vec3u) {
     let n = fiber::safely(dg_interp(binding.xyz,b,1),basis[2]);
     let k = (info.y>>8u)&255u;
     let detail = k==DG_BROW || k==DG_LASH;
+    let spring = vec3f(c.ellip_ctr_bx.w,c.ellip_inv_by.w,c.misc.x);
+    let bend = (spring-n*min(0.,dot(n,spring)))*select(.64+.55*dg_rand(id),0.,detail);
     for (var j=0u; j<=DG_COIL_SEGS; j++) {
-        DG_CoilsOut[base+j]=dg_pose_cp(info.x,j,root,basis,n,k==DG_LASH);
+        let cp = dg_pose_cp(info.x,j,root,basis,n,k==DG_LASH);
+        let rest = DG_StrandCPs[2u*(info.x+j)+1u];
+        let offset = rest.w*rest.w*bend;
+        var vis = 1.;
+        if !detail { vis=dg_hair_vol_visibility(rest.xyz+offset,c.key_dir_i.xyz,c); }
+        // Positive halves keep the sign bit clear for the inactive sentinel.
+        let packed = fiber::pack_half2(vec2f(cp.w,vis));
+        DG_CoilsOut[base+j]=vec4f(cp.xyz+offset,bitcast<f32>(packed));
     }
     let grey = fiber::unpack_half2(info.w).x;
-    let tag = (info.y & 0xffff0000u) | (k<<8u) | u32(round(255.*grey));
-    let spring = select(.64+.55*dg_rand(id),0.,detail);
+    let tag = (info.y & 0xffff0000u) | (k<<8u);
     DG_CoilsOut[base+DG_COIL_SEGS+1u]=vec4f(n,bitcast<f32>(tag));
-    let tint = select(dg_tint(r,.62,grey),min(r.root,vec3f(.018,.015,.013)),k==DG_LASH);
-    DG_CoilsOut[base+DG_COIL_SEGS+2u]=vec4f(tint,bitcast<f32>(pack4x8snorm(vec4f(displacement/32.,spring*.8))));
+    DG_CoilsOut[base+DG_COIL_SEGS+2u]=vec4f(displacement,grey);
 }
 struct DG_Ribbon {
     @builtin(position) clip: vec4f,
     @location(0) light: vec4f,     // rgb, conserved coverage
-    @location(1) @interpolate(linear) edge: f32,
+    @location(1) @interpolate(linear) edge_dz: vec3f, // signed edge, depth in mm, flat core
 }
 struct DG_Layers {
     @location(0) accum: vec4f,
     @location(1) tau: vec4f,
 }
-fn dg_hidden() -> DG_Ribbon { return DG_Ribbon(vec4f(2,2,1,1),vec4f(0),0.); }
+fn dg_hidden() -> DG_Ribbon { return DG_Ribbon(vec4f(2,2,1,1),vec4f(0),vec3f(0)); }
 fn dg_corner(corner: u32) -> u32 { return select(0u,1u,corner==2u || corner>=4u); }
 fn dg_axis(dir: vec2f) -> vec2f {
     return vec2f(-dir.y,dir.x)*inverseSqrt(max(1e-10,dot(dir,dir)));
 }
-fn dg_ribbon(px: vec4f, axis: vec2f, corner: u32, light: vec3f, gain: f32) -> DG_Ribbon {
+fn dg_ribbon(px: vec4f, axis: vec2f, corner: u32, light: vec3f, gain: f32, dz_mm: f32) -> DG_Ribbon {
     let w = max(0.,2.*px.w);
-    let span = max(DG_MIN_SPAN_PX,1.58*w);
-    let cov = min(1.,1.11*w/span);
+    // Each smooth edge integrates to half its support. At unit gain
+    // cov * (span - feather) = w for both thin tips and resolved cores.
+    let feather = .5*DG_MIN_SPAN_PX;
+    let span = max(DG_MIN_SPAN_PX,w+feather);
+    let core = 1.-DG_MIN_SPAN_PX/span;
+    let cov = min(1.,w/feather);
     // Two triangles: a-, a+, b-, a+, b+, b-. Shared endpoints use the
     // same normal and span on both segments, including tight coil bends.
     let sign_edge = select(-1.,1.,corner==1u || corner==3u || corner==4u);
     let q = px.xy+axis*(.5*span*sign_edge);
     let clip = vec4f((q/vec2f(frame.size.xy)-.5)*vec2f(2,-2),px.z,1);
-    return DG_Ribbon(clip,vec4f(min(light,vec3f(8)),min(.98,gain*cov)),sign_edge);
+    return DG_Ribbon(clip,vec4f(min(light,vec3f(8)),min(1.,gain*cov)),vec3f(sign_edge,dz_mm,core));
 }
 fn dg_lobe(t: vec3f, half_dir: vec3f, exponent: f32, variance: f32) -> f32 {
     let d = dot(t,half_dir);
     let eff = exponent/(1.+.5*exponent*variance);
     return pow(saturate(1.-d*d),eff)*(eff+2.)/(exponent+2.);
 }
-fn dg_bent_cp(base: u32, j: u32, spring: vec3f) -> vec4f {
-    let t = f32(j)/f32(DG_COIL_SEGS);
-    let p = DG_CoilsBuf[base+j];
-    return vec4f(p.xyz+t*t*spring,p.w);
-}
 @vertex
 fn dg_coil_vs(@builtin(vertex_index) index: u32) -> DG_Ribbon {
+    // Reject an inactive layer uniformly before fetching any per-coil data.
+    if DG_GroomCfg[15].y!=1. { return dg_hidden(); }
     let id = index/(6u*DG_COIL_SEGS);
     let base = id*DG_COIL_STRIDE;
     if base+DG_COIL_SEGS+2u>=arrayLength(&DG_CoilsBuf) || DG_CoilsBuf[base].w<0. { return dg_hidden(); }
     let c = dg_cfg();
     let cam = dg_camera(c);
     let m = DG_CoilsBuf[base+DG_COIL_SEGS+1u];
-    let color = DG_CoilsBuf[base+DG_COIL_SEGS+2u];
-    let motion = unpack4x8snorm(bitcast<u32>(color.w));
+    let motion = DG_CoilsBuf[base+DG_COIL_SEGS+2u];
     let tag = bitcast<u32>(m.w);
     let kind = (tag>>8u)&255u;
     let baby = kind==DG_BABY;
     let detail = kind==DG_BROW || kind==DG_LASH;
-    let guard = f32(tag&255u)/255.;
+    let grey = motion.w;
     let corner = index%6u;
     let j = (index/6u)%DG_COIL_SEGS+dg_corner(corner);
     let t = f32(j)/f32(DG_COIL_SEGS);
-    let spring = vec3f(c.ellip_ctr_bx.w,c.ellip_inv_by.w,c.misc.x);
-    let bend = (spring-m.xyz*min(0.,dot(m.xyz,spring)))*(1.25*motion.w);
-    let a = dg_bent_cp(base,max(1u,j)-1u,bend);
-    let b = dg_bent_cp(base,j,bend);
-    let d = dg_bent_cp(base,min(j+1u,DG_COIL_SEGS),bend);
+    let a = DG_CoilsBuf[base+max(1u,j)-1u];
+    let cp = DG_CoilsBuf[base+j];
+    let d = DG_CoilsBuf[base+min(j+1u,DG_COIL_SEGS)];
+    let radius_vis = fiber::unpack_half2(bitcast<u32>(cp.w));
+    let b = vec4f(cp.xyz,radius_vis.x);
+    let vis = radius_vis.y;
     let px = dg_screen(cam,b);
     let axis = dg_axis(dg_screen(cam,d).xy-dg_screen(cam,a).xy);
     let tangent = fiber::safely(d.xyz-a.xyz,m.xyz);
@@ -2056,37 +2314,48 @@ fn dg_coil_vs(@builtin(vertex_index) index: u32) -> DG_Ribbon {
     let mm = b.w/max(px.w,1e-6);
     let seg_cm = .05*(distance(b.xyz,a.xyz)+distance(b.xyz,d.xyz));
     let variance = fiber::curvature_var(prev,tangent,next,seg_cm,v,l,.1*mm,DG_SIGMA_PX);
-    let rest = b.xyz-motion.xyz*32.;
+    let rest = b.xyz-motion.xyz;
     let radial = fiber::safely(dg_local(rest,c),m.xyz);
     let facing = abs(dot(radial,v));
     let rim_lit = smoothstep(.05,.72,dot(m.xyz,rim));
-    let silhouette = min(1.,.112+1.34*smoothstep(.113,.51,facing));
-    var gain = select(max(silhouette,c.rim_col_fl.w*rim_lit),1.,detail);
-    var vis = 1.;
-    if !detail { vis=dg_hair_vol_visibility(rest,l,c); }
+    let silhouette = mix(.72,1.,smoothstep(.08,.45,facing));
+    // Preserve the previous integrated orbital coverage (1.11 * .565).
+    // Only the canopy and jaw should gain the missing ribbon opacity.
+    var gain = select(max(silhouette,c.rim_col_fl.w*rim_lit),.62715,detail);
     let key_h = fiber::safely(l+v,l);
     let rim_h = fiber::safely(rim+v,rim);
-    let key_spec = dg_lobe(tangent,key_h,58.,variance);
+    let fill = dg_fill_dir(l);
+    let fill_h = fiber::safely(fill+v,fill);
+    let key_spec = dg_lobe(tangent,key_h,68.,variance);
     let rim_spec = dg_lobe(tangent,rim_h,34.,variance);
-    let sparkle = guard*dg_lobe(tangent,key_h,143.,variance);
+    let sheen = dg_lobe(tangent,fill_h,18.,variance);
+    let sparkle = grey*dg_lobe(tangent,key_h,143.,variance);
     let grazing = 1.-smoothstep(.10,.56,facing);
     let tuft = dg_tutam_shade(tag>>16u,t,dg_rand(id),c.tutam_a,c.tutam_b,c.tutam_warm_vy.rgb);
-    let diffuse = color.rgb*(c.sky_bounce.rgb+(.28+.72*vis)*c.key_col_sp.rgb*c.key_dir_i.w);
-    let spec = c.key_col_sp.rgb*vec3f(1,.92,.84)*vis*(.065*key_spec+.08*sparkle)+
-        c.rim_col_fl.rgb*c.rim_dir_b.w*(.14*rim_spec+.08*grazing*rim_lit);
-    var rgb = diffuse*mix(vec3f(1),tuft,.48)+spec*select(1.,.38,baby);
+    // Keep some return in the key shadow. The broader card lobe shares
+    // the curvature filter with both direct highlights, even on fine tips.
+    let reflected = dg_fill_bounce(m.xyz,fill,c)*(.35+.65*sqrt(vis));
+    let r = DG_RECIPES[u32(c.cam.w)];
+    let tint = select(dg_tint(r,t,grey),min(r.root,vec3f(.018,.015,.013)),kind==DG_LASH);
+    let diffuse = tint*(c.sky_bounce.rgb+reflected+(.28+.72*vis)*c.key_col_sp.rgb*c.key_dir_i.w);
+    let spec = c.key_col_sp.rgb*vec3f(1,.93,.85)*vis*(.078*key_spec+.08*sparkle)+
+        c.rim_col_fl.rgb*c.rim_dir_b.w*(.18*rim_spec+.10*grazing*rim_lit)+.065*reflected*sheen;
+    var rgb = diffuse*mix(vec3f(1),tuft,.48)+spec*select(1.,.38,baby || detail);
     if baby {
         gain*=smoothstep(0.,.14,t)*(1.-smoothstep(.55,1.,t));
         rgb+=.12*c.sky_bounce.w*vec3f(.065,.042,.028);
     }
-    return dg_ribbon(px,axis,corner,rgb,gain*(1.+.06*guard));
+    let dz_mm = dot(b.xyz-cam.target_mm,cam.forward);
+    return dg_ribbon(px,axis,corner,rgb,gain*(1.+.06*grey),dz_mm);
 }
 fn dg_layers(v: DG_Ribbon, rgb: vec3f) -> DG_Layers {
     let z_skin = textureLoad(DG_Z,vec2i(v.clip.xy),0);
-    let edge = 1.-smoothstep(.13,1.,abs(v.edge));
+    let edge = 1.-smoothstep(v.edge_dz.z,1.,abs(v.edge_dz.x));
     let coverage = v.light.w*edge*smoothstep(-.00012,.00004,z_skin-v.clip.z);
     let tau = -log(max(.02,1.-coverage));
-    let weight = tau*(.25+.75*pow(1.-v.clip.z,3.));
+    // Target-relative mm preserve depth separation at portrait distance.
+    // Bound the FP16 colour weight while leaving optical depth additive.
+    let weight = tau*exp(-clamp(v.edge_dz.y*.032,-4.,4.));
     return DG_Layers(vec4f(rgb,1)*weight,vec4f(tau,0,0,0));
 }
 @fragment
@@ -2105,7 +2374,10 @@ fn dg_vellus_quad_vs(@builtin(vertex_index) index: u32) -> DG_Ribbon {
     let c1 = vec3f(br.y,fiber::unpack_half2(w.z));
     let corner = index%6u;
     let end = dg_corner(corner)!=0u;
-    return dg_ribbon(select(a,b,end),dg_axis(b.xy-a.xy),corner,select(c0,c1,end),1.);
+    let cam = dg_camera(dg_cfg());
+    let px = select(a,b,end);
+    let dz_mm = plens_linear_depth_mm(cam,px.z)-distance(cam.eye_mm,cam.target_mm);
+    return dg_ribbon(px,dg_axis(b.xy-a.xy),corner,select(c0,c1,end),1.,dz_mm);
 }
 @fragment
 fn dg_vellus_quad_fs(v: DG_Ribbon) -> DG_Layers {

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //@import "common_abi.wgsl"
 //@import "../../stdlib/materials/micro_cavity_transport.wgsl"
+//@import "../../stdlib/materials/kac_rice_glints.wgsl"
 //@import "../../stdlib/lighting/uv_gi_sekme.wgsl"
-//@import "../../stdlib/character/continuum_shape_macro.wgsl"
 
 @group(3) @binding(12) var RestMask: texture_2d<f32>;
 @group(3) @binding(13) var BasePigment: texture_2d<f32>;
@@ -10,14 +10,40 @@
 @group(3) @binding(15) var BaseMoments: texture_2d<f32>;
 @group(3) @binding(16) var Cavity: texture_2d<f32>;
 
-// Uniform illumination makes each channel a function of its own reflectance.
-// Solve 128 scalar samples once, then interpolate each channel independently.
+// Cook #3. For a Gaussian height covariance with correlation lengths L,
+// m20 = sigma²/Lx², m40 = 3 sigma²/Lx⁴ and m22 = sigma²/(Lx Ly)².
+// Height cancels at zero slope. Bake the count once per film, never run
+// the shape-factor quadrature over the portrait.
+fn hh2_film_density(length_mm: vec2f) -> f32 {
+    let q = vec2f(1)/(length_mm*length_mm);
+    return krg_density(vec2f(0),vec3f(q.x,0,q.y),
+        array<f32,5>(3.*q.x*q.x,0.,q.x*q.y,0.,3.*q.y*q.y));
+}
+
+// Cook #1. A direct beam enters through the inner ports. Diffuse return
+// uses the outer pair. Normalize by each pair's decoded flat response,
+// so the two gains can be applied to *already lit* diffuse components.
 @fragment fn hh2_cavity_fs(@builtin(position) px: vec4f) -> @location(0) vec4f {
-    let rho = vec3f(floor(px.x) / 63.0);
+    let rho = max(.0001,floor(px.x)/63.);
     var basis: MCT_Basis;
     if px.y < 1.0 { basis = mct_build_pore_cavity(0.32); }
     else { basis = mct_build_crease_cavity(0.85); }
-    return vec4f(mct_eval_recolorable(basis, rho, vec3f(1), vec3f(1), 1.0), 1);
+    var ports = vec4f(0);
+    var paint: array<f32,8>;
+    for (var i=0u;i<8u;i++) {
+        ports += mct_ports(basis,i);
+        paint[i] = rho;
+    }
+    let s = mct_transfer(basis,paint);
+    let escape = s[0]+s[1]+s[2]+s[3];
+    let flat = rho*vec2f(ports.y+ports.z,ports.x+ports.w);
+    let gain = saturate(vec2f(escape.y+escape.z,escape.x+escape.w)/flat);
+    var density = 0.;
+    if px.x<1. {
+        // ~12 sites/mm² on skin and ~7.84 on the vertically pleated lip.
+        density = hh2_film_density(select(vec2f(.175),vec2f(.125,.375),px.y>=1.));
+    }
+    return vec4f(gain,density,1);
 }
 
 struct HH2_Atlas {
@@ -80,7 +106,6 @@ fn hh2_voronoi_speckle(rest_mm: vec3f, cell_mm: f32, r_min_mm: f32, r_max_mm: f3
     let rest = mask.xyz;
     let age = shpm_eval_aging(hh2_age());
     let aged = smoothstep(24.,80.,age.years);
-    let gain = 1.-.85*hh2_style();
     let ear = saturate(mask.w);
     let lip = saturate(-mask.w);
     let face = smoothstep(74.,110.,rest.z);
@@ -94,16 +119,18 @@ fn hh2_voronoi_speckle(rest_mm: vec3f, cell_mm: f32, r_min_mm: f32, r_max_mm: f3
     let stubble = beard*hh2_voronoi_speckle(rest,1.35,.18,.32,.55,seed+73u);
     let pigment = ugi_chromophores(rest,s,vec3f(log(r.pigment.xy),r.pigment.z),ear,age.weights,seed);
     let delta = vec2f(.82*spots+.95*stubble,.35*bcc_noise(rest/14.,seed+89u).x);
-    let log_pigment = mix(log(r.pigment.xy),log(max(pigment.xy,vec2f(.0001)))+delta,gain);
+    let log_pigment = log(max(pigment.xy,vec2f(.0001)))+delta;
 
-    // Differentiate the elongated forehead and vertical lip furrows in UV.
-    let a = bcc_noise(p*375.,seed);
-    let freq = mix(mix(vec2f(170),vec2f(55,295),smoothstep(314.,335.,rest.y)),
-                   vec2f(430,95),lip);
+    // Reserve at least four texels per cycle here. The sub-mm bands
+    // belong to the fragment footprint, including on the stretched lip.
+    let freq_a = 240.;
+    let a = bcc_noise(p*freq_a,seed);
+    let freq = mix(mix(vec2f(170),vec2f(55,224),smoothstep(314.,335.,rest.y)),
+                   vec2f(256,95),lip);
     let b = bcc_noise(p*vec3f(freq,156),seed+1u);
     let pore = max(0.,-a.x)*(1.+.36*tzone)*(1.-.72*lid)*(1.-.87*lip);
-    let strength = r.film.z*gain*(.86+.32*aged);
-    let grad = strength*(375.*(.215*pore+.055*ear+.135*stubble)*a.yz
+    let strength = r.film.z*(.86+.32*aged);
+    let grad = strength*(freq_a*(.215*pore+.055*ear+.135*stubble)*a.yz
                + freq*(.048+.052*aged+.065*lip)*b.yz);
     let oil = saturate(r.film.x+.27*tzone+.18*b.x-.16*spots-.22*ear);
     let residual = .15*strength*strength;
@@ -114,15 +141,21 @@ fn hh2_voronoi_speckle(rest_mm: vec3f, cell_mm: f32, r_min_mm: f32, r_max_mm: f3
 
 // Pack levels 0..3 into a 1536x1024 sheet. Reduce raw second moments
 // independently of the mean, before forming the covariance at lookup.
-// The unused bottom strip stores the two 64-entry cavity curves.
+// One bilinear read per wavelength retrieves both 64-entry profiles.
 @fragment fn hh2_mips_fs(@builtin(position) px: vec4f) -> HH2_Atlas {
     let q = vec2i(px.xy);
     var a: HH2_Atlas;
     if q.x<1024 {
         return HH2_Atlas(textureLoad(BasePigment,q,0),textureLoad(BaseRelief,q,0),textureLoad(BaseMoments,q,0));
     }
-    if q.y>=896 {
-        if q.x<1088 && q.y<898 { a.relief = textureLoad(Cavity,q-vec2i(1024,896),0); }
+    let offset = q-HH2_CAVITY_ORIGIN;
+    if offset.y>=0 {
+        if offset.x<64 && offset.y==0 {
+            let pore = textureLoad(Cavity,vec2i(offset.x,0),0);
+            let crease = textureLoad(Cavity,vec2i(offset.x,1),0);
+            a.relief = vec4f(pore.xy,crease.xy);
+            a.moments = vec4f(pore.z,crease.z,0,0);
+        }
         return a;
     }
     let stride = select(2,select(4,8,q.y>=768),q.y>=512);

@@ -14,11 +14,12 @@ import tempfile
 
 FIXTURES = Path("tests/heads_wave1_fixtures")
 SCENE = Path("scenes/head_hero_v2")
-LOFT = Path("target/lab/loft")
+LOFT = Path(os.environ.get("LOFT_BIN", "target/lab/loft"))
 LIBS = {
     Path("stdlib/lighting/ltc_rect.wgsl"): "LTC",
     Path("stdlib/skin/km_lut.wgsl"): "SKM",
     Path("stdlib/post/portrait_camera.wgsl"): "PCAM",
+    Path("stdlib/post/stylized_portrait.wgsl"): "STYL",
     Path("stdlib/skin/micro_breakup.wgsl"): "SM",
     Path("stdlib/materials/micro_cavity_transport.wgsl"): "MCT",
     Path("stdlib/materials/kac_rice_glints.wgsl"): "KRG",
@@ -112,6 +113,66 @@ def binding_count(path, code):
     return buffers
 
 
+def scene_contract():
+    # Loft packs scalar params alphabetically after the three engine rows.
+    # Adding a finish control must not silently change subject or tier.
+    params = re.findall(r"^param (\w+): f =", (SCENE / "main.loft").read_text(), re.M)
+    abi = (SCENE / "common_abi.wgsl").read_text()
+    slots = {name: int(slot) for name, slot in re.findall(
+        r"fn hh2_(\w+)\(\).*?loft_params\[(\d+)\]", abi)}
+    names = {"yaw_offset": "yaw", "tier_mode": "tier"}
+    require(slots == {names.get(name, name): i for i, name in enumerate(sorted(params), 3)}, slots)
+    require(len(params) == len(slots) == 13, "portrait parameter count")
+
+    def compact(path):
+        return re.sub(r"\s+", "", strip_comments(path.read_text()))
+
+    head = compact(SCENE / "pass_head.wgsl")
+    eye = compact(Path("stdlib/character/wet_eye_optics.wgsl"))
+    rig = compact(SCENE / "pass_rig.wgsl")
+    for name, az, el in (("k", (-38, -34), (18, 25)), ("f", (48, 54), (14, 17))):
+        rows = head.partition(f"let{name}=array<vec4f,5>(")[2].partition(")[s]")[0]
+        lamps = re.findall(r"vec4f\(([-.\d]+),([-.\d]+),", rows)
+        require(len(lamps) == 5 and all(az[0] <= float(x) <= az[1] and el[0] <= float(y) <= el[1]
+                                       for x, y in lamps), f"studio {name} outside eye clearance")
+    for code, markers in (
+        (eye, ("letd=max(uv.x,uv.y)", "core_hot=1.0+1.50*(1.0-smoothstep(.45,.72,d))",
+               ".9*core*core_hot+.1*halo", "vec3f(.32,.28,.25)", "max(f,vec3f(.30,.27,.24))",
+               "vec3f(.24,.19,.15)*(.35*ik+.65*ib+sky)", "upper=mix(.42,1.,smoothstep(0.,3.2,",
+               "lower=mix(.76,1.,smoothstep(0.,1.4,", "corner=mix(.68,1.,smoothstep(0.,2.5,",
+               "vec3f(mix(.54,1.,upper),upper,.96*upper)*lower*corner",
+               "letfilm=0.20*mix(1.0,0.73,smoothstep(38.0,82.0,age))*select(1.0,0.55,side>0.0)",
+               "0.012,0.025+0.06*(hi-lo)",
+               "0.58*dome+0.26*plica", "0.62*smoothstep(0.,.08,uv.y)*(1.0-skin)")),
+        (head, ("plens_direction(vec2f(42,14)),LTC_PI*max(fill.facing,vec3f(.34)),1.,vec2f(.15,.11)",
+                "letf=hh2_eye_fill(fill,axes)", "bitcast<vec4u>(SceneOpticalBuf[3])",
+                "info.x+info.y*hh2_subject()+select(0u,4u,left)",
+                "mix(SceneOpticalBuf[base+i],SceneOpticalBuf[base+8u+i],hh2_expr())",
+                "SM_Wetness(0.,0.,0.,1.)",
+                "sm_ines_rational_clip(front+strip,", "krg_eval_aniso_field(h,fp_major,",
+                "sm_skin_alpha_spatial(", "letradius=max(1.5,")),
+    ):
+        for marker in markers:
+            require(marker in code, f"missing portrait invariant {marker}")
+    require(0 < rig.find("shpm_globe_guard_mm(") < rig.find("p=hh2_contact(") < rig.find("PosedOut[dst]="),
+            "lid contact must follow sculpt and precede the final store")
+    require("orbital>22.&&lid==0.&&all(mask.xyz==vec3f(0))" in rig,
+            "orbital displacement guard")
+    # A fractional lid weight must pin the mesh without erasing the
+    # shading normals of the tarsal shelf on that same ring.
+    require("letskin=smoothstep(.2,.95,mask.w)" in rig
+            and "varfold_weight=skin*(1.-saturate(mask.x+mask.y+mask.z))" in rig
+            and "PosedOut[dst+2u]=vec4f(pos.xyz,fold_weight)" in rig
+            and "ifv.tissue==0u&&v.rest_skin.w>0." in head, "fragment folds inherited a mesh pin")
+    require("ifhh2_clay()" not in head.partition("fnhh2_groom()")[2].partition("@compute")[0],
+            "clay-dependent groom cannot be cached by subject and tier")
+    # Draw counts are specialized before runtime subject selection. A
+    # three-vertex default silently hides coils after switching recipes.
+    require("dg_coil_layer(GroomCfg,HeadPosed,Z)" in compact(SCENE / "main.loft") and
+            "dg_coil_layer(cfg,posed,depth_tex,verts=2736000)" in compact(GROOM.with_suffix(".loft")),
+            "coil draw must cover 38,000 slots of 12 quads")
+
+
 def resources():
     for directory in ("stdlib", "scenes", "out"):
         for path in Path(directory).rglob("*.wgsl"):
@@ -196,11 +257,15 @@ def prefixes():
 
 
 def wgsl():
-    result = json.loads(command(LOFT, "wgsl-check", "--json", "--forbid-holes", *SHADERS))
-    require(result["ok"] and result["failed"] == 0 and result["checked"] == len(SHADERS)
-            and len(result["files"]) == len(SHADERS), result)
+    # Check each dependency as a root. A sibling import in the caller
+    # can otherwise hide a missing dependency such as OpenPBR's DFG lookup.
+    modules = sorted(transitive(SHADERS))
+    result = json.loads(command(LOFT, "wgsl-check", "--json", "--forbid-holes", *modules))
+    require(result["ok"] and result["failed"] == 0 and result["checked"] == len(modules)
+            and len(result["files"]) == len(modules), result)
     for row in result["files"]:
         require(row["ok"] and row["abi_hash"] and not row["required_features"], row)
+    print(f"WGSL modules={len(modules)} roots={len(SHADERS)} holes=0 errors=0")
 
 
 def lint(require_naga):
@@ -256,18 +321,69 @@ def offline(path):
         for prefix in LIBS.values():
             require(re.search(r"\bfn\s+" + prefix.lower() + "_", linked), f"{path} omitted {prefix}")
     if path == SCENE / "main.loft":
+        # Outside a workspace, Loft can resolve an older groom schedule
+        # even while the scene's relative WGSL imports point to this tree.
+        labels = {row["label"] for row in audit["passes"]}
+        missing = {"dg_invalidate_bake", "dg_prepare_bake", "dg_patch_blocks"} - labels
+        require(not missing, f"missing groom passes {sorted(missing)}, check workspace stdlib resolution")
         for symbol in ("ugi_trace_bvh_ray", "ugi_gather", "dg_tile_raster", "dg_coil_vs",
-                       "dg_scatter_curl_skin", "weye_caustic", "weye_crypt_shadow",
-                       "oral_aperture_light_visible", "shpm_eval_metric_borders", "sm_burley_cosines"):
+                       "dg_scatter_curl_skin", "dg_tinted_fiber", "weye_caustic", "weye_crypt_shadow",
+                       "styl_eval_facial_planes", "styl_eval_eye", "styl_apply_portrait",
+                       "oral_aperture_light_visible", "shpm_eval_metric_borders", "sm_burley_cosines",
+                       "shpm_eval_mesoscale", "shpm_eval_micro_folds", "shpm_globe_guard_mm",
+                       "sm_skin_alpha_spatial", "sm_epidermis", "sm_fp_major", "sm_grazing_spec_rolloff"):
             require(symbol in linked, f"unreachable {symbol}")
     print(f"{path} passes={len(audit['passes'])} det=100% shmem={audit['max_workgroup_shmem_bytes']}B max_ssbo={maximum} diags=0")
 
 
-def geometry():
+def groom_topology(data, geom):
+    # dg_patch reads the directory as u32. dg_indices converts the f32
+    # corner IDs numerically. A valid checksum alone cannot detect an
+    # all-zero skin CDF caused by swapping the two encodings.
+    require(struct.unpack_from("<4I", data) == (0x48544F50, 2, 1, len(data)//16), "HeadTopo ABI")
+    base = 4
+    for tier, count in enumerate((107508, 425424), 1):
+        require(struct.unpack_from("<4I", data, 16*tier) == (base, count, count, 1),
+                f"HeadTopo tier {tier-1} corner range")
+        _, rows, vertices, stride = struct.unpack_from("<4I", geom, 16*tier)
+        require(rows == 3*vertices and stride == 3 and vertices <= 72000, "HeadGeom stride")
+        corners = memoryview(data)[16*base:16*(base+count)]
+        skin = 0
+        for a, tissue, b, c in struct.iter_unpack("<f8xIf12xf12x", corners):
+            require(all(i.is_integer() and 0 <= i < vertices for i in (a, b, c)), "invalid groom bind ID")
+            skin += tissue == 0 and len({a, b, c}) == 3
+        require(skin > 0, f"no groom surface on tier {tier-1}")
+        print(f"HeadTopo tier={tier-1} corners={count} skin_triangles={skin}")
+        base += count
+    require(struct.unpack_from("<I", data, 48)[0] == base, "skull planes overlap corners")
+
+
+def geometry(cycle=False):
     root = Path("out/expedition_8h_heads")
-    doc = json.loads((root / "manifest_p1.json").read_text())
+    if cycle:
+        wave, shots = "c1", 216
+    elif (root / "manifest_p1.json").is_file():
+        wave, shots = "p1", 55
+    else:
+        # The default generator emits Wave 1 with the same packed tables.
+        wave, shots = "w1", 60
+    path = root / f"manifest_{wave}.json"
+    print(f"Checking {path}")
+    doc = json.loads(path.read_text())
     report = doc["geometry"]
-    require(len(doc["jobs"]) == len({j["id"] for j in doc["jobs"]}) == 55, "shot census")
+    require(doc["tag"] == "heads_"+wave and len(doc["jobs"]) == len({j["id"] for j in doc["jobs"]}) == shots,
+            f"{wave} shot census")
+    if cycle:
+        from spurt_rtx_runner import render_plan
+        plan = list(render_plan(doc, "loft", "shots"))
+        require(sum(len(j["commands"]) for j in plan) == 2*shots+20, "RTX repeat/profile census")
+        require("param unsharp: f = 0.26 " in (SCENE / "main.loft").read_text(),
+                "portrait finish default differs from the paired shots")
+        for job in plan:
+            settings = dict(kv.split("=", 1) for kv in job["set"])
+            raw = job["angle"].startswith("raw_") or int(settings["audit"]) != 0
+            require(float(settings["unsharp"]) == (0 if raw else .26)
+                    and float(settings["grain"]) == (0 if raw else .85), f"{job['id']} finish settings")
     require(list(report["cc_control_edges"].values()) == [36, 36, 16, 32, 6, 16]
             and list(report["cc_welded_edges"].values()) == [80, 80, 14, 58, 24, 42],
             "compact or welded crease families changed")
@@ -292,6 +408,10 @@ def geometry():
     for name in ("HeadGeom", "HeadTopo", "MacroAgeExprBuf", "SceneOpticalBuf", "GiOrder"):
         data = (root / "tables" / f"{name}.bin").read_bytes()
         require(hashlib.sha256(data).hexdigest() == report["tables"][name]["sha256"], name)
+        if name == "HeadGeom":
+            geom = data[:64]
+        if name == "HeadTopo":
+            groom_topology(data, geom)
         # A stale third directory entry silently selects the legacy lid
         # or ellipsoid fit even if the table's own hash is correct.
         if name in ("HeadTopo", "SceneOpticalBuf"):
@@ -300,11 +420,20 @@ def geometry():
             expected = (5, 544) if name == "HeadTopo" else (4, 4)
             require((count, stride) == expected and size == count*stride and
                     16*(start+size*subjects) == len(data), f"{name}: missing fit data")
+            if name == "SceneOpticalBuf":
+                # Each subject has two poses, each with right and left
+                # cubic fits. The shared endpoints pin both canthi.
+                for i, fit in enumerate(struct.iter_unpack("<16f", data[16*start:])):
+                    upper, lower = fit[8:12], fit[12:16]
+                    require(fit[0]*(-1 if i%2 == 0 else 1) > 0 and abs(fit[3]-14.6) < 1e-5
+                            and fit[5]-fit[4] > 15 and upper[::3] == lower[::3]
+                            and upper[1] > lower[1] and upper[2] > lower[2], f"lid fit {i}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--with-scene", action="store_true", help="also audit generated tables and main.loft")
+    parser.add_argument("--cycle1", action="store_true", help="audit the Cycle 1 manifest, tables and scene")
     parser.add_argument("--require-naga", action="store_true")
     parser.add_argument("--with-wave2", action="store_true")
     args = parser.parse_args()
@@ -312,8 +441,9 @@ def main():
               ("2 resources", resources, ()), ("3 symbols", prefixes, ()),
               ("4 WGSL", wgsl, ()), ("4 lint", lint, (args.require_naga,))]
     checks.extend(("5 "+p, offline, (FIXTURES / f"check_{p}.loft",)) for p in PROBES)
-    if args.with_scene:
-        checks.extend([("5 H-G3", geometry, ()), ("5 scene", offline, (SCENE / "main.loft",))])
+    if args.with_scene or args.cycle1:
+        checks.extend([("5 portrait ABI and optics", scene_contract, ()), ("5 H-G3", geometry, (args.cycle1,)),
+                       ("5 scene", offline, (SCENE / "main.loft",))])
     if args.with_wave2:
         checks.append(("6 wave2", command, ("bash", "tests/wave2_fixtures/run_wave2_gate.sh")))
     failed = 0

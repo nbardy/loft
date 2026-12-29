@@ -12,6 +12,7 @@ import itertools
 import json
 from pathlib import Path
 import struct
+import sys
 
 import numpy as np
 
@@ -29,8 +30,8 @@ COMPONENTS = ("skin", "left_eye", "right_eye", "upper_teeth_and_gums",
 # GNM equivalents of the six crease families in the 142-edge control mesh.
 # Both sides of the tarsal shelf share sharpness. GNM has denser loops.
 CREASES = ((1., .90, .65, .40, .35), (1., .92, .70, .46, .42),
-           (.95, .92, .55, .34, .46), (1., .85, .78, .55, .30),
-           (.96, .94, .52, .36, .44))
+           (.95, .92, .55, .34, .36), (1., .85, .78, .55, .30),
+           (.96, .94, .52, .36, .28))
 
 
 def digest(data):
@@ -167,6 +168,16 @@ def subdivision(q, uv, p, g):
 
 
 def f32_table(path, columns):
+    # A staged atlas can retain the source manifest but omit its table
+    # symlinks. Follow the recorded source without modifying the asset root.
+    if not path.is_file():
+        manifest = path.parent.parent / "atlas_manifest.json"
+        sources = json.loads(manifest.read_text())["static_tables"]
+        require(path.name in sources, f"no recorded source for {path}")
+        source = Path(sources[path.name])
+        require(source.name == path.name and source.is_file(), f"missing {path} and source {source}")
+        print(f"Using atlas source for {path.name}: {source}", file=sys.stderr)
+        path = source
     values = np.frombuffer(path.read_bytes(), "<f4").reshape(-1, columns)
     require(np.isfinite(values).all(), f"non-finite {path.name}")
     return values
@@ -222,34 +233,70 @@ def repair_archetype_neutral(p, template, subject, g, tri, mirror):
     exterior = g["skin_exterior"] & ~g["eye_sockets"]
     face = exterior & ~g["upper_lip"] & ~g["lower_lip"]
     ramp = smoothstep_np
+
+    def relax(weights, iters, lam):
+        # Relax only the decoded displacement. Smoothing absolute positions
+        # flattens both the mentalis and the two sides of thin cartilage.
+        delta = p-template
+        laplacian_smooth_region(delta, tri, weights, iters, lam)
+        # Pair across the seam after relaxation to cancel the one-ring's
+        # diagonal bias. The symmetry mask is independent of step size.
+        delta += .5*weights[:, None]*(delta[mirror]*[-1, 1, 1]-delta)
+        p[weights > 0] = (template+delta)[weights > 0]
+
     if subject in (2, 4):
         neck = face*ramp(208, 188, y)*ramp(14, 2, x)
         # The lateral narrowing was encoded with a step at x=0. Relax the
         # displacement, preserving the template's spacing across the seam.
-        delta = p-template
-        delta[:, 0] *= 1-neck*ramp(10, 0, x)
-        laplacian_smooth_region(delta, tri, .85*neck, 8, .50)
-        # The one-ring is triangulated diagonally. Pair the relaxed offsets
-        # across the seam to avoid a residual tilt from that diagonal.
-        delta += .5*neck[:, None]*(delta[mirror]*[-1, 1, 1]-delta)
-        p[:] = template+delta
+        p[:, 0] -= (p[:, 0]-tx)*neck*ramp(10, 0, x)
+        relax(neck, 8, .50*.85)
         upper = (~g["eyes"])*ramp(18, 24, x)*ramp(44, 38, x)*ramp(303.2, 305.5, y)
         p[:, 1] += .8*upper*ramp(316, 310.5, y)*ramp(102, 109, z)
         glabella = exterior*ramp(14, 6, x)*np.exp(-.5*((y-314)/8)**2)*ramp(105, 118, z)
         laplacian_smooth_region(p, tri, glabella, 6, .45)
+    if subject == 2:
+        # Sweep along the superior helix. Opposite sides of the cartilage
+        # get the same translation at a given (y,z), independent of normal.
+        along = .66*(y-289)-.74*(z-24)
+        across = .74*(y-289)+.66*(z-24)
+        ears = g["ears"]
+        reach = along[ears].max()
+        tip = ears*ramp(.25*reach, reach, along)*ramp(285, 302, y)
+        center = np.average(across[ears], weights=tip[ears]**2)
+        taper = .28*(across-center)
+        p[:, 0] -= 2.5*np.sign(tx)*tip
+        p[:, 1] += tip*(.66*2.5-.74*taper)
+        p[:, 2] += tip*(-.74*2.5-.66*taper)
+        join = (face | ears)*ramp(236, 243, y)*ramp(256, 249, y)
+        join *= ramp(66, 70, x)*ramp(78, 74, x)*ramp(24, 30, z)*ramp(42, 36, z)
+        relax(join, 6, .40)
     if subject == 4:
-        chin = exterior & ~g["upper_lip"] & ~g["mouth_sock"]
-        pad = ramp(194, 204, y)*ramp(232, 225, y)*ramp(32, 18, x)*ramp(92, 108, z)
-        laplacian_smooth_region(p, tri, chin*pad, 10, .45)
+        chin = face & ~g["mouth_sock"]
+        pad = ramp(192, 202, y)*ramp(223, 213, y)*ramp(34, 20, x)*ramp(92, 108, z)
+        relax(chin*pad, 10, .45)
         mouth = exterior | g["upper_lip"] | g["lower_lip"] | g["mouth_sock"]
-        corner = np.exp(-.5*(((x-24.5)/7.5)**2+((y-231)/9.5)**2))
-        p[:, 1] += 2.2*mouth*corner*ramp(8, 17, x)*ramp(98, 114, z)
+        corner = np.exp(-.5*(((x-24.5)/9.5)**2+((y-231)/11.5)**2))
+        p[:, 1] += .85*mouth*corner*ramp(8, 17, x)*ramp(98, 114, z)
     if subject == 3:
-        puff = face*np.exp(-.5*(((x-54)/11)**2+((y-240)/15)**2))*ramp(74, 92, z)
+        puff = face*np.exp(-.5*(((x-54)/11)**2+((y-240)/15)**2))*ramp(58, 82, z)
         arch = face*np.exp(-.5*(((x-61)/11)**2+((y-272)/10)**2))*ramp(68, 88, z)
         jaw = face*np.exp(-.5*(((x-58)/10)**2+((y-216)/12)**2))*ramp(38, 56, z)*ramp(88, 72, z)
-        p[:, 0] += np.sign(tx)*(-2.6*puff+1.4*arch+1.2*jaw)
+        p[:, 0] += np.sign(tx)*(-3.2*puff+1.4*arch+2.2*jaw)
         p[:, 2] -= 1.8*puff
+        join = face*ramp(224, 232, y)*ramp(248, 240, y)*ramp(28, 35, z)*ramp(48, 41, z)
+        relax(join*ramp(46, 59, x), 6, .40)
+
+        # Remove the coarse diagonal ripple before subdivision. Mirroring
+        # this correction would put a second scar on the opposite cheek.
+        a, axis = np.array([20., 336.]), np.array([28., -78.])
+        q = p[:, :2]-a
+        u = np.clip((q @ axis)/(axis @ axis), 0, 1)
+        distance = np.linalg.norm(q-u[:, None]*axis, axis=1)
+        orbit = np.linalg.norm(p[:, :2]-GLOBE_CENTERS[1, :2], axis=1)
+        corridor = face*ramp(7, 4, distance)*ramp(75, 102, z)*ramp(13.5, 19, orbit)
+        delta = p-template
+        laplacian_smooth_region(delta, tri, corridor, 8, .45)
+        p[corridor > 0] = (template+delta)[corridor > 0]
 
 
 def expand(body, subject, template, basis, g, tri, mirror):
@@ -477,6 +524,39 @@ def check_packed_motion(p, end, lid, tri):
                 swept_eye_clearance_mm=float(gap.min()))
 
 
+def lip_feather(p, tri, masks):
+    """Distance to the half-weight contour in rest mm, at either cage density."""
+    lip = masks[:, 6]+masks[:, 7]
+    inside = lip >= .5
+    nxt = np.roll(tri, -1, axis=1)
+    crossing = inside[tri] != inside[nxt]
+    edges = crossing.any(axis=1)
+    a = tri[crossing]
+    b = nxt[crossing]
+    t = (.5-lip[a])/(lip[b]-lip[a])
+    points = p[a]+t[:, None]*(p[b]-p[a])
+    require(len(points) == 2*edges.sum() > 0, "missing lip contour")
+    start, stop = points.reshape(-1, 2, 3).transpose(1, 0, 2)
+    axis = stop-start
+    length2 = np.maximum((axis*axis).sum(1), 1e-12)
+    # Store a correction to the raw mask in the spare drape component.
+    # A zero correction preserves older tables and leaves teeth untouched.
+    offset = np.zeros(len(p))
+    region = ((masks[:, 0] > .5) & (p >= points.min(0)-4).all(1)
+              & (p <= points.max(0)+4).all(1))
+    vertices = np.flatnonzero(region)
+    for i in range(0, len(vertices), 256):
+        ids = vertices[i:i+256]
+        q = p[ids, None]-start
+        along = np.clip((q*axis).sum(2)/length2, 0, 1)
+        d = np.linalg.norm(q-along[..., None]*axis, axis=2).min(1)
+        # The shader's .04..95 transition covers 2.46 mm. Keep room on
+        # either side so interpolation on a coarse edge preserves the slope.
+        signed = np.where(inside[ids], d, -d)
+        offset[ids] = .5+np.clip(signed, -4, 4)/2.7-lip[ids]
+    return offset
+
+
 def mesh_rows(p, expr, drape, masks, quads, uv, pose, has_tusks):
     tri = triangles(quads)
     charts = triangles(uv)
@@ -524,8 +604,11 @@ def mesh_rows(p, expr, drape, masks, quads, uv, pose, has_tusks):
     curvature = np.bincount(a, np.linalg.norm(n[b]-n[a], axis=1)/length, minlength=len(p))/degree
     concave = np.bincount(a, np.sum(n[a]*edge, axis=1)/length, minlength=len(p))/degree
     ao = np.clip(1-1.8*concave, .35, 1)
+    # The ear field distinguishes the convex helix from its hollow. The
+    # film only needs the magnitude of the same one-ring normal rate.
+    curvature[(masks[:, 8] > .5) & (concave < 0)] *= -1
     geom = np.column_stack((neutral, curvature, n, ao, masks[:, 6:10]))
-    motion = np.column_stack((expr, lid, end, masks[:, 11], drape, np.zeros(len(p))))
+    motion = np.column_stack((expr, lid, end, masks[:, 11], drape, lip_feather(neutral, tri, masks)))
     return (geom.reshape(-1, 4), motion.reshape(-1, 4), topo,
             neutral[:-len(tooth)], endpoint[:-len(tooth)], safety)
 
@@ -569,7 +652,7 @@ def ear_cloud(p, g, s):
     # Rest-space RBF nodes cross UV cuts. Pack three UNORM8 channels as
     # a finite numerical integer, avoiding NaN canonicalization on upload.
     base = ((.022,.018,.72),(.265,.025,.70),(.012,.015,.78),
-            (.145,.024,.62),(.015,.014,.68))[s]
+            (.145,.016,.58),(.015,.014,.68))[s]
     ear = p[g["ears"]]
     dist = np.full(len(ear), np.inf)
     nodes = []

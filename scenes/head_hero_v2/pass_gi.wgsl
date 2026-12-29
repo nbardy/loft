@@ -87,8 +87,9 @@ fn hh2_trace_cs(@builtin(global_invocation_id) id: vec3u) {
 @fragment fn hh2_transport_fs(@builtin(position) px: vec4f) -> @location(0) vec4f {
     let q = vec2i(px.xy)%vec2i(512);
     if px.x>=512. {
-        let bounce = textureLoad(ugi_aux,q,0);
-        return vec4f(1.65*bounce.rgb,bounce.a);
+        // Use the same return as ugi_isinim_cs. Amplifying only the fine
+        // bands gave green and blue a larger bounce gain than red.
+        return textureLoad(ugi_aux,q,0);
     }
     let uv = ugi_dikis(vec2u(q),vec2u(512));
     if uv.x<0. { return vec4f(0); }
@@ -104,5 +105,6 @@ fn hh2_trace_cs(@builtin(global_invocation_id) id: vec3u) {
         let k = i+3u;
         sum += vec3f(r[k],g[k],b[k])*ugi_unpremul(h[i]);
     }
-    return vec4f(sum,h[0].a);
+    // Keep validity premultiplied through the final bilinear footprint.
+    return vec4f(sum*h[0].a,h[0].a);
 }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-
+//@import "../../stdlib/character/continuum_shape_macro.wgsl"
 
 @group(0) @binding(2) var<storage, read> loft_params: array<vec4f>;
 const HH2_SUBJECT_ABI_VERSION = 2u;
@@ -10,18 +10,22 @@ const HH2_LIMBUS_MM = 5.256;
 // Squared pore gradients exceed 65504 on the nose. Scale only the
 // raw second moments by a power of two through the half-float atlas.
 const HH2_MOMENT_SCALE = 64.;
-
+// First free texel below the 512, 256 and 128 square mip rectangles.
+const HH2_CAVITY_ORIGIN = vec2i(1024,896);
 
 fn hh2_age() -> f32 { return clamp(loft_params[3].x, 8.0, 90.0); }
 fn hh2_angle() -> u32 { return u32(round(clamp(loft_params[4].x, 0.0, 3.0))); }
-fn hh2_clay() -> bool { return loft_params[5].x >= 0.5; }
-fn hh2_closeup() -> u32 { return u32(round(clamp(loft_params[6].x, 0.0, 4.0))); }
-fn hh2_expr() -> f32 { return saturate(loft_params[7].x); }
-fn hh2_rig() -> u32 { return u32(round(clamp(loft_params[8].x, 0.0, 2.0))); }
-fn hh2_style() -> f32 { return saturate(loft_params[9].x); }
-fn hh2_subject() -> u32 { return u32(round(clamp(loft_params[10].x, 0.0, 4.0))); }
-fn hh2_tier() -> u32 { return select(0u, 1u, loft_params[11].x >= 0.5); }
-fn hh2_yaw() -> f32 { return clamp(loft_params[12].x, -90.0, 90.0); }
+fn hh2_audit() -> u32 { return u32(round(clamp(loft_params[5].x, 0.0, 5.0))); }
+fn hh2_clay() -> bool { return loft_params[6].x >= 0.5; }
+fn hh2_closeup() -> u32 { return u32(round(clamp(loft_params[7].x, 0.0, 4.0))); }
+fn hh2_expr() -> f32 { return saturate(loft_params[8].x); }
+fn hh2_grain() -> f32 { return saturate(loft_params[9].x); }
+fn hh2_rig() -> u32 { return u32(round(clamp(loft_params[10].x, 0.0, 2.0))); }
+fn hh2_style() -> f32 { return select(0.,saturate(loft_params[11].x),!hh2_clay() && hh2_audit()==0u); }
+fn hh2_subject() -> u32 { return u32(round(clamp(loft_params[12].x, 0.0, 4.0))); }
+fn hh2_tier() -> u32 { return select(0u, 1u, loft_params[13].x >= 0.5); }
+fn hh2_unsharp() -> f32 { return saturate(loft_params[14].x); }
+fn hh2_yaw() -> f32 { return clamp(loft_params[15].x, -90.0, 90.0); }
 fn hh2_has_tusks() -> bool { return hh2_subject() == 3u; }
 
 fn hh2_eye_center(left: bool) -> vec3f {
@@ -43,29 +47,50 @@ struct HH2_Recipe {
     narrow: vec3f,  // direct GGX alpha at forehead, nose, cheek
     broad: vec3f,
     film: vec4f,    // oil, oblique SH gain, pore gain, freckling
+    f0_tzone: f32,
+    tint_lo: vec3f, // linear multipliers after spectral lookup
+    tint_hi: vec3f,
     age: f32,
     enamel: f32,
     ear_sigma: vec3f,
 }
 
 // ABI order is Fair 58M, Dark 46M, Silvan 28F, scarred Orc 45M, Elder 74F.
+// Reduce vermilion chroma at nearly fixed luminance on fair, mature skin.
+// The olive range compensates for the warmer key without tinting the GGX film.
 const HH2_RECIPES = array<HH2_Recipe,5>(
-    HH2_Recipe(vec4f(.022,.018,.72,.08), vec3f(.285,.135,.112), vec3f(.355,.162,.132),
-        vec3f(.32,.73,.85), vec3f(1.22,1,.95), vec3f(.21,.185,.31), vec3f(.42,.40,.52),
-        vec4f(.50,.08,1.12,.52), 58,.24,vec3f(.205,.394,.599)),
-    HH2_Recipe(vec4f(.265,.025,.70,.05), vec3f(.052,.028,.021), vec3f(.138,.062,.046),
-        vec3f(1.18,.42,.42), vec3f(1.12,.82,.78), vec3f(.205,.185,.285), vec3f(.41,.39,.49),
-        vec4f(.56,1,1.08,.08), 46,.10,vec3f(.278,.532,.808)),
-    HH2_Recipe(vec4f(.012,.015,.78,.04), vec3f(.375,.155,.132), vec3f(.430,.182,.152),
-        vec3f(.13,.43,.91), vec3f(1.28,1.08,1.08), vec3f(.21,.18,.30), vec3f(.44,.41,.53),
-        vec4f(.42,.05,.78,.22), 28,.03,vec3f(.148,.284,.431)),
-    HH2_Recipe(vec4f(.145,.024,.62,.22), vec3f(.088,.076,.048), vec3f(.118,.095,.058),
-        vec3f(.41,1.50,.34), vec3f(1.02,.96,.68), vec3f(.30,.29,.37), vec3f(.52,.48,.60),
-        vec4f(.42,.45,1.48,.28), 45,.74,vec3f(.285,.345,.690)),
-    HH2_Recipe(vec4f(.015,.014,.68,.16), vec3f(.295,.148,.118), vec3f(.345,.168,.134),
-        vec3f(.04,.02,.91), vec3f(1.25,.98,.90), vec3f(.235,.215,.34), vec3f(.47,.44,.55),
-        vec4f(.34,.06,.86,.44), 74,.46,vec3f(.180,.346,.526))
+    HH2_Recipe(vec4f(.022,.018,.72,.08), vec3f(.274,.127,.103), vec3f(.342,.155,.124),
+        vec3f(.32,.73,.85), vec3f(1.22,1,.95), vec3f(.275,.262,.342), vec3f(.44,.42,.53),
+        vec4f(.50,.08,1.12,.52), 1.02,vec3f(1),vec3f(1), 58,.24,vec3f(.205,.394,.599)),
+    HH2_Recipe(vec4f(.265,.025,.70,.05), vec3f(.098,.042,.031), vec3f(.148,.061,.043),
+        vec3f(1.18,.42,.42), vec3f(1.12,.82,.78), vec3f(.300,.295,.355), vec3f(.48,.46,.56),
+        vec4f(.48,1,1.08,.08), .98,vec3f(1),vec3f(1), 46,.10,vec3f(.278,.532,.808)),
+    HH2_Recipe(vec4f(.012,.015,.78,.04), vec3f(.365,.145,.110), vec3f(.425,.170,.128),
+        vec3f(.13,.43,.91), vec3f(1.28,1.08,1.08), vec3f(.265,.250,.330), vec3f(.45,.43,.54),
+        vec4f(.42,.05,.78,.22), 1.,vec3f(1),vec3f(1), 28,.03,vec3f(.148,.284,.431)),
+    HH2_Recipe(vec4f(.145,.016,.58,.78), vec3f(.118,.092,.052), vec3f(.156,.114,.062),
+        vec3f(.41,1.50,.34), vec3f(.82,1.12,.66), vec3f(.320,.310,.380), vec3f(.52,.49,.60),
+        vec4f(.42,.45,1.48,.28), .78,vec3f(.34,.94,.56),vec3f(.49,1.08,.71), 45,.74,vec3f(.380,.305,.690)),
+    HH2_Recipe(vec4f(.015,.014,.68,.16), vec3f(.263,.131,.105), vec3f(.313,.154,.123),
+        vec3f(.04,.02,.91), vec3f(1.25,.98,.90), vec3f(.275,.265,.350), vec3f(.48,.46,.56),
+        vec4f(.30,.06,.86,.44), 1.02,vec3f(1),vec3f(1), 74,.46,vec3f(.180,.346,.526))
 );
+
+// The socket midpoint stays fixed as the face and neck change scale.
+// Both the vertex and fragment fields must use the same registration.
+const HH2_EYE_DELTA = vec3f(0,1.14,3.94);
+const HH2_SHAPES = array<SHPM_Archetype,5>(
+    SHPM_Archetype(HH2_EYE_DELTA,vec3f( .03, .02, .04),.20, .25, .05,-.20,0,0),
+    SHPM_Archetype(HH2_EYE_DELTA,vec3f(-.05, .08, .05),.55, .55, .25, .05,0,0),
+    SHPM_Archetype(HH2_EYE_DELTA,vec3f(-.10, .05,   0),.65,-.40,-.60,-.40,1,0),
+    SHPM_Archetype(HH2_EYE_DELTA,vec3f( .19,-.01, .03),.80,   1,   1, .15,0,1),
+    SHPM_Archetype(HH2_EYE_DELTA,vec3f(-.09,-.05,-.04),.40,-.65,-.70,-.58,0,0)
+);
+
+fn hh2_muscle(t: f32, a: SHPM_Archetype) -> SHPM_Expression {
+    let angry = t*a.orc;
+    return SHPM_Expression(t-angry,.32*t,.12*t,angry,.85*angry,.27*t);
+}
 
 @vertex fn hh2_screen(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
     let xy = vec2u((index << 1u) & 2u, index & 2u);

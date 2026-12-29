@@ -22,16 +22,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Two-layer skin under D65. One table shared across materials and faces.
-//   table(SkmLut, row: Quad, capacity: 16384)    // struct Quad { v: v4 }
-//   pass bake on load writes [SkmLut as SkmLutOut] {
-//       dispatch(skin::skm_bake_lut_cs, 256)
-//   }
-// Later passes read [SkmLut]. Keep read and write views in separate passes.
-// 64 x 64 x 4 vec4f (256 KiB). Each invocation owns one row. No atomics.
-@group(2) @binding(2) var<storage, read_write> SkmLutOut: array<vec4f, 16384>;
-@group(1) @binding(2) var<storage, read> SkmLut: array<vec4f, 16384>;
-
+// Two-layer skin under D65. The 31-band reference has no resource inputs.
 // Exponentiate Tier 2 log fractions before calling these functions. hb is
 // whole-blood fraction at 70% oxygenation. bili is a normalized yellow
 // pigment load. thickness = 1 is a 60 micrometre epidermis. This reduced
@@ -297,10 +288,9 @@ fn skm_bioskin_gain(fractions: vec2f) -> vec3f {
     return exp(b1);
 }
 
-// Pure reference. Finite epidermis over a semi-infinite dermis, followed
-// by the internal-reflection correction. No lookup or post-exposure grade.
-fn skm_eval_31band(mel: f32, hb: f32, bili: f32, thickness: f32) -> vec3f {
-    let c = skm_column(mel, hb, bili, thickness);
+// Finite epidermis over a semi-infinite dermis, followed by the internal
+// reflection correction. Keep the Chebyshev fit inside its training range.
+fn skm_calibrated_31band(c: vec3f) -> vec3f {
     var rgb = vec3f(0);
     for (var i = 0u; i < 31u; i++) {
         let k = SKM_KM[i];
@@ -322,18 +312,53 @@ fn skm_eval_31band(mel: f32, hb: f32, bili: f32, thickness: f32) -> vec3f {
     return saturate(rgb * skm_bioskin_gain(c.xy));
 }
 
+// Continue the last log-spaced cell with Beer–Lambert absorption. At
+// m = SKM_HIGH.x, -d(log RGB)/dm = (previous/edge - 1) * d(cell)/dm.
+// Match that slope per channel at the local blood and bilirubin levels.
+// A flat or rising channel cannot amplify light in the extra pigment.
+fn skm_melanin_tail(previous: vec3f, edge: vec3f, excess: f32) -> vec3f {
+    let cells_per_unit = 63.0 / (SKM_HIGH.x * log(SKM_HIGH.x / SKM_LOW.x));
+    let loss = max(previous - edge, vec3f(0)) / max(edge, vec3f(1e-6));
+    return edge * exp(-excess * cells_per_unit * loss);
+}
+
+// Resource-free reference. Only columns beyond the calibration need a
+// second spectral evaluation to recover the last cell's absorption.
+fn skm_eval_31band(mel: f32, hb: f32, bili: f32, thickness: f32) -> vec3f {
+    let c = skm_column(mel, hb, bili, thickness);
+    let rgb = skm_calibrated_31band(c);
+    let excess = mel * max(0.0, thickness) - SKM_HIGH.x;
+    if excess <= 0.0 { return rgb; }
+    let m = SKM_LOW.x * pow(SKM_HIGH.x / SKM_LOW.x, 62.0 / 63.0);
+    return skm_melanin_tail(skm_calibrated_31band(vec3f(m, c.yz)), rgb, excess);
+}
+
+// One table shared across materials and faces. Only the LUT adapter below
+// binds storage. The bake and lookup use separate views in separate passes.
+//   table(SkmLut, row: Quad, capacity: 16384)    // struct Quad { v: v4 }
+//   pass bake on load writes [SkmLut as SkmLutOut] {
+//       dispatch(skin::skm_bake_lut_cs, 256)
+//   }
+// Later passes read [SkmLut]. No recipe tint or lighting enters this table.
+// 64 x 64 x 4 vec4f (256 KiB). Each invocation owns one row. No atomics.
+@group(2) @binding(2) var<storage, read_write> SkmLutOut: array<vec4f, 16384>;
+@group(1) @binding(2) var<storage, read> SkmLut: array<vec4f, 16384>;
+
 @compute @workgroup_size(64, 1, 1)
 fn skm_bake_lut_cs(@builtin(global_invocation_id) id: vec3u) {
     if (id.x >= 16384u || id.y != 0u || id.z != 0u) { return; }
     let cell = vec2u(id.x & 63u, (id.x >> 6u) & 63u);
     let fractions = SKM_LOW * pow(SKM_HIGH / SKM_LOW, vec2f(cell) / 63.0);
     let bili = f32(id.x >> 12u) / 3.0;
-    SkmLutOut[id.x] = vec4f(skm_eval_31band(fractions.x, fractions.y, bili, 1.0), 1.0);
+    let c = skm_column(fractions.x, fractions.y, bili, 1.0);
+    SkmLutOut[id.x] = vec4f(skm_calibrated_31band(c), 1.0);
 }
 
-fn skm_slice(index: u32, f: vec2f) -> vec3f {
-    return mix(mix(SkmLut[index].rgb, SkmLut[index + 1u].rgb, f.x),
-               mix(SkmLut[index + 64u].rgb, SkmLut[index + 65u].rgb, f.x), f.y);
+// Interpolate Hb and bilirubin first so the same eight reads supply
+// both endpoints of the melanin interval, including the last one.
+fn skm_melanin_plane(index: u32, f: vec2f) -> vec3f {
+    return mix(mix(SkmLut[index].rgb, SkmLut[index + 64u].rgb, f.x),
+               mix(SkmLut[index + 4096u].rgb, SkmLut[index + 4160u].rgb, f.x), f.y);
 }
 
 // Eight reads in four contiguous pairs, seven lerps. Subtract the clamped
@@ -344,5 +369,9 @@ fn skm_sample_albedo(mel: f32, hb: f32, bili: f32, thickness: f32) -> vec3f {
     let cell = min(vec3u(p), vec3u(62u, 62u, 2u));
     let f = saturate(p - vec3f(cell));
     let index = cell.x + 64u*cell.y + 4096u*cell.z;
-    return mix(skm_slice(index, f.xy), skm_slice(index + 4096u, f.xy), f.z);
+    let lo = skm_melanin_plane(index, f.yz);
+    let hi = skm_melanin_plane(index + 1u, f.yz);
+    let excess = mel * max(0.0, thickness) - SKM_HIGH.x;
+    if excess > 0.0 { return skm_melanin_tail(lo, hi, excess); }
+    return mix(lo, hi, f.x);
 }

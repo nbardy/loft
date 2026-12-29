@@ -29,7 +29,9 @@ fn krg_invariants(m4: array<f32,5>) -> vec3f {
 fn krg_c(eta: f32) -> f32 {
     if eta <= 0.0 { return 2.0/KRG_PI; }
     if eta >= 1.0 { return 2.0/3.0; }
-    let a = cos(acos(sqrt(eta))/3.0) * inverseSqrt(3.0);
+    // At the separable end the two terms in the smallest w nearly
+    // cancel. Keep the positive eigenvalue in its analytic interval.
+    let a = clamp(cos(acos(sqrt(eta))/3.0) * inverseSqrt(3.0), 0.5, inverseSqrt(3.0));
     let gap = sqrt(max(0.0, 1.0-3.0*a*a));
     var sum = 0.0;
     for (var i = 0u; i < 32u; i++) {
@@ -85,19 +87,35 @@ fn krg_lobe(h: vec3f, footprint_mm: f32, rough_uv: vec2f, density: f32) -> KRG_L
     return KRG_Lobe(ggx, slope, g, w);
 }
 
+const KRG_TAU2 = 0.140625; // (lipid width 0.12 / skin width 0.32)^2
+
+// Within a cell, estimate the angular spread from an isotropic Gaussian
+// spectrum in the normalized slope frame. For m22=q, m40=m04=3q,
+// rho(0)=2q/(pi sqrt(3) sigma²). A box of side w adds 4q w²/12 per
+// component. Rescale to unit total variance so GGX keeps its debit.
+// The spatial tents below account separately for crossing cell borders.
+fn krg_lipid_width2(width_cells: f32) -> f32 {
+    let spread = (KRG_PI*sqrt(3.0)/6.0)*width_cells*width_cells;
+    return (KRG_TAU2+spread)/(1.0+spread);
+}
+
 // A permanent Gaussian-distributed center per material cell. Use open
 // interval midpoints so log(u) is finite even for seed zero.
-fn krg_flake(slope: vec2f, seed: u32) -> f32 {
+fn krg_filtered_flake(slope: vec2f, seed: u32, tau2: f32) -> f32 {
     var h = vec2u(seed, seed ^ 0x9e3779b9u);
     h = (h ^ (h >> vec2u(16u))) * 0x7feb352du;
     h = (h ^ (h >> vec2u(15u))) * 0x846ca68bu;
     h ^= h >> vec2u(16u);
     let uv = (vec2f(h >> vec2u(9u)) + 0.5) / 8388608.0;
     let angle = (2.0*KRG_PI)*uv.y;
-    const tau2 = 0.140625; // (lipid width 0.12 / skin width 0.32)^2
+    // Center and kernel variances always sum to one in these units.
     let center = sqrt(-(1.0-tau2)*log(uv.x)) * vec2f(cos(angle),sin(angle));
     let delta = slope-center;
     return exp(-dot(delta,delta)/tau2) / tau2;
+}
+
+fn krg_flake(slope: vec2f, seed: u32) -> f32 {
+    return krg_filtered_flake(slope,seed,KRG_TAU2);
 }
 
 // Returns a replacement NDF in sr^-1. Keep the Smith and Fresnel factors
@@ -108,7 +126,8 @@ fn krg_eval_aniso_glint(h_local: vec3f, footprint_mm: f32, rough_uv: vec2f,
                         cell_seed: u32, density_per_mm2: f32) -> f32 {
     let lobe = krg_lobe(h_local, footprint_mm, rough_uv, density_per_mm2);
     if lobe.weight == 0.0 { return lobe.ggx; }
-    let flake = krg_flake(lobe.slope, cell_seed);
+    let width = max(0.0,footprint_mm)*sqrt(density_per_mm2);
+    let flake = krg_filtered_flake(lobe.slope,cell_seed,krg_lipid_width2(width));
     return lobe.ggx * (1.0 + lobe.weight * (flake-lobe.mean));
 }
 
@@ -131,14 +150,17 @@ fn krg_eval_aniso_field(h_local: vec3f, footprint_mm: f32, rough_uv: vec2f,
     let p = rest_mm * frequency;
     let cell = floor(p + 0.5);
     let width = max(0.0,footprint_mm) * frequency;
+    let tau2 = krg_lipid_width2(width);
     let wx = krg_tent(p.x-cell.x, width);
     let wy = krg_tent(p.y-cell.y, width);
     var flake = 0.0;
     for (var j = 0u; j < 3u; j++) {
+        if wy[j] == 0.0 { continue; }
         for (var i = 0u; i < 3u; i++) {
+            if wx[i] == 0.0 { continue; }
             let id = bitcast<vec2u>(vec2i(cell) + vec2i(i32(i),i32(j)) - 1);
             let key = seed ^ (id.x*0x8da6b343u) ^ (id.y*0xd8163841u);
-            flake += wx[i]*wy[j]*krg_flake(lobe.slope, key);
+            flake += wx[i]*wy[j]*krg_filtered_flake(lobe.slope,key,tau2);
         }
     }
     return lobe.ggx * (1.0 + lobe.weight * (flake-lobe.mean));

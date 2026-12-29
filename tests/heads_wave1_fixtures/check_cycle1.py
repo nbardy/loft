@@ -1,0 +1,191 @@
+"""Score lossless pairs from generate_wave1_manifest.py --cycle1 --check-rgba."""
+
+import json
+import struct
+import sys
+
+import numpy as np
+from PIL import Image
+
+from bake_bare_clay_5archetypes import OUTPUT, digest, require
+
+
+Y = np.array([.2126, .7152, .0722])
+MALAR = np.s_[416:576, 400:624]
+
+
+def verify_receipt(directory, expected):
+    # A successful DELETE and a dry-run plan cannot certify a live batch.
+    # Bind the plates, timings and lid data to the same manifest and rental.
+    data = (OUTPUT / "manifest_c1.json").read_bytes()
+    manifest = json.loads(data)
+    require(manifest["jobs"] == expected and len(expected) == 216, "stale portrait job settings")
+    receipt = json.loads((directory / "spurt_receipt.json").read_text())
+    require(receipt["mode"] == "spurt_rtx" and receipt["exit_code"] == 0
+            and receipt["tag"] == directory.resolve().name and receipt["manifest_sha256"] == digest(data),
+            "missing or mismatched RTX run")
+    t = receipt["teardown"]
+    require(t and t["verified_zero"] is True and t["active_count"] == t["burn_usd_per_hr"] == 0
+            and t["remaining_active_ids"] == [] and t["errors"] == []
+            and receipt["instance_id"] in t["destroyed_ids"], "unverified heads rental teardown")
+    rows = {row["id"]: row for row in receipt["jobs"]}
+    require(len(rows) == len(receipt["jobs"]) == len(expected)
+            and rows.keys() == {job["id"] for job in expected}, "incomplete or duplicate RTX jobs")
+    for job in expected:
+        key = job["id"]
+        row = rows[key]
+        require(row["ok"] is True and row["rc"] == 0, f"{key} failed on RTX")
+        inspection = row["inspection"]
+        require(inspection["transfer_sha256_ok"] is True and inspection["repeatability_ok"] is True
+                and inspection["missing_files"] == [], f"{key} transfer or repeat failure")
+        files = [job["out"], key+"_repeat.png"]
+        if job["also_profile"]:
+            files.append(key+"_profile.json")
+        for name in files:
+            require(digest((directory / name).read_bytes()) == inspection["files_sha256"][name],
+                    f"{name} receipt digest mismatch")
+    optical = (OUTPUT / "tables/SceneOpticalBuf.bin").read_bytes()
+    require(digest(optical) == manifest["geometry"]["tables"]["SceneOpticalBuf"]["sha256"],
+            "fitted lids differ from the RTX batch")
+    return optical
+
+
+def linear(path, roi=None):
+    # The diagnostic shaders bypass development but still target sRGB.
+    with Image.open(path) as image:
+        rgb = np.asarray(image.convert("RGB"))
+    if roi is not None:
+        rgb = rgb[roi]
+    c = rgb.astype(np.float32)/255
+    return np.where(c <= .04045, c/12.92, ((c+.055)/1.055)**2.4)
+
+
+def profile(path, coils):
+    data = json.loads(path.read_text())
+    adapter = data["adapter"]
+    require("RTX" in adapter and "Vulkan" in adapter and data["contended"] is False,
+            f"{path} requires an uncontended Vulkan RTX profile")
+    times = np.asarray(data["gpu_frame_ms"])
+    passes = data["passes"]
+    samples = np.asarray(data["gpu_pass_ms"])
+    require(len(times) == 60 and samples.shape == (len(times), len(passes))
+            and np.isfinite(times).all() and (times > 0).all() and np.isfinite(samples).all(),
+            f"{path} invalid frame/pass census")
+    p50, p95 = np.percentile(times, [50, 95])
+    label = "dg_pose_coils" if coils else "dg_tile_raster"
+    groom = np.median(samples[:, passes.index(label)])
+    print(f"{path.stem} {adapter} p50={p50:.3f} p95={p95:.3f} {label}={groom:.3f} ms", file=sys.stderr)
+    require(groom > (0. if coils else .15), f"{path} empty {label}")
+    require(p50 <= 9 and p95 <= 10, f"{path} full-frame budget")
+
+
+def eye_probes(name, portrait, normals, curves):
+    # Evaluate each eye in its own nasal-to-temporal chart. The eye crop
+    # frames only one globe, so both probes use the grain-free front plate.
+    for side, rows in zip((-1, 1), curves.reshape(2, 4, 4)):
+        center, span, upper, lower = rows
+        pitch = (1500+68-center[2]-16.222)*24/(85*1024)
+        cx = 512+center[0]/pitch
+        cy = 512-(center[1]-278)/pitch
+        roi = np.s_[int(cy)-24:int(cy)+24, int(cx)-40:int(cx)+40]
+        y, x = np.mgrid[roi]
+        x, y = side*(x+.5-cx)*pitch, (cy-y-.5)*pitch
+        t = np.clip((x-span[0])/(span[1]-span[0]), 0, 1)
+        b = np.stack(((1-t)**3, 3*(1-t)**2*t, 3*(1-t)*t*t, t**3), axis=-1)
+        top, bottom = b@upper-y, y-b@lower
+        inside = (top > .3) & (bottom > .3) & (t > 0) & (t < 1)
+        for label, corner in (("nasal", t < .12), ("temporal", t > .88)):
+            samples = normals[roi][inside & corner]
+            require(len(samples) and (samples.max(axis=1) > 0).all(),
+                    f"{name} eye {side} {label} canthus void")
+        radius = np.hypot(x, y)
+        iris = inside & (radius > 2.5) & (radius < 4.7)
+        lum = portrait[roi]@Y
+        high, low = lum[iris & (y > .2)], lum[iris & (y < -.2)]
+        require(high.size and low.size and np.median(low) > 0, f"{name} eye {side} missing iris")
+        peak = lum[inside & (radius < 5.2)].max()
+        median = np.median(lum[iris])
+        ratio = np.median(high)/np.median(low)
+        require(median > 0 and peak >= 4*median and ratio >= .35,
+                f"{name} eye {side} peak={peak:.4f} iris={median:.4f} upper/lower={ratio:.3f}")
+        sclera = inside & (radius > 6.) & (radius < 8.5)
+        margin = lum[sclera & (top < 1.)]
+        middle = lum[sclera & (top > 1.8) & (bottom > 1.2)]
+        require(margin.size and middle.size and np.median(middle) > 0, f"{name} eye {side} missing sclera")
+        ao = np.median(margin)/np.median(middle)
+        print(f"{name} eye {side} peak/iris={peak/median:.2f} upper/lower={ratio:.3f} "
+              f"lid margin/middle={ao:.3f}", file=sys.stderr)
+        require(.42 <= ao <= .78, f"{name} eye {side} lid margin/middle={ao:.3f}")
+
+
+def clay_probes(s, read):
+    for tier in (0, 1):
+        active = (35324, 141296)[tier]+512*(s == 3)
+        for step in range(3):
+            flags = read(f"posed_{tier}_{step}").reshape(-1, 3)
+            require((flags[:, 1] == 1).sum() == active and not flags[:, (0, 2)].any(),
+                    f"s{s} tier={tier} t={.5*step} triangle, normal or lid failure")
+    coarse, fine = (read(f"normals_{tier}") for tier in (0, 1))
+    # Same front camera, pixels at forehead, nasolabial fold and scar.
+    for zone, roi in (("forehead", np.s_[333:391, 459:565]),
+                      ("nasolabial", np.s_[564:606, 568:597]),
+                      ("malar", np.s_[481:548, 592:634])):
+        a, b = 2*coarse[roi]-1, 2*fine[roi]-1
+        cos = (a*b).sum(2)/(np.linalg.norm(a, axis=2)*np.linalg.norm(b, axis=2))
+        deg = np.degrees(np.arccos(np.clip(cos, -1, 1)))
+        require(np.percentile(deg, 95) <= 3.5, f"s{s} {zone} tier p95={np.percentile(deg, 95):.3f} deg")
+
+
+def skin_probes(s, read):
+    sweep = np.stack([read(f"yaw_{i}", MALAR)@Y for i in range(10)])
+    levels = np.array([sweep[0].mean(), *[(read(f"zoom_{i}", MALAR)@Y).mean() for i in (0, 1, 2)]])
+    require(levels.min() > 0, f"s{s} empty gloss plate")
+    drift = np.ptp(levels)/levels[0]
+    # Registered raster samples follow the same surface point. Remove
+    # linear highlight motion and normalize the three-tap filter's power.
+    flicker = np.sqrt(np.mean(np.diff(sweep, n=2, axis=0)**2)/6)/sweep.mean()
+    print(f"s{s} gloss zoom={drift:.3%} yaw RMS={flicker:.3%}", file=sys.stderr)
+    require(drift <= .02 and flicker <= .015, f"s{s} unstable gloss")
+    if s == 1:
+        widths = read("widths", MALAR)
+        median, peak = np.percentile(widths[:, :, 2], [50, 95])
+        # The b255e589 malar recipe used .285 and .56 base oil (now .48).
+        control_width = .285*(.92-.27*np.clip(widths[:, :, 1]+.08, 0, 1))
+        blocks = np.stack((widths[:, :, 0], control_width), axis=-1).reshape(10, 16, 14, 16, 2)
+        spatial, control = np.median(blocks.std(axis=(1, 3)), axis=(0, 1))
+        require(median > 0 and (peak-median)/median >= .45, f"s1 malar p50={median} p95={peak}")
+        require(spatial > 0 and spatial >= 2.5*control, f"s1 width std={spatial} control={control}")
+
+
+def groom_probes(s, read):
+    groom = read("groom")
+    require(groom[0, 0, 2] == 0, f"s{s} empty groom, overflow, dropped segments or uncovered tiles")
+    if s == 1:
+        require(groom[1:, :, 2].any(), "s1 empty coil volume")
+    hair = groom[:, :, int(s == 1)]
+    for region, roi in (("scalp", np.s_[150:310, 340:684]), ("brow", np.s_[372:425, 368:656]),
+                        ("lash", np.s_[430:464, 399:625])):
+        require(hair[roi].any(), f"s{s} empty {region} coverage")
+
+
+def score(directory, optical):
+    start, stride, count, width = struct.unpack_from("<4I", optical, 48)
+    require((stride, count, width) == (16, 4, 4), "missing lid curves")
+    curves = np.frombuffer(optical, "<f4", offset=16*start).reshape(5, 2, 8, 4)
+    failures = []
+    for s in range(5):
+        def read(label, roi=None):
+            return linear(directory / f"s{s}_{label}.png", roi)
+
+        # A timing miss must not hide a dead groom or an eye regression.
+        checks = [(profile, (directory / f"s{s}_{angle}_profile.json", s == 1))
+                  for angle in ("front", "three_quarter", "profile", "low_rim")]
+        checks.extend([(groom_probes, (s, read)), (clay_probes, (s, read)),
+                       (eye_probes, (f"s{s}", read("raw_front"), read("normals_1"), curves[s, 0])),
+                       (skin_probes, (s, read))])
+        for check, args in checks:
+            try:
+                check(*args)
+            except (OSError, ValueError, KeyError, IndexError) as exc:
+                failures.append(f"s{s} {check.__name__} {exc}")
+    require(not failures, "\n".join(failures))
