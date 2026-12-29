@@ -89,3 +89,19 @@ For the moving teeth the chord of a free trajectory sags below the trajectory by
 The mobile layer peaks at 1.744 m of lift and 4.771 m/s upward. The first dark puncture vanishes in the matched view. The bank gives up 272.957 m³. Muting the second impact leaves exactly 44,910 identical early flight records. These are observations with the pressure plate and the first single-void reconstruction.
 
 At frame 28 in the first parcel trial 50,910 samples contribute, 847 register a tooth contact and 840 change trajectory under the tooth control. All 21 contacted fangs follow their five measured sections within 2 μm. The longest chord across this frame's 5.324 ms exposure is 0.173 m. The early slide and jaw response are weak. At frame 18 the median in-plane travel among cells depleted by at least 25 cm is 0.51 mm. The peak increase in reach is 20 mm. Both fail the existing motion checks. Keep those checks.
+
+## Light inside falling sand
+
+A bright rim is a poor estimate of the light a grain receives half a metre inside a sheet. Compare the same grains and shutter, changing only their projected area and solar response. Keep the pale bank behind the head and a dark core behind the fangs.
+
+Use a local plane-parallel slab along the sun. The two measurements are optical depth at the grain x and total depth T on that same column. Take the direct beam as exp(−x). Approximate the diffuse field by forward and backward hemispheres with a two-stream quadrature. Use a phase function with spherical mean one, p(μ) = 0.76 + 0.96 ((1+μ)/2)³. The first moment is 0.144 and the fraction of the beam scattered backwards is 0.395. For each channel of the albedo ω, use
+
+    a = √3 (1 − 0.572 ω)
+    b = √3 (0.428 ω)
+    D' = −a D + b U + 0.605 ω exp(−x)
+    U' =  a U − b D − 0.395 ω exp(−x)
+    D(0) = U(T) = 0
+
+Solve both boundaries together with modes decaying inward, eigenvalues ±√(a²−b²). The green mode decays almost as fast as the direct beam. Use the divided difference in that limit. The two-colour additive target fits nonnegative coefficients for the returned RGB. The slab has no lateral transfer between neighbouring columns. It cannot repair a silhouette.
+
+The reference integrator agreed with the modes to 3.6e-6. The matched shot at frame 22 loses the bright gold flecks over the upper jaw. A hard triangular blade survives in the middle. Follow that defect into the surface intersection.

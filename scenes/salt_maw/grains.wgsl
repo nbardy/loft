@@ -28,14 +28,15 @@ fn stop_settings()->vec4f{return {{STOPS}}();}
 {{SUN}}
 @group(1) @binding(10) var<storage,read> SandDepth:array<f32>;
 {{THROUGH_SAND}}
+{{STRAND_LIGHT}}
 {{UPPER}}
 {{VOLUME}}
 @group(3) @binding(0) var SunMap:texture_depth_2d;
 @group(3) @binding(1) var Z:texture_depth_2d;
 {{TRAIL}}
 {{FRAGMENTS}}
-struct Grain { @builtin(position) clip:vec4f,@location(0) dose:vec4f,@location(1) xy:vec2f, @location(2) trail:vec3f }
-fn hidden()->Grain {return Grain(vec4f(2,2,2,1),vec4f(0),vec2f(0),vec3f(-1));}
+struct Grain { @builtin(position) clip:vec4f,@location(0) dose:vec4f,@location(1) xy:vec2f, @location(2) trail:vec4f }
+fn hidden()->Grain {return Grain(vec4f(2,2,2,1),vec4f(0),vec2f(0),vec4f(-1));}
 fn sunlight(p:vec3f)->f32 {
     let s=key_clip(p);
     if max(abs(s.x),abs(s.y))>.99 {return 1.;}
@@ -83,7 +84,7 @@ fn clod_quad(i:u32,mote:Mote,corner:vec2f,c:Camera)->Grain {
     }
     let light=visibility*mix(1.,light_at(p).z,{{CLOUDS}}().x)*floor_transmittance(p)*high_beam(p);
     // -1 denotes a Gaussian and nonnegative values are streak lengths.
-    return Grain(pos,vec4f(axis,speed),vec2f(age,phase),vec3f(-2.,f32(i),light));
+    return Grain(pos,vec4f(axis,speed),vec2f(age,phase),vec4f(-2.,f32(i),light,0.));
 }
 @vertex fn scatter(@builtin(vertex_index) idx:u32)->Grain {
     let st=stage_settings();
@@ -191,7 +192,7 @@ fn clod_quad(i:u32,mote:Mote,corner:vec2f,c:Camera)->Grain {
         area=(780./49152.)*share*extinction*st.z*st.w*(plume().y/1.34)/6.2133854;
         if lanes {area=.0037;}
     }
-    var span=vec3f(-1.);
+    var span=vec4f(-1.);
     // A rill spans a release interval even with a closed shutter.
     let finite_exposure=rill || (optics.x>0. && (i<147456u || flake));
     if finite_exposure {
@@ -258,7 +259,10 @@ fn clod_quad(i:u32,mote:Mote,corner:vec2f,c:Camera)->Grain {
         relative=.5*(a+b);
         p=eye+relative;
         delta=b-a;
-        span=vec3f(0,c.depth*(1.-c.near/d0),c.depth*(1.-c.near/d1));
+        span=vec4f(0,c.depth*(1.-c.near/d0),c.depth*(1.-c.near/d1),select(0.,1.,pouring));
+        // Integral of inverse squared depth for a translating point.
+        // Apply the area correction after projection to harmonic depth.
+        if pouring {area*=(depth/d0)*(depth/d1);}
         radius=.001*optics.x*(.7+.5*pale);
         if leaping() && i<147456u {
             // A sparse packet represents a cluster, not one specular
@@ -307,6 +311,9 @@ fn clod_quad(i:u32,mote:Mote,corner:vec2f,c:Camera)->Grain {
         tau=area*6.2133854/(width*width);
     }
     let pos=project(p+local.x*c.right+local.y*c.up);
+    // Perspective remapping is for the rasterizer only. The sunlight
+    // must be probed at the physical position, even on a grazing path.
+    if pouring {delta=mote.d.xyz;p=mote.p.xyz-.5*delta;}
     let overcast=high_beam(p);
     var sun=sunlight(p);
     if rill {
@@ -317,7 +324,12 @@ fn clod_quad(i:u32,mote:Mote,corner:vec2f,c:Camera)->Grain {
     let current=select(0.,1.,!diving() && {{CURRENT}}().x>.5 && i>=98304u && i<147456u);
     let gleam=current*plume().z*(.21+.67*pow(saturate(.5-.5*dot(c.back,key())),6.))*pow(saturate(pale-.18),3.)*overcast;
     var energy=vec2f(pale*(1.-light),pale*light+gleam);
-    if rill && AirFrame[13].w>0. {
+    if pouring && AirFrame[13].w>0. {
+        let sky=dust_visibility(p,vec3f(0,1,0),1.);
+        let direct=dust_visibility(p,key(),light);
+        let coeff=strand_light(p,dot(normalize(p-eye),key()),sky,direct);
+        energy=mix(energy,coeff,AirFrame[13].w);
+    }else if rill && AirFrame[13].w>0. {
         // The same path integral shades the adjacent jaw. Project a
         // broad sky return and a forward scattering lobe onto the two
         // ochre source colours carried by the additive grain buffer.
@@ -449,6 +461,20 @@ fn clod_color(g:Grain,cutaway:bool)->vec4f {
     let cutaway=view==15. || view==16. || view>=18.;
     if g.trail.x< -1.5 {return clod_color(g,cutaway);}
     if g.trail.x>=0. {
+        if g.trail.w>.5 && !cutaway {
+            let z=textureLoad(Z,vec2i(g.clip.xy),0);
+            let lo=min(g.trail.y,g.trail.z);
+            let hi=max(g.trail.y,g.trail.z);
+            if z<=lo {discard;}
+            if z<hi {
+                // Clip the shutter itself. With projected area weighting
+                // device Z is affine in projected travel, even head-on.
+                let part=(z-lo)/(hi-lo);
+                let shift=sign(g.trail.z-g.trail.y)*(1.-part)*g.trail.x;
+                return g.dose*part*shutter_weight(g.xy+vec2f(shift,0.),part*g.trail.x);
+            }
+            return g.dose*shutter_weight(g.xy,g.trail.x);
+        }
         let u=saturate(.5+.5*g.xy.x/max(.0001,g.trail.x));
         let depth=mix(g.trail.y,g.trail.z,u);
         if !cutaway && depth>=textureLoad(Z,vec2i(g.clip.xy),0) {discard;}

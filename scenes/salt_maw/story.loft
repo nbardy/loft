@@ -1509,7 +1509,7 @@ schedule Main {
     draw(empty_film::screen,empty_film::empty,vertices: 3,cull: none)
   }
   pass grains reads [FrameUniform,ViewFrame,AirGrains,HazeField,LayerLight,Flights,Passage,CrumbMotes,Turns,AirFrame,FineDust,SandDepth,SunMap,Z] writes [GrainLayer] {
-    draw("grains.wgsl","scatter","grain_color",through_sand: "through_sand.wgsl",grain_space: "grain_space.wgsl",cliff: cliff,coupling: coupling,veil: veil_fraction,air_mode: air_mode,vertices: 8663040,cull: none,blend: additive,sled: sled,
+    draw("grains.wgsl","scatter","grain_color",strand_light: "strand_light.wgsl",through_sand: "through_sand.wgsl",grain_space: "grain_space.wgsl",cliff: cliff,coupling: coupling,veil: veil_fraction,air_mode: air_mode,vertices: 8663040,cull: none,blend: additive,sled: sled,
       dust_controls: dust_controls,depth: "beam_depth.wgsl",fine_fold: "fold_dust.wgsl",shears: "shear_pair.wgsl",fold_wind: fold_wind,
       upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,
       capture: capture_layer,grit: focus_grit,trail: "../../stdlib/render/shutter_trail.wgsl",fragments: "fragments.wgsl",intake: intake,sheet: sheet_launch,
