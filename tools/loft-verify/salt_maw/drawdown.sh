@@ -20,6 +20,10 @@ case "$variant" in
         plan=scenes/salt_maw/tide.json
         title=Tide
         ;;
+    --saltwind)
+        plan=scenes/salt_maw/saltwind.json
+        title=Saltwind
+        ;;
     --pressure|--bite)
         # The last bank is a second simulation, even though the change
         # in actuator load only applies during the ascent. Keep it separate.
@@ -48,10 +52,10 @@ study.write_text(json.dumps(cfg, indent=2)+"\n")
 PYTHON
         plan="$out/study.json"
         ;;
-    *) echo "Usage: drawdown.sh [folder] [--tide | --pressure | --bite [previous pressure folder]]" >&2; exit 2 ;;
+    *) echo "Usage: drawdown.sh [folder] [--tide | --saltwind | --pressure | --bite [previous pressure folder]]" >&2; exit 2 ;;
 esac
 light=(agent-build --light --cpu-cores 2 --max-wait 45)
-short=(tools/gpu_lock.sh --gpu-burst --cpu-cores 1 --mem 1.6 --max-wait 45 --max-minutes 5 "Check the opening and both sand budgets")
+short=(tools/gpu_lock.sh --gpu-burst --cpu-cores 1 --mem 1.89 --max-wait 45 --max-minutes 5 "Check the opening and both sand budgets")
 render=(tools/gpu_lock.sh --gpu-util 45 --cpu-cores 1 --mem 2.05 --max-wait 45)
 if [[ ! -s "$out/audio/ledger.json" || ! -s "$out/verification.json" || ! -s "$out/intake.csv" ]]; then
     "${short[@]}" uv run --script "$tools/check_undercurrent.py" "$out" --plan "$plan"
@@ -95,7 +99,7 @@ while ((ready < count)); do
     code=0
     # Keep the command nonempty on Bash 3 with nounset enabled.
     negative=(uv run --no-project python "$tools/negative.py" "$plan" "$out/frames")
-    if [[ $variant == --tide && ! -s "$out/frames/Oasis.cube" ]]; then negative+=(--luts); fi
+    if [[ ( $variant == --tide || $variant == --saltwind ) && ! -s "$out/frames/Oasis.cube" ]]; then negative+=(--luts); fi
     "${render[@]}" "${negative[@]}" || code=$?
     if ((code != 0 && code != 75)); then exit "$code"; fi
     ready=$(finished)
@@ -143,6 +147,6 @@ if [[ $variant == --bite ]]; then
     if [[ -n ${3:-} ]]; then
         "${light[@]}" uv run --no-project python "$tools/bite_review.py" "$out" "$3"
     fi
-elif [[ $variant != --tide && -f "$review/Drawdown.mp4" ]]; then
+elif [[ $variant != --tide && $variant != --saltwind && -f "$review/Drawdown.mp4" ]]; then
     "${light[@]}" uv run --no-project python "$tools/drawdown_review.py" "$review"
 fi

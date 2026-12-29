@@ -45,8 +45,13 @@ def expose(port, folder, live, shot, i, size, count, view):
         p = dict(t=t, live=live | {"subframe":j})
         if j<count:
             raw = buffer(port,"ViewFrame",omit_pass="print_frame",**p)
-            assert len(raw)==96 and struct.unpack_from("<f",raw,88)[0]==j
-            assert struct.unpack_from("<f",raw,76)[0]==0
+            # A failed subframe must never be accumulated into the next
+            # exposure, even when Python assertions have been disabled.
+            if len(raw)!=96:
+                raise RuntimeError(f"{name} {j}/{count} at {t:g} s, incomplete camera ({len(raw)} bytes)")
+            view_frame=struct.unpack("<24f",raw)
+            if view_frame[22]!=j or view_frame[19]!=0:
+                raise RuntimeError(f"{name} {j}/{count} at {t:g} s, camera readback {view_frame}")
         else:
             r = post(port,"/render",dict(size=size,out=target.name,**p))
             if r["status"]!="ok" or r["metrics"]["warnings"] or not target.exists():
@@ -59,6 +64,21 @@ def expose(port, folder, live, shot, i, size, count, view):
                 print(name,round(centre,4),count,flush=True)
 
 
+def export_pose(port, folder, plan, frame):
+    """The shutter centre, including the deformed bank and final world camera."""
+    i = frame
+    for shot in plan["shots"]:
+        if i < shot["frames"]:
+            t = shot["start"]+(i+.5)*(shot["end"]-shot["start"])/shot["frames"]
+            live = plan["live"] | shot["lens"] | dict(samples=1, subpixel=0, subframe=1)
+            for name in ("Shell", "ViewFrame"):
+                data = buffer(port, name, live=live, t=t)
+                (folder / f"{name}-{frame}.bin").write_bytes(data)
+            return
+        i -= shot["frames"]
+    raise ValueError(f"Frame {frame} beyond end of film")
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("plan",type=Path)
@@ -68,7 +88,11 @@ def main():
     cli.add_argument("--luts",action="store_true")
     cli.add_argument("--first",type=int,default=0)
     cli.add_argument("--count",type=int)
+    cli.add_argument("--pose", type=int, nargs="+",
+                     help="Export meshes and cameras at these zero-based film frames")
     args = cli.parse_args()
+    if args.pose and (args.names or args.check or args.first or args.count or min(args.pose)<0):
+        cli.error("Use --pose with absolute frame numbers and no shot selection")
     plan = json.loads(args.plan.read_text())
     folder = args.folder.resolve()
     folder.mkdir(parents=True, exist_ok=True)
@@ -81,6 +105,10 @@ def main():
     with warm(folder, SCENE, size) as port:
         if args.luts:
             export_luts(port, folder,plan["live"])
+        if args.pose:
+            for frame in args.pose:
+                export_pose(port, folder, plan, frame)
+            return
         for name in args.names or shots:
             q = shots[name]
             n = q["frames"]
